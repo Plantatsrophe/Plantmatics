@@ -150,6 +150,24 @@ adjudicate_lineage_ranks <- function(df, lin_res, oof_res, pair_df, key_df, foca
   do.call(rbind, rows_out)
 }
 
+center_stage06_photometry_by_institution <- function(df, cols = c("blade_cie_l_q85_sheet_delta", "cauline_cie_l_q85_sheet_delta"), min_inst_n = 8L) {
+  if (!("institutionCode" %in% names(df))) return(df)
+  inst_v <- .nz_s06d(df$institutionCode)
+  for (cl in intersect(cols, names(df))) {
+    v <- suppressWarnings(as.numeric(df[[cl]]))
+    ok <- is.finite(v) & nzchar(inst_v)
+    if (sum(ok) < 20L) next
+    grand_m <- stats::median(v[ok])
+    tab_i <- table(inst_v[ok])
+    for (ic in names(tab_i[tab_i >= min_inst_n])) {
+      idx_i <- which(ok & inst_v == ic); n_i <- length(idx_i)
+      v[idx_i] <- round(v[idx_i] - (n_i / (n_i + 10.0)) * (stats::median(v[idx_i]) - grand_m), 4)
+    }
+    df[[cl]] <- v
+  }
+  df
+}
+
 main_stage06_diagnosability <- function() {
   opts <- parse_stage06_diag_args()
   src_dir <- resolve_source_run_dir(opts$source_run)

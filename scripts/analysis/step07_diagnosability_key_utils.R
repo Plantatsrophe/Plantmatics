@@ -110,28 +110,6 @@ assign_stage06_candidate_lineages <- function(df, min_n = 5L) {
   list(lineage = lin, ss_lineage = ss_lin, valid_lineages = sort(valid_l), n_lineages = length(valid_l))
 }
 
-center_stage06_photometry_by_institution <- function(df, cols = c("blade_cie_l_q85_sheet_delta", "cauline_cie_l_q85_sheet_delta"), min_inst_n = 8L) {
-  if (!("institutionCode" %in% names(df))) return(df)
-  inst_v <- .nz_s06d(df$institutionCode)
-  for (cl in intersect(cols, names(df))) {
-    v <- suppressWarnings(as.numeric(df[[cl]]))
-    ok <- is.finite(v) & nzchar(inst_v)
-    if (sum(ok) < 20L) next
-    grand_m <- stats::median(v[ok])
-    tab_i <- table(inst_v[ok])
-    big_inst <- names(tab_i[tab_i >= min_inst_n])
-    for (ic in big_inst) {
-      idx_i <- which(ok & inst_v == ic)
-      n_i <- length(idx_i)
-      shrk <- n_i / (n_i + 10.0)
-      off_i <- shrk * (stats::median(v[idx_i]) - grand_m)
-      v[idx_i] <- round(v[idx_i] - off_i, 4)
-    }
-    df[[cl]] <- v
-  }
-  df
-}
-
 select_stage06_morph_features <- function(df) {
   pc_cols <- grep("^PC[0-9]+$", names(df), value = TRUE)
   if (length(pc_cols) > 6L) pc_cols <- pc_cols[seq_len(6L)]
