@@ -18,8 +18,11 @@ Every CV, extraction, and morphometrics module in `scripts/vision/`, `scripts/pi
   $$\text{coord}_{\text{native}} = \frac{\text{coord}_{\text{work}}}{\text{work\_scale}}$$
 * Columns with suffix `_px` (e.g., `petiole_length_px`, `plant_height_px`, contour vertices) must strictly represent coordinates on the original unscaled image.
 
-### 2. Read-Only 3-Class LeafMachine3 Organ Masks and Multi-Island Topology
+### 2. Read-Only 3-Class LeafMachine3 Organ Masks Paired With Ungated `UNet++ v9` Filtering and Multi-Island Topology
 * Module 8 instance segmentation (`lm3_leaf_segmenter__yolo26x_seg_1024`) outputs 3 semantic classes: `Leaf` (lamina, class 0), `Petiole` (class 1), and `Hole` (sinuses or perforations, class 2).
+* `LM3SpecimenSegmenter` (`UNet++ v9` + `leafmachine3.core.paper_removal.run_paperclean` with `METHOD_LLR_HYST_KEEPBLOBS`) executes across all herbarium scans without any `is_high_dpi` (`max_dim > 2240 px`) skip gate in both single-voucher (`prepare_voucher_scale_stage1_and_specimen`) and wave execution (`step02_pipe_wave_runner.py`).
+* `_unpack_reduced_lm3_crop_preds()` (`sheet_has_specimen_fg`) applies `UNet++` whole-sheet specimen masks directly without custom `0.55`/`0.35` skip gates; it evicts non-plant archival tags and labels with `< 12%` `UNet++` plant overlap (`efa_qc_pass = 0`, `NON_PLANT_ARCHIVAL_ARTIFACT`) while subtracting interior mounting-paper pockets. `compute_calibrated_blade_photometry(..., specimen_mask=...)` consumes that ungated foreground mask directly on real scans to isolate plant lamina tissue without custom color-strap heuristics.
+* `approximate_petiole_and_scape_metrics()` honors native `LeafMachine3`'s missing-petiole contract: when both `keypoints_31` and segmented petiole skeletons are absent on a basal leaf, `petiole_length_px`, `petiole_length_mm`, and `petiole_to_blade_ratio` remain `NaN`/`NULL`. Calibrated `< 6.0 mm` scale-bractlets reclassify from `basal` to `cauline`, and unrooted cut-stem sheets lacking a verified `Roots` detection mask `plant_height_cm`, `plant_height_mm`, and `scape_to_basal_leaf_ratio` to `NaN`/`NULL`.
 * All `Leaf`/`Petiole`/`Hole` masks emitted by Module 8 remain strictly read-only and uncut with zero post-hoc mask mutation; `Hole` subtraction occurs solely inside LeafMachine3's native segmentation output.
 * Deeply dissected or pinnatifid rosettes that yield multi-island or enclosed-void masks (`non_jordan_mask` in Step 03) bypass EFA harmonic fitting and are retained via 1-OTU = 1-vote `ECT_PC1..3` topology rather than synthetic mask bridging.
 
@@ -135,12 +138,14 @@ s_comp = read_globs("scripts/analysis/taxon_complex_discovery_utils.R", "scripts
 
 checks = [
     ("db.py defines schema, WAL mode, tables, and master view", "v_integrative_triage_master" in s_db and "PRAGMA journal_mode = WAL" in s_db),
+    ("db_schema_step02_rebuild enforces canonical 20/67/19 Tier-A Step 02 rebuild", "_rebuild_tier_a_step02_tables_if_needed" in s_db),
     ("db_utils.R exposes R connection and master view helpers", "v_integrative_triage_master" in s_db_r and "RSQLite::SQLite()" in s_db_r),
     ("db_utils.R provides type edaphic z-score handling", "type_edaphic_z_score" in s_db_r),
     ("01 parses determiner tier with collector isolation & duplicate guard", "_should_fallback_to_collector" in s_harv and "exsiccatae_taxonomic_conflict" in s_harv),
     ("01 defines nomenclatural type hierarchy, subranks & cascading priority", "PRIMARY_TYPE_STATUSES" in s_harv and "classify_nomenclatural_type_rank" in s_harv and "_type_rank" in s_harv),
     ("01 historical types exempt from uncertainty filters and retained in thinning", "is_rec_type" in s_harv and "spatially_balance_and_thin_vouchers" in s_harv),
     ("02 exports pixels_per_mm, scale_source & DBSCAN plant individuals", "scale_source" in s02 and "pixels_per_mm" in s02 and "plant_individual_id" in s02),
+    ("02 runs ungated UNet++ v9 masking & 4-gate trait audit", "NON_PLANT_ARCHIVAL_ARTIFACT" in s02 and "run_gate4_fna_positive_controls" in s02),
     ("02 supports Class 0/1 candidates & anatomical leaf_zone routing", "leaf_zone" in s02 and "pixels_per_mm" in s02),
     ("03 groups by (catalogNumber, plant_individual_id), uses cov.wt & exports morph_tier_source", "plant_individual_id" in s03 and "catalogNumber" in s03 and "cov.wt" in s03),
     ("03 evaluates LM3 EFA QC & homologized efourier(norm=FALSE, start=FALSE)", "evaluate_step03_lm3_efa_qc" in s03 and "norm = FALSE" in s03),
@@ -157,6 +162,7 @@ checks = [
     ("07 validates contracts & coalesces non-georeferenced vouchers", "validate_upstream_contracts" in s07 and "taxonomic_treatment_broad" in s07 and "is_completed_voucher" in s07),
     ("07 enforces cross-modal precision weighting", "Confirmed_Type_Control" in s07 and ("prec_morph" in s07 or "lookup_prec" in s07)),
     ("07 enforces type control Rules A, B, and C", "Confirmed_Type_Control" in s07 and "Type_Synonymy_Candidate" in s07 and "is_sensu_stricto_locked_i" in s07),
+    ("07 Stage 06 lineage diagnosability centers photometry & tests 75% rule", "center_stage06_photometry_by_institution" in s07 and "build_dichotomous_key_table" in s07),
     ("07 complex discovery enforces type-anchored complex delimitation", "select_taxon_anchors" in s_comp and "is_type_spec" in s_comp and "gamma_k" in s_comp),
 ]
 

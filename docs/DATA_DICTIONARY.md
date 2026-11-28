@@ -12,7 +12,7 @@ Tier A (`data/`) stores invariant specimen metadata, full-sheet WebP scans, segm
 Three cross-language invariants govern every column documented below:
 
 * **Composite Individual Key `(run_id, catalogNumber, plant_individual_id)`:** A single barcode (`catalogNumber`) can yield multiple DBSCAN-clustered individuals (`plant_individual_id = 1, 2, ...`, or `0` when no whole-plant cluster is resolved). Every Python and R join across Steps 02 through 07 groups strictly on `(catalogNumber, plant_individual_id)` so multi-plant sheets never collapse to a single row, whereas `v_integrative_triage_master` deduplicates replicate genomic samples on `(run_id, catalogNumber)` via `ROW_NUMBER()` so replicate genetic libraries never inflate specimen row counts.
-* **Native Pixel vs. Calibrated Millimeter Coordinates:** All `_px` columns represent coordinates on the original unscaled full-sheet scan (`coord_work / work_scale`). Columns ending in `_mm`, `_cm`, or `_mm2` contain physical measurements only when `is_calibrated_mm = 1` (`scale_source` in `{'ruler_calibrated', 'fieldprism_calibrated'}`), whereas uncalibrated sheets (`mp_estimated` or `uncalibrated`) populate dimensionless ratios (`aspect_ratio`, `solidity`, `petiole_to_blade_ratio`, `AR_inv`) and unit-centroid-size EFA/ECT descriptors while leaving physical linear columns honestly `NULL` (`NA`) in strict scale-gated models.
+* **Native Pixel vs. Calibrated Millimeter Coordinates:** All `_px` columns represent coordinates on the original unscaled full-sheet scan (`coord_work / work_scale`). Columns ending in `_mm`, `_cm`, or `_mm2` contain physical measurements only when `is_calibrated_mm = 1` (`scale_source` in `{'ruler_calibrated', 'fieldprism_calibrated'}`), whereas uncalibrated sheets (`mp_estimated` or `uncalibrated`) populate dimensionless ratios (`aspect_ratio`, `solidity`, `petiole_to_blade_ratio`) and unit-centroid-size EFA/ECT descriptors while keeping physical linear columns `NULL` (`NA`) in strict scale-gated models. In addition, `scripts/core/db_schema_step02_rebuild.py` enforces canonical Step 02 Tier A table schemas (`20`-column `plant_individuals` paired with `67`-column `extracted_leaves` plus `19`-column `voucher_reproductive_phenology`) while removing legacy `CHECK` constraints (`vouchers.qc_status` retains the sole `CHECK`).
 * **Honest Missingness Outside Demo Mode:** When `--demo` is inactive, missing environmental rasters, high-uncertainty coordinates exceeding layer gates, or absent floral heads record `NULL` in SQLite and `NA` in exported CSVs rather than imputed placeholders. Running with `--demo` (`PLANTMATICS_DEMO_MODE=1`, with `PACKERA_DEMO_MODE=1` compatibility) redirects all database writes to an ephemeral SQLite file (`demo_ephemeral.sqlite`) so canonical Tier A tables remain untouched.
 
 ## 2. Tier A Shared Canonical SQLite Tables (`data/plantmatics.sqlite`)
@@ -92,9 +92,9 @@ Three cross-language invariants govern every column documented below:
 | `failure_reason` | `TEXT` | Audit code | Concise categorical failure code when `qc_status = 'FAILED_QC'` (for example `NO_VALID_LEAVES` or `CORRUPT_IMAGE`). |
 | `failure_details` | `TEXT` | Free text | Diagnostic details accompanying `failure_reason`. |
 
-### 2.4 `plant_individuals` (Step 02 Multi-Plant Ramet Architecture)
+### 2.4 `plant_individuals` (Step 02 Multi-Plant Ramet Architecture, `20` Columns)
 
-**Primary Key:** `(catalogNumber, plant_individual_id)` | **Populated By:** `scripts/vision/organ_crown_metrics.py`
+**Primary Key:** `(catalogNumber, plant_individual_id)` | **Populated By:** `scripts/vision/organ_crown_metrics.py` (`db_schema_step02_rebuild.py` canonical schema)
 
 | Column | SQLite Type | Units / Domain | Description |
 | :--- | :---: | :--- | :--- |
@@ -102,19 +102,19 @@ Three cross-language invariants govern every column documented below:
 | `plant_individual_id` | `INTEGER` | Integer $\ge 0$ | DBSCAN individual index on the sheet (`1..m` for clustered plants; `0` fallback). |
 | `rosette_centroid_x`, `rosette_centroid_y` | `REAL` | Unscaled pixels (`px`) | Full-sheet coordinates of the basal rosette centroid. |
 | `crown_x`, `crown_y` | `REAL` | Unscaled pixels (`px`) | Estimated root-crown / caudex attachment coordinates anchoring basal vs. cauline leaf zoning. |
-| `plant_height_px` | `REAL` | Unscaled pixels (`px`) | Geodesic stem/scape length from caudex crown to terminal inflorescence apex. |
-| `plant_height_mm`, `plant_height_cm` | `REAL` | `mm` / `cm` | Calibrated plant height (`NULL` when `is_calibrated_mm = 0`). |
+| `plant_height_px` | `REAL` | Unscaled pixels (`px`) | Geodesic stem/scape length from caudex crown to terminal inflorescence apex (`NULL` on unrooted cut-stem sheets where `len(root_boxes) == 0`). |
+| `plant_height_mm`, `plant_height_cm` | `REAL` | `mm` / `cm` | Calibrated plant height (`NULL` when `is_calibrated_mm = 0` or on unrooted cut-stem sheets). |
 | `is_bent_stem` | `INTEGER` | `{0, 1}` | Equals `1` when the mounted stem is folded (`V` or `Z` bend) and measured piecewise along skeleton segments. |
-| `petiole_length_px`, `petiole_length_mm` | `REAL` | `px` / `mm` | Individual-level $P_{75}$ upper-quartile basal petiole length resilient to partial overlapping. |
+| `petiole_length_px`, `petiole_length_mm` | `REAL` | `px` / `mm` | Individual-level $P_{75}$ upper-quartile basal petiole length; honestly `NULL` when neither `keypoints_31` nor segmented petiole skeletons are detected. |
 | `petiole_width_px`, `petiole_width_mm` | `REAL` | `px` / `mm` | Median basal petiole width measured orthogonal to the petiole skeleton. |
 | `blade_length_px`, `blade_length_mm` | `REAL` | `px` / `mm` | Median basal lamina length from `lamina_base` to `lamina_tip`. |
-| `petiole_to_blade_ratio` | `REAL` | Dimensionless $\ge 0$ | Scale-invariant ratio `petiole_length_px / blade_length_px` diagnostic across *Packera dubia* and North American congeners. |
-| `scape_to_basal_leaf_ratio` | `REAL` | Dimensionless $\ge 0$ | Scale-invariant ratio of scape height to total basal leaf length (`petiole + blade`). |
+| `petiole_to_blade_ratio` | `REAL` | Dimensionless $\ge 0$ or `NULL` | Scale-invariant ratio `petiole_length_px / blade_length_px` (`NULL` when basal leaves lack a measured petiole). |
+| `scape_to_basal_leaf_ratio` | `REAL` | Dimensionless $\ge 0$ or `NULL` | Scale-invariant ratio of scape height to basal leaf length (`NULL` on unrooted cut-stem sheets). |
 | `rosette_patch_path`, `rosette_mask_path` | `TEXT` | Relative file path | Optional cropped rosette RGB image and binary mask paths. |
 
-### 2.5 `extracted_leaves` (Step 02 Read-Only LeafMachine3 Organ Table)
+### 2.5 `extracted_leaves` (Step 02 Read-Only LeafMachine3 Organ Table, `67` Columns)
 
-**Primary Key:** `(catalogNumber, plant_individual_id, leaf_id)` | **Populated By:** `scripts/pipeline/02_segment_and_extract.py`
+**Primary Key:** `(catalogNumber, plant_individual_id, leaf_id)` | **Populated By:** `scripts/pipeline/02_segment_and_extract.py` (`db_schema_step02_rebuild.py` canonical schema)
 **Companion CSV:** `extracted_leaf_manifest.csv`
 
 | Column | SQLite Type | Units / Domain | Description |
@@ -129,7 +129,7 @@ Three cross-language invariants govern every column documented below:
 | `aspect_ratio` | `REAL` | Dimensionless $> 0$ | Anatomical lamina length-to-width ratio ($L / W$); values $< 1.0$ denote reniform or transversely obovate blades. |
 | `area_px`, `area_mm2` | `REAL` | $\text{px}^2$ / $\text{mm}^2$ | Hole-subtracted lamina surface area (`area_mm2` populated when calibrated). |
 | `midrib_angle_deg` | `REAL` | Degrees $[-180, 180]$ | Native midrib orientation angle on the herbarium sheet prior to tip-up rotation. |
-| `petiole_length_px`, `petiole_length_mm` | `REAL` | `px` / `mm` |Segmented Class-1 petiole arc length attached to this leaf (`0` for sessile cauline leaves). |
+| `petiole_length_px`, `petiole_length_mm` | `REAL` | `px` / `mm` or `NULL` | Segmented Class-1 petiole arc length attached to this leaf (`NULL` when both `keypoints_31` and segmented petiole skeletons are absent). |
 | `petiole_width_px`, `petiole_width_mm` | `REAL` | `px` / `mm` | Median width of the attached Class-1 petiole mask. |
 | `blade_length_px`, `blade_length_mm` | `REAL` | `px` / `mm` | Upright `LeafMachine3` lamina length preserving basal cordate auricles (`blade_length_px / pixels_per_mm` when calibrated). |
 | `blade_width_px`, `blade_width_mm` | `REAL` | `px` / `mm` | Maximum lamina width orthogonal to the `lamina_base`-to-`lamina_tip` axis. |
@@ -148,7 +148,7 @@ Three cross-language invariants govern every column documented below:
 | `ect_path` | `TEXT` | Relative file path | Path to the $32 \times 360$ polar Euler Characteristic Transform `.npy` array (`data/ect/*_ect.npy`). |
 | `contour_n_pts` | `INTEGER` | `120` | Vertex count of `contour_xy_json` (`120` arc-length-equidistant vertices). |
 | `contour_xy_json` | `TEXT` | JSON `[[x,y], ...]` | Inline 120-vertex tip-up clockwise contour consumed directly by Step 03 in R without filesystem bottlenecks. |
-| `leaf_zone` | `TEXT` | `{'basal', 'cauline'}` | Architectural position along the shoot relative to the caudex crown and petiole attachment. |
+| `leaf_zone` | `TEXT` | `{'basal', 'cauline'}` | Architectural position along the shoot relative to the caudex crown and petiole attachment (calibrated `< 6.0 mm` scale-bractlets reclassify to `cauline`). |
 | `leaf_zone_confidence` | `REAL` | Probability $[0, 1]$ | Confidence score of the `basal` vs. `cauline` classifier. |
 | `dist_from_crown_norm` | `REAL` | Dimensionless $[0, 1]$ | Euclidean distance from `lamina_base` to `(crown_x, crown_y)` normalized by `plant_height_px`. |
 | `cy_rel_plant_bbox` | `REAL` | Dimensionless $[0, 1]$ | Vertical relative position within the DBSCAN plant bounding box (`0` = base, `1` = apex). |
@@ -163,29 +163,29 @@ Three cross-language invariants govern every column documented below:
 | `enclosed_void_frac` | `REAL` | Fraction $[0, 1]$ | Read-only fraction of uncut lamina area enclosed inside non-hole inter-lobe background loops (`> 0.020` flags `ENCLOSED_INTERLOBE_VOID`, so Step 03 withholds single-loop EFA while retaining ECT). |
 | `bilateral_lobe_symmetry` | `INTEGER` | `{0, 1}` | Equals `1` when both left and right lamina halves show balanced multi-lobe inflections and `|si_a| < 0.28`, gating dissected `bilateral_dice` tolerance. |
 | `efa_qc_pass` | `INTEGER` | `{0, 1}` | Equals `1` when the leaf passes all Step 02 damage, fold, clipping, symmetry, and single-Jordan-loop EFA QC gates. |
-| `qc_flag_reason` | `TEXT` | Semicolon codes | `'PASS'` or semicolon-delimited diagnostic flags (`LEAF_PARTIAL_FRAGMENT`, `CROP_BORDER_CLIPPED`, `SEVERE_HERBIVORY_HOLES`, `LOW_LANDMARK_CONFIDENCE`, `FOLDED_MIDVEIN_TRACE`, `APICAL_TIP_FOLD`, `LONGITUDINAL_MARGIN_CREASE`, `UNILATERAL_ASYMMETRY_OR_TEAR`, `UNRESOLVED_CLUMP`, `ENCLOSED_INTERLOBE_VOID`, `MULTI_COMPONENT_PINNAE`). |
+| `qc_flag_reason` | `TEXT` | Semicolon codes | `'PASS'` or semicolon-delimited diagnostic flags (`NON_PLANT_ARCHIVAL_ARTIFACT`, `LEAF_PARTIAL_FRAGMENT`, `CROP_BORDER_CLIPPED`, `SEVERE_HERBIVORY_HOLES`, `LOW_LANDMARK_CONFIDENCE`, `FOLDED_MIDVEIN_TRACE`, `APICAL_TIP_FOLD`, `LONGITUDINAL_MARGIN_CREASE`, `UNILATERAL_ASYMMETRY_OR_TEAR`, `UNRESOLVED_CLUMP`, `ENCLOSED_INTERLOBE_VOID`, `MULTI_COMPONENT_PINNAE`). |
 | `blade_cie_l_norm`, `blade_cie_l_sd`, `blade_cie_l_sheet_delta`, `blade_cie_l_q85_sheet_delta`, `basal_zone_cie_l_delta`, `blade_cie_a_delta`, `blade_cie_b_delta` | `REAL` | Standardized CIE $L^*a^*b^*$ units | Wool-preserving eroded-lamina paper-normalized CIE $L^*$ reflectance (`blade_cie_l_norm`), within-blade DoG SD (`blade_cie_l_sd`), paper-relative median and 85th-percentile floccose-patch deltas (`blade_cie_l_sheet_delta`, `blade_cie_l_q85_sheet_delta`), proximal 20% basal-tuft lightness delta (`basal_zone_cie_l_delta`), and color/browning deltas (`blade_cie_a_delta`, `blade_cie_b_delta`). |
 | `is_abaxial_pressed_leaf`, `abaxial_cie_l_sheet_delta` | `INTEGER` / `REAL` | `{0, 1}` / CIE $L^*$ delta | Equals `1` when a basal leaf inside a $\ge 3$-leaf rosette exceeds sibling median `blade_cie_l_sheet_delta` by $\ge +15.0$ at low chroma (`<= 18.0`); stores its upturned lightness delta in `abaxial_cie_l_sheet_delta` while nulling adaxial `blade_cie_l_norm` and `blade_cie_l_sheet_delta`. |
 
-### 2.6 `voucher_reproductive_phenology` (Step 02 Optical Capitulum Staging)
+### 2.6 `voucher_reproductive_phenology` (Step 02 Optical Capitulum Staging, `19` Columns)
 
-**Primary Key:** `(catalogNumber, plant_individual_id)` | **Populated By:** `scripts/vision/capitulum_phenology_classifier.py`
+**Primary Key:** `(catalogNumber, plant_individual_id)` | **Populated By:** `scripts/vision/capitulum_phenology_classifier.py` and `rescore_step02_capitula_counts.py` (`db_schema_step02_rebuild.py` canonical schema)
 **Companion CSVs:** `voucher_reproductive_metrics.csv` and `voucher_phenological_states.csv`
 
 | Column | SQLite Type | Units / Domain | Description |
 | :--- | :---: | :--- | :--- |
 | `catalogNumber`, `plant_individual_id` | `TEXT` / `INTEGER` | Composite PK | Specimen and individual identifiers. |
-| `capitula_count`, `total_capitula` | `INTEGER` | Count $\ge 0$ | Total detected reproductive heads (`flower` + `bud` + `fruit` boxes) assigned to the individual. |
+| `capitula_count`, `total_capitula` | `INTEGER` | Count $\ge 0$ | Total detected reproductive heads (`Bud=6`, `Flower_ONE=4`, `Seed_Fruit_ONE=2`, including radial face-on heads alongside deconvolved cluster heads) assigned to the individual. |
 | `corymb_head_count_est` | `INTEGER` | Count $\ge 0$ | Estimated total capitula after deconvolving multi-head `Flower_MANY` and `Seed_Fruit_MANY` corymb clusters alongside single heads. |
 | `involucre_height_px`, `involucre_height_mm` | `REAL` | `px` / `mm` | Median lateral-profile phyllary cup height from receptacle base to phyllary apex (`NULL` on top-down radial discs where `is_lateral_profile = False`). |
-| `involucre_width_px`, `involucre_width_mm` | `REAL` | `px` / `mm` | Median lateral-profile phyllary cup width (`NULL` on top-down radial discs or compressed outliers). |
-| `AR_inv` | `REAL` | Dimensionless $> 0$ | Scale-invariant lateral involucre aspect ratio (`involucre_height_px / involucre_width_px`; `NULL` on top-down radial heads). |
+| `involucre_width_px`, `involucre_width_mm` | `REAL` | `px` / `mm` | Median lateral-profile phyllary cup width (`NULL` on top-down radial discs; excluded from active Step 04 `cda_cols` and Stage 06 diagnosability). |
+| `AR_inv` | `REAL` | Dimensionless $> 0$ | Scale-invariant lateral involucre aspect ratio (`involucre_height_px / involucre_width_px`; `NULL` on top-down radial heads and excluded from active Step 04 `cda_cols` and Stage 06 diagnosability). |
 | `n_anthesis`, `n_bud`, `n_fruiting`, `n_senescent` | `INTEGER` | Counts $\ge 0$ | Head counts per optical developmental stage (`ray`/`disc` ligule chroma vs. expanded pappus bristles). |
 | `voucher_phenological_state` | `TEXT` | `{'anthesis','fruit','bud','sterile'}` | Individual-level phenophase resolved under determinate corymbose cyme rules with predominantly-fruiting (`n_fruiting >= 3`) ochre false-positive guarding. |
 | `is_verified_anthesis` | `INTEGER` | `{0, 1}` | Equals `1` strictly when active ligulate/tubular anthesis is verified; gates Step 05 Hopkins circular phenology. |
 | `reproductive_stage_confidence` | `REAL` | Probability $[0, 1]$ | Optical phenophase classification confidence. |
 | `dominant_pappus_ratio` | `REAL` | Dimensionless $[0, 1]$ | Fraction of capitulum crown area occupied by bright white capillary pappus bristles. |
-| `radiate_head_fraction` | `REAL` | Fraction $[0, 1]$ or `NULL` | Fraction of evaluated `Flower_ONE` / `Flower_MANY` heads exhibiting peripheral yellow ray ligules (`NULL` when zero flowering heads were evaluated). |
+| `radiate_head_fraction` | `REAL` | Fraction $[0, 1]$ or `NULL` | Fraction of evaluated `Flower_ONE` / `Flower_MANY` heads exhibiting peripheral yellow ray ligules (`NULL` when zero flowering heads were evaluated; excluded from active Step 04 `cda_cols` and Stage 06 diagnosability). |
 
 ### 2.7 `environmental_cache` and `environmental_rtree` (Tier A Spatial Extraction Cache)
 
@@ -467,3 +467,9 @@ Three explicit precedence rules prevent stale values during partial re-runs (`--
 * **`runs/<RUN_ID>/data/tables/triage_queue.csv`:** Full wide-table export written atomically by `build_triage_queue()` in `scripts/analysis/07_triage_dashboard_synthesis.R`, sorted by `synthesis_triage_priority` (`CRITICAL -> HIGH -> MEDIUM -> LOW -> RESOLVED`) and descending `coordinateUncertainty`. `build_triage_queue()` also hydrates 11-mer organellar placement metrics (`plastid_kmer_containment`, `plastid_shared_11mers`, `its_kmer_containment`, `its_shared_11mers`, `waxy_kmer_containment`, `waxy_shared_11mers`) from `public_organellar_placement.csv` via `step07_organellar_triage_utils.R`. When `--focal-taxon` is supplied, SQLite `curation_triage` and `taxon_complexes` persist the complete multi-taxon reference cohort first, whereas `triage_queue.csv` filters to specimens originally filed under or reassigned into `--focal-taxon`.
 * **`runs/<RUN_ID>/data/tables/genomic_field_triage.csv`:** Stage 0 DNA-plate and unvouchered field-sample triage table exported by Step 07 (`scripts/analysis/step07_genomic_report_utils.R`, auto-sourced by `genomic_triage_utils.R`) whenever Step 06 genomic predictions are staged, summarizing G1 to G4 voucher linkage (counting `G1_Exsiccatae_Isoduplicate` inside `n_g12`), cytotype, hybrid class, $\widehat{gdi}$, and prioritized herbarium loan requests for `G3`/`G4` unvouchered genetic tips. Four-tier unsequenced genomic propagation counts (`n_g1_exsiccatae`, `n_g2_deme_hull`, `n_tier0_anchors`, `n_tier0_evicted`, `n_tier0_calibrated`, `n_tier0_abstained`, `n_cluster_gdi`, and `lopo_cv_kappa`) attach via `attr(df, "genomic_propagation_summary")` (`scripts/analysis/step07_genomic_propagation.R`) and render into `Packera_Taxonomic_Revision_Summary.md` via `build_genomic_markdown_summary()`. When propagation is active, `build_triage_queue()` also writes the per-taxon propagation summary table to `runs/<RUN_ID>/outputs/reports/unsequenced_genomic_propagation_summary.csv`. Whenever multi-cytotype specimens exist across Step 07 cohorts, `run_step07_cytology_integration()` (`scripts/analysis/step07_cytology_integration.R`) writes the post-hoc Gigas trait audit across `area_mm2` alongside `petiole_width_mm` and `log1p_capitulum_count` to `runs/<RUN_ID>/outputs/reports/cytotype_concordance_summary.csv` without circular feedback into morphometrics or consensus training weights.
 * **`triage_queue_filtered.csv` (Browser Export from `Triage_Dashboard_Interactive.html`):** Exports the active curatorial bench columns (`catalogNumber`, `plant_individual_id`, `institutionCode`, `recordedBy`, `determiner_tier`, `species_standardized`, `recommended_determination`, `synthesis_triage_priority`, `taxonomic_status_call`, `taxonomic_treatment_subtype`, `cda_predicted_taxon`, `cda_posterior_prob`, `edaphic_best_fit_taxon`, `edaphic_z_score`, `delta_doy_resid`, `probabilistic_consensus_score`, `synthesis_triage_action`, `synthesis_rationale`) matching active search, priority, treatment (including `.s-Confirmed_Type_Control` indigo badges and `Type_Synonymy_Candidate` filters), and taxon filters inside the offline HTML viewer. The HTML modal resolves sanitized whole-sheet overlays (`<catalogNumber>_lm3_sheet_overlay.png`) alongside raw-scan fallbacks (`.webp`, `.jpg`, `.jpeg`, `.png`) and links all present 300-DPI PNG plates (`fig01` through `fig07b` plus `Figure_Integrative_<Focal_Taxon>_Revision.png`).
+
+### 4.3 Focal Complex Stage 06 Diagnosability & Trait Validity Audit Outputs
+
+* **Focal Complex Parent Run (`runs/<prefix>_YYYYMMDD_<hex6>/`, `runs/latest_<epithet>`):** The five-module focal orchestrator (`resolve_focal_species_complex.py`, `step07_focal_cohort_utils.py`, `step07_focal_stage_runners.py`, `step07_focal_parent_run.py`, and `step07_focal_report_writer.py`) executes `01_eastern_discovery` through `06_lineage_diagnosability` inside a single parent run and writes `focal_complex_run_manifest.json` alongside a cross-stage resolution comparison report at the parent root.
+* **Stage 06 Lineage Diagnosability (`runs/<PARENT_RUN_ID>/06_lineage_diagnosability/`):** `step07_lineage_diagnosability.R` and `step07_diagnosability_key_utils.R` write `candidate_lineage_diagnosability.csv` (global and fertile-only `>= 1` capitulum spatially blocked OOF shrinkage CDA accuracy evaluated against the 75% varietal threshold), `candidate_lineage_pairwise_tests.csv` (climatic `d_clim` alongside edaphic `d_edaph` equivalency, `min_interlineage_gap_km`, and Patton/Unitt IQR separation), `dichotomous_key_character_table.csv` (excluding `AR_inv`, `involucre_width_mm`, `radiate_head_fraction`, and `basal_vs_cauline_length_ratio`), `candidate_lineage_basionym_audit.csv`, and 300-DPI `Figure_Lineage_Diagnosability_<Focal_Taxon>.png`.
+* **Morphological Trait Validity Audit (`outputs/trait_validity_audit/`):** `scripts/vision/audit_morphological_traits.py` (backed by `trait_audit_gates_stats.py`, `trait_audit_gate3_gpu.py`, and `trait_audit_visual_plates.py`) exports Gate 1 through Gate 4 statistical evaluation tables alongside four 300-DPI PNG plates (`fig_audit_01` through `fig_audit_04`).
