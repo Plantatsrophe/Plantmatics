@@ -1,0 +1,332 @@
+#!/usr/bin/env python3
+"""
+Gates 1, 2, and 4 statistical morphological trait audit against `data/plantmatics.sqlite`:
+  - Gate 1A/1B: Cross-herbarium collector isoduplicate & within-sheet sister-ramet ICC(1,1).
+  - Gate 2: Type-II marginal partial eta-squared variance decomposition (Taxon vs. Institution, DPI, Year, Phenophase).
+  - Gate 4: 15-species Kruskal-Wallis & Flora of North America (Barkley 2006) positive-control contrasts.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+import math
+from pathlib import Path
+import re
+import sqlite3
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+import pandas as pd
+from scipy import stats
+
+TRAIT_SPECS: Tuple[Tuple[str, str, bool, str, Tuple[str, ...], Tuple[str, ...], int], ...] = (
+    # (trait, family, requires_mm_cal, fna_label, high_taxa, low_taxa, expected_sign)
+    ("pixels_per_mm", "1_Ruler_Scale", False, "Ruler Scale Factor (Calibration Diagnostic)", ("Packera aurea",), ("Packera obovata",), 0),
+    ("blade_length_mm", "1_Ruler_Scale", True, "Basal Blade Length (P. glabella/aurea > P. antennariifolia/crawfordii)", ("Packera glabella", "Packera aurea"), ("Packera antennariifolia", "Packera crawfordii"), 1),
+    ("blade_width_mm", "1_Ruler_Scale", True, "Basal Blade Width (P. aurea > P. paupercula/antennariifolia)", ("Packera aurea", "Packera schweinitziana"), ("Packera paupercula", "Packera antennariifolia"), 1),
+    ("lamina_trace_length_mm", "1_Ruler_Scale", True, "Lamina Trace Length (P. glabella/millefolia > P. antennariifolia)", ("Packera glabella", "Packera millefolia"), ("Packera antennariifolia", "Packera pauciflora"), 1),
+    ("area_mm2", "1_Ruler_Scale", True, "Basal Blade Area (P. aurea/glabella > P. antennariifolia/pauciflora)", ("Packera aurea", "Packera glabella"), ("Packera antennariifolia", "Packera pauciflora"), 1),
+    ("log_centsize", "1_Ruler_Scale", True, "Log EFA Centroid Size (P. aurea/glabella > P. antennariifolia)", ("Packera aurea", "Packera glabella"), ("Packera antennariifolia", "Packera pauciflora"), 1),
+    ("cauline_blade_length_mm", "1_Ruler_Scale", True, "Cauline Blade Length (P. glabella > P. obovata/pauciflora)", ("Packera glabella", "Packera millefolia"), ("Packera obovata", "Packera pauciflora"), 1),
+    ("petiole_length_mm", "1_Ruler_Scale", True, "Basal Petiole Length (Long-petiolate P. aurea > tapering P. obovata)", ("Packera aurea", "Packera schweinitziana"), ("Packera obovata", "Packera glabella"), 1),
+    ("petiole_width_mm", "1_Ruler_Scale", True, "Petiole Width (Fleshy/winged P. glabella > slender P. antennariifolia)", ("Packera glabella", "Packera obovata"), ("Packera antennariifolia", "Packera paupercula"), 1),
+    ("plant_height_cm", "1_Ruler_Scale", True, "Flowering Scape Height (Tall P. glabella/anonyma > dwarf P. antennariifolia)", ("Packera glabella", "Packera anonyma"), ("Packera antennariifolia", "Packera pauciflora"), 1),
+    ("involucre_height_mm", "1_Ruler_Scale", True, "Involucre Height (Larger P. pauciflora/crawfordii > small P. glabella/anonyma)", ("Packera crawfordii", "Packera pauciflora", "Packera plattensis"), ("Packera anonyma", "Packera glabella"), 1),
+    ("involucre_width_mm", "1_Ruler_Scale", True, "Involucre Width (Broad P. crawfordii/pauciflora > narrow P. anonyma)", ("Packera crawfordii", "Packera pauciflora"), ("Packera anonyma", "Packera millefolia"), 1),
+    ("PC1", "2_Outline_ECT", False, "Symmetric EFA PC1 (Broad/cordate P. aurea vs narrow/dissected)", ("Packera aurea", "Packera obovata"), ("Packera millefolia", "Packera paupercula"), 0),
+    ("PC2", "2_Outline_ECT", False, "Symmetric EFA PC2 (Secondary Outline Axis)", ("Packera aurea", "Packera schweinitziana"), ("Packera obovata", "Packera paupercula"), 0),
+    ("PC3", "2_Outline_ECT", False, "Symmetric EFA PC3 (Tertiary Outline Axis)", ("Packera anonyma", "Packera plattensis"), ("Packera obovata", "Packera aurea"), 0),
+    ("ECT_PC1", "2_Outline_ECT", False, "Radial ECT PC1 (Lobe Complexity Axis)", ("Packera millefolia", "Packera glabella", "Packera plattensis"), ("Packera obovata", "Packera aurea"), 1),
+    ("ECT_PC2", "2_Outline_ECT", False, "Radial ECT PC2 (Topological Base/Apex Balance)", ("Packera aurea", "Packera schweinitziana"), ("Packera obovata", "Packera paupercula"), 0),
+    ("ECT_PC3", "2_Outline_ECT", False, "Radial ECT PC3 (Tertiary Topological Axis)", ("Packera millefolia", "Packera anonyma"), ("Packera aurea", "Packera obovata"), 0),
+    ("ect_lobe_complexity", "2_Outline_ECT", False, "ECT Lobe Complexity (Pinnatisect P. millefolia/glabella > entire P. obovata)", ("Packera millefolia", "Packera glabella", "Packera plattensis"), ("Packera obovata", "Packera aurea"), 1),
+    ("solidity", "2_Outline_ECT", False, "Lamina Solidity (Entire P. obovata/aurea > dissected P. millefolia/plattensis)", ("Packera obovata", "Packera aurea"), ("Packera millefolia", "Packera plattensis", "Packera glabella"), 1),
+    ("q25_solidity", "2_Outline_ECT", False, "Lower-Quartile Solidity (Entire P. obovata/aurea > dissected P. millefolia)", ("Packera obovata", "Packera aurea"), ("Packera millefolia", "Packera plattensis", "Packera glabella"), 1),
+    ("dissection_index", "2_Outline_ECT", False, "Perimeter Dissection Index (Dissected P. millefolia/plattensis > entire P. obovata)", ("Packera millefolia", "Packera plattensis", "Packera glabella"), ("Packera obovata", "Packera aurea"), 1),
+    ("dissected_leaf_fraction", "2_Outline_ECT", False, "Dissected Leaf Fraction (P. millefolia/plattensis > P. obovata/aurea)", ("Packera millefolia", "Packera plattensis", "Packera glabella"), ("Packera obovata", "Packera aurea"), 1),
+    ("aspect_ratio", "2_Outline_ECT", False, "Basal Blade Aspect Ratio (Narrow P. paupercula/anonyma > orbicular P. aurea)", ("Packera paupercula", "Packera anonyma", "Packera millefolia"), ("Packera aurea", "Packera obovata"), 1),
+    ("within_rosette_efa_dispersion", "2_Outline_ECT", False, "Within-Rosette Heterophylly Dispersion (Heterophyllous P. plattensis/glabella > uniform P. obovata)", ("Packera plattensis", "Packera glabella"), ("Packera obovata", "Packera pauciflora"), 1),
+    ("petiole_to_blade_ratio", "3_Keypoint_Geom", False, "Petiole-to-Blade Ratio (Long-stalked P. aurea/antennariifolia > tapering P. obovata/glabella)", ("Packera aurea", "Packera antennariifolia", "Packera schweinitziana"), ("Packera obovata", "Packera glabella"), 1),
+    ("scape_to_basal_leaf_ratio", "3_Keypoint_Geom", False, "Scape-to-Basal-Leaf Ratio (Tall P. anonyma/paupercula > robust basal P. aurea)", ("Packera anonyma", "Packera paupercula"), ("Packera aurea", "Packera antennariifolia"), 1),
+    ("base_angle_deg", "3_Keypoint_Geom", False, "Lamina Base Angle (Cordate/truncate P. aurea/schweinitziana > tapering P. obovata/paupercula)", ("Packera aurea", "Packera schweinitziana"), ("Packera obovata", "Packera paupercula", "Packera dubia"), 1),
+    ("apex_angle_deg", "3_Keypoint_Geom", False, "Lamina Apex Angle (Rounded-obtuse P. obovata/aurea > acute P. schweinitziana/millefolia)", ("Packera obovata", "Packera aurea"), ("Packera schweinitziana", "Packera millefolia"), 1),
+    ("basal_cordate_index", "3_Keypoint_Geom", False, "Basal Cordate Sinus Index (Cordate P. aurea/schweinitziana > cuneate P. obovata/paupercula)", ("Packera aurea", "Packera schweinitziana"), ("Packera obovata", "Packera paupercula", "Packera dubia"), 1),
+    ("lamina_curvature", "3_Keypoint_Geom", False, "Midrib Lamina Curvature (Curved/flexuous vs straight)", ("Packera millefolia", "Packera glabella"), ("Packera obovata", "Packera pauciflora"), 0),
+    ("margin_serration_index", "3_Keypoint_Geom", False, "Margin Serration Index (Pinnatifid/serrate P. millefolia/plattensis > subentire P. obovata/dubia)", ("Packera millefolia", "Packera plattensis", "Packera glabella"), ("Packera obovata", "Packera dubia"), 1),
+    ("margin_tooth_acuteness", "3_Keypoint_Geom", False, "Margin Tooth Acuteness (Sharp teeth P. schweinitziana/plattensis > crenate P. obovata/aurea)", ("Packera schweinitziana", "Packera plattensis", "Packera millefolia"), ("Packera obovata", "Packera aurea"), 1),
+    ("terminal_lobe_area_frac", "3_Keypoint_Geom", False, "Terminal Lobe Area Fraction (Entire/unlobed P. obovata/aurea > dissected P. millefolia/glabella)", ("Packera obovata", "Packera aurea"), ("Packera millefolia", "Packera glabella", "Packera plattensis"), 1),
+    ("cauline_solidity_med", "4_Heteroblasty", False, "Cauline Leaf Solidity (Subentire cauline P. obovata > pinnatisect cauline P. millefolia/anonyma)", ("Packera obovata", "Packera pauciflora"), ("Packera millefolia", "Packera anonyma", "Packera plattensis"), 1),
+    ("cauline_dissection_index_med", "4_Heteroblasty", False, "Cauline Dissection Index (Pinnatifid cauline P. millefolia/anonyma > P. obovata)", ("Packera millefolia", "Packera anonyma", "Packera plattensis"), ("Packera obovata", "Packera pauciflora"), 1),
+    ("cauline_aspect_ratio_med", "4_Heteroblasty", False, "Cauline Aspect Ratio (Linear-pinnatifid cauline P. anonyma/paupercula > clasping P. obovata/glabella)", ("Packera anonyma", "Packera paupercula"), ("Packera obovata", "Packera glabella"), 1),
+    ("Cauline_PC1", "4_Heteroblasty", False, "Cauline Symmetric EFA PC1", ("Packera obovata", "Packera glabella"), ("Packera anonyma", "Packera millefolia"), 0),
+    ("Cauline_ECT_PC1", "4_Heteroblasty", False, "Cauline Radial ECT PC1", ("Packera millefolia", "Packera anonyma"), ("Packera obovata", "Packera pauciflora"), 0),
+    ("basal_vs_cauline_length_ratio", "4_Heteroblasty", True, "Basal-to-Cauline Length Ratio (Reduced cauline P. aurea/dubia > leafy-stemmed P. glabella)", ("Packera aurea", "Packera dubia"), ("Packera glabella", "Packera millefolia"), 1),
+    ("basal_vs_cauline_solidity_delta", "4_Heteroblasty", False, "Basal-minus-Cauline Solidity Heteroblasty (Entire basal + pinnatifid cauline P. aurea/paupercula > uniform P. millefolia/glabella)", ("Packera aurea", "Packera paupercula", "Packera anonyma"), ("Packera glabella", "Packera millefolia"), 1),
+    ("heteroblasty_efa_distance", "4_Heteroblasty", False, "Basal-to-Cauline EFA Shape Divergence (Dimorphic P. aurea/anonyma > uniform P. millefolia)", ("Packera aurea", "Packera anonyma"), ("Packera millefolia", "Packera obovata"), 1),
+    ("heteroblasty_ect_distance", "4_Heteroblasty", False, "Basal-to-Cauline ECT Divergence", ("Packera aurea", "Packera anonyma"), ("Packera millefolia", "Packera obovata"), 1),
+    ("blade_cie_l_q85_sheet_delta", "5_Photometry_Wool", False, "Basal Leaf Q85 Wool Lightness Delta (Tomentose P. antennariifolia/dubia/plattensis > glabrous P. aurea/schweinitziana)", ("Packera antennariifolia", "Packera dubia", "Packera plattensis"), ("Packera aurea", "Packera schweinitziana", "Packera glabella"), 1),
+    ("blade_cie_l_sheet_delta", "5_Photometry_Wool", False, "Basal Leaf Median Lightness Delta (Tomentose P. antennariifolia/dubia/plattensis > glabrous P. aurea/schweinitziana)", ("Packera antennariifolia", "Packera dubia", "Packera plattensis"), ("Packera aurea", "Packera schweinitziana"), 1),
+    ("basal_zone_cie_l_delta", "5_Photometry_Wool", False, "Proximal Leaf-Base Floccose Wool Enrichment (Base-tufted P. plattensis/dubia > glabrous P. glabella/aurea)", ("Packera plattensis", "Packera dubia", "Packera paupercula"), ("Packera glabella", "Packera schweinitziana"), 1),
+    ("abaxial_cie_l_sheet_delta", "5_Photometry_Wool", False, "Abaxial Underside White-Felt Delta (White-felted P. antennariifolia/dubia > green P. aurea/glabella)", ("Packera antennariifolia", "Packera dubia", "Packera plattensis"), ("Packera aurea", "Packera glabella"), 1),
+    ("cauline_cie_l_q85_sheet_delta", "5_Photometry_Wool", False, "Cauline Leaf Q85 Wool Lightness Delta (Woolly P. dubia/plattensis > glabrous P. aurea/glabella)", ("Packera dubia", "Packera plattensis", "Packera antennariifolia"), ("Packera aurea", "Packera glabella", "Packera schweinitziana"), 1),
+    ("basal_to_cauline_wool_delta", "5_Photometry_Wool", False, "Basal-to-Cauline Wool Retention (Persistent stem wool P. plattensis/dubia > glabrous P. aurea/glabella)", ("Packera plattensis", "Packera dubia", "Packera antennariifolia"), ("Packera aurea", "Packera glabella", "Packera schweinitziana"), 1),
+    ("blade_cie_l_norm", "5_Photometry_Wool", False, "Unreferenced Raw Blade Lightness L* (Diagnostic Control for Scanner Drift)", ("Packera antennariifolia", "Packera dubia", "Packera plattensis"), ("Packera aurea", "Packera schweinitziana"), 1),
+    ("capitula_count", "6_Reproductive", False, "Fertile Capitula per Plant (Many-headed P. glabella/anonyma > few-headed P. pauciflora/crawfordii)", ("Packera glabella", "Packera anonyma", "Packera millefolia"), ("Packera pauciflora", "Packera crawfordii"), 1),
+    ("log1p_capitulum_count", "6_Reproductive", False, "Log1p Fertile Capitula per Plant (P. glabella/anonyma > P. pauciflora/crawfordii)", ("Packera glabella", "Packera anonyma", "Packera millefolia"), ("Packera pauciflora", "Packera crawfordii"), 1),
+    ("corymb_head_count_est", "6_Reproductive", False, "Cluster-Deconvolved Extra Capitula (Dense corymbs P. anonyma/glabella > lax P. pauciflora/crawfordii)", ("Packera anonyma", "Packera glabella"), ("Packera pauciflora", "Packera crawfordii"), 1),
+    ("AR_inv", "6_Reproductive", False, "Lateral Involucre Aspect Ratio H/W (Narrow cylindrical P. millefolia/anonyma > broad campanulate P. crawfordii/pauciflora)", ("Packera millefolia", "Packera anonyma", "Packera paupercula"), ("Packera crawfordii", "Packera pauciflora"), 1),
+    ("radiate_head_fraction", "6_Reproductive", False, "Radiate Capitula Fraction (Radiate P. aurea/obovata/glabella > discoid P. pauciflora)", ("Packera aurea", "Packera obovata", "Packera glabella"), ("Packera pauciflora",), 1),
+)
+
+
+def load_canonical_trait_audit_dataframe(db_path: Path, discovery_run_id: str = "dubia_20261127_a47e16/01_eastern_discovery") -> pd.DataFrame:
+    conn = sqlite3.connect(str(db_path))
+    df = pd.read_sql_query(
+        """
+        SELECT om.*,
+               v.institutionCode, v.recordedBy, v.recordNumber, v.year AS collection_year,
+               v.determiner_tier AS voucher_tier, v.type_status AS voucher_type_status,
+               pi.plant_height_cm, pi.scape_to_basal_leaf_ratio, pi.is_bent_stem,
+               vrp.capitula_count, vrp.corymb_head_count_est, vrp.involucre_height_mm,
+               vrp.involucre_width_mm, vrp.AR_inv AS vrp_ar_inv, vrp.radiate_head_fraction,
+               vrp.voucher_phenological_state
+        FROM otu_morphometrics om
+        JOIN vouchers v ON v.catalogNumber = om.catalogNumber
+        LEFT JOIN plant_individuals pi ON pi.catalogNumber = om.catalogNumber AND pi.plant_individual_id = om.plant_individual_id
+        LEFT JOIN voucher_reproductive_phenology vrp ON vrp.catalogNumber = om.catalogNumber AND vrp.plant_individual_id = om.plant_individual_id
+        WHERE om.run_id = ? AND v.qc_status = 'PASS'
+        """,
+        conn,
+        params=(discovery_run_id,),
+    )
+    el = pd.read_sql_query(
+        """
+        SELECT catalogNumber, plant_individual_id, leaf_zone, blade_cie_l_q85_sheet_delta
+        FROM extracted_leaves
+        WHERE efa_qc_pass = 1 AND COALESCE(is_abaxial_pressed_leaf, 0) = 0
+              AND blade_cie_l_q85_sheet_delta IS NOT NULL
+        """,
+        conn,
+    )
+    conn.close()
+
+    if not el.empty:
+        el["lz"] = el["leaf_zone"].astype(str).str.strip().str.lower()
+        b_med = el[el["lz"] == "basal"].groupby(["catalogNumber", "plant_individual_id"])["blade_cie_l_q85_sheet_delta"].median()
+        c_med = el[el["lz"] == "cauline"].groupby(["catalogNumber", "plant_individual_id"])["blade_cie_l_q85_sheet_delta"].median()
+        idx_tups = list(zip(df["catalogNumber"], df["plant_individual_id"]))
+        c_vals = np.array([c_med.get(k, np.nan) for k in idx_tups], dtype=float)
+        b_vals = np.array([b_med.get(k, np.nan) for k in idx_tups], dtype=float)
+        df["cauline_cie_l_q85_sheet_delta"] = c_vals
+        df["basal_to_cauline_wool_delta"] = np.where(np.isfinite(c_vals) & np.isfinite(b_vals), c_vals - b_vals, np.nan)
+
+    df["AR_inv"] = pd.to_numeric(df["AR_inv"], errors="coerce").combine_first(pd.to_numeric(df["vrp_ar_inv"], errors="coerce"))
+    cc = pd.to_numeric(df["capitula_count"], errors="coerce")
+    df["capitula_count"] = np.where(cc >= 1.0, cc, np.nan)
+    df["log1p_capitulum_count"] = np.where(cc >= 1.0, np.log1p(cc), np.nan)
+    ce = pd.to_numeric(df["corymb_head_count_est"], errors="coerce")
+    df["corymb_head_count_est"] = np.where(cc >= 1.0, ce, np.nan)
+
+    cal_mask = (pd.to_numeric(df["is_calibrated_mm"], errors="coerce").fillna(0) == 1) & (
+        ~df["scale_source"].astype(str).str.lower().isin(["uncalibrated_px", "uncalibrated", "default_dpi_prior", "none", ""])
+    )
+    df["_is_strict_mm"] = cal_mask
+    for tr, _, req_mm, *_ in TRAIT_SPECS:
+        if tr in df.columns:
+            vals = pd.to_numeric(df[tr], errors="coerce")
+            if req_mm:
+                vals = vals.where(cal_mask, np.nan)
+            df[tr] = vals
+
+    # Build collector+number+year cross-herbarium isoduplicate key
+    iso_keys: List[str] = []
+    stop_w = {"and", "with", "jr", "sr", "iii", "dr", "prof", "collector", "unknown", "et", "al"}
+    for sp, rb, rn, yr in zip(df["species_standardized"], df["recordedBy"], df["recordNumber"], df["collection_year"]):
+        if not rb or not rn or pd.isna(yr):
+            iso_keys.append("")
+            continue
+        m = re.search(r"[1-9][0-9]{2,6}", str(rn))
+        words = [w.lower() for w in re.findall(r"[A-Za-z]{3,}", str(rb)) if w.lower() not in stop_w]
+        if not m or not words:
+            iso_keys.append("")
+            continue
+        surname = words[0] if "," in str(rb) else words[-1]
+        iso_keys.append(f"{sp}||{surname}||{m.group(0)}||{int(yr)}")
+    df["_iso_key"] = iso_keys
+    return df
+
+
+def _oneway_icc(groups: List[np.ndarray]) -> Tuple[float, float, int]:
+    valid = [g[np.isfinite(g)] for g in groups if np.sum(np.isfinite(g)) >= 2]
+    if len(valid) < 5:
+        return np.nan, np.nan, len(valid)
+    k_grp = len(valid)
+    ns = np.array([len(g) for g in valid], dtype=float)
+    n_tot = float(np.sum(ns))
+    all_v = np.concatenate(valid)
+    grand_m = float(np.mean(all_v))
+    ss_b = float(np.sum([len(g) * (float(np.mean(g)) - grand_m) ** 2 for g in valid]))
+    ss_w = float(np.sum([np.sum((g - float(np.mean(g))) ** 2) for g in valid]))
+    ms_b = ss_b / max(1.0, k_grp - 1.0)
+    ms_w = ss_w / max(1.0, n_tot - k_grp)
+    k0 = (n_tot - float(np.sum(ns ** 2)) / n_tot) / max(1.0, k_grp - 1.0)
+    denom = ms_b + (k0 - 1.0) * ms_w
+    icc = (ms_b - ms_w) / denom if denom > 1e-12 else np.nan
+    f_stat = ms_b / ms_w if ms_w > 1e-12 else np.nan
+    p_val = float(1.0 - stats.f.cdf(f_stat, k_grp - 1.0, n_tot - k_grp)) if np.isfinite(f_stat) else np.nan
+    return round(float(icc), 4), signif_f(p_val), k_grp
+
+
+def signif_f(val: float) -> float:
+    return float(f"{val:.4g}") if (val is not None and np.isfinite(val)) else np.nan
+
+
+def run_gate1_repeatability(df: pd.DataFrame) -> pd.DataFrame:
+    # Sheet-level aggregation for cross-herbarium duplicate sets across >= 2 distinct institutionCodes
+    sheet_grp = df.groupby(["_iso_key", "catalogNumber", "institutionCode"], as_index=False)
+    rows: List[Dict[str, Any]] = []
+    valid_iso = df[df["_iso_key"] != ""]
+    iso_inst_cnt = valid_iso.groupby("_iso_key")["institutionCode"].nunique()
+    cross_keys = set(iso_inst_cnt[iso_inst_cnt >= 2].index)
+    sub_cross = df[df["_iso_key"].isin(cross_keys)]
+
+    multi_ramet_cats = set(df.groupby("catalogNumber")["plant_individual_id"].nunique().loc[lambda s: s >= 2].index)
+    sub_ramet = df[df["catalogNumber"].isin(multi_ramet_cats)]
+
+    for tr, fam, *_ in TRAIT_SPECS:
+        if tr not in df.columns:
+            continue
+        s_med = sub_cross.groupby(["_iso_key", "catalogNumber"])[tr].median().reset_index()
+        cross_groups = [g[tr].to_numpy(dtype=float) for _, g in s_med.groupby("_iso_key")]
+        icc_cross, p_cross, n_cross = _oneway_icc(cross_groups)
+
+        ramet_groups = [g[tr].to_numpy(dtype=float) for _, g in sub_ramet.groupby("catalogNumber")]
+        icc_ramet, p_ramet, n_ramet = _oneway_icc(ramet_groups)
+        rows.append({
+            "trait_name": tr, "family": fam,
+            "n_cross_herbarium_sets": n_cross, "icc_cross_herbarium": icc_cross, "p_cross_herbarium": p_cross,
+            "n_sister_ramet_sheets": n_ramet, "icc_sister_ramets": icc_ramet, "p_sister_ramets": p_ramet,
+        })
+    return pd.DataFrame(rows)
+
+
+def _type2_partial_eta2(y: np.ndarray, blocks: Dict[str, np.ndarray]) -> Dict[str, float]:
+    X_full = np.column_stack([np.ones(len(y))] + list(blocks.values()))
+    beta, *_ = np.linalg.lstsq(X_full, y, rcond=None)
+    sse_full = float(np.sum((y - X_full @ beta) ** 2))
+    out: Dict[str, float] = {}
+    for k_drop in blocks:
+        kept = [np.ones(len(y))] + [v for k, v in blocks.items() if k != k_drop]
+        X_red = np.column_stack(kept)
+        b_r, *_ = np.linalg.lstsq(X_red, y, rcond=None)
+        sse_red = float(np.sum((y - X_red @ b_r) ** 2))
+        ssr_drop = max(0.0, sse_red - sse_full)
+        out[k_drop] = round(ssr_drop / max(1e-12, ssr_drop + sse_full), 4)
+    return out
+
+
+def run_gate2_nuisance_variance(df: pd.DataFrame) -> pd.DataFrame:
+    gs = df[
+        df["voucher_tier"].isin(["Tier_0_Type_Anchor", "Tier_0_Type", "Tier_1_Gold", "Tier_2_Silver"])
+        | (df["voucher_type_status"].fillna("").astype(str).str.strip() != "")
+    ].copy()
+    top_inst = set(gs["institutionCode"].value_counts().head(20).index)
+    gs["inst_grp"] = np.where(gs["institutionCode"].isin(top_inst), gs["institutionCode"].astype(str), "OTHER")
+    gs["pheno_grp"] = gs["voucher_phenological_state"].fillna("unknown").astype(str)
+    gs["log_ppm"] = np.log(pd.to_numeric(gs["pixels_per_mm"], errors="coerce").clip(lower=1.0))
+    gs["yr_num"] = pd.to_numeric(gs["collection_year"], errors="coerce")
+
+    rows: List[Dict[str, Any]] = []
+    for tr, fam, *_ in TRAIT_SPECS:
+        if tr not in gs.columns:
+            continue
+        cols_req = [tr, "species_standardized", "inst_grp", "pheno_grp", "log_ppm", "yr_num"]
+        sub = gs[cols_req].dropna()
+        sp_cnts = sub["species_standardized"].value_counts()
+        sub = sub[sub["species_standardized"].isin(sp_cnts[sp_cnts >= 8].index)]
+        if len(sub) < 80 or sub["species_standardized"].nunique() < 4:
+            continue
+        yv = sub[tr].to_numpy(dtype=float)
+        if np.std(yv) < 1e-8:
+            continue
+        yz = (yv - np.mean(yv)) / np.std(yv)
+        blocks: Dict[str, np.ndarray] = {
+            "taxon": pd.get_dummies(sub["species_standardized"], drop_first=True, dtype=float).to_numpy(),
+            "institution": pd.get_dummies(sub["inst_grp"], drop_first=True, dtype=float).to_numpy(),
+            "phenophase": pd.get_dummies(sub["pheno_grp"], drop_first=True, dtype=float).to_numpy(),
+            "year": ((sub["yr_num"] - sub["yr_num"].mean()) / max(1e-6, sub["yr_num"].std())).to_numpy(dtype=float)[:, None],
+        }
+        if tr != "pixels_per_mm":
+            blocks["dpi"] = ((sub["log_ppm"] - sub["log_ppm"].mean()) / max(1e-6, sub["log_ppm"].std())).to_numpy(dtype=float)[:, None]
+        etas = _type2_partial_eta2(yz, blocks)
+        e_tax = etas.get("taxon", 0.0)
+        e_dpi = etas.get("dpi", 0.0)
+        e_inst = etas.get("institution", 0.0)
+        e_yr = etas.get("year", 0.0)
+        e_phe = etas.get("phenophase", 0.0)
+        tech_sum = round(e_dpi + e_inst + e_yr, 4)
+        rows.append({
+            "trait_name": tr, "family": fam, "n_gold_silver": len(sub),
+            "eta2_taxon": e_tax, "eta2_institution": e_inst, "eta2_dpi": e_dpi,
+            "eta2_year": e_yr, "eta2_phenophase": e_phe,
+            "eta2_tech_total": tech_sum,
+            "signal_to_tech_ratio": round(e_tax / max(0.002, tech_sum), 2),
+        })
+    return pd.DataFrame(rows)
+
+
+def run_gate4_fna_positive_controls(df: pd.DataFrame) -> pd.DataFrame:
+    gs = df[
+        df["voucher_tier"].isin(["Tier_0_Type_Anchor", "Tier_0_Type", "Tier_1_Gold", "Tier_2_Silver"])
+        | (df["voucher_type_status"].fillna("").astype(str).str.strip() != "")
+    ].copy()
+    rows: List[Dict[str, Any]] = []
+    for tr, fam, _, fna_lbl, hi_taxa, lo_taxa, exp_sign in TRAIT_SPECS:
+        if tr not in gs.columns:
+            continue
+        sub = gs[["species_standardized", tr]].dropna()
+        sp_vc = sub["species_standardized"].value_counts()
+        keep_sp = sp_vc[sp_vc >= 8].index
+        sub_kw = sub[sub["species_standardized"].isin(keep_sp)]
+        if len(keep_sp) >= 3:
+            grp_arrays = [g[tr].to_numpy(dtype=float) for _, g in sub_kw.groupby("species_standardized")]
+            kw_h, kw_p = stats.kruskal(*grp_arrays)
+            kw_eta2 = max(0.0, (float(kw_h) - len(grp_arrays) + 1.0) / max(1.0, len(sub_kw) - len(grp_arrays)))
+        else:
+            kw_h, kw_p, kw_eta2 = np.nan, np.nan, np.nan
+
+        hi_v = sub[sub["species_standardized"].isin(hi_taxa)][tr].to_numpy(dtype=float)
+        lo_v = sub[sub["species_standardized"].isin(lo_taxa)][tr].to_numpy(dtype=float)
+        if len(hi_v) >= 5 and len(lo_v) >= 5:
+            u_stat, mw_p = stats.mannwhitneyu(hi_v, lo_v, alternative="two-sided")
+            r_rb = (2.0 * float(u_stat)) / (len(hi_v) * len(lo_v)) - 1.0
+            med_hi, med_lo = float(np.median(hi_v)), float(np.median(lo_v))
+            dir_ok = True if exp_sign == 0 else ((med_hi > med_lo) if exp_sign > 0 else (med_hi < med_lo))
+        else:
+            mw_p, r_rb, med_hi, med_lo, dir_ok = np.nan, np.nan, np.nan, np.nan, False
+
+        rows.append({
+            "trait_name": tr, "family": fam, "fna_hypothesis": fna_lbl,
+            "n_measured_gs": len(sub), "kw_h_15sp": round(float(kw_h), 2) if np.isfinite(kw_h) else np.nan,
+            "kw_p_15sp": signif_f(kw_p), "kw_eta2_15sp": round(float(kw_eta2), 4) if np.isfinite(kw_eta2) else np.nan,
+            "fna_high_med": round(med_hi, 3) if np.isfinite(med_hi) else np.nan,
+            "fna_low_med": round(med_lo, 3) if np.isfinite(med_lo) else np.nan,
+            "fna_rank_biserial_r": round(float(r_rb), 3) if np.isfinite(r_rb) else np.nan,
+            "fna_mw_p": signif_f(mw_p), "fna_direction_matches": bool(dir_ok),
+        })
+    out = pd.DataFrame(rows)
+    if not out.empty:
+        valid_p = out["fna_mw_p"].fillna(1.0).to_numpy(dtype=float)
+        # Benjamini-Hochberg FDR
+        n_m = len(valid_p)
+        order = np.argsort(valid_p)
+        q_vals = np.empty(n_m, dtype=float)
+        prev = 1.0
+        for rank_idx in range(n_m - 1, -1, -1):
+            orig_i = order[rank_idx]
+            q_i = min(prev, valid_p[orig_i] * n_m / float(rank_idx + 1))
+            q_vals[orig_i] = signif_f(q_i)
+            prev = q_i
+        out["fna_bh_q"] = q_vals
+    return out
+
