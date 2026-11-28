@@ -190,16 +190,15 @@ def rescore_anatomical_leaf_zones(el_df: pd.DataFrame) -> List[Tuple[float, floa
                 leaf_recs, crowns_by_pid=cr_pass, capitula_detections=cap_box,
                 root_boxes=root_box, is_bent_stem=bool(int(r0.get("is_bent_stem") or 0)),
             )
-            for _, r_l in grp.iterrows():
+            for idx_l, r_l in grp.iterrows():
                 lid_i = int(r_l["leaf_id"])
                 if lid_i in z_res:
-                    mask_r = (el_df["catalogNumber"] == _cat) & (el_df["plant_individual_id"] == _pid) & (el_df["leaf_id"] == lid_i)
                     lz_new, zc_new = str(z_res[lid_i]["leaf_zone"]), float(z_res[lid_i]["leaf_zone_confidence"])
                     if int(r_l.get("is_calibrated_mm") or 0) == 1 and pd.notna(r_l.get("blade_length_mm")) and 0.0 < float(r_l["blade_length_mm"]) < 6.0:
                         lz_new, zc_new = "cauline", max(zc_new if lz_new == "cauline" else 0.85, 0.85)
-                    el_df.loc[mask_r, "leaf_zone"] = lz_new
-                    el_df.loc[mask_r, "leaf_zone_confidence"] = round(zc_new, 4)
-                    el_df.loc[mask_r, "dist_from_crown_norm"] = z_res[lid_i]["dist_from_crown_norm"]
+                    el_df.at[idx_l, "leaf_zone"] = lz_new
+                    el_df.at[idx_l, "leaf_zone_confidence"] = round(zc_new, 4)
+                    el_df.at[idx_l, "dist_from_crown_norm"] = z_res[lid_i]["dist_from_crown_norm"]
 
         # Within-rosette sibling aspect-ratio half-fold screen on basal leaves
         grp_after = el_df.loc[grp.index]
@@ -326,6 +325,16 @@ def sync_rescored_csv_snapshots(
                         "" if col_s in _STR_SYNC_COLS else
                         (col_s == "efa_qc_pass" if col_s in _BOOL_SYNC_COLS else (0 if col_s in _INT_SYNC_COLS else np.nan))
                     )
+                elif col_s in _BOOL_SYNC_COLS:
+                    s_b = m_df[col_s]
+                    m_df[col_s] = (
+                        s_b.astype(str).str.strip().str.lower().isin({"1", "1.0", "true", "t", "yes"})
+                        if s_b.dtype == object else pd.to_numeric(s_b, errors="coerce").fillna(0).ne(0)
+                    ).astype(bool)
+                elif col_s in _INT_SYNC_COLS:
+                    m_df[col_s] = pd.to_numeric(m_df[col_s], errors="coerce").fillna(0).astype(int)
+                elif col_s in _STR_SYNC_COLS:
+                    m_df[col_s] = m_df[col_s].fillna("").astype(str)
                 elif col_s not in _NON_FLOAT_SYNC_COLS:
                     m_df[col_s] = pd.to_numeric(m_df[col_s], errors="coerce")
             for _, r_u in el_df.iterrows():
