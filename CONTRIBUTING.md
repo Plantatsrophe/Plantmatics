@@ -27,7 +27,7 @@ Every active Python and R module alongside every shell script obeys a universal 
 | `scripts/core/config.py` | `< 240` lines | `config_run_context.py`, `config_dataclasses.py`, `config_pipeline_cls.py`, `config_resolvers.py` |
 | `scripts/core/db_schema.py` & `db.py` | `< 240` / `< 250` lines | Eight `db_schema_*.py` DDL/migration modules paired with thirteen `db_*.py` persistence/purge modules |
 | `scripts/core/db_utils.R` | `< 150` lines | Thirteen auto-sourced `db_r_*.R` SQLite/DuckDB and stage-persistence modules |
-| `scripts/morphometrics/03_fourier_extractor.R` | `< 500` lines | `step03_config_scale_utils.R`, `step03_ect_traits_utils.R`, `dissected_leaf_utils.R` (`dissect_*.R`), `fourier_parallel_utils.R`, `scripts/figures/step03_figures.R` |
+| `scripts/morphometrics/03_fourier_extractor.R` | `< 500` lines | `step03_config_scale_utils.R`, `step03_ect_traits_utils.R`, `dissected_leaf_utils.R` (`dissect_*.R` including `dissect_ontogeny_reaction_norm.R` `< 360`), `fourier_parallel_utils.R`, `scripts/figures/step03_figures.R` |
 | `scripts/morphometrics/04_gmm_morphotools.R` | `< 500` lines | `step04_allometry_merger_utils.R`, `step04_trait_projection_utils.R`, `gmm_icl_bootstrap_utils.R`, `authority_weighting_utils.R` (`auth_*.R`), `plasticity_mitigation_utils.R`, `pub_ecoregion_manova_utils.R` (`ecoregion_*.R`), `pub_figures_utils.R` (`pub_taxon_label_utils.R`), `scripts/figures/step04_figures.R` |
 | `scripts/figures/theme_packera_pub.R` | `< 400` lines | `scripts/figures/basemap_exemplar_utils.R` (`< 240`), `scripts/figures/step03_figures.R` to `step07b_network_figures.R` |
 | `scripts/analysis/05_multimodal_spatial_rf.R` | `< 500` lines | `step05_*_utils.R`, `edaphic_*_utils.R`, `step05_sdm_maxent.R`, `scripts/figures/step05*_figures.R` |

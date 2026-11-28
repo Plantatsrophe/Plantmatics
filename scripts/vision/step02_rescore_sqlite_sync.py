@@ -126,17 +126,18 @@ def rescore_anatomical_leaf_zones(el_df: pd.DataFrame) -> List[Tuple[float, floa
 
         has_caps = int(r0.get("eff_capitula_count") or 0) > 0
         med_bld = float(grp["blade_length_px"].median()) if grp["blade_length_px"].notna().any() else 90.0
-        p_height = (
-            float(r0["plant_height_px"])
-            if pd.notna(r0.get("plant_height_px")) and float(r0["plant_height_px"]) > 20.0
-            else (max(320.0, 3.8 * max(med_bld, 40.0)) if len(grp) >= 2 else None)
-        )
+        has_ver_height = bool(pd.notna(r0.get("plant_height_px")) and float(r0["plant_height_px"]) > 20.0)
+        p_height = float(r0["plant_height_px"]) if has_ver_height else (max(320.0, 3.8 * max(med_bld, 40.0)) if len(grp) >= 1 else None)
         cx_eval, cy_eval = (cx_cr if cx_cr is not None else 1500.0), (cy_cr if cy_cr is not None else 2200.0)
 
-        # Reconstruct anatomical frame whenever >= 2 leaves exist (flowering OR sterile)
-        if len(grp) >= 2 and p_height is not None:
+        # Reconstruct 2D anatomical frame across all plant individuals (>= 1 leaf)
+        if len(grp) >= 1 and p_height is not None:
             leaf_recs: List[Dict[str, Any]] = []
             n_prox_pet = 0
+            ys_box = [float(v) for v in pd.concat([grp.get("bbox_y1", pd.Series(dtype=float)), grp.get("bbox_y2", pd.Series(dtype=float))]).dropna()]
+            xs_box = [float(v) for v in pd.concat([grp.get("bbox_x1", pd.Series(dtype=float)), grp.get("bbox_x2", pd.Series(dtype=float))]).dropna()]
+            y_top_est = (min(ys_box) - 0.15 * max(med_bld, 60.0)) if ys_box else (cy_eval - p_height)
+            x_cap_est = float(np.median(xs_box)) if xs_box else cx_eval
             for _, r_l in grp.iterrows():
                 lid_i = int(r_l["leaf_id"])
                 bld_px = float(r_l["blade_length_px"]) if pd.notna(r_l.get("blade_length_px")) and float(r_l["blade_length_px"]) > 0 else 80.0
@@ -144,39 +145,60 @@ def rescore_anatomical_leaf_zones(el_df: pd.DataFrame) -> List[Tuple[float, floa
                 pet_px = float(r_l["petiole_length_px"]) if pd.notna(r_l.get("petiole_length_px")) and float(r_l["petiole_length_px"]) >= 0 else 0.0
                 pet_w_px = float(r_l["petiole_width_px"]) if pd.notna(r_l.get("petiole_width_px")) and float(r_l["petiole_width_px"]) >= 0 else np.nan
                 pbr_v = float(r_l["petiole_to_blade_ratio"]) if pd.notna(r_l.get("petiole_to_blade_ratio")) else (pet_px / max(bld_px, 1.0))
+                sl_wt = float(np.clip((0.36 - (pet_w_px / bld_w_px)) / 0.20, 0.0, 1.0)) if (np.isfinite(pet_w_px) and np.isfinite(bld_w_px) and bld_w_px > 1.0 and pet_w_px > 0.0) else 1.0
+                clean_pbr = pbr_v * (max(sl_wt, 0.25) if sl_wt < 1.0 else 1.0) if (pbr_v >= 0.12 and sl_wt > 0.02) else 0.0
                 dc_prev = float(r_l["dist_from_crown_norm"]) if pd.notna(r_l.get("dist_from_crown_norm")) else np.nan
                 cy_rel = float(r_l["cy_rel_plant_bbox"]) if pd.notna(r_l.get("cy_rel_plant_bbox")) else np.nan
                 s_est = max(0.0, min(1.0, 1.0 - cy_rel)) if np.isfinite(cy_rel) else (max(0.0, min(1.0, dc_prev)) if np.isfinite(dc_prev) else 0.0)
-                y_c = cy_eval - s_est * p_height
-                y_base, y_apex = min(cy_eval, y_c + 0.5 * bld_px), y_c - 0.5 * bld_px
-                y_tip = min(cy_eval, y_base + min(pet_px, 0.45 * p_height))
-                has_pet_m = bool(pet_px > 0.0 or pbr_v >= 0.12)
+                bx1_v, by1_v = r_l.get("bbox_x1"), r_l.get("bbox_y1")
+                bx2_v, by2_v = r_l.get("bbox_x2"), r_l.get("bbox_y2")
+                if pd.notna(bx1_v) and pd.notna(by1_v) and pd.notna(bx2_v) and pd.notna(by2_v):
+                    lx_c, ly_c = 0.5 * (float(bx1_v) + float(bx2_v)), 0.5 * (float(by1_v) + float(by2_v))
+                    y_base, y_apex = min(float(by2_v), ly_c + 0.35 * bld_px), max(float(by1_v), ly_c - 0.35 * bld_px)
+                    dx_cr, dy_cr = cx_eval - lx_c, cy_eval - y_base
+                    dn_cr = max(math.hypot(dx_cr, dy_cr), 1.0)
+                    step_t = min(clean_pbr * bld_px, dn_cr) if clean_pbr >= 0.14 else 0.0
+                    p_tip_xy = (lx_c + step_t * (dx_cr / dn_cr), y_base + step_t * (dy_cr / dn_cr))
+                    p_base_xy, p_apex_xy = (lx_c, y_base), (lx_c, y_apex)
+                    bbox_tup = (float(by1_v), float(bx1_v), float(by2_v), float(bx2_v))
+                else:
+                    y_c = cy_eval - s_est * p_height
+                    y_base, y_apex = min(cy_eval, y_c + 0.5 * bld_px), y_c - 0.5 * bld_px
+                    y_tip = min(cy_eval, y_base + min(clean_pbr * bld_px, 0.45 * p_height))
+                    p_base_xy, p_apex_xy, p_tip_xy, bbox_tup = (cx_eval, y_base), (cx_eval, y_apex), (cx_eval, y_tip), None
+                has_pet_m = bool(clean_pbr >= 0.14)
                 if has_pet_m and s_est <= 0.45:
                     n_prox_pet += 1
                 leaf_recs.append({
                     "leaf_id": lid_i, "plant_individual_id": int(_pid),
-                    "p_base_sheet": (cx_eval, y_base), "p_apex_sheet": (cx_eval, y_apex), "p_petiole_tip": (cx_eval, y_tip),
+                    "p_base_sheet": p_base_xy, "p_apex_sheet": p_apex_xy, "p_petiole_tip": p_tip_xy, "bbox": bbox_tup,
                     "blade_length_px": bld_px, "blade_width_px": bld_w_px,
-                    "petiole_length_px": pet_px, "petiole_width_px": pet_w_px,
-                    "petiole_to_blade_ratio": pbr_v, "has_petiole_mask": has_pet_m,
+                    "petiole_length_px": clean_pbr * bld_px, "petiole_width_px": pet_w_px,
+                    "petiole_to_blade_ratio": clean_pbr, "has_petiole_mask": has_pet_m,
+                    "basal_cordate_index": float(r_l["basal_cordate_index"]) if pd.notna(r_l.get("basal_cordate_index")) else 0.0,
                     "cy_rel_plant_bbox": cy_rel if np.isfinite(cy_rel) else (1.0 - s_est),
                     "bilateral_dice": float(r_l["bilateral_dice"]) if pd.notna(r_l.get("bilateral_dice")) else np.nan,
                     "si_a": float(r_l["si_a"]) if pd.notna(r_l.get("si_a")) else np.nan,
                     "lm3_gates_pass": bool(int(r_l["lm3_gates_pass"]) != 0) if pd.notna(r_l.get("lm3_gates_pass")) else True,
                 })
-            has_rosette_root = bool((cx_cr is not None and cy_cr is not None and n_prox_pet >= 1) or n_prox_pet >= 2)
-            cap_box = [(cy_eval - p_height - 20.0, cx_eval - 20.0, cy_eval - p_height + 20.0, cx_eval + 20.0)] if has_caps else []
+            has_rosette_root = bool(has_ver_height or (not has_caps and n_prox_pet >= 1) or n_prox_pet >= 2)
+            cap_y = min(y_top_est, cy_eval - 0.60 * p_height)
+            cap_box = [(cap_y - 20.0, x_cap_est - 20.0, cap_y + 20.0, x_cap_est + 20.0)] if has_caps else []
             root_box = [(cy_eval - 20.0, cx_eval - 20.0, cy_eval + 20.0, cx_eval + 20.0)] if has_rosette_root else []
+            cr_pass = {int(_pid): (cx_eval, cy_eval)} if (has_rosette_root and cx_cr is not None and cy_cr is not None) else {}
             z_res = classify_zone(
-                leaf_recs, crowns_by_pid={int(_pid): (cx_eval, cy_eval)}, capitula_detections=cap_box,
+                leaf_recs, crowns_by_pid=cr_pass, capitula_detections=cap_box,
                 root_boxes=root_box, is_bent_stem=bool(int(r0.get("is_bent_stem") or 0)),
             )
             for _, r_l in grp.iterrows():
                 lid_i = int(r_l["leaf_id"])
                 if lid_i in z_res:
                     mask_r = (el_df["catalogNumber"] == _cat) & (el_df["plant_individual_id"] == _pid) & (el_df["leaf_id"] == lid_i)
-                    el_df.loc[mask_r, "leaf_zone"] = z_res[lid_i]["leaf_zone"]
-                    el_df.loc[mask_r, "leaf_zone_confidence"] = z_res[lid_i]["leaf_zone_confidence"]
+                    lz_new, zc_new = str(z_res[lid_i]["leaf_zone"]), float(z_res[lid_i]["leaf_zone_confidence"])
+                    if int(r_l.get("is_calibrated_mm") or 0) == 1 and pd.notna(r_l.get("blade_length_mm")) and 0.0 < float(r_l["blade_length_mm"]) < 6.0:
+                        lz_new, zc_new = "cauline", max(zc_new if lz_new == "cauline" else 0.85, 0.85)
+                    el_df.loc[mask_r, "leaf_zone"] = lz_new
+                    el_df.loc[mask_r, "leaf_zone_confidence"] = round(zc_new, 4)
                     el_df.loc[mask_r, "dist_from_crown_norm"] = z_res[lid_i]["dist_from_crown_norm"]
 
         # Within-rosette sibling aspect-ratio half-fold screen on basal leaves

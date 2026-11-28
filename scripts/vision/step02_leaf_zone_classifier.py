@@ -14,6 +14,7 @@ import numpy as np
 
 from scripts.vision.step02_leaf_zone_geometry import (
     build_pid_geometry_context,
+    compute_auriculate_clasping_score,
     compute_leaf_archetype_score,
     compute_pid_vertical_metrics,
     parse_zone_inputs,
@@ -233,23 +234,34 @@ def _trace_pid_inward_rays(
 
     dists_att_crown = [float(math.hypot(pt_a[0] - c_pt[0], pt_a[1] - c_pt[1])) for pt_a in traced_att_pts]
     n_converging = sum(1 for c_flag in ray_converges_to_crown if c_flag)
+    auric_scores = [compute_auriculate_clasping_score(pid_items[k][1], effective_pet_ratios[k]) for k in range(n_leaves_pid)]
+    pid_max_pet = max(effective_pet_ratios, default=0.0)
+    xs_b = [float(g["p_base"][0]) for g in g_list]
+    ys_b = [float(g["p_base"][1]) for g in g_list]
+    cx_span = (max(xs_b) - min(xs_b)) if n_leaves_pid >= 2 else 0.0
+    cy_span = max((max(ys_b) - min(ys_b)) if n_leaves_pid >= 2 else 1.0, 1.0)
     return {
         "traced_att_pts": traced_att_pts, "dists_att_crown": dists_att_crown,
         "max_dist_att": max(dists_att_crown) if dists_att_crown else 0.0,
         "ray_converges_to_crown": ray_converges_to_crown, "n_converging": n_converging,
         "frac_converging": float(n_converging) / float(max(n_leaves_pid, 1)),
         "intrinsic_has_pet": intrinsic_has_pet, "effective_pet_ratios": effective_pet_ratios,
-        "effective_has_pet": effective_has_pet, "att_span_px": att_span_px,
-        "att_elongation": att_elongation, "stem_axis_vec": stem_axis_vec, "p_bend": p_bend,
+        "effective_has_pet": effective_has_pet, "auric_scores": auric_scores,
+        "pid_max_pet": pid_max_pet, "cx_span": cx_span, "cy_span": cy_span,
+        "att_span_px": att_span_px, "att_elongation": att_elongation,
+        "stem_axis_vec": stem_axis_vec, "p_bend": p_bend,
     }
 
 
 def _score_single_leaf_zone(
     idx_item: int, g_item: Mapping[str, Any], ray_info: Mapping[str, Any],
     c_pt: Tuple[float, float], cap_pt: Optional[Tuple[float, float]], r_hub: float,
-    flags: Mapping[str, bool],
+    flags: Mapping[str, bool], cy_rel_i: float = 0.5,
 ) -> Tuple[str, float, float]:
-    """Compute `(zone_label, zone_conf, dist_norm)` across all 4 anatomical organ-presence cases."""
+    """
+    Compute shape-independent Two-Expert continuous shoot posterior `p_basal in [0.02, 0.98]`
+    (`s_dev = 1 - p_basal` stored losslessly via `(zone_label, max(p_basal, 1 - p_basal))`).
+    """
     traced_att_pts = ray_info["traced_att_pts"]
     p_att = traced_att_pts[idx_item]
     dist_crown_px = ray_info["dists_att_crown"][idx_item]
@@ -257,62 +269,60 @@ def _score_single_leaf_zone(
     converges_i = ray_info["ray_converges_to_crown"][idx_item]
     pet_ratio = ray_info["effective_pet_ratios"][idx_item]
     has_pet = ray_info["effective_has_pet"][idx_item]
+    auric_i = ray_info["auric_scores"][idx_item]
+    pid_max_pet = ray_info["pid_max_pet"]
+    n_leaves_pid = len(traced_att_pts)
     p_bend = ray_info["p_bend"]
+
+    rel_pet_def = (
+        float(np.clip((pid_max_pet - pet_ratio) / max(pid_max_pet, 0.35), 0.0, 1.0))
+        if (n_leaves_pid >= 2 and pid_max_pet >= 0.22)
+        else 0.0
+    )
+    eta_ins = -0.35 + 2.35 * math.log1p(min(max(pet_ratio, 0.0), 3.5)) - 1.45 * rel_pet_def - 2.10 * auric_i
 
     if flags["is_detached_sterile_rosette"]:
         dist_norm = min(0.24, dist_crown_px / max(3.5 * r_hub, 150.0))
-        p_basal = max(0.76, min(0.98, 0.92 - 0.35 * dist_norm + (0.06 if has_pet else 0.0)))
-    elif flags["is_rooted_sterile_tuft"] and converges_i:
+        eta_tot = max(1.05, eta_ins + 1.95 - 0.80 * dist_norm)
+    elif flags["is_rooted_sterile_tuft"] and (converges_i or has_pet):
         dist_norm = min(0.22, dist_crown_px / max(3.5 * r_hub, 150.0))
-        p_basal = max(0.78, min(0.98, 0.94 - 0.35 * dist_norm + (0.04 if has_pet else 0.0)))
+        eta_tot = max(1.15, eta_ins + 2.05 - 0.75 * dist_norm)
     elif flags["is_clipped_upper_flowering_stem"]:
         dist_norm = max(0.55, min(1.0, 0.55 + 0.45 * project_along_stem_polyline(p_att, c_pt, cap_pt, p_bend))) if cap_pt is not None else 0.75
-        p_basal = max(0.04, min(0.32, 0.35 * (1.0 - dist_norm)))
+        eta_tot = min(-0.65, eta_ins - 1.65 - 0.65 * (dist_norm - 0.55))
     elif flags["has_caps"] and cap_pt is not None:
         p_tip_raw = g_item["p_tip"]
         raw_d_tip = float(math.hypot(p_tip_raw[0] - c_pt[0], p_tip_raw[1] - c_pt[1]))
         s_stem_tip = project_along_stem_polyline(p_tip_raw, c_pt, cap_pt, p_bend)
         scape_span = max(math.hypot(cap_pt[0] - c_pt[0], cap_pt[1] - c_pt[1]), 1.5 * r_hub, 100.0)
         dist_norm = max(0.0, min(1.0, 0.78 * s_stem_tip + 0.22 * min(1.0, raw_d_tip / scape_span)))
-
-        is_long_pet_rosette = bool(has_pet and pet_ratio >= 0.30 and s_stem_tip <= 0.22 and (converges_i or raw_d_tip <= 1.95 * r_hub))
-        if converges_i and s_stem_tip <= 0.18 and (raw_d_tip <= 1.15 * r_hub or (has_pet and raw_d_tip <= 1.55 * r_hub)):
-            dist_norm = min(dist_norm, 0.18)
-            p_basal = max(0.68, min(0.98, 0.90 - 0.55 * dist_norm + min(0.10, 0.15 * pet_ratio)))
-        elif is_long_pet_rosette:
-            dist_norm = min(dist_norm, 0.24)
-            p_basal = max(0.64, min(0.95, 0.82 - 0.35 * dist_norm + min(0.10, 0.12 * pet_ratio)))
-        elif s_stem_tip <= 0.14 and raw_d_tip <= 1.10 * r_hub:
-            p_basal = max(0.62, min(0.95, 0.84 - 0.60 * dist_norm + (0.08 if has_pet else 0.0)))
-        elif s_stem_tip <= 0.18 and has_pet and raw_d_tip <= 1.45 * r_hub:
-            p_basal = max(0.56, min(0.88, 0.78 - 0.55 * dist_norm + min(0.12, 0.15 * pet_ratio)))
+        if flags.get("untrusted_euc_axis", False) and p_bend is None:
+            w_pos = 0.22
+        elif flags["has_roots"] or flags["pid_has_explicit_crown"]:
+            w_pos = 1.15
         else:
-            p_basal = max(0.04, min(0.46, 0.42 * (1.0 - dist_norm) + (0.03 if (has_pet and s_stem_tip < 0.24) else 0.0)))
-    elif flags["has_roots"] and not flags["has_caps"]:
+            w_pos = 0.55
+        stem_lin = max(-1.35, min(1.10, (0.28 - dist_norm) / 0.28))
+        tuft_bonus = 0.35 if (converges_i and dist_norm <= 0.20) else 0.0
+        eta_tot = eta_ins + w_pos * stem_lin + tuft_bonus
+    elif not flags["has_caps"]:
         dist_norm = max(0.0, min(1.0, dist_crown_px / max(max_dist_att, 2.5 * r_hub, 120.0)))
-        if converges_i or dist_crown_px <= 1.25 * r_hub or (dist_norm <= 0.42 and has_pet):
-            dist_norm = min(dist_norm, 0.30)
-            p_basal = max(0.65, min(0.98, 0.88 - 0.45 * dist_norm + (0.08 if has_pet else 0.0)))
+        if flags["is_sessile_stem_fragment"] and not flags["pid_has_explicit_crown"]:
+            dist_norm = max(0.55, min(1.0, 0.55 + 0.45 * dist_norm))
+            eta_tot = min(-0.45, eta_ins - 1.35)
         else:
-            p_basal = max(0.06, min(0.46, 0.44 * (1.0 - dist_norm)))
+            eta_topo = (1.85 if has_pet else 0.75) - 0.85 * dist_norm + (0.25 if converges_i else 0.0)
+            eta_tot = eta_ins + eta_topo
     else:
-        radial_c4 = max(0.0, min(1.0, dist_crown_px / max(max_dist_att, 2.5 * r_hub, 120.0)))
         sv = ray_info["stem_axis_vec"]
         proj_vals = [(pt_a[0] - c_pt[0]) * sv[0] + (pt_a[1] - c_pt[1]) * sv[1] for pt_a in traced_att_pts]
         p_min = min(proj_vals) if proj_vals else 0.0
         p_ptp = max(max(proj_vals) - p_min, 2.5 * r_hub, 120.0) if proj_vals else 120.0
-        s_axis = max(0.0, min(1.0, (proj_vals[idx_item] - p_min) / p_ptp))
-        dist_norm = max(radial_c4, s_axis) if ray_info["n_converging"] >= 2 else s_axis
-        if flags["is_sessile_stem_fragment"] and not flags["pid_has_explicit_crown"]:
-            dist_norm = max(0.55, min(1.0, 0.55 + 0.45 * s_axis))
-            p_basal = max(0.04, min(0.42, 0.40 * (1.0 - dist_norm)))
-        elif converges_i or dist_crown_px <= 1.15 * r_hub or (dist_norm <= 0.32 and has_pet):
-            dist_norm = min(dist_norm, 0.28)
-            p_basal = max(0.64, min(0.96, 0.86 - 0.45 * dist_norm + (0.06 if has_pet else 0.0)))
-        else:
-            p_basal = max(0.06, min(0.46, 0.44 * (1.0 - dist_norm)))
+        dist_norm = max(0.0, min(1.0, (proj_vals[idx_item] - p_min) / p_ptp))
+        eta_tot = eta_ins + 0.45 * max(-1.2, min(1.0, (0.30 - dist_norm) / 0.30))
 
-    p_basal = max(0.0, min(1.0, float(p_basal)))
+    p_basal = float(np.clip(1.0 / (1.0 + math.exp(-max(-12.0, min(12.0, eta_tot)))), 0.02, 0.98))
+    _ = cy_rel_i
     return ("basal" if p_basal >= 0.50 else "cauline"), round(float(max(p_basal, 1.0 - p_basal)), 4), dist_norm
 
 
@@ -409,6 +419,15 @@ def classify_leaf_zone_anatomical(
             ):
                 is_detached_sterile_rosette = True
 
+        eff_pets = ray_info["effective_pet_ratios"]
+        has_low_sessile = any((not ray_info["effective_has_pet"][k]) and cy_rel_by_leaf[k] >= 0.65 for k in range(n_leaves_pid))
+        has_long_pet_any = any(eff_pets[k] >= 0.40 for k in range(n_leaves_pid))
+        has_top_rosette = any(eff_pets[k] >= 0.45 and cy_rel_by_leaf[k] <= 0.30 for k in range(n_leaves_pid))
+        likely_v_folded = bool(
+            has_caps and n_leaves_pid >= 3
+            and ((has_low_sessile and has_long_pet_any) or (ray_info["cx_span"] > 0.80 * ray_info["cy_span"]) or is_bent_stem)
+        )
+
         flags = {
             "has_roots": has_roots,
             "has_caps": has_caps,
@@ -417,11 +436,12 @@ def classify_leaf_zone_anatomical(
             "is_rooted_sterile_tuft": bool(has_roots and not has_caps and (frac_converging >= 0.70 or att_span_px < 2.2 * r_hub)),
             "is_clipped_upper_flowering_stem": is_clipped_upper_flowering_stem,
             "is_sessile_stem_fragment": is_sessile_stem_fragment,
+            "untrusted_euc_axis": bool(likely_v_folded or has_top_rosette),
         }
 
         for idx_item, (lid, rec) in enumerate(pid_items):
             zone_label, zone_conf, dist_norm = _score_single_leaf_zone(
-                idx_item, g_list[idx_item], ray_info, c_pt, cap_pt, r_hub, flags
+                idx_item, g_list[idx_item], ray_info, c_pt, cap_pt, r_hub, flags, cy_rel_i=cy_rel_by_leaf[idx_item]
             )
             results[int(lid)] = {
                 "leaf_zone": zone_label,

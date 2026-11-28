@@ -20,31 +20,29 @@ def _safe_finite(val: Any) -> Optional[float]:
     if val is None:
         return None
     try:
-        fval = float(val)
-        return fval if np.isfinite(fval) else None
+        fv = float(val)
+        return fv if np.isfinite(fv) else None
     except (TypeError, ValueError):
         return None
 
 
 def _safe_nonneg_float(val: Any) -> Optional[float]:
-    fval = _safe_finite(val)
-    return fval if (fval is not None and fval >= 0.0) else None
+    fv = _safe_finite(val)
+    return fv if (fv is not None and fv >= 0.0) else None
 
 
 def _coerce_finite_xy(val: Any) -> Optional[Tuple[float, float]]:
-    if val is not None and isinstance(val, (tuple, list, np.ndarray)) and len(val) >= 2:
-        if np.isfinite(val[0]) and np.isfinite(val[1]):
-            return (float(val[0]), float(val[1]))
+    if val is not None and isinstance(val, (tuple, list, np.ndarray)) and len(val) >= 2 and np.isfinite(val[0]) and np.isfinite(val[1]):
+        return (float(val[0]), float(val[1]))
     return None
 
 
 def _parse_xy_map(raw_map: Optional[Mapping[int, Any]]) -> Dict[int, Tuple[float, float]]:
-    out: Dict[int, Tuple[float, float]] = {}
-    if raw_map:
-        for k, v in raw_map.items():
-            if v is not None and len(v) >= 2 and np.isfinite(v[0]) and np.isfinite(v[1]):
-                out[int(k)] = (float(v[0]), float(v[1]))
-    return out
+    return {
+        int(k): (float(v[0]), float(v[1]))
+        for k, v in (raw_map or {}).items()
+        if v is not None and len(v) >= 2 and np.isfinite(v[0]) and np.isfinite(v[1])
+    }
 
 
 def parse_zone_inputs(
@@ -217,14 +215,42 @@ def resolve_leaf_blade_length_px(rec: Mapping[str, Any], geom: Mapping[str, Any]
     return 50.0
 
 
+def _slender_petiole_weight(rec: Mapping[str, Any]) -> float:
+    """Discount wide clasping leaf bases (`petiole_width / blade_width > 0.30`) mistaken for petioles."""
+    pw = _safe_nonneg_float(rec.get("petiole_width_px"))
+    bw = _safe_nonneg_float(rec.get("blade_width_px"))
+    if pw is None or bw is None or bw <= 1e-4:
+        pw = _safe_nonneg_float(rec.get("petiole_width_mm"))
+        bw = _safe_nonneg_float(rec.get("blade_width_mm"))
+    if pw is not None and bw is not None and bw > 1e-4 and pw > 0.0:
+        return float(np.clip((0.36 - (pw / bw)) / 0.20, 0.0, 1.0))
+    return 1.0
+
+
+def compute_auriculate_clasping_score(rec: Mapping[str, Any], clean_pet_ratio: float) -> float:
+    """Measure proximal clasping ear-lobe overhang without a slender petiole (100% lamina-outline-free)."""
+    bci = _safe_finite(rec.get("basal_cordate_index")) or 0.0
+    no_pet_wt = float(np.clip((0.22 - clean_pet_ratio) / 0.22, 0.0, 1.0))
+    return float(no_pet_wt * max(0.0, min(0.35, bci)) * 2.5)
+
+
 def resolve_intrinsic_petiole_ratio(
     rec: Mapping[str, Any], geom: Mapping[str, Any], blade_px: float, dist_crown_px: float
 ) -> Tuple[float, bool]:
-    """Evaluate leaf-intrinsic petiole ratio and topological petiole presence without conflating crown distance."""
+    """Evaluate slenderness-gated petiole ratio and presence without pose micro-noise or crown distance."""
     pet_mask = rec.get("petiole_mask")
-    has_pet_mask = bool(rec.get("has_petiole_mask", False)) or (
-        isinstance(pet_mask, np.ndarray) and np.count_nonzero(pet_mask) > 0
-    )
+    explicit_mask = isinstance(pet_mask, np.ndarray) and np.count_nonzero(pet_mask) > 0
+    has_pet_mask = bool(rec.get("has_petiole_mask", False)) or explicit_mask
+    slender_wt = _slender_petiole_weight(rec)
+
+    def _clean(raw_r: float) -> Tuple[float, bool]:
+        if raw_r < 0.12 and not explicit_mask:
+            return 0.0, False
+        if slender_wt <= 0.02 and not explicit_mask:
+            return 0.0, False
+        eff_r = float(raw_r * (max(slender_wt, 0.25) if slender_wt < 1.0 else 1.0))
+        return eff_r, bool(eff_r >= 0.14)
+
     pose_poly = max(
         _safe_nonneg_float(rec.get("pose_petiole_polyline_px")) or 0.0,
         _safe_nonneg_float(geom.get("pose_poly_px")) or 0.0,
@@ -235,7 +261,7 @@ def resolve_intrinsic_petiole_ratio(
 
     direct_pet_px = max(pose_poly, geo_skel, tip_base_px if tip_base_px > 3.0 else 0.0)
     if direct_pet_px > 0.0:
-        return (float(direct_pet_px / blade_px) if blade_px > 1e-6 else 0.0), True
+        return _clean(float(direct_pet_px / blade_px) if blade_px > 1e-6 else 0.0)
 
     far_from_crown = dist_crown_px > 1.75 * max(blade_px, 1.0) and not has_pet_mask
     r_val = _safe_nonneg_float(rec.get("petiole_to_blade_ratio"))
@@ -244,13 +270,13 @@ def resolve_intrinsic_petiole_ratio(
             crown_ratio_est = dist_crown_px / max(blade_px, 1.0)
             if abs(r_val - crown_ratio_est) <= 0.25 * max(crown_ratio_est, 1.0):
                 return 0.0, False
-        return r_val, True
+        return _clean(r_val)
 
     p_val = _safe_nonneg_float(rec.get("petiole_length_px"))
     if p_val is not None and p_val > 0.0:
         if far_from_crown and abs(p_val - dist_crown_px) <= 5.0:
             return 0.0, False
-        return (float(p_val / blade_px) if blade_px > 1e-6 else 0.0), True
+        return _clean(float(p_val / blade_px) if blade_px > 1e-6 else 0.0)
 
     pet_mm = _safe_nonneg_float(rec.get("petiole_length_mm"))
     if pet_mm is not None and pet_mm > 0.0:
@@ -259,10 +285,10 @@ def resolve_intrinsic_petiole_ratio(
             r_mm = float(pet_mm / blade_mm)
             if far_from_crown and r_mm > 1.75:
                 return 0.0, False
-            return r_mm, True
-        return 0.18, True
+            return _clean(r_mm)
+        return _clean(0.18)
 
-    return (0.18 if has_pet_mask else 0.0), has_pet_mask
+    return ((0.18, True) if explicit_mask else (0.0, False))
 
 
 def build_pid_geometry_context(

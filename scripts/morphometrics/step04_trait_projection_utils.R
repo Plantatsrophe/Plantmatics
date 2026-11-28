@@ -40,7 +40,8 @@ prepare_step04_standardized_features <- function(closed_df, pca_cols, outline_on
 
   caul_het_raw <- c("basal_vs_cauline_solidity_delta", "cauline_cie_l_q85_sheet_delta", "basal_to_cauline_wool_delta",
                     "heteroblasty_efa_distance", "heteroblasty_ect_distance",
-                    "cauline_dissection_index_med", "cauline_solidity_med", "cauline_ect_lobe_complexity", "Cauline_PC1", "Cauline_ECT_PC1")
+                    "cauline_dissection_index_med", "cauline_solidity_med", "cauline_ect_lobe_complexity", "Cauline_PC1", "Cauline_ECT_PC1",
+                    "ontogeny_efa_slope_pc1", "ontogeny_ect_slope_pc1", "ontogeny_solidity_slope", "ontogeny_ar_slope", "ontogeny_mid_curvature")
   diag_phys_raw <- c("log_centsize", "petiole_length_mm", "lamina_trace_length_mm", "plant_height_cm")
   repro_arch_raw <- c("log1p_capitulum_count", "petiole_to_blade_ratio", "scape_to_basal_leaf_ratio")
   topo_arch_raw <- c("ECT_PC1", "ECT_PC2", "ECT_PC3", "ect_lobe_complexity", "basal_cordate_index", "solidity", "q25_solidity", "dissection_index",

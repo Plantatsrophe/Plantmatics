@@ -43,6 +43,9 @@ class TestSQLSchema20261127Roundtrip(unittest.TestCase):
         expected_om_cols = (
             "cda_oof_posterior_prob", "cl_target_threshold",
             "self_morph_mahal_d2", "self_morph_df", "open_set_df",
+            "ontogeny_s_min", "ontogeny_s_span", "ontogeny_blup_r2",
+            "ontogeny_efa_slope_pc1", "ontogeny_ect_slope_pc1",
+            "ontogeny_solidity_slope", "ontogeny_ar_slope", "ontogeny_mid_curvature",
         )
         expected_backbone_cols = {
             "species_standardized", "target_genus", "accepted_scientific_name",
@@ -289,6 +292,47 @@ class TestSQLSchema20261127Roundtrip(unittest.TestCase):
                 self.assertEqual(conn2.execute("SELECT COUNT(*) FROM curation_triage;").fetchone()[0], 0)
             finally:
                 conn2.close()
+
+    def test_step03_empirical_bayes_reaction_norm_100pct_retention_and_routing(self) -> None:
+        """Verify continuous s_dev bijection, 100% transitional leaf retention (s_min <= 0.65 active), and apical guard (s_min > 0.65)."""
+        from scripts.tests._r_session import rscript_available, run_warm_r_cmd
+
+        if not rscript_available():
+            self.skipTest("Rscript unavailable or fast audit active.")
+        r_code = (
+            "if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL); "
+            "source('scripts/morphometrics/dissected_leaf_utils.R'); "
+            "source('scripts/morphometrics/fourier_parallel_utils.R'); "
+            "df_bi <- data.frame(leaf_zone = c('basal','basal','cauline','cauline'), "
+            "  leaf_zone_confidence = c(0.92, 0.56, 0.55, 0.88), stringsAsFactors = FALSE); "
+            "s_bi <- resolve_continuous_shoot_index_r(df_bi); "
+            "stopifnot(max(abs(s_bi - c(0.08, 0.44, 0.55, 0.88))) < 1e-6); "
+            "cl_df <- data.frame("
+            "  catalogNumber = c('P_BAS','P_BAS','P_TRN','P_TRN','P_CLN','P_CLN','P_TYP'), "
+            "  plant_individual_id = 0L, leaf_id = c(1L,2L,1L,2L,1L,2L,1L), "
+            "  determiner_tier = 'Tier_1_Gold', is_type_specimen = c(rep(FALSE,6), TRUE), "
+            "  leaf_zone = c('basal','cauline','basal','cauline','cauline','cauline','cauline'), "
+            "  leaf_zone_confidence = c(0.90, 0.85, 0.58, 0.55, 0.82, 0.90, 0.88), "
+            "  solidity = c(0.92, 0.54, 0.78, 0.72, 0.52, 0.48, 0.55), "
+            "  aspect_ratio = c(1.4, 3.2, 1.9, 2.2, 3.4, 3.8, 3.1), "
+            "  dissection_index = c(1.1, 2.1, 1.4, 1.5, 2.2, 2.4, 2.0), "
+            "  ECT_PC1 = c(-1.2, 1.4, -0.2, 0.2, 1.5, 1.8, 1.3), "
+            "  A1 = c(-1.10, -0.50, -0.82, -0.74, -0.48, -0.42, -0.52), "
+            "  D1 = c(0.65, 0.25, 0.46, 0.41, 0.23, 0.19, 0.26), stringsAsFactors = FALSE); "
+            "sp_df <- aggregate_step03_otu_medians_fast(cl_df, c('A1','D1'), c('A1','D1')); "
+            "sp_rn <- fit_apply_step03_ontogenetic_reaction_norms(cl_df, sp_df, c('A1','D1')); "
+            "sp_rt <- apply_otu_confidence_routing_tier(sp_rn, cl_df); "
+            "r_trn <- sp_rt[sp_rt$catalogNumber == 'P_TRN', ]; "
+            "r_cln <- sp_rt[sp_rt$catalogNumber == 'P_CLN', ]; "
+            "stopifnot(r_trn$morph_tier_source == 'Basal_Rosette'); "
+            "stopifnot(r_cln$morph_tier_source == 'Cauline_Only_Fallback'); "
+            "stopifnot(is.finite(r_trn$ontogeny_blup_r2), is.finite(r_trn$ontogeny_efa_slope_pc1), is.finite(r_trn$ontogeny_ect_slope_pc1)); "
+            "stopifnot(r_trn$solidity > 0.78); "
+            "cat('EB_REACTION_NORM_OK\\n')"
+        )
+        proc = run_warm_r_cmd(["Rscript", "-e", r_code], stage_key="step03", cwd=PROJECT_ROOT)
+        self.assertEqual(proc.returncode, 0, f"R EB reaction norm test failed:\n{proc.stderr}\n{proc.stdout}")
+        self.assertIn("EB_REACTION_NORM_OK", proc.stdout)
 
 
 if __name__ == "__main__":

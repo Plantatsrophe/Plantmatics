@@ -248,24 +248,28 @@ filter_basal_lamina_contours <- function(
 
 apply_otu_confidence_routing_tier <- function(specimen_df, closed_leaf_df) {
   if (is.null(specimen_df) || nrow(specimen_df) == 0L || is.null(closed_leaf_df) || nrow(closed_leaf_df) == 0L) return(specimen_df)
-  if (!("morph_tier_source" %in% names(specimen_df)) || !("leaf_zone_confidence" %in% names(closed_leaf_df))) return(specimen_df)
-  s_keys <- paste0(trimws(as.character(specimen_df$catalogNumber)), "__", ifelse(is.na(specimen_df$plant_individual_id), 0L, as.integer(specimen_df$plant_individual_id)))
-  l_keys <- paste0(trimws(as.character(closed_leaf_df$catalogNumber)), "__", ifelse(is.na(closed_leaf_df$plant_individual_id), 0L, as.integer(closed_leaf_df$plant_individual_id)))
-  lz_l <- if ("leaf_zone" %in% names(closed_leaf_df)) tolower(trimws(as.character(closed_leaf_df$leaf_zone))) else rep("basal", nrow(closed_leaf_df))
-  zc_l <- suppressWarnings(as.numeric(closed_leaf_df$leaf_zone_confidence))
-  grp_l <- split(seq_len(nrow(closed_leaf_df)), l_keys)
-  n_trans <- 0L
-  for (i in seq_len(nrow(specimen_df))) {
-    if (isTRUE(specimen_df$morph_tier_source[i] == "Cauline_Only_Fallback")) next
-    idx_l <- grp_l[[s_keys[i]]]
-    if (is.null(idx_l) || length(idx_l) == 0L) next
-    bas_i <- idx_l[is.na(lz_l[idx_l]) | lz_l[idx_l] == "basal"]
-    if (length(bas_i) >= 1L && all(is.finite(zc_l[bas_i]) & zc_l[bas_i] < 0.65)) {
-      specimen_df$morph_tier_source[i] <- "Transitional_Passive"
-      n_trans <- n_trans + 1L
+  if (!("morph_tier_source" %in% names(specimen_df))) return(specimen_df)
+  if (exists("resolve_continuous_shoot_index_r", mode = "function")) {
+    s_dev <- resolve_continuous_shoot_index_r(closed_leaf_df)
+    s_keys <- paste0(trimws(as.character(specimen_df$catalogNumber)), "__", ifelse(is.na(specimen_df$plant_individual_id), 0L, as.integer(specimen_df$plant_individual_id)))
+    l_keys <- paste0(trimws(as.character(closed_leaf_df$catalogNumber)), "__", ifelse(is.na(closed_leaf_df$plant_individual_id), 0L, as.integer(closed_leaf_df$plant_individual_id)))
+    grp_l <- split(seq_len(nrow(closed_leaf_df)), l_keys)
+    n_apical <- 0L
+    for (i in seq_len(nrow(specimen_df))) {
+      idx_l <- grp_l[[s_keys[i]]]
+      if (is.null(idx_l) || length(idx_l) == 0L) next
+      s_min_i <- min(s_dev[idx_l], na.rm = TRUE)
+      if (is.finite(s_min_i) && s_min_i > 0.65) {
+        specimen_df$morph_tier_source[i] <- "Cauline_Only_Fallback"
+        n_apical <- n_apical + 1L
+      } else {
+        specimen_df$morph_tier_source[i] <- "Basal_Rosette"
+      }
+    }
+    if (n_apical > 0L) {
+      message(sprintf("[Step 03 Ontogeny Routing] Retained 100%% of leaves; marked %d pure apical clippings (min s_dev > 0.65) as Cauline_Only_Fallback.", n_apical))
     }
   }
-  if (n_trans > 0L) message(sprintf("[Step 03 Confidence Routing] Flagged %d OTUs with zero high-confidence (conf >= 0.65) basal leaves as Transitional_Passive.", n_trans))
   specimen_df
 }
 

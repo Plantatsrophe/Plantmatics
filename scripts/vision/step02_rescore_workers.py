@@ -235,7 +235,11 @@ def run_ruler_calibration_backfill(el_df: pd.DataFrame, eff_data_dir: Path, n_wo
 
 
 def run_leaf_qc_evaluation(el_df: pd.DataFrame, eff_data_dir: Path, seg_partial: bool, n_workers: int) -> None:
-    """Evaluate read-only leaf QC gates and Packera traits across `el_df` in parallel."""
+    """Evaluate read-only leaf QC gates and Packera traits across `el_df` in parallel, preserving archival tag evictions."""
+    prev_archival = (
+        el_df["qc_flag_reason"].fillna("").astype(str).str.contains("NON_PLANT_ARCHIVAL_ARTIFACT", regex=False).to_numpy()
+        if "qc_flag_reason" in el_df.columns else np.zeros(len(el_df), dtype=bool)
+    )
     qc_worker, proc_pool = _resolve_hook("_eval_single_leaf_qc_worker", _eval_single_leaf_qc_worker), _resolve_hook("ProcessPoolExecutor", ProcessPoolExecutor)
     avail_qc_cols = [c for c in _QC_INPUT_COLS if c in el_df.columns]
     qc_tasks = [(rec, str(eff_data_dir), seg_partial) for rec in el_df[avail_qc_cols].to_dict(orient="records")]
@@ -247,6 +251,13 @@ def run_leaf_qc_evaluation(el_df: pd.DataFrame, eff_data_dir: Path, seg_partial:
     for col in _QC_RESULT_COLS:
         el_df[col] = [r[col] for r in qc_results]
     el_df["_min_rms"] = [r["min_rms"] for r in qc_results]
+    if bool(prev_archival.any()):
+        for idx_a in el_df.index[prev_archival]:
+            toks = [t for t in str(el_df.at[idx_a, "qc_flag_reason"]).split(";") if t and t != "PASS"]
+            if "NON_PLANT_ARCHIVAL_ARTIFACT" not in toks:
+                toks.insert(0, "NON_PLANT_ARCHIVAL_ARTIFACT")
+            el_df.at[idx_a, "efa_qc_pass"] = 0
+            el_df.at[idx_a, "qc_flag_reason"] = ";".join(toks)
 
 
 _ORIG_GLOBALS.update(globals())

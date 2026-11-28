@@ -261,6 +261,42 @@ class TestStep02ShootZonationAndRescorer(unittest.TestCase):
             self.assertAlmostEqual(float(man_out.loc[0, "blade_cie_l_norm"]), 0.712, places=5)
             self.assertAlmostEqual(float(man_out.loc[0, "blade_cie_l_sd"]), 0.045, places=5)
 
+    def test_v_folded_petiole_rescue_clasping_eviction_and_s_dev_bijection(self) -> None:
+        from scripts.vision.organ_crown_metrics import classify_leaf_zone_anatomical
+
+        # Simulate a V-folded specimen where a slender long-petioled rosette leaf sits high on the sheet
+        # while a sessile auriculate-clasping stem leaf sits near the lower fold bend.
+        leaves_vfold = [
+            {
+                "leaf_id": 1, "plant_individual_id": 0,
+                "p_petiole_tip": (620.0, 420.0), "p_base_sheet": (690.0, 360.0), "p_apex_sheet": (760.0, 290.0),
+                "blade_length_px": 100.0, "blade_width_px": 56.0, "petiole_length_px": 92.0, "petiole_width_px": 4.2,
+                "petiole_to_blade_ratio": 0.92, "basal_cordate_index": 0.04, "has_petiole_mask": True,
+            },
+            {
+                "leaf_id": 2, "plant_individual_id": 0,
+                "p_petiole_tip": (505.0, 2120.0), "p_base_sheet": (540.0, 2060.0), "p_apex_sheet": (590.0, 1980.0),
+                "blade_length_px": 96.0, "blade_width_px": 54.0, "petiole_length_px": 84.0, "petiole_width_px": 4.0,
+                "petiole_to_blade_ratio": 0.875, "basal_cordate_index": 0.05, "has_petiole_mask": True,
+            },
+            {
+                "leaf_id": 3, "plant_individual_id": 0,
+                "p_petiole_tip": (498.0, 1880.0), "p_base_sheet": (498.0, 1880.0), "p_apex_sheet": (450.0, 1800.0),
+                "blade_length_px": 82.0, "blade_width_px": 34.0, "petiole_length_px": 3.0, "petiole_width_px": 16.0,
+                "petiole_to_blade_ratio": 0.036, "basal_cordate_index": 0.28, "has_petiole_mask": False,
+            },
+        ]
+        res = classify_leaf_zone_anatomical(
+            leaves_vfold, crowns_by_pid={0: (500.0, 2180.0)}, capitula_detections=[(740.0, 350.0, 780.0, 390.0)],
+        )
+        self.assertEqual(res[1]["leaf_zone"], "basal")
+        self.assertEqual(res[2]["leaf_zone"], "basal")
+        self.assertEqual(res[3]["leaf_zone"], "cauline")
+        s_dev_1 = (1.0 - res[1]["leaf_zone_confidence"]) if res[1]["leaf_zone"] == "basal" else res[1]["leaf_zone_confidence"]
+        s_dev_3 = (1.0 - res[3]["leaf_zone_confidence"]) if res[3]["leaf_zone"] == "basal" else res[3]["leaf_zone_confidence"]
+        self.assertLess(s_dev_1, 0.40)
+        self.assertGreater(s_dev_3, 0.65)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -21,6 +21,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 .dissect_dir <- .resolve_self_dir("scripts/morphometrics", "dissect_zone_and_harmonics.R")
 for (.d_mod in c(
   "dissect_zone_and_harmonics.R",
+  "dissect_ontogeny_reaction_norm.R",
   "dissect_mcd_and_ect.R",
   "dissect_cauline_track.R",
   "dissect_scalars_permanova.R"

@@ -232,7 +232,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/morphometrics/auth_eb_weights.R", 360), ("scripts/morphometrics/auth_gmm_mclust_fit.R", 440), ("scripts/morphometrics/auth_type_basionym_utils.R", 440),
     ("scripts/morphometrics/auth_type_shared_subspace.R", 380), ("scripts/morphometrics/auth_type_morph_control.R", 440), ("scripts/morphometrics/auth_osr_metrics.R", 440),
     ("scripts/morphometrics/auth_oof_cda_audit.R", 440), ("scripts/morphometrics/dissected_leaf_utils.R", 100), ("scripts/morphometrics/dissect_zone_and_harmonics.R", 440),
-    ("scripts/morphometrics/dissect_mcd_and_ect.R", 440), ("scripts/morphometrics/dissect_cauline_track.R", 440), ("scripts/morphometrics/dissect_scalars_permanova.R", 440),
+    ("scripts/morphometrics/dissect_ontogeny_reaction_norm.R", 360), ("scripts/morphometrics/dissect_mcd_and_ect.R", 440), ("scripts/morphometrics/dissect_cauline_track.R", 440), ("scripts/morphometrics/dissect_scalars_permanova.R", 440),
     ("scripts/morphometrics/pub_ecoregion_manova_utils.R", 100), ("scripts/morphometrics/ecoregion_epa_spatial.R", 420), ("scripts/morphometrics/ecoregion_supervised_cda.R", 420),
     ("scripts/morphometrics/ecoregion_manova_stats.R", 400), ("scripts/morphometrics/ecoregion_manova_plot.R", 400), ("scripts/morphometrics/pub_figures_utils.R", 420),
     ("scripts/morphometrics/pub_taxon_label_utils.R", 420), ("scripts/figures/theme_packera_pub.R", 400), ("scripts/figures/icn_palette_utils.R", 230), ("scripts/figures/basemap_exemplar_utils.R", 240),

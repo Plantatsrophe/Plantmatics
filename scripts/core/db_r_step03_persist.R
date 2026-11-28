@@ -318,6 +318,9 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   dyn_num_cols <- intersect(
     c(
       PACKERA_DB_HARMONIC_COLS, PACKERA_DB_PC_COLS, "within_rosette_efa_dispersion",
+      "ontogeny_s_min", "ontogeny_s_span", "ontogeny_blup_r2",
+      "ontogeny_efa_slope_pc1", "ontogeny_ect_slope_pc1",
+      "ontogeny_solidity_slope", "ontogeny_ar_slope", "ontogeny_mid_curvature",
       "dissection_index", "q25_solidity", "dissected_leaf_fraction",
       "leaf_zone_confidence", "dist_from_crown_norm", "cy_rel_plant_bbox",
       "cauline_solidity_med", "cauline_dissection_index_med", "cauline_aspect_ratio_med",
