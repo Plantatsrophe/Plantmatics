@@ -134,14 +134,16 @@ class TestGeometryEdgeCases(unittest.TestCase):
         self.assertAlmostEqual(m_caul["blade_length_mm"], 8.0, places=3)
         self.assertAlmostEqual(res_caul["petiole_length_mm"], 7.625, places=2)
 
-        # Verify crown_fallback_px activates when direct petiole skeleton is absent (None)
+        # Verify native LeafMachine3 rule: missing petiole skeleton/pose stays NaN (never fabricated from crown gap)
         res_fb = approximate_petiole_and_scape_metrics(
             basal_leaves=[{"leaf_id": 1, "plant_individual_id": 0, "p_base": (200.0, 740.0), "p_apex": (200.0, 620.0), "geodesic_petiole_skeleton_px": None}],
             p_crown=(200.0, 800.0),
             px_per_cm=100.0,
             p_corymb=(200.0, 200.0),
+            root_boxes=[],
         )
-        self.assertAlmostEqual(res_fb["leaf_metrics"][0]["petiole_length_px"], 60.0, places=3)
+        self.assertTrue(np.isnan(res_fb["leaf_metrics"][0]["petiole_length_px"]))
+        self.assertTrue(np.isnan(res_fb["plant_height_cm"]))
 
     def test_resample_normalized_contour(self) -> None:
         """Verify resampled contour normalization coordinates."""

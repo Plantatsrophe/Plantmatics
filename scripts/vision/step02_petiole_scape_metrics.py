@@ -132,18 +132,11 @@ def approximate_petiole_and_scape_metrics(
         p_tip = p.get("p_petiole_tip")
         d_pose_polyline = base_poly_px
 
-        crown_fallback_px = (
-            crown_dist_px
-            if (not is_caul_leaf and blade_px > 0.0 and crown_dist_px <= 1.75 * blade_px)
-            else 0.0
-        )
         direct_petiole_px = max(float(d_pose_polyline), float(geodesic_px))
         if direct_petiole_px > 0.0:
             petiole_px = direct_petiole_px
         elif is_caul_leaf:
             petiole_px = 0.0
-        elif crown_fallback_px > 0.0:
-            petiole_px = crown_fallback_px
         else:
             petiole_px = np.nan
         pet_to_blade = (petiole_px / blade_px) if (np.isfinite(petiole_px) and blade_px > 1e-6) else np.nan
@@ -187,6 +180,7 @@ def approximate_petiole_and_scape_metrics(
             return np.nan
         return round(float(np.percentile(vals, 75)), digits)
 
+    has_verified_root = True if root_boxes is None else (len(root_boxes) > 0)
     # Aggregate 75th-percentile outer-rosette metrics per specimen (plant_individual_id) and overall
     by_plant_summary: Dict[int, Dict[str, Any]] = {}
     pids = sorted({int(r["plant_individual_id"]) for r in leaf_metrics})
@@ -211,7 +205,7 @@ def approximate_petiole_and_scape_metrics(
                     float(np.median([p[1] for p in pid_cap_pts])),
                 )
                 pid_scape_px = float(math.hypot(pid_cor[0] - pid_cr[0], pid_cor[1] - pid_cr[1]))
-                if eff_px_per_cm is not None and eff_px_per_cm > 0.0:
+                if has_verified_root and eff_px_per_cm is not None and eff_px_per_cm > 0.0:
                     pid_height_cm = round(float(pid_scape_px / eff_px_per_cm), 3)
                 pid_ref = (
                     (pid_pet_p75 + pid_bld_p75)
@@ -334,7 +328,7 @@ def approximate_petiole_and_scape_metrics(
                     is_bent_stem = True
 
         scape_length_px = best_piecewise_px if is_bent_stem else straight_px
-        if eff_px_per_cm is not None and eff_px_per_cm > 0.0:
+        if has_verified_root and eff_px_per_cm is not None and eff_px_per_cm > 0.0:
             plant_height_cm = round(float(scape_length_px / eff_px_per_cm), 3)
 
         if np.isfinite(petiole_px_p75) and np.isfinite(blade_px_p75) and (petiole_px_p75 + blade_px_p75) > 1e-6:

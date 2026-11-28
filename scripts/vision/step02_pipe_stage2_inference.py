@@ -81,20 +81,22 @@ def _run_batched_crop_pose_for_voucher(
     p_crops: List[np.ndarray] = []
     p_lamina_masks: List[Optional[np.ndarray]] = []
     p_petiole_masks: List[Optional[np.ndarray]] = []
+    sheet_has_spec = bool(
+        spec_mask_sheet is not None and spec_mask_sheet.shape[:2] == (sheet_h, sheet_w) and np.any(spec_mask_sheet > 0)
+    )
     for idx_c, (c_item, c_preds) in enumerate(zip(candidate_s1_crops, all_crop_preds)):
         if not c_preds or not any(int(p_cls) == 0 and np.any(pm_u8 > 0) for _pb, pm_u8, _p_sc, p_cls in c_preds):
             continue
         cy0_p, cx0_p, cy1_p, cx1_p = c_item[4]
-        spec_crop_p = (
-            spec_mask_sheet[cy0_p:cy1_p, cx0_p:cx1_p]
-            if (spec_mask_sheet is not None and spec_mask_sheet.shape[:2] == (sheet_h, sheet_w))
-            else None
-        )
+        spec_crop_p = spec_mask_sheet[cy0_p:cy1_p, cx0_p:cx1_p] if sheet_has_spec and spec_mask_sheet is not None else None
         bm_c, _, pm_c, _ = _unpack_reduced_lm3_crop_preds(
             c_preds, c_item[3].shape[:2],
             specimen_paper_cleaned_mask=spec_crop_p,
             subtract_holes=bool(getattr(pipe, "subtract_holes", True)),
+            sheet_has_specimen_fg=sheet_has_spec,
         )
+        if bm_c is None:
+            continue
         p_idxs.append(idx_c)
         p_crops.append(c_item[3])
         p_lamina_masks.append(bm_c)
@@ -230,21 +232,21 @@ def run_stage2_leaf_and_pose_inference(
                 pipe, candidate_s1_crops, all_crop_preds, spec_mask_sheet, sheet_h, sheet_w
             )
 
+        sheet_has_spec_s2 = bool(
+            spec_mask_sheet is not None and spec_mask_sheet.shape[:2] == (sheet_h, sheet_w) and np.any(spec_mask_sheet > 0)
+        )
         for crop_idx_s2, ((_s1_bbox, _s1_score, s1_cls, crop_bgr, crop_box), crop_preds) in enumerate(
             zip(candidate_s1_crops, all_crop_preds)
         ):
             if not crop_preds:
                 continue
             cy0, cx0, cy1, cx1 = crop_box
-            spec_crop_s2 = (
-                spec_mask_sheet[cy0:cy1, cx0:cx1]
-                if (spec_mask_sheet is not None and spec_mask_sheet.shape[:2] == (sheet_h, sheet_w))
-                else None
-            )
+            spec_crop_s2 = spec_mask_sheet[cy0:cy1, cx0:cx1] if sheet_has_spec_s2 and spec_mask_sheet is not None else None
             best_mask, best_score, best_petiole_mask, best_hole_mask = _unpack_reduced_lm3_crop_preds(
                 crop_preds, crop_bgr.shape[:2],
                 specimen_paper_cleaned_mask=spec_crop_s2,
                 subtract_holes=bool(getattr(pipe, "subtract_holes", True)),
+                sheet_has_specimen_fg=sheet_has_spec_s2,
             )
             if best_mask is None:
                 continue

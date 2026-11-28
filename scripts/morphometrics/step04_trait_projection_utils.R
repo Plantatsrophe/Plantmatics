@@ -38,11 +38,11 @@ prepare_step04_standardized_features <- function(closed_df, pca_cols, outline_on
   aw_vec[!is.finite(aw_vec)] <- 0.0; ref_mask <- aw_vec > 0.0; ref_idx <- which(ref_mask)
   if (length(ref_idx) < 3L) { ref_mask <- rep(TRUE, n); ref_idx <- seq_len(n) }
 
-  caul_het_raw <- c("basal_vs_cauline_length_ratio", "basal_vs_cauline_solidity_delta", "cauline_cie_l_q85_sheet_delta", "basal_to_cauline_wool_delta",
+  caul_het_raw <- c("basal_vs_cauline_solidity_delta", "cauline_cie_l_q85_sheet_delta", "basal_to_cauline_wool_delta",
                     "heteroblasty_efa_distance", "heteroblasty_ect_distance",
                     "cauline_dissection_index_med", "cauline_solidity_med", "cauline_ect_lobe_complexity", "Cauline_PC1", "Cauline_ECT_PC1")
   diag_phys_raw <- c("log_centsize", "petiole_length_mm", "lamina_trace_length_mm", "plant_height_cm")
-  repro_arch_raw <- c("AR_inv", "radiate_head_fraction", "log1p_capitulum_count", "petiole_to_blade_ratio", "scape_to_basal_leaf_ratio")
+  repro_arch_raw <- c("log1p_capitulum_count", "petiole_to_blade_ratio", "scape_to_basal_leaf_ratio")
   topo_arch_raw <- c("ECT_PC1", "ECT_PC2", "ECT_PC3", "ect_lobe_complexity", "basal_cordate_index", "solidity", "q25_solidity", "dissection_index",
                      "terminal_lobe_area_frac", "margin_serration_index", "margin_tooth_acuteness", "base_angle_deg", "apex_angle_deg",
                      "lamina_curvature", "within_rosette_efa_dispersion", "aspect_ratio")
@@ -69,7 +69,7 @@ prepare_step04_standardized_features <- function(closed_df, pca_cols, outline_on
   has_sheet_l <- has_cov("blade_cie_l_q85_sheet_delta_std", 0.70) || has_cov("blade_cie_l_sheet_delta_std", 0.70)
   caul_het_std <- paste0(caul_het_raw, "_std")
   cand_pool <- unique(c(
-    "AR_inv_std", "radiate_head_fraction_std", "log1p_capitulum_count_std", "petiole_to_blade_ratio_std", "scape_to_basal_leaf_ratio_std",
+    "log1p_capitulum_count_std", "petiole_to_blade_ratio_std", "scape_to_basal_leaf_ratio_std",
     "ECT_PC1_std", "ECT_PC2_std", "ECT_PC3_std", "ect_lobe_complexity_std", "basal_cordate_index_std",
     "solidity_std", "q25_solidity_std", "dissection_index_std", "terminal_lobe_area_frac_std",
     "margin_serration_index_std", "margin_tooth_acuteness_std", "base_angle_deg_std", "apex_angle_deg_std", "lamina_curvature_std",

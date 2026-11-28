@@ -179,6 +179,7 @@ main_stage06_diagnosability <- function() {
 
   s4_sibling_mc <- file.path(dirname(src_dir), "04_spatial_thin_field_audit", "data", "tables", "multimodal_conflict_flags.csv")
   merged <- hydrate_ecotypes_from_stage4(merged, s4_sibling_mc)
+  merged <- center_stage06_photometry_by_institution(merged)
   if (!("log1p_capitulum_count" %in% names(merged)) && any(c("capitula_count", "total_capitula") %in% names(merged))) {
     cc_v <- suppressWarnings(as.numeric(merged[[if ("capitula_count" %in% names(merged)) "capitula_count" else "total_capitula"]]))
     merged$log1p_capitulum_count <- ifelse(is.finite(cc_v) & cc_v >= 1, round(log1p(cc_v), 5), NA_real_)

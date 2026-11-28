@@ -114,7 +114,7 @@ res$c2 <- list(uncal_phys_all_na = all(vapply(phys_c, function(cl) all(is.na(df_
 
 # 3. Step 02-03 trait integration, near-constant rejection & deterministic collinearity pruning
 set.seed(33L); Q3 <- qr.Q(qr(matrix(rnorm(40L * 12L), 40L, 12L))); t_const <- 0.999 + rnorm(40L, 0, 1e-4); t_var <- rep(c(0.55, 0.85), each = 20L) + rnorm(40L, 0, 0.02)
-df_f3 <- data.frame(catalogNumber = sprintf("F3_%02d", 1:40), plant_individual_id = 0L, species_standardized = rep(c("Packera aurea", "Packera dubia"), each = 20L), authority_weight = 1.0, spatial_balance_weight = 1.0, morph_tier_source = "Basal_Rosette", is_calibrated_mm = TRUE, scale_source = "ruler_calibrated", PC1 = 2.4 * Q3[, 1L], PC2 = 1.8 * Q3[, 2L], PC3 = 1.2 * Q3[, 3L], ECT_PC1 = 2.5 * Q3[, 4L], ECT_PC2 = 2.0 * Q3[, 5L], ECT_PC3 = 1.6 * Q3[, 6L], basal_cordate_index = 0.25 + 0.70 * Q3[, 7L], blade_cie_l_q85_sheet_delta = -14.0 + 40.0 * Q3[, 8L], radiate_head_fraction = pmin(1.0, pmax(0.0, 0.50 + 2.2 * Q3[, 9L])), terminal_lobe_area_frac = t_const, log_centsize = 3.0 + 2.0 * Q3[, 10L], petiole_length_mm = 25.0 + 40.0 * Q3[, 11L], plant_height_cm = 35.0 + 50.0 * Q3[, 12L], lamina_trace_length_mm = 45.0 + 30.0 * Q3[, 11L], stringsAsFactors = FALSE)
+df_f3 <- data.frame(catalogNumber = sprintf("F3_%02d", 1:40), plant_individual_id = 0L, species_standardized = rep(c("Packera aurea", "Packera dubia"), each = 20L), authority_weight = 1.0, spatial_balance_weight = 1.0, morph_tier_source = "Basal_Rosette", is_calibrated_mm = TRUE, scale_source = "ruler_calibrated", PC1 = 2.4 * Q3[, 1L], PC2 = 1.8 * Q3[, 2L], PC3 = 1.2 * Q3[, 3L], ECT_PC1 = 2.5 * Q3[, 4L], ECT_PC2 = 2.0 * Q3[, 5L], ECT_PC3 = 1.6 * Q3[, 6L], basal_cordate_index = 0.25 + 0.70 * Q3[, 7L], blade_cie_l_q85_sheet_delta = -14.0 + 40.0 * Q3[, 8L], log1p_capitulum_count = round(log1p(pmax(1.0, 14.0 + 20.0 * Q3[, 9L])), 5), radiate_head_fraction = pmin(1.0, pmax(0.0, 0.50 + 2.2 * Q3[, 9L])), terminal_lobe_area_frac = t_const, log_centsize = 3.0 + 2.0 * Q3[, 10L], petiole_length_mm = 25.0 + 40.0 * Q3[, 11L], plant_height_cm = 35.0 + 50.0 * Q3[, 12L], lamina_trace_length_mm = 45.0 + 30.0 * Q3[, 11L], stringsAsFactors = FALSE)
 df_f3$terminal_lobe_area_frac_std <- as.numeric(scale(t_const)); df_fv <- data.frame(terminal_lobe_area_frac = t_var, terminal_lobe_area_frac_std = as.numeric(scale(t_var)))
 flt_const <- filter_biologically_variable_dissection_scalars(df_f3, "terminal_lobe_area_frac_std"); flt_var <- filter_biologically_variable_dissection_scalars(df_fv, "terminal_lobe_area_frac_std")
 df_col <- data.frame(PC1 = Q3[, 1L], PC2 = Q3[, 2L], ECT_PC1 = 3.0 * Q3[, 4L], ECT_PC1_std = as.numeric(scale(Q3[, 4L])) * 0.999, q25_solidity = 0.85 + 0.01 * Q3[, 4L], q25_solidity_std = as.numeric(scale(Q3[, 4L])) * 1.001, basal_cordate_index = 0.25 + 0.70 * Q3[, 7L], basal_cordate_index_std = as.numeric(scale(Q3[, 7L])) * 0.999, blade_cie_l_norm = 0.70 + 0.01 * Q3[, 7L], blade_cie_l_norm_std = as.numeric(scale(Q3[, 7L])) * 1.001)
@@ -259,9 +259,9 @@ class TestStep04TaxonomicClarity(unittest.TestCase):
         gmm_c, cda_c = list(c3["gmm_cols"]), list(c3["cda_cols"])
         self.assertTrue(all(re.match(r"^(PC[0-9]+|ECT_PC[0-9]+(_std)?)$", col) for col in gmm_c), gmm_c)
         self.assertTrue({"PC1", "PC2", "PC3"}.issubset(gmm_c) and any(re.match(r"^ECT_PC1(_std)?$", col) for col in gmm_c))
-        for req in ("basal_cordate_index_std", "blade_cie_l_q85_sheet_delta_std", "radiate_head_fraction_std"):
+        for req in ("basal_cordate_index_std", "blade_cie_l_q85_sheet_delta_std", "log1p_capitulum_count_std"):
             self.assertIn(req, cda_c)
-        for excl in ("terminal_lobe_area_frac_std", "log_centsize_std", "petiole_length_mm_std", "plant_height_cm_std", "lamina_trace_length_mm_std"):
+        for excl in ("terminal_lobe_area_frac_std", "radiate_head_fraction_std", "AR_inv_std", "log_centsize_std", "petiole_length_mm_std", "plant_height_cm_std", "lamina_trace_length_mm_std"):
             self.assertNotIn(excl, cda_c); self.assertNotIn(excl, gmm_c)
         self.assertNotIn("basal_cordate_index_std", c3["outline_cda_cols"])
 

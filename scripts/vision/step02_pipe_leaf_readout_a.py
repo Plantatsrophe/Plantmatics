@@ -97,15 +97,21 @@ def _compute_plant_bbox_rel_y_and_crown_hints(
 
 
 def _apply_blade_photometry_to_inst(
-    inst: DetectedInstance, img_bgr: np.ndarray, sheet_paper_l_ref: float, pixels_per_mm: Optional[float], is_calibrated_mm: bool,
+    inst: DetectedInstance,
+    img_bgr: np.ndarray,
+    sheet_paper_l_ref: float,
+    pixels_per_mm: Optional[float],
+    is_calibrated_mm: bool,
+    specimen_mask: Optional[np.ndarray] = None,
 ) -> None:
-    """Compute wool-preserving 7-key CIELAB lamina photometry and assign attributes onto `inst`."""
+    """Compute wool-preserving 7-key CIELAB lamina photometry using native LM3 UNet++ plant mask."""
     try:
         phot = compute_calibrated_blade_photometry(
             img_bgr, inst.mask, mask_origin=inst.mask_origin, hole_mask=inst.hole_mask,
             petiole_mask=inst.petiole_mask, paper_l_ref=sheet_paper_l_ref,
             pixels_per_mm=pixels_per_mm if is_calibrated_mm else None,
             keypoints_31=inst.keypoints_31 if isinstance(inst.keypoints_31, dict) else None,
+            specimen_mask=specimen_mask,
         )
     except Exception:
         phot = {}
@@ -281,7 +287,9 @@ def orient_and_score_voucher_leaves(
     for inst in instances:
         if int(np.count_nonzero(inst.mask)) <= 0:
             continue
-        _apply_blade_photometry_to_inst(inst, img_bgr, sheet_paper_l_ref, pixels_per_mm, is_calibrated_mm)
+        _apply_blade_photometry_to_inst(
+            inst, img_bgr, sheet_paper_l_ref, pixels_per_mm, is_calibrated_mm, specimen_mask=spec_mask_sheet
+        )
         ox_l, oy_l = inst.mask_origin
         pid_hint_s = crown_hints_sheet.get(int(inst.plant_individual_id))
         crown_local = (float(pid_hint_s[0]) - float(ox_l), float(pid_hint_s[1]) - float(oy_l)) if pid_hint_s is not None else None

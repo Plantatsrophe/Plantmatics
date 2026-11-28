@@ -29,8 +29,9 @@ def _unpack_reduced_lm3_crop_preds(
     crop_shape: Tuple[int, int],
     specimen_paper_cleaned_mask: Optional[np.ndarray] = None,
     subtract_holes: bool = True,
+    sheet_has_specimen_fg: bool = False,
 ) -> Tuple[Optional[np.ndarray], float, Optional[np.ndarray], Optional[np.ndarray]]:
-    """Unpack reduced LM3 `(lamina, score, petiole, hole)` masks and subtract UNet++ interior paper pockets."""
+    """Unpack reduced LM3 `(lamina, score, petiole, hole)` masks, evict non-plant tags, and subtract UNet++ interior paper pockets."""
     ch, cw = int(crop_shape[0]), int(crop_shape[1])
     valid = [p for p in (crop_preds or ()) if p[1] is not None and isinstance(p[1], np.ndarray) and np.any(p[1] > 0)]
     if ch <= 0 or cw <= 0 or not valid:
@@ -54,17 +55,20 @@ def _unpack_reduced_lm3_crop_preds(
     if (
         isinstance(specimen_paper_cleaned_mask, np.ndarray)
         and specimen_paper_cleaned_mask.shape[:2] == (ch, cw)
-        and np.any(specimen_paper_cleaned_mask > 0)
     ):
         lam_b, spec_fg = lamina > 0, specimen_paper_cleaned_mask > 0
         fg_n = int(np.count_nonzero(lam_b))
-        if fg_n >= 64 and float(np.count_nonzero(lam_b & spec_fg)) / float(fg_n) >= 0.55:
-            dist_in = cv2.distanceTransform(lam_b.astype(np.uint8), cv2.DIST_L2, 3) >= 2.0
-            n_sp, sp_l, sp_s, _ = cv2.connectedComponentsWithStats((dist_in & (~spec_fg)).astype(np.uint8), connectivity=8)
-            keep_l = [lbl for lbl in range(1, n_sp) if 16 <= int(sp_s[lbl, cv2.CC_STAT_AREA]) <= int(0.35 * fg_n)]
-            cleaned = lam_b & (~np.isin(sp_l, keep_l)) if keep_l else lam_b
-            if keep_l and int(np.count_nonzero(cleaned)) >= max(32, int(0.50 * fg_n)):
-                lamina = np.where(cleaned, 255, 0).astype(np.uint8)
+        if fg_n >= 64 and (sheet_has_specimen_fg or np.any(spec_fg)):
+            spec_overlap = float(np.count_nonzero(lam_b & spec_fg)) / float(fg_n)
+            if sheet_has_specimen_fg and spec_overlap < 0.12:
+                return None, 0.0, None, None
+            if np.any(spec_fg):
+                dist_in = cv2.distanceTransform(lam_b.astype(np.uint8), cv2.DIST_L2, 3) >= 2.0
+                n_sp, sp_l, sp_s, _ = cv2.connectedComponentsWithStats((dist_in & (~spec_fg)).astype(np.uint8), connectivity=8)
+                keep_l = [lbl for lbl in range(1, n_sp) if int(sp_s[lbl, cv2.CC_STAT_AREA]) >= 16]
+                cleaned = lam_b & (~np.isin(sp_l, keep_l)) if keep_l else lam_b
+                if keep_l and int(np.count_nonzero(cleaned)) >= max(32, int(0.25 * fg_n)):
+                    lamina = np.where(cleaned, 255, 0).astype(np.uint8)
     return lamina, best_score, pet, (hole if (hole is not None and np.any(hole > 0)) else None)
 
 
@@ -286,7 +290,8 @@ def prepare_voucher_scale_stage1_and_specimen(
         precomputed_spec_mask if (isinstance(precomputed_spec_mask, np.ndarray) and precomputed_spec_mask.size > 0) else None
     )
     if (
-        not spec_mask_attempted and is_high_dpi and isinstance(img_bgr, np.ndarray) and img_bgr.ndim >= 2
+        not spec_mask_attempted and isinstance(img_bgr, np.ndarray) and img_bgr.ndim >= 2
+        and not bool(getattr(pipe, "_is_dummy_test_weights", False))
         and getattr(pipe, "specimen_segmenter", None) is not None
         and getattr(pipe.specimen_segmenter, "model", None) is not None
     ):

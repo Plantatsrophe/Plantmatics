@@ -153,19 +153,20 @@ def _run_wave_stage_b_gpu(
             precrops_by_local[loc_i] = pre_c
 
     spec_mask_by_local: Dict[int, np.ndarray] = {}
-    if getattr(pipe, "specimen_segmenter", None) is not None and getattr(pipe.specimen_segmenter, "model", None) is not None:
+    if (
+        not bool(getattr(pipe, "_is_dummy_test_weights", False))
+        and getattr(pipe, "specimen_segmenter", None) is not None
+        and getattr(pipe.specimen_segmenter, "model", None) is not None
+    ):
         for loc_i in valid_indices:
             img_v = wave_prefetched[loc_i][4]
             if img_v is None or img_v.ndim < 2:
                 continue
-            sh_v, sw_v = img_v.shape[:2]
-            sf_v = max(sh_v, sw_v) / 5600.0 if max(sh_v, sw_v) > 1000 else 0.0
-            if max(sh_v, sw_v) > 1000 and sf_v > 0.4:
-                try:
-                    sm_v = pipe.specimen_segmenter.predict_mask(img_v, return_sheet_size=True)
-                except Exception:
-                    sm_v = None
-                spec_mask_by_local[loc_i] = sm_v if isinstance(sm_v, np.ndarray) else np.empty((0, 0), dtype=np.uint8)
+            try:
+                sm_v = pipe.specimen_segmenter.predict_mask(img_v, return_sheet_size=True)
+            except Exception:
+                sm_v = None
+            spec_mask_by_local[loc_i] = sm_v if isinstance(sm_v, np.ndarray) else np.empty((0, 0), dtype=np.uint8)
 
     flat_crops: List[np.ndarray] = []
     flat_pre: List[Optional[Tuple[np.ndarray, int, int]]] = []
@@ -181,7 +182,7 @@ def _run_wave_stage_b_gpu(
         s_idx = len(flat_crops)
         sm_loc, img_loc = spec_mask_by_local.get(loc_i), wave_prefetched[loc_i][4]
         sh_loc, sw_loc = img_loc.shape[:2] if isinstance(img_loc, np.ndarray) else (0, 0)
-        has_sm_loc = isinstance(sm_loc, np.ndarray) and sm_loc.size > 0 and sm_loc.shape[:2] == (sh_loc, sw_loc)
+        has_sm_loc = isinstance(sm_loc, np.ndarray) and sm_loc.size > 0 and sm_loc.shape[:2] == (sh_loc, sw_loc) and bool(np.any(sm_loc > 0))
         for c_item in cands:
             flat_crops.append(c_item[3])
             if has_sm_loc and sm_loc is not None:
@@ -207,11 +208,15 @@ def _run_wave_stage_b_gpu(
         for idx_f, (c_bgr, c_preds) in enumerate(zip(flat_crops, flat_preds)):
             if not c_preds or not any(int(p_cls) == 0 and np.any(pm_u8 > 0) for _bb, pm_u8, _p_sc, p_cls in c_preds):
                 continue
+            sc_f = flat_spec_crops[idx_f] if idx_f < len(flat_spec_crops) else None
             bm_f, _, pm_f, _ = _unpack_reduced_lm3_crop_preds(
                 c_preds, c_bgr.shape[:2],
-                specimen_paper_cleaned_mask=(flat_spec_crops[idx_f] if idx_f < len(flat_spec_crops) else None),
+                specimen_paper_cleaned_mask=sc_f,
                 subtract_holes=bool(getattr(pipe, "subtract_holes", True)),
+                sheet_has_specimen_fg=(sc_f is not None),
             )
+            if bm_f is None:
+                continue
             pose_indices.append(idx_f)
             pose_crops.append(c_bgr)
             pose_lamina_masks.append(bm_f)
