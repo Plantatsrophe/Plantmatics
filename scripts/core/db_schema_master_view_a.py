@@ -138,11 +138,6 @@ def _build_master_view_select_part_a() -> str:
         CASE WHEN vrp.catalogNumber IS NOT NULL THEN vrp.dominant_pappus_ratio ELSE vrp0.dominant_pappus_ratio END AS dominant_pappus_ratio,
         CASE WHEN vrp.catalogNumber IS NOT NULL THEN vrp.corymb_head_count_est ELSE vrp0.corymb_head_count_est END AS corymb_head_count_est,
         CASE WHEN vrp.catalogNumber IS NOT NULL THEN vrp.radiate_head_fraction ELSE vrp0.radiate_head_fraction END AS radiate_head_fraction,
-        CASE WHEN vrp.catalogNumber IS NOT NULL THEN vrp.phyllary_tip_darkening_delta ELSE vrp0.phyllary_tip_darkening_delta END AS phyllary_tip_darkening_delta,
-        CASE WHEN vrp.catalogNumber IS NOT NULL THEN vrp.phyllary_tip_anthocyanin_delta ELSE vrp0.phyllary_tip_anthocyanin_delta END AS phyllary_tip_anthocyanin_delta,
-        CASE WHEN vrp.catalogNumber IS NOT NULL THEN vrp.involucre_basal_cie_l_delta ELSE vrp0.involucre_basal_cie_l_delta END AS involucre_basal_cie_l_delta,
-        CASE WHEN vrp.catalogNumber IS NOT NULL THEN vrp.peduncle_cie_l_sheet_delta ELSE vrp0.peduncle_cie_l_sheet_delta END AS peduncle_cie_l_sheet_delta,
-        CASE WHEN vrp.catalogNumber IS NOT NULL THEN vrp.calyculus_flare_index ELSE vrp0.calyculus_flare_index END AS calyculus_flare_index,
         -- Step 03 & Step 04 OTU Morphometrics & CDA
         om.solidity AS solidity,
         om.dissection_index AS dissection_index,

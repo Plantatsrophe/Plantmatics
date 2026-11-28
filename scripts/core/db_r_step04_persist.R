@@ -89,7 +89,7 @@ fetch_step04_morphometrics_from_db <- function(
     add_coalesce_col(cn_arch, c("om", "pi"))
   }
   add_coalesce_col("AR_inv", c("om", "vrp"))
-  for (cn_vrp in c("capitula_count", "involucre_height_px", "involucre_width_px", "involucre_height_mm", "involucre_width_mm", "corymb_head_count_est", "radiate_head_fraction", "anthesis_head_count", "fruiting_head_count", "phyllary_tip_darkening_delta", "phyllary_tip_anthocyanin_delta", "involucre_basal_cie_l_delta", "peduncle_cie_l_sheet_delta", "calyculus_flare_index")) {
+  for (cn_vrp in c("capitula_count", "involucre_height_px", "involucre_width_px", "involucre_height_mm", "involucre_width_mm", "corymb_head_count_est", "radiate_head_fraction", "anthesis_head_count", "fruiting_head_count")) {
     add_coalesce_col(cn_vrp, c("vrp", "pi", "om", "v"))
   }
 

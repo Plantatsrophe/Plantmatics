@@ -140,7 +140,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/vision/step02_lm3_compat_geometry.py", 400), ("scripts/vision/step02_lm3_compat_ect_metrics.py", 350),
     ("scripts/vision/step02_ruler_calibration_io.py", 400),
     ("scripts/vision/step02_leaf_traits_utils.py", 360), ("scripts/vision/step02_photometry_corymb_utils.py", 360),
-    ("scripts/vision/step02_capitulum_microchars.py", 340), ("scripts/vision/rescore_step02_capitulum_microchars.py", 320),
+    ("scripts/vision/rescore_step02_capitula_counts.py", 260),
     ("scripts/vision/leaf_geometry_utils.py", 480), ("scripts/tests/test_step02_vision_hygiene.py", 380),
     ("scripts/tests/test_step02_taxonomic_clarity.py", 400),
     # Step 02B pipeline, rescorer, figure facades, submodules, & split test suites

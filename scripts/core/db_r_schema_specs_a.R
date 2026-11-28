@@ -68,12 +68,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   if (identical(table_name, "voucher_reproductive_phenology")) {
     return(c(
       corymb_head_count_est = "INTEGER DEFAULT 0",
-      radiate_head_fraction = "REAL",
-      phyllary_tip_darkening_delta = "REAL",
-      phyllary_tip_anthocyanin_delta = "REAL",
-      involucre_basal_cie_l_delta = "REAL",
-      peduncle_cie_l_sheet_delta = "REAL",
-      calyculus_flare_index = "REAL"
+      radiate_head_fraction = "REAL"
     ))
   }
   if (identical(table_name, "run_active_cohort")) {

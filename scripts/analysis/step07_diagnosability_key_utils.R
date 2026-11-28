@@ -114,20 +114,19 @@ select_stage06_morph_features <- function(df) {
   pc_cols <- grep("^PC[0-9]+$", names(df), value = TRUE)
   if (length(pc_cols) > 6L) pc_cols <- pc_cols[seq_len(6L)]
   ect_cols <- intersect(c("ECT_PC1", "ECT_PC2", "ECT_PC3", "ect_lobe_complexity"), names(df))
-  micro_cols <- c("phyllary_tip_darkening_delta", "phyllary_tip_anthocyanin_delta", "involucre_basal_cie_l_delta",
-                  "peduncle_cie_l_sheet_delta", "calyculus_flare_index", "cauline_cie_l_q85_sheet_delta", "basal_to_cauline_wool_delta")
+  vest_cols <- c("cauline_cie_l_q85_sheet_delta", "basal_to_cauline_wool_delta")
   arch_cols <- intersect(c(
     "aspect_ratio", "solidity", "dissection_index", "basal_cordate_index",
     "terminal_lobe_area_frac", "margin_serration_index", "margin_tooth_acuteness",
     "base_angle_deg", "apex_angle_deg", "lamina_curvature", "petiole_to_blade_ratio",
-    "blade_cie_l_q85_sheet_delta", "AR_inv", "log1p_capitulum_count", "radiate_head_fraction", micro_cols
+    "blade_cie_l_q85_sheet_delta", "AR_inv", "log1p_capitulum_count", "radiate_head_fraction", vest_cols
   ), names(df))
   cand <- unique(c(pc_cols, ect_cols, arch_cols))
   keep <- character(0)
   for (cl in cand) {
     v <- suppressWarnings(as.numeric(df[[cl]]))
     fin <- v[is.finite(v)]
-    min_cov <- if (cl %in% c(micro_cols, "AR_inv", "radiate_head_fraction", "log1p_capitulum_count")) 0.30 else 0.55
+    min_cov <- if (cl %in% c(vest_cols, "AR_inv", "radiate_head_fraction", "log1p_capitulum_count")) 0.25 else 0.55
     if (length(fin) >= 12L && stats::sd(fin) > 1e-6 && (length(fin) / max(1L, nrow(df))) >= min_cov) {
       keep <- c(keep, cl)
     }
@@ -237,8 +236,9 @@ run_candidate_lineage_oof_cda <- function(df, lineage_vec, morph_cols, seed = 42
     oof_pred_tr[in_te] <- pr_f$pred; oof_prob_tr[in_te] <- pr_f$max_prob; oof_mat_tr[in_te, colnames(pr_f$prob)] <- pr_f$prob
   }
 
-  repro_mc <- intersect(c("phyllary_tip_darkening_delta", "phyllary_tip_anthocyanin_delta", "involucre_basal_cie_l_delta", "peduncle_cie_l_sheet_delta"), colnames(X_unimp))
-  has_repro_tr <- if (length(repro_mc) > 0L) rowSums(is.finite(X_unimp[tr_idx, repro_mc, drop = FALSE])) >= 1L else rep(FALSE, length(tr_idx))
+  cap_raw_tr <- if ("capitula_count" %in% names(df)) suppressWarnings(as.numeric(df$capitula_count[tr_idx])) else if ("total_capitula" %in% names(df)) suppressWarnings(as.numeric(df$total_capitula[tr_idx])) else rep(NA_real_, length(tr_idx))
+  repro_mc <- intersect(c("log1p_capitulum_count", "AR_inv", "radiate_head_fraction"), colnames(X_unimp))
+  has_repro_tr <- (is.finite(cap_raw_tr) & cap_raw_tr >= 1.0) | (if (length(repro_mc) > 0L) rowSums(is.finite(X_unimp[tr_idx, repro_mc, drop = FALSE])) >= 1L else rep(FALSE, length(tr_idx)))
   repro_recall <- stats::setNames(vapply(valid_lin, function(g) {
     ig <- which(lineage_vec[tr_idx] == g & has_repro_tr)
     if (length(ig) >= 4L) mean(oof_pred_tr[ig] == g) else NA_real_
@@ -371,18 +371,18 @@ augment_pairwise_niche_and_pheno <- function(df, lineage_vec, pair_df) {
 build_dichotomous_key_table <- function(df, lineage_vec) {
   valid_lin <- sort(unique(stats::na.omit(lineage_vec)))
   if (length(valid_lin) < 2L) return(data.frame())
+  if (!("capitula_count" %in% names(df)) && ("total_capitula" %in% names(df))) df$capitula_count <- df$total_capitula
   is_cal <- if ("is_calibrated_mm" %in% names(df)) (!is.na(df$is_calibrated_mm) & as.logical(df$is_calibrated_mm)) else rep(FALSE, nrow(df))
   mm_traits <- c("blade_length_mm", "blade_width_mm", "petiole_length_mm", "involucre_height_mm", "involucre_width_mm", "plant_height_cm")
   ratio_traits <- c("aspect_ratio", "petiole_to_blade_ratio", "solidity", "dissection_index", "basal_cordate_index",
-                    "base_angle_deg", "apex_angle_deg", "margin_serration_index", "corymb_head_count_est", "AR_inv",
-                    "radiate_head_fraction", "blade_cie_l_q85_sheet_delta", "cauline_cie_l_q85_sheet_delta",
-                    "basal_to_cauline_wool_delta", "phyllary_tip_darkening_delta", "phyllary_tip_anthocyanin_delta",
-                    "involucre_basal_cie_l_delta", "peduncle_cie_l_sheet_delta", "calyculus_flare_index")
+                    "base_angle_deg", "apex_angle_deg", "margin_serration_index", "capitula_count", "AR_inv",
+                    "radiate_head_fraction", "blade_cie_l_q85_sheet_delta", "cauline_cie_l_q85_sheet_delta", "basal_to_cauline_wool_delta")
   cand_t <- intersect(c(mm_traits, ratio_traits), names(df))
   rows_k <- list()
   for (tr in cand_t) {
     v <- suppressWarnings(as.numeric(df[[tr]]))
     if (tr %in% mm_traits) v[!is_cal] <- NA_real_
+    if (identical(tr, "capitula_count")) v[!is.finite(v) | v < 1.0] <- NA_real_
     ok <- !is.na(lineage_vec) & is.finite(v)
     cnt_by_g <- table(factor(lineage_vec[ok], levels = valid_lin))
     if (any(cnt_by_g < 4L)) next
