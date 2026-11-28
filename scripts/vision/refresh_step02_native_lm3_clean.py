@@ -98,14 +98,14 @@ def _postprocess_sheet_worker(args: Tuple[Any, ...]) -> Tuple[str, bool, List[Tu
             x0, y0 = max(0, min(sw - 1, int(round(bx1)))), max(0, min(sh - 1, int(round(by1))))
             x1, y1 = max(x0 + 1, min(sw, int(round(bx2)))), max(y0 + 1, min(sh, int(round(by2))))
             crop_b = img_bgr[y0:y1, x0:x1]
-            spec_b = spec_u8[y0:y1, x0:x1]
+            spec_3c = cv2.cvtColor(spec_u8[y0:y1, x0:x1], cv2.COLOR_GRAY2BGR)
             if is_up and mid_ang is not None and math.isfinite(float(mid_ang)):
                 ang_cw = (-(float(mid_ang) + 90.0)) % 360.0
                 if 0.25 < ang_cw < 359.75:
                     crop_b = rotate_image(crop_b, ang_cw, bg=255, nearest=False)
-                    spec_b = rotate_image(spec_b, ang_cw, bg=0, nearest=True)
+                    spec_3c = rotate_image(spec_3c, ang_cw, bg=0, nearest=True)
             aligned_bgr = _align_rotated_patch_to_mask(crop_b, mh_mw, pad_val=255)
-            aligned_spec = _align_rotated_patch_to_mask(spec_b[:, :, None], mh_mw, pad_val=0)[:, :, 0]
+            aligned_spec = _align_rotated_patch_to_mask(spec_3c, mh_mw, pad_val=0)[:, :, 0]
             fg_m = m_u8 > 0
             fg_cnt = int(np.count_nonzero(fg_m))
             if sheet_has_fg and fg_cnt >= 64:
