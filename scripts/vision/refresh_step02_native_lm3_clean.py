@@ -105,7 +105,7 @@ def _postprocess_sheet_worker(args: Tuple[Any, ...]) -> Tuple[str, bool, List[Tu
                     crop_b = rotate_image(crop_b, ang_cw, bg=255, nearest=False)
                     spec_b = rotate_image(spec_b, ang_cw, bg=0, nearest=True)
             aligned_bgr = _align_rotated_patch_to_mask(crop_b, mh_mw, pad_val=255)
-            aligned_spec = _align_rotated_patch_to_mask(spec_b, mh_mw, pad_val=0)
+            aligned_spec = _align_rotated_patch_to_mask(spec_b[:, :, None], mh_mw, pad_val=0)[:, :, 0]
             fg_m = m_u8 > 0
             fg_cnt = int(np.count_nonzero(fg_m))
             if sheet_has_fg and fg_cnt >= 64:
