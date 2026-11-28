@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Step 02 pipeline runner orchestration (wave/sequential dispatch) and CLI argument helpers."""
+"""Step 02 native LeafMachine3 batch runner, single-voucher adapter, and CLI parser helpers."""
 
 from __future__ import annotations
 
@@ -10,98 +10,152 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+import cv2
+import numpy as np
 import pandas as pd
 
 from scripts.core.config import PipelineConfig
 from scripts.core.db import purge_segments_and_runs, record_voucher_segmentation_transaction
-from scripts.vision.lm3_inference_engines import torch_cuda_available
+from scripts.vision.capitulum_phenology_classifier import classify_voucher_phenology
+from scripts.vision.lm3_compat import torch_cuda_available
+from scripts.vision.lm3_data_loader import _VoucherFinalizeBundle
 from scripts.vision.step02_figures import (
     generate_step02_publication_figures,
     regenerate_step02_figures_from_tables,
 )
+from scripts.vision.step02_lm3_db_parceler import parcel_lm3_project_db
+from scripts.vision.step02_lm3_native_runner import (
+    execute_native_machine3,
+    resolve_voucher_image_path,
+    sanitize_voucher_stem,
+    stage_voucher_inputs_for_lm3,
+    write_plantmatics_lm3_settings_yaml,
+)
+from scripts.vision.step02_packera_organismal_readout import assemble_packera_voucher_readout
 from scripts.vision.step02_pipe_manifest_flush import (
     load_resumption_state,
     retire_skipped_voucher,
     should_skip_voucher,
 )
-from scripts.vision.step02_pipe_wave_runner import execute_wave_engine
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 logger = logging.getLogger("SegmentAndExtract")
 
 
-def _run_sequential_vouchers(
+def _commit_voucher_to_db(pipe: Any, db_conn: Any, cat_num: str, img_path_str: str, extracted: List[Dict[str, Any]], failure: Optional[Dict[str, Any]]) -> None:
+    if db_conn is None:
+        return
+    try:
+        record_voucher_segmentation_transaction(
+            conn=db_conn, catalog_number=cat_num, extracted_records=extracted, failure_record=failure,
+            repro_record=pipe.voucher_repro_records.get(cat_num), pheno_record=pipe.voucher_pheno_records.get(cat_num),
+            repro_by_pid=pipe.voucher_repro_by_pid.get(cat_num), pheno_by_pid=pipe.voucher_pheno_by_pid.get(cat_num),
+            crowns_by_pid=pipe.voucher_crowns_by_pid.get(cat_num),
+            rosette_centroids_by_pid=pipe.voucher_rosette_centroids_by_pid.get(cat_num),
+            by_plant_petiole=pipe.voucher_petiole_by_pid.get(cat_num),
+            contour_coords_by_leaf=pipe.voucher_contour_coords_by_leaf.get(cat_num),
+            output_dir=pipe.output_dir, image_path=img_path_str,
+        )
+    except Exception as db_tx_exc:
+        logger.warning(f"Per-voucher SQLite transaction failed for {cat_num}: {db_tx_exc}")
+
+
+def run_single_voucher_native_lm3(
     pipe: Any,
-    voucher_rows: Sequence[Tuple[Any, Any]],
+    catalog_number: str,
+    image_path: Path,
+    taxon: Optional[str] = None,
+    preloaded_img: Optional[np.ndarray] = None,
+    _return_bundle: bool = False,
+    facade_mod: Optional[Any] = None,
+) -> Any:
+    """Execute native `leafmachine3.machine3` + SQLite parceling + *Packera* readout for a single sheet."""
+    cat = str(catalog_number).strip()
+    eff_img = Path(image_path)
+    if preloaded_img is not None and isinstance(preloaded_img, np.ndarray) and preloaded_img.size > 0:
+        pre_dir = pipe.lm3_work_root / "preloaded_inputs"
+        pre_dir.mkdir(parents=True, exist_ok=True)
+        eff_img = pre_dir / f"{sanitize_voucher_stem(cat)}.png"
+        cv2.imwrite(str(eff_img), preloaded_img)
+
+    single_root = pipe.lm3_work_root / f"single_{sanitize_voucher_stem(cat)}"
+    if pipe.force:
+        pipe._purge_voucher_disk_artifacts(cat)
+    row_dict = {
+        "catalogNumber": cat,
+        "image_path": str(eff_img),
+        "scientificName": taxon or pipe.vouchers_taxa.get(cat, ""),
+    }
+    input_dir, active_map, pre_fails = stage_voucher_inputs_for_lm3(
+        [row_dict], single_root, project_root=PROJECT_ROOT, output_dir=pipe.output_dir, prune_unlisted=True
+    )
+    if pre_fails:
+        bnd_miss = _VoucherFinalizeBundle(cat, str(eff_img), [], pre_fails[0], pheno_record=classify_voucher_phenology(cat, []))
+        pipe._apply_finalize_bundle(bnd_miss)
+        return bnd_miss if _return_bundle else ([], pre_fails[0])
+
+    settings_yaml = write_plantmatics_lm3_settings_yaml(
+        single_root, input_dir, run_name=pipe.lm3_run_name, device=pipe.device, overwrite=True,
+        include_partial=bool(getattr(pipe.config.segmentation, "segment_partial_leaves", False)),
+        use_cf_predicted_by_mp=bool(pipe.use_cf_predicted_by_mp), ect_enabled=bool(pipe.ect_enabled),
+        ect_num_dirs=int(pipe.ect_num_dirs), threads=pipe.threads,
+    )
+    facade = facade_mod or sys.modules.get("scripts.pipeline.02_segment_and_extract")
+    exec_fn = getattr(facade, "execute_native_machine3", execute_native_machine3)
+    lm3_db_p, rep_dir = exec_fn(
+        settings_yaml, input_dir, single_root, run_name=pipe.lm3_run_name, overwrite=True, project_root=PROJECT_ROOT
+    )
+    parceled_map, q_fails = parcel_lm3_project_db(
+        lm3_db_p, rep_dir, active_map, pipe.output_dir,
+        ect_enabled=bool(pipe.ect_enabled), ect_num_dirs=int(pipe.ect_num_dirs),
+        ect_num_thetas=int(pipe.ect_num_thetas), ruler_calibrations=pipe.ruler_calibrations,
+    )
+    if q_fails or cat not in parceled_map:
+        f_rec = q_fails[0] if q_fails else {"catalogNumber": cat, "image_path": str(eff_img), "failure_reason": "CORRUPT_IMAGE", "details": "Missing specimen row in LeafMachine3 DB."}
+        bnd_q = _VoucherFinalizeBundle(cat, str(eff_img), [], f_rec, pheno_record=classify_voucher_phenology(cat, []))
+        pipe._apply_finalize_bundle(bnd_q)
+        return bnd_q if _return_bundle else ([], f_rec)
+
+    bundle = assemble_packera_voucher_readout(pipe, parceled_map[cat])
+    pipe._apply_finalize_bundle(bundle)
+    return bundle if _return_bundle else (bundle.extracted_records, bundle.failure_record)
+
+
+def _run_custom_process_voucher_loop(
+    pipe: Any,
+    unskipped_rows: Sequence[Dict[str, Any]],
     state: Dict[str, Any],
-    manifest_path: Path,
-    total_vouchers: int,
     all_extracted_records: List[Dict[str, Any]],
     all_failed_records: List[Dict[str, Any]],
-    project_root: Path,
-) -> Tuple[int, int]:
-    """Process vouchers sequentially via `pipe.process_voucher(...)` and commit per-voucher SQLite transactions."""
-    processed_count = skipped_count = 0
+    skipped_count: int,
+    total_vouchers: int,
+) -> int:
+    processed_count = 0
     db_conn = state["db_conn"]
-
-    for _, row in voucher_rows:
+    for row in unskipped_rows:
         cat_num = str(row["catalogNumber"]).strip()
-        raw_img_path = Path(str(row["image_path"]).strip())
-        if not raw_img_path.is_absolute():
-            raw_img_path = project_root / raw_img_path
-        if not raw_img_path.exists():
-            for ext in (".webp", ".jpg", ".jpeg", ".png"):
-                cand_p = raw_img_path.with_suffix(ext)
-                if cand_p.exists():
-                    raw_img_path = cand_p
-                    break
-
-        if should_skip_voucher(pipe, cat_num, state, manifest_path, total_vouchers):
-            skipped_count = retire_skipped_voucher(
-                pipe, cat_num, state, all_extracted_records, all_failed_records,
-                processed_count, skipped_count, total_vouchers,
-            )
-            continue
-
+        raw_img = resolve_voucher_image_path(row.get("image_path", ""), cat_num, project_root=PROJECT_ROOT, output_dir=pipe.output_dir)
+        eff_img = raw_img if raw_img is not None else Path(str(row.get("image_path", "")))
         processed_count += 1
-        taxon = str(row.get("scientificName", row.get("species_raw", ""))).strip()
+        taxon = str(row.get("scientificName", row.get("species_raw", "")) or "").strip()
         try:
-            extracted, failure = pipe.process_voucher(cat_num, raw_img_path, taxon=taxon)
+            extracted, failure = pipe.process_voucher(cat_num, eff_img, taxon=taxon)
         except Exception as exc:
-            logger.warning(f"Unexpected error processing voucher {cat_num} ({raw_img_path}): {exc}")
+            logger.warning(f"Unexpected error processing voucher {cat_num} ({eff_img}): {exc}")
             extracted, failure = [], {
-                "catalogNumber": cat_num, "image_path": str(raw_img_path),
+                "catalogNumber": cat_num, "image_path": str(eff_img),
                 "failure_reason": "SEGMENTATION_RUNTIME_ERROR",
                 "details": f"Runtime exception ({type(exc).__name__}) during voucher extraction: {exc}",
             }
-
         if extracted:
             state["completed_on_disk"].add(cat_num)
         all_extracted_records.extend(extracted)
         if failure:
             all_failed_records.append(failure)
-
-        if db_conn is not None:
-            try:
-                record_voucher_segmentation_transaction(
-                    conn=db_conn, catalog_number=cat_num, extracted_records=extracted, failure_record=failure,
-                    repro_record=pipe.voucher_repro_records.get(cat_num), pheno_record=pipe.voucher_pheno_records.get(cat_num),
-                    repro_by_pid=pipe.voucher_repro_by_pid.get(cat_num), pheno_by_pid=pipe.voucher_pheno_by_pid.get(cat_num),
-                    crowns_by_pid=pipe.voucher_crowns_by_pid.get(cat_num),
-                    rosette_centroids_by_pid=pipe.voucher_rosette_centroids_by_pid.get(cat_num),
-                    by_plant_petiole=pipe.voucher_petiole_by_pid.get(cat_num),
-                    contour_coords_by_leaf=pipe.voucher_contour_coords_by_leaf.get(cat_num),
-                    output_dir=pipe.output_dir, image_path=str(raw_img_path),
-                )
-            except Exception as db_tx_exc:
-                logger.warning(f"Per-voucher SQLite transaction failed for {cat_num}: {db_tx_exc}")
-
+        _commit_voucher_to_db(pipe, db_conn, cat_num, str(eff_img), extracted, failure)
         if processed_count % 25 == 0 or (processed_count + skipped_count) == total_vouchers:
-            logger.info(
-                f"Progress: [Processed: {processed_count} | Skipped: {skipped_count} | Total: {total_vouchers}] "
-                f"({len(all_extracted_records)} leaves extracted, {len(all_failed_records)} failed QC)."
-            )
-    return processed_count, skipped_count
+            logger.info(f"Progress: [Processed: {processed_count} | Skipped: {skipped_count} | Total: {total_vouchers}]")
+    return processed_count
 
 
 def run_segment_pipeline(
@@ -110,30 +164,23 @@ def run_segment_pipeline(
     facade_mod: Optional[Any] = None,
     base_is_completed_fn: Optional[Callable[..., Any]] = None,
 ) -> Tuple[pd.DataFrame, pd.DataFrame]:
-    """Execute full Step 02 extraction pipeline across curated vouchers with resumption support."""
+    """Execute full Step 02 extraction pipeline via native `leafmachine3.machine3` and SQLite parceling."""
     logger.info("==================================================================")
-    logger.info("Starting Step 02: Direct Segmentation & Botanical Leaf Extraction")
+    logger.info("Starting Step 02: Native LeafMachine3 Execution & Organismal Parceling")
     logger.info(f"Vouchers Metadata: {pipe.vouchers_csv}")
-    logger.info(f"LeafMachine3 Model: {pipe.model_weights}")
+    logger.info(f"LeafMachine3 Workspace: {pipe.lm3_work_root}")
     logger.info(f"Output Directory: {pipe.output_dir}")
-    logger.info(f"Device: {pipe.device}")
-    logger.info(f"Force Overwrite: {pipe.force}")
-    logger.info(
-        "Segmentation Mode: Read-Only LeafMachine3 Ingestion Adapter "
-        "(100% LM3 masks + native QC & organismal indexing saved to SQLite; EFA filtering in Step 03)"
-    )
+    logger.info(f"Device: {pipe.device} | Force Overwrite: {pipe.force}")
     logger.info("==================================================================")
 
     if not pipe.vouchers_csv.exists():
         raise FileNotFoundError(f"Curated vouchers table not found at {pipe.vouchers_csv}")
 
     df_vouchers = pd.read_csv(pipe.vouchers_csv)
-    logger.info(f"Loaded {len(df_vouchers)} voucher records.")
     if "catalogNumber" not in df_vouchers.columns or "image_path" not in df_vouchers.columns:
         raise KeyError("Vouchers CSV must contain 'catalogNumber' and 'image_path' columns.")
     if limit and limit > 0:
         df_vouchers = df_vouchers.head(limit)
-        logger.info(f"Applied execution limit: processing first {limit} vouchers.")
 
     manifest_path = pipe.tables_dir / "extracted_leaf_manifest.csv"
     failed_qc_path = pipe.tables_dir / "failed_qc_vouchers.csv"
@@ -147,16 +194,86 @@ def run_segment_pipeline(
     all_extracted_records: List[Dict[str, Any]] = []
     all_failed_records: List[Dict[str, Any]] = []
     total_vouchers = len(df_vouchers)
-    voucher_rows = list(df_vouchers.iterrows())
+    skipped_count = processed_count = 0
+    unskipped_rows: List[Dict[str, Any]] = []
 
+    for _, row in df_vouchers.iterrows():
+        cat_num = str(row["catalogNumber"]).strip()
+        if should_skip_voucher(pipe, cat_num, state, manifest_path, total_vouchers):
+            skipped_count = retire_skipped_voucher(
+                pipe, cat_num, state, all_extracted_records, all_failed_records,
+                processed_count, skipped_count, total_vouchers,
+            )
+        else:
+            unskipped_rows.append(row.to_dict())
+
+    facade = facade_mod or sys.modules.get("scripts.pipeline.02_segment_and_extract")
+    db_conn = state["db_conn"]
     try:
-        runner_fn = execute_wave_engine if state["use_wave_engine"] else _run_sequential_vouchers
-        processed_count, skipped_count = runner_fn(
-            pipe, voucher_rows, state, manifest_path, total_vouchers,
-            all_extracted_records, all_failed_records, PROJECT_ROOT,
-        )
+        if unskipped_rows and state["custom_process_voucher"]:
+            processed_count = _run_custom_process_voucher_loop(
+                pipe, unskipped_rows, state, all_extracted_records, all_failed_records, skipped_count, total_vouchers
+            )
+        elif unskipped_rows:
+            if pipe.force:
+                for r_u in unskipped_rows:
+                    pipe._purge_voucher_disk_artifacts(str(r_u["catalogNumber"]).strip())
+            full_restart = bool(pipe.force and skipped_count == 0)
+            input_dir, active_map, pre_fails = stage_voucher_inputs_for_lm3(
+                unskipped_rows, pipe.lm3_work_root, project_root=PROJECT_ROOT,
+                output_dir=pipe.output_dir, prune_unlisted=full_restart,
+            )
+            for pf in pre_fails:
+                processed_count += 1
+                all_failed_records.append(pf)
+                _commit_voucher_to_db(pipe, db_conn, str(pf["catalogNumber"]), str(pf.get("image_path", "")), [], pf)
+
+            if active_map:
+                settings_yaml = write_plantmatics_lm3_settings_yaml(
+                    pipe.lm3_work_root, input_dir, run_name=pipe.lm3_run_name, device=pipe.device, overwrite=full_restart,
+                    include_partial=bool(getattr(pipe.config.segmentation, "segment_partial_leaves", False)),
+                    use_cf_predicted_by_mp=bool(pipe.use_cf_predicted_by_mp), ect_enabled=bool(pipe.ect_enabled),
+                    ect_num_dirs=int(pipe.ect_num_dirs), threads=pipe.threads,
+                )
+                exec_fn = getattr(facade, "execute_native_machine3", execute_native_machine3)
+                lm3_db_p, rep_dir = exec_fn(
+                    settings_yaml, input_dir, pipe.lm3_work_root, run_name=pipe.lm3_run_name,
+                    overwrite=full_restart, project_root=PROJECT_ROOT,
+                )
+                parceled_map, q_fails = parcel_lm3_project_db(
+                    lm3_db_p, rep_dir, active_map, pipe.output_dir,
+                    ect_enabled=bool(pipe.ect_enabled), ect_num_dirs=int(pipe.ect_num_dirs),
+                    ect_num_thetas=int(pipe.ect_num_thetas), ruler_calibrations=pipe.ruler_calibrations,
+                )
+                for qf in q_fails:
+                    processed_count += 1
+                    all_failed_records.append(qf)
+                    _commit_voucher_to_db(pipe, db_conn, str(qf["catalogNumber"]), str(qf.get("image_path", "")), [], qf)
+
+                for meta in active_map.values():
+                    cat_m = str(meta["catalogNumber"])
+                    if cat_m not in parceled_map:
+                        continue
+                    processed_count += 1
+                    img_s = str(meta["image_path"])
+                    try:
+                        bnd = assemble_packera_voucher_readout(pipe, parceled_map[cat_m])
+                        pipe._apply_finalize_bundle(bnd)
+                        extracted, failure = bnd.extracted_records, bnd.failure_record
+                    except Exception as exc:
+                        logger.warning(f"Unexpected error parceling voucher {cat_m}: {exc}")
+                        extracted, failure = [], {
+                            "catalogNumber": cat_m, "image_path": img_s,
+                            "failure_reason": "SEGMENTATION_RUNTIME_ERROR",
+                            "details": f"Runtime exception ({type(exc).__name__}) during voucher parceling: {exc}",
+                        }
+                    if extracted:
+                        state["completed_on_disk"].add(cat_m)
+                    all_extracted_records.extend(extracted)
+                    if failure:
+                        all_failed_records.append(failure)
+                    _commit_voucher_to_db(pipe, db_conn, cat_m, img_s, extracted, failure)
     finally:
-        db_conn = state.get("db_conn")
         if db_conn is not None:
             try:
                 db_conn.close()
@@ -167,24 +284,13 @@ def run_segment_pipeline(
     extracted_df, failed_df, repro_df, pheno_df = pipe._flush_manifests(
         all_extracted_records, all_failed_records, manifest_path, failed_qc_path, repro_manifest_path, pheno_manifest_path,
     )
-    logger.info("==================================================================")
-    logger.info("Extraction completed!")
-    logger.info(f"  Extracted Leaves: {len(extracted_df)} -> {manifest_path}")
-    logger.info(f"  Failed QC Vouchers: {len(failed_df)} -> {failed_qc_path}")
-    logger.info(f"  Reproductive Metrics: {len(repro_df)} -> {repro_manifest_path}")
-    logger.info(f"  Phenological States: {len(pheno_df)} -> {pheno_manifest_path}")
-    logger.info("==================================================================")
-
     if len(extracted_df) > 0:
         try:
             env_run_dir = os.environ.get("PLANTMATICS_RUN_DIR", "").strip() or os.environ.get("PACKERA_RUN_DIR", "").strip()
-            if env_run_dir:
-                figures_dir = Path(env_run_dir).resolve() / "outputs" / "figures"
-            elif pipe.output_dir.name == "data":
-                figures_dir = pipe.output_dir.parent / "outputs" / "figures"
-            else:
-                figures_dir = pipe.output_dir / "outputs" / "figures"
-            facade = facade_mod or sys.modules.get("scripts.pipeline.02_segment_and_extract")
+            figures_dir = (
+                Path(env_run_dir).resolve() / "outputs" / "figures" if env_run_dir
+                else (pipe.output_dir.parent / "outputs" / "figures" if pipe.output_dir.name == "data" else pipe.output_dir / "outputs" / "figures")
+            )
             fig_fn = getattr(facade, "generate_step02_publication_figures", generate_step02_publication_figures)
             fig_fn(extracted_df=extracted_df, failed_df=failed_df, repro_df=repro_df, pheno_df=pheno_df, figures_dir=figures_dir)
         except Exception as fig_exc:
@@ -194,40 +300,37 @@ def run_segment_pipeline(
     return extracted_df, failed_df
 
 
-def build_step02_arg_parser(
-    cfg: Optional[PipelineConfig] = None, cuda_available: Optional[bool] = None
-) -> argparse.ArgumentParser:
+def build_step02_arg_parser(cfg: Optional[PipelineConfig] = None, cuda_available: Optional[bool] = None) -> argparse.ArgumentParser:
     """Construct the canonical Step 02 CLI argument parser."""
     cfg_use = cfg or PipelineConfig.from_yaml()
     has_cuda = bool(torch_cuda_available() if cuda_available is None else cuda_available)
     parser = argparse.ArgumentParser(
-        description="Direct LeafMachine3 ONNX segmentation, upright leaf/ECT extraction, and 120-vertex contour export."
+        description="Native LeafMachine3 execution, SQLite/asset parceling, and 120-vertex contour export."
     )
-    parser.add_argument("--vouchers", type=Path, default=cfg_use.paths.curated_vouchers_csv, help="Path to curated vouchers CSV containing catalogNumber and image_path.")
-    parser.add_argument("--model-weights", type=Path, default=cfg_use.segmentation.model_weights, help="Path to LeafMachine3 YOLO26x leaf segmenter ONNX model checkpoint.")
+    parser.add_argument("--vouchers", type=Path, default=cfg_use.paths.curated_vouchers_csv, help="Path to curated vouchers CSV.")
+    parser.add_argument("--model-weights", type=Path, default=cfg_use.segmentation.model_weights, help="Path to LeafMachine3 leaf segmenter ONNX checkpoint.")
     parser.add_argument("--output-dir", type=Path, default=cfg_use.paths.workspace_root / "data", help="Root output directory for masks, contours, and manifest tables.")
-    parser.add_argument("--lm3-dir", dest="lm3_project_dir", type=Path, default=None, help="Optional LeafMachine3 project output directory for cached stage-1 detections and ruler calibrations.")
-    parser.add_argument("--device", type=str, default=cfg_use.segmentation.device if has_cuda else "cpu", choices=["cuda", "cpu"], help="Compute device for inference (default: cuda if available, else cpu).")
-    parser.add_argument("--score-thresh", type=float, default=cfg_use.segmentation.score_thresh, help=f"Detection confidence score threshold (default: {cfg_use.segmentation.score_thresh}).")
-    parser.add_argument("-j", "--threads", "--workers", dest="threads", type=int, default=None, help="Maximum CPU worker threads for image prefetching, tensor prep, and post-processing (default: auto-scaled for 32-core/64-thread CPUs).")
-    parser.add_argument("--gpu-batch-size", dest="gpu_batch_size", type=int, default=None, help="GPU inference batch size for Stage 2 LeafMachine3 leaf crops and Stage 1 wave scaling (default: 10 on CUDA, 8 on CPU).")
+    parser.add_argument("--lm3-dir", dest="lm3_project_dir", type=Path, default=None, help="Optional LeafMachine3 project workspace directory.")
+    parser.add_argument("--device", type=str, default=cfg_use.segmentation.device if has_cuda else "cpu", choices=["cuda", "cpu"], help="Compute device for LeafMachine3.")
+    parser.add_argument("--score-thresh", type=float, default=cfg_use.segmentation.score_thresh, help="Confidence threshold override.")
+    parser.add_argument("-j", "--threads", "--workers", dest="threads", type=int, default=None, help="Maximum CPU worker threads.")
+    parser.add_argument("--gpu-batch-size", dest="gpu_batch_size", type=int, default=None, help="GPU batch size hint.")
     parser.add_argument("--batch-size", dest="gpu_batch_size", type=int, default=argparse.SUPPRESS, help=argparse.SUPPRESS)
-    parser.add_argument("--wave-size", dest="wave_size", type=int, default=None, help="Number of herbarium sheets processed per cross-voucher GPU wave (default: 16 or --gpu-batch-size).")
-    parser.add_argument("--prefetch-workers", dest="prefetch_workers", type=int, default=None, help="Optional override for Stage A disk image prefetch worker thread count.")
-    parser.add_argument("--prep-workers", dest="prep_workers", type=int, default=None, help="Optional override for Stage B2/B3 CPU crop prep and prototype mask decode worker thread count.")
-    parser.add_argument("--post-workers", dest="post_workers", type=int, default=None, help="Optional override for Stage C contour/ECT/rosette post-processing worker thread count.")
-    parser.add_argument("--purge-segments", "--purge-old-data", dest="purge_segments", action="store_true", default=False, help="Purge all previous Step 02 to 07 segments, masks, contours, run directories, and SQLite segmentation tables before running.")
-    parser.add_argument("--force", dest="force", action="store_true", default=False, help="Force re-segmentation and overwrite existing contour CSVs and masks.")
+    parser.add_argument("--wave-size", dest="wave_size", type=int, default=None, help="Batch wave size hint.")
+    parser.add_argument("--prefetch-workers", dest="prefetch_workers", type=int, default=None, help="Optional prefetch worker count.")
+    parser.add_argument("--prep-workers", dest="prep_workers", type=int, default=None, help="Optional prep worker count.")
+    parser.add_argument("--post-workers", dest="post_workers", type=int, default=None, help="Optional post-processing worker count.")
+    parser.add_argument("--purge-segments", "--purge-old-data", dest="purge_segments", action="store_true", default=False, help="Purge prior Step 02 to 07 segments and SQLite tables before running.")
+    parser.add_argument("--force", dest="force", action="store_true", default=False, help="Force re-segmentation and overwrite existing masks and contours.")
     parser.add_argument("--overwrite", dest="force", action="store_true", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
     parser.add_argument("--limit", type=int, default=None, help="Optional limit on number of vouchers to process.")
-    parser.add_argument("--db", type=Path, default=None, help="Optional SQLite database path override (default: data/plantmatics.sqlite).")
-    parser.add_argument("--regenerate-figures-only", dest="regenerate_figures_only", action="store_true", default=False, help="Reload Step 02 to 04 tables and regenerate post-QC Step 02 publication figures without running segmentation.")
-    parser.add_argument("--save-debug-crops", dest="save_debug_crops", action="store_true", default=bool(getattr(cfg_use.segmentation, "save_debug_crops", False)), help="Save per-capitulum RGB debug crop JPEGs under data/cropped_patches/capitula/.")
+    parser.add_argument("--db", type=Path, default=None, help="Optional SQLite database path override.")
+    parser.add_argument("--regenerate-figures-only", dest="regenerate_figures_only", action="store_true", default=False, help="Regenerate Step 02 publication figures from existing tables.")
+    parser.add_argument("--save-debug-crops", dest="save_debug_crops", action="store_true", default=bool(getattr(cfg_use.segmentation, "save_debug_crops", False)), help="Save per-capitulum RGB debug crop JPEGs.")
     return parser
 
 
 def parse_step02_args(argv: Optional[Sequence[str]] = None, facade_mod: Optional[Any] = None) -> argparse.Namespace:
-    """Parse Step 02 CLI arguments using the facade's `PipelineConfig` and `torch_cuda_available`."""
     facade = facade_mod or sys.modules.get("scripts.pipeline.02_segment_and_extract")
     cfg_cls = getattr(facade, "PipelineConfig", PipelineConfig)
     cuda_fn = getattr(facade, "torch_cuda_available", torch_cuda_available)
@@ -235,7 +338,6 @@ def parse_step02_args(argv: Optional[Sequence[str]] = None, facade_mod: Optional
 
 
 def run_step02_cli_main(facade_mod: Optional[Any] = None) -> None:
-    """Execute the Step 02 CLI entrypoint via facade-resolved hooks."""
     facade = facade_mod or sys.modules.get("scripts.pipeline.02_segment_and_extract")
     parse_fn = getattr(facade, "parse_args", parse_step02_args)
     purge_fn = getattr(facade, "purge_segments_and_runs", purge_segments_and_runs)
@@ -248,10 +350,7 @@ def run_step02_cli_main(facade_mod: Optional[Any] = None) -> None:
 
     args = parse_fn()
     if getattr(args, "purge_segments", False):
-        purge_fn(
-            workspace_root=PROJECT_ROOT, db_path=getattr(args, "db", None),
-            output_dir=getattr(args, "output_dir", None), purge_runs=False, vacuum=True,
-        )
+        purge_fn(workspace_root=PROJECT_ROOT, db_path=getattr(args, "db", None), output_dir=getattr(args, "output_dir", None), purge_runs=False, vacuum=True)
     if getattr(args, "regenerate_figures_only", False):
         regen_fn(output_dir=args.output_dir, vouchers_csv=args.vouchers)
         return

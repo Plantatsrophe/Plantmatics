@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Step 02 atomic CSV manifest flushing, SQLite/CSV resumption, image prefetch, and skip helpers."""
+"""Step 02 atomic CSV manifest flushing, SQLite/CSV resumption, and skip helpers."""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
-import cv2
 import numpy as np
 import pandas as pd
 
@@ -19,8 +18,7 @@ from scripts.core.db import (
     load_step02_records_from_db,
     upsert_vouchers_records,
 )
-from scripts.vision.lm3_data_loader import _CALIBRATED_SCALE_SOURCES
-from scripts.vision.step02_pipe_stage1_candidates import _resolve_scale_source
+from scripts.vision.lm3_data_loader import _CALIBRATED_SCALE_SOURCES, _resolve_scale_source
 
 logger = logging.getLogger("SegmentAndExtract")
 
@@ -156,7 +154,7 @@ def load_resumption_state(
     pheno_manifest_path: Path,
     base_is_completed_fn: Optional[Callable[..., Any]] = None,
 ) -> Dict[str, Any]:
-    """Initialize SQLite connection, preload prior completed records, and determine wave vs. sequential mode."""
+    """Initialize SQLite connection and preload prior completed records for incremental resumption."""
     existing_extracted_by_cat: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
     existing_failed_by_cat: Dict[str, Dict[str, Any]] = {}
     existing_repro_by_cat: Dict[str, Dict[str, Any]] = {}
@@ -252,47 +250,13 @@ def load_resumption_state(
     custom_is_completed = "is_voucher_completed" in pipe.__dict__ or (
         base_is_completed_fn is not None and getattr(pipe.is_voucher_completed, "__func__", None) is not base_is_completed_fn
     )
-    custom_hooks = (
-        custom_process_voucher
-        or "predict" in getattr(pipe.stage1_detector, "__dict__", {})
-        or "predict_batch" in getattr(pipe.stage1_detector, "__dict__", {})
-        or "predict" in getattr(pipe.model_engine, "__dict__", {})
-        or "predict_batch" in getattr(pipe.model_engine, "__dict__", {})
-    )
     return {
         "db_conn": db_conn, "existing_extracted_by_cat": existing_extracted_by_cat,
         "existing_failed_by_cat": existing_failed_by_cat, "existing_repro_by_cat": existing_repro_by_cat,
         "existing_pheno_by_cat": existing_pheno_by_cat, "existing_repro_by_pid": existing_repro_by_pid,
         "existing_pheno_by_pid": existing_pheno_by_pid, "completed_on_disk": completed_on_disk,
         "custom_process_voucher": custom_process_voucher, "custom_is_completed": custom_is_completed,
-        "use_wave_engine": (not custom_hooks) and (total_vouchers > 4),
     }
-
-
-def prefetch_voucher_data(pipe: Any, cat: str, img_p: Path) -> Tuple[Optional[np.ndarray], Optional[np.ndarray]]:
-    """Prefetch voucher image via `cv2.imread` and optionally precompute Stage 1 letterbox."""
-    if not img_p.exists():
-        for ext in (".webp", ".jpg", ".jpeg", ".png"):
-            cand_p = img_p.with_suffix(ext)
-            if cand_p.exists():
-                img_p = cand_p
-                break
-    if not img_p.exists():
-        return None, None
-    img = cv2.imread(str(img_p))
-    if img is None:
-        return None, None
-    s1_lb: Optional[np.ndarray] = None
-    if (
-        hasattr(pipe.stage1_detector, "prepare_letterbox")
-        and getattr(pipe.stage1_detector, "model", None) is not None
-        and (pipe.force or cat not in getattr(pipe.stage1_detector, "cached_detections", {}))
-    ):
-        try:
-            s1_lb = pipe.stage1_detector.prepare_letterbox(img)
-        except Exception:
-            s1_lb = None
-    return img, s1_lb
 
 
 def should_skip_voucher(pipe: Any, cat_num: str, state: Dict[str, Any], manifest_path: Path, total_vouchers: int) -> bool:

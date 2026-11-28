@@ -60,10 +60,11 @@ def _parse_calibration_row(
     raw_id = (
         row.get("catalogNumber")
         or row.get("catalog_number")
-        or row.get("specimen_id")
+        or row.get("image_stem")
         or row.get("image_name")
         or row.get("filename")
         or row.get("stem")
+        or row.get("specimen_id")
     )
     cat = _extract_catalog_number(raw_id)
     if not cat:

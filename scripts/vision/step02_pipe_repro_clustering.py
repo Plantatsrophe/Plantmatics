@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""Step 02 reproductive capitula phenology routing, DBSCAN clustering, and basal rosette stats."""
+"""Step 02 reproductive capitula phenology routing, multi-ramet partitioning, and basal rosette stats."""
 
 from __future__ import annotations
 
 import math
 from collections import defaultdict
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 import cv2
 import numpy as np
 
 from scripts.vision.capitulum_phenology_classifier import classify_single_capitulum, classify_voucher_phenology
-from scripts.vision.leaf_geometry_utils import cluster_plant_individuals
-from scripts.vision.lm3_inference_engines import DetectedInstance, compute_capitulum_metrics
+from scripts.vision.lm3_data_loader import DetectedInstance
+from scripts.vision.step02_capitulum_biomarkers_late import compute_capitulum_metrics
 from scripts.vision.step02_photometry_corymb_utils import estimate_corymb_cluster_head_count
 
 
@@ -126,8 +126,7 @@ def route_capitula_phenology(
             class_id=int(class_id), is_calibrated_mm=is_calibrated_mm,
         )
         if metrics is not None:
-            metrics["score"] = score
-            metrics["class_id"] = int(class_id)
+            metrics["score"], metrics["class_id"] = score, int(class_id)
             valid_capitula.append(metrics)
 
         raw_cap_items.append({
@@ -180,92 +179,188 @@ def _inst_sheet_geom(inst_obj: DetectedInstance) -> Tuple[float, float, float, f
         else:
             ar_i, sol_i = float(max(bw_i, bh_i)) / max(float(min(bw_i, bh_i)), 1.0), 1.0
     else:
-        cx_i = 0.5 * float(inst_obj.bbox[1] + inst_obj.bbox[3])
-        cy_i = 0.5 * float(inst_obj.bbox[0] + inst_obj.bbox[2])
-        bh_b = max(1.0, float(inst_obj.bbox[2] - inst_obj.bbox[0]))
-        bw_b = max(1.0, float(inst_obj.bbox[3] - inst_obj.bbox[1]))
+        cx_i, cy_i = 0.5 * float(inst_obj.bbox[1] + inst_obj.bbox[3]), 0.5 * float(inst_obj.bbox[0] + inst_obj.bbox[2])
+        bh_b, bw_b = max(1.0, float(inst_obj.bbox[2] - inst_obj.bbox[0])), max(1.0, float(inst_obj.bbox[3] - inst_obj.bbox[1]))
         area_i, ar_i, sol_i = bh_b * bw_b, max(bh_b, bw_b) / max(min(bh_b, bw_b), 1.0), 1.0
     return cx_i, cy_i, area_i, ar_i, sol_i
 
 
-def build_clustered_instances_and_basal_stats(
+def compute_basal_stats_and_rel_y(
     pipe: Any,
-    catalog_number: str,
-    leaf_detections: Sequence[Any],
+    instances: Sequence[DetectedInstance],
+    capitulum_detections: Sequence[Any],
     root_detections: Sequence[Tuple[int, int, int, int]],
+    upper_cauline_pts: Sequence[Tuple[float, float]],
+    sheet_h: int,
+    sheet_w: int,
+) -> Tuple[
+    Dict[int, Tuple[float, float, float, float, float]],
+    Dict[int, Optional[Tuple[float, float]]],
+    Dict[int, Tuple[float, float, float, float]],
+    Dict[int, float],
+]:
+    """Compute per-ramet basal rosette centroids/radii and normalized vertical leaf positions."""
+    inst_geom_map = {inst.leaf_id: _inst_sheet_geom(inst) for inst in instances}
+    lower_frac = float(getattr(getattr(pipe.config, "segmentation", None), "rosette_plant_bbox_lower_fraction", 0.60) or 0.60)
+    q_y = float(np.clip(1.0 - lower_frac, 0.05, 0.90))
+    plant_insts = [i for i in instances if not bool(getattr(i, "_is_archival_tag", False))] or list(instances)
+
+    all_cx = np.array([inst_geom_map[i.leaf_id][0] for i in plant_insts], dtype=np.float64)
+    all_cy = np.array([inst_geom_map[i.leaf_id][1] for i in plant_insts], dtype=np.float64)
+    all_ar = np.array([inst_geom_map[i.leaf_id][2] for i in plant_insts], dtype=np.float64)
+    sb_m = (all_cy >= float(np.quantile(all_cy, q_y))) if len(all_cy) > 0 else np.array([], dtype=bool)
+    if len(sb_m) > 0 and not np.any(sb_m):
+        sb_m = np.ones(len(all_cy), dtype=bool)
+    s_bcx = float(np.median(all_cx[sb_m])) if len(all_cx) > 0 else 0.5 * sheet_w
+    s_bcy = float(np.median(all_cy[sb_m])) if len(all_cy) > 0 else 0.75 * sheet_h
+    s_med_a = float(np.median(all_ar[sb_m])) if len(all_ar) > 0 else 1.0
+    s_rad = (
+        max(float(np.median(np.hypot(all_cx[sb_m] - s_bcx, all_cy[sb_m] - s_bcy))), 0.04 * float(min(sheet_h, sheet_w)))
+        if len(plant_insts) >= 2 else 0.0
+    )
+
+    by_pid: Dict[int, List[DetectedInstance]] = defaultdict(list)
+    for inst in plant_insts:
+        by_pid[int(inst.plant_individual_id)].append(inst)
+    rosette_centroids: Dict[int, Optional[Tuple[float, float]]] = {}
+    basal_stats: Dict[int, Tuple[float, float, float, float]] = {}
+    for pid, p_list in sorted(by_pid.items()):
+        pcx = np.array([inst_geom_map[i.leaf_id][0] for i in p_list], dtype=np.float64)
+        pcy = np.array([inst_geom_map[i.leaf_id][1] for i in p_list], dtype=np.float64)
+        par = np.array([inst_geom_map[i.leaf_id][2] for i in p_list], dtype=np.float64)
+        bm = pcy >= float(np.quantile(pcy, q_y))
+        if not np.any(bm):
+            bm = np.ones(len(p_list), dtype=bool)
+        bcx, bcy, bma = float(np.median(pcx[bm])), float(np.median(pcy[bm])), float(np.median(par[bm]))
+        brad = max(float(np.median(np.hypot(pcx[bm] - bcx, pcy[bm] - bcy))), 0.04 * float(min(sheet_h, sheet_w))) if len(p_list) >= 2 else 0.0
+        if len(p_list) == 1 and len(plant_insts) >= 2 and (pcy[0] < (s_bcy - 0.15 * sheet_h) or par[0] < 0.55 * s_med_a):
+            basal_stats[pid] = (s_bcx, s_bcy, s_med_a, s_rad)
+        else:
+            basal_stats[pid] = (bcx, bcy, bma, brad)
+        rosette_centroids[pid] = (bcx, bcy) if len(p_list) >= 2 else None
+
+    pid_ymins: Dict[int, List[float]] = defaultdict(list)
+    pid_ymaxs: Dict[int, List[float]] = defaultdict(list)
+    for inst in instances:
+        pid_ymins[int(inst.plant_individual_id)].append(float(inst.bbox[0]))
+        pid_ymaxs[int(inst.plant_individual_id)].append(float(inst.bbox[2]))
+    if len(pid_ymins) == 1:
+        sole = next(iter(pid_ymins.keys()))
+        for b_o in [cb for cb, _, _, _ in capitulum_detections] + list(root_detections):
+            pid_ymins[sole].append(float(b_o[0]))
+            pid_ymaxs[sole].append(float(b_o[2]))
+        for _ux, uy in upper_cauline_pts:
+            pid_ymins[sole].extend([float(uy), float(uy)])
+    rel_y_map = {
+        inst.leaf_id: max(
+            0.0,
+            min(
+                1.0,
+                (inst_geom_map[inst.leaf_id][1] - min(pid_ymins[int(inst.plant_individual_id)]))
+                / max(1.0, max(pid_ymaxs[int(inst.plant_individual_id)]) - min(pid_ymins[int(inst.plant_individual_id)])),
+            ),
+        )
+        for inst in instances
+    }
+    return inst_geom_map, rosette_centroids, basal_stats, rel_y_map
+
+
+def partition_capitula_across_ramets(
+    catalog_number: str,
+    unique_pids: List[int],
+    pose_inputs: List[Dict[str, Any]],
+    raw_cap_items: List[Dict[str, Any]],
+    crowns_by_pid: Any,
+    spec_mask_sheet: Optional[np.ndarray],
     sheet_h: int,
     sheet_w: int,
     pixels_per_mm: Optional[float],
     is_calibrated_mm: bool,
-    spec_mask_sheet: Optional[np.ndarray],
-) -> Tuple[
-    List[DetectedInstance],
-    Dict[int, Tuple[float, float, float, float, float]],
-    Dict[int, Optional[Tuple[float, float]]],
-    Dict[int, Tuple[float, float, float, float]],
-]:
-    """Construct `DetectedInstance` objects, cluster plant individuals, and compute basal rosette stats."""
-    instances: List[DetectedInstance] = []
-    for idx, (bbox, mask, score, class_id, crop_offset, mask_origin, _trimmed, trim_meta, _, _) in enumerate(leaf_detections, 1):
-        is_tm = isinstance(trim_meta, dict)
-        pw_px_raw = trim_meta.get("petiole_width_px") if is_tm else None
-        pw_px = float(pw_px_raw) if (pw_px_raw is not None and np.isfinite(float(pw_px_raw)) and float(pw_px_raw) > 0.0) else None
-        pw_mm = float(pw_px) / float(pixels_per_mm) if (pw_px is not None and is_calibrated_mm and pixels_per_mm and float(pixels_per_mm) > 0.0) else None
-        instances.append(DetectedInstance(
-            catalog_number=catalog_number, leaf_id=idx, bbox=bbox, mask=mask, score=score, class_id=class_id,
-            pixels_per_mm=pixels_per_mm, is_calibrated_mm=is_calibrated_mm, crop_offset=crop_offset,
-            mask_origin=mask_origin, trim_meta=trim_meta,
-            petiole_mask=(trim_meta.get("petiole_mask") if is_tm else None),
-            hole_mask=(trim_meta.get("hole_mask") if is_tm else None),
-            keypoints_31=(trim_meta.get("keypoints_31") if is_tm else None),
-            petiole_width_px=pw_px, petiole_width_mm=pw_mm,
-        ))
+    pheno_params: Dict[str, Any],
+) -> Tuple[Dict[int, List[Tuple[int, int, int, int]]], Dict[int, List[Dict[str, Any]]], Dict[str, Any], Dict[str, Any]]:
+    """Assign reproductive detections across `plant_individual_id` ramets and refresh crown-aligned metrics."""
+    caps_boxes: Dict[int, List[Tuple[int, int, int, int]]] = {pid: [] for pid in unique_pids}
+    cap_items: Dict[int, List[Dict[str, Any]]] = {pid: [] for pid in unique_pids}
 
-    # 4. Stem-Aware Spatial Clustering (bridged Specimen_Segmenter mask + vertical shoot continuity)
-    instances = cluster_plant_individuals(
-        instances, sheet_w, sheet_h, specimen_mask=spec_mask_sheet,
-        root_boxes=list(root_detections), pixels_per_mm=pixels_per_mm if is_calibrated_mm else None,
-    )
+    def _refresh_with_crown(c_it: Dict[str, Any], crown_xy: Tuple[float, float]) -> None:
+        ped = (c_it["center_xy"][0] - float(crown_xy[0]), c_it["center_xy"][1] - float(crown_xy[1]))
+        m_r = compute_capitulum_metrics(
+            c_it["mask"], c_it["bbox"], pixels_per_mm=pixels_per_mm if is_calibrated_mm else None,
+            crop_bgr=c_it["crop_bgr"], class_id=c_it["class_id"], peduncle_dir_xy=ped, is_calibrated_mm=is_calibrated_mm,
+        )
+        if m_r is not None:
+            m_r["score"], m_r["class_id"] = c_it["score"], c_it["class_id"]
+        c_it["metrics"] = m_r
+        cb = c_it.get("crop_bgr")
+        if cb is not None and cb.size > 0 and cb.shape[0] >= 5 and cb.shape[1] >= 5:
+            c_it["head_pheno"] = classify_single_capitulum(
+                cv2.cvtColor(cb, cv2.COLOR_BGR2RGB),
+                min_pappus_luminance=pheno_params["min_pappus_lum"], max_pappus_saturation=pheno_params["max_pappus_sat"],
+                min_pappus_area_ratio=pheno_params["min_pappus_area"], min_floret_yellow_saturation=pheno_params["min_floret_sat"],
+                min_floret_yellow_ratio=pheno_params["min_floret_rat"], class_id=int(c_it["class_id"]), peduncle_dir_xy=ped,
+            )
 
-    # 5. Basal Rosette Zone Statistics per plant_individual_id
-    inst_geom_map = {inst.leaf_id: _inst_sheet_geom(inst) for inst in instances}
-    lower_frac_cfg = float(getattr(getattr(pipe.config, "segmentation", None), "rosette_plant_bbox_lower_fraction", 0.60) or 0.60)
-    basal_y_quantile = float(np.clip(1.0 - lower_frac_cfg, 0.05, 0.90))
-    all_cx = np.array([inst_geom_map[i.leaf_id][0] for i in instances], dtype=np.float64)
-    all_cy = np.array([inst_geom_map[i.leaf_id][1] for i in instances], dtype=np.float64)
-    all_area = np.array([inst_geom_map[i.leaf_id][2] for i in instances], dtype=np.float64)
-    sheet_b_mask = all_cy >= float(np.quantile(all_cy, basal_y_quantile)) if len(all_cy) > 0 else np.array([], dtype=bool)
-    if len(sheet_b_mask) > 0 and not np.any(sheet_b_mask):
-        sheet_b_mask = np.ones(len(all_cy), dtype=bool)
-    sheet_basal_cx = float(np.median(all_cx[sheet_b_mask])) if len(all_cx) > 0 else (0.5 * sheet_w)
-    sheet_basal_cy = float(np.median(all_cy[sheet_b_mask])) if len(all_cy) > 0 else (0.75 * sheet_h)
-    sheet_med_area = float(np.median(all_area[sheet_b_mask])) if len(all_area) > 0 else 1.0
-    sheet_radii = np.hypot(all_cx[sheet_b_mask] - sheet_basal_cx, all_cy[sheet_b_mask] - sheet_basal_cy) if len(all_cx) > 0 else np.array([0.0])
-    sheet_rosette_rad = max(float(np.median(sheet_radii)), 0.04 * float(min(sheet_h, sheet_w))) if len(instances) >= 2 else 0.0
+    if len(unique_pids) <= 1:
+        only_p = unique_pids[0] if unique_pids else 0
+        cr = crowns_by_pid.get(only_p) if isinstance(crowns_by_pid, dict) else None
+        for c_it in raw_cap_items:
+            if cr is not None:
+                _refresh_with_crown(c_it, cr)
+            caps_boxes.setdefault(only_p, []).append(c_it["bbox"])
+            cap_items.setdefault(only_p, []).append(c_it)
+        rep_sum, extra_h = summarize_repro_subset(catalog_number, raw_cap_items, pixels_per_mm, is_calibrated_mm, sheet_h, sheet_w, pid_val=only_p)
+        ph_pid = int(only_p)
+    else:
+        cc_lbls: Optional[np.ndarray] = None
+        pid_ccs: Dict[int, Set[int]] = {pid: set() for pid in unique_pids}
+        if isinstance(spec_mask_sheet, np.ndarray) and spec_mask_sheet.shape[:2] == (sheet_h, sheet_w) and np.any(spec_mask_sheet > 0):
+            _, cc_lbls = cv2.connectedComponents((spec_mask_sheet > 0).astype(np.uint8), connectivity=8)
+            for p_in in pose_inputs:
+                lb = int(cc_lbls[int(np.clip(round(p_in["p_base"][1]), 0, sheet_h - 1)), int(np.clip(round(p_in["p_base"][0]), 0, sheet_w - 1))])
+                if lb > 0:
+                    pid_ccs[int(p_in["plant_individual_id"])].add(lb)
+        max_d = 0.55 * float(max(sheet_h, sheet_w))
+        for c_it in raw_cap_items:
+            cx_c, cy_c = c_it["center_xy"]
+            ass_pid: Optional[int] = None
+            if cc_lbls is not None:
+                lb_c = int(cc_lbls[int(np.clip(round(cy_c), 0, sheet_h - 1)), int(np.clip(round(cx_c), 0, sheet_w - 1))])
+                if lb_c > 0:
+                    hits = [pid for pid, s_l in pid_ccs.items() if lb_c in s_l]
+                    if len(hits) == 1:
+                        ass_pid = hits[0]
+            if ass_pid is None:
+                best_d = float("inf")
+                for pid in unique_pids:
+                    pts_p = [p["p_base"] for p in pose_inputs if int(p["plant_individual_id"]) == pid] + [
+                        p["p_apex"] for p in pose_inputs if int(p["plant_individual_id"]) == pid
+                    ]
+                    cr_p = crowns_by_pid.get(pid) if isinstance(crowns_by_pid, dict) else None
+                    if cr_p is not None:
+                        pts_p.append((float(cr_p[0]), float(cr_p[1])))
+                    if pts_p:
+                        d_m = min(math.hypot(cx_c - x_p, cy_c - y_p) for x_p, y_p in pts_p)
+                        eff_d = d_m * (1.35 if (cr_p is not None and cy_c > float(cr_p[1]) + 40.0) else 1.0)
+                        if eff_d < best_d:
+                            best_d, ass_pid = eff_d, pid
+                if best_d > max_d:
+                    ass_pid = None
+            if ass_pid is not None:
+                cr_a = crowns_by_pid.get(ass_pid) if isinstance(crowns_by_pid, dict) else None
+                if cr_a is not None:
+                    _refresh_with_crown(c_it, cr_a)
+                caps_boxes[ass_pid].append(c_it["bbox"])
+                cap_items[ass_pid].append(c_it)
+        rep_sum, extra_h = summarize_repro_subset(catalog_number, raw_cap_items, pixels_per_mm, is_calibrated_mm, sheet_h, sheet_w, pid_val=0)
+        ph_pid = 0
 
-    clusters_by_pid: Dict[int, List[DetectedInstance]] = defaultdict(list)
-    for inst in instances:
-        clusters_by_pid[inst.plant_individual_id].append(inst)
-    rosette_centroids_by_pid: Dict[int, Optional[Tuple[float, float]]] = {}
-    basal_stats_by_pid: Dict[int, Tuple[float, float, float, float]] = {}
-
-    for pid, pid_instances in sorted(clusters_by_pid.items()):
-        p_cx = np.array([inst_geom_map[i.leaf_id][0] for i in pid_instances], dtype=np.float64)
-        p_cy = np.array([inst_geom_map[i.leaf_id][1] for i in pid_instances], dtype=np.float64)
-        p_area = np.array([inst_geom_map[i.leaf_id][2] for i in pid_instances], dtype=np.float64)
-        b_mask = p_cy >= float(np.quantile(p_cy, basal_y_quantile))
-        if not np.any(b_mask):
-            b_mask = np.ones(len(pid_instances), dtype=bool)
-        basal_cx_med, basal_cy_med, med_area = float(np.median(p_cx[b_mask])), float(np.median(p_cy[b_mask])), float(np.median(p_area[b_mask]))
-        radii = np.hypot(p_cx[b_mask] - basal_cx_med, p_cy[b_mask] - basal_cy_med)
-        med_rosette_radius = max(float(np.median(radii)), 0.04 * float(min(sheet_h, sheet_w))) if len(pid_instances) >= 2 else 0.0
-        if (
-            len(pid_instances) == 1 and len(instances) >= 2
-            and (p_cy[0] < (sheet_basal_cy - 0.15 * float(sheet_h)) or p_area[0] < (0.55 * sheet_med_area))
-        ):
-            basal_stats_by_pid[pid] = (sheet_basal_cx, sheet_basal_cy, sheet_med_area, sheet_rosette_rad)
-        else:
-            basal_stats_by_pid[pid] = (basal_cx_med, basal_cy_med, med_area, med_rosette_radius)
-        rosette_centroids_by_pid[pid] = (basal_cx_med, basal_cy_med) if len(pid_instances) >= 2 else None
-
-    return instances, inst_geom_map, rosette_centroids_by_pid, basal_stats_by_pid
+    pheno_rec = dict(classify_voucher_phenology(
+        catalog_number, [it["head_pheno"] for it in raw_cap_items if it.get("head_pheno") is not None],
+        min_anthesis_heads_for_flowering=pheno_params["min_anth_heads"],
+    ))
+    pheno_rec["plant_individual_id"] = ph_pid
+    pheno_rec["total_capitula"] = int(pheno_rec.get("total_capitula", 0)) + int(extra_h)
+    pheno_rec["corymb_head_count_est"] = int(extra_h)
+    pheno_rec.setdefault("radiate_head_fraction", np.nan)
+    rep_sum["radiate_head_fraction"] = pheno_rec.get("radiate_head_fraction", np.nan)
+    return caps_boxes, cap_items, rep_sum, pheno_rec

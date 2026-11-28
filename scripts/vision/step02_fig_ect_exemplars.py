@@ -22,7 +22,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 import scripts.vision.lm3_compat  # noqa: F401
-from scripts.vision.lm3_inference_engines import _ensure_ect_module_loaded
+from scripts.vision.lm3_compat import _ensure_ect_module_loaded
 from scripts.vision.step02_fig_style_assets import (
     _is_valid_smooth_closed_mask,
     _load_mask_or_contour_u8,

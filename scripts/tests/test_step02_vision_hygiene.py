@@ -4,15 +4,14 @@ Step 02 scientific hygiene and vision invariants test suite:
   1. Shape-decoupled anatomical leaf_zone classification.
   2. Tightened cluster_plant_individuals rosette reach and mask bridging.
   3. Millimeter-calibrated CIELAB lamina photometry invariance and delta b*.
-  4. Verified archival ruler vs. unboxed margin tick-lattice provenance.
-  5. Corymbose *_MANY head counting and nodding/aged-ochre capitulum phenology.
-  6. Read-only enclosed interlobe void measurement with EFA/ECT parity and save_debug_crops gating.
+  4. Native LeafMachine3 SQLite scale unscaling (`work_scale`) and `mp_estimated` honesty.
+  5. Corymbose `*_MANY` head counting and nodding/aged-ochre capitulum phenology.
+  6. Read-only enclosed interlobe void measurement, `< 12%` `UNet++` archival tag screening, and `save_debug_crops` gating.
 """
 
 from __future__ import annotations
 
 import importlib
-import math
 import sys
 import tempfile
 import unittest
@@ -27,49 +26,21 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-SegmentAndExtractPipeline = importlib.import_module(
-    "scripts.pipeline.02_segment_and_extract"
-).SegmentAndExtractPipeline
-from scripts.vision.capitulum_phenology_classifier import (
-    HEAD_ANTHESIS,
-    HEAD_BUD,
-    classify_single_capitulum,
-)
+step02 = importlib.import_module("scripts.pipeline.02_segment_and_extract")
+SegmentAndExtractPipeline = step02.SegmentAndExtractPipeline
+
+from scripts.tests._lm3_native_test_helpers import make_mock_machine3_executor, seed_lm3_sqlite_and_assets
+from scripts.vision.capitulum_phenology_classifier import HEAD_ANTHESIS, HEAD_BUD, classify_single_capitulum
 from scripts.vision.leaf_geometry_utils import export_standardized_contour
-from scripts.vision.lm3_inference_engines import (
-    DetectedInstance,
-    LM3ScaleCalibrator,
-    _ensure_ect_module_loaded,
-    compute_leaf_ect_descriptor,
-)
-from scripts.vision.organ_crown_metrics import (
-    classify_leaf_zone_anatomical,
-    cluster_plant_individuals,
-)
+from scripts.vision.lm3_compat import _ensure_ect_module_loaded, compute_leaf_ect_descriptor
+from scripts.vision.lm3_data_loader import DetectedInstance
+from scripts.vision.organ_crown_metrics import classify_leaf_zone_anatomical, cluster_plant_individuals
 from scripts.vision.step02_leaf_traits_utils import measure_enclosed_interlobe_void_frac
-from scripts.vision.step02_photometry_corymb_utils import (
-    compute_calibrated_blade_photometry,
-)
-
-
-def _draw_mm_ruler_strip(
-    canvas: np.ndarray,
-    x_start: int,
-    y_top: int,
-    px_per_mm: float,
-    n_mm: int,
-    thickness: int = 2,
-) -> None:
-    """Draw a synthetic 1-5-10 mm hierarchical metric tick strip onto a sheet or crop."""
-    for mm in range(n_mm):
-        x = int(round(x_start + mm * px_per_mm))
-        if 0 <= x < canvas.shape[1]:
-            tick_h = 38 if mm % 10 == 0 else (26 if mm % 5 == 0 else 16)
-            cv2.line(canvas, (x, y_top), (x, min(canvas.shape[0] - 1, y_top + tick_h)), (20, 20, 20), thickness)
+from scripts.vision.step02_lm3_db_parceler import parcel_lm3_project_db
+from scripts.vision.step02_photometry_corymb_utils import compute_calibrated_blade_photometry
 
 
 def _make_flowering_head_crop(corolla_hsv: tuple[int, int, int]) -> np.ndarray:
-    """Build a 120x120 RGB capitulum crop with an erect green cup and specified upper disc HSV."""
     img = np.full((120, 120, 3), 240, dtype=np.uint8)
     cv2.rectangle(img, (40, 60), (80, 108), color=(35, 95, 30), thickness=-1)
     hsv_px = np.uint8([[list(corolla_hsv)]])
@@ -78,16 +49,15 @@ def _make_flowering_head_crop(corolla_hsv: tuple[int, int, int]) -> np.ndarray:
     return img
 
 
-def _run_mocked_voucher(
+def _run_native_mocked_voucher(
     tmp_dir: Path,
     catalog_number: str,
     sheet: np.ndarray,
-    stage1_dets: list,
+    plant_dets: list,
     save_debug_crops: bool = False,
 ) -> tuple[object, list[Path]]:
-    """Run SegmentAndExtractPipeline.process_voucher with mocked Stage 1/2 predictions."""
-    img_p = tmp_dir / f"{catalog_number}.jpg"
-    img_p.write_bytes(b"\xff\xd8\xff" + b"0" * 128)
+    img_p = tmp_dir / f"{catalog_number}.png"
+    cv2.imwrite(str(img_p), sheet)
     v_csv = tmp_dir / f"{catalog_number}_vouchers.csv"
     pd.DataFrame([{"catalogNumber": catalog_number, "image_path": str(img_p)}]).to_csv(v_csv, index=False)
 
@@ -99,18 +69,23 @@ def _run_mocked_voucher(
         force=True,
         save_debug_crops=save_debug_crops,
     )
+    leaf_m = np.zeros((240, 200), dtype=np.uint8)
+    cv2.ellipse(leaf_m, (100, 120), (52, 92), 0, 0, 360, 255, -1)
 
-    def _fake_s2(crop_img: np.ndarray):
-        ch, cw = crop_img.shape[:2]
-        m = np.zeros((ch, cw), dtype=np.uint8)
-        cv2.ellipse(m, (cw // 2, ch // 2), (int(cw * 0.26), int(ch * 0.40)), 0, 0, 360, 255, -1)
-        return [((8, 8, ch - 8, cw - 8), m, 0.96, 0)]
+    def _builder(_inp: Path, stem_map: dict):
+        st = next(iter(stem_map.keys()))
+        return [{
+            "image_stem": st,
+            "orig_h": sheet.shape[0],
+            "orig_w": sheet.shape[1],
+            "work_scale": 1.0,
+            "plant_detections": plant_dets,
+            "leaves": [{"crop_bbox_sheet": (320, 220, 560, 420), "lamina_mask": leaf_m, "oriented_mask": leaf_m}],
+        }]
 
     try:
-        with patch("cv2.imread", return_value=sheet):
-            with patch.object(pipe.stage1_detector, "predict", return_value=stage1_dets):
-                with patch.object(pipe.model_engine, "predict", side_effect=_fake_s2):
-                    bundle = pipe.process_voucher(catalog_number, img_p, _return_bundle=True)
+        with patch.object(step02, "execute_native_machine3", side_effect=make_mock_machine3_executor(_builder)):
+            bundle = pipe.process_voucher(catalog_number, img_p, _return_bundle=True)
         patches = list(pipe.capitula_patches_dir.glob("*.jpg"))
         return bundle, patches
     finally:
@@ -121,37 +96,30 @@ class TestStep02VisionHygiene(unittest.TestCase):
     """Focused verification of the 6 Step 02 scientific and visual hygiene invariants."""
 
     def test_shape_decoupled_leaf_zone_anatomical(self) -> None:
-        """Linear rosette leaves classify basal while subpetiolate lower-cauline and unrooted stem leaves classify cauline."""
         caps, roots = [(200, 480, 250, 520)], [(2000, 480, 2080, 520)]
         leaves = [
             {
                 "leaf_id": 1, "plant_individual_id": 0,
                 "p_petiole_tip": (495.0, 1995.0), "p_base_sheet": (480.0, 1980.0), "p_apex_sheet": (415.0, 1915.0),
-                "blade_length_px": 92.0, "aspect_ratio": 4.6, "area_px": 450.0,
-                "has_petiole_mask": True, "petiole_length_px": 21.0,
+                "blade_length_px": 92.0, "aspect_ratio": 4.6, "area_px": 450.0, "has_petiole_mask": True, "petiole_length_px": 21.0,
             },
             {
                 "leaf_id": 2, "plant_individual_id": 0,
                 "p_petiole_tip": (505.0, 1995.0), "p_base_sheet": (520.0, 1980.0), "p_apex_sheet": (585.0, 1915.0),
-                "blade_length_px": 92.0, "aspect_ratio": 4.6, "area_px": 450.0,
-                "has_petiole_mask": True, "petiole_length_px": 21.0,
+                "blade_length_px": 92.0, "aspect_ratio": 4.6, "area_px": 450.0, "has_petiole_mask": True, "petiole_length_px": 21.0,
             },
             {
                 "leaf_id": 3, "plant_individual_id": 0,
                 "p_petiole_tip": (500.0, 2010.0), "p_base_sheet": (500.0, 2030.0), "p_apex_sheet": (500.0, 2120.0),
-                "blade_length_px": 90.0, "aspect_ratio": 4.6, "area_px": 450.0,
-                "has_petiole_mask": True, "petiole_length_px": 20.0,
+                "blade_length_px": 90.0, "aspect_ratio": 4.6, "area_px": 450.0, "has_petiole_mask": True, "petiole_length_px": 20.0,
             },
             {
                 "leaf_id": 4, "plant_individual_id": 0,
                 "p_petiole_tip": (500.0, 1432.0), "p_base_sheet": (518.0, 1420.0), "p_apex_sheet": (590.0, 1365.0),
-                "blade_length_px": 90.0, "aspect_ratio": 3.4, "area_px": 780.0,
-                "has_petiole_mask": True, "petiole_length_px": 22.0,
+                "blade_length_px": 90.0, "aspect_ratio": 3.4, "area_px": 780.0, "has_petiole_mask": True, "petiole_length_px": 22.0,
             },
         ]
-        zones = classify_leaf_zone_anatomical(
-            leaves, crowns_by_pid={0: (500.0, 2000.0)}, capitula_detections=caps, root_boxes=roots
-        )
+        zones = classify_leaf_zone_anatomical(leaves, crowns_by_pid={0: (500.0, 2000.0)}, capitula_detections=caps, root_boxes=roots)
         for lid in (1, 2, 3):
             self.assertEqual(zones[lid]["leaf_zone"], "basal")
         self.assertEqual(zones[4]["leaf_zone"], "cauline")
@@ -169,7 +137,6 @@ class TestStep02VisionHygiene(unittest.TestCase):
             self.assertEqual(zones_sessile[lid]["leaf_zone"], "cauline")
 
     def test_tightened_cluster_plant_individuals_and_mask_bridge(self) -> None:
-        """Isolated packet leaves 120 mm away stay distinct unless bridged by specimen_mask."""
         dummy = np.ones((12, 12), dtype=np.uint8)
         b1 = DetectedInstance("PKT1", 1, (2400, 400, 2500, 500), dummy, 0.95, 0)
         b2 = DetectedInstance("PKT1", 2, (2420, 460, 2520, 560), dummy, 0.94, 0)
@@ -184,13 +151,10 @@ class TestStep02VisionHygiene(unittest.TestCase):
 
         spec_mask = np.zeros((3000, 2600), dtype=np.uint8)
         cv2.line(spec_mask, (480, 2460), (1680, 2460), 255, thickness=16)
-        out_bridged = cluster_plant_individuals(
-            [b1, b2, pkt_cal], 2600, 3000, specimen_mask=spec_mask, pixels_per_mm=10.0
-        )
+        out_bridged = cluster_plant_individuals([b1, b2, pkt_cal], 2600, 3000, specimen_mask=spec_mask, pixels_per_mm=10.0)
         self.assertEqual([inst.plant_individual_id for inst in out_bridged], [0, 0, 0])
 
     def test_physical_mm_photometry_invariance_and_b_delta(self) -> None:
-        """Calibrated photometry stays invariant across 10 vs 25 px/mm and detects tomentum plus yellowing."""
         rng = np.random.default_rng(7)
         sheet_10 = np.full((320, 480, 3), (236, 236, 236), dtype=np.uint8)
         mask_10 = np.zeros((160, 160), dtype=np.uint8)
@@ -229,43 +193,74 @@ class TestStep02VisionHygiene(unittest.TestCase):
         max_tom_sd = max(m_tom_10["blade_cie_l_sd"], m_tom_25["blade_cie_l_sd"], 1e-6)
         self.assertLessEqual(abs(m_tom_10["blade_cie_l_sd"] - m_tom_25["blade_cie_l_sd"]) / max_tom_sd, 0.25)
 
-    def test_ruler_calibration_unboxed_vs_verified_crop(self) -> None:
-        """Unboxed margin tick lattices stay uncalibrated while verified ruler boxes calibrate cropped sheets."""
-        cal = LM3ScaleCalibrator(device="cpu", providers=[], use_cf_predicted_by_mp=False)
-        cal.archival_session = None
+    def test_native_lm3_work_scale_ruler_vs_mp_prior_and_unet_tag_screening(self) -> None:
+        """Verify parcel_lm3_project_db unscales `cf_px_per_cm` by `work_scale`, keeps `predicted_from_megapixels` uncalibrated, and flags `< 12%` UNet++ label artifacts."""
+        with tempfile.TemporaryDirectory() as tmp_d:
+            tmp_p = Path(tmp_d)
+            img_cal = tmp_p / "NCU_CAL.png"
+            img_mp = tmp_p / "NCU_MP.png"
+            sheet = np.full((1000, 800, 3), 236, dtype=np.uint8)
+            cv2.imwrite(str(img_cal), sheet)
+            cv2.imwrite(str(img_mp), sheet)
 
-        sheet_unboxed = np.full((1600, 2000, 3), 240, dtype=np.uint8)
-        cv2.rectangle(sheet_unboxed, (100, 30), (1800, 130), (225, 225, 225), -1)
-        _draw_mm_ruler_strip(sheet_unboxed, x_start=120, y_top=30, px_per_mm=5.0, n_mm=300, thickness=2)
+            leaf_m = np.zeros((160, 120), dtype=np.uint8)
+            cv2.ellipse(leaf_m, (60, 80), (35, 60), 0, 0, 360, 255, -1)
+            # Plant specimen_mask covers leaf 1 at (200..360, 100..220), while leaf 2 at (750..910, 550..670) has 0% UNet++ plant overlap (archival label!)
+            sm_sheet = np.zeros((1000, 800), dtype=np.uint8)
+            sm_sheet[200:360, 100:220] = 255
 
-        res_unb = cal.calibrate_sheet(sheet_unboxed, catalog_number="NCU_UNBOXED", use_cf_predicted_by_mp=False)
-        self.assertEqual(res_unb["cf_source"], "tick_lattice_unboxed")
-        self.assertEqual(res_unb["scale_source"], "tick_lattice_unboxed")
-        self.assertFalse(res_unb["is_calibrated_mm"])
-        self.assertAlmostEqual(float(res_unb["pixels_per_mm"]), 5.0, delta=0.15)
+            db_p, rep_dir = seed_lm3_sqlite_and_assets(
+                tmp_p / "lm3_w",
+                [
+                    {
+                        "image_stem": "NCU_CAL",
+                        "orig_h": 2000, "orig_w": 1600,
+                        "work_scale": 0.5,
+                        "cf_px_per_cm": 60.0,  # 6.0 px/mm in 0.5x working frame -> 12.0 px/mm in native frame!
+                        "cf_source": "measured_from_ruler",
+                        "specimen_mask": sm_sheet,
+                        "archival_detections": [((740, 540, 920, 680), "Label", 0.95)],
+                        "leaves": [
+                            {"crop_bbox_sheet": (200, 100, 360, 220), "lamina_mask": leaf_m, "oriented_mask": leaf_m},
+                            {"crop_bbox_sheet": (750, 550, 910, 670), "lamina_mask": leaf_m, "oriented_mask": leaf_m},
+                        ],
+                    },
+                    {
+                        "image_stem": "NCU_MP",
+                        "orig_h": 1000, "orig_w": 800,
+                        "work_scale": 1.0,
+                        "cf_px_per_cm_predicted_by_mp": 85.0,
+                        "cf_source": "predicted_from_megapixels",
+                        "leaves": [{"crop_bbox_sheet": (200, 100, 360, 220), "lamina_mask": leaf_m, "oriented_mask": leaf_m}],
+                    },
+                ],
+            )
+            stem_meta = {
+                "NCU_CAL": {"catalogNumber": "NCU_CAL", "image_path": str(img_cal), "taxon": "Packera aurea"},
+                "NCU_MP": {"catalogNumber": "NCU_MP", "image_path": str(img_mp), "taxon": "Packera aurea"},
+            }
+            parceled, fails = parcel_lm3_project_db(db_p, rep_dir, stem_meta, tmp_p / "out_data")
+            self.assertEqual(fails, [])
+            self.assertTrue(parceled["NCU_CAL"]["is_calibrated_mm"])
+            self.assertAlmostEqual(float(parceled["NCU_CAL"]["pixels_per_mm"]), 12.0, places=4)
+            self.assertFalse(parceled["NCU_MP"]["is_calibrated_mm"])
+            self.assertAlmostEqual(float(parceled["NCU_MP"]["pixels_per_mm"]), 8.5, places=4)
 
-        sheet_crop = np.full((3400, 4000, 3), 240, dtype=np.uint8)
-        mp_est = (cal.MP_PRIOR_SLOPE_PX_PER_CM * math.sqrt((3400.0 * 4000.0) / 1e6)) / 10.0
-        true_ppm = 0.60 * mp_est
-        ruler_bbox = (40, 200, 180, 1100)
-        cv2.rectangle(sheet_crop, (300, 60), (960, 150), (225, 225, 225), -1)
-        _draw_mm_ruler_strip(sheet_crop, x_start=320, y_top=60, px_per_mm=true_ppm, n_mm=95, thickness=2)
-
-        cal.archival_session, cal.ruler_classifier, cal.ruler_lattice = object(), None, None
-        with patch.object(cal, "_detect_ruler_boxes", return_value=[(ruler_bbox, 0.90)]):
-            res_cal = cal.calibrate_sheet(sheet_crop, catalog_number="NCU_VERIFIED", use_cf_predicted_by_mp=False)
-
-        self.assertTrue(res_cal["is_calibrated_mm"])
-        self.assertEqual(res_cal["scale_source"], "ruler_calibrated")
-        self.assertAlmostEqual(float(res_cal["pixels_per_mm"]), true_ppm, delta=0.20)
+            v_csv = tmp_p / "v.csv"
+            pd.DataFrame([{"catalogNumber": "NCU_CAL", "image_path": str(img_cal)}]).to_csv(v_csv, index=False)
+            pipe = SegmentAndExtractPipeline(vouchers_csv=v_csv, model_weights=Path("models/dummy.pth"), output_dir=tmp_p / "out_data", device="cpu")
+            bnd_cal = step02.assemble_packera_voucher_readout(pipe, parceled["NCU_CAL"])
+            self.assertEqual(len(bnd_cal.extracted_records), 2)
+            self.assertTrue(bnd_cal.extracted_records[0]["efa_qc_pass"])
+            self.assertFalse(bnd_cal.extracted_records[1]["efa_qc_pass"])
+            self.assertIn("NON_PLANT_ARCHIVAL_ARTIFACT", bnd_cal.extracted_records[1]["qc_flag_reason"])
 
     def test_corymb_many_head_counting_and_aged_nodding_phenology(self) -> None:
-        """Flower_MANY clusters increment counts without fake involucre dimensions, and nodding/ochre heads score anthesis."""
         sheet = np.full((1000, 800, 3), 235, dtype=np.uint8)
         sheet[60:220, 260:460] = (30, 175, 215)
-        s1_dets = [((320, 220, 560, 420), 0.95, 0), ((60, 260, 220, 460), 0.91, 5)]
+        p_dets = [((60, 260, 220, 460), 0.91, 5, "Flower_MANY")]
         with tempfile.TemporaryDirectory() as tmp_d:
-            bundle, _ = _run_mocked_voucher(Path(tmp_d), "NCU_MANY", sheet, s1_dets, save_debug_crops=False)
+            bundle, _ = _run_native_mocked_voucher(Path(tmp_d), "NCU_MANY", sheet, p_dets, save_debug_crops=False)
 
         self.assertIsNotNone(bundle.repro_record)
         self.assertIsNotNone(bundle.pheno_record)
@@ -286,7 +281,6 @@ class TestStep02VisionHygiene(unittest.TestCase):
         self.assertFalse(res_bud["has_aged_ochre_corollas"])
 
     def test_sinus_bridge_efa_ect_parity_and_debug_crop_gate(self) -> None:
-        """Read-only void measurement preserves input pixels while uncut masks feed 120-vertex contours and 32x360 ECT, and save_debug_crops=False skips JPEGs."""
         mask_u8 = np.zeros((160, 160), dtype=np.uint8)
         cv2.ellipse(mask_u8, (80, 80), (45, 58), 0, 0, 360, 255, -1)
         mask_u8[68:92, 82:128] = 0
@@ -300,8 +294,7 @@ class TestStep02VisionHygiene(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp_d:
             tmp_p = Path(tmp_d)
             csv_path, coords = export_standardized_contour(
-                mask_u8, "TEST_SINUS", 1, tmp_p / "data",
-                return_coords=True, already_oriented=True,
+                mask_u8, "TEST_SINUS", 1, tmp_p / "data", return_coords=True, already_oriented=True,
             )
             self.assertTrue(Path(csv_path).is_file())
             self.assertEqual(len(coords), 120)
@@ -314,45 +307,9 @@ class TestStep02VisionHygiene(unittest.TestCase):
 
             sheet = np.full((1000, 800, 3), 235, dtype=np.uint8)
             sheet[60:180, 310:410] = (20, 200, 240)
-            s1_dets = [((320, 220, 560, 420), 0.95, 0), ((60, 310, 180, 410), 0.92, 4)]
-            _, patches = _run_mocked_voucher(tmp_p, "NCU_NOCROP", sheet, s1_dets, save_debug_crops=False)
+            p_dets = [((60, 310, 180, 410), 0.92, 4, "Flower_ONE")]
+            _, patches = _run_native_mocked_voucher(tmp_p, "NCU_NOCROP", sheet, p_dets, save_debug_crops=False)
             self.assertEqual(patches, [])
-
-    def test_w1_archival_ruler_without_lattice_transposed_tensor_and_sheet_delta(self) -> None:
-        """Verify LM3ScaleCalibrator loads archival_session without ruler_lattice, decodes transposed tensors, and returns blade_cie_l_sheet_delta."""
-        class _FakeInput:
-            name = "images"
-
-        class _FakeArchival:
-            def get_inputs(self):
-                return [_FakeInput()]
-
-            def run(self, _out, _feed):
-                arr = np.zeros((1, 6, 12), dtype=np.float32)
-                arr[0, :4, 0] = [320.0, 200.0, 180.0, 60.0]
-                arr[0, 4, 0] = 0.92
-                arr[0, :4, 1] = [640.0, 400.0, 120.0, 80.0]
-                arr[0, 5, 1] = 0.95
-                return [arr]
-
-        fake_sess = _FakeArchival()
-        with patch.object(LM3ScaleCalibrator, "_init_lm3_scale_models", lambda s: None), \
-             patch("scripts.vision.lm3_inference_engines._load_onnx_session", return_value=(Path("mock.onnx"), "cpu", ["CPUExecutionProvider"], fake_sess)):
-            cal = LM3ScaleCalibrator(device="cpu", use_cf_predicted_by_mp=False)
-        self.assertIsNone(cal.ruler_lattice)
-        self.assertIs(cal.archival_session, fake_sess)
-        boxes = cal._detect_ruler_boxes(np.full((800, 1000, 3), 230, dtype=np.uint8))
-        self.assertEqual(len(boxes), 1)
-        self.assertAlmostEqual(boxes[0][1], 0.92, places=3)
-
-        sheet = np.full((120, 120, 3), 240, dtype=np.uint8)
-        sheet[20:100, 20:100] = (50, 110, 80)
-        mask = np.zeros((120, 120), dtype=np.uint8)
-        mask[25:95, 25:95] = 255
-        phot = compute_calibrated_blade_photometry(sheet, mask, pixels_per_mm=12.0)
-        for k in ("blade_cie_l_norm", "blade_cie_l_sd", "blade_cie_l_sheet_delta", "blade_cie_a_delta", "blade_cie_b_delta"):
-            self.assertTrue(np.isfinite(float(phot[k])), f"Missing/non-finite {k}: {phot}")
-        self.assertLess(float(phot["blade_cie_l_sheet_delta"]), 0.0)
 
 
 if __name__ == "__main__":

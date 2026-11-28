@@ -37,7 +37,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 import scripts.vision.lm3_compat  # noqa: F401
-from scripts.vision.lm3_inference_engines import _ensure_ect_module_loaded  # noqa: F401
+from scripts.vision.lm3_compat import _ensure_ect_module_loaded  # noqa: F401
 from scripts.vision.step02_fig_ect_exemplars import (
     _render_lm3_ect_rgb,
     _render_lm3_silhouette_card,

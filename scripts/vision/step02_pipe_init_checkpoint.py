@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Step 02 pipeline initialization, LeafMachine3 engine setup, and checkpoint helpers."""
+"""Step 02 pipeline state initialization, native LeafMachine3 config loading, and checkpoint helpers."""
 
 from __future__ import annotations
 
@@ -14,10 +14,12 @@ import yaml
 
 from scripts.core.config import PipelineConfig, resolve_cpu_threads, resolve_gpu_batch_size
 from scripts.core.db import is_canonical_or_explicit_db_context
-from scripts.vision import lm3_inference_engines as _lm3_engines
 from scripts.vision.configure_leafmachine3 import load_native_lm3_config
-from scripts.vision.lm3_data_loader import RulerCalibrationMap, load_ruler_calibrations
-from scripts.vision.lm3_inference_engines import _VoucherFinalizeBundle, is_stock_lm3_weights
+from scripts.vision.lm3_data_loader import (
+    RulerCalibrationMap,
+    _VoucherFinalizeBundle,
+    load_ruler_calibrations,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -75,7 +77,6 @@ def _get_lm3_mod_section(
 
 def init_segment_pipeline_state(
     pipe: Any,
-    engine_ns: Optional[Dict[str, Any]],
     vouchers_csv: Union[str, Path],
     model_weights: Union[str, Path],
     output_dir: Union[str, Path],
@@ -95,14 +96,8 @@ def init_segment_pipeline_state(
     post_workers: Optional[int] = None,
     save_debug_crops: Optional[bool] = None,
 ) -> None:
-    """Initialize all attributes, directories, LeafMachine3 ONNX engines, and worker overrides on `pipe`."""
-    ns = engine_ns or {}
-    plant_det_cls = ns.get("LM3PlantDetector", _lm3_engines.LM3PlantDetector)
-    leaf_seg_cls = ns.get("LM3LeafSegmenterEngine", _lm3_engines.LM3LeafSegmenterEngine)
-    pose_cls = ns.get("LM3PoseLandmarkEngine", _lm3_engines.LM3PoseLandmarkEngine)
-    scale_cls = ns.get("LM3ScaleCalibrator", _lm3_engines.LM3ScaleCalibrator)
-    spec_cls = ns.get("LM3SpecimenSegmenter", _lm3_engines.LM3SpecimenSegmenter)
-
+    """Initialize directories, LeafMachine3 workspace state, and manifest caches on `pipe`."""
+    _ = stage1_weights
     pipe.db_path = db_path
     pipe.vouchers_csv = Path(vouchers_csv)
     pipe.model_weights = Path(model_weights)
@@ -113,13 +108,6 @@ def init_segment_pipeline_state(
     pipe.config = config or PipelineConfig.from_yaml()
     pipe.score_thresh = score_thresh
     pipe.threads = resolve_cpu_threads(threads, pipe.config)
-    if pipe.threads is not None and pipe.device == "cpu":
-        try:
-            import torch as _torch_cpu
-
-            _torch_cpu.set_num_threads(max(1, int(pipe.threads)))
-        except Exception:
-            pass
     pipe.gpu_batch_size = resolve_gpu_batch_size(
         gpu_batch_size, pipe.config, default_cuda=10, default_cpu=8, use_cuda=(pipe.device == "cuda"),
     )
@@ -131,6 +119,10 @@ def init_segment_pipeline_state(
     pipe.force = force
     pipe.ruler_confidence_thresh = ruler_confidence_thresh
     pipe.lm3_project_dir = Path(lm3_project_dir) if lm3_project_dir is not None else None
+    pipe.lm3_work_root = (
+        pipe.lm3_project_dir.resolve() if pipe.lm3_project_dir is not None else (pipe.output_dir / "lm3_project").resolve()
+    )
+    pipe.lm3_run_name = "plantmatics"
 
     pipe.masks_dir = pipe.output_dir / "masks"
     pipe.contours_dir = pipe.output_dir / "contours"
@@ -151,6 +143,7 @@ def init_segment_pipeline_state(
 
     pipe.lm3_settings = _load_merged_lm3_settings(PROJECT_ROOT)
     ect_cfg = _get_lm3_mod_section(pipe.lm3_settings, "ect")
+    ss_cfg = _get_lm3_mod_section(pipe.lm3_settings, "specimen_segmenter")
     seg_cfg = getattr(pipe.config, "segmentation", None)
     pipe.save_debug_crops = (
         bool(save_debug_crops)
@@ -164,27 +157,7 @@ def init_segment_pipeline_state(
     pipe.ect_num_dirs = max(8, cfg_ect_dirs if cfg_ect_dirs > 0 else int(ect_cfg.get("num_dirs", 360) or 360))
     pipe.ect_num_thetas = max(8, int(ect_cfg.get("num_thresh", ect_cfg.get("num_thetas", 32)) or 32))
     pipe.ect_include_petiole = bool(ect_cfg.get("include_petiole", False))
-    pipe.ect_include_holes = bool(ect_cfg.get("include_holes", True))
-
-    pd_cfg = _get_lm3_mod_section(pipe.lm3_settings, "plant_detector")
-    ad_cfg = _get_lm3_mod_section(pipe.lm3_settings, "archival_detector")
-    ss_cfg = _get_lm3_mod_section(pipe.lm3_settings, "specimen_segmenter")
-    ls_cfg = _get_lm3_mod_section(pipe.lm3_settings, "leaf_segmenter")
-    kp_cfg = _get_lm3_mod_section(pipe.lm3_settings, "landmark_detector", legacy_alias="pose_detector")
-
-    s1_conf_cfg = float(pd_cfg.get("conf_thres", 0.25) or 0.25)
-    s1_iou_cfg = float(pd_cfg.get("iou_thres", 0.55) or 0.55)
-    s1_img_size = max(320, int(pd_cfg.get("img_size", 1280) or 1280))
-    s1_work_dim = max(640, int(getattr(seg_cfg, "max_working_dim", 0) or pd_cfg.get("max_working_dim", 3200) or 3200))
-    ad_conf_cfg = float(ad_cfg.get("conf_thres", 0.25) or 0.25)
-    s2_min_area = max(1, int(ls_cfg.get("min_area_px", 64) or 64))
-    s2_img_size = max(320, int(ls_cfg.get("img_size", 1024) or 1024))
-    kp_conf_cfg = float(kp_cfg.get("conf_thres", 0.25) or 0.25)
-    kp_img_size = max(256, int(kp_cfg.get("img_size", 640) or 640))
-    kp_pad_frac = float(kp_cfg.get("white_pad_frac", 0.10) if kp_cfg.get("white_pad_frac") is not None else 0.10)
-    ss_conf_cfg = float(ss_cfg.get("conf_thres", 0.50) or 0.50)
-    ss_img_size = max(320, int(ss_cfg.get("img_size", 1024) or 1024))
-    ss_work_dim = max(640, int(getattr(seg_cfg, "specimen_max_working_dim", 0) or ss_cfg.get("max_working_dim", 3200) or 3200))
+    pipe.ect_include_holes = bool(ect_cfg.get("include_holes", False))
     pipe.paperclean = bool(getattr(seg_cfg, "paperclean", ss_cfg.get("paperclean", True)) if seg_cfg is not None else ss_cfg.get("paperclean", True))
     pipe.subtract_holes = bool(getattr(seg_cfg, "subtract_holes", True)) if seg_cfg is not None else True
     pipe.do_apply_landmarks = bool(getattr(seg_cfg, "do_apply_landmarks", True)) if seg_cfg is not None else True
@@ -196,49 +169,6 @@ def init_segment_pipeline_state(
     if pipe.output_dir.exists():
         pipe.ruler_calibrations.update(load_ruler_calibrations(pipe.output_dir, min_confidence=pipe.ruler_confidence_thresh))
 
-    try:
-        is_dummy_w = not pipe.model_weights.stem.lower().startswith("lm3_") and (
-            not pipe.model_weights.is_file() or pipe.model_weights.stat().st_size < 1024
-        )
-    except OSError:
-        is_dummy_w = True
-    pipe._is_dummy_test_weights = bool(is_dummy_w)
-    aux_default_weights = pipe.model_weights if is_dummy_w else None
-
-    ls_conf_cfg = float(ls_cfg.get("conf_thres", 0.35) or 0.35)
-    cfg_default_thresh = float(getattr(seg_cfg, "score_thresh", 0.35) or 0.35) if seg_cfg is not None else 0.35
-    is_default_score = abs(float(pipe.score_thresh) - cfg_default_thresh) < 1e-6
-    eff_s1_conf = s1_conf_cfg if (is_default_score and not is_dummy_w) else min(float(pipe.score_thresh), s1_conf_cfg)
-    eff_s2_conf = max(float(pipe.score_thresh), ls_conf_cfg) if (is_default_score and not is_dummy_w) else float(pipe.score_thresh)
-
-    # 1. Stage 1 Plant Detector (YOLO26x 1280px, 9 classes) & 2. Stage 2 Leaf Segmenter (YOLO26x-seg 1024px)
-    pipe.stage1_detector = plant_det_cls(
-        weights_path=stage1_weights if stage1_weights is not None else aux_default_weights,
-        device=pipe.device, conf_thres=eff_s1_conf, iou_thres=s1_iou_cfg,
-        img_size=s1_img_size, max_working_dim=s1_work_dim, lm3_project_dir=pipe.lm3_project_dir,
-    )
-    pipe.plant_detector = pipe.stage1_detector
-    pipe.model_engine = leaf_seg_cls(
-        weights_path=pipe.model_weights, device=pipe.device,
-        score_thresh=eff_s2_conf, min_area_px=s2_min_area, img_size=s2_img_size,
-    )
-    pipe.leaf_segmenter = pipe.model_engine
-    # 3. Pose Landmarks, 4. Ruler/MP Scale Calibrator, 5. Whole-Sheet Specimen Segmenter
-    pipe.pose_engine = pose_cls(
-        weights_path=aux_default_weights, device=pipe.device,
-        conf_thres=kp_conf_cfg, img_size=kp_img_size, white_pad_frac=kp_pad_frac,
-    )
-    pipe.scale_calibrator = scale_cls(
-        device=pipe.device, providers=([] if is_dummy_w else None),
-        use_cf_predicted_by_mp=pipe.use_cf_predicted_by_mp, archival_conf_thres=ad_conf_cfg,
-    )
-    pipe.specimen_segmenter = spec_cls(
-        weights_path=aux_default_weights, device=pipe.device, conf_thres=ss_conf_cfg,
-        img_size=ss_img_size, max_working_dim=ss_work_dim, paperclean=pipe.paperclean,
-        providers=([] if is_dummy_w else None),
-    )
-
-    pipe.is_stock_lm3 = is_stock_lm3_weights(pipe.model_weights)
     pipe.voucher_repro_records = {}
     pipe.voucher_pheno_records = {}
     pipe.voucher_repro_by_pid = {}
@@ -307,13 +237,10 @@ def index_completed_vouchers(pipe: Any) -> Set[str]:
         try:
             with os.scandir(d) as it:
                 for entry in it:
-                    if not entry.is_file():
-                        continue
-                    name = entry.name
-                    if "_leaf" in name and (name.endswith(".csv") or name.endswith(".png")):
+                    if entry.is_file() and "_leaf" in entry.name and (entry.name.endswith(".csv") or entry.name.endswith(".png")):
                         try:
                             if entry.stat().st_size > 0:
-                                completed.add(name.split("_leaf")[0])
+                                completed.add(entry.name.split("_leaf")[0])
                         except OSError:
                             pass
         except OSError:
@@ -354,14 +281,13 @@ def purge_voucher_disk_artifacts(pipe: Any, catalog_number: str) -> None:
             (base_dir / "cropped_patches", f"{cat}_p*.*"),
             (base_dir / "cropped_patches" / "capitula", f"{cat}_cap*.jpg"),
         ):
-            if not d_path.exists():
-                continue
-            for f_old in d_path.glob(pat):
-                try:
-                    if f_old.is_file() or f_old.is_symlink():
-                        f_old.unlink(missing_ok=True)
-                except OSError:
-                    pass
+            if d_path.exists():
+                for f_old in d_path.glob(pat):
+                    try:
+                        if f_old.is_file() or f_old.is_symlink():
+                            f_old.unlink(missing_ok=True)
+                    except OSError:
+                        pass
 
 
 def atomic_save_csv(df: pd.DataFrame, target_path: Path) -> None:

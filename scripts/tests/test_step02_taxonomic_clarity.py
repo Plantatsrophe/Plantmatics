@@ -3,36 +3,45 @@
 Step 02 read-only LeafMachine3 taxonomic clarity & photometry test suite:
   1. Wool-preserving CIELAB photometry, q85/basal-zone deltas, midrib safety, and abaxial flags.
   2. Native LM3 landmark angle/curvature/trace forwarding and read-only Packera margin/base traits.
-  3. 180-deg obovate polarity swap, 2D stacked multi-root clustering, zero petiole inflation, and cordate blade_length_mm.
-  4. Imperial ruler rejection, ochre/top-down capitulum gating, radiate/fruiting phenology, bbox rescore, and multi-pid DB round-trip.
+  3. 2D stacked multi-root clustering, zero petiole inflation, and cordate upright `blade_length_mm`.
+  4. Ochre/top-down capitulum gating, radiate/fruiting phenology, bbox rescore, and multi-pid DB round-trip.
 """
 
 from __future__ import annotations
 
-import importlib, math, sqlite3, sys, tempfile, unittest
+import importlib
+import math
+import sqlite3
+import sys
+import tempfile
+import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
-import cv2, numpy as np, pandas as pd
+import cv2
+import numpy as np
+import pandas as pd
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+step02 = importlib.import_module("scripts.pipeline.02_segment_and_extract")
+SegmentAndExtractPipeline = step02.SegmentAndExtractPipeline
+
 from scripts.core.db import get_db_connection, load_step02_records_from_db, record_voucher_segmentation_transaction
+from scripts.tests._lm3_native_test_helpers import make_mock_machine3_executor
 from scripts.vision.capitulum_phenology_classifier import HEAD_ANTHESIS, HEAD_FRUIT, VOUCHER_ANTHESIS, VOUCHER_FRUIT, classify_single_capitulum, classify_voucher_phenology
-from scripts.vision.lm3_inference_engines import DetectedInstance, LM3PoseResult, LM3ScaleCalibrator, compute_capitulum_metrics, orient_and_score_leaf_lm3
+from scripts.vision.lm3_compat import compute_measurements, normalize_lm3_keypoints_dict
+from scripts.vision.lm3_data_loader import DetectedInstance, _parse_calibration_row
 from scripts.vision.organ_crown_metrics import approximate_petiole_and_scape_metrics, cluster_plant_individuals
 from scripts.vision.rescore_step02_qc_and_zones import rescore_tier_a_leaves
+from scripts.vision.step02_capitulum_biomarkers_late import compute_capitulum_metrics
 from scripts.vision.step02_leaf_traits_utils import evaluate_rosette_abaxial_leaf_flags, extract_packera_leaf_margin_and_base_traits
 from scripts.vision.step02_photometry_corymb_utils import compute_calibrated_blade_photometry
 
-SegmentAndExtractPipeline = importlib.import_module("scripts.pipeline.02_segment_and_extract").SegmentAndExtractPipeline
-
 
 def _make_cordate_mask(shape: tuple[int, int] = (220, 180)) -> np.ndarray:
-    """Build a proportional upright bilateral cordate mask (for (220, 180): apex y=22, sinus y=152, auricles y=194)."""
     h, w = shape
     sx, sy, cx = w / 180.0, h / 220.0, w // 2
     mask = np.zeros(shape, dtype=np.uint8)
@@ -46,7 +55,6 @@ def _make_cordate_mask(shape: tuple[int, int] = (220, 180)) -> np.ndarray:
 
 
 def _make_margin_mask(mode: str) -> np.ndarray:
-    """Build upright 280x180 masks with entire, rounded crenate, or sharp serrate margins."""
     mask = np.zeros((280, 180), dtype=np.uint8)
     for y in range(20, 261):
         t = (y - 20.0) / 240.0
@@ -62,7 +70,6 @@ def _make_margin_mask(mode: str) -> np.ndarray:
 
 
 def _make_full_kps(cx: float = 90.0, y_tip: float = 22.0, y_base: float = 152.0, conf: float = 0.95, bow_px: float = 5.0) -> dict[str, tuple[float, float, float]]:
-    """Build a complete 31-keypoint LM3 dict including apex/base angle arms and midvein_1..15."""
     ym = 0.5 * (y_tip + y_base)
     return {
         "lamina_tip": (cx, y_tip, conf), "apex_1": (cx - 18.0, y_tip + 22.0, conf), "apex_2": (cx, y_tip, conf), "apex_3": (cx + 18.0, y_tip + 22.0, conf),
@@ -73,13 +80,11 @@ def _make_full_kps(cx: float = 90.0, y_tip: float = 22.0, y_base: float = 152.0,
 
 
 def _fibrous_gray_bgr(xx: np.ndarray, mean_val: float, amp: float, lo: int, hi: int) -> np.ndarray:
-    """Synthesize high-frequency fibrous wool luminance (DoG MAD >> 1.8) in BGR."""
     lum = np.clip(np.round(mean_val + amp * np.sin(2.0 * np.pi * xx / 8.0)), lo, hi).astype(np.uint8)
     return np.stack([lum, lum, lum], axis=2)
 
 
 def _extract_pid_maps(res_pid: object, cat: str) -> tuple[dict, dict]:
-    """Resolve `{pid: rec}` maps for `cat` from `load_step02_records_from_db(..., include_by_pid=True)`."""
     r_raw, p_raw = res_pid[4], res_pid[5]  # type: ignore[index]
     r_map = {int(k[1]): v for k, v in r_raw.items() if isinstance(k, tuple) and k[0] == cat} if any(isinstance(k, tuple) for k in r_raw) else r_raw.get(cat, r_raw)
     p_map = {int(k[1]): v for k, v in p_raw.items() if isinstance(k, tuple) and k[0] == cat} if any(isinstance(k, tuple) for k in p_raw) else p_raw.get(cat, p_raw)
@@ -90,7 +95,6 @@ class TestStep02TaxonomicClarity(unittest.TestCase):
     """Focused verification of Step 02 read-only LM3 taxonomic clarity upgrades."""
 
     def test_wool_preserving_photometry_midrib_and_abaxial_flags(self) -> None:
-        """Verify wool-safe strap exclusion, q85/basal deltas, narrow/midrib safety, and abaxial flags."""
         paper_bgr = (226, 228, 230)
         sheet = np.full((220, 220, 3), paper_bgr, dtype=np.uint8)
         mask = np.zeros((220, 220), dtype=np.uint8)
@@ -98,7 +102,6 @@ class TestStep02TaxonomicClarity(unittest.TestCase):
         sheet_glab = sheet.copy()
         sheet_glab[mask > 0] = (46, 90, 56)
 
-        # Smooth rim-to-rim cream linen strap (DoG MAD <= 1.8, ar_rect >= 2.8) vs fibrous snow-white wool (DoG MAD > 1.8)
         sheet_strap, sheet_wool, sheet_patch = sheet_glab.copy(), sheet_glab.copy(), sheet_glab.copy()
         sheet_strap[104:116, 45:175] = (224, 234, 236)
         yy, xx = np.mgrid[:220, :220]
@@ -115,7 +118,6 @@ class TestStep02TaxonomicClarity(unittest.TestCase):
         self.assertTrue(m_wool["blade_cie_l_norm"] > 0.85 and m_wool["blade_cie_l_sheet_delta"] > -8.0)
         self.assertTrue(m_patch["blade_cie_l_sheet_delta"] < -35.0 and m_patch["blade_cie_l_q85_sheet_delta"] > -15.0)
 
-        # Persistent basal wool tuft near lamina_base captured by basal_zone_cie_l_delta
         tall_m = np.zeros((220, 140), dtype=np.uint8)
         cv2.ellipse(tall_m, (70, 110), (32, 74), 0, 0, 360, 255, -1)
         tall_glab = np.full((220, 140, 3), paper_bgr, dtype=np.uint8)
@@ -129,18 +131,16 @@ class TestStep02TaxonomicClarity(unittest.TestCase):
         self.assertGreater(m_tuft["basal_zone_cie_l_delta"], m_tuft["blade_cie_l_sheet_delta"] + 20.0)
         self.assertGreater(m_tuft["basal_zone_cie_l_delta"], m_no_tuft["basal_zone_cie_l_delta"] + 25.0)
 
-        # Narrow 6-px blade stays finite; wider blade excludes pale midrib corridor via keypoints_31
         nar_m, nar_s = np.zeros((120, 80), dtype=np.uint8), np.full((120, 80, 3), paper_bgr, dtype=np.uint8)
         nar_m[15:105, 37:43], nar_s[15:105, 37:43] = 255, (46, 90, 56)
         m_nar = compute_calibrated_blade_photometry(nar_s, nar_m, pixels_per_mm=10.0, keypoints_31=_make_full_kps(40.0, 18.0, 102.0, bow_px=0.0))
-        self.assertTrue(len(m_nar) == 7 and all(np.isfinite(m_nar[k]) for k in m_nar), f"Narrow blade failed: {m_nar}")
+        self.assertTrue(len(m_nar) == 7 and all(np.isfinite(m_nar[k]) for k in m_nar))
         rib_m, rib_s = np.zeros((200, 160), dtype=np.uint8), np.full((200, 160, 3), paper_bgr, dtype=np.uint8)
         rib_m[20:180, 72:88], rib_s[20:180, 72:88], rib_s[20:180, 79:82] = 255, (46, 90, 56), (180, 218, 224)
         m_rib_no = compute_calibrated_blade_photometry(rib_s, rib_m, pixels_per_mm=15.0)
         m_rib_kp = compute_calibrated_blade_photometry(rib_s, rib_m, pixels_per_mm=15.0, keypoints_31=_make_full_kps(80.0, 22.0, 178.0, bow_px=0.0))
         self.assertLess(m_rib_kp["blade_cie_l_q85_sheet_delta"], m_rib_no["blade_cie_l_q85_sheet_delta"] - 15.0)
 
-        # Within-rosette abaxial pressed-leaf flagging across 4 basal leaves + 1 cauline control
         recs = [
             {"catalogNumber": "ABAX_1", "plant_individual_id": 0, "leaf_id": i, "leaf_zone": "basal", "blade_cie_l_norm": 0.43, "blade_cie_l_sheet_delta": -45.0 + i, "blade_cie_a_delta": -3.0, "blade_cie_b_delta": 8.0}
             for i in (1, 2, 3)
@@ -155,12 +155,12 @@ class TestStep02TaxonomicClarity(unittest.TestCase):
             self.assertTrue(not recs[idx]["is_abaxial_pressed_leaf"] and np.isfinite(recs[idx]["blade_cie_l_sheet_delta"]))
 
     def test_lm3_landmark_angles_and_packera_margin_base_traits(self) -> None:
-        """Verify LM3 angle/curvature/trace forwarding and read-only Packera margin, base, and lobe traits."""
-        ovate = np.zeros((220, 180), dtype=np.uint8)
-        cv2.ellipse(ovate, (90, 110), (44, 78), 0, 0, 360, 255, -1)
-        ori_res = orient_and_score_leaf_lm3(ovate, keypoints_31=_make_full_kps(90.0, 32.0, 188.0, bow_px=6.0))
-        for key in ("base_angle_deg", "apex_angle_deg", "lamina_curvature", "lamina_trace_length_px"):
-            self.assertTrue(key in ori_res and np.isfinite(float(ori_res[key])), f"Invalid {key}: {ori_res.get(key)}")
+        norm_kps = normalize_lm3_keypoints_dict(_make_full_kps(90.0, 32.0, 188.0, bow_px=6.0))
+        pts_2d = {k: (v[0], v[1]) for k, v in norm_kps.items()}
+        lm_m = compute_measurements(pts_2d)
+        for attr in ("base_angle", "apex_angle", "lamina_curvature", "lamina_trace_length"):
+            val = getattr(lm_m, attr, None)
+            self.assertTrue(val is not None and np.isfinite(float(val)), f"Invalid {attr}: {val}")
 
         cordate = _make_cordate_mask()
         cord_orig = cordate.copy()
@@ -184,28 +184,15 @@ class TestStep02TaxonomicClarity(unittest.TestCase):
         cv2.ellipse(lyrate, (100, 156), (42, 18), 0, 0, 360, 255, -1)
         cv2.ellipse(lyrate, (100, 210), (36, 16), 0, 0, 360, 255, -1)
         self.assertTrue(0.2 < extract_packera_leaf_margin_and_base_traits(lyrate)["terminal_lobe_area_frac"] < 0.85)
+        ovate = np.zeros((220, 180), dtype=np.uint8)
+        cv2.ellipse(ovate, (90, 110), (44, 78), 0, 0, 360, 255, -1)
         self.assertEqual(extract_packera_leaf_margin_and_base_traits(ovate)["terminal_lobe_area_frac"], 1.0)
 
         tiny = np.zeros((20, 20), dtype=np.uint8)
         tiny[5:10, 5:10] = 255
         self.assertTrue(all(np.isnan(v) for v in extract_packera_leaf_margin_and_base_traits(tiny).values()))
 
-    def test_obovate_polarity_stacked_roots_petiole_and_cordate_blade_mm(self) -> None:
-        """Verify 180-deg obovate swap, 2D stacked root split, zero petiole inflation, and cordate upright blade_length_mm."""
-        obovate = np.zeros((260, 200), dtype=np.uint8)
-        cv2.fillPoly(obovate, [np.array([[100, 34], [52, 68], [86, 186], [100, 192], [114, 186], [148, 68]], dtype=np.int32)], 255)
-        pet_m = np.zeros((260, 200), dtype=np.uint8)
-        cv2.rectangle(pet_m, (96, 188), (104, 244), 255, -1)
-        inv_kps = {
-            "lamina_tip": (100.0, 190.0, 0.78), "lamina_base": (100.0, 40.0, 0.82),
-            **{f"midvein_{i}": (100.0, 190.0 - i * (150.0 / 16.0), 0.80) for i in range(1, 16)},
-        }
-        ori_ob = orient_and_score_leaf_lm3(obovate, keypoints_31=inv_kps, petiole_mask=pet_m, crown_hint_xy=(100.0, 255.0))
-        self.assertLess(abs(((float(ori_ob["angle_cw"]) + 180.0) % 360.0) - 180.0), 20.0)
-        om = ori_ob["oriented_mask"]
-        self.assertGreater(int(np.count_nonzero(om[: om.shape[0] // 2])), int(np.count_nonzero(om[om.shape[0] // 2 :])) * 1.2)
-
-        # Vertically stacked multi-root sheet connected by a touching specimen_mask bridge
+    def test_stacked_roots_petiole_and_cordate_blade_mm(self) -> None:
         d_m = np.ones((12, 12), dtype=np.uint8)
         stacked = [DetectedInstance("STK", i + 1, b, d_m, 0.95 - 0.01 * i, 0) for i, b in enumerate([(1020, 420, 1120, 500), (1030, 500, 1130, 580), (2220, 420, 2320, 500), (2230, 500, 2330, 580)])]
         spec_m = np.zeros((3000, 2000), dtype=np.uint8)
@@ -213,7 +200,6 @@ class TestStep02TaxonomicClarity(unittest.TestCase):
         cl_out = cluster_plant_individuals(stacked, 2000, 3000, specimen_mask=spec_m, root_boxes=[(1160, 450, 1240, 550), (2360, 450, 2440, 550)])
         self.assertEqual([inst.plant_individual_id for inst in cl_out], [0, 0, 1, 1])
 
-        # Zero tip_to_crown_px inflation when petiole_1..6 pose exists
         pet_kps = {"lamina_tip": (500.0, 1480.0, 0.95), "lamina_base": (500.0, 1600.0, 0.95), **{f"petiole_{j}": (500.0, 1600.0 + float(j * 10), 0.92) for j in range(1, 7)}}
         pet_res = approximate_petiole_and_scape_metrics(
             basal_leaves=[{"leaf_id": 1, "plant_individual_id": 0, "blade_length_px": 120.0, "keypoints_31": pet_kps}],
@@ -222,42 +208,39 @@ class TestStep02TaxonomicClarity(unittest.TestCase):
         self.assertAlmostEqual(float(pet_res["petiole_length_px"]), 60.0, delta=1.5)
         self.assertAlmostEqual(float(pet_res["petiole_length_mm"]), 6.0, delta=0.15)
 
-        # Cordate upright blade_length_mm preserved from inst.blade_length_px / pixels_per_mm
         cord_m = _make_cordate_mask((220, 180))
-        cord_kps = LM3PoseResult(_make_full_kps(cx=90.0, y_tip=22.0, y_base=152.0, bow_px=0.0))
         with tempfile.TemporaryDirectory() as tmp_d:
             tmp_p = Path(tmp_d)
-            img_p, v_csv = tmp_p / "CORD_1.jpg", tmp_p / "v.csv"
-            img_p.write_bytes(b"\xff\xd8\xff" + b"0" * 128)
+            img_p, v_csv = tmp_p / "CORD_1.png", tmp_p / "v.csv"
+            cv2.imwrite(str(img_p), np.full((800, 600, 3), 235, dtype=np.uint8))
             pd.DataFrame([{"catalogNumber": "CORD_1", "image_path": str(img_p)}]).to_csv(v_csv, index=False)
             pipe = SegmentAndExtractPipeline(vouchers_csv=v_csv, model_weights=Path("models/dummy.pth"), output_dir=tmp_p / "data", device="cpu", force=True, save_debug_crops=False)
+
+            def _builder(_inp: Path, stem_map: dict):
+                st = next(iter(stem_map.keys()))
+                return [{
+                    "image_stem": st, "orig_h": 800, "orig_w": 600, "work_scale": 1.0,
+                    "cf_px_per_cm": 100.0, "cf_source": "measured_from_ruler",
+                    "leaves": [{
+                        "crop_bbox_sheet": (200, 200, 420, 380), "lamina_mask": cord_m, "oriented_mask": cord_m,
+                        "ori_base_xy": (90.0, 152.0), "ori_tip_xy": (90.0, 22.0),
+                        "landmark_meas": {"blade_length_px": 130.0, "blade_width_px": 104.0},
+                    }],
+                }]
+
             try:
-                pipe._is_dummy_test_weights = False
-                cal_ret = {"pixels_per_mm": 10.0, "is_calibrated_mm": True, "cf_source": "measured_from_ruler", "scale_source": "ruler_calibrated"}
-                with patch("cv2.imread", return_value=np.full((800, 600, 3), 235, dtype=np.uint8)), \
-                     patch.object(pipe.scale_calibrator, "calibrate_sheet", return_value=cal_ret), \
-                     patch.object(pipe.stage1_detector, "predict", return_value=[((200, 200, 420, 380), 0.96, 0)]), \
-                     patch.object(pipe.model_engine, "predict", return_value=[((10, 10, 210, 170), cord_m, 0.95, 0)]), \
-                     patch.object(pipe.pose_engine, "predict", return_value=cord_kps), \
-                     patch.object(pipe.pose_engine, "predict_landmarks", return_value=cord_kps), \
-                     patch.object(pipe.pose_engine, "predict_batch", return_value=[cord_kps]):
+                with patch.object(step02, "execute_native_machine3", side_effect=make_mock_machine3_executor(_builder)):
                     bundle = pipe.process_voucher("CORD_1", img_p, _return_bundle=True)
             finally:
                 pipe.shutdown()
             self.assertAlmostEqual(float(bundle.extracted_records[0]["blade_length_mm"]), 17.2, delta=0.8)
 
-    def test_imperial_ruler_capitulum_and_radiate_fruiting_phenology(self) -> None:
-        """Verify imperial ruler rejection, ochre/top-down capitulum gating, and radiate/fruiting phenology."""
-        cal = LM3ScaleCalibrator(device="cpu", providers=[], use_cf_predicted_by_mp=False)
-        cal.archival_session = object()
-        cal.ruler_lattice = SimpleNamespace(predict=lambda _rgb: SimpleNamespace(px_per_cm=120.0, confidence=0.95))
-        blank = np.full((1200, 1600, 3), 240, dtype=np.uint8)
-        for imp_lbl in ("INCH", "STD_IN", "IMPERIAL"):
-            cal.ruler_classifier = SimpleNamespace(predict=lambda _c, lbl=imp_lbl: {"label": lbl, "conf": 0.90})
-            with patch.object(cal, "_detect_ruler_boxes", return_value=[((40, 100, 180, 900), 0.95)]):
-                self.assertFalse(cal.calibrate_sheet(blank, catalog_number="NCU_IMP", use_cf_predicted_by_mp=False)["is_calibrated_mm"])
+    def test_uncalibrated_provenance_capitulum_and_radiate_fruiting_phenology(self) -> None:
+        self.assertIsNone(_parse_calibration_row({"image_stem": "NCU_IMP", "cf_source": "uncalibrated"}))
+        mp_row = _parse_calibration_row({"image_stem": "NCU_MP", "cf_px_per_cm": 95.0, "cf_source": "predicted_from_megapixels"})
+        self.assertIsNotNone(mp_row)
+        self.assertFalse(mp_row["is_empirical_ruler"])
 
-        # Lateral class_id=4 ochre exclusion vs class_id=6 retention, plus top-down radial disc NaN gating
         ochre_bgr = tuple(int(c) for c in cv2.cvtColor(np.uint8([[[14, 64, 180]]]), cv2.COLOR_HSV2BGR)[0, 0])
         lat_crop = np.full((120, 100, 3), 238, dtype=np.uint8)
         cv2.rectangle(lat_crop, (35, 65), (65, 105), (35, 95, 30), -1)
@@ -275,7 +258,6 @@ class TestStep02TaxonomicClarity(unittest.TestCase):
         self.assertTrue(m_top is not None and not bool(m_top.get("is_lateral_profile", True)))
         self.assertTrue(all(np.isnan(m_top[k]) for k in ("involucre_height_px", "involucre_width_px", "AR_inv")))
 
-        # Radiate vs discoid ligules and fruiting corymb ochre guard
         rad_rgb = np.full((120, 120, 3), 240, dtype=np.uint8)
         cv2.rectangle(rad_rgb, (44, 58), (76, 114), (35, 95, 30), -1)
         cv2.circle(rad_rgb, (60, 44), 14, (235, 175, 20), -1)
@@ -294,7 +276,6 @@ class TestStep02TaxonomicClarity(unittest.TestCase):
         self.assertEqual(classify_voucher_phenology("FR_FRESH", f_heads + [{**ochre_fp, "has_fresh_yellow_corollas": True, "has_aged_ochre_corollas": False, "yellow_ratio": 0.25}])["voucher_phenological_state"], VOUCHER_ANTHESIS)
 
     def test_bbox_photometry_rescore_and_multipid_sqlite_roundtrip(self) -> None:
-        """Verify bbox-backed CPU rescore (photometry + abaxial + margin traits) and multi-pid SQLite round-trip."""
         with tempfile.TemporaryDirectory() as tmp_d:
             data_dir = Path(tmp_d) / "data"
             for sub in ("raw_vouchers", "masks", "contours", "tables"):
@@ -337,7 +318,6 @@ class TestStep02TaxonomicClarity(unittest.TestCase):
             man_out = pd.read_csv(man_csv).set_index("leaf_id")
             self.assertTrue(bool(man_out.loc[4, "is_abaxial_pressed_leaf"]) and float(man_out.loc[1, "basal_cordate_index"]) > 0.05)
 
-            # Multi-pid SQLite round-trip covering corymb_head_count_est, radiate_head_fraction, and all 16 new columns
             new16 = {
                 "blade_cie_l_q85_sheet_delta": -18.5, "basal_zone_cie_l_delta": -12.4, "is_abaxial_pressed_leaf": False, "abaxial_cie_l_sheet_delta": None,
                 "base_angle_deg": 108.5, "apex_angle_deg": 74.2, "lamina_curvature": 9.4, "lamina_trace_length_px": 142.6,

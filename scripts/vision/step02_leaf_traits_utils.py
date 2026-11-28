@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Read-only Step 02 leaf traits: enclosed interlobe void quantification, Packera
-margin/base/terminal-lobe descriptors, and within-rosette abaxial pressed-leaf
-flagging (`scripts/vision/step02_leaf_traits_utils.py`).
+Read-only Step 02 leaf traits and EFA QC gates: enclosed interlobe void
+quantification, Packera margin/base/terminal-lobe descriptors, bilateral fold/tear
+damage screening, and within-rosette abaxial pressed-leaf flagging.
 """
 
 from __future__ import annotations
@@ -12,6 +12,8 @@ from typing import Any, Dict, List, Mapping, MutableMapping, Optional, Sequence,
 
 import cv2
 import numpy as np
+
+from scripts.vision.lm3_compat import normalize_lm3_keypoints_dict
 
 
 def _safe_finite_float(val: Any) -> Optional[float]:
@@ -97,7 +99,6 @@ def _savgol_quadratic_baseline(vals: np.ndarray, win: int) -> np.ndarray:
 
 
 def _crossing_distance(res: np.ndarray, peak_idx: int, level: float, direction: int, max_steps: int) -> float:
-    """Linearly interpolate distance from `peak_idx` to first crossing below `level`."""
     n, prev_val, idx = int(res.size), float(res[peak_idx]), peak_idx
     for steps in range(max_steps):
         nxt = idx + direction
@@ -125,7 +126,6 @@ def _side_trough(res: np.ndarray, peak_idx: int, peak_val: float, direction: int
 
 
 def _measure_side_tooth_acuteness(res: np.ndarray, prom_thresh: float, search_span: int) -> List[float]:
-    """Detect outward marginal teeth in high-pass residual `res` and score apex acuteness."""
     n = int(res.size)
     if n < 5:
         return []
@@ -143,7 +143,6 @@ def _measure_side_tooth_acuteness(res: np.ndarray, prom_thresh: float, search_sp
             i += 1
     if not raw_peaks:
         return []
-
     peaks: List[int] = []
     for p in raw_peaks:
         if peaks and (p - peaks[-1]) <= 2:
@@ -151,7 +150,6 @@ def _measure_side_tooth_acuteness(res: np.ndarray, prom_thresh: float, search_sp
                 peaks[-1] = p
         else:
             peaks.append(p)
-
     scores: List[float] = []
     span = max(4, int(search_span))
     for p in peaks:
@@ -167,8 +165,7 @@ def _measure_side_tooth_acuteness(res: np.ndarray, prom_thresh: float, search_sp
         w_80 = max(0.5, _crossing_distance(res, p, lvl_80, -1, span) + _crossing_distance(res, p, lvl_80, +1, span))
         k_q = max(1, int(round(0.25 * w_50)))
         d_q = max(0.0, peak_val - 0.5 * (float(res[max(0, p - k_q)]) + float(res[min(n - 1, p + k_q)]))) / max(prom, 1e-6)
-        taper_ratio = max(0.0, (w_50 / w_80) - 1.0)
-        scores.append(float(np.clip(4.0 * d_q * taper_ratio, 0.0, 5.0)))
+        scores.append(float(np.clip(4.0 * d_q * max(0.0, (w_50 / w_80) - 1.0), 0.0, 5.0)))
     return scores
 
 
@@ -194,7 +191,6 @@ def extract_packera_leaf_margin_and_base_traits(
     sub = fg[y_min : y_max + 1, x_min : x_max + 1]
     bh, bw = sub.shape
 
-    # 1. Basal cordate index (>0 cordate, ~0 truncate, <0 cuneate)
     pt_base = _parse_point_xy(oriented_points, "lamina_base") or _parse_point_xy(oriented_points, "base_center")
     if pt_base is not None and (x_min - 0.5 * blade_w) <= pt_base[0] <= (x_max + 0.5 * blade_w) and (y_min - 0.5 * blade_l) <= pt_base[1] <= (y_max + 0.5 * blade_l):
         x_base, y_base = pt_base
@@ -217,7 +213,6 @@ def extract_packera_leaf_margin_and_base_traits(
         lat_ys = np.where(sub[r_start_45:, :][:, lat_cols])[0]
         if lat_ys.size > 0:
             max_basal_lobe_y = float(y_min + r_start_45 + int(lat_ys.max()))
-
     if max_basal_lobe_y is not None and max_basal_lobe_y > (y_base + 1.0):
         bci_raw = (max_basal_lobe_y - y_base) / blade_l
     else:
@@ -230,7 +225,6 @@ def extract_packera_leaf_margin_and_base_traits(
         bci_raw = (y_at_25 - float(y_max)) / blade_l
     basal_cordate_index = round(float(np.clip(bci_raw, -0.50, 0.50)), 4)
 
-    # 2. Margin serration index & tooth acuteness over central 70% of blade
     r0, r1 = min(bh - 1, max(0, int(math.ceil(0.15 * blade_l)))), min(bh - 1, int(math.floor(0.85 * blade_l)))
     r1 = max(r0, r1)
     n_span = r1 - r0 + 1
@@ -259,7 +253,6 @@ def extract_packera_leaf_margin_and_base_traits(
         tooth_scores = _measure_side_tooth_acuteness(res_left, prom_thresh, win) + _measure_side_tooth_acuteness(res_right, prom_thresh, win)
         margin_tooth_acuteness = round(float(np.median(tooth_scores)), 4) if tooth_scores else 0.0
 
-    # 3. Terminal lobe area fraction (1.0 on unlobed blades; <1.0 above deepest inter-lobe sinus)
     w_row = np.count_nonzero(sub, axis=1).astype(np.float64)
     r_lo = min(bh - 1, max(1, int(math.floor(0.25 * blade_l))))
     r_hi = min(bh - 2, max(r_lo, int(math.ceil(0.75 * blade_l))))
@@ -280,6 +273,141 @@ def extract_packera_leaf_margin_and_base_traits(
         "margin_serration_index": margin_serration_index,
         "margin_tooth_acuteness": margin_tooth_acuteness,
         "terminal_lobe_area_frac": terminal_lobe_area_frac,
+    }
+
+
+def _count_half_width_lobes(half_widths: np.ndarray, max_hw: float) -> int:
+    """Count prominent lateral lobe maxima along a smoothed 1D margin half-width profile."""
+    if half_widths.size < 9 or max_hw <= 3.0:
+        return 0
+    k_win = max(3, min(9, (int(half_widths.size // 12) * 2) + 1))
+    sm = np.convolve(half_widths, np.ones(k_win, dtype=np.float64) / float(k_win), mode="same")
+    prom_min = max(1.8, 0.10 * float(max_hw))
+    peaks: List[int] = []
+    for i in range(2, len(sm) - 2):
+        if sm[i] >= sm[i - 1] and sm[i] >= sm[i + 1] and (sm[i] > sm[i - 2] or sm[i] > sm[i + 2]):
+            l_tr = float(np.min(sm[max(0, i - max(4, len(sm) // 6)) : i + 1]))
+            r_tr = float(np.min(sm[i : min(len(sm), i + max(5, len(sm) // 6))]))
+            if (float(sm[i]) - max(l_tr, r_tr)) >= prom_min or ((float(sm[i]) - min(l_tr, r_tr)) >= 1.35 * prom_min):
+                if not peaks or (i - peaks[-1]) >= max(3, len(sm) // 14):
+                    peaks.append(i)
+    return len(peaks)
+
+
+def evaluate_leaf_damage_and_fold_qc(
+    oriented_mask_u8: Optional[np.ndarray],
+    solidity: float = 1.0,
+    bilateral_dice: float = 1.0,
+    si_a: float = 0.0,
+    lm3_gates_pass: bool = True,
+    n_lamina_components: int = 1,
+    detector_class_id: int = 0,
+    segment_partial_leaves: bool = False,
+    is_crop_clipped: bool = False,
+    hole_area_frac: float = 0.0,
+    enclosed_void_frac: float = 0.0,
+    oriented_points: Optional[Dict[str, Tuple[float, float]]] = None,
+    keypoints_31: Optional[Dict[str, Tuple[float, float, float]]] = None,
+    is_geometric_fallback_pose: bool = False,
+) -> Dict[str, Any]:
+    """Evaluate read-only morphological and anatomical EFA QC gates on an upright lamina mask."""
+    reasons: List[str] = []
+    bilateral_lobe_sym = False
+    min_margin_rms_norm = np.nan
+    crease_rms_ratio = 1.0
+
+    if int(detector_class_id) == 1 and not bool(segment_partial_leaves):
+        reasons.append("LEAF_PARTIAL_FRAGMENT")
+    if bool(is_crop_clipped):
+        reasons.append("CROP_BORDER_CLIPPED")
+    if np.isfinite(hole_area_frac) and float(hole_area_frac) > 0.035:
+        reasons.append("SEVERE_HERBIVORY_HOLES")
+
+    if oriented_mask_u8 is not None and oriented_mask_u8.size > 0 and int(np.count_nonzero(oriented_mask_u8)) >= 32:
+        fg = oriented_mask_u8 > 0
+        ys_all, xs_all = np.where(fg)
+        if ys_all.size >= 16:
+            y_min, y_max, x_min, x_max = int(ys_all.min()), int(ys_all.max()), int(xs_all.min()), int(xs_all.max())
+            blade_l, blade_w = float(max(y_max - y_min, 1)), float(max(x_max - x_min, 1))
+            pts_map = oriented_points or {}
+            mid_xs = [
+                float(pts_map[k][0])
+                for k in ("lamina_tip", "lamina_base", *[f"midvein_{i}" for i in range(15)])
+                if k in pts_map and pts_map[k] is not None
+            ]
+            x_axis = float(np.median(mid_xs)) if mid_xs else float(np.mean(xs_all))
+            y0_s, y1_s = int(round(y_min + 0.15 * blade_l)), int(round(y_min + 0.85 * blade_l))
+            if (y1_s - y0_s) >= 12 and blade_w >= 10.0:
+                left_x, right_x, scan_ys = [], [], []
+                for y_cur in range(y0_s, y1_s + 1):
+                    r_xs = np.where(fg[y_cur, :])[0]
+                    if r_xs.size >= 2:
+                        scan_ys.append(float(y_cur))
+                        left_x.append(float(r_xs[0]))
+                        right_x.append(float(r_xs[-1]))
+                if len(scan_ys) >= 12:
+                    sy_a = np.asarray(scan_ys, dtype=np.float64)
+                    lx_a, rx_a = np.asarray(left_x, dtype=np.float64), np.asarray(right_x, dtype=np.float64)
+                    rms_l = float(np.sqrt(np.mean((lx_a - np.polyval(np.polyfit(sy_a, lx_a, 1), sy_a)) ** 2))) / blade_w
+                    rms_r = float(np.sqrt(np.mean((rx_a - np.polyval(np.polyfit(sy_a, rx_a, 1), sy_a)) ** 2))) / blade_w
+                    min_margin_rms_norm, max_rms = min(rms_l, rms_r), max(rms_l, rms_r)
+                    crease_rms_ratio = max_rms / max(min_margin_rms_norm, 1e-4)
+                    if blade_l >= 28.0 and min_margin_rms_norm < 0.016 and max_rms >= 0.045 and crease_rms_ratio >= 3.2:
+                        reasons.append("LONGITUDINAL_MARGIN_CREASE")
+                    hw_l, hw_r = np.maximum(0.0, x_axis - lx_a), np.maximum(0.0, rx_a - x_axis)
+                    ml, mr = (float(np.max(hw_l)) if hw_l.size else 0.0), (float(np.max(hw_r)) if hw_r.size else 0.0)
+                    bal = min(ml, mr) / max(ml, mr, 1e-6)
+                    if _count_half_width_lobes(hw_l, ml) >= 2 and _count_half_width_lobes(hw_r, mr) >= 2 and bal >= 0.58 and abs(float(si_a)) < 0.28 and float(bilateral_dice) >= 0.55:
+                        bilateral_lobe_sym = True
+                    elif int(n_lamina_components) > 1 and bal >= 0.55 and abs(float(si_a)) < 0.28:
+                        bilateral_lobe_sym = True
+
+            if keypoints_31 and isinstance(keypoints_31, dict):
+                norm_kps = normalize_lm3_keypoints_dict(keypoints_31)
+                lt_kp, lb_kp = norm_kps.get("lamina_tip"), norm_kps.get("lamina_base")
+                mv_confs = [float(norm_kps[f"midvein_{i}"][2]) for i in range(15) if f"midvein_{i}" in norm_kps and len(norm_kps[f"midvein_{i}"]) >= 3]
+                if not is_geometric_fallback_pose:
+                    tc = float(lt_kp[2]) if (lt_kp is not None and len(lt_kp) >= 3) else 1.0
+                    bc = float(lb_kp[2]) if (lb_kp is not None and len(lb_kp) >= 3) else 1.0
+                    mc = float(np.median(mv_confs)) if mv_confs else 1.0
+                    if tc < 0.30 or bc < 0.30 or mc < 0.30:
+                        reasons.append("LOW_LANDMARK_CONFIDENCE")
+                chain: List[Tuple[float, float]] = []
+                for kp_c in ([lt_kp] + [norm_kps.get(f"midvein_{i}") for i in range(15)] + [lb_kp]):
+                    if kp_c is not None and len(kp_c) >= 3 and float(kp_c[2]) >= 0.25:
+                        pt_c = (float(kp_c[0]), float(kp_c[1]))
+                        if not chain or math.hypot(pt_c[0] - chain[-1][0], pt_c[1] - chain[-1][1]) > 1e-3:
+                            chain.append(pt_c)
+                if len(chain) >= 4:
+                    ch_px = math.hypot(chain[-1][0] - chain[0][0], chain[-1][1] - chain[0][1])
+                    if ch_px >= 20.0:
+                        tr_px = sum(math.hypot(chain[j + 1][0] - chain[j][0], chain[j + 1][1] - chain[j][1]) for j in range(len(chain) - 1))
+                        ux, uy = (chain[-1][0] - chain[0][0]) / ch_px, (chain[-1][1] - chain[0][1]) / ch_px
+                        max_lat = max(abs((px_i - chain[0][0]) * (-uy) + (py_i - chain[0][1]) * ux) for px_i, py_i in chain[1:-1])
+                        if (tr_px / ch_px) > 1.22 or (max_lat / ch_px) > 0.22:
+                            reasons.append("FOLDED_MIDVEIN_TRACE")
+                if not is_geometric_fallback_pose and oriented_points and "lamina_tip" in oriented_points and lt_kp is not None and len(lt_kp) >= 3 and float(lt_kp[2]) >= 0.35 and blade_l >= 28.0:
+                    if (float(oriented_points["lamina_tip"][1]) - float(y_min)) > 0.14 * blade_l and (float(bilateral_dice) < 0.84 or abs(float(si_a)) >= 0.14):
+                        reasons.append("APICAL_TIP_FOLD")
+
+    is_dissected = (float(solidity) < 0.72 and bilateral_lobe_sym) or (int(n_lamina_components) > 1 and bilateral_lobe_sym)
+    min_bd = 0.58 if is_dissected else 0.70
+    max_sia = 0.28 if (float(solidity) < 0.72 or is_dissected) else 0.32
+    if float(bilateral_dice) < min_bd or abs(float(si_a)) >= max_sia or (not is_dissected and not bool(lm3_gates_pass)):
+        reasons.append("UNILATERAL_ASYMMETRY_OR_TEAR" if (float(solidity) < 0.72 and not bilateral_lobe_sym) else "UNRESOLVED_CLUMP")
+    if np.isfinite(enclosed_void_frac) and float(enclosed_void_frac) > 0.020:
+        reasons.append("ENCLOSED_INTERLOBE_VOID")
+    if int(n_lamina_components) > 1:
+        reasons.append("MULTI_COMPONENT_PINNAE")
+
+    dedup = list(dict.fromkeys(reasons))
+    ok_qc = len(dedup) == 0
+    return {
+        "bilateral_lobe_symmetry": bool(bilateral_lobe_sym),
+        "efa_qc_pass": bool(ok_qc),
+        "qc_flag_reason": "PASS" if ok_qc else ";".join(dedup),
+        "min_margin_rms_norm": round(float(min_margin_rms_norm), 5) if np.isfinite(min_margin_rms_norm) else np.nan,
+        "crease_rms_ratio": round(float(crease_rms_ratio), 3),
     }
 
 
@@ -314,5 +442,6 @@ def evaluate_rosette_abaxial_leaf_flags(records: Sequence[MutableMapping[str, An
 __all__ = [
     "measure_enclosed_interlobe_void_frac",
     "extract_packera_leaf_margin_and_base_traits",
+    "evaluate_leaf_damage_and_fold_qc",
     "evaluate_rosette_abaxial_leaf_flags",
 ]

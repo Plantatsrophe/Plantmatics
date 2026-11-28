@@ -188,7 +188,7 @@ def _rotate_contour_to_tip_up(
     angle_cw: Optional[float] = None
     if keypoints_31 is not None:
         try:
-            from scripts.vision.lm3_inference_engines import normalize_lm3_keypoints_dict
+            from scripts.vision.lm3_compat import normalize_lm3_keypoints_dict
 
             norm_kps = normalize_lm3_keypoints_dict(keypoints_31)
             pts_2d = {
@@ -271,7 +271,7 @@ def _extract_resampled_contour_pts(
     anchor_pt = petiole_attachment_pt if petiole_attachment_pt is not None else lamina_base
     if not is_preoriented and keypoints_31 is not None:
         try:
-            from scripts.vision.lm3_inference_engines import normalize_lm3_keypoints_dict
+            from scripts.vision.lm3_compat import normalize_lm3_keypoints_dict
 
             norm_kps = normalize_lm3_keypoints_dict(keypoints_31)
             lb_kp = norm_kps.get("lamina_base") or norm_kps.get("base_center")

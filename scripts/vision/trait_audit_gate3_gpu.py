@@ -2,14 +2,13 @@
 """
 Gate 3 Synthetic Perturbation Torture Suite (`trait_audit_gate3_gpu.py`).
 
-Runs the live `SegmentAndExtractPipeline` (`LeafMachine3` YOLO26x detector, UNet++ v9
-specimen segmenter, YOLO26x leaf segmenter, 31-keypoint pose model, and ruler lattice
-calibrator) on N stratified `Tier_1_Gold` vouchers inside an isolated temporary workspace
-across 4 controlled transformations:
-  1. `baseline`: Unmodified scan (`1.0x`).
-  2. `downsample_065x`: `0.65x` bilinear downsampling (`42%` pixel count).
-  3. `rotate_180`: `180`-degree sheet inversion (`cv2.ROTATE_180`).
-  4. `exposure_warm`: `+8` CIELAB `L*` luminance and `+4` `b*` yellowing shift.
+Runs the live `SegmentAndExtractPipeline` (`leafmachine3.machine3` + SQLite parceler)
+on N stratified `Tier_1_Gold` vouchers inside an isolated temporary workspace
+across 4 controlled transformations in a single batched GPU run:
+  1. `base`: Unmodified scan (`1.0x`).
+  2. `ds065`: `0.65x` bilinear downsampling (`42%` pixel count).
+  3. `rot180`: `180`-degree sheet inversion (`cv2.ROTATE_180`).
+  4. `exp8`: `+8` CIELAB `L*` luminance and `+4` `b*` yellowing shift.
 """
 
 from __future__ import annotations
@@ -20,7 +19,7 @@ from pathlib import Path
 import sqlite3
 import sys
 import tempfile
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Sequence, Tuple
 
 import cv2
 import numpy as np
@@ -101,19 +100,16 @@ def _select_stratified_gold_vouchers(db_path: Path, n_sheets: int = 40) -> List[
 
 def _apply_exposure_warm_shift(img_bgr: np.ndarray, delta_l: float = 8.0, delta_b: float = 4.0) -> np.ndarray:
     lab = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2LAB).astype(np.float32)
-    # OpenCV uint8 LAB scales L in [0, 255] (= L* * 2.55) and a, b centered at 128
     lab[:, :, 0] = np.clip(lab[:, :, 0] + delta_l * 2.55, 0.0, 255.0)
     lab[:, :, 2] = np.clip(lab[:, :, 2] + delta_b, 0.0, 255.0)
     return cv2.cvtColor(lab.astype(np.uint8), cv2.COLOR_LAB2BGR)
 
 
-def _summarize_bundle_traits(bundle: Any) -> Dict[str, float]:
-    recs = [r for r in (bundle.extracted_records or []) if bool(r.get("efa_qc_pass", True))]
-    if not recs:
-        recs = list(bundle.extracted_records or [])
+def _summarize_voucher_traits(
+    leaf_rows: Sequence[Dict[str, Any]], repro: Dict[str, Any], pheno: Dict[str, Any]
+) -> Dict[str, float]:
+    recs = [r for r in leaf_rows if bool(r.get("efa_qc_pass", True))] or list(leaf_rows)
     out: Dict[str, float] = {}
-    repro = bundle.repro_record or {}
-    pheno = bundle.pheno_record or {}
 
     def _med(items: Sequence[Dict[str, Any]], key: str, non_abax: bool = False) -> float:
         vals: List[float] = []
@@ -143,12 +139,11 @@ def _summarize_bundle_traits(bundle: Any) -> Dict[str, float]:
     ):
         out[k_b] = _med(use_b, k_b)
     if use_b:
-        perims = []
-        for r in use_b:
-            a_px = float(r.get("area_px", np.nan) or np.nan)
-            circ = float(r.get("circularity", np.nan) or np.nan)
-            if np.isfinite(a_px) and a_px > 0 and np.isfinite(circ) and circ > 1e-4:
-                perims.append(1.0 / math.sqrt(circ))
+        perims = [
+            1.0 / math.sqrt(float(r["circularity"]))
+            for r in use_b
+            if r.get("area_px") and float(r["area_px"]) > 0 and r.get("circularity") and float(r["circularity"]) > 1e-4
+        ]
         out["dissection_index"] = float(np.median(perims)) if perims else np.nan
         sol_arr = [float(r["solidity"]) for r in use_b if r.get("solidity") is not None and np.isfinite(float(r["solidity"]))]
         out["q25_solidity"] = float(np.percentile(sol_arr, 25)) if sol_arr else np.nan
@@ -196,13 +191,31 @@ def run_gate3_perturbation_suite(
     paired_rows: List[Dict[str, Any]] = []
     with tempfile.TemporaryDirectory(prefix="ag_gate3_audit_") as tmp_s:
         tmp_dir = Path(tmp_s)
-        v_csv = tmp_dir / "vouchers.csv"
-        pd.DataFrame([
-            {"catalogNumber": f"G3_{m}_{c}", "image_path": str(p), "species_standardized": sp}
-            for c, p, sp in chosen
-            for m in ("base", "ds065", "rot180", "exp8")
-        ]).to_csv(v_csv, index=False)
+        pert_dir = tmp_dir / "pert_imgs"
+        pert_dir.mkdir(parents=True, exist_ok=True)
+        v_rows: List[Dict[str, str]] = []
+        valid_chosen: List[Tuple[str, str]] = []
 
+        for cat, img_p, sp in chosen:
+            img0 = cv2.imread(str(img_p))
+            if img0 is None or img0.size == 0:
+                continue
+            h0, w0 = img0.shape[:2]
+            perts = {
+                "base": img0,
+                "ds065": cv2.resize(img0, (max(64, int(round(w0 * 0.65))), max(64, int(round(h0 * 0.65)))), interpolation=cv2.INTER_AREA),
+                "rot180": cv2.rotate(img0, cv2.ROTATE_180),
+                "exp8": _apply_exposure_warm_shift(img0, delta_l=8.0, delta_b=4.0),
+            }
+            valid_chosen.append((cat, sp))
+            for m_key, p_img in perts.items():
+                cid = f"G3_{m_key}_{cat}"
+                p_out = pert_dir / f"{cid}.jpg"
+                cv2.imwrite(str(p_out), p_img, [int(cv2.IMWRITE_JPEG_QUALITY), 98])
+                v_rows.append({"catalogNumber": cid, "image_path": str(p_out), "species_standardized": sp})
+
+        v_csv = tmp_dir / "vouchers.csv"
+        pd.DataFrame(v_rows).to_csv(v_csv, index=False)
         pipe = SegmentAndExtractPipeline(
             vouchers_csv=v_csv,
             model_weights=PROJECT_ROOT / "models" / "lm3" / "lm3_leaf_segmenter__yolo26x_seg_1024.onnx",
@@ -213,36 +226,24 @@ def run_gate3_perturbation_suite(
             gpu_batch_size=8,
             save_debug_crops=False,
         )
-        # Clear cached specimen ruler table so live ruler lattice calibration is tested on every perturbation
-        if hasattr(pipe, "scale_calibrator") and hasattr(pipe.scale_calibrator, "specimen_scales"):
-            pipe.scale_calibrator.specimen_scales.clear()
+        ext_df, _ = pipe.run()
+        by_cid: Dict[str, List[Dict[str, Any]]] = {}
+        if not ext_df.empty and "catalogNumber" in ext_df.columns:
+            for r_d in ext_df.to_dict(orient="records"):
+                by_cid.setdefault(str(r_d["catalogNumber"]), []).append(r_d)
 
-        for cat, img_p, sp in chosen:
-            img0 = cv2.imread(str(img_p))
-            if img0 is None or img0.size == 0:
-                continue
-            h0, w0 = img0.shape[:2]
-            pert_imgs = {
-                "base": img0,
-                "ds065": cv2.resize(img0, (max(64, int(round(w0 * 0.65))), max(64, int(round(h0 * 0.65)))), interpolation=cv2.INTER_AREA),
-                "rot180": cv2.rotate(img0, cv2.ROTATE_180),
-                "exp8": _apply_exposure_warm_shift(img0, delta_l=8.0, delta_b=4.0),
-            }
-            res_by_m: Dict[str, Dict[str, float]] = {}
-            for m_key, p_img in pert_imgs.items():
-                bnd = pipe.process_voucher(
-                    catalog_number=f"G3_{m_key}_{cat}",
-                    image_path=img_p,
-                    taxon=sp,
-                    preloaded_img=p_img,
-                    _return_bundle=True,
+        for cat, sp in valid_chosen:
+            res_by_m = {
+                m_key: _summarize_voucher_traits(
+                    by_cid.get(f"G3_{m_key}_{cat}", []),
+                    pipe.voucher_repro_records.get(f"G3_{m_key}_{cat}", {}),
+                    pipe.voucher_pheno_records.get(f"G3_{m_key}_{cat}", {}),
                 )
-                res_by_m[m_key] = _summarize_bundle_traits(bnd)
-
+                for m_key in ("base", "ds065", "rot180", "exp8")
+            }
             for tr_k in res_by_m["base"]:
                 b_val = res_by_m["base"].get(tr_k, np.nan)
                 ds_val = res_by_m["ds065"].get(tr_k, np.nan)
-                # For pixels_per_mm, true expected value under 0.65x resize is 0.65 * base
                 ds_adj = (ds_val / 0.65) if (tr_k == "pixels_per_mm" and np.isfinite(ds_val)) else ds_val
                 paired_rows.append({
                     "catalogNumber": cat, "species_standardized": sp, "trait_name": tr_k,
@@ -257,19 +258,11 @@ def run_gate3_perturbation_suite(
 
     summ_rows: List[Dict[str, Any]] = []
     for tr_k, g in raw_df.groupby("trait_name", sort=False):
-        vb = g["val_base"].to_numpy(dtype=float)
-        vds = g["val_ds065"].to_numpy(dtype=float)
-        vr = g["val_rot180"].to_numpy(dtype=float)
-        ve = g["val_exp8"].to_numpy(dtype=float)
+        vb, vds, vr, ve = (g[c].to_numpy(dtype=float) for c in ("val_base", "val_ds065", "val_rot180", "val_exp8"))
         summ_rows.append({
-            "trait_name": tr_k,
-            "n_paired_base": int(np.sum(np.isfinite(vb))),
-            "ccc_downsample_065x": _lins_ccc(vb, vds),
-            "mre_pct_downsample_065x": _median_rel_err_pct(vb, vds),
-            "ccc_rotate_180": _lins_ccc(vb, vr),
-            "mre_pct_rotate_180": _median_rel_err_pct(vb, vr),
-            "ccc_exposure_warm": _lins_ccc(vb, ve),
-            "mre_pct_exposure_warm": _median_rel_err_pct(vb, ve),
+            "trait_name": tr_k, "n_paired_base": int(np.sum(np.isfinite(vb))),
+            "ccc_downsample_065x": _lins_ccc(vb, vds), "mre_pct_downsample_065x": _median_rel_err_pct(vb, vds),
+            "ccc_rotate_180": _lins_ccc(vb, vr), "mre_pct_rotate_180": _median_rel_err_pct(vb, vr),
+            "ccc_exposure_warm": _lins_ccc(vb, ve), "mre_pct_exposure_warm": _median_rel_err_pct(vb, ve),
         })
     return pd.DataFrame(summ_rows), raw_df
-

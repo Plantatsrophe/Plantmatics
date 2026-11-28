@@ -2,7 +2,7 @@
 """
 ===============================================================================
 Script: rescore_step02_qc_and_zones.py
-Project: Packera dubia Species Delimitation & Morphometrics Pipeline
+Project: Plantmatics: Integrative Taxonomic Delimitation Pipeline
 Affiliation: University of North Carolina at Chapel Hill Herbarium (NCU)
 
 Description:
@@ -26,10 +26,6 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 from typing import Dict, List, Optional
 
-import cv2
-import numpy as np
-import pandas as pd
-
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
@@ -39,14 +35,10 @@ from scripts.core.db import get_db_connection
 from scripts.core.io_utils import atomic_write_text
 from scripts.vision.leaf_geometry_utils import compute_lm3_shape_metrics
 from scripts.vision.lm3_compat import rotate_image
-from scripts.vision.lm3_data_loader import _CALIBRATED_SCALE_SOURCES
-from scripts.vision.lm3_inference_engines import (
-    LM3ScaleCalibrator,
-    evaluate_leaf_damage_and_fold_qc,
-    solve_ruler_tick_lattice_px_per_mm,
-)
+from scripts.vision.lm3_data_loader import _CALIBRATED_SCALE_SOURCES, load_ruler_calibrations
 from scripts.vision.organ_crown_metrics import classify_leaf_zone_anatomical
 from scripts.vision.step02_leaf_traits_utils import (
+    evaluate_leaf_damage_and_fold_qc,
     evaluate_rosette_abaxial_leaf_flags,
     extract_packera_leaf_margin_and_base_traits,
     measure_enclosed_interlobe_void_frac,
@@ -67,7 +59,6 @@ from scripts.vision.step02_rescore_sqlite_sync import (
 )
 from scripts.vision.step02_rescore_workers import (
     _align_rotated_patch_to_mask,
-    _calibrate_voucher_ruler_worker,
     _eval_single_leaf_qc_worker,
     _resolve_crop_file,
     _resolve_mask_file,
@@ -140,9 +131,8 @@ __all__ = [
     "compute_lm3_shape_metrics",
     "rotate_image",
     "_CALIBRATED_SCALE_SOURCES",
-    "LM3ScaleCalibrator",
+    "load_ruler_calibrations",
     "evaluate_leaf_damage_and_fold_qc",
-    "solve_ruler_tick_lattice_px_per_mm",
     "classify_leaf_zone_anatomical",
     "evaluate_rosette_abaxial_leaf_flags",
     "extract_packera_leaf_margin_and_base_traits",
@@ -154,7 +144,6 @@ __all__ = [
     "_resolve_crop_file",
     "_align_rotated_patch_to_mask",
     "_eval_single_leaf_qc_worker",
-    "_calibrate_voucher_ruler_worker",
     "_photo_sheet_worker",
     "run_ruler_calibration_backfill",
     "run_leaf_qc_evaluation",

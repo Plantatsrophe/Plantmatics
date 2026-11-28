@@ -1,26 +1,33 @@
 #!/usr/bin/env python3
 """
-Step 02 rescore workers: path resolvers, patch alignment, picklable CPU QC &
-ruler-calibration workers, and batch execution helpers for `rescore_step02_qc_and_zones.py`.
+Step 02 rescore workers: path resolvers, patch alignment, picklable CPU QC
+workers, and native LeafMachine3 SQLite/CSV ruler-calibration backfill helpers
+for `rescore_step02_qc_and_zones.py`.
 """
 
 from __future__ import annotations
 
-import inspect, logging, sys
+import logging
+import sys
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 
-import cv2, numpy as np, pandas as pd
+import cv2
+import numpy as np
+import pandas as pd
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from scripts.vision.leaf_geometry_utils import compute_lm3_shape_metrics
-from scripts.vision.lm3_data_loader import _CALIBRATED_SCALE_SOURCES
-from scripts.vision.lm3_inference_engines import LM3ScaleCalibrator, evaluate_leaf_damage_and_fold_qc, solve_ruler_tick_lattice_px_per_mm
-from scripts.vision.step02_leaf_traits_utils import extract_packera_leaf_margin_and_base_traits, measure_enclosed_interlobe_void_frac
+from scripts.vision.lm3_data_loader import _CALIBRATED_SCALE_SOURCES, load_ruler_calibrations
+from scripts.vision.step02_leaf_traits_utils import (
+    evaluate_leaf_damage_and_fold_qc,
+    extract_packera_leaf_margin_and_base_traits,
+    measure_enclosed_interlobe_void_frac,
+)
 
 logger = logging.getLogger("RescoreStep02")
 _FACADE_MOD = "scripts.vision.rescore_step02_qc_and_zones"
@@ -158,24 +165,8 @@ def _eval_single_leaf_qc_worker(task: Tuple[Dict[str, Any], str, bool]) -> Dict[
     }
 
 
-def _calibrate_voucher_ruler_worker(task: Tuple[str, str, Optional[float]]) -> Optional[Tuple[str, float]]:
-    """Run CPU unboxed margin metric tick-lattice scan for one uncalibrated voucher sheet."""
-    cat, img_path_str, mp_prior_mm = task
-    img = cv2.imread(img_path_str, cv2.IMREAD_COLOR)
-    if img is None or img.size == 0:
-        return None
-    solve_fn = _resolve_hook("solve_ruler_tick_lattice_px_per_mm", solve_ruler_tick_lattice_px_per_mm)
-    if "verified_ruler_crop" in inspect.signature(solve_fn).parameters:
-        px_per_mm = solve_fn(img, mp_prior_px_per_mm=mp_prior_mm, verified_ruler_crop=False)
-    else:
-        px_per_mm = solve_fn(img, mp_prior_px_per_mm=mp_prior_mm)
-    if px_per_mm is None or not np.isfinite(float(px_per_mm)) or float(px_per_mm) <= 1.0:
-        return None
-    return (cat, round(float(px_per_mm), 4))
-
-
 def _apply_scale_updates_and_normalize(el_df: pd.DataFrame, ruler_cal_scales: Dict[str, float], unboxed_scales: Dict[str, float], cal_src_set: set[str]) -> None:
-    """Apply newly solved ruler/unboxed scales onto `el_df` and normalize `scale_source` provenance."""
+    """Apply newly solved ruler scales onto `el_df` and normalize `scale_source` provenance."""
     def _num_at(idx_c: Any, col: str) -> Any:
         return pd.to_numeric(el_df.at[idx_c, col], errors="coerce") if col in el_df.columns else np.nan
 
@@ -205,12 +196,6 @@ def _apply_scale_updates_and_normalize(el_df: pd.DataFrame, ruler_cal_scales: Di
             if pd.notna(bwpx) and float(bwpx) > 0.0:
                 el_df.at[idx_c, "blade_width_mm"] = round(float(bwpx) / new_px, 3)
 
-    if unboxed_scales:
-        cat_series = el_df["catalogNumber"].astype(str).str.strip()
-        for idx_c in el_df.index[cat_series.isin(unboxed_scales) & (~cat_series.isin(ruler_cal_scales))]:
-            el_df.at[idx_c, "pixels_per_mm"] = float(unboxed_scales[str(el_df.at[idx_c, "catalogNumber"]).strip()])
-            el_df.at[idx_c, "is_calibrated_mm"], el_df.at[idx_c, "scale_source"] = 0, "tick_lattice_unboxed"
-
     is_cal_arr = pd.to_numeric(el_df["is_calibrated_mm"], errors="coerce").fillna(0).astype(int)
     px_arr = pd.to_numeric(el_df["pixels_per_mm"], errors="coerce")
     ss_low = el_df["scale_source"].fillna("").astype(str).str.strip().str.lower()
@@ -224,100 +209,29 @@ def _apply_scale_updates_and_normalize(el_df: pd.DataFrame, ruler_cal_scales: Di
 
 
 def run_ruler_calibration_backfill(el_df: pd.DataFrame, eff_data_dir: Path, n_workers: int) -> Tuple[Dict[str, float], Dict[str, float]]:
-    """Backfill CPU archival ruler calibration and unboxed tick-lattice scales onto `el_df`."""
-    log, resolve_img = _resolve_hook("logger", logger), _resolve_hook("_resolve_voucher_image_file", _resolve_voucher_image_file)
-    cal_cls, cal_worker = _resolve_hook("LM3ScaleCalibrator", LM3ScaleCalibrator), _resolve_hook("_calibrate_voucher_ruler_worker", _calibrate_voucher_ruler_worker)
-    proc_pool, thread_pool = _resolve_hook("ProcessPoolExecutor", ProcessPoolExecutor), _resolve_hook("ThreadPoolExecutor", ThreadPoolExecutor)
-
+    """Backfill empirical LeafMachine3 ruler calibrations from `<lm3_project>/<run>.sqlite` onto `el_df`."""
+    _ = n_workers
+    load_cal_fn = _resolve_hook("load_ruler_calibrations", load_ruler_calibrations)
     cal_src_set = {str(s).strip().lower() for s in _CALIBRATED_SCALE_SOURCES}
     for col_d, val_d in (("scale_source", ""), ("is_calibrated_mm", 0), ("pixels_per_mm", np.nan)):
         if col_d not in el_df.columns:
             el_df[col_d] = val_d
 
-    ruler_tasks: List[Tuple[str, str, Optional[float]]] = []
-    seen_cats: set[str] = set()
-    for _, rv in el_df[["catalogNumber", "image_path", "voucher_px_per_mm", "voucher_is_cal"]].drop_duplicates("catalogNumber").iterrows():
-        cat_s = str(rv["catalogNumber"]).strip()
-        if not cat_s or cat_s in seen_cats:
-            continue
-        seen_cats.add(cat_s)
-        is_cal_v = int(rv["voucher_is_cal"]) if pd.notna(rv.get("voucher_is_cal")) else 0
-        cat_mask = el_df["catalogNumber"].astype(str).str.strip() == cat_s
-        l_ss = el_df.loc[cat_mask, "scale_source"].fillna("").astype(str).str.strip().str.lower()
-        l_cal = pd.to_numeric(el_df.loc[cat_mask, "is_calibrated_mm"], errors="coerce").fillna(0).astype(int)
-        if is_cal_v != 0 and bool(((l_cal == 1) & (l_ss.isin(cal_src_set) | (l_ss == ""))).any()):
-            continue
-        img_f = resolve_img(rv.get("image_path"), cat_s, eff_data_dir)
-        if img_f is not None:
-            v_px = float(rv["voucher_px_per_mm"]) if pd.notna(rv.get("voucher_px_per_mm")) else None
-            ruler_tasks.append((cat_s, str(img_f), v_px))
-
     ruler_cal_scales: Dict[str, float] = {}
-    unboxed_scales: Dict[str, float] = {}
+    for cand_dir in (eff_data_dir / "lm3_project", eff_data_dir):
+        if cand_dir.is_dir():
+            c_map = load_cal_fn(cand_dir)
+            src_map = getattr(c_map, "sources", {}) or {}
+            rec_map = getattr(c_map, "records", {}) or {}
+            for cat_k, px_v in c_map.items():
+                cf_s = str(src_map.get(cat_k, "")).strip().lower()
+                ws_v = float((rec_map.get(cat_k) or {}).get("work_scale", 1.0) or 1.0)
+                if cf_s in cal_src_set and px_v is not None and float(px_v) > 0.0:
+                    eff_px = (float(px_v) / ws_v) if ws_v < 1.0 else float(px_v)
+                    ruler_cal_scales[str(cat_k)] = round(eff_px, 4)
 
-    def _run_unboxed_tasks(tasks: List[Tuple[str, str, Optional[float]]]) -> None:
-        if len(tasks) >= 8 and n_workers > 1:
-            with proc_pool(max_workers=n_workers) as pool:
-                hits = list(pool.map(cal_worker, tasks, chunksize=8))
-        else:
-            hits = [cal_worker(t) for t in tasks]
-        for h in hits:
-            if h is not None:
-                unboxed_scales[h[0]] = h[1]
-
-    if ruler_tasks:
-        calibrator: Optional[Any] = None
-        try:
-            calibrator = cal_cls(device="cpu", use_cf_predicted_by_mp=False)
-        except Exception as cal_exc:
-            log.warning(f"LM3ScaleCalibrator CPU init skipped ({cal_exc}); using unboxed tick-lattice scan.")
-
-        if calibrator is not None:
-            def _cal_sheet_task(task: Tuple[str, str, Optional[float]]) -> Tuple[str, str, Optional[float], bool, Tuple[str, str, Optional[float]]]:
-                cat_t, img_p_t, _v_px_t = task
-                img_c = cv2.imread(img_p_t, cv2.IMREAD_COLOR)
-                if img_c is None or img_c.size == 0:
-                    return (cat_t, "uncalibrated", None, False, task)
-                try:
-                    res_c = calibrator.calibrate_sheet(img_c, catalog_number=cat_t, use_cf_predicted_by_mp=False)
-                    ss_c = str(res_c.get("scale_source") or "").strip().lower()
-                    cal_c, px_c = bool(res_c.get("is_calibrated_mm")), res_c.get("pixels_per_mm")
-                    if px_c is not None and np.isfinite(float(px_c)) and float(px_c) > 1.0:
-                        return (cat_t, ss_c, round(float(px_c), 4), cal_c, task)
-                    return (cat_t, ss_c, None, False, task)
-                except Exception:
-                    return (cat_t, "error", None, False, task)
-
-            if (
-                len(ruler_tasks) >= 8 and n_workers > 1 and getattr(calibrator, "archival_session", None) is None
-                and "calibrate_sheet" not in getattr(calibrator, "__dict__", {}) and "_detect_ruler_boxes" not in getattr(calibrator, "__dict__", {})
-                and getattr(type(calibrator), "calibrate_sheet", None) is cal_cls.calibrate_sheet
-            ):
-                _run_unboxed_tasks(ruler_tasks)
-            else:
-                if len(ruler_tasks) >= 8 and n_workers > 1:
-                    with thread_pool(max_workers=max(1, min(32, (n_workers + 1) // 2))) as tpool:
-                        cal_hits = list(tpool.map(_cal_sheet_task, ruler_tasks))
-                else:
-                    cal_hits = [_cal_sheet_task(t) for t in ruler_tasks]
-                fallback_tasks: List[Tuple[str, str, Optional[float]]] = []
-                for cat_r, ss_r, px_r, is_cal_r, orig_task in cal_hits:
-                    if ss_r == "ruler_calibrated" and is_cal_r and px_r is not None:
-                        ruler_cal_scales[cat_r] = px_r
-                    elif ss_r == "tick_lattice_unboxed" and px_r is not None:
-                        unboxed_scales[cat_r] = px_r
-                    elif ss_r == "error":
-                        fallback_tasks.append(orig_task)
-                for fb_t in fallback_tasks:
-                    hit_fb = cal_worker(fb_t)
-                    if hit_fb is not None:
-                        unboxed_scales[hit_fb[0]] = hit_fb[1]
-        else:
-            _run_unboxed_tasks(ruler_tasks)
-        log.info(f"CPU scale backfill: ruler_calibrated={len(ruler_cal_scales)}, tick_lattice_unboxed={len(unboxed_scales)} / {len(ruler_tasks)} uncalibrated vouchers.")
-
-    _apply_scale_updates_and_normalize(el_df, ruler_cal_scales, unboxed_scales, cal_src_set)
-    return ruler_cal_scales, unboxed_scales
+    _apply_scale_updates_and_normalize(el_df, ruler_cal_scales, {}, cal_src_set)
+    return ruler_cal_scales, {}
 
 
 def run_leaf_qc_evaluation(el_df: pd.DataFrame, eff_data_dir: Path, seg_partial: bool, n_workers: int) -> None:
