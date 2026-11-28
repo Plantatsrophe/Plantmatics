@@ -32,7 +32,6 @@ TRAIT_SPECS: Tuple[Tuple[str, str, bool, str, Tuple[str, ...], Tuple[str, ...], 
     ("petiole_width_mm", "1_Ruler_Scale", True, "Petiole Width (Fleshy/winged P. glabella > slender P. antennariifolia)", ("Packera glabella", "Packera obovata"), ("Packera antennariifolia", "Packera paupercula"), 1),
     ("plant_height_cm", "1_Ruler_Scale", True, "Flowering Scape Height (Tall P. glabella/anonyma > dwarf P. antennariifolia)", ("Packera glabella", "Packera anonyma"), ("Packera antennariifolia", "Packera pauciflora"), 1),
     ("involucre_height_mm", "1_Ruler_Scale", True, "Involucre Height (Larger P. pauciflora/crawfordii > small P. glabella/anonyma)", ("Packera crawfordii", "Packera pauciflora", "Packera plattensis"), ("Packera anonyma", "Packera glabella"), 1),
-    ("involucre_width_mm", "1_Ruler_Scale", True, "Involucre Width (Broad P. crawfordii/pauciflora > narrow P. anonyma)", ("Packera crawfordii", "Packera pauciflora"), ("Packera anonyma", "Packera millefolia"), 1),
     ("PC1", "2_Outline_ECT", False, "Symmetric EFA PC1 (Broad/cordate P. aurea vs narrow/dissected)", ("Packera aurea", "Packera obovata"), ("Packera millefolia", "Packera paupercula"), 0),
     ("PC2", "2_Outline_ECT", False, "Symmetric EFA PC2 (Secondary Outline Axis)", ("Packera aurea", "Packera schweinitziana"), ("Packera obovata", "Packera paupercula"), 0),
     ("PC3", "2_Outline_ECT", False, "Symmetric EFA PC3 (Tertiary Outline Axis)", ("Packera anonyma", "Packera plattensis"), ("Packera obovata", "Packera aurea"), 0),
@@ -73,8 +72,6 @@ TRAIT_SPECS: Tuple[Tuple[str, str, bool, str, Tuple[str, ...], Tuple[str, ...], 
     ("capitula_count", "6_Reproductive", False, "Fertile Capitula per Plant (Many-headed P. glabella/anonyma > few-headed P. pauciflora/crawfordii)", ("Packera glabella", "Packera anonyma", "Packera millefolia"), ("Packera pauciflora", "Packera crawfordii"), 1),
     ("log1p_capitulum_count", "6_Reproductive", False, "Log1p Fertile Capitula per Plant (P. glabella/anonyma > P. pauciflora/crawfordii)", ("Packera glabella", "Packera anonyma", "Packera millefolia"), ("Packera pauciflora", "Packera crawfordii"), 1),
     ("corymb_head_count_est", "6_Reproductive", False, "Cluster-Deconvolved Extra Capitula (Dense corymbs P. anonyma/glabella > lax P. pauciflora/crawfordii)", ("Packera anonyma", "Packera glabella"), ("Packera pauciflora", "Packera crawfordii"), 1),
-    ("AR_inv", "6_Reproductive", False, "Lateral Involucre Aspect Ratio H/W (Narrow cylindrical P. millefolia/anonyma > broad campanulate P. crawfordii/pauciflora)", ("Packera millefolia", "Packera anonyma", "Packera paupercula"), ("Packera crawfordii", "Packera pauciflora"), 1),
-    ("radiate_head_fraction", "6_Reproductive", False, "Radiate Capitula Fraction (Radiate P. aurea/obovata/glabella > discoid P. pauciflora)", ("Packera aurea", "Packera obovata", "Packera glabella"), ("Packera pauciflora",), 1),
 )
 
 
@@ -136,6 +133,24 @@ def load_canonical_trait_audit_dataframe(db_path: Path, discovery_run_id: str = 
             if req_mm:
                 vals = vals.where(cal_mask, np.nan)
             df[tr] = vals
+
+    # Apply Step 04 / Stage 6 Empirical Bayes shrinkage institutionCode centering to sheet-delta wool columns
+    inst_str = df["institutionCode"].fillna("").astype(str).str.strip()
+    for p_col in ("blade_cie_l_q85_sheet_delta", "blade_cie_l_sheet_delta", "basal_zone_cie_l_delta", "cauline_cie_l_q85_sheet_delta"):
+        if p_col not in df.columns:
+            continue
+        pv = df[p_col].to_numpy(dtype=float, copy=True)
+        ok_p = np.isfinite(pv) & (inst_str != "")
+        if int(np.sum(ok_p)) < 30:
+            continue
+        grand_med = float(np.median(pv[ok_p]))
+        for ic, cnt in inst_str[ok_p].value_counts().items():
+            if cnt < 8:
+                continue
+            m_ic = ok_p & (inst_str == ic)
+            shrk = float(cnt) / (float(cnt) + 10.0)
+            pv[m_ic] = pv[m_ic] - shrk * (float(np.median(pv[m_ic])) - grand_med)
+        df[p_col] = pv
 
     # Build collector+number+year cross-herbarium isoduplicate key
     iso_keys: List[str] = []
