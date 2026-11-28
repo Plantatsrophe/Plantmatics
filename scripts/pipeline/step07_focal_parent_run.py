@@ -13,7 +13,6 @@ import csv
 import json
 import os
 import re
-import secrets
 import subprocess
 import sys
 from datetime import datetime
@@ -39,16 +38,22 @@ def default_focal_prefix(taxon_name: str) -> str:
     return slugify_focal_taxon(taxon_name).lower()
 
 
+_LAST_FOCAL_TS_BY_PREFIX: Dict[str, int] = {}
+
+
 def _extract_uid_hex6(run_id: str) -> str:
-    m = re.search(r"_([0-9a-f]{6})(?:$|/)", run_id.strip())
+    m = re.search(r"_(\d{6}|[0-9a-f]{6})(?:$|/)", run_id.strip())
     return m.group(1) if m else ""
 
 
 def generate_focal_parent_run_id(prefix: str = "dubia") -> str:
-    """Return a unique timestamped parent run ID matching '<prefix>_YYYYMMDD_<hex6>'."""
+    """Return a unique timestamped parent run ID matching '<prefix>_YYYYMMDD_HHMMSS'."""
     clean = (prefix or "dubia").strip().strip("/") or "dubia"
     clean = re.sub(r"[^A-Za-z0-9_-]+", "_", clean).strip("_") or "dubia"
-    return f"{clean}_{datetime.now().strftime('%Y%m%d')}_{secrets.token_hex(3)}"
+    now_ep = int(datetime.now().timestamp())
+    chosen_ep = max(now_ep, _LAST_FOCAL_TS_BY_PREFIX.get(clean, 0) + 1)
+    _LAST_FOCAL_TS_BY_PREFIX[clean] = chosen_ep
+    return f"{clean}_{datetime.fromtimestamp(chosen_ep).strftime('%Y%m%d_%H%M%S')}"
 
 
 def _six_stage_run_ids(

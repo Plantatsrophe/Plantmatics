@@ -92,7 +92,7 @@ class TestEasternNAMonographCLI(unittest.TestCase):
         seen = {generate_parent_run_id("eastern_na") for _ in range(10)}
         self.assertEqual(len(seen), 10)
         for rid in seen:
-            self.assertRegex(rid, r"^eastern_na_\d{8}_[0-9a-f]{6}$")
+            self.assertRegex(rid, r"^eastern_na_\d{8}_\d{6}$")
         self.assertTrue((PROJECT_ROOT / "resolve_eastern_na_packera.sh").is_file())
         args = build_parser().parse_args(["--dry-run", "--skip-harvest", "-j", "16", "--parent-run-id", "eastern_na_20261114_abcdef"])
         self.assertTrue(args.dry_run and args.skip_harvest); self.assertEqual(args.parent_run_id, "eastern_na_20261114_abcdef")
@@ -306,7 +306,7 @@ class TestEasternNAMonographCLI(unittest.TestCase):
             ws = Path(tmp).resolve(); (ws / "run_pipeline.sh").write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
             db_path = _seed_voucher_db(ws / "data" / "plantmatics.sqlite", {"Packera dubia": 10})
             pid = rfsc.generate_focal_parent_run_id("dubia")
-            self.assertRegex(pid, r"^dubia_\d{8}_[0-9a-f]{6}$")
+            self.assertRegex(pid, r"^dubia_\d{8}_\d{6}$")
             _seed_stage_outputs(ws, db_path, f"{pid}/01_eastern_discovery", [{"catalogNumber": "NCU_DUBIA_001", "plant_individual_id": 1, "species_standardized": "Packera dubia", "taxonomic_treatment_subtype": "Confirmed_Species", "gmm_cluster": "1"}])
             _fake_run = lambda cmd, *a, **kw: subprocess.CompletedProcess(args=cmd, returncode=0, stdout="000000\n", stderr="")
             with mock.patch("subprocess.run", side_effect=_fake_run) as m_run:

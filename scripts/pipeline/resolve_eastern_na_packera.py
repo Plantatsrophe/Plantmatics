@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-import argparse, csv, io, json, math, os, re, secrets, shutil, sqlite3, subprocess, sys
+import argparse, csv, io, json, math, os, re, shutil, sqlite3, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -67,14 +67,19 @@ def _has_finite_float(val: Any) -> bool:
     except (ValueError, TypeError):
         return False
 
+_LAST_PARENT_TS_BY_PREFIX: Dict[str, int] = {}
+
 def _extract_uid_hex6(run_id: str) -> str:
-    m = re.search(r"_([0-9a-f]{6})$", run_id.strip())
+    m = re.search(r"_(\d{6}|[0-9a-f]{6})$", run_id.strip())
     return m.group(1) if m else ""
 
 def generate_parent_run_id(prefix: str = "eastern_na") -> str:
-    """Return a timestamped monograph parent run ID matching '<prefix>_YYYYMMDD_<hex6>'."""
+    """Return a timestamped monograph parent run ID matching '<prefix>_YYYYMMDD_HHMMSS'."""
     clean = (prefix or "eastern_na").strip().strip("/") or "eastern_na"
-    return f"{clean}_{datetime.now().strftime('%Y%m%d')}_{secrets.token_hex(3)}"
+    now_ep = int(datetime.now().timestamp())
+    chosen_ep = max(now_ep, _LAST_PARENT_TS_BY_PREFIX.get(clean, 0) + 1)
+    _LAST_PARENT_TS_BY_PREFIX[clean] = chosen_ep
+    return f"{clean}_{datetime.fromtimestamp(chosen_ep).strftime('%Y%m%d_%H%M%S')}"
 
 def resolve_parent_run_id(
     workspace_root: Path, prefix: str = "eastern_na", parent_run_id: Optional[str] = None, resume: bool = False

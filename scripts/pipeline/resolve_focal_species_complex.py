@@ -9,7 +9,7 @@ American Packera taxon).
 
 Nests all six stage folders, cross-stage comparison CSVs, synthesis Markdown
 report, and JSON run manifest inside a single unique timestamped parent run
-directory `runs/<prefix>_YYYYMMDD_<hex6>/` (matching resolve_eastern_na_packera.sh):
+directory `runs/<prefix>_YYYYMMDD_HHMMSS/` (matching resolve_eastern_na_packera.sh):
 
   01_eastern_discovery:
       Broad regional harvest, LeafMachine3 organ segmentation, and genus-level
@@ -102,7 +102,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Execute and synthesize the 6-stage species-complex resolution workflow inside a single parent run directory."
     )
     parser.add_argument("--focal-taxon", default="Packera dubia", help="Focal Packera binomial to resolve (default: 'Packera dubia').")
-    parser.add_argument("--prefix", default="", help="Base prefix for unique parent run ID '<prefix>_YYYYMMDD_<hex6>' (default: focal epithet, e.g. 'dubia').")
+    parser.add_argument("--prefix", default="", help="Base prefix for unique parent run ID '<prefix>_YYYYMMDD_HHMMSS' (default: focal epithet, e.g. 'dubia').")
     parser.add_argument("--parent-run-id", default=None, help="Explicit parent run directory under runs/<PARENT_RUN_ID>/ (or monograph parent).")
     parser.add_argument("--discovery-run-id", default=None, help="Optional existing Stage 1 discovery run ID to reuse as Stage 2 triage source.")
     parser.add_argument("--geographic-scope", default="eastern_na", choices=("eastern_na", "north_america", "global"), help="Geographic scope (default: eastern_na).")
