@@ -136,7 +136,10 @@ def load_canonical_trait_audit_dataframe(db_path: Path, discovery_run_id: str = 
 
     # Apply Step 04 / Stage 6 Empirical Bayes shrinkage institutionCode centering to sheet-delta wool columns
     inst_str = df["institutionCode"].fillna("").astype(str).str.strip()
-    for p_col in ("blade_cie_l_q85_sheet_delta", "blade_cie_l_sheet_delta", "basal_zone_cie_l_delta", "cauline_cie_l_q85_sheet_delta"):
+    for p_col in (
+        "blade_cie_l_q85_sheet_delta", "blade_cie_l_sheet_delta",
+        "basal_zone_cie_l_delta", "abaxial_cie_l_sheet_delta", "cauline_cie_l_q85_sheet_delta",
+    ):
         if p_col not in df.columns:
             continue
         pv = df[p_col].to_numpy(dtype=float, copy=True)
@@ -151,6 +154,10 @@ def load_canonical_trait_audit_dataframe(db_path: Path, discovery_run_id: str = 
             shrk = float(cnt) / (float(cnt) + 10.0)
             pv[m_ic] = pv[m_ic] - shrk * (float(np.median(pv[m_ic])) - grand_med)
         df[p_col] = pv
+    if "cauline_cie_l_q85_sheet_delta" in df.columns and "blade_cie_l_q85_sheet_delta" in df.columns:
+        c_eb = df["cauline_cie_l_q85_sheet_delta"].to_numpy(dtype=float)
+        b_eb = df["blade_cie_l_q85_sheet_delta"].to_numpy(dtype=float)
+        df["basal_to_cauline_wool_delta"] = np.where(np.isfinite(c_eb) & np.isfinite(b_eb), c_eb - b_eb, np.nan)
 
     # Build collector+number+year cross-herbarium isoduplicate key
     iso_keys: List[str] = []

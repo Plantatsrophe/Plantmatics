@@ -212,7 +212,7 @@ def approximate_petiole_and_scape_metrics(
                     if (np.isfinite(pid_pet_p75) and np.isfinite(pid_bld_p75) and (pid_pet_p75 + pid_bld_p75) > 1e-6)
                     else (pid_bld_p75 if (np.isfinite(pid_bld_p75) and pid_bld_p75 > 1e-6) else np.nan)
                 )
-                if np.isfinite(pid_ref) and pid_ref > 1e-6:
+                if has_verified_root and np.isfinite(pid_ref) and pid_ref > 1e-6:
                     pid_scape_ratio = round(float(pid_scape_px / pid_ref), 4)
         by_plant_summary[pid] = {
             "p_crown": pid_cr,
@@ -338,7 +338,7 @@ def approximate_petiole_and_scape_metrics(
         else:
             basal_ref_px = np.nan
 
-        if np.isfinite(basal_ref_px) and basal_ref_px > 1e-6:
+        if has_verified_root and np.isfinite(basal_ref_px) and basal_ref_px > 1e-6:
             scape_to_basal_leaf_ratio = round(float(scape_length_px / basal_ref_px), 4)
 
     return {
