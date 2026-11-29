@@ -154,6 +154,11 @@ def parcel_lm3_specimen_sheet(
     pet_by_leaf = {int(r["leaf_id"]): r for r in conn.execute("SELECT * FROM leaf_petiole WHERE specimen_id = ?", (sid,)).fetchall()}
     bsym_by_leaf = {int(r["leaf_id"]): r for r in conn.execute("SELECT * FROM bilateral_symmetry WHERE specimen_id = ?", (sid,)).fetchall()}
     ect_by_leaf = {int(r["leaf_id"]): r for r in conn.execute("SELECT * FROM leaf_ect WHERE specimen_id = ?", (sid,)).fetchall()}
+    has_gi_tbl = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='leaf_green_index'").fetchone() is not None
+    gi_by_leaf = (
+        {int(r["leaf_id"]): r for r in conn.execute("SELECT * FROM leaf_green_index WHERE specimen_id = ?", (sid,)).fetchall()}
+        if has_gi_tbl else {}
+    )
     lmeas_by_det_inst = {
         (int(r["detection_id"]), int(r["instance_index"] or 0)): r
         for r in conn.execute("SELECT * FROM leaf_landmark_measurement WHERE specimen_id = ?", (sid,)).fetchall()
@@ -313,9 +318,14 @@ def parcel_lm3_specimen_sheet(
             lamina_curvature=float(lam_curv) if lam_curv is not None else np.nan,
             lamina_trace_length_px=float(lam_tr_px),
         )
+        g_row = gi_by_leaf.get(lm3_lid)
+        gi_used = _safe_float(g_row["used_frac"]) if (g_row is not None and "used_frac" in g_row.keys()) else None
+        bs_sin = _safe_float(b_row["sinuosity"]) if (b_row is not None and "sinuosity" in b_row.keys()) else None
         inst_obj.bilateral_dice = float(_safe_float(b_row["dice"]) if (b_row is not None and _safe_float(b_row["dice"]) is not None) else 1.0)  # type: ignore[attr-defined]
         inst_obj.si_a = float(_safe_float(b_row["si_a"]) if (b_row is not None and _safe_float(b_row["si_a"]) is not None) else 0.0)  # type: ignore[attr-defined]
         inst_obj.lm3_gates_pass = bool(b_row["gates_pass"]) if (b_row is not None and b_row["gates_pass"] is not None) else bool(ori_ok)  # type: ignore[attr-defined]
+        inst_obj.lm3_used_frac = float(gi_used) if gi_used is not None else np.nan  # type: ignore[attr-defined]
+        inst_obj.lm3_sinuosity = float(bs_sin) if bs_sin is not None else np.nan  # type: ignore[attr-defined]
         inst_obj.n_lamina_components = max(1, int(lsr["num_parts"] or 1), leaf_ring_counts.get(did, 1))  # type: ignore[attr-defined]
         inst_obj.hole_area_frac = round(float(hole_frac), 4)  # type: ignore[attr-defined]
 

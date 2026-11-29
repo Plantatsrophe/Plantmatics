@@ -208,16 +208,9 @@ def _fb_measure_petiole(
 def _fb_compute_measurements(pts_2d: Dict[str, Tuple[float, float]]) -> Optional[Any]:
     if not pts_2d:
         return None
-    lt = pts_2d.get("lamina_tip") or pts_2d.get("midvein_0")
-    lb = pts_2d.get("lamina_base") or pts_2d.get("midvein_14")
-    tip_base_len = (
-        math.hypot(float(lt[0]) - float(lb[0]), float(lt[1]) - float(lb[1]))
-        if (lt is not None and lb is not None)
-        else None
-    )
-    mv_pts: List[Tuple[float, float]] = []
-    if lt is not None:
-        mv_pts.append((float(lt[0]), float(lt[1])))
+    lt, lb = pts_2d.get("lamina_tip") or pts_2d.get("midvein_0"), pts_2d.get("lamina_base") or pts_2d.get("midvein_14")
+    tip_base_len = math.hypot(float(lt[0]) - float(lb[0]), float(lt[1]) - float(lb[1])) if (lt is not None and lb is not None) else None
+    mv_pts: List[Tuple[float, float]] = [(float(lt[0]), float(lt[1]))] if lt is not None else []
     for i in range(15):
         mk = f"midvein_{i}"
         if mk in pts_2d and pts_2d[mk] is not None:
@@ -228,37 +221,16 @@ def _fb_compute_measurements(pts_2d: Dict[str, Tuple[float, float]]) -> Optional
         pt_b = (float(lb[0]), float(lb[1]))
         if not mv_pts or math.hypot(pt_b[0] - mv_pts[-1][0], pt_b[1] - mv_pts[-1][1]) > 1e-6:
             mv_pts.append(pt_b)
-    lam_trace = (
-        sum(
-            math.hypot(mv_pts[i + 1][0] - mv_pts[i][0], mv_pts[i + 1][1] - mv_pts[i][1])
-            for i in range(len(mv_pts) - 1)
-        )
-        if len(mv_pts) >= 2
-        else tip_base_len
-    )
-    pet_pts: List[Tuple[float, float]] = []
-    if lb is not None:
-        pet_pts.append((float(lb[0]), float(lb[1])))
+    lam_trace = sum(math.hypot(mv_pts[i + 1][0] - mv_pts[i][0], mv_pts[i + 1][1] - mv_pts[i][1]) for i in range(len(mv_pts) - 1)) if len(mv_pts) >= 2 else tip_base_len
+    pet_pts: List[Tuple[float, float]] = [(float(lb[0]), float(lb[1]))] if lb is not None else []
     for k in ("petiole_0", "petiole_1", "petiole_2", "petiole_3", "petiole_4", "petiole_tip"):
         if k in pts_2d and pts_2d[k] is not None:
             pt = (float(pts_2d[k][0]), float(pts_2d[k][1]))
             if not pet_pts or math.hypot(pt[0] - pet_pts[-1][0], pt[1] - pet_pts[-1][1]) > 1e-6:
                 pet_pts.append(pt)
-    pet_trace = (
-        sum(
-            math.hypot(pet_pts[i + 1][0] - pet_pts[i][0], pet_pts[i + 1][1] - pet_pts[i][1])
-            for i in range(len(pet_pts) - 1)
-        )
-        if len(pet_pts) >= 2
-        else None
-    )
-    w1 = pts_2d.get("width_1") or pts_2d.get("width_left")
-    w2 = pts_2d.get("width_2") or pts_2d.get("width_right")
-    leaf_w = (
-        math.hypot(float(w2[0]) - float(w1[0]), float(w2[1]) - float(w1[1]))
-        if (w1 is not None and w2 is not None)
-        else None
-    )
+    pet_trace = sum(math.hypot(pet_pts[i + 1][0] - pet_pts[i][0], pet_pts[i + 1][1] - pet_pts[i][1]) for i in range(len(pet_pts) - 1)) if len(pet_pts) >= 2 else None
+    w1, w2 = pts_2d.get("width_1") or pts_2d.get("width_left"), pts_2d.get("width_2") or pts_2d.get("width_right")
+    leaf_w = math.hypot(float(w2[0]) - float(w1[0]), float(w2[1]) - float(w1[1])) if (w1 is not None and w2 is not None) else None
 
     def _interior_angle_deg(
         vertex: Optional[Tuple[float, float]],
@@ -317,8 +289,44 @@ def _fb_compute_measurements(pts_2d: Dict[str, Tuple[float, float]]) -> Optional
     )
 
 
+def measure_lm3_white_peak_and_roughness(
+    mask_u8: Optional[np.ndarray], rgb_patch: Optional[np.ndarray] = None,
+) -> Dict[str, float]:
+    """Evaluate read-only LM3 `find_white_cut` `used_frac` and `QualityDiagnostics.boundary_roughness`."""
+    if mask_u8 is None or mask_u8.size == 0:
+        return {"used_frac": 1.0, "white_excl_frac": 0.0, "boundary_roughness": 1.0}
+    fg = mask_u8 > 0
+    n_fg = int(np.count_nonzero(fg))
+    if n_fg < 16:
+        return {"used_frac": 1.0, "white_excl_frac": 0.0, "boundary_roughness": 1.0}
+    w_excl = 0.0
+    if rgb_patch is not None and rgb_patch.ndim == 3 and rgb_patch.shape[:2] == mask_u8.shape[:2] and n_fg >= 400:
+        try:
+            from leafmachine3.core.green_index.pixel_exclusion import find_white_cut, whiteness
+            l_px = rgb_patch[fg]
+            wp = find_white_cut(l_px)
+            if wp.cut is not None:
+                w_excl = float((whiteness(l_px) > wp.cut).mean())
+        except Exception:
+            w_excl = 0.0
+    cnts, _ = cv2.findContours((fg.astype(np.uint8)) * 255, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    b_rough = 1.0
+    if cnts:
+        c_main = max(cnts, key=cv2.contourArea).reshape(-1, 2).astype(np.float64)
+        if len(c_main) >= 24:
+            k_sig = max(3, int(round(0.005 * len(c_main) * 6.0)) | 1)
+            pad = k_sig // 2
+            cx_p = cv2.GaussianBlur(np.pad(c_main[:, 0], pad, mode="wrap").reshape(-1, 1), (1, k_sig), 0)[pad : pad + len(c_main), 0]
+            cy_p = cv2.GaussianBlur(np.pad(c_main[:, 1], pad, mode="wrap").reshape(-1, 1), (1, k_sig), 0)[pad : pad + len(c_main), 0]
+            p_raw = float(np.sum(np.hypot(np.diff(c_main[:, 0], append=c_main[0, 0]), np.diff(c_main[:, 1], append=c_main[0, 1]))))
+            p_sm = float(np.sum(np.hypot(np.diff(cx_p, append=cx_p[0]), np.diff(cy_p, append=cy_p[0]))))
+            if p_sm > 1e-3:
+                b_rough = p_raw / p_sm
+    return {"used_frac": 1.0 - w_excl, "white_excl_frac": w_excl, "boundary_roughness": b_rough}
+
+
 __all__ = [
     "_fb_ect_product_for", "_fb_render_leaf_products", "_fb_compute_ect",
     "_fb_tip_up_directions", "_fb_visual_log", "_fb_render_radial_ect_overlay",
-    "_fb_measure_petiole", "_fb_compute_measurements",
+    "_fb_measure_petiole", "_fb_compute_measurements", "measure_lm3_white_peak_and_roughness",
 ]

@@ -73,8 +73,24 @@ compute_separate_cauline_otu_track <- function(efa_df, specimen_df, sym_names = 
       keep_sub <- rep(TRUE, nrow(grp))
 
       is_type_grp <- if ("is_type_specimen" %in% names(grp)) (!is.na(grp$is_type_specimen) & as.logical(grp$is_type_specimen)) else rep(FALSE, nrow(grp))
-      if ("is_contour_outlier" %in% names(grp) && any((!as.logical(grp$is_contour_outlier[keep_sub])) | is_type_grp[keep_sub], na.rm = TRUE)) {
-        keep_sub <- keep_sub & ((!is.na(grp$is_contour_outlier) & !as.logical(grp$is_contour_outlier)) | is_type_grp)
+      if ("efa_qc_pass" %in% names(grp)) {
+        eqc_g <- tolower(trimws(as.character(grp$efa_qc_pass)))
+        qfr_g <- if ("qc_flag_reason" %in% names(grp)) toupper(trimws(as.character(grp$qc_flag_reason))) else rep("", nrow(grp))
+        ect_ok_g <- vapply(qfr_g, function(s) {
+          toks <- trimws(unlist(strsplit(ifelse(is.na(s), "", s), "[;,]")))
+          toks <- toks[nzchar(toks) & !(toks %in% c("PASS", "OK", "NONE", "NA"))]
+          length(toks) > 0L && all(toks %in% c("MULTI_COMPONENT_PINNAE", "ENCLOSED_INTERLOBE_VOID"))
+        }, logical(1))
+        keep_sub <- keep_sub & (!(eqc_g %in% c("0", "0.0", "false", "f", "no")) | ect_ok_g)
+      }
+      lz_pre <- if ("leaf_zone" %in% names(grp)) tolower(trimws(as.character(grp$leaf_zone))) else rep("basal", nrow(grp))
+      is_caul_pre <- !is.na(lz_pre) & (lz_pre == "cauline")
+      if ("is_contour_outlier" %in% names(grp)) {
+        out_g <- !is.na(grp$is_contour_outlier) & as.logical(grp$is_contour_outlier)
+        keep_sub[is_caul_pre] <- keep_sub[is_caul_pre] & ((!out_g[is_caul_pre]) | is_type_grp[is_caul_pre])
+        if (any((!out_g[!is_caul_pre]) | is_type_grp[!is_caul_pre], na.rm = TRUE)) {
+          keep_sub[!is_caul_pre] <- keep_sub[!is_caul_pre] & ((!out_g[!is_caul_pre]) | is_type_grp[!is_caul_pre])
+        }
       }
       grp <- grp[keep_sub, , drop = FALSE]
       r_idx_kept <- r_idx[keep_sub]

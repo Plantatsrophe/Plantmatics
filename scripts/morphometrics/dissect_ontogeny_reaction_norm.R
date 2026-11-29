@@ -75,7 +75,8 @@ fit_apply_step03_ontogenetic_reaction_norms <- function(closed_leaf_df, specimen
 
   out_l <- if ("is_contour_outlier" %in% names(closed_leaf_df)) (!is.na(closed_leaf_df$is_contour_outlier) & as.logical(closed_leaf_df$is_contour_outlier)) else rep(FALSE, n_leaf)
   typ_l <- if ("is_type_specimen" %in% names(closed_leaf_df)) (!is.na(closed_leaf_df$is_type_specimen) & as.logical(closed_leaf_df$is_type_specimen)) else rep(FALSE, n_leaf)
-  keep_l <- (!out_l) | typ_l
+  eqc_ok <- if ("efa_qc_pass" %in% names(closed_leaf_df)) !(tolower(trimws(as.character(closed_leaf_df$efa_qc_pass))) %in% c("0", "0.0", "false", "f", "no")) else rep(TRUE, n_leaf)
+  keep_l <- eqc_ok & ((!out_l) | typ_l)
   s_dev <- resolve_continuous_shoot_index_r(closed_leaf_df)
   closed_leaf_df$s_dev_continuous <- s_dev
   grp_l <- split(seq_len(n_leaf), l_keys)
@@ -135,9 +136,9 @@ fit_apply_step03_ontogenetic_reaction_norms <- function(closed_leaf_df, specimen
 
   # Population quadratic trajectory y_bar(s) = a0 + b0*s + g0*4s(1-s) fitted taxon-blindly on non-Bronze leaves
   det_l <- if ("determiner_tier" %in% names(closed_leaf_df)) tolower(trimws(as.character(closed_leaf_df$determiner_tier))) else rep("", n_leaf)
-  non_brz <- keep_l & (det_l != "tier_3_bronze")
+  non_brz <- eqc_ok & (!out_l) & (det_l != "tier_3_bronze")
   fit_m <- if (sum(non_brz) >= 6L) non_brz else keep_l
-  if (sum(fit_m) < 3L) fit_m <- rep(TRUE, n_leaf)
+  if (sum(fit_m) < 3L) fit_m <- if (sum(eqc_ok) >= 3L) eqc_ok else rep(TRUE, n_leaf)
 
   phi2_all <- 4.0 * s_dev * (1.0 - s_dev)
   Z_all <- cbind(1.0, s_dev, phi2_all)
@@ -162,7 +163,8 @@ fit_apply_step03_ontogenetic_reaction_norms <- function(closed_leaf_df, specimen
     idx_raw <- grp_l[[s_keys[i]]]
     if (is.null(idx_raw) || length(idx_raw) == 0L) next
     idx <- idx_raw[keep_l[idx_raw]]
-    if (length(idx) == 0L) idx <- idx_raw
+    if (length(idx) == 0L) idx <- idx_raw[eqc_ok[idx_raw]]
+    if (length(idx) == 0L) next
 
     si <- s_dev[idx]
     s_min_i <- min(si, na.rm = TRUE)

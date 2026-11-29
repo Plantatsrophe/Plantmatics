@@ -256,7 +256,11 @@ def write_plantmatics_lm3_settings_yaml(
     lm_det["source_classes"] = ["Leaf_WHOLE", "Leaf_PARTIAL"] if include_partial else ["Leaf_WHOLE"]
     mods.setdefault("ruler_cf", {})["use_CF_predicted_by_MP"] = bool(use_cf_predicted_by_mp)
     mods.setdefault("bilateral_symmetry", {})["qc_images"] = "none"
-    mods.setdefault("green_index", {})["enabled"] = False
+    mods.setdefault("green_index", {}).update({
+        "enabled": True,
+        "white_peak_check": True,
+        "write_overlay": False,
+    })
     mods.setdefault("ect", {}).update({
         "enabled": bool(ect_enabled),
         "include_petiole": False,

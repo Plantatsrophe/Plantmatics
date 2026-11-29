@@ -183,6 +183,13 @@ def assemble_packera_voucher_readout(pipe: Any, sheet_parcel: Dict[str, Any]) ->
             setattr(inst, tk, p_traits.get(tk, np.nan))
 
         tm_d = inst.trim_meta or {}
+        uf_val = float(getattr(inst, "lm3_used_frac", np.nan))
+        sin_val = float(getattr(inst, "lm3_sinuosity", np.nan))
+        if not np.isfinite(sin_val) and inst.lamina_trace_length_px and inst.blade_length_px and float(inst.blade_length_px) > 1.0:
+            sin_val = float(inst.lamina_trace_length_px) / float(inst.blade_length_px)
+        bl_mm_pre = (float(inst.blade_length_px) / float(pixels_per_mm)) if (is_calibrated_mm and pixels_per_mm and inst.blade_length_px) else np.nan
+        from scripts.vision.lm3_compat import measure_lm3_white_peak_and_roughness
+        wpr = measure_lm3_white_peak_and_roughness(pmask_u8, None)
         qc_ev = evaluate_leaf_damage_and_fold_qc(
             oriented_mask_u8=pmask_u8, solidity=float(inst.solidity),
             bilateral_dice=float(getattr(inst, "bilateral_dice", 1.0)), si_a=float(getattr(inst, "si_a", 0.0)),
@@ -191,6 +198,10 @@ def assemble_packera_voucher_readout(pipe: Any, sheet_parcel: Dict[str, Any]) ->
             is_crop_clipped=bool(tm_d.get("is_crop_clipped", False)), hole_area_frac=float(getattr(inst, "hole_area_frac", 0.0)),
             enclosed_void_frac=evf, oriented_points=ori_pts, keypoints_31=inst.keypoints_31,
             is_geometric_fallback_pose=bool(tm_d.get("is_geometric_fallback_pose", False)),
+            archetype_score=float(inst.archetype_score), lamina_curvature=float(inst.lamina_curvature),
+            sinuosity=sin_val, used_frac=(uf_val if np.isfinite(uf_val) else None),
+            boundary_roughness=float(wpr["boundary_roughness"]), blade_cie_l_sd=float(getattr(inst, "blade_cie_l_sd", np.nan)),
+            blade_length_mm=bl_mm_pre, is_calibrated_mm=bool(is_calibrated_mm),
         )
         reasons = [t for t in str(qc_ev["qc_flag_reason"]).split(";") if t and t != "PASS"]
         if bool(getattr(inst, "_is_archival_tag", False)) and "NON_PLANT_ARCHIVAL_ARTIFACT" not in reasons:
@@ -220,7 +231,7 @@ def assemble_packera_voucher_readout(pipe: Any, sheet_parcel: Dict[str, Any]) ->
                 "geodesic_petiole_px": float(pl_nat or 0.0), "geodesic_petiole_skeleton_px": float(pl_nat or 0.0),
                 "cy_rel_plant_bbox": rel_y_map.get(inst.leaf_id, np.nan),
                 "keypoints_31": inst.keypoints_31, "petiole_mask": inst.petiole_mask, "local_mask_origin": (ox, oy),
-                "has_petiole_mask": inst.petiole_mask is not None,
+                "has_petiole_mask": inst.petiole_mask is not None, "efa_qc_pass": bool(inst.efa_qc_pass),
             })
 
     crowns_by_pid = estimate_rosette_crown_point(
@@ -353,7 +364,8 @@ def assemble_packera_voucher_readout(pipe: Any, sheet_parcel: Dict[str, Any]) ->
             "capitula_count": p_rep["capitula_count"], "log1p_capitulum_count": p_rep.get("log1p_capitulum_count", np.nan),
             "involucre_height_px": p_rep["involucre_height_px"], "involucre_width_px": p_rep["involucre_width_px"],
             "involucre_height_mm": p_rep["involucre_height_mm"], "involucre_width_mm": p_rep["involucre_width_mm"],
-            "AR_inv": p_rep["AR_inv"], "leaf_zone": str(lz_info.get("leaf_zone", "basal") or "basal"),
+            "AR_inv": p_rep["AR_inv"],
+            "leaf_zone": "cauline" if (is_calibrated_mm and np.isfinite(bl_mm) and 0.0 < float(bl_mm) < 6.0) else str(lz_info.get("leaf_zone", "basal") or "basal"),
             "leaf_zone_confidence": round(float(lz_info["leaf_zone_confidence"]), 4) if lz_info.get("leaf_zone_confidence") is not None and np.isfinite(lz_info["leaf_zone_confidence"]) else np.nan,
             "dist_from_crown_norm": round(float(lz_info["dist_from_crown_norm"]), 4) if lz_info.get("dist_from_crown_norm") is not None and np.isfinite(lz_info["dist_from_crown_norm"]) else np.nan,
             "cy_rel_plant_bbox": round(float(rel_y_map.get(inst.leaf_id, np.nan)), 4),

@@ -256,11 +256,23 @@ def export_taxon_ect_exemplars(
         if len(sp_df) == 0:
             continue
 
-        # Filter to QC-passing, clean closed/unclipped masks when available
+        # Filter to QC-passing, LM3-gated, high-archetype closed/unclipped masks when available
         if "efa_qc_pass" in sp_df.columns:
             eqc_flags = [_parse_bool_val(v, default=True) for v in sp_df["efa_qc_pass"]]
             if any(eqc_flags):
                 sp_df = sp_df[eqc_flags]
+        if "qc_flag_reason" in sp_df.columns:
+            qfr_ok = sp_df["qc_flag_reason"].fillna("PASS").astype(str).str.strip().str.upper().isin({"", "PASS", "OK", "NONE", "NA", "NAN"})
+            if bool(qfr_ok.any()):
+                sp_df = sp_df[qfr_ok]
+        if "lm3_gates_pass" in sp_df.columns:
+            gp_flags = [_parse_bool_val(v, default=True) for v in sp_df["lm3_gates_pass"]]
+            if any(gp_flags):
+                sp_df = sp_df[gp_flags]
+        if "archetype_score" in sp_df.columns and len(sp_df) >= 2:
+            hi_arch = sp_df[pd.to_numeric(sp_df["archetype_score"], errors="coerce").fillna(0.85) >= 0.80]
+            if len(hi_arch) >= 1:
+                sp_df = hi_arch
         valid_mask_flags = [is_valid_mask_fn(r.get("mask_path", ""), fig_dir) for _, r in sp_df.iterrows()]
         sp_clean_df = sp_df[valid_mask_flags] if any(valid_mask_flags) else sp_df
 

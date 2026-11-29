@@ -61,31 +61,25 @@ def _resolve_atomic_fig_saver() -> Any:
     return _atomic_save_matplotlib_fig
 
 
-def _is_exemplar_eligible(
-    row: pd.Series,
-    out_dir: Path,
-    misid_cats: Set[str],
-    outlier_cats: Set[str],
-    outlier_leaf_keys: Set[Tuple[str, int]],
-) -> bool:
-    """Check whether a segmented leaf passes downstream outlier, misid, LM3 gate, and closed-mask checks."""
-    c_s = str(row.get("cat_clean", "")).strip()
-    lid = int(float(row.get("leaf_id", 1))) if pd.notna(row.get("leaf_id", 1)) else 1
+def _is_exemplar_eligible(row: pd.Series, out_dir: Path, misid_cats: Set[str], outlier_cats: Set[str], outlier_leaf_keys: Set[Tuple[str, int]]) -> bool:
+    """Check whether a segmented leaf passes downstream outlier, misid, EFA QC, LM3 gate, and closed-mask checks."""
+    c_s, lid = str(row.get("cat_clean", "")).strip(), (int(float(row.get("leaf_id", 1))) if pd.notna(row.get("leaf_id", 1)) else 1)
     if c_s in misid_cats or c_s in outlier_cats or (c_s, lid) in outlier_leaf_keys:
         return False
-    if "lm3_gates_pass" in row and pd.notna(row.get("lm3_gates_pass")):
-        if not _parse_bool_val(row.get("lm3_gates_pass", True), default=True):
-            return False
-    is_valid_fn = _resolve_facade_hook("_is_valid_smooth_closed_mask", _is_valid_smooth_closed_mask, _ORIG_IS_VALID_MASK)
-    return is_valid_fn(row.get("mask_path", ""), out_dir)
+    if "efa_qc_pass" in row and pd.notna(row.get("efa_qc_pass")) and not _parse_bool_val(row.get("efa_qc_pass", True), default=True):
+        return False
+    if str(row.get("qc_flag_reason", "PASS") or "PASS").strip().upper() not in {"", "PASS", "OK", "NONE", "NA", "NAN"}:
+        return False
+    if "lm3_gates_pass" in row and pd.notna(row.get("lm3_gates_pass")) and not _parse_bool_val(row.get("lm3_gates_pass", True), default=True):
+        return False
+    arch_v = pd.to_numeric(row.get("archetype_score"), errors="coerce")
+    if pd.notna(arch_v) and float(arch_v) < 0.72:
+        return False
+    return _resolve_facade_hook("_is_valid_smooth_closed_mask", _is_valid_smooth_closed_mask, _ORIG_IS_VALID_MASK)(row.get("mask_path", ""), out_dir)
 
 
-def _pick_distinct_quantile_rows(
-    cand_df: pd.DataFrame,
-    quantiles: Sequence[float],
-    window: float = 0.10,
-) -> List[Optional[pd.Series]]:
-    """Select distinct authority- and calibration-prioritized leaves near target shape quantiles."""
+def _pick_distinct_quantile_rows(cand_df: pd.DataFrame, quantiles: Sequence[float], window: float = 0.10) -> List[Optional[pd.Series]]:
+    """Select distinct authority-, archetype-, and calibration-prioritized leaves near target shape quantiles."""
     if len(cand_df) == 0:
         return [None] * len(quantiles)
     ranked = cand_df.assign(
@@ -94,18 +88,15 @@ def _pick_distinct_quantile_rows(
     ).sort_values(by=["_ar", "_sol"], ascending=[True, False])
     n_r = len(ranked)
     q_pos = [p / max(1, n_r - 1) if n_r > 1 else 0.5 for p in range(n_r)]
-    meta_scores: List[Tuple[int, int, int, float]] = []
+    meta_scores: List[Tuple[int, int, int, int, float]] = []
     for p in range(n_r):
         r_p = ranked.iloc[p]
-        is_t = 1 if _parse_bool_val(r_p.get("is_type_specimen", False)) else 0
-        t_str = str(r_p.get("determiner_tier", "")).strip()
+        is_t, t_str = (1 if _parse_bool_val(r_p.get("is_type_specimen", False)) else 0), str(r_p.get("determiner_tier", "")).strip()
         t_rk = 3 if ("Tier_1" in t_str or "Gold" in t_str) else (2 if ("Tier_2" in t_str or "Silver" in t_str) else (1 if ("Tier_3" in t_str or "Bronze" in t_str) else 0))
-        is_c = 1 if (
-            _parse_bool_val(r_p.get("is_calibrated_mm", False))
-            and str(r_p.get("scale_source", "")).strip().lower() not in {"mp_estimated", "predicted_from_megapixels", "uncalibrated"}
-        ) else 0
+        is_c = 1 if (_parse_bool_val(r_p.get("is_calibrated_mm", False)) and str(r_p.get("scale_source", "")).strip().lower() not in {"mp_estimated", "predicted_from_megapixels", "uncalibrated"}) else 0
+        arch_num = pd.to_numeric(r_p.get("archetype_score", None), errors="coerce")
         lqw_v = pd.to_numeric(r_p.get("leaf_quality_weight", r_p.get("archetype_score", 0.5)), errors="coerce")
-        meta_scores.append((is_t, t_rk, is_c, round(float(lqw_v), 4) if pd.notna(lqw_v) else 0.5))
+        meta_scores.append((is_t, 1 if (pd.notna(arch_num) and float(arch_num) >= 0.85) else 0, t_rk, is_c, round(float(lqw_v), 4) if pd.notna(lqw_v) else 0.5))
 
     used_idx: Set[Any] = set()
     picked: List[Optional[pd.Series]] = []
@@ -120,7 +111,7 @@ def _pick_distinct_quantile_rows(
         else:
             chosen_pos = min(
                 avail,
-                key=lambda p: (round(abs(q_pos[p] - q), 6), -meta_scores[p][0], -meta_scores[p][1], -meta_scores[p][2], -meta_scores[p][3]),
+                key=lambda p: (round(abs(q_pos[p] - q), 6), -meta_scores[p][0], -meta_scores[p][1], -meta_scores[p][2], -meta_scores[p][3], -meta_scores[p][4]),
             )
         used_idx.add(ranked.index[chosen_pos])
         picked.append(ranked.iloc[chosen_pos])
@@ -254,12 +245,34 @@ def prepare_step02_figure_context(
 
 
 def _filter_high_conf_zone(pool_df: pd.DataFrame) -> pd.DataFrame:
-    """Prefer high-confidence zone assignments (>= 0.72) when at least two candidate leaves remain."""
-    if len(pool_df) >= 2 and "leaf_zone_confidence" in pool_df.columns:
-        hi = pool_df[pd.to_numeric(pool_df["leaf_zone_confidence"], errors="coerce").fillna(1.0) >= 0.72]
+    """Prefer high-confidence zone assignments (>= 0.72) and high archetype_score (>= 0.80) when candidates remain."""
+    out = pool_df
+    if len(out) >= 2 and "leaf_zone_confidence" in out.columns:
+        hi = out[pd.to_numeric(out["leaf_zone_confidence"], errors="coerce").fillna(1.0) >= 0.72]
         if len(hi) >= 2:
-            return hi
-    return pool_df
+            out = hi
+    if len(out) >= 2 and "archetype_score" in out.columns:
+        ha = out[pd.to_numeric(out["archetype_score"], errors="coerce").fillna(0.85) >= 0.80]
+        if len(ha) >= 1:
+            out = ha
+    return out
+
+
+def _evict_taped_medoid_if_needed(cand_row: Optional[pd.Series], pool_df: pd.DataFrame, out_dir: Path, load_mask_fn: Any) -> Optional[pd.Series]:
+    """Skip exemplars with `> 4%` white paper/mounting-tape bleed when an untaped candidate exists in `pool_df`."""
+    if cand_row is None or len(pool_df) <= 1 or load_mask_fn is not _ORIG_LOAD_MASK:
+        return cand_row
+    from scripts.vision.lm3_compat import measure_lm3_white_peak_and_roughness
+    m0, rgb0 = load_mask_fn(cand_row, out_dir)
+    if rgb0 is None or m0 is None or measure_lm3_white_peak_and_roughness(m0, rgb0)["white_excl_frac"] <= 0.04:
+        return cand_row
+    ar_t = float(cand_row.get("ar_clean") or 2.0)
+    alts = pool_df.loc[pool_df.index != cand_row.name].assign(_d=(pool_df["ar_clean"].fillna(ar_t) - ar_t).abs()).sort_values("_d").head(8)
+    for _, r_a in alts.iterrows():
+        ma, rgba = load_mask_fn(r_a, out_dir)
+        if ma is not None and (rgba is None or measure_lm3_white_peak_and_roughness(ma, rgba)["white_excl_frac"] <= 0.04):
+            return r_a
+    return cand_row
 
 
 def render_plate02a_and_ect_cache(
@@ -342,7 +355,8 @@ def render_plate02a_and_ect_cache(
         else:
             b_rows = _pick_distinct_quantile_rows(basal_pool, [0.50, 0.80])
             c_rows = _pick_distinct_quantile_rows(cauline_pool, [0.50])
-            b_med, c_med = b_rows[0], c_rows[0]
+            b_med = _evict_taped_medoid_if_needed(b_rows[0], basal_pool, out_dir, load_mask_fn)
+            c_med = _evict_taped_medoid_if_needed(c_rows[0], cauline_pool, out_dir, load_mask_fn)
             tile_specs = [
                 ("leaf", b_med, True, "Basal Medoid"), ("leaf", b_rows[1], False, "Basal 80th %ile"),
                 ("ect", b_med, False, "Basal Radial ECT"), ("leaf", c_med, True, "Cauline Medoid"), ("ect", c_med, False, "Cauline Radial ECT"),

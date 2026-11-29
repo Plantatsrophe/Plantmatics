@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""
-Step 02 rescore workers: path resolvers, patch alignment, picklable CPU QC
-workers, and native LeafMachine3 SQLite/CSV ruler-calibration backfill helpers
-for `rescore_step02_qc_and_zones.py`.
-"""
+"""Step 02 CPU rescore workers and native LeafMachine3 ruler-calibration backfill helpers."""
 
 from __future__ import annotations
 
@@ -22,6 +18,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from scripts.vision.leaf_geometry_utils import compute_lm3_shape_metrics
+from scripts.vision.lm3_compat import measure_lm3_white_peak_and_roughness, rotate_image
 from scripts.vision.lm3_data_loader import _CALIBRATED_SCALE_SOURCES, load_ruler_calibrations
 from scripts.vision.step02_leaf_traits_utils import (
     evaluate_leaf_damage_and_fold_qc,
@@ -34,8 +31,10 @@ _FACADE_MOD = "scripts.vision.rescore_step02_qc_and_zones"
 _ORIG_GLOBALS: Dict[str, Any] = {}
 
 _QC_INPUT_COLS: Tuple[str, ...] = (
-    "catalogNumber", "leaf_id", "mask_path", "solidity", "circularity",
-    "bilateral_dice", "si_a", "lm3_gates_pass", "n_lamina_components",
+    "catalogNumber", "leaf_id", "mask_path", "crop_path", "image_path", "solidity", "circularity",
+    "bilateral_dice", "si_a", "lm3_gates_pass", "n_lamina_components", "archetype_score",
+    "lamina_curvature", "lamina_trace_length_px", "blade_length_px", "blade_length_mm", "blade_cie_l_sd",
+    "bbox_x1", "bbox_y1", "bbox_x2", "bbox_y2", "midrib_angle_deg",
     "detector_class_id", "hole_area_frac", "enclosed_void_frac", "is_crop_clipped",
     "mask_is_upright", "pixels_per_mm", "is_calibrated_mm", "scale_source",
     "voucher_px_per_mm", "voucher_is_cal", "basal_cordate_index",
@@ -104,60 +103,79 @@ def _align_rotated_patch_to_mask(patch_bgr: np.ndarray, target_hw: Tuple[int, in
     return cv2.resize(patch_bgr, (tw, th), interpolation=cv2.INTER_AREA)
 
 
-def _eval_single_leaf_qc_worker(task: Tuple[Dict[str, Any], str, bool]) -> Dict[str, Any]:
-    """Read-only evaluation of enclosed voids, Packera margin/base traits, solidity/circ, and EFA QC gates."""
-    row, data_dir_str, seg_partial = task
-    resolve_mask = _resolve_hook("_resolve_mask_file", _resolve_mask_file)
+def _eval_row_with_sheet(row: Dict[str, Any], data_dir: Path, seg_partial: bool, sheet_bgr: Optional[np.ndarray]) -> Dict[str, Any]:
+    resolve_mask, resolve_crop = _resolve_hook("_resolve_mask_file", _resolve_mask_file), _resolve_hook("_resolve_crop_file", _resolve_crop_file)
+    align_patch, rot_img = _resolve_hook("_align_rotated_patch_to_mask", _align_rotated_patch_to_mask), _resolve_hook("rotate_image", rotate_image)
     measure_void = _resolve_hook("measure_enclosed_interlobe_void_frac", measure_enclosed_interlobe_void_frac)
     extract_traits = _resolve_hook("extract_packera_leaf_margin_and_base_traits", extract_packera_leaf_margin_and_base_traits)
     compute_shape = _resolve_hook("compute_lm3_shape_metrics", compute_lm3_shape_metrics)
     eval_qc = _resolve_hook("evaluate_leaf_damage_and_fold_qc", evaluate_leaf_damage_and_fold_qc)
-
-    m_file = resolve_mask(row.get("mask_path"), Path(data_dir_str))
-    mask_u8: Optional[np.ndarray] = None
-    if m_file is not None:
-        m_raw = cv2.imread(str(m_file), cv2.IMREAD_GRAYSCALE)
-        if m_raw is not None and np.count_nonzero(m_raw) > 0:
-            mask_u8 = ((m_raw > 0).astype(np.uint8)) * 255
-
-    def _fval(key: str, default: float) -> float:
-        v = row.get(key)
-        return float(v) if v is not None and pd.notna(v) else default
-
-    def _ival(key: str, default: int) -> int:
-        v = row.get(key)
-        return int(v) if v is not None and pd.notna(v) else default
+    m_file = resolve_mask(row.get("mask_path"), data_dir)
+    m_raw = cv2.imread(str(m_file), cv2.IMREAD_GRAYSCALE) if m_file is not None else None
+    mask_u8 = (((m_raw > 0).astype(np.uint8)) * 255) if (m_raw is not None and np.count_nonzero(m_raw) > 0) else None
+    _fval = lambda k, d: float(row[k]) if (row.get(k) is not None and pd.notna(row.get(k))) else d
+    _ival = lambda k, d: int(row[k]) if (row.get(k) is not None and pd.notna(row.get(k))) else d
 
     sol_val, circ_val = _fval("solidity", 0.85), _fval("circularity", float("nan"))
     bd_val, sia_val = _fval("bilateral_dice", 0.85), _fval("si_a", 0.0)
     gp_val, ncc_val, dcid_val = bool(_ival("lm3_gates_pass", 1)), _ival("n_lamina_components", 1), _ival("detector_class_id", 0)
     haf_val, clipped_val, evf_val = _fval("hole_area_frac", 0.0), bool(_ival("is_crop_clipped", 0)), _fval("enclosed_void_frac", 0.0)
-    packera_traits: Dict[str, float] = {k: _fval(k, float("nan")) for k in ("basal_cordate_index", "margin_serration_index", "margin_tooth_acuteness", "terminal_lobe_area_frac")}
+    arch_val, curv_val = _fval("archetype_score", float("nan")), _fval("lamina_curvature", float("nan"))
+    tr_px, bl_px = _fval("lamina_trace_length_px", float("nan")), _fval("blade_length_px", float("nan"))
+    sin_val = (tr_px / bl_px) if (np.isfinite(tr_px) and np.isfinite(bl_px) and bl_px > 1.0) else float("nan")
+    lsd_val, bl_mm, is_cal = _fval("blade_cie_l_sd", float("nan")), _fval("blade_length_mm", float("nan")), bool(_ival("is_calibrated_mm", 0))
+    packera_traits = {k: _fval(k, float("nan")) for k in ("basal_cordate_index", "margin_serration_index", "margin_tooth_acuteness", "terminal_lobe_area_frac")}
+    used_frac_v, b_rough_v = None, None
 
     if mask_u8 is not None:
         hm, wm = mask_u8.shape[:2]
-        edge_allow = max(6, int(round(0.06 * max(hm, wm))))
-        if any(int(np.count_nonzero(b)) > edge_allow for b in (mask_u8[0, :], mask_u8[-1, :], mask_u8[:, 0], mask_u8[:, -1])):
+        if any(int(np.count_nonzero(b)) > max(6, int(round(0.06 * max(hm, wm)))) for b in (mask_u8[0, :], mask_u8[-1, :], mask_u8[:, 0], mask_u8[:, -1])):
             clipped_val = True
-        evf_val = float(measure_void(mask_u8, hole_mask=None))
-        packera_traits = extract_traits(mask_u8, oriented_points=None)
-        shape_m = compute_shape(mask_u8)
+        evf_val, packera_traits, shape_m = float(measure_void(mask_u8, hole_mask=None)), extract_traits(mask_u8, oriented_points=None), compute_shape(mask_u8)
         if shape_m["area_px"] > 0.0:
             sol_val, circ_val = round(float(shape_m["solidity"]), 4), round(float(shape_m["circularity"]), 4)
+        rgb_patch, c_f, ys_fg, xs_fg = None, resolve_crop(row.get("crop_path"), data_dir), *np.where(mask_u8 > 0)
+        fg_m = mask_u8[ys_fg.min() : ys_fg.max() + 1, xs_fg.min() : xs_fg.max() + 1] if ys_fg.size > 0 else mask_u8
+        fh, fw = fg_m.shape[:2]
+        if c_f is not None:
+            cb = cv2.imread(str(c_f), cv2.IMREAD_COLOR)
+            if cb is not None and cb.size > 0:
+                rgb_patch = cv2.cvtColor(cb if cb.shape[:2] == (fh, fw) else cv2.resize(cb, (fw, fh), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB)
+        elif sheet_bgr is not None and all(pd.notna(row.get(k)) for k in ("bbox_x1", "bbox_y1", "bbox_x2", "bbox_y2")):
+            sh_h, sh_w = sheet_bgr.shape[:2]
+            ws_s = min(1.0, 3200.0 / max(sh_h, sh_w, 1))
+            bl_est = bl_px if (np.isfinite(bl_px) and bl_px > 1.0) else (fh / max(ws_s, 1e-3))
+            s_m = ws_s if abs((fh / max(bl_est, 1.0)) - ws_s) < abs((fh / max(bl_est, 1.0)) - 1.0) else 1.0
+            cx, cy = 0.5 * (float(row["bbox_x1"]) + float(row["bbox_x2"])), 0.5 * (float(row["bbox_y1"]) + float(row["bbox_y2"]))
+            rad = int(np.ceil(0.65 * np.hypot(max(float(row["bbox_x2"]) - float(row["bbox_x1"]), fw / max(s_m, 1e-3)), max(float(row["bbox_y2"]) - float(row["bbox_y1"]), fh / max(s_m, 1e-3))))) + 16
+            wx1, wy1 = max(0, int(round(cx)) - rad), max(0, int(round(cy)) - rad)
+            win = sheet_bgr[wy1 : min(sh_h, int(round(cy)) + rad), wx1 : min(sh_w, int(round(cx)) + rad)]
+            if win.size > 0:
+                is_up, ma_v = (True if pd.isna(row.get("mask_is_upright")) else bool(_ival("mask_is_upright", 1))), _fval("midrib_angle_deg", -90.0)
+                ang_cw = ((-(ma_v + 90.0)) % 360.0) if (is_up and np.isfinite(ma_v)) else 0.0
+                M = cv2.getRotationMatrix2D((cx - wx1, cy - wy1), -ang_cw, s_m)
+                M[0, 2] += (fw * 0.5) - (cx - wx1)
+                M[1, 2] += (fh * 0.5) - (cy - wy1)
+                rgb_patch = cv2.cvtColor(cv2.warpAffine(win, M, (fw, fh), flags=cv2.INTER_LINEAR, borderValue=(0, 0, 0)), cv2.COLOR_BGR2RGB)
+        core_fg = cv2.erode(fg_m, np.ones((3, 3), dtype=np.uint8), iterations=1) if rgb_patch is not None else fg_m
+        eval_m = (((core_fg if np.count_nonzero(core_fg) >= 200 else fg_m) > 0) & (rgb_patch.max(axis=2) > 0)).astype(np.uint8) * 255 if rgb_patch is not None else fg_m
+        used_frac_v = float(measure_lm3_white_peak_and_roughness(eval_m, rgb_patch)["used_frac"]) if rgb_patch is not None else None
+        b_rough_v = float(measure_lm3_white_peak_and_roughness(fg_m, None)["boundary_roughness"])
 
     qc_res = eval_qc(
         oriented_mask_u8=mask_u8, solidity=sol_val, bilateral_dice=bd_val, si_a=sia_val,
         lm3_gates_pass=gp_val, n_lamina_components=ncc_val, detector_class_id=dcid_val,
-        segment_partial_leaves=seg_partial, is_crop_clipped=clipped_val,
-        hole_area_frac=haf_val, enclosed_void_frac=evf_val, is_geometric_fallback_pose=True,
+        segment_partial_leaves=seg_partial, is_crop_clipped=clipped_val, hole_area_frac=haf_val,
+        enclosed_void_frac=evf_val, is_geometric_fallback_pose=True, archetype_score=arch_val,
+        lamina_curvature=curv_val, sinuosity=sin_val, used_frac=used_frac_v, boundary_roughness=b_rough_v,
+        blade_cie_l_sd=lsd_val, blade_length_mm=bl_mm, is_calibrated_mm=is_cal,
     )
     return {
-        "solidity": sol_val, "circularity": circ_val,
-        "enclosed_void_frac": round(float(evf_val), 4), "hole_area_frac": round(float(haf_val), 4),
-        "is_crop_clipped": 1 if clipped_val else 0, "detector_class_id": dcid_val,
-        "bilateral_lobe_symmetry": 1 if qc_res["bilateral_lobe_symmetry"] else 0,
-        "efa_qc_pass": 1 if qc_res["efa_qc_pass"] else 0,
-        "qc_flag_reason": str(qc_res["qc_flag_reason"]), "min_rms": float(qc_res["min_margin_rms_norm"]),
+        "solidity": sol_val, "circularity": circ_val, "enclosed_void_frac": round(float(evf_val), 4),
+        "hole_area_frac": round(float(haf_val), 4), "is_crop_clipped": 1 if clipped_val else 0,
+        "detector_class_id": dcid_val, "bilateral_lobe_symmetry": 1 if qc_res["bilateral_lobe_symmetry"] else 0,
+        "efa_qc_pass": 1 if qc_res["efa_qc_pass"] else 0, "qc_flag_reason": str(qc_res["qc_flag_reason"]),
+        "min_rms": float(qc_res["min_margin_rms_norm"]),
         "basal_cordate_index": packera_traits.get("basal_cordate_index", float("nan")),
         "margin_serration_index": packera_traits.get("margin_serration_index", float("nan")),
         "margin_tooth_acuteness": packera_traits.get("margin_tooth_acuteness", float("nan")),
@@ -165,34 +183,44 @@ def _eval_single_leaf_qc_worker(task: Tuple[Dict[str, Any], str, bool]) -> Dict[
     }
 
 
+def _eval_single_leaf_qc_worker(task: Tuple[Dict[str, Any], str, bool]) -> Dict[str, Any]:
+    """Read-only evaluation of enclosed voids, Packera margin/base traits, solidity/circ, and EFA QC gates."""
+    row, data_dir_str, seg_partial = task
+    d_dir, res_img = Path(data_dir_str), _resolve_hook("_resolve_voucher_image_file", _resolve_voucher_image_file)
+    img_f = res_img(row.get("image_path"), str(row.get("catalogNumber") or ""), d_dir) if all(pd.notna(row.get(k)) for k in ("bbox_x1", "bbox_y1", "bbox_x2", "bbox_y2")) else None
+    return _eval_row_with_sheet(row, d_dir, seg_partial, cv2.imread(str(img_f), cv2.IMREAD_COLOR) if img_f is not None else None)
+
+
+def _eval_sheet_qc_batch_worker(task: Tuple[str, list, str, bool]) -> list:
+    """Sheet-grouped CPU QC worker decoding each `.webp` voucher image once across all leaves on that sheet."""
+    cat_s, indexed_rows, data_dir_str, seg_partial = task
+    d_dir = Path(data_dir_str)
+    need_img = any(all(pd.notna(r.get(k)) for k in ("bbox_x1", "bbox_y1", "bbox_x2", "bbox_y2")) for _, r in indexed_rows)
+    img_f = _resolve_hook("_resolve_voucher_image_file", _resolve_voucher_image_file)(indexed_rows[0][1].get("image_path"), cat_s, d_dir) if (indexed_rows and need_img) else None
+    s_bgr = cv2.imread(str(img_f), cv2.IMREAD_COLOR) if img_f is not None else None
+    return [(pos_i, _eval_row_with_sheet(r_i, d_dir, seg_partial, s_bgr)) for pos_i, r_i in indexed_rows]
+
+
 def _apply_scale_updates_and_normalize(el_df: pd.DataFrame, ruler_cal_scales: Dict[str, float], unboxed_scales: Dict[str, float], cal_src_set: set[str]) -> None:
     """Apply newly solved ruler scales onto `el_df` and normalize `scale_source` provenance."""
-    def _num_at(idx_c: Any, col: str) -> Any:
-        return pd.to_numeric(el_df.at[idx_c, col], errors="coerce") if col in el_df.columns else np.nan
-
+    _ = unboxed_scales
+    _num_at = lambda idx_c, col: pd.to_numeric(el_df.at[idx_c, col], errors="coerce") if col in el_df.columns else np.nan
     if ruler_cal_scales:
-        cat_series = el_df["catalogNumber"].astype(str).str.strip()
-        for idx_c in el_df.index[cat_series.isin(ruler_cal_scales)]:
+        for idx_c in el_df.index[el_df["catalogNumber"].astype(str).str.strip().isin(ruler_cal_scales)]:
             new_px = float(ruler_cal_scales[str(el_df.at[idx_c, "catalogNumber"]).strip()])
             el_df.at[idx_c, "pixels_per_mm"], el_df.at[idx_c, "is_calibrated_mm"], el_df.at[idx_c, "scale_source"] = new_px, 1, "ruler_calibrated"
             if "voucher_px_per_mm" in el_df.columns:
                 el_df.at[idx_c, "voucher_px_per_mm"] = new_px
             if "voucher_is_cal" in el_df.columns:
                 el_df.at[idx_c, "voucher_is_cal"] = 1
-            for px_col, mm_col, denom, dec, allow_zero in (
-                ("area_px", "area_mm2", new_px ** 2, 2, False),
-                ("blade_length_px", "blade_length_mm", new_px, 3, False),
-                ("petiole_length_px", "petiole_length_mm", new_px, 3, True),
-                ("petiole_width_px", "petiole_width_mm", new_px, 4, False),
-            ):
+            for px_col, mm_col, denom, dec, allow_z in (("area_px", "area_mm2", new_px ** 2, 2, False), ("blade_length_px", "blade_length_mm", new_px, 3, False), ("petiole_length_px", "petiole_length_mm", new_px, 3, True), ("petiole_width_px", "petiole_width_mm", new_px, 4, False)):
                 val = _num_at(idx_c, px_col)
-                if pd.notna(val) and (float(val) >= 0.0 if allow_zero else float(val) > 0.0):
+                if pd.notna(val) and (float(val) >= 0.0 if allow_z else float(val) > 0.0):
                     el_df.at[idx_c, mm_col] = round(float(val) / denom, dec)
             blpx, bwpx = _num_at(idx_c, "blade_length_px"), _num_at(idx_c, "blade_width_px")
             if (pd.isna(bwpx) or float(bwpx) <= 0.0) and pd.notna(blpx) and float(blpx) > 0.0 and "aspect_ratio" in el_df.columns:
                 ar_v = _num_at(idx_c, "aspect_ratio")
-                if pd.notna(ar_v) and float(ar_v) > 1e-6:
-                    bwpx = float(blpx) / float(ar_v)
+                bwpx = (float(blpx) / float(ar_v)) if (pd.notna(ar_v) and float(ar_v) > 1e-6) else bwpx
             if pd.notna(bwpx) and float(bwpx) > 0.0:
                 el_df.at[idx_c, "blade_width_mm"] = round(float(bwpx) / new_px, 3)
 
@@ -236,18 +264,23 @@ def run_ruler_calibration_backfill(el_df: pd.DataFrame, eff_data_dir: Path, n_wo
 
 def run_leaf_qc_evaluation(el_df: pd.DataFrame, eff_data_dir: Path, seg_partial: bool, n_workers: int) -> None:
     """Evaluate read-only leaf QC gates and Packera traits across `el_df` in parallel, preserving archival tag evictions."""
-    prev_archival = (
-        el_df["qc_flag_reason"].fillna("").astype(str).str.contains("NON_PLANT_ARCHIVAL_ARTIFACT", regex=False).to_numpy()
-        if "qc_flag_reason" in el_df.columns else np.zeros(len(el_df), dtype=bool)
-    )
+    prev_archival = el_df["qc_flag_reason"].fillna("").astype(str).str.contains("NON_PLANT_ARCHIVAL_ARTIFACT", regex=False).to_numpy() if "qc_flag_reason" in el_df.columns else np.zeros(len(el_df), dtype=bool)
     qc_worker, proc_pool = _resolve_hook("_eval_single_leaf_qc_worker", _eval_single_leaf_qc_worker), _resolve_hook("ProcessPoolExecutor", ProcessPoolExecutor)
-    avail_qc_cols = [c for c in _QC_INPUT_COLS if c in el_df.columns]
-    qc_tasks = [(rec, str(eff_data_dir), seg_partial) for rec in el_df[avail_qc_cols].to_dict(orient="records")]
-    if len(el_df) >= 64 and n_workers > 1:
+    recs_all = el_df[[c for c in _QC_INPUT_COLS if c in el_df.columns]].to_dict(orient="records")
+    if qc_worker is _eval_single_leaf_qc_worker and len(el_df) >= 64 and n_workers > 1:
+        by_cat: Dict[str, list] = {}
+        for pos_i, r_d in enumerate(recs_all):
+            by_cat.setdefault(str(r_d.get("catalogNumber") or ""), []).append((pos_i, r_d))
+        s_tasks, qc_results = [(c_k, rows_k, str(eff_data_dir), seg_partial) for c_k, rows_k in by_cat.items()], [{}] * len(recs_all)
         with proc_pool(max_workers=n_workers) as pool:
-            qc_results = list(pool.map(qc_worker, qc_tasks, chunksize=64))
+            for batch_out in pool.map(_eval_sheet_qc_batch_worker, s_tasks, chunksize=max(1, min(16, len(s_tasks) // (n_workers * 2) or 1))):
+                for pos_i, res_d in batch_out:
+                    qc_results[pos_i] = res_d
+    elif len(el_df) >= 64 and n_workers > 1:
+        with proc_pool(max_workers=n_workers) as pool:
+            qc_results = list(pool.map(qc_worker, [(rec, str(eff_data_dir), seg_partial) for rec in recs_all], chunksize=64))
     else:
-        qc_results = [qc_worker(t) for t in qc_tasks]
+        qc_results = [qc_worker((rec, str(eff_data_dir), seg_partial)) for rec in recs_all]
     for col in _QC_RESULT_COLS:
         el_df[col] = [r[col] for r in qc_results]
     el_df["_min_rms"] = [r["min_rms"] for r in qc_results]

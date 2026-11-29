@@ -33,14 +33,9 @@ if LM3_PACKAGE_ROOT.is_dir() and str(LM3_PACKAGE_ROOT) not in sys.path:
 _VENV_LM3_LIB = PROJECT_ROOT / ".venv_LM3" / "lib"
 
 from scripts.vision.step02_lm3_compat_ect_metrics import (
-    _fb_compute_ect,
-    _fb_compute_measurements,
-    _fb_ect_product_for,
-    _fb_measure_petiole,
-    _fb_render_leaf_products,
-    _fb_render_radial_ect_overlay,
-    _fb_tip_up_directions,
-    _fb_visual_log,
+    _fb_compute_ect, _fb_compute_measurements, _fb_ect_product_for,
+    _fb_measure_petiole, _fb_render_leaf_products, _fb_render_radial_ect_overlay,
+    _fb_tip_up_directions, _fb_visual_log, measure_lm3_white_peak_and_roughness,
 )
 from scripts.vision.step02_lm3_compat_geometry import (
     _FbOrientedLeaf,

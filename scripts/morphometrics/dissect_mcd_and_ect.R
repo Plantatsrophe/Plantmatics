@@ -58,6 +58,7 @@ screen_regime_stratified_mcd_outliers <- function(
   fit_pos = NULL,
   solidity_vec = NULL,
   is_dissected_vec = NULL,
+  zone_vec = NULL,
   k_mcd = 5L,
   p_cutoff = 0.001,
   seed = 42L,
@@ -87,11 +88,18 @@ screen_regime_stratified_mcd_outliers <- function(
     sol < 0.72
   }
 
-  # Partition into morphological regimes so entire-leaf dominance (>50%) never collapses dissected modes (Hubert & Debruyne 2010)
+  # Partition into morphological regimes (and basal vs cauline zones when sample size permits)
   regimes <- ifelse(!is_dis, "Entire", "Dissected")
   if (sum(is_dis & (sol < 0.50)) >= 60L && sum(is_dis & (sol >= 0.50)) >= 60L) {
     regimes[is_dis & (sol < 0.50)] <- "Deep_Pinnatifid"
     regimes[is_dis & (sol >= 0.50)] <- "Moderate_Lobed"
+  }
+  if (!is.null(zone_vec) && length(zone_vec) == n) {
+    zn_norm <- tolower(trimws(as.character(zone_vec)))
+    is_caul_z <- !is.na(zn_norm) & (zn_norm == "cauline")
+    if (sum(is_caul_z) >= 25L && sum(!is_caul_z) >= 25L) {
+      regimes <- paste0(ifelse(is_caul_z, "Cauline_", "Basal_"), regimes)
+    }
   }
 
   old_seed <- if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) {

@@ -180,6 +180,7 @@ def rescore_anatomical_leaf_zones(el_df: pd.DataFrame) -> List[Tuple[float, floa
                     "bilateral_dice": float(r_l["bilateral_dice"]) if pd.notna(r_l.get("bilateral_dice")) else np.nan,
                     "si_a": float(r_l["si_a"]) if pd.notna(r_l.get("si_a")) else np.nan,
                     "lm3_gates_pass": bool(int(r_l["lm3_gates_pass"]) != 0) if pd.notna(r_l.get("lm3_gates_pass")) else True,
+                    "efa_qc_pass": bool(int(r_l.get("efa_qc_pass") or 0) != 0),
                 })
             has_rosette_root = bool(has_ver_height or (not has_caps and n_prox_pet >= 1) or n_prox_pet >= 2)
             cap_y = min(y_top_est, cy_eval - 0.60 * p_height)
@@ -196,32 +197,33 @@ def rescore_anatomical_leaf_zones(el_df: pd.DataFrame) -> List[Tuple[float, floa
                     lz_new, zc_new = str(z_res[lid_i]["leaf_zone"]), float(z_res[lid_i]["leaf_zone_confidence"])
                     if int(r_l.get("is_calibrated_mm") or 0) == 1 and pd.notna(r_l.get("blade_length_mm")) and 0.0 < float(r_l["blade_length_mm"]) < 6.0:
                         lz_new, zc_new = "cauline", max(zc_new if lz_new == "cauline" else 0.85, 0.85)
+                        toks_m = [t for t in str(el_df.at[idx_l, "qc_flag_reason"]).split(";") if t and t != "PASS"]
+                        if "MICRO_BRACT_OR_FRAGMENT" not in toks_m:
+                            toks_m.append("MICRO_BRACT_OR_FRAGMENT")
+                        el_df.at[idx_l, "efa_qc_pass"], el_df.at[idx_l, "qc_flag_reason"] = 0, ";".join(toks_m)
                     el_df.at[idx_l, "leaf_zone"] = lz_new
                     el_df.at[idx_l, "leaf_zone_confidence"] = round(zc_new, 4)
                     el_df.at[idx_l, "dist_from_crown_norm"] = z_res[lid_i]["dist_from_crown_norm"]
 
-        # Within-rosette sibling aspect-ratio half-fold screen on basal leaves
+        # Whole-plant sibling aspect-ratio taco-fold screen across both basal and cauline zones
         grp_after = el_df.loc[grp.index]
-        bas_grp = grp_after[grp_after["leaf_zone"].astype(str).str.lower() == "basal"]
-        if len(bas_grp) >= 3:
-            clean_b = bas_grp[bas_grp["efa_qc_pass"] == 1]
-            ref_b = clean_b if len(clean_b) >= 2 else bas_grp
+        if len(grp_after) >= 3:
+            clean_ref = grp_after[(grp_after["efa_qc_pass"] == 1) & (grp_after["leaf_zone"].astype(str).str.lower() == "basal")]
+            if len(clean_ref) < 2:
+                clean_ref = grp_after[grp_after["efa_qc_pass"] == 1]
+            ref_b = clean_ref if len(clean_ref) >= 2 else grp_after
             med_ar, med_area = float(ref_b["aspect_ratio"].median()), float(ref_b["area_px"].median())
-            for idx_b, rb in bas_grp.iterrows():
+            for idx_b, rb in grp_after.iterrows():
                 ar_b = float(rb["aspect_ratio"]) if pd.notna(rb.get("aspect_ratio")) else med_ar
                 area_b = float(rb["area_px"]) if pd.notna(rb.get("area_px")) else med_area
-                rms_b = float(rb["_min_rms"])
-                bd_b = float(rb["bilateral_dice"]) if pd.notna(rb.get("bilateral_dice")) else 1.0
-                if (
-                    ar_b > 1.85 * max(med_ar, 0.5)
-                    and area_b < 0.65 * max(med_area, 1.0)
-                    and ((np.isfinite(rms_b) and rms_b < 0.028) or bd_b < 0.78)
-                ):
+                rms_b, bd_b = float(rb["_min_rms"]), (float(rb["bilateral_dice"]) if pd.notna(rb.get("bilateral_dice")) else 1.0)
+                lsd_b = float(rb["blade_cie_l_sd"]) if pd.notna(rb.get("blade_cie_l_sd")) else 0.0
+                arch_b = float(rb["archetype_score"]) if pd.notna(rb.get("archetype_score")) else 1.0
+                if ar_b > 1.85 * max(med_ar, 0.5) and area_b < 0.65 * max(med_area, 1.0) and ((np.isfinite(rms_b) and rms_b < 0.028) or bd_b < 0.78 or (lsd_b >= 4.8 and arch_b < 0.88)):
                     toks = [t for t in str(el_df.at[idx_b, "qc_flag_reason"]).split(";") if t and t != "PASS"]
                     if "LONGITUDINAL_MARGIN_CREASE" not in toks:
                         toks.append("LONGITUDINAL_MARGIN_CREASE")
-                    el_df.at[idx_b, "efa_qc_pass"] = 0
-                    el_df.at[idx_b, "qc_flag_reason"] = ";".join(toks)
+                    el_df.at[idx_b, "efa_qc_pass"], el_df.at[idx_b, "qc_flag_reason"] = 0, ";".join(toks)
     return crown_backfills
 
 

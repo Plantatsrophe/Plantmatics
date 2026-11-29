@@ -391,26 +391,28 @@ def _load_mask_or_contour_u8(row: pd.Series, out_dir: Path) -> Tuple[Optional[np
             bgr_full = cv2.imread(str(img_cand), cv2.IMREAD_COLOR)
             if bgr_full is not None:
                 H_f, W_f = bgr_full.shape[:2]
-                x1, y1 = max(0, min(W_f - 1, int(round(float(row["bbox_x1"]))))), max(0, min(H_f - 1, int(round(float(row["bbox_y1"])))))
-                x2, y2 = max(x1 + 1, min(W_f, int(round(float(row["bbox_x2"]))))), max(y1 + 1, min(H_f, int(round(float(row["bbox_y2"])))))
-                crop_rgb = cv2.cvtColor(bgr_full[y1:y2, x1:x2], cv2.COLOR_BGR2RGB)
-                if is_upright and rot_cw is not None:
-                    from leafmachine3.core.imaging import rotate_image
-                    crop_rgb = rotate_image(crop_rgb, rot_cw, bg=255, nearest=False)
-                mh, mw = mask_u8.shape[:2]
-                ch_r, cw_r = crop_rgb.shape[:2]
-                if (ch_r, cw_r) != (mh, mw):
-                    if is_upright and mh <= ch_r + 20 and mw <= cw_r + 20 and ch_r <= max(int(2.2 * mh), mh + 48) and cw_r <= max(int(2.2 * mw), mw + 48):
-                        aligned = np.full((mh, mw, 3), 255, dtype=np.uint8)
-                        sy0, sx0 = max(0, (ch_r - mh) // 2), max(0, (cw_r - mw) // 2)
-                        dy0, dx0 = max(0, (mh - ch_r) // 2), max(0, (mw - cw_r) // 2)
-                        cp_h, cp_w = min(ch_r - sy0, mh - dy0), min(cw_r - sx0, mw - dx0)
-                        if cp_h > 0 and cp_w > 0:
-                            aligned[dy0 : dy0 + cp_h, dx0 : dx0 + cp_w] = crop_rgb[sy0 : sy0 + cp_h, sx0 : sx0 + cp_w]
-                        crop_rgb = aligned
-                    else:
-                        crop_rgb = cv2.resize(crop_rgb, (mw, mh), interpolation=cv2.INTER_AREA)
-                rgb_patch = crop_rgb
+                ys_fg, xs_fg = np.where(mask_u8 > 0)
+                if ys_fg.size > 0:
+                    y0_m, y1_m, x0_m, x1_m = int(ys_fg.min()), int(ys_fg.max()) + 1, int(xs_fg.min()), int(xs_fg.max()) + 1
+                    fh, fw = y1_m - y0_m, x1_m - x0_m
+                    ws_f = min(1.0, 3200.0 / max(H_f, W_f, 1))
+                    bl_r = pd.to_numeric(row.get("blade_length_px"), errors="coerce")
+                    bl_e = float(bl_r) if (pd.notna(bl_r) and float(bl_r) > 1.0) else (fh / max(ws_f, 1e-3))
+                    s_m = ws_f if abs((fh / max(bl_e, 1.0)) - ws_f) < abs((fh / max(bl_e, 1.0)) - 1.0) else 1.0
+                    bx1_f, by1_f, bx2_f, by2_f = float(row["bbox_x1"]), float(row["bbox_y1"]), float(row["bbox_x2"]), float(row["bbox_y2"])
+                    cx_f, cy_f = 0.5 * (bx1_f + bx2_f), 0.5 * (by1_f + by2_f)
+                    rad_f = int(math.ceil(0.65 * math.hypot(max(bx2_f - bx1_f, fw / max(s_m, 1e-3)), max(by2_f - by1_f, fh / max(s_m, 1e-3))))) + 16
+                    wx1, wy1 = max(0, int(round(cx_f)) - rad_f), max(0, int(round(cy_f)) - rad_f)
+                    win_b = bgr_full[wy1 : min(H_f, int(round(cy_f)) + rad_f), wx1 : min(W_f, int(round(cx_f)) + rad_f)]
+                    if win_b.size > 0:
+                        ang_use = float(rot_cw) if (is_upright and rot_cw is not None) else 0.0
+                        M_f = cv2.getRotationMatrix2D((cx_f - wx1, cy_f - wy1), -ang_use, s_m)
+                        M_f[0, 2] += (fw * 0.5) - (cx_f - wx1)
+                        M_f[1, 2] += (fh * 0.5) - (cy_f - wy1)
+                        fg_rgb = cv2.cvtColor(cv2.warpAffine(win_b, M_f, (fw, fh), flags=cv2.INTER_LINEAR, borderValue=(255, 255, 255)), cv2.COLOR_BGR2RGB)
+                        aligned = np.full((*mask_u8.shape[:2], 3), 255, dtype=np.uint8)
+                        aligned[y0_m:y1_m, x0_m:x1_m] = fg_rgb
+                        rgb_patch = aligned
         except Exception:
             rgb_patch = None
 

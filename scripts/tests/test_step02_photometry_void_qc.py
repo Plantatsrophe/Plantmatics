@@ -196,6 +196,54 @@ class TestStep02PhotometryAndVoidQc(unittest.TestCase):
         )
         self.assertTrue(r_pinn["bilateral_lobe_symmetry"] and r_pinn["efa_qc_pass"])
 
+    def test_lm3_white_peak_paper_bleed_gates_override_micro_bracts_and_plate02a_eligibility(self) -> None:
+        import pandas as pd
+        from scripts.vision.lm3_compat import measure_lm3_white_peak_and_roughness
+        from scripts.vision.step02_fig_plate02a import _is_exemplar_eligible
+        from scripts.vision.step02_leaf_traits_utils import evaluate_leaf_damage_and_fold_qc
+
+        ovate = np.zeros((160, 120), dtype=np.uint8)
+        cv2.ellipse(ovate, (60, 80), (34, 62), 0, 0, 360, 255, -1)
+
+        # 1. Paper-bridged fold hallucination (left half brown leaf, right half bright white paper inside mask)
+        rng = np.random.default_rng(7)
+        rgb_bridged = np.zeros((160, 120, 3), dtype=np.uint8)
+        rgb_bridged[:, :62] = np.clip(np.array([105, 92, 58]) + rng.integers(-8, 9, size=(160, 62, 3)), 30, 160).astype(np.uint8)
+        rgb_bridged[:, 62:] = np.clip(np.array([238, 236, 232]) + rng.integers(-4, 5, size=(160, 58, 3)), 215, 252).astype(np.uint8)
+        wpr_bad = measure_lm3_white_peak_and_roughness(ovate, rgb_bridged)
+        self.assertLess(wpr_bad["used_frac"], 0.65)
+        qc_bridged = evaluate_leaf_damage_and_fold_qc(
+            ovate, solidity=0.94, bilateral_dice=0.94, si_a=0.02, lm3_gates_pass=True,
+            archetype_score=0.95, used_frac=wpr_bad["used_frac"], boundary_roughness=wpr_bad["boundary_roughness"],
+        )
+        self.assertFalse(qc_bridged["efa_qc_pass"])
+        self.assertIn("PAPER_OR_TAPE_MASK_BLEED", qc_bridged["qc_flag_reason"])
+
+        # 2. Jagged crumpled lm3_gates_pass=False leaf with shallow 12% bumps must NOT fake bilateral_lobe_symmetry
+        jagged = np.zeros((180, 140), dtype=np.uint8)
+        for y_r in range(25, 155):
+            frac = (y_r - 25.0) / 130.0
+            hw_l = int(round(24.0 + 4.0 * (np.sin(3.0 * np.pi * frac) ** 2)))
+            hw_r = int(round(22.0 + 3.5 * (np.cos(3.0 * np.pi * frac) ** 2)))
+            jagged[y_r, 70 - hw_l : 70 + hw_r] = 255
+        qc_jag = evaluate_leaf_damage_and_fold_qc(jagged, solidity=0.63, bilateral_dice=0.64, si_a=0.14, lm3_gates_pass=False)
+        self.assertFalse(qc_jag["bilateral_lobe_symmetry"])
+        self.assertFalse(qc_jag["efa_qc_pass"])
+
+        # 3. Calibrated < 6.0 mm micro-fragment and persisted curved midrib sinuosity
+        qc_micro = evaluate_leaf_damage_and_fold_qc(ovate, blade_length_mm=4.2, is_calibrated_mm=True)
+        self.assertFalse(qc_micro["efa_qc_pass"])
+        self.assertIn("MICRO_BRACT_OR_FRAGMENT", qc_micro["qc_flag_reason"])
+        qc_curv = evaluate_leaf_damage_and_fold_qc(ovate, lamina_curvature=1.31)
+        self.assertFalse(qc_curv["efa_qc_pass"])
+        self.assertIn("FOLDED_MIDVEIN_TRACE", qc_curv["qc_flag_reason"])
+
+        # 4. Plate 02A _is_exemplar_eligible rejects efa_qc_pass=False and non-PASS qc_flag_reason
+        row_fail = pd.Series({"cat_clean": "X1", "leaf_id": 1, "efa_qc_pass": False, "qc_flag_reason": "LEAF_PARTIAL_FRAGMENT", "lm3_gates_pass": True, "mask_path": ""})
+        row_pass = pd.Series({"cat_clean": "X2", "leaf_id": 1, "efa_qc_pass": True, "qc_flag_reason": "PASS", "lm3_gates_pass": True, "archetype_score": 0.91, "mask_path": ""})
+        self.assertFalse(_is_exemplar_eligible(row_fail, Path("."), set(), set(), set()))
+        self.assertTrue(_is_exemplar_eligible(row_pass, Path("."), set(), set(), set()))
+
 
 if __name__ == "__main__":
     unittest.main()

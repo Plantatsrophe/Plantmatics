@@ -442,9 +442,9 @@ run_fourier_extraction <- function(opts) {
 
   if (length(c_idx) >= 15L && !is.null(pca_fit)) {
     lpcs <- as.matrix(efa_df[c_idx, paste0("PC", seq_len(min(k_export, ncol(pca_fit$rotation)))), drop = FALSE])
-    fpl <- which(efa_df$authority_weight[c_idx] > 0 & (is.na(lz_l[c_idx]) | lz_l[c_idx] == "basal") & !efa_df$is_contour_outlier[c_idx])
+    fpl <- which(efa_df$authority_weight[c_idx] > 0 & !efa_df$is_contour_outlier[c_idx])
     kmcd <- max(2L, min(k_95, ncol(lpcs), max(2L, floor(nrow(lpcs) / 3L))))
-    mo <- screen_regime_stratified_mcd_outliers(lpcs, fit_pos = fpl, solidity_vec = efa_df$solidity[c_idx], is_dissected_vec = efa_df$is_dissected[c_idx], k_mcd = kmcd, p_cutoff = 0.001, seed = f_cfg$random_seed)
+    mo <- screen_regime_stratified_mcd_outliers(lpcs, fit_pos = fpl, solidity_vec = efa_df$solidity[c_idx], is_dissected_vec = efa_df$is_dissected[c_idx], zone_vec = lz_l[c_idx], k_mcd = kmcd, p_cutoff = 0.001, seed = f_cfg$random_seed)
     if ("is_type_specimen" %in% names(efa_df)) mo[as.logical(efa_df$is_type_specimen[c_idx])] <- FALSE
     new_f <- mo & !as.logical(efa_df$is_contour_outlier[c_idx])
     if (any(new_f) && sum(!mo) >= 5L) {

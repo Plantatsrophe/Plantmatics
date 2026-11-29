@@ -282,7 +282,7 @@ def _count_half_width_lobes(half_widths: np.ndarray, max_hw: float) -> int:
         return 0
     k_win = max(3, min(9, (int(half_widths.size // 12) * 2) + 1))
     sm = np.convolve(half_widths, np.ones(k_win, dtype=np.float64) / float(k_win), mode="same")
-    prom_min = max(1.8, 0.10 * float(max_hw))
+    prom_min = max(2.5, 0.24 * float(max_hw))
     peaks: List[int] = []
     for i in range(2, len(sm) - 2):
         if sm[i] >= sm[i - 1] and sm[i] >= sm[i + 1] and (sm[i] > sm[i - 2] or sm[i] > sm[i + 2]):
@@ -295,20 +295,17 @@ def _count_half_width_lobes(half_widths: np.ndarray, max_hw: float) -> int:
 
 
 def evaluate_leaf_damage_and_fold_qc(
-    oriented_mask_u8: Optional[np.ndarray],
-    solidity: float = 1.0,
-    bilateral_dice: float = 1.0,
-    si_a: float = 0.0,
-    lm3_gates_pass: bool = True,
-    n_lamina_components: int = 1,
-    detector_class_id: int = 0,
-    segment_partial_leaves: bool = False,
-    is_crop_clipped: bool = False,
-    hole_area_frac: float = 0.0,
-    enclosed_void_frac: float = 0.0,
+    oriented_mask_u8: Optional[np.ndarray], solidity: float = 1.0, bilateral_dice: float = 1.0,
+    si_a: float = 0.0, lm3_gates_pass: bool = True, n_lamina_components: int = 1,
+    detector_class_id: int = 0, segment_partial_leaves: bool = False, is_crop_clipped: bool = False,
+    hole_area_frac: float = 0.0, enclosed_void_frac: float = 0.0,
     oriented_points: Optional[Dict[str, Tuple[float, float]]] = None,
     keypoints_31: Optional[Dict[str, Tuple[float, float, float]]] = None,
-    is_geometric_fallback_pose: bool = False,
+    is_geometric_fallback_pose: bool = False, archetype_score: Optional[float] = None,
+    lamina_curvature: Optional[float] = None, sinuosity: Optional[float] = None,
+    used_frac: Optional[float] = None, boundary_roughness: Optional[float] = None,
+    blade_cie_l_sd: Optional[float] = None, blade_length_mm: Optional[float] = None,
+    is_calibrated_mm: bool = False,
 ) -> Dict[str, Any]:
     """Evaluate read-only morphological and anatomical EFA QC gates on an upright lamina mask."""
     reasons: List[str] = []
@@ -322,6 +319,10 @@ def evaluate_leaf_damage_and_fold_qc(
         reasons.append("CROP_BORDER_CLIPPED")
     if np.isfinite(hole_area_frac) and float(hole_area_frac) > 0.035:
         reasons.append("SEVERE_HERBIVORY_HOLES")
+    if bool(is_calibrated_mm) and blade_length_mm is not None and np.isfinite(blade_length_mm) and 0.0 < float(blade_length_mm) < 6.0:
+        reasons.append("MICRO_BRACT_OR_FRAGMENT")
+    if used_frac is not None and np.isfinite(used_frac) and float(used_frac) < 0.82:
+        reasons.append("PAPER_OR_TAPE_MASK_BLEED")
 
     if oriented_mask_u8 is not None and oriented_mask_u8.size > 0 and int(np.count_nonzero(oriented_mask_u8)) >= 32:
         fg = oriented_mask_u8 > 0
@@ -356,10 +357,10 @@ def evaluate_leaf_damage_and_fold_qc(
                         reasons.append("LONGITUDINAL_MARGIN_CREASE")
                     hw_l, hw_r = np.maximum(0.0, x_axis - lx_a), np.maximum(0.0, rx_a - x_axis)
                     ml, mr = (float(np.max(hw_l)) if hw_l.size else 0.0), (float(np.max(hw_r)) if hw_r.size else 0.0)
-                    bal = min(ml, mr) / max(ml, mr, 1e-6)
-                    if _count_half_width_lobes(hw_l, ml) >= 2 and _count_half_width_lobes(hw_r, mr) >= 2 and bal >= 0.58 and abs(float(si_a)) < 0.28 and float(bilateral_dice) >= 0.55:
+                    bal, nl_p, nr_p = min(ml, mr) / max(ml, mr, 1e-6), _count_half_width_lobes(hw_l, ml), _count_half_width_lobes(hw_r, mr)
+                    if nl_p >= 2 and nr_p >= 2 and min(nl_p, nr_p) >= 0.5 * max(nl_p, nr_p) and bal >= 0.65 and abs(float(si_a)) <= 0.24 and float(bilateral_dice) >= 0.58:
                         bilateral_lobe_sym = True
-                    elif int(n_lamina_components) > 1 and bal >= 0.55 and abs(float(si_a)) < 0.28:
+                    elif int(n_lamina_components) > 1 and bal >= 0.60 and abs(float(si_a)) <= 0.26:
                         bilateral_lobe_sym = True
 
             if keypoints_31 and isinstance(keypoints_31, dict):
@@ -390,9 +391,20 @@ def evaluate_leaf_damage_and_fold_qc(
                     if (float(oriented_points["lamina_tip"][1]) - float(y_min)) > 0.14 * blade_l and (float(bilateral_dice) < 0.84 or abs(float(si_a)) >= 0.14):
                         reasons.append("APICAL_TIP_FOLD")
 
+    if lamina_curvature is not None and np.isfinite(lamina_curvature) and ((1.22 < float(lamina_curvature) < 4.5) or float(lamina_curvature) > 45.0):
+        reasons.append("FOLDED_MIDVEIN_TRACE")
+    elif sinuosity is not None and np.isfinite(sinuosity) and float(sinuosity) > 1.22:
+        reasons.append("FOLDED_MIDVEIN_TRACE")
+    if archetype_score is not None and np.isfinite(archetype_score) and 0.0 < float(archetype_score) < 0.65 and int(n_lamina_components) == 1:
+        reasons.append("DEGRADED_OR_TATTERED_BLADE")
+    if boundary_roughness is not None and np.isfinite(boundary_roughness) and float(boundary_roughness) > 1.40 and not (bilateral_lobe_sym and float(bilateral_dice) >= 0.80 and (used_frac is None or float(used_frac) >= 0.92)):
+        reasons.append("DEGRADED_OR_TATTERED_BLADE")
+    if blade_cie_l_sd is not None and np.isfinite(blade_cie_l_sd) and float(blade_cie_l_sd) >= 6.0 and ((archetype_score is not None and np.isfinite(archetype_score) and float(archetype_score) < 0.84) or (np.isfinite(min_margin_rms_norm) and float(min_margin_rms_norm) < 0.026)):
+        reasons.append("LONGITUDINAL_MARGIN_CREASE")
+
     is_dissected = (float(solidity) < 0.72 and bilateral_lobe_sym) or (int(n_lamina_components) > 1 and bilateral_lobe_sym)
     min_bd = 0.58 if is_dissected else 0.70
-    max_sia = 0.28 if (float(solidity) < 0.72 or is_dissected) else 0.32
+    max_sia = 0.26 if (float(solidity) < 0.72 or is_dissected) else 0.30
     if float(bilateral_dice) < min_bd or abs(float(si_a)) >= max_sia or (not is_dissected and not bool(lm3_gates_pass)):
         reasons.append("UNILATERAL_ASYMMETRY_OR_TEAR" if (float(solidity) < 0.72 and not bilateral_lobe_sym) else "UNRESOLVED_CLUMP")
     if np.isfinite(enclosed_void_frac) and float(enclosed_void_frac) > 0.020:

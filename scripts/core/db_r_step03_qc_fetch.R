@@ -81,13 +81,13 @@ evaluate_step03_lm3_efa_qc <- function(df, allow_multi_component_ect = FALSE) {
     ifelse(!is.na(bls_vec), bls_vec, is.na(sia_abs) | (sia_abs < 0.28))) |
     (is_multi_cc & ifelse(!is.na(bls_vec), bls_vec, is.na(sia_abs) | (sia_abs < 0.28)))
 
+  bd <- if ("bilateral_dice" %in% names(df)) suppressWarnings(as.numeric(df$bilateral_dice)) else rep(NA_real_, n)
   if ("lm3_gates_pass" %in% names(df)) {
     raw_gp <- tolower(trimws(as.character(df$lm3_gates_pass)))
     gp_fail <- !is.na(raw_gp) & raw_gp %in% c("0", "0.0", "false", "f", "no")
     keep[!is_verified_diss & gp_fail] <- FALSE
   }
   if ("bilateral_dice" %in% names(df)) {
-    bd <- suppressWarnings(as.numeric(df$bilateral_dice))
     min_bd <- ifelse(is_verified_diss, 0.58, 0.70)
     keep[!is.na(bd) & is.finite(bd) & (bd < min_bd)] <- FALSE
   }

@@ -235,7 +235,8 @@ def _trace_pid_inward_rays(
     dists_att_crown = [float(math.hypot(pt_a[0] - c_pt[0], pt_a[1] - c_pt[1])) for pt_a in traced_att_pts]
     n_converging = sum(1 for c_flag in ray_converges_to_crown if c_flag)
     auric_scores = [compute_auriculate_clasping_score(pid_items[k][1], effective_pet_ratios[k]) for k in range(n_leaves_pid)]
-    pid_max_pet = max(effective_pet_ratios, default=0.0)
+    clean_pets = [effective_pet_ratios[k] for k in range(n_leaves_pid) if bool(pid_items[k][1].get("efa_qc_pass", True))]
+    pid_max_pet = max(clean_pets or effective_pet_ratios, default=0.0)
     xs_b = [float(g["p_base"][0]) for g in g_list]
     ys_b = [float(g["p_base"][1]) for g in g_list]
     cx_span = (max(xs_b) - min(xs_b)) if n_leaves_pid >= 2 else 0.0
@@ -279,6 +280,8 @@ def _score_single_leaf_zone(
         if (n_leaves_pid >= 2 and pid_max_pet >= 0.22)
         else 0.0
     )
+    if (flags["has_roots"] or flags["pid_has_explicit_crown"]) and dist_crown_px <= max(1.25 * r_hub, 85.0) and auric_i < 0.12:
+        rel_pet_def *= 0.30
     eta_ins = -0.35 + 2.35 * math.log1p(min(max(pet_ratio, 0.0), 3.5)) - 1.45 * rel_pet_def - 2.10 * auric_i
 
     if flags["is_detached_sterile_rosette"]:
