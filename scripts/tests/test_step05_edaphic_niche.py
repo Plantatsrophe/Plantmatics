@@ -191,7 +191,7 @@ class TestStep05EdaphicNiche(unittest.TestCase):
                             "D_joint", "I_joint", "Schoener_D", "Warren_D", "Warren_I",
                             "p_value_D", "p_value_I", "p_bg_D_joint", "Niche_Divergence_Axis", "Taxonomic_Inference")
               stopifnot(all(req_cols %in% names(sum_df)))
-              exp_active_n <- sum(df$determiner_tier %in% c("Tier_1_Gold", "Tier_2_Silver") & df$coordinateUncertaintyInMeters <= 10000)
+              exp_active_n <- sum(df$determiner_tier == "Tier_1_Gold" & df$coordinateUncertaintyInMeters <= 10000)
               stopifnot((sum_df$N1[1] + sum_df$N2[1]) == exp_active_n && sum_df$D_edaph[1] < sum_df$D_clim[1])
               cat("PARTITIONED_NICHE_OK\\n")
             }})

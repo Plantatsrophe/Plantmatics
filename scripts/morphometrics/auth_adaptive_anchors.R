@@ -102,6 +102,11 @@ select_adaptive_reference_anchors <- function(
   all_pruned_het_type <- unlist(lapply(tx_results, `[[`, "pruned_het_type"), use.names = FALSE)
   all_het_non_ss <- unlist(lapply(tx_results, `[[`, "het_non_ss"), use.names = FALSE)
   all_promo <- unlist(lapply(tx_results, `[[`, "promo"), use.names = FALSE)
+  all_silver_passive <- unlist(lapply(tx_results, `[[`, "silver_passive"), use.names = FALSE)
+  if (length(all_silver_passive) > 0L) {
+    is_gs[all_silver_passive] <- FALSE
+    is_silver[all_silver_passive] <- FALSE
+  }
   passive_het_type_mask <- rep(FALSE, n)
   if (length(all_pruned_het_type) > 0L || length(all_het_non_ss) > 0L) {
     het_all_dem <- unique(c(all_pruned_het_type, all_het_non_ss))

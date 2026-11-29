@@ -310,9 +310,11 @@ def apply_corpus_authority_tiers(
     if not has_determiner_cols and "determiner_tier" in out.columns:
         return out
 
-    has_locality_cols = any(
-        c in out.columns for c in ("_raw_locality", "locality", "verbatimLocality", "_raw_habitat", "habitat")
+    has_locality_cols = (
+        any(c in out.columns for c in ("_raw_locality", "locality", "verbatimLocality"))
+        and any(c in out.columns for c in ("_raw_habitat", "habitat"))
     )
+    has_date_id_cols = any(c in out.columns for c in ("_raw_date_identified", "dateIdentified"))
 
     new_tiers: List[str] = []
     new_types: List[str] = []
@@ -359,12 +361,19 @@ def apply_corpus_authority_tiers(
             tier_eval = "Tier_2_Silver"
         elif prev_tier in {"Tier_1_Gold", "Tier_2_Silver"} and ex_gold and std_sp == ex_gold and tier_eval == "Tier_3_Bronze":
             tier_eval = prev_tier
-        elif not has_locality_cols and prev_tier == "Tier_2_Silver" and tier_eval == "Tier_3_Bronze":
+        elif (
+            not has_locality_cols
+            and prev_tier == "Tier_2_Silver"
+            and tier_eval == "Tier_3_Bronze"
+            and not _is_missing_identified_by(id_raw)
+            and not _has_non_person_determination_token(id_raw)
+            and len(normalize_determiner_surnames(id_raw)) > 0
+        ):
             tier_eval = "Tier_2_Silver"
 
         # Demote undated (or batch-identical-dated) institutional batch transfers on historical sheets
         # collected by others (type_rank == 0) from Tier_1_Gold to Tier_2_Silver
-        if tier_eval == "Tier_1_Gold" and not (ex_gold and std_sp == ex_gold):
+        if has_date_id_cols and tier_eval == "Tier_1_Gold" and not (ex_gold and std_sp == ex_gold):
             t_rank, _ = classify_nomenclatural_type_rank(t_raw)
             if t_rank == 0:
                 inst_key = "" if (inst_raw is None or pd.isna(inst_raw)) else str(inst_raw).strip().upper()

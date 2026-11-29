@@ -32,6 +32,7 @@ CORE_PACKERA_GOLD_REGEXES: Tuple[re.Pattern, ...] = tuple(re.compile(p, re.IGNOR
     r"\b(?:l\.?\s*d\.?|dwayne)\s+estes\b|\bestes\s*,\s*(?:l\.?\s*d\.?|dwayne)\b",
     r"\b(?:w\.?\s*a\.?|william\s+a\.?)\s+weber\b|\bweber\s*,\s*(?:w\.?\s*a\.?|william)\b",
     r"\b(?:j\.?\s*g\.?|john\s+g\.?)\s+packer\b|\bpacker\s*,\s*(?:j\.?\s*g\.?|john)\b",
+    r"\b(?:j\.?\s*)?(?:brandon|b\.?)\s+fuller\b|\bfuller\s*,\s*(?:j\.?\s*)?(?:brandon|b\.?)(?:\b|(?=\s|$))",
 ))
 
 # Regional flora authorities and historical Senecioneae authors routed to Tier_2_Silver.

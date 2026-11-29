@@ -176,15 +176,21 @@ class TestStep04BronzeAndManovaAudit(unittest.TestCase):
             allom1 = pd.read_csv(rep_base / "allometry.csv")
             batch1 = pd.read_csv(rep_base / "batch_audit.csv")
 
-            # 1. Verify Empirical Bayes active/passive authority weights
+            # 1. Verify strict Gold-only active baseline (N_Gold = 6 >= 5 -> Silver & Bronze passive) + sympatric BF cols
             bronze_rows = flags1[flags1["determiner_tier"] == "Tier_3_Bronze"]
+            silver_all_rows = flags1[flags1["determiner_tier"] == "Tier_2_Silver"]
             active_rows = flags1[flags1["authority_weight"] > 0.0]
             gold_rows = active_rows[active_rows["determiner_tier"] == "Tier_1_Gold"]
             silver_rows = active_rows[active_rows["determiner_tier"] == "Tier_2_Silver"]
             self.assertTrue((bronze_rows["authority_weight"] == 0.0).all())
             self.assertTrue((bronze_rows["is_passive"] == True).all())
+            self.assertTrue((silver_all_rows["authority_weight"] == 0.0).all())
+            self.assertTrue((silver_all_rows["is_passive"] == True).all())
+            self.assertEqual(len(silver_rows), 0)
             self.assertAlmostEqual(float(active_rows["authority_weight"].mean()), 1.0, places=4)
-            self.assertGreater(float(gold_rows["authority_weight"].mean()), float(silver_rows["authority_weight"].mean()))
+            self.assertAlmostEqual(float(gold_rows["authority_weight"].mean()), 1.0, places=4)
+            for req_bf_col in ("cda_given_taxon_prob", "cda_sympatric_best_taxon", "cda_sympatric_posterior_prob", "cda_sympatric_bf_vs_given", "target_congener_gold_d2"):
+                self.assertIn(req_bf_col, flags1.columns)
 
             # 2. Verify institutional batch effect report R^2 < 0.05 and allometry ANOVA schema
             for resp_pc in ("PC1", "PC2"):

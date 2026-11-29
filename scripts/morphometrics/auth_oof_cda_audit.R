@@ -33,6 +33,60 @@ reconcile_step03_basal_otu_medians <- function(specimen_df, closed_leaf_df, all_
 # ==============================================================================
 # STEP 04 MODULAR OOF CDA & AUDIT HELPERS
 # ==============================================================================
+.balance_cda_class_weights <- function(y_a, eff_weight, g_levels, cap_ref_n = 10.0) {
+  w <- pmax(1e-6, as.numeric(eff_weight))
+  if (length(g_levels) < 2L || length(w) == 0L) return(w)
+  nk <- vapply(g_levels, function(gk) sum(y_a == gk), integer(1))
+  sk <- vapply(g_levels, function(gk) sum(w[y_a == gk]), numeric(1))
+  ok <- which(nk > 0L & sk > 0.0)
+  if (length(ok) < 2L || (max(sk[ok]) / max(min(sk[ok]), 1e-6)) <= 2.0) return(w)
+  cap_prop <- pmin(1.0, as.numeric(nk[ok]) / max(1.0, as.numeric(cap_ref_n)))
+  base_s <- sum(w) / max(sum(cap_prop), 1.0)
+  w_out <- w
+  for (idx_k in ok) {
+    mk <- which(y_a == g_levels[idx_k])
+    tgt_s <- base_s * pmin(1.0, as.numeric(nk[idx_k]) / max(1.0, as.numeric(cap_ref_n)))
+    w_out[mk] <- w[mk] * (tgt_s / sk[idx_k])
+  }
+  w_out
+}
+
+.build_step04_sympatric_matrix <- function(coords_df, active_idx, y_a, g_levels, buffer_km = 350.0) {
+  n_all <- if (!is.null(coords_df) && is.data.frame(coords_df)) nrow(coords_df) else 0L
+  G <- length(g_levels)
+  if (n_all == 0L || G < 2L) return(NULL)
+  st_raw <- if ("stateProvince" %in% names(coords_df)) toupper(trimws(ifelse(is.na(coords_df$stateProvince), "", as.character(coords_df$stateProvince)))) else rep("", n_all)
+  is_cent <- if ("is_centroid_or_inst_coord" %in% names(coords_df)) (!is.na(coords_df$is_centroid_or_inst_coord) & as.logical(coords_df$is_centroid_or_inst_coord)) else rep(FALSE, n_all)
+  lat_v <- if ("decimalLatitude" %in% names(coords_df)) suppressWarnings(as.numeric(coords_df$decimalLatitude)) else if ("latitude" %in% names(coords_df)) suppressWarnings(as.numeric(coords_df$latitude)) else rep(NA_real_, n_all)
+  lon_v <- if ("decimalLongitude" %in% names(coords_df)) suppressWarnings(as.numeric(coords_df$decimalLongitude)) else if ("longitude" %in% names(coords_df)) suppressWarnings(as.numeric(coords_df$longitude)) else rep(NA_real_, n_all)
+  lat_v[is_cent] <- NA_real_; lon_v[is_cent] <- NA_real_
+  has_any_geo <- any(nzchar(st_raw)) || any(is.finite(lat_v) & is.finite(lon_v))
+  if (!has_any_geo) return(NULL)
+  plaus <- matrix(TRUE, nrow = n_all, ncol = G, dimnames = list(NULL, g_levels))
+  r_rad <- pi / 180.0
+  for (k in seq_len(G)) {
+    ak <- active_idx[y_a == g_levels[k]]
+    st_k <- unique(st_raw[ak][nzchar(st_raw[ak])])
+    ll_k <- ak[is.finite(lat_v[ak]) & is.finite(lon_v[ak])]
+    if (length(st_k) == 0L && length(ll_k) == 0L) next
+    pk <- rep(FALSE, n_all)
+    no_obs_geo <- (!nzchar(st_raw)) & !(is.finite(lat_v) & is.finite(lon_v))
+    pk[no_obs_geo] <- TRUE
+    if (length(st_k) > 0L) pk[nzchar(st_raw) & (st_raw %in% st_k)] <- TRUE
+    rem_ll <- which(!pk & is.finite(lat_v) & is.finite(lon_v))
+    if (length(rem_ll) > 0L && length(ll_k) > 0L) {
+      la1 <- lat_v[rem_ll] * r_rad; lo1 <- lon_v[rem_ll] * r_rad
+      la2 <- lat_v[ll_k] * r_rad; lo2 <- lon_v[ll_k] * r_rad
+      a_m <- sin(outer(la1, la2, "-") / 2.0)^2 + outer(cos(la1), cos(la2), "*") * sin(outer(lo1, lo2, "-") / 2.0)^2
+      d_min <- apply(2.0 * 6371.0 * asin(sqrt(pmin(pmax(a_m, 0.0), 1.0))), 1L, min, na.rm = TRUE)
+      pk[rem_ll[is.finite(d_min) & (d_min <= buffer_km)]] <- TRUE
+    }
+    if (length(ll_k) == 0L && length(rem_ll) > 0L && !any(nzchar(st_raw[rem_ll]))) pk[rem_ll] <- TRUE
+    plaus[, k] <- pk
+  }
+  plaus
+}
+
 .compute_oof_cda_and_self_ellipsoid <- function(
   X_proj,
   active_idx,
@@ -46,7 +100,10 @@ reconcile_step03_basal_otu_medians <- function(specimen_df, closed_leaf_df, all_
   posterior_prob_all,
   coords_df = NULL,
   intraspecific_mode = FALSE,
-  deme_radius_km = 10.0
+  deme_radius_km = 10.0,
+  Z_all_full = NULL,
+  centroids_full = NULL,
+  post_probs = NULL
 ) {
   n_all <- nrow(X_proj)
   p <- max(1L, ncol(X_proj))
@@ -56,6 +113,12 @@ reconcile_step03_basal_otu_medians <- function(specimen_df, closed_leaf_df, all_
   oof_prob <- as.numeric(posterior_prob_all)
   cl_thr_vec <- rep(NA_real_, n_all)
   cl_map <- stats::setNames(rep(NA_real_, G), g_levels)
+  given_prob <- rep(NA_real_, n_all)
+  sym_best_tx <- rep(NA_character_, n_all)
+  sym_post_p <- rep(NA_real_, n_all)
+  sym_bf_vec <- rep(NA_real_, n_all)
+  sym_gold_d2 <- rep(NA_real_, n_all)
+  sym_can_d2 <- rep(NA_real_, n_all)
 
   S_inv <- tryCatch(
     solve(S_reg),
@@ -125,6 +188,7 @@ reconcile_step03_basal_otu_medians <- function(specimen_df, closed_leaf_df, all_
     }
     u_folds <- sort(unique(fold_vec))
     P_oof_act <- matrix(1.0 / G, nrow = N_a, ncol = G, dimnames = list(NULL, g_levels))
+    D2_oof_act <- matrix(NA_real_, nrow = N_a, ncol = G, dimnames = list(NULL, g_levels))
     priors <- rep(1.0 / G, G)
 
     for (fid in u_folds) {
@@ -133,7 +197,7 @@ reconcile_step03_basal_otu_medians <- function(specimen_df, closed_leaf_df, all_
       if (length(tr) < G) tr <- setdiff(seq_len(N_a), te[1L])
       X_tr <- X_a[tr, , drop = FALSE]
       y_tr <- y_fac[tr]
-      w_tr <- pmax(1e-6, as.numeric(w_a[tr]))
+      w_tr <- .balance_cda_class_weights(as.character(y_tr), pmax(1e-6, as.numeric(w_a[tr])), g_levels)
       mu_f <- matrix(0.0, nrow = G, ncol = p)
       W_f <- matrix(0.0, nrow = p, ncol = p)
       Xc_f <- matrix(0.0, nrow = nrow(X_tr), ncol = p)
@@ -160,6 +224,7 @@ reconcile_step03_basal_otu_medians <- function(specimen_df, closed_leaf_df, all_
         obs_a <- te[ti]
         diff_i <- sweep(mu_f, 2L, X_a[obs_a, ], "-")
         d2_i <- pmax(0.0, rowSums((diff_i %*% S_if) * diff_i))
+        D2_oof_act[obs_a, ] <- d2_i
         ll_i <- log(priors) - 0.5 * d2_i
         pp_i <- exp(ll_i - max(ll_i))
         P_oof_act[obs_a, ] <- pp_i / max(sum(pp_i), 1e-12)
@@ -190,6 +255,50 @@ reconcile_step03_basal_otu_medians <- function(specimen_df, closed_leaf_df, all_
     if (length(ok_pr) > 0L) {
       cl_thr_vec[ok_pr] <- cl_map[hit_pr[ok_pr]]
     }
+
+    # 3. Sympatric Gold-Baseline Bayes Factor & Target-Congener 95% Gold Ellipsoid Audit
+    plaus_mat <- .build_step04_sympatric_matrix(coords_df, active_idx, y_a, g_levels)
+    D2_full_all <- matrix(0.0, nrow = n_all, ncol = G, dimnames = list(NULL, g_levels))
+    D2_can_all <- matrix(0.0, nrow = n_all, ncol = G, dimnames = list(NULL, g_levels))
+    has_can <- !is.null(Z_all_full) && !is.null(centroids_full) && nrow(Z_all_full) == n_all && nrow(centroids_full) == G
+    for (k in seq_len(G)) {
+      dx_k <- sweep(X_proj, 2L, group_means[k, ], "-")
+      D2_full_all[, k] <- pmax(0.0, rowSums((dx_k %*% S_inv) * dx_k)) / (1.0 + 1.0 / max(1.0, neff_g[k]))
+      if (has_can) {
+        dz_k <- sweep(Z_all_full, 2L, centroids_full[k, ], "-")
+        D2_can_all[, k] <- pmax(0.0, rowSums(dz_k^2))
+      } else {
+        D2_can_all[, k] <- D2_full_all[, k]
+      }
+    }
+    for (i in seq_len(n_all)) {
+      gi <- grp_chr[i]
+      if (is.na(gi) || !(gi %in% g_levels)) next
+      ki <- match(gi, g_levels)
+      ap <- act_pos_map[i]
+      if (!is.na(ap)) {
+        given_prob[i] <- P_oof_act[ap, ki]
+        d2_vec <- D2_oof_act[ap, ]
+        if (any(!is.finite(d2_vec))) d2_vec <- D2_can_all[i, ]
+      } else {
+        given_prob[i] <- if (!is.null(post_probs) && nrow(post_probs) == n_all) post_probs[i, ki] else NA_real_
+        d2_vec <- D2_can_all[i, ]
+      }
+      oth <- setdiff(seq_len(G), ki)
+      if (!is.null(plaus_mat)) {
+        sym_oth <- oth[plaus_mat[i, oth]]
+        if (length(sym_oth) > 0L) oth <- sym_oth else oth <- integer(0)
+      }
+      if (length(oth) == 0L) next
+      best_o <- oth[order(d2_vec[oth], D2_full_all[i, oth])[1L]]
+      sym_best_tx[i] <- g_levels[best_o]
+      sym_gold_d2[i] <- round(if (!is.na(ap) && is.finite(D2_oof_act[ap, best_o])) D2_oof_act[ap, best_o] / (1.0 + 1.0 / max(1.0, neff_g[best_o])) else D2_full_all[i, best_o], 4)
+      sym_can_d2[i] <- round(d2_vec[best_o], 4)
+      log_bf <- 0.5 * (d2_vec[ki] - d2_vec[best_o])
+      bf_val <- exp(max(-12.0, min(9.21034, log_bf)))
+      sym_bf_vec[i] <- round(bf_val, 3)
+      sym_post_p[i] <- round(bf_val / (1.0 + bf_val), 4)
+    }
   }
 
   list(
@@ -197,7 +306,13 @@ reconcile_step03_basal_otu_medians <- function(specimen_df, closed_leaf_df, all_
     self_morph_df = self_df,
     oof_posterior_prob = round(oof_prob, 4),
     cl_target_threshold = cl_thr_vec,
-    cl_class_map = cl_map
+    cl_class_map = cl_map,
+    given_taxon_prob = round(given_prob, 4),
+    sympatric_best_taxon = sym_best_tx,
+    sympatric_posterior_prob = sym_post_p,
+    sympatric_bf_vs_given = sym_bf_vec,
+    target_congener_gold_d2 = sym_gold_d2,
+    target_congener_can_d2 = sym_can_d2
   )
 }
 
@@ -211,18 +326,28 @@ reconcile_step03_basal_otu_medians <- function(specimen_df, closed_leaf_df, all_
   is_typ <- (!is.na(ats) && ats == "Tier_0_Type_Anchor") || ("is_type_specimen" %in% names(df) && isTRUE(as.logical(df$is_type_specimen[i])))
   is_promo <- (!is.na(ats) && ats == "Tier_3_Bronze_Promoted") || (!is.null(cda_res$is_promoted_bronze) && isTRUE(as.logical(cda_res$is_promoted_bronze[i])))
 
-  # Self-tolerance ellipsoid protection (Zapata & Jimenez 2012): do not flag a specimen for interspecific
-  # morphological discordance when it sits inside its recorded taxon's 95% Mahalanobis tolerance region.
   is_morphotype_grp <- grepl("^Morphotype_K", raw_sp) || grepl("^Morphotype_K", pred_sp)
   self_d2_i <- if (!is.null(cda_res$self_morph_mahal_d2) && length(cda_res$self_morph_mahal_d2) >= i) cda_res$self_morph_mahal_d2[i] else NA_real_
   self_df_i <- if (!is.null(cda_res$self_morph_df) && length(cda_res$self_morph_df) >= i && !is.na(cda_res$self_morph_df[i])) as.integer(cda_res$self_morph_df[i]) else 3L
   in_self_95 <- !is_morphotype_grp && is.finite(self_d2_i) && (self_d2_i <= stats::qchisq(0.95, df = max(1L, self_df_i)))
   oof_p_i <- if (!is.null(cda_res$oof_posterior_prob) && length(cda_res$oof_posterior_prob) >= i && is.finite(cda_res$oof_posterior_prob[i])) cda_res$oof_posterior_prob[i] else post_p
   cl_thr_i <- if (!is.null(cda_res$cl_target_threshold) && length(cda_res$cl_target_threshold) >= i && is.finite(cda_res$cl_target_threshold[i])) cda_res$cl_target_threshold[i] else NA_real_
+  sym_sp_i <- if (!is.null(cda_res$sympatric_best_taxon) && length(cda_res$sympatric_best_taxon) >= i) as.character(cda_res$sympatric_best_taxon[i]) else NA_character_
+  sym_bf_i <- if (!is.null(cda_res$sympatric_bf_vs_given) && length(cda_res$sympatric_bf_vs_given) >= i) cda_res$sympatric_bf_vs_given[i] else NA_real_
+  sym_pp_i <- if (!is.null(cda_res$sympatric_posterior_prob) && length(cda_res$sympatric_posterior_prob) >= i) cda_res$sympatric_posterior_prob[i] else NA_real_
+  sym_d2_i <- if (!is.null(cda_res$target_congener_gold_d2) && length(cda_res$target_congener_gold_d2) >= i) cda_res$target_congener_gold_d2[i] else NA_real_
+  sym_cd2_i <- if (!is.null(cda_res$target_congener_can_d2) && length(cda_res$target_congener_can_d2) >= i) cda_res$target_congener_can_d2[i] else NA_real_
+  k_can_i <- max(1L, if (!is.null(cda_res$num_canonical_axes) && is.finite(cda_res$num_canonical_axes)) as.integer(cda_res$num_canonical_axes) else 3L)
+  in_sym_gold_95 <- !is_typ && !is_morphotype_grp && !is.na(sym_sp_i) && nzchar(sym_sp_i) && (sym_sp_i != raw_sp) &&
+    is.finite(sym_d2_i) && (sym_d2_i <= stats::qchisq(0.95, df = max(1L, self_df_i))) &&
+    (!is.finite(sym_cd2_i) || sym_cd2_i <= stats::qchisq(0.95, df = k_can_i))
+  bf_cut_i <- if (is_act || (!is.na(det_t) && det_t == "Tier_1_Gold")) 40.0 else if (!is.na(det_t) && det_t == "Tier_2_Silver") 25.0 else 15.0
+  pass_sym_bf <- in_sym_gold_95 && is.finite(sym_bf_i) && (sym_bf_i >= bf_cut_i) && is.finite(sym_pp_i) && (sym_pp_i >= 0.80)
 
   if (is_act) {
     act_lbl <- if (is_typ) "Type_Anchor" else if (is_promo) "Promoted_Bronze_Anchor" else if (!is.na(det_t) && det_t == "Tier_2_Silver") "Tier2_Silver_Anchor" else "Tier1_Gold_Anchor"
     disc_pref <- if (is_typ) "Type_Anchor" else if (is_promo) "Promoted_Bronze" else if (!is.na(det_t) && det_t == "Tier_2_Silver") "Tier_2_Silver" else "Tier_1_Gold"
+    if (pass_sym_bf && !in_self_95) return(list(flag = TRUE, triage = "HIGH", reason = sprintf("%s_Gold_BF_Discordance_to_%s", disc_pref, gsub(" ", "_", sym_sp_i))))
     if (raw_sp == pred_sp) return(list(flag = FALSE, triage = "CLEAN", reason = paste0("Verified_", act_lbl)))
     if (in_self_95) return(list(flag = FALSE, triage = "LOW", reason = paste0(disc_pref, "_Within_Self_Ellipsoid")))
     act_cut <- if (is.finite(cl_thr_i)) max(0.80, cl_thr_i) else 0.85
@@ -236,10 +361,13 @@ reconcile_step03_basal_otu_medians <- function(specimen_df, closed_leaf_df, all_
   } else {
     "Congruent_Bronze_Determination"
   }
-  if (raw_sp == pred_sp && post_p >= 0.75) return(list(flag = FALSE, triage = "CLEAN", reason = cong_lbl))
-  if (raw_sp != pred_sp && in_self_95) return(list(flag = FALSE, triage = "LOW", reason = "Within_Self_Ellipsoid_Overlap_Protected"))
+  if (raw_sp == pred_sp && post_p >= 0.75 && !pass_sym_bf) return(list(flag = FALSE, triage = "CLEAN", reason = cong_lbl))
   pas_cut <- if (is.finite(cl_thr_i)) max(0.65, min(0.78, cl_thr_i)) else 0.70
-  if (raw_sp != pred_sp && post_p >= pas_cut) return(list(flag = TRUE, triage = "HIGH", reason = sprintf("%s_Discordant_to_%s", gsub(" ", "_", raw_sp), gsub(" ", "_", pred_sp))))
+  if (raw_sp != pred_sp && !in_self_95 && post_p >= pas_cut) {
+    return(list(flag = TRUE, triage = "HIGH", reason = sprintf("%s_Discordant_to_%s", gsub(" ", "_", raw_sp), gsub(" ", "_", pred_sp))))
+  }
+  if (pass_sym_bf) return(list(flag = TRUE, triage = "HIGH", reason = sprintf("%s_Gold_BF_Discordant_to_%s", gsub(" ", "_", raw_sp), gsub(" ", "_", sym_sp_i))))
+  if (raw_sp != pred_sp && in_self_95) return(list(flag = FALSE, triage = "LOW", reason = "Within_Self_Ellipsoid_Overlap_Protected"))
   if (post_p < 0.60) return(list(flag = FALSE, triage = "MEDIUM", reason = "Morphological_Intermediate_Ambiguous"))
   if (raw_sp != pred_sp) return(list(flag = TRUE, triage = "MEDIUM", reason = "Candidate_Discordance_Moderate_Posterior"))
   list(flag = FALSE, triage = "LOW", reason = "Minor_Uncertainty")

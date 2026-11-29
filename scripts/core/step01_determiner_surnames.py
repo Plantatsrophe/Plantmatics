@@ -50,6 +50,13 @@ GENERIC_DETERMINER_TOKENS: Set[str] = {
     "digitizer",
     "illegible",
     "unrecorded",
+    "non précisé",
+    "non precise",
+    "indéterminé",
+    "indetermine",
+    "inconnu",
+    "sin determinar",
+    "no determinado",
 }
 
 _INVALID_INSTITUTION_CODES: Set[str] = {
@@ -72,6 +79,7 @@ def _fold_ascii(text: str) -> str:
 _MISSING_IDENTIFIED_BY_TOKENS: Set[str] = {
     "", "none", "nan", "null", "na", "n/a", "<na>",
     "unknown", "unassigned", "unspecified", "unrecorded", "not recorded", "not evident",
+    "non précisé", "non precise", "indéterminé", "indetermine", "inconnu", "sin determinar", "no determinado",
 }
 _NON_PERSON_DETERMINATION_TOKENS: Tuple[str, ...] = (
     "nomenclatural adjustment",

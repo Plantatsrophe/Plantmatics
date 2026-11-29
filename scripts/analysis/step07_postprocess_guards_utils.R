@@ -68,6 +68,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     conf_leaf_s <- is_basal_s & is_conf_s & ((!is.na(mv$orig_cda_pred_v[s_idx]) & mv$orig_cda_pred_v[s_idx] == cl_ctx$sp_clean_vec[s_idx]) | (!is.na(mv$is_typ_morph_dv[s_idx]) & mv$is_typ_morph_dv[s_idx]))
     is_mixed_r <- function(r, ref_r) {
       if (!cl_ctx$t1_pure_all[r] || !cl_ctx$t1_pure_all[ref_r]) return(FALSE)
+      if (!is.null(mv$ont_s_min_dv) && is.finite(mv$ont_s_min_dv[r]) && is.finite(mv$ont_s_min_dv[ref_r]) && (mv$ont_s_min_dv[r] > 0.50) && (mv$ont_s_min_dv[ref_r] <= 0.35)) return(FALSE)
       nbr <- if (!is.na(mv$bas_dv[r])) mv$bas_dv[r] else mv$orig_n_leaves_v[r]; nbref <- if (!is.na(mv$bas_dv[ref_r])) mv$bas_dv[ref_r] else mv$orig_n_leaves_v[ref_r]
       if (is.na(nbr) || nbr < 2L || is.na(nbref) || nbref < 2L || !mv$orig_has_obs_morph_v[r] || is.na(mv$orig_cda_pred_v[r]) || !nzchar(mv$orig_cda_pred_v[r])) return(FALSE)
       if (!is.na(mv$orig_cda_pred_v[ref_r]) && mv$orig_cda_pred_v[r] == mv$orig_cda_pred_v[ref_r]) return(FALSE)

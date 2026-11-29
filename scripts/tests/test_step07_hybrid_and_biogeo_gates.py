@@ -272,6 +272,60 @@ class TestStep07HybridAndBiogeoGates(unittest.TestCase):
         for cid in ("PORTAL_G1_EXS", "PORTAL_G3_BIOCLIM", "PORTAL_G3_UNGEOREF"):
             self.assertIn(cid, r["audit_cats"])
 
+    def test_gold_baseline_sympatric_bayes_factor_rescues_overlapping_and_allopatric_top1_misids(self) -> None:
+        r_script = """
+suppressPackageStartupMessages({ library(jsonlite); library(dplyr) })
+source("scripts/analysis/07_triage_dashboard_synthesis.R")
+args <- commandArgs(trailingOnly = TRUE)
+rows <- list()
+for (k in 1:6) rows[[length(rows) + 1L]] <- data.frame(
+  catalogNumber = sprintf("DUB_G_%d", k), plant_individual_id = 0L, species_standardized = "Packera dubia", species_raw = "Packera dubia",
+  determiner_tier = "Tier_1_Gold", stateProvince = "VA", county = "Montgomery", decimalLatitude = 37.18 + 0.01 * k, decimalLongitude = -80.42 + 0.01 * k,
+  PC1 = -2.2 + 0.08 * k, PC2 = 0.2 - 0.04 * k, can1 = -2.2 + 0.08 * k, can2 = 0.2 - 0.04 * k, selected_morph_features = "PC1;PC2",
+  cda_predicted_taxon = "Packera dubia", cda_posterior_prob = 0.92, self_morph_mahal_d2 = 1.4, self_morph_df = 2L,
+  is_typical_morphotype = TRUE, type_morph_mahal_d2 = 1.5, morph_tier_source = "Basal_Rosette", basal_leaf_count = 3L, stringsAsFactors = FALSE
+)
+for (k in 1:6) rows[[length(rows) + 1L]] <- data.frame(
+  catalogNumber = sprintf("ANO_G_%d", k), plant_individual_id = 0L, species_standardized = "Packera anonyma", species_raw = "Packera anonyma",
+  determiner_tier = "Tier_1_Gold", stateProvince = "VA", county = "Montgomery", decimalLatitude = 37.20 + 0.01 * k, decimalLongitude = -80.40 + 0.01 * k,
+  PC1 = 2.1 + 0.08 * k, PC2 = -0.2 + 0.04 * k, can1 = 2.1 + 0.08 * k, can2 = -0.2 + 0.04 * k, selected_morph_features = "PC1;PC2",
+  cda_predicted_taxon = "Packera anonyma", cda_posterior_prob = 0.92, self_morph_mahal_d2 = 1.4, self_morph_df = 2L,
+  is_typical_morphotype = TRUE, type_morph_mahal_d2 = 1.5, morph_tier_source = "Basal_Rosette", basal_leaf_count = 3L, stringsAsFactors = FALSE
+)
+for (k in 1:6) rows[[length(rows) + 1L]] <- data.frame(
+  catalogNumber = sprintf("SERP_G_%d", k), plant_individual_id = 0L, species_standardized = "Packera serpenticola", species_raw = "Packera serpenticola",
+  determiner_tier = "Tier_1_Gold", stateProvince = "NC", county = "Burke", decimalLatitude = 35.75 + 0.005 * k, decimalLongitude = -81.70 + 0.005 * k,
+  PC1 = 2.5 + 0.06 * k, PC2 = -0.3 + 0.03 * k, can1 = 2.5 + 0.06 * k, can2 = -0.3 + 0.03 * k, selected_morph_features = "PC1;PC2",
+  cda_predicted_taxon = "Packera serpenticola", cda_posterior_prob = 0.92, self_morph_mahal_d2 = 1.2, self_morph_df = 2L,
+  is_typical_morphotype = TRUE, type_morph_mahal_d2 = 1.3, morph_tier_source = "Basal_Rosette", basal_leaf_count = 3L, stringsAsFactors = FALSE
+)
+# Specimen labeled Packera dubia in VA sitting inside self_morph_mahal_d2 = 5.1 <= qchisq(0.95, 2) = 5.99,
+# with allopatric Top-1 Packera serpenticola and sympatric #2 Packera anonyma inside anonyma's 95% Gold ellipsoid!
+rows[[length(rows) + 1L]] <- data.frame(
+  catalogNumber = "MISID_VA_ALLOP_TOP1", plant_individual_id = 0L, species_standardized = "Packera dubia", species_raw = "Packera dubia",
+  determiner_tier = "Tier_3_Bronze", stateProvince = "VA", county = "Montgomery", decimalLatitude = 37.21, decimalLongitude = -80.41,
+  PC1 = 2.25, PC2 = -0.15, can1 = 2.25, can2 = -0.15, selected_morph_features = "PC1;PC2",
+  cda_predicted_taxon = "Packera serpenticola", cda_posterior_prob = 0.52,
+  cda_sympatric_best_taxon = "Packera anonyma", cda_sympatric_posterior_prob = 0.97, cda_sympatric_bf_vs_given = 34.0, target_congener_gold_d2 = 0.85,
+  self_morph_mahal_d2 = 5.10, self_morph_df = 2L, is_typical_morphotype = TRUE, type_morph_mahal_d2 = 5.10,
+  morph_tier_source = "Basal_Rosette", basal_leaf_count = 3L, stringsAsFactors = FALSE
+)
+df_in <- dplyr::bind_rows(rows)
+out <- apply_taxonomic_decision_matrix(df_in, intraspecific_mode = FALSE, opts = list(demo = TRUE))
+hit <- out[out$catalogNumber == "MISID_VA_ALLOP_TOP1", ]
+writeLines(jsonlite::toJSON(list(sub = hit$taxonomic_treatment_subtype[1L], rec = hit$recommended_determination[1L], rat = hit$synthesis_rationale[1L]), auto_unbox = TRUE), args[1L])
+"""
+        with tempfile.TemporaryDirectory(prefix="s07_gold_bf_") as td:
+            tmp = Path(td)
+            rp, oj = tmp / "bf_probe.R", tmp / "bf_out.json"
+            rp.write_text(r_script, encoding="utf-8")
+            proc = run_warm_r_cmd(["Rscript", str(rp), str(oj)], stage_key="step07", cwd=PROJECT_ROOT, skip_figures=True)
+            self.assertEqual(proc.returncode, 0, f"Gold BF probe failed:\n{proc.stdout}\n{proc.stderr}")
+            out_d = json.loads(oj.read_text(encoding="utf-8"))
+            self.assertEqual(out_d["sub"], "Misidentification_Reassign")
+            self.assertEqual(out_d["rec"], "Packera anonyma")
+            self.assertIn("Gold-Baseline Sympatric Bayes Factor", out_d["rat"])
+
 
 if __name__ == "__main__":
     unittest.main()

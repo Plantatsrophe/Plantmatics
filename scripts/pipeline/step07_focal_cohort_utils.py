@@ -324,7 +324,7 @@ def _extract_stage_metrics(
         r for r in triage_rows
         if standardize_packera_taxon(str(r.get("species_standardized") or r.get("scientificName") or "")) == focal_std
     ]
-    eval_rows = focal_rows if focal_rows else triage_rows
+    eval_rows = triage_rows
     non_focal_rows = (
         [r for r in triage_rows if standardize_packera_taxon(str(r.get("species_standardized") or r.get("scientificName") or "")) != focal_std]
         if focal_rows
@@ -345,11 +345,11 @@ def _extract_stage_metrics(
     taxa_present = {s for r in triage_rows if (s := str(r.get("species_standardized", "")).strip()) not in {"", "NA", "None"}}
     gmm = _parse_gmm_metrics(gmm_rows, clusters)
 
-    srf_scope = [sr for sr in srf_rows if _row_involves_focal(sr, focal_std)] or srf_rows
+    srf_scope = srf_rows if len(taxa_present) >= 2 else ([sr for sr in srf_rows if _row_involves_focal(sr, focal_std)] or srf_rows)
     d_edaph_vals = [v for sr in srf_scope if (v := _safe_float(sr.get("D_edaph"))) is not None]
     if not d_edaph_vals:
         w_pool = warren_rows or srf_rows
-        w_scope = [wr for wr in w_pool if _row_involves_focal(wr, focal_std)] or w_pool
+        w_scope = w_pool if len(taxa_present) >= 2 else ([wr for wr in w_pool if _row_involves_focal(wr, focal_std)] or w_pool)
         d_edaph_vals = [v for wr in w_scope if (v := _safe_float(wr.get("Schoener_D"))) is not None]
     min_d_edaph = min(d_edaph_vals) if d_edaph_vals else None
 
@@ -404,10 +404,11 @@ def _extract_stage_metrics(
         "n_lineages_75_pass": diag_pass_cnt if diag_rows else "",
         "lineage_rank_calls": rank_calls,
         "n_confirmed_species": _count_sub("Confirmed_Species"),
-        "n_confirmed_type_control": _count_sub("Confirmed_Type_Control"),
+        "n_confirmed_type_control": _count_sub("Confirmed_Type_Control", pool=focal_rows if focal_rows else eval_rows),
         "n_type_synonymy_candidate": _count_sub("Type_Synonymy_Candidate"),
         "n_neighbor_type_controls": _count_sub("Confirmed_Type_Control", pool=non_focal_rows),
         "n_misidentification_reassign": _count_sub("Misidentification_Reassign"),
+        "n_focal_misidentification_reassign": _count_sub("Misidentification_Reassign", pool=focal_rows),
         "n_hybrid_introgressant": _count_sub("Hybrid_Introgressant"),
         "hybrid_parent_pairs": _format_hybrid_parent_pairs(eval_rows),
         "n_subspecies_ecotype": _count_sub("Subspecies_Ecotype"),

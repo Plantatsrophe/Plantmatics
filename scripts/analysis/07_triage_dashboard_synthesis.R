@@ -145,7 +145,8 @@ apply_taxonomic_decision_matrix <- function(df, intraspecific_mode = FALSE, gmm_
   orig_has_obs_morph_v <- !is.na(cda_pred_init) & nzchar(trimws(cda_pred_init)) & is.finite(cda_prob_init)
   orig_n_leaves_v <- ifelse(!is.na(n_lvs_i), pmax(0L, n_lvs_i), ifelse(orig_has_obs_morph_v, 1L, 0L))
   has_observed_or_sheet_morph <- orig_has_obs_morph_v
-  prop_morph_cols <- intersect(c("cda_predicted_taxon", "cda_posterior_prob", "cda_oof_posterior_prob", "cl_target_threshold", "self_morph_mahal_d2", "self_morph_df",
+  prop_morph_cols <- intersect(c("cda_predicted_taxon", "cda_posterior_prob", "cda_oof_posterior_prob", "cda_given_taxon_prob", "cda_sympatric_best_taxon",
+    "cda_sympatric_posterior_prob", "cda_sympatric_bf_vs_given", "target_congener_gold_d2", "cl_target_threshold", "self_morph_mahal_d2", "self_morph_df",
     "cda_posterior_margin", "cda_runner_up_taxon", "cda_second_taxon", "cda_second_predicted_taxon", "cda_second_posterior_prob", "cda_mahal_d2", "type_morph_mahal_d2",
     "nearest_type_morph_taxon", "nearest_type_basionym", "nearest_type_basionym_d2", "type_morph_concordance", "is_typical_morphotype", "min_congener_mahal_d2",
     "min_congener_taxon", "open_set_novelty_p", "open_set_p_value", "open_set_df", "gmm_cluster", "gmm_uncertainty", "is_morph_outlier", "morphometric_outlier_flag", "misidentification_flag"), names(df))
@@ -352,6 +353,9 @@ apply_taxonomic_decision_matrix <- function(df, intraspecific_mode = FALSE, gmm_
     open_hyb_dv = open_hyb_dv, verb_conc_dv = .chr_col(df, "verbatim_taxon_concept", n, NA_character_),
     allo_bimod_dbic_dv = .num_col(df, "allochronic_bimodality_delta_bic", n),
     self_d2_dv = .num_col(df, "self_morph_mahal_d2", n), self_df_raw = .num_col(df, "self_morph_df", n), cda_oof_p_dv = .num_col(df, "cda_oof_posterior_prob", n),
+    cda_given_p_dv = .num_col(df, "cda_given_taxon_prob", n), cda_sym_tx_dv = .chr_col(df, "cda_sympatric_best_taxon", n, NA_character_),
+    cda_sym_p_dv = .num_col(df, "cda_sympatric_posterior_prob", n), cda_sym_bf_dv = .num_col(df, "cda_sympatric_bf_vs_given", n),
+    cong_gold_d2_dv = .num_col(df, "target_congener_gold_d2", n), ont_s_min_dv = .num_col(df, "ontogeny_s_min", n),
     cl_thr_dv = .num_col(df, "cl_target_threshold", n), exs_gold_tx_dv = exs_gold_tx_dv,
     usda_stat_dv = tolower(trimws(ifelse(is.na(.chr_col(df, "usda_county_status", n, "")), "", .chr_col(df, "usda_county_status", n, "")))),
     exs_conf_dv = if (is.logical(exs_conf_r)) (!is.na(exs_conf_r) & exs_conf_r) else (!is.na(suppressWarnings(as.integer(exs_conf_r))) & suppressWarnings(as.integer(exs_conf_r)) != 0L),

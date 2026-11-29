@@ -248,7 +248,8 @@ compute_spatial_rf_mems <- function(df, env_vars, n_trees = 500, intraspecific_m
   if ("is_heterotypic_type_audit" %in% names(df)) is_ht <- is_ht | (!is.na(df$is_heterotypic_type_audit) & as.logical(df$is_heterotypic_type_audit))
   if ("anchor_tier_source" %in% names(df)) is_ht <- is_ht | (!is.na(df$anchor_tier_source) & as.character(df$anchor_tier_source) == "Passive_Heterotypic_Type_Audit")
   is_tc <- t_inf$is_type_specimen & !is_qt & !is_ht
-  is_gs <- ((det_t %in% c("Tier_1_Gold", "Tier_2_Silver")) | is_prom | is_tc) & (!cl_n | is_tc) & !is_oh & !is_ht & !is_qt
+  tier_ok_s05 <- if (exists(".s05_gold_priority_tier_mask", mode = "function")) .s05_gold_priority_tier_mask(det_t, y, is_tc, is_prom, elig_c & (!cl_n | is_tc) & !is_oh & !is_ht & !is_qt) else ((det_t %in% c("Tier_1_Gold", "Tier_2_Silver")) | is_prom | is_tc)
+  is_gs <- tier_ok_s05 & (!cl_n | is_tc) & !is_oh & !is_ht & !is_qt
   if (exists(".is_step05_extralimital_non_type", mode = "function")) is_gs <- is_gs & !.is_step05_extralimital_non_type(df, y, is_gs & elig_c & !is.na(y), is_tc)
   elig_coord <- if (any(grepl("^(fine_|topo_|ilr_)", env_vars, ignore.case = TRUE)) && sum(is_gs & elig_c & elig_e & !is.na(y)) >= 6L) (elig_c & elig_e) else elig_c
   miss_g <- if (isTRUE(intraspecific_mode) && "is_missing_gmm_cluster" %in% names(df)) { m <- as.logical(df$is_missing_gmm_cluster); m[is.na(m)] <- FALSE; m } else rep(FALSE, n)

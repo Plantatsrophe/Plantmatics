@@ -303,14 +303,18 @@ def compile_complex_resolution_summary(
 
     clean_rows = stage_triage_map.get("Stage_3_Intraspecific_Clean", [])
     s2_eval_rows = stage_triage_map.get("Stage_2_Complex_Triage", [])
+    s2_focal_rows = [
+        r for r in s2_eval_rows
+        if standardize_packera_taxon(str(r.get("species_standardized") or r.get("scientificName") or "")) == focal_std
+    ] or s2_eval_rows
     misid_calls = {"Misidentification_Reassign", "Misidentification_Severe"}
     s2_misid_keys = {
         _row_otu_key(r)
-        for r in s2_eval_rows
+        for r in s2_focal_rows
         if str(r.get("taxonomic_treatment_subtype", "")).strip() in misid_calls
         or str(r.get("taxonomic_status_call", "")).strip() in misid_calls
     }
-    s2_all_keys = {_row_otu_key(r) for r in s2_eval_rows}
+    s2_all_keys = {_row_otu_key(r) for r in s2_focal_rows}
     s2_misid_sheets = {c for c, _ in s2_misid_keys if c}
     s3_all_keys = {_row_otu_key(r) for r in clean_rows}
     s3_sheets = {c for c, _ in s3_all_keys if c}

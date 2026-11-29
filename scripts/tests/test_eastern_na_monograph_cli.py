@@ -260,6 +260,8 @@ class TestEasternNAMonographCLI(unittest.TestCase):
             self.assertTrue(csv_four.is_file() and csv_cmp.is_file() and csv_four.read_text(encoding="utf-8") == csv_cmp.read_text(encoding="utf-8"))
             rows = {r["stage"]: r for r in csv.DictReader(csv_cmp.open("r", encoding="utf-8", newline=""))}
             self.assertEqual((rows["Stage_2_Complex_Triage"]["n_total_otus"], rows["Stage_2_Complex_Triage"]["n_confirmed_type_control"], rows["Stage_2_Complex_Triage"]["n_neighbor_type_controls"]), ("4", "0", "1"))
+            self.assertEqual(rows["Stage_2_Complex_Triage"]["n_confirmed_species"], "2")
+            self.assertEqual(rows["Stage_2_Complex_Triage"]["n_misidentification_reassign"], "1")
             self.assertEqual((rows["Stage_2_Complex_Triage"]["n_purged_before_stage3_otus"], rows["Stage_2_Complex_Triage"]["n_purged_before_stage3_sheets"]), ("1", "1"))
             self.assertEqual((rows["Stage_3_Intraspecific_Clean"]["gmm_raw_k"], rows["Stage_3_Intraspecific_Clean"]["gmm_optimal_k"], rows["Stage_3_Intraspecific_Clean"]["two_delta_bic_at_optimal_k"], rows["Stage_3_Intraspecific_Clean"]["delta_icl_vs_null"], rows["Stage_3_Intraspecific_Clean"]["boot_lrt_p_k1_vs_k2"]), ("4", "1", "0.00", "12.50", "0.4500"))
             md_txt = md_path.read_text(encoding="utf-8")

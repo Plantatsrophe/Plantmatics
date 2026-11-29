@@ -43,7 +43,8 @@ compute_empirical_bayes_authority_weights <- function(
     is_promoted[is.na(is_promoted)] <- FALSE
   }
 
-  act_mask <- if (!is.null(active_mask) && length(active_mask) == n) {
+  has_explicit_active <- !is.null(active_mask) && length(active_mask) == n
+  act_mask <- if (has_explicit_active) {
     m <- as.logical(active_mask)
     m[is.na(m)] <- FALSE
     m
@@ -66,6 +67,13 @@ compute_empirical_bayes_authority_weights <- function(
   }
   is_open_hyb_non_type_ds <- .identify_open_or_hybrid_concept_mask(df) & !is_type_mask
   act_mask[extralimital_ds | is_open_hyb_non_type_ds] <- FALSE
+  if (!has_explicit_active && mode == "active_passive") {
+    gold_eb <- act_mask & (is_type_mask | (det_tier == "Tier_1_Gold"))
+    for (tx_g in unique(taxa_vec[act_mask & !is.na(taxa_vec) & nzchar(taxa_vec)])) {
+      m_tx <- !is.na(taxa_vec) & (taxa_vec == tx_g)
+      if (sum(gold_eb & m_tx) >= 5L) act_mask[m_tx & !gold_eb] <- FALSE
+    }
+  }
 
   if (mode == "active_passive" && !any(act_mask)) {
     return(rep(0.0, n))

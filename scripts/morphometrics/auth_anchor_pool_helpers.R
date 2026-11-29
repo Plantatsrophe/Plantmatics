@@ -102,7 +102,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
             pos_m_gold_strict <- pos_m[gs_gold_local[pos_m] & !extreme_type_local[pos_m] & !gs_het_local[pos_m] & !gs_het_type_local[pos_m]]
             pos_m_gold <- if (length(pos_m_gold_strict) >= 3L) pos_m_gold_strict else pos_m[gs_gold_local[pos_m] & !extreme_type_local[pos_m]]
             has_gold_med_m <- length(pos_m_gold) >= 3L
-            use_gold_m <- length(pos_m_gold) >= max(5L, p_eff + 3L)
+            use_gold_m <- length(pos_m_gold) >= min_anc
             pos_m_fit <- if (use_gold_m) pos_m_gold else pos_m[!extreme_type_local[pos_m]]
             if (length(pos_m_fit) < 3L) pos_m_fit <- pos_m
             Xm_fit <- X_gs[pos_m_fit, , drop = FALSE]
@@ -154,7 +154,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
           gold_core_strict <- which(gs_gold_local & !extreme_type_local & !gs_het_local & !gs_het_type_local)
           gold_core_pos <- if (length(gold_core_strict) >= 3L) gold_core_strict else which(gs_gold_local & !extreme_type_local)
           has_gold_medoid <- length(gold_core_pos) >= 3L
-          use_gold_core <- length(gold_core_pos) >= max(5L, p_eff + 3L)
+          use_gold_core <- length(gold_core_pos) >= min_anc
           X_gs_fit <- if (use_gold_core) {
             X_gs[gold_core_pos, , drop = FALSE]
           } else if (any(extreme_type_local) && sum(!extreme_type_local) >= 5L) {
@@ -221,9 +221,11 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     }
   }
 
-  # Step 2: Adaptive Anchor Promotion for Gold/Silver-poor taxa (proportional eff_min_anc cap)
-  n_gs <- length(idx_gs_clean)
+  # Step 2: Strict Gold-Only Baseline Gate (N_Gold_clean >= min_anc -> Silver passive) & Fallback Promotion
   n_gold_clean <- sum(is_gold[idx_gs_clean])
+  silver_passive_out <- if (n_gold_clean >= min_anc) idx_gs_clean[is_silver[idx_gs_clean]] else integer(0)
+  if (length(silver_passive_out) > 0L) idx_gs_clean <- setdiff(idx_gs_clean, silver_passive_out)
+  n_gs <- length(idx_gs_clean)
   n_tx_pool <- sum(anchor_pool & (taxa_vec == tx))
   eff_min_anc <- if (n_gs == 0L) {
     min(min_anc, n_tx_pool)
@@ -297,5 +299,5 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     }
   }
   het_non_ss_out <- if (any(gs_het_type_local) && sum((gs_gold_local & !gs_het_local & !gs_het_type_local) | gs_homo_type_local) >= 3L) idx_gs[gs_het_type_local] else integer(0)
-  list(pruned = pruned_out, pruned_het_type = pruned_het_type_out, het_non_ss = het_non_ss_out, promo = promo_out)
+  list(pruned = pruned_out, pruned_het_type = pruned_het_type_out, het_non_ss = het_non_ss_out, promo = promo_out, silver_passive = silver_passive_out)
 }

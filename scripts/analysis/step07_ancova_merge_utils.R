@@ -225,6 +225,16 @@ build_triage_queue <- function(opts) {
         if (length(c(ex_num, ex_chr)) > 0L) vouchers <- safe_left_join_and_coalesce(vouchers, mm_ex[, ex_keep, drop = FALSE], numeric_coalesce_cols = ex_num, chr_coalesce_cols = ex_chr, append_missing = TRUE)
       }
     }
+    if (!is.null(opts$morphometrics) && nzchar(opts$morphometrics) && file.exists(opts$morphometrics)) {
+      mo_ex <- tryCatch(readr::read_csv(opts$morphometrics, show_col_types = FALSE), error = function(e) NULL)
+      if (is.data.frame(mo_ex) && "catalogNumber" %in% names(mo_ex)) {
+        mo_ex$catalogNumber <- as.character(mo_ex$catalogNumber)
+        mo_num_ex <- intersect(c("cda_given_taxon_prob", "cda_sympatric_posterior_prob", "cda_sympatric_bf_vs_given", "target_congener_gold_d2", "ontogeny_s_min"), names(mo_ex))
+        mo_chr_ex <- intersect(c("cda_sympatric_best_taxon"), names(mo_ex))
+        mo_keep <- unique(c("catalogNumber", intersect("plant_individual_id", names(mo_ex)), mo_num_ex, mo_chr_ex))
+        if (length(c(mo_num_ex, mo_chr_ex)) > 0L) vouchers <- safe_left_join_and_coalesce(vouchers, mo_ex[, mo_keep, drop = FALSE], numeric_coalesce_cols = mo_num_ex, chr_coalesce_cols = mo_chr_ex, append_missing = FALSE)
+      }
+    }
     message(sprintf("Hydrated %d specimen rows from SQLite v_integrative_triage_master.", nrow(vouchers)))
   } else {
     mm_numeric_coalesce <- c(

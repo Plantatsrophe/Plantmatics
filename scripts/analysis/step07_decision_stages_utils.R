@@ -85,7 +85,11 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     bas_m_ok_i <- is_het_bas_m_i && (!is.finite(mv$bas_d2_dv[i]) || mv$bas_d2_dv[i] <= mv$type_morph_chisq95) && (!is.finite(tm_d2_i) || is.finite(mv$bas_d2_dv[i]) || tm_d2_i <= mv$type_morph_chisq95)
     bas_i <- if (bas_m_ok_i && is_het_bas_n_i && tolower(bas_m_i) == tolower(bas_n_i)) bas_m_i else if (bas_m_ok_i) bas_m_i else if (is_het_bas_n_i) bas_n_i else if (is_het_bas_m_i) bas_m_i else NA_character_
     is_heterotypic_bas_match_i <- is_het_bas_m_i || is_het_bas_n_i
-    is_sensu_stricto_locked_i <- typ_m_i && in_type_edaphic_env_i && !is_disj_pass_i && !is_heterotypic_bas_match_i && !is_extralimital_st && !is_exs_conflict_i && !isTRUE(mv$open_hyb_dv[i])
+    sym_tx_i <- if (!is.null(cl_ctx$sym_best_tx) && !is.na(cl_ctx$sym_best_tx[i]) && nzchar(cl_ctx$sym_best_tx[i])) cl_ctx$sym_best_tx[i] else NA_character_
+    sym_bf_i <- if (!is.null(cl_ctx$sym_bf_vec)) cl_ctx$sym_bf_vec[i] else NA_real_; sym_pp_i <- if (!is.null(cl_ctx$sym_pair_p)) cl_ctx$sym_pair_p[i] else NA_real_
+    sym_d2_i <- if (!is.null(cl_ctx$sym_gold_d2)) cl_ctx$sym_gold_d2[i] else NA_real_; sym_in_95_i <- !is.null(cl_ctx$sym_in_gold_95) && isTRUE(cl_ctx$sym_in_gold_95[i])
+    has_sym_bf_signal_i <- !is_intra && sym_in_95_i && is.finite(sym_bf_i) && (sym_bf_i >= 7.5)
+    is_sensu_stricto_locked_i <- typ_m_i && in_type_edaphic_env_i && !is_disj_pass_i && !is_heterotypic_bas_match_i && !is_extralimital_st && !is_exs_conflict_i && !isTRUE(mv$open_hyb_dv[i]) && !has_sym_bf_signal_i
 
     cl_key_i <- paste(given_sp, g_cl, sep = "||")
     cryptic_non_clinal_pass[i] <- if (g_cl > 1L && (cl_key_i %in% names(cl_ctx$cryptic_non_clinal_map))) isTRUE(cl_ctx$cryptic_non_clinal_map[[cl_key_i]]) else FALSE
@@ -160,7 +164,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       (min_cong_tx_i != given_sp) && (min_cong_d2_i <= osr_d2_ceil) && osr_self_outlier && osr_strictly_closer && osr_cda_support && osr_geo_ok &&
       (!isTRUE(typ_m_i) || (is.finite(tm_d2_i) && tm_d2_i > tm_chisq95_i))
 
-    morph_concordant_self <- (morph_is_taxon && morph_sp == given_sp && is.finite(cda_prob) && cda_prob >= 0.65) || (isTRUE(typ_m_i) && is.finite(tm_d2_i) && tm_d2_i <= tm_chisq95_i)
+    morph_concordant_self <- !has_sym_bf_signal_i && ((morph_is_taxon && morph_sp == given_sp && is.finite(cda_prob) && cda_prob >= 0.65) || (isTRUE(typ_m_i) && is.finite(tm_d2_i) && tm_d2_i <= tm_chisq95_i))
     vote_morph <- if (morph_concordant_self) given_sp else if (morph_is_taxon && morph_sp != given_sp && is.finite(eff_cda_prob) && eff_cda_prob >= 0.55) morph_sp else if (!is.na(nt_m_i) && nzchar(nt_m_i) && is.finite(tm_d2_i) && tm_d2_i > tm_chisq95_i) nt_m_i else if (morph_is_taxon && is.finite(eff_cda_prob) && eff_cda_prob >= 0.55) morph_sp else NA_character_
     rf_cand_sp <- if (rf_is_taxon && rf_sp != given_sp) rf_sp else if (edaph_is_taxon && edaph_sp != given_sp) edaph_sp else if (edaph_is_taxon) edaph_sp else if (rf_is_taxon) rf_sp else NA_character_
     rf_vote <- if (has_obs_edaph_i && !is.na(rf_cand_sp) && ((is.finite(rf_prob) && rf_prob >= 0.55) || (!is.finite(rf_prob) && ((is.finite(d_edaph) && d_edaph < 0.30) || (is.finite(edaph_z_i) && edaph_z_i > 2.0))))) rf_cand_sp else NA_character_
@@ -192,8 +196,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     geno_gdi_oversplit_i <- mv$geno_gdi_oversplit_v[i]; geno_gdi_cryptic_support_i <- mv$geno_gdi_cryptic_support_v[i]
     geno_strong_i <- geno_is_taxon && !mv$geno_adm_dv[i] && !mv$geno_qry_dv[i] && is.finite(geno_prob_i) && (geno_prob_i >= 0.85) && (geno_marg_i >= 0.40)
 
+    morph_plaus_i <- !is.null(morph_sp) && morph_is_taxon && (morph_sp != given_sp) && isTRUE(.eval_taxon_geo_plausibility_ctx(i, morph_sp, bg_ctx, is_intra)$plausible)
     cand_alt_sp <- if (geno_unilat_tier_ok && geno_strong_i && (geno_sp_i != given_sp) && (geno_g1_direct || !morph_edaph_alt_agree || (!is.null(morph_sp) && morph_sp == geno_sp_i))) geno_sp_i
-      else if (!is.null(morph_sp) && morph_is_taxon && morph_sp != given_sp) morph_sp else if (!is.null(type_control_target_sp)) type_control_target_sp
+      else if (has_sym_bf_signal_i && !morph_plaus_i && !is.na(sym_tx_i)) sym_tx_i
+      else if (!is.null(morph_sp) && morph_is_taxon && morph_sp != given_sp) morph_sp else if (has_sym_bf_signal_i && !is.na(sym_tx_i)) sym_tx_i else if (!is.null(type_control_target_sp)) type_control_target_sp
       else if (!is.na(min_cong_tx_i) && min_cong_tx_i != given_sp) min_cong_tx_i else if (geno_unilat_tier_ok && geno_strong_i && (geno_sp_i != given_sp)) geno_sp_i else NA_character_
     geno_supports_given <- geno_is_taxon && (geno_sp_i == given_sp) && !mv$geno_adm_dv[i] && !mv$geno_qry_dv[i] && is.finite(geno_prob_i) && (geno_prob_i >= 0.65)
     geno_supports_alt <- geno_is_taxon && !is.na(cand_alt_sp) && (geno_sp_i == cand_alt_sp) && !mv$geno_adm_dv[i] && is.finite(geno_prob_i) && (geno_prob_i >= 0.70)
@@ -262,11 +268,17 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     is_crypt <- raw_is_crypt_pre_gdi && !geno_gdi_oversplit_i && !tier0_abstain_i; cryptic_oversplit_blocked_i <- raw_is_crypt_pre_gdi && geno_gdi_oversplit_i
 
     edaph_contradicts_morph <- has_obs_edaph_i && is_single_ramet_sheet && edaph_is_taxon && (edaph_sp == given_sp) && (rf_sp == given_sp) &&
-      ((is.finite(rf_prob) && rf_prob >= 0.80) || (!is.finite(rf_prob) && is.finite(d_edaph) && d_edaph >= 0.70)) && (is.na(eff_cda_prob) || eff_cda_prob < 0.88) &&
+      ((is.finite(rf_prob) && rf_prob >= 0.80) || (!is.finite(rf_prob) && is.finite(d_edaph) && d_edaph >= 0.70)) && (is.na(eff_cda_prob) || eff_cda_prob < 0.88) && (!is.finite(sym_bf_i) || sym_bf_i < 25.0) &&
       (!is.finite(d_edaph) || d_edaph >= 0.65) && !sec_organ_supports_alt && !exs_supports_alt
+    gold_bf_reassign <- !is_intra && !is_type_specimen_i && sym_in_95_i && !exs_supports_given && !geno_supports_given && !osr_gold_eco_lock && (
+      if (det_t == "Tier_1_Gold") (outside_self_morph_95 && !vestiture_supports_given && is.finite(sym_bf_i) && sym_bf_i >= 40.0 && any_non_outline_supports_alt && !eco_supports_given)
+      else if (det_t == "Tier_2_Silver") ((is_tier1_pure_i && is.finite(sym_bf_i) && sym_bf_i >= 25.0 && is.finite(sym_pp_i) && sym_pp_i >= 0.85 && !edaph_contradicts_morph && !eco_supports_given) || (is.finite(sym_bf_i) && sym_bf_i >= 12.0 && is.finite(sym_pp_i) && sym_pp_i >= 0.75 && any_non_outline_supports_alt))
+      else ((is_tier1_pure_i && is.finite(sym_bf_i) && sym_bf_i >= 15.0 && is.finite(sym_pp_i) && sym_pp_i >= 0.80 && !edaph_contradicts_morph) || (is.finite(sym_bf_i) && sym_bf_i >= 7.5 && is.finite(sym_pp_i) && sym_pp_i >= 0.65 && any_non_outline_supports_alt))
+    )
+    if (gold_bf_reassign) is_taphonomic_plasticity <- FALSE
     tier_authority_gate_ok <- if (det_t == "Tier_1_Gold") outside_self_morph_95 && !exs_supports_given && !vestiture_supports_given && any_non_outline_supports_alt
-      else if (det_t == "Tier_2_Silver") outside_self_morph_95 && !exs_supports_given && !vestiture_supports_given && (if (!is_single_ramet_sheet) (any_non_outline_supports_alt || (is.finite(eff_cda_prob) && eff_cda_prob >= 0.88)) else if (any_non_outline_supports_given) any_non_outline_supports_alt else (any_non_outline_supports_alt || (is.finite(eff_cda_prob) && eff_cda_prob >= 0.85)))
-      else outside_self_morph_95 && !exs_supports_given && (!vestiture_supports_given || (eco_supports_alt && pheno_supports_alt))
+      else if (det_t == "Tier_2_Silver") (outside_self_morph_95 || gold_bf_reassign) && !exs_supports_given && (if (!is_single_ramet_sheet) (any_non_outline_supports_alt || (is.finite(eff_cda_prob) && eff_cda_prob >= 0.88) || gold_bf_reassign) else if (any_non_outline_supports_given) any_non_outline_supports_alt else (any_non_outline_supports_alt || (is.finite(eff_cda_prob) && eff_cda_prob >= 0.85) || gold_bf_reassign))
+      else (outside_self_morph_95 || gold_bf_reassign) && !exs_supports_given
     tier_auth_ok_v[i] <- tier_authority_gate_ok
 
     hyb_lbl_i <- paste(stats::na.omit(c(raw_sp, mv$verb_conc_dv[i])), collapse = " | ")
@@ -280,7 +292,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       (exs_conflict_reassign && .is_valid_packera_taxon_step07(mv$exs_gold_tx_dv[i], bg_ctx$active_taxa) && (mv$exs_gold_tx_dv[i] != given_sp)) ||
         (geno_uncontradicted_reassign && !exs_supports_given && !is.na(geno_sp_i) && .is_valid_packera_taxon_step07(geno_sp_i, bg_ctx$active_taxa) && (geno_sp_i != given_sp))
     } else if (defer_hyb_formula_to_stage2) FALSE else {
-      (!morph_concordant_self && ((!is_taphonomic_plasticity && !is_crypt && outside_self_morph_95 && tier_authority_gate_ok && (both_alt_agree || morph_edaph_alt_agree || eff_triple_conflict || single_morph_reassign || morph_corrupt_cand)) || (type_control_reassign && !exs_supports_given) || (congener_osr_reassign && !exs_supports_given))) || portal_lag_reassign || (geno_uncontradicted_reassign && !exs_supports_given)
+      (!morph_concordant_self && ((!is_taphonomic_plasticity && !is_crypt && ((outside_self_morph_95 && tier_authority_gate_ok && (both_alt_agree || morph_edaph_alt_agree || eff_triple_conflict || single_morph_reassign || morph_corrupt_cand)) || gold_bf_reassign)) || (type_control_reassign && !exs_supports_given) || (congener_osr_reassign && !exs_supports_given))) || portal_lag_reassign || (geno_uncontradicted_reassign && !exs_supports_given)
     }
 
     if (is_misid) {
@@ -291,8 +303,9 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         else if (extralimital_biogeo_reassign || ungeoref_extralimital_reassign) {
           rank_pl <- .rank_sympatric_congeners_ctx(i, given_sp, morph_sp, cda_prob, cda_sec_taxon, cda_sec, edaph_sp, edaph_is_taxon, rf_sp, rf_is_taxon, rf_prob, min_cong_tx_i, nt_m_i, nt_e_i, te_z_i, geno_is_taxon, geno_sp_i, geno_prob_i, cl_ctx, bg_ctx, mv, TRUE)
           if (!is.null(rank_pl$best) && is.finite(rank_pl$max_score) && rank_pl$max_score >= 0.12) rank_pl$best else if (rf_is_taxon && rf_sp != given_sp && isTRUE(.eval_taxon_geo_plausibility_ctx(i, rf_sp, bg_ctx, is_intra)$plausible)) rf_sp else if (morph_is_taxon && !is.null(morph_sp) && morph_sp != given_sp && isTRUE(.eval_taxon_geo_plausibility_ctx(i, morph_sp, bg_ctx, is_intra)$plausible)) morph_sp else given_sp
-        } else if (type_control_reassign && !is.null(type_control_target_sp)) type_control_target_sp else if (both_alt_agree && morph_is_taxon) morph_sp
-        else if (congener_osr_reassign && !is.na(min_cong_tx_i)) min_cong_tx_i else if (geno_uncontradicted_reassign && !is.na(geno_sp_i)) geno_sp_i
+        } else if (gold_bf_reassign && !is.na(sym_tx_i) && (!morph_plaus_i || sym_tx_i == morph_sp)) sym_tx_i
+        else if (type_control_reassign && !is.null(type_control_target_sp)) type_control_target_sp else if (both_alt_agree && morph_is_taxon) morph_sp
+        else if (congener_osr_reassign && !is.na(min_cong_tx_i)) min_cong_tx_i else if (gold_bf_reassign && !is.na(sym_tx_i)) sym_tx_i else if (geno_uncontradicted_reassign && !is.na(geno_sp_i)) geno_sp_i
         else if (morph_is_taxon && morph_sp != given_sp) morph_sp else if (edaph_is_taxon && edaph_sp != given_sp) edaph_sp else given_sp
       raw_geo <- .eval_taxon_geo_plausibility_ctx(i, raw_target_sp, bg_ctx, is_intra)
       geno_ex_geo <- geno_uncontradicted_reassign && !is.na(geno_sp_i) && (raw_target_sp == geno_sp_i) && is.finite(geno_prob_i) && (geno_prob_i >= 0.85)
@@ -319,6 +332,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         else if (exs_conflict_reassign) sprintf("Stage 1 Reassign (Exsiccatae Portal Metadata Lag): %s conflicts with verified in-range Tier_1_Gold isoduplicate %s; reassign to %s", given_sp, target_sp, target_sp)
         else if (extralimital_biogeo_reassign || ungeoref_extralimital_reassign) sprintf("Stage 1 Reassign (Extralimital / Portal Metadata Lag Audit): %s fails USDA/NatureServe county range (status=%s) and bioclimatic/morphometric support; reassign to %s", given_sp, u_stat_i, target_sp)
         else if (congener_osr_reassign && target_sp == min_cong_tx_i) sprintf("Stage 1 Reassign (Open-Set Congener Match): %s deviates from %s baseline and falls inside the 90%% Mahalanobis ellipsoid of sympatric congener %s (min_congener_mahal_d2=%.2f); reassign to %s", given_sp, given_sp, target_sp, min_cong_d2_i, target_sp)
+        else if (gold_bf_reassign && !is.na(sym_tx_i) && target_sp == sym_tx_i) sprintf("Stage 1 Reassign (Gold-Baseline Sympatric Bayes Factor): %s sits inside the 95%% Gold ellipsoid of sympatric %s (gold_d2=%.2f, sympatric_BF=%.1f, pairwise_p=%.2f); reassign to %s", given_sp, target_sp, sym_d2_i, sym_bf_i, sym_pp_i, target_sp)
         else if (type_control_reassign && !is.null(type_control_target_sp) && target_sp == type_control_target_sp) sprintf("Stage 1 Reassign (Type-Baseline Concordance): %s deviates from recorded type control (type_mahal_d2=%s, type_edaphic_z=%s) and matches %s nomenclatural type baseline across >=2 modalities; reassign to %s", given_sp, ifelse(is.finite(tm_d2_i), sprintf("%.2f", tm_d2_i), "NA"), ifelse(is.finite(te_z_i), sprintf("%.2f", te_z_i), "NA"), target_sp, target_sp)
         else sprintf("Stage 1 Reassign: %s contradicted across modalities (consensus_conflict=%.2f); reassign to %s", given_sp, mv$p_conf_dv[i], target_sp)
       set_i(i, "Misidentification_Severe", target_sp, if (tier == "Tier_1_Gold") "CRITICAL" else "HIGH", "Reassign_Determination", paste0(r_msg, rg_note, p_note), "Misidentification / Cryptic Species", "Misidentification_Reassign")

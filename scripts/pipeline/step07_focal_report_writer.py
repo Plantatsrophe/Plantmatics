@@ -57,6 +57,10 @@ def render_complex_resolution_markdown(
     ]
     clean_keys = set(s3_all_keys)
     for r in s2_eval_rows:
+        sp_r = _nz(r.get("species_standardized")) or _nz(r.get("scientificName"))
+        rec_r = _nz(r.get("recommended_determination"))
+        if focal_std and focal_std not in {sp_r, rec_r} and not sp_r.startswith(focal_std):
+            continue
         key_s2 = _row_otu_key_rep(r)
         if (_nz(r.get("taxonomic_treatment_subtype")) in misid_calls or _nz(r.get("taxonomic_status_call")) in misid_calls) and key_s2 not in clean_keys:
             priority_pulls.append({**r, "_purged_stage2": True})
@@ -191,13 +195,15 @@ def render_complex_resolution_markdown(
         "",
         f"## 2. {n_st_word} Numbers at a Glance",
         "",
-        "| Stage | Focal Plants | Shape K (Raw to Final) | Soil or Lineage CV Acc | Misid. Removed | Hybrids | Varieties or Ecotypes | Plastic Outliers | Cryptic Species | Soil Overlap (D) | Flowering Shift (Days) |",
-        "| :--- | ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| Stage | Species in Stage | Stage Plants | Shape K (Raw to Final) | Soil or Lineage CV Acc | Misid. Removed | Hybrids | Varieties or Ecotypes | Plastic Outliers | Cryptic Species | Soil Overlap (D) | Flowering Shift (Days) |",
+        "| :--- | ---: | ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for r in summary_rows:
         cv_show = _nz(r.get("oof_lineage_morph_acc")) or _nz(r.get("spatial_block_cv_acc")) or "N/A"
+        n_stage_plants = r.get("n_total_otus") if r.get("n_total_otus") not in ("", None) else r.get("n_focal_otus", 0)
+        n_stage_sp = r.get("n_taxa_present") or 1
         md_lines.append(
-            f"| {r['stage']} | {r['n_focal_otus']} | {r.get('gmm_raw_k') or 'N/A'} to {r.get('gmm_optimal_k') or 'N/A'} | "
+            f"| {r['stage']} | {n_stage_sp} | {n_stage_plants} | {r.get('gmm_raw_k') or 'N/A'} to {r.get('gmm_optimal_k') or 'N/A'} | "
             f"{cv_show} | {r['n_misidentification_reassign']} | "
             f"{r['n_hybrid_introgressant']} | {r['n_subspecies_ecotype']} | "
             f"{r['n_ecophenotypic_plasticity']} | {r['n_cohesive_cryptic_otus']} | "

@@ -360,8 +360,8 @@ resolve_active_anchor_groups <- function(df, intraspecific_mode = FALSE) {
     else if ("analysis_group" %in% names(df)) as.character(df$analysis_group) else rep(NA_character_, n_r)
   fl <- .step05_anchor_flags(df, min_edaph_n = 4L)
   miss_gmm <- if (is_intra && "is_missing_gmm_cluster" %in% names(df)) .to_bool_s05(df$is_missing_gmm_cluster) else rep(FALSE, n_r)
-  tier_ok <- grepl("Tier_1|Gold|Tier_2|Silver", fl$det_t, ignore.case = TRUE) | fl$is_prom | fl$is_t
   valid_g <- !is.na(g_raw) & nzchar(g_raw) & (g_raw != "Unknown") & ((!fl$cl_noise) | fl$is_t) & !fl$quar & !fl$open_h
+  tier_ok <- if (exists(".s05_gold_priority_tier_mask", mode = "function")) .s05_gold_priority_tier_mask(fl$det_t, g_raw, fl$is_t, fl$is_prom, fl$elig & valid_g) else (grepl("Tier_1|Gold|Tier_2|Silver", fl$det_t, ignore.case = TRUE) | fl$is_prom | fl$is_t)
   ext_m <- .is_step05_extralimital_non_type(df, group_vec = g_raw, clean_base_mask = (tier_ok & fl$elig & valid_g), is_type_vec = fl$is_t)
   base_anc <- tier_ok & fl$elig & valid_g & !ext_m
   is_anc <- base_anc & !miss_gmm

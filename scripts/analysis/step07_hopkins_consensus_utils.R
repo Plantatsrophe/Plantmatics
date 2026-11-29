@@ -155,6 +155,13 @@ resolve_step07_ecological_authority_weights <- function(df, allow_bronze_prior =
   noise_mask <- .lgl_col(df, "is_confident_label_noise", n); passive_mask <- .lgl_col(df, "is_passive", n)
   if ("authority_weight" %in% names(df)) { aw_v <- .num_col(df, "authority_weight", n); if (any(is.finite(aw_v) & aw_v > 0.0)) passive_mask <- passive_mask | (is.finite(aw_v) & aw_v <= 0.0) }
   anchor_mask <- ((((tier_col %in% c("Tier_0_Type_Anchor", "Tier_1_Gold", "Tier_2_Silver", "Tier_3_Bronze_Promoted")) | promo_mask) & !noise_mask & !passive_mask & !.is_step07_extralimital_non_type(df)) | (is_clean_type_m & !noise_mask)) & !quarantined_concept
+  if ("species_standardized" %in% names(df)) {
+    sp_a <- trimws(ifelse(is.na(df$species_standardized), "", as.character(df$species_standardized)))
+    gold_a <- anchor_mask & ((tier_col %in% c("Tier_0_Type_Anchor", "Tier_1_Gold")) | is_clean_type_m)
+    for (tx_a in unique(sp_a[anchor_mask & nzchar(sp_a) & sp_a != "Unknown"])) {
+      if (sum(gold_a & (sp_a == tx_a)) >= 5L) anchor_mask[(sp_a == tx_a) & !gold_a] <- FALSE
+    }
+  }
   if (any(.has_step07_geno_row_mask(df))) {
     gx <- .tier0_geno_ctx(df); g1_base <- gx$g1_ok & !gx$adm_g
     t0_contra <- !is_clean_type_m & g1_base & (gx$pred_g != gx$sp_g); t0_conc <- g1_base & !gx$qry_g & (gx$pred_g == gx$sp_g) & !noise_mask & !quarantined_concept

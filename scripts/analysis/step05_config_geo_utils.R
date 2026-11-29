@@ -285,3 +285,14 @@ summarize_weighted_circular_phenology <- function(target_flowering, active_tx, c
   }
   out_df <- do.call(rbind, rows); rownames(out_df) <- NULL; out_df
 }
+
+.s05_gold_priority_tier_mask <- function(det_t, grp_vec, is_tc, is_prom, elig_base = NULL, min_gold = 5L) {
+  n <- length(det_t); if (n == 0L) return(logical(0))
+  eb <- if (is.null(elig_base) || length(elig_base) != n) rep(TRUE, n) else (!is.na(elig_base) & as.logical(elig_base))
+  g_m <- grepl("Tier_0|Tier_1|Gold", det_t, ignore.case = TRUE) | (!is.na(is_tc) & as.logical(is_tc))
+  s_m <- grepl("Tier_2|Silver", det_t, ignore.case = TRUE) | (!is.na(is_prom) & as.logical(is_prom))
+  gv <- trimws(ifelse(is.na(grp_vec), "", as.character(grp_vec))); use_s <- rep(FALSE, n)
+  for (gk in unique(gv[nzchar(gv) & gv != "Unknown"])) if (sum(g_m & eb & (gv == gk)) < as.integer(min_gold)) use_s[gv == gk] <- TRUE
+  if (any(!nzchar(gv) | gv == "Unknown") && sum(g_m & eb) < as.integer(min_gold)) use_s[!nzchar(gv) | gv == "Unknown"] <- TRUE
+  g_m | (s_m & use_s)
+}

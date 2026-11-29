@@ -104,10 +104,20 @@ class TestStep01RobustnessAudit(unittest.TestCase):
         self.assertEqual(int(df_roll["catalogNumber"].str.startswith("CA_").sum()), 2)
 
     def test_authority_decircularization_no_self_gold_no_protologue_and_silver_cap(self) -> None:
-        """Verify investigator self-ID, protologue removal, and corpus-specialist Tier_2_Silver cap."""
+        """Verify Fuller Gold promotion, protologue removal, multilingual missing-det hygiene, and corpus Silver cap."""
         self.assertFalse(hasattr(ta, "extract_" + "protologue_authors"))
 
-        for det_name in ("J. Brandon Fuller", "B. Fuller", "K. Sprengel", "F. Michaux"):
+        for det_name in ("J. Brandon Fuller", "B. Fuller", "Fuller, J. Brandon"):
+            tier_ncu, _, _ = ta.parse_determiner_tier(
+                None, det_name, "Field Collector", None, "NCU", "Granite flatrock 3 km E of Wake Forest", None
+            )
+            tier_unk, _, _ = ta.parse_determiner_tier(
+                None, det_name, "Field Collector", None, "UNKNOWN_HERB", "Roadside", None
+            )
+            self.assertEqual(tier_ncu, "Tier_1_Gold")
+            self.assertEqual(tier_unk, "Tier_1_Gold")
+
+        for det_name in ("K. Sprengel", "F. Michaux", "T. O. Fuller"):
             tier_ncu, _, _ = ta.parse_determiner_tier(
                 None, det_name, "Field Collector", None, "NCU", "Granite flatrock 3 km E of Wake Forest", None
             )
@@ -116,6 +126,12 @@ class TestStep01RobustnessAudit(unittest.TestCase):
             )
             self.assertEqual(tier_ncu, "Tier_2_Silver")
             self.assertEqual(tier_unk, "Tier_3_Bronze")
+
+        for unspec_tok in ("non précisé", "non precise", "indéterminé", "sin determinar"):
+            tier_unspec, _, _ = ta.parse_determiner_tier(
+                None, unspec_tok, "Field Collector", None, "QFA", "Calcareous riverbank 5 km N of Gaspé", None
+            )
+            self.assertEqual(tier_unspec, "Tier_3_Bronze")
 
         rows = [
             {

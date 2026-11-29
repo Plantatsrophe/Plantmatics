@@ -347,14 +347,16 @@ if (!exists(".sort_numbered_pc_cols", mode = "function")) {
       }
       if (nrow(sub_m) >= 2L) {
         c_tx <- if (u_wt && length(unique(wr)) > 1L) tryCatch(stats::cov.wt(sub_m, wt = wr, method = "unbiased")$cov, error = function(e) stats::cov(sub_m)) else stats::cov(sub_m)
-        c_tx[!is.finite(c_tx)] <- 0.0; S_pool <- S_pool + (nrow(sub_m) - 1L) * c_tx; df_pool <- df_pool + (nrow(sub_m) - 1L)
+        w_cov_tx <- min(as.numeric(nrow(sub_m) - 1L), 25.0)
+        c_tx[!is.finite(c_tx)] <- 0.0; S_pool <- S_pool + w_cov_tx * c_tx; df_pool <- df_pool + w_cov_tx
       }
     }
     if (df_pool > 0L) S_pool <- S_pool / df_pool else {
       X_imp <- morph_X; for (j in seq_len(pd)) { mdj <- stats::median(X_imp[, j], na.rm = TRUE); X_imp[!is.finite(X_imp[, j]), j] <- if (is.finite(mdj)) mdj else 0.0 }
       S_pool <- if (nrow(X_imp) >= 2L) stats::cov(X_imp) else diag(1.0, nrow = pd, ncol = pd)
     }
-    S_pool[!is.finite(S_pool)] <- 0.0; S_reg <- S_pool + diag(max(1e-4, 0.05 * mean(diag(S_pool), na.rm = TRUE)), nrow = pd, ncol = pd)
+    S_pool[!is.finite(S_pool)] <- 0.0; ridge_fl <- if (all(grepl("^(can|PC)[0-9]+$", morph_coord_cols))) 1e-2 else 1e-4
+    S_reg <- S_pool + diag(max(ridge_fl, 0.05 * mean(diag(S_pool), na.rm = TRUE)), nrow = pd, ncol = pd)
     morph_S_inv <- tryCatch(solve(S_reg), error = function(e) diag(1.0 / pmax(diag(S_reg), 1e-4), nrow = pd, ncol = pd))
   }
   self_morph_S_inv <- if (!is.null(morph_S_inv)) tryCatch({ S_e <- solve(morph_S_inv); diag(S_e) <- pmax(diag(S_e), 0.25); solve(S_e) }, error = function(e) morph_S_inv) else NULL
