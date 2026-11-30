@@ -12,11 +12,11 @@ To keep compiled geospatial C++ libraries (`GDAL`, `GEOS`, `PROJ`) from conflict
 * **`.venv` (Primary Orchestration & Geospatial Python):** Created from `requirements.txt`. Runs `main.py`, `run_pipeline.sh` preflight helpers, Step 01 GBIF/iDigBio harvesting, EPA ecoregion and USDA county range lookups, `download_environmental_layers.py`, SQLite/DuckDB migrations, and the Python test runner.
 * **`LeafMachine3/.venv` (`.venv_LM3` Vision Isolation):** Provisioned automatically via `uv` by `bash setup_leafmachine3.sh`. Executes Step 02 (`02_segment_and_extract.py`) ONNX inference, native `LeafMachine3` visual rendering, and $32 \times 360$ ECT calculation, writing to SQLite strictly through Python's standard-library `sqlite3` module.
 
-Never modify, patch, or commit changes inside `LeafMachine3/`. All `Packera`-specific computer vision adaptations belong in our read-only adapter layer under `scripts/vision/` and `scripts/pipeline/02_segment_and_extract.py`, and all working-frame coordinates (`coord_work`) must divide by `work_scale` before entering SQLite or CSV outputs.
+Never modify, patch, or commit source-code changes inside `LeafMachine3/`. All `Packera`-specific computer vision adaptations live in the read-only adapter layer under `scripts/vision/` and `scripts/pipeline/02_segment_and_extract.py`, whereas optional *Packera*-adapted drop-in ONNX fine-tuning lives under `scripts/annotation_and_training/` (leaving `LeafMachine3/` architecture and schemas untouched while backing up vanilla ONNX weights before swapping). All working-frame coordinates (`coord_work`) must divide by `work_scale` before entering SQLite or CSV outputs.
 
 ## 2. Module Ownership and Universal `< 500`-Line POSIX Hygiene
 
-Keep functions cohesive within their designated directories (`scripts/core/`, `scripts/data_prep/`, `scripts/vision/`, `scripts/pipeline/`, `scripts/morphometrics/`, `scripts/figures/`, and `scripts/analysis/`), and never import or `source()` anything from `_archive` folders.
+Keep functions cohesive within their designated directories (`scripts/core/`, `scripts/data_prep/`, `scripts/vision/`, `scripts/annotation_and_training/`, `scripts/pipeline/`, `scripts/morphometrics/`, `scripts/figures/`, and `scripts/analysis/`), and never import or `source()` anything from `_archive` folders.
 
 Every active Python and R module alongside every shell script obeys a universal `< 500`-line ceiling enforced automatically by `scripts/tests/test_code_hygiene.py`, paired with tighter per-module budgets in `scripts/tests/_hygiene_specs.py` and a repository-wide pure POSIX Extended Regular Expression gate across 100% of active `.R` files (zero Perl escapes such as `\s`, `\d`, `\w`, `\b`, or `(?:`):
 
@@ -29,15 +29,16 @@ Every active Python and R module alongside every shell script obeys a universal 
 | `scripts/core/db_utils.R` | `< 150` lines | Thirteen auto-sourced `db_r_*.R` SQLite/DuckDB and stage-persistence modules |
 | `scripts/morphometrics/03_fourier_extractor.R` | `< 500` lines | `step03_config_scale_utils.R`, `step03_ect_traits_utils.R`, `dissected_leaf_utils.R` (`dissect_*.R` including `dissect_ontogeny_reaction_norm.R` `< 360`), `fourier_parallel_utils.R`, `scripts/figures/step03_figures.R` |
 | `scripts/morphometrics/04_gmm_morphotools.R` | `< 500` lines | `step04_allometry_merger_utils.R`, `step04_trait_projection_utils.R`, `gmm_icl_bootstrap_utils.R`, `authority_weighting_utils.R` (`auth_*.R`), `plasticity_mitigation_utils.R`, `pub_ecoregion_manova_utils.R` (`ecoregion_*.R`), `pub_figures_utils.R` (`pub_taxon_label_utils.R`), `scripts/figures/step04_figures.R` |
-| `scripts/figures/theme_packera_pub.R` | `< 400` lines | `scripts/figures/basemap_exemplar_utils.R` (`< 240`), `scripts/figures/step03_figures.R` to `step07b_network_figures.R` |
+| `scripts/figures/theme_packera_pub.R` | `< 400` lines | `scripts/figures/icn_palette_utils.R` (`< 230`), `scripts/figures/basemap_exemplar_utils.R` (`< 240`), `scripts/figures/step03_figures.R` to `step07b_network_figures.R` |
 | `scripts/analysis/05_multimodal_spatial_rf.R` | `< 500` lines | `step05_*_utils.R`, `edaphic_*_utils.R`, `step05_sdm_maxent.R`, `scripts/figures/step05*_figures.R` |
 | `scripts/analysis/06_genomic_phylogenomics.R` | `< 500` lines | `step06_*.R`, `step06_coalescent_*.py`, `scripts/data_prep/06_ingest_genetic_data.py`, `scripts/data_prep/step06_*.py`, `scripts/figures/step06*_figures.R` |
 | `scripts/pipeline/02_segment_and_extract.py` | `< 340` lines | `step02_lm3_native_runner.py` (`< 440`), `step02_lm3_asset_utils.py` (`< 180`), `step02_lm3_db_parceler.py` (`< 420`), `step02_packera_organismal_readout.py` (`< 410`), `step02_pipe_*.py` (`< 400`), `rescore_step02_qc_and_zones.py` (`< 200`) |
+| `scripts/annotation_and_training/finetune_packera_lm3_models.py` | `< 260` lines | `packera_lm3_*.py`, `build_packera_lm3_finetune_dataset.py`, `stage_packera_lm3_pool.py`, `merge_packera_lm3_rounds.py`, `evaluate_packera_lm3_finetune.py`, `packera_plant_det_miner.py`, `build_packera_plant_det_dataset.py`, `export_packera_plant_det_annotation_pool.py`, `evaluate_packera_plant_det.py` (all `< 500`) |
 | `scripts/vision/audit_morphological_traits.py` | `< 300` lines | `trait_audit_gates_stats.py` (`< 380`), `trait_audit_gate3_gpu.py` (`< 300`), `trait_audit_visual_plates.py` (`< 380`) |
 | `scripts/analysis/07_triage_dashboard_synthesis.R` | `< 500` lines | `step07_*_utils.R`, `step07_cytology_integration.R`, `step07_genomic_propagation.R`, `step07_lineage_diagnosability.R` (`< 300`), `step07_diagnosability_key_utils.R` (`< 470`), `genomic_triage_utils.R`, `taxon_complex_discovery_utils.R`, `scripts/figures/step07*_figures.R` |
 | `scripts/pipeline/resolve_focal_species_complex.py` | `< 340` lines | `step07_focal_cohort_utils.py` (`< 450`), `step07_focal_stage_runners.py` (`< 450`), `step07_focal_parent_run.py` (`< 260`), `step07_focal_report_writer.py` (`< 340`), `resolve_eastern_na_packera.py` (`< 500`) |
 
-When adding new morphometric diagnostics or plots, place shared plotting logic in `scripts/figures/theme_packera_pub.R` paired with `scripts/figures/basemap_exemplar_utils.R` or inside `scripts/figures/step0X_figures.R` so core entrypoints stay under their line budgets.
+When adding new morphometric diagnostics or plots, place shared plotting logic in `scripts/figures/theme_packera_pub.R` paired with `scripts/figures/icn_palette_utils.R` and `scripts/figures/basemap_exemplar_utils.R` or inside `scripts/figures/step0X_figures.R` so core entrypoints stay under their line budgets.
 
 ## 3. SQLite Schema (`20261127`), Composite Keys, and Demo Isolation
 
@@ -50,7 +51,7 @@ When adding new morphometric diagnostics or plots, place shared plotting logic i
 
 All pipeline visualizations export strictly as **300-DPI PNG** files (`0` `.pdf` outputs) through `save_packera_png()` in `scripts/figures/theme_packera_pub.R` (or Matplotlib `dpi=300` in `scripts/vision/step02_figures.py`):
 
-* **Dynamic Taxon and Variable Scaling:** Figures must handle $N = 1$ intraspecific runs (falling back to unsupervised GMM morphotype clusters), $G = 2$ pairwise comparisons (1D `Can1` density + raincloud rather than degenerate 2D axes), and $60+$ species or infraspecific ranks (`subsp.`, `var.`, `f.`) using `build_packera_taxon_aesthetic_map()` (12 colorblind-safe hues $\times$ 5 unfilled hollow shapes) and dynamic legend canvas heights.
+* **Dynamic Taxon and Variable Scaling:** Figures must handle $N = 1$ intraspecific runs (falling back to unsupervised GMM morphotype clusters), $G = 2$ pairwise comparisons (1D `Can1` density paired with hollow rainclouds so degenerate 2D axes never appear), and $60+$ species or infraspecific ranks (`subsp.`, `var.`, `f.`) using `build_packera_taxon_aesthetic_map()` (24 colorblind-safe Okabe-Ito and Paul Tol hues $\times$ 5 unfilled hollow shapes for `120` combinations) and dynamic legend canvas heights.
 * **Botanical & Cartographic Standards:** Format all taxon labels through `format_packera_taxon_markdown()` / ICN expression labellers so genus and species/infraspecific epithets appear in italics while rank markers (`subsp.`, `var.`, `f.`, `s.s.`, `s.l.`, `sp. nov.`) remain Roman. Project all geographic maps to equal-area `EPSG:5070` (`NAD83 / Conus Albers`).
 
 ## 5. Documentation and Prose Style (`Writing DNA v5.2`)
@@ -59,7 +60,7 @@ All Markdown documentation (`README.md`, `AGENTS.md`, `CONTRIBUTING.md`, `CHANGE
 
 * Write in clear, active first-person or direct imperative sentences with varied paragraph lengths and explicit causal or contrastive connectors (`, as ...`, `, whereas ...`, `, so ...`).
 * Enforce **zero em dashes**, **zero en dashes**, and **zero prose double-hyphens** (write numerical ranges as `"0 to 15 cm"` or `"Steps 01 to 07"`). CLI flags inside code spans (`--focal-taxon`) are fine.
-* Cite academic literature using clean `doi: 10.xxxx/...` identifiers rather than raw publisher URLs, and describe active pipeline architecture in positive present-state terms.
+* Cite academic literature using clean `doi: 10.xxxx/...` identifiers alongside bibliographic details, and describe active pipeline architecture in positive present-state terms.
 
 ## 6. Running the Pre-Commit Verification Suite
 
