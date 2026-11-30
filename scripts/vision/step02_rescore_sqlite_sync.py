@@ -31,6 +31,7 @@ from scripts.vision.step02_rescore_workers import (
     run_leaf_qc_evaluation,
     run_ruler_calibration_backfill,
 )
+from scripts.vision.step02_rosette_crown_pose import reconstruct_rescore_leaf_pose_from_bbox
 
 logger = logging.getLogger("RescoreStep02")
 _ORIG_GLOBALS: Dict[str, Any] = {}
@@ -130,60 +131,27 @@ def rescore_anatomical_leaf_zones(el_df: pd.DataFrame) -> List[Tuple[float, floa
         p_height = float(r0["plant_height_px"]) if has_ver_height else (max(320.0, 3.8 * max(med_bld, 40.0)) if len(grp) >= 1 else None)
         cx_eval, cy_eval = (cx_cr if cx_cr is not None else 1500.0), (cy_cr if cy_cr is not None else 2200.0)
 
-        # Reconstruct 2D anatomical frame across all plant individuals (>= 1 leaf)
+        # Reconstruct directional 2D anatomical frame across all plant individuals (>= 1 leaf)
         if len(grp) >= 1 and p_height is not None:
             leaf_recs: List[Dict[str, Any]] = []
             n_prox_pet = 0
             ys_box = [float(v) for v in pd.concat([grp.get("bbox_y1", pd.Series(dtype=float)), grp.get("bbox_y2", pd.Series(dtype=float))]).dropna()]
             xs_box = [float(v) for v in pd.concat([grp.get("bbox_x1", pd.Series(dtype=float)), grp.get("bbox_x2", pd.Series(dtype=float))]).dropna()]
             y_top_est = (min(ys_box) - 0.15 * max(med_bld, 60.0)) if ys_box else (cy_eval - p_height)
-            x_cap_est = float(np.median(xs_box)) if xs_box else cx_eval
+            top_x_cands: List[float] = []
+            if ys_box:
+                y_cut = min(ys_box) + 0.30 * max(max(ys_box) - min(ys_box), 1.0)
+                for _, rl_x in grp.iterrows():
+                    if pd.notna(rl_x.get("bbox_y1")) and float(rl_x["bbox_y1"]) <= y_cut and pd.notna(rl_x.get("bbox_x1")) and pd.notna(rl_x.get("bbox_x2")):
+                        top_x_cands.append(0.5 * (float(rl_x["bbox_x1"]) + float(rl_x["bbox_x2"])))
+            x_cap_est = float(np.median(top_x_cands)) if top_x_cands else (float(np.median(xs_box)) if xs_box else cx_eval)
             for _, r_l in grp.iterrows():
-                lid_i = int(r_l["leaf_id"])
-                bld_px = float(r_l["blade_length_px"]) if pd.notna(r_l.get("blade_length_px")) and float(r_l["blade_length_px"]) > 0 else 80.0
-                bld_w_px = float(r_l["blade_width_px"]) if pd.notna(r_l.get("blade_width_px")) and float(r_l["blade_width_px"]) > 0 else np.nan
-                pet_px = float(r_l["petiole_length_px"]) if pd.notna(r_l.get("petiole_length_px")) and float(r_l["petiole_length_px"]) >= 0 else 0.0
-                pet_w_px = float(r_l["petiole_width_px"]) if pd.notna(r_l.get("petiole_width_px")) and float(r_l["petiole_width_px"]) >= 0 else np.nan
-                pbr_v = float(r_l["petiole_to_blade_ratio"]) if pd.notna(r_l.get("petiole_to_blade_ratio")) else (pet_px / max(bld_px, 1.0))
-                sl_wt = float(np.clip((0.36 - (pet_w_px / bld_w_px)) / 0.20, 0.0, 1.0)) if (np.isfinite(pet_w_px) and np.isfinite(bld_w_px) and bld_w_px > 1.0 and pet_w_px > 0.0) else 1.0
-                clean_pbr = pbr_v * (max(sl_wt, 0.25) if sl_wt < 1.0 else 1.0) if (pbr_v >= 0.12 and sl_wt > 0.02) else 0.0
-                dc_prev = float(r_l["dist_from_crown_norm"]) if pd.notna(r_l.get("dist_from_crown_norm")) else np.nan
-                cy_rel = float(r_l["cy_rel_plant_bbox"]) if pd.notna(r_l.get("cy_rel_plant_bbox")) else np.nan
-                s_est = max(0.0, min(1.0, 1.0 - cy_rel)) if np.isfinite(cy_rel) else (max(0.0, min(1.0, dc_prev)) if np.isfinite(dc_prev) else 0.0)
-                bx1_v, by1_v = r_l.get("bbox_x1"), r_l.get("bbox_y1")
-                bx2_v, by2_v = r_l.get("bbox_x2"), r_l.get("bbox_y2")
-                if pd.notna(bx1_v) and pd.notna(by1_v) and pd.notna(bx2_v) and pd.notna(by2_v):
-                    lx_c, ly_c = 0.5 * (float(bx1_v) + float(bx2_v)), 0.5 * (float(by1_v) + float(by2_v))
-                    y_base, y_apex = min(float(by2_v), ly_c + 0.35 * bld_px), max(float(by1_v), ly_c - 0.35 * bld_px)
-                    dx_cr, dy_cr = cx_eval - lx_c, cy_eval - y_base
-                    dn_cr = max(math.hypot(dx_cr, dy_cr), 1.0)
-                    step_t = min(clean_pbr * bld_px, dn_cr) if clean_pbr >= 0.14 else 0.0
-                    p_tip_xy = (lx_c + step_t * (dx_cr / dn_cr), y_base + step_t * (dy_cr / dn_cr))
-                    p_base_xy, p_apex_xy = (lx_c, y_base), (lx_c, y_apex)
-                    bbox_tup = (float(by1_v), float(bx1_v), float(by2_v), float(bx2_v))
-                else:
-                    y_c = cy_eval - s_est * p_height
-                    y_base, y_apex = min(cy_eval, y_c + 0.5 * bld_px), y_c - 0.5 * bld_px
-                    y_tip = min(cy_eval, y_base + min(clean_pbr * bld_px, 0.45 * p_height))
-                    p_base_xy, p_apex_xy, p_tip_xy, bbox_tup = (cx_eval, y_base), (cx_eval, y_apex), (cx_eval, y_tip), None
-                has_pet_m = bool(clean_pbr >= 0.14)
-                if has_pet_m and s_est <= 0.45:
+                rec_pose, is_prox = reconstruct_rescore_leaf_pose_from_bbox(r_l, int(_pid), cx_eval, cy_eval, p_height)
+                if is_prox:
                     n_prox_pet += 1
-                leaf_recs.append({
-                    "leaf_id": lid_i, "plant_individual_id": int(_pid),
-                    "p_base_sheet": p_base_xy, "p_apex_sheet": p_apex_xy, "p_petiole_tip": p_tip_xy, "bbox": bbox_tup,
-                    "blade_length_px": bld_px, "blade_width_px": bld_w_px,
-                    "petiole_length_px": clean_pbr * bld_px, "petiole_width_px": pet_w_px,
-                    "petiole_to_blade_ratio": clean_pbr, "has_petiole_mask": has_pet_m,
-                    "basal_cordate_index": float(r_l["basal_cordate_index"]) if pd.notna(r_l.get("basal_cordate_index")) else 0.0,
-                    "cy_rel_plant_bbox": cy_rel if np.isfinite(cy_rel) else (1.0 - s_est),
-                    "bilateral_dice": float(r_l["bilateral_dice"]) if pd.notna(r_l.get("bilateral_dice")) else np.nan,
-                    "si_a": float(r_l["si_a"]) if pd.notna(r_l.get("si_a")) else np.nan,
-                    "lm3_gates_pass": bool(int(r_l["lm3_gates_pass"]) != 0) if pd.notna(r_l.get("lm3_gates_pass")) else True,
-                    "efa_qc_pass": bool(int(r_l.get("efa_qc_pass") or 0) != 0),
-                })
+                leaf_recs.append(rec_pose)
             has_rosette_root = bool(has_ver_height or (not has_caps and n_prox_pet >= 1) or n_prox_pet >= 2)
-            cap_y = min(y_top_est, cy_eval - 0.60 * p_height)
+            cap_y = min(y_top_est, cy_eval - (1.00 if has_ver_height else 0.75) * p_height)
             cap_box = [(cap_y - 20.0, x_cap_est - 20.0, cap_y + 20.0, x_cap_est + 20.0)] if has_caps else []
             root_box = [(cy_eval - 20.0, cx_eval - 20.0, cy_eval + 20.0, cx_eval + 20.0)] if has_rosette_root else []
             cr_pass = {int(_pid): (cx_eval, cy_eval)} if (has_rosette_root and cx_cr is not None and cy_cr is not None) else {}

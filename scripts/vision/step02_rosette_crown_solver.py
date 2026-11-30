@@ -282,20 +282,47 @@ def estimate_rosette_crown_point(
             by_pid.setdefault(int(p["plant_individual_id"]), []).append(p)
         if not by_pid:
             return {0: _estimate_single_plant_crown([], root_pts)}
-        pid_centers: Dict[int, Tuple[float, float]] = {
-            pid_k: (
-                float(np.median([p["p_base"][0] for p in pid_poses])),
-                float(np.median([p["p_base"][1] for p in pid_poses])),
-            )
-            for pid_k, pid_poses in by_pid.items()
+        pid_centers = {
+            pk: (float(np.median([p["p_base"][0] for p in pp])), float(np.median([p["p_base"][1] for p in pp])))
+            for pk, pp in by_pid.items()
         }
         return {
-            pid_k: _estimate_single_plant_crown(
-                pid_poses,
-                root_pts,
-                other_plant_centers=[c for k, c in pid_centers.items() if k != pid_k],
-            )
-            for pid_k, pid_poses in sorted(by_pid.items())
+            pk: _estimate_single_plant_crown(pp, root_pts, other_plant_centers=[c for k, c in pid_centers.items() if k != pk])
+            for pk, pp in sorted(by_pid.items())
         }
 
     return _estimate_single_plant_crown(poses, root_pts)
+
+
+def rescue_sibling_occluded_rosette_petioles(
+    pid_items: Any, g_list: Any, blade_lengths: Any, med_blade_px: float,
+    c_pt: Tuple[float, float], cap_pt: Optional[Tuple[float, float]], ray_info: Dict[str, Any], cy_rel_by_leaf: List[float],
+) -> None:
+    """Rescue proximal rosette blades whose petiole insertion path (`p_base -> c_pt`) is occluded by a sibling bbox."""
+    n_l, eff_pets, eff_hp = len(pid_items), ray_info["effective_pet_ratios"], ray_info["effective_has_pet"]
+    reaches = [
+        math.hypot(g_list[k]["p_base"][0] - c_pt[0], g_list[k]["p_base"][1] - c_pt[1])
+        for k in range(n_l) if eff_hp[k] and eff_pets[k] >= 0.40 and bool(pid_items[k][1].get("efa_qc_pass", True))
+        and math.hypot(g_list[k]["p_base"][0] - c_pt[0], g_list[k]["p_base"][1] - c_pt[1]) <= 3.2 * max(med_blade_px, 60.0)
+    ]
+    if len(reaches) < 2 or ray_info["pid_max_pet"] < 0.55:
+        return
+    sc_lim = (0.48 * math.hypot(cap_pt[0] - c_pt[0], cap_pt[1] - c_pt[1])) if cap_pt is not None else (3.0 * med_blade_px)
+    max_r = min(max(float(np.percentile(reaches, 85)) * 1.25, min(ray_info["pid_max_pet"], 2.4) * med_blade_px * 1.15), max(2.8 * med_blade_px, sc_lim))
+    med_sib = float(np.median([eff_pets[k] for k in range(n_l) if eff_hp[k] and eff_pets[k] >= 0.40]))
+    for k in range(n_l):
+        pb_k = g_list[k]["p_base"]
+        d_bc = math.hypot(pb_k[0] - c_pt[0], pb_k[1] - c_pt[1])
+        if not eff_hp[k] and ray_info["auric_scores"][k] < 0.12 and cy_rel_by_leaf[k] >= 0.40 and 12.0 <= d_bc <= max_r and any(
+            (bb := pid_items[j][1].get("bbox")) is not None and len(bb) == 4 and any(
+                (float(bb[1]) - 18.0) <= (pb_k[0] + f * (c_pt[0] - pb_k[0])) <= (float(bb[3]) + 18.0)
+                and (float(bb[0]) - 18.0) <= (pb_k[1] + f * (c_pt[1] - pb_k[1])) <= (float(bb[2]) + 18.0)
+                for f in (0.10, 0.22, 0.36, 0.52)
+            ) for j in range(n_l) if j != k
+        ):
+            ray_info["ray_converges_to_crown"][k], ray_info["traced_att_pts"][k], ray_info["dists_att_crown"][k] = True, c_pt, 0.0
+            eff_pets[k] = max(eff_pets[k], min(med_sib, float(d_bc / max(blade_lengths[k], 40.0))))
+            eff_hp[k] = eff_pets[k] >= 0.15
+    ray_info["max_dist_att"] = max(ray_info["dists_att_crown"]) if ray_info["dists_att_crown"] else 0.0
+    ray_info["n_converging"] = sum(1 for c_f in ray_info["ray_converges_to_crown"] if c_f)
+    ray_info["frac_converging"] = float(ray_info["n_converging"]) / float(max(n_l, 1))

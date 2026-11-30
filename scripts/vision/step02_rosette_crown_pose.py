@@ -16,15 +16,12 @@ import numpy as np
 def _call_mask_fallback(mask: np.ndarray) -> Tuple[Tuple[int, int], Tuple[int, int]]:
     """Invoke the bare-mask contour endpoint fallback lazily without circular imports."""
     from scripts.vision.organ_crown_metrics import _mask_basal_apical_fallback
-
     return _mask_basal_apical_fallback(mask)
 
 
 def _safe_pos_float(val: Any) -> Optional[float]:
-    if val is None:
-        return None
     try:
-        fval = float(val)
+        fval = float(val) if val is not None else -1.0
     except (TypeError, ValueError):
         return None
     return fval if (np.isfinite(fval) and fval > 0.0) else None
@@ -337,17 +334,75 @@ def _parse_basal_leaf_pose(item: Any) -> Optional[Dict[str, Any]]:
 
     pose_poly = max(0.0, float(state["pose_petiole_polyline_px"]))
     return {
-        "leaf_id": leaf_id,
-        "plant_individual_id": pid,
+        "leaf_id": leaf_id, "plant_individual_id": pid,
         "leaf_zone": leaf_zone if leaf_zone in ("basal", "cauline") else "basal",
-        "p_base": p_base,
-        "p_apex": p_apex,
-        "p_petiole_tip": state["p_petiole_tip"],
-        "ray_dir": ray_dir,
-        "has_lm3_petiole_pose": bool(state["has_lm3_petiole_pose"]),
-        "pose_petiole_polyline_px": pose_poly,
+        "p_base": p_base, "p_apex": p_apex, "p_petiole_tip": state["p_petiole_tip"], "ray_dir": ray_dir,
+        "has_lm3_petiole_pose": bool(state["has_lm3_petiole_pose"]), "pose_petiole_polyline_px": pose_poly,
         "geodesic_petiole_skeleton_px": max(0.0, max(float(geodesic_px), pose_poly)),
         "blade_length_px": max(0.0, float(blade_px)),
-        "petiole_width_px": state["petiole_width_px"],
-        "petiole_width_mm": state["petiole_width_mm"],
+        "petiole_width_px": state["petiole_width_px"], "petiole_width_mm": state["petiole_width_mm"],
     }
+
+
+def _opt_f(r_l: Any, k: str) -> Optional[float]:
+    try:
+        v = r_l.get(k)
+        f = float(v) if v is not None else float("nan")
+        return f if math.isfinite(f) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def reconstruct_rescore_leaf_pose_from_bbox(
+    r_l: Any, pid: int, cx_eval: float, cy_eval: float, p_height: float
+) -> Tuple[Dict[str, Any], bool]:
+    """Reconstruct directional 2D sheet pose (`p_base_sheet`, `p_apex_sheet`, `p_petiole_tip`, `ray_dir`) for CPU rescoring."""
+    bld_f, bld_w_f = _opt_f(r_l, "blade_length_px"), _opt_f(r_l, "blade_width_px")
+    pet_f, pet_w_f = _opt_f(r_l, "petiole_length_px"), _opt_f(r_l, "petiole_width_px")
+    bld_px = bld_f if (bld_f is not None and bld_f > 0.0) else 80.0
+    bld_w_px = bld_w_f if (bld_w_f is not None and bld_w_f > 0.0) else float("nan")
+    pet_w_px = pet_w_f if (pet_w_f is not None and pet_w_f >= 0.0) else float("nan")
+    pbr_v = _opt_f(r_l, "petiole_to_blade_ratio")
+    if pbr_v is None:
+        pbr_v = (pet_f if (pet_f is not None and pet_f >= 0.0) else 0.0) / max(bld_px, 1.0)
+    sl_wt = float(np.clip((0.36 - (pet_w_px / bld_w_px)) / 0.20, 0.0, 1.0)) if (math.isfinite(pet_w_px) and math.isfinite(bld_w_px) and bld_w_px > 1.0 and pet_w_px > 0.0) else 1.0
+    clean_pbr = pbr_v * (max(sl_wt, 0.25) if sl_wt < 1.0 else 1.0) if (pbr_v >= 0.12 and sl_wt > 0.02) else 0.0
+    cy_rel_f, dc_prev_f = _opt_f(r_l, "cy_rel_plant_bbox"), _opt_f(r_l, "dist_from_crown_norm")
+    s_est = max(0.0, min(1.0, 1.0 - cy_rel_f)) if cy_rel_f is not None else (max(0.0, min(1.0, dc_prev_f)) if dc_prev_f is not None else 0.0)
+
+    bx1_v, by1_v, bx2_v, by2_v, m_ang = _opt_f(r_l, "bbox_x1"), _opt_f(r_l, "bbox_y1"), _opt_f(r_l, "bbox_x2"), _opt_f(r_l, "bbox_y2"), _opt_f(r_l, "midrib_angle_deg")
+    if bx1_v is not None and by1_v is not None and bx2_v is not None and by2_v is not None:
+        lx_c, ly_c = 0.5 * (bx1_v + bx2_v), 0.5 * (by1_v + by2_v)
+        if m_ang is not None and m_ang != 0.0:
+            ux_out, uy_out = math.cos(math.radians(m_ang)), math.sin(math.radians(m_ang))
+            hl = 0.40 * min(bld_px, math.hypot(bx2_v - bx1_v, by2_v - by1_v))
+            p_base_xy, p_apex_xy, in_x, in_y = (lx_c - hl * ux_out, ly_c - hl * uy_out), (lx_c + hl * ux_out, ly_c + hl * uy_out), -ux_out, -uy_out
+        else:
+            p_base_xy, p_apex_xy, in_x, in_y = (lx_c, min(by2_v, ly_c + 0.35 * bld_px)), (lx_c, max(by1_v, ly_c - 0.35 * bld_px)), 0.0, 1.0
+        dx_cr, dy_cr = cx_eval - p_base_xy[0], cy_eval - p_base_xy[1]
+        dn_cr = max(math.hypot(dx_cr, dy_cr), 1.0)
+        dot_cr = (dx_cr / dn_cr) * in_x + (dy_cr / dn_cr) * in_y
+        ux_p = (0.60 * in_x + 0.40 * (dx_cr / dn_cr)) if dot_cr > 0.15 else (dx_cr / dn_cr if clean_pbr >= 0.14 else in_x)
+        uy_p = (0.60 * in_y + 0.40 * (dy_cr / dn_cr)) if dot_cr > 0.15 else (dy_cr / dn_cr if clean_pbr >= 0.14 else in_y)
+        un_p = max(math.hypot(ux_p, uy_p), 1e-6)
+        ray_dir_xy = (ux_p / un_p, uy_p / un_p)
+        st = min(clean_pbr * bld_px, dn_cr) if clean_pbr >= 0.14 else 0.0
+        p_tip_xy, bbox_tup = (p_base_xy[0] + st * ray_dir_xy[0], p_base_xy[1] + st * ray_dir_xy[1]), (by1_v, bx1_v, by2_v, bx2_v)
+    else:
+        y_c = cy_eval - s_est * p_height
+        y_base = min(cy_eval, y_c + 0.5 * bld_px)
+        p_base_xy, p_apex_xy = (cx_eval, y_base), (cx_eval, y_c - 0.5 * bld_px)
+        p_tip_xy, ray_dir_xy, bbox_tup = (cx_eval, min(cy_eval, y_base + min(clean_pbr * bld_px, 0.45 * p_height))), (0.0, 1.0), None
+
+    has_pet_m, lm3_gp = bool(clean_pbr >= 0.14), r_l.get("lm3_gates_pass")
+    bd_f, sia_f = _opt_f(r_l, "bilateral_dice"), _opt_f(r_l, "si_a")
+    return {
+        "leaf_id": int(r_l["leaf_id"]), "plant_individual_id": int(pid),
+        "p_base_sheet": p_base_xy, "p_apex_sheet": p_apex_xy, "p_petiole_tip": p_tip_xy, "ray_dir": ray_dir_xy, "bbox": bbox_tup,
+        "blade_length_px": bld_px, "blade_width_px": bld_w_px, "petiole_length_px": clean_pbr * bld_px, "petiole_width_px": pet_w_px,
+        "petiole_to_blade_ratio": clean_pbr, "has_petiole_mask": has_pet_m, "basal_cordate_index": _opt_f(r_l, "basal_cordate_index") or 0.0,
+        "cy_rel_plant_bbox": cy_rel_f if cy_rel_f is not None else (1.0 - s_est),
+        "bilateral_dice": bd_f if bd_f is not None else float("nan"), "si_a": sia_f if sia_f is not None else float("nan"),
+        "lm3_gates_pass": bool(int(lm3_gp) != 0) if (lm3_gp is not None and _opt_f(r_l, "lm3_gates_pass") is not None) else True,
+        "efa_qc_pass": bool(int(r_l.get("efa_qc_pass") or 0) != 0),
+    }, bool(has_pet_m and s_est <= 0.45)

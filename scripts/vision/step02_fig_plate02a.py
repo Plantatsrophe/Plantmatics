@@ -19,7 +19,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.vision.step02_fig_ect_exemplars import _render_lm3_ect_rgb, _render_lm3_silhouette_card, export_taxon_ect_exemplars
+from scripts.vision.step02_fig_ect_exemplars import (
+    _render_lm3_ect_rgb, _render_lm3_silhouette_card, export_taxon_ect_exemplars, filter_canonical_cauline_exemplar_pool,
+)
 from scripts.vision.step02_fig_style_assets import (
     _atomic_save_matplotlib_fig, _discover_downstream_table, _is_valid_smooth_closed_mask,
     _load_mask_or_contour_u8, _parse_bool_val, _resolve_asset_path, _resolve_facade_hook,
@@ -343,7 +345,7 @@ def render_plate02a_and_ect_cache(
             )
             basal_pool = sp_basal_only[(~sp_basal_only["cat_clean"].isin(misid_cats | outlier_cats)) & empty_mask_flags]
         basal_pool = _filter_high_conf_zone(basal_pool)
-        cauline_pool = _filter_high_conf_zone(sp_clean[sp_clean["zone_clean"] == "cauline"])
+        cauline_pool = filter_canonical_cauline_exemplar_pool(sp_clean[sp_clean["zone_clean"] == "cauline"], basal_pool)
 
         if not has_cauline_any:
             q_rows = _pick_distinct_quantile_rows(basal_pool, [0.24, 0.50, 0.80])

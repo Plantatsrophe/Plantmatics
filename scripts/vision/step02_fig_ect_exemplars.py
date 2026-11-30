@@ -141,6 +141,26 @@ def _render_lm3_ect_rgb(mask_u8: np.ndarray, n_dirs: int = 160, size: int = 320)
 _ORIG_RENDER_SIL, _ORIG_RENDER_ECT = _render_lm3_silhouette_card, _render_lm3_ect_rgb
 
 
+def filter_canonical_cauline_exemplar_pool(cauline_df: pd.DataFrame, basal_df: Optional[pd.DataFrame] = None) -> pd.DataFrame:
+    """Restrict visual cauline exemplar pools to confident, sessile/subsessile, elevated stem leaves (zero basal fallback)."""
+    if cauline_df is None or cauline_df.empty:
+        return cauline_df
+    def _col_s(df_in: pd.DataFrame, k: str, fb: float = np.nan) -> pd.Series:
+        return pd.to_numeric(df_in[k], errors="coerce").fillna(fb) if k in df_in.columns else pd.Series(fb, index=df_in.index)
+    ar_c_nm, sol_c_nm = ("ar_clean" if "ar_clean" in cauline_df.columns else "aspect_ratio"), ("solidity_clean" if "solidity_clean" in cauline_df.columns else "solidity")
+    b_ar = pd.to_numeric(basal_df[ar_c_nm], errors="coerce") if (basal_df is not None and len(basal_df) > 0 and ar_c_nm in basal_df.columns) else pd.Series(dtype=float)
+    med_b_ar, conf, ar_c, sol_c = (float(b_ar.median()) if b_ar.notna().any() else 2.0), _col_s(cauline_df, "leaf_zone_confidence", 1.0), _col_s(cauline_df, ar_c_nm, 2.0), _col_s(cauline_df, sol_c_nm, 0.80)
+    pbr, dcr, cyr = _col_s(cauline_df, "petiole_to_blade_ratio"), _col_s(cauline_df, "dist_from_crown_norm"), _col_s(cauline_df, "cy_rel_plant_bbox")
+    cap_c = "eff_capitula_count" if "eff_capitula_count" in cauline_df.columns else ("capitula_count" if "capitula_count" in cauline_df.columns else "")
+    caps = _col_s(cauline_df, cap_c)
+    out = cauline_df[(conf >= 0.72) & (pbr.isna() | (pbr <= 0.20)) & (dcr.isna() | (dcr >= 0.24)) & (cyr.isna() | (cyr <= 0.70)) & (caps.isna() | (caps > 0)) & (~((med_b_ar < 1.65) & (ar_c < 1.65) & (sol_c > 0.88)))].copy()
+    for col_hi, thr_hi in (("leaf_zone_confidence", 0.78), ("archetype_score", 0.80)):
+        if len(out) >= 2 and col_hi in out.columns:
+            hi = out[_col_s(out, col_hi, 1.0) >= thr_hi]
+            out = hi if len(hi) >= 1 else out
+    return out
+
+
 def export_taxon_ect_exemplars(
     extracted_df: Optional[pd.DataFrame] = None,
     figures_dir: Union[str, Path] = "outputs/figures",
@@ -223,11 +243,7 @@ def export_taxon_ect_exemplars(
             else pd.Series(np.nan, index=df_work.index)
         )
         if zone_clean == "cauline":
-            df_zone = df_work[lz_norm == "cauline"].copy()
-            if len(df_zone) >= 2:
-                hi_c = df_zone[(zc_num.loc[df_zone.index] >= 0.72) & (pbr_num.loc[df_zone.index].isna() | (pbr_num.loc[df_zone.index] <= 0.30))]
-                if len(hi_c) >= 1:
-                    df_zone = hi_c.copy()
+            df_zone = filter_canonical_cauline_exemplar_pool(df_work[lz_norm == "cauline"].copy(), df_work[lz_norm == "basal"])
         else:
             df_zone = df_work[lz_norm.isin({"basal", "", "nan", "none"})].copy()
             if len(df_zone) == 0:
@@ -365,6 +381,6 @@ def export_taxon_ect_exemplars(
 export_taxon_lm3_exemplars = export_taxon_ect_exemplars
 
 __all__ = [
-    "_render_lm3_silhouette_card", "_render_lm3_ect_rgb",
+    "_render_lm3_silhouette_card", "_render_lm3_ect_rgb", "filter_canonical_cauline_exemplar_pool",
     "export_taxon_ect_exemplars", "export_taxon_lm3_exemplars",
 ]

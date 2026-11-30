@@ -297,6 +297,21 @@ class TestStep02ShootZonationAndRescorer(unittest.TestCase):
         self.assertLess(s_dev_1, 0.40)
         self.assertGreater(s_dev_3, 0.65)
 
+        from scripts.vision.step02_fig_ect_exemplars import filter_canonical_cauline_exemplar_pool
+        sterile_tuft = [
+            {"leaf_id": 1, "plant_individual_id": 0, "p_base_sheet": (1000.0, 2900.0), "p_apex_sheet": (920.0, 2760.0), "p_petiole_tip": (1180.0, 2650.0), "blade_length_px": 150.0, "petiole_to_blade_ratio": 2.10, "has_petiole_mask": True},
+            {"leaf_id": 2, "plant_individual_id": 0, "p_base_sheet": (1450.0, 2920.0), "p_apex_sheet": (1560.0, 2780.0), "p_petiole_tip": (1260.0, 2660.0), "blade_length_px": 145.0, "petiole_to_blade_ratio": 1.95, "has_petiole_mask": True},
+            {"leaf_id": 3, "plant_individual_id": 0, "p_base_sheet": (1220.0, 3180.0), "p_apex_sheet": (1220.0, 3360.0), "p_petiole_tip": (1220.0, 3170.0), "blade_length_px": 160.0, "petiole_to_blade_ratio": 0.06, "has_petiole_mask": False},
+        ]
+        res_st = classify_leaf_zone_anatomical(sterile_tuft, crowns_by_pid={0: (1220.0, 2640.0)}, capitula_detections=[])
+        self.assertEqual([res_st[k]["leaf_zone"] for k in (1, 2, 3)], ["basal", "basal", "basal"])
+        c_cand = pd.DataFrame([
+            {"leaf_id": 1, "leaf_zone_confidence": 0.78, "petiole_to_blade_ratio": 0.34, "dist_from_crown_norm": 0.45, "cy_rel_plant_bbox": 0.40, "capitula_count": 10, "ar_clean": 2.2, "solidity_clean": 0.82},
+            {"leaf_id": 2, "leaf_zone_confidence": 0.88, "petiole_to_blade_ratio": 0.08, "dist_from_crown_norm": 0.62, "cy_rel_plant_bbox": 0.28, "capitula_count": 15, "ar_clean": 3.4, "solidity_clean": 0.76},
+        ])
+        self.assertEqual(list(filter_canonical_cauline_exemplar_pool(c_cand.iloc[:1])["leaf_id"]), [])
+        self.assertEqual(list(filter_canonical_cauline_exemplar_pool(c_cand)["leaf_id"]), [2])
+
 
 if __name__ == "__main__":
     unittest.main()
