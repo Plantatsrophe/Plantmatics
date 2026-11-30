@@ -76,17 +76,17 @@ compute_modality_reliability_weights <- function(df) {
   tx_ph_valid <- if (length(ok_ph_cls) >= 4L) names(which(table(y_true[ok_ph_cls]) >= 2L)) else character(0)
   ok_ph_cls <- ok_ph_cls[y_true[ok_ph_cls] %in% tx_ph_valid]
   w_pheno <- if (length(tx_ph_valid) >= 2L && length(ok_ph_cls) >= 4L) {
-    th_ph <- 2.0 * pi * (doy_a[ok_ph_cls] / 365.25); yt_ph <- y_true[ok_ph_cls]; yp_ph <- character(length(ok_ph_cls))
-    for (ii in seq_along(ok_ph_cls)) {
-      best_d <- Inf; best_tx <- tx_ph_valid[1L]
-      for (tx_k in tx_ph_valid) {
-        jj <- which(yt_ph == tx_k & seq_along(ok_ph_cls) != ii); if (length(jj) == 0L) jj <- which(yt_ph == tx_k)
-        mu_k <- atan2(mean(sin(th_ph[jj])), mean(cos(th_ph[jj]))); r_k <- max(1e-4, min(0.9995, sqrt(mean(sin(th_ph[jj]))^2 + mean(cos(th_ph[jj]))^2)))
-        d_z <- abs(atan2(sin(th_ph[ii] - mu_k), cos(th_ph[ii] - mu_k))) / max(2.0 * pi * (6.0 / 365.25), sqrt(-2.0 * log(r_k)))
-        if (d_z < best_d) { best_d <- d_z; best_tx <- tx_k }
-      }
-      yp_ph[ii] <- best_tx
-    }
+    th_ph <- 2.0 * pi * (doy_a[ok_ph_cls] / 365.25); yt_ph <- y_true[ok_ph_cls]
+    m_p <- length(th_ph); gf <- factor(yt_ph, levels = tx_ph_valid); ng <- length(tx_ph_valid)
+    sv <- sin(th_ph); cv <- cos(th_ph); stot <- as.numeric(rowsum(sv, gf, reorder = FALSE)); ctot <- as.numeric(rowsum(cv, gf, reorder = FALSE))
+    ntot <- as.numeric(tabulate(gf, nbins = ng)); g_idx <- as.integer(gf)
+    SM <- matrix(rep(stot, each = m_p), nrow = m_p, ncol = ng); CM <- matrix(rep(ctot, each = m_p), nrow = m_p, ncol = ng)
+    NM <- matrix(rep(ntot, each = m_p), nrow = m_p, ncol = ng); ok_loo <- ntot[g_idx] > 1.0
+    if (any(ok_loo)) { li <- cbind(which(ok_loo), g_idx[ok_loo]); SM[li] <- SM[li] - sv[ok_loo]; CM[li] <- CM[li] - cv[ok_loo]; NM[li] <- NM[li] - 1.0 }
+    MS <- SM / NM; MC <- CM / NM; MU <- atan2(MS, MC); RK <- pmax(pmin(sqrt(MS^2 + MC^2), 0.9995), 1e-4)
+    DF_TH <- sweep(-MU, 1L, th_ph, "+")
+    DZ <- abs(atan2(sin(DF_TH), cos(DF_TH))) / pmax(sqrt(-2.0 * log(RK)), 2.0 * pi * (6.0 / 365.25))
+    yp_ph <- tx_ph_valid[max.col(-DZ, ties.method = "first")]
     max(0.05, min(0.95, compute_cohens_kappa(yt_ph, yp_ph, default_kappa = 0.15)))
   } else if (sum(is.finite(ddoy_a)) >= 4L) 0.20 else 0.15
   w_geno <- if (exists("compute_genomic_kappa_weight", mode = "function")) compute_genomic_kappa_weight(df) else NA_real_
@@ -104,11 +104,12 @@ compute_probabilistic_consensus_scores <- function(df) {
   y_morph_a <- .chr_col(sub_a, "cda_predicted_taxon", nrow(sub_a))
   y_edaph_a <- if ("edaphic_best_fit_taxon" %in% names(sub_a)) as.character(sub_a$edaphic_best_fit_taxon) else .chr_col(sub_a, "rf_predicted_taxon", nrow(sub_a))
   prec_morph <- .compute_oof_class_precision_map(y_true_a[m_pure_a], y_morph_a[m_pure_a]); prec_edaph <- .compute_oof_class_precision_map(y_true_a, y_edaph_a)
-  lookup_prec <- function(pmap, pred_tx) if (length(pmap) == 0L || is.na(pred_tx) || !nzchar(pred_tx) || !(pred_tx %in% names(pmap))) 1.0 else as.numeric(pmap[[pred_tx]])
-
-  p_conf_out <- numeric(n); p_score_out <- numeric(n); n_mod_out <- integer(n); df_nms_c <- names(df)
-  w_morph_sx <- numeric(n); w_edaph_sx <- numeric(n); w_pheno_sx <- numeric(n); w_geno_sx <- numeric(n)
-  given_sp_cv <- as.character(df$species_standardized)
+  vec_prec <- function(pmap, tx_v) {
+    out <- rep(1.0, length(tx_v))
+    if (length(pmap) > 0L) { m <- match(tx_v, names(pmap)); ok <- !is.na(m) & !is.na(tx_v) & nzchar(tx_v); out[ok] <- as.numeric(pmap[m[ok]]) }
+    out
+  }
+  df_nms_c <- names(df); given_sp_cv <- as.character(df$species_standardized)
   morph_sp_cv <- .chr_col(df, "cda_predicted_taxon", n); morph_sp_cv[!is.na(morph_sp_cv) & !nzchar(morph_sp_cv)] <- NA_character_
   cda_p_cv <- .num_col(df, "cda_posterior_prob", n); is_mo_cv <- .lgl_col(df, "morphometric_outlier_flag", n); has_geo_cv <- is.finite(.num_col(df, "decimalLatitude", n))
   edaph_sp_cv <- if ("edaphic_best_fit_taxon" %in% df_nms_c) as.character(df$edaphic_best_fit_taxon) else .chr_col(df, "rf_predicted_taxon", n)
@@ -135,50 +136,58 @@ compute_probabilistic_consensus_scores <- function(df) {
   lopo_cv_kappa <- min(1.0, max(0.0, if (is.finite(lopo_raw)) lopo_raw else 0.60))
   known_species_pool <- unique(given_sp_cv[!is.na(given_sp_cv) & nzchar(trimws(given_sp_cv)) & given_sp_cv != "Unknown"])
 
-  for (i in seq_len(n)) {
-    given_sp <- given_sp_cv[i]; morph_sp <- morph_sp_cv[i]; cda_p <- cda_p_cv[i]; is_mo <- is_mo_cv[i]
-    has_geo <- has_geo_cv[i]; edaph_sp <- edaph_sp_cv[i]; rf_p <- rf_p_cv[i]; rf_g <- rf_g_cv[i]
-    ez_i <- ez_cv[i]; tez_i <- tez_cv[i]; ded_i <- ded_cv[i]; ddoy_r <- ddoy_r_cv[i]; is_anth <- is_anth_cv[i]
-    morph_is_subcluster <- !is.na(morph_sp) && grepl("^Morphotype_K", morph_sp); edaph_is_ecotype <- !is.na(edaph_sp) && grepl("^Ecotype_", edaph_sp)
-
-    p_m <- if (is_single_sp_cons || morph_is_subcluster) {
-      if (is_mo) 0.72 else if (is.finite(sd2_cv[i])) min(0.85, max(0.05, stats::pchisq(sd2_cv[i], df = sdf_cv[i]) * 0.45)) else if (!is.na(morph_sp) || "gmm_cluster" %in% df_nms_c) 0.08 else NA_real_
-    } else if (!is.na(morph_sp)) {
-      if (morph_sp != given_sp) max(if (is.finite(cda_p)) cda_p else 0.75, if (is_mo) 0.80 else 0.55) else if (is_mo) 0.65 else if (is.finite(cda_p)) max(0.0, 1.0 - cda_p) else 0.10
-    } else NA_real_
-    p_e <- if (is_single_sp_cons || edaph_is_ecotype) {
-      if (has_geo && (is.finite(ez_i) || is.finite(tez_i))) { z_u <- if (is.finite(ez_i)) ez_i else tez_i; min(0.92, max(0.04, stats::pchisq(z_u^2, df = 1) * 0.55)) }
-      else if (edaph_is_ecotype && !is.na(eco_reg_cv[i]) && nzchar(eco_reg_cv[i])) { if (edaph_sp == eco_reg_cv[i]) 0.08 else 0.35 } else NA_real_
-    } else if (!is.na(edaph_sp)) {
-      if (edaph_sp != given_sp) { if (is.finite(rf_p)) max(0.55, min(0.98, rf_p)) else if (is.finite(ez_i) && ez_i > 2.0) min(0.95, 0.55 + 0.10 * (ez_i - 2.0)) else if (is.finite(ded_i) && ded_i < 0.35) 0.80 else 0.65 }
-      else { if (is.finite(rf_g)) max(0.05, min(0.85, 1.0 - rf_g)) else if (is.finite(rf_p)) max(0.05, min(0.85, 1.0 - rf_p)) else if (is.finite(ez_i) && ez_i > 2.5) min(0.75, 0.25 * ez_i) else 0.10 }
-    } else if (has_geo && (is.finite(ez_i) || is.finite(tez_i))) { z_u <- if (is.finite(ez_i)) ez_i else tez_i; min(0.95, max(0.05, stats::pchisq(z_u^2, df = 1) * 0.85)) } else NA_real_
-    p_p <- if (is_anth && is.finite(ddoy_r)) min(1.0, abs(ddoy_r) / 30.0) else NA_real_
-    p_g <- if (has_geno_row[i] && is.finite(w_geno_base) && geno_link_scale[i] > 0.0) {
-      g_sp_i <- geno_sp_cv[i]; g_p_i <- geno_p_cv[i]; g_qm_i <- geno_qmax_cv[i]
-      if (geno_adm_cv[i] || geno_qry_cv[i]) { if (is.finite(g_qm_i)) max(if (is_single_sp_cons) 0.35 else 0.40, min(0.92, 1.0 - g_qm_i)) else if (is_single_sp_cons) 0.72 else 0.65 }
-      else if (!is.na(g_sp_i) && g_sp_i != given_sp) { if (is.finite(g_p_i)) max(0.55, min(0.99, g_p_i)) else if (is_single_sp_cons) 0.08 else 0.80 }
-      else if (is_single_sp_cons) { if (is.finite(g_qm_i) && g_qm_i < 0.75) 0.55 else 0.08 }
-      else { if (is.finite(g_p_i)) max(0.02, min(0.65, 1.0 - g_p_i)) else 0.08 }
-    } else NA_real_
-    has_t0_soft_i <- (geno_link_scale[i] == 0.0) && !is.na(t0_abstain_cv[i]) && (t0_abstain_cv[i] == 0L) &&
-      is.finite(t0_cal_prob_cv[i]) && (t0_cal_prob_cv[i] >= 0.80) && !is.na(t0_cal_tax_cv[i]) && nzchar(t0_cal_tax_cv[i]) && (t0_cal_tax_cv[i] != "Sensu_Lato_DNA_Required")
-    w_t0_i <- if (has_t0_soft_i && lopo_cv_kappa > 0.0) 0.50 * lopo_cv_kappa else NA_real_
-    p_t0_i <- if (is.finite(w_t0_i)) {
-      s_t0 <- if ((grepl(" ", t0_cal_tax_cv[i]) || (t0_cal_tax_cv[i] %in% known_species_pool)) && t0_cal_tax_cv[i] != given_sp) (1.0 - t0_cal_prob_cv[i]) else t0_cal_prob_cv[i]
-      min(1.0, max(0.0, 1.0 - s_t0))
-    } else NA_real_
-    w_i_vec <- c(morph = w_morph_base * (0.5 + 0.5 * lookup_prec(prec_morph, morph_sp)), edaphic = w_edaph_base * (0.5 + 0.5 * lookup_prec(prec_edaph, edaph_sp)),
-                 pheno = w_pheno_base, geno = if (has_geno_row[i] && is.finite(w_geno_base)) w_geno_base * geno_link_scale[i] else NA_real_, t0_soft = w_t0_i)
-    p_vec <- c(morph = p_m, edaphic = p_e, pheno = p_p, geno = p_g, t0_soft = p_t0_i)
-    avail <- !is.na(p_vec) & is.finite(p_vec) & !is.na(w_i_vec) & is.finite(w_i_vec); n_mod_out[i] <- sum(avail)
-    p_conf_i <- if (any(avail)) sum(w_i_vec[avail] * p_vec[avail]) / sum(w_i_vec[avail]) else 0.0
-    w4_vec <- pmax(0.0, w_i_vec[c("morph", "edaphic", "pheno", "geno")]); av4 <- avail[c("morph", "edaphic", "pheno", "geno")]; w4_sx <- rep(0.0, 4L)
-    if (any(av4) && sum(w4_vec[av4]) > 0.0) { w4_rnd <- round(w4_vec[av4] / sum(w4_vec[av4]), 6L); im <- which.max(w4_rnd); w4_rnd[im] <- round(w4_rnd[im] + (1.0 - sum(w4_rnd)), 6L); w4_sx[av4] <- w4_rnd }
-    w_morph_sx[i] <- w4_sx[1L]; w_edaph_sx[i] <- w4_sx[2L]; w_pheno_sx[i] <- w4_sx[3L]; w_geno_sx[i] <- w4_sx[4L]
-    p_conf_out[i] <- round(min(1.0, max(0.0, p_conf_i)), 4); p_score_out[i] <- round(1.0 - p_conf_out[i], 4)
+  morph_is_sub <- !is.na(morph_sp_cv) & grepl("^Morphotype_K", morph_sp_cv); m_sub <- rep(is_single_sp_cons, n) | morph_is_sub
+  edaph_is_eco <- !is.na(edaph_sp_cv) & grepl("^Ecotype_", edaph_sp_cv); e_sub <- rep(is_single_sp_cons, n) | edaph_is_eco
+  p_m <- rep(NA_real_, n); has_gmm_c <- "gmm_cluster" %in% df_nms_c
+  if (any(m_sub)) {
+    is_s <- which(m_sub); pm_s <- ifelse(!is.na(morph_sp_cv[is_s]) | has_gmm_c, 0.08, NA_real_); fs <- is.finite(sd2_cv[is_s])
+    if (any(fs)) pm_s[fs] <- pmin(0.85, pmax(0.05, stats::pchisq(sd2_cv[is_s[fs]], df = sdf_cv[is_s[fs]]) * 0.45))
+    pm_s[is_mo_cv[is_s]] <- 0.72; p_m[is_s] <- pm_s
   }
-  df$w_morph_simplex <- w_morph_sx; df$w_edaphic_simplex <- w_edaph_sx; df$w_pheno_simplex <- w_pheno_sx; df$w_geno_simplex <- w_geno_sx
+  if (any(m_nsp <- !m_sub & !is.na(morph_sp_cv))) {
+    in_s <- which(m_nsp); dsp <- !is.na(given_sp_cv[in_s]) & (morph_sp_cv[in_s] != given_sp_cv[in_s])
+    p_m[in_s] <- ifelse(dsp, pmax(ifelse(is.finite(cda_p_cv[in_s]), cda_p_cv[in_s], 0.75), ifelse(is_mo_cv[in_s], 0.80, 0.55)),
+                        ifelse(is_mo_cv[in_s], 0.65, ifelse(is.finite(cda_p_cv[in_s]), pmax(0.0, 1.0 - cda_p_cv[in_s]), 0.10)))
+  }
+  p_e <- rep(NA_real_, n); z_u_all <- ifelse(is.finite(ez_cv), ez_cv, tez_cv); has_z_geo <- has_geo_cv & is.finite(z_u_all)
+  if (any(e_sub)) {
+    ie <- which(e_sub); pe_s <- rep(NA_real_, length(ie)); ec_ok <- edaph_is_eco[ie] & !is.na(eco_reg_cv[ie]) & nzchar(eco_reg_cv[ie])
+    if (any(ec_ok)) pe_s[ec_ok] <- ifelse(edaph_sp_cv[ie[ec_ok]] == eco_reg_cv[ie[ec_ok]], 0.08, 0.35)
+    zg <- has_z_geo[ie]; if (any(zg)) pe_s[zg] <- pmin(0.92, pmax(0.04, stats::pchisq(z_u_all[ie[zg]]^2, df = 1) * 0.55)); p_e[ie] <- pe_s
+  }
+  if (any(e_nsp <- !e_sub & !is.na(edaph_sp_cv))) {
+    ine <- which(e_nsp); dse <- !is.na(given_sp_cv[ine]) & (edaph_sp_cv[ine] != given_sp_cv[ine])
+    p_e[ine] <- ifelse(dse, ifelse(is.finite(rf_p_cv[ine]), pmax(0.55, pmin(0.98, rf_p_cv[ine])), ifelse(is.finite(ez_cv[ine]) & ez_cv[ine] > 2.0, pmin(0.95, 0.55 + 0.10 * (ez_cv[ine] - 2.0)), ifelse(is.finite(ded_cv[ine]) & ded_cv[ine] < 0.35, 0.80, 0.65))),
+                       ifelse(is.finite(rf_g_cv[ine]), pmax(0.05, pmin(0.85, 1.0 - rf_g_cv[ine])), ifelse(is.finite(rf_p_cv[ine]), pmax(0.05, pmin(0.85, 1.0 - rf_p_cv[ine])), ifelse(is.finite(ez_cv[ine]) & ez_cv[ine] > 2.5, pmin(0.75, 0.25 * ez_cv[ine]), 0.10))))
+  }
+  if (any(e_zonly <- !e_sub & is.na(edaph_sp_cv) & has_z_geo)) p_e[e_zonly] <- pmin(0.95, pmax(0.05, stats::pchisq(z_u_all[e_zonly]^2, df = 1) * 0.85))
+  p_p <- ifelse(is_anth_cv & is.finite(ddoy_r_cv), pmin(1.0, abs(ddoy_r_cv) / 30.0), NA_real_)
+  p_g <- rep(NA_real_, n)
+  if (is.finite(w_geno_base) && any(g_act <- has_geno_row & (geno_link_scale > 0.0))) {
+    ig <- which(g_act); g_ad <- geno_adm_cv[ig] | geno_qry_cv[ig]; g_df <- !g_ad & !is.na(geno_sp_cv[ig]) & !is.na(given_sp_cv[ig]) & (geno_sp_cv[ig] != given_sp_cv[ig])
+    pg_v <- if (is_single_sp_cons) ifelse(is.finite(geno_qmax_cv[ig]) & geno_qmax_cv[ig] < 0.75, 0.55, 0.08) else ifelse(is.finite(geno_p_cv[ig]), pmax(0.02, pmin(0.65, 1.0 - geno_p_cv[ig])), 0.08)
+    if (any(g_df)) pg_v[g_df] <- ifelse(is.finite(geno_p_cv[ig[g_df]]), pmax(0.55, pmin(0.99, geno_p_cv[ig[g_df]])), if (is_single_sp_cons) 0.08 else 0.80)
+    if (any(g_ad)) pg_v[g_ad] <- ifelse(is.finite(geno_qmax_cv[ig[g_ad]]), pmax(if (is_single_sp_cons) 0.35 else 0.40, pmin(0.92, 1.0 - geno_qmax_cv[ig[g_ad]])), if (is_single_sp_cons) 0.72 else 0.65)
+    p_g[ig] <- pg_v
+  }
+  has_t0_s <- (geno_link_scale == 0.0) & !is.na(t0_abstain_cv) & (t0_abstain_cv == 0L) & is.finite(t0_cal_prob_cv) & (t0_cal_prob_cv >= 0.80) & !is.na(t0_cal_tax_cv) & nzchar(t0_cal_tax_cv) & (t0_cal_tax_cv != "Sensu_Lato_DNA_Required")
+  w_t0_v <- ifelse(has_t0_s & lopo_cv_kappa > 0.0, 0.50 * lopo_cv_kappa, NA_real_)
+  is_t0_alt <- (grepl(" ", t0_cal_tax_cv, fixed = TRUE) | (t0_cal_tax_cv %in% known_species_pool)) & !is.na(given_sp_cv) & (t0_cal_tax_cv != given_sp_cv)
+  p_t0_v <- ifelse(is.finite(w_t0_v), pmin(1.0, pmax(0.0, 1.0 - ifelse(is_t0_alt, 1.0 - t0_cal_prob_cv, t0_cal_prob_cv))), NA_real_)
+
+  W_mat <- cbind(w_morph_base * (0.5 + 0.5 * vec_prec(prec_morph, morph_sp_cv)), w_edaph_base * (0.5 + 0.5 * vec_prec(prec_edaph, edaph_sp_cv)),
+                 rep(w_pheno_base, n), ifelse(has_geno_row & is.finite(w_geno_base), w_geno_base * geno_link_scale, NA_real_), w_t0_v)
+  P_mat <- cbind(p_m, p_e, p_p, p_g, p_t0_v); AV <- is.finite(P_mat) & is.finite(W_mat); n_mod_out <- as.integer(rowSums(AV))
+  W_use <- ifelse(AV, W_mat, 0.0); P_use <- ifelse(AV, P_mat, 0.0); w_sum <- rowSums(W_use)
+  p_conf_out <- round(pmin(1.0, pmax(0.0, ifelse(w_sum > 0.0, rowSums(W_use * P_use) / w_sum, 0.0))), 4); p_score_out <- round(1.0 - p_conf_out, 4)
+  AV4 <- AV[, 1:4, drop = FALSE]; W4 <- ifelse(AV4, pmax(0.0, W_mat[, 1:4, drop = FALSE]), 0.0); s4 <- rowSums(W4); S4_sx <- matrix(0.0, nrow = n, ncol = 4L)
+  if (any(ok4 <- s4 > 0.0)) {
+    i4 <- which(ok4); R4 <- round(W4[i4, , drop = FALSE] / s4[i4], 6L)
+    im <- max.col(ifelse(AV4[i4, , drop = FALSE], R4, -Inf), ties.method = "first"); ijm <- cbind(seq_along(i4), im)
+    R4[ijm] <- round(R4[ijm] + (1.0 - rowSums(R4)), 6L); S4_sx[i4, ] <- R4
+  }
+  df$w_morph_simplex <- S4_sx[, 1L]; df$w_edaphic_simplex <- S4_sx[, 2L]; df$w_pheno_simplex <- S4_sx[, 3L]; df$w_geno_simplex <- S4_sx[, 4L]
   df$n_available_modalities <- n_mod_out; df$probabilistic_consensus_conflict <- p_conf_out; df$probabilistic_consensus_score <- p_score_out
   if (!is.null(prop_sum_attr)) attr(df, "genomic_propagation_summary") <- prop_sum_attr; df
 }
+compute_consensus_scores <- compute_probabilistic_consensus_scores

@@ -331,7 +331,9 @@ def _discover_downstream_table(filename: str, out_dir: Path, active_cats: Set[st
     return None
 
 
-def _load_mask_or_contour_u8(row: pd.Series, out_dir: Path) -> Tuple[Optional[np.ndarray], Optional[np.ndarray]]:
+def _load_mask_or_contour_u8(
+    row: pd.Series, out_dir: Path, want_rgb: bool = True
+) -> Tuple[Optional[np.ndarray], Optional[np.ndarray]]:
     """Load upright binary mask (`uint8` 0/255) and optional RGB patch via LM3 `render_leaf_products` rules."""
     resolve_fn = _resolve_facade_hook("_resolve_asset_path", _resolve_asset_path, _ORIG_RESOLVE_ASSET_PATH)
     mask_u8: Optional[np.ndarray] = None
@@ -352,9 +354,8 @@ def _load_mask_or_contour_u8(row: pd.Series, out_dir: Path) -> Tuple[Optional[np
                     pts = c_df[["x", "y"]].to_numpy(dtype=np.float32)
                     min_xy = pts.min(axis=0)
                     scale_f = 320.0 / float(np.max(np.maximum(pts.max(axis=0) - min_xy, 1.0)))
-                    norm_pts = ((pts - min_xy) * scale_f + 32.0).astype(np.int32)
                     canvas = np.zeros((384, 384), dtype=np.uint8)
-                    cv2.fillPoly(canvas, [norm_pts], 255)
+                    cv2.fillPoly(canvas, [((pts - min_xy) * scale_f + 32.0).astype(np.int32)], 255)
                     mask_u8 = canvas
             except Exception:
                 pass
@@ -368,25 +369,18 @@ def _load_mask_or_contour_u8(row: pd.Series, out_dir: Path) -> Tuple[Optional[np
     if pd.notna(m_ang) and str(m_ang).strip() != "":
         try:
             scw = (-(float(m_ang) + 90.0)) % 360.0
-            if 0.25 < scw < 359.75:
-                rot_cw = float(scw)
+            rot_cw = float(scw) if 0.25 < scw < 359.75 else None
         except (TypeError, ValueError):
             rot_cw = None
     angle_cw: Optional[float] = None if is_upright else rot_cw
 
-    # Attempt to extract authentic RGB crop from voucher sheet if bbox and scan exist
-    img_cand = resolve_fn(row.get("image_path", ""), out_dir)
-    if img_cand is None:
-        cat_s = str(row.get("catalogNumber", "")).strip()
-        if cat_s:
-            for ext in (".webp", ".jpg", ".jpeg", ".png", ".tif"):
-                cand_raw = resolve_fn(f"raw_vouchers/{cat_s}{ext}", out_dir)
-                if cand_raw is not None:
-                    img_cand = cand_raw
-                    break
-
+    # Attempt to extract authentic RGB crop from voucher sheet only when `want_rgb=True`
     b_cols = ("bbox_x1", "bbox_y1", "bbox_x2", "bbox_y2")
-    if img_cand is not None and img_cand.exists() and all(c in row and pd.notna(row.get(c)) for c in b_cols):
+    img_cand = resolve_fn(row.get("image_path", ""), out_dir) if want_rgb else None
+    if want_rgb and img_cand is None and (cat_s := str(row.get("catalogNumber", "")).strip()):
+        img_cand = next((p_c for ext in (".webp", ".jpg", ".jpeg", ".png", ".tif") if (p_c := resolve_fn(f"raw_vouchers/{cat_s}{ext}", out_dir)) is not None), None)
+
+    if want_rgb and img_cand is not None and img_cand.exists() and all(c in row and pd.notna(row.get(c)) for c in b_cols):
         try:
             bgr_full = cv2.imread(str(img_cand), cv2.IMREAD_COLOR)
             if bgr_full is not None:

@@ -361,15 +361,21 @@ def run_genomic_ingestion(
             ref_recs_eff = ref_pass_recs if ref_pass_recs else pass_recs
             ref_rows = [sample_idx_map[r["genetic_sample_id"]] for r in ref_recs_eff]
             if pass_rows:
+                cyto_cache: Dict[Tuple[Any, ...], Tuple[str, Any]] = {}
+                def _cached_cyto(sidx_c: int, idx_sl: Any, u_p: Any, sp_m: Any, sp_mu: bool) -> Tuple[str, Any]:
+                    rv, av, dv = ref_depth_mat[sidx_c, idx_sl], alt_depth_mat[sidx_c, idx_sl], dosage_mat[sidx_c, idx_sl]
+                    hm = np.isfinite(rv) & np.isfinite(av) & np.isfinite(dv) & ((rv + av) >= 10.0) & (dv > 0.05) & (dv < 0.95)
+                    ck = (sidx_c, u_p, sp_m, bool(sp_mu), rv[hm].tobytes(), av[hm].tobytes())
+                    if (hit_c := cyto_cache.get(ck)) is None:
+                        hit_c = cyto_cache[ck] = _infer_sample_cytotype(rv, av, dv, u_p, species_modal_ploidy=sp_m, is_multi_cytotype=sp_mu, min_het_loci=min_het_cfg, strong_delta_bic=strong_bic_cfg, min_delta_logl_per_locus=min_logl_per_locus_cfg)
+                    return hit_c
                 ref_cytos, ref_plds = [], []
                 for r_item in ref_recs_eff:
                     sid_r, cur_c = r_item["genetic_sample_id"], str(r_item.get("inferred_cytotype") or "").strip()
                     u_pl, sp_m, sp_mu, has_u_c = cyto_ctx_by_sid.get(sid_r, (r_item.get("ploidy_level"), None, False, False))
                     if (not has_u_c) and u_pl is None and ref_depth_mat.size > 0 and alt_depth_mat.size > 0:
-                        sidx_r = sample_idx_map[sid_r]
-                        cur_c, _ = _infer_sample_cytotype(ref_depth_mat[sidx_r, :], alt_depth_mat[sidx_r, :], dosage_mat[sidx_r, :], u_pl, species_modal_ploidy=sp_m, is_multi_cytotype=sp_mu, min_het_loci=min_het_cfg, strong_delta_bic=strong_bic_cfg, min_delta_logl_per_locus=min_logl_per_locus_cfg)
-                    ref_cytos.append(cur_c)
-                    ref_plds.append(u_pl if u_pl is not None else (sp_m if not sp_mu else None))
+                        cur_c, _ = _cached_cyto(sample_idx_map[sid_r], slice(None), u_pl, sp_m, sp_mu)
+                    ref_cytos.append(cur_c); ref_plds.append(u_pl if u_pl is not None else (sp_m if not sp_mu else None))
                 rd_ref = ref_depth_mat[ref_rows, :] if ref_depth_mat.size > 0 else np.empty((0, 0), dtype=np.float32)
                 ad_ref = alt_depth_mat[ref_rows, :] if alt_depth_mat.size > 0 else np.empty((0, 0), dtype=np.float32)
                 keep_mask, hd_df = _evaluate_hdplot_loci(dosage_mat[pass_rows, :], dosage_mat[ref_rows, :], rd_ref, ad_ref, locus_ids, h_max=paralog_ho_threshold, d_max=hdplot_d_threshold, paraloss_catalog=paraloss_catalog, ref_cytotypes=ref_cytos, ref_ploidies=ref_plds)
@@ -387,7 +393,7 @@ def run_genomic_ingestion(
                             if np.any(hm_sc) and int(np.sum(((av_sc[hm_sc] / np.maximum(1.0, dp_sc[hm_sc])) >= 0.10) & ((av_sc[hm_sc] / np.maximum(1.0, dp_sc[hm_sc])) <= 0.90))) >= min_het_cfg:
                                 use_idx = sc_indices
                         u_pl, sp_m, sp_mu, has_u_cyto = cyto_ctx_by_sid.get(sid, (r_item.get("ploidy_level"), None, False, False))
-                        inf_c, nq_d = _infer_sample_cytotype(ref_depth_mat[sidx, use_idx], alt_depth_mat[sidx, use_idx], dosage_mat[sidx, use_idx], u_pl, species_modal_ploidy=sp_m, is_multi_cytotype=sp_mu, min_het_loci=min_het_cfg, strong_delta_bic=strong_bic_cfg, min_delta_logl_per_locus=min_logl_per_locus_cfg)
+                        inf_c, nq_d = _cached_cyto(sidx, use_idx, u_pl, sp_m, sp_mu)
                         return r_item, sid, inf_c, nq_d, has_u_cyto
                     n_cw = min(resolve_max_workers(), len(pass_recs)) if len(pass_recs) >= 8 else 1
                     cyto_results = list(ThreadPoolExecutor(max_workers=n_cw).map(_fit_cyto_one, pass_recs)) if n_cw > 1 else [_fit_cyto_one(r_item) for r_item in pass_recs]
@@ -445,8 +451,7 @@ def run_genomic_ingestion(
 
     if conn is not None:
         try:
-            if not demo and records:
-                upsert_genomic_samples(conn, records, preserve_existing_on_null=True)
+            if not demo and records: upsert_genomic_samples(conn, records, preserve_existing_on_null=True)
         finally:
             conn.close()
 
@@ -473,18 +478,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--check-dynamic", action="store_true", help="Print HAS_DYNAMIC_GENOMIC_INPUTS=0/1 and exit 0 cleanly.")
     args = parser.parse_args(list(argv) if argv is not None else None)
     if args.check_only:
-        print(f"HAS_GENOMIC_INPUTS={1 if discover_genomic_inputs(args.genomics_dir).has_genetic_payload else 0}")
-        return 0
+        print(f"HAS_GENOMIC_INPUTS={1 if discover_genomic_inputs(args.genomics_dir).has_genetic_payload else 0}"); return 0
     if args.check_dynamic:
         assets = discover_genomic_inputs(args.genomics_dir)
         ok = assets.has_genetic_payload or has_valid_public_genomic_records(assets) or bool(args.focal_taxon) or bool(args.vouchers and Path(args.vouchers).is_file())
-        print(f"HAS_DYNAMIC_GENOMIC_INPUTS={1 if ok else 0}")
-        return 0
-    run_genomic_ingestion(
-        args.genomics_dir, args.out_dir, db_path=args.db_path, min_hq_reads=args.min_hq_reads, max_missing_rate=args.max_missing,
-        paralog_ho_threshold=args.paralog_ho, hdplot_d_threshold=args.hdplot_d, demo=bool(args.demo),
-        vouchers_csv=args.vouchers, focal_taxon=args.focal_taxon, intraspecific_mode=bool(args.intraspecific_mode), genomic_tier=args.genomic_tier,
-    )
+        print(f"HAS_DYNAMIC_GENOMIC_INPUTS={1 if ok else 0}"); return 0
+    run_genomic_ingestion(args.genomics_dir, args.out_dir, db_path=args.db_path, min_hq_reads=args.min_hq_reads, max_missing_rate=args.max_missing, paralog_ho_threshold=args.paralog_ho, hdplot_d_threshold=args.hdplot_d, demo=bool(args.demo), vouchers_csv=args.vouchers, focal_taxon=args.focal_taxon, intraspecific_mode=bool(args.intraspecific_mode), genomic_tier=args.genomic_tier)
     return 0
 
 

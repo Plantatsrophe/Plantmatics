@@ -216,12 +216,8 @@ def rescore_anatomical_leaf_zones(el_df: pd.DataFrame) -> List[Tuple[float, floa
 
 
 def persist_rescored_leaves_to_sqlite(
-    conn: Any,
-    el_df: pd.DataFrame,
-    upd_photo: Dict[str, List[Optional[float]]],
-    crown_backfills: List[Tuple[float, float, str, int]],
-    ruler_cal_scales: Dict[str, float],
-    unboxed_scales: Dict[str, float],
+    conn: Any, el_df: pd.DataFrame, upd_photo: Dict[str, List[Optional[float]]],
+    crown_backfills: List[Tuple[float, float, str, int]], ruler_cal_scales: Dict[str, float], unboxed_scales: Dict[str, float],
 ) -> None:
     """Persist rescored QC, traits, ruler scales, photometry, and leaf zones atomically to SQLite."""
     has_pet_px, has_pbr = int("petiole_length_px" in el_df.columns), int("petiole_to_blade_ratio" in el_df.columns)
@@ -232,8 +228,7 @@ def persist_rescored_leaves_to_sqlite(
                 el_df.loc[uncal_m, c_mm] = np.nan
     sql_rows: List[Tuple[Any, ...]] = []
     for pos_i, (_, r_u) in enumerate(el_df.iterrows()):
-        ss_val, is_abax_i = str(r_u.get("scale_source") or ""), int(r_u.get("is_abaxial_pressed_leaf") or 0)
-        is_cal_i = int(r_u.get("is_calibrated_mm") or 0)
+        ss_val, is_abax_i, is_cal_i = str(r_u.get("scale_source") or ""), int(r_u.get("is_abaxial_pressed_leaf") or 0), int(r_u.get("is_calibrated_mm") or 0)
         sql_rows.append((
             _opt_float(r_u["solidity"]), _opt_float(r_u["circularity"]),
             int(r_u["detector_class_id"]), int(r_u["is_crop_clipped"]),
@@ -242,20 +237,14 @@ def persist_rescored_leaves_to_sqlite(
             str(r_u["qc_flag_reason"]), str(r_u["leaf_zone"] or "basal"),
             _opt_float(r_u.get("leaf_zone_confidence")), _opt_float(r_u.get("dist_from_crown_norm")),
             _opt_float(r_u.get("pixels_per_mm")), is_cal_i, ss_val, ss_val,
-            has_pet_px, _opt_float(r_u.get("petiole_length_px")),
-            has_pbr, _opt_float(r_u.get("petiole_to_blade_ratio")),
+            has_pet_px, _opt_float(r_u.get("petiole_length_px")), has_pbr, _opt_float(r_u.get("petiole_to_blade_ratio")),
             is_cal_i, _opt_float(r_u.get("area_mm2")), is_cal_i, _opt_float(r_u.get("blade_length_mm")),
             is_cal_i, _opt_float(r_u.get("blade_width_mm")), is_cal_i, _opt_float(r_u.get("petiole_length_mm")),
             is_cal_i, _opt_float(r_u.get("petiole_width_mm")), _opt_float(r_u.get("basal_cordate_index")),
-            _opt_float(r_u.get("margin_serration_index")), _opt_float(r_u.get("margin_tooth_acuteness")),
-            _opt_float(r_u.get("terminal_lobe_area_frac")),
-            is_abax_i, _opt_float(upd_photo["blade_cie_l_norm"][pos_i]),
-            _opt_float(upd_photo["blade_cie_l_sd"][pos_i]),
-            is_abax_i, _opt_float(upd_photo["blade_cie_l_sheet_delta"][pos_i]),
-            _opt_float(upd_photo["blade_cie_l_q85_sheet_delta"][pos_i]),
-            _opt_float(upd_photo["basal_zone_cie_l_delta"][pos_i]),
-            _opt_float(upd_photo["blade_cie_a_delta"][pos_i]),
-            _opt_float(upd_photo["blade_cie_b_delta"][pos_i]),
+            _opt_float(r_u.get("margin_serration_index")), _opt_float(r_u.get("margin_tooth_acuteness")), _opt_float(r_u.get("terminal_lobe_area_frac")),
+            is_abax_i, _opt_float(upd_photo["blade_cie_l_norm"][pos_i]), _opt_float(upd_photo["blade_cie_l_sd"][pos_i]),
+            is_abax_i, _opt_float(upd_photo["blade_cie_l_sheet_delta"][pos_i]), _opt_float(upd_photo["blade_cie_l_q85_sheet_delta"][pos_i]),
+            _opt_float(upd_photo["basal_zone_cie_l_delta"][pos_i]), _opt_float(upd_photo["blade_cie_a_delta"][pos_i]), _opt_float(upd_photo["blade_cie_b_delta"][pos_i]),
             is_abax_i, _opt_float(r_u.get("abaxial_cie_l_sheet_delta")),
             str(r_u["catalogNumber"]), int(r_u["plant_individual_id"]), int(r_u["leaf_id"]),
         ))
@@ -278,10 +267,7 @@ def persist_rescored_leaves_to_sqlite(
 
 
 def sync_rescored_csv_snapshots(
-    el_df: pd.DataFrame,
-    eff_manifest: Path,
-    ruler_cal_scales: Dict[str, float],
-    unboxed_scales: Dict[str, float],
+    el_df: pd.DataFrame, eff_manifest: Path, ruler_cal_scales: Dict[str, float], unboxed_scales: Dict[str, float]
 ) -> None:
     """Synchronize rescored voucher scale and leaf QC/zone columns into companion CSV snapshots."""
     log = _resolve_hook("logger", logger, _ORIG_GLOBALS)
@@ -292,17 +278,23 @@ def sync_rescored_csv_snapshots(
         if curated_csv.is_file() and curated_csv.stat().st_size > 0:
             c_df = pd.read_csv(curated_csv, low_memory=False)
             if "catalogNumber" in c_df.columns:
-                for ci in c_df.index:
-                    c_key = str(c_df.at[ci, "catalogNumber"]).strip()
-                    if c_key in ruler_cal_scales:
-                        upd_v = (float(ruler_cal_scales[c_key]), True, "ruler_calibrated")
-                    elif c_key in unboxed_scales:
-                        upd_v = (float(unboxed_scales[c_key]), False, "tick_lattice_unboxed")
-                    else:
-                        continue
-                    for col_v, val_v in zip(("pixels_per_mm", "is_calibrated_mm", "scale_source"), upd_v):
-                        if col_v in c_df.columns:
-                            c_df.at[ci, col_v] = val_v
+                c_keys = c_df["catalogNumber"].astype(str).str.strip()
+                m_rc = c_keys.isin(ruler_cal_scales) if ruler_cal_scales else pd.Series(False, index=c_df.index)
+                m_ub = ((~m_rc) & c_keys.isin(unboxed_scales)) if unboxed_scales else pd.Series(False, index=c_df.index)
+                if bool(m_rc.any() or m_ub.any()):
+                    if "pixels_per_mm" in c_df.columns:
+                        c_df["pixels_per_mm"] = pd.to_numeric(c_df["pixels_per_mm"], errors="coerce")
+                        if bool(m_rc.any()):
+                            c_df.loc[m_rc, "pixels_per_mm"] = c_keys.loc[m_rc].map(ruler_cal_scales).astype(float)
+                        if bool(m_ub.any()):
+                            c_df.loc[m_ub, "pixels_per_mm"] = c_keys.loc[m_ub].map(unboxed_scales).astype(float)
+                    for col_o, rc_v, ub_v in (("is_calibrated_mm", True, False), ("scale_source", "ruler_calibrated", "tick_lattice_unboxed")):
+                        if col_o in c_df.columns:
+                            c_df[col_o] = c_df[col_o].astype(object)
+                            if bool(m_rc.any()):
+                                c_df.loc[m_rc, col_o] = rc_v
+                            if bool(m_ub.any()):
+                                c_df.loc[m_ub, col_o] = ub_v
                 write_atomic(curated_csv, c_df.to_csv(index=False))
 
     if eff_manifest.is_file() and eff_manifest.stat().st_size > 0:
@@ -310,13 +302,14 @@ def sync_rescored_csv_snapshots(
         if {"catalogNumber", "leaf_id"}.issubset(m_df.columns):
             if "plant_individual_id" not in m_df.columns:
                 m_df["plant_individual_id"] = 0
-            key_to_idx: Dict[Tuple[str, int, int], int] = {}
-            cat_leaf_to_idx: Dict[Tuple[str, int], int] = {}
-            for r_i, mr in m_df.iterrows():
-                cat_m, lid_m = str(mr["catalogNumber"]).strip(), int(mr["leaf_id"])
-                pid_m = int(mr["plant_individual_id"]) if pd.notna(mr["plant_individual_id"]) else 0
-                key_to_idx[(cat_m, pid_m, lid_m)] = int(r_i)
-                cat_leaf_to_idx.setdefault((cat_m, lid_m), int(r_i))
+            m_cats = m_df["catalogNumber"].astype(str).str.strip().tolist()
+            m_pids = pd.to_numeric(m_df["plant_individual_id"], errors="coerce").fillna(0).astype(int).tolist()
+            m_lids = pd.to_numeric(m_df["leaf_id"], errors="coerce").fillna(0).astype(int).tolist()
+            key_to_pos: Dict[Tuple[str, int, int], int] = {}
+            cat_leaf_to_pos: Dict[Tuple[str, int], int] = {}
+            for pos_m, (cm, pm, lm) in enumerate(zip(m_cats, m_pids, m_lids)):
+                key_to_pos[(cm, pm, lm)] = pos_m
+                cat_leaf_to_pos.setdefault((cm, lm), pos_m)
             for col_s in _SYNC_COLS:
                 if col_s not in m_df.columns:
                     m_df[col_s] = (
@@ -335,38 +328,38 @@ def sync_rescored_csv_snapshots(
                     m_df[col_s] = m_df[col_s].fillna("").astype(str)
                 elif col_s not in _NON_FLOAT_SYNC_COLS:
                     m_df[col_s] = pd.to_numeric(m_df[col_s], errors="coerce")
-            for _, r_u in el_df.iterrows():
-                cat_u, lid_u = str(r_u["catalogNumber"]).strip(), int(r_u["leaf_id"])
-                mi = key_to_idx.get((cat_u, int(r_u["plant_individual_id"]), lid_u))
-                if mi is None:
-                    mi = cat_leaf_to_idx.get((cat_u, lid_u))
-                if mi is not None:
-                    for col_s in _SYNC_COLS:
-                        if col_s in _BOOL_SYNC_COLS:
-                            m_df.at[mi, col_s] = bool(r_u[col_s])
-                        elif col_s in _INT_SYNC_COLS:
-                            m_df.at[mi, col_s] = int(r_u[col_s])
-                        elif col_s in _STR_SYNC_COLS:
-                            m_df.at[mi, col_s] = str(r_u.get(col_s) or "")
-                        elif col_s in r_u:
-                            m_df.at[mi, col_s] = r_u[col_s]
+            u_cats = el_df["catalogNumber"].astype(str).str.strip().tolist()
+            u_pids = pd.to_numeric(el_df["plant_individual_id"], errors="coerce").fillna(0).astype(int).tolist()
+            u_lids = pd.to_numeric(el_df["leaf_id"], errors="coerce").fillna(0).astype(int).tolist()
+            pos_to_src: Dict[int, int] = {}
+            for src_i, (cu, pu, lu) in enumerate(zip(u_cats, u_pids, u_lids)):
+                mp = key_to_pos.get((cu, pu, lu), cat_leaf_to_pos.get((cu, lu)))
+                if mp is not None:
+                    pos_to_src[mp] = src_i
+            if pos_to_src:
+                dst_pos = np.fromiter(pos_to_src.keys(), dtype=np.intp, count=len(pos_to_src))
+                src_pos = np.fromiter(pos_to_src.values(), dtype=np.intp, count=len(pos_to_src))
+                for col_s in _SYNC_COLS:
+                    col_loc = m_df.columns.get_loc(col_s)
+                    if col_s in _BOOL_SYNC_COLS:
+                        m_df.iloc[dst_pos, col_loc] = el_df[col_s].iloc[src_pos].astype(bool).to_numpy()
+                    elif col_s in _INT_SYNC_COLS:
+                        m_df.iloc[dst_pos, col_loc] = pd.to_numeric(el_df[col_s].iloc[src_pos], errors="coerce").fillna(0).astype(int).to_numpy()
+                    elif col_s in _STR_SYNC_COLS:
+                        m_df.iloc[dst_pos, col_loc] = el_df[col_s].iloc[src_pos].fillna("").astype(str).tolist()
+                    elif col_s in el_df.columns:
+                        m_df.iloc[dst_pos, col_loc] = pd.to_numeric(el_df[col_s].iloc[src_pos], errors="coerce").to_numpy(dtype=float)
             write_atomic(eff_manifest, m_df.to_csv(index=False))
             log.info(f"Synchronized updated QC and zone columns to {eff_manifest}")
 
 
 def rescore_tier_a_leaves_impl(
-    db_path: Optional[Path] = None,
-    data_dir: Optional[Path] = None,
-    manifest_csv: Optional[Path] = None,
-    segment_partial_leaves: Optional[bool] = None,
-    recompute_photometry: bool = False,
-    workers: Optional[int] = None,
+    db_path: Optional[Path] = None, data_dir: Optional[Path] = None, manifest_csv: Optional[Path] = None,
+    segment_partial_leaves: Optional[bool] = None, recompute_photometry: bool = False, workers: Optional[int] = None,
 ) -> Dict[str, int]:
     """Re-evaluates read-only leaf QC gates, Packera traits, ruler scales, photometry, and basal/cauline zones."""
-    proj_root = _resolve_hook("PROJECT_ROOT", PROJECT_ROOT, _ORIG_GLOBALS)
-    log = _resolve_hook("logger", logger, _ORIG_GLOBALS)
-    cfg_cls = _resolve_hook("PipelineConfig", PipelineConfig, _ORIG_GLOBALS)
-    resolve_wk = _resolve_hook("resolve_max_workers", resolve_max_workers, _ORIG_GLOBALS)
+    proj_root, log = _resolve_hook("PROJECT_ROOT", PROJECT_ROOT, _ORIG_GLOBALS), _resolve_hook("logger", logger, _ORIG_GLOBALS)
+    cfg_cls, resolve_wk = _resolve_hook("PipelineConfig", PipelineConfig, _ORIG_GLOBALS), _resolve_hook("resolve_max_workers", resolve_max_workers, _ORIG_GLOBALS)
     get_conn = _resolve_hook("get_db_connection", get_db_connection, _ORIG_GLOBALS)
 
     cfg = cfg_cls.from_yaml()
@@ -375,6 +368,8 @@ def rescore_tier_a_leaves_impl(
     seg_partial = bool(segment_partial_leaves) if segment_partial_leaves is not None else bool(getattr(cfg.segmentation, "segment_partial_leaves", False))
 
     conn = get_conn(db_path=db_path, init_schema=True)
+    db_str = "" if db_path is None else str(db_path)
+    can_reopen = (get_conn is get_db_connection) and (db_str != ":memory:") and ("mode=memory" not in db_str)
     try:
         el_df = pd.read_sql_query(_EXTRACT_LEAVES_SQL, conn)
         if el_df.empty:
@@ -383,6 +378,9 @@ def rescore_tier_a_leaves_impl(
                 "total": 0, "efa_qc_pass": 0, "flagged": 0, "basal": 0, "cauline": 0,
                 "ruler_calibrated_vouchers": 0, "tick_lattice_unboxed_vouchers": 0, "photometry_recomputed": 0,
             }
+        if can_reopen:
+            conn.close()
+            conn = None
 
         n_rows = len(el_df)
         n_workers = max(1, int(workers)) if (workers is not None and int(workers) >= 1) else resolve_wk(default=os.cpu_count() or 8, cap=64)
@@ -392,7 +390,12 @@ def rescore_tier_a_leaves_impl(
         upd_photo, n_photo_upd, n_sheet_delta_rec = recompute_leaf_photometry_and_abaxial_flags(
             el_df, eff_data_dir, recompute_photometry, n_workers
         )
+        if conn is None:
+            conn = get_conn(db_path=db_path, init_schema=False)
         persist_rescored_leaves_to_sqlite(conn, el_df, upd_photo, crown_backfills, ruler_cal_scales, unboxed_scales)
+        if can_reopen:
+            conn.close()
+            conn = None
         sync_rescored_csv_snapshots(el_df, eff_manifest, ruler_cal_scales, unboxed_scales)
 
         n_pass = int((el_df["efa_qc_pass"] == 1).sum())
@@ -405,15 +408,13 @@ def rescore_tier_a_leaves_impl(
             f"tick_lattice_unboxed={len(unboxed_scales)}."
         )
         return {
-            "total": n_rows, "efa_qc_pass": n_pass, "flagged": n_flag,
-            "basal": n_bas, "cauline": n_caul,
-            "ruler_calibrated_vouchers": len(ruler_cal_scales),
-            "tick_lattice_unboxed_vouchers": len(unboxed_scales),
-            "photometry_recomputed": n_photo_upd,
-            "sheet_delta_recovered": n_sheet_delta_rec,
+            "total": n_rows, "efa_qc_pass": n_pass, "flagged": n_flag, "basal": n_bas, "cauline": n_caul,
+            "ruler_calibrated_vouchers": len(ruler_cal_scales), "tick_lattice_unboxed_vouchers": len(unboxed_scales),
+            "photometry_recomputed": n_photo_upd, "sheet_delta_recovered": n_sheet_delta_rec,
         }
     finally:
-        conn.close()
+        if conn is not None:
+            conn.close()
 
 
 _ORIG_GLOBALS.update(globals())

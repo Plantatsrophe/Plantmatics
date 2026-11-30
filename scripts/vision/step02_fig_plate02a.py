@@ -22,6 +22,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from scripts.vision.step02_fig_ect_exemplars import (
     _render_lm3_ect_rgb, _render_lm3_silhouette_card, export_taxon_ect_exemplars, filter_canonical_cauline_exemplar_pool,
 )
+from scripts.vision.step02_fig_parallel_utils import batch_screen_smooth_closed_masks
 from scripts.vision.step02_fig_style_assets import (
     _atomic_save_matplotlib_fig, _discover_downstream_table, _is_valid_smooth_closed_mask,
     _load_mask_or_contour_u8, _parse_bool_val, _resolve_asset_path, _resolve_facade_hook,
@@ -80,6 +81,9 @@ def _is_exemplar_eligible(row: pd.Series, out_dir: Path, misid_cats: Set[str], o
     return _resolve_facade_hook("_is_valid_smooth_closed_mask", _is_valid_smooth_closed_mask, _ORIG_IS_VALID_MASK)(row.get("mask_path", ""), out_dir)
 
 
+_ORIG_IS_EXEMPLAR_ELIGIBLE = _is_exemplar_eligible
+
+
 def _pick_distinct_quantile_rows(cand_df: pd.DataFrame, quantiles: Sequence[float], window: float = 0.10) -> List[Optional[pd.Series]]:
     """Select distinct authority-, archetype-, and calibration-prioritized leaves near target shape quantiles."""
     if len(cand_df) == 0:
@@ -111,19 +115,14 @@ def _pick_distinct_quantile_rows(cand_df: pd.DataFrame, quantiles: Sequence[floa
         if win:
             chosen_pos = max(win, key=lambda p: (*meta_scores[p], -abs(q_pos[p] - q)))
         else:
-            chosen_pos = min(
-                avail,
-                key=lambda p: (round(abs(q_pos[p] - q), 6), -meta_scores[p][0], -meta_scores[p][1], -meta_scores[p][2], -meta_scores[p][3], -meta_scores[p][4]),
-            )
+            chosen_pos = min(avail, key=lambda p: (round(abs(q_pos[p] - q), 6), *(-x for x in meta_scores[p])))
         used_idx.add(ranked.index[chosen_pos])
         picked.append(ranked.iloc[chosen_pos])
     return picked
 
 
 def prepare_step02_figure_context(
-    extracted_df: pd.DataFrame,
-    out_dir: Path,
-    vouchers_df: Optional[pd.DataFrame] = None,
+    extracted_df: pd.DataFrame, out_dir: Path, vouchers_df: Optional[pd.DataFrame] = None
 ) -> Dict[str, Any]:
     """Clean stale legacy artifacts, enrich Step 02 manifests with voucher/QC flags, and build shared plate context."""
     discover_fn = _resolve_facade_hook("_discover_downstream_table", _discover_downstream_table, _ORIG_DISCOVER_TABLE)
@@ -136,13 +135,11 @@ def prepare_step02_figure_context(
     active_cats: Set[str] = set(df["cat_clean"].unique()) - {"", "nan", "None"}
 
     # Enrich taxon, infraspecific rank, ruler scale, and scan paths from curated_vouchers.csv if available
-    if vouchers_df is None:
-        v_cand = discover_fn("curated_vouchers.csv", out_dir, active_cats)
-        if v_cand is not None:
-            try:
-                vouchers_df = pd.read_csv(v_cand, low_memory=False)
-            except Exception:
-                vouchers_df = None
+    if vouchers_df is None and (v_cand := discover_fn("curated_vouchers.csv", out_dir, active_cats)) is not None:
+        try:
+            vouchers_df = pd.read_csv(v_cand, low_memory=False)
+        except Exception:
+            vouchers_df = None
 
     if vouchers_df is not None and len(vouchers_df) > 0 and "catalogNumber" in vouchers_df.columns:
         v_sub = vouchers_df.drop_duplicates(subset=["catalogNumber"]).copy()
@@ -158,14 +155,10 @@ def prepare_step02_figure_context(
 
     sp_col = next((c for c in ("species_standardized", "scientificName", "species_name", "species_raw", "taxon") if c in df.columns), None)
     inf_col = "infraspecific_taxon" if "infraspecific_taxon" in df.columns else None
-    if sp_col is not None:
-        df["species_clean"] = (
-            [_standardize_packera_species_py(s, inf) for s, inf in zip(df[sp_col], df[inf_col])]
-            if inf_col is not None
-            else df[sp_col].apply(_standardize_packera_species_py)
-        )
-    else:
-        df["species_clean"] = "Unassigned_Packera"
+    df["species_clean"] = (
+        ([_standardize_packera_species_py(s, inf) for s, inf in zip(df[sp_col], df[inf_col])] if inf_col else df[sp_col].apply(_standardize_packera_species_py))
+        if sp_col is not None else "Unassigned_Packera"
+    )
 
     df["solidity_clean"] = pd.to_numeric(df.get("solidity", df.get("sol_val", np.nan)), errors="coerce")
     df["ar_clean"] = pd.to_numeric(df.get("aspect_ratio", df.get("ar_val", np.nan)), errors="coerce")
@@ -177,61 +170,72 @@ def prepare_step02_figure_context(
     outlier_cats: Set[str] = set()
     misid_cats: Set[str] = set()
 
-    ind_efa_p = discover_fn("leaf_efa_harmonics_individual.csv", out_dir, active_cats)
-    if ind_efa_p is not None:
+    if (ind_efa_p := discover_fn("leaf_efa_harmonics_individual.csv", out_dir, active_cats)) is not None:
         try:
             ind_df = pd.read_csv(ind_efa_p, low_memory=False)
             if {"catalogNumber", "is_contour_outlier"}.issubset(ind_df.columns):
                 for _, r_i in ind_df.iterrows():
                     if _parse_bool_val(r_i.get("is_contour_outlier", False)):
                         c_s = str(r_i["catalogNumber"]).strip()
-                        if "leaf_id" in ind_df.columns and pd.notna(r_i.get("leaf_id")):
-                            outlier_leaf_keys.add((c_s, int(float(r_i["leaf_id"]))))
-                        else:
-                            outlier_cats.add(c_s)
+                        outlier_leaf_keys.add((c_s, int(float(r_i["leaf_id"])))) if ("leaf_id" in ind_df.columns and pd.notna(r_i.get("leaf_id"))) else outlier_cats.add(c_s)
             if "leaf_quality_weight" in ind_df.columns and "leaf_quality_weight" not in df.columns and "catalogNumber" in ind_df.columns:
                 lqw_map: Dict[Tuple[str, int], float] = {}
                 for _, r_w in ind_df.iterrows():
-                    c_w = str(r_w.get("catalogNumber", "")).strip()
-                    lid_w = int(float(r_w.get("leaf_id", 1))) if pd.notna(r_w.get("leaf_id", 1)) else 1
+                    c_w, lid_w = str(r_w.get("catalogNumber", "")).strip(), (int(float(r_w.get("leaf_id", 1))) if pd.notna(r_w.get("leaf_id", 1)) else 1)
                     w_v = pd.to_numeric(r_w.get("leaf_quality_weight", None), errors="coerce")
                     if c_w and pd.notna(w_v):
                         lqw_map[(c_w, lid_w)] = float(w_v)
                         lqw_map.setdefault((c_w, -1), float(w_v))
                 if lqw_map:
-                    df["leaf_quality_weight"] = [
-                        lqw_map.get(
-                            (str(r.get("cat_clean", "")).strip(), int(float(r.get("leaf_id", 1))) if pd.notna(r.get("leaf_id", 1)) else 1),
-                            lqw_map.get((str(r.get("cat_clean", "")).strip(), -1), float("nan")),
-                        )
-                        for _, r in df.iterrows()
-                    ]
+                    lids_df = pd.to_numeric(df["leaf_id"], errors="coerce").fillna(1).astype(int) if "leaf_id" in df.columns else pd.Series(1, index=df.index)
+                    df["leaf_quality_weight"] = [lqw_map.get((c, l), lqw_map.get((c, -1), float("nan"))) for c, l in zip(df["cat_clean"], lids_df)]
         except Exception:
             pass
 
-    otu_efa_p = discover_fn("leaf_efa_harmonics.csv", out_dir, active_cats)
-    if otu_efa_p is not None:
+    if (otu_efa_p := discover_fn("leaf_efa_harmonics.csv", out_dir, active_cats)) is not None:
         try:
             otu_df = pd.read_csv(otu_efa_p, low_memory=False)
             if {"catalogNumber", "is_contour_outlier"}.issubset(otu_df.columns):
-                for _, r_o in otu_df.iterrows():
-                    if _parse_bool_val(r_o.get("is_contour_outlier", False)):
-                        outlier_cats.add(str(r_o["catalogNumber"]).strip())
+                outlier_cats.update(str(r_o["catalogNumber"]).strip() for _, r_o in otu_df.iterrows() if _parse_bool_val(r_o.get("is_contour_outlier", False)))
         except Exception:
             pass
 
-    mflags_p = discover_fn("morphometric_flags.csv", out_dir, active_cats)
-    if mflags_p is not None:
+    if (mflags_p := discover_fn("morphometric_flags.csv", out_dir, active_cats)) is not None:
         try:
             mf_df = pd.read_csv(mflags_p, low_memory=False)
             if "catalogNumber" in mf_df.columns:
-                for _, r_m in mf_df.iterrows():
-                    if _parse_bool_val(r_m.get("misidentification_flag", False)) or _parse_bool_val(r_m.get("is_confident_label_noise", False)):
-                        misid_cats.add(str(r_m["catalogNumber"]).strip())
+                misid_cats.update(
+                    str(r_m["catalogNumber"]).strip() for _, r_m in mf_df.iterrows()
+                    if _parse_bool_val(r_m.get("misidentification_flag", False)) or _parse_bool_val(r_m.get("is_confident_label_noise", False))
+                )
         except Exception:
             pass
 
-    df["exemplar_ok"] = [_is_exemplar_eligible(r, out_dir, misid_cats, outlier_cats, outlier_leaf_keys) for _, r in df.iterrows()]
+    elig_fn = _resolve_facade_hook("_is_exemplar_eligible", _is_exemplar_eligible, _ORIG_IS_EXEMPLAR_ELIGIBLE)
+    if elig_fn is not _ORIG_IS_EXEMPLAR_ELIGIBLE:
+        df["exemplar_ok"] = [elig_fn(r, out_dir, misid_cats, outlier_cats, outlier_leaf_keys) for _, r in df.iterrows()]
+    else:
+        is_vm_fn = _resolve_facade_hook("_is_valid_smooth_closed_mask", _is_valid_smooth_closed_mask, _ORIG_IS_VALID_MASK)
+        res_a_fn = _resolve_facade_hook("_resolve_asset_path", _resolve_asset_path, _ORIG_RESOLVE_ASSET_PATH)
+        lids_i = pd.to_numeric(df["leaf_id"], errors="coerce").fillna(1).astype(int) if "leaf_id" in df.columns else pd.Series(1, index=df.index)
+        pre_ok = ~df["cat_clean"].isin(misid_cats | outlier_cats)
+        if outlier_leaf_keys:
+            pre_ok &= pd.Series([(c, l) not in outlier_leaf_keys for c, l in zip(df["cat_clean"], lids_i)], index=df.index, dtype=bool)
+        if "efa_qc_pass" in df.columns:
+            pre_ok &= pd.Series([_parse_bool_val(v, default=True) if pd.notna(v) else True for v in df["efa_qc_pass"]], index=df.index, dtype=bool)
+        if "qc_flag_reason" in df.columns:
+            pre_ok &= df["qc_flag_reason"].fillna("PASS").astype(str).str.strip().str.upper().isin({"", "PASS", "OK", "NONE", "NA", "NAN"})
+        if "lm3_gates_pass" in df.columns:
+            pre_ok &= pd.Series([_parse_bool_val(v, default=True) if pd.notna(v) else True for v in df["lm3_gates_pass"]], index=df.index, dtype=bool)
+        if "archetype_score" in df.columns:
+            arch_s = pd.to_numeric(df["archetype_score"], errors="coerce")
+            pre_ok &= arch_s.isna() | (arch_s >= 0.72)
+        m_series = df["mask_path"] if "mask_path" in df.columns else pd.Series("", index=df.index)
+        m_map = batch_screen_smooth_closed_masks(m_series.loc[pre_ok].tolist(), out_dir, is_vm_fn, _ORIG_IS_VALID_MASK, res_a_fn, _ORIG_RESOLVE_ASSET_PATH)
+        valid_m = pd.Series([m_map.get("" if p is None else str(p).strip(), False) for p in m_series], index=df.index, dtype=bool)
+        if is_vm_fn is _ORIG_IS_VALID_MASK and res_a_fn is _ORIG_RESOLVE_ASSET_PATH:
+            df["_valid_closed_mask"] = valid_m
+        df["exemplar_ok"] = pre_ok & valid_m
     sp_counts = df["species_clean"].value_counts()
     valid_taxa = [s for s in sp_counts.index if s not in {"Unassigned_Packera", "Unknown", ""} and pd.notna(s)]
     if not valid_taxa:
@@ -277,24 +281,15 @@ def _evict_taped_medoid_if_needed(cand_row: Optional[pd.Series], pool_df: pd.Dat
     return cand_row
 
 
-def render_plate02a_and_ect_cache(
-    ctx: Dict[str, Any],
-    out_dir: Path,
-    save_fig_fn: Optional[Any] = None,
-) -> Path:
+def render_plate02a_and_ect_cache(ctx: Dict[str, Any], out_dir: Path, save_fig_fn: Optional[Any] = None) -> Path:
     """Export native LM3/ECT exemplar caches and render Plate 02A (`fig02a_lm3_organ_and_ect_exemplars.png`)."""
     import matplotlib
-
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib.gridspec import GridSpec
 
-    df: pd.DataFrame = ctx["df"]
-    active_taxa: List[str] = ctx["active_taxa"]
-    style_map: Dict[str, Tuple[str, str]] = ctx["style_map"]
-    has_cauline_any: bool = ctx["has_cauline_any"]
-    misid_cats: Set[str] = ctx["misid_cats"]
-    outlier_cats: Set[str] = ctx["outlier_cats"]
+    df, active_taxa, style_map = ctx["df"], ctx["active_taxa"], ctx["style_map"]
+    has_cauline_any, misid_cats, outlier_cats = ctx["has_cauline_any"], ctx["misid_cats"], ctx["outlier_cats"]
 
     export_ect_fn = _resolve_facade_hook("export_taxon_ect_exemplars", export_taxon_ect_exemplars, _ORIG_EXPORT_ECT)
     resolve_fn = _resolve_facade_hook("_resolve_asset_path", _resolve_asset_path, _ORIG_RESOLVE_ASSET_PATH)
@@ -313,11 +308,8 @@ def render_plate02a_and_ect_cache(
         logger.warning(f"Could not export taxon LM3/ECT exemplars: {exc_ect}")
 
     # 2. Plate 02A: dynamic rows = ALL active taxa/ranks (zero [:8] truncation)
-    n_rows_a = max(1, len(active_taxa))
-    n_cols_a = 5 if has_cauline_any else 4
-    fig_w_a = 14.6 if has_cauline_any else 12.4
-    fig_h_a = max(3.4, min(95.0, 1.72 * n_rows_a + 0.85))
-    fig_a = plt.figure(figsize=(fig_w_a, fig_h_a), dpi=300, layout="constrained")
+    n_rows_a, n_cols_a = max(1, len(active_taxa)), (5 if has_cauline_any else 4)
+    fig_a = plt.figure(figsize=(14.6 if has_cauline_any else 12.4, max(3.4, min(95.0, 1.72 * n_rows_a + 0.85))), dpi=300, layout="constrained")
     gs_a = GridSpec(n_rows_a, n_cols_a, figure=fig_a, wspace=0.08, hspace=0.18)
 
     col_headers = (
@@ -364,6 +356,7 @@ def render_plate02a_and_ect_cache(
                 ("ect", b_med, False, "Basal Radial ECT"), ("leaf", c_med, True, "Cauline Medoid"), ("ect", c_med, False, "Cauline Radial ECT"),
             ]
 
+        tile_cache: Dict[Tuple[Any, bool], Tuple[Optional[np.ndarray], Optional[np.ndarray]]] = {}
         for c_idx, (kind, row_sel, prefer_rgb, sub_tag) in enumerate(tile_specs):
             ax = fig_a.add_subplot(gs_a[r_idx, c_idx])
             ax.set_xticks([])
@@ -373,8 +366,7 @@ def render_plate02a_and_ect_cache(
                 sp_edge.set_linewidth(0.8)
 
             if c_idx == 0:
-                wrapped_sp = format_icn_taxon_mathtext(sp_name, abbreviate_genus=True)
-                wrapped_sp = re.sub(r"\s+(subsp\.|var\.|f\.)\s+", r"\n\1 ", wrapped_sp)
+                wrapped_sp = re.sub(r"\s+(subsp\.|var\.|f\.)\s+", r"\n\1 ", format_icn_taxon_mathtext(sp_name, abbreviate_genus=True))
                 ax.set_ylabel(f"{wrapped_sp}\n(n = {len(sp_all)} leaves)", fontsize=8.2, color="#111827", rotation=0, ha="right", va="center", labelpad=12)
 
             top_tag = col_headers[c_idx] if r_idx == 0 else sub_tag
@@ -386,7 +378,14 @@ def render_plate02a_and_ect_cache(
 
             cat_lbl = str(row_sel.get("cat_clean", row_sel.get("catalogNumber", "")))
             lid_lbl = int(float(row_sel.get("leaf_id", 1))) if pd.notna(row_sel.get("leaf_id", 1)) else 1
-            mask_u8, rgb_patch = load_mask_fn(row_sel, out_dir)
+            need_rgb = bool(kind != "ect" and prefer_rgb)
+            if (row_sel.name, need_rgb) in tile_cache:
+                mask_u8, rgb_patch = tile_cache[(row_sel.name, need_rgb)]
+            elif not need_rgb and (row_sel.name, True) in tile_cache:
+                mask_u8, rgb_patch = tile_cache[(row_sel.name, True)][0], None
+            else:
+                mask_u8, rgb_patch = load_mask_fn(row_sel, out_dir, want_rgb=need_rgb) if load_mask_fn is _ORIG_LOAD_MASK else load_mask_fn(row_sel, out_dir)
+                tile_cache[(row_sel.name, need_rgb)] = (mask_u8, rgb_patch)
             if mask_u8 is None or int(np.count_nonzero(mask_u8)) == 0:
                 ax.set_facecolor("#f9fafb")
                 ax.text(0.5, 0.5, f"{cat_lbl}\n(mask unavailable)", ha="center", va="center", fontsize=7.5, color="#9ca3af", transform=ax.transAxes)

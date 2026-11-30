@@ -187,10 +187,13 @@ theme_packera_pub <- function(base_size = 10.2) {
 }
 
 wrap_clean_label_r <- function(txt_vec, width = 28L) {
-  vapply(as.character(txt_vec), function(s) {
+  xv <- as.character(txt_vec); if (length(xv) == 0L) return(character(0))
+  u <- unique(xv)
+  ur <- vapply(u, function(s) {
     if (is.na(s) || !nzchar(trimws(s))) return("")
     paste(strwrap(trimws(s), width = width), collapse = "\n")
   }, character(1), USE.NAMES = FALSE)
+  ur[match(xv, u)]
 }
 
 add_centroid_repel_labels_gg <- function(p, cent_df, x_col, y_col, label_col, color_col = NULL, size = 2.85, allow_ggrepel = TRUE) {

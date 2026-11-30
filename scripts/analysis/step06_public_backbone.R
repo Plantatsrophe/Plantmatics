@@ -36,7 +36,26 @@ if (!exists(".match_skimmed_organellar_11mers", mode = "function")) .src_step06_
 
 .normalize_public_packera_taxon <- function(raw) {
   if (is.null(raw) || length(raw) == 0L) return(character(0))
-  vapply(as.character(raw), function(x) {
+  sen_map <- c(
+    tomentosus = "dubia", tomentosa = "dubia", aureus = "aurea",
+    anonymus = "anonyma", obovatus = "obovata", pauperculus = "paupercula",
+    schweinitzianus = "schweinitziana", millefolium = "millefolium", millefolia = "millefolium",
+    antennariifolius = "antennariifolia", glabellus = "glabella",
+    plattensis = "plattensis", pseudaureus = "pseudaurea",
+    indecorus = "indecora", canus = "cana", loratifolius = "loratifolia",
+    strepthanthifolius = "streptanthifolia", streptanthifolius = "streptanthifolia",
+    fendleri = "fendleri", multilobatus = "multilobata", neomexicanus = "neomexicana",
+    debilis = "debilis", werneriifolius = "werneriifolia", hartianus = "hartiana",
+    sanguisorboides = "sanguisorboides", dimorphophyllus = "dimorphophylla",
+    crocanthes = "crocanthes", hyperborealis = "hyperborealis", porteri = "porteri",
+    bellidifolius = "bellidifolia", ganderi = "ganderi", bernardinus = "bernardina",
+    hesperius = "hesperia", macounii = "macounii", cardamine = "cardamine",
+    cynthioides = "cynthioides", cymbalaria = "cymbalaria", flettii = "flettii",
+    layneae = "layneae", cleavelandii = "clevelandii", eurycephalus = "eurycephala",
+    bolanderi = "bolanderi", breweri = "breweri", memmingeri = "xmemmingeri", xmemmingeri = "xmemmingeri"
+  )
+  ch_in <- as.character(raw); u_in <- unique(ch_in)
+  u_out <- vapply(u_in, function(x) {
     if (is.na(x) || !nzchar(trimws(x))) return("")
     s <- trimws(gsub("[\"']", "", sub("^>", "", trimws(x))))
     if (grepl("\\|", s)) {
@@ -54,32 +73,9 @@ if (!exists(".match_skimmed_organellar_11mers", mode = "function")) .src_step06_
     m <- regexec("(^|[^[:alnum:]_])(Packera|Senecio|P\\.)[[:space:]]+[0-9]*([A-Za-z][A-Za-z0-9.-]*)", s, ignore.case = TRUE)
     reg <- regmatches(s, m)[[1L]]
     if (length(reg) >= 4L) {
-      gen_low <- tolower(reg[3L])
-      ep_raw <- sub("[-.].*$", "", reg[4L])
-      ep_low <- tolower(ep_raw)
+      gen_low <- tolower(reg[3L]); ep_low <- tolower(sub("[-.].*$", "", reg[4L]))
       if (ep_low %in% c("sp", "cf", "aff", "unk", "unknown")) return("")
-      sen_map <- c(
-        tomentosus = "dubia", tomentosa = "dubia", aureus = "aurea",
-        anonymus = "anonyma", obovatus = "obovata", pauperculus = "paupercula",
-        schweinitzianus = "schweinitziana", millefolium = "millefolium", millefolia = "millefolium",
-        antennariifolius = "antennariifolia", glabellus = "glabella",
-        plattensis = "plattensis", pseudaureus = "pseudaurea",
-        indecorus = "indecora", canus = "cana", loratifolius = "loratifolia",
-        strepthanthifolius = "streptanthifolia", streptanthifolius = "streptanthifolia",
-        fendleri = "fendleri", multilobatus = "multilobata", neomexicanus = "neomexicana",
-        debilis = "debilis", werneriifolius = "werneriifolia", hartianus = "hartiana",
-        sanguisorboides = "sanguisorboides", dimorphophyllus = "dimorphophylla",
-        crocanthes = "crocanthes", hyperborealis = "hyperborealis", porteri = "porteri",
-        bellidifolius = "bellidifolia", ganderi = "ganderi", bernardinus = "bernardina",
-        hesperius = "hesperia", macounii = "macounii", cardamine = "cardamine",
-        cynthioides = "cynthioides", cymbalaria = "cymbalaria", flettii = "flettii",
-        layneae = "layneae", cleavelandii = "clevelandii", eurycephalus = "eurycephala",
-        bolanderi = "bolanderi", breweri = "breweri", memmingeri = "xmemmingeri", xmemmingeri = "xmemmingeri"
-      )
-      if (gen_low == "senecio") {
-        if (ep_low %in% names(sen_map)) return(paste("Packera", sen_map[[ep_low]]))
-        return(paste("Senecio", ep_low))
-      }
+      if (gen_low == "senecio") return(if (ep_low %in% names(sen_map)) paste("Packera", sen_map[[ep_low]]) else paste("Senecio", ep_low))
       if (ep_low %in% c("tomentosa", "tomentosus")) return("Packera dubia")
       if (ep_low == "millefolia") return("Packera millefolium")
       if (ep_low %in% c("memmingeri", "xmemmingeri")) return("Packera xmemmingeri")
@@ -89,6 +85,7 @@ if (!exists(".match_skimmed_organellar_11mers", mode = "function")) .src_step06_
     if (tolower(s) %in% c("tomentosa", "tomentosus")) return("Packera dubia")
     s
   }, character(1L), USE.NAMES = FALSE)
+  u_out[match(ch_in, u_in)]
 }
 
 .read_clean_public_tree <- function(tre_path) {
@@ -213,9 +210,9 @@ select_backbone_guided_outgroup <- function(uniq_taxa, p_dist, backbone = NULL) 
   list(outgroup = outgroup, tree_order = base_ord, source = "public_nuclear_backbone")
 }
 
-.nearest_and_neighbors <- function(tr, norm_tx, k = 3L) {
+.nearest_and_neighbors <- function(tr, norm_tx, k = 3L, coph = NULL) {
   if (is.null(tr) || !(norm_tx %in% tr$tip.label)) return(list(present = FALSE, sister = NA_character_, neigh = character(0)))
-  coph <- ape::cophenetic.phylo(tr)
+  if (is.null(coph)) coph <- ape::cophenetic.phylo(tr)
   others <- setdiff(colnames(coph), norm_tx)
   if (length(others) == 0L) return(list(present = TRUE, sister = NA_character_, neigh = character(0)))
   d <- sort(coph[norm_tx, others], na.last = TRUE)
@@ -290,15 +287,19 @@ evaluate_public_backbone_and_organellar <- function(pass_df, raw_geno_dir, out_d
   shared_tips <- if (!is.null(mo_tr) && !is.null(ap_tr)) intersect(mo_tr$tip.label, ap_tr$tip.label) else character(0)
   mo_sh <- if (length(shared_tips) >= 4L) ape::keep.tip(mo_tr, shared_tips) else NULL
   ap_sh <- if (length(shared_tips) >= 4L) ape::keep.tip(ap_tr, shared_tips) else NULL
+  coph_mo <- if (!is.null(mo_tr)) ape::cophenetic.phylo(mo_tr) else NULL
+  coph_ap <- if (!is.null(ap_tr)) ape::cophenetic.phylo(ap_tr) else NULL
+  coph_ms <- if (!is.null(mo_sh)) ape::cophenetic.phylo(mo_sh) else NULL
+  coph_as <- if (!is.null(ap_sh)) ape::cophenetic.phylo(ap_sh) else NULL
 
   conc_rows <- lapply(uniq_tx, function(tx) {
     ntx <- .normalize_public_packera_taxon(tx)
-    m_info <- .nearest_and_neighbors(mo_tr, ntx, k = 3L)
-    a_info <- .nearest_and_neighbors(ap_tr, ntx, k = 3L)
+    m_info <- .nearest_and_neighbors(mo_tr, ntx, k = 3L, coph = coph_mo)
+    a_info <- .nearest_and_neighbors(ap_tr, ntx, k = 3L, coph = coph_ap)
     jacc <- NA_real_; conc_flag <- NA
     if (!is.null(mo_sh) && !is.null(ap_sh) && (ntx %in% shared_tips)) {
-      nm <- .nearest_and_neighbors(mo_sh, ntx, k = 3L)$neigh
-      na <- .nearest_and_neighbors(ap_sh, ntx, k = 3L)$neigh
+      nm <- .nearest_and_neighbors(mo_sh, ntx, k = 3L, coph = coph_ms)$neigh
+      na <- .nearest_and_neighbors(ap_sh, ntx, k = 3L, coph = coph_as)$neigh
       if (length(union(nm, na)) > 0L) {
         jacc <- round(length(intersect(nm, na)) / length(union(nm, na)), 4)
         conc_flag <- isTRUE(jacc >= 0.5)

@@ -4,6 +4,25 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # Morphometric subspace selection, robust medoid, FastMCD, and pooled covariance
 # ==============================================================================
 
+.fast_oneway_anova_fp <- function(v_vec, g_fac, min_n = 6L) {
+  ok <- is.finite(v_vec) & !is.na(g_fac)
+  n_ok <- sum(ok)
+  if (n_ok < min_n) return(c(0.0, 1.0))
+  gi <- as.integer(g_fac[ok])
+  nk_all <- tabulate(gi, nbins = nlevels(g_fac))
+  pos_g <- which(nk_all > 0L); k_eff <- length(pos_g)
+  if (k_eff < 2L || n_ok <= k_eff) return(c(0.0, 1.0))
+  vy <- v_vec[ok] - mean(v_vec[ok]); ss_tot <- sum(vy * vy)
+  if (!is.finite(ss_tot) || ss_tot <= 1e-20) return(c(0.0, 1.0))
+  gs <- as.numeric(rowsum(vy, gi, reorder = TRUE))
+  ss_btw <- sum((gs * gs) / as.numeric(nk_all[pos_g]))
+  ss_err <- max(0.0, ss_tot - ss_btw)
+  df1 <- as.numeric(k_eff - 1L); df2 <- as.numeric(n_ok - k_eff)
+  fv <- if (ss_err > 1e-15 * max(1.0, ss_tot)) (ss_btw / df1) / (ss_err / df2) else if (ss_btw > 0.0) Inf else 0.0
+  pv <- if (is.finite(fv) && fv > 0.0) stats::pf(fv, df1, df2, lower.tail = FALSE) else if (is.infinite(fv)) 0.0 else 1.0
+  c(if (is.finite(fv)) fv else 0.0, if (is.finite(pv)) pv else 1.0)
+}
+
 .select_morphometric_subspace_core <- function(X, group_vec = NULL, min_p = 2L, max_p = NULL, aux_df = NULL, allow_supervised_f = FALSE) {
   X <- as.matrix(X)
   M <- ncol(X); N <- nrow(X)
@@ -68,13 +87,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         }
       }
       if (!is.null(g_fac)) {
-        p_rem <- vapply(rem_pc, function(rp) {
-          v_p <- X[, pc_idx[rp]]
-          ok <- is.finite(v_p) & !is.na(g_fac)
-          if (sum(ok) < 8L || nlevels(droplevels(g_fac[ok])) < 2L) return(1.0)
-          pv <- tryCatch(summary(stats::aov(v_p[ok] ~ droplevels(g_fac[ok])))[[1]][["Pr(>F)"]][1L], error = function(e) 1.0)
-          if (is.finite(pv)) as.numeric(pv) else 1.0
-        }, numeric(1))
+        p_rem <- vapply(rem_pc, function(rp) .fast_oneway_anova_fp(X[, pc_idx[rp]], g_fac, min_n = 8L)[2L], numeric(1L))
         rescued <- union(rescued, rem_pc[stats::p.adjust(p_rem, method = "BH") < 0.01])
       }
       if (length(rescued) > 0L) keep_pc <- sort(unique(c(keep_pc, rescued)))
@@ -90,12 +103,21 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     core_idx <- if (core_n > 0L) kept_pc_cols[seq_len(core_n)] else integer(0)
     pool_idx <- setdiff(cand_idx, core_idx)
     if (length(pool_idx) > 0L && length(core_idx) < P_max) {
-      f_pool <- vapply(pool_idx, function(ci) {
-        v_c <- X[, ci]; ok <- is.finite(v_c) & !is.na(g_fac)
-        if (sum(ok) < 6L || nlevels(droplevels(g_fac[ok])) < 2L) return(0.0)
-        fv <- tryCatch(summary(stats::aov(v_c[ok] ~ droplevels(g_fac[ok])))[[1]][["F value"]][1L], error = function(e) 0.0)
-        if (is.finite(fv)) as.numeric(fv) else 0.0
-      }, numeric(1))
+      g_ok <- which(!is.na(g_fac))
+      M_pl <- X[g_ok, pool_idx, drop = FALSE]
+      if (length(g_ok) >= 6L && !anyNA(M_pl) && all(is.finite(M_pl))) {
+        gi_p <- as.integer(g_fac[g_ok]); nk_p <- tabulate(gi_p, nbins = nlevels(g_fac)); pg <- which(nk_p > 0L)
+        if (length(pg) >= 2L && length(g_ok) > length(pg)) {
+          Yc <- sweep(M_pl, 2L, colMeans(M_pl), "-")
+          GS <- rowsum(Yc, gi_p, reorder = TRUE)
+          st <- colSums(Yc * Yc); sb <- colSums((GS * GS) / as.numeric(nk_p[pg])); se <- pmax(0.0, st - sb)
+          d1 <- as.numeric(length(pg) - 1L); d2 <- as.numeric(length(g_ok) - length(pg))
+          f_pool <- ifelse(st > 1e-20, ifelse(se > 1e-15 * pmax(1.0, st), (sb / d1) / (se / d2), 0.0), 0.0)
+          f_pool[!is.finite(f_pool)] <- 0.0
+        } else f_pool <- numeric(length(pool_idx))
+      } else {
+        f_pool <- vapply(pool_idx, function(ci) .fast_oneway_anova_fp(X[, ci], g_fac, min_n = 6L)[1L], numeric(1L))
+      }
       pick_pool <- pool_idx[order(f_pool, decreasing = TRUE)][seq_len(min(length(pool_idx), P_max - length(core_idx)))]
       final_idx <- cand_idx[cand_idx %in% c(core_idx, pick_pool)]
       return(colnames(X)[final_idx])
@@ -125,9 +147,9 @@ select_morphometric_subspace <- function(X, group_vec = NULL, min_p = 2L, max_p 
 
   primary_cols <- grep("^PC[0-9]+$|^[AD]_?[0-9]+$", colnames(X))
   if (length(primary_cols) == 0L) primary_cols <- seq_len(ncol(X))
-  has_feat <- apply(X[, primary_cols, drop = FALSE], 1, function(r) all(is.finite(r)))
+  has_feat <- rowSums(!is.finite(X[, primary_cols, drop = FALSE])) == 0L
   if (sum(has_feat) < 2L) {
-    has_feat <- apply(X, 1, function(r) any(is.finite(r)))
+    has_feat <- rowSums(is.finite(X)) > 0L
   }
 
   keep_cols <- which(vapply(seq_len(ncol(X)), function(j) {

@@ -142,10 +142,12 @@ assign_spatial_grid_blocks <- function(coords, block_deg = 0.50, k = 5L) {
 }
 
 .fold_spatial_balance_wts <- function(df_all, active_bool) {
-  if (!exists("compute_spatial_balance_weights", mode = "function")) return(rep(1.0, nrow(df_all)))
-  d_sb <- df_all; d_sb$authority_weight <- NULL
-  if (all(c("active_mask", "recompute") %in% names(formals(compute_spatial_balance_weights)))) return(compute_spatial_balance_weights(d_sb, active_mask = active_bool, recompute = TRUE))
-  compute_spatial_balance_weights(d_sb)
+  n_a <- nrow(df_all); out <- rep(1.0, n_a)
+  if (!exists("compute_spatial_balance_weights", mode = "function")) return(out)
+  fam <- !is.na(active_bool) & as.logical(active_bool); if (!any(fam)) return(out)
+  d_sb <- df_all[fam, , drop = FALSE]; d_sb$authority_weight <- NULL; fm <- names(formals(compute_spatial_balance_weights))
+  out[fam] <- if (all(c("active_mask", "recompute") %in% fm)) compute_spatial_balance_weights(d_sb, active_mask = rep(TRUE, nrow(d_sb)), recompute = TRUE) else if ("recompute" %in% fm) compute_spatial_balance_weights(d_sb, recompute = TRUE) else compute_spatial_balance_weights(d_sb)
+  out
 }
 
 .fit_rf_trio <- function(X_e, X_a, y_f, w_f, n_trees, mns, max_d, sf, threads) {

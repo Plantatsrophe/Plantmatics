@@ -147,27 +147,22 @@ select_primary_predictors_from_rf <- function(rf_res = NULL, vif_res = NULL, df_
 
 compute_specimen_edaphic_z <- function(df, primary_edaph_vars = NULL, primary_clim_vars = NULL, primary_env_vars = NULL, rf_var_weights = NULL, intraspecific_mode = FALSE) {
   n <- if (is.null(df) || !is.data.frame(df)) 0L else nrow(df)
-  if (n == 0L) return(list(edaphic_z_score = numeric(0), climatic_z_score = numeric(0), env_z_score = numeric(0), primary_edaph_vars = character(0), primary_clim_vars = character(0), primary_env_vars = character(0), eval_specimen_z = function(idx, target_tx, mode = "edaphic") 0.0))
+  if (n == 0L) return(list(edaphic_z_score = numeric(0), climatic_z_score = numeric(0), env_z_score = numeric(0), primary_edaph_vars = character(0), primary_clim_vars = character(0), primary_env_vars = character(0), Z_ed = matrix(numeric(0), 0L, 0L), Z_cl = matrix(numeric(0), 0L, 0L), Z_all = matrix(numeric(0), 0L, 0L), eval_specimen_z = function(idx, target_tx, mode = "edaphic") 0.0))
   is_intra <- isTRUE(intraspecific_mode) || (("species_standardized" %in% names(df)) && length(unique(stats::na.omit(df$species_standardized))) < 2L)
   if (is_intra && !("analysis_group" %in% names(df))) df <- resolve_analysis_group(df, intraspecific_mode = TRUE, primary_env_vars = primary_env_vars, rf_var_weights = rf_var_weights)
   grp_vec <- if (is_intra && "analysis_group" %in% names(df)) as.character(df$analysis_group) else as.character(df$species_standardized)
-  active_taxa <- sort(unique(grp_vec[!is.na(grp_vec) & nzchar(grp_vec) & grp_vec != "Unknown"]))
-  clim_pat <- "^(bio[0-9]*_|summer_moisture_|maritime_continentality_)"
+  active_taxa <- sort(unique(grp_vec[!is.na(grp_vec) & nzchar(grp_vec) & grp_vec != "Unknown"])); clim_pat <- "^(bio[0-9]*_|summer_moisture_|maritime_continentality_)"
   cand_all <- discover_candidate_eco_predictors(df, include_pheno = FALSE, min_finite = 3L)
-
   if (is.null(primary_env_vars) || length(primary_env_vars) == 0L) { primary_env_vars <- unique(c(as.character(primary_edaph_vars), as.character(primary_clim_vars))); if (length(primary_env_vars) == 0L) primary_env_vars <- cand_all }
-  primary_env_vars <- intersect(unique(as.character(primary_env_vars)), names(df))
-  primary_env_vars <- primary_env_vars[vapply(primary_env_vars, function(cl) sum(is.finite(suppressWarnings(as.numeric(df[[cl]])))) >= min(3L, max(2L, n)), logical(1))]
-  primary_clim_vars <- if (is.null(primary_clim_vars) || length(primary_clim_vars) == 0L) { c0 <- grep(clim_pat, primary_env_vars, value = TRUE, ignore.case = TRUE); if (length(c0) > 0L) c0 else grep(clim_pat, cand_all, value = TRUE, ignore.case = TRUE) } else intersect(unique(as.character(primary_clim_vars)), names(df))
-  primary_edaph_vars <- if (is.null(primary_edaph_vars) || length(primary_edaph_vars) == 0L) { e0 <- setdiff(primary_env_vars, grep(clim_pat, primary_env_vars, value = TRUE, ignore.case = TRUE)); if (length(e0) > 0L) e0 else setdiff(cand_all, grep(clim_pat, cand_all, value = TRUE, ignore.case = TRUE)) } else intersect(unique(as.character(primary_edaph_vars)), names(df))
-  all_z_vars <- unique(c(primary_env_vars, primary_edaph_vars, primary_clim_vars))
-  all_z_vars <- all_z_vars[vapply(all_z_vars, function(cl) (cl %in% names(df)) && sum(is.finite(suppressWarnings(as.numeric(df[[cl]])))) >= min(3L, max(2L, n)), logical(1))]
-
-  auth_w <- if (exists("resolve_ecological_authority_weights", mode = "function")) resolve_ecological_authority_weights(df) else rep(1.0, n)
-  auth_w[!is.finite(auth_w) | auth_w < 0.0] <- 0.0
-  spat_w <- if ("spatial_balance_weight" %in% names(df)) suppressWarnings(as.numeric(df$spatial_balance_weight)) else if (exists("compute_spatial_balance_weights", mode = "function")) compute_spatial_balance_weights(df) else rep(1.0, n)
-  spat_w[!is.finite(spat_w) | spat_w <= 0.0] <- 1.0
-
+  pev <- intersect(unique(as.character(primary_env_vars)), names(df))
+  pcv <- if (is.null(primary_clim_vars) || length(primary_clim_vars) == 0L) { c0 <- grep(clim_pat, pev, value = TRUE, ignore.case = TRUE); if (length(c0) > 0L) c0 else grep(clim_pat, cand_all, value = TRUE, ignore.case = TRUE) } else intersect(unique(as.character(primary_clim_vars)), names(df))
+  ped <- if (is.null(primary_edaph_vars) || length(primary_edaph_vars) == 0L) { e0 <- setdiff(pev, grep(clim_pat, pev, value = TRUE, ignore.case = TRUE)); if (length(e0) > 0L) e0 else setdiff(cand_all, grep(clim_pat, cand_all, value = TRUE, ignore.case = TRUE)) } else intersect(unique(as.character(primary_edaph_vars)), names(df))
+  u_z <- intersect(unique(c(pev, ped, pcv)), names(df)); mf <- min(3L, max(2L, n))
+  X_z0 <- if (length(u_z) > 0L) do.call(cbind, lapply(u_z, function(cl) suppressWarnings(as.numeric(df[[cl]])))) else matrix(numeric(0), n, 0L); colnames(X_z0) <- u_z
+  keep_z <- if (ncol(X_z0) > 0L) colSums(is.finite(X_z0)) >= mf else logical(0)
+  all_z_vars <- u_z[keep_z]; X_z <- X_z0[, keep_z, drop = FALSE]; pev <- intersect(pev, all_z_vars)
+  auth_w <- if (exists("resolve_ecological_authority_weights", mode = "function")) resolve_ecological_authority_weights(df) else rep(1.0, n); auth_w[!is.finite(auth_w) | auth_w < 0.0] <- 0.0
+  spat_w <- if ("spatial_balance_weight" %in% names(df)) suppressWarnings(as.numeric(df$spatial_balance_weight)) else if (exists("compute_spatial_balance_weights", mode = "function")) compute_spatial_balance_weights(df) else rep(1.0, n); spat_w[!is.finite(spat_w) | spat_w <= 0.0] <- 1.0
   elig_coord <- if ("is_training_eligible_coord" %in% names(df)) { e <- as.logical(df$is_training_eligible_coord); e[is.na(e)] <- TRUE; e } else rep(TRUE, n)
   det_tier <- if ("determiner_tier" %in% names(df)) ifelse(is.na(df$determiner_tier) | !nzchar(trimws(as.character(df$determiner_tier))), "Tier_3_Bronze", as.character(df$determiner_tier)) else rep("Tier_1_Gold", n)
   is_t_z <- if ("is_type_specimen" %in% names(df)) .to_bool_s05(df$is_type_specimen) else rep(FALSE, n)
@@ -175,64 +170,41 @@ compute_specimen_edaphic_z <- function(df, primary_edaph_vars = NULL, primary_cl
   cl_z <- if ("is_confident_label_noise" %in% names(df)) .to_bool_s05(df$is_confident_label_noise) else rep(FALSE, n)
   open_z <- if (exists(".identify_open_or_hybrid_concept_mask", mode = "function")) { m <- as.logical(.identify_open_or_hybrid_concept_mask(df)); m[is.na(m)] <- FALSE; m } else rep(FALSE, n)
   cent_z <- if ("is_centroid_or_inst_coord" %in% names(df)) .to_bool_s05(df$is_centroid_or_inst_coord) else rep(FALSE, n)
-
   tier_ok_z <- (grepl("Tier_1|Gold|Tier_2|Silver", det_tier, ignore.case = TRUE) | is_prom | is_t_z) & (!cl_z | is_t_z) & !open_z & !cent_z
-  row_wts <- ifelse(tier_ok_z, pmax(auth_w, 0.25), 0.0) * spat_w
-  is_anchor <- tier_ok_z & elig_coord & (grp_vec %in% active_taxa)
+  row_wts <- ifelse(tier_ok_z, pmax(auth_w, 0.25), 0.0) * spat_w; is_anchor <- tier_ok_z & elig_coord & (grp_vec %in% active_taxa)
   if (!any(tier_ok_z)) { is_anchor <- (!cl_z) & (!open_z) & (!cent_z) & elig_coord & (grp_vec %in% active_taxa); row_wts <- spat_w }
-
   w_mean_z <- function(x, w) { ok <- is.finite(x) & is.finite(w) & w > 0; if (!any(ok)) mean(x[is.finite(x)], na.rm = TRUE) else sum(x[ok] * w[ok]) / sum(w[ok]) }
-  w_sd_z <- function(x, w, fl) {
-    ok <- is.finite(x) & is.finite(w) & w > 0
-    if (sum(ok) < 2L) return(max(stats::sd(x[is.finite(x)], na.rm = TRUE), fl, na.rm = TRUE))
-    wm <- sum(x[ok] * w[ok]) / sum(w[ok]); dn <- sum(w[ok]) - (sum(w[ok]^2) / sum(w[ok]))
-    max(sqrt(max(if (dn > 1e-6) sum(w[ok] * (x[ok] - wm)^2) / dn else stats::var(x[ok]), 0.0, na.rm = TRUE)), fl, na.rm = TRUE)
-  }
-  scale_floors <- stats::setNames(vapply(all_z_vars, function(cl) {
-    va <- suppressWarnings(as.numeric(df[[cl]])); vf <- va[is_anchor]; vf <- vf[is.finite(vf)]; if (length(vf) < 2L) vf <- va[is.finite(va)]
-    if (length(vf) < 2L) return(1e-3)
-    dg <- max(c(stats::sd(vf), stats::IQR(vf) / 1.349), na.rm = TRUE); if (!is.finite(dg) || dg <= 1e-8) 1e-3 else max(0.15 * dg, 1e-4)
-  }, numeric(1)), all_z_vars)
-
+  w_sd_z <- function(x, w, fl) { ok <- is.finite(x) & is.finite(w) & w > 0; if (sum(ok) < 2L) return(max(stats::sd(x[is.finite(x)], na.rm = TRUE), fl, na.rm = TRUE)); wm <- sum(x[ok] * w[ok]) / sum(w[ok]); dn <- sum(w[ok]) - (sum(w[ok]^2) / sum(w[ok])); max(sqrt(max(if (dn > 1e-6) sum(w[ok] * (x[ok] - wm)^2) / dn else stats::var(x[ok]), 0.0, na.rm = TRUE)), fl, na.rm = TRUE) }
+  scale_floors <- stats::setNames(vapply(all_z_vars, function(cl) { va <- X_z[, cl]; vf <- va[is_anchor]; vf <- vf[is.finite(vf)]; if (length(vf) < 2L) vf <- va[is.finite(va)]; if (length(vf) < 2L) return(1e-3); dg <- max(c(stats::sd(vf), stats::IQR(vf) / 1.349), na.rm = TRUE); if (!is.finite(dg) || dg <= 1e-8) 1e-3 else max(0.15 * dg, 1e-4) }, numeric(1)), all_z_vars)
   z_profiles <- list()
   if (length(active_taxa) > 0L && length(all_z_vars) > 0L) {
     for (tx in active_taxa) {
-      idx_tx <- which(is_anchor & grp_vec == tx); if (length(idx_tx) == 0L) idx_tx <- which(tier_ok_z & grp_vec == tx)
-      if (length(idx_tx) == 0L) idx_tx <- which((!cl_z) & elig_coord & grp_vec == tx); if (length(idx_tx) == 0L) idx_tx <- which(grp_vec == tx)
+      idx_tx <- which(is_anchor & grp_vec == tx); if (length(idx_tx) == 0L) idx_tx <- which(tier_ok_z & grp_vec == tx); if (length(idx_tx) == 0L) idx_tx <- which((!cl_z) & elig_coord & grp_vec == tx); if (length(idx_tx) == 0L) idx_tx <- which(grp_vec == tx)
       w_tx <- pmax(row_wts[idx_tx], 1e-4)
-      z_profiles[[tx]] <- list(
-        mu = stats::setNames(vapply(all_z_vars, function(cl) w_mean_z(suppressWarnings(as.numeric(df[[cl]][idx_tx])), w_tx), numeric(1)), all_z_vars),
-        sd = stats::setNames(vapply(all_z_vars, function(cl) w_sd_z(suppressWarnings(as.numeric(df[[cl]][idx_tx])), w_tx, scale_floors[[cl]]), numeric(1)), all_z_vars)
-      )
+      z_profiles[[tx]] <- list(mu = stats::setNames(vapply(all_z_vars, function(cl) w_mean_z(X_z[idx_tx, cl], w_tx), numeric(1)), all_z_vars), sd = stats::setNames(vapply(all_z_vars, function(cl) w_sd_z(X_z[idx_tx, cl], w_tx, scale_floors[[cl]]), numeric(1)), all_z_vars))
     }
-    for (cl in all_z_vars) {
-      bar_sd <- mean(vapply(z_profiles, function(pr) pr$sd[[cl]], numeric(1)), na.rm = TRUE)
-      if (is.finite(bar_sd) && bar_sd > 0) for (tx in active_taxa) z_profiles[[tx]]$sd[[cl]] <- max(0.5 * z_profiles[[tx]]$sd[[cl]] + 0.5 * bar_sd, scale_floors[[cl]])
-    }
+    for (cl in all_z_vars) { bar_sd <- mean(vapply(z_profiles, function(pr) pr$sd[[cl]], numeric(1)), na.rm = TRUE); if (is.finite(bar_sd) && bar_sd > 0) for (tx in active_taxa) z_profiles[[tx]]$sd[[cl]] <- max(0.5 * z_profiles[[tx]]$sd[[cl]] + 0.5 * bar_sd, scale_floors[[cl]]) }
   }
-
-  edaph_use <- if (length(primary_edaph_vars) > 0L) intersect(primary_edaph_vars, all_z_vars) else intersect(primary_env_vars, all_z_vars)
-  clim_use <- intersect(primary_clim_vars, all_z_vars)
-  env_use <- if (length(primary_env_vars) > 0L) intersect(primary_env_vars, all_z_vars) else all_z_vars
-  w_edaph <- .resolve_sub_wts_s05(edaph_use, rf_var_weights, 0.25)
-  w_clim <- .resolve_sub_wts_s05(clim_use, rf_var_weights, 0.25)
-  w_env <- .resolve_sub_wts_s05(env_use, rf_var_weights, 0.25)
-
+  edaph_use <- if (length(ped) > 0L) intersect(ped, all_z_vars) else intersect(pev, all_z_vars); clim_use <- intersect(pcv, all_z_vars); env_use <- if (length(pev) > 0L) intersect(pev, all_z_vars) else all_z_vars
+  w_edaph <- .resolve_sub_wts_s05(edaph_use, rf_var_weights, 0.25); w_clim <- .resolve_sub_wts_s05(clim_use, rf_var_weights, 0.25); w_env <- .resolve_sub_wts_s05(env_use, rf_var_weights, 0.25)
+  eval_z_mat <- function(vars_m, wts_m, na_fb) {
+    G <- length(active_taxa); out <- matrix(na_fb, n, G, dimnames = list(NULL, active_taxa)); ok_w <- is.finite(wts_m) & (wts_m > 0.0)
+    if (G == 0L || length(vars_m) == 0L || !any(ok_w)) return(out)
+    vs <- vars_m[ok_w]; wm <- as.numeric(wts_m[ok_w]); Xs <- X_z[, vs, drop = FALSE]; fin <- is.finite(Xs); den <- as.numeric(fin %*% wm); ok_r <- den > 0.0
+    if (!any(ok_r)) return(out)
+    for (ti in seq_len(G)) { pr <- z_profiles[[active_taxa[ti]]]; Z2 <- sweep(sweep(Xs, 2L, pr$mu[vs], "-"), 2L, pmax(pr$sd[vs], scale_floors[vs], 1e-4), "/")^2; Z2[!fin] <- 0.0; out[ok_r, ti] <- sqrt(pmax(0.0, as.numeric(Z2[ok_r, , drop = FALSE] %*% wm) / den[ok_r])) }
+    out
+  }
+  Z_ed <- eval_z_mat(edaph_use, w_edaph, 0.0); Z_cl <- eval_z_mat(clim_use, w_clim, NA_real_); Z_all <- eval_z_mat(env_use, w_env, 0.0)
+  gi_z <- match(grp_vec, active_taxa); ok_gz <- !is.na(gi_z); idx_gz <- cbind(which(ok_gz), gi_z[ok_gz])
+  ez_v <- numeric(n); cz_v <- rep(NA_real_, n); az_v <- numeric(n)
+  if (any(ok_gz)) { ez_v[ok_gz] <- Z_ed[idx_gz]; cz_v[ok_gz] <- Z_cl[idx_gz]; az_v[ok_gz] <- Z_all[idx_gz] }
   eval_specimen_z <- function(idx, target_tx, mode = "edaphic") {
-    na_fb <- if (identical(mode, "climatic")) NA_real_ else 0.0
-    if (is.na(target_tx) || !(as.character(target_tx) %in% names(z_profiles))) return(na_fb)
-    vars_m <- if (identical(mode, "climatic")) clim_use else if (identical(mode, "env")) env_use else edaph_use
-    wts_m <- if (identical(mode, "climatic")) w_clim else if (identical(mode, "env")) w_env else w_edaph
-    if (length(vars_m) == 0L) return(na_fb)
-    pr <- z_profiles[[as.character(target_tx)]]
-    xr <- vapply(vars_m, function(cl) suppressWarnings(as.numeric(df[[cl]][idx])), numeric(1))
-    z2 <- ((xr - pr$mu[vars_m]) / pmax(pr$sd[vars_m], scale_floors[vars_m], 1e-4))^2
-    ok <- is.finite(z2) & is.finite(wts_m) & (wts_m > 0); if (!any(ok)) na_fb else sqrt(sum(wts_m[ok] * z2[ok]) / sum(wts_m[ok]))
+    na_fb <- if (identical(mode, "climatic")) NA_real_ else 0.0; ti <- match(as.character(target_tx), active_taxa)
+    if (is.na(target_tx) || is.na(ti)) return(na_fb)
+    if (identical(mode, "climatic")) Z_cl[idx, ti] else if (identical(mode, "env")) Z_all[idx, ti] else Z_ed[idx, ti]
   }
-  list(edaphic_z_score = round(vapply(seq_len(n), function(i) eval_specimen_z(i, grp_vec[i], "edaphic"), numeric(1)), 4),
-       climatic_z_score = round(vapply(seq_len(n), function(i) eval_specimen_z(i, grp_vec[i], "climatic"), numeric(1)), 4),
-       env_z_score = round(vapply(seq_len(n), function(i) eval_specimen_z(i, grp_vec[i], "env"), numeric(1)), 4),
-       primary_edaph_vars = edaph_use, primary_clim_vars = clim_use, primary_env_vars = env_use, rf_var_weights = w_env, eval_specimen_z = eval_specimen_z)
+  list(edaphic_z_score = round(ez_v, 4), climatic_z_score = round(cz_v, 4), env_z_score = round(az_v, 4), primary_edaph_vars = edaph_use, primary_clim_vars = clim_use, primary_env_vars = env_use, rf_var_weights = w_env, Z_ed = Z_ed, Z_cl = Z_cl, Z_all = Z_all, eval_specimen_z = eval_specimen_z)
 }
 
 compute_type_locality_ecological_control <- function(df, primary_env_vars = NULL, primary_edaph_vars = NULL, rf_var_weights = NULL, intraspecific_mode = FALSE, max_radius_km = 150.0) {
@@ -266,8 +238,11 @@ compute_type_locality_ecological_control <- function(df, primary_env_vars = NULL
   clim_pat <- "^(bio[0-9]*_|summer_moisture_|maritime_continentality_)"
   edaph_use <- if (!is.null(primary_edaph_vars) && length(primary_edaph_vars) > 0L) intersect(as.character(primary_edaph_vars), names(df)) else setdiff(env_use, grep(clim_pat, env_use, value = TRUE, ignore.case = TRUE))
   if (length(edaph_use) == 0L) edaph_use <- env_use
-  all_vars <- unique(c(env_use, edaph_use))
-  all_vars <- all_vars[vapply(all_vars, function(cl) (cl %in% names(df)) && sum(is.finite(suppressWarnings(as.numeric(df[[cl]])))) >= 1L, logical(1))]
+  u_vars <- intersect(unique(c(env_use, edaph_use)), names(df))
+  X_env0 <- if (length(u_vars) > 0L) do.call(cbind, lapply(u_vars, function(cl) suppressWarnings(as.numeric(df[[cl]])))) else matrix(numeric(0), nrow = n, ncol = 0L)
+  colnames(X_env0) <- u_vars
+  keep_u <- if (ncol(X_env0) > 0L) colSums(is.finite(X_env0)) >= 1L else logical(0)
+  all_vars <- u_vars[keep_u]; X_env <- X_env0[, keep_u, drop = FALSE]
 
   lat_v <- if ("decimalLatitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLatitude)) else if ("latitude" %in% names(df)) suppressWarnings(as.numeric(df$latitude)) else rep(NA_real_, n)
   lon_v <- if ("decimalLongitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLongitude)) else if ("longitude" %in% names(df)) suppressWarnings(as.numeric(df$longitude)) else rep(NA_real_, n)
@@ -309,7 +284,7 @@ compute_type_locality_ecological_control <- function(df, primary_env_vars = NULL
   }
   clean_scale_mask <- !raw_cent & !over_10km & !(is_type_vec & !is_homo_all)
   scale_floors <- stats::setNames(vapply(all_vars, function(cl) {
-    v <- suppressWarnings(as.numeric(df[[cl]])); vf <- v[clean_scale_mask & is.finite(v)]; if (length(vf) < 2L) vf <- v[is.finite(v)]
+    v <- X_env[, cl]; vf <- v[clean_scale_mask & is.finite(v)]; if (length(vf) < 2L) vf <- v[is.finite(v)]
     if (length(vf) < 2L) return(1.0)
     dg <- max(c(stats::mad(vf, na.rm = TRUE), stats::sd(vf, na.rm = TRUE), stats::IQR(vf, na.rm = TRUE) / 1.349), na.rm = TRUE)
     if (!is.finite(dg) || dg <= 1e-8) 1.0 else max(0.20 * dg, 1e-4)
@@ -345,7 +320,7 @@ compute_type_locality_ecological_control <- function(df, primary_env_vars = NULL
     }
     mu_tx <- stats::setNames(numeric(length(all_vars)), all_vars); sd_tx <- stats::setNames(numeric(length(all_vars)), all_vars)
     for (cl in all_vars) {
-      cv <- suppressWarnings(as.numeric(df[[cl]])); is_ed <- cl %in% edaph_use
+      cv <- X_env[, cl]; is_ed <- cl %in% edaph_use
       tp <- if (is_ed) focal_types[is_precise_edaph[focal_types]] else focal_types[is_precise_clim[focal_types]]
       lp <- if (is_ed) loc_rows[is_precise_edaph[loc_rows]] else loc_rows[is_precise_clim[loc_rows]]
       if (length(lp) == 0L || !any(is.finite(cv[lp]))) lp <- loc_rows
@@ -377,11 +352,20 @@ compute_type_locality_ecological_control <- function(df, primary_env_vars = NULL
 
   eval_prof <- function(idx, pr, vars_s, wts_s) {
     if (length(vars_s) == 0L || is.null(pr)) return(list(z_rms = 0.0, sum_z2 = 0.0, p_eff = 0L))
-    xv <- vapply(vars_s, function(cl) suppressWarnings(as.numeric(df[[cl]][idx])), numeric(1))
+    xv <- as.numeric(X_env[idx, vars_s])
     z2 <- ((xv - pr$mu[vars_s]) / pmax(pr$sd[vars_s], scale_floors[vars_s], 1e-4))^2
     ok <- is.finite(z2) & is.finite(wts_s) & (wts_s > 0)
     if (!any(ok)) return(list(z_rms = 0.0, sum_z2 = 0.0, p_eff = 0L))
     list(z_rms = sqrt(sum(wts_s[ok] * z2[ok]) / sum(wts_s[ok])), sum_z2 = sum(z2[ok]), p_eff = as.integer(sum(ok)))
+  }
+  eval_prof_vec <- function(pr, vars_s, wts_s) {
+    if (length(vars_s) == 0L || is.null(pr)) return(numeric(n))
+    ok_w <- is.finite(wts_s) & (wts_s > 0.0)
+    if (!any(ok_w)) return(numeric(n))
+    vs <- vars_s[ok_w]; wm <- as.numeric(wts_s[ok_w]); dv <- pmax(pr$sd[vs], scale_floors[vs], 1e-4)
+    Z2 <- sweep(sweep(X_env[, vs, drop = FALSE], 2L, pr$mu[vs], "-"), 2L, dv, "/")^2
+    fin <- is.finite(Z2); Z2[!fin] <- 0.0; den <- as.numeric(fin %*% wm)
+    ifelse(den > 0.0, sqrt(pmax(0.0, as.numeric(Z2 %*% wm) / pmax(den, 1e-12))), 0.0)
   }
 
   type_niche_status <- rep("Non_Type_Specimen", n); type_niche_audit_status <- rep("Non_Type", n)
@@ -437,22 +421,26 @@ compute_type_locality_ecological_control <- function(df, primary_env_vars = NULL
   if (!is.null(pr_sp_ss) && nzchar(canon_sp) && !(canon_sp %in% names(basionym_profiles))) basionym_profiles[[canon_sp]] <- pr_sp_ss
   bas_names <- names(basionym_profiles)
 
-  type_edaphic_z <- numeric(n); nearest_type_niche <- character(n); matches_lith <- rep(TRUE, n)
-  nearest_basionym <- rep(NA_character_, n); nearest_bas_z <- rep(NA_real_, n); ss_edaphic_z <- rep(NA_real_, n)
-  for (i in seq_len(n)) {
-    g_sp <- grp_vec[i]; if (is.na(g_sp) || !(g_sp %in% active_taxa)) g_sp <- active_taxa[1L]
-    z_ed <- vapply(active_taxa, function(tx) eval_prof(i, type_profiles[[tx]], edaph_v, w_ed)$z_rms, numeric(1))
-    z_en <- vapply(active_taxa, function(tx) eval_prof(i, type_profiles[[tx]], env_v, w_en)$z_rms, numeric(1))
-    gp <- match(g_sp, active_taxa); type_edaphic_z[i] <- round(z_ed[if (is.na(gp)) 1L else gp], 4)
-    ss_edaphic_z[i] <- if (!is.null(pr_sp_ss)) round(eval_prof(i, pr_sp_ss, edaph_v, w_ed)$z_rms, 4) else type_edaphic_z[i]
-    nearest_type_niche[i] <- active_taxa[which.min(0.60 * z_ed + 0.40 * z_en)][1L]
-    if (length(bas_names) > 0L) {
-      zb_ed <- vapply(bas_names, function(bn) eval_prof(i, basionym_profiles[[bn]], edaph_v, w_ed)$z_rms, numeric(1))
-      zb_en <- vapply(bas_names, function(bn) eval_prof(i, basionym_profiles[[bn]], env_v, w_en)$z_rms, numeric(1))
-      bb <- which.min(0.60 * zb_ed + 0.40 * zb_en)[1L]; nearest_basionym[i] <- bas_names[bb]; nearest_bas_z[i] <- round(zb_ed[bb], 4)
-    }
-    pr_g <- type_profiles[[g_sp]]
-    matches_lith[i] <- if (!is.null(pr_g) && length(pr_g$lith_ref) > 0L && nzchar(lith_vec[i])) lith_vec[i] %in% pr_g$lith_ref else (type_edaphic_z[i] <= 2.5)
+  G_tx <- length(active_taxa)
+  Z_ed_t <- matrix(vapply(active_taxa, function(tx) eval_prof_vec(type_profiles[[tx]], edaph_v, w_ed), numeric(n)), nrow = n, ncol = G_tx)
+  Z_en_t <- matrix(vapply(active_taxa, function(tx) eval_prof_vec(type_profiles[[tx]], env_v, w_en), numeric(n)), nrow = n, ncol = G_tx)
+  gp <- match(grp_vec, active_taxa); gp[is.na(gp)] <- 1L
+  type_edaphic_z <- round(Z_ed_t[cbind(seq_len(n), gp)], 4)
+  ss_edaphic_z <- if (!is.null(pr_sp_ss)) round(eval_prof_vec(pr_sp_ss, edaph_v, w_ed), 4) else type_edaphic_z
+  nearest_type_niche <- active_taxa[max.col(-(0.60 * Z_ed_t + 0.40 * Z_en_t), ties.method = "first")]
+  if (length(bas_names) > 0L) {
+    G_bn <- length(bas_names)
+    ZB_ed <- matrix(vapply(bas_names, function(bn) eval_prof_vec(basionym_profiles[[bn]], edaph_v, w_ed), numeric(n)), nrow = n, ncol = G_bn)
+    ZB_en <- matrix(vapply(bas_names, function(bn) eval_prof_vec(basionym_profiles[[bn]], env_v, w_en), numeric(n)), nrow = n, ncol = G_bn)
+    bb <- max.col(-(0.60 * ZB_ed + 0.40 * ZB_en), ties.method = "first")
+    nearest_basionym <- bas_names[bb]; nearest_bas_z <- round(ZB_ed[cbind(seq_len(n), bb)], 4)
+  } else {
+    nearest_basionym <- rep(NA_character_, n); nearest_bas_z <- rep(NA_real_, n)
+  }
+  matches_lith <- type_edaphic_z <= 2.5; has_lith <- nzchar(lith_vec)
+  for (ti in seq_len(G_tx)) {
+    lr <- type_profiles[[active_taxa[ti]]]$lith_ref
+    if (length(lr) > 0L) { m_ti <- (gp == ti) & has_lith; if (any(m_ti)) matches_lith[m_ti] <- lith_vec[m_ti] %in% lr }
   }
   list(type_edaphic_z_score = type_edaphic_z, nearest_type_niche_taxon = nearest_type_niche, matches_type_lithology = as.logical(matches_lith),
        nearest_type_niche_basionym = nearest_basionym, nearest_type_basionym_edaphic_z = nearest_bas_z, is_heterotypic_type_audit = is_het_audit,

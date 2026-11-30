@@ -20,21 +20,18 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   if (length(sp_taxa) >= 2L && !is.null(d2_mat) && ncol(d2_mat) >= 2L) {
     sp_cols <- match(sp_taxa, active_taxa)
     d2_sp <- d2_mat[, sp_cols, drop = FALSE]
-    min_all <- apply(d2_sp, 1L, min, na.rm = TRUE)
+    d2_fin <- ifelse(is.finite(d2_sp), d2_sp, Inf)
+    min_all <- d2_fin[cbind(seq_len(n), max.col(-d2_fin, ties.method = "first"))]
     min_all[!is.finite(min_all) | min_all < 0.0] <- 0.0
     open_set_novelty_p <- round(1.0 - stats::pchisq(min_all, df = p), 6)
-    for (i in seq_len(n)) {
-      yi_sp <- if (!is.na(sp_raw[i]) && grepl("^Packera[[:space:]]+", sp_raw[i])) sp_raw[i] else taxa_vec[i]
-      oth_idx <- which(sp_taxa != yi_sp)
-      if (length(oth_idx) >= 1L) {
-        d_sub <- d2_sp[i, oth_idx]
-        if (any(is.finite(d_sub))) {
-          best_o <- oth_idx[which.min(d_sub)]
-          min_congener_mahal_d2[i] <- round(as.numeric(d2_sp[i, best_o]), 4)
-          min_congener_taxon[i] <- sp_taxa[best_o]
-        }
-      }
-    }
+    yi_sp <- ifelse(!is.na(sp_raw) & grepl("^Packera[[:space:]]+", sp_raw), sp_raw, as.character(taxa_vec))
+    self_c <- match(yi_sp, sp_taxa); has_sc <- which(!is.na(self_c))
+    d2_oth <- d2_fin
+    if (length(has_sc) > 0L) d2_oth[cbind(has_sc, self_c[has_sc])] <- Inf
+    best_o <- max.col(-d2_oth, ties.method = "first")
+    best_d <- d2_oth[cbind(seq_len(n), best_o)]; ok_o <- is.finite(best_d)
+    min_congener_mahal_d2[ok_o] <- round(as.numeric(best_d[ok_o]), 4)
+    min_congener_taxon[ok_o] <- sp_taxa[best_o[ok_o]]
     return(list(min_congener_mahal_d2 = min_congener_mahal_d2, min_congener_taxon = min_congener_taxon, open_set_novelty_p = open_set_novelty_p, open_set_df = open_set_df))
   }
 
@@ -196,7 +193,9 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
           min_congener_mahal_d2 = round(d2_oth[cbind(seq_len(n), best_c)], 4),
           min_congener_taxon = oth_sp[best_c],
           open_set_novelty_p = {
-            min_d2_r <- vapply(seq_len(n), function(ri) { vr <- d2_all[ri, ]; vr <- vr[is.finite(vr)]; if (length(vr) > 0L) min(vr) else NA_real_ }, numeric(1))
+            d2_af <- ifelse(is.finite(d2_all), d2_all, Inf)
+            min_d2_r <- d2_af[cbind(seq_len(n), max.col(-d2_af, ties.method = "first"))]
+            min_d2_r[!is.finite(min_d2_r)] <- NA_real_
             round(1.0 - stats::pchisq(min_d2_r, df = df_vec), 6)
           },
           open_set_df = as.integer(df_vec)

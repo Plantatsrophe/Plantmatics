@@ -12,6 +12,13 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path: sys.path.insert(0, str(PROJECT_ROOT))
 from scripts.core.io_utils import atomic_write_csv_rows, default_http_get, to_text
+from scripts.data_prep.geochem_ds801_utils import (
+    PreparedDS801Sites,
+    _haversine_km,
+    compute_idw_soil_geochem,
+    compute_idw_soil_geochem_batch,
+    prepare_ds801_site_index,
+)
 
 _UA = "Plantmatics/1.0 (https://github.com/plantmatics; mailto:plantmatics@users.noreply.github.com)"
 _DS801_INDEX_URL = "https://pubs.usgs.gov/ds/801/downloads/"
@@ -67,55 +74,6 @@ def _parse_geochem_num(val: Any) -> Optional[float]:
     if not math.isfinite(v) or v <= -999.0:
         return None
     return abs(v) * 0.5 if (half or v < 0.0) else v
-
-
-def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    p1, p2, dp, dl = map(math.radians, (lat1, lat2, lat2 - lat1, lon2 - lon1))
-    a = math.sin(dp / 2.0) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2.0) ** 2
-    return 12742.0 * math.asin(min(1.0, math.sqrt(max(0.0, a))))
-
-
-def compute_idw_soil_geochem(
-    lat: float, lon: float, ds801_sites: Sequence[Dict[str, Any]], max_dist_km: float = 10.0, k: int = 5,
-) -> Dict[str, Optional[float]]:
-    """Interpolate USGS DS-801 Ca/Mg molar ratio, ultramafic Ni+Cr index, and carbonate C%."""
-    empty: Dict[str, Optional[float]] = {"soil_ca_mg_molar_ratio": None, "soil_ultramafic_ni_cr_index": None, "soil_carbonate_c_pct": None}
-    if not (math.isfinite(lat) and math.isfinite(lon) and ds801_sites):
-        return empty
-    nearby: List[Tuple[float, Dict[str, Any]]] = []
-    for s in ds801_sites:
-        try:
-            slat = float(s.get("latitude") if s.get("latitude") is not None else s.get("lat"))
-            slon = float(s.get("longitude") if s.get("longitude") is not None else s.get("lon"))
-        except (TypeError, ValueError):
-            continue
-        if math.isfinite(slat) and math.isfinite(slon) and (d := _haversine_km(lat, lon, slat, slon)) <= max_dist_km:
-            nearby.append((d, s))
-    if not nearby:
-        return empty
-    nearest = sorted(nearby, key=lambda item: item[0])[:max(1, int(k))]
-
-    def _idw(key: str) -> Optional[float]:
-        w_sum, v_sum = 0.0, 0.0
-        for d, rec in nearest:
-            if (raw := rec.get(key)) in (None, ""):
-                continue
-            try:
-                val = float(raw)
-            except (TypeError, ValueError):
-                continue
-            if math.isfinite(val):
-                w = 1.0 / (max(d, 0.25) ** 2)
-                w_sum += w
-                v_sum += w * val
-        return (v_sum / w_sum) if w_sum > 0.0 else None
-
-    ca, mg, ni, cr, c_inorg = _idw("ca_pct"), _idw("mg_pct"), _idw("ni_ppm"), _idw("cr_ppm"), _idw("c_inorg_pct")
-    return {
-        "soil_ca_mg_molar_ratio": round((ca / 40.078) / max(mg / 24.305, 1e-4), 6) if (ca is not None and mg is not None) else None,
-        "soil_ultramafic_ni_cr_index": round(math.log1p(max(ni or 0.0, 0.0) + max(cr or 0.0, 0.0)), 6) if (ni is not None or cr is not None) else None,
-        "soil_carbonate_c_pct": round(max(c_inorg, 0.0), 6) if c_inorg is not None else None,
-    }
 
 
 def _parse_ds801_table(text: str, default_horizon: str = "A") -> List[Dict[str, Any]]:
@@ -405,20 +363,32 @@ def download_geochem_wetland_layers(
                         if obj.get("lat_lon_key"): cache_map[str(obj["lat_lon_key"])] = obj
                     except Exception: pass
         pts, nwi_results = _collect_points(vouchers_csv, conn), {}
-        if pts:
+        has_env_tbl = bool(conn is not None and conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='environmental_cache'").fetchone())
+        cached_complete_keys: set[str] = set()
+        if not force and conn is not None and has_env_tbl and pts:
+            cols_pre = {r[1] for r in conn.execute("PRAGMA table_info(environmental_cache)").fetchall()}
+            if {"lat_lon_key", "soil_ca_mg_molar_ratio", "is_nwi_wetland"}.issubset(cols_pre):
+                cached_complete_keys = {
+                    str(r[0]) for r in conn.execute(
+                        "SELECT lat_lon_key FROM environmental_cache WHERE lat_lon_key IS NOT NULL AND soil_ca_mg_molar_ratio IS NOT NULL AND is_nwi_wetland IS NOT NULL"
+                    ).fetchall()
+                }
+        todo_pts = {k: v for k, v in pts.items() if k not in cached_complete_keys}
+        if todo_pts:
             lock = threading.Lock()
-            with ThreadPoolExecutor(max_workers=20) as pool:
-                nwi_results = {k: fut.result() for k, fut in {k: pool.submit(query_nwi_point_or_cache, lat, lon, cache_map, cache_path, lock, skip_nwi_network, http_get_fn) for k, (lat, lon) in pts.items()}.items()}
+            with ThreadPoolExecutor(max_workers=min(32, max(4, len(todo_pts)))) as pool:
+                nwi_results = {k: fut.result() for k, fut in {k: pool.submit(query_nwi_point_or_cache, lat, lon, cache_map, cache_path, lock, skip_nwi_network, http_get_fn) for k, (lat, lon) in todo_pts.items()}.items()}
         n_upserted = 0
-        if conn is not None and pts and conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='environmental_cache'").fetchone():
+        if conn is not None and todo_pts and has_env_tbl:
             cols = {r[1] for r in conn.execute("PRAGMA table_info(environmental_cache)").fetchall()}
             for col, typ in _ENV_GEOCHEM_DDL:
                 if col not in cols:
                     conn.execute(f"ALTER TABLE environmental_cache ADD COLUMN {col} {typ}")
+            idw_map = compute_idw_soil_geochem_batch(todo_pts, ds801_sites)
             rows_sql = [
-                (k, lat, lon, (g := compute_idw_soil_geochem(lat, lon, ds801_sites))["soil_ca_mg_molar_ratio"], g["soil_ultramafic_ni_cr_index"], g["soil_carbonate_c_pct"],
+                (k, lat, lon, (g := idw_map[k])["soil_ca_mg_molar_ratio"], g["soil_ultramafic_ni_cr_index"], g["soil_carbonate_c_pct"],
                  (n := nwi_results.get(k, {})).get("is_nwi_wetland"), n.get("nwi_wetland_system"), n.get("nwi_wetland_dist_m"))
-                for k, (lat, lon) in pts.items()
+                for k, (lat, lon) in todo_pts.items()
             ]
             set_sql = ", ".join(f"{c}=COALESCE(excluded.{c}, environmental_cache.{c})" for c, _ in _ENV_GEOCHEM_DDL)
             conn.executemany(

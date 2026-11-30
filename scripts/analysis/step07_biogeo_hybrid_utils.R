@@ -35,18 +35,13 @@ if (!exists(".sort_numbered_pc_cols", mode = "function")) {
 }
 
 .resolve_step07_edaphic_predictors <- function(df) {
-  exclude_cols <- c(
-    "edaphic_z_score", "climatic_z_score", "edaphic_niche_overlap_d", "edaphic_schoener_d",
-    "schoener_d", "sgmc_lithology_class", "Dominant_Lithology_Class", "edaphic_best_fit_taxon",
-    "rf_predicted_taxon", "primary_env_predictors", "primary_clim_predictors", "primary_edaph_predictors",
-    "type_edaphic_z_score", "nearest_type_niche_taxon", "matches_type_lithology", "nearest_type_basionym_edaphic_z"
-  )
+  exclude_cols <- c("edaphic_z_score", "climatic_z_score", "edaphic_niche_overlap_d", "edaphic_schoener_d", "schoener_d", "sgmc_lithology_class",
+    "Dominant_Lithology_Class", "edaphic_best_fit_taxon", "rf_predicted_taxon", "primary_env_predictors", "primary_clim_predictors",
+    "primary_edaph_predictors", "type_edaphic_z_score", "nearest_type_niche_taxon", "matches_type_lithology", "nearest_type_basionym_edaphic_z")
   banned_edaph <- c("ssurgo_rock_outcrop_pct", "ssurgo_aws_0_50cm", "ssurgo_lithic_series_pct", "ultramafic_calcareous_gradient")
-  edaph_idx <- c("lithic_outcrop_index", "wetland_seepage_index")
-  clim_idx <- c("summer_moisture_deficit_idx", "maritime_continentality_idx")
+  edaph_idx <- c("lithic_outcrop_index", "wetland_seepage_index"); clim_idx <- c("summer_moisture_deficit_idx", "maritime_continentality_idx")
   keep_num <- function(cands) {
-    cs <- setdiff(unique(cands), c(exclude_cols, banned_edaph))
-    cs <- cs[!grepl("_buffer", cs, ignore.case = TRUE)]
+    cs <- setdiff(unique(cands), c(exclude_cols, banned_edaph)); cs <- cs[!grepl("_buffer", cs, ignore.case = TRUE)]
     cs[vapply(cs, function(cc) cc %in% names(df) && !is.logical(df[[cc]]) && any(is.finite(suppressWarnings(as.numeric(df[[cc]])))), logical(1))]
   }
   p_ed <- keep_num(.parse_step07_semicolon_cols(df, "primary_edaph_predictors")); if (length(p_ed) > 0L) return(p_ed)
@@ -73,8 +68,7 @@ if (!exists(".sort_numbered_pc_cols", mode = "function")) {
   }
   coh_center <- numeric(p_env); coh_disp <- numeric(p_env)
   for (j in seq_len(p_env)) {
-    vj <- E_mat[coh_mask & is.finite(E_mat[, j]), j]
-    if (length(vj) < 3L) vj <- E_mat[!noise_m & is.finite(E_mat[, j]), j]
+    vj <- E_mat[coh_mask & is.finite(E_mat[, j]), j]; if (length(vj) < 3L) vj <- E_mat[!noise_m & is.finite(E_mat[, j]), j]
     if (length(vj) == 0L) vj <- E_mat[is.finite(E_mat[, j]), j]
     coh_center[j] <- if (length(vj) > 0L) stats::median(vj) else NA_real_; coh_disp[j] <- robust_disp(vj)
   }
@@ -92,11 +86,8 @@ if (!exists(".sort_numbered_pc_cols", mode = "function")) {
   for (i in need_idx) {
     xi <- E_mat[i, ]; if (!any(is.finite(xi))) { out_z[i] <- NA_real_; next }
     gsp <- sp_all_vec[i]; mu_i <- if (!is.na(gsp) && gsp %in% rownames(tx_center)) tx_center[gsp, ] else coh_center
-    sd_i <- if (!is.na(gsp) && gsp %in% rownames(tx_disp)) tx_disp[gsp, ] else coh_disp
-    ok_j <- is.finite(xi) & is.finite(mu_i) & is.finite(sd_i) & (sd_i > 1e-8)
-    out_z[i] <- if (any(ok_j)) sqrt(mean(((xi[ok_j] - mu_i[ok_j]) / sd_i[ok_j])^2)) else {
-      fb <- is.finite(xi) & is.finite(mu_i); if (any(fb) && all(abs(xi[fb] - mu_i[fb]) <= 1e-8)) 0.0 else NA_real_
-    }
+    sd_i <- if (!is.na(gsp) && gsp %in% rownames(tx_disp)) tx_disp[gsp, ] else coh_disp; ok_j <- is.finite(xi) & is.finite(mu_i) & is.finite(sd_i) & (sd_i > 1e-8)
+    out_z[i] <- if (any(ok_j)) sqrt(mean(((xi[ok_j] - mu_i[ok_j]) / sd_i[ok_j])^2)) else { fb <- is.finite(xi) & is.finite(mu_i); if (any(fb) && all(abs(xi[fb] - mu_i[fb]) <= 1e-8)) 0.0 else NA_real_ }
   }
   round(out_z, 4)
 }
@@ -209,25 +200,42 @@ if (!exists(".sort_numbered_pc_cols", mode = "function")) {
 
 .is_valid_packera_taxon_step07 <- function(s, active_taxa) !is.null(s) && !is.na(s) && nzchar(s) && s != "Unknown" && (s %in% active_taxa || grepl("^(Packera|P\\.)[[:space:]]+", s))
 
+.eval_tx_geo_vec <- function(cand_tx, st_u, lat_u, lon_u, active_taxa, anch_states_by_tx, usda_states_by_tx, anch_coords_by_tx, has_ext_geo_ref, is_intra) {
+  nu <- length(st_u)
+  if (!.is_valid_packera_taxon_step07(cand_tx, active_taxa)) return(list(pl = rep(FALSE, nu), wt = rep(0.0, nu), dk = rep(Inf, nu)))
+  has_st <- nzchar(st_u); has_ll <- is.finite(lat_u) & is.finite(lon_u)
+  known_sts <- unique(c(anch_states_by_tx[[cand_tx]], usda_states_by_tx[[cand_tx]]))
+  c_mat <- anch_coords_by_tx[[cand_tx]]; min_km <- rep(NA_real_, nu)
+  if (any(has_ll) && !is.null(c_mat) && nrow(c_mat) > 0L) {
+    cu <- unique(c_mat); ll_i <- which(has_ll)
+    min_km[ll_i] <- vapply(ll_i, function(ui) min(.haversine_km_step07(lat_u[ui], lon_u[ui], cu[, 1L], cu[, 2L])), numeric(1))
+  }
+  pl <- rep(TRUE, nu); wt <- rep(0.85, nu); dk <- rep(NA_real_, nu)
+  if (is_intra && has_ext_geo_ref) { pl[] <- FALSE; wt[] <- 0.05; dk[] <- Inf }
+  m5 <- has_st & (length(known_sts) >= 2L) & !(st_u %in% known_sts); pl[m5] <- FALSE; wt[m5] <- 0.05; dk[m5] <- 800.0
+  m3 <- has_ll & is.finite(min_km)
+  if (any(m3)) {
+    max_km <- if ((!is.null(c_mat) && nrow(c_mat) >= 4L) || length(usda_states_by_tx[[cand_tx]]) > 0L) 450.0 else 650.0
+    ok3 <- m3 & (min_km <= max_km); no3 <- m3 & (min_km > max_km)
+    pl[ok3] <- TRUE; wt[ok3] <- pmax(0.35, ifelse(min_km[ok3] <= 200.0, 1.0, exp(-0.5 * ((min_km[ok3] - 200.0) / 250.0)^2))); dk[ok3] <- min_km[ok3]
+    pl[no3] <- FALSE; wt[no3] <- pmax(0.01, exp(-0.5 * ((min_km[no3] - 200.0) / 200.0)^2)); dk[no3] <- min_km[no3]
+  }
+  m2 <- has_st & (length(known_sts) > 0L) & (st_u %in% known_sts) & !(has_ll & is.finite(min_km) & min_km > 450.0)
+  pl[m2] <- TRUE; wt[m2] <- 1.0; dk[m2] <- ifelse(is.finite(min_km[m2]), min_km[m2], NA_real_)
+  m1 <- !has_st & !has_ll
+  if (any(m1)) { if (is_intra && has_ext_geo_ref) { pl[m1] <- FALSE; wt[m1] <- 0.10; dk[m1] <- Inf } else { pl[m1] <- TRUE; wt[m1] <- 1.0; dk[m1] <- NA_real_ } }
+  list(pl = pl, wt = wt, dk = dk)
+}
+
 .eval_taxon_geo_plausibility_ctx <- function(row_i, cand_tx, bg_ctx, is_intra) {
   if (!.is_valid_packera_taxon_step07(cand_tx, bg_ctx$active_taxa)) return(list(plausible = FALSE, weight = 0.0, dist_km = Inf))
-  st_i <- bg_ctx$state_vec_geo[row_i]; lat_i <- bg_ctx$lat_vec_geo[row_i]; lon_i <- bg_ctx$lon_vec_geo[row_i]
-  has_st_i <- nzchar(st_i); has_ll_i <- is.finite(lat_i) && is.finite(lon_i)
-  if (!has_st_i && !has_ll_i) return(if (is_intra && bg_ctx$has_ext_geo_ref) list(plausible = FALSE, weight = 0.10, dist_km = Inf) else list(plausible = TRUE, weight = 1.0, dist_km = NA_real_))
-  known_sts <- unique(c(bg_ctx$anch_states_by_tx[[cand_tx]], bg_ctx$usda_states_by_tx[[cand_tx]]))
-  c_mat <- bg_ctx$anch_coords_by_tx[[cand_tx]]
-  min_km <- if (has_ll_i && !is.null(c_mat) && nrow(c_mat) > 0L) min(.haversine_km_step07(lat_i, lon_i, c_mat[, 1L], c_mat[, 2L])) else NA_real_
-  if (has_st_i && length(known_sts) > 0L && (st_i %in% known_sts) && !(has_ll_i && is.finite(min_km) && min_km > 450.0)) {
-    return(list(plausible = TRUE, weight = 1.0, dist_km = if (is.finite(min_km)) min_km else NA_real_))
+  if (!is.null(bg_ctx$geo_plaus_mat) && identical(isTRUE(is_intra), bg_ctx$geo_is_intra) && (cand_tx %in% colnames(bg_ctx$geo_plaus_mat))) {
+    cj <- match(cand_tx, colnames(bg_ctx$geo_plaus_mat))
+    return(list(plausible = bg_ctx$geo_plaus_mat[row_i, cj], weight = bg_ctx$geo_weight_mat[row_i, cj], dist_km = bg_ctx$geo_dist_km_mat[row_i, cj]))
   }
-  if (has_ll_i && is.finite(min_km)) {
-    max_km <- if (nrow(c_mat) >= 4L || length(bg_ctx$usda_states_by_tx[[cand_tx]]) > 0L) 450.0 else 650.0
-    if (min_km <= max_km) return(list(plausible = TRUE, weight = max(0.35, if (min_km <= 200.0) 1.0 else exp(-0.5 * ((min_km - 200.0) / 250.0)^2)), dist_km = min_km))
-    return(list(plausible = FALSE, weight = max(0.01, exp(-0.5 * ((min_km - 200.0) / 200.0)^2)), dist_km = min_km))
-  }
-  if (has_st_i && length(known_sts) >= 2L && !(st_i %in% known_sts)) return(list(plausible = FALSE, weight = 0.05, dist_km = 800.0))
-  if (is_intra && bg_ctx$has_ext_geo_ref) return(list(plausible = FALSE, weight = 0.05, dist_km = Inf))
-  list(plausible = TRUE, weight = 0.85, dist_km = NA_real_)
+  g1 <- .eval_tx_geo_vec(cand_tx, bg_ctx$state_vec_geo[row_i], bg_ctx$lat_vec_geo[row_i], bg_ctx$lon_vec_geo[row_i], bg_ctx$active_taxa,
+                         bg_ctx$anch_states_by_tx, bg_ctx$usda_states_by_tx, bg_ctx$anch_coords_by_tx, bg_ctx$has_ext_geo_ref, isTRUE(is_intra))
+  list(plausible = g1$pl[1L], weight = g1$wt[1L], dist_km = g1$dk[1L])
 }
 
 .resolve_nearest_mahal_ctx <- function(row_idx, given_sp, cohort_species, bg_ctx) {
@@ -382,18 +390,29 @@ if (!exists(".sort_numbered_pc_cols", mode = "function")) {
     db_sc <- if (length(db_tx_vec) > 0L) { st <- .norm_state_step07(db_syntopy_rows$stateProvince); cn <- .norm_county_step07(db_syntopy_rows$county); ifelse(nzchar(st) & nzchar(cn), paste(st, cn, sep = "||"), "") } else character(0)
     for (tx in cohort_species) {
       ri <- ref_idx_by_taxon[[tx]]; ct <- cat_sheet_vec[ri]; lt <- lat_vec_geo[ri]; ln <- lon_vec_geo[ri]; sc <- state_cnty_geo[ri]
-      if (length(db_tx_vec) > 0L) {
-        md <- which(!is.na(db_tx_vec) & db_tx_vec == tx & !(db_cat %in% ct))
-        if (length(md) > 0L) { ct <- c(ct, db_cat[md]); lt <- c(lt, db_lat_vec[md]); ln <- c(ln, db_lon_vec[md]); sc <- c(sc, db_sc[md]) }
+      if (length(db_tx_vec) > 0L && length(md <- which(!is.na(db_tx_vec) & db_tx_vec == tx & !(db_cat %in% ct))) > 0L) {
+        ct <- c(ct, db_cat[md]); lt <- c(lt, db_lat_vec[md]); ln <- c(ln, db_lon_vec[md]); sc <- c(sc, db_sc[md])
       }
       syntopy_pool_by_tx[[tx]] <- list(cats = ct, lats = lt, lons = ln, scs = sc)
     }
   }
+  has_ext_geo_ref <- (length(usda_states_by_tx) > 0L) || (!is.null(db_syntopy_rows) && nrow(db_syntopy_rows) > 0L)
+  geo_taxa <- unique(c(active_taxa, cohort_species)); geo_taxa <- geo_taxa[!is.na(geo_taxa) & nzchar(geo_taxa) & geo_taxa != "Unknown"]; ng_tx <- length(geo_taxa)
+  geo_plaus_mat <- matrix(FALSE, nrow = n, ncol = ng_tx, dimnames = list(NULL, geo_taxa))
+  geo_weight_mat <- matrix(0.0, nrow = n, ncol = ng_tx, dimnames = list(NULL, geo_taxa)); geo_dist_km_mat <- matrix(NA_real_, nrow = n, ncol = ng_tx, dimnames = list(NULL, geo_taxa))
+  if (n > 0L && ng_tx > 0L) {
+    gk_r <- paste(state_vec_geo, lat_vec_geo, lon_vec_geo, sep = "|"); u_sel <- which(!duplicated(gk_r)); inv_u <- match(gk_r, gk_r[u_sel])
+    st_u <- state_vec_geo[u_sel]; la_u <- lat_vec_geo[u_sel]; lo_u <- lon_vec_geo[u_sel]; is_in_b <- isTRUE(is_intra)
+    ev_g <- function(tx) .eval_tx_geo_vec(tx, st_u, la_u, lo_u, active_taxa, anch_states_by_tx, usda_states_by_tx, anch_coords_by_tx, has_ext_geo_ref, is_in_b)
+    nw_g <- if (n >= 250L && ng_tx >= 4L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, ng_tx) else 1L
+    g_res <- if (nw_g > 1L) packera_mclapply(geo_taxa, ev_g, mc.cores = nw_g) else lapply(geo_taxa, ev_g)
+    for (gj in seq_len(ng_tx)) { geo_plaus_mat[, gj] <- g_res[[gj]]$pl[inv_u]; geo_weight_mat[, gj] <- g_res[[gj]]$wt[inv_u]; geo_dist_km_mat[, gj] <- g_res[[gj]]$dk[inv_u] }
+  }
   list(active_taxa = active_taxa, cohort_species = cohort_species, can_evaluate_hybrids = can_evaluate_hybrids, is_cent_geo = is_cent_geo,
        state_vec_geo = state_vec_geo, cnty_raw_geo = cnty_raw_geo, state_cnty_geo = state_cnty_geo, lat_vec_geo = lat_vec_geo, lon_vec_geo = lon_vec_geo,
        usda_states_by_tx = usda_states_by_tx, usda_counties_by_tx = usda_counties_by_tx, usda_state_county_counts_by_tx = usda_state_county_counts_by_tx,
-       db_syntopy_rows = db_syntopy_rows, anch_states_by_tx = anch_states_by_tx, anch_coords_by_tx = anch_coords_by_tx,
-       has_ext_geo_ref = (length(usda_states_by_tx) > 0L) || (!is.null(db_syntopy_rows) && nrow(db_syntopy_rows) > 0L),
+       db_syntopy_rows = db_syntopy_rows, anch_states_by_tx = anch_states_by_tx, anch_coords_by_tx = anch_coords_by_tx, has_ext_geo_ref = has_ext_geo_ref,
+       geo_is_intra = isTRUE(is_intra), geo_plaus_mat = geo_plaus_mat, geo_weight_mat = geo_weight_mat, geo_dist_km_mat = geo_dist_km_mat,
        morph_X = morph_X, morph_centroids = morph_centroids, morph_S_inv = morph_S_inv, self_morph_S_inv = self_morph_S_inv, sel_mc = sel_mc,
        morph_coord_cols = morph_coord_cols, sec_organ_cols = sec_cols, sec_organ_mat = sec_mat, sec_organ_med_by_tx = sec_med_tx,
        sec_organ_mad_pool = sec_mad, has_anthesis_doy_by_tx = has_anthesis_doy_by_tx, syntopy_pool_by_tx = syntopy_pool_by_tx)

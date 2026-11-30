@@ -127,27 +127,20 @@ if (grDevices::dev.cur() == 1L) {
     if (any(abs(w_tmp - 1.0) > 1e-9)) w_vec <- w_tmp
   }
   if (n >= 2L) {
+    M_fin <- is.finite(dosage_mat)
     eval_row_i <- function(i) {
-      vi <- dosage_mat[i, ]; mi <- is.finite(vi); j_seq <- (i + 1L):n
-      ns_v <- integer(length(j_seq)); dv_v <- rep(NA_real_, length(j_seq))
-      for (k in seq_along(j_seq)) {
-        vj <- dosage_mat[j_seq[k], ]; sh <- mi & is.finite(vj); ns <- sum(sh); ns_v[k] <- ns
-        if (ns >= min_shared) {
-          ad <- abs(vi[sh] - vj[sh])
-          dv_v[k] <- if (is.null(w_vec)) mean(ad) else {
-            ws <- w_vec[sh]; sw <- sum(ws); if (sw > 0.0) sum(ws * ad) / sw else mean(ad)
-          }
-        }
+      js <- (i + 1L):n; sh <- sweep(M_fin[js, , drop = FALSE], 2L, M_fin[i, ], "&"); ns <- rowSums(sh)
+      dv <- rep(NA_real_, length(js)); ok <- ns >= min_shared
+      if (any(ok)) {
+        ad <- abs(sweep(dosage_mat[js[ok], , drop = FALSE], 2L, dosage_mat[i, ], "-")); sh_o <- sh[ok, , drop = FALSE]; ad[!sh_o] <- 0.0
+        dv[ok] <- if (is.null(w_vec)) rowSums(ad) / ns[ok] else { den <- as.numeric(sh_o %*% w_vec); ifelse(den > 0.0, as.numeric(ad %*% w_vec) / den, rowSums(ad) / ns[ok]) }
       }
-      list(i = i, j_seq = j_seq, ns = ns_v, d = dv_v)
+      list(i = i, js = js, ns = as.integer(ns), d = dv)
     }
     i_seq <- seq_len(n - 1L)
-    nw_d <- if (n >= 32L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(i_seq)) else 1L
-    row_res <- if (nw_d > 1L) packera_mclapply(i_seq, eval_row_i, mc.cores = nw_d) else lapply(i_seq, eval_row_i)
-    for (rr in row_res) {
-      i <- rr$i; js <- rr$j_seq
-      n_shared_mat[i, js] <- rr$ns; n_shared_mat[js, i] <- rr$ns
-      d_mat[i, js] <- rr$d; d_mat[js, i] <- rr$d
+    nw_d <- if (n >= 64L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(i_seq)) else 1L
+    for (rr in (if (nw_d > 1L) packera_mclapply(i_seq, eval_row_i, mc.cores = nw_d) else lapply(i_seq, eval_row_i))) {
+      n_shared_mat[rr$i, rr$js] <- rr$ns; n_shared_mat[rr$js, rr$i] <- rr$ns; d_mat[rr$i, rr$js] <- rr$d; d_mat[rr$js, rr$i] <- rr$d
     }
   }
   d_raw <- d_mat
@@ -288,21 +281,21 @@ if (grDevices::dev.cur() == 1L) {
 
 .compute_posthoc_congruence <- function(pass_df, d_geno_mat, pco_coords, db_path, run_id, demo) {
   congr_rows <- list()
+  o_omp <- Sys.getenv("OMP_NUM_THREADS", unset = NA_character_); o_ob <- Sys.getenv("OPENBLAS_NUM_THREADS", unset = NA_character_)
+  Sys.setenv(OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1")
+  on.exit({ if (is.na(o_omp)) Sys.unsetenv("OMP_NUM_THREADS") else Sys.setenv(OMP_NUM_THREADS = o_omp); if (is.na(o_ob)) Sys.unsetenv("OPENBLAS_NUM_THREADS") else Sys.setenv(OPENBLAS_NUM_THREADS = o_ob) }, add = TRUE)
   lat_v <- suppressWarnings(as.numeric(pass_df$decimalLatitude)); lon_v <- suppressWarnings(as.numeric(pass_df$decimalLongitude))
   geo_idx <- if (exists(".filter_step06_valid_geo_idx", mode = "function")) {
     .filter_step06_valid_geo_idx(pass_df, lat_v, lon_v, db_path = db_path)
   } else which(is.finite(lat_v) & is.finite(lon_v) & !(abs(lat_v) < 1e-4 & abs(lon_v) < 1e-4))
   if (length(geo_idx) >= 4L) {
     lat_r <- lat_v[geo_idx] * pi / 180.0; lon_r <- lon_v[geo_idx] * pi / 180.0; ng <- length(geo_idx)
-    d_geo <- matrix(0.0, nrow = ng, ncol = ng)
-    for (i in seq_len(ng - 1L)) for (j in (i + 1L):ng) {
-      a <- sin((lat_r[j] - lat_r[i]) / 2)^2 + cos(lat_r[i]) * cos(lat_r[j]) * sin((lon_r[j] - lon_r[i]) / 2)^2
-      km <- 2.0 * 6371.0 * asin(min(1.0, sqrt(max(0.0, a)))); d_geo[i, j] <- km; d_geo[j, i] <- km
-    }
+    a_g <- sin(outer(lat_r, lat_r, "-") / 2)^2 + (cos(lat_r) %o% cos(lat_r)) * (sin(outer(lon_r, lon_r, "-") / 2)^2)
+    d_geo <- matrix(2.0 * 6371.0 * asin(pmin(sqrt(pmax(a_g, 0.0)), 1.0)), nrow = ng, ncol = ng); diag(d_geo) <- 0.0
     d_g_sub <- d_geno_mat[geo_idx, geo_idx, drop = FALSE]
     has_var <- is.finite(stats::sd(d_g_sub[upper.tri(d_g_sub)], na.rm = TRUE)) && stats::sd(d_g_sub[upper.tri(d_g_sub)], na.rm = TRUE) > 0 &&
       is.finite(stats::sd(d_geo[upper.tri(d_geo)], na.rm = TRUE)) && stats::sd(d_geo[upper.tri(d_geo)], na.rm = TRUE) > 0
-    nw_vg <- if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L) else 1L
+    nw_vg <- if (ng >= 250L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L) else 1L
     m_res <- if (has_var && requireNamespace("vegan", quietly = TRUE)) tryCatch(vegan::mantel(stats::as.dist(d_g_sub), stats::as.dist(d_geo), permutations = 999L, parallel = nw_vg), error = function(e) NULL) else NULL
     congr_rows[[length(congr_rows) + 1L]] <- data.frame(
       comparison = "Genomic_vs_Geographic_IBD", n_samples = ng,
@@ -348,7 +341,7 @@ if (grDevices::dev.cur() == 1L) {
       X_m <- as.matrix(morph_linked_rows[m_match[ok_m], c("PC1", "PC2", "PC3"), drop = FALSE]); X_m[!is.finite(X_m)] <- 0.0
       X_g <- pco_coords[ok_m, seq_len(min(3L, ncol(pco_coords))), drop = FALSE]; d_m <- as.matrix(stats::dist(X_m)); d_g <- d_geno_mat[ok_m, ok_m, drop = FALSE]
       has_mvar <- is.finite(stats::sd(d_g[upper.tri(d_g)], na.rm = TRUE)) && stats::sd(d_g[upper.tri(d_g)], na.rm = TRUE) > 0 && is.finite(stats::sd(d_m[upper.tri(d_m)], na.rm = TRUE)) && stats::sd(d_m[upper.tri(d_m)], na.rm = TRUE) > 0
-      nw_vg2 <- if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L) else 1L
+      nw_vg2 <- if (length(ok_m) >= 250L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L) else 1L
       m_gm <- if (has_mvar && requireNamespace("vegan", quietly = TRUE)) tryCatch(vegan::mantel(stats::as.dist(d_g), stats::as.dist(d_m), permutations = 999L, parallel = nw_vg2), error = function(e) NULL) else NULL
       p_gm <- if (has_mvar && requireNamespace("vegan", quietly = TRUE)) tryCatch(vegan::protest(X_g, X_m, permutations = 999L, parallel = nw_vg2), error = function(e) NULL) else NULL
       congr_rows[[length(congr_rows) + 1L]] <- data.frame(

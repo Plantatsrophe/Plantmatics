@@ -12,7 +12,7 @@
 #       with full Tier_0 nomenclatural type immunity from outlier dropping.
 # ==============================================================================
 
-if (!exists("aggregate_step02_traits_by_otu", mode = "function")) {
+if (!exists("aggregate_step02_traits_by_otu", mode = "function") || !exists(".col_medians_fast", mode = "function")) {
   for (.s03_etp in c("scripts/morphometrics/step03_ect_traits_utils.R", "step03_ect_traits_utils.R")) {
     if (file.exists(.s03_etp)) { source(.s03_etp); break }
   }
@@ -105,7 +105,6 @@ align_contour_horizontal_xax <- function(coo, is_upright = NA) {
 }
 
 run_parallel_momocs_efa <- function(coo_list, fac_df, nb_h, calibrate_fn) {
-  coo_list <- lapply(coo_list, align_contour_horizontal_xax)
   n_out <- length(coo_list)
   n_w <- if (n_out >= 24L && exists("resolve_packera_workers", mode = "function")) {
     resolve_packera_workers(64L, ceiling(n_out / 12L))
@@ -113,13 +112,13 @@ run_parallel_momocs_efa <- function(coo_list, fac_df, nb_h, calibrate_fn) {
     1L
   }
   n_chunks <- max(1L, min(n_out, n_w))
-  chunk_ids <- if (n_chunks <= 1L) list(seq_len(n_out)) else split(seq_len(n_out), cut(seq_len(n_out), breaks = n_chunks, labels = FALSE))
+  chunk_ids <- if (n_chunks <= 1L) list(seq_len(n_out)) else parallel::splitIndices(n_out, n_chunks)
   prep_fn <- function(idx_vec) {
     m <- length(idx_vec)
     cs_v <- numeric(m)
     sc_list <- vector("list", m)
     for (k in seq_len(m)) {
-      c_i <- coo_list[[idx_vec[k]]]
+      c_i <- align_contour_horizontal_xax(coo_list[[idx_vec[k]]])
       cs_v[k] <- tryCatch(Momocs::coo_centsize(c_i), error = function(e) NA_real_)
       sc_list[[k]] <- Momocs::coo_scale(Momocs::coo_center(c_i))
     }
@@ -280,8 +279,8 @@ aggregate_step03_otu_medians_fast <- function(closed_leaf_df, all_harm_cols, sym
   dis_v <- if (has_dis) as.logical(closed_leaf_df$is_dissected) else NULL
 
   med_fin <- function(v, digits) {
-    vf <- v[is.finite(v)]
-    if (length(vf) == 0L) NA_real_ else round(stats::median(vf), digits)
+    m <- .med_scalar_fast(v)
+    if (is.finite(m)) round(m, digits) else NA_real_
   }
   q75_fin <- function(v) {
     vf <- v[is.finite(v)]
@@ -307,18 +306,19 @@ aggregate_step03_otu_medians_fast <- function(closed_leaf_df, all_harm_cols, sym
         h_out[k, ] <- harm_mat[idx, ]; f_var[k] <- 0.0; h_idx[k] <- 0.0
       } else {
         sub_h <- harm_mat[idx, , drop = FALSE]
-        hm <- apply(sub_h, 2L, stats::median, na.rm = TRUE)
+        hm <- .col_medians_fast(sub_h)
         h_out[k, ] <- hm
         sub_sym <- sub_h[, sym_col_pos, drop = FALSE]
         hm_sym <- hm[sym_col_pos]
-        f_var[k] <- round(mean(apply(sub_sym, 2L, stats::var, na.rm = TRUE), na.rm = TRUE), 8)
+        sv_c <- if (!anyNA(sub_sym)) colSums(sweep(sub_sym, 2L, colMeans(sub_sym), "-")^2) / (nl - 1L) else apply(sub_sym, 2L, stats::var, na.rm = TRUE)
+        f_var[k] <- round(mean(sv_c, na.rm = TRUE), 8)
         h_idx[k] <- round(mean(sqrt(rowSums(sweep(sub_sym, 2L, hm_sym, "-")^2, na.rm = TRUE)), na.rm = TRUE), 6)
       }
-      mc <- stats::median(cs_v[idx], na.rm = TRUE)
+      mc <- .med_scalar_fast(cs_v[idx])
       cs_m[k] <- if (is.finite(mc) && mc > 0) round(mc, 4) else NA_real_
 
       sv <- sol_v[idx]; sv_f <- sv[is.finite(sv)]
-      sol_m[k] <- if (length(sv_f) == 0L) NA_real_ else round(stats::median(sv_f), 4)
+      sol_m[k] <- if (length(sv_f) == 0L) NA_real_ else round(.med_scalar_fast(sv_f), 4)
       q25_m[k] <- if (length(sv_f) == 0L) NA_real_ else round(as.numeric(stats::quantile(sv_f, probs = 0.25, na.rm = TRUE, names = FALSE)), 4)
       dr <- if (has_dis) dis_v[idx] else rep(NA, nl)
       dl <- ifelse(!is.na(dr), dr, FALSE) | (is.finite(sv) & sv < 0.72)
@@ -469,7 +469,7 @@ aggregate_step03_otu_medians_fast <- function(closed_leaf_df, all_harm_cols, sym
   if (has_ect3) spec_df$ECT_PC3 <- res$ect3
   if (has_ectlc) spec_df$ect_lobe_complexity <- res$ectlc
   if (exists("aggregate_step02_traits_by_otu", mode = "function")) {
-    spec_cal_flags <- vapply(seq_len(n_spec), function(gi) any(cal_mask[grp_list[[gi]]]), logical(1L))
+    spec_cal_flags <- if ("is_calibrated_mm" %in% names(spec_df)) as.logical(spec_df$is_calibrated_mm) else vapply(seq_len(n_spec), function(gi) any(cal_mask[grp_list[[gi]]]), logical(1L))
     prim_zones <- ifelse(is_caul_fb_vec, "cauline", "basal")
     leaf_for_traits <- closed_leaf_df
     if ("lamina_trace_length_mm" %in% names(leaf_for_traits) && any(!cal_mask)) {

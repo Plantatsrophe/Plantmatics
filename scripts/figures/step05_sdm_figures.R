@@ -5,17 +5,23 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 #   fig05c_sdm_suitability_and_distribution_map.png
 # ==============================================================================
 
+.sdm_basemap_cache <- new.env(hash = TRUE, parent = emptyenv())
+
 .load_na_sf_5070 <- function() {
+  if (exists(".get_cached_na_sf", mode = "function")) return(.get_cached_na_sf(5070L))
+  hit <- get0("5070", envir = .sdm_basemap_cache, inherits = FALSE)
+  if (!is.null(hit)) return(hit)
   if (!requireNamespace("sf", quietly = TRUE) || !requireNamespace("maps", quietly = TRUE)) return(list(land = NULL, states = NULL))
   old_s2 <- tryCatch(sf::sf_use_s2(FALSE), error = function(e) NULL)
   on.exit(if (!is.null(old_s2)) tryCatch(sf::sf_use_s2(old_s2), error = function(e) NULL), add = TRUE)
   mk_sf <- function(db, ...) tryCatch({
     s <- sf::st_as_sf(maps::map(db, plot = FALSE, fill = TRUE, ...))
     s <- if (is.na(sf::st_crs(s))) sf::st_set_crs(s, 4326) else sf::st_transform(s, 4326)
-    s <- suppressWarnings(sf::st_crop(sf::st_make_valid(s), c(xmin = -170, ymin = 18, xmax = -50, ymax = 75)))
-    sf::st_transform(s, 5070L)
+    sf::st_transform(suppressWarnings(sf::st_crop(sf::st_make_valid(s), c(xmin = -170, ymin = 18, xmax = -50, ymax = 75))), 5070L)
   }, error = function(e) NULL)
-  list(land = mk_sf("world", regions = c("USA", "Canada")), states = mk_sf("state"))
+  res <- list(land = mk_sf("world", regions = c("USA", "Canada")), states = mk_sf("state"))
+  if (!is.null(res$states)) assign("5070", res, envir = .sdm_basemap_cache)
+  res
 }
 
 .sdm_filter_occ <- function(d_in) {
@@ -84,6 +90,41 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     names(d_r)[1:3] <- c("x", "y", "suitability")
     list(df = d_r[is.finite(d_r$suitability), c("x", "y", "suitability"), drop = FALSE], projected = is_proj)
   }, error = function(e) list(df = data.frame(), projected = FALSE))
+}
+
+.sdm_stack_to_proj_dfs <- function(r_list, max_cells = 18000L, target_crs = "EPSG:5070") {
+  n_l <- length(r_list); if (n_l == 0L) return(list())
+  if (n_l >= 2L && requireNamespace("terra", quietly = TRUE)) {
+    ok_r <- vapply(r_list, function(x) !is.null(x) && inherits(x, "SpatRaster") && terra::nlyr(x) == 1L, logical(1))
+    if (sum(ok_r) >= 2L) {
+      stk <- tryCatch(terra::rast(unname(r_list[ok_r])), error = function(e) NULL)
+      if (!is.null(stk) && terra::nlyr(stk) == sum(ok_r)) {
+        st_res <- tryCatch({
+          names(stk) <- sprintf("b%d", seq_len(terra::nlyr(stk)))
+          r_u <- if (terra::ncell(stk) > max_cells) terra::aggregate(stk, fact = max(2L, ceiling(sqrt(terra::ncell(stk) / max_cells))), fun = "mean", na.rm = TRUE) else stk
+          is_p <- FALSE; r_o <- r_u; d_all <- NULL
+          if (requireNamespace("sf", quietly = TRUE)) {
+            if (!nzchar(terra::crs(r_u))) terra::crs(r_u) <- "EPSG:4326"
+            r_t <- tryCatch(terra::project(r_u, target_crs, method = "bilinear"), error = function(e) NULL)
+            if (!is.null(r_t) && terra::ncell(r_t) > 0L) {
+              dc <- as.data.frame(r_t, xy = TRUE, na.rm = FALSE)
+              if (ncol(dc) >= (2L + terra::nlyr(r_t)) && nrow(dc) > 0L && any(is.finite(as.matrix(dc[, -(1:2), drop = FALSE])))) { r_o <- r_t; is_p <- TRUE; d_all <- dc }
+            }
+          }
+          if (is.null(d_all)) d_all <- as.data.frame(r_o, xy = TRUE, na.rm = FALSE)
+          ok_pos <- which(ok_r); out <- vector("list", n_l); names(out) <- names(r_list)
+          for (bi in seq_along(ok_pos)) {
+            vals <- d_all[[2L + bi]]; fm <- is.finite(vals)
+            out[[ok_pos[bi]]] <- if (any(fm)) list(df = data.frame(x = d_all[[1L]][fm], y = d_all[[2L]][fm], suitability = vals[fm]), projected = is_p) else list(df = data.frame(), projected = FALSE)
+          }
+          for (mi in which(!ok_r)) out[[mi]] <- .sdm_raster_to_proj_df(r_list[[mi]], max_cells = max_cells, target_crs = target_crs)
+          out
+        }, error = function(e) NULL)
+        if (!is.null(st_res)) return(st_res)
+      }
+    }
+  }
+  lapply(r_list, .sdm_raster_to_proj_df, max_cells = max_cells, target_crs = target_crs)
 }
 
 render_step05c_sdm_suitability_png <- function(
@@ -159,9 +200,13 @@ render_step05c_sdm_suitability_png <- function(
   has_focal_sdm <- is.list(focal_rasters) && (!is.null(focal_rasters$maxent) || !is.null(focal_rasters$ensemble))
   p_multi_grid <- NULL; n_rows_multi <- 0L
   if (has_multi_sdm) {
-    .fmt_sdm_strip <- function(v) wrap_clean_label_r(gsub("_", " ", abbreviate_icn_taxon(v, abbreviate_genus = TRUE)), width = 22L)
+    .fmt_sdm_strip <- function(v) {
+      vc <- as.character(v); if (length(vc) == 0L) return(character(0))
+      u <- unique(vc); wrap_clean_label_r(gsub("_", " ", abbreviate_icn_taxon(u, abbreviate_genus = TRUE)), width = 22L)[match(vc, u)]
+    }
     strip_face_m <- if (any(grepl("^(Ecotype|Morphotype|Complex|Cluster)", names(multi_rasters)))) "bold" else "bold.italic"
-    grid_infos <- lapply(names(multi_rasters), function(tx_nm) { ri <- .sdm_raster_to_proj_df(multi_rasters[[tx_nm]], max_cells = 18000L); if (nrow(ri$df) > 0L) ri$df$taxon_lbl <- .fmt_sdm_strip(tx_nm); ri })
+    raw_infos <- .sdm_stack_to_proj_dfs(multi_rasters, max_cells = 18000L)
+    grid_infos <- lapply(seq_along(multi_rasters), function(ki) { ri <- raw_infos[[ki]]; if (nrow(ri$df) > 0L) ri$df$taxon_lbl <- .fmt_sdm_strip(names(multi_rasters)[ki]); ri })
     proj_m <- all(vapply(grid_infos, function(ri) nrow(ri$df) == 0L || isTRUE(ri$projected), logical(1))) && !is.null(na_sf$states)
     grid_all <- do.call(rbind, lapply(grid_infos, `[[`, "df"))
     if (!is.null(grid_all) && nrow(grid_all) > 0L) grid_all <- grid_all[is.finite(grid_all$x) & is.finite(grid_all$y) & is.finite(grid_all$suitability), , drop = FALSE]
@@ -198,8 +243,8 @@ render_step05c_sdm_suitability_png <- function(
   f_raw <- trimws(as.character(focal_taxon)); f_tx <- if (nzchar(f_raw)) f_raw else active_groups[1L]
   pts_f <- if (has_focal_sdm && f_tx %in% vdf$plot_group) vdf[vdf$plot_group == f_tx, , drop = FALSE]
     else if (has_focal_sdm && ("species_standardized" %in% names(vdf)) && (f_tx %in% vdf$species_standardized)) vdf[vdf$species_standardized == f_tx, , drop = FALSE] else vdf
-  info_max <- if (has_focal_sdm) .sdm_raster_to_proj_df(focal_rasters$maxent) else list(df = data.frame(), projected = FALSE)
-  info_ens <- if (has_focal_sdm) .sdm_raster_to_proj_df(focal_rasters$ensemble) else list(df = data.frame(), projected = FALSE)
+  foc_pair <- if (has_focal_sdm) .sdm_stack_to_proj_dfs(list(maxent = focal_rasters$maxent, ensemble = focal_rasters$ensemble), max_cells = 45000L) else list(maxent = list(df = data.frame(), projected = FALSE), ensemble = list(df = data.frame(), projected = FALSE))
+  info_max <- foc_pair$maxent; info_ens <- foc_pair$ensemble
   out_canon <- file.path(fdir, "fig05c_sdm_suitability_and_distribution_map.png")
 
   if (nrow(info_max$df) > 0L || nrow(info_ens$df) > 0L) {

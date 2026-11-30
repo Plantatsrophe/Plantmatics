@@ -130,7 +130,9 @@ render_step04_gmm_cda_png <- function(audit_df, cda_res = NULL, gmm_res = NULL,
   icl_bits <- c(if (is_stepped_down) sprintf("K_raw=%d -> K*=%d", opt_k_raw, opt_k_mrg) else NULL,
                 if (is.finite(dicl_k2)) sprintf("dICL(K=2) = %.1f", dicl_k2) else NULL,
                 if (is.finite(boot_p2)) sprintf("Boot p = %.3f", boot_p2) else NULL)
-  bic_sub <- if (length(icl_bits) > 0L) sprintf("Kass & Raftery 2*Delta*BIC (>= 6 strong, >= 10 decisive) | %s", paste(icl_bits, collapse = ", ")) else "Deviance-scale Kass & Raftery threshold (stepwise 2*Delta*BIC >= 6 strong, >= 10 decisive)"
+  bic_sub <- if (length(icl_bits) > 0L) {
+    sprintf("Kass & Raftery 2*Delta*BIC (>= 6 strong, >= 10 decisive)\n%s", paste(icl_bits, collapse = ", "))
+  } else wrap_clean_label_r("Deviance-scale Kass & Raftery threshold (stepwise 2*Delta*BIC >= 6 strong, >= 10 decisive)", width = 58L)
 
   p_bic <- ggplot2::ggplot(bic_tb, ggplot2::aes(x = .data$K_num, y = .data$y_val)) +
     ggplot2::geom_hline(yintercept = c(0, 6, 10), linetype = c("solid", "dotted", "dashed"), color = c("#9CA3AF", "#6B7280", "#D55E00"), linewidth = 0.45) +

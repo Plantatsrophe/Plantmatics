@@ -2,12 +2,24 @@
 
 from __future__ import annotations
 
-import importlib, math, os, re, shutil, subprocess, tempfile
-from concurrent.futures import ThreadPoolExecutor
+import importlib, math, multiprocessing as mp, os, re, shutil, subprocess, tempfile
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
+
+_CTMC_FORK_CTX: Dict[str, Any] = {}
+
+
+def _init_ctmc_fork() -> None:
+    os.environ["PLANTMATICS_IN_FORK_WORKER"] = "1"
+    os.environ["OMP_NUM_THREADS"] = "1"
+    os.environ["OPENBLAS_NUM_THREADS"] = "1"
+
+
+def _ctmc_fork_worker(spec_i: int) -> Dict[str, Any]:
+    return _CTMC_FORK_CTX["fn"](spec_i)
 
 _IUPAC_BITMASK: Dict[str, int] = {
     "A": 1, "C": 2, "G": 4, "T": 8, "U": 8,
@@ -220,26 +232,44 @@ def select_nucleotide_substitution_model(
     pat_tot = np.hstack([pats, inv_pats]) if asc_applied else pats
     tip_masks = _MASK_TABLE[pat_tot]
     tree_nodes, pi_eq = _build_nj_tree(mat), np.full(4, 0.25, dtype=np.float64)
-    warm, results = {"s": 1.0, "k": 2.0, "kr": 2.0, "ky": 2.0}, []
-    for base, use_k, k_base in [("JC69", False, 0), ("K80", True, 1), ("F81", False, 3), ("HKY85", True, 4), ("TN93", True, 5)]:
-        for use_g in (False, True):
-            pi_use = pi_eq if base in ("JC69", "K80") else pi_emp
-            k_tot = k_base + (1 if use_g else 0)
-            bnds = [(0.02, 6.0)] + ([(0.2, 25.0), (0.2, 25.0)] if base == "TN93" else ([(0.2, 25.0)] if use_k else [])) + ([(0.08, 25.0)] if use_g else [])
-            inits = [warm["s"]] + ([warm["kr"], warm["ky"]] if base == "TN93" else ([warm["k"]] if use_k else [])) + ([1.0] if use_g else [])
-            def _obj(p: Sequence[float], _pi: np.ndarray = pi_use, _b: str = base, _uk: bool = use_k, _ug: bool = use_g) -> float:
-                kr, ky = (p[1], p[2]) if _b == "TN93" else ((p[1], p[1]) if _uk else (1.0, 1.0))
-                return _eval_tree_logl(tip_masks, counts, n_pat, tree_nodes, _pi, kr, ky, p[0], p[-1] if _ug else None, asc_applied)
-            opt, logl = _optimize_log_params(_obj, inits, bnds)
-            kr, ky = (opt[1], opt[2]) if base == "TN93" else ((opt[1], opt[1]) if use_k else (1.0, 1.0))
-            alp = opt[-1] if use_g else None
-            if not use_g:
-                warm["s"] = opt[0]
-                if base in ("K80", "HKY85"):
-                    warm["k"], warm["kr"], warm["ky"] = kr, kr, ky
-            bic = -2.0 * logl + k_tot * math.log(max(2, n_eff))
-            aicc = -2.0 * logl + 2.0 * k_tot + (2.0 * k_tot * (k_tot + 1.0)) / max(1.0, n_eff - k_tot - 1.0)
-            results.append({"alignment_name": alignment_name, "model_name": base + ("+G4" if use_g else "") + ("+ASC" if asc_applied else ""), "base_model": base, "has_gamma": use_g, "asc_applied": asc_applied, "k_params": k_tot, "logL": round(logl, 4), "AICc": round(aicc, 4), "BIC": round(bic, 4), "ti_tv_kappa": round(0.5 * (kr + ky), 4), "_kr": kr, "_ky": ky, "gamma_alpha": round(alp, 4) if alp is not None else None, "prop_invariant": round(prop_inv, 4), "n_sites": n_sites, "n_var_sites": n_var})
+    k80_opt, _ = _optimize_log_params(
+        lambda p: _eval_tree_logl(tip_masks, counts, n_pat, tree_nodes, pi_eq, p[1], p[1], p[0], None, asc_applied),
+        [1.0, 2.0], [(0.02, 6.0), (0.2, 25.0)],
+    )
+    s_init, k_init = float(k80_opt[0]), float(k80_opt[1])
+    model_specs = [
+        (base, use_k, k_base, use_g)
+        for base, use_k, k_base in [("JC69", False, 0), ("K80", True, 1), ("F81", False, 3), ("HKY85", True, 4), ("TN93", True, 5)]
+        for use_g in (False, True)
+    ]
+
+    def _fit_spec_i(spec_i: int) -> Dict[str, Any]:
+        base, use_k, k_base, use_g = model_specs[spec_i]
+        pi_use = pi_eq if base in ("JC69", "K80") else pi_emp
+        k_tot = k_base + (1 if use_g else 0)
+        bnds = [(0.02, 6.0)] + ([(0.2, 25.0), (0.2, 25.0)] if base == "TN93" else ([(0.2, 25.0)] if use_k else [])) + ([(0.08, 25.0)] if use_g else [])
+        inits = [s_init] + ([k_init, k_init] if base == "TN93" else ([k_init] if use_k else [])) + ([1.0] if use_g else [])
+        def _obj(p: Sequence[float]) -> float:
+            kr, ky = (p[1], p[2]) if base == "TN93" else ((p[1], p[1]) if use_k else (1.0, 1.0))
+            return _eval_tree_logl(tip_masks, counts, n_pat, tree_nodes, pi_use, kr, ky, p[0], p[-1] if use_g else None, asc_applied)
+        opt, logl = _optimize_log_params(_obj, inits, bnds)
+        kr, ky = (opt[1], opt[2]) if base == "TN93" else ((opt[1], opt[1]) if use_k else (1.0, 1.0))
+        alp = opt[-1] if use_g else None
+        bic = -2.0 * logl + k_tot * math.log(max(2, n_eff))
+        aicc = -2.0 * logl + 2.0 * k_tot + (2.0 * k_tot * (k_tot + 1.0)) / max(1.0, n_eff - k_tot - 1.0)
+        return {"alignment_name": alignment_name, "model_name": base + ("+G4" if use_g else "") + ("+ASC" if asc_applied else ""), "base_model": base, "has_gamma": use_g, "asc_applied": asc_applied, "k_params": k_tot, "logL": round(logl, 4), "AICc": round(aicc, 4), "BIC": round(bic, 4), "ti_tv_kappa": round(0.5 * (kr + ky), 4), "_kr": kr, "_ky": ky, "gamma_alpha": round(alp, 4) if alp is not None else None, "prop_invariant": round(prop_inv, 4), "n_sites": n_sites, "n_var_sites": n_var}
+
+    nw_m = min(_resolve_max_workers(), len(model_specs))
+    can_fork = nw_m > 1 and os.name == "posix" and os.environ.get("PLANTMATICS_IN_FORK_WORKER") != "1" and "fork" in mp.get_all_start_methods() and not hasattr(_eval_tree_logl, "assert_called")
+    if can_fork:
+        _CTMC_FORK_CTX["fn"] = _fit_spec_i
+        try:
+            with ProcessPoolExecutor(max_workers=nw_m, mp_context=mp.get_context("fork"), initializer=_init_ctmc_fork) as ex:
+                results = list(ex.map(_ctmc_fork_worker, range(len(model_specs))))
+        finally:
+            _CTMC_FORK_CTX.clear()
+    else:
+        results = [_fit_spec_i(i) for i in range(len(model_specs))]
     min_bic = min(r["BIC"] for r in results)
     w_raw = [math.exp(max(-50.0, -0.5 * (r["BIC"] - min_bic))) for r in results]
     w_sum = max(1e-12, sum(w_raw))
@@ -252,7 +282,7 @@ def select_nucleotide_substitution_model(
             with tempfile.TemporaryDirectory() as td:
                 fa = Path(td) / "aln.fasta"
                 fa.write_text("".join(f">{sid}\n{seqs[sid]}\n" for sid in present), encoding="utf-8")
-                res = subprocess.run(["iqtree2", "-s", str(fa), "-m", "MF", "-T", str(min(32, _resolve_max_workers())), "--prefix", str(Path(td) / "iq")], capture_output=True, text=True, timeout=15)
+                res = subprocess.run(["iqtree2", "-s", str(fa), "-m", "MF", "-T", str(min(58, _resolve_max_workers())), "--prefix", str(Path(td) / "iq")], capture_output=True, text=True, timeout=15)
                 m = re.search(r"Best-fit model according to BIC:\s*(\S+)", res.stdout)
                 iq_model = m.group(1).strip() if m else None
         except Exception:

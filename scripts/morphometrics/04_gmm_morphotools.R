@@ -84,8 +84,7 @@ test_and_correct_allometry <- function(morpho_df, correct_mode = "auto", permuta
   gold_df$scientificName <- droplevels(factor(gold_df$scientificName)); Y <- as.matrix(gold_df[, sym_names, drop = FALSE]); set.seed(seed); anova_df <- NULL; pw_df <- NULL
   if (requireNamespace("RRPP", quietly = TRUE) && nlevels(gold_df$scientificName) >= 2) {
     rr_par <- if (nrow(gold_df) >= 96L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, ceiling(permutations / 25L)) else FALSE
-    rdf <- RRPP::rrpp.data.frame(Y = Y, log_centsize = gold_df$log_centsize, scientificName = gold_df$scientificName)
-    fit_rrpp <- tryCatch(RRPP::lm.rrpp(Y ~ log_centsize * scientificName, data = rdf, weights = gold_df$eff_weight, iter = permutations, turbo = TRUE, Parallel = rr_par, print.progress = FALSE), error = function(e) tryCatch(RRPP::lm.rrpp(Y ~ log_centsize * scientificName, data = rdf, iter = permutations, turbo = TRUE, Parallel = rr_par, print.progress = FALSE), error = function(e2) NULL))
+    fit_rrpp <- .run_lm_rrpp_pinned(Y, gold_df$log_centsize, gold_df$scientificName, gold_df$eff_weight, permutations, rr_par)
     if (!is.null(fit_rrpp)) {
       anova_df <- as.data.frame(anova(fit_rrpp)$table); anova_df$Term <- rownames(anova_df); rownames(anova_df) <- NULL
       if ("SS" %in% names(anova_df)) anova_df$SumOfSqs <- anova_df$SS; if ("Rsq" %in% names(anova_df)) anova_df$R2 <- anova_df$Rsq; if ("Pr(>F)" %in% names(anova_df)) anova_df$p_value <- anova_df[["Pr(>F)"]]
@@ -203,7 +202,7 @@ run_gmm_cluster_analysis <- function(df, feature_cols, max_k = 8, use_clustvarse
     set.seed(seed_i); gmm_fit <- tryCatch(if (exists("fit_parallel_mclust_gmm", mode = "function")) fit_parallel_mclust_gmm(X_core, seq_len(eff_k), modelNames) else mclust::Mclust(X_core, G = seq_len(eff_k), modelNames = modelNames, verbose = FALSE), error = function(e) NULL)
     if (!is.null(gmm_fit)) {
       bic_raw_mat <- as.matrix(gmm_fit$BIC); bic_vals <- apply(bic_raw_mat, 1, function(r) if (all(is.na(r))) NA_real_ else max(r, na.rm = TRUE))
-      bic_table <- data.frame(K = seq_len(eff_k), BIC = round(bic_vals[seq_len(eff_k)], 2))
+      bic_table <- data.frame(K = seq_len(eff_k), BIC = round(bic_vals[seq_len(eff_k)], 2)); attr(bic_table, "k_entropies") <- attr(gmm_fit, "k_entropies")
       if (!is.null(colnames(bic_raw_mat))) for (mn in colnames(bic_raw_mat)) bic_table[[paste0("BIC_", mn)]] <- round(as.numeric(bic_raw_mat[seq_len(eff_k), mn]), 2)
       best_k <- gmm_fit$G; best_name <- gmm_fit$modelName; gmm_pred <- predict(gmm_fit, newdata = X_pcs); z_eval_mat <- as.matrix(gmm_pred$z)
       cls_sub <- as.integer(gmm_pred$classification); unc_sub <- if (!is.null(gmm_pred$uncertainty)) gmm_pred$uncertainty else 1.0 - apply(z_eval_mat, 1, max)
@@ -318,9 +317,9 @@ run_canonical_discriminant_analysis <- function(df, feature_cols, target_taxa, g
   colnames(Z_all_full) <- colnames(Z_anchors_full) <- colnames(centroids_full) <- paste0("Can", seq_len(k_full)); rownames(centroids_full) <- g_levels
   priors <- rep(1/g, g); post_probs <- matrix(0.0, nrow = nrow(df), ncol = g, dimnames = list(NULL, g_levels))
   for (k in seq_along(g_levels)) { dz <- sweep(Z_all_full, 2L, centroids_full[k, ], "-"); post_probs[, k] <- log(priors[k]) - 0.5 * rowSums(dz^2) }
-  post_probs <- exp(post_probs - apply(post_probs, 1, max, na.rm = TRUE)); post_probs <- post_probs / pmax(rowSums(post_probs, na.rm = TRUE), 1e-12)
-  pred_idx <- max.col(post_probs, ties.method = "first"); posterior_prob <- apply(post_probs, 1, max)
-  second_idx <- if (g >= 2L) vapply(seq_len(nrow(post_probs)), function(i) { oth <- setdiff(seq_len(g), pred_idx[i]); oth[which.max(post_probs[i, oth])] }, integer(1)) else rep(NA_integer_, nrow(df))
+  pp_fin <- ifelse(is.finite(post_probs), post_probs, -Inf); post_probs <- exp(post_probs - pp_fin[cbind(seq_len(nrow(post_probs)), max.col(pp_fin, ties.method = "first"))]); post_probs <- post_probs / pmax(rowSums(post_probs, na.rm = TRUE), 1e-12)
+  pred_idx <- max.col(post_probs, ties.method = "first"); posterior_prob <- post_probs[cbind(seq_len(nrow(post_probs)), pred_idx)]
+  second_idx <- if (g >= 2L) { pp2 <- post_probs; pp2[cbind(seq_len(nrow(pp2)), pred_idx)] <- -Inf; max.col(pp2, ties.method = "first") } else rep(NA_integer_, nrow(df))
   second_taxon <- if (g >= 2L) colnames(post_probs)[second_idx] else rep(NA_character_, nrow(df)); second_posterior_prob <- if (g >= 2L) post_probs[cbind(seq_len(nrow(post_probs)), second_idx)] else rep(0.0, nrow(df))
   posterior_margin <- posterior_prob - second_posterior_prob; num_ord <- min(3L, k_full); Z_all <- Z_all_full[, seq_len(num_ord), drop = FALSE]; canonical_centroids <- centroids_full[, seq_len(num_ord), drop = FALSE]
   orth_against <- function(vec, bm) { v <- as.numeric(vec) - mean(vec, na.rm = TRUE); for (bc in seq_len(ncol(bm))) { b <- as.numeric(bm[, bc]); v <- v - (sum(v * b, na.rm = TRUE) / max(sum(b^2, na.rm = TRUE), 1e-12)) * b }; v }

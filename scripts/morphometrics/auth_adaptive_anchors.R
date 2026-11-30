@@ -146,37 +146,70 @@ select_adaptive_reference_anchors <- function(
       }
       S_cl <- 0.75 * S_cl + 0.25 * diag(pmax(diag(S_cl), 1e-4), nrow = p_cl, ncol = p_cl)
       S_cl_inv <- tryCatch(solve(S_cl), error = function(e) diag(1.0 / pmax(diag(S_cl), 1e-4), nrow = p_cl, ncol = p_cl))
-      mu_cl_mat <- matrix(0.0, nrow = K_cl, ncol = p_cl, dimnames = list(taxa_levels, NULL))
-      for (k in seq_len(K_cl)) {
-        ik <- idx_by_tx[[k]]
-        if (length(ik) > 0L) {
-          gold_ik_strict <- ik[is_gold[ik] & !is_het_syn_non_type[ik]]
-          gold_ik <- if (length(gold_ik_strict) >= 3L) gold_ik_strict else ik[is_gold[ik]]
-          ref_ik <- if (length(gold_ik) >= 3L) gold_ik else ik
-          mu_cl_mat[k, ] <- .compute_robust_taxon_medoid(X_cl[ref_ik, , drop = FALSE], S_inv = S_cl_inv)
-        }
-      }
-      P_cl <- matrix(0.0, nrow = length(cl_act_idx), ncol = K_cl, dimnames = list(NULL, taxa_levels))
       y_cl_idx <- match(taxa_vec[cl_act_idx], taxa_levels)
-      for (ii in seq_along(cl_act_idx)) {
-        r_i <- cl_act_idx[ii]
-        yk <- y_cl_idx[ii]
-        mu_use <- mu_cl_mat
-        ik <- idx_by_tx[[yk]]
-        if (length(ik) >= 3L) {
-          ik_loo <- setdiff(ik, r_i)
-          gold_loo_strict <- ik_loo[is_gold[ik_loo] & !is_het_syn_non_type[ik_loo]]
-          gold_loo <- if (length(gold_loo_strict) >= 3L) gold_loo_strict else ik_loo[is_gold[ik_loo]]
-          ref_loo <- if (length(gold_loo) >= 3L) gold_loo else ik_loo
-          mu_use[yk, ] <- .compute_robust_taxon_medoid(X_cl[ref_loo, , drop = FALSE], S_inv = S_cl_inv)
+      prep_tx_cl <- function(k) {
+        ik <- idx_by_tx[[k]]
+        if (length(ik) == 0L) return(list(mu = numeric(p_cl), pos = integer(0), d2_self = numeric(0)))
+        gold_ik_strict <- ik[is_gold[ik] & !is_het_syn_non_type[ik]]
+        gold_ik <- if (length(gold_ik_strict) >= 3L) gold_ik_strict else ik[is_gold[ik]]
+        ref_ik <- if (length(gold_ik) >= 3L) gold_ik else ik
+        mk_ref <- length(ref_ik)
+        can_sub <- (mk_ref >= 4L) || identical(ref_ik, ik)
+        if (mk_ref >= 5L && mk_ref <= 600L) {
+          X_rk <- X_cl[ref_ik, , drop = FALSE]
+          G_k <- X_rk %*% S_cl_inv %*% t(X_rk); dg_k <- diag(G_k)
+          d2_k <- pmax(outer(dg_k, dg_k, "+") - 2.0 * G_k, 0.0)
+          D_k <- matrix(sqrt(d2_k), nrow = mk_ref, ncol = mk_ref); rd_k <- rowSums(D_k, na.rm = TRUE)
+          kc0 <- max(2L, ceiling(0.60 * mk_ref))
+          mu_k <- as.numeric(colMeans(X_rk[order(rd_k)[seq_len(min(mk_ref, kc0))], , drop = FALSE]))
+        } else {
+          X_rk <- NULL; D_k <- NULL; rd_k <- NULL
+          mu_k <- .compute_robust_taxon_medoid(X_cl[ref_ik, , drop = FALSE], S_inv = S_cl_inv)
         }
-        diff_i <- sweep(mu_use, 2L, X_cl[r_i, ], "-")
-        d2_i <- rowSums((diff_i %*% S_cl_inv) * diff_i)
-        ll_i <- -0.5 * d2_i / max(1.0, 0.5 * p_cl)
-        ll_i <- ll_i - max(ll_i, na.rm = TRUE)
-        p_i <- exp(ll_i)
-        P_cl[ii, ] <- p_i / max(sum(p_i, na.rm = TRUE), 1e-12)
+        pos_k <- which(y_cl_idx == k)
+        if (length(pos_k) == 0L) return(list(mu = mu_k, pos = integer(0), d2_self = numeric(0)))
+        d2_self <- numeric(length(pos_k))
+        for (jj in seq_along(pos_k)) {
+          r_i <- cl_act_idx[pos_k[jj]]
+          if (length(ik) < 3L || !(r_i %in% ref_ik)) {
+            mu_l <- mu_k
+          } else if (can_sub && mk_ref >= 6L && mk_ref <= 600L) {
+            p_i <- match(r_i, ref_ik); m_l <- mk_ref - 1L
+            rd_l <- rd_k[-p_i] - D_k[-p_i, p_i]; kc_l <- max(2L, ceiling(0.60 * m_l))
+            mu_l <- as.numeric(colMeans(X_rk[-p_i, , drop = FALSE][order(rd_l)[seq_len(min(m_l, kc_l))], , drop = FALSE]))
+          } else {
+            ik_loo <- setdiff(ik, r_i)
+            gold_ls <- ik_loo[is_gold[ik_loo] & !is_het_syn_non_type[ik_loo]]
+            gold_l <- if (length(gold_ls) >= 3L) gold_ls else ik_loo[is_gold[ik_loo]]
+            ref_loo <- if (length(gold_l) >= 3L) gold_l else ik_loo
+            mu_l <- .compute_robust_taxon_medoid(X_cl[ref_loo, , drop = FALSE], S_inv = S_cl_inv)
+          }
+          dv <- mu_l - X_cl[r_i, ]
+          d2_self[jj] <- sum(as.numeric(dv %*% S_cl_inv) * dv)
+        }
+        list(mu = mu_k, pos = pos_k, d2_self = d2_self)
       }
+      cl_par <- K_cl >= 2L && length(cl_act_idx) >= 80L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")
+      cl_tx_res <- if (isTRUE(cl_par)) {
+        packera_mclapply(seq_len(K_cl), prep_tx_cl, mc.cores = resolve_packera_workers(64L, K_cl))
+      } else {
+        lapply(seq_len(K_cl), prep_tx_cl)
+      }
+      mu_cl_mat <- do.call(rbind, lapply(cl_tx_res, `[[`, "mu"))
+      rownames(mu_cl_mat) <- taxa_levels
+      XC_act <- X_cl[cl_act_idx, , drop = FALSE]
+      D2_cl <- matrix(0.0, nrow = length(cl_act_idx), ncol = K_cl)
+      for (k in seq_len(K_cl)) {
+        dk <- sweep(XC_act, 2L, mu_cl_mat[k, ], "-")
+        D2_cl[, k] <- rowSums((dk %*% S_cl_inv) * dk)
+        pk_s <- cl_tx_res[[k]]$pos
+        if (length(pk_s) > 0L) D2_cl[pk_s, k] <- cl_tx_res[[k]]$d2_self
+      }
+      LL_cl <- -0.5 * D2_cl / max(1.0, 0.5 * p_cl)
+      ll_max <- LL_cl[cbind(seq_len(nrow(LL_cl)), max.col(LL_cl, ties.method = "first"))]
+      E_cl <- exp(LL_cl - ll_max)
+      P_cl <- E_cl / pmax(rowSums(E_cl, na.rm = TRUE), 1e-12)
+      colnames(P_cl) <- taxa_levels
       t_j <- numeric(K_cl)
       for (k in seq_len(K_cl)) {
         m_k <- which(y_cl_idx == k)

@@ -155,8 +155,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         mc_o <- if (!is.null(otu_df) && nrow(otu_df) > 0L) intersect(pc_cands, names(otu_df)) else character(0)
         if (length(mc_o) > 0L) out_morph <- fill_mat(out_morph, .agg_by_catalog(otu_df, mc_o, cats), mc_o)
       }
-      if (DBI::dbExistsTable(conn, "environmental_cache")) {
-        ec_df <- tryCatch(DBI::dbGetQuery(conn, "SELECT * FROM environmental_cache"), error = function(e) NULL)
+      uk_ec <- unique(c(k5[!is.na(k5)], k4[!is.na(k4)]))
+      if (length(uk_ec) > 0L && DBI::dbExistsTable(conn, "environmental_cache")) {
+        qk_ec <- paste(vapply(uk_ec, function(s) as.character(DBI::dbQuoteString(conn, s)), character(1)), collapse = ", ")
+        ec_df <- tryCatch(DBI::dbGetQuery(conn, sprintf("SELECT * FROM environmental_cache WHERE lat_lon_key IN (%s)", qk_ec)), error = function(e) NULL)
         if (!is.null(ec_df) && nrow(ec_df) > 0L) out_eco <- fill_by_key(out_eco, ec_df, intersect(eco_cands, names(ec_df)))
       }
     }
@@ -266,21 +268,25 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     add_edge(u_idx, v_idx); in_tree[v_idx] <- TRUE
   }
   L_sp <- diag(rowSums(A_sp)) - A_sp
-  lambdas <- c(1e-3, 1e-2, 1e-1, 1.0, 10.0)
-  cv_mse <- vapply(lambdas, function(lam) {
-    sq_errs <- numeric(0)
-    for (v in seq_len(m)) {
-      tr <- setdiff(seq_len(m), v); ut_tr <- upper.tri(d_geo_log[tr, tr, drop = FALSE])
-      fit_tr <- stats::lm.fit(cbind(1.0, d_geo_log[tr, tr, drop = FALSE][ut_tr]), dg_sub[tr, tr, drop = FALSE][ut_tr])
-      b_tr <- ifelse(is.na(fit_tr$coefficients), 0.0, fit_tr$coefficients)
-      res_tr <- matrix(0.0, nrow = m - 1L, ncol = m - 1L); res_tr[ut_tr] <- fit_tr$residuals; res_tr <- res_tr + t(res_tr)
-      u_tr <- rowSums(res_tr) / max(1.0, m - 2.0); L_tr <- diag(rowSums(A_sp[tr, tr, drop = FALSE])) - A_sp[tr, tr, drop = FALSE]
-      u_sm <- tryCatch(as.numeric(solve(diag(m - 1L) + lam * L_tr, u_tr)), error = function(e) u_tr)
-      w_v <- A_sp[v, tr]; w_v <- if (sum(w_v) > 0.0) w_v / sum(w_v) else rep(1.0 / (m - 1L), m - 1L)
-      sq_errs <- c(sq_errs, (dg_sub[v, tr] - (b_tr[1L] + b_tr[2L] * d_geo_log[v, tr] + (sum(w_v * u_sm) + u_sm)))^2)
+  lambdas <- c(1e-3, 1e-2, 1e-1, 1.0, 10.0); nl <- length(lambdas); I_m1 <- diag(m - 1L)
+  eval_feems_v <- function(v) {
+    tr <- setdiff(seq_len(m), v); dgl_t <- d_geo_log[tr, tr, drop = FALSE]; ut_tr <- upper.tri(dgl_t)
+    fit_tr <- stats::lm.fit(cbind(1.0, dgl_t[ut_tr]), dg_sub[tr, tr, drop = FALSE][ut_tr])
+    b_tr <- ifelse(is.na(fit_tr$coefficients), 0.0, fit_tr$coefficients)
+    res_tr <- matrix(0.0, nrow = m - 1L, ncol = m - 1L); res_tr[ut_tr] <- fit_tr$residuals; res_tr <- res_tr + t(res_tr)
+    u_tr <- rowSums(res_tr) / max(1.0, m - 2.0); A_tr <- A_sp[tr, tr, drop = FALSE]; L_tr <- diag(rowSums(A_tr)) - A_tr
+    w_v <- A_sp[v, tr]; w_v <- if (sum(w_v) > 0.0) w_v / sum(w_v) else rep(1.0 / (m - 1L), m - 1L)
+    base_d <- dg_sub[v, tr] - (b_tr[1L] + b_tr[2L] * d_geo_log[v, tr])
+    ss <- numeric(nl); nn <- numeric(nl)
+    for (li in seq_len(nl)) {
+      u_sm <- tryCatch(as.numeric(solve(I_m1 + lambdas[li] * L_tr, u_tr)), error = function(e) u_tr)
+      ev <- (base_d - (sum(w_v * u_sm) + u_sm))^2; ok <- is.finite(ev); ss[li] <- sum(ev[ok]); nn[li] <- sum(ok)
     }
-    mean(sq_errs, na.rm = TRUE)
-  }, numeric(1))
+    c(ss, nn)
+  }
+  nw_f <- if (m >= 16L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(58L, m) else 1L
+  fv_tot <- Reduce("+", if (nw_f > 1L) packera_mclapply(seq_len(m), eval_feems_v, mc.cores = nw_f) else lapply(seq_len(m), eval_feems_v))
+  cv_mse <- fv_tot[seq_len(nl)] / pmax(1.0, fv_tot[(nl + 1L):(2L * nl)])
   feems_cv_lambda <- lambdas[which.min(cv_mse)]
 
   fit_ibd <- stats::lm(dg_sub[ut] ~ d_geo_log[ut])

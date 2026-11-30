@@ -390,8 +390,11 @@ apply_taxonomic_decision_matrix <- function(df, intraspecific_mode = FALSE, gmm_
 main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   set.seed(42); opts <- parse_args_robust(cli_args)
   message("=== Starting Step 07 Triage Dashboard & Taxonomic Synthesis ===")
-  triage_df <- build_triage_queue(opts)
-  render_synthesis_figure_png(triage_df, opts$output_plot, cda_summary = opts$cda_summary, focal_taxon = opts$focal_taxon, output_complex_plot = opts$output_complex_plot)
+  skip_figs <- identical(trimws(env_plantmatics_or_packera("PLANTMATICS_SKIP_FIGURES", "PACKERA_SKIP_FIGURES")), "1")
+  opts_q <- opts; defer_cplot <- !skip_figs && !is.null(opts$output_complex_plot) && nzchar(opts$output_complex_plot)
+  if (defer_cplot) opts_q$output_complex_plot <- ""
+  triage_df <- build_triage_queue(opts_q)
+  render_synthesis_figure_png(triage_df, opts$output_plot, cda_summary = opts$cda_summary, focal_taxon = opts$focal_taxon, output_complex_plot = opts$output_complex_plot, render_deferred_complex = defer_cplot)
   tryCatch({
     .source_step07_dep("scripts/morphometrics/pub_figures_utils.R", "../morphometrics/pub_figures_utils.R", "generate_step07_pub_figures")
     if (exists("generate_step07_pub_figures", mode = "function")) generate_step07_pub_figures(triage_df, opts$output_plot)

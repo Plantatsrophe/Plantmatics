@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -126,19 +127,38 @@ def load_us_county_spatial_graph(
 
     tree = STRtree(geoms) if (STRtree is not None and geoms) else None
     geom_id_map = {id(g): i for i, g in enumerate(geoms)}
-    neighbors: Dict[str, Set[str]] = {ck: set() for ck in ck_list}
+    ck_set = set(ck_list)
+    neighbors: Optional[Dict[str, Set[str]]] = None
+    st_cnty = cnty_p.stat() if cnty_p.is_file() else None
+    adj_cache_p = cnty_p.with_name("us_counties_neighbors.json") if st_cnty is not None else None
+    if adj_cache_p is not None and adj_cache_p.is_file():
+        try:
+            raw_adj = json.loads(adj_cache_p.read_text(encoding="utf-8"))
+            c_map = raw_adj.get("neighbors") if isinstance(raw_adj, dict) else None
+            if isinstance(c_map, dict) and raw_adj.get("source_name") == cnty_p.name and int(raw_adj.get("mtime_ns", -1)) == int(st_cnty.st_mtime_ns) and int(raw_adj.get("size", -1)) == int(st_cnty.st_size) and set(c_map.keys()) == ck_set:
+                neighbors = {ck: set(c_map.get(ck) or ()) & ck_set for ck in ck_list}
+        except Exception:
+            neighbors = None
 
-    if tree is not None:
-        for i, g_i in enumerate(geoms):
-            ck_i = ck_list[i]
-            # 1e-3 deg (~100 m) tolerance bridges simplified polygon vertices across county lines
-            buffered_i = g_i.buffer(1e-3)
-            for hit in tree.query(buffered_i):
-                j = int(hit) if (np is not None and isinstance(hit, (int, np.integer))) or isinstance(hit, int) else geom_id_map.get(id(hit), -1)
-                if j >= 0 and j != i and buffered_i.intersects(geoms[j]):
-                    ck_j = ck_list[j]
-                    neighbors[ck_i].add(ck_j)
-                    neighbors[ck_j].add(ck_i)
+    if neighbors is None:
+        neighbors = {ck: set() for ck in ck_list}
+        if tree is not None:
+            for i, g_i in enumerate(geoms):
+                ck_i, buffered_i = ck_list[i], g_i.buffer(1e-3)
+                for hit in tree.query(buffered_i):
+                    j = int(hit) if (np is not None and isinstance(hit, (int, np.integer))) or isinstance(hit, int) else geom_id_map.get(id(hit), -1)
+                    if j >= 0 and j != i and buffered_i.intersects(geoms[j]):
+                        ck_j = ck_list[j]
+                        neighbors[ck_i].add(ck_j)
+                        neighbors[ck_j].add(ck_i)
+        if adj_cache_p is not None and st_cnty is not None and ck_list:
+            try:
+                tmp_adj = adj_cache_p.with_name(f".{adj_cache_p.name}.{os.getpid()}.tmp")
+                payload = {"source_name": cnty_p.name, "mtime_ns": int(st_cnty.st_mtime_ns), "size": int(st_cnty.st_size), "neighbors": {k: sorted(v) for k, v in neighbors.items()}}
+                tmp_adj.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+                tmp_adj.replace(adj_cache_p)
+            except OSError:
+                pass
 
     graph = {
         "counties": counties_dict,

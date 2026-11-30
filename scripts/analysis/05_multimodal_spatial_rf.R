@@ -232,6 +232,8 @@ left_join_by_voucher_individual <- function(base_df, mod_df, keep_cols) {
 .source_step05_mod("scripts/analysis/step05_consensus_niche_utils.R", "step05_consensus_niche_utils.R", c("execute_crossmodal_consensus", "run_warren_niche_identity_tests"))
 .source_step05_mod("scripts/analysis/step05_sdm_engine_utils.R", "step05_sdm_engine_utils.R", c(".build_regional_sdm_raster_stack"), optional = TRUE)
 .source_step05_mod("scripts/analysis/step05_sdm_maxent.R", "step05_sdm_maxent.R", c("fit_and_project_maxent_sdm_maps", "export_spatial_rf_figures"))
+.S05_ORIG_FIG_A <- if (exists("export_spatial_rf_figures", mode = "function")) export_spatial_rf_figures else NULL
+.S05_ORIG_FIG_B <- if (exists("export_phenological_latitudinal_figures", mode = "function")) export_phenological_latitudinal_figures else NULL
 
 main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   set.seed(42L); opts <- parse_args_robust(cli_args)
@@ -311,7 +313,7 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   }
 
   pheno_res <- compute_phenological_anomalies(vdf, output_csv = opts$pheno_anomalies, summary_csv = opts$pheno_summary, demo = dm)
-  vdf <- pheno_res$df; if (!skip_f) export_phenological_latitudinal_figures(vdf, pheno_res$baseline, opts$pheno_plot, pheno_summary = pheno_res$summary, bimod_info = pheno_res$allochronic_bimodality)
+  vdf <- pheno_res$df; pheno_plot_df <- vdf
   cand_eco <- discover_candidate_eco_predictors(vdf, include_pheno = FALSE, min_finite = 3L)
   for (ev in cand_eco) if (ev %in% names(vdf)) vdf[[ev]] <- suppressWarnings(as.numeric(vdf[[ev]]))
   is_intra <- isTRUE(opts$intraspecific_mode) || (length(unique(stats::na.omit(vdf$species_standardized))) < 2L)
@@ -408,7 +410,16 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   if (is.data.frame(ibe_out_df) && nrow(ibe_out_df) > 0L) write_csv_atomic(ibe_out_df, file.path(dirname(opts$output_summary), "isolation_by_environment_summary.csv"), demo = dm)
   if (is.data.frame(disj_res$summary_df) && nrow(disj_res$summary_df) > 0L) write_csv_atomic(disj_res$summary_df, file.path(dirname(opts$output_summary), "geographic_disjunction_summary.csv"), demo = dm)
   if (is.data.frame(srf$variance_partition) && nrow(srf$variance_partition) > 0L) write_csv_atomic(srf$variance_partition, file.path(dirname(opts$output_summary), "variance_partitioning_summary.csv"), demo = dm)
-  if (!skip_f) export_spatial_rf_figures(geo_vdf, srf, niche, opts$output_plot, pheno_res = pheno_res)
+  if (!skip_f) {
+    can_par_f <- exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function") && (resolve_packera_workers(2L, 2L) >= 2L) && identical(export_spatial_rf_figures, .S05_ORIG_FIG_A) && identical(export_phenological_latitudinal_figures, .S05_ORIG_FIG_B) && (!exists("render_step05b_hopkins_phenology_png", mode = "function") || !isTRUE(attr(render_step05b_hopkins_phenology_png, "is_mock")))
+    if (can_par_f) {
+      if (exists(".ensure_step05_fig_modules", mode = "function")) .ensure_step05_fig_modules()
+      packera_mclapply(1:2, function(fi) if (fi == 1L) export_spatial_rf_figures(geo_vdf, srf, niche, opts$output_plot, pheno_res = pheno_res) else export_phenological_latitudinal_figures(pheno_plot_df, pheno_res$baseline, opts$pheno_plot, pheno_summary = pheno_res$summary, bimod_info = pheno_res$allochronic_bimodality), mc.cores = 2L)
+    } else {
+      export_phenological_latitudinal_figures(pheno_plot_df, pheno_res$baseline, opts$pheno_plot, pheno_summary = pheno_res$summary, bimod_info = pheno_res$allochronic_bimodality)
+      export_spatial_rf_figures(geo_vdf, srf, niche, opts$output_plot, pheno_res = pheno_res)
+    }
+  }
   message("=== Multimodal Spatial RF & Niche Modeling Analysis Complete ===")
 }
 

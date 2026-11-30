@@ -60,6 +60,8 @@ def _gt_to_dosage(gt_token: str) -> float:
 def _safe_nonneg_int(tok: str) -> Optional[int]:
     if not tok or tok in (".", "./.", ".|."):
         return None
+    if tok.isdigit():
+        return int(tok)
     try:
         v = int(float(tok))
         return v if v >= 0 else None
@@ -69,17 +71,25 @@ def _safe_nonneg_int(tok: str) -> Optional[int]:
 
 def _extract_cell_depths(fields: Sequence[str], fmt_idx: Mapping[str, int], gt_dosage: float) -> Tuple[float, float]:
     """Extract `(n_ref, n_alt)` supporting FreeBayes RO/AO, GATK `ref,alt` AD, and BBMap single-int AD."""
+    n_f = len(fields)
     ro_i, ao_i = fmt_idx.get("RO", -1), fmt_idx.get("AO", -1)
-    if 0 <= ro_i < len(fields) and 0 <= ao_i < len(fields):
+    if 0 <= ro_i < n_f and 0 <= ao_i < n_f:
         ro_v = _safe_nonneg_int(fields[ro_i])
-        ao_clean = [x for t in fields[ao_i].split(",") if (x := _safe_nonneg_int(t)) is not None]
-        if ro_v is not None and ao_clean:
-            return float(ro_v), float(sum(ao_clean))
+        if ro_v is not None:
+            ao_s = fields[ao_i]
+            if ao_s.isdigit():
+                return float(ro_v), float(int(ao_s))
+            ao_clean = [x for t in ao_s.split(",") if (x := _safe_nonneg_int(t)) is not None]
+            if ao_clean:
+                return float(ro_v), float(sum(ao_clean))
 
     ad_i, dp_i = fmt_idx.get("AD", -1), fmt_idx.get("DP", -1)
-    dp_v = _safe_nonneg_int(fields[dp_i]) if (0 <= dp_i < len(fields)) else None
-    if 0 <= ad_i < len(fields) and (ad_tok := fields[ad_i].strip()) and ad_tok != ".":
+    dp_v = _safe_nonneg_int(fields[dp_i]) if (0 <= dp_i < n_f) else None
+    if 0 <= ad_i < n_f and (ad_tok := fields[ad_i].strip()) and ad_tok != ".":
         if "," in ad_tok:
+            p0, rest = ad_tok.split(",", 1)
+            if p0.isdigit() and rest.isdigit():
+                return float(int(p0)), float(int(rest))
             ad_parts = [_safe_nonneg_int(t) for t in ad_tok.split(",")]
             if ad_parts[0] is not None and any(x is not None for x in ad_parts[1:]):
                 return float(ad_parts[0]), float(sum(x for x in ad_parts[1:] if x is not None))
@@ -103,6 +113,8 @@ def _parse_vcf_with_depths(vcf_path: Path) -> Tuple[List[str], List[str], np.nda
     rows_alt: List[np.ndarray] = []
     sample_ds_max: List[float] = []
     raw_ds_no_gt: List[Tuple[int, int, float]] = []
+    gt_cache: Dict[str, Tuple[float, Optional[int]]] = {}
+    fmt_cache: Dict[str, Tuple[Dict[str, int], int, int]] = {}
 
     with opener(vcf_path, "rt", encoding="utf-8-sig", errors="replace") as fh:
         for line in fh:
@@ -119,9 +131,12 @@ def _parse_vcf_with_depths(vcf_path: Path) -> Tuple[List[str], List[str], np.nda
             locus_id = vid if (vid and vid != ".") else f"{chrom}_{pos}"
             if locus_ids and locus_id == locus_ids[-1]:
                 locus_id = f"{chrom}_{pos}_{len(locus_ids)}"
-            fmt = parts[8].split(":") if len(parts) > 8 else ["GT"]
-            fmt_idx = {tag: i for i, tag in enumerate(fmt)}
-            gt_idx, dos_idx = fmt_idx.get("GT", -1), fmt_idx.get("DS", -1)
+            fmt_raw = parts[8] if len(parts) > 8 else "GT"
+            if (fmt_hit := fmt_cache.get(fmt_raw)) is None:
+                f_idx = {tag: i for i, tag in enumerate(fmt_raw.split(":"))}
+                fmt_hit = (f_idx, f_idx.get("GT", -1), f_idx.get("DS", -1))
+                fmt_cache[fmt_raw] = fmt_hit
+            fmt_idx, gt_idx, dos_idx = fmt_hit
 
             vec = np.full(len(sample_ids), np.nan, dtype=np.float32)
             rvec = np.full(len(sample_ids), np.nan, dtype=np.float32)
@@ -130,8 +145,10 @@ def _parse_vcf_with_depths(vcf_path: Path) -> Tuple[List[str], List[str], np.nda
             for idx, cell in enumerate(parts[9 : 9 + len(sample_ids)]):
                 fields = cell.split(":")
                 gt_tok = fields[gt_idx] if 0 <= gt_idx < len(fields) else "."
-                gt_d = _gt_to_dosage(gt_tok)
-                gt_ploidy = _gt_allele_ploidy(gt_tok)
+                if (gt_parsed := gt_cache.get(gt_tok)) is None:
+                    gt_parsed = (_gt_to_dosage(gt_tok), _gt_allele_ploidy(gt_tok))
+                    gt_cache[gt_tok] = gt_parsed
+                gt_d, gt_ploidy = gt_parsed
                 if 0 <= dos_idx < len(fields) and fields[dos_idx] not in ("", "."):
                     try:
                         dv = float(fields[dos_idx])

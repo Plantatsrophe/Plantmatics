@@ -49,39 +49,41 @@ add_projected_scale_north_gg <- function(p, bbox_proj) {
     ggplot2::annotate("text", x = nx, y = ny1 + 0.028 * span_y_m, label = "N", fontface = "bold", size = 2.9, color = "#1F2937")
 }
 
-build_na_projected_basemap_gg <- function(lon_vec, lat_vec, target_crs = 5070L) {
-  lon <- suppressWarnings(as.numeric(lon_vec))
-  lat <- suppressWarnings(as.numeric(lat_vec))
-  ok <- is.finite(lon) & is.finite(lat) & lat >= 10 & lat <= 75 & lon >= -170 & lon <= -50
-  lon_use <- if (any(ok)) lon[ok] else c(-96.0, -75.0)
-  lat_use <- if (any(ok)) lat[ok] else c(30.0, 44.0)
+.na_basemap_cache <- new.env(hash = TRUE, parent = emptyenv())
 
-  pad_lon <- max(2.2, 0.14 * diff(range(lon_use)))
-  pad_lat <- max(1.8, 0.14 * diff(range(lat_use)))
+.get_cached_na_sf <- function(target_crs = 5070L) {
+  k <- as.character(target_crs)[1L]
+  hit <- get0(k, envir = .na_basemap_cache, inherits = FALSE)
+  if (!is.null(hit)) return(hit)
+  if (!requireNamespace("sf", quietly = TRUE) || !requireNamespace("maps", quietly = TRUE)) return(list(land = NULL, states = NULL))
+  old_s2 <- tryCatch(suppressMessages(sf::sf_use_s2(FALSE)), error = function(e) NULL)
+  on.exit(if (!is.null(old_s2)) tryCatch(suppressMessages(sf::sf_use_s2(old_s2)), error = function(e) NULL), add = TRUE)
+  na_sf <- tryCatch({
+    sf_na <- sf::st_as_sf(maps::map("world", regions = c("USA", "Canada"), plot = FALSE, fill = TRUE))
+    sf_na <- if (is.na(sf::st_crs(sf_na))) sf::st_set_crs(sf_na, 4326) else sf::st_transform(sf_na, 4326)
+    sf::st_transform(suppressWarnings(sf::st_crop(sf::st_make_valid(sf_na), c(xmin = -170, ymin = 15, xmax = -50, ymax = 75))), target_crs)
+  }, error = function(e) NULL)
+  bg_sf <- tryCatch({
+    sf_usa <- sf::st_as_sf(maps::map("state", plot = FALSE, fill = TRUE))
+    sf_usa <- if (is.na(sf::st_crs(sf_usa))) sf::st_set_crs(sf_usa, 4326) else sf::st_transform(sf_usa, 4326)
+    sf::st_transform(suppressWarnings(sf::st_make_valid(sf_usa)), target_crs)
+  }, error = function(e) NULL)
+  res <- list(land = na_sf, states = bg_sf)
+  if (!is.null(bg_sf)) assign(k, res, envir = .na_basemap_cache)
+  res
+}
+
+build_na_projected_basemap_gg <- function(lon_vec, lat_vec, target_crs = 5070L) {
+  lon <- suppressWarnings(as.numeric(lon_vec)); lat <- suppressWarnings(as.numeric(lat_vec))
+  ok <- is.finite(lon) & is.finite(lat) & lat >= 10 & lat <= 75 & lon >= -170 & lon <= -50
+  lon_use <- if (any(ok)) lon[ok] else c(-96.0, -75.0); lat_use <- if (any(ok)) lat[ok] else c(30.0, 44.0)
+  pad_lon <- max(2.2, 0.14 * diff(range(lon_use))); pad_lat <- max(1.8, 0.14 * diff(range(lat_use)))
   xlim_ll <- c(max(-168, min(lon_use) - pad_lon), min(-52, max(lon_use) + pad_lon))
   ylim_ll <- c(max(18, min(lat_use) - pad_lat), min(72, max(lat_use) + pad_lat))
 
   can_sf <- requireNamespace("sf", quietly = TRUE) && requireNamespace("maps", quietly = TRUE)
   if (isTRUE(can_sf)) {
-    na_sf <- (function() {
-      old_s2 <- suppressMessages(sf::sf_use_s2(FALSE))
-      on.exit(suppressMessages(sf::sf_use_s2(old_s2)), add = TRUE)
-      tryCatch({
-        m_na <- maps::map("world", regions = c("USA", "Canada"), plot = FALSE, fill = TRUE)
-        sf_na <- sf::st_as_sf(m_na)
-        sf_na <- if (is.na(sf::st_crs(sf_na))) sf::st_set_crs(sf_na, 4326) else sf::st_transform(sf_na, 4326)
-        sf_na <- suppressWarnings(sf::st_make_valid(sf_na))
-        sf_na <- suppressWarnings(sf::st_crop(sf_na, c(xmin = -170, ymin = 15, xmax = -50, ymax = 75)))
-        sf::st_transform(sf_na, target_crs)
-      }, error = function(e) NULL)
-    })()
-
-    bg_sf <- tryCatch({
-      m_usa <- maps::map("state", plot = FALSE, fill = TRUE)
-      sf_usa <- sf::st_as_sf(m_usa)
-      sf_usa <- if (is.na(sf::st_crs(sf_usa))) sf::st_set_crs(sf_usa, 4326) else sf::st_transform(sf_usa, 4326)
-      sf::st_transform(suppressWarnings(sf::st_make_valid(sf_usa)), target_crs)
-    }, error = function(e) NULL)
+    sf_pair <- .get_cached_na_sf(target_crs); na_sf <- sf_pair$land; bg_sf <- sf_pair$states
 
     bbox_proj <- tryCatch({
       pts_bb <- sf::st_sfc(

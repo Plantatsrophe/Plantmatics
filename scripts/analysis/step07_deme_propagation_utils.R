@@ -51,20 +51,24 @@ if (!exists(".is_step07_centroid_coord", mode = "function")) {
 }
 
 .extract_collector_surname <- function(s) {
-  vapply(as.character(s), function(x) {
+  cv <- as.character(s); if (length(cv) == 0L) return(character(0)); u <- unique(cv)
+  ur <- vapply(u, function(x) {
     if (is.na(x) || !nzchar(trimws(x))) return("")
     x <- trimws(strsplit(x, "[;|&]|[[:space:]]+[Ee][Tt][[:space:]]+|[[:space:]]+[Aa][Nn][Dd][[:space:]]+")[[1L]][1L])
     if (grepl(",", x, fixed = TRUE)) part <- trimws(strsplit(x, ",", fixed = TRUE)[[1L]][1L])
     else { toks <- unlist(strsplit(x, "[[:space:]]+")); toks <- toks[!grepl("^[A-Za-z]\\.?$|^[A-Z]{1,3}\\.$", toks)]; part <- if (length(toks) > 0L) toks[length(toks)] else "" }
     tolower(gsub("[^a-zA-Z0-9]+", "", part))
   }, character(1L), USE.NAMES = FALSE)
+  ur[match(cv, u)]
 }
 
 .norm_record_number <- function(x) {
-  vapply(as.character(x), function(s) {
+  cv <- as.character(x); if (length(cv) == 0L) return(character(0)); u <- unique(cv)
+  ur <- vapply(u, function(s) {
     if (is.na(s)) return(""); raw <- tolower(trimws(s)); if (!nzchar(raw) || grepl("^0+$", raw)) return("")
     cln <- gsub("[^a-z0-9]+", "", raw); if (!nzchar(cln) || cln %in% c("sn", "unnumbered", "none", "na", "null", "unknown", "missing")) "" else cln
   }, character(1L), USE.NAMES = FALSE)
+  ur[match(cv, u)]
 }
 
 .haversine_km_vec <- function(lat1, lon1, lat2, lon2) {

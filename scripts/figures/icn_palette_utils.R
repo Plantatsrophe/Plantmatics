@@ -27,18 +27,18 @@ PACKERA_ICN_ROMAN_TOKENS <- c(
 }
 
 abbreviate_icn_taxon <- function(label_vec, abbreviate_genus = FALSE) {
-  vapply(as.character(label_vec), function(s) {
+  xv <- as.character(label_vec); if (length(xv) == 0L) return(character(0))
+  u <- unique(xv)
+  ur <- vapply(u, function(s) {
     if (is.na(s) || !nzchar(trimws(s))) return("Unknown")
     s_clean <- trimws(s)
     if (!isTRUE(abbreviate_genus)) return(s_clean)
     if (grepl("^(Morphotype|Ecotype|Complex|Cluster|Deme)_", s_clean)) return(gsub("_", " ", s_clean))
     toks <- strsplit(s_clean, "[[:space:]]+")[[1L]]
-    if (length(toks) >= 2L && grepl("^[A-Z][a-z]+$", toks[1L])) {
-      toks[1L] <- paste0(substr(toks[1L], 1L, 1L), ".")
-      return(paste(toks, collapse = " "))
-    }
+    if (length(toks) >= 2L && grepl("^[A-Z][a-z]+$", toks[1L])) { toks[1L] <- paste0(substr(toks[1L], 1L, 1L), "."); return(paste(toks, collapse = " ")) }
     s_clean
   }, character(1), USE.NAMES = FALSE)
+  ur[match(xv, u)]
 }
 
 .icn_taxon_plotmath_str <- function(s, bold_all = FALSE) {

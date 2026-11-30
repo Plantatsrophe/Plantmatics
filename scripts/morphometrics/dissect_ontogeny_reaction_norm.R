@@ -24,30 +24,20 @@ resolve_continuous_shoot_index_r <- function(df) {
 
   miss <- which(!is.finite(s_out))
   if (length(miss) > 0L) {
-    for (ii in miss) {
-      pr_i <- if (is.finite(pbr[ii]) && pbr[ii] >= 0.12) min(pbr[ii], 3.5) else 0.0
-      bc_i <- if (is.finite(bci[ii]) && bci[ii] > 0.0) min(bci[ii], 0.35) else 0.0
-      aur_i <- max(0.0, min(1.0, (0.22 - pr_i) / 0.22)) * bc_i * 2.5
-      eta_i <- -0.35 + 2.35 * log1p(pr_i) - 2.10 * aur_i
-      if (is.finite(dc[ii]) || is.finite(cy_p[ii])) {
-        s_pos <- if (is.finite(dc[ii]) && is.finite(cy_p[ii])) {
-          0.45 * min(1.0, max(0.0, dc[ii])) + 0.55 * (1.0 - min(1.0, max(0.0, cy_p[ii])))
-        } else if (is.finite(dc[ii])) {
-          min(1.0, max(0.0, dc[ii]))
-        } else {
-          1.0 - min(1.0, max(0.0, cy_p[ii]))
-        }
-        eta_i <- eta_i + 0.85 * max(-1.2, min(1.0, (0.32 - s_pos) / 0.32))
-      } else if (!is.na(lz[ii]) && lz[ii] == "cauline") {
-        eta_i <- min(-1.80, eta_i - 1.80)
-      } else {
-        eta_i <- max(1.80, eta_i + 1.80)
-      }
-      if (!is.na(lz[ii]) && lz[ii] == "cauline" && eta_i > -0.10) eta_i <- -1.60
-      if (!is.na(lz[ii]) && lz[ii] == "basal" && eta_i < 0.10) eta_i <- 1.60
-      p_b <- 1.0 / (1.0 + exp(-max(-12.0, min(12.0, eta_i))))
-      s_out[ii] <- 1.0 - p_b
-    }
+    pr_m <- ifelse(is.finite(pbr[miss]) & (pbr[miss] >= 0.12), pmin(pbr[miss], 3.5), 0.0)
+    bc_m <- ifelse(is.finite(bci[miss]) & (bci[miss] > 0.0), pmin(bci[miss], 0.35), 0.0)
+    aur_m <- pmax(0.0, pmin(1.0, (0.22 - pr_m) / 0.22)) * bc_m * 2.5
+    eta_m <- -0.35 + 2.35 * log1p(pr_m) - 2.10 * aur_m
+    dc_ok <- is.finite(dc[miss]); cy_ok <- is.finite(cy_p[miss]); has_pos <- dc_ok | cy_ok
+    dc_c <- pmin(1.0, pmax(0.0, ifelse(dc_ok, dc[miss], 0.0)))
+    cy_c <- 1.0 - pmin(1.0, pmax(0.0, ifelse(cy_ok, cy_p[miss], 0.0)))
+    s_pos <- ifelse(dc_ok & cy_ok, 0.45 * dc_c + 0.55 * cy_c, ifelse(dc_ok, dc_c, cy_c))
+    lzm <- lz[miss]; is_caul <- !is.na(lzm) & (lzm == "cauline"); is_bas <- !is.na(lzm) & (lzm == "basal")
+    eta_m <- ifelse(has_pos, eta_m + 0.85 * pmax(-1.2, pmin(1.0, (0.32 - s_pos) / 0.32)),
+      ifelse(is_caul, pmin(-1.80, eta_m - 1.80), pmax(1.80, eta_m + 1.80)))
+    eta_m[is_caul & (eta_m > -0.10)] <- -1.60
+    eta_m[is_bas & (eta_m < 0.10)] <- 1.60
+    s_out[miss] <- 1.0 - (1.0 / (1.0 + exp(-pmax(-12.0, pmin(12.0, eta_m)))))
   }
   round(pmin(0.98, pmax(0.02, s_out)), 5)
 }
@@ -59,11 +49,6 @@ fit_apply_step03_ontogenetic_reaction_norms <- function(closed_leaf_df, specimen
   }
   n_spec <- nrow(specimen_df)
   n_leaf <- nrow(closed_leaf_df)
-  for (cn_init in c("ontogeny_s_min", "ontogeny_s_span", "ontogeny_blup_r2",
-                    "ontogeny_efa_slope_pc1", "ontogeny_ect_slope_pc1",
-                    "ontogeny_solidity_slope", "ontogeny_ar_slope", "ontogeny_mid_curvature")) {
-    specimen_df[[cn_init]] <- rep(NA_real_, n_spec)
-  }
 
   norm_pid <- function(d) {
     if ("plant_individual_id" %in% names(d)) {
@@ -78,7 +63,6 @@ fit_apply_step03_ontogenetic_reaction_norms <- function(closed_leaf_df, specimen
   eqc_ok <- if ("efa_qc_pass" %in% names(closed_leaf_df)) !(tolower(trimws(as.character(closed_leaf_df$efa_qc_pass))) %in% c("0", "0.0", "false", "f", "no")) else rep(TRUE, n_leaf)
   keep_l <- eqc_ok & ((!out_l) | typ_l)
   s_dev <- resolve_continuous_shoot_index_r(closed_leaf_df)
-  closed_leaf_df$s_dev_continuous <- s_dev
   grp_l <- split(seq_len(n_leaf), l_keys)
 
   if (is.null(sym_names) || length(sym_names) == 0L) {
@@ -142,7 +126,8 @@ fit_apply_step03_ontogenetic_reaction_norms <- function(closed_leaf_df, specimen
 
   phi2_all <- 4.0 * s_dev * (1.0 - s_dev)
   Z_all <- cbind(1.0, s_dev, phi2_all)
-  otu_n_l <- ave(seq_len(n_leaf), l_keys, FUN = length)
+  u_lk <- unique(l_keys); m_lk <- match(l_keys, u_lk)
+  otu_n_l <- tabulate(m_lk, nbins = length(u_lk))[m_lk]
   sw_f <- 1.0 / sqrt(pmax(1.0, as.numeric(otu_n_l[fit_m])))
   Zf <- Z_all[fit_m, , drop = FALSE] * sw_f
   Yf <- Y_full[fit_m, , drop = FALSE] * sw_f
@@ -158,75 +143,99 @@ fit_apply_step03_ontogenetic_reaction_norms <- function(closed_leaf_df, specimen
   # Closed-form Empirical Bayes BLUP shrinkage matrix Lambda = diag(lam0, lam1, lam2)
   lam0 <- 0.65; lam1 <- 3.80; lam2 <- 7.50
   Lambda <- diag(c(lam0, lam1, lam2))
+  H_spec <- if (n_h_cols >= 1L) { m <- as.matrix(specimen_df[, sym_cols, drop = FALSE]); storage.mode(m) <- "double"; m } else NULL
+  has_sol_c <- "solidity" %in% names(specimen_df); sol_sp <- if (has_sol_c) as.numeric(specimen_df$solidity) else NULL
+  has_ar_c <- "aspect_ratio" %in% names(specimen_df); ar_sp <- if (has_ar_c) as.numeric(specimen_df$aspect_ratio) else NULL
+  has_di_c <- "dissection_index" %in% names(specimen_df); di_sp <- if (has_di_c) as.numeric(specimen_df$dissection_index) else NULL
+  has_mts_c <- "morph_tier_source" %in% names(specimen_df); mts_sp <- if (has_mts_c) as.character(specimen_df$morph_tier_source) else NULL
 
-  for (i in seq_len(n_spec)) {
-    idx_raw <- grp_l[[s_keys[i]]]
-    if (is.null(idx_raw) || length(idx_raw) == 0L) next
-    idx <- idx_raw[keep_l[idx_raw]]
-    if (length(idx) == 0L) idx <- idx_raw[eqc_ok[idx_raw]]
-    if (length(idx) == 0L) next
+  blup_chunk_fn <- function(s_idx) {
+    ms <- length(s_idx)
+    smin_v <- rep(NA_real_, ms); sspan_v <- rep(NA_real_, ms); r2_v <- rep(NA_real_, ms)
+    efas_v <- rep(NA_real_, ms); ects_v <- rep(NA_real_, ms); sols_v <- rep(NA_real_, ms)
+    ars_v <- rep(NA_real_, ms); midc_v <- rep(NA_real_, ms)
+    H_sub <- if (n_h_cols >= 1L) H_spec[s_idx, , drop = FALSE] else NULL
+    sol_u <- if (has_sol_c) sol_sp[s_idx] else NULL
+    ar_u <- if (has_ar_c) ar_sp[s_idx] else NULL
+    di_u <- if (has_di_c) di_sp[s_idx] else NULL
+    mts_u <- if (has_mts_c) mts_sp[s_idx] else NULL
 
-    si <- s_dev[idx]
-    s_min_i <- min(si, na.rm = TRUE)
-    s_span_i <- max(si, na.rm = TRUE) - s_min_i
-    Zi <- Z_all[idx, , drop = FALSE]
-    Ri <- R_all[idx, , drop = FALSE]
-    Vi <- solve(crossprod(Zi) + Lambda)
-    Ui <- Vi %*% crossprod(Zi, Ri)
+    for (k in seq_len(ms)) {
+      i <- s_idx[k]; idx_raw <- grp_l[[s_keys[i]]]
+      if (is.null(idx_raw) || length(idx_raw) == 0L) next
+      idx <- idx_raw[keep_l[idx_raw]]
+      if (length(idx) == 0L) idx <- idx_raw[eqc_ok[idx_raw]]
+      if (length(idx) == 0L) next
 
-    alpha_i <- as.numeric(B_pop[1L, ] + Ui[1L, ])
-    beta_i <- as.numeric(B_pop[2L, ] + Ui[2L, ])
-    gamma_i <- as.numeric(B_pop[3L, ] + Ui[3L, ])
-    r2_i <- max(0.10, min(1.0, 1.0 - lam0 * as.numeric(Vi[1L, 1L])))
+      si <- s_dev[idx]
+      s_min_i <- min(si, na.rm = TRUE)
+      s_span_i <- max(si, na.rm = TRUE) - s_min_i
+      Zi <- Z_all[idx, , drop = FALSE]; Ri <- R_all[idx, , drop = FALSE]
+      Vi <- solve(crossprod(Zi) + Lambda)
+      Ui <- Vi %*% crossprod(Zi, Ri)
 
-    specimen_df$ontogeny_s_min[i] <- round(s_min_i, 4)
-    specimen_df$ontogeny_s_span[i] <- round(s_span_i, 4)
-    specimen_df$ontogeny_blup_r2[i] <- round(r2_i, 5)
-    specimen_df$ontogeny_efa_slope_pc1[i] <- round(beta_i[n_h_cols + 1L], 5)
-    specimen_df$ontogeny_ect_slope_pc1[i] <- if (has_ect1) round(beta_i[n_h_cols + 2L], 5) else NA_real_
-    specimen_df$ontogeny_solidity_slope[i] <- round(beta_i[n_h_cols + 3L], 5)
-    specimen_df$ontogeny_ar_slope[i] <- round(beta_i[n_h_cols + 4L], 5)
-    specimen_df$ontogeny_mid_curvature[i] <- round(gamma_i[n_h_cols + 3L], 5)
+      alpha_i <- as.numeric(B_pop[1L, ] + Ui[1L, ])
+      beta_i <- as.numeric(B_pop[2L, ] + Ui[2L, ])
+      gamma_i <- as.numeric(B_pop[3L, ] + Ui[3L, ])
+      r2_i <- max(0.10, min(1.0, 1.0 - lam0 * as.numeric(Vi[1L, 1L])))
 
-    # Homologize shoots lacking confident pure-basal foliage (0.35 < s_min <= 0.65 transitional or > 0.65 apical)
-    # while keeping directly observed pure-basal rosettes (s_min <= 0.35 without transitional leaves) at exact medians!
-    if (s_min_i > 0.35) {
-      if (n_h_cols >= 1L && any(has_harm[idx])) {
-        for (jc in seq_len(n_h_cols)) {
-          specimen_df[[sym_cols[jc]]][i] <- round(alpha_i[jc], 6)
+      smin_v[k] <- round(s_min_i, 4); sspan_v[k] <- round(s_span_i, 4); r2_v[k] <- round(r2_i, 5)
+      efas_v[k] <- round(beta_i[n_h_cols + 1L], 5)
+      ects_v[k] <- if (has_ect1) round(beta_i[n_h_cols + 2L], 5) else NA_real_
+      sols_v[k] <- round(beta_i[n_h_cols + 3L], 5); ars_v[k] <- round(beta_i[n_h_cols + 4L], 5)
+      midc_v[k] <- round(gamma_i[n_h_cols + 3L], 5)
+
+      if (s_min_i > 0.35) {
+        if (n_h_cols >= 1L && any(has_harm[idx])) H_sub[k, ] <- round(alpha_i[seq_len(n_h_cols)], 6)
+        if (has_sol_c) sol_u[k] <- round(min(1.0, max(0.10, alpha_i[n_h_cols + 3L])), 4)
+        if (has_ar_c) ar_u[k] <- round(min(25.0, max(0.35, exp(alpha_i[n_h_cols + 4L]))), 4)
+        if (has_di_c) di_u[k] <- round(max(1.0, alpha_i[n_h_cols + 5L]), 4)
+      } else if (length(idx) >= 2L && any(si > 0.35 & si <= 0.65) && any(si <= 0.35)) {
+        s_ref <- stats::median(si[si <= 0.35])
+        phi_ref <- 4.0 * s_ref * (1.0 - s_ref)
+        w0 <- exp(-((pmax(0.0, si - s_ref) / 0.36)^4))
+        w0[si > 0.65] <- 0.0
+        if (sum(w0) > 1e-8) {
+          w0 <- w0 / sum(w0)
+          ds <- si - s_ref; dphi <- phi2_all[idx] - phi_ref
+          if (n_h_cols >= 1L && all(has_harm[idx])) {
+            Y_sub_h <- Y_full[idx, seq_len(n_h_cols), drop = FALSE]
+            Y_tr_h <- Y_sub_h - tcrossprod(ds, beta_i[seq_len(n_h_cols)]) - tcrossprod(dphi, gamma_i[seq_len(n_h_cols)])
+            H_sub[k, ] <- round(as.numeric(crossprod(w0, Y_tr_h)), 6)
+          }
         }
       }
-      if ("solidity" %in% names(specimen_df)) specimen_df$solidity[i] <- round(min(1.0, max(0.10, alpha_i[n_h_cols + 3L])), 4)
-      if ("aspect_ratio" %in% names(specimen_df)) specimen_df$aspect_ratio[i] <- round(min(25.0, max(0.35, exp(alpha_i[n_h_cols + 4L]))), 4)
-      if ("dissection_index" %in% names(specimen_df)) specimen_df$dissection_index[i] <- round(max(1.0, alpha_i[n_h_cols + 5L]), 4)
-    } else if (length(idx) >= 2L && any(si > 0.35 & si <= 0.65) && any(si <= 0.35)) {
-      # When BOTH basal (s <= 0.35) and transitional (0.35 < s <= 0.65) leaves exist on the shoot,
-      # translate transitional leaves back to s_ref = median(basal s) via plant slope beta_i + curvature gamma_i
-      # with super-Gaussian kernel weights w0 = exp(-((s - s_ref) / 0.36)^4) so upper bracts (s > 0.65) get 0 weight!
-      s_ref <- stats::median(si[si <= 0.35])
-      phi_ref <- 4.0 * s_ref * (1.0 - s_ref)
-      w0 <- exp(-((pmax(0.0, si - s_ref) / 0.36)^4))
-      w0[si > 0.65] <- 0.0
-      if (sum(w0) > 1e-8) {
-        w0 <- w0 / sum(w0)
-        ds <- si - s_ref
-        dphi <- phi2_all[idx] - phi_ref
-        if (n_h_cols >= 1L && all(has_harm[idx])) {
-          Y_sub_h <- Y_full[idx, seq_len(n_h_cols), drop = FALSE]
-          Y_tr_h <- Y_sub_h - tcrossprod(ds, beta_i[seq_len(n_h_cols)]) - tcrossprod(dphi, gamma_i[seq_len(n_h_cols)])
-          h_hom <- as.numeric(crossprod(w0, Y_tr_h))
-          for (jc in seq_len(n_h_cols)) specimen_df[[sym_cols[jc]]][i] <- round(h_hom[jc], 6)
-        }
-      }
+      if (has_mts_c) mts_u[k] <- if (s_min_i > 0.65) "Cauline_Only_Fallback" else "Basal_Rosette"
     }
-
-    # Hybrid Continuous-Reliability + Apical-Extrapolation Guard:
-    # Only severed upper-stem clippings (s_min > 0.65) are marked Cauline_Only_Fallback;
-    # all basal and transitional-bearing shoots (s_min <= 0.65; 96% of cohort) remain Basal_Rosette!
-    if ("morph_tier_source" %in% names(specimen_df)) {
-      specimen_df$morph_tier_source[i] <- if (s_min_i > 0.65) "Cauline_Only_Fallback" else "Basal_Rosette"
-    }
+    list(smin = smin_v, sspan = sspan_v, r2 = r2_v, efas = efas_v, ects = ects_v, sols = sols_v,
+         ars = ars_v, midc = midc_v, H = H_sub, sol = sol_u, ar = ar_u, di = di_u, mts = mts_u)
   }
+
+  n_w <- if (n_spec >= 96L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, ceiling(n_spec / 64L)) else 1L
+  if (n_w > 1L && exists("packera_mclapply", mode = "function")) {
+    ch_l <- packera_mclapply(parallel::splitIndices(n_spec, min(n_spec, n_w)), blup_chunk_fn, mc.cores = n_w)
+    uv <- function(nm) unlist(lapply(ch_l, `[[`, nm), use.names = FALSE)
+    res_b <- list(smin = uv("smin"), sspan = uv("sspan"), r2 = uv("r2"), efas = uv("efas"), ects = uv("ects"),
+      sols = uv("sols"), ars = uv("ars"), midc = uv("midc"),
+      H = if (n_h_cols >= 1L) do.call(rbind, lapply(ch_l, `[[`, "H")) else NULL,
+      sol = if (has_sol_c) uv("sol") else NULL, ar = if (has_ar_c) uv("ar") else NULL,
+      di = if (has_di_c) uv("di") else NULL, mts = if (has_mts_c) uv("mts") else NULL)
+  } else {
+    res_b <- blup_chunk_fn(seq_len(n_spec))
+  }
+
+  specimen_df$ontogeny_s_min <- res_b$smin
+  specimen_df$ontogeny_s_span <- res_b$sspan
+  specimen_df$ontogeny_blup_r2 <- res_b$r2
+  specimen_df$ontogeny_efa_slope_pc1 <- res_b$efas
+  specimen_df$ontogeny_ect_slope_pc1 <- res_b$ects
+  specimen_df$ontogeny_solidity_slope <- res_b$sols
+  specimen_df$ontogeny_ar_slope <- res_b$ars
+  specimen_df$ontogeny_mid_curvature <- res_b$midc
+  if (n_h_cols >= 1L && !is.null(res_b$H)) specimen_df[, sym_cols] <- res_b$H
+  if (has_sol_c) specimen_df$solidity <- res_b$sol
+  if (has_ar_c) specimen_df$aspect_ratio <- res_b$ar
+  if (has_di_c) specimen_df$dissection_index <- res_b$di
+  if (has_mts_c) specimen_df$morph_tier_source <- res_b$mts
   specimen_df
 }
-

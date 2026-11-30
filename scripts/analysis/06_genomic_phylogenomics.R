@@ -53,6 +53,9 @@ if (!exists("load_public_packera_backbone", mode = "function")) .src_step06_rel(
 if (!exists("select_admixture_k_cross_entropy", mode = "function")) .src_step06_rel("scripts/analysis/step06_model_selection.R")
 if (!exists("render_fig06a_genomic_pcoa_tree_png", mode = "function")) .src_step06_rel("scripts/figures/step06_figures.R")
 if (!exists("render_fig06c_cytonuclear_paralog_cytotype_png", mode = "function")) .src_step06_rel("scripts/figures/step06c_figures.R")
+.S06_ORIG_FA <- if (exists("render_fig06a_genomic_pcoa_tree_png", mode = "function")) render_fig06a_genomic_pcoa_tree_png else NULL
+.S06_ORIG_FB <- if (exists("render_fig06b_reticulation_gdi_png", mode = "function")) render_fig06b_reticulation_gdi_png else NULL
+.S06_ORIG_FC <- if (exists("render_fig06c_cytonuclear_paralog_cytotype_png", mode = "function")) render_fig06c_cytonuclear_paralog_cytotype_png else NULL
 if (!exists("run_step06_dynamic_public_tier", mode = "function")) .src_step06_rel("scripts/analysis/step06_dynamic_tier_engine.R")
 if (!exists("render_step06_tier_plates_png", mode = "function")) .src_step06_rel("scripts/figures/step06_tier_figures.R")
 
@@ -419,9 +422,17 @@ run_step06_genomic_phylogenomics <- function(opts) {
   fig_b <- .resolve_first_nonempty(opts[["figure-b"]], file.path(fig_dir, "fig06b_reticulation_gdi_landscape.png"))
   fig_c <- .resolve_first_nonempty(opts[["figure-c"]], file.path(fig_dir, "fig06c_cytonuclear_paralog_cytotype_audit.png"))
   pass_df$coancestry_cluster <- coanc_full_cl
-  render_fig06a_genomic_pcoa_tree_png(fig_a, pass_df, assign_df, q_mat, eig_pct, phylo_res$tree, congr_df, eff_db_ro, opts[["run-id"]], focal_taxon = foc_sc, intraspecific_mode = isTRUE(opts[["intraspecific-mode"]]))
-  render_fig06b_reticulation_gdi_png(fig_b, tri_res$triangle_df, fb_res$fbranch_df, gdi_df, land_res$feems_edges_df, land_res$summary_df, organellar_placement_df = pub_eval$placement_df, focal_taxon = foc_sc, intraspecific_mode = isTRUE(opts[["intraspecific-mode"]]), coanc_df = coanc_res$coanc_df)
-  render_fig06c_cytonuclear_paralog_cytotype_png(fig_c, parsed_dir, out_dir, full_audit, pub_concordance_df = pub_eval$concordance_df, organellar_placement_df = pub_eval$placement_df, db_path = eff_db_ro)
+  skip_f6 <- identical(trimws(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""))), "1")
+  if (!skip_f6) {
+    run_f6 <- function(fi) {
+      if (fi == 1L) render_fig06a_genomic_pcoa_tree_png(fig_a, pass_df, assign_df, q_mat, eig_pct, phylo_res$tree, congr_df, eff_db_ro, opts[["run-id"]], focal_taxon = foc_sc, intraspecific_mode = isTRUE(opts[["intraspecific-mode"]]))
+      else if (fi == 2L) render_fig06b_reticulation_gdi_png(fig_b, tri_res$triangle_df, fb_res$fbranch_df, gdi_df, land_res$feems_edges_df, land_res$summary_df, organellar_placement_df = pub_eval$placement_df, focal_taxon = foc_sc, intraspecific_mode = isTRUE(opts[["intraspecific-mode"]]), coanc_df = coanc_res$coanc_df)
+      else render_fig06c_cytonuclear_paralog_cytotype_png(fig_c, parsed_dir, out_dir, full_audit, pub_concordance_df = pub_eval$concordance_df, organellar_placement_df = pub_eval$placement_df, db_path = eff_db_ro)
+    }
+    f6_unmocked <- identical(render_fig06a_genomic_pcoa_tree_png, .S06_ORIG_FA) && identical(render_fig06b_reticulation_gdi_png, .S06_ORIG_FB) && identical(render_fig06c_cytonuclear_paralog_cytotype_png, .S06_ORIG_FC)
+    nw_f6 <- if (f6_unmocked && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(3L, 3L) else 1L
+    if (nw_f6 > 1L) packera_mclapply(1:3, run_f6, mc.cores = nw_f6) else lapply(1:3, run_f6)
+  }
 
   message(sprintf("[Step 06/07] Phylogenomics complete: %d/%d passing | LORO acc=%.3f kappa=%.3f | M/P conc=%.4f | median gdi=%.3f",
                   nrow(pass_df), nrow(samples_df), ifelse(is.finite(loro_acc), loro_acc, NA_real_), ifelse(is.finite(loro_kappa), loro_kappa, NA_real_),

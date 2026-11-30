@@ -4,6 +4,23 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # Step 04 Calibration Masking, Trait Pools, Shared Subspace & Concept Overrides
 # ==============================================================================
 
+.run_lm_rrpp_pinned <- function(Y, log_cs, sp_fac, eff_w, permutations, rr_par) {
+  keys <- c("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
+  old_e <- Sys.getenv(keys, unset = NA_character_)
+  on.exit({
+    for (nm in keys) if (is.na(old_e[[nm]])) Sys.unsetenv(nm) else do.call(Sys.setenv, stats::setNames(list(old_e[[nm]]), nm))
+  }, add = TRUE)
+  Sys.setenv(OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1", MKL_NUM_THREADS = "1")
+  rdf <- RRPP::rrpp.data.frame(Y = Y, log_centsize = log_cs, scientificName = sp_fac)
+  tryCatch(
+    RRPP::lm.rrpp(Y ~ log_centsize * scientificName, data = rdf, weights = eff_w, iter = permutations, turbo = TRUE, Parallel = rr_par, print.progress = FALSE),
+    error = function(e) tryCatch(
+      RRPP::lm.rrpp(Y ~ log_centsize * scientificName, data = rdf, iter = permutations, turbo = TRUE, Parallel = rr_par, print.progress = FALSE),
+      error = function(e2) NULL
+    )
+  )
+}
+
 mask_uncalibrated_step04_mm_cols <- function(df) {
   if (is.null(df) || !is.data.frame(df) || nrow(df) == 0L) return(df)
   if (!any(c("is_calibrated_mm", "scale_source") %in% names(df))) return(df)

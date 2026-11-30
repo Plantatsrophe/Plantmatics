@@ -44,7 +44,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   w[!is.finite(w) | w <= 0.0] <- 1.0; w
 }
 .s05_scale_floors <- function(df, cols, anc_mask) stats::setNames(vapply(cols, function(cl) {
-  va <- suppressWarnings(as.numeric(df[[cl]])); vf <- va[anc_mask]; vf <- vf[is.finite(vf)]; if (length(vf) < 2L) vf <- va[is.finite(va)]
+  va <- if (is.matrix(df)) df[, cl] else suppressWarnings(as.numeric(df[[cl]])); vf <- va[anc_mask]; vf <- vf[is.finite(vf)]; if (length(vf) < 2L) vf <- va[is.finite(va)]
   if (length(vf) < 2L) return(1e-3); dg <- max(c(stats::sd(vf), stats::IQR(vf) / 1.349), na.rm = TRUE); if (!is.finite(dg) || dg <= 1e-8) 1e-3 else max(0.15 * dg, 1e-4)
 }, numeric(1)), cols)
 
@@ -70,7 +70,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 .resolve_lineage_accessible_glob1 <- function(prep, idx_grp) {
   sc <- prep$scores_glob; if (is.null(prep$scores_M_bg) || is.null(prep$coords_occ) || is.null(prep$coords_M_bg)) return(sc)
   c_sp <- prep$coords_occ[idx_grp, , drop = FALSE]; c_bg <- prep$coords_M_bg; if (nrow(c_sp) == 0L || nrow(c_bg) == 0L) return(sc)
-  md <- apply(compute_haversine_dist_km_matrix(c_bg, c_sp), 1L, min, na.rm = TRUE)
+  c_sp_u <- c_sp[!duplicated(paste(c_sp[, 1L], c_sp[, 2L], sep = "_")), , drop = FALSE]
+  md <- apply(compute_haversine_dist_km_matrix(c_bg, c_sp_u), 1L, min, na.rm = TRUE)
   hit <- which(md <= 125.0); if (length(hit) < 15L) hit <- order(md)[seq_len(min(30L, length(md)))]
   rbind(sc[idx_grp, 1:2, drop = FALSE], prep$scores_M_bg[hit, 1:2, drop = FALSE])
 }
@@ -254,23 +255,26 @@ run_warren_niche_identity_tests <- function(df, env_vars = NULL, n_perm = 100, i
 
 compute_specimen_edaphic_z <- function(df, primary_edaph_vars = NULL, primary_clim_vars = NULL, primary_env_vars = NULL, rf_var_weights = NULL, intraspecific_mode = FALSE) {
   n <- if (is.data.frame(df)) nrow(df) else 0L
-  if (n == 0L) return(list(edaphic_z_score = numeric(0), climatic_z_score = numeric(0), env_z_score = numeric(0), primary_edaph_vars = character(0), primary_clim_vars = character(0), primary_env_vars = character(0), eval_specimen_z = function(idx, target_tx, mode = "edaphic") 0.0))
+  if (n == 0L) return(list(edaphic_z_score = numeric(0), climatic_z_score = numeric(0), env_z_score = numeric(0), primary_edaph_vars = character(0), primary_clim_vars = character(0), primary_env_vars = character(0), Z_ed = matrix(numeric(0), 0L, 0L), Z_cl = matrix(numeric(0), 0L, 0L), Z_all = matrix(numeric(0), 0L, 0L), eval_specimen_z = function(idx, target_tx, mode = "edaphic") 0.0))
   ii <- isTRUE(intraspecific_mode) || (("species_standardized" %in% names(df)) && length(unique(stats::na.omit(df$species_standardized))) < 2L)
   if (ii && !("analysis_group" %in% names(df))) df <- resolve_analysis_group(df, TRUE, primary_env_vars = primary_env_vars, rf_var_weights = rf_var_weights)
   gv <- if (ii && "analysis_group" %in% names(df)) as.character(df$analysis_group) else as.character(df$species_standardized)
   atx <- sort(unique(gv[!is.na(gv) & nzchar(gv) & gv != "Unknown"])); cp <- "^(bio[0-9]*_|summer_moisture_|maritime_continentality_)"; ca <- discover_candidate_eco_predictors(df, FALSE, 3L)
   if (length(primary_env_vars) == 0L) { primary_env_vars <- unique(c(as.character(primary_edaph_vars), as.character(primary_clim_vars))); if (length(primary_env_vars) == 0L) primary_env_vars <- ca }
-  pev <- intersect(unique(as.character(primary_env_vars)), names(df)); pev <- pev[vapply(pev, function(cl) sum(is.finite(suppressWarnings(as.numeric(df[[cl]])))) >= min(3L, max(2L, n)), logical(1))]
+  pev <- intersect(unique(as.character(primary_env_vars)), names(df))
   pcv <- if (length(primary_clim_vars) == 0L) { c1 <- grep(cp, pev, value = TRUE, ignore.case = TRUE); if (length(c1) > 0L) c1 else grep(cp, ca, value = TRUE, ignore.case = TRUE) } else intersect(unique(as.character(primary_clim_vars)), names(df))
   ped <- if (length(primary_edaph_vars) == 0L) { e1 <- setdiff(pev, grep(cp, pev, value = TRUE, ignore.case = TRUE)); if (length(e1) > 0L) e1 else setdiff(ca, grep(cp, ca, value = TRUE, ignore.case = TRUE)) } else intersect(unique(as.character(primary_edaph_vars)), names(df))
-  azv <- unique(c(pev, ped, pcv)); azv <- azv[vapply(azv, function(cl) (cl %in% names(df)) && sum(is.finite(suppressWarnings(as.numeric(df[[cl]])))) >= min(3L, max(2L, n)), logical(1))]
+  u_azv <- intersect(unique(c(pev, ped, pcv)), names(df)); mf <- min(3L, max(2L, n))
+  X_u <- if (length(u_azv) > 0L) do.call(cbind, lapply(u_azv, function(cl) suppressWarnings(as.numeric(df[[cl]])))) else matrix(numeric(0), n, 0L); colnames(X_u) <- u_azv
+  ok_azv <- if (ncol(X_u) > 0L) colSums(is.finite(X_u)) >= mf else logical(0)
+  azv <- u_azv[ok_azv]; X_azv <- X_u[, ok_azv, drop = FALSE]; pev <- intersect(pev, azv)
   af <- .s05_resolve_anchor_flags(df, gv, atx, ii); aw <- resolve_ecological_authority_weights(df); aw[!is.finite(aw) | aw < 0.0] <- 0.0
-  sw <- .s05_spatial_wts(df, af$is_anchor); rw <- ifelse(af$is_anchor, pmax(aw, 0.25), 0.0) * sw; sf <- .s05_scale_floors(df, azv, af$is_anchor); zp <- list()
+  sw <- .s05_spatial_wts(df, af$is_anchor); rw <- ifelse(af$is_anchor, pmax(aw, 0.25), 0.0) * sw; sf <- .s05_scale_floors(X_azv, azv, af$is_anchor); zp <- list()
   if (length(atx) > 0L && length(azv) > 0L) {
     for (tx in atx) {
       ix <- which(af$is_anchor & gv == tx); if (length(ix) == 0L) ix <- which(af$tier_ok & gv == tx); if (length(ix) == 0L) ix <- which(!af$cl_noise & af$elig_coord & gv == tx); if (length(ix) == 0L) ix <- which(gv == tx)
       wt <- rw[ix]; if (!any(wt > 0.0)) wt <- sw[ix]
-      zp[[tx]] <- list(mu = stats::setNames(vapply(azv, function(cl) .s05_w_mean(suppressWarnings(as.numeric(df[[cl]][ix])), wt), numeric(1)), azv), sd = stats::setNames(vapply(azv, function(cl) .s05_w_sd(suppressWarnings(as.numeric(df[[cl]][ix])), wt, sf[[cl]]), numeric(1)), azv))
+      zp[[tx]] <- list(mu = stats::setNames(vapply(azv, function(cl) .s05_w_mean(X_azv[ix, cl], wt), numeric(1)), azv), sd = stats::setNames(vapply(azv, function(cl) .s05_w_sd(X_azv[ix, cl], wt, sf[[cl]]), numeric(1)), azv))
     }
     for (cl in azv) { bsd <- mean(vapply(zp, function(pr) pr$sd[[cl]], numeric(1)), na.rm = TRUE); if (is.finite(bsd) && bsd > 0.0) for (tx in atx) zp[[tx]]$sd[[cl]] <- max(0.5 * zp[[tx]]$sd[[cl]] + 0.5 * bsd, sf[[cl]]) }
   }
@@ -282,15 +286,25 @@ compute_specimen_edaphic_z <- function(df, primary_edaph_vars = NULL, primary_cl
     }; wo
   }
   edu <- if (length(ped) > 0L) intersect(ped, azv) else intersect(pev, azv); clu <- intersect(pcv, azv); enu <- if (length(pev) > 0L) intersect(pev, azv) else azv
-  wed <- rsw(edu); wcl <- rsw(clu); wen <- rsw(enu)
-  ezf <- function(idx, ttx, mode = "edaphic") {
-    if (is.na(ttx) || !(as.character(ttx) %in% names(zp))) return(if (identical(mode, "climatic")) NA_real_ else 0.0)
-    vm <- if (identical(mode, "climatic")) clu else if (identical(mode, "env")) enu else edu; wm <- if (identical(mode, "climatic")) wcl else if (identical(mode, "env")) wen else wed
-    if (length(vm) == 0L) return(if (identical(mode, "climatic")) NA_real_ else 0.0)
-    pr <- zp[[as.character(ttx)]]; z2 <- ((vapply(vm, function(cl) suppressWarnings(as.numeric(df[[cl]][idx])), numeric(1)) - pr$mu[vm]) / pmax(pr$sd[vm], sf[vm], 1e-4))^2
-    ok <- is.finite(z2) & is.finite(wm) & (wm > 0.0); if (!any(ok)) return(if (identical(mode, "climatic")) NA_real_ else 0.0); sqrt(sum(wm[ok] * z2[ok]) / sum(wm[ok]))
+  wed <- rsw(edu); wcl <- rsw(clu); wen <- rsw(enu); Gz <- length(atx)
+  eval_zm <- function(vm, wm, nfb) {
+    out <- matrix(nfb, n, Gz, dimnames = list(NULL, atx)); okw <- is.finite(wm) & (wm > 0.0)
+    if (Gz == 0L || length(vm) == 0L || !any(okw)) return(out)
+    vs <- vm[okw]; wv <- as.numeric(wm[okw]); Xs <- X_azv[, vs, drop = FALSE]; fin <- is.finite(Xs); den <- as.numeric(fin %*% wv); okr <- den > 0.0
+    if (!any(okr)) return(out)
+    for (ti in seq_len(Gz)) { pr <- zp[[atx[ti]]]; Z2 <- sweep(sweep(Xs, 2L, pr$mu[vs], "-"), 2L, pmax(pr$sd[vs], sf[vs], 1e-4), "/")^2; Z2[!fin] <- 0.0; out[okr, ti] <- sqrt(pmax(0.0, as.numeric(Z2[okr, , drop = FALSE] %*% wv) / den[okr])) }
+    out
   }
-  list(edaphic_z_score = round(vapply(seq_len(n), function(i) ezf(i, gv[i], "edaphic"), numeric(1)), 4), climatic_z_score = round(vapply(seq_len(n), function(i) ezf(i, gv[i], "climatic"), numeric(1)), 4), env_z_score = round(vapply(seq_len(n), function(i) ezf(i, gv[i], "env"), numeric(1)), 4), primary_edaph_vars = edu, primary_clim_vars = clu, primary_env_vars = enu, rf_var_weights = wen, eval_specimen_z = ezf)
+  Z_ed <- eval_zm(edu, wed, 0.0); Z_cl <- eval_zm(clu, wcl, NA_real_); Z_all <- eval_zm(enu, wen, 0.0)
+  gi <- match(gv, atx); okg <- !is.na(gi); ig <- cbind(which(okg), gi[okg])
+  ez_o <- numeric(n); cz_o <- rep(NA_real_, n); az_o <- numeric(n)
+  if (any(okg)) { ez_o[okg] <- Z_ed[ig]; cz_o[okg] <- Z_cl[ig]; az_o[okg] <- Z_all[ig] }
+  ezf <- function(idx, ttx, mode = "edaphic") {
+    nfb <- if (identical(mode, "climatic")) NA_real_ else 0.0; ti <- match(as.character(ttx), atx)
+    if (is.na(ttx) || is.na(ti)) return(nfb)
+    if (identical(mode, "climatic")) Z_cl[idx, ti] else if (identical(mode, "env")) Z_all[idx, ti] else Z_ed[idx, ti]
+  }
+  list(edaphic_z_score = round(ez_o, 4), climatic_z_score = round(cz_o, 4), env_z_score = round(az_o, 4), primary_edaph_vars = edu, primary_clim_vars = clu, primary_env_vars = enu, rf_var_weights = wen, Z_ed = Z_ed, Z_cl = Z_cl, Z_all = Z_all, eval_specimen_z = ezf)
 }
 
 .reconstruct_rf_prob_mat <- function(n, active_taxa, grp_vec, p_tx, p_pr, g_pr) {
@@ -392,13 +406,36 @@ execute_crossmodal_consensus <- function(df, intraspecific_mode = FALSE, rf_res 
   wrf <- if (rfa > chp) min(0.85, max(0.35, (rfa - chp) / max(1e-6, 1.0 - chp))) else max(0.10, 0.35 * max(0.0, rfa / max(chp, 1e-6)))
   cf <- logical(n); tc <- character(n); cv_o <- numeric(n); nt <- character(n); eb <- character(n); ezv <- rep(NA_real_, n); czv <- rep(NA_real_, n); sf <- logical(n); nob <- integer(n)
   hm_v <- if ("cda_predicted_taxon" %in% names(df)) !is.na(df$cda_predicted_taxon) & nzchar(trimws(as.character(df$cda_predicted_taxon))) else rep(FALSE, n)
-  he_v <- if (length(ec) > 0L) vapply(seq_len(n), function(ri) any(vapply(ec, function(cl) is.finite(suppressWarnings(as.numeric(df[[cl]][ri]))), logical(1))), logical(1)) else rep(FALSE, n)
+  X_ec <- if (length(ec) > 0L && n > 0L) do.call(cbind, lapply(ec, function(cl) suppressWarnings(as.numeric(df[[cl]])))) else matrix(numeric(0), n, 0L)
+  he_v <- if (ncol(X_ec) > 0L) rowSums(is.finite(X_ec)) > 0L else rep(FALSE, n)
   chyb <- !ii && (K >= 2L) && (sum(grepl("^Packera[[:space:]]+[a-z][a-z-]+$", atx)) >= 2L)
   ls <- if ("decimalLatitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLatitude)) else rep(NA_real_, n)
   lo <- if ("decimalLongitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLongitude)) else rep(NA_real_, n)
   cs <- if ("catalogNumber" %in% names(df)) as.character(df$catalogNumber) else as.character(seq_len(n))
   cbt <- if (chyb) stats::setNames(lapply(atx, function(tx) { ia <- which(gv == tx & af$is_anchor & is.finite(ls) & is.finite(lo)); if (length(ia) > 0L) ia else which(gv == tx & is.finite(ls) & is.finite(lo)) }), atx) else list()
-  mpk <- function(ri, tx) { if (!is.finite(ls[ri]) || !is.finite(lo[ri])) return(Inf); ia <- cbt[[tx]]; ia <- ia[cs[ia] != cs[ri]]; if (length(ia) == 0L) return(Inf); dl <- (ls[ia] - ls[ri]) * pi / 180.0; do <- (lo[ia] - lo[ri]) * pi / 180.0; ah <- sin(dl * 0.5)^2 + cos(ls[ri] * pi / 180.0) * cos(ls[ia] * pi / 180.0) * sin(do * 0.5)^2; min(6371.0 * 2.0 * atan2(sqrt(pmax(0.0, ah)), sqrt(pmax(0.0, 1.0 - ah)))) }
+  ok_xy <- is.finite(ls) & is.finite(lo); xy_k <- ifelse(ok_xy, paste(ls, lo, sep = "_"), NA_character_)
+  u_k <- if (chyb && any(ok_xy)) unique(xy_k[ok_xy]) else character(0); u_inv <- if (length(u_k) > 0L) match(xy_k, u_k) else rep(NA_integer_, n); n_u <- length(u_k)
+  d1_m <- matrix(Inf, n_u, K, dimnames = list(NULL, atx)); c1_m <- matrix("", n_u, K, dimnames = list(NULL, atx))
+  if (n_u > 0L) {
+    u_f <- match(u_k, xy_k); u_ls <- ls[u_f]; u_lo <- lo[u_f]; r_d <- pi / 180.0
+    for (ti in seq_len(K)) {
+      ia <- cbt[[atx[ti]]]; if (length(ia) == 0L) next
+      ak <- paste(ls[ia], lo[ia], sep = "_"); uak <- unique(ak); uaf <- ia[match(uak, ak)]
+      uac <- vapply(uak, function(kv) { cc <- unique(cs[ia[ak == kv]]); if (length(cc) == 1L) cc else "" }, character(1))
+      ah <- sin(outer(u_ls, ls[uaf], "-") * (0.5 * r_d))^2 + (cos(u_ls * r_d) %o% cos(ls[uaf] * r_d)) * (sin(outer(u_lo, lo[uaf], "-") * (0.5 * r_d))^2)
+      Dm <- matrix(6371.0 * 2.0 * atan2(sqrt(pmax(0.0, ah)), sqrt(pmax(0.0, 1.0 - ah))), nrow = n_u, ncol = length(uaf))
+      bj <- max.col(-Dm, ties.method = "first"); d1_m[, ti] <- Dm[cbind(seq_len(n_u), bj)]; c1_m[, ti] <- uac[bj]
+    }
+  }
+  mpk <- function(ri, tx) {
+    ui <- u_inv[ri]; ti <- match(tx, atx); if (is.na(ui) || is.na(ti)) return(Inf)
+    if (!nzchar(c1_m[ui, ti]) || c1_m[ui, ti] != cs[ri]) return(d1_m[ui, ti])
+    ia <- cbt[[tx]]; ia <- ia[cs[ia] != cs[ri]]; if (length(ia) == 0L) return(Inf)
+    dl <- (ls[ia] - ls[ri]) * pi / 180.0; do <- (lo[ia] - lo[ri]) * pi / 180.0; ah <- sin(dl * 0.5)^2 + cos(ls[ri] * pi / 180.0) * cos(ls[ia] * pi / 180.0) * sin(do * 0.5)^2
+    min(6371.0 * 2.0 * atan2(sqrt(pmax(0.0, ah)), sqrt(pmax(0.0, 1.0 - ah))))
+  }
+  has_zm <- is.matrix(zeng$Z_ed) && is.matrix(zeng$Z_cl) && is.matrix(zeng$Z_all) && nrow(zeng$Z_ed) == n && ncol(zeng$Z_ed) == K
+  gi_v <- match(gv, atx)
   cdm <- if ("cda_posterior_margin" %in% names(df)) suppressWarnings(as.numeric(df$cda_posterior_margin)) else rep(NA_real_, n)
   for (i in seq_len(n)) {
     gsp <- gv[i]; hm <- isTRUE(hm_v[i]); he <- isTRUE(he_v[i]); hp <- isTRUE(vanth[i]) && is.finite(df$pheno_theta[i]) && !(("is_pheno_uniform_null" %in% names(df)) && isTRUE(as.logical(df$is_pheno_uniform_null[i])))
@@ -411,10 +448,12 @@ execute_crossmodal_consensus <- function(df, intraspecific_mode = FALSE, rf_res 
         if (!is.null(rfm) && any(is.finite(rfm[i, ]))) { pri <- as.numeric(rfm[i, ]); nar <- !is.finite(pri); if (any(nar)) pri[nar] <- max(0.0, 1.0 - sum(pri[!nar])) / sum(nar); pri <- pmax(pri, 1e-6); pri <- pri / sum(pri); sce <- wrf * log(pri) + (1.0 - wrf) * log(pmi) } else sce <- log(pmi)
         esp <- if (all(!is.finite(sce))) gsp else atx[which.max(sce)][1L]
       }
-      ez <- zeng$eval_specimen_z(i, gsp, "edaphic"); cz <- zeng$eval_specimen_z(i, gsp, "climatic")
+      ez <- if (has_zm) (if (!is.na(gi_v[i])) zeng$Z_ed[i, gi_v[i]] else 0.0) else zeng$eval_specimen_z(i, gsp, "edaphic")
+      cz <- if (has_zm) (if (!is.na(gi_v[i])) zeng$Z_cl[i, gi_v[i]] else NA_real_) else zeng$eval_specimen_z(i, gsp, "climatic")
     }
     eb[i] <- esp; ezv[i] <- if (is.finite(ez)) round(ez, 3) else NA_real_; czv[i] <- if (is.finite(cz)) round(cz, 3) else NA_real_
-    ap <- if (hm && msp != gsp) msp else if (he && !is.na(esp)) esp else gsp; eza <- if (he) zeng$eval_specimen_z(i, ap, "edaphic") else NA_real_
+    ap <- if (hm && msp != gsp) msp else if (he && !is.na(esp)) esp else gsp
+    eza <- if (he) (if (has_zm) { ai <- match(ap, atx); if (!is.na(ai)) zeng$Z_ed[i, ai] else 0.0 } else zeng$eval_specimen_z(i, ap, "edaphic")) else NA_real_
     sf[i] <- isTRUE(foa[i] && !is.na(gsp) && (as.character(gsp) %in% names(is_spec)) && isTRUE(is_spec[[as.character(gsp)]]))
     pg <- tprof[[gsp]]; ad <- if (hp && !is.null(pg) && is.finite(pg$mean_theta)) abs(atan2(sin(df$pheno_theta[i] - pg$mean_theta), cos(df$pheno_theta[i] - pg$mean_theta))) else NA_real_
     rgp <- if (!is.null(rfm) && !is.na(gsp) && (gsp %in% colnames(rfm))) suppressWarnings(as.numeric(rfm[i, gsp])) else if ("rf_given_taxon_prob" %in% names(df)) suppressWarnings(as.numeric(df$rf_given_taxon_prob[i])) else NA_real_

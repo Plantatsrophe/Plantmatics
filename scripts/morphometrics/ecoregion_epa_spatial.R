@@ -18,7 +18,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 )
 
 standardize_epa_l3_label_r <- function(raw_vec) {
-  vapply(as.character(raw_vec), function(val) {
+  chr_v <- as.character(raw_vec)
+  if (length(chr_v) == 0L) return(character(0))
+  u_v <- unique(chr_v)
+  u_out <- vapply(u_v, function(val) {
     if (is.na(val)) return(NA_character_)
     txt <- trimws(val)
     if (!nzchar(txt)) return(NA_character_)
@@ -29,10 +32,13 @@ standardize_epa_l3_label_r <- function(raw_vec) {
     cleaned <- gsub("^_+|_+$", "", gsub("[^A-Za-z0-9]+", "_", txt))
     if (!nzchar(cleaned) || tolower(cleaned) %in% .LEGACY_HEURISTIC_REGIONS) return(NA_character_)
     cleaned
-  }, character(1), USE.NAMES = FALSE)
+  }, character(1L), USE.NAMES = FALSE)
+  u_out[match(chr_v, u_v)]
 }
 
 .norm_us_state_r <- function(st_vec) {
+  chr_v <- as.character(st_vec)
+  if (length(chr_v) == 0L) return(character(0))
   abbr_map <- c(
     stats::setNames(tolower(datasets::state.name), tolower(datasets::state.abb)),
     "dc" = "district of columbia", "d.c." = "district of columbia",
@@ -46,14 +52,16 @@ standardize_epa_l3_label_r <- function(raw_vec) {
     "ab" = "alberta", "alta" = "alberta",
     "bc" = "british columbia", "yt" = "yukon", "nt" = "northwest territories", "nu" = "nunavut"
   )
-  vapply(as.character(st_vec), function(s) {
+  u_v <- unique(chr_v)
+  u_out <- vapply(u_v, function(s) {
     if (is.na(s)) return(NA_character_)
     s_ascii <- iconv(s, from = "", to = "ASCII//TRANSLIT")
     if (is.na(s_ascii)) s_ascii <- s
     s_clean <- gsub("\\.$", "", gsub("[[:space:]]+", " ", tolower(trimws(s_ascii))))
     if (!nzchar(s_clean) || s_clean %in% c("na", "nan", "none", "unknown")) return(NA_character_)
     if (s_clean %in% names(abbr_map)) unname(abbr_map[[s_clean]]) else s_clean
-  }, character(1), USE.NAMES = FALSE)
+  }, character(1L), USE.NAMES = FALSE)
+  u_out[match(chr_v, u_v)]
 }
 
 .HOMONYMOUS_INDEP_CITIES_R <- list(
@@ -64,9 +72,13 @@ standardize_epa_l3_label_r <- function(raw_vec) {
 
 .norm_us_county_r <- function(co_vec, st_norm_vec = NULL) {
   n <- length(co_vec)
-  if (is.null(st_norm_vec)) st_norm_vec <- rep(NA_character_, n)
-  vapply(seq_len(n), function(i) {
-    raw <- as.character(co_vec[i])
+  if (n == 0L) return(character(0))
+  co_v <- as.character(co_vec)
+  st_v <- if (is.null(st_norm_vec)) rep(NA_character_, n) else rep_len(as.character(st_norm_vec), n)
+  cs_key <- paste(co_v, st_v, sep = "\r")
+  u_pos <- which(!duplicated(cs_key))
+  u_out <- vapply(u_pos, function(i) {
+    raw <- co_v[i]
     if (is.na(raw)) return(NA_character_)
     c_ascii <- iconv(raw, from = "", to = "ASCII//TRANSLIT")
     if (is.na(c_ascii)) c_ascii <- raw
@@ -84,7 +96,7 @@ standardize_epa_l3_label_r <- function(raw_vec) {
     c_str <- gsub("^ste\\.[[:space:]]*", "ste ", c_str)
     c_str <- trimws(gsub("[^a-z0-9]+", " ", c_str))
     if (!nzchar(c_str)) return(NA_character_)
-    st_i <- as.character(st_norm_vec[i])
+    st_i <- st_v[i]
     if (!is.na(st_i)) {
       if (st_i == "virginia" && c_str == "nansemond") c_str <- "suffolk"
       else if (st_i == "virginia" && c_str == "princess anne") c_str <- "virginia beach"
@@ -96,7 +108,8 @@ standardize_epa_l3_label_r <- function(raw_vec) {
       }
     }
     c_str
-  }, character(1), USE.NAMES = FALSE)
+  }, character(1L), USE.NAMES = FALSE)
+  u_out[match(cs_key, cs_key[u_pos])]
 }
 
 .build_offline_epa_l3_sf_r <- function() {
@@ -268,21 +281,22 @@ infer_epa_level3_ecoregion <- function(
   cnty_sf <- bundle$cnty_sf
   out <- rep(NA_character_, n)
 
-  # (a) Finite coordinates: strict point-in-polygon intersection
+  # (a) Finite coordinates: strict point-in-polygon intersection (deduplicated)
   has_coords <- is.finite(lat_num) & is.finite(lon_num) & (lat_num >= -90) & (lat_num <= 90) & (lon_num >= -180) & (lon_num <= 180)
   if (any(has_coords)) {
+    hc_idx <- which(has_coords)
+    ll_key <- paste0(lon_num[hc_idx], "_", lat_num[hc_idx])
+    u_hc <- which(!duplicated(ll_key))
     pts_sf <- sf::st_as_sf(
-      data.frame(lon = lon_num[has_coords], lat = lat_num[has_coords]),
-      coords = c("lon", "lat"),
-      crs = 4326
+      data.frame(lon = lon_num[hc_idx[u_hc]], lat = lat_num[hc_idx[u_hc]]),
+      coords = c("lon", "lat"), crs = 4326
     )
     hits <- suppressWarnings(sf::st_intersects(pts_sf, eco_sf))
-    out[has_coords] <- vapply(hits, function(h) {
-      if (length(h) >= 1L) as.character(eco_sf$ecoregion_label[h[1]]) else NA_character_
-    }, character(1))
+    u_lbl <- vapply(hits, function(h) if (length(h) >= 1L) as.character(eco_sf$ecoregion_label[h[1L]]) else NA_character_, character(1L))
+    out[hc_idx] <- u_lbl[match(ll_key, ll_key[u_hc])]
   }
 
-  # (b) Missing coordinates: county-containment fallback (>= 95% single-ecoregion area share)
+  # (b) Missing coordinates: county-containment fallback (>= 95% single-ecoregion area share, deduplicated by county)
   miss_idx <- which(!has_coords)
   if (length(miss_idx) > 0L && !is.null(cnty_sf) && nrow(cnty_sf) > 0L) {
     st_norm <- .norm_us_state_r(st_vec[miss_idx])
@@ -294,51 +308,49 @@ infer_epa_level3_ecoregion <- function(
     c_keys <- paste0(c_st, "|", c_co)
     c_keys_ns <- paste0(c_st, "|", gsub(" ", "", c_co))
 
-    for (k_i in seq_along(miss_idx)) {
-      row_i <- miss_idx[k_i]
-      if (is.na(st_norm[k_i]) || is.na(co_norm[k_i])) next
-      q_key <- paste0(st_norm[k_i], "|", co_norm[k_i])
-      q_key_ns <- paste0(st_norm[k_i], "|", gsub(" ", "", co_norm[k_i]))
-      m_idx <- match(q_key, c_keys)
-      if (is.na(m_idx)) m_idx <- match(q_key_ns, c_keys_ns)
-      if (is.na(m_idx)) next
-
-      c_row <- cnty_sf[m_idx, ]
-      use_live <- isTRUE(bundle$use_live_county_intersection) || !("top_area_share" %in% names(c_row)) || is.na(c_row$top_area_share[1])
-      if (use_live) {
-        ix <- tryCatch(suppressWarnings(sf::st_intersection(c_row, eco_sf[, "ecoregion_label", drop = FALSE])), error = function(e) NULL)
-        if (is.null(ix) || nrow(ix) == 0L) next
-        a_parts <- as.numeric(sf::st_area(ix))
-        a_by_eco <- tapply(a_parts, ix$ecoregion_label, sum, na.rm = TRUE)
-        tot_a <- sum(a_by_eco, na.rm = TRUE)
-        c_tot_a <- as.numeric(sf::st_area(c_row))[1]
-        if (!is.finite(tot_a) || tot_a <= 0 || (is.finite(c_tot_a) && c_tot_a > 0 && (tot_a / c_tot_a) < 0.50)) next
-        top_idx <- which.max(a_by_eco)
-        top_eco <- names(a_by_eco)[top_idx]
-        top_share <- as.numeric(a_by_eco[top_idx]) / tot_a
-        n_eco <- sum((a_by_eco / tot_a) >= 0.001)
-      } else {
-        top_eco <- standardize_epa_l3_label_r(c_row$top_ecoregion[1])
-        top_share <- suppressWarnings(as.numeric(c_row$top_area_share[1]))
-        n_eco <- suppressWarnings(as.integer(c_row$n_ecoregions[1]))
+    ok_q <- !is.na(st_norm) & !is.na(co_norm)
+    m_vec <- rep(NA_integer_, length(miss_idx))
+    if (any(ok_q)) {
+      qk <- paste0(st_norm[ok_q], "|", co_norm[ok_q])
+      mv <- match(qk, c_keys)
+      na_mv <- is.na(mv)
+      if (any(na_mv)) mv[na_mv] <- match(paste0(st_norm[ok_q][na_mv], "|", gsub(" ", "", co_norm[ok_q][na_mv])), c_keys_ns)
+      m_vec[ok_q] <- mv
+    }
+    u_m <- unique(stats::na.omit(m_vec))
+    if (length(u_m) > 0L) {
+      eco_sub <- eco_sf[, "ecoregion_label", drop = FALSE]
+      eco_by_u <- rep(NA_character_, length(u_m))
+      for (ui in seq_along(u_m)) {
+        m_idx <- u_m[ui]; c_row <- cnty_sf[m_idx, ]
+        use_live <- isTRUE(bundle$use_live_county_intersection) || !("top_area_share" %in% names(c_row)) || is.na(c_row$top_area_share[1])
+        if (use_live) {
+          ix <- tryCatch(suppressWarnings(sf::st_intersection(c_row, eco_sub)), error = function(e) NULL)
+          if (is.null(ix) || nrow(ix) == 0L) next
+          a_by_eco <- tapply(as.numeric(sf::st_area(ix)), ix$ecoregion_label, sum, na.rm = TRUE)
+          tot_a <- sum(a_by_eco, na.rm = TRUE); c_tot_a <- as.numeric(sf::st_area(c_row))[1]
+          if (!is.finite(tot_a) || tot_a <= 0 || (is.finite(c_tot_a) && c_tot_a > 0 && (tot_a / c_tot_a) < 0.50)) next
+          top_idx <- which.max(a_by_eco); top_eco <- names(a_by_eco)[top_idx]
+          top_share <- as.numeric(a_by_eco[top_idx]) / tot_a; n_eco <- sum((a_by_eco / tot_a) >= 0.001)
+        } else {
+          top_eco <- standardize_epa_l3_label_r(c_row$top_ecoregion[1])
+          top_share <- suppressWarnings(as.numeric(c_row$top_area_share[1]))
+          n_eco <- suppressWarnings(as.integer(c_row$n_ecoregions[1]))
+        }
+        if (is.na(top_eco) || !(isTRUE(n_eco == 1L) || (is.finite(top_share) && top_share >= 0.95))) next
+        c_lon <- if ("centroid_lon" %in% names(c_row)) suppressWarnings(as.numeric(c_row$centroid_lon[1])) else NA_real_
+        c_lat <- if ("centroid_lat" %in% names(c_row)) suppressWarnings(as.numeric(c_row$centroid_lat[1])) else NA_real_
+        if (!is.finite(c_lon) || !is.finite(c_lat)) {
+          pos_pt <- suppressWarnings(sf::st_coordinates(sf::st_point_on_surface(c_row)))
+          c_lon <- pos_pt[1, 1]; c_lat <- pos_pt[1, 2]
+        }
+        c_pt_sf <- sf::st_as_sf(data.frame(lon = c_lon, lat = c_lat), coords = c("lon", "lat"), crs = 4326)
+        c_hit <- suppressWarnings(sf::st_intersects(c_pt_sf, eco_sf))[[1]]
+        hit_lbl <- if (length(c_hit) >= 1L) as.character(eco_sf$ecoregion_label[c_hit[1]]) else NA_character_
+        if (!is.na(hit_lbl) && hit_lbl == top_eco) eco_by_u[ui] <- hit_lbl else if (is.na(hit_lbl)) eco_by_u[ui] <- top_eco
       }
-
-      if (is.na(top_eco) || !(isTRUE(n_eco == 1L) || (is.finite(top_share) && top_share >= 0.95))) next
-
-      c_lon <- if ("centroid_lon" %in% names(c_row)) suppressWarnings(as.numeric(c_row$centroid_lon[1])) else NA_real_
-      c_lat <- if ("centroid_lat" %in% names(c_row)) suppressWarnings(as.numeric(c_row$centroid_lat[1])) else NA_real_
-      if (!is.finite(c_lon) || !is.finite(c_lat)) {
-        pos_pt <- suppressWarnings(sf::st_coordinates(sf::st_point_on_surface(c_row)))
-        c_lon <- pos_pt[1, 1]; c_lat <- pos_pt[1, 2]
-      }
-      c_pt_sf <- sf::st_as_sf(data.frame(lon = c_lon, lat = c_lat), coords = c("lon", "lat"), crs = 4326)
-      c_hit <- suppressWarnings(sf::st_intersects(c_pt_sf, eco_sf))[[1]]
-      hit_lbl <- if (length(c_hit) >= 1L) as.character(eco_sf$ecoregion_label[c_hit[1]]) else NA_character_
-      if (!is.na(hit_lbl) && hit_lbl == top_eco) {
-        out[row_i] <- hit_lbl
-      } else if (is.na(hit_lbl)) {
-        out[row_i] <- top_eco
-      }
+      hit_q <- which(!is.na(m_vec))
+      out[miss_idx[hit_q]] <- eco_by_u[match(m_vec[hit_q], u_m)]
     }
   }
   out

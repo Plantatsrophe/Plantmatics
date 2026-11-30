@@ -118,18 +118,25 @@ def stratify_duplicates(
     n_rows = len(df)
     group_labels: List[Optional[str]] = [None] * n_rows
     row_std_taxa: List[str] = [_resolve_row_standardized_packera(df.iloc[i]) for i in range(n_rows)]
+    is_cent_flags: List[bool] = (
+        [_as_bool_flag(v) for v in df["is_centroid_or_inst_coord"]]
+        if "is_centroid_or_inst_coord" in df.columns
+        else [False] * n_rows
+    )
 
-    # Pass 1: Assign keys for records with explicit collection numbers
+    # Pass 1: Assign keys for records with explicit collection numbers and pre-bucket by date
+    numbered_by_date: Dict[str, List[int]] = {}
     for idx in range(n_rows):
         if norm_numbers[idx]:
             group_labels[idx] = f"{norm_collectors[idx]}_{norm_numbers[idx]}_{norm_dates[idx]}"
+            if has_coords[idx] and norm_collectors[idx] != "unknown" and not is_cent_flags[idx]:
+                numbered_by_date.setdefault(norm_dates[idx], []).append(idx)
 
     # Pass 2: Missing collection number -> fallback to coordinate proximity (< 50m) on identical dates
-    missing_num_indices = [idx for idx in range(n_rows) if not norm_numbers[idx]]
     date_to_indices: Dict[str, List[int]] = {}
-    for idx in missing_num_indices:
-        d = norm_dates[idx]
-        date_to_indices.setdefault(d, []).append(idx)
+    for idx in range(n_rows):
+        if not norm_numbers[idx]:
+            date_to_indices.setdefault(norm_dates[idx], []).append(idx)
 
     for d_val, idx_list in date_to_indices.items():
         if d_val == "unknown_date" or d_val.endswith("-00-00"):
@@ -141,8 +148,7 @@ def stratify_duplicates(
         coord_indices: List[int] = []
         no_coord_indices: List[int] = []
         for i in idx_list:
-            is_cent = _as_bool_flag(df.iloc[i].get("is_centroid_or_inst_coord"))
-            if not has_coords[i] or norm_collectors[i] == "unknown" or is_cent:
+            if not has_coords[i] or norm_collectors[i] == "unknown" or is_cent_flags[i]:
                 no_coord_indices.append(i)
             else:
                 coord_indices.append(i)
@@ -152,12 +158,8 @@ def stratify_duplicates(
             cat = sanitize_filename(str(df.iloc[i].get("catalogNumber", i)))
             group_labels[i] = f"{norm_collectors[i]}_sn_{cat}_{d_val}"
 
-        # Match unnumbered records to any numbered collection on the same date within max_distance_meters
-        numbered_date_indices = [
-            i for i in range(n_rows)
-            if norm_numbers[i] and norm_dates[i] == d_val and has_coords[i]
-            and norm_collectors[i] != "unknown" and not _as_bool_flag(df.iloc[i].get("is_centroid_or_inst_coord"))
-        ]
+        # Match unnumbered records to any pre-bucketed numbered collection on the same date within max_distance_meters
+        numbered_date_indices = numbered_by_date.get(d_val, ())
 
         matched_to_numbered = set()
         for i in coord_indices:
@@ -238,6 +240,11 @@ def stratify_duplicates(
         if len(stripped_cat) >= 3:
             alias_groups.setdefault(stripped_cat, []).append(idx)
 
+    label_to_indices: Dict[str, List[int]] = {}
+    for idx_l, lbl_v in enumerate(group_labels):
+        if lbl_v:
+            label_to_indices.setdefault(lbl_v, []).append(idx_l)
+
     for _stripped_cat, cand_idxs in alias_groups.items():
         if len(cand_idxs) < 2:
             continue
@@ -247,10 +254,8 @@ def stratify_duplicates(
                 j = cand_idxs[pos_b]
                 if group_labels[i] == group_labels[j]:
                     continue
-                inst_i = row_inst_codes[i]
-                inst_j = row_inst_codes[j]
-                pref_i = row_cat_prefixes[i]
-                pref_j = row_cat_prefixes[j]
+                inst_i, inst_j = row_inst_codes[i], row_inst_codes[j]
+                pref_i, pref_j = row_cat_prefixes[i], row_cat_prefixes[j]
                 same_portal = (
                     (inst_i != "" and inst_i == inst_j)
                     or (pref_i != "" and pref_i == inst_j)
@@ -259,38 +264,23 @@ def stratify_duplicates(
                 )
                 if not same_portal:
                     continue
-                coll_ok = (
-                    norm_collectors[i] == norm_collectors[j]
-                    or norm_collectors[i] == "unknown"
-                    or norm_collectors[j] == "unknown"
+                coll_ok = norm_collectors[i] == norm_collectors[j] or "unknown" in (norm_collectors[i], norm_collectors[j])
+                num_ok = norm_numbers[i] == norm_numbers[j] or not norm_numbers[i] or not norm_numbers[j]
+                date_ok = norm_dates[i] == norm_dates[j] or "unknown_date" in (norm_dates[i], norm_dates[j])
+                coords_ok = (not (has_coords[i] and has_coords[j])) or (
+                    haversine_distance_meters(lats[i], lons[i], lats[j], lons[j]) <= max(float(max_distance_meters), 5000.0)
                 )
-                num_ok = (
-                    norm_numbers[i] == norm_numbers[j]
-                    or not norm_numbers[i]
-                    or not norm_numbers[j]
-                )
-                date_ok = (
-                    norm_dates[i] == norm_dates[j]
-                    or norm_dates[i] == "unknown_date"
-                    or norm_dates[j] == "unknown_date"
-                )
-                coords_ok = True
-                if has_coords[i] and has_coords[j]:
-                    dist_ij = haversine_distance_meters(lats[i], lons[i], lats[j], lons[j])
-                    coords_ok = dist_ij <= max(float(max_distance_meters), 5000.0)
                 if coll_ok and num_ok and date_ok and coords_ok:
-                    lbl_i = group_labels[i] or ""
-                    lbl_j = group_labels[j] or ""
-                    if ("_sn_" in lbl_i and "_sn_" not in lbl_j) or (
-                        ("_sn_" in lbl_i) == ("_sn_" in lbl_j) and len(lbl_j) < len(lbl_i)
-                    ):
+                    lbl_i, lbl_j = group_labels[i] or "", group_labels[j] or ""
+                    if ("_sn_" in lbl_i and "_sn_" not in lbl_j) or (("_sn_" in lbl_i) == ("_sn_" in lbl_j) and len(lbl_j) < len(lbl_i)):
                         canon_lbl, old_lbl = lbl_j, lbl_i
                     else:
                         canon_lbl, old_lbl = lbl_i, lbl_j
                     if canon_lbl and old_lbl and canon_lbl != old_lbl:
-                        for k_idx in range(n_rows):
-                            if group_labels[k_idx] == old_lbl:
-                                group_labels[k_idx] = canon_lbl
+                        moved = label_to_indices.pop(old_lbl, [])
+                        for k_idx in moved:
+                            group_labels[k_idx] = canon_lbl
+                        label_to_indices.setdefault(canon_lbl, []).extend(moved)
 
     for idx in range(n_rows):
         if group_labels[idx] is None:

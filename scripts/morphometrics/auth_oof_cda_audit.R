@@ -62,28 +62,33 @@ reconcile_step03_basal_otu_medians <- function(specimen_df, closed_leaf_df, all_
   lat_v[is_cent] <- NA_real_; lon_v[is_cent] <- NA_real_
   has_any_geo <- any(nzchar(st_raw)) || any(is.finite(lat_v) & is.finite(lon_v))
   if (!has_any_geo) return(NULL)
-  plaus <- matrix(TRUE, nrow = n_all, ncol = G, dimnames = list(NULL, g_levels))
   r_rad <- pi / 180.0
-  for (k in seq_len(G)) {
+  has_obs_ll <- is.finite(lat_v) & is.finite(lon_v)
+  no_obs_geo <- (!nzchar(st_raw)) & !has_obs_ll
+  use_ms <- requireNamespace("matrixStats", quietly = TRUE)
+  eval_sym_k <- function(k) {
     ak <- active_idx[y_a == g_levels[k]]
     st_k <- unique(st_raw[ak][nzchar(st_raw[ak])])
-    ll_k <- ak[is.finite(lat_v[ak]) & is.finite(lon_v[ak])]
-    if (length(st_k) == 0L && length(ll_k) == 0L) next
-    pk <- rep(FALSE, n_all)
-    no_obs_geo <- (!nzchar(st_raw)) & !(is.finite(lat_v) & is.finite(lon_v))
-    pk[no_obs_geo] <- TRUE
+    ll_k <- ak[has_obs_ll[ak]]
+    if (length(st_k) == 0L && length(ll_k) == 0L) return(rep(TRUE, n_all))
+    pk <- no_obs_geo
     if (length(st_k) > 0L) pk[nzchar(st_raw) & (st_raw %in% st_k)] <- TRUE
-    rem_ll <- which(!pk & is.finite(lat_v) & is.finite(lon_v))
+    rem_ll <- which(!pk & has_obs_ll)
     if (length(rem_ll) > 0L && length(ll_k) > 0L) {
+      ll_u <- ll_k[!duplicated(paste0(lat_v[ll_k], "_", lon_v[ll_k]))]
       la1 <- lat_v[rem_ll] * r_rad; lo1 <- lon_v[rem_ll] * r_rad
-      la2 <- lat_v[ll_k] * r_rad; lo2 <- lon_v[ll_k] * r_rad
+      la2 <- lat_v[ll_u] * r_rad; lo2 <- lon_v[ll_u] * r_rad
       a_m <- sin(outer(la1, la2, "-") / 2.0)^2 + outer(cos(la1), cos(la2), "*") * sin(outer(lo1, lo2, "-") / 2.0)^2
-      d_min <- apply(2.0 * 6371.0 * asin(sqrt(pmin(pmax(a_m, 0.0), 1.0))), 1L, min, na.rm = TRUE)
+      a_min <- if (use_ms) matrixStats::rowMins(a_m, na.rm = TRUE) else apply(a_m, 1L, min, na.rm = TRUE)
+      d_min <- 2.0 * 6371.0 * asin(sqrt(pmin(pmax(a_min, 0.0), 1.0)))
       pk[rem_ll[is.finite(d_min) & (d_min <= buffer_km)]] <- TRUE
     }
     if (length(ll_k) == 0L && length(rem_ll) > 0L && !any(nzchar(st_raw[rem_ll]))) pk[rem_ll] <- TRUE
-    plaus[, k] <- pk
+    pk
   }
+  n_ws <- if (G >= 4L && n_all >= 200L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, G) else 1L
+  cols_p <- if (n_ws > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(seq_len(G), eval_sym_k, mc.cores = n_ws) else lapply(seq_len(G), eval_sym_k)
+  plaus <- do.call(cbind, cols_p); colnames(plaus) <- g_levels
   plaus
 }
 
@@ -150,23 +155,24 @@ reconcile_step03_basal_otu_medians <- function(specimen_df, closed_leaf_df, all_
   }
 
   grp_chr <- as.character(grouping_col_all)
-  for (i in seq_len(n_all)) {
-    gi <- grp_chr[i]
-    if (is.na(gi) || !(gi %in% g_levels)) next
-    ki <- match(gi, g_levels)
-    ap <- act_pos_map[i]
-    if (!is.na(ap) && n_act_g[ki] >= 3L) {
-      wi <- max(1e-6, as.numeric(w_a[ap]))
-      rem_w <- sum_w_g[ki] - wi
-      mu_i <- if (rem_w > 1e-8) (sum_wx_g[ki, ] - wi * X_proj[i, ]) / rem_w else group_means[ki, ]
-      n_eff_use <- max(1.0, neff_g[ki] - 1.0)
-    } else {
-      mu_i <- group_means[ki, ]
-      n_eff_use <- neff_g[ki]
+  ki_all <- match(grp_chr, g_levels)
+  ok_s <- which(!is.na(ki_all))
+  if (length(ok_s) > 0L) {
+    ki_s <- ki_all[ok_s]; ap_s <- act_pos_map[ok_s]
+    mu_s <- group_means[ki_s, , drop = FALSE]; neff_s <- as.numeric(neff_g[ki_s])
+    loo_p <- which(!is.na(ap_s) & (n_act_g[ki_s] >= 3L))
+    if (length(loo_p) > 0L) {
+      wi_l <- pmax(1e-6, as.numeric(w_a[ap_s[loo_p]])); kl <- ki_s[loo_p]
+      rw_l <- as.numeric(sum_w_g[kl]) - wi_l; ok_rw <- rw_l > 1e-8
+      if (any(ok_rw)) {
+        lp2 <- loo_p[ok_rw]
+        mu_s[lp2, ] <- (sum_wx_g[kl[ok_rw], , drop = FALSE] - X_proj[ok_s[lp2], , drop = FALSE] * wi_l[ok_rw]) / rw_l[ok_rw]
+      }
+      neff_s[loo_p] <- pmax(1.0, neff_s[loo_p] - 1.0)
     }
-    dv <- X_proj[i, ] - mu_i
-    raw_d2 <- max(0.0, as.numeric(t(dv) %*% S_inv %*% dv))
-    self_d2[i] <- round(raw_d2 / (1.0 + 1.0 / max(1.0, n_eff_use)), 4)
+    dv_s <- X_proj[ok_s, , drop = FALSE] - mu_s
+    raw_d2 <- pmax(0.0, rowSums((dv_s %*% S_inv) * dv_s))
+    self_d2[ok_s] <- round(raw_d2 / (1.0 + 1.0 / pmax(1.0, neff_s)), 4)
   }
 
   # 2. Deme-blocked Out-of-Fold CDA Posteriors & Confident Learning Class Thresholds (Northcutt et al. 2021)
@@ -191,44 +197,46 @@ reconcile_step03_basal_otu_medians <- function(specimen_df, closed_leaf_df, all_
     D2_oof_act <- matrix(NA_real_, nrow = N_a, ncol = G, dimnames = list(NULL, g_levels))
     priors <- rep(1.0 / G, G)
 
-    for (fid in u_folds) {
-      te <- which(fold_vec == fid)
-      tr <- which(fold_vec != fid)
-      if (length(tr) < G) tr <- setdiff(seq_len(N_a), te[1L])
-      X_tr <- X_a[tr, , drop = FALSE]
-      y_tr <- y_fac[tr]
-      w_tr <- .balance_cda_class_weights(as.character(y_tr), pmax(1e-6, as.numeric(w_a[tr])), g_levels)
-      mu_f <- matrix(0.0, nrow = G, ncol = p)
-      W_f <- matrix(0.0, nrow = p, ncol = p)
-      Xc_f <- matrix(0.0, nrow = nrow(X_tr), ncol = p)
-      w_corr <- 0.0
-      for (k in seq_len(G)) {
-        ik <- which(as.integer(y_tr) == k)
-        if (length(ik) == 0L) {
-          mu_f[k, ] <- group_means[k, ]
-          next
+    oof_chunk_fn <- function(fids) {
+      idx_o <- integer(0); p_list <- list(); d_list <- list(); b_cnt <- 0L
+      for (fid in fids) {
+        te <- which(fold_vec == fid); tr <- which(fold_vec != fid)
+        if (length(tr) < G) tr <- setdiff(seq_len(N_a), te[1L])
+        X_tr <- X_a[tr, , drop = FALSE]; y_tr <- y_fac[tr]
+        w_tr <- .balance_cda_class_weights(as.character(y_tr), pmax(1e-6, as.numeric(w_a[tr])), g_levels)
+        mu_f <- matrix(0.0, nrow = G, ncol = p); W_f <- matrix(0.0, nrow = p, ncol = p)
+        Xc_f <- matrix(0.0, nrow = nrow(X_tr), ncol = p); w_corr <- 0.0
+        for (k in seq_len(G)) {
+          ik <- which(as.integer(y_tr) == k)
+          if (length(ik) == 0L) { mu_f[k, ] <- group_means[k, ]; next }
+          wk <- w_tr[ik]; sw <- sum(wk); w_corr <- w_corr + (sum(wk^2) / sw)
+          mk <- colSums(X_tr[ik, , drop = FALSE] * wk) / sw; mu_f[k, ] <- mk
+          dk <- sweep(X_tr[ik, , drop = FALSE], 2L, mk, "-"); Xc_f[ik, ] <- dk
+          W_f <- W_f + crossprod(dk, dk * wk)
         }
-        wk <- w_tr[ik]; sw <- sum(wk)
-        w_corr <- w_corr + (sum(wk^2) / sw)
-        mk <- colSums(X_tr[ik, , drop = FALSE] * wk) / sw
-        mu_f[k, ] <- mk
-        dk <- sweep(X_tr[ik, , drop = FALSE], 2L, mk, "-")
-        Xc_f[ik, ] <- dk
-        W_f <- W_f + crossprod(dk, dk * wk)
+        S_wf <- W_f / max(sum(w_tr) - w_corr, 1.0)
+        S_rf <- compute_ledoit_wolf_cov(S_wf, X_centered = Xc_f, n_obs = nrow(X_tr), weights = w_tr)
+        if (is.list(S_rf) && !is.null(S_rf$S_reg)) S_rf <- S_rf$S_reg
+        S_if <- tryCatch(solve(S_rf), error = function(e) S_inv)
+        pm_f <- matrix(0.0, nrow = length(te), ncol = G); dm_f <- matrix(NA_real_, nrow = length(te), ncol = G)
+        for (ti in seq_along(te)) {
+          diff_i <- sweep(mu_f, 2L, X_a[te[ti], ], "-")
+          d2_i <- pmax(0.0, rowSums((diff_i %*% S_if) * diff_i)); dm_f[ti, ] <- d2_i
+          ll_i <- log(priors) - 0.5 * d2_i; pp_i <- exp(ll_i - max(ll_i))
+          pm_f[ti, ] <- pp_i / max(sum(pp_i), 1e-12)
+        }
+        b_cnt <- b_cnt + 1L; idx_o <- c(idx_o, te); p_list[[b_cnt]] <- pm_f; d_list[[b_cnt]] <- dm_f
       }
-      S_wf <- W_f / max(sum(w_tr) - w_corr, 1.0)
-      S_rf <- compute_ledoit_wolf_cov(S_wf, X_centered = Xc_f, n_obs = nrow(X_tr), weights = w_tr)
-      if (is.list(S_rf) && !is.null(S_rf$S_reg)) S_rf <- S_rf$S_reg
-      S_if <- tryCatch(solve(S_rf), error = function(e) S_inv)
-      for (ti in seq_along(te)) {
-        obs_a <- te[ti]
-        diff_i <- sweep(mu_f, 2L, X_a[obs_a, ], "-")
-        d2_i <- pmax(0.0, rowSums((diff_i %*% S_if) * diff_i))
-        D2_oof_act[obs_a, ] <- d2_i
-        ll_i <- log(priors) - 0.5 * d2_i
-        pp_i <- exp(ll_i - max(ll_i))
-        P_oof_act[obs_a, ] <- pp_i / max(sum(pp_i), 1e-12)
-      }
+      list(idx = idx_o, P = if (b_cnt > 0L) do.call(rbind, p_list) else NULL, D = if (b_cnt > 0L) do.call(rbind, d_list) else NULL)
+    }
+    n_wo <- if (length(u_folds) >= 8L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(u_folds)) else 1L
+    if (n_wo > 1L && exists("packera_mclapply", mode = "function")) {
+      o_ch <- parallel::splitIndices(length(u_folds), min(length(u_folds), n_wo))
+      o_res <- packera_mclapply(o_ch, function(ci) oof_chunk_fn(u_folds[ci]), mc.cores = length(o_ch))
+      for (or in o_res) if (length(or$idx) > 0L) { P_oof_act[or$idx, ] <- or$P; D2_oof_act[or$idx, ] <- or$D }
+    } else {
+      or1 <- oof_chunk_fn(u_folds)
+      if (length(or1$idx) > 0L) { P_oof_act[or1$idx, ] <- or1$P; D2_oof_act[or1$idx, ] <- or1$D }
     }
 
     for (k in seq_len(G)) {

@@ -29,16 +29,19 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   w / rs
 }
 
-compute_gmm_icl_profile <- function(X_core, bic_table, modelNames = NULL, pure_res = NULL, seed = 42L) {
+compute_gmm_icl_profile <- function(X_core, bic_table, modelNames = NULL, pure_res = NULL, seed = 42L, k_entropies = attr(bic_table, "k_entropies")) {
   seed_state <- .save_random_seed(); on.exit(.restore_random_seed(seed_state), add = TRUE)
   X_core <- as.matrix(X_core); storage.mode(X_core) <- "double"; n_core <- nrow(X_core)
   seed_i <- as.integer(if (!is.null(seed) && is.finite(seed)) seed else 42L)
   k_vec <- as.integer(bic_table$K); bic_vec <- as.numeric(bic_table$BIC)
   icl_vec <- rep(NA_real_, length(k_vec)); ent_vec <- rep(NA_real_, length(k_vec))
   bic_model_cols <- grep("^BIC_", names(bic_table), value = TRUE); has_mclust <- .ensure_mclust_attached()
+  pre_ok <- if (!is.null(k_entropies) && !is.null(names(k_entropies))) names(k_entropies)[is.finite(as.numeric(k_entropies))] else character(0)
   eval_icl_k <- function(i) {
     k_val <- k_vec[i]; bic_val <- bic_vec[i]; if (!is.finite(k_val) || !is.finite(bic_val)) return(c(NA_real_, NA_real_))
     if (k_val <= 1L) return(c(bic_val, 0.0))
+    k_nm <- as.character(k_val)
+    if (k_nm %in% pre_ok) { ent_p <- max(0.0, as.numeric(k_entropies[[k_nm]])); return(c(bic_val - 2.0 * ent_p, ent_p)) }
     win_model_k <- modelNames
     if (length(bic_model_cols) > 0L) {
       row_bics <- as.numeric(unlist(bic_table[i, bic_model_cols, drop = TRUE])); row_bics[!is.finite(row_bics)] <- NA_real_
@@ -59,7 +62,8 @@ compute_gmm_icl_profile <- function(X_core, bic_table, modelNames = NULL, pure_r
     z_mat <- matrix(as.numeric(z_raw), nrow = n_core, ncol = k_val); z_mat[!is.finite(z_mat)] <- 1.0 / k_val
     ent_k <- -sum(z_mat * log(pmax(z_mat, 1e-12))); c(bic_val - 2.0 * ent_k, ent_k)
   }
-  nw_icl <- if (sum(k_vec > 1L, na.rm = TRUE) >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(k_vec)) else 1L
+  n_miss <- sum(!is.na(k_vec) & (k_vec > 1L) & !(as.character(k_vec) %in% pre_ok))
+  nw_icl <- if (n_miss >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, n_miss) else 1L
   icl_rows <- if (nw_icl > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(seq_along(k_vec), eval_icl_k, mc.cores = nw_icl) else lapply(seq_along(k_vec), eval_icl_k)
   for (i in seq_along(k_vec)) { icl_vec[i] <- icl_rows[[i]][1L]; ent_vec[i] <- icl_rows[[i]][2L] }
   idx_1 <- match(1L, k_vec); icl_1 <- if (!is.na(idx_1) && is.finite(icl_vec[idx_1])) icl_vec[idx_1] else icl_vec[1L]
@@ -175,8 +179,8 @@ run_gmm_pair_bootstrap_lrt <- function(X_core, g_null = 1L, g_alt = 2L, modelNam
 
 apply_gmm_icl_bootstrap_gate <- function(X_core, X_pcs, bic_table, best_k, best_name, cls_sub, unc_sub,
                                          modelNames = NULL, pure_res = NULL, is_intra_gmm = FALSE, seed = 42L,
-                                         z_eval_mat = NULL) {
-  icl_prof <- compute_gmm_icl_profile(X_core, bic_table, modelNames = modelNames, pure_res = pure_res, seed = seed)
+                                         z_eval_mat = NULL, k_entropies = attr(bic_table, "k_entropies")) {
+  icl_prof <- compute_gmm_icl_profile(X_core, bic_table, modelNames = modelNames, pure_res = pure_res, seed = seed, k_entropies = k_entropies)
   bic_table$ICL <- icl_prof$ICL; bic_table$Delta_ICL_vs_Null <- icl_prof$Delta_ICL_vs_Null
   bic_table$Boot_LRT_Stat_K1_vs_K2 <- NA_real_; bic_table$Boot_LRT_P_K1_vs_K2 <- NA_real_
   bic_table$Boot_LRT_Stat_prev <- NA_real_; bic_table$Boot_LRT_P_prev <- NA_real_

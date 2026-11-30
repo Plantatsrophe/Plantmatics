@@ -78,7 +78,7 @@ run_preflight_env_layers() {
   if [[ "${#DEMO_FLAG[@]}" -gt 0 || "${SKIP_ENV_DOWNLOAD}" == "true" || "${PLANTMATICS_DEMO_MODE:-0}" == "1" || "${PACKERA_DEMO_MODE:-0}" == "1" || -n "${PYTEST_CURRENT_TEST:-}" ]]; then
     return 0
   fi
-  local env_extra_args=()
+  local env_extra_args=("--workers" "${PLANTMATICS_MAX_WORKERS:-8}")
   if [[ -s "${RUN_DIR}/data/tables/curated_vouchers.csv" ]]; then
     env_extra_args+=("--vouchers" "${RUN_DIR}/data/tables/curated_vouchers.csv")
   fi

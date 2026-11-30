@@ -304,7 +304,7 @@ merge_plastic_gmm_components_ridgeline <- function(
   Z_out <- do.call(cbind, lapply(grps, function(idx) rowSums(Z_eval[, idx, drop = FALSE])))
   best_k <- ncol(Z_out)
   cls_out <- if (best_k == 1L) rep(1L, nrow(Z_out)) else as.integer(max.col(Z_out, ties.method = "first"))
-  unc_out <- if (best_k == 1L) rep(0.0, nrow(Z_out)) else round(pmax(0.0, 1.0 - apply(Z_out, 1L, max)), 6)
+  unc_out <- if (best_k == 1L) rep(0.0, nrow(Z_out)) else round(pmax(0.0, 1.0 - Z_out[cbind(seq_len(nrow(Z_out)), cls_out)]), 6)
   list(best_k = as.integer(best_k), classification = cls_out, uncertainty = unc_out, probs_eval = Z_out, merged_any = merged_any)
 }
 
@@ -394,25 +394,30 @@ apply_eb_institution_batch_centering <- function(df, target_cols, min_inst_n = 1
     } else if (is_phot && isTRUE(is_regionally_confounded)) next
 
     # Estimate marginal stratum/species means and zero-mean institutional location shifts iteratively
+    bio_idx_map <- split(seq_along(r_bio), r_bio)
+    u_bio <- names(bio_idx_map)
+    inst_idx_map <- split(seq_along(r_inst), r_inst)[u_inst]
+    n_by_i <- lengths(inst_idx_map)
+    w_sum_by_i <- vapply(inst_idx_map, function(hi) sum(r_w[hi]), numeric(1L))
+    w_sum_by_b <- vapply(bio_idx_map, function(si) sum(r_w[si]), numeric(1L))
+    tot_rw <- max(sum(r_w), 1e-12)
     d_raw <- stats::setNames(rep(0.0, length(u_inst)), u_inst)
-    mu_sp <- stats::setNames(rep(mean(r_y), length(unique(r_bio))), unique(r_bio))
+    mu_sp <- stats::setNames(rep(mean(r_y), length(u_bio)), u_bio)
     for (it in seq_len(6L)) {
-      for (sp_u in names(mu_sp)) {
-        si <- which(r_bio == sp_u)
-        mu_sp[sp_u] <- stats::weighted.mean(r_y[si] - d_raw[r_inst[si]], w = r_w[si])
+      for (sp_u in u_bio) {
+        si <- bio_idx_map[[sp_u]]
+        mu_sp[sp_u] <- sum(r_w[si] * (r_y[si] - d_raw[r_inst[si]])) / w_sum_by_b[[sp_u]]
       }
       e_it <- r_y - mu_sp[r_bio]
       for (ih in u_inst) {
-        hi <- which(r_inst == ih)
-        d_raw[ih] <- if (length(hi) >= 2L) stats::weighted.mean(e_it[hi], w = r_w[hi]) else 0.0
+        hi <- inst_idx_map[[ih]]
+        d_raw[ih] <- if (length(hi) >= 2L) sum(r_w[hi] * e_it[hi]) / w_sum_by_i[[ih]] else 0.0
       }
-      w_mean_d <- sum(vapply(u_inst, function(ih) sum(r_w[r_inst == ih]) * d_raw[ih], numeric(1))) / max(sum(r_w), 1e-12)
-      d_raw <- d_raw - w_mean_d
+      d_raw <- d_raw - (sum(w_sum_by_i * d_raw) / tot_rw)
     }
 
     res_w <- r_y - mu_sp[r_bio] - d_raw[r_inst]
-    s2_in <- sum(r_w * res_w^2) / max(1.0, sum(r_w) - length(unique(r_bio)) - length(u_inst))
-    n_by_i <- vapply(u_inst, function(ih) sum(r_inst == ih), integer(1))
+    s2_in <- sum(r_w * res_w^2) / max(1.0, sum(r_w) - length(u_bio) - length(u_inst))
     elig_v <- which(n_by_i >= min_inst_n)
     if (length(elig_v) < 2L) elig_v <- which(n_by_i >= 2L)
     if (length(elig_v) < 2L || !is.finite(s2_in) || s2_in <= 0) next
@@ -422,14 +427,14 @@ apply_eb_institution_batch_centering <- function(df, target_cols, min_inst_n = 1
 
     delta_eb <- stats::setNames(numeric(length(u_inst)), u_inst)
     for (ih in u_inst) {
-      nh <- n_by_i[ih]
+      nh <- n_by_i[[ih]]
       if (nh >= 2L) {
         eb_w <- tau2 / (tau2 + (s2_in / nh))
         if (nh < min_inst_n) eb_w <- eb_w * (nh / min_inst_n)
         delta_eb[ih] <- d_raw[ih] * eb_w
       }
     }
-    w_eb_mean <- sum(vapply(u_inst, function(ih) sum(r_w[r_inst == ih]) * delta_eb[ih], numeric(1))) / max(sum(r_w), 1e-12)
+    w_eb_mean <- sum(w_sum_by_i * delta_eb) / tot_rw
     delta_eb <- delta_eb - w_eb_mean
     adj_mask <- ok_all & (inst_all %in% names(delta_eb))
     yv[adj_mask] <- round(yv[adj_mask] - delta_eb[inst_all[adj_mask]], 5)

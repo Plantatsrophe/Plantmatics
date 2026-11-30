@@ -80,8 +80,8 @@ When `data/genomics/` holds no sequenced accessions, Step 07 preserves exact `w_
 | Resource | Minimum (Targeted Taxon Cohort) | Recommended (Genus-Wide or Continental Run) |
 | :--- | :--- | :--- |
 | **Operating System** | Ubuntu 22.04+ LTS, macOS 14+ (Apple Silicon), or Windows 10/11 via WSL 2 (`ext4`) | Ubuntu 22.04/24.04 LTS or WSL 2 on native Linux `ext4` SSD |
-| **CPU & Memory** | 8 threads, 16 GB RAM | 16+ threads, 32 to 64 GB RAM |
-| **GPU Acceleration** | Optional (falls back cleanly to CPU ONNX Runtime) | NVIDIA GPU with $\ge 8\text{ GB}$ VRAM (driver $\ge 528.33$ on Windows WSL 2 or $\ge 525.60$ on Linux) |
+| **CPU & Memory** | 8 threads, 16 GB RAM | 16 to 64 threads (`PLANTMATICS_THREADS=58` supported), 32 to 250 GB RAM (streaming Step 02 parceler enforces `14 GiB` `MemAvailable` backpressure) |
+| **GPU Acceleration** | Optional (falls back cleanly to CPU ONNX Runtime) | NVIDIA GPU with $\ge 8\text{ GB}$ VRAM (`PLANTMATICS_LM3_VRAM_PER_WORKER_MB=2500` scales multi-worker `LeafMachine3` ONNX concurrency on 16+ GB cards) |
 | **Disk Footprint** | ~6 GB (`1.7 GB` LeafMachine3 ONNX models + cohort scans and rasters) | 25 to 60 GB (genus-wide WebP vouchers + continental SOLUS100, SGMC, 3DEP, and WorldClim caches) |
 
 On Windows 10 or Windows 11, store the repository inside the native WSL 2 `ext4` filesystem (`~/Plantmatics`) and avoid `/mnt/c/`, as SQLite WAL locking and raster tile reads run substantially faster on native Linux storage.
@@ -331,6 +331,7 @@ For multi-stage curation campaigns backed by shared Tier A caches in `data/plant
 | `--geographic-scope` | `{eastern_na,north_america,global}` | Sets the Step 01 geographic filter applied during baseline discovery (`eastern_na` by default). |
 | `--min-vouchers` | `<INT>` | Sets the minimum voucher threshold required for an accepted binomial to enter the per-species sweep. |
 | `--only-taxa` | `"<Sp1>" ...` | Restricts the per-species sweep exclusively to the named accepted *Packera* binomials. |
+| `--species-jobs` | `<INT>` | Runs independent per-species monograph sweeps concurrently across worker subprocesses while subdividing `--threads` cleanly across active species jobs. |
 | `--exclude-taxon` | `"<Binomial>" ...` | Excludes one or more specified taxa from genus-wide discovery cohorts and per-species sweeps. |
 | `--skip-discovery` | *(flag)* | Skips the `00_genus_wide` discovery stages when genus-wide baseline runs already exist. |
 | `--skip-intraspecific-sweep` | *(flag)* | Executes only the `00_genus_wide` stages plus summary compilation without launching per-species sweeps. |
@@ -478,7 +479,8 @@ Plantmatics/
     │   ├── download_taxonomic_backbone.py           # Flat CoL WCVP 2232, BHL API v3, and NatureServe Explorer taxonomic backbone fetcher
     │   ├── download_environmental_layers.py         # Automated 19-COG SOLUS100 (anylithicdpt) orchestrator delegating SGMC and 3DEP downloads (<480 lines)
     │   ├── env_sgmc_3dep_utils.py                   # USGS SGMC (.gpkg) builder and cohort-targeted 3DEP 30 m DEM downloader (<480 lines)
-    │   ├── download_geochem_wetland_layers.py       # USGS DS-801 IDW soil geochemistry paired with USFWS NWI and USACE NWPL wetland downloader
+    │   ├── download_geochem_wetland_layers.py       # USGS DS-801 IDW soil geochemistry paired with parallel USFWS NWI and USACE NWPL wetland downloader (<450 lines)
+    │   ├── geochem_ds801_utils.py                   # 3D unit-chord scipy cKDTree exact 10 km Haversine IDW soil geochemistry helper (<200 lines)
     │   ├── download_public_packera_sequences.py     # Relational Dryad, NCBI nuccore (plastid/ITS/waxy), ENA/SRA, and BOLD public Packera harvester (<350 lines)
     │   ├── step06_dryad_backbone_utils.py           # Dryad OAuth2 dotenv auth, SHA-256 verification, and relational file routing (<240 lines)
     │   ├── ena_paraloss_discovery.py                # Dynamic ENA tax_tree SRA discovery and Compositae-ParaLoss-1272 locus catalog fetcher (<340 lines)
@@ -501,7 +503,8 @@ Plantmatics/
     │   ├── lm3_data_loader.py                       # Working-frame scale facade (<350 lines) paired with step02_ruler_calibration_io.py (<400 lines)
     │   ├── step02_lm3_native_runner.py              # Stages .webp/.jpg voucher links, emits untouched LM3 settings YAML (green_index white_peak_check), and invokes leafmachine3.machine3 (<440 lines)
     │   ├── step02_lm3_asset_utils.py                # Unscales working-frame polygons, resolves Leaf_Oriented masks, and rolls .h5 ECT matrices to 32x360 .npy (<180 lines)
-    │   ├── step02_lm3_db_parceler.py                # Read-only <run_name>.sqlite parceler unscaling boxes, landmarks, 7-pt petiole polyline fallback (has_native_petiole_mask), cordate lengths, and 120-pt k = 1 contours (<420 lines)
+    │   ├── step02_lm3_db_parceler.py                # Streaming read-only <run_name>.sqlite parceler unscaling boxes, landmarks, 7-pt petiole polyline fallback (has_native_petiole_mask), cordate lengths, and 120-pt k = 1 contours (<420 lines)
+    │   ├── step02_lm3_parallel_parceler.py          # Multi-worker fork parceler with /proc/meminfo MemAvailable backpressure and serialized main-process SQLite WAL commits (<220 lines)
     │   ├── step02_packera_organismal_readout.py     # <12% archival tag eviction, DBSCAN ramets, upward stem-bleed/occluded scape guards, <6.0 mm bractlets, photometry & capitula (<410 lines)
     │   ├── leaf_geometry_utils.py                   # Native LM3 geometry delegation (<480 lines), read-only 120-pt tip-up contour export, and 32x360 ECT
     │   ├── organ_crown_metrics.py                   # Ramet clustering and zone facade (<180 lines) backed by seven <470-line clustering and crown-zone submodules
@@ -519,8 +522,8 @@ Plantmatics/
     │   ├── audit_morphological_traits.py            # 4-gate Morphological Trait Validity Audit CLI (<300 lines) emitting outputs/trait_validity_audit/ plates and tables
     │   ├── trait_audit_*.py                         # Three <380-line trait validity audit workers (Gate 1/2/4 stats, Gate 3 native machine3 GPU perturbations, 300-DPI PNG plates)
     │   ├── step01_figures.py                        # Step 01 300-DPI PNG cohort biogeography and authority plate (fig01, <320 lines)
-    │   ├── step02_figures.py                        # Step 02 300-DPI PNG figure facade (<270 lines) backed by five <460-line step02_fig_*.py submodules
-    │   └── step02_fig_*.py                          # Five <460-line 300-DPI PNG modules rendering Plate 02A (canonical cauline exemplar pool) and Plate 02B alongside ECT exemplars and whole-sheet overlays
+    │   ├── step02_figures.py                        # Step 02 300-DPI PNG figure facade (<270 lines) backed by six <460-line step02_fig_*.py submodules
+    │   └── step02_fig_*.py                          # Six <460-line 300-DPI PNG modules (including step02_fig_parallel_utils.py <240 lines) rendering Plate 02A and Plate 02B alongside ECT exemplars and whole-sheet overlays
     ├── annotation_and_training/
     │   ├── packera_lm3_lobe_recovery_utils.py       # CIELAB lower-lobe foreground recovery and petiole trace mask helpers for Packera leaves (<490 lines)
     │   ├── packera_lm3_shard_scanner.py             # LM3 shard scanner mining truncated lower-lobe and petiole crops for visual QA (<350 lines)
@@ -624,7 +627,7 @@ Plantmatics/
     │   ├── taxon_complex_discovery_utils.R          # Step 07 POSIX-clean LOO phenology kappa and 3- or 4-stream Leiden/Ward.D2 species-complex delimitation (<480 lines)
     │   ├── step07_lineage_diagnosability.R          # Stage 06 focal lineage diagnosability orchestrator (<300 lines) for OOF CDA paired with pairwise gap tests and PNG plate
     │   └── step07_diagnosability_key_utils.R        # Stage 06 center_stage06_photometry_by_institution(), feature exclusion, pairwise gap tests & dichotomous key builder (<470 lines)
-    └── tests/                                       # Automated QA suite (85 <500-line test_*.py modules covering 422 tests including test_step02_petiole_contracts.py, test_packera_lm3_annotation_pipeline.py, and test_pub_figure_audit_suite.py; universal <500-line and pure POSIX R hygiene via _hygiene_specs.py plus _r_session.py/_r_session_preload.py and run_audit.py)
+    └── tests/                                       # Automated QA suite (85 <500-line test_*.py modules covering 423 tests including test_step02_petiole_contracts.py, test_packera_lm3_annotation_pipeline.py, test_parallel_thread_scaling.py, and test_pub_figure_audit_suite.py; universal <500-line and pure POSIX R hygiene via _hygiene_specs.py plus _r_session.py/_r_session_preload.py and run_audit.py)
 ```
 
 ## Verification, Reproducibility, and Troubleshooting

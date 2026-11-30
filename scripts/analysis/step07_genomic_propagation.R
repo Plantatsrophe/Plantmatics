@@ -24,10 +24,8 @@ propagate_exsiccatae_isoduplicates <- function(df, ga_df = NULL) {
       m_idx <- match(trimws(as.character(df$catalogNumber)), ga_sub_c); fill_idx <- which(!nzchar(tier) & !is.na(m_idx))
       if (length(fill_idx) > 0L) for (col in intersect(c("geno_predicted_taxon", "geno_posterior_prob", "geno_quality_pass", "is_geno_admixed", "genetic_sample_id"), names(ga_sub))) if (!(col %in% names(df))) df[[col]] <- rep(NA, n)
       for (r in fill_idx) {
-        g <- m_idx[r]; tier[r] <- ga_sub_t[g]; qc[r] <- TRUE
-        adm[r] <- .pick_bool_prop(ga_sub[g, , drop = FALSE], "is_geno_admixed", FALSE)[1L]
-        pred[r] <- trimws(.pick_chr_prop(ga_sub[g, , drop = FALSE], "geno_predicted_taxon", "")[1L])
-        prob[r] <- .pick_num_prop(ga_sub[g, , drop = FALSE], c("geno_posterior_prob", "posterior_prob"))[1L]
+        g <- m_idx[r]; tier[r] <- ga_sub_t[g]; qc[r] <- TRUE; adm[r] <- .pick_bool_prop(ga_sub[g, , drop = FALSE], "is_geno_admixed", FALSE)[1L]
+        pred[r] <- trimws(.pick_chr_prop(ga_sub[g, , drop = FALSE], "geno_predicted_taxon", "")[1L]); prob[r] <- .pick_num_prop(ga_sub[g, , drop = FALSE], c("geno_posterior_prob", "posterior_prob"))[1L]
         for (col in setdiff(intersect(names(ga_sub), names(df)), "catalogNumber")) if (is.na(df[[col]][r]) || (is.character(df[[col]][r]) && !nzchar(trimws(df[[col]][r])))) df[[col]][r] <- ga_sub[[col]][g]
       }
     }
@@ -37,19 +35,15 @@ propagate_exsiccatae_isoduplicates <- function(df, ga_df = NULL) {
   recn <- .norm_record_number(.pick_chr_prop(df, "recordNumber", "")); evdt <- tolower(substr(trimws(.pick_chr_prop(df, "eventDate", "")), 1L, 10L))
   gkey <- ifelse(nzchar(ex_k), ex_k, ifelse(nzchar(sur) & nzchar(recn), paste(sur, recn, evdt, sep = "|"), ""))
   nonempty_k <- gkey[nzchar(gkey)]; if (length(nonempty_k) < 2L) return(df)
-  ktab <- table(nonempty_k); is_donor <- (tier %in% g1_tiers) & qc & !adm & nzchar(pred) & (pred != "Unknown") & nzchar(gkey)
-  if (!any(is_donor)) return(df)
-
+  ktab <- table(nonempty_k); is_donor <- (tier %in% g1_tiers) & qc & !adm & nzchar(pred) & (pred != "Unknown") & nzchar(gkey); if (!any(is_donor)) return(df)
   is_type <- .is_type_prop(df); cat_vec <- if ("catalogNumber" %in% names(df)) as.character(df$catalogNumber) else as.character(seq_len(n))
   n_pl <- if ("n_plant_individuals" %in% names(df)) suppressWarnings(as.integer(df$n_plant_individuals)) else rep(1L, n)
-  is_multi <- (as.integer(table(cat_vec)[cat_vec]) > 1L) | (!is.na(n_pl) & n_pl > 1L); is_mo <- .pick_bool_prop(df, c("morphometric_outlier_flag", "is_morph_outlier"), FALSE)
-  pool <- .compute_morph_pool_prop(df)
+  is_multi <- (as.integer(table(cat_vec)[cat_vec]) > 1L) | (!is.na(n_pl) & n_pl > 1L); is_mo <- .pick_bool_prop(df, c("morphometric_outlier_flag", "is_morph_outlier"), FALSE); pool <- .compute_morph_pool_prop(df)
   copy_cols <- intersect(c("genetic_sample_id", "geno_predicted_taxon", "geno_posterior_prob", "geno_margin", "q_max", "q_admixture_json", "genetic_cluster", "is_geno_admixed",
     "is_putative_novel_or_hybrid_query", "geno_quality_pass", "geno_parent_1", "geno_parent_2", "nearest_tree_sister_taxon", "patristic_dist_to_dubia", "replicate_pair_concordance",
     "hdplot_retained_loci", "inferred_cytotype", "nquire_delta_logl", "plastid_clade", "its_ribotype", "cytonuclear_discordant", "hybrid_index_h", "interspecific_ancestry_q12",
     "hybrid_generation_class", "coancestry_cluster", "f_branch_max", "f_branch_donor_taxon", "snaq_gamma_minor", "coalescent_gdi", "bpp_introgression_bf", "mmrr_beta_ibd",
     "mmrr_beta_ibe", "mmrr_p_ibe", "public_backbone_clade", "public_phytop_ils_index", "public_phytop_ih_index", "public_plastome_match", "public_its_match", "waxy_lineage_match"), names(df))
-
   for (k in unique(gkey[is_donor])) {
     if (is.na(ktab[k]) || ktab[k] < 2L) next
     d_idx <- which(is_donor & gkey == k); if (length(unique(pred[d_idx])) != 1L) next
@@ -57,14 +51,11 @@ propagate_exsiccatae_isoduplicates <- function(df, ga_df = NULL) {
     for (j in setdiff(which(gkey == k), d_idx)) {
       if ((tier[j] %in% g1_tiers) || is_type[j] || (is_multi[j] && is_mo[j])) next
       if (!is.null(pool) && length(pool$pc_cols) >= 2L && pool$is_basal[d] && pool$is_basal[j]) {
-        d2_res <- .subspace_mahal_d2_prop(pool$X[j, ], pool$X[d, ], pool)
-        if (is.finite(d2_res$d2) && d2_res$df >= 2L && d2_res$d2 > stats::qchisq(0.99, df = d2_res$df)) next
+        d2_res <- .subspace_mahal_d2_prop(pool$X[j, ], pool$X[d, ], pool); if (is.finite(d2_res$d2) && d2_res$df >= 2L && d2_res$d2 > stats::qchisq(0.99, df = d2_res$df)) next
       }
       for (col in copy_cols) df[[col]][j] <- df[[col]][d]
       if (!("geno_linkage_tier" %in% names(df))) df$geno_linkage_tier <- rep(NA_character_, n)
-      df$geno_linkage_tier[j] <- "G1_Exsiccatae_Isoduplicate"
-      if ("linkage_tier" %in% names(df)) df$linkage_tier[j] <- "G1_Exsiccatae_Isoduplicate"
-      df$genomic_propagation_tier[j] <- "G1_Exsiccatae_Isoduplicate"
+      df$geno_linkage_tier[j] <- "G1_Exsiccatae_Isoduplicate"; if ("linkage_tier" %in% names(df)) df$linkage_tier[j] <- "G1_Exsiccatae_Isoduplicate"; df$genomic_propagation_tier[j] <- "G1_Exsiccatae_Isoduplicate"
     }
   }
   df
@@ -314,29 +305,51 @@ propagate_cluster_gdi_governance <- function(df, gdi_df = NULL, morph_X = NULL, 
   cal_tx <- trimws(.pick_chr_prop(df, "tier0_calibrated_taxon", "")); abst <- df$tier0_abstention_flag
   is_cent_raw <- .pick_bool_prop(df, "is_centroid_or_inst_coord", FALSE)
   pure_ev <- t0$evict_from_given_anchor & !t0$is_tier0_dna_anchor; typed_ll <- which(!is.na(rec_ploidy) & !is_cent_raw & is.finite(lat) & is.finite(lon))
+  mcl_conflict_v <- logical(n); mcl_gdi_v <- rep(NA_real_, n); nz_m <- which(nzchar(mcl_col))
+  if (length(nz_m) > 0L) {
+    mcl_groups <- split(nz_m, mcl_col[nz_m])
+    eval_sub_gdi <- function(inf_sub) {
+      if (length(inf_sub) == 0L) return(list(conf = FALSE, gdi = NA_real_, pl = NA_integer_))
+      pls <- unique(rec_ploidy[inf_sub[!is.na(rec_ploidy[inf_sub])]]); if (length(pls) > 1L) return(list(conf = TRUE, gdi = NA_real_, pl = NA_integer_))
+      cpl <- if (length(pls) == 1L) pls[1L] else NA_integer_; ai <- inf_sub[src_ok[inf_sub]]; gv <- NA_real_
+      if (length(ai) >= 2L) { tb <- sort(table(pred[ai]), decreasing = TRUE); if (length(tb) > 0L && (as.numeric(tb[1L]) / length(ai)) >= 0.75) gv <- stats::median(g_col[ai[pred[ai] == names(tb)[1L]]]) }
+      list(conf = FALSE, gdi = gv, pl = cpl)
+    }
+    for (m_rows in mcl_groups) {
+      inf_r <- m_rows[!is.na(rec_ploidy[m_rows]) | src_ok[m_rows]]; if (length(inf_r) == 0L) next
+      has_c <- is.finite(lat[m_rows]) & is.finite(lon[m_rows]) & !is_cent_raw[m_rows]; ok_c <- m_rows[has_c]; no_c <- m_rows[!has_c]
+      if (length(no_c) > 0L) { r0 <- eval_sub_gdi(inf_r); mcl_conflict_v[no_c] <- r0$conf | (!is.na(r0$pl) & !is.na(rec_ploidy[no_c]) & rec_ploidy[no_c] != r0$pl); if (!r0$conf) mcl_gdi_v[no_c] <- r0$gdi }
+      if (length(ok_c) > 0L) {
+        inf_ll <- inf_r[is.finite(lat[inf_r]) & is.finite(lon[inf_r]) & !is_cent_raw[inf_r]]; inf_noll <- setdiff(inf_r, inf_ll)
+        if (length(inf_ll) == 0L) { r1 <- eval_sub_gdi(inf_noll); mcl_conflict_v[ok_c] <- r1$conf | (!is.na(r1$pl) & !is.na(rec_ploidy[ok_c]) & rec_ploidy[ok_c] != r1$pl); if (!r1$conf) mcl_gdi_v[ok_c] <- r1$gdi }
+        else {
+          rr <- pi / 180.0; am <- sin(outer(lat[ok_c], lat[inf_ll], "-") * (rr * 0.5))^2 + outer(cos(lat[ok_c] * rr), cos(lat[inf_ll] * rr), "*") * sin(outer(lon[ok_c], lon[inf_ll], "-") * (rr * 0.5))^2
+          near_m <- matrix((2.0 * 6371.0088 * asin(pmin(sqrt(pmax(am, 0.0)), 1.0))) <= 250.0, nrow = length(ok_c), ncol = length(inf_ll))
+          for (ri in seq_along(ok_c)) {
+            qi <- ok_c[ri]; rk <- eval_sub_gdi(c(inf_noll, inf_ll[near_m[ri, ]]))
+            mcl_conflict_v[qi] <- rk$conf || (!is.na(rk$pl) && !is.na(rec_ploidy[qi]) && rec_ploidy[qi] != rk$pl); if (!rk$conf) mcl_gdi_v[qi] <- rk$gdi
+          }
+        }
+      }
+    }
+  }
   for (i in seq_len(n)) {
-    if (adm[i] || pure_ev[i] || (!is.na(abst[i]) && abst[i] == 1L)) next
-    if (nzchar(cl_col[i]) && isTRUE(cl_conflict[[cl_col[i]]])) next
-    if (nzchar(gcl_col[i]) && isTRUE(gcl_conflict[[gcl_col[i]]])) next
-    if (nzchar(cl_col[i]) && !is.na(rec_ploidy[i]) && !is.null(cl_anchor_pl[[cl_col[i]]]) && rec_ploidy[i] != cl_anchor_pl[[cl_col[i]]]) next
-    if (nzchar(gcl_col[i]) && !is.na(rec_ploidy[i]) && !is.null(gcl_anchor_pl[[gcl_col[i]]]) && rec_ploidy[i] != gcl_anchor_pl[[gcl_col[i]]]) next
+    if (adm[i] || pure_ev[i] || (!is.na(abst[i]) && abst[i] == 1L) || mcl_conflict_v[i]) next
+    if ((nzchar(cl_col[i]) && isTRUE(cl_conflict[[cl_col[i]]])) || (nzchar(gcl_col[i]) && isTRUE(gcl_conflict[[gcl_col[i]]]))) next
+    if ((nzchar(cl_col[i]) && !is.na(rec_ploidy[i]) && !is.null(cl_anchor_pl[[cl_col[i]]]) && rec_ploidy[i] != cl_anchor_pl[[cl_col[i]]]) ||
+        (nzchar(gcl_col[i]) && !is.na(rec_ploidy[i]) && !is.null(gcl_anchor_pl[[gcl_col[i]]]) && rec_ploidy[i] != gcl_anchor_pl[[gcl_col[i]]])) next
     if (!is_cent_raw[i] && is.finite(lat[i]) && is.finite(lon[i]) && length(typed_ll) > 0L) {
-      deme_pls <- unique(rec_ploidy[typed_ll[.haversine_km_vec(lat[i], lon[i], lat[typed_ll], lon[typed_ll]) <= 2.0]])
+      tl_near <- typed_ll[abs(lat[typed_ll] - lat[i]) <= 0.025]
+      deme_pls <- if (length(tl_near) > 0L) unique(rec_ploidy[tl_near[.haversine_km_vec(lat[i], lon[i], lat[tl_near], lon[tl_near]) <= 2.0]]) else integer(0)
       if (length(deme_pls) > 1L || (length(deme_pls) == 1L && !is.na(rec_ploidy[i]) && rec_ploidy[i] != deme_pls[1L])) next
     }
-    mcl_res <- .eval_mcl_cluster_gdi_prop(i, mcl_col[i], mcl_col, src_ok, g_col, pred, rec_ploidy, lat, lon, is_cent = is_cent_raw); if (mcl_res$conflict) next
-    gcl_ok <- nzchar(gcl_col[i]) && !is.null(gcl_med[[gcl_col[i]]])
-    cl_ok <- nzchar(cl_col[i]) && !is.null(cl_med[[cl_col[i]]])
-    gval <- if (gcl_ok) gcl_med[[gcl_col[i]]] else if (cl_ok) cl_med[[cl_col[i]]] else if (is.finite(mcl_res$gdi)) mcl_res$gdi else {
-      cand <- ""
-      if ((df$genomic_propagation_tier[i] %in% c("G1_Exsiccatae_Isoduplicate", "G2_Conditional_Deme_Hull") || tier[i] %in% g12_tiers) && nzchar(pred[i]) && pred[i] != "Unknown") {
-        cand <- pred[i]
-      } else if (!is.na(abst[i]) && abst[i] == 0L && nzchar(cal_tx[i]) && cal_tx[i] != "Sensu_Lato_DNA_Required") {
-        cand <- cal_tx[i]
-      } else if (nzchar(sp[i]) && !is.null(tx_med[[sp[i]]]) && is_basal[i] && !is.null(morph_X) && !is.null(mu_taxon[[sp[i]]])) {
-        d2_res <- .subspace_mahal_d2_prop(morph_X[i, ], mu_taxon[[sp[i]]], morph_X, S_inv_full = morph_S_inv, is_basal = is_basal)
-        if (is.finite(d2_res$d2) && d2_res$df >= 2L && d2_res$d2 <= stats::qchisq(0.95, df = d2_res$df)) cand <- sp[i]
-      }
+    gval <- if (nzchar(gcl_col[i]) && !is.null(gcl_med[[gcl_col[i]]])) gcl_med[[gcl_col[i]]] else if (nzchar(cl_col[i]) && !is.null(cl_med[[cl_col[i]]])) cl_med[[cl_col[i]]] else if (is.finite(mcl_gdi_v[i])) mcl_gdi_v[i] else {
+      cand <- if ((df$genomic_propagation_tier[i] %in% c("G1_Exsiccatae_Isoduplicate", "G2_Conditional_Deme_Hull") || tier[i] %in% g12_tiers) && nzchar(pred[i]) && pred[i] != "Unknown") pred[i]
+        else if (!is.na(abst[i]) && abst[i] == 0L && nzchar(cal_tx[i]) && cal_tx[i] != "Sensu_Lato_DNA_Required") cal_tx[i]
+        else if (nzchar(sp[i]) && !is.null(tx_med[[sp[i]]]) && is_basal[i] && !is.null(morph_X) && !is.null(mu_taxon[[sp[i]]])) {
+          d2_res <- .subspace_mahal_d2_prop(morph_X[i, ], mu_taxon[[sp[i]]], morph_X, S_inv_full = morph_S_inv, is_basal = is_basal)
+          if (is.finite(d2_res$d2) && d2_res$df >= 2L && d2_res$d2 <= stats::qchisq(0.95, df = d2_res$df)) sp[i] else ""
+        } else ""
       if (nzchar(cand) && !is.null(tx_med[[cand]]) && !isTRUE(tx_het[[cand]])) { t_pls <- tx_anchor_pls[[cand]]; if (!is.na(rec_ploidy[i]) && length(t_pls) == 1L && rec_ploidy[i] != t_pls[1L]) NA_real_ else tx_med[[cand]] } else NA_real_
     }
     if (is.finite(gval)) {
@@ -354,15 +367,10 @@ run_step07_genomic_propagation <- function(df, opts = list()) {
   gdi_df <- .resolve_prop_csv(df, opts, "genomic_gdi_delimitation", c("genomic_gdi_delimitation", "gdi_df"), "coalescent_gdi_delimitation.csv")
   df_act <- if (nrow(df) > 0L) any(.pick_bool_prop(df, "geno_quality_pass", FALSE) & (.pick_chr_prop(df, c("geno_linkage_tier", "linkage_tier"), "") %in% c("G1_Direct_Voucher", "G2_Population_Voucher_Proxy", "G1_Exsiccatae_Isoduplicate", "G2_Conditional_Deme_Hull"))) else FALSE
   ga_act <- (!is.null(ga_df) && is.data.frame(ga_df) && nrow(ga_df) > 0L) && any(.pick_bool_prop(ga_df, c("geno_quality_pass", "qc_pass"), FALSE) & (.pick_chr_prop(ga_df, c("geno_linkage_tier", "linkage_tier"), "") %in% c("G1_Direct_Voucher", "G2_Population_Voucher_Proxy", "G3_Georeferenced_Unvouchered", "G1_Exsiccatae_Isoduplicate", "G2_Conditional_Deme_Hull")))
-  if (nrow(df) == 0L || (!df_act && !ga_act)) {
-    attr(df, "genomic_propagation_summary") <- list(active = FALSE, n_g1_exsiccatae = 0L, n_g2_deme_hull = 0L, n_tier0_anchors = 0L, n_tier0_evicted = 0L, n_tier0_calibrated = 0L, n_tier0_abstained = 0L, n_cluster_gdi = 0L, lopo_cv_kappa = NA_real_, table = data.frame())
-    return(df)
-  }
-
+  if (nrow(df) == 0L || (!df_act && !ga_act)) { attr(df, "genomic_propagation_summary") <- list(active = FALSE, n_g1_exsiccatae = 0L, n_g2_deme_hull = 0L, n_tier0_anchors = 0L, n_tier0_evicted = 0L, n_tier0_calibrated = 0L, n_tier0_abstained = 0L, n_cluster_gdi = 0L, lopo_cv_kappa = NA_real_, table = data.frame()); return(df) }
   df <- .init_propagation_cols(df, reset = TRUE); df <- propagate_exsiccatae_isoduplicates(df, ga_df = ga_df)
   pool <- .compute_morph_pool_prop(df); df <- propagate_conditional_deme_priors(df, ga_df = ga_df, morph_X = pool$X, morph_S_inv = pool$S_inv)
-  t0 <- resolve_tier0_anchor_overrides(df); df <- fit_tier0_calibrated_projection(df, opts = opts)
-  df <- propagate_cluster_gdi_governance(df, gdi_df = gdi_df, morph_X = pool$X, morph_S_inv = pool$S_inv)
+  t0 <- resolve_tier0_anchor_overrides(df); df <- fit_tier0_calibrated_projection(df, opts = opts); df <- propagate_cluster_gdi_governance(df, gdi_df = gdi_df, morph_X = pool$X, morph_S_inv = pool$S_inv)
 
   proj_sum <- attr(df, "tier0_projection_summary"); sp <- trimws(.pick_chr_prop(df, "species_standardized", "Unknown")); sp[!nzchar(sp)] <- "Unknown"
   tx_levels <- sort(unique(c(sp, t0$rectified_taxon[nzchar(t0$rectified_taxon)]))); cnt_tx <- function(m) vapply(tx_levels, function(x) sum(m(x), na.rm = TRUE), integer(1L))

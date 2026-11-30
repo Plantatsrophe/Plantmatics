@@ -25,6 +25,9 @@ if (!exists("fast_euclidean_permanova_trace", mode = "function")) {
     if (!is.na(.dl_p) && nzchar(.dl_p) && file.exists(.dl_p)) { source(.dl_p, local = .load_env); break }
   }
 }
+if (!exists("packera_mclapply", mode = "function")) {
+  for (.db_p in unique(c("scripts/core/db_utils.R", file.path(.pub_self_dir, "..", "core", "db_utils.R")))) if (file.exists(.db_p)) { source(.db_p, local = .load_env); break }
+}
 
 compute_spatial_balance_weights <- function(df, bandwidth_km = 25.0, regional_bandwidth_km = 75.0, active_mask = NULL, recompute = FALSE) {
   if (is.null(df) || nrow(df) == 0L) return(numeric(0))
@@ -71,41 +74,39 @@ compute_spatial_balance_weights <- function(df, bandwidth_km = 25.0, regional_ba
   eval_cohort_kernel <- function(cohort_idx) {
     w_c <- rep(1.0, length(cohort_idx))
     if (length(cohort_idx) == 0L) return(w_c)
-    tx_c <- taxa[cohort_idx]
-    for (sp in unique(tx_c)) {
-      pos_sp <- which(tx_c == sp)
-      rows_sp <- cohort_idx[pos_sp]
-      geo_pos <- pos_sp[ok_geo[rows_sp]]
-      if (length(geo_pos) < 2L) next
+    tx_c <- taxa[cohort_idx]; u_sp <- unique(tx_c)
+    eval_sp_k <- function(sp) {
+      pos_sp <- which(tx_c == sp); geo_pos <- pos_sp[ok_geo[cohort_idx[pos_sp]]]
+      if (length(geo_pos) < 2L) return(NULL)
       geo_rows <- cohort_idx[geo_pos]
-      rlat <- (lats[geo_rows] * (pi / 180.0)) + 0.0
-      rlon <- (lons[geo_rows] * (pi / 180.0)) + 0.0
-      coord_key <- paste(rlat, rlon, sep = "_")
-      u_keys <- unique(coord_key)
-      inv_idx <- match(coord_key, u_keys)
-      first_idx <- match(u_keys, coord_key)
+      rlat <- (lats[geo_rows] * (pi / 180.0)) + 0.0; rlon <- (lons[geo_rows] * (pi / 180.0)) + 0.0
+      coord_key <- paste(rlat, rlon, sep = "_"); u_keys <- unique(coord_key)
+      inv_idx <- match(coord_key, u_keys); first_idx <- match(u_keys, coord_key)
       counts_u <- as.numeric(tabulate(inv_idx, nbins = length(u_keys)))
-      u_rlat <- rlat[first_idx]
-      u_rlon <- rlon[first_idx]
-      n_u <- length(u_keys)
-      dlat <- outer(u_rlat, u_rlat, "-")
-      dlon <- outer(u_rlon, u_rlon, "-")
-      a_mat <- sin(dlat / 2.0)^2 + (cos(u_rlat) %o% cos(u_rlat)) * (sin(dlon / 2.0)^2)
-      dist_km <- 2.0 * 6371.0088 * asin(pmin(1.0, pmax(0.0, sqrt(pmax(0.0, a_mat)))))
-      kern_fine <- exp(-(dist_km^2) / (2.0 * (bandwidth_km^2)))
-      kern_reg <- exp(-(dist_km^2) / (2.0 * (regional_bandwidth_km^2)))
-      kern_u <- matrix(kern_fine + 0.35 * kern_reg, nrow = n_u, ncol = n_u)
-      diag(kern_u) <- 1.35
-      # Exact identity to 1.0 + sum_{j != i} (kern_fine[i,j] + 0.35*kern_reg[i,j]):
-      d_local <- (as.numeric(kern_u %*% counts_u) - 0.35)[inv_idx]
-      w_raw <- 1.0 / sqrt(pmax(d_local, 1e-8))
-      w_sp <- pmin(3.0, pmax(0.20, w_raw))
-      for (iter in 1:3) {
-        m_cur <- mean(w_sp, na.rm = TRUE)
-        if (is.finite(m_cur) && m_cur > 0) w_sp <- pmin(3.0, pmax(0.20, w_sp / m_cur))
+      u_rlat <- rlat[first_idx]; u_rlon <- rlon[first_idx]; cos_u <- cos(u_rlat); n_u <- length(u_keys)
+      if (n_u <= 2000L) {
+        a_mat <- sin(outer(u_rlat, u_rlat, "-") / 2.0)^2 + (cos_u %o% cos_u) * (sin(outer(u_rlon, u_rlon, "-") / 2.0)^2)
+        dist_km <- matrix(2.0 * 6371.0088 * asin(pmin(sqrt(pmax(a_mat, 0.0)), 1.0)), nrow = n_u, ncol = n_u)
+        kern_u <- matrix(exp(-(dist_km^2) / (2.0 * (bandwidth_km^2))) + 0.35 * exp(-(dist_km^2) / (2.0 * (regional_bandwidth_km^2))), nrow = n_u, ncol = n_u)
+        diag(kern_u) <- 1.35; d_u <- as.numeric(kern_u %*% counts_u)
+      } else {
+        d_u <- numeric(n_u)
+        for (b0 in seq.int(1L, n_u, by = 1000L)) {
+          bi <- b0:min(n_u, b0 + 999L)
+          a_b <- sin(outer(u_rlat[bi], u_rlat, "-") / 2.0)^2 + (cos_u[bi] %o% cos_u) * (sin(outer(u_rlon[bi], u_rlon, "-") / 2.0)^2)
+          dk_b <- matrix(2.0 * 6371.0088 * asin(pmin(sqrt(pmax(a_b, 0.0)), 1.0)), nrow = length(bi), ncol = n_u)
+          kb <- exp(-(dk_b^2) / (2.0 * (bandwidth_km^2))) + 0.35 * exp(-(dk_b^2) / (2.0 * (regional_bandwidth_km^2)))
+          kb[cbind(seq_along(bi), bi)] <- 1.35; d_u[bi] <- as.numeric(kb %*% counts_u)
+        }
       }
-      w_c[geo_pos] <- round(w_sp, 6)
+      d_local <- (d_u - 0.35)[inv_idx]
+      w_sp <- pmin(3.0, pmax(0.20, 1.0 / sqrt(pmax(d_local, 1e-8))))
+      for (iter in 1:3) { m_cur <- mean(w_sp, na.rm = TRUE); if (is.finite(m_cur) && m_cur > 0) w_sp <- pmin(3.0, pmax(0.20, w_sp / m_cur)) }
+      list(pos = geo_pos, w = round(w_sp, 6))
     }
+    n_wk <- if (length(cohort_idx) >= 200L && length(u_sp) >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(u_sp)) else 1L
+    sp_res <- if (n_wk > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(u_sp, eval_sp_k, mc.cores = n_wk) else lapply(u_sp, eval_sp_k)
+    for (rk in sp_res) if (!is.null(rk)) w_c[rk$pos] <- rk$w
     w_c
   }
 
@@ -380,26 +381,24 @@ generate_step04_pub_figures <- function(
   fdir <- resolve_active_figures_dir(figures_dir, reference_path)
   canon_04b <- file.path(fdir, "fig04b_gmm_cda_morphometrics.png")
   ref_png <- if (!is.null(reference_path) && length(reference_path) == 1L && !is.na(reference_path) && nzchar(reference_path)) normalize_png_path(reference_path) else ""
-  render_step04_gmm_cda_png(
-    audit_df = audit_df,
-    cda_res = cda_res,
-    gmm_res = gmm_res,
+  fn_04b <- function() render_step04_gmm_cda_png(
+    audit_df = audit_df, cda_res = cda_res, gmm_res = gmm_res,
     output_path = if (nzchar(ref_png)) ref_png else canon_04b,
-    feature_cols = if (!is.null(cda_res)) cda_res$selected_features else NULL,
-    manova_res = manova_res
+    feature_cols = if (!is.null(cda_res)) cda_res$selected_features else NULL, manova_res = manova_res
   )
   if (exists("render_fig04c_supervised_ecoregion_cda", mode = "function")) {
-    render_fig04c_supervised_ecoregion_cda(
-      audit_df = audit_df,
-      eco_cda_res = eco_cda_res,
-      gmm_res = gmm_res,
-      figures_dir = fdir,
-      output_plot_path = reference_path,
-      manova_res = manova_res,
-      batch_csv = batch_csv,
+    fn_04c <- function() render_fig04c_supervised_ecoregion_cda(
+      audit_df = audit_df, eco_cda_res = eco_cda_res, gmm_res = gmm_res,
+      figures_dir = fdir, output_plot_path = reference_path,
+      manova_res = manova_res, batch_csv = batch_csv,
       ecoregion_plot_path = ecoregion_plot_path
     )
-  }
+    if (exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function") && resolve_packera_workers(2L, 2L) >= 2L) {
+      packera_mclapply(list(fn_04b, fn_04c), function(fn) fn(), mc.cores = 2L)
+    } else {
+      fn_04b(); fn_04c()
+    }
+  } else fn_04b()
   invisible(TRUE)
 }
 

@@ -245,36 +245,46 @@ def _evaluate_hdplot_loci(
     else:
         eval_ref, eval_rd, eval_ad = sub_ref, ref_d_ref, alt_d_ref
     has_ref_depths = eval_rd.size > 0 and eval_ad.size > 0
+    if n_loci == 0:
+        return keep_mask, pd.DataFrame(diag_rows)
 
+    fin_mask_p = np.isfinite(sub_pass)
+    n_fin_p_l = np.sum(fin_mask_p, axis=0).tolist()
+    p64 = np.where(fin_mask_p, sub_pass.astype(np.float64), np.nan)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        std_p_arr = np.nanstd(p64, axis=0)
+    std_p_l = np.where(np.isfinite(std_p_arr), std_p_arr, 0.0).tolist()
+
+    fin_mask_r = np.isfinite(eval_ref)
+    n_called_l = np.sum(fin_mask_r, axis=0).tolist()
+    with np.errstate(invalid="ignore"):
+        het_mask_r = fin_mask_r & (eval_ref > 0.05) & (eval_ref < 0.95)
+    n_hets_arr = np.sum(het_mask_r, axis=0)
+    n_hets_l = n_hets_arr.tolist()
+    h_obs_l = np.where(np.sum(fin_mask_r, axis=0) > 0, n_hets_arr / np.maximum(1, np.sum(fin_mask_r, axis=0)).astype(np.float64), 0.0).tolist()
+
+    if has_ref_depths:
+        ok_d = het_mask_r & np.isfinite(eval_rd) & np.isfinite(eval_ad)
+        na_arr = np.sum(np.where(ok_d, eval_rd.astype(np.float64), 0.0), axis=0)
+        nb_arr = np.sum(np.where(ok_d, eval_ad.astype(np.float64), 0.0), axis=0)
+        ntot_arr = na_arr + nb_arr
+        d_arr = np.where(ntot_arr >= 10.0, (na_arr - 0.5 * ntot_arr) / np.sqrt(np.maximum(1.0, 0.25 * ntot_arr)), 0.0)
+        na_l, nb_l, d_l = na_arr.tolist(), nb_arr.tolist(), d_arr.tolist()
+    else:
+        na_l = nb_l = d_l = [0.0] * n_loci
+
+    f_h_max, f_d_max = float(h_max), float(d_max)
     for j in range(n_loci):
-        col_p, col_r = sub_pass[:, j], eval_ref[:, j]
-        fin_p, fin_mask_r = col_p[np.isfinite(col_p)], np.isfinite(col_r)
-        n_called_r = int(np.sum(fin_mask_r))
-        het_mask_r = fin_mask_r & (col_r > 0.05) & (col_r < 0.95)
-        n_hets_r = int(np.sum(het_mask_r))
-        h_obs = float(n_hets_r / float(n_called_r)) if n_called_r > 0 else 0.0
-        na_sum = nb_sum = d_stat = 0.0
-        if has_ref_depths and n_hets_r > 0:
-            rr, aa = eval_rd[het_mask_r, j], eval_ad[het_mask_r, j]
-            if np.any(ok_d := np.isfinite(rr) & np.isfinite(aa)):
-                na_sum, nb_sum = float(np.sum(rr[ok_d])), float(np.sum(aa[ok_d]))
-                if (n_tot := na_sum + nb_sum) >= 10.0:
-                    d_stat = float((na_sum - 0.5 * n_tot) / np.sqrt(0.25 * n_tot))
+        n_called_r, n_hets_r, h_obs = int(n_called_l[j]), int(n_hets_l[j]), float(h_obs_l[j])
+        na_sum, nb_sum, d_stat = float(na_l[j]), float(nb_l[j]), float(d_l[j])
         matched_pl, is_sc, p_wt = _lookup_paraloss1272_locus(locus_ids[j], cat)
-        if matched_pl and (is_sc == 1 or p_wt >= 1.25):
-            pl_status = "single_copy"
-        elif matched_pl and p_wt <= 0.75:
-            pl_status = "multi_copy"
-        elif matched_pl:
-            pl_status = "neutral"
-        else:
-            pl_status = "unannotated"
-        eff_h_max = max(float(h_max), 0.65) if (not use_diploid_subset and matched_pl and is_sc == 1) else float(h_max)
+        pl_status = ("single_copy" if (is_sc == 1 or p_wt >= 1.25) else ("multi_copy" if p_wt <= 0.75 else "neutral")) if matched_pl else "unannotated"
+        eff_h_max = max(f_h_max, 0.65) if (not use_diploid_subset and matched_pl and is_sc == 1) else f_h_max
         reason = "PASS"
-        if fin_p.size < 2: keep_mask[j] = False; reason = "monomorphic_or_sparse"
+        if n_fin_p_l[j] < 2: keep_mask[j] = False; reason = "monomorphic_or_sparse"
         elif n_called_r >= 4 and h_obs > eff_h_max: keep_mask[j] = False; reason = f"HDplot_H>{eff_h_max:.2f}"
-        elif (na_sum + nb_sum) >= 10.0 and abs(d_stat) > float(d_max): keep_mask[j] = False; reason = f"HDplot_|D|>{d_max:.1f}"
-        elif float(np.std(fin_p)) <= 1e-8: keep_mask[j] = False; reason = "monomorphic_or_sparse"
+        elif (na_sum + nb_sum) >= 10.0 and abs(d_stat) > f_d_max: keep_mask[j] = False; reason = f"HDplot_|D|>{f_d_max:.1f}"
+        elif float(std_p_l[j]) <= 1e-8: keep_mask[j] = False; reason = "monomorphic_or_sparse"
         diag_rows.append({
             "locus_id": locus_ids[j], "n_called_ref": n_called_r, "n_hets_ref": n_hets_r,
             "H_obs": round(h_obs, 4) if n_called_r > 0 else np.nan,

@@ -48,18 +48,25 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     if (length(m_bin) > 0L && nzchar(m_bin[1L])) return(m_bin[1L])
     fb_one
   }
-  vapply(seq_len(n), function(i) parse_one(raw_v[i], fb[i]), character(1))
+  rf_key <- paste(raw_v, fb, sep = "\r")
+  u_pos <- which(!duplicated(rf_key))
+  u_res <- vapply(u_pos, function(i) parse_one(raw_v[i], fb[i]), character(1L))
+  u_res[match(rf_key, rf_key[u_pos])]
 }
 
 .extract_terminal_epithet_stem <- function(taxon_vec) {
-  vapply(as.character(taxon_vec), function(s) {
+  chr_v <- as.character(taxon_vec)
+  if (length(chr_v) == 0L) return(character(0))
+  u_v <- unique(chr_v)
+  u_st <- vapply(u_v, function(s) {
     if (is.na(s) || !nzchar(trimws(s))) return("")
     toks <- strsplit(tolower(trimws(s)), "[[:space:]]+")[[1L]]
     toks <- toks[!grepl("^(var\\.?|subsp\\.?|ssp\\.?|f\\.?|x|×)$", toks)]
     if (length(toks) < 2L) return(toks[length(toks)])
     ep <- gsub("[^a-z]", "", toks[length(toks)])
     sub("(us|a|um|is|e)$", "", ep)
-  }, character(1), USE.NAMES = FALSE)
+  }, character(1L), USE.NAMES = FALSE)
+  u_st[match(chr_v, u_v)]
 }
 
 # Check homotypic basionym identity honoring concept_synonymy_status, backbone_basionym_name, and replacement pairs.
@@ -76,11 +83,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   if (!is.null(df) && nrow(df) == n_b) {
     if ("backbone_basionym_name" %in% names(df)) {
       bb <- gsub("[[:space:]]+", " ", tolower(trimws(as.character(df$backbone_basionym_name))))
-      for (ii in seq_len(n_b)) {
-        if (!is.na(bb[ii]) && nzchar(bb[ii]) && nzchar(b_low[ii]) && (bb[ii] == b_low[ii] || startsWith(bb[ii], paste0(b_low[ii], " ")))) {
-          out[ii] <- TRUE
-        }
-      }
+      ok_bb <- !is.na(bb) & nzchar(bb) & nzchar(b_low) & ((bb == b_low) | startsWith(bb, paste0(b_low, " ")))
+      out[ok_bb] <- TRUE
     }
     if ("concept_synonymy_status" %in% names(df)) {
       cs <- trimws(as.character(df$concept_synonymy_status))

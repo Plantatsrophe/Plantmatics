@@ -203,15 +203,22 @@ run_step07_cytology_integration <- function(df, conn = NULL, cytology_dir = "dat
     r_bx[calc_bx] <- as.integer(r_2n[calc_bx] %/% r_pl[calc_bx])
     r_vok <- !grepl("^C[34]_", toupper(.pick_col_chr(rec_df, c("cytology_linkage_tier", "linkage_tier"), "")))
 
-    for (i in seq_len(n)) {
-      c_hits <- if (nzchar(d_cat[i])) which(r_vok & r_cat == d_cat[i]) else integer(0)
-      if (length(c_hits) == 0L && nzchar(d_gb[i])) c_hits <- which(r_vok & r_gb == d_gb[i])
+    vok_idx <- which(r_vok)
+    mk_cyto_env <- function(kv) {
+      e <- new.env(hash = TRUE, parent = emptyenv()); ok <- nzchar(kv[vok_idx])
+      if (any(ok)) list2env(split(vok_idx[ok], substr(kv[vok_idx[ok]], 1L, 250L)), envir = e)
+      e
+    }
+    cat_env <- mk_cyto_env(r_cat); gb_env <- mk_cyto_env(r_gb); ex_env <- mk_cyto_env(r_ex)
+    for (i in which(nzchar(d_cat) | nzchar(d_gb) | nzchar(d_ex))) {
+      c_hits <- if (nzchar(d_cat[i])) get0(substr(d_cat[i], 1L, 250L), envir = cat_env, inherits = FALSE, ifnotfound = integer(0)) else integer(0)
+      if (length(c_hits) == 0L && nzchar(d_gb[i])) c_hits <- get0(substr(d_gb[i], 1L, 250L), envir = gb_env, inherits = FALSE, ifnotfound = integer(0))
       if (length(c_hits) > 0L) {
         tier[i] <- "C1_Direct_Cytovoucher"; v_pl[i] <- .unanimous_or_na_int(r_pl[c_hits])
         v_2n[i] <- .unanimous_or_na_int(r_2n[c_hits]); row_bx[i] <- .unanimous_or_na_int(r_bx[c_hits])
         is_typed[i] <- !is.na(v_pl[i]) || !is.na(row_bx[i])
       } else if (nzchar(d_ex[i])) {
-        e_hits <- which(r_vok & r_ex == d_ex[i])
+        e_hits <- get0(substr(d_ex[i], 1L, 250L), envir = ex_env, inherits = FALSE, ifnotfound = integer(0))
         if (length(e_hits) > 0L) {
           pl_e <- .unanimous_or_na_int(r_pl[e_hits]); bx_e <- .unanimous_or_na_int(r_bx[e_hits])
           if (!is.na(pl_e) || !is.na(bx_e)) {
@@ -233,8 +240,11 @@ run_step07_cytology_integration <- function(df, conn = NULL, cytology_dir = "dat
     a_tier_all <- tolower(.pick_col_chr(df, c("authority_tier", "determiner_tier"), ""))
     is_type_col <- if ("is_type_specimen" %in% names(df)) .safe_bool_cyto(df$is_type_specimen) else rep(FALSE, n)
     is_nom_type <- is_type_col | grepl("(^|[^a-z])(holo|iso|lecto|neo|syn)type([^a-z]|$)", t_stat_all) | (a_tier_all == "tier_0_type")
+    hq_ex_idx <- which(hq_nq_mask & nzchar(d_ex))
+    nq_ex_env <- new.env(hash = TRUE, parent = emptyenv())
+    if (length(hq_ex_idx) > 0L) list2env(split(hq_ex_idx, substr(d_ex[hq_ex_idx], 1L, 250L)), envir = nq_ex_env)
     for (j in which(!is_typed & is.na(tier) & nzchar(d_ex) & !is_nom_type)) {
-      nq_ex_hits <- which(hq_nq_mask & d_ex == d_ex[j])
+      nq_ex_hits <- get0(substr(d_ex[j], 1L, 250L), envir = nq_ex_env, inherits = FALSE, ifnotfound = integer(0))
       if (length(nq_ex_hits) > 0L) {
         pl_nq_ex <- .unanimous_or_na_int(nq_pl[nq_ex_hits])
         if (!is.na(pl_nq_ex)) {
@@ -257,12 +267,15 @@ run_step07_cytology_integration <- function(df, conn = NULL, cytology_dir = "dat
     }
   }
 
-  all_taxa <- unique(d_sp[nzchar(d_sp) & d_sp != "Unknown"])
+  ok_dsp <- which(nzchar(d_sp) & d_sp != "Unknown")
+  d_sp_map <- if (length(ok_dsp) > 0L) split(ok_dsp, d_sp[ok_dsp]) else list()
+  r_sp_map <- if (length(r_sp) > 0L && any(nzchar(r_sp))) split(which(nzchar(r_sp)), r_sp[nzchar(r_sp)]) else list()
+  all_taxa <- names(d_sp_map)
   tx_cyt_str <- rep(NA_character_, n); tx_multi_vec <- rep(NA_integer_, n)
   for (sp in all_taxa) {
-    idx_sp <- which(d_sp == sp)
-    obs_pl <- unique(c(v_pl[idx_sp][is_typed[idx_sp] & !is.na(v_pl[idx_sp])], if (length(r_sp) > 0L) r_pl[r_sp == sp & !is.na(r_pl)] else integer(0)))
-    obs_bx <- unique(c(row_bx[idx_sp][is_typed[idx_sp] & !is.na(row_bx[idx_sp])], if (length(r_sp) > 0L) r_bx[r_sp == sp & !is.na(r_bx)] else integer(0)))
+    idx_sp <- d_sp_map[[sp]]; r_idx_sp <- r_sp_map[[sp]]
+    obs_pl <- unique(c(v_pl[idx_sp][is_typed[idx_sp] & !is.na(v_pl[idx_sp])], if (length(r_idx_sp) > 0L) r_pl[r_idx_sp[!is.na(r_pl[r_idx_sp])]] else integer(0)))
+    obs_bx <- unique(c(row_bx[idx_sp][is_typed[idx_sp] & !is.na(row_bx[idx_sp])], if (length(r_idx_sp) > 0L) r_bx[r_idx_sp[!is.na(r_bx[r_idx_sp])]] else integer(0)))
     rep_txt <- tax_rep_map[[sp]]; has_tax_entry <- !is.null(rep_txt)
     if (!has_tax_entry && length(obs_pl) == 0L && length(obs_bx) == 0L) next
     parsed_rep <- if (has_tax_entry && nzchar(rep_txt)) .parse_ploidy_int(unlist(strsplit(rep_txt, "[,;/ ]+"))) else integer(0)
@@ -278,7 +291,7 @@ run_step07_cytology_integration <- function(df, conn = NULL, cytology_dir = "dat
   if ("gmm_cluster" %in% names(df)) {
     cl_vec <- suppressWarnings(as.integer(.pick_col_raw(df, c("gmm_cluster"))))
     for (sp in all_taxa) {
-      sp_rows <- which(d_sp == sp & !is.na(cl_vec)); if (length(unique(cl_vec[sp_rows])) < 2L) next
+      sp_rows <- d_sp_map[[sp]]; sp_rows <- sp_rows[!is.na(cl_vec[sp_rows])]; if (length(unique(cl_vec[sp_rows])) < 2L) next
       prim_cl <- .resolve_primary_cluster(sp_rows, cl_vec, df); if (is.na(prim_cl)) next
       p_sum <- .summarize_cluster_anchors(sp_rows[cl_vec[sp_rows] == prim_cl], is_typed, v_pl, row_bx, d_ex, d_cat)
       if (p_sum$n_anchors < 1L || (length(p_sum$ploidies) == 0L && length(p_sum$base_xs) == 0L)) next

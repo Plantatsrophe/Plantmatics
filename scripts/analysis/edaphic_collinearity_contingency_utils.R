@@ -25,35 +25,59 @@ screen_edaphic_point_mass_columns <- function(X_mat, ref_mask = NULL, max_tie_fr
 }
 
 .pairwise_max_abs_cor <- function(X_num) {
-  cp <- abs(suppressWarnings(stats::cor(X_num, use = "pairwise.complete.obs", method = "pearson")))
-  cs <- abs(suppressWarnings(stats::cor(X_num, use = "pairwise.complete.obs", method = "spearman")))
+  X_m <- as.matrix(X_num); storage.mode(X_m) <- "double"; X_m[!is.finite(X_m)] <- NA_real_
+  use_m <- if (anyNA(X_m)) "pairwise.complete.obs" else "everything"
+  cp <- abs(suppressWarnings(stats::cor(X_m, use = use_m, method = "pearson")))
+  cs <- abs(suppressWarnings(stats::cor(X_m, use = use_m, method = "spearman")))
   cp[!is.finite(cp)] <- 0.0; cs[!is.finite(cs)] <- 0.0
   cm <- pmax(cp, cs); diag(cm) <- 0.0; cm
+}
+
+.eval_kw_anova_cols <- function(X_sub, g_int, ni, K, ff_sub) {
+  N <- length(g_int); P <- ncol(X_sub); df_b <- K - 1.0; df_w <- N - K
+  gm <- colMeans(X_sub); gs <- rowsum(X_sub, g_int, reorder = TRUE)
+  ss_b <- colSums(sweep(gs / ni, 2L, gm, "-")^2 * ni); ss_t <- colSums(sweep(X_sub, 2L, gm, "-")^2)
+  ms_w <- pmax(0.0, ss_t - ss_b) / max(1.0, df_w)
+  fs_v <- if (df_w >= 1.0) ifelse(ms_w > 0.0, (ss_b / df_b) / ms_w, NA_real_) else rep(NA_real_, P)
+  R_mat <- apply(X_sub, 2L, rank, ties.method = "average")
+  if (!is.matrix(R_mat)) R_mat <- matrix(R_mat, nrow = N, ncol = P)
+  rg_s <- colSums((rowsum(R_mat, g_int, reorder = TRUE)^2) / ni)
+  h_raw <- 12.0 * rg_s / (N * (N + 1.0)) - 3.0 * (N + 1.0); nd3 <- as.numeric(N)^3 - as.numeric(N)
+  tie_c <- vapply(seq_len(P), function(j) { rj <- R_mat[, j]; tj <- as.numeric(tabulate(match(rj, unique(rj)))); 1.0 - sum(tj^3 - tj) / nd3 }, numeric(1))
+  kw_v <- ifelse(tie_c > 1e-12, h_raw / tie_c, NA_real_)
+  kw_v[is.finite(kw_v) & kw_v > -1e-12 & kw_v < 0.0] <- 0.0
+  ifelse(is.finite(kw_v) & kw_v >= 0.0, kw_v + ifelse(is.finite(fs_v) & fs_v >= 0.0, 1e-4 * fs_v, 0.0) + 1e-6 * ff_sub,
+         ifelse(is.finite(fs_v) & fs_v >= 0.0, fs_v + 1e-6 * ff_sub, ff_sub))
 }
 
 compute_anchor_separation_scores <- function(X_df, anchor_groups = NULL) {
   X_d <- as.data.frame(X_df, check.names = FALSE); cols <- colnames(X_d)
   if (length(cols) == 0L) return(numeric(0))
   n_rows <- nrow(X_d); has_g <- !is.null(anchor_groups) && (length(anchor_groups) == n_rows)
-  g_all <- if (has_g) trimws(as.character(anchor_groups)) else character(0)
-  scores <- vapply(cols, function(cl) {
-    v <- suppressWarnings(as.numeric(X_d[[cl]])); fin <- is.finite(v); ff <- if (n_rows > 0L) sum(fin) / n_rows else 0.0
-    if (sum(fin) < 3L || !is.finite(stats::sd(v[fin])) || stats::sd(v[fin]) <= 1e-8) return(0.0)
-    if (has_g) {
-      ok <- fin & !is.na(g_all) & nzchar(g_all) & !(tolower(g_all) %in% c("unknown", "na", "none"))
-      if (sum(ok) >= 4L) {
-        vg <- names(table(g_all[ok])[table(g_all[ok]) >= 2L])
-        if (length(vg) >= 2L) {
-          mg <- ok & (g_all %in% vg); f_g <- factor(g_all[mg]); v_g <- v[mg]
-          kw <- tryCatch(suppressWarnings(as.numeric(stats::kruskal.test(v_g ~ f_g)$statistic[1L])), error = function(e) NA_real_)
-          fs <- tryCatch(suppressWarnings(as.numeric(summary(stats::aov(v_g ~ f_g))[[1L]][["F value"]][1L])), error = function(e) NA_real_)
-          if (is.finite(kw) && kw >= 0.0) return(kw + (if (is.finite(fs) && fs >= 0.0) 1e-4 * fs else 0.0) + 1e-6 * ff)
-          if (is.finite(fs) && fs >= 0.0) return(fs + 1e-6 * ff)
+  X_m <- do.call(cbind, lapply(cols, function(cl) suppressWarnings(as.numeric(X_d[[cl]]))))
+  if (!is.matrix(X_m)) X_m <- matrix(X_m, nrow = n_rows, ncol = length(cols))
+  fin_m <- is.finite(X_m); n_fin <- colSums(fin_m); ff <- if (n_rows > 0L) n_fin / n_rows else numeric(length(cols))
+  sd_ok <- vapply(seq_along(cols), function(j) n_fin[j] >= 3L && { s <- stats::sd(X_m[fin_m[, j], j]); is.finite(s) && s > 1e-8 }, logical(1))
+  scores <- ifelse(sd_ok, ff, 0.0)
+  if (has_g && any(sd_ok)) {
+    g_all <- trimws(as.character(anchor_groups)); ok_g <- !is.na(g_all) & nzchar(g_all) & !(tolower(g_all) %in% c("unknown", "na", "none"))
+    if (sum(ok_g) >= 4L) {
+      comp_j <- which(sd_ok & (colSums(fin_m[ok_g, , drop = FALSE]) == sum(ok_g)))
+      if (length(comp_j) > 0L) {
+        tb0 <- table(g_all[ok_g]); vg0 <- names(tb0[tb0 >= 2L])
+        if (length(vg0) >= 2L) {
+          mg0 <- ok_g & (g_all %in% vg0); f0 <- factor(g_all[mg0]); gi0 <- as.integer(f0); K0 <- nlevels(f0)
+          scores[comp_j] <- .eval_kw_anova_cols(X_m[mg0, comp_j, drop = FALSE], gi0, as.numeric(tabulate(gi0, nbins = K0)), K0, ff[comp_j])
         }
       }
+      for (j in setdiff(which(sd_ok), comp_j)) {
+        okj <- fin_m[, j] & ok_g; if (sum(okj) < 4L) next
+        tbj <- table(g_all[okj]); vgj <- names(tbj[tbj >= 2L]); if (length(vgj) < 2L) next
+        mgj <- okj & (g_all %in% vgj); fj <- factor(g_all[mgj]); gij <- as.integer(fj); Kj <- nlevels(fj)
+        scores[j] <- .eval_kw_anova_cols(X_m[mgj, j, drop = FALSE], gij, as.numeric(tabulate(gij, nbins = Kj)), Kj, ff[j])
+      }
     }
-    ff
-  }, numeric(1))
+  }
   names(scores) <- cols; scores
 }
 
@@ -74,10 +98,10 @@ screen_collinear_predictors <- function(X_env, cor.threshold = 0.70, vif.thresho
 
   sel_v <- NULL
   if (requireNamespace("spatialRF", quietly = TRUE) && ncol(X_imp) >= 3L) {
-    ac <- tryCatch(spatialRF::auto_cor(x = X_imp, cor.threshold = cor.threshold, preference.order = ranked), error = function(e) tryCatch(spatialRF::auto_cor(x = X_imp, cor.threshold = cor.threshold), error = function(e2) NULL))
+    ac <- tryCatch(spatialRF::auto_cor(x = X_imp, cor.threshold = cor.threshold, preference.order = ranked, verbose = FALSE), error = function(e) tryCatch(spatialRF::auto_cor(x = X_imp, cor.threshold = cor.threshold, verbose = FALSE), error = function(e2) NULL))
     X_ac <- if (!is.null(ac) && length(ac$selected.variables) >= 1L) X_imp[, ac$selected.variables, drop = FALSE] else X_imp
     if (ncol(X_ac) >= 2L) {
-      av <- tryCatch(spatialRF::auto_vif(x = X_ac, vif.threshold = vif.threshold, preference.order = intersect(ranked, colnames(X_ac))), error = function(e) tryCatch(spatialRF::auto_vif(x = X_ac, vif.threshold = vif.threshold), error = function(e2) NULL))
+      av <- tryCatch(spatialRF::auto_vif(x = X_ac, vif.threshold = vif.threshold, preference.order = intersect(ranked, colnames(X_ac)), verbose = FALSE), error = function(e) tryCatch(spatialRF::auto_vif(x = X_ac, vif.threshold = vif.threshold, verbose = FALSE), error = function(e2) NULL))
       if (!is.null(av) && length(av$selected.variables) >= 1L) sel_v <- av$selected.variables
     } else if (ncol(X_ac) == 1L) sel_v <- colnames(X_ac)
   }

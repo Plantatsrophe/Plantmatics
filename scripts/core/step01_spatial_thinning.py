@@ -18,7 +18,8 @@ except ImportError:
 from scripts.core.step01_determiner_surnames import classify_nomenclatural_type_rank, classify_nomenclatural_type_subrank
 from scripts.core.step01_duplicate_stratifier import stratify_duplicates
 from scripts.core.step01_exsiccatae_fingerprint import (
-    _as_bool_flag, get_image_resolution_score, haversine_distance_meters, resolve_voucher_image_path,
+    _as_bool_flag, get_image_resolution_score, haversine_distance_meters,
+    haversine_distances_meters_vec, resolve_voucher_image_path,
 )
 
 
@@ -238,18 +239,14 @@ def spatially_balance_and_thin_vouchers(
         for _sp_k, sp_idxs in sp_geo_groups.items():
             sp_sorted = sorted(sp_idxs, key=lambda i: priority_tuples[i], reverse=True)
             kept_sp: List[int] = []
+            k_lat, k_lon, n_k = np.empty(len(sp_sorted), dtype=float), np.empty(len(sp_sorted), dtype=float), 0
             for cand_i in sp_sorted:
-                if is_type_flags[cand_i] or is_preserved_flags[cand_i] or (preserve_all_gold and is_gold_flags[cand_i]):
+                c_lat, c_lon = float(lats[cand_i]), float(lons[cand_i])
+                exempt = is_type_flags[cand_i] or is_preserved_flags[cand_i] or (preserve_all_gold and is_gold_flags[cand_i])
+                if exempt or n_k == 0 or not bool(np.any(haversine_distances_meters_vec(c_lat, c_lon, k_lat[:n_k], k_lon[:n_k]) < thin_m)):
                     kept_sp.append(cand_i)
-                    continue
-                c_lat = lats[cand_i]
-                c_lon = lons[cand_i]
-                too_close = any(
-                    haversine_distance_meters(c_lat, c_lon, lats[k_i], lons[k_i]) < thin_m
-                    for k_i in kept_sp
-                )
-                if not too_close:
-                    kept_sp.append(cand_i)
+                    k_lat[n_k], k_lon[n_k] = c_lat, c_lon
+                    n_k += 1
             thinned_indices.extend(kept_sp)
 
         thinned_indices.extend(non_geo_indices)
@@ -260,12 +257,7 @@ def spatially_balance_and_thin_vouchers(
         quota: int,
         stratum_values: Dict[int, str],
     ) -> List[int]:
-        """
-        Selects up to `quota` indices from `cand_pool`, unconditionally preserving
-        all nomenclatural type specimens (and all Gold anchors when `preserve_all_gold=True`)
-        and spreading remaining selections across `stratum_values` (counties or states)
-        and farthest Haversine distance.
-        """
+        """Select up to `quota` indices preserving types/Gold and spreading across strata and farthest Haversine distance."""
         if len(cand_pool) <= quota:
             return sorted(cand_pool)
 
@@ -290,35 +282,34 @@ def spatially_balance_and_thin_vouchers(
             st_key = stratum_values[i]
             stratum_counts[st_key] = stratum_counts.get(st_key, 0) + 1
 
-        while len(selected) < quota and rem_pool:
-            min_cnt = min(stratum_counts.get(stratum_values[i], 0) for i in rem_pool)
-            eligible = [i for i in rem_pool if stratum_counts.get(stratum_values[i], 0) == min_cnt]
+        avail = np.ones(len(rem_pool), dtype=bool)
+        rem_lats = np.array([lats[i] if lats[i] is not None else np.nan for i in rem_pool], dtype=float)
+        rem_lons = np.array([lons[i] if lons[i] is not None else np.nan for i in rem_pool], dtype=float)
+        rem_geo = np.isfinite(rem_lats) & np.isfinite(rem_lons)
+        min_d_km = np.where(rem_geo, np.inf, 0.0)
+        init_sel_geo = [i for i in selected if lats[i] is not None and lons[i] is not None]
+        has_sel_geo = bool(init_sel_geo)
+        if has_sel_geo and bool(rem_geo.any()):
+            for s_i in init_sel_geo:
+                min_d_km[rem_geo] = np.minimum(min_d_km[rem_geo], haversine_distances_meters_vec(lats[s_i], lons[s_i], rem_lats[rem_geo], rem_lons[rem_geo]) * 0.001)
 
-            sel_geo = [i for i in selected if lats[i] is not None and lons[i] is not None]
-            if not sel_geo:
-                best_i = eligible[0]
-            else:
-                best_i = eligible[0]
-                best_score: Tuple[float, Tuple[int, int, int, float, float, str]] = (-1.0, priority_tuples[best_i])
-                for cand_i in eligible:
-                    if lats[cand_i] is not None and lons[cand_i] is not None:
-                        min_d_km = min(
-                            haversine_distance_meters(
-                                lats[cand_i], lons[cand_i], lats[s_i], lons[s_i]
-                            ) / 1000.0
-                            for s_i in sel_geo
-                        )
-                    else:
-                        min_d_km = 0.0
-                    cand_score = (round(min_d_km, 2), priority_tuples[cand_i])
-                    if cand_score > best_score:
-                        best_score = cand_score
-                        best_i = cand_i
-
+        while len(selected) < quota:
+            avail_pos = np.flatnonzero(avail).tolist()
+            if not avail_pos:
+                break
+            min_cnt = min(stratum_counts.get(stratum_values[rem_pool[p]], 0) for p in avail_pos)
+            elig_pos = [p for p in avail_pos if stratum_counts.get(stratum_values[rem_pool[p]], 0) == min_cnt]
+            best_pos = elig_pos[0] if not has_sel_geo else max(elig_pos, key=lambda p: (round(float(min_d_km[p]), 2), priority_tuples[rem_pool[p]]))
+            avail[best_pos] = False
+            best_i = rem_pool[best_pos]
             selected.append(best_i)
             st_key = stratum_values[best_i]
             stratum_counts[st_key] = stratum_counts.get(st_key, 0) + 1
-            rem_pool.remove(best_i)
+            if bool(rem_geo[best_pos]):
+                has_sel_geo = True
+                upd = avail & rem_geo
+                if bool(upd.any()):
+                    min_d_km[upd] = np.minimum(min_d_km[upd], haversine_distances_meters_vec(lats[best_i], lons[best_i], rem_lats[upd], rem_lons[upd]) * 0.001)
 
         return sorted(selected)
 

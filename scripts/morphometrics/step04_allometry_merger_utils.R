@@ -183,8 +183,9 @@ merge_manifest_petiole_traits_by_individual <- function(agg_df, man_cand) {
     ra <- man_df$is_abaxial_pressed_leaf
     if (is.logical(ra)) !is.na(ra) & ra else if (is.numeric(ra)) !is.na(ra) & (ra != 0) else tolower(trimws(as.character(ra))) %in% c("true", "t", "1", "1.0", "yes")
   } else rep(FALSE, nrow(man_df))
-  q75_fn <- function(x) { v <- suppressWarnings(as.numeric(x)); v <- v[is.finite(v)]; if (length(v) > 0L) round(stats::quantile(v, probs = 0.75, na.rm = TRUE, names = FALSE), 4) else NA_real_ }
-  med_fn <- function(x) { v <- suppressWarnings(as.numeric(x)); v <- v[is.finite(v)]; if (length(v) > 0L) round(stats::median(v), 4) else NA_real_ }
+  for (cl_n in unique(c(intersect(c(mm_cols, "petiole_to_blade_ratio", arch_med_cols, phot_cols, "abaxial_cie_l_sheet_delta", "blade_cie_l_sheet_delta", "abaxial_leaf_fraction"), names(man_df))))) man_df[[cl_n]] <- suppressWarnings(as.numeric(man_df[[cl_n]]))
+  q75_fn <- function(v) { vf <- v[is.finite(v)]; if (length(vf) > 0L) round(stats::quantile(vf, probs = 0.75, na.rm = TRUE, names = FALSE), 4) else NA_real_ }
+  med_fn <- function(v) { vf <- v[is.finite(v)]; k <- length(vf); if (k == 0L) NA_real_ else round(if (k == 1L) vf[1L] else if (k == 2L) 0.5 * (vf[1L] + vf[2L]) else if (k == 3L) vf[1L] + vf[2L] + vf[3L] - min(vf) - max(vf) else stats::median(vf), 4) }
   jk <- .resolve_ind_join_keys(agg_df, man_df); q75_cols <- intersect(c(mm_cols, "petiole_to_blade_ratio"), p_cols)
   arch_use <- intersect(arch_med_cols, p_cols); phot_use <- intersect(phot_cols, p_cols)
   agg_by_key <- function(k_vec, include_pid = FALSE) {

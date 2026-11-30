@@ -38,16 +38,19 @@ directory `runs/<prefix>_YYYYMMDD_HHMMSS/` (matching resolve_eastern_na_packera.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Dict, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, Tuple
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from scripts.core.config import resolve_max_workers
 from scripts.core.harvester import standardize_packera_taxon
 from scripts.pipeline.step07_focal_cohort_utils import (
     _extract_stage_metrics,
@@ -125,6 +128,43 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _override_stage_threads(cmd: Sequence[str], t_val: int) -> List[str]:
+    out = list(cmd)
+    if "--threads" in out:
+        idx = out.index("--threads")
+        if idx + 1 < len(out):
+            out[idx + 1] = str(t_val)
+            return out
+    out.extend(["--threads", str(t_val)])
+    return out
+
+
+def _restore_latest_run_symlink(ws: Path, run_id: str) -> None:
+    if os.environ.get("PLANTMATICS_NO_LATEST_SYMLINK") == "1" or not (ws / "runs" / run_id).exists():
+        return
+    runs_dir = ws / "runs"
+    tmp_link = runs_dir / f".latest_{os.getpid()}.tmp"
+    if tmp_link.exists() or tmp_link.is_symlink():
+        tmp_link.unlink()
+    tmp_link.symlink_to(run_id)
+    tmp_link.replace(runs_dir / "latest")
+
+
+def _run_one_stage(
+    ws: Path, st_label: str, rid: str, cmd: Sequence[str], force: bool, statuses: Dict[str, str]
+) -> int:
+    if not force and stage_is_complete_focal(ws, rid):
+        print(f"[Checkpoint Skip] {st_label} ({rid}) already has triage_queue.csv.", flush=True)
+        statuses[rid] = "skipped_checkpoint"
+        return 0
+    print(f"\n=== Executing {st_label} ({rid}) ===", flush=True)
+    proc = subprocess.run(list(cmd), cwd=str(ws), check=False)
+    statuses[rid] = "completed" if proc.returncode == 0 else f"failed_{proc.returncode}"
+    if proc.returncode != 0:
+        print(f"[ERROR] {st_label} ({rid}) exited with non-zero status {proc.returncode}.", file=sys.stderr)
+    return proc.returncode
+
+
 def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = None) -> int:
     raw_argv = list(argv) if argv is not None else sys.argv[1:]
     args = build_parser().parse_args(argv)
@@ -172,20 +212,57 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
         stage_statuses[r1_eff] = "skipped_discovery_flag"
 
     if not args.summarize_only:
-        for st_label, rid, cmd in stages:
-            if not args.force and stage_is_complete_focal(ws, rid):
-                print(f"[Checkpoint Skip] {st_label} ({rid}) already has triage_queue.csv.", flush=True)
-                stage_statuses[rid] = "skipped_checkpoint"
-                continue
-            print(f"\n=== Executing {st_label} ({rid}) ===", flush=True)
-            proc = subprocess.run(cmd, cwd=str(ws), check=False)
-            stage_statuses[rid] = "completed" if proc.returncode == 0 else f"failed_{proc.returncode}"
-            if proc.returncode != 0:
-                print(
-                    f"[ERROR] {st_label} ({rid}) exited with non-zero status {proc.returncode}.",
-                    file=sys.stderr,
-                )
-                return proc.returncode
+        eff_threads = int(args.threads) if (args.threads is not None and int(args.threads) > 0) else resolve_max_workers()
+        is_real_subproc = getattr(subprocess.run, "__module__", "") == "subprocess" and not hasattr(subprocess.run, "assert_called")
+        mid_names = {"Stage_3_Intraspecific_Clean", "Stage_4_Spatial_Thin_Field_Audit", "Stage_5_Monographer_Gold_Audit"}
+        if eff_threads >= 6 and is_real_subproc:
+            pre_stages = [st for st in stages if st[0] in {"Stage_1_Discovery", "Stage_2_Complex_Triage"}]
+            mid_stages = [st for st in stages if st[0] in mid_names]
+            post_stages = [st for st in stages if st[0] == "Stage_6_Lineage_Diagnosability"]
+            for st_label, rid, cmd in pre_stages:
+                if (rc := _run_one_stage(ws, st_label, rid, cmd, bool(args.force), stage_statuses)) != 0:
+                    return rc
+            pending_mid: List[Tuple[str, str, List[str]]] = []
+            for st_label, rid, cmd in mid_stages:
+                if not args.force and stage_is_complete_focal(ws, rid):
+                    print(f"[Checkpoint Skip] {st_label} ({rid}) already has triage_queue.csv.", flush=True)
+                    stage_statuses[rid] = "skipped_checkpoint"
+                else:
+                    pending_mid.append((st_label, rid, cmd))
+            if len(pending_mid) >= 2:
+                t_per_stage = max(1, eff_threads // 3)
+                sub_env = {
+                    **os.environ,
+                    "PLANTMATICS_NO_LATEST_SYMLINK": "1",
+                    "PLANTMATICS_MAX_WORKERS": str(t_per_stage),
+                    "PACKERA_MAX_WORKERS": str(t_per_stage),
+                }
+                for st_label, rid, _ in pending_mid:
+                    print(f"\n=== Executing {st_label} ({rid}) [parallel wave, threads={t_per_stage}] ===", flush=True)
+                with ThreadPoolExecutor(max_workers=min(3, len(pending_mid))) as pool:
+                    futs = [
+                        (st_label, rid, pool.submit(subprocess.run, _override_stage_threads(cmd, t_per_stage), cwd=str(ws), env=sub_env, check=False))
+                        for st_label, rid, cmd in pending_mid
+                    ]
+                    mid_res = [(st_label, rid, fut.result()) for st_label, rid, fut in futs]
+                for st_label, rid, proc in mid_res:
+                    stage_statuses[rid] = "completed" if proc.returncode == 0 else f"failed_{proc.returncode}"
+                for st_label, rid, proc in mid_res:
+                    if proc.returncode != 0:
+                        print(f"[ERROR] {st_label} ({rid}) exited with non-zero status {proc.returncode}.", file=sys.stderr)
+                        return proc.returncode
+            else:
+                for st_label, rid, cmd in pending_mid:
+                    if (rc := _run_one_stage(ws, st_label, rid, cmd, bool(args.force), stage_statuses)) != 0:
+                        return rc
+            for st_label, rid, cmd in post_stages:
+                if (rc := _run_one_stage(ws, st_label, rid, cmd, bool(args.force), stage_statuses)) != 0:
+                    return rc
+                _restore_latest_run_symlink(ws, rid)
+        else:
+            for st_label, rid, cmd in stages:
+                if (rc := _run_one_stage(ws, st_label, rid, cmd, bool(args.force), stage_statuses)) != 0:
+                    return rc
     else:
         stage_statuses.update({rid: "summarize_only" for _, rid, _ in stages})
 

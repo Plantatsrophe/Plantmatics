@@ -157,6 +157,16 @@ def haversine_distance_meters(lat1: float, lon1: float, lat2: float, lon2: float
     return r_earth * c
 
 
+def haversine_distances_meters_vec(lat1: Any, lon1: Any, lats2: Any, lons2: Any) -> Any:
+    """Vectorized Haversine distances in meters between `(lat1, lon1)` and 1D arrays `(lats2, lons2)`."""
+    import numpy as _np
+
+    p1, l1 = _np.radians(_np.asarray(lat1, dtype=float)), _np.radians(_np.asarray(lon1, dtype=float))
+    p2, l2 = _np.radians(_np.asarray(lats2, dtype=float)), _np.radians(_np.asarray(lons2, dtype=float))
+    a = _np.clip(_np.sin((p2 - p1) * 0.5) ** 2 + _np.cos(p1) * _np.cos(p2) * (_np.sin((l2 - l1) * 0.5) ** 2), 0.0, 1.0)
+    return 12742000.0 * _np.arctan2(_np.sqrt(a), _np.sqrt(1.0 - a))
+
+
 def resolve_voucher_image_path(
     image_path: Union[str, Path],
     workspace_dir: Optional[Path] = None,

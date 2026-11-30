@@ -102,6 +102,9 @@ if (!exists("screen_public_fasta_outliers", mode = "function") || !exists(".empt
   )
   rows <- list(); audit_list <- list()
   min_c <- as.numeric(min_containment); min_sh <- as.integer(min_shared_11mers)
+  has_fm <- requireNamespace("fastmatch", quietly = TRUE)
+  cnt_in <- if (has_fm) function(q, r) sum(fastmatch::fmatch(q, r, nomatch = 0L) > 0L) else function(q, r) sum(match(q, r, nomatch = 0L) > 0L)
+  use_par <- exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")
   for (sp in locus_specs) {
     ref_list <- list()
     for (rf in sp$refs) {
@@ -115,7 +118,8 @@ if (!exists("screen_public_fasta_outliers", mode = "function") || !exists(".empt
     }
     if (length(ref_list) == 0L) next
     refs <- do.call(rbind, ref_list)
-    r_km <- lapply(refs$seq, .kmers_11)
+    nw_r <- if (use_par && nrow(refs) >= 32L) resolve_packera_workers(58L, nrow(refs)) else 1L
+    r_km <- if (nw_r > 1L) packera_mclapply(refs$seq, .kmers_11, mc.cores = nw_r) else lapply(refs$seq, .kmers_11)
     qc_fa <- screen_public_fasta_outliers(refs, sp$locus, kmers_list = r_km)
     if (!is.null(qc_fa$audit_df) && nrow(qc_fa$audit_df) > 0L) audit_list[[length(audit_list) + 1L]] <- qc_fa$audit_df
     refs <- qc_fa$clean_refs; r_km <- qc_fa$clean_kmers
@@ -126,34 +130,34 @@ if (!exists("screen_public_fasta_outliers", mode = "function") || !exists(".empt
     if (length(valid_r) == 0L) next
     r_sk <- lapply(seq_along(r_km), function(ri) if (r_len[ri] > 6000L) r_km[[ri]][endsWith(r_km[[ri]], "AA")] else r_km[[ri]])
     r_sk_len <- vapply(r_sk, length, integer(1L))
-    for (qi in seq_len(nrow(qdf))) {
+    if (has_fm) for (ri in valid_r) { if (r_len[ri] >= 3L) fastmatch::fmatch("", r_km[[ri]], nomatch = 0L); if (r_sk_len[ri] >= 3L) fastmatch::fmatch("", r_sk[[ri]], nomatch = 0L) }
+    eval_q <- function(qi) {
       sid <- sub("\\|.*$", "", sub("[[:space:]].*$", "", qdf$header[qi]))
-      if (n_s > 0L && !(sid %in% sample_ids)) next
+      if (n_s > 0L && !(sid %in% sample_ids)) return(NULL)
       qf <- .kmers_11(qdf$seq[qi]); qr <- .kmers_11(.revcomp_seq(qdf$seq[qi]))
-      q_len <- length(qf); if (q_len < 3L) next
+      q_len <- length(qf); if (q_len < 3L) return(NULL)
       use_q_sk <- q_len > 6000L
-      qf_u <- if (use_q_sk) qf[endsWith(qf, "AA")] else qf
-      qr_u <- if (use_q_sk) qr[endsWith(qr, "AA")] else qr
+      qf_u <- if (use_q_sk) qf[endsWith(qf, "AA")] else qf; qr_u <- if (use_q_sk) qr[endsWith(qr, "AA")] else qr
       q_eff <- length(qf_u); if (q_eff < 3L) { qf_u <- qf; qr_u <- qr; q_eff <- q_len; use_q_sk <- FALSE }
       best <- list(score = -1, sh = 0L, cont = 0.0, jac = 0.0, ri = NA_integer_)
       for (ri in valid_r) {
         rk <- if (use_q_sk) r_sk[[ri]] else r_km[[ri]]; rl <- if (use_q_sk) r_sk_len[ri] else r_len[ri]
         if (rl < 3L) next
-        sh <- max(sum(qf_u %in% rk), sum(qr_u %in% rk)); if (sh < 3L) next
+        sh <- max(cnt_in(qf_u, rk), cnt_in(qr_u, rk)); if (sh < 3L) next
         cont <- sh / q_eff; if (cont < 0.05) next
         jac <- sh / (q_eff + rl - sh); sc <- cont + 1e-4 * jac
         if (sc > best$score) best <- list(score = sc, sh = as.integer(sh), cont = cont, jac = jac, ri = ri)
       }
-      if (!is.na(best$ri)) {
-        gate_pass <- as.integer(is.finite(best$cont) && best$cont >= min_c && as.integer(best$sh) >= min_sh)
-        rows[[length(rows) + 1L]] <- data.frame(
-          genetic_sample_id = sid, locus = sp$locus, best_match_taxon = refs$taxon[best$ri],
-          best_ref_header = refs$header[best$ri], ref_source_file = refs$ref_source[best$ri],
-          n_shared_11mers = as.integer(best$sh), kmer_containment = round(best$cont, 4),
-          kmer_jaccard = round(best$jac, 4), containment_gate_pass = gate_pass, stringsAsFactors = FALSE
-        )
-      }
+      if (is.na(best$ri)) return(NULL)
+      gate_pass <- as.integer(is.finite(best$cont) && best$cont >= min_c && as.integer(best$sh) >= min_sh)
+      data.frame(genetic_sample_id = sid, locus = sp$locus, best_match_taxon = refs$taxon[best$ri],
+                 best_ref_header = refs$header[best$ri], ref_source_file = refs$ref_source[best$ri],
+                 n_shared_11mers = as.integer(best$sh), kmer_containment = round(best$cont, 4),
+                 kmer_jaccard = round(best$jac, 4), containment_gate_pass = gate_pass, stringsAsFactors = FALSE)
     }
+    nw_q <- if (use_par && nrow(qdf) >= 8L) resolve_packera_workers(58L, nrow(qdf)) else 1L
+    q_res <- Filter(Negate(is.null), if (nw_q > 1L) packera_mclapply(seq_len(nrow(qdf)), eval_q, mc.cores = nw_q) else lapply(seq_len(nrow(qdf)), eval_q))
+    if (length(q_res) > 0L) rows <- c(rows, q_res)
   }
   res_df <- if (length(rows) > 0L) do.call(rbind, rows) else .empty_organellar_placement_df()
   fasta_audit <- if (length(audit_list) > 0L) do.call(rbind, audit_list) else .empty_rogue_audit_df()

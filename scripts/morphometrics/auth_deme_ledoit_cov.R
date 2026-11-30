@@ -44,7 +44,7 @@ compute_ledoit_wolf_cov <- function(
   if (is.finite(delta2) && delta2 > 1e-16) {
     if (!is.null(X_centered)) {
       Xc_in <- as.matrix(X_centered)
-      valid_rows <- apply(Xc_in, 1L, function(r) all(is.finite(r)))
+      valid_rows <- rowSums(!is.finite(Xc_in)) == 0L
       Xc <- Xc_in[valid_rows, , drop = FALSE]
       n_raw <- nrow(Xc)
       w_sub <- if (!is.null(weights) && length(weights) == nrow(Xc_in)) suppressWarnings(as.numeric(weights))[valid_rows] else NULL
@@ -125,29 +125,64 @@ build_taxon_blind_gathering_deme_folds <- function(coords_df, n_obs, deme_radius
   lon_v <- if ("decimalLongitude" %in% names(coords_df)) suppressWarnings(as.numeric(coords_df$decimalLongitude)) else rep(NA_real_, n_obs)
   ok_c <- which(is.finite(lat_v) & is.finite(lon_v) & abs(lat_v) <= 90.0 & abs(lon_v) <= 180.0)
   if (length(ok_c) >= 2L && is.finite(deme_radius_km) && deme_radius_km > 0.0) {
-    # Complete-linkage (diameter-bounded) taxon-blind 10 km spatial locality grouping (prevents single-linkage chaining)
-    lat_r <- lat_v[ok_c] * (pi / 180.0); lon_r <- lon_v[ok_c] * (pi / 180.0)
+    # Complete-linkage (diameter-bounded) taxon-blind 10 km spatial locality grouping via grid hash (bit-identical to O(N*C) scan)
+    lat_sub <- lat_v[ok_c]; lon_sub <- lon_v[ok_c]
+    lat_r <- lat_sub * (pi / 180.0); lon_r <- lon_sub * (pi / 180.0); cos_lat <- cos(lat_r)
+    d_lat_deg <- max(deme_radius_km / 110.5, 0.01)
+    max_abs_lat <- max(abs(lat_sub))
+    d_lon_raw <- max(deme_radius_km / (110.5 * max(cos(min(89.5, max_abs_lat + d_lat_deg) * (pi / 180.0)), 0.05)), 0.01)
+    n_gx <- if (max_abs_lat >= 84.0) 1L else max(1L, as.integer(floor(360.0 / d_lon_raw)))
+    d_lon_deg <- 360.0 / n_gx
+    gy_all <- as.integer(floor((lat_sub + 90.0) / d_lat_deg))
+    gx_all <- as.integer(floor(((lon_sub + 180.0) %% 360.0) / d_lon_deg)) %% n_gx
+    grid_env <- new.env(hash = TRUE, parent = emptyenv())
     clusters <- list()
     for (ii in seq_along(ok_c)) {
-      placed <- FALSE
-      for (cl_idx in seq_along(clusters)) {
-        members <- clusters[[cl_idx]]
-        dlat <- lat_r[members] - lat_r[ii]; dlon <- lon_r[members] - lon_r[ii]
-        hav <- sin(dlat * 0.5)^2 + cos(lat_r[ii]) * cos(lat_r[members]) * (sin(dlon * 0.5)^2)
-        dkm <- 2.0 * 6371.0088 * asin(pmin(1.0, sqrt(pmax(0.0, hav))))
-        if (all(is.finite(dkm) & dkm <= deme_radius_km)) {
-          clusters[[cl_idx]] <- c(members, ii); placed <- TRUE; break
+      gy_i <- gy_all[ii]; gx_i <- gx_all[ii]
+      gx_nbrs <- unique((gx_i + (-1L:1L) + n_gx) %% n_gx)
+      cand_cls <- integer(0)
+      for (dy_g in -1L:1L) {
+        gy_n <- gy_i + dy_g
+        for (gx_n in gx_nbrs) {
+          ck <- paste0(gy_n, "_", gx_n)
+          if (exists(ck, envir = grid_env, inherits = FALSE)) cand_cls <- c(cand_cls, get(ck, envir = grid_env, inherits = FALSE))
         }
       }
-      if (!placed) clusters[[length(clusters) + 1L]] <- ii
-    }
-    for (cl_idx in seq_along(clusters)) {
-      rows_cl <- ok_c[clusters[[cl_idx]]]
-      if (length(rows_cl) >= 2L) {
-        old_f <- unique(fold_id[rows_cl])
-        fold_id[fold_id %in% old_f] <- min(old_f)
+      placed <- FALSE
+      if (length(cand_cls) > 0L) {
+        if (length(cand_cls) > 1L) cand_cls <- sort.int(cand_cls)
+        for (cl_idx in cand_cls) {
+          members <- clusters[[cl_idx]]
+          dlat <- lat_r[members] - lat_r[ii]; dlon <- lon_r[members] - lon_r[ii]
+          hav <- sin(dlat * 0.5)^2 + cos_lat[ii] * cos_lat[members] * (sin(dlon * 0.5)^2)
+          dkm <- 2.0 * 6371.0088 * asin(pmin(1.0, sqrt(pmax(0.0, hav))))
+          if (all(is.finite(dkm) & dkm <= deme_radius_km)) {
+            clusters[[cl_idx]] <- c(members, ii); placed <- TRUE; break
+          }
+        }
+      }
+      if (!placed) {
+        new_id <- length(clusters) + 1L; clusters[[new_id]] <- ii
+        ck0 <- paste0(gy_i, "_", gx_i)
+        prev_ids <- if (exists(ck0, envir = grid_env, inherits = FALSE)) get(ck0, envir = grid_env, inherits = FALSE) else integer(0)
+        assign(ck0, c(prev_ids, new_id), envir = grid_env)
       }
     }
+    parent_f <- seq_len(max(fold_id))
+    find_r <- function(x) {
+      r <- x; while (parent_f[r] != r) r <- parent_f[r]
+      while (x != r) { nx <- parent_f[x]; parent_f[x] <<- r; x <- nx }
+      r
+    }
+    for (cl_idx in seq_along(clusters)) {
+      cl_m <- clusters[[cl_idx]]
+      if (length(cl_m) >= 2L) {
+        r_cl <- unique(vapply(unique(fold_id[ok_c[cl_m]]), find_r, integer(1L)))
+        if (length(r_cl) > 1L) { mr <- min(r_cl); for (rv in r_cl) parent_f[rv] <- mr }
+      }
+    }
+    for (fi in seq_along(parent_f)) parent_f[fi] <- find_r(fi)
+    fold_id <- parent_f[fold_id]
   }
   match(fold_id, unique(fold_id))
 }

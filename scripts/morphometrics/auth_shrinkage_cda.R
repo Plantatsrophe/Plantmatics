@@ -62,163 +62,119 @@ compute_weighted_shrinkage_cda_loocv <- function(
   u_folds <- sort(unique(fold_vec))
   priors <- rep(1.0 / K, K)
   pred_cv <- character(N_a)
+  is_type_all <- if (isTRUE(trim_fold_outliers) && !is.null(coords_df) && is.data.frame(coords_df) &&
+                     nrow(coords_df) == N_a && exists(".identify_type_specimen_vec", mode = "function")) {
+    tv <- as.logical(.identify_type_specimen_vec(coords_df)$is_type_specimen); tv[is.na(tv)] <- FALSE; tv
+  } else rep(FALSE, N_a)
 
-  for (fid in u_folds) {
-    test_idx <- which(fold_vec == fid)
-    train_idx <- which(fold_vec != fid)
-    if (length(train_idx) < K) train_idx <- setdiff(seq_len(N_a), test_idx[1L])
+  eval_fold_chunk <- function(fids) {
+    idx_out <- integer(0); prd_out <- character(0)
+    for (fid in fids) {
+      test_idx <- which(fold_vec == fid)
+      train_idx <- which(fold_vec != fid)
+      if (length(train_idx) < K) train_idx <- setdiff(seq_len(N_a), test_idx[1L])
 
-    y_tr_raw <- y_a[train_idx]
-    y_tr <- y_f[train_idx]
-    w_tr <- w_a[train_idx]
-    med_tr_map <- NULL
-    is_type_tr <- if (isTRUE(trim_fold_outliers) && !is.null(coords_df) && is.data.frame(coords_df) &&
-                      nrow(coords_df) == N_a && exists(".identify_type_specimen_vec", mode = "function")) {
-      tv <- as.logical(.identify_type_specimen_vec(coords_df[train_idx, , drop = FALSE])$is_type_specimen)
-      tv[is.na(tv)] <- FALSE
-      tv
-    } else {
-      rep(FALSE, length(train_idx))
-    }
-
-    used_cand_sel <- FALSE
-    if (use_cand) {
-      X_tr_cand <- X_cand[train_idx, , drop = FALSE]
-      X_te_cand <- X_cand[test_idx, , drop = FALSE]
-      med_tr_cand <- numeric(ncol(X_tr_cand))
-      names(med_tr_cand) <- colnames(X_tr_cand)
-      for (jc in seq_len(ncol(X_tr_cand))) {
-        v_tr <- X_tr_cand[, jc]
-        fin_tr <- is.finite(v_tr)
-        m_jc <- if (any(fin_tr)) stats::median(v_tr[fin_tr], na.rm = TRUE) else 0.0
-        if (!is.finite(m_jc)) m_jc <- 0.0
-        med_tr_cand[jc] <- m_jc
-        if (any(!fin_tr)) X_tr_cand[!fin_tr, jc] <- m_jc
-        bad_te <- !is.finite(X_te_cand[, jc])
-        if (any(bad_te)) X_te_cand[bad_te, jc] <- m_jc
-      }
-      aux_tr <- if (!is.null(coords_df) && is.data.frame(coords_df) && nrow(coords_df) == N_a) {
-        coords_df[train_idx, , drop = FALSE]
-      } else {
-        NULL
-      }
-      if (isTRUE(trim_fold_outliers)) {
-        keep_pre <- .compute_fold_outlier_keep_mask(X_tr_cand, y_tr, is_type_tr)
-        if (any(!keep_pre) && sum(keep_pre) >= K) {
-          X_tr_cand <- X_tr_cand[keep_pre, , drop = FALSE]
-          y_tr_raw <- y_tr_raw[keep_pre]
-          y_tr <- y_tr[keep_pre]
-          w_tr <- w_tr[keep_pre]
-          is_type_tr <- is_type_tr[keep_pre]
-          if (!is.null(aux_tr)) aux_tr <- aux_tr[keep_pre, , drop = FALSE]
+      y_tr_raw <- y_a[train_idx]; y_tr <- y_f[train_idx]; w_tr <- w_a[train_idx]
+      med_tr_map <- NULL; is_type_tr <- is_type_all[train_idx]
+      used_cand_sel <- FALSE
+      if (use_cand) {
+        X_tr_cand <- X_cand[train_idx, , drop = FALSE]; X_te_cand <- X_cand[test_idx, , drop = FALSE]
+        med_tr_cand <- numeric(ncol(X_tr_cand)); names(med_tr_cand) <- colnames(X_tr_cand)
+        for (jc in seq_len(ncol(X_tr_cand))) {
+          v_tr <- X_tr_cand[, jc]; fin_tr <- is.finite(v_tr)
+          m_jc <- if (any(fin_tr)) stats::median(v_tr[fin_tr], na.rm = TRUE) else 0.0
+          if (!is.finite(m_jc)) m_jc <- 0.0
+          med_tr_cand[jc] <- m_jc
+          if (any(!fin_tr)) X_tr_cand[!fin_tr, jc] <- m_jc
+          bad_te <- !is.finite(X_te_cand[, jc])
+          if (any(bad_te)) X_te_cand[bad_te, jc] <- m_jc
         }
-      }
-      sel_cols_f <- if (exists("select_morphometric_subspace", mode = "function")) {
-        tryCatch(
-          suppressMessages(select_morphometric_subspace(
-            X_tr_cand,
-            group_vec = y_tr_raw,
-            aux_df = aux_tr,
-            allow_supervised_f = isTRUE(allow_supervised_f)
-          )),
-          error = function(e) character(0)
-        )
-      } else {
-        character(0)
-      }
-      sel_cols_f <- intersect(as.character(sel_cols_f), colnames(X_cand))
-      if (length(sel_cols_f) >= 1L) {
-        X_tr_f <- X_tr_cand[, sel_cols_f, drop = FALSE]
-        X_te_f <- X_te_cand[, sel_cols_f, drop = FALSE]
-        med_tr_map <- med_tr_cand[sel_cols_f]
-        used_cand_sel <- TRUE
-      }
-    }
-    if (!used_cand_sel) {
-      y_tr <- y_f[train_idx]
-      w_tr <- w_a[train_idx]
-      if (isTRUE(trim_fold_outliers) && !is.null(coords_df) && is.data.frame(coords_df) &&
-          nrow(coords_df) == N_a && exists(".identify_type_specimen_vec", mode = "function")) {
-        tv <- as.logical(.identify_type_specimen_vec(coords_df[train_idx, , drop = FALSE])$is_type_specimen)
-        tv[is.na(tv)] <- FALSE
-        is_type_tr <- tv
-      } else {
-        is_type_tr <- rep(FALSE, length(train_idx))
-      }
-      X_tr_f <- X_a[train_idx, , drop = FALSE]
-      X_te_f <- X_a[test_idx, , drop = FALSE]
-    }
-
-    if (any(!is.finite(X_tr_f)) || any(!is.finite(X_te_f))) {
-      for (jc in seq_len(ncol(X_tr_f))) {
-        fin_j <- is.finite(X_tr_f[, jc])
-        m_j <- if (any(fin_j)) stats::median(X_tr_f[fin_j, jc], na.rm = TRUE) else 0.0
-        if (!is.finite(m_j)) m_j <- 0.0
-        if (any(!fin_j)) X_tr_f[!fin_j, jc] <- m_j
-        bad_te_j <- !is.finite(X_te_f[, jc])
-        if (any(bad_te_j)) X_te_f[bad_te_j, jc] <- m_j
-      }
-    }
-
-    p_f <- ncol(X_tr_f)
-
-    if (isTRUE(trim_fold_outliers)) {
-      keep_tr <- .compute_fold_outlier_keep_mask(X_tr_f, y_tr, is_type_tr)
-      if (any(!keep_tr) && sum(keep_tr) >= K) {
-        X_tr_f <- X_tr_f[keep_tr, , drop = FALSE]
-        y_tr <- y_tr[keep_tr]
-        w_tr <- w_tr[keep_tr]
-      }
-    }
-
-    mu_k_f <- matrix(0.0, nrow = K, ncol = p_f)
-    W_mat_f <- matrix(0.0, nrow = p_f, ncol = p_f)
-    X_c_f <- matrix(0.0, nrow = nrow(X_tr_f), ncol = p_f)
-    w_tr_eff <- w_tr
-    w_corr_f <- 0.0
-
-    for (k in seq_len(K)) {
-      ik <- which(as.integer(y_tr) == k)
-      if (length(ik) == 0L) {
-        # Fallback only if class had a single total anchor
-        ik_all <- which(as.integer(y_f) == k)
-        if (use_cand && !is.null(med_tr_map) && all(colnames(X_tr_f) %in% colnames(X_cand))) {
-          fb_m <- X_cand[ik_all, colnames(X_tr_f), drop = FALSE]
-          for (jc in seq_len(ncol(fb_m))) {
-            bj <- !is.finite(fb_m[, jc])
-            if (any(bj)) fb_m[bj, jc] <- med_tr_map[jc]
+        aux_tr <- if (!is.null(coords_df) && is.data.frame(coords_df) && nrow(coords_df) == N_a) coords_df[train_idx, , drop = FALSE] else NULL
+        if (isTRUE(trim_fold_outliers)) {
+          keep_pre <- .compute_fold_outlier_keep_mask(X_tr_cand, y_tr, is_type_tr)
+          if (any(!keep_pre) && sum(keep_pre) >= K) {
+            X_tr_cand <- X_tr_cand[keep_pre, , drop = FALSE]; y_tr_raw <- y_tr_raw[keep_pre]
+            y_tr <- y_tr[keep_pre]; w_tr <- w_tr[keep_pre]; is_type_tr <- is_type_tr[keep_pre]
+            if (!is.null(aux_tr)) aux_tr <- aux_tr[keep_pre, , drop = FALSE]
           }
-          mu_k_f[k, ] <- colMeans(fb_m)
-        } else {
-          mu_k_f[k, ] <- colMeans(X_a[ik_all, , drop = FALSE], na.rm = TRUE)
-          mu_k_f[k, !is.finite(mu_k_f[k, ])] <- 0.0
         }
-        next
+        sel_cols_f <- if (exists("select_morphometric_subspace", mode = "function")) {
+          tryCatch(suppressMessages(select_morphometric_subspace(X_tr_cand, group_vec = y_tr_raw, aux_df = aux_tr, allow_supervised_f = isTRUE(allow_supervised_f))), error = function(e) character(0))
+        } else character(0)
+        sel_cols_f <- intersect(as.character(sel_cols_f), colnames(X_cand))
+        if (length(sel_cols_f) >= 1L) {
+          X_tr_f <- X_tr_cand[, sel_cols_f, drop = FALSE]; X_te_f <- X_te_cand[, sel_cols_f, drop = FALSE]
+          med_tr_map <- med_tr_cand[sel_cols_f]; used_cand_sel <- TRUE
+        }
       }
-      wk <- w_tr_eff[ik]; sw_k <- sum(wk)
-      if (sw_k <= 1e-12) { wk <- rep(1.0, length(ik)); sw_k <- sum(wk); w_tr_eff[ik] <- wk }
-      w_corr_f <- w_corr_f + (sum(wk^2) / sw_k)
-      Xk <- X_tr_f[ik, , drop = FALSE]
-      mk <- colSums(Xk * wk) / sw_k
-      mu_k_f[k, ] <- mk
-      dk <- sweep(Xk, 2L, mk, "-")
-      X_c_f[ik, ] <- dk
-      W_mat_f <- W_mat_f + crossprod(dk, dk * wk)
+      if (!used_cand_sel) {
+        y_tr <- y_f[train_idx]; w_tr <- w_a[train_idx]; is_type_tr <- is_type_all[train_idx]
+        X_tr_f <- X_a[train_idx, , drop = FALSE]; X_te_f <- X_a[test_idx, , drop = FALSE]
+      }
+      if (any(!is.finite(X_tr_f)) || any(!is.finite(X_te_f))) {
+        for (jc in seq_len(ncol(X_tr_f))) {
+          fin_j <- is.finite(X_tr_f[, jc])
+          m_j <- if (any(fin_j)) stats::median(X_tr_f[fin_j, jc], na.rm = TRUE) else 0.0
+          if (!is.finite(m_j)) m_j <- 0.0
+          if (any(!fin_j)) X_tr_f[!fin_j, jc] <- m_j
+          bad_te_j <- !is.finite(X_te_f[, jc])
+          if (any(bad_te_j)) X_te_f[bad_te_j, jc] <- m_j
+        }
+      }
+      p_f <- ncol(X_tr_f)
+      if (isTRUE(trim_fold_outliers)) {
+        keep_tr <- .compute_fold_outlier_keep_mask(X_tr_f, y_tr, is_type_tr)
+        if (any(!keep_tr) && sum(keep_tr) >= K) {
+          X_tr_f <- X_tr_f[keep_tr, , drop = FALSE]; y_tr <- y_tr[keep_tr]; w_tr <- w_tr[keep_tr]
+        }
+      }
+      mu_k_f <- matrix(0.0, nrow = K, ncol = p_f); W_mat_f <- matrix(0.0, nrow = p_f, ncol = p_f)
+      X_c_f <- matrix(0.0, nrow = nrow(X_tr_f), ncol = p_f); w_tr_eff <- w_tr; w_corr_f <- 0.0
+      for (k in seq_len(K)) {
+        ik <- which(as.integer(y_tr) == k)
+        if (length(ik) == 0L) {
+          ik_all <- which(as.integer(y_f) == k)
+          if (use_cand && !is.null(med_tr_map) && all(colnames(X_tr_f) %in% colnames(X_cand))) {
+            fb_m <- X_cand[ik_all, colnames(X_tr_f), drop = FALSE]
+            for (jc in seq_len(ncol(fb_m))) { bj <- !is.finite(fb_m[, jc]); if (any(bj)) fb_m[bj, jc] <- med_tr_map[jc] }
+            mu_k_f[k, ] <- colMeans(fb_m)
+          } else {
+            mu_k_f[k, ] <- colMeans(X_a[ik_all, , drop = FALSE], na.rm = TRUE)
+            mu_k_f[k, !is.finite(mu_k_f[k, ])] <- 0.0
+          }
+          next
+        }
+        wk <- w_tr_eff[ik]; sw_k <- sum(wk)
+        if (sw_k <= 1e-12) { wk <- rep(1.0, length(ik)); sw_k <- sum(wk); w_tr_eff[ik] <- wk }
+        w_corr_f <- w_corr_f + (sum(wk^2) / sw_k)
+        Xk <- X_tr_f[ik, , drop = FALSE]; mk <- colSums(Xk * wk) / sw_k; mu_k_f[k, ] <- mk
+        dk <- sweep(Xk, 2L, mk, "-"); X_c_f[ik, ] <- dk
+        W_mat_f <- W_mat_f + crossprod(dk, dk * wk)
+      }
+      denom_f <- max(sum(w_tr_eff) - w_corr_f, 1.0)
+      S_w_f <- W_mat_f / denom_f
+      S_reg_f <- compute_ledoit_wolf_cov(S_w_f, X_centered = X_c_f, n_obs = nrow(X_tr_f), weights = w_tr_eff)
+      if (is.list(S_reg_f) && !is.null(S_reg_f$S_reg)) S_reg_f <- S_reg_f$S_reg
+      S_inv_f <- tryCatch(solve(S_reg_f), error = function(e) diag(1.0 / pmax(diag(S_reg_f), 1e-6), nrow = p_f, ncol = p_f))
+      pr_f <- character(length(test_idx))
+      for (ti in seq_along(test_idx)) {
+        diff_i <- sweep(mu_k_f, 2L, X_te_f[ti, ], "-")
+        d2_i <- rowSums((diff_i %*% S_inv_f) * diff_i)
+        pr_f[ti] <- g_levels[which.max(-0.5 * d2_i + log(priors))]
+      }
+      idx_out <- c(idx_out, test_idx); prd_out <- c(prd_out, pr_f)
     }
+    list(idx = idx_out, prd = prd_out)
+  }
 
-    denom_f <- max(sum(w_tr_eff) - w_corr_f, 1.0)
-    S_w_f <- W_mat_f / denom_f
-    S_reg_f <- compute_ledoit_wolf_cov(S_w_f, X_centered = X_c_f, n_obs = nrow(X_tr_f), weights = w_tr_eff)
-    if (is.list(S_reg_f) && !is.null(S_reg_f$S_reg)) S_reg_f <- S_reg_f$S_reg
-    S_inv_f <- tryCatch(solve(S_reg_f), error = function(e) diag(1.0 / pmax(diag(S_reg_f), 1e-6), nrow = p_f, ncol = p_f))
-
-    for (ti in seq_along(test_idx)) {
-      obs_i <- test_idx[ti]
-      diff_i <- sweep(mu_k_f, 2L, X_te_f[ti, ], "-")
-      d2_i <- rowSums((diff_i %*% S_inv_f) * diff_i)
-      ll_i <- -0.5 * d2_i + log(priors)
-      pred_cv[obs_i] <- g_levels[which.max(ll_i)]
-    }
+  n_wf <- if (length(u_folds) >= 8L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(u_folds)) else 1L
+  if (n_wf > 1L && exists("packera_mclapply", mode = "function")) {
+    f_ch <- parallel::splitIndices(length(u_folds), min(length(u_folds), n_wf))
+    f_res <- packera_mclapply(f_ch, function(ci) eval_fold_chunk(u_folds[ci]), mc.cores = length(f_ch))
+    for (fr in f_res) if (length(fr$idx) > 0L) pred_cv[fr$idx] <- fr$prd
+  } else {
+    fr1 <- eval_fold_chunk(u_folds)
+    if (length(fr1$idx) > 0L) pred_cv[fr1$idx] <- fr1$prd
   }
   round(mean(pred_cv == as.character(y_f), na.rm = TRUE), 4)
 }

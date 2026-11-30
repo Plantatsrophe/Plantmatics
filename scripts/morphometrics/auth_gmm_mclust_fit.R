@@ -195,6 +195,16 @@ run_bounded_clustvarsel <- function(X_mat, core_idx, max_k = 8L, timeout_sec = 2
   cvs_res
 }
 
+.mclust_fit_entropy <- function(f, n_obs) {
+  if (is.null(f) || is.null(f$G)) return(NA_real_)
+  gk <- as.integer(f$G[1L])
+  if (!is.finite(gk) || gk <= 1L) return(0.0)
+  if (is.null(f$z)) return(NA_real_)
+  zm <- matrix(as.numeric(f$z), nrow = n_obs, ncol = gk)
+  zm[!is.finite(zm)] <- 1.0 / gk
+  -sum(zm * log(pmax(zm, 1e-12)))
+}
+
 fit_parallel_mclust_gmm <- function(X_core, G_vec, modelNames = NULL, max_hc_subset = 1500L) {
   if (!requireNamespace("mclust", quietly = TRUE)) return(NULL)
   if (!("package:mclust" %in% search())) {
@@ -208,7 +218,13 @@ fit_parallel_mclust_gmm <- function(X_core, G_vec, modelNames = NULL, max_hc_sub
   ctrl <- mclust::emControl(itmax = c(180L, 180L), tol = c(1e-5, sqrt(.Machine$double.eps)))
 
   if (n_obs <= 40L && !has_ties) {
-    return(mclust::Mclust(X_core, G = G_int, modelNames = modelNames, control = ctrl, verbose = FALSE))
+    f_sm <- mclust::Mclust(X_core, G = G_int, modelNames = modelNames, control = ctrl, verbose = FALSE)
+    if (!is.null(f_sm) && !is.null(f_sm$G)) {
+      ke_sm <- stats::setNames(c(.mclust_fit_entropy(f_sm, n_obs)), as.character(f_sm$G[1L]))
+      if ("1" %in% as.character(G_int)) ke_sm[["1"]] <- 0.0
+      attr(f_sm, "k_entropies") <- ke_sm
+    }
+    return(f_sm)
   }
 
   prior_supported <- if (p_dim == 1L) {
@@ -239,13 +255,15 @@ fit_parallel_mclust_gmm <- function(X_core, G_vec, modelNames = NULL, max_hc_sub
   fit_one_cell <- function(idx) {
     g_i <- grid_df$G[idx]
     mn_i <- grid_df$modelName[idx]
-    tryCatch(
+    f <- tryCatch(
       mclust::Mclust(
         X_core, G = g_i, modelNames = mn_i,
         prior = prior_arg, control = ctrl, initialization = init_arg, verbose = FALSE
       ),
       error = function(e) NULL
     )
+    if (!is.null(f)) attr(f, "icl_entropy") <- .mclust_fit_entropy(f, n_obs)
+    f
   }
 
   use_par <- exists("packera_mclapply", mode = "function") && n_tasks >= 2L
@@ -274,13 +292,27 @@ fit_parallel_mclust_gmm <- function(X_core, G_vec, modelNames = NULL, max_hc_sub
     ncol = length(cand_models),
     dimnames = list(as.character(G_int), cand_models)
   )
+  ent_mat <- bic_mat
   for (idx in valid_idx) {
     r_nm <- as.character(grid_df$G[idx])
     c_nm <- as.character(grid_df$modelName[idx])
     bic_mat[r_nm, c_nm] <- as.numeric(fits[[idx]]$bic[1L])
+    ent_mat[r_nm, c_nm] <- as.numeric(attr(fits[[idx]], "icl_entropy"))
+  }
+  k_ent <- stats::setNames(rep(NA_real_, length(G_int)), as.character(G_int))
+  for (ri in seq_along(G_int)) {
+    r_nm <- as.character(G_int[ri])
+    if (G_int[ri] <= 1L) {
+      k_ent[ri] <- 0.0
+    } else {
+      rb <- bic_mat[ri, ]
+      if (any(is.finite(rb))) k_ent[ri] <- ent_mat[ri, which.max(ifelse(is.finite(rb), rb, -Inf))]
+    }
   }
   bics <- vapply(valid_idx, function(idx) as.numeric(fits[[idx]]$bic[1L]), numeric(1L))
   best_fit <- fits[[valid_idx[which.max(bics)]]]
   best_fit$BIC <- bic_mat
+  attr(best_fit, "k_entropies") <- k_ent
+  attr(best_fit, "ent_mat") <- ent_mat
   best_fit
 }

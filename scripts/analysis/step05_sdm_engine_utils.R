@@ -298,7 +298,7 @@ compute_continuous_boyce_index <- function(suitability_all, suitability_pres, n_
 
   .crop_resample <- function(r_src, nm_out, scale_div = 1.0) {
     tryCatch({
-      rs <- if (!isTRUE(tryCatch(terra::same.crs(r_src, tmpl_rast), error = function(e) FALSE))) terra::project(terra::crop(r_src, terra::project(terra::as.polygons(study_ext, crs = "EPSG:4326"), terra::crs(r_src))), tmpl_rast, method = "bilinear") else terra::resample(terra::crop(r_src, study_ext), tmpl_rast, method = "bilinear")
+      rs <- if (!isTRUE(tryCatch(terra::same.crs(r_src, tmpl_rast), error = function(e) FALSE))) terra::project(r_src, tmpl_rast, method = "bilinear", threads = TRUE) else terra::resample(terra::crop(r_src, study_ext), tmpl_rast, method = "bilinear")
       if (scale_div != 1.0) rs <- rs / scale_div; names(rs) <- nm_out; rs
     }, error = function(e) NULL)
   }
@@ -345,7 +345,10 @@ compute_continuous_boyce_index <- function(suitability_all, suitability_pres, n_
         }
       }
       for (tf in tif_files) {
-        bn <- tolower(basename(tf)); if (grepl("^((ph1to1h2o|cec7|fragvol|sandtotal|claytotal|silttotal)_(0|5|15)_cm|anylithicdpt)", bn)) next
+        need_aux <- (any(c("ilr_texture_1", "ilr_texture_2") %in% setdiff(kept_vars, names(loaded_layers))) && (is.null(raw_aux[["sand"]]) || is.null(raw_aux[["clay"]]))) || (("lithic_outcrop_index" %in% setdiff(kept_vars, names(loaded_layers))) && (is.null(raw_aux[["bedrock"]]) || is.null(raw_aux[["cfvo"]])))
+        if (all(kept_vars %in% names(loaded_layers)) && !need_aux) break
+        bn <- tolower(basename(tf)); if (grepl("^((ph1to1h2o|cec7|fragvol|sandtotal|claytotal|silttotal)_(0|5|15|30|60|100|150)_cm|anylithicdpt|resdept)", bn)) next
+        if (grepl("(^|/)dem_3dep_30m/", gsub("\\\\", "/", tf), ignore.case = TRUE) && !(sub("\\.(tif|tiff|grd)$", "", bn) %in% tolower(kept_vars))) next
         r_t <- tryCatch(terra::rast(tf), error = function(e) NULL); if (is.null(r_t)) next
         for (li in seq_along(names(r_t))) {
           lnm <- names(r_t)[li]; mapped_nm <- lnm; sdiv <- 1.0; tag <- paste(bn, tolower(lnm))

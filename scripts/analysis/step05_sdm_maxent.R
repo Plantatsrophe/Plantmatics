@@ -52,23 +52,63 @@ export_spatial_rf_figures <- function(df, srf_res, niche_res, out_path, pheno_re
   out[, cols, drop = FALSE]
 }
 
-.sdm_compute_fold_spatial_weights <- function(coords_tr, p_tr, w_base) {
+.sdm_build_spatial_kern_cache <- function(coords_mat) {
+  if (is.null(coords_mat) || nrow(coords_mat) < 2L || !exists("compute_spatial_balance_weights", mode = "function")) return(NULL)
+  lons <- suppressWarnings(as.numeric(coords_mat[, 1L])); lats <- suppressWarnings(as.numeric(coords_mat[, 2L]))
+  ok <- is.finite(lats) & is.finite(lons) & (abs(lats) <= 90.0) & (abs(lons) <= 180.0) & !(abs(lats) < 1e-6 & abs(lons) < 1e-6)
+  if (sum(ok) < 2L) return(NULL)
+  rlat <- (lats[ok] * (pi / 180.0)) + 0.0; rlon <- (lons[ok] * (pi / 180.0)) + 0.0
+  ck <- paste(rlat, rlon, sep = "_"); u_keys <- unique(ck); n_u <- length(u_keys)
+  if (n_u < 2L || n_u > 12000L) return(NULL)
+  fi <- match(u_keys, ck); ur_la <- rlat[fi]; ur_lo <- rlon[fi]
+  dlat <- outer(ur_la, ur_la, "-"); dlon <- outer(ur_lo, ur_lo, "-")
+  a_m <- sin(dlat / 2.0)^2 + (cos(ur_la) %o% cos(ur_la)) * (sin(dlon / 2.0)^2)
+  dkm <- 2.0 * 6371.0088 * asin(pmin(1.0, pmax(0.0, sqrt(pmax(0.0, a_m)))))
+  K_u <- matrix(exp(-(dkm^2) / (2.0 * (25.0^2))) + 0.35 * exp(-(dkm^2) / (2.0 * (75.0^2))), nrow = n_u, ncol = n_u)
+  diag(K_u) <- 1.35; list(u_keys = u_keys, K_u = K_u)
+}
+
+.sdm_map_coords_to_kern <- function(coords_mat, kern_cache) {
+  if (is.null(kern_cache) || is.null(coords_mat) || nrow(coords_mat) == 0L) return(NULL)
+  lons <- suppressWarnings(as.numeric(coords_mat[, 1L])); lats <- suppressWarnings(as.numeric(coords_mat[, 2L]))
+  ok <- is.finite(lats) & is.finite(lons) & (abs(lats) <= 90.0) & (abs(lons) <= 180.0) & !(abs(lats) < 1e-6 & abs(lons) < 1e-6)
+  uid <- rep(NA_integer_, length(lons))
+  if (any(ok)) uid[ok] <- match(paste((lats[ok] * (pi / 180.0)) + 0.0, (lons[ok] * (pi / 180.0)) + 0.0, sep = "_"), kern_cache$u_keys)
+  if (any(ok & is.na(uid))) return(NULL)
+  uid
+}
+
+.sdm_compute_fold_spatial_weights <- function(coords_tr, p_tr, w_base, kern_cache = NULL, u_id_tr = NULL) {
   n_tr <- length(p_tr); w_out <- as.numeric(w_base); w_out[!is.finite(w_out) | w_out <= 0.0] <- 1.0
   if (n_tr < 3L || !exists("compute_spatial_balance_weights", mode = "function")) return(w_out)
-  sb_df <- data.frame(
-    catalogNumber = paste0("SDM_TR_", seq_len(n_tr)),
-    longitude = as.numeric(coords_tr[, 1L]), latitude = as.numeric(coords_tr[, 2L]),
-    decimalLongitude = as.numeric(coords_tr[, 1L]), decimalLatitude = as.numeric(coords_tr[, 2L]),
-    species_standardized = ifelse(p_tr == 1L, "Presence", "Background"), stringsAsFactors = FALSE
-  )
-  sb_w <- tryCatch(as.numeric(compute_spatial_balance_weights(sb_df)), error = function(e) rep(1.0, n_tr))
-  if (length(sb_w) != n_tr) return(w_out)
+  if (!is.null(kern_cache) && !is.null(u_id_tr) && length(u_id_tr) == n_tr) {
+    sb_w <- rep(1.0, n_tr)
+    for (cls in c(1L, 0L)) {
+      sp_pos <- which(p_tr == cls); geo_pos <- sp_pos[!is.na(u_id_tr[sp_pos])]
+      if (length(geo_pos) < 2L) next
+      ug <- u_id_tr[geo_pos]; sub_u <- unique(ug); inv_i <- match(ug, sub_u)
+      cnt_u <- as.numeric(tabulate(inv_i, nbins = length(sub_u)))
+      dl <- (as.numeric(kern_cache$K_u[sub_u, sub_u, drop = FALSE] %*% cnt_u) - 0.35)[inv_i]
+      w_sp <- pmin(3.0, pmax(0.20, 1.0 / sqrt(pmax(dl, 1e-8))))
+      for (it in 1:3) { mc <- mean(w_sp, na.rm = TRUE); if (is.finite(mc) && mc > 0.0) w_sp <- pmin(3.0, pmax(0.20, w_sp / mc)) }
+      sb_w[geo_pos] <- round(w_sp, 6)
+    }
+  } else {
+    sb_df <- data.frame(
+      catalogNumber = paste0("SDM_TR_", seq_len(n_tr)),
+      longitude = as.numeric(coords_tr[, 1L]), latitude = as.numeric(coords_tr[, 2L]),
+      decimalLongitude = as.numeric(coords_tr[, 1L]), decimalLatitude = as.numeric(coords_tr[, 2L]),
+      species_standardized = ifelse(p_tr == 1L, "Presence", "Background"), stringsAsFactors = FALSE
+    )
+    sb_w <- tryCatch(as.numeric(compute_spatial_balance_weights(sb_df)), error = function(e) rep(1.0, n_tr))
+    if (length(sb_w) != n_tr) return(w_out)
+  }
   sb_w[!is.finite(sb_w) | sb_w <= 0.0] <- 1.0; sb_w <- pmin(4.0, pmax(0.10, sb_w))
   for (cls in c(1L, 0L)) { m_c <- which(p_tr == cls); if (length(m_c) >= 1L) sb_w[m_c] <- sb_w[m_c] / max(mean(sb_w[m_c], na.rm = TRUE), 1e-6) }
   w_out * sb_w
 }
 
-.sdm_prepare_fold_split <- function(X_tr_raw, p_tr, w_tr_base, coords_tr, X_te_raw = NULL, is_intra = FALSE, screen_fold = TRUE) {
+.sdm_prepare_fold_split <- function(X_tr_raw, p_tr, w_tr_base, coords_tr, X_te_raw = NULL, is_intra = FALSE, screen_fold = TRUE, kern_cache = NULL, u_id_tr = NULL) {
   cand_v <- colnames(X_tr_raw)
   clim_v <- grep("^(bio[0-9]|summer_moisture_|maritime_continentality_)", cand_v, value = TRUE, ignore.case = TRUE)
   topo_v <- grep("^(topo_|elevation($|_)|elev_)", cand_v, value = TRUE, ignore.case = TRUE)
@@ -89,7 +129,7 @@ export_spatial_rf_figures <- function(df, srf_res, niche_res, out_path, pheno_re
     X_tr_imp <- .sdm_impute_with_medians(X_tr_raw, sel_v, tr_med)
   }
   X_te_imp <- if (!is.null(X_te_raw)) .sdm_impute_with_medians(X_te_raw, sel_v, tr_med) else NULL
-  list(selected_vars = sel_v, train_medians = tr_med, X_tr_imp = X_tr_imp, X_te_imp = X_te_imp, w_tr = .sdm_compute_fold_spatial_weights(coords_tr, p_tr, w_tr_base))
+  list(selected_vars = sel_v, train_medians = tr_med, X_tr_imp = X_tr_imp, X_te_imp = X_te_imp, w_tr = .sdm_compute_fold_spatial_weights(coords_tr, p_tr, w_tr_base, kern_cache = kern_cache, u_id_tr = u_id_tr))
 }
 
 fit_and_project_maxent_sdm_maps <- function(
@@ -224,6 +264,10 @@ fit_and_project_maxent_sdm_maps <- function(
   if (write_prod_rasters) dir.create(raster_dir, recursive = TRUE, showWarnings = FALSE)
   gdal_deflate <- c("COMPRESS=DEFLATE", "PREDICTOR=2", "ZLEVEL=6")
 
+  sdm_kern_coords <- rbind(as.matrix(df_raw[elig_coord_only, c("longitude", "latitude"), drop = FALSE]),
+                           if (!is.null(bg_pool_df) && nrow(bg_pool_df) > 0L) as.matrix(bg_pool_df[, c("longitude", "latitude"), drop = FALSE]) else NULL)
+  sdm_kern_cache <- if (nrow(sdm_kern_coords) <= 12000L) .sdm_build_spatial_kern_cache(sdm_kern_coords) else NULL
+
   tg_bundles <- list(); fit_tasks <- list()
   for (tg in target_groups) {
     use_sp <- (tg %in% df_raw$species_standardized) && !(tg %in% grp_vec)
@@ -239,11 +283,12 @@ fit_and_project_maxent_sdm_maps <- function(
     comb_df <- rbind(pres_df, bg_df); n_bg <- nrow(bg_df)
     p_vec <- c(rep(1L, n_pres), rep(0L, n_bg)); w_vec <- as.numeric(comb_df$sdm_prior_weight_01)
     X_comb_raw <- comb_df[, kept_vars, drop = FALSE]; coords_comb <- as.matrix(comb_df[, c("longitude", "latitude")])
+    u_id_comb <- .sdm_map_coords_to_kern(coords_comb, sdm_kern_cache)
     k_folds <- min(5L, max(2L, n_pres))
     block_ids <- assign_spatial_grid_blocks(coords_comb, block_deg = block_deg_use, k = k_folds)
     if (length(unique(block_ids[p_vec == 1L])) < 2L && n_pres >= 2L) block_ids[p_vec == 1L] <- ((seq_len(n_pres) - 1L) %% min(k_folds, n_pres)) + 1L
     u_folds <- sort(unique(block_ids))
-    tg_bundles[[tg]] <- list(tg = tg, pres_mask = pres_mask, n_pres = n_pres, n_bg = n_bg, p_vec = p_vec, w_vec = w_vec, X_comb_raw = X_comb_raw, coords_comb = coords_comb)
+    tg_bundles[[tg]] <- list(tg = tg, pres_mask = pres_mask, n_pres = n_pres, n_bg = n_bg, p_vec = p_vec, w_vec = w_vec, X_comb_raw = X_comb_raw, coords_comb = coords_comb, u_id_comb = u_id_comb)
     for (fid in u_folds) {
       tr_idx <- which(block_ids != fid); te_idx <- which(block_ids == fid)
       if (sum(p_vec[tr_idx] == 1L) >= 2L && sum(p_vec[tr_idx] == 0L) >= 2L && length(te_idx) >= 1L) fit_tasks[[length(fit_tasks) + 1L]] <- list(kind = "cv", tg = tg, tr_idx = tr_idx, te_idx = te_idx)
@@ -262,12 +307,12 @@ fit_and_project_maxent_sdm_maps <- function(
       tk <- fit_tasks[[t_i]]; bd <- tg_bundles[[tk$tg]]
       if (identical(tk$kind, "cv")) {
         tr <- tk$tr_idx; te <- tk$te_idx
-        fd <- .sdm_prepare_fold_split(bd$X_comb_raw[tr, , drop = FALSE], bd$p_vec[tr], bd$w_vec[tr], bd$coords_comb[tr, , drop = FALSE], X_te_raw = bd$X_comb_raw[te, , drop = FALSE], is_intra = is_intra, screen_fold = TRUE)
+        fd <- .sdm_prepare_fold_split(bd$X_comb_raw[tr, , drop = FALSE], bd$p_vec[tr], bd$w_vec[tr], bd$coords_comb[tr, , drop = FALSE], X_te_raw = bd$X_comb_raw[te, , drop = FALSE], is_intra = is_intra, screen_fold = TRUE, kern_cache = sdm_kern_cache, u_id_tr = if (!is.null(bd$u_id_comb)) bd$u_id_comb[tr] else NULL)
         mx_cv <- .fit_single_maxent_model(bd$p_vec[tr], fd$X_tr_imp, fd$w_tr)
         rf_cv <- .fit_single_srf_binary_model(bd$p_vec[tr], fd$X_tr_imp, fd$w_tr, n_trees = 200L, num_threads = job_rf_th)
         list(oof_mx = mx_cv$predict_cloglog(fd$X_te_imp), oof_rf = rf_cv$predict_prob(fd$X_te_imp))
       } else {
-        fd_f <- .sdm_prepare_fold_split(bd$X_comb_raw, bd$p_vec, bd$w_vec, bd$coords_comb, X_te_raw = NULL, is_intra = is_intra, screen_fold = FALSE)
+        fd_f <- .sdm_prepare_fold_split(bd$X_comb_raw, bd$p_vec, bd$w_vec, bd$coords_comb, X_te_raw = NULL, is_intra = is_intra, screen_fold = FALSE, kern_cache = sdm_kern_cache, u_id_tr = bd$u_id_comb)
         list(mx_full = .fit_single_maxent_model(bd$p_vec, fd_f$X_tr_imp, fd_f$w_tr), rf_full = .fit_single_srf_binary_model(bd$p_vec, fd_f$X_tr_imp, fd_f$w_tr, n_trees = 300L, num_threads = job_rf_th), X_full_imp = fd_f$X_tr_imp)
       }
     }

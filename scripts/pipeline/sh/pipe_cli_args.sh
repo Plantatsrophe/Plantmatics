@@ -242,11 +242,18 @@ _pipe_finalize_cli_args() {
   if [[ "${DISCOVER_COMPLEXES}" == "true" && -n "${FOCAL_TAXON}" ]]; then
     AUTO_NEIGHBORS=true
   fi
-  if [[ -n "${THREADS}" ]]; then
-    export PLANTMATICS_MAX_WORKERS="${THREADS}"
-    export PACKERA_MAX_WORKERS="${THREADS}"
-    COMPUTE_ARGS+=("--threads" "${THREADS}")
+  EFF_THREADS="${THREADS:-${PLANTMATICS_MAX_WORKERS:-${PACKERA_MAX_WORKERS:-$(nproc 2>/dev/null || echo 8)}}}"
+  if ! [[ "${EFF_THREADS}" =~ ^[0-9]+$ ]] || [[ "${EFF_THREADS}" -lt 1 ]]; then
+    EFF_THREADS=8
   fi
+  export PLANTMATICS_MAX_WORKERS="${EFF_THREADS}"
+  export PACKERA_MAX_WORKERS="${EFF_THREADS}"
+  export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-1}"
+  export OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}"
+  export MKL_NUM_THREADS="${MKL_NUM_THREADS:-1}"
+  export VECLIB_MAXIMUM_THREADS="${VECLIB_MAXIMUM_THREADS:-1}"
+  export NUMEXPR_NUM_THREADS="${NUMEXPR_NUM_THREADS:-1}"
+  COMPUTE_ARGS+=("--threads" "${EFF_THREADS}")
   if [[ -n "${GPU_BATCH_SIZE}" ]]; then
     export PLANTMATICS_GPU_BATCH_SIZE="${GPU_BATCH_SIZE}"
     export PACKERA_GPU_BATCH_SIZE="${GPU_BATCH_SIZE}"

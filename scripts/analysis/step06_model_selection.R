@@ -292,16 +292,18 @@ estimate_ledoit_wolf_lambda <- function(X_centered) {
   if (requireNamespace("phangorn", quietly = TRUE)) {
     pr <- tryCatch({
       pd <- phangorn::phyDat(dna_mat, type = "DNA"); f0 <- phangorn::pml(tr_sub, data = pd, k = 4L); ctrl <- phangorn::pml.control(trace = 0)
-      fits <- list(JC = phangorn::optim.pml(f0, model = "JC", rearrangement = "none", control = ctrl),
-                   K80 = phangorn::optim.pml(f0, model = "K80", rearrangement = "none", control = ctrl),
-                   HKY = phangorn::optim.pml(f0, model = "HKY", rearrangement = "none", control = ctrl),
-                   "GTR+G" = phangorn::optim.pml(f0, model = "GTR", optGamma = TRUE, rearrangement = "none", control = ctrl))
+      fits <- list(JC = phangorn::optim.pml(f0, model = "JC", rearrangement = "none", control = ctrl), K80 = phangorn::optim.pml(f0, model = "K80", rearrangement = "none", control = ctrl),
+                   HKY = phangorn::optim.pml(f0, model = "HKY", rearrangement = "none", control = ctrl), "GTR+G" = phangorn::optim.pml(f0, model = "GTR", optGamma = TRUE, rearrangement = "none", control = ctrl))
       bics <- vapply(fits, function(f) { ll <- stats::logLik(f); dk <- attr(ll, "df"); if (is.null(dk)) dk <- f$df; -2 * as.numeric(ll) + as.numeric(dk) * log(max(1, ncol(dna_mat))) }, numeric(1L))
-      bm <- names(which.min(bics))
-      nw_bs <- if (identical(.Platform$OS.type, "unix") && exists("resolve_packera_workers", mode = "function")) min(8L, resolve_packera_workers(8L, 100L)) else 1L
-      bs <- tryCatch(phangorn::bootstrap.pml(fits[[bm]], bs = 100L, optNni = FALSE, multicore = (nw_bs > 1L), mc.cores = nw_bs, control = ctrl), error = function(e) NULL)
-      bs_ok <- if (is.list(bs)) Filter(function(x) inherits(x, "phylo"), bs) else list()
-      if (length(bs_ok) < 10L) bs_ok <- Filter(function(x) inherits(x, "phylo"), tryCatch(phangorn::bootstrap.pml(fits[[bm]], bs = 100L, optNni = FALSE, multicore = FALSE, control = ctrl), error = function(e) list()))
+      bm <- names(which.min(bics)); w0 <- as.numeric(attr(pd, "weight")); wm <- stats::rmultinom(100L, sum(w0), w0 / sum(w0)); nt <- length(tr_sub$tip.label)
+      nw_bs <- if (identical(.Platform$OS.type, "unix") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(58L, 100L) else 1L
+      eb <- function(b) {
+        db <- pd; attr(db, "weight") <- as.numeric(wm[, b])
+        tb <- if (nt >= 4L) suppressWarnings(tryCatch(phangorn::optim.pml(stats::update(fits[[bm]], data = db), optNni = TRUE, control = ctrl)$tree, error = function(e) NULL)) else NULL
+        if (inherits(tb, "phylo")) tb else suppressWarnings(tryCatch(ape::njs(phangorn::dist.ml(db)), error = function(e) NULL))
+      }
+      bs <- if (nw_bs > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(seq_len(100L), eb, mc.cores = nw_bs) else lapply(seq_len(100L), eb)
+      bs_ok <- Filter(function(x) inherits(x, "phylo"), bs)
       list(model = bm, boot = if (length(bs_ok) >= 10L) round(mean(as.numeric(ape::prop.clades(tr_sub, lapply(bs_ok, ape::unroot))), na.rm = TRUE), 2) else NA_real_)
     }, error = function(e) NULL)
     if (!is.null(pr) && is.finite(pr$boot)) return(pr)

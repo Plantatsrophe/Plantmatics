@@ -413,30 +413,49 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
     statuses: Dict[str, str] = {g1_eff: "skipped_discovery_flag"} if args.skip_discovery else {}
     if (rc := _run_stage_batch(ws, "", genus_cmds, args, statuses)) != 0:
         return rc
-    conn = _open_ro_conn(_resolve_ro_db_path(ws, args.db))
+    ro_db_file = _resolve_ro_db_path(ws, args.db)
+    conn = _open_ro_conn(ro_db_file)
     try:
         _compile_genus_summary(ws, genus_dir, g1_eff, g2, g3, conn)
         qualifying = discover_qualifying_eastern_species(ws, **disc_kw)
-        if not args.skip_intraspecific_sweep:
-            sp_jobs = max(1, int(getattr(args, "species_jobs", 1) or 1))
-            def _run_sp(sp_name: str) -> Tuple[str, str, int, Dict[str, str]]:
-                slug = slugify_taxon(sp_name); sp_pref = f"{parent_run_id}/{slug}/"; st_m: Dict[str, str] = {}
-                t_sub = max(1, int(args.threads) // min(sp_jobs, len(qualifying))) if (sp_jobs > 1 and args.threads) else args.threads
-                env_x = {"PLANTMATICS_NO_LATEST_SYMLINK": "1"} if (sp_jobs > 1 and len(qualifying) > 1) else None
-                return sp_name, slug, _run_stage_batch(ws, sp_name, _species_commands(run_script, sp_name, sp_pref, g1_eff, args, t_sub), args, st_m, env_x), st_m
-            if sp_jobs > 1 and len(qualifying) > 1:
-                with ThreadPoolExecutor(max_workers=min(sp_jobs, len(qualifying))) as ex:
-                    sp_res = list(ex.map(_run_sp, [sp for sp, _ in qualifying]))
-            else:
-                sp_res = [_run_sp(sp) for sp, _ in qualifying]
-            for sp_name, slug, rc_sp, st_m in sp_res:
-                statuses.update(st_m)
-                if rc_sp != 0: return rc_sp
-                compile_complex_resolution_summary(focal_taxon=sp_name, prefix=f"{parent_run_id}/{slug}/", discovery_run_id=g1_eff, workspace_root=ws, db_path=args.db, output_dir=parent_dir / slug)
-        master_rows = [_build_master_row(ws, conn, parent_run_id, sp, cnt, g1_eff, g2, not args.skip_intraspecific_sweep) for sp, cnt in qualifying]
     finally:
         if conn is not None:
             conn.close()
+    sweep_ran = not args.skip_intraspecific_sweep
+    if sweep_ran:
+        sp_jobs = max(1, int(getattr(args, "species_jobs", 1) or 1))
+        def _run_sp(sp_name: str) -> Tuple[str, str, int, Dict[str, str]]:
+            slug = slugify_taxon(sp_name); sp_pref = f"{parent_run_id}/{slug}/"; st_m: Dict[str, str] = {}
+            t_sub = max(1, int(args.threads) // min(sp_jobs, len(qualifying))) if (sp_jobs > 1 and args.threads) else args.threads
+            env_x = {"PLANTMATICS_NO_LATEST_SYMLINK": "1"} if (sp_jobs > 1 and len(qualifying) > 1) else None
+            return sp_name, slug, _run_stage_batch(ws, sp_name, _species_commands(run_script, sp_name, sp_pref, g1_eff, args, t_sub), args, st_m, env_x), st_m
+        if sp_jobs > 1 and len(qualifying) > 1:
+            with ThreadPoolExecutor(max_workers=min(sp_jobs, len(qualifying))) as ex:
+                sp_res = list(ex.map(_run_sp, [sp for sp, _ in qualifying]))
+        else:
+            sp_res = [_run_sp(sp) for sp, _ in qualifying]
+        for _sp_n, _sl, rc_sp, st_m in sp_res:
+            statuses.update(st_m)
+            if rc_sp != 0:
+                return rc_sp
+
+    def _compile_sp_row(item: Tuple[str, int]) -> Dict[str, Any]:
+        sp_name, cnt = item; slug = slugify_taxon(sp_name)
+        if sweep_ran:
+            compile_complex_resolution_summary(focal_taxon=sp_name, prefix=f"{parent_run_id}/{slug}/", discovery_run_id=g1_eff, workspace_root=ws, db_path=args.db, output_dir=parent_dir / slug)
+        th_conn = _open_ro_conn(ro_db_file)
+        try:
+            return _build_master_row(ws, th_conn, parent_run_id, sp_name, cnt, g1_eff, g2, sweep_ran)
+        finally:
+            if th_conn is not None:
+                th_conn.close()
+
+    if len(qualifying) >= 2:
+        sum_wk = min(len(qualifying), max(1, int(args.threads or os.cpu_count() or 8)), 32)
+        with ThreadPoolExecutor(max_workers=sum_wk) as ex_sum:
+            master_rows = list(ex_sum.map(_compile_sp_row, qualifying))
+    else:
+        master_rows = [_compile_sp_row(it) for it in qualifying]
 
     artifacts = (parent_dir / "Eastern_NA_Packera_Master_Synthesis.csv", parent_dir / "Eastern_NA_Packera_Monograph_Report.md", parent_dir / "monograph_run_manifest.json")
     has_cyto = any(r.get("reported_cytotypes") or int(r.get("n_cytovouchers_linked") or 0) > 0 for r in master_rows)

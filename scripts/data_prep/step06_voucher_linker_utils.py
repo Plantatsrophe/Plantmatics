@@ -24,14 +24,10 @@ from scripts.data_prep.step06_sample_metadata_utils import (
 
 
 def _load_db_vouchers(conn: Optional[sqlite3.Connection]) -> List[Dict[str, Any]]:
-    if conn is None:
-        return []
-    try:
-        cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(vouchers);").fetchall()}
-    except sqlite3.Error:
-        return []
-    if not cols:
-        return []
+    if conn is None: return []
+    try: cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(vouchers);").fetchall()}
+    except sqlite3.Error: return []
+    if not cols: return []
     select_cols = [c for c in (
         "catalogNumber", "recordNumber", "recordedBy", "scientificName", "species_standardized",
         "decimalLatitude", "decimalLongitude", "coordinateUncertainty", "stateProvince", "county",
@@ -48,16 +44,12 @@ def _normalize_exsiccatae_lookup_key(raw: Any) -> str:
 
 
 def _parse_int_ploidy(val: Any) -> Optional[int]:
-    if val is None or isinstance(val, bool):
-        return None
+    if val is None or isinstance(val, bool): return None
     txt = str(val).strip()
-    if not txt or txt.upper() in ("NA", "NAN", "NONE", "NULL"):
-        return None
+    if not txt or txt.upper() in ("NA", "NAN", "NONE", "NULL"): return None
     txt = txt[:-1].strip() if txt.lower().endswith("x") else txt
-    try:
-        iv = int(round(float(txt)))
-    except ValueError:
-        return None
+    try: iv = int(round(float(txt)))
+    except ValueError: return None
     return iv if 2 <= iv <= 16 else None
 
 
@@ -262,10 +254,42 @@ def _resolve_output_exsiccatae_key(voucher: Optional[Mapping[str, Any]], user_me
     return None
 
 
+_POP_PAT_CACHE: Dict[str, re.Pattern[str]] = {}
+_VOUCHER_LOOKUP_CACHE: Dict[int, Dict[str, Any]] = {}
+
+
+def _get_pop_pat(pop_tok: str) -> re.Pattern[str]:
+    if (pat := _POP_PAT_CACHE.get(pop_tok)) is None:
+        if len(_POP_PAT_CACHE) >= 1024: _POP_PAT_CACHE.clear()
+        pat = _POP_PAT_CACHE[pop_tok] = re.compile(rf"(?:^|[-_]){re.escape(pop_tok)}(?:[-_]|$)", re.IGNORECASE)
+    return pat
+
+
+def _get_voucher_lookup_ctx(vouchers: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    vid, n_v = id(vouchers), len(vouchers)
+    first_v, last_v = (vouchers[0], vouchers[-1]) if n_v > 0 else (None, None)
+    hit = _VOUCHER_LOOKUP_CACHE.get(vid)
+    if hit is not None and hit["ref"] is vouchers and hit["len"] == n_v and hit["first"] is first_v and hit["last"] is last_v:
+        return hit
+    if len(_VOUCHER_LOOKUP_CACHE) >= 4: _VOUCHER_LOOKUP_CACHE.clear()
+    by_cat = {str(v.get("catalogNumber") or ""): v for v in vouchers if v.get("catalogNumber")}
+    by_cat_ci = {k.upper(): v for k, v in by_cat.items()}
+    by_strip_cat: Dict[str, List[Mapping[str, Any]]] = {}
+    rec_entries: List[Tuple[str, str, Mapping[str, Any]]] = []
+    for v in vouchers:
+        if cat_c := strip_smart_quotes(v.get("catalogNumber") or "").upper():
+            by_strip_cat.setdefault(cat_c, []).append(v)
+        if rec_c := strip_smart_quotes(v.get("recordNumber") or "").upper():
+            rec_entries.append((rec_c, _canonical_taxon_equiv_key(v.get("species_standardized")), v))
+    ctx = {"ref": vouchers, "len": n_v, "first": first_v, "last": last_v, "by_cat": by_cat, "by_cat_ci": by_cat_ci, "by_strip_cat": by_strip_cat, "rec_entries": rec_entries, "ex_index": None}
+    _VOUCHER_LOOKUP_CACHE[vid] = ctx
+    return ctx
+
+
 def _score_voucher_match(voucher: Mapping[str, Any], code: str, sp_std: Optional[str], pop_tok: str, is_alias_fallback: bool) -> Optional[Tuple[Any, ...]]:
     rec, cat = strip_smart_quotes(voucher.get("recordNumber") or ""), strip_smart_quotes(voucher.get("catalogNumber") or "")
     v_sp = str(voucher.get("species_standardized") or "").strip()
-    pat = re.compile(rf"(?:^|[-_]){re.escape(pop_tok)}(?:[-_]|$)", re.IGNORECASE)
+    pat = _get_pop_pat(pop_tok)
     if not ((rec and pat.search(rec)) or (cat and pat.search(cat))):
         return None
     rec_up, code_up = rec.upper(), code.upper()
@@ -292,9 +316,13 @@ def _link_sample_to_voucher(
     exsiccatae_index: Optional[Mapping[str, Sequence[Mapping[str, Any]]]] = None,
 ) -> Dict[str, Any]:
     """Resolve 4-tier voucher linkage (`G1_Direct_Voucher` .. `G4_Ungeoreferenced_Tip`) with coordinate hygiene."""
-    voucher_by_cat = {str(v.get("catalogNumber") or ""): v for v in vouchers if v.get("catalogNumber")}
-    voucher_by_cat_ci = {k.upper(): v for k, v in voucher_by_cat.items()}
-    eff_index = exsiccatae_index if exsiccatae_index is not None else _build_exsiccatae_index(vouchers)
+    v_ctx = _get_voucher_lookup_ctx(vouchers)
+    voucher_by_cat, voucher_by_cat_ci = v_ctx["by_cat"], v_ctx["by_cat_ci"]
+    if exsiccatae_index is not None:
+        eff_index = exsiccatae_index
+    else:
+        if v_ctx["ex_index"] is None: v_ctx["ex_index"] = _build_exsiccatae_index(vouchers)
+        eff_index = v_ctx["ex_index"]
 
     def _siblings(v: Mapping[str, Any]) -> List[Mapping[str, Any]]:
         return _lookup_exsiccatae_candidates(*_voucher_exsiccatae_keys(v), eff_index)
@@ -319,19 +347,14 @@ def _link_sample_to_voucher(
             return None
 
     def _opt_int(val: Any) -> Optional[int]:
-        if val is None or isinstance(val, bool):
-            return None
+        if val is None or isinstance(val, bool): return None
         try:
-            f = float(val)
-            return int(round(f)) if np.isfinite(f) else None
-        except (TypeError, ValueError):
-            return None
+            f = float(val); return int(round(f)) if np.isfinite(f) else None
+        except (TypeError, ValueError): return None
 
     def _ret_g1(v: Mapping[str, Any], tier: str = "G1_Direct_Voucher") -> Dict[str, Any]:
         return {
-            "catalogNumber": str(v.get("catalogNumber")),
-            "voucher": v,
-            "linkage_tier": tier,
+            "catalogNumber": str(v.get("catalogNumber")), "voucher": v, "linkage_tier": tier,
             "exsiccatae_key": _resolve_output_exsiccatae_key(v, user_meta, field_row),
             "coordinateUncertainty": _opt_float(v.get("coordinateUncertainty")),
             "is_centroid_or_inst_coord": _coerce_flag_int(v.get("is_centroid_or_inst_coord")),
@@ -365,21 +388,14 @@ def _link_sample_to_voucher(
         sp_eq_main = _canonical_taxon_equiv_key(parsed.get("species_standardized"))
         probe_ids = [sample_id] + ([str(user_meta["project_id"])] if user_meta and user_meta.get("project_id") else [])
         if field_row and field_row.get("project_id"):
-            fpid = strip_smart_quotes(field_row["project_id"])
-            fsp_eq = _canonical_taxon_equiv_key(field_row.get("species_standardized"))
-            if not (sp_eq_main and fsp_eq and sp_eq_main != fsp_eq):
-                probe_ids.extend([fpid, re.sub(r"-\d{8}$", "", fpid)])
+            fpid, fsp_eq = strip_smart_quotes(field_row["project_id"]), _canonical_taxon_equiv_key(field_row.get("species_standardized"))
+            if not (sp_eq_main and fsp_eq and sp_eq_main != fsp_eq): probe_ids.extend([fpid, re.sub(r"-\d{8}$", "", fpid)])
+        by_strip_cat, rec_entries = v_ctx["by_strip_cat"], v_ctx["rec_entries"]
         for pid in probe_ids:
-            if not (pid_c := strip_smart_quotes(pid).upper()):
-                continue
-            cat_hits, rec_hits = [], []
-            for v in vouchers:
-                cat_c, rec_c = strip_smart_quotes(v.get("catalogNumber") or "").upper(), strip_smart_quotes(v.get("recordNumber") or "").upper()
-                vsp_eq = _canonical_taxon_equiv_key(v.get("species_standardized"))
-                if pid_c == cat_c: cat_hits.append(v)
-                elif rec_c and (pid_c == rec_c or pid_c.startswith(rec_c + "-")) and not (sp_eq_main and vsp_eq and sp_eq_main != vsp_eq): rec_hits.append(v)
-            if cat_hits:
+            if not (pid_c := strip_smart_quotes(pid).upper()): continue
+            if cat_hits := by_strip_cat.get(pid_c):
                 return _ret_g1(_upgrade(cat_hits[0]), eff_g1_tier)
+            rec_hits = [v for rec_c, vsp_eq, v in rec_entries if (pid_c == rec_c or pid_c.startswith(rec_c + "-")) and not (sp_eq_main and vsp_eq and sp_eq_main != vsp_eq)]
             if rec_hits:
                 exp_v: List[Mapping[str, Any]] = []; seen_c: set = set()
                 for rv in rec_hits:

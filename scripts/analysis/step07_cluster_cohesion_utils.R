@@ -1,7 +1,9 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 .norm_collector_surname <- function(cv) {
-  vapply(as.character(cv), function(s) {
+  cv_chr <- as.character(cv); if (length(cv_chr) == 0L) return(character(0))
+  u <- unique(cv_chr)
+  u_res <- vapply(u, function(s) {
     if (is.na(s) || !nzchar(trimws(s))) return("")
     x <- tolower(trimws(s))
     x <- gsub("(^|[^a-z0-9_])(et[[:space:]]+al\\.?|jr\\.?|sr\\.?|ii|iii|iv|dr\\.?|prof\\.?)($|[^a-z0-9_])", " ", x)
@@ -9,12 +11,31 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     if (grepl(",", x, fixed = TRUE)) {
       sur <- trimws(strsplit(x, ",", fixed = TRUE)[[1L]][1L])
     } else {
-      toks <- strsplit(gsub("[^a-z[:space:]-]+", " ", x), "[[:space:]]+")[[1L]]
-      toks <- toks[nchar(toks) >= 2L]
+      toks <- strsplit(gsub("[^a-z[:space:]-]+", " ", x), "[[:space:]]+")[[1L]]; toks <- toks[nchar(toks) >= 2L]
       sur <- if (length(toks) > 0L) toks[length(toks)] else ""
     }
     gsub("[^a-z-]", "", sur)
   }, character(1), USE.NAMES = FALSE)
+  u_res[match(cv_chr, u)]
+}
+
+.make_step07_idx_hash <- function(idx_v, key_v) {
+  e <- new.env(hash = TRUE, parent = emptyenv()); ok <- !is.na(key_v) & nzchar(key_v)
+  if (any(ok)) list2env(split(idx_v[ok], substr(key_v[ok], 1L, 250L)), envir = e)
+  e
+}
+
+.query_ll_grid_10km <- function(lat_i, lon_i, grid_env, n_tot) {
+  if (is.null(grid_env)) return(seq_len(n_tot))
+  if (abs(lon_i) > 179.0) return(seq_len(n_tot))
+  gy_i <- as.integer(floor(lat_i * 10.0)); gx_i <- as.integer(floor(lon_i * 10.0))
+  rx <- max(1L, as.integer(ceiling((10.0 / (111.0 * max(0.05, cos((abs(lat_i) + 0.1) * pi / 180.0)))) / 0.1)))
+  out <- integer(0)
+  for (dy in -1L:1L) for (dx in seq.int(-rx, rx)) {
+    hit <- get0(paste0(gy_i + dy, ":", gx_i + dx), envir = grid_env, inherits = FALSE)
+    if (length(hit) > 0L) out <- c(out, hit)
+  }
+  out
 }
 
 .county_eval_for_taxon_ctx <- function(row_i, ctx, bg_ctx) {
@@ -27,30 +48,36 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 }
 
 .eval_deme_peer_votes_ctx <- function(row_i, given_sp, cl_ctx, bg_ctx, mv) {
-  sur_i <- cl_ctx$coll_surname_all[row_i]; dm_i <- cl_ctx$spatial_deme_vec[row_i]
+  sur_i <- cl_ctx$coll_surname_all[row_i]; dm_i <- cl_ctx$spatial_deme_vec[row_i]; exs_i <- if (!is.null(cl_ctx$exs_clean_all)) cl_ctx$exs_clean_all[row_i] else ""
   sc_i <- bg_ctx$state_cnty_geo[row_i]; lat_i <- bg_ctx$lat_vec_geo[row_i]; lon_i <- bg_ctx$lon_vec_geo[row_i]; cat_i <- mv$cat_sheet_vec[row_i]
   has_ll_i <- is.finite(lat_i) && is.finite(lon_i); same_coll_sp <- character(0); same_deme_sp <- character(0)
   cp <- cl_ctx$clean_peer_df
   if (!is.null(cp) && nrow(cp) > 0L) {
-    ok_c <- (cp$cat != cat_i) & (cp$sp != given_sp); near_c <- rep(FALSE, nrow(cp))
+    cand_c <- integer(0)
     if (has_ll_i) {
-      ok_p <- ok_c & is.finite(cp$lat) & is.finite(cp$lon)
-      if (any(ok_p)) {
-        dkm_p <- .haversine_km_step07(lat_i, lon_i, cp$lat[ok_p], cp$lon[ok_p])
-        near_c[which(ok_p)[is.finite(dkm_p) & dkm_p <= 10.0]] <- TRUE
-      }
+      b_idx <- .query_ll_grid_10km(lat_i, lon_i, cl_ctx$cp_ll_grid, nrow(cp))
+      b_idx <- b_idx[is.finite(cp$lat[b_idx]) & is.finite(cp$lon[b_idx]) & (cp$cat[b_idx] != cat_i) & (cp$sp[b_idx] != given_sp)]
+      if (length(b_idx) > 0L) { dkm_p <- .haversine_km_step07(lat_i, lon_i, cp$lat[b_idx], cp$lon[b_idx]); cand_c <- c(cand_c, b_idx[is.finite(dkm_p) & dkm_p <= 10.0]) }
     }
-    if (!grepl("^SHEET_", dm_i) && nzchar(dm_i)) near_c[ok_c & nzchar(cp$deme_id) & (cp$deme_id == dm_i)] <- TRUE
-    if (!has_ll_i && nzchar(sc_i)) near_c[ok_c & (cp$state_cnty == sc_i)] <- TRUE
-    if (any(near_c)) {
-      same_deme_sp <- c(same_deme_sp, unique(cp$sp[near_c]))
-      if (nzchar(sur_i) && any(sc_hit <- near_c & (cp$surname == sur_i))) same_coll_sp <- c(same_coll_sp, unique(cp$sp[sc_hit]))
+    if (!grepl("^SHEET_", dm_i) && nzchar(dm_i) && !is.null(cl_ctx$cp_deme_hash)) cand_c <- c(cand_c, get0(substr(dm_i, 1L, 250L), envir = cl_ctx$cp_deme_hash, inherits = FALSE, ifnotfound = integer(0)))
+    if (nzchar(exs_i) && !is.null(cl_ctx$cp_exs_hash)) cand_c <- c(cand_c, get0(substr(exs_i, 1L, 250L), envir = cl_ctx$cp_exs_hash, inherits = FALSE, ifnotfound = integer(0)))
+    if (!has_ll_i && nzchar(sc_i) && !is.null(cl_ctx$cp_sc_hash)) cand_c <- c(cand_c, get0(substr(sc_i, 1L, 250L), envir = cl_ctx$cp_sc_hash, inherits = FALSE, ifnotfound = integer(0)))
+    if (length(cand_c) > 0L) {
+      cand_c <- unique(cand_c); cand_c <- cand_c[(cp$cat[cand_c] != cat_i) & (cp$sp[cand_c] != given_sp)]
+      if (length(cand_c) > 0L) {
+        same_deme_sp <- c(same_deme_sp, unique(cp$sp[cand_c]))
+        if (nzchar(sur_i) && any(sc_hit <- (cp$surname[cand_c] == sur_i))) same_coll_sp <- c(same_coll_sp, unique(cp$sp[cand_c[sc_hit]]))
+      }
     }
   }
   n_all <- length(mv$cat_sheet_vec)
   peer_j <- if (has_ll_i) {
-    ok_ll <- which((seq_len(n_all) != row_i) & (mv$cat_sheet_vec != cat_i) & is.finite(bg_ctx$lat_vec_geo) & is.finite(bg_ctx$lon_vec_geo))
+    ok_ll <- .query_ll_grid_10km(lat_i, lon_i, cl_ctx$all_ll_grid, n_all)
+    ok_ll <- ok_ll[(ok_ll != row_i) & (mv$cat_sheet_vec[ok_ll] != cat_i) & is.finite(bg_ctx$lat_vec_geo[ok_ll]) & is.finite(bg_ctx$lon_vec_geo[ok_ll])]
     if (length(ok_ll) > 0L) { dkm_j <- .haversine_km_step07(lat_i, lon_i, bg_ctx$lat_vec_geo[ok_ll], bg_ctx$lon_vec_geo[ok_ll]); ok_ll[is.finite(dkm_j) & dkm_j <= 10.0] } else integer(0)
+  } else if (nzchar(sc_i) && !is.null(cl_ctx$all_sc_hash)) {
+    ok_sc <- get0(substr(sc_i, 1L, 250L), envir = cl_ctx$all_sc_hash, inherits = FALSE, ifnotfound = integer(0))
+    ok_sc[(ok_sc != row_i) & (mv$cat_sheet_vec[ok_sc] != cat_i)]
   } else if (nzchar(sc_i)) which((seq_len(n_all) != row_i) & (mv$cat_sheet_vec != cat_i) & (bg_ctx$state_cnty_geo == sc_i)) else integer(0)
   for (pj in peer_j) {
     rf_pj <- mv$rf_pred_dv[pj]; cd_pj <- mv$cda_pred_dv[pj]
@@ -112,23 +139,31 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   list(best = plaus_cands[which.max(scores)], max_score = max(scores), peer_votes = pv)
 }
 
-.is_het_bas_cand <- function(bas_v, sp_v, df_all, rows_idx) {
+.build_het_type_status_lookup <- function(df_all) {
+  if (is.null(df_all) || !all(c("concept_synonymy_status", "typified_basionym") %in% names(df_all))) return(character(0))
+  tp_b <- if ("is_type_specimen" %in% names(df_all)) .step07_safe_bool(df_all$is_type_specimen) else rep(TRUE, nrow(df_all))
+  ok <- which(!is.na(df_all$typified_basionym) & nzchar(trimws(as.character(df_all$typified_basionym))) & !is.na(df_all$concept_synonymy_status))
+  if (length(ok) == 0L) return(character(0))
+  ok <- ok[order(!tp_b[ok])]
+  tp_sp <- if ("species_standardized" %in% names(df_all)) as.character(df_all$species_standardized[ok]) else rep("", length(ok))
+  tp_k <- paste(tolower(trimws(as.character(df_all$typified_basionym[ok]))), tolower(trimws(tp_sp)), sep = "||"); keep <- !duplicated(tp_k)
+  stats::setNames(as.character(df_all$concept_synonymy_status[ok][keep]), tp_k[keep])
+}
+
+.is_het_bas_cand <- function(bas_v, sp_v, df_all, rows_idx, het_type_keys = NULL) {
   m <- length(bas_v); out <- rep(FALSE, m)
   ok <- !is.na(bas_v) & nzchar(trimws(bas_v)) & !grepl("^(Ecotype|Morphotype|Cluster|Geno_Cluster|Subcluster|Complex)_[0-9]+", trimws(bas_v), ignore.case = TRUE)
   if (!any(ok)) return(out)
   if (!exists(".is_homotypic_sensu_stricto_basionym", mode = "function")) { out[ok] <- TRUE; return(out) }
-  df_sub <- df_all[rows_idx[ok], , drop = FALSE]
+  keep_cols <- intersect(c("backbone_basionym_name", "concept_synonymy_status", "typified_basionym"), names(df_all))
+  df_sub <- df_all[rows_idx[ok], keep_cols, drop = FALSE]
   if ("concept_synonymy_status" %in% names(df_sub)) {
+    if (is.null(het_type_keys)) het_type_keys <- .build_het_type_status_lookup(df_all)
     cs_sub <- rep(NA_character_, nrow(df_sub))
-    if (all(c("typified_basionym", "is_type_specimen") %in% names(df_all))) {
-      tp_m <- .step07_safe_bool(df_all$is_type_specimen) & !is.na(df_all$typified_basionym) & nzchar(trimws(as.character(df_all$typified_basionym)))
-      if (any(tp_m)) {
-        tp_sp <- if ("species_standardized" %in% names(df_all)) as.character(df_all$species_standardized[tp_m]) else rep("", sum(tp_m))
-        tp_k <- paste(tolower(trimws(as.character(df_all$typified_basionym[tp_m]))), tolower(trimws(tp_sp)), sep = "||")
-        qr_k <- paste(tolower(trimws(bas_v[ok])), tolower(trimws(sp_v[ok])), sep = "||")
-        hm <- match(qr_k, tp_k); hit <- !is.na(hm)
-        if (any(hit)) cs_sub[hit] <- as.character(df_all$concept_synonymy_status[tp_m][hm[hit]])
-      }
+    if (length(het_type_keys) > 0L) {
+      qr_k <- paste(tolower(trimws(bas_v[ok])), tolower(trimws(sp_v[ok])), sep = "||")
+      hm <- match(qr_k, names(het_type_keys)); hit <- !is.na(hm)
+      if (any(hit)) cs_sub[hit] <- unname(het_type_keys[hm[hit]])
     }
     df_sub$concept_synonymy_status <- cs_sub
   }
@@ -137,61 +172,39 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 }
 
 .compute_step07_sympatric_gold_bf_ctx <- function(df, bg_ctx, mv, is_intra, sp_clean_vec) {
-  n <- nrow(df)
-  sym_tx <- rep(NA_character_, n); sym_bf <- rep(NA_real_, n); sym_pp <- rep(NA_real_, n)
-  sym_d2 <- rep(NA_real_, n); sym_df <- rep(mv$p_type_morph, n); sym_in95 <- logical(n)
-  act_tx <- bg_ctx$active_taxa
-  if (isTRUE(is_intra) || length(act_tx) < 2L) {
-    return(list(sym_best_tx = sym_tx, sym_bf_vec = sym_bf, sym_pair_p = sym_pp, sym_gold_d2 = sym_d2, sym_gold_df = sym_df, sym_in_gold_95 = sym_in95))
-  }
+  n <- nrow(df); sym_tx <- rep(NA_character_, n); sym_bf <- rep(NA_real_, n); sym_pp <- rep(NA_real_, n)
+  sym_d2 <- rep(NA_real_, n); sym_df <- rep(mv$p_type_morph, n); sym_in95 <- logical(n); act_tx <- bg_ctx$active_taxa
+  if (isTRUE(is_intra) || length(act_tx) < 2L) return(list(sym_best_tx = sym_tx, sym_bf_vec = sym_bf, sym_pair_p = sym_pp, sym_gold_d2 = sym_d2, sym_gold_df = sym_df, sym_in_gold_95 = sym_in95))
   has_mx <- !is.null(bg_ctx$morph_X) && !is.null(bg_ctx$morph_centroids) && !is.null(bg_ctx$morph_S_inv) && (ncol(bg_ctx$morph_X) >= 2L)
   pd_m <- if (has_mx) ncol(bg_ctx$morph_X) else mv$p_type_morph
   ref_n_map <- stats::setNames(vapply(act_tx, function(tx) max(1.0, as.numeric(length(bg_ctx$syntopy_pool_by_tx[[tx]]$cats))), numeric(1)), act_tx)
   for (tx in act_tx) if (tx %in% names(mv$med_doy)) ref_n_map[[tx]] <- max(1.0, as.numeric(sum(sp_clean_vec == tx & mv$anchor_all & !mv$noise_all, na.rm = TRUE)))
+  has_gp_mat <- !is.null(bg_ctx$geo_plaus_mat) && identical(isTRUE(is_intra), bg_ctx$geo_is_intra) && all(act_tx %in% colnames(bg_ctx$geo_plaus_mat))
 
   for (i in seq_len(n)) {
-    g_sp <- sp_clean_vec[i]
-    if (is.na(g_sp) || !(g_sp %in% act_tx)) next
+    g_sp <- sp_clean_vec[i]; if (is.na(g_sp) || !(g_sp %in% act_tx)) next
     oth_all <- setdiff(act_tx, g_sp)
-    plaus_c <- oth_all[vapply(oth_all, function(ctx) isTRUE(.eval_taxon_geo_plausibility_ctx(i, ctx, bg_ctx, is_intra)$plausible), logical(1))]
+    plaus_c <- if (has_gp_mat) oth_all[bg_ctx$geo_plaus_mat[i, oth_all]] else oth_all[vapply(oth_all, function(ctx) isTRUE(.eval_taxon_geo_plausibility_ctx(i, ctx, bg_ctx, is_intra)$plausible), logical(1))]
     if (length(plaus_c) == 0L) next
     s04_tx <- if (!is.null(mv$cda_sym_tx_dv) && !is.na(mv$cda_sym_tx_dv[i]) && nzchar(trimws(mv$cda_sym_tx_dv[i]))) trimws(mv$cda_sym_tx_dv[i]) else NA_character_
     s04_ok <- !is.na(s04_tx) && (s04_tx %in% plaus_c) && is.finite(mv$cda_sym_bf_dv[i]) && is.finite(mv$cong_gold_d2_dv[i])
     df_s04 <- if (is.finite(mv$self_df_raw[i]) && mv$self_df_raw[i] >= 1.0) as.integer(round(mv$self_df_raw[i])) else pd_m
-
     if (s04_ok) {
-      sym_tx[i] <- s04_tx; sym_bf[i] <- mv$cda_sym_bf_dv[i]; sym_pp[i] <- mv$cda_sym_p_dv[i]
-      sym_d2[i] <- mv$cong_gold_d2_dv[i]; sym_df[i] <- df_s04
+      sym_tx[i] <- s04_tx; sym_bf[i] <- mv$cda_sym_bf_dv[i]; sym_pp[i] <- mv$cda_sym_p_dv[i]; sym_d2[i] <- mv$cong_gold_d2_dv[i]; sym_df[i] <- df_s04
     } else if (has_mx && (g_sp %in% rownames(bg_ctx$morph_centroids)) && all(is.finite(bg_ctx$morph_X[i, ]))) {
-      xi <- bg_ctx$morph_X[i, ]
-      mu_g <- bg_ctx$morph_centroids[g_sp, ]
-      n_g <- ref_n_map[[g_sp]]
-      if (isTRUE(mv$anchor_all[i]) && n_g >= 3.0) {
-        mu_g <- (n_g * mu_g - xi) / max(1.0, n_g - 1.0)
-        n_g <- max(1.0, n_g - 1.0)
-      }
-      dv_g <- xi - mu_g
-      d2_g <- max(0.0, as.numeric(t(dv_g) %*% bg_ctx$morph_S_inv %*% dv_g)) / (1.0 + 1.0 / max(1.0, n_g))
+      xi <- bg_ctx$morph_X[i, ]; mu_g <- bg_ctx$morph_centroids[g_sp, ]; n_g <- ref_n_map[[g_sp]]
+      if (isTRUE(mv$anchor_all[i]) && n_g >= 3.0) { mu_g <- (n_g * mu_g - xi) / max(1.0, n_g - 1.0); n_g <- max(1.0, n_g - 1.0) }
+      dv_g <- xi - mu_g; d2_g <- max(0.0, as.numeric(t(dv_g) %*% bg_ctx$morph_S_inv %*% dv_g)) / (1.0 + 1.0 / max(1.0, n_g))
       valid_pl <- intersect(plaus_c, rownames(bg_ctx$morph_centroids))
       if (length(valid_pl) > 0L) {
-        d2_pl <- vapply(valid_pl, function(ctx) {
-          dvc <- xi - bg_ctx$morph_centroids[ctx, ]
-          max(0.0, as.numeric(t(dvc) %*% bg_ctx$morph_S_inv %*% dvc)) / (1.0 + 1.0 / max(1.0, ref_n_map[[ctx]]))
-        }, numeric(1))
-        bi <- which.min(d2_pl)
-        mx_tx <- valid_pl[bi]; mx_d2 <- d2_pl[bi]
-        mx_bf <- exp(max(-12.0, min(9.21034, 0.5 * (d2_g - mx_d2))))
+        d2_pl <- vapply(valid_pl, function(ctx) { dvc <- xi - bg_ctx$morph_centroids[ctx, ]; max(0.0, as.numeric(t(dvc) %*% bg_ctx$morph_S_inv %*% dvc)) / (1.0 + 1.0 / max(1.0, ref_n_map[[ctx]])) }, numeric(1))
+        bi <- which.min(d2_pl); mx_tx <- valid_pl[bi]; mx_d2 <- d2_pl[bi]; mx_bf <- exp(max(-12.0, min(9.21034, 0.5 * (d2_g - mx_d2))))
         if (!is.na(mv$cda_pred_dv[i]) && mv$cda_pred_dv[i] == g_sp) mx_bf <- min(mx_bf, 1.0)
-        if (is.finite(mv$cda_given_p_dv[i]) && mv$cda_given_p_dv[i] > 0.0) {
-          mx_bf <- min(mx_bf, (1.0 - mv$cda_given_p_dv[i]) / max(mv$cda_given_p_dv[i], 1e-6))
-        }
-        sym_tx[i] <- mx_tx; sym_bf[i] <- round(mx_bf, 3); sym_pp[i] <- round(mx_bf / (1.0 + mx_bf), 4)
-        sym_d2[i] <- round(mx_d2, 4); sym_df[i] <- pd_m
+        if (is.finite(mv$cda_given_p_dv[i]) && mv$cda_given_p_dv[i] > 0.0) mx_bf <- min(mx_bf, (1.0 - mv$cda_given_p_dv[i]) / max(mv$cda_given_p_dv[i], 1e-6))
+        sym_tx[i] <- mx_tx; sym_bf[i] <- round(mx_bf, 3); sym_pp[i] <- round(mx_bf / (1.0 + mx_bf), 4); sym_d2[i] <- round(mx_d2, 4); sym_df[i] <- pd_m
       }
     }
-    if (!is.na(sym_tx[i]) && is.finite(sym_d2[i]) && is.finite(sym_df[i])) {
-      sym_in95[i] <- sym_d2[i] <= stats::qchisq(0.95, df = max(1L, sym_df[i]))
-    }
+    if (!is.na(sym_tx[i]) && is.finite(sym_d2[i]) && is.finite(sym_df[i])) sym_in95[i] <- sym_d2[i] <= stats::qchisq(0.95, df = max(1L, sym_df[i]))
   }
   list(sym_best_tx = sym_tx, sym_bf_vec = sym_bf, sym_pair_p = sym_pp, sym_gold_d2 = sym_d2, sym_gold_df = sym_df, sym_in_gold_95 = sym_in95)
 }
@@ -222,14 +235,24 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   if (length(miss_dm) > 0L) {
     ok_dm <- miss_dm[is.finite(lat_v_cl[miss_dm]) & is.finite(lon_v_cl[miss_dm])]
     if (length(ok_dm) >= 1L) {
-      dm_cls <- list()
+      la_ok <- lat_v_cl[ok_dm]; lo_ok <- lon_v_cl[ok_dm]
+      gy_ok <- as.integer(floor(la_ok / 0.15)); gx_ok <- as.integer(floor(lo_ok / 0.25))
+      dm_cls <- list(); dm_grid <- new.env(hash = TRUE, parent = emptyenv())
       for (ii in seq_along(ok_dm)) {
-        placed <- FALSE; la_i <- lat_v_cl[ok_dm[ii]]; lo_i <- lon_v_cl[ok_dm[ii]]
-        for (cid in seq_along(dm_cls)) {
-          mem <- dm_cls[[cid]]; dkm <- .haversine_km_step07(la_i, lo_i, lat_v_cl[ok_dm[mem]], lon_v_cl[ok_dm[mem]])
+        placed <- FALSE; la_i <- la_ok[ii]; lo_i <- lo_ok[ii]; gy_i <- gy_ok[ii]; gx_i <- gx_ok[ii]
+        cands <- if (abs(lo_i) > 179.0) seq_along(dm_cls) else {
+          rx <- max(1L, as.integer(ceiling((10.0 / (111.0 * max(0.05, cos((abs(la_i) + 0.1) * pi / 180.0)))) / 0.25))); cs <- integer(0)
+          for (dy in -1L:1L) for (dx in seq.int(-rx, rx)) { hit <- get0(paste0(gy_i + dy, ":", gx_i + dx), envir = dm_grid, inherits = FALSE); if (length(hit) > 0L) cs <- c(cs, hit) }
+          if (length(cs) > 1L) sort.int(unique(cs)) else cs
+        }
+        for (cid in cands) {
+          mem <- dm_cls[[cid]]; dkm <- .haversine_km_step07(la_i, lo_i, la_ok[mem], lo_ok[mem])
           if (all(is.finite(dkm) & dkm <= 10.0)) { dm_cls[[cid]] <- c(mem, ii); placed <- TRUE; break }
         }
-        if (!placed) dm_cls[[length(dm_cls) + 1L]] <- ii
+        if (!placed) {
+          nc <- length(dm_cls) + 1L; dm_cls[[nc]] <- ii; gk0 <- paste0(gy_i, ":", gx_i)
+          assign(gk0, c(get0(gk0, envir = dm_grid, inherits = FALSE, ifnotfound = integer(0)), nc), envir = dm_grid)
+        }
       }
       for (cid in seq_along(dm_cls)) spatial_deme_vec[ok_dm[dm_cls[[cid]]]] <- sprintf("S06_DEME_%04d", cid)
     }
@@ -237,9 +260,11 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     if (length(sm) > 0L) spatial_deme_vec[sm] <- ifelse(nzchar(bg_ctx$state_cnty_geo[sm]), paste0("CNTY_", bg_ctx$state_cnty_geo[sm]), paste0("SHEET_", mv$cat_sheet_vec[sm]))
   }
   coll_surname_all <- .norm_collector_surname(rec_by_v)
+  rn_clean <- tolower(gsub("[^a-z0-9]+", "", ifelse(is.na(rec_num_v), "", rec_num_v))); rn_clean[rn_clean %in% c("sn", "na", "none", "unknown", "0")] <- ""
+  exs_clean <- tolower(trimws(ifelse(is.na(exs_key_v), "", exs_key_v))); exs_clean[exs_clean %in% c("na", "none", "unknown", "null")] <- ""
 
   idx_cp <- which(mv$anchor_all & !mv$mo_all & !mv$noise_all & !mv$ext_non_type_all & !mv$open_hyb_dv & nzchar(sp_clean_vec) & (sp_clean_vec != "Unknown"))
-  df_cp <- if (length(idx_cp) > 0L) data.frame(sp = sp_clean_vec[idx_cp], surname = coll_surname_all[idx_cp], deme_id = spatial_deme_vec[idx_cp],
+  df_cp <- if (length(idx_cp) > 0L) data.frame(sp = sp_clean_vec[idx_cp], surname = coll_surname_all[idx_cp], deme_id = spatial_deme_vec[idx_cp], exs_key = exs_clean[idx_cp],
     state_cnty = bg_ctx$state_cnty_geo[idx_cp], lat = bg_ctx$lat_vec_geo[idx_cp], lon = bg_ctx$lon_vec_geo[idx_cp], cat = mv$cat_sheet_vec[idx_cp], stringsAsFactors = FALSE) else NULL
   db_cp <- NULL
   if (!is.null(bg_ctx$db_syntopy_rows) && nrow(bg_ctx$db_syntopy_rows) > 0L) {
@@ -249,16 +274,28 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       st_cp <- .norm_state_step07(dbr$stateProvince[kp]); cn_cp <- .norm_county_step07(dbr$county[kp])
       la_cp <- suppressWarnings(as.numeric(dbr$decimalLatitude[kp])); lo_cp <- suppressWarnings(as.numeric(dbr$decimalLongitude[kp]))
       la_cp[is_cdb] <- NA_real_; lo_cp[is_cdb] <- NA_real_
+      exs_db <- if ("exsiccatae_key" %in% names(dbr)) { ex_r <- tolower(trimws(ifelse(is.na(dbr$exsiccatae_key[kp]), "", as.character(dbr$exsiccatae_key[kp])))); ex_r[ex_r %in% c("na", "none", "unknown", "null")] <- ""; ex_r } else rep("", sum(kp))
       db_cp <- data.frame(sp = tx_cp[kp], surname = if ("recordedBy" %in% names(dbr)) .norm_collector_surname(dbr$recordedBy[kp]) else rep("", sum(kp)),
-        deme_id = rep("", sum(kp)), state_cnty = ifelse(nzchar(st_cp) & nzchar(cn_cp), paste(st_cp, cn_cp, sep = "||"), ""),
+        deme_id = rep("", sum(kp)), exs_key = exs_db, state_cnty = ifelse(nzchar(st_cp) & nzchar(cn_cp), paste(st_cp, cn_cp, sep = "||"), ""),
         lat = la_cp, lon = lo_cp, cat = as.character(dbr$catalogNumber[kp]), stringsAsFactors = FALSE)
     }
   }
   res_cp <- if (!is.null(df_cp) && !is.null(db_cp)) rbind(df_cp, db_cp) else if (!is.null(df_cp)) df_cp else db_cp
   clean_peer_df <- if (!is.null(res_cp) && nrow(res_cp) > 0L) res_cp else NULL
+  cp_ll_grid <- NULL; cp_deme_hash <- NULL; cp_exs_hash <- NULL; cp_sc_hash <- NULL
+  if (!is.null(clean_peer_df)) {
+    ok_cpl <- which(is.finite(clean_peer_df$lat) & is.finite(clean_peer_df$lon))
+    cp_ll_grid <- .make_step07_idx_hash(ok_cpl, paste0(as.integer(floor(clean_peer_df$lat[ok_cpl] * 10.0)), ":", as.integer(floor(clean_peer_df$lon[ok_cpl] * 10.0))))
+    ok_cpd <- which(nzchar(clean_peer_df$deme_id) & !grepl("^SHEET_", clean_peer_df$deme_id))
+    cp_deme_hash <- .make_step07_idx_hash(ok_cpd, clean_peer_df$deme_id[ok_cpd])
+    cp_exs_hash <- .make_step07_idx_hash(seq_len(nrow(clean_peer_df)), clean_peer_df$exs_key)
+    cp_sc_hash <- .make_step07_idx_hash(seq_len(nrow(clean_peer_df)), clean_peer_df$state_cnty)
+  }
+  ok_all_ll <- which(is.finite(lat_v_cl) & is.finite(lon_v_cl))
+  all_ll_grid <- .make_step07_idx_hash(ok_all_ll, paste0(as.integer(floor(lat_v_cl[ok_all_ll] * 10.0)), ":", as.integer(floor(lon_v_cl[ok_all_ll] * 10.0))))
+  all_sc_hash <- .make_step07_idx_hash(seq_len(n), bg_ctx$state_cnty_geo)
+  het_type_keys <- .build_het_type_status_lookup(df)
 
-  rn_clean <- tolower(gsub("[^a-z0-9]+", "", ifelse(is.na(rec_num_v), "", rec_num_v))); rn_clean[rn_clean %in% c("sn", "na", "none", "unknown", "0")] <- ""
-  exs_clean <- tolower(trimws(ifelse(is.na(exs_key_v), "", exs_key_v))); exs_clean[exs_clean %in% c("na", "none", "unknown", "null")] <- ""
   gathering_event_key_all <- ifelse(nzchar(exs_clean), paste0("EXS::", exs_clean),
     ifelse(nzchar(coll_surname_all) & nzchar(rn_clean), paste0("COLLNUM::", coll_surname_all, "::", rn_clean),
            paste0("EVT::", ifelse(nzchar(coll_surname_all), coll_surname_all, "unk_coll"), "::", ifelse(!is.na(yr_v) & nzchar(trimws(yr_v)), trimws(yr_v), "unk_yr"), "::", spatial_deme_vec)))
@@ -318,10 +355,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     }
     bm_cl <- trimws(ifelse(is.na(mv$nt_bas_dv[idx_cl]), "", mv$nt_bas_dv[idx_cl]))
     d2m_cl <- ifelse(is.finite(mv$bas_d2_dv[idx_cl]), mv$bas_d2_dv[idx_cl], mv$tm_d2_dv[idx_cl])
-    hm_m <- .is_het_bas_cand(bm_cl, rep(sp_k, length(idx_cl)), df, idx_cl) & (!is.finite(d2m_cl) | (d2m_cl <= mv$type_morph_chisq95))
+    hm_m <- .is_het_bas_cand(bm_cl, rep(sp_k, length(idx_cl)), df, idx_cl, het_type_keys) & (!is.finite(d2m_cl) | (d2m_cl <= mv$type_morph_chisq95))
     bn_cl <- trimws(ifelse(is.na(mv$nt_niche_bas_dv[idx_cl]), "", mv$nt_niche_bas_dv[idx_cl]))
     zn_cl <- mv$nt_niche_bas_z_dv[idx_cl]
-    hm_n <- .is_het_bas_cand(bn_cl, rep(sp_k, length(idx_cl)), df, idx_cl) & is.finite(zn_cl) & (zn_cl <= 2.5)
+    hm_n <- .is_het_bas_cand(bn_cl, rep(sp_k, length(idx_cl)), df, idx_cl, het_type_keys) & is.finite(zn_cl) & (zn_cl <= 2.5)
     cand_bs <- unique(c(bm_cl[hm_m], bn_cl[hm_n]))
     if (length(cand_bs) > 0L) {
       b_sc <- vapply(cand_bs, function(bn) {
@@ -378,15 +415,12 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         sig_gp <- (nzchar(mod_g_ss) && nzchar(mod_g_rg) && mod_g_ss != mod_g_rg) || (length(anth_rg) >= 3L && stats::median(abs(ddoy_all[anth_rg]), na.rm = TRUE) >= stats::median(mv$tau_ecotype_vec[anth_rg], na.rm = TRUE))
         sec_eco_cohesion_map[[rk]] <- isTRUE(ev_ok && sig_eco && (sig_m || sig_gp))
       }
-      Xm_u <- if (!is.null(bg_ctx$morph_X)) bg_ctx$morph_X else NULL
-      ug_rows <- which(sp_clean_vec == sp_k & !nzchar(mv$eco_reg_dv) & !nzchar(mv$bio_sec_dv))
+      Xm_u <- bg_ctx$morph_X; ug_rows <- which(sp_clean_vec == sp_k & !nzchar(mv$eco_reg_dv) & !nzchar(mv$bio_sec_dv))
       if (!is.null(Xm_u) && ncol(Xm_u) >= 1L && length(ug_rows) > 0L && length(ss_rows) >= 4L) {
         rg_u <- sort(unique(mv$eco_reg_dv[er_rows])); c_ok <- er_rows[stats::complete.cases(Xm_u[er_rows, , drop = FALSE])]
         if (length(c_ok) >= 8L && length(rg_u) >= 2L) {
-          pm_u <- min(ncol(Xm_u), 8L); Xtr <- Xm_u[c_ok, seq_len(pm_u), drop = FALSE]
-          mus_u <- lapply(rg_u, function(rn) colMeans(Xtr[mv$eco_reg_dv[c_ok] == rn, , drop = FALSE]))
-          Sw_u <- stats::cov(Xtr); Sr_u <- 0.80 * Sw_u + 0.20 * diag(max(mean(diag(as.matrix(Sw_u))), 1e-4), pm_u, pm_u)
-          Si_u <- tryCatch(solve(Sr_u), error = function(e) diag(1.0, pm_u, pm_u))
+          pm_u <- min(ncol(Xm_u), 8L); Xtr <- Xm_u[c_ok, seq_len(pm_u), drop = FALSE]; mus_u <- lapply(rg_u, function(rn) colMeans(Xtr[mv$eco_reg_dv[c_ok] == rn, , drop = FALSE]))
+          Sw_u <- stats::cov(Xtr); Sr_u <- 0.80 * Sw_u + 0.20 * diag(max(mean(diag(as.matrix(Sw_u))), 1e-4), pm_u, pm_u); Si_u <- tryCatch(solve(Sr_u), error = function(e) diag(1.0, pm_u, pm_u))
           for (ui in ug_rows[stats::complete.cases(Xm_u[ug_rows, seq_len(pm_u), drop = FALSE])]) {
             d2_u <- vapply(seq_along(rg_u), function(ki) { dv <- Xm_u[ui, seq_len(pm_u)] - mus_u[[ki]]; max(0.0, sum(dv * as.numeric(Si_u %*% dv))) }, numeric(1))
             pr_u <- exp(-0.5 * (d2_u - min(d2_u))); pr_u <- pr_u / max(sum(pr_u), 1e-12); bk <- which.max(pr_u)[1L]
@@ -395,27 +429,24 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         }
       }
     }
-    dj_secs <- unique(mv$bio_sec_dv[sp_clean_vec == sp_k & (mv$bio_sec_dv %in% c("Trans_Mississippi_Disjunct", "Allopatric_Disjunct_Sector"))])
-    for (sn in dj_secs) {
-      dk <- paste(sp_k, sn, sep = "||")
-      idx_dj <- which(sp_clean_vec == sp_k & mv$bio_sec_dv == sn & t1_pure_all & !mv$open_hyb_dv)
+    for (sn in unique(mv$bio_sec_dv[sp_clean_vec == sp_k & (mv$bio_sec_dv %in% c("Trans_Mississippi_Disjunct", "Allopatric_Disjunct_Sector"))])) {
+      dk <- paste(sp_k, sn, sep = "||"); idx_dj <- which(sp_clean_vec == sp_k & mv$bio_sec_dv == sn & t1_pure_all & !mv$open_hyb_dv)
       idx_mn <- which(sp_clean_vec == sp_k & mv$bio_sec_dv != sn & is.finite(lat_v_cl) & t1_pure_all & !mv$open_hyb_dv)
       if (length(idx_dj) == 0L || length(idx_mn) == 0L) { disjunct_sector_pass_map[[dk]] <- FALSE; next }
       gap_ok <- any(is.finite(mv$disj_gap_dv[idx_dj]) & mv$disj_gap_dv[idx_dj] >= 250.0)
       ev_dj <- if (n < 50L && !has_cc_g) length(idx_dj) >= 3L else (length(unique(gathering_event_key_all[idx_dj])) >= 5L && length(unique(spatial_deme_vec[idx_dj])) >= min(3L, max(1L, length(unique(spatial_deme_vec[idx_dj])))))
       g_dj <- mv$geno_gcl_dv[idx_dj]; g_dj <- g_dj[grepl("^Geno_Cluster_", g_dj)]; g_mn <- mv$geno_gcl_dv[idx_mn]; g_mn <- g_mn[grepl("^Geno_Cluster_", g_mn)]
-      sig_gd <- (length(g_dj) > 0L && length(g_mn) > 0L && length(intersect(unique(g_dj), unique(g_mn))) == 0L)
-      cz_dj <- mv$clim_z_dv[idx_dj]; sig_cd <- any(is.finite(cz_dj)) && (stats::median(cz_dj[is.finite(cz_dj)], na.rm = TRUE) > 1.5)
-      disjunct_sector_pass_map[[dk]] <- isTRUE(gap_ok && ev_dj && (sig_gd || (.hotelling_p(idx_mn, idx_dj) < 0.05) || sig_cd))
+      sig_gd <- (length(g_dj) > 0L && length(g_mn) > 0L && length(intersect(unique(g_dj), unique(g_mn))) == 0L); cz_dj <- mv$clim_z_dv[idx_dj]
+      disjunct_sector_pass_map[[dk]] <- isTRUE(gap_ok && ev_dj && (sig_gd || (.hotelling_p(idx_mn, idx_dj) < 0.05) || (any(is.finite(cz_dj)) && stats::median(cz_dj[is.finite(cz_dj)], na.rm = TRUE) > 1.5)))
     }
   }
   sym_bf_ctx <- .compute_step07_sympatric_gold_bf_ctx(df, bg_ctx, mv, is_intra, sp_clean_vec)
   list(sp_clean_vec = sp_clean_vec, g_cl_all = g_cl_all, t1_pure_all = t1_pure_all, edaph_z_all = edaph_z_all, ed_sp_all = ed_sp_all, d_edaph_all = d_edaph_all,
-       ddoy_all = ddoy_all, bf_all = bf_all, spatial_deme_vec = spatial_deme_vec, coll_surname_all = coll_surname_all, clean_peer_df = clean_peer_df,
-       azonal_flag_all = azonal_flag_all, cryptic_cluster_pass_map = cryptic_cluster_pass_map, cryptic_non_clinal_map = cryptic_non_clinal_map,
-       clinal_r2_map = clinal_r2_map, cluster_resurrect_bas_map = cluster_resurrect_bas_map,
-       sec_eco_cohesion_map = sec_eco_cohesion_map, sec_eco_basionym_map = sec_eco_basionym_map, disjunct_sector_pass_map = disjunct_sector_pass_map,
-       ungeoref_morph_regime_aff = ungeoref_morph_regime_aff, ungeoref_morph_regime_prob = ungeoref_morph_regime_prob,
+       ddoy_all = ddoy_all, bf_all = bf_all, spatial_deme_vec = spatial_deme_vec, coll_surname_all = coll_surname_all, exs_clean_all = exs_clean, clean_peer_df = clean_peer_df,
+       cp_ll_grid = cp_ll_grid, cp_deme_hash = cp_deme_hash, cp_exs_hash = cp_exs_hash, cp_sc_hash = cp_sc_hash, all_ll_grid = all_ll_grid, all_sc_hash = all_sc_hash,
+       het_type_keys = het_type_keys, azonal_flag_all = azonal_flag_all, cryptic_cluster_pass_map = cryptic_cluster_pass_map, cryptic_non_clinal_map = cryptic_non_clinal_map,
+       clinal_r2_map = clinal_r2_map, cluster_resurrect_bas_map = cluster_resurrect_bas_map, sec_eco_cohesion_map = sec_eco_cohesion_map, sec_eco_basionym_map = sec_eco_basionym_map,
+       disjunct_sector_pass_map = disjunct_sector_pass_map, ungeoref_morph_regime_aff = ungeoref_morph_regime_aff, ungeoref_morph_regime_prob = ungeoref_morph_regime_prob,
        sym_best_tx = sym_bf_ctx$sym_best_tx, sym_bf_vec = sym_bf_ctx$sym_bf_vec, sym_pair_p = sym_bf_ctx$sym_pair_p,
        sym_gold_d2 = sym_bf_ctx$sym_gold_d2, sym_gold_df = sym_bf_ctx$sym_gold_df, sym_in_gold_95 = sym_bf_ctx$sym_in_gold_95)
 }

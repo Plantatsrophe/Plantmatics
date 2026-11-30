@@ -145,12 +145,14 @@ enrich_geochem_wetland_predictors <- function(df, db_conn = NULL, env_dir = "dat
   if (is.null(tbl) || nrow(tbl) == 0L) return(prof_map)
   n_t <- nrow(tbl); bas_v <- .pick_gw_chr(tbl, "basionym_name", n_t); acc_v <- .pick_gw_chr(tbl, "accepted_scientific_name", n_t)
   sp_v <- .pick_gw_chr(tbl, "species_standardized", n_t); ic_v <- .pick_gw_chr(tbl, "nwpl_indicator_code", n_t); sc_v <- .pick_gw_num(tbl, "nwpl_wetland_score", n_t)
+  ho_col <- if ("homotypic_synonyms_json" %in% names(tbl)) as.character(tbl$homotypic_synonyms_json) else rep(NA_character_, n_t)
+  he_col <- if ("heterotypic_synonyms_json" %in% names(tbl)) as.character(tbl$heterotypic_synonyms_json) else rep(NA_character_, n_t)
+  ho_parsed <- lapply(ho_col, .parse_syn_json); he_parsed <- lapply(he_col, .parse_syn_json)
   for (r in seq_len(n_t)) {
-    ho_r <- if ("homotypic_synonyms_json" %in% names(tbl)) .parse_syn_json(tbl$homotypic_synonyms_json[r]) else character(0)
-    he_r <- if ("heterotypic_synonyms_json" %in% names(tbl)) .parse_syn_json(tbl$heterotypic_synonyms_json[r]) else character(0)
-    entry <- list(homo_toks = .norm_name_tokens(c(bas_v[r], ho_r)), hetero_toks = .norm_name_tokens(he_r),
-                  acc_toks = .norm_name_tokens(c(sp_v[r], acc_v[r])), nwpl_score = if (is.finite(sc_v[r])) sc_v[r] else NA_real_, nwpl_code = ic_v[r])
-    for (k in .norm_name_tokens(c(sp_v[r], acc_v[r]))) prof_map[[k]] <- entry
+    ac_r <- .norm_name_tokens(c(sp_v[r], acc_v[r]))
+    entry <- list(homo_toks = .norm_name_tokens(c(bas_v[r], ho_parsed[[r]])), hetero_toks = .norm_name_tokens(he_parsed[[r]]),
+                  acc_toks = ac_r, nwpl_score = if (is.finite(sc_v[r])) sc_v[r] else NA_real_, nwpl_code = ic_v[r])
+    for (k in ac_r) prof_map[[k]] <- entry
   }
   prof_map
 }
@@ -201,17 +203,18 @@ evaluate_step07_hydro_edaphic_and_basionym_guards <- function(master_df, db_conn
   carb_c <- master_df$soil_carbonate_c_pct; uc_grad <- master_df$ultramafic_calcareous_gradient
   dist_m <- master_df$nwi_wetland_dist_m; sgmc <- .pick_gw_chr(master_df, "sgmc_lithology_class", n)
   regime <- as.character(master_df$hydro_edaphic_niche_regime)
-  for (i in seq_len(n)) {
-    if (!(is.finite(ca_mg[i]) || is.finite(ni_cr[i]) || is.finite(carb_c[i]) || is.finite(uc_grad[i]) || is.finite(is_wet[i]) || is.finite(dist_m[i]) || is.finite(wsi[i]) || !is.na(sgmc[i]))) next
-    is_um_sgmc <- !is.na(sgmc[i]) && grepl("ultramafic|serpentin|peridotit|dunite", sgmc[i], ignore.case = TRUE)
-    is_um_chem <- (is.na(sgmc[i]) || grepl("mafic|ultramafic|serpentin|metamorphic", sgmc[i], ignore.case = TRUE)) && is.finite(ni_cr[i]) &&
-      ((ni_cr[i] >= 3.85 && (!is.finite(ca_mg[i]) || ca_mg[i] <= 0.90)) || (is.na(sgmc[i]) && ni_cr[i] >= 2.0 && is.finite(ca_mg[i]) && ca_mg[i] <= 0.25))
-    regime[i] <- if (is_um_sgmc || is_um_chem) "Ultramafic_Serpentine_Barren"
-    else if ((!is.na(is_wet[i]) && is_wet[i] == 1) || (is.finite(wsi[i]) && wsi[i] >= 0.65)) "Palustrine_Wetland_Fen"
-    else if ((is.finite(ca_mg[i]) && ca_mg[i] >= 2.0) || (is.finite(carb_c[i]) && carb_c[i] >= 0.5) || (is.finite(uc_grad[i]) && uc_grad[i] <= -0.35)) "Calcareous_Carbonate_Glade"
-    else if ((is.finite(ca_mg[i]) && ca_mg[i] < 1.2 && (!is.finite(ni_cr[i]) || ni_cr[i] < 4.0)) ||
-             (!is.na(sgmc[i]) && grepl("felsic|granit|quartzit", sgmc[i], ignore.case = TRUE) && (!is.finite(ca_mg[i]) || (ca_mg[i] < 2.0 && (!is.finite(ni_cr[i]) || ni_cr[i] < 4.0) && (!is.finite(carb_c[i]) || carb_c[i] < 0.5))))) "Siliceous_Felsic_Outcrop"
-    else "Mesic_Upland_Matrix"
+  has_any_gw <- is.finite(ca_mg) | is.finite(ni_cr) | is.finite(carb_c) | is.finite(uc_grad) | is.finite(is_wet) | is.finite(dist_m) | is.finite(wsi) | !is.na(sgmc)
+  if (any(has_any_gw)) {
+    is_um_sgmc <- !is.na(sgmc) & grepl("ultramafic|serpentin|peridotit|dunite", sgmc, ignore.case = TRUE)
+    is_um_chem <- (is.na(sgmc) | grepl("mafic|ultramafic|serpentin|metamorphic", sgmc, ignore.case = TRUE)) & is.finite(ni_cr) &
+      ((ni_cr >= 3.85 & (!is.finite(ca_mg) | ca_mg <= 0.90)) | (is.na(sgmc) & ni_cr >= 2.0 & is.finite(ca_mg) & ca_mg <= 0.25))
+    is_um <- is_um_sgmc | is_um_chem
+    is_fen <- (!is.na(is_wet) & is_wet == 1) | (is.finite(wsi) & wsi >= 0.65)
+    is_calc <- (is.finite(ca_mg) & ca_mg >= 2.0) | (is.finite(carb_c) & carb_c >= 0.5) | (is.finite(uc_grad) & uc_grad <= -0.35)
+    is_sil <- (is.finite(ca_mg) & ca_mg < 1.2 & (!is.finite(ni_cr) | ni_cr < 4.0)) |
+      (!is.na(sgmc) & grepl("felsic|granit|quartzit", sgmc, ignore.case = TRUE) & (!is.finite(ca_mg) | (ca_mg < 2.0 & (!is.finite(ni_cr) | ni_cr < 4.0) & (!is.finite(carb_c) | carb_c < 0.5))))
+    regime[has_any_gw] <- ifelse(is_um[has_any_gw], "Ultramafic_Serpentine_Barren", ifelse(is_fen[has_any_gw], "Palustrine_Wetland_Fen",
+      ifelse(is_calc[has_any_gw], "Calcareous_Carbonate_Glade", ifelse(is_sil[has_any_gw], "Siliceous_Felsic_Outcrop", "Mesic_Upland_Matrix"))))
   }
   master_df$hydro_edaphic_niche_regime <- regime
 
@@ -220,47 +223,63 @@ evaluate_step07_hydro_edaphic_and_basionym_guards <- function(master_df, db_conn
   has_res_col <- "resurrection_basionym" %in% names(master_df)
   res_vec <- .pick_gw_chr(master_df, "resurrection_basionym", n); ntb_vec <- .pick_gw_chr(master_df, "nearest_type_basionym", n)
   ntnb_vec <- .pick_gw_chr(master_df, "nearest_type_niche_basionym", n); ntbz_vec <- .pick_gw_num(master_df, "nearest_type_basionym_edaphic_z", n)
-  row_bas <- if ("backbone_basionym_name" %in% names(master_df)) .pick_gw_chr(master_df, "backbone_basionym_name", n) else .pick_gw_chr(master_df, "basionym_name", n)
+  has_bb_col <- "backbone_basionym_name" %in% names(master_df); bb_vec <- .pick_gw_chr(master_df, "backbone_basionym_name", n)
+  row_bas <- if (has_bb_col) bb_vec else .pick_gw_chr(master_df, "basionym_name", n)
+  has_cs_col <- "concept_synonymy_status" %in% names(master_df); cs_vec <- .pick_gw_chr(master_df, "concept_synonymy_status", n)
+  tb_vec <- .pick_gw_chr(master_df, "typified_basionym", n)
   row_ho <- if ("homotypic_synonyms_json" %in% names(master_df)) as.character(master_df$homotypic_synonyms_json) else rep(NA_character_, n)
   row_he <- if ("heterotypic_synonyms_json" %in% names(master_df)) as.character(master_df$heterotypic_synonyms_json) else rep(NA_character_, n)
   is_tp <- if ("is_type_specimen" %in% names(master_df)) (.coerce_int_flag(master_df$is_type_specimen, n) == 1L) else rep(FALSE, n); is_tp[is.na(is_tp)] <- FALSE
   syn_type <- as.character(master_df$basionym_synonymy_type); guard_status <- as.character(master_df$basionym_guard_status)
   niche_corrob <- as.logical(master_df$basionym_niche_corroborated); niche_corrob[is.na(niche_corrob)] <- FALSE
 
-  classify_bas <- function(cand, sp_i, row_df, ho_toks, he_toks, ac_toks, allow_acc, prefer_he) {
+  prof_env <- new.env(hash = TRUE, parent = emptyenv()); if (length(prof_map) > 0L) list2env(prof_map, envir = prof_env)
+  tok_env <- new.env(hash = TRUE, parent = emptyenv())
+  u_strs <- unique(c(sp_vec, acc_vec, row_bas, res_vec, ntb_vec, ntnb_vec, tb_vec)); u_strs <- u_strs[!is.na(u_strs) & nzchar(u_strs) & nchar(u_strs) <= 250L]
+  for (us in u_strs) assign(us, .norm_name_tokens(us), envir = tok_env)
+  get_toks <- function(s) if (is.na(s) || !nzchar(s)) character(0) else if (nchar(s) <= 250L) get0(s, envir = tok_env, inherits = FALSE, ifnotfound = character(0)) else .norm_name_tokens(s)
+  u_js <- unique(c(row_ho, row_he)); u_js <- u_js[!is.na(u_js) & nzchar(trimws(u_js)) & !(tolower(trimws(u_js)) %in% c("na", "null", "[]"))]
+  u_js_toks <- lapply(u_js, function(js) .norm_name_tokens(.parse_syn_json(js)))
+  ho_idx <- match(row_ho, u_js); he_idx <- match(row_he, u_js)
+
+  classify_bas <- function(cand, sp_i, row_idx, ho_toks, he_toks, ac_toks, allow_acc, prefer_he) {
     if (is.na(cand) || !nzchar(trimws(cand))) return(NA_character_)
-    ct <- .norm_name_tokens(cand)
+    ct <- get_toks(cand)
     if (prefer_he && any(ct %in% he_toks)) return("Heterotypic")
     if (any(ct %in% ho_toks)) return("Homotypic")
     if (!prefer_he && any(ct %in% he_toks)) return("Heterotypic")
     if (isTRUE(allow_acc) && any(ct %in% ac_toks)) return("Accepted_Type")
-    is_ho <- .check_homotypic_gw(cand, sp_i, row_df)
+    same_tb <- has_cs_col && is_tp[row_idx] && !is.na(tb_vec[row_idx]) && any(ct %in% get_toks(tb_vec[row_idx]))
+    ctx_df <- if (has_bb_col && same_tb) data.frame(backbone_basionym_name = bb_vec[row_idx], concept_synonymy_status = cs_vec[row_idx], stringsAsFactors = FALSE)
+      else if (has_bb_col) data.frame(backbone_basionym_name = bb_vec[row_idx], stringsAsFactors = FALSE)
+      else if (same_tb) data.frame(concept_synonymy_status = cs_vec[row_idx], stringsAsFactors = FALSE) else NULL
+    is_ho <- if (exists(".is_homotypic_sensu_stricto_basionym", mode = "function")) isTRUE(.is_homotypic_sensu_stricto_basionym(cand, sp_i, df = ctx_df)[1L]) else .fallback_is_homotypic_gw(cand, sp_i, ctx_df)
     if (isTRUE(is_ho)) return(if (isTRUE(allow_acc) && any(ct %in% ac_toks)) "Accepted_Type" else "Homotypic")
     if (identical(is_ho, FALSE)) return("Heterotypic")
     NA_character_
   }
   for (i in seq_len(n)) {
-    prof <- NULL; sp_i <- if (!is.na(sp_vec[i])) sp_vec[i] else acc_vec[i]; row_i <- master_df[i, , drop = FALSE]
-    for (k in .norm_name_tokens(c(sp_vec[i], acc_vec[i]))) if (k %in% names(prof_map)) { prof <- prof_map[[k]]; break }
+    prof <- NULL; sp_i <- if (!is.na(sp_vec[i])) sp_vec[i] else acc_vec[i]; sp_ac_t <- unique(c(get_toks(sp_vec[i]), get_toks(acc_vec[i])))
+    for (k in sp_ac_t) { p_hit <- get0(k, envir = prof_env, inherits = FALSE); if (!is.null(p_hit)) { prof <- p_hit; break } }
     if (!is.null(prof)) { if (!is.finite(nwpl_sc[i]) && is.finite(prof$nwpl_score)) nwpl_sc[i] <- prof$nwpl_score; if (is.na(nwpl_ic[i]) && !is.na(prof$nwpl_code)) nwpl_ic[i] <- prof$nwpl_code }
-    ho_toks <- unique(c(if (!is.null(prof)) prof$homo_toks else character(0), .norm_name_tokens(c(row_bas[i], .parse_syn_json(row_ho[i])))))
-    he_toks <- unique(c(if (!is.null(prof)) prof$hetero_toks else character(0), .norm_name_tokens(.parse_syn_json(row_he[i]))))
-    ac_toks <- unique(c(if (!is.null(prof)) prof$acc_toks else character(0), .norm_name_tokens(c(sp_vec[i], acc_vec[i]))))
+    ho_toks <- unique(c(if (!is.null(prof)) prof$homo_toks else character(0), get_toks(row_bas[i]), if (!is.na(ho_idx[i])) u_js_toks[[ho_idx[i]]] else character(0)))
+    he_toks <- unique(c(if (!is.null(prof)) prof$hetero_toks else character(0), if (!is.na(he_idx[i])) u_js_toks[[he_idx[i]]] else character(0)))
+    ac_toks <- unique(c(if (!is.null(prof)) prof$acc_toks else character(0), sp_ac_t))
     has_prof <- !is.null(prof) || length(ho_toks) > 0L || length(he_toks) > 0L
     morph_bas_i <- if (!is.na(res_vec[i])) res_vec[i] else ntb_vec[i]
     if (!is.na(res_vec[i])) {
-      cls_r <- classify_bas(res_vec[i], sp_i, row_i, ho_toks, he_toks, ac_toks, allow_acc = FALSE, prefer_he = FALSE)
+      cls_r <- classify_bas(res_vec[i], sp_i, i, ho_toks, he_toks, ac_toks, allow_acc = FALSE, prefer_he = FALSE)
       if (identical(cls_r, "Homotypic")) { syn_type[i] <- "Homotypic"; guard_status[i] <- "Homotypic_Sensu_Stricto_Lock"; res_vec[i] <- NA_character_ }
       else if (identical(cls_r, "Heterotypic")) { syn_type[i] <- "Heterotypic"; guard_status[i] <- "Heterotypic_Resurrection_Candidate" }
     } else if (!is.na(ntb_vec[i])) {
-      cls_n <- classify_bas(ntb_vec[i], sp_i, row_i, ho_toks, he_toks, ac_toks, allow_acc = is_tp[i], prefer_he = TRUE)
+      cls_n <- classify_bas(ntb_vec[i], sp_i, i, ho_toks, he_toks, ac_toks, allow_acc = is_tp[i], prefer_he = TRUE)
       if (identical(cls_n, "Heterotypic")) { syn_type[i] <- "Heterotypic"; guard_status[i] <- "Heterotypic_Resurrection_Candidate" }
       else if (identical(cls_n, "Homotypic")) { syn_type[i] <- "Homotypic"; guard_status[i] <- "Homotypic_Sensu_Stricto_Lock" }
       else if (identical(cls_n, "Accepted_Type")) { syn_type[i] <- "Accepted_Type"; guard_status[i] <- "Homotypic_Sensu_Stricto_Lock" }
     } else if (is_tp[i] && has_prof) { syn_type[i] <- "Accepted_Type"; guard_status[i] <- "Homotypic_Sensu_Stricto_Lock" }
     if (!is.na(ntnb_vec[i]) && is.finite(ntbz_vec[i]) && (ntbz_vec[i] <= 2.5)) {
-      cls_nb <- classify_bas(ntnb_vec[i], sp_i, row_i, ho_toks, he_toks, ac_toks, allow_acc = is_tp[i], prefer_he = TRUE)
-      same_bas <- is.na(morph_bas_i) || any(.norm_name_tokens(ntnb_vec[i]) %in% .norm_name_tokens(morph_bas_i))
+      cls_nb <- classify_bas(ntnb_vec[i], sp_i, i, ho_toks, he_toks, ac_toks, allow_acc = is_tp[i], prefer_he = TRUE)
+      same_bas <- is.na(morph_bas_i) || any(get_toks(ntnb_vec[i]) %in% get_toks(morph_bas_i))
       if (identical(cls_nb, "Heterotypic") && (is.na(syn_type[i]) || identical(syn_type[i], "Heterotypic"))) {
         syn_type[i] <- "Heterotypic"; guard_status[i] <- "Heterotypic_Resurrection_Candidate"; if (same_bas) niche_corrob[i] <- TRUE
       } else if (identical(cls_nb, "Homotypic") && is.na(syn_type[i])) { syn_type[i] <- "Homotypic"; guard_status[i] <- "Homotypic_Sensu_Stricto_Lock" }

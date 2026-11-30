@@ -21,9 +21,7 @@ from scripts.vision.leaf_geometry_utils import compute_lm3_shape_metrics
 from scripts.vision.lm3_compat import measure_lm3_white_peak_and_roughness, rotate_image
 from scripts.vision.lm3_data_loader import _CALIBRATED_SCALE_SOURCES, load_ruler_calibrations
 from scripts.vision.step02_leaf_traits_utils import (
-    evaluate_leaf_damage_and_fold_qc,
-    extract_packera_leaf_margin_and_base_traits,
-    measure_enclosed_interlobe_void_frac,
+    evaluate_leaf_damage_and_fold_qc, extract_packera_leaf_margin_and_base_traits, measure_enclosed_interlobe_void_frac,
 )
 
 logger = logging.getLogger("RescoreStep02")
@@ -41,9 +39,8 @@ _QC_INPUT_COLS: Tuple[str, ...] = (
     "margin_serration_index", "margin_tooth_acuteness", "terminal_lobe_area_frac",
 )
 _QC_RESULT_COLS: Tuple[str, ...] = (
-    "solidity", "circularity", "enclosed_void_frac", "hole_area_frac",
-    "is_crop_clipped", "detector_class_id", "bilateral_lobe_symmetry",
-    "efa_qc_pass", "qc_flag_reason", "basal_cordate_index",
+    "solidity", "circularity", "enclosed_void_frac", "hole_area_frac", "is_crop_clipped", "detector_class_id",
+    "bilateral_lobe_symmetry", "efa_qc_pass", "qc_flag_reason", "basal_cordate_index",
     "margin_serration_index", "margin_tooth_acuteness", "terminal_lobe_area_frac",
 )
 
@@ -201,28 +198,31 @@ def _eval_sheet_qc_batch_worker(task: Tuple[str, list, str, bool]) -> list:
     return [(pos_i, _eval_row_with_sheet(r_i, d_dir, seg_partial, s_bgr)) for pos_i, r_i in indexed_rows]
 
 
+def _init_qc_worker() -> None:
+    cv2.setNumThreads(1)
+
+
 def _apply_scale_updates_and_normalize(el_df: pd.DataFrame, ruler_cal_scales: Dict[str, float], unboxed_scales: Dict[str, float], cal_src_set: set[str]) -> None:
     """Apply newly solved ruler scales onto `el_df` and normalize `scale_source` provenance."""
     _ = unboxed_scales
-    _num_at = lambda idx_c, col: pd.to_numeric(el_df.at[idx_c, col], errors="coerce") if col in el_df.columns else np.nan
     if ruler_cal_scales:
-        for idx_c in el_df.index[el_df["catalogNumber"].astype(str).str.strip().isin(ruler_cal_scales)]:
-            new_px = float(ruler_cal_scales[str(el_df.at[idx_c, "catalogNumber"]).strip()])
-            el_df.at[idx_c, "pixels_per_mm"], el_df.at[idx_c, "is_calibrated_mm"], el_df.at[idx_c, "scale_source"] = new_px, 1, "ruler_calibrated"
-            if "voucher_px_per_mm" in el_df.columns:
-                el_df.at[idx_c, "voucher_px_per_mm"] = new_px
-            if "voucher_is_cal" in el_df.columns:
-                el_df.at[idx_c, "voucher_is_cal"] = 1
-            for px_col, mm_col, denom, dec, allow_z in (("area_px", "area_mm2", new_px ** 2, 2, False), ("blade_length_px", "blade_length_mm", new_px, 3, False), ("petiole_length_px", "petiole_length_mm", new_px, 3, True), ("petiole_width_px", "petiole_width_mm", new_px, 4, False)):
-                val = _num_at(idx_c, px_col)
-                if pd.notna(val) and (float(val) >= 0.0 if allow_z else float(val) > 0.0):
-                    el_df.at[idx_c, mm_col] = round(float(val) / denom, dec)
-            blpx, bwpx = _num_at(idx_c, "blade_length_px"), _num_at(idx_c, "blade_width_px")
-            if (pd.isna(bwpx) or float(bwpx) <= 0.0) and pd.notna(blpx) and float(blpx) > 0.0 and "aspect_ratio" in el_df.columns:
-                ar_v = _num_at(idx_c, "aspect_ratio")
-                bwpx = (float(blpx) / float(ar_v)) if (pd.notna(ar_v) and float(ar_v) > 1e-6) else bwpx
-            if pd.notna(bwpx) and float(bwpx) > 0.0:
-                el_df.at[idx_c, "blade_width_mm"] = round(float(bwpx) / new_px, 3)
+        mapped_px = el_df["catalogNumber"].astype(str).str.strip().map(ruler_cal_scales)
+        if bool((m_upd := mapped_px.notna()).any()):
+            new_px = mapped_px.loc[m_upd].astype(float)
+            el_df.loc[m_upd, "pixels_per_mm"], el_df.loc[m_upd, "is_calibrated_mm"], el_df.loc[m_upd, "scale_source"] = new_px, 1, "ruler_calibrated"
+            for v_col, v_val in (("voucher_px_per_mm", new_px), ("voucher_is_cal", 1)):
+                if v_col in el_df.columns:
+                    el_df.loc[m_upd, v_col] = v_val
+            for px_col, mm_col, pwr, dec, allow_z in (("area_px", "area_mm2", 2, 2, False), ("blade_length_px", "blade_length_mm", 1, 3, False), ("petiole_length_px", "petiole_length_mm", 1, 3, True), ("petiole_width_px", "petiole_width_mm", 1, 4, False)):
+                if px_col in el_df.columns and bool((ok := (pv := pd.to_numeric(el_df.loc[m_upd, px_col], errors="coerce")).notna() & (pv >= 0.0 if allow_z else pv > 0.0)).any()):
+                    el_df.loc[pv.index[ok], mm_col] = (pv.loc[ok] / (new_px.loc[pv.index[ok]] ** pwr)).round(dec)
+            blpx = pd.to_numeric(el_df.loc[m_upd, "blade_length_px"], errors="coerce") if "blade_length_px" in el_df.columns else pd.Series(np.nan, index=new_px.index)
+            bwpx = pd.to_numeric(el_df.loc[m_upd, "blade_width_px"], errors="coerce") if "blade_width_px" in el_df.columns else pd.Series(np.nan, index=new_px.index)
+            if "aspect_ratio" in el_df.columns:
+                ar_v = pd.to_numeric(el_df.loc[m_upd, "aspect_ratio"], errors="coerce")
+                bwpx = bwpx.where(~((bwpx.isna() | (bwpx <= 0.0)) & blpx.notna() & (blpx > 0.0) & ar_v.notna() & (ar_v > 1e-6)), blpx / ar_v)
+            if bool((ok_bw := bwpx.notna() & (bwpx > 0.0)).any()):
+                el_df.loc[bwpx.index[ok_bw], "blade_width_mm"] = (bwpx.loc[ok_bw] / new_px.loc[bwpx.index[ok_bw]]).round(3)
 
     is_cal_arr = pd.to_numeric(el_df["is_calibrated_mm"], errors="coerce").fillna(0).astype(int)
     px_arr = pd.to_numeric(el_df["pixels_per_mm"], errors="coerce")
@@ -239,25 +239,19 @@ def _apply_scale_updates_and_normalize(el_df: pd.DataFrame, ruler_cal_scales: Di
 def run_ruler_calibration_backfill(el_df: pd.DataFrame, eff_data_dir: Path, n_workers: int) -> Tuple[Dict[str, float], Dict[str, float]]:
     """Backfill empirical LeafMachine3 ruler calibrations from `<lm3_project>/<run>.sqlite` onto `el_df`."""
     _ = n_workers
-    load_cal_fn = _resolve_hook("load_ruler_calibrations", load_ruler_calibrations)
-    cal_src_set = {str(s).strip().lower() for s in _CALIBRATED_SCALE_SOURCES}
+    load_cal_fn, cal_src_set = _resolve_hook("load_ruler_calibrations", load_ruler_calibrations), {str(s).strip().lower() for s in _CALIBRATED_SCALE_SOURCES}
     for col_d, val_d in (("scale_source", ""), ("is_calibrated_mm", 0), ("pixels_per_mm", np.nan)):
         if col_d not in el_df.columns:
             el_df[col_d] = val_d
-
     ruler_cal_scales: Dict[str, float] = {}
     for cand_dir in (eff_data_dir / "lm3_project", eff_data_dir):
         if cand_dir.is_dir():
             c_map = load_cal_fn(cand_dir)
-            src_map = getattr(c_map, "sources", {}) or {}
-            rec_map = getattr(c_map, "records", {}) or {}
+            src_map, rec_map = getattr(c_map, "sources", {}) or {}, getattr(c_map, "records", {}) or {}
             for cat_k, px_v in c_map.items():
-                cf_s = str(src_map.get(cat_k, "")).strip().lower()
-                ws_v = float((rec_map.get(cat_k) or {}).get("work_scale", 1.0) or 1.0)
+                cf_s, ws_v = str(src_map.get(cat_k, "")).strip().lower(), float((rec_map.get(cat_k) or {}).get("work_scale", 1.0) or 1.0)
                 if cf_s in cal_src_set and px_v is not None and float(px_v) > 0.0:
-                    eff_px = (float(px_v) / ws_v) if ws_v < 1.0 else float(px_v)
-                    ruler_cal_scales[str(cat_k)] = round(eff_px, 4)
-
+                    ruler_cal_scales[str(cat_k)] = round((float(px_v) / ws_v) if ws_v < 1.0 else float(px_v), 4)
     _apply_scale_updates_and_normalize(el_df, ruler_cal_scales, {}, cal_src_set)
     return ruler_cal_scales, {}
 
@@ -266,18 +260,19 @@ def run_leaf_qc_evaluation(el_df: pd.DataFrame, eff_data_dir: Path, seg_partial:
     """Evaluate read-only leaf QC gates and Packera traits across `el_df` in parallel, preserving archival tag evictions."""
     prev_archival = el_df["qc_flag_reason"].fillna("").astype(str).str.contains("NON_PLANT_ARCHIVAL_ARTIFACT", regex=False).to_numpy() if "qc_flag_reason" in el_df.columns else np.zeros(len(el_df), dtype=bool)
     qc_worker, proc_pool = _resolve_hook("_eval_single_leaf_qc_worker", _eval_single_leaf_qc_worker), _resolve_hook("ProcessPoolExecutor", ProcessPoolExecutor)
+    pool_kw: Dict[str, Any] = {"max_workers": n_workers, **({"initializer": _init_qc_worker} if proc_pool is ProcessPoolExecutor else {})}
     recs_all = el_df[[c for c in _QC_INPUT_COLS if c in el_df.columns]].to_dict(orient="records")
     if qc_worker is _eval_single_leaf_qc_worker and len(el_df) >= 64 and n_workers > 1:
         by_cat: Dict[str, list] = {}
         for pos_i, r_d in enumerate(recs_all):
             by_cat.setdefault(str(r_d.get("catalogNumber") or ""), []).append((pos_i, r_d))
         s_tasks, qc_results = [(c_k, rows_k, str(eff_data_dir), seg_partial) for c_k, rows_k in by_cat.items()], [{}] * len(recs_all)
-        with proc_pool(max_workers=n_workers) as pool:
+        with proc_pool(**pool_kw) as pool:
             for batch_out in pool.map(_eval_sheet_qc_batch_worker, s_tasks, chunksize=max(1, min(16, len(s_tasks) // (n_workers * 2) or 1))):
                 for pos_i, res_d in batch_out:
                     qc_results[pos_i] = res_d
     elif len(el_df) >= 64 and n_workers > 1:
-        with proc_pool(max_workers=n_workers) as pool:
+        with proc_pool(**pool_kw) as pool:
             qc_results = list(pool.map(qc_worker, [(rec, str(eff_data_dir), seg_partial) for rec in recs_all], chunksize=64))
     else:
         qc_results = [qc_worker((rec, str(eff_data_dir), seg_partial)) for rec in recs_all]
@@ -289,8 +284,7 @@ def run_leaf_qc_evaluation(el_df: pd.DataFrame, eff_data_dir: Path, seg_partial:
             toks = [t for t in str(el_df.at[idx_a, "qc_flag_reason"]).split(";") if t and t != "PASS"]
             if "NON_PLANT_ARCHIVAL_ARTIFACT" not in toks:
                 toks.insert(0, "NON_PLANT_ARCHIVAL_ARTIFACT")
-            el_df.at[idx_a, "efa_qc_pass"] = 0
-            el_df.at[idx_a, "qc_flag_reason"] = ";".join(toks)
+            el_df.at[idx_a, "efa_qc_pass"], el_df.at[idx_a, "qc_flag_reason"] = 0, ";".join(toks)
 
 
 _ORIG_GLOBALS.update(globals())

@@ -11,6 +11,7 @@ import os
 import re
 import sys
 import textwrap
+import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
@@ -22,6 +23,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from scripts.vision.step02_fig_parallel_utils import render_sheet_overlay_tasks
 from scripts.vision.step02_fig_style_assets import (
     _parse_bool_val,
     _resolve_asset_path,
@@ -47,6 +49,69 @@ def _find_sheet_image_path(cat_id: str, hint_path: Any, out_dir: Path, resolve_f
     return img_p if (img_p is not None and img_p.exists()) else None
 
 
+def _render_single_sheet_overlay_task(task: tuple) -> Optional[Path]:
+    cat_id, img_p_str, grp_records, has_bboxes, ph_txt, tier_txt, sheet_dir_str = task
+    bgr = cv2.imread(img_p_str, cv2.IMREAD_COLOR)
+    if bgr is None or bgr.size == 0 or not grp_records:
+        return None
+    H_orig, W_orig = bgr.shape[:2]
+    disp_scale = min(1.0, 1800.0 / float(max(H_orig, W_orig, 1)))
+    canvas = (
+        cv2.resize(bgr, (max(1, int(round(W_orig * disp_scale))), max(1, int(round(H_orig * disp_scale)))), interpolation=cv2.INTER_AREA)
+        if disp_scale < 1.0 else bgr.copy()
+    )
+    b_cols = ("bbox_x1", "bbox_y1", "bbox_x2", "bbox_y2")
+    ramet_boxes: Dict[int, List[Tuple[int, int, int, int]]] = {}
+    for lrow in grp_records:
+        if not has_bboxes or any(pd.isna(lrow.get(c)) for c in b_cols):
+            continue
+        x1, y1 = int(round(float(lrow["bbox_x1"]) * disp_scale)), int(round(float(lrow["bbox_y1"]) * disp_scale))
+        x2, y2 = int(round(float(lrow["bbox_x2"]) * disp_scale)), int(round(float(lrow["bbox_y2"]) * disp_scale))
+        lz = str(lrow.get("leaf_zone", "basal")).strip().lower()
+        gates_ok = _parse_bool_val(lrow.get("lm3_gates_pass", True), default=True)
+        col_bgr = (130, 130, 130) if not gates_ok else ((178, 114, 0) if lz != "cauline" else (115, 158, 0))
+        cv2.rectangle(canvas, (x1, y1), (x2, y2), col_bgr, 2, cv2.LINE_AA)
+        pid = int(pd.to_numeric(lrow.get("plant_individual_id", 1), errors="coerce") or 1)
+        ramet_boxes.setdefault(pid, []).append((x1, y1, x2, y2))
+        cv2.putText(canvas, f"L{int(lrow.get('leaf_id', 1))}:{lz[:3].upper()}", (x1 + 3, max(14, y1 - 4)), cv2.FONT_HERSHEY_SIMPLEX, 0.42, col_bgr, 1, cv2.LINE_AA)
+
+    if len(ramet_boxes) >= 2:
+        for pid, boxes in sorted(ramet_boxes.items()):
+            rx1, ry1 = max(2, min(b[0] for b in boxes) - 10), max(2, min(b[1] for b in boxes) - 24)
+            rx2, ry2 = min(canvas.shape[1] - 2, max(b[2] for b in boxes) + 10), min(canvas.shape[0] - 2, max(b[3] for b in boxes) + 10)
+            cv2.rectangle(canvas, (rx1, ry1), (rx2, ry2), (0, 94, 213), 2, cv2.LINE_AA)
+            tag_txt = f"Ramet #{pid}"
+            (tw, th), _ = cv2.getTextSize(tag_txt, cv2.FONT_HERSHEY_SIMPLEX, 0.48, 1)
+            by_top = max(4, ry1 - th - 10)
+            cv2.rectangle(canvas, (rx1, by_top), (rx1 + tw + 12, by_top + th + 8), (0, 94, 213), -1)
+            cv2.putText(canvas, tag_txt, (rx1 + 6, by_top + th + 2), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (255, 255, 255), 1, cv2.LINE_AA)
+
+    r0 = grp_records[0]
+    sp_lbl = _standardize_packera_species_py(r0.get("species_standardized", r0.get("scientificName", "")), r0.get("infraspecific_taxon", None)).replace("×", "x")
+    px_mm = pd.to_numeric(r0.get("pixels_per_mm", np.nan), errors="coerce")
+    sc_src = str(r0.get("scale_source", "tick_lattice_unboxed")).strip()
+    cal_txt = f"{float(px_mm):.2f} px/mm ({sc_src})" if (_parse_bool_val(r0.get("is_calibrated_mm", False)) and pd.notna(px_mm) and float(px_mm) > 0) else "uncalibrated (tick_lattice_unboxed)"
+    fscale = min(0.50, max(0.36, canvas.shape[1] / 1750.0))
+    (cw_ref, ch_ref), _ = cv2.getTextSize("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", cv2.FONT_HERSHEY_SIMPLEX, fscale, 1)
+    max_chars = max(22, int((canvas.shape[1] - 28) / max(6.2, float(cw_ref) / 34.0)))
+    line1, line2 = f"{cat_id} | {sp_lbl} | Authority: {tier_txt}", f"Leaves: {len(grp_records)} (DBSCAN Ramets: {max(1, len(ramet_boxes))}) | Phenology: {ph_txt} | Scale: {cal_txt}"
+    w1 = textwrap.wrap(line1, width=max_chars, break_long_words=False, break_on_hyphens=False) or [line1]
+    w2 = textwrap.wrap(line2, width=max_chars, break_long_words=False, break_on_hyphens=False) or [line2]
+    b_lines = [(ln, fscale, (20, 24, 28)) for ln in w1] + [(ln, fscale * 0.94, (55, 65, 81)) for ln in w2]
+    line_step = max(18, int(round(ch_ref * 1.75)) + 6)
+    banner_h = 16 + line_step * len(b_lines)
+    banner = np.full((banner_h, canvas.shape[1], 3), 248, dtype=np.uint8)
+    cv2.line(banner, (0, banner_h - 1), (canvas.shape[1], banner_h - 1), (190, 195, 202), 1)
+    for li, (txt_ln, fs_ln, col_ln) in enumerate(b_lines):
+        cv2.putText(banner, txt_ln, (14, 10 + (li + 1) * line_step - 5), cv2.FONT_HERSHEY_SIMPLEX, fs_ln, col_ln, 1, cv2.LINE_AA)
+    sheet_dir = Path(sheet_dir_str)
+    out_overlay = sheet_dir / f"{re.sub(r'[^A-Za-z0-9_.-]+', '_', cat_id)}_lm3_sheet_overlay.png"
+    tmp_ov = sheet_dir / f".{out_overlay.stem}_{os.getpid()}_{threading.get_ident()}.png"
+    cv2.imwrite(str(tmp_ov), np.vstack([banner, canvas]))
+    tmp_ov.replace(out_overlay)
+    return out_overlay
+
+
 def export_lm3_sheet_diagnostic_overlays(
     extracted_df: pd.DataFrame,
     repro_df: Optional[pd.DataFrame],
@@ -56,10 +121,11 @@ def export_lm3_sheet_diagnostic_overlays(
     max_sheets: int = 24,
 ) -> List[Path]:
     """Export capped 300-DPI whole-sheet LeafMachine3 overlays (`lm3_sheet_overlays/*.png`) for priority sheets."""
+    _ = repro_df
     resolve_fn = _resolve_facade_hook("_resolve_asset_path", _resolve_asset_path, _ORIG_RESOLVE_ASSET_PATH)
     out_dir = Path(figures_dir)
     sheet_dir = out_dir / "lm3_sheet_overlays"
-    if extracted_df is None or len(extracted_df) == 0 or "catalogNumber" not in extracted_df.columns:
+    if extracted_df is None or len(extracted_df) == 0 or "catalogNumber" not in extracted_df.columns or int(max_sheets) <= 0:
         return []
 
     df = extracted_df.copy()
@@ -85,11 +151,13 @@ def export_lm3_sheet_diagnostic_overlays(
             for _, pr in pheno_df.iterrows():
                 pheno_map[str(pr["catalogNumber"]).strip()] = str(pr.get(st_col, "")).strip()
 
-    # Score candidate sheets so Types, multi-plant DBSCAN ramets, and heteroblastic sheets come first
+    # Score candidate sheets in memory first; resolve `_find_sheet_image_path` lazily after priority sorting
+    grouped_by_cat: Dict[str, pd.DataFrame] = {}
     candidates: List[Tuple[int, str]] = []
     for cat_id, grp in df.groupby("cat_clean", sort=False):
-        if not cat_id or _find_sheet_image_path(cat_id, v_map_img.get(cat_id, grp.iloc[0].get("image_path", "")), out_dir, resolve_fn) is None:
+        if not cat_id:
             continue
+        grouped_by_cat[cat_id] = grp
         is_t = v_map_type.get(cat_id, False) or any(_parse_bool_val(x) for x in grp.get("is_type_specimen", pd.Series(dtype=object)))
         pids = {int(x) for x in pd.to_numeric(grp.get("plant_individual_id", pd.Series([1])), errors="coerce").dropna() if int(x) > 0}
         zones = {str(z).strip().lower() for z in grp.get("leaf_zone", pd.Series(dtype=object)).dropna()}
@@ -100,87 +168,24 @@ def export_lm3_sheet_diagnostic_overlays(
     if not candidates:
         return []
     candidates.sort(key=lambda item: (-item[0], item[1]))
-    sheet_dir.mkdir(parents=True, exist_ok=True)
-    written: List[Path] = []
-
-    for _, cat_id in candidates[: int(max_sheets)]:
-        grp = df[df["cat_clean"] == cat_id]
+    has_bboxes = all(c in df.columns for c in ("bbox_x1", "bbox_y1", "bbox_x2", "bbox_y2"))
+    tasks: list = []
+    for _, cat_id in candidates:
+        grp = grouped_by_cat[cat_id]
         img_p = _find_sheet_image_path(cat_id, v_map_img.get(cat_id, grp.iloc[0].get("image_path", "")), out_dir, resolve_fn)
         if img_p is None:
             continue
-        bgr = cv2.imread(str(img_p), cv2.IMREAD_COLOR)
-        if bgr is None or bgr.size == 0:
-            continue
-        H_orig, W_orig = bgr.shape[:2]
-        disp_scale = min(1.0, 1800.0 / float(max(H_orig, W_orig, 1)))
-        canvas = (
-            cv2.resize(bgr, (max(1, int(round(W_orig * disp_scale))), max(1, int(round(H_orig * disp_scale)))), interpolation=cv2.INTER_AREA)
-            if disp_scale < 1.0 else bgr.copy()
-        )
+        tasks.append((
+            cat_id, str(img_p), grp.to_dict(orient="records"), has_bboxes,
+            pheno_map.get(cat_id, "unscored"), v_map_tier.get(cat_id, str(grp.iloc[0].get("determiner_tier", ""))), str(sheet_dir),
+        ))
+        if len(tasks) >= int(max_sheets):
+            break
 
-        # Draw per-ramet envelopes when bbox coordinates exist
-        b_cols = ("bbox_x1", "bbox_y1", "bbox_x2", "bbox_y2")
-        has_bboxes = all(c in grp.columns for c in b_cols)
-        ramet_boxes: Dict[int, List[Tuple[int, int, int, int]]] = {}
-        for _, lrow in grp.iterrows():
-            if not has_bboxes or any(pd.isna(lrow.get(c)) for c in b_cols):
-                continue
-            x1, y1 = int(round(float(lrow["bbox_x1"]) * disp_scale)), int(round(float(lrow["bbox_y1"]) * disp_scale))
-            x2, y2 = int(round(float(lrow["bbox_x2"]) * disp_scale)), int(round(float(lrow["bbox_y2"]) * disp_scale))
-            lz = str(lrow.get("leaf_zone", "basal")).strip().lower()
-            gates_ok = _parse_bool_val(lrow.get("lm3_gates_pass", True), default=True)
-            col_bgr = (130, 130, 130) if not gates_ok else ((178, 114, 0) if lz != "cauline" else (115, 158, 0))
-            cv2.rectangle(canvas, (x1, y1), (x2, y2), col_bgr, 2, cv2.LINE_AA)
-            pid = int(pd.to_numeric(lrow.get("plant_individual_id", 1), errors="coerce") or 1)
-            ramet_boxes.setdefault(pid, []).append((x1, y1, x2, y2))
-            cv2.putText(canvas, f"L{int(lrow.get('leaf_id', 1))}:{lz[:3].upper()}", (x1 + 3, max(14, y1 - 4)), cv2.FONT_HERSHEY_SIMPLEX, 0.42, col_bgr, 1, cv2.LINE_AA)
-
-        if len(ramet_boxes) >= 2:
-            for pid, boxes in sorted(ramet_boxes.items()):
-                rx1, ry1 = max(2, min(b[0] for b in boxes) - 10), max(2, min(b[1] for b in boxes) - 24)
-                rx2, ry2 = min(canvas.shape[1] - 2, max(b[2] for b in boxes) + 10), min(canvas.shape[0] - 2, max(b[3] for b in boxes) + 10)
-                cv2.rectangle(canvas, (rx1, ry1), (rx2, ry2), (0, 94, 213), 2, cv2.LINE_AA)
-                tag_txt = f"Ramet #{pid}"
-                (tw, th), _ = cv2.getTextSize(tag_txt, cv2.FONT_HERSHEY_SIMPLEX, 0.48, 1)
-                by_top = max(4, ry1 - th - 10)
-                cv2.rectangle(canvas, (rx1, by_top), (rx1 + tw + 12, by_top + th + 8), (0, 94, 213), -1)
-                cv2.putText(canvas, tag_txt, (rx1 + 6, by_top + th + 2), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (255, 255, 255), 1, cv2.LINE_AA)
-
-        # Dynamically wrapped non-clipping header banner summarizing voucher metadata & LM3 calibration
-        sp_raw = grp.iloc[0].get("species_standardized", grp.iloc[0].get("scientificName", ""))
-        sp_lbl = _standardize_packera_species_py(sp_raw, grp.iloc[0].get("infraspecific_taxon", None)).replace("×", "x")
-        px_mm = pd.to_numeric(grp.iloc[0].get("pixels_per_mm", np.nan), errors="coerce")
-        sc_src = str(grp.iloc[0].get("scale_source", "tick_lattice_unboxed")).strip()
-        is_cal_mm = _parse_bool_val(grp.iloc[0].get("is_calibrated_mm", False))
-        cal_txt = (
-            f"{float(px_mm):.2f} px/mm ({sc_src})"
-            if (is_cal_mm and pd.notna(px_mm) and float(px_mm) > 0)
-            else "uncalibrated (tick_lattice_unboxed)"
-        )
-        ph_txt = pheno_map.get(cat_id, "unscored")
-        tier_txt = v_map_tier.get(cat_id, str(grp.iloc[0].get("determiner_tier", "")))
-        fscale = min(0.50, max(0.36, canvas.shape[1] / 1750.0))
-        (cw_ref, ch_ref), _ = cv2.getTextSize("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", cv2.FONT_HERSHEY_SIMPLEX, fscale, 1)
-        max_chars = max(22, int((canvas.shape[1] - 28) / max(6.2, float(cw_ref) / 34.0)))
-        line1 = f"{cat_id} | {sp_lbl} | Authority: {tier_txt}"
-        line2 = f"Leaves: {len(grp)} (DBSCAN Ramets: {max(1, len(ramet_boxes))}) | Phenology: {ph_txt} | Scale: {cal_txt}"
-        w1 = textwrap.wrap(line1, width=max_chars, break_long_words=False, break_on_hyphens=False) or [line1]
-        w2 = textwrap.wrap(line2, width=max_chars, break_long_words=False, break_on_hyphens=False) or [line2]
-        b_lines = [(ln, fscale, (20, 24, 28)) for ln in w1] + [(ln, fscale * 0.94, (55, 65, 81)) for ln in w2]
-        line_step = max(18, int(round(ch_ref * 1.75)) + 6)
-        banner_h = 16 + line_step * len(b_lines)
-        banner = np.full((banner_h, canvas.shape[1], 3), 248, dtype=np.uint8)
-        cv2.line(banner, (0, banner_h - 1), (canvas.shape[1], banner_h - 1), (190, 195, 202), 1)
-        for li, (txt_ln, fs_ln, col_ln) in enumerate(b_lines):
-            cv2.putText(banner, txt_ln, (14, 10 + (li + 1) * line_step - 5), cv2.FONT_HERSHEY_SIMPLEX, fs_ln, col_ln, 1, cv2.LINE_AA)
-        composed = np.vstack([banner, canvas])
-
-        out_overlay = sheet_dir / f"{re.sub(r'[^A-Za-z0-9_.-]+', '_', cat_id)}_lm3_sheet_overlay.png"
-        tmp_ov = sheet_dir / f".{out_overlay.stem}_{os.getpid()}.png"
-        cv2.imwrite(str(tmp_ov), composed)
-        tmp_ov.replace(out_overlay)
-        written.append(out_overlay)
-
+    if not tasks:
+        return []
+    sheet_dir.mkdir(parents=True, exist_ok=True)
+    written = [p for p in render_sheet_overlay_tasks(tasks, _render_single_sheet_overlay_task, resolve_fn is _ORIG_RESOLVE_ASSET_PATH) if p is not None]
     if written:
         logger.info(f"Exported {len(written)} whole-sheet LeafMachine3 diagnostic overlays to {sheet_dir}")
     return written

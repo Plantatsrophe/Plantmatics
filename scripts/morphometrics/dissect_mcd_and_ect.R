@@ -128,9 +128,9 @@ screen_regime_stratified_mcd_outliers <- function(
     var_floor[!is.finite(var_floor)] <- 1e-4
     if (nrow(X_reg_fit) >= 30L) {
       q_used <- min(nrow(X_reg_fit) - 1L, max(floor(0.88 * nrow(X_reg_fit)), floor((nrow(X_reg_fit) + df_reg + 1L) / 2L)))
-      if (nrow(X_reg_fit) > 1000L && exists(".fit_fast_mcd_cov", mode = "function")) {
+      if (nrow(X_reg_fit) > 300L && exists(".fit_fast_mcd_cov", mode = "function")) {
         mcd_fit <- tryCatch(.fit_fast_mcd_cov(X_reg_fit, q_used = q_used, seed = as.integer(seed)), error = function(e) NULL)
-      } else if (nrow(X_reg_fit) > 1000L) {
+      } else if (nrow(X_reg_fit) > 300L) {
         set.seed(as.integer(seed))
         ord_r <- order(X_reg_fit[, 1L])
         sub_r <- sort(ord_r[unique(round(seq(1, nrow(X_reg_fit), length.out = 800L)))])
@@ -292,19 +292,17 @@ compute_cycle_ect_r <- function(coo, num_thresh = 32L, num_dirs = 360L) {
   # Sweep phi in [0, 2*pi) starting at phi = 0 (lamina_tip) and ascending clockwise toward u_right
   phis <- seq(0.0, 2.0 * pi * (1.0 - 1.0 / num_dirs), length.out = num_dirs)
   thresh <- seq(-1.0, 1.0, length.out = num_thresh)
-  n_v <- nrow(xy_n)
-  next_idx <- c(seq.int(2L, n_v), 1L)
-  ect_mat <- matrix(0.0, nrow = num_thresh, ncol = num_dirs)
-  for (j in seq_len(num_dirs)) {
-    phi_j <- phis[j]
-    dir_vec <- cos(phi_j) * u_tip + sin(phi_j) * u_right
-    h_v <- as.numeric(xy_n[, 1L] * dir_vec[1L] + xy_n[, 2L] * dir_vec[2L])
-    h_e <- pmax(h_v, h_v[next_idx])
-    # Exact Euler characteristic of EmbeddedGraph cycle: chi(phi_j, t_i) = #V(h <= t_i) - #E(max(h_u, h_v) <= t_i)
-    n_v_le <- findInterval(thresh, sort(h_v))
-    n_e_le <- findInterval(thresh, sort(h_e))
-    ect_mat[, j] <- as.numeric(n_v_le - n_e_le)
-  }
+  n_v <- nrow(xy_n); next_idx <- c(seq.int(2L, n_v), 1L)
+  D_m <- cbind(cos(phis) * u_tip[1L] + sin(phis) * u_right[1L], cos(phis) * u_tip[2L] + sin(phis) * u_right[2L])
+  H_v <- xy_n %*% t(D_m)
+  H_e <- pmax(H_v, H_v[next_idx, , drop = FALSE])
+  col_off <- rep((seq_len(num_dirs) - 1L) * num_thresh, each = n_v)
+  bv <- findInterval(H_v, thresh, left.open = TRUE) + 1L
+  be <- findInterval(H_e, thresh, left.open = TRUE) + 1L
+  kv <- bv <= num_thresh; ke <- be <= num_thresh
+  ect_mat <- matrix(as.numeric(tabulate(bv[kv] + col_off[kv], nbins = num_thresh * num_dirs) -
+    tabulate(be[ke] + col_off[ke], nbins = num_thresh * num_dirs)), nrow = num_thresh, ncol = num_dirs)
+  if (num_thresh >= 2L) for (r in 2L:num_thresh) ect_mat[r, ] <- ect_mat[r, ] + ect_mat[r - 1L, ]
   ect_mat
 }
 
@@ -393,7 +391,7 @@ compute_leaf_ect_features <- function(efa_df, coo_list = NULL, contours_dir = NU
     w_fit <- if (any(eff_wt_v[ref_pos] > 0.0)) eff_wt_v[ref_pos] else wt_v[ref_pos]
     if (sum(w_fit, na.rm = TRUE) <= 1e-12) w_fit <- rep(1.0, nrow(M_fit))
     w_norm <- w_fit / sum(w_fit)
-    col_v <- apply(M_fit, 2L, stats::var, na.rm = TRUE)
+    col_v <- colSums(sweep(M_fit, 2L, colMeans(M_fit), "-")^2) / max(1L, nrow(M_fit) - 1L)
     act_c <- which(is.finite(col_v) & col_v > 1e-10)
     if (length(act_c) >= 1L) {
       mu_fit <- as.numeric(crossprod(w_norm, M_fit[, act_c, drop = FALSE]))

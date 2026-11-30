@@ -17,27 +17,41 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   list(taxon = f_std, slug = gsub("^_+|_+$", "", gsub("[^A-Za-z0-9]+", "_", f_std)))
 }
 
-render_synthesis_figure_png <- function(df, out_path, cda_summary = NULL, focal_taxon = "", output_complex_plot = NULL) {
+render_synthesis_figure_png <- function(df, out_path, cda_summary = NULL, focal_taxon = "", output_complex_plot = NULL, render_deferred_complex = FALSE) {
   if (!exists("render_step07_synthesis_plate_png", mode = "function") && file.exists("scripts/morphometrics/pub_figures_utils.R")) source("scripts/morphometrics/pub_figures_utils.R")
   if (!exists("render_focal_revision_synthesis_plate_png", mode = "function") && file.exists("scripts/morphometrics/pub_synthesis_plates.R")) source("scripts/morphometrics/pub_synthesis_plates.R")
+  if (exists(".ensure_step07_fig_modules", mode = "function")) .ensure_step07_fig_modules()
   out_png <- if (!is.null(out_path) && nzchar(out_path)) sub("\\.pdf$", ".png", out_path, ignore.case = TRUE) else "outputs/figures/fig07a_integrative_taxonomic_synthesis.png"
   full_df <- if (!is.null(attr(df, "full_complex_df"))) attr(df, "full_complex_df") else df
-  if (exists("render_step07_synthesis_plate_png", mode = "function")) render_step07_synthesis_plate_png(full_df, out_png, cda_summary = cda_summary, focal_taxon = focal_taxon)
-  f_info <- .resolve_focal_taxon_slug(focal_taxon)
-  if (nzchar(f_info$taxon) && nzchar(f_info$slug) && nzchar(out_png)) {
-    focal_png <- file.path(dirname(out_png), sprintf("Figure_Integrative_%s_Revision.png", f_info$slug))
-    if (exists("render_focal_revision_synthesis_plate_png", mode = "function")) render_focal_revision_synthesis_plate_png(df, focal_png, full_df = full_df, focal_taxon = f_info$taxon)
-    else if (file.exists(out_png)) .copy_focal_taxon_artifact(out_png, focal_png)
+  f_info <- .resolve_focal_taxon_slug(focal_taxon); comp_att <- attr(df, "complex_discovery")
+  skip_figs <- identical(trimws(env_plantmatics_or_packera("PLANTMATICS_SKIP_FIGURES", "PACKERA_SKIP_FIGURES")), "1")
+  if (!skip_figs && exists(".get_cached_na_sf", mode = "function")) tryCatch(.get_cached_na_sf(5070L), error = function(e) NULL)
+  has_focal_req <- nzchar(f_info$taxon) && nzchar(f_info$slug) && nzchar(out_png)
+  focal_png <- if (has_focal_req) file.path(dirname(out_png), sprintf("Figure_Integrative_%s_Revision.png", f_info$slug)) else ""
+  has_focal_fn <- has_focal_req && exists("render_focal_revision_synthesis_plate_png", mode = "function")
+
+  fig_jobs <- list()
+  if (exists("render_step07_synthesis_plate_png", mode = "function")) {
+    fig_jobs[[length(fig_jobs) + 1L]] <- function() {
+      render_step07_synthesis_plate_png(full_df, out_png, cda_summary = cda_summary, focal_taxon = focal_taxon)
+      if (has_focal_req && !has_focal_fn && file.exists(out_png)) .copy_focal_taxon_artifact(out_png, focal_png)
+    }
   }
-  if (is.null(attr(df, "complex_discovery")) && !identical(trimws(env_plantmatics_or_packera("PLANTMATICS_SKIP_FIGURES", "PACKERA_SKIP_FIGURES")), "1") &&
-      exists("render_step07b_complex_network_png", mode = "function")) {
-    c_out <- if (!is.null(output_complex_plot) && nzchar(output_complex_plot)) sub("\\.pdf$", ".png", output_complex_plot, ignore.case = TRUE) else file.path(dirname(out_png), "fig07b_taxon_complex_delimitation_network.png")
-    c_lbl <- if (nzchar(f_info$taxon)) f_info$taxon else as.character(df$species_standardized[1L])
-    tryCatch(render_step07b_complex_network_png(
-      complexes_df = data.frame(species_standardized = c_lbl, consensus_complex_id = 1L, n_vouchers = nrow(df), stringsAsFactors = FALSE),
-      affinity_mat = matrix(1.0, nrow = 1L, ncol = 1L, dimnames = list(c_lbl, c_lbl)), out_complex_path = c_out, voucher_df = df
-    ), error = function(e) warning("Single-taxon deme network render warning: ", e$message))
+  if (has_focal_fn) fig_jobs[[length(fig_jobs) + 1L]] <- function() render_focal_revision_synthesis_plate_png(df, focal_png, full_df = full_df, focal_taxon = f_info$taxon)
+  if (!skip_figs) {
+    if (!is.null(comp_att) && isTRUE(render_deferred_complex) && !is.null(output_complex_plot) && nzchar(output_complex_plot) && exists("render_step07_complex_discovery_png", mode = "function")) {
+      fig_jobs[[length(fig_jobs) + 1L]] <- function() tryCatch(render_step07_complex_discovery_png(W = comp_att$affinity_matrix, part_res = comp_att$part_res, out_path = output_complex_plot), error = function(e) warning("Step 07 complex network figure warning: ", e$message))
+    } else if (is.null(comp_att) && exists("render_step07b_complex_network_png", mode = "function")) {
+      c_out <- if (!is.null(output_complex_plot) && nzchar(output_complex_plot)) sub("\\.pdf$", ".png", output_complex_plot, ignore.case = TRUE) else file.path(dirname(out_png), "fig07b_taxon_complex_delimitation_network.png")
+      c_lbl <- if (nzchar(f_info$taxon)) f_info$taxon else as.character(df$species_standardized[1L])
+      fig_jobs[[length(fig_jobs) + 1L]] <- function() tryCatch(render_step07b_complex_network_png(
+        complexes_df = data.frame(species_standardized = c_lbl, consensus_complex_id = 1L, n_vouchers = nrow(df), stringsAsFactors = FALSE),
+        affinity_mat = matrix(1.0, nrow = 1L, ncol = 1L, dimnames = list(c_lbl, c_lbl)), out_complex_path = c_out, voucher_df = df
+      ), error = function(e) warning("Single-taxon deme network render warning: ", e$message))
+    }
   }
+  nw_fig <- if (!skip_figs && length(fig_jobs) >= 2L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(length(fig_jobs), length(fig_jobs)) else 1L
+  if (nw_fig >= 2L) packera_mclapply(fig_jobs, function(fn) fn(), mc.cores = nw_fig) else lapply(fig_jobs, function(fn) fn())
   invisible(out_png)
 }
 
@@ -248,24 +262,24 @@ generate_interactive_triage_html <- function(df, html_path, focal_taxon = "", op
   tax_cyto_h <- get_c("taxon_reported_cytotypes", "")
   is_mc_h <- if ("is_multi_cytotype_taxon" %in% names(df)) (!is.na(df$is_multi_cytotype_taxon) & suppressWarnings(as.integer(df$is_multi_cytotype_taxon)) == 1L) else rep(FALSE, n)
 
-  geno_sum_h <- vapply(seq_len(n), function(ii) {
-    base_str <- if (nzchar(geno_pred_h[ii])) {
-      bits <- c(if (nzchar(geno_cyt_h[ii])) geno_cyt_h[ii], if (geno_gdi_h[ii] != "NA") paste0("gdi=", geno_gdi_h[ii]), if (nzchar(geno_cls_h[ii])) geno_cls_h[ii])
-      if (length(bits) > 0L) sprintf("%s (%s)", geno_pred_h[ii], paste(bits, collapse = "; ")) else geno_pred_h[ii]
-    } else ""
-    prop_badges <- c(
-      if (prop_tier_h[ii] == "G1_Exsiccatae_Isoduplicate") "[Exs-Dup]" else if (prop_tier_h[ii] == "G2_Conditional_Deme_Hull") "[Deme-Hull]",
-      if (t0_ok_h[ii] && nzchar(t0_tax_h[ii]) && (t0_tax_h[ii] != "Sensu_Lato_DNA_Required")) { if (t0_prob_h[ii] != "NA") sprintf("[Tier0-Cal: %s p=%s]", t0_tax_h[ii], t0_prob_h[ii]) else sprintf("[Tier0-Cal: %s]", t0_tax_h[ii]) },
-      if (t0_abst_h[ii]) "[DNA-Abstain]",
-      if (geno_gdi_h[ii] == "NA" && cl_gdi_h[ii] != "NA") sprintf("[Cluster-gdi=%s]", cl_gdi_h[ii])
-    )
-    has_2n <- !is.na(vp_2n_h[ii]) && is.finite(vp_2n_h[ii]) && vp_2n_h[ii] > 0L; has_x <- !is.na(vp_x_h[ii]) && is.finite(vp_x_h[ii]) && vp_x_h[ii] > 0L
-    if (has_2n && has_x) prop_badges <- c(prop_badges, sprintf("[2n=%d | %dx]", vp_2n_h[ii], vp_x_h[ii]))
-    else if (has_2n) prop_badges <- c(prop_badges, sprintf("[2n=%d]", vp_2n_h[ii])) else if (has_x) prop_badges <- c(prop_badges, sprintf("[%dx]", vp_x_h[ii]))
-    tc_ii <- trimws(tax_cyto_h[ii])
-    if (is_mc_h[ii] && nzchar(tc_ii) && !(toupper(tc_ii) %in% c("NA", "NAN", "NONE", "NULL"))) prop_badges <- c(prop_badges, sprintf("[Multi-Cytotype: %s]", tc_ii))
-    if (length(prop_badges) == 0L) base_str else if (nzchar(base_str)) paste(c(base_str, prop_badges), collapse = " ") else paste(prop_badges, collapse = " ")
-  }, character(1))
+  join_nz_h <- function(cols_l, sep = " ") {
+    acc <- rep("", n)
+    for (v in cols_l) { hv <- nzchar(v); ha <- nzchar(acc); acc <- ifelse(ha & hv, paste(acc, v, sep = sep), ifelse(hv, v, acc)) }
+    acc
+  }
+  geno_sum_h <- if (n > 0L) {
+    bits_h <- join_nz_h(list(geno_cyt_h, ifelse(geno_gdi_h != "NA", paste0("gdi=", geno_gdi_h), ""), geno_cls_h), "; ")
+    base_h <- ifelse(nzchar(geno_pred_h), ifelse(nzchar(bits_h), paste0(geno_pred_h, " (", bits_h, ")"), geno_pred_h), "")
+    p_tr_h <- ifelse(prop_tier_h == "G1_Exsiccatae_Isoduplicate", "[Exs-Dup]", ifelse(prop_tier_h == "G2_Conditional_Deme_Hull", "[Deme-Hull]", ""))
+    p_t0_h <- ifelse(t0_ok_h & nzchar(t0_tax_h) & (t0_tax_h != "Sensu_Lato_DNA_Required"), ifelse(t0_prob_h != "NA", paste0("[Tier0-Cal: ", t0_tax_h, " p=", t0_prob_h, "]"), paste0("[Tier0-Cal: ", t0_tax_h, "]")), "")
+    p_ab_h <- ifelse(t0_abst_h, "[DNA-Abstain]", "")
+    p_cg_h <- ifelse(geno_gdi_h == "NA" & cl_gdi_h != "NA", paste0("[Cluster-gdi=", cl_gdi_h, "]"), "")
+    has_2n <- !is.na(vp_2n_h) & is.finite(vp_2n_h) & vp_2n_h > 0L; has_x <- !is.na(vp_x_h) & is.finite(vp_x_h) & vp_x_h > 0L
+    p_cy_h <- ifelse(has_2n & has_x, paste0("[2n=", vp_2n_h, " | ", vp_x_h, "x]"), ifelse(has_2n, paste0("[2n=", vp_2n_h, "]"), ifelse(has_x, paste0("[", vp_x_h, "x]"), "")))
+    tc_tr <- trimws(tax_cyto_h)
+    p_mc_h <- ifelse(is_mc_h & nzchar(tc_tr) & !(toupper(tc_tr) %in% c("NA", "NAN", "NONE", "NULL")), paste0("[Multi-Cytotype: ", tc_tr, "]"), "")
+    join_nz_h(list(base_h, p_tr_h, p_t0_h, p_ab_h, p_cg_h, p_cy_h, p_mc_h), " ")
+  } else character(0)
 
   json_rows <- if (n > 0L) paste0("[", paste(
     .json_escape_vec(cat_v), .json_escape_vec(pid_v), .json_escape_vec(inst_v), .json_escape_vec(coll_v), .json_escape_vec(tier_v),

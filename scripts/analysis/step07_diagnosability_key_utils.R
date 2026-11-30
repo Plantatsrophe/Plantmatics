@@ -12,11 +12,12 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 }
 
 .clean_regime_lbl <- function(reg_tok, is_ss = FALSE) {
-  r <- gsub("^Ecotype_[0-9]+_", "", reg_tok)
-  r <- gsub("(lithic_outcrop_index|topo_slope_deg)_High", "Piedmont_Upland_Outcrop", r)
-  r <- gsub("(lithic_outcrop_index|topo_slope_deg)_Low", "Coastal_Plain_Sand_Matrix", r)
-  r <- gsub("[^A-Za-z0-9_]+", "_", r)
-  if (isTRUE(is_ss) && !grepl("^Sensu_Stricto_", r)) paste0("Sensu_Stricto_", r) else r
+  if (length(reg_tok) == 0L) return(character(0))
+  u <- unique(as.character(reg_tok))
+  ur <- gsub("[^A-Za-z0-9_]+", "_", gsub("(lithic_outcrop_index|topo_slope_deg)_Low", "Coastal_Plain_Sand_Matrix",
+    gsub("(lithic_outcrop_index|topo_slope_deg)_High", "Piedmont_Upland_Outcrop", gsub("^Ecotype_[0-9]+_", "", u))))
+  res <- ur[match(as.character(reg_tok), u)]; is_ss_v <- rep_len(as.logical(is_ss), length(res))
+  ifelse(!is.na(is_ss_v) & is_ss_v & !grepl("^Sensu_Stricto_", res), paste0("Sensu_Stricto_", res), res)
 }
 
 hydrate_ecotypes_from_stage4 <- function(df, s4_mc_path) {
@@ -80,17 +81,10 @@ assign_stage06_candidate_lineages <- function(df, min_n = 5L) {
   if (length(nz_ss) > 0L) ss_tok <- names(sort(table(nz_ss), decreasing = TRUE))[1L]
 
   lin <- rep(NA_character_, n)
-  for (i in seq_len(n)) {
-    if (sub_v[i] == "Putative_Cryptic_Species" && nzchar(gmm_v[i])) {
-      lin[i] <- paste0("Cryptic_Morphotype_K", gmm_v[i])
-    } else if (nzchar(sec_v[i]) && sec_v[i] != "Continuous_Range") {
-      lin[i] <- sec_v[i]
-    } else if (grepl("^Ecotype_", eco_v[i])) {
-      lin[i] <- .clean_regime_lbl(eco_v[i], is_ss = (nzchar(ss_tok) && eco_v[i] == ss_tok))
-    } else if (has_any_disj && !has_any_eco && is.finite(lat_v[i])) {
-      lin[i] <- "Sensu_Stricto_Cis_Mississippi_Core"
-    }
-  }
+  if (has_any_disj && !has_any_eco) lin[is.finite(lat_v)] <- "Sensu_Stricto_Cis_Mississippi_Core"
+  if (any(m_eco <- grepl("^Ecotype_", eco_v))) lin[m_eco] <- .clean_regime_lbl(eco_v[m_eco], is_ss = nzchar(ss_tok) & (eco_v[m_eco] == ss_tok))
+  m_sec <- nzchar(sec_v) & (sec_v != "Continuous_Range"); lin[m_sec] <- sec_v[m_sec]
+  m_cry <- (sub_v == "Putative_Cryptic_Species") & nzchar(gmm_v); lin[m_cry] <- paste0("Cryptic_Morphotype_K", gmm_v[m_cry])
   tab_l <- table(lin[!is.na(lin)])
   valid_l <- names(tab_l[tab_l >= min_n])
   if (length(valid_l) < 2L) {
@@ -308,14 +302,17 @@ run_candidate_lineage_oof_cda <- function(df, lineage_vec, morph_cols, seed = 42
 .schoener_d_2d <- function(M, g_vec, ga, gb, bins = 64L) {
   ok <- is.finite(rowSums(M)) & !is.na(g_vec) & (g_vec %in% c(ga, gb))
   if (sum(ok & g_vec == ga) < 4L || sum(ok & g_vec == gb) < 4L) return(NA_real_)
-  Ms <- scale(M[ok, , drop = FALSE])
-  Ms[, !is.finite(colSums(Ms))] <- 0.0
+  Ms <- scale(M[ok, , drop = FALSE]); Ms[, !is.finite(colSums(Ms))] <- 0.0; g_ok <- g_vec[ok]
   pc <- tryCatch(stats::prcomp(Ms, rank. = 2L)$x, error = function(e) Ms[, seq_len(min(2L, ncol(Ms))), drop = FALSE])
-  if (ncol(pc) == 1L) pc <- cbind(pc[, 1L], stats::rnorm(nrow(pc), 0, 0.01))
-  r1 <- range(pc[, 1L]); r2 <- range(pc[, 2L])
-  pad1 <- max(0.25, 0.15 * diff(r1)); pad2 <- max(0.25, 0.15 * diff(r2))
+  if (ncol(pc) == 1L) {
+    r1 <- range(pc[, 1L]); pad1 <- max(0.25, 0.15 * diff(r1))
+    da <- stats::density(pc[g_ok == ga, 1L], from = r1[1L] - pad1, to = r1[2L] + pad1, n = bins)$y
+    db <- stats::density(pc[g_ok == gb, 1L], from = r1[1L] - pad1, to = r1[2L] + pad1, n = bins)$y
+    pa1 <- pmax(0.0, da) / max(1e-12, sum(pmax(0.0, da))); pb1 <- pmax(0.0, db) / max(1e-12, sum(pmax(0.0, db)))
+    return(round(1.0 - 0.5 * sum(abs(pa1 - pb1)), 4))
+  }
+  r1 <- range(pc[, 1L]); r2 <- range(pc[, 2L]); pad1 <- max(0.25, 0.15 * diff(r1)); pad2 <- max(0.25, 0.15 * diff(r2))
   lims <- c(r1[1L] - pad1, r1[2L] + pad1, r2[1L] - pad2, r2[2L] + pad2)
-  g_ok <- g_vec[ok]
   ka <- MASS::kde2d(pc[g_ok == ga, 1L], pc[g_ok == ga, 2L], n = bins, lims = lims)$z
   kb <- MASS::kde2d(pc[g_ok == gb, 1L], pc[g_ok == gb, 2L], n = bins, lims = lims)$z
   p_a <- as.numeric(ka) / max(1e-12, sum(ka)); p_b <- as.numeric(kb) / max(1e-12, sum(kb))

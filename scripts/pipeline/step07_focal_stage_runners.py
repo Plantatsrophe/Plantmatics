@@ -57,6 +57,12 @@ def build_six_stage_commands(
     """Return ordered `(stage_label, run_id, argv)` tuples for the six-stage resolution funnel."""
     common_tail = _common_stage_tail(db_path, threads)
     gold_flag = ["--gold-only"] if gold_only else []
+    skip_all_dl = ["--skip-env-download", "--skip-cytology-download", "--skip-nwi-network", "--skip-backbone-download"]
+    s2_dl_flags = (
+        skip_all_dl
+        if (not skip_discovery or bool(discovery_run_id and str(discovery_run_id).strip()))
+        else ["--skip-backbone-download"]
+    )
     r1, r2, r3, r4, r5, r6 = _six_stage_run_ids(prefix, discovery_run_id=discovery_run_id)
 
     stages: List[Tuple[str, str, List[str]]] = []
@@ -92,7 +98,7 @@ def build_six_stage_commands(
         "--gold-anchors",
         str(gold_anchors),
         *gold_flag,
-        "--skip-backbone-download",
+        *s2_dl_flags,
         *common_tail,
     ]
     stages.append(("Stage_2_Complex_Triage", r2, cmd2))
@@ -112,7 +118,7 @@ def build_six_stage_commands(
         "--triage-source",
         r2,
         *gold_flag,
-        "--skip-backbone-download",
+        *skip_all_dl,
         *common_tail,
     ]
     stages.append(("Stage_3_Intraspecific_Clean", r3, cmd3))
@@ -135,7 +141,7 @@ def build_six_stage_commands(
         "--spatial-thin-km",
         f"{spatial_thin_km:g}",
         *(["--gold-only"] if gold_only else ["--determiner-tier", "gold_silver"]),
-        "--skip-backbone-download",
+        *skip_all_dl,
         *common_tail,
     ]
     stages.append(("Stage_4_Spatial_Thin_Field_Audit", r4, cmd4))
@@ -158,7 +164,7 @@ def build_six_stage_commands(
         "--spatial-thin-km",
         f"{spatial_thin_km:g}",
         "--gold-only",
-        "--skip-backbone-download",
+        *skip_all_dl,
         *common_tail,
     ]
     stages.append(("Stage_5_Monographer_Gold_Audit", r5, cmd5))

@@ -40,11 +40,15 @@ for (f in c(
   "scripts/core/db_utils.R",
   "scripts/morphometrics/fourier_parallel_utils.R",
   "scripts/morphometrics/step03_config_scale_utils.R",
+  "scripts/morphometrics/step03_ect_traits_utils.R",
+  "scripts/morphometrics/dissected_leaf_utils.R",
+  "scripts/morphometrics/authority_weighting_utils.R",
   "scripts/morphometrics/gmm_icl_bootstrap_utils.R",
   "scripts/analysis/step05_circular_hopkins_models.R",
   "scripts/analysis/step05_config_geo_utils.R",
   "scripts/analysis/05_multimodal_spatial_rf.R",
-  "scripts/analysis/step05_sdm_maxent.R"
+  "scripts/analysis/step05_sdm_maxent.R",
+  "scripts/analysis/step06_model_selection.R"
 )) {
   source(f)
 }
@@ -181,6 +185,61 @@ res$warren <- list(
   elapsed_s = dt_w
 )
 
+# 6. Step 03 ontogeny BLUP, Step 04 grid-hash deme + shrinkage CDA CV, and Step 06 pml bootstrap parity
+set.seed(101L)
+n_ot <- 108L
+cat_ot <- sprintf("OT_%03d", seq_len(n_ot))
+lf_df <- data.frame(
+  catalogNumber = rep(cat_ot, each = 2L), plant_individual_id = 0L,
+  leaf_zone = rep(c("basal", "cauline"), times = n_ot), leaf_zone_confidence = rep(c(0.90, 0.75), times = n_ot),
+  solidity = stats::runif(2L * n_ot, 0.65, 0.95), aspect_ratio = stats::runif(2L * n_ot, 1.3, 2.8),
+  dissection_index = stats::runif(2L * n_ot, 1.1, 1.8), A1 = stats::rnorm(2L * n_ot, -0.4, 0.05), D1 = stats::rnorm(2L * n_ot, 0.2, 0.04),
+  efa_qc_pass = TRUE, is_contour_outlier = FALSE, determiner_tier = "Tier_1_Gold", stringsAsFactors = FALSE
+)
+sp_ot <- data.frame(
+  catalogNumber = cat_ot, plant_individual_id = 0L, morph_tier_source = "Basal_Rosette",
+  solidity = 0.8, aspect_ratio = 2.0, dissection_index = 1.3, A1 = -0.4, D1 = 0.2, stringsAsFactors = FALSE
+)
+Sys.setenv(PLANTMATICS_MAX_WORKERS = "1", PACKERA_MAX_WORKERS = "1")
+ont1 <- fit_apply_step03_ontogenetic_reaction_norms(lf_df, sp_ot, c("A1", "D1"))
+Sys.setenv(PLANTMATICS_MAX_WORKERS = "4", PACKERA_MAX_WORKERS = "4")
+ont4 <- fit_apply_step03_ontogenetic_reaction_norms(lf_df, sp_ot, c("A1", "D1"))
+
+coords_cv <- data.frame(
+  catalogNumber = sprintf("CV_%03d", seq_len(48L)), exsiccatae_key = "",
+  decimalLatitude = rep(seq(34.0, 36.2, length.out = 12L), each = 4L) + rep(c(0.0, 0.01, 0.20, 0.21), 12L),
+  decimalLongitude = rep(seq(-82.0, -78.5, length.out = 12L), each = 4L), stringsAsFactors = FALSE
+)
+dm_f <- build_taxon_blind_gathering_deme_folds(coords_cv, n_obs = 48L, deme_radius_km = 10.0)
+X_cv <- cbind(PC1 = c(rnorm(24L, -1.5, 0.5), rnorm(24L, 1.5, 0.5)), PC2 = rnorm(48L, 0.0, 0.6), solidity_std = rnorm(48L))
+y_cv <- factor(rep(c("Packera aurea", "Packera dubia"), each = 24L))
+Sys.setenv(PLANTMATICS_MAX_WORKERS = "1", PACKERA_MAX_WORKERS = "1")
+cv1 <- compute_weighted_shrinkage_cda_loocv(X_cv, y_cv, rep(1.0, 48L), coords_df = coords_cv, X_cand = X_cv)
+Sys.setenv(PLANTMATICS_MAX_WORKERS = "4", PACKERA_MAX_WORKERS = "4")
+cv4 <- compute_weighted_shrinkage_cda_loocv(X_cv, y_cv, rep(1.0, 48L), coords_df = coords_cv, X_cand = X_cv)
+
+boot_diff <- 0.0
+if (requireNamespace("ape", quietly = TRUE) && requireNamespace("phangorn", quietly = TRUE)) {
+  s0 <- rep(c("a", "c", "g", "t"), 30L)
+  s1 <- s0; s1[c(1L, 9L, 17L, 25L, 33L, 41L)] <- "t"
+  s2 <- s1; s2[c(5L, 13L)] <- "g"
+  s3 <- s0; s3[c(2L, 10L, 18L, 26L, 34L, 42L)] <- "g"
+  s4 <- s3; s4[c(6L, 14L)] <- "a"
+  dna_b <- ape::as.DNAbin(rbind(T1 = s1, T2 = s2, T3 = s3, T4 = s4, T5 = s0))
+  tr_b <- ape::nj(ape::dist.dna(dna_b, model = "raw"))
+  Sys.setenv(PLANTMATICS_MAX_WORKERS = "1", PACKERA_MAX_WORKERS = "1"); set.seed(99L)
+  b1 <- .fit_dna_model_and_boot(dna_b, tr_b)
+  Sys.setenv(PLANTMATICS_MAX_WORKERS = "4", PACKERA_MAX_WORKERS = "4"); set.seed(99L)
+  b4 <- .fit_dna_model_and_boot(dna_b, tr_b)
+  boot_diff <- abs(as.numeric(b1$boot) - as.numeric(b4$boot))
+}
+res$morph_geno <- list(
+  ont_identical = identical(ont1, ont4),
+  n_demes = length(unique(dm_f)),
+  cv_diff = abs(cv1 - cv4),
+  boot_diff = boot_diff
+)
+
 jsonlite::write_json(res, out_json, auto_unbox = TRUE, digits = 12)
 """
 
@@ -292,6 +351,33 @@ class TestParallelThreadScaling(unittest.TestCase):
         self.assertTrue(bool(wn["sum_identical"]))
         self.assertEqual(float(wn["perm_max_diff"]), 0.0)
         self.assertLess(float(wn["elapsed_s"]), 5.0)
+        self.assertNotIn("pmlPar", self._r_stderr)
+        mg = self._r_res["morph_geno"]
+        self.assertTrue(bool(mg["ont_identical"]))
+        self.assertEqual(int(mg["n_demes"]), 24)
+        self.assertLessEqual(float(mg["cv_diff"]), 1e-12)
+        self.assertLessEqual(float(mg["boot_diff"]), 1e-12)
+
+    def test_ds801_ckdtree_idw_matches_exact_haversine(self) -> None:
+        from scripts.data_prep.download_geochem_wetland_layers import compute_idw_soil_geochem
+        from scripts.data_prep.geochem_ds801_utils import compute_idw_soil_geochem_batch
+        rng = np.random.default_rng(19)
+        sites = [
+            {"lat": float(34.0 + rng.uniform(-0.2, 0.2)), "lon": float(-80.0 + rng.uniform(-0.2, 0.2)),
+             "ca_pct": float(rng.uniform(0.1, 3.0)), "mg_pct": float(rng.uniform(0.1, 1.5)),
+             "ni_ppm": float(rng.uniform(5.0, 90.0)), "cr_ppm": float(rng.uniform(10.0, 120.0)),
+             "c_carb_pct": float(rng.uniform(0.0, 2.0))}
+            for _ in range(90)
+        ]
+        pts = {f"P{i}": (34.0 + 0.02 * i, -80.0 - 0.02 * i) for i in range(12)}
+        batch_out = compute_idw_soil_geochem_batch(pts, sites)
+        for key, (la, lo) in pts.items():
+            s_row = compute_idw_soil_geochem(la, lo, list(sites))
+            for k in ("soil_ca_mg_molar_ratio", "soil_ultramafic_ni_cr_index", "soil_carbonate_c_pct"):
+                if s_row[k] is None:
+                    self.assertIsNone(batch_out[key][k])
+                else:
+                    self.assertAlmostEqual(float(batch_out[key][k]), float(s_row[k]), places=6)
 
 
 if __name__ == "__main__":

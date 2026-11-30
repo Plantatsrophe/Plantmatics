@@ -297,14 +297,22 @@ load_and_update_fine_grain_cache <- function(
 
   cached_df <- NULL
   sql_c <- if (!isTRUE(demo) && exists("query_environmental_cache_sqlite", mode = "function")) tryCatch(query_environmental_cache_sqlite(catalog_numbers = df$catalogNumber, lat_lon_keys = df$lat_lon_key, cache_path = cache_path, demo = demo), error = function(e) NULL) else NULL
-  if (!isTRUE(demo) && file.exists(cache_path)) {
+  sql_covers_geo <- FALSE
+  if (!is.null(sql_c) && nrow(sql_c) > 0L) {
+    sql_c$catalogNumber <- as.character(sql_c$catalogNumber); if (!("lat_lon_key" %in% names(sql_c))) sql_c$lat_lon_key <- format_lat_lon_key(sql_c$latitude, sql_c$longitude)
+    if (any(c("fine_soil_ph", "polaris_ph_30m", "solus_resdept_cm") %in% names(sql_c))) {
+      geo_q <- is.finite(suppressWarnings(as.numeric(df$latitude))) & is.finite(suppressWarnings(as.numeric(df$longitude)))
+      cov_q <- (df$catalogNumber %in% sql_c$catalogNumber) | (!is.na(df$lat_lon_key) & (df$lat_lon_key %in% sql_c$lat_lon_key))
+      sql_covers_geo <- all(cov_q[geo_q]) && (all(cov_q) || !any(!geo_q))
+    }
+  }
+  if (!isTRUE(demo) && !sql_covers_geo && file.exists(cache_path)) {
     cached_df <- tryCatch({
       cr <- if (requireNamespace("data.table", quietly = TRUE)) as.data.frame(data.table::fread(cache_path, showProgress = FALSE, na.strings = c("", "NA")), stringsAsFactors = FALSE) else as.data.frame(readr::read_csv(cache_path, show_col_types = FALSE), stringsAsFactors = FALSE)
       cr$catalogNumber <- as.character(cr$catalogNumber); if (!("lat_lon_key" %in% names(cr))) cr$lat_lon_key <- format_lat_lon_key(cr$latitude, cr$longitude); cr
     }, error = function(e) NULL)
   }
   if (!is.null(sql_c) && nrow(sql_c) > 0L) {
-    sql_c$catalogNumber <- as.character(sql_c$catalogNumber); if (!("lat_lon_key" %in% names(sql_c))) sql_c$lat_lon_key <- format_lat_lon_key(sql_c$latitude, sql_c$longitude)
     cached_df <- if (!is.null(cached_df) && nrow(cached_df) > 0L) {
       if (exists(".bind_rows_schema_safe", mode = "function")) .bind_rows_schema_safe(sql_c, cached_df) else {
         for (.cn in intersect(names(sql_c), names(cached_df))) if (!identical(typeof(sql_c[[.cn]]), typeof(cached_df[[.cn]]))) {

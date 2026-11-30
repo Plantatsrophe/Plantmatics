@@ -34,18 +34,15 @@ render_step03_figures_suite <- function(
   if (length(active_groups) == 0L) active_groups <- unique(spec_df$plot_group)
   spec_df <- spec_df[spec_df$plot_group %in% active_groups, , drop = FALSE]
 
-  pal_map <- get_combinatorial_palette_r(active_groups)
-  shp_map <- get_combinatorial_hollow_shapes_r(active_groups)
+  pal_map <- get_combinatorial_palette_r(active_groups); shp_map <- get_combinatorial_hollow_shapes_r(active_groups)
   cnt_map <- table(spec_df$plot_group)
   lbl_exprs <- format_icn_label_vec(active_groups, abbreviate_genus = (length(active_groups) > 5L), counts_map = cnt_map)
   names(lbl_exprs) <- active_groups
+  spec_df$pc1_num <- if ("PC1" %in% names(spec_df)) suppressWarnings(as.numeric(spec_df$PC1)) else rep(0.0, nrow(spec_df))
+  spec_df$pc2_num <- if ("PC2" %in% names(spec_df)) suppressWarnings(as.numeric(spec_df$PC2)) else rep(0.0, nrow(spec_df))
 
-  # ----------------------------------------------------------------------------
   # Plate 03A: fig03a_efa_morphospace_and_harmonics.png
-  #   Panel A: Cumulative Fourier Harmonic Power (H_opt cutoff) & Asymmetry
-  #   Panel B: 2D Symmetric EFA PCA (PC1 vs PC2) + Inverse-Fourier Background Grid
-  #   Panel C: Dynamic PC1..PC{k_95} Variance Scree + Native LM3 Medoid Silhouettes
-  # ----------------------------------------------------------------------------
+  fn_03a <- function() {
   harm_cols <- grep("^[ABCD][0-9]+$", names(spec_df), value = TRUE)
   max_h <- if (length(harm_cols) > 0L) max(suppressWarnings(as.integer(gsub("^[ABCD]", "", harm_cols))), na.rm = TRUE) else 12L
   max_h <- max(6L, min(24L, ifelse(is.finite(max_h), max_h, 12L)))
@@ -107,8 +104,6 @@ render_step03_figures_suite <- function(
     vv / max(sum(vv, na.rm = TRUE), 1e-12) * 100.0
   } else c(50.0, 25.0)
 
-  spec_df$pc1_num <- if ("PC1" %in% names(spec_df)) suppressWarnings(as.numeric(spec_df$PC1)) else rep(0.0, nrow(spec_df))
-  spec_df$pc2_num <- if ("PC2" %in% names(spec_df)) suppressWarnings(as.numeric(spec_df$PC2)) else rep(0.0, nrow(spec_df))
   n_multi_island <- if ("ECT_PC1" %in% names(spec_df)) {
     sum(!is.finite(spec_df$pc1_num) & is.finite(suppressWarnings(as.numeric(spec_df$ECT_PC1))))
   } else 0L
@@ -217,21 +212,14 @@ render_step03_figures_suite <- function(
       y = "Variance Explained (%)"
     )
 
-  plate_03a <- (p03a_pca / (p03a_power | p03a_scree)) +
-    patchwork::plot_layout(heights = c(1.35, 1.0)) +
-    patchwork::plot_annotation(
-      title = "Step 03: Elliptic Fourier Harmonic Calibration & Symmetric Leaf Morphospace",
-      theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 12.5))
-    )
-  fig03a_path <- save_packera_png_300(plate_03a, file.path(fdir, "fig03a_efa_morphospace_and_harmonics.png"), width = 13.4, height = 10.2)
+  plate_03a <- (p03a_pca / (p03a_power | p03a_scree)) + patchwork::plot_layout(heights = c(1.35, 1.0)) +
+    patchwork::plot_annotation(title = "Step 03: Elliptic Fourier Harmonic Calibration & Symmetric Leaf Morphospace",
+                               theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 12.5)))
+  save_packera_png_300(plate_03a, file.path(fdir, "fig03a_efa_morphospace_and_harmonics.png"), width = 13.4, height = 10.2)
+  }
 
-  # ----------------------------------------------------------------------------
   # Plate 03B: fig03b_topological_ect_and_heteroblasty.png
-  #   Panel A: Basal Topological ECT Ordination (ECT_PC1 vs ECT_PC2)
-  #   Panel B: Authentic LeafMachine3 Radial ECT Exemplar Gallery (ect_overlays/)
-  #   Panel C: Taxon-Stratified ECT Lobe Complexity / Dissection Index Boxplots
-  #   Panel D: Basal-to-Cauline Heteroblasty Shift (or Within-Rosette Dispersion)
-  # ----------------------------------------------------------------------------
+  fn_03b <- function() {
   spec_df$ect1 <- if ("ECT_PC1" %in% names(spec_df)) suppressWarnings(as.numeric(spec_df$ECT_PC1)) else spec_df$pc1_num
   spec_df$ect2 <- if ("ECT_PC2" %in% names(spec_df)) suppressWarnings(as.numeric(spec_df$ECT_PC2)) else spec_df$pc2_num
   ok_ect <- is.finite(spec_df$ect1) & is.finite(spec_df$ect2)
@@ -361,11 +349,12 @@ render_step03_figures_suite <- function(
 
   dyn_h_03b <- max(9.6, 5.2 + 0.28 * length(active_groups))
   plate_03b <- ((p03b_ord | p03b_gal) / (p03b_lobe | p03b_het)) +
-    patchwork::plot_annotation(
-      title = "Step 03: Topological Euler Characteristic Transform (ECT) & Heteroblasty",
-      theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 12.5))
-    )
-  fig03b_path <- save_packera_png_300(plate_03b, file.path(fdir, "fig03b_topological_ect_and_heteroblasty.png"), width = 13.8, height = dyn_h_03b)
-
-  invisible(c(fig03a_path, fig03b_path))
+    patchwork::plot_annotation(title = "Step 03: Topological Euler Characteristic Transform (ECT) & Heteroblasty",
+                               theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 12.5)))
+  save_packera_png_300(plate_03b, file.path(fdir, "fig03b_topological_ect_and_heteroblasty.png"), width = 13.8, height = dyn_h_03b)
+  }
+  skip_03 <- identical(trimws(env_plantmatics_or_packera("PLANTMATICS_SKIP_FIGURES", "PACKERA_SKIP_FIGURES")), "1")
+  nw_03 <- if (!skip_03 && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(2L, 2L) else 1L
+  paths_03 <- if (nw_03 >= 2L) packera_mclapply(list(fn_03a, fn_03b), function(fn) fn(), mc.cores = 2L) else list(fn_03a(), fn_03b())
+  invisible(as.character(unlist(paths_03, use.names = FALSE)))
 }

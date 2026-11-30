@@ -12,42 +12,38 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     log(pc / (1.0 - pc))
   }
   theta_tier <- pi_vec
-  for (tc in unique(tier_cell[eval_mask])) {
-    idx_t_all <- which(eval_mask & (tier_cell == tc))
-    idx_t_obs <- idx_t_all[obs_mask[idx_t_all]]
-    pi_t <- pi_vec[idx_t_all[1L]]
-    n_t <- length(idx_t_obs)
-    s_t <- if (n_t > 0L) sum(conc_vec[idx_t_obs]) else 0.0
-    theta_tier[idx_t_all] <- (alpha0 * pi_t + s_t) / (alpha0 + n_t)
-  }
-
   theta_taxon_tier <- pi_vec
-  taxon_tier_cell <- paste0(taxa_vec, "||", tier_cell)
-  for (ck in unique(taxon_tier_cell[eval_mask])) {
-    idx_all <- which(eval_mask & (taxon_tier_cell == ck))
-    idx_obs <- idx_all[obs_mask[idx_all]]
-    pi_t <- pi_vec[idx_all[1L]]
-    n_c <- length(idx_obs)
-    s_c <- if (n_c > 0L) sum(conc_vec[idx_obs]) else 0.0
-    theta_taxon_tier[idx_all] <- (alpha0 * pi_t + s_c) / (alpha0 + n_c)
+  ev_idx <- which(eval_mask)
+  if (length(ev_idx) > 0L) {
+    for (idx_t_all in split(ev_idx, tier_cell[ev_idx])) {
+      idx_t_obs <- idx_t_all[obs_mask[idx_t_all]]
+      n_t <- length(idx_t_obs)
+      s_t <- if (n_t > 0L) sum(conc_vec[idx_t_obs]) else 0.0
+      theta_tier[idx_t_all] <- (alpha0 * pi_vec[idx_t_all[1L]] + s_t) / (alpha0 + n_t)
+    }
+    for (idx_all in split(ev_idx, paste0(taxa_vec[ev_idx], "||", tier_cell[ev_idx]))) {
+      idx_obs <- idx_all[obs_mask[idx_all]]
+      n_c <- length(idx_obs)
+      s_c <- if (n_c > 0L) sum(conc_vec[idx_obs]) else 0.0
+      theta_taxon_tier[idx_all] <- (alpha0 * pi_vec[idx_all[1L]] + s_c) / (alpha0 + n_c)
+    }
   }
 
   theta_cell_blend <- 0.50 * theta_tier + 0.50 * theta_taxon_tier
   theta_blend <- theta_cell_blend
-  known_dets <- unique(det_id[eval_mask & !is.na(det_id)])
-  if (length(known_dets) > 0L) {
-    for (d_key in known_dets) {
-      idx_d_all <- which(eval_mask & !is.na(det_id) & (det_id == d_key))
+  det_ev <- ev_idx[!is.na(det_id[ev_idx])]
+  if (length(det_ev) > 0L) {
+    for (idx_d_all in split(det_ev, det_id[det_ev])) {
       idx_d_obs <- idx_d_all[obs_mask[idx_d_all]]
       n_d <- length(idx_d_obs)
       if (n_d == 0L) next
-      pi_bar_d <- mean(pi_vec[idx_d_all])
+      pi_d <- pi_vec[idx_d_all]
+      pi_bar_d <- mean(pi_d)
       theta_d <- (alpha0 * pi_bar_d + sum(conc_vec[idx_d_obs])) / (alpha0 + n_d)
-      if (length(unique(pi_vec[idx_d_all])) > 1L) {
-        delta_d <- safe_logit(theta_d) - safe_logit(pi_bar_d)
-        theta_d_i <- stats::plogis(safe_logit(pi_vec[idx_d_all]) + delta_d)
+      theta_d_i <- if (any(pi_d != pi_d[1L])) {
+        stats::plogis(safe_logit(pi_d) + (safe_logit(theta_d) - safe_logit(pi_bar_d)))
       } else {
-        theta_d_i <- rep(theta_d, length(idx_d_all))
+        rep(theta_d, length(idx_d_all))
       }
       lambda_d <- n_d / (0.5 * alpha0 + n_d)
       theta_blend[idx_d_all] <- (1.0 - lambda_d) * theta_cell_blend[idx_d_all] + lambda_d * theta_d_i
@@ -199,32 +195,26 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
     Q_off <- matrix(1.0 / (G - 1.0), nrow = G, ncol = G)
     diag(Q_off) <- 0.0
-    if (G > 2L) {
+    if (G > 2L && length(ds_obs_idx) > 0L) {
       prior_q <- alpha0 / (G - 1.0)
-      for (k in seq_len(G)) {
-        counts_k <- rep(prior_q, G)
-        counts_k[k] <- 0.0
-        for (m in seq_len(G)) {
-          if (m == k) next
-          m_rows <- ds_obs_idx[y_idx[ds_obs_idx] == m]
-          if (length(m_rows) > 0L) {
-            counts_k[m] <- counts_k[m] + sum(T_mat[m_rows, k])
-          }
-        }
-        Q_off[k, ] <- counts_k / max(sum(counts_k), 1e-12)
-      }
+      y_obs <- y_idx[ds_obs_idx]
+      T_by_m <- rowsum(T_mat[ds_obs_idx, , drop = FALSE], y_obs, reorder = TRUE)
+      m_pres <- sort(unique(y_obs))
+      counts_mat <- matrix(prior_q, nrow = G, ncol = G)
+      counts_mat[, m_pres] <- counts_mat[, m_pres] + t(T_by_m)
+      diag(counts_mat) <- 0.0
+      Q_off <- counts_mat / pmax(rowSums(counts_mat), 1e-12)
     }
 
     # E-step: update latent true-taxon posteriors T_{i, k}^{(s)}
-    for (i in ds_obs_idx) {
-      yi <- y_idx[i]
-      th_i <- theta_curr[i]
-      u_vec <- (1.0 - th_i) * Q_off[, yi] * L_mat[i, ]
-      u_vec[yi] <- th_i * L_mat[i, yi]
-      u_sum <- sum(u_vec)
-      if (is.finite(u_sum) && u_sum > 1e-15) {
-        T_mat[i, ] <- u_vec / u_sum
-      }
+    if (length(ds_obs_idx) > 0L) {
+      y_o <- y_idx[ds_obs_idx]; th_o <- theta_curr[ds_obs_idx]
+      L_o <- L_mat[ds_obs_idx, , drop = FALSE]
+      U_m <- (1.0 - th_o) * t(Q_off[, y_o, drop = FALSE]) * L_o
+      lin_y <- cbind(seq_along(ds_obs_idx), y_o)
+      U_m[lin_y] <- th_o * L_o[lin_y]
+      u_s <- rowSums(U_m); ok_u <- is.finite(u_s) & (u_s > 1e-15)
+      if (any(ok_u)) T_mat[ds_obs_idx[ok_u], ] <- U_m[ok_u, , drop = FALSE] / u_s[ok_u]
     }
   }
 

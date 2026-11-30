@@ -132,7 +132,14 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   if (is.null(tr)) tr <- tryCatch(ape::nj(stats::as.dist(dna_obj$dmat)), error = function(e) NULL)
   if (is.null(tr)) return(NULL)
   tr$edge.length[!is.finite(tr$edge.length) | tr$edge.length < 0] <- 0.0
-  bp <- tryCatch(ape::boot.phylo(tr, dna_obj$dna_bin, FUN = function(x) ape::bionj(ape::dist.dna(x, model = "K80", pairwise.deletion = TRUE)), B = 200L, quiet = TRUE), error = function(e) NULL)
+  db <- dna_obj$dna_bin; ns_b <- if (!is.null(db) && is.matrix(db)) ncol(db) else 0L
+  bp <- if (ns_b >= 4L) tryCatch({
+    im <- matrix(sample.int(ns_b, 200L * ns_b, replace = TRUE), nrow = ns_b, ncol = 200L)
+    nw_b <- if (exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(58L, 200L) else 1L
+    eb <- function(b) tryCatch(ape::bionj(ape::dist.dna(db[, im[, b], drop = FALSE], model = "K80", pairwise.deletion = TRUE)), error = function(e) NULL)
+    bs_t <- Filter(function(x) inherits(x, "phylo"), if (nw_b > 1L) packera_mclapply(seq_len(200L), eb, mc.cores = nw_b) else lapply(seq_len(200L), eb))
+    if (length(bs_t) >= 10L) ape::prop.clades(tr, bs_t, rooted = ape::is.rooted(tr)) else NULL
+  }, error = function(e) NULL) else NULL
   if (!is.null(bp) && length(bp) == tr$Nnode) tr$node.label <- as.character(round(100.0 * bp / 200.0))
   tr$tip.label <- dna_obj$taxon
   tr
@@ -260,10 +267,11 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
   } else if (identical(active_tier, "Tier_3_Public_MultiLocus")) {
     loc_files <- sort(list.files(parsed_dir, pattern = "^public_locus_alignment_.*\\.fasta$", full.names = TRUE))
     trees_loc <- list(); b_rows <- list(); dxy_rows <- list(); mono_rows <- list(); pco_all <- data.frame(); mod_rows <- list()
-    for (lf in loc_files) {
+    eval_loc <- function(li) {
+      lf <- loc_files[li]; set.seed(202611L + as.integer(li))
       loc_nm <- sub("^public_locus_alignment_(.*)\\.fasta$", "\\1", basename(lf))
-      dna_o <- .dna_dist_and_pcoa(lf); tr_b <- .build_bionj_boot(dna_o); trees_loc[[loc_nm]] <- tr_b
-      if (nrow(pco_all) == 0L && nrow(dna_o$pco) > 0L) pco_all <- dna_o$pco
+      dna_o <- .dna_dist_and_pcoa(lf); tr_b <- .build_bionj_boot(dna_o)
+      bl <- list(); dl <- list(); ml <- list(); ms <- NA_character_
       if (!is.null(dna_o$dmat)) {
         txs <- dna_o$taxon; ut <- sort(unique(txs)); dm <- dna_o$dmat
         for (tx in ut) {
@@ -272,12 +280,19 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
           min_d <- if (length(o_tx) > 0L) min(dm[i_tx, o_tx], na.rm = TRUE) else NA_real_
           excl <- if (length(i_tx) >= 2L && !is.null(tr_b) && isTRUE(tryCatch(ape::is.monophyletic(tr_b, tips = which(tr_b$tip.label == tx)), error = function(e) FALSE))) 1.0 else 0.0
           m_st <- if (length(i_tx) < 2L) "Singleton_Tip" else if (excl == 1.0) "Monophyletic" else if (is.finite(min_d) && min_d <= 1e-6) "Polyphyletic_Shared_Haplotype" else "Paraphyletic_Nested"
-          if (nzchar(focal_std) && tolower(tx) == tolower(focal_std)) mono_status <- m_st
-          b_rows[[length(b_rows) + 1L]] <- data.frame(locus = loc_nm, taxon = tx, intra_pi = i_pi, min_inter_dxy = min_d, barcode_gap_ratio = if (is.finite(min_d)) min_d / max(1e-4, i_pi) else NA_real_, n_seqs = length(i_tx), exclusivity_rate = excl, stringsAsFactors = FALSE)
-          mono_rows[[length(mono_rows) + 1L]] <- data.frame(sample_or_acc = tx, locus = loc_nm, taxon = tx, monophyly_status = m_st, covered = 1L, stringsAsFactors = FALSE)
+          if (nzchar(focal_std) && tolower(tx) == tolower(focal_std)) ms <- m_st
+          bl[[length(bl) + 1L]] <- data.frame(locus = loc_nm, taxon = tx, intra_pi = i_pi, min_inter_dxy = min_d, barcode_gap_ratio = if (is.finite(min_d)) min_d / max(1e-4, i_pi) else NA_real_, n_seqs = length(i_tx), exclusivity_rate = excl, stringsAsFactors = FALSE)
+          ml[[length(ml) + 1L]] <- data.frame(sample_or_acc = tx, locus = loc_nm, taxon = tx, monophyly_status = m_st, covered = 1L, stringsAsFactors = FALSE)
         }
-        for (a in ut) for (b in ut) if (a <= b) dxy_rows[[length(dxy_rows) + 1L]] <- data.frame(taxon_a = a, taxon_b = b, mean_dxy = mean(dm[txs == a, txs == b], na.rm = TRUE), locus = loc_nm, stringsAsFactors = FALSE)
+        for (a in ut) for (b in ut) if (a <= b) dl[[length(dl) + 1L]] <- data.frame(taxon_a = a, taxon_b = b, mean_dxy = mean(dm[txs == a, txs == b], na.rm = TRUE), locus = loc_nm, stringsAsFactors = FALSE)
       }
+      list(loc_nm = loc_nm, tr = tr_b, pco = dna_o$pco, b = bl, d = dl, m = ml, ms = ms)
+    }
+    nw_l <- if (length(loc_files) >= 2L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(58L, length(loc_files)) else 1L
+    loc_outs <- if (nw_l > 1L) packera_mclapply(seq_along(loc_files), eval_loc, mc.cores = nw_l) else lapply(seq_along(loc_files), eval_loc)
+    for (lo in loc_outs) {
+      trees_loc[[lo$loc_nm]] <- lo$tr; if (nrow(pco_all) == 0L && nrow(lo$pco) > 0L) pco_all <- lo$pco
+      if (!is.na(lo$ms)) mono_status <- lo$ms; b_rows <- c(b_rows, lo$b); dxy_rows <- c(dxy_rows, lo$d); mono_rows <- c(mono_rows, lo$m)
     }
     barcode_df <- if (length(b_rows) > 0L) do.call(rbind, b_rows) else data.frame()
     if (nrow(barcode_df) > 0L && nzchar(focal_std) && any(tolower(barcode_df$taxon) == tolower(focal_std))) {

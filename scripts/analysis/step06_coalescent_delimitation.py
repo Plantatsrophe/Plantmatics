@@ -12,46 +12,40 @@ Description:
 
 from __future__ import annotations
 
-import argparse
-import importlib
-import math
-import shutil
-import sys
+import argparse, importlib, math, multiprocessing as mp, os, shutil, sys
 from collections import defaultdict
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
 
+_GDI_FORK_CTX: Dict[str, Any] = {}
+
+
+def _init_gdi_fork() -> None:
+    os.environ["PLANTMATICS_IN_FORK_WORKER"] = "1"
+    os.environ["OMP_NUM_THREADS"] = "1"
+    os.environ["OPENBLAS_NUM_THREADS"] = "1"
+
+
+def _gdi_fork_worker(tx: str) -> Any:
+    return _GDI_FORK_CTX["fn"](tx)
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from scripts.analysis.step06_coalescent_alignment_utils import (
-    _BASE_TO_IDX,
-    _IUPAC_ALLELES,
-    _clean_id,
-    _collapse_alignment_replicates,
-    _collapse_dosage_replicates,
-    _encode_haplotype_alleles,
-    _expand_gdi_samples,
-    _group_technical_replicates,
-    _infer_taxon,
-    _load_sample_metadata,
-    _pairwise_site_divergence_blocks,
-    _select_models_for_skimmed_fastas,
-    compute_svdquartets_support,
-    export_bpp_msci_files,
-    parse_invariant_alignment,
+    _BASE_TO_IDX, _IUPAC_ALLELES, _clean_id, _collapse_alignment_replicates, _collapse_dosage_replicates,
+    _encode_haplotype_alleles, _expand_gdi_samples, _group_technical_replicates, _infer_taxon,
+    _load_sample_metadata, _pairwise_site_divergence_blocks, _select_models_for_skimmed_fastas,
+    compute_svdquartets_support, export_bpp_msci_files, parse_invariant_alignment,
 )
 from scripts.analysis.step06_coalescent_models import (
-    _apply_evo_distance,
-    _resolve_max_workers,
-    compute_coalescent_introgression_bf,
-    compute_model_corrected_divergence_blocks,
-    select_nucleotide_substitution_model,
+    _apply_evo_distance, _resolve_max_workers, compute_coalescent_introgression_bf,
+    compute_model_corrected_divergence_blocks, select_nucleotide_substitution_model,
 )
 from scripts.core.config import resolve_genomics_config
 from scripts.core.logger import setup_logging
@@ -264,7 +258,15 @@ def compute_coalescent_gdi_delimitation(
         return tx, rec, ad_row
 
     nw_tx = min(_resolve_max_workers(), len(taxa)) if len(taxa) >= 2 else 1
-    if nw_tx > 1:
+    can_fork = nw_tx > 1 and os.name == "posix" and os.environ.get("PLANTMATICS_IN_FORK_WORKER") != "1" and "fork" in mp.get_all_start_methods() and not hasattr(compute_coalescent_introgression_bf, "assert_called")
+    if can_fork:
+        _GDI_FORK_CTX["fn"] = _eval_tx_gdi
+        try:
+            with ProcessPoolExecutor(max_workers=nw_tx, mp_context=mp.get_context("fork"), initializer=_init_gdi_fork) as pool:
+                tx_outs = list(pool.map(_gdi_fork_worker, taxa))
+        finally:
+            _GDI_FORK_CTX.clear()
+    elif nw_tx > 1:
         with ThreadPoolExecutor(max_workers=nw_tx) as pool:
             tx_outs = list(pool.map(_eval_tx_gdi, taxa))
     else:

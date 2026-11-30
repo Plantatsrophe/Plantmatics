@@ -93,6 +93,8 @@ if (!exists("save_packera_png_300", mode = "function")) {
 
 .find_cytonuclear_csv_06c <- function(parsed_dir, out_dir) {
   cands <- c(file.path(parsed_dir, "cytonuclear_discordance.csv"), file.path(out_dir, "cytonuclear_discordance.csv"))
+  hit0 <- cands[!is.na(cands) & nzchar(cands) & file.exists(cands)]
+  if (length(hit0) > 0L) return(hit0[1L])
   mf_path <- if (!is.null(parsed_dir) && nzchar(parsed_dir)) file.path(parsed_dir, "genomic_manifest.json") else ""
   if (nzchar(mf_path) && file.exists(mf_path) && requireNamespace("jsonlite", quietly = TRUE)) {
     mf <- tryCatch(jsonlite::fromJSON(mf_path), error = function(e) list())

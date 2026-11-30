@@ -55,7 +55,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
   X_pc <- do.call(cbind, lapply(use_cols, function(col) suppressWarnings(as.numeric(df[[col]]))))
   colnames(X_pc) <- use_cols
-  finite_pc <- apply(X_pc, 1L, function(r) all(is.finite(r)))
+  finite_pc <- rowSums(!is.finite(X_pc)) == 0L
   eval_pc <- eval_mask & finite_pc & (taxa_vec %in% valid_taxa)
   if (sum(eval_pc) < 3L) return(NULL)
   if (ncol(X_pc) > 2L) {
@@ -150,7 +150,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
   temp_scale <- max(1.0, 0.5 * p)
   log_lik <- -0.5 * (d2_mat / temp_scale)
-  row_max <- apply(log_lik, 1L, max)
+  ll_clean <- ifelse(is.finite(log_lik), log_lik, -Inf)
+  row_max <- ll_clean[cbind(seq_len(nrow(ll_clean)), max.col(ll_clean, ties.method = "first"))]
   lik_sub <- exp(sweep(log_lik, 1L, row_max, "-"))
   lik_sub <- sweep(lik_sub, 1L, pmax(rowSums(lik_sub), 1e-15), "/")
 

@@ -10,15 +10,34 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   if (bg_ctx$can_evaluate_hybrids && any(st_res$hyb_cand_pass)) {
     cand_all <- which(st_res$hyb_cand_pass)
     pk_cand <- vapply(cand_all, function(ci) paste(sort(c(st_res$hyb_cand_p1[ci], st_res$hyb_cand_p2[ci])), collapse = "||"), character(1))
-    for (pos_c in seq_along(cand_all)) {
-      ci <- cand_all[pos_c]; same_pk <- cand_all[pk_cand == pk_cand[pos_c]]
-      lat_ci <- bg_ctx$lat_vec_geo[ci]; lon_ci <- bg_ctx$lon_vec_geo[ci]; sc_ci <- bg_ctx$state_cnty_geo[ci]; local_peers <- integer(0)
-      for (cj in same_pk) {
-        if (cj == ci) local_peers <- c(local_peers, cj)
-        else if (is.finite(lat_ci) && is.finite(lon_ci) && is.finite(bg_ctx$lat_vec_geo[cj]) && is.finite(bg_ctx$lon_vec_geo[cj])) {
-          if (.haversine_km_step07(lat_ci, lon_ci, bg_ctx$lat_vec_geo[cj], bg_ctx$lon_vec_geo[cj]) <= 25.0) local_peers <- c(local_peers, cj)
-        } else if (nzchar(sc_ci) && nzchar(bg_ctx$state_cnty_geo[cj]) && sc_ci == bg_ctx$state_cnty_geo[cj]) local_peers <- c(local_peers, cj)
+    pk_groups <- split(cand_all, pk_cand)
+    pk_idx_env <- new.env(hash = TRUE, parent = emptyenv())
+    for (pkn in names(pk_groups)) {
+      grp <- pk_groups[[pkn]]; ok_ll <- grp[is.finite(bg_ctx$lat_vec_geo[grp]) & is.finite(bg_ctx$lon_vec_geo[grp])]; no_ll <- setdiff(grp, ok_ll)
+      g_ll <- new.env(hash = TRUE, parent = emptyenv())
+      if (length(ok_ll) > 0L) {
+        gk <- paste0(as.integer(floor(bg_ctx$lat_vec_geo[ok_ll] / 0.15)), ":", as.integer(floor(bg_ctx$lon_vec_geo[ok_ll] / 0.25)))
+        list2env(split(ok_ll, gk), envir = g_ll)
       }
+      sc_all <- grp[nzchar(bg_ctx$state_cnty_geo[grp])]; sc_no_ll <- no_ll[nzchar(bg_ctx$state_cnty_geo[no_ll])]
+      g_sc_all <- new.env(hash = TRUE, parent = emptyenv()); if (length(sc_all) > 0L) list2env(split(sc_all, substr(bg_ctx$state_cnty_geo[sc_all], 1L, 250L)), envir = g_sc_all)
+      g_sc_noll <- new.env(hash = TRUE, parent = emptyenv()); if (length(sc_no_ll) > 0L) list2env(split(sc_no_ll, substr(bg_ctx$state_cnty_geo[sc_no_ll], 1L, 250L)), envir = g_sc_noll)
+      assign(substr(pkn, 1L, 250L), list(grp = grp, ok_ll = ok_ll, g_ll = g_ll, g_sc_all = g_sc_all, g_sc_noll = g_sc_noll), envir = pk_idx_env)
+    }
+    for (pos_c in seq_along(cand_all)) {
+      ci <- cand_all[pos_c]; p_idx <- get0(substr(pk_cand[pos_c], 1L, 250L), envir = pk_idx_env, inherits = FALSE)
+      lat_ci <- bg_ctx$lat_vec_geo[ci]; lon_ci <- bg_ctx$lon_vec_geo[ci]; sc_ci <- bg_ctx$state_cnty_geo[ci]
+      local_peers <- if (is.finite(lat_ci) && is.finite(lon_ci)) {
+        cs <- if (abs(lon_ci) > 179.0) p_idx$ok_ll else {
+          gy <- as.integer(floor(lat_ci / 0.15)); gx <- as.integer(floor(lon_ci / 0.25))
+          rx <- max(2L, as.integer(ceiling((25.0 / (111.0 * max(0.05, cos((abs(lat_ci) + 0.25) * pi / 180.0)))) / 0.25))); v <- integer(0)
+          for (dy in -2L:2L) for (dx in seq.int(-rx, rx)) { hit <- get0(paste0(gy + dy, ":", gx + dx), envir = p_idx$g_ll, inherits = FALSE); if (length(hit) > 0L) v <- c(v, hit) }
+          v
+        }
+        ll_hit <- if (length(cs) > 0L) cs[.haversine_km_step07(lat_ci, lon_ci, bg_ctx$lat_vec_geo[cs], bg_ctx$lon_vec_geo[cs]) <= 25.0] else integer(0)
+        sc_hit <- if (nzchar(sc_ci)) get0(substr(sc_ci, 1L, 250L), envir = p_idx$g_sc_noll, inherits = FALSE, ifnotfound = integer(0)) else integer(0)
+        unique(c(ci, ll_hit, sc_hit))
+      } else if (nzchar(sc_ci)) unique(c(ci, get0(substr(sc_ci, 1L, 250L), envir = p_idx$g_sc_all, inherits = FALSE, ifnotfound = integer(0)))) else ci
       n_dm_v <- length(unique(mv$cat_sheet_vec[local_peers]))
       hyb_lbl_ci <- paste(stats::na.omit(c(mv$raw_sp_dv[ci], mv$verb_conc_dv[ci])), collapse = " | ")
       has_x <- grepl("[A-Z][a-z]*\\.?[[:space:]]+[a-z][a-z-]+([[:space:]]*×[[:space:]]*|[[:space:]]+[xX][[:space:]]+)([A-Z][a-z]*\\.?[[:space:]]+)?[a-z][a-z-]+", hyb_lbl_ci) ||

@@ -46,32 +46,35 @@ query_environmental_cache_sqlite <- function(
     return(coerce_sqlite_logical_cols(res))
   }
 
-  clauses <- character(0)
-  if (!is.null(catalog_numbers) && length(catalog_numbers) > 0L) {
-    cats <- unique(trimws(as.character(catalog_numbers)))
-    cats <- cats[!is.na(cats) & nzchar(cats)]
-    if (length(cats) > 0L) {
-      qc <- paste(vapply(cats, function(x) as.character(DBI::dbQuoteString(conn, x)), character(1)), collapse = ", ")
-      clauses <- c(clauses, sprintf("catalogNumber IN (%s)", qc))
-    }
-  }
-  if (!is.null(lat_lon_keys) && length(lat_lon_keys) > 0L) {
-    keys <- unique(trimws(as.character(lat_lon_keys)))
-    keys <- keys[!is.na(keys) & nzchar(keys)]
-    if (length(keys) > 0L) {
-      qk <- paste(vapply(keys, function(x) as.character(DBI::dbQuoteString(conn, x)), character(1)), collapse = ", ")
-      clauses <- c(clauses, sprintf("lat_lon_key IN (%s)", qk))
-    }
+  cats <- if (!is.null(catalog_numbers) && length(catalog_numbers) > 0L) {
+    v <- unique(trimws(as.character(catalog_numbers))); v[!is.na(v) & nzchar(v)]
+  } else character(0)
+  keys <- if (!is.null(lat_lon_keys) && length(lat_lon_keys) > 0L) {
+    v <- unique(trimws(as.character(lat_lon_keys))); v[!is.na(v) & nzchar(v)]
+  } else character(0)
+
+  if (length(cats) == 0L && length(keys) == 0L) {
+    res <- tryCatch(DBI::dbGetQuery(conn, "SELECT * FROM environmental_cache;"), error = function(e) NULL)
+    if (is.null(res) || nrow(res) == 0L) return(NULL)
+    return(coerce_sqlite_logical_cols(res))
   }
 
-  sql <- if (length(clauses) > 0L) {
-    sprintf("SELECT * FROM environmental_cache WHERE %s;", paste(clauses, collapse = " OR "))
-  } else {
-    "SELECT * FROM environmental_cache;"
+  res_parts <- list()
+  if (length(cats) > 0L) {
+    qc <- paste(vapply(cats, function(x) as.character(DBI::dbQuoteString(conn, x)), character(1)), collapse = ", ")
+    rc <- tryCatch(DBI::dbGetQuery(conn, sprintf("SELECT * FROM environmental_cache WHERE catalogNumber IN (%s);", qc)), error = function(e) NULL)
+    if (!is.null(rc) && nrow(rc) > 0L) res_parts[[length(res_parts) + 1L]] <- rc
   }
-  res <- tryCatch(DBI::dbGetQuery(conn, sql), error = function(e) NULL)
-  if (is.null(res) || nrow(res) == 0L) {
-    return(NULL)
+  if (length(keys) > 0L) {
+    qk <- paste(vapply(keys, function(x) as.character(DBI::dbQuoteString(conn, x)), character(1)), collapse = ", ")
+    rk <- tryCatch(DBI::dbGetQuery(conn, sprintf("SELECT * FROM environmental_cache WHERE lat_lon_key IN (%s);", qk)), error = function(e) NULL)
+    if (!is.null(rk) && nrow(rk) > 0L) res_parts[[length(res_parts) + 1L]] <- rk
+  }
+  if (length(res_parts) == 0L) return(NULL)
+  res <- if (length(res_parts) == 1L) res_parts[[1L]] else rbind(res_parts[[1L]], res_parts[[2L]])
+  if (nrow(res) > 1L && "lat_lon_key" %in% names(res)) {
+    dk <- ifelse(!is.na(res$lat_lon_key) & nzchar(as.character(res$lat_lon_key)), paste0("K:", res$lat_lon_key), paste0("C:", res$catalogNumber))
+    res <- res[!duplicated(dk), , drop = FALSE]
   }
   coerce_sqlite_logical_cols(res)
 }

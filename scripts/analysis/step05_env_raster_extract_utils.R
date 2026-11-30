@@ -123,6 +123,8 @@ discover_candidate_eco_predictors <- function(df, include_pheno = FALSE, min_fin
   out
 }
 
+if (!exists(".STEP05_CROPPED_ENV_DIRS", inherits = FALSE)) .STEP05_CROPPED_ENV_DIRS <- new.env(parent = emptyenv())
+
 crop_and_compress_na_rasters <- function(rast_obj = NULL, env_dir = NULL, na_bbox = c(-130.0, -50.0, 14.0, 66.0)) {
   if (!requireNamespace("terra", quietly = TRUE)) return(rast_obj)
   na_ext <- terra::ext(na_bbox[1L], na_bbox[2L], na_bbox[3L], na_bbox[4L])
@@ -142,8 +144,17 @@ crop_and_compress_na_rasters <- function(rast_obj = NULL, env_dir = NULL, na_bbo
     if (isTRUE(ok) && file.exists(tmp)) { unlink(tp); file.rename(tmp, tp) } else if (file.exists(tmp)) unlink(tmp)
     tp
   }
-  cf <- character(0)
-  if (!is.null(env_dir) && nzchar(env_dir) && dir.exists(env_dir)) cf <- c(cf, list.files(env_dir, pattern = "\\.(tif|tiff)$", full.names = TRUE, recursive = TRUE, ignore.case = TRUE))
+  cf <- character(0); nd_memo <- NULL
+  if (!is.null(env_dir) && nzchar(env_dir) && dir.exists(env_dir)) {
+    nd_memo <- tryCatch(normalizePath(env_dir, winslash = "/", mustWork = TRUE), error = function(e) env_dir)
+    top_e <- list.files(env_dir, full.names = TRUE, recursive = FALSE)
+    sub_d <- top_e[dir.exists(top_e) & !(tolower(basename(top_e)) %in% c("dem_3dep_30m", "solus_100m", "gssurgo_30m", "polaris_30m", "ssurgo_cache"))]
+    dir_tifs <- c(top_e[!dir.exists(top_e) & grepl("\\.(tif|tiff)$", top_e, ignore.case = TRUE)],
+                  unlist(lapply(sub_d, list.files, pattern = "\\.(tif|tiff)$", full.names = TRUE, recursive = TRUE, ignore.case = TRUE), use.names = FALSE))
+    dir_tifs <- dir_tifs[!grepl("\\.crop_tmp\\.tif$", dir_tifs, ignore.case = TRUE)]
+    mk_sig <- function(fs) paste(c(nd_memo, as.character(na_bbox), basename(fs), as.character(file.info(fs)$size)), collapse = "|")
+    if (!identical(get0(nd_memo, envir = .STEP05_CROPPED_ENV_DIRS, inherits = FALSE), mk_sig(dir_tifs))) cf <- c(cf, dir_tifs) else nd_memo <- NULL
+  }
   if (is.character(rast_obj)) {
     cf <- c(cf, rast_obj[file.exists(rast_obj)])
   } else if (inherits(rast_obj, "SpatRaster")) {
@@ -152,6 +163,7 @@ crop_and_compress_na_rasters <- function(rast_obj = NULL, env_dir = NULL, na_bbo
     for (el in rast_obj) if (inherits(el, "SpatRaster")) cf <- c(cf, tryCatch(terra::sources(el), error = function(e) character(0)))
   }
   for (p in unique(cf[nzchar(cf) & file.exists(cf)])) tryCatch(.crop_one(p), error = function(e) NULL)
+  if (!is.null(nd_memo)) assign(nd_memo, mk_sig(dir_tifs), envir = .STEP05_CROPPED_ENV_DIRS)
   if (inherits(rast_obj, "SpatRaster")) {
     srcs <- tryCatch(terra::sources(rast_obj), error = function(e) character(0)); srcs <- srcs[nzchar(srcs) & file.exists(srcs)]
     if (length(srcs) > 0L && all(file.exists(srcs))) rast_obj <- tryCatch(terra::rast(srcs), error = function(e) terra::crop(rast_obj, na_ext))

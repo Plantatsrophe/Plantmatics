@@ -112,19 +112,16 @@ compute_modality_kappa_weights <- function(morph_df, anchor_mask = NULL, ...) {
     max(0.05, min(0.95, stats::median(suppressWarnings(as.numeric(anch_df$w_pheno_kappa)), na.rm = TRUE)))
   } else if (length(tx_p) >= 2L && length(ok_p) >= 4L) {
     th_p <- 2.0 * pi * (doy_v_k[ok_p] / 365.25); yt_p <- yt_morph[ok_p]
-    yp_p <- vapply(seq_along(ok_p), function(ii) {
-      best_d <- Inf; best_tx <- tx_p[1L]
-      for (tx_k in tx_p) {
-        jj <- which(yt_p == tx_k & seq_along(ok_p) != ii)
-        if (length(jj) == 0L) jj <- which(yt_p == tx_k)
-        mu_k <- atan2(mean(sin(th_p[jj])), mean(cos(th_p[jj])))
-        r_k <- max(1e-4, min(0.9995, sqrt(mean(sin(th_p[jj]))^2 + mean(cos(th_p[jj]))^2)))
-        sd_rad_k <- max(2.0 * pi * (6.0 / 365.25), sqrt(-2.0 * log(r_k)))
-        d_z <- abs(atan2(sin(th_p[ii] - mu_k), cos(th_p[ii] - mu_k))) / sd_rad_k
-        if (d_z < best_d) { best_d <- d_z; best_tx <- tx_k }
-      }
-      best_tx
-    }, character(1))
+    m_p <- length(th_p); gf <- factor(yt_p, levels = tx_p); ng <- length(tx_p)
+    sv <- sin(th_p); cv <- cos(th_p); stot <- as.numeric(rowsum(sv, gf, reorder = FALSE)); ctot <- as.numeric(rowsum(cv, gf, reorder = FALSE))
+    ntot <- as.numeric(tabulate(gf, nbins = ng)); g_idx <- as.integer(gf)
+    SM <- matrix(rep(stot, each = m_p), nrow = m_p, ncol = ng); CM <- matrix(rep(ctot, each = m_p), nrow = m_p, ncol = ng)
+    NM <- matrix(rep(ntot, each = m_p), nrow = m_p, ncol = ng); ok_loo <- ntot[g_idx] > 1.0
+    if (any(ok_loo)) { li <- cbind(which(ok_loo), g_idx[ok_loo]); SM[li] <- SM[li] - sv[ok_loo]; CM[li] <- CM[li] - cv[ok_loo]; NM[li] <- NM[li] - 1.0 }
+    MS <- SM / NM; MC <- CM / NM; MU <- atan2(MS, MC); RK <- pmax(pmin(sqrt(MS^2 + MC^2), 0.9995), 1e-4)
+    DF_TH <- sweep(-MU, 1L, th_p, "+")
+    DZ <- abs(atan2(sin(DF_TH), cos(DF_TH))) / pmax(sqrt(-2.0 * log(RK)), 2.0 * pi * (6.0 / 365.25))
+    yp_p <- tx_p[max.col(-DZ, ties.method = "first")]
     kp_p <- compute_cohens_kappa_stat(yt_p, yp_p); if (is.finite(kp_p)) max(0.05, min(0.95, kp_p)) else 0.15
   } else if (!is.na(dd_col) && sum(anth_k & is.finite(suppressWarnings(as.numeric(anch_df[[dd_col]])))) >= 4L) { 0.20
   } else if (has_doy) { 0.20 } else NA_real_

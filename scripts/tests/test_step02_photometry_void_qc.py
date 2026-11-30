@@ -230,13 +230,37 @@ class TestStep02PhotometryAndVoidQc(unittest.TestCase):
         self.assertFalse(qc_jag["bilateral_lobe_symmetry"])
         self.assertFalse(qc_jag["efa_qc_pass"])
 
-        # 3. Calibrated < 6.0 mm micro-fragment and persisted curved midrib sinuosity
+        # 3. Calibrated < 6.0 mm micro-fragment, curved midrib degrees vs sinuosity, dissected exemption, & box-fill guard
         qc_micro = evaluate_leaf_damage_and_fold_qc(ovate, blade_length_mm=4.2, is_calibrated_mm=True)
         self.assertFalse(qc_micro["efa_qc_pass"])
         self.assertIn("MICRO_BRACT_OR_FRAGMENT", qc_micro["qc_flag_reason"])
-        qc_curv = evaluate_leaf_damage_and_fold_qc(ovate, lamina_curvature=1.31)
-        self.assertFalse(qc_curv["efa_qc_pass"])
-        self.assertIn("FOLDED_MIDVEIN_TRACE", qc_curv["qc_flag_reason"])
+        qc_straight_deg = evaluate_leaf_damage_and_fold_qc(ovate, lamina_curvature=3.75, sinuosity=1.02)
+        self.assertTrue(qc_straight_deg["efa_qc_pass"])
+        qc_curv_deg = evaluate_leaf_damage_and_fold_qc(ovate, lamina_curvature=52.0)
+        self.assertFalse(qc_curv_deg["efa_qc_pass"])
+        self.assertIn("FOLDED_MIDVEIN_TRACE", qc_curv_deg["qc_flag_reason"])
+        qc_sinu = evaluate_leaf_damage_and_fold_qc(ovate, sinuosity=1.31)
+        self.assertFalse(qc_sinu["efa_qc_pass"])
+        self.assertIn("FOLDED_MIDVEIN_TRACE", qc_sinu["qc_flag_reason"])
+
+        # Intact bilaterally lobed pinnatifid blade survives low LM3 archetype_score & elevated lobe roughness
+        pinn_lobe = np.zeros((180, 140), dtype=np.uint8)
+        for y_r in range(20, 160):
+            frac = (y_r - 20.0) / 140.0
+            hw = int(round(7.0 + 36.0 * (0.28 + 0.72 * (np.sin(4.0 * np.pi * frac) ** 2))))
+            pinn_lobe[y_r, 70 - hw : 70 + hw] = 255
+        qc_pinn_ok = evaluate_leaf_damage_and_fold_qc(
+            pinn_lobe, solidity=0.50, bilateral_dice=0.72, si_a=0.27, lm3_gates_pass=True,
+            archetype_score=0.48, lamina_curvature=3.8, boundary_roughness=1.55, used_frac=0.78,
+        )
+        self.assertTrue(qc_pinn_ok["bilateral_lobe_symmetry"] and qc_pinn_ok["efa_qc_pass"])
+
+        # Rectangular bbox paper-fill artifact (solidity >= 0.985, extent >= 0.90) is rejected
+        rect_fill = np.zeros((160, 120), dtype=np.uint8)
+        rect_fill[10:150, 10:110] = 255
+        qc_rect = evaluate_leaf_damage_and_fold_qc(rect_fill, solidity=0.99, bilateral_dice=0.97, si_a=0.05)
+        self.assertFalse(qc_rect["efa_qc_pass"])
+        self.assertIn("PAPER_OR_TAPE_MASK_BLEED", qc_rect["qc_flag_reason"])
 
         # 4. Plate 02A _is_exemplar_eligible rejects efa_qc_pass=False and non-PASS qc_flag_reason
         row_fail = pd.Series({"cat_clean": "X1", "leaf_id": 1, "efa_qc_pass": False, "qc_flag_reason": "LEAF_PARTIAL_FRAGMENT", "lm3_gates_pass": True, "mask_path": ""})

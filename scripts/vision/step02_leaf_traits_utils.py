@@ -321,8 +321,6 @@ def evaluate_leaf_damage_and_fold_qc(
         reasons.append("SEVERE_HERBIVORY_HOLES")
     if bool(is_calibrated_mm) and blade_length_mm is not None and np.isfinite(blade_length_mm) and 0.0 < float(blade_length_mm) < 6.0:
         reasons.append("MICRO_BRACT_OR_FRAGMENT")
-    if used_frac is not None and np.isfinite(used_frac) and float(used_frac) < 0.82:
-        reasons.append("PAPER_OR_TAPE_MASK_BLEED")
 
     if oriented_mask_u8 is not None and oriented_mask_u8.size > 0 and int(np.count_nonzero(oriented_mask_u8)) >= 32:
         fg = oriented_mask_u8 > 0
@@ -330,6 +328,12 @@ def evaluate_leaf_damage_and_fold_qc(
         if ys_all.size >= 16:
             y_min, y_max, x_min, x_max = int(ys_all.min()), int(ys_all.max()), int(xs_all.min()), int(xs_all.max())
             blade_l, blade_w = float(max(y_max - y_min, 1)), float(max(x_max - x_min, 1))
+            if float(solidity) >= 0.985:
+                cnts_r, _ = cv2.findContours(fg.astype(np.uint8) * 255, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+                if cnts_r:
+                    (_, _), (rw_r, rh_r), _ = cv2.minAreaRect(max(cnts_r, key=cv2.contourArea))
+                    if rw_r * rh_r > 1.0 and (float(ys_all.size) / float(rw_r * rh_r)) >= 0.92:
+                        reasons.append("PAPER_OR_TAPE_MASK_BLEED")
             pts_map = oriented_points or {}
             mid_xs = [
                 float(pts_map[k][0])
@@ -358,9 +362,9 @@ def evaluate_leaf_damage_and_fold_qc(
                     hw_l, hw_r = np.maximum(0.0, x_axis - lx_a), np.maximum(0.0, rx_a - x_axis)
                     ml, mr = (float(np.max(hw_l)) if hw_l.size else 0.0), (float(np.max(hw_r)) if hw_r.size else 0.0)
                     bal, nl_p, nr_p = min(ml, mr) / max(ml, mr, 1e-6), _count_half_width_lobes(hw_l, ml), _count_half_width_lobes(hw_r, mr)
-                    if nl_p >= 2 and nr_p >= 2 and min(nl_p, nr_p) >= 0.5 * max(nl_p, nr_p) and bal >= 0.65 and abs(float(si_a)) <= 0.24 and float(bilateral_dice) >= 0.58:
+                    if nl_p >= 2 and nr_p >= 2 and min(nl_p, nr_p) >= 0.5 * max(nl_p, nr_p) and bal >= 0.65 and abs(float(si_a)) <= 0.30 and float(bilateral_dice) >= 0.58:
                         bilateral_lobe_sym = True
-                    elif int(n_lamina_components) > 1 and bal >= 0.60 and abs(float(si_a)) <= 0.26:
+                    elif int(n_lamina_components) > 1 and bal >= 0.60 and abs(float(si_a)) <= 0.30:
                         bilateral_lobe_sym = True
 
             if keypoints_31 and isinstance(keypoints_31, dict):
@@ -391,20 +395,24 @@ def evaluate_leaf_damage_and_fold_qc(
                     if (float(oriented_points["lamina_tip"][1]) - float(y_min)) > 0.14 * blade_l and (float(bilateral_dice) < 0.84 or abs(float(si_a)) >= 0.14):
                         reasons.append("APICAL_TIP_FOLD")
 
-    if lamina_curvature is not None and np.isfinite(lamina_curvature) and ((1.22 < float(lamina_curvature) < 4.5) or float(lamina_curvature) > 45.0):
+    is_dissected = (float(solidity) < 0.72 and bilateral_lobe_sym) or (int(n_lamina_components) > 1 and bilateral_lobe_sym)
+    min_used_frac = 0.72 if is_dissected else 0.82
+    if used_frac is not None and np.isfinite(used_frac) and float(used_frac) < min_used_frac:
+        reasons.append("PAPER_OR_TAPE_MASK_BLEED")
+    if lamina_curvature is not None and np.isfinite(lamina_curvature) and float(lamina_curvature) > 45.0:
         reasons.append("FOLDED_MIDVEIN_TRACE")
     elif sinuosity is not None and np.isfinite(sinuosity) and float(sinuosity) > 1.22:
         reasons.append("FOLDED_MIDVEIN_TRACE")
-    if archetype_score is not None and np.isfinite(archetype_score) and 0.0 < float(archetype_score) < 0.65 and int(n_lamina_components) == 1:
+    if archetype_score is not None and np.isfinite(archetype_score) and 0.0 < float(archetype_score) < (0.20 if is_dissected else 0.65) and int(n_lamina_components) == 1:
         reasons.append("DEGRADED_OR_TATTERED_BLADE")
-    if boundary_roughness is not None and np.isfinite(boundary_roughness) and float(boundary_roughness) > 1.40 and not (bilateral_lobe_sym and float(bilateral_dice) >= 0.80 and (used_frac is None or float(used_frac) >= 0.92)):
+    max_br = 1.75 if (is_dissected and (used_frac is None or float(used_frac) >= 0.75)) else 1.40
+    if boundary_roughness is not None and np.isfinite(boundary_roughness) and float(boundary_roughness) > max_br:
         reasons.append("DEGRADED_OR_TATTERED_BLADE")
-    if blade_cie_l_sd is not None and np.isfinite(blade_cie_l_sd) and float(blade_cie_l_sd) >= 6.0 and ((archetype_score is not None and np.isfinite(archetype_score) and float(archetype_score) < 0.84) or (np.isfinite(min_margin_rms_norm) and float(min_margin_rms_norm) < 0.026)):
+    if blade_cie_l_sd is not None and np.isfinite(blade_cie_l_sd) and float(blade_cie_l_sd) >= 6.0 and not is_dissected and ((archetype_score is not None and np.isfinite(archetype_score) and float(archetype_score) < 0.84) or (np.isfinite(min_margin_rms_norm) and float(min_margin_rms_norm) < 0.026)):
         reasons.append("LONGITUDINAL_MARGIN_CREASE")
 
-    is_dissected = (float(solidity) < 0.72 and bilateral_lobe_sym) or (int(n_lamina_components) > 1 and bilateral_lobe_sym)
     min_bd = 0.58 if is_dissected else 0.70
-    max_sia = 0.26 if (float(solidity) < 0.72 or is_dissected) else 0.30
+    max_sia = 0.32 if is_dissected else (0.26 if float(solidity) < 0.72 else 0.30)
     if float(bilateral_dice) < min_bd or abs(float(si_a)) >= max_sia or (not is_dissected and not bool(lm3_gates_pass)):
         reasons.append("UNILATERAL_ASYMMETRY_OR_TEAR" if (float(solidity) < 0.72 and not bilateral_lobe_sym) else "UNRESOLVED_CLUMP")
     if np.isfinite(enclosed_void_frac) and float(enclosed_void_frac) > 0.020:

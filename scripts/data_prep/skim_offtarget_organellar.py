@@ -50,7 +50,7 @@ _WORKER_CTX: Dict[str, Any] = {}
 def _resolve_threads(threads: Optional[int] = None) -> int:
     if threads is not None and int(threads) >= 1: return int(threads)
     env_w = (os.environ.get("PLANTMATICS_MAX_WORKERS") or os.environ.get("PACKERA_MAX_WORKERS") or "").strip()
-    return int(env_w) if env_w.isdigit() and int(env_w) >= 1 else max(1, min(os.cpu_count() or 1, 32))
+    return int(env_w) if env_w.isdigit() and int(env_w) >= 1 else max(1, min(os.cpu_count() or 1, 58))
 
 def _clean_sample_id(raw: str) -> str:
     return importlib.import_module("scripts.data_prep.06_ingest_genetic_data").clean_sample_id(raw)

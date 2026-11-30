@@ -11,6 +11,9 @@ consolidate_fragmented_sheet_individuals <- function(efa_df, max_dist_mm = 35.0,
   cat_s03 <- as.character(efa_df$catalogNumber)
   pid_s03 <- ifelse(is.na(efa_df$plant_individual_id), 0L, suppressWarnings(as.integer(efa_df$plant_individual_id)))
   pid_s03[is.na(pid_s03)] <- 0L
+  u_cp_cats <- cat_s03[!duplicated(paste(cat_s03, pid_s03, sep = "\r"))]
+  multi_cats <- unique(u_cp_cats[duplicated(u_cp_cats)])
+  if (length(multi_cats) == 0L) return(efa_df)
   lz_s03 <- if ("leaf_zone" %in% names(efa_df)) tolower(trimws(as.character(efa_df$leaf_zone))) else rep("basal", n_r)
   lz_s03[is.na(lz_s03) | !(lz_s03 %in% c("basal", "cauline"))] <- "basal"
   cy_s03 <- if ("cy_rel_plant_bbox" %in% names(efa_df)) suppressWarnings(as.numeric(efa_df$cy_rel_plant_bbox)) else rep(NA_real_, n_r)
@@ -49,7 +52,8 @@ consolidate_fragmented_sheet_individuals <- function(efa_df, max_dist_mm = 35.0,
   cx_sh <- if ("cx_rel_sheet" %in% names(efa_df)) suppressWarnings(as.numeric(efa_df$cx_rel_sheet)) else rep(NA_real_, n_r)
   cy_sh <- if ("cy_rel_sheet" %in% names(efa_df)) suppressWarnings(as.numeric(efa_df$cy_rel_sheet)) else rep(NA_real_, n_r)
 
-  by_cat_s03 <- split(seq_len(n_r), cat_s03)
+  m_rows <- which(cat_s03 %in% multi_cats)
+  by_cat_s03 <- split(m_rows, cat_s03[m_rows])
   reassigned_s03 <- 0L
   rezoned_strays_s03 <- 0L
   for (c_idx_vec in by_cat_s03) {
@@ -312,10 +316,10 @@ fast_euclidean_permanova_trace <- function(X_mat, grp_vec, permutations = 999L, 
   if (B >= 1L) {
     set.seed(as.integer(seed))
     tol <- ss_between - 1e-12 * max(1.0, ss_tot)
-    if (N * B >= 250000L && exists("packera_mclapply", mode = "function")) {
+    n_w <- if (N * B >= 20000L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, B) else 1L
+    if (n_w > 1L && exists("packera_mclapply", mode = "function")) {
       perm_list <- replicate(B, sample.int(N), simplify = FALSE)
-      n_w <- if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(16L, B) else 4L
-      chunks <- split(seq_len(B), cut(seq_len(B), breaks = min(n_w, B), labels = FALSE))
+      chunks <- parallel::splitIndices(B, min(n_w, B))
       cnts <- packera_mclapply(chunks, function(idx_b) {
         c_loc <- 0L
         for (bi in idx_b) {

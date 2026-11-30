@@ -23,10 +23,15 @@ if str(PROJECT_ROOT) not in sys.path:
 
 import scripts.vision.lm3_compat  # noqa: F401
 from scripts.vision.lm3_compat import _ensure_ect_module_loaded
+from scripts.vision.step02_fig_parallel_utils import (
+    batch_screen_smooth_closed_masks,
+    render_ect_exemplar_tasks,
+)
 from scripts.vision.step02_fig_style_assets import (
     _is_valid_smooth_closed_mask,
     _load_mask_or_contour_u8,
     _parse_bool_val,
+    _resolve_asset_path,
     _resolve_facade_hook,
     _standardize_packera_species_py,
     get_combinatorial_taxon_style,
@@ -34,6 +39,7 @@ from scripts.vision.step02_fig_style_assets import (
 
 logger = logging.getLogger("SegmentAndExtract")
 _ORIG_IS_VALID_MASK, _ORIG_LOAD_MASK = _is_valid_smooth_closed_mask, _load_mask_or_contour_u8
+_ORIG_RESOLVE_ASSET_PATH = _resolve_asset_path
 
 
 def _render_lm3_silhouette_card(
@@ -161,6 +167,54 @@ def filter_canonical_cauline_exemplar_pool(cauline_df: pd.DataFrame, basal_df: O
     return out
 
 
+def _render_single_taxon_ect_exemplar(task: tuple) -> Optional[ tuple[str, Dict[str, Any]] ]:
+    sp_name, row_dict, fig_dir_s, overlays_s, assets_s, zone_clean, n_dirs, acc_col = task
+    load_mask_fn = _resolve_facade_hook("_load_mask_or_contour_u8", _load_mask_or_contour_u8, _ORIG_LOAD_MASK)
+    render_ect_fn = _resolve_facade_hook("_render_lm3_ect_rgb", _render_lm3_ect_rgb, _ORIG_RENDER_ECT)
+    render_sil_fn = _resolve_facade_hook("_render_lm3_silhouette_card", _render_lm3_silhouette_card, _ORIG_RENDER_SIL)
+    best_row, fig_dir = pd.Series(row_dict), Path(fig_dir_s)
+    cat_num = str(best_row.get("catalogNumber", "Unknown"))
+    leaf_id = int(best_row.get("leaf_id", 1)) if pd.notna(best_row.get("leaf_id", 1)) else 1
+    taxon_slug = re.sub(r"[^A-Za-z0-9_]+", "_", sp_name.lower()).strip("_")
+    out_ect_png = Path(overlays_s) / f"{zone_clean}_{taxon_slug}.png"
+    out_sil_png = Path(assets_s) / f"{zone_clean}_{taxon_slug}_silhouette.png"
+    out_rgb_png = Path(assets_s) / f"{zone_clean}_{taxon_slug}_cutout.png"
+
+    mask_u8, rgb_patch = load_mask_fn(best_row, fig_dir)
+    wrote_ect = False
+    if mask_u8 is not None and int(np.count_nonzero(mask_u8)) > 0:
+        ect_rgb = render_ect_fn(mask_u8, n_dirs=n_dirs, size=320)
+        if ect_rgb is not None:
+            cv2.imwrite(str(out_ect_png), cv2.cvtColor(ect_rgb, cv2.COLOR_RGB2BGR))
+            wrote_ect = True
+        px_mm = pd.to_numeric(best_row.get("pixels_per_mm", np.nan), errors="coerce")
+        px_arg = float(px_mm) if pd.notna(px_mm) else None
+        is_cal = _parse_bool_val(best_row.get("is_calibrated_mm", False)) and str(best_row.get("scale_source", "")).strip().lower() not in {"mp_estimated", "predicted_from_megapixels", "uncalibrated", "tick_lattice_unboxed"}
+        is_type_row = bool(_parse_bool_val(best_row.get("is_type_specimen", False))) or (str(best_row.get("type_status", "")).strip().lower() not in {"", "none", "nan", "na", "not a type"})
+        sil_kw = {"is_type": is_type_row} if render_sil_fn is _render_lm3_silhouette_card else {}
+        sil_card = render_sil_fn(mask_u8, None, accent_hex=acc_col, pixels_per_mm=px_arg, is_calibrated=is_cal, card_size=320, prefer_rgb=False, **sil_kw)
+        cv2.imwrite(str(out_sil_png), cv2.cvtColor(sil_card, cv2.COLOR_RGB2BGR))
+        if rgb_patch is not None:
+            cut_card = render_sil_fn(mask_u8, rgb_patch, accent_hex=acc_col, pixels_per_mm=px_arg, is_calibrated=is_cal, card_size=320, prefer_rgb=True, **sil_kw)
+            cv2.imwrite(str(out_rgb_png), cv2.cvtColor(cut_card, cv2.COLOR_RGB2BGR))
+    elif out_ect_png.exists() and out_ect_png.stat().st_size > 500:
+        wrote_ect = True
+    if not wrote_ect:
+        return None
+    comp_val = best_row.get("ect_lobe_complexity", best_row.get("cauline_ect_lobe_complexity", np.nan))
+    comp_float = float(comp_val) if pd.notna(comp_val) else np.nan
+    return sp_name, {
+        "image_path": str(out_ect_png),
+        "silhouette_path": str(out_sil_png) if out_sil_png.exists() else None,
+        "cutout_path": str(out_rgb_png) if out_rgb_png.exists() else None,
+        "catalogNumber": cat_num, "leaf_id": leaf_id, "taxon": sp_name, "taxon_slug": taxon_slug, "zone": zone_clean,
+        "is_type": bool(_parse_bool_val(best_row.get("is_type_specimen", False))),
+        "ect_lobe_complexity": round(comp_float, 4) if np.isfinite(comp_float) else None,
+        "aspect_ratio": round(float(best_row.get("aspect_ratio", np.nan)), 4) if pd.notna(best_row.get("aspect_ratio")) else None,
+        "solidity": round(float(best_row.get("solidity", np.nan)), 4) if pd.notna(best_row.get("solidity")) else None,
+    }
+
+
 def export_taxon_ect_exemplars(
     extracted_df: Optional[pd.DataFrame] = None,
     figures_dir: Union[str, Path] = "outputs/figures",
@@ -171,15 +225,17 @@ def export_taxon_ect_exemplars(
     tables_dir: Optional[Union[str, Path]] = None,
     db_path: Optional[Union[str, Path]] = None,
 ) -> Dict[str, Dict[str, Any]]:
-    """
-    Export authentic LeafMachine3 radial ECT overlays (`ect_overlays/<zone>_<slug>.png`)
-    and native LeafMachine3 silhouette/RGB exemplar badges (`lm3_assets/<zone>_<slug>_*.png`)
-    for ALL active taxa/ranks (unlimited by default when `max_taxa=None`).
-    """
+    """Export radial ECT overlays (`ect_overlays/`) and silhouette/cutout cards (`lm3_assets/`) for active taxa."""
+    _ = db_path
     is_valid_mask_fn = _resolve_facade_hook("_is_valid_smooth_closed_mask", _is_valid_smooth_closed_mask, _ORIG_IS_VALID_MASK)
     load_mask_fn = _resolve_facade_hook("_load_mask_or_contour_u8", _load_mask_or_contour_u8, _ORIG_LOAD_MASK)
     render_ect_fn = _resolve_facade_hook("_render_lm3_ect_rgb", _render_lm3_ect_rgb, _ORIG_RENDER_ECT)
     render_sil_fn = _resolve_facade_hook("_render_lm3_silhouette_card", _render_lm3_silhouette_card, _ORIG_RENDER_SIL)
+    resolve_fn = _resolve_facade_hook("_resolve_asset_path", _resolve_asset_path, _ORIG_RESOLVE_ASSET_PATH)
+    hooks_unpatched = (
+        is_valid_mask_fn is _ORIG_IS_VALID_MASK and load_mask_fn is _ORIG_LOAD_MASK
+        and render_ect_fn is _ORIG_RENDER_ECT and render_sil_fn is _ORIG_RENDER_SIL and resolve_fn is _ORIG_RESOLVE_ASSET_PATH
+    )
 
     fig_dir = Path(figures_dir).resolve()
     overlays_dir, lm3_assets_dir = fig_dir / "ect_overlays", fig_dir / "lm3_assets"
@@ -266,109 +322,46 @@ def export_taxon_ect_exemplars(
     target_sp = valid_sp[: int(max_taxa)] if (max_taxa is not None and int(max_taxa) > 0) else valid_sp
     style_map = get_combinatorial_taxon_style(target_sp)
 
-    manifest: Dict[str, Dict[str, Any]] = {}
+    if not (hooks_unpatched and "_valid_closed_mask" in df_zone.columns):
+        m_paths = df_zone["mask_path"].tolist() if "mask_path" in df_zone.columns else [""] * len(df_zone)
+        m_map = batch_screen_smooth_closed_masks(m_paths, fig_dir, is_valid_mask_fn, _ORIG_IS_VALID_MASK, resolve_fn, _ORIG_RESOLVE_ASSET_PATH)
+        df_zone["_valid_closed_mask"] = [m_map.get("" if p is None else str(p).strip(), True) for p in m_paths]
+
+    tasks: list = []
     for sp_name in target_sp:
         sp_df = df_zone[df_zone["species_clean"] == sp_name]
         if len(sp_df) == 0:
             continue
-
-        # Filter to QC-passing, LM3-gated, high-archetype closed/unclipped masks when available
-        if "efa_qc_pass" in sp_df.columns:
-            eqc_flags = [_parse_bool_val(v, default=True) for v in sp_df["efa_qc_pass"]]
-            if any(eqc_flags):
-                sp_df = sp_df[eqc_flags]
-        if "qc_flag_reason" in sp_df.columns:
-            qfr_ok = sp_df["qc_flag_reason"].fillna("PASS").astype(str).str.strip().str.upper().isin({"", "PASS", "OK", "NONE", "NA", "NAN"})
-            if bool(qfr_ok.any()):
-                sp_df = sp_df[qfr_ok]
-        if "lm3_gates_pass" in sp_df.columns:
-            gp_flags = [_parse_bool_val(v, default=True) for v in sp_df["lm3_gates_pass"]]
-            if any(gp_flags):
-                sp_df = sp_df[gp_flags]
-        if "archetype_score" in sp_df.columns and len(sp_df) >= 2:
-            hi_arch = sp_df[pd.to_numeric(sp_df["archetype_score"], errors="coerce").fillna(0.85) >= 0.80]
-            if len(hi_arch) >= 1:
-                sp_df = hi_arch
-        valid_mask_flags = [is_valid_mask_fn(r.get("mask_path", ""), fig_dir) for _, r in sp_df.iterrows()]
-        sp_clean_df = sp_df[valid_mask_flags] if any(valid_mask_flags) else sp_df
+        if "efa_qc_pass" in sp_df.columns and any(eqc_f := [_parse_bool_val(v, default=True) for v in sp_df["efa_qc_pass"]]):
+            sp_df = sp_df[eqc_f]
+        if "qc_flag_reason" in sp_df.columns and bool((qfr_ok := sp_df["qc_flag_reason"].fillna("PASS").astype(str).str.strip().str.upper().isin({"", "PASS", "OK", "NONE", "NA", "NAN"})).any()):
+            sp_df = sp_df[qfr_ok]
+        if "lm3_gates_pass" in sp_df.columns and any(gp_f := [_parse_bool_val(v, default=True) for v in sp_df["lm3_gates_pass"]]):
+            sp_df = sp_df[gp_f]
+        if "archetype_score" in sp_df.columns and len(sp_df) >= 2 and len(hi_arch := sp_df[pd.to_numeric(sp_df["archetype_score"], errors="coerce").fillna(0.85) >= 0.80]) >= 1:
+            sp_df = hi_arch
+        vm_col = sp_df["_valid_closed_mask"].astype(bool)
+        sp_clean_df = sp_df[vm_col] if bool(vm_col.any()) else sp_df
 
         best_row = None
         if "ECT_PC1" in sp_clean_df.columns and "ECT_PC2" in sp_clean_df.columns:
-            pc1 = pd.to_numeric(sp_clean_df["ECT_PC1"], errors="coerce")
-            pc2 = pd.to_numeric(sp_clean_df["ECT_PC2"], errors="coerce")
+            pc1, pc2 = pd.to_numeric(sp_clean_df["ECT_PC1"], errors="coerce"), pd.to_numeric(sp_clean_df["ECT_PC2"], errors="coerce")
             valid_pcs = pc1.notna() & pc2.notna()
             if valid_pcs.sum() >= 2:
                 sub_pc = sp_clean_df[valid_pcs]
-                dist_pc = np.sqrt(
-                    (pc1[valid_pcs] - float(pc1[valid_pcs].median())) ** 2
-                    + (pc2[valid_pcs] - float(pc2[valid_pcs].median())) ** 2
-                )
-                is_type_s = (
-                    sub_pc["is_type_specimen"].apply(_parse_bool_val)
-                    if "is_type_specimen" in sub_pc.columns
-                    else pd.Series(False, index=sub_pc.index)
-                )
+                dist_pc = np.sqrt((pc1[valid_pcs] - float(pc1[valid_pcs].median())) ** 2 + (pc2[valid_pcs] - float(pc2[valid_pcs].median())) ** 2)
+                is_type_s = sub_pc["is_type_specimen"].apply(_parse_bool_val) if "is_type_specimen" in sub_pc.columns else pd.Series(False, index=sub_pc.index)
                 type_hits = sub_pc[is_type_s & (dist_pc <= 1.5 * float(dist_pc.median() + 1e-6))]
                 best_row = type_hits.iloc[0] if len(type_hits) > 0 else sub_pc.loc[dist_pc.idxmin()]
-
         if best_row is None:
             sol_s = pd.to_numeric(sp_clean_df.get("solidity", 0.88), errors="coerce").fillna(0.88)
             ar_s = pd.to_numeric(sp_clean_df.get("aspect_ratio", 2.0), errors="coerce").fillna(2.0)
-            d_geom = (sol_s - float(sol_s.median())) ** 2 + (ar_s - float(ar_s.median())) ** 2
-            best_row = sp_clean_df.loc[d_geom.idxmin()]
+            best_row = sp_clean_df.loc[((sol_s - float(sol_s.median())) ** 2 + (ar_s - float(ar_s.median())) ** 2).idxmin()]
+        tasks.append((sp_name, best_row.to_dict(), str(fig_dir), str(overlays_dir), str(lm3_assets_dir), zone_clean, int(n_dirs), style_map.get(sp_name, ("#0072B2", "o"))[0]))
 
-        cat_num = str(best_row.get("catalogNumber", "Unknown"))
-        leaf_id = int(best_row.get("leaf_id", 1)) if pd.notna(best_row.get("leaf_id", 1)) else 1
-        taxon_slug = re.sub(r"[^A-Za-z0-9_]+", "_", sp_name.lower()).strip("_")
-        out_ect_png = overlays_dir / f"{zone_clean}_{taxon_slug}.png"
-        out_sil_png = lm3_assets_dir / f"{zone_clean}_{taxon_slug}_silhouette.png"
-        out_rgb_png = lm3_assets_dir / f"{zone_clean}_{taxon_slug}_cutout.png"
-
-        mask_u8, rgb_patch = load_mask_fn(best_row, fig_dir)
-        wrote_ect = False
-        if mask_u8 is not None and int(np.count_nonzero(mask_u8)) > 0:
-            ect_rgb = render_ect_fn(mask_u8, n_dirs=n_dirs, size=320)
-            if ect_rgb is not None:
-                cv2.imwrite(str(out_ect_png), cv2.cvtColor(ect_rgb, cv2.COLOR_RGB2BGR))
-                wrote_ect = True
-
-            acc_col = style_map.get(sp_name, ("#0072B2", "o"))[0]
-            px_mm = pd.to_numeric(best_row.get("pixels_per_mm", np.nan), errors="coerce")
-            px_arg = float(px_mm) if pd.notna(px_mm) else None
-            is_cal = _parse_bool_val(best_row.get("is_calibrated_mm", False)) and str(
-                best_row.get("scale_source", "")
-            ).strip().lower() not in {"mp_estimated", "predicted_from_megapixels", "uncalibrated", "tick_lattice_unboxed"}
-            is_type_row = bool(_parse_bool_val(best_row.get("is_type_specimen", False))) or (
-                str(best_row.get("type_status", "")).strip().lower() not in {"", "none", "nan", "na", "not a type"}
-            )
-            sil_kw = {"is_type": is_type_row} if render_sil_fn is _render_lm3_silhouette_card else {}
-            sil_card = render_sil_fn(mask_u8, None, accent_hex=acc_col, pixels_per_mm=px_arg, is_calibrated=is_cal, card_size=320, prefer_rgb=False, **sil_kw)
-            cv2.imwrite(str(out_sil_png), cv2.cvtColor(sil_card, cv2.COLOR_RGB2BGR))
-            if rgb_patch is not None:
-                cut_card = render_sil_fn(mask_u8, rgb_patch, accent_hex=acc_col, pixels_per_mm=px_arg, is_calibrated=is_cal, card_size=320, prefer_rgb=True, **sil_kw)
-                cv2.imwrite(str(out_rgb_png), cv2.cvtColor(cut_card, cv2.COLOR_RGB2BGR))
-        elif out_ect_png.exists() and out_ect_png.stat().st_size > 500:
-            wrote_ect = True
-
-        if not wrote_ect:
-            continue
-
-        comp_val = best_row.get("ect_lobe_complexity", best_row.get("cauline_ect_lobe_complexity", np.nan))
-        comp_float = float(comp_val) if pd.notna(comp_val) else np.nan
-        manifest[sp_name] = {
-            "image_path": str(out_ect_png),
-            "silhouette_path": str(out_sil_png) if out_sil_png.exists() else None,
-            "cutout_path": str(out_rgb_png) if out_rgb_png.exists() else None,
-            "catalogNumber": cat_num,
-            "leaf_id": leaf_id,
-            "taxon": sp_name,
-            "taxon_slug": taxon_slug,
-            "zone": zone_clean,
-            "is_type": bool(_parse_bool_val(best_row.get("is_type_specimen", False))),
-            "ect_lobe_complexity": round(comp_float, 4) if np.isfinite(comp_float) else None,
-            "aspect_ratio": round(float(best_row.get("aspect_ratio", np.nan)), 4) if pd.notna(best_row.get("aspect_ratio")) else None,
-            "solidity": round(float(best_row.get("solidity", np.nan)), 4) if pd.notna(best_row.get("solidity")) else None,
-        }
+    manifest: Dict[str, Dict[str, Any]] = {
+        sp_k: entry for item in render_ect_exemplar_tasks(tasks, _render_single_taxon_ect_exemplar, hooks_unpatched) if item is not None for sp_k, entry in (item,)
+    }
 
     for m_dir in (overlays_dir, lm3_assets_dir):
         with open(m_dir / f"manifest_{zone_clean}.json", "w", encoding="utf-8") as f_m:

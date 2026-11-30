@@ -203,24 +203,19 @@ render_step07b_complex_network_png <- function(
     stringsAsFactors = FALSE
   )
 
-  edge_list <- list()
+  edge_df <- data.frame()
   if (n_t >= 2L) {
-    for (i in seq_len(n_t - 1L)) {
-      for (j in (i + 1L):n_t) {
-        wij <- W_num[i, j]
-        if (is.finite(wij) && wij >= min_affinity) {
-          edge_list[[length(edge_list) + 1L]] <- data.frame(
-            x = node_df$x[i], y = node_df$y[i],
-            xend = node_df$x[j], yend = node_df$y[j],
-            lw = 0.55 + 2.05 * pmin(1.0, pmax(0.0, wij)),
-            edge_kind = ifelse(node_df$complex[i] == node_df$complex[j], "intra", "inter"),
-            stringsAsFactors = FALSE
-          )
-        }
-      }
+    ut <- which(upper.tri(W_num) & is.finite(W_num) & (W_num >= min_affinity), arr.ind = TRUE)
+    if (nrow(ut) > 0L) {
+      ut <- ut[order(ut[, 1L], ut[, 2L]), , drop = FALSE]; ii <- ut[, 1L]; jj <- ut[, 2L]; wij <- W_num[ut]
+      edge_df <- data.frame(
+        x = node_df$x[ii], y = node_df$y[ii], xend = node_df$x[jj], yend = node_df$y[jj],
+        lw = 0.55 + 2.05 * pmin(1.0, pmax(0.0, wij)),
+        edge_kind = ifelse(node_df$complex[ii] == node_df$complex[jj], "intra", "inter"),
+        stringsAsFactors = FALSE
+      )
     }
   }
-  edge_df <- if (length(edge_list) > 0L) do.call(rbind, edge_list) else data.frame()
 
   pal_comp <- get_combinatorial_palette_r(sort(unique(node_df$complex)))
   shp_comp <- get_combinatorial_hollow_shapes_r(sort(unique(node_df$complex)))

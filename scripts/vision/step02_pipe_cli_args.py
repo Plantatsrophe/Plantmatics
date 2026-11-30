@@ -331,6 +331,9 @@ def run_step02_cli_main(facade_mod: Optional[Any] = None) -> None:
         pipe_cls = importlib.import_module("scripts.pipeline.02_segment_and_extract").SegmentAndExtractPipeline
 
     args = parse_fn()
+    if getattr(args, "threads", None) is not None and int(args.threads) >= 1:
+        os.environ["PLANTMATICS_MAX_WORKERS"] = str(int(args.threads))
+        os.environ["PACKERA_MAX_WORKERS"] = str(int(args.threads))
     if getattr(args, "purge_segments", False):
         purge_fn(workspace_root=PROJECT_ROOT, db_path=getattr(args, "db", None), output_dir=getattr(args, "output_dir", None), purge_runs=False, vacuum=True)
     if getattr(args, "regenerate_figures_only", False):
