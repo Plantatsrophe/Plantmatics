@@ -20,12 +20,12 @@ Every CV, extraction, and morphometrics module in `scripts/vision/`, `scripts/pi
 
 ### 2. Read-Only 3-Class LeafMachine3 Organ Masks Paired With Ungated `UNet++ v9` Filtering and Multi-Island Topology
 * Module 8 instance segmentation (`lm3_leaf_segmenter__yolo26x_seg_1024`) outputs 3 semantic classes: `Leaf` (lamina, class 0), `Petiole` (class 1), and `Hole` (sinuses or perforations, class 2).
-* `write_plantmatics_lm3_settings_yaml()` (`step02_lm3_native_runner.py`) runs `leafmachine3.machine3` directly with `leaf_segmenter.include_partial: false`, `landmark_detector.include_partial: false`, `ruler_calibration.use_CF_predicted_by_MP: false`, and ungated `specimen_segmenter` (`UNet++ v9` with `paperclean: true` and `LLR_Hyst_KeepBlobs: true`) across all herbarium scans.
-* `parcel_lm3_specimen_sheet()` (`step02_lm3_db_parceler.py`) and `assemble_packera_voucher_readout()` (`step02_packera_organismal_readout.py`) consume `<run_name>.sqlite`, `Leaf_Oriented` masks, and `.h5` ECT matrices read-only; they evict non-plant archival tags and labels with `< 12%` `UNet++` plant overlap (`efa_qc_pass = 0`, `NON_PLANT_ARCHIVAL_ARTIFACT`) while `compute_calibrated_blade_photometry(..., specimen_mask=...)` consumes that ungated foreground mask directly on real scans to isolate plant lamina tissue without custom color-strap heuristics.
-* `approximate_petiole_and_scape_metrics()` honors native `LeafMachine3`'s missing-petiole contract: when both `keypoints_31` and segmented petiole skeletons are absent on a basal leaf, `petiole_length_px`, `petiole_length_mm`, and `petiole_to_blade_ratio` remain `NaN`/`NULL`. Calibrated `< 6.0 mm` scale-bractlets reclassify from `basal` to `cauline`, and unrooted cut-stem sheets lacking a verified `Roots` detection mask `plant_height_cm`, `plant_height_mm`, and `scape_to_basal_leaf_ratio` to `NaN`/`NULL`.
+* `write_plantmatics_lm3_settings_yaml()` (`step02_lm3_native_runner.py`) runs `leafmachine3.machine3` directly with `leaf_segmenter.include_partial: false`, `landmark_detector.include_partial: false`, `ruler_calibration.use_CF_predicted_by_MP: false`, `green_index` `white_peak_check: true`, and ungated `specimen_segmenter` (`UNet++ v9` with `paperclean: true` and `LLR_Hyst_KeepBlobs: true`) across all herbarium scans. Optional *Packera*-adapted drop-in ONNX checkpoints train externally via `scripts/annotation_and_training/` without modifying `LeafMachine3/` source code or database schemas.
+* `parcel_lm3_specimen_sheet()` (`step02_lm3_db_parceler.py`) and `assemble_packera_voucher_readout()` (`step02_packera_organismal_readout.py`) consume `<run_name>.sqlite`, `Leaf_Oriented` masks, and `.h5` ECT matrices read-only; they skip zero-length `leaf_petiole` rows (`<= 0`) in favor of the unscaled 7-point `keypoints_31` petiole polyline while recording `has_native_petiole_mask`, evict non-plant archival tags and labels with `< 12%` `UNet++` plant overlap (`efa_qc_pass = 0`, `NON_PLANT_ARCHIVAL_ARTIFACT`), flag white-peak bleed (`PAPER_OR_TAPE_MASK_BLEED`) and degraded blades (`DEGRADED_OR_TATTERED_BLADE`) via `measure_lm3_white_peak_and_roughness()`, and wire `compute_calibrated_blade_photometry(..., specimen_mask=...)` directly to the ungated `UNet++` foreground mask on real scans to isolate plant lamina tissue without custom color-strap heuristics.
+* `step02_rosette_crown_pose.py` guards sheet-space `keypoints_31` against crop-origin double-offsetting and keeps `petiole_width_px = None` when native petiole masks are absent. `approximate_petiole_and_scape_metrics()` masks upward stem-bleed petioles (`petiole_to_blade_ratio > 2.5` oriented toward the inflorescence) and honors native `LeafMachine3`'s missing-petiole contract: when both `keypoints_31` and segmented petiole skeletons are absent on a basal leaf, `petiole_length_px`, `petiole_length_mm`, and `petiole_to_blade_ratio` remain `NaN`/`NULL`, and occluded basal petioles mask `scape_to_basal_leaf_ratio` to `NaN`/`NULL`. Calibrated `< 6.0 mm` scale-bractlets reclassify from `basal` to `cauline`, and unrooted cut-stem sheets lacking a verified `Roots` detection mask `plant_height_cm`, `plant_height_mm`, and `scape_to_basal_leaf_ratio` to `NaN`/`NULL`.
 * All `Leaf`/`Petiole`/`Hole` masks emitted by Module 8 remain strictly read-only and uncut with zero post-hoc mask mutation; `Hole` subtraction occurs solely inside LeafMachine3's native segmentation output.
-* Deeply dissected or pinnatifid rosettes that yield multi-island or enclosed-void masks (`non_jordan_mask` in Step 03) bypass EFA harmonic fitting and are retained via 1-OTU = 1-vote `ECT_PC1..3` topology rather than synthetic mask bridging.
-* Step 02 (`classify_leaf_zone_anatomical`) computes a shape-free Two-Expert continuous shoot coordinate $s_{\text{dev}} = 1 - p_{\text{basal}} \in [0.02, 0.98]$ stored losslessly via `(leaf_zone, leaf_zone_confidence)`, and Step 03 (`fit_apply_step03_ontogenetic_reaction_norms` in `dissect_ontogeny_reaction_norm.R`) retains `100%` of QC-passing leaves through closed-form $3 \times 3$ Empirical Bayes `BLUP` reaction norms (`s_min <= 0.65` active `Basal_Rosette` with exact `1-OTU = 1-vote` invariance on `s_min <= 0.35`, and `s_min > 0.65` routed to `Cauline_Only_Fallback`).
+* Deeply dissected or pinnatifid rosettes that yield multi-island or enclosed-void masks (`non_jordan_mask` in Step 03) bypass EFA harmonic fitting and retain their geometry via 1-OTU = 1-vote `ECT_PC1..3` topology without synthetic mask bridging.
+* Step 02 (`classify_leaf_zone_anatomical` paired with `rescue_sibling_occluded_rosette_petioles()`) computes a shape-free Two-Expert continuous shoot coordinate $s_{\text{dev}} = 1 - p_{\text{basal}} \in [0.02, 0.98]$ stored losslessly via `(leaf_zone, leaf_zone_confidence)`, and Step 03 (`fit_apply_step03_ontogenetic_reaction_norms` in `dissect_ontogeny_reaction_norm.R`) enforces `efa_qc_pass` while retaining `100%` of QC-passing leaves through closed-form $3 \times 3$ Empirical Bayes `BLUP` reaction norms (`s_min <= 0.65` active `Basal_Rosette` with exact `1-OTU = 1-vote` invariance on `s_min <= 0.35`, and `s_min > 0.65` routed to `Cauline_Only_Fallback`).
 
 ### 3. Homologous `k = 1` Contour Geometry (`lamina_base -> lamina_tip`)
 * Step 02 exports 120-vertex tip-up contours in `extracted_leaves.contour_xy_json` oriented along `lamina_base -> lamina_tip` in an upright frame with vertex 1 anchored at the anatomical lamina-petiole junction (`lamina_base`).
@@ -35,9 +35,9 @@ Every CV, extraction, and morphometrics module in `scripts/vision/`, `scripts/pi
   ```
   This protocol preserves `k = 1` homologous orientation, rotation, and starting-point homology without first-harmonic ellipse rotation.
 
-### 4. Strict Active vs. Passive Determiner Authority Split
-* **Active Reference Anchors (`Tier_1_Gold`, `Tier_2_Silver`, promoted `Tier_3_Bronze`, `Tier_0_Type`):** Used exclusively for model fitting, Mahalanobis scatter estimation, CDA discriminant axes, and Spatial RF training.
-* **Passively Projected Vouchers (`Tier_4_Unverified` or unpromoted `Tier_3_Bronze`):** Assigned weight $0.0$ during training and projected into fitted spaces without altering reference geometry.
+### 4. Pure Gold-Priority Active vs. Passive Determiner Authority Split
+* **Pure Gold-Priority Active Reference Anchors (`N_type+gold >= 5`):** Whenever a taxon holds at least `5` clean homotypic `Tier_0_Type` (`3.0`) plus `Tier_1_Gold` (`2.0`, including qualified determinations by J. Brandon Fuller) anchors, active model training, Mahalanobis scatter estimation, equalized-weight CDA discriminant axes, and Spatial RF training across Steps 03, 04, 05, and 07 lock strictly to those Gold and Type anchors while projecting `Tier_2_Silver` and `Tier_3_Bronze` passively out-of-sample.
+* **Gold-Poor Fallback Anchors (`N_type+gold < 5`) and Passively Projected Vouchers:** `Tier_2_Silver` (`0.75`) and `Promoted_Bronze` (`0.50`) activate strictly as fallback anchors for rare Gold-poor taxa, whereas `Tier_4_Unverified`, unpromoted `Tier_3_Bronze`, `Passive_Heterotypic_Type_Audit`, and `Passive_Open_or_Hybrid_Concept` vouchers receive weight $0.0$ during training and project into fitted spaces without altering reference geometry.
 
 ### 5. Direct Native `LeafMachine3` Execution and SQLite Parceling (`step02_lm3_native_runner.py`, `step02_lm3_db_parceler.py`)
 * Step 02 stages `.webp`, `.jpg`, `.jpeg`, and `.png` voucher symlinks (with POSIX hard-link fallback when distinct `catalogNumber` rows share an image file) and invokes `leafmachine3.machine3` directly inside `.venv_LM3` with zero modifications inside `LeafMachine3/`.
@@ -119,6 +119,7 @@ s_db = read_globs("scripts/core/db*.py")
 s_db_r = read_globs("scripts/core/db*.R")
 s_harv = read_globs("scripts/core/harvester.py", "scripts/core/taxonomy_authority.py", "scripts/core/step01_*.py")
 s02 = read_globs("scripts/pipeline/02_segment_and_extract.py", "scripts/vision/*.py")
+s_train = read_globs("scripts/annotation_and_training/*.py")
 s03 = read_globs(
     "scripts/morphometrics/03_fourier_extractor.R", "scripts/morphometrics/step03_*.R",
     "scripts/morphometrics/dissected_leaf_utils.R", "scripts/morphometrics/dissect_*.R",
@@ -139,6 +140,7 @@ s_comp = read_globs("scripts/analysis/taxon_complex_discovery_utils.R", "scripts
 checks = [
     ("db.py defines schema, WAL mode, tables, and master view", "v_integrative_triage_master" in s_db and "PRAGMA journal_mode = WAL" in s_db),
     ("db_schema_step02_rebuild enforces canonical 20/67/19 Tier-A Step 02 rebuild", "_rebuild_tier_a_step02_tables_if_needed" in s_db),
+    ("db_schema_master_view_a projects direct om.* petiole columns", "om.petiole_length_mm" in s_db and "om.petiole_to_blade_ratio" in s_db),
     ("db_utils.R exposes R connection and master view helpers", "v_integrative_triage_master" in s_db_r and "RSQLite::SQLite()" in s_db_r),
     ("db_utils.R provides type edaphic z-score handling", "type_edaphic_z_score" in s_db_r),
     ("01 parses determiner tier with collector isolation & duplicate guard", "_should_fallback_to_collector" in s_harv and "exsiccatae_taxonomic_conflict" in s_harv),
@@ -146,6 +148,8 @@ checks = [
     ("01 historical types exempt from uncertainty filters and retained in thinning", "is_rec_type" in s_harv and "spatially_balance_and_thin_vouchers" in s_harv),
     ("02 exports pixels_per_mm, scale_source & DBSCAN plant individuals", "scale_source" in s02 and "pixels_per_mm" in s02 and "plant_individual_id" in s02),
     ("02 runs ungated UNet++ v9 masking & 4-gate trait audit", "NON_PLANT_ARCHIVAL_ARTIFACT" in s02 and "run_gate4_fna_positive_controls" in s02),
+    ("02 enforces petiole fallback, white-peak bleed QC & canonical cauline pool", "has_native_petiole_mask" in s02 and "PAPER_OR_TAPE_MASK_BLEED" in s02 and "filter_canonical_cauline_exemplar_pool" in s02),
+    ("02/training provides drop-in Packera ONNX fine-tuning without editing LeafMachine3", "train_and_export_stage" in s_train and "frozen_bn" in s_train),
     ("02 supports Class 0/1 candidates & anatomical leaf_zone routing", "leaf_zone" in s02 and "pixels_per_mm" in s02),
     ("03 groups by (catalogNumber, plant_individual_id), uses cov.wt & exports morph_tier_source", "plant_individual_id" in s03 and "catalogNumber" in s03 and "cov.wt" in s03),
     ("03 evaluates LM3 EFA QC & homologized efourier(norm=FALSE, start=FALSE)", "evaluate_step03_lm3_efa_qc" in s03 and "norm = FALSE" in s03),
@@ -153,6 +157,7 @@ checks = [
     ("03 enforces nomenclatural type MCD outlier immunity & precision weighting", "prune_within_taxon_mahalanobis" in s03 and "is_type_specimen" in s03 and "compute_authority_precision_weights" in s03),
     ("04 enforces 2-step Dawid-Skene / EB authority update & full-rank can3", "compute_empirical_bayes_authority_weights" in s_auth and "can3" in s04),
     ("04 exports morphometric flags, loocv_accuracy & cda_posterior_margin", "morphometric_outlier_flag" in s04 and "loocv_accuracy" in s04 and "cda_posterior_margin" in s04),
+    ("04 equalizes class weights & exports sympatric Gold Bayes factors", ".balance_cda_class_weights" in s_auth and "cda_sympatric_bf_vs_given" in s04),
     ("04 enforces type-medoid shrinkage & type morphological control", "compute_type_specimen_morph_control" in s04 and ".identify_type_specimen_vec" in s_auth),
     ("05 uses 0 to 15 cm depth weighting, VIF pruning & spatial_block_cv_acc", "auto_vif" in s05 and "spatial_block_cv_acc" in s05),
     ("05 pools Spatial Block-CV RF posteriors and computes edaphic_z_score", "spatial_block_cv_acc" in s05 and "edaphic_z_score" in s05),
