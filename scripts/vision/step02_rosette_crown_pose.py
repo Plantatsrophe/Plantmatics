@@ -96,15 +96,18 @@ def _apply_keypoints_31_pose(
         kp_ox, kp_oy = ox, oy
 
     p_base = state["p_base"]
-    if kp_ox == 0.0 and kp_oy == 0.0 and not kp_in_sheet_space and isinstance(item, dict) and p_base is not None:
-        raw_lb = keypoints_31.get("lamina_base")
-        if isinstance(raw_lb, (tuple, list, np.ndarray)) and len(raw_lb) >= 2:
-            rx, ry = float(raw_lb[0]), float(raw_lb[1])
-        elif isinstance(raw_lb, dict):
-            rx, ry = float(raw_lb.get("x", 0.0)), float(raw_lb.get("y", 0.0))
-        else:
-            rx, ry = 0.0, 0.0
-        if item.get("p_base_sheet") is not None and (rx != 0.0 or ry != 0.0) and math.hypot(p_base[0] - rx, p_base[1] - ry) > 64.0:
+    raw_lb = keypoints_31.get("lamina_base")
+    if isinstance(raw_lb, (tuple, list, np.ndarray)) and len(raw_lb) >= 2:
+        rx, ry = float(raw_lb[0]), float(raw_lb[1])
+    elif isinstance(raw_lb, dict):
+        rx, ry = float(raw_lb.get("x", 0.0)), float(raw_lb.get("y", 0.0))
+    else:
+        rx, ry = 0.0, 0.0
+    if not kp_in_sheet_space and isinstance(item, dict) and p_base is not None and (rx != 0.0 or ry != 0.0):
+        d_raw = math.hypot(p_base[0] - rx, p_base[1] - ry)
+        if (kp_ox != 0.0 or kp_oy != 0.0) and d_raw <= 64.0 and math.hypot(p_base[0] - (rx + kp_ox), p_base[1] - (ry + kp_oy)) > d_raw + 32.0:
+            kp_ox, kp_oy = 0.0, 0.0
+        elif kp_ox == 0.0 and kp_oy == 0.0 and item.get("p_base_sheet") is not None and d_raw > 64.0:
             kp_ox, kp_oy = p_base[0] - rx, p_base[1] - ry
 
     def _extract_kp(name: str, min_conf: float = 0.25) -> Optional[Tuple[float, float, float]]:
@@ -190,13 +193,6 @@ def _apply_keypoints_31_pose(
         state["petiole_width_mm"] = _safe_pos_float(keypoints_31.get("petiole_width_mm"))
     if state["petiole_width_px"] is None:
         state["petiole_width_px"] = _safe_pos_float(keypoints_31.get("petiole_width_px", keypoints_31.get("petiole_width")))
-    if state["petiole_width_px"] is None and state["petiole_width_mm"] is None:
-        w1_kp = _extract_kp("width_left", 0.25) or _extract_kp("width_1", 0.25)
-        w2_kp = _extract_kp("width_right", 0.25) or _extract_kp("width_2", 0.25)
-        if w1_kp is not None and w2_kp is not None:
-            w_dist = math.hypot(w1_kp[0] - w2_kp[0], w1_kp[1] - w2_kp[1])
-            if w_dist > 0.0:
-                state["petiole_width_px"] = float(w_dist)
 
 
 def _parse_basal_leaf_pose(item: Any) -> Optional[Dict[str, Any]]:

@@ -375,7 +375,7 @@ build_dichotomous_key_table <- function(df, lineage_vec) {
   is_cal <- if ("is_calibrated_mm" %in% names(df)) (!is.na(df$is_calibrated_mm) & as.logical(df$is_calibrated_mm)) else rep(FALSE, nrow(df))
   mm_traits <- c("blade_length_mm", "blade_width_mm", "petiole_length_mm", "involucre_height_mm", "plant_height_cm")
   ratio_traits <- c("aspect_ratio", "petiole_to_blade_ratio", "solidity", "dissection_index", "basal_cordate_index",
-                    "base_angle_deg", "apex_angle_deg", "margin_serration_index", "capitula_count",
+                    "terminal_lobe_area_frac", "base_angle_deg", "apex_angle_deg", "margin_serration_index", "capitula_count",
                     "blade_cie_l_q85_sheet_delta", "cauline_cie_l_q85_sheet_delta", "basal_to_cauline_wool_delta")
   cand_t <- intersect(c(mm_traits, ratio_traits), names(df))
   rows_k <- list()

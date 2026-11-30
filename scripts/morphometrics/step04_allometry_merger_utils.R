@@ -150,6 +150,11 @@ merge_manifest_petiole_traits_by_individual <- function(agg_df, man_cand) {
   if (length(need_cols) == 0L) return(agg_df)
   man_df <- tryCatch(utils::read.csv(man_cand, stringsAsFactors = FALSE), error = function(e) NULL)
   if (is.null(man_df) || nrow(man_df) == 0L || !("catalogNumber" %in% names(man_df))) return(agg_df)
+  if ("efa_qc_pass" %in% names(man_df)) {
+    eq_m <- tolower(trimws(as.character(man_df$efa_qc_pass)))
+    man_df <- man_df[is.na(eq_m) | !(eq_m %in% c("0", "0.0", "false", "f", "no")), , drop = FALSE]
+    if (nrow(man_df) == 0L) return(agg_df)
+  }
   has_abax_flag <- "is_abaxial_pressed_leaf" %in% names(man_df)
   p_cols <- intersect(setdiff(target_pcols, c("abaxial_cie_l_sheet_delta", "abaxial_leaf_fraction")), names(man_df))
   if ("abaxial_cie_l_sheet_delta" %in% names(man_df) || (has_abax_flag && ("blade_cie_l_sheet_delta" %in% names(man_df)))) p_cols <- c(p_cols, "abaxial_cie_l_sheet_delta")
@@ -164,6 +169,14 @@ merge_manifest_petiole_traits_by_individual <- function(agg_df, man_cand) {
       mp_tmp <- if ("plant_individual_id" %in% names(man_df)) ifelse(is.na(man_df$plant_individual_id), 0L, suppressWarnings(as.integer(man_df$plant_individual_id))) else rep(0L, nrow(man_df))
       mp_tmp[is.na(mp_tmp)] <- 0L; grp_k <- if ("plant_individual_id" %in% names(man_df)) paste0(man_df$catalogNumber, "__", mp_tmp) else as.character(man_df$catalogNumber)
       has_basal_grp <- tapply(is_basal_primary, grp_k, any); man_df <- man_df[which(is_basal_primary | !has_basal_grp[grp_k]), , drop = FALSE]
+    }
+    lz_post <- tolower(trimws(as.character(man_df$leaf_zone)))
+    for (pc_z in intersect(c("petiole_length_mm", "petiole_to_blade_ratio"), names(man_df))) {
+      vp_z <- suppressWarnings(as.numeric(man_df[[pc_z]])); vp_z[(lz_post == "cauline") | (is.finite(vp_z) & vp_z <= 0.0)] <- NA_real_; man_df[[pc_z]] <- vp_z
+    }
+  } else {
+    for (pc_z in intersect(c("petiole_length_mm", "petiole_to_blade_ratio"), names(man_df))) {
+      vp_z <- suppressWarnings(as.numeric(man_df[[pc_z]])); vp_z[is.finite(vp_z) & vp_z <= 0.0] <- NA_real_; man_df[[pc_z]] <- vp_z
     }
   }
   abax_mask <- if (has_abax_flag) {
@@ -220,7 +233,7 @@ merge_reproductive_traits_by_individual <- function(agg_df, repro_path) {
   }
   cand_r <- c("AR_inv", "radiate_head_fraction", "capitula_count", "corymb_head_count_est", "anthesis_head_count", "fruiting_head_count", "Flower_MANY", "Seed_Fruit_MANY",
               "log1p_capitulum_count", "involucre_height_px", "involucre_width_px", "involucre_height_mm", "involucre_width_mm",
-              "plant_height_mm", "plant_height_cm", "scape_to_basal_leaf_ratio", "is_bent_stem", "petiole_to_blade_ratio")
+              "plant_height_mm", "plant_height_cm", "scape_to_basal_leaf_ratio", "is_bent_stem")
   r_val_cols <- intersect(names(repro_df), cand_r)
   r_val_cols <- r_val_cols[vapply(r_val_cols, function(cl) !(cl %in% names(agg_df)) || any(is.na(agg_df[[cl]])), logical(1))]
   if (length(r_val_cols) == 0L) return(agg_df)

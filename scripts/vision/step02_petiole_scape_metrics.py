@@ -133,12 +133,22 @@ def approximate_petiole_and_scape_metrics(
         d_pose_polyline = base_poly_px
 
         direct_petiole_px = max(float(d_pose_polyline), float(geodesic_px))
+        stem_bleed_masked = False
         if direct_petiole_px > 0.0:
             petiole_px = direct_petiole_px
         elif is_caul_leaf:
             petiole_px = 0.0
         else:
             petiole_px = np.nan
+        # Structural stem-bleed guard: mask basal traces > 2.5x blade that extend upward into upper stem/capitula
+        if not is_caul_leaf and np.isfinite(petiole_px) and blade_px > 1e-6:
+            pbr_raw = petiole_px / blade_px
+            if pbr_raw > 2.5 and p_tip is not None:
+                d_tip_crown = math.hypot(p_tip[0] - c_pt[0], p_tip[1] - c_pt[1])
+                points_upward = (p_tip[1] < pb[1] - 0.5 * blade_px) and (d_tip_crown > crown_dist_px + 0.5 * blade_px)
+                if points_upward or (pbr_raw > 6.5 and not bool(p.get("has_petiole_mask", False))):
+                    petiole_px = np.nan
+                    stem_bleed_masked = True
         pet_to_blade = (petiole_px / blade_px) if (np.isfinite(petiole_px) and blade_px > 1e-6) else np.nan
         petiole_mm = (
             (petiole_px / px_per_mm)
@@ -172,6 +182,7 @@ def approximate_petiole_and_scape_metrics(
             "blade_length_mm": round(float(blade_mm), 3) if np.isfinite(blade_mm) else np.nan,
             "petiole_width_px": round(float(pw_px), 4) if (pw_px is not None and np.isfinite(float(pw_px))) else np.nan,
             "petiole_width_mm": round(float(pw_mm), 3) if (pw_mm is not None and np.isfinite(float(pw_mm))) else np.nan,
+            "stem_bleed_masked": bool(stem_bleed_masked),
         })
 
     def _agg_p75(records: List[Dict[str, Any]], key: str, digits: int = 4) -> float:
@@ -209,8 +220,8 @@ def approximate_petiole_and_scape_metrics(
                     pid_height_cm = round(float(pid_scape_px / eff_px_per_cm), 3)
                 pid_ref = (
                     (pid_pet_p75 + pid_bld_p75)
-                    if (np.isfinite(pid_pet_p75) and np.isfinite(pid_bld_p75) and (pid_pet_p75 + pid_bld_p75) > 1e-6)
-                    else (pid_bld_p75 if (np.isfinite(pid_bld_p75) and pid_bld_p75 > 1e-6) else np.nan)
+                    if (np.isfinite(pid_pet_p75) and pid_pet_p75 > 0.0 and np.isfinite(pid_bld_p75) and (pid_pet_p75 + pid_bld_p75) > 1e-6)
+                    else np.nan
                 )
                 if has_verified_root and np.isfinite(pid_ref) and pid_ref > 1e-6:
                     pid_scape_ratio = round(float(pid_scape_px / pid_ref), 4)
@@ -331,10 +342,8 @@ def approximate_petiole_and_scape_metrics(
         if has_verified_root and eff_px_per_cm is not None and eff_px_per_cm > 0.0:
             plant_height_cm = round(float(scape_length_px / eff_px_per_cm), 3)
 
-        if np.isfinite(petiole_px_p75) and np.isfinite(blade_px_p75) and (petiole_px_p75 + blade_px_p75) > 1e-6:
+        if np.isfinite(petiole_px_p75) and petiole_px_p75 > 0.0 and np.isfinite(blade_px_p75) and (petiole_px_p75 + blade_px_p75) > 1e-6:
             basal_ref_px = float(petiole_px_p75 + blade_px_p75)
-        elif np.isfinite(blade_px_p75) and blade_px_p75 > 1e-6:
-            basal_ref_px = float(blade_px_p75)
         else:
             basal_ref_px = np.nan
 

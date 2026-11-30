@@ -97,6 +97,7 @@ class DetectedInstance:
     basal_zone_cie_l_delta: float = float("nan")
     is_abaxial_pressed_leaf: bool = False
     abaxial_cie_l_sheet_delta: float = float("nan")
+    has_native_petiole_mask: bool = False
 
 
 @dataclass

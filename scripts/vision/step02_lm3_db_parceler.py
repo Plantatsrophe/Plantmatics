@@ -277,10 +277,29 @@ def parcel_lm3_specimen_sheet(
         ar_val = (bl_px / max(bw_px, 1e-6)) if (bl_px and bw_px) else float(shape_fb["aspect_ratio"])
 
         pw_w = _safe_float(p_row["width_px"]) if p_row is not None else None
-        pl_w = _safe_float(p_row["length_px"]) if p_row is not None else (_safe_float(lm_meas["petiole_trace_length"]) if lm_meas is not None else None)
+        lp_len_w = _safe_float(p_row["length_px"]) if p_row is not None else None
+        lm_tr_w = _safe_float(lm_meas["petiole_trace_length"]) if lm_meas is not None else None
+        pose7_pts = [
+            (norm_kps_sheet[k][0], norm_kps_sheet[k][1])
+            for k in ("lamina_base", "petiole_0", "petiole_1", "petiole_2", "petiole_3", "petiole_4", "petiole_tip")
+            if k in norm_kps_sheet and float(norm_kps_sheet[k][2]) >= 0.25
+        ]
+        pose7_px = (
+            float(sum(math.hypot(pose7_pts[i + 1][0] - pose7_pts[i][0], pose7_pts[i + 1][1] - pose7_pts[i][1]) for i in range(len(pose7_pts) - 1)))
+            if len(pose7_pts) >= 2
+            else None
+        )
         pw_px = (pw_w / ws) if (pw_w is not None and pw_w > 0.0) else None
-        pl_px = (pl_w / ws) if (pl_w is not None and pl_w >= 0.0) else None
+        if lp_len_w is not None and lp_len_w > 0.0:
+            pl_px: Optional[float] = lp_len_w / ws
+        elif pose7_px is not None and pose7_px > 0.0:
+            pl_px = pose7_px
+        elif lm_tr_w is not None and lm_tr_w > 0.0:
+            pl_px = lm_tr_w / ws
+        else:
+            pl_px = None
         pw_mm = (pw_px / pixels_per_mm) if (pw_px is not None and is_calibrated_mm and pixels_per_mm) else None
+        has_pet_mask_native = (lp_len_w is not None and lp_len_w > 0.0) or (int(np.count_nonzero(pet_u8)) > 0)
 
         base_ang = _safe_float(lm_meas["base_angle"]) if lm_meas is not None else None
         apex_ang = _safe_float(lm_meas["apex_angle"]) if lm_meas is not None else None
@@ -317,6 +336,7 @@ def parcel_lm3_specimen_sheet(
             apex_angle_deg=float(apex_ang) if apex_ang is not None else np.nan,
             lamina_curvature=float(lam_curv) if lam_curv is not None else np.nan,
             lamina_trace_length_px=float(lam_tr_px),
+            has_native_petiole_mask=has_pet_mask_native,
         )
         g_row = gi_by_leaf.get(lm3_lid)
         gi_used = _safe_float(g_row["used_frac"]) if (g_row is not None and "used_frac" in g_row.keys()) else None

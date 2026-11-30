@@ -250,11 +250,15 @@ aggregate_step03_otu_medians_fast <- function(closed_leaf_df, all_harm_cols, sym
   petw_v <- if (has_petw) pull_num("petiole_width_mm") else NULL
   bld_v <- if (has_bld) pull_num("blade_length_mm") else NULL
   bldw_v <- if (has_bldw) pull_num("blade_width_mm") else NULL
+  is_bas_row <- lz_vec == "basal"
+  if (!is.null(pet_v)) pet_v[is_bas_row & is.finite(pet_v) & (pet_v <= 0.0)] <- NA_real_
+  if (!is.null(petw_v)) petw_v[is_bas_row & is.finite(petw_v) & (petw_v <= 0.0)] <- NA_real_
   pbr_raw <- if ("petiole_to_blade_ratio" %in% names(closed_leaf_df)) pull_num("petiole_to_blade_ratio") else rep(NA_real_, n_rows)
   if (has_pet && has_bld) {
     miss_pbr <- !is.finite(pbr_raw) & is.finite(pet_v) & is.finite(bld_v) & (bld_v > 1e-6)
     if (any(miss_pbr)) pbr_raw[miss_pbr] <- round(pet_v[miss_pbr] / bld_v[miss_pbr], 4)
   }
+  pbr_raw[is_bas_row & is.finite(pbr_raw) & (pbr_raw <= 0.0)] <- NA_real_
   has_pbr <- ("petiole_to_blade_ratio" %in% names(closed_leaf_df)) || any(is.finite(pbr_raw))
   pbr_v <- if (has_pbr) pbr_raw else NULL
   cs_v[!cal_mask] <- NA_real_
@@ -325,9 +329,10 @@ aggregate_step03_otu_medians_fast <- function(closed_leaf_df, all_harm_cols, sym
       if (has_amm2) amm2_m[k] <- med_fin(amm2_v[idx], 2L)
       sv_m[k] <- med_fin(svar_v[idx], 6L); av_m[k] <- med_fin(avar_v[idx], 6L); pa_m[k] <- med_fin(pasym_v[idx], 6L)
       hr_m[k] <- med_fin(hrough_v[idx], 6L); lq_m[k] <- med_fin(lqw_v[idx], 6L)
-      if (has_pet) pet_m[k] <- q75_fin(pet_v[idx]); if (has_petw) petw_m[k] <- q75_fin(petw_v[idx])
+      is_cfb_k <- is_caul_fb_vec[g_positions[k]]
+      if (has_pet && !is_cfb_k) pet_m[k] <- q75_fin(pet_v[idx]); if (has_petw && !is_cfb_k) petw_m[k] <- q75_fin(petw_v[idx])
       if (has_bld) bld_m[k] <- q75_fin(bld_v[idx]); if (has_bldw) bldw_m[k] <- q75_fin(bldw_v[idx])
-      if (has_pbr) pbr_m[k] <- q75_fin(pbr_v[idx])
+      if (has_pbr && !is_cfb_k) pbr_m[k] <- q75_fin(pbr_v[idx])
       if (has_ect1) ect1_m[k] <- med_fin(ect1_v[idx], 6L); if (has_ect2) ect2_m[k] <- med_fin(ect2_v[idx], 6L)
       if (has_ect3) ect3_m[k] <- med_fin(ect3_v[idx], 6L); if (has_ectlc) ectlc_m[k] <- med_fin(ectlc_v[idx], 4L)
       if (has_dis) dis_m[k] <- if (any(!is.na(dr))) any(dr, na.rm = TRUE) else NA

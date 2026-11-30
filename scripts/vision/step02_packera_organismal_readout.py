@@ -230,8 +230,10 @@ def assemble_packera_voucher_readout(pipe: Any, sheet_parcel: Dict[str, Any]) ->
                 "aspect_ratio": inst.aspect_ratio, "solidity": inst.solidity,
                 "geodesic_petiole_px": float(pl_nat or 0.0), "geodesic_petiole_skeleton_px": float(pl_nat or 0.0),
                 "cy_rel_plant_bbox": rel_y_map.get(inst.leaf_id, np.nan),
-                "keypoints_31": inst.keypoints_31, "petiole_mask": inst.petiole_mask, "local_mask_origin": (ox, oy),
-                "has_petiole_mask": inst.petiole_mask is not None, "efa_qc_pass": bool(inst.efa_qc_pass),
+                "keypoints_31": inst.keypoints_31, "keypoints_in_sheet_space": True,
+                "petiole_mask": inst.petiole_mask, "local_mask_origin": (ox, oy),
+                "has_petiole_mask": bool(getattr(inst, "has_native_petiole_mask", False) or inst.petiole_mask is not None),
+                "efa_qc_pass": bool(inst.efa_qc_pass),
             })
 
     crowns_by_pid = estimate_rosette_crown_point(
@@ -308,11 +310,23 @@ def assemble_packera_voucher_readout(pipe: Any, sheet_parcel: Dict[str, Any]) ->
         is_up = bool(item["is_upright_mask"])
         l_pet = per_leaf_pet.get(int(inst.leaf_id), {})
         lz_info = leaf_zones.get(int(inst.leaf_id), {})
+        lz_cur = str(lz_info.get("leaf_zone", "basal") or "basal").strip().lower()
+        has_pet_poly = bool(getattr(inst, "has_native_petiole_mask", False) or inst.petiole_mask is not None)
         pl_nat = item["petiole_length_px_native"]
-        pet_len_px = round(float(pl_nat), 4) if (pl_nat is not None and np.isfinite(float(pl_nat))) else l_pet.get("petiole_length_px", np.nan)
-        pet_len_mm = round(float(pet_len_px) / float(pixels_per_mm), 3) if (np.isfinite(pet_len_px) and is_calibrated_mm and pixels_per_mm) else np.nan
         bl_px = round(float(inst.blade_length_px), 4) if (inst.blade_length_px and np.isfinite(inst.blade_length_px)) else l_pet.get("blade_length_px", np.nan)
         bw_px = round(float(inst.blade_width_px), 4) if (inst.blade_width_px and np.isfinite(inst.blade_width_px)) else np.nan
+        l_pet_px = l_pet.get("petiole_length_px", np.nan)
+        if pl_nat is not None and np.isfinite(float(pl_nat)) and float(pl_nat) > 0.0:
+            pet_len_px = round(float(pl_nat), 4)
+            if lz_cur == "cauline" and not has_pet_poly and np.isfinite(bl_px) and float(bl_px) > 1e-6 and (pet_len_px / float(bl_px)) < 0.12:
+                pet_len_px = 0.0
+        else:
+            pet_len_px = float(l_pet_px) if (l_pet_px is not None and np.isfinite(float(l_pet_px))) else np.nan
+        if lz_cur != "cauline" and np.isfinite(pet_len_px) and pet_len_px <= 0.0:
+            pet_len_px = np.nan
+        if lz_cur != "cauline" and np.isnan(l_pet_px) and np.isfinite(pet_len_px) and np.isfinite(bl_px) and float(bl_px) > 1e-6 and (pet_len_px / float(bl_px)) > 2.5 and bool(l_pet.get("stem_bleed_masked", False)):
+            pet_len_px = np.nan
+        pet_len_mm = round(float(pet_len_px) / float(pixels_per_mm), 3) if (np.isfinite(pet_len_px) and is_calibrated_mm and pixels_per_mm) else np.nan
         bl_mm = round(float(bl_px) / float(pixels_per_mm), 3) if (np.isfinite(bl_px) and is_calibrated_mm and pixels_per_mm) else np.nan
         bw_mm = round(float(bw_px) / float(pixels_per_mm), 3) if (np.isfinite(bw_px) and is_calibrated_mm and pixels_per_mm) else np.nan
         pet_ratio = round(float(pet_len_px) / float(bl_px), 4) if (np.isfinite(pet_len_px) and np.isfinite(bl_px) and float(bl_px) > 0.0) else np.nan

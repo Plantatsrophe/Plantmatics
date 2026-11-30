@@ -186,7 +186,7 @@ evaluate_step03_lm3_efa_qc <- function(df, allow_multi_component_ect = FALSE) {
   sel_bl_adelta <- sel_opt("el", el_fields, "blade_cie_a_delta")
   sel_bl_bdelta <- sel_opt("el", el_fields, "blade_cie_b_delta")
   sel_bw_mm <- sel_opt("el", el_fields, "blade_width_mm")
-  sel_pw_mm <- sel_coal2("petiole_width_mm", "el", el_fields, "pi", pi_fields)
+  sel_pw_mm <- sel_opt("el", el_fields, "petiole_width_mm")
   sel_dcid <- sel_opt("el", el_fields, "detector_class_id", "0")
   sel_cclip <- sel_opt("el", el_fields, "is_crop_clipped", "0")
   sel_haf <- sel_opt("el", el_fields, "hole_area_frac", "0.0")
@@ -303,9 +303,9 @@ evaluate_step03_lm3_efa_qc <- function(df, allow_multi_component_ect = FALSE) {
     "  ", sel_el_step02_extra, ", ",
     "  ", sel_coal2("pixels_per_mm", "el", el_fields, "v", v_fields), ", ",
     "  ", sel_coal2("is_calibrated_mm", "el", el_fields, "v", v_fields), ", ",
-    "  ", sel_coal2("petiole_length_mm", "el", el_fields, "pi", pi_fields), ", ",
-    "  ", sel_coal2("blade_length_mm", "el", el_fields, "pi", pi_fields), ", ",
-    "  ", sel_coal2("petiole_to_blade_ratio", "el", el_fields, "pi", pi_fields), ", ",
+    "  ", sel_opt("el", el_fields, "petiole_length_mm"), ", ",
+    "  ", sel_opt("el", el_fields, "blade_length_mm"), ", ",
+    "  ", sel_opt("el", el_fields, "petiole_to_blade_ratio"), ", ",
     "  ", sel_pi_extra, ", ",
     "  ", sel_vrp_all, ", ",
     "  ", sel_v_extra, ", ",

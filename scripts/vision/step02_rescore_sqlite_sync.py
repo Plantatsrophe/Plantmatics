@@ -41,6 +41,7 @@ _SYNC_COLS: Tuple[str, ...] = (
     "is_crop_clipped", "hole_area_frac", "enclosed_void_frac", "bilateral_lobe_symmetry",
     "efa_qc_pass", "qc_flag_reason", "leaf_zone", "leaf_zone_confidence",
     "dist_from_crown_norm", "pixels_per_mm", "is_calibrated_mm", "scale_source",
+    "petiole_length_px", "petiole_to_blade_ratio",
     "area_mm2", "blade_length_mm", "blade_width_mm", "petiole_length_mm",
     "petiole_width_mm", "basal_cordate_index", "margin_serration_index",
     "margin_tooth_acuteness", "terminal_lobe_area_frac", "blade_cie_l_norm",
@@ -83,9 +84,14 @@ _UPDATE_EXTRACTED_LEAVES_SQL = """
         dist_from_crown_norm = COALESCE(?, dist_from_crown_norm),
         pixels_per_mm = COALESCE(?, pixels_per_mm), is_calibrated_mm = ?,
         scale_source = CASE WHEN ? != '' THEN ? ELSE scale_source END,
-        area_mm2 = COALESCE(?, area_mm2), blade_length_mm = COALESCE(?, blade_length_mm),
-        blade_width_mm = COALESCE(?, blade_width_mm), petiole_length_mm = COALESCE(?, petiole_length_mm),
-        petiole_width_mm = COALESCE(?, petiole_width_mm), basal_cordate_index = COALESCE(?, basal_cordate_index),
+        petiole_length_px = CASE WHEN ? = 1 THEN ? ELSE petiole_length_px END,
+        petiole_to_blade_ratio = CASE WHEN ? = 1 THEN ? ELSE petiole_to_blade_ratio END,
+        area_mm2 = CASE WHEN ? = 1 THEN ? ELSE NULL END,
+        blade_length_mm = CASE WHEN ? = 1 THEN ? ELSE NULL END,
+        blade_width_mm = CASE WHEN ? = 1 THEN ? ELSE NULL END,
+        petiole_length_mm = CASE WHEN ? = 1 THEN ? ELSE NULL END,
+        petiole_width_mm = CASE WHEN ? = 1 THEN ? ELSE NULL END,
+        basal_cordate_index = COALESCE(?, basal_cordate_index),
         margin_serration_index = COALESCE(?, margin_serration_index),
         margin_tooth_acuteness = COALESCE(?, margin_tooth_acuteness),
         terminal_lobe_area_frac = COALESCE(?, terminal_lobe_area_frac),
@@ -172,6 +178,20 @@ def rescore_anatomical_leaf_zones(el_df: pd.DataFrame) -> List[Tuple[float, floa
                     el_df.at[idx_l, "leaf_zone"] = lz_new
                     el_df.at[idx_l, "leaf_zone_confidence"] = round(zc_new, 4)
                     el_df.at[idx_l, "dist_from_crown_norm"] = z_res[lid_i]["dist_from_crown_norm"]
+                    p_px = _opt_float(el_df.at[idx_l, "petiole_length_px"]) if "petiole_length_px" in el_df.columns else None
+                    p_mm = _opt_float(el_df.at[idx_l, "petiole_length_mm"]) if "petiole_length_mm" in el_df.columns else None
+                    p_br = _opt_float(el_df.at[idx_l, "petiole_to_blade_ratio"]) if "petiole_to_blade_ratio" in el_df.columns else None
+                    if lz_new == "basal" and any(v is not None and v <= 0.0 for v in (p_px, p_mm, p_br)):
+                        for c_z in ("petiole_length_px", "petiole_length_mm", "petiole_to_blade_ratio"):
+                            if c_z in el_df.columns:
+                                el_df.at[idx_l, c_z] = np.nan
+                    elif lz_new == "cauline" and p_px is None and p_br is None:
+                        if "petiole_length_px" in el_df.columns:
+                            el_df.at[idx_l, "petiole_length_px"] = 0.0
+                        if "petiole_to_blade_ratio" in el_df.columns:
+                            el_df.at[idx_l, "petiole_to_blade_ratio"] = 0.0
+                        if "petiole_length_mm" in el_df.columns:
+                            el_df.at[idx_l, "petiole_length_mm"] = 0.0 if int(el_df.at[idx_l, "is_calibrated_mm"] or 0) == 1 else np.nan
 
         # Whole-plant sibling aspect-ratio taco-fold screen across both basal and cauline zones
         grp_after = el_df.loc[grp.index]
@@ -204,9 +224,16 @@ def persist_rescored_leaves_to_sqlite(
     unboxed_scales: Dict[str, float],
 ) -> None:
     """Persist rescored QC, traits, ruler scales, photometry, and leaf zones atomically to SQLite."""
+    has_pet_px, has_pbr = int("petiole_length_px" in el_df.columns), int("petiole_to_blade_ratio" in el_df.columns)
+    uncal_m = pd.to_numeric(el_df.get("is_calibrated_mm", 0), errors="coerce").fillna(0).astype(int) == 0
+    if bool(uncal_m.any()):
+        for c_mm in ("area_mm2", "blade_length_mm", "blade_width_mm", "petiole_length_mm", "petiole_width_mm"):
+            if c_mm in el_df.columns:
+                el_df.loc[uncal_m, c_mm] = np.nan
     sql_rows: List[Tuple[Any, ...]] = []
     for pos_i, (_, r_u) in enumerate(el_df.iterrows()):
         ss_val, is_abax_i = str(r_u.get("scale_source") or ""), int(r_u.get("is_abaxial_pressed_leaf") or 0)
+        is_cal_i = int(r_u.get("is_calibrated_mm") or 0)
         sql_rows.append((
             _opt_float(r_u["solidity"]), _opt_float(r_u["circularity"]),
             int(r_u["detector_class_id"]), int(r_u["is_crop_clipped"]),
@@ -214,11 +241,12 @@ def persist_rescored_leaves_to_sqlite(
             int(r_u["bilateral_lobe_symmetry"]), int(r_u["efa_qc_pass"]),
             str(r_u["qc_flag_reason"]), str(r_u["leaf_zone"] or "basal"),
             _opt_float(r_u.get("leaf_zone_confidence")), _opt_float(r_u.get("dist_from_crown_norm")),
-            _opt_float(r_u.get("pixels_per_mm")), int(r_u.get("is_calibrated_mm") or 0),
-            ss_val, ss_val,
-            _opt_float(r_u.get("area_mm2")), _opt_float(r_u.get("blade_length_mm")),
-            _opt_float(r_u.get("blade_width_mm")), _opt_float(r_u.get("petiole_length_mm")),
-            _opt_float(r_u.get("petiole_width_mm")), _opt_float(r_u.get("basal_cordate_index")),
+            _opt_float(r_u.get("pixels_per_mm")), is_cal_i, ss_val, ss_val,
+            has_pet_px, _opt_float(r_u.get("petiole_length_px")),
+            has_pbr, _opt_float(r_u.get("petiole_to_blade_ratio")),
+            is_cal_i, _opt_float(r_u.get("area_mm2")), is_cal_i, _opt_float(r_u.get("blade_length_mm")),
+            is_cal_i, _opt_float(r_u.get("blade_width_mm")), is_cal_i, _opt_float(r_u.get("petiole_length_mm")),
+            is_cal_i, _opt_float(r_u.get("petiole_width_mm")), _opt_float(r_u.get("basal_cordate_index")),
             _opt_float(r_u.get("margin_serration_index")), _opt_float(r_u.get("margin_tooth_acuteness")),
             _opt_float(r_u.get("terminal_lobe_area_frac")),
             is_abax_i, _opt_float(upd_photo["blade_cie_l_norm"][pos_i]),
