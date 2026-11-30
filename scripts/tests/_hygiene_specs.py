@@ -129,7 +129,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/vision/organ_crown_metrics.py", 180),
     ("scripts/vision/capitulum_phenology_classifier.py", 360), ("scripts/vision/lm3_compat.py", 410),
     ("scripts/vision/lm3_data_loader.py", 350), ("scripts/vision/step02_lm3_native_runner.py", 440),
-    ("scripts/vision/step02_lm3_asset_utils.py", 180), ("scripts/vision/step02_lm3_db_parceler.py", 420),
+    ("scripts/vision/step02_lm3_asset_utils.py", 180), ("scripts/vision/step02_lm3_db_parceler.py", 420), ("scripts/vision/step02_lm3_parallel_parceler.py", 220),
     ("scripts/vision/step02_packera_organismal_readout.py", 410), ("scripts/vision/step02_plant_cluster_attach.py", 320),
     ("scripts/vision/step02_plant_cluster_merge.py", 270), ("scripts/vision/step02_rosette_crown_pose.py", 410),
     ("scripts/vision/step02_rosette_crown_solver.py", 330), ("scripts/vision/step02_petiole_scape_metrics.py", 390),

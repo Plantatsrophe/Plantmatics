@@ -217,6 +217,7 @@ def write_plantmatics_lm3_settings_yaml(
     ect_enabled: bool = True,
     ect_num_dirs: int = 360,
     threads: Optional[int] = None,
+    vram_per_worker_mb: Optional[int] = None,
     mock_mode: bool = False,
     base_settings_path: Optional[Path] = None,
 ) -> Path:
@@ -246,6 +247,10 @@ def write_plantmatics_lm3_settings_yaml(
     comp["devices"] = "cpu" if str(device).strip().lower() == "cpu" else "auto"
     comp["mock"] = bool(mock_mode)
     comp.setdefault("onnxruntime", {})["allow_cpu_fallback"] = True
+    env_vram = os.environ.get("PLANTMATICS_LM3_VRAM_PER_WORKER_MB", "").strip() or os.environ.get("PACKERA_LM3_VRAM_PER_WORKER_MB", "").strip()
+    eff_vram = int(vram_per_worker_mb) if (vram_per_worker_mb is not None and int(vram_per_worker_mb) > 0) else (int(env_vram) if env_vram.isdigit() and int(env_vram) > 0 else None)
+    if eff_vram is not None:
+        comp.setdefault("vram", {})["per_worker_mb"] = eff_vram
     if threads is not None and int(threads) > 0:
         comp.setdefault("workers", {})["default"] = max(1, min(int(threads), 32))
 
@@ -364,6 +369,8 @@ def build_lm3_subprocess_env(project_root: Path = PROJECT_ROOT) -> Dict[str, str
         merged_ld = nv_dirs + [p for p in cur_ld if p not in nv_dirs]
         env["LD_LIBRARY_PATH"] = os.pathsep.join(merged_ld)
         env["LM3_CUDA_LIBPATH_SET"] = "1"
+    env.setdefault("OMP_NUM_THREADS", "4")
+    env.setdefault("MKL_NUM_THREADS", "4")
     return env
 
 

@@ -24,6 +24,7 @@ from scripts.vision.step02_figures import (
     regenerate_step02_figures_from_tables,
 )
 from scripts.vision.step02_lm3_db_parceler import parcel_lm3_project_db
+from scripts.vision.step02_lm3_parallel_parceler import run_parallel_lm3_parcel_and_readout
 from scripts.vision.step02_lm3_native_runner import (
     execute_native_machine3,
     resolve_voucher_image_path,
@@ -42,22 +43,29 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 logger = logging.getLogger("SegmentAndExtract")
 
 
-def _commit_voucher_to_db(pipe: Any, db_conn: Any, cat_num: str, img_path_str: str, extracted: List[Dict[str, Any]], failure: Optional[Dict[str, Any]]) -> None:
-    if db_conn is None:
-        return
+def _commit_voucher_to_db(
+    pipe: Any, db_conn: Any, cat_num: str, img_path_str: str,
+    extracted: List[Dict[str, Any]], failure: Optional[Dict[str, Any]], commit: bool = True,
+) -> None:
     try:
-        record_voucher_segmentation_transaction(
-            conn=db_conn, catalog_number=cat_num, extracted_records=extracted, failure_record=failure,
-            repro_record=pipe.voucher_repro_records.get(cat_num), pheno_record=pipe.voucher_pheno_records.get(cat_num),
-            repro_by_pid=pipe.voucher_repro_by_pid.get(cat_num), pheno_by_pid=pipe.voucher_pheno_by_pid.get(cat_num),
-            crowns_by_pid=pipe.voucher_crowns_by_pid.get(cat_num),
-            rosette_centroids_by_pid=pipe.voucher_rosette_centroids_by_pid.get(cat_num),
-            by_plant_petiole=pipe.voucher_petiole_by_pid.get(cat_num),
-            contour_coords_by_leaf=pipe.voucher_contour_coords_by_leaf.get(cat_num),
-            output_dir=pipe.output_dir, image_path=img_path_str,
-        )
+        if db_conn is not None:
+            record_voucher_segmentation_transaction(
+                conn=db_conn, catalog_number=cat_num, extracted_records=extracted, failure_record=failure,
+                repro_record=pipe.voucher_repro_records.get(cat_num), pheno_record=pipe.voucher_pheno_records.get(cat_num),
+                repro_by_pid=pipe.voucher_repro_by_pid.get(cat_num), pheno_by_pid=pipe.voucher_pheno_by_pid.get(cat_num),
+                crowns_by_pid=pipe.voucher_crowns_by_pid.get(cat_num),
+                rosette_centroids_by_pid=pipe.voucher_rosette_centroids_by_pid.get(cat_num),
+                by_plant_petiole=pipe.voucher_petiole_by_pid.get(cat_num),
+                contour_coords_by_leaf=pipe.voucher_contour_coords_by_leaf.get(cat_num),
+                output_dir=pipe.output_dir, image_path=img_path_str, commit=commit,
+            )
     except Exception as db_tx_exc:
         logger.warning(f"Per-voucher SQLite transaction failed for {cat_num}: {db_tx_exc}")
+    finally:
+        pipe.voucher_contour_coords_by_leaf.pop(cat_num, None)
+        pipe.voucher_crowns_by_pid.pop(cat_num, None)
+        pipe.voucher_rosette_centroids_by_pid.pop(cat_num, None)
+        pipe.voucher_petiole_by_pid.pop(cat_num, None)
 
 
 def run_single_voucher_native_lm3(
@@ -218,7 +226,7 @@ def run_segment_pipeline(
             if pipe.force:
                 for r_u in unskipped_rows:
                     pipe._purge_voucher_disk_artifacts(str(r_u["catalogNumber"]).strip())
-            full_restart = bool(pipe.force and skipped_count == 0)
+            full_restart = bool(pipe.force and skipped_count == 0 and not getattr(pipe, "resume_lm3", False))
             input_dir, active_map, pre_fails = stage_voucher_inputs_for_lm3(
                 unskipped_rows, pipe.lm3_work_root, project_root=PROJECT_ROOT,
                 output_dir=pipe.output_dir, prune_unlisted=full_restart,
@@ -240,39 +248,12 @@ def run_segment_pipeline(
                     settings_yaml, input_dir, pipe.lm3_work_root, run_name=pipe.lm3_run_name,
                     overwrite=full_restart, project_root=PROJECT_ROOT,
                 )
-                parceled_map, q_fails = parcel_lm3_project_db(
-                    lm3_db_p, rep_dir, active_map, pipe.output_dir,
-                    ect_enabled=bool(pipe.ect_enabled), ect_num_dirs=int(pipe.ect_num_dirs),
-                    ect_num_thetas=int(pipe.ect_num_thetas), ruler_calibrations=pipe.ruler_calibrations,
+                processed_count = run_parallel_lm3_parcel_and_readout(
+                    pipe=pipe, lm3_db_p=lm3_db_p, rep_dir=rep_dir, active_map=active_map,
+                    db_conn=db_conn, state=state, all_extracted_records=all_extracted_records,
+                    all_failed_records=all_failed_records, commit_fn=_commit_voucher_to_db,
+                    processed_count=processed_count, skipped_count=skipped_count, total_vouchers=total_vouchers,
                 )
-                for qf in q_fails:
-                    processed_count += 1
-                    all_failed_records.append(qf)
-                    _commit_voucher_to_db(pipe, db_conn, str(qf["catalogNumber"]), str(qf.get("image_path", "")), [], qf)
-
-                for meta in active_map.values():
-                    cat_m = str(meta["catalogNumber"])
-                    if cat_m not in parceled_map:
-                        continue
-                    processed_count += 1
-                    img_s = str(meta["image_path"])
-                    try:
-                        bnd = assemble_packera_voucher_readout(pipe, parceled_map[cat_m])
-                        pipe._apply_finalize_bundle(bnd)
-                        extracted, failure = bnd.extracted_records, bnd.failure_record
-                    except Exception as exc:
-                        logger.warning(f"Unexpected error parceling voucher {cat_m}: {exc}")
-                        extracted, failure = [], {
-                            "catalogNumber": cat_m, "image_path": img_s,
-                            "failure_reason": "SEGMENTATION_RUNTIME_ERROR",
-                            "details": f"Runtime exception ({type(exc).__name__}) during voucher parceling: {exc}",
-                        }
-                    if extracted:
-                        state["completed_on_disk"].add(cat_m)
-                    all_extracted_records.extend(extracted)
-                    if failure:
-                        all_failed_records.append(failure)
-                    _commit_voucher_to_db(pipe, db_conn, cat_m, img_s, extracted, failure)
     finally:
         if db_conn is not None:
             try:
@@ -322,6 +303,7 @@ def build_step02_arg_parser(cfg: Optional[PipelineConfig] = None, cuda_available
     parser.add_argument("--post-workers", dest="post_workers", type=int, default=None, help="Optional post-processing worker count.")
     parser.add_argument("--purge-segments", "--purge-old-data", dest="purge_segments", action="store_true", default=False, help="Purge prior Step 02 to 07 segments and SQLite tables before running.")
     parser.add_argument("--force", dest="force", action="store_true", default=False, help="Force re-segmentation and overwrite existing masks and contours.")
+    parser.add_argument("--resume-lm3", dest="resume_lm3", action="store_true", default=False, help="Resume an existing LeafMachine3 SQLite workspace while forcing Phase 2B parceling.")
     parser.add_argument("--overwrite", dest="force", action="store_true", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
     parser.add_argument("--limit", type=int, default=None, help="Optional limit on number of vouchers to process.")
     parser.add_argument("--db", type=Path, default=None, help="Optional SQLite database path override.")
@@ -364,4 +346,5 @@ def run_step02_cli_main(facade_mod: Optional[Any] = None) -> None:
         prep_workers=getattr(args, "prep_workers", None), post_workers=getattr(args, "post_workers", None),
         save_debug_crops=bool(getattr(args, "save_debug_crops", False)),
     )
+    pipeline.resume_lm3 = bool(getattr(args, "resume_lm3", False))
     pipeline.run(limit=args.limit)

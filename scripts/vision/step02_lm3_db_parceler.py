@@ -365,50 +365,52 @@ def parcel_lm3_specimen_sheet(
     }
 
 
-def parcel_lm3_project_db(
-    lm3_db_path: Path,
-    reports_dir: Path,
-    stem_to_meta: Mapping[str, Mapping[str, str]],
-    output_dir: Path,
-    *,
-    ect_enabled: bool = True,
-    ect_num_dirs: int = 360,
-    ect_num_thetas: int = 32,
-    ruler_calibrations: Optional[Any] = None,
-) -> Tuple[Dict[str, Dict[str, Any]], List[Dict[str, Any]]]:
-    """Read `<run_name>.sqlite` read-only and parcel all staged specimens."""
-    parceled_by_cat: Dict[str, Dict[str, Any]] = {}
-    quarantine_failures: List[Dict[str, Any]] = []
+def iter_parceled_lm3_project_db(
+    lm3_db_path: Path, reports_dir: Path, stem_to_meta: Mapping[str, Mapping[str, str]], output_dir: Path,
+    *, ect_enabled: bool = True, ect_num_dirs: int = 360, ect_num_thetas: int = 32, ruler_calibrations: Optional[Any] = None,
+):
+    """Stream `(catalog_number, sheet_parcel_or_none, failure_or_none)` one sheet at a time with O(1) RAM."""
     invalid_dir = lm3_db_path.parent / "INVALID"
-
     conn = sqlite3.connect(f"file:{lm3_db_path.resolve()}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     try:
         spec_by_stem = {str(r["image_stem"]): r for r in conn.execute("SELECT * FROM specimen").fetchall()}
         r_sources = getattr(ruler_calibrations, "sources", {}) if ruler_calibrations is not None else {}
         for stem, meta in stem_to_meta.items():
-            cat = str(meta["catalogNumber"])
-            img_p = Path(str(meta["image_path"]))
-            taxon = str(meta.get("taxon", ""))
+            cat, img_p, taxon = str(meta["catalogNumber"]), Path(str(meta["image_path"])), str(meta.get("taxon", ""))
             s_row = spec_by_stem.get(stem)
             if s_row is None:
                 q_files = list(invalid_dir.glob(f"{stem}_*.txt")) if invalid_dir.is_dir() else []
                 q_detail = q_files[0].read_text(encoding="utf-8").strip() if q_files else "Quarantined or skipped during LeafMachine3 ingest."
-                quarantine_failures.append({
-                    "catalogNumber": cat, "image_path": str(img_p), "failure_reason": "CORRUPT_IMAGE", "details": q_detail,
-                })
+                yield cat, None, {"catalogNumber": cat, "image_path": str(img_p), "failure_reason": "CORRUPT_IMAGE", "details": q_detail}
                 continue
             ov_px = ruler_calibrations.get(cat) if isinstance(ruler_calibrations, Mapping) else None
             ov_src = r_sources.get(cat) if isinstance(r_sources, Mapping) else None
-            parceled_by_cat[cat] = parcel_lm3_specimen_sheet(
-                conn, s_row, catalog_number=cat, image_path=img_p, taxon=taxon,
-                reports_dir=reports_dir, output_dir=output_dir,
+            yield cat, parcel_lm3_specimen_sheet(
+                conn, s_row, catalog_number=cat, image_path=img_p, taxon=taxon, reports_dir=reports_dir, output_dir=output_dir,
                 ect_enabled=ect_enabled, ect_num_dirs=ect_num_dirs, ect_num_thetas=ect_num_thetas,
                 ruler_override_px_mm=ov_px, ruler_override_source=ov_src,
-            )
+            ), None
     finally:
         conn.close()
+
+
+def parcel_lm3_project_db(
+    lm3_db_path: Path, reports_dir: Path, stem_to_meta: Mapping[str, Mapping[str, str]], output_dir: Path,
+    *, ect_enabled: bool = True, ect_num_dirs: int = 360, ect_num_thetas: int = 32, ruler_calibrations: Optional[Any] = None,
+) -> Tuple[Dict[str, Dict[str, Any]], List[Dict[str, Any]]]:
+    """Read `<run_name>.sqlite` read-only and parcel all staged specimens."""
+    parceled_by_cat: Dict[str, Dict[str, Any]] = {}
+    quarantine_failures: List[Dict[str, Any]] = []
+    for cat, parcel, qf in iter_parceled_lm3_project_db(
+        lm3_db_path, reports_dir, stem_to_meta, output_dir, ect_enabled=ect_enabled,
+        ect_num_dirs=ect_num_dirs, ect_num_thetas=ect_num_thetas, ruler_calibrations=ruler_calibrations,
+    ):
+        if qf is not None:
+            quarantine_failures.append(qf)
+        elif parcel is not None:
+            parceled_by_cat[cat] = parcel
     return parceled_by_cat, quarantine_failures
 
 
-__all__ = ["parcel_lm3_specimen_sheet", "parcel_lm3_project_db"]
+__all__ = ["parcel_lm3_specimen_sheet", "iter_parceled_lm3_project_db", "parcel_lm3_project_db"]
