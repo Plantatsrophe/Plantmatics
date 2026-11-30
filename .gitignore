@@ -19,6 +19,7 @@ models/*.bin
 
 # TensorBoard and Training telemetry
 data/annotations/pcd_training_output/
+data/annotations/packera_*/
 *.tfevents.*
 lightning_logs/
 wandb/
