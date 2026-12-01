@@ -322,6 +322,38 @@ class TestStep02PhotometryAndVoidQc(unittest.TestCase):
         self.assertEqual(list(df["efa_qc_pass"]), [1, 0, 1])
         self.assertIn("NESTED_SUBLOBE_DUPLICATE", df.at[1, "qc_flag_reason"])
 
+    def test_rescorer_tight_oriented_mask_parity_no_false_clip_or_paper_bleed(self) -> None:
+        import tempfile, pandas as pd
+        from scripts.vision.step02_rescore_workers import run_leaf_qc_evaluation
+        with tempfile.TemporaryDirectory() as tmp_d:
+            data_dir = Path(tmp_d) / "data"
+            (data_dir / "masks").mkdir(parents=True, exist_ok=True)
+            (data_dir / "raw_vouchers").mkdir(parents=True, exist_ok=True)
+            # Tight fit_pad=0 Leaf_Oriented mask touching all 4 canvas edges on a bright white sheet
+            tight_m = np.zeros((160, 100), dtype=np.uint8)
+            cv2.ellipse(tight_m, (50, 80), (49, 79), 0, 0, 360, 255, -1)
+            mp = data_dir / "masks" / "TIGHT_1_leaf1.png"
+            sp = data_dir / "raw_vouchers" / "TIGHT_1.png"
+            cv2.imwrite(str(mp), tight_m)
+            cv2.imwrite(str(sp), np.full((300, 300, 3), 245, dtype=np.uint8))
+            base_row = {
+                "catalogNumber": "TIGHT_1", "mask_path": str(mp), "crop_path": None, "image_path": str(sp),
+                "solidity": 0.96, "circularity": 0.85, "bilateral_dice": 0.96, "si_a": 0.02, "lm3_gates_pass": 1,
+                "n_lamina_components": 1, "detector_class_id": 0, "hole_area_frac": 0.0, "enclosed_void_frac": 0.0,
+                "is_crop_clipped": 0, "mask_is_upright": 1, "midrib_angle_deg": -90.0, "blade_length_px": 160.0,
+                "bbox_x1": 20, "bbox_y1": 20, "bbox_x2": 120, "bbox_y2": 180, "area_px": 12000.0, "efa_qc_pass": 1,
+            }
+            df = pd.DataFrame([
+                {**base_row, "leaf_id": 1, "qc_flag_reason": "PASS"},
+                {**base_row, "leaf_id": 2, "bbox_x1": 150, "bbox_x2": 250, "qc_flag_reason": "PAPER_OR_TAPE_MASK_BLEED"},
+            ])
+            run_leaf_qc_evaluation(df, data_dir, seg_partial=False, n_workers=1)
+            self.assertEqual(int(df.at[0, "efa_qc_pass"]), 1)
+            self.assertEqual(int(df.at[0, "is_crop_clipped"]), 0)
+            self.assertEqual(str(df.at[0, "qc_flag_reason"]), "PASS")
+            self.assertEqual(int(df.at[1, "efa_qc_pass"]), 0)
+            self.assertIn("PAPER_OR_TAPE_MASK_BLEED", str(df.at[1, "qc_flag_reason"]))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -71,7 +71,7 @@ compute_empirical_bayes_authority_weights <- function(
     gold_eb <- act_mask & (is_type_mask | (det_tier == "Tier_1_Gold"))
     for (tx_g in unique(taxa_vec[act_mask & !is.na(taxa_vec) & nzchar(taxa_vec)])) {
       m_tx <- !is.na(taxa_vec) & (taxa_vec == tx_g)
-      if (sum(gold_eb & m_tx) >= 5L) act_mask[m_tx & !gold_eb] <- FALSE
+      if (sum(gold_eb & m_tx) >= 15L) act_mask[m_tx & !gold_eb] <- FALSE
     }
   }
 

@@ -159,7 +159,7 @@ resolve_step07_ecological_authority_weights <- function(df, allow_bronze_prior =
     sp_a <- trimws(ifelse(is.na(df$species_standardized), "", as.character(df$species_standardized)))
     gold_a <- anchor_mask & ((tier_col %in% c("Tier_0_Type_Anchor", "Tier_1_Gold")) | is_clean_type_m)
     for (tx_a in unique(sp_a[anchor_mask & nzchar(sp_a) & sp_a != "Unknown"])) {
-      if (sum(gold_a & (sp_a == tx_a)) >= 5L) anchor_mask[(sp_a == tx_a) & !gold_a] <- FALSE
+      if (sum(gold_a & (sp_a == tx_a)) >= 15L) anchor_mask[(sp_a == tx_a) & !gold_a] <- FALSE
     }
   }
   if (any(.has_step07_geno_row_mask(df))) {

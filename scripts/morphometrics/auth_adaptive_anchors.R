@@ -9,6 +9,7 @@ select_adaptive_reference_anchors <- function(
   feature_matrix = NULL,
   taxon_col = "species_standardized",
   min_anchors_per_taxon = 5L,
+  min_gold_pure = 15L,
   mahal_q_gold_silver = 0.95,
   mahal_q_bronze_promo = 0.80
 ) {
@@ -26,6 +27,7 @@ select_adaptive_reference_anchors <- function(
 
   n <- nrow(df)
   min_anc <- max(1L, as.integer(min_anchors_per_taxon))
+  min_gold_p <- max(min_anc, as.integer(min_gold_pure))
   type_info <- .identify_type_specimen_vec(df)
   type_rank <- type_info$type_rank
   det_tier <- .standardize_determiner_tier_vec(df)
@@ -89,6 +91,7 @@ select_adaptive_reference_anchors <- function(
       is_silver = is_silver, is_dis_mode = is_dis_mode, eff_sol = eff_sol,
       par_taxa = par_taxa, mahal_q_gold_silver = mahal_q_gold_silver,
       mahal_q_bronze_promo = mahal_q_bronze_promo, min_anc = min_anc,
+      min_gold_pure = min_gold_p,
       anchor_pool = anchor_pool, det_tier = det_tier, lqw_col = lqw_col
     )
   }

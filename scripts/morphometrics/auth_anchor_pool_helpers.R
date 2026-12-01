@@ -9,7 +9,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   is_gs, taxa_vec, is_type_valid, is_nb_type_valid, is_het_syn_non_type,
   is_gold, is_silver, is_dis_mode, eff_sol, par_taxa,
   mahal_q_gold_silver, mahal_q_bronze_promo, min_anc,
-  anchor_pool, det_tier, lqw_col
+  anchor_pool, det_tier, lqw_col, min_gold_pure = 15L
 ) {
   pruned_out <- integer(0)
   pruned_het_type_out <- integer(0)
@@ -221,9 +221,9 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     }
   }
 
-  # Step 2: Strict Gold-Only Baseline Gate (N_Gold_clean >= min_anc -> Silver passive) & Fallback Promotion
+  # Step 2: Strict Pure-Gold Baseline Gate (N_Gold_clean >= min_gold_pure -> Silver passive) & Fallback Promotion
   n_gold_clean <- sum(is_gold[idx_gs_clean])
-  silver_passive_out <- if (n_gold_clean >= min_anc) idx_gs_clean[is_silver[idx_gs_clean]] else integer(0)
+  silver_passive_out <- if (n_gold_clean >= max(min_anc, as.integer(min_gold_pure))) idx_gs_clean[is_silver[idx_gs_clean]] else integer(0)
   if (length(silver_passive_out) > 0L) idx_gs_clean <- setdiff(idx_gs_clean, silver_passive_out)
   n_gs <- length(idx_gs_clean)
   n_tx_pool <- sum(anchor_pool & (taxa_vec == tx))

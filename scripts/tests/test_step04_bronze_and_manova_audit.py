@@ -30,16 +30,16 @@ class TestStep04BronzeAndManovaAudit(unittest.TestCase):
             self.skipTest("Rscript not installed.")
         rng = np.random.default_rng(314)
         specs = [
-            ("Packera anonyma", "Piedmont", 35.9132, -79.0558, "NC", -5.5, -1.5, 11),
-            ("Packera dubia", "Middle_Atlantic_Coastal_Plain", 34.2257, -77.9447, "NC", 5.5, -1.5, 11),
-            ("Packera paupercula", "South_Central_Plains", 31.6035, -94.6555, "TX", 0.0, 5.0, 11),
+            ("Packera anonyma", "Piedmont", 35.9132, -79.0558, "NC", -5.5, -1.5, 20, 15),
+            ("Packera dubia", "Middle_Atlantic_Coastal_Plain", 34.2257, -77.9447, "NC", 5.5, -1.5, 20, 15),
+            ("Packera paupercula", "South_Central_Plains", 31.6035, -94.6555, "TX", 0.0, 5.0, 11, 6),
         ]
         rows = []
         vouch_rows = []
-        for s_idx, (sp, eco_name, lat0, lon0, st_code, c1, c2, n_v) in enumerate(specs):
+        for s_idx, (sp, eco_name, lat0, lon0, st_code, c1, c2, n_v, n_g) in enumerate(specs):
             for j in range(n_v):
                 cat = f"MANOVA_{s_idx}_{j:02d}"
-                det_tier = "Tier_1_Gold" if j < 6 else ("Tier_2_Silver" if j < 9 else "Tier_3_Bronze")
+                det_tier = "Tier_1_Gold" if j < n_g else ("Tier_2_Silver" if j < (n_g + 3) else "Tier_3_Bronze")
                 cs = float(28.0 + 0.8 * j)
                 log_cs = float(np.log(cs))
                 pc1 = float(c1 + 0.25 * (log_cs - 3.4) + rng.normal(0.0, 0.25))
@@ -176,19 +176,22 @@ class TestStep04BronzeAndManovaAudit(unittest.TestCase):
             allom1 = pd.read_csv(rep_base / "allometry.csv")
             batch1 = pd.read_csv(rep_base / "batch_audit.csv")
 
-            # 1. Verify strict Gold-only active baseline (N_Gold = 6 >= 5 -> Silver & Bronze passive) + sympatric BF cols
+            # 1. Verify pure-Gold lock at N_Gold >= 15 (anonyma, dubia -> Silver passive) while Gold-sparse N_Gold = 6 < 15
+            #    (paupercula) retains ellipsoid-screened Silver under Stratified Pool Cap (<= 40%) and all Bronze stays passive.
             bronze_rows = flags1[flags1["determiner_tier"] == "Tier_3_Bronze"]
-            silver_all_rows = flags1[flags1["determiner_tier"] == "Tier_2_Silver"]
+            rich_silver = flags1[(flags1["determiner_tier"] == "Tier_2_Silver") & (flags1["species_standardized"].isin(["Packera anonyma", "Packera dubia"]))]
+            sparse_pau = flags1[(flags1["species_standardized"] == "Packera paupercula") & (flags1["authority_weight"] > 0.0)]
+            sparse_silver = sparse_pau[sparse_pau["determiner_tier"] == "Tier_2_Silver"]
             active_rows = flags1[flags1["authority_weight"] > 0.0]
             gold_rows = active_rows[active_rows["determiner_tier"] == "Tier_1_Gold"]
-            silver_rows = active_rows[active_rows["determiner_tier"] == "Tier_2_Silver"]
             self.assertTrue((bronze_rows["authority_weight"] == 0.0).all())
             self.assertTrue((bronze_rows["is_passive"] == True).all())
-            self.assertTrue((silver_all_rows["authority_weight"] == 0.0).all())
-            self.assertTrue((silver_all_rows["is_passive"] == True).all())
-            self.assertEqual(len(silver_rows), 0)
+            self.assertTrue((rich_silver["authority_weight"] == 0.0).all())
+            self.assertTrue((rich_silver["is_passive"] == True).all())
+            self.assertGreaterEqual(len(sparse_silver), 1, "Gold-sparse taxon (N_Gold=6 < 15) must retain clean Silver anchors.")
+            self.assertLessEqual(float(sparse_silver["authority_weight"].sum() / sparse_pau["authority_weight"].sum()), 0.405)
             self.assertAlmostEqual(float(active_rows["authority_weight"].mean()), 1.0, places=4)
-            self.assertAlmostEqual(float(gold_rows["authority_weight"].mean()), 1.0, places=4)
+            self.assertGreater(float(gold_rows["authority_weight"].mean()), float(sparse_silver["authority_weight"].mean()))
             for req_bf_col in ("cda_given_taxon_prob", "cda_sympatric_best_taxon", "cda_sympatric_posterior_prob", "cda_sympatric_bf_vs_given", "target_congener_gold_d2"):
                 self.assertIn(req_bf_col, flags1.columns)
 

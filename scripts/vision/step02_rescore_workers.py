@@ -126,9 +126,6 @@ def _eval_row_with_sheet(row: Dict[str, Any], data_dir: Path, seg_partial: bool,
     used_frac_v, b_rough_v = None, None
 
     if mask_u8 is not None:
-        hm, wm = mask_u8.shape[:2]
-        if any(int(np.count_nonzero(b)) > max(6, int(round(0.06 * max(hm, wm)))) for b in (mask_u8[0, :], mask_u8[-1, :], mask_u8[:, 0], mask_u8[:, -1])):
-            clipped_val = True
         evf_val, packera_traits, shape_m = float(measure_void(mask_u8, hole_mask=None)), extract_traits(mask_u8, oriented_points=None), compute_shape(mask_u8)
         if shape_m["area_px"] > 0.0:
             sol_val, circ_val = round(float(shape_m["solidity"]), 4), round(float(shape_m["circularity"]), 4)
@@ -139,22 +136,6 @@ def _eval_row_with_sheet(row: Dict[str, Any], data_dir: Path, seg_partial: bool,
             cb = cv2.imread(str(c_f), cv2.IMREAD_COLOR)
             if cb is not None and cb.size > 0:
                 rgb_patch = cv2.cvtColor(cb if cb.shape[:2] == (fh, fw) else cv2.resize(cb, (fw, fh), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB)
-        elif sheet_bgr is not None and all(pd.notna(row.get(k)) for k in ("bbox_x1", "bbox_y1", "bbox_x2", "bbox_y2")):
-            sh_h, sh_w = sheet_bgr.shape[:2]
-            ws_s = min(1.0, 3200.0 / max(sh_h, sh_w, 1))
-            bl_est = bl_px if (np.isfinite(bl_px) and bl_px > 1.0) else (fh / max(ws_s, 1e-3))
-            s_m = ws_s if abs((fh / max(bl_est, 1.0)) - ws_s) < abs((fh / max(bl_est, 1.0)) - 1.0) else 1.0
-            cx, cy = 0.5 * (float(row["bbox_x1"]) + float(row["bbox_x2"])), 0.5 * (float(row["bbox_y1"]) + float(row["bbox_y2"]))
-            rad = int(np.ceil(0.65 * np.hypot(max(float(row["bbox_x2"]) - float(row["bbox_x1"]), fw / max(s_m, 1e-3)), max(float(row["bbox_y2"]) - float(row["bbox_y1"]), fh / max(s_m, 1e-3))))) + 16
-            wx1, wy1 = max(0, int(round(cx)) - rad), max(0, int(round(cy)) - rad)
-            win = sheet_bgr[wy1 : min(sh_h, int(round(cy)) + rad), wx1 : min(sh_w, int(round(cx)) + rad)]
-            if win.size > 0:
-                is_up, ma_v = (True if pd.isna(row.get("mask_is_upright")) else bool(_ival("mask_is_upright", 1))), _fval("midrib_angle_deg", -90.0)
-                ang_cw = ((-(ma_v + 90.0)) % 360.0) if (is_up and np.isfinite(ma_v)) else 0.0
-                M = cv2.getRotationMatrix2D((cx - wx1, cy - wy1), -ang_cw, s_m)
-                M[0, 2] += (fw * 0.5) - (cx - wx1)
-                M[1, 2] += (fh * 0.5) - (cy - wy1)
-                rgb_patch = cv2.cvtColor(cv2.warpAffine(win, M, (fw, fh), flags=cv2.INTER_LINEAR, borderValue=(0, 0, 0)), cv2.COLOR_BGR2RGB)
         core_fg = cv2.erode(fg_m, np.ones((3, 3), dtype=np.uint8), iterations=1) if rgb_patch is not None else fg_m
         eval_m = (((core_fg if np.count_nonzero(core_fg) >= 200 else fg_m) > 0) & (rgb_patch.max(axis=2) > 0)).astype(np.uint8) * 255 if rgb_patch is not None else fg_m
         used_frac_v = float(measure_lm3_white_peak_and_roughness(eval_m, rgb_patch)["used_frac"]) if rgb_patch is not None else None
@@ -173,7 +154,7 @@ def _eval_row_with_sheet(row: Dict[str, Any], data_dir: Path, seg_partial: bool,
         "hole_area_frac": round(float(haf_val), 4), "is_crop_clipped": 1 if clipped_val else 0,
         "detector_class_id": dcid_val, "bilateral_lobe_symmetry": 1 if qc_res["bilateral_lobe_symmetry"] else 0,
         "efa_qc_pass": 1 if qc_res["efa_qc_pass"] else 0, "qc_flag_reason": str(qc_res["qc_flag_reason"]),
-        "min_rms": float(qc_res["min_margin_rms_norm"]),
+        "min_rms": float(qc_res["min_margin_rms_norm"]), "eval_used_frac": used_frac_v is not None,
         "basal_cordate_index": packera_traits.get("basal_cordate_index", float("nan")),
         "margin_serration_index": packera_traits.get("margin_serration_index", float("nan")),
         "margin_tooth_acuteness": packera_traits.get("margin_tooth_acuteness", float("nan")),
@@ -184,19 +165,14 @@ def _eval_row_with_sheet(row: Dict[str, Any], data_dir: Path, seg_partial: bool,
 def _eval_single_leaf_qc_worker(task: Tuple[Dict[str, Any], str, bool]) -> Dict[str, Any]:
     """Read-only evaluation of enclosed voids, Packera margin/base traits, solidity/circ, and EFA QC gates."""
     row, data_dir_str, seg_partial = task
-    d_dir, res_img = Path(data_dir_str), _resolve_hook("_resolve_voucher_image_file", _resolve_voucher_image_file)
-    img_f = res_img(row.get("image_path"), str(row.get("catalogNumber") or ""), d_dir) if all(pd.notna(row.get(k)) for k in ("bbox_x1", "bbox_y1", "bbox_x2", "bbox_y2")) else None
-    return _eval_row_with_sheet(row, d_dir, seg_partial, cv2.imread(str(img_f), cv2.IMREAD_COLOR) if img_f is not None else None)
+    return _eval_row_with_sheet(row, Path(data_dir_str), seg_partial, None)
 
 
 def _eval_sheet_qc_batch_worker(task: Tuple[str, list, str, bool]) -> list:
-    """Sheet-grouped CPU QC worker decoding each `.webp` voucher image once across all leaves on that sheet."""
-    cat_s, indexed_rows, data_dir_str, seg_partial = task
+    """Sheet-grouped CPU QC worker evaluating all leaves on a sheet without decoding raw voucher scans."""
+    _cat_s, indexed_rows, data_dir_str, seg_partial = task
     d_dir = Path(data_dir_str)
-    need_img = any(all(pd.notna(r.get(k)) for k in ("bbox_x1", "bbox_y1", "bbox_x2", "bbox_y2")) for _, r in indexed_rows)
-    img_f = _resolve_hook("_resolve_voucher_image_file", _resolve_voucher_image_file)(indexed_rows[0][1].get("image_path"), cat_s, d_dir) if (indexed_rows and need_img) else None
-    s_bgr = cv2.imread(str(img_f), cv2.IMREAD_COLOR) if img_f is not None else None
-    return [(pos_i, _eval_row_with_sheet(r_i, d_dir, seg_partial, s_bgr)) for pos_i, r_i in indexed_rows]
+    return [(pos_i, _eval_row_with_sheet(r_i, d_dir, seg_partial, None)) for pos_i, r_i in indexed_rows]
 
 
 def _init_qc_worker() -> None:
@@ -258,8 +234,10 @@ def run_ruler_calibration_backfill(el_df: pd.DataFrame, eff_data_dir: Path, n_wo
 
 
 def run_leaf_qc_evaluation(el_df: pd.DataFrame, eff_data_dir: Path, seg_partial: bool, n_workers: int) -> None:
-    """Evaluate read-only leaf QC gates and Packera traits across `el_df` in parallel, preserving archival tag evictions."""
-    prev_archival = el_df["qc_flag_reason"].fillna("").astype(str).str.contains("NON_PLANT_ARCHIVAL_ARTIFACT", regex=False).to_numpy() if "qc_flag_reason" in el_df.columns else np.zeros(len(el_df), dtype=bool)
+    """Evaluate read-only leaf QC gates and Packera traits across `el_df` in parallel, preserving archival and live paper-bleed flags."""
+    prev_qfr = el_df["qc_flag_reason"].fillna("").astype(str) if "qc_flag_reason" in el_df.columns else pd.Series("", index=el_df.index)
+    prev_archival = prev_qfr.str.contains("NON_PLANT_ARCHIVAL_ARTIFACT", regex=False).to_numpy()
+    prev_paper = prev_qfr.str.contains("PAPER_OR_TAPE_MASK_BLEED", regex=False).to_numpy()
     qc_worker, proc_pool = _resolve_hook("_eval_single_leaf_qc_worker", _eval_single_leaf_qc_worker), _resolve_hook("ProcessPoolExecutor", ProcessPoolExecutor)
     pool_kw: Dict[str, Any] = {"max_workers": n_workers, **({"initializer": _init_qc_worker} if proc_pool is ProcessPoolExecutor else {})}
     recs_all = el_df[[c for c in _QC_INPUT_COLS if c in el_df.columns]].to_dict(orient="records")
@@ -280,12 +258,15 @@ def run_leaf_qc_evaluation(el_df: pd.DataFrame, eff_data_dir: Path, seg_partial:
     for col in _QC_RESULT_COLS:
         el_df[col] = [r[col] for r in qc_results]
     el_df["_min_rms"] = [r["min_rms"] for r in qc_results]
-    if bool(prev_archival.any()):
-        for idx_a in el_df.index[prev_archival]:
-            toks = [t for t in str(el_df.at[idx_a, "qc_flag_reason"]).split(";") if t and t != "PASS"]
-            if "NON_PLANT_ARCHIVAL_ARTIFACT" not in toks:
-                toks.insert(0, "NON_PLANT_ARCHIVAL_ARTIFACT")
-            el_df.at[idx_a, "efa_qc_pass"], el_df.at[idx_a, "qc_flag_reason"] = 0, ";".join(toks)
+    eval_uf_arr = np.array([bool(r.get("eval_used_frac", False)) for r in qc_results], dtype=bool)
+    keep_paper = prev_paper & (~eval_uf_arr)
+    for flag_tok, mask_arr in (("NON_PLANT_ARCHIVAL_ARTIFACT", prev_archival), ("PAPER_OR_TAPE_MASK_BLEED", keep_paper)):
+        if bool(mask_arr.any()):
+            for idx_a in el_df.index[mask_arr]:
+                toks = [t for t in str(el_df.at[idx_a, "qc_flag_reason"]).split(";") if t and t != "PASS"]
+                if flag_tok not in toks:
+                    toks.insert(0, flag_tok)
+                el_df.at[idx_a, "efa_qc_pass"], el_df.at[idx_a, "qc_flag_reason"] = 0, ";".join(toks)
     flag_nested_sublobe_duplicates_in_df(el_df)
 
 

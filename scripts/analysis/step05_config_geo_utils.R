@@ -286,7 +286,7 @@ summarize_weighted_circular_phenology <- function(target_flowering, active_tx, c
   out_df <- do.call(rbind, rows); rownames(out_df) <- NULL; out_df
 }
 
-.s05_gold_priority_tier_mask <- function(det_t, grp_vec, is_tc, is_prom, elig_base = NULL, min_gold = 5L) {
+.s05_gold_priority_tier_mask <- function(det_t, grp_vec, is_tc, is_prom, elig_base = NULL, min_gold = 15L) {
   n <- length(det_t); if (n == 0L) return(logical(0))
   eb <- if (is.null(elig_base) || length(elig_base) != n) rep(TRUE, n) else (!is.na(elig_base) & as.logical(elig_base))
   g_m <- grepl("Tier_0|Tier_1|Gold", det_t, ignore.case = TRUE) | (!is.na(is_tc) & as.logical(is_tc))
