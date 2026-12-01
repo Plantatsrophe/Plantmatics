@@ -137,7 +137,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/vision/step02_capitulum_biomarkers_early.py", 410), ("scripts/vision/step02_capitulum_biomarkers_late.py", 310),
     ("scripts/vision/step02_lm3_compat_geometry.py", 400), ("scripts/vision/step02_lm3_compat_ect_metrics.py", 350),
     ("scripts/vision/step02_ruler_calibration_io.py", 400),
-    ("scripts/vision/step02_leaf_traits_utils.py", 470), ("scripts/vision/step02_photometry_corymb_utils.py", 360),
+    ("scripts/vision/step02_leaf_traits_utils.py", 470), ("scripts/vision/step02_nested_sublobe_guard.py", 200), ("scripts/vision/step02_photometry_corymb_utils.py", 360),
     ("scripts/vision/trait_audit_gates_stats.py", 380), ("scripts/vision/trait_audit_gate3_gpu.py", 300),
     ("scripts/vision/trait_audit_visual_plates.py", 380), ("scripts/vision/audit_morphological_traits.py", 300),
     ("scripts/vision/leaf_geometry_utils.py", 480), ("scripts/tests/_lm3_native_test_helpers.py", 260),

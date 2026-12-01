@@ -97,7 +97,7 @@ def _draw_dissected_panel(prop: Dict[str, Any], srec: Dict[str, Any], img_bgr: n
     p2 = (int(round(bx2 - cx1)), int(round(by2 - cy1)))
     cv2.rectangle(vis, p1, p2, (40, 240, 30), 3, cv2.LINE_AA)
 
-    hdr_h = 48
+    hdr_h = 74
     vh, vw = vis.shape[:2]
     sc = min(panel_sz / max(vw, 1), (panel_sz - hdr_h) / max(vh, 1))
     rsz = cv2.resize(vis, (max(1, int(round(vw * sc))), max(1, int(round(vh * sc)))), interpolation=cv2.INTER_AREA if sc < 1.0 else cv2.INTER_LINEAR)
@@ -106,18 +106,22 @@ def _draw_dissected_panel(prop: Dict[str, Any], srec: Dict[str, Any], img_bgr: n
     y0, x0 = hdr_h + ((panel_sz - hdr_h) - rsz.shape[0]) // 2, (panel_sz - rsz.shape[1]) // 2
     panel[y0 : y0 + rsz.shape[0], x0 : x0 + rsz.shape[1]] = rsz
 
+    # Bold high-contrast sample number badge on top-left of header
+    cv2.rectangle(panel, (0, 0), (138, hdr_h), (15, 18, 24), -1)
+    cv2.putText(panel, f"#{prop['sample_id']:03d}", (10, 50), cv2.FONT_HERSHEY_DUPLEX, 1.35, (0, 255, 255), 3, cv2.LINE_AA)
+
     sp_s = str(prop["species"]).replace("Packera ", "P. ")
     meta = prop.get("meta", {})
     if kind == "lobe_expand":
-        extra = f"+{int(round(100 * meta.get('area_gain_frac', 0)))}% sol:{meta.get('orig_sol', 0):.2f}->{meta.get('new_sol', 0):.2f} pth={meta.get('peri_to_hull', 0):.1f}"
+        extra = f"+{int(round(100 * meta.get('area_gain_frac', 0)))}% sol:{meta.get('orig_sol', 0):.2f}->{meta.get('new_sol', 0):.2f}"
     elif kind == "lobe_drop":
         extra = f"dropLW={meta.get('n_dropped_lw', 0)} dropLP={meta.get('n_dropped_lp', 0)} sol={meta.get('solidity', 0):.2f}"
     else:
         extra = f"sol={meta.get('solidity', 0):.2f} pth={meta.get('peri_to_hull', 0):.1f} abs={meta.get('n_absorbed', 0)}"
-    l1 = f"#{prop['sample_id']:03d} | {_HDR_TAGS[kind]} | {sp_s} [{prop['split']}]"
+    l1 = f"{_HDR_TAGS[kind]} | {sp_s} [{prop['split']}]"
     l2 = f"{prop['catalogNumber']} | {extra}"
-    cv2.putText(panel, l1[:54], (8, 19), cv2.FONT_HERSHEY_SIMPLEX, 0.46, (255, 255, 255), 1, cv2.LINE_AA)
-    cv2.putText(panel, l2[:56], (8, 39), cv2.FONT_HERSHEY_SIMPLEX, 0.41, (225, 240, 255), 1, cv2.LINE_AA)
+    cv2.putText(panel, l1[:34], (148, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.66, (255, 255, 255), 2, cv2.LINE_AA)
+    cv2.putText(panel, l2[:42], (148, 60), cv2.FONT_HERSHEY_SIMPLEX, 0.54, (230, 242, 255), 1, cv2.LINE_AA)
     cv2.rectangle(panel, (0, 0), (panel_sz - 1, panel_sz - 1), (40, 40, 40), 2)
     return panel
 

@@ -129,6 +129,32 @@ class TestPackeraLM3AnnotationPipeline(unittest.TestCase):
             for k_i in range(23, 29):
                 self.assertEqual(pose_toks[5 + k_i * 3 + 2], "0")
 
+    def test_dissected_and_unified_r35_edit_application(self) -> None:
+        """Dissected expand/drop/promote and lw_to_partial demotions must compose without dropping expanded targets."""
+        from scripts.annotation_and_training.build_packera_r35_unified_dataset import apply_unified_r35_edits
+
+        base_dets = [
+            {"detection_id": 1, "cid": 0, "cls_name": "Leaf_WHOLE", "box": [10.0, 10.0, 50.0, 50.0]},
+            {"detection_id": 2, "cid": 0, "cls_name": "Leaf_WHOLE", "box": [20.0, 60.0, 48.0, 90.0]},
+            {"detection_id": 3, "cid": 1, "cls_name": "Leaf_PARTIAL", "box": [100.0, 100.0, 140.0, 150.0]},
+            {"detection_id": 4, "cid": 0, "cls_name": "Leaf_WHOLE", "box": [200.0, 200.0, 250.0, 250.0]},
+            {"detection_id": 5, "cid": 7, "cls_name": "Roots", "box": [10.0, 300.0, 90.0, 380.0]},
+        ]
+        dissected_props = [
+            {"kind": "lobe_expand", "detection_id": 1, "box": [8.0, 8.0, 60.0, 95.0], "absorbed_dids": [2]},
+            {"kind": "frond_promote", "detection_id": 3, "box": [95.0, 95.0, 180.0, 190.0], "absorbed_dids": [3]},
+        ]
+        partial_props = [
+            {"kind": "part_lobe", "detection_id": 4, "box": [200.0, 200.0, 250.0, 250.0]},
+        ]
+        out = apply_unified_r35_edits(base_dets, dissected_props, partial_props)
+        cids = sorted(t[0] for t in out)
+        # Expected: det 1 expanded (cid 0), det 2 absorbed, det 3 promoted (cid 0), det 4 flipped (cid 1), det 5 Roots (cid 7)
+        self.assertEqual(cids, [0, 0, 1, 7])
+        self.assertIn((0, 8.0, 8.0, 60.0, 95.0), out)
+        self.assertIn((0, 95.0, 95.0, 180.0, 190.0), out)
+        self.assertIn((1, 200.0, 200.0, 250.0, 250.0), out)
+
 
 if __name__ == "__main__":
     unittest.main()

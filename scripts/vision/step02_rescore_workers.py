@@ -23,6 +23,7 @@ from scripts.vision.lm3_data_loader import _CALIBRATED_SCALE_SOURCES, load_ruler
 from scripts.vision.step02_leaf_traits_utils import (
     evaluate_leaf_damage_and_fold_qc, extract_packera_leaf_margin_and_base_traits, measure_enclosed_interlobe_void_frac,
 )
+from scripts.vision.step02_nested_sublobe_guard import flag_nested_sublobe_duplicates_in_df
 
 logger = logging.getLogger("RescoreStep02")
 _FACADE_MOD = "scripts.vision.rescore_step02_qc_and_zones"
@@ -285,6 +286,7 @@ def run_leaf_qc_evaluation(el_df: pd.DataFrame, eff_data_dir: Path, seg_partial:
             if "NON_PLANT_ARCHIVAL_ARTIFACT" not in toks:
                 toks.insert(0, "NON_PLANT_ARCHIVAL_ARTIFACT")
             el_df.at[idx_a, "efa_qc_pass"], el_df.at[idx_a, "qc_flag_reason"] = 0, ";".join(toks)
+    flag_nested_sublobe_duplicates_in_df(el_df)
 
 
 _ORIG_GLOBALS.update(globals())

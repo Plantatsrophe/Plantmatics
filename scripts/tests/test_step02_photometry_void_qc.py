@@ -268,6 +268,52 @@ class TestStep02PhotometryAndVoidQc(unittest.TestCase):
         self.assertFalse(_is_exemplar_eligible(row_fail, Path("."), set(), set(), set()))
         self.assertTrue(_is_exemplar_eligible(row_pass, Path("."), set(), set(), set()))
 
+    def test_nested_sublobe_duplicate_guard_sheet_and_df(self) -> None:
+        import pandas as pd
+        from scripts.vision.step02_nested_sublobe_guard import (
+            flag_nested_sublobe_duplicates_in_df,
+            flag_nested_sublobe_duplicates_on_sheet,
+        )
+
+        # Outer dissected pinnatifid leaf (solidity=0.52) covering an inner terminal-lobe detection
+        outer_mask = np.zeros((200, 120), dtype=np.uint8)
+        outer_mask[10:70, 30:90] = 255
+        outer_mask[90:190, 40:80] = 255
+        inner_mask = np.zeros((64, 64), dtype=np.uint8)
+        inner_mask[2:62, 2:62] = 255
+        sep_mask = np.zeros((64, 64), dtype=np.uint8)
+        sep_mask[4:60, 4:60] = 255
+
+        outer = DetectedInstance(catalog_number="GLAB1", leaf_id=1, bbox=(100, 100, 300, 220), mask=outer_mask, score=0.9, class_id=0, solidity=0.52, mask_origin=(100, 100))
+        inner = DetectedInstance(catalog_number="GLAB1", leaf_id=2, bbox=(108, 128, 172, 192), mask=inner_mask, score=0.85, class_id=0, solidity=0.88, mask_origin=(128, 108))
+        # Separate small leaf sitting inside outer bbox gap where outer mask is zero -> must NOT be flagged
+        sep = DetectedInstance(catalog_number="GLAB1", leaf_id=3, bbox=(220, 100, 284, 136), mask=sep_mask, score=0.88, class_id=0, solidity=0.86, mask_origin=(100, 220))
+        for inst in (outer, inner, sep):
+            inst.efa_qc_pass = True  # type: ignore[attr-defined]
+            inst.qc_flag_reason = "PASS"  # type: ignore[attr-defined]
+            inst._is_archival_tag = False  # type: ignore[attr-defined]
+
+        flagged = flag_nested_sublobe_duplicates_on_sheet([
+            {"inst": outer, "area_px_native": 7600.0},
+            {"inst": inner, "area_px_native": 3600.0},
+            {"inst": sep, "area_px_native": 3100.0},
+        ])
+        self.assertEqual(flagged, {2})
+        self.assertFalse(inner.efa_qc_pass)  # type: ignore[attr-defined]
+        self.assertIn("NESTED_SUBLOBE_DUPLICATE", inner.qc_flag_reason)  # type: ignore[attr-defined]
+        self.assertTrue(outer.efa_qc_pass and sep.efa_qc_pass)  # type: ignore[attr-defined]
+
+        # Offline DataFrame rescorer guard
+        df = pd.DataFrame([
+            {"catalogNumber": "GLAB1", "leaf_id": 1, "bbox_x1": 100, "bbox_y1": 100, "bbox_x2": 220, "bbox_y2": 300, "area_px": 9500.0, "solidity": 0.52, "detector_class_id": 0, "efa_qc_pass": 1, "qc_flag_reason": "PASS"},
+            {"catalogNumber": "GLAB1", "leaf_id": 2, "bbox_x1": 125, "bbox_y1": 108, "bbox_x2": 195, "bbox_y2": 175, "area_px": 3600.0, "solidity": 0.88, "detector_class_id": 0, "efa_qc_pass": 1, "qc_flag_reason": "PASS"},
+            {"catalogNumber": "GLAB1", "leaf_id": 3, "bbox_x1": 350, "bbox_y1": 100, "bbox_x2": 430, "bbox_y2": 180, "area_px": 4500.0, "solidity": 0.86, "detector_class_id": 0, "efa_qc_pass": 1, "qc_flag_reason": "PASS"},
+        ])
+        n_f = flag_nested_sublobe_duplicates_in_df(df)
+        self.assertEqual(n_f, 1)
+        self.assertEqual(list(df["efa_qc_pass"]), [1, 0, 1])
+        self.assertIn("NESTED_SUBLOBE_DUPLICATE", df.at[1, "qc_flag_reason"])
+
 
 if __name__ == "__main__":
     unittest.main()

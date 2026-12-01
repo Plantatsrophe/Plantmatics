@@ -44,6 +44,7 @@ from scripts.vision.step02_leaf_traits_utils import (
     extract_packera_leaf_margin_and_base_traits,
     measure_enclosed_interlobe_void_frac,
 )
+from scripts.vision.step02_nested_sublobe_guard import flag_nested_sublobe_duplicates_on_sheet
 from scripts.vision.step02_photometry_corymb_utils import (
     compute_calibrated_blade_photometry,
     estimate_sheet_paper_cie_l_ref,
@@ -235,6 +236,10 @@ def assemble_packera_voucher_readout(pipe: Any, sheet_parcel: Dict[str, Any]) ->
                 "has_petiole_mask": bool(getattr(inst, "has_native_petiole_mask", False) or inst.petiole_mask is not None),
                 "efa_qc_pass": bool(inst.efa_qc_pass),
             })
+
+    nested_sub_ids = flag_nested_sublobe_duplicates_on_sheet(parceled_leaves)
+    if nested_sub_ids:
+        pose_inputs = [p for p in pose_inputs if int(p["leaf_id"]) not in nested_sub_ids]
 
     crowns_by_pid = estimate_rosette_crown_point(
         pose_inputs, root_boxes=list(sheet_parcel["root_detections"]), rosette_centroids=rosette_centroids, return_by_plant=True

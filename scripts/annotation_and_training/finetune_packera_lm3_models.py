@@ -109,14 +109,21 @@ def train_and_export_stage(
     device: str,
     workers: int,
     dry_run: bool,
+    freeze_override: int | None = None,
+    lr0_override: float | None = None,
+    cls_override: float | None = None,
+    run_name: str | None = None,
 ) -> Tuple[Path, Path]:
     """Fine-tune one YOLO26x stage with conservative transfer learning and export to ONNX."""
     spec = LM3_PT_SPECS[stage]
+    freeze_val = int(spec["freeze"]) if freeze_override is None else int(freeze_override)
+    lr0_val = float(spec["lr0"]) if lr0_override is None else float(lr0_override)
+    exp_name = run_name or f"packera_ft_{stage}"
     data_yaml = (dataset_root / spec["dataset_sub"]).resolve()
     if not data_yaml.is_file():
         raise FileNotFoundError(f"Missing dataset YAML for {stage}: {data_yaml}")
     if dry_run:
-        print(f"[DryRun] stage={stage} data={data_yaml} imgsz={spec['imgsz']} epochs={epochs} lr0={spec['lr0']} freeze={spec['freeze']}")
+        print(f"[DryRun] stage={stage} data={data_yaml} imgsz={spec['imgsz']} epochs={epochs} lr0={lr0_val} freeze={freeze_val} name={exp_name}")
         return export_root / stage / "best.pt", export_root / stage / "model.onnx"
 
     from ultralytics import YOLO
@@ -141,19 +148,21 @@ def train_and_export_stage(
         "batch": int(spec["batch"]),
         "device": device,
         "workers": int(workers),
-        "lr0": float(spec["lr0"]),
+        "lr0": lr0_val,
         "lrf": 0.05,
         "optimizer": "AdamW",
         "warmup_epochs": 2.0,
-        "warmup_bias_lr": min(0.0005, 2.0 * float(spec["lr0"])),
+        "warmup_bias_lr": min(0.0005, 2.0 * lr0_val),
         "cos_lr": True,
         "patience": int(spec.get("patience", 22)),
-        "freeze": int(spec["freeze"]),
+        "freeze": freeze_val,
         "project": str(runs_root.resolve()),
-        "name": f"packera_ft_{stage}",
+        "name": exp_name,
         "exist_ok": True,
         **spec["extra"],
     }
+    if cls_override is not None:
+        train_kwargs["cls"] = float(cls_override)
     print(f"[Train] Launching {stage} fine-tuning: {train_kwargs}")
     res = model.train(**train_kwargs)
     best_pt = Path(res.save_dir) / "weights" / "best.pt"
@@ -194,6 +203,10 @@ def main() -> None:
     parser.add_argument("--device", type=str, default="0")
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--export-root", type=Path, default=None)
+    parser.add_argument("--freeze", type=int, default=None, help="Optional override for YOLO freeze layer index")
+    parser.add_argument("--lr0", type=float, default=None, help="Optional override for initial learning rate")
+    parser.add_argument("--cls-gain", type=float, default=None, help="Optional override for YOLO cls loss gain")
+    parser.add_argument("--run-name", type=str, default=None, help="Optional override for training run name")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -207,6 +220,7 @@ def main() -> None:
         train_and_export_stage(
             st, ds_root, base_cache, runs_root, export_root,
             epochs=args.epochs, device=args.device, workers=args.workers, dry_run=args.dry_run,
+            freeze_override=args.freeze, lr0_override=args.lr0, cls_override=args.cls_gain, run_name=args.run_name,
         )
 
 
