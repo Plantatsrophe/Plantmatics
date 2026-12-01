@@ -16,6 +16,7 @@ EXCLUDED_DIRS = {
     ".venv_LM3",
     "LeafMachine3",
     "__pycache__",
+    "annotation_and_training",
 }
 
 FORBIDDEN_LEGACY_LM2_TOKENS: Tuple[str, ...] = (

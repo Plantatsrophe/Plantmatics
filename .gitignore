@@ -17,9 +17,12 @@ models/*.bin
 *.pth
 *.pt
 
-# TensorBoard and Training telemetry
+# TensorBoard, local LM3 training scripts, and training telemetry (kept locally, excluded from GitHub)
 data/annotations/pcd_training_output/
 data/annotations/packera_*/
+scripts/annotation_and_training/
+scripts/annotation_and_training/**
+scripts/tests/test_packera_lm3_annotation_pipeline.py
 *.tfevents.*
 lightning_logs/
 wandb/
