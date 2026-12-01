@@ -268,12 +268,7 @@ def extract_packera_leaf_margin_and_base_traits(
         if best_r is not None:
             terminal_lobe_area_frac = round(float(np.clip(float(np.count_nonzero(sub[: best_r + 1, :])) / float(fg_area), 0.0, 1.0)), 4)
 
-    return {
-        "basal_cordate_index": basal_cordate_index,
-        "margin_serration_index": margin_serration_index,
-        "margin_tooth_acuteness": margin_tooth_acuteness,
-        "terminal_lobe_area_frac": terminal_lobe_area_frac,
-    }
+    return {"basal_cordate_index": basal_cordate_index, "margin_serration_index": margin_serration_index, "margin_tooth_acuteness": margin_tooth_acuteness, "terminal_lobe_area_frac": terminal_lobe_area_frac}
 
 
 def _count_half_width_lobes(half_widths: np.ndarray, max_hw: float) -> int:
@@ -309,9 +304,8 @@ def evaluate_leaf_damage_and_fold_qc(
 ) -> Dict[str, Any]:
     """Evaluate read-only morphological and anatomical EFA QC gates on an upright lamina mask."""
     reasons: List[str] = []
-    bilateral_lobe_sym = False
-    min_margin_rms_norm = np.nan
-    crease_rms_ratio = 1.0
+    bilateral_lobe_sym, has_stalk_bleed, lyrate_bal = False, False, False
+    min_margin_rms_norm, crease_rms_ratio = np.nan, 1.0
 
     if int(detector_class_id) == 1 and not bool(segment_partial_leaves):
         reasons.append("LEAF_PARTIAL_FRAGMENT")
@@ -359,13 +353,22 @@ def evaluate_leaf_damage_and_fold_qc(
                     crease_rms_ratio = max_rms / max(min_margin_rms_norm, 1e-4)
                     if blade_l >= 28.0 and min_margin_rms_norm < 0.016 and max_rms >= 0.045 and crease_rms_ratio >= 3.2:
                         reasons.append("LONGITUDINAL_MARGIN_CREASE")
+                    row_w = np.count_nonzero(fg[y_min : y_max + 1, x_min : x_max + 1], axis=1)
+                    max_rw = float(row_w.max()) if row_w.size else 1.0
+                    nz_wide = np.flatnonzero(row_w > (0.16 * max_rw))
+                    stalk_len = max(int(nz_wide[0]), int(len(row_w) - 1 - int(nz_wide[-1]))) if nz_wide.size else len(row_w)
+                    has_stalk_bleed = (float(solidity) < 0.72) and (blade_l >= 40.0) and ((stalk_len / blade_l) >= 0.32)
+                    is_thin_twig = (float(solidity) < 0.55) and ((blade_l / max(blade_w, 1.0)) > 8.5 or float(np.median(row_w)) < 8.0)
                     hw_l, hw_r = np.maximum(0.0, x_axis - lx_a), np.maximum(0.0, rx_a - x_axis)
                     ml, mr = (float(np.max(hw_l)) if hw_l.size else 0.0), (float(np.max(hw_r)) if hw_r.size else 0.0)
                     bal, nl_p, nr_p = min(ml, mr) / max(ml, mr, 1e-6), _count_half_width_lobes(hw_l, ml), _count_half_width_lobes(hw_r, mr)
-                    if nl_p >= 2 and nr_p >= 2 and min(nl_p, nr_p) >= 0.5 * max(nl_p, nr_p) and bal >= 0.65 and abs(float(si_a)) <= 0.30 and float(bilateral_dice) >= 0.58:
-                        bilateral_lobe_sym = True
-                    elif int(n_lamina_components) > 1 and bal >= 0.60 and abs(float(si_a)) <= 0.30:
-                        bilateral_lobe_sym = True
+                    if not has_stalk_bleed and not is_thin_twig and float(solidity) >= 0.25:
+                        if nl_p >= 2 and nr_p >= 2 and min(nl_p, nr_p) >= 0.35 * max(nl_p, nr_p) and bal >= 0.58 and abs(float(si_a)) <= 0.44 and float(bilateral_dice) >= 0.58:
+                            bilateral_lobe_sym = True
+                        elif int(n_lamina_components) > 1 and bal >= 0.58 and abs(float(si_a)) <= 0.44:
+                            bilateral_lobe_sym = True
+                        if float(solidity) >= 0.35 and bool(lm3_gates_pass) and bal >= 0.65 and float(bilateral_dice) >= 0.72:
+                            lyrate_bal = True
 
             if keypoints_31 and isinstance(keypoints_31, dict):
                 norm_kps = normalize_lm3_keypoints_dict(keypoints_31)
@@ -412,9 +415,9 @@ def evaluate_leaf_damage_and_fold_qc(
         reasons.append("LONGITUDINAL_MARGIN_CREASE")
 
     min_bd = 0.58 if is_dissected else 0.70
-    max_sia = 0.32 if is_dissected else (0.26 if float(solidity) < 0.72 else 0.30)
-    if float(bilateral_dice) < min_bd or abs(float(si_a)) >= max_sia or (not is_dissected and not bool(lm3_gates_pass)):
-        reasons.append("UNILATERAL_ASYMMETRY_OR_TEAR" if (float(solidity) < 0.72 and not bilateral_lobe_sym) else "UNRESOLVED_CLUMP")
+    max_sia = 0.44 if is_dissected else (0.36 if (float(solidity) < 0.72 and lyrate_bal) else (0.26 if float(solidity) < 0.72 else 0.30))
+    if has_stalk_bleed or float(bilateral_dice) < min_bd or abs(float(si_a)) >= max_sia or (not is_dissected and not bool(lm3_gates_pass)):
+        reasons.append("UNILATERAL_ASYMMETRY_OR_TEAR" if (has_stalk_bleed or (float(solidity) < 0.72 and not bilateral_lobe_sym)) else "UNRESOLVED_CLUMP")
     if np.isfinite(enclosed_void_frac) and float(enclosed_void_frac) > 0.020:
         reasons.append("ENCLOSED_INTERLOBE_VOID")
     if int(n_lamina_components) > 1:
@@ -422,13 +425,7 @@ def evaluate_leaf_damage_and_fold_qc(
 
     dedup = list(dict.fromkeys(reasons))
     ok_qc = len(dedup) == 0
-    return {
-        "bilateral_lobe_symmetry": bool(bilateral_lobe_sym),
-        "efa_qc_pass": bool(ok_qc),
-        "qc_flag_reason": "PASS" if ok_qc else ";".join(dedup),
-        "min_margin_rms_norm": round(float(min_margin_rms_norm), 5) if np.isfinite(min_margin_rms_norm) else np.nan,
-        "crease_rms_ratio": round(float(crease_rms_ratio), 3),
-    }
+    return {"bilateral_lobe_symmetry": bool(bilateral_lobe_sym), "efa_qc_pass": bool(ok_qc), "qc_flag_reason": "PASS" if ok_qc else ";".join(dedup), "min_margin_rms_norm": round(float(min_margin_rms_norm), 5) if np.isfinite(min_margin_rms_norm) else np.nan, "crease_rms_ratio": round(float(crease_rms_ratio), 3)}
 
 
 def evaluate_rosette_abaxial_leaf_flags(records: Sequence[MutableMapping[str, Any]]) -> None:
@@ -459,9 +456,4 @@ def evaluate_rosette_abaxial_leaf_flags(records: Sequence[MutableMapping[str, An
                 rec["blade_cie_l_sheet_delta"] = np.nan
 
 
-__all__ = [
-    "measure_enclosed_interlobe_void_frac",
-    "extract_packera_leaf_margin_and_base_traits",
-    "evaluate_leaf_damage_and_fold_qc",
-    "evaluate_rosette_abaxial_leaf_flags",
-]
+__all__ = ["measure_enclosed_interlobe_void_frac", "extract_packera_leaf_margin_and_base_traits", "evaluate_leaf_damage_and_fold_qc", "evaluate_rosette_abaxial_leaf_flags"]

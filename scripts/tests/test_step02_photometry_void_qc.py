@@ -243,17 +243,25 @@ class TestStep02PhotometryAndVoidQc(unittest.TestCase):
         self.assertFalse(qc_sinu["efa_qc_pass"])
         self.assertIn("FOLDED_MIDVEIN_TRACE", qc_sinu["qc_flag_reason"])
 
-        # Intact bilaterally lobed pinnatifid blade survives low LM3 archetype_score & elevated lobe roughness
+        # Intact bilaterally lobed pinnatifid blade survives low LM3 archetype_score, alternating-pinna si_a, & lobe roughness
         pinn_lobe = np.zeros((180, 140), dtype=np.uint8)
         for y_r in range(20, 160):
             frac = (y_r - 20.0) / 140.0
             hw = int(round(7.0 + 36.0 * (0.28 + 0.72 * (np.sin(4.0 * np.pi * frac) ** 2))))
             pinn_lobe[y_r, 70 - hw : 70 + hw] = 255
         qc_pinn_ok = evaluate_leaf_damage_and_fold_qc(
-            pinn_lobe, solidity=0.50, bilateral_dice=0.72, si_a=0.27, lm3_gates_pass=True,
+            pinn_lobe, solidity=0.50, bilateral_dice=0.72, si_a=0.38, lm3_gates_pass=True,
             archetype_score=0.48, lamina_curvature=3.8, boundary_roughness=1.55, used_frac=0.78,
         )
         self.assertTrue(qc_pinn_ok["bilateral_lobe_symmetry"] and qc_pinn_ok["efa_qc_pass"])
+
+        # Long petiole-stalk bleed mask (contiguous razor-thin bottom stalk >= 32% of blade height) must stay rejected
+        stalk_bleed = np.zeros((200, 120), dtype=np.uint8)
+        cv2.circle(stalk_bleed, (60, 48), 32, 255, -1)
+        stalk_bleed[80:190, 58:62] = 255
+        qc_stalk = evaluate_leaf_damage_and_fold_qc(stalk_bleed, solidity=0.42, bilateral_dice=0.86, si_a=0.22, lm3_gates_pass=True)
+        self.assertFalse(qc_stalk["efa_qc_pass"])
+        self.assertIn("UNILATERAL_ASYMMETRY_OR_TEAR", qc_stalk["qc_flag_reason"])
 
         # Rectangular bbox paper-fill artifact (solidity >= 0.985, extent >= 0.90) is rejected
         rect_fill = np.zeros((160, 120), dtype=np.uint8)
