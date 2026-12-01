@@ -45,9 +45,23 @@ references:
     authors:
       - family-names: "Weaver"
         given-names: "William N."
+        affiliation: "University of Michigan"
     year: 2026
     repository-code: "https://github.com/Gene-Weaver/LeafMachine3"
+    url: "https://leafmachine.org"
     license: AGPL-3.0-only
+  - type: article
+    title: "From leaves to labels: Building modular machine learning networks for rapid herbarium specimen analysis with LeafMachine2"
+    authors:
+      - family-names: "Weaver"
+        given-names: "William N."
+      - family-names: "Smith"
+        given-names: "Stephen A."
+    year: 2023
+    journal: "Applications in Plant Sciences"
+    volume: 11
+    issue: 5
+    doi: "10.1002/aps3.11548"
   - type: article
     title: "Topological shape descriptors and ECT in plant phenomics"
     authors:
