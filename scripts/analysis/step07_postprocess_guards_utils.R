@@ -217,6 +217,34 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   for (ic in c("tier0_abstention_flag", "voucher_sporophytic_2n", "voucher_ploidy_level", "is_multi_cytotype_taxon", "cytotype_reproductive_barrier_pass")) {
     df[[ic]] <- if (ic %in% names(df)) suppressWarnings(as.integer(df[[ic]])) else rep(NA_integer_, n)
   }
+  if (exists("adjudicate_spatial_outlier_consensus", mode = "function")) {
+    is_intra_s7 <- isTRUE(opts$intraspecific_mode) || (length(unique(stats::na.omit(as.character(df$species_standardized)))) < 2L)
+    so_adj <- tryCatch(adjudicate_spatial_outlier_consensus(df, is_intra = is_intra_s7), error = function(e) NULL)
+    if (is.data.frame(so_adj) && nrow(so_adj) == n) {
+      df$spatial_outlier_flag <- as.logical(so_adj$spatial_outlier_flag)
+      df$spatial_outlier_method <- as.character(so_adj$spatial_outlier_method)
+      df$spatial_outlier_nn_km <- as.numeric(so_adj$spatial_outlier_nn_km)
+      df$spatial_outlier_verdict <- as.character(so_adj$spatial_outlier_verdict)
+      for (si in which(df$spatial_outlier_flag)) {
+        vd <- df$spatial_outlier_verdict[si]; alt <- as.character(so_adj$spatial_outlier_alt_taxon[si])
+        gsp <- as.character(df$species_standardized[si]); tr_s <- if (!is.na(mv$tier_dv[si])) as.character(mv$tier_dv[si]) else "Tier_3_Bronze"
+        cr <- ifelse(is.na(df$synthesis_rationale[si]), "", as.character(df$synthesis_rationale[si]))
+        if (nzchar(so_adj$spatial_outlier_rationale[si]) && !grepl(vd, cr, fixed = TRUE)) {
+          df$synthesis_rationale[si] <- paste0(cr, so_adj$spatial_outlier_rationale[si])
+        }
+        if (vd == "Misidentification_Reassign" && !is_intra_s7 && !isTRUE(mv$is_type_dv[si]) && !is.na(alt) && nzchar(alt) && alt != gsp && tolower(gsp) != "packera sp. nov.") {
+          df$taxonomic_status_call[si] <- "Misidentification_Severe"; df$taxonomic_treatment_broad[si] <- "Misidentification / Cryptic Species"
+          df$taxonomic_treatment_subtype[si] <- "Misidentification_Reassign"; df$recommended_determination[si] <- alt
+          df$synthesis_triage_priority[si] <- if (tr_s == "Tier_1_Gold") "CRITICAL" else "HIGH"
+          df$synthesis_triage_action[si] <- "Reassign_Extralimital_Misidentification"
+        } else if (vd %in% c("Spatial_Outlier_Review", "Type_Spatial_Anomaly_Check")) {
+          if (df$synthesis_triage_priority[si] %in% c("LOW", "RESOLVED")) {
+            df$synthesis_triage_priority[si] <- if (tr_s == "Tier_1_Gold" || isTRUE(mv$is_type_dv[si])) "HIGH" else "MEDIUM"
+          }
+        }
+      }
+    }
+  }
   if (exists("evaluate_step07_novel_query_vouchers", mode = "function")) {
     df <- evaluate_step07_novel_query_vouchers(df, mv = mv)
   }

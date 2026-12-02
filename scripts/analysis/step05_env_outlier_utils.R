@@ -187,20 +187,29 @@ write_env_outlier_quarantine_audit <- function(df, screen_res, out_csv, final_an
   d2_v <- suppressWarnings(as.numeric(pick_scr("env_mahal_d2", rep(NA_real_, n))))
   mcd_f <- .coerce_bool_flag_vec(pick_scr("env_mcd_outlier_flag", rep(FALSE, n)), n)
   res_f <- .coerce_bool_flag_vec(pick_scr("env_outlier_rescued_azonal", rep(FALSE, n)), n)
-  final_anc <- if (!is.null(final_anchor_mask) && length(final_anchor_mask) == n) .coerce_bool_flag_vec(final_anchor_mask, n) else (!(q_res$is_quarantined | mcd_f) | (is_t & !q_res$is_quarantined))
+  so_r <- if (exists("detect_species_adaptive_spatial_outliers", mode = "function")) tryCatch(detect_species_adaptive_spatial_outliers(df, is_type_vec = is_t), error = function(e) NULL) else NULL
+  so_f <- if (!is.null(so_r) && length(so_r$spatial_outlier_flag) == n) as.logical(so_r$spatial_outlier_flag) else rep(FALSE, n)
+  so_m <- if (!is.null(so_r) && length(so_r$spatial_outlier_method) == n) as.character(so_r$spatial_outlier_method) else rep("", n)
+  so_tchk <- if (!is.null(so_r) && length(so_r$type_spatial_anomaly_check) == n) as.logical(so_r$type_spatial_anomaly_check) else rep(FALSE, n)
+  final_anc <- if (!is.null(final_anchor_mask) && length(final_anchor_mask) == n) .coerce_bool_flag_vec(final_anchor_mask, n) else (!(q_res$is_quarantined | mcd_f | (so_f & !is_t)) | (is_t & !q_res$is_quarantined))
 
   status <- rep("Passive_Excluded", n); status[final_anc] <- "Active_Anchor"
   status[(!final_anc) & mcd_f] <- "Passive_Quarantined_Env_MCD"
+  status[(!final_anc) & so_f & !is_t] <- "Passive_Quarantined_Spatial_Outlier"
   status[(!final_anc) & q_res$is_quarantined] <- "Passive_Quarantined_Coord"
   status[res_f & (final_anc | !q_res$is_quarantined)] <- "Azonal_Rescued"
   status[is_t & !q_res$is_quarantined] <- "Type_Immune"
+  status[so_tchk] <- "Type_Spatial_Anomaly_Check"
   status[is_t & q_res$is_quarantined & !final_anc] <- "Passive_Quarantined_Type_Coord"
 
   sp_v <- if ("species_standardized" %in% names(df)) as.character(df$species_standardized) else rep(NA_character_, n)
+  q_reas <- q_res$reason
+  add_so_r <- so_f & !nzchar(q_reas) & nzchar(so_m)
+  if (any(add_so_r)) q_reas[add_so_r] <- paste0("spatial_outlier:", so_m[add_so_r])
   audit_df <- data.frame(
     catalogNumber = if ("catalogNumber" %in% names(df)) as.character(df$catalogNumber) else as.character(seq_len(n)),
     species_standardized = sp_v, analysis_group = if ("analysis_group" %in% names(df)) as.character(df$analysis_group) else sp_v,
-    is_type_specimen = is_t, is_centroid_or_inst_coord = q_res$is_quarantined, coord_quarantine_reason = q_res$reason,
+    is_type_specimen = is_t, is_centroid_or_inst_coord = q_res$is_quarantined, coord_quarantine_reason = q_reas,
     env_mahal_d2 = d2_v, env_mcd_outlier_flag = mcd_f, env_outlier_rescued_azonal = res_f,
     final_anchor_status = status, stringsAsFactors = FALSE
   )

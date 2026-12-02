@@ -48,6 +48,7 @@ suppressPackageStartupMessages({
 .source_step07_dep("scripts/analysis/step07_cluster_cohesion_utils.R", "step07_cluster_cohesion_utils.R", ".build_step07_cluster_cohesion_context")
 .source_step07_dep("scripts/analysis/step07_decision_stages_utils.R", "step07_decision_stages_utils.R", ".evaluate_step07_specimen_stages")
 .source_step07_dep("scripts/analysis/step07_novel_query_utils.R", "step07_novel_query_utils.R", "evaluate_step07_novel_query_vouchers")
+.source_step07_dep("scripts/analysis/step07_spatial_outlier_utils.R", "step07_spatial_outlier_utils.R", "adjudicate_spatial_outlier_consensus")
 .source_step07_dep("scripts/analysis/step07_postprocess_guards_utils.R", "step07_postprocess_guards_utils.R", ".apply_step07_postprocess_and_guards")
 .source_step07_dep("scripts/analysis/step07_ancova_merge_utils.R", "step07_ancova_merge_utils.R", "build_triage_queue")
 .source_step07_dep("scripts/analysis/step07_reports_html_utils.R", "step07_reports_html_utils.R", "generate_interactive_triage_html") # delegates render_step07_synthesis_plate_png

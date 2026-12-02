@@ -36,6 +36,14 @@ if (!exists("packera_mclapply", mode = "function")) {
     }
   }
 }
+if (!exists("detect_species_adaptive_spatial_outliers", mode = "function")) {
+  for (.so_p in unique(c("scripts/analysis/step07_spatial_outlier_utils.R", file.path(.auth_dir, "..", "analysis", "step07_spatial_outlier_utils.R")))) {
+    if (!is.na(.so_p) && nzchar(.so_p) && file.exists(.so_p)) {
+      source(.so_p, local = .load_env)
+      break
+    }
+  }
+}
 
 for (.auth_mod in c(
   "auth_concept_type_masks.R",

@@ -34,6 +34,10 @@ if (!exists(".to_bool_s05", mode = "function")) .to_bool_s05 <- function(x) if (
   us <- if ("usda_county_status" %in% names(df)) tolower(trimws(as.character(df$usda_county_status))) else rep("", n); us[is.na(us)] <- ""
   ex_c <- if ("exsiccatae_taxonomic_conflict" %in% names(df)) .to_bool_s05(df$exsiccatae_taxonomic_conflict) else rep(FALSE, n)
   raw_m <- (!is_t) & ((us %in% c("out_of_range", "natureserve_exotic_or_waif")) | ex_c)
+  if (exists("detect_species_adaptive_spatial_outliers", mode = "function")) {
+    so_s5 <- tryCatch(detect_species_adaptive_spatial_outliers(df, is_type_vec = is_t), error = function(e) NULL)
+    if (!is.null(so_s5) && length(so_s5$spatial_outlier_anchor_quarantine) == n) raw_m <- raw_m | as.logical(so_s5$spatial_outlier_anchor_quarantine)
+  }
   if (!any(raw_m)) return(raw_m)
   g_v <- if (!is.null(group_vec) && length(group_vec) == n) as.character(group_vec) else if ("species_standardized" %in% names(df)) as.character(df$species_standardized) else rep("ALL", n)
   bm <- if (!is.null(clean_base_mask) && length(clean_base_mask) == n) as.logical(clean_base_mask) else rep(TRUE, n); bm[is.na(bm)] <- FALSE
@@ -70,8 +74,9 @@ resolve_analysis_group <- function(df, intraspecific_mode = FALSE, primary_env_v
     df$analysis_group <- if (n_rows == 0L) character(0) else as.character(df$species_standardized)
     df$ecotype_regime <- df$analysis_group; attr(df, "is_post_selection_ecotype") <- FALSE; return(df)
   }
-  base_taxon <- as.character(stats::na.omit(df$species_standardized))
-  base_taxon <- if (length(base_taxon) > 0L && nzchar(trimws(base_taxon[1L]))) trimws(base_taxon[1L]) else "Intraspecific_Lineage"
+  base_vec <- trimws(as.character(stats::na.omit(df$species_standardized)))
+  base_vec <- base_vec[nzchar(base_vec) & tolower(base_vec) != "packera sp. nov."]
+  base_taxon <- if (length(base_vec) > 0L) names(sort(table(base_vec), decreasing = TRUE))[1L] else "Intraspecific_Lineage"
   allow_k1 <- if (is.null(allow_unimodal_null)) TRUE else isTRUE(allow_unimodal_null)
   ret_k1 <- function(msg = FALSE) {
     if (isTRUE(msg)) message(sprintf("[Independent Step 05 ENM] Retaining K=1 unimodal ecological envelope for '%s'.", base_taxon))

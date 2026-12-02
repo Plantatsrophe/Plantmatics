@@ -41,6 +41,12 @@ select_adaptive_reference_anchors <- function(
   valid_pool <- is_t1_pure & has_feat
 
   extralimital_raw <- is_extralimital_or_conflicted_non_type(df)
+  if (exists("detect_species_adaptive_spatial_outliers", mode = "function")) {
+    so_res <- tryCatch(detect_species_adaptive_spatial_outliers(df, taxon_col = taxon_col, is_type_vec = (type_rank >= 1L)), error = function(e) NULL)
+    if (!is.null(so_res) && length(so_res$spatial_outlier_anchor_quarantine) == n) {
+      extralimital_raw <- extralimital_raw | as.logical(so_res$spatial_outlier_anchor_quarantine)
+    }
+  }
   extralimital_mask <- rep(FALSE, n)
   if (any(extralimital_raw)) {
     for (tx_chk in unique(taxa_vec[!is.na(taxa_vec) & nzchar(taxa_vec)])) {

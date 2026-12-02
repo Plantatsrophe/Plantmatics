@@ -76,15 +76,29 @@ def render_complex_resolution_markdown(
     eco_counts: Dict[str, int] = {}
     disj_counts: Dict[str, int] = {}
     n_ungeoref_clean = 0
+    so_counts: Dict[str, int] = {}
     for r_c in clean_rows:
         er_v = _nz(r_c.get("ecotype_regime"))
         bs_v = _nz(r_c.get("biogeographic_sector"))
+        sov = _nz(r_c.get("spatial_outlier_verdict"))
+        if sov and sov != "None":
+            so_counts[sov] = so_counts.get(sov, 0) + 1
         if er_v.startswith("Ecotype_"):
             eco_counts[er_v] = eco_counts.get(er_v, 0) + 1
         elif not er_v:
             n_ungeoref_clean += 1
         if bs_v and bs_v != "Continuous_Range":
             disj_counts[bs_v] = disj_counts.get(bs_v, 0) + 1
+    for r_s2 in s2_eval_rows:
+        if focal_std and _nz(r_s2.get("species_standardized")) != focal_std:
+            continue
+        sov2 = _nz(r_s2.get("spatial_outlier_verdict"))
+        if sov2 == "Misidentification_Reassign":
+            so_counts["Stage2_Spatial_Outlier_Misid"] = so_counts.get("Stage2_Spatial_Outlier_Misid", 0) + 1
+    so_line = (
+        f"* **Spatial Outlier Multi-Block Audit:** {'; '.join(f'`{k}` = {v}' for k, v in sorted(so_counts.items()))}."
+        if so_counts else ""
+    )
 
     if int(s3.get("n_cohesive_cryptic_otus") or 0) > 0:
         verdict = (
@@ -177,6 +191,7 @@ def render_complex_resolution_markdown(
             f"({n_s2_misid_otus} Stage 2 misidentifications flagged across {n_s2_misid_sheets} sheets)."
         ),
         *([eco_line] if eco_line else []),
+        *([so_line] if so_line else []),
         (
             f"* **Contact-Zone Hybrids (Stage 2):** {s2['n_hybrid_introgressant']} plants ({s2['hybrid_parent_pairs']})."
             if _nz(s2.get("hybrid_parent_pairs"))
