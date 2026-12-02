@@ -231,6 +231,8 @@ def download_and_validate_voucher_media(
 
     valid_rows: List[pd.Series] = []
     failed_exsiccatae_keys: List[str] = []
+    failed_primary_by_ek: Dict[str, Any] = {}
+    _tier_rank = {"Tier_0_Type": 4, "Tier_1_Gold": 3, "Tier_2_Silver": 2, "Tier_3_Bronze": 1}
     quality_rejected = 0
     mp_values: List[float] = []
 
@@ -244,6 +246,9 @@ def download_and_validate_voucher_media(
             ek = str(row.get("exsiccatae_key") or "").strip()
             if ek:
                 failed_exsiccatae_keys.append(ek)
+                prev_f = failed_primary_by_ek.get(ek)
+                if prev_f is None or _tier_rank.get(str(row.get("determiner_tier") or ""), 0) > _tier_rank.get(str(prev_f.get("determiner_tier") or ""), 0):
+                    failed_primary_by_ek[ek] = row
             for cand_unlink in (img_dest, _harv.resolve_voucher_image_path(img_dest)):
                 if cand_unlink and cand_unlink.is_file():
                     try:
@@ -268,6 +273,7 @@ def download_and_validate_voucher_media(
         mp_values=mp_values,
         stats=stats,
         qc_cache_path=qc_cache_path,
+        failed_primary_by_ek=failed_primary_by_ek,
     )
 
     harvester_self.logger.info(

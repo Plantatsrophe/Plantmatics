@@ -34,6 +34,7 @@ STEP07_CEILINGS: Dict[Path, int] = {
     PROJECT_ROOT / "scripts" / "analysis" / "step07_biogeo_hybrid_utils.R": 490,
     PROJECT_ROOT / "scripts" / "analysis" / "step07_cluster_cohesion_utils.R": 460,
     PROJECT_ROOT / "scripts" / "analysis" / "step07_decision_stages_utils.R": 490,
+    PROJECT_ROOT / "scripts" / "analysis" / "step07_novel_query_utils.R": 180,
     PROJECT_ROOT / "scripts" / "analysis" / "step07_postprocess_guards_utils.R": 460,
     PROJECT_ROOT / "scripts" / "analysis" / "taxon_complex_discovery_utils.R": 480,
     PROJECT_ROOT / "scripts" / "analysis" / "step07_complex_affinity_utils.R": 450,

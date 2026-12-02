@@ -22,6 +22,7 @@ _VOUCHERS_MIGRATION_COLUMNS: Tuple[Tuple[str, str], ...] = (
     ("concept_synonymy_status", "TEXT"),
     ("identification_year", "INTEGER"),
     ("is_open_or_hybrid_concept", "INTEGER DEFAULT 0"),
+    ("is_sensitive_locality", "INTEGER DEFAULT 0"),
     ("spatial_balance_weight", "REAL"),
 )
 

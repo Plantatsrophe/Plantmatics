@@ -17,6 +17,9 @@ from scripts.core.step01_harvester_filters import (
     _is_cultivated_occurrence,
     _normalize_ca_province_bbox_key,
 )
+from scripts.core.step01_novel_query_utils import (
+    NOVEL_CONCEPT_STATUS, NOVEL_SPECIES_LABEL, load_user_query_vouchers, parse_putative_novel_qualifier,
+)
 
 
 def ingest_gbif_occurrence_record(
@@ -168,8 +171,8 @@ def ingest_gbif_occurrence_record(
             try:
                 parsed_unc = float(uncertainty_raw)
                 if math.isfinite(parsed_unc) and parsed_unc >= 0.0:
-                    if parsed_unc > harvester_self.max_uncertainty_meters and not is_rec_type:
-                        return
+                    if parsed_unc > harvester_self.max_uncertainty_meters and not is_rec_type and georef_qc_status == "valid":
+                        georef_qc_status = "high_uncertainty_retained"
                     uncertainty_val = parsed_unc
             except (ValueError, TypeError):
                 pass
@@ -196,8 +199,7 @@ def ingest_gbif_occurrence_record(
 
     if year_val is not None and not (1700 <= year_val <= current_year):
         year_val = None
-    if year_val is None and not is_rec_type:
-        return
+    # Retain undated specimens with year=None/month=None/day=None (excluded from Step 05 phenology only)
 
     try:
         if raw_month is not None and str(raw_month).strip() != "":
@@ -324,12 +326,22 @@ def ingest_gbif_occurrence_record(
             _harv.standardize_packera_taxon(concept_info["species_standardized_hint"])
             or concept_info["species_standardized_hint"]
         )
+    uq_cats = getattr(harvester_self, "_cached_user_query_cats", None)
+    if uq_cats is None:
+        uq_cats = set(load_user_query_vouchers(harvester_self.workspace_dir).keys())
+        harvester_self._cached_user_query_cats = uq_cats
+    is_novel_q, nov_tok, _ = parse_putative_novel_qualifier(rec)
+    if (catalog_number.upper() in uq_cats) or (is_novel_q and not resolved_packera):
+        resolved_packera = NOVEL_SPECIES_LABEL
+        concept_info["is_open_or_hybrid_concept"] = True
+        concept_info["concept_synonymy_status"] = NOVEL_CONCEPT_STATUS
+        concept_info["verbatim_taxon_concept"] = raw_sci_val or f"Packera {nov_tok}".strip()
     if concept_info.get("infraspecific_taxon"):
         infraspecific_val = str(concept_info["infraspecific_taxon"])
     elif concept_info.get("is_open_or_hybrid_concept"):
         infraspecific_val = ""
     if is_direct_genus_query or harvester_self.is_genus_wide:
-        if not resolved_packera or not re.match(r"^Packera\s+(?:[x×]\s*)?[a-z-]+$", resolved_packera):
+        if resolved_packera != NOVEL_SPECIES_LABEL and (not resolved_packera or not re.match(r"^Packera\s+(?:[x×]\s*)?[a-z-]+$", resolved_packera)):
             seen_catalog_keys.discard(unique_key)
             return
     is_open_or_hybrid = bool(concept_info.get("is_open_or_hybrid_concept"))
@@ -407,6 +419,7 @@ def ingest_gbif_occurrence_record(
         "concept_synonymy_status": str(concept_info.get("concept_synonymy_status") or "Accepted_Sensu_Stricto"),
         "identification_year": concept_info.get("identification_year"),
         "is_open_or_hybrid_concept": is_open_or_hybrid,
+        "is_sensitive_locality": int(bool(rec.get("is_sensitive_locality") or rec.get("_is_sensitive_locality"))),
         "georef_qc_status": georef_qc_status,
         "is_centroid_or_inst_coord": bool(is_cent_q),
         "coord_quarantine_reason": str(coord_q_reason or ""),

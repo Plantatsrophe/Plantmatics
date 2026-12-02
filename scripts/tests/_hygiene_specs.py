@@ -105,7 +105,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/core/harvester.py", 450), ("scripts/core/taxonomy_authority.py", 260),
     ("scripts/core/usda_plants_ranges.py", 360), ("scripts/core/epa_ecoregions.py", 390),
     ("scripts/core/coord_hygiene_utils.py", 260), ("scripts/core/step01_biogeography_utils.py", 300),
-    ("scripts/core/step01_concept_authority_utils.py", 380), ("scripts/core/step01_novel_query_utils.py", 450), ("scripts/data_prep/prune_eastern_cohort.py", 500),
+    ("scripts/core/step01_concept_authority_utils.py", 380), ("scripts/core/step01_novel_query_utils.py", 450), ("scripts/core/step01_sernec_dwca_intake.py", 460), ("scripts/data_prep/prune_eastern_cohort.py", 500),
     ("scripts/core/step01_harvester_filters.py", 260), ("scripts/core/step01_harvester_synonyms.py", 400),
     ("scripts/core/step01_harvester_taxon_std.py", 380), ("scripts/core/step01_harvester_prescreen.py", 220),
     ("scripts/core/step01_harvester_media.py", 440), ("scripts/core/step01_harvester_webp_rescue.py", 380),
@@ -210,7 +210,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/analysis/07_triage_dashboard_synthesis.R", 500), ("scripts/analysis/step07_hopkins_consensus_utils.R", 320),
     ("scripts/analysis/step07_consensus_weights_utils.R", 300), ("scripts/analysis/step07_ancova_merge_utils.R", 490),
     ("scripts/analysis/step07_reports_html_utils.R", 490), ("scripts/analysis/step07_biogeo_hybrid_utils.R", 490),
-    ("scripts/analysis/step07_cluster_cohesion_utils.R", 460), ("scripts/analysis/step07_decision_stages_utils.R", 490),
+    ("scripts/analysis/step07_cluster_cohesion_utils.R", 460), ("scripts/analysis/step07_decision_stages_utils.R", 490), ("scripts/analysis/step07_novel_query_utils.R", 180),
     ("scripts/analysis/step07_postprocess_guards_utils.R", 460), ("scripts/analysis/step07_cytology_integration.R", 380),
     ("scripts/analysis/step07_deme_propagation_utils.R", 260), ("scripts/analysis/step07_genomic_propagation.R", 400),
     ("scripts/analysis/step07_organellar_triage_utils.R", 300), ("scripts/analysis/genomic_triage_utils.R", 320),
@@ -266,6 +266,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/tests/test_sql_multiplant_and_master_view.py", 440), ("scripts/tests/test_sql_consolidation_and_migration.py", 440), ("scripts/tests/test_sql_schema_20261127_roundtrip.py", 440),
     ("scripts/tests/test_pub_figure_audit_suite.py", 420),
     ("scripts/tests/test_p0_monograph_regressions.py", 260), ("scripts/tests/test_p1_linkage_and_overrides.py", 260),
+    ("scripts/tests/test_step01_novel_query_workflow.py", 340), ("scripts/tests/test_step01_retention_and_exsiccatae.py", 320),
 )
 
 EXTRA_500_LINE_BOUNDED_MODULES: Tuple[str, ...] = (

@@ -82,6 +82,7 @@ def _build_tier_a_schema_ddl() -> str:
         concept_synonymy_status TEXT,
         identification_year INTEGER,
         is_open_or_hybrid_concept INTEGER DEFAULT 0,
+        is_sensitive_locality INTEGER DEFAULT 0,
         spatial_balance_weight REAL,
         species_standardized TEXT,
         pixels_per_mm REAL,

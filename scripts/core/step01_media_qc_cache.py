@@ -286,6 +286,34 @@ def audit_voucher_images_parallel(
     return [r if r is not None else (False, {"valid": False, "reason": "unknown"}) for r in results]
 
 
+def _inherit_concordant_primary_metadata(promoted: Any, failed_primary: Any, harv_mod: Any) -> None:
+    """Inherit concordant specialist authority and locality metadata when promoting a secondary duplicate."""
+    def _is_true(v: Any) -> bool:
+        return v is True or str(v or "").strip().lower() in {"true", "1", "t", "yes"}
+    def _is_blank(v: Any) -> bool:
+        return v is None or (isinstance(v, float) and v != v) or str(v).strip().lower() in {"", "nan", "none", "null", "na"}
+    if _is_true(promoted.get("exsiccatae_taxonomic_conflict")) or _is_true(failed_primary.get("exsiccatae_taxonomic_conflict")):
+        return
+    sp_p = harv_mod.standardize_packera_taxon(str(promoted.get("species_standardized") or promoted.get("scientificName") or ""))
+    sp_f = harv_mod.standardize_packera_taxon(str(failed_primary.get("species_standardized") or failed_primary.get("scientificName") or ""))
+    if not sp_p or not sp_f or sp_p != sp_f:
+        return
+    tier_rk = {"Tier_0_Type": 4, "Tier_1_Gold": 3, "Tier_2_Silver": 2, "Tier_3_Bronze": 1}
+    if tier_rk.get(str(failed_primary.get("determiner_tier") or ""), 0) > tier_rk.get(str(promoted.get("determiner_tier") or ""), 0) and str(failed_primary.get("determiner_tier") or "") != "Tier_0_Type":
+        promoted["determiner_tier"] = failed_primary.get("determiner_tier")
+        if not _is_blank(failed_primary.get("identifiedBy")):
+            promoted["identifiedBy"] = failed_primary.get("identifiedBy")
+        if _is_blank(promoted.get("identification_year")) and not _is_blank(failed_primary.get("identification_year")):
+            promoted["identification_year"] = failed_primary.get("identification_year")
+    for col in ("county", "stateProvince", "regional_group", "locality"):
+        if _is_blank(promoted.get(col)) and not _is_blank(failed_primary.get(col)):
+            promoted[col] = failed_primary.get(col)
+    if (_is_blank(promoted.get("decimalLatitude")) or _is_blank(promoted.get("decimalLongitude"))) and not _is_blank(failed_primary.get("decimalLatitude")) and not _is_blank(failed_primary.get("decimalLongitude")) and not _is_true(failed_primary.get("is_centroid_or_inst_coord")):
+        for gcol in ("decimalLatitude", "decimalLongitude", "coordinateUncertainty", "georef_qc_status"):
+            if gcol in failed_primary:
+                promoted[gcol] = failed_primary.get(gcol)
+
+
 def rescue_failed_exsiccatae_in_waves(
     harvester_self: Any,
     failed_exsiccatae_keys: List[str],
@@ -295,6 +323,7 @@ def rescue_failed_exsiccatae_in_waves(
     mp_values: List[float],
     stats: Dict[str, Any],
     qc_cache_path: Optional[Path] = None,
+    failed_primary_by_ek: Optional[Dict[str, Any]] = None,
 ) -> int:
     """Concurrently rescue failed primary exsiccatae sheets in rank-ordered waves across secondary duplicates."""
     import scripts.core.harvester as _harv
@@ -383,6 +412,8 @@ def rescue_failed_exsiccatae_in_waves(
         for (ek, dup_row, dup_dest), (dup_ok, dup_m) in zip(wave_items, wave_qc):
             if dup_ok:
                 promoted = dup_row.copy()
+                if failed_primary_by_ek and ek in failed_primary_by_ek:
+                    _inherit_concordant_primary_metadata(promoted, failed_primary_by_ek[ek], _harv)
                 promoted["is_primary_duplicate"] = True
                 valid_rows.append(promoted)
                 dup_cat = str(dup_row.get("catalogNumber", "")).strip()

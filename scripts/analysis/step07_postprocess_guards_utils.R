@@ -217,6 +217,9 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   for (ic in c("tier0_abstention_flag", "voucher_sporophytic_2n", "voucher_ploidy_level", "is_multi_cytotype_taxon", "cytotype_reproductive_barrier_pass")) {
     df[[ic]] <- if (ic %in% names(df)) suppressWarnings(as.integer(df[[ic]])) else rep(NA_integer_, n)
   }
+  if (exists("evaluate_step07_novel_query_vouchers", mode = "function")) {
+    df <- evaluate_step07_novel_query_vouchers(df, mv = mv)
+  }
   df
 }
 

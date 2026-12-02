@@ -299,6 +299,9 @@ def evaluate_eastern_na_cohort_filter(
         nt_n = max(1, sp_non_type_totals.get(sp, 0))
         cis_frac = float(cis_n) / float(nt_n)
         sp_key = _canonical_taxon_equiv_key(sp)
+        if str(sp).strip().lower() == "packera sp. nov.":
+            retained_species.add(sp)
+            continue
         in_whitelist = sp_key in whitelist_keys
         if strict_species_whitelist:
             if in_whitelist:

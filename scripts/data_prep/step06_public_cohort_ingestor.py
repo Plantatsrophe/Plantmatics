@@ -305,6 +305,7 @@ def resolve_and_stage_dynamic_genomic_cohort(
     outgroup_taxon = "Erechtites hieraciifolius" if any("erechtites" in str(t).lower() for t in (*hyb_all_taxa, *(r.get("species_standardized") or "" for r in nextrad_pass))) else next((t for t in sorted(hyb_all_taxa) if not t.startswith("Packera ")), "Erechtites hieraciifolius")
 
     scoped_records, scoped_dosage_df, locus_alignments = [], global_dosage_df, {}
+    run_voucher_cats_up = {str(v.get("catalogNumber") or "").strip().upper() for v in vouchers_aug if str(v.get("catalogNumber") or "").strip()}
     if active_tier == "Tier_1_NextRAD_PopGen":
         if not focal_std:
             for r in global_records:
@@ -312,22 +313,36 @@ def resolve_and_stage_dynamic_genomic_cohort(
                 scoped_records.append(dict(r, role_in_run="outgroup" if (sp_l and not sp_l.startswith("packera")) else ("query" if int(r.get("is_putative_novel_or_hybrid_query") or 0) == 1 else "focal")))
         elif intraspecific_mode:
             sis_c = _canon(polarizing_sister)
+            q_cands = [dict(r) for r in global_records if int(r.get("is_putative_novel_or_hybrid_query") or 0) == 1]
+            if q_cands:
+                _score_sparse_nextrad(q_cands, global_records, global_dosage_df)
+            q_pred_map = {str(q.get("genetic_sample_id")): _canon(q.get("sparse_nextrad_pred_taxon")) for q in q_cands}
             for r in global_records:
                 rc_c = _canon(r.get("species_standardized"))
+                r_cat_u = str(r.get("catalogNumber") or "").strip().upper()
                 if rc_c == focal_c: scoped_records.append(dict(r, role_in_run="focal"))
                 elif sis_c and rc_c == sis_c and r.get("geno_quality_pass") == 1: scoped_records.append(dict(r, role_in_run="polarizing_sister"))
+                elif int(r.get("is_putative_novel_or_hybrid_query") or 0) == 1:
+                    if (r_cat_u and r_cat_u in run_voucher_cats_up) or q_pred_map.get(str(r.get("genetic_sample_id"))) == focal_c:
+                        scoped_records.append(dict(r, role_in_run="query"))
         else:
             active_c, og_c = {focal_c, *(_canon(t) for t in complex_neighbors)}, _canon(outgroup_taxon)
             c_pops = {str(r.get("population_id") or "") for r in global_records if _canon(r.get("species_standardized")) in active_c and r.get("population_id")}
-            c_pts = [(float(r["decimalLatitude"]), float(r["decimalLongitude"])) for r in global_records if _canon(r.get("species_standardized")) in active_c and r.get("decimalLatitude") is not None and r.get("decimalLongitude") is not None]
+            q_cands = [dict(r) for r in global_records if int(r.get("is_putative_novel_or_hybrid_query") or 0) == 1]
+            if q_cands:
+                _score_sparse_nextrad(q_cands, global_records, global_dosage_df)
+            q_pred_map = {str(q.get("genetic_sample_id")): _canon(q.get("sparse_nextrad_pred_taxon")) for q in q_cands}
             for r in global_records:
                 rc_c = _canon(r.get("species_standardized"))
+                r_cat_u = str(r.get("catalogNumber") or "").strip().upper()
                 if rc_c in active_c: scoped_records.append(dict(r, role_in_run="focal" if rc_c == focal_c else "complex_neighbor"))
                 elif rc_c == og_c or (r.get("species_standardized") and not str(r.get("species_standardized")).lower().startswith("packera")): scoped_records.append(dict(r, role_in_run="outgroup"))
                 elif int(r.get("is_putative_novel_or_hybrid_query") or 0) == 1:
+                    in_vouch = bool(r_cat_u and r_cat_u in run_voucher_cats_up)
                     in_pop = bool(r.get("population_id") and r["population_id"] in c_pops)
-                    near = bool(c_pts and r.get("decimalLatitude") is not None and r.get("decimalLongitude") is not None and any(_haversine_km(float(r["decimalLatitude"]), float(r["decimalLongitude"]), la, lo) <= 50.0 for la, lo in c_pts))
-                    if in_pop or near or not c_pts: scoped_records.append(dict(r, role_in_run="query"))
+                    in_geno = bool(q_pred_map.get(str(r.get("genetic_sample_id"))) in active_c)
+                    if in_vouch or in_pop or in_geno or (not c_pops and not q_pred_map.get(str(r.get("genetic_sample_id")))):
+                        scoped_records.append(dict(r, role_in_run="query"))
         if global_dosage_df is not None and not global_dosage_df.empty and focal_std:
             keep_ids = {r["genetic_sample_id"] for r in scoped_records if r.get("geno_quality_pass") == 1}
             scoped_dosage_df = global_dosage_df[global_dosage_df["genetic_sample_id"].astype(str).isin(keep_ids)].copy()

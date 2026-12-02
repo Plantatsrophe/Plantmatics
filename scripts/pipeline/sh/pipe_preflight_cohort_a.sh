@@ -47,6 +47,7 @@ from scripts.core.taxonomy_authority import select_cascading_outgroup_anchors, s
 ALLOWED_TREATMENT_SUBTYPES = {
     'Confirmed_Species', 'Confirmed_Type_Control', 'Type_Synonymy_Candidate',
     'Hybrid_Introgressant', 'Subspecies_Ecotype', 'Ecophenotypic_Plasticity', 'Putative_Cryptic_Species',
+    'Candidate_Novel_Species_CCS', 'Unconfirmed_Candidate_Species_UCS', 'Conspecific_Morphological_Match',
 }
 
 tier_map = {

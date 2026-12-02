@@ -265,6 +265,9 @@ def execute_gbif_harvest_loop(harvester_self: Any) -> pd.DataFrame:
             f"(Immediate exclusions: {counters['western_excluded']})."
         )
 
+    from scripts.core.step01_sernec_dwca_intake import run_priority_and_sernec_intake_pass
+    run_priority_and_sernec_intake_pass(harvester_self, is_gbif_mocked, current_year, us_spatial_graph, all_curated_records, seen_catalog_keys, catalog_to_inst, seen_gbif_keys=seen_gbif_keys)
+
     df = pd_mod.DataFrame(all_curated_records)
     if not df.empty:
         # Eastern NA Biogeographic Residency Screen + Full US+CA Continental Range Retention for Residents
