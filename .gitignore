@@ -516,3 +516,9 @@ data/environmental/usgs_ds801_soils.csv
 data/environmental/nwi_point_cache.jsonl
 data/environmental/usace_nwpl_ratings.csv
 
+# 17. Local private rare-species portal exports (SERNEC DwC-A archives; never tracked)
+data/local_private/
+data/local_private/**
+SymbOutput_*.zip
+
+

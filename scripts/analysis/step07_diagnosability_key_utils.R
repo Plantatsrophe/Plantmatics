@@ -304,17 +304,26 @@ run_candidate_lineage_oof_cda <- function(df, lineage_vec, morph_cols, seed = 42
   if (sum(ok & g_vec == ga) < 4L || sum(ok & g_vec == gb) < 4L) return(NA_real_)
   Ms <- scale(M[ok, , drop = FALSE]); Ms[, !is.finite(colSums(Ms))] <- 0.0; g_ok <- g_vec[ok]
   pc <- tryCatch(stats::prcomp(Ms, rank. = 2L)$x, error = function(e) Ms[, seq_len(min(2L, ncol(Ms))), drop = FALSE])
+  .safe_bw <- function(v, span_ref) {
+    h <- suppressWarnings(tryCatch(MASS::bandwidth.nrd(v), error = function(e) NA_real_))
+    if (is.finite(h) && h > 1e-6) return(h)
+    sv <- stats::sd(v, na.rm = TRUE)
+    if (is.finite(sv) && sv > 1e-6) return(max(1e-3, 1.06 * sv * length(v)^(-0.2)))
+    max(1e-3, 0.05 * max(span_ref, 1.0))
+  }
   if (ncol(pc) == 1L) {
     r1 <- range(pc[, 1L]); pad1 <- max(0.25, 0.15 * diff(r1))
-    da <- stats::density(pc[g_ok == ga, 1L], from = r1[1L] - pad1, to = r1[2L] + pad1, n = bins)$y
-    db <- stats::density(pc[g_ok == gb, 1L], from = r1[1L] - pad1, to = r1[2L] + pad1, n = bins)$y
+    da <- stats::density(pc[g_ok == ga, 1L], bw = .safe_bw(pc[g_ok == ga, 1L], diff(r1)), from = r1[1L] - pad1, to = r1[2L] + pad1, n = bins)$y
+    db <- stats::density(pc[g_ok == gb, 1L], bw = .safe_bw(pc[g_ok == gb, 1L], diff(r1)), from = r1[1L] - pad1, to = r1[2L] + pad1, n = bins)$y
     pa1 <- pmax(0.0, da) / max(1e-12, sum(pmax(0.0, da))); pb1 <- pmax(0.0, db) / max(1e-12, sum(pmax(0.0, db)))
     return(round(1.0 - 0.5 * sum(abs(pa1 - pb1)), 4))
   }
   r1 <- range(pc[, 1L]); r2 <- range(pc[, 2L]); pad1 <- max(0.25, 0.15 * diff(r1)); pad2 <- max(0.25, 0.15 * diff(r2))
   lims <- c(r1[1L] - pad1, r1[2L] + pad1, r2[1L] - pad2, r2[2L] + pad2)
-  ka <- MASS::kde2d(pc[g_ok == ga, 1L], pc[g_ok == ga, 2L], n = bins, lims = lims)$z
-  kb <- MASS::kde2d(pc[g_ok == gb, 1L], pc[g_ok == gb, 2L], n = bins, lims = lims)$z
+  ha <- c(.safe_bw(pc[g_ok == ga, 1L], diff(r1)), .safe_bw(pc[g_ok == ga, 2L], diff(r2)))
+  hb <- c(.safe_bw(pc[g_ok == gb, 1L], diff(r1)), .safe_bw(pc[g_ok == gb, 2L], diff(r2)))
+  ka <- MASS::kde2d(pc[g_ok == ga, 1L], pc[g_ok == ga, 2L], h = ha, n = bins, lims = lims)$z
+  kb <- MASS::kde2d(pc[g_ok == gb, 1L], pc[g_ok == gb, 2L], h = hb, n = bins, lims = lims)$z
   p_a <- as.numeric(ka) / max(1e-12, sum(ka)); p_b <- as.numeric(kb) / max(1e-12, sum(kb))
   round(1.0 - 0.5 * sum(abs(p_a - p_b)), 4)
 }

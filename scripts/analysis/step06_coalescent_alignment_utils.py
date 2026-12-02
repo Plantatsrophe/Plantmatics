@@ -428,15 +428,8 @@ def _select_models_for_skimmed_fastas(genomics_dir: Path, exclude_paths: Sequenc
             return []
         return list(select_nucleotide_substitution_model(dict(zip(sk_sids, sk_seqs)), sk_sids, alignment_name=fa_path.name).get("table_rows") or [])
 
-    n_workers = min(_resolve_max_workers(), len(candidates))
     rows: List[Dict[str, Any]] = []
-    if n_workers > 1:
-        from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=n_workers) as pool:
-            for sub_rows in pool.map(_fit_skimmed, candidates):
-                rows.extend(sub_rows)
-    else:
-        for fa_path in candidates:
-            rows.extend(_fit_skimmed(fa_path))
+    for fa_path in candidates:
+        rows.extend(_fit_skimmed(fa_path))
     return rows
 

@@ -12,7 +12,7 @@ Description:
 
 from __future__ import annotations
 
-import argparse, importlib, math, multiprocessing as mp, os, shutil, sys
+import argparse, importlib, math, multiprocessing as mp, os, shutil, sys, threading
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
@@ -258,7 +258,7 @@ def compute_coalescent_gdi_delimitation(
         return tx, rec, ad_row
 
     nw_tx = min(_resolve_max_workers(), len(taxa)) if len(taxa) >= 2 else 1
-    can_fork = nw_tx > 1 and os.name == "posix" and os.environ.get("PLANTMATICS_IN_FORK_WORKER") != "1" and "fork" in mp.get_all_start_methods() and not hasattr(compute_coalescent_introgression_bf, "assert_called")
+    can_fork = nw_tx > 1 and os.name == "posix" and os.environ.get("PLANTMATICS_IN_FORK_WORKER") != "1" and threading.active_count() == 1 and "fork" in mp.get_all_start_methods() and not hasattr(compute_coalescent_introgression_bf, "assert_called")
     if can_fork:
         _GDI_FORK_CTX["fn"] = _eval_tx_gdi
         try:

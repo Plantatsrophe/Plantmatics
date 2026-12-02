@@ -257,23 +257,28 @@ if exclude_misidentified:
                         ]
                         _is_all_tok = any(t.upper() in ('ALL', '*') for t in tokens)
                         _tok_cands = set()
+                        _single_seg_cands = set()
                         if not _is_all_tok:
                             for tok in tokens:
-                                _tok_cands.add(tok)
-                                _tok_cands.add(Path(tok).name)
-                                _tn = resolve_canonical_run_id(explicit_run_id=tok, workspace_root=root_data.parent)
+                                _tp = Path(tok)
+                                _base_tok = str(_tp.parents[2]) if (_tp.name == 'triage_queue.csv' and len(_tp.parts) >= 4) else tok
+                                _tn = resolve_canonical_run_id(explicit_run_id=_base_tok, workspace_root=root_data.parent)
                                 if _tn:
                                     _tok_cands.add(_tn)
-                                _tp = Path(tok)
-                                if _tp.name == 'triage_queue.csv' and len(_tp.parts) >= 4:
-                                    _tok_cands.add(_tp.parents[2].name)
+                                    if '/' not in _tn:
+                                        _single_seg_cands.add(_tn)
+                                else:
+                                    _t_raw = _base_tok.strip().rstrip('/')
+                                    _tok_cands.add(_t_raw)
+                                    if '/' not in _t_raw and '\\' not in _t_raw:
+                                        _single_seg_cands.add(_t_raw)
                         _matched_rids = []
                         for _rid in _all_rids:
                             if self_run_id and (_rid == self_run_id or _rid.startswith(self_run_id + '/')):
                                 continue
                             if _is_all_tok:
                                 _matched_rids.append(_rid)
-                            elif any(_rid == _tc or _rid.startswith(_tc + '/') or _rid.endswith('/' + _tc) for _tc in _tok_cands if _tc):
+                            elif any(_rid == _tc or _rid.startswith(_tc + '/') for _tc in _tok_cands if _tc) or any(_rid == _sc or _rid.endswith('/' + _sc) for _sc in _single_seg_cands if _sc):
                                 _matched_rids.append(_rid)
                         db_run_count = len(_matched_rids)
                         if _matched_rids:

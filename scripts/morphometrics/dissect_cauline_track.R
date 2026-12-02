@@ -318,10 +318,13 @@ compute_separate_cauline_otu_track <- function(efa_df, specimen_df, sym_names = 
         act_c <- which(is.finite(c_vars) & c_vars > 1e-12)
         if (length(act_c) >= 1L) {
           w_c <- eff_spec_v[caul_spec_idx[ref_c_pos]]
-          if (sum(w_c, na.rm = TRUE) <= 1e-12) w_c <- rep(1.0, length(ref_c_pos))
+          w_pos <- w_c[is.finite(w_c) & w_c > 0.0]
+          if (length(w_pos) < 2L || sum((w_pos / sum(w_pos))^2) >= 1.0 - 1e-8) w_c <- rep(1.0, length(ref_c_pos))
           wt_c <- stats::cov.wt(M_ref_c[, act_c, drop = FALSE], wt = w_c, center = TRUE)
-          eig_c <- eigen(wt_c$cov, symmetric = TRUE)
-          c_scores <- sweep(M_caul[, act_c, drop = FALSE], 2L, wt_c$center, "-") %*% eig_c$vectors
+          if (all(is.finite(wt_c$cov))) {
+            eig_c <- eigen(wt_c$cov, symmetric = TRUE)
+            c_scores <- sweep(M_caul[, act_c, drop = FALSE], 2L, wt_c$center, "-") %*% eig_c$vectors
+          }
         }
       }
       if (is.null(c_scores)) {
