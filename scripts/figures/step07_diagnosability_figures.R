@@ -38,14 +38,19 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   bio3_isothermality = "Isothermality (BIO3)",
   bio4_temp_seasonality = "Temperature Seasonality (BIO4)",
   bio5_max_temp_warmest = "Max Temp. Warmest Month (C)",
+  bio5_max_temp_warmest_month = "Max Temp. Warmest Month (C)",
   bio6_min_temp_coldest = "Min Temp. Coldest Month (C)",
+  bio6_min_temp_coldest_month = "Min Temp. Coldest Month (C)",
   bio7_temp_annual_range = "Annual Temp. Range (C)",
   bio10_temp_warmest_qtr = "Mean Temp. Warmest Qtr (C)",
   bio11_temp_coldest_qtr = "Mean Temp. Coldest Qtr (C)",
   bio12_precip_annual = "Annual Precipitation (mm)",
+  bio13_precip_wettest_month = "Wettest Month Precip. (mm)",
   bio14_precip_driest = "Driest Month Precip. (mm)",
+  bio14_precip_driest_month = "Driest Month Precip. (mm)",
   bio15_precip_seasonality = "Precipitation Seasonality (BIO15)",
   bio17_precip_driest_qtr = "Driest Quarter Precip. (mm)",
+  bio18_precip_warmest_qtr = "Warmest Quarter Precip. (mm)",
   summer_moisture_deficit_idx = "Summer Moisture Deficit Index",
   maritime_continentality_idx = "Maritime Continentality Index",
   hopkins_adjusted_doy = "Hopkins-Adjusted Flowering DOY",
@@ -369,7 +374,8 @@ render_lineage_diagnosability_png <- function(
         ggplot2::scale_shape_manual(values = shp_vals, guide = "none") +
         ggplot2::labs(
           title = b_title,
-          subtitle = sprintf("Selected non-collinear axes: %s (%s) vs. %s (%s)", ax[1L], e1, ax[2L], e2),
+          subtitle = paste(strwrap(sprintf("Selected non-collinear axes: %s (%s) vs. %s (%s)",
+            .pretty_s06_axis_label(ax[1L]), e1, .pretty_s06_axis_label(ax[2L]), e2), width = 56L), collapse = "\n"),
           x = .pretty_s06_axis_label(ax[1L]), y = .pretty_s06_axis_label(ax[2L])
         ) +
         theme_packera_pub(base_size = 9.0)
