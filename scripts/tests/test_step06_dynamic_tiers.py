@@ -306,15 +306,19 @@ class TestStep06DynamicTiers(unittest.TestCase):
                 self.assertTrue(fp.is_file(), f"Missing {fp}")
                 self.assertGreater(fp.stat().st_size, 20_000, f"Too small: {fp}")
         ws_m = self.tmp / "monograph_ws"; runs_m = ws_m / "runs"
-        for tag, rname, sp in (("t2_hyb", "r_obo", "Packera obovata"), ("t3_sanger", "r_craw", "Packera crawfordii")):
+        for tag, rname, sp in (("t1_intra", "r_dub", "Packera dubia"), ("t2_hyb", "r_obo", "Packera obovata"), ("t3_sanger", "r_craw", "Packera crawfordii")):
             dst = runs_m / rname / "outputs" / "genomics"; shutil.copytree(self.tmp / f"out_{tag}", dst)
             (runs_m / rname / "data" / "tables").mkdir(parents=True, exist_ok=True)
             with open(runs_m / rname / "data" / "tables" / "triage_queue.csv", "w", encoding="utf-8", newline="") as fh:
                 w = csv.writer(fh); w.writerow(["catalogNumber", "plant_individual_id", "species_standardized", "taxonomic_treatment_subtype"])
                 w.writerow(["V1", "0", sp, "Confirmed_Species"])
+        m1, _ = _extract_stage_metrics(stage_name="Stage_3", run_id="r_dub", focal_std="Packera dubia", runs_root=runs_m, conn=None)
+        self.assertEqual(m1["active_genomic_tier"], "Tier_1_NextRAD_PopGen")
+        self.assertIsNotNone(m1["median_coalescent_gdi"])
         m2, _ = _extract_stage_metrics(stage_name="Stage_2", run_id="r_obo", focal_std="Packera obovata", runs_root=runs_m, conn=None)
         self.assertEqual(m2["active_genomic_tier"], "Tier_2_Public_HybSeq")
-        self.assertIsNotNone(m2["median_coalescent_gdi"])
+        # Single-accession Hyb-Seq supermatrix (n=1 per species) must abstain (Undetermined_Single_Individual) rather than emit a spurious 1.0000 gdi
+        self.assertIsNone(m2["median_coalescent_gdi"])
         self.assertIn("Packera obovata", m2["public_backbone_clade"])
         m3, _ = _extract_stage_metrics(stage_name="Stage_2", run_id="r_craw", focal_std="Packera crawfordii", runs_root=runs_m, conn=None)
         self.assertEqual(m3["active_genomic_tier"], "Tier_3_Public_MultiLocus")

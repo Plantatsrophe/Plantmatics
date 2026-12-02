@@ -398,8 +398,11 @@ def run_priority_and_sernec_intake_pass(
             if cat_new:
                 have_cats_up.add(cat_new)
 
-    if not is_gbif_mocked:
-        for p_cat in collect_priority_harvest_catalog_numbers(harvester_self.workspace_dir):
+    is_live_gbif = (not is_gbif_mocked) and str(getattr(_harv.occ, "__name__", "")).startswith("pygbif")
+    prio_cats = collect_priority_harvest_catalog_numbers(harvester_self.workspace_dir) if is_live_gbif else []
+    prio_cats_up = {c.upper() for c in prio_cats}
+    if is_live_gbif:
+        for p_cat in prio_cats:
             if p_cat.upper() in have_cats_up:
                 continue
             try:
@@ -413,7 +416,10 @@ def run_priority_and_sernec_intake_pass(
 
     explicit_paths = getattr(harvester_self, "sernec_dwca_paths", None)
     bundles = discover_sernec_dwca_bundles(harvester_self.workspace_dir, explicit_paths=explicit_paths)
-    if bundles and ((not is_gbif_mocked) or explicit_paths):
+    if bundles and (is_live_gbif or explicit_paths):
+        raw_taxa = [str(t or "").strip() for t in (getattr(harvester_self, "taxa", None) or [])]
+        is_genus_wide = (not raw_taxa) or any(t.lower() == "packera" for t in raw_taxa)
+        req_taxa_std = {s for t in raw_taxa if (s := _harv.standardize_packera_taxon(t))}
         by_cat_rec = {
             str(r.get("catalogNumber") or "").strip().upper(): r
             for r in all_curated_records if r.get("catalogNumber")
@@ -434,6 +440,10 @@ def run_priority_and_sernec_intake_pass(
                     if not _clean_val(cur.get("county")) and _clean_val(srec.get("county")):
                         cur["county"] = _clean_val(srec.get("county"))
                 elif srec.get("media"):
+                    if not is_genus_wide and ck not in prio_cats_up:
+                        sp_s = _harv.standardize_packera_taxon(srec.get("scientificName") or "")
+                        if (sp_s not in req_taxa_std) and not parse_putative_novel_qualifier(srec)[0]:
+                            continue
                     n0 = len(all_curated_records)
                     _ingest_p3(srec)
                     stats["sernec_ingested"] += max(0, len(all_curated_records) - n0)

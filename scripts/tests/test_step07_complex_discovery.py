@@ -364,7 +364,7 @@ class TestStep07ComplexDiscovery(unittest.TestCase):
         self.assertEqual(r["ug_sub_taxa"], ["Ecotype_1_lithic_Low", "Ecotype_2_lithic_High"])
         self.assertGreaterEqual(int(r["dom_best_k"]), 2)
         self.assertTrue(bool(r["dj_has"]))
-        self.assertEqual(str(r["dj_sec_tx"]), "Trans_Mississippi_Disjunct")
+        self.assertEqual(str(r["dj_sec_tx"]), "Western_Disjunct_Sector")
         self.assertTrue(bool(r["dj_sec_sc_na"]))
         self.assertEqual(int(r["s6_n_lin"]), 3)
         self.assertGreaterEqual(float(r["s6_oof_acc"]), 0.85)

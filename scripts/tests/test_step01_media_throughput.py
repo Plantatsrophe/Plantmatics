@@ -281,12 +281,12 @@ class TestStep01MediaThroughputOptimizations(unittest.TestCase):
             }
             for i in range(4)
         ]
-        # Add one rejected record (missing year) so visited_country_gbif_keys (not just retained keys) is tested
+        # Add one rejected record (western state excluded) so visited_country_gbif_keys (not just retained keys) is tested
         page0.append({
             "key": 89999, "speciesKey": 3109240, "scientificName": "Packera anonyma",
-            "stateProvince": "North Carolina", "decimalLatitude": 35.85, "decimalLongitude": -79.05,
-            "media": [{"identifier": "https://ex.test/no_year.jpg", "type": "StillImage", "format": "image/jpeg"}],
-            "catalogNumber": "NCU_NO_YEAR", "institutionCode": "NCU",
+            "stateProvince": "Oregon", "decimalLatitude": 44.5, "decimalLongitude": -122.0,
+            "media": [{"identifier": "https://ex.test/western_rej.jpg", "type": "StillImage", "format": "image/jpeg"}],
+            "catalogNumber": "ORE_WESTERN_REJ", "institutionCode": "OSC",
         })
         page1 = [
             {
@@ -320,7 +320,8 @@ class TestStep01MediaThroughputOptimizations(unittest.TestCase):
         orig_occ = _harv.occ
         _harv.occ = _LiveLikeOcc()
         try:
-            with patch("scripts.core.harvester.time.sleep", return_value=None), \
+            with tempfile.TemporaryDirectory() as tmp_d, \
+                 patch("scripts.core.harvester.time.sleep", return_value=None), \
                  patch("scripts.core.harvester.filter_vouchers_by_usda_county_range", side_effect=lambda df, **_: (df, {})):
                 harv = VoucherHarvester(
                     taxa=["Packera anonyma", "Senecio smallii"],
@@ -328,6 +329,7 @@ class TestStep01MediaThroughputOptimizations(unittest.TestCase):
                     max_records_per_taxon=50,
                     expand_synonyms=False,
                     include_ungeoreferenced_state_vouchers=True,
+                    workspace_dir=Path(tmp_d),
                 )
                 df_h = harv.harvest()
         finally:
