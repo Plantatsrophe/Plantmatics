@@ -291,7 +291,8 @@ def _build_master_row(
     else:
         r2, s2, s3, s4 = g2, dict.fromkeys(s1, ""), dict.fromkeys(s1, ""), {"n_focal_otus": 0, "gmm_optimal_k": ""}
     n_raw, n_misid = int(s1["n_focal_otus"] or 0) or int(n_disc), int(s2.get("n_misidentification_reassign") or 0)
-    gdi = next((v for v in (s3.get("median_coalescent_gdi"), s2.get("median_coalescent_gdi"), s1.get("median_coalescent_gdi")) if v is not None), None)
+    gdi_pool = (s3.get("median_coalescent_gdi"), s2.get("median_coalescent_gdi")) if sweep_ran else (s1.get("median_coalescent_gdi"),)
+    gdi = next((v for v in gdi_pool if v is not None), None)
     rep_cyto = next((s.get("reported_cytotypes") for s in (s3, s2, s1) if s.get("reported_cytotypes")), "")
     n_cyto = max((int(s.get("n_cytovouchers_linked") or 0) for s in (s3, s2, s1)), default=0)
     geno_tier = next((s.get("active_genomic_tier") for s in (s3, s2, s1) if s.get("active_genomic_tier")), "")

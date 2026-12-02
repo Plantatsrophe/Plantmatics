@@ -225,9 +225,27 @@ def _collect_genomics_and_cytology(
     n_tier0_abstained = 0
     reported_cytotypes_set: Set[str] = set()
     n_cytovouchers_linked = 0
-    for r in eval_rows:
-        if (gv := _first_float(r, ("coalescent_gdi", "cluster_propagated_gdi"))) is not None and math.isfinite(gv):
-            gdi_vals.append(gv)
+    scan_rows = (
+        [
+            r for r in eval_rows
+            if standardize_packera_taxon(str(r.get("species_standardized") or r.get("scientificName") or "")) == focal_std
+        ]
+        if focal_std
+        else list(eval_rows)
+    )
+    gdi_rows = _read_genomics_csv(run_dir, "coalescent_gdi_delimitation.csv")
+    if gdi_rows:
+        for gr in gdi_rows:
+            if str(gr.get("gdi_source") or "").strip() not in ("", "nextrad_msc", "hybseq_supermatrix_msc"):
+                continue
+            if focal_std and standardize_packera_taxon(str(gr.get("taxon") or "")) != focal_std:
+                continue
+            if (gv := _safe_float(gr.get("coalescent_gdi"))) is not None and math.isfinite(gv):
+                gdi_vals.append(gv)
+    for r in scan_rows:
+        if not gdi_rows:
+            if (gv := _first_float(r, ("coalescent_gdi", "cluster_propagated_gdi"))) is not None and math.isfinite(gv):
+                gdi_vals.append(gv)
         bc = str(r.get("public_backbone_clade") or "").strip()
         if bc and bc.upper() not in NA_TOKENS:
             backbone_clades.append(bc)
@@ -245,15 +263,6 @@ def _collect_genomics_and_cytology(
                     reported_cytotypes_set.add(t_clean)
         if str(r.get("cytology_linkage_tier") or "").strip() in {"C1_Direct_Cytovoucher", "C2_Exsiccatae_Cytoduplicate"}:
             n_cytovouchers_linked += 1
-
-    if not gdi_vals:
-        for gr in _read_genomics_csv(run_dir, "coalescent_gdi_delimitation.csv"):
-            if str(gr.get("gdi_source") or "").strip() not in ("", "nextrad_msc", "hybseq_supermatrix_msc"):
-                continue
-            if focal_std and standardize_packera_taxon(str(gr.get("taxon") or "")) != focal_std:
-                continue
-            if (gv := _safe_float(gr.get("coalescent_gdi"))) is not None and math.isfinite(gv):
-                gdi_vals.append(gv)
 
     if not backbone_clades:
         for pr in _read_genomics_csv(run_dir, "public_backbone_concordance.csv"):

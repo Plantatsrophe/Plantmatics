@@ -319,6 +319,24 @@ class TestEasternNAMonographCLI(unittest.TestCase):
             self.assertTrue((ws / "runs" / "latest_dubia").is_symlink() and os.readlink(ws / "runs" / "latest_dubia") == pid)
             self.assertTrue((pdir / "Packera_dubia_Stage_Comparison.csv").is_file() and (pdir / "Packera_dubia_Complex_Resolution_Report.md").is_file() and (pdir / "focal_complex_run_manifest.json").is_file())
 
+    def test_master_row_focal_gdi_isolation_and_abstention(self) -> None:
+        from scripts.pipeline.resolve_eastern_na_packera import _build_master_row
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp).resolve(); db_path = _seed_voucher_db(ws / "data" / "plantmatics.sqlite", {"Packera schweinitziana": 2, "Packera aurea": 2})
+            pid = "eastern_na_20261202_000001"; g1 = f"{pid}/00_genus_wide/01_raw_discovery"; g2 = f"{pid}/00_genus_wide/02_purified_genus"
+            _seed_stage_outputs(ws, db_path, g1, [{"catalogNumber": "D1", "plant_individual_id": 1, "species_standardized": "Packera dubia", "taxonomic_treatment_subtype": "Confirmed_Species"}])
+            _write_csv(ws / "runs" / g1 / "outputs/genomics/coalescent_gdi_delimitation.csv", ["taxon", "coalescent_gdi", "gdi_source"], [{"taxon": "Packera dubia", "coalescent_gdi": "0.5305", "gdi_source": "nextrad_msc"}])
+            sch_s3 = f"{pid}/Packera_schweinitziana/03_intraspecific_clean"
+            _write_csv(ws / "runs" / sch_s3 / "data/tables/triage_queue.csv", ["catalogNumber", "plant_individual_id", "species_standardized", "cluster_propagated_gdi"], [{"catalogNumber": "S1", "plant_individual_id": 0, "species_standardized": "Packera schweinitziana", "cluster_propagated_gdi": "0.1211"}])
+            _write_csv(ws / "runs" / sch_s3 / "outputs/genomics/coalescent_gdi_delimitation.csv", ["taxon", "coalescent_gdi", "gdi_source"], [{"taxon": "Packera schweinitziana", "coalescent_gdi": "0.3455", "gdi_source": "nextrad_msc"}, {"taxon": "Packera sp. nov._VAL1", "coalescent_gdi": "0.1211", "gdi_source": "nextrad_msc"}])
+            aur_s3 = f"{pid}/Packera_aurea/03_intraspecific_clean"
+            _write_csv(ws / "runs" / aur_s3 / "data/tables/triage_queue.csv", ["catalogNumber", "plant_individual_id", "species_standardized"], [{"catalogNumber": "A1", "plant_individual_id": 0, "species_standardized": "Packera aurea"}])
+            _write_csv(ws / "runs" / aur_s3 / "outputs/genomics/coalescent_gdi_delimitation.csv", ["taxon", "coalescent_gdi", "gdi_source"], [{"taxon": "Packera aurea", "coalescent_gdi": "NA", "gdi_source": "hybseq_supermatrix_msc"}])
+            row_sch = _build_master_row(ws, None, pid, "Packera schweinitziana", 2, g1, g2, sweep_ran=True)
+            row_aur = _build_master_row(ws, None, pid, "Packera aurea", 2, g1, g2, sweep_ran=True)
+            self.assertEqual(row_sch["median_coalescent_gdi"], "0.3455")
+            self.assertEqual(row_aur["median_coalescent_gdi"], "")
+
 
 if __name__ == "__main__":
     unittest.main()
