@@ -105,7 +105,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/core/harvester.py", 450), ("scripts/core/taxonomy_authority.py", 260),
     ("scripts/core/usda_plants_ranges.py", 360), ("scripts/core/epa_ecoregions.py", 390),
     ("scripts/core/coord_hygiene_utils.py", 260), ("scripts/core/step01_biogeography_utils.py", 300),
-    ("scripts/core/step01_concept_authority_utils.py", 380), ("scripts/data_prep/prune_eastern_cohort.py", 500),
+    ("scripts/core/step01_concept_authority_utils.py", 380), ("scripts/core/step01_novel_query_utils.py", 450), ("scripts/data_prep/prune_eastern_cohort.py", 500),
     ("scripts/core/step01_harvester_filters.py", 260), ("scripts/core/step01_harvester_synonyms.py", 400),
     ("scripts/core/step01_harvester_taxon_std.py", 380), ("scripts/core/step01_harvester_prescreen.py", 220),
     ("scripts/core/step01_harvester_media.py", 440), ("scripts/core/step01_harvester_webp_rescue.py", 380),
@@ -265,7 +265,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/tests/test_cli_run_pipeline_preflight.py", 440), ("scripts/tests/test_cli_purge_and_compute_flags.py", 440), ("scripts/tests/test_sql_ddl_wal_and_contours.py", 440),
     ("scripts/tests/test_sql_multiplant_and_master_view.py", 440), ("scripts/tests/test_sql_consolidation_and_migration.py", 440), ("scripts/tests/test_sql_schema_20261127_roundtrip.py", 440),
     ("scripts/tests/test_pub_figure_audit_suite.py", 420),
-    ("scripts/tests/test_p0_monograph_regressions.py", 260),
+    ("scripts/tests/test_p0_monograph_regressions.py", 260), ("scripts/tests/test_p1_linkage_and_overrides.py", 260),
 )
 
 EXTRA_500_LINE_BOUNDED_MODULES: Tuple[str, ...] = (

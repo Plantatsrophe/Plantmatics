@@ -39,6 +39,9 @@ for _cand_root in ([proj_root_arg, root_data.parent, Path.cwd()]):
 
 from scripts.core.config import resolve_canonical_run_id
 from scripts.core.harvester import standardize_packera_taxon
+from scripts.core.step01_novel_query_utils import (
+    NOVEL_CONCEPT_STATUS, NOVEL_SPECIES_LABEL, apply_curated_overrides_and_g1_rerouting, attach_routed_novel_queries,
+)
 from scripts.core.taxonomy_authority import select_cascading_outgroup_anchors, spatially_balance_and_thin_vouchers
 
 ALLOWED_TREATMENT_SUBTYPES = {
@@ -75,10 +78,15 @@ if exclude_csv:
 tables_dir = run_dir / 'data' / 'tables'
 csv_path = tables_dir / 'curated_vouchers.csv'
 
-def _resolve_preflight_taxon(sn, sr, ss):
+def _resolve_preflight_taxon(sn, sr, ss, cs=''):
+    if str(cs).strip() == NOVEL_CONCEPT_STATUS:
+        return NOVEL_SPECIES_LABEL
     for cand in (sn, sr, ss):
         if pd.notna(cand) and str(cand).strip():
-            std = standardize_packera_taxon(cand)
+            c_txt = str(cand).strip()
+            if c_txt.lower() == NOVEL_SPECIES_LABEL.lower():
+                return NOVEL_SPECIES_LABEL
+            std = standardize_packera_taxon(c_txt)
             if std:
                 return std
     return None
@@ -114,7 +122,7 @@ if non_demo_pf and Path(target_db_path).is_file() and not df.empty and 'catalogN
         _conn_hyd = _get_db_hyd(db_path=target_db_path, init_schema=False, read_only=True, workspace_root=root_data.parent)
         try:
             _vcols = {r[1] for r in _conn_hyd.execute('PRAGMA table_info(vouchers)').fetchall()}
-            _hyd_cols = [c for c in ('usda_symbol', 'usda_county_status', 'exsiccatae_key', 'exsiccatae_taxonomic_conflict', 'exsiccatae_gold_taxon') if c in _vcols]
+            _hyd_cols = [c for c in ('usda_symbol', 'usda_county_status', 'exsiccatae_key', 'exsiccatae_taxonomic_conflict', 'exsiccatae_gold_taxon', 'concept_synonymy_status', 'is_open_or_hybrid_concept') if c in _vcols]
             if _hyd_cols:
                 _rows_h = _conn_hyd.execute(
                     'SELECT catalogNumber, ' + ', '.join(_hyd_cols) + ' FROM vouchers'
@@ -140,12 +148,19 @@ if non_demo_pf and Path(target_db_path).is_file() and not df.empty and 'catalogN
 sn_vals = df['scientificName'] if 'scientificName' in df.columns else [None] * len(df)
 sr_vals = df['species_raw'] if 'species_raw' in df.columns else [None] * len(df)
 ss_vals = df['species_standardized'] if 'species_standardized' in df.columns else (df['species'] if 'species' in df.columns else [None] * len(df))
-df['species_standardized'] = [_resolve_preflight_taxon(sn, sr, ss) for sn, sr, ss in zip(sn_vals, sr_vals, ss_vals)]
+cs_vals = df['concept_synonymy_status'] if 'concept_synonymy_status' in df.columns else [''] * len(df)
+df['species_standardized'] = [_resolve_preflight_taxon(sn, sr, ss, cs) for sn, sr, ss, cs in zip(sn_vals, sr_vals, ss_vals, cs_vals)]
 unres_mask = df['species_standardized'].isna() | df['species_standardized'].astype(str).str.strip().isin({'', 'None', 'nan'})
 if unres_mask.any():
     n_unres = int(unres_mask.sum())
     df = df[~unres_mask].copy()
     print(f'[Preflight: Taxon Hygiene] Dropped {n_unres} vouchers with unresolvable or open-nomenclature taxon strings.')
+
+_ws_tax_root = root_data.parent if (root_data.parent / 'data' / 'taxonomy').is_dir() else proj_root_arg
+df, _ovr_stats = apply_curated_overrides_and_g1_rerouting(df, workspace_root=_ws_tax_root, db_path=(Path(target_db_path) if non_demo_pf else None), focal_taxon=(focal_std_req or ''))
+rerouted_cats_up = set(df.loc[df['portal_metadata_lag_flag'].fillna(False).astype(bool), 'catalogNumber'].astype(str).str.strip().str.upper()) if ('portal_metadata_lag_flag' in df.columns and 'catalogNumber' in df.columns) else set()
+if _ovr_stats.get('curated_overrides') or _ovr_stats.get('g1_rerouted'):
+    print(f"[Preflight: Overrides & G1 Re-Routing] Applied {_ovr_stats['curated_overrides']} curated overrides and {_ovr_stats['g1_rerouted']} G1 DNA re-routes.")
 
 from scripts.core.taxonomy_authority import apply_corpus_authority_tiers, evaluate_eastern_na_cohort_filter
 df = apply_corpus_authority_tiers(df)
@@ -224,12 +239,15 @@ if non_demo_pf and Path(target_db_path).is_file():
             _conn_g1.close()
     except Exception:
         pass
-if g1_dna_cats and 'exsiccatae_key' in df.columns and 'catalogNumber' in df.columns:
+g1_dna_cats_up = {c.upper() for c in g1_dna_cats}
+if g1_dna_cats_up and 'exsiccatae_key' in df.columns and 'catalogNumber' in df.columns:
     _df_cats = df['catalogNumber'].astype(str).str.strip()
     _df_exs = df['exsiccatae_key'].fillna('').astype(str).str.strip()
-    _g1_exs_local = set(_df_exs[_df_cats.isin(g1_dna_cats)]) - {''}
+    _g1_exs_local = set(_df_exs[_df_cats.str.upper().isin(g1_dna_cats_up)]) - {''}
     if _g1_exs_local:
-        g1_dna_cats.update(c for c in _df_cats[_df_exs.isin(_g1_exs_local)] if c)
+        _new_g1 = {c for c in _df_cats[_df_exs.isin(_g1_exs_local)] if c}
+        g1_dna_cats.update(_new_g1)
+        g1_dna_cats_up.update(c.upper() for c in _new_g1)
 
 misidentified_cats = set()
 flagged_ramets = set()
@@ -376,7 +394,8 @@ if exclude_misidentified:
             misidentified_cats.add(c_val)
 
     before_misid_n = len(df)
-    df = df[~df['catalogNumber'].astype(str).str.strip().isin(misidentified_cats)].copy()
+    _misid_up = {c.upper() for c in misidentified_cats} - rerouted_cats_up
+    df = df[~df['catalogNumber'].astype(str).str.strip().str.upper().isin(_misid_up)].copy()
     print(
         f'[Preflight: Exclude Misidentified] Source={triage_source_raw!r} (SQLite runs={db_run_count}, CSV reports={len(triage_files)}): '
         f'evicted {before_misid_n - len(df)} sheets where 100% of triaged ramets were flagged '

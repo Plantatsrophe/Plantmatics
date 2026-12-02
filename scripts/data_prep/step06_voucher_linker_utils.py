@@ -272,7 +272,7 @@ def _get_voucher_lookup_ctx(vouchers: Sequence[Mapping[str, Any]]) -> Dict[str, 
     if hit is not None and hit["ref"] is vouchers and hit["len"] == n_v and hit["first"] is first_v and hit["last"] is last_v:
         return hit
     if len(_VOUCHER_LOOKUP_CACHE) >= 4: _VOUCHER_LOOKUP_CACHE.clear()
-    by_cat = {str(v.get("catalogNumber") or ""): v for v in vouchers if v.get("catalogNumber")}
+    by_cat = {str(v.get("catalogNumber") or "").strip(): v for v in vouchers if str(v.get("catalogNumber") or "").strip()}
     by_cat_ci = {k.upper(): v for k, v in by_cat.items()}
     by_strip_cat: Dict[str, List[Mapping[str, Any]]] = {}
     rec_entries: List[Tuple[str, str, Mapping[str, Any]]] = []

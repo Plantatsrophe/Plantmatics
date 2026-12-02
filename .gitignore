@@ -511,6 +511,9 @@ data/cytology/**
 data/taxonomy/*.csv
 data/taxonomy/*.json
 !data/taxonomy/.gitkeep
+!data/taxonomy/curated_voucher_overrides.csv
+!data/taxonomy/user_query_vouchers.csv
+!data/taxonomy/curated_locus_classicus.csv
 
 data/environmental/usgs_ds801_soils.csv
 data/environmental/nwi_point_cache.jsonl

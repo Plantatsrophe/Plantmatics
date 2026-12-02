@@ -6,18 +6,15 @@ _pipe_preflight_py_part_b() {
 if target_tier and 'determiner_tier' in df.columns:
     before_tier_n = len(df)
     tier_vals = df['determiner_tier'].astype(str).str.strip()
-    is_g1_df = (
-        df['catalogNumber'].astype(str).str.strip().isin(g1_dna_cats)
-        if (g1_dna_cats and 'catalogNumber' in df.columns)
-        else False
-    )
+    is_g1_df = (df['catalogNumber'].astype(str).str.strip().str.upper().isin(g1_dna_cats_up) if (g1_dna_cats_up and 'catalogNumber' in df.columns) else False)
+    is_nov_df = df['species_standardized'].eq(NOVEL_SPECIES_LABEL) if 'species_standardized' in df.columns else False
     if target_tier in ('Tier_1_Gold', 'Tier_1_2_Gold_Silver'):
         is_type_col = df['is_type_specimen'].fillna(False).astype(bool) if 'is_type_specimen' in df.columns else False
         allow_t = ['Tier_1_Gold', 'Tier_0_Type'] + (['Tier_2_Silver'] if target_tier == 'Tier_1_2_Gold_Silver' else [])
-        df = df[tier_vals.isin(allow_t) | is_type_col | is_g1_df].copy()
+        df = df[tier_vals.isin(allow_t) | is_type_col | is_g1_df | is_nov_df].copy()
     else:
-        df = df[tier_vals == target_tier].copy()
-    print(f'[Preflight: Determiner Tier] Filtered to determiner_tier == {target_tier!r} (+ types and G1 DNA vouchers when Tier_1_Gold): retained {len(df)} / {before_tier_n} vouchers.')
+        df = df[(tier_vals == target_tier) | is_nov_df].copy()
+    print(f'[Preflight: Determiner Tier] Filtered to determiner_tier == {target_tier!r} (+ types, G1 DNA, and novel queries): retained {len(df)} / {before_tier_n} vouchers.')
 
 if exclude_taxa:
     before_n = len(df)
@@ -230,24 +227,25 @@ if focal_raw:
             f'Outgroup anchors (Gold->Silver->Bronze): {outgroup_counts} | Tier breakdown: {outgroup_tiers} '
             f'(Total: {len(subset_df)})'
         )
+    subset_df, _n_nov = attach_routed_novel_queries(subset_df, df, focal_taxon, _ws_tax_root, db_path=(Path(target_db_path) if non_demo_pf else None), phase_a_reports_dir=locals().get('ts_reports'))
+    if _n_nov:
+        print(f'[Preflight: Putative Novel Queries] Routed {_n_nov} Packera sp. nov. query sheet(s) passively to {focal_taxon}.')
 else:
     subset_df = df
 
 if target_tier and 'determiner_tier' in subset_df.columns:
     sub_tiers = subset_df['determiner_tier'].astype(str).str.strip()
-    is_g1_sub = (
-        subset_df['catalogNumber'].astype(str).str.strip().isin(g1_dna_cats)
-        if (g1_dna_cats and 'catalogNumber' in subset_df.columns)
-        else False
-    )
+    is_g1_sub = (subset_df['catalogNumber'].astype(str).str.strip().str.upper().isin(g1_dna_cats_up) if (g1_dna_cats_up and 'catalogNumber' in subset_df.columns) else False)
+    is_nov_sub = subset_df['species_standardized'].eq(NOVEL_SPECIES_LABEL) if 'species_standardized' in subset_df.columns else False
     if target_tier in ('Tier_1_Gold', 'Tier_1_2_Gold_Silver'):
         sub_types = subset_df['is_type_specimen'].fillna(False).astype(bool) if 'is_type_specimen' in subset_df.columns else False
         allow_sub = ['Tier_1_Gold', 'Tier_0_Type'] + (['Tier_2_Silver'] if target_tier == 'Tier_1_2_Gold_Silver' else [])
-        subset_df = subset_df[sub_tiers.isin(allow_sub) | sub_types | is_g1_sub].copy()
+        subset_df = subset_df[sub_tiers.isin(allow_sub) | sub_types | is_g1_sub | is_nov_sub].copy()
     else:
-        subset_df = subset_df[sub_tiers == target_tier].copy()
+        subset_df = subset_df[(sub_tiers == target_tier) | is_nov_sub].copy()
 if exclude_misidentified and misidentified_cats:
-    subset_df = subset_df[~subset_df['catalogNumber'].astype(str).str.strip().isin(misidentified_cats)].copy()
+    _sub_misid_up = {c.upper() for c in misidentified_cats} - rerouted_cats_up
+    subset_df = subset_df[~subset_df['catalogNumber'].astype(str).str.strip().str.upper().isin(_sub_misid_up)].copy()
 
 manifest_path = tables_dir / 'extracted_leaf_manifest.csv'
 manifest_df = pd.read_csv(manifest_path, low_memory=False) if manifest_path.exists() and manifest_path.stat().st_size > 0 else None
@@ -289,7 +287,7 @@ subset_df = spatially_balance_and_thin_vouchers(
     max_per_region=max_per_region,
     primary_duplicates_only=True,
     preserve_all_gold=(not (target_tier in ('Tier_1_Gold', 'Tier_1_2_Gold_Silver') and spatial_thin_km > 0.0)),
-    preserve_catalog_numbers=sorted(g1_dna_cats) if g1_dna_cats else None,
+    preserve_catalog_numbers=sorted({c for c in subset_df['catalogNumber'].astype(str).str.strip() if c.upper() in g1_dna_cats_up} | set(subset_df.loc[subset_df['species_standardized'].eq(NOVEL_SPECIES_LABEL), 'catalogNumber'].astype(str).str.strip())) or None,
     manifest_df=manifest_df,
     workspace_dir=root_data.parent,
 )
