@@ -212,6 +212,54 @@ class TestStep01NovelQueryWorkflow(unittest.TestCase):
             self.assertEqual(calls["Q_UCS"], "Unconfirmed_Candidate_Species_UCS")
             self.assertEqual(calls["Q_MATCH"], "Conspecific_Morphological_Match")
 
+    def test_step07_open_set_genomic_rejection_coancestry_exclusivity(self) -> None:
+        if not rscript_available():
+            self.skipTest("Rscript unavailable or fast audit active")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            out_json, r_script = tmp / "osr_geno.json", tmp / "check_osr_geno.R"
+            r_script.write_text(
+                'source("scripts/analysis/step07_novel_query_utils.R")\n'
+                'df <- data.frame(\n'
+                '  catalogNumber = c("REF_SER", "Q_EXCL_UCS", "Q_EXCL_CCS", "Q_SHARED_MATCH"),\n'
+                '  species_standardized = c("Packera serpenticola", rep("Packera sp. nov.", 3L)),\n'
+                '  concept_synonymy_status = c("Accepted", rep("Putative_Novel_Query", 3L)),\n'
+                '  min_congener_mahal_d2 = c(1.0, 9.0, 32.0, 2.5),\n'
+                '  open_set_df = c(10.0, 10.0, 10.0, 10.0),\n'
+                '  open_set_novelty_p = c(0.95, 0.55, 0.004, 0.90),\n'
+                '  min_congener_taxon = c("Packera serpenticola", "Packera paupercula", "Packera aurea", "Packera serpenticola"),\n'
+                '  cda_predicted_taxon = c("Packera serpenticola", "Packera dubia", "Packera aurea", "Packera serpenticola"),\n'
+                '  cda_posterior_prob = c(0.99, 0.42, 0.65, 0.92),\n'
+                '  edaphic_z_score = c(0.4, 0.0, 0.0, 0.6),\n'
+                '  nearest_type_basionym_edaphic_z = c(0.4, 0.52, 2.45, 0.6),\n'
+                '  geno_quality_pass = c(TRUE, TRUE, TRUE, TRUE),\n'
+                '  geno_predicted_taxon = c("Packera serpenticola", "Packera serpenticola", "Open_Set_Novel_Lineage", "Packera serpenticola"),\n'
+                '  geno_posterior_prob = c(1.0, 1.0, NA_real_, 0.98),\n'
+                '  coancestry_cluster = c("Coanc_Cluster_2", "Coanc_Cluster_6", "Coanc_Cluster_1", "Coanc_Cluster_2"),\n'
+                '  hybrid_generation_class = c("Pure_Parent_1", "Divergent_NonHybrid_Lineage", "Divergent_NonHybrid_Lineage", "Pure_Parent_1"),\n'
+                '  nearest_tree_sister_taxon = c("Packera aurea", "Packera aurea", "Packera aurea", "Packera serpenticola"),\n'
+                '  geno_open_set_rejected = c(0L, 0L, 1L, 0L),\n'
+                '  taxonomic_status_call = rep("Ambiguous", 4L),\n'
+                '  taxonomic_treatment_broad = rep("Review", 4L),\n'
+                '  taxonomic_treatment_subtype = rep("Confirmed_Species", 4L),\n'
+                '  synthesis_triage_priority = rep("MEDIUM", 4L),\n'
+                '  synthesis_triage_action = rep("Review", 4L),\n'
+                '  recommended_determination = rep("Packera serpenticola", 4L),\n'
+                '  synthesis_rationale = rep("", 4L),\n'
+                '  stringsAsFactors = FALSE\n'
+                ')\n'
+                'out <- evaluate_step07_novel_query_vouchers(df)\n'
+                f'jsonlite::write_json(list(sub = as.list(stats::setNames(out$taxonomic_treatment_subtype, out$catalogNumber)), act = as.list(stats::setNames(out$synthesis_triage_action, out$catalogNumber))), {json.dumps(str(out_json))}, auto_unbox = TRUE)\n',
+                encoding="utf-8",
+            )
+            proc = run_warm_r_cmd(["Rscript", str(r_script)], stage_key="step07", cwd=PROJECT_ROOT, skip_figures=True)
+            self.assertEqual(proc.returncode, 0, f"R open-set genomic rejection probe failed:\n{proc.stdout}\n{proc.stderr}")
+            res = json.loads(out_json.read_text(encoding="utf-8"))
+            self.assertEqual(res["sub"]["Q_EXCL_UCS"], "Unconfirmed_Candidate_Species_UCS")
+            self.assertEqual(res["act"]["Q_EXCL_UCS"], "Evaluate_OpenSet_Genomic_Divergent_UCS")
+            self.assertEqual(res["sub"]["Q_EXCL_CCS"], "Candidate_Novel_Species_CCS")
+            self.assertEqual(res["sub"]["Q_SHARED_MATCH"], "Conspecific_Morphological_Match")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -298,6 +298,38 @@ run_step06_genomic_phylogenomics <- function(opts) {
   pub_eval <- evaluate_public_backbone_and_organellar(pass_df, raw_geno_dir, out_dir)
   is_admixed[tri_res$hybrid_class == "Divergent_NonHybrid_Lineage"] <- 0L
 
+  # Open-set genomic rejection gate (Malinsky et al. 2018 fineRADstructure exclusivity + Leys et al. 2013 MAD distance)
+  is_novel_q <- if ("is_putative_novel_or_hybrid_query" %in% names(pass_df)) (!is.na(pass_df$is_putative_novel_or_hybrid_query) & as.integer(pass_df$is_putative_novel_or_hybrid_query) == 1L) else rep(FALSE, nrow(pass_df))
+  is_pol_row <- if (is_intra_pol && ("role_in_run" %in% names(pass_df))) (!is.na(pass_df$role_in_run) & (pass_df$role_in_run == "polarizing_sister")) else rep(FALSE, nrow(pass_df))
+  coanc_ref_clusters <- unique(coanc_full_cl[ref_idx][!is.na(coanc_full_cl[ref_idx]) & nzchar(coanc_full_cl[ref_idx])])
+  geno_coanc_excl <- as.integer(
+    !(seq_len(nrow(pass_df)) %in% ref_idx) & !is_pol_row &
+      !is.na(coanc_full_cl) & nzchar(coanc_full_cl) &
+      (length(coanc_ref_clusters) >= 1L) & !(coanc_full_cl %in% coanc_ref_clusters)
+  )
+  geno_near_ref_d <- vapply(seq_len(nrow(pass_df)), function(i) {
+    mates <- setdiff(ref_idx, i); if (length(mates) == 0L) return(NA_real_)
+    vv <- d_mat[i, mates]; vv <- vv[is.finite(vv)]; if (length(vv) == 0L) NA_real_ else min(vv)
+  }, numeric(1L))
+  ref_nn_cut <- Inf
+  if (length(ref_idx) >= 3L) {
+    rn_fin <- geno_near_ref_d[ref_idx]; rn_fin <- rn_fin[is.finite(rn_fin)]
+    if (length(rn_fin) >= 2L) ref_nn_cut <- stats::median(rn_fin) + 2.5 * max(0.02, stats::mad(rn_fin))
+  }
+  geno_open_rej <- as.integer(
+    (is_novel_q | is_holdout) & !is_pol_row & (is_admixed == 0L) & (
+      (geno_coanc_excl == 1L) |
+      (!is.na(tri_res$hybrid_class) & tri_res$hybrid_class == "Divergent_NonHybrid_Lineage") |
+      (is.finite(geno_near_ref_d) & is.finite(ref_nn_cut) & (geno_near_ref_d > ref_nn_cut))
+    )
+  )
+  open_rej_nov <- is_novel_q & (geno_open_rej == 1L)
+  if (any(open_rej_nov)) {
+    pred_taxon[open_rej_nov] <- "Open_Set_Novel_Lineage"
+    post_prob[open_rej_nov] <- NA_real_
+    margin_vec[open_rej_nov] <- NA_real_
+  }
+
   cl_tmp <- file.path(out_dir, "parsed_genomic_clusters_tmp.csv")
   utils::write.csv(data.frame(genetic_sample_id = pass_df$genetic_sample_id, genetic_cluster = gen_cluster, stringsAsFactors = FALSE), cl_tmp, row.names = FALSE)
   py_bin <- if (file.exists(".venv/bin/python")) ".venv/bin/python" else Sys.which("python3")
@@ -329,7 +361,9 @@ run_step06_genomic_phylogenomics <- function(opts) {
     patristic_dist_to_dubia = round(phylo_res$sample_metrics$patristic_dist_to_dubia, 6),
     replicate_pair_concordance = round(rep_conc, 4), hybrid_index_h = tri_res$hybrid_index_h,
     interspecific_ancestry_q12 = tri_res$q12, hybrid_generation_class = tri_res$hybrid_class,
-    coancestry_cluster = coanc_full_cl, f_branch_max = fb_res$f_branch_max, f_branch_donor_taxon = fb_res$f_branch_donor_taxon,
+    coancestry_cluster = coanc_full_cl, geno_coancestry_exclusive = geno_coanc_excl,
+    geno_nearest_ref_dist = round(geno_near_ref_d, 6), geno_open_set_rejected = geno_open_rej,
+    f_branch_max = fb_res$f_branch_max, f_branch_donor_taxon = fb_res$f_branch_donor_taxon,
     snaq_gamma_minor = cf_res$sample_gamma, coalescent_gdi = gdi_vec, bpp_introgression_bf = bf_vec,
     mmrr_beta_ibd = NA_real_, mmrr_beta_ibe = NA_real_, mmrr_p_ibe = NA_real_,
     public_backbone_clade = pub_eval$public_backbone_clade, public_phytop_ils_index = pub_eval$public_phytop_ils_index,

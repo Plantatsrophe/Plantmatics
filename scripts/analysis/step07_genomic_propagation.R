@@ -35,14 +35,14 @@ propagate_exsiccatae_isoduplicates <- function(df, ga_df = NULL) {
   recn <- .norm_record_number(.pick_chr_prop(df, "recordNumber", "")); evdt <- tolower(substr(trimws(.pick_chr_prop(df, "eventDate", "")), 1L, 10L))
   gkey <- ifelse(nzchar(ex_k), ex_k, ifelse(nzchar(sur) & nzchar(recn), paste(sur, recn, evdt, sep = "|"), ""))
   nonempty_k <- gkey[nzchar(gkey)]; if (length(nonempty_k) < 2L) return(df)
-  ktab <- table(nonempty_k); is_donor <- (tier %in% g1_tiers) & qc & !adm & nzchar(pred) & (pred != "Unknown") & nzchar(gkey); if (!any(is_donor)) return(df)
+  ktab <- table(nonempty_k); is_donor <- (tier %in% g1_tiers) & qc & !adm & nzchar(pred) & !(pred %in% c("Unknown", "Open_Set_Novel_Lineage")) & nzchar(gkey); if (!any(is_donor)) return(df)
   is_type <- .is_type_prop(df); cat_vec <- if ("catalogNumber" %in% names(df)) as.character(df$catalogNumber) else as.character(seq_len(n))
   n_pl <- if ("n_plant_individuals" %in% names(df)) suppressWarnings(as.integer(df$n_plant_individuals)) else rep(1L, n)
   is_multi <- (as.integer(table(cat_vec)[cat_vec]) > 1L) | (!is.na(n_pl) & n_pl > 1L); is_mo <- .pick_bool_prop(df, c("morphometric_outlier_flag", "is_morph_outlier"), FALSE); pool <- .compute_morph_pool_prop(df)
   copy_cols <- intersect(c("genetic_sample_id", "geno_predicted_taxon", "geno_posterior_prob", "geno_margin", "q_max", "q_admixture_json", "genetic_cluster", "is_geno_admixed",
     "is_putative_novel_or_hybrid_query", "geno_quality_pass", "geno_parent_1", "geno_parent_2", "nearest_tree_sister_taxon", "patristic_dist_to_dubia", "replicate_pair_concordance",
     "hdplot_retained_loci", "inferred_cytotype", "nquire_delta_logl", "plastid_clade", "its_ribotype", "cytonuclear_discordant", "hybrid_index_h", "interspecific_ancestry_q12",
-    "hybrid_generation_class", "coancestry_cluster", "f_branch_max", "f_branch_donor_taxon", "snaq_gamma_minor", "coalescent_gdi", "bpp_introgression_bf", "mmrr_beta_ibd",
+    "hybrid_generation_class", "coancestry_cluster", "geno_coancestry_exclusive", "geno_nearest_ref_dist", "geno_open_set_rejected", "f_branch_max", "f_branch_donor_taxon", "snaq_gamma_minor", "coalescent_gdi", "bpp_introgression_bf", "mmrr_beta_ibd",
     "mmrr_beta_ibe", "mmrr_p_ibe", "public_backbone_clade", "public_phytop_ils_index", "public_phytop_ih_index", "public_plastome_match", "public_its_match", "waxy_lineage_match"), names(df))
   for (k in unique(gkey[is_donor])) {
     if (is.na(ktab[k]) || ktab[k] < 2L) next

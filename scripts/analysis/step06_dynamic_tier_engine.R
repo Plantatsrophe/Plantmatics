@@ -152,9 +152,9 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
                 "species_standardized", "public_plastome_match", "public_its_match", "waxy_lineage_match",
                 "typified_basionym", "concept_synonymy_status")
   num_cols <- c("geno_posterior_prob", "geno_margin", "q_max", "patristic_dist_to_dubia", "replicate_pair_concordance",
-                "hybrid_index_h", "interspecific_ancestry_q12", "f_branch_max", "snaq_gamma_minor", "coalescent_gdi",
+                "hybrid_index_h", "interspecific_ancestry_q12", "geno_nearest_ref_dist", "f_branch_max", "snaq_gamma_minor", "coalescent_gdi",
                 "bpp_introgression_bf", "mmrr_beta_ibd", "mmrr_beta_ibe", "mmrr_p_ibe", "public_phytop_ils_index", "public_phytop_ih_index")
-  int_cols <- c("is_geno_admixed", "geno_quality_pass", "is_putative_novel_or_hybrid_query")
+  int_cols <- c("is_geno_admixed", "geno_quality_pass", "is_putative_novel_or_hybrid_query", "geno_coancestry_exclusive", "geno_open_set_rejected")
   if (!is.data.frame(df) || nrow(df) == 0L) {
     empty <- as.data.frame(stats::setNames(c(lapply(str_cols, function(x) character(0)), lapply(num_cols, function(x) numeric(0)), lapply(int_cols, function(x) integer(0))), c(str_cols, num_cols, int_cols)), stringsAsFactors = FALSE)
     return(empty)
