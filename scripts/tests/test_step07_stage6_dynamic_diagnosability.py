@@ -21,8 +21,9 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 source("scripts/figures/theme_packera_pub.R")
 source("scripts/analysis/step07_diagnosability_key_utils.R")
 source("scripts/figures/step07_diagnosability_figures.R")
+source("scripts/figures/step07_diagnosability_single_fig.R")
 args <- commandArgs(trailingOnly = TRUE)
-out_json <- args[1L]; out_png <- args[2L]
+out_json <- args[1L]; out_png <- args[2L]; out_single_png <- args[3L]
 
 # 1. Verify ss_lin bug fix: core lineage (N=30) beats alphabetically-earlier Allopatric_Disjunct_Sector (N=8)
 df_ss <- data.frame(
@@ -65,12 +66,33 @@ render_lineage_diagnosability_png(df_wet, lin_w, oof_w, key_w, "Packera crawford
 # 3. Verify clean regime labels carry zero Coastal_Plain_Sand_Matrix / Piedmont_Upland_Outcrop hardcoding
 lbl_clean <- .clean_regime_lbl(c("Ecotype_1_lithic_outcrop_index_Low", "Ecotype_2_lithic_outcrop_index_High"))
 
+# 4. Verify single-lineage (G = 1) Uniform_Single_Species renders 4-panel cohesion plate (e.g., Packera serpenticola)
+df_serp <- data.frame(
+  catalogNumber = sprintf("SP_%02d", 1:24),
+  species_standardized = rep("Packera serpenticola", 24L),
+  determiner_tier = c(rep("Tier_1_Gold", 14L), rep("Tier_2_Silver", 10L)),
+  is_type_specimen = c(rep(TRUE, 6L), rep(FALSE, 18L)),
+  is_edaphic_eligible_coord = rep(TRUE, 24L),
+  soil_ca_mg_molar_ratio = rnorm(24L, 0.72, 0.04),
+  soil_ultramafic_ni_cr_index = rnorm(24L, 3.95, 0.03),
+  PC1 = rnorm(24L, 0.0, 0.1), PC2 = rnorm(24L, 0.0, 0.08),
+  blade_length_mm = rnorm(24L, 29.0, 4.0), blade_width_mm = rnorm(24L, 20.0, 3.0),
+  aspect_ratio = rnorm(24L, 1.3, 0.15), dissection_index = rnorm(24L, 1.16, 0.05),
+  taxon_reported_cytotypes = rep("3x", 24L),
+  stringsAsFactors = FALSE
+)
+serp_eco_ax <- .select_single_lineage_eco_axes(df_serp)
+render_lineage_diagnosability_png(df_serp, rep(NA_character_, 24L), list(available = FALSE), data.frame(), "Packera serpenticola", out_single_png)
+
 jsonlite::write_json(list(
   ss_lineage = lin_ss$ss_lineage,
   sep_axes = sep_w$axes,
   sep_source = sep_w$source,
   png_exists = file.exists(out_png),
   png_size = if (file.exists(out_png)) as.integer(file.info(out_png)$size) else 0L,
+  single_png_exists = file.exists(out_single_png),
+  single_png_size = if (file.exists(out_single_png)) as.integer(file.info(out_single_png)$size) else 0L,
+  serp_eco_axes = serp_eco_ax,
   lbl_clean = lbl_clean
 ), out_json, auto_unbox = TRUE)
 """
@@ -85,6 +107,7 @@ class TestStep07Stage6DynamicDiagnosability(unittest.TestCase):
             "scripts/analysis/step07_diagnosability_key_utils.R",
             "scripts/analysis/step07_lineage_diagnosability.R",
             "scripts/figures/step07_diagnosability_figures.R",
+            "scripts/figures/step07_diagnosability_single_fig.R",
             "scripts/pipeline/step07_focal_report_writer.py",
             "scripts/analysis/step05_type_niche_utils.R",
         ):
@@ -98,9 +121,9 @@ class TestStep07Stage6DynamicDiagnosability(unittest.TestCase):
     def test_dynamic_axes_ss_lin_fix_and_4panel_png(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
-            r_p, out_j, out_p = tmp / "p4_probe.R", tmp / "p4_out.json", tmp / "fig_s6_crawfordii.png"
+            r_p, out_j, out_p, out_sp = tmp / "p4_probe.R", tmp / "p4_out.json", tmp / "fig_s6_crawfordii.png", tmp / "fig_s6_serpenticola.png"
             r_p.write_text(_R_STAGE6_PROBE, encoding="utf-8")
-            proc = run_warm_r_cmd(["Rscript", str(r_p), str(out_j), str(out_p)], stage_key="step07", cwd=PROJECT_ROOT, skip_figures=False)
+            proc = run_warm_r_cmd(["Rscript", str(r_p), str(out_j), str(out_p), str(out_sp)], stage_key="step07", cwd=PROJECT_ROOT, skip_figures=False)
             self.assertEqual(proc.returncode, 0, f"P4 R probe failed:\n{proc.stdout}\n{proc.stderr}")
             res = json.loads(out_j.read_text(encoding="utf-8"))
             self.assertEqual(res["ss_lineage"], "Sensu_Stricto_Primary_Range_Core")
@@ -111,6 +134,10 @@ class TestStep07Stage6DynamicDiagnosability(unittest.TestCase):
             self.assertTrue(res["png_exists"])
             self.assertGreater(int(res["png_size"]), 20000)
             self.assertTrue(out_p.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
+            self.assertTrue(res["single_png_exists"])
+            self.assertGreater(int(res["single_png_size"]), 20000)
+            self.assertTrue(out_sp.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
+            self.assertEqual(res["serp_eco_axes"], ["soil_ca_mg_molar_ratio", "soil_ultramafic_ni_cr_index"])
             self.assertNotIn("Coastal_Plain_Sand_Matrix", res["lbl_clean"])
 
 

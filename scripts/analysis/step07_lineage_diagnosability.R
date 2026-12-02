@@ -25,6 +25,7 @@ suppressPackageStartupMessages({
 .src_s06d("core/db_utils.R")
 .src_s06d("analysis/step07_diagnosability_key_utils.R")
 .src_s06d("figures/step07_diagnosability_figures.R")
+.src_s06d("figures/step07_diagnosability_single_fig.R")
 
 .write_csv_atomic_s06d <- function(df_obj, path_out) {
   dir.create(dirname(path_out), recursive = TRUE, showWarnings = FALSE)
@@ -229,7 +230,7 @@ main_stage06_diagnosability <- function() {
     merged$log1p_capitulum_count <- ifelse(is.finite(cc_v) & cc_v >= 1, round(log1p(cc_v), 5), NA_real_)
   }
   lin_res <- assign_stage06_candidate_lineages(merged, min_n = 5L)
-  morph_cols <- select_stage06_morph_features(merged)
+  morph_cols <- select_stage06_morph_features(merged, lineage_vec = lin_res$lineage)
   oof_res <- run_candidate_lineage_oof_cda(merged, lin_res$lineage, morph_cols)
   pair_df <- if (isTRUE(oof_res$available)) augment_pairwise_niche_and_pheno(merged, lin_res$lineage, oof_res$pair_df) else data.frame()
   key_df <- build_dichotomous_key_table(merged, lin_res$lineage)

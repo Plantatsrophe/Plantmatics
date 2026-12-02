@@ -286,7 +286,7 @@ select_stage06_separating_eco_axes <- function(df, lineage_vec, key_df = NULL, m
   )
   # Add per-lineage ploidy summary if available
   pl_v <- if ("voucher_ploidy_level" %in% names(df)) suppressWarnings(as.integer(df$voucher_ploidy_level)) else rep(NA_integer_, nrow(df))
-  n_pl_v <- sum(is.finite(pl_v) & !is.na(lineage_vec))
+  n_pl_v <- if (any(!is.na(lineage_vec))) sum(is.finite(pl_v) & !is.na(lineage_vec)) else sum(is.finite(pl_v))
   tier_pretty <- gsub("_", " ", tier_lbl)
   sis_note <- if (nzchar(gctx$polarizing_sister)) sprintf(" | Sister: %s", gctx$polarizing_sister) else ""
   sub_txt <- sprintf("%s | %s (vouchers w/ ploidy=%d)%s", tier_pretty, cyto_note, n_pl_v, sis_note)
@@ -309,7 +309,12 @@ render_lineage_diagnosability_png <- function(
 ) {
   if (!requireNamespace("ggplot2", quietly = TRUE) || !exists("save_packera_png_300", mode = "function")) return(invisible(NULL))
   valid_lin <- sort(unique(stats::na.omit(lineage_vec)))
-  if (length(valid_lin) < 2L || !isTRUE(oof_res$available)) return(invisible(NULL))
+  if (length(valid_lin) < 2L || !isTRUE(oof_res$available)) {
+    if (exists("render_single_lineage_cohesion_png", mode = "function")) {
+      return(render_single_lineage_cohesion_png(df, focal_taxon, out_png, src_dir = src_dir))
+    }
+    return(invisible(NULL))
+  }
   G <- length(valid_lin)
 
   pal_cols <- if (exists("TOL_OKABE_24")) unname(TOL_OKABE_24[seq_along(valid_lin)]) else c("#0072B2", "#D55E00", "#009E73", "#CC79A7")[seq_along(valid_lin)]

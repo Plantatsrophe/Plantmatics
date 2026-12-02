@@ -119,7 +119,7 @@ assign_stage06_candidate_lineages <- function(df, min_n = 5L) {
   list(lineage = lin, ss_lineage = ss_lin, valid_lineages = sort(valid_l), n_lineages = length(valid_l))
 }
 
-select_stage06_morph_features <- function(df) {
+select_stage06_morph_features <- function(df, lineage_vec = NULL) {
   pc_cols <- grep("^PC[0-9]+$", names(df), value = TRUE)
   if (length(pc_cols) > 6L) pc_cols <- pc_cols[seq_len(6L)]
   ect_cols <- intersect(c("ECT_PC1", "ECT_PC2", "ECT_PC3", "ect_lobe_complexity"), names(df))
@@ -131,12 +131,14 @@ select_stage06_morph_features <- function(df) {
     "blade_cie_l_q85_sheet_delta", "log1p_capitulum_count", vest_cols
   ), names(df))
   cand <- unique(c(pc_cols, ect_cols, arch_cols))
+  use_mask <- if (!is.null(lineage_vec) && sum(!is.na(lineage_vec)) >= 12L) !is.na(lineage_vec) else rep(TRUE, nrow(df))
+  denom <- max(1L, sum(use_mask))
   keep <- character(0)
   for (cl in cand) {
-    v <- suppressWarnings(as.numeric(df[[cl]]))
+    v <- suppressWarnings(as.numeric(df[[cl]][use_mask]))
     fin <- v[is.finite(v)]
     min_cov <- if (cl %in% c(vest_cols, "log1p_capitulum_count")) 0.25 else 0.55
-    if (length(fin) >= 12L && stats::sd(fin) > 1e-6 && (length(fin) / max(1L, nrow(df))) >= min_cov) {
+    if (length(fin) >= 12L && stats::sd(fin) > 1e-6 && (length(fin) / denom) >= min_cov) {
       keep <- c(keep, cl)
     }
   }
