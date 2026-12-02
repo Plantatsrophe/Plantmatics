@@ -47,6 +47,7 @@ STEP07_CEILINGS: Dict[Path, int] = {
     PROJECT_ROOT / "scripts" / "analysis" / "step07_genomic_report_utils.R": 320,
     PROJECT_ROOT / "scripts" / "figures" / "step07_figures.R": 420,
     PROJECT_ROOT / "scripts" / "figures" / "step07b_network_figures.R": 320,
+    PROJECT_ROOT / "scripts" / "figures" / "step07_diagnosability_figures.R": 460,
 }
 
 _R_STR_RE = re.compile(r'"([^"\\]|\\.)*"|\'([^\'\\]|\\.)*\'', re.DOTALL)

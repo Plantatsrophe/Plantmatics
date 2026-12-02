@@ -24,6 +24,7 @@ suppressPackageStartupMessages({
 .src_s06d("figures/theme_packera_pub.R")
 .src_s06d("core/db_utils.R")
 .src_s06d("analysis/step07_diagnosability_key_utils.R")
+.src_s06d("figures/step07_diagnosability_figures.R")
 
 .write_csv_atomic_s06d <- function(df_obj, path_out) {
   dir.create(dirname(path_out), recursive = TRUE, showWarnings = FALSE)
@@ -39,7 +40,7 @@ parse_stage06_diag_args <- function(args = commandArgs(trailingOnly = TRUE)) {
       mo("--source-run", type = "character", default = ""),
       mo("--run-dir", type = "character", default = ""),
       mo("--run-id", type = "character", default = ""),
-      mo("--focal-taxon", type = "character", default = "Packera dubia"),
+      mo("--focal-taxon", type = "character", default = ""),
       mo("--demo", action = "store_true", default = FALSE)
     )
     opts <- optparse::parse_args(optparse::OptionParser(option_list = ol), args = args)
@@ -60,9 +61,12 @@ resolve_source_run_dir <- function(src_tok) {
   stop(sprintf("Stage 06 could not locate Stage 03 source run tables for --source-run='%s'", clean))
 }
 
-adjudicate_lineage_ranks <- function(df, lin_res, oof_res, pair_df, key_df, focal_taxon) {
+adjudicate_lineage_ranks <- function(df, lin_res, oof_res, pair_df, key_df, focal_taxon, sep_axes_res = NULL) {
   valid_lin <- lin_res$valid_lineages
   ss_lin <- lin_res$ss_lineage
+  ax_sel <- if (is.list(sep_axes_res) && length(sep_axes_res$axes) >= 1L) sep_axes_res$axes else character(0)
+  ax1 <- if (length(ax_sel) >= 1L) ax_sel[1L] else ""
+  ax2 <- if (length(ax_sel) >= 2L) ax_sel[2L] else ""
   if (length(valid_lin) < 2L) {
     return(data.frame(
       candidate_lineage = if (length(valid_lin) == 1L) valid_lin[1L] else gsub("[[:space:]]+", "_", focal_taxon),
@@ -70,8 +74,9 @@ adjudicate_lineage_ranks <- function(df, lin_res, oof_res, pair_df, key_df, foca
       global_oof_morph_accuracy = NA_real_, oof_morph_recall = NA_real_,
       reproductive_oof_morph_accuracy = NA_real_, reproductive_oof_recall = NA_real_, passes_75_rule = FALSE,
       has_non_overlapping_key_trait = FALSE, median_soil_sand_pct = NA_real_, median_soil_ph = NA_real_,
-      median_lithic_outcrop_index = NA_real_, min_d_edaph_vs_others = 1.0, min_gap_km_vs_others = 0.0,
-      median_coalescent_gdi = 0.0, available_basionym = focal_taxon,
+      median_lithic_outcrop_index = NA_real_, top_sep_axis1_name = ax1, top_sep_axis1_median = NA_real_,
+      top_sep_axis2_name = ax2, top_sep_axis2_median = NA_real_, min_d_edaph_vs_others = 1.0, min_gap_km_vs_others = 0.0,
+      median_coalescent_gdi = NA_real_, available_basionym = focal_taxon,
       recommended_rank = "Uniform_Single_Species", stringsAsFactors = FALSE
     ))
   }
@@ -79,6 +84,8 @@ adjudicate_lineage_ranks <- function(df, lin_res, oof_res, pair_df, key_df, foca
   sand_v <- if ("fine_soil_sand" %in% names(df)) suppressWarnings(as.numeric(df$fine_soil_sand)) else rep(NA_real_, nrow(df))
   ph_v <- if ("fine_soil_ph" %in% names(df)) suppressWarnings(as.numeric(df$fine_soil_ph)) else rep(NA_real_, nrow(df))
   lith_v <- if ("lithic_outcrop_index" %in% names(df)) suppressWarnings(as.numeric(df$lithic_outcrop_index)) else rep(NA_real_, nrow(df))
+  ax1_v <- if (nzchar(ax1) && (ax1 %in% names(df))) suppressWarnings(as.numeric(df[[ax1]])) else rep(NA_real_, nrow(df))
+  ax2_v <- if (nzchar(ax2) && (ax2 %in% names(df))) suppressWarnings(as.numeric(df[[ax2]])) else rep(NA_real_, nrow(df))
   gdi_v <- if ("coalescent_gdi" %in% names(df)) suppressWarnings(as.numeric(df$coalescent_gdi)) else rep(NA_real_, nrow(df))
   is_type_v <- if ("is_type_specimen" %in% names(df)) (!is.na(df$is_type_specimen) & as.logical(df$is_type_specimen)) else rep(FALSE, nrow(df))
   typ_bas_v <- if ("typified_basionym" %in% names(df)) .nz_s06d(df$typified_basionym) else rep("", nrow(df))
@@ -98,7 +105,7 @@ adjudicate_lineage_ranks <- function(df, lin_res, oof_res, pair_df, key_df, foca
     pw_sub <- if (nrow(pair_df) > 0L) pair_df[pair_df$lineage_a == g | pair_df$lineage_b == g, , drop = FALSE] else data.frame()
     min_de <- if (nrow(pw_sub) > 0L && any(is.finite(pw_sub$d_edaph))) min(pw_sub$d_edaph, na.rm = TRUE) else NA_real_
     min_gap <- if (nrow(pw_sub) > 0L && any(is.finite(pw_sub$min_interlineage_gap_km))) min(pw_sub$min_interlineage_gap_km, na.rm = TRUE) else 0.0
-    med_gdi <- if (any(is.finite(gdi_v[idx]))) stats::median(gdi_v[idx], na.rm = TRUE) else 0.0
+    med_gdi <- if (any(is.finite(gdi_v[idx]))) stats::median(gdi_v[idx], na.rm = TRUE) else NA_real_
 
     # Resolve available basionym
     bas_lbl <- ""
@@ -140,9 +147,13 @@ adjudicate_lineage_ranks <- function(df, lin_res, oof_res, pair_df, key_df, foca
       median_soil_sand_pct = if (any(is.finite(sand_v[idx]))) round(stats::median(sand_v[idx], na.rm = TRUE), 1) else NA_real_,
       median_soil_ph = if (any(is.finite(ph_v[idx]))) round(stats::median(ph_v[idx], na.rm = TRUE), 2) else NA_real_,
       median_lithic_outcrop_index = if (any(is.finite(lith_v[idx]))) round(stats::median(lith_v[idx], na.rm = TRUE), 4) else NA_real_,
+      top_sep_axis1_name = ax1,
+      top_sep_axis1_median = if (any(is.finite(ax1_v[idx]))) round(stats::median(ax1_v[idx], na.rm = TRUE), 3) else NA_real_,
+      top_sep_axis2_name = ax2,
+      top_sep_axis2_median = if (any(is.finite(ax2_v[idx]))) round(stats::median(ax2_v[idx], na.rm = TRUE), 3) else NA_real_,
       min_d_edaph_vs_others = if (is.finite(min_de)) round(min_de, 3) else NA_real_,
       min_gap_km_vs_others = if (is.finite(min_gap)) round(min_gap, 1) else 0.0,
-      median_coalescent_gdi = round(med_gdi, 4),
+      median_coalescent_gdi = if (is.finite(med_gdi)) round(med_gdi, 4) else NA_real_,
       available_basionym = bas_lbl, recommended_rank = rank_call,
       stringsAsFactors = FALSE
     )
@@ -185,6 +196,11 @@ main_stage06_diagnosability <- function() {
   if (!nzchar(out_run_dir)) stop("--run-dir is required")
 
   tq_src <- utils::read.csv(file.path(src_dir, "data", "tables", "triage_queue.csv"), stringsAsFactors = FALSE)
+  if (!nzchar(trimws(opts$focal_taxon)) && "species_standardized" %in% names(tq_src)) {
+    sp_c <- .nz_s06d(tq_src$species_standardized); sp_c <- sp_c[nzchar(sp_c) & tolower(sp_c) != "packera sp. nov."]
+    if (length(sp_c) > 0L) opts$focal_taxon <- names(sort(table(sp_c), decreasing = TRUE))[1L]
+  }
+  if (!nzchar(trimws(opts$focal_taxon))) opts$focal_taxon <- "Packera_Focal_Taxon"
   mc_path <- file.path(src_dir, "data", "tables", "multimodal_conflict_flags.csv")
   mf_path <- file.path(src_dir, "data", "tables", "morphometric_flags.csv")
   mc_df <- if (file.exists(mc_path)) utils::read.csv(mc_path, stringsAsFactors = FALSE) else data.frame()
@@ -217,7 +233,8 @@ main_stage06_diagnosability <- function() {
   oof_res <- run_candidate_lineage_oof_cda(merged, lin_res$lineage, morph_cols)
   pair_df <- if (isTRUE(oof_res$available)) augment_pairwise_niche_and_pheno(merged, lin_res$lineage, oof_res$pair_df) else data.frame()
   key_df <- build_dichotomous_key_table(merged, lin_res$lineage)
-  diag_df <- adjudicate_lineage_ranks(merged, lin_res, oof_res, pair_df, key_df, opts$focal_taxon)
+  sep_axes_res <- select_stage06_separating_eco_axes(merged, lin_res$lineage, key_df = key_df)
+  diag_df <- adjudicate_lineage_ranks(merged, lin_res, oof_res, pair_df, key_df, opts$focal_taxon, sep_axes_res = sep_axes_res)
 
   rank_map <- stats::setNames(diag_df$recommended_rank, diag_df$candidate_lineage)
   bas_map <- stats::setNames(diag_df$available_basionym, diag_df$candidate_lineage)
@@ -255,7 +272,8 @@ main_stage06_diagnosability <- function() {
 
   slug <- gsub("[^A-Za-z0-9]+", "_", trimws(opts$focal_taxon))
   render_lineage_diagnosability_png(merged, lin_res$lineage, oof_res, key_df, opts$focal_taxon,
-                                    file.path(out_figs, sprintf("Figure_Lineage_Diagnosability_%s.png", slug)))
+                                    file.path(out_figs, sprintf("Figure_Lineage_Diagnosability_%s.png", slug)),
+                                    sep_axes_res = sep_axes_res, src_dir = src_dir)
   message(sprintf("[Stage 06 Diagnosability] Evaluated %d candidate lineages (global OOF morph acc = %s).",
                   lin_res$n_lineages, ifelse(is.finite(oof_res$global_oof_acc), sprintf("%.4f", oof_res$global_oof_acc), "NA")))
 }

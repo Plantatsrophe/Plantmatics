@@ -226,18 +226,24 @@ def render_complex_resolution_markdown(
         )
 
     if s6_diag_rows:
+        ax1_nm = _nz(s6_diag_rows[0].get("top_sep_axis1_name"))
+        ax2_nm = _nz(s6_diag_rows[0].get("top_sep_axis2_name"))
+        has_dyn_ax = bool(ax1_nm or ax2_nm)
+        h_ax1 = f"Median {ax1_nm.replace('_', ' ')}" if ax1_nm else "Median Sand %"
+        h_ax2 = f"Median {ax2_nm.replace('_', ' ')}" if ax2_nm else "Median Soil pH"
         md_lines.extend([
             "",
             "## 3. Stage 6 Candidate Lineage Diagnosability and Key Characters",
             "",
-            "| Candidate Lineage | Plants (Gold+Silver) | Morph Recall (75% Gate) | Median Sand % | Median Soil pH | Outcrop Index | Available Basionym | Recommended Rank |",
-            "| :--- | ---: | ---: | ---: | ---: | ---: | :--- | :--- |",
+            f"| Candidate Lineage | Plants (Gold+Silver) | Morph Recall (75% Gate) | {h_ax1} | {h_ax2} | Available Basionym | Recommended Rank |",
+            "| :--- | ---: | ---: | ---: | ---: | :--- | :--- |",
         ])
         for dr in s6_diag_rows:
+            v1 = _nz(dr.get("top_sep_axis1_median")) if has_dyn_ax else _nz(dr.get("median_soil_sand_pct"))
+            v2 = _nz(dr.get("top_sep_axis2_median")) if has_dyn_ax else _nz(dr.get("median_soil_ph"))
             md_lines.append(
                 f"| `{dr.get('candidate_lineage', '')}` | {dr.get('n_plants', 0)} ({dr.get('n_gold_silver', 0)}) | "
-                f"{dr.get('oof_morph_recall', 'N/A')} | {dr.get('median_soil_sand_pct', 'N/A')} | "
-                f"{dr.get('median_soil_ph', 'N/A')} | {dr.get('median_lithic_outcrop_index', 'N/A')} | "
+                f"{dr.get('oof_morph_recall', 'N/A')} | {v1 or 'N/A'} | {v2 or 'N/A'} | "
                 f"{dr.get('available_basionym', 'Unassigned')} | `{dr.get('recommended_rank', '')}` |"
             )
         if s6_pair_rows:
@@ -259,10 +265,19 @@ def render_complex_resolution_markdown(
                     f"{kr.get('lineage_iqr_summary', '')}"
                 )
 
+    lc_note = ""
+    for lc_p in (runs_root.parent / "data" / "taxonomy" / "curated_locus_classicus.csv", Path("data/taxonomy/curated_locus_classicus.csv")):
+        if lc_p.is_file():
+            for lrow in _read_csv_rows(lc_p):
+                if _nz(lrow.get("species_standardized")).lower() == focal_std.lower():
+                    lc_note = _nz(lrow.get("topotype_note")) or _nz(lrow.get("locus_classicus_text"))
+                    break
+            if lc_note:
+                break
     sec_type_num = 4 if s6_diag_rows else 3
     sec_pull_num = sec_type_num + 1
     md_lines.extend(["", f"## {sec_type_num}. Type Specimens and Naming Anchors", ""])
-    if type_controls or focal_std == "Packera dubia":
+    if type_controls or lc_note:
         for tr in type_controls[:10]:
             cat = tr.get("catalogNumber", "Unknown")
             inst = tr.get("institutionCode", "")
@@ -277,13 +292,8 @@ def render_complex_resolution_markdown(
                 or focal_std
             )
             md_lines.append(f"* `{cat}` ({inst}): basionym *{bas}* in shape group `{cl}` (`{t_sub}`).")
-        if focal_std == "Packera dubia":
-            md_lines.append(
-                "* Primary *locus classicus* note: Andre Michaux's original *Senecio tomentosus* Michx. specimen from Flat Rock "
-                "(Forty Acre Rock area, Lancaster and Kershaw Counties, South Carolina; `P-MICH`, Paris) awaits digital imaging, "
-                "so verified Forty Acre Rock granite flatrock topotypes anchor typical *Packera dubia* while NYBG *Senecio alabamensis* "
-                "Britton types (`NY00232445`, `NY00232447`) anchor the Coastal Plain sand lineage."
-            )
+        if lc_note:
+            md_lines.append(f"* Primary *locus classicus* note: {lc_note}")
     else:
         md_lines.append("* No explicit type specimen was present in Stage 3; verify physical type images before formal naming changes.")
 

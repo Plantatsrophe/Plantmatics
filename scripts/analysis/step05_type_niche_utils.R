@@ -56,7 +56,13 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     sv <- stats::na.omit(trimws(as.character(df$species_standardized[cand_rows]))); sv <- sv[nzchar(sv) & sv != "Unknown"]; if (length(sv) > 0L) sp_lk <- names(sort(table(sv), decreasing = TRUE))[1L]
   }
   lc <- if ("locus_classicus_text" %in% names(df)) { v <- trimws(as.character(df$locus_classicus_text[cand_rows])); v <- v[!is.na(v) & nzchar(v)]; if (length(v) > 0L) v[1L] else "" } else ""
-  if (!nzchar(lc) && identical(sp_lk, "Packera dubia")) lc <- "Forty Acre Rock (Flat Rock), Lancaster County and Kershaw County, South Carolina"
+  if (!nzchar(lc) && file.exists("data/taxonomy/curated_locus_classicus.csv")) {
+    lc_tbl <- tryCatch(utils::read.csv("data/taxonomy/curated_locus_classicus.csv", stringsAsFactors = FALSE), error = function(e) data.frame())
+    if (nrow(lc_tbl) > 0L && all(c("species_standardized", "locus_classicus_text") %in% names(lc_tbl))) {
+      hi <- which(tolower(trimws(as.character(lc_tbl$species_standardized))) == tolower(trimws(sp_lk)))
+      if (length(hi) >= 1L) lc <- trimws(as.character(lc_tbl$locus_classicus_text[hi[1L]]))
+    }
+  }
   if (!nzchar(lc)) return(integer(0))
   st_map <- c("alabama"="al","arkansas"="ar","florida"="fl","georgia"="ga","kentucky"="ky","louisiana"="la","maryland"="md","mississippi"="ms","north carolina"="nc","south carolina"="sc","tennessee"="tn","texas"="tx","virginia"="va","west virginia"="wv")
   lc_l <- tolower(gsub("[[:space:]]+", " ", lc)); lc_st <- ""

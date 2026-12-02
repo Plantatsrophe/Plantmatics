@@ -37,6 +37,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 .source_step05_mod("scripts/analysis/step05_allochronic_pheno_utils.R", "step05_allochronic_pheno_utils.R", c("test_allochronic_bimodality_von_mises", "compute_phenological_anomalies"), optional = TRUE)
 .source_step05_mod("scripts/analysis/step05_type_niche_utils.R", "step05_type_niche_utils.R", c("compute_type_locality_ecological_control"), optional = TRUE)
 .source_step05_mod("scripts/analysis/step05_phenology_ecotypes.R", "step05_phenology_ecotypes.R", c("resolve_analysis_group", "resolve_active_anchor_groups", "compute_ibe_partial_rda"))
+.source_step05_mod("scripts/analysis/step05_mst_disjunction_utils.R", "step05_mst_disjunction_utils.R", c("compute_geographic_disjunction_audit"))
 
 WC_BIO_LOOKUP <- c(
   "1" = "bio1_temp_mean", "2" = "bio2_mean_diurnal_range", "3" = "bio3_isothermality",
@@ -373,7 +374,9 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   if (!dm && exists("persist_step05_to_sqlite", mode = "function")) tryCatch(persist_step05_to_sqlite(vdf, opts$vouchers, demo = dm), error = function(e) warning("SQLite Step 05 persistence note: ", e$message))
 
   sdm_dir <- dirname(dirname(opts$output_plot)); if (is.null(sdm_dir) || !nzchar(sdm_dir) || identical(sdm_dir, ".")) sdm_dir <- "outputs"
-  ftx <- if (!is.null(opts$focal_taxon) && nzchar(trimws(opts$focal_taxon))) standardize_packera_taxon(opts$focal_taxon) else "Packera dubia"
+  sp_mod_v <- stats::na.omit(trimws(as.character(geo_vdf$species_standardized)))
+  sp_mod_v <- sp_mod_v[nzchar(sp_mod_v) & tolower(sp_mod_v) != "packera sp. nov."]
+  ftx <- if (!is.null(opts$focal_taxon) && nzchar(trimws(opts$focal_taxon))) standardize_packera_taxon(opts$focal_taxon) else if (length(sp_mod_v) > 0L) names(sort(table(sp_mod_v), decreasing = TRUE))[1L] else "Packera_Focal_Taxon"
   sdm_res <- if (!skip_f) tryCatch(fit_and_project_maxent_sdm_maps(geo_vdf, srf, opts$env_dir, sdm_dir, kept_rf, psel$primary_clim_vars, psel$primary_edaph_vars, ftx, is_intra, dm, out_sdm_plot = opts$sdm_plot), error = function(e) { warning("Step 05 SDM warning: ", e$message); NULL }) else NULL
 
   .pm <- function(pdf, cols) { if (!is.data.frame(pdf) || nrow(pdf) == 0L) return(NA_real_); for (cc in intersect(cols, names(pdf))) { v <- suppressWarnings(as.numeric(pdf[[cc]])); v <- v[is.finite(v)]; if (length(v) > 0L) return(round(mean(v), 4)) }; NA_real_ }

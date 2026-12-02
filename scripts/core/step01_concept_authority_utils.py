@@ -65,7 +65,11 @@ _TYPE_OF_RE = re.compile(r"\b(?:holo|iso|lecto|neo|epi|syn|isolecto|isoneo|isosy
 _OPEN_QUAL_RE = re.compile(r"(?:\b(?:cf|aff|vel\s+aff)\b\.?|\?|\bs\.?\s*l\.(?!\s+[A-Z][a-z])|\bsensu\s+lato\b)", re.IGNORECASE)
 _HYBRID_REMARK_RE = re.compile(r"\b(?:putative\s+hybrid|hybrid\s+with|hybrid\s+between|intermediate\s+(?:between|toward)|intergrade\s+with|likely\s+hybrid)\b", re.IGNORECASE)
 _KNOWN_HOMOTYPIC_PAIRS: FrozenSet[Tuple[str, str]] = frozenset({("senecio tomentosus", "packera dubia"), ("packera tomentosa", "packera dubia"), ("cineraria dubia", "packera dubia"), ("senecio dubius", "packera dubia")})
-CURATED_LOCUS_CLASSICUS_BY_TAXON: Dict[str, str] = {"Packera dubia": "Forty Acre Rock (Flat Rock), Lancaster County and Kershaw County, South Carolina"}
+def _load_curated_locus_classicus() -> Dict[str, str]:
+    import csv as _csv; from pathlib import Path as _Path
+    p = _Path(__file__).resolve().parents[2] / "data" / "taxonomy" / "curated_locus_classicus.csv"
+    return {} if not p.is_file() else {str(r.get("species_standardized") or "").strip(): str(r.get("locus_classicus_text") or "").strip() for r in _csv.DictReader(p.open(encoding="utf-8", newline="")) if str(r.get("species_standardized") or "").strip() and str(r.get("locus_classicus_text") or "").strip()}
+CURATED_LOCUS_CLASSICUS_BY_TAXON: Dict[str, str] = _load_curated_locus_classicus()
 _FALLBACK_POST1980_SEGREGATES: Dict[str, Tuple[int, Set[str], Set[str]]] = {"Packera serpenticola": (2014, {"NC"}, {"burke"}), "Packera insulae-regalis": (2011, {"MI"}, {"keweenaw"})}
 _US_STATE_TO_ABBR: Dict[str, str] = {
     "ALABAMA": "AL", "ARKANSAS": "AR", "CONNECTICUT": "CT", "DELAWARE": "DE", "DISTRICT OF COLUMBIA": "DC",

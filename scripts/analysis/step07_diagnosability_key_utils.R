@@ -14,8 +14,16 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 .clean_regime_lbl <- function(reg_tok, is_ss = FALSE) {
   if (length(reg_tok) == 0L) return(character(0))
   u <- unique(as.character(reg_tok))
-  ur <- gsub("[^A-Za-z0-9_]+", "_", gsub("(lithic_outcrop_index|topo_slope_deg)_Low", "Coastal_Plain_Sand_Matrix",
-    gsub("(lithic_outcrop_index|topo_slope_deg)_High", "Piedmont_Upland_Outcrop", gsub("^Ecotype_[0-9]+_", "", u))))
+  s <- gsub("^Ecotype_[0-9]+_", "", u)
+  s <- gsub("lithic_outcrop_index", "Lithic_Outcrop", s, ignore.case = TRUE)
+  s <- gsub("wetland_seepage_index", "Wetland_Seepage", s, ignore.case = TRUE)
+  s <- gsub("fine_soil_sand", "Soil_Sand", s, ignore.case = TRUE)
+  s <- gsub("fine_soil_ph", "Soil_pH", s, ignore.case = TRUE)
+  s <- gsub("fine_bedrock_depth_cm", "Bedrock_Depth", s, ignore.case = TRUE)
+  s <- gsub("topo_slope_deg", "Topo_Slope", s, ignore.case = TRUE)
+  s <- gsub("summer_moisture_deficit_idx", "Moisture_Deficit", s, ignore.case = TRUE)
+  s <- gsub("maritime_continentality_idx", "Continentality", s, ignore.case = TRUE)
+  ur <- gsub("^_|_$", "", gsub("_+", "_", gsub("[^A-Za-z0-9_]+", "_", s)))
   res <- ur[match(as.character(reg_tok), u)]; is_ss_v <- rep_len(as.logical(is_ss), length(res))
   ifelse(!is.na(is_ss_v) & is_ss_v & !grepl("^Sensu_Stricto_", res), paste0("Sensu_Stricto_", res), res)
 }
@@ -53,13 +61,13 @@ hydrate_ecotypes_from_stage4 <- function(df, s4_mc_path) {
     }
   }
   df$ecotype_regime <- ifelse(nzchar(new_eco), new_eco, df$ecotype_regime)
-  # Anchor higher lithic_outcrop_index regime as sensu stricto when Forty Acre Rock outcrop regime is present
-  if ("lithic_outcrop_index" %in% names(df)) {
-    lv <- suppressWarnings(as.numeric(df$lithic_outcrop_index))
-    med_by_r <- vapply(regs, function(rg) stats::median(lv[new_eco == rg], na.rm = TRUE), numeric(1))
-    if (all(is.finite(med_by_r)) && max(med_by_r) >= 0.06 && max(med_by_r) > 1.8 * min(med_by_r)) {
-      df$sensu_stricto_ecotype_regime <- names(which.max(med_by_r))[1L]
-    }
+  # Anchor sensu stricto ecotype strictly from Step 05 type-locality control or verified homotypic type specimens
+  ss_cur <- if ("sensu_stricto_ecotype_regime" %in% names(df)) .nz_s06d(df$sensu_stricto_ecotype_regime) else character(0)
+  if (!any(nzchar(ss_cur)) && "is_type_specimen" %in% names(df)) {
+    is_t <- !is.na(df$is_type_specimen) & as.logical(df$is_type_specimen)
+    cs_v <- if ("concept_synonymy_status" %in% names(df)) tolower(.nz_s06d(df$concept_synonymy_status)) else rep("", nrow(df))
+    hom_t <- is_t & !grepl("heterotypic", cs_v) & nzchar(new_eco)
+    if (any(hom_t)) df$sensu_stricto_ecotype_regime <- names(sort(table(new_eco[hom_t]), decreasing = TRUE))[1L]
   }
   df
 }
@@ -81,17 +89,21 @@ assign_stage06_candidate_lineages <- function(df, min_n = 5L) {
   if (length(nz_ss) > 0L) ss_tok <- names(sort(table(nz_ss), decreasing = TRUE))[1L]
 
   lin <- rep(NA_character_, n)
-  if (has_any_disj && !has_any_eco) lin[is.finite(lat_v)] <- "Sensu_Stricto_Cis_Mississippi_Core"
+  if (has_any_disj && !has_any_eco) lin[is.finite(lat_v)] <- "Sensu_Stricto_Primary_Range_Core"
   if (any(m_eco <- grepl("^Ecotype_", eco_v))) lin[m_eco] <- .clean_regime_lbl(eco_v[m_eco], is_ss = nzchar(ss_tok) & (eco_v[m_eco] == ss_tok))
   m_sec <- nzchar(sec_v) & (sec_v != "Continuous_Range"); lin[m_sec] <- sec_v[m_sec]
   m_cry <- (sub_v == "Putative_Cryptic_Species") & nzchar(gmm_v); lin[m_cry] <- paste0("Cryptic_Morphotype_K", gmm_v[m_cry])
+  cs_v <- if ("concept_synonymy_status" %in% names(df)) .nz_s06d(df$concept_synonymy_status) else rep("", n)
+  sp_v <- if ("species_standardized" %in% names(df)) tolower(.nz_s06d(df$species_standardized)) else rep("", n)
+  m_nov <- (cs_v == "Putative_Novel_Query") | (sp_v == "packera sp. nov.")
+  if (any(m_nov)) lin[m_nov] <- "Putative_Novel_Query"
   tab_l <- table(lin[!is.na(lin)])
   valid_l <- names(tab_l[tab_l >= min_n])
   if (length(valid_l) < 2L) {
-    tab_g <- table(gmm_v[nzchar(gmm_v)])
+    tab_g <- table(gmm_v[nzchar(gmm_v) & !m_nov])
     valid_g <- names(tab_g[tab_g >= min_n])
     if (length(valid_g) >= 2L) {
-      lin <- ifelse(gmm_v %in% valid_g, paste0("Morphotype_K", gmm_v), NA_character_)
+      lin <- ifelse(!m_nov & (gmm_v %in% valid_g), paste0("Morphotype_K", gmm_v), ifelse(m_nov, "Putative_Novel_Query", NA_character_))
       tab_l <- table(lin[!is.na(lin)])
       valid_l <- names(tab_l[tab_l >= min_n])
     }
@@ -99,7 +111,10 @@ assign_stage06_candidate_lineages <- function(df, min_n = 5L) {
   lin[!(lin %in% valid_l)] <- NA_character_
   ss_lin <- if (nzchar(ss_tok)) .clean_regime_lbl(ss_tok, is_ss = TRUE) else ""
   if (!nzchar(ss_lin) || !(ss_lin %in% valid_l)) {
-    ss_lin <- if (length(valid_l) >= 1L) valid_l[1L] else ""
+    ss_pref <- valid_l[grepl("^Sensu_Stricto_", valid_l)]
+    non_nov <- setdiff(valid_l, "Putative_Novel_Query")
+    pool_ss <- if (length(non_nov) >= 1L) non_nov else valid_l
+    ss_lin <- if (length(ss_pref) >= 1L) ss_pref[1L] else if (length(pool_ss) >= 1L) names(sort(tab_l[pool_ss], decreasing = TRUE))[1L] else ""
   }
   list(lineage = lin, ss_lineage = ss_lin, valid_lineages = sort(valid_l), n_lineages = length(valid_l))
 }
@@ -419,47 +434,5 @@ build_dichotomous_key_table <- function(df, lineage_vec) {
   kdf$kw_q_value <- signif(stats::p.adjust(kdf$kw_p_value, method = "BH"), 4)
   kdf$kw_p_value <- signif(kdf$kw_p_value, 4)
   kdf[order(-as.integer(kdf$has_non_overlapping_iqr), -kdf$eta_sq), , drop = FALSE]
-}
-
-render_lineage_diagnosability_png <- function(df, lineage_vec, oof_res, key_df, focal_taxon, out_png) {
-  if (!requireNamespace("ggplot2", quietly = TRUE) || !exists("save_packera_png_300", mode = "function")) return(invisible(NULL))
-  valid_lin <- sort(unique(stats::na.omit(lineage_vec)))
-  if (length(valid_lin) < 2L || !isTRUE(oof_res$available)) return(invisible(NULL))
-  pal_cols <- if (exists("TOL_OKABE_24")) unname(TOL_OKABE_24[seq_along(valid_lin)]) else c("#0072B2", "#D55E00", "#009E73", "#CC79A7")[seq_along(valid_lin)]
-  names(pal_cols) <- valid_lin
-  shp_vals <- stats::setNames(c(0L, 1L, 2L, 5L, 6L)[((seq_along(valid_lin) - 1L) %% 5L) + 1L], valid_lin)
-
-  ok_m <- !is.na(lineage_vec) & is.finite(oof_res$cv1) & is.finite(oof_res$cv2)
-  df_m <- data.frame(cv1 = oof_res$cv1[ok_m], cv2 = oof_res$cv2[ok_m], lineage = factor(lineage_vec[ok_m], levels = valid_lin))
-  p1 <- ggplot2::ggplot(df_m, ggplot2::aes(x = .data$cv1, y = .data$cv2, color = .data$lineage, shape = .data$lineage)) +
-    ggplot2::geom_point(size = 1.9, stroke = 0.75, alpha = 0.85) +
-    ggplot2::stat_ellipse(level = 0.75, linewidth = 0.7, linetype = "dashed") +
-    ggplot2::scale_color_manual(values = pal_cols, name = "Candidate Lineage") +
-    ggplot2::scale_shape_manual(values = shp_vals, name = "Candidate Lineage") +
-    ggplot2::labs(title = sprintf("A. Supervised Morphospace (%s)", focal_taxon),
-                  subtitle = sprintf("Spatially blocked OOF accuracy = %.1f%% (dashed = 75%% contour)", 100 * oof_res$global_oof_acc),
-                  x = "Canonical Variate 1", y = "Canonical Variate 2") +
-    theme_packera_pub(base_size = 9.5)
-
-  sand_v <- if ("fine_soil_sand" %in% names(df)) suppressWarnings(as.numeric(df$fine_soil_sand)) else rep(NA_real_, nrow(df))
-  lith_v <- if ("lithic_outcrop_index" %in% names(df)) suppressWarnings(as.numeric(df$lithic_outcrop_index)) else rep(NA_real_, nrow(df))
-  ok_e <- !is.na(lineage_vec) & is.finite(sand_v) & is.finite(lith_v)
-  p2 <- if (sum(ok_e) >= 8L) {
-    df_e <- data.frame(sand = sand_v[ok_e], lith = lith_v[ok_e], lineage = factor(lineage_vec[ok_e], levels = valid_lin))
-    ggplot2::ggplot(df_e, ggplot2::aes(x = .data$sand, y = .data$lith, color = .data$lineage, shape = .data$lineage)) +
-      ggplot2::geom_point(size = 1.9, stroke = 0.75, alpha = 0.85) +
-      ggplot2::scale_color_manual(values = pal_cols, guide = "none") +
-      ggplot2::scale_shape_manual(values = shp_vals, guide = "none") +
-      ggplot2::labs(title = "B. 30 m Substrate Partitioning", subtitle = "Rhizosphere sand (%) vs. lithic outcrop index (0 to 1)",
-                    x = "Fine Soil Sand (%)", y = "Lithic Outcrop Index (0 to 1)") +
-      theme_packera_pub(base_size = 9.5)
-  } else p1
-
-  if (requireNamespace("patchwork", quietly = TRUE)) {
-    comb <- p1 + p2 + patchwork::plot_layout(guides = "collect") & ggplot2::theme(legend.position = "bottom")
-    save_packera_png_300(comb, out_png, width = 12.5, height = 5.6, dpi = 300L)
-  } else {
-    save_packera_png_300(p1, out_png, width = 7.5, height = 5.6, dpi = 300L)
-  }
 }
 
