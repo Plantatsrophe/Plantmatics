@@ -338,7 +338,7 @@ apply_taxonomic_decision_matrix <- function(df, intraspecific_mode = FALSE, gmm_
     tier0_abstain_dv = tier0_abstain_dv, geno_h_dv = .num_col(df, "hybrid_index_h", n), geno_q12_dv = geno_q12_dv, geno_hyb_cls_dv = geno_hyb_cls_dv,
     geno_fb_max_dv = geno_fb_max_dv, geno_cytonuc_dv = geno_cytonuc_dv, geno_cyt_dv = .chr_col(df, "inferred_cytotype", n, NA_character_),
     geno_divergent_nonhybrid_v = geno_divergent_nonhybrid_v, geno_contemp_hybrid_v = geno_contemp_hybrid_v, geno_ancient_introg_v = geno_ancient_introg_v,
-    geno_gdi_oversplit_v = is.finite(eff_gdi_dv) & (eff_gdi_dv < 0.20),
+    geno_gdi_oversplit_v = is.finite(eff_gdi_dv) & (eff_gdi_dv < 0.20) & !grepl("Undetermined", .chr_col(df, "gdi_classification", n, ""), ignore.case = TRUE),
     geno_gdi_cryptic_support_v = (has_geno_dv & ((is.finite(geno_gdi_dv) & geno_gdi_dv > 0.70) | (!is.na(geno_hyb_cls_dv) & geno_hyb_cls_dv == "Divergent_NonHybrid_Lineage"))) | (is_cluster_prop_gdi_only & (cluster_prop_gdi_dv > 0.70) & !tier0_abstain_dv),
     cyto_barrier_pass_v = !is.na(cyto_b_int) & (cyto_b_int == 1L), voucher_ploidy_v = if ("voucher_ploidy_level" %in% names(df)) suppressWarnings(as.integer(df$voucher_ploidy_level)) else rep(NA_integer_, n),
     taxon_cyto_str_v = .chr_col(df, "taxon_reported_cytotypes", n, NA_character_), pid_cyto_dv = if ("plant_individual_id" %in% names(df)) suppressWarnings(as.integer(df$plant_individual_id)) else rep(0L, n),

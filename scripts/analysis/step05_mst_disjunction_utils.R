@@ -1,0 +1,174 @@
+if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
+# ==============================================================================
+# Module: scripts/analysis/step05_mst_disjunction_utils.R
+# Zahn (1971) local depth-2 inconsistent-edge MST biogeographic disjunction
+# detector with dynamic cardinal + EPA Level III ecoregion sector labels and
+# log2-capped minimum disjunct component size.
+# ==============================================================================
+
+.zahn_bfs_local_edges <- function(start_node, drop_e, mu, mv, mw, max_depth = 2L) {
+  n_e <- length(mu)
+  q_node <- c(start_node)
+  q_dep <- c(0L)
+  vis_nodes <- c(start_node)
+  used_e <- rep(FALSE, n_e)
+  used_e[drop_e] <- TRUE
+  loc_w <- numeric(0)
+  hd <- 1L
+  while (hd <= length(q_node)) {
+    cur <- q_node[hd]
+    dep <- q_dep[hd]
+    hd <- hd + 1L
+    if (dep >= max_depth) next
+    inc <- which(!used_e & (mu == cur | mv == cur))
+    for (ei in inc) {
+      used_e[ei] <- TRUE
+      loc_w <- c(loc_w, mw[ei])
+      nxt <- if (mu[ei] == cur) mv[ei] else mu[ei]
+      if (!(nxt %in% vis_nodes)) {
+        vis_nodes <- c(vis_nodes, nxt)
+        q_node <- c(q_node, nxt)
+        q_dep <- c(q_dep, dep + 1L)
+      }
+    }
+  }
+  loc_w
+}
+
+.resolve_dynamic_disjunct_sector_label <- function(la_min, lo_min, la_maj, lo_maj, reg_min, reg_maj) {
+  dlat <- mean(la_min, na.rm = TRUE) - mean(la_maj, na.rm = TRUE)
+  dlon <- (mean(lo_min, na.rm = TRUE) - mean(lo_maj, na.rm = TRUE)) * cos(mean(c(la_min, la_maj), na.rm = TRUE) * pi / 180.0)
+  ang <- (atan2(dlon, dlat) * 180.0 / pi + 360.0) %% 360.0
+  card_dirs <- c("Northern", "Northeastern", "Eastern", "Southeastern", "Southern", "Southwestern", "Western", "Northwestern")
+  card_tok <- card_dirs[as.integer(floor(((ang + 22.5) %% 360.0) / 45.0)) + 1L]
+
+  clean_r <- function(x) {
+    s <- trimws(as.character(x))
+    s <- s[!is.na(s) & nzchar(s) & !(toupper(s) %in% c("NA", "NAN", "NONE", "NULL", "UNKNOWN", "OTHER_US", "UNASSIGNED_NA"))]
+    s
+  }
+  rmn <- clean_r(reg_min)
+  rmj <- clean_r(reg_maj)
+  dom_min <- if (length(rmn) > 0L) names(sort(table(rmn), decreasing = TRUE))[1L] else ""
+  dom_maj <- if (length(rmj) > 0L) names(sort(table(rmj), decreasing = TRUE))[1L] else ""
+  if (nzchar(dom_min) && dom_min != dom_maj) {
+    eco_tok <- gsub("_+", "_", gsub("[^A-Za-z0-9_]+", "_", dom_min))
+    eco_tok <- sub("^_|_$", "", eco_tok)
+    if (nchar(eco_tok) > 36L) eco_tok <- sub("_[^_]*$", "", substr(eco_tok, 1L, 36L))
+    return(sprintf("%s_%s_Disjunct", card_tok, eco_tok))
+  }
+  sprintf("%s_Disjunct_Sector", card_tok)
+}
+
+compute_geographic_disjunction_audit <- function(
+  df,
+  min_gap_km = 250.0,
+  min_gap_ratio = 2.5,
+  zahn_k = 2.0,
+  zahn_depth = 2L
+) {
+  n <- if (is.data.frame(df)) nrow(df) else 0L
+  empty_sum <- data.frame(
+    Taxon = character(0), N_Georef_Clean = integer(0), Max_MST_Gap_km = numeric(0),
+    Q90_MST_Edge_km = numeric(0), Gap_Ratio = numeric(0), Zahn_Local_Ratio = numeric(0),
+    Zahn_Inconsistent = logical(0), N_Primary_Sector = integer(0), N_Disjunct_Sector = integer(0),
+    Disjunction_Sector = character(0), Has_Major_Disjunction = logical(0), stringsAsFactors = FALSE
+  )
+  if (n == 0L) return(list(sector_vec = character(0), gap_km_vec = numeric(0), summary_df = empty_sum))
+  la <- if ("decimalLatitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLatitude)) else if ("latitude" %in% names(df)) suppressWarnings(as.numeric(df$latitude)) else rep(NA_real_, n)
+  lo <- if ("decimalLongitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLongitude)) else if ("longitude" %in% names(df)) suppressWarnings(as.numeric(df$longitude)) else rep(NA_real_, n)
+  has_xy <- is.finite(la) & is.finite(lo) & !(abs(la) < 1e-4 & abs(lo) < 1e-4)
+  fl <- .step05_anchor_flags(df, min_edaph_n = 4L)
+  sp_v <- if ("species_standardized" %in% names(df)) as.character(df$species_standardized) else rep("Unknown", n)
+  st_v <- if ("stateProvince" %in% names(df)) toupper(trimws(ifelse(is.na(df$stateProvince), "", as.character(df$stateProvince)))) else rep("", n)
+  reg_v <- if ("regional_group" %in% names(df)) as.character(df$regional_group) else rep("", n)
+  sec_vec <- rep(NA_character_, n)
+  gap_vec <- rep(NA_real_, n)
+  sum_rows <- list()
+
+  for (tx in sort(unique(sp_v[!is.na(sp_v) & nzchar(sp_v) & sp_v != "Unknown"]))) {
+    sp_idx <- which(sp_v == tx)
+    g_idx <- sp_idx[has_xy[sp_idx] & !fl$quar[sp_idx] & !fl$open_h[sp_idx] & !fl$cl_noise[sp_idx]]
+    ng <- length(g_idx)
+    if (ng < 12L) next
+    D_km <- compute_haversine_dist_km_matrix(cbind(longitude = lo[g_idx], latitude = la[g_idx]))
+    diag(D_km) <- Inf
+    in_t <- logical(ng); in_t[1L] <- TRUE
+    mu <- integer(ng - 1L); mv <- integer(ng - 1L); mw <- numeric(ng - 1L)
+    bd <- D_km[1L, ]; bp <- rep(1L, ng)
+    for (ei in seq_len(ng - 1L)) {
+      cd <- which(!in_t)
+      pk <- cd[which.min(bd[cd])[1L]]
+      mu[ei] <- bp[pk]; mv[ei] <- pk; mw[ei] <- bd[pk]; in_t[pk] <- TRUE
+      rm_i <- which(!in_t)
+      if (length(rm_i) > 0L) {
+        im <- rm_i[D_km[pk, rm_i] < bd[rm_i]]
+        if (length(im) > 0L) { bd[im] <- D_km[pk, im]; bp[im] <- pk }
+      }
+    }
+
+    # Log2-capped minimum disjunct component size: prevents huge-N species from hiding genuine 4-8 sheet disjunctions
+    min_cl <- min(8L, max(3L, as.integer(floor(log2(as.numeric(ng))))))
+    best_e <- NA_integer_; comp_a <- integer(0)
+    for (ei in order(mw, decreasing = TRUE)) {
+      vis <- logical(ng); q <- mu[ei]; vis[q] <- TRUE; hd <- 1L
+      while (hd <= length(q)) {
+        cur <- q[hd]; hd <- hd + 1L
+        nb <- c(mv[mu == cur & seq_along(mu) != ei], mu[mv == cur & seq_along(mv) != ei])
+        nb <- nb[!vis[nb]]
+        if (length(nb) > 0L) { vis[nb] <- TRUE; q <- c(q, nb) }
+      }
+      ca <- which(vis)
+      if (min(length(ca), ng - length(ca)) >= min_cl) { best_e <- ei; comp_a <- ca; break }
+    }
+    if (is.na(best_e)) next
+    comp_b <- setdiff(seq_len(ng), comp_a)
+    if (length(comp_a) <= length(comp_b)) { min_c <- comp_a; maj_c <- comp_b } else { min_c <- comp_b; maj_c <- comp_a }
+
+    q90_w <- as.numeric(stats::quantile(mw, probs = 0.90, names = FALSE))
+    g_km <- mw[best_e]
+    g_rat <- g_km / max(q90_w, 10.0)
+
+    # Zahn (1971) local depth-2 neighborhood inconsistency on both endpoints of the cut edge
+    ew_u <- .zahn_bfs_local_edges(mu[best_e], best_e, mu, mv, mw, max_depth = as.integer(zahn_depth))
+    ew_v <- .zahn_bfs_local_edges(mv[best_e], best_e, mu, mv, mw, max_depth = as.integer(zahn_depth))
+    glob_med <- stats::median(mw[-best_e], na.rm = TRUE)
+    glob_sd <- stats::sd(mw[-best_e], na.rm = TRUE); if (!is.finite(glob_sd)) glob_sd <- 0.0
+    mu_u <- if (length(ew_u) >= 2L) mean(ew_u) else if (length(ew_u) == 1L) ew_u[1L] else glob_med
+    sd_u <- if (length(ew_u) >= 2L) stats::sd(ew_u) else glob_sd
+    mu_v <- if (length(ew_v) >= 2L) mean(ew_v) else if (length(ew_v) == 1L) ew_v[1L] else glob_med
+    sd_v <- if (length(ew_v) >= 2L) stats::sd(ew_v) else glob_sd
+    if (!is.finite(sd_u)) sd_u <- 0.0
+    if (!is.finite(sd_v)) sd_v <- 0.0
+    zahn_ratio <- g_km / max(mu_u, mu_v, 10.0)
+    zahn_ok <- is.finite(g_km) && (g_km > mu_u + zahn_k * sd_u) && (g_km > mu_v + zahn_k * sd_v) && (zahn_ratio >= min_gap_ratio)
+
+    is_disj <- is.finite(g_km) && (g_km >= min_gap_km) && (g_rat >= min_gap_ratio) && zahn_ok
+    sec_lbl <- if (is_disj) {
+      .resolve_dynamic_disjunct_sector_label(
+        la[g_idx[min_c]], lo[g_idx[min_c]], la[g_idx[maj_c]], lo[g_idx[maj_c]],
+        reg_v[g_idx[min_c]], reg_v[g_idx[maj_c]]
+      )
+    } else "Continuous_Range"
+    gap_vec[sp_idx] <- round(g_km, 2)
+    if (is_disj) {
+      sec_vec[g_idx[min_c]] <- sec_lbl
+      min_st <- unique(st_v[g_idx[min_c]][nzchar(st_v[g_idx[min_c]])])
+      maj_st <- unique(st_v[g_idx[maj_c]][nzchar(st_v[g_idx[maj_c]])])
+      ug_sp <- sp_idx[!has_xy[sp_idx] & nzchar(st_v[sp_idx]) & (st_v[sp_idx] %in% setdiff(min_st, maj_st))]
+      if (length(ug_sp) > 0L) sec_vec[ug_sp] <- sec_lbl
+    }
+    sum_rows[[length(sum_rows) + 1L]] <- data.frame(
+      Taxon = tx, N_Georef_Clean = ng, Max_MST_Gap_km = round(g_km, 2),
+      Q90_MST_Edge_km = round(q90_w, 2), Gap_Ratio = round(g_rat, 3),
+      Zahn_Local_Ratio = round(zahn_ratio, 3), Zahn_Inconsistent = isTRUE(zahn_ok),
+      N_Primary_Sector = length(maj_c), N_Disjunct_Sector = length(min_c),
+      Disjunction_Sector = sec_lbl, Has_Major_Disjunction = is_disj, stringsAsFactors = FALSE
+    )
+  }
+  list(
+    sector_vec = sec_vec,
+    gap_km_vec = gap_vec,
+    summary_df = if (length(sum_rows) > 0L) do.call(rbind, sum_rows) else empty_sum
+  )
+}

@@ -174,7 +174,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/analysis/edaphic_fine_grain_utils.R", 500), ("scripts/analysis/edaphic_ssurgo_sda_utils.R", 480),
     ("scripts/analysis/edaphic_solus_3dep_utils.R", 480), ("scripts/analysis/edaphic_collinearity_contingency_utils.R", 480),
     ("scripts/analysis/edaphic_geochem_wetland_utils.R", 340), ("scripts/analysis/step05_circular_hopkins_models.R", 340),
-    ("scripts/analysis/step05_phenology_ecotypes.R", 500), ("scripts/analysis/step05_allochronic_pheno_utils.R", 480),
+    ("scripts/analysis/step05_phenology_ecotypes.R", 500), ("scripts/analysis/step05_mst_disjunction_utils.R", 220), ("scripts/analysis/step05_allochronic_pheno_utils.R", 480),
     ("scripts/analysis/step05_type_niche_utils.R", 480), ("scripts/analysis/step05_config_geo_utils.R", 320),
     ("scripts/analysis/step05_layer_hygiene_utils.R", 280), ("scripts/analysis/step05_env_outlier_utils.R", 280),
     ("scripts/analysis/step05_sdm_maxent.R", 500), ("scripts/analysis/step05_sdm_engine_utils.R", 500),
@@ -219,7 +219,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/figures/step07b_network_figures.R", 320), ("scripts/pipeline/resolve_focal_species_complex.py", 340),
     ("scripts/pipeline/step07_focal_cohort_utils.py", 450), ("scripts/pipeline/step07_focal_stage_runners.py", 450),
     ("scripts/pipeline/step07_focal_parent_run.py", 260), ("scripts/pipeline/step07_focal_report_writer.py", 340),
-    ("scripts/analysis/step07_lineage_diagnosability.R", 300), ("scripts/analysis/step07_diagnosability_key_utils.R", 470),
+    ("scripts/analysis/step07_lineage_diagnosability.R", 300), ("scripts/analysis/step07_diagnosability_key_utils.R", 470), ("scripts/figures/step07_diagnosability_figures.R", 460),
     ("scripts/tests/test_step07_queue_and_ancova.py", 440), ("scripts/tests/test_step07_hopkins_and_consensus.py", 440),
     ("scripts/tests/test_step07_type_and_basionym_rules.py", 440), ("scripts/tests/test_step07_hybrid_and_biogeo_gates.py", 440),
     ("scripts/tests/test_step07_cryptic_and_cohesion.py", 440), ("scripts/tests/test_step07_complex_discovery.py", 440),
@@ -266,7 +266,8 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/tests/test_sql_multiplant_and_master_view.py", 440), ("scripts/tests/test_sql_consolidation_and_migration.py", 440), ("scripts/tests/test_sql_schema_20261127_roundtrip.py", 440),
     ("scripts/tests/test_pub_figure_audit_suite.py", 420),
     ("scripts/tests/test_p0_monograph_regressions.py", 260), ("scripts/tests/test_p1_linkage_and_overrides.py", 260),
-    ("scripts/tests/test_step01_novel_query_workflow.py", 340), ("scripts/tests/test_step01_retention_and_exsiccatae.py", 320), ("scripts/tests/test_step07_spatial_outlier_consensus.py", 280),
+    ("scripts/tests/test_step01_novel_query_workflow.py", 340), ("scripts/tests/test_step01_retention_and_exsiccatae.py", 320), ("scripts/tests/test_step07_spatial_outlier_consensus.py", 280), ("scripts/tests/test_step07_stage6_dynamic_diagnosability.py", 300),
+    ("scripts/tests/test_p5_gdi_and_mst_disjunction.py", 260),
 )
 
 EXTRA_500_LINE_BOUNDED_MODULES: Tuple[str, ...] = (

@@ -143,7 +143,9 @@ def _build_shared_pair_block_stats(
 
     if shared_ctx.get("mode") == "dosage":
         mat, ok_all, blk_cols, sc = shared_ctx["mat"], shared_ctx["ok_all"], shared_ctx["blk_cols"], float(shared_ctx.get("site_scale", 50.0))
-        joint_ab = np.any(ok_all[idx_a], axis=0) & np.any(ok_all[idx_b], axis=0)
+        nc_l = np.sum(ok_all, axis=0)
+        non_hom = ~((nc_l >= 4) & (np.sum(ok_all & (mat > 0.15) & (mat < 0.85), axis=0) >= 0.80 * nc_l))
+        joint_ab = np.any(ok_all[idx_a], axis=0) & np.any(ok_all[idx_b], axis=0) & non_hom
 
         def _dos_within(idxs: Sequence[int], out_n: np.ndarray, out_d: np.ndarray) -> None:
             for bi, cols in enumerate(blk_cols):
@@ -175,17 +177,10 @@ def _build_shared_pair_block_stats(
 
 
 def compute_coalescent_gdi_delimitation(
-    sample_ids: Sequence[str],
-    taxa_labels: Sequence[str],
-    diff_blk: np.ndarray,
-    call_blk: np.ndarray,
-    within_het: np.ndarray,
-    within_call: np.ndarray,
-    n_boot: int = 500,
-    seed: int = 202611,
-    substitution_model: str = "JC69",
-    bpp_out_path: Optional[Path] = None,
-    shared_ctx: Optional[Dict[str, Any]] = None,
+    sample_ids: Sequence[str], taxa_labels: Sequence[str], diff_blk: np.ndarray, call_blk: np.ndarray,
+    within_het: np.ndarray, within_call: np.ndarray, n_boot: int = 500, seed: int = 202611,
+    substitution_model: str = "JC69", bpp_out_path: Optional[Path] = None,
+    shared_ctx: Optional[Dict[str, Any]] = None, min_bio_samples: int = 2,
 ) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """Compute per-taxon and per-sample `gdi = 1 - exp(-2*tau/theta)` with locus-bootstrap 95% CIs."""
     by_taxon: Dict[str, List[int]] = defaultdict(list)
@@ -213,6 +208,10 @@ def compute_coalescent_gdi_delimitation(
             return None
         sister = min(others, key=lambda o: pair_dxy.get((tx, o), 1.0))
         idx_a, idx_b = by_taxon[tx], by_taxon[sister]
+        if len(idx_a) < max(1, int(min_bio_samples)):
+            rec_u = {"taxon": tx, "nearest_sister_taxon": sister, "n_samples": len(idx_a), "n_loci_blocks": n_blk, "theta_lineage": np.nan, "theta_sister": np.nan, "d_xy": round(pair_dxy.get((tx, sister), 0.0), 6), "tau_net": np.nan, "coalescent_gdi": np.nan, "gdi_ci_low": np.nan, "gdi_ci_high": np.nan, "dosage_amova_phi_st": np.nan, "gdi_classification": "Undetermined_Single_Individual", "bpp_introgression_bf": 1.0, "substitution_model": substitution_model, "bf_method": "insufficient_individuals"}
+            ad_u = {"taxon": tx, "nearest_sister_taxon": sister, "substitution_model": substitution_model, "bf_method": "insufficient_individuals", "bic_m0": np.nan, "bic_m1": np.nan, "log_bf_10": 0.0, "bf_10": 1.0, "w_introgr": np.nan, "tau_introgr": np.nan, "tau_sp": np.nan, "coalescent_gdi": np.nan, "gdi_classification": "Undetermined_Single_Individual"}
+            return tx, rec_u, ad_u
         sh_vecs = _build_shared_pair_block_stats(idx_a, idx_b, diff_blk, call_blk, shared_ctx)
         if sh_vecs is not None:
             na_v, da_v, nb_v, db_v, nxy_v, dxy_v = sh_vecs
@@ -241,12 +240,13 @@ def compute_coalescent_gdi_delimitation(
         diff_mean_vec = np.mean(diff_blk[:, ix_r, ix_c], axis=(1, 2))
         bf_info = compute_coalescent_introgression_bf(np.divide(diff_mean_vec, np.maximum(1.0, call_mean_vec)), call_mean_vec, bpp_out_path=bpp_out_path)
         bpp_bf = float(bf_info["bf_10"])
+        phi_st = max(0.0, min(1.0, (dxy - 0.5 * (th_a + th_b)) / max(1e-6, dxy))) if dxy > 0.0 else 0.0
         gdi_cls = "Single_Lineage_Oversplit" if gdi_obs < 0.20 else ("Distinct_Coalescent_Lineage" if gdi_obs > 0.70 else "Ambiguous_Incomplete_Sorting")
 
         rec = {
             "taxon": tx, "nearest_sister_taxon": sister, "n_samples": len(idx_a), "n_loci_blocks": n_blk,
             "theta_lineage": round(th_a, 6), "theta_sister": round(th_b, 6), "d_xy": round(dxy, 6), "tau_net": round(tau_net, 6),
-            "coalescent_gdi": round(gdi_obs, 4), "gdi_ci_low": round(ci_low, 4), "gdi_ci_high": round(ci_high, 4),
+            "coalescent_gdi": round(gdi_obs, 4), "gdi_ci_low": round(ci_low, 4), "gdi_ci_high": round(ci_high, 4), "dosage_amova_phi_st": round(phi_st, 4),
             "gdi_classification": gdi_cls, "bpp_introgression_bf": bpp_bf, "substitution_model": substitution_model, "bf_method": bf_info["bf_method"],
         }
         ad_row = {

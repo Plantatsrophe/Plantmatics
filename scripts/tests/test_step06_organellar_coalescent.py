@@ -96,7 +96,7 @@ class TestStep06OrganellarCoalescent(unittest.TestCase):
             phy_records = [
                 ("PACTOMSCG1M", _mutate(anc, 1, 1)), ("PACTOMSCG1P", _mutate(anc, 1, 2)),
                 ("PACTOMVAL2M", _mutate(anc, 2, 3)), ("PACSCHNCB1M", _mutate(seq_b_base, 1, 4)),
-                ("PACSCHNCB1P", _mutate(seq_b_base, 1, 5)), ("PACANOOHS1M", _mutate(anc, 0, 6)),
+                ("PACSCHNCB1P", _mutate(seq_b_base, 1, 5)), ("PACSCHVT2M", _mutate(seq_b_base, 1, 8)), ("PACANOOHS1M", _mutate(anc, 0, 6)),
                 ("PACANOOHS2M", _mutate(anc, 1, 7)),
             ]
             (geno_dir / "snpsaurus_nextrad").mkdir(parents=True, exist_ok=True)
@@ -424,11 +424,11 @@ class TestStep06OrganellarCoalescent(unittest.TestCase):
             w_call[bi] = np.sum(ok_f, axis=1) * 50.0
             w_het[bi] = np.sum(2.0 * xs * omx, axis=1)
         biased_df, _ = coal_mod.compute_coalescent_gdi_delimitation(
-            ["A0", "B0", "B1"], ["Deme_A", "Deme_B", "Deme_B"], diff_blk, call_blk, w_het, w_call, n_boot=50
+            ["A0", "B0", "B1"], ["Deme_A", "Deme_B", "Deme_B"], diff_blk, call_blk, w_het, w_call, n_boot=50, min_bio_samples=1
         )
         sh_ctx = {"mode": "dosage", "mat": mat, "ok_all": np.isfinite(mat), "blk_cols": blk_cols, "site_scale": 50.0}
         gdi_df, _ = coal_mod.compute_coalescent_gdi_delimitation(
-            ["A0", "B0", "B1"], ["Deme_A", "Deme_B", "Deme_B"], diff_blk, call_blk, w_het, w_call, n_boot=50, shared_ctx=sh_ctx
+            ["A0", "B0", "B1"], ["Deme_A", "Deme_B", "Deme_B"], diff_blk, call_blk, w_het, w_call, n_boot=50, shared_ctx=sh_ctx, min_bio_samples=1
         )
         self.assertGreater(float(biased_df[biased_df["taxon"] == "Deme_A"].iloc[0]["coalescent_gdi"]), 0.20)
         row_a = gdi_df[gdi_df["taxon"] == "Deme_A"].iloc[0]
