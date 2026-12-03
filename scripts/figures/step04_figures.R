@@ -9,8 +9,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 #   4. fig04d_sibling_complex_confusion_and_organ_blocks.png (via step04d_diagnostic_figures.R)
 # ==============================================================================
 
-for (.s04d_p in c("scripts/figures/step04d_diagnostic_figures.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step04d_diagnostic_figures.R"))) {
-  if (!is.na(.s04d_p) && nzchar(.s04d_p) && file.exists(.s04d_p)) { source(.s04d_p); break }
+if (!exists("render_step04d_diagnostic_png", mode = "function")) {
+  for (.s04d_p in c("scripts/figures/step04d_diagnostic_figures.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step04d_diagnostic_figures.R"))) {
+    if (!is.na(.s04d_p) && nzchar(.s04d_p) && file.exists(.s04d_p)) { source(.s04d_p); break }
+  }
 }
 
 render_step04_allometry_png <- function(sub_df, r2_size = 0.0, p_size = 1.0, r2_int = 0.0,
@@ -331,8 +333,7 @@ render_step04_ecoregion_batch_png <- function(audit_df, eco_cda_res = NULL, gmm_
                       x = "Institutional Partial R2", y = NULL)
     } else ggplot2::ggplot() + theme_packera_pub() + ggplot2::labs(title = "A. Institutional Batch Audit")
   } else {
-    ggplot2::ggplot() + ggplot2::annotate("text", x = 0.5, y = 0.5, label = "Single-institution cohort\n(institutional batch variance N/A)", color = "#6B7280", size = 3.3) +
-      theme_packera_pub() + ggplot2::labs(title = "A. Institutional Batch-Effect Audit", x = NULL, y = NULL)
+    empty_packera_panel_gg("A. Institutional Batch-Effect Audit", "Single-institution cohort\n(institutional batch variance N/A)")
   }
 
   # Panel B: Top 4 Non-Duplicated Physical Size / Base / Petiole Trait Intervals (Genus) OR Clean Top-8 Ecoregion Centroids (Focal)
@@ -352,7 +353,7 @@ render_step04_ecoregion_batch_png <- function(audit_df, eco_cda_res = NULL, gmm_
       apply_high_richness_legend_gg(ad_e$plot + theme_packera_pub(base_size = 9.0) +
         ggplot2::labs(title = "B. Focal EPA Level III Ecoregion Structuring (Top 8)", subtitle = "Density + 50% core contours + regional centroids", x = "Ecoregion Can1 / PC1", y = "Ecoregion Can2 / PC2"), length(unique(eco_sub$eco_group)))
     } else {
-      ggplot2::ggplot() + ggplot2::annotate("text", x = 0.5, y = 0.5, label = "Insufficient multi-ecoregion samples", color = "#6B7280", size = 3.2) + theme_packera_pub() + ggplot2::labs(title = "B. Focal Ecoregion Structuring", x = NULL, y = NULL)
+      empty_packera_panel_gg("B. Focal Ecoregion Structuring", "Insufficient multi-ecoregion samples", text_size = 3.2)
     }
   } else {
     df$plot_group <- resolve_plot_group_labels(df)

@@ -33,6 +33,14 @@ def run_audit(
     """Discovers and executes active unit tests in scripts/tests, asserting 100% pass rate."""
     prev_plantmatics_fast = os.environ.get("PLANTMATICS_FAST_AUDIT")
     prev_packera_fast = os.environ.get("PACKERA_FAST_AUDIT")
+    scrub_keys = (
+        "PLANTMATICS_DB_PATH",
+        "PACKERA_DB_PATH",
+        "PLANTMATICS_RUN_DIR",
+        "PACKERA_RUN_DIR",
+        "RUN_ID",
+    )
+    prev_scrub = {k: os.environ.pop(k, None) for k in scrub_keys}
     if fast:
         os.environ["PLANTMATICS_FAST_AUDIT"] = "1"
         os.environ["PACKERA_FAST_AUDIT"] = "1"
@@ -64,6 +72,11 @@ def run_audit(
                 os.environ.pop("PACKERA_FAST_AUDIT", None)
             else:
                 os.environ["PACKERA_FAST_AUDIT"] = prev_packera_fast
+        for k, prev_v in prev_scrub.items():
+            if prev_v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = prev_v
 
     total_run = result.testsRun
     num_failures = len(result.failures)

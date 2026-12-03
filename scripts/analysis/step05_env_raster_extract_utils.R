@@ -1,8 +1,8 @@
 # ==============================================================================
 # Module: scripts/analysis/step05_env_raster_extract_utils.R
-# Purpose: WorldClim v2.1 & SoilGrids 250 m buffered extraction, North American
-#          raster cropping, SQLite cache-first hydration, and cross-border
-#          candidate ecological predictor discovery.
+# Purpose: CHELSA v2.1 1 km primary (WorldClim v2.1 fallback) & SoilGrids 250 m
+#          buffered extraction, North American raster cropping, SQLite cache-first
+#          hydration, and cross-border candidate ecological predictor discovery.
 # ==============================================================================
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
@@ -212,7 +212,7 @@ discover_env_rasters <- function(env_dir, recursive = TRUE, crop_global = TRUE) 
 }
 
 extract_environmental_layers <- function(df, env_dir, demo = FALSE) {
-  message("Integrating SoilGrids 250m (0-15cm Rhizosphere) & Uncertainty-Buffered WorldClim v2.1 layers...")
+  message("Integrating SoilGrids 250m (0-15cm Rhizosphere) & CHELSA v2.1 / WorldClim v2.1 layers...")
   for (pr_xy in list(c("latitude", "decimalLatitude"), c("longitude", "decimalLongitude"))) {
     if (!(pr_xy[1L] %in% names(df)) && pr_xy[2L] %in% names(df)) {
       df[[pr_xy[1L]]] <- suppressWarnings(as.numeric(df[[pr_xy[2L]]]))
@@ -343,9 +343,9 @@ extract_environmental_layers <- function(df, env_dir, demo = FALSE) {
       return(df)
     }
   }
-  if (!isTRUE(demo)) stop(sprintf("WorldClim v2.1 / SoilGrids 250m GeoTIFF rasters are missing or unreadable in '%s'%s. Populate '%s' or pass --demo.", env_dir, if (!is.null(extract_err)) paste0(" (", extract_err, ")") else "", env_dir))
+  if (!isTRUE(demo)) stop(sprintf("CHELSA v2.1 / WorldClim v2.1 / SoilGrids 250m GeoTIFF rasters are missing or unreadable in '%s'%s. Populate '%s' or pass --demo.", env_dir, if (!is.null(extract_err)) paste0(" (", extract_err, ")") else "", env_dir))
 
-  message("[DEMO MODE] Generating synthetic SoilGrids (0-15cm rhizosphere) & all 19 WorldClim bioclimatic layers...")
+  message("[DEMO MODE] Generating synthetic SoilGrids (0-15cm rhizosphere) & all 19 CHELSA/WorldClim bioclimatic layers...")
   set.seed(42L); lat <- as.numeric(df$latitude); lon <- as.numeric(df$longitude); n <- nrow(df)
   reg <- if ("regional_group" %in% names(df)) as.character(df$regional_group) else rep("Unknown", n)
   is_fl <- grepl("Flatrock", reg, ignore.case = TRUE) | (lon > -84 & lon < -79 & lat > 33 & lat < 36.5)

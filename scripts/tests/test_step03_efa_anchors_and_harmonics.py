@@ -376,6 +376,38 @@ class TestStep03EFAAnchorsAndHarmonics(unittest.TestCase):
             self.assertGreaterEqual(k95_val, 6, f"Expected k_95 >= 6 on 8-mode outlines, got {k95_val}")
             self.assertIn("PC6", spec_df.columns)
 
+    def test_cauline_track_single_positive_weight_fallback(self) -> None:
+        """Verify compute_separate_cauline_otu_track falls back to uniform weights when Kish Neff <= 1."""
+        if not rscript_available():
+            self.skipTest("Rscript not installed.")
+        r_code = (
+            'source("scripts/morphometrics/dissected_leaf_utils.R"); '
+            'spec_df <- data.frame('
+            '  otu_id = c("S1", "S2", "S3", "S4"), '
+            '  catalogNumber = c("C1", "C2", "C3", "C4"), '
+            '  authority_weight = c(3.0, 0.0, 0.0, 0.0), '
+            '  spatial_balance_weight = c(1.0, 1.0, 1.0, 1.0), '
+            '  stringsAsFactors = FALSE'
+            '); '
+            'efa_df <- data.frame('
+            '  otu_id = c("S1", "S2", "S3", "S4"), '
+            '  catalogNumber = c("C1", "C2", "C3", "C4"), '
+            '  leaf_zone = rep("cauline", 4), '
+            '  efa_qc_pass = rep(1L, 4), '
+            '  is_contour_outlier = rep(FALSE, 4), '
+            '  authority_weight = c(3.0, 0.0, 0.0, 0.0), '
+            '  A1 = c(1.0, 1.2, 0.8, 1.5), D1 = c(0.4, 0.2, 0.6, 0.3), '
+            '  A2 = c(0.1, 0.3, -0.1, 0.2), D2 = c(-0.2, 0.1, 0.0, 0.3), '
+            '  dissection_index = c(0.3, 0.5, 0.2, 0.7), '
+            '  stringsAsFactors = FALSE'
+            '); '
+            'out <- compute_separate_cauline_otu_track(efa_df, spec_df); '
+            'cat(sprintf("N=%d FIN=%d\\n", nrow(out), sum(is.finite(out$Cauline_PC1))))'
+        )
+        res = run_warm_r_cmd(["Rscript", "-e", r_code], stage_key="step03")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("N=4 FIN=4", res.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

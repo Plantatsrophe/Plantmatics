@@ -34,7 +34,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 .query_cytology_and_morph_sqlite <- function(db_path, run_id) {
   out <- list(summary = data.frame(), records = data.frame(), morph = data.frame())
   if (!nzchar(db_path) || db_path == ":memory:" || !file.exists(db_path) || !requireNamespace("DBI", quietly = TRUE) || !requireNamespace("RSQLite", quietly = TRUE)) return(out)
-  con <- tryCatch(DBI::dbConnect(RSQLite::SQLite(), dbname = db_path, flags = RSQLite::SQLITE_RO), error = function(e) NULL)
+  con <- if (exists("connect_packera_db", mode = "function")) tryCatch(connect_packera_db(db_path = db_path, read_only = TRUE, demo = FALSE), error = function(e) NULL) else NULL
   if (is.null(con)) return(out)
   on.exit(tryCatch(DBI::dbDisconnect(con), error = function(e) NULL), add = TRUE)
   tbls <- tryCatch(DBI::dbListTables(con), error = function(e) character(0))
@@ -350,12 +350,10 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
       det <- if ("determiner_tier" %in% names(v_df)) as.character(v_df$determiner_tier) else rep("Tier_2_Silver", nrow(v_df))
       sp_v <- if ("species_standardized" %in% names(v_df)) as.character(v_df$species_standardized) else rep(focal_std, nrow(v_df))
       is_cent <- if ("is_centroid_or_inst_coord" %in% names(v_df)) {
-        cf <- v_df$is_centroid_or_inst_coord
-        if (is.logical(cf)) !is.na(cf) & cf else tolower(trimws(as.character(cf))) %in% c("1", "true", "t", "yes")
+        if (exists("coerce_bool_vec_r", mode = "function")) coerce_bool_vec_r(v_df$is_centroid_or_inst_coord) else { cf <- v_df$is_centroid_or_inst_coord; if (is.logical(cf)) !is.na(cf) & cf else tolower(trimws(as.character(cf))) %in% c("1", "true", "t", "yes") }
       } else rep(FALSE, nrow(v_df))
       is_open <- if ("is_open_or_hybrid_concept" %in% names(v_df)) {
-        of <- v_df$is_open_or_hybrid_concept
-        if (is.logical(of)) !is.na(of) & of else tolower(trimws(as.character(of))) %in% c("1", "true", "t", "yes")
+        if (exists("coerce_bool_vec_r", mode = "function")) coerce_bool_vec_r(v_df$is_open_or_hybrid_concept) else { of <- v_df$is_open_or_hybrid_concept; if (is.logical(of)) !is.na(of) & of else tolower(trimws(as.character(of))) %in% c("1", "true", "t", "yes") }
       } else rep(FALSE, nrow(v_df))
       unc_v <- if ("coordinateUncertainty" %in% names(v_df)) suppressWarnings(as.numeric(v_df$coordinateUncertainty)) else if ("coordinateUncertaintyInMeters" %in% names(v_df)) suppressWarnings(as.numeric(v_df$coordinateUncertaintyInMeters)) else rep(NA_real_, nrow(v_df))
       ok_unc <- is.na(unc_v) | !is.finite(unc_v) | unc_v <= 10000.0

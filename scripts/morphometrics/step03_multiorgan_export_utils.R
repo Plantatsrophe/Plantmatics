@@ -19,7 +19,7 @@ STEP03_VEST_AND_MARGIN_COLS <- c(
 STEP03_SHEET_ORGAN_COLS <- c(
   "root_spread_ar", "stolon_bridge_score", "root_crown_width_mm",
   "root_branching_density", "axil_wool_gabor_aniso", "axil_wool_glcm_contrast",
-  "ray_corona_protrusion", "ray_fourier_power", "phyllary_tip_melanism_l",
+  "phyllary_tip_melanism_l",
   "phyllary_tip_melanism_a", "phyllary_glcm_contrast", "corymb_span_mm",
   "corymb_flatness_ratio", "corymb_peduncle_spacing_mm"
 )

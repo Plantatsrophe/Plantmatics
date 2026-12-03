@@ -22,7 +22,6 @@ from scripts.tests._hygiene_specs import (
     ARCHIVE_MARKER,
     EXCLUDED_DIRS,
     EXTRA_500_LINE_BOUNDED_MODULES,
-    FORBIDDEN_LEGACY_LM2_TOKENS,
     FORBIDDEN_OBSOLETE_SAM2_AND_PRUNED_HELPER_TOKENS,
     RAW_STRICT_LINE_CEILINGS,
 )
@@ -131,6 +130,16 @@ class TestCodeHygiene(unittest.TestCase):
             "test_triage_dashboard_synthesis.py",
             "test_main_pipeline_cli.py",
             "test_sql_pipeline_handshake.py",
+            "test_p0_monograph_regressions.py",
+            "test_p1_linkage_and_overrides.py",
+            "test_p5_gdi_and_mst_disjunction.py",
+            "test_morphometrics_tier1_tier2_upgrades.py",
+            "test_configure_leafmachine3.py",
+            "test_geometry_edge_cases.py",
+            "test_step02_petiole_and_geodesic_height.py",
+            "test_capitulum_phenology.py",
+            "test_floral_model_b_and_phyllary.py",
+            "test_packera_lm3_annotation_pipeline.py",
         )
         for fname in retired_monoliths:
             self.assertFalse(

@@ -115,7 +115,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--demo",
         action="store_true",
         default=False,
-        help="Run in ephemeral test isolation mode (PACKERA_DEMO_MODE=1).",
+        help="Run in ephemeral test isolation mode (PLANTMATICS_DEMO_MODE=1).",
     )
     parser.add_argument(
         "-j", "--threads", "--workers",

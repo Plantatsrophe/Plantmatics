@@ -72,7 +72,6 @@ from scripts.pipeline.step07_focal_parent_run import (
     write_focal_run_manifest,
 )
 from scripts.pipeline.step07_focal_stage_runners import (
-    build_four_stage_commands,
     build_six_stage_commands,
     compile_complex_resolution_summary,
 )
@@ -92,7 +91,6 @@ __all__ = [
     "_fetch_triage_rows_for_run",
     "_fetch_complex_rows_for_run",
     "_extract_stage_metrics",
-    "build_four_stage_commands",
     "build_six_stage_commands",
     "compile_complex_resolution_summary",
     "build_parser",

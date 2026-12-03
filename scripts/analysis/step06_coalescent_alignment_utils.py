@@ -28,9 +28,9 @@ import pandas as pd
 
 from scripts.analysis.step06_coalescent_models import (
     _resolve_max_workers,
-    compute_model_corrected_divergence_blocks,
     select_nucleotide_substitution_model,
 )
+from scripts.core.io_utils import get_env_dual, open_sqlite_readonly
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -136,13 +136,6 @@ def _encode_haplotype_alleles(seqs: Sequence[str]) -> Tuple[np.ndarray, np.ndarr
             if np.any(mask):
                 a1[i, mask], a2[i, mask] = _BASE_TO_IDX[b1], _BASE_TO_IDX[b2]
     return a1, a2
-
-
-def _pairwise_site_divergence_blocks(
-    a1: np.ndarray, a2: np.ndarray, block_slices: Sequence[Tuple[int, int]],
-) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Compute per-block `(n_samp, n_samp)` pairwise allele mismatch counts and callable site counts."""
-    return compute_model_corrected_divergence_blocks(a1, a2, block_slices, model_spec=None)
 
 
 def compute_svdquartets_support(
@@ -325,12 +318,12 @@ def _load_sample_metadata(
                     except (TypeError, ValueError):
                         pass
 
-    db_cands = [Path(env_p) for env_k in ("PLANTMATICS_DB_PATH", "PACKERA_DB_PATH") if (env_p := os.environ.get(env_k, "").strip())] + [genomics_dir.parent / "plantmatics.sqlite", PROJECT_ROOT / "data" / "plantmatics.sqlite"]
+    db_cands = [Path(env_p) for env_p in (get_env_dual("DB_PATH"),) if env_p] + [genomics_dir.parent / "plantmatics.sqlite", PROJECT_ROOT / "data" / "plantmatics.sqlite"]
     for db_p in db_cands:
         if not db_p.is_file():
             continue
         try:
-            conn = sqlite3.connect(f"file:{db_p}?mode=ro", uri=True)
+            conn = open_sqlite_readonly(db_p)
             try:
                 for sid_r, sp_r, rp_r, hq_r, mr_r, qp_r in conn.execute("SELECT genetic_sample_id, species_standardized, replicate_pair_id, hq_reads, missing_genotype_rate, geno_quality_pass FROM genomic_samples;").fetchall():
                     if not (sid_s := str(sid_r or "").strip()):

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple, Union
+from typing import Any, Dict, List, Optional, Set
 
 from scripts.core.config_run_context import PROJECT_ROOT
 
@@ -16,7 +16,7 @@ class PathsConfig:
     raw_vouchers_dir: Path = PROJECT_ROOT / "data" / "raw_vouchers"
     curated_vouchers_csv: Path = PROJECT_ROOT / "data" / "tables" / "curated_vouchers.csv"
     failed_qc_vouchers_csv: Path = PROJECT_ROOT / "data" / "tables" / "failed_qc_vouchers.csv"
-    extraction_manifest_csv: Path = PROJECT_ROOT / "data" / "tables" / "dataset_manifest.csv"
+    extraction_manifest_csv: Path = PROJECT_ROOT / "data" / "tables" / "extracted_leaf_manifest.csv"
     contours_dir: Path = PROJECT_ROOT / "data" / "contours"
     masks_dir: Path = PROJECT_ROOT / "data" / "masks"
     leaf_efa_harmonics_csv: Path = PROJECT_ROOT / "data" / "tables" / "leaf_efa_harmonics.csv"

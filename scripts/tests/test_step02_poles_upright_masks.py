@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import importlib
+import json
 import sys
 import tempfile
 import unittest
@@ -189,6 +190,63 @@ class TestStep02PolesAndUprightMasks(unittest.TestCase):
                 self.assertLess(compute_lm3_shape_metrics(p_inst_u8, angle_cw=0.0)["solidity"], 0.82)
             finally:
                 pipe.shutdown()
+
+    def test_petiole_reconciliation_and_geodesic_plant_height(self) -> None:
+        """Verify LM3 petiole polygon recovery, swallowed/clipped guards, and V-folded geodesic scape height."""
+        from scripts.vision.step02_geodesic_plant_height import apply_geodesic_heights_to_ramets, compute_geodesic_plant_heights_on_sheet
+        from scripts.vision.step02_lm3_petiole_reconcile import measure_petiole_polygon_arc_px, reconcile_lm3_native_petiole_and_blade
+
+        poly_pts = [[50, 100], [56, 100], [58, 180], [90, 250], [84, 254], [50, 182]]
+        poly_px = measure_petiole_polygon_arc_px([json.dumps(poly_pts)], work_scale=0.5)
+        self.assertGreater(poly_px, 280.0)
+        res = reconcile_lm3_native_petiole_and_blade(
+            lp_len_work=20.0, lp_touches_leaf=1, lm_pet_trace_work=19.5, lm_blade_len_work=210.0,
+            pet_poly_px_native=poly_px, leaf_mask_span_px_native=140.0, work_scale=0.5,
+        )
+        self.assertTrue(res["slipped_base_recovered"])
+        self.assertEqual(res["petiole_source"], "lm3_petiole_poly_reconciled")
+        self.assertAlmostEqual(res["petiole_length_px"], poly_px, delta=1.0)
+        self.assertAlmostEqual(res["blade_length_px"], 140.0, delta=0.5)
+
+        r_sw = reconcile_lm3_native_petiole_and_blade(
+            lp_len_work=None, lm_pet_trace_work=90.0, lm_blade_len_work=140.0,
+            pet_poly_px_native=0.0, leaf_mask_span_px_native=260.0,
+            det_bbox_work=(10.0, 10.0, 180.0, 300.0), pet_tip_work=(95.0, 260.0), work_scale=1.0,
+        )
+        self.assertAlmostEqual(r_sw["blade_length_px"], 140.0, delta=0.5)
+        r_clip = reconcile_lm3_native_petiole_and_blade(
+            lp_len_work=None, lm_pet_trace_work=12.0, lm_blade_len_work=160.0,
+            pet_poly_px_native=0.0, leaf_mask_span_px_native=165.0,
+            det_bbox_work=(50.0, 50.0, 200.0, 240.0), pet_tip_work=(52.0, 238.0), work_scale=1.0, is_cauline=False,
+        )
+        self.assertTrue(r_clip["is_petiole_border_clipped"] and r_clip["petiole_length_px"] is None)
+        r_caul = reconcile_lm3_native_petiole_and_blade(
+            lp_len_work=None, lm_pet_trace_work=12.0, lm_blade_len_work=160.0,
+            pet_poly_px_native=0.0, leaf_mask_span_px_native=165.0,
+            det_bbox_work=(50.0, 50.0, 200.0, 240.0), pet_tip_work=(52.0, 238.0), work_scale=1.0, is_cauline=True,
+        )
+        self.assertFalse(r_caul["is_petiole_border_clipped"])
+
+        mask = np.zeros((800, 600), dtype=np.uint8)
+        cv2.line(mask, (150, 700), (150, 140), 255, thickness=12)
+        cv2.line(mask, (150, 140), (250, 540), 255, thickness=12)
+        mask[398:404, 140:162] = 0
+        cv2.line(mask, (480, 680), (480, 420), 255, thickness=12)
+        roots = [((650, 100, 760, 200), 0.90), ((200, 135, 240, 165), 0.55), ((640, 450, 720, 510), 0.85)]
+        flowers = [(515, 225, 565, 275), (395, 455, 445, 505)]
+        stems = compute_geodesic_plant_heights_on_sheet(mask, roots, flowers, pixels_per_mm=2.0, is_calibrated_mm=True, boxes_are_yxyx=True)
+        self.assertEqual(len(stems), 2)
+        hts = sorted(float(s["plant_height_cm"]) for s in stems)
+        self.assertAlmostEqual(hts[0], 13.0, delta=2.2)
+        self.assertTrue(37.0 < hts[1] < 53.0)
+        tall = max(stems, key=lambda d: d["plant_height_cm"])
+        short = min(stems, key=lambda d: d["plant_height_cm"])
+        self.assertTrue(tall["is_bent_stem"] and not short["is_bent_stem"])
+        by_plant = {0: {"petiole_length_px": 100.0, "blade_length_px": 100.0}, 1: {"petiole_length_px": 60.0, "blade_length_px": 80.0}}
+        repro: dict = {}
+        apply_geodesic_heights_to_ramets(stems, by_plant, {0: (150.0, 680.0), 1: (480.0, 660.0)}, repro)
+        self.assertAlmostEqual(by_plant[0]["plant_height_cm"], tall["plant_height_cm"], places=2)
+        self.assertAlmostEqual(repro["plant_height_cm"], tall["plant_height_cm"], places=2)
 
 
 if __name__ == "__main__":

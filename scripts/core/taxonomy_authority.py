@@ -15,11 +15,9 @@ Description:
 from __future__ import annotations
 
 import logging
-import math
 from pathlib import Path
 import re
 from typing import Optional
-import unicodedata
 
 try:
     import numpy as np

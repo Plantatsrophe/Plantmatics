@@ -18,7 +18,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core.io_utils import atomic_write_bytes, ensure_flat_filename
+from scripts.core.io_utils import atomic_write_bytes, ensure_flat_filename, http_request_bytes
 from scripts.data_prep.step06_synonym_utils import CANONICAL_SENECIO_PACKERA_SYNONYMS, canonical_taxon_equiv_key, normalize_public_header_binomial
 
 _UA = "Plantmatics/1.0 (https://github.com/plantmatics; mailto:plantmatics@users.noreply.github.com)"
@@ -106,15 +106,9 @@ def _atomic_save(genomics_dir: Path, filename: str, source: Union[bytes, Path], 
 
 def _http_request(url: str, *, headers: Optional[Dict[str, str]] = None, timeout: int = 60,
                   opener: Optional[urllib.request.OpenerDirector] = None, data: Optional[bytes] = None, dest: Optional[Path] = None) -> bytes:
-    req = urllib.request.Request(url, data=data, headers={"User-Agent": _UA, **(headers or {})}, method="POST" if data is not None else "GET")
-    open_fn = opener.open if opener is not None else urllib.request.urlopen
-    with open_fn(req, timeout=timeout) as resp:
-        if dest is not None:
-            with open(dest, "wb") as out:
-                shutil.copyfileobj(resp, out, length=65536)
-            return b""
-        raw = resp.read()
-    return gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw
+    return http_request_bytes(
+        url, headers=headers, timeout=timeout, opener=opener, data=data, dest=dest, user_agent=_UA, gunzip=True,
+    )
 
 
 def _ncbi_get(endpoint: str, params: Dict[str, Any]) -> bytes:

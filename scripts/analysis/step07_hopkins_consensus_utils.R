@@ -278,10 +278,3 @@ compute_hopkins_adjusted_phenology <- function(df) {
   ddoy_in <- .coalesce_step07_ddoy_resid(df, n); ddoy_use <- ifelse(is_anthesis & is.finite(ddoy_in), ddoy_in, circ_resid_gated)
   ddoy_use[!is_anthesis] <- NA_real_; df$delta_doy_resid <- ddoy_use; df$delta_doy <- ddoy_use; df
 }
-
-if (!exists("compute_probabilistic_consensus_scores", envir = environment(), inherits = FALSE, mode = "function") && !isTRUE(get0(".step07_sourcing_consensus_weights", envir = environment(), inherits = FALSE, ifnotfound = FALSE))) {
-  .cw_dirs <- dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile))))
-  for (.cw_p in unique(c("scripts/analysis/step07_consensus_weights_utils.R", file.path(.cw_dirs[!is.na(.cw_dirs) & nzchar(.cw_dirs)], "step07_consensus_weights_utils.R")))) {
-    if (!is.na(.cw_p) && nzchar(.cw_p) && file.exists(.cw_p)) { source(.cw_p, local = environment()); break }
-  }
-}

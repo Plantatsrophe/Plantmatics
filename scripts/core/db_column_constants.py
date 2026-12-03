@@ -18,6 +18,7 @@ from scripts.core.db_schema_env_cols import (
     SYM_HARMONIC_COLS,
     WC_BIO_COLUMNS,
 )
+from scripts.core.io_utils import safe_finite_float
 
 logger = logging.getLogger("PackeraDB")
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -71,11 +72,7 @@ def _to_float(val: Any) -> Optional[float]:
         return None
     if isinstance(val, bool):
         return 1.0 if val else 0.0
-    try:
-        f = float(val)
-        return None if (math.isnan(f) or math.isinf(f)) else f
-    except (TypeError, ValueError):
-        return None
+    return safe_finite_float(val)
 
 def _to_int(val: Any, default: Optional[int] = None) -> Optional[int]:
     if _is_missing(val):

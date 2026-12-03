@@ -343,8 +343,12 @@ compute_cycle_ect_r <- function(coo, num_thresh = 32L, num_dirs = 360L) {
 compute_leaf_ect_features <- function(efa_df, coo_list = NULL, contours_dir = NULL) {
   if (is.null(efa_df) || nrow(efa_df) == 0L) return(efa_df)
   if (!exists("extract_step03_leaf_ect_vectors", mode = "function")) {
-    for (p in c("scripts/morphometrics/step03_ect_traits_utils.R", "step03_ect_traits_utils.R")) {
-      if (file.exists(p)) { source(p); break }
+    if (exists("packera_source_once", mode = "function")) {
+      packera_source_once("scripts/morphometrics/step03_ect_traits_utils.R", "extract_step03_leaf_ect_vectors")
+    } else {
+      for (p in c("scripts/morphometrics/step03_ect_traits_utils.R", "step03_ect_traits_utils.R")) {
+        if (file.exists(p)) { source(p); break }
+      }
     }
   }
   ect_vec_res <- extract_step03_leaf_ect_vectors(

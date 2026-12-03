@@ -2,8 +2,15 @@
 # Dawid-Skene OOF kappa weights, Ledoit-Wolf morphometric + Schoener D eco + Hopkins
 # circular phenology affinities, Leiden modularity & Ward.D2 complex delimitation (Schlick-Steiner et al. 2010).
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
-for (.ca_p in c("scripts/analysis/step07_complex_affinity_utils.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step07_complex_affinity_utils.R"))) {
-  if (!is.na(.ca_p) && nzchar(.ca_p) && file.exists(.ca_p)) { source(.ca_p); break }
+if (!exists(".__PLANTMATICS_TAXON_COMPLEX_LOADED__", inherits = FALSE) ||
+    !exists("run_step07_complex_discovery", mode = "function")) {
+  if (exists("packera_source_once", mode = "function")) {
+    packera_source_once("scripts/analysis/step07_complex_affinity_utils.R", "compute_pairwise_morph_affinity")
+  } else {
+    for (.ca_p in c("scripts/analysis/step07_complex_affinity_utils.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step07_complex_affinity_utils.R"))) {
+      if (!is.na(.ca_p) && nzchar(.ca_p) && file.exists(.ca_p)) { source(.ca_p); break }
+    }
+  }
 }
 # 1. Clean Basal_Rosette Anchor Selection (Excluding Confident Noise, Passive, DNA-Contradicted & Misidentifications)
 select_taxon_anchors <- function(morph_df) {
@@ -25,7 +32,10 @@ select_taxon_anchors <- function(morph_df) {
   prom <- if ("is_promoted_bronze" %in% names(morph_df)) (!is.na(morph_df$is_promoted_bronze) & as.logical(morph_df$is_promoted_bronze)) else rep(FALSE, n)
   ats <- if ("anchor_tier_source" %in% names(morph_df)) trimws(as.character(morph_df$anchor_tier_source)) else rep("", n)
   css <- if ("concept_synonymy_status" %in% names(morph_df)) trimws(as.character(morph_df$concept_synonymy_status)) else rep("", n)
-  q_oh <- if ("is_open_or_hybrid_concept" %in% names(morph_df)) { v <- morph_df$is_open_or_hybrid_concept; if (is.logical(v)) !is.na(v) & v else if (is.numeric(v) || is.integer(v)) !is.na(v) & (v != 0) else tolower(trimws(as.character(v))) %in% c("1", "true", "t", "yes", "y") } else rep(FALSE, n)
+  q_oh <- if ("is_open_or_hybrid_concept" %in% names(morph_df)) {
+    if (exists("coerce_bool_vec_r", mode = "function")) coerce_bool_vec_r(morph_df$is_open_or_hybrid_concept, accept_y = TRUE, n = n)
+    else { v <- morph_df$is_open_or_hybrid_concept; if (is.logical(v)) !is.na(v) & v else if (is.numeric(v) || is.integer(v)) !is.na(v) & (v != 0) else tolower(trimws(as.character(v))) %in% c("1", "true", "t", "yes", "y") }
+  } else rep(FALSE, n)
   quarantined <- (!is.na(ats) & ats %in% c("Passive_Heterotypic_Type_Audit", "Passive_Type_Uncertain_Coord", "Passive_Open_or_Hybrid_Concept")) | (!is.na(css) & css == "Heterotypic_Synonym") | q_oh
   is_clean_type <- is_type & !quarantined
   det_tier <- if ("determiner_tier" %in% names(morph_df)) ifelse(is.na(morph_df$determiner_tier) | !nzchar(trimws(as.character(morph_df$determiner_tier))), "Tier_3_Bronze", as.character(morph_df$determiner_tier)) else rep("Tier_1_Gold", n)
@@ -372,6 +382,7 @@ build_taxon_morphotype_subclusters <- function(morph_df, min_vouchers = 5L) {
 # 8. Unified Step 07 Complex Discovery Orchestrator
 .atomic_write_complex_csv <- function(df, path) {
   if (is.null(path) || !nzchar(trimws(as.character(path)))) return(invisible(NULL))
+  if (exists("write_packera_csv_atomic", mode = "function")) return(write_packera_csv_atomic(df, path, use_dt = FALSE, na = "NA"))
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE); tmp <- paste0(path, ".", Sys.getpid(), ".tmp")
   utils::write.csv(df, file = tmp, row.names = FALSE); file.rename(tmp, path); invisible(path)
 }
@@ -448,7 +459,10 @@ run_step07_complex_discovery <- function(full_df, opts = list()) {
     if (!is.null(opts$output_neighbors) && nzchar(opts$output_neighbors)) .atomic_write_complex_lines(selected_neighbors, opts$output_neighbors)
   } else if (!is.null(opts$output_neighbors) && nzchar(opts$output_neighbors)) .atomic_write_complex_lines(part_res$complexes_df$species_standardized, opts$output_neighbors)
   if (!is.null(opts$output_complex_plot) && nzchar(opts$output_complex_plot)) {
-    if (!exists("render_step07_complex_discovery_png", mode = "function") && file.exists("scripts/morphometrics/pub_figures_utils.R")) source("scripts/morphometrics/pub_figures_utils.R")
+    if (!exists("render_step07_complex_discovery_png", mode = "function")) {
+      if (exists("packera_source_once", mode = "function")) packera_source_once("scripts/morphometrics/pub_figures_utils.R", "render_step07_complex_discovery_png")
+      else if (file.exists("scripts/morphometrics/pub_figures_utils.R")) source("scripts/morphometrics/pub_figures_utils.R")
+    }
     if (exists("render_step07_complex_discovery_png", mode = "function")) tryCatch(render_step07_complex_discovery_png(W = W, part_res = part_res, out_path = opts$output_complex_plot), error = function(e) warning("Step 07 complex network figure warning: ", e$message))
   }
   if (!isTRUE(opts$demo) && exists("persist_step07_complexes_to_sqlite", mode = "function")) tryCatch(persist_step07_complexes_to_sqlite(part_res$complexes_df, vouchers_path = opts$vouchers, demo = isTRUE(opts$demo)), error = function(e) warning("SQLite taxon_complexes persistence note: ", e$message))
@@ -457,3 +471,4 @@ run_step07_complex_discovery <- function(full_df, opts = list()) {
     pheno_res = pheno_res, geno_res = geno_res, A_geno = if (isTRUE(geno_res$available)) geno_res$mat else NULL,
     w_geno = if (!is.null(kappa_wts$w_geno)) kappa_wts$w_geno else 0.0, selected_neighbors = selected_neighbors, subcluster_mode = isTRUE(sub_res$subcluster_mode))
 }
+.__PLANTMATICS_TAXON_COMPLEX_LOADED__ <- TRUE

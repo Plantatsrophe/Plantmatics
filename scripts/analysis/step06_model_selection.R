@@ -10,6 +10,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 .write_csv_safe <- function(df, path) {
   if (is.null(path) || !nzchar(trimws(as.character(path)))) return(invisible(NULL))
+  if (exists("write_packera_csv_atomic", mode = "function")) return(write_packera_csv_atomic(df, path, use_dt = FALSE, na = ""))
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
   if (requireNamespace("readr", quietly = TRUE)) readr::write_csv(df, path, na = "") else utils::write.csv(df, path, row.names = FALSE)
 }
@@ -261,7 +262,7 @@ estimate_ledoit_wolf_lambda <- function(X_centered) {
       }
     }
   }
-  keep <- intersect(names(seqs), target_tips); if (length(keep) < 4L) return(NULL)
+  keep <- intersect(names(seqs), target_tips); if (length(keep) < 4L || !requireNamespace("ape", quietly = TRUE)) return(NULL)
   lens <- vapply(seqs[keep], nchar, integer(1L)); if (length(unique(lens)) != 1L || lens[1L] < 4L) return(NULL)
   cmat <- do.call(rbind, lapply(seqs[keep], function(s) strsplit(tolower(s), "")[[1L]]))
   rownames(cmat) <- keep; ape::as.DNAbin(cmat)

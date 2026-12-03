@@ -16,6 +16,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pandas as pd
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
@@ -239,6 +241,42 @@ class TestStep06VoucherExsiccataeLinking(unittest.TestCase):
                 persisted = [r[0] for r in conn_c.execute("SELECT genetic_sample_id FROM genetic_lineage_assignments WHERE run_id = ?;", (run_id,)).fetchall()]
                 self.assertIn("S_ISO_T3", persisted, "G1_Exsiccatae_Isoduplicate must be retained & persisted to SQLite in Tier 3")
                 self.assertNotIn("S_SANG_T3", persisted, "G3_Public_Sanger_NonMutating must not mutate SQLite genetic_lineage_assignments")
+
+    def test_case_insensitive_g1_linking_and_synthetic_novel_metadata_queries(self) -> None:
+        """Verify case-insensitive G1 catalog matching preserves DB casing and synthetic user_genetic_metadata flags novel queries."""
+        from scripts.core.step01_novel_query_utils import NOVEL_SPECIES_LABEL, load_user_query_vouchers
+
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            meta_csv = ws / "data" / "genomics" / "snpsaurus_nextrad" / "user_genetic_metadata.csv"
+            meta_csv.parent.mkdir(parents=True, exist_ok=True)
+            pd.DataFrame([
+                {"genetic_sample_id": "PACAURNCHSM", "catalogNumber": "NCU00470036", "species_standardized": "Packera aurea", "linkage_tier": "G1_Direct_Voucher", "is_putative_novel_or_hybrid_query": "0"},
+                {"genetic_sample_id": "PACAURFK1M", "catalogNumber": "NCU00470035", "species_standardized": NOVEL_SPECIES_LABEL, "linkage_tier": "G1_Direct_Voucher", "is_putative_novel_or_hybrid_query": "1", "nearest_reference_taxon_hint": "Packera aurea", "population_id": "FK1"},
+            ]).to_csv(meta_csv, index=False)
+            uq = load_user_query_vouchers(ws)
+            self.assertIn("NCU00470035", uq)
+            self.assertNotIn("NCU00470036", uq)
+
+        vouchers = [{
+            "catalogNumber": "NCu00470036 ",
+            "species_standardized": "Packera aurea",
+            "decimalLatitude": 35.085209,
+            "decimalLongitude": -83.617856,
+            "determiner_tier": "Tier_1_Gold",
+            "type_status": "none",
+            "image_path": "data/raw_vouchers/NCu00470036.webp",
+            "is_primary_duplicate": 1,
+        }]
+        res = INGEST_MOD._link_sample_to_voucher(
+            "PACAURNCHSM",
+            {"population_id": "NCHS", "taxon_code": "AUR", "species_standardized": "Packera aurea"},
+            {"catalogNumber": "NCU00470036", "linkage_tier": "G1_Direct_Voucher"},
+            None,
+            vouchers,
+        )
+        self.assertEqual(res["linkage_tier"], "G1_Direct_Voucher")
+        self.assertEqual(res["catalogNumber"].strip(), "NCu00470036")
 
 
 if __name__ == "__main__":

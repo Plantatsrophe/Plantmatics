@@ -5,7 +5,7 @@
 # Affiliation: University of North Carolina at Chapel Hill Herbarium (NCU)
 # ==============================================================================
 suppressPackageStartupMessages({
-  for (.pkg in c("soilDB", "elevatr", "geodata", "ranger", "adespatial", "blockCV", "sp", "adehabitatMA", "adehabitatHR", "ecospat", "digest", "spatialRF", "ENMTools", "vegan", "terra", "sf", "randomForest", "circular", "MASS", "ggridges", "dplyr", "readr", "tibble", "ggplot2", "gridExtra", "optparse")) {
+  for (.pkg in c("soilDB", "geodata", "ranger", "adespatial", "blockCV", "digest", "spatialRF", "vegan", "terra", "sf", "randomForest", "MASS", "ggridges", "dplyr", "readr", "tibble", "ggplot2", "gridExtra", "optparse")) {
     if (requireNamespace(.pkg, quietly = TRUE)) suppressMessages(library(.pkg, character.only = TRUE))
   }
 })
@@ -151,6 +151,10 @@ is_canonical_prod_path <- function(p) {
 
 write_csv_atomic <- function(df, target_path, demo = FALSE) {
   if (isTRUE(demo) && is_canonical_prod_path(target_path)) { message(sprintf("[DEMO MODE] Skipping write to canonical path: %s", target_path)); return(invisible(FALSE)) }
+  if (exists("write_packera_csv_atomic", mode = "function")) {
+    write_packera_csv_atomic(df, target_path, use_dt = TRUE, na = "")
+    return(invisible(TRUE))
+  }
   dir.create(dirname(target_path), recursive = TRUE, showWarnings = FALSE); tmp <- paste0(target_path, ".tmp")
   if (requireNamespace("data.table", quietly = TRUE)) data.table::fwrite(df, file = tmp, na = "", quote = "auto", logical01 = FALSE) else readr::write_csv(df, tmp)
   file.rename(tmp, target_path); invisible(TRUE)
@@ -235,7 +239,7 @@ left_join_by_voucher_individual <- function(base_df, mod_df, keep_cols) {
 .source_step05_mod("scripts/analysis/step05_env_raster_extract_utils.R", "step05_env_raster_extract_utils.R", c("discover_candidate_eco_predictors", "extract_environmental_layers"))
 .source_step05_mod("scripts/analysis/step05_spatial_rf_cv_utils.R", "step05_spatial_rf_cv_utils.R", c("compute_spatial_rf_mems", "estimate_spatial_autocorrelation_block_size"))
 .source_step05_mod("scripts/analysis/step05_consensus_niche_utils.R", "step05_consensus_niche_utils.R", c("execute_crossmodal_consensus", "run_warren_niche_identity_tests"))
-.source_step05_mod("scripts/analysis/step05_ecotype_sdm_utils.R", "step05_ecotype_sdm_utils.R", c("fit_per_ecotype_maxent_sdms"), optional = TRUE)
+.source_step05_mod("scripts/analysis/step05_ecotype_sdm_utils.R", "step05_ecotype_sdm_utils.R", c("build_per_ecotype_response_curves"), optional = TRUE)
 .source_step05_mod("scripts/analysis/step05_sdm_engine_utils.R", "step05_sdm_engine_utils.R", c(".build_regional_sdm_raster_stack"), optional = TRUE)
 .source_step05_mod("scripts/analysis/step05_sdm_maxent.R", "step05_sdm_maxent.R", c("fit_and_project_maxent_sdm_maps", "export_spatial_rf_figures"))
 .S05_ORIG_FIG_A <- if (exists("export_spatial_rf_figures", mode = "function")) export_spatial_rf_figures else NULL
@@ -306,7 +310,7 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   hgeo <- is.finite(vdf$latitude) & is.finite(vdf$longitude) & abs(vdf$latitude) <= 90.0 & abs(vdf$longitude) <= 180.0
   ng_df <- vdf[!hgeo, , drop = FALSE]; vdf <- vdf[hgeo, , drop = FALSE]
   if (nrow(vdf) == 0L) stop("Zero georeferenced vouchers available for Step 05 spatial ecological modeling.")
-  dm <- isTRUE(opts$demo); skip_f <- identical(trimws(env_plantmatics_or_packera("PLANTMATICS_SKIP_FIGURES", "PACKERA_SKIP_FIGURES")), "1")
+  dm <- isTRUE(opts$demo); skip_f <- if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else identical(trimws(env_plantmatics_or_packera("PLANTMATICS_SKIP_FIGURES", "PACKERA_SKIP_FIGURES")), "1")
 
   vdf <- extract_environmental_layers(vdf, opts$env_dir, demo = dm)
   qsda <- if (exists("query_ssurgo_sda", mode = "function")) query_ssurgo_sda else NULL

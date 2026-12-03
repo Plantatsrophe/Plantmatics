@@ -287,7 +287,7 @@ def upsert_environmental_cache_records(
     demo: bool = False,
 ) -> int:
     """
-    UPSERT fine-grain SSURGO / POLARIS / SOLUS100 / 3DEP / SGMC / 19-variable WorldClim
+    UPSERT fine-grain SSURGO / SOLUS100 / 3DEP / SGMC / SoilGrids / CHELSA v2.1 (WorldClim v2.1 fallback)
     rows into `environmental_cache` (automatically updating `environmental_rtree` via
     triggers). Strictly no-ops when `demo=True`.
     """

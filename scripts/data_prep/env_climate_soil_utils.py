@@ -24,7 +24,7 @@ import logging
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from scripts.data_prep.env_sgmc_3dep_utils import MIN_VALID_FILE_BYTES, _is_valid_tiff
 

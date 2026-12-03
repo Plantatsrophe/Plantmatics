@@ -14,6 +14,8 @@ from typing import Any, Dict, Mapping, Optional, Tuple
 import numpy as np
 import pandas as pd
 
+from scripts.core.io_utils import open_sqlite_readonly
+
 logger = logging.getLogger("LM3_PostProcessing")
 
 
@@ -258,8 +260,7 @@ def load_ruler_calibration_records(
     )
     for db_file in sqlite_files:
         try:
-            conn = sqlite3.connect(f"file:{db_file.as_posix()}?mode=ro", uri=True, timeout=5.0)
-            conn.row_factory = sqlite3.Row
+            conn = open_sqlite_readonly(db_file, timeout=5.0, row_factory=sqlite3.Row)
             try:
                 tables = {
                     str(r[0])

@@ -78,7 +78,7 @@ run_preflight_env_layers() {
   if [[ "${#DEMO_FLAG[@]}" -gt 0 || "${SKIP_ENV_DOWNLOAD}" == "true" || "${PLANTMATICS_DEMO_MODE:-0}" == "1" || "${PACKERA_DEMO_MODE:-0}" == "1" || -n "${PYTEST_CURRENT_TEST:-}" ]]; then
     return 0
   fi
-  local env_extra_args=("--workers" "${PLANTMATICS_MAX_WORKERS:-8}")
+  local env_extra_args=("--workers" "${PLANTMATICS_MAX_WORKERS:-${PACKERA_MAX_WORKERS:-8}}")
   if [[ -s "${RUN_DIR}/data/tables/curated_vouchers.csv" ]]; then
     env_extra_args+=("--vouchers" "${RUN_DIR}/data/tables/curated_vouchers.csv")
   fi
@@ -249,9 +249,10 @@ if [[ "${START_STEP}" -le 6 ]]; then
     echo "[Step 06/07] Running Independent Genomic Ingestion & Phylogenomic Integration..."
     GENO_IN_DB_ARGS=()
     GENO_R_DB_ARGS=()
-    if [[ -n "${PLANTMATICS_DB_PATH:-}" ]]; then
-      GENO_IN_DB_ARGS=(--db-path "${PLANTMATICS_DB_PATH}")
-      GENO_R_DB_ARGS=(--db "${PLANTMATICS_DB_PATH}")
+    local _eff_db_p="${PLANTMATICS_DB_PATH:-${PACKERA_DB_PATH:-}}"
+    if [[ -n "${_eff_db_p}" ]]; then
+      GENO_IN_DB_ARGS=(--db-path "${_eff_db_p}")
+      GENO_R_DB_ARGS=(--db "${_eff_db_p}")
     fi
     "${PYTHON_MAIN}" scripts/data_prep/06_ingest_genetic_data.py \
       --genomics-dir "${GENOMICS_DIR_EFF}" \

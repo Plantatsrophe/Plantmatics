@@ -349,6 +349,7 @@ class TestStep02To07PetioleContracts(unittest.TestCase):
         stopifnot(is.na(c1$petiole_length_mm), is.na(c1$petiole_to_blade_ratio))
 
         tf <- tempfile(fileext = ".csv")
+        on.exit(unlink(tf), add = TRUE)
         write.csv(data.frame(
           catalogNumber = c("B1", "B1", "C1"),
           plant_individual_id = c(0L, 0L, 0L),

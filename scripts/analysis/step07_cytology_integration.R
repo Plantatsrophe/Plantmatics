@@ -31,6 +31,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 }
 
 .safe_bool_cyto <- function(x) {
+  if (exists("coerce_bool_vec_r", mode = "function")) return(coerce_bool_vec_r(x))
   if (is.null(x)) return(logical(0))
   if (is.logical(x)) return(!is.na(x) & x)
   if (is.numeric(x)) return(!is.na(x) & x != 0)
@@ -73,8 +74,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   }
   if (!isTRUE(is_demo) && is.character(db_path) && length(db_path) == 1L && nzchar(db_path) && file.exists(db_path) && has_dbi) {
     res <- tryCatch({
-      c2 <- if (exists("connect_packera_db", mode = "function")) connect_packera_db(db_path = db_path, read_only = TRUE, demo = FALSE)
-      else if (requireNamespace("RSQLite", quietly = TRUE)) DBI::dbConnect(RSQLite::SQLite(), db_path, flags = RSQLite::SQLITE_RO) else NULL
+      c2 <- if (exists("connect_packera_db", mode = "function")) connect_packera_db(db_path = db_path, read_only = TRUE, demo = FALSE) else NULL
       if (!is.null(c2)) {
         on.exit(tryCatch(DBI::dbDisconnect(c2), error = function(e) NULL), add = TRUE)
         if (DBI::dbExistsTable(c2, tbl_name)) DBI::dbReadTable(c2, tbl_name) else NULL

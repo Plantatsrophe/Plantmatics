@@ -8,9 +8,12 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Dict, List, Tuple
+from unittest import mock
 
 import numpy as np
 
@@ -373,6 +376,24 @@ cat("ALL_STEP06_MS_R_CHECKS_OK\\n")
                 f"Batched R Step 06 model selection failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}",
             )
             self.assertIn("ALL_STEP06_MS_R_CHECKS_OK", proc.stdout)
+
+    def test_ctmc_model_selection_no_fork_in_thread_and_bounded_sites(self) -> None:
+        """select_nucleotide_substitution_model must avoid fork inside threads and finish fast on 5kb FASTAs."""
+        from scripts.analysis.step06_coalescent_models import select_nucleotide_substitution_model
+
+        rng = np.random.default_rng(42)
+        bases = np.array(list("ACGT"))
+        seqs = {f"S{i}": "".join(rng.choice(bases, size=5000)) for i in range(6)}
+        sids = list(seqs.keys())
+        with mock.patch.dict(os.environ, {"PLANTMATICS_SKIP_IQTREE2": "1", "PLANTMATICS_MAX_WORKERS": "4"}):
+            t0 = time.monotonic()
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                outs = [f.result() for f in [pool.submit(select_nucleotide_substitution_model, seqs, sids, f"t{i}.fa") for i in range(2)]]
+            dt = time.monotonic() - t0
+        self.assertLess(dt, 15.0)
+        for out in outs:
+            self.assertIn("best_model", out)
+            self.assertEqual(out["n_sites"], 5000)
 
 
 if __name__ == "__main__":

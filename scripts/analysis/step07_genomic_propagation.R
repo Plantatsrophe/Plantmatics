@@ -241,8 +241,7 @@ fit_tier0_calibrated_projection <- function(df, opts = list()) {
     T_opt <- max(1.0, min(5.0, stats::optimize(function(Tv) { pr <- .softmax_T(oof_logits[oof_ok, , drop = FALSE], Tv); -mean(log(pmax(pr[cbind(seq_len(sum(oof_ok)), y_idx)], 1e-12))) }, c(1.0, 5.0))$minimum))
     oof_pred <- classes[max.col(.softmax_T(oof_logits[oof_ok, , drop = FALSE], T_opt), ties.method = "first")]
     cm <- as.matrix(table(factor(y_tr[oof_ok], levels = classes), factor(oof_pred, levels = classes)))
-    n_tot <- sum(cm); pe <- sum(rowSums(cm) * colSums(cm)) / max(1.0, n_tot^2)
-    kappa <- if (n_tot == 0L) NA_real_ else if (abs(1.0 - pe) < 1e-12) 1.0 else (sum(diag(cm)) / n_tot - pe) / (1.0 - pe)
+    kappa <- compute_cohens_kappa_core(y_tr[oof_ok], oof_pred, min_n = 1L, clamp = NULL, default_val = 1.0)
   }
 
   proj_idx <- which(is_basal & row_fin & !t0$is_tier0_dna_anchor)
@@ -325,8 +324,7 @@ propagate_cluster_gdi_governance <- function(df, gdi_df = NULL, morph_X = NULL, 
         inf_ll <- inf_r[is.finite(lat[inf_r]) & is.finite(lon[inf_r]) & !is_cent_raw[inf_r]]; inf_noll <- setdiff(inf_r, inf_ll)
         if (length(inf_ll) == 0L) { r1 <- eval_sub_gdi(inf_noll); mcl_conflict_v[ok_c] <- r1$conf | (!is.na(r1$pl) & !is.na(rec_ploidy[ok_c]) & rec_ploidy[ok_c] != r1$pl); if (!r1$conf) mcl_gdi_v[ok_c] <- r1$gdi }
         else {
-          rr <- pi / 180.0; am <- sin(outer(lat[ok_c], lat[inf_ll], "-") * (rr * 0.5))^2 + outer(cos(lat[ok_c] * rr), cos(lat[inf_ll] * rr), "*") * sin(outer(lon[ok_c], lon[inf_ll], "-") * (rr * 0.5))^2
-          near_m <- matrix((2.0 * 6371.0088 * asin(pmin(sqrt(pmax(am, 0.0)), 1.0))) <= 250.0, nrow = length(ok_c), ncol = length(inf_ll))
+          near_m <- packera_haversine_km(lat[ok_c], lon[ok_c], lat[inf_ll], lon[inf_ll], pairwise = TRUE, earth_radius_km = 6371.0088) <= 250.0
           for (ri in seq_along(ok_c)) {
             qi <- ok_c[ri]; rk <- eval_sub_gdi(c(inf_noll, inf_ll[near_m[ri, ]]))
             mcl_conflict_v[qi] <- rk$conf || (!is.na(rk$pl) && !is.na(rec_ploidy[qi]) && rec_ploidy[qi] != rk$pl); if (!rk$conf) mcl_gdi_v[qi] <- rk$gdi

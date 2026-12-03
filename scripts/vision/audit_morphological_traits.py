@@ -16,7 +16,7 @@ import argparse
 import logging
 from pathlib import Path
 import sys
-from typing import Any, Dict, List, Tuple
+from typing import List, Tuple
 
 import numpy as np
 import pandas as pd
@@ -97,7 +97,12 @@ def _adjudicate_trait_row(row: pd.Series) -> Tuple[str, str]:
 def main() -> None:
     ap = argparse.ArgumentParser(description="Run the 4-Gate Morphological Trait Validity Audit.")
     ap.add_argument("--db-path", type=Path, default=PROJECT_ROOT / "data" / "plantmatics.sqlite")
-    ap.add_argument("--discovery-run-id", type=str, default="dubia_20261127_a47e16/01_eastern_discovery")
+    ap.add_argument(
+        "--discovery-run-id",
+        type=str,
+        default=None,
+        help="Optional Step 04 run_id in SQLite (defaults to most recent */01_eastern_discovery or latest run).",
+    )
     ap.add_argument("--output-dir", type=Path, default=PROJECT_ROOT / "outputs" / "trait_validity_audit")
     ap.add_argument("--gate3-sheets", type=int, default=36)
     ap.add_argument("--device", type=str, default="cuda")
@@ -107,8 +112,11 @@ def main() -> None:
     out_dir = args.output_dir
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    logger.info("Loading 16-species canonical morphological dataset from %s...", args.db_path)
+    logger.info("Loading canonical morphological dataset from %s...", args.db_path)
     df = load_canonical_trait_audit_dataframe(args.db_path, discovery_run_id=args.discovery_run_id)
+    if df.empty:
+        logger.warning("No canonical OTU rows found in %s for run %s; exiting cleanly.", args.db_path, args.discovery_run_id or "<latest>")
+        return
     logger.info("Loaded %d OTU rows across %d species.", len(df), df["species_standardized"].nunique())
 
     logger.info("Running Gate 1 (Cross-Herbarium & Sister-Ramet Repeatability)...")

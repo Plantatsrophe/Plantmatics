@@ -8,12 +8,10 @@ Gates 1, 2, and 4 statistical morphological trait audit against `data/plantmatic
 
 from __future__ import annotations
 
-from collections import defaultdict
-import math
 from pathlib import Path
 import re
 import sqlite3
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -75,8 +73,30 @@ TRAIT_SPECS: Tuple[Tuple[str, str, bool, str, Tuple[str, ...], Tuple[str, ...], 
 )
 
 
-def load_canonical_trait_audit_dataframe(db_path: Path, discovery_run_id: str = "dubia_20261127_a47e16/01_eastern_discovery") -> pd.DataFrame:
+def _resolve_latest_discovery_run_id(conn: sqlite3.Connection) -> Optional[str]:
+    """Resolve the most recent Eastern discovery or Step 04 OTU run_id from SQLite."""
+    for sql in (
+        "SELECT pr.run_id FROM pipeline_runs pr WHERE pr.run_id LIKE '%/01_eastern_discovery' AND EXISTS (SELECT 1 FROM otu_morphometrics om WHERE om.run_id = pr.run_id) ORDER BY pr.rowid DESC LIMIT 1",
+        "SELECT om.run_id FROM otu_morphometrics om ORDER BY om.rowid DESC LIMIT 1",
+        "SELECT run_id FROM pipeline_runs ORDER BY rowid DESC LIMIT 1",
+    ):
+        try:
+            row = conn.execute(sql).fetchone()
+            if row and str(row[0] or "").strip():
+                return str(row[0]).strip()
+        except sqlite3.Error:
+            continue
+    return None
+
+
+def load_canonical_trait_audit_dataframe(db_path: Path, discovery_run_id: Optional[str] = None) -> pd.DataFrame:
+    if not Path(db_path).is_file():
+        return pd.DataFrame()
     conn = sqlite3.connect(str(db_path))
+    eff_run_id = str(discovery_run_id).strip() if discovery_run_id else _resolve_latest_discovery_run_id(conn)
+    if not eff_run_id:
+        conn.close()
+        return pd.DataFrame()
     df = pd.read_sql_query(
         """
         SELECT om.*,
@@ -93,7 +113,7 @@ def load_canonical_trait_audit_dataframe(db_path: Path, discovery_run_id: str = 
         WHERE om.run_id = ? AND v.qc_status = 'PASS'
         """,
         conn,
-        params=(discovery_run_id,),
+        params=(eff_run_id,),
     )
     el = pd.read_sql_query(
         """

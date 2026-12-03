@@ -30,11 +30,18 @@ suppressPackageStartupMessages({
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 .src_step06_rel <- function(rel_path) {
-  cands <- c(
+  if (exists("packera_source_once", mode = "function")) {
+    return(packera_source_once(rel_path, optional = TRUE))
+  }
+  f_cmd <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
+  f_frm <- as.character(unlist(lapply(sys.frames(), function(fr) fr$ofile)))
+  dirs <- unique(dirname(c(f_cmd, f_frm)))
+  dirs <- dirs[!is.na(dirs) & nzchar(dirs)]
+  cands <- unique(c(
     rel_path,
-    file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)))), basename(rel_path)),
-    file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)))), "..", "..", rel_path)
-  )
+    if (length(dirs) > 0L) file.path(dirs, basename(rel_path)) else character(0),
+    if (length(dirs) > 0L) file.path(dirs, "..", "..", rel_path) else character(0)
+  ))
   for (p in cands) {
     if (!is.na(p) && nzchar(p) && file.exists(p)) {
       source(p)
@@ -456,7 +463,7 @@ run_step06_genomic_phylogenomics <- function(opts) {
   fig_b <- .resolve_first_nonempty(opts[["figure-b"]], file.path(fig_dir, "fig06b_reticulation_gdi_landscape.png"))
   fig_c <- .resolve_first_nonempty(opts[["figure-c"]], file.path(fig_dir, "fig06c_cytonuclear_paralog_cytotype_audit.png"))
   pass_df$coancestry_cluster <- coanc_full_cl
-  skip_f6 <- identical(trimws(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""))), "1")
+  skip_f6 <- if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else identical(trimws(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""))), "1")
   if (!skip_f6) {
     run_f6 <- function(fi) {
       if (fi == 1L) render_fig06a_genomic_pcoa_tree_png(fig_a, pass_df, assign_df, q_mat, eig_pct, phylo_res$tree, congr_df, eff_db_ro, opts[["run-id"]], focal_taxon = foc_sc, intraspecific_mode = isTRUE(opts[["intraspecific-mode"]]))

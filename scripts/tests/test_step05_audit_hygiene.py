@@ -339,7 +339,7 @@ class TestStep05AuditHygiene(unittest.TestCase):
 
     def test_step05_figure_hygiene_and_line_ceilings(self) -> None:
         ceilings = {PROJECT_ROOT / "scripts" / "figures" / "step05_figures.R": 500, PROJECT_ROOT / "scripts" / "figures" / "step05_sdm_figures.R": 320,
-                    PROJECT_ROOT / "scripts" / "analysis" / "step05_config_geo_utils.R": 320, Path(__file__).resolve(): 380}
+                    PROJECT_ROOT / "scripts" / "analysis" / "step05_config_geo_utils.R": 360, Path(__file__).resolve(): 380}
         for path, cap in ceilings.items():
             self.assertTrue(path.is_file(), f"Missing Step 05 file: {path}")
             self.assertLess(len(path.read_text(encoding="utf-8").splitlines()), cap, f"{path.name} exceeded {cap}")

@@ -334,7 +334,7 @@ class TestStep03VoidQCAndSQLite(unittest.TestCase):
     def test_step03_enclosed_void_efa_withholding_bilateral_qc_and_stray_pid_rezoning(self) -> None:
         """
         Verify Step 03 R contracts across `db_utils.R`, `dissected_leaf_utils.R`, and `03_fourier_extractor.R`:
-          1. Schema version `20261121L` and 7 new `extracted_leaves` QC columns (`enclosed_void_frac`,
+          1. Schema version `20261127L` and 7 new `extracted_leaves` QC columns (`enclosed_void_frac`,
              `bilateral_lobe_symmetry`, `hole_area_frac`, `is_crop_clipped`, `detector_class_id`, `efa_qc_pass`, `qc_flag_reason`).
           2. `03_fourier_extractor.R` (`non_jordan_mask`) and `db_utils.R` withhold single-loop EFA harmonics when
              `enclosed_void_frac > 0.020` (`ENCLOSED_INTERLOBE_VOID`) while retaining the row for hole-aware `32x360` ECT descriptors.

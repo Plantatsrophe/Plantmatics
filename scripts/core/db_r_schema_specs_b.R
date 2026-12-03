@@ -159,7 +159,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   }
   if (identical(table_name, "taxon_backbone_profiles")) {
     return(c(
-      target_genus = "TEXT DEFAULT 'Packera'",
+      target_genus = "TEXT NOT NULL DEFAULT 'Packera'",
       accepted_scientific_name = "TEXT",
       accepted_authorship = "TEXT",
       basionym_name = "TEXT",

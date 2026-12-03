@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression tests for P3: species-adaptive spatial outlier detection and 4-block consensus (zero Tier_1_Gold exemption)."""
+"""Regression tests for species-adaptive spatial outlier detection and 4-block consensus (zero Tier_1_Gold exemption)."""
 
 from __future__ import annotations
 

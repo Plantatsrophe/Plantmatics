@@ -18,7 +18,7 @@ except ImportError:
 from scripts.core.step01_determiner_surnames import classify_nomenclatural_type_rank, classify_nomenclatural_type_subrank
 from scripts.core.step01_duplicate_stratifier import stratify_duplicates
 from scripts.core.step01_exsiccatae_fingerprint import (
-    _as_bool_flag, get_image_resolution_score, haversine_distance_meters,
+    _as_bool_flag, get_image_resolution_score,
     haversine_distances_meters_vec, resolve_voucher_image_path,
 )
 

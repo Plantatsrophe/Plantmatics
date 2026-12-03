@@ -150,36 +150,24 @@ class TestMultimodalSpatialRF(unittest.TestCase):
                 ecoregion_cda_posterior_prob = c(0.84, 0.79, 0.91),
                 stringsAsFactors = FALSE
               )
-              vis_df <- data.frame(
+              repro_df <- data.frame(
                 catalogNumber = c("NCU_MULTI", "NCU_SINGLE"),
                 plant_individual_id = c(0L, 0L),
-                vision_predicted_label = c("Packera aurea", "Packera obovata"),
-                confidence_predicted_class = c(0.91, 0.95),
-                vision_second_prob = c(0.09, 0.05),
-                vision_margin = c(0.82, 0.90),
-                c_error = c(0.08, 0.04),
-                is_label_corrupted = c(FALSE, FALSE),
-                vision_ood_score = c(0.21, 0.72),
-                vision_is_ood = c(FALSE, TRUE),
-                foreground_attention_ratio = c(0.83, 0.51),
-                is_artifact_driven = c(FALSE, TRUE),
-                surface_orientation = c("adaxial", "abaxial"),
-                mean_luminance = c(54.2, 71.8),
-                mean_saturation = c(0.32, 0.14),
-                tomentum_taxon_discordance = c(FALSE, TRUE),
+                voucher_phenological_state = c("anthesis", "fruit"),
+                radiate_head_fraction = c(1.0, 0.2),
+                corymb_head_count_est = c(12L, 10L),
                 stringsAsFactors = FALSE
               )
 
               m_joined <- left_join_by_voucher_individual(vouchers_df, morph_df, names(morph_df))
-              mv_joined <- left_join_by_voucher_individual(m_joined, vis_df, names(vis_df))
+              mv_joined <- left_join_by_voucher_individual(m_joined, repro_df, names(repro_df))
               stopifnot(nrow(mv_joined) == 3L)
               multi_sub <- mv_joined[mv_joined$catalogNumber == "NCU_MULTI", ]
               stopifnot(identical(sort(as.integer(multi_sub$plant_individual_id)), c(1L, 2L)))
               stopifnot(all(c("cda_second_taxon", "PC1", "petiole_to_blade_ratio", "plant_height_cm",
-                              "AR_inv", "ecoregion_cda_predicted", "vision_ood_score", "vision_is_ood",
-                              "foreground_attention_ratio", "is_artifact_driven", "surface_orientation",
-                              "tomentum_taxon_discordance") %in% names(mv_joined)))
-              stopifnot(all(multi_sub$foreground_attention_ratio == 0.83))
+                              "AR_inv", "ecoregion_cda_predicted", "voucher_phenological_state",
+                              "radiate_head_fraction", "corymb_head_count_est") %in% names(mv_joined)))
+              stopifnot(all(multi_sub$voucher_phenological_state == "anthesis"))
               cat("STEP06_COMPOSITE_HANDOFF_OK\\n")
             }})
 

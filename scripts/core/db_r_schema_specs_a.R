@@ -7,13 +7,21 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 .dynamic_sqlite_table_specs_a_r <- function(table_name) {
   if (identical(table_name, "vouchers")) {
     return(c(
+      exsiccatae_taxonomic_conflict = "INTEGER DEFAULT 0",
+      exsiccatae_gold_taxon = "TEXT",
+      usda_symbol = "TEXT",
+      usda_county_status = "TEXT",
+      infraspecific_taxon = "TEXT",
+      georef_qc_status = "TEXT",
       is_centroid_or_inst_coord = "INTEGER DEFAULT 0",
       coord_quarantine_reason = "TEXT",
       typified_basionym = "TEXT",
       verbatim_taxon_concept = "TEXT",
       concept_synonymy_status = "TEXT",
       identification_year = "INTEGER",
-      is_open_or_hybrid_concept = "INTEGER DEFAULT 0"
+      is_open_or_hybrid_concept = "INTEGER DEFAULT 0",
+      is_sensitive_locality = "INTEGER DEFAULT 0",
+      spatial_balance_weight = "REAL"
     ))
   }
   if (identical(table_name, "plant_individuals")) {
@@ -35,7 +43,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       bilateral_dice = "REAL",
       si_a = "REAL",
       lm3_gates_pass = "INTEGER",
-      n_lamina_components = "INTEGER",
+      n_lamina_components = "INTEGER DEFAULT 1",
       scale_source = "TEXT",
       petiole_width_px = "REAL",
       petiole_width_mm = "REAL",
@@ -91,7 +99,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   if (identical(table_name, "run_active_cohort")) {
     return(c(
       type_status = "TEXT",
-      is_type_specimen = "INTEGER"
+      is_type_specimen = "INTEGER DEFAULT 0"
     ))
   }
   if (identical(table_name, "leaf_efa_harmonics")) {

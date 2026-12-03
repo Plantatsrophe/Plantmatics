@@ -15,6 +15,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 .coerce_bool_flag_vec <- function(x, n) {
   if (n <= 0L) return(logical(0))
+  if (exists("coerce_bool_vec_r", mode = "function")) return(coerce_bool_vec_r(x, n = n))
   if (is.null(x) || length(x) == 0L) return(rep(FALSE, n))
   if (length(x) != n) x <- rep_len(x, n)
   if (is.logical(x)) return(!is.na(x) & x)
@@ -86,11 +87,16 @@ detect_r_centroid_or_inst_quarantine <- function(df, is_type_vec = NULL, exempt_
     cand_idx <- which(is.finite(lat_v) & is.finite(lon_v) & abs(lat_v) <= 90.0 & abs(lon_v) <= 180.0 &
                       (!isTRUE(exempt_types) | !is_t) & !grepl(wild_rx, trimws(paste(loc_v, hab_v)), ignore.case = TRUE))
     if (length(cand_idx) > 0L) {
-      r_rad <- pi / 180.0
-      lat_c <- lat_v[cand_idx] * r_rad; lon_c <- lon_v[cand_idx] * r_rad
-      h_lat <- .NA_HERBARIUM_ROOFTOPS$lat * r_rad; h_lon <- .NA_HERBARIUM_ROOFTOPS$lon * r_rad
-      a_m <- sin(outer(lat_c, h_lat, "-") * 0.5)^2 + outer(cos(lat_c), cos(h_lat), "*") * sin(outer(lon_c, h_lon, "-") * 0.5)^2
-      d_m <- 2.0 * 6371000.0 * atan2(sqrt(pmax(a_m, 0.0)), sqrt(pmax(1.0 - a_m, 0.0))); dim(d_m) <- c(length(cand_idx), nrow(.NA_HERBARIUM_ROOFTOPS))
+      d_m <- if (exists("packera_haversine_km", mode = "function")) {
+        1000.0 * packera_haversine_km(lat_v[cand_idx], lon_v[cand_idx], .NA_HERBARIUM_ROOFTOPS$lat, .NA_HERBARIUM_ROOFTOPS$lon, pairwise = TRUE, earth_radius_km = 6371.0)
+      } else {
+        r_rad <- pi / 180.0
+        lat_c <- lat_v[cand_idx] * r_rad; lon_c <- lon_v[cand_idx] * r_rad
+        h_lat <- .NA_HERBARIUM_ROOFTOPS$lat * r_rad; h_lon <- .NA_HERBARIUM_ROOFTOPS$lon * r_rad
+        a_m <- sin(outer(lat_c, h_lat, "-") * 0.5)^2 + outer(cos(lat_c), cos(h_lat), "*") * sin(outer(lon_c, h_lon, "-") * 0.5)^2
+        2.0 * 6371000.0 * atan2(sqrt(pmax(a_m, 0.0)), sqrt(pmax(1.0 - a_m, 0.0)))
+      }
+      dim(d_m) <- c(length(cand_idx), nrow(.NA_HERBARIUM_ROOFTOPS))
       min_j <- apply(d_m, 1L, which.min); min_d <- d_m[cbind(seq_along(cand_idx), min_j)]
       hit <- which(is.finite(min_d) & (min_d <= 250.0))
       if (length(hit) > 0L) {

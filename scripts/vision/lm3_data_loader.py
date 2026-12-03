@@ -11,10 +11,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import logging
-from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
-import cv2
 import numpy as np
 
 logger = logging.getLogger("LM3_PostProcessing")
@@ -132,48 +130,6 @@ def _resolve_scale_source(
     return "uncalibrated"
 
 
-def crop_leaf_bbox_with_padding(
-    image_bgr: np.ndarray,
-    bbox: Tuple[int, int, int, int],
-    pad_ratio: float = 0.0,
-) -> Tuple[np.ndarray, Tuple[int, int, int, int]]:
-    """Crop `(ymin, xmin, ymax, xmax)` from `image_bgr` with optional isotropic padding."""
-    sheet_h, sheet_w = image_bgr.shape[:2]
-    ymin, xmin, ymax, xmax = [int(v) for v in bbox]
-    pad_h = int(round(max(0, ymax - ymin) * pad_ratio))
-    pad_w = int(round(max(0, xmax - xmin) * pad_ratio))
-    cy0, cx0 = max(0, ymin - pad_h), max(0, xmin - pad_w)
-    cy1, cx1 = min(sheet_h, ymax + pad_h), min(sheet_w, xmax + pad_w)
-    if cy1 <= cy0 or cx1 <= cx0:
-        return np.zeros((0, 0, 3), dtype=image_bgr.dtype), (cy0, cx0, cy0, cx0)
-    return image_bgr[cy0:cy1, cx0:cx1].copy(), (cy0, cx0, cy1, cx1)
-
-
-def reproject_crop_mask_to_sheet(
-    crop_mask: np.ndarray,
-    crop_box: Tuple[int, int, int, int],
-    sheet_shape: Tuple[int, int],
-) -> Tuple[np.ndarray, Tuple[int, int, int, int]]:
-    """Project a binary crop mask back into full-sheet `(sheet_h, sheet_w)` coordinates."""
-    sheet_h, sheet_w = int(sheet_shape[0]), int(sheet_shape[1])
-    cy0 = max(0, min(sheet_h, int(crop_box[0])))
-    cx0 = max(0, min(sheet_w, int(crop_box[1])))
-    cy1 = max(cy0, min(sheet_h, int(crop_box[2])))
-    cx1 = max(cx0, min(sheet_w, int(crop_box[3])))
-    th, tw = cy1 - cy0, cx1 - cx0
-    sheet_mask = np.zeros((sheet_h, sheet_w), dtype=np.uint8)
-    if th <= 0 or tw <= 0 or crop_mask is None or crop_mask.size == 0:
-        return sheet_mask, (cy0, cx0, cy1, cx1)
-    mask_bin = (crop_mask > 0).astype(np.uint8) * 255
-    if mask_bin.shape[:2] != (th, tw):
-        mask_bin = cv2.resize(mask_bin, (tw, th), interpolation=cv2.INTER_NEAREST)
-    sheet_mask[cy0:cy1, cx0:cx1] = mask_bin
-    ys, xs = np.where(mask_bin > 0)
-    if len(ys) > 0 and len(xs) > 0:
-        return sheet_mask, (cy0 + int(ys.min()), cx0 + int(xs.min()), min(sheet_h, cy0 + int(ys.max()) + 1), min(sheet_w, cx0 + int(xs.max()) + 1))
-    return sheet_mask, (cy0, cx0, cy1, cx1)
-
-
 def compute_lm3_work_scale(
     sheet_shape: Any,
     sheet_w: Optional[int] = None,
@@ -196,9 +152,6 @@ def compute_lm3_work_scale(
     if max_dim <= 0 or max_dim <= int(max_working_dim):
         return 1.0
     return float(max_working_dim) / float(max_dim)
-
-
-compute_work_scale = compute_lm3_work_scale
 
 
 def unscale_working_bbox_to_sheet(
@@ -251,52 +204,6 @@ def resolve_px_per_cm(
     return fallback_px_cm
 
 
-def compute_area_mm2(
-    mask_area_px: float,
-    pixels_per_mm: Optional[float] = None,
-    is_calibrated_mm: bool = True,
-) -> float:
-    """Convert pixel mask area into square millimeters (`mm^2`) strictly when `is_calibrated_mm`."""
-    if not is_calibrated_mm or mask_area_px is None or float(mask_area_px) <= 0.0:
-        return np.nan
-    ppm = normalize_pixels_per_mm(pixels_per_mm)
-    if ppm is None or ppm <= 0.0:
-        return np.nan
-    return float(mask_area_px) / max(ppm * ppm, 1e-8)
-
-
-def load_precomputed_plant_labels(
-    label_path: Union[str, Path],
-    sheet_width: int,
-    sheet_height: int,
-    min_confidence: float = 0.25,
-) -> List[Tuple[Tuple[int, int, int, int], float, int]]:
-    """Load precomputed YOLO normalized bounding boxes into full-sheet pixel coordinates."""
-    detections: List[Tuple[Tuple[int, int, int, int], float, int]] = []
-    p = Path(label_path) if label_path else None
-    if p is None or not p.exists():
-        return detections
-    try:
-        with open(p, "r", encoding="utf-8") as f:
-            for line in f:
-                parts = line.strip().split()
-                if len(parts) < 5:
-                    continue
-                cls_id = int(float(parts[0]))
-                xc, yc = float(parts[1]) * sheet_width, float(parts[2]) * sheet_height
-                bw, bh = float(parts[3]) * sheet_width, float(parts[4]) * sheet_height
-                conf = float(parts[5]) if len(parts) >= 6 else 1.0
-                if conf < min_confidence:
-                    continue
-                xmin, ymin = max(0, int(round(xc - bw / 2.0))), max(0, int(round(yc - bh / 2.0)))
-                xmax, ymax = min(sheet_width, int(round(xc + bw / 2.0))), min(sheet_height, int(round(yc + bh / 2.0)))
-                if ymax > ymin and xmax > xmin:
-                    detections.append(((ymin, xmin, ymax, xmax), conf, cls_id))
-    except Exception as exc:
-        logger.debug("Failed to parse precomputed plant detector label %s: %s", p, exc)
-    return detections
-
-
 from scripts.vision.step02_ruler_calibration_io import (  # noqa: E402
     RulerCalibrationMap,
     _extract_catalog_number,
@@ -310,9 +217,8 @@ __all__ = [
     "LM3_PLANT_CLASSES", "LM3_LEAF_CLASS_IDS", "LM3_REPRODUCTIVE_CLASS_IDS",
     "LM3_SINGLE_CAPITULUM_CLASS_IDS", "DEFAULT_HERBARIUM_DPI", "DEFAULT_PX_PER_CM",
     "DEFAULT_PX_PER_MM", "_CALIBRATED_SCALE_SOURCES", "DetectedInstance",
-    "_VoucherFinalizeBundle", "_resolve_scale_source", "crop_leaf_bbox_with_padding",
-    "reproject_crop_mask_to_sheet", "compute_lm3_work_scale", "compute_work_scale",
+    "_VoucherFinalizeBundle", "_resolve_scale_source", "compute_lm3_work_scale",
     "unscale_working_bbox_to_sheet", "normalize_pixels_per_mm", "resolve_px_per_cm",
-    "compute_area_mm2", "RulerCalibrationMap", "load_ruler_calibration_records",
-    "load_ruler_calibrations", "load_precomputed_plant_labels",
+    "RulerCalibrationMap", "load_ruler_calibration_records",
+    "load_ruler_calibrations",
 ]

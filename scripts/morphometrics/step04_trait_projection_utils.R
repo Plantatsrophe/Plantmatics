@@ -160,7 +160,7 @@ project_shared_subspace_step04 <- function(df, cda_res, gmm_res, pca_cols) {
                  "basal_cordate_index", "terminal_lobe_area_frac", "margin_serration_index", "margin_tooth_acuteness",
                  "base_angle_deg", "apex_angle_deg", "lamina_curvature", "aspect_ratio",
                  "petiole_to_blade_ratio", "scape_to_basal_leaf_ratio", "sinus_indentation_ratio",
-                 "lateral_lobe_count", "ray_corona_protrusion", "phyllary_tip_melanism_l")
+                 "lateral_lobe_count", "phyllary_tip_melanism_l")
   act_idx <- which(as.logical(cda_res$is_active)); shared_cols <- character(0)
   if (length(act_idx) >= 4L) {
     for (bt in base_topo) {

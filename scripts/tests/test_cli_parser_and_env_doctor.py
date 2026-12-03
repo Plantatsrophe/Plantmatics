@@ -251,7 +251,7 @@ class TestCLIParserAndEnvDoctor(unittest.TestCase):
             import pygbif  # noqa: F401
         except Exception:
             pass
-        missing_probe = MagicMock(returncode=1, stdout="MISSING: Momocs,MorphoTools2\n", stderr="")
+        missing_probe = MagicMock(returncode=1, stdout="MISSING: Momocs,mclust\n", stderr="")
         buf = io.StringIO()
         with patch("shutil.which", return_value="/usr/bin/Rscript"), \
              patch("subprocess.run", return_value=missing_probe), \

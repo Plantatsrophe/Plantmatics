@@ -11,7 +11,7 @@ Use this skill before committing code changes, after modifying pipeline stages (
 
 ## Part 1: Computer Vision and Morphometric Guardrails (LeafMachine3)
 
-Every CV, extraction, and morphometrics module in `scripts/vision/`, `scripts/pipeline/`, and `scripts/morphometrics/` must enforce these invariants:
+Every CV plus extraction and morphometrics module in `scripts/vision/`, `scripts/pipeline/`, and `scripts/morphometrics/` must enforce these invariants:
 
 ### 1. Working-Frame Coordinate Unscaling (`work_scale`)
 * When LeafMachine3 processes downscaled or letterboxed representations (`work_scale`), all bounding boxes, polygon vertices, landmark coordinates, and binary masks saved to database tables or exported manifests must be divided by `work_scale` to return to native full-sheet coordinates:
@@ -33,17 +33,17 @@ Every CV, extraction, and morphometrics module in `scripts/vision/`, `scripts/pi
   ```r
   Momocs::efourier(out_obj, nb.h = H_opt, norm = FALSE, start = FALSE)
   ```
-  This protocol preserves `k = 1` homologous orientation, rotation, and starting-point homology without first-harmonic ellipse rotation.
+  This protocol preserves `k = 1` homologous orientation alongside rotation and starting-point homology without first-harmonic ellipse rotation.
 
 ### 4. Pure Gold-Priority Active vs. Passive Determiner Authority Split
-* **Pure Gold-Priority Active Reference Anchors (`N_type+gold >= 5`):** Whenever a taxon holds at least `5` clean homotypic `Tier_0_Type` (`3.0`) plus `Tier_1_Gold` (`2.0`, including qualified determinations by J. Brandon Fuller) anchors, active model training, Mahalanobis scatter estimation, equalized-weight CDA discriminant axes, and Spatial RF training across Steps 03, 04, 05, and 07 lock strictly to those Gold and Type anchors while projecting `Tier_2_Silver` and `Tier_3_Bronze` passively out-of-sample.
-* **Gold-Poor Fallback Anchors (`N_type+gold < 5`) and Passively Projected Vouchers:** `Tier_2_Silver` (`0.75`) and `Promoted_Bronze` (`0.50`) activate strictly as fallback anchors for rare Gold-poor taxa, whereas `Tier_4_Unverified`, unpromoted `Tier_3_Bronze`, `Passive_Heterotypic_Type_Audit`, and `Passive_Open_or_Hybrid_Concept` vouchers receive weight $0.0$ during training and project into fitted spaces without altering reference geometry.
+* **Pure Gold-Priority Active Reference Anchors (`min_gold_pure = 15`):** Whenever a taxon holds at least `15` clean homotypic `Tier_0_Type` (`3.0`) plus `Tier_1_Gold` (`2.0`, which includes qualified determinations by J. Brandon Fuller) anchors (`N_type+gold >= 15`), active model training, Mahalanobis scatter estimation, equalized-weight CDA discriminant axes, and Spatial RF training across Steps 03 through 07 lock strictly to those Gold and Type anchors while projecting `Tier_2_Silver` and `Tier_3_Bronze` passively out-of-sample.
+* **Gold-Poor Fallback Anchors (`N_type+gold < 15`, fallback cap `5`) and Passively Projected Vouchers:** `Tier_2_Silver` (`0.75`) and `Promoted_Bronze` (`0.50`) activate strictly as fallback anchors for rare Gold-poor taxa up to the Silver pool cap (`min_type_gold_for_cap = 5`), whereas `Tier_4_Unverified`, unpromoted `Tier_3_Bronze`, `Passive_Heterotypic_Type_Audit`, and `Passive_Open_or_Hybrid_Concept` vouchers receive weight $0.0$ during training and project into fitted spaces without altering reference geometry.
 
 ### 5. Direct Native `LeafMachine3` Execution and SQLite Parceling (`step02_lm3_native_runner.py`, `step02_lm3_db_parceler.py`)
 * Step 02 stages `.webp`, `.jpg`, `.jpeg`, and `.png` voucher symlinks (with POSIX hard-link fallback when distinct `catalogNumber` rows share an image file) and invokes `leafmachine3.machine3` directly inside `.venv_LM3` with zero modifications inside `LeafMachine3/`.
 * `parcel_lm3_specimen_sheet()` unscales all working-frame bounding boxes, polygons, landmarks, areas, and `cf_px_per_cm` values by `work_scale` (`pixels_per_mm = (cf_px_per_cm / 10.0) / work_scale`), preserves cordate full-span `blade_length_px` alongside reniform `aspect_ratio < 1.0`, and rolls `.h5` `ect_data/matrix` by `-theta_up_index` into `32 x 360` `float32` `.npy` arrays.
 * Dual-layer incremental resumption skips completed vouchers in `data/plantmatics.sqlite` when `--force` is omitted while preserving `input_vouchers/` links (`prune_unlisted=False`, `overwrite=False`) so `LeafMachine3` resumes its SQLite project ledger on newly appended vouchers alone.
-* Adaptive physical blade-area flooring ($\min(0.75, \max(0.15, 0.25 \times \text{median\_area}))\text{ cm}^2$) and relative area filtering ($0.15 \times \max\text{area}$) are computed per plant individual (`plant_individual_id`, `effective_min_area_by_pid`), retaining all passing leaves without a sheet-wide 6-leaf cap.
+* Adaptive physical blade-area flooring ($\min(0.75, \max(0.15, 0.25 \times \text{median\_area}))\text{ cm}^2$) and relative area filtering ($0.15 \times \max\text{area}$) are computed per plant individual (`plant_individual_id`, `effective_min_area_by_pid`) and retain all passing leaves without a sheet-wide 6-leaf cap.
 
 
 
@@ -119,7 +119,6 @@ s_db = read_globs("scripts/core/db*.py")
 s_db_r = read_globs("scripts/core/db*.R")
 s_harv = read_globs("scripts/core/harvester.py", "scripts/core/taxonomy_authority.py", "scripts/core/step01_*.py")
 s02 = read_globs("scripts/pipeline/02_segment_and_extract.py", "scripts/vision/*.py")
-s_train = read_globs("scripts/annotation_and_training/*.py")
 s03 = read_globs(
     "scripts/morphometrics/03_fourier_extractor.R", "scripts/morphometrics/step03_*.R",
     "scripts/morphometrics/dissected_leaf_utils.R", "scripts/morphometrics/dissect_*.R",
@@ -128,6 +127,7 @@ s03 = read_globs(
 )
 s04 = read_globs(
     "scripts/morphometrics/04_gmm_morphotools.R", "scripts/morphometrics/step04_*.R",
+    "scripts/morphometrics/step04_*.py",
     "scripts/morphometrics/gmm_icl_bootstrap_utils.R", "scripts/morphometrics/plasticity_mitigation_utils.R",
     "scripts/morphometrics/pub_*.R", "scripts/morphometrics/ecoregion_*.R",
 )
@@ -139,7 +139,7 @@ s_comp = read_globs("scripts/analysis/taxon_complex_discovery_utils.R", "scripts
 
 checks = [
     ("db.py defines schema, WAL mode, tables, and master view", "v_integrative_triage_master" in s_db and "PRAGMA journal_mode = WAL" in s_db),
-    ("db_schema_step02_rebuild enforces canonical 20/67/19 Tier-A Step 02 rebuild", "_rebuild_tier_a_step02_tables_if_needed" in s_db),
+    ("db_schema_step02_rebuild enforces canonical 20/67/19 Tier-A rebuild extended to 26/83/27 live cols", "_rebuild_tier_a_step02_tables_if_needed" in s_db),
     ("db_schema_master_view_a projects direct om.* petiole columns", "om.petiole_length_mm" in s_db and "om.petiole_to_blade_ratio" in s_db),
     ("db_utils.R exposes R connection and master view helpers", "v_integrative_triage_master" in s_db_r and "RSQLite::SQLite()" in s_db_r),
     ("db_utils.R provides type edaphic z-score handling", "type_edaphic_z_score" in s_db_r),
@@ -149,25 +149,26 @@ checks = [
     ("02 exports pixels_per_mm, scale_source & DBSCAN plant individuals", "scale_source" in s02 and "pixels_per_mm" in s02 and "plant_individual_id" in s02),
     ("02 runs ungated UNet++ v9 masking & 4-gate trait audit", "NON_PLANT_ARCHIVAL_ARTIFACT" in s02 and "run_gate4_fna_positive_controls" in s02),
     ("02 enforces petiole fallback, white-peak bleed QC & canonical cauline pool", "has_native_petiole_mask" in s02 and "PAPER_OR_TAPE_MASK_BLEED" in s02 and "filter_canonical_cauline_exemplar_pool" in s02),
-    ("02/training provides drop-in Packera ONNX fine-tuning without editing LeafMachine3", "train_and_export_stage" in s_train and "frozen_bn" in s_train),
     ("02 supports Class 0/1 candidates & anatomical leaf_zone routing", "leaf_zone" in s02 and "pixels_per_mm" in s02),
     ("03 groups by (catalogNumber, plant_individual_id), uses cov.wt & exports morph_tier_source", "plant_individual_id" in s03 and "catalogNumber" in s03 and "cov.wt" in s03),
     ("03 evaluates LM3 EFA QC & homologized efourier(norm=FALSE, start=FALSE)", "evaluate_step03_lm3_efa_qc" in s03 and "norm = FALSE" in s03),
     ("03 exports harmonic_roughness, is_contour_outlier & leaf_quality_weight", "harmonic_roughness" in s03 and "is_contour_outlier" in s03),
     ("03 enforces nomenclatural type MCD outlier immunity & precision weighting", "prune_within_taxon_mahalanobis" in s03 and "is_type_specimen" in s03 and "compute_authority_precision_weights" in s03),
     ("04 enforces 2-step Dawid-Skene / EB authority update & full-rank can3", "compute_empirical_bayes_authority_weights" in s_auth and "can3" in s04),
+    ("04 supports Student-t ECM consensus, HGB/FriedmanRDA & min_gold_pure=15", "run_student_t_ecm_file" in s04 and "FriedmanRDA" in s04 and "min_gold_pure" in s_auth),
     ("04 exports morphometric flags, loocv_accuracy & cda_posterior_margin", "morphometric_outlier_flag" in s04 and "loocv_accuracy" in s04 and "cda_posterior_margin" in s04),
     ("04 equalizes class weights & exports sympatric Gold Bayes factors", ".balance_cda_class_weights" in s_auth and "cda_sympatric_bf_vs_given" in s04),
     ("04 enforces type-medoid shrinkage & type morphological control", "compute_type_specimen_morph_control" in s04 and ".identify_type_specimen_vec" in s_auth),
     ("05 uses 0 to 15 cm depth weighting, VIF pruning & spatial_block_cv_acc", "auto_vif" in s05 and "spatial_block_cv_acc" in s05),
+    ("05 supports FAMD ecotypes, 5D hypervolumes, habitat-text audit & azonal point-mass exemption", "discover_famd_gmm_ecotypes" in s05 and "run_nd_hypervolume_niche_tests" in s05 and "parse_herbarium_habitat_text" in s05 and "AZONAL_POINT_MASS_EXEMPT_COLS" in s05),
     ("05 pools Spatial Block-CV RF posteriors and computes edaphic_z_score", "spatial_block_cv_acc" in s05 and "edaphic_z_score" in s05),
     ("05 derives locus classicus reference set & type_edaphic_z_score", "compute_type_locality_ecological_control" in s05 and "type_edaphic_z_score" in s05),
     ("05 enforces authority weight resolution & passive Bronze projection", "Passive_Projection_Bronze" in s05 and "authority_weight" in s05),
-    ("06 executes shrinkage DAPC/admixture, public backbone, and coalescent delimitation", ".fit_shrinkage_dapc" in s06 and ".solve_admixture_simplex" in s06 and "public_backbone_clade" in s06 and "gdi" in s06.lower()),
+    ("06 executes shrinkage DAPC/admixture, public backbone, open-set rejection & coalescent delimitation", ".fit_shrinkage_dapc" in s06 and ".solve_admixture_simplex" in s06 and "public_backbone_clade" in s06 and "geno_open_set_rejected" in s06 and "gdi" in s06.lower()),
     ("07 validates contracts & coalesces non-georeferenced vouchers", "validate_upstream_contracts" in s07 and "taxonomic_treatment_broad" in s07 and "is_completed_voucher" in s07),
-    ("07 enforces cross-modal precision weighting", "Confirmed_Type_Control" in s07 and ("prec_morph" in s07 or "lookup_prec" in s07)),
-    ("07 enforces type control Rules A, B, and C", "Confirmed_Type_Control" in s07 and "Type_Synonymy_Candidate" in s07 and "is_sensu_stricto_locked_i" in s07),
-    ("07 Stage 06 lineage diagnosability centers photometry & tests 75% rule", "center_stage06_photometry_by_institution" in s07 and "build_dichotomous_key_table" in s07),
+    ("07 enforces cross-modal precision weighting & spatial outlier quarantine", "Confirmed_Type_Control" in s07 and ("prec_morph" in s07 or "lookup_prec" in s07) and "detect_species_adaptive_spatial_outliers" in s07),
+    ("07 enforces type control Rules A through C", "Confirmed_Type_Control" in s07 and "Type_Synonymy_Candidate" in s07 and "is_sensu_stricto_locked_i" in s07),
+    ("07 Stage 06 lineage diagnosability centers photometry, tests 75% rule & tags Ecotype_Pending_Genomics", "center_stage06_photometry_by_institution" in s07 and "build_dichotomous_key_table" in s07 and "Ecotype_Pending_Genomics" in s07),
     ("07 complex discovery enforces type-anchored complex delimitation", "select_taxon_anchors" in s_comp and "is_type_spec" in s_comp and "gamma_k" in s_comp),
 ]
 
@@ -187,7 +188,7 @@ Always execute the verification gate to confirm zero regressions:
 
 ```bash
 # Verify zero em/en dashes across repository documentation
-grep -rnP "[\x{2013}\x{2014}]" README.md docs/TAXONOMIC_SOP.md AGENTS.md .agents/skills/pipeline-contract-audit/SKILL.md && exit 1 || echo "PASS: Zero em/en dashes found"
+grep -rnP "[\x{2013}\x{2014}]" README.md AGENTS.md CONTRIBUTING.md CHANGELOG.md CITATION.cff .agents/skills/pipeline-contract-audit/SKILL.md docs/*.md && exit 1 || echo "PASS: Zero em/en dashes found"
 
 # Verify positive present-state documentation across repository documentation
 python3 -c '
@@ -201,7 +202,7 @@ banned = [
 ]
 pat = re.compile("|".join(banned), re.IGNORECASE)
 violations = []
-for p in [Path("README.md"), Path("docs/TAXONOMIC_SOP.md"), Path("AGENTS.md")]:
+for p in [Path("README.md"), Path("AGENTS.md"), Path("CONTRIBUTING.md"), Path("CHANGELOG.md"), Path("CITATION.cff"), Path(".agents/skills/pipeline-contract-audit/SKILL.md")] + sorted(Path("docs").glob("*.md")):
     for i, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
         if pat.search(line):
             violations.append(f"{p}:{i}: {line.strip()}")

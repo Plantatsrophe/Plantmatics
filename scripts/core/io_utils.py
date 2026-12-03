@@ -3,12 +3,21 @@
 from __future__ import annotations
 
 import csv
+import gzip
 import io
+import math
 import os
+import shutil
+import sqlite3
 import tempfile
+import time
+import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional, Sequence, Union
+
+_NA_FLOAT_TOKENS = frozenset({"", "na", "nan", "none", "null"})
 
 
 def ensure_flat_filename(path_or_name: Union[str, Path]) -> str:
@@ -73,6 +82,135 @@ def atomic_write_csv_rows(
     return atomic_write_text(path, buf.getvalue())
 
 
+def safe_finite_float(val: Any, *, positive_only: bool = False) -> Optional[float]:
+    """Coerce `val` to a finite Python float, returning None for missing/boolean/non-finite inputs."""
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, str):
+        s = val.strip().lower()
+        if s in _NA_FLOAT_TOKENS:
+            return None
+        val = s
+    try:
+        f = float(val)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(f):
+        return None
+    return None if (positive_only and f <= 0.0) else f
+
+
+def get_env_dual(suffix: str, default: str = "") -> str:
+    """Read `PLANTMATICS_<suffix>` with fallback to `PACKERA_<suffix>`."""
+    clean = str(suffix).strip().lstrip("_")
+    val = os.environ.get(f"PLANTMATICS_{clean}", "").strip() or os.environ.get(f"PACKERA_{clean}", "").strip()
+    return val if val else default
+
+
+def is_env_flag(suffix: str) -> bool:
+    """Return True when dual `PLANTMATICS_<suffix>` / `PACKERA_<suffix>` is truthy (`1`, `true`, `yes`)."""
+    return get_env_dual(suffix).lower() in {"1", "true", "yes"}
+
+
+def set_env_dual(suffix: str, value: str) -> None:
+    """Export both `PLANTMATICS_<suffix>` and `PACKERA_<suffix>` environment variables."""
+    clean = str(suffix).strip().lstrip("_")
+    sval = str(value)
+    os.environ[f"PLANTMATICS_{clean}"] = sval
+    os.environ[f"PACKERA_{clean}"] = sval
+
+
+def load_dotenv_defaults(paths: Optional[Sequence[Path]] = None) -> None:
+    """Load missing KEY=VALUE credentials from `.env` files without overriding active env vars."""
+    if is_env_flag("SKIP_DOTENV"):
+        return
+    repo_root = Path(__file__).resolve().parents[2]
+    for env_path in (tuple(paths) if paths is not None else (repo_root / ".env", Path.home() / ".env")):
+        if not env_path.is_file():
+            continue
+        try:
+            lines = env_path.read_text(encoding="utf-8", errors="ignore").splitlines()
+        except OSError:
+            continue
+        for raw_line in lines:
+            ln = raw_line.strip()
+            if not ln or ln.startswith("#"):
+                continue
+            if ln.startswith("export "):
+                ln = ln[7:].strip()
+            if "=" in ln:
+                k, v = (p.strip() for p in ln.split("=", 1))
+                v = v[1:-1] if len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"') else v
+                if k and k not in os.environ:
+                    os.environ[k] = v
+
+
+class CrossHostAuthStripRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Strip Authorization and Cookie headers when HTTP redirects cross hostnames."""
+
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> Any:
+        new_req = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new_req is not None and urllib.parse.urlparse(req.full_url).netloc.lower() != urllib.parse.urlparse(newurl).netloc.lower():
+            for hdrs in (new_req.headers, new_req.unredirected_hdrs):
+                for k in [k for k in hdrs if k.lower() in {"authorization", "cookie"}]:
+                    hdrs.pop(k, None)
+        return new_req
+
+
+def open_sqlite_readonly(
+    path: Union[str, Path],
+    timeout: float = 5.0,
+    row_factory: Any = None,
+) -> sqlite3.Connection:
+    """Open an existing SQLite database in read-only URI mode."""
+    p = Path(path).resolve()
+    conn = sqlite3.connect(f"file:{p.as_posix()}?mode=ro", uri=True, timeout=float(timeout))
+    if row_factory is not None:
+        conn.row_factory = row_factory
+    return conn
+
+
+def http_request_bytes(
+    url: str,
+    *,
+    headers: Optional[Mapping[str, str]] = None,
+    data: Optional[bytes] = None,
+    timeout: float = 60.0,
+    retries: int = 1,
+    retry_backoff: float = 1.2,
+    opener: Optional[urllib.request.OpenerDirector] = None,
+    dest: Optional[Path] = None,
+    strip_cross_host_auth: bool = False,
+    user_agent: str = "Plantmatics/2.0 (UNC Herbarium NCU)",
+    gunzip: bool = True,
+) -> bytes:
+    """Perform HTTP GET/POST with optional cross-host auth stripping, retries, streaming, and gunzip."""
+    eff_opener = opener if opener is not None else (
+        urllib.request.build_opener(CrossHostAuthStripRedirectHandler) if strip_cross_host_auth else None
+    )
+    open_fn = eff_opener.open if eff_opener is not None else urllib.request.urlopen
+    req_headers: dict[str, str] = {"User-Agent": user_agent}
+    if headers:
+        req_headers.update({str(k): str(v) for k, v in headers.items()})
+    last_err: Optional[Exception] = None
+    for attempt in range(max(1, int(retries))):
+        try:
+            req = urllib.request.Request(url, data=data, headers=req_headers, method="POST" if data is not None else "GET")
+            with open_fn(req, timeout=timeout) as resp:
+                if dest is not None:
+                    with open(dest, "wb") as out:
+                        shutil.copyfileobj(resp, out, length=65536)
+                    return b""
+                raw = resp.read()
+            return gzip.decompress(raw) if (gunzip and raw[:2] == b"\x1f\x8b") else raw
+        except Exception as exc:
+            last_err = exc
+            if (isinstance(exc, urllib.error.HTTPError) and exc.code not in (429, 500, 502, 503, 504)) or attempt >= retries - 1:
+                raise
+            time.sleep(retry_backoff * (2 ** attempt))
+    raise last_err if last_err else RuntimeError(url)
+
+
 def default_http_get(
     url: str,
     timeout: float = 30.0,
@@ -82,15 +220,5 @@ def default_http_get(
     data: Optional[bytes] = None,
 ) -> bytes:
     """Perform a simple HTTP GET (or POST when `data` is given) returning raw response bytes."""
-    req_headers: dict[str, str] = {"User-Agent": user_agent}
-    if headers:
-        req_headers.update({str(k): str(v) for k, v in headers.items()})
-    req = urllib.request.Request(
-        url,
-        data=data,
-        headers=req_headers,
-        method="POST" if data is not None else "GET",
-    )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read()
+    return http_request_bytes(url, timeout=timeout, user_agent=user_agent, headers=headers, data=data, gunzip=False)
 

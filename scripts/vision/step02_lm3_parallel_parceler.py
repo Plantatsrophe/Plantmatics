@@ -26,6 +26,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 import cv2
 
+from scripts.core.io_utils import open_sqlite_readonly
 from scripts.vision.step02_lm3_db_parceler import parcel_lm3_specimen_sheet
 from scripts.vision.step02_packera_organismal_readout import assemble_packera_voucher_readout
 
@@ -68,8 +69,7 @@ def _init_parcel_worker(
     cap_patches_str: str,
 ) -> None:
     cv2.setNumThreads(1)
-    conn = sqlite3.connect(f"file:{Path(lm3_db_str).resolve()}?mode=ro", uri=True)
-    conn.row_factory = sqlite3.Row
+    conn = open_sqlite_readonly(lm3_db_str, row_factory=sqlite3.Row)
     spec_by_stem = {str(r["image_stem"]): r for r in conn.execute("SELECT * FROM specimen").fetchall()}
     _W_STATE.clear()
     _W_STATE.update({

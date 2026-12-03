@@ -161,6 +161,52 @@ class TestStep02Lm3DelegationAndDisentanglement(unittest.TestCase):
             self.assertFalse(bool(recs_def[0]["efa_qc_pass"]))
             self.assertLess(float(recs_def[0]["bilateral_dice"]), 0.70)
 
+    def test_rosette_crown_petiole_scape_and_shape_edge_cases(self) -> None:
+        """Verify rosette crown ray intersection, straight/bent scape metrics, cauline zero petiole, and oriented extent."""
+        from scripts.vision.leaf_geometry_utils import (
+            approximate_petiole_and_scape_metrics, compute_lm3_shape_metrics, estimate_rosette_crown_point,
+        )
+
+        basal_leaves = [
+            {"leaf_id": 1, "plant_individual_id": 0, "p_apex": (120.0, 190.0), "p_base": (160.0, 270.0)},
+            {"leaf_id": 2, "plant_individual_id": 0, "p_apex": (200.0, 170.0), "p_base": (200.0, 260.0)},
+            {"leaf_id": 3, "plant_individual_id": 0, "p_apex": (280.0, 190.0), "p_base": (240.0, 270.0)},
+        ]
+        crown_pt = estimate_rosette_crown_point(basal_leaves)
+        self.assertAlmostEqual(crown_pt[0], 200.0, delta=1.5)
+        self.assertAlmostEqual(crown_pt[1], 350.0, delta=1.5)
+
+        crown_anc = estimate_rosette_crown_point([basal_leaves[1]], root_boxes=[((340, 190, 380, 210), 0.92, 9)])
+        self.assertGreater(crown_anc[1], 310.0)
+
+        leaves = [
+            {"leaf_id": 1, "plant_individual_id": 0, "p_base": (200.0, 740.0), "p_apex": (200.0, 620.0), "geodesic_petiole_skeleton_px": 35.0},
+            {"leaf_id": 2, "plant_individual_id": 0, "p_base": (200.0, 760.0), "p_apex": (200.0, 660.0), "geodesic_petiole_skeleton_px": 90.0},
+        ]
+        res_st = approximate_petiole_and_scape_metrics(basal_leaves=leaves, p_crown=(200.0, 800.0), px_per_cm=100.0, p_corymb=(200.0, 200.0))
+        self.assertAlmostEqual(res_st["leaf_metrics"][0]["petiole_length_px"], 35.0, places=3)
+        self.assertAlmostEqual(res_st["petiole_to_blade_ratio"], 0.75 * 0.90 + 0.25 * (35.0 / 120.0), places=3)
+        self.assertFalse(res_st["is_bent_stem"])
+        self.assertAlmostEqual(res_st["plant_height_cm"], 6.0, places=3)
+
+        res_bent = approximate_petiole_and_scape_metrics(
+            basal_leaves=leaves, p_crown=(200.0, 800.0), px_per_cm=100.0, p_corymb=(500.0, 500.0), upper_cauline_detections=[(200.0, 100.0)],
+        )
+        self.assertTrue(res_bent["is_bent_stem"])
+        self.assertAlmostEqual(res_bent["plant_height_cm"], 12.0, places=2)
+
+        res_fb = approximate_petiole_and_scape_metrics(
+            basal_leaves=[{"leaf_id": 1, "plant_individual_id": 0, "p_base": (200.0, 740.0), "p_apex": (200.0, 620.0), "geodesic_petiole_skeleton_px": None}],
+            p_crown=(200.0, 800.0), px_per_cm=100.0, p_corymb=(200.0, 200.0), root_boxes=[],
+        )
+        self.assertTrue(np.isnan(res_fb["leaf_metrics"][0]["petiole_length_px"]) and np.isnan(res_fb["plant_height_cm"]))
+
+        mask_rot = np.zeros((400, 400), dtype=np.uint8)
+        cv2.ellipse(mask_rot, (200, 200), (36, 130), 45, 0, 360, 255, -1)
+        bx, by, bw, bh = cv2.boundingRect(mask_rot)
+        self.assertGreaterEqual(compute_lm3_shape_metrics(mask_rot, bbox=(by, bx, by + bh, bx + bw))["extent"], 0.72)
+        self.assertLess(compute_lm3_shape_metrics(mask_rot, bbox=(0, 0, 400, 400))["extent"], 0.35)
+
 
 if __name__ == "__main__":
     unittest.main()

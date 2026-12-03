@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression tests for P2A: Packera sp. nov. multi-field Symbiota detection, passive routing, Step 06 & Step 07 open-set calls."""
+"""Regression tests for Packera sp. nov. multi-field Symbiota detection, passive routing, and Step 06/Step 07 open-set calls."""
 
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ def _mock_harvester(workspace: Path) -> MagicMock:
 
 
 class TestStep01NovelQueryWorkflow(unittest.TestCase):
-    """Verify P2A multi-field Packera sp. nov. handling across Steps 01, 06, and 07."""
+    """Verify multi-field Packera sp. nov. handling across Steps 01, 06, and 07."""
 
     def test_parse_putative_novel_qualifier_symbiota_vs_bare_sp(self) -> None:
         # 1. Symbiota SERNEC pattern: scientificName='Packera sp.' + taxonRemarks='Packera nov. sp.'

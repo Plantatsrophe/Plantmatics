@@ -73,7 +73,6 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   plant_height_cm = "Plant Height (cm)",
   capitula_count = "Capitula Count",
   log1p_capitulum_count = "log(1 + Capitula Count)",
-  ray_corona_protrusion = "Capitulum Ray Corona Protrusion",
   auriculate_clasping_score = "Cauline Auriculate Clasping Score",
   heteroblasty_ect_distance = "Basal-to-Cauline Heteroblasty (ECT)",
   sinus_indentation_ratio = "Sinus Indentation Ratio (0-1)", lateral_lobe_count = "Lateral Lobe Count", tooth_freq_per_cm = "Margin Tooth Freq (/cm)",
@@ -167,7 +166,7 @@ select_stage06_separating_eco_axes <- function(df, lineage_vec, key_df = NULL, m
   } else {
     intersect(c("aspect_ratio", "solidity", "dissection_index", "petiole_to_blade_ratio",
                 "basal_cordate_index", "margin_serration_index", "sinus_indentation_ratio",
-                "base_angle_deg", "apex_angle_deg", "ray_corona_protrusion",
+                "base_angle_deg", "apex_angle_deg",
                 "phyllary_tip_melanism_l", "log1p_capitulum_count"), names(df))
   }
   morph_df <- eval_pool(morph_cands, "morphological")

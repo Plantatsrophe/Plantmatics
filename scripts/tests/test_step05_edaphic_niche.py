@@ -76,7 +76,9 @@ class TestStep05EdaphicNiche(unittest.TestCase):
                 soil_ph = c(6.9, 4.1, 5.8), soil_sand = c(20.0, 85.0, 62.0), soil_cec = c(30.0, 3.0, 14.5),
                 stringsAsFactors = FALSE
               )
-              df_out <- extract_polaris_and_solus_predictors(df_in, env_dir = tempdir(), demo = TRUE)
+              s05_env_td1 <- tempfile("s05_env_"); dir.create(s05_env_td1, recursive = TRUE, showWarnings = FALSE)
+              on.exit(unlink(s05_env_td1, recursive = TRUE), add = TRUE)
+              df_out <- extract_polaris_and_solus_predictors(df_in, env_dir = s05_env_td1, demo = TRUE)
               req_cols <- c("fine_bedrock_depth_cm", "fine_cfvo_pct", "fine_soil_cec", "ilr_texture_1", "ilr_texture_2")
               stopifnot(all(req_cols %in% names(df_out)))
               stopifnot(df_out$fine_bedrock_depth_cm[1] < df_out$fine_bedrock_depth_cm[2])
@@ -123,7 +125,9 @@ class TestStep05EdaphicNiche(unittest.TestCase):
                 fine_bedrock_depth_cm = c(25, 35, 18, 12, 95, 200),
                 stringsAsFactors = FALSE
               )
-              df_geo <- extract_sgmc_lithology(df_geo, env_dir = tempdir(), demo = TRUE)
+              s05_env_td2 <- tempfile("s05_env_"); dir.create(s05_env_td2, recursive = TRUE, showWarnings = FALSE)
+              on.exit(unlink(s05_env_td2, recursive = TRUE), add = TRUE)
+              df_geo <- extract_sgmc_lithology(df_geo, env_dir = s05_env_td2, demo = TRUE)
               stopifnot(all(c("sgmc_lithology_class", "is_azonal_lithology") %in% names(df_geo)))
               stopifnot(!any(c("azonal_contact_dist_m", "azonal_proximity_index") %in% names(df_geo)))
               stopifnot(all(df_geo$is_azonal_lithology[1:4]) && !df_geo$is_azonal_lithology[6])
@@ -142,7 +146,9 @@ class TestStep05EdaphicNiche(unittest.TestCase):
                 fine_cfvo_pct = c(32, 24, 12, 6), ssurgo_rock_outcrop_pct = c(55, 30, 5, 0),
                 is_rock_outcrop = c(TRUE, TRUE, FALSE, FALSE), stringsAsFactors = FALSE
               )
-              df_buf <- extract_uncertainty_buffered_predictors(df, env_dir = tempdir(), demo = TRUE)
+              s05_env_td3 <- tempfile("s05_env_"); dir.create(s05_env_td3, recursive = TRUE, showWarnings = FALSE)
+              on.exit(unlink(s05_env_td3, recursive = TRUE), add = TRUE)
+              df_buf <- extract_uncertainty_buffered_predictors(df, env_dir = s05_env_td3, demo = TRUE)
               req <- c("buffer_radius_m", "high_coord_uncertainty_flag", "is_training_eligible_coord",
                        "ph_q10_buffer", "ph_q90_buffer", "min_bedrock_depth_buffer_cm", "max_cfvo_buffer_pct", "azonal_lithology_presence_buffer")
               stopifnot(all(req %in% names(df_buf)))

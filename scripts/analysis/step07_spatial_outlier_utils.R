@@ -11,6 +11,11 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 .so_haversine_km_mat <- function(lat_v, lon_v) {
   n <- length(lat_v)
   if (n <= 1L) return(matrix(0.0, nrow = n, ncol = n))
+  if (exists("packera_haversine_km", mode = "function")) {
+    dm <- packera_haversine_km(lat_v, lon_v, pairwise = TRUE, earth_radius_km = 6371.0088)
+    diag(dm) <- 0.0
+    return(dm)
+  }
   r <- pi / 180.0
   la <- lat_v * r
   lo <- lon_v * r
@@ -25,6 +30,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 .so_to_bool <- function(x, n) {
   if (n <= 0L) return(logical(0))
+  if (exists("coerce_bool_vec_r", mode = "function")) return(coerce_bool_vec_r(x, n = n))
   if (is.null(x) || length(x) == 0L) return(rep(FALSE, n))
   if (length(x) != n) x <- rep_len(x, n)
   if (is.logical(x)) return(!is.na(x) & x)

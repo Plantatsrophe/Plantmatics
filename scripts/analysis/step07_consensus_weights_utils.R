@@ -1,24 +1,26 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 if (!exists(".resolve_step07_anchor_mask", envir = environment(), mode = "function")) {
-  .hc_env <- environment()
-  .hc_prev <- exists(".step07_sourcing_consensus_weights", envir = .hc_env, inherits = FALSE)
-  assign(".step07_sourcing_consensus_weights", TRUE, envir = .hc_env)
-  tryCatch({
+  if (exists("packera_source_once", mode = "function")) {
+    packera_source_once("scripts/analysis/step07_hopkins_consensus_utils.R", ".resolve_step07_anchor_mask", local_env = environment())
+  } else {
     .hc_dirs <- dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)),
                           unlist(lapply(sys.frames(), function(fr) fr$ofile))))
     .hc_dirs <- .hc_dirs[!is.na(.hc_dirs) & nzchar(.hc_dirs)]
     for (.hc_p in unique(c("scripts/analysis/step07_hopkins_consensus_utils.R", file.path(.hc_dirs, "step07_hopkins_consensus_utils.R")))) {
-      if (!is.na(.hc_p) && nzchar(.hc_p) && file.exists(.hc_p)) { source(.hc_p, local = .hc_env); break }
+      if (!is.na(.hc_p) && nzchar(.hc_p) && file.exists(.hc_p)) { source(.hc_p, local = environment()); break }
     }
-  }, finally = {
-    if (!.hc_prev && exists(".step07_sourcing_consensus_weights", envir = .hc_env, inherits = FALSE)) {
-      rm(".step07_sourcing_consensus_weights", envir = .hc_env)
-    }
-  })
+  }
 }
 
 compute_cohens_kappa <- function(y_true, y_pred, default_kappa = 0.70) {
+  if (exists("compute_cohens_kappa_core", mode = "function")) {
+    valid <- !is.na(y_true) & !is.na(y_pred) & nzchar(as.character(y_true)) & nzchar(as.character(y_pred))
+    if (sum(valid) < 4L) return(max(0.05, default_kappa))
+    yt <- as.character(y_true[valid]); yp <- as.character(y_pred[valid])
+    if (length(sort(unique(c(yt, yp)))) < 2L || length(unique(yt)) < 2L) return(max(0.05, min(0.95, mean(yt == yp))))
+    return(compute_cohens_kappa_core(yt, yp, min_n = 4L, drop_unknown = FALSE, clamp = c(0.05, 0.99), default_val = max(0.05, default_kappa), digits = 4L))
+  }
   valid <- !is.na(y_true) & !is.na(y_pred) & nzchar(as.character(y_true)) & nzchar(as.character(y_pred))
   if (sum(valid) < 4L) return(max(0.05, default_kappa))
   yt <- as.character(y_true[valid]); yp <- as.character(y_pred[valid]); lvls <- sort(unique(c(yt, yp)))

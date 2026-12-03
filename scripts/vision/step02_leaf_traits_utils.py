@@ -9,15 +9,8 @@ from typing import Any, Dict, List, Mapping, MutableMapping, Optional, Sequence,
 import cv2
 import numpy as np
 
+from scripts.core.io_utils import safe_finite_float as _safe_finite_float
 from scripts.vision.lm3_compat import normalize_lm3_keypoints_dict
-
-
-def _safe_finite_float(val: Any) -> Optional[float]:
-    try:
-        f = float(val)
-        return f if (val is not None and math.isfinite(f)) else None
-    except (TypeError, ValueError):
-        return None
 
 
 def _parse_point_xy(points: Optional[Mapping[str, Any]], key: str) -> Optional[Tuple[float, float]]:

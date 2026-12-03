@@ -427,5 +427,5 @@ query_ssurgo_sda <- function(df, cache_dir = "data/environmental/ssurgo_cache", 
     m_df <- dplyr::left_join(df, all_ss, by = "catalogNumber")
     m_df$is_rock_outcrop[is.na(m_df$is_rock_outcrop)] <- FALSE; m_df$outcrop_class[is.na(m_df$outcrop_class)] <- "Non-outcrop matrix"
     m_df
-  }, error = function(e) { warning(sprintf("USDA SSURGO SDA query failed (%s); retaining SoilGrids 250m + WorldClim v2.1 raster covariates.", e$message)); init_empty(df) })
+  }, error = function(e) { warning(sprintf("USDA SSURGO SDA query failed (%s); retaining SoilGrids 250m + CHELSA v2.1 / WorldClim v2.1 raster covariates.", e$message)); init_empty(df) })
 }

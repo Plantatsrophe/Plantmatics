@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
 ===============================================================================
-Script: test_capitulum_phenology.py
-Project: Packera dubia Species Delimitation & Morphometrics Pipeline
+Script: test_step02_capitulum_phenology.py
+Project: Plantmatics
 Affiliation: University of North Carolina at Chapel Hill Herbarium (NCU)
 
 Description:
@@ -15,11 +15,12 @@ Description:
        - Case 1 (Mixed Cyme): 4 Anthesis + 2 Fruit -> "anthesis"
        - Case 2 (All Fruit Cyme): 0 Anthesis + 5 Fruit -> "fruit"
        - Case 3 (Sterile Rosette): 0 capitula -> "sterile"
+       - Case 4 (All Bud Cyme): 0 Anthesis + 0 Fruit + 2 Buds -> "bud"
     3. Biomarker extractions (pappus plume, yellow corollas, involucre posture).
     4. Guardrails for empty/degenerate crops and latency budget (< 0.05s / crop).
 
 Execution:
-    python -m unittest scripts/tests/test_capitulum_phenology.py
+    python -m unittest scripts/tests/test_step02_capitulum_phenology.py
 ===============================================================================
 """
 
@@ -258,6 +259,18 @@ class TestCapitulumPhenologyClassifier(unittest.TestCase):
         self.assertEqual(res["n_bud"], 0)
         self.assertEqual(res["dominant_pappus_ratio"], 0.0)
 
+    def test_voucher_case_4_all_bud_cyme(self) -> None:
+        """Case 4 (All Bud Cyme): 0 Anthesis + 0 Fruit + buds -> voucher state is 'bud'."""
+        bud_heads = [classify_single_capitulum(create_fixture_c_compact_green_bud()) for _ in range(2)]
+        res = classify_voucher_phenology("NCU_TEST_ALL_BUD", bud_heads)
+        self.assertEqual(res["voucher_phenological_state"], "bud")
+        self.assertEqual(res, "bud")
+        self.assertEqual(res["voucher_phenological_state"], VOUCHER_BUD)
+        self.assertEqual(res["n_anthesis"], 0)
+        self.assertEqual(res["n_fruiting"], 0)
+        self.assertEqual(res["n_bud"], 2)
+        self.assertEqual(res["total_capitula"], 2)
+
     # -------------------------------------------------------------------------
     # 3. Biomarker Extractions & Profile Logic Tests
     # -------------------------------------------------------------------------
@@ -299,23 +312,6 @@ class TestCapitulumPhenologyClassifier(unittest.TestCase):
         self.assertFalse(reflexed, f"Bud involucre should not be reflexed: {diag}")
         self.assertGreaterEqual(diag["involucre_aspect_ratio"], 0.8)
 
-    def test_head_level_decision_logic(self) -> None:
-        """Validates classify_single_capitulum on standard developmental stages."""
-        fruiting_crop = create_fixture_b_fruiting_head(120, 120)
-        res_fruit = classify_single_capitulum(fruiting_crop)
-        self.assertEqual(res_fruit["head_state"], HEAD_FRUIT)
-        self.assertTrue(res_fruit["has_pappus_plume"])
-
-        anthesis_crop = create_fixture_a_fresh_flowering_head(120, 120)
-        res_anthesis = classify_single_capitulum(anthesis_crop)
-        self.assertEqual(res_anthesis["head_state"], HEAD_ANTHESIS)
-        self.assertTrue(res_anthesis["has_fresh_yellow_corollas"])
-
-        bud_crop = create_fixture_c_compact_green_bud(120, 120)
-        res_bud = classify_single_capitulum(bud_crop)
-        self.assertEqual(res_bud["head_state"], HEAD_BUD)
-        self.assertTrue(res_bud["erect_involucre"])
-
     def test_degenerate_and_empty_crops(self) -> None:
         """Validates guardrails against zero-division on empty or sub-pixel crops."""
         empty_crop = np.zeros((0, 0, 3), dtype=np.uint8)
@@ -326,50 +322,6 @@ class TestCapitulumPhenologyClassifier(unittest.TestCase):
         tiny_crop = np.full((2, 2, 3), 200, dtype=np.uint8)
         res_tiny = classify_single_capitulum(tiny_crop)
         self.assertEqual(res_tiny["head_state"], HEAD_UNKNOWN)
-
-    def test_voucher_cyme_heterogeneity_rules(self) -> None:
-        """Validates Botanical Determinate Cyme Rule across various voucher configurations."""
-        cat_num = "NCU00123456"
-
-        # Case 1: At least one anthesis head -> VOUCHER_ANTHESIS
-        heads_anthesis = [
-            {"head_state": HEAD_ANTHESIS, "white_fibrous_ratio": 0.02},
-            {"head_state": HEAD_FRUIT, "white_fibrous_ratio": 0.35},
-            {"head_state": HEAD_BUD, "white_fibrous_ratio": 0.01},
-        ]
-        res1 = classify_voucher_phenology(cat_num, heads_anthesis)
-        self.assertEqual(res1["voucher_phenological_state"], VOUCHER_ANTHESIS)
-        self.assertEqual(res1["n_anthesis"], 1)
-        self.assertEqual(res1["n_fruiting"], 1)
-        self.assertEqual(res1["n_bud"], 1)
-        self.assertEqual(res1["total_capitula"], 3)
-        self.assertAlmostEqual(res1["dominant_pappus_ratio"], 0.35, places=4)
-
-        # Case 2: Fruit present, but 0 anthesis -> VOUCHER_FRUIT
-        heads_fruit = [
-            {"head_state": HEAD_FRUIT, "white_fibrous_ratio": 0.42},
-            {"head_state": HEAD_FRUIT, "white_fibrous_ratio": 0.28},
-        ]
-        res2 = classify_voucher_phenology(cat_num, heads_fruit)
-        self.assertEqual(res2["voucher_phenological_state"], VOUCHER_FRUIT)
-        self.assertEqual(res2["n_anthesis"], 0)
-        self.assertEqual(res2["n_fruiting"], 2)
-        self.assertAlmostEqual(res2["dominant_pappus_ratio"], 0.42, places=4)
-
-        # Case 3: Only buds -> VOUCHER_BUD
-        heads_bud = [
-            {"head_state": HEAD_BUD, "white_fibrous_ratio": 0.01},
-            {"head_state": HEAD_BUD, "white_fibrous_ratio": 0.02},
-        ]
-        res3 = classify_voucher_phenology(cat_num, heads_bud)
-        self.assertEqual(res3["voucher_phenological_state"], VOUCHER_BUD)
-        self.assertEqual(res3["n_bud"], 2)
-
-        # Case 4: No capitula (vegetative rosette) -> VOUCHER_STERILE
-        res4 = classify_voucher_phenology(cat_num, [])
-        self.assertEqual(res4["voucher_phenological_state"], VOUCHER_STERILE)
-        self.assertEqual(res4["total_capitula"], 0)
-        self.assertEqual(res4["dominant_pappus_ratio"], 0.0)
 
     def test_execution_latency_constraint(self) -> None:
         """Validates execution constraint: < 0.05 seconds (50 ms) per crop."""

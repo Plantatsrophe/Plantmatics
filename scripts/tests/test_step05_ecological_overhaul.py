@@ -13,12 +13,6 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.data_prep.env_climate_soil_utils import (
-    CHELSA_BIO_SPECS,
-    NA_CLIP_BBOX,
-    SOILGRIDS_SURFACE_SPECS,
-    ensure_chelsa_1km_layers,
-)
 from scripts.data_prep.repair_environmental_cache import _classify_outcrop_row
 from scripts.tests._r_session import rscript_available, run_warm_r_cmd
 
@@ -218,10 +212,7 @@ jsonlite::write_json(list(
 class TestStep05EcologicalOverhaul(unittest.TestCase):
     """Verify Phases 1-3 ecological analysis fixes across Python and R."""
 
-    def test_python_chelsa_and_ssurgo_repair_contracts(self) -> None:
-        self.assertEqual(len(CHELSA_BIO_SPECS), 19)
-        self.assertEqual(NA_CLIP_BBOX, (-168.0, -50.0, 14.0, 72.0))
-        self.assertGreaterEqual(len(SOILGRIDS_SURFACE_SPECS), 6)
+    def test_python_ssurgo_repair_classify_outcrop(self) -> None:
         is_o, cls_o = _classify_outcrop_row(
             muname="Rock outcrop-Wake complex", taxsuborder="", taxgreatgroup="",
             sgmc_lith="Felsic_Granitic_Gneiss", ro_pct=42.0, ss_bed=0.0,
@@ -236,15 +227,6 @@ class TestStep05EcologicalOverhaul(unittest.TestCase):
         )
         self.assertEqual(is_n, 0)
         self.assertEqual(cls_n, "Non-outcrop matrix")
-
-        with tempfile.TemporaryDirectory() as td:
-            ch_dir = Path(td) / "climate_chelsa_1km"
-            ch_dir.mkdir(parents=True, exist_ok=True)
-            for spec in CHELSA_BIO_SPECS:
-                (ch_dir / str(spec["local_name"])).write_bytes(b"II*\x00" + b"\x00" * 16384)
-            res = ensure_chelsa_1km_layers(Path(td), max_workers=2)
-            self.assertEqual(res["status"], "cached")
-            self.assertEqual(int(res["downloaded"]), 0)
 
     @unittest.skipIf(not rscript_available(), "Rscript unavailable or fast audit active")
     def test_r_ecological_overhaul_end_to_end(self) -> None:

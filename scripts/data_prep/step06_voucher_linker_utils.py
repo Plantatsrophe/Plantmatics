@@ -17,6 +17,8 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
+from scripts.core.io_utils import open_sqlite_readonly
+
 from scripts.data_prep.step06_sample_metadata_utils import (
     _NON_TYPE_STATUS_TOKENS, _canonical_taxon_equiv_key, _normalize_event_date_part,
     _normalize_exsiccatae_key, _safe_text, evaluate_step06_sample_coordinates, strip_smart_quotes,
@@ -64,7 +66,7 @@ def _load_db_cytology_priors(conn_or_db_path: Optional[Any]) -> Dict[str, Dict[s
         if not db_p.exists():
             return empty
         try:
-            conn, owns_conn = sqlite3.connect(f"file:{db_p}?mode=ro", uri=True), True
+            conn, owns_conn = open_sqlite_readonly(db_p), True
         except sqlite3.Error:
             return empty
     else:

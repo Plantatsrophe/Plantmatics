@@ -208,7 +208,7 @@ def _resolve_active_run_context(
     cfg: Union[PipelineConfig, Dict[str, Any]],
 ) -> Tuple[Optional[Path], Union[PipelineConfig, Dict[str, Any]]]:
     """
-    If `--run-id` is passed on `args` or `PACKERA_RUN_DIR` is set in `os.environ`,
+    If `--run-id` is passed on `args` or `PLANTMATICS_RUN_DIR` (or `PACKERA_RUN_DIR`) is set in `os.environ`,
     initialize the run directory, attach `${RUN_DIR}/logs/pipeline.log`, and return
     `(run_dir, run_scoped_cfg)`. Otherwise return `(None, cfg)` for backward-compatible
     direct unit-test invocations.

@@ -10,25 +10,28 @@ suppressPackageStartupMessages({
   }
 })
 
-.s06_dirs <- unique(c(
+.s06d_dirs <- unique(c(
   "scripts/analysis",
   dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)),
             unlist(lapply(sys.frames(), function(fr) fr$ofile))))
 ))
-.src_s06d <- function(rel) {
-  for (p in unique(c(file.path("scripts", rel), file.path(.s06_dirs, basename(rel)), file.path(.s06_dirs, "..", rel)))) {
+.src_s06d <- function(rel, sym = NULL) {
+  if (!is.null(sym) && exists(sym, mode = "function")) return(invisible(TRUE))
+  if (exists("packera_source_once", mode = "function")) return(packera_source_once(file.path("scripts", rel), sym, self_dirs = .s06d_dirs))
+  for (p in unique(c(file.path("scripts", rel), file.path(.s06d_dirs, basename(rel)), file.path(.s06d_dirs, "..", rel)))) {
     if (!is.na(p) && nzchar(p) && file.exists(p)) { source(p); return(invisible(TRUE)) }
   }
   invisible(FALSE)
 }
-.src_s06d("figures/theme_packera_pub.R")
-.src_s06d("core/db_utils.R")
-.src_s06d("analysis/step05_habitat_text_utils.R")
-.src_s06d("analysis/step07_diagnosability_key_utils.R")
-.src_s06d("figures/step07_diagnosability_figures.R")
-.src_s06d("figures/step07_diagnosability_single_fig.R")
+.src_s06d("core/db_utils.R", "packera_mclapply")
+.src_s06d("figures/theme_packera_pub.R", "save_packera_png_300")
+.src_s06d("analysis/step05_habitat_text_utils.R", "classify_habitat_text_class_vec")
+.src_s06d("analysis/step07_diagnosability_key_utils.R", "build_stage06_diagnosability_keys")
+.src_s06d("figures/step07_diagnosability_figures.R", "render_lineage_diagnosability_png")
+.src_s06d("figures/step07_diagnosability_single_fig.R", "render_single_lineage_diagnosability_png")
 
 .write_csv_atomic_s06d <- function(df_obj, path_out) {
+  if (exists("write_packera_csv_atomic", mode = "function")) return(write_packera_csv_atomic(df_obj, path_out, use_dt = FALSE, na = ""))
   dir.create(dirname(path_out), recursive = TRUE, showWarnings = FALSE)
   tmp_p <- paste0(path_out, ".", Sys.getpid(), ".tmp")
   utils::write.csv(df_obj, file = tmp_p, row.names = FALSE, na = "")

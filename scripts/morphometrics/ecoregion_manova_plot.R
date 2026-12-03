@@ -302,9 +302,14 @@ render_fig04c_supervised_ecoregion_cda <- function(
   } else {
     "outputs/figures"
   }
-  if (!exists("render_step04_ecoregion_batch_png", mode = "function") && file.exists("scripts/figures/step04_figures.R")) {
-    if (file.exists("scripts/figures/theme_packera_pub.R")) source("scripts/figures/theme_packera_pub.R")
-    source("scripts/figures/step04_figures.R")
+  if (!exists("render_step04_ecoregion_batch_png", mode = "function")) {
+    if (exists("packera_source_once", mode = "function")) {
+      packera_source_once("scripts/figures/theme_packera_pub.R", "save_packera_png_300")
+      packera_source_once("scripts/figures/step04_figures.R", "render_step04_ecoregion_batch_png")
+    } else if (file.exists("scripts/figures/step04_figures.R")) {
+      if (file.exists("scripts/figures/theme_packera_pub.R")) source("scripts/figures/theme_packera_pub.R")
+      source("scripts/figures/step04_figures.R")
+    }
   }
   render_step04_ecoregion_batch_png(
     audit_df = audit_df,

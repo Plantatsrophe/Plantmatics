@@ -14,7 +14,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 reconcile_step03_basal_otu_medians <- function(specimen_df, closed_leaf_df, all_harm_cols = character(0), sym_names = character(0)) {
   if (is.null(specimen_df) || is.null(closed_leaf_df) || nrow(specimen_df) == 0L || nrow(closed_leaf_df) == 0L) return(specimen_df)
   if (isTRUE(attr(specimen_df, "step03_fast_aggregated"))) return(specimen_df)
-  if (!exists("aggregate_step03_otu_medians_fast", mode = "function") && file.exists("scripts/morphometrics/fourier_parallel_utils.R")) source("scripts/morphometrics/fourier_parallel_utils.R")
+  if (!exists("aggregate_step03_otu_medians_fast", mode = "function")) {
+    if (exists("packera_source_once", mode = "function")) packera_source_once("scripts/morphometrics/fourier_parallel_utils.R", "aggregate_step03_otu_medians_fast")
+    else if (file.exists("scripts/morphometrics/fourier_parallel_utils.R")) source("scripts/morphometrics/fourier_parallel_utils.R")
+  }
   orig_cols <- names(closed_leaf_df)
   for (mc in c("scientificName", "species_raw")) if (!(mc %in% orig_cols)) closed_leaf_df[[mc]] <- NA_character_
   if (!("plant_individual_id" %in% orig_cols)) closed_leaf_df$plant_individual_id <- 0L
@@ -76,11 +79,15 @@ reconcile_step03_basal_otu_medians <- function(specimen_df, closed_leaf_df, all_
     rem_ll <- which(!pk & has_obs_ll)
     if (length(rem_ll) > 0L && length(ll_k) > 0L) {
       ll_u <- ll_k[!duplicated(paste0(lat_v[ll_k], "_", lon_v[ll_k]))]
-      la1 <- lat_v[rem_ll] * r_rad; lo1 <- lon_v[rem_ll] * r_rad
-      la2 <- lat_v[ll_u] * r_rad; lo2 <- lon_v[ll_u] * r_rad
-      a_m <- sin(outer(la1, la2, "-") / 2.0)^2 + outer(cos(la1), cos(la2), "*") * sin(outer(lo1, lo2, "-") / 2.0)^2
-      a_min <- if (use_ms) matrixStats::rowMins(a_m, na.rm = TRUE) else apply(a_m, 1L, min, na.rm = TRUE)
-      d_min <- 2.0 * 6371.0 * asin(sqrt(pmin(pmax(a_min, 0.0), 1.0)))
+      d_min <- if (exists("packera_haversine_km", mode = "function")) {
+        dm_m <- packera_haversine_km(lat_v[rem_ll], lon_v[rem_ll], lat_v[ll_u], lon_v[ll_u], pairwise = TRUE, earth_radius_km = 6371.0)
+        if (use_ms) matrixStats::rowMins(dm_m, na.rm = TRUE) else apply(dm_m, 1L, min, na.rm = TRUE)
+      } else {
+        la1 <- lat_v[rem_ll] * r_rad; lo1 <- lon_v[rem_ll] * r_rad; la2 <- lat_v[ll_u] * r_rad; lo2 <- lon_v[ll_u] * r_rad
+        a_m <- sin(outer(la1, la2, "-") / 2.0)^2 + outer(cos(la1), cos(la2), "*") * sin(outer(lo1, lo2, "-") / 2.0)^2
+        a_min <- if (use_ms) matrixStats::rowMins(a_m, na.rm = TRUE) else apply(a_m, 1L, min, na.rm = TRUE)
+        2.0 * 6371.0 * asin(sqrt(pmin(pmax(a_min, 0.0), 1.0)))
+      }
       pk[rem_ll[is.finite(d_min) & (d_min <= buffer_km)]] <- TRUE
     }
     if (length(ll_k) == 0L && length(rem_ll) > 0L && !any(nzchar(st_raw[rem_ll]))) pk[rem_ll] <- TRUE

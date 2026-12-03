@@ -134,7 +134,7 @@ select_stage06_morph_features <- function(df, lineage_vec = NULL) {
   pc_cols <- grep("^PC[0-9]+$", names(df), value = TRUE)
   if (length(pc_cols) > 6L) pc_cols <- pc_cols[seq_len(6L)]
   ect_cols <- intersect(c("ECT_PC1", "ECT_PC2", "ECT_PC3", "ect_lobe_complexity"), names(df))
-  sparse_organ_cols <- c("log1p_capitulum_count", "ray_corona_protrusion", "phyllary_tip_melanism_l", "corymb_peduncle_spacing_mm", "root_spread_ar", "stolon_bridge_score")
+  sparse_organ_cols <- c("log1p_capitulum_count", "phyllary_tip_melanism_l", "corymb_peduncle_spacing_mm", "root_spread_ar", "stolon_bridge_score")
   arch_cols <- intersect(c(
     "aspect_ratio", "solidity", "dissection_index", "basal_cordate_index",
     "terminal_lobe_area_frac", "margin_serration_index", "margin_tooth_acuteness",
@@ -387,11 +387,15 @@ augment_pairwise_niche_and_pheno <- function(df, lineage_vec, pair_df) {
     ia <- which(!is.na(lineage_vec) & lineage_vec == ga & is.finite(lat_v) & is.finite(lon_v))
     ib <- which(!is.na(lineage_vec) & lineage_vec == gb & is.finite(lat_v) & is.finite(lon_v))
     if (length(ia) >= 1L && length(ib) >= 1L) {
-      rad <- pi / 180.0
-      dlat <- outer(lat_v[ia] * rad, lat_v[ib] * rad, "-")
-      dlon <- outer(lon_v[ia] * rad, lon_v[ib] * rad, "-")
-      a_h <- sin(dlat / 2)^2 + outer(cos(lat_v[ia] * rad), cos(lat_v[ib] * rad), "*") * sin(dlon / 2)^2
-      min_d <- min(6371.0 * 2.0 * asin(pmin(1.0, sqrt(pmax(0.0, a_h)))))
+      min_d <- if (exists("packera_haversine_km", mode = "function")) {
+        min(packera_haversine_km(lat_v[ia], lon_v[ia], lat_v[ib], lon_v[ib], pairwise = TRUE, earth_radius_km = 6371.0))
+      } else {
+        rad <- pi / 180.0
+        dlat <- outer(lat_v[ia] * rad, lat_v[ib] * rad, "-")
+        dlon <- outer(lon_v[ia] * rad, lon_v[ib] * rad, "-")
+        a_h <- sin(dlat / 2)^2 + outer(cos(lat_v[ia] * rad), cos(lat_v[ib] * rad), "*") * sin(dlon / 2)^2
+        min(6371.0 * 2.0 * asin(pmin(1.0, sqrt(pmax(0.0, a_h)))))
+      }
       gap_km[i] <- round(min_d, 1)
       bar_type[i] <- if (min_d >= 200.0) "Allopatric_Geographic_Barrier" else "Parapatric_or_Mosaic_Contact"
     } else {
@@ -413,7 +417,7 @@ build_dichotomous_key_table <- function(df, lineage_vec) {
   ratio_traits <- c("aspect_ratio", "petiole_to_blade_ratio", "solidity", "dissection_index", "basal_cordate_index",
                     "terminal_lobe_area_frac", "base_angle_deg", "apex_angle_deg", "margin_serration_index",
                     "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm", "auriculate_clasping_score",
-                    "heteroblasty_ect_distance", "capitula_count", "ray_corona_protrusion", "phyllary_tip_melanism_l",
+                    "heteroblasty_ect_distance", "capitula_count", "phyllary_tip_melanism_l",
                     "root_spread_ar", "stolon_bridge_score")
   cand_t <- intersect(c(mm_traits, ratio_traits), names(df))
   rows_k <- list()

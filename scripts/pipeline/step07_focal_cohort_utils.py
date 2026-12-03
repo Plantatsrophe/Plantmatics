@@ -18,7 +18,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from scripts.core.harvester import standardize_packera_taxon
-from scripts.pipeline.step07_focal_parent_run import _six_stage_run_ids
+from scripts.core.io_utils import safe_finite_float as _safe_float
 
 NA_TOKENS: Set[str] = {"", "NA", "NAN", "NONE", "NULL"}
 
@@ -53,19 +53,6 @@ def _read_csv_rows(path: Path) -> List[Dict[str, str]]:
         return []
     with open(path, "r", encoding="utf-8", newline="") as fh:
         return list(csv.DictReader(fh))
-
-
-def _safe_float(val: Any) -> Optional[float]:
-    if val is None:
-        return None
-    s = str(val).strip()
-    if not s or s.upper() in NA_TOKENS:
-        return None
-    try:
-        out = float(s)
-        return out if math.isfinite(out) else None
-    except ValueError:
-        return None
 
 
 def _first_float(row: Mapping[str, Any], cols: Sequence[str]) -> Optional[float]:

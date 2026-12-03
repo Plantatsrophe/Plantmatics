@@ -4,9 +4,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # Script: scripts/analysis/edaphic_solus_3dep_utils.R
 # Project: Plantmatics / Packera Species Delimitation Pipeline (NCU)
 # Description:
-#   SOLUS100 100 m lithic/soil extraction, 30 m 3DEP micro-topography (Slope,
-#   TPI, McCune & Keon 2002 HLI, D8 TWI), USGS SGMC 6-class lithology, and
-#   idempotent fine-grain SQLite/CSV cache orchestration (pure POSIX ERE).
+#   SOLUS100 100 m soil/lithic fallback (SSURGO-primary bedrock coalescence),
+#   30 m 3DEP micro-topography (Slope, TPI, McCune & Keon 2002 HLI, D8 TWI,
+#   and 500 m TRI/relief buffers), USGS SGMC 6-class lithology, and idempotent
+#   fine-grain SQLite/CSV cache orchestration (pure POSIX ERE).
 # ==============================================================================
 
 .normalize_soilgrids_prop <- function(v_raw, prop_type = "pct") {
@@ -149,7 +150,7 @@ extract_polaris_and_solus_predictors <- function(coords_df, env_dir = "data/envi
 }
 
 extract_micro_topography_3dep <- function(coords_df, env_dir = "data/environmental", demo = FALSE) {
-  message("Computing 30m 3DEP micro-topographic covariates (Slope, TPI, HLI, D8 Hydrological TWI)...")
+  message("Computing 30m 3DEP micro-topographic & 500m TRI/relief covariates (Slope, TPI, HLI, D8 Hydrological TWI)...")
   df <- as.data.frame(coords_df, stringsAsFactors = FALSE); n <- nrow(df); if (n == 0L) return(df)
   dem_dir <- file.path(env_dir, "dem_3dep_30m")
   if (!isTRUE(demo)) dir.create(dem_dir, recursive = TRUE, showWarnings = FALSE)

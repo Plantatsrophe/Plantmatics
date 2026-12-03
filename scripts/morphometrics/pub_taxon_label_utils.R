@@ -148,13 +148,20 @@ format_predictor_labels <- function(var_vec) {
 
   merged <- character(0)
   if (length(cand_dbs) > 0L && requireNamespace("DBI", quietly = TRUE) && requireNamespace("RSQLite", quietly = TRUE)) {
+    if (!exists("connect_packera_db", mode = "function") && exists("packera_source_once", mode = "function")) {
+      packera_source_once("scripts/core/db_utils.R", "connect_packera_db", optional = TRUE)
+    }
     for (dbp in cand_dbs) {
       res <- tryCatch({
-        con <- DBI::dbConnect(RSQLite::SQLite(), dbname = dbp, flags = RSQLite::SQLITE_RO)
-        on.exit(tryCatch(DBI::dbDisconnect(con), error = function(e) NULL), add = TRUE)
-        if ("taxon_synonyms" %in% DBI::dbListTables(con)) {
-          DBI::dbGetQuery(con, "SELECT raw_name_lower, canonical_packera FROM taxon_synonyms;")
-        } else NULL
+        con <- if (exists("connect_packera_db", mode = "function")) connect_packera_db(db_path = dbp, read_only = TRUE, demo = FALSE) else NULL
+        if (is.null(con)) {
+          NULL
+        } else {
+          on.exit(tryCatch(DBI::dbDisconnect(con), error = function(e) NULL), add = TRUE)
+          if ("taxon_synonyms" %in% DBI::dbListTables(con)) {
+            DBI::dbGetQuery(con, "SELECT raw_name_lower, canonical_packera FROM taxon_synonyms;")
+          } else NULL
+        }
       }, error = function(e) NULL)
       if (!is.null(res) && nrow(res) > 0L) {
         cur <- .expand_synonym_binomial_keys(stats::setNames(as.character(res$canonical_packera), as.character(res$raw_name_lower)))

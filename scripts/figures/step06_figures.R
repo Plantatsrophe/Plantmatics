@@ -12,6 +12,9 @@
 # ==============================================================================
 
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
+.s06f_env <- environment()
+if (!exists(".__PLANTMATICS_STEP06_FIGS_LOADED__", envir = .s06f_env, inherits = FALSE) ||
+    !exists("render_fig06a_genomic_pcoa_tree_png", envir = .s06f_env, mode = "function", inherits = FALSE)) {
 
 .format_tree_tip_expr <- function(sample_id, taxon_name) {
   tx <- ifelse(is.na(taxon_name) | !nzchar(taxon_name), "", as.character(taxon_name))
@@ -31,7 +34,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     res <- tryCatch(phangorn::midpoint(tr), error = function(e) NULL)
     if (!is.null(res) && inherits(res, "phylo")) return(res)
   }
-  if (isTRUE(ape::is.rooted(tr)) || is.null(tr$edge.length)) return(tr)
+  if (!requireNamespace("ape", quietly = TRUE) || isTRUE(ape::is.rooted(tr)) || is.null(tr$edge.length)) return(tr)
   tryCatch({
     n_t <- length(tr$tip.label)
     dmat <- ape::cophenetic.phylo(tr)
@@ -183,9 +186,9 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   if (nrow(linked) > 0L) {
     morph_map <- NULL; rf_map <- NULL
     if (!is.null(db_path) && nzchar(db_path) && file.exists(db_path) && exists("db_table_exists_safe", mode = "function")) {
-      conn <- tryCatch(DBI::dbConnect(RSQLite::SQLite(), dbname = db_path, flags = RSQLite::SQLITE_RO), error = function(e) NULL)
+      conn <- if (exists("connect_packera_db", mode = "function")) tryCatch(connect_packera_db(db_path = db_path, read_only = TRUE), error = function(e) NULL) else NULL
       if (!is.null(conn)) {
-        on.exit(tryCatch(DBI::dbDisconnect(conn), error = function(e) NULL), add = TRUE)
+        on.exit(tryCatch(if (exists("disconnect_packera_db", mode = "function")) disconnect_packera_db(conn) else DBI::dbDisconnect(conn), error = function(e) NULL), add = TRUE)
         q_cats <- paste(vapply(unique(linked$catalogNumber), function(s) as.character(DBI::dbQuoteString(conn, s)), character(1)), collapse = ", ")
         if (db_table_exists_safe(conn, "otu_morphometrics")) {
           morph_map <- tryCatch(DBI::dbGetQuery(conn, sprintf("SELECT catalogNumber, cda_predicted_taxon FROM otu_morphometrics WHERE run_id = %s AND catalogNumber IN (%s) GROUP BY catalogNumber;", as.character(DBI::dbQuoteString(conn, run_id)), q_cats)), error = function(e) NULL)
@@ -246,8 +249,7 @@ format_step06_tier1_annotation <- function(focal_taxon = "", intraspecific_mode 
 }
 
 render_fig06a_genomic_pcoa_tree_png <- function(out_png, pass_df, assign_df, q_mat, pco_eig_pct, tr, concordance_df, db_path, run_id, focal_taxon = "", intraspecific_mode = FALSE) {
-  if (identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = ""), "1") ||
-      identical(Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""), "1")) return(invisible(""))
+  if (if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else (identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = ""), "1") || identical(Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""), "1"))) return(invisible(""))
   if (!requireNamespace("ggplot2", quietly = TRUE) || !requireNamespace("patchwork", quietly = TRUE)) return(invisible(""))
 
   join_cols <- c("genetic_sample_id", setdiff(names(assign_df), names(pass_df)))
@@ -333,8 +335,7 @@ render_fig06a_genomic_pcoa_tree_png <- function(out_png, pass_df, assign_df, q_m
 }
 
 render_fig06b_reticulation_gdi_png <- function(out_png, tri_df, fbranch_df, gdi_df, feems_edges_df, mmrr_summary_df, organellar_placement_df = NULL, focal_taxon = "", intraspecific_mode = FALSE, coanc_df = NULL) {
-  if (identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = ""), "1") ||
-      identical(Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""), "1")) return(invisible(""))
+  if (if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else (identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = ""), "1") || identical(Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""), "1"))) return(invisible(""))
   if (!requireNamespace("ggplot2", quietly = TRUE) || !requireNamespace("patchwork", quietly = TRUE)) return(invisible(""))
 
   tri_bound <- data.frame(h = c(0.0, 0.5, 1.0, 0.0), q12 = c(0.0, 1.0, 0.0, 0.0))
@@ -378,7 +379,7 @@ render_fig06b_reticulation_gdi_png <- function(out_png, tri_df, fbranch_df, gdi_
       theme_packera_pub(base_size = 9.5) +
       ggplot2::theme(plot.subtitle = ggplot2::element_text(size = 8.0, color = "#475569"), axis.text.x = ggplot2::element_text(angle = 35, hjust = 1, face = "italic", size = 8), axis.text.y = ggplot2::element_text(face = "italic", size = 8))
   } else {
-    ggplot2::ggplot() + ggplot2::annotate("text", x = 0.5, y = 0.5, label = "Fewer than 4 lineages for f-branch ABBA/BABA", size = 3.5) + ggplot2::theme_void() + ggplot2::labs(title = "B. Tree-Guided Introgression (f-branch)")
+    empty_packera_panel_gg("B. Tree-Guided Introgression (f-branch)", "Fewer than 4 lineages for f-branch ABBA/BABA", void_theme = TRUE, text_size = 3.5, text_color = "#111827")
   }
 
   gdi_lab <- if (exists("icn_discrete_labeller", mode = "function")) icn_discrete_labeller(abbreviate_genus = TRUE) else ggplot2::waiver()
@@ -402,7 +403,7 @@ render_fig06b_reticulation_gdi_png <- function(out_png, tri_df, fbranch_df, gdi_
       theme_packera_pub(base_size = 9.5) +
       ggplot2::theme(axis.text.y = ggplot2::element_text(size = 8.5))
   } else {
-    ggplot2::ggplot() + ggplot2::annotate("text", x = 0.5, y = 0.5, label = "Coalescent gdi metrics unavailable", size = 3.5) + ggplot2::theme_void() + ggplot2::labs(title = "C. Coalescent Delimitation (gdi)")
+    empty_packera_panel_gg("C. Coalescent Delimitation (gdi)", "Coalescent gdi metrics unavailable", void_theme = TRUE, text_size = 3.5, text_color = "#111827")
   }
 
   mm_sub <- if (!is.null(mmrr_summary_df) && nrow(mmrr_summary_df) > 0L && is.finite(mmrr_summary_df$mmrr_beta_ibd[1L])) {
@@ -416,8 +417,8 @@ render_fig06b_reticulation_gdi_png <- function(out_png, tri_df, fbranch_df, gdi_
       fe_a <- filter_map_occurrences_r(fe_use, lon_col = "lon_a", lat_col = "lat_a")$clean_df
       fe_use <- if (nrow(fe_a) > 0L) filter_map_occurrences_r(fe_a, lon_col = "lon_b", lat_col = "lat_b")$clean_df else fe_a
     } else if ("is_centroid_or_inst_coord" %in% names(fe_use)) {
-      cf <- fe_use$is_centroid_or_inst_coord
-      fe_use <- fe_use[!(if (is.logical(cf)) !is.na(cf) & cf else tolower(trimws(as.character(cf))) %in% c("1", "true", "t", "yes")), , drop = FALSE]
+      is_c <- if (exists("coerce_bool_vec_r", mode = "function")) coerce_bool_vec_r(fe_use$is_centroid_or_inst_coord) else { cf <- fe_use$is_centroid_or_inst_coord; if (is.logical(cf)) !is.na(cf) & cf else tolower(trimws(as.character(cf))) %in% c("1", "true", "t", "yes") }
+      fe_use <- fe_use[!is_c, , drop = FALSE]
     }
   }
   p_feems <- if (!is.null(fe_use) && nrow(fe_use) > 0L) {
@@ -449,7 +450,7 @@ render_fig06b_reticulation_gdi_png <- function(out_png, tri_df, fbranch_df, gdi_
     }
     feems_plot
   } else {
-    ggplot2::ggplot() + ggplot2::annotate("text", x = 0.5, y = 0.5, label = mm_sub, size = 3.5) + ggplot2::theme_void() + ggplot2::labs(title = "D. Landscape Genomics (FEEMS / MMRR)")
+    empty_packera_panel_gg("D. Landscape Genomics (FEEMS / MMRR)", mm_sub, void_theme = TRUE, text_size = 3.5, text_color = "#111827")
   }
 
   ann_sub <- if (!is.null(organellar_placement_df) && nrow(organellar_placement_df) > 0L && ("locus" %in% names(organellar_placement_df))) {
@@ -470,4 +471,6 @@ render_fig06b_reticulation_gdi_png <- function(out_png, tri_df, fbranch_df, gdi_
   dir.create(dirname(out_png), recursive = TRUE, showWarnings = FALSE)
   save_packera_png_300(combo, out_png, width = 15.0, height = 10.5, dpi = 300L)
   invisible(out_png)
+}
+assign(".__PLANTMATICS_STEP06_FIGS_LOADED__", TRUE, envir = .s06f_env)
 }

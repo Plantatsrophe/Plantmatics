@@ -7,28 +7,37 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 if (!exists("fit_gmm_em_pure", mode = "function")) {
-  for (.s04_p in c("scripts/morphometrics/step04_allometry_merger_utils.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step04_allometry_merger_utils.R"))) {
-    if (!is.na(.s04_p) && nzchar(.s04_p) && file.exists(.s04_p)) { source(.s04_p); break }
+  if (exists("packera_source_once", mode = "function")) {
+    packera_source_once("scripts/morphometrics/step04_allometry_merger_utils.R", "fit_gmm_em_pure", local_env = environment())
+  } else {
+    for (.s04_p in c("scripts/morphometrics/step04_allometry_merger_utils.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step04_allometry_merger_utils.R"))) {
+      if (!is.na(.s04_p) && nzchar(.s04_p) && file.exists(.s04_p)) { source(.s04_p); break }
+    }
   }
 }
 
 .ensure_step07_fig_modules <- function() {
   if (!exists("render_step07a_integrative_synthesis_png", mode = "function")) {
-    for (.f in c("scripts/figures/theme_packera_pub.R", "scripts/figures/step07_figures.R")) if (file.exists(.f)) source(.f)
+    if (exists("packera_source_once", mode = "function")) {
+      packera_source_once("scripts/figures/theme_packera_pub.R", "save_packera_png_300", local_env = .GlobalEnv)
+      packera_source_once("scripts/figures/step07_figures.R", "render_step07a_integrative_synthesis_png", local_env = .GlobalEnv)
+    } else {
+      for (.f in c("scripts/figures/theme_packera_pub.R", "scripts/figures/step07_figures.R")) if (file.exists(.f)) source(.f)
+    }
   }
 }
 
 generate_step07_pub_figures <- function(triage_df, out_fig_pdf = NULL) invisible("")
 
 render_step07_synthesis_plate_png <- function(df, out_path, cda_summary = NULL, focal_taxon = "") {
-  if (identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = ""), "1") || identical(Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""), "1")) return(invisible(""))
+  if (if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else (identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = ""), "1") || identical(Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""), "1"))) return(invisible(""))
   .ensure_step07_fig_modules()
   out_png <- if (!is.null(out_path) && nzchar(out_path)) normalize_png_path(out_path) else "outputs/figures/fig07a_integrative_taxonomic_synthesis.png"
   render_step07a_integrative_synthesis_png(df = df, out_plot_path = out_png, cda_summary = cda_summary, focal_taxon = focal_taxon)
 }
 
 render_step07_complex_discovery_png <- function(W, part_res, out_path, min_affinity = 0.03) {
-  if (identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = ""), "1") || identical(Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""), "1")) return(invisible(""))
+  if (if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else (identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = ""), "1") || identical(Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""), "1"))) return(invisible(""))
   .ensure_step07_fig_modules()
   out_png <- if (!is.null(out_path) && nzchar(out_path)) normalize_png_path(out_path) else "outputs/figures/fig07b_taxon_complex_delimitation_network.png"
   cdf_in <- if (is.list(part_res) && !is.null(part_res$complexes_df)) part_res$complexes_df else as.data.frame(part_res, stringsAsFactors = FALSE)

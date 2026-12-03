@@ -39,6 +39,7 @@ class TestSegmentAndExtract(unittest.TestCase):
 
     def setUp(self) -> None:
         self.temp_dir = Path(tempfile.mkdtemp(prefix="test_step02_"))
+        self.addCleanup(shutil.rmtree, self.temp_dir, ignore_errors=True)
 
     def tearDown(self) -> None:
         if self.temp_dir.exists():
@@ -159,22 +160,17 @@ class TestSegmentAndExtract(unittest.TestCase):
         self.assertIsNone(compute_capitulum_metrics(mask_ok, (80, 100, 220, 200), class_id=5))
 
     def test_lm3_tip_up_contour_export_preserves_lamina_base_anchor(self) -> None:
-        """Verify 120-vertex clockwise contour export anchored at lamina_base (petiole_attachment_pt) via resample_normalized_contour and export_standardized_contour."""
-        from scripts.vision.leaf_geometry_utils import resample_normalized_contour
-
+        """Verify 120-vertex clockwise contour export anchored at lamina_base (petiole_attachment_pt) via export_standardized_contour."""
         mask = np.zeros((300, 300), dtype=np.uint8)
         # Vertical ellipse: center (150, 150), axes (40, 100) -> apex ~(150, 50), lamina_base ~(150, 250)
         cv2.ellipse(mask, (150, 150), (40, 100), 0, 0, 360, 255, -1)
 
         p_base = (150, 250)
-        resampled = resample_normalized_contour(mask, num_points=120, petiole_attachment_pt=p_base)
-        self.assertEqual(resampled.shape, (120, 2))
-        self.assertLess(cv2.contourArea(resampled.astype(np.float32), oriented=True), 0)
-
-        csv_path = export_standardized_contour(
-            mask, "TEST_HOMO", 1, self.temp_dir, num_points=120, petiole_attachment_pt=p_base
+        csv_path, coords = export_standardized_contour(
+            mask, "TEST_HOMO", 1, self.temp_dir, num_points=120, petiole_attachment_pt=p_base, return_coords=True
         )
         self.assertIsNotNone(csv_path)
+        self.assertEqual(len(coords), 120)
         df = pd.read_csv(csv_path)
         self.assertEqual(len(df), 120)
 
@@ -189,6 +185,7 @@ class TestStep02InferenceResumption(unittest.TestCase):
 
     def setUp(self) -> None:
         self.temp_dir = Path(tempfile.mkdtemp(prefix="test_resumption_"))
+        self.addCleanup(shutil.rmtree, self.temp_dir, ignore_errors=True)
         self.vouchers_csv = self.temp_dir / "test_curated_vouchers.csv"
         self.output_dir = self.temp_dir / "pipeline_data" / "data"
         self.contours_dir = self.output_dir / "contours"

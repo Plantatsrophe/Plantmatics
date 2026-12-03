@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression tests for P4: genus-wide de-dubia-fication, ss_lin rank-inversion fix, and dynamic 4-panel Stage 6 figure."""
+"""Regression tests for genus-wide de-dubia-fication, ss_lin rank-inversion, Zahn-MST disjunction, Schoener D ties, and Stage 6 figure."""
 
 from __future__ import annotations
 
@@ -9,12 +9,50 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import numpy as np
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from scripts.core.step01_concept_authority_utils import CURATED_LOCUS_CLASSICUS_BY_TAXON
 from scripts.tests._r_session import rscript_available, run_warm_r_cmd
+
+_R_MST_PROBE = r"""
+source("scripts/analysis/step05_config_geo_utils.R")
+source("scripts/analysis/step05_phenology_ecotypes.R")
+out_json <- commandArgs(trailingOnly = TRUE)[1L]
+
+df_s <- data.frame(
+  catalogNumber = sprintf("S_%02d", 1:35),
+  species_standardized = rep("Packera schweinitziana", 35L),
+  stateProvince = c(rep("Vermont", 30L), rep("North Carolina", 5L)),
+  regional_group = c(rep("Northeastern Highlands", 30L), rep("Blue Ridge", 5L)),
+  decimalLatitude = c(seq(43.8, 45.2, length.out = 30L), 36.10, 36.11, 36.09, 36.08, 36.12),
+  decimalLongitude = c(seq(-73.0, -71.5, length.out = 30L), -82.11, -82.08, -82.09, -82.07, -82.10),
+  stringsAsFactors = FALSE
+)
+res_s <- compute_geographic_disjunction_audit(df_s)
+
+df_c <- data.frame(
+  catalogNumber = sprintf("C_%02d", 1:30),
+  species_standardized = rep("Packera aurea", 30L),
+  stateProvince = rep("North Carolina", 30L),
+  regional_group = rep("Piedmont", 30L),
+  decimalLatitude = seq(33.0, 42.0, length.out = 30L),
+  decimalLongitude = seq(-82.0, -75.0, length.out = 30L),
+  stringsAsFactors = FALSE
+)
+res_c <- compute_geographic_disjunction_audit(df_c)
+
+jsonlite::write_json(list(
+  sch_has_disj = isTRUE(res_s$summary_df$Has_Major_Disjunction[1L]),
+  sch_sector = as.character(res_s$summary_df$Disjunction_Sector[1L]),
+  sch_zahn = isTRUE(res_s$summary_df$Zahn_Inconsistent[1L]),
+  cont_has_disj = isTRUE(res_c$summary_df$Has_Major_Disjunction[1L]),
+  cont_sector = as.character(res_c$summary_df$Disjunction_Sector[1L])
+), out_json, auto_unbox = TRUE)
+"""
 
 _R_STAGE6_PROBE = r"""
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
@@ -99,7 +137,7 @@ jsonlite::write_json(list(
 
 
 class TestStep07Stage6DynamicDiagnosability(unittest.TestCase):
-    """Verify P4 dynamic Stage 6 diagnosability axes, 4-panel PNG rendering, and de-dubia-fication."""
+    """Verify dynamic Stage 6 diagnosability axes, 4-panel PNG rendering, de-dubia-fication, and disjunction gates."""
 
     def test_zero_hardcoded_dubia_defaults_in_active_stage5_and_stage6(self) -> None:
         self.assertIn("Packera dubia", CURATED_LOCUS_CLASSICUS_BY_TAXON)
@@ -139,6 +177,43 @@ class TestStep07Stage6DynamicDiagnosability(unittest.TestCase):
             self.assertTrue(out_sp.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
             self.assertEqual(res["serp_eco_axes"], ["soil_ca_mg_molar_ratio", "soil_ultramafic_ni_cr_index"])
             self.assertNotIn("Coastal_Plain_Sand_Matrix", res["lbl_clean"])
+
+    @unittest.skipIf(not rscript_available(), "Rscript unavailable or fast audit active")
+    def test_schoener_d_2d_handles_zero_iqr_ties(self) -> None:
+        """Verify .schoener_d_2d returns finite D in [0, 1] when >= 75% of values are tied (zero IQR)."""
+        r_code = (
+            'source("scripts/analysis/step07_diagnosability_key_utils.R"); '
+            'M <- cbind(c(rep(0, 12), 0.1, 0.2, rep(0, 10), 0.5, 0.8), '
+            '           c(rep(5.0, 14), seq(6.0, 8.2, length.out = 12))); '
+            'g <- c(rep("A", 14), rep("B", 12)); '
+            'd <- .schoener_d_2d(M, g, "A", "B"); '
+            'M1 <- matrix(c(rep(0, 10), rep(1, 10)), ncol = 1); '
+            'd1 <- .schoener_d_2d(M1, c(rep("A", 10), rep("B", 10)), "A", "B"); '
+            'cat(sprintf("D2=%.4f D1=%.4f\\n", d, d1))'
+        )
+        res = run_warm_r_cmd(["Rscript", "-e", r_code], stage_key="step07")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        tokens = dict(tok.split("=") for tok in res.stdout.strip().split() if "=" in tok)
+        d2, d1 = float(tokens["D2"]), float(tokens["D1"])
+        self.assertTrue(np.isfinite(d2) and 0.0 <= d2 <= 1.0, res.stdout)
+        self.assertTrue(np.isfinite(d1) and 0.0 <= d1 <= 1.0, res.stdout)
+
+    @unittest.skipIf(not rscript_available(), "Rscript unavailable or fast audit active")
+    def test_zahn_mst_dynamic_sector_and_continuous_gradient_rejection(self) -> None:
+        """Verify Zahn-MST detects real disjunctions with dynamic sectors and rejects continuous gradients."""
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            r_p, out_j = tmp / "mst_probe.R", tmp / "mst_out.json"
+            r_p.write_text(_R_MST_PROBE, encoding="utf-8")
+            proc = run_warm_r_cmd(["Rscript", str(r_p), str(out_j)], stage_key="step05", cwd=PROJECT_ROOT, skip_figures=True)
+            self.assertEqual(proc.returncode, 0, f"MST R probe failed:\n{proc.stdout}\n{proc.stderr}")
+            res = json.loads(out_j.read_text(encoding="utf-8"))
+            self.assertTrue(res["sch_has_disj"])
+            self.assertTrue(res["sch_zahn"])
+            self.assertIn("Blue_Ridge", res["sch_sector"])
+            self.assertNotIn("Trans_Mississippi", res["sch_sector"])
+            self.assertFalse(res["cont_has_disj"])
+            self.assertEqual(res["cont_sector"], "Continuous_Range")
 
 
 if __name__ == "__main__":

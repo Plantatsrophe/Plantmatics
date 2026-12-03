@@ -16,10 +16,11 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   for (p in cands) if (!is.na(p) && nzchar(p) && file.exists(p)) { source(p); return(invisible(TRUE)) }
   invisible(FALSE)
 }
-if (!exists("screen_public_tree_rogue_tips", mode = "function") || !exists(".screen_public_backbone_trees_bundle", mode = "function")) .src_step06_bb_dep("step06_rogue_sequence_qc.R")
+if (!exists("screen_public_tree_rogue_tips", mode = "function") || !exists(".screen_public_backbone_trees_bundle", mode = "function") || !exists(".normalize_public_packera_taxon", mode = "function")) .src_step06_bb_dep("step06_rogue_sequence_qc.R")
 if (!exists(".match_skimmed_organellar_11mers", mode = "function")) .src_step06_bb_dep("step06_organellar_containment.R")
 
 .write_csv_safe <- function(df, path) {
+  if (exists("write_packera_csv_atomic", mode = "function")) return(write_packera_csv_atomic(df, path, use_dt = FALSE, na = ""))
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
   if (requireNamespace("readr", quietly = TRUE)) readr::write_csv(df, path) else utils::write.csv(df, path, row.names = FALSE)
 }
@@ -32,60 +33,6 @@ if (!exists(".match_skimmed_organellar_11mers", mode = "function")) .src_step06_
       if (is_tsv) readr::read_tsv(path, show_col_types = FALSE) else readr::read_csv(path, show_col_types = FALSE)
     } else utils::read.delim(path, sep = if (is_tsv) "\t" else ",", stringsAsFactors = FALSE, check.names = FALSE)
   }, error = function(e) NULL)
-}
-
-.normalize_public_packera_taxon <- function(raw) {
-  if (is.null(raw) || length(raw) == 0L) return(character(0))
-  sen_map <- c(
-    tomentosus = "dubia", tomentosa = "dubia", aureus = "aurea",
-    anonymus = "anonyma", obovatus = "obovata", pauperculus = "paupercula",
-    schweinitzianus = "schweinitziana", millefolium = "millefolium", millefolia = "millefolium",
-    antennariifolius = "antennariifolia", glabellus = "glabella",
-    plattensis = "plattensis", pseudaureus = "pseudaurea",
-    indecorus = "indecora", canus = "cana", loratifolius = "loratifolia",
-    strepthanthifolius = "streptanthifolia", streptanthifolius = "streptanthifolia",
-    fendleri = "fendleri", multilobatus = "multilobata", neomexicanus = "neomexicana",
-    debilis = "debilis", werneriifolius = "werneriifolia", hartianus = "hartiana",
-    sanguisorboides = "sanguisorboides", dimorphophyllus = "dimorphophylla",
-    crocanthes = "crocanthes", hyperborealis = "hyperborealis", porteri = "porteri",
-    bellidifolius = "bellidifolia", ganderi = "ganderi", bernardinus = "bernardina",
-    hesperius = "hesperia", macounii = "macounii", cardamine = "cardamine",
-    cynthioides = "cynthioides", cymbalaria = "cymbalaria", flettii = "flettii",
-    layneae = "layneae", cleavelandii = "clevelandii", eurycephalus = "eurycephala",
-    bolanderi = "bolanderi", breweri = "breweri", memmingeri = "xmemmingeri", xmemmingeri = "xmemmingeri"
-  )
-  ch_in <- as.character(raw); u_in <- unique(ch_in)
-  u_out <- vapply(u_in, function(x) {
-    if (is.na(x) || !nzchar(trimws(x))) return("")
-    s <- trimws(gsub("[\"']", "", sub("^>", "", trimws(x))))
-    if (grepl("\\|", s)) {
-      parts <- trimws(strsplit(s, "\\|", fixed = FALSE)[[1L]])
-      parts <- parts[nzchar(parts)]
-      hit <- parts[grepl("^(Packera|Senecio|P\\.)([_[:space:]]|$)", parts, ignore.case = TRUE)]
-      s <- if (length(hit) > 0L) hit[1L] else if (length(parts) >= 2L) parts[2L] else parts[1L]
-    }
-    s <- trimws(gsub("[[:space:]]+", " ", gsub("_+", " ", s)))
-    s <- gsub("(^|[^[:alnum:]_])(Packera|Senecio|P\\.)[[:space:]]+(x[[:space:]]+|\u00d7[[:space:]]*)memmingeri($|[^[:alnum:]_])", "\\1\\2 xmemmingeri\\4", s, ignore.case = TRUE)
-    s <- sub("^(Packera|P\\.)[[:space:]]+sp\\.?[[:space:]]+((Packera|Senecio|P\\.)[[:space:]]+[A-Za-z])", "\\2", s, ignore.case = TRUE)
-    s <- sub("^([A-Za-z]+)[[:space:]]+[0-9]+([A-Za-z][A-Za-z-]*)$", "\\1 \\2", s)
-    if (grepl("(^|[^[:alnum:]_])(Packera|P\\.)[[:space:]]+sp\\.?[[:space:]]*nov($|[^[:alnum:]_])", s, ignore.case = TRUE)) return("Packera sp. nov.")
-    if (grepl("^(sp\\.?|cf\\.?|aff\\.?|unk|unknown)$", s, ignore.case = TRUE)) return("")
-    m <- regexec("(^|[^[:alnum:]_])(Packera|Senecio|P\\.)[[:space:]]+[0-9]*([A-Za-z][A-Za-z0-9.-]*)", s, ignore.case = TRUE)
-    reg <- regmatches(s, m)[[1L]]
-    if (length(reg) >= 4L) {
-      gen_low <- tolower(reg[3L]); ep_low <- tolower(sub("[-.].*$", "", reg[4L]))
-      if (ep_low %in% c("sp", "cf", "aff", "unk", "unknown")) return("")
-      if (gen_low == "senecio") return(if (ep_low %in% names(sen_map)) paste("Packera", sen_map[[ep_low]]) else paste("Senecio", ep_low))
-      if (ep_low %in% c("tomentosa", "tomentosus")) return("Packera dubia")
-      if (ep_low == "millefolia") return("Packera millefolium")
-      if (ep_low %in% c("memmingeri", "xmemmingeri")) return("Packera xmemmingeri")
-      if (ep_low == "strepthanthifolius") return("Packera streptanthifolia")
-      return(paste("Packera", ep_low))
-    }
-    if (tolower(s) %in% c("tomentosa", "tomentosus")) return("Packera dubia")
-    s
-  }, character(1L), USE.NAMES = FALSE)
-  u_out[match(ch_in, u_in)]
 }
 
 .read_clean_public_tree <- function(tre_path) {
@@ -211,7 +158,7 @@ select_backbone_guided_outgroup <- function(uniq_taxa, p_dist, backbone = NULL) 
 }
 
 .nearest_and_neighbors <- function(tr, norm_tx, k = 3L, coph = NULL) {
-  if (is.null(tr) || !(norm_tx %in% tr$tip.label)) return(list(present = FALSE, sister = NA_character_, neigh = character(0)))
+  if (is.null(tr) || !(norm_tx %in% tr$tip.label) || !requireNamespace("ape", quietly = TRUE)) return(list(present = FALSE, sister = NA_character_, neigh = character(0)))
   if (is.null(coph)) coph <- ape::cophenetic.phylo(tr)
   others <- setdiff(colnames(coph), norm_tx)
   if (length(others) == 0L) return(list(present = TRUE, sister = NA_character_, neigh = character(0)))
@@ -284,13 +231,14 @@ evaluate_public_backbone_and_organellar <- function(pass_df, raw_geno_dir, out_d
   uniq_tx <- unique(c(sp_raw[!is.na(sp_raw) & nzchar(trimws(sp_raw))], ex_clean))
 
   mo_tr <- bb$trees$MO; ap_tr <- bb$trees$ASTRALPro
-  shared_tips <- if (!is.null(mo_tr) && !is.null(ap_tr)) intersect(mo_tr$tip.label, ap_tr$tip.label) else character(0)
-  mo_sh <- if (length(shared_tips) >= 4L) ape::keep.tip(mo_tr, shared_tips) else NULL
-  ap_sh <- if (length(shared_tips) >= 4L) ape::keep.tip(ap_tr, shared_tips) else NULL
-  coph_mo <- if (!is.null(mo_tr)) ape::cophenetic.phylo(mo_tr) else NULL
-  coph_ap <- if (!is.null(ap_tr)) ape::cophenetic.phylo(ap_tr) else NULL
-  coph_ms <- if (!is.null(mo_sh)) ape::cophenetic.phylo(mo_sh) else NULL
-  coph_as <- if (!is.null(ap_sh)) ape::cophenetic.phylo(ap_sh) else NULL
+  has_ape <- requireNamespace("ape", quietly = TRUE)
+  shared_tips <- if (has_ape && !is.null(mo_tr) && !is.null(ap_tr)) intersect(mo_tr$tip.label, ap_tr$tip.label) else character(0)
+  mo_sh <- if (has_ape && length(shared_tips) >= 4L) ape::keep.tip(mo_tr, shared_tips) else NULL
+  ap_sh <- if (has_ape && length(shared_tips) >= 4L) ape::keep.tip(ap_tr, shared_tips) else NULL
+  coph_mo <- if (has_ape && !is.null(mo_tr)) ape::cophenetic.phylo(mo_tr) else NULL
+  coph_ap <- if (has_ape && !is.null(ap_tr)) ape::cophenetic.phylo(ap_tr) else NULL
+  coph_ms <- if (has_ape && !is.null(mo_sh)) ape::cophenetic.phylo(mo_sh) else NULL
+  coph_as <- if (has_ape && !is.null(ap_sh)) ape::cophenetic.phylo(ap_sh) else NULL
 
   conc_rows <- lapply(uniq_tx, function(tx) {
     ntx <- .normalize_public_packera_taxon(tx)

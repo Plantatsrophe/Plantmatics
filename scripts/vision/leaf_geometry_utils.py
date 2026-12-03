@@ -328,46 +328,6 @@ def _extract_resampled_contour_pts(
     )
 
 
-def resample_normalized_contour(
-    mask: Optional[np.ndarray],
-    num_points: int = 120,
-    petiole_attachment_pt: Optional[Tuple[float, float]] = None,
-    petiole_mask: Optional[np.ndarray] = None,
-    hole_mask: Optional[np.ndarray] = None,
-    lamina_base: Optional[Tuple[float, float]] = None,
-    momocs_outline_xy: Optional[np.ndarray] = None,
-    p_apex_pt: Optional[Tuple[float, float]] = None,
-    keypoints_31: Optional[Any] = None,
-    n_pts: Optional[int] = None,
-    already_oriented: bool = False,
-) -> Optional[np.ndarray]:
-    """Extracts resampled, tip-up unit-scaled 2D coordinates via LeafMachine3 helpers."""
-    _ = petiole_mask
-    if n_pts is not None:
-        num_points = int(n_pts)
-    resamp_pts = _extract_resampled_contour_pts(
-        mask=mask,
-        num_points=num_points,
-        petiole_attachment_pt=petiole_attachment_pt,
-        hole_mask=hole_mask,
-        lamina_base=lamina_base,
-        momocs_outline_xy=momocs_outline_xy,
-        p_apex_pt=p_apex_pt,
-        keypoints_31=keypoints_31,
-        already_oriented=already_oriented,
-    )
-    if resamp_pts is None:
-        return None
-    x_resamp, y_resamp = resamp_pts[:, 0], resamp_pts[:, 1]
-    min_x, max_x = float(np.min(x_resamp)), float(np.max(x_resamp))
-    min_y, max_y = float(np.min(y_resamp)), float(np.max(y_resamp))
-    max_span = max(max_x - min_x, max_y - min_y, 1e-6)
-    return np.column_stack([
-        np.round((x_resamp - min_x) / max_span, 6),
-        np.round((y_resamp - min_y) / max_span, 6),
-    ])
-
-
 def export_standardized_contour(
     mask: Optional[np.ndarray],
     catalog_number: str,
@@ -427,7 +387,6 @@ def export_standardized_contour(
 __all__ = [
     "compute_lm3_shape_metrics",
     "save_leaf_mask_png",
-    "resample_normalized_contour",
     "export_standardized_contour",
     "cluster_plant_individuals",
     "_extract_xy_point",

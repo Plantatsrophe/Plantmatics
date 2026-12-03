@@ -20,6 +20,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from scripts.core.harvester import standardize_packera_taxon
+from scripts.core.io_utils import open_sqlite_readonly
 from scripts.pipeline.step07_focal_cohort_utils import (
     _extract_stage_metrics,
     _stage_run_ids,
@@ -189,46 +190,6 @@ def build_six_stage_commands(
     return stages
 
 
-def build_four_stage_commands(
-    *,
-    run_script: Path,
-    focal_taxon: str,
-    prefix: str,
-    discovery_run_id: Optional[str] = None,
-    geographic_scope: str = "eastern_na",
-    gold_anchors: int = 30,
-    spatial_thin_km: float = 15.0,
-    threads: Optional[int] = None,
-    gpu_batch_size: Optional[int] = None,
-    db_path: Optional[Path] = None,
-    skip_discovery: bool = False,
-    skip_harvest: bool = False,
-    gold_only: bool = False,
-) -> List[Tuple[str, str, List[str]]]:
-    """Backward-compatible four-stage builder preserved for legacy 4-stage callers."""
-    six = build_six_stage_commands(
-        run_script=run_script,
-        focal_taxon=focal_taxon,
-        prefix=prefix,
-        discovery_run_id=discovery_run_id,
-        geographic_scope=geographic_scope,
-        gold_anchors=gold_anchors,
-        spatial_thin_km=spatial_thin_km,
-        threads=threads,
-        gpu_batch_size=gpu_batch_size,
-        db_path=db_path,
-        skip_discovery=skip_discovery,
-        skip_harvest=skip_harvest,
-        gold_only=gold_only,
-    )
-    _, _, _, r4_leg = _stage_run_ids(prefix, discovery_run_id=discovery_run_id)
-    head = [st for st in six if st[0] in {"Stage_1_Discovery", "Stage_2_Complex_Triage", "Stage_3_Intraspecific_Clean"}]
-    s5_cmd = list(next(st[2] for st in six if st[0] == "Stage_5_Monographer_Gold_Audit"))
-    rid_idx = s5_cmd.index("--run-id") + 1
-    s5_cmd[rid_idx] = r4_leg
-    return [*head, ("Stage_4_Spatially_Thinned", r4_leg, s5_cmd)]
-
-
 def _row_otu_key(row: Dict[str, Any]) -> Tuple[str, str]:
     return (
         str(row.get("catalogNumber") or "").strip(),
@@ -285,7 +246,7 @@ def compile_complex_resolution_summary(
     conn: Optional[sqlite3.Connection] = None
     if resolved_db.is_file():
         try:
-            conn = sqlite3.connect(f"file:{resolved_db}?mode=ro", uri=True)
+            conn = open_sqlite_readonly(resolved_db)
         except sqlite3.Error:
             conn = None
 

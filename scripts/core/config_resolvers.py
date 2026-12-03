@@ -279,11 +279,12 @@ def _resolve_taxa_string(
     cfg: Optional[PipelineConfig],
     attr_name: str,
     default: str,
+    fallback_env_key: str = "",
 ) -> str:
     """Resolve a target taxonomic rank via explicit -> env -> config/YAML -> default."""
     if explicit is not None and str(explicit).strip():
         return str(explicit).strip()
-    env_val = os.environ.get(env_key, "").strip()
+    env_val = os.environ.get(env_key, "").strip() or (os.environ.get(fallback_env_key, "").strip() if fallback_env_key else "")
     if env_val:
         return env_val
     if cfg is not None:
@@ -317,6 +318,7 @@ def resolve_target_genus(
         cfg=cfg,
         attr_name="target_genus",
         default="Packera",
+        fallback_env_key="PACKERA_TARGET_GENUS",
     )
 
 
@@ -331,6 +333,7 @@ def resolve_target_family(
         cfg=cfg,
         attr_name="target_family",
         default="Asteraceae",
+        fallback_env_key="PACKERA_TARGET_FAMILY",
     )
 
 

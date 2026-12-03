@@ -7,8 +7,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 #   3. fig03c_ontogenetic_heteroblasty_norms.png (via step03c_ontogeny_figures.R)
 # ==============================================================================
 
-for (.s03c_p in c("scripts/figures/step03c_ontogeny_figures.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step03c_ontogeny_figures.R"))) {
-  if (!is.na(.s03c_p) && nzchar(.s03c_p) && file.exists(.s03c_p)) { source(.s03c_p); break }
+if (!exists("render_step03c_ontogeny_norms_png", mode = "function")) {
+  for (.s03c_p in c("scripts/figures/step03c_ontogeny_figures.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step03c_ontogeny_figures.R"))) {
+    if (!is.na(.s03c_p) && nzchar(.s03c_p) && file.exists(.s03c_p)) { source(.s03c_p); break }
+  }
 }
 
 .build_upright_glyph_strip_03a <- function(pca_use, axis_idx = 1L, sd_vals = c(-2, -1, 0, 1, 2), vertical = FALSE) {
@@ -281,7 +283,7 @@ render_step03_figures_suite <- function(
         sort_by_median = TRUE
       )
     } else {
-      ggplot2::ggplot() + ggplot2::annotate("text", x = 0.5, y = 0.5, label = "Single-leaf rosette cohort\n(dispersion N/A)", color = "#6B7280", size = 3.3) + theme_packera_pub() + ggplot2::labs(title = "D. Within-Rosette Dispersion", x = NULL, y = NULL)
+      empty_packera_panel_gg("D. Within-Rosette Dispersion", "Single-leaf rosette cohort\n(dispersion N/A)")
     }
 
     leg_03b <- if (exists("build_shared_taxon_legend_gg", mode = "function")) {
@@ -306,7 +308,7 @@ render_step03_figures_suite <- function(
     } else ""
   }
 
-  skip_03 <- identical(trimws(env_plantmatics_or_packera("PLANTMATICS_SKIP_FIGURES", "PACKERA_SKIP_FIGURES")), "1")
+  skip_03 <- if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else identical(trimws(env_plantmatics_or_packera("PLANTMATICS_SKIP_FIGURES", "PACKERA_SKIP_FIGURES")), "1")
   nw_03 <- if (!skip_03 && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(3L, 3L) else 1L
   paths_03 <- if (nw_03 >= 2L) packera_mclapply(list(fn_03a, fn_03b, fn_03c), function(fn) fn(), mc.cores = min(3L, nw_03)) else list(fn_03a(), fn_03b(), fn_03c())
   invisible(as.character(unlist(paths_03, use.names = FALSE)))

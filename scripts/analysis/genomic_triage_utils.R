@@ -235,15 +235,3 @@ compute_genomic_kappa_weight <- function(df, metrics_df = NULL) {
   }
   0.85
 }
-
-if (!exists("build_genomic_markdown_summary", envir = environment(), inherits = FALSE, mode = "function") ||
-    !exists("export_genomic_field_triage_csv", envir = environment(), inherits = FALSE, mode = "function")) {
-  (function(.env) {
-    ofiles <- as.character(unlist(lapply(sys.frames(), function(fr) fr$ofile)))
-    dirs <- dirname(c(rev(ofiles), sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))))
-    dirs <- dirs[!is.na(dirs) & nzchar(dirs)]
-    for (p in unique(c(file.path(dirs, "step07_genomic_report_utils.R"), "scripts/analysis/step07_genomic_report_utils.R"))) {
-      if (nzchar(p) && file.exists(p)) { source(p, local = .env); break }
-    }
-  })(environment())
-}

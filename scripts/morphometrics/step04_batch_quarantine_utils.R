@@ -55,7 +55,12 @@ load_step04_v2_config <- function(cfg_path = "config/config.yaml") {
     batch_quarantine_vis_post_eb_max_eta2 = 0.03,
     ect_export_pcs = 8L
   )
-  e1 <- Sys.getenv("PLANTMATICS_CONFIG_PATH", unset = "")
+  e1 <- if (exists("env_plantmatics_or_packera", mode = "function")) {
+    env_plantmatics_or_packera("PLANTMATICS_CONFIG_PATH", "PACKERA_CONFIG_PATH")
+  } else {
+    v <- trimws(Sys.getenv("PLANTMATICS_CONFIG_PATH", unset = ""))
+    if (nzchar(v)) v else trimws(Sys.getenv("PACKERA_CONFIG_PATH", unset = ""))
+  }
   eff <- if (nzchar(e1) && file.exists(e1)) e1 else cfg_path
   if (!nzchar(eff) || !file.exists(eff) || !requireNamespace("yaml", quietly = TRUE)) return(out)
   raw_y <- tryCatch(yaml::read_yaml(eff), error = function(e) NULL)
@@ -206,7 +211,7 @@ build_step04_mfa_blocks <- function(closed_df, pc_cols, kept_std_cols, ref_idx, 
     Size = intersect(c(paste0(STEP04_LOG_SIZE_RAW, "_std"), "bas_blade_wid_q75_std", "bas_blade_wid_iqr_std"), pool),
     MarginBase = intersect(c("basal_cordate_index_std", "bas_bci_max_std", "solidity_std", "q25_solidity_std", "dissection_index_std", "margin_serration_index_std", "margin_tooth_acuteness_std", "base_angle_deg_std", "apex_angle_deg_std", "lamina_curvature_std", "aspect_ratio_std", "petiole_to_blade_ratio_std", "sinus_indentation_ratio_std", "lateral_lobe_count_std", "tooth_freq_per_cm_std", "abs_C1_med_std", "abs_B2_med_std", "within_rosette_efa_dispersion_std"), pool),
     Ontogeny = intersect(c("ontogeny_efa_slope_pc1_std", "ontogeny_ect_slope_pc1_std", "ontogeny_solidity_slope_std", "ontogeny_ar_slope_std", "ontogeny_mid_curvature_std", "heteroblasty_efa_distance_std", "heteroblasty_ect_distance_std", "basal_vs_cauline_solidity_delta_std", "cauline_solidity_med_std", "cauline_dissection_index_med_std"), pool),
-    Reproductive = intersect(c("log1p_capitulum_count_std", "involucre_height_mm_std", "involucre_width_mm_std", "ray_corona_protrusion_std", "ray_fourier_power_std", "phyllary_tip_melanism_l_std", "phyllary_tip_melanism_a_std", "corymb_span_mm_std", "corymb_flatness_ratio_std", "corymb_peduncle_spacing_mm_std"), pool),
+    Reproductive = intersect(c("log1p_capitulum_count_std", "involucre_height_mm_std", "involucre_width_mm_std", "phyllary_tip_melanism_l_std", "phyllary_tip_melanism_a_std", "corymb_span_mm_std", "corymb_flatness_ratio_std", "corymb_peduncle_spacing_mm_std"), pool),
     RootHabit = intersect(c("root_spread_ar_std", "stolon_bridge_score_std", "root_crown_width_mm_std", "root_branching_density_std"), pool)
   )
   blocks[lengths(blocks) >= 1L]

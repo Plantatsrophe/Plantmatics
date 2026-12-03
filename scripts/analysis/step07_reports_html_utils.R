@@ -1,15 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 # 7. Synthesis Figure Delegation, Taxonomic Revision Report & Interactive HTML Dashboard
-.copy_focal_taxon_artifact <- function(src_path, target_path) {
-  if (is.null(src_path) || !nzchar(src_path) || !file.exists(src_path)) return(invisible(FALSE))
-  if (normalizePath(src_path, mustWork = FALSE) == normalizePath(target_path, mustWork = FALSE)) return(invisible(FALSE))
-  dir.create(dirname(target_path), recursive = TRUE, showWarnings = FALSE)
-  tmp_dst <- paste0(target_path, ".", Sys.getpid(), ".tmp")
-  if (isTRUE(file.copy(src_path, tmp_dst, overwrite = TRUE))) file.rename(tmp_dst, target_path)
-  invisible(TRUE)
-}
-
 .resolve_focal_taxon_slug <- function(focal_taxon_raw) {
   if (is.null(focal_taxon_raw) || !nzchar(trimws(as.character(focal_taxon_raw)))) return(list(taxon = "", slug = ""))
   f_std <- standardize_packera_taxon(trimws(as.character(focal_taxon_raw)))[1L]
@@ -18,13 +9,19 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 }
 
 render_synthesis_figure_png <- function(df, out_path, cda_summary = NULL, focal_taxon = "", output_complex_plot = NULL, render_deferred_complex = FALSE) {
-  if (!exists("render_step07_synthesis_plate_png", mode = "function") && file.exists("scripts/morphometrics/pub_figures_utils.R")) source("scripts/morphometrics/pub_figures_utils.R")
-  if (!exists("render_step07_complex_discovery_png", mode = "function") && file.exists("scripts/morphometrics/pub_synthesis_plates.R")) source("scripts/morphometrics/pub_synthesis_plates.R")
+  if (!exists("render_step07_synthesis_plate_png", mode = "function")) {
+    if (exists("packera_source_once", mode = "function")) packera_source_once("scripts/morphometrics/pub_figures_utils.R", "render_step07_synthesis_plate_png")
+    else if (file.exists("scripts/morphometrics/pub_figures_utils.R")) source("scripts/morphometrics/pub_figures_utils.R")
+  }
+  if (!exists("render_step07_complex_discovery_png", mode = "function")) {
+    if (exists("packera_source_once", mode = "function")) packera_source_once("scripts/morphometrics/pub_synthesis_plates.R", "render_step07_complex_discovery_png")
+    else if (file.exists("scripts/morphometrics/pub_synthesis_plates.R")) source("scripts/morphometrics/pub_synthesis_plates.R")
+  }
   if (exists(".ensure_step07_fig_modules", mode = "function")) .ensure_step07_fig_modules()
   out_png <- if (!is.null(out_path) && nzchar(out_path)) sub("\\.pdf$", ".png", out_path, ignore.case = TRUE) else "outputs/figures/fig07a_integrative_taxonomic_synthesis.png"
   full_df <- if (!is.null(attr(df, "full_complex_df"))) attr(df, "full_complex_df") else df
   f_info <- .resolve_focal_taxon_slug(focal_taxon); comp_att <- attr(df, "complex_discovery")
-  skip_figs <- identical(trimws(env_plantmatics_or_packera("PLANTMATICS_SKIP_FIGURES", "PACKERA_SKIP_FIGURES")), "1")
+  skip_figs <- if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else identical(trimws(env_plantmatics_or_packera("PLANTMATICS_SKIP_FIGURES", "PACKERA_SKIP_FIGURES")), "1")
   if (!skip_figs && exists(".get_cached_na_sf", mode = "function")) tryCatch(.get_cached_na_sf(5070L), error = function(e) NULL)
   fig_jobs <- list()
   if (exists("render_step07_synthesis_plate_png", mode = "function")) {

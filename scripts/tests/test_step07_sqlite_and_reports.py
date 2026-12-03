@@ -409,14 +409,14 @@ class TestStep07SqliteAndReports(unittest.TestCase):
         from scripts.pipeline import step07_focal_stage_runners as runner_mod
 
         expected: List[str] = [
-            "slugify_taxon", "default_prefix_for_taxon", "_stage_run_ids", "build_four_stage_commands",
+            "slugify_taxon", "default_prefix_for_taxon", "_stage_run_ids", "build_six_stage_commands",
             "_read_csv_rows", "_fetch_triage_rows_for_run", "_fetch_complex_rows_for_run",
             "_extract_stage_metrics", "compile_complex_resolution_summary", "build_parser", "main",
         ]
         for sym in expected:
             self.assertTrue(callable(getattr(rfsc, sym, None)), f"Missing callable re-export: {sym}")
         self.assertIs(rfsc.slugify_taxon, cohort_mod.slugify_taxon)
-        self.assertIs(rfsc.build_four_stage_commands, runner_mod.build_four_stage_commands)
+        self.assertIs(rfsc.build_six_stage_commands, runner_mod.build_six_stage_commands)
         self.assertIs(rfsc.compile_complex_resolution_summary, runner_mod.compile_complex_resolution_summary)
 
 

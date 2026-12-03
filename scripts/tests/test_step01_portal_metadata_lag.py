@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Unit tests for Step 01 portal metadata-lag conflict detection, exsiccatae DB reconciliation, and outgroup balancing."""
 
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,6 +9,8 @@ from pathlib import Path
 import pandas as pd
 
 from scripts.core.taxonomy_authority import stratify_duplicates
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
 class TestPortalMetadataLagPythonGates(unittest.TestCase):
@@ -164,6 +167,82 @@ class TestPortalMetadataLagPythonGates(unittest.TestCase):
         self.assertEqual(len(out_df), 5)
         # Round-robin across states guarantees both NY (focal overlap) and NH Gold anchors appear
         self.assertGreaterEqual(int((out_df["stateProvince"] == "New York").sum()), 2)
+
+    def test_curated_overrides_and_g1_rerouting_workspace_and_db(self) -> None:
+        from scripts.core.db import get_db_connection
+        from scripts.core.step01_novel_query_utils import (
+            apply_curated_overrides_and_g1_rerouting, load_curated_voucher_overrides, load_user_query_vouchers,
+        )
+
+        overrides = load_curated_voucher_overrides(PROJECT_ROOT)
+        self.assertIn("NCU00445952", overrides)
+        self.assertEqual(overrides["NCU00445952"]["curated_species_standardized"], "Packera schweinitziana")
+        uq = load_user_query_vouchers(PROJECT_ROOT)
+        for cat in ("NCU00470035", "NCU00438250", "NCU00445867", "NCU00445858", "NCU00445611", "NCU00445855"):
+            self.assertIn(cat, uq)
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            db_path = tmp / "p1_reroute.sqlite"
+            conn = get_db_connection(db_path=db_path, init_schema=True, workspace_root=tmp)
+            try:
+                conn.execute("INSERT INTO pipeline_runs (run_id, run_dir, intraspecific_mode) VALUES ('r1', ?, 0);", (str(tmp),))
+                conn.execute("INSERT INTO vouchers (catalogNumber, species_standardized, determiner_tier) VALUES ('NCU_G1_LAG', 'Packera dubia', 'Tier_1_Gold');")
+                conn.execute(
+                    "INSERT INTO genomic_samples (genetic_sample_id, catalogNumber, linkage_tier, species_standardized, geno_quality_pass, is_putative_novel_or_hybrid_query) "
+                    "VALUES ('SG1_1', 'NCU_G1_LAG', 'G1_Direct_Voucher', 'Packera schweinitziana', 1, 0);"
+                )
+                conn.execute(
+                    "INSERT INTO genetic_lineage_assignments (run_id, genetic_sample_id, catalogNumber, geno_predicted_taxon, geno_posterior_prob, geno_margin, is_geno_admixed) "
+                    "VALUES ('r1', 'SG1_1', 'NCU_G1_LAG', 'Packera schweinitziana', 0.99, 0.98, 0);"
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+            df_in = pd.DataFrame([
+                {"catalogNumber": "NCU00445952", "scientificName": "Packera dubia", "species_standardized": "Packera dubia"},
+                {"catalogNumber": "NCU_G1_LAG", "scientificName": "Packera dubia", "species_standardized": "Packera dubia"},
+                {"catalogNumber": "NCU_STAY", "scientificName": "Packera dubia", "species_standardized": "Packera dubia"},
+            ])
+            df_out, stats = apply_curated_overrides_and_g1_rerouting(df_in, workspace_root=PROJECT_ROOT, db_path=db_path, focal_taxon="Packera schweinitziana")
+            by_cat = df_out.set_index("catalogNumber")
+            self.assertEqual((stats["curated_overrides"], stats["g1_rerouted"]), (1, 1))
+            self.assertEqual(by_cat.loc["NCU00445952", "species_standardized"], "Packera schweinitziana")
+            self.assertTrue(bool(by_cat.loc["NCU00445952", "portal_metadata_lag_flag"]))
+            self.assertEqual(by_cat.loc["NCU_G1_LAG", "species_standardized"], "Packera schweinitziana")
+            self.assertEqual(by_cat.loc["NCU_STAY", "species_standardized"], "Packera dubia")
+
+    def test_preflight_applies_curated_override_and_exempts_from_stale_misid(self) -> None:
+        from pathlib import Path as _P
+        proj_root = _P(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            run_dir = tmp / "runs" / "focal_schweinitziana"
+            prev_triage = tmp / "runs" / "phase_a" / "data" / "tables" / "triage_queue.csv"
+            (run_dir / "data" / "tables").mkdir(parents=True, exist_ok=True)
+            prev_triage.parent.mkdir(parents=True, exist_ok=True)
+            pd.DataFrame([
+                {"catalogNumber": "NCU00445952", "scientificName": "Packera dubia", "species_standardized": "Packera dubia", "determiner_tier": "Tier_1_Gold", "stateProvince": "North Carolina", "decimalLatitude": 36.10642, "decimalLongitude": -82.11087},
+                {"catalogNumber": "NCU_SCH_1", "scientificName": "Packera schweinitziana", "species_standardized": "Packera schweinitziana", "determiner_tier": "Tier_1_Gold", "stateProvince": "Vermont", "decimalLatitude": 44.88907, "decimalLongitude": -72.69119},
+            ]).to_csv(run_dir / "data" / "tables" / "curated_vouchers.csv", index=False)
+            pd.DataFrame([
+                {"catalogNumber": "NCU00445952", "plant_individual_id": 1, "taxonomic_treatment_subtype": "Misidentification_Reassign", "recommended_determination": "Packera schweinitziana"}
+            ]).to_csv(prev_triage, index=False)
+            cmd = (
+                f'set -euo pipefail; PROJECT_ROOT="{proj_root}"; PYTHON_MAIN="{Path(__file__).resolve()}"; '
+            )
+            import sys as _sys
+            cmd = (
+                f'set -euo pipefail; PROJECT_ROOT="{proj_root}"; PYTHON_MAIN="{_sys.executable}"; '
+                f'RUN_DIR="{run_dir}"; FOCAL_TAXON="Packera schweinitziana"; INTRASPECIFIC_MODE="true"; '
+                f'EXCLUDE_MISIDENTIFIED="true"; TRIAGE_SOURCE="{prev_triage}"; PLANTMATICS_DEMO_MODE="1"; '
+                f'source "{proj_root}/scripts/pipeline/sh/pipe_preflight_cohort_a.sh"; run_preflight_subset_filter "{tmp / "data"}"'
+            )
+            proc = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, check=False)
+            self.assertEqual(proc.returncode, 0, f"Preflight failed:\n{proc.stdout}\n{proc.stderr}")
+            res_df = pd.read_csv(run_dir / "data" / "tables" / "curated_vouchers.csv")
+            self.assertEqual(res_df[res_df["catalogNumber"] == "NCU00445952"].iloc[0]["species_standardized"], "Packera schweinitziana")
 
 
 if __name__ == "__main__":

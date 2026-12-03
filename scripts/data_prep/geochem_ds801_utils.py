@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, Mapping, Optional, Sequence, Tuple, Union
 
 import numpy as np
+
+from scripts.core.coord_hygiene_utils import haversine_distance_km
 
 try:
     from scipy.spatial import cKDTree as _SciPyKDTree
@@ -41,10 +43,8 @@ _SITE_INDEX_CACHE: Dict[Tuple[int, int, int], Tuple[Any, PreparedDS801Sites]] = 
 
 
 def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    """Compute exact spherical Haversine distance in km (D = 12742.0 km)."""
-    p1, p2, dp, dl = map(math.radians, (lat1, lat2, lat2 - lat1, lon2 - lon1))
-    a = math.sin(dp / 2.0) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2.0) ** 2
-    return 12742.0 * math.asin(min(1.0, math.sqrt(max(0.0, a))))
+    """Compute exact spherical Haversine distance in km (R = 6371.0 km, D = 12742.0 km)."""
+    return haversine_distance_km(lat1, lon1, lat2, lon2, earth_radius_km=6371.0)
 
 
 def _opt_site_float(raw: Any) -> float:

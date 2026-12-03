@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Union
 
 import yaml
 
@@ -242,30 +242,10 @@ def resolve_lm3_weights(
     return (models_dir / onnx_name).resolve()
 
 
-def resolve_pcd_weights(
-    weights_path: Optional[Union[str, Path]] = None,
-    project_root: Optional[Path] = None,
-) -> Tuple[str, Path]:
-    """Resolve the LeafMachine3 Plant Detector ONNX model name and path."""
-    root = (Path(project_root) if project_root else PROJECT_ROOT).resolve()
-    if weights_path:
-        p = Path(weights_path)
-        target_name = p.stem if p.suffix else p.name
-    else:
-        target_name = DEFAULT_PLANT_DETECTOR_MODEL
-    resolved = resolve_lm3_weights(
-        DEFAULT_PLANT_DETECTOR_MODEL,
-        explicit_path=weights_path,
-        project_root=root,
-    )
-    return target_name, resolved
-
-
 __all__ = [
     "NATIVE_LM3_SETTINGS_PATH",
     "DEFAULT_PLANT_DETECTOR_MODEL",
     "load_native_lm3_config",
     "resolve_lm3_models_dir",
     "resolve_lm3_weights",
-    "resolve_pcd_weights",
 ]

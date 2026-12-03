@@ -60,16 +60,18 @@ generate_descriptive_ecotype_label <- function(df_sub, k_idx = 1L) {
   span <- max(diff(range(lon, na.rm = TRUE)), diff(range(lat, na.rm = TRUE)), 0.5)
   bdeg <- max(0.25, min(1.0, span / 8.0))
   blk <- paste0(floor((lon - min(lon, na.rm = TRUE)) / bdeg), "_", floor((lat - min(lat, na.rm = TRUE)) / bdeg))
-  set.seed(as.integer(seed))
-  # Stratify spatial blocks by dominant cluster so narrow azonal patches appear in training and test folds
-  u_blk <- unique(blk)
-  blk_dom <- vapply(u_blk, function(b) names(sort(table(cl_vec[blk == b]), decreasing = TRUE))[1L], character(1))
-  blk_fold <- stats::setNames(integer(length(u_blk)), u_blk)
-  for (lv in unique(blk_dom)) {
-    bl <- sample(u_blk[blk_dom == lv])
-    blk_fold[bl] <- ((seq_along(bl) - 1L) %% as.integer(n_folds)) + 1L
-  }
-  folds <- as.integer(blk_fold[blk])
+  rng_exec <- function(s, ex) if (exists("with_preserved_rng_seed_r", mode = "function")) with_preserved_rng_seed_r(s, ex) else { set.seed(as.integer(s)); force(ex) }
+  folds <- rng_exec(seed, {
+    # Stratify spatial blocks by dominant cluster so narrow azonal patches appear in training and test folds
+    u_blk <- unique(blk)
+    blk_dom <- vapply(u_blk, function(b) names(sort(table(cl_vec[blk == b]), decreasing = TRUE))[1L], character(1))
+    blk_fold <- stats::setNames(integer(length(u_blk)), u_blk)
+    for (lv in unique(blk_dom)) {
+      bl <- sample(u_blk[blk_dom == lv])
+      blk_fold[bl] <- ((seq_along(bl) - 1L) %% as.integer(n_folds)) + 1L
+    }
+    as.integer(blk_fold[blk])
+  })
   preds <- factor(rep(NA_character_, nrow(X_df)), levels = lvls)
   n_th <- if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(58L, 58L) else 1L
   dat <- X_df; dat$.eco_y <- cl_f
@@ -160,32 +162,37 @@ discover_famd_gmm_ecotypes <- function(
     if (length(unique(fc)) >= 2L && sum(table(fc) >= 4L) >= 2L) { X_mix[[cc]] <- factor(fc); keep_cat <- c(keep_cat, cc) }
   }
 
-  ord_coords <- NULL; var_nd <- NA_real_; n_dims <- 5L
-  if (length(keep_cat) >= 1L && requireNamespace("FactoMineR", quietly = TRUE)) {
-    famd_fit <- tryCatch(FactoMineR::FAMD(X_mix, ncp = min(6L, ncol(X_mix)), graph = FALSE), error = function(e) NULL)
-    if (!is.null(famd_fit) && is.matrix(famd_fit$ind$coord)) {
-      cum_v <- as.numeric(famd_fit$eig[, 3L])
-      hit_65 <- which(cum_v >= 65.0)
-      n_dims <- max(3L, min(6L, if (length(hit_65) > 0L) hit_65[1L] else 5L, ncol(famd_fit$ind$coord)))
-      ord_coords <- famd_fit$ind$coord[, seq_len(n_dims), drop = FALSE]
-      var_nd <- round(cum_v[min(n_dims, length(cum_v))], 2)
+  if (exists(".build_mixed_famd_or_pca_coords", mode = "function")) {
+    m_res <- .build_mixed_famd_or_pca_coords(
+      X_mix, keep_num, keep_cat, min_dims = 3L, max_dims = 6L,
+      var_target = 65.0, famd_max_ncp = 6L, pca_max_dims = 5L
+    )
+    ord_coords <- m_res$coords; n_dims <- m_res$n_dims; var_nd <- m_res$var_nd
+  } else {
+    ord_coords <- NULL; var_nd <- NA_real_; n_dims <- 5L
+    if (length(keep_cat) >= 1L && requireNamespace("FactoMineR", quietly = TRUE)) {
+      famd_fit <- tryCatch(FactoMineR::FAMD(X_mix, ncp = min(6L, ncol(X_mix)), graph = FALSE), error = function(e) NULL)
+      if (!is.null(famd_fit) && is.matrix(famd_fit$ind$coord)) {
+        cum_v <- as.numeric(famd_fit$eig[, 3L]); hit_65 <- which(cum_v >= 65.0)
+        n_dims <- max(3L, min(6L, if (length(hit_65) > 0L) hit_65[1L] else 5L, ncol(famd_fit$ind$coord)))
+        ord_coords <- famd_fit$ind$coord[, seq_len(n_dims), drop = FALSE]; var_nd <- round(cum_v[min(n_dims, length(cum_v))], 2)
+      }
     }
-  }
-  if (is.null(ord_coords)) {
-    pca <- stats::prcomp(X_mix[, keep_num, drop = FALSE], center = TRUE, scale. = TRUE)
-    n_dims <- max(3L, min(5L, ncol(pca$x)))
-    ord_coords <- pca$x[, seq_len(n_dims), drop = FALSE]
-    var_nd <- round(100.0 * sum(pca$sdev[seq_len(n_dims)]^2) / max(1e-9, sum(pca$sdev^2)), 2)
+    if (is.null(ord_coords)) {
+      pca <- stats::prcomp(X_mix[, keep_num, drop = FALSE], center = TRUE, scale. = TRUE)
+      n_dims <- max(3L, min(5L, ncol(pca$x))); ord_coords <- pca$x[, seq_len(n_dims), drop = FALSE]
+      var_nd <- round(100.0 * sum(pca$sdev[seq_len(n_dims)]^2) / max(1e-9, sum(pca$sdev^2)), 2)
+    }
   }
 
   # Fit ellipsoidal mclust GMM over G = 1..max_k with parsimonious Delta-ICL elbow
   suppressPackageStartupMessages(library(mclust))
   k_cap <- min(as.integer(max_k), max(2L, as.integer(floor(nrow(sub_g) / 14L))))
-  set.seed(as.integer(seed))
-  fits <- lapply(seq_len(k_cap), function(g) tryCatch({
+  rng_exec <- function(s, ex) if (exists("with_preserved_rng_seed_r", mode = "function")) with_preserved_rng_seed_r(s, ex) else { set.seed(as.integer(s)); force(ex) }
+  fits <- rng_exec(seed, lapply(seq_len(k_cap), function(g) tryCatch({
     bic_g <- mclust::mclustBIC(ord_coords, G = g, verbose = FALSE)
     mclust::Mclust(ord_coords, x = bic_g, verbose = FALSE)
-  }, error = function(e) NULL))
+  }, error = function(e) NULL)))
   bics <- vapply(fits, function(f) if (!is.null(f) && is.finite(f$bic)) as.numeric(f$bic) else -Inf, numeric(1))
   icls <- vapply(fits, function(f) {
     if (is.null(f) || !is.finite(f$bic)) return(-Inf)
@@ -254,8 +261,7 @@ discover_famd_gmm_ecotypes <- function(
   # Gate 2: Global Gower PERMANOVA (single-domain edaphic/lithologic divergence fully eligible!)
   perm_r2 <- NA_real_; perm_p <- NA_real_
   if (requireNamespace("vegan", quietly = TRUE)) {
-    set.seed(as.integer(seed))
-    ad <- tryCatch(vegan::adonis2(stats::as.dist(gd_mat) ~ factor(cl_clean), permutations = 499L), error = function(e) NULL)
+    ad <- rng_exec(seed, tryCatch(vegan::adonis2(stats::as.dist(gd_mat) ~ factor(cl_clean), permutations = 499L), error = function(e) NULL))
     if (!is.null(ad)) { perm_r2 <- as.numeric(ad$R2[1L]); perm_p <- as.numeric(ad$`Pr(>F)`[1L]) }
   }
   if (!is.finite(perm_r2) || perm_r2 < as.numeric(min_permanova_r2) || !is.finite(perm_p) || perm_p > 0.01) {

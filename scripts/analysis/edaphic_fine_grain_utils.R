@@ -412,6 +412,5 @@ compute_derived_habitat_predictors <- function(df, db_conn = NULL, env_dir = "da
 # 5. Idempotent Auto-Sourcing of Companion Edaphic Sub-Modules
 # ------------------------------------------------------------------------------
 .source_edaphic_dep("query_ssurgo_sda", "scripts/analysis/edaphic_ssurgo_sda_utils.R", "edaphic_ssurgo_sda_utils.R")
-.source_edaphic_dep("aggregate_ssurgo_tabular_to_points", "scripts/analysis/edaphic_ssurgo_sda_utils.R", "edaphic_ssurgo_sda_utils.R")
 .source_edaphic_dep("extract_fine_grain_edaphic_metrics", "scripts/analysis/edaphic_solus_3dep_utils.R", "edaphic_solus_3dep_utils.R")
 .source_edaphic_dep("screen_edaphic_point_mass_columns", "scripts/analysis/edaphic_collinearity_contingency_utils.R", "edaphic_collinearity_contingency_utils.R")

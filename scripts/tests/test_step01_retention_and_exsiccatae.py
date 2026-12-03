@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Regression tests for P2B: undated & high-uncertainty retention, exsiccatae fallback metadata inheritance, and SERNEC DwC-A intake."""
+"""Regression tests for Step 01 undated & high-uncertainty retention, exsiccatae fallback inheritance, SERNEC DwC-A intake, and herbarium voucher gate."""
 
 from __future__ import annotations
 
+import cv2
+import numpy as np
 import sqlite3
 import sys
 import tempfile
@@ -43,7 +45,7 @@ def _mock_harvester(workspace: Path) -> MagicMock:
 
 
 class TestStep01RetentionAndExsiccatae(unittest.TestCase):
-    """Verify P2B Step 01 retention hardening, concordant exsiccatae inheritance, and SERNEC DwC-A hydration."""
+    """Verify Step 01 retention hardening, concordant exsiccatae inheritance, SERNEC DwC-A hydration, and herbarium sheet gates."""
 
     def test_undated_and_high_uncertainty_vouchers_are_retained(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -189,6 +191,43 @@ class TestStep01RetentionAndExsiccatae(unittest.TestCase):
                     "SELECT concept_synonymy_status, is_open_or_hybrid_concept FROM vouchers WHERE catalogNumber='NCU_NOV_GA';"
                 ).fetchone()
                 self.assertEqual(row2, ("Putative_Novel_Query", 1))
+
+    def test_herbarium_voucher_only_gate_blocks_field_photos_and_keeps_historic_sheets(self) -> None:
+        from scripts.core.step01_harvester_media import extract_high_res_image_url
+        from scripts.core.step01_herbarium_sheet_gate import (
+            evaluate_herbarium_sheet_gate,
+            is_non_voucher_occurrence_record,
+        )
+
+        self.assertTrue(is_non_voucher_occurrence_record({"basisOfRecord": "HUMAN_OBSERVATION"}))
+        self.assertTrue(is_non_voucher_occurrence_record({"basisOfRecord": "PRESERVED_SPECIMEN", "institutionCode": "iNaturalist"}))
+        self.assertFalse(is_non_voucher_occurrence_record({"basisOfRecord": "PRESERVED_SPECIMEN", "institutionCode": "NCU"}))
+
+        media = [
+            {"type": "StillImage", "identifier": "https://static.inaturalist.org/photos/12345/original.jpg", "title": "Living plant in situ"},
+            {"type": "StillImage", "identifier": "https://midwestherbaria.org/imglib/IND/IND-0157722_lg.jpg", "title": "Herbarium specimen sheet"},
+        ]
+        self.assertIn("midwestherbaria.org", str(extract_high_res_image_url(media)))
+
+        rng = np.random.default_rng(11)
+        field_bgr = np.zeros((300, 300, 3), dtype=np.uint8)
+        field_bgr[:, :, 0] = rng.integers(15, 55, size=(300, 300))
+        field_bgr[:, :, 1] = rng.integers(110, 185, size=(300, 300))
+        field_bgr[:, :, 2] = rng.integers(25, 75, size=(300, 300))
+        ok_f, r_f, _ = evaluate_herbarium_sheet_gate(field_bgr)
+        self.assertFalse(ok_f)
+        self.assertIn("NON_HERBARIUM", r_f)
+
+        aged_bgr = np.full((300, 220, 3), (155, 195, 212), dtype=np.uint8)
+        cv2.line(aged_bgr, (110, 40), (110, 250), (45, 72, 95), 8)
+        self.assertTrue(evaluate_herbarium_sheet_gate(aged_bgr)[0])
+        self.assertTrue(evaluate_herbarium_sheet_gate(aged_bgr, archival_boxes=[((10, 180, 290, 215), "Ruler", 0.92)], sheet_hw=(300, 220))[0])
+
+        table_bgr = np.full((900, 900, 3), (235, 238, 240), dtype=np.uint8)
+        table_bgr[200:650, 320:580] = (35, 155, 50)
+        ok_t, r_t, _ = evaluate_herbarium_sheet_gate(table_bgr, archival_boxes=[], sheet_hw=(900, 900))
+        self.assertFalse(ok_t)
+        self.assertIn("UNPRESSED", r_t)
 
 
 if __name__ == "__main__":

@@ -67,9 +67,17 @@ print(f'[Purge] Removed {rf} artifact files and {pr} SQLite rows (Step 01 vouche
 "
   # If invoked standalone (e.g. ./run_pipeline.sh --purge-segments [--db <path>]), exit cleanly after purge
   _NON_PURGE_ARGS=0
+  _SKIP_NEXT_SEG_DB=false
   for _arg in "${ORIG_ARGS[@]}"; do
+    if [[ "${_SKIP_NEXT_SEG_DB}" == "true" ]]; then
+      _SKIP_NEXT_SEG_DB=false
+      continue
+    fi
     case "${_arg}" in
-      --purge-segments|--purge-old-data|--purge-runs)
+      --purge-segments|--purge-old-data|--purge-runs|--db=*)
+        ;;
+      --db)
+        _SKIP_NEXT_SEG_DB=true
         ;;
       *)
         _NON_PURGE_ARGS=$((_NON_PURGE_ARGS + 1))

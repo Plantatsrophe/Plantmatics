@@ -29,9 +29,9 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from scripts.core.logger import setup_logging
 from scripts.data_prep.organellar_cytonuclear_utils import (
-    _NON_EPITHET_TOKENS, _SEED_SYNONYM_TAXA, _cluster_haplotypes,
+    _cluster_haplotypes,
     _detect_cytonuclear_discordance, _extract_species_from_seed_key,
-    _match_best_public_lineage, _revcomp, match_best_public_lineage_with_metrics,
+    _revcomp, match_best_public_lineage_with_metrics,
 )
 
 logger = setup_logging(name="packera.genomics.organellar")

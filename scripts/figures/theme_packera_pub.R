@@ -29,7 +29,7 @@ normalize_png_path <- function(out_path) {
 save_packera_png_300 <- function(plot_or_fn, out_path, width = 12.5, height = 8.0, dpi = 300L, also_copy_to = NULL) {
   png_final <- normalize_png_path(out_path)
   if (!nzchar(png_final)) return(invisible(""))
-  if (identical(trimws(env_plantmatics_or_packera("PLANTMATICS_SKIP_FIGURES", "PACKERA_SKIP_FIGURES")), "1")) {
+  if (if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else identical(trimws(env_plantmatics_or_packera("PLANTMATICS_SKIP_FIGURES", "PACKERA_SKIP_FIGURES")), "1")) {
     return(invisible(png_final))
   }
   fdir <- dirname(png_final)
@@ -257,6 +257,22 @@ add_centroid_repel_labels_gg <- function(p, cent_df, x_col, y_col, label_col, co
   )
 }
 
+empty_packera_panel_gg <- function(
+    title = "", msg = "No data available", subtitle = NULL,
+    void_theme = FALSE, base_size = 9.3, text_size = 3.25, text_color = "#6B7280"
+) {
+  p <- ggplot2::ggplot() +
+    ggplot2::annotate("text", x = 0.5, y = 0.5, label = msg, size = text_size, color = text_color) +
+    ggplot2::coord_cartesian(xlim = c(0, 1), ylim = c(0, 1))
+  p <- if (isTRUE(void_theme)) {
+    p + ggplot2::theme_void()
+  } else {
+    p + theme_packera_pub(base_size = base_size) +
+      ggplot2::theme(axis.text = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank(), panel.grid.major = ggplot2::element_blank())
+  }
+  p + ggplot2::labs(title = title, subtitle = subtitle, x = NULL, y = NULL)
+}
+
 .resolve_self_dir <- function(default_rel, probe_file) {
   f_frm <- as.character(unlist(lapply(sys.frames(), function(fr) fr$ofile)))
   f_cmd <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
@@ -269,6 +285,12 @@ add_centroid_repel_labels_gg <- function(p, cent_df, x_col, y_col, label_col, co
 }
 .load_env <- environment()
 .fig_self_dir <- .resolve_self_dir("scripts/figures", "icn_palette_utils.R")
-source(file.path(.fig_self_dir, "icn_palette_utils.R"), local = .load_env)
-source(file.path(.resolve_self_dir("scripts/figures", "basemap_exemplar_utils.R"), "basemap_exemplar_utils.R"), local = .load_env)
-source(file.path(.resolve_self_dir("scripts/figures", "pub_high_n_plot_utils.R"), "pub_high_n_plot_utils.R"), local = .load_env)
+if (!exists(".__PLANTMATICS_THEME_PUB_LOADED__", envir = .load_env, inherits = FALSE) ||
+    !exists("get_combinatorial_palette_r", envir = .load_env, mode = "function", inherits = FALSE)) {
+  .cmn_r <- normalizePath(file.path(.fig_self_dir, "..", "core", "db_r_common_utils.R"), mustWork = FALSE)
+  if (!exists("is_packera_skip_figures", mode = "function") && file.exists(.cmn_r)) source(.cmn_r, local = .load_env)
+  source(file.path(.fig_self_dir, "icn_palette_utils.R"), local = .load_env)
+  source(file.path(.resolve_self_dir("scripts/figures", "basemap_exemplar_utils.R"), "basemap_exemplar_utils.R"), local = .load_env)
+  source(file.path(.resolve_self_dir("scripts/figures", "pub_high_n_plot_utils.R"), "pub_high_n_plot_utils.R"), local = .load_env)
+  assign(".__PLANTMATICS_THEME_PUB_LOADED__", TRUE, envir = .load_env)
+}

@@ -7,7 +7,9 @@ import math
 import re
 import sqlite3
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+
+from scripts.core.io_utils import open_sqlite_readonly
 
 try:
     import pandas as pd
@@ -241,7 +243,7 @@ def apply_curated_overrides_and_g1_rerouting(
     if db_path is not None and Path(db_path).is_file():
         g1_targets: Dict[str, str] = {}
         try:
-            conn = sqlite3.connect(f"file:{Path(db_path)}?mode=ro", uri=True)
+            conn = open_sqlite_readonly(db_path)
             try:
                 tbls = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
                 if {"genetic_lineage_assignments", "genomic_samples"}.issubset(tbls):
@@ -353,7 +355,7 @@ def route_novel_queries_to_focal_cohort(
     # Criterion 1: Linked Step 06 DNA in SQLite points to focal_taxon
     if db_path is not None and Path(db_path).is_file() and cand_cats:
         try:
-            conn = sqlite3.connect(f"file:{Path(db_path)}?mode=ro", uri=True)
+            conn = open_sqlite_readonly(db_path)
             try:
                 tbls = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
                 if "genetic_lineage_assignments" in tbls:

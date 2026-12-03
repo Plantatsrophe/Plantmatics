@@ -2,7 +2,6 @@
 """Dryad API authentication, archive routing, SHA-256 verification, and safe extraction for Packera backbones."""
 from __future__ import annotations
 
-import gzip
 import hashlib
 import importlib.util
 import json
@@ -15,7 +14,13 @@ import urllib.parse
 import urllib.request
 import zipfile
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from scripts.core.io_utils import (
+    CrossHostAuthStripRedirectHandler,
+    http_request_bytes,
+    load_dotenv_defaults,
+)
 
 _UA = "Plantmatics/1.0 (https://github.com/plantmatics; mailto:plantmatics@users.noreply.github.com)"
 _DRYAD_DOI = "doi%3A10.5061%2Fdryad.bg79cnppn"
@@ -32,16 +37,8 @@ _DRYAD_EXACT_MAP: Dict[str, str] = {
 }
 
 
-class _CrossHostAuthStripRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Strip Authorization headers on redirects across domains (e.g. Dryad -> S3)."""
-
-    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> Any:
-        new_req = super().redirect_request(req, fp, code, msg, headers, newurl)
-        if new_req is not None and urllib.parse.urlparse(req.full_url).netloc.lower() != urllib.parse.urlparse(newurl).netloc.lower():
-            for hdrs in (new_req.headers, new_req.unredirected_hdrs):
-                for k in [k for k in hdrs if k.lower() == "authorization"]:
-                    hdrs.pop(k, None)
-        return new_req
+_CrossHostAuthStripRedirectHandler = CrossHostAuthStripRedirectHandler
+_load_dotenv_defaults = load_dotenv_defaults
 
 
 def _default_http_request(
@@ -52,34 +49,9 @@ def _default_http_request(
     fn = getattr(mod, "_http_request", None) if mod is not None else None
     if callable(fn):
         return fn(url, headers=headers, timeout=timeout, opener=opener, data=data, dest=dest)
-    req = urllib.request.Request(url, data=data, headers={"User-Agent": _UA, **(headers or {})}, method="POST" if data is not None else "GET")
-    open_fn = opener.open if opener is not None else urllib.request.urlopen
-    with open_fn(req, timeout=timeout) as resp:
-        if dest is not None:
-            with open(dest, "wb") as out:
-                shutil.copyfileobj(resp, out, length=65536)
-            return b""
-        raw = resp.read()
-    return gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw
-
-
-def _load_dotenv_defaults(paths: Optional[Sequence[Path]] = None) -> None:
-    """Load missing KEY=VALUE secrets from `.env` files without overriding active environment variables."""
-    if os.environ.get("PLANTMATICS_SKIP_DOTENV", "").strip() == "1":
-        return
-    for env_path in (tuple(paths) if paths is not None else (Path(__file__).resolve().parents[2] / ".env", Path.home() / ".env")):
-        if not env_path.is_file():
-            continue
-        for raw in env_path.read_text(encoding="utf-8", errors="ignore").splitlines():
-            ln = raw.strip()
-            if not ln or ln.startswith("#"):
-                continue
-            ln = ln[7:].strip() if ln.startswith("export ") else ln
-            if "=" in ln:
-                k, v = (p.strip() for p in ln.split("=", 1))
-                v = v[1:-1] if len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"') else v
-                if k and k not in os.environ:
-                    os.environ[k] = v
+    return http_request_bytes(
+        url, headers=headers, timeout=timeout, opener=opener, data=data, dest=dest, user_agent=_UA, gunzip=True,
+    )
 
 
 def _resolve_dryad_bearer_token(http_request_fn: Optional[Callable[..., bytes]] = None) -> str:

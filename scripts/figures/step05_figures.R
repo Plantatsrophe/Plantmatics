@@ -20,6 +20,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 }
 
 .step05_fig_bool01 <- function(x, n) {
+  if (exists("coerce_bool_vec_r", mode = "function")) return(coerce_bool_vec_r(x, n = n))
   if (is.null(x) || length(x) == 0L) return(rep(FALSE, n))
   if (length(x) != n) x <- rep_len(x, n)
   if (is.logical(x)) return(!is.na(x) & x)
@@ -190,8 +191,7 @@ render_step05a_ecological_niche_png <- function(
       theme_packera_pub(base_size = 9.0) +
       ggplot2::labs(title = "D. Isolation-by-Environment (IBE) vs. IBD Partial RDA", subtitle = "Unimodal (K = 1) partial RDA variance partitioning", x = expression("Partial Adjusted " * italic(R)^2), y = NULL)
   } else {
-    ggplot2::ggplot() + ggplot2::annotate("text", x = 0.5, y = 0.5, label = "Single-niche unimodal envelope (K = 1)", color = "#6B7280", size = 3.2) +
-      theme_packera_pub() + ggplot2::labs(title = "D. Niche Overlap / IBE Partitioning", x = NULL, y = NULL)
+    empty_packera_panel_gg("D. Niche Overlap / IBE Partitioning", "Single-niche unimodal envelope (K = 1)", text_size = 3.2)
   }
 
   leg_05a <- if (exists("build_shared_taxon_legend_gg", mode = "function")) {
@@ -359,8 +359,10 @@ render_step05b_hopkins_phenology_png <- function(
   save_packera_png_300(plate_05b, file.path(fdir, "fig05b_hopkins_circular_phenology.png"), width = 14.0, height = dyn_h_05b, also_copy_to = out_pheno_path)
 }
 
-for (.s05_sub in c("step05_ecotype_sdm_fig_utils.R", "step05_sdm_figures.R", "step05d_substrate_figures.R")) {
-  for (.cand_p in c(file.path("scripts/figures", .s05_sub), file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), .s05_sub))) {
-    if (!is.na(.cand_p) && nzchar(.cand_p) && file.exists(.cand_p)) { source(.cand_p); break }
+if (!exists("render_step05c_sdm_suitability_png", mode = "function") || !exists("render_step05d_substrate_niche_png", mode = "function")) {
+  for (.s05_sub in c("step05_ecotype_sdm_fig_utils.R", "step05_sdm_figures.R", "step05d_substrate_figures.R")) {
+    for (.cand_p in c(file.path("scripts/figures", .s05_sub), file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), .s05_sub))) {
+      if (!is.na(.cand_p) && nzchar(.cand_p) && file.exists(.cand_p)) { source(.cand_p); break }
+    }
   }
 }

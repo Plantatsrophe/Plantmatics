@@ -34,6 +34,16 @@ def _build_master_view_select_part_a() -> str:
 
     harm_view_selects = ",\n        ".join(f"om.{h} AS {h}" for h in SYM_HARMONIC_COLS)
     pc_view_selects = ",\n        ".join(f"om.{p} AS {p}" for p in PC_COLS)
+    vrp_v2_cols = ("phyllary_tip_melanism_l", "phyllary_tip_melanism_a", "corymb_span_mm", "corymb_flatness_ratio", "corymb_peduncle_spacing_mm")
+    vrp_v2_selects = ",\n        ".join(f"CASE WHEN vrp.catalogNumber IS NOT NULL THEN vrp.{c} ELSE vrp0.{c} END AS {c}" for c in vrp_v2_cols)
+    om_v2_cols = (
+        "ECT_PC4", "ECT_PC5", "ECT_PC6", "ECT_PC7", "ECT_PC8", "log_centsize_mm", "abs_C1_med", "abs_B2_med",
+        "bas_blade_wid_q75", "bas_blade_wid_iqr", "bas_bci_max", "rosette_ECT1_iqr", "auriculate_clasping_score",
+        "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm", "hgb_predicted_taxon", "hgb_posterior_prob",
+        "complex_local_taxon", "rare_taxon_lr_alert", "rare_taxon_lr_score", "student_t_gmm_k", "student_t_2dbic",
+        "morph_loio_cv_acc", "morph_spatial_cv_acc",
+    )
+    om_v2_selects = ",\n        ".join(f"om.{c} AS {c}" for c in om_v2_cols)
 
     return f"""
     DROP VIEW IF EXISTS v_integrative_triage_master;
@@ -88,6 +98,7 @@ def _build_master_view_select_part_a() -> str:
         v.concept_synonymy_status AS concept_synonymy_status,
         v.identification_year AS identification_year,
         v.is_open_or_hybrid_concept AS is_open_or_hybrid_concept,
+        v.is_sensitive_locality AS is_sensitive_locality,
         COALESCE(rac.species_standardized, om.species_standardized, v.species_standardized) AS species_standardized,
         COALESCE(rac.is_promoted_bronze, om.is_promoted_bronze, 0) AS is_promoted_bronze,
         COALESCE(rac.authority_weight, om.authority_weight) AS authority_weight,
@@ -116,6 +127,10 @@ def _build_master_view_select_part_a() -> str:
         pi.scape_to_basal_leaf_ratio AS scape_to_basal_leaf_ratio,
         pi.rosette_patch_path AS rosette_patch_path,
         pi.rosette_mask_path AS rosette_mask_path,
+        pi.root_spread_ar AS root_spread_ar,
+        pi.stolon_bridge_score AS stolon_bridge_score,
+        pi.root_crown_width_mm AS root_crown_width_mm,
+        pi.root_branching_density AS root_branching_density,
         -- Reproductive & phenological traits (strict per-individual isolation; pid=0 fallback ONLY when vrp row is absent)
         CASE WHEN vrp.catalogNumber IS NOT NULL THEN vrp.capitula_count ELSE vrp0.capitula_count END AS capitula_count,
         CASE WHEN vrp.catalogNumber IS NOT NULL THEN vrp.involucre_height_px ELSE vrp0.involucre_height_px END AS involucre_height_px,
@@ -138,6 +153,7 @@ def _build_master_view_select_part_a() -> str:
         CASE WHEN vrp.catalogNumber IS NOT NULL THEN vrp.dominant_pappus_ratio ELSE vrp0.dominant_pappus_ratio END AS dominant_pappus_ratio,
         CASE WHEN vrp.catalogNumber IS NOT NULL THEN vrp.corymb_head_count_est ELSE vrp0.corymb_head_count_est END AS corymb_head_count_est,
         CASE WHEN vrp.catalogNumber IS NOT NULL THEN vrp.radiate_head_fraction ELSE vrp0.radiate_head_fraction END AS radiate_head_fraction,
+        {vrp_v2_selects},
         -- Step 03 & Step 04 OTU Morphometrics & CDA
         om.solidity AS solidity,
         om.dissection_index AS dissection_index,
@@ -247,6 +263,7 @@ def _build_master_view_select_part_a() -> str:
         om.open_set_novelty_p AS open_set_novelty_p,
         om.open_set_df AS open_set_df,
         om.is_confident_label_noise AS is_confident_label_noise,
+        {om_v2_selects},
         -- Step 05 Spatial RF & Hopkins Phenology
         COALESCE(srf.lat_lon_key, ec.lat_lon_key) AS lat_lon_key,
         srf.ecotype_regime AS ecotype_regime,
@@ -286,9 +303,12 @@ def _build_master_view_select_part_a() -> str:
         srf.multimodal_conflict_flag AS multimodal_conflict_flag,
         srf.triage_category AS triage_category,
         srf.conflict_discordance_notes AS conflict_discordance_notes,
+        srf.habitat_text_class AS habitat_text_class,
+        srf.niche_bc_5d AS niche_bc_5d,
+        srf.niche_sorensen_hv AS niche_sorensen_hv,
         srf.env_mahal_d2 AS env_mahal_d2,
         srf.env_mcd_outlier_flag AS env_mcd_outlier_flag,
-        -- Environmental Cache (Fine-grain SSURGO / POLARIS / SOLUS / 3DEP / SGMC & 19 WorldClim Rasters)
+        -- Environmental Cache (CHELSA v2.1 / WorldClim v2.1, SoilGrids, SSURGO, SOLUS100, 3DEP, SGMC, DS-801, NWI)
         {env_view_selects},
         {wc_view_selects},
 """

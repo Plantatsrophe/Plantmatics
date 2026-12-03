@@ -70,8 +70,6 @@ from scripts.vision.lm3_data_loader import (  # noqa: E402
     DetectedInstance,
     _VoucherFinalizeBundle,
     _resolve_scale_source,
-    crop_leaf_bbox_with_padding,
-    reproject_crop_mask_to_sheet,
 )
 from scripts.vision.organ_crown_metrics import classify_leaf_zone_anatomical  # noqa: E402
 from scripts.vision.step02_capitulum_biomarkers_late import compute_capitulum_metrics  # noqa: E402
@@ -268,8 +266,6 @@ __all__ = [
     "save_leaf_mask_png",
     "compute_capitulum_metrics",
     "compute_leaf_ect_descriptor",
-    "crop_leaf_bbox_with_padding",
-    "reproject_crop_mask_to_sheet",
     "evaluate_leaf_damage_and_fold_qc",
     "normalize_lm3_keypoints_dict",
     "estimate_sheet_paper_cie_l_ref",

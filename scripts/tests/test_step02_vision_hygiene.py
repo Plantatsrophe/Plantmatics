@@ -12,6 +12,7 @@ Step 02 scientific hygiene and vision invariants test suite:
 from __future__ import annotations
 
 import importlib
+import math
 import sys
 import tempfile
 import unittest
@@ -310,6 +311,68 @@ class TestStep02VisionHygiene(unittest.TestCase):
             p_dets = [((60, 310, 180, 410), 0.92, 4, "Flower_ONE")]
             _, patches = _run_native_mocked_voucher(tmp_p, "NCU_NOCROP", sheet, p_dets, save_debug_crops=False)
             self.assertEqual(patches, [])
+
+    def test_step02_sinus_lobe_phyllary_melanism_root_corymb_and_acuity(self) -> None:
+        """Verify CPU sinus/lobe, exposure-invariant phyllary tip melanism, root habit, corymb, and sheet optical acuity extractors."""
+        from scripts.vision.step02_botanical_extractors import (
+            extract_capitulum_ray_and_phyllary_metrics,
+            extract_leaf_sinus_and_lobe_traits,
+            extract_root_habit_and_corymb_geometry,
+        )
+        from scripts.vision.step02_leaf_traits_utils import evaluate_leaf_damage_and_fold_qc
+        from scripts.vision.step02_vestiture_resolution_gate import compute_sheet_optical_acuity
+
+        pinn = np.zeros((220, 160), dtype=np.uint8)
+        cv2.rectangle(pinn, (75, 20), (85, 200), 255, -1)
+        for yy in (45, 85, 125, 165):
+            cv2.ellipse(pinn, (48, yy), (30, 10), 0, 0, 360, 255, -1)
+            cv2.ellipse(pinn, (112, yy + 6), (30, 10), 0, 0, 360, 255, -1)
+        sl = extract_leaf_sinus_and_lobe_traits(pinn, pixels_per_mm=10.0, is_calibrated_mm=True)
+        self.assertGreater(sl["sinus_indentation_ratio"], 0.25)
+        self.assertGreaterEqual(int(sl["lateral_lobe_count"]), 3)
+        qc_multi = evaluate_leaf_damage_and_fold_qc(
+            oriented_mask_u8=pinn, solidity=0.52, bilateral_dice=0.74, si_a=0.18,
+            lm3_gates_pass=False, n_lamina_components=2, enclosed_void_frac=0.05,
+            blade_length_mm=35.0, is_calibrated_mm=True,
+        )
+        self.assertFalse(qc_multi["efa_qc_pass"])
+        self.assertTrue(qc_multi["ect_qc_pass"])
+
+        def _make_head(dark_tip: bool, bright_shift: int = 0) -> np.ndarray:
+            img = np.full((128, 128, 3), np.clip(235 + bright_shift, 0, 255), dtype=np.uint8)
+            cv2.circle(img, (64, 72), 24, (50, 115, 65), -1)
+            if dark_tip:
+                cv2.rectangle(img, (44, 52), (84, 66), (25, 22, 35), -1)
+            if bright_shift != 0:
+                img = np.clip(img.astype(np.int32) + bright_shift, 0, 255).astype(np.uint8)
+            return img
+
+        m_dark = extract_capitulum_ray_and_phyllary_metrics(_make_head(True, 0))
+        m_plain = extract_capitulum_ray_and_phyllary_metrics(_make_head(False, 0))
+        m_hi = extract_capitulum_ray_and_phyllary_metrics(_make_head(True, 18))
+        self.assertGreater(m_dark["phyllary_tip_melanism_l"], m_plain["phyllary_tip_melanism_l"] + 10.0)
+        self.assertLess(abs(m_dark["phyllary_tip_melanism_l"] - m_hi["phyllary_tip_melanism_l"]), 8.0)
+
+        creep = extract_root_habit_and_corymb_geometry(
+            root_boxes_yxyx=[(400, 100, 440, 380)],
+            flower_boxes_yxyx=[(50, 120, 90, 160), (55, 200, 95, 240), (52, 280, 92, 320)],
+            crown_xy=(220.0, 390.0), pixels_per_mm=10.0, is_calibrated_mm=True, n_rosette_shoots=3,
+        )
+        tap = extract_root_habit_and_corymb_geometry(
+            root_boxes_yxyx=[(400, 200, 560, 240)],
+            flower_boxes_yxyx=[(40, 180, 80, 220), (140, 210, 180, 250)],
+            crown_xy=(220.0, 390.0), pixels_per_mm=10.0, is_calibrated_mm=True, n_rosette_shoots=1,
+        )
+        self.assertGreater(creep["root_spread_ar"], tap["root_spread_ar"] * 3.0)
+        self.assertGreater(creep["stolon_bridge_score"], tap["stolon_bridge_score"])
+        self.assertLess(creep["corymb_flatness_ratio"], tap["corymb_flatness_ratio"])
+
+        sheet_sh = np.full((800, 800, 3), 240, dtype=np.uint8)
+        for y0 in range(60, 740, 24):
+            cv2.line(sheet_sh, (40, y0), (760, y0), (20, 20, 20), 2)
+        ac_sharp = compute_sheet_optical_acuity(sheet_sh, pixels_per_mm=16.0, target_px_per_mm=15.0)
+        ac_blur = compute_sheet_optical_acuity(cv2.GaussianBlur(sheet_sh, (9, 9), 2.5), pixels_per_mm=16.0, target_px_per_mm=15.0)
+        self.assertTrue(math.isfinite(ac_sharp) and ac_sharp > ac_blur * 5.0)
 
 
 if __name__ == "__main__":

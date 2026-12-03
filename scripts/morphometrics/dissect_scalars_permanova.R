@@ -214,7 +214,7 @@ prune_collinear_dissection_scalars <- function(
   tier2_traits <- c(
     "margin_serration_index", "margin_tooth_acuteness",
     "sinus_indentation_ratio", "lateral_lobe_count",
-    "ray_corona_protrusion", "phyllary_tip_melanism_l",
+    "phyllary_tip_melanism_l",
     "root_spread_ar", "stolon_bridge_score", "base_angle_deg", "apex_angle_deg",
     "lamina_curvature", "log1p_capitulum_count", "scape_to_basal_leaf_ratio"
   )

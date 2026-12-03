@@ -24,6 +24,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from scripts.core.io_utils import open_sqlite_readonly
 from scripts.vision.step02_fig_plate02a import _resolve_atomic_fig_saver
 from scripts.vision.step02_fig_style_assets import format_icn_taxon_mathtext, get_combinatorial_taxon_style
 
@@ -65,7 +66,7 @@ def _hydrate_tier2_tables_ro(
     if db_p is None:
         return work_leaf, work_plant, work_repro
     try:
-        conn = sqlite3.connect(f"file:{db_p}?mode=ro", uri=True, timeout=5.0)
+        conn = open_sqlite_readonly(db_p, timeout=5.0)
     except Exception:
         return work_leaf, work_plant, work_repro
     try:
@@ -331,7 +332,7 @@ def _draw_capitulum_inset_strip(
     lm3_conn = None
     if lm3_p is not None:
         try:
-            lm3_conn = sqlite3.connect(f"file:{lm3_p}?mode=ro", uri=True, timeout=3.0)
+            lm3_conn = open_sqlite_readonly(lm3_p, timeout=3.0)
         except Exception:
             lm3_conn = None
     try:

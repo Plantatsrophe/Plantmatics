@@ -6,7 +6,6 @@ from __future__ import annotations
 import argparse
 import csv
 import math
-import os
 import re
 import shutil
 import sqlite3
@@ -20,8 +19,10 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from scripts.core.config import resolve_max_workers
 from scripts.core.db import get_db_connection, init_db_schema
 from scripts.core.db_schema_env_cols import WC_BIO_COLUMNS
+from scripts.core.io_utils import safe_finite_float as _to_float
 
 _LITHIC_SERIES_RE = re.compile(
     r"(^|[^a-z0-9_])(rock outcrop|rock land|flatrock|glade|boulders|wake|ashlar|"
@@ -30,19 +31,6 @@ _LITHIC_SERIES_RE = re.compile(
     re.I,
 )
 _LITHIC_WORD_RE = re.compile(r"(^|[^a-z0-9_])lithic($|[^a-z0-9_])", re.I)
-
-
-def _to_float(val: Any) -> Optional[float]:
-    if val is None:
-        return None
-    s = str(val).strip()
-    if not s or s.lower() in ("na", "nan", "null", "none"):
-        return None
-    try:
-        v = float(s)
-        return v if math.isfinite(v) else None
-    except ValueError:
-        return None
 
 
 def _to_bool(val: Any) -> Optional[bool]:
@@ -292,11 +280,12 @@ cat("BACKFILL_ROWS=", nrow(out), "\\n", sep = "")
 def repair_environmental_cache(
     db_path: Path = PROJECT_ROOT / "data" / "plantmatics.sqlite",
     env_dir: Path = PROJECT_ROOT / "data" / "environmental",
-    backup_path: Optional[Path] = PROJECT_ROOT / "data" / "local_private" / "plantmatics_pre_eco_v2_backup.sqlite",
-    workers: int = 58,
+    backup_path: Optional[Path] = None,
+    workers: Optional[int] = None,
     skip_raster_backfill: bool = False,
 ) -> Dict[str, Any]:
-    """Back up SQLite, repair SSURGO outcrop/bedrock corruption, and backfill 1 km CHELSA + 500 m buffers."""
+    """Back up SQLite when requested, repair SSURGO outcrop/bedrock corruption, and backfill 1 km CHELSA + 500 m buffers."""
+    eff_workers = int(workers) if workers is not None else resolve_max_workers()
     if backup_path is not None and not backup_path.exists():
         backup_path.parent.mkdir(parents=True, exist_ok=True)
         tmp_bk = backup_path.with_suffix(".sqlite.tmp")
@@ -338,7 +327,7 @@ def repair_environmental_cache(
                 w.writerow(["lat_lon_key", "latitude", "longitude"])
                 for r in rows:
                     w.writerow([r["lat_lon_key"], r.get("latitude", ""), r.get("longitude", "")])
-            _run_r_raster_backfill(pts_csv, out_csv, env_dir, workers=workers)
+            _run_r_raster_backfill(pts_csv, out_csv, env_dir, workers=eff_workers)
             with out_csv.open("r", encoding="utf-8", newline="") as fh:
                 for rr in csv.DictReader(fh):
                     raster_map[str(rr["lat_lon_key"])] = rr
@@ -463,8 +452,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="Repair SQLite environmental_cache SSURGO outcrop/bedrock fields and backfill CHELSA 1 km + 500 m buffers.")
     ap.add_argument("--db", type=Path, default=PROJECT_ROOT / "data" / "plantmatics.sqlite")
     ap.add_argument("--env-dir", type=Path, default=PROJECT_ROOT / "data" / "environmental")
-    ap.add_argument("--backup", type=Path, default=PROJECT_ROOT / "data" / "local_private" / "plantmatics_pre_eco_v2_backup.sqlite")
-    ap.add_argument("--workers", type=int, default=58)
+    ap.add_argument("--backup-db", "--backup", dest="backup", type=Path, default=None)
+    ap.add_argument("--workers", type=int, default=None)
     ap.add_argument("--skip-raster-backfill", action="store_true", default=False)
     args = ap.parse_args(argv)
     res = repair_environmental_cache(

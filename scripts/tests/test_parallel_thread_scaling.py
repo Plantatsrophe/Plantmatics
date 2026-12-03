@@ -171,18 +171,21 @@ ev_w <- c("bio1_temp_mean", "bio12_precip_annual", "fine_soil_ph", "fine_soil_ce
 prep_p <- .prepare_partition_scores_glob(as.matrix(df_w[, ev_w]), coords_occ = as.matrix(df_w[, c("longitude", "latitude")]))
 i1 <- which(df_w$species_standardized == "Packera aurea"); i2 <- which(df_w$species_standardized == "Packera dubia")
 gf <- .run_fast_pca_env_pair_overlap(.build_fast_pca_env_taxon_grid(prep_p, i1, 100L), .build_fast_pca_env_taxon_grid(prep_p, i2, 100L), 0L)
-sc_all <- if (!is.null(prep_p$scores_M_all)) prep_p$scores_M_all else prep_p$scores_glob
-ze1 <- ecospat::ecospat.grid.clim.dyn(sc_all, .resolve_lineage_accessible_glob1(prep_p, i1), prep_p$scores_glob[i1, ], R = 100)
-ze2 <- ecospat::ecospat.grid.clim.dyn(sc_all, .resolve_lineage_accessible_glob1(prep_p, i2), prep_p$scores_glob[i2, ], R = 100)
-ov_e <- ecospat::ecospat.niche.overlap(ze1, ze2, cor = TRUE)
 Sys.setenv(PLANTMATICS_MAX_WORKERS = "1", PACKERA_MAX_WORKERS = "1"); set.seed(77L)
 w1 <- run_warren_niche_identity_tests(df_w, ev_w, n_perm = 100L)
 Sys.setenv(PLANTMATICS_MAX_WORKERS = "4", PACKERA_MAX_WORKERS = "4"); set.seed(77L)
 t0 <- proc.time()[3L]; w4 <- run_warren_niche_identity_tests(df_w, ev_w, n_perm = 100L); dt_w <- as.numeric(proc.time()[3L] - t0)
+loaded_adehabitat_by_step05 <- isNamespaceLoaded("adehabitatMA")
+sc_all <- if (!is.null(prep_p$scores_M_all)) prep_p$scores_M_all else prep_p$scores_glob
+suppressPackageStartupMessages(suppressMessages({
+  ze1 <- ecospat::ecospat.grid.clim.dyn(sc_all, .resolve_lineage_accessible_glob1(prep_p, i1), prep_p$scores_glob[i1, ], R = 100)
+  ze2 <- ecospat::ecospat.grid.clim.dyn(sc_all, .resolve_lineage_accessible_glob1(prep_p, i2), prep_p$scores_glob[i2, ], R = 100)
+  ov_e <- ecospat::ecospat.niche.overlap(ze1, ze2, cor = TRUE)
+}))
 res$warren <- list(
   eco_d_diff = abs(gf$D_emp - as.numeric(ov_e$D)), eco_i_diff = abs(gf$I_emp - as.numeric(ov_e$I)),
   sum_identical = identical(w1$summary, w4$summary), perm_max_diff = max(abs(w1$permutations$D_null - w4$permutations$D_null)),
-  elapsed_s = dt_w
+  elapsed_s = dt_w, loaded_adehabitat_by_step05 = loaded_adehabitat_by_step05
 )
 
 # 6. Step 03 ontogeny BLUP, Step 04 grid-hash deme + shrinkage CDA CV, and Step 06 pml bootstrap parity
@@ -346,6 +349,7 @@ class TestParallelThreadScaling(unittest.TestCase):
             self.assertLessEqual(float(sdm["rast_max_diff"]), 1e-12)
         self.assertNotIn("adehabitatMA", self._r_stderr)
         wn = self._r_res["warren"]
+        self.assertFalse(bool(wn["loaded_adehabitat_by_step05"]))
         self.assertLess(float(wn["eco_d_diff"]), 1e-3)
         self.assertLess(float(wn["eco_i_diff"]), 1e-3)
         self.assertTrue(bool(wn["sum_identical"]))

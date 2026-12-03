@@ -1,6 +1,7 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 .haversine_km_step07 <- function(lat1, lon1, lat2_vec, lon2_vec) {
+  if (exists("packera_haversine_km", mode = "function")) return(packera_haversine_km(lat1, lon1, lat2_vec, lon2_vec, earth_radius_km = 6371.0088))
   dlat <- (lat2_vec - lat1) * (pi / 180.0); dlon <- (lon2_vec - lon1) * (pi / 180.0)
   a_hv <- sin(dlat * 0.5)^2 + cos(lat1 * (pi / 180.0)) * cos(lat2_vec * (pi / 180.0)) * sin(dlon * 0.5)^2
   6371.0088 * 2.0 * atan2(sqrt(pmax(0.0, a_hv)), sqrt(pmax(0.0, 1.0 - a_hv)))
@@ -371,7 +372,7 @@ if (!exists(".sort_numbered_pc_cols", mode = "function")) {
   self_morph_S_inv_by_tx <- if (!is.null(morph_X) && !is.null(morph_S_inv) && exists("compute_per_species_shrinkage_s_inv_map", mode = "function")) compute_per_species_shrinkage_s_inv_map(morph_X, ref_idx_by_taxon, active_taxa, morph_centroids, S_reg) else list()
 
   organ_taxa <- unique(c(active_taxa, cohort_species)); has_anthesis_doy_by_tx <- stats::setNames(rep(FALSE, length(organ_taxa)), organ_taxa)
-  sec_cols <- intersect(c("involucre_height_mm", "log1p_capitulum_count", "petiole_to_blade_ratio", "ray_corona_protrusion", "phyllary_tip_melanism_l", "corymb_peduncle_spacing_mm", "sinus_indentation_ratio", "lateral_lobe_count", "root_spread_ar", "stolon_bridge_score", "log_blade_width_mm", "basal_cordate_index", "heteroblasty_ect_distance"), names(df))
+  sec_cols <- intersect(c("involucre_height_mm", "log1p_capitulum_count", "petiole_to_blade_ratio", "phyllary_tip_melanism_l", "corymb_peduncle_spacing_mm", "sinus_indentation_ratio", "lateral_lobe_count", "root_spread_ar", "stolon_bridge_score", "log_blade_width_mm", "basal_cordate_index", "heteroblasty_ect_distance"), names(df))
   sec_cols <- sec_cols[vapply(sec_cols, function(cc) sum(is.finite(suppressWarnings(as.numeric(df[[cc]])))) >= 4L, logical(1))]
   sec_mat <- if (length(sec_cols) > 0L) { m_t <- matrix(NA_real_, nrow = n, ncol = length(sec_cols), dimnames = list(NULL, sec_cols)); for (sj in seq_along(sec_cols)) m_t[, sj] <- suppressWarnings(as.numeric(df[[sec_cols[sj]]])); m_t } else NULL
   sec_med_tx <- list(); sec_mad <- stats::setNames(rep(NA_real_, length(sec_cols)), sec_cols)

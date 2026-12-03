@@ -196,7 +196,7 @@ class TestCLIPurgeAndComputeFlags(unittest.TestCase):
     def test_purge_runs_only_preserves_step01_and_step02_segmentation(self) -> None:
         """Verify --purge-runs-only / purge_runs_only wipes Step 03-07 run outputs & Tier B tables while preserving Step 01 & Step 02 segmentation."""
         from scripts.core.db import get_db_connection, purge_runs_only
-        from scripts.pipeline.resolve_focal_species_complex import build_four_stage_commands
+        from scripts.pipeline.resolve_focal_species_complex import build_six_stage_commands
 
         parser = main.build_parser()
         args_top = parser.parse_args(["--purge-runs-only"])
@@ -204,7 +204,7 @@ class TestCLIPurgeAndComputeFlags(unittest.TestCase):
         self.assertFalse(args_top.purge_segments)
         self.assertEqual(parser.parse_args(["purge-runs-only"]).subcommand, "purge-runs-only")
 
-        stages_skip = build_four_stage_commands(
+        stages_skip = build_six_stage_commands(
             run_script=PROJECT_ROOT / "run_pipeline.sh",
             focal_taxon="Packera dubia",
             prefix="dubia",
@@ -303,10 +303,10 @@ class TestCLIPurgeAndComputeFlags(unittest.TestCase):
             self.assertIn("Step 01 vouchers & Step 02 segments preserved", res_sh.stdout)
 
     def test_resolve_focal_species_complex_dry_run_and_cli_flags(self) -> None:
-        """Verify resolve_focal_species_complex.py and resolve_packera_dubia_complex.sh construct all 4 ordered stages."""
-        from scripts.pipeline.resolve_focal_species_complex import build_four_stage_commands
+        """Verify resolve_focal_species_complex.py and resolve_packera_dubia_complex.sh construct all 6 ordered stages."""
+        from scripts.pipeline.resolve_focal_species_complex import build_six_stage_commands
 
-        stages = build_four_stage_commands(
+        stages = build_six_stage_commands(
             run_script=PROJECT_ROOT / "run_pipeline.sh",
             focal_taxon="Packera dubia",
             prefix="dubia",
@@ -316,15 +316,19 @@ class TestCLIPurgeAndComputeFlags(unittest.TestCase):
             threads=12,
             gpu_batch_size=16,
         )
-        self.assertEqual(len(stages), 4)
+        self.assertEqual(len(stages), 6)
         self.assertEqual(stages[0][1], "dubia_01_eastern_discovery")
         self.assertEqual(stages[1][1], "dubia_02_complex_triage")
         self.assertIn("--discover-complexes", stages[1][2])
         self.assertEqual(stages[2][1], "dubia_03_intraspecific_clean")
         self.assertIn("--intraspecific-mode", stages[2][2])
         self.assertIn("--exclude-misidentified", stages[2][2])
-        self.assertEqual(stages[3][1], "dubia_04_gold_thin_audit")
+        self.assertEqual(stages[3][1], "dubia_04_spatial_thin_field_audit")
         self.assertIn("--spatial-thin-km", stages[3][2])
+        self.assertEqual(stages[4][1], "dubia_05_monographer_gold_audit")
+        self.assertIn("--gold-only", stages[4][2])
+        self.assertEqual(stages[5][1], "dubia_06_lineage_diagnosability")
+        self.assertIn("--lineage-diagnosability-source", stages[5][2])
 
         proc = subprocess.run(
             ["bash", str(PROJECT_ROOT / "resolve_packera_dubia_complex.sh"), "--dry-run", "--threads", "8"],

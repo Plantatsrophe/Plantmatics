@@ -16,10 +16,16 @@ if (grDevices::dev.cur() == 1L) {
 }
 
 if (!exists("compute_tree_guided_fbranch", mode = "function")) {
-  for (.fq_p in c("scripts/analysis/step06_fbranch_quartets.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)))), "step06_fbranch_quartets.R"))) {
-    if (!is.na(.fq_p) && nzchar(.fq_p) && file.exists(.fq_p)) {
-      source(.fq_p)
-      break
+  if (exists("packera_source_once", mode = "function")) {
+    packera_source_once("scripts/analysis/step06_fbranch_quartets.R", "compute_tree_guided_fbranch")
+  } else {
+    .fq_dirs <- unique(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), as.character(unlist(lapply(sys.frames(), function(fr) fr$ofile))))))
+    .fq_dirs <- .fq_dirs[!is.na(.fq_dirs) & nzchar(.fq_dirs)]
+    for (.fq_p in unique(c("scripts/analysis/step06_fbranch_quartets.R", file.path(.fq_dirs, "step06_fbranch_quartets.R")))) {
+      if (!is.na(.fq_p) && nzchar(.fq_p) && file.exists(.fq_p)) {
+        source(.fq_p)
+        break
+      }
     }
   }
 }
@@ -195,8 +201,8 @@ compute_hybrid_index_q12 <- function(pass_df, dos_mat, q_mat = NULL, p1_vec = NU
     .is_step06_concept_or_heterotypic_holdout(pass_df)
   } else {
     io <- if ("is_open_or_hybrid_concept" %in% names(pass_df)) {
-      v <- pass_df$is_open_or_hybrid_concept
-      if (is.logical(v)) !is.na(v) & v else tolower(trimws(as.character(v))) %in% c("1", "true", "t", "yes")
+      if (exists("coerce_bool_vec_r", mode = "function")) coerce_bool_vec_r(pass_df$is_open_or_hybrid_concept, n = n)
+      else { v <- pass_df$is_open_or_hybrid_concept; if (is.logical(v)) !is.na(v) & v else tolower(trimws(as.character(v))) %in% c("1", "true", "t", "yes") }
     } else rep(FALSE, n)
     ih <- if ("concept_synonymy_status" %in% names(pass_df) && "type_status" %in% names(pass_df)) {
       cs <- tolower(trimws(as.character(pass_df$concept_synonymy_status)))

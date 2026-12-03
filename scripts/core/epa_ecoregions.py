@@ -21,10 +21,10 @@ try:
 except ImportError:
     np = None  # type: ignore[assignment]
 try:
-    from shapely.geometry import Point, Polygon, shape
+    from shapely.geometry import shape
     from shapely.strtree import STRtree
 except ImportError:
-    Point = Polygon = shape = STRtree = None  # type: ignore[assignment]
+    shape = STRtree = None  # type: ignore[assignment]
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 EPA_L3_OFFICIAL_ZIP_URL = "https://dmap-prod-oms-edc.s3.us-east-1.amazonaws.com/ORD/Ecoregions/us/us_eco_l3.zip"

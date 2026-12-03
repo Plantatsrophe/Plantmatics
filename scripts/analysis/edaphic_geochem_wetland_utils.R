@@ -173,19 +173,6 @@ enrich_geochem_wetland_predictors <- function(df, db_conn = NULL, env_dir = "dat
   out
 }
 
-.check_homotypic_gw <- function(cand_bas, sp_i, row_df = NULL) {
-  if (is.na(cand_bas) || !nzchar(trimws(cand_bas)) || is.na(sp_i) || !nzchar(trimws(sp_i))) return(NA)
-  ctx_df <- row_df
-  if (!is.null(ctx_df) && nrow(ctx_df) >= 1L && ("concept_synonymy_status" %in% names(ctx_df))) {
-    is_tp_r <- ("is_type_specimen" %in% names(ctx_df)) && isTRUE(.coerce_int_flag(ctx_df$is_type_specimen[1L], 1L) == 1L)
-    tb_r <- if ("typified_basionym" %in% names(ctx_df)) trimws(as.character(ctx_df$typified_basionym[1L])) else ""
-    same_tb <- is_tp_r && !is.na(tb_r) && nzchar(tb_r) && any(.norm_name_tokens(cand_bas) %in% .norm_name_tokens(tb_r))
-    if (!same_tb) ctx_df <- ctx_df[, setdiff(names(ctx_df), "concept_synonymy_status"), drop = FALSE]
-  }
-  if (exists(".is_homotypic_sensu_stricto_basionym", mode = "function")) return(isTRUE(.is_homotypic_sensu_stricto_basionym(cand_bas, sp_i, df = ctx_df)[1L]))
-  .fallback_is_homotypic_gw(cand_bas, sp_i, ctx_df)
-}
-
 evaluate_step07_hydro_edaphic_and_basionym_guards <- function(master_df, db_conn = NULL) {
   if (is.null(master_df) || !is.data.frame(master_df)) return(master_df)
   n <- nrow(master_df)
@@ -242,6 +229,9 @@ evaluate_step07_hydro_edaphic_and_basionym_guards <- function(master_df, db_conn
   u_js_toks <- lapply(u_js, function(js) .norm_name_tokens(.parse_syn_json(js)))
   ho_idx <- match(row_ho, u_js); he_idx <- match(row_he, u_js)
 
+  if (!exists(".is_homotypic_sensu_stricto_basionym", mode = "function") && exists("packera_source_once", mode = "function")) {
+    packera_source_once("scripts/morphometrics/auth_type_basionym_utils.R", ".is_homotypic_sensu_stricto_basionym", optional = TRUE)
+  }
   classify_bas <- function(cand, sp_i, row_idx, ho_toks, he_toks, ac_toks, allow_acc, prefer_he) {
     if (is.na(cand) || !nzchar(trimws(cand))) return(NA_character_)
     ct <- get_toks(cand)

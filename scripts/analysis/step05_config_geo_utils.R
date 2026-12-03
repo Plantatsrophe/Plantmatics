@@ -11,7 +11,18 @@ load_step05_macroecology_config <- function(cfg_path = "config/config.yaml") {
     min_flowering_doy = 30.0, max_flowering_doy = 220.0, min_flowering_lat = 24.0, max_flowering_lat = 55.0
   )
   if (is.null(cfg_path) || length(cfg_path) == 0L || is.na(cfg_path[1L])) return(defaults)
-  cpath <- trimws(as.character(cfg_path[1L])); if (!nzchar(cpath) || !file.exists(cpath)) return(defaults)
+  e_cfg <- if (exists("env_plantmatics_or_packera", mode = "function")) {
+    env_plantmatics_or_packera("PLANTMATICS_CONFIG_PATH", "PACKERA_CONFIG_PATH")
+  } else {
+    v <- trimws(Sys.getenv("PLANTMATICS_CONFIG_PATH", unset = ""))
+    if (nzchar(v)) v else trimws(Sys.getenv("PACKERA_CONFIG_PATH", unset = ""))
+  }
+  cpath <- if (nzchar(e_cfg) && file.exists(e_cfg) && identical(trimws(as.character(cfg_path[1L])), "config/config.yaml")) {
+    e_cfg
+  } else {
+    trimws(as.character(cfg_path[1L]))
+  }
+  if (!nzchar(cpath) || !file.exists(cpath)) return(defaults)
   is_valid_cfg <- function(k, v) {
     if (length(v) != 1L || !is.finite(v)) return(FALSE)
     if (k %in% c("cor_threshold", "cumulative_importance_cutoff", "sample_fraction", "ecotype_min_silhouette", "ecotype_min_fold_jaccard")) return(v > 0.0 && v <= 1.0)
@@ -58,13 +69,47 @@ compute_haversine_dist_km_matrix <- function(coords_a, coords_b = NULL) {
   ca <- to_m(coords_a); cb <- if (is_self) ca else to_m(coords_b)
   if (nrow(ca) == 0L || nrow(cb) == 0L) return(matrix(numeric(0), nrow = nrow(ca), ncol = nrow(cb)))
   if (ncol(ca) < 2L || ncol(cb) < 2L) stop("Coordinate matrices must contain longitude and latitude columns.")
-  r <- pi / 180.0
-  a <- sin(outer(ca[, 2L] * r, cb[, 2L] * r, "-") / 2.0)^2 +
-       outer(cos(ca[, 2L] * r), cos(cb[, 2L] * r), "*") * sin(outer(ca[, 1L] * r, cb[, 1L] * r, "-") / 2.0)^2
-  d_mat <- 2.0 * 6371.0 * asin(sqrt(pmin(pmax(a, 0.0), 1.0)))
+  if (exists("packera_haversine_km", mode = "function")) {
+    d_mat <- packera_haversine_km(ca[, 2L], ca[, 1L], cb[, 2L], cb[, 1L], pairwise = TRUE, earth_radius_km = 6371.0)
+  } else {
+    r <- pi / 180.0
+    a <- sin(outer(ca[, 2L] * r, cb[, 2L] * r, "-") / 2.0)^2 +
+         outer(cos(ca[, 2L] * r), cos(cb[, 2L] * r), "*") * sin(outer(ca[, 1L] * r, cb[, 1L] * r, "-") / 2.0)^2
+    d_mat <- 2.0 * 6371.0 * asin(sqrt(pmin(pmax(a, 0.0), 1.0)))
+  }
   dim(d_mat) <- c(nrow(ca), nrow(cb))
   if (is_self) { d_mat <- 0.5 * (d_mat + t(d_mat)); diag(d_mat) <- 0.0 }
   d_mat
+}
+
+.build_mixed_famd_or_pca_coords <- function(
+    X_df, num_cols, cat_cols = character(0), min_dims = 2L, max_dims = 5L,
+    var_target = NULL, famd_max_ncp = max_dims, pca_max_dims = max_dims
+) {
+  ord_coords <- NULL; var_2d <- NA_real_; var_nd <- NA_real_; n_dims <- as.integer(min_dims)
+  if (length(cat_cols) >= 1L && requireNamespace("FactoMineR", quietly = TRUE)) {
+    famd_res <- tryCatch(FactoMineR::FAMD(X_df, ncp = min(as.integer(famd_max_ncp), ncol(X_df)), graph = FALSE), error = function(e) NULL)
+    if (!is.null(famd_res) && is.matrix(famd_res$ind$coord)) {
+      cum_v <- as.numeric(famd_res$eig[, 3L])
+      if (!is.null(var_target) && is.finite(var_target)) {
+        hit_v <- which(cum_v >= as.numeric(var_target))
+        n_dims <- max(as.integer(min_dims), min(as.integer(max_dims), if (length(hit_v) > 0L) hit_v[1L] else as.integer(pca_max_dims), ncol(famd_res$ind$coord)))
+      } else {
+        n_dims <- min(as.integer(max_dims), ncol(famd_res$ind$coord))
+      }
+      ord_coords <- famd_res$ind$coord[, seq_len(n_dims), drop = FALSE]
+      var_2d <- round(cum_v[min(2L, length(cum_v))], 2)
+      var_nd <- round(cum_v[min(n_dims, length(cum_v))], 2)
+    }
+  }
+  if (is.null(ord_coords)) {
+    pca <- stats::prcomp(X_df[, num_cols, drop = FALSE], center = TRUE, scale. = TRUE)
+    n_dims <- max(as.integer(min_dims), min(as.integer(pca_max_dims), ncol(pca$x)))
+    ord_coords <- pca$x[, seq_len(n_dims), drop = FALSE]
+    cp <- cumsum(pca$sdev^2) / max(1e-9, sum(pca$sdev^2)) * 100.0
+    var_2d <- round(cp[min(2L, length(cp))], 2); var_nd <- round(cp[min(n_dims, length(cp))], 2)
+  }
+  list(coords = ord_coords, n_dims = n_dims, var_2d = var_2d, var_nd = var_nd)
 }
 
 is_post_selection_ecotype_groups <- function(group_vec, intraspecific_mode = FALSE, df = NULL) {

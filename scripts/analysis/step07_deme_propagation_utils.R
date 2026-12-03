@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # Step 07 Deme & Cluster Propagation Utilities
-.safe_bool_prop <- function(x) if (is.logical(x)) !is.na(x) & x else if (is.numeric(x) || is.integer(x)) !is.na(x) & (x != 0) else tolower(trimws(as.character(x))) %in% c("1", "true", "t", "yes", "y")
+.safe_bool_prop <- function(x) if (exists("coerce_bool_vec_r", mode = "function")) coerce_bool_vec_r(x, accept_y = TRUE) else if (is.logical(x)) !is.na(x) & x else if (is.numeric(x) || is.integer(x)) !is.na(x) & (x != 0) else tolower(trimws(as.character(x))) %in% c("1", "true", "t", "yes", "y")
 .pick_chr_prop <- function(df, cols, default = "") {
   n <- nrow(df); if (n == 0L) return(character(0)); out <- rep(NA_character_, n)
   for (c in cols) if (c %in% names(df)) { v <- as.character(df[[c]]); f <- (is.na(out) | !nzchar(trimws(out))) & !is.na(v) & nzchar(trimws(v)); if (any(f)) out[f] <- v[f] }
@@ -72,6 +72,7 @@ if (!exists(".is_step07_centroid_coord", mode = "function")) {
 }
 
 .haversine_km_vec <- function(lat1, lon1, lat2, lon2) {
+  if (exists("packera_haversine_km", mode = "function")) return(packera_haversine_km(lat1, lon1, lat2, lon2, earth_radius_km = 6371.0088))
   r <- pi / 180; a <- sin((lat2 - lat1) * r / 2)^2 + cos(lat1 * r) * cos(lat2 * r) * sin((lon2 - lon1) * r / 2)^2
   2.0 * 6371.0088 * asin(pmin(1.0, sqrt(pmax(0.0, a))))
 }

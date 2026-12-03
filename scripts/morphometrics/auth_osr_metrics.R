@@ -51,7 +51,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
           "basal_cordate_index", "terminal_lobe_area_frac", "margin_serration_index",
           "sinus_indentation_ratio", "lateral_lobe_count", "petiole_to_blade_ratio",
           "ECT_PC1", "ECT_PC2", "ect_lobe_complexity",
-          "ray_corona_protrusion", "phyllary_tip_melanism_l"
+          "phyllary_tip_melanism_l"
         ),
         names(df)
       )

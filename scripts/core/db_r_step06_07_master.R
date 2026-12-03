@@ -122,7 +122,8 @@ try_fetch_master_view_for_cohort <- function(
       "matches_type_lithology", "primary_env_predictors", "primary_clim_predictors",
       "primary_edaph_predictors", "substrate_specialist_flag", "n_observed_modalities",
       "multimodal_concordance", "multimodal_conflict_flag", "triage_category",
-      "conflict_discordance_notes", "env_mahal_d2", "env_mcd_outlier_flag"
+      "conflict_discordance_notes", "env_mahal_d2", "env_mcd_outlier_flag",
+      "habitat_text_class", "niche_bc_5d", "niche_sorensen_hv"
     )
     master_df <- master_df[, setdiff(names(master_df), stale_srf_cols), drop = FALSE]
   }

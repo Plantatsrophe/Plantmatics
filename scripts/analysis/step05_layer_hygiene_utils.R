@@ -1,7 +1,7 @@
 # ==============================================================================
 # Module: scripts/analysis/step05_layer_hygiene_utils.R
 # Purpose: Step 05 layer hygiene guards (DS-801/NWI/NWPL exclusion, 300 m
-#          bedrock cap, <=250 m micro-scale gate, POLARIS retirement, fine-grain
+#          bedrock cap, <=1000 m micro-scale gate, POLARIS retirement, fine-grain
 #          coordinate/type/open-hybrid eligibility, and MEM decoupling).
 # ==============================================================================
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
@@ -19,6 +19,7 @@ STEP05_DISABLED_POLARIS_COLS <- c(
 
 .lh_to_bool_vec <- function(x, n) {
   if (n <= 0L) return(logical(0))
+  if (exists("coerce_bool_vec_r", mode = "function")) return(coerce_bool_vec_r(x, n = n))
   if (is.null(x) || length(x) == 0L) return(rep(FALSE, n))
   if (length(x) != n) x <- rep_len(x, n)
   if (is.logical(x)) return(!is.na(x) & x)
@@ -35,7 +36,7 @@ clamp_bedrock_buffer_radius_m <- function(buffer_radius_m, min_r = 100.0, max_be
   pmin(as.numeric(max_bedrock_r), pmax(as.numeric(min_r), r))
 }
 
-is_micro_scale_coord_eligible <- function(df, max_uncertainty_m = 250.0) {
+is_micro_scale_coord_eligible <- function(df, max_uncertainty_m = 1000.0) {
   if (is.null(df) || !is.data.frame(df) || nrow(df) == 0L) return(logical(0))
   nms <- names(df)
   has_unc_m <- "coordinateUncertaintyInMeters" %in% nms

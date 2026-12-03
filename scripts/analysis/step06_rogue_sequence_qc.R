@@ -30,20 +30,28 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 .write_audit_csv_safe <- function(df, path) {
   if (is.null(path) || !nzchar(path)) return(invisible(NULL))
-  if (exists(".write_csv_safe", mode = "function")) return(.write_csv_safe(df, path))
+  if (exists("write_packera_csv_atomic", mode = "function")) return(write_packera_csv_atomic(df, path, use_dt = FALSE, na = ""))
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
-  if (requireNamespace("readr", quietly = TRUE)) readr::write_csv(df, path) else utils::write.csv(df, path, row.names = FALSE)
+  if (requireNamespace("readr", quietly = TRUE)) readr::write_csv(df, path, na = "") else utils::write.csv(df, path, row.names = FALSE)
 }
 
-.norm_taxon_qc <- function(raw) {
-  if (exists(".normalize_public_packera_taxon", mode = "function")) return(.normalize_public_packera_taxon(raw))
+.normalize_public_packera_taxon <- function(raw) {
   if (is.null(raw) || length(raw) == 0L) return(character(0))
-  sen_map <- c(tomentosus = "dubia", tomentosa = "dubia", aureus = "aurea", anonymus = "anonyma", obovatus = "obovata",
+  sen_map <- c(
+    tomentosus = "dubia", tomentosa = "dubia", aureus = "aurea", anonymus = "anonyma", obovatus = "obovata",
     pauperculus = "paupercula", schweinitzianus = "schweinitziana", millefolium = "millefolium", millefolia = "millefolium",
     antennariifolius = "antennariifolia", glabellus = "glabella", plattensis = "plattensis", pseudaureus = "pseudaurea",
     indecorus = "indecora", canus = "cana", loratifolius = "loratifolia", strepthanthifolius = "streptanthifolia",
-    streptanthifolius = "streptanthifolia", memmingeri = "xmemmingeri", xmemmingeri = "xmemmingeri")
-  vapply(as.character(raw), function(x) {
+    streptanthifolius = "streptanthifolia", fendleri = "fendleri", multilobatus = "multilobata", neomexicanus = "neomexicana",
+    debilis = "debilis", werneriifolius = "werneriifolia", hartianus = "hartiana", sanguisorboides = "sanguisorboides",
+    dimorphophyllus = "dimorphophylla", crocanthes = "crocanthes", hyperborealis = "hyperborealis", porteri = "porteri",
+    bellidifolius = "bellidifolia", ganderi = "ganderi", bernardinus = "bernardina", hesperius = "hesperia",
+    macounii = "macounii", cardamine = "cardamine", cynthioides = "cynthioides", cymbalaria = "cymbalaria",
+    flettii = "flettii", layneae = "layneae", cleavelandii = "cleavelandii", eurycephalus = "eurycephala",
+    bolanderi = "bolanderi", breweri = "breweri", memmingeri = "xmemmingeri", xmemmingeri = "xmemmingeri"
+  )
+  ch_in <- as.character(raw); u_in <- unique(ch_in)
+  u_out <- vapply(u_in, function(x) {
     if (is.na(x) || !nzchar(trimws(x))) return("")
     s <- trimws(gsub("[\"']", "", sub("^>", "", trimws(x))))
     if (grepl("\\|", s)) {
@@ -52,14 +60,28 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       s <- if (length(hit) > 0L) hit[1L] else if (length(parts) >= 2L) parts[2L] else parts[1L]
     }
     s <- trimws(gsub("[[:space:]]+", " ", gsub("_+", " ", s)))
-    s <- sub("^([A-Za-z]+)[[:space:]]+[0-9]+([A-Za-z][A-Za-z-]*)$", "\\1 \\2", sub("^(Packera|P\\.)[[:space:]]+sp\\.?[[:space:]]+(Packera|Senecio|P\\.)", "\\2", s, ignore.case = TRUE))
-    reg <- regmatches(s, regexec("(^|[^A-Za-z])(Packera|Senecio|P\\.)[[:space:]]+[0-9]*([A-Za-z][A-Za-z.-]*)", s, ignore.case = TRUE))[[1L]]
-    if (length(reg) < 4L) return(s)
-    ep <- tolower(sub("[-.].*$", "", reg[4L])); if (ep %in% c("sp", "cf", "aff", "unk", "unknown")) return("")
-    if (tolower(reg[3L]) == "senecio") return(if (ep %in% names(sen_map)) paste("Packera", sen_map[[ep]]) else paste("Senecio", ep))
-    paste("Packera", if (ep %in% names(sen_map)) sen_map[[ep]] else ep)
+    s <- gsub("(^|[^[:alnum:]_])(Packera|Senecio|P\\.)[[:space:]]+(x[[:space:]]+|\u00d7[[:space:]]*)memmingeri($|[^[:alnum:]_])", "\\1\\2 xmemmingeri\\4", s, ignore.case = TRUE)
+    s <- sub("^(Packera|P\\.)[[:space:]]+sp\\.?[[:space:]]+((Packera|Senecio|P\\.)[[:space:]]+[A-Za-z])", "\\2", s, ignore.case = TRUE)
+    s <- sub("^([A-Za-z]+)[[:space:]]+[0-9]+([A-Za-z][A-Za-z-]*)$", "\\1 \\2", s)
+    if (grepl("(^|[^[:alnum:]_])(Packera|P\\.)[[:space:]]+sp\\.?[[:space:]]*nov($|[^[:alnum:]_])", s, ignore.case = TRUE)) return("Packera sp. nov.")
+    if (grepl("^(sp\\.?|cf\\.?|aff\\.?|unk|unknown)$", s, ignore.case = TRUE)) return("")
+    reg <- regmatches(s, regexec("(^|[^[:alnum:]_])(Packera|Senecio|P\\.)[[:space:]]+[0-9]*([A-Za-z][A-Za-z0-9.-]*)", s, ignore.case = TRUE))[[1L]]
+    if (length(reg) >= 4L) {
+      gen_low <- tolower(reg[3L]); ep_low <- tolower(sub("[-.].*$", "", reg[4L]))
+      if (ep_low %in% c("sp", "cf", "aff", "unk", "unknown")) return("")
+      if (gen_low == "senecio") return(if (ep_low %in% names(sen_map)) paste("Packera", sen_map[[ep_low]]) else paste("Senecio", ep_low))
+      if (ep_low %in% c("tomentosa", "tomentosus")) return("Packera dubia")
+      if (ep_low == "millefolia") return("Packera millefolium")
+      if (ep_low %in% c("memmingeri", "xmemmingeri")) return("Packera xmemmingeri")
+      if (ep_low == "strepthanthifolius") return("Packera streptanthifolia")
+      return(paste("Packera", ep_low))
+    }
+    if (tolower(s) %in% c("tomentosa", "tomentosus")) return("Packera dubia")
+    s
   }, character(1L), USE.NAMES = FALSE)
+  u_out[match(ch_in, u_in)]
 }
+.norm_taxon_qc <- .normalize_public_packera_taxon
 
 .is_designated_outgroup_taxon <- function(norm_taxon) {
   if (is.null(norm_taxon) || length(norm_taxon) == 0L) return(logical(0))

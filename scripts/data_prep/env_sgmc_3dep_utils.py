@@ -24,6 +24,8 @@ import zipfile
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
+from scripts.core.io_utils import open_sqlite_readonly
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 logger = logging.getLogger("packera.env_layers")
 
@@ -271,7 +273,7 @@ def collect_voucher_dem_tiles(
         sql_path = db_path or (workspace_root / "data" / "plantmatics.sqlite" if (workspace_root / "data" / "plantmatics.sqlite").is_file() else workspace_root / "data" / "packera_pipeline.sqlite")
         if sql_path.is_file():
             try:
-                with contextlib.closing(sqlite3.connect(f"file:{sql_path}?mode=ro", uri=True, timeout=5.0)) as conn:
+                with contextlib.closing(open_sqlite_readonly(sql_path, timeout=5.0)) as conn:
                     for lat_v, lon_v in conn.execute("SELECT decimalLatitude, decimalLongitude FROM vouchers WHERE decimalLatitude IS NOT NULL AND decimalLongitude IS NOT NULL"):
                         _add_coord(lat_v, lon_v)
             except Exception as exc:

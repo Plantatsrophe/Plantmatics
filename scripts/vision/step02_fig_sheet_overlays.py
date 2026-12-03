@@ -29,7 +29,6 @@ from scripts.vision.step02_fig_style_assets import (
     _resolve_asset_path,
     _resolve_facade_hook,
     _standardize_packera_species_py,
-    format_icn_taxon_mathtext,
 )
 
 logger = logging.getLogger("SegmentAndExtract")
@@ -274,91 +273,7 @@ def _repel_medoid_annotations(
         )
 
 
-_ORIG_REPEL_MEDOID = _repel_medoid_annotations
-
-
-def _draw_solidity_vs_ar_zone_panel(
-    ax: Any,
-    zone_df: pd.DataFrame,
-    active_taxa: List[str],
-    style_map: Dict[str, Tuple[str, str]],
-    panel_title: str,
-    show_legend: bool = True,
-) -> None:
-    """Render hollow-marker Solidity vs. Aspect Ratio panel with reniform L/W < 1.0 dynamic scaling."""
-    sol_vals = pd.to_numeric(zone_df["solidity_clean"], errors="coerce")
-    ar_vals = pd.to_numeric(zone_df["ar_clean"], errors="coerce")
-    ok = sol_vals.notna() & ar_vals.notna() & np.isfinite(sol_vals) & np.isfinite(ar_vals)
-    sub = zone_df.loc[ok].copy()
-    if len(sub) == 0:
-        ax.text(0.5, 0.5, "No leaves in zone", ha="center", va="center", transform=ax.transAxes, fontsize=9, color="#6b7280")
-        ax.set_title(panel_title, fontsize=10, fontweight="bold", loc="left")
-        return
-
-    x_min = max(0.15, float(sub["solidity_clean"].min()) - 0.05)
-    x_max = min(1.02, float(sub["solidity_clean"].max()) + 0.03)
-    if x_max - x_min < 0.20:
-        x_min = max(0.15, x_max - 0.25)
-
-    min_ar = float(sub["ar_clean"].min())
-    max_ar = float(sub["ar_clean"].max())
-    # Preserve reniform/orbicular blades (L/W < 1.0) without clipping at 1.0
-    y_min = max(0.30, min(0.92, min_ar - 0.12)) if min_ar < 1.0 else max(0.75, min_ar - 0.18)
-    y_max = max(y_min + 0.8, min(10.0, max_ar + 0.35))
-
-    # Subtle morphological regime guides (Dissected vs. Entire/Undivided; Reniform L/W = 1.0)
-    if x_min < 0.75 < x_max:
-        ax.axvspan(x_min, 0.75, color="#f3f4f6", alpha=0.55, zorder=0)
-        ax.axvline(0.75, color="#9ca3af", linestyle="--", linewidth=0.8, zorder=1)
-        ax.text(
-            x_min + 0.01 * (x_max - x_min), y_max - 0.05 * (y_max - y_min),
-            "Lobed / Pinnatifid", fontsize=7.5, color="#4b5563", va="top",
-        )
-    if y_min < 1.0 < y_max:
-        ax.axhline(1.0, color="#9ca3af", linestyle=":", linewidth=0.8, zorder=1)
-
-    n_pts = len(sub)
-    alpha_pt = 0.82 if n_pts <= 150 else (0.68 if n_pts <= 600 else 0.52)
-    medoid_labels: List[Tuple[float, float, str, str]] = []
-
-    for tx in active_taxa:
-        tx_rows = sub[sub["species_clean"] == tx]
-        if len(tx_rows) == 0:
-            continue
-        col, mk = style_map[tx]
-        lbl_math = f"{format_icn_taxon_mathtext(tx, abbreviate_genus=(len(active_taxa) > 6))} (n={len(tx_rows)})"
-        ax.scatter(
-            tx_rows["solidity_clean"], tx_rows["ar_clean"], s=36, marker=mk,
-            facecolors="none", edgecolors=col, linewidths=1.0, alpha=alpha_pt, label=lbl_math, zorder=4,
-        )
-        med_x = float(tx_rows["solidity_clean"].median())
-        med_y = float(tx_rows["ar_clean"].median())
-        medoid_labels.append((med_x, med_y, format_icn_taxon_mathtext(tx, abbreviate_genus=True), col))
-
-    ax.set_xlim(x_min, x_max)
-    ax.set_ylim(y_min, y_max)
-    ax.set_xlabel("Lamina Solidity (Area / Convex Hull Area)", fontsize=9)
-    ax.set_ylabel("Anatomical Blade Aspect Ratio (L / W)", fontsize=9)
-    ax.set_title(panel_title, fontsize=10, fontweight="bold", loc="left")
-    ax.grid(True, linestyle=":", linewidth=0.5, alpha=0.55)
-
-    scatter_pts = sub[["solidity_clean", "ar_clean"]].to_numpy(dtype=float)
-    if len(active_taxa) > 10 or (not show_legend and 1 <= len(active_taxa) <= 10):
-        repel_fn = _resolve_facade_hook("_repel_medoid_annotations", _repel_medoid_annotations, _ORIG_REPEL_MEDOID)
-        if repel_fn is _repel_medoid_annotations:
-            repel_fn(ax, medoid_labels, (x_min, x_max), (y_min, y_max), scatter_xy=scatter_pts)
-        else:
-            repel_fn(ax, medoid_labels, (x_min, x_max), (y_min, y_max))
-    elif show_legend and len(active_taxa) >= 1:
-        ncol_leg = 2 if len(active_taxa) > 5 else 1
-        ax.legend(
-            loc="best", fontsize=7.3, frameon=True, facecolor="white",
-            framealpha=0.88, edgecolor="#d1d5db", ncol=ncol_leg,
-        )
-
-
 __all__ = [
     "export_lm3_sheet_diagnostic_overlays",
     "_repel_medoid_annotations",
-    "_draw_solidity_vs_ar_zone_panel",
 ]

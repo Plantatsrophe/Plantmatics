@@ -7,7 +7,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
 
 suppressPackageStartupMessages({
-  for (.pkg_s7 in c("dplyr", "readr", "tibble", "ggplot2", "gridExtra", "optparse")) {
+  for (.pkg_s7 in c("dplyr", "readr", "tibble", "ggplot2", "optparse")) {
     if (requireNamespace(.pkg_s7, quietly = TRUE)) library(.pkg_s7, character.only = TRUE)
   }
 })
@@ -393,7 +393,7 @@ apply_taxonomic_decision_matrix <- function(df, intraspecific_mode = FALSE, gmm_
 main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   set.seed(42); opts <- parse_args_robust(cli_args)
   message("=== Starting Step 07 Triage Dashboard & Taxonomic Synthesis ===")
-  skip_figs <- identical(trimws(env_plantmatics_or_packera("PLANTMATICS_SKIP_FIGURES", "PACKERA_SKIP_FIGURES")), "1")
+  skip_figs <- if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else identical(trimws(env_plantmatics_or_packera("PLANTMATICS_SKIP_FIGURES", "PACKERA_SKIP_FIGURES")), "1")
   opts_q <- opts; defer_cplot <- !skip_figs && !is.null(opts$output_complex_plot) && nzchar(opts$output_complex_plot)
   if (defer_cplot) opts_q$output_complex_plot <- ""
   triage_df <- build_triage_queue(opts_q)

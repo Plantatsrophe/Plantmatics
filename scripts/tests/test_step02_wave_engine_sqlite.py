@@ -36,6 +36,7 @@ class TestStep02WaveEngineAndSqlite(unittest.TestCase):
 
     def setUp(self) -> None:
         self.temp_dir = Path(tempfile.mkdtemp(prefix="test_batch_lm3_"))
+        self.addCleanup(shutil.rmtree, self.temp_dir, ignore_errors=True)
         self.vouchers_csv = self.temp_dir / "vouchers.csv"
         self.output_dir = self.temp_dir / "data"
         self.img_path = self.temp_dir / "NCU123.png"

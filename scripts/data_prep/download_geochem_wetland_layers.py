@@ -11,13 +11,11 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path: sys.path.insert(0, str(PROJECT_ROOT))
-from scripts.core.io_utils import atomic_write_csv_rows, default_http_get, to_text
+from scripts.core.config_resolvers import resolve_target_genus
+from scripts.core.io_utils import atomic_write_csv_rows, default_http_get, get_env_dual, to_text
 from scripts.data_prep.geochem_ds801_utils import (
-    PreparedDS801Sites,
-    _haversine_km,
     compute_idw_soil_geochem,
     compute_idw_soil_geochem_batch,
-    prepare_ds801_site_index,
 )
 
 _UA = "Plantmatics/1.0 (https://github.com/plantmatics; mailto:plantmatics@users.noreply.github.com)"
@@ -34,15 +32,7 @@ _NWPL_COLS = ("species_standardized", "nwpl_indicator_code", "nwpl_wetland_score
 _ENV_GEOCHEM_DDL = (("soil_ca_mg_molar_ratio", "REAL"), ("soil_ultramafic_ni_cr_index", "REAL"), ("soil_carbonate_c_pct", "REAL"), ("is_nwi_wetland", "INTEGER"), ("nwi_wetland_system", "TEXT"), ("nwi_wetland_dist_m", "REAL"))
 
 
-def _resolve_target_genus() -> str:
-    try:
-        from scripts.core import config as _cfg
-        fn = getattr(_cfg, "resolve_target_genus", None)
-        if callable(fn) and (val := str(fn()).strip()):
-            return val
-    except Exception:
-        pass
-    return (os.environ.get("PLANTMATICS_TARGET_GENUS") or os.environ.get("PACKERA_TARGET_GENUS") or "Packera").strip() or "Packera"
+_resolve_target_genus = resolve_target_genus
 
 
 def _default_db_path() -> Path:
@@ -50,7 +40,7 @@ def _default_db_path() -> Path:
         from scripts.core.db import resolve_db_path
         return Path(resolve_db_path())
     except Exception:
-        env = os.environ.get("PLANTMATICS_DB_PATH") or os.environ.get("PACKERA_DB_PATH")
+        env = get_env_dual("DB_PATH")
         return Path(env) if env else (PROJECT_ROOT / "data" / "plantmatics.sqlite")
 
 

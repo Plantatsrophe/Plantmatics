@@ -401,6 +401,25 @@ _DYNAMIC_TABLE_MIGRATION_SPECS: Dict[str, Tuple[Tuple[str, str], ...]] = {
         ("public_phytop_ils_index", "REAL"),
         ("public_phytop_ih_index", "REAL"),
     ),
+    "cytological_records": (
+        ("source_db", "TEXT"), ("source_record_id", "TEXT"), ("original_taxon_name", "TEXT"),
+        ("basionym_name", "TEXT"), ("species_standardized", "TEXT"), ("catalogNumber", "TEXT"),
+        ("exsiccatae_key", "TEXT"), ("cytology_linkage_tier", "TEXT"), ("raw_count_str", "TEXT"),
+        ("gametophytic_n", "INTEGER"), ("sporophytic_2n", "INTEGER"), ("base_x", "INTEGER"),
+        ("ploidy_level", "INTEGER"), ("cytotype_label", "TEXT"), ("b_chromosomes", "INTEGER DEFAULT 0"),
+        ("is_aneuploid_or_odd_ploid", "INTEGER DEFAULT 0"), ("is_approximate", "INTEGER DEFAULT 0"),
+        ("c_value_1c_pg", "REAL"), ("c_value_2c_pg", "REAL"), ("breeding_system", "TEXT"),
+        ("genbank_accession", "TEXT"), ("collector_surname", "TEXT"), ("record_number_clean", "TEXT"),
+        ("institution_code", "TEXT"), ("voucher_citation", "TEXT"), ("locality_text", "TEXT"),
+        ("reference_citation", "TEXT"),
+    ),
+    "taxon_cytology_summary": (
+        ("n_cytology_records", "INTEGER DEFAULT 0"), ("n_direct_cytovouchers", "INTEGER DEFAULT 0"),
+        ("modal_sporophytic_2n", "INTEGER"), ("modal_base_x", "INTEGER"), ("modal_ploidy_level", "INTEGER"),
+        ("reported_cytotypes", "TEXT"), ("is_multi_cytotype_taxon", "INTEGER DEFAULT 0"),
+        ("has_dysploid_series", "INTEGER DEFAULT 0"), ("has_odd_polyploid_or_apomixis", "INTEGER DEFAULT 0"),
+        ("mean_2c_pg", "REAL"), ("breeding_system_summary", "TEXT"),
+    ),
     "environmental_cache": tuple(
         (
             col,

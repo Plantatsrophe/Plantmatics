@@ -18,15 +18,13 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 .load_env <- environment()
 .pub_self_dir <- .resolve_self_dir("scripts/morphometrics", "pub_taxon_label_utils.R")
-source(file.path(.pub_self_dir, "pub_taxon_label_utils.R"), local = .load_env)
-
-if (!exists("fast_euclidean_permanova_trace", mode = "function")) {
-  for (.dl_p in unique(c("scripts/morphometrics/dissected_leaf_utils.R", file.path(.pub_self_dir, "dissected_leaf_utils.R")))) {
-    if (!is.na(.dl_p) && nzchar(.dl_p) && file.exists(.dl_p)) { source(.dl_p, local = .load_env); break }
-  }
-}
-if (!exists("packera_mclapply", mode = "function")) {
-  for (.db_p in unique(c("scripts/core/db_utils.R", file.path(.pub_self_dir, "..", "core", "db_utils.R")))) if (file.exists(.db_p)) { source(.db_p, local = .load_env); break }
+if (!exists(".__PLANTMATICS_PUB_FIGURES_LOADED__", envir = .load_env, inherits = FALSE)) {
+  .cmn_r <- normalizePath(file.path(.pub_self_dir, "..", "core", "db_r_common_utils.R"), mustWork = FALSE)
+  if (!exists("packera_source_once", mode = "function") && file.exists(.cmn_r)) source(.cmn_r, local = .load_env)
+  packera_source_once("scripts/morphometrics/pub_taxon_label_utils.R", "format_predictor_labels", self_dirs = .pub_self_dir, local_env = .load_env)
+  packera_source_once("scripts/morphometrics/dissected_leaf_utils.R", "fast_euclidean_permanova_trace", self_dirs = .pub_self_dir, local_env = .load_env)
+  packera_source_once("scripts/core/db_utils.R", "packera_mclapply", self_dirs = .pub_self_dir, local_env = .load_env)
+  assign(".__PLANTMATICS_PUB_FIGURES_LOADED__", TRUE, envir = .load_env)
 }
 
 compute_spatial_balance_weights <- function(df, bandwidth_km = 25.0, regional_bandwidth_km = 75.0, active_mask = NULL, recompute = FALSE) {
@@ -49,23 +47,15 @@ compute_spatial_balance_weights <- function(df, bandwidth_km = 25.0, regional_ba
   lons <- suppressWarnings(as.numeric(df$decimalLongitude))
   ok_geo <- is.finite(lats) & is.finite(lons) & (abs(lats) <= 90.0) & (abs(lons) <= 180.0)
   if ("is_centroid_or_inst_coord" %in% names(df)) {
-    c_raw <- df$is_centroid_or_inst_coord
-    is_cent <- if (is.logical(c_raw)) !is.na(c_raw) & c_raw else tolower(trimws(as.character(c_raw))) %in% c("true", "1", "t", "yes")
-    ok_geo <- ok_geo & !is_cent
+    ok_geo <- ok_geo & !coerce_bool_vec_r(df$is_centroid_or_inst_coord, n = n_rows)
   }
   if ("authority_weight" %in% names(df)) {
     aw_num <- suppressWarnings(as.numeric(df$authority_weight))
     if (any(is.finite(aw_num) & aw_num > 0.0)) ok_geo <- ok_geo & is.finite(aw_num) & (aw_num > 0.0)
   } else if (is.null(active_mask) && ("determiner_tier" %in% names(df))) {
     dt_chr <- trimws(as.character(df$determiner_tier))
-    is_tp <- if ("is_type_specimen" %in% names(df)) {
-      tr <- df$is_type_specimen
-      if (is.logical(tr)) !is.na(tr) & tr else tolower(trimws(as.character(tr))) %in% c("true", "1", "t", "yes")
-    } else rep(FALSE, n_rows)
-    is_pr <- if ("is_promoted_bronze" %in% names(df)) {
-      pr <- df$is_promoted_bronze
-      if (is.logical(pr)) !is.na(pr) & pr else tolower(trimws(as.character(pr))) %in% c("true", "1", "t", "yes")
-    } else rep(FALSE, n_rows)
+    is_tp <- if ("is_type_specimen" %in% names(df)) coerce_bool_vec_r(df$is_type_specimen, n = n_rows) else rep(FALSE, n_rows)
+    is_pr <- if ("is_promoted_bronze" %in% names(df)) coerce_bool_vec_r(df$is_promoted_bronze, n = n_rows) else rep(FALSE, n_rows)
     if (any((dt_chr != "Tier_3_Bronze") | is_tp | is_pr, na.rm = TRUE)) {
       ok_geo <- ok_geo & ((dt_chr != "Tier_3_Bronze") | is_tp | is_pr)
     }
@@ -83,18 +73,16 @@ compute_spatial_balance_weights <- function(df, bandwidth_km = 25.0, regional_ba
       coord_key <- paste(rlat, rlon, sep = "_"); u_keys <- unique(coord_key)
       inv_idx <- match(coord_key, u_keys); first_idx <- match(u_keys, coord_key)
       counts_u <- as.numeric(tabulate(inv_idx, nbins = length(u_keys)))
-      u_rlat <- rlat[first_idx]; u_rlon <- rlon[first_idx]; cos_u <- cos(u_rlat); n_u <- length(u_keys)
+      u_lat <- lats[geo_rows][first_idx]; u_lon <- lons[geo_rows][first_idx]; n_u <- length(u_keys)
       if (n_u <= 2000L) {
-        a_mat <- sin(outer(u_rlat, u_rlat, "-") / 2.0)^2 + (cos_u %o% cos_u) * (sin(outer(u_rlon, u_rlon, "-") / 2.0)^2)
-        dist_km <- matrix(2.0 * 6371.0088 * asin(pmin(sqrt(pmax(a_mat, 0.0)), 1.0)), nrow = n_u, ncol = n_u)
+        dist_km <- packera_haversine_km(u_lat, u_lon, pairwise = TRUE, earth_radius_km = 6371.0088)
         kern_u <- matrix(exp(-(dist_km^2) / (2.0 * (bandwidth_km^2))) + 0.35 * exp(-(dist_km^2) / (2.0 * (regional_bandwidth_km^2))), nrow = n_u, ncol = n_u)
         diag(kern_u) <- 1.35; d_u <- as.numeric(kern_u %*% counts_u)
       } else {
         d_u <- numeric(n_u)
         for (b0 in seq.int(1L, n_u, by = 1000L)) {
           bi <- b0:min(n_u, b0 + 999L)
-          a_b <- sin(outer(u_rlat[bi], u_rlat, "-") / 2.0)^2 + (cos_u[bi] %o% cos_u) * (sin(outer(u_rlon[bi], u_rlon, "-") / 2.0)^2)
-          dk_b <- matrix(2.0 * 6371.0088 * asin(pmin(sqrt(pmax(a_b, 0.0)), 1.0)), nrow = length(bi), ncol = n_u)
+          dk_b <- packera_haversine_km(u_lat[bi], u_lon[bi], u_lat, u_lon, pairwise = TRUE, earth_radius_km = 6371.0088)
           kb <- exp(-(dk_b^2) / (2.0 * (bandwidth_km^2))) + 0.35 * exp(-(dk_b^2) / (2.0 * (regional_bandwidth_km^2)))
           kb[cbind(seq_along(bi), bi)] <- 1.35; d_u[bi] <- as.numeric(kb %*% counts_u)
         }
@@ -217,68 +205,6 @@ reconstruct_efa_outline <- function(harm_vec, nb_pts = 120L) {
   cbind(x = -sign_tip * y_centered, y = sign_tip * x_centered)
 }
 
-format_cda_loading_labels <- function(raw_vars) {
-  dict <- c(
-    "PC1"                              = "PC1 [Basal Elongation]",
-    "PC2"                              = "PC2 [Basal Base Shape]",
-    "PC3"                              = "PC3 [Basal Dissection]",
-    "PC4"                              = "PC4 [Basal Apex Taper]",
-    "PC5"                              = "PC5 [Basal Lobe Depth]",
-    "AR_inv"                           = "AR_inv [Involucre Ratio]",
-    "AR_inv_std"                       = "AR_inv [Involucre Ratio]",
-    "log_centsize"                     = "CS [Basal Leaf Size]",
-    "log_centsize_std"                 = "CS [Basal Leaf Size]",
-    "aspect_ratio"                     = "AR [Basal Blade L/W]",
-    "aspect_ratio_std"                 = "AR [Basal Blade L/W]",
-
-    "petiole_to_blade_ratio"           = "Petiole/Blade [Basal]",
-    "petiole_to_blade_ratio_std"       = "Petiole/Blade [Basal]",
-    "solidity"                         = "Solidity [Basal Dissection]",
-    "solidity_std"                     = "Solidity [Basal Dissection]",
-    "q25_solidity"                     = "Q25 Solidity [Basal Lobing]",
-    "q25_solidity_std"                 = "Q25 Solidity [Basal Lobing]",
-    "dissection_index"                 = "DI [Basal Margin Complexity]",
-    "dissection_index_std"             = "DI [Basal Margin Complexity]",
-    "within_rosette_efa_dispersion"    = "Rosette Disp. [Basal EFA]",
-    "within_rosette_efa_dispersion_std"= "Rosette Disp. [Basal EFA]",
-    "basal_vs_cauline_length_ratio"    = "Basal/Cauline Length",
-    "basal_vs_cauline_length_ratio_std"= "Basal/Cauline Length",
-    "basal_vs_cauline_solidity_delta"  = "Basal-Cauline Solidity",
-    "basal_vs_cauline_solidity_delta_std" = "Basal-Cauline Solidity",
-    "heteroblasty_efa_distance"        = "Heteroblasty EFA Dist.",
-    "heteroblasty_efa_distance_std"    = "Heteroblasty EFA Dist.",
-    "cauline_solidity_med"             = "Cauline Solidity [Stem]",
-    "cauline_solidity_med_std"         = "Cauline Solidity [Stem]",
-    "cauline_dissection_index_med"     = "Cauline DI [Stem]",
-    "cauline_dissection_index_med_std" = "Cauline DI [Stem]",
-    "Cauline_PC1"                      = "Cauline PC1 [Stem]",
-    "Cauline_PC1_std"                  = "Cauline PC1 [Stem]",
-    "Cauline_PC2"                      = "Cauline PC2 [Stem]",
-    "Cauline_PC2_std"                  = "Cauline PC2 [Stem]",
-    "Cauline_PC3"                      = "Cauline PC3 [Stem]",
-    "Cauline_PC3_std"                  = "Cauline PC3 [Stem]",
-    "ECT_PC1"                          = "ECT PC1 [Basal Topology]",
-    "ECT_PC1_std"                      = "ECT PC1 [Basal Topology]",
-    "ECT_PC2"                          = "ECT PC2 [Basal Topology]",
-    "ECT_PC2_std"                      = "ECT PC2 [Basal Topology]",
-    "ECT_PC3"                          = "ECT PC3 [Basal Topology]",
-    "ECT_PC3_std"                      = "ECT PC3 [Basal Topology]",
-    "ect_lobe_complexity"              = "ECT Lobe Complexity [Basal]",
-    "ect_lobe_complexity_std"          = "ECT Lobe Complexity [Basal]",
-    "Cauline_ECT_PC1"                  = "Cauline ECT PC1 [Stem]",
-    "Cauline_ECT_PC1_std"              = "Cauline ECT PC1 [Stem]",
-    "Cauline_ECT_PC2"                  = "Cauline ECT PC2 [Stem]",
-    "Cauline_ECT_PC2_std"              = "Cauline ECT PC2 [Stem]",
-    "cauline_ect_lobe_complexity"      = "Cauline ECT Lobing [Stem]",
-    "cauline_ect_lobe_complexity_std"  = "Cauline ECT Lobing [Stem]",
-    "heteroblasty_ect_distance"        = "Heteroblasty ECT Dist.",
-    "heteroblasty_ect_distance_std"    = "Heteroblasty ECT Dist."
-  )
-  vapply(as.character(raw_vars), function(v) {
-    if (v %in% names(dict)) unname(dict[v]) else v
-  }, character(1), USE.NAMES = FALSE)
-}
-
 compute_ari_pure <- function(labels_true, labels_pred) {
   tab <- table(as.character(labels_true), as.character(labels_pred))
   n <- sum(tab)
@@ -303,9 +229,12 @@ compute_ari_pure <- function(labels_true, labels_pred) {
 }
 
 .fig_mod_dir <- .resolve_scripts_figures_dir()
-for (.fmod in c("theme_packera_pub.R", "step03_figures.R", "step04_figures.R", "step05_figures.R", "step06_figures.R", "step07_figures.R")) {
-  .fp <- file.path(.fig_mod_dir, .fmod)
-  if (file.exists(.fp)) source(.fp, local = .load_env)
+if (!exists(".__PLANTMATICS_PUB_FIGS_FACADE_LOADED__", envir = .load_env, inherits = FALSE)) {
+  packera_source_once("scripts/figures/theme_packera_pub.R", "save_packera_png_300", self_dirs = .fig_mod_dir, local_env = .load_env)
+  packera_source_once("scripts/figures/step04_figures.R", "render_step04_gmm_cda_png", self_dirs = .fig_mod_dir, local_env = .load_env)
+  packera_source_once("scripts/morphometrics/pub_ecoregion_manova_utils.R", "render_fig04c_supervised_ecoregion_cda", self_dirs = .pub_self_dir, local_env = .load_env)
+  packera_source_once("scripts/morphometrics/pub_synthesis_plates.R", "render_step07_synthesis_plate_png", self_dirs = .pub_self_dir, local_env = .load_env)
+  assign(".__PLANTMATICS_PUB_FIGS_FACADE_LOADED__", TRUE, envir = .load_env)
 }
 
 generate_step03_pub_figures <- function(
@@ -317,8 +246,8 @@ generate_step03_pub_figures <- function(
   output_csv_path = NULL,
   sym_pca_fit = NULL
 ) {
-  if (identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = ""), "1") ||
-      identical(Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""), "1")) return(invisible(""))
+  if (is_packera_skip_figures()) return(invisible(""))
+  packera_source_once("scripts/figures/step03_figures.R", "render_step03_figures_suite", self_dirs = .fig_mod_dir, local_env = .GlobalEnv)
   fdir <- resolve_active_figures_dir(figures_dir, output_csv_path)
   render_step03_figures_suite(
     efa_df = efa_df,
@@ -334,8 +263,7 @@ generate_step03_pub_figures <- function(
 render_allometry_diagnostic_png <- function(sub_df, r2_size, p_size, r2_int, output_png, p_int = 1.0,
                                             r2_within = NA_real_, p_within = NA_real_,
                                             scale_tier = "verified_ruler", corrected = FALSE) {
-  if (identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = ""), "1") ||
-      identical(Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""), "1")) return(invisible(""))
+  if (is_packera_skip_figures()) return(invisible(""))
   out_png <- if (!is.null(output_png) && nzchar(output_png)) normalize_png_path(output_png) else "outputs/figures/fig04a_foliar_allometry_audit.png"
   render_step04_allometry_png(
     sub_df = sub_df,
@@ -351,20 +279,6 @@ render_allometry_diagnostic_png <- function(sub_df, r2_size, p_size, r2_int, out
   )
 }
 
-render_cda_biplot_4panel_png <- function(audit_df, cda_res, gmm_res, output_png, feature_cols = NULL, manova_res = NULL) {
-  if (identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = ""), "1") ||
-      identical(Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""), "1")) return(invisible(""))
-  out_png <- if (!is.null(output_png) && nzchar(output_png)) normalize_png_path(output_png) else "outputs/figures/fig04b_gmm_cda_morphometrics.png"
-  render_step04_gmm_cda_png(
-    audit_df = audit_df,
-    cda_res = cda_res,
-    gmm_res = gmm_res,
-    output_path = out_png,
-    feature_cols = feature_cols,
-    manova_res = manova_res
-  )
-}
-
 generate_step04_pub_figures <- function(
   audit_df,
   cda_res,
@@ -376,8 +290,7 @@ generate_step04_pub_figures <- function(
   batch_csv = NULL,
   ecoregion_plot_path = NULL
 ) {
-  if (identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = ""), "1") ||
-      identical(Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""), "1")) return(invisible(TRUE))
+  if (is_packera_skip_figures()) return(invisible(TRUE))
   fdir <- resolve_active_figures_dir(figures_dir, reference_path)
   canon_04b <- file.path(fdir, "fig04b_gmm_cda_morphometrics.png")
   ref_png <- if (!is.null(reference_path) && length(reference_path) == 1L && !is.na(reference_path) && nzchar(reference_path)) normalize_png_path(reference_path) else ""
@@ -408,6 +321,3 @@ generate_step04_pub_figures <- function(
   }
   invisible(TRUE)
 }
-
-source(file.path(.pub_self_dir, "pub_ecoregion_manova_utils.R"), local = .load_env)
-source(file.path(.pub_self_dir, "pub_synthesis_plates.R"), local = .load_env)

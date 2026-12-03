@@ -127,11 +127,13 @@ class PipelineConfig:
         legacy_taxa = (raw_cfg.get("taxonomy") or {}).get("target_taxa", [])
         target_genus_val = (
             os.environ.get("PLANTMATICS_TARGET_GENUS", "").strip()
+            or os.environ.get("PACKERA_TARGET_GENUS", "").strip()
             or str(taxa_dict.get("target_genus", "") or "").strip()
             or "Packera"
         )
         target_family_val = (
             os.environ.get("PLANTMATICS_TARGET_FAMILY", "").strip()
+            or os.environ.get("PACKERA_TARGET_FAMILY", "").strip()
             or str(taxa_dict.get("target_family", "") or "").strip()
             or "Asteraceae"
         )

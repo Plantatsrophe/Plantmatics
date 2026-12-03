@@ -18,15 +18,11 @@ if (grDevices::dev.cur() == 1L) {
 .json_escape_kv <- function(k, v) sprintf('"%s": %.4f', gsub('["\\\\]', "", as.character(k)), as.numeric(v))
 
 .compute_kappa_r <- function(y_true, y_pred) {
-  keep <- !is.na(y_true) & nzchar(y_true) & !is.na(y_pred) & nzchar(y_pred)
-  yt <- as.character(y_true[keep]); yp <- as.character(y_pred[keep])
+  if (exists("compute_cohens_kappa_core", mode = "function")) return(compute_cohens_kappa_core(y_true, y_pred, min_n = 3L, drop_unknown = FALSE, clamp = c(-1.0, 1.0), default_val = NA_real_))
+  keep <- !is.na(y_true) & nzchar(y_true) & !is.na(y_pred) & nzchar(y_pred); yt <- as.character(y_true[keep]); yp <- as.character(y_pred[keep])
   if (length(yt) < 3L) return(NA_real_)
-  lv <- sort(unique(c(yt, yp)))
-  cm <- table(factor(yt, levels = lv), factor(yp, levels = lv)); tot <- sum(cm)
-  if (tot == 0) return(NA_real_)
-  po <- sum(diag(cm)) / tot; pe <- sum(rowSums(cm) * colSums(cm)) / (tot^2)
-  if ((1.0 - pe) <= 1e-9) return(ifelse(po >= 0.999, 1.0, 0.0))
-  max(-1.0, min(1.0, (po - pe) / (1.0 - pe)))
+  lv <- sort(unique(c(yt, yp))); cm <- table(factor(yt, levels = lv), factor(yp, levels = lv)); tot <- sum(cm); if (tot == 0) return(NA_real_)
+  po <- sum(diag(cm)) / tot; pe <- sum(rowSums(cm) * colSums(cm)) / (tot^2); if ((1.0 - pe) <= 1e-9) ifelse(po >= 0.999, 1.0, 0.0) else max(-1.0, min(1.0, (po - pe) / (1.0 - pe)))
 }
 
 .load_locus_weights_tsv <- function(parsed_dir, locus_names) {
@@ -56,7 +52,7 @@ if (grDevices::dev.cur() == 1L) {
   is_open <- rep(FALSE, n)
   if ("is_open_or_hybrid_concept" %in% names(df)) {
     v <- df$is_open_or_hybrid_concept
-    is_open <- if (is.logical(v)) !is.na(v) & v else tolower(trimws(as.character(v))) %in% c("1", "true", "t", "yes")
+    is_open <- if (exists("coerce_bool_vec_r", mode = "function")) coerce_bool_vec_r(v, n = n) else if (is.logical(v)) !is.na(v) & v else tolower(trimws(as.character(v))) %in% c("1", "true", "t", "yes")
   }
   is_het_type <- rep(FALSE, n)
   if ("concept_synonymy_status" %in% names(df)) {
@@ -66,7 +62,7 @@ if (grDevices::dev.cur() == 1L) {
       !is.na(ts) & nzchar(ts) & !(ts %in% c("none", "na", "null", "false", "0", "not_a_type"))
     } else if ("is_type_specimen" %in% names(df)) {
       vt <- df$is_type_specimen
-      if (is.logical(vt)) !is.na(vt) & vt else tolower(trimws(as.character(vt))) %in% c("1", "true", "t", "yes")
+      if (exists("coerce_bool_vec_r", mode = "function")) coerce_bool_vec_r(vt, n = n) else if (is.logical(vt)) !is.na(vt) & vt else tolower(trimws(as.character(vt))) %in% c("1", "true", "t", "yes")
     } else rep(FALSE, n)
     is_het_type <- !is.na(cs) & cs == "heterotypic_synonym" & has_ts
   }
@@ -289,9 +285,8 @@ if (grDevices::dev.cur() == 1L) {
     .filter_step06_valid_geo_idx(pass_df, lat_v, lon_v, db_path = db_path)
   } else which(is.finite(lat_v) & is.finite(lon_v) & !(abs(lat_v) < 1e-4 & abs(lon_v) < 1e-4))
   if (length(geo_idx) >= 4L) {
-    lat_r <- lat_v[geo_idx] * pi / 180.0; lon_r <- lon_v[geo_idx] * pi / 180.0; ng <- length(geo_idx)
-    a_g <- sin(outer(lat_r, lat_r, "-") / 2)^2 + (cos(lat_r) %o% cos(lat_r)) * (sin(outer(lon_r, lon_r, "-") / 2)^2)
-    d_geo <- matrix(2.0 * 6371.0 * asin(pmin(sqrt(pmax(a_g, 0.0)), 1.0)), nrow = ng, ncol = ng); diag(d_geo) <- 0.0
+    ng <- length(geo_idx)
+    d_geo <- packera_haversine_km(lat_v[geo_idx], lon_v[geo_idx], pairwise = TRUE, earth_radius_km = 6371.0); diag(d_geo) <- 0.0
     d_g_sub <- d_geno_mat[geo_idx, geo_idx, drop = FALSE]
     has_var <- is.finite(stats::sd(d_g_sub[upper.tri(d_g_sub)], na.rm = TRUE)) && stats::sd(d_g_sub[upper.tri(d_g_sub)], na.rm = TRUE) > 0 &&
       is.finite(stats::sd(d_geo[upper.tri(d_geo)], na.rm = TRUE)) && stats::sd(d_geo[upper.tri(d_geo)], na.rm = TRUE) > 0
@@ -306,7 +301,7 @@ if (grDevices::dev.cur() == 1L) {
   }
   morph_linked_rows <- NULL; eff_cats <- as.character(pass_df$catalogNumber)
   if (!is.null(db_path) && nzchar(db_path) && file.exists(db_path)) {
-    conn <- tryCatch(DBI::dbConnect(RSQLite::SQLite(), dbname = db_path, flags = RSQLite::SQLITE_RO), error = function(e) NULL)
+    conn <- if (exists("connect_packera_db", mode = "function")) tryCatch(connect_packera_db(db_path = db_path, read_only = TRUE, demo = FALSE), error = function(e) NULL) else NULL
     if (!is.null(conn)) {
       on.exit(tryCatch(DBI::dbDisconnect(conn), error = function(e) NULL), add = TRUE)
       if (db_table_exists_safe(conn, "otu_morphometrics")) {
@@ -324,7 +319,7 @@ if (grDevices::dev.cur() == 1L) {
               sp_g <- if ("species_standardized" %in% names(pass_df)) as.character(pass_df$species_standardized[gi]) else NA_character_
               cv <- if (!is.na(sp_g) && nzchar(sp_g)) v_sub[v_sub$species_standardized == sp_g, , drop = FALSE] else v_sub
               if (nrow(cv) == 0L) next
-              dk <- 2.0 * 6371.0 * asin(pmin(1.0, sqrt(pmax(0.0, sin(((cv$decimalLatitude - lat_v[gi]) * pi / 180.0) / 2)^2 + cos(lat_v[gi] * pi / 180.0) * cos(cv$decimalLatitude * pi / 180.0) * sin(((cv$decimalLongitude - lon_v[gi]) * pi / 180.0) / 2)^2))))
+              dk <- packera_haversine_km(lat_v[gi], lon_v[gi], cv$decimalLatitude, cv$decimalLongitude, earth_radius_km = 6371.0)
               hv <- which(is.finite(dk) & dk <= 2.0)
               if (length(hv) >= 1L) { pk <- sprintf("__G3_PROXY_%d", gi); eff_cats[gi] <- pk; prx_rows[[length(prx_rows) + 1L]] <- data.frame(catalogNumber = pk, PC1 = mean(cv$PC1[hv], na.rm = TRUE), PC2 = mean(cv$PC2[hv], na.rm = TRUE), PC3 = mean(cv$PC3[hv], na.rm = TRUE), stringsAsFactors = FALSE) }
             }

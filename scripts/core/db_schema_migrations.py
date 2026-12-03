@@ -10,7 +10,6 @@ from typing import Set
 from scripts.core.db_schema_ddl_tier_b import SCHEMA_DDL
 from scripts.core.db_schema_master_view_b import MASTER_VIEW_DDL
 from scripts.core.db_schema_migration_specs import (
-    PACKERA_SCHEMA_USER_VERSION,
     PLANTMATICS_SCHEMA_USER_VERSION,
     _DYNAMIC_TABLE_MIGRATION_SPECS,
     _MASTER_VIEW_REQUIRED_TABLES,
@@ -255,6 +254,7 @@ def init_db_schema(conn: sqlite3.Connection) -> None:
                 or "concept_synonymy_status" not in v_cols
                 or "identification_year" not in v_cols
                 or "is_open_or_hybrid_concept" not in v_cols
+                or "is_sensitive_locality" not in v_cols
             ):
                 _migrate_vouchers_schema_columns(conn)
             el_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(extracted_leaves);").fetchall()}
@@ -265,7 +265,7 @@ def init_db_schema(conn: sqlite3.Connection) -> None:
             gs_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(genomic_samples);").fetchall()}
             ct_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(curation_triage);").fetchall()}
             mv_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(v_integrative_triage_master);").fetchall()}
-            req_mv_cols = {"is_passive", "scale_source", "ontogeny_s_min", "ontogeny_s_span", "ontogeny_blup_r2", "ontogeny_efa_slope_pc1", "ontogeny_ect_slope_pc1", "ontogeny_solidity_slope", "ontogeny_ar_slope", "ontogeny_mid_curvature", "AR_inv_std", "log1p_capitulum_count", "corymb_head_count_est", "radiate_head_fraction", "blade_cie_l_norm", "blade_cie_l_sheet_delta", "blade_cie_a_delta", "blade_cie_b_delta", "basal_cordate_index", "blade_cie_l_q85_sheet_delta", "abaxial_leaf_fraction", "nearest_type_basionym", "reproductive_trait_status", "ecoregion_can1", "ecoregion_can2", "hybrid_zone_cohesion_pass", "hybrid_parent_1", "hybrid_parent_2", "cda_oof_posterior_prob", "self_morph_mahal_d2", "open_set_df", "cryptic_non_clinal_pass", "resurrection_basionym", "w_geno_kappa", "geno_predicted_taxon", "geno_linkage_tier", "is_geno_admixed", "coalescent_gdi", "hybrid_generation_class", "cytonuclear_discordant", "public_plastome_match", "public_its_match", "waxy_lineage_match", "public_backbone_clade", "public_phytop_ils_index", "public_phytop_ih_index", "genomic_propagation_tier", "cluster_propagated_gdi", "cytology_linkage_tier", "voucher_sporophytic_2n", "voucher_ploidy_level", "taxon_reported_cytotypes", "is_multi_cytotype_taxon", "cytotype_reproductive_barrier_pass", "soil_ca_mg_molar_ratio", "soil_ultramafic_ni_cr_index", "soil_carbonate_c_pct", "is_nwi_wetland", "nwi_wetland_system", "nwi_wetland_dist_m", "hydro_edaphic_niche_regime", "wetland_fidelity_concordance", "basionym_synonymy_type", "w_morph_simplex", "w_edaphic_simplex", "w_pheno_simplex", "w_geno_simplex", "geno_deme_weight_scale", "portal_metadata_lag_flag", "portal_lag_trigger_gate", "is_marginal_range_extension", "backbone_basionym_name", "protologue_url", "natureserve_global_rank", "nwpl_indicator_code", "nwpl_wetland_score", "is_centroid_or_inst_coord", "coord_quarantine_reason", "typified_basionym", "verbatim_taxon_concept", "concept_synonymy_status", "identification_year", "is_open_or_hybrid_concept", "env_mahal_d2", "env_mcd_outlier_flag", "ssurgo_lithic_series_pct", "ecotype_regime", "lithic_outcrop_index", "summer_moisture_deficit_idx", "maritime_continentality_idx", "hopkins_adjusted_doy", "hopkins_adjusted_doy_resid", "anthesis_dominance_weight", "allochronic_bimodality_delta_bic", "nearest_type_niche_basionym", "nearest_type_basionym_edaphic_z", "cauline_cie_l_q85_sheet_delta", "basal_to_cauline_wool_delta"}
+            req_mv_cols = {"is_passive", "scale_source", "ontogeny_s_min", "ontogeny_s_span", "ontogeny_blup_r2", "ontogeny_efa_slope_pc1", "ontogeny_ect_slope_pc1", "ontogeny_solidity_slope", "ontogeny_ar_slope", "ontogeny_mid_curvature", "AR_inv_std", "log1p_capitulum_count", "corymb_head_count_est", "radiate_head_fraction", "blade_cie_l_norm", "blade_cie_l_sheet_delta", "blade_cie_a_delta", "blade_cie_b_delta", "basal_cordate_index", "blade_cie_l_q85_sheet_delta", "abaxial_leaf_fraction", "nearest_type_basionym", "reproductive_trait_status", "ecoregion_can1", "ecoregion_can2", "hybrid_zone_cohesion_pass", "hybrid_parent_1", "hybrid_parent_2", "cda_oof_posterior_prob", "self_morph_mahal_d2", "open_set_df", "cryptic_non_clinal_pass", "resurrection_basionym", "w_geno_kappa", "geno_predicted_taxon", "geno_linkage_tier", "is_geno_admixed", "coalescent_gdi", "hybrid_generation_class", "cytonuclear_discordant", "public_plastome_match", "public_its_match", "waxy_lineage_match", "public_backbone_clade", "public_phytop_ils_index", "public_phytop_ih_index", "genomic_propagation_tier", "cluster_propagated_gdi", "cytology_linkage_tier", "voucher_sporophytic_2n", "voucher_ploidy_level", "taxon_reported_cytotypes", "is_multi_cytotype_taxon", "cytotype_reproductive_barrier_pass", "soil_ca_mg_molar_ratio", "soil_ultramafic_ni_cr_index", "soil_carbonate_c_pct", "is_nwi_wetland", "nwi_wetland_system", "nwi_wetland_dist_m", "hydro_edaphic_niche_regime", "wetland_fidelity_concordance", "basionym_synonymy_type", "w_morph_simplex", "w_edaphic_simplex", "w_pheno_simplex", "w_geno_simplex", "geno_deme_weight_scale", "portal_metadata_lag_flag", "portal_lag_trigger_gate", "is_marginal_range_extension", "backbone_basionym_name", "protologue_url", "natureserve_global_rank", "nwpl_indicator_code", "nwpl_wetland_score", "is_centroid_or_inst_coord", "coord_quarantine_reason", "typified_basionym", "verbatim_taxon_concept", "concept_synonymy_status", "identification_year", "is_open_or_hybrid_concept", "is_sensitive_locality", "env_mahal_d2", "env_mcd_outlier_flag", "ssurgo_lithic_series_pct", "ecotype_regime", "lithic_outcrop_index", "summer_moisture_deficit_idx", "maritime_continentality_idx", "hopkins_adjusted_doy", "hopkins_adjusted_doy_resid", "anthesis_dominance_weight", "allochronic_bimodality_delta_bic", "nearest_type_niche_basionym", "nearest_type_basionym_edaphic_z", "cauline_cie_l_q85_sheet_delta", "basal_to_cauline_wool_delta", "habitat_text_class", "niche_bc_5d", "niche_sorensen_hv", "ECT_PC8", "hgb_predicted_taxon", "student_t_gmm_k", "root_spread_ar", "phyllary_tip_melanism_l"}
             if (
                 "leaf_zone" not in el_cols
                 or "area_mm2" not in el_cols
@@ -294,6 +294,7 @@ def init_db_schema(conn: sqlite3.Connection) -> None:
                 or "ECT_PC1" not in om_cols
                 or "ECT_PC8" not in om_cols
                 or "hgb_predicted_taxon" not in om_cols
+                or "student_t_gmm_k" not in om_cols
                 or "blade_width_mm" not in om_cols
                 or "scale_source" not in om_cols
                 or "is_promoted_bronze" not in om_cols
@@ -303,6 +304,9 @@ def init_db_schema(conn: sqlite3.Connection) -> None:
                 or "abaxial_leaf_fraction" not in om_cols
                 or "ontogeny_mid_curvature" not in om_cols
                 or "ssurgo_lithic_series_pct" not in ec_cols
+                or "topo_tri_500m" not in ec_cols
+                or "topo_elev_range_500m" not in ec_cols
+                or "climate_source" not in ec_cols
                 or "env_mahal_d2" not in srf_cols
                 or "env_mcd_outlier_flag" not in srf_cols
                 or "ecotype_regime" not in srf_cols
@@ -315,6 +319,9 @@ def init_db_schema(conn: sqlite3.Connection) -> None:
                 or "allochronic_bimodality_delta_bic" not in srf_cols
                 or "nearest_type_niche_basionym" not in srf_cols
                 or "nearest_type_basionym_edaphic_z" not in srf_cols
+                or "habitat_text_class" not in srf_cols
+                or "niche_bc_5d" not in srf_cols
+                or "niche_sorensen_hv" not in srf_cols
                 or "exsiccatae_key" not in gs_cols
                 or "genbank_accession" not in gs_cols
                 or "coordinateUncertainty" not in gs_cols

@@ -233,7 +233,7 @@ cat("STEP05_LAYER_HYGIENE_R_OK\n")
 
 @unittest.skipIf(SKIP_R_COND, SKIP_R_REASON)
 class TestStep05LayerHygiene(unittest.TestCase):
-    """Verify Step 05 DS-801 exclusion, 300 m bedrock cap, 250 m gate, POLARIS retirement, and MEM decoupling."""
+    """Verify Step 05 DS-801 exclusion, 300 m bedrock cap, 1000 m gate, POLARIS retirement, and MEM decoupling."""
 
     results: dict = {}
 

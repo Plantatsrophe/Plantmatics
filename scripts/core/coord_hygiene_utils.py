@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import math
 import re
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, Mapping, Optional, Set, Tuple
 import unicodedata
 
 _EARTH_RADIUS_M: float = 6371008.8
@@ -79,12 +79,19 @@ for _abbr, _full in (*_US_STATE_ABBR_TO_FULL.items(), *_CA_PROV_ABBR_TO_FULL.ite
     _STATE_PROV_TOKENS.update(re.findall(r"[a-z]+", _full))
 
 
-def haversine_distance_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    """Compute great-circle distance in meters using mean Earth radius 6,371,008.8 m."""
+def haversine_distance_km(
+    lat1: float, lon1: float, lat2: float, lon2: float, earth_radius_km: float = 6371.0088,
+) -> float:
+    """Compute great-circle distance in kilometers with configurable spherical Earth radius."""
     phi1, phi2 = math.radians(lat1), math.radians(lat2)
     dphi, dlam = math.radians(lat2 - lat1), math.radians(lon2 - lon1)
     a = math.sin(dphi / 2.0) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlam / 2.0) ** 2
-    return _EARTH_RADIUS_M * 2.0 * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
+    return 2.0 * float(earth_radius_km) * math.asin(min(1.0, math.sqrt(max(0.0, a))))
+
+
+def haversine_distance_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Compute great-circle distance in meters using mean Earth radius 6,371,008.8 m."""
+    return haversine_distance_km(lat1, lon1, lat2, lon2, earth_radius_km=_EARTH_RADIUS_M / 1000.0) * 1000.0
 
 
 def _clean_text(val: Any) -> str:

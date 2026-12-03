@@ -39,6 +39,7 @@ from scripts.core.epa_ecoregions import (
     load_cec_na_level3_spatial_index,
     standardize_epa_l3_label,
 )
+from scripts.core.io_utils import open_sqlite_readonly
 from scripts.core.taxonomy_authority import (
     _clean_upper_state_province,
     is_excluded_western_region,
@@ -130,7 +131,7 @@ def _read_sqlite_eastern_residents(
 
     conn: Optional[sqlite3.Connection] = None
     try:
-        conn = sqlite3.connect(f"file:{db_file}?mode=ro", uri=True)
+        conn = open_sqlite_readonly(db_file)
     except sqlite3.Error:
         try:
             conn = sqlite3.connect(str(db_file))

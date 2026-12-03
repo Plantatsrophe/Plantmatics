@@ -4,7 +4,13 @@
 # ==============================================================================
 
 .step03_ect_traits_ensure_deps <- function() {
-  for ( pair in list(
+  if (exists("packera_source_once", mode = "function")) {
+    packera_source_once("scripts/core/db_utils.R", "packera_mclapply")
+    packera_source_once("scripts/morphometrics/step03_config_scale_utils.R", c("discover_step03_photometry_cols", "STEP03_LEAF_ARCH_MED_COLS"))
+    packera_source_once("scripts/morphometrics/dissected_leaf_utils.R", c("read_numpy_ect_r", "compute_cycle_ect_r"))
+    return(invisible(TRUE))
+  }
+  for (pair in list(
     list(!exists("packera_mclapply", mode = "function"), c("scripts/core/db_utils.R", "db_utils.R")),
     list(!exists("discover_step03_photometry_cols", mode = "function") || !exists("STEP03_LEAF_ARCH_MED_COLS"), c("scripts/morphometrics/step03_config_scale_utils.R", "step03_config_scale_utils.R")),
     list(!exists("read_numpy_ect_r", mode = "function") || !exists("compute_cycle_ect_r", mode = "function"), c("scripts/morphometrics/dissected_leaf_utils.R", "dissected_leaf_utils.R"))

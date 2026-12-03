@@ -47,31 +47,3 @@ build_per_ecotype_response_curves <- function(all_sdm_artifacts, focal_artifacts
   }
   if (length(out_rows) == 0L) NULL else do.call(rbind, out_rows)
 }
-
-resolve_sdm_target_groups_with_ecotypes <- function(df_raw, is_intra = FALSE, focal_taxon = "", min_n_ecotype = 8L) {
-  if (is.null(df_raw) || nrow(df_raw) == 0L) return(list(groups = character(0), masks = list()))
-  masks <- list()
-  if (isTRUE(is_intra)) {
-    sp_lbl <- if (nzchar(trimws(as.character(focal_taxon)))) trimws(as.character(focal_taxon)) else {
-      sv <- stats::na.omit(trimws(as.character(df_raw$species_standardized)))
-      if (length(sv) > 0L) sv[1L] else "Focal_Taxon"
-    }
-    masks[[sp_lbl]] <- rep(TRUE, nrow(df_raw))
-    eco_v <- if ("analysis_group" %in% names(df_raw)) trimws(as.character(df_raw$analysis_group)) else if ("ecotype_regime" %in% names(df_raw)) trimws(as.character(df_raw$ecotype_regime)) else character(0)
-    if (length(eco_v) == nrow(df_raw)) {
-      u_eco <- sort(unique(eco_v[grepl("^Ecotype_", eco_v)]))
-      for (ec in u_eco) {
-        m_ec <- !is.na(eco_v) & (eco_v == ec)
-        if (sum(m_ec) >= as.integer(min_n_ecotype)) masks[[ec]] <- m_ec
-      }
-    }
-    return(list(groups = names(masks), masks = masks))
-  }
-  sp_v <- trimws(as.character(df_raw$species_standardized))
-  u_sp <- sort(unique(sp_v[!is.na(sp_v) & nzchar(sp_v) & sp_v != "Unknown" & tolower(sp_v) != "packera sp. nov."]))
-  for (sp in u_sp) {
-    m_sp <- !is.na(sp_v) & (sp_v == sp)
-    if (sum(m_sp) >= 8L) masks[[sp]] <- m_sp
-  }
-  list(groups = names(masks), masks = masks)
-}

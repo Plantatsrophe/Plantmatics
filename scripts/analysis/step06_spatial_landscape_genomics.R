@@ -8,6 +8,11 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 .haversine_km_mat <- function(lat, lon) {
+  if (exists("packera_haversine_km", mode = "function")) {
+    dmat <- packera_haversine_km(lat, lon, pairwise = TRUE, earth_radius_km = 6371.0088)
+    diag(dmat) <- 0.0
+    return(dmat)
+  }
   n <- length(lat); dmat <- matrix(0.0, nrow = n, ncol = n)
   rlat <- lat * pi / 180.0; rlon <- lon * pi / 180.0
   for (i in seq_len(n - 1L)) for (j in (i + 1L):n) {
@@ -23,7 +28,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     !(lat > -1e-4 & lat < 1e-4 & lon > -1e-4 & lon < 1e-4) & !(lat > 15.0 & lon > 40.0)
   if ("is_centroid_or_inst_coord" %in% names(pass_df)) {
     cf <- pass_df$is_centroid_or_inst_coord
-    valid <- valid & !(if (is.logical(cf)) !is.na(cf) & cf else tolower(trimws(as.character(cf))) %in% c("1", "true", "t", "yes"))
+    valid <- valid & !(if (exists("coerce_bool_vec_r", mode = "function")) coerce_bool_vec_r(cf, n = n) else if (is.logical(cf)) !is.na(cf) & cf else tolower(trimws(as.character(cf))) %in% c("1", "true", "t", "yes"))
   }
   for (ucol in intersect(c("coordinateUncertainty", "coordinateUncertaintyInMeters"), names(pass_df))) {
     uv <- suppressWarnings(as.numeric(pass_df[[ucol]]))
@@ -34,7 +39,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   cats[is.na(cats)] <- ""; u_cats <- unique(cats[nzchar(cats)])
   if (length(u_cats) > 0L && !is.null(db_path) && nzchar(db_path) && file.exists(db_path) &&
       requireNamespace("DBI", quietly = TRUE) && requireNamespace("RSQLite", quietly = TRUE)) {
-    conn <- tryCatch(DBI::dbConnect(RSQLite::SQLite(), dbname = db_path, flags = RSQLite::SQLITE_RO), error = function(e) NULL)
+    conn <- if (exists("connect_packera_db", mode = "function")) tryCatch(connect_packera_db(db_path = db_path, read_only = TRUE, demo = FALSE), error = function(e) NULL) else NULL
     if (!is.null(conn)) {
       v_cols <- tryCatch(DBI::dbGetQuery(conn, "PRAGMA table_info(vouchers);")$name, error = function(e) character(0))
       q_c <- paste(vapply(u_cats, function(s) as.character(DBI::dbQuoteString(conn, s)), character(1)), collapse = ", ")
@@ -53,9 +58,14 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   inst_lat <- c(35.9108, 36.0014, 35.7877, 40.8623, 42.3785, 38.8889, 38.6128, 41.8663, 39.9571, 32.7397, 30.2850, 43.0742, 44.9845, 35.9544, 33.9480, 37.2707, 30.4133, 40.4433, 39.5097, 42.8186, 45.3920, 45.5569, 43.6677)
   inst_lon <- c(-79.0505, -78.9382, -78.6703, -73.8803, -71.1160, -77.0260, -90.2594, -87.6170, -75.1714, -97.3631, -97.7340, -89.4012, -93.1832, -83.9295, -83.3773, -76.7153, -91.1800, -79.9496, -84.7345, -103.0005, -75.7160, -73.5575, -79.3948)
   for (i in which(valid & !nzchar(cats))) {
-    rl1 <- lat[i] * pi / 180.0; rn1 <- lon[i] * pi / 180.0; rl2 <- inst_lat * pi / 180.0; rn2 <- inst_lon * pi / 180.0
-    a <- sin((rl2 - rl1) / 2)^2 + cos(rl1) * cos(rl2) * sin((rn2 - rn1) / 2)^2
-    if (min(2.0 * 6371.0088 * asin(pmin(1.0, sqrt(pmax(0.0, a))))) <= 0.25) valid[i] <- FALSE
+    d_i <- if (exists("packera_haversine_km", mode = "function")) {
+      packera_haversine_km(lat[i], lon[i], inst_lat, inst_lon, earth_radius_km = 6371.0088)
+    } else {
+      rl1 <- lat[i] * pi / 180.0; rn1 <- lon[i] * pi / 180.0; rl2 <- inst_lat * pi / 180.0; rn2 <- inst_lon * pi / 180.0
+      a <- sin((rl2 - rl1) / 2)^2 + cos(rl1) * cos(rl2) * sin((rn2 - rn1) / 2)^2
+      2.0 * 6371.0088 * asin(pmin(1.0, sqrt(pmax(0.0, a))))
+    }
+    if (min(d_i) <= 0.25) valid[i] <- FALSE
   }
   which(valid)
 }
@@ -130,7 +140,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
   if (!isTRUE(demo) && !is.null(db_path) && nzchar(db_path) && file.exists(db_path) &&
       requireNamespace("DBI", quietly = TRUE) && requireNamespace("RSQLite", quietly = TRUE)) {
-    conn <- tryCatch(DBI::dbConnect(RSQLite::SQLite(), dbname = db_path, flags = RSQLite::SQLITE_RO), error = function(e) NULL)
+    conn <- if (exists("connect_packera_db", mode = "function")) tryCatch(connect_packera_db(db_path = db_path, read_only = TRUE, demo = FALSE), error = function(e) NULL) else NULL
     if (!is.null(conn)) {
       on.exit(tryCatch(DBI::dbDisconnect(conn), error = function(e) NULL), add = TRUE)
       mv <- if (nzchar(run_id) && exists("fetch_run_master_view", mode = "function")) {

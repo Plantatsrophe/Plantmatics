@@ -38,9 +38,9 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from scripts.analysis.step06_coalescent_alignment_utils import (
-    _BASE_TO_IDX, _IUPAC_ALLELES, _clean_id, _collapse_alignment_replicates, _collapse_dosage_replicates,
-    _encode_haplotype_alleles, _expand_gdi_samples, _group_technical_replicates, _infer_taxon,
-    _load_sample_metadata, _pairwise_site_divergence_blocks, _select_models_for_skimmed_fastas,
+    _collapse_alignment_replicates, _collapse_dosage_replicates,
+    _encode_haplotype_alleles, _expand_gdi_samples, _infer_taxon,
+    _load_sample_metadata, _select_models_for_skimmed_fastas,
     compute_svdquartets_support, export_bpp_msci_files, parse_invariant_alignment,
 )
 from scripts.analysis.step06_coalescent_models import (

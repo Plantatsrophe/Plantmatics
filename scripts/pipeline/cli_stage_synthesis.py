@@ -314,7 +314,7 @@ def run_purge_segments(args: argparse.Namespace, cfg: Optional[PipelineConfig] =
         workspace_root=_proj_root,
         db_path=getattr(args, "db", None),
         output_dir=getattr(args, "output_dir", None),
-        purge_runs=True,
+        purge_runs=bool(getattr(args, "purge_runs", True)),
         vacuum=True,
     )
     _logger.info(

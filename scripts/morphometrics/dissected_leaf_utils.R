@@ -19,12 +19,22 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 .load_env <- environment()
 .dissect_dir <- .resolve_self_dir("scripts/morphometrics", "dissect_zone_and_harmonics.R")
-for (.d_mod in c(
-  "dissect_zone_and_harmonics.R",
-  "dissect_ontogeny_reaction_norm.R",
-  "dissect_mcd_and_ect.R",
-  "dissect_cauline_track.R",
-  "dissect_scalars_permanova.R"
-)) {
-  source(file.path(.dissect_dir, .d_mod), local = .load_env)
+.common_r <- normalizePath(file.path(.dissect_dir, "..", "core", "db_r_common_utils.R"), mustWork = FALSE)
+if (!exists("packera_source_once", mode = "function") && file.exists(.common_r)) {
+  source(.common_r, local = .load_env)
+}
+if (!exists(".__PLANTMATICS_DISSECTED_LEAF_LOADED__", envir = .load_env, inherits = FALSE) ||
+    !exists("compute_cycle_ect_r", envir = .load_env, mode = "function", inherits = FALSE) ||
+    !exists("compute_leaf_ect_features", envir = .load_env, mode = "function", inherits = FALSE) ||
+    !exists("assign_leaf_zone_positional", envir = .load_env, mode = "function", inherits = FALSE)) {
+  for (.d_mod in c(
+    "dissect_zone_and_harmonics.R",
+    "dissect_ontogeny_reaction_norm.R",
+    "dissect_mcd_and_ect.R",
+    "dissect_cauline_track.R",
+    "dissect_scalars_permanova.R"
+  )) {
+    source(file.path(.dissect_dir, .d_mod), local = .load_env)
+  }
+  assign(".__PLANTMATICS_DISSECTED_LEAF_LOADED__", TRUE, envir = .load_env)
 }

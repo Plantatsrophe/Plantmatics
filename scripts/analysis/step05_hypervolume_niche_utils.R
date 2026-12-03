@@ -35,8 +35,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 }
 
 .sample_barve_m_coords <- function(coords_pres, n_bg = 600L, buffer_km = 150.0, env_dir = "data/environmental", seed = 42L) {
-  os <- if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) get(".Random.seed", envir = .GlobalEnv) else NULL
-  set.seed(as.integer(seed)); on.exit({ if (!is.null(os)) assign(".Random.seed", os, envir = .GlobalEnv) }, add = TRUE)
+  rng_fn <- function(s, ex) if (exists("with_preserved_rng_seed_r", mode = "function")) with_preserved_rng_seed_r(s, ex) else { set.seed(as.integer(s)); force(ex) }
+  rng_fn(seed, {
   lon_p <- suppressWarnings(as.numeric(coords_pres[, 1L])); lat_p <- suppressWarnings(as.numeric(coords_pres[, 2L]))
   ok_p <- is.finite(lon_p) & is.finite(lat_p)
   if (!any(ok_p)) return(matrix(numeric(0), ncol = 2L, dimnames = list(NULL, c("longitude", "latitude"))))
@@ -79,6 +79,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   if (length(keep) < 20L) keep <- seq_len(nrow(cand))
   if (length(keep) > as.integer(n_bg)) keep <- sample(keep, as.integer(n_bg))
   cand[keep, , drop = FALSE]
+  })
 }
 
 .extract_real_raster_env_at_coords <- function(bg_coords, pred_cols, env_dir = "data/environmental") {
@@ -186,10 +187,11 @@ sample_barve_accessible_background_m <- function(
 ) {
   if (isTRUE(demo)) return(NULL)
   bg_coords <- if (!is.null(target_group_coords) && is.matrix(target_group_coords) && nrow(target_group_coords) >= 40L) {
-    os <- if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) get(".Random.seed", envir = .GlobalEnv) else NULL
-    set.seed(as.integer(seed)); on.exit({ if (!is.null(os)) assign(".Random.seed", os, envir = .GlobalEnv) }, add = TRUE)
-    nr <- nrow(target_group_coords)
-    target_group_coords[sample.int(nr, min(nr, as.integer(n_bg))), , drop = FALSE]
+    rng_fn <- function(s, ex) if (exists("with_preserved_rng_seed_r", mode = "function")) with_preserved_rng_seed_r(s, ex) else { set.seed(as.integer(s)); force(ex) }
+    rng_fn(seed, {
+      nr <- nrow(target_group_coords)
+      target_group_coords[sample.int(nr, min(nr, as.integer(n_bg))), , drop = FALSE]
+    })
   } else {
     .sample_barve_m_coords(coords_pres, n_bg = n_bg, buffer_km = buffer_km, env_dir = env_dir, seed = seed)
   }
@@ -299,38 +301,42 @@ run_nd_hypervolume_niche_tests <- function(
     if (length(unique(fc)) >= 2L && sum(table(fc) >= 3L) >= 2L) { X_df[[cc]] <- factor(fc); cc_ok <- c(cc_ok, cc) }
   }
 
-  ord_coords <- NULL; var_2d <- NA_real_; var_nd <- NA_real_; n_dims <- 2L
-  if (length(cc_ok) >= 1L && requireNamespace("FactoMineR", quietly = TRUE)) {
-    famd_res <- tryCatch(FactoMineR::FAMD(X_df, ncp = min(as.integer(max_dims), ncol(X_df)), graph = FALSE), error = function(e) NULL)
-    if (!is.null(famd_res) && is.matrix(famd_res$ind$coord)) {
-      n_dims <- min(as.integer(max_dims), ncol(famd_res$ind$coord))
-      ord_coords <- famd_res$ind$coord[, seq_len(n_dims), drop = FALSE]
-      var_2d <- round(as.numeric(famd_res$eig[min(2L, nrow(famd_res$eig)), 3L]), 2)
-      var_nd <- round(as.numeric(famd_res$eig[min(n_dims, nrow(famd_res$eig)), 3L]), 2)
+  if (exists(".build_mixed_famd_or_pca_coords", mode = "function")) {
+    m_res <- .build_mixed_famd_or_pca_coords(
+      X_df, nc_ok, cc_ok, min_dims = 2L, max_dims = as.integer(max_dims),
+      var_target = NULL, famd_max_ncp = as.integer(max_dims), pca_max_dims = as.integer(max_dims)
+    )
+    ord_coords <- m_res$coords; var_2d <- m_res$var_2d; var_nd <- m_res$var_nd; n_dims <- m_res$n_dims
+  } else {
+    ord_coords <- NULL; var_2d <- NA_real_; var_nd <- NA_real_; n_dims <- 2L
+    if (length(cc_ok) >= 1L && requireNamespace("FactoMineR", quietly = TRUE)) {
+      famd_res <- tryCatch(FactoMineR::FAMD(X_df, ncp = min(as.integer(max_dims), ncol(X_df)), graph = FALSE), error = function(e) NULL)
+      if (!is.null(famd_res) && is.matrix(famd_res$ind$coord)) {
+        n_dims <- min(as.integer(max_dims), ncol(famd_res$ind$coord)); ord_coords <- famd_res$ind$coord[, seq_len(n_dims), drop = FALSE]
+        var_2d <- round(as.numeric(famd_res$eig[min(2L, nrow(famd_res$eig)), 3L]), 2); var_nd <- round(as.numeric(famd_res$eig[min(n_dims, nrow(famd_res$eig)), 3L]), 2)
+      }
     }
-  }
-  if (is.null(ord_coords)) {
-    pca <- stats::prcomp(X_df[, nc_ok, drop = FALSE], center = TRUE, scale. = TRUE)
-    n_dims <- min(as.integer(max_dims), ncol(pca$x))
-    ord_coords <- pca$x[, seq_len(n_dims), drop = FALSE]
-    cp <- cumsum(pca$sdev^2) / max(1e-9, sum(pca$sdev^2)) * 100.0
-    var_2d <- round(cp[min(2L, length(cp))], 2); var_nd <- round(cp[min(n_dims, length(cp))], 2)
+    if (is.null(ord_coords)) {
+      pca <- stats::prcomp(X_df[, nc_ok, drop = FALSE], center = TRUE, scale. = TRUE)
+      n_dims <- min(as.integer(max_dims), ncol(pca$x)); ord_coords <- pca$x[, seq_len(n_dims), drop = FALSE]
+      cp <- cumsum(pca$sdev^2) / max(1e-9, sum(pca$sdev^2)) * 100.0; var_2d <- round(cp[min(2L, length(cp))], 2); var_nd <- round(cp[min(n_dims, length(cp))], 2)
+    }
   }
 
   pairs_list <- list()
   for (i in seq_len(length(valid_g) - 1L)) for (j in seq(i + 1L, length(valid_g))) pairs_list[[length(pairs_list) + 1L]] <- c(valid_g[i], valid_g[j])
+  rng_fn <- function(s, ex) if (exists("with_preserved_rng_seed_r", mode = "function")) with_preserved_rng_seed_r(s, ex) else { set.seed(as.integer(s)); force(ex) }
   eval_pair <- function(pr_idx) {
     t1 <- pairs_list[[pr_idx]][1L]; t2 <- pairs_list[[pr_idx]][2L]
     i1 <- which(g_sub == t1); i2 <- which(g_sub == t2)
     X1 <- ord_coords[i1, , drop = FALSE]; X2 <- ord_coords[i2, , drop = FALSE]
     obs <- compute_nd_hypervolume_overlap(X1, X2, n_mc = 3000L, seed = seed + pr_idx)
     X_pool <- rbind(X1, X2); n1 <- nrow(X1); n_tot <- nrow(X_pool)
-    set.seed(as.integer(seed + pr_idx * 31L))
     n_p <- max(19L, as.integer(n_perm))
-    perm_bc <- vapply(seq_len(n_p), function(b) {
+    perm_bc <- rng_fn(as.integer(seed + pr_idx * 31L), vapply(seq_len(n_p), function(b) {
       s1 <- sample.int(n_tot, n1); s2 <- setdiff(seq_len(n_tot), s1)
       compute_nd_hypervolume_overlap(X_pool[s1, , drop = FALSE], X_pool[s2, , drop = FALSE], n_mc = 400L, seed = seed + b)$BC_nd
-    }, numeric(1))
+    }, numeric(1)))
     p_eq <- round((sum(perm_bc <= obs$BC_nd, na.rm = TRUE) + 1.0) / (sum(is.finite(perm_bc)) + 1.0), 4)
     data.frame(
       Pair = paste0(t1, " vs ", t2), Taxon1 = t1, Taxon2 = t2,

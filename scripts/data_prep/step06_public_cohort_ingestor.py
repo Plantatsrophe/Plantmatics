@@ -10,8 +10,10 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 import numpy as np
 import pandas as pd
 
+from scripts.core.coord_hygiene_utils import haversine_distance_km
+
 from scripts.data_prep.step06_public_tree_qc_utils import (
-    _is_outgroup_tip, _mad_screen_tips, _parse_newick_tips_and_dists,
+    _mad_screen_tips, _parse_newick_tips_and_dists,
 )
 from scripts.data_prep.step06_sample_metadata_utils import StagedGenomicAssets, _safe_text
 from scripts.data_prep.step06_synonym_utils import canonical_taxon_equiv_key, extract_species_from_seed_key, normalize_step06_taxon_name
@@ -206,8 +208,7 @@ def _extract_voucher_meta(header: str) -> Tuple[str, Optional[Dict[str, str]]]:
 
 
 def _haversine_km(la1: float, lo1: float, la2: float, lo2: float) -> float:
-    r1, r2, d1, d2 = math.radians(la1), math.radians(la2), math.radians(la2 - la1), math.radians(lo2 - lo1)
-    return 2.0 * 6371.0088 * math.asin(min(1.0, math.sqrt(max(0.0, math.sin(d1 / 2) ** 2 + math.cos(r1) * math.cos(r2) * math.sin(d2 / 2) ** 2))))
+    return haversine_distance_km(la1, lo1, la2, lo2, earth_radius_km=6371.0088)
 
 
 def _score_sparse_nextrad(pass_recs: Sequence[Dict[str, Any]], global_records: Sequence[Dict[str, Any]], global_dosage_df: Optional[pd.DataFrame]) -> None:

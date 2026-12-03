@@ -53,7 +53,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   gamma_k <- if (n_type_k > 0L) .compute_type_shrinkage_gamma(n_eff_type_k, length(idx_gs)) else 0.0
 
   # Step 1: Within-taxon robust MCD / medoid Mahalanobis pruning of Gold + Silver (chi-sq_0.95, p)
-  # Two-stage Gold/Silver seeding & heteroblasty gate: when a taxon has >= 5 Gold+Type anchors,
+  # Silver pool cap applies when Type+Gold >= 5 (distinct from pure-Gold anchor floor >= 15, min_gold_pure):
   # estimate initial reference scatter on Gold+Type first and screen Silver rows at min(mahal_q_gold_silver, 0.90).
   if (!is.null(X_use) && length(idx_gs) >= 5L) {
     p_use <- min(ncol(X_use), length(idx_gs) - 2L)

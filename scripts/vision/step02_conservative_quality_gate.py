@@ -23,10 +23,12 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, List, Mapping, Optional, Tuple
 
 import cv2
 import numpy as np
+
+from scripts.core.io_utils import safe_finite_float as _finite_float
 
 _PRIMARY_TYPE_TOKENS = ("HOLOTYPE", "ISOTYPE", "LECTOTYPE", "NEOTYPE", "SYNTYPE", "ISOLECTOTYPE", "ISONEOTYPE", "EPITYPE")
 
@@ -87,16 +89,6 @@ CONSERVATIVE_GATE_FLAG_TOKENS: frozenset[str] = frozenset({
     "DARK_OXIDIZED_BLADE",
     "MICRO_AREA_FRAGMENT",
 })
-
-
-def _finite_float(val: Any) -> Optional[float]:
-    if val is None:
-        return None
-    try:
-        fv = float(val)
-        return fv if math.isfinite(fv) else None
-    except (TypeError, ValueError):
-        return None
 
 
 def is_primary_nomenclatural_type(type_status: Any) -> bool:

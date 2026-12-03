@@ -35,6 +35,7 @@ class TestRoutingAndManifestSchema(unittest.TestCase):
 
     def setUp(self) -> None:
         self.temp_dir = Path(tempfile.mkdtemp(prefix="test_routing_"))
+        self.addCleanup(shutil.rmtree, self.temp_dir, ignore_errors=True)
         self.vouchers_csv = self.temp_dir / "vouchers.csv"
         self.output_dir = self.temp_dir / "data"
         self.img_path = self.temp_dir / "NCU123.png"
@@ -60,18 +61,10 @@ class TestRoutingAndManifestSchema(unittest.TestCase):
         if self.temp_dir.exists():
             shutil.rmtree(self.temp_dir, ignore_errors=True)
 
-    def test_crop_reprojection_and_native_lm3_parceling(self) -> None:
-        sheet_img = np.full((1000, 800, 3), 220, dtype=np.uint8)
-        s1_bbox = (200, 100, 400, 300)
-        crop_bgr, crop_box = step02.crop_leaf_bbox_with_padding(sheet_img, s1_bbox, pad_ratio=0.12)
-        self.assertEqual(crop_box, (176, 76, 424, 324))
-        self.assertEqual(crop_bgr.shape[:2], (248, 248))
+    def test_native_lm3_parceling_and_partial_flag(self) -> None:
+        from scripts.vision.lm3_data_loader import unscale_working_bbox_to_sheet
 
-        crop_mask = np.zeros((248, 248), dtype=np.uint8)
-        cv2.ellipse(crop_mask, (124, 124), (55, 95), 0, 0, 360, 255, -1)
-        sheet_mask, _ = step02.reproject_crop_mask_to_sheet(crop_mask, crop_box, (1000, 800))
-        self.assertEqual(sheet_mask.shape, (1000, 800))
-        np.testing.assert_array_equal(sheet_mask[176:424, 76:324], crop_mask)
+        self.assertEqual(unscale_working_bbox_to_sheet((100, 50, 200, 150), 0.5, (1000, 800)), (200, 100, 400, 300))
 
         leaf_m = np.zeros((200, 200), dtype=np.uint8)
         cv2.ellipse(leaf_m, (100, 100), (48, 80), 0, 0, 360, 255, -1)

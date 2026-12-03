@@ -36,7 +36,6 @@ _FIELD_KEY_SPECS: Tuple[Tuple[str, str, str], ...] = (
     ("petiole_to_blade_ratio", "Petiole /\nBlade", "{:.2f}"),
     ("sinus_indentation_ratio", "Sinus\nIndent", "{:.2f}"),
     ("lateral_lobe_count", "Lobe\nCount", "{:.1f}"),
-    ("ray_corona_protrusion", "Ray\nCorona", "{:.2f}"),
     ("phyllary_tip_melanism_l", "Phyllary\nMelanism", "{:.1f}"),
     ("heteroblasty_ect_distance", "Hetero-\nblasty", "{:.1f}"),
     ("involucre_height_mm", "Involucre\n(mm)", "{:.1f}"),

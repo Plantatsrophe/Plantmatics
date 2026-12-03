@@ -5,7 +5,7 @@ Step 02 interpretable botanical computer-vision extractors (CPU, OpenCV/NumPy):
      rotation-invariant uniform LBP, 2-scale Gabor anisotropy, Laplacian HF,
      and chroma-deficit white-wool descriptors).
   2. Fine leaf margin sinus indentation, lateral lobe count, and tooth frequency.
-  3. Ray-corona vs. discoid capitulum geometry & within-head phyllary melanism.
+  3. Capitulum phenology, involucre geometry, phyllary apex acuteness, & phyllary melanism.
   4. Underground root/rhizome/stolon habit, stem-axil wool, and corymb architecture.
 Works cleanly in both `.venv` and `.venv_LM3` with zero scikit-image dependency.
 """
@@ -13,7 +13,7 @@ Works cleanly in both `.venv` and `.venv_LM3` with zero scikit-image dependency.
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
 import cv2
 import numpy as np
@@ -204,9 +204,8 @@ def extract_capitulum_ray_and_phyllary_metrics(
     sheet_acuity: Optional[float] = None,
     gate: VestitureResolutionGate = DEFAULT_VESTITURE_GATE,
 ) -> Dict[str, float]:
-    """Illumination-invariant ray-corona geometry, within-head phyllary melanism, and bract texture."""
+    """Illumination-invariant within-head phyllary melanism and bract texture."""
     nan_out = {
-        "ray_corona_protrusion": float("nan"), "ray_fourier_power": float("nan"),
         "phyllary_tip_melanism_l": float("nan"), "phyllary_tip_melanism_a": float("nan"),
         "phyllary_glcm_contrast": float("nan"),
     }
@@ -243,31 +242,7 @@ def extract_capitulum_ray_and_phyllary_metrics(
     if ys.size < 60:
         return nan_out
 
-    # 1. Ray-corona radial star-silhouette protrusion & high-frequency radial Fourier power (k=5..15)
-    cy, cx = float(np.mean(ys)), float(np.mean(xs))
-    pts = main_c.reshape(-1, 2).astype(np.float64)
-    dx, dy = pts[:, 0] - cx, pts[:, 1] - cy
-    radii = np.hypot(dx, dy)
-    ang = np.arctan2(dy, dx)
-    n_bins = 72
-    bins = np.clip(((ang + math.pi) / (2.0 * math.pi) * n_bins).astype(np.int32), 0, n_bins - 1)
-    r_prof = np.zeros(n_bins, dtype=np.float64)
-    for b_i in range(n_bins):
-        rb = radii[bins == b_i]
-        r_prof[b_i] = float(np.max(rb)) if rb.size > 0 else float("nan")
-    fin = np.isfinite(r_prof)
-    if int(np.sum(fin)) >= 36:
-        idx_all = np.arange(n_bins)
-        r_interp = np.interp(idx_all, idx_all[fin], r_prof[fin], period=n_bins)
-        r_med = float(np.median(r_interp))
-        if r_med > 1e-3:
-            nan_out["ray_corona_protrusion"] = round(float(np.percentile(r_interp, 95) / r_med), 4)
-            fft_mag = np.abs(np.fft.rfft(r_interp))
-            dc = float(fft_mag[0]) if fft_mag.size > 0 else 1.0
-            if dc > 1e-6 and fft_mag.size >= 16:
-                nan_out["ray_fourier_power"] = round(float(np.sum(fft_mag[5:16]) / dc), 5)
-
-    # 2. Within-head normalized phyllary tip melanism (lower-middle cup vs upper-tip band in lateral/cup zone)
+    # 1. Within-head normalized phyllary tip melanism (lower-middle cup vs upper-tip band in lateral/cup zone)
     y0, y1 = int(ys.min()), int(ys.max())
     span_y = max(1, y1 - y0 + 1)
     tip_band = fg_b & (np.arange(nh)[:, None] >= y0 + int(0.30 * span_y)) & (np.arange(nh)[:, None] <= y0 + int(0.55 * span_y))
@@ -411,7 +386,7 @@ def attach_ramet_tier2_organs(
     pixels_per_mm: Optional[float], is_calibrated_mm: bool, img_bgr: np.ndarray, spec_mask: Optional[np.ndarray],
     p_sub_mut: Dict[str, Any], r_sub: Dict[str, Any], ph_sub: Dict[str, Any], sheet_acuity: Optional[float] = None,
 ) -> None:
-    """Populate Tier 2 root habit, resolution-gated stem-axil wool, corymb geometry, ray-corona, and phyllary melanism on a ramet."""
+    """Populate Tier 2 root habit, resolution-gated stem-axil wool, corymb geometry, and phyllary melanism on a ramet."""
     sh, sw = img_bgr.shape[:2]
     rh = extract_root_habit_and_corymb_geometry(sheet_parcel["root_detections"], cap_boxes, crown_pt, pixels_per_mm, is_calibrated_mm, sheet_bgr=img_bgr, spec_mask=spec_mask, n_rosette_shoots=max(1, int(n_shoots)), sheet_acuity=sheet_acuity)
     for rk in ("root_spread_ar", "stolon_bridge_score", "root_crown_width_mm", "root_branching_density", "axil_wool_gabor_aniso", "axil_wool_glcm_contrast"):
@@ -419,7 +394,7 @@ def attach_ramet_tier2_organs(
     for ck in ("corymb_span_mm", "corymb_flatness_ratio", "corymb_peduncle_spacing_mm"):
         r_sub[ck] = rh[ck]; ph_sub[ck] = rh[ck]
     rc_list = [extract_capitulum_ray_and_phyllary_metrics(img_bgr[max(0, int(b[0])) : min(sh, int(b[2])), max(0, int(b[1])) : min(sw, int(b[3]))], pixels_per_mm=pixels_per_mm, is_calibrated_mm=is_calibrated_mm, sheet_acuity=sheet_acuity) for b in list(cap_boxes)[:8]]
-    for mk in ("ray_corona_protrusion", "ray_fourier_power", "phyllary_tip_melanism_l", "phyllary_tip_melanism_a", "phyllary_glcm_contrast"):
+    for mk in ("phyllary_tip_melanism_l", "phyllary_tip_melanism_a", "phyllary_glcm_contrast"):
         vals_m = [d[mk] for d in rc_list if np.isfinite(d[mk])]
         med_m = round(float(np.median(vals_m)), 4) if vals_m else np.nan
         r_sub[mk] = med_m; ph_sub[mk] = med_m

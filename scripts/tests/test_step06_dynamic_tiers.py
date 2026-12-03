@@ -2,7 +2,7 @@
 """Consolidated warm-R & Python tests for Step 06 dynamic 4-tier routing, authority gates, and 3-plate PNG rendering."""
 from __future__ import annotations
 
-import csv, importlib, json, os, shutil, sqlite3, subprocess, sys, tempfile, textwrap, unittest
+import csv, importlib, json, shutil, sqlite3, sys, tempfile, textwrap, unittest
 from pathlib import Path
 from typing import Any, Dict, List
 from unittest import mock
@@ -15,14 +15,11 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from scripts.core.db_schema import init_db_schema
 from scripts.pipeline.resolve_focal_species_complex import _extract_stage_metrics
+from scripts.tests._r_session import rscript_available, run_warm_r_cmd
 
 ING = importlib.import_module("scripts.data_prep.06_ingest_genetic_data")
 
-SKIP_R_COND = (
-    os.environ.get("PLANTMATICS_FAST_AUDIT") == "1"
-    or os.environ.get("PACKERA_FAST_AUDIT") == "1"
-    or shutil.which("Rscript") is None
-)
+SKIP_R_COND = not rscript_available()
 
 
 def _seq(seed_int: int, length: int = 240, mut_from: str = "", mut_n: int = 0) -> str:
@@ -240,7 +237,7 @@ class TestStep06DynamicTiers(unittest.TestCase):
           t3_mask = mask3[1L], t3_sub = dec3$taxonomic_treatment_subtype[1L], t3_n_ga = nrow(ga_t3)
         ), auto_unbox = TRUE), {json.dumps(str(out_json))})
         """).strip() + "\n", encoding="utf-8")
-        proc = subprocess.run(["Rscript", str(r_script)], cwd=PROJECT_ROOT, capture_output=True, text=True, check=False)
+        proc = run_warm_r_cmd(["Rscript", str(r_script)], stage_key="step07", cwd=PROJECT_ROOT, skip_figures=False)
         if proc.returncode != 0:
             raise AssertionError(f"Batched Step 06 R test failed ({proc.returncode}):\n{proc.stdout}\n{proc.stderr}")
         cls.r_summary = json.loads(out_json.read_text(encoding="utf-8"))

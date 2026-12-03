@@ -2,7 +2,7 @@
 """
 ===============================================================================
 Module: step02_figures.py
-Project: Packera Species Delimitation & Integrative Morphometrics Pipeline
+Project: Plantmatics Species Delimitation & Integrative Morphometrics Pipeline
 Affiliation: University of North Carolina at Chapel Hill Herbarium (NCU)
 
 Description:
@@ -13,13 +13,16 @@ Description:
          LeafMachine3 `render_leaf_products` and `render_radial_ect_overlay`
          across Basal Rosette and Cauline Stem tracks.
       2. fig02b_segmentation_qc_and_phenophase.png:
-         Multi-panel segmentation QC, ruler calibration, basal-vs-cauline
+         Multi-panel segmentation QC, scale calibration audit, basal-vs-cauline
          solidity x aspect-ratio homology separation (unfilled hollow markers,
-         reniform L/W < 1.0 support), involucral AR_inv distributions, and
-         determinate cyme phenophase proportions.
-      3. lm3_assets/ & ect_overlays/:
+         reniform L/W < 1.0 support), and cyme phenophase proportions.
+      3. fig02c_multiorgan_diagnostic_anatomy.png:
+         Multi-organ botanical anatomy plate covering Model-B involucre cups,
+         underground root/stolon habits, geodesic plant height & basal petioles,
+         and lamina margin/sinus dissection.
+      4. lm3_assets/ & ect_overlays/:
          Cached native LeafMachine3 exemplar silhouettes and polar ECT PNGs.
-      4. lm3_sheet_overlays/:
+      5. lm3_sheet_overlays/:
          Capped whole-sheet LeafMachine3 diagnostic overlays for priority sheets.
 ===============================================================================
 """
@@ -58,7 +61,6 @@ from scripts.vision.step02_fig_plate02b import (
     render_plate02c_multiorgan_anatomy,
 )
 from scripts.vision.step02_fig_sheet_overlays import (
-    _draw_solidity_vs_ar_zone_panel,
     _repel_medoid_annotations,
     export_lm3_sheet_diagnostic_overlays,
 )
@@ -102,7 +104,6 @@ __all__ = [
     "_render_lm3_silhouette_card",
     "_render_lm3_ect_rgb",
     "_repel_medoid_annotations",
-    "_draw_solidity_vs_ar_zone_panel",
     "_resolve_atomic_fig_saver",
     "_is_exemplar_eligible",
     "_pick_distinct_quantile_rows",

@@ -43,7 +43,7 @@ def run_morphometrics(args: argparse.Namespace, cfg: PipelineConfig) -> None:
     if not rscript_bin:
         _logger.error(
             "Rscript binary not found in system PATH.\n"
-            "Phase 3 requires R (>= 4.3) with Momocs, MorphoTools2, and mclust installed."
+            "Phase 3 requires R (>= 4.3) with Momocs, mclust, and terra installed."
         )
         sys.exit(1)
 
@@ -249,7 +249,11 @@ def _maybe_ensure_environmental_layers(
             vouchers_csv=vouchers_csv,
             db_path=getattr(args, "db", None),
             genus=getattr(args, "genus", None),
-            skip_nwi_network=bool(getattr(args, "skip_nwi_network", False) or os.environ.get("PLANTMATICS_SKIP_NWI_NETWORK") == "1"),
+            skip_nwi_network=bool(
+                getattr(args, "skip_nwi_network", False)
+                or os.environ.get("PLANTMATICS_SKIP_NWI_NETWORK") == "1"
+                or os.environ.get("PACKERA_SKIP_NWI_NETWORK") == "1"
+            ),
             force=bool(getattr(args, "force_env_download", False)),
         )
     except Exception as exc:

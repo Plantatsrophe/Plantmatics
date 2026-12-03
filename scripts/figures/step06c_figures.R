@@ -22,12 +22,8 @@ if (!exists("save_packera_png_300", mode = "function")) {
 }
 
 .empty_panel_06c <- function(title_txt, msg_txt, sub_txt = NULL) {
-  ggplot2::ggplot() +
-    ggplot2::annotate("text", x = 0.5, y = 0.5, label = msg_txt, size = 3.25, color = "#334155") +
-    ggplot2::coord_cartesian(xlim = c(0, 1), ylim = c(0, 1)) +
-    theme_packera_pub(base_size = 9.3) +
-    ggplot2::theme(axis.text = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank(), panel.grid.major = ggplot2::element_blank()) +
-    ggplot2::labs(title = title_txt, subtitle = sub_txt, x = NULL, y = NULL)
+  if (exists("empty_packera_panel_gg", mode = "function")) return(empty_packera_panel_gg(title = title_txt, msg = msg_txt, subtitle = sub_txt, base_size = 9.3, text_size = 3.25, text_color = "#334155"))
+  ggplot2::ggplot() + ggplot2::annotate("text", x = 0.5, y = 0.5, label = msg_txt, size = 3.25, color = "#334155") + ggplot2::coord_cartesian(xlim = c(0, 1), ylim = c(0, 1)) + theme_packera_pub(base_size = 9.3) + ggplot2::theme(axis.text = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank(), panel.grid.major = ggplot2::element_blank()) + ggplot2::labs(title = title_txt, subtitle = sub_txt, x = NULL, y = NULL)
 }
 
 .build_panel06c_hdplot_gg <- function(parsed_dir) {
@@ -106,7 +102,8 @@ if (!exists("save_packera_png_300", mode = "function")) {
       cands <- c(cands, list.files(as.character(mf$genomics_dir), pattern = "^cytonuclear_discordance\\.csv$", recursive = TRUE, full.names = TRUE))
     }
   }
-  env_g <- Sys.getenv("PLANTMATICS_GENOMICS_DIR", unset = "data/genomics")
+  env_g <- trimws(Sys.getenv("PLANTMATICS_GENOMICS_DIR", unset = ""))
+  if (!nzchar(env_g)) env_g <- trimws(Sys.getenv("PACKERA_GENOMICS_DIR", unset = "data/genomics"))
   if (nzchar(env_g) && dir.exists(env_g)) cands <- c(cands, list.files(env_g, pattern = "^cytonuclear_discordance\\.csv$", recursive = TRUE, full.names = TRUE))
   for (p in unique(cands)) if (!is.na(p) && nzchar(p) && file.exists(p)) {
     return(p)
@@ -282,7 +279,7 @@ if (!exists("save_packera_png_300", mode = "function")) {
 
   prior_sub <- "Empirical Bayes allele-balance screen"
   if (!is.null(db_path) && nzchar(db_path) && db_path != ":memory:" && file.exists(db_path) && requireNamespace("DBI", quietly = TRUE) && requireNamespace("RSQLite", quietly = TRUE)) {
-    con <- tryCatch(DBI::dbConnect(RSQLite::SQLite(), dbname = db_path, flags = RSQLite::SQLITE_RO), error = function(e) NULL)
+    con <- if (exists("connect_packera_db", mode = "function")) tryCatch(connect_packera_db(db_path = db_path, read_only = TRUE, demo = FALSE), error = function(e) NULL) else NULL
     if (!is.null(con)) {
       on.exit(tryCatch(DBI::dbDisconnect(con), error = function(e) NULL), add = TRUE)
       if (isTRUE("taxon_cytology_summary" %in% DBI::dbListTables(con))) {
@@ -325,7 +322,7 @@ if (!exists("save_packera_png_300", mode = "function")) {
 render_fig06c_cytonuclear_paralog_cytotype_png <- function(
   out_png, parsed_dir, out_dir, full_audit_df, pub_concordance_df = NULL, organellar_placement_df = NULL, db_path = NULL
 ) {
-  if (identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = ""), "1") || identical(Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""), "1")) {
+  if (if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else (identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = ""), "1") || identical(Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""), "1"))) {
     return(invisible(""))
   }
   if (!requireNamespace("ggplot2", quietly = TRUE) || !requireNamespace("patchwork", quietly = TRUE)) {

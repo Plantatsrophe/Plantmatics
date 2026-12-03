@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import List, Mapping, Sequence
 from unittest import mock
 
+import pandas as pd
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
@@ -123,10 +125,10 @@ class TestEasternNAMonographCLI(unittest.TestCase):
 
     def test_dry_run_dynamic_discovery_and_zero_disk_writes(self) -> None:
         from scripts.pipeline.resolve_eastern_na_packera import main as monograph_main
-        from scripts.pipeline.resolve_focal_species_complex import _stage_run_ids, build_four_stage_commands, slugify_taxon
+        from scripts.pipeline.resolve_focal_species_complex import _stage_run_ids, build_six_stage_commands, slugify_taxon
         self.assertTrue(callable(_stage_run_ids)); self.assertEqual(slugify_taxon("Packera anonyma"), "Packera_anonyma")
-        stages = build_four_stage_commands(run_script=PROJECT_ROOT / "run_pipeline.sh", focal_taxon="Packera dubia", prefix="dubia", geographic_scope="eastern_na")
-        self.assertEqual(len(stages), 4); self.assertTrue(all(["--geographic-scope", "eastern_na"] in [c[i:i + 2] for i in range(len(c) - 1)] for _, _, c in stages))
+        stages = build_six_stage_commands(run_script=PROJECT_ROOT / "run_pipeline.sh", focal_taxon="Packera dubia", prefix="dubia", geographic_scope="eastern_na")
+        self.assertEqual(len(stages), 6); self.assertTrue(all(["--geographic-scope", "eastern_na"] in [c[i:i + 2] for i in range(len(c) - 1)] for _, _, c in stages))
         self.assertIn(["--triage-source", "dubia_01_eastern_discovery"], [stages[1][2][i:i + 2] for i in range(len(stages[1][2]) - 1)])
         with tempfile.TemporaryDirectory() as tmp:
             ws = Path(tmp).resolve(); (ws / "run_pipeline.sh").write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
@@ -273,7 +275,7 @@ class TestEasternNAMonographCLI(unittest.TestCase):
             "slugify_taxon",
             "default_prefix_for_taxon",
             "_stage_run_ids",
-            "build_four_stage_commands",
+            "build_six_stage_commands",
             "_read_csv_rows",
             "_fetch_triage_rows_for_run",
             "_fetch_complex_rows_for_run",
@@ -285,19 +287,19 @@ class TestEasternNAMonographCLI(unittest.TestCase):
         for sym in expected_exports:
             self.assertTrue(hasattr(rfsc, sym) and callable(getattr(rfsc, sym)), f"Missing callable re-export: {sym}")
         self.assertEqual(rfsc.default_prefix_for_taxon("Packera dubia"), "dubia")
-        stages = rfsc.build_four_stage_commands(
+        stages = rfsc.build_six_stage_commands(
             run_script=PROJECT_ROOT / "run_pipeline.sh",
             focal_taxon="Packera dubia",
             prefix="dubia",
             geographic_scope="eastern_na",
             spatial_thin_km=12.5,
         )
-        self.assertEqual(len(stages), 4)
-        _, s4_run_id, s4_cmd = stages[3]
-        self.assertEqual(s4_run_id, "dubia_04_gold_thin_audit")
-        self.assertIn("--gold-only", s4_cmd)
-        self.assertIn("--spatial-thin-km", s4_cmd)
-        self.assertIn("12.5", s4_cmd)
+        self.assertEqual(len(stages), 6)
+        _, s5_run_id, s5_cmd = stages[4]
+        self.assertEqual(s5_run_id, "dubia_05_monographer_gold_audit")
+        self.assertIn("--gold-only", s5_cmd)
+        self.assertIn("--spatial-thin-km", s5_cmd)
+        self.assertIn("12.5", s5_cmd)
         for _, _, cmd in stages:
             self.assertIn("--geographic-scope", cmd)
             self.assertEqual(cmd[cmd.index("--geographic-scope") + 1], "eastern_na")
@@ -336,6 +338,72 @@ class TestEasternNAMonographCLI(unittest.TestCase):
             row_aur = _build_master_row(ws, None, pid, "Packera aurea", 2, g1, g2, sweep_ran=True)
             self.assertEqual(row_sch["median_coalescent_gdi"], "0.3455")
             self.assertEqual(row_aur["median_coalescent_gdi"], "")
+
+    def test_nested_triage_source_isolated_per_species(self) -> None:
+        """Multi-segment --triage-source must not leak misids from sibling species 02_complex_triage runs."""
+        from scripts.core.db import ensure_pipeline_run, get_db_connection, upsert_rows_generic, upsert_vouchers_records
+        from scripts.tests.test_cli_run_pipeline_preflight import _run_preflight_bash
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_p = Path(tmpdir)
+            root_data = tmp_p / "root_data"
+            root_data.mkdir(parents=True, exist_ok=True)
+            run_dir = tmp_p / "runs" / "monograph_test" / "Packera_schweinitziana" / "03_intraspecific_clean"
+            tables_dir = run_dir / "data" / "tables"
+            tables_dir.mkdir(parents=True, exist_ok=True)
+
+            cats = ["SCH_OK", "SCH_MISID", "SIB_LEAK"]
+            conn = get_db_connection(db_path=root_data / "plantmatics.sqlite", init_schema=True)
+            try:
+                upsert_vouchers_records(conn, [
+                    {"catalogNumber": c, "scientificName": "Packera schweinitziana", "species_standardized": "Packera schweinitziana", "determiner_tier": "Tier_2_Silver"}
+                    for c in cats
+                ])
+                rid_a = "monograph_test/Packera_schweinitziana/02_complex_triage"
+                rid_b = "monograph_test/Packera_aurea/02_complex_triage"
+                ensure_pipeline_run(conn, run_id=rid_a)
+                ensure_pipeline_run(conn, run_id=rid_b)
+                upsert_rows_generic(
+                    conn,
+                    table_name="curation_triage",
+                    rows=[
+                        {"run_id": rid_a, "catalogNumber": "SCH_OK", "plant_individual_id": 0, "taxonomic_treatment_subtype": "Confirmed_Species"},
+                        {"run_id": rid_a, "catalogNumber": "SCH_MISID", "plant_individual_id": 0, "taxonomic_treatment_subtype": "Misidentification_Reassign"},
+                        {"run_id": rid_a, "catalogNumber": "SIB_LEAK", "plant_individual_id": 0, "taxonomic_treatment_subtype": "Confirmed_Species"},
+                        {"run_id": rid_b, "catalogNumber": "SIB_LEAK", "plant_individual_id": 0, "taxonomic_treatment_subtype": "Misidentification_Reassign"},
+                    ],
+                    pk_cols=("run_id", "catalogNumber", "plant_individual_id"),
+                )
+            finally:
+                conn.close()
+
+            pd.DataFrame({
+                "catalogNumber": cats,
+                "scientificName": ["Packera schweinitziana"] * len(cats),
+                "species_standardized": ["Packera schweinitziana"] * len(cats),
+                "determiner_tier": ["Tier_2_Silver"] * len(cats),
+                "authority_weight": [1.5] * len(cats),
+            }).to_csv(tables_dir / "curated_vouchers.csv", index=False)
+
+            res = _run_preflight_bash(
+                run_dir,
+                root_data,
+                {
+                    "FOCAL_TAXON": "Packera schweinitziana",
+                    "EXCLUDE_TAXON_CSV": "",
+                    "INTRASPECIFIC_MODE": "true",
+                    "GOLD_ANCHORS": "30",
+                    "GOLD_ONLY": "false",
+                    "DETERMINER_TIER": "",
+                    "EXCLUDE_MISIDENTIFIED": "true",
+                    "TRIAGE_SOURCE": "runs/monograph_test/Packera_schweinitziana/02_complex_triage",
+                    "REUSE_CANONICAL_DATA": "false",
+                },
+                check=True,
+            )
+            self.assertIn("SQLite runs=1", res.stdout)
+            kept = set(pd.read_csv(tables_dir / "curated_vouchers.csv")["catalogNumber"])
+            self.assertEqual(kept, {"SCH_OK", "SIB_LEAK"})
 
 
 if __name__ == "__main__":

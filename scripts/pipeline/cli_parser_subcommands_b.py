@@ -41,6 +41,11 @@ def register_subcommands_b(subparsers: Any) -> None:
     p_geno = subparsers.add_parser("genomics", help="Step 06: Independent genomic ingestion & phylogenomics")
     _add_common_subparser_args(p_geno, include_gpu=False)
     p_geno.add_argument("--genomics-dir", type=Path, default=None, help="Directory holding staged genomic files (default: data/genomics)")
+    p_geno.add_argument("--parsed-dir", type=Path, default=None, help="Directory for parsed Step 06 ingestion artifacts (default: outputs/reports)")
+    p_geno.add_argument("--out-dir", type=Path, default=None, help="Output directory for Step 06 phylogenomic tables (default: outputs/genomics)")
+    p_geno.add_argument("--vouchers", type=Path, default=None, help="Optional curated_vouchers.csv path for voucher linkage")
+    p_geno.add_argument("--focal-taxon", type=str, default=None, help="Optional focal Packera taxon for targeted genomic scoping")
+    p_geno.add_argument("--intraspecific-mode", action="store_true", default=False, help="Run single-taxon intraspecific phylogenomic delimitation mode")
 
     # Subcommand: skim-organellar (offline off-target chloroplast/ITS skimming)
     p_skim = subparsers.add_parser("skim-organellar", help="Offline skimming of off-target plastid/ITS/waxy reads into data/genomics/public_organellar_and_loci/")
@@ -66,6 +71,7 @@ def register_subcommands_b(subparsers: Any) -> None:
     p_dl_cyto.add_argument("--sources", nargs="+", default=None, help="Public sources to query (ccdb, icna, fna, labels)")
     p_dl_cyto.add_argument("--local-cytology-csv", type=Path, default=None, help="Optional local CSV/TSV file with curated chromosome counts or C-values")
     p_dl_cyto.add_argument("--sync-db-only", action="store_true", default=False, help="Skip network downloads and re-sync existing flat CSVs and label remarks into SQLite")
+    p_dl_cyto.add_argument("--db", type=Path, default=None, help="Optional override path to SQLite database")
     p_dl_cyto.add_argument("--no-db", action="store_true", default=False, help="Write flat CSV/JSON artifacts without updating SQLite")
     p_dl_cyto.add_argument("--force", action="store_true", default=False, help="Overwrite existing non-empty public_packera_cytology_* files")
 
@@ -73,11 +79,8 @@ def register_subcommands_b(subparsers: Any) -> None:
     p_dl_backbone = subparsers.add_parser("download-taxonomic-backbone", help="Download dynamic taxonomic backbone profiles and synonymy into flat data/taxonomy/")
     p_dl_backbone.add_argument("--taxonomy-dir", type=Path, default=None, help="Flat destination data/taxonomy/ directory")
     p_dl_backbone.add_argument("--genus", type=str, default=None, help="Target genus for taxonomic backbone discovery")
-    p_dl_backbone.add_argument("--family", type=str, default=None, help="Target botanical family filter")
-    p_dl_backbone.add_argument("--sources", nargs="+", default=None, help="Optional taxonomic backbone sources")
     p_dl_backbone.add_argument("--sync-only", "--sync-db-only", dest="sync_only", action="store_true", default=False, help="Skip network downloads and sync cached backbone into SQLite")
     p_dl_backbone.add_argument("--db", type=Path, default=None, help="Optional override path to SQLite database")
-    p_dl_backbone.add_argument("--no-db", action="store_true", default=False, help="Write flat CSV/JSON artifacts without updating SQLite")
     p_dl_backbone.add_argument("--force", action="store_true", default=False, help="Overwrite existing taxonomic backbone cache files")
 
     # Subcommand: synthesis

@@ -18,7 +18,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   "Physical Size" = c("log_centsize_mm", "log_blade_width_mm", "log_blade_length_mm", "log_area_mm2", "log_petiole_length_mm", "log_petiole_width_mm", "log_plant_height_cm", "blade_width_mm", "blade_length_mm"),
   "Margin & Base" = c("basal_cordate_index", "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm", "margin_serration_index", "terminal_lobe_area_frac", "petiole_to_blade_ratio", "auriculate_clasping_score"),
   "Ontogeny & Heteroblasty" = c("ontogeny_efa_slope_pc1", "ontogeny_ect_slope_pc1", "ontogeny_solidity_slope", "ontogeny_ar_slope", "ontogeny_mid_curvature", "heteroblasty_efa_distance", "heteroblasty_ect_distance", "within_rosette_efa_dispersion", "basal_vs_cauline_solidity_delta", "cauline_solidity_med"),
-  "Capitulum & Corymb" = c("involucre_height_mm", "involucre_width_mm", "corymb_peduncle_spacing_mm", "corymb_span_mm", "log1p_capitulum_count", "phyllary_tip_melanism_l", "ray_corona_protrusion"),
+  "Capitulum & Corymb" = c("involucre_height_mm", "involucre_width_mm", "corymb_peduncle_spacing_mm", "corymb_span_mm", "log1p_capitulum_count", "phyllary_tip_melanism_l"),
   "Underground Habit" = c("root_spread_ar", "stolon_bridge_score", "root_crown_width_mm", "root_branching_density")
 )
 

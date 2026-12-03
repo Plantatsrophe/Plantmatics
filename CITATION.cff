@@ -7,7 +7,7 @@ identifiers:
   - type: other
     value: "UNC-BOT-SOP-2026-04-REV5"
     description: "University of North Carolina at Chapel Hill Herbarium (NCU) Standard Operating Procedure Revision 5 (SQLite Schema 20261127)"
-date-released: "2026-11-30"
+date-released: "2026-12-03"
 license: MIT
 repository-code: "https://github.com/Plantatsrophe/Plantmatics"
 authors:
@@ -143,3 +143,208 @@ references:
     volume: 12
     issue: 1
     doi: "10.1002/aps3.11568"
+  - type: article
+    title: "Climatologies at high resolution for the earth's land surface areas"
+    authors:
+      - family-names: "Karger"
+        given-names: "Dirk Nikolaus"
+      - family-names: "Conrad"
+        given-names: "Olaf"
+      - family-names: "Böhner"
+        given-names: "Jürgen"
+      - family-names: "Kawohl"
+        given-names: "Tobias"
+      - family-names: "Kreft"
+        given-names: "Holger"
+      - family-names: "Soria-Auza"
+        given-names: "Rodrigo Wilber"
+      - family-names: "Zimmermann"
+        given-names: "Niklaus E."
+      - family-names: "Linder"
+        given-names: "H. Peter"
+      - family-names: "Kessler"
+        given-names: "Michael"
+    year: 2017
+    journal: "Scientific Data"
+    volume: 4
+    doi: "10.1038/sdata.2017.122"
+  - type: dataset
+    title: "Climatologies at high resolution for the earth's land surface areas (CHELSA Version 2.1)"
+    authors:
+      - family-names: "Karger"
+        given-names: "Dirk Nikolaus"
+      - family-names: "Conrad"
+        given-names: "Olaf"
+      - family-names: "Böhner"
+        given-names: "Jürgen"
+      - family-names: "Kawohl"
+        given-names: "Tobias"
+      - family-names: "Kreft"
+        given-names: "Holger"
+      - family-names: "Soria-Auza"
+        given-names: "Rodrigo Wilber"
+      - family-names: "Zimmermann"
+        given-names: "Niklaus E."
+      - family-names: "Linder"
+        given-names: "H. Peter"
+      - family-names: "Kessler"
+        given-names: "Michael"
+    year: 2021
+    publisher:
+      name: "EnviDat"
+    doi: "10.16904/envidat.228"
+  - type: article
+    title: "Uncertainty matters: Ascertaining where specimens in natural history collections come from and its implications for predicting species distributions"
+    authors:
+      - family-names: "Marcer"
+        given-names: "Arnald"
+      - family-names: "Chapman"
+        given-names: "Arthur D."
+      - family-names: "Wieczorek"
+        given-names: "John R."
+      - family-names: "Picó"
+        given-names: "F. Xavier"
+      - family-names: "Uribe"
+        given-names: "Francesc"
+      - family-names: "Waller"
+        given-names: "John"
+      - family-names: "Ariño"
+        given-names: "Arturo H."
+    year: 2022
+    journal: "Ecography"
+    volume: 2022
+    issue: 8
+    doi: "10.1111/ecog.06025"
+  - type: article
+    title: "Functional diversity metrics using kernel density n-dimensional hypervolumes"
+    authors:
+      - family-names: "Mammola"
+        given-names: "Stefano"
+      - family-names: "Cardoso"
+        given-names: "Pedro"
+    year: 2020
+    journal: "Methods in Ecology and Evolution"
+    volume: 11
+    issue: 8
+    start: 986
+    end: 995
+    doi: "10.1111/2041-210X.13424"
+  - type: article
+    title: "The crucial role of the accessible area in ecological niche modeling and species distribution modeling"
+    authors:
+      - family-names: "Barve"
+        given-names: "Narayani"
+      - family-names: "Barve"
+        given-names: "Vijay"
+      - family-names: "Jiménez-Valverde"
+        given-names: "Alberto"
+      - family-names: "Lira-Noriega"
+        given-names: "Andrés"
+      - family-names: "Maher"
+        given-names: "Sean P."
+      - family-names: "Peterson"
+        given-names: "A. Townsend"
+      - family-names: "Soberón"
+        given-names: "Jorge"
+      - family-names: "Villalobos"
+        given-names: "Fabricio"
+    year: 2011
+    journal: "Ecological Modelling"
+    volume: 222
+    issue: 11
+    start: 1810
+    end: 1819
+    doi: "10.1016/j.ecolmodel.2011.02.011"
+  - type: article
+    title: "Niche Estimation Above and Below the Species Level"
+    authors:
+      - family-names: "Smith"
+        given-names: "Adam B."
+      - family-names: "Godsoe"
+        given-names: "William"
+      - family-names: "Rodríguez-Sánchez"
+        given-names: "Francisco"
+      - family-names: "Wang"
+        given-names: "Hsiao-Hsuan"
+      - family-names: "Warren"
+        given-names: "Dan R."
+    year: 2019
+    journal: "Trends in Ecology & Evolution"
+    doi: "10.1016/j.tree.2018.10.012"
+  - type: article
+    title: "Incorporating intraspecific variation into species distribution models improves distribution predictions, but cannot predict species traits for a wide-spread plant species"
+    authors:
+      - family-names: "Chardon"
+        given-names: "Nicolás I."
+      - family-names: "Pironon"
+        given-names: "Sylvain"
+      - family-names: "Peterson"
+        given-names: "Melissa L."
+      - family-names: "Doak"
+        given-names: "Diane F."
+    year: 2020
+    journal: "Ecography"
+    doi: "10.1111/ecog.04630"
+  - type: article
+    title: "Robust mixture modelling using the t distribution"
+    authors:
+      - family-names: "Peel"
+        given-names: "David"
+      - family-names: "McLachlan"
+        given-names: "Geoffrey J."
+    year: 2000
+    journal: "Statistics and Computing"
+    volume: 10
+    doi: "10.1023/A:1008981510081"
+  - type: article
+    title: "Regularized Discriminant Analysis"
+    authors:
+      - family-names: "Friedman"
+        given-names: "Jerome H."
+    year: 1989
+    journal: "Journal of the American Statistical Association"
+    doi: "10.1080/01621459.1989.10478752"
+  - type: article
+    title: "Selecting the number of components in principal component analysis using cross-validation approximations"
+    authors:
+      - family-names: "Josse"
+        given-names: "Julie"
+      - family-names: "Husson"
+        given-names: "François"
+    year: 2012
+    journal: "Computational Statistics & Data Analysis"
+    doi: "10.1016/j.csda.2011.11.012"
+  - type: article
+    title: "CoordinateCleaner: Standardized cleaning of occurrence records from biological collection databases"
+    authors:
+      - family-names: "Zizka"
+        given-names: "Alexander"
+      - family-names: "Silvestro"
+        given-names: "Daniele"
+      - family-names: "Andermann"
+        given-names: "Tobias"
+      - family-names: "Azevedo"
+        given-names: "Josué"
+      - family-names: "Duarte Ritter"
+        given-names: "Camila"
+      - family-names: "Edler"
+        given-names: "Daniel"
+      - family-names: "Farooq"
+        given-names: "Harith"
+      - family-names: "Herdean"
+        given-names: "Andrei"
+      - family-names: "Ariza"
+        given-names: "María"
+      - family-names: "Scharn"
+        given-names: "Ruud"
+      - family-names: "Svantesson"
+        given-names: "Sten"
+      - family-names: "Wengström"
+        given-names: "Niklas"
+      - family-names: "Zizka"
+        given-names: "Vera"
+      - family-names: "Antonelli"
+        given-names: "Alexandre"
+    year: 2019
+    journal: "Methods in Ecology and Evolution"
+    doi: "10.1111/2041-210X.13152"

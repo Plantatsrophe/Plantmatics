@@ -284,6 +284,40 @@ class TestStep06AuditHygiene(unittest.TestCase):
         self.assertEqual(self.r_res["land_n"], 4)
         self.assertEqual(self.r_res["cong_n"], 4)
 
+    def test_single_individual_gdi_is_undetermined_and_fixed_homeologs_masked(self) -> None:
+        """Verify n=1 taxa report Undetermined_Single_Individual and fixed 0.5 homeologs are masked."""
+        coal_mod = importlib.import_module("scripts.analysis.step06_coalescent_delimitation")
+        mat = np.zeros((5, 80), dtype=np.float64)
+        mat[:, :40] = 0.5
+        mat[1:3, 40:] = 0.0
+        mat[3:5, 40:] = 1.0
+        blk_cols = [cols for cols in np.array_split(np.arange(80), 8)]
+        n_blk = len(blk_cols)
+        diff_blk = np.zeros((n_blk, 5, 5), dtype=np.float64)
+        call_blk = np.zeros((n_blk, 5, 5), dtype=np.float64)
+        w_het = np.zeros((n_blk, 5), dtype=np.float64)
+        w_call = np.zeros((n_blk, 5), dtype=np.float64)
+        for bi, cols in enumerate(blk_cols):
+            sub = mat[:, cols]
+            ok_f = np.isfinite(sub).astype(np.float64)
+            xs, omx = np.where(np.isfinite(sub), sub, 0.0), np.where(np.isfinite(sub), 1.0 - sub, 0.0)
+            call_blk[bi] = (ok_f @ ok_f.T) * 50.0
+            diff_blk[bi] = xs @ omx.T + omx @ xs.T
+            w_call[bi] = np.sum(ok_f, axis=1) * 50.0
+            w_het[bi] = np.sum(2.0 * xs * omx, axis=1)
+        sh_ctx = {"mode": "dosage", "mat": mat, "ok_all": np.isfinite(mat), "blk_cols": blk_cols, "site_scale": 50.0}
+        gdi_df, _ = coal_mod.compute_coalescent_gdi_delimitation(
+            ["SER1", "B1", "B2", "C1", "C2"],
+            ["Packera serpenticola", "Packera B", "Packera B", "Packera C", "Packera C"],
+            diff_blk, call_blk, w_het, w_call, n_boot=40, shared_ctx=sh_ctx,
+        )
+        by_tx = gdi_df.set_index("taxon")
+        self.assertEqual(by_tx.loc["Packera serpenticola", "gdi_classification"], "Undetermined_Single_Individual")
+        self.assertTrue(math.isnan(float(by_tx.loc["Packera serpenticola", "coalescent_gdi"])))
+        self.assertIn("dosage_amova_phi_st", gdi_df.columns)
+        self.assertGreater(float(by_tx.loc["Packera C", "dosage_amova_phi_st"]), 0.80)
+        self.assertGreater(float(by_tx.loc["Packera C", "coalescent_gdi"]), 0.70)
+
 
 if __name__ == "__main__":
     unittest.main()

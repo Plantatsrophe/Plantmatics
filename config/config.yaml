@@ -14,7 +14,7 @@ paths:
   raw_vouchers_dir: "data/raw_vouchers"
   curated_vouchers_csv: "data/tables/curated_vouchers.csv"
   failed_qc_vouchers_csv: "data/tables/failed_qc_vouchers.csv"
-  extraction_manifest_csv: "data/tables/dataset_manifest.csv"
+  extraction_manifest_csv: "data/tables/extracted_leaf_manifest.csv"
   contours_dir: "data/contours"
   masks_dir: "data/masks"
   leaf_efa_harmonics_csv: "data/tables/leaf_efa_harmonics.csv"
@@ -110,7 +110,9 @@ thresholds:
     mode: "stratified_pool_cap"
     mahalanobis_pruning_chisq_quantile: 0.95
     silver_max_pool_share: 0.40
+    # Silver pool cap applies when Type+Gold >= 5; pure-Gold unsupervised anchor floor requires >= 15.
     min_type_gold_for_cap: 5
+    min_gold_pure: 15
     min_type_gold_for_medoid: 3
     tier_0_type: 3.0
     tier_1_gold: 2.0
@@ -193,9 +195,9 @@ plant_component_detector:
   iou: 0.55
   max_det: 1000
   min_box_area: 16
-  include_partial: true
+  include_partial: false
 
-# Phase 3 & 4: Elliptic Fourier Analysis & Statistical Morphometrics (Momocs / MorphoTools2)
+# Phase 3 & 4: Elliptic Fourier Analysis & Statistical Morphometrics (Momocs / mclust)
 # Cohort-adaptive mode dynamically calibrates EFD harmonic order (A1..D24, >=99% cumulative
 # harmonic power within [min_harmonics, max_harmonics]) and retained PCA dimensionality
 # (PC1..PC15, >=95% variance within [min_export_pcs, max_export_pcs]);
@@ -223,7 +225,6 @@ morphometrics:
     target_pca_variance: 0.95
     min_export_pcs: 5
     max_export_pcs: 15
-  gmm: {}
   # Step 03 preserves k = 1 homologous orientation from LeafMachine3's upright
   # `lamina_base -> lamina_tip` frame via rigid horizontal alignment
   # (`align_contour_horizontal_xax()`), vertex-1-preserving CW contour ordering
@@ -241,8 +242,8 @@ morphometrics:
 
 # Phase 5: Macroecology, 19-Variable Bioclimatic/Edaphic Spatial RF & Hopkins Phenology
 # Cohort-adaptive mode derives empirical flowering DOY/latitude envelopes and prunes
-# collinear predictors (|r| < cor_threshold, VIF < vif_threshold) across all 19 WorldClim
-# bioclimatic rasters and 0-15 cm rhizosphere/outcrop layers when N_anchor >= 5; configured
+# collinear predictors (|r| < cor_threshold, VIF < vif_threshold) across CHELSA v2.1 1 km primary
+# (WorldClim v2.1 fallback) bioclimatic rasters and 0 to 15 cm rhizosphere/outcrop layers when N_anchor >= 5; configured
 # bounds below act as safety floors/ceilings and low-sample fallbacks when N_anchor < 5.
 macroecology:
   cohort_adaptive_mode: true
@@ -267,19 +268,6 @@ macroecology:
     ecotype_min_silhouette: 0.40
     ecotype_min_fold_jaccard: 0.60
 
-# Top-level Spatial RF mirror section for direct stage configuration lookup
-spatial_rf:
-  cohort_adaptive_mode: true
-  min_anchor_n_for_empirical: 5
-  cor_threshold: 0.70
-  vif_threshold: 5.0
-  cumulative_importance_cutoff: 0.85
-  min_node_size: 12
-  max_depth: 6
-  sample_fraction: 0.70
-  ecotype_min_silhouette: 0.40
-  ecotype_min_fold_jaccard: 0.60
-
 # Phase 5b: Step 06 Genomic Ingestion, Cytotype Mixture & Coalescent Defaults
 genomics:
   min_hq_reads: 50000
@@ -289,11 +277,9 @@ genomics:
   nquire_min_het_loci: 60
   nquire_strong_delta_bic: 25.0
   nquire_min_delta_logl_per_locus: 0.15
-  nquire_min_abs_delta_logl: 4.0
   default_fallback_ploidy: 2
   cytonuclear_min_containment: 0.80
   cytonuclear_min_shared_kmers: 80
-  its_waxy_min_containment: 0.85
   coalescent_block_len: 122
   coalescent_n_boot: 250
 

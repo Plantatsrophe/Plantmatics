@@ -7,9 +7,11 @@
 # ==============================================================================
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
-for (.s7f in c("step07a_montage_utils.R", "step07b_network_figures.R", "step07c_curation_figures.R")) {
-  for (.p7 in c(file.path("scripts/figures", .s7f), file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), .s7f))) {
-    if (!is.na(.p7) && nzchar(.p7) && file.exists(.p7)) { source(.p7); break }
+if (!exists("render_step07b_complex_network_png", mode = "function") || !exists("render_step07c_curation_type_audit_png", mode = "function")) {
+  for (.s7f in c("step07a_montage_utils.R", "step07b_network_figures.R", "step07c_curation_figures.R")) {
+    for (.p7 in c(file.path("scripts/figures", .s7f), file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), .s7f))) {
+      if (!is.na(.p7) && nzchar(.p7) && file.exists(.p7)) { source(.p7); break }
+    }
   }
 }
 

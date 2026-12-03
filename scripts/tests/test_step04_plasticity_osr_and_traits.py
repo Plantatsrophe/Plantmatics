@@ -346,7 +346,7 @@ class TestStep04PlasticityOSRAndTraits(unittest.TestCase):
                 stopifnot(is.na(cda_two$loocv_accuracy))
                 aud_two <- audit_misidentifications(df_one, cda_two, gmm_two, selected_features = c("PC1", "PC2"))
                 intra_png <- file.path({repr(str(tmp_p))}, "intra_no_fake_loocv.png")
-                render_cda_biplot_4panel_png(aud_two, cda_two, gmm_two, intra_png, c("PC1", "PC2"))
+                render_step04_gmm_cda_png(aud_two, cda_two, gmm_two, intra_png, feature_cols = c("PC1", "PC2"))
                 stopifnot(file.exists(intra_png))
 
                 # 6. Cross-run SQLite open-set recognition invariance under PC sign flips

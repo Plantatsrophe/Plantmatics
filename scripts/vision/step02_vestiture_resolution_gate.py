@@ -28,6 +28,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 import cv2
 import numpy as np
 
+from scripts.core.io_utils import open_sqlite_readonly
 from scripts.vision.lm3_compat import polygon_mask
 
 
@@ -252,33 +253,6 @@ def prepare_physical_scale_interior_patch(
     return (rgb_s, fg_bool)
 
 
-def extract_calibrated_interior_cutout(
-    sheet_bgr: Optional[np.ndarray],
-    mask_u8: Optional[np.ndarray],
-    mask_origin_xy: Tuple[int, int],
-    pixels_per_mm: float,
-    box_mm: float = 6.0,
-) -> Optional[np.ndarray]:
-    """Crop a calibrated `box_mm x box_mm` RGB window centered strictly at the deepest interior lamina pixel."""
-    if sheet_bgr is None or mask_u8 is None or sheet_bgr.size == 0 or mask_u8.size == 0:
-        return None
-    if not math.isfinite(float(pixels_per_mm)) or float(pixels_per_mm) <= 0.0:
-        return None
-    dist = _bordered_distance_transform(mask_u8)
-    max_d = float(dist.max())
-    if max_d < max(8.0, 1.0 * float(pixels_per_mm)):
-        return None
-    cy_l, cx_l = np.unravel_index(int(np.argmax(dist)), dist.shape)
-    sh, sw = sheet_bgr.shape[:2]
-    cy_s, cx_s = int(mask_origin_xy[1]) + int(cy_l), int(mask_origin_xy[0]) + int(cx_l)
-    half_px = max(24, min(int(round(0.5 * float(box_mm) * float(pixels_per_mm))), int(round(0.85 * max_d))))
-    y0, y1 = max(0, cy_s - half_px), min(sh, cy_s + half_px)
-    x0, x1 = max(0, cx_s - half_px), min(sw, cx_s + half_px)
-    if (y1 - y0) < 24 or (x1 - x0) < 24:
-        return None
-    return cv2.cvtColor(sheet_bgr[y0:y1, x0:x1], cv2.COLOR_BGR2RGB)
-
-
 def _build_gabor_bank() -> List[np.ndarray]:
     kernels: List[np.ndarray] = []
     for sigma, lambd in ((1.5, 4.0), (3.0, 8.0)):
@@ -359,7 +333,7 @@ def get_cached_ro_sqlite_conn(db_path_str: Optional[str]) -> Optional[sqlite3.Co
     p = Path(db_path_str)
     if not p.is_file():
         return None
-    c = sqlite3.connect(f"file:{p.resolve()}?mode=ro", uri=True)
+    c = open_sqlite_readonly(p)
     _RO_SQLITE_CONNS[db_path_str] = c
     return c
 
@@ -451,7 +425,6 @@ __all__ = (
     "compute_sheet_optical_acuity",
     "sheet_passes_vestiture_resolution_gate",
     "prepare_physical_scale_interior_patch",
-    "extract_calibrated_interior_cutout",
     "load_native_leaf_polys_and_midveins",
     "rasterize_matched_native_leaf_mask",
     "get_cached_ro_sqlite_conn",

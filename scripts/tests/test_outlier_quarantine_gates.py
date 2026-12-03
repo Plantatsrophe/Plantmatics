@@ -3,9 +3,6 @@
 from __future__ import annotations
 
 import inspect
-import os
-import shutil
-import subprocess
 import sys
 import tempfile
 import textwrap
@@ -18,17 +15,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-
-def _find_rscript() -> str | None:
-    """Locate an Rscript executable on PATH for warm-R statistical checks."""
-    return shutil.which("Rscript")
-
-
-FAST_AUDIT = (
-    os.environ.get("PLANTMATICS_FAST_AUDIT") == "1"
-    or os.environ.get("PACKERA_FAST_AUDIT") == "1"
-)
-RSCRIPT_BIN = _find_rscript()
+from scripts.tests._r_session import rscript_available, run_warm_r_cmd
 
 
 def _resolve_coord_classifier(module: Any) -> Callable[..., tuple[bool, str]]:
@@ -84,7 +71,8 @@ _R_QUARANTINE_SCRIPT = textwrap.dedent(
     source(file.path(repo_root, "scripts", "analysis", "step06_rogue_sequence_qc.R"))
     source(file.path(repo_root, "scripts", "analysis", "step06_public_backbone.R"))
 
-    on.exit(setwd(repo_root), add = TRUE)
+    old_wd <- getwd()
+    on.exit(setwd(old_wd), add = TRUE)
     setwd(tmp_dir)
 
     # --- Step 05: flag_coordinate_uncertainty ---
@@ -362,7 +350,7 @@ class OutlierQuarantineGateTests(unittest.TestCase):
                 conn.close()
 
     @unittest.skipIf(
-        FAST_AUDIT or RSCRIPT_BIN is None,
+        not rscript_available(),
         "Warm-R quarantine test skipped during --fast audit or when Rscript is unavailable.",
     )
     def test_step05_and_step06_outlier_quarantine_warm_r(self) -> None:
@@ -371,17 +359,18 @@ class OutlierQuarantineGateTests(unittest.TestCase):
             tmp_path = Path(tmpdir)
             r_script_path = tmp_path / "verify_quarantine_gates.R"
             r_code = (
-                _R_QUARANTINE_SCRIPT
+                "local({\n"
+                + _R_QUARANTINE_SCRIPT
                 .replace("__REPO_ROOT__", PROJECT_ROOT.as_posix())
                 .replace("__TMP_DIR__", tmp_path.as_posix())
+                + "\n})\n"
             )
             r_script_path.write_text(r_code, encoding="utf-8")
-            proc = subprocess.run(
-                [RSCRIPT_BIN, "--vanilla", str(r_script_path)],
-                cwd=str(PROJECT_ROOT),
-                capture_output=True,
-                text=True,
-                check=False,
+            proc = run_warm_r_cmd(
+                ["Rscript", str(r_script_path)],
+                stage_key="step06",
+                cwd=PROJECT_ROOT,
+                skip_figures=True,
             )
             if proc.returncode != 0:
                 self.fail(

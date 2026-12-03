@@ -2,7 +2,7 @@
 # Script: 04_gmm_morphotools.R - Packera Morphometrics Pipeline (NCU)
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 suppressPackageStartupMessages({
-  for (pkg in c("MASS", "mclust", "clustvarsel", "MorphoTools2", "RRPP", "vegan", "dplyr", "readr", "tibble", "ggplot2", "optparse")) {
+  for (pkg in c("MASS", "mclust", "clustvarsel", "RRPP", "vegan", "dplyr", "readr", "tibble", "ggplot2", "optparse")) {
     if (requireNamespace(pkg, quietly = TRUE)) library(pkg, character.only = TRUE)
   }
 })
@@ -21,14 +21,15 @@ suppressPackageStartupMessages({
 .src_s04("morphometrics/plasticity_mitigation_utils.R", "merge_plastic_gmm_components_ridgeline")
 .src_s04("morphometrics/gmm_icl_bootstrap_utils.R", "apply_gmm_icl_bootstrap_gate")
 .src_s04("core/db_utils.R", "fetch_step04_morphometrics_from_db")
-.src_s04("morphometrics/step04_allometry_merger_utils.R", force = TRUE)
-.src_s04("morphometrics/step04_trait_projection_utils.R", force = TRUE); .src_s04("morphometrics/step04_batch_quarantine_utils.R", force = TRUE)
+.src_s04("morphometrics/step04_allometry_merger_utils.R", "load_step04_morphometrics_config")
+.src_s04("morphometrics/step04_trait_projection_utils.R", "prepare_step04_standardized_features"); .src_s04("morphometrics/step04_batch_quarantine_utils.R", "is_step04_visual_batch_trait")
 
 .basal_primary_mask <- function(df) {
   if ("morph_tier_source" %in% names(df)) is.na(df$morph_tier_source) | !(df$morph_tier_source %in% c("Cauline_Only_Fallback", "Transitional_Passive")) else rep(TRUE, nrow(df))
 }
 .write_atomic_csv_s04 <- function(d, path, use_dt = FALSE, na = "NA") {
   if (is.null(path) || !nzchar(path)) return(invisible(NULL))
+  if (exists("write_packera_csv_atomic", mode = "function")) return(write_packera_csv_atomic(d, path, use_dt = use_dt, na = na))
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE); tmp <- paste0(path, ".", Sys.getpid(), ".tmp")
   if (use_dt && requireNamespace("data.table", quietly = TRUE)) data.table::fwrite(d, file = tmp, na = na, quote = "auto", logical01 = FALSE) else write.csv(d, file = tmp, row.names = FALSE, na = na)
   file.rename(tmp, path)

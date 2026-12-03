@@ -2,7 +2,7 @@
 """Stage public Packera cytological, C-value, and label chromosome records flat into `data/cytology/`."""
 from __future__ import annotations
 
-import argparse, csv, hashlib, html, io, json, logging, os, re, sqlite3, sys, tempfile, time, zipfile
+import argparse, csv, hashlib, html, io, json, logging, re, sqlite3, sys, tempfile, time, zipfile
 import urllib.error, urllib.parse, urllib.request
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
@@ -15,7 +15,13 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from scripts.core.db import get_db_connection, resolve_db_path, upsert_cytological_records, upsert_taxon_cytology_summary
 from scripts.core.harvester import standardize_packera_taxon
-from scripts.core.io_utils import atomic_write_bytes, atomic_write_csv_rows, ensure_flat_filename
+from scripts.core.io_utils import (
+    CrossHostAuthStripRedirectHandler,
+    atomic_write_bytes,
+    atomic_write_csv_rows,
+    ensure_flat_filename,
+    http_request_bytes,
+)
 from scripts.core.taxonomy_authority import generate_exsiccatae_key, normalize_collector, normalize_record_number
 
 try:
@@ -37,13 +43,7 @@ RECORD_COLUMNS: Tuple[str, ...] = ("cytology_id", "source_db", "source_record_id
 SUMMARY_COLUMNS: Tuple[str, ...] = ("species_standardized", "n_cytology_records", "n_direct_cytovouchers", "modal_sporophytic_2n", "modal_base_x", "modal_ploidy_level", "reported_cytotypes", "is_multi_cytotype_taxon", "has_dysploid_series", "has_odd_polyploid_or_apomixis", "mean_2c_pg", "breeding_system_summary")
 
 
-class _CrossHostAuthStripRedirectHandler(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req: urllib.request.Request, fp: Any, code: int, msg: str, headers: Any, newurl: str):
-        nr = super().redirect_request(req, fp, code, msg, headers, newurl)
-        if nr and urllib.parse.urlparse(req.full_url).netloc.lower() != urllib.parse.urlparse(newurl).netloc.lower():
-            for h in ("Authorization", "Cookie"):
-                nr.headers.pop(h, None); nr.unredirected_hdrs.pop(h, None)
-        return nr
+_CrossHostAuthStripRedirectHandler = CrossHostAuthStripRedirectHandler
 
 
 def _ensure_flat_filename(root: Path, filename: str) -> Path:
@@ -55,15 +55,16 @@ def _ensure_flat_filename(root: Path, filename: str) -> Path:
 
 
 def _http_request(url: str, timeout: int = 25, retries: int = 3) -> bytes:
-    opener, last_err = urllib.request.build_opener(_CrossHostAuthStripRedirectHandler), None
-    for attempt in range(retries):
-        try:
-            with opener.open(urllib.request.Request(url, headers={"User-Agent": _UA, "Accept": "application/json,text/html,*/*"}), timeout=timeout) as r: return r.read()
-        except Exception as exc:
-            last_err = exc
-            if (isinstance(exc, urllib.error.HTTPError) and exc.code not in (429, 500, 502, 503, 504)) or attempt == retries - 1: raise
-        time.sleep(1.2 * (2 ** attempt))
-    raise last_err if last_err else RuntimeError(url)
+    return http_request_bytes(
+        url,
+        headers={"Accept": "application/json,text/html,*/*"},
+        timeout=timeout,
+        retries=retries,
+        retry_backoff=1.2,
+        strip_cross_host_auth=True,
+        user_agent=_UA,
+        gunzip=False,
+    )
 
 
 def _load_sqlite_context(db_path: Optional[Path]) -> Tuple[Dict[str, str], Dict[str, Any]]:

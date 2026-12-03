@@ -189,7 +189,3 @@ if (!exists("screen_public_fasta_outliers", mode = "function") || !exists(".empt
     waxy_lineage_match = wx_r$match, combined_its_waxy_concordant = comb_ok, fasta_rogue_audit = fasta_audit
   )
 }
-
-.place_organellar_loci <- function(raw_geno_dir, out_dir, sample_ids, min_containment = 0.80, min_shared_11mers = 80L) {
-  .match_skimmed_organellar_11mers(raw_geno_dir, sample_ids, min_containment = min_containment, min_shared_11mers = min_shared_11mers, out_dir = out_dir)$placement_df
-}

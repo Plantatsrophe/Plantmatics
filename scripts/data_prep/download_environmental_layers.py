@@ -65,7 +65,6 @@ from scripts.data_prep.env_sgmc_3dep_utils import (
     USGS_3DEP_EXPORT_URL,
     _atomic_download as _atomic_download_impl,
     _fetch_json as _fetch_json_impl,
-    _is_nonempty_file,
     _is_valid_tiff,
     collect_voucher_dem_tiles,
     ensure_dem_3dep_layers as _ensure_dem_3dep_layers_impl,

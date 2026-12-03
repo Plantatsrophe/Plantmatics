@@ -13,17 +13,8 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 import cv2
 import numpy as np
 
+from scripts.core.io_utils import safe_finite_float as _safe_finite
 from scripts.vision.step02_rosette_crown_pose import _extract_xy_point, _parse_basal_leaf_pose
-
-
-def _safe_finite(val: Any) -> Optional[float]:
-    if val is None:
-        return None
-    try:
-        fv = float(val)
-        return fv if np.isfinite(fv) else None
-    except (TypeError, ValueError):
-        return None
 
 
 def _safe_nonneg_float(val: Any) -> Optional[float]:

@@ -37,7 +37,7 @@ def check_environment(args: Optional[argparse.Namespace] = None) -> bool:
     warning_count = 0
 
     print("=" * 79)
-    print("Packera Morphometrics Pipeline: Environment & Dependency Diagnostic")
+    print("Plantmatics Morphometrics & Delimitation Pipeline: Environment Diagnostic")
     print("=" * 79)
 
     # -------------------------------------------------------------------------
@@ -53,31 +53,59 @@ def check_environment(args: Optional[argparse.Namespace] = None) -> bool:
         print(f"  [FAIL] Python version: {py_ver_str} is unsupported (>= 3.10 required).")
         critical_failure = True
 
-    # PyTorch & CUDA check
+    # ONNX Runtime / nvidia-smi CUDA check (with optional PyTorch fallback)
+    gpu_reported = False
     try:
-        import torch
-        if torch.cuda.is_available():
-            dev_name = torch.cuda.get_device_name(0)
-            props = torch.cuda.get_device_properties(0)
-            vram_gb = props.total_memory / (1024 ** 3)
-            print(f"  [PASS] PyTorch CUDA acceleration: {dev_name} ({vram_gb:.2f} GB VRAM)")
-        else:
-            print("  [WARN] CUDA acceleration unavailable; PyTorch operations will run on CPU.")
-            warning_count += 1
-            if strict:
-                critical_failure = True
+        ort_mod = _importlib.import_module("onnxruntime")
+        provs = ort_mod.get_available_providers() if hasattr(ort_mod, "get_available_providers") else []
+        if isinstance(provs, (list, tuple, set)) and any("CUDA" in str(p).upper() for p in provs):
+            print("  [PASS] ONNX Runtime CUDAExecutionProvider available.")
+            gpu_reported = True
     except ImportError:
-        print("  [WARN] PyTorch is not installed in current environment; cannot probe CUDA.")
+        pass
+    if not gpu_reported:
+        nv_bin = _shutil.which("nvidia-smi")
+        if nv_bin:
+            try:
+                nv_proc = _subprocess.run([nv_bin, "-L"], capture_output=True, text=True, timeout=5)
+                if nv_proc.returncode == 0 and isinstance(nv_proc.stdout, str) and "GPU" in nv_proc.stdout:
+                    first_gpu = nv_proc.stdout.strip().splitlines()[0]
+                    print(f"  [PASS] NVIDIA GPU driver detected: {first_gpu}")
+                    gpu_reported = True
+            except Exception:
+                pass
+    if not gpu_reported:
+        try:
+            torch_mod = _importlib.import_module("torch")
+            cuda_obj = getattr(torch_mod, "cuda", None)
+            avail = cuda_obj.is_available() if cuda_obj is not None and hasattr(cuda_obj, "is_available") else False
+            if isinstance(avail, bool) and avail:
+                dev_name = cuda_obj.get_device_name(0)
+                props = cuda_obj.get_device_properties(0)
+                try:
+                    vram_gb = float(props.total_memory) / (1024 ** 3)
+                    print(f"  [PASS] PyTorch CUDA acceleration: {dev_name} ({vram_gb:.2f} GB VRAM)")
+                except (TypeError, ValueError):
+                    print(f"  [PASS] PyTorch CUDA acceleration: {dev_name}")
+                gpu_reported = True
+        except ImportError:
+            pass
+    if not gpu_reported:
+        print("  [WARN] CUDA acceleration unavailable in active environment; LeafMachine3/.venv uses ONNX Runtime GPU.")
         warning_count += 1
         if strict:
             critical_failure = True
 
-    # Core package imports
+    # Core and optional Python package imports
     core_packages = [
         ("cv2", "OpenCV"),
-        ("torch", "PyTorch"),
-        ("pygbif", "pygbif"),
+        ("numpy", "NumPy"),
+        ("pandas", "pandas"),
+        ("scipy", "SciPy"),
+        ("matplotlib", "Matplotlib"),
         ("yaml", "PyYAML"),
+        ("aiohttp", "aiohttp"),
+        ("sklearn", "scikit-learn"),
     ]
     for pkg_module, pkg_display in core_packages:
         try:
@@ -89,18 +117,34 @@ def check_environment(args: Optional[argparse.Namespace] = None) -> bool:
             print(f"         Remediation: pip install {pkg_module}")
             critical_failure = True
 
+    optional_py_packages = [
+        ("pygbif", "pygbif"),
+        ("duckdb", "DuckDB"),
+        ("onnxruntime", "ONNX Runtime"),
+    ]
+    for opt_mod_name, opt_display in optional_py_packages:
+        try:
+            opt_mod = _importlib.import_module(opt_mod_name)
+            opt_ver = getattr(opt_mod, "__version__", "installed")
+            print(f"  [PASS] Optional Python package '{opt_mod_name}' ({opt_display}): version {opt_ver}")
+        except ImportError:
+            print(f"  [INFO] Optional Python package '{opt_mod_name}' ({opt_display}) not installed.")
+
     # -------------------------------------------------------------------------
     # 2. R Runtime & Statistical Packages
     # -------------------------------------------------------------------------
     print("\n[2/4] R Runtime & Statistical Packages:")
     rscript_bin = _shutil.which("Rscript")
-    required_r_pkgs = ['Momocs', 'mclust', 'MorphoTools2', 'spatialRF', 'terra', 'tidyverse', 'optparse']
-    optional_r_pkgs = ['RRPP', 'clustvarsel', 'geodata', 'ranger', 'adespatial', 'blockCV', 'ecospat']
-    cran_r_pkgs = [
-        "remotes", "tidyverse", "optparse", "mclust", "clustvarsel", "MorphoTools2",
-        "RRPP", "vegan", "terra", "sf", "geodata", "soilDB", "spatialRF", "ranger",
-        "adespatial", "blockCV", "ecospat", "ENMTools", "patchwork", "viridis",
+    required_r_pkgs = [
+        "Momocs", "mclust", "terra", "sf", "DBI", "RSQLite",
+        "jsonlite", "tidyverse", "optparse", "patchwork", "MASS",
     ]
+    optional_r_pkgs = [
+        "RRPP", "vegan", "cluster", "ranger", "FactoMineR", "glmnet",
+        "ape", "phangorn", "igraph", "clustvarsel", "geodata", "soilDB",
+        "adespatial", "blockCV", "spatialRF", "data.table", "matrixStats", "yaml",
+    ]
+    cran_r_pkgs = ["remotes"] + [p for p in (required_r_pkgs + optional_r_pkgs) if p != "Momocs"]
     cran_pkg_str = ", ".join(f'"{p}"' for p in cran_r_pkgs)
     remediation_two_step = (
         f"Rscript -e 'install.packages(c({cran_pkg_str}), repos=\"https://cloud.r-project.org\"); "
@@ -109,7 +153,7 @@ def check_environment(args: Optional[argparse.Namespace] = None) -> bool:
 
     if not rscript_bin:
         print("  [FAIL] 'Rscript' binary not found in system $PATH.")
-        print("         R (>= 4.3) is required for Momocs, MorphoTools2, and spatialRF.")
+        print("         R (>= 4.3) is required for Momocs, mclust, and spatial stats.")
         print("         Remediation:")
         print("           1. Install R (>= 4.3) via system package manager (e.g., apt-get install r-base r-base-dev).")
         print("           2. Install required CRAN packages and Momocs (from GitHub):")
@@ -130,9 +174,11 @@ def check_environment(args: Optional[argparse.Namespace] = None) -> bool:
         except Exception:
             print(f"  [PASS] Rscript executable: {rscript_bin}")
 
+        req_vec_r = ", ".join(f"'{p}'" for p in required_r_pkgs)
+        opt_vec_r = ", ".join(f"'{p}'" for p in optional_r_pkgs)
         r_probe_cmd = (
-            "pkgs <- c('Momocs', 'mclust', 'MorphoTools2', 'spatialRF', 'terra', 'tidyverse', 'optparse'); "
-            "opt_pkgs <- c('RRPP', 'clustvarsel', 'geodata', 'ranger', 'adespatial', 'blockCV', 'ecospat'); "
+            f"pkgs <- c({req_vec_r}); "
+            f"opt_pkgs <- c({opt_vec_r}); "
             "missing <- pkgs[!sapply(pkgs, requireNamespace, quietly=TRUE)]; "
             "opt_ok <- opt_pkgs[sapply(opt_pkgs, requireNamespace, quietly=TRUE)]; "
             "opt_miss <- opt_pkgs[!sapply(opt_pkgs, requireNamespace, quietly=TRUE)]; "

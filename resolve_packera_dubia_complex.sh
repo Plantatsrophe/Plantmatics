@@ -7,9 +7,11 @@
 #   delimitation, unconfounded 15 km spatial/monographer sensitivity audits,
 #   and supervised candidate-lineage diagnosability workflow inside a single
 #   timestamped parent folder runs/<prefix>_YYYYMMDD_HHMMSS/.
-#   Forwards all CLI flags (--prefix, --parent-run-id, --resume, --force,
-#   --threads, --gpu-batch-size, --dry-run, --skip-discovery, --skip-harvest,
-#   --summarize-only, --focal-taxon) to scripts/pipeline/resolve_focal_species_complex.py.
+#   Forwards all CLI flags (--focal-taxon, --prefix, --parent-run-id,
+#   --discovery-run-id, --geographic-scope, --gold-anchors, --spatial-thin-km,
+#   --resume, --force, --gold-only, --skip-harvest, --skip-discovery,
+#   --summarize-only, --dry-run, -j/--threads, --gpu-batch-size, --db,
+#   --output-dir) to scripts/pipeline/resolve_focal_species_complex.py.
 # ==============================================================================
 
 set -euo pipefail

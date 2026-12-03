@@ -221,17 +221,18 @@ connect_packera_db <- function(
   .apply_packera_sqlite_pragmas_r(conn, read_only = FALSE)
 
   cur_ver <- .get_sqlite_user_version_r(conn)
-  v_fields_chk <- if (db_table_exists_safe(conn, "vouchers")) tryCatch(DBI::dbListFields(conn, "vouchers"), error = function(e) character(0)) else c("typified_basionym", "verbatim_taxon_concept", "concept_synonymy_status", "identification_year", "is_open_or_hybrid_concept")
+  v_fields_chk <- if (db_table_exists_safe(conn, "vouchers")) tryCatch(DBI::dbListFields(conn, "vouchers"), error = function(e) character(0)) else c("typified_basionym", "verbatim_taxon_concept", "concept_synonymy_status", "identification_year", "is_open_or_hybrid_concept", "is_sensitive_locality")
+  pi_fields_chk <- if (db_table_exists_safe(conn, "plant_individuals")) tryCatch(DBI::dbListFields(conn, "plant_individuals"), error = function(e) character(0)) else c("root_spread_ar", "stolon_bridge_score", "root_crown_width_mm", "root_branching_density")
   el_fields_chk <- if (db_table_exists_safe(conn, "extracted_leaves")) tryCatch(DBI::dbListFields(conn, "extracted_leaves"), error = function(e) character(0)) else c("leaf_zone", "ect_path", "bbox_x1", "basal_cordate_index", "blade_cie_l_q85_sheet_delta", "is_abaxial_pressed_leaf", "ect_qc_pass", "vest_gabor_aniso")
-  vrp_fields_chk <- if (db_table_exists_safe(conn, "voucher_reproductive_phenology")) tryCatch(DBI::dbListFields(conn, "voucher_reproductive_phenology"), error = function(e) character(0)) else c("corymb_head_count_est", "radiate_head_fraction", "ray_corona_protrusion", "corymb_span_mm")
+  vrp_fields_chk <- if (db_table_exists_safe(conn, "voucher_reproductive_phenology")) tryCatch(DBI::dbListFields(conn, "voucher_reproductive_phenology"), error = function(e) character(0)) else c("corymb_head_count_est", "radiate_head_fraction", "phyllary_tip_melanism_l", "corymb_span_mm")
   leh_fields_chk <- if (db_table_exists_safe(conn, "leaf_efa_harmonics")) tryCatch(DBI::dbListFields(conn, "leaf_efa_harmonics"), error = function(e) character(0)) else c("scale_source", "bbox_x1", "lamina_trace_length_mm", "basal_cordate_index", "blade_cie_l_q85_sheet_delta", "is_abaxial_pressed_leaf", "ECT_PC8", "ect_qc_pass")
   om_fields_chk <- if (db_table_exists_safe(conn, "otu_morphometrics")) tryCatch(DBI::dbListFields(conn, "otu_morphometrics"), error = function(e) character(0)) else c("cauline_leaf_count", "ECT_PC1", "ECT_PC8", "scale_source", "basal_cordate_index", "blade_cie_l_q85_sheet_delta", "abaxial_leaf_fraction", "ontogeny_s_min", "ontogeny_mid_curvature", "hgb_predicted_taxon", "student_t_gmm_k")
-  ec_fields_chk <- if (db_table_exists_safe(conn, "environmental_cache")) tryCatch(DBI::dbListFields(conn, "environmental_cache"), error = function(e) character(0)) else c("ssurgo_lithic_series_pct")
+  ec_fields_chk <- if (db_table_exists_safe(conn, "environmental_cache")) tryCatch(DBI::dbListFields(conn, "environmental_cache"), error = function(e) character(0)) else c("ssurgo_lithic_series_pct", "topo_tri_500m", "topo_elev_range_500m", "climate_source")
   srf_fields_chk <- if (db_table_exists_safe(conn, "spatial_rf_predictions")) tryCatch(DBI::dbListFields(conn, "spatial_rf_predictions"), error = function(e) character(0)) else c(
     "ecotype_regime", "lithic_outcrop_index", "summer_moisture_deficit_idx", "maritime_continentality_idx",
     "hopkins_adjusted_doy", "hopkins_adjusted_doy_resid", "anthesis_dominance_weight",
     "allochronic_bimodality_delta_bic", "nearest_type_niche_basionym", "nearest_type_basionym_edaphic_z",
-    "env_mahal_d2", "env_mcd_outlier_flag"
+    "env_mahal_d2", "env_mcd_outlier_flag", "habitat_text_class", "niche_bc_5d", "niche_sorensen_hv"
   )
   gs_fields_chk <- if (db_table_exists_safe(conn, "genomic_samples")) tryCatch(DBI::dbListFields(conn, "genomic_samples"), error = function(e) character(0)) else c(
     "exsiccatae_key", "genbank_accession", "coordinateUncertainty",
@@ -244,17 +245,18 @@ connect_packera_db <- function(
     "is_marginal_range_extension"
   )
   mv_fields_chk <- if (db_table_exists_safe(conn, "v_integrative_triage_master")) tryCatch(DBI::dbListFields(conn, "v_integrative_triage_master"), error = function(e) character(0)) else character(0)
-  v_has_concept <- all(c("typified_basionym", "verbatim_taxon_concept", "concept_synonymy_status", "identification_year", "is_open_or_hybrid_concept") %in% v_fields_chk)
+  v_has_concept <- all(c("typified_basionym", "verbatim_taxon_concept", "concept_synonymy_status", "identification_year", "is_open_or_hybrid_concept", "is_sensitive_locality") %in% v_fields_chk)
+  pi_has_latest <- all(c("root_spread_ar", "stolon_bridge_score", "root_crown_width_mm", "root_branching_density") %in% pi_fields_chk)
   el_has_zone <- all(c("leaf_zone", "ect_path", "bbox_x1", "basal_cordate_index", "blade_cie_l_q85_sheet_delta", "is_abaxial_pressed_leaf", "ect_qc_pass", "vest_gabor_aniso") %in% el_fields_chk)
-  vrp_has_latest <- all(c("corymb_head_count_est", "radiate_head_fraction", "ray_corona_protrusion", "corymb_span_mm") %in% vrp_fields_chk)
+  vrp_has_latest <- all(c("corymb_head_count_est", "radiate_head_fraction", "phyllary_tip_melanism_l", "corymb_span_mm") %in% vrp_fields_chk)
   leh_has_latest <- all(c("scale_source", "bbox_x1", "lamina_trace_length_mm", "basal_cordate_index", "blade_cie_l_q85_sheet_delta", "is_abaxial_pressed_leaf", "ECT_PC8", "ect_qc_pass") %in% leh_fields_chk)
   om_has_cauline <- all(c("cauline_leaf_count", "ECT_PC1", "ECT_PC8", "scale_source", "basal_cordate_index", "blade_cie_l_q85_sheet_delta", "abaxial_leaf_fraction", "ontogeny_s_min", "ontogeny_mid_curvature", "hgb_predicted_taxon", "student_t_gmm_k") %in% om_fields_chk)
-  ec_has_latest <- all(c("ssurgo_lithic_series_pct") %in% ec_fields_chk)
+  ec_has_latest <- all(c("ssurgo_lithic_series_pct", "topo_tri_500m", "topo_elev_range_500m", "climate_source") %in% ec_fields_chk)
   srf_has_latest <- all(c(
     "ecotype_regime", "lithic_outcrop_index", "summer_moisture_deficit_idx", "maritime_continentality_idx",
     "hopkins_adjusted_doy", "hopkins_adjusted_doy_resid", "anthesis_dominance_weight",
     "allochronic_bimodality_delta_bic", "nearest_type_niche_basionym", "nearest_type_basionym_edaphic_z",
-    "env_mahal_d2", "env_mcd_outlier_flag"
+    "env_mahal_d2", "env_mcd_outlier_flag", "habitat_text_class", "niche_bc_5d", "niche_sorensen_hv"
   ) %in% srf_fields_chk)
   gs_has_latest <- all(c(
     "exsiccatae_key", "genbank_accession", "coordinateUncertainty",
@@ -288,15 +290,17 @@ connect_packera_db <- function(
     "nwpl_indicator_code", "nwpl_wetland_score",
     "is_centroid_or_inst_coord", "coord_quarantine_reason",
     "typified_basionym", "verbatim_taxon_concept", "concept_synonymy_status",
-    "identification_year", "is_open_or_hybrid_concept",
+    "identification_year", "is_open_or_hybrid_concept", "is_sensitive_locality",
     "env_mahal_d2", "env_mcd_outlier_flag",
     "ssurgo_lithic_series_pct",
     "ecotype_regime", "lithic_outcrop_index", "summer_moisture_deficit_idx", "maritime_continentality_idx",
     "hopkins_adjusted_doy", "hopkins_adjusted_doy_resid", "anthesis_dominance_weight",
-    "allochronic_bimodality_delta_bic", "nearest_type_niche_basionym", "nearest_type_basionym_edaphic_z"
+    "allochronic_bimodality_delta_bic", "nearest_type_niche_basionym", "nearest_type_basionym_edaphic_z",
+    "habitat_text_class", "niche_bc_5d", "niche_sorensen_hv",
+    "ECT_PC8", "hgb_predicted_taxon", "student_t_gmm_k", "root_spread_ar", "phyllary_tip_melanism_l"
   ) %in% mv_fields_chk)
   if (cur_ver >= PLANTMATICS_SCHEMA_USER_VERSION &&
-    v_has_concept && el_has_zone && vrp_has_latest && leh_has_latest && om_has_cauline &&
+    v_has_concept && pi_has_latest && el_has_zone && vrp_has_latest && leh_has_latest && om_has_cauline &&
     ec_has_latest && srf_has_latest && gs_has_latest && ct_has_latest && mv_has_latest &&
     (identical(eff_path, ":memory:") || (
       db_table_exists_safe(conn, "v_integrative_triage_master") &&
@@ -336,7 +340,7 @@ connect_packera_db <- function(
         "cda_oof_posterior_prob", "self_morph_mahal_d2", "open_set_df",
         "is_passive", "scale_source",
         "AR_inv_std", "reproductive_trait_status", "corymb_head_count_est", "radiate_head_fraction",
-        "basal_cordate_index", "blade_cie_l_q85_sheet_delta", "abaxial_leaf_fraction", "ontogeny_s_min", "ontogeny_mid_curvature", "ontogeny_s_min", "ontogeny_mid_curvature",
+        "basal_cordate_index", "blade_cie_l_q85_sheet_delta", "abaxial_leaf_fraction", "ontogeny_s_min", "ontogeny_mid_curvature",
         "ecoregion_can1", "ecoregion_can2",
         "w_geno_kappa", "geno_predicted_taxon", "geno_linkage_tier", "is_geno_admixed",
         "coalescent_gdi", "hybrid_generation_class", "cytonuclear_discordant",

@@ -142,8 +142,7 @@ render_step05d_substrate_niche_png <- function(
     if (exists("add_nomenclatural_type_layer_gg", mode = "function")) p_tmp <- add_nomenclatural_type_layer_gg(p_tmp, geo_ok, ".gx", ".gy", show_uncertain_coord = FALSE)
     p_tmp
   } else {
-    ggplot2::ggplot() + ggplot2::annotate("text", x = 0.5, y = 0.5, label = "USGS DS-801 geochemistry layers\nnot populated in cohort", color = "#6B7280", size = 3.2) +
-      theme_packera_pub(base_size = 9.0) + ggplot2::labs(title = "A. Soil Geochemistry Niche", x = NULL, y = NULL)
+    empty_packera_panel_gg("A. Soil Geochemistry Niche", "USGS DS-801 geochemistry layers\nnot populated in cohort", base_size = 9.0, text_size = 3.2)
   }
 
   # Panel B: USGS SGMC Bedrock Lithology Fidelity Heatmap (Species x Top 8 Rock Classes)
@@ -169,8 +168,7 @@ render_step05d_substrate_niche_png <- function(
         ggplot2::labs(title = "B. USGS SGMC Bedrock Lithology Fidelity", subtitle = sprintf("Within-group occurrence share across bedrock classes (n = %d; >=8%% labeled)", nrow(dl)), x = NULL, y = NULL)
     } else ggplot2::ggplot() + theme_packera_pub(base_size = 9.0) + ggplot2::labs(title = "B. USGS SGMC Bedrock Lithology Fidelity", subtitle = "Insufficient non-NA lithology assignments")
   } else {
-    ggplot2::ggplot() + ggplot2::annotate("text", x = 0.5, y = 0.5, label = "SGMC bedrock lithology\nnot populated in cohort", color = "#6B7280", size = 3.2) +
-      theme_packera_pub(base_size = 9.0) + ggplot2::labs(title = "B. Bedrock Lithology Fidelity", x = NULL, y = NULL)
+    empty_packera_panel_gg("B. Bedrock Lithology Fidelity", "SGMC bedrock lithology\nnot populated in cohort", base_size = 9.0, text_size = 3.2)
   }
 
   # Panel C: Pure-ggplot2 USDA Soil Texture Ternary Diagram
@@ -189,8 +187,7 @@ render_step05d_substrate_niche_png <- function(
     if (exists("add_nomenclatural_type_layer_gg", mode = "function")) p_h <- add_nomenclatural_type_layer_gg(p_h, hw_ok, ".lx", ".wy", show_uncertain_coord = FALSE)
     p_h
   } else {
-    ggplot2::ggplot() + ggplot2::annotate("text", x = 0.5, y = 0.5, label = "Lithic outcrop / wetland seepage\nindices unavailable in cohort", color = "#6B7280", size = 3.2) +
-      theme_packera_pub(base_size = 9.0) + ggplot2::labs(title = "D. Rock-Outcrop vs. Wetland Seepage Niche", x = NULL, y = NULL)
+    empty_packera_panel_gg("D. Rock-Outcrop vs. Wetland Seepage Niche", "Lithic outcrop / wetland seepage\nindices unavailable in cohort", base_size = 9.0, text_size = 3.2)
   }
 
   leg_05d <- if (exists("build_shared_taxon_legend_gg", mode = "function")) {

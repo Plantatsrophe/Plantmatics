@@ -242,6 +242,23 @@ class TestDownloadEnvironmentalLayers(unittest.TestCase):
         synth_args = parser.parse_args(["synthesis", "--skip-env-download"])
         self.assertTrue(synth_args.skip_env_download)
 
+    def test_chelsa_1km_and_soilgrids_specs_and_cache_skip(self) -> None:
+        from scripts.data_prep.env_climate_soil_utils import (
+            CHELSA_BIO_SPECS, NA_CLIP_BBOX, SOILGRIDS_SURFACE_SPECS, ensure_chelsa_1km_layers,
+        )
+
+        self.assertEqual(len(CHELSA_BIO_SPECS), 19)
+        self.assertEqual(NA_CLIP_BBOX, (-168.0, -50.0, 14.0, 72.0))
+        self.assertGreaterEqual(len(SOILGRIDS_SURFACE_SPECS), 6)
+        with tempfile.TemporaryDirectory() as td:
+            ch_dir = Path(td) / "climate_chelsa_1km"
+            ch_dir.mkdir(parents=True, exist_ok=True)
+            for spec in CHELSA_BIO_SPECS:
+                (ch_dir / str(spec["local_name"])).write_bytes(b"II*\x00" + b"\x00" * 16384)
+            res = ensure_chelsa_1km_layers(Path(td), max_workers=2)
+            self.assertEqual(res["status"], "cached")
+            self.assertEqual(int(res["downloaded"]), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

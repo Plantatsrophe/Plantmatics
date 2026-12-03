@@ -5,10 +5,12 @@
 #   Convenience launcher for the hierarchical Eastern North American Packera
 #   monograph orchestrator (Phase A genus baseline, Phase B per-species complex
 #   resolution sweep, and Phase C master synthesis artifacts).
-#   Forwards all CLI flags (--prefix, --parent-run-id, --resume,
-#   --discovery-run-id, --geographic-scope, --min-vouchers, --only-taxa,
-#   --exclude-taxon, --threads, --gpu-batch-size, --dry-run, --summarize-only)
-#   to scripts/pipeline/resolve_eastern_na_packera.py.
+#   Forwards all CLI flags (--prefix, --parent-run-id, --discovery-run-id,
+#   --geographic-scope, --min-vouchers, --gold-anchors, --spatial-thin-km,
+#   --only-taxa, --exclude-taxon, --resume, --gold-only, --skip-harvest,
+#   --skip-discovery, --skip-intraspecific-sweep, --force, --summarize-only,
+#   --dry-run, -j/--threads, --gpu-batch-size, --species-jobs, --db,
+#   --output-dir) to scripts/pipeline/resolve_eastern_na_packera.py.
 # ==============================================================================
 
 set -euo pipefail

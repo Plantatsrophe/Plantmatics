@@ -53,6 +53,8 @@ local({
 
   boot_snapshot <- as.list.environment(.GlobalEnv, all.names = TRUE)
   boot_names <- names(boot_snapshot)
+  boot_rng_kind <- RNGkind()
+  boot_has_seed <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
 
   restore_global_state <- function() {
     while (grDevices::dev.cur() > 1L) {
@@ -62,6 +64,7 @@ local({
       grDevices::pdf(NULL)
     }
     tryCatch(setwd(boot_wd), error = function(e) NULL)
+    tryCatch(do.call(RNGkind, as.list(boot_rng_kind)), error = function(e) NULL)
     cur_names <- ls(envir = .GlobalEnv, all.names = TRUE)
     extra_names <- setdiff(cur_names, boot_names)
     if (length(extra_names) > 0L) {
@@ -72,6 +75,9 @@ local({
           !identical(get(nm, envir = .GlobalEnv, inherits = FALSE), boot_snapshot[[nm]])) {
         assign(nm, boot_snapshot[[nm]], envir = .GlobalEnv)
       }
+    }
+    if (!boot_has_seed && exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) {
+      rm(".Random.seed", envir = .GlobalEnv)
     }
     if (exists(".packera_taxon_syn_env", envir = .GlobalEnv, inherits = FALSE)) {
       syn_e <- get(".packera_taxon_syn_env", envir = .GlobalEnv, inherits = FALSE)

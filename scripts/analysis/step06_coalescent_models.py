@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
-import importlib, math, multiprocessing as mp, os, re, shutil, subprocess, tempfile, threading
+import math, multiprocessing as mp, os, re, shutil, subprocess, tempfile, threading
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
+
+from scripts.core.config_resolvers import resolve_max_workers
+
+_resolve_max_workers = resolve_max_workers
 
 _CTMC_FORK_CTX: Dict[str, Any] = {}
 
@@ -32,16 +36,6 @@ for _c in range(1, 15):
     _PI_WEIGHTS[_c] = _MASK_TABLE[_c] / float(np.sum(_MASK_TABLE[_c]))
 _LAG_X, _LAG_W = np.polynomial.laguerre.laggauss(16)
 _LAG_LOG_W = np.log(np.maximum(1e-300, _LAG_W))
-
-
-def _resolve_max_workers() -> int:
-    raw = str(os.environ.get("PLANTMATICS_MAX_WORKERS") or os.environ.get("PACKERA_MAX_WORKERS") or "1").strip()
-    try:
-        cfg = importlib.import_module("scripts.core.config")
-        fn = getattr(cfg, "resolve_max_workers", None) or getattr(cfg, "resolve_cpu_threads", None)
-        return max(1, int(fn())) if callable(fn) else (max(1, int(raw)) if raw.isdigit() else 1)
-    except Exception:
-        return max(1, int(raw)) if raw.isdigit() else 1
 
 
 def _gammap(a: float, x: float) -> float:

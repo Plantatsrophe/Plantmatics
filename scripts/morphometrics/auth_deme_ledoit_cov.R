@@ -153,9 +153,13 @@ build_taxon_blind_gathering_deme_folds <- function(coords_df, n_obs, deme_radius
         if (length(cand_cls) > 1L) cand_cls <- sort.int(cand_cls)
         for (cl_idx in cand_cls) {
           members <- clusters[[cl_idx]]
-          dlat <- lat_r[members] - lat_r[ii]; dlon <- lon_r[members] - lon_r[ii]
-          hav <- sin(dlat * 0.5)^2 + cos_lat[ii] * cos_lat[members] * (sin(dlon * 0.5)^2)
-          dkm <- 2.0 * 6371.0088 * asin(pmin(1.0, sqrt(pmax(0.0, hav))))
+          dkm <- if (exists("packera_haversine_km", mode = "function")) {
+            packera_haversine_km(lat_v[ii], lon_v[ii], lat_v[members], lon_v[members], earth_radius_km = 6371.0088)
+          } else {
+            dlat <- lat_r[members] - lat_r[ii]; dlon <- lon_r[members] - lon_r[ii]
+            hav <- sin(dlat * 0.5)^2 + cos_lat[ii] * cos_lat[members] * (sin(dlon * 0.5)^2)
+            2.0 * 6371.0088 * asin(pmin(1.0, sqrt(pmax(0.0, hav))))
+          }
           if (all(is.finite(dkm) & dkm <= deme_radius_km)) {
             clusters[[cl_idx]] <- c(members, ii); placed <- TRUE; break
           }

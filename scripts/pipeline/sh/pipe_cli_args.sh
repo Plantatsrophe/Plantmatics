@@ -70,17 +70,17 @@ Run & Compute Controls:
   --start-step <1..7>                Start or resume execution at step <1..7> (step >=2 skips harvest automatically)
   --skip-harvest                     Skip Step 01 network harvest; seed cohort from SQLite / curated_vouchers.csv
   --force                            Force re-execution and overwrite cached artifacts (with --start-step 2, re-segments)
-  --resegment                        Force Step 02 LeafMachine3 ONNX re-segmentation (--force-reprocess)
+  --resegment, --force-reprocess     Force Step 02 LeafMachine3 ONNX re-segmentation
   --purge-segments, --purge-old-data Purge all previous Step 02 to 07 segments, masks, contours, runs, and SQLite tables (preserves Step 01 vouchers & raw images)
   --purge-runs-only                  Purge only Step 03 to 07 run outputs and Tier B SQLite tables (preserves Step 01 & Step 02)
-  -j, --threads, --workers <INT>     CPU worker thread limit across Python & R stages (exports PACKERA_MAX_WORKERS)
+  -j, --threads, --workers <INT>     CPU worker thread limit across Python & R stages (exports PLANTMATICS_MAX_WORKERS)
   --gpu-batch-size, --batch-size <N> GPU inference batch size for Step 02 LeafMachine3 (YOLO26x / UNet++ v9 / ONNX Runtime)
   --wave-size <N>                    Cross-voucher GPU wave size in Step 02 (default: 16 or --gpu-batch-size)
   --prefetch-workers <N>             Override Stage A disk image prefetch worker thread count in Step 02
   --prep-workers <N>                 Override Stage B2/B3 CPU crop prep & mask decode worker count in Step 02
   --post-workers <N>                 Override Stage C contour/ECT/rosette post-processing worker count in Step 02
   --limit <N>                        Cap maximum number of vouchers processed in Step 02 segmentation
-  --demo                             Run in ephemeral test isolation mode (PACKERA_DEMO_MODE=1)
+  --demo                             Run in ephemeral test isolation mode (PLANTMATICS_DEMO_MODE=1)
 
 Taxonomic Scope & Complex Discovery:
   --taxon "<Sp1>" "<Sp2>" ...        Target one or more Packera binomials (omit for genus-wide discovery)
@@ -102,10 +102,10 @@ Authority Tiering & Curation Filters:
 
 Geographic Scope & Spatial Sampling:
   --geographic-scope <SCOPE>         Geographic scope: eastern_na (default), north_america, or global
-  --include-western                  Include western North American vouchers west of -106.65W
+  --include-western                  Include western North American vouchers west of -100.0W
   --harvest-full-continental-range / --no-harvest-full-continental-range
                                      Toggle full US + CA continental range harvesting for verified Eastern NA species
-  --countries "<ISO2> ..."           ISO-2 country codes for GBIF harvesting (default: US)
+  --countries "<ISO2> ..."           ISO-2 country codes for GBIF harvesting (default: US CA)
   --spatial-thin-km <FLOAT>          Minimum spatial grid thinning distance in km per species (default: 0)
   --max-per-state <INT>              Cap maximum vouchers retained per (species, stateProvince)
   --max-per-region <INT>             Cap maximum vouchers retained per EPA Level III Ecoregion
@@ -125,6 +125,8 @@ Geographic Scope & Spatial Sampling:
   --skip-backbone-download           Skip automatic preflight download/sync of taxonomic backbone profiles
   --force-backbone-download          Force fresh download of taxonomic backbone profiles into data/taxonomy/
   --download-taxonomic-backbone      Download dynamic taxonomic backbone profiles into data/taxonomy/ during preflight
+  --lineage-diagnosability-source <RUN_ID>
+                                     Run Stage 6 supervised candidate-lineage diagnosability on an existing Step 07 run ID
 EOF
 }
 
@@ -158,7 +160,7 @@ _pipe_consume_extra_arg() {
     --start-step=*) START_STEP="${1#*=}"; START_STEP_EXPLICIT=true ;;
     --skip-harvest) SKIP_HARVEST=true ;;
     --force|--overwrite) FORCE_FLAG="--force" ;;
-    --resegment|--force-segment) RESEGMENT=true ;;
+    --resegment|--force-segment|--force-reprocess) RESEGMENT=true ;;
     --purge-segments|--purge-old-data|--purge-runs) PURGE_SEGMENTS=true; RESEGMENT=true ;;
     --limit) LIMIT_ARG=("--limit" "$2"); _PIPE_SHIFT=2 ;;
     --demo) DEMO_FLAG=("--demo") ;;
@@ -209,7 +211,7 @@ _pipe_consume_extra_arg() {
     --download-taxonomic-backbone) DOWNLOAD_TAXONOMIC_BACKBONE=1 ;;
     --lineage-diagnosability-source) LINEAGE_DIAG_SOURCE="$2"; _PIPE_SHIFT=2 ;;
     --lineage-diagnosability-source=*) LINEAGE_DIAG_SOURCE="${1#*=}" ;;
-    *) ;;
+    *) echo "[ERROR] Unknown option: $1" >&2; exit 2 ;;
   esac
 }
 
@@ -236,7 +238,7 @@ _pipe_finalize_cli_args() {
   if [[ "${START_STEP}" -ge 2 ]]; then
     SKIP_HARVEST=true
   fi
-  if [[ "${START_STEP_EXPLICIT}" == "true" && "${START_STEP}" -eq 2 && -n "${FORCE_FLAG} $([[ "${RESEGMENT}" == "true" ]] && echo "--force")" ]]; then
+  if [[ "${START_STEP_EXPLICIT}" == "true" && "${START_STEP}" -eq 2 && ( -n "${FORCE_FLAG}" || "${RESEGMENT}" == "true" ) ]]; then
     RESEGMENT=true
   fi
   if [[ "${DISCOVER_COMPLEXES}" == "true" && -n "${FOCAL_TAXON}" ]]; then

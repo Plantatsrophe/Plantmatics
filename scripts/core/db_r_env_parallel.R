@@ -138,7 +138,10 @@ PACKERA_DB_LOGICAL_COLS <- c(
   "geno_quality_pass", "is_putative_novel_or_hybrid_query", "is_geno_admixed", "cytonuclear_discordant",
   "is_multi_cytotype_taxon", "cytotype_reproductive_barrier_pass",
   "is_nwi_wetland", "is_hybrid_taxon", "is_native", "is_exotic", "is_historical_or_extirpated",
-  "is_centroid_or_inst_coord", "is_open_or_hybrid_concept", "is_abaxial_pressed_leaf", "env_mcd_outlier_flag"
+  "is_centroid_or_inst_coord", "is_open_or_hybrid_concept", "is_abaxial_pressed_leaf", "env_mcd_outlier_flag",
+  "ect_qc_pass", "exsiccatae_taxonomic_conflict", "has_dysploid_series", "has_odd_polyploid_or_apomixis",
+  "integrative_congruence", "is_aneuploid_or_odd_ploid", "is_approximate", "is_marginal_range_extension",
+  "is_sensitive_locality", "is_state_only", "portal_metadata_lag_flag", "rare_taxon_lr_alert", "tier0_abstention_flag"
 )
 
 PACKERA_DB_HARMONIC_COLS <- as.vector(vapply(

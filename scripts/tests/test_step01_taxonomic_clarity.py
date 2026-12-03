@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import os
-import sqlite3
 import sys
 import tempfile
 import unittest
@@ -19,7 +18,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from scripts.core import taxonomy_authority as ta
 from scripts.core.db import get_db_connection, upsert_rows_generic, upsert_vouchers_records
-from scripts.core.db_schema import PLANTMATICS_SCHEMA_USER_VERSION, init_db_schema
+from scripts.core.db_schema import PLANTMATICS_SCHEMA_USER_VERSION
 from scripts.core.harvester import EXPORT_COLUMNS, VoucherHarvester, export_curated_table
 from scripts.core.step01_concept_authority_utils import (
     apply_concept_and_segregate_recency_caps,

@@ -75,14 +75,19 @@ render_step07b_complex_network_png <- function(
         }))
         W_geo <- matrix(1.0, nrow = length(top_demes), ncol = length(top_demes))
         if (all(is.finite(geo_cent))) {
-          k_dm <- nrow(geo_cent)
-          D_km <- matrix(0.0, nrow = k_dm, ncol = k_dm)
-          r_rad <- pi / 180.0
-          for (ii in seq_len(k_dm)) {
-            a_hv <- sin((geo_cent[, 2L] - geo_cent[ii, 2L]) * r_rad / 2.0)^2 +
-              cos(geo_cent[ii, 2L] * r_rad) * cos(geo_cent[, 2L] * r_rad) *
-              sin((geo_cent[, 1L] - geo_cent[ii, 1L]) * r_rad / 2.0)^2
-            D_km[ii, ] <- 2.0 * 6371.0088 * asin(pmin(1.0, sqrt(pmax(0.0, a_hv))))
+          D_km <- if (exists("packera_haversine_km", mode = "function")) {
+            packera_haversine_km(geo_cent[, 2L], geo_cent[, 1L], pairwise = TRUE, earth_radius_km = 6371.0088)
+          } else {
+            k_dm <- nrow(geo_cent)
+            Dm <- matrix(0.0, nrow = k_dm, ncol = k_dm)
+            r_rad <- pi / 180.0
+            for (ii in seq_len(k_dm)) {
+              a_hv <- sin((geo_cent[, 2L] - geo_cent[ii, 2L]) * r_rad / 2.0)^2 +
+                cos(geo_cent[ii, 2L] * r_rad) * cos(geo_cent[, 2L] * r_rad) *
+                sin((geo_cent[, 1L] - geo_cent[ii, 1L]) * r_rad / 2.0)^2
+              Dm[ii, ] <- 2.0 * 6371.0088 * asin(pmin(1.0, sqrt(pmax(0.0, a_hv))))
+            }
+            Dm
           }
           W_geo <- exp(-D_km / 600.0)
         }

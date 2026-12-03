@@ -13,7 +13,6 @@ leaks, Ecotype_* Kruskal-Wallis p suppression, and interactive HTML overlay link
 from __future__ import annotations
 
 import json
-import os
 import struct
 import sys
 import tempfile
@@ -21,7 +20,6 @@ import unittest
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-import numpy as np
 import pandas as pd
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]

@@ -28,6 +28,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 import cv2
 import numpy as np
 
+from scripts.core.io_utils import open_sqlite_readonly
 from scripts.vision.leaf_geometry_utils import (
     compute_lm3_shape_metrics,
     export_standardized_contour,
@@ -368,8 +369,7 @@ def iter_parceled_lm3_project_db(
 ):
     """Stream `(catalog_number, sheet_parcel_or_none, failure_or_none)` one sheet at a time with O(1) RAM."""
     invalid_dir = lm3_db_path.parent / "INVALID"
-    conn = sqlite3.connect(f"file:{lm3_db_path.resolve()}?mode=ro", uri=True)
-    conn.row_factory = sqlite3.Row
+    conn = open_sqlite_readonly(lm3_db_path, row_factory=sqlite3.Row)
     try:
         spec_by_stem = {str(r["image_stem"]): r for r in conn.execute("SELECT * FROM specimen").fetchall()}
         r_sources = getattr(ruler_calibrations, "sources", {}) if ruler_calibrations is not None else {}

@@ -5,7 +5,6 @@
 #          small-n EB calibration, and MEM-decoupled Spatial Block-CV RF.
 # ==============================================================================
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
-
 compute_inverse_class_frequency_weights <- function(y_vec) {
   y_chr <- as.character(y_vec); tbl <- table(y_chr)
   w_map <- length(y_chr) / (max(length(tbl), 1L) * pmax(as.numeric(tbl), 1.0)); names(w_map) <- names(tbl)
@@ -15,9 +14,9 @@ compute_inverse_class_frequency_weights <- function(y_vec) {
 
 .haversine_km_safe <- function(ca, cb = NULL) {
   if (exists("compute_haversine_dist_km_matrix", mode = "function")) return(compute_haversine_dist_km_matrix(ca, cb))
-  ca <- as.matrix(ca); cb <- if (is.null(cb)) ca else as.matrix(cb); r <- pi / 180.0
-  a <- sin(outer(ca[, 2L] * r, cb[, 2L] * r, "-") * 0.5)^2 + outer(cos(ca[, 2L] * r), cos(cb[, 2L] * r), "*") * sin(outer(ca[, 1L] * r, cb[, 1L] * r, "-") * 0.5)^2
-  d <- 2.0 * 6371.0 * asin(sqrt(pmin(pmax(a, 0.0), 1.0))); dim(d) <- c(nrow(ca), nrow(cb)); if (is.null(cb)) diag(d) <- 0.0; d
+  ca <- as.matrix(ca); cb_in <- cb; cb <- if (is.null(cb_in)) ca else as.matrix(cb_in)
+  d <- packera_haversine_km(ca[, 2L], ca[, 1L], cb[, 2L], cb[, 1L], pairwise = TRUE, earth_radius_km = 6371.0)
+  if (is.null(cb_in)) diag(d) <- 0.0; d
 }
 
 estimate_spatial_autocorrelation_block_size <- function(coords, X_env, default_km = 55.0) {
@@ -164,10 +163,12 @@ assign_spatial_grid_blocks <- function(coords, block_deg = 0.50, k = 5L) {
     r2 <- ranger::ranger(y ~ ., data = da, num.trees = n_trees, importance = "permutation", probability = FALSE, min.node.size = mns, max.depth = max_d, sample.fraction = sf, case.weights = w_f, num.threads = threads, seed = 42L)
     r3 <- ranger::ranger(y ~ ., data = de, num.trees = n_trees, probability = TRUE, min.node.size = mns, max.depth = max_d, sample.fraction = sf, case.weights = w_f, num.threads = threads, seed = 42L)
     list(rf_nonspatial = r1, rf_spatial = r2, rf_prob_anchor = r3, oob_ns = 1.0 - r1$prediction.error, oob_sp = 1.0 - r2$prediction.error)
-  } else {
+  } else if (requireNamespace("randomForest", quietly = TRUE)) {
     r1 <- randomForest::randomForest(x = X_e, y = y_f, ntree = n_trees, importance = TRUE)
     r2 <- randomForest::randomForest(x = X_a, y = y_f, ntree = n_trees, importance = TRUE)
     list(rf_nonspatial = r1, rf_spatial = r2, rf_prob_anchor = r1, oob_ns = 1.0 - r1$err.rate[n_trees, "OOB"], oob_sp = 1.0 - r2$err.rate[n_trees, "OOB"])
+  } else {
+    stop("Step 05 RF requires either 'ranger' or 'randomForest' R package installed.")
   }
 }
 
@@ -178,6 +179,7 @@ assign_spatial_grid_blocks <- function(coords, block_deg = 0.50, k = 5L) {
     if (!is.matrix(pr)) pr <- matrix(pr, nrow = nrow(X_te_df), dimnames = list(NULL, names(pr)))
     return(pr)
   }
+  if (!requireNamespace("randomForest", quietly = TRUE)) stop("Step 05 fold RF requires either 'ranger' or 'randomForest'.")
   set.seed(seed); fit <- randomForest::randomForest(x = X_tr_df, y = y_tr, ntree = max(100L, floor(n_trees / 2L)))
   stats::predict(fit, newdata = X_te_df, type = "prob")
 }

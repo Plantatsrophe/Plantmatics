@@ -24,21 +24,12 @@ from typing import Any, List, Optional, Tuple
 import cv2
 import numpy as np
 
+from scripts.core.io_utils import safe_finite_float as _safe_float
 from scripts.vision.leaf_geometry_utils import save_leaf_mask_png
 from scripts.vision.lm3_compat import compute_leaf_ect_descriptor, polygon_mask
 from scripts.vision.lm3_data_loader import unscale_working_bbox_to_sheet
 
 logger = logging.getLogger("SegmentAndExtract")
-
-
-def _safe_float(val: Any) -> Optional[float]:
-    if val is None:
-        return None
-    try:
-        f = float(val)
-        return f if math.isfinite(f) else None
-    except (TypeError, ValueError):
-        return None
 
 
 def _decode_working_polys_to_native_crop(

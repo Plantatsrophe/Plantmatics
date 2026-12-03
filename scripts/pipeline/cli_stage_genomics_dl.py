@@ -47,22 +47,33 @@ def run_genomics_stream(
     has_pub = ingest_mod.has_valid_public_genomic_records(assets)
     focal_arg = getattr(args, "focal_taxon", None)
     intra_flag = bool(getattr(args, "intraspecific_mode", False))
-    vouchers_csv = tables_dir / "curated_vouchers.csv"
+    vouchers_arg = getattr(args, "vouchers", None)
+    vouchers_csv = Path(vouchers_arg) if vouchers_arg else (tables_dir / "curated_vouchers.csv")
     if not (assets.has_genetic_payload or (has_pub and (run_dir is not None or bool(focal_arg)))):
         _logger.info("[Step 06/07] No genomic files staged in data/genomics/ - skipping standalone Step 06")
         print("[Step 06/07] No genomic files staged in data/genomics/ - skipping standalone Step 06")
         return None
 
+    parsed_arg = getattr(args, "parsed_dir", None)
+    out_dir_arg = getattr(args, "out_dir", None)
     eff_reports_dir = (
-        Path(reports_dir)
-        if reports_dir is not None
-        else ((run_dir / "outputs" / "reports") if run_dir is not None else (_proj_root / "outputs" / "reports"))
+        Path(parsed_arg)
+        if parsed_arg is not None
+        else (
+            Path(reports_dir)
+            if reports_dir is not None
+            else ((run_dir / "outputs" / "reports") if run_dir is not None else (_proj_root / "outputs" / "reports"))
+        )
     )
     eff_reports_dir.mkdir(parents=True, exist_ok=True)
     geno_out_dir = (
-        (run_dir / "outputs" / "genomics")
-        if run_dir is not None
-        else (_proj_root / "outputs" / "genomics")
+        Path(out_dir_arg)
+        if out_dir_arg is not None
+        else (
+            (run_dir / "outputs" / "genomics")
+            if run_dir is not None
+            else (_proj_root / "outputs" / "genomics")
+        )
     )
     geno_out_dir.mkdir(parents=True, exist_ok=True)
     db_arg = (
@@ -238,10 +249,6 @@ def run_download_taxonomic_backbone_cli(args: argparse.Namespace, cfg: PipelineC
             cmd.extend(["--out-dir", str(args.taxonomy_dir)])
     if getattr(args, "genus", None) and "--genus" in script_txt:
         cmd.extend(["--genus", str(args.genus)])
-    if getattr(args, "family", None) and "--family" in script_txt:
-        cmd.extend(["--family", str(args.family)])
-    if getattr(args, "sources", None) and "--sources" in script_txt:
-        cmd.extend(["--sources", *[str(s) for s in args.sources]])
     if getattr(args, "sync_only", False):
         if "--sync-only" in script_txt:
             cmd.append("--sync-only")
@@ -249,8 +256,6 @@ def run_download_taxonomic_backbone_cli(args: argparse.Namespace, cfg: PipelineC
             cmd.append("--sync-db-only")
     if getattr(args, "db", None) and "--db" in script_txt:
         cmd.extend(["--db", str(args.db)])
-    if getattr(args, "no_db", False) and "--no-db" in script_txt:
-        cmd.append("--no-db")
     if getattr(args, "force", False) and "--force" in script_txt:
         cmd.append("--force")
     _subprocess.run(cmd, check=True)

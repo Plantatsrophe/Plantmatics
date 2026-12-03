@@ -3,7 +3,7 @@
 
 _pipe_run_step01_harvest() {
 if [[ "${START_STEP}" -le 1 && "${REUSE_CANONICAL_DATA}" == "false" ]]; then
-  if [[ "${SKIP_HARVEST}" == "false" && ( -n "${FORCE_FLAG} $([[ "${RESEGMENT}" == "true" ]] && echo "--force")" || ! -s "${RUN_DIR}/data/tables/curated_vouchers.csv" ) ]]; then
+  if [[ "${SKIP_HARVEST}" == "false" && ( -n "${FORCE_FLAG}" || "${RESEGMENT}" == "true" || ! -s "${RUN_DIR}/data/tables/curated_vouchers.csv" ) ]]; then
     echo "[Step 01/07] Running Voucher Harvester (with high-res image downloads & quality audit)..."
     HARVEST_TAXON_ARGS=()
     if [[ ${#CUSTOM_TAXA_RAW[@]} -gt 0 ]]; then
@@ -29,15 +29,6 @@ if [[ "${START_STEP}" -le 1 && "${REUSE_CANONICAL_DATA}" == "false" ]]; then
       HARVEST_GEO_ARGS+=(--no-harvest-full-continental-range)
     fi
     HARVEST_SPATIAL_ARGS=()
-    if [[ -n "${SPATIAL_THIN_KM}" && "${SPATIAL_THIN_KM}" != "0" && "${SPATIAL_THIN_KM}" != "0.0" ]]; then
-      HARVEST_SPATIAL_ARGS+=(--spatial-thin-km "${SPATIAL_THIN_KM}")
-    fi
-    if [[ -n "${MAX_PER_STATE}" ]]; then
-      HARVEST_SPATIAL_ARGS+=(--max-per-state "${MAX_PER_STATE}")
-    fi
-    if [[ -n "${MAX_PER_REGION}" ]]; then
-      HARVEST_SPATIAL_ARGS+=(--max-per-region "${MAX_PER_REGION}")
-    fi
     if [[ "${USDA_COUNTY_FILTER}" == "true" ]]; then
       HARVEST_SPATIAL_ARGS+=(--usda-county-filter)
     elif [[ "${USDA_COUNTY_FILTER}" == "false" ]]; then
@@ -189,7 +180,7 @@ if [[ "${START_STEP}" -le 4 ]]; then
     --vouchers "${RUN_DIR}/data/tables/curated_vouchers.csv" \
     --output-dir "${RUN_DIR}/data" \
     --regenerate-figures-only \
-    --threads "${PLANTMATICS_MAX_WORKERS:-8}" \
+    --threads "${PLANTMATICS_MAX_WORKERS:-${PACKERA_MAX_WORKERS:-8}}" \
     "${COMPUTE_ARGS[@]}"
 fi
 }

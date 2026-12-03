@@ -35,6 +35,8 @@ export_spatial_rf_figures <- function(df, srf_res, niche_res, out_path, pheno_re
 }
 
 .sdm_coerce_bool <- function(x, n) {
+  if (n <= 0L) return(logical(0))
+  if (exists("coerce_bool_vec_r", mode = "function")) return(coerce_bool_vec_r(x, n = n))
   if (is.null(x) || length(x) == 0L) return(rep(FALSE, n))
   if (length(x) != n) x <- rep_len(x, n)
   if (is.logical(x)) return(!is.na(x) & x)
@@ -61,10 +63,15 @@ export_spatial_rf_figures <- function(df, srf_res, niche_res, out_path, pheno_re
   rlat <- (lats[ok] * (pi / 180.0)) + 0.0; rlon <- (lons[ok] * (pi / 180.0)) + 0.0
   ck <- paste(rlat, rlon, sep = "_"); u_keys <- unique(ck); n_u <- length(u_keys)
   if (n_u < 2L || n_u > 12000L) return(NULL)
-  fi <- match(u_keys, ck); ur_la <- rlat[fi]; ur_lo <- rlon[fi]
-  dlat <- outer(ur_la, ur_la, "-"); dlon <- outer(ur_lo, ur_lo, "-")
-  a_m <- sin(dlat / 2.0)^2 + (cos(ur_la) %o% cos(ur_la)) * (sin(dlon / 2.0)^2)
-  dkm <- 2.0 * 6371.0088 * asin(pmin(1.0, pmax(0.0, sqrt(pmax(0.0, a_m)))))
+  fi <- match(u_keys, ck)
+  dkm <- if (exists("packera_haversine_km", mode = "function")) {
+    packera_haversine_km(lats[ok][fi], lons[ok][fi], pairwise = TRUE, earth_radius_km = 6371.0088)
+  } else {
+    ur_la <- rlat[fi]; ur_lo <- rlon[fi]
+    dlat <- outer(ur_la, ur_la, "-"); dlon <- outer(ur_lo, ur_lo, "-")
+    a_m <- sin(dlat / 2.0)^2 + (cos(ur_la) %o% cos(ur_la)) * (sin(dlon / 2.0)^2)
+    2.0 * 6371.0088 * asin(pmin(1.0, pmax(0.0, sqrt(pmax(0.0, a_m)))))
+  }
   K_u <- matrix(exp(-(dkm^2) / (2.0 * (25.0^2))) + 0.35 * exp(-(dkm^2) / (2.0 * (75.0^2))), nrow = n_u, ncol = n_u)
   diag(K_u) <- 1.35; list(u_keys = u_keys, K_u = K_u)
 }

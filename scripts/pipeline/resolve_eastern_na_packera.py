@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-import argparse, csv, io, json, math, os, re, shutil, sqlite3, subprocess, sys
+import argparse, csv, json, math, os, re, shutil, sqlite3, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -14,6 +14,9 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from scripts.core.harvester import standardize_packera_taxon
+from scripts.core.io_utils import (
+    atomic_write_csv_rows, atomic_write_text, get_env_dual, open_sqlite_readonly, safe_finite_float,
+)
 from scripts.core.taxonomy_authority import evaluate_eastern_na_cohort_filter
 from scripts.pipeline.resolve_focal_species_complex import (
     _extract_stage_metrics, _fetch_complex_rows_for_run, _read_csv_rows, _six_stage_run_ids, _stage_run_ids,
@@ -32,15 +35,8 @@ MASTER_SYNTHESIS_COLS: Tuple[str, ...] = (
     "thinned_stage4_otus", "thinned_optimal_k", "primary_verdict",
 )
 
-def _write_atomic_text(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True); tmp = path.with_suffix(path.suffix + ".tmp")
-    with open(tmp, "w", encoding="utf-8", newline="") as fh:
-        fh.write(text); fh.flush(); os.fsync(fh.fileno())
-    tmp.replace(path)
-
-def _write_atomic_csv(path: Path, fieldnames: Sequence[str], rows: Sequence[Dict[str, Any]]) -> None:
-    buf = io.StringIO(newline=""); w = csv.DictWriter(buf, fieldnames=list(fieldnames), extrasaction="ignore")
-    w.writeheader(); w.writerows(rows); _write_atomic_text(path, buf.getvalue())
+_write_atomic_text = atomic_write_text
+_write_atomic_csv = atomic_write_csv_rows
 
 def _resolve_ro_db_path(ws: Path, db_path: Optional[Path]) -> Path:
     if db_path is not None:
@@ -48,7 +44,7 @@ def _resolve_ro_db_path(ws: Path, db_path: Optional[Path]) -> Path:
     for name in ("plantmatics.sqlite", "packera_pipeline.sqlite"):
         if (cand := ws / "data" / name).is_file():
             return cand
-    env_db = os.environ.get("PLANTMATICS_DB_PATH", "").strip() or os.environ.get("PACKERA_DB_PATH", "").strip()
+    env_db = get_env_dual("DB_PATH")
     if env_db and ws.resolve() == PROJECT_ROOT.resolve():
         return Path(env_db)
     return ws / "data" / "plantmatics.sqlite"
@@ -57,15 +53,12 @@ def _open_ro_conn(db_file: Path) -> Optional[sqlite3.Connection]:
     if not db_file.is_file():
         return None
     try:
-        conn = sqlite3.connect(f"file:{db_file.as_posix()}?mode=ro", uri=True); conn.row_factory = sqlite3.Row; return conn
+        return open_sqlite_readonly(db_file, row_factory=sqlite3.Row)
     except sqlite3.Error:
         return None
 
 def _has_finite_float(val: Any) -> bool:
-    try:
-        return val is not None and not isinstance(val, bool) and str(val).strip().upper() not in NA_TOKENS and math.isfinite(float(val))
-    except (ValueError, TypeError):
-        return False
+    return safe_finite_float(val) is not None
 
 _LAST_PARENT_TS_BY_PREFIX: Dict[str, int] = {}
 

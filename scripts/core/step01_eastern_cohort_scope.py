@@ -23,7 +23,6 @@ from scripts.core.config import (
     normalize_countries_list,
 )
 from scripts.core.step01_determiner_surnames import _is_verified_type_status
-from scripts.core.step01_outgroup_anchors import select_cascading_outgroup_anchors
 
 
 def resolve_geographic_scope_settings(

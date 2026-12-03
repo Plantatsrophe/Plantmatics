@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import sqlite3
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 import cv2
 import matplotlib

@@ -19,8 +19,6 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from scripts.data_prep.step06_synonym_utils import (
-    CANONICAL_SENECIO_PACKERA_SYNONYMS as _SEED_SYNONYM_TAXA,
-    _NON_EPITHET_TOKENS,
     canonical_taxon_equiv_key,
     extract_species_from_seed_key as _extract_species_from_seed_key,
 )

@@ -476,7 +476,7 @@ run_fourier_extraction <- function(opts) {
       if ("ontogeny_ect_slope_pc1" %in% names(rn_post)) specimen_df$ontogeny_ect_slope_pc1 <- rn_post$ontogeny_ect_slope_pc1
     }
   }
-  if (!exists("augment_step03_multiorgan_otu_traits", mode = "function") && file.exists("scripts/morphometrics/step03_multiorgan_export_utils.R")) source("scripts/morphometrics/step03_multiorgan_export_utils.R")
+  if (!exists("augment_step03_multiorgan_otu_traits", mode = "function") && exists("packera_source_once", mode = "function")) packera_source_once("scripts/morphometrics/step03_multiorgan_export_utils.R", "augment_step03_multiorgan_otu_traits", self_dirs = .s03_dir)
   if (exists("augment_step03_multiorgan_otu_traits", mode = "function")) { specimen_df <- augment_step03_multiorgan_otu_traits(specimen_df, efa_df); efa_df$log_centsize_mm <- compute_clean_physical_log_centsize_mm(efa_df) }
 
   # 6. Export CSVs, SQLite Persistence & Step 03 Figures
@@ -490,7 +490,7 @@ run_fourier_extraction <- function(opts) {
   if (!is.null(opts$output_individual) && nzchar(opts$output_individual)) { write_step03_csv_fast(efa_df, opts$output_individual); message("Individual leaf EFA harmonics archive exported: ", opts$output_individual, " (Rows: ", nrow(efa_df), ")") }
   write_step03_csv_fast(specimen_df, opts$output); message("Specimen-aggregated EFA harmonics table exported: ", opts$output, " (Rows: ", nrow(specimen_df), ")")
   if (exists("persist_step03_to_sqlite", mode = "function")) tryCatch(persist_step03_to_sqlite(efa_df, specimen_df, opts$vouchers), error = function(e) warning("SQLite Step 03 persistence note: ", e$message))
-  tryCatch({ if (!exists("generate_step03_pub_figures", mode = "function") && file.exists("scripts/morphometrics/pub_figures_utils.R")) source("scripts/morphometrics/pub_figures_utils.R"); if (exists("generate_step03_pub_figures", mode = "function")) generate_step03_pub_figures(efa_df, specimen_df, harm_mat, pca_fit, opts$figures_dir, opts$output, pca_fit) }, error = function(e) warning("Step 03 publication figures warning: ", e$message))
+  tryCatch({ if (!exists("generate_step03_pub_figures", mode = "function") && exists("packera_source_once", mode = "function")) packera_source_once("scripts/morphometrics/pub_figures_utils.R", "generate_step03_pub_figures", self_dirs = .s03_dir); if (exists("generate_step03_pub_figures", mode = "function")) generate_step03_pub_figures(efa_df, specimen_df, harm_mat, pca_fit, opts$figures_dir, opts$output, pca_fit) }, error = function(e) warning("Step 03 publication figures warning: ", e$message))
   invisible(efa_df)
 }
 
