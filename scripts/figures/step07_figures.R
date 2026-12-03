@@ -22,8 +22,11 @@ PACKERA_TREATMENT_HOLLOW_SHAPES <- c(
   "Hybrid_Introgressant" = 5L, "Putative_Cryptic_Species" = 6L, "Type_Synonymy_Candidate" = 2L, "Misidentification_Reassign" = 6L
 )
 
-.build_cytology_fig_subtitle <- function(df) {
+.is_placeholder_taxon_07 <- function(x) { xv <- trimws(as.character(x)); is.na(xv) | !nzchar(xv) | grepl("^(Unknown|Packera[[:space:]]+sp\\.?([[:space:]]+nov\\.?)?)$", xv, ignore.case = TRUE) }
+
+.build_cytology_fig_subtitle <- function(df, exclude_placeholders = FALSE) {
   if (is.null(df) || !is.data.frame(df) || nrow(df) == 0L) return("")
+  if (isTRUE(exclude_placeholders) && "species_standardized" %in% names(df)) { keep_c <- !.is_placeholder_taxon_07(df$species_standardized); if (any(keep_c)) df <- df[keep_c, , drop = FALSE] }
   vp_x <- if ("voucher_ploidy_level" %in% names(df)) suppressWarnings(as.integer(df$voucher_ploidy_level)) else rep(NA_integer_, nrow(df))
   vp_2n <- if ("voucher_sporophytic_2n" %in% names(df)) suppressWarnings(as.integer(df$voucher_sporophytic_2n)) else rep(NA_integer_, nrow(df))
   tx_cy <- if ("taxon_reported_cytotypes" %in% names(df)) trimws(as.character(df$taxon_reported_cytotypes)) else rep("", nrow(df))
@@ -58,7 +61,7 @@ render_step07a_integrative_synthesis_png <- function(
   tdf <- as.data.frame(df, stringsAsFactors = FALSE)
   if (nrow(tdf) == 0L) return(invisible(""))
   sp_u_06 <- unique(stats::na.omit(as.character(tdf$species_standardized)))
-  sp_u_06 <- sp_u_06[nzchar(trimws(sp_u_06)) & sp_u_06 != "Unknown"]
+  sp_u_06 <- sp_u_06[!.is_placeholder_taxon_07(sp_u_06)]
   grp_col_06 <- if (length(sp_u_06) < 2L && "ecotype_regime" %in% names(tdf) && length(unique(stats::na.omit(tdf$ecotype_regime[grepl("^Ecotype_", as.character(tdf$ecotype_regime))]))) >= 2L) {
     "ecotype_regime"
   } else if (length(sp_u_06) >= 2L) {
@@ -263,19 +266,17 @@ render_step07a_integrative_synthesis_png <- function(
     n_tx <- max(1L, nrow(sub_tx))
     is_single_sp_06 <- length(sp_u_06) < 2L
     # Independent stream 1: Shrinkage CDA (multi-taxon) or Self/Type Morphospace Cohesion (single-taxon)
-    if (is_single_sp_06) {
-      mo_f <- if ("morphometric_outlier_flag" %in% names(sub_tx)) as.logical(sub_tx$morphometric_outlier_flag) else rep(FALSE, n_tx)
-      mo_f[is.na(mo_f)] <- FALSE
+    c_pred <- if ("cda_predicted_taxon" %in% names(sub_tx)) as.character(sub_tx$cda_predicted_taxon) else rep(NA_character_, n_tx)
+    m_ok <- !is.na(c_pred) & nzchar(c_pred)
+    if (is_single_sp_06 || (any(m_ok) && all(grepl("^(Morphotype_K|Ecotype_)", c_pred[m_ok])))) {
+      mo_raw <- if ("morphometric_outlier_flag" %in% names(sub_tx)) as.logical(sub_tx$morphometric_outlier_flag) else rep(NA, n_tx)
       sd2 <- if ("self_morph_mahal_d2" %in% names(sub_tx)) suppressWarnings(as.numeric(sub_tx$self_morph_mahal_d2)) else rep(NA_real_, n_tx)
-      sdf <- if ("self_morph_df" %in% names(sub_tx)) suppressWarnings(as.numeric(sub_tx$self_morph_df)) else rep(6.0, n_tx)
-      sdf[!is.finite(sdf) | sdf < 1.0] <- 6.0
-      in_self95 <- ifelse(is.finite(sd2), sd2 <= stats::qchisq(0.95, df = sdf), !mo_f)
-      pct_morph <- 100.0 * mean(!mo_f & in_self95, na.rm = TRUE)
-    } else {
-      c_pred <- if ("cda_predicted_taxon" %in% names(sub_tx)) as.character(sub_tx$cda_predicted_taxon) else rep(NA_character_, n_tx)
-      m_ok <- !is.na(c_pred) & nzchar(c_pred)
-      pct_morph <- if (any(m_ok)) 100.0 * mean(c_pred[m_ok] == sub_tx$species_standardized[m_ok], na.rm = TRUE) else NA_real_
-    }
+      if (!any(is.finite(sd2)) && !any(!is.na(mo_raw))) { pct_morph <- NA_real_ } else {
+        mo_f <- ifelse(is.na(mo_raw), FALSE, mo_raw)
+        sdf <- if ("self_morph_df" %in% names(sub_tx)) suppressWarnings(as.numeric(sub_tx$self_morph_df)) else rep(6.0, n_tx); sdf[!is.finite(sdf) | sdf < 1.0] <- 6.0
+        pct_morph <- 100.0 * mean(!mo_f & ifelse(is.finite(sd2), sd2 <= stats::qchisq(0.95, df = sdf), !mo_f), na.rm = TRUE)
+      }
+    } else { pct_morph <- if (any(m_ok)) 100.0 * mean(c_pred[m_ok] == sub_tx$species_standardized[m_ok], na.rm = TRUE) else NA_real_ }
 
     # Independent stream 2: Spatial RF / Edaphic niche concordance (against Ecotype_* in single-species multi-regime mode)
     r_pred <- if ("rf_predicted_taxon" %in% names(sub_tx)) as.character(sub_tx$rf_predicted_taxon) else if ("edaphic_best_fit_taxon" %in% names(sub_tx)) as.character(sub_tx$edaphic_best_fit_taxon) else rep(NA_character_, n_tx)
@@ -383,7 +384,7 @@ render_step07a_integrative_synthesis_png <- function(
   n_cl_gdi <- sum(is.finite(cl_gdi_v))
   n_dna_abst <- sum(!is.na(t0_abs_v) & t0_abs_v == 1L)
   has_prop_fig <- (n_exs_dup + n_deme_hull + n_t0_cal + n_cl_gdi + n_dna_abst) > 0L
-  cyto_sub_07a <- .build_cytology_fig_subtitle(df)
+  cyto_sub_07a <- .build_cytology_fig_subtitle(df, exclude_placeholders = (length(sp_u_06) < 2L))
   has_sub_07a <- has_prop_fig || nzchar(cyto_sub_07a)
 
   shared_leg_07 <- if (exists("build_step07a_shared_call_legend_gg", mode = "function")) build_step07a_shared_call_legend_gg(levels(tdf$treatment_call), show_type_note = TRUE) else NULL
