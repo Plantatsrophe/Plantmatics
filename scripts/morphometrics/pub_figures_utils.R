@@ -386,6 +386,12 @@ generate_step04_pub_figures <- function(
     output_path = if (nzchar(ref_png)) ref_png else canon_04b,
     feature_cols = if (!is.null(cda_res)) cda_res$selected_features else NULL, manova_res = manova_res
   )
+  fn_04d <- function() {
+    if (exists("render_step04d_diagnostic_png", mode = "function")) {
+      render_step04d_diagnostic_png(audit_df = audit_df, cda_res = cda_res, figures_dir = fdir)
+    }
+  }
+  jobs_04 <- list(fn_04b, fn_04d)
   if (exists("render_fig04c_supervised_ecoregion_cda", mode = "function")) {
     fn_04c <- function() render_fig04c_supervised_ecoregion_cda(
       audit_df = audit_df, eco_cda_res = eco_cda_res, gmm_res = gmm_res,
@@ -393,12 +399,13 @@ generate_step04_pub_figures <- function(
       manova_res = manova_res, batch_csv = batch_csv,
       ecoregion_plot_path = ecoregion_plot_path
     )
-    if (exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function") && resolve_packera_workers(2L, 2L) >= 2L) {
-      packera_mclapply(list(fn_04b, fn_04c), function(fn) fn(), mc.cores = 2L)
-    } else {
-      fn_04b(); fn_04c()
-    }
-  } else fn_04b()
+    jobs_04[[length(jobs_04) + 1L]] <- fn_04c
+  }
+  if (length(jobs_04) >= 2L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function") && resolve_packera_workers(length(jobs_04), length(jobs_04)) >= 2L) {
+    packera_mclapply(jobs_04, function(fn) fn(), mc.cores = min(3L, length(jobs_04)))
+  } else {
+    lapply(jobs_04, function(fn) fn())
+  }
   invisible(TRUE)
 }
 

@@ -386,6 +386,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     if (is.finite(f_st) && f_st > 0.0) stats::pf(f_st, df1 = pm, df2 = df2, lower.tail = FALSE) else 1.0
   }
 
+  .morph_contrast_pass <- function(idx_a, idx_b) {
+    if (exists("evaluate_step07_contrast_morph_diagnosability", mode = "function")) isTRUE(evaluate_step07_contrast_morph_diagnosability(df, bg_ctx, idx_a, idx_b, spatial_deme_vec)$pass) else (.hotelling_p(idx_a, idx_b) < 0.05)
+  }
+
   sec_eco_cohesion_map <- list(); sec_eco_basionym_map <- list(); disjunct_sector_pass_map <- list()
   ungeoref_morph_regime_aff <- rep(NA_character_, n); ungeoref_morph_regime_prob <- rep(NA_real_, n)
   has_cc_g <- any(!is.na(rec_by_v) & nzchar(trimws(rec_by_v))) || any(nzchar(exs_clean))
@@ -408,7 +412,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
           tb_rg <- trimws(ifelse(is.na(mv$typ_bas_dv[het_tp_rg]), "", mv$typ_bas_dv[het_tp_rg])); tb_rg <- tb_rg[nzchar(tb_rg)]
           if (length(tb_rg) > 0L) sec_eco_basionym_map[[rk]] <- names(sort(table(tb_rg), decreasing = TRUE))[1L]
         }
-        sig_m <- (.hotelling_p(ss_rows, idx_rg) < 0.05) || (length(het_tp_rg) > 0L)
+        sig_m <- .morph_contrast_pass(ss_rows, idx_rg) || (length(het_tp_rg) > 0L)
         gcl_rg <- mv$geno_gcl_dv[idx_rg]; gcl_rg <- gcl_rg[grepl("^Geno_Cluster_", gcl_rg)]
         mod_g_rg <- if (length(gcl_rg) > 0L) names(sort(table(gcl_rg), decreasing = TRUE))[1L] else ""
         anth_rg <- idx_rg[mv$is_anth_dv[idx_rg] & is.finite(ddoy_all[idx_rg])]
@@ -437,7 +441,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       ev_dj <- if (n < 50L && !has_cc_g) length(idx_dj) >= 3L else (length(unique(gathering_event_key_all[idx_dj])) >= 5L && length(unique(spatial_deme_vec[idx_dj])) >= min(3L, max(1L, length(unique(spatial_deme_vec[idx_dj])))))
       g_dj <- mv$geno_gcl_dv[idx_dj]; g_dj <- g_dj[grepl("^Geno_Cluster_", g_dj)]; g_mn <- mv$geno_gcl_dv[idx_mn]; g_mn <- g_mn[grepl("^Geno_Cluster_", g_mn)]
       sig_gd <- (length(g_dj) > 0L && length(g_mn) > 0L && length(intersect(unique(g_dj), unique(g_mn))) == 0L); cz_dj <- mv$clim_z_dv[idx_dj]
-      disjunct_sector_pass_map[[dk]] <- isTRUE(gap_ok && ev_dj && (sig_gd || (.hotelling_p(idx_mn, idx_dj) < 0.05) || (any(is.finite(cz_dj)) && stats::median(cz_dj[is.finite(cz_dj)], na.rm = TRUE) > 1.5)))
+      disjunct_sector_pass_map[[dk]] <- isTRUE(gap_ok && ev_dj && (sig_gd || .morph_contrast_pass(idx_mn, idx_dj) || (any(is.finite(cz_dj)) && stats::median(cz_dj[is.finite(cz_dj)], na.rm = TRUE) > 1.5)))
     }
   }
   sym_bf_ctx <- .compute_step07_sympatric_gold_bf_ctx(df, bg_ctx, mv, is_intra, sp_clean_vec)

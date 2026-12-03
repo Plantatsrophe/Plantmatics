@@ -37,13 +37,13 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     df_w_multi <- max(1L, as.integer(N) - length(g_tab_multi))
     n_q25 <- as.integer(stats::quantile(as.numeric(g_tab_multi), probs = 0.25, names = FALSE))
     eff_n <- max(N_min, min(n_q25, floor(df_w_multi / max(2L, length(g_tab_multi)))))
-    P_max <- max(P_max, min(M, min(16L, floor(eff_n / 3L))))
+    P_max <- max(P_max, min(M, min(32L, floor(eff_n / 3L))))
   }
   if (isTRUE(allow_supervised_f) && length(g_tab_multi) >= 2L) {
     # Pooled within-group Ledoit-Wolf CDA estimates a single regularized W across df_W = N - G anchors,
-    # so a single rare endemic with small N_min must not collapse 13-species CDA down to 2 PCs.
+    # scaling up to 48 multi-organ traits on large genus cohorts while preventing small-N overfitting.
     df_pooled <- max(1L, as.integer(N) - length(g_tab_multi))
-    P_max_pooled <- max(min_p, min(16L, floor(df_pooled / 3L)))
+    P_max_pooled <- max(min_p, min(48L, max(16L, floor(df_pooled / 15L)), floor(df_pooled / 3L)))
     P_max <- max(P_max, min(M, P_max_pooled))
   }
   if (!is.null(max_p) && length(max_p) == 1L && is.finite(as.numeric(max_p)) && as.numeric(max_p) >= 1) {

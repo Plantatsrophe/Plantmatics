@@ -15,6 +15,7 @@ from scripts.core.config import (
     DEFAULT_MIN_MEGAPIXELS,
     DEFAULT_MIN_SHARPNESS_LAPLACIAN,
 )
+from scripts.core.step01_herbarium_sheet_gate import evaluate_herbarium_sheet_gate, score_media_item_herbarium_priority
 from scripts.core.step01_media_qc_cache import (
     encode_and_write_image_bytes as _encode_and_write_image_bytes,
     interleave_records_by_host as _interleave_records_by_host,
@@ -85,6 +86,7 @@ def extract_high_res_image_url(media_list: Optional[List[Dict[str, Any]]]) -> Op
             score -= 25.0
         if re.search(r"[?&]h=(?:[1-9]\d{0,2}|1\d{3}|2000)\b", ident_lower):
             score -= 10.0
+        score += score_media_item_herbarium_priority(item)
 
         optimized_url = optimize_herbarium_image_url(identifier)
         scored_candidates.append((score, optimized_url))
@@ -149,7 +151,14 @@ def validate_image_quality(
     if check_sharpness:
         try:
             import cv2
-            img_cv = cv2.imread(str(image_path), cv2.IMREAD_GRAYSCALE)
+            img_bgr_chk = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
+            if img_bgr_chk is not None:
+                ok_herb, herb_reason, herb_m = evaluate_herbarium_sheet_gate(img_bgr_chk)
+                if not ok_herb:
+                    return False, {"valid": False, "reason": herb_reason.lower(), "megapixels": mp, "width": w, "height": h, "file_size_kb": round(file_size_kb, 1), **herb_m}
+                img_cv = cv2.cvtColor(img_bgr_chk, cv2.COLOR_BGR2GRAY)
+            else:
+                img_cv = None
             if img_cv is not None:
                 ch, cw = img_cv.shape[:2]
                 y0, y1 = int(ch * 0.15), max(int(ch * 0.85), 1)
@@ -170,27 +179,11 @@ def validate_image_quality(
                 tile_p90_lap_var = float(_harv.np.percentile(tile_vars, 90)) if tile_vars else global_lap_var
                 sharpness_score = round(max(global_lap_var, tile_p90_lap_var), 2)
                 if sharpness_score < min_sharpness:
-                    return False, {
-                        "valid": False,
-                        "reason": "blurry_or_upscaled",
-                        "sharpness": sharpness_score,
-                        "min_sharpness": min_sharpness,
-                        "megapixels": mp,
-                        "width": w,
-                        "height": h,
-                        "file_size_kb": round(file_size_kb, 1),
-                    }
+                    return False, {"valid": False, "reason": "blurry_or_upscaled", "sharpness": sharpness_score, "min_sharpness": min_sharpness, "megapixels": mp, "width": w, "height": h, "file_size_kb": round(file_size_kb, 1)}
         except Exception:
             pass
 
-    return True, {
-        "valid": True,
-        "megapixels": mp,
-        "width": w,
-        "height": h,
-        "file_size_kb": round(file_size_kb, 1),
-        "sharpness": sharpness_score,
-    }
+    return True, {"valid": True, "megapixels": mp, "width": w, "height": h, "file_size_kb": round(file_size_kb, 1), "sharpness": sharpness_score}
 
 
 _PERMANENT_HTTP_ERRORS = frozenset({401, 403, 404, 410})

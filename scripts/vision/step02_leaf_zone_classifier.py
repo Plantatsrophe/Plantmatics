@@ -455,11 +455,13 @@ def classify_leaf_zone_anatomical(
             zone_label, zone_conf, dist_norm = _score_single_leaf_zone(
                 idx_item, g_list[idx_item], ray_info, c_pt, cap_pt, r_hub, flags, cy_rel_by_leaf[idx_item], med_blade_px
             )
+            auric_sc = compute_auriculate_clasping_score(rec, float(ray_info["effective_pet_ratios"][idx_item]))
             results[int(lid)] = {
                 "leaf_zone": zone_label, "leaf_zone_confidence": zone_conf,
                 "dist_from_crown_norm": round(float(dist_norm), 4),
                 "cy_rel_plant_bbox": round(float(cy_rel_by_leaf[idx_item]), 4),
                 "archetype_score": round(float(compute_leaf_archetype_score(rec, zone_conf)), 4),
+                "auriculate_clasping_score": round(float(auric_sc), 4),
             }
 
     return results

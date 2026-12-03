@@ -55,6 +55,7 @@ from scripts.vision.step02_fig_plate02b import (
     generate_step02_publication_figures,
     regenerate_step02_figures_from_tables,
     render_plate02b_qc_and_phenophase,
+    render_plate02c_multiorgan_anatomy,
 )
 from scripts.vision.step02_fig_sheet_overlays import (
     _draw_solidity_vs_ar_zone_panel,
@@ -108,6 +109,7 @@ __all__ = [
     "prepare_step02_figure_context",
     "render_plate02a_and_ect_cache",
     "render_plate02b_qc_and_phenophase",
+    "render_plate02c_multiorgan_anatomy",
 ]
 
 

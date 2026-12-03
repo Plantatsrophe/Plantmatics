@@ -7,30 +7,19 @@
 # ==============================================================================
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
-for (.nf_p in c("scripts/figures/step07b_network_figures.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step07b_network_figures.R"))) {
-  if (!is.na(.nf_p) && nzchar(.nf_p) && file.exists(.nf_p)) { source(.nf_p); break }
+for (.s7f in c("step07a_montage_utils.R", "step07b_network_figures.R", "step07c_curation_figures.R")) {
+  for (.p7 in c(file.path("scripts/figures", .s7f), file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), .s7f))) {
+    if (!is.na(.p7) && nzchar(.p7) && file.exists(.p7)) { source(.p7); break }
+  }
 }
 
 PACKERA_TREATMENT_PALETTE <- c(
-  "Confirmed_Species"        = "#0072B2",
-  "Confirmed_Type_Control"   = "#332288",
-  "Subspecies_Ecotype"       = "#009E73",
-  "Ecophenotypic_Plasticity" = "#56B4E9",
-  "Hybrid_Introgressant"     = "#E69F00",
-  "Putative_Cryptic_Species" = "#CC79A7",
-  "Type_Synonymy_Candidate"  = "#882255",
-  "Misidentification_Reassign" = "#D55E00"
+  "Confirmed_Species" = "#0072B2", "Confirmed_Type_Control" = "#332288", "Subspecies_Ecotype" = "#009E73", "Ecophenotypic_Plasticity" = "#56B4E9",
+  "Hybrid_Introgressant" = "#E69F00", "Putative_Cryptic_Species" = "#CC79A7", "Type_Synonymy_Candidate" = "#882255", "Misidentification_Reassign" = "#D55E00"
 )
-
 PACKERA_TREATMENT_HOLLOW_SHAPES <- c(
-  "Confirmed_Species"        = 1L,
-  "Confirmed_Type_Control"   = 5L,
-  "Subspecies_Ecotype"       = 2L,
-  "Ecophenotypic_Plasticity" = 0L,
-  "Hybrid_Introgressant"     = 5L,
-  "Putative_Cryptic_Species" = 6L,
-  "Type_Synonymy_Candidate"  = 2L,
-  "Misidentification_Reassign" = 6L
+  "Confirmed_Species" = 1L, "Confirmed_Type_Control" = 5L, "Subspecies_Ecotype" = 2L, "Ecophenotypic_Plasticity" = 0L,
+  "Hybrid_Introgressant" = 5L, "Putative_Cryptic_Species" = 6L, "Type_Synonymy_Candidate" = 2L, "Misidentification_Reassign" = 6L
 )
 
 .build_cytology_fig_subtitle <- function(df) {
@@ -122,23 +111,48 @@ render_step07a_integrative_synthesis_png <- function(
   tdf$mx <- x1; tdf$my <- x2
   sub_m <- tdf[is.finite(tdf$mx) & is.finite(tdf$my), , drop = FALSE]
 
-  p_morph <- ggplot2::ggplot(sub_m, ggplot2::aes(x = .data$mx, y = .data$my, color = .data$treatment_call, shape = .data$treatment_call)) +
-    ggplot2::geom_hline(yintercept = 0, linetype = "dotted", color = "#9CA3AF", linewidth = 0.4) +
-    ggplot2::geom_vline(xintercept = 0, linetype = "dotted", color = "#9CA3AF", linewidth = 0.4) +
-    ggplot2::geom_point(size = 2.5, stroke = 0.9, alpha = 0.84) +
-    ggplot2::scale_color_manual(values = PACKERA_TREATMENT_PALETTE, labels = function(x) gsub("_", " ", x), name = "5-Stage Call") +
-    ggplot2::scale_shape_manual(values = PACKERA_TREATMENT_HOLLOW_SHAPES, labels = function(x) gsub("_", " ", x), name = "5-Stage Call") +
-    theme_packera_pub(base_size = 9.6) +
-    ggplot2::labs(
-      title = "A. Integrative Morphospace & Nomenclatural Type Baseline",
-      subtitle = "Hollow symbols encode 5-stage calls (double-ringed diamond/triangle = Types)",
-      x = x_lbl, y = y_lbl
-    )
-  if (nrow(sub_m) > 0L && exists("add_nomenclatural_type_layer_gg", mode = "function")) {
-    p_morph <- add_nomenclatural_type_layer_gg(p_morph, sub_m, x_col = "mx", y_col = "my", show_uncertain_coord = FALSE)
+  is_high_n_07 <- nrow(sub_m) > PACKERA_HIGH_N_THRESHOLD
+  bg_calls_07 <- c("Confirmed_Species")
+  fill_shp_07 <- if (exists("PACKERA_TREATMENT_FILLED_SHAPES")) PACKERA_TREATMENT_FILLED_SHAPES else PACKERA_TREATMENT_HOLLOW_SHAPES
+  use_montage_07 <- (length(active_taxa) >= 3L) && (nrow(sub_m) > 150L) && exists("build_step07a_morph_montage_gg", mode = "function")
+  mont_a <- if (isTRUE(use_montage_07)) build_step07a_morph_montage_gg(sub_m, active_taxa, x_lbl, y_lbl) else NULL
+  if (!is.null(mont_a)) {
+    p_morph <- mont_a$plot
+  } else if (is_high_n_07) {
+    bg_m <- sub_m[as.character(sub_m$treatment_call) %in% bg_calls_07, , drop = FALSE]
+    fg_m <- sub_m[!(as.character(sub_m$treatment_call) %in% bg_calls_07), , drop = FALSE]
+    bg_th <- if (nrow(bg_m) > 2200L) bg_m[unique(round(seq(1L, nrow(bg_m), length.out = 2200L))), , drop = FALSE] else bg_m
+    p_morph <- ggplot2::ggplot() +
+      ggplot2::geom_hline(yintercept = 0, linetype = "dotted", color = "#9CA3AF", linewidth = 0.4) +
+      ggplot2::geom_vline(xintercept = 0, linetype = "dotted", color = "#9CA3AF", linewidth = 0.4)
+    if (nrow(bg_m) >= 25L && stats::sd(bg_m$mx) > 1e-8 && stats::sd(bg_m$my) > 1e-8) {
+      p_morph <- p_morph + ggplot2::stat_density_2d(data = bg_m, ggplot2::aes(x = .data$mx, y = .data$my), color = "#CBD5E1", linewidth = 0.30, bins = 7L, alpha = 0.72, inherit.aes = FALSE)
+    }
+    if (nrow(bg_th) > 0L) p_morph <- p_morph + ggplot2::geom_point(data = bg_th, ggplot2::aes(x = .data$mx, y = .data$my, fill = .data$treatment_call, shape = .data$treatment_call), size = 1.25, stroke = 0.25, color = "#1E3A5F", alpha = 0.26, inherit.aes = FALSE, show.legend = FALSE)
+    if (nrow(fg_m) > 0L) p_morph <- p_morph + ggplot2::geom_point(data = fg_m, ggplot2::aes(x = .data$mx, y = .data$my, fill = .data$treatment_call, shape = .data$treatment_call), size = 2.2, stroke = 0.42, alpha = 0.90, color = "#111827", inherit.aes = FALSE, show.legend = FALSE)
+    xlims_m <- robust_quantile_limits_r(sub_m$mx, probs = c(0.01, 0.99), pad_frac = 0.08)
+    ylims_m <- robust_quantile_limits_r(sub_m$my, probs = c(0.01, 0.99), pad_frac = 0.08)
+    if (!is.null(xlims_m) && !is.null(ylims_m)) p_morph <- p_morph + ggplot2::coord_cartesian(xlim = xlims_m, ylim = ylims_m)
+    p_morph <- p_morph +
+      ggplot2::scale_fill_manual(values = PACKERA_TREATMENT_PALETTE, drop = FALSE) +
+      ggplot2::scale_shape_manual(values = fill_shp_07, drop = FALSE) +
+      theme_packera_pub(base_size = 9.4) + ggplot2::theme(legend.position = "none") +
+      ggplot2::labs(title = "A. Integrative Morphospace & Non-Confirmed Calls", subtitle = "Soft backdrop = Confirmed Species; filled colored symbols = all non-confirmed calls & Types", x = x_lbl, y = y_lbl)
+  } else {
+    is_cf_s <- as.character(sub_m$treatment_call) == "Confirmed_Species"
+    p_morph <- ggplot2::ggplot() +
+      ggplot2::geom_hline(yintercept = 0, linetype = "dotted", color = "#9CA3AF", linewidth = 0.4) +
+      ggplot2::geom_vline(xintercept = 0, linetype = "dotted", color = "#9CA3AF", linewidth = 0.4)
+    if (any(is_cf_s)) p_morph <- p_morph + ggplot2::geom_point(data = sub_m[is_cf_s, , drop = FALSE], ggplot2::aes(x = .data$mx, y = .data$my, fill = .data$treatment_call, shape = .data$treatment_call), size = 2.0, stroke = 0.35, color = "#1E3A5F", alpha = 0.42, show.legend = FALSE)
+    if (any(!is_cf_s)) p_morph <- p_morph + ggplot2::geom_point(data = sub_m[!is_cf_s, , drop = FALSE], ggplot2::aes(x = .data$mx, y = .data$my, fill = .data$treatment_call, shape = .data$treatment_call), size = 2.6, stroke = 0.48, color = "#111827", alpha = 0.92, show.legend = FALSE)
+    p_morph <- p_morph +
+      ggplot2::scale_fill_manual(values = PACKERA_TREATMENT_PALETTE, drop = FALSE) +
+      ggplot2::scale_shape_manual(values = fill_shp_07, drop = FALSE) +
+      theme_packera_pub(base_size = 9.6) + ggplot2::theme(legend.position = "none") +
+      ggplot2::labs(title = "A. Integrative Morphospace & Nomenclatural Type Baseline", subtitle = "Filled colored symbols encode non-confirmed 5-stage calls (double-ringed = Types)", x = x_lbl, y = y_lbl)
   }
-  if (exists("apply_high_richness_legend_gg", mode = "function")) {
-    p_morph <- apply_high_richness_legend_gg(p_morph, length(levels(tdf$treatment_call)))
+  if (is.null(mont_a) && nrow(sub_m) > 0L && exists("add_nomenclatural_type_layer_gg", mode = "function")) {
+    p_morph <- add_nomenclatural_type_layer_gg(p_morph, sub_m, x_col = "mx", y_col = "my", show_uncertain_coord = FALSE)
   }
 
   # Panel B: Projected North American Geographic Contact Zones & Triage Map
@@ -154,10 +168,19 @@ render_step07a_integrative_synthesis_png <- function(
   unc_type_df <- map_filt$uncertain_type_df
   n_quar_nt <- if (is.null(map_filt$n_quarantined_non_type)) 0L else as.integer(map_filt$n_quarantined_non_type)
   all_map_df <- if (nrow(unc_type_df) > 0L) rbind(tdf_map, unc_type_df) else tdf_map
+  mont_b <- NULL
   p_map <- if (nrow(all_map_df) > 0L && all(c(lon_col, lat_col) %in% names(all_map_df))) {
     m_ctx <- build_na_projected_basemap_gg(all_map_df[[lon_col]], all_map_df[[lat_col]])
     pts_g <- if (nrow(tdf_map) > 0L) project_lonlat_points_r(tdf_map, m_ctx, lon_col = lon_col, lat_col = lat_col) else tdf_map[0L, , drop = FALSE]
     pts_unc <- if (nrow(unc_type_df) > 0L) project_lonlat_points_r(unc_type_df, m_ctx, lon_col = lon_col, lat_col = lat_col) else unc_type_df[0L, , drop = FALSE]
+    if (isTRUE(use_montage_07) && exists("build_step07a_map_montage_gg", mode = "function")) {
+      ms_m <- "EPSG:5070 Albers Equal Area (per-species triage calls, DNA halos & Types)"
+      if (is.finite(n_quar_nt) && n_quar_nt > 0L) ms_m <- sprintf("%s | %d centroid/inst. excluded", ms_m, n_quar_nt)
+      mont_b <- build_step07a_map_montage_gg(pts_g, pts_unc, m_ctx, active_taxa, map_sub = ms_m)
+    }
+    if (!is.null(mont_b)) {
+      mont_b$plot
+    } else {
     pm <- m_ctx$plot
     has_halo_anchors <- FALSE
     if (nrow(pts_g) > 0L) {
@@ -171,25 +194,35 @@ render_step07a_integrative_synthesis_png <- function(
       has_halo_anchors <- (nrow(geno_halo_pts) > 0L) || (nrow(cyto_halo_pts) > 0L)
       if (nrow(geno_halo_pts) > 0L) pm <- pm + ggplot2::geom_point(data = geno_halo_pts, ggplot2::aes(x = .data$map_x, y = .data$map_y), inherit.aes = FALSE, shape = 1L, fill = NA, size = 4.0, stroke = 0.7, color = "#1E293B", show.legend = FALSE)
       if (nrow(cyto_halo_pts) > 0L) pm <- pm + ggplot2::geom_point(data = cyto_halo_pts, ggplot2::aes(x = .data$map_x, y = .data$map_y), inherit.aes = FALSE, shape = 5L, fill = NA, size = 4.0, stroke = 0.7, color = "#1E293B", show.legend = FALSE)
-      pm <- pm +
-        ggplot2::geom_point(data = pts_g, ggplot2::aes(x = .data$map_x, y = .data$map_y, color = .data$treatment_call, shape = .data$treatment_call), size = 2.3, stroke = 0.85, alpha = 0.85, show.legend = FALSE) +
-        ggplot2::scale_color_manual(values = PACKERA_TREATMENT_PALETTE) +
-        ggplot2::scale_shape_manual(values = PACKERA_TREATMENT_HOLLOW_SHAPES)
+      bg_g <- pts_g[as.character(pts_g$treatment_call) %in% bg_calls_07, , drop = FALSE]
+      fg_g <- pts_g[!(as.character(pts_g$treatment_call) %in% bg_calls_07), , drop = FALSE]
+      if (nrow(bg_g) > 2500L) bg_g <- bg_g[unique(round(seq(1L, nrow(bg_g), length.out = 2500L))), , drop = FALSE]
+      if (nrow(bg_g) > 0L) pm <- pm + ggplot2::geom_point(data = bg_g, ggplot2::aes(x = .data$map_x, y = .data$map_y, fill = .data$treatment_call, shape = .data$treatment_call), size = if (nrow(pts_g) > PACKERA_HIGH_N_THRESHOLD) 1.35 else 2.0, stroke = 0.25, color = "#1E3A5F", alpha = if (nrow(pts_g) > PACKERA_HIGH_N_THRESHOLD) 0.28 else 0.45, inherit.aes = FALSE, show.legend = FALSE)
+      if (nrow(fg_g) > 0L) {
+        rare_m <- c("Hybrid_Introgressant", "Putative_Cryptic_Species", "Type_Synonymy_Candidate", "Misidentification_Reassign", "Confirmed_Type_Control")
+        fg_sub <- fg_g[!(as.character(fg_g$treatment_call) %in% rare_m), , drop = FALSE]
+        fg_top <- fg_g[as.character(fg_g$treatment_call) %in% rare_m, , drop = FALSE]
+        if (nrow(fg_sub) > 0L) pm <- pm + ggplot2::geom_point(data = fg_sub, ggplot2::aes(x = .data$map_x, y = .data$map_y, fill = .data$treatment_call, shape = .data$treatment_call), size = 2.35, stroke = 0.42, alpha = 0.90, color = "#111827", inherit.aes = FALSE, show.legend = FALSE)
+        if (nrow(fg_top) > 0L) pm <- pm + ggplot2::geom_point(data = fg_top, ggplot2::aes(x = .data$map_x, y = .data$map_y, fill = .data$treatment_call, shape = .data$treatment_call), size = 2.65, stroke = 0.48, alpha = 0.95, color = "#111827", inherit.aes = FALSE, show.legend = FALSE)
+      }
+      pm <- pm + ggplot2::scale_fill_manual(values = PACKERA_TREATMENT_PALETTE, drop = FALSE) + ggplot2::scale_shape_manual(values = fill_shp_07, drop = FALSE) + ggplot2::theme(legend.position = "none")
     }
     pts_type_all <- if (nrow(pts_g) > 0L && nrow(pts_unc) > 0L) rbind(pts_g, pts_unc) else if (nrow(pts_unc) > 0L) pts_unc else pts_g
     if (nrow(pts_type_all) > 0L && exists("add_nomenclatural_type_layer_gg", mode = "function")) {
       pm <- add_nomenclatural_type_layer_gg(pm, pts_type_all, x_col = "map_x", y_col = "map_y", show_uncertain_coord = TRUE)
     }
-    map_sub <- if (has_halo_anchors) "NAD83 / Conus Albers Equal Area (EPSG:5070) (O = G1/G2 DNA, <> = C1/C2 2n)" else "NAD83 / Conus Albers Equal Area (EPSG:5070)"
-    if (is.finite(n_quar_nt) && n_quar_nt > 0L) map_sub <- sprintf("%s | %d centroid/inst. excluded", map_sub, n_quar_nt)
+    map_sub <- if (has_halo_anchors) "EPSG:5070 Albers (O = G1/G2 DNA, <> = C1/C2 2n)" else "NAD83 / Conus Albers Equal Area (EPSG:5070)"
+    if (is.finite(n_quar_nt) && n_quar_nt > 0L) map_sub <- sprintf("%s\n%d centroid/inst. non-types excluded", map_sub, n_quar_nt)
     pm + ggplot2::labs(title = "B. Geographic Contact Zones, Anomalies & Type Localities", subtitle = map_sub)
+    }
   } else {
     ggplot2::ggplot() + theme_packera_pub() + ggplot2::labs(title = "B. Geographic Contact Zones")
   }
 
   # Panel C: 5-Stage Taxonomic Treatment Proportions by Taxon
-  cnt_tx <- table(tdf$plot_group)
-  bar_df <- as.data.frame(table(plot_group = tdf$plot_group, treatment_call = tdf$treatment_call), stringsAsFactors = FALSE)
+  tdf_c <- tdf[tdf$plot_group %in% active_taxa, , drop = FALSE]
+  cnt_tx <- table(tdf_c$plot_group)
+  bar_df <- as.data.frame(table(plot_group = tdf_c$plot_group, treatment_call = tdf_c$treatment_call), stringsAsFactors = FALSE)
   bar_df$treatment_call <- factor(bar_df$treatment_call, levels = names(PACKERA_TREATMENT_PALETTE))
   bar_df <- bar_df[is.finite(bar_df$Freq) & bar_df$Freq > 0 & !is.na(bar_df$plot_group) & nzchar(as.character(bar_df$plot_group)) & !is.na(bar_df$treatment_call), , drop = FALSE]
 
@@ -199,8 +232,7 @@ render_step07a_integrative_synthesis_png <- function(
     ggplot2::scale_y_discrete(labels = icn_discrete_labeller(abbreviate_genus = TRUE, counts_map = cnt_tx)) +
     ggplot2::scale_fill_manual(values = PACKERA_TREATMENT_PALETTE, labels = function(x) gsub("_", " ", x), name = "5-Stage Call", drop = TRUE) +
     theme_packera_pub(base_size = 9.5) +
-    ggplot2::theme(legend.position = "bottom", legend.text = ggplot2::element_text(size = 8.0)) +
-    ggplot2::guides(fill = ggplot2::guide_legend(nrow = 2L, title = "5-Stage Call")) +
+    ggplot2::theme(legend.position = "none") +
     ggplot2::labs(
       title = "C. Hierarchical 5-Stage Treatment Outcomes",
       subtitle = "Proportion of specimens per taxon across integrative categories",
@@ -354,37 +386,27 @@ render_step07a_integrative_synthesis_png <- function(
   cyto_sub_07a <- .build_cytology_fig_subtitle(df)
   has_sub_07a <- has_prop_fig || nzchar(cyto_sub_07a)
 
-  plate_06a <- if (has_sub_07a) {
-    sub_parts <- character(0)
-    if (has_prop_fig) {
-      sub_parts <- c(sub_parts, sprintf(
-        "[Exs-Dup: %d | Deme-Hull: %d | Tier0-Cal: %d | Cluster-gdi: %d | DNA-Abstain: %d]",
-        n_exs_dup, n_deme_hull, n_t0_cal, n_cl_gdi, n_dna_abst
-      ))
-    }
-    if (nzchar(cyto_sub_07a)) sub_parts <- c(sub_parts, cyto_sub_07a)
-    prop_sub <- paste(sub_parts, collapse = " ")
-    ((p_morph | p_map) / (p_treat | p_wett)) +
-      patchwork::plot_layout(heights = c(1.12, 1.05)) +
-      patchwork::plot_annotation(
-        title = hdr_title,
-        subtitle = prop_sub,
-        theme = ggplot2::theme(
-          plot.title = ggplot2::element_text(face = "bold", size = 12.5),
-          plot.subtitle = ggplot2::element_text(size = 9.0, color = "#374151")
-        )
-      )
-  } else {
-    ((p_morph | p_map) / (p_treat | p_wett)) +
-      patchwork::plot_layout(heights = c(1.12, 1.05)) +
-      patchwork::plot_annotation(
-        title = hdr_title,
-        theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 12.5))
-      )
-  }
+  shared_leg_07 <- if (exists("build_step07a_shared_call_legend_gg", mode = "function")) build_step07a_shared_call_legend_gg(levels(tdf$treatment_call), show_type_note = TRUE) else NULL
+  is_montage_lay <- !is.null(mont_a) || !is.null(mont_b)
+  ra <- if (!is.null(mont_a)) mont_a$n_rows else 2L; rb <- if (!is.null(mont_b)) mont_b$n_rows else 2L
+  body_06a <- if (is_montage_lay && !is.null(shared_leg_07)) {
+    (p_morph / shared_leg_07 / p_map / (p_treat | p_wett)) + patchwork::plot_layout(heights = c(0.46 * ra + 0.30, 0.24, 0.52 * rb + 0.35, 1.45))
+  } else if (is_montage_lay) {
+    (p_morph / p_map / (p_treat | p_wett)) + patchwork::plot_layout(heights = c(0.46 * ra + 0.30, 0.52 * rb + 0.35, 1.45))
+  } else if (!is.null(shared_leg_07)) {
+    ((p_morph | p_map) / shared_leg_07 / (p_treat | p_wett)) + patchwork::plot_layout(heights = c(1.12, 0.16, 1.05))
+  } else ((p_morph | p_map) / (p_treat | p_wett)) + patchwork::plot_layout(heights = c(1.12, 1.05))
+  sub_parts <- c(if (has_prop_fig) sprintf("[Exs-Dup: %d | Deme-Hull: %d | Tier0-Cal: %d | Cluster-gdi: %d | DNA-Abstain: %d]", n_exs_dup, n_deme_hull, n_t0_cal, n_cl_gdi, n_dna_abst), if (nzchar(cyto_sub_07a)) cyto_sub_07a)
+  plate_06a <- body_06a + patchwork::plot_annotation(
+    title = hdr_title, subtitle = if (length(sub_parts) > 0L) paste(sub_parts, collapse = " ") else NULL,
+    theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 12.5), plot.subtitle = ggplot2::element_text(size = 9.0, color = "#374151"))
+  )
 
   canon_07a <- file.path(fdir, "fig07a_integrative_taxonomic_synthesis.png")
-  extra_targets <- character(0)
-  if (!is.null(out_plot_path) && nzchar(out_plot_path)) extra_targets <- c(extra_targets, out_plot_path)
-  save_packera_png_300(plate_06a, canon_07a, width = 14.4, height = dyn_h_06a, also_copy_to = extra_targets)
+  extra_targets <- if (!is.null(out_plot_path) && nzchar(out_plot_path) && !grepl("Figure_Integrative_", basename(out_plot_path))) c(out_plot_path) else character(0)
+  w_07a <- if (is_montage_lay) 15.6 else 14.4
+  h_07a <- if (is_montage_lay) max(14.8, 6.4 + 2.05 * ra + 2.15 * rb) else dyn_h_06a + 0.6
+  res_07a <- save_packera_png_300(plate_06a, canon_07a, width = w_07a, height = h_07a, also_copy_to = extra_targets)
+  if (exists("render_step07c_curation_type_audit_png", mode = "function")) tryCatch(render_step07c_curation_type_audit_png(df = df, figures_dir = fdir, focal_taxon = focal_taxon), error = function(e) warning("fig07c render note: ", e$message))
+  invisible(res_07a)
 }

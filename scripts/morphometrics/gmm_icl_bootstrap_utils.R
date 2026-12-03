@@ -49,8 +49,10 @@ compute_gmm_icl_profile <- function(X_core, bic_table, modelNames = NULL, pure_r
     }
     z_raw <- NULL
     if (has_mclust) {
-      set.seed(seed_i); fit_k <- tryCatch(mclust::Mclust(X_core, G = k_val, modelNames = win_model_k, verbose = FALSE), error = function(e) NULL)
-      if (is.null(fit_k) && !identical(win_model_k, modelNames)) { set.seed(seed_i); fit_k <- tryCatch(mclust::Mclust(X_core, G = k_val, modelNames = modelNames, verbose = FALSE), error = function(e) NULL) }
+      ctrl_i <- mclust::emControl(itmax = c(180L, 180L), tol = c(1e-5, sqrt(.Machine$double.eps)))
+      init_i <- if (n_core > 1500L) list(subset = sort(order(X_core[, 1L])[unique(round(seq(1L, n_core, length.out = 1500L)))])) else NULL
+      set.seed(seed_i); fit_k <- tryCatch(mclust::Mclust(X_core, G = k_val, modelNames = win_model_k, control = ctrl_i, initialization = init_i, verbose = FALSE), error = function(e) NULL)
+      if (is.null(fit_k) && !identical(win_model_k, modelNames)) { set.seed(seed_i); fit_k <- tryCatch(mclust::Mclust(X_core, G = k_val, modelNames = modelNames, control = ctrl_i, initialization = init_i, verbose = FALSE), error = function(e) NULL) }
       if (!is.null(fit_k) && !is.null(fit_k$z)) z_raw <- fit_k$z
     }
     if (is.null(z_raw) && !is.null(pure_res) && !is.null(pure_res$best) && identical(as.integer(pure_res$best$k), k_val) && !is.null(pure_res$best$z) && nrow(pure_res$best$z) == n_core) z_raw <- pure_res$best$z
@@ -73,9 +75,12 @@ compute_gmm_icl_profile <- function(X_core, bic_table, modelNames = NULL, pure_r
 .fit_g_pair <- function(X_mat, g_null, g_alt, mn_null, mn_alt, has_mclust, fit_seed) {
   g_null <- as.integer(g_null); g_alt <- as.integer(g_alt)
   if (has_mclust) {
+    n_m <- nrow(X_mat); ctrl_b <- mclust::emControl(itmax = c(180L, 180L), tol = c(1e-5, sqrt(.Machine$double.eps)))
+    init_b <- if (n_m > 1500L) list(subset = sort(order(X_mat[, 1L])[unique(round(seq(1L, n_m, length.out = 1500L)))])) else NULL
     fit_one <- function(G_v, mn_v) {
-      set.seed(fit_seed); f <- tryCatch(mclust::Mclust(X_mat, G = G_v, modelNames = mn_v, verbose = FALSE), error = function(e) NULL)
-      if (is.null(f) && !is.null(mn_v)) { set.seed(fit_seed); f <- tryCatch(mclust::Mclust(X_mat, G = G_v, modelNames = NULL, verbose = FALSE), error = function(e) NULL) }
+      set.seed(fit_seed); f <- tryCatch(mclust::Mclust(X_mat, G = G_v, modelNames = mn_v, control = ctrl_b, initialization = init_b, verbose = FALSE), error = function(e) NULL)
+      if (is.null(f)) { set.seed(fit_seed); f <- tryCatch(mclust::Mclust(X_mat, G = G_v, modelNames = mn_v, prior = mclust::priorControl(), control = ctrl_b, initialization = init_b, verbose = FALSE), error = function(e) NULL) }
+      if (is.null(f) && !is.null(mn_v) && !identical(mn_v, "VVI")) { set.seed(fit_seed); f <- tryCatch(mclust::Mclust(X_mat, G = G_v, modelNames = "VVI", prior = mclust::priorControl(), control = ctrl_b, initialization = init_b, verbose = FALSE), error = function(e) NULL) }
       f
     }
     f_null <- fit_one(g_null, mn_null); f_alt <- fit_one(g_alt, mn_alt)
@@ -153,8 +158,10 @@ run_gmm_pair_bootstrap_lrt <- function(X_core, g_null = 1L, g_alt = 2L, modelNam
   seed_i <- as.integer(if (!is.null(seed) && is.finite(seed)) seed else 42L)
   n_ev <- nrow(X_pcs); k_int <- max(1L, as.integer(k_sup))
   if (.ensure_mclust_attached()) {
-    set.seed(seed_i); fit_s <- tryCatch(mclust::Mclust(X_core, G = k_int, modelNames = modelNames, verbose = FALSE), error = function(e) NULL)
-    if (is.null(fit_s) && !is.null(modelNames)) { set.seed(seed_i); fit_s <- tryCatch(mclust::Mclust(X_core, G = k_int, modelNames = NULL, verbose = FALSE), error = function(e) NULL) }
+    n_sc <- nrow(X_core); ctrl_s <- mclust::emControl(itmax = c(180L, 180L), tol = c(1e-5, sqrt(.Machine$double.eps)))
+    init_s <- if (n_sc > 1500L) list(subset = sort(order(X_core[, 1L])[unique(round(seq(1L, n_sc, length.out = 1500L)))])) else NULL
+    set.seed(seed_i); fit_s <- tryCatch(mclust::Mclust(X_core, G = k_int, modelNames = modelNames, control = ctrl_s, initialization = init_s, verbose = FALSE), error = function(e) NULL)
+    if (is.null(fit_s) && !is.null(modelNames)) { set.seed(seed_i); fit_s <- tryCatch(mclust::Mclust(X_core, G = k_int, modelNames = NULL, prior = mclust::priorControl(), control = ctrl_s, initialization = init_s, verbose = FALSE), error = function(e) NULL) }
     if (!is.null(fit_s)) {
       pr_s <- stats::predict(fit_s, newdata = X_pcs); z_s <- matrix(as.numeric(pr_s$z), nrow = n_ev, ncol = k_int)
       return(list(cls = as.integer(pr_s$classification), unc = if (!is.null(pr_s$uncertainty)) as.numeric(pr_s$uncertainty) else 1.0 - apply(z_s, 1L, max), z = z_s))
@@ -179,11 +186,16 @@ run_gmm_pair_bootstrap_lrt <- function(X_core, g_null = 1L, g_alt = 2L, modelNam
 
 apply_gmm_icl_bootstrap_gate <- function(X_core, X_pcs, bic_table, best_k, best_name, cls_sub, unc_sub,
                                          modelNames = NULL, pure_res = NULL, is_intra_gmm = FALSE, seed = 42L,
-                                         z_eval_mat = NULL, k_entropies = attr(bic_table, "k_entropies")) {
+                                         z_eval_mat = NULL, k_entropies = attr(bic_table, "k_entropies"),
+                                         student_t_res = NULL) {
   icl_prof <- compute_gmm_icl_profile(X_core, bic_table, modelNames = modelNames, pure_res = pure_res, seed = seed, k_entropies = k_entropies)
   bic_table$ICL <- icl_prof$ICL; bic_table$Delta_ICL_vs_Null <- icl_prof$Delta_ICL_vs_Null
   bic_table$Boot_LRT_Stat_K1_vs_K2 <- NA_real_; bic_table$Boot_LRT_P_K1_vs_K2 <- NA_real_
   bic_table$Boot_LRT_Stat_prev <- NA_real_; bic_table$Boot_LRT_P_prev <- NA_real_
+  has_st <- is.list(student_t_res) && isTRUE(student_t_res$ok) && is.finite(suppressWarnings(as.numeric(student_t_res$student_t_2dbic)))
+  st_k <- if (has_st) as.integer(student_t_res$student_t_gmm_k) else NA_integer_
+  st_bic <- if (has_st) as.numeric(student_t_res$student_t_2dbic) else NA_real_
+  if (has_st) { bic_table$student_t_gmm_k <- st_k; bic_table$student_t_2dbic <- round(st_bic, 3) }
   boot_p <- NA_real_; did_icl_collapse <- FALSE
   idx_1 <- match(1L, bic_table$K); idx_2 <- match(2L, bic_table$K)
   if (!is.na(idx_1) && !is.na(idx_2) && is.finite(bic_table$BIC[idx_1]) && is.finite(bic_table$BIC[idx_2])) {
@@ -192,11 +204,34 @@ apply_gmm_icl_bootstrap_gate <- function(X_core, X_pcs, bic_table, best_k, best_
     bic_table$Boot_LRT_Stat_K1_vs_K2[idx_2] <- b12$lrt_stat; bic_table$Boot_LRT_P_K1_vs_K2[idx_2] <- boot_p
     bic_table$Boot_LRT_Stat_prev[idx_2] <- b12$lrt_stat; bic_table$Boot_LRT_P_prev[idx_2] <- boot_p
   }
-  fails_gate <- function(delta_icl, bp) if (isTRUE(is_intra_gmm)) !(is.finite(delta_icl) && delta_icl > 0.0 && is.finite(bp) && bp < 0.05) else is.finite(delta_icl) && delta_icl <= 0.0 && is.finite(bp) && bp >= 0.05
+  fails_k12_gate <- function(delta_icl, bp) {
+    if (isTRUE(is_intra_gmm)) {
+      if (!(is.finite(bp) && bp < 0.05)) return(TRUE)
+      if (has_st) {
+        st_pass <- (st_k >= 2L) && (st_bic >= 10.0)
+        nu1_v <- if (!is.null(student_t_res$nu1) && is.finite(student_t_res$nu1)) as.numeric(student_t_res$nu1) else 60.0
+        heavy_tail_veto <- (st_k <= 1L) && (nu1_v < 20.0)
+        icl_ok <- is.finite(delta_icl) && (delta_icl > 0.0) && !heavy_tail_veto
+        return(!(st_pass || icl_ok))
+      }
+      return(!(is.finite(delta_icl) && delta_icl > 0.0))
+    }
+    is.finite(delta_icl) && delta_icl <= 0.0 && is.finite(bp) && bp >= 0.05
+  }
+  fails_step_gate <- function(delta_icl, bp, k_seq) {
+    if (isTRUE(is_intra_gmm)) {
+      if (!(is.finite(bp) && bp < 0.05)) return(TRUE)
+      if (is.finite(delta_icl) && delta_icl > 0.0) return(FALSE)
+      if (has_st && st_k >= as.integer(k_seq) && st_bic >= 10.0) return(FALSE)
+      return(TRUE)
+    }
+    is.finite(delta_icl) && delta_icl <= 0.0 && is.finite(bp) && bp >= 0.05
+  }
   if (best_k >= 2L) {
     delta_icl_k2 <- if (!is.na(idx_2)) as.numeric(bic_table$Delta_ICL_vs_Null[idx_2]) else NA_real_
-    if (fails_gate(delta_icl_k2, boot_p)) {
-      message(sprintf("[Model Selection Gate] Collapsed GMM K=%d -> K=1 (Delta_ICL_K2=%.2f, Boot_LRT_p=%.4f).", as.integer(best_k), delta_icl_k2, as.numeric(boot_p)))
+    if (fails_k12_gate(delta_icl_k2, boot_p)) {
+      message(sprintf("[Model Selection Gate] Collapsed GMM K=%d -> K=1 (Delta_ICL_K2=%.2f, Boot_LRT_p=%.4f, StudentT_K=%s, 2dBIC_t=%s).",
+                      as.integer(best_k), delta_icl_k2, as.numeric(boot_p), as.character(st_k), as.character(round(st_bic, 2))))
       best_k <- 1L; cls_sub <- rep(1L, nrow(X_pcs)); unc_sub <- rep(0.0, nrow(X_pcs))
       z_eval_mat <- matrix(1.0, nrow = nrow(X_pcs), ncol = 1L)
       best_name <- paste0(best_name, "_ICLBootCollapsed"); did_icl_collapse <- TRUE
@@ -210,7 +245,7 @@ apply_gmm_icl_bootstrap_gate <- function(X_core, X_pcs, bic_table, best_k, best_
       b_seq <- run_gmm_pair_bootstrap_lrt(X_core, g_null = k_seq - 1L, g_alt = k_seq, modelNames = modelNames, B = 199L, seed = seed)
       bic_table$Boot_LRT_Stat_prev[rk] <- b_seq$lrt_stat; bic_table$Boot_LRT_P_prev[rk] <- b_seq$p_value
       delta_icl_prev <- as.numeric(bic_table$ICL[rk]) - as.numeric(bic_table$ICL[rp])
-      if (chain_ok && !fails_gate(delta_icl_prev, b_seq$p_value)) k_sup <- k_seq else chain_ok <- FALSE
+      if (chain_ok && !fails_step_gate(delta_icl_prev, b_seq$p_value, k_seq)) k_sup <- k_seq else { chain_ok <- FALSE; break }
     }
     if (k_sup < k_orig) {
       message(sprintf("[Model Selection Gate] Sequential bootstrap LRT stepped GMM K=%d -> K=%d.", k_orig, k_sup))

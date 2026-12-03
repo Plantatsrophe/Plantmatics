@@ -25,20 +25,15 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 }
 
 .sdm_filter_occ <- function(d_in) {
-  if (exists("filter_map_occurrences_r", mode = "function")) {
-    return(filter_map_occurrences_r(d_in, lon_col = "decimalLongitude", lat_col = "decimalLatitude"))
-  }
+  if (exists("filter_map_occurrences_r", mode = "function")) return(filter_map_occurrences_r(d_in, lon_col = "decimalLongitude", lat_col = "decimalLatitude"))
   list(clean_df = d_in, uncertain_type_df = d_in[0L, , drop = FALSE], n_quarantined_non_type = 0L)
 }
 
 .sdm_proj_xy <- function(d_in, projected = TRUE) {
   if (is.null(d_in) || nrow(d_in) == 0L) return(data.frame())
-  lon <- suppressWarnings(as.numeric(d_in$decimalLongitude))
-  lat <- suppressWarnings(as.numeric(d_in$decimalLatitude))
-  ok <- is.finite(lon) & is.finite(lat) & abs(lat) <= 90 & abs(lon) <= 180
-  if (!any(ok)) return(data.frame())
-  sub <- d_in[ok, , drop = FALSE]; sub$lon_num <- lon[ok]; sub$lat_num <- lat[ok]
-  sub$px <- sub$lon_num; sub$py <- sub$lat_num
+  lon <- suppressWarnings(as.numeric(d_in$decimalLongitude)); lat <- suppressWarnings(as.numeric(d_in$decimalLatitude))
+  ok <- is.finite(lon) & is.finite(lat) & abs(lat) <= 90 & abs(lon) <= 180; if (!any(ok)) return(data.frame())
+  sub <- d_in[ok, , drop = FALSE]; sub$lon_num <- lon[ok]; sub$lat_num <- lat[ok]; sub$px <- sub$lon_num; sub$py <- sub$lat_num
   if (isTRUE(projected) && requireNamespace("sf", quietly = TRUE)) {
     xy <- tryCatch(sf::st_coordinates(sf::st_transform(sf::st_as_sf(sub, coords = c("lon_num", "lat_num"), crs = 4326), 5070L)), error = function(e) NULL)
     if (!is.null(xy) && nrow(xy) == nrow(sub)) { sub$px <- as.numeric(xy[, 1L]); sub$py <- as.numeric(xy[, 2L]) }
@@ -132,16 +127,12 @@ render_step05c_sdm_suitability_png <- function(
   roc_df = NULL, boyce_df = NULL, figures_dir = "outputs/figures", focal_taxon = "", out_sdm_path = NULL
 ) {
   if (!requireNamespace("ggplot2", quietly = TRUE) || !requireNamespace("patchwork", quietly = TRUE)) return(invisible(""))
-  fdir <- as.character(figures_dir); dir.create(fdir, recursive = TRUE, showWarnings = FALSE)
-  vdf <- as.data.frame(df, stringsAsFactors = FALSE)
-  if (nrow(vdf) == 0L) return(invisible(""))
+  fdir <- as.character(figures_dir); dir.create(fdir, recursive = TRUE, showWarnings = FALSE); vdf <- as.data.frame(df, stringsAsFactors = FALSE); if (nrow(vdf) == 0L) return(invisible(""))
   if (!("decimalLongitude" %in% names(vdf)) && "longitude" %in% names(vdf)) vdf$decimalLongitude <- vdf$longitude
   if (!("decimalLatitude" %in% names(vdf)) && "latitude" %in% names(vdf)) vdf$decimalLatitude <- vdf$latitude
-  vdf$plot_group <- resolve_plot_group_labels(vdf)
-  active_groups <- sort(unique(vdf$plot_group[!is.na(vdf$plot_group) & nzchar(vdf$plot_group)]))
+  vdf$plot_group <- resolve_plot_group_labels(vdf); active_groups <- sort(unique(vdf$plot_group[!is.na(vdf$plot_group) & nzchar(vdf$plot_group)]))
   pal_map <- get_combinatorial_palette_r(active_groups); shp_map <- get_combinatorial_hollow_shapes_r(active_groups)
-  lbl_exprs <- format_icn_label_vec(active_groups, abbreviate_genus = TRUE, counts_map = table(vdf$plot_group))
-  names(lbl_exprs) <- active_groups
+  lbl_exprs <- format_icn_label_vec(active_groups, abbreviate_genus = TRUE, counts_map = table(vdf$plot_group)); names(lbl_exprs) <- active_groups
 
   na_sf <- .load_na_sf_5070()
   water_bg <- ggplot2::theme(panel.background = ggplot2::element_rect(fill = "#EEF4F8", color = NA))
@@ -163,7 +154,10 @@ render_step05c_sdm_suitability_png <- function(
           ggplot2::scale_fill_viridis_c(option = "cividis", limits = c(0, 1), name = "Suitability") +
           ggplot2::geom_sf(data = na_sf$states, fill = NA, color = "#E5E7EB", linewidth = 0.26, inherit.aes = FALSE)
         if (!is.null(na_sf$land)) p_m <- p_m + ggplot2::geom_sf(data = na_sf$land, fill = NA, color = "#94A3B8", linewidth = 0.24, inherit.aes = FALSE)
-        if (nrow(clean_p) > 0L) p_m <- p_m + ggplot2::geom_point(data = clean_p, ggplot2::aes(x = .data$px, y = .data$py), shape = 1, size = 2.0, stroke = 0.8, color = "#FF6B00", alpha = 0.88, inherit.aes = FALSE)
+        if (nrow(clean_p) > 0L) {
+          cp_s <- if (nrow(clean_p) > 350L) clean_p[unique(round(seq(1L, nrow(clean_p), length.out = 350L))), , drop = FALSE] else clean_p
+          p_m <- p_m + ggplot2::geom_point(data = cp_s, ggplot2::aes(x = .data$px, y = .data$py), shape = 1, size = if (nrow(clean_p) > 200L) 1.15 else 1.85, stroke = 0.55, color = "#FF6B00", alpha = if (nrow(clean_p) > 200L) 0.42 else 0.78, inherit.aes = FALSE)
+        }
         p_m <- .sdm_overlay_types(p_m, clean_p, unc_p, "px", "py")
         bb_r <- c(xmin = min(r_df$x), xmax = max(r_df$x), ymin = min(r_df$y), ymax = max(r_df$y))
         if (exists("add_projected_scale_north_gg", mode = "function")) p_m <- add_projected_scale_north_gg(p_m, bb_r)
@@ -223,7 +217,10 @@ render_step05c_sdm_suitability_png <- function(
         p_mg <- p_mg + ggplot2::geom_sf(data = na_sf$states, fill = NA, color = "#E5E7EB", linewidth = 0.22, inherit.aes = FALSE)
         if (!is.null(na_sf$land)) p_mg <- p_mg + ggplot2::geom_sf(data = na_sf$land, fill = NA, color = "#94A3B8", linewidth = 0.20, inherit.aes = FALSE)
       }
-      if (nrow(cln_e) > 0L) p_mg <- p_mg + ggplot2::geom_point(data = cln_e, ggplot2::aes(x = .data$px, y = .data$py), shape = 1, size = 1.35, stroke = 0.65, color = "#FF6B00", alpha = 0.80, inherit.aes = FALSE)
+      if (nrow(cln_e) > 0L) {
+        cln_th <- do.call(rbind, lapply(split(cln_e, cln_e$taxon_lbl), function(dd) if (nrow(dd) > 220L) dd[unique(round(seq(1L, nrow(dd), length.out = 220L))), , drop = FALSE] else dd))
+        p_mg <- p_mg + ggplot2::geom_point(data = cln_th, ggplot2::aes(x = .data$px, y = .data$py), shape = 1, size = 0.75, stroke = 0.42, color = "#FF6B00", alpha = 0.34, inherit.aes = FALSE)
+      }
       p_mg <- .sdm_overlay_types(p_mg, cln_e, unc_e, "px", "py", facet_col = "taxon_lbl") +
         ggplot2::facet_wrap(~ taxon_lbl, ncol = ncol_m) +
         ggplot2::scale_fill_viridis_c(option = "cividis", limits = c(0, 1), name = "Ensemble\nSuitability")
@@ -276,31 +273,43 @@ render_step05c_sdm_suitability_png <- function(
                        sprintf("CBI = %s", ifelse(is.finite(boy_v), sprintf("%+.3f", boy_v), "N/A")),
                        if (is.finite(boyce_r)) sprintf("Boyce Spearman r = %+.3f", boyce_r) else NULL), collapse = " | ")
       p_roc <- ggplot2::ggplot(roc_df, ggplot2::aes(x = .data$fpr, y = .data$tpr, color = .data$model, linetype = .data$model)) +
-        ggplot2::geom_abline(slope = 1, intercept = 0, linetype = "dotted", color = "#9CA3AF") +
-        ggplot2::geom_line(linewidth = 0.95) +
+        ggplot2::geom_abline(slope = 1, intercept = 0, linetype = "dotted", color = "#9CA3AF") + ggplot2::geom_line(linewidth = 0.95) +
         ggplot2::scale_color_manual(values = c("MaxEnt" = "#0072B2", "Spatial RF" = "#009E73", "Ensemble" = "#D55E00"), name = "SDM Engine") +
         ggplot2::scale_linetype_manual(values = c("MaxEnt" = "dashed", "Spatial RF" = "dotdash", "Ensemble" = "solid"), name = "SDM Engine") +
         ggplot2::coord_equal(xlim = c(0, 1), ylim = c(0, 1)) + theme_packera_pub() +
-        ggplot2::labs(title = "D. Spatial-Block Cross-Validation & Boyce Calibration", subtitle = sub_d, x = "False Positive Rate (1 - Specificity)", y = "True Positive Rate (Sensitivity)")
-      if (is.finite(boyce_r)) {
-        p_roc <- p_roc + ggplot2::annotate("label", x = 0.97, y = 0.05, hjust = 1, vjust = 0, size = 2.7, fill = grDevices::adjustcolor("white", alpha.f = 0.88),
-                                           color = "#1F2937", label = sprintf("Boyce cal. Spearman r = %+.3f\n(n = %d bins)", boyce_r, nrow(boyce_df)))
-      }
+        ggplot2::labs(title = "D. Spatial-Block Cross-Validation & Boyce Calibration", subtitle = sub_d, x = "False Positive Rate", y = "True Positive Rate")
+      if (is.finite(boyce_r)) p_roc <- p_roc + ggplot2::annotate("label", x = 0.97, y = 0.05, hjust = 1, vjust = 0, size = 2.7, fill = grDevices::adjustcolor("white", alpha.f = 0.88), color = "#1F2937", label = sprintf("Boyce r = %+.3f (n=%d)", boyce_r, nrow(boyce_df)))
       p_roc
     } else ggplot2::ggplot() + theme_packera_pub() + ggplot2::labs(title = "D. Spatial Block-CV ROC & Boyce Calibration")
 
-    if (!is.null(p_multi_grid)) {
-      plate_05c <- ((p_a | p_b) / (p_c | p_d) / p_multi_grid) +
-        patchwork::plot_layout(heights = c(1.22, 0.92, max(1.15, 0.72 * n_rows_multi))) +
-        patchwork::plot_annotation(title = "Step 05: Ensemble Species Distribution Modeling, Spatial-Block Validation & Multi-Taxon Suitability",
-                                   theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 12.4)))
-      return(save_packera_png_300(plate_05c, out_canon, width = 14.2, height = 9.4 + 2.7 * n_rows_multi, also_copy_to = out_sdm_path))
+    if (!is.null(p_multi_grid) && (!nzchar(f_raw) || (length(multi_rasters) >= 6L && !any(grepl("^(Ecotype|Morphotype)_", names(multi_rasters)))))) {
+      p_auc_multi <- p_d
+      if (!is.null(perf_df) && is.data.frame(perf_df) && nrow(perf_df) >= 2L && "Taxon_or_Morphotype" %in% names(perf_df)) {
+        auc_col <- intersect(c("AUC_Block_Ensemble", "auc_ensemble", "AUC_Block_MaxEnt"), names(perf_df))[1L]
+        cbi_col <- intersect(c("CBI_Ensemble", "boyce_index", "CBI_MaxEnt"), names(perf_df))[1L]
+        pf <- perf_df; pf$auc_v <- if (!is.na(auc_col)) suppressWarnings(as.numeric(pf[[auc_col]])) else NA_real_; pf$cbi_v <- if (!is.na(cbi_col)) suppressWarnings(as.numeric(pf[[cbi_col]])) else NA_real_
+        pf <- pf[is.finite(pf$auc_v), , drop = FALSE]
+        if (nrow(pf) >= 2L) {
+          pf <- pf[order(pf$auc_v, decreasing = FALSE), , drop = FALSE]; tx_s <- abbreviate_icn_taxon(pf$Taxon_or_Morphotype, abbreviate_genus = TRUE); pf$tx_lbl <- factor(tx_s, levels = unique(tx_s))
+          p_auc_multi <- ggplot2::ggplot(pf, ggplot2::aes(y = .data$tx_lbl)) +
+            ggplot2::geom_vline(ggplot2::aes(xintercept = 0.70, linetype = "Useful Skill (AUC = 0.70)"), color = "#D55E00", linewidth = 0.55) +
+            ggplot2::geom_segment(ggplot2::aes(x = 0.50, xend = .data$auc_v, yend = .data$tx_lbl), color = "#94A3B8", linewidth = 1.2) +
+            ggplot2::geom_point(ggplot2::aes(x = .data$auc_v, color = "Ensemble Block AUC"), shape = 21L, fill = "white", size = 2.6, stroke = 1.2) +
+            ggplot2::geom_text(ggplot2::aes(x = pmin(1.03, .data$auc_v + 0.015), label = ifelse(is.finite(.data$cbi_v), sprintf("%.2f (CBI %.2f)", .data$auc_v, .data$cbi_v), sprintf("%.2f", .data$auc_v))), hjust = 0, size = 2.4, color = "#1F2937") +
+            ggplot2::scale_color_manual(values = c("Ensemble Block AUC" = "#0072B2"), name = NULL) + ggplot2::scale_linetype_manual(values = c("Useful Skill (AUC = 0.70)" = "dashed"), name = NULL) +
+            ggplot2::scale_x_continuous(limits = c(0.50, 1.16), breaks = c(0.5, 0.7, 0.85, 1.0)) + theme_packera_pub(base_size = 9.0) + ggplot2::theme(axis.text.y = ggplot2::element_text(face = "italic"), legend.position = "bottom") +
+            ggplot2::labs(title = "A. Multi-Taxon Spatial-Block Ensemble AUC & Boyce CBI", subtitle = "Spatial-block cross-validation discrimination across modeled taxa", x = "Spatial-Block CV AUC", y = NULL)
+        }
+      }
+      p_b_multi <- if (exists("build_sdm_auc_cbi_scatter_gg", mode = "function")) build_sdm_auc_cbi_scatter_gg(perf_df) else p_c
+      p_mg_clean <- p_multi_grid + ggplot2::labs(title = sprintf("C. Comparative Multi-Taxon Ensemble Habitat Suitability (%d Modeled Taxa, EPSG:5070)", length(unique(grid_all$taxon_lbl))))
+      plate_05c <- ((p_auc_multi | p_b_multi) / p_mg_clean) + patchwork::plot_layout(heights = c(0.98, max(1.35, 0.78 * n_rows_multi))) + patchwork::plot_annotation(title = "Step 05: Multi-Taxon Ensemble Species Distribution Modeling & Spatial-Block Validation", theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 12.2)))
+      return(save_packera_png_300(plate_05c, out_canon, width = 14.4, height = 5.6 + 2.75 * n_rows_multi, also_copy_to = out_sdm_path))
     }
-    plate_05c <- ((p_a | p_b) / (p_c | p_d)) +
-      patchwork::plot_layout(widths = c(1.1, 1.1), heights = c(1.25, 0.95)) +
-      patchwork::plot_annotation(title = "Step 05: Ensemble Species Distribution Modeling & Spatial Block Validation",
-                                 theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 12.4)))
-    return(save_packera_png_300(plate_05c, out_canon, width = 14.0, height = 9.8, also_copy_to = out_sdm_path))
+    leg_ab <- if (exists("extract_shared_legend_gg", mode = "function")) extract_shared_legend_gg(p_a, position = "right") else NULL
+    top_ab <- if (!is.null(leg_ab)) ((p_a + ggplot2::theme(legend.position = "none")) | leg_ab | (p_b + ggplot2::theme(legend.position = "none"))) + patchwork::plot_layout(widths = c(1.0, 0.22, 1.0)) else (p_a | p_b)
+    plate_05c <- (top_ab / (p_c | p_d)) + patchwork::plot_layout(heights = c(1.22, 0.98)) + patchwork::plot_annotation(title = "Step 05: Focal Ensemble Species Distribution Modeling & Spatial Block Validation", theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 12.2)))
+    return(save_packera_png_300(plate_05c, out_canon, width = 14.4, height = 9.8, also_copy_to = out_sdm_path))
   }
 
   p_geo <- build_suitability_panel(data.frame(), vdf, "Step 05: Equal-Area Projected Geographic Distribution (Albers EPSG:5070)", "Hollow markers stratified by taxon; scale bar & north arrow in projected CRS")

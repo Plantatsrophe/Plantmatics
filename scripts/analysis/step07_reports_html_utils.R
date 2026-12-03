@@ -19,25 +19,17 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 render_synthesis_figure_png <- function(df, out_path, cda_summary = NULL, focal_taxon = "", output_complex_plot = NULL, render_deferred_complex = FALSE) {
   if (!exists("render_step07_synthesis_plate_png", mode = "function") && file.exists("scripts/morphometrics/pub_figures_utils.R")) source("scripts/morphometrics/pub_figures_utils.R")
-  if (!exists("render_focal_revision_synthesis_plate_png", mode = "function") && file.exists("scripts/morphometrics/pub_synthesis_plates.R")) source("scripts/morphometrics/pub_synthesis_plates.R")
+  if (!exists("render_step07_complex_discovery_png", mode = "function") && file.exists("scripts/morphometrics/pub_synthesis_plates.R")) source("scripts/morphometrics/pub_synthesis_plates.R")
   if (exists(".ensure_step07_fig_modules", mode = "function")) .ensure_step07_fig_modules()
   out_png <- if (!is.null(out_path) && nzchar(out_path)) sub("\\.pdf$", ".png", out_path, ignore.case = TRUE) else "outputs/figures/fig07a_integrative_taxonomic_synthesis.png"
   full_df <- if (!is.null(attr(df, "full_complex_df"))) attr(df, "full_complex_df") else df
   f_info <- .resolve_focal_taxon_slug(focal_taxon); comp_att <- attr(df, "complex_discovery")
   skip_figs <- identical(trimws(env_plantmatics_or_packera("PLANTMATICS_SKIP_FIGURES", "PACKERA_SKIP_FIGURES")), "1")
   if (!skip_figs && exists(".get_cached_na_sf", mode = "function")) tryCatch(.get_cached_na_sf(5070L), error = function(e) NULL)
-  has_focal_req <- nzchar(f_info$taxon) && nzchar(f_info$slug) && nzchar(out_png)
-  focal_png <- if (has_focal_req) file.path(dirname(out_png), sprintf("Figure_Integrative_%s_Revision.png", f_info$slug)) else ""
-  has_focal_fn <- has_focal_req && exists("render_focal_revision_synthesis_plate_png", mode = "function")
-
   fig_jobs <- list()
   if (exists("render_step07_synthesis_plate_png", mode = "function")) {
-    fig_jobs[[length(fig_jobs) + 1L]] <- function() {
-      render_step07_synthesis_plate_png(full_df, out_png, cda_summary = cda_summary, focal_taxon = focal_taxon)
-      if (has_focal_req && !has_focal_fn && file.exists(out_png)) .copy_focal_taxon_artifact(out_png, focal_png)
-    }
+    fig_jobs[[length(fig_jobs) + 1L]] <- function() render_step07_synthesis_plate_png(full_df, out_png, cda_summary = cda_summary, focal_taxon = focal_taxon)
   }
-  if (has_focal_fn) fig_jobs[[length(fig_jobs) + 1L]] <- function() render_focal_revision_synthesis_plate_png(df, focal_png, full_df = full_df, focal_taxon = f_info$taxon)
   if (!skip_figs) {
     if (!is.null(comp_att) && isTRUE(render_deferred_complex) && !is.null(output_complex_plot) && nzchar(output_complex_plot) && exists("render_step07_complex_discovery_png", mode = "function")) {
       fig_jobs[[length(fig_jobs) + 1L]] <- function() tryCatch(render_step07_complex_discovery_png(W = comp_att$affinity_matrix, part_res = comp_att$part_res, out_path = output_complex_plot), error = function(e) warning("Step 07 complex network figure warning: ", e$message))
@@ -209,11 +201,6 @@ generate_taxonomic_revision_report <- function(df, opts) {
   if (nzchar(f_info$taxon) && nzchar(f_info$slug)) {
     focal_rep <- file.path(dirname(opts$output_report), sprintf("%s_Taxonomic_Revision_Summary.md", f_info$slug))
     if (normalizePath(focal_rep, mustWork = FALSE) != normalizePath(opts$output_report, mustWork = FALSE)) { tmp_frep <- paste0(focal_rep, ".tmp"); writeLines(md_lines, tmp_frep); file.rename(tmp_frep, focal_rep) }
-    out_png_rep <- if (!is.null(opts$output_plot) && nzchar(opts$output_plot)) sub("\\.pdf$", ".png", opts$output_plot, ignore.case = TRUE) else ""
-    if (nzchar(out_png_rep) && file.exists(out_png_rep)) {
-      focal_png <- file.path(dirname(out_png_rep), sprintf("Figure_Integrative_%s_Revision.png", f_info$slug))
-      if (!file.exists(focal_png) || file.info(focal_png)$size < 1024) .copy_focal_taxon_artifact(out_png_rep, focal_png)
-    }
   }
 }
 
@@ -312,25 +299,25 @@ generate_interactive_triage_html <- function(df, html_path, focal_taxon = "", op
     "Cohort Biogeography" = "../figures/fig01_cohort_biogeography_and_authority.png",
     "LM3 & ECT Exemplars" = "../figures/fig02a_lm3_organ_and_ect_exemplars.png",
     "Segmentation QC & Phenophase" = "../figures/fig02b_segmentation_qc_and_phenophase.png",
+    "Multi-Organ Anatomy" = "../figures/fig02c_multiorgan_diagnostic_anatomy.png",
     "EFA Morphospace" = "../figures/fig03a_efa_morphospace_and_harmonics.png",
     "Topological ECT & Heteroblasty" = "../figures/fig03b_topological_ect_and_heteroblasty.png",
+    "Ontogenetic Reaction Norms" = "../figures/fig03c_ontogenetic_heteroblasty_norms.png",
     "Foliar Allometry Audit" = "../figures/fig04a_foliar_allometry_audit.png",
     "GMM & CDA Morphometrics" = "../figures/fig04b_gmm_cda_morphometrics.png",
     "Ecoregion & Batch Audit" = "../figures/fig04c_ecoregion_and_batch_audit.png",
+    "Sibling Confusion & Organ Blocks" = "../figures/fig04d_sibling_complex_confusion_and_organ_blocks.png",
     "Ecological Niche & RF" = "../figures/fig05a_ecological_niche_and_rf_importance.png",
     "Hopkins Phenology" = "../figures/fig05b_hopkins_circular_phenology.png",
     "SDM Suitability & Map" = "../figures/fig05c_sdm_suitability_and_distribution_map.png",
+    "Geochemistry & Lithology Niche" = "../figures/fig05d_geochemistry_lithology_and_substrate_niche.png",
     "Genomic PCoA & Tree" = "../figures/fig06a_genomic_pcoa_tree_concordance.png",
     "Reticulation, gdi & MMRR" = "../figures/fig06b_reticulation_gdi_landscape.png",
     "Cytonuclear, Paralog & Cytotype" = "../figures/fig06c_cytonuclear_paralog_cytotype_audit.png",
-    "Synthesis Plate" = "../figures/fig07a_integrative_taxonomic_synthesis.png",
-    "Complex Network" = "../figures/fig07b_taxon_complex_delimitation_network.png"
+    "Synthesis Plate (fig07a)" = "../figures/fig07a_integrative_taxonomic_synthesis.png",
+    "Complex Network (fig07b)" = "../figures/fig07b_taxon_complex_delimitation_network.png",
+    "Herbarium Curation & Types (fig07c)" = "../figures/fig07c_herbarium_curation_and_type_concordance.png"
   )
-  rev_slug <- if (nzchar(f_info$slug)) f_info$slug else if (nzchar(hdr_taxon)) .resolve_focal_taxon_slug(hdr_taxon)$slug else ""
-  if (nzchar(rev_slug)) {
-    rev_lbl <- sprintf("%s Revision Plate", if (nzchar(f_info$taxon)) f_info$taxon else hdr_taxon)
-    fig_rel_cands <- c(fig_rel_cands, stats::setNames(sprintf("../figures/Figure_Integrative_%s_Revision.png", rev_slug), rev_lbl))
-  }
   fig_links <- unlist(lapply(names(fig_rel_cands), function(fnm) {
     rel_p <- fig_rel_cands[[fnm]]
     if (file.exists(normalizePath(file.path(dirname(html_path), rel_p), mustWork = FALSE))) sprintf("<a href=\"%s\" target=\"_blank\" style=\"display:inline-block;margin:2px 8px 2px 0;padding:3px 9px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:6px;font-size:0.80rem;color:#1d4ed8;text-decoration:none;\">%s (300 DPI PNG)</a>", rel_p, .html_escape_vec(fnm)) else NULL

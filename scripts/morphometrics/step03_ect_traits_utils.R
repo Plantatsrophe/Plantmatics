@@ -244,6 +244,10 @@ fit_and_project_otu_ect_pca <- function(leaf_ect_mat, leaf_df, specimen_df, acti
 
   loadings <- matrix(0.0, nrow = m_dim, ncol = 0L)
   mu_full <- if (any(otu_valid)) colMeans(otu_ect_mat[otu_valid, , drop = FALSE], na.rm = TRUE) else numeric(m_dim)
+  for (ec in paste0("ECT_PC", seq_len(8L))) {
+    if (!(ec %in% names(specimen_df))) specimen_df[[ec]] <- NA_real_
+    if (!(ec %in% names(leaf_df))) leaf_df[[ec]] <- NA_real_
+  }
   if (length(fit_idx) >= 2L) {
     X_fit <- otu_ect_mat[fit_idx, , drop = FALSE]
     w_fit <- w_eff[fit_idx]; if (sum(w_fit, na.rm = TRUE) <= 1e-12) w_fit <- rep(1.0, length(fit_idx))
@@ -253,7 +257,7 @@ fit_and_project_otu_ect_pca <- function(leaf_ect_mat, leaf_df, specimen_df, acti
     if (length(act_c) >= 1L) {
       mu_act <- mu_full[act_c]
       Z_fit <- sweep(sweep(X_fit[, act_c, drop = FALSE], 2L, mu_act, "-"), 1L, sqrt(w_norm), "*")
-      svd_e <- tryCatch(svd(Z_fit, nu = 0L, nv = min(3L, nrow(Z_fit), ncol(Z_fit))), error = function(e) NULL)
+      svd_e <- tryCatch(svd(Z_fit, nu = 0L, nv = min(8L, nrow(Z_fit), ncol(Z_fit))), error = function(e) NULL)
       if (!is.null(svd_e) && !is.null(svd_e$v) && ncol(svd_e$v) >= 1L) {
         v_mat <- svd_e$v; otu_v_idx <- which(otu_valid)
         sc_otu <- sweep(otu_ect_mat[otu_v_idx, act_c, drop = FALSE], 2L, mu_act, "-") %*% v_mat
@@ -264,16 +268,16 @@ fit_and_project_otu_ect_pca <- function(leaf_ect_mat, leaf_df, specimen_df, acti
         }
         loadings <- matrix(0.0, nrow = m_dim, ncol = ncol(v_mat)); loadings[act_c, ] <- v_mat
         colnames(loadings) <- paste0("ECT_PC", seq_len(ncol(v_mat)))
-        specimen_df$ECT_PC1[otu_v_idx] <- round(sc_otu[, 1L], 6)
-        specimen_df$ECT_PC2[otu_v_idx] <- if (ncol(sc_otu) >= 2L) round(sc_otu[, 2L], 6) else 0.0
-        specimen_df$ECT_PC3[otu_v_idx] <- if (ncol(sc_otu) >= 3L) round(sc_otu[, 3L], 6) else 0.0
+        for (ek in seq_len(8L)) {
+          specimen_df[[paste0("ECT_PC", ek)]][otu_v_idx] <- if (ncol(sc_otu) >= ek) round(sc_otu[, ek], 6) else 0.0
+        }
         lv_idx <- which(leaf_valid)
         if (length(lv_idx) > 0L) {
           X_lv <- ect_m[lv_idx, act_c, drop = FALSE]; X_lv[!is.finite(X_lv)] <- 0.0
           sc_lv <- sweep(X_lv, 2L, mu_act, "-") %*% v_mat
-          leaf_df$ECT_PC1[lv_idx] <- round(sc_lv[, 1L], 6)
-          leaf_df$ECT_PC2[lv_idx] <- if (ncol(sc_lv) >= 2L) round(sc_lv[, 2L], 6) else 0.0
-          leaf_df$ECT_PC3[lv_idx] <- if (ncol(sc_lv) >= 3L) round(sc_lv[, 3L], 6) else 0.0
+          for (ek in seq_len(8L)) {
+            leaf_df[[paste0("ECT_PC", ek)]][lv_idx] <- if (ncol(sc_lv) >= ek) round(sc_lv[, ek], 6) else 0.0
+          }
         }
         denom_w <- max(1e-8, 1.0 - sum(w_norm^2))
         var_exp <- round(((svd_e$d^2) / denom_w) / max(sum(colSums(Z_fit^2, na.rm = TRUE)) / denom_w, 1e-12) * 100.0, 2)
@@ -282,8 +286,9 @@ fit_and_project_otu_ect_pca <- function(leaf_ect_mat, leaf_df, specimen_df, acti
     }
   }
   if (ncol(loadings) == 0L) {
-    if (any(otu_valid)) specimen_df[otu_valid, c("ECT_PC1", "ECT_PC2", "ECT_PC3")] <- 0.0
-    if (any(leaf_valid)) leaf_df[leaf_valid, c("ECT_PC1", "ECT_PC2", "ECT_PC3")] <- 0.0
+    ect8_cols <- paste0("ECT_PC", seq_len(8L))
+    if (any(otu_valid)) specimen_df[otu_valid, ect8_cols] <- 0.0
+    if (any(leaf_valid)) leaf_df[leaf_valid, ect8_cols] <- 0.0
   }
   attr(specimen_df, "ect_otu_projected") <- TRUE
   list(specimen_df = specimen_df, leaf_df = leaf_df, otu_ect_mat = otu_ect_mat, otu_valid = otu_valid, loadings = loadings, center = mu_full)

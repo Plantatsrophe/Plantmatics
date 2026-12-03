@@ -271,3 +271,4 @@ add_centroid_repel_labels_gg <- function(p, cent_df, x_col, y_col, label_col, co
 .fig_self_dir <- .resolve_self_dir("scripts/figures", "icn_palette_utils.R")
 source(file.path(.fig_self_dir, "icn_palette_utils.R"), local = .load_env)
 source(file.path(.resolve_self_dir("scripts/figures", "basemap_exemplar_utils.R"), "basemap_exemplar_utils.R"), local = .load_env)
+source(file.path(.resolve_self_dir("scripts/figures", "pub_high_n_plot_utils.R"), "pub_high_n_plot_utils.R"), local = .load_env)

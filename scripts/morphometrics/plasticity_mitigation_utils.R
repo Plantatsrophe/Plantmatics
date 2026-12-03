@@ -246,7 +246,7 @@ residualize_ontogenetic_phenophase_plasticity <- function(
 
 merge_plastic_gmm_components_ridgeline <- function(
     X_eval, X_core, probs_eval, probs_core,
-    intraspecific_mode = FALSE, ridge_intraspecific_max = 0.55, ridge_interspecific_max = 0.90
+    intraspecific_mode = FALSE, ridge_intraspecific_max = 0.75, ridge_interspecific_max = 0.90
 ) {
   if (is.null(probs_eval) || !is.matrix(probs_eval) || ncol(probs_eval) < 2L) {
     return(list(best_k = 1L, classification = rep(1L, nrow(X_eval)), uncertainty = rep(0.0, nrow(X_eval)),
@@ -376,7 +376,7 @@ apply_eb_institution_batch_centering <- function(df, target_cols, min_inst_n = 1
       ii <- which(rownames(fit_pre) == "inst")[1L]; ri <- which(rownames(fit_pre) == "Residuals")[1L]
       pre_eta[[col]] <- as.numeric(fit_pre$`Sum Sq`[ii] / max(fit_pre$`Sum Sq`[ii] + fit_pre$`Sum Sq`[ri], 1e-12))
     }
-    is_phot <- grepl("^(blade_cie_|basal_zone_cie_l_delta|abaxial_cie_l_sheet_delta|blade_.*browning)", col)
+    is_phot <- grepl("^(blade_cie_|basal_zone_cie_l_delta|abaxial_cie_l_sheet_delta|cauline_cie_|basal_to_cauline_wool_delta|blade_.*browning|vest_|axil_wool_|phyllary_)", col)
     if (!is_phot && !(isTRUE(allow_shape_centering) && !isTRUE(is_regionally_confounded))) next
     r_bio <- r_sp
     if (is_phot && !is.null(phot_reg_col)) {

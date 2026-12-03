@@ -249,11 +249,17 @@ class TestStep02PhotometryAndVoidQc(unittest.TestCase):
             frac = (y_r - 20.0) / 140.0
             hw = int(round(7.0 + 36.0 * (0.28 + 0.72 * (np.sin(4.0 * np.pi * frac) ** 2))))
             pinn_lobe[y_r, 70 - hw : 70 + hw] = 255
-        qc_pinn_ok = evaluate_leaf_damage_and_fold_qc(
-            pinn_lobe, solidity=0.50, bilateral_dice=0.72, si_a=0.38, lm3_gates_pass=True,
-            archetype_score=0.48, lamina_curvature=3.8, boundary_roughness=1.55, used_frac=0.78,
-        )
+        qc_pinn_ok = evaluate_leaf_damage_and_fold_qc(pinn_lobe, solidity=0.50, bilateral_dice=0.72, si_a=0.31, lm3_gates_pass=True, archetype_score=0.48, lamina_curvature=3.8, boundary_roughness=1.55, used_frac=0.78)
         self.assertTrue(qc_pinn_ok["bilateral_lobe_symmetry"] and qc_pinn_ok["efa_qc_pass"])
+        # Option B strictness: ragged low-dice/high-si_a blade and 90-degree bent L-hook petiole bleed must be rejected
+        qc_pinn_ragged = evaluate_leaf_damage_and_fold_qc(pinn_lobe, solidity=0.50, bilateral_dice=0.52, si_a=0.42, lm3_gates_pass=True, archetype_score=0.0, lamina_curvature=8.0)
+        self.assertFalse(qc_pinn_ragged["efa_qc_pass"] or qc_pinn_ragged["ect_qc_pass"])
+        l_hook = np.zeros((200, 180), dtype=np.uint8)
+        cv2.ellipse(l_hook, (55, 55), (26, 36), 0, 0, 360, 255, -1)
+        l_hook[88:180, 52:57] = 255
+        l_hook[175:180, 52:168] = 255
+        qc_lhook = evaluate_leaf_damage_and_fold_qc(l_hook, solidity=0.44, bilateral_dice=0.91, si_a=0.08, lm3_gates_pass=True, archetype_score=0.88)
+        self.assertFalse(qc_lhook["efa_qc_pass"] or qc_lhook["ect_qc_pass"])
 
         # Long petiole-stalk bleed mask (contiguous razor-thin bottom stalk >= 32% of blade height) must stay rejected
         stalk_bleed = np.zeros((200, 120), dtype=np.uint8)
@@ -278,48 +284,27 @@ class TestStep02PhotometryAndVoidQc(unittest.TestCase):
 
     def test_nested_sublobe_duplicate_guard_sheet_and_df(self) -> None:
         import pandas as pd
-        from scripts.vision.step02_nested_sublobe_guard import (
-            flag_nested_sublobe_duplicates_in_df,
-            flag_nested_sublobe_duplicates_on_sheet,
-        )
-
-        # Outer dissected pinnatifid leaf (solidity=0.52) covering an inner terminal-lobe detection
-        outer_mask = np.zeros((200, 120), dtype=np.uint8)
-        outer_mask[10:70, 30:90] = 255
-        outer_mask[90:190, 40:80] = 255
-        inner_mask = np.zeros((64, 64), dtype=np.uint8)
-        inner_mask[2:62, 2:62] = 255
-        sep_mask = np.zeros((64, 64), dtype=np.uint8)
-        sep_mask[4:60, 4:60] = 255
-
+        from scripts.vision.step02_nested_sublobe_guard import flag_nested_sublobe_duplicates_in_df, flag_nested_sublobe_duplicates_on_sheet
+        outer_mask, inner_mask, sep_mask = np.zeros((200, 120), dtype=np.uint8), np.zeros((64, 64), dtype=np.uint8), np.zeros((64, 64), dtype=np.uint8)
+        outer_mask[10:70, 30:90] = outer_mask[90:190, 40:80] = inner_mask[2:62, 2:62] = sep_mask[4:60, 4:60] = 255
         outer = DetectedInstance(catalog_number="GLAB1", leaf_id=1, bbox=(100, 100, 300, 220), mask=outer_mask, score=0.9, class_id=0, solidity=0.52, mask_origin=(100, 100))
         inner = DetectedInstance(catalog_number="GLAB1", leaf_id=2, bbox=(108, 128, 172, 192), mask=inner_mask, score=0.85, class_id=0, solidity=0.88, mask_origin=(128, 108))
-        # Separate small leaf sitting inside outer bbox gap where outer mask is zero -> must NOT be flagged
         sep = DetectedInstance(catalog_number="GLAB1", leaf_id=3, bbox=(220, 100, 284, 136), mask=sep_mask, score=0.88, class_id=0, solidity=0.86, mask_origin=(100, 220))
         for inst in (outer, inner, sep):
-            inst.efa_qc_pass = True  # type: ignore[attr-defined]
-            inst.qc_flag_reason = "PASS"  # type: ignore[attr-defined]
-            inst._is_archival_tag = False  # type: ignore[attr-defined]
-
-        flagged = flag_nested_sublobe_duplicates_on_sheet([
-            {"inst": outer, "area_px_native": 7600.0},
-            {"inst": inner, "area_px_native": 3600.0},
-            {"inst": sep, "area_px_native": 3100.0},
-        ])
+            inst.efa_qc_pass, inst.qc_flag_reason, inst._is_archival_tag = True, "PASS", False  # type: ignore[attr-defined]
+        flagged = flag_nested_sublobe_duplicates_on_sheet([{"inst": outer, "area_px_native": 7600.0}, {"inst": inner, "area_px_native": 3600.0}, {"inst": sep, "area_px_native": 3100.0}])
         self.assertEqual(flagged, {2})
         self.assertFalse(inner.efa_qc_pass)  # type: ignore[attr-defined]
         self.assertIn("NESTED_SUBLOBE_DUPLICATE", inner.qc_flag_reason)  # type: ignore[attr-defined]
         self.assertTrue(outer.efa_qc_pass and sep.efa_qc_pass)  # type: ignore[attr-defined]
-
-        # Offline DataFrame rescorer guard
         df = pd.DataFrame([
-            {"catalogNumber": "GLAB1", "leaf_id": 1, "bbox_x1": 100, "bbox_y1": 100, "bbox_x2": 220, "bbox_y2": 300, "area_px": 9500.0, "solidity": 0.52, "detector_class_id": 0, "efa_qc_pass": 1, "qc_flag_reason": "PASS"},
-            {"catalogNumber": "GLAB1", "leaf_id": 2, "bbox_x1": 125, "bbox_y1": 108, "bbox_x2": 195, "bbox_y2": 175, "area_px": 3600.0, "solidity": 0.88, "detector_class_id": 0, "efa_qc_pass": 1, "qc_flag_reason": "PASS"},
-            {"catalogNumber": "GLAB1", "leaf_id": 3, "bbox_x1": 350, "bbox_y1": 100, "bbox_x2": 430, "bbox_y2": 180, "area_px": 4500.0, "solidity": 0.86, "detector_class_id": 0, "efa_qc_pass": 1, "qc_flag_reason": "PASS"},
+            {"catalogNumber": "GLAB1", "leaf_id": 1, "bbox_x1": 100, "bbox_y1": 100, "bbox_x2": 220, "bbox_y2": 300, "area_px": 9500.0, "solidity": 0.52, "detector_class_id": 0, "efa_qc_pass": 1, "ect_qc_pass": 1, "qc_flag_reason": "PASS"},
+            {"catalogNumber": "GLAB1", "leaf_id": 2, "bbox_x1": 125, "bbox_y1": 108, "bbox_x2": 195, "bbox_y2": 175, "area_px": 3600.0, "solidity": 0.88, "detector_class_id": 0, "efa_qc_pass": 1, "ect_qc_pass": 1, "qc_flag_reason": "PASS"},
+            {"catalogNumber": "GLAB1", "leaf_id": 3, "bbox_x1": 350, "bbox_y1": 100, "bbox_x2": 430, "bbox_y2": 180, "area_px": 4500.0, "solidity": 0.86, "detector_class_id": 0, "efa_qc_pass": 1, "ect_qc_pass": 1, "qc_flag_reason": "PASS"},
         ])
-        n_f = flag_nested_sublobe_duplicates_in_df(df)
-        self.assertEqual(n_f, 1)
+        self.assertEqual(flag_nested_sublobe_duplicates_in_df(df), 1)
         self.assertEqual(list(df["efa_qc_pass"]), [1, 0, 1])
+        self.assertEqual(list(df["ect_qc_pass"]), [1, 0, 1])
         self.assertIn("NESTED_SUBLOBE_DUPLICATE", df.at[1, "qc_flag_reason"])
 
     def test_rescorer_tight_oriented_mask_parity_no_false_clip_or_paper_bleed(self) -> None:

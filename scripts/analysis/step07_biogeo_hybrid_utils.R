@@ -368,9 +368,10 @@ if (!exists(".sort_numbered_pc_cols", mode = "function")) {
     morph_S_inv <- tryCatch(solve(S_reg), error = function(e) diag(1.0 / pmax(diag(S_reg), 1e-4), nrow = pd, ncol = pd))
   }
   self_morph_S_inv <- if (!is.null(morph_S_inv)) tryCatch({ S_e <- solve(morph_S_inv); diag(S_e) <- pmax(diag(S_e), 0.25); solve(S_e) }, error = function(e) morph_S_inv) else NULL
+  self_morph_S_inv_by_tx <- if (!is.null(morph_X) && !is.null(morph_S_inv) && exists("compute_per_species_shrinkage_s_inv_map", mode = "function")) compute_per_species_shrinkage_s_inv_map(morph_X, ref_idx_by_taxon, active_taxa, morph_centroids, S_reg) else list()
 
   organ_taxa <- unique(c(active_taxa, cohort_species)); has_anthesis_doy_by_tx <- stats::setNames(rep(FALSE, length(organ_taxa)), organ_taxa)
-  sec_cols <- intersect(c("blade_cie_l_sheet_delta", "blade_cie_l_norm", "blade_cie_l_median", "AR_inv", "involucre_length_width_ratio", "log1p_capitulum_count", "petiole_to_blade_ratio"), names(df))
+  sec_cols <- intersect(c("involucre_height_mm", "log1p_capitulum_count", "petiole_to_blade_ratio", "ray_corona_protrusion", "phyllary_tip_melanism_l", "corymb_peduncle_spacing_mm", "sinus_indentation_ratio", "lateral_lobe_count", "root_spread_ar", "stolon_bridge_score", "log_blade_width_mm", "basal_cordate_index", "heteroblasty_ect_distance"), names(df))
   sec_cols <- sec_cols[vapply(sec_cols, function(cc) sum(is.finite(suppressWarnings(as.numeric(df[[cc]])))) >= 4L, logical(1))]
   sec_mat <- if (length(sec_cols) > 0L) { m_t <- matrix(NA_real_, nrow = n, ncol = length(sec_cols), dimnames = list(NULL, sec_cols)); for (sj in seq_along(sec_cols)) m_t[, sj] <- suppressWarnings(as.numeric(df[[sec_cols[sj]]])); m_t } else NULL
   sec_med_tx <- list(); sec_mad <- stats::setNames(rep(NA_real_, length(sec_cols)), sec_cols)
@@ -413,7 +414,7 @@ if (!exists(".sort_numbered_pc_cols", mode = "function")) {
        usda_states_by_tx = usda_states_by_tx, usda_counties_by_tx = usda_counties_by_tx, usda_state_county_counts_by_tx = usda_state_county_counts_by_tx,
        db_syntopy_rows = db_syntopy_rows, anch_states_by_tx = anch_states_by_tx, anch_coords_by_tx = anch_coords_by_tx, has_ext_geo_ref = has_ext_geo_ref,
        geo_is_intra = isTRUE(is_intra), geo_plaus_mat = geo_plaus_mat, geo_weight_mat = geo_weight_mat, geo_dist_km_mat = geo_dist_km_mat,
-       morph_X = morph_X, morph_centroids = morph_centroids, morph_S_inv = morph_S_inv, self_morph_S_inv = self_morph_S_inv, sel_mc = sel_mc,
+       morph_X = morph_X, morph_centroids = morph_centroids, morph_S_inv = morph_S_inv, self_morph_S_inv = self_morph_S_inv, self_morph_S_inv_by_tx = self_morph_S_inv_by_tx, sel_mc = sel_mc,
        morph_coord_cols = morph_coord_cols, sec_organ_cols = sec_cols, sec_organ_mat = sec_mat, sec_organ_med_by_tx = sec_med_tx,
        sec_organ_mad_pool = sec_mad, has_anthesis_doy_by_tx = has_anthesis_doy_by_tx, syntopy_pool_by_tx = syntopy_pool_by_tx)
 }

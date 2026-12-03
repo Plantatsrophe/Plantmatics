@@ -195,7 +195,7 @@ def run_synthesis(args: argparse.Namespace, cfg: PipelineConfig) -> None:
     focal_taxon_raw = focal_taxon or ""
     if focal_taxon_raw:
         focal_slug = re.sub(r"[^A-Za-z0-9]+", "_", focal_taxon_raw).strip("_") or "Packera"
-        default_fig_name = f"Figure_Integrative_{focal_slug}_Revision.png"
+        default_fig_name = "fig07a_integrative_taxonomic_synthesis.png"
         default_rep_name = f"{focal_slug}_Taxonomic_Revision_Summary.md"
         fallback_fig = str(figures_dir / default_fig_name)
         fallback_rep = f"outputs/reports/{default_rep_name}"

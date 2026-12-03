@@ -258,7 +258,7 @@ class TestStep02AuditAndFigures12Plate(unittest.TestCase):
                 figures_dir=fig_dir,
             )
             self.assertEqual(list(fig_dir.rglob("*.pdf")), [])
-            for key in ("fig02a_png", "fig02b_png"):
+            for key in ("fig02a_png", "fig02b_png", "fig02c_png"):
                 p_out = Path(saved[key])
                 self.assertTrue(p_out.is_file() and p_out.stat().st_size > 15000)
                 with Image.open(p_out) as im:

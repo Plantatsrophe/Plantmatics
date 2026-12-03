@@ -73,10 +73,11 @@ def _is_exemplar_eligible(row: pd.Series, out_dir: Path, misid_cats: Set[str], o
         return False
     if str(row.get("qc_flag_reason", "PASS") or "PASS").strip().upper() not in {"", "PASS", "OK", "NONE", "NA", "NAN"}:
         return False
-    if "lm3_gates_pass" in row and pd.notna(row.get("lm3_gates_pass")) and not _parse_bool_val(row.get("lm3_gates_pass", True), default=True):
+    is_dis = _parse_bool_val(row.get("bilateral_lobe_symmetry", False), default=False)
+    if not is_dis and "lm3_gates_pass" in row and pd.notna(row.get("lm3_gates_pass")) and not _parse_bool_val(row.get("lm3_gates_pass", True), default=True):
         return False
     arch_v = pd.to_numeric(row.get("archetype_score"), errors="coerce")
-    if pd.notna(arch_v) and float(arch_v) < 0.72:
+    if pd.notna(arch_v) and float(arch_v) < (0.15 if is_dis else 0.72):
         return False
     return _resolve_facade_hook("_is_valid_smooth_closed_mask", _is_valid_smooth_closed_mask, _ORIG_IS_VALID_MASK)(row.get("mask_path", ""), out_dir)
 
@@ -155,10 +156,12 @@ def prepare_step02_figure_context(
 
     sp_col = next((c for c in ("species_standardized", "scientificName", "species_name", "species_raw", "taxon") if c in df.columns), None)
     inf_col = "infraspecific_taxon" if "infraspecific_taxon" in df.columns else None
-    df["species_clean"] = (
-        ([_standardize_packera_species_py(s, inf) for s, inf in zip(df[sp_col], df[inf_col])] if inf_col else df[sp_col].apply(_standardize_packera_species_py))
-        if sp_col is not None else "Unassigned_Packera"
-    )
+    if sp_col is not None:
+        base_sp = df[sp_col].apply(_standardize_packera_species_py)
+        use_inf = inf_col is not None and int(base_sp.nunique()) <= 2
+        df["species_clean"] = [_standardize_packera_species_py(s, inf) for s, inf in zip(df[sp_col], df[inf_col])] if use_inf else base_sp
+    else:
+        df["species_clean"] = "Unassigned_Packera"
 
     df["solidity_clean"] = pd.to_numeric(df.get("solidity", df.get("sol_val", np.nan)), errors="coerce")
     df["ar_clean"] = pd.to_numeric(df.get("aspect_ratio", df.get("ar_val", np.nan)), errors="coerce")
@@ -307,15 +310,15 @@ def render_plate02a_and_ect_cache(ctx: Dict[str, Any], out_dir: Path, save_fig_f
     except Exception as exc_ect:
         logger.warning(f"Could not export taxon LM3/ECT exemplars: {exc_ect}")
 
-    # 2. Plate 02A: dynamic rows = ALL active taxa/ranks (zero [:8] truncation)
-    n_rows_a, n_cols_a = max(1, len(active_taxa)), (5 if has_cauline_any else 4)
-    fig_a = plt.figure(figsize=(14.6 if has_cauline_any else 12.4, max(3.4, min(95.0, 1.72 * n_rows_a + 0.85))), dpi=300, layout="constrained")
+    # 2. Plate 02A: compact 3-column organ exemplar grid (Radial ECT lives exclusively on fig03b)
+    n_rows_a, n_cols_a = max(1, len(active_taxa)), 3
+    fig_a = plt.figure(figsize=(10.6, max(3.4, min(42.0, 1.56 * n_rows_a + 0.85))), dpi=300, layout="constrained")
     gs_a = GridSpec(n_rows_a, n_cols_a, figure=fig_a, wspace=0.08, hspace=0.18)
 
     col_headers = (
-        ["20th %ile (Compact)", "50th %ile (Medoid)", "80th %ile (Dissected)", "LM3 Radial ECT"]
+        ["20th %ile (Compact)", "50th %ile (Medoid RGB)", "80th %ile (Dissected Mask)"]
         if not has_cauline_any
-        else ["Basal Medoid (LM3 Cutout)", "Basal 80th %ile (Dissected)", "Basal Radial ECT (LM3)", "Cauline Medoid (LM3)", "Cauline Radial ECT (LM3)"]
+        else ["Basal Medoid (LM3 RGB Cutout)", "Basal Landmark / Mask Silhouette", "Cauline Medoid (LM3 RGB Cutout)"]
     )
 
     for r_idx, sp_name in enumerate(active_taxa):
@@ -341,10 +344,10 @@ def render_plate02a_and_ect_cache(ctx: Dict[str, Any], out_dir: Path, save_fig_f
 
         if not has_cauline_any:
             q_rows = _pick_distinct_quantile_rows(basal_pool, [0.24, 0.50, 0.80])
-            med_for_ect = q_rows[1] if q_rows[1] is not None else (q_rows[0] if q_rows[0] is not None else q_rows[2])
             tile_specs = [
-                ("leaf", q_rows[0], False, "20th %ile (Compact)"), ("leaf", q_rows[1], True, "50th %ile (Medoid)"),
-                ("leaf", q_rows[2], False, "80th %ile (Dissected)"), ("ect", med_for_ect, False, "LM3 Radial ECT"),
+                ("leaf", q_rows[0], False, "20th %ile (Compact)"),
+                ("leaf", q_rows[1], True, "50th %ile (Medoid RGB)"),
+                ("leaf", q_rows[2], False, "80th %ile (Dissected)"),
             ]
         else:
             b_rows = _pick_distinct_quantile_rows(basal_pool, [0.50, 0.80])
@@ -352,8 +355,9 @@ def render_plate02a_and_ect_cache(ctx: Dict[str, Any], out_dir: Path, save_fig_f
             b_med = _evict_taped_medoid_if_needed(b_rows[0], basal_pool, out_dir, load_mask_fn)
             c_med = _evict_taped_medoid_if_needed(c_rows[0], cauline_pool, out_dir, load_mask_fn)
             tile_specs = [
-                ("leaf", b_med, True, "Basal Medoid"), ("leaf", b_rows[1], False, "Basal 80th %ile"),
-                ("ect", b_med, False, "Basal Radial ECT"), ("leaf", c_med, True, "Cauline Medoid"), ("ect", c_med, False, "Cauline Radial ECT"),
+                ("leaf", b_med, True, "Basal Medoid (RGB)"),
+                ("leaf", b_rows[1] if b_rows[1] is not None else b_med, False, "Basal Mask / Landmarks"),
+                ("leaf", c_med, True, "Cauline Medoid (RGB)"),
             ]
 
         tile_cache: Dict[Tuple[Any, bool], Tuple[Optional[np.ndarray], Optional[np.ndarray]]] = {}
@@ -421,7 +425,7 @@ def render_plate02a_and_ect_cache(ctx: Dict[str, Any], out_dir: Path, save_fig_f
             stat_s = f"L/W={float(ar_v):.2f}, Sol={float(sol_v):.2f}" if (pd.notna(ar_v) and pd.notna(sol_v)) else f"L{lid_lbl}"
             ax.set_title(f"{top_tag}\n{cat_lbl} ({stat_s})", fontsize=7.3, color="#1f2937", pad=3)
 
-    fig_a.suptitle("Step 02: Native LeafMachine3 Organ Silhouettes, Pose Landmarks & Radial ECT Exemplars", fontsize=11.5, fontweight="bold")
+    fig_a.suptitle("Step 02: Native LeafMachine3 Basal & Cauline Organ Exemplars", fontsize=11.5, fontweight="bold")
     fig02a_png = saver(fig_a, out_dir / "fig02a_lm3_organ_and_ect_exemplars", dpi=300)
     plt.close(fig_a)
     return fig02a_png[1] if isinstance(fig02a_png, tuple) else Path(fig02a_png)

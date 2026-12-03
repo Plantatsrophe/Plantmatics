@@ -229,8 +229,9 @@ build_triage_queue <- function(opts) {
       mo_ex <- tryCatch(readr::read_csv(opts$morphometrics, show_col_types = FALSE), error = function(e) NULL)
       if (is.data.frame(mo_ex) && "catalogNumber" %in% names(mo_ex)) {
         mo_ex$catalogNumber <- as.character(mo_ex$catalogNumber)
-        mo_num_ex <- intersect(c("cda_given_taxon_prob", "cda_sympatric_posterior_prob", "cda_sympatric_bf_vs_given", "target_congener_gold_d2", "ontogeny_s_min"), names(mo_ex))
-        mo_chr_ex <- intersect(c("cda_sympatric_best_taxon"), names(mo_ex))
+        mo_diag_c <- if (exists("STEP07_MULTIORGAN_CONTRAST_COLS", inherits = TRUE)) STEP07_MULTIORGAN_CONTRAST_COLS else character(0)
+        mo_num_ex <- intersect(unique(c("cda_given_taxon_prob", "cda_sympatric_posterior_prob", "cda_sympatric_bf_vs_given", "target_congener_gold_d2", "ontogeny_s_min", "hgb_posterior_prob", "rare_taxon_lr_alert", "rare_taxon_lr_score", "morph_spatial_cv_acc", "morph_loio_cv_acc", "student_t_gmm_k", "student_t_2dbic", mo_diag_c)), names(mo_ex))
+        mo_chr_ex <- intersect(c("cda_sympatric_best_taxon", "hgb_predicted_taxon", "complex_local_taxon"), names(mo_ex))
         mo_keep <- unique(c("catalogNumber", intersect("plant_individual_id", names(mo_ex)), mo_num_ex, mo_chr_ex))
         if (length(c(mo_num_ex, mo_chr_ex)) > 0L) vouchers <- safe_left_join_and_coalesce(vouchers, mo_ex[, mo_keep, drop = FALSE], numeric_coalesce_cols = mo_num_ex, chr_coalesce_cols = mo_chr_ex, append_missing = FALSE)
       }

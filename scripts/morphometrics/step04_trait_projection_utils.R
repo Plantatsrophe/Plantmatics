@@ -26,9 +26,11 @@ mask_uncalibrated_step04_mm_cols <- function(df) {
   if (!any(c("is_calibrated_mm", "scale_source") %in% names(df))) return(df)
   cal_ok <- if (exists("is_step04_calibrated_mm", mode = "function")) is_step04_calibrated_mm(df) else rep(TRUE, nrow(df))
   if (length(cal_ok) != nrow(df) || all(cal_ok)) return(df)
-  mm_cols <- c("log_centsize", "centroid_size", "area_mm2", "petiole_length_mm", "petiole_width_mm",
+  mm_cols <- c("log_centsize", "log_centsize_mm", "centroid_size", "area_mm2", "petiole_length_mm", "petiole_width_mm",
                "blade_length_mm", "blade_width_mm", "lamina_trace_length_mm", "cauline_blade_length_mm",
-               "involucre_height_mm", "involucre_width_mm", "plant_height_mm", "plant_height_cm")
+               "involucre_height_mm", "involucre_width_mm", "plant_height_mm", "plant_height_cm",
+               "log_area_mm2", "log_blade_width_mm", "log_blade_length_mm", "log_petiole_length_mm",
+               "log_petiole_width_mm", "log_plant_height_cm", "root_crown_width_mm", "corymb_span_mm", "corymb_peduncle_spacing_mm")
   for (mc in intersect(mm_cols, names(df))) { v <- suppressWarnings(as.numeric(df[[mc]])); v[!cal_ok] <- NA_real_; df[[mc]] <- v }
   df
 }
@@ -46,16 +48,11 @@ prepare_step04_standardized_features <- function(closed_df, pca_cols, outline_on
     cc_eff <- ifelse(is.finite(cc_n) | is.finite(ce_n), pmax(cc_n, ce_n, na.rm = TRUE), NA_real_)
     closed_df$log1p_capitulum_count <- ifelse(is.finite(cc_eff) & cc_eff >= 1, round(log1p(cc_eff), 5), NA_real_)
   }
-  phot_eb_cols <- unique(intersect(c(grep("^blade_cie_", names(closed_df), value = TRUE), "basal_zone_cie_l_delta", "abaxial_cie_l_sheet_delta",
-                                     "cauline_cie_l_q85_sheet_delta"), names(closed_df)))
-  if (length(phot_eb_cols) > 0L && exists("apply_eb_institution_batch_centering", mode = "function")) {
-    closed_df <- apply_eb_institution_batch_centering(closed_df, target_cols = phot_eb_cols, min_inst_n = 10L)
-  }
   aw_vec <- if ("authority_weight" %in% names(closed_df)) suppressWarnings(as.numeric(closed_df$authority_weight)) else rep(1.0, n)
   aw_vec[!is.finite(aw_vec)] <- 0.0; ref_mask <- aw_vec > 0.0; ref_idx <- which(ref_mask)
   if (length(ref_idx) < 3L) { ref_mask <- rep(TRUE, n); ref_idx <- seq_len(n) }
 
-  caul_het_raw <- c("basal_vs_cauline_solidity_delta", "cauline_cie_l_q85_sheet_delta", "basal_to_cauline_wool_delta",
+  caul_het_raw <- c("basal_vs_cauline_solidity_delta",
                     "heteroblasty_efa_distance", "heteroblasty_ect_distance",
                     "cauline_dissection_index_med", "cauline_solidity_med", "cauline_ect_lobe_complexity", "Cauline_PC1", "Cauline_ECT_PC1",
                     "ontogeny_efa_slope_pc1", "ontogeny_ect_slope_pc1", "ontogeny_solidity_slope", "ontogeny_ar_slope", "ontogeny_mid_curvature")
@@ -64,9 +61,7 @@ prepare_step04_standardized_features <- function(closed_df, pca_cols, outline_on
   topo_arch_raw <- c("ECT_PC1", "ECT_PC2", "ECT_PC3", "ect_lobe_complexity", "basal_cordate_index", "solidity", "q25_solidity", "dissection_index",
                      "terminal_lobe_area_frac", "margin_serration_index", "margin_tooth_acuteness", "base_angle_deg", "apex_angle_deg",
                      "lamina_curvature", "within_rosette_efa_dispersion", "aspect_ratio")
-  phot_raw <- c("blade_cie_l_q85_sheet_delta", "blade_cie_l_sheet_delta", "basal_zone_cie_l_delta", "abaxial_cie_l_sheet_delta",
-                "blade_cie_a_browning_delta", "blade_cie_b_yellowing_delta", "blade_cie_l_norm", "blade_cie_l_sd", "blade_cie_a_delta", "blade_cie_b_delta")
-  for (col_nm in unique(intersect(c(repro_arch_raw, topo_arch_raw, phot_raw, caul_het_raw, diag_phys_raw), names(closed_df)))) {
+  for (col_nm in unique(intersect(c(repro_arch_raw, topo_arch_raw, caul_het_raw, diag_phys_raw), names(closed_df)))) {
     vv <- suppressWarnings(as.numeric(closed_df[[col_nm]])); closed_df[[col_nm]] <- vv
     vf <- which(is.finite(vv)); if (length(vf) < 5L) next
     vr <- intersect(vf, ref_idx); if (length(vr) < 3L) vr <- vf
@@ -77,25 +72,32 @@ prepare_step04_standardized_features <- function(closed_df, pca_cols, outline_on
       out_v <- rep(NA_real_, n); out_v[vf] <- 0.0; closed_df[[sc_nm]] <- out_v
     }
   }
-  if (isTRUE(outline_only)) return(list(df = closed_df, gmm_cols = pca_cols, cda_cols = pca_cols))
+  if (exists("add_step04_log_size_and_tier2_cols", mode = "function")) closed_df <- add_step04_log_size_and_tier2_cols(closed_df, ref_idx)
+  if (isTRUE(outline_only)) return(list(df = closed_df, gmm_cols = pca_cols, cda_cols = pca_cols, mfa_blocks = NULL, hgb_cols = pca_cols))
 
   has_cov <- function(col_nm, min_frac = 0.70) {
     if (!(col_nm %in% names(closed_df))) return(FALSE)
     vv <- suppressWarnings(as.numeric(closed_df[[col_nm]][ref_idx]))
     (mean(is.finite(vv)) >= min_frac) && (sum(is.finite(vv)) >= 5L) && isTRUE(stats::sd(vv, na.rm = TRUE) > 1e-6)
   }
-  has_sheet_l <- has_cov("blade_cie_l_q85_sheet_delta_std", 0.70) || has_cov("blade_cie_l_sheet_delta_std", 0.70)
   caul_het_std <- paste0(caul_het_raw, "_std")
+  t2_std_all <- if (exists("STEP04_LOG_SIZE_RAW", mode = "character")) paste0(c(STEP04_LOG_SIZE_RAW, STEP04_TIER2_LEAF_RAW, STEP04_TIER2_ORGAN_RAW), "_std") else character(0)
   cand_pool <- unique(c(
     "log1p_capitulum_count_std", "petiole_to_blade_ratio_std", "scape_to_basal_leaf_ratio_std",
-    "ECT_PC1_std", "ECT_PC2_std", "ECT_PC3_std", "ect_lobe_complexity_std", "basal_cordate_index_std",
+    paste0("ECT_PC", seq_len(8L), "_std"), "ect_lobe_complexity_std", "basal_cordate_index_std",
     "solidity_std", "q25_solidity_std", "dissection_index_std", "terminal_lobe_area_frac_std",
     "margin_serration_index_std", "margin_tooth_acuteness_std", "base_angle_deg_std", "apex_angle_deg_std", "lamina_curvature_std",
-    "within_rosette_efa_dispersion_std", "blade_cie_l_q85_sheet_delta_std", "blade_cie_l_sheet_delta_std",
-    "basal_zone_cie_l_delta_std", "abaxial_cie_l_sheet_delta_std", "blade_cie_a_browning_delta_std", "blade_cie_b_yellowing_delta_std",
-    if (!has_sheet_l) "blade_cie_l_norm_std", "aspect_ratio_std", caul_het_std
+    "within_rosette_efa_dispersion_std", "aspect_ratio_std", caul_het_std, t2_std_all
   ))
+  cfg_v2 <- if (exists("load_step04_v2_config", mode = "function")) load_step04_v2_config() else list(batch_quarantine_phys_max_eta2 = 0.05, batch_quarantine_vis_post_eb_max_eta2 = 0.03)
   cov_cands <- cand_pool[vapply(cand_pool, function(sc) has_cov(sc, if (sc %in% caul_het_std) 0.45 else 0.70), logical(1))]
+  hgb_raw_cands <- unique(c(pca_cols, cand_pool[vapply(cand_pool, function(sc) has_cov(sc, 0.15), logical(1))]))
+  if (exists("evaluate_step04_batch_quarantine", mode = "function") && length(cov_cands) > 0L) {
+    bq_res <- evaluate_step04_batch_quarantine(closed_df, unique(c(cov_cands, hgb_raw_cands)), ref_mask = ref_mask, phys_max_eta2 = cfg_v2$batch_quarantine_phys_max_eta2, vis_post_eb_max_eta2 = cfg_v2$batch_quarantine_vis_post_eb_max_eta2)
+    cov_cands <- intersect(cov_cands, bq_res$kept_cols)
+    hgb_raw_cands <- unique(c(pca_cols, intersect(hgb_raw_cands, bq_res$kept_cols)))
+    attr(closed_df, "batch_quarantine_audit") <- bq_res$audit_df
+  }
   dis_var <- if (length(cov_cands) > 0L && exists("filter_biologically_variable_dissection_scalars", mode = "function")) {
     filter_biologically_variable_dissection_scalars(closed_df, cov_cands, active_mask = ref_mask)
   } else cov_cands
@@ -103,10 +105,10 @@ prepare_step04_standardized_features <- function(closed_df, pca_cols, outline_on
   pc_cols <- grep("^PC[0-9]+$", pca_cols, value = TRUE)
   if (length(pc_cols) >= 2L) {
     if (isTRUE(intraspecific_mode)) {
-      intra_pool <- c("ECT_PC1_std", "ECT_PC2_std", "ECT_PC3_std", "petiole_to_blade_ratio_std",
+      intra_pool <- unique(c(paste0("ECT_PC", seq_len(8L), "_std"), "petiole_to_blade_ratio_std",
                       "margin_tooth_acuteness_std", "basal_cordate_index_std", "apex_angle_deg_std",
-                      "base_angle_deg_std", "blade_cie_l_q85_sheet_delta_std", "q25_solidity_std",
-                      "log1p_capitulum_count_std", "cauline_cie_l_q85_sheet_delta_std", "basal_to_cauline_wool_delta_std")
+                      "base_angle_deg_std", "q25_solidity_std",
+                      "log1p_capitulum_count_std", t2_std_all))
       intra_cands <- intersect(intra_pool, dis_var)
       intra_cands <- intra_cands[vapply(intra_cands, function(sc) {
         vv <- round(suppressWarnings(as.numeric(closed_df[[sc]][ref_idx])), 5); vv <- vv[is.finite(vv)]
@@ -118,23 +120,24 @@ prepare_step04_standardized_features <- function(closed_df, pca_cols, outline_on
         intra_cands <- intersect(intra_cands, if (is.character(pm_k)) pm_k else colnames(X_pm)[pm_k])
       }
       if (length(intra_cands) > 0L && exists("prune_collinear_dissection_scalars", mode = "function")) {
-        intra_cands <- prune_collinear_dissection_scalars(closed_df, base_cols = pc_cols, cand_scalars = intra_cands, active_mask = ref_mask, group_vec = NULL, max_r = 0.75)
+        intra_cands <- prune_collinear_dissection_scalars(closed_df, base_cols = pc_cols, cand_scalars = intra_cands, active_mask = ref_mask, group_vec = NULL, max_r = 0.90)
       }
       gmm_cols <- unique(c(pc_cols, intra_cands))
     } else {
-      gmm_cols <- unique(c(pc_cols, intersect(c("ECT_PC1_std", "ECT_PC2_std", "ECT_PC3_std"), dis_var)))
+      gmm_cols <- unique(c(pc_cols, intersect(paste0("ECT_PC", seq_len(8L), "_std"), dis_var)))
     }
   } else {
     gmm_cand <- intersect(c("solidity_std", "q25_solidity_std", "dissection_index_std", "ect_lobe_complexity_std"), dis_var)
     gmm_extra <- if (length(gmm_cand) > 0L && exists("prune_collinear_dissection_scalars", mode = "function")) {
-      prune_collinear_dissection_scalars(closed_df, base_cols = pca_cols, cand_scalars = gmm_cand, active_mask = ref_mask, group_vec = NULL, max_r = 0.75)
+      prune_collinear_dissection_scalars(closed_df, base_cols = pca_cols, cand_scalars = gmm_cand, active_mask = ref_mask, group_vec = NULL, max_r = 0.90)
     } else gmm_cand
     gmm_cols <- unique(c(pca_cols, gmm_extra))
   }
   cda_extra <- if (length(dis_var) > 0L && exists("prune_collinear_dissection_scalars", mode = "function")) {
-    prune_collinear_dissection_scalars(closed_df, base_cols = pca_cols, cand_scalars = dis_var, active_mask = ref_mask, group_vec = NULL, max_r = 0.75)
+    prune_collinear_dissection_scalars(closed_df, base_cols = pca_cols, cand_scalars = dis_var, active_mask = ref_mask, group_vec = NULL, max_r = 0.90)
   } else dis_var
-  list(df = closed_df, gmm_cols = gmm_cols, cda_cols = unique(c(pca_cols, cda_extra)))
+  mfa_blocks <- if (exists("build_step04_mfa_blocks", mode = "function")) build_step04_mfa_blocks(closed_df, pc_cols, dis_var, ref_idx, min_cov = 0.70) else NULL
+  list(df = closed_df, gmm_cols = gmm_cols, cda_cols = unique(c(pca_cols, cda_extra)), mfa_blocks = mfa_blocks, hgb_cols = hgb_raw_cands)
 }
 
 project_shared_subspace_step04 <- function(df, cda_res, gmm_res, pca_cols) {
@@ -155,9 +158,9 @@ project_shared_subspace_step04 <- function(df, cda_res, gmm_res, pca_cols) {
 
   base_topo <- c("ECT_PC1", "ECT_PC2", "ECT_PC3", "ect_lobe_complexity", "solidity", "q25_solidity", "dissection_index",
                  "basal_cordate_index", "terminal_lobe_area_frac", "margin_serration_index", "margin_tooth_acuteness",
-                 "base_angle_deg", "apex_angle_deg", "lamina_curvature", "aspect_ratio", "AR_inv", "radiate_head_fraction",
-                 "petiole_to_blade_ratio", "scape_to_basal_leaf_ratio", "blade_cie_l_q85_sheet_delta",
-                 "blade_cie_l_sheet_delta", "basal_zone_cie_l_delta")
+                 "base_angle_deg", "apex_angle_deg", "lamina_curvature", "aspect_ratio",
+                 "petiole_to_blade_ratio", "scape_to_basal_leaf_ratio", "sinus_indentation_ratio",
+                 "lateral_lobe_count", "ray_corona_protrusion", "phyllary_tip_melanism_l")
   act_idx <- which(as.logical(cda_res$is_active)); shared_cols <- character(0)
   if (length(act_idx) >= 4L) {
     for (bt in base_topo) {

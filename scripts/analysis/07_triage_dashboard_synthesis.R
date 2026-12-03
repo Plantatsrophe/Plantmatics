@@ -45,6 +45,7 @@ suppressPackageStartupMessages({
 .source_step07_dep("scripts/analysis/step07_hopkins_consensus_utils.R", "step07_hopkins_consensus_utils.R", "compute_hopkins_adjusted_phenology")
 .source_step07_dep("scripts/analysis/step07_consensus_weights_utils.R", "step07_consensus_weights_utils.R", "compute_probabilistic_consensus_scores")
 .source_step07_dep("scripts/analysis/step07_biogeo_hybrid_utils.R", "step07_biogeo_hybrid_utils.R", ".eval_five_gate_hybrid_pair_impl")
+.source_step07_dep("scripts/analysis/step07_morph_diagnosability_utils.R", "step07_morph_diagnosability_utils.R", "evaluate_step07_contrast_morph_diagnosability")
 .source_step07_dep("scripts/analysis/step07_cluster_cohesion_utils.R", "step07_cluster_cohesion_utils.R", ".build_step07_cluster_cohesion_context")
 .source_step07_dep("scripts/analysis/step07_decision_stages_utils.R", "step07_decision_stages_utils.R", ".evaluate_step07_specimen_stages")
 .source_step07_dep("scripts/analysis/step07_novel_query_utils.R", "step07_novel_query_utils.R", "evaluate_step07_novel_query_vouchers")
@@ -147,7 +148,7 @@ apply_taxonomic_decision_matrix <- function(df, intraspecific_mode = FALSE, gmm_
   orig_has_obs_morph_v <- !is.na(cda_pred_init) & nzchar(trimws(cda_pred_init)) & is.finite(cda_prob_init)
   orig_n_leaves_v <- ifelse(!is.na(n_lvs_i), pmax(0L, n_lvs_i), ifelse(orig_has_obs_morph_v, 1L, 0L))
   has_observed_or_sheet_morph <- orig_has_obs_morph_v
-  prop_morph_cols <- intersect(c("cda_predicted_taxon", "cda_posterior_prob", "cda_oof_posterior_prob", "cda_given_taxon_prob", "cda_sympatric_best_taxon",
+  prop_morph_cols <- intersect(c("cda_predicted_taxon", "cda_posterior_prob", "hgb_predicted_taxon", "hgb_posterior_prob", "complex_local_taxon", "rare_taxon_lr_alert", "rare_taxon_lr_score", "cda_oof_posterior_prob", "cda_given_taxon_prob", "cda_sympatric_best_taxon",
     "cda_sympatric_posterior_prob", "cda_sympatric_bf_vs_given", "target_congener_gold_d2", "cl_target_threshold", "self_morph_mahal_d2", "self_morph_df",
     "cda_posterior_margin", "cda_runner_up_taxon", "cda_second_taxon", "cda_second_predicted_taxon", "cda_second_posterior_prob", "cda_mahal_d2", "type_morph_mahal_d2",
     "nearest_type_morph_taxon", "nearest_type_basionym", "nearest_type_basionym_d2", "type_morph_concordance", "is_typical_morphotype", "min_congener_mahal_d2",

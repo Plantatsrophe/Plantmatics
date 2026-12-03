@@ -469,6 +469,13 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
         "genus_stage_run_ids": {"stage_1_discovery": g1_eff, "stage_2_purified_genus": g2, "stage_3_gold_thin_audit": g3},
         "species_directories": {sp: slugify_taxon(sp) for sp, _ in qualifying}, "stage_completion_statuses": statuses,
     }, indent=2) + "\n")
+    try:
+        from scripts.figures.monograph_eastern_na_synthesis_fig import render_monograph_eastern_na_synthesis_png
+        mono_png = render_monograph_eastern_na_synthesis_png(parent_dir, master_rows, g2_run_id=g2)
+        if mono_png is not None and mono_png.is_file():
+            artifacts = (*artifacts, mono_png)
+    except Exception as exc_mf:
+        print(f"[Monograph Figure Note] Could not render Figure_Monograph_Eastern_NA_Synthesis.png: {exc_mf}", file=sys.stderr)
     if args.output_dir is not None and args.output_dir.resolve() != parent_dir.resolve():
         args.output_dir.mkdir(parents=True, exist_ok=True)
         for src in artifacts: shutil.copy2(src, args.output_dir / src.name)

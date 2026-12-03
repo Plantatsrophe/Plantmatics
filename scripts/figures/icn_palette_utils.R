@@ -190,20 +190,25 @@ add_nomenclatural_type_layer_gg <- function(p, df, x_col, y_col, show_uncertain_
   c_df <- tdf[tdf$tier == "Confirmed_Type_Control", , drop = FALSE]
   s_df <- tdf[tdf$tier == "Type_Synonymy_Candidate", , drop = FALSE]
   u_df <- tdf[tdf$tier == "Passive_Type_Uncertain_Coord", , drop = FALSE]
+  is_dense_t <- nrow(tdf) > 15L || nrow(df) > 400L
+  sz_o <- if (is_dense_t) 2.85 else 4.2
+  sz_i <- if (is_dense_t) 1.50 else 2.2
+  st_o <- if (is_dense_t) 0.85 else 1.1
+  st_i <- if (is_dense_t) 0.70 else 0.9
   if (nrow(c_df) > 0L) {
     p <- p +
-      ggplot2::geom_point(data = c_df, ggplot2::aes(x = .data$tx, y = .data$ty), shape = 23, fill = NA, size = 4.4, stroke = 1.1, color = "#332288", inherit.aes = FALSE, show.legend = FALSE) +
-      ggplot2::geom_point(data = c_df, ggplot2::aes(x = .data$tx, y = .data$ty), shape = 5, size = 2.3, stroke = 0.9, color = "#111827", inherit.aes = FALSE, show.legend = FALSE)
+      ggplot2::geom_point(data = c_df, ggplot2::aes(x = .data$tx, y = .data$ty), shape = 23, fill = NA, size = sz_o, stroke = st_o, color = "#332288", inherit.aes = FALSE, show.legend = FALSE) +
+      ggplot2::geom_point(data = c_df, ggplot2::aes(x = .data$tx, y = .data$ty), shape = 5, size = sz_i, stroke = st_i, color = "#111827", inherit.aes = FALSE, show.legend = FALSE)
   }
   if (nrow(s_df) > 0L) {
     p <- p +
-      ggplot2::geom_point(data = s_df, ggplot2::aes(x = .data$tx, y = .data$ty), shape = 24, fill = NA, size = 4.2, stroke = 1.1, color = "#882255", inherit.aes = FALSE, show.legend = FALSE) +
-      ggplot2::geom_point(data = s_df, ggplot2::aes(x = .data$tx, y = .data$ty), shape = 2, size = 2.1, stroke = 0.9, color = "#882255", inherit.aes = FALSE, show.legend = FALSE)
+      ggplot2::geom_point(data = s_df, ggplot2::aes(x = .data$tx, y = .data$ty), shape = 24, fill = NA, size = sz_o - 0.1, stroke = st_o, color = "#882255", inherit.aes = FALSE, show.legend = FALSE) +
+      ggplot2::geom_point(data = s_df, ggplot2::aes(x = .data$tx, y = .data$ty), shape = 2, size = sz_i - 0.1, stroke = st_i, color = "#882255", inherit.aes = FALSE, show.legend = FALSE)
   }
   if (isTRUE(show_uncertain_coord) && nrow(u_df) > 0L) {
     p <- p +
-      ggplot2::geom_point(data = u_df, ggplot2::aes(x = .data$tx, y = .data$ty), shape = 1, size = 4.5, stroke = 0.95, color = "#64748B", inherit.aes = FALSE, show.legend = FALSE) +
-      ggplot2::geom_point(data = u_df, ggplot2::aes(x = .data$tx, y = .data$ty), shape = 5, size = 2.3, stroke = 0.8, color = "#64748B", inherit.aes = FALSE, show.legend = FALSE)
+      ggplot2::geom_point(data = u_df, ggplot2::aes(x = .data$tx, y = .data$ty), shape = 1, size = sz_o + 0.1, stroke = st_o, color = "#64748B", inherit.aes = FALSE, show.legend = FALSE) +
+      ggplot2::geom_point(data = u_df, ggplot2::aes(x = .data$tx, y = .data$ty), shape = 5, size = sz_i, stroke = st_i, color = "#64748B", inherit.aes = FALSE, show.legend = FALSE)
   }
   p
 }

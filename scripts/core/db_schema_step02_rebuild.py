@@ -13,6 +13,8 @@ _CANONICAL_PLANT_INDIVIDUALS_COLS: Tuple[str, ...] = (
     "petiole_length_px", "petiole_length_mm", "petiole_width_px", "petiole_width_mm",
     "blade_length_px", "blade_length_mm", "petiole_to_blade_ratio", "scape_to_basal_leaf_ratio",
     "rosette_patch_path", "rosette_mask_path",
+    "root_spread_ar", "stolon_bridge_score", "root_crown_width_mm", "root_branching_density",
+    "axil_wool_gabor_aniso", "axil_wool_glcm_contrast",
 )
 
 _CANONICAL_EXTRACTED_LEAVES_COLS: Tuple[str, ...] = (
@@ -31,6 +33,10 @@ _CANONICAL_EXTRACTED_LEAVES_COLS: Tuple[str, ...] = (
     "lamina_trace_length_px", "basal_cordate_index", "margin_serration_index",
     "margin_tooth_acuteness", "terminal_lobe_area_frac", "blade_cie_l_q85_sheet_delta",
     "basal_zone_cie_l_delta", "is_abaxial_pressed_leaf", "abaxial_cie_l_sheet_delta",
+    "ect_qc_pass", "work_scale", "auriculate_clasping_score", "sinus_indentation_ratio",
+    "lateral_lobe_count", "tooth_freq_per_cm", "vest_gabor_aniso", "vest_gabor_fine",
+    "vest_glcm_dissim", "vest_glcm_contrast", "vest_glcm_homog", "vest_lbp3_entropy",
+    "vest_lap_hf_energy", "vest_chroma_med", "vest_white_wool_frac", "vest_wool_whiteness_idx",
 )
 
 _CANONICAL_VOUCHER_REPRO_COLS: Tuple[str, ...] = (
@@ -39,6 +45,9 @@ _CANONICAL_VOUCHER_REPRO_COLS: Tuple[str, ...] = (
     "n_anthesis", "n_bud", "n_fruiting", "n_senescent", "voucher_phenological_state",
     "is_verified_anthesis", "reproductive_stage_confidence", "dominant_pappus_ratio",
     "corymb_head_count_est", "radiate_head_fraction",
+    "ray_corona_protrusion", "ray_fourier_power", "phyllary_tip_melanism_l",
+    "phyllary_tip_melanism_a", "phyllary_glcm_contrast", "corymb_span_mm",
+    "corymb_flatness_ratio", "corymb_peduncle_spacing_mm",
 )
 
 def _table_needs_canonical_rebuild(
@@ -102,6 +111,8 @@ def _rebuild_tier_a_step02_tables_if_needed(
                 scape_to_basal_leaf_ratio REAL,
                 rosette_patch_path TEXT,
                 rosette_mask_path TEXT,
+                root_spread_ar REAL, stolon_bridge_score REAL, root_crown_width_mm REAL,
+                root_branching_density REAL, axil_wool_gabor_aniso REAL, axil_wool_glcm_contrast REAL,
                 PRIMARY KEY (catalogNumber, plant_individual_id),
                 FOREIGN KEY (catalogNumber) REFERENCES vouchers(catalogNumber) ON DELETE CASCADE
             );
@@ -180,6 +191,12 @@ def _rebuild_tier_a_step02_tables_if_needed(
                 basal_zone_cie_l_delta REAL,
                 is_abaxial_pressed_leaf INTEGER DEFAULT 0,
                 abaxial_cie_l_sheet_delta REAL,
+                ect_qc_pass INTEGER DEFAULT 1, work_scale REAL, auriculate_clasping_score REAL,
+                sinus_indentation_ratio REAL, lateral_lobe_count INTEGER, tooth_freq_per_cm REAL,
+                vest_gabor_aniso REAL, vest_gabor_fine REAL, vest_glcm_dissim REAL,
+                vest_glcm_contrast REAL, vest_glcm_homog REAL, vest_lbp3_entropy REAL,
+                vest_lap_hf_energy REAL, vest_chroma_med REAL, vest_white_wool_frac REAL,
+                vest_wool_whiteness_idx REAL,
                 PRIMARY KEY (catalogNumber, plant_individual_id, leaf_id),
                 FOREIGN KEY (catalogNumber, plant_individual_id)
                     REFERENCES plant_individuals(catalogNumber, plant_individual_id) ON DELETE CASCADE
@@ -211,6 +228,9 @@ def _rebuild_tier_a_step02_tables_if_needed(
                 dominant_pappus_ratio REAL,
                 corymb_head_count_est INTEGER DEFAULT 0,
                 radiate_head_fraction REAL,
+                ray_corona_protrusion REAL, ray_fourier_power REAL, phyllary_tip_melanism_l REAL,
+                phyllary_tip_melanism_a REAL, phyllary_glcm_contrast REAL, corymb_span_mm REAL,
+                corymb_flatness_ratio REAL, corymb_peduncle_spacing_mm REAL,
                 PRIMARY KEY (catalogNumber, plant_individual_id),
                 FOREIGN KEY (catalogNumber, plant_individual_id)
                     REFERENCES plant_individuals(catalogNumber, plant_individual_id) ON DELETE CASCADE

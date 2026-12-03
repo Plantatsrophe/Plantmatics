@@ -117,6 +117,8 @@ def _build_tier_a_schema_ddl() -> str:
         scape_to_basal_leaf_ratio REAL,
         rosette_patch_path TEXT,
         rosette_mask_path TEXT,
+        root_spread_ar REAL, stolon_bridge_score REAL, root_crown_width_mm REAL,
+        root_branching_density REAL, axil_wool_gabor_aniso REAL, axil_wool_glcm_contrast REAL,
         PRIMARY KEY (catalogNumber, plant_individual_id),
         FOREIGN KEY (catalogNumber) REFERENCES vouchers(catalogNumber) ON DELETE CASCADE
     );
@@ -189,6 +191,12 @@ def _build_tier_a_schema_ddl() -> str:
         basal_zone_cie_l_delta REAL,
         is_abaxial_pressed_leaf INTEGER DEFAULT 0,
         abaxial_cie_l_sheet_delta REAL,
+        ect_qc_pass INTEGER DEFAULT 1, work_scale REAL, auriculate_clasping_score REAL,
+        sinus_indentation_ratio REAL, lateral_lobe_count INTEGER, tooth_freq_per_cm REAL,
+        vest_gabor_aniso REAL, vest_gabor_fine REAL, vest_glcm_dissim REAL,
+        vest_glcm_contrast REAL, vest_glcm_homog REAL, vest_lbp3_entropy REAL,
+        vest_lap_hf_energy REAL, vest_chroma_med REAL, vest_white_wool_frac REAL,
+        vest_wool_whiteness_idx REAL,
         PRIMARY KEY (catalogNumber, plant_individual_id, leaf_id),
         FOREIGN KEY (catalogNumber, plant_individual_id)
             REFERENCES plant_individuals(catalogNumber, plant_individual_id) ON DELETE CASCADE
@@ -216,6 +224,9 @@ def _build_tier_a_schema_ddl() -> str:
         dominant_pappus_ratio REAL,
         corymb_head_count_est INTEGER DEFAULT 0,
         radiate_head_fraction REAL,
+        ray_corona_protrusion REAL, ray_fourier_power REAL, phyllary_tip_melanism_l REAL,
+        phyllary_tip_melanism_a REAL, phyllary_glcm_contrast REAL, corymb_span_mm REAL,
+        corymb_flatness_ratio REAL, corymb_peduncle_spacing_mm REAL,
         PRIMARY KEY (catalogNumber, plant_individual_id),
         FOREIGN KEY (catalogNumber, plant_individual_id)
             REFERENCES plant_individuals(catalogNumber, plant_individual_id) ON DELETE CASCADE

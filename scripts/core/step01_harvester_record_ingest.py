@@ -17,6 +17,7 @@ from scripts.core.step01_harvester_filters import (
     _is_cultivated_occurrence,
     _normalize_ca_province_bbox_key,
 )
+from scripts.core.step01_herbarium_sheet_gate import is_non_voucher_occurrence_record
 from scripts.core.step01_novel_query_utils import (
     NOVEL_CONCEPT_STATUS, NOVEL_SPECIES_LABEL, load_user_query_vouchers, parse_putative_novel_qualifier,
 )
@@ -49,8 +50,8 @@ def ingest_gbif_occurrence_record(
     if early_gbif_key and seen_gbif_keys is not None and early_gbif_key in seen_gbif_keys:
         return
 
-    # 0. Cultivated / Captive / Greenhouse Filter (exempting nomenclatural types)
-    if not is_rec_type and _is_cultivated_occurrence(rec):
+    # 0. Cultivated / Captive / Greenhouse & Non-Herbarium-Voucher Filter (exempting nomenclatural types)
+    if not is_rec_type and (_is_cultivated_occurrence(rec) or is_non_voucher_occurrence_record(rec)):
         return
 
     # 1. Geographic Coordinate, CoordinateCleaner Hygiene & Uncertainty Validation

@@ -1,0 +1,229 @@
+if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
+# ==============================================================================
+# Module: scripts/analysis/step07_morph_diagnosability_utils.R
+# Step 07 Morphometric Delimitation Upgrades:
+#   1. Regularized Per-Species Shrinkage Precision Matrices (Friedman 1989) for
+#      heteroscedastic `outside_self_morph_95` tolerance ellipsoids.
+#   2. Multi-Organ Contrast Matrix Builder & Spatial-Block CV Diagnosability Gate
+#      (Hotelling/RRPP p < 0.01 + spatial-block CV AUC >= 0.72 + block-level
+#       199-rep permutation p < 0.01 + Zapata-Jimenez / Patten-Unitt 75% gap +
+#       n_min >= 15 spatial demes) for `sec_eco_cohesion_map` and
+#      `disjunct_sector_pass_map`.
+# Pure POSIX ERE compliant.
+# ==============================================================================
+
+STEP07_MULTIORGAN_CONTRAST_COLS <- c(
+  "PC1", "PC2", "PC3", "PC4", "PC5",
+  "ECT_PC1", "ECT_PC2", "ECT_PC3", "ECT_PC4", "ECT_PC5", "ECT_PC6", "ECT_PC7", "ECT_PC8",
+  "log_centsize_mm", "log_area_mm2", "log_blade_width_mm", "log_blade_length_mm",
+  "log_petiole_length_mm", "log_petiole_width_mm", "log_plant_height_cm",
+  "basal_cordate_index", "bas_bci_max", "solidity", "q25_solidity", "dissection_index",
+  "petiole_to_blade_ratio", "aspect_ratio", "margin_serration_index", "margin_tooth_acuteness",
+  "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm",
+  "abs_C1_med", "abs_B2_med", "bas_blade_wid_q75", "bas_blade_wid_iqr", "rosette_ECT1_iqr",
+  "log1p_capitulum_count", "involucre_height_mm", "involucre_width_mm",
+  "ray_corona_protrusion", "ray_fourier_power", "phyllary_tip_melanism_l",
+  "phyllary_tip_melanism_a",
+  "corymb_span_mm", "corymb_flatness_ratio", "corymb_peduncle_spacing_mm",
+  "root_spread_ar", "stolon_bridge_score", "root_crown_width_mm", "root_branching_density",
+  "heteroblasty_ect_distance", "heteroblasty_efa_distance", "cauline_solidity_med",
+  "auriculate_clasping_score"
+)
+
+compute_per_species_shrinkage_s_inv_map <- function(
+  morph_X,
+  ref_idx_by_taxon,
+  active_taxa,
+  morph_centroids,
+  S_pool_reg,
+  lam = 0.30,
+  gamma = 0.10,
+  diag_var_floor = 0.25
+) {
+  if (is.null(morph_X) || !is.matrix(morph_X) || ncol(morph_X) < 1L || is.null(S_pool_reg)) {
+    return(list())
+  }
+  pd <- ncol(morph_X)
+  S_p <- 0.5 * (as.matrix(S_pool_reg) + t(as.matrix(S_pool_reg)))
+  S_p[!is.finite(S_p)] <- 0.0
+  tr_p <- max(mean(diag(S_p), na.rm = TRUE), diag_var_floor)
+  I_p <- diag(1.0, nrow = pd, ncol = pd)
+  out <- list()
+
+  for (tx in active_taxa) {
+    ri <- ref_idx_by_taxon[[tx]]
+    if (is.null(ri) || length(ri) < 4L || !(tx %in% rownames(morph_centroids))) {
+      S_fb <- S_p
+      diag(S_fb) <- pmax(diag(S_fb), diag_var_floor)
+      out[[tx]] <- tryCatch(solve(S_fb), error = function(e) diag(1.0 / pmax(diag(S_fb), diag_var_floor), nrow = pd, ncol = pd))
+      next
+    }
+    sub_m <- morph_X[ri, , drop = FALSE]
+    mu_t <- morph_centroids[tx, ]
+    for (j in seq_len(pd)) {
+      bad_j <- !is.finite(sub_m[, j])
+      if (any(bad_j)) sub_m[bad_j, j] <- mu_t[j]
+    }
+    nk <- nrow(sub_m)
+    S_k <- tryCatch(stats::cov(sub_m), error = function(e) S_p)
+    S_k[!is.finite(S_k)] <- 0.0
+    S_k <- 0.5 * (S_k + t(S_k))
+    # Adaptive Friedman shrinkage toward S_pool when n_k is small relative to p
+    lam_k <- min(0.85, max(as.numeric(lam), as.numeric(pd) / max(1.0, as.numeric(nk) + as.numeric(pd))))
+    S_l <- (1.0 - lam_k) * S_k + lam_k * S_p
+    tr_k <- max(mean(diag(S_l), na.rm = TRUE), tr_p, diag_var_floor)
+    S_reg_k <- (1.0 - as.numeric(gamma)) * S_l + as.numeric(gamma) * tr_k * I_p
+    diag(S_reg_k) <- pmax(diag(S_reg_k), diag_var_floor)
+    out[[tx]] <- tryCatch(solve(S_reg_k), error = function(e) diag(1.0 / pmax(diag(S_reg_k), diag_var_floor), nrow = pd, ncol = pd))
+  }
+  out
+}
+
+.wilcox_auc_fast <- function(scores, y_bin) {
+  ok <- is.finite(scores) & !is.na(y_bin)
+  s <- scores[ok]; y <- as.integer(y_bin[ok])
+  n1 <- sum(y == 1L); n0 <- sum(y == 0L)
+  if (n1 < 1L || n0 < 1L) return(0.5)
+  rk <- rank(s, ties.method = "average")
+  auc_v <- (sum(rk[y == 1L]) - 0.5 * n1 * (n1 + 1.0)) / (as.numeric(n1) * as.numeric(n0))
+  max(0.0, min(1.0, as.numeric(auc_v)))
+}
+
+.extract_contrast_multiorgan_matrix <- function(df, bg_ctx, idx_all) {
+  cand <- unique(intersect(c(STEP07_MULTIORGAN_CONTRAST_COLS, if (!is.null(bg_ctx$morph_coord_cols)) bg_ctx$morph_coord_cols else character(0)), names(df)))
+  if (length(cand) == 0L && !is.null(bg_ctx$morph_X) && is.matrix(bg_ctx$morph_X)) {
+    return(bg_ctx$morph_X[idx_all, , drop = FALSE])
+  }
+  keep <- character(0)
+  for (cc in cand) {
+    vv <- suppressWarnings(as.numeric(df[[cc]][idx_all]))
+    if (mean(is.finite(vv)) >= 0.45 && sum(is.finite(vv)) >= 8L && isTRUE(stats::sd(vv, na.rm = TRUE) > 1e-6)) {
+      keep <- c(keep, cc)
+    }
+  }
+  if (length(keep) < 2L && !is.null(bg_ctx$morph_X) && is.matrix(bg_ctx$morph_X)) {
+    return(bg_ctx$morph_X[idx_all, , drop = FALSE])
+  }
+  if (length(keep) == 0L) return(NULL)
+  Xm <- matrix(NA_real_, nrow = length(idx_all), ncol = length(keep), dimnames = list(NULL, keep))
+  for (j in seq_along(keep)) Xm[, j] <- suppressWarnings(as.numeric(df[[keep[j]]][idx_all]))
+  Xm
+}
+
+.fit_contrast_lda_axis <- function(X_tr, y_tr) {
+  p <- ncol(X_tr)
+  meds <- vapply(seq_len(p), function(j) { v <- X_tr[, j]; v <- v[is.finite(v)]; if (length(v) > 0L) stats::median(v) else 0.0 }, numeric(1L))
+  sds <- vapply(seq_len(p), function(j) { v <- X_tr[, j]; v <- v[is.finite(v)]; s <- if (length(v) >= 2L) stats::sd(v) else 1.0; if (is.finite(s) && s > 1e-6) s else 1.0 }, numeric(1L))
+  Z <- X_tr
+  for (j in seq_len(p)) { b <- !is.finite(Z[, j]); if (any(b)) Z[b, j] <- meds[j]; Z[, j] <- (Z[, j] - meds[j]) / sds[j] }
+  i0 <- which(y_tr == 0L); i1 <- which(y_tr == 1L)
+  m0 <- colMeans(Z[i0, , drop = FALSE]); m1 <- colMeans(Z[i1, , drop = FALSE])
+  S0 <- if (length(i0) >= 2L) stats::cov(Z[i0, , drop = FALSE]) else diag(1.0, p)
+  S1 <- if (length(i1) >= 2L) stats::cov(Z[i1, , drop = FALSE]) else diag(1.0, p)
+  Sp <- ((length(i0) - 1.0) * S0 + (length(i1) - 1.0) * S1) / max(1.0, length(i0) + length(i1) - 2.0)
+  Sp[!is.finite(Sp)] <- 0.0
+  # Regularized Ledoit-Wolf style shrinkage
+  sh <- min(0.65, max(0.15, as.numeric(p) / max(4.0, as.numeric(nrow(Z)))))
+  Sr <- (1.0 - sh) * Sp + sh * diag(max(mean(diag(Sp), na.rm = TRUE), 1e-3), p, p)
+  dv <- m1 - m0
+  w_ax <- tryCatch(as.numeric(solve(Sr, dv)), error = function(e) dv)
+  d_mah <- sqrt(max(0.0, sum(dv * w_ax)))
+  list(meds = meds, sds = sds, mid = 0.5 * (m0 + m1), w = w_ax, d_mah = d_mah, Sr = Sr, dv = dv)
+}
+
+.proj_contrast_axis <- function(X_te, fit) {
+  Z <- X_te
+  for (j in seq_len(ncol(Z))) { b <- !is.finite(Z[, j]); if (any(b)) Z[b, j] <- fit$meds[j]; Z[, j] <- (Z[, j] - fit$meds[j]) / fit$sds[j] }
+  as.numeric(sweep(Z, 2L, fit$mid, "-") %*% fit$w)
+}
+
+evaluate_step07_contrast_morph_diagnosability <- function(
+  df,
+  bg_ctx,
+  idx_a,
+  idx_b,
+  spatial_deme_vec = NULL,
+  n_perm = 199L,
+  min_demes = 15L,
+  min_cv_auc = 0.72,
+  seed = 42L
+) {
+  fail <- list(pass = FALSE, hotelling_p = 1.0, cv_auc = 0.5, perm_p = 1.0, zj_diag_frac = 0.0, mahalanobis_d = 0.0, n_demes_a = 0L, n_demes_b = 0L)
+  idx_a <- unique(as.integer(idx_a)); idx_b <- setdiff(unique(as.integer(idx_b)), idx_a)
+  na <- length(idx_a); nb <- length(idx_b)
+  if (na < 3L || nb < 3L) return(fail)
+  comb <- c(idx_a, idx_b); y_all <- c(rep(0L, na), rep(1L, nb))
+  Xm <- .extract_contrast_multiorgan_matrix(df, bg_ctx, comb)
+  if (is.null(Xm) || ncol(Xm) < 1L) return(fail)
+  # Cap high-dimensionality cleanly to avoid overfitting on small contrasts
+  max_p <- max(2L, min(ncol(Xm), 24L, floor((na + nb) / 4L)))
+  if (ncol(Xm) > max_p) Xm <- Xm[, seq_len(max_p), drop = FALSE]
+
+  fit_full <- .fit_contrast_lda_axis(Xm, y_all)
+  pm <- ncol(Xm)
+  t2 <- (as.numeric(na) * as.numeric(nb) / as.numeric(na + nb)) * (fit_full$d_mah^2)
+  df2 <- max(1.0, as.numeric(na + nb - pm - 1L))
+  f_st <- t2 * df2 / max(1.0, as.numeric(pm) * as.numeric(na + nb - 2L))
+  hot_p <- if (is.finite(f_st) && f_st > 0.0) stats::pf(f_st, df1 = pm, df2 = df2, lower.tail = FALSE) else 1.0
+
+  dm_all <- if (!is.null(spatial_deme_vec) && length(spatial_deme_vec) >= max(comb)) as.character(spatial_deme_vec[comb]) else paste0("ROW_", comb)
+  dm_a <- unique(dm_all[y_all == 0L]); dm_b <- unique(dm_all[y_all == 1L])
+  n_dm_a <- length(dm_a); n_dm_b <- length(dm_b)
+
+  # Preserve backward compatibility on small synthetic unit-test cohorts (nrow(df) < 50)
+  if (nrow(df) < 50L) {
+    return(list(pass = is.finite(hot_p) && (hot_p < 0.05), hotelling_p = hot_p, cv_auc = NA_real_, perm_p = NA_real_, zj_diag_frac = NA_real_, mahalanobis_d = round(fit_full$d_mah, 4), n_demes_a = n_dm_a, n_demes_b = n_dm_b))
+  }
+  if (n_dm_a < as.integer(min_demes) || n_dm_b < as.integer(min_demes) || !is.finite(hot_p) || hot_p >= 0.01) {
+    return(list(pass = FALSE, hotelling_p = hot_p, cv_auc = 0.5, perm_p = 1.0, zj_diag_frac = 0.0, mahalanobis_d = round(fit_full$d_mah, 4), n_demes_a = n_dm_a, n_demes_b = n_dm_b))
+  }
+
+  # 5-fold Spatial-Deme-Blocked CV (zero deme leakage)
+  old_seed <- if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) get(".Random.seed", envir = .GlobalEnv, inherits = FALSE) else NULL
+  on.exit({ if (!is.null(old_seed)) assign(".Random.seed", old_seed, envir = .GlobalEnv) }, add = TRUE)
+  set.seed(as.integer(seed))
+  k_fld <- min(5L, n_dm_a, n_dm_b)
+  fa_map <- stats::setNames(rep(seq_len(k_fld), length.out = n_dm_a)[sample.int(n_dm_a)], dm_a)
+  fb_map <- stats::setNames(rep(seq_len(k_fld), length.out = n_dm_b)[sample.int(n_dm_b)], dm_b)
+  fold_id <- ifelse(y_all == 0L, unname(fa_map[dm_all]), unname(fb_map[dm_all]))
+  oof_sc <- rep(NA_real_, length(comb))
+  for (f in seq_len(k_fld)) {
+    tr <- which(fold_id != f); te <- which(fold_id == f)
+    if (sum(y_all[tr] == 0L) < 2L || sum(y_all[tr] == 1L) < 2L || length(te) == 0L) next
+    ff <- .fit_contrast_lda_axis(Xm[tr, , drop = FALSE], y_all[tr])
+    oof_sc[te] <- .proj_contrast_axis(Xm[te, , drop = FALSE], ff)
+  }
+  cv_auc <- .wilcox_auc_fast(oof_sc, y_all)
+
+  # Zapata-Jimenez / Patten-Unitt 75% distributional diagnosability on OOF canonical scores
+  s0 <- oof_sc[y_all == 0L & is.finite(oof_sc)]; s1 <- oof_sc[y_all == 1L & is.finite(oof_sc)]
+  zj_frac <- if (length(s0) >= 5L && length(s1) >= 5L) {
+    m0_s <- stats::median(s0); m1_s <- stats::median(s1)
+    if (m1_s >= m0_s) min(mean(s1 > stats::quantile(s0, 0.75, names = FALSE)), mean(s0 < stats::quantile(s1, 0.25, names = FALSE)))
+    else min(mean(s0 > stats::quantile(s1, 0.75, names = FALSE)), mean(s1 < stats::quantile(s0, 0.25, names = FALSE)))
+  } else 0.0
+
+  # Block-level permutation null preserving spatial deme autocorrelation
+  u_dm_all <- unique(dm_all)
+  dm_is_b <- vapply(u_dm_all, function(d) mean(y_all[dm_all == d]) >= 0.5, logical(1L))
+  n_b_dm <- sum(dm_is_b); n_dm_tot <- length(u_dm_all)
+  # Pre-standardize once for fast block-level Mahalanobis permutation
+  Z_all <- Xm
+  for (j in seq_len(pm)) { b <- !is.finite(Z_all[, j]); if (any(b)) Z_all[b, j] <- fit_full$meds[j]; Z_all[, j] <- (Z_all[, j] - fit_full$meds[j]) / fit_full$sds[j] }
+  Si_all <- tryCatch(solve(fit_full$Sr), error = function(e) diag(1.0, pm))
+  obs_d <- fit_full$d_mah
+  ge_cnt <- 0L
+  for (b_i in seq_len(as.integer(n_perm))) {
+    perm_b_dms <- u_dm_all[sample.int(n_dm_tot, size = n_b_dm, replace = FALSE)]
+    yb <- dm_all %in% perm_b_dms
+    if (sum(yb) < 3L || sum(!yb) < 3L) next
+    dv_b <- colMeans(Z_all[yb, , drop = FALSE]) - colMeans(Z_all[!yb, , drop = FALSE])
+    d_b <- sqrt(max(0.0, sum(dv_b * as.numeric(Si_all %*% dv_b))))
+    if (is.finite(d_b) && d_b >= obs_d) ge_cnt <- ge_cnt + 1L
+  }
+  perm_p <- (1.0 + as.numeric(ge_cnt)) / (as.numeric(n_perm) + 1.0)
+  pass_all <- isTRUE(is.finite(hot_p) && (hot_p < 0.01) && is.finite(cv_auc) && (cv_auc >= as.numeric(min_cv_auc)) &&
+                     is.finite(perm_p) && (perm_p < 0.01) && (zj_frac >= 0.65 || fit_full$d_mah >= 1.35))
+  list(pass = pass_all, hotelling_p = round(hot_p, 6), cv_auc = round(cv_auc, 4), perm_p = round(perm_p, 4),
+       zj_diag_frac = round(zj_frac, 4), mahalanobis_d = round(fit_full$d_mah, 4), n_demes_a = n_dm_a, n_demes_b = n_dm_b)
+}

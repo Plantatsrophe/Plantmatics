@@ -6,7 +6,7 @@ Verifies Python/R 24-hue Tol-Okabe palette parity, ICN botanical typography
 (including flush nothospecies multiplication signs and Roman ranks/authorities),
 double-ringed homotypic vs. heterotypic type symbols, US+Canada EPSG:5070
 basemaps and centroid quarantine, 300-DPI PNG-only rendering across fig01 and
-fig03a..fig07b plus Figure_Integrative_Packera_dubia_Revision.png with zero PDF
+fig03a..fig07c with zero duplicate focal revision files and zero PDF
 leaks, Ecotype_* Kruskal-Wallis p suppression, and interactive HTML overlay links.
 """
 
@@ -186,6 +186,7 @@ render_step04_gmm_cda_png(base_df, cda_res = list(loocv_accuracy = 0.91), gmm_re
                           output_path = file.path(fig_dir, "fig04b_gmm_cda_morphometrics.png"))
 render_step04_ecoregion_batch_png(base_df, eco_cda_res = list(loocv_accuracy = 0.84), figures_dir = fig_dir,
                                   output_path = file.path(fig_dir, "fig04c_ecoregion_and_batch_audit.png"))
+render_step04d_diagnostic_png(base_df, cda_res = list(loocv_accuracy = 0.91), figures_dir = fig_dir)
 
 # Step 05 plates (use Ecotype_* on fig05a to verify zero KW p leakage)
 eco_df <- base_df
@@ -231,9 +232,6 @@ W <- matrix(c(1.0, 0.35, 0.12, 0.35, 1.0, 0.42, 0.12, 0.42, 1.0), nrow = 3L,
             dimnames = list(c("Packera dubia", "Packera anonyma", "Packera aurea"), c("Packera dubia", "Packera anonyma", "Packera aurea")))
 cdf <- data.frame(species_standardized = rownames(W), n_vouchers = c(8L, 8L, 6L), consensus_complex_id = c(1L, 1L, 2L), stringsAsFactors = FALSE)
 render_step07b_complex_network_png(cdf, W, out_complex_path = file.path(fig_dir, "fig07b_taxon_complex_delimitation_network.png"))
-render_focal_revision_synthesis_plate_png(base_df[base_df$species_standardized == "Packera dubia", , drop = FALSE],
-                                          file.path(fig_dir, "Figure_Integrative_Packera_dubia_Revision.png"),
-                                          full_df = base_df, focal_taxon = "Packera dubia")
 html_path <- file.path(run_dir, "outputs", "reports", "Triage_Dashboard_Interactive.html")
 dir.create(dirname(html_path), recursive = TRUE, showWarnings = FALSE)
 generate_interactive_triage_html(base_df, html_path, focal_taxon = "Packera dubia")
@@ -367,21 +365,15 @@ class TestPubFigureAuditSuite(unittest.TestCase):
         self.assertEqual(d["bm_water_bg"], "#EEF4F8")
 
         expected_pngs: List[str] = [
-            "fig01_cohort_biogeography_and_authority.png",
-            "fig03a_efa_morphospace_and_harmonics.png",
-            "fig03b_topological_ect_and_heteroblasty.png",
-            "fig04a_foliar_allometry_audit.png",
-            "fig04b_gmm_cda_morphometrics.png",
-            "fig04c_ecoregion_and_batch_audit.png",
-            "fig05a_ecological_niche_and_rf_importance.png",
-            "fig05b_hopkins_circular_phenology.png",
-            "fig05c_sdm_suitability_and_distribution_map.png",
-            "fig06a_genomic_pcoa_tree_concordance.png",
-            "fig06b_reticulation_gdi_landscape.png",
-            "fig06c_cytonuclear_paralog_cytotype_audit.png",
-            "fig07a_integrative_taxonomic_synthesis.png",
-            "fig07b_taxon_complex_delimitation_network.png",
-            "Figure_Integrative_Packera_dubia_Revision.png",
+            "fig01_cohort_biogeography_and_authority.png", "fig03a_efa_morphospace_and_harmonics.png",
+            "fig03b_topological_ect_and_heteroblasty.png", "fig03c_ontogenetic_heteroblasty_norms.png",
+            "fig04a_foliar_allometry_audit.png", "fig04b_gmm_cda_morphometrics.png",
+            "fig04c_ecoregion_and_batch_audit.png", "fig04d_sibling_complex_confusion_and_organ_blocks.png",
+            "fig05a_ecological_niche_and_rf_importance.png", "fig05b_hopkins_circular_phenology.png",
+            "fig05c_sdm_suitability_and_distribution_map.png", "fig05d_geochemistry_lithology_and_substrate_niche.png",
+            "fig06a_genomic_pcoa_tree_concordance.png", "fig06b_reticulation_gdi_landscape.png",
+            "fig06c_cytonuclear_paralog_cytotype_audit.png", "fig07a_integrative_taxonomic_synthesis.png",
+            "fig07b_taxon_complex_delimitation_network.png", "fig07c_herbarium_curation_and_type_concordance.png",
         ]
         for fname in expected_pngs:
             fpath = self._fig_dir / fname
@@ -396,15 +388,19 @@ class TestPubFigureAuditSuite(unittest.TestCase):
         self.assertFalse((PROJECT_ROOT / "Rplots.pdf").exists())
 
         step05_src = (PROJECT_ROOT / "scripts" / "figures" / "step05_figures.R").read_text(encoding="utf-8")
-        self.assertIn("kw_p <- NA_real_", step05_src)
+        highn_src = (PROJECT_ROOT / "scripts" / "figures" / "pub_high_n_plot_utils.R").read_text(encoding="utf-8")
         self.assertIn("^(Ecotype|Morphotype)_", step05_src)
+        self.assertIn("show_kw_p = !is_post_sel_grp", step05_src)
+        self.assertIn("^(Ecotype|Morphotype)_", highn_src)
 
         html_text = Path(d["html_path"]).read_text(encoding="utf-8")
         self.assertIn("_lm3_sheet_overlay.png", html_text)
         self.assertIn(".s-Confirmed_Type_Control", html_text)
         self.assertIn("fig01_cohort_biogeography_and_authority.png", html_text)
         self.assertIn("fig06c_cytonuclear_paralog_cytotype_audit.png", html_text)
-        self.assertIn("Figure_Integrative_Packera_dubia_Revision.png", html_text)
+        self.assertIn("fig07a_integrative_taxonomic_synthesis.png", html_text)
+        self.assertIn("fig07c_herbarium_curation_and_type_concordance.png", html_text)
+        self.assertNotIn("Figure_Integrative_", html_text)
 
 
 if __name__ == "__main__":

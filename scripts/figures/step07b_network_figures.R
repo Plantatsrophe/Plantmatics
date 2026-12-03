@@ -210,10 +210,12 @@ render_step07b_complex_network_png <- function(
       ut <- ut[order(ut[, 1L], ut[, 2L]), , drop = FALSE]; ii <- ut[, 1L]; jj <- ut[, 2L]; wij <- W_num[ut]
       edge_df <- data.frame(
         x = node_df$x[ii], y = node_df$y[ii], xend = node_df$x[jj], yend = node_df$y[jj],
+        wij = wij,
         lw = 0.55 + 2.05 * pmin(1.0, pmax(0.0, wij)),
         edge_kind = ifelse(node_df$complex[ii] == node_df$complex[jj], "intra", "inter"),
         stringsAsFactors = FALSE
       )
+      edge_df <- edge_df[edge_df$edge_kind == "intra" | edge_df$wij >= max(min_affinity, 0.10), , drop = FALSE]
     }
   }
 
@@ -224,13 +226,13 @@ render_step07b_complex_network_png <- function(
     pn <- ggplot2::ggplot(node_df, ggplot2::aes(x = .data$x, y = .data$y))
     if (nrow(edge_df) > 0L) {
       for (es in list(
-        list(d = edge_df[edge_df$edge_kind == "inter", , drop = FALSE], lty = "dotted", col = "#9CA3AF"),
-        list(d = edge_df[edge_df$edge_kind == "intra", , drop = FALSE], lty = "solid", col = "#64748B")
+        list(d = edge_df[edge_df$edge_kind == "inter", , drop = FALSE], lty = "dotted", col = "#CBD5E1", alp = 0.25),
+        list(d = edge_df[edge_df$edge_kind == "intra", , drop = FALSE], lty = "solid", col = "#475569", alp = 0.58)
       )) {
         if (nrow(es$d) > 0L) {
           pn <- pn + ggplot2::geom_segment(
             data = es$d, ggplot2::aes(x = .data$x, y = .data$y, xend = .data$xend, yend = .data$yend),
-            linewidth = es$d$lw, linetype = es$lty, color = es$col, alpha = 0.35,
+            linewidth = es$d$lw, linetype = es$lty, color = es$col, alpha = es$alp,
             show.legend = FALSE, inherit.aes = FALSE
           )
         }

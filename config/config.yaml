@@ -208,8 +208,14 @@ morphometrics:
   allometry_r2_threshold: 0.10
   harmonics: 12
   num_pcs: 5
+  ect_export_pcs: 8
   max_k: 8
   random_seed: 42
+  ridge_intraspecific_max: 0.75
+  cda_prior_tempering_alpha: 0.50
+  enable_hgb_multiorgan_bridge: true
+  batch_quarantine_phys_max_eta2: 0.05
+  batch_quarantine_vis_post_eb_max_eta2: 0.03
   fourier:
     min_harmonics: 6
     max_harmonics: 24

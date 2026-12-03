@@ -157,7 +157,7 @@ run_step3 <- function(Xm) {
 }
 set.seed(501L); X_sep <- cbind(c(rnorm(40L, -4.0, 0.7), rnorm(40L, 4.0, 0.7)), rnorm(80L, 0, 0.7)); gs_sep <- run_step3(X_sep)
 set.seed(505L); zq90 <- stats::qnorm(stats::ppoints(90L)); ys180 <- rnorm(180L, 0, 1.0); ys180[1:90] <- ys180[1:90] - mean(ys180[1:90]); ys180[91:180] <- ys180[91:180] - mean(ys180[91:180])
-X_sad <- cbind(c(-1.55 + zq90, 1.55 + zq90), ys180); gs_sad <- run_step3(X_sad)
+X_sad <- cbind(c(-1.30 + zq90, 1.30 + zq90), ys180); gs_sad <- run_step3(X_sad)
 mrg_sad <- merge_plastic_gmm_components_ridgeline(X_sad, X_sad, gs_sad$z_eval_mat, gs_sad$z_eval_mat, intraspecific_mode = TRUE)
 bt_k <- data.frame(K = 1:3, BIC = c(-400.0, -350.0, -340.0), stringsAsFactors = FALSE)
 bf_half <- .finalize_gmm_bic_table(bt_k, 3L, 3L, "VVI", 100.0, 0.50, 3L, NULL, FALSE, FALSE); bf_full <- .finalize_gmm_bic_table(bt_k, 3L, 3L, "VVI", 100.0, 1.00, 3L, NULL, FALSE, FALSE)
@@ -259,9 +259,9 @@ class TestStep04TaxonomicClarity(unittest.TestCase):
         gmm_c, cda_c = list(c3["gmm_cols"]), list(c3["cda_cols"])
         self.assertTrue(all(re.match(r"^(PC[0-9]+|ECT_PC[0-9]+(_std)?)$", col) for col in gmm_c), gmm_c)
         self.assertTrue({"PC1", "PC2", "PC3"}.issubset(gmm_c) and any(re.match(r"^ECT_PC1(_std)?$", col) for col in gmm_c))
-        for req in ("basal_cordate_index_std", "blade_cie_l_q85_sheet_delta_std", "log1p_capitulum_count_std"):
+        for req in ("basal_cordate_index_std", "log1p_capitulum_count_std"):
             self.assertIn(req, cda_c)
-        for excl in ("terminal_lobe_area_frac_std", "radiate_head_fraction_std", "AR_inv_std", "log_centsize_std", "petiole_length_mm_std", "plant_height_cm_std", "lamina_trace_length_mm_std"):
+        for excl in ("blade_cie_l_q85_sheet_delta_std", "terminal_lobe_area_frac_std", "radiate_head_fraction_std", "AR_inv_std", "log_centsize_std", "petiole_length_mm_std", "plant_height_cm_std", "lamina_trace_length_mm_std"):
             self.assertNotIn(excl, cda_c); self.assertNotIn(excl, gmm_c)
         self.assertNotIn("basal_cordate_index_std", c3["outline_cda_cols"])
 
@@ -320,7 +320,7 @@ class TestStep04TaxonomicClarity(unittest.TestCase):
         c9 = self.results["c9"]
         self.assertEqual((str(c9["ar_inv_lbl"]), str(c9["ar_inv_std_lbl"])), ("Involucre Aspect Ratio (H / W)", "Involucre Aspect Ratio (H / W)"))
         self.assertIn("basal_cordate_index_std", c9["intra_gmm_cols"])
-        self.assertIn("blade_cie_l_q85_sheet_delta_std", c9["intra_gmm_cols"])
+        self.assertNotIn("blade_cie_l_q85_sheet_delta_std", c9["intra_gmm_cols"])
         self.assertNotIn("q25_solidity_std", c9["intra_gmm_cols"])
         self.assertEqual(int(c9["nc_best_k"]), 2)
         self.assertEqual(float(c9["eb_pc1_unchanged"]), 0.0)

@@ -164,8 +164,7 @@ adjudicate_lineage_ranks <- function(df, lin_res, oof_res, pair_df, key_df, foca
 
 center_stage06_photometry_by_institution <- function(
   df,
-  cols = c("blade_cie_l_q85_sheet_delta", "blade_cie_l_sheet_delta", "basal_zone_cie_l_delta",
-           "abaxial_cie_l_sheet_delta", "cauline_cie_l_q85_sheet_delta"),
+  cols = c("phyllary_tip_melanism_l", "phyllary_tip_melanism_a"),
   min_inst_n = 8L
 ) {
   if (!("institutionCode" %in% names(df))) return(df)
@@ -181,11 +180,6 @@ center_stage06_photometry_by_institution <- function(
       v[idx_i] <- round(v[idx_i] - (n_i / (n_i + 10.0)) * (stats::median(v[idx_i]) - grand_m), 4)
     }
     df[[cl]] <- v
-  }
-  if (all(c("cauline_cie_l_q85_sheet_delta", "blade_cie_l_q85_sheet_delta") %in% names(df))) {
-    cv <- suppressWarnings(as.numeric(df$cauline_cie_l_q85_sheet_delta))
-    bv <- suppressWarnings(as.numeric(df$blade_cie_l_q85_sheet_delta))
-    df$basal_to_cauline_wool_delta <- ifelse(is.finite(cv) & is.finite(bv), round(cv - bv, 4), NA_real_)
   }
   df
 }

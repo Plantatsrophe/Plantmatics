@@ -231,7 +231,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     return(FALSE)
   }
   changed <- FALSE
-  for (tbl in c("vouchers", "extracted_leaves", "voucher_reproductive_phenology", "run_active_cohort", "leaf_efa_harmonics", "otu_morphometrics", "spatial_rf_predictions", "curation_triage", "environmental_cache", "genomic_samples", "genetic_lineage_assignments", "cytological_records", "taxon_cytology_summary", "taxon_backbone_profiles", "natureserve_subnational_ranges")) {
+  for (tbl in c("vouchers", "plant_individuals", "extracted_leaves", "voucher_reproductive_phenology", "run_active_cohort", "leaf_efa_harmonics", "otu_morphometrics", "spatial_rf_predictions", "curation_triage", "environmental_cache", "genomic_samples", "genetic_lineage_assignments", "cytological_records", "taxon_cytology_summary", "taxon_backbone_profiles", "natureserve_subnational_ranges")) {
     if (isTRUE(.migrate_dynamic_sqlite_table_r(conn, tbl))) {
       changed <- TRUE
     }

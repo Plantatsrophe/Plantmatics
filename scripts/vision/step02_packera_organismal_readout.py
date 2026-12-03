@@ -1,20 +1,5 @@
 #!/usr/bin/env python3
-"""
-===============================================================================
-Module: step02_packera_organismal_readout.py
-Project: Plantmatics: Integrative Taxonomic Delimitation Pipeline
-Affiliation: University of North Carolina at Chapel Hill Herbarium (NCU)
-
-Description:
-    Phase 2C downstream Packera organismal readout on parceled LeafMachine3
-    outputs. Screens non-plant archival tags (`< 12%` `UNet++` overlap),
-    partitions multi-ramet sheets (`cluster_plant_individuals`), solves
-    `Roots`-verified scape height and petiole metrics, classifies `basal` vs.
-    `cauline` shoot zones (`< 6.0 mm` bractlet guard), computes `UNet++`-masked
-    CIELAB wool deltas plus *Packera* sinus/margin traits, and counts per-ramet
-    corymb capitula for atomic persistence into `data/plantmatics.sqlite`.
-===============================================================================
-"""
+"""Phase 2C Packera organismal readout on parceled LeafMachine3 sheets (archival screen, ramet clustering, geodesic height, leaf zones, photometry, phenology)."""
 
 from __future__ import annotations
 
@@ -24,6 +9,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import cv2
 import numpy as np
 
+from scripts.core.step01_herbarium_sheet_gate import evaluate_herbarium_sheet_gate
 from scripts.vision.capitulum_phenology_classifier import classify_voucher_phenology
 from scripts.vision.leaf_geometry_utils import (
     approximate_petiole_and_scape_metrics,
@@ -38,32 +24,24 @@ from scripts.vision.lm3_data_loader import (
     resolve_px_per_cm,
 )
 from scripts.vision.organ_crown_metrics import classify_leaf_zone_anatomical
+from scripts.vision.step02_botanical_extractors import (
+    attach_leaf_tier2_attrs, attach_ramet_tier2_organs, estimate_sheet_border_paper_lab, tier2_leaf_record_fields,
+)
+from scripts.vision.step02_geodesic_plant_height import apply_geodesic_heights_to_ramets, compute_geodesic_plant_heights_on_sheet
+from scripts.vision.step02_vestiture_resolution_gate import compute_sheet_optical_acuity
 from scripts.vision.step02_leaf_traits_utils import (
-    evaluate_leaf_damage_and_fold_qc,
-    evaluate_rosette_abaxial_leaf_flags,
-    extract_packera_leaf_margin_and_base_traits,
-    measure_enclosed_interlobe_void_frac,
+    evaluate_leaf_damage_and_fold_qc, evaluate_rosette_abaxial_leaf_flags,
+    extract_packera_leaf_margin_and_base_traits, measure_enclosed_interlobe_void_frac,
 )
 from scripts.vision.step02_nested_sublobe_guard import flag_nested_sublobe_duplicates_on_sheet
-from scripts.vision.step02_photometry_corymb_utils import (
-    compute_calibrated_blade_photometry,
-    estimate_sheet_paper_cie_l_ref,
-)
+from scripts.vision.step02_photometry_corymb_utils import compute_calibrated_blade_photometry, estimate_sheet_paper_cie_l_ref
 from scripts.vision.step02_pipe_repro_clustering import (
-    compute_basal_stats_and_rel_y,
-    partition_capitula_across_ramets,
-    route_capitula_phenology,
-    summarize_repro_subset,
+    compute_basal_stats_and_rel_y, partition_capitula_across_ramets, route_capitula_phenology, summarize_repro_subset,
 )
 
 _PHOTOMETRY_KEYS: Tuple[str, ...] = (
-    "blade_cie_l_norm",
-    "blade_cie_l_sd",
-    "blade_cie_l_sheet_delta",
-    "blade_cie_l_q85_sheet_delta",
-    "basal_zone_cie_l_delta",
-    "blade_cie_a_delta",
-    "blade_cie_b_delta",
+    "blade_cie_l_norm", "blade_cie_l_sd", "blade_cie_l_sheet_delta",
+    "blade_cie_l_q85_sheet_delta", "basal_zone_cie_l_delta", "blade_cie_a_delta", "blade_cie_b_delta",
 )
 
 
@@ -116,6 +94,10 @@ def assemble_packera_voucher_readout(pipe: Any, sheet_parcel: Dict[str, Any]) ->
         return _VoucherFinalizeBundle(cat, str(img_path), [], fail, pheno_record=classify_voucher_phenology(cat, []))
 
     sheet_h, sheet_w = img_bgr.shape[:2]
+    ok_herb, herb_reason, herb_m = evaluate_herbarium_sheet_gate(img_bgr, archival_boxes=sheet_parcel["archival_boxes"], sheet_hw=(sheet_h, sheet_w))
+    if not ok_herb:
+        fail_nh = {"catalogNumber": cat, "image_path": str(img_path), "failure_reason": "NON_HERBARIUM_FIELD_PHOTO", "details": f"{herb_reason}: {herb_m}"}
+        return _VoucherFinalizeBundle(cat, str(img_path), [], fail_nh, pheno_record=classify_voucher_phenology(cat, []))
     pixels_per_mm = sheet_parcel["pixels_per_mm"]
     is_calibrated_mm = bool(sheet_parcel["is_calibrated_mm"])
     cf_source = str(sheet_parcel["cf_source"])
@@ -159,6 +141,8 @@ def assemble_packera_voucher_readout(pipe: Any, sheet_parcel: Dict[str, Any]) ->
     )
 
     seg_partial_allow = bool(getattr(pipe.config.segmentation, "segment_partial_leaves", False))
+    paper_lab_sheet = estimate_sheet_border_paper_lab(img_bgr)
+    sheet_acuity = compute_sheet_optical_acuity(img_bgr, pixels_per_mm) if is_calibrated_mm else float("nan")
     pose_inputs: List[Dict[str, Any]] = []
     raw_px_by_lid: Dict[int, float] = {}
 
@@ -182,6 +166,7 @@ def assemble_packera_voucher_readout(pipe: Any, sheet_parcel: Dict[str, Any]) ->
         p_traits = extract_packera_leaf_margin_and_base_traits(pmask_u8, oriented_points=ori_pts if ori_pts else None)
         for tk in ("basal_cordate_index", "margin_serration_index", "margin_tooth_acuteness", "terminal_lobe_area_frac"):
             setattr(inst, tk, p_traits.get(tk, np.nan))
+        attach_leaf_tier2_attrs(inst, pmask_u8, img_bgr, sheet_h, sheet_w, paper_lab_sheet, pixels_per_mm, is_calibrated_mm, sheet_acuity=sheet_acuity)
 
         tm_d = inst.trim_meta or {}
         uf_val = float(getattr(inst, "lm3_used_frac", np.nan))
@@ -210,6 +195,7 @@ def assemble_packera_voucher_readout(pipe: Any, sheet_parcel: Dict[str, Any]) ->
         inst.enclosed_void_frac = round(evf, 4)  # type: ignore[attr-defined]
         inst.bilateral_lobe_symmetry = bool(qc_ev["bilateral_lobe_symmetry"])  # type: ignore[attr-defined]
         inst.efa_qc_pass = len(reasons) == 0  # type: ignore[attr-defined]
+        inst.ect_qc_pass = bool(qc_ev.get("ect_qc_pass", len(reasons) == 0)) and (not bool(getattr(inst, "_is_archival_tag", False)))  # type: ignore[attr-defined]
         inst.qc_flag_reason = "PASS" if not reasons else ";".join(reasons)  # type: ignore[attr-defined]
         inst.is_crop_clipped = bool(tm_d.get("is_crop_clipped", False))  # type: ignore[attr-defined]
         inst.detector_class_id = int(inst.class_id)  # type: ignore[attr-defined]
@@ -284,6 +270,12 @@ def assemble_packera_voucher_readout(pipe: Any, sheet_parcel: Dict[str, Any]) ->
 
     by_plant_pet = {int(k): dict(v) for k, v in (pet_scape.get("by_plant") or {}).items() if isinstance(v, dict)}
     per_leaf_pet = {int(r["leaf_id"]): r for r in (pet_scape.get("leaf_metrics") or []) if isinstance(r, dict) and r.get("leaf_id") is not None}
+    if sheet_has_plant_fg and spec_mask_sheet is not None and cap_boxes_all and (sheet_parcel.get("root_detections_conf") or sheet_parcel["root_detections"]):
+        geo_stems = compute_geodesic_plant_heights_on_sheet(
+            spec_mask_sheet, sheet_parcel.get("root_detections_conf") or sheet_parcel["root_detections"], cap_boxes_all,
+            pixels_per_mm=pixels_per_mm, is_calibrated_mm=is_calibrated_mm, boxes_are_yxyx=True,
+        )
+        apply_geodesic_heights_to_ramets(geo_stems, by_plant_pet, crowns_by_pid if isinstance(crowns_by_pid, dict) else {}, repro_summary)
 
     repro_by_pid: Dict[int, Dict[str, Any]] = {}
     pheno_by_pid: Dict[int, Dict[str, Any]] = {}
@@ -306,6 +298,8 @@ def assemble_packera_voucher_readout(pipe: Any, sheet_parcel: Dict[str, Any]) ->
         ph_sub["total_capitula"] = int(ph_sub.get("total_capitula", 0)) + int(sub_ex)
         ph_sub.setdefault("radiate_head_fraction", np.nan)
         r_sub["radiate_head_fraction"] = ph_sub.get("radiate_head_fraction", np.nan)
+        cap_boxes_pid = [it["bbox"] for it in p_caps if isinstance(it, dict) and it.get("bbox") is not None]
+        attach_ramet_tier2_organs(sheet_parcel, cap_boxes_pid or cap_boxes_all, crowns_by_pid.get(pid_r) if isinstance(crowns_by_pid, dict) else None, len(unique_pids), pixels_per_mm, is_calibrated_mm, img_bgr, spec_mask_sheet, by_plant_pet.setdefault(pid_r, {}), r_sub, ph_sub, sheet_acuity=sheet_acuity)
         repro_by_pid[pid_r], pheno_by_pid[pid_r] = r_sub, ph_sub
 
     extracted_records: List[Dict[str, Any]] = []
@@ -358,6 +352,7 @@ def assemble_packera_voucher_readout(pipe: Any, sheet_parcel: Dict[str, Any]) ->
             "bilateral_lobe_symmetry": bool(getattr(inst, "bilateral_lobe_symmetry", False)),
             "efa_qc_pass": bool(getattr(inst, "efa_qc_pass", True)),
             "qc_flag_reason": str(getattr(inst, "qc_flag_reason", "PASS") or "PASS"),
+            **tier2_leaf_record_fields(inst, lz_info),
             "base_angle_deg": inst.base_angle_deg, "apex_angle_deg": inst.apex_angle_deg,
             "lamina_curvature": inst.lamina_curvature, "lamina_trace_length_px": inst.lamina_trace_length_px,
             "basal_cordate_index": getattr(inst, "basal_cordate_index", np.nan),

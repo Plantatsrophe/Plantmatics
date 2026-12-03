@@ -259,7 +259,7 @@ merge_reproductive_traits_by_individual <- function(agg_df, repro_path) {
 }
 
 .update_step04_allometry_scalars <- function(morpho_df, sub_df, gold_df, valid_idx, ref_mean_cs) {
-  sc_cands <- intersect(c("ECT_PC1", "ECT_PC2", "ECT_PC3", "ect_lobe_complexity", "solidity", "q25_solidity", "dissection_index", "aspect_ratio", "petiole_to_blade_ratio", "scape_to_basal_leaf_ratio",
+  sc_cands <- intersect(c(paste0("ECT_PC", seq_len(8L)), "ect_lobe_complexity", "solidity", "q25_solidity", "dissection_index", "aspect_ratio", "petiole_to_blade_ratio", "scape_to_basal_leaf_ratio",
                           "basal_cordate_index", "terminal_lobe_area_frac", "margin_serration_index", "margin_tooth_acuteness", "base_angle_deg", "apex_angle_deg", "lamina_curvature"), names(morpho_df))
   for (sc_nm in sc_cands) {
     yv_g <- suppressWarnings(as.numeric(gold_df[[sc_nm]])); ok_g <- is.finite(yv_g) & is.finite(gold_df$log_centsize)
@@ -329,7 +329,10 @@ audit_institutional_batch_effects <- function(morpho_df, output_csv = "outputs/r
   n <- if (is.null(morpho_df) || !is.data.frame(morpho_df)) 0L else nrow(morpho_df)
   if (n == 0L) return(list(valid_idx = integer(0), scale_tier = "uncalibrated_insufficient", log_centsize_vec = numeric(0), plot_df = data.frame(catalogNumber = "INSUFFICIENT", species_standardized = "Packera", scientificName = "Packera", log_centsize = 0.0, PC1 = 0.0, solidity = 0.85, stringsAsFactors = FALSE)))
   sym_ok <- if (length(sym_names) >= 4L && all(sym_names %in% names(morpho_df))) stats::complete.cases(morpho_df[, sym_names, drop = FALSE]) else rep(FALSE, n)
-  cal_prim <- is_step04_calibrated_mm(morpho_df); lc_prim <- if ("log_centsize" %in% names(morpho_df)) suppressWarnings(as.numeric(morpho_df$log_centsize)) else rep(NA_real_, n)
+  cal_prim <- is_step04_calibrated_mm(morpho_df)
+  lc_mm <- if ("log_centsize_mm" %in% names(morpho_df)) suppressWarnings(as.numeric(morpho_df$log_centsize_mm)) else rep(NA_real_, n)
+  lc_raw <- if ("log_centsize" %in% names(morpho_df)) suppressWarnings(as.numeric(morpho_df$log_centsize)) else rep(NA_real_, n)
+  lc_prim <- ifelse(is.finite(lc_mm), lc_mm, lc_raw)
   valid_idx <- which(cal_prim & is.finite(lc_prim) & sym_ok)
   if (length(valid_idx) >= 10L) return(list(valid_idx = valid_idx, scale_tier = "verified_ruler", log_centsize_vec = lc_prim, plot_df = NULL))
   ss <- if ("scale_source" %in% names(morpho_df)) tolower(trimws(as.character(morpho_df$scale_source))) else rep("", n); ss[is.na(ss)] <- ""

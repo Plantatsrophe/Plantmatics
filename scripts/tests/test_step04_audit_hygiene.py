@@ -302,8 +302,9 @@ class TestStep04AuditHygiene(unittest.TestCase):
             self.assertLess(float(rr[dk]), 1e-6, f"Non-idempotent SQLite rerun delta on {dk}: {rr[dk]}")
         w3 = self.results["w3"]
         self.assertTrue(bool(w3["insuff_csv"]) and bool(w3["insuff_png"]) and bool(w3["r1_png"]))
-        self.assertTrue(bool(w3["bic_cols"]) and bool(w3["has_sheet_delta"]))
+        self.assertTrue(bool(w3["bic_cols"]) and not bool(w3["has_sheet_delta"]))
         self.assertNotIn("blade_cie_l_norm_std", str(w3["sel_feats"]).split(";"))
+        self.assertNotIn("blade_cie_l_sheet_delta_std", str(w3["sel_feats"]).split(";"))
 
     def test_pruned_dead_paths_and_line_ceilings(self) -> None:
         ceilings = {

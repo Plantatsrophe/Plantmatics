@@ -46,6 +46,10 @@ from scripts.vision.step02_lm3_asset_utils import (
     _oriented_mask_filename,
     _safe_float,
 )
+from scripts.vision.step02_lm3_petiole_reconcile import (
+    measure_petiole_polygon_arc_px,
+    reconcile_lm3_native_petiole_and_blade,
+)
 
 logger = logging.getLogger("SegmentAndExtract")
 
@@ -116,6 +120,7 @@ def parcel_lm3_specimen_sheet(
     det_boxes_work: Dict[int, Tuple[float, float, float, float]] = {}
     det_cls_id_map: Dict[int, int] = {}
     root_detections: List[Tuple[int, int, int, int]] = []
+    root_detections_conf: List[Tuple[Tuple[int, int, int, int], float]] = []
     capitulum_detections: List[Tuple[Tuple[int, int, int, int], Optional[np.ndarray], float, int]] = []
     upper_cauline_pts: List[Tuple[float, float]] = []
 
@@ -133,6 +138,7 @@ def parcel_lm3_specimen_sheet(
         conf_p = float(p_r["conf"] or 0.0)
         if cid == 7 or c_name == "Roots":
             root_detections.append(b_sheet)
+            root_detections_conf.append((b_sheet, conf_p))
         elif cid in (2, 3, 4, 5, 6):
             capitulum_detections.append((b_sheet, None, conf_p, cid))
         elif cid == 1:
@@ -239,15 +245,18 @@ def parcel_lm3_specimen_sheet(
         )
         contour_path_str, c_xy = c_res if isinstance(c_res, tuple) else (c_res, None)
         if c_xy:
+            if is_upright and ws > 0.0 and abs(ws - 1.0) > 1e-4:
+                inv_ws = 1.0 / float(ws)
+                c_xy = [[round(float(pt[0]) * inv_ws, 3), round(float(pt[1]) * inv_ws, 3)] for pt in c_xy]
+                if contour_path_str and Path(contour_path_str).is_file():
+                    np.savetxt(contour_path_str, np.asarray(c_xy, dtype=np.float64), delimiter=",", header="x,y", comments="", fmt="%.3f")
             contours_by_leaf[out_idx] = c_xy
 
         ect_path_str: Optional[str] = None
         if ect_enabled:
             ect_out = output_dir / "ect" / f"{catalog_number}_leaf{out_idx}_ect.npy"
             h5_p = str(e_row["h5_path"]) if (e_row is not None and e_row["h5_path"]) else None
-            ect_path_str = _extract_ect_npy_from_h5(
-                h5_p, persisted_mask_u8, ect_out, num_thresh=ect_num_thetas, num_dirs=ect_num_dirs, already_oriented=is_upright,
-            )
+            ect_path_str = _extract_ect_npy_from_h5(h5_p, persisted_mask_u8, ect_out, num_thresh=ect_num_thetas, num_dirs=ect_num_dirs, already_oriented=is_upright)
 
         shape_fb = compute_lm3_shape_metrics(persisted_mask_u8 if is_upright else lam_native_u8)
         lam_excl_w = _safe_float(m_row["lamina_area_excl_holes_px"]) if m_row is not None else None
@@ -262,44 +271,36 @@ def parcel_lm3_specimen_sheet(
 
         bl_w = _safe_float(lm_meas["lamina_tip_base_length"]) if lm_meas is not None else None
         bw_w = _safe_float(lm_meas["leaf_width"]) if lm_meas is not None else None
-        bl_px = (bl_w / ws) if (bl_w is not None and bl_w > 0.0) else None
         bw_px = (bw_w / ws) if (bw_w is not None and bw_w > 0.0) else None
+        span_l_px: Optional[float] = None
         if is_upright:
             ys_u, xs_u = np.where(persisted_mask_u8 > 0)
             if ys_u.size > 0:
                 span_l_px = float(ys_u.max() - ys_u.min() + 1) / ws
-                span_w_px = float(xs_u.max() - xs_u.min() + 1) / ws
-                bl_px = max(bl_px or 0.0, span_l_px)
-                bw_px = bw_px if (bw_px is not None and bw_px > 0.0) else span_w_px
+                bw_px = bw_px if (bw_px is not None and bw_px > 0.0) else (float(xs_u.max() - xs_u.min() + 1) / ws)
         else:
-            bl_px = bl_px or float(ys_m.max() - ys_m.min() + 1)
+            span_l_px = float(ys_m.max() - ys_m.min() + 1)
             bw_px = bw_px or float(xs_m.max() - xs_m.min() + 1)
-        ar_val = (bl_px / max(bw_px, 1e-6)) if (bl_px and bw_px) else float(shape_fb["aspect_ratio"])
 
         pw_w = _safe_float(p_row["width_px"]) if p_row is not None else None
         lp_len_w = _safe_float(p_row["length_px"]) if p_row is not None else None
+        lp_touch = int(p_row["touches_leaf"]) if (p_row is not None and "touches_leaf" in p_row.keys() and p_row["touches_leaf"] is not None) else 1
         lm_tr_w = _safe_float(lm_meas["petiole_trace_length"]) if lm_meas is not None else None
-        pose7_pts = [
-            (norm_kps_sheet[k][0], norm_kps_sheet[k][1])
-            for k in ("lamina_base", "petiole_0", "petiole_1", "petiole_2", "petiole_3", "petiole_4", "petiole_tip")
-            if k in norm_kps_sheet and float(norm_kps_sheet[k][2]) >= 0.25
-        ]
-        pose7_px = (
-            float(sum(math.hypot(pose7_pts[i + 1][0] - pose7_pts[i][0], pose7_pts[i + 1][1] - pose7_pts[i][1]) for i in range(len(pose7_pts) - 1)))
-            if len(pose7_pts) >= 2
-            else None
+        pose7_pts = [(norm_kps_sheet[k][0], norm_kps_sheet[k][1]) for k in ("lamina_base", "petiole_0", "petiole_1", "petiole_2", "petiole_3", "petiole_4", "petiole_tip") if k in norm_kps_sheet and float(norm_kps_sheet[k][2]) >= 0.25]
+        pose7_px = float(sum(math.hypot(pose7_pts[i + 1][0] - pose7_pts[i][0], pose7_pts[i + 1][1] - pose7_pts[i][1]) for i in range(len(pose7_pts) - 1))) if len(pose7_pts) >= 2 else None
+        pet_poly_px = measure_petiole_polygon_arc_px(polys_by_grp.get((did, "Petiole"), []), work_scale=ws)
+        pt_kp_s = norm_kps_sheet.get("petiole_tip") or norm_kps_sheet.get("lamina_base")
+        pt_work = (float(pt_kp_s[0]) * ws, float(pt_kp_s[1]) * ws) if (pt_kp_s is not None and float(pt_kp_s[2]) >= 0.25) else None
+        pet_rec = reconcile_lm3_native_petiole_and_blade(
+            lp_len_work=lp_len_w, lp_touches_leaf=lp_touch, lm_pet_trace_work=lm_tr_w, lm_blade_len_work=bl_w,
+            pose7_px_native=pose7_px, pet_poly_px_native=pet_poly_px, leaf_mask_span_px_native=span_l_px,
+            det_bbox_work=cbox_w, pet_tip_work=pt_work, work_scale=ws,
         )
+        pl_px, bl_px = pet_rec["petiole_length_px"], pet_rec["blade_length_px"] or span_l_px
+        ar_val = (bl_px / max(bw_px, 1e-6)) if (bl_px and bw_px) else float(shape_fb["aspect_ratio"])
         pw_px = (pw_w / ws) if (pw_w is not None and pw_w > 0.0) else None
-        if lp_len_w is not None and lp_len_w > 0.0:
-            pl_px: Optional[float] = lp_len_w / ws
-        elif pose7_px is not None and pose7_px > 0.0:
-            pl_px = pose7_px
-        elif lm_tr_w is not None and lm_tr_w > 0.0:
-            pl_px = lm_tr_w / ws
-        else:
-            pl_px = None
         pw_mm = (pw_px / pixels_per_mm) if (pw_px is not None and is_calibrated_mm and pixels_per_mm) else None
-        has_pet_mask_native = (lp_len_w is not None and lp_len_w > 0.0) or (int(np.count_nonzero(pet_u8)) > 0)
+        has_pet_mask_native = bool(pet_rec["has_native_petiole_mask"] or int(np.count_nonzero(pet_u8)) > 0)
 
         base_ang = _safe_float(lm_meas["base_angle"]) if lm_meas is not None else None
         apex_ang = _safe_float(lm_meas["apex_angle"]) if lm_meas is not None else None
@@ -359,7 +360,7 @@ def parcel_lm3_specimen_sheet(
         "catalogNumber": catalog_number, "image_path": image_path, "taxon": taxon,
         "sheet_h": orig_h, "sheet_w": orig_w, "work_scale": ws,
         "pixels_per_mm": pixels_per_mm, "is_calibrated_mm": is_calibrated_mm, "cf_source": cf_src,
-        "archival_boxes": archival_boxes, "root_detections": root_detections,
+        "archival_boxes": archival_boxes, "root_detections": root_detections, "root_detections_conf": root_detections_conf,
         "capitulum_detections": capitulum_detections, "upper_cauline_pts": upper_cauline_pts,
         "spec_mask_sheet": spec_mask_sheet, "parceled_leaves": parceled_leaves, "contours_by_leaf": contours_by_leaf,
     }

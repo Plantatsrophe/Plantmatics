@@ -290,7 +290,7 @@ if [[ "${START_STEP}" -le 7 ]]; then
   echo "[Step 07/07] Running Integrative Taxonomic Synthesis & Complex Delimitation..."
   if [[ -n "${FOCAL_TAXON}" ]]; then
     FOCAL_TAXON_SLUG="$(printf '%s' "${FOCAL_TAXON}" | sed -E 's/[^A-Za-z0-9]+/_/g; s/^_+|_+$//g')"
-    STEP07_FIGURE="${RUN_DIR}/outputs/figures/Figure_Integrative_${FOCAL_TAXON_SLUG}_Revision.png"
+    STEP07_FIGURE="${RUN_DIR}/outputs/figures/fig07a_integrative_taxonomic_synthesis.png"
     STEP07_REPORT="${RUN_DIR}/outputs/reports/${FOCAL_TAXON_SLUG}_Taxonomic_Revision_Summary.md"
   else
     STEP07_FIGURE="${RUN_DIR}/outputs/figures/fig07a_integrative_taxonomic_synthesis.png"

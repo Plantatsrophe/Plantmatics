@@ -25,7 +25,13 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     hyb_cand_t_ab <- rep(NA_real_, nc); hyb_cand_d2_perp <- rep(Inf, nc); is_marginal_ext_v <- logical(nc)
     outside_self_95_v <- logical(nc); tier_auth_ok_v <- logical(nc)
     portal_lag_flag <- mv$portal_lag_flag[idx_vec]; portal_lag_gate <- mv$portal_lag_gate[idx_vec]
+    rare_al_v <- if ("rare_taxon_lr_alert" %in% df_nms_d) suppressWarnings(as.integer(df$rare_taxon_lr_alert[idx_vec])) else rep(0L, nc)
+    rare_sc_v <- if ("rare_taxon_lr_score" %in% df_nms_d) suppressWarnings(as.numeric(df$rare_taxon_lr_score[idx_vec])) else rep(NA_real_, nc)
+    rare_tx_v <- if ("complex_local_taxon" %in% df_nms_d) as.character(df$complex_local_taxon[idx_vec]) else rep(NA_character_, nc)
     set_k <- function(k, st, rc, pr, ac, rt, tb, ts) {
+      if (!is.na(rare_al_v[k]) && rare_al_v[k] == 1L && !(st %in% c("Confirmed_Type_Control", "Type_Synonymy_Candidate")) && !is.na(rare_tx_v[k]) && nzchar(rare_tx_v[k])) {
+        rt <- paste0(rt, sprintf(" [Rare-Taxon LR Alert: %s (LR=%.1f)]", rare_tx_v[k], ifelse(is.finite(rare_sc_v[k]), rare_sc_v[k], 10.0)))
+      }
       status_calls[k] <<- st; rec_taxa[k] <<- rc; triage_prios[k] <<- pr; triage_acts[k] <<- ac; rationales[k] <<- rt; treat_broad[k] <<- tb; treat_sub[k] <<- ts
     }
 
@@ -132,8 +138,9 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     }
 
     self_df_i <- if (is.finite(mv$self_df_raw[i]) && mv$self_df_raw[i] >= 1.0) as.integer(round(mv$self_df_raw[i])) else mv$p_type_morph
-    self_d2_eff <- if (is.finite(mv$self_d2_dv[i])) mv$self_d2_dv[i] else if (is.finite(tm_d2_i)) tm_d2_i else if (!is.null(bg_ctx$morph_X) && !is.null(bg_ctx$morph_centroids) && !is.null(bg_ctx$self_morph_S_inv) && (given_sp %in% rownames(bg_ctx$morph_centroids)) && all(is.finite(bg_ctx$morph_X[i, ]))) {
-      dv_s <- bg_ctx$morph_X[i, ] - bg_ctx$morph_centroids[given_sp, ]; self_df_i <- max(1L, ncol(bg_ctx$morph_X)); max(0.0, as.numeric(t(dv_s) %*% bg_ctx$self_morph_S_inv %*% dv_s))
+    S_inv_self_i <- if (!is.null(bg_ctx$self_morph_S_inv_by_tx) && (given_sp %in% names(bg_ctx$self_morph_S_inv_by_tx))) bg_ctx$self_morph_S_inv_by_tx[[given_sp]] else bg_ctx$self_morph_S_inv
+    self_d2_eff <- if (is.finite(mv$self_d2_dv[i])) mv$self_d2_dv[i] else if (is.finite(tm_d2_i)) tm_d2_i else if (!is.null(bg_ctx$morph_X) && !is.null(bg_ctx$morph_centroids) && !is.null(S_inv_self_i) && (given_sp %in% rownames(bg_ctx$morph_centroids)) && all(is.finite(bg_ctx$morph_X[i, ]))) {
+      dv_s <- bg_ctx$morph_X[i, ] - bg_ctx$morph_centroids[given_sp, ]; self_df_i <- max(1L, ncol(bg_ctx$morph_X)); max(0.0, as.numeric(t(dv_s) %*% S_inv_self_i %*% dv_s))
     } else NA_real_
     tm_df_i <- self_df_i; tm_chisq95_i <- stats::qchisq(0.95, df = tm_df_i)
     outside_self_morph_95 <- !is.finite(self_d2_eff) || (self_d2_eff > stats::qchisq(0.95, df = self_df_i)); outside_self_95_v[k] <- outside_self_morph_95

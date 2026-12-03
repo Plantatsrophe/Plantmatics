@@ -81,15 +81,15 @@ fetch_step04_morphometrics_from_db <- function(
   }
   for (cn_arch in c(
     "lamina_trace_length_mm", "basal_cordate_index", "base_angle_deg", "apex_angle_deg",
-    "lamina_curvature", "margin_serration_index", "margin_tooth_acuteness",
-    "terminal_lobe_area_frac", "blade_cie_l_q85_sheet_delta", "basal_zone_cie_l_delta",
-    "abaxial_leaf_fraction", "abaxial_cie_l_sheet_delta",
-    "cauline_cie_l_q85_sheet_delta", "basal_to_cauline_wool_delta"
+    "lamina_curvature", "margin_serration_index", "margin_tooth_acuteness", "terminal_lobe_area_frac",
+    "blade_cie_l_q85_sheet_delta", "basal_zone_cie_l_delta", "abaxial_leaf_fraction", "abaxial_cie_l_sheet_delta",
+    "cauline_cie_l_q85_sheet_delta", "basal_to_cauline_wool_delta",
+    "root_spread_ar", "stolon_bridge_score", "root_crown_width_mm", "root_branching_density", "axil_wool_gabor_aniso", "axil_wool_glcm_contrast"
   )) {
     add_coalesce_col(cn_arch, c("om", "pi"))
   }
   add_coalesce_col("AR_inv", c("om", "vrp"))
-  for (cn_vrp in c("capitula_count", "involucre_height_px", "involucre_width_px", "involucre_height_mm", "involucre_width_mm", "corymb_head_count_est", "radiate_head_fraction", "anthesis_head_count", "fruiting_head_count")) {
+  for (cn_vrp in c("capitula_count", "involucre_height_px", "involucre_width_px", "involucre_height_mm", "involucre_width_mm", "corymb_head_count_est", "radiate_head_fraction", "anthesis_head_count", "fruiting_head_count", "ray_corona_protrusion", "ray_fourier_power", "phyllary_tip_melanism_l", "phyllary_tip_melanism_a", "phyllary_glcm_contrast", "corymb_span_mm", "corymb_flatness_ratio", "corymb_peduncle_spacing_mm")) {
     add_coalesce_col(cn_vrp, c("vrp", "pi", "om", "v"))
   }
 
@@ -234,7 +234,9 @@ fetch_step04_morphometrics_from_db <- function(
       "nearest_type_morph_taxon", "nearest_type_basionym", "nearest_type_basionym_d2",
       "type_morph_concordance", "is_typical_morphotype",
       "min_congener_mahal_d2", "min_congener_taxon", "open_set_novelty_p", "open_set_df",
-      "is_confident_label_noise", "selected_morph_features"
+      "is_confident_label_noise", "selected_morph_features", "hgb_predicted_taxon", "hgb_posterior_prob",
+      "complex_local_taxon", "rare_taxon_lr_alert", "rare_taxon_lr_score", "student_t_gmm_k", "student_t_2dbic",
+      "morph_loio_cv_acc", "morph_spatial_cv_acc"
     )
     df <- df[, setdiff(names(df), stale_s04_cols), drop = FALSE]
   }

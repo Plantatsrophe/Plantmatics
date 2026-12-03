@@ -289,7 +289,7 @@ render_fig06a_genomic_pcoa_tree_png <- function(out_png, pass_df, assign_df, q_m
 
   rep_df <- plot_df[nzchar(plot_df$rep_label), , drop = FALSE]
   if (nrow(rep_df) > 0L && requireNamespace("ggrepel", quietly = TRUE)) {
-    p_a <- p_a + ggrepel::geom_text_repel(data = rep_df, ggplot2::aes(label = .data$rep_label, color = .data$display_taxon), size = 2.55, box.padding = 0.42, point.padding = 0.28, min.segment.length = 0.15, force = 5.0, max.overlaps = Inf, seed = 42, show.legend = FALSE)
+    p_a <- p_a + ggrepel::geom_text_repel(data = rep_df, ggplot2::aes(label = .data$rep_label, color = .data$display_taxon), size = 2.45, box.padding = 0.36, point.padding = 0.24, min.segment.length = 0.15, force = 4.0, max.overlaps = if (nrow(rep_df) > 25L) 18L else Inf, seed = 42, show.legend = FALSE)
   }
   if (exists("apply_high_richness_legend_gg", mode = "function")) p_a <- apply_high_richness_legend_gg(p_a, length(tx_levels))
   p_b <- .build_phylo_panel_gg(tr, plot_df, pal_vec, sh_vec)

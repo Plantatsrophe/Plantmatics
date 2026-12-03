@@ -110,6 +110,7 @@ def flag_nested_sublobe_duplicates_on_sheet(
             if "NESTED_SUBLOBE_DUPLICATE" not in toks:
                 toks.append("NESTED_SUBLOBE_DUPLICATE")
             inst.efa_qc_pass = False  # type: ignore[attr-defined]
+            inst.ect_qc_pass = False  # type: ignore[attr-defined]
             inst.qc_flag_reason = ";".join(toks)  # type: ignore[attr-defined]
     return flagged_ids
 
@@ -158,6 +159,8 @@ def flag_nested_sublobe_duplicates_in_df(el_df: pd.DataFrame) -> int:
                 if "NESTED_SUBLOBE_DUPLICATE" not in toks:
                     toks.append("NESTED_SUBLOBE_DUPLICATE")
                 el_df.at[idx_a, "efa_qc_pass"] = 0
+                if "ect_qc_pass" in el_df.columns:
+                    el_df.at[idx_a, "ect_qc_pass"] = 0
                 el_df.at[idx_a, "qc_flag_reason"] = ";".join(toks)
                 n_flagged += 1
     return n_flagged

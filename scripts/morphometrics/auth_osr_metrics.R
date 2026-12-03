@@ -44,26 +44,14 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       con <- connect_packera_db(read_only = TRUE)
       if (is.null(con)) return(NULL)
       on.exit(tryCatch(DBI::dbDisconnect(con), error = function(e) NULL), add = TRUE)
-      has_sheet_delta_inv <- (("blade_cie_l_q85_sheet_delta" %in% names(df)) &&
-        (mean(is.finite(suppressWarnings(as.numeric(df$blade_cie_l_q85_sheet_delta)))) >= 0.50)) ||
-        (("blade_cie_l_sheet_delta" %in% names(df)) &&
-        (mean(is.finite(suppressWarnings(as.numeric(df$blade_cie_l_sheet_delta)))) >= 0.50))
-      phot_inv_cands <- c(
-        if (!has_sheet_delta_inv) "blade_cie_l_norm",
-        "blade_cie_l_q85_sheet_delta", "basal_zone_cie_l_delta",
-        "blade_cie_l_sheet_delta",
-        "blade_cie_a_browning_delta", "blade_cie_b_yellowing_delta"
-      )
-      if (!("blade_cie_a_browning_delta" %in% names(df))) phot_inv_cands <- c(phot_inv_cands, "blade_cie_a_delta")
-      if (!("blade_cie_b_yellowing_delta" %in% names(df))) phot_inv_cands <- c(phot_inv_cands, "blade_cie_b_delta")
       inv_cands <- intersect(
         c(
           paste0("A", 1:6), paste0("D", 1:6),
           "solidity", "dissection_index",
           "basal_cordate_index", "terminal_lobe_area_frac", "margin_serration_index",
-          phot_inv_cands,
+          "sinus_indentation_ratio", "lateral_lobe_count", "petiole_to_blade_ratio",
           "ECT_PC1", "ECT_PC2", "ect_lobe_complexity",
-          "AR_inv", "radiate_head_fraction"
+          "ray_corona_protrusion", "phyllary_tip_melanism_l"
         ),
         names(df)
       )

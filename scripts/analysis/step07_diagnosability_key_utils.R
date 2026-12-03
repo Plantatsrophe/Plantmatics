@@ -123,12 +123,14 @@ select_stage06_morph_features <- function(df, lineage_vec = NULL) {
   pc_cols <- grep("^PC[0-9]+$", names(df), value = TRUE)
   if (length(pc_cols) > 6L) pc_cols <- pc_cols[seq_len(6L)]
   ect_cols <- intersect(c("ECT_PC1", "ECT_PC2", "ECT_PC3", "ect_lobe_complexity"), names(df))
-  vest_cols <- c("cauline_cie_l_q85_sheet_delta", "basal_to_cauline_wool_delta")
+  sparse_organ_cols <- c("log1p_capitulum_count", "ray_corona_protrusion", "phyllary_tip_melanism_l", "corymb_peduncle_spacing_mm", "root_spread_ar", "stolon_bridge_score")
   arch_cols <- intersect(c(
     "aspect_ratio", "solidity", "dissection_index", "basal_cordate_index",
     "terminal_lobe_area_frac", "margin_serration_index", "margin_tooth_acuteness",
+    "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm",
+    "auriculate_clasping_score", "heteroblasty_ect_distance",
     "base_angle_deg", "apex_angle_deg", "lamina_curvature", "petiole_to_blade_ratio",
-    "blade_cie_l_q85_sheet_delta", "log1p_capitulum_count", vest_cols
+    sparse_organ_cols
   ), names(df))
   cand <- unique(c(pc_cols, ect_cols, arch_cols))
   use_mask <- if (!is.null(lineage_vec) && sum(!is.na(lineage_vec)) >= 12L) !is.na(lineage_vec) else rep(TRUE, nrow(df))
@@ -137,7 +139,7 @@ select_stage06_morph_features <- function(df, lineage_vec = NULL) {
   for (cl in cand) {
     v <- suppressWarnings(as.numeric(df[[cl]][use_mask]))
     fin <- v[is.finite(v)]
-    min_cov <- if (cl %in% c(vest_cols, "log1p_capitulum_count")) 0.25 else 0.55
+    min_cov <- if (cl %in% sparse_organ_cols) 0.25 else 0.55
     if (length(fin) >= 12L && stats::sd(fin) > 1e-6 && (length(fin) / denom) >= min_cov) {
       keep <- c(keep, cl)
     }
@@ -396,10 +398,12 @@ build_dichotomous_key_table <- function(df, lineage_vec) {
   if (length(valid_lin) < 2L) return(data.frame())
   if (!("capitula_count" %in% names(df)) && ("total_capitula" %in% names(df))) df$capitula_count <- df$total_capitula
   is_cal <- if ("is_calibrated_mm" %in% names(df)) (!is.na(df$is_calibrated_mm) & as.logical(df$is_calibrated_mm)) else rep(FALSE, nrow(df))
-  mm_traits <- c("blade_length_mm", "blade_width_mm", "petiole_length_mm", "involucre_height_mm", "plant_height_cm")
+  mm_traits <- c("blade_length_mm", "blade_width_mm", "petiole_length_mm", "involucre_height_mm", "corymb_peduncle_spacing_mm", "corymb_span_mm", "plant_height_cm")
   ratio_traits <- c("aspect_ratio", "petiole_to_blade_ratio", "solidity", "dissection_index", "basal_cordate_index",
-                    "terminal_lobe_area_frac", "base_angle_deg", "apex_angle_deg", "margin_serration_index", "capitula_count",
-                    "blade_cie_l_q85_sheet_delta", "cauline_cie_l_q85_sheet_delta", "basal_to_cauline_wool_delta")
+                    "terminal_lobe_area_frac", "base_angle_deg", "apex_angle_deg", "margin_serration_index",
+                    "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm", "auriculate_clasping_score",
+                    "heteroblasty_ect_distance", "capitula_count", "ray_corona_protrusion", "phyllary_tip_melanism_l",
+                    "root_spread_ar", "stolon_bridge_score")
   cand_t <- intersect(c(mm_traits, ratio_traits), names(df))
   rows_k <- list()
   for (tr in cand_t) {

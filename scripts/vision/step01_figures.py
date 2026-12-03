@@ -43,13 +43,11 @@ def _albers_q(phi: np.ndarray) -> np.ndarray:
     s = np.sin(phi)
     return (1.0 - _E2) * (s / (1.0 - _E2 * s * s) - (0.5 / _E) * np.log((1.0 - _E * s) / (1.0 + _E * s)))
 
-
 _Q1, _Q2, _Q0 = (float(v) for v in _albers_q(np.array([_PHI1, _PHI2, _PHI0])))
 _M1, _M2 = (math.cos(p) / math.sqrt(1.0 - _E2 * math.sin(p) ** 2) for p in (_PHI1, _PHI2))
 _ALB_N = (_M1 * _M1 - _M2 * _M2) / (_Q2 - _Q1)
 _ALB_C = _M1 * _M1 + _ALB_N * _Q1
 _ALB_RHO0 = (_A_KM / _ALB_N) * math.sqrt(max(_ALB_C - _ALB_N * _Q0, 0.0))
-
 
 def _project_epsg5070_km(lon_deg: Any, lat_deg: Any) -> Tuple[np.ndarray, np.ndarray]:
     """Project (lon, lat) degrees to EPSG:5070 Albers Equal-Area Conic coordinates (km)."""
@@ -58,22 +56,17 @@ def _project_epsg5070_km(lon_deg: Any, lat_deg: Any) -> Tuple[np.ndarray, np.nda
     theta = _ALB_N * (lon - _LAM0)
     return rho * np.sin(theta), _ALB_RHO0 - rho * np.cos(theta)
 
-
 def _load_vouchers_input(vouchers_input: Union[pd.DataFrame, str, Path]) -> Optional[pd.DataFrame]:
     """Load Step 01 vouchers from a DataFrame, CSV file, or SQLite database."""
     if isinstance(vouchers_input, pd.DataFrame):
         return vouchers_input.copy()
     p = Path(vouchers_input)
-    if not p.exists() or p.stat().st_size == 0:
-        return None
+    if not p.exists() or p.stat().st_size == 0: return None
     if p.suffix.lower() in {".sqlite", ".db", ".sqlite3"}:
         conn = sqlite3.connect(str(p))
-        try:
-            return pd.read_sql_query("SELECT * FROM vouchers;", conn)
-        except Exception:
-            return None
-        finally:
-            conn.close()
+        try: return pd.read_sql_query("SELECT * FROM vouchers;", conn)
+        except Exception: return None
+        finally: conn.close()
     return pd.read_csv(p, low_memory=False)
 
 
@@ -90,21 +83,22 @@ def _prepare_cohort_flags(df: pd.DataFrame) -> pd.DataFrame:
     """Attach standardized species, centroid quarantine, type, and 5-tier authority columns."""
     sp_col = next((c for c in ("species_standardized", "scientificName", "species_raw", "taxon") if c in df.columns), None)
     inf_col = "infraspecific_taxon" if "infraspecific_taxon" in df.columns else None
-    df["_species"] = (
-        [_standardize_packera_species_py(s, inf) for s, inf in zip(df[sp_col], df[inf_col])]
-        if (sp_col is not None and inf_col is not None)
-        else (df[sp_col].apply(_standardize_packera_species_py) if sp_col is not None else "Unassigned_Packera")
-    )
+    if sp_col is not None:
+        base_sp = df[sp_col].apply(_standardize_packera_species_py)
+        use_inf = inf_col is not None and int(base_sp.nunique()) <= 2
+        df["_species"] = [_standardize_packera_species_py(s, inf) for s, inf in zip(df[sp_col], df[inf_col])] if use_inf else base_sp
+    else:
+        df["_species"] = "Unassigned_Packera"
     c_mask = df["is_centroid_or_inst_coord"].apply(_parse_bool_val) if "is_centroid_or_inst_coord" in df.columns else pd.Series(False, index=df.index, dtype=bool)
     if "coord_quarantine_reason" in df.columns:
-        c_mask |= ~df["coord_quarantine_reason"].astype(str).str.strip().str.lower().isin({"", "none", "nan", "na", "false", "0"})
+        c_mask |= ~df["coord_quarantine_reason"].fillna("").astype(str).str.strip().str.lower().isin({"", "none", "nan", "na", "false", "0", "clean", "ok", "pass"})
     if "georef_qc_status" in df.columns:
-        c_mask |= df["georef_qc_status"].astype(str).str.strip().str.lower().str.contains("centroid|inst|uncertain_coord|quarantine", regex=True)
+        c_mask |= df["georef_qc_status"].fillna("").astype(str).str.strip().str.lower().str.contains("centroid|inst|uncertain_coord|quarantine", regex=True)
     df["_is_centroid"] = c_mask
 
     t_mask = df["is_type_specimen"].apply(_parse_bool_val) if "is_type_specimen" in df.columns else pd.Series(False, index=df.index, dtype=bool)
     if "type_status" in df.columns:
-        t_mask |= ~df["type_status"].astype(str).str.strip().str.lower().isin({"", "none", "nan", "na", "not a type", "false", "0"})
+        t_mask |= ~df["type_status"].fillna("").astype(str).str.strip().str.lower().isin({"", "none", "nan", "na", "not a type", "non-type", "standard", "false", "0"})
     df["_is_type"] = t_mask
 
     def _tier_of(row: pd.Series, is_t: bool) -> str:
@@ -150,12 +144,20 @@ def _draw_panel_a_map(ax: Any, df: pd.DataFrame, active_taxa: List[str], style_m
         ax.plot(*_project_epsg5070_km(np.full_like(glats, float(lon_g)), glats), color="#CBD5E1", lw=0.45, ls=":", zorder=2)
 
     non_t = plot_df[~plot_df["_is_type"]]
-    alpha_pt = 0.85 if len(non_t) <= 200 else (0.68 if len(non_t) <= 1000 else 0.52)
+    if len(non_t) > 400:
+        hb = ax.hexbin(non_t["_x"], non_t["_y"], gridsize=34, cmap="Blues", mincnt=1, alpha=0.58, linewidths=0.15, edgecolors="#94A3B8", zorder=3)
+        cb = ax.figure.colorbar(hb, ax=ax, fraction=0.036, pad=0.02, shrink=0.72)
+        cb.set_label("Vouchers / Hex", fontsize=7.4); cb.ax.tick_params(labelsize=6.8)
     for tx in active_taxa:
         tr = non_t[non_t["_species"] == tx]
-        if len(tr) > 0:
-            col, mk = style_map[tx]
-            ax.scatter(tr["_x"], tr["_y"], s=28, marker=mk, facecolors="none", edgecolors=col, linewidths=0.95, alpha=alpha_pt, zorder=4)
+        if len(tr) == 0: continue
+        col, mk = style_map[tx]
+        if len(non_t) <= 400 or len(tr) <= 40:
+            ax.scatter(tr["_x"], tr["_y"], s=26, marker=mk, facecolors="none", edgecolors=col, linewidths=0.9, alpha=(0.82 if len(non_t) <= 400 else 0.78), zorder=4)
+        if len(non_t) > 400:
+            cx, cy = float(tr["_x"].median()), float(tr["_y"].median())
+            ax.scatter([cx], [cy], s=74, marker="o", facecolors="white", edgecolors="none", alpha=0.90, zorder=5)
+            ax.scatter([cx], [cy], s=50, marker=mk, facecolors="none", edgecolors=col, linewidths=1.35, zorder=5)
 
     flags = {"conf": False, "syn": False, "unc": False}
     for _, tr in plot_df[plot_df["_is_type"]].iterrows():
@@ -172,7 +174,9 @@ def _draw_panel_a_map(ax: Any, df: pd.DataFrame, active_taxa: List[str], style_m
             ax.scatter([tr["_x"]], [tr["_y"]], s=86, marker="D", facecolors="none", edgecolors="#332288", linewidths=1.5, zorder=6)
             ax.scatter([tr["_x"]], [tr["_y"]], s=30, marker="D", facecolors="none", edgecolors="#111827", linewidths=1.0, zorder=7)
 
-    x_lo, x_hi, y_lo, y_hi = float(np.min(px)), float(np.max(px)), float(np.min(py)), float(np.max(py))
+    na_m = (plot_df["_lon"] >= -168.0) & (plot_df["_lon"] <= -50.0) & (plot_df["_lat"] >= 15.0) & (plot_df["_lat"] <= 75.0)
+    lim_df = plot_df.loc[na_m] if int(na_m.sum()) >= 3 else plot_df
+    x_lo, x_hi, y_lo, y_hi = float(lim_df["_x"].min()), float(lim_df["_x"].max()), float(lim_df["_y"].min()), float(lim_df["_y"].max())
     x_pad, y_pad = max(180.0, 0.14 * max(x_hi - x_lo, 200.0)), max(160.0, 0.14 * max(y_hi - y_lo, 200.0))
     ax.set(xlim=(x_lo - x_pad, x_hi + x_pad), ylim=(y_lo - y_pad, y_hi + y_pad), xlabel="Albers Easting (km, EPSG:5070)", ylabel="Albers Northing (km, EPSG:5070)")
     ax.set_aspect("equal", adjustable="box")
@@ -185,10 +189,9 @@ def _draw_panel_a_map(ax: Any, df: pd.DataFrame, active_taxa: List[str], style_m
     ax.text(bx0 + 0.5 * bar_km, by0 + 0.025 * sy, f"{bar_km} km", ha="center", va="bottom", fontsize=7.2, color="#111827", fontweight="bold", zorder=9)
     ax.annotate("N", xy=(0.94, 0.94), xytext=(0.94, 0.83), xycoords="axes fraction", ha="center", va="center", fontsize=8.5, fontweight="bold", color="#111827", arrowprops=dict(arrowstyle="-|>", color="#111827", lw=1.2), zorder=9)
 
-    leg_specs = [("conf", "D", "#332288", "Type Anchor (Confirmed/Homotypic)"), ("syn", "^", "#882255", "Type Synonymy Candidate"), ("unc", "o", "#64748B", "Type (Uncertain/Centroid Coord)")]
-    handles = [Line2D([0], [0], marker=m, color="none", markerfacecolor="none", markeredgecolor=c, markeredgewidth=1.4, markersize=6.5, label=lb) for k, m, c, lb in leg_specs if flags[k]]
-    if handles:
-        ax.legend(handles=handles, loc="lower right", fontsize=6.7, frameon=True, facecolor="white", framealpha=0.90, edgecolor="#CBD5E1")
+    leg_specs = [("conf", "D", "#332288", "Type Anchor (Confirmed)"), ("syn", "^", "#882255", "Type Synonymy"), ("unc", "o", "#64748B", "Type (Uncertain Coord)")]
+    handles = [Line2D([0], [0], marker="o", color="none", markerfacecolor="none", markeredgecolor="#0072B2", markeredgewidth=1.2, markersize=5.8, label="Species Centroid / Rare Rec.")] + [Line2D([0], [0], marker=m, color="none", markerfacecolor="none", markeredgecolor=c, markeredgewidth=1.4, markersize=6.2, label=lb) for k, m, c, lb in leg_specs if flags[k]]
+    ax.legend(handles=handles, loc="lower right", fontsize=6.4, frameon=True, facecolor="white", framealpha=0.92, edgecolor="#CBD5E1")
     ax.set_title(f"A. Cohort Biogeography (EPSG:5070)\n(n={len(plot_df)} mapped | {n_quar} non-type centroid/inst. quarantined)", fontsize=9.3, fontweight="bold", loc="left")
 
 
@@ -226,7 +229,7 @@ def _draw_panel_c_ecoregions(ax: Any, df: pd.DataFrame) -> None:
     for idx_e, cnt in enumerate(top_eco.to_numpy()):
         ax.text(float(cnt) + 0.015 * max_v, idx_e, str(int(cnt)), va="center", ha="left", fontsize=7.4, color="#1F2937")
     ax.set(yticks=y_pos, xlim=(0, max_v * 1.14), xlabel="Voucher Count (n)")
-    ax.set_yticklabels([lb[:34] + ("..." if len(lb) > 34 else "") for lb in top_eco.index], fontsize=7.6)
+    ax.set_yticklabels([str(lb).replace("_", " ")[:34] + ("..." if len(str(lb)) > 34 else "") for lb in top_eco.index], fontsize=7.6)
     ax.invert_yaxis()
     ax.grid(True, axis="x", linestyle=":", lw=0.5, alpha=0.55)
     ax.set_title(f"C. Top {len(top_eco)} {'US EPA Level III Ecoregions' if col == 'regional_group' else 'States / Provinces'}", fontsize=9.6, fontweight="bold", loc="left")
@@ -244,10 +247,19 @@ def _draw_panel_d_temporal_qc(ax: Any, df: pd.DataFrame) -> None:
 
     if int(both.sum()) >= 3:
         t_pal = {"Tier_0_Type_Anchor": "#332288", "Tier_1_Gold": "#E69F00", "Tier_2_Silver": "#56B4E9", "Tier_3_Bronze": "#64748B", "Passive_Open_or_Hybrid_Concept": "#CC79A7"}
-        for tk, col in t_pal.items():
-            m = both & (df["_auth_tier"] == tk)
-            if m.any():
-                ax.scatter(yr_s[m], sh_s[m], s=28, marker="o", facecolors="none", edgecolors=col, linewidths=0.95, alpha=0.80)
+        if int(both.sum()) > 400:
+            yr_v, sh_v = yr_s[both].to_numpy(dtype=float), sh_s[both].to_numpy(dtype=float)
+            y_hi = max(float(np.nanpercentile(sh_v, 99.0)), float(np.nanmedian(sh_v)) * 1.5, 10.0)
+            ax.hexbin(yr_v[sh_v <= y_hi], sh_v[sh_v <= y_hi], gridsize=30, cmap="Greys", mincnt=1, alpha=0.78, zorder=2)
+            tm = both & (df["_auth_tier"] == "Tier_0_Type_Anchor")
+            if tm.any():
+                ax.scatter(yr_s[tm], np.minimum(sh_s[tm], y_hi), s=44, marker="D", facecolors="none", edgecolors="#332288", linewidths=1.2, zorder=5)
+            ax.set_ylim(bottom=0.0, top=y_hi * 1.06)
+        else:
+            for tk, col in t_pal.items():
+                m = both & (df["_auth_tier"] == tk)
+                if m.any():
+                    ax.scatter(yr_s[m], sh_s[m], s=28, marker="o", facecolors="none", edgecolors=col, linewidths=0.95, alpha=0.80)
         ax.axvline(float(yr_s[both].median()), color="#475569", ls="--", lw=0.8)
         ax.axhline(float(sh_s[both].median()), color="#475569", ls=":", lw=0.8)
         ax.set(xlabel="Collection Year", ylabel="P90 Laplacian Sharpness")
@@ -288,7 +300,6 @@ def generate_step01_cohort_audit_figure(
     if "matplotlib.pyplot" not in sys.modules:
         matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-
     df = _prepare_cohort_flags(df)
     active_taxa = sorted(t for t in df["_species"].unique() if str(t).strip())
     fig = plt.figure(figsize=(14.2, 10.0), dpi=int(dpi), layout="constrained")

@@ -16,6 +16,14 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       is_open_or_hybrid_concept = "INTEGER DEFAULT 0"
     ))
   }
+  if (identical(table_name, "plant_individuals")) {
+    return(c(
+      petiole_width_px = "REAL", petiole_width_mm = "REAL",
+      root_spread_ar = "REAL", stolon_bridge_score = "REAL",
+      root_crown_width_mm = "REAL", root_branching_density = "REAL",
+      axil_wool_gabor_aniso = "REAL", axil_wool_glcm_contrast = "REAL"
+    ))
+  }
   if (identical(table_name, "extracted_leaves")) {
     return(c(
       ect_path = "TEXT",
@@ -62,13 +70,22 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       blade_cie_l_q85_sheet_delta = "REAL",
       basal_zone_cie_l_delta = "REAL",
       is_abaxial_pressed_leaf = "INTEGER DEFAULT 0",
-      abaxial_cie_l_sheet_delta = "REAL"
+      abaxial_cie_l_sheet_delta = "REAL",
+      ect_qc_pass = "INTEGER DEFAULT 1", work_scale = "REAL", auriculate_clasping_score = "REAL",
+      sinus_indentation_ratio = "REAL", lateral_lobe_count = "INTEGER", tooth_freq_per_cm = "REAL",
+      vest_gabor_aniso = "REAL", vest_gabor_fine = "REAL", vest_glcm_dissim = "REAL",
+      vest_glcm_contrast = "REAL", vest_glcm_homog = "REAL", vest_lbp3_entropy = "REAL",
+      vest_lap_hf_energy = "REAL", vest_chroma_med = "REAL", vest_white_wool_frac = "REAL",
+      vest_wool_whiteness_idx = "REAL"
     ))
   }
   if (identical(table_name, "voucher_reproductive_phenology")) {
     return(c(
       corymb_head_count_est = "INTEGER DEFAULT 0",
-      radiate_head_fraction = "REAL"
+      radiate_head_fraction = "REAL",
+      ray_corona_protrusion = "REAL", ray_fourier_power = "REAL", phyllary_tip_melanism_l = "REAL",
+      phyllary_tip_melanism_a = "REAL", phyllary_glcm_contrast = "REAL", corymb_span_mm = "REAL",
+      corymb_flatness_ratio = "REAL", corymb_peduncle_spacing_mm = "REAL"
     ))
   }
   if (identical(table_name, "run_active_cohort")) {
@@ -127,7 +144,15 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         blade_cie_l_q85_sheet_delta = "REAL",
         basal_zone_cie_l_delta = "REAL",
         is_abaxial_pressed_leaf = "INTEGER DEFAULT 0",
-        abaxial_cie_l_sheet_delta = "REAL"
+        abaxial_cie_l_sheet_delta = "REAL",
+        ect_qc_pass = "INTEGER DEFAULT 1", ECT_PC4 = "REAL", ECT_PC5 = "REAL",
+        ECT_PC6 = "REAL", ECT_PC7 = "REAL", ECT_PC8 = "REAL", log_centsize_mm = "REAL",
+        auriculate_clasping_score = "REAL", sinus_indentation_ratio = "REAL",
+        lateral_lobe_count = "INTEGER", tooth_freq_per_cm = "REAL",
+        vest_gabor_aniso = "REAL", vest_gabor_fine = "REAL", vest_glcm_dissim = "REAL",
+        vest_glcm_contrast = "REAL", vest_glcm_homog = "REAL", vest_lbp3_entropy = "REAL",
+        vest_lap_hf_energy = "REAL", vest_chroma_med = "REAL",
+        vest_white_wool_frac = "REAL", vest_wool_whiteness_idx = "REAL"
       )
     ))
   }
@@ -200,19 +225,17 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         log1p_capitulum_count_std = "REAL",
         nearest_type_basionym = "TEXT",
         nearest_type_basionym_d2 = "REAL",
-        base_angle_deg = "REAL",
-        apex_angle_deg = "REAL",
-        lamina_curvature = "REAL",
-        lamina_trace_length_mm = "REAL",
-        basal_cordate_index = "REAL",
-        margin_serration_index = "REAL",
-        margin_tooth_acuteness = "REAL",
-        terminal_lobe_area_frac = "REAL",
-        blade_cie_l_q85_sheet_delta = "REAL",
-        basal_zone_cie_l_delta = "REAL",
-        is_abaxial_pressed_leaf = "INTEGER DEFAULT 0",
-        abaxial_leaf_fraction = "REAL",
-        abaxial_cie_l_sheet_delta = "REAL"
+        base_angle_deg = "REAL", apex_angle_deg = "REAL", lamina_curvature = "REAL", lamina_trace_length_mm = "REAL",
+        basal_cordate_index = "REAL", margin_serration_index = "REAL", margin_tooth_acuteness = "REAL", terminal_lobe_area_frac = "REAL",
+        blade_cie_l_q85_sheet_delta = "REAL", basal_zone_cie_l_delta = "REAL", is_abaxial_pressed_leaf = "INTEGER DEFAULT 0",
+        abaxial_leaf_fraction = "REAL", abaxial_cie_l_sheet_delta = "REAL",
+        ECT_PC4 = "REAL", ECT_PC5 = "REAL", ECT_PC6 = "REAL", ECT_PC7 = "REAL", ECT_PC8 = "REAL", log_centsize_mm = "REAL",
+        abs_C1_med = "REAL", abs_B2_med = "REAL", bas_blade_wid_q75 = "REAL", bas_blade_wid_iqr = "REAL", bas_bci_max = "REAL", rosette_ECT1_iqr = "REAL",
+        auriculate_clasping_score = "REAL", sinus_indentation_ratio = "REAL", lateral_lobe_count = "REAL", tooth_freq_per_cm = "REAL",
+        vest_gabor_aniso = "REAL", vest_gabor_fine = "REAL", vest_glcm_dissim = "REAL", vest_glcm_contrast = "REAL", vest_glcm_homog = "REAL",
+        vest_lbp3_entropy = "REAL", vest_lap_hf_energy = "REAL", vest_chroma_med = "REAL", vest_white_wool_frac = "REAL", vest_wool_whiteness_idx = "REAL",
+        hgb_predicted_taxon = "TEXT", hgb_posterior_prob = "REAL", complex_local_taxon = "TEXT", rare_taxon_lr_alert = "INTEGER",
+        rare_taxon_lr_score = "REAL", student_t_gmm_k = "INTEGER", student_t_2dbic = "REAL", morph_loio_cv_acc = "REAL", morph_spatial_cv_acc = "REAL"
       )
     ))
   }

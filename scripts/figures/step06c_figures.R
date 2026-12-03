@@ -73,22 +73,26 @@ if (!exists("save_packera_png_300", mode = "function")) {
     set.seed(42L)
     p_df <- p_df[sort(unique(c(which(p_df$locus_class == cls_lvls[1L]), sample(which(p_df$locus_class != cls_lvls[1L]), min(20000L, sum(p_df$locus_class != cls_lvls[1L])))))), , drop = FALSE]
   }
+  n_clip_d <- sum(p_df$D_read_ratio < -40.0 | p_df$D_read_ratio > 60.0, na.rm = TRUE)
   pal_hd <- stats::setNames(c("#0072B2", "#009E73", "#D55E00"), cls_lvls)
   shp_hd <- stats::setNames(c(1L, 2L, 6L), cls_lvls)
-  ggplot2::ggplot(p_df, ggplot2::aes(x = .data$H_obs, y = .data$D_read_ratio, color = .data$locus_class, shape = .data$locus_class)) +
+  sub_hd <- sprintf("Retained = %d/%d (ParaLoss w=1.5: %d; Filtered: %d)%s", n_ret, sum(fin), n_pl, n_filt, if (n_clip_d > 0L) sprintf(" | %d extreme D clipped", n_clip_d) else "")
+  p_hd <- ggplot2::ggplot(p_df, ggplot2::aes(x = .data$H_obs, y = .data$D_read_ratio, color = .data$locus_class, shape = .data$locus_class)) +
     ggplot2::geom_vline(xintercept = 0.60, linetype = "dashed", color = "#475569", linewidth = 0.45) +
     ggplot2::geom_vline(xintercept = 0.65, linetype = "dotted", color = "#0072B2", linewidth = 0.55) +
     ggplot2::geom_hline(yintercept = c(-4.0, 4.0), linetype = "dashed", color = "#475569", linewidth = 0.45) +
     ggplot2::annotate("text", x = 0.59, y = Inf, label = "2x (0.60)", hjust = 1.05, vjust = 1.4, size = 2.35, color = "#475569") +
     ggplot2::annotate("text", x = 0.66, y = Inf, label = "Polyploid (0.65)", hjust = -0.05, vjust = 1.4, size = 2.35, color = "#0072B2") +
-    ggplot2::geom_point(size = 2.0, stroke = 0.85, fill = NA, alpha = 0.82) +
+    ggplot2::geom_point(size = 1.85, stroke = 0.80, fill = NA, alpha = 0.72) +
     ggplot2::scale_color_manual(values = pal_hd, name = "Locus Tier", drop = FALSE) +
     ggplot2::scale_shape_manual(values = shp_hd, name = "Locus Tier", drop = FALSE) +
     ggplot2::scale_x_continuous(limits = c(0, 1)) +
-    ggplot2::labs(title = t_a, subtitle = sprintf("Retained = %d/%d loci (ParaLoss-1272 w=1.5: %d; Filtered: %d)", n_ret, sum(fin), n_pl, n_filt), x = "Observed Heterozygosity (H_obs)", y = "Allele Read-Ratio Deviation (D)") +
+    ggplot2::labs(title = t_a, subtitle = sub_hd, x = "Observed Heterozygosity (H_obs)", y = "Allele Read-Ratio Deviation (D)") +
     theme_packera_pub(base_size = 9.3) +
     ggplot2::theme(legend.position = "bottom", legend.text = ggplot2::element_text(size = 7.6)) +
     ggplot2::guides(color = ggplot2::guide_legend(nrow = 2L))
+  if (n_clip_d > 0L) p_hd <- p_hd + ggplot2::coord_cartesian(ylim = c(-40, 60))
+  p_hd
 }
 
 .find_cytonuclear_csv_06c <- function(parsed_dir, out_dir) {
@@ -327,8 +331,11 @@ render_fig06c_cytonuclear_paralog_cytotype_png <- function(
   if (!requireNamespace("ggplot2", quietly = TRUE) || !requireNamespace("patchwork", quietly = TRUE)) {
     return(invisible(""))
   }
-  combo <- (.build_panel06c_hdplot_gg(parsed_dir) | .build_panel06c_cytonuclear_gg(parsed_dir, out_dir, full_audit_df, organellar_placement_df)) /
-    (.build_panel06c_phytop_gg(out_dir, pub_concordance_df) | .build_panel06c_cytotype_gg(full_audit_df, db_path)) +
+  p_c <- .build_panel06c_phytop_gg(out_dir, pub_concordance_df)
+  p_d <- .build_panel06c_cytotype_gg(full_audit_df, db_path)
+  leg_cd <- if (exists("extract_shared_legend_gg", mode = "function")) extract_shared_legend_gg(p_d, position = "right") else NULL
+  bot_cd <- if (!is.null(leg_cd)) ((p_c + ggplot2::theme(legend.position = "none")) | leg_cd | (p_d + ggplot2::theme(legend.position = "none"))) + patchwork::plot_layout(widths = c(1.0, 0.34, 1.0)) else (p_c | p_d)
+  combo <- (.build_panel06c_hdplot_gg(parsed_dir) | .build_panel06c_cytonuclear_gg(parsed_dir, out_dir, full_audit_df, organellar_placement_df)) / bot_cd +
     patchwork::plot_annotation(
       title = "Step 06: Cytonuclear Discordance, Paralog Filtering & Cytotype Audit",
       subtitle = sprintf("Audit across n = %d genomic samples | HDplot / ParaLoss-1272, cpDNA/ITS/waxy, PhyTop & nQuire/CCDB", if (is.data.frame(full_audit_df)) nrow(full_audit_df) else 0L),

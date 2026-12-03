@@ -280,8 +280,11 @@ def init_db_schema(conn: sqlite3.Connection) -> None:
                 or "basal_cordate_index" not in el_cols
                 or "blade_cie_l_q85_sheet_delta" not in el_cols
                 or "is_abaxial_pressed_leaf" not in el_cols
+                or "ect_qc_pass" not in el_cols
+                or "vest_gabor_aniso" not in el_cols
                 or _tier_a_step02_needs_rebuild(conn)
                 or "scale_source" not in leh_cols
+                or "ECT_PC8" not in leh_cols
                 or "bbox_x1" not in leh_cols
                 or "lamina_trace_length_mm" not in leh_cols
                 or "basal_cordate_index" not in leh_cols
@@ -289,6 +292,8 @@ def init_db_schema(conn: sqlite3.Connection) -> None:
                 or "is_abaxial_pressed_leaf" not in leh_cols
                 or "cauline_leaf_count" not in om_cols
                 or "ECT_PC1" not in om_cols
+                or "ECT_PC8" not in om_cols
+                or "hgb_predicted_taxon" not in om_cols
                 or "blade_width_mm" not in om_cols
                 or "scale_source" not in om_cols
                 or "is_promoted_bronze" not in om_cols

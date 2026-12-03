@@ -41,7 +41,7 @@ _QC_INPUT_COLS: Tuple[str, ...] = (
 )
 _QC_RESULT_COLS: Tuple[str, ...] = (
     "solidity", "circularity", "enclosed_void_frac", "hole_area_frac", "is_crop_clipped", "detector_class_id",
-    "bilateral_lobe_symmetry", "efa_qc_pass", "qc_flag_reason", "basal_cordate_index",
+    "bilateral_lobe_symmetry", "efa_qc_pass", "ect_qc_pass", "qc_flag_reason", "basal_cordate_index",
     "margin_serration_index", "margin_tooth_acuteness", "terminal_lobe_area_frac",
 )
 
@@ -153,7 +153,8 @@ def _eval_row_with_sheet(row: Dict[str, Any], data_dir: Path, seg_partial: bool,
         "solidity": sol_val, "circularity": circ_val, "enclosed_void_frac": round(float(evf_val), 4),
         "hole_area_frac": round(float(haf_val), 4), "is_crop_clipped": 1 if clipped_val else 0,
         "detector_class_id": dcid_val, "bilateral_lobe_symmetry": 1 if qc_res["bilateral_lobe_symmetry"] else 0,
-        "efa_qc_pass": 1 if qc_res["efa_qc_pass"] else 0, "qc_flag_reason": str(qc_res["qc_flag_reason"]),
+        "efa_qc_pass": 1 if qc_res["efa_qc_pass"] else 0, "ect_qc_pass": 1 if qc_res.get("ect_qc_pass", qc_res["efa_qc_pass"]) else 0,
+        "qc_flag_reason": str(qc_res["qc_flag_reason"]),
         "min_rms": float(qc_res["min_margin_rms_norm"]), "eval_used_frac": used_frac_v is not None,
         "basal_cordate_index": packera_traits.get("basal_cordate_index", float("nan")),
         "margin_serration_index": packera_traits.get("margin_serration_index", float("nan")),
@@ -266,7 +267,7 @@ def run_leaf_qc_evaluation(el_df: pd.DataFrame, eff_data_dir: Path, seg_partial:
                 toks = [t for t in str(el_df.at[idx_a, "qc_flag_reason"]).split(";") if t and t != "PASS"]
                 if flag_tok not in toks:
                     toks.insert(0, flag_tok)
-                el_df.at[idx_a, "efa_qc_pass"], el_df.at[idx_a, "qc_flag_reason"] = 0, ";".join(toks)
+                el_df.at[idx_a, "efa_qc_pass"], el_df.at[idx_a, "ect_qc_pass"], el_df.at[idx_a, "qc_flag_reason"] = 0, 0, ";".join(toks)
     flag_nested_sublobe_duplicates_in_df(el_df)
 
 

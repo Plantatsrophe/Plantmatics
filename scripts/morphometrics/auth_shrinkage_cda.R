@@ -12,7 +12,8 @@ compute_weighted_shrinkage_cda_loocv <- function(
   deme_radius_km = 10.0,
   X_cand = NULL,
   allow_supervised_f = TRUE,
-  trim_fold_outliers = TRUE
+  trim_fold_outliers = TRUE,
+  prior_alpha = 0.50
 ) {
   # Purely morphological gathering/deme-grouped cross-validation:
   #   - Zero geographic coordinate priors (preserves Padial et al. 2010 modality independence)
@@ -156,11 +157,13 @@ compute_weighted_shrinkage_cda_loocv <- function(
       S_reg_f <- compute_ledoit_wolf_cov(S_w_f, X_centered = X_c_f, n_obs = nrow(X_tr_f), weights = w_tr_eff)
       if (is.list(S_reg_f) && !is.null(S_reg_f$S_reg)) S_reg_f <- S_reg_f$S_reg
       S_inv_f <- tryCatch(solve(S_reg_f), error = function(e) diag(1.0 / pmax(diag(S_reg_f), 1e-6), nrow = p_f, ncol = p_f))
+      nk_f <- pmax(1.0, as.numeric(tabulate(as.integer(y_tr), nbins = K)))
+      priors_f <- if (is.finite(prior_alpha) && prior_alpha > 0.0) { pr <- nk_f^as.numeric(prior_alpha); pr / sum(pr) } else priors
       pr_f <- character(length(test_idx))
       for (ti in seq_along(test_idx)) {
         diff_i <- sweep(mu_k_f, 2L, X_te_f[ti, ], "-")
         d2_i <- rowSums((diff_i %*% S_inv_f) * diff_i)
-        pr_f[ti] <- g_levels[which.max(-0.5 * d2_i + log(priors))]
+        pr_f[ti] <- g_levels[which.max(-0.5 * d2_i + log(priors_f))]
       }
       idx_out <- c(idx_out, test_idx); prd_out <- c(prd_out, pr_f)
     }

@@ -33,6 +33,16 @@ evaluate_step03_lm3_efa_qc <- function(df, allow_multi_component_ect = FALSE) {
     length(toks) > 0L && all(toks %in% ect_only_codes)
   }, logical(1))
 
+  if ("ect_qc_pass" %in% names(df) && isTRUE(allow_multi_component_ect)) {
+    raw_ectp <- tolower(trimws(as.character(df$ect_qc_pass)))
+    ect_exp_pass <- !is.na(raw_ectp) & raw_ectp %in% c("1", "1.0", "true", "t", "yes")
+    ect_exp_fail <- !is.na(raw_ectp) & raw_ectp %in% c("0", "0.0", "false", "f", "no")
+    keep[ect_exp_fail] <- FALSE
+    # Explicitly approved ECT leaves bypass EFA-only multi-component / <=0.08 void gates
+    if (any(ect_exp_pass)) {
+      is_ect_only_flag[ect_exp_pass] <- TRUE
+    }
+  }
   if ("efa_qc_pass" %in% names(df)) {
     raw_eqc <- tolower(trimws(as.character(df$efa_qc_pass)))
     eqc_fail <- !is.na(raw_eqc) & raw_eqc %in% c("0", "0.0", "false", "f", "no")
@@ -88,11 +98,11 @@ evaluate_step03_lm3_efa_qc <- function(df, allow_multi_component_ect = FALSE) {
     keep[!is_verified_diss & gp_fail] <- FALSE
   }
   if ("bilateral_dice" %in% names(df)) {
-    min_bd <- ifelse(is_verified_diss, 0.58, 0.70)
+    min_bd <- ifelse(is_verified_diss, 0.40, 0.70)
     keep[!is.na(bd) & is.finite(bd) & (bd < min_bd)] <- FALSE
   }
   if ("si_a" %in% names(df)) {
-    max_sia <- ifelse(!is.na(sol) & is.finite(sol) & (sol < 0.72), 0.28, 0.32)
+    max_sia <- ifelse(is_verified_diss, 0.55, ifelse(!is.na(sol) & is.finite(sol) & (sol < 0.72), 0.36, 0.32))
     keep[!is.na(sia_abs) & is.finite(sia_abs) & (sia_abs >= max_sia)] <- FALSE
   }
   if (!isTRUE(allow_multi_component_ect)) {
@@ -212,7 +222,23 @@ evaluate_step03_lm3_efa_qc <- function(df, allow_multi_component_ect = FALSE) {
       sel_opt("el", el_fields, "blade_cie_l_q85_sheet_delta"),
       sel_opt("el", el_fields, "basal_zone_cie_l_delta"),
       sel_opt("el", el_fields, "is_abaxial_pressed_leaf", "0"),
-      sel_opt("el", el_fields, "abaxial_cie_l_sheet_delta")
+      sel_opt("el", el_fields, "abaxial_cie_l_sheet_delta"),
+      sel_opt("el", el_fields, "ect_qc_pass", "1"),
+      sel_opt("el", el_fields, "work_scale"),
+      sel_opt("el", el_fields, "auriculate_clasping_score"),
+      sel_opt("el", el_fields, "sinus_indentation_ratio"),
+      sel_opt("el", el_fields, "lateral_lobe_count"),
+      sel_opt("el", el_fields, "tooth_freq_per_cm"),
+      sel_opt("el", el_fields, "vest_gabor_aniso"),
+      sel_opt("el", el_fields, "vest_gabor_fine"),
+      sel_opt("el", el_fields, "vest_glcm_dissim"),
+      sel_opt("el", el_fields, "vest_glcm_contrast"),
+      sel_opt("el", el_fields, "vest_glcm_homog"),
+      sel_opt("el", el_fields, "vest_lbp3_entropy"),
+      sel_opt("el", el_fields, "vest_lap_hf_energy"),
+      sel_opt("el", el_fields, "vest_chroma_med"),
+      sel_opt("el", el_fields, "vest_white_wool_frac"),
+      sel_opt("el", el_fields, "vest_wool_whiteness_idx")
     ),
     collapse = ", "
   )
@@ -220,7 +246,13 @@ evaluate_step03_lm3_efa_qc <- function(df, allow_multi_component_ect = FALSE) {
   sel_pi_extra <- paste(
     c(
       sel_opt("pi", pi_fields, "rosette_centroid_x"),
-      sel_opt("pi", pi_fields, "rosette_centroid_y")
+      sel_opt("pi", pi_fields, "rosette_centroid_y"),
+      sel_opt("pi", pi_fields, "root_spread_ar"),
+      sel_opt("pi", pi_fields, "stolon_bridge_score"),
+      sel_opt("pi", pi_fields, "root_crown_width_mm"),
+      sel_opt("pi", pi_fields, "root_branching_density"),
+      sel_opt("pi", pi_fields, "axil_wool_gabor_aniso"),
+      sel_opt("pi", pi_fields, "axil_wool_glcm_contrast")
     ),
     collapse = ", "
   )
@@ -230,7 +262,10 @@ evaluate_step03_lm3_efa_qc <- function(df, allow_multi_component_ect = FALSE) {
       c(
         "AR_inv", "capitula_count", "involucre_height_px", "involucre_width_px",
         "involucre_height_mm", "involucre_width_mm",
-        "corymb_head_count_est", "radiate_head_fraction"
+        "corymb_head_count_est", "radiate_head_fraction",
+        "ray_corona_protrusion", "ray_fourier_power", "phyllary_tip_melanism_l",
+        "phyllary_tip_melanism_a", "phyllary_glcm_contrast", "corymb_span_mm",
+        "corymb_flatness_ratio", "corymb_peduncle_spacing_mm"
       ),
       sel_vrp,
       character(1L)

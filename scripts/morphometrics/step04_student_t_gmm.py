@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""
+Multivariate Student-t Mixture Model via exact ECM (Peel & McLachlan 2000).
+Used by Step 04 (`step04_hgb_student_t_bridge.py student_t`) for heavy-tail-robust
+unsupervised GMM consensus on allometry/phenophase-residualized MFA space.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+from typing import Any, Dict, Tuple
+
+import numpy as np
+import pandas as pd
+from scipy.optimize import brentq
+from scipy.special import digamma, gammaln, logsumexp
+from sklearn.cluster import KMeans
+
+
+def _mvt_logpdf(X: np.ndarray, mu: np.ndarray, cov: np.ndarray, nu: float) -> Tuple[np.ndarray, np.ndarray]:
+    """Compute multivariate Student-t log-density and squared Mahalanobis distance."""
+    p = X.shape[1]
+    cov_s = 0.5 * (cov + cov.T) + 1e-5 * np.eye(p)
+    sign, ld = np.linalg.slogdet(cov_s)
+    if sign <= 0 or not math.isfinite(ld):
+        cov_s = np.diag(np.maximum(np.diag(cov_s), 1e-3))
+        _, ld = np.linalg.slogdet(cov_s)
+    inv_c = np.linalg.pinv(cov_s)
+    dx = X - mu
+    d2 = np.maximum(0.0, np.sum((dx @ inv_c) * dx, axis=1))
+    c0 = gammaln(0.5 * (nu + p)) - gammaln(0.5 * nu) - 0.5 * p * math.log(nu * math.pi) - 0.5 * ld
+    return c0 - 0.5 * (nu + p) * np.log1p(d2 / nu), d2
+
+
+def _solve_nu_ecm(rhs_val: float) -> float:
+    """Solve -digamma(nu/2) + log(nu/2) + 1 + rhs_val = 0 for nu in [3, 60]."""
+    def f(nu: float) -> float:
+        return -float(digamma(0.5 * nu)) + math.log(0.5 * nu) + 1.0 + rhs_val
+    fa, fb = f(3.0), f(60.0)
+    if fa * fb <= 0.0:
+        try:
+            return float(brentq(f, 3.0, 60.0, xtol=1e-3, maxiter=40))
+        except Exception:
+            pass
+    return 3.0 if abs(fa) < abs(fb) else 60.0
+
+
+def _fit_student_t_ecm_k(X: np.ndarray, k: int, diag_only: bool, seed: int, max_iter: int = 80) -> Dict[str, Any]:
+    """Fit a K-component Multivariate Student-t mixture via exact ECM."""
+    n, p = X.shape
+    cov0 = np.cov(X.T) if p > 1 else np.array([[float(np.var(X))]])
+    cov0 = np.atleast_2d(cov0) + 1e-4 * np.eye(p)
+    if diag_only:
+        cov0 = np.diag(np.maximum(np.diag(cov0), 1e-4))
+    if k == 1:
+        mus = np.mean(X, axis=0, keepdims=True)
+        covs = [cov0.copy()]
+        pis = np.array([1.0], dtype=np.float64)
+        nus = np.array([12.0], dtype=np.float64)
+    else:
+        km = KMeans(n_clusters=k, n_init=8, random_state=int(seed + k)).fit(X)
+        mus = km.cluster_centers_.astype(np.float64)
+        pis = np.maximum(np.bincount(km.labels_, minlength=k).astype(np.float64) / float(n), 1e-3)
+        pis /= np.sum(pis)
+        covs = []
+        for j in range(k):
+            Xj = X[km.labels_ == j]
+            if Xj.shape[0] > p + 2:
+                cj = np.atleast_2d(np.cov(Xj.T)) + 1e-4 * np.eye(p)
+                covs.append(np.diag(np.maximum(np.diag(cj), 1e-4)) if diag_only else cj)
+            else:
+                covs.append(cov0.copy())
+        nus = np.full(k, 12.0, dtype=np.float64)
+
+    prev_ll = -1e18
+    tau = np.full((n, k), 1.0 / k, dtype=np.float64)
+    for _ in range(max_iter):
+        log_comp = np.zeros((n, k), dtype=np.float64)
+        d2_mat = np.zeros((n, k), dtype=np.float64)
+        for j in range(k):
+            lp, d2 = _mvt_logpdf(X, mus[j], covs[j], float(nus[j]))
+            log_comp[:, j] = math.log(max(float(pis[j]), 1e-12)) + lp
+            d2_mat[:, j] = d2
+        lse = logsumexp(log_comp, axis=1)
+        ll = float(np.sum(lse))
+        tau = np.exp(log_comp - lse[:, None])
+        if abs(ll - prev_ll) < 1e-4 * (1.0 + abs(prev_ll)):
+            prev_ll = ll
+            break
+        prev_ll = ll
+        nk = np.maximum(np.sum(tau, axis=0), 1e-6)
+        pis = nk / float(n)
+        for j in range(k):
+            nu_j = float(nus[j])
+            u_j = (nu_j + p) / (nu_j + d2_mat[:, j])
+            w_j = tau[:, j] * u_j
+            sw_j = max(float(np.sum(w_j)), 1e-8)
+            mus[j] = np.sum(w_j[:, None] * X, axis=0) / sw_j
+            dx = X - mus[j]
+            Sc = ((dx * w_j[:, None]).T @ dx) / nk[j] + 1e-4 * np.eye(p)
+            covs[j] = np.diag(np.maximum(np.diag(Sc), 1e-4)) if diag_only else 0.5 * (Sc + Sc.T)
+            rhs = (
+                float(np.sum(tau[:, j] * (np.log(np.maximum(u_j, 1e-12)) - u_j))) / nk[j]
+                + float(digamma(0.5 * (nu_j + p)))
+                - math.log(0.5 * (nu_j + p))
+            )
+            nus[j] = _solve_nu_ecm(rhs)
+
+    cov_params = k * p if diag_only else k * (p * (p + 1) // 2)
+    n_params = (k - 1) + k * p + cov_params + k
+    bic = 2.0 * prev_ll - float(n_params) * math.log(max(n, 2))
+    return {"k": int(k), "bic": float(bic), "loglik": float(prev_ll), "nus": [round(float(v), 2) for v in nus]}
+
+
+def run_student_t_ecm_file(input_csv: str, output_json: str, max_k: int = 6, seed: int = 42) -> Dict[str, Any]:
+    """Fit K=1..max_k Multivariate Student-t ECM models and serialize consensus summary."""
+    X = pd.read_csv(input_csv).apply(pd.to_numeric, errors="coerce").to_numpy(dtype=np.float64)
+    X = X[np.all(np.isfinite(X), axis=1)]
+    n, p = X.shape
+    eff_max_k = min(int(max_k), 6, max(1, n // max(12, p + 2)))
+    if n < max(24, p + 5) or p < 1 or eff_max_k < 2:
+        out = {"student_t_gmm_k": 1, "student_t_2dbic": 0.0, "nu1": 60.0, "bic_by_k": {"1": 0.0}, "nu_best": [60.0]}
+        Path(output_json).write_text(json.dumps(out, indent=2), encoding="utf-8")
+        return out
+    mu_x = np.mean(X, axis=0)
+    sd_x = np.where(np.std(X, axis=0) > 1e-6, np.std(X, axis=0), 1.0)
+    Xs = (X - mu_x) / sd_x
+    diag_only = (float(n) / float(max(p, 1))) < 15.0
+    fits = [_fit_student_t_ecm_k(Xs, k, diag_only=diag_only, seed=int(seed)) for k in range(1, eff_max_k + 1)]
+    bic_1 = fits[0]["bic"]
+    nu1 = float(fits[0]["nus"][0]) if fits[0]["nus"] else 60.0
+    best_fit = max(fits, key=lambda d: d["bic"])
+    two_dbic = float(best_fit["bic"] - bic_1)
+    best_k = int(best_fit["k"]) if two_dbic >= 10.0 else 1
+    out = {
+        "student_t_gmm_k": int(best_k),
+        "student_t_2dbic": round(two_dbic, 3),
+        "nu1": round(nu1, 2),
+        "bic_by_k": {str(f["k"]): round(f["bic"], 3) for f in fits},
+        "nu_best": best_fit["nus"],
+    }
+    Path(output_json).write_text(json.dumps(out, indent=2), encoding="utf-8")
+    return out
+
+
+__all__ = ("run_student_t_ecm_file",)

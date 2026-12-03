@@ -39,7 +39,7 @@ _ORIG_GLOBALS: Dict[str, Any] = {}
 _SYNC_COLS: Tuple[str, ...] = (
     "plant_individual_id", "solidity", "circularity", "detector_class_id",
     "is_crop_clipped", "hole_area_frac", "enclosed_void_frac", "bilateral_lobe_symmetry",
-    "efa_qc_pass", "qc_flag_reason", "leaf_zone", "leaf_zone_confidence",
+    "efa_qc_pass", "ect_qc_pass", "qc_flag_reason", "leaf_zone", "leaf_zone_confidence",
     "dist_from_crown_norm", "pixels_per_mm", "is_calibrated_mm", "scale_source",
     "petiole_length_px", "petiole_to_blade_ratio",
     "area_mm2", "blade_length_mm", "blade_width_mm", "petiole_length_mm",
@@ -51,7 +51,7 @@ _SYNC_COLS: Tuple[str, ...] = (
 )
 _STR_SYNC_COLS = frozenset({"qc_flag_reason", "leaf_zone", "scale_source"})
 _BOOL_SYNC_COLS = frozenset({
-    "is_crop_clipped", "bilateral_lobe_symmetry", "efa_qc_pass",
+    "is_crop_clipped", "bilateral_lobe_symmetry", "efa_qc_pass", "ect_qc_pass",
     "is_calibrated_mm", "is_abaxial_pressed_leaf",
 })
 _INT_SYNC_COLS = frozenset({"detector_class_id", "plant_individual_id"})
@@ -78,7 +78,7 @@ _UPDATE_EXTRACTED_LEAVES_SQL = """
     SET solidity = COALESCE(?, solidity), circularity = COALESCE(?, circularity),
         detector_class_id = ?, is_crop_clipped = ?,
         hole_area_frac = ?, enclosed_void_frac = ?,
-        bilateral_lobe_symmetry = ?, efa_qc_pass = ?,
+        bilateral_lobe_symmetry = ?, efa_qc_pass = ?, ect_qc_pass = ?,
         qc_flag_reason = ?, leaf_zone = ?,
         leaf_zone_confidence = COALESCE(?, leaf_zone_confidence),
         dist_from_crown_norm = COALESCE(?, dist_from_crown_norm),
@@ -174,7 +174,7 @@ def rescore_anatomical_leaf_zones(el_df: pd.DataFrame) -> List[Tuple[float, floa
                         toks_m = [t for t in str(el_df.at[idx_l, "qc_flag_reason"]).split(";") if t and t != "PASS"]
                         if "MICRO_BRACT_OR_FRAGMENT" not in toks_m:
                             toks_m.append("MICRO_BRACT_OR_FRAGMENT")
-                        el_df.at[idx_l, "efa_qc_pass"], el_df.at[idx_l, "qc_flag_reason"] = 0, ";".join(toks_m)
+                        el_df.at[idx_l, "efa_qc_pass"], el_df.at[idx_l, "ect_qc_pass"], el_df.at[idx_l, "qc_flag_reason"] = 0, 0, ";".join(toks_m)
                     el_df.at[idx_l, "leaf_zone"] = lz_new
                     el_df.at[idx_l, "leaf_zone_confidence"] = round(zc_new, 4)
                     el_df.at[idx_l, "dist_from_crown_norm"] = z_res[lid_i]["dist_from_crown_norm"]
@@ -211,7 +211,7 @@ def rescore_anatomical_leaf_zones(el_df: pd.DataFrame) -> List[Tuple[float, floa
                     toks = [t for t in str(el_df.at[idx_b, "qc_flag_reason"]).split(";") if t and t != "PASS"]
                     if "LONGITUDINAL_MARGIN_CREASE" not in toks:
                         toks.append("LONGITUDINAL_MARGIN_CREASE")
-                    el_df.at[idx_b, "efa_qc_pass"], el_df.at[idx_b, "qc_flag_reason"] = 0, ";".join(toks)
+                    el_df.at[idx_b, "efa_qc_pass"], el_df.at[idx_b, "ect_qc_pass"], el_df.at[idx_b, "qc_flag_reason"] = 0, 0, ";".join(toks)
     return crown_backfills
 
 
@@ -233,7 +233,7 @@ def persist_rescored_leaves_to_sqlite(
             _opt_float(r_u["solidity"]), _opt_float(r_u["circularity"]),
             int(r_u["detector_class_id"]), int(r_u["is_crop_clipped"]),
             float(r_u["hole_area_frac"]), float(r_u["enclosed_void_frac"]),
-            int(r_u["bilateral_lobe_symmetry"]), int(r_u["efa_qc_pass"]),
+            int(r_u["bilateral_lobe_symmetry"]), int(r_u["efa_qc_pass"]), int(r_u.get("ect_qc_pass", r_u["efa_qc_pass"])),
             str(r_u["qc_flag_reason"]), str(r_u["leaf_zone"] or "basal"),
             _opt_float(r_u.get("leaf_zone_confidence")), _opt_float(r_u.get("dist_from_crown_norm")),
             _opt_float(r_u.get("pixels_per_mm")), is_cal_i, ss_val, ss_val,
