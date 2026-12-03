@@ -211,6 +211,9 @@ PACKERA_DB_ENV_CACHE_COLS <- c(
   "topo_hli_30m",
   "topo_twi_30m",
   "elevation_m",
+  "topo_tri_500m",
+  "topo_elev_range_500m",
+  "climate_source",
   "fine_soil_ph",
   "fine_soil_sand",
   "fine_soil_clay",
@@ -301,7 +304,10 @@ PACKERA_DB_SRF_COLS <- c(
   "triage_category",
   "conflict_discordance_notes",
   "env_mahal_d2",
-  "env_mcd_outlier_flag"
+  "env_mcd_outlier_flag",
+  "habitat_text_class",
+  "niche_bc_5d",
+  "niche_sorensen_hv"
 )
 
 .normalize_semicolon_col_r <- function(v) {

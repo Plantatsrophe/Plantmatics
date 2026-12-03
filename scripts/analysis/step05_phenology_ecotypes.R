@@ -97,18 +97,39 @@ resolve_analysis_group <- function(df, intraspecific_mode = FALSE, primary_env_v
     "type_edaphic_z_score", "type_morph_mahal_d2", "self_morph_mahal_d2", "min_congener_mahal_d2",
     "open_set_novelty_p", "n_observed_modalities", "total_capitula", "n_anthesis", "n_fruiting", "n_bud",
     "n_senescent", "reproductive_stage_confidence", "dominant_pappus_ratio", "radiate_head_fraction",
-    "pixels_per_mm", "duplicate_count", "is_rock_outcrop", "is_azonal_lithology",
-    "azonal_lithology_presence_buffer", "ssurgo_rock_outcrop_pct", "ssurgo_aws_0_50cm",
-    "min_bedrock_depth_buffer_cm", "ph_q10_buffer", "ph_q90_buffer", "max_cfvo_buffer_pct",
+    "pixels_per_mm", "duplicate_count",
     "soil_ca_mg_molar_ratio", "soil_ultramafic_ni_cr_index", "soil_carbonate_c_pct",
     "ultramafic_calcareous_gradient", "polaris_ph_30m", "polaris_sand_30m", "polaris_clay_30m",
     "polaris_om_30m", "polaris_bd_30m", "polaris_ksat_30m",
-    "is_nwi_wetland", "nwi_wetland_system", "nwi_wetland_dist_m", "nwpl_indicator_code", "nwpl_wetland_score"
+    "nwpl_indicator_code", "nwpl_wetland_score"
   )
 
   df_rag <- df
-  if (exists("mask_micro_scale_predictors_by_uncertainty", mode = "function")) df_rag <- mask_micro_scale_predictors_by_uncertainty(df_rag, max_uncertainty_m = 250.0)
+  if (exists("mask_micro_scale_predictors_by_uncertainty", mode = "function")) df_rag <- mask_micro_scale_predictors_by_uncertainty(df_rag, max_uncertainty_m = 1000.0)
   if (exists("sanitize_disabled_polaris_columns", mode = "function")) df_rag <- sanitize_disabled_polaris_columns(df_rag)
+
+  # Primary modern mixed-data ecotype discovery: FactoMineR::FAMD + ellipsoidal mclust GMM + Gower PERMANOVA + Spatial-Block OOF
+  if (exists("discover_famd_gmm_ecotypes", mode = "function") && n_rows >= 28L) {
+    famd_res <- tryCatch(discover_famd_gmm_ecotypes(df_rag, num_cols = primary_env_vars), error = function(e) NULL)
+    if (!is.null(famd_res) && isTRUE(famd_res$accepted) && famd_res$k_opt >= 2L) {
+      lbls <- as.character(famd_res$labels); lbls[is.na(lbls) | !nzchar(lbls)] <- base_taxon
+      df$analysis_group <- lbls; df$ecotype_regime <- lbls
+      attr(df, "is_post_selection_ecotype") <- TRUE
+      attr(df, "ecotype_engine") <- "FAMD_GMM"
+      attr(df, "famd_ecotype_metrics") <- famd_res$metrics
+      message(sprintf(
+        "[Mixed FAMD+GMM Ecotype Discovery] Resolved K=%d ecological regimes for '%s' (DeltaBIC=%.1f, DeltaICL=%.1f, Gower PERMANOVA R2=%.3f p=%.4f, Spatial-Block OOF BalAcc=%.3f).",
+        famd_res$k_opt, base_taxon, famd_res$metrics$delta_bic, famd_res$metrics$delta_icl,
+        famd_res$metrics$permanova_r2, famd_res$metrics$permanova_p,
+        ifelse(is.finite(famd_res$metrics$spatial_oof_bal_acc), famd_res$metrics$spatial_oof_bal_acc, NA_real_)
+      ))
+      return(df)
+    }
+    if (!is.null(famd_res) && isTRUE(allow_k1)) {
+      message(sprintf("[Mixed FAMD+GMM Ecotype Discovery] Retaining K=1 unimodal envelope for '%s' (%s).", base_taxon, famd_res$reason))
+      return(ret_k1(FALSE))
+    }
+  }
 
   fl <- .step05_anchor_flags(df_rag, min_edaph_n = 6L)
   cl_nt <- fl$cl_noise & !fl$is_t

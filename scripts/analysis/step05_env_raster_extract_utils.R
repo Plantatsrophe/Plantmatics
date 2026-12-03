@@ -16,7 +16,8 @@ if (!exists("WC_BIO_LOOKUP", inherits = TRUE)) {
   )
 }
 VALID_CLIM_BIO_PREDICTORS <- c("bio1_temp_mean", "bio2_mean_diurnal_range", "bio4_temp_seasonality", "bio5_max_temp_warmest_month", "bio6_min_temp_coldest_month", "bio10_mean_temp_warmest_qtr", "bio11_mean_temp_coldest_qtr", "bio12_precip_annual", "bio13_precip_wettest_month", "bio14_precip_driest_month", "bio15_precip_seasonality", "bio16_precip_wettest_qtr", "bio17_precip_driest_qtr")
-VALID_TOPO_PREDICTORS <- c("topo_slope_deg", "topo_tpi_30m", "topo_hli_30m", "topo_twi_30m")
+VALID_TOPO_PREDICTORS <- c("topo_slope_deg", "topo_tri_500m", "topo_elev_range_500m", "topo_tpi_30m", "topo_hli_30m", "topo_twi_30m")
+VALID_CATEGORICAL_ECO_PREDICTORS <- c("sgmc_lithology_class", "outcrop_class", "nwi_wetland_system")
 NON_ENM_RAW_GEOCHEM_HYDRO_COLS <- c("soil_ca_mg_molar_ratio", "soil_ultramafic_ni_cr_index", "soil_carbonate_c_pct", "ultramafic_calcareous_gradient", "is_nwi_wetland", "nwi_wetland_system", "nwi_wetland_dist_m", "nwpl_indicator_code", "nwpl_wetland_score")
 
 extract_rast_buffered_mean <- function(rast_obj, pts_vect, radii_m) {
@@ -84,9 +85,22 @@ assign_wc_bio_from_extracted <- function(df, wc_vals) {
   .ensure_wc_bio_19_cols(df)
 }
 
+discover_categorical_eco_predictors <- function(df, min_finite = 6L, min_coverage_frac = 0.50) {
+  if (is.null(df) || !is.data.frame(df) || nrow(df) == 0L) return(character(0))
+  n_r <- nrow(df); min_obs <- max(as.integer(min_finite), as.integer(ceiling(min_coverage_frac * n_r)))
+  keep <- character(0)
+  for (cl in intersect(VALID_CATEGORICAL_ECO_PREDICTORS, names(df))) {
+    v <- trimws(as.character(df[[cl]])); v[is.na(v) | !nzchar(v) | tolower(v) %in% c("na", "unknown", "unknown_lithology")] <- NA_character_
+    if (identical(cl, "nwi_wetland_system")) v[is.na(v)] <- "Upland"
+    ok <- !is.na(v); if (sum(ok) < min_obs) next
+    tb <- table(v[ok]); if (sum(tb >= 3L) >= 2L) keep <- c(keep, cl)
+  }
+  keep
+}
+
 discover_candidate_eco_predictors <- function(df, include_pheno = FALSE, min_finite = 3L, min_coverage_frac = 0.50) {
   if (is.null(df) || !is.data.frame(df) || nrow(df) == 0L) return(character(0))
-  df_g <- if (exists("mask_micro_scale_predictors_by_uncertainty", mode = "function")) mask_micro_scale_predictors_by_uncertainty(df, max_uncertainty_m = 250.0) else df
+  df_g <- if (exists("mask_micro_scale_predictors_by_uncertainty", mode = "function")) mask_micro_scale_predictors_by_uncertainty(df, max_uncertainty_m = 1000.0) else df
   nms <- names(df_g); n_r <- nrow(df_g)
   min_obs <- if (n_r >= 8L) max(min(as.integer(min_finite), max(2L, n_r)), as.integer(ceiling(min_coverage_frac * n_r))) else min(as.integer(min_finite), max(2L, n_r))
   ok_c <- function(cl) {
@@ -125,14 +139,14 @@ discover_candidate_eco_predictors <- function(df, include_pheno = FALSE, min_fin
 
 if (!exists(".STEP05_CROPPED_ENV_DIRS", inherits = FALSE)) .STEP05_CROPPED_ENV_DIRS <- new.env(parent = emptyenv())
 
-crop_and_compress_na_rasters <- function(rast_obj = NULL, env_dir = NULL, na_bbox = c(-130.0, -50.0, 14.0, 66.0)) {
+crop_and_compress_na_rasters <- function(rast_obj = NULL, env_dir = NULL, na_bbox = c(-168.0, -50.0, 14.0, 72.0)) {
   if (!requireNamespace("terra", quietly = TRUE)) return(rast_obj)
   na_ext <- terra::ext(na_bbox[1L], na_bbox[2L], na_bbox[3L], na_bbox[4L])
   .crop_one <- function(tp) {
     if (is.null(tp) || !nzchar(tp) || !file.exists(tp) || grepl("\\.crop_tmp\\.tif$", tp, ignore.case = TRUE)) return(tp)
     rd <- tryCatch(terra::rast(tp), error = function(e) NULL)
     ex <- if (!is.null(rd)) tryCatch(terra::ext(rd), error = function(e) NULL) else NULL
-    if (is.null(ex) || !(terra::xmin(ex) < -150.0 || terra::xmax(ex) > 0.0 || terra::ymin(ex) < 0.0 || terra::ymax(ex) > 75.0)) return(tp)
+    if (is.null(ex) || !(terra::xmin(ex) < -170.0 || terra::xmax(ex) > 0.0 || terra::ymin(ex) < 0.0 || terra::ymax(ex) > 75.0)) return(tp)
     tmp <- paste0(tp, ".crop_tmp.tif")
     ok <- tryCatch({
       rc <- terra::crop(rd, na_ext)
@@ -168,7 +182,7 @@ crop_and_compress_na_rasters <- function(rast_obj = NULL, env_dir = NULL, na_bbo
     srcs <- tryCatch(terra::sources(rast_obj), error = function(e) character(0)); srcs <- srcs[nzchar(srcs) & file.exists(srcs)]
     if (length(srcs) > 0L && all(file.exists(srcs))) rast_obj <- tryCatch(terra::rast(srcs), error = function(e) terra::crop(rast_obj, na_ext))
     ex_c <- tryCatch(terra::ext(rast_obj), error = function(e) NULL)
-    if (!is.null(ex_c) && (terra::xmin(ex_c) < -135.0 || terra::xmax(ex_c) > -45.0 || terra::ymin(ex_c) < 10.0 || terra::ymax(ex_c) > 70.0)) rast_obj <- tryCatch(terra::crop(rast_obj, na_ext), error = function(e) rast_obj)
+    if (!is.null(ex_c) && (terra::xmin(ex_c) < -170.0 || terra::xmax(ex_c) > -45.0 || terra::ymin(ex_c) < 10.0 || terra::ymax(ex_c) > 75.0)) rast_obj <- tryCatch(terra::crop(rast_obj, na_ext), error = function(e) rast_obj)
     return(rast_obj)
   } else if (is.list(rast_obj)) return(lapply(rast_obj, function(el) if (inherits(el, "SpatRaster")) crop_and_compress_na_rasters(el, NULL, na_bbox) else el))
   rast_obj
@@ -276,14 +290,17 @@ extract_environmental_layers <- function(df, env_dir, demo = FALSE) {
   }
 
   sub_f <- discover_env_rasters(env_dir, recursive = TRUE, crop_global = TRUE)
-  wcf <- sub_f[grepl("bio[_.-]?[0-9]+", basename(sub_f), ignore.case = TRUE)]
+  chelsa_f <- sub_f[grepl("climate_chelsa_1km", sub_f, ignore.case = TRUE) & grepl("bio[_.-]?[0-9]+", basename(sub_f), ignore.case = TRUE)]
+  wcf <- if (length(chelsa_f) >= 19L) chelsa_f else sub_f[grepl("bio[_.-]?[0-9]+", basename(sub_f), ignore.case = TRUE) & !grepl("climate_chelsa_1km", sub_f, ignore.case = TRUE)]
   sgf <- sub_f[grepl("phh2o|cec|sand|clay|silt|cfvo|bdod", basename(sub_f), ignore.case = TRUE) & !grepl("solus_100m|polaris_30m", sub_f, ignore.case = TRUE)]
   if (length(wcf) > 0L && length(sgf) > 0L && requireNamespace("terra", quietly = TRUE)) {
     ex_c <- tryCatch({
       pts <- terra::vect(df[, c("longitude", "latitude")], geom = c("longitude", "latitude"), crs = "EPSG:4326")
       wcv <- extract_rast_buffered_mean(crop_and_compress_na_rasters(terra::rast(crop_and_compress_na_rasters(wcf, env_dir = env_dir)), env_dir = env_dir), pts, df$buffer_radius_m)
       sgv <- extract_rast_buffered_mean(crop_and_compress_na_rasters(terra::rast(crop_and_compress_na_rasters(sgf, env_dir = env_dir)), env_dir = env_dir), pts, df$buffer_radius_m)
-      .assign_sg(assign_wc_bio_from_extracted(df, wcv), sgv, FALSE)
+      out_c <- .assign_sg(assign_wc_bio_from_extracted(df, wcv), sgv, FALSE)
+      out_c$climate_source <- rep(if (length(chelsa_f) >= 19L) "CHELSA_v2.1_1km" else "WorldClim_v2.1_2.5m", nrow(out_c))
+      out_c
     }, error = function(e) { extract_err <<- e$message; NULL })
     if (!is.null(ex_c)) return(.fin_ext(ex_c))
   }

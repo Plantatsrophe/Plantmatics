@@ -41,7 +41,7 @@ hydrate_ecotypes_from_stage4 <- function(df, s4_mc_path) {
   lon_v <- if ("decimalLongitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLongitude)) else rep(NA_real_, nrow(df))
   has_ll <- is.finite(lat_v) & is.finite(lon_v)
   new_eco <- ifelse(as.character(df$catalogNumber) %in% names(s4_map), s4_map[as.character(df$catalogNumber)], "")
-  f_cols <- intersect(c("topo_slope_deg", "lithic_outcrop_index", "fine_soil_sand", "fine_soil_ph"), intersect(names(df), names(s4)))
+  f_cols <- intersect(c("topo_slope_deg", "lithic_outcrop_index", "fine_bedrock_depth_cm", "fine_soil_sand", "fine_soil_ph", "wetland_seepage_index", "bio12_precip_annual"), intersect(names(df), names(s4)))
   if (length(f_cols) >= 2L && any(has_ll & !nzchar(new_eco))) {
     M4 <- as.matrix(sapply(f_cols, function(cl) suppressWarnings(as.numeric(s4[[cl]]))))
     ok4 <- grepl("^Ecotype_", s4_eco) & is.finite(rowSums(M4))
@@ -91,7 +91,18 @@ assign_stage06_candidate_lineages <- function(df, min_n = 5L) {
   lin <- rep(NA_character_, n)
   if (has_any_disj && !has_any_eco) lin[is.finite(lat_v)] <- "Sensu_Stricto_Primary_Range_Core"
   if (any(m_eco <- grepl("^Ecotype_", eco_v))) lin[m_eco] <- .clean_regime_lbl(eco_v[m_eco], is_ss = nzchar(ss_tok) & (eco_v[m_eco] == ss_tok))
-  m_sec <- nzchar(sec_v) & (sec_v != "Continuous_Range"); lin[m_sec] <- sec_v[m_sec]
+  # Joint Biogeographic-Sector x Edaphic-Ecotype promotion with >=85% mutual overlap deduplication
+  u_secs <- unique(sec_v[nzchar(sec_v) & (sec_v != "Continuous_Range")])
+  for (sc in u_secs) {
+    m_sc <- (sec_v == sc); n_sc <- sum(m_sc); if (n_sc < min_n) next
+    existing_lbls <- unique(stats::na.omit(lin[m_sc]))
+    max_mut_ov <- 0.0
+    for (el in existing_lbls) {
+      n_el <- sum(!is.na(lin) & (lin == el)); n_int <- sum(m_sc & !is.na(lin) & (lin == el))
+      ov_el <- n_int / max(1L, max(n_sc, n_el)); if (ov_el > max_mut_ov) max_mut_ov <- ov_el
+    }
+    if (max_mut_ov < 0.85) lin[m_sc] <- sc
+  }
   m_cry <- (sub_v == "Putative_Cryptic_Species") & nzchar(gmm_v); lin[m_cry] <- paste0("Cryptic_Morphotype_K", gmm_v[m_cry])
   cs_v <- if ("concept_synonymy_status" %in% names(df)) .nz_s06d(df$concept_synonymy_status) else rep("", n)
   sp_v <- if ("species_standardized" %in% names(df)) tolower(.nz_s06d(df$species_standardized)) else rep("", n)
@@ -350,7 +361,7 @@ run_candidate_lineage_oof_cda <- function(df, lineage_vec, morph_cols, seed = 42
 augment_pairwise_niche_and_pheno <- function(df, lineage_vec, pair_df) {
   if (nrow(pair_df) == 0L) return(pair_df)
   clim_cols <- grep("^bio[0-9]+($|_)", names(df), value = TRUE)
-  edaph_cols <- intersect(c("lithic_outcrop_index", "fine_soil_sand", "fine_soil_ph", "ilr_texture_1", "ilr_texture_2", "topo_slope_deg", "wetland_seepage_index"), names(df))
+  edaph_cols <- intersect(c("lithic_outcrop_index", "fine_bedrock_depth_cm", "ssurgo_rock_outcrop_pct", "min_bedrock_depth_buffer_cm", "topo_tri_500m", "fine_soil_sand", "fine_soil_ph", "ilr_texture_1", "ilr_texture_2", "topo_slope_deg", "wetland_seepage_index"), names(df))
   M_clim <- if (length(clim_cols) >= 2L) as.matrix(sapply(clim_cols, function(cl) suppressWarnings(as.numeric(df[[cl]])))) else NULL
   M_edaph <- if (length(edaph_cols) >= 2L) as.matrix(sapply(edaph_cols, function(cl) suppressWarnings(as.numeric(df[[cl]])))) else NULL
   ed_ok <- if ("is_edaphic_eligible_coord" %in% names(df)) (!is.na(df$is_edaphic_eligible_coord) & as.logical(df$is_edaphic_eligible_coord)) else rep(TRUE, nrow(df))

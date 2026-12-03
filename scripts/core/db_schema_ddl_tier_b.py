@@ -298,6 +298,9 @@ def _build_tier_b_schema_ddl() -> str:
         conflict_discordance_notes TEXT,
         env_mahal_d2 REAL,
         env_mcd_outlier_flag INTEGER,
+        habitat_text_class TEXT,
+        niche_bc_5d REAL,
+        niche_sorensen_hv REAL,
         PRIMARY KEY (run_id, catalogNumber, plant_individual_id),
         FOREIGN KEY (run_id) REFERENCES pipeline_runs(run_id) ON DELETE CASCADE
     );

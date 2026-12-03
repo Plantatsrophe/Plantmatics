@@ -303,8 +303,8 @@ class TestStep05EdaphicNiche(unittest.TestCase):
 
               crop_and_compress_na_rasters(env_dir = env_dir)
               ex_after <- terra::ext(terra::rast(glob_tif))
-              stopifnot(terra::xmin(ex_after) >= -130.1 && terra::xmax(ex_after) <= -49.9)
-              stopifnot(terra::ymin(ex_after) >= 13.9 && terra::ymax(ex_after) <= 66.1)
+              stopifnot(terra::xmin(ex_after) >= -168.1 && terra::xmax(ex_after) <= -49.9)
+              stopifnot(terra::ymin(ex_after) >= 13.9 && terra::ymax(ex_after) <= 72.1)
               stopifnot(length(list.files(env_dir, pattern = "\\\\.crop_tmp\\\\.tif$")) == 0L)
 
               set.seed(123); n <- 30; sp <- rep(c("Packera dubia", "Packera anonyma"), each = 15)

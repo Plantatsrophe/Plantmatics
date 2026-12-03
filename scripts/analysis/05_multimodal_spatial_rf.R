@@ -229,9 +229,13 @@ left_join_by_voucher_individual <- function(base_df, mod_df, keep_cols) {
   out
 }
 
+.source_step05_mod("scripts/analysis/step05_habitat_text_utils.R", "step05_habitat_text_utils.R", c("parse_herbarium_habitat_text", "summarize_habitat_text_corroboration"), optional = TRUE)
+.source_step05_mod("scripts/analysis/step05_hypervolume_niche_utils.R", "step05_hypervolume_niche_utils.R", c("sample_barve_accessible_background_m", "run_nd_hypervolume_niche_tests"), optional = TRUE)
+.source_step05_mod("scripts/analysis/step05_famd_ecotype_utils.R", "step05_famd_ecotype_utils.R", c("discover_famd_gmm_ecotypes"), optional = TRUE)
 .source_step05_mod("scripts/analysis/step05_env_raster_extract_utils.R", "step05_env_raster_extract_utils.R", c("discover_candidate_eco_predictors", "extract_environmental_layers"))
 .source_step05_mod("scripts/analysis/step05_spatial_rf_cv_utils.R", "step05_spatial_rf_cv_utils.R", c("compute_spatial_rf_mems", "estimate_spatial_autocorrelation_block_size"))
 .source_step05_mod("scripts/analysis/step05_consensus_niche_utils.R", "step05_consensus_niche_utils.R", c("execute_crossmodal_consensus", "run_warren_niche_identity_tests"))
+.source_step05_mod("scripts/analysis/step05_ecotype_sdm_utils.R", "step05_ecotype_sdm_utils.R", c("fit_per_ecotype_maxent_sdms"), optional = TRUE)
 .source_step05_mod("scripts/analysis/step05_sdm_engine_utils.R", "step05_sdm_engine_utils.R", c(".build_regional_sdm_raster_stack"), optional = TRUE)
 .source_step05_mod("scripts/analysis/step05_sdm_maxent.R", "step05_sdm_maxent.R", c("fit_and_project_maxent_sdm_maps", "export_spatial_rf_figures"))
 .S05_ORIG_FIG_A <- if (exists("export_spatial_rf_figures", mode = "function")) export_spatial_rf_figures else NULL
@@ -278,8 +282,14 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   }
 
   pm_df <- NULL
-  if (!is.null(opts$morphometrics) && nzchar(trimws(opts$morphometrics)) && opts$morphometrics != "data/tables/morphometric_flags.csv" && file.exists(opts$morphometrics)) {
-    pm_df <- tryCatch(readr::read_csv(opts$morphometrics, show_col_types = FALSE), error = function(e) NULL)
+  pm_cands <- unique(c(
+    if (!is.null(opts$morphometrics) && nzchar(trimws(opts$morphometrics))) opts$morphometrics else character(0),
+    file.path(dirname(opts$output_flags), "morphometric_flags.csv"),
+    "data/tables/morphometric_flags.csv"
+  ))
+  pm_hit <- pm_cands[file.exists(pm_cands)][1L]
+  if (!is.na(pm_hit) && nzchar(pm_hit)) {
+    pm_df <- tryCatch(readr::read_csv(pm_hit, show_col_types = FALSE), error = function(e) NULL)
     if (!is.null(pm_df) && "catalogNumber" %in% names(pm_df)) {
       pm_df$catalogNumber <- as.character(pm_df$catalogNumber)
       if ("cda_predicted" %in% names(pm_df) && !("cda_predicted_taxon" %in% names(pm_df))) pm_df$cda_predicted_taxon <- pm_df$cda_predicted
@@ -321,6 +331,11 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   is_intra <- isTRUE(opts$intraspecific_mode) || (length(unique(stats::na.omit(vdf$species_standardized))) < 2L)
   if (is_intra) vdf <- resolve_analysis_group(vdf, intraspecific_mode = TRUE) else vdf$analysis_group <- vdf$species_standardized
   vdf$ecotype_regime <- as.character(vdf$analysis_group)
+  # Attach Step 04 morphometric PCs before Step 05 IBE/MMRR (strictly excluded from RF/SDM predictors, used only by Foliar_Morphology_IBE)
+  if (!is.null(pm_df) && nrow(pm_df) > 0L) {
+    ibe_mcols <- intersect(names(pm_df), c("catalogNumber", "plant_individual_id", "PC1", "PC2", "PC3", "ECT_PC1", "ECT_PC2", "cda_predicted_taxon", "cda_posterior_prob", "cda_posterior_margin", "morphometric_outlier_flag"))
+    if (length(ibe_mcols) >= 2L) vdf <- left_join_by_voucher_individual(vdf, pm_df, ibe_mcols)
+  }
 
   srf <- compute_spatial_rf_mems(vdf, cand_eco, n_trees = opts$n_trees, intraspecific_mode = is_intra, vif_res = NULL, env_dir = opts$env_dir, demo = dm)
   if (is_intra && (isTRUE(srf$ecotype_collapsed_to_unimodal) || !isTRUE(srf$is_post_selection_ecotype))) {
@@ -337,12 +352,23 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   vdf$env_mcd_outlier_flag <- if (length(srf$env_mcd_outlier_flag) == nrow(vdf)) as.logical(srf$env_mcd_outlier_flag) else rep(FALSE, nrow(vdf))
 
   psel <- select_primary_predictors_from_rf(srf, vif_res, vdf, cum_imp_target = cfg$cumulative_importance_cutoff, intraspecific_mode = is_intra)
-  if (!is.null(pm_df) && nrow(pm_df) > 0L) vdf <- left_join_by_voucher_individual(vdf, pm_df, intersect(names(pm_df), c("catalogNumber", "plant_individual_id", "cda_predicted_taxon", "cda_posterior_prob", "cda_posterior_margin", "morphometric_outlier_flag")))
   vdf <- execute_crossmodal_consensus(vdf, is_intra, srf, psel$primary_env_vars, psel$primary_clim_vars, psel$primary_edaph_vars, psel$rf_var_weights)
   vdf$ecotype_regime <- as.character(vdf$analysis_group); vdf$primary_env_predictors <- paste(psel$primary_env_vars, collapse = ";")
   vdf$primary_clim_predictors <- paste(psel$primary_clim_vars, collapse = ";"); vdf$primary_edaph_predictors <- paste(psel$primary_edaph_vars, collapse = ";")
 
-  niche <- run_warren_niche_identity_tests(vdf, kept_rf, opts$permutations, is_intra, psel$primary_env_vars, psel$primary_clim_vars, psel$primary_edaph_vars, psel$rf_var_weights)
+  niche <- run_warren_niche_identity_tests(vdf, kept_rf, opts$permutations, is_intra, psel$primary_env_vars, psel$primary_clim_vars, psel$primary_edaph_vars, psel$rf_var_weights, env_dir = opts$env_dir, demo = dm)
+  vdf$niche_bc_5d <- rep(NA_real_, nrow(vdf)); vdf$niche_sorensen_hv <- rep(NA_real_, nrow(vdf))
+  if (is.data.frame(niche$summary) && nrow(niche$summary) > 0L && all(c("Taxon1", "Taxon2", "BC_5D") %in% names(niche$summary))) {
+    ns_h <- niche$summary; gk_h <- if (is_intra) as.character(vdf$analysis_group) else as.character(vdf$species_standardized)
+    for (ug in unique(stats::na.omit(gk_h))) {
+      bcv <- suppressWarnings(as.numeric(ns_h$BC_5D[ns_h$Taxon1 == ug | ns_h$Taxon2 == ug])); bcv <- bcv[is.finite(bcv)]
+      if (length(bcv) > 0L) vdf$niche_bc_5d[!is.na(gk_h) & gk_h == ug] <- round(min(bcv), 4)
+      if ("Sorensen_HV" %in% names(ns_h)) {
+        shv <- suppressWarnings(as.numeric(ns_h$Sorensen_HV[ns_h$Taxon1 == ug | ns_h$Taxon2 == ug])); shv <- shv[is.finite(shv)]
+        if (length(shv) > 0L) vdf$niche_sorensen_hv[!is.na(gk_h) & gk_h == ug] <- round(min(shv), 4)
+      }
+    }
+  }
   edc <- c("Pair", "Taxon1", "Taxon2", "D_edaph", "I_edaph", "p_equiv_D_edaph", "p_bg_D_edaph")
   niche$edaphic_schoener_d <- if (length(psel$primary_edaph_vars) > 0L && is.data.frame(niche$summary) && all(edc %in% names(niche$summary))) niche$summary[, edc, drop = FALSE] else compute_edaphic_schoener_d(vdf, psel$primary_edaph_vars, psel$rf_var_weights, opts$permutations, is_intra)
   vdf$edaphic_schoener_d <- rep(NA_real_, nrow(vdf))
@@ -366,8 +392,16 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   }
   disj_res <- if (exists("compute_geographic_disjunction_audit", mode = "function")) compute_geographic_disjunction_audit(vdf) else list(sector_vec = rep(NA_character_, nrow(vdf)), gap_km_vec = rep(NA_real_, nrow(vdf)), summary_df = data.frame())
   vdf$biogeographic_sector <- disj_res$sector_vec; vdf$disjunction_gap_km <- disj_res$gap_km_vec
-  for (nc in c("hopkins_adjusted_doy", "hopkins_adjusted_doy_resid", "anthesis_dominance_weight", "allochronic_bimodality_delta_bic", "nearest_type_basionym_edaphic_z", "sensu_stricto_edaphic_z", "edaphic_schoener_d", "disjunction_gap_km", "lithic_outcrop_index", "summer_moisture_deficit_idx", "maritime_continentality_idx")) if (!(nc %in% names(vdf))) vdf[[nc]] <- rep(NA_real_, nrow(vdf))
-  for (cc in c("nearest_type_niche_basionym", "ecotype_regime", "sensu_stricto_ecotype_regime", "biogeographic_sector")) if (!(cc %in% names(vdf))) vdf[[cc]] <- rep(NA_character_, nrow(vdf))
+  # Zero-leakage independent herbarium habitat-text corroboration across georeferenced and ungeoreferenced vouchers
+  if (exists("parse_herbarium_habitat_text", mode = "function")) {
+    vdf$habitat_text_class <- parse_herbarium_habitat_text(vdf)
+    if (exists("summarize_habitat_text_corroboration", mode = "function")) {
+      hab_out <- file.path(dirname(opts$output_summary), "habitat_text_corroboration_summary.csv")
+      tryCatch(summarize_habitat_text_corroboration(vdf, group_col = if (is_intra) "ecotype_regime" else "species_standardized", output_csv = hab_out, demo = dm), error = function(e) NULL)
+    }
+  }
+  for (nc in c("hopkins_adjusted_doy", "hopkins_adjusted_doy_resid", "anthesis_dominance_weight", "allochronic_bimodality_delta_bic", "nearest_type_basionym_edaphic_z", "sensu_stricto_edaphic_z", "edaphic_schoener_d", "niche_bc_5d", "niche_sorensen_hv", "disjunction_gap_km", "lithic_outcrop_index", "summer_moisture_deficit_idx", "maritime_continentality_idx")) if (!(nc %in% names(vdf))) vdf[[nc]] <- rep(NA_real_, nrow(vdf))
+  for (cc in c("nearest_type_niche_basionym", "ecotype_regime", "sensu_stricto_ecotype_regime", "biogeographic_sector", "habitat_text_class")) if (!(cc %in% names(vdf))) vdf[[cc]] <- rep(NA_character_, nrow(vdf))
 
   exp_df <- if (all(c("decimalLatitude", "decimalLongitude") %in% names(vdf))) vdf[, setdiff(names(vdf), c("latitude", "longitude")), drop = FALSE] else vdf
   write_csv_atomic(exp_df, opts$output_flags, demo = dm)

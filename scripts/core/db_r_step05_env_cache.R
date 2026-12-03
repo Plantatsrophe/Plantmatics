@@ -101,7 +101,7 @@ upsert_environmental_cache_sqlite <- function(
   }
 
   env_df <- as.data.frame(df, stringsAsFactors = FALSE)
-  for (bc in intersect(c("ssurgo_lithic_series_pct", PACKERA_DB_WC_BIO_COLS), names(env_df))) {
+  for (bc in intersect(c("ssurgo_lithic_series_pct", "topo_tri_500m", "topo_elev_range_500m", PACKERA_DB_WC_BIO_COLS), names(env_df))) {
     v_bc <- env_df[[bc]]
     env_df[[bc]] <- if (is.factor(v_bc)) suppressWarnings(as.numeric(as.character(v_bc))) else suppressWarnings(as.numeric(v_bc))
   }
@@ -171,7 +171,7 @@ persist_step05_to_sqlite <- function(
   for (pc in intersect(c("primary_env_predictors", "primary_clim_predictors", "primary_edaph_predictors"), names(srf_df))) {
     srf_df[[pc]] <- .normalize_semicolon_col_r(srf_df[[pc]])
   }
-  for (sc in intersect(c("ecotype_regime", "nearest_type_niche_basionym"), names(srf_df))) {
+  for (sc in intersect(c("ecotype_regime", "nearest_type_niche_basionym", "habitat_text_class"), names(srf_df))) {
     srf_df[[sc]] <- as.character(srf_df[[sc]])
   }
   for (nc in intersect(c(
@@ -179,6 +179,7 @@ persist_step05_to_sqlite <- function(
     "lithic_outcrop_index", "summer_moisture_deficit_idx", "maritime_continentality_idx",
     "hopkins_adjusted_doy", "hopkins_adjusted_doy_resid", "anthesis_dominance_weight",
     "allochronic_bimodality_delta_bic", "nearest_type_basionym_edaphic_z",
+    "niche_bc_5d", "niche_sorensen_hv",
     PACKERA_DB_WC_BIO_COLS
   ), names(srf_df))) {
     v_nc <- srf_df[[nc]]

@@ -23,6 +23,7 @@ suppressPackageStartupMessages({
 }
 .src_s06d("figures/theme_packera_pub.R")
 .src_s06d("core/db_utils.R")
+.src_s06d("analysis/step05_habitat_text_utils.R")
 .src_s06d("analysis/step07_diagnosability_key_utils.R")
 .src_s06d("figures/step07_diagnosability_figures.R")
 .src_s06d("figures/step07_diagnosability_single_fig.R")
@@ -77,8 +78,8 @@ adjudicate_lineage_ranks <- function(df, lin_res, oof_res, pair_df, key_df, foca
       has_non_overlapping_key_trait = FALSE, median_soil_sand_pct = NA_real_, median_soil_ph = NA_real_,
       median_lithic_outcrop_index = NA_real_, top_sep_axis1_name = ax1, top_sep_axis1_median = NA_real_,
       top_sep_axis2_name = ax2, top_sep_axis2_median = NA_real_, min_d_edaph_vs_others = 1.0, min_gap_km_vs_others = 0.0,
-      median_coalescent_gdi = NA_real_, available_basionym = focal_taxon,
-      recommended_rank = "Uniform_Single_Species", stringsAsFactors = FALSE
+      median_coalescent_gdi = NA_real_, dominant_habitat_text_class = "Unrecorded", habitat_text_corroboration_pct = NA_real_,
+      available_basionym = focal_taxon, recommended_rank = "Uniform_Single_Species", stringsAsFactors = FALSE
     ))
   }
   tier_v <- if ("determiner_tier" %in% names(df)) .nz_s06d(df$determiner_tier) else rep("", nrow(df))
@@ -92,6 +93,7 @@ adjudicate_lineage_ranks <- function(df, lin_res, oof_res, pair_df, key_df, foca
   typ_bas_v <- if ("typified_basionym" %in% names(df)) .nz_s06d(df$typified_basionym) else rep("", nrow(df))
   nt_bas_v <- if ("nearest_type_niche_basionym" %in% names(df)) .nz_s06d(df$nearest_type_niche_basionym) else rep("", nrow(df))
   nt_bz_v <- if ("nearest_type_basionym_edaphic_z" %in% names(df)) suppressWarnings(as.numeric(df$nearest_type_basionym_edaphic_z)) else rep(NA_real_, nrow(df))
+  ht_v <- if ("habitat_text_class" %in% names(df)) .nz_s06d(df$habitat_text_class) else if (exists("parse_herbarium_habitat_text", mode = "function")) .nz_s06d(parse_herbarium_habitat_text(df)) else rep("Unrecorded", nrow(df))
 
   any_iqr_key <- nrow(key_df) > 0L && any(isTRUE(key_df$has_non_overlapping_iqr) | key_df$has_non_overlapping_iqr == TRUE)
   rows_out <- list()
@@ -132,10 +134,13 @@ adjudicate_lineage_ranks <- function(df, lin_res, oof_res, pair_df, key_df, foca
     } else if (is.finite(min_gap) && min_gap >= 200.0) {
       "Allopatric_Disjunct_Lineage (Morphologically_Overlapping)"
     } else if (!is.finite(min_de) || min_de < 0.65) {
-      "Edaphic_Ecotype (Informal_Ecological_Race)"
+      "Ecotype_Pending_Genomics"
     } else {
       "Continuous_Intraspecific_Variant"
     }
+    ht_g <- ht_v[idx]; ht_rec <- ht_g[nzchar(ht_g) & !(ht_g %in% c("Unrecorded", "Unclassified"))]
+    dom_ht <- if (length(ht_rec) > 0L) names(sort(table(ht_rec), decreasing = TRUE))[1L] else "Unclassified"
+    ht_pct <- if (length(ht_rec) > 0L) round(100.0 * sum(ht_rec == dom_ht) / length(ht_rec), 1) else NA_real_
 
     rows_out[[length(rows_out) + 1L]] <- data.frame(
       candidate_lineage = g, n_plants = length(idx), n_gold_silver = n_gs,
@@ -155,6 +160,7 @@ adjudicate_lineage_ranks <- function(df, lin_res, oof_res, pair_df, key_df, foca
       min_d_edaph_vs_others = if (is.finite(min_de)) round(min_de, 3) else NA_real_,
       min_gap_km_vs_others = if (is.finite(min_gap)) round(min_gap, 1) else 0.0,
       median_coalescent_gdi = if (is.finite(med_gdi)) round(med_gdi, 4) else NA_real_,
+      dominant_habitat_text_class = dom_ht, habitat_text_corroboration_pct = ht_pct,
       available_basionym = bas_lbl, recommended_rank = rank_call,
       stringsAsFactors = FALSE
     )

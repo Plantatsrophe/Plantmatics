@@ -64,6 +64,7 @@ CORE_FINE_GRAIN_CACHE_COLS <- c(
   "polaris_bd_30m", "polaris_ksat_30m",
   "solus_resdept_cm", "solus_fragvol_pct", "solus_sand_pct", "solus_clay_pct", "solus_silt_pct", "solus_cec",
   "topo_tpi_30m", "topo_slope_deg", "topo_hli_30m", "topo_twi_30m", "elevation_m",
+  "topo_tri_500m", "topo_elev_range_500m",
   "fine_soil_ph", "fine_soil_sand", "fine_soil_clay", "soil_silt_pct",
   "ilr_texture_1", "ilr_texture_2", "fine_soil_cec", "fine_cfvo_pct", "fine_bedrock_depth_cm"
 )
@@ -349,17 +350,23 @@ compute_derived_habitat_predictors <- function(df, db_conn = NULL, env_dir = "da
   n <- nrow(df); nms <- names(df)
   num_or_na <- function(col_nm) if (col_nm %in% nms) suppressWarnings(as.numeric(df[[col_nm]])) else rep(NA_real_, n)
 
-  # 1. Smooth continuous lithic outcrop index [0, 1] from fine_bedrock_depth_cm + optional fine_cfvo_pct
-  if ("fine_bedrock_depth_cm" %in% nms) {
-    bd_cm <- num_or_na("fine_bedrock_depth_cm")
+  # 1. Smooth continuous lithic outcrop index [0, 1] combining SSURGO-first bedrock, exposed outcrop %, and cfvo %
+  if (any(c("fine_bedrock_depth_cm", "ssurgo_bedrock_depth_cm", "ssurgo_rock_outcrop_pct") %in% nms)) {
+    ss_bd <- num_or_na("ssurgo_bedrock_depth_cm")
+    ro_pct <- num_or_na("ssurgo_rock_outcrop_pct")
+    fb_cm <- num_or_na("fine_bedrock_depth_cm")
+    ss_eff <- ifelse(is.finite(ro_pct) & ro_pct >= 15.0 & (!is.finite(ss_bd) | ss_bd > 50.0), 0.0, ss_bd)
+    bd_cm <- ifelse(is.finite(ss_eff), pmin(200.0, pmax(0.0, ss_eff)), fb_cm)
     cfvo_pct <- num_or_na("fine_cfvo_pct")
-    ok_bd <- is.finite(bd_cm)
+    ok_bd <- is.finite(bd_cm) | is.finite(ro_pct)
     if (sum(ok_bd) >= 1L) {
-      bd_score <- pmin(1.0, pmax(0.0, 1.0 - log1p(pmax(bd_cm, 0.0)) / log1p(200.0)))
-      cf_term <- log1p(pmax(cfvo_pct, 0.0)) / log1p(100.0)
+      bd_score <- ifelse(is.finite(bd_cm), pmin(1.0, pmax(0.0, 1.0 - log1p(pmax(bd_cm, 0.0)) / log1p(200.0))), 0.0)
+      ro_score <- ifelse(is.finite(ro_pct), pmin(1.0, pmax(0.0, ro_pct / 50.0)), 0.0)
+      cf_term <- ifelse(is.finite(cfvo_pct), log1p(pmax(cfvo_pct, 0.0)) / log1p(100.0), 0.0)
+      core_lith <- pmax(bd_score, ro_score)
       lith_idx <- ifelse(
         ok_bd,
-        ifelse(is.finite(cfvo_pct), round(pmin(1.0, pmax(0.0, 0.80 * bd_score + 0.20 * cf_term)), 4), round(bd_score, 4)),
+        ifelse(is.finite(cfvo_pct), round(pmin(1.0, pmax(0.0, 0.80 * core_lith + 0.20 * cf_term)), 4), round(core_lith, 4)),
         NA_real_
       )
       if (n <= 2L || (sum(is.finite(lith_idx)) >= 2L && is.finite(stats::sd(lith_idx, na.rm = TRUE)) && stats::sd(lith_idx, na.rm = TRUE) > 1e-6)) {

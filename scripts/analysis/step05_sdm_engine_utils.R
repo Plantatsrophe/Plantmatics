@@ -282,18 +282,20 @@ compute_continuous_boyce_index <- function(suitability_all, suitability_pres, n_
   mx_fb <- .fit_single_maxent_model(p_vec, X_df, w_vec); list(model = mx_fb$model, predict_prob = mx_fb$predict_cloglog)
 }
 
-.build_regional_sdm_raster_stack <- function(df, env_dir, kept_vars, ncols = 110L, nrows = 90L, demo = FALSE) {
+.build_regional_sdm_raster_stack <- function(df, env_dir, kept_vars, ncols = NULL, nrows = NULL, demo = FALSE) {
   if (!requireNamespace("terra", quietly = TRUE)) return(NULL)
   lon_v <- suppressWarnings(as.numeric(df$longitude)); lat_v <- suppressWarnings(as.numeric(df$latitude))
   ok_ll <- is.finite(lon_v) & is.finite(lat_v); if (!any(ok_ll)) return(NULL)
   lon_rng <- if (sum(ok_ll) >= 20L) as.numeric(stats::quantile(lon_v[ok_ll], probs = c(0.005, 0.995), na.rm = TRUE)) else range(lon_v[ok_ll], na.rm = TRUE)
   lat_rng <- if (sum(ok_ll) >= 20L) as.numeric(stats::quantile(lat_v[ok_ll], probs = c(0.005, 0.995), na.rm = TRUE)) else range(lat_v[ok_ll], na.rm = TRUE)
   pad_x <- max(0.75, 0.10 * diff(lon_rng)); pad_y <- max(0.75, 0.10 * diff(lat_rng)); med_lat <- stats::median(lat_v[ok_ll], na.rm = TRUE)
-  xmin <- max(-130.0, lon_rng[1] - pad_x); xmax <- min(-50.0, lon_rng[2] + pad_x)
-  ymin <- max(if (is.finite(med_lat) && med_lat >= 28.0) 24.5 else 14.0, lat_rng[1] - pad_y); ymax <- min(66.0, lat_rng[2] + pad_y)
+  xmin <- max(-168.0, lon_rng[1] - pad_x); xmax <- min(-50.0, lon_rng[2] + pad_x)
+  ymin <- max(if (is.finite(med_lat) && med_lat >= 28.0) 24.5 else 14.0, lat_rng[1] - pad_y); ymax <- min(72.0, lat_rng[2] + pad_y)
   if (xmax - xmin < 1.0) { xmin <- xmin - 0.75; xmax <- xmax + 0.75 }; if (ymax - ymin < 1.0) { ymin <- ymin - 0.75; ymax <- ymax + 0.75 }
 
-  study_ext <- terra::ext(xmin, xmax, ymin, ymax); tmpl_rast <- terra::rast(ext = study_ext, ncols = ncols, nrows = nrows, crs = "EPSG:4326")
+  if (is.null(ncols) || !is.finite(ncols)) ncols <- if (isTRUE(demo)) 110L else min(480L, max(180L, as.integer(ceiling((xmax - xmin) / 0.03))))
+  if (is.null(nrows) || !is.finite(nrows)) nrows <- if (isTRUE(demo)) 90L else min(400L, max(150L, as.integer(ceiling((ymax - ymin) / 0.03))))
+  study_ext <- terra::ext(xmin, xmax, ymin, ymax); tmpl_rast <- terra::rast(ext = study_ext, ncols = as.integer(ncols), nrows = as.integer(nrows), crs = "EPSG:4326")
   wc_lkp <- if (exists("WC_BIO_LOOKUP", inherits = TRUE)) get("WC_BIO_LOOKUP", inherits = TRUE) else .STEP05_SDM_WC_BIO_FALLBACK
 
   .crop_resample <- function(r_src, nm_out, scale_div = 1.0) {
@@ -326,6 +328,9 @@ compute_continuous_boyce_index <- function(suitability_all, suitability_pres, n_
       lf <- list.files(env_dir, pattern = "\\.(tif|tiff|grd)$", full.names = TRUE, recursive = TRUE, ignore.case = TRUE); lf[!grepl("\\.crop_tmp\\.tif$", lf, ignore.case = TRUE)]
     }
     if (length(tif_files) > 0L) {
+      # Prioritize CHELSA 1 km GeoTIFFs ahead of coarser WorldClim rasters
+      is_ch <- grepl("climate_chelsa_1km|chelsa_bio", gsub("\\\\", "/", tif_files), ignore.case = TRUE)
+      tif_files <- c(tif_files[is_ch], tif_files[!is_ch])
       solus_specs <- list(
         list(p = "ph1to1h2o", v = "fine_soil_ph", aux = NULL, div = 100.0, need = "fine_soil_ph" %in% kept_vars),
         list(p = "cec7", v = "fine_soil_cec", aux = NULL, div = 10.0, need = "fine_soil_cec" %in% kept_vars),
@@ -353,14 +358,15 @@ compute_continuous_boyce_index <- function(suitability_all, suitability_pres, n_
         for (li in seq_along(names(r_t))) {
           lnm <- names(r_t)[li]; mapped_nm <- lnm; sdiv <- 1.0; tag <- paste(bn, tolower(lnm))
           if (!(mapped_nm %in% kept_vars)) {
-            mb <- regmatches(lnm, regexec("bio[_.-]?([0-9]{1,2})$", tolower(lnm)))[[1]]
-            if (length(mb) == 2L && mb[2] %in% names(wc_lkp)) mapped_nm <- wc_lkp[[mb[2]]]
-            else if (grepl("phh2o.*5[-_]15", tag)) { mapped_nm <- if ("fine_soil_ph" %in% kept_vars && !("fine_soil_ph" %in% names(loaded_layers))) "fine_soil_ph" else "soil_ph"; sdiv <- .sg_div(r_t[[li]], 14.5) }
-            else if (grepl("cec.*5[-_]15", tag)) { mapped_nm <- if ("fine_soil_cec" %in% kept_vars && !("fine_soil_cec" %in% names(loaded_layers))) "fine_soil_cec" else "soil_cec"; sdiv <- .sg_div(r_t[[li]], 90.0) }
-            else if (grepl("cfvo.*5[-_]15", tag)) {
+            mb <- regmatches(tag, regexec("bio[_.-]?0?([0-9]{1,2})($|[^0-9])", tag))[[1]]
+            bio_k <- if (length(mb) >= 2L) as.character(as.integer(mb[2])) else ""
+            if (nzchar(bio_k) && bio_k %in% names(wc_lkp)) mapped_nm <- wc_lkp[[bio_k]]
+            else if (grepl("phh2o.*(0[-_]5|5[-_]15)", tag)) { mapped_nm <- if ("fine_soil_ph" %in% kept_vars && !("fine_soil_ph" %in% names(loaded_layers))) "fine_soil_ph" else "soil_ph"; sdiv <- .sg_div(r_t[[li]], 14.5) }
+            else if (grepl("cec.*(0[-_]5|5[-_]15)", tag)) { mapped_nm <- if ("fine_soil_cec" %in% kept_vars && !("fine_soil_cec" %in% names(loaded_layers))) "fine_soil_cec" else "soil_cec"; sdiv <- .sg_div(r_t[[li]], 90.0) }
+            else if (grepl("cfvo.*(0[-_]5|5[-_]15)", tag)) {
               mapped_nm <- if ("fine_cfvo_pct" %in% kept_vars && !("fine_cfvo_pct" %in% names(loaded_layers))) "fine_cfvo_pct" else "soil_cfvo"; sdiv <- .sg_div(r_t[[li]], 105.0)
               if (is.null(raw_aux[["cfvo"]])) raw_aux[["cfvo"]] <- .crop_resample(r_t[[li]], "cfvo", sdiv)
-            } else for (txk in c("sand", "clay", "silt")) if (grepl(paste0(txk, ".*5[-_]15"), tag) && is.null(raw_aux[[txk]])) raw_aux[[txk]] <- .crop_resample(r_t[[li]], txk, .sg_div(r_t[[li]], 105.0))
+            } else for (txk in c("sand", "clay", "silt")) if (grepl(paste0(txk, ".*(0[-_]5|5[-_]15)"), tag) && is.null(raw_aux[[txk]])) raw_aux[[txk]] <- .crop_resample(r_t[[li]], txk, .sg_div(r_t[[li]], 105.0))
           }
           if (mapped_nm %in% kept_vars && !(mapped_nm %in% names(loaded_layers)) && !is.null(r_sub <- .crop_resample(r_t[[li]], mapped_nm, scale_div = sdiv))) {
             loaded_layers[[mapped_nm]] <- r_sub
@@ -386,6 +392,14 @@ compute_continuous_boyce_index <- function(suitability_all, suitability_pres, n_
     for (tn in intersect(c("ilr_texture_1", "ilr_texture_2"), setdiff(kept_vars, names(loaded_layers)))) { r_il <- terra::rast(tmpl_rast); terra::values(r_il) <- tex_g[[tn]]; names(r_il) <- tn; loaded_layers[[tn]] <- r_il }
   }
 
+  if ("min_bedrock_depth_buffer_cm" %in% kept_vars && !("min_bedrock_depth_buffer_cm" %in% names(loaded_layers)) && !is.null(raw_aux[["bedrock"]])) {
+    rb_m <- tryCatch(terra::focal(raw_aux[["bedrock"]], w = 3, fun = min, na.rm = TRUE), error = function(e) raw_aux[["bedrock"]])
+    names(rb_m) <- "min_bedrock_depth_buffer_cm"; loaded_layers[["min_bedrock_depth_buffer_cm"]] <- rb_m
+  }
+  if ("max_cfvo_buffer_pct" %in% kept_vars && !("max_cfvo_buffer_pct" %in% names(loaded_layers)) && !is.null(raw_aux[["cfvo"]])) {
+    rc_m <- tryCatch(terra::focal(raw_aux[["cfvo"]], w = 3, fun = max, na.rm = TRUE), error = function(e) raw_aux[["cfvo"]])
+    names(rc_m) <- "max_cfvo_buffer_pct"; loaded_layers[["max_cfvo_buffer_pct"]] <- rc_m
+  }
   # Derive locked [0, 1] lithic_outcrop_index identical to voucher formula
   if ("lithic_outcrop_index" %in% kept_vars && !("lithic_outcrop_index" %in% names(loaded_layers)) && !is.null(raw_aux[["bedrock"]])) {
     bd_v <- pmin(pmax(as.numeric(terra::values(raw_aux[["bedrock"]])[, 1L]), 0.0), 200.0)

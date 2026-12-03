@@ -130,7 +130,8 @@ render_step05c_sdm_suitability_png <- function(
   fdir <- as.character(figures_dir); dir.create(fdir, recursive = TRUE, showWarnings = FALSE); vdf <- as.data.frame(df, stringsAsFactors = FALSE); if (nrow(vdf) == 0L) return(invisible(""))
   if (!("decimalLongitude" %in% names(vdf)) && "longitude" %in% names(vdf)) vdf$decimalLongitude <- vdf$longitude
   if (!("decimalLatitude" %in% names(vdf)) && "latitude" %in% names(vdf)) vdf$decimalLatitude <- vdf$latitude
-  vdf$plot_group <- resolve_plot_group_labels(vdf); active_groups <- sort(unique(vdf$plot_group[!is.na(vdf$plot_group) & nzchar(vdf$plot_group)]))
+  grp_col_sdm <- if (is.list(multi_rasters) && any(grepl("^Ecotype_", names(multi_rasters))) && "analysis_group" %in% names(vdf)) "analysis_group" else NULL
+  vdf$plot_group <- resolve_plot_group_labels(vdf, group_col = grp_col_sdm); active_groups <- sort(unique(vdf$plot_group[!is.na(vdf$plot_group) & nzchar(vdf$plot_group)]))
   pal_map <- get_combinatorial_palette_r(active_groups); shp_map <- get_combinatorial_hollow_shapes_r(active_groups)
   lbl_exprs <- format_icn_label_vec(active_groups, abbreviate_genus = TRUE, counts_map = table(vdf$plot_group)); names(lbl_exprs) <- active_groups
 
@@ -249,14 +250,7 @@ render_step05c_sdm_suitability_png <- function(
     p_a <- build_suitability_panel(if (nrow(info_max$df) > 0L) info_max else info_ens, pts_f, .mk_t("A. MaxEnt (cloglog) Suitability: "), "L1-regularized IPP presence-background model (EPSG:5070)")
     p_b <- build_suitability_panel(if (nrow(info_ens$df) > 0L) info_ens else info_max, pts_f, .mk_t("B. Spatial RF + MaxEnt Ensemble: "), "AUC-weighted ensemble consensus surface (EPSG:5070)")
 
-    p_c <- if (!is.null(resp_df) && is.data.frame(resp_df) && nrow(resp_df) > 0L && all(c("predictor", "x_val", "suitability") %in% names(resp_df))) {
-      ggplot2::ggplot(resp_df, ggplot2::aes(x = .data$x_val, y = .data$suitability, color = .data$predictor)) +
-        ggplot2::geom_line(linewidth = 0.95, show.legend = FALSE) +
-        ggplot2::facet_wrap(~ predictor, scales = "free_x", ncol = min(3L, length(unique(resp_df$predictor)))) +
-        ggplot2::scale_color_manual(values = rep(c("#0072B2", "#009E73", "#D55E00", "#CC79A7"), length.out = length(unique(resp_df$predictor)))) +
-        ggplot2::scale_y_continuous(limits = c(0, 1)) + theme_packera_pub(base_size = 9.2) +
-        ggplot2::labs(title = "C. Marginal MaxEnt (cloglog) Ecological Response Curves", subtitle = "5th to 95th percentile gradient holding co-predictors at presence median", x = "Predictor Value", y = "Predicted Suitability")
-    } else ggplot2::ggplot() + theme_packera_pub() + ggplot2::labs(title = "C. Marginal Response Curves")
+    p_c <- if (exists("build_sdm_response_curves_gg", mode = "function")) build_sdm_response_curves_gg(resp_df) else ggplot2::ggplot() + theme_packera_pub() + ggplot2::labs(title = "C. Marginal Response Curves")
 
     p_d <- if (!is.null(roc_df) && is.data.frame(roc_df) && nrow(roc_df) > 0L && all(c("fpr", "tpr") %in% names(roc_df))) {
       p_row <- if (!is.null(perf_df) && is.data.frame(perf_df) && nrow(perf_df) > 0L) {
@@ -308,6 +302,9 @@ render_step05c_sdm_suitability_png <- function(
     }
     leg_ab <- if (exists("extract_shared_legend_gg", mode = "function")) extract_shared_legend_gg(p_a, position = "right") else NULL
     top_ab <- if (!is.null(leg_ab)) ((p_a + ggplot2::theme(legend.position = "none")) | leg_ab | (p_b + ggplot2::theme(legend.position = "none"))) + patchwork::plot_layout(widths = c(1.0, 0.22, 1.0)) else (p_a | p_b)
+    if (exists("compose_focal_with_ecotypes_05c", mode = "function")) {
+      return(compose_focal_with_ecotypes_05c(top_ab, p_c, p_d, p_multi_grid, n_rows_multi, out_canon, out_sdm_path))
+    }
     plate_05c <- (top_ab / (p_c | p_d)) + patchwork::plot_layout(heights = c(1.22, 0.98)) + patchwork::plot_annotation(title = "Step 05: Focal Ensemble Species Distribution Modeling & Spatial Block Validation", theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 12.2)))
     return(save_packera_png_300(plate_05c, out_canon, width = 14.4, height = 9.8, also_copy_to = out_sdm_path))
   }

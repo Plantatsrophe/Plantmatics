@@ -284,12 +284,24 @@ aggregate_ssurgo_tabular_to_points <- function(sub_pts, tab_res, classify_fn = N
   dplyr::bind_rows(out_list)
 }
 
+.safe_ssurgo_logical <- function(v, n_fallback = 1L) {
+  if (is.null(v) || length(v) == 0L) return(rep(FALSE, n_fallback))
+  if (is.logical(v)) { v[is.na(v)] <- FALSE; return(v) }
+  if (is.numeric(v) || is.integer(v)) return(!is.na(v) & (v != 0))
+  s <- toupper(trimws(as.character(v)))
+  s %in% c("TRUE", "T", "1", "1.0", "YES")
+}
+
 normalize_ssurgo_cols <- function(d) {
   d <- as.data.frame(d, stringsAsFactors = FALSE)
-  for (col in c("catalogNumber", "musym", "muname", "taxsuborder", "taxgreatgroup", "outcrop_class")) d[[col]] <- if (col %in% names(d)) as.character(d[[col]]) else if (col == "outcrop_class") "Non-outcrop matrix" else NA_character_
+  for (col in c("catalogNumber", "musym", "muname", "taxsuborder", "taxgreatgroup", "outcrop_class")) d[[col]] <- if (col %in% names(d)) as.character(d[[col]]) else if (col == "outcrop_class") NA_character_ else NA_character_
   for (col in c("latitude", "longitude")) d[[col]] <- if (col %in% names(d)) suppressWarnings(as.numeric(d[[col]])) else NA_real_
-  d$is_rock_outcrop <- if ("is_rock_outcrop" %in% names(d)) as.logical(d$is_rock_outcrop) else FALSE; d$is_rock_outcrop[is.na(d$is_rock_outcrop)] <- FALSE
-  d$outcrop_class[is.na(d$outcrop_class) | !nzchar(d$outcrop_class)] <- "Non-outcrop matrix"
+  has_ss <- (!is.na(d$musym) & nzchar(trimws(d$musym))) | (!is.na(d$muname) & nzchar(trimws(d$muname)))
+  d$is_rock_outcrop <- if ("is_rock_outcrop" %in% names(d)) .safe_ssurgo_logical(d$is_rock_outcrop, nrow(d)) else rep(FALSE, nrow(d))
+  ro_n <- if ("ssurgo_rock_outcrop_pct" %in% names(d)) suppressWarnings(as.numeric(d$ssurgo_rock_outcrop_pct)) else rep(NA_real_, nrow(d))
+  bd_n <- if ("ssurgo_bedrock_depth_cm" %in% names(d)) suppressWarnings(as.numeric(d$ssurgo_bedrock_depth_cm)) else rep(NA_real_, nrow(d))
+  d$is_rock_outcrop <- d$is_rock_outcrop | (is.finite(ro_n) & ro_n >= 15.0) | (is.finite(bd_n) & bd_n <= 50.0)
+  d$outcrop_class[has_ss & (is.na(d$outcrop_class) | !nzchar(d$outcrop_class))] <- "Non-outcrop matrix"
   enrich_ssurgo_pedology_from_series(d)[, SSURGO_CANONICAL_COLS, drop = FALSE]
 }
 
@@ -361,7 +373,7 @@ query_ssurgo_sda_batch <- function(batch_df, cache_dir, batch_idx, max_retries =
   }
   if (!isTRUE(demo)) {
     warning(sprintf("soilDB::SDA_spatialQuery() failed after %d retries for batch %d; retaining NA SSURGO attributes.", max_retries, batch_idx))
-    return(normalize_ssurgo_cols(data.frame(catalogNumber = pts_df$catalogNumber, latitude = pts_df$latitude, longitude = pts_df$longitude, musym = NA_character_, muname = NA_character_, taxsuborder = NA_character_, taxgreatgroup = NA_character_, is_rock_outcrop = FALSE, outcrop_class = "Non-outcrop matrix", stringsAsFactors = FALSE)))
+    return(data.frame(catalogNumber = pts_df$catalogNumber, latitude = pts_df$latitude, longitude = pts_df$longitude, musym = NA_character_, muname = NA_character_, taxsuborder = NA_character_, taxgreatgroup = NA_character_, is_rock_outcrop = NA, outcrop_class = NA_character_, ssurgo_rock_outcrop_pct = NA_real_, ssurgo_lithic_series_pct = NA_real_, ssurgo_bedrock_depth_cm = NA_real_, ssurgo_sand_pct = NA_real_, ssurgo_clay_pct = NA_real_, ssurgo_ph = NA_real_, ssurgo_om_pct = NA_real_, ssurgo_cec = NA_real_, ssurgo_aws_0_50cm = NA_real_, stringsAsFactors = FALSE))
   }
 
   musyms <- character(n_pts); munames <- character(n_pts); suborders <- character(n_pts); greatgroups <- character(n_pts); is_outcrops <- logical(n_pts); outcrop_classes <- character(n_pts)

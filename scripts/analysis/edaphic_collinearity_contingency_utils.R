@@ -9,7 +9,13 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 #   multi-class SGMC/SSURGO/NWI-hydroperiod substrate contingency testing.
 # ==============================================================================
 
-screen_edaphic_point_mass_columns <- function(X_mat, ref_mask = NULL, max_tie_frac = 0.25) {
+AZONAL_POINT_MASS_EXEMPT_COLS <- c(
+  "fine_bedrock_depth_cm", "lithic_outcrop_index", "ssurgo_rock_outcrop_pct",
+  "ssurgo_bedrock_depth_cm", "min_bedrock_depth_buffer_cm", "fine_cfvo_pct",
+  "max_cfvo_buffer_pct", "nwi_wetland_dist_m", "wetland_seepage_index", "is_rock_outcrop"
+)
+
+screen_edaphic_point_mass_columns <- function(X_mat, ref_mask = NULL, max_tie_frac = 0.25, exempt_azonal = TRUE) {
   X_d <- as.data.frame(X_mat, check.names = FALSE); cols <- colnames(X_d)
   if (length(cols) == 0L) return(character(0))
   n_r <- nrow(X_d)
@@ -19,8 +25,13 @@ screen_edaphic_point_mass_columns <- function(X_mat, ref_mask = NULL, max_tie_fr
     v <- suppressWarnings(as.numeric(X_d[[cl]][ref_idx])); vf <- v[is.finite(v)]
     if (length(vf) == 0L) 1.0 else max(as.numeric(table(round(vf, 4L)))) / length(vf)
   }, numeric(1))
-  names(tie_f) <- cols
-  kept <- cols[is.finite(tie_f) & tie_f <= as.numeric(max_tie_frac)]
+  sd_v <- vapply(cols, function(cl) {
+    v <- suppressWarnings(as.numeric(X_d[[cl]][ref_idx])); vf <- v[is.finite(v)]
+    if (length(vf) < 3L) 0.0 else stats::sd(vf)
+  }, numeric(1))
+  names(tie_f) <- cols; names(sd_v) <- cols
+  az_ex <- if (isTRUE(exempt_azonal)) (cols %in% AZONAL_POINT_MASS_EXEMPT_COLS) & is.finite(sd_v) & (sd_v > 1e-8) & (tie_f <= 0.96) else rep(FALSE, length(cols))
+  kept <- cols[(is.finite(tie_f) & tie_f <= as.numeric(max_tie_frac)) | az_ex]
   if (length(kept) < 2L && length(cols) >= 2L) cols[order(tie_f, seq_along(cols))[seq_len(min(2L, length(cols)))]] else if (length(kept) == 0L && length(cols) == 1L) cols else kept
 }
 

@@ -86,7 +86,7 @@ class TestMultimodalSpatialRF(unittest.TestCase):
               u_grps <- sort(unique(resolved$analysis_group))
               stopifnot(length(u_grps) == 2)
               stopifnot(!any(grepl("Acidic_Sand_Coastal|Upland_Piedmont_Outcrop", u_grps)))
-              stopifnot(all(grepl("^Ecotype_[12]_[A-Za-z0-9_]+_(Low|High)$", u_grps)))
+              stopifnot(all(grepl("^Ecotype_[0-9]+_[A-Za-z0-9_]+$", u_grps)))
 
               df_flat <- data.frame(
                 catalogNumber = sprintf("FLAT_%02d", 1:8),

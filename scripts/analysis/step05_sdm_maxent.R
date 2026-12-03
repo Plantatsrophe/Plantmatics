@@ -19,6 +19,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 .step05_sdm_source_sibling("step05_config_geo_utils.R", "load_step05_macroecology_config", "function")
 .step05_sdm_source_sibling("step05_layer_hygiene_utils.R", "STEP05_MICRO_SCALE_PREDICTORS", "any")
 .step05_sdm_source_sibling("step05_sdm_engine_utils.R", ".fit_single_maxent_model", "function")
+.step05_sdm_source_sibling("step05_ecotype_sdm_utils.R", "build_per_ecotype_response_curves", "function")
 
 .ensure_step05_fig_modules <- function() {
   if (!exists("render_step05a_ecological_niche_png", mode = "function")) {
@@ -434,25 +435,21 @@ fit_and_project_maxent_sdm_maps <- function(
       rv <- intersect(unique(c(focal_artifacts$top_clim_pred, focal_artifacts$top_edaph_pred, clim_cand, edaph_cand, kept_vars)), colnames(focal_artifacts$X_comb))
       rv <- rv[seq_len(min(3L, length(rv)))]
       rlbl <- if (exists("format_predictor_labels", mode = "function")) format_predictor_labels(rv) else gsub("_", " ", rv)
-      pm <- focal_artifacts$X_comb[focal_artifacts$p_vec == 1L, , drop = FALSE]; if (nrow(pm) == 0L) pm <- focal_artifacts$X_comb
-      mrow <- as.data.frame(as.list(apply(pm, 2L, stats::median, na.rm = TRUE)), check.names = FALSE); ug <- seq(0, 1, length.out = 100L)
-      rrows <- lapply(seq_along(rv), function(vi) {
-        vn <- rv[vi]; vr <- as.numeric(focal_artifacts$X_comb[[vn]])
-        qlo <- as.numeric(stats::quantile(vr, 0.05, na.rm = TRUE)); qhi <- as.numeric(stats::quantile(vr, 0.95, na.rm = TRUE))
-        if (!is.finite(qlo) || !is.finite(qhi) || abs(qhi - qlo) < 1e-8) { qlo <- min(vr, na.rm = TRUE); qhi <- max(vr, na.rm = TRUE) }
-        edf <- mrow[rep(1L, 100L), , drop = FALSE]; xs <- qlo + ug * (qhi - qlo); edf[[vn]] <- xs
-        data.frame(predictor = rep(rlbl[vi], 100L), x_val = xs, suitability = as.numeric(focal_artifacts$mx_full$predict_cloglog(edf)), stringsAsFactors = FALSE)
-      })
+      resp_all <- if (exists("build_per_ecotype_response_curves", mode = "function")) {
+        build_per_ecotype_response_curves(all_sdm_artifacts, focal_artifacts, rv, rlbl)
+      } else NULL
       roc_p <- Filter(Negate(is.null), list(
         if (!is.null(focal_artifacts$roc_mx)) data.frame(fpr = focal_artifacts$roc_mx$fpr, tpr = focal_artifacts$roc_mx$tpr, model = "MaxEnt", stringsAsFactors = FALSE),
         if (!is.null(focal_artifacts$roc_rf)) data.frame(fpr = focal_artifacts$roc_rf$fpr, tpr = focal_artifacts$roc_rf$tpr, model = "Spatial RF", stringsAsFactors = FALSE),
         if (!is.null(focal_artifacts$roc_ens)) data.frame(fpr = focal_artifacts$roc_ens$fpr, tpr = focal_artifacts$roc_ens$tpr, model = "Ensemble", stringsAsFactors = FALSE)
       ))
       vm <- Filter(function(a) !is.null(a$rast_ens), all_sdm_artifacts)
-      mlist <- if (length(vm) > 1L) stats::setNames(lapply(vm, `[[`, "rast_ens"), vapply(vm, function(a) as.character(a$taxon), character(1))) else NULL
+      vm_eco <- Filter(function(a) grepl("^Ecotype_", as.character(a$taxon)), vm)
+      vm_show <- if (isTRUE(is_intra) && length(vm_eco) >= 2L) vm_eco else vm
+      mlist <- if (length(vm_show) >= 2L) stats::setNames(lapply(vm_show, `[[`, "rast_ens"), vapply(vm_show, function(a) as.character(a$taxon), character(1))) else NULL
       render_step05c_sdm_suitability_png(
         df = df_raw, focal_rasters = list(maxent = focal_artifacts$rast_mx, ensemble = focal_artifacts$rast_ens),
-        multi_rasters = mlist, perf_df = perf_df, resp_df = if (length(rrows) > 0L) do.call(rbind, rrows) else NULL,
+        multi_rasters = mlist, perf_df = perf_df, resp_df = resp_all,
         roc_df = if (length(roc_p) > 0L) do.call(rbind, roc_p) else NULL, boyce_df = attr(focal_artifacts$cbi_ens, "boyce_curve"),
         figures_dir = fig_dir, focal_taxon = focal_artifacts$taxon, out_sdm_path = out_sdm_plot
       )

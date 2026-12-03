@@ -263,6 +263,9 @@ _DYNAMIC_TABLE_MIGRATION_SPECS: Dict[str, Tuple[Tuple[str, str], ...]] = {
             ("nearest_type_basionym_edaphic_z", "REAL"),
             ("env_mahal_d2", "REAL"),
             ("env_mcd_outlier_flag", "INTEGER"),
+            ("habitat_text_class", "TEXT"),
+            ("niche_bc_5d", "REAL"),
+            ("niche_sorensen_hv", "REAL"),
         ]
     ),
     "curation_triage": (

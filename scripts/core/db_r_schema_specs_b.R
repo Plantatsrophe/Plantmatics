@@ -75,7 +75,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         nearest_type_niche_basionym = "TEXT",
         nearest_type_basionym_edaphic_z = "REAL",
         env_mahal_d2 = "REAL",
-        env_mcd_outlier_flag = "INTEGER"
+        env_mcd_outlier_flag = "INTEGER",
+        habitat_text_class = "TEXT",
+        niche_bc_5d = "REAL",
+        niche_sorensen_hv = "REAL"
       )
     ))
   }
@@ -90,6 +93,9 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         solus_cec = "REAL",
         topo_hli_30m = "REAL",
         elevation_m = "REAL",
+        topo_tri_500m = "REAL",
+        topo_elev_range_500m = "REAL",
+        climate_source = "TEXT",
         ilr_texture_1 = "REAL",
         ilr_texture_2 = "REAL",
         fine_cfvo_pct = "REAL",

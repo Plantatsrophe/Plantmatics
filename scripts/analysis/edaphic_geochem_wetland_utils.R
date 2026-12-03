@@ -107,7 +107,7 @@ enrich_geochem_wetland_predictors <- function(df, db_conn = NULL, env_dir = "dat
       df$wetland_seepage_index[ok_wsi] <- round(pmin(1.0, pmax(0.0, wsi_raw[ok_wsi])), 4)
     }
   }
-  if (exists("mask_micro_scale_predictors_by_uncertainty", mode = "function")) df <- mask_micro_scale_predictors_by_uncertainty(df, cols = "wetland_seepage_index", max_uncertainty_m = 250.0)
+  if (exists("mask_micro_scale_predictors_by_uncertainty", mode = "function")) df <- mask_micro_scale_predictors_by_uncertainty(df, cols = "wetland_seepage_index", max_uncertainty_m = 1000.0)
   df
 }
 

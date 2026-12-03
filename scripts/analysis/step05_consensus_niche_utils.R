@@ -48,7 +48,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   if (length(vf) < 2L) return(1e-3); dg <- max(c(stats::sd(vf), stats::IQR(vf) / 1.349), na.rm = TRUE); if (!is.finite(dg) || dg <= 1e-8) 1e-3 else max(0.15 * dg, 1e-4)
 }, numeric(1)), cols)
 
-.prepare_partition_scores_glob <- function(bg_mat, rf_var_weights = NULL, coords_occ = NULL) {
+.prepare_partition_scores_glob <- function(bg_mat, rf_var_weights = NULL, coords_occ = NULL, env_dir = NULL, demo = FALSE) {
   if (is.null(bg_mat) || ncol(bg_mat) == 0L || nrow(bg_mat) < 6L) return(NULL)
   n_occ <- nrow(bg_mat)
   for (j in seq_len(ncol(bg_mat))) { cv <- bg_mat[, j]; if (any(!is.finite(cv))) { mj <- stats::median(cv[is.finite(cv)], na.rm = TRUE); bg_mat[!is.finite(cv), j] <- if (is.finite(mj)) mj else 0.0 } }
@@ -59,13 +59,15 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   has_c <- !is.null(coords_occ) && nrow(coords_occ) == n_occ && all(is.finite(as.numeric(coords_occ[, 1L]))) && all(is.finite(as.numeric(coords_occ[, 2L])))
   bg_ex <- NULL; bg_ec <- NULL
   if (has_c && n_occ >= 8L && exists(".generate_accessible_background_env", mode = "function")) {
-    bg_g <- tryCatch(.generate_accessible_background_env(coords_occ, bg_sub, n_bg = min(500L, max(150L, 3L * n_occ)), seed = 108L), error = function(e) NULL)
+    bg_g <- tryCatch(.generate_accessible_background_env(coords_occ, bg_sub, n_bg = min(500L, max(150L, 3L * n_occ)), seed = 108L, env_dir = env_dir, demo = demo), error = function(e) NULL)
     if (!is.null(bg_g) && nrow(bg_g$X_bg) >= 20L) { bg_ex <- bg_g$X_bg; bg_ec <- bg_g$coords }
   }
   comb_X <- if (!is.null(bg_ex)) rbind(bg_sub, bg_ex) else bg_sub
-  sc <- tryCatch(if (ncol(comb_X) >= 2L) as.data.frame(stats::prcomp(comb_X, center = TRUE, scale. = TRUE)$x[, 1:2, drop = FALSE]) else { z1 <- as.numeric(scale(comb_X[, 1L])); data.frame(PC1 = z1, PC2 = 0.05 * sin(seq_along(z1) * 0.37)) }, error = function(e) NULL)
+  pca_c <- tryCatch(if (ncol(comb_X) >= 2L) stats::prcomp(comb_X, center = TRUE, scale. = TRUE) else NULL, error = function(e) NULL)
+  var_2d <- if (!is.null(pca_c) && length(pca_c$sdev) >= 2L) round(100.0 * sum(pca_c$sdev[1:2]^2) / max(1e-9, sum(pca_c$sdev^2)), 2) else 100.0
+  sc <- if (!is.null(pca_c)) as.data.frame(pca_c$x[, 1:2, drop = FALSE]) else { z1 <- as.numeric(scale(comb_X[, 1L])); data.frame(PC1 = z1, PC2 = 0.05 * sin(seq_along(z1) * 0.37)) }
   if (is.null(sc)) return(NULL)
-  list(bg_sub = bg_sub, scores_glob = sc[seq_len(n_occ), 1:2, drop = FALSE], scores_M_all = sc, scores_M_bg = if (!is.null(bg_ex)) sc[(n_occ + 1L):nrow(sc), 1:2, drop = FALSE] else NULL, coords_occ = if (has_c) as.matrix(coords_occ) else NULL, coords_M_bg = bg_ec)
+  list(bg_sub = bg_sub, scores_glob = sc[seq_len(n_occ), 1:2, drop = FALSE], scores_M_all = sc, scores_M_bg = if (!is.null(bg_ex)) sc[(n_occ + 1L):nrow(sc), 1:2, drop = FALSE] else NULL, coords_occ = if (has_c) as.matrix(coords_occ) else NULL, coords_M_bg = bg_ec, var_2d_pct = var_2d)
 }
 .resolve_lineage_accessible_glob1 <- function(prep, idx_grp) {
   sc <- prep$scores_glob; if (is.null(prep$scores_M_bg) || is.null(prep$coords_occ) || is.null(prep$coords_M_bg)) return(sc)
@@ -204,8 +206,8 @@ compute_edaphic_schoener_d <- function(df, primary_edaph_vars = NULL, rf_var_wei
   do.call(rbind, lapply(seq_along(jobs), function(k) data.frame(Pair = meta[[k]]$pn, Taxon1 = meta[[k]]$sp1, Taxon2 = meta[[k]]$sp2, D_edaph = round(outs[[k]]$D_emp, 4), I_edaph = round(outs[[k]]$I_emp, 4), p_equiv_D_edaph = round(outs[[k]]$p_equiv_D, 4), p_bg_D_edaph = round(outs[[k]]$p_bg_D, 4), stringsAsFactors = FALSE)))
 }
 
-run_warren_niche_identity_tests <- function(df, env_vars = NULL, n_perm = 100, intraspecific_mode = FALSE, primary_env_vars = NULL, primary_clim_vars = NULL, primary_edaph_vars = NULL, rf_var_weights = NULL) {
-  message(sprintf("Executing Partitioned PCA-env Niche Equivalency & Background Similarity Tests (%d permutations per pair)...", n_perm))
+run_warren_niche_identity_tests <- function(df, env_vars = NULL, n_perm = 100, intraspecific_mode = FALSE, primary_env_vars = NULL, primary_clim_vars = NULL, primary_edaph_vars = NULL, rf_var_weights = NULL, env_dir = NULL, demo = FALSE) {
+  message(sprintf("Executing Partitioned PCA-env & n-Dimensional Hypervolume Niche Tests (%d permutations per pair)...", n_perm))
   cal <- .prepare_niche_calib_df(df, intraspecific_mode, primary_env_vars); dc <- cal$df_calib; gc <- cal$grp_col; cg <- cal$cand_groups; pairs <- cal$pairs
   psw <- is_post_selection_ecotype_groups(cg, cal$is_intra, cal$df)
   if (is.null(env_vars) || length(env_vars) == 0L) env_vars <- discover_candidate_eco_predictors(dc, FALSE, 3L)
@@ -224,7 +226,7 @@ run_warren_niche_identity_tests <- function(df, env_vars = NULL, n_perm = 100, i
   }
   ccal <- if (all(c("longitude", "latitude") %in% names(dc))) as.matrix(dc[, c("longitude", "latitude"), drop = FALSE]) else NULL
   Xcl <- if (length(cv) > 0L) Xr[, cv, drop = FALSE] else Xr; Xed <- if (length(ev) > 0L) Xr[, ev, drop = FALSE] else Xr; Xjt <- Xr[, jv, drop = FALSE]
-  pcl <- .prepare_partition_scores_glob(Xcl, NULL, ccal); ped <- .prepare_partition_scores_glob(Xed, NULL, ccal); pjt <- .prepare_partition_scores_glob(Xjt, NULL, ccal)
+  pcl <- .prepare_partition_scores_glob(Xcl, NULL, ccal, env_dir = env_dir, demo = demo); ped <- .prepare_partition_scores_glob(Xed, NULL, ccal, env_dir = env_dir, demo = demo); pjt <- .prepare_partition_scores_glob(Xjt, NULL, ccal, env_dir = env_dir, demo = demo)
   mk_row <- function(pn, s1, s2, n1, n2, dc_, ic_, de_, ie_, dj_, ij_, ps_, dax_, outc_) data.frame(Pair = pn, Taxon1 = s1, Taxon2 = s2, N1 = as.integer(n1), N2 = as.integer(n2), D_clim = dc_, I_clim = ic_, p_equiv_D_clim = ps_[1L], p_bg_D_clim = ps_[2L], D_edaph = de_, I_edaph = ie_, p_equiv_D_edaph = ps_[3L], p_bg_D_edaph = ps_[4L], D_joint = dj_, I_joint = ij_, Schoener_D = dj_, Warren_D = dj_, Warren_I = ij_, p_value_D = ps_[5L], p_value_I = ps_[6L], p_bg_D_joint = ps_[7L], p_bg_I_joint = ps_[8L], Niche_Divergence_Axis = dax_, Taxonomic_Inference = outc_, stringsAsFactors = FALSE)
   if (length(pairs) == 0L && length(cg) == 1L) {
     tx1 <- cg[1L]; n1 <- sum(gc == tx1, na.rm = TRUE)
@@ -250,6 +252,15 @@ run_warren_niche_identity_tests <- function(df, env_vars = NULL, n_perm = 100, i
     if (length(jr$D_null) > 0L) pl[[md$pn]] <- data.frame(Pair = md$pn, D_null = jr$D_null, I_null = jr$I_null, D_clim_null = cr$D_null, D_edaph_null = er$D_null)
   }
   sdf <- if (length(rl) > 0L) do.call(rbind, rl) else mk_row("", "", "", 0L, 0L, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rep(NA_real_, 8L), "", "")[0L, , drop = FALSE]
+  if (nrow(sdf) > 0L) sdf$PC1_PC2_Var_Pct <- rep(if (!is.null(pjt) && is.finite(pjt$var_2d_pct)) pjt$var_2d_pct else NA_real_, nrow(sdf))
+  if (nrow(sdf) > 0L && exists("run_nd_hypervolume_niche_tests", mode = "function")) {
+    cat_hv <- if (exists("discover_categorical_eco_predictors", mode = "function")) discover_categorical_eco_predictors(dc, min_finite = 6L, min_coverage_frac = 0.40) else character(0)
+    hv_df <- tryCatch(run_nd_hypervolume_niche_tests(dc, env_vars, cat_cols = cat_hv, group_col = if (cal$is_intra) "analysis_group" else "species_standardized", env_dir = env_dir, n_perm = if (isTRUE(psw)) 19L else min(199L, max(49L, as.integer(n_perm))), max_dims = 5L, demo = demo), error = function(e) NULL)
+    if (is.data.frame(hv_df) && nrow(hv_df) > 0L) {
+      k_s <- paste0(sdf$Taxon1, "__", sdf$Taxon2); mi <- match(k_s, paste0(hv_df$Taxon1, "__", hv_df$Taxon2)); mi2 <- match(k_s, paste0(hv_df$Taxon2, "__", hv_df$Taxon1)); mi[is.na(mi)] <- mi2[is.na(mi)]
+      for (hc in c("HV_Dims", "Var_ND_Pct", "BC_5D", "Mahal_D_5D", "Sorensen_HV", "Jaccard_HV", "HV_Beta_Total", "HV_Beta_Repl", "HV_Beta_Rich", "p_equiv_5D")) sdf[[hc]] <- ifelse(!is.na(mi), hv_df[[hc]][mi], NA_real_)
+    }
+  }
   list(summary = sdf, permutations = if (length(pl) > 0L) do.call(rbind, pl) else data.frame(), collinearity_blocks = bscr)
 }
 
@@ -273,8 +284,7 @@ compute_specimen_edaphic_z <- function(df, primary_edaph_vars = NULL, primary_cl
   if (length(atx) > 0L && length(azv) > 0L) {
     for (tx in atx) {
       ix <- which(af$is_anchor & gv == tx); if (length(ix) == 0L) ix <- which(af$tier_ok & gv == tx); if (length(ix) == 0L) ix <- which(!af$cl_noise & af$elig_coord & gv == tx); if (length(ix) == 0L) ix <- which(gv == tx)
-      wt <- rw[ix]; if (!any(wt > 0.0)) wt <- sw[ix]
-      zp[[tx]] <- list(mu = stats::setNames(vapply(azv, function(cl) .s05_w_mean(X_azv[ix, cl], wt), numeric(1)), azv), sd = stats::setNames(vapply(azv, function(cl) .s05_w_sd(X_azv[ix, cl], wt, sf[[cl]]), numeric(1)), azv))
+      wt <- rw[ix]; if (!any(wt > 0.0)) wt <- sw[ix]; zp[[tx]] <- list(mu = stats::setNames(vapply(azv, function(cl) .s05_w_mean(X_azv[ix, cl], wt), numeric(1)), azv), sd = stats::setNames(vapply(azv, function(cl) .s05_w_sd(X_azv[ix, cl], wt, sf[[cl]]), numeric(1)), azv))
     }
     for (cl in azv) { bsd <- mean(vapply(zp, function(pr) pr$sd[[cl]], numeric(1)), na.rm = TRUE); if (is.finite(bsd) && bsd > 0.0) for (tx in atx) zp[[tx]]$sd[[cl]] <- max(0.5 * zp[[tx]]$sd[[cl]] + 0.5 * bsd, sf[[cl]]) }
   }
@@ -285,25 +295,16 @@ compute_specimen_edaphic_z <- function(df, primary_edaph_vars = NULL, primary_cl
       wr <- stats::setNames(rep(0.25 * mp, length(vs)), vs); wh <- suppressWarnings(as.numeric(rf_var_weights[ht])); wh[!is.finite(wh) | wh <= 0.0] <- 0.25 * mp; wr[ht] <- wh; wo <- wr / sum(wr)
     }; wo
   }
-  edu <- if (length(ped) > 0L) intersect(ped, azv) else intersect(pev, azv); clu <- intersect(pcv, azv); enu <- if (length(pev) > 0L) intersect(pev, azv) else azv
-  wed <- rsw(edu); wcl <- rsw(clu); wen <- rsw(enu); Gz <- length(atx)
+  edu <- if (length(ped) > 0L) intersect(ped, azv) else intersect(pev, azv); clu <- intersect(pcv, azv); enu <- if (length(pev) > 0L) intersect(pev, azv) else azv; wed <- rsw(edu); wcl <- rsw(clu); wen <- rsw(enu); Gz <- length(atx)
   eval_zm <- function(vm, wm, nfb) {
-    out <- matrix(nfb, n, Gz, dimnames = list(NULL, atx)); okw <- is.finite(wm) & (wm > 0.0)
-    if (Gz == 0L || length(vm) == 0L || !any(okw)) return(out)
-    vs <- vm[okw]; wv <- as.numeric(wm[okw]); Xs <- X_azv[, vs, drop = FALSE]; fin <- is.finite(Xs); den <- as.numeric(fin %*% wv); okr <- den > 0.0
-    if (!any(okr)) return(out)
+    out <- matrix(nfb, n, Gz, dimnames = list(NULL, atx)); okw <- is.finite(wm) & (wm > 0.0); if (Gz == 0L || length(vm) == 0L || !any(okw)) return(out)
+    vs <- vm[okw]; wv <- as.numeric(wm[okw]); Xs <- X_azv[, vs, drop = FALSE]; fin <- is.finite(Xs); den <- as.numeric(fin %*% wv); okr <- den > 0.0; if (!any(okr)) return(out)
     for (ti in seq_len(Gz)) { pr <- zp[[atx[ti]]]; Z2 <- sweep(sweep(Xs, 2L, pr$mu[vs], "-"), 2L, pmax(pr$sd[vs], sf[vs], 1e-4), "/")^2; Z2[!fin] <- 0.0; out[okr, ti] <- sqrt(pmax(0.0, as.numeric(Z2[okr, , drop = FALSE] %*% wv) / den[okr])) }
     out
   }
-  Z_ed <- eval_zm(edu, wed, 0.0); Z_cl <- eval_zm(clu, wcl, NA_real_); Z_all <- eval_zm(enu, wen, 0.0)
-  gi <- match(gv, atx); okg <- !is.na(gi); ig <- cbind(which(okg), gi[okg])
-  ez_o <- numeric(n); cz_o <- rep(NA_real_, n); az_o <- numeric(n)
-  if (any(okg)) { ez_o[okg] <- Z_ed[ig]; cz_o[okg] <- Z_cl[ig]; az_o[okg] <- Z_all[ig] }
-  ezf <- function(idx, ttx, mode = "edaphic") {
-    nfb <- if (identical(mode, "climatic")) NA_real_ else 0.0; ti <- match(as.character(ttx), atx)
-    if (is.na(ttx) || is.na(ti)) return(nfb)
-    if (identical(mode, "climatic")) Z_cl[idx, ti] else if (identical(mode, "env")) Z_all[idx, ti] else Z_ed[idx, ti]
-  }
+  Z_ed <- eval_zm(edu, wed, 0.0); Z_cl <- eval_zm(clu, wcl, NA_real_); Z_all <- eval_zm(enu, wen, 0.0); gi <- match(gv, atx); okg <- !is.na(gi); ig <- cbind(which(okg), gi[okg])
+  ez_o <- numeric(n); cz_o <- rep(NA_real_, n); az_o <- numeric(n); if (any(okg)) { ez_o[okg] <- Z_ed[ig]; cz_o[okg] <- Z_cl[ig]; az_o[okg] <- Z_all[ig] }
+  ezf <- function(idx, ttx, mode = "edaphic") { nfb <- if (identical(mode, "climatic")) NA_real_ else 0.0; ti <- match(as.character(ttx), atx); if (is.na(ttx) || is.na(ti)) return(nfb); if (identical(mode, "climatic")) Z_cl[idx, ti] else if (identical(mode, "env")) Z_all[idx, ti] else Z_ed[idx, ti] }
   list(edaphic_z_score = round(ez_o, 4), climatic_z_score = round(cz_o, 4), env_z_score = round(az_o, 4), primary_edaph_vars = edu, primary_clim_vars = clu, primary_env_vars = enu, rf_var_weights = wen, Z_ed = Z_ed, Z_cl = Z_cl, Z_all = Z_all, eval_specimen_z = ezf)
 }
 

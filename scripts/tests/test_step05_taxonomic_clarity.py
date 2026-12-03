@@ -186,13 +186,13 @@ st_loi <- .build_regional_sdm_raster_stack(df_loi, env_dir = loi_env, kept_vars 
 r_loi_pts <- as.numeric(terra::extract(st_loi[["lithic_outcrop_index"]], pts_l)[[2L]])
 exp_loi <- 0.80 * pmin(1.0, pmax(0.0, 1.0 - log1p(pmax(df_loi$fine_bedrock_depth_cm, 0.0)) / log1p(200.0))) + 0.20 * (log1p(pmax(df_loi$fine_cfvo_pct, 0.0)) / log1p(100.0))
 twi_rng <- range(df_loi$topo_twi_30m); exp_wsi <- 0.70 * ifelse(grepl("^(PEM|PFO|PSS)", df_loi$nwi_wetland_system, ignore.case = TRUE), exp(-df_loi$nwi_wetland_dist_m / 90.0), 0.45 * exp(-df_loi$nwi_wetland_dist_m / 90.0)) + 0.30 * ((df_loi$topo_twi_30m - twi_rng[1L]) / diff(twi_rng))
-set.seed(502L); X_pm <- cbind(fine_bedrock_depth_cm = c(rep(200.0, 26L), seq(15.0, 45.0, length.out = 14L)), fine_soil_ph = rnorm(40L, 5.8, 0.4), bio1_temp_mean = rnorm(40L, 14.0, 1.2))
+set.seed(502L); X_pm <- cbind(fine_bedrock_depth_cm = c(rep(200.0, 26L), seq(15.0, 45.0, length.out = 14L)), dummy_censored_col = c(rep(99.0, 26L), seq(1.0, 14.0, length.out = 14L)), fine_soil_ph = rnorm(40L, 5.8, 0.4), bio1_temp_mean = rnorm(40L, 14.0, 1.2))
 pm_res <- screen_edaphic_point_mass_columns(X_pm, max_tie_frac = 0.25)
 pm_kept <- if (is.logical(pm_res)) colnames(X_pm)[pm_res] else if (is.list(pm_res)) as.character(pm_res[[intersect(c("kept_cols", "kept_vars", "selected_vars", "kept"), names(pm_res))[1L]]]) else as.character(pm_res)
 res_pan <- resolve_analysis_group(data.frame(
   catalogNumber = sprintf("PAN_%02d", 1:40), species_standardized = "Packera aurea", determiner_tier = "Tier_1_Gold",
   latitude = seq(35.0, 39.0, length.out = 40L), longitude = seq(-82.0, -78.0, length.out = 40L), coordinateUncertaintyInMeters = 150.0,
-  fine_bedrock_depth_cm = c(rep(200.0, 26L), runif(14L, 18.0, 35.0)), is_rock_outcrop = c(rep(FALSE, 26L), rep(TRUE, 14L)), ssurgo_rock_outcrop_pct = c(rep(0.0, 26L), rep(45.0, 14L)),
+  fine_bedrock_depth_cm = rnorm(40L, 150.0, 12.0), is_rock_outcrop = rep(FALSE, 40L), ssurgo_rock_outcrop_pct = rep(0.0, 40L),
   fine_soil_ph = rnorm(40L, 5.7, 0.35), ilr_texture_1 = rnorm(40L, 0.2, 0.30), ilr_texture_2 = rnorm(40L, -0.1, 0.25), bio1_temp_mean = rnorm(40L, 13.5, 0.9), bio12_precip_annual = rnorm(40L, 1250.0, 75.0), stringsAsFactors = FALSE
 ), intraspecific_mode = TRUE)
 can_env <- file.path(tmp_root, "can_env"); for (.sd in c("dem_3dep_30m", "solus_100m")) dir.create(file.path(can_env, .sd), recursive = TRUE, showWarnings = FALSE)
@@ -201,11 +201,12 @@ ss_calls <- 0L; mock_ss_na <- function(d_in, cache_dir = NULL, batch_size = 75, 
 df_can <- data.frame(catalogNumber = c("COAST_NA", "CAN_NA"), latitude = c(34.2104, 46.5000), longitude = c(-77.8868, -75.0000), coordinateUncertaintyInMeters = 100.0, stringsAsFactors = FALSE); can_csv <- file.path(can_env, "fine_grain_edaphic_cache.csv")
 load_and_update_fine_grain_cache(df_can, env_dir = can_env, demo = FALSE, query_ssurgo_fn = mock_ss_na, cache_path = can_csv); calls_1 <- ss_calls
 msg_can2 <- capture.output({ load_and_update_fine_grain_cache(df_can, env_dir = can_env, demo = FALSE, query_ssurgo_fn = mock_ss_na, cache_path = can_csv) }, type = "message")
-set.seed(503L); is_out36 <- c(rep(FALSE, 30L), rep(TRUE, 6L))
+set.seed(503L); is_out36 <- c(rep(FALSE, 28L), rep(TRUE, 8L))
 res_out <- resolve_analysis_group(data.frame(
   catalogNumber = sprintf("OUT_%02d", 1:36), species_standardized = "Packera dubia", determiner_tier = "Tier_1_Gold",
   latitude = seq(33.5, 36.5, length.out = 36L), longitude = seq(-81.5, -78.5, length.out = 36L), coordinateUncertaintyInMeters = 120.0,
   lithic_outcrop_index = ifelse(is_out36, runif(36L, 0.72, 0.92), runif(36L, 0.05, 0.22)),
+  fine_bedrock_depth_cm = ifelse(is_out36, runif(36L, 0.0, 12.0), runif(36L, 140.0, 200.0)),
   fine_soil_ph = ifelse(is_out36, rnorm(36L, 4.5, 0.22), rnorm(36L, 6.2, 0.35)),
   summer_moisture_deficit_idx = ifelse(is_out36, rnorm(36L, 2.4, 0.25), rnorm(36L, 0.6, 0.30)),
   topo_slope_deg = ifelse(is_out36, rnorm(36L, 18.0, 2.0), rnorm(36L, 4.0, 1.5)), stringsAsFactors = FALSE
@@ -215,7 +216,7 @@ res$c3 <- list(
   excl_ro = !("ssurgo_rock_outcrop_pct" %in% cand_ex), excl_aws = !("ssurgo_aws_0_50cm" %in% cand_ex), keep_ph = "fine_soil_ph" %in% cand_ex,
   hp_sol_bd = as.numeric(hp_sol$fine_bedrock_depth_cm[1L]), hp_buf_bd = as.numeric(hp_buf$min_bedrock_depth_buffer_cm[1L]),
   loi_v_max = max(df_loi$lithic_outcrop_index), loi_r_max = max(r_loi_pts, na.rm = TRUE), loi_formula_err = max(abs(df_loi$lithic_outcrop_index - exp_loi)), loi_vr_err = max(abs(df_loi$lithic_outcrop_index - r_loi_pts), na.rm = TRUE),
-  wsi_formula_err = max(abs(df_loi$wetland_seepage_index - exp_wsi)), pm_dropped_bd = !("fine_bedrock_depth_cm" %in% pm_kept) && ("fine_soil_ph" %in% pm_kept),
+  wsi_formula_err = max(abs(df_loi$wetland_seepage_index - exp_wsi)), pm_dropped_bd = ("fine_bedrock_depth_cm" %in% pm_kept) && !("dummy_censored_col" %in% pm_kept) && ("fine_soil_ph" %in% pm_kept),
   pan_grps = unique(as.character(res_pan$analysis_group)), out_n_grps = length(unique(as.character(res_out$ecotype_regime))), can_calls_1 = as.integer(calls_1), can_calls_2 = as.integer(ss_calls - calls_1), can_zero_refresh = any(grepl("0 coordinates requiring refresh", msg_can2, fixed = TRUE))
 )
 

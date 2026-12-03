@@ -105,7 +105,7 @@ is_fine_edaphic_type_or_anchor_eligible <- function(df, max_edaphic_unc_m = 1000
   )
 }
 
-mask_micro_scale_predictors_by_uncertainty <- function(df, cols = STEP05_MICRO_SCALE_PREDICTORS, max_uncertainty_m = 250.0) {
+mask_micro_scale_predictors_by_uncertainty <- function(df, cols = STEP05_MICRO_SCALE_PREDICTORS, max_uncertainty_m = 1000.0) {
   if (is.null(df) || !is.data.frame(df) || nrow(df) == 0L) return(df)
   elig <- is_micro_scale_coord_eligible(df, max_uncertainty_m = max_uncertainty_m)
   target_cols <- intersect(as.character(cols), names(df))

@@ -110,7 +110,7 @@ results$bedrock <- list(
   bd_with_550m_only = as.numeric(df_bd_out2$min_bedrock_depth_buffer_cm[1L])
 )
 
-# 3. 30 m microtopography and NWI seepage gated at <= 250 m without cache refresh loops
+# 3. 30 m microtopography and NWI seepage gated at <= 1000 m (Marcer et al. 2022) plus 500 m buffered TRI
 micro_env <- file.path(tmp_root, "micro_env")
 dir.create(file.path(micro_env, "dem_3dep_30m"), recursive = TRUE, showWarnings = FALSE)
 r_dem <- terra::rast(xmin = -80.10, xmax = -79.90, ymin = 35.90, ymax = 36.10, nrows = 300, ncols = 300, crs = "EPSG:4326")
@@ -122,7 +122,7 @@ df_m_in <- data.frame(
   catalogNumber = sprintf("MIC_%d", 1:5),
   latitude = c(35.98, 35.99, 36.00, 36.01, 36.02),
   longitude = c(-80.02, -80.01, -80.00, -79.99, -79.98),
-  coordinateUncertaintyInMeters = c(120.0, 250.0, 260.0, 800.0, NA_real_),
+  coordinateUncertaintyInMeters = c(120.0, 250.0, 800.0, 1500.0, NA_real_),
   soil_ph = c(5.2, 5.4, 5.6, 5.8, 6.0),
   soil_sand = c(40.0, 42.0, 44.0, 46.0, 48.0),
   soil_clay = c(20.0, 22.0, 24.0, 26.0, 28.0),
@@ -146,6 +146,7 @@ results$micro_gate <- list(
   direct_twi_fin = is.finite(df_topo_direct$topo_twi_30m),
   direct_elev_fin = is.finite(df_topo_direct$elevation_m),
   direct_slope_fin = is.finite(df_topo_direct$topo_slope_deg),
+  direct_tri500_fin = is.finite(df_topo_direct$topo_tri_500m),
   wsi_fin = is.finite(df_wsi_direct$wetland_seepage_index),
   nwi_flag = as.integer(df_wsi_direct$is_nwi_wetland),
   cache_tpi_fin = is.finite(df_c1$topo_tpi_30m),
@@ -282,18 +283,19 @@ class TestStep05LayerHygiene(unittest.TestCase):
         self.assertAlmostEqual(float(bd["bd_with_90m_and_550m"]), 15.0, places=1)
         self.assertAlmostEqual(float(bd["bd_with_550m_only"]), 180.0, places=1)
 
-    def test_micro_topography_and_nwi_decay_250m_uncertainty_gate(self) -> None:
-        """30 m TPI/HLI/TWI and 60 m NWI decay require <= 250 m without triggering cache refresh loops."""
+    def test_micro_topography_and_nwi_decay_1000m_uncertainty_gate(self) -> None:
+        """30 m TPI/HLI/TWI and NWI seepage retain <= 1000 m records while 500 m TRI stays finite for all."""
         mg = self.results["micro_gate"]
-        self.assertEqual(mg["direct_tpi_fin"], [True, True, False, False, False])
-        self.assertEqual(mg["direct_hli_fin"], [True, True, False, False, False])
-        self.assertEqual(mg["direct_twi_fin"], [True, True, False, False, False])
-        self.assertEqual(mg["wsi_fin"], [True, True, False, False, False])
+        self.assertEqual(mg["direct_tpi_fin"], [True, True, True, False, False])
+        self.assertEqual(mg["direct_hli_fin"], [True, True, True, False, False])
+        self.assertEqual(mg["direct_twi_fin"], [True, True, True, False, False])
+        self.assertEqual(mg["wsi_fin"], [True, True, True, False, False])
         self.assertEqual(mg["direct_elev_fin"], [True, True, True, True, True])
         self.assertEqual(mg["direct_slope_fin"], [True, True, True, True, True])
+        self.assertEqual(mg["direct_tri500_fin"], [True, True, True, True, True])
         self.assertEqual(mg["nwi_flag"], [1, 1, 1, 1, 1])
-        self.assertEqual(mg["cache_tpi_fin"], [True, True, False, False, False])
-        self.assertEqual(mg["cache_c2_tpi_fin"], [True, True, False, False, False])
+        self.assertEqual(mg["cache_tpi_fin"], [True, True, True, False, False])
+        self.assertEqual(mg["cache_c2_tpi_fin"], [True, True, True, False, False])
         self.assertTrue(bool(mg["cache_c2_zero_refresh"]))
 
     def test_partial_polaris_override_disabled(self) -> None:

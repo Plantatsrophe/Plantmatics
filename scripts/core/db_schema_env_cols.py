@@ -75,6 +75,9 @@ ENVIRONMENTAL_CACHE_COLUMNS: Tuple[str, ...] = (
     "topo_hli_30m",
     "topo_twi_30m",
     "elevation_m",
+    "topo_tri_500m",
+    "topo_elev_range_500m",
+    "climate_source",
     "fine_soil_ph",
     "fine_soil_sand",
     "fine_soil_clay",
@@ -130,6 +133,7 @@ ENVIRONMENTAL_TEXT_COLS: Set[str] = {
     "outcrop_class",
     "sgmc_lithology_class",
     "nwi_wetland_system",
+    "climate_source",
 }
 
 ENVIRONMENTAL_BOOL_COLS: Set[str] = {

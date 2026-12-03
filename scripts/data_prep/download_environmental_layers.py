@@ -45,6 +45,15 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from scripts.data_prep.env_climate_soil_utils import (
+    CHELSA_BIO_SPECS,
+    CHELSA_V2_BASE_URL,
+    SOILGRIDS_SURFACE_SPECS,
+    ensure_chelsa_1km_layers,
+    ensure_soilgrids_surface_layers,
+    inspect_chelsa_1km_cache,
+    inspect_soilgrids_surface_cache,
+)
 from scripts.data_prep.env_sgmc_3dep_utils import (
     MIN_VALID_FILE_BYTES,
     SGMC_SCIENCEBASE_CHILDREN_URL,
@@ -247,8 +256,9 @@ def ensure_environmental_layers(
     demo: bool = False,
     max_workers: int = 6,
     rscript_bin: Optional[str] = None,
+    include_climate_soil: bool = False,
 ) -> Dict[str, Any]:
-    """Verify SOLUS100, USGS SGMC, and 30 m DEM caches; download only missing layers atomically."""
+    """Verify SOLUS100, USGS SGMC, 30 m DEM, and optional CHELSA 1 km / SoilGrids caches."""
     if (
         demo
         or skip
@@ -269,19 +279,22 @@ def ensure_environmental_layers(
         sgmc_existing = inspect_sgmc_cache(env_path / "sgmc", env_dir=env_path)
         req_tiles = collect_voucher_dem_tiles(vouchers_csv=vouchers_path, workspace_root=workspace_root, db_path=db_path)
         dem_ready, _ = inspect_dem_3dep_cache(env_path / "dem_3dep_30m", req_tiles)
-        if solus_ready and sgmc_existing is not None and dem_ready:
+        chelsa_ready, _ = inspect_chelsa_1km_cache(env_path / "climate_chelsa_1km") if include_climate_soil else (True, [])
+        soil_ready, _ = inspect_soilgrids_surface_cache(env_path / "soil_world") if include_climate_soil else (True, [])
+        if solus_ready and sgmc_existing is not None and dem_ready and chelsa_ready and soil_ready:
             logger.info(
-                f"Verified cached SOLUS100, USGS SGMC, and 3DEP 30 m DEM layers in {env_path} "
+                f"Verified cached environmental layers in {env_path} "
                 f"( Cohort DEM tiles: {len(req_tiles)}; skipping download )."
             )
-            return {
-                "status": "cached",
-                "layers": {
-                    "solus_100m": {"status": "cached"},
-                    "sgmc": {"status": "cached", "path": str(sgmc_existing)},
-                    "dem_3dep_30m": {"status": "cached", "required_tiles": len(req_tiles)},
-                },
+            layers_map: Dict[str, Any] = {
+                "solus_100m": {"status": "cached"},
+                "sgmc": {"status": "cached", "path": str(sgmc_existing)},
+                "dem_3dep_30m": {"status": "cached", "required_tiles": len(req_tiles)},
             }
+            if include_climate_soil:
+                layers_map["climate_chelsa_1km"] = {"status": "cached"}
+                layers_map["soil_world_0_15cm"] = {"status": "cached"}
+            return {"status": "cached", "layers": layers_map}
 
     env_path.mkdir(parents=True, exist_ok=True)
     solus_res = ensure_solus100_layers(env_path, force=force, max_workers=min(4, max(1, int(max_workers))))
@@ -295,22 +308,25 @@ def ensure_environmental_layers(
         max_workers=max(1, int(max_workers)),
         rscript_bin=rscript_bin,
     )
+    layers_out: Dict[str, Any] = {"solus_100m": solus_res, "sgmc": sgmc_res, "dem_3dep_30m": dem_res}
+    if include_climate_soil:
+        layers_out["climate_chelsa_1km"] = ensure_chelsa_1km_layers(
+            env_path, force=force, max_workers=max(1, min(8, int(max_workers))), rscript_bin=rscript_bin
+        )
+        layers_out["soil_world_0_15cm"] = ensure_soilgrids_surface_layers(
+            env_path, force=force, max_workers=max(1, min(4, int(max_workers))), rscript_bin=rscript_bin
+        )
 
-    statuses = {solus_res["status"], sgmc_res["status"], dem_res["status"]}
+    statuses = {str(v["status"]) for v in layers_out.values()}
     overall = (
         "cached"
         if statuses == {"cached"}
         else ("ready" if statuses <= {"cached", "downloaded", "deferred_no_vouchers"} else "partial")
     )
     logger.info(
-        f"Summary: SOLUS100={solus_res['status']}, "
-        f"USGS_SGMC={sgmc_res['status']}, "
-        f"DEM_3DEP_30M={dem_res['status']}."
+        "Summary: " + ", ".join(f"{k}={v['status']}" for k, v in layers_out.items()) + "."
     )
-    return {
-        "status": overall,
-        "layers": {"solus_100m": solus_res, "sgmc": sgmc_res, "dem_3dep_30m": dem_res},
-    }
+    return {"status": overall, "layers": layers_out}
 
 
 def build_cli_parser() -> argparse.ArgumentParser:
@@ -325,6 +341,7 @@ def build_cli_parser() -> argparse.ArgumentParser:
     parser.add_argument("--skip", action="store_true", default=False, help="Skip all downloads immediately (no-op).")
     parser.add_argument("--demo", action="store_true", default=False, help="Skip downloads in ephemeral --demo mode.")
     parser.add_argument("-j", "--workers", type=int, default=6, help="Concurrent download worker threads (default: 6).")
+    parser.add_argument("--include-climate-soil", action="store_true", default=False, help="Also ensure CHELSA v2.1 1 km North America climate and SoilGrids 0-15 cm layers.")
     parser.add_argument("--strict", action="store_true", default=False, help="Exit with non-zero status if any missing environmental layer fails to download.")
     return parser
 
@@ -340,6 +357,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         skip=args.skip,
         demo=args.demo,
         max_workers=args.workers,
+        include_climate_soil=args.include_climate_soil,
     )
     if args.strict and summary["status"] not in ("cached", "ready", "skipped"):
         return 1
@@ -359,13 +377,20 @@ __all__ = [
     "USGS_3DEP_EXPORT_URL",
     "build_cli_parser",
     "collect_voucher_dem_tiles",
+    "CHELSA_BIO_SPECS",
+    "CHELSA_V2_BASE_URL",
+    "SOILGRIDS_SURFACE_SPECS",
+    "ensure_chelsa_1km_layers",
     "ensure_dem_3dep_layers",
     "ensure_environmental_layers",
     "ensure_sgmc_layer",
+    "ensure_soilgrids_surface_layers",
     "ensure_solus100_layers",
     "format_dem_tile_id",
+    "inspect_chelsa_1km_cache",
     "inspect_dem_3dep_cache",
     "inspect_sgmc_cache",
+    "inspect_soilgrids_surface_cache",
     "inspect_solus_cache",
     "main",
     "resolve_sgmc_download_candidates",

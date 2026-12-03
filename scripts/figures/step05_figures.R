@@ -12,7 +12,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 .classify_env_domain <- function(var_names) {
   vapply(as.character(var_names), function(v) {
     vl <- tolower(v)
-    if (grepl("^bio[0-9]+|temp|precip|clim|summer_moisture|maritime_continentality", vl)) return("Climatic (WorldClim)")
+    if (grepl("^bio[0-9]+|temp|precip|clim|summer_moisture|maritime_continentality", vl)) return("Climatic (CHELSA / WorldClim)")
     if (grepl("wetland_seepage|nwi_wetland|nwpl_|hydric|seepage", vl)) return("Hydro-Edaphic (NWI/TWI)")
     if (grepl("elev|slope|aspect|tpi|tri|hli|twi|topo|dem", vl)) return("Topographic (3DEP)")
     "Fine-Scale Edaphic & Lithic"
@@ -83,10 +83,12 @@ render_step05a_ecological_niche_png <- function(
     pretty_lbl <- if (exists("format_predictor_labels", mode = "function")) format_predictor_labels(imp_top$var) else gsub("_", " ", imp_top$var)
     imp_top$lbl <- factor(wrap_clean_label_r(pretty_lbl, width = 34L), levels = rev(unique(wrap_clean_label_r(pretty_lbl, width = 34L))))
     cv_acc <- if ("spatial_block_cv_acc" %in% names(vdf) && any(is.finite(suppressWarnings(as.numeric(vdf$spatial_block_cv_acc))))) stats::median(suppressWarnings(as.numeric(vdf$spatial_block_cv_acc)), na.rm = TRUE) else NA_real_
+    end_acc <- if (is.list(srf_res) && !is.null(srf_res$Endemic_WithinRange_CV_Acc) && is.finite(suppressWarnings(as.numeric(srf_res$Endemic_WithinRange_CV_Acc[1L])))) as.numeric(srf_res$Endemic_WithinRange_CV_Acc[1L]) else NA_real_
+    sub_imp <- if (is.finite(cv_acc) && is.finite(end_acc)) sprintf("Macro CV = %.1f%% | Narrow-endemic within-range CV = %.1f%%", 100.0 * cv_acc, 100.0 * end_acc) else if (is.finite(cv_acc)) sprintf("Spatial block CV accuracy = %.1f%% (non-MEM predictors)", 100.0 * cv_acc) else "VIF-pruned climatic, hydro-edaphic, lithic & topographic predictors"
     ggplot2::ggplot(imp_top, ggplot2::aes(x = .data$imp, y = .data$lbl, fill = .data$domain)) +
       ggplot2::geom_col(alpha = 0.88, color = "#374151", linewidth = 0.35, na.rm = TRUE) +
       ggplot2::scale_fill_manual(
-        values = c("Climatic (WorldClim)" = "#56B4E9", "Fine-Scale Edaphic & Lithic" = "#D55E00", "Hydro-Edaphic (NWI/TWI)" = "#0072B2", "Topographic (3DEP)" = "#009E73"),
+        values = c("Climatic (CHELSA / WorldClim)" = "#56B4E9", "Fine-Scale Edaphic & Lithic" = "#D55E00", "Hydro-Edaphic (NWI/TWI)" = "#0072B2", "Topographic (3DEP)" = "#009E73"),
         name = NULL
       ) +
       theme_packera_pub(base_size = 9.2) +
@@ -94,7 +96,7 @@ render_step05a_ecological_niche_png <- function(
       ggplot2::guides(fill = ggplot2::guide_legend(nrow = 2L)) +
       ggplot2::labs(
         title = "A. Spatial Block-CV Random Forest Importance",
-        subtitle = if (is.finite(cv_acc)) sprintf("Spatial block CV accuracy = %.1f%% (non-MEM predictors)", 100.0 * cv_acc) else "VIF-pruned climatic, hydro-edaphic, lithic & topographic predictors",
+        subtitle = sub_imp,
         x = "Permutation / Impurity Variable Importance", y = NULL
       )
   } else ggplot2::ggplot() + theme_packera_pub() + ggplot2::labs(title = "A. Spatial RF Predictor Importance")
@@ -155,17 +157,26 @@ render_step05a_ecological_niche_png <- function(
   p_schoener <- if (!is_single_niche && nrow(nsum) > 0L && !is.na(sd_col)) {
     nsum$D_val <- suppressWarnings(as.numeric(nsum[[sd_col]]))
     nsum$p_val <- if (!is.na(pv_col)) suppressWarnings(as.numeric(nsum[[pv_col]])) else rep(NA_real_, nrow(nsum))
+    has_5d <- ("BC_5D" %in% names(nsum)) && any(is.finite(suppressWarnings(as.numeric(nsum$BC_5D))))
+    nsum$BC5_val <- if (has_5d) suppressWarnings(as.numeric(nsum$BC_5D)) else rep(NA_real_, nrow(nsum))
+    nsum$fill_v <- if (has_5d) ifelse(is.finite(nsum$BC5_val), nsum$BC5_val, nsum$D_val) else nsum$D_val
+    v2_pct <- if ("PC1_PC2_Var_Pct" %in% names(nsum)) stats::median(suppressWarnings(as.numeric(nsum$PC1_PC2_Var_Pct)), na.rm = TRUE) else NA_real_
+    vnd_pct <- if ("Var_ND_Pct" %in% names(nsum)) stats::median(suppressWarnings(as.numeric(nsum$Var_ND_Pct)), na.rm = TRUE) else NA_real_
     wrap_ecotype <- function(v) ifelse(grepl("^(Ecotype|Morphotype|Complex|Cluster)", v), wrap_clean_label_r(gsub("_", " ", v), width = 22L), v)
     nsum$t1_short <- wrap_ecotype(abbreviate_icn_taxon(nsum[[t1_col]], abbreviate_genus = TRUE))
     nsum$t2_short <- wrap_ecotype(abbreviate_icn_taxon(nsum[[t2_col]], abbreviate_genus = TRUE))
     d_face <- if (any(grepl("^(Ecotype|Morphotype|Complex|Cluster)", active_groups))) "plain" else "italic"
-    nsum$lbl <- ifelse(is.finite(nsum$p_val) & nsum$p_val < 0.05, sprintf("%.2f*", nsum$D_val), sprintf("%.2f", nsum$D_val))
-    ggplot2::ggplot(nsum, ggplot2::aes(x = .data$t1_short, y = .data$t2_short, fill = .data$D_val)) +
+    nsum$lbl <- if (has_5d && length(active_groups) <= 8L) {
+      ifelse(is.finite(nsum$BC5_val), sprintf("BC5=%.2f\nD2=%.2f%s", nsum$BC5_val, nsum$D_val, ifelse(is.finite(nsum$p_val) & nsum$p_val < 0.05, "*", "")), sprintf("%.2f", nsum$D_val))
+    } else ifelse(is.finite(nsum$p_val) & nsum$p_val < 0.05, sprintf("%.2f*", nsum$fill_v), sprintf("%.2f", nsum$fill_v))
+    d_title <- if (has_5d) "D. 5D Hypervolume (BC) & 2D PCA-env Overlap" else "D. Pairwise PCA-env Niche Overlap (Schoener's D)"
+    d_sub <- if (has_5d && is.finite(v2_pct) && is.finite(vnd_pct)) sprintf("5D FAMD hypervolume (%.0f%% var) vs. 2D PCA-env (%.0f%% var)", vnd_pct, v2_pct) else "Broennimann et al. (2012) KDE (* = background test p < 0.05)"
+    ggplot2::ggplot(nsum, ggplot2::aes(x = .data$t1_short, y = .data$t2_short, fill = .data$fill_v)) +
       ggplot2::geom_tile(color = "white", linewidth = 0.45) +
-      ggplot2::geom_text(ggplot2::aes(label = .data$lbl), size = if (length(active_groups) > 12L) 2.2 else 2.8, color = ifelse(nsum$D_val > 0.55, "#111827", "white")) +
-      ggplot2::scale_fill_viridis_c(option = "viridis", limits = c(0, 1), name = "Schoener's D") + theme_packera_pub(base_size = 9.2) +
+      ggplot2::geom_text(ggplot2::aes(label = .data$lbl), size = if (length(active_groups) > 12L) 2.2 else if (has_5d && length(active_groups) <= 8L) 2.45 else 2.8, color = ifelse(nsum$fill_v > 0.55, "#111827", "white"), lineheight = 0.90) +
+      ggplot2::scale_fill_viridis_c(option = "viridis", limits = c(0, 1), name = if (has_5d) "5D BC Overlap" else "Schoener's D") + theme_packera_pub(base_size = 9.2) +
       ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 36, hjust = 1, face = d_face), axis.text.y = ggplot2::element_text(face = d_face)) +
-      ggplot2::labs(title = "D. Pairwise PCA-env Niche Overlap (Schoener's D)", subtitle = "Broennimann et al. (2012) KDE (* = background test p < 0.05)", x = NULL, y = NULL)
+      ggplot2::labs(title = d_title, subtitle = d_sub, x = NULL, y = NULL)
   } else if (nrow(ibe_df) > 0L && all(c("Modality", "Pure_Edaphic_AdjR2", "Pure_Climate_AdjR2", "Pure_Space_MEM_AdjR2") %in% names(ibe_df))) {
     ibe_long <- rbind(
       data.frame(Modality = as.character(ibe_df$Modality), Partition = "Pure Edaphic [A|B,C]", AdjR2 = pmax(0.0, suppressWarnings(as.numeric(ibe_df$Pure_Edaphic_AdjR2))), stringsAsFactors = FALSE),
@@ -348,7 +359,7 @@ render_step05b_hopkins_phenology_png <- function(
   save_packera_png_300(plate_05b, file.path(fdir, "fig05b_hopkins_circular_phenology.png"), width = 14.0, height = dyn_h_05b, also_copy_to = out_pheno_path)
 }
 
-for (.s05_sub in c("step05_sdm_figures.R", "step05d_substrate_figures.R")) {
+for (.s05_sub in c("step05_ecotype_sdm_fig_utils.R", "step05_sdm_figures.R", "step05d_substrate_figures.R")) {
   for (.cand_p in c(file.path("scripts/figures", .s05_sub), file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), .s05_sub))) {
     if (!is.na(.cand_p) && nzchar(.cand_p) && file.exists(.cand_p)) { source(.cand_p); break }
   }

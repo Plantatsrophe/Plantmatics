@@ -87,7 +87,7 @@ extract_polaris_and_solus_predictors <- function(coords_df, env_dir = "data/envi
   sg_cec <- get_sg("soil_cec_0_5cm", "soil_cec_5_15cm", "soil_cec", "cec"); sg_cfvo <- get_sg("soil_cfvo_0_5cm", "soil_cfvo_5_15cm", "soil_cfvo", "pct")
   gn <- function(cn) if (cn %in% names(df)) suppressWarnings(as.numeric(df[[cn]])) else rep(NA_real_, n)
   ss_ph <- gn("ssurgo_ph"); ss_sand <- gn("ssurgo_sand_pct"); ss_clay <- gn("ssurgo_clay_pct"); ss_cec <- gn("ssurgo_cec"); ss_bed <- gn("ssurgo_bedrock_depth_cm"); ss_out <- gn("ssurgo_rock_outcrop_pct")
-  is_out <- if ("is_rock_outcrop" %in% names(df)) as.logical(df$is_rock_outcrop) else rep(FALSE, n); is_out[is.na(is_out)] <- FALSE
+  is_out <- if ("is_rock_outcrop" %in% names(df)) { if (exists(".safe_ssurgo_logical", mode = "function")) .safe_ssurgo_logical(df$is_rock_outcrop, n) else (!is.na(df$is_rock_outcrop) & toupper(as.character(df$is_rock_outcrop)) %in% c("TRUE", "T", "1", "1.0")) } else rep(FALSE, n)
 
   if (isTRUE(demo)) {
     mr <- is.na(df$solus_resdept_cm); if (any(mr)) df$solus_resdept_cm[mr] <- ifelse(is.finite(ss_bed[mr]), round(ss_bed[mr], 1), 160.0)
@@ -107,7 +107,9 @@ extract_polaris_and_solus_predictors <- function(coords_df, env_dir = "data/envi
   df$fine_soil_clay <- round(coalesce_num(df$solus_clay_pct, ss_clay, sg_clay), 1)
   df$fine_soil_cec <- round(coalesce_num(df$solus_cec, ss_cec, sg_cec), 2)
   df$fine_cfvo_pct <- round(pmin(100.0, pmax(0.0, coalesce_num(df$solus_fragvol_pct, sg_cfvo))), 1)
-  bed_comb <- coalesce_num(df$solus_resdept_cm, ss_bed)
+  # SSURGO field-mapped bedrock & exposed rock outcrops take strict priority over 100 m RF-smoothed SOLUS100
+  ss_bed_eff <- ifelse(is.finite(ss_out) & ss_out >= 15.0 & (!is.finite(ss_bed) | ss_bed > 50.0), 0.0, ss_bed)
+  bed_comb <- coalesce_num(ss_bed_eff, df$solus_resdept_cm)
   df$fine_bedrock_depth_cm <- ifelse(is.finite(bed_comb), round(pmin(200.0, pmax(0.0, bed_comb)), 1), NA_real_)
   tex_lr <- compute_soil_texture_log_ratios(df$fine_soil_sand, df$fine_soil_clay, silt_pct = coalesce_num(df$solus_silt_pct, sg_silt))
   df$soil_silt_pct <- tex_lr$soil_silt_pct; df$ilr_texture_1 <- tex_lr$ilr_texture_1; df$ilr_texture_2 <- tex_lr$ilr_texture_2
@@ -133,11 +135,16 @@ extract_polaris_and_solus_predictors <- function(coords_df, env_dir = "data/envi
     if (is.null(rs) || terra::ncell(rs) < 9L) return(NULL)
     fd <- tryCatch(terra::terrain(rs, v = "flowdir"), error = function(e) NULL)
     fa <- if (!is.null(fd)) tryCatch(terra::flowAccumulation(fd), error = function(e) NULL) else NULL
+    tri_r <- tryCatch(terra::terrain(rs, v = "TRI"), error = function(e) NULL)
+    b500 <- tryCatch(.project_vect_to_rast(terra::buffer(terra::vect(coords_sub, geom = c("longitude", "latitude"), crs = "EPSG:4326"), width = 500.0), rs), error = function(e) NULL)
+    tri5 <- if (!is.null(tri_r) && !is.null(b500)) tryCatch(as.numeric(terra::extract(tri_r, b500, fun = mean, na.rm = TRUE)[[2L]]), error = function(e) rep(NA_real_, length(rows_idx))) else rep(NA_real_, length(rows_idx))
+    rng5 <- if (!is.null(b500)) tryCatch(as.numeric(terra::extract(rs, b500, fun = function(x) { xf <- x[is.finite(x)]; if (length(xf) < 2L) NA_real_ else max(xf) - min(xf) })[[2L]]), error = function(e) rep(NA_real_, length(rows_idx))) else rep(NA_real_, length(rows_idx))
     list(rows = rows_idx, is_lonlat = ill, res_xy = rxy, elev = as.numeric(terra::extract(rs, pts_p)[[2L]]),
          tpi = as.numeric(terra::extract(rs - terra::focal(rs, w = 5, fun = mean, na.rm = TRUE), pts_p)[[2L]]),
          slope = as.numeric(terra::extract(terra::terrain(rs, v = "slope", unit = "degrees"), pts_p)[[2L]]),
          asp = as.numeric(terra::extract(terra::terrain(rs, v = "aspect", unit = "degrees"), pts_p)[[2L]]),
-         facc = if (!is.null(fa)) as.numeric(terra::extract(fa, pts_p)[[2L]]) else rep(NA_real_, length(rows_idx)))
+         facc = if (!is.null(fa)) as.numeric(terra::extract(fa, pts_p)[[2L]]) else rep(NA_real_, length(rows_idx)),
+         tri500 = tri5, rng500 = rng5)
   }, error = function(e) NULL)
 }
 
@@ -146,7 +153,7 @@ extract_micro_topography_3dep <- function(coords_df, env_dir = "data/environment
   df <- as.data.frame(coords_df, stringsAsFactors = FALSE); n <- nrow(df); if (n == 0L) return(df)
   dem_dir <- file.path(env_dir, "dem_3dep_30m")
   if (!isTRUE(demo)) dir.create(dem_dir, recursive = TRUE, showWarnings = FALSE)
-  for (col in c("topo_tpi_30m", "topo_slope_deg", "topo_hli_30m", "topo_twi_30m", "elevation_m")) if (!(col %in% names(df))) df[[col]] <- rep(NA_real_, n)
+  for (col in c("topo_tpi_30m", "topo_slope_deg", "topo_hli_30m", "topo_twi_30m", "elevation_m", "topo_tri_500m", "topo_elev_range_500m")) if (!(col %in% names(df))) df[[col]] <- rep(NA_real_, n)
 
   lat_v <- suppressWarnings(as.numeric(df$latitude)); lon_v <- suppressWarnings(as.numeric(df$longitude)); valid_pts <- is.finite(lat_v) & is.finite(lon_v)
   stale_dem <- file.path(dem_dir, "dem_3dep_regional.tif"); if (!isTRUE(demo) && file.exists(stale_dem)) tryCatch(unlink(stale_dem), error = function(e) NULL)
@@ -164,6 +171,8 @@ extract_micro_topography_3dep <- function(coords_df, env_dir = "data/environment
     }
     ok_w <- is.finite(to$facc) & is.finite(to$slope)
     if (any(ok_w)) df$topo_twi_30m[rs[ok_w]] <<- round(pmin(25.0, pmax(0.5, log(pmax(1e-3, ((pmax(0.0, to$facc[ok_w]) + 1.0) * cw[ok_w]) / pmax(tan(pmax(to$slope[ok_w], 0.10) * (pi / 180.0)), 1e-4))))), 2)
+    if (!is.null(to$tri500)) { ok_tr <- is.finite(to$tri500); if (any(ok_tr)) df$topo_tri_500m[rs[ok_tr]] <<- round(to$tri500[ok_tr], 3) }
+    if (!is.null(to$rng500)) { ok_rn <- is.finite(to$rng500); if (any(ok_rn)) df$topo_elev_range_500m[rs[ok_rn]] <<- round(to$rng500[ok_rn], 2) }
   }
 
   if (!isTRUE(demo) && any(valid_pts) && requireNamespace("terra", quietly = TRUE)) {
@@ -195,10 +204,10 @@ extract_micro_topography_3dep <- function(coords_df, env_dir = "data/environment
   slope_ss <- atan(parse_ssurgo_slope_pct(muname_v) / 100.0) * (180.0 / pi)
   if (!isTRUE(demo)) {
     ms <- !is.finite(df$topo_slope_deg) & is.finite(slope_ss); if (any(ms)) df$topo_slope_deg[ms] <- round(pmax(0.15, pmin(60.0, slope_ss[ms])), 2)
-    return(mask_micro_scale_predictors_by_uncertainty(df, cols = c("topo_tpi_30m", "topo_hli_30m", "topo_twi_30m"), max_uncertainty_m = 250.0))
+    return(mask_micro_scale_predictors_by_uncertainty(df, cols = c("topo_tpi_30m", "topo_hli_30m", "topo_twi_30m"), max_uncertainty_m = 1000.0))
   }
 
-  is_out <- if ("is_rock_outcrop" %in% names(df)) as.logical(df$is_rock_outcrop) else rep(FALSE, n); is_out[is.na(is_out)] <- FALSE
+  is_out <- if ("is_rock_outcrop" %in% names(df)) { if (exists(".safe_ssurgo_logical", mode = "function")) .safe_ssurgo_logical(df$is_rock_outcrop, n) else (!is.na(df$is_rock_outcrop) & toupper(as.character(df$is_rock_outcrop)) %in% c("TRUE", "T", "1", "1.0")) } else rep(FALSE, n)
   out_p <- if ("ssurgo_rock_outcrop_pct" %in% names(df)) suppressWarnings(as.numeric(df$ssurgo_rock_outcrop_pct)) else rep(NA_real_, n)
   op_v <- ifelse(is.finite(out_p), out_p, ifelse(is_out, 40.0, 0.0))
   df$topo_slope_deg <- pmax(0.15, pmin(45.0, round(ifelse(!is.na(slope_ss), slope_ss, ifelse(is_out, 4.2, 2.5)), 2)))
@@ -206,7 +215,9 @@ extract_micro_topography_3dep <- function(coords_df, env_dir = "data/environment
   df$topo_tpi_30m <- round(ifelse(is_out | op_v >= 15.0, 2.8 + 0.045 * op_v, ifelse(is_conc, -2.4, 0.0)), 2)
   df$topo_hli_30m <- round(.compute_mccune_keon_hli(ifelse(is.finite(lat_v), lat_v, 35.5), df$topo_slope_deg, ifelse(is_out, 215.0, 135.0)), 4)
   df$topo_twi_30m <- round(log(ifelse(is_conc, 450.0, ifelse(is_out, 45.0, 120.0)) / tan(pmax(df$topo_slope_deg, 0.15) * (pi / 180.0))), 2)
-  mask_micro_scale_predictors_by_uncertainty(df, cols = c("topo_tpi_30m", "topo_hli_30m", "topo_twi_30m"), max_uncertainty_m = 250.0)
+  df$topo_tri_500m <- round(pmax(0.2, df$topo_slope_deg * 0.85), 3)
+  df$topo_elev_range_500m <- round(pmax(1.0, df$topo_slope_deg * 6.5), 2)
+  mask_micro_scale_predictors_by_uncertainty(df, cols = c("topo_tpi_30m", "topo_hli_30m", "topo_twi_30m"), max_uncertainty_m = 1000.0)
 }
 
 standardize_sgmc_lithology <- function(
@@ -281,7 +292,7 @@ extract_sgmc_lithology <- function(df, env_dir = "data/environmental", demo = FA
     bedrock_depth_cm = pn(c("fine_bedrock_depth_cm", "ssurgo_bedrock_depth_cm")), rock_outcrop_pct = pn("ssurgo_rock_outcrop_pct")
   )
   df$sgmc_lithology_class <- lith
-  is_out <- if ("is_rock_outcrop" %in% names(df)) as.logical(df$is_rock_outcrop) else rep(FALSE, n); is_out[is.na(is_out)] <- FALSE
+  is_out <- if ("is_rock_outcrop" %in% names(df)) { if (exists(".safe_ssurgo_logical", mode = "function")) .safe_ssurgo_logical(df$is_rock_outcrop, n) else (!is.na(df$is_rock_outcrop) & toupper(as.character(df$is_rock_outcrop)) %in% c("TRUE", "T", "1", "1.0")) } else rep(FALSE, n)
   op <- pn("ssurgo_rock_outcrop_pct"); bd <- pn("fine_bedrock_depth_cm")
   df$is_azonal_lithology <- (lith == "Ultramafic_Serpentine") | ((lith %in% c("Ultramafic_Serpentine", "Mafic_Igneous_Metamorphic", "Carbonate_Calcareous", "Felsic_Granitic_Gneiss")) & (is_out | (is.finite(op) & op >= 15.0) | (is.finite(bd) & bd <= 40.0)))
   df
@@ -337,7 +348,7 @@ load_and_update_fine_grain_cache <- function(
       ll_i <- match(df$lat_lon_key[miss_c], c_ll$lat_lon_key); was_in_cache[miss_c[!is.na(ll_i)]] <- TRUE
       for (col in avail_c) { df[[col]] <- c_cat[[col]][m_i]; if (any(!is.na(ll_i))) df[[col]][miss_c[!is.na(ll_i)]] <- c_ll[[col]][ll_i[!is.na(ll_i)]] }
     } else for (col in avail_c) df[[col]] <- c_cat[[col]][m_i]
-    df <- mask_micro_scale_predictors_by_uncertainty(df, cols = c("topo_tpi_30m", "topo_hli_30m", "topo_twi_30m"), max_uncertainty_m = 250.0)
+    df <- mask_micro_scale_predictors_by_uncertainty(df, cols = c("topo_tpi_30m", "topo_hli_30m", "topo_twi_30m"), max_uncertainty_m = 1000.0)
 
     lat_c <- suppressWarnings(as.numeric(df$latitude)); lon_c <- suppressWarnings(as.numeric(df$longitude))
     in_conus_c <- is.finite(lat_c) & lat_c >= 24.0 & lat_c <= 49.5 & is.finite(lon_c) & lon_c >= -125.0 & lon_c <= -66.0
@@ -382,15 +393,20 @@ load_and_update_fine_grain_cache <- function(
 
     unc_c <- suppressWarnings(as.numeric(df$coordinateUncertaintyInMeters)); has_bc <- "min_bedrock_depth_buffer_cm" %in% names(df)
     b_el <- is.finite(lat_c) & is.finite(lon_c) & in_conus_c & (df$is_edaphic_eligible_coord | is.na(unc_c) | (is.finite(unc_c) & unc_c <= 5000.0))
-    need_buf <- !isTRUE(demo) && has_sol && (!has_bc || any((!was_in_cache) & b_el & is.na(df$min_bedrock_depth_buffer_cm)))
+    miss_buf <- if (has_bc) (b_el & is.na(df$min_bedrock_depth_buffer_cm)) else b_el
+    need_buf <- !isTRUE(demo) && has_sol && any(miss_buf)
     if (isTRUE(need_buf)) {
-      bm <- b_el & (if (has_bc) ((!was_in_cache) & is.na(df$min_bedrock_depth_buffer_cm)) else rep(TRUE, n))
-      if (any(bm)) {
-        bs <- extract_uncertainty_buffered_predictors(df[bm, , drop = FALSE], env_dir = env_dir, demo = demo)
-        for (bc in c("ph_q10_buffer", "ph_q90_buffer", "min_bedrock_depth_buffer_cm", "max_cfvo_buffer_pct", "azonal_lithology_presence_buffer")) if (bc %in% names(bs)) { if (!(bc %in% names(df))) df[[bc]] <- rep(NA, n); df[[bc]][bm] <- bs[[bc]] }
-      }
+      bs <- extract_uncertainty_buffered_predictors(df[miss_buf, , drop = FALSE], env_dir = env_dir, demo = demo)
+      for (bc in c("ph_q10_buffer", "ph_q90_buffer", "min_bedrock_depth_buffer_cm", "max_cfvo_buffer_pct", "azonal_lithology_presence_buffer")) if (bc %in% names(bs)) { if (!(bc %in% names(df))) df[[bc]] <- rep(NA, n); df[[bc]][miss_buf] <- bs[[bc]] }
     }
-    df$is_rock_outcrop <- if ("is_rock_outcrop" %in% names(df)) as.logical(df$is_rock_outcrop) else rep(FALSE, n); df$is_rock_outcrop[is.na(df$is_rock_outcrop)] <- FALSE
+    df$is_rock_outcrop <- if ("is_rock_outcrop" %in% names(df)) { if (exists(".safe_ssurgo_logical", mode = "function")) .safe_ssurgo_logical(df$is_rock_outcrop, n) else (!is.na(df$is_rock_outcrop) & toupper(as.character(df$is_rock_outcrop)) %in% c("TRUE", "T", "1", "1.0")) } else rep(FALSE, n)
+    if (all(c("ssurgo_rock_outcrop_pct", "ssurgo_bedrock_depth_cm") %in% names(df))) {
+      ro_v <- suppressWarnings(as.numeric(df$ssurgo_rock_outcrop_pct)); sb_v <- suppressWarnings(as.numeric(df$ssurgo_bedrock_depth_cm))
+      sb_eff <- ifelse(is.finite(ro_v) & ro_v >= 15.0 & (!is.finite(sb_v) | sb_v > 50.0), 0.0, sb_v)
+      fix_b <- is.finite(sb_eff) & (!is.finite(suppressWarnings(as.numeric(df$fine_bedrock_depth_cm))) | suppressWarnings(as.numeric(df$fine_bedrock_depth_cm)) > (sb_eff + 5.0))
+      if (any(fix_b)) df$fine_bedrock_depth_cm[fix_b] <- round(pmin(200.0, pmax(0.0, sb_eff[fix_b])), 1)
+      df$is_rock_outcrop <- df$is_rock_outcrop | (is.finite(ro_v) & ro_v >= 15.0) | (is.finite(sb_eff) & sb_eff <= 50.0)
+    }
     if (!san_st && n_unc == 0L && !any(need_sgmc) && !isTRUE(need_buf)) return(df)
   } else {
     if (!is.null(query_ssurgo_fn)) df <- query_ssurgo_fn(df, cache_dir = ssurgo_cache_dir, batch_size = batch_size, demo = demo)
