@@ -127,15 +127,16 @@ class TestStep02ConservativeQualityGate(unittest.TestCase):
         self.assertIn("LOW_LM3_DET_CONF", evaluate_conservative_leaf_hard_floor(**kw))
 
     def test_pristine_dark_purple_and_mid_det_high_arch_leaves_not_false_negatives(self) -> None:
-        # Dark purple-backed intact blade (QFA0013004 style) & high-arch mid-conf blade (barcode-01028397 style) pass!
+        # Healthy dark purple-backed intact blade (QFA0013004 L=0.31) & high-arch mid-conf blade (barcode-01028397) pass!
         kw = self._pristine_simple_kwargs()
-        kw.update(blade_cie_l_norm=0.26, det_conf=0.51, seg_conf=0.57, bilateral_dice=0.95, archetype_score=0.94, sharpness_10ppm=78.0)
+        kw.update(blade_cie_l_norm=0.31, det_conf=0.51, seg_conf=0.57, bilateral_dice=0.95, archetype_score=0.94, sharpness_10ppm=120.0)
         self.assertEqual(evaluate_conservative_leaf_hard_floor(**kw), [])
         # Crystal-clean outline (arch>=0.88, dice>=0.90) with strong partner confidence rescues GA079597/v0031150WIS false negatives
         self.assertEqual(evaluate_conservative_leaf_hard_floor(**dict(kw, det_conf=0.39, seg_conf=0.92, bilateral_dice=0.94, archetype_score=0.92)), [])
         self.assertEqual(evaluate_conservative_leaf_hard_floor(**dict(kw, det_conf=0.90, seg_conf=0.49, bilateral_dice=0.93, archetype_score=0.89)), [])
-        # Borderline outline (<0.76 arch or <0.82 dice) with mid-low seg_conf still caught
-        kw_b = dict(kw, archetype_score=0.74, bilateral_dice=0.80, seg_conf=0.62)
+        # Decayed dark brown/black blade (DOV0065368/NO0022946 L<=0.26) and borderline outline (arch<0.83) caught!
+        self.assertIn("DARK_OXIDIZED_BLADE", evaluate_conservative_leaf_hard_floor(**dict(kw, blade_cie_l_norm=0.25)))
+        kw_b = dict(kw, archetype_score=0.80, bilateral_dice=0.87, seg_conf=0.72)
         self.assertIn("LOW_LM3_SEG_CONF", evaluate_conservative_leaf_hard_floor(**kw_b))
 
     def test_attach_lm3_quality_attrs_no_silent_fake_pass(self) -> None:

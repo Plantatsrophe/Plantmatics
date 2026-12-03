@@ -8,7 +8,9 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
 
 STEP04_UNCONDITIONAL_QUARANTINE_COLS <- c(
-  "radiate_head_fraction", "radiate_head_fraction_std", "AR_inv", "AR_inv_std"
+  "radiate_head_fraction", "radiate_head_fraction_std", "AR_inv", "AR_inv_std",
+  "ray_corona_protrusion", "ray_corona_protrusion_std",
+  "ray_fourier_power", "ray_fourier_power_std"
 )
 
 STEP04_RETIRED_VESTITURE_REGEX <- "^(vest_|axil_wool_|phyllary_glcm_contrast|blade_cie_|basal_zone_cie_|abaxial_cie_|cauline_cie_|basal_to_cauline_wool_delta)"
@@ -24,8 +26,7 @@ STEP04_TIER2_ORGAN_RAW <- c(
   "involucre_height_mm", "involucre_width_mm",
   "root_spread_ar", "stolon_bridge_score", "root_crown_width_mm",
   "root_branching_density",
-  "ray_corona_protrusion", "ray_fourier_power", "phyllary_tip_melanism_l",
-  "phyllary_tip_melanism_a",
+  "phyllary_tip_melanism_l", "phyllary_tip_melanism_a",
   "corymb_span_mm", "corymb_flatness_ratio", "corymb_peduncle_spacing_mm"
 )
 

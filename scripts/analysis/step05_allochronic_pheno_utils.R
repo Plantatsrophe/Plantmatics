@@ -231,14 +231,17 @@ compute_phenological_anomalies <- function(df, output_csv = NULL, summary_csv = 
   n_anth_vec <- .coal_cnt(.as_fin("n_anthesis"), .as_fin("anthesis_head_count"))
   n_fruit_vec <- .coal_cnt(.as_fin("n_fruiting"), .as_fin("fruiting_head_count"))
   n_bud_vec <- .as_fin("n_bud"); n_bud_vec[!is.finite(n_bud_vec)] <- 0.0
-  has_head_phase <- (n_anth_vec + n_fruit_vec) > 0.0
-  w_anth_raw <- ifelse(has_head_phase, n_anth_vec / (n_anth_vec + n_fruit_vec + 0.5 * pmax(n_bud_vec, 0.0)), NA_real_)
-  is_late_fruit_sen <- (has_head_phase & (w_anth_raw < 0.20)) | ((.as_flag01("Seed_Fruit_MANY") == 1L) & (.as_flag01("Flower_MANY") == 0L) & (n_anth_vec <= 0.0))
+  n_sen_vec <- .as_fin("n_senescent"); n_sen_vec[!is.finite(n_sen_vec)] <- 0.0
+  has_model_a_ver <- ("is_verified_anthesis" %in% names(df)) && ("reproductive_stage_confidence" %in% names(df)) && any(is.finite(.as_fin("reproductive_stage_confidence")))
+  ver_ant_col <- if (has_model_a_ver) (.as_flag01("is_verified_anthesis") == 1L) else rep(FALSE, n_r)
+  has_head_phase <- (n_anth_vec + n_fruit_vec + n_sen_vec) > 0.0
+  w_anth_raw <- ifelse(has_head_phase, n_anth_vec / (n_anth_vec + n_fruit_vec + n_sen_vec + 0.5 * pmax(n_bud_vec, 0.0)), NA_real_)
+  is_late_fruit_sen <- (has_head_phase & (w_anth_raw < 0.20) & !(has_model_a_ver & ver_ant_col)) | ((.as_flag01("Seed_Fruit_MANY") == 1L) & (.as_flag01("Flower_MANY") == 0L) & (n_anth_vec <= 0.0) & !(has_model_a_ver & ver_ant_col))
 
   is_explicit_non_anth_cv <- (v_state %in% c("sterile", "vegetative", "rosette_only", "bud", "bud_only", "fruiting", "fruiting_only", "post_fruiting", "senescent")) |
     grepl("sterile|vegetative|rosette|bud_only|fruiting_only|post_fruiting|senescent", v_state)
-  has_valid_cv <- ((v_state != "" & v_state != "unknown" & v_state != "na") & (tot_caps > 0 | is_explicit_non_anth_cv)) | (n_anth_vec > 0) | (n_fruit_vec > 0)
-  is_cv_anth_label <- (grepl("anthesis", v_state) | (n_anth_vec > 0)) & !is_late_fruit_sen
+  has_valid_cv <- ((v_state != "" & v_state != "unknown" & v_state != "na") & (tot_caps > 0 | is_explicit_non_anth_cv)) | (n_anth_vec > 0) | (n_fruit_vec > 0) | (n_sen_vec > 0)
+  is_cv_anth_label <- (grepl("anthesis", v_state) | (n_anth_vec > 0) | (has_model_a_ver & ver_ant_col)) & !is_late_fruit_sen
   raw_anthesis_cand <- valid_doy & valid_lat & pass_dwc & !is_late_fruit_sen & ((has_valid_cv & is_cv_anth_label) | (!has_valid_cv))
 
   cfg_b <- if (exists("load_step05_macroecology_config", mode = "function")) load_step05_macroecology_config(config_path) else read_config_phenology_bounds(config_path)

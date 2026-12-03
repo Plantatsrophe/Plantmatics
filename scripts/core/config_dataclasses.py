@@ -98,7 +98,7 @@ class ThresholdsConfig:
     minimum_confidence_threshold: float = 0.65
     min_megapixels: float = 12.0
     min_file_size_kb: float = 500.0
-    min_sharpness_laplacian: float = 60.0
+    min_sharpness_laplacian: float = 90.0
     max_uncertainty_meters: float = 5000.0
     western_longitude_threshold: float = -100.0
     geographic_scope: str = "eastern_na"
@@ -179,7 +179,7 @@ class HarvestingConfig:
     home_herbarium: str = "NCU"
     min_megapixels: float = 12.0
     min_file_size_kb: float = 500.0
-    min_sharpness_laplacian: float = 60.0
+    min_sharpness_laplacian: float = 90.0
     check_sharpness: bool = True
     webp_quality: int = 92
     download_concurrency: int = 15

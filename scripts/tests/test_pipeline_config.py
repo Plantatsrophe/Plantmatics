@@ -54,7 +54,7 @@ class TestPipelineConfig(unittest.TestCase):
         self.assertAlmostEqual(cfg.thresholds.pcd_conf, 0.35)
         self.assertAlmostEqual(cfg.thresholds.min_megapixels, 12.0)
         self.assertAlmostEqual(cfg.thresholds.min_file_size_kb, 500.0)
-        self.assertAlmostEqual(cfg.thresholds.min_sharpness_laplacian, 60.0)
+        self.assertAlmostEqual(cfg.thresholds.min_sharpness_laplacian, 90.0)
         self.assertAlmostEqual(cfg.segmentation.score_thresh, 0.35)
         self.assertFalse(cfg.segmentation.save_debug_crops)
         self.assertFalse(hasattr(cfg.segmentation, "cohort_adaptive_mode"))

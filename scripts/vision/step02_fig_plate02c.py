@@ -2,11 +2,11 @@
 """
 Step 02 Plate 02C (`fig02c_multiorgan_diagnostic_anatomy.png`):
 Multi-organ botanical anatomy plate showcasing macroscopic Tier 2 non-outline
-descriptors (capitulum ray corona protrusion and phyllary tip melanism with
-native-resolution single-head cutouts, underground habit/stolons, involucre and
-corymb architecture, and margin/sinus dissection). Adapts cleanly between
-genus-wide species comparisons and focal single-species regional comparisons.
-300-DPI PNG-only.
+descriptors (Model-B-verified involucre cup height & width with native-resolution
+single-head cutouts ordered by involucre size, underground habit/stolons,
+geodesic plant height & basal petiole architecture, and leaf margin/sinus
+dissection). Adapts cleanly between genus-wide species comparisons and focal
+single-species regional comparisons. 300-DPI PNG-only.
 """
 
 from __future__ import annotations
@@ -30,8 +30,8 @@ from scripts.vision.step02_fig_style_assets import format_icn_taxon_mathtext, ge
 logger = logging.getLogger("SegmentAndExtract")
 
 _MARGIN_COLS = ("sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm")
-_PLANT_COLS = ("root_spread_ar", "stolon_bridge_score")
-_REPRO_COLS = ("involucre_height_mm", "corymb_peduncle_spacing_mm", "corymb_span_mm", "phyllary_tip_melanism_l", "ray_corona_protrusion", "ray_fourier_power")
+_PLANT_COLS = ("root_spread_ar", "stolon_bridge_score", "plant_height_cm", "petiole_length_mm")
+_REPRO_COLS = ("involucre_height_mm", "involucre_width_mm", "corymb_peduncle_spacing_mm", "corymb_span_mm", "phyllary_tip_melanism_l")
 
 
 def _locate_lm3_sqlite_db(out_dir: Path) -> Optional[Path]:
@@ -311,14 +311,14 @@ def _load_native_capitulum_cutout(cat: str, lm3_conn: Optional[sqlite3.Connectio
 def _draw_capitulum_inset_strip(
     fig: Any, gs_cell: Any, repro_df: pd.DataFrame, out_dir: Path, is_focal: bool, groups: Optional[List[str]] = None
 ) -> None:
-    """Render 3 zoomed native-resolution capitulum cutouts (P10 Compact/Discoid, P50 Mid, P92 Radiate)."""
+    """Render 3 zoomed native-resolution capitulum cutouts ordered by involucre height (P10, P50, P90)."""
     sub_gs = gs_cell.subgridspec(1, 3, wspace=0.06)
-    if "ray_corona_protrusion" not in repro_df.columns:
+    if "involucre_height_mm" not in repro_df.columns:
         return
     cand = repro_df.assign(
-        _rc=pd.to_numeric(repro_df["ray_corona_protrusion"], errors="coerce"),
-        _pm=pd.to_numeric(repro_df["phyllary_tip_melanism_l"], errors="coerce") if "phyllary_tip_melanism_l" in repro_df.columns else np.nan,
-    ).dropna(subset=["_rc"])
+        _ih=pd.to_numeric(repro_df["involucre_height_mm"], errors="coerce"),
+        _iw=pd.to_numeric(repro_df["involucre_width_mm"], errors="coerce") if "involucre_width_mm" in repro_df.columns else np.nan,
+    ).dropna(subset=["_ih"])
     if "_grp" in cand.columns:
         cand = cand[cand["_grp"].notna() & (cand["_grp"].astype(str).str.strip() != "")]
         if groups:
@@ -335,9 +335,10 @@ def _draw_capitulum_inset_strip(
         except Exception:
             lm3_conn = None
     try:
-        qs = np.nanpercentile(cand["_rc"], [10, 50, 92])
-        tags = ["P10 (Compact/Discoid)", "P50 (Mid Ray)", "P92 (Long Radiate)"]
+        qs = np.nanpercentile(cand["_ih"], [10, 50, 90])
+        tags = ["P10 (Compact Involucre)", "P50 (Median Involucre)", "P90 (Large Involucre)"]
         used_cats: set[str] = set()
+        used_grps: set[str] = set()
         for idx, (qv, tag) in enumerate(zip(qs, tags)):
             ax = fig.add_subplot(sub_gs[0, idx])
             ax.set(xticks=[], yticks=[])
@@ -345,8 +346,12 @@ def _draw_capitulum_inset_strip(
             if len(avail) == 0:
                 ax.axis("off")
                 continue
-            avail["_dist"] = np.abs(avail["_rc"].to_numpy(dtype=float) - float(qv))
-            avail = avail.sort_values("_dist", ascending=True)
+            avail["_dist"] = np.abs(avail["_ih"].to_numpy(dtype=float) - float(qv))
+            if "_grp" in avail.columns and len(set(avail["_grp"].dropna()) - used_grps) >= 1:
+                avail["_dup_g"] = avail["_grp"].isin(used_grps).astype(int)
+                avail = avail.sort_values(["_dup_g", "_dist"], ascending=[True, True])
+            else:
+                avail = avail.sort_values("_dist", ascending=True)
             chosen_row, cut_rgb = None, None
             for _, r_try in avail.head(12).iterrows():
                 c_try = str(r_try.get("cat_clean", "")).strip()
@@ -357,10 +362,12 @@ def _draw_capitulum_inset_strip(
             if chosen_row is None:
                 chosen_row = avail.iloc[0]
             used_cats.add(str(chosen_row.get("cat_clean", "")).strip())
+            if "_grp" in chosen_row.index and pd.notna(chosen_row["_grp"]):
+                used_grps.add(str(chosen_row["_grp"]))
             sp_s = _fmt_grp_lbl(str(chosen_row.get("_grp", "")), is_focal)
-            rc_v = float(chosen_row["_rc"])
-            pm_v = float(chosen_row["_pm"]) if pd.notna(chosen_row["_pm"]) else np.nan
-            stat_s = f"R={rc_v:.2f}, M={pm_v:.1f}" if np.isfinite(pm_v) else f"R={rc_v:.2f}"
+            ih_v = float(chosen_row["_ih"])
+            iw_v = float(chosen_row["_iw"]) if pd.notna(chosen_row["_iw"]) else np.nan
+            stat_s = f"H={ih_v:.1f}mm, W={iw_v:.1f}mm" if np.isfinite(iw_v) else f"H={ih_v:.1f}mm"
             if cut_rgb is not None:
                 ax.imshow(cut_rgb)
                 ax.set_title(f"{tag}\n{sp_s} ({stat_s})", fontsize=6.4, pad=2)
@@ -395,30 +402,30 @@ def render_plate02c_multiorgan_anatomy(
 
     has_cap_strip = (
         len(repro_h) > 0
-        and "ray_corona_protrusion" in repro_h.columns
-        and pd.to_numeric(repro_h["ray_corona_protrusion"], errors="coerce").notna().sum() >= 3
+        and "involucre_height_mm" in repro_h.columns
+        and pd.to_numeric(repro_h["involucre_height_mm"], errors="coerce").notna().sum() >= 3
     )
     extra_h = max(0.0, 0.20 * max(0, len(groups) - 10))
     fig = plt.figure(figsize=(15.2, 12.6 + extra_h), dpi=300, layout="constrained")
     gs = GridSpec(3, 2, figure=fig, height_ratios=[1.22, 0.16, 1.05])
 
-    # Panel A: Macroscopic Capitulum Ray Corona Protrusion vs. Phyllary Tip Melanism + native head cutouts
+    # Panel A: Involucre Cup Architecture (Principal Phyllary Length vs. Involucre Width) + native head cutouts
     if has_cap_strip:
         gs_a = gs[0, 0].subgridspec(2, 1, height_ratios=[3.0, 1.25], hspace=0.26)
         ax_a = fig.add_subplot(gs_a[0, 0])
         _draw_2d_iqr_centroids_py(
-            ax_a, repro_h, "_grp", "ray_corona_protrusion", "phyllary_tip_melanism_l",
+            ax_a, repro_h, "_grp", "involucre_height_mm", "involucre_width_mm",
             groups, style_map, is_focal,
-            "A. Capitulum Ray Corona & Phyllary Tip Melanism (Medians ± IQR)",
-            "Ray Corona Protrusion (Outer / Core Radius)", "Phyllary Tip Melanism (L* Darkening)",
+            "A. Involucre Cup Dimensions (Medians ± IQR)",
+            "Principal Phyllary Length / Involucre Height (mm)", "Involucre Width (mm)",
         )
         _draw_capitulum_inset_strip(fig, gs_a[1, 0], repro_h, out_dir, is_focal, groups=groups)
     else:
         _draw_2d_iqr_centroids_py(
-            fig.add_subplot(gs[0, 0]), repro_h, "_grp", "ray_corona_protrusion", "phyllary_tip_melanism_l",
+            fig.add_subplot(gs[0, 0]), repro_h, "_grp", "involucre_height_mm", "involucre_width_mm",
             groups, style_map, is_focal,
-            "A. Capitulum Ray Corona & Phyllary Tip Melanism (Medians ± IQR)",
-            "Ray Corona Protrusion (Outer / Core Radius)", "Phyllary Tip Melanism (L* Darkening)",
+            "A. Involucre Cup Dimensions (Medians ± IQR)",
+            "Principal Phyllary Length / Involucre Height (mm)", "Involucre Width (mm)",
         )
 
     # Panel B: Underground Habit (Root Spread AR vs. Stolon Bridge Score)
@@ -442,18 +449,31 @@ def render_plate02c_multiorgan_anatomy(
     ax_leg.legend(handles=leg_h, loc="center", ncol=min(6, max(3, int(np.ceil(len(leg_h) / 3.0)))),
                   fontsize=7.2, frameon=True, facecolor="#FAFAF8", edgecolor="#CBD5E1", title="Taxon / Group & Interval Key (Shared Across Panels A, B, C & D)", title_fontsize=7.8)
 
-    # Panel C: Capitulum & Corymb Architecture (shared y-axis with C1 labels preserved!)
+    # Panel C: Plant Stature & Petiole Architecture (Geodesic Plant Height + Native LM3 Petiole Length)
     gs_c = gs[2, 0].subgridspec(1, 2, wspace=0.10)
     ax_c1 = fig.add_subplot(gs_c[0, 0])
-    ord_c = _draw_1d_intervals_py(
-        ax_c1, repro_h, "_grp", "involucre_height_mm", groups, style_map, is_focal,
-        "C1. Involucre Height", "Height (mm)",
-    )
-    _draw_1d_intervals_py(
-        fig.add_subplot(gs_c[0, 1], sharey=ax_c1), repro_h, "_grp", "corymb_peduncle_spacing_mm", groups, style_map, is_focal,
-        "C2. Corymb Spacing", "Peduncle Spacing (mm)",
-        fixed_order=(ord_c if ord_c else None), hide_yticklabels=bool(ord_c),
-    )
+    has_pht = len(plant_df) > 0 and "plant_height_cm" in plant_df.columns and pd.to_numeric(plant_df["plant_height_cm"], errors="coerce").notna().sum() >= 3
+    if has_pht:
+        ord_c = _draw_1d_intervals_py(
+            ax_c1, plant_df, "_grp", "plant_height_cm", groups, style_map, is_focal,
+            "C1. Geodesic Plant Height", "Height (cm)",
+        )
+        pet_src = plant_df if ("petiole_length_mm" in plant_df.columns and pd.to_numeric(plant_df["petiole_length_mm"], errors="coerce").notna().sum() >= 3) else leaf_df
+        _draw_1d_intervals_py(
+            fig.add_subplot(gs_c[0, 1], sharey=ax_c1), pet_src, "_grp", "petiole_length_mm", groups, style_map, is_focal,
+            "C2. Basal Petiole Length", "Petiole (mm)",
+            fixed_order=(ord_c if ord_c else None), hide_yticklabels=bool(ord_c),
+        )
+    else:
+        ord_c = _draw_1d_intervals_py(
+            ax_c1, repro_h, "_grp", "involucre_height_mm", groups, style_map, is_focal,
+            "C1. Involucre Height", "Height (mm)",
+        )
+        _draw_1d_intervals_py(
+            fig.add_subplot(gs_c[0, 1], sharey=ax_c1), repro_h, "_grp", "corymb_peduncle_spacing_mm", groups, style_map, is_focal,
+            "C2. Corymb Spacing", "Peduncle Spacing (mm)",
+            fixed_order=(ord_c if ord_c else None), hide_yticklabels=bool(ord_c),
+        )
 
     # Panel D: Margin & Dissection Architecture (Sinus Indentation vs. Lateral Lobe Count)
     _draw_2d_iqr_centroids_py(

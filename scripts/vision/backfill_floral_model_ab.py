@@ -118,8 +118,8 @@ def summarize_model_a_voucher_phenology(
 
 def summarize_model_b_voucher_traits(
     mb_df: pd.DataFrame,
-    min_kpt_conf: float = 0.50,
-    max_spread_mm: float = 0.85,
+    min_kpt_conf: float = 0.25,
+    max_spread_mm: float = 0.60,
     top_k_heads: int = 7,
 ) -> Dict[str, Dict[str, Any]]:
     """Aggregate Model B clean unoccluded heads to confidence-weighted voucher medians."""
@@ -138,16 +138,17 @@ def summarize_model_b_voucher_traits(
         w = top["q_weight"].to_numpy(dtype=np.float64)
         is_cal_any = bool((top["v_cal"].fillna(0).astype(int) == 1).any())
 
-        # Ray protrusion & radiate fraction computed strictly on open anthesis/late-anthesis heads (excluding unopened buds!)
+        # Visible-ray preservation fraction on open heads (preservation/phenology diagnostic ONLY —
+        # abscised or aged ligules do NOT indicate discoid morphology; pressed ray lengths stay NULL in SQLite!)
         open_h = top[top["pred_class"].isin(["anthesis_lateral", "late_anthesis_senescent"])]
         if len(open_h) > 0:
             wo = open_h["q_weight"].to_numpy(dtype=np.float64)
             rad_frac = float(np.sum(wo * (open_h["has_ray_prob"].to_numpy() >= 0.5)) / max(float(np.sum(wo)), 1e-6))
             rad_only = open_h[open_h["has_ray_prob"] >= 0.5]
             ray_mm = _weighted_median(rad_only["ray_length_mm"].to_numpy(dtype=np.float64), rad_only["q_weight"].to_numpy(dtype=np.float64)) if len(rad_only) else float("nan")
-            ray_prot = _weighted_median(rad_only["ray_corona_protrusion"].to_numpy(dtype=np.float64), rad_only["q_weight"].to_numpy(dtype=np.float64)) if len(rad_only) else float("nan")
         else:
-            rad_frac, ray_mm, ray_prot = float("nan"), float("nan"), float("nan")
+            rad_frac, ray_mm = float("nan"), float("nan")
+        ray_prot = float("nan")  # Never persist pressed ray-petal protrusion ratios into SQLite!
 
         def _wm(col: str, digits: int = 3) -> Optional[float]:
             v = _weighted_median(pd.to_numeric(top[col], errors="coerce").to_numpy(dtype=np.float64), w)
@@ -167,6 +168,7 @@ def summarize_model_b_voucher_traits(
             "phyllary_tip_melanism_a": _wm("phyllary_tip_melanism_a", 4),
             "involucre_base_wool_l": _wm("involucre_base_wool_l", 4),
             "involucre_base_wool_c": _wm("involucre_base_wool_c", 4),
+            "phyllary_apex_acuteness": _wm("phyllary_apex_acuteness", 4) if "phyllary_apex_acuteness" in top.columns else None,
             "phyllary_ridge_freq_per_mm": _wm("phyllary_ridge_freq_per_mm", 4),
         }
     return out
@@ -264,6 +266,22 @@ def run_backfill(args: argparse.Namespace) -> None:
             ))
 
         with conn:
+            # Wipe stale pre-Model-B unoriented floral measurements so zero uncalibrated/blurry leftovers persist
+            conn.execute(
+                """
+                UPDATE voucher_reproductive_phenology
+                SET involucre_height_px = NULL,
+                    involucre_width_px = NULL,
+                    involucre_height_mm = NULL,
+                    involucre_width_mm = NULL,
+                    AR_inv = NULL,
+                    radiate_head_fraction = NULL,
+                    ray_corona_protrusion = NULL,
+                    ray_fourier_power = NULL,
+                    phyllary_tip_melanism_l = NULL,
+                    phyllary_tip_melanism_a = NULL;
+                """
+            )
             conn.executemany(
                 """
                 UPDATE voucher_reproductive_phenology
@@ -330,8 +348,8 @@ def main() -> None:
     ap.add_argument("--model-b-csv", type=Path, default=DEFAULT_MODEL_B)
     ap.add_argument("--db-path", type=Path, default=PROJECT_ROOT / "data" / "plantmatics.sqlite")
     ap.add_argument("--data-dir", type=Path, default=PROJECT_ROOT / "data")
-    ap.add_argument("--min-kpt-conf", type=float, default=0.50)
-    ap.add_argument("--max-spread-mm", type=float, default=0.85)
+    ap.add_argument("--min-kpt-conf", type=float, default=0.25)
+    ap.add_argument("--max-spread-mm", type=float, default=0.60)
     ap.add_argument("--top-k-heads", type=int, default=7)
     ap.add_argument("--discoid-include-late", action="store_true", default=True)
     ap.add_argument("--no-discoid-include-late", dest="discoid_include_late", action="store_false")

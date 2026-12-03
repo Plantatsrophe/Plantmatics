@@ -69,6 +69,23 @@ class TestFloralModelBAndPhyllary(unittest.TestCase):
         self.assertAlmostEqual(tr_up["phyllary_tip_melanism_l"], tr_rot["phyllary_tip_melanism_l"], delta=1.5)
         self.assertAlmostEqual(tr_up["involucre_base_wool_l"], tr_rot["involucre_base_wool_l"], delta=1.5)
 
+    def test_phyllary_apex_acuteness_separates_acuminate_vs_obtuse_tips(self) -> None:
+        pts_up = np.asarray([[80, 125], [50, 45], [110, 45], [80, 45], [80, 20]], dtype=np.float32)
+        # Blunt/obtuse tips (P. millefolia style): flat/gently rounded horizontal dark-green rim against yellow florets
+        img_obt = np.full((160, 160, 3), (40, 215, 240), dtype=np.uint8)  # yellow florets above rim
+        img_obt[47:125, 50:110] = (45, 110, 50)
+        tr_obt, _ = extract_canonical_involucre_phyllary_traits(img_obt, pts_up, pixels_per_mm=12.0)
+
+        # Steep acuminate tips (P. dubia/anonyma style): narrow pointed triangular phyllary spikes into yellow florets
+        img_acu = np.full((160, 160, 3), (40, 215, 240), dtype=np.uint8)
+        img_acu[68:125, 50:110] = (45, 110, 50)
+        for cx in (57, 69, 81, 93, 103):
+            tri = np.asarray([[cx - 5, 68], [cx + 5, 68], [cx, 44]], dtype=np.int32)
+            cv2.fillPoly(img_acu, [tri], (45, 110, 50))
+        tr_acu, _ = extract_canonical_involucre_phyllary_traits(img_acu, pts_up, pixels_per_mm=12.0)
+
+        self.assertGreater(tr_acu["phyllary_apex_acuteness"], tr_obt["phyllary_apex_acuteness"] + 0.35)
+
     def test_tta_with_conf_shapes_and_bounds(self) -> None:
         m = ConvNeXtFloralPoseNet(num_kpts=5, pretrained=False).eval()
         x = torch.randn(2, 3, 128, 128)

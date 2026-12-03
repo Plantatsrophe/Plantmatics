@@ -216,8 +216,8 @@ def run_backfill(db_path: Path, lm3_db: Path, data_dir: Path, workers: int = 24)
                 tr_ratio = (tr_r / bl_r) if (math.isfinite(tr_r) and math.isfinite(bl_r) and bl_r > 1.0) else 1.0
                 sin_ok = (sin_r <= 1.18) if math.isfinite(sin_r) else (tr_ratio <= 1.18)
                 curv_ok = (
-                    (math.isfinite(curv_r) and curv_r <= 30.0) if is_dis_r
-                    else (math.isfinite(curv_r) and curv_r <= 35.0 and (curv_r <= 25.0 or (bd_r >= 0.85 and sia_r <= 0.20)))
+                    (math.isfinite(curv_r) and curv_r <= 24.0) if is_dis_r
+                    else (math.isfinite(curv_r) and curv_r <= 35.0 and (curv_r <= 25.0 or (bd_r >= 0.88 and sia_r <= 0.20)))
                 )
                 if sin_ok and curv_ok:
                     base_toks = [t for t in base_toks if t != "FOLDED_MIDVEIN_TRACE"]

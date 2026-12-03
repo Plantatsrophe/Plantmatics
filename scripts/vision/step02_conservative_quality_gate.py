@@ -8,14 +8,14 @@ quality bar across all taxa:
   1. Sheet optical & provenance floor (exempting primary nomenclatural Types
      from resolution/sharpness/ruler drops only): calibrated ruler scale,
      >= 9.5 px/mm (~240 DPI, Quebec/QFA-safe), scale-normalized optical focus
-     >= 60.0 at 10 px/mm, primary non-duplicate sheet, and zero exsiccatae
+     >= 90.0 at 10 px/mm, primary non-duplicate sheet, and zero exsiccatae
      taxonomic conflict.
   2. Leaf segmentation floor: plugs missing `bilateral_symmetry` silent passes,
      gates native LM3 `plant_detection.conf`, `leaf_segmentation.conf` (coupled
      to borderline outlines so museum-clean blades are never dropped),
      `kpt_conf_min`, `is_archetypal` / `archetype_score` (simple blades only),
-     `green_index.used_frac`, `blade_cie_l_norm >= 0.15` (severely blackened
-     corruption only; never filters on ExG so healthy anthocyanin-purple and
+     `green_index.used_frac`, `blade_cie_l_norm >= 0.28` (decayed/blackened
+     blades only; never filters on ExG so healthy anthocyanin-purple and
      deep-green blades pass), and dissection-aware symmetry/curvature bounds.
 """
 
@@ -37,7 +37,7 @@ class ConservativeQualityFloor:
 
     require_calibrated_mm: bool = True
     min_pixels_per_mm: float = 9.5
-    min_sharpness_10ppm: float = 60.0
+    min_sharpness_10ppm: float = 90.0
     exclude_non_primary_duplicates: bool = True
     exclude_exsiccatae_conflicts: bool = True
     require_lm3_bsym: bool = True
@@ -45,18 +45,18 @@ class ConservativeQualityFloor:
     min_area_px: float = 5000.0
     min_basal_blade_length_mm: float = 8.0
     min_cauline_blade_length_mm: float = 6.0
-    min_blade_cie_l_norm: float = 0.15
+    min_blade_cie_l_norm: float = 0.28
     # Simple / sub-lyrate blades (solidity >= 0.72 or non-bilaterally-dissected)
-    # Coupled YOLO confidence: strict unconditional floor (0.42/0.50) + tighter guard (0.60/0.70)
-    # ONLY when outline archetype/symmetry is borderline (<0.82/<0.86) so pristine leaves never drop!
+    # Coupled YOLO confidence: clean floor (0.42/0.50) + strict guard (0.65/0.75)
+    # when outline archetype/symmetry is borderline (<0.83/<0.88) so damaged leaves never slip through.
     simple_min_det_conf: float = 0.42
     simple_min_seg_conf: float = 0.50
-    simple_borderline_det_conf: float = 0.60
-    simple_borderline_seg_conf: float = 0.70
+    simple_borderline_det_conf: float = 0.65
+    simple_borderline_seg_conf: float = 0.75
     simple_require_archetypal: bool = True
-    simple_min_archetype_score: float = 0.72
-    simple_min_bilateral_dice: float = 0.78
-    simple_max_abs_si_a: float = 0.22
+    simple_min_archetype_score: float = 0.76
+    simple_min_bilateral_dice: float = 0.82
+    simple_max_abs_si_a: float = 0.20
     simple_min_used_frac: float = 0.92
     simple_max_curvature: float = 35.0
     # Dissected / pinnatisect blades (solidity < 0.72 and bilateral_lobe_symmetry == True)
@@ -65,7 +65,7 @@ class ConservativeQualityFloor:
     dissected_min_bilateral_dice: float = 0.60
     dissected_max_abs_si_a: float = 0.34
     dissected_min_used_frac: float = 0.72
-    dissected_max_curvature: float = 30.0
+    dissected_max_curvature: float = 24.0
     # Geodesic root anchor confidence floor
     min_root_det_conf: float = 0.55
 
@@ -279,7 +279,7 @@ def evaluate_conservative_leaf_hard_floor(
         if curv is not None and curv > floor.dissected_max_curvature:
             reasons.append("FOLDED_MIDVEIN_TRACE")
     else:
-        is_borderline_outline = bool((arch is not None and arch < 0.76) or (bd is not None and bd < 0.82))
+        is_borderline_outline = bool((arch is not None and arch < 0.83) or (bd is not None and bd < 0.88))
         is_crystal_outline = bool(arch is not None and arch >= 0.88 and bd is not None and bd >= 0.90)
         req_det = (
             floor.simple_borderline_det_conf if is_borderline_outline
@@ -299,7 +299,7 @@ def evaluate_conservative_leaf_hard_floor(
             reasons.append("CONSERVATIVE_SYMMETRY_FAIL")
         if uf is not None and uf < floor.simple_min_used_frac:
             reasons.append("PAPER_OR_TAPE_MASK_BLEED")
-        if curv is not None and (curv > floor.simple_max_curvature or (curv > 25.0 and ((bd is not None and bd < 0.85) or (sia is not None and abs(sia) > 0.20)))):
+        if curv is not None and (curv > floor.simple_max_curvature or (curv > 25.0 and ((bd is not None and bd < 0.88) or (sia is not None and abs(sia) > 0.20)))):
             reasons.append("FOLDED_MIDVEIN_TRACE")
 
     return list(dict.fromkeys(reasons))
