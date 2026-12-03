@@ -27,6 +27,7 @@ from scripts.vision.organ_crown_metrics import classify_leaf_zone_anatomical
 from scripts.vision.step02_botanical_extractors import (
     attach_leaf_tier2_attrs, attach_ramet_tier2_organs, estimate_sheet_border_paper_lab, tier2_leaf_record_fields,
 )
+from scripts.vision.step02_conservative_quality_gate import compute_sheet_sharpness_10ppm, evaluate_sheet_inst_hard_floor
 from scripts.vision.step02_geodesic_plant_height import apply_geodesic_heights_to_ramets, compute_geodesic_plant_heights_on_sheet
 from scripts.vision.step02_vestiture_resolution_gate import compute_sheet_optical_acuity
 from scripts.vision.step02_leaf_traits_utils import (
@@ -143,6 +144,8 @@ def assemble_packera_voucher_readout(pipe: Any, sheet_parcel: Dict[str, Any]) ->
     seg_partial_allow = bool(getattr(pipe.config.segmentation, "segment_partial_leaves", False))
     paper_lab_sheet = estimate_sheet_border_paper_lab(img_bgr)
     sheet_acuity = compute_sheet_optical_acuity(img_bgr, pixels_per_mm) if is_calibrated_mm else float("nan")
+    is_real_sheet = bool(sheet_h >= 1200 and sheet_w >= 800)
+    _, sheet_sharp10 = compute_sheet_sharpness_10ppm(img_bgr, pixels_per_mm) if is_real_sheet else (float("nan"), float("nan"))
     pose_inputs: List[Dict[str, Any]] = []
     raw_px_by_lid: Dict[int, float] = {}
 
@@ -190,12 +193,14 @@ def assemble_packera_voucher_readout(pipe: Any, sheet_parcel: Dict[str, Any]) ->
             blade_length_mm=bl_mm_pre, is_calibrated_mm=bool(is_calibrated_mm),
         )
         reasons = [t for t in str(qc_ev["qc_flag_reason"]).split(";") if t and t != "PASS"]
+        if is_real_sheet:
+            hf_flags = evaluate_sheet_inst_hard_floor(inst, qc_ev, is_calibrated_mm=bool(is_calibrated_mm), pixels_per_mm=pixels_per_mm, sharpness_10ppm=sheet_sharp10, area_px=raw_px_by_lid[inst.leaf_id], blade_length_mm=bl_mm_pre, used_frac=(uf_val if np.isfinite(uf_val) else None))
+            reasons.extend(t for t in hf_flags if t not in reasons)
         if bool(getattr(inst, "_is_archival_tag", False)) and "NON_PLANT_ARCHIVAL_ARTIFACT" not in reasons:
             reasons.insert(0, "NON_PLANT_ARCHIVAL_ARTIFACT")
-        inst.enclosed_void_frac = round(evf, 4)  # type: ignore[attr-defined]
-        inst.bilateral_lobe_symmetry = bool(qc_ev["bilateral_lobe_symmetry"])  # type: ignore[attr-defined]
+        inst.enclosed_void_frac, inst.bilateral_lobe_symmetry = round(evf, 4), bool(qc_ev["bilateral_lobe_symmetry"])  # type: ignore[attr-defined]
         inst.efa_qc_pass = len(reasons) == 0  # type: ignore[attr-defined]
-        inst.ect_qc_pass = bool(qc_ev.get("ect_qc_pass", len(reasons) == 0)) and (not bool(getattr(inst, "_is_archival_tag", False)))  # type: ignore[attr-defined]
+        inst.ect_qc_pass = (not any(r not in {"MULTI_COMPONENT_PINNAE", "ENCLOSED_INTERLOBE_VOID"} for r in reasons)) and bool(qc_ev.get("ect_qc_pass", True))  # type: ignore[attr-defined]
         inst.qc_flag_reason = "PASS" if not reasons else ";".join(reasons)  # type: ignore[attr-defined]
         inst.is_crop_clipped = bool(tm_d.get("is_crop_clipped", False))  # type: ignore[attr-defined]
         inst.detector_class_id = int(inst.class_id)  # type: ignore[attr-defined]

@@ -387,6 +387,7 @@ class TestStep1SystematicsAndDownstreamAuthorityAudit(unittest.TestCase):
                 workspace_dir=tmp_p,
                 min_megapixels=4.0,
                 min_file_size_kb=5,
+                check_sharpness=False,
                 expand_synonyms=False,
             )
             harv_m.workspace_dir = tmp_p

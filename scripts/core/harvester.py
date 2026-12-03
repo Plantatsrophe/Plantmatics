@@ -183,7 +183,7 @@ class VoucherHarvester:
         taxa: Optional[List[str]] = None,
         max_uncertainty_meters: float = 5000.0, max_records_per_taxon: int = 5000,
         exclude_western: bool = True, min_megapixels: float = DEFAULT_MIN_MEGAPIXELS,
-        min_file_size_kb: float = DEFAULT_MIN_FILE_SIZE_KB, check_sharpness: bool = False,
+        min_file_size_kb: float = DEFAULT_MIN_FILE_SIZE_KB, check_sharpness: bool = True,
         min_sharpness: float = DEFAULT_MIN_SHARPNESS_LAPLACIAN, concurrency: int = 15,
         output_csv: Path = DEFAULT_OUTPUT_CSV, raw_dir: Path = DEFAULT_RAW_DIR,
         workspace_dir: Path = DEFAULT_WORKSPACE, logger: Optional[logging.Logger] = None,

@@ -398,8 +398,10 @@ def evaluate_leaf_damage_and_fold_qc(
     min_used_frac = 0.72 if is_dissected else 0.82
     if used_frac is not None and np.isfinite(used_frac) and float(used_frac) < min_used_frac:
         reasons.append("PAPER_OR_TAPE_MASK_BLEED")
-    if lamina_curvature is not None and np.isfinite(lamina_curvature) and float(lamina_curvature) > 25.0:
-        reasons.append("FOLDED_MIDVEIN_TRACE")
+    if lamina_curvature is not None and np.isfinite(lamina_curvature):
+        curv_f = float(lamina_curvature)
+        if curv_f > 40.0 or (curv_f > 25.0 and (float(bilateral_dice) < 0.85 or abs(float(si_a)) > 0.20)):
+            reasons.append("FOLDED_MIDVEIN_TRACE")
     elif sinuosity is not None and np.isfinite(sinuosity) and float(sinuosity) > 1.18:
         reasons.append("FOLDED_MIDVEIN_TRACE")
     if float(solidity) < 0.38 or (np.isfinite(mask_extent) and float(mask_extent) < 0.32):

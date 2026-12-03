@@ -129,7 +129,7 @@ class TestMorphometricsTier1Tier2Upgrades(unittest.TestCase):
         self.assertGreaterEqual(int(sl["lateral_lobe_count"]), 3)
 
         qc_multi = evaluate_leaf_damage_and_fold_qc(
-            oriented_mask_u8=pinn, solidity=0.52, bilateral_dice=0.48, si_a=0.35,
+            oriented_mask_u8=pinn, solidity=0.52, bilateral_dice=0.74, si_a=0.18,
             lm3_gates_pass=False, n_lamina_components=2, enclosed_void_frac=0.05,
             blade_length_mm=35.0, is_calibrated_mm=True,
         )

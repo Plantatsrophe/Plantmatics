@@ -174,7 +174,7 @@ def compute_geodesic_plant_heights_on_sheet(
     pixels_per_mm: Optional[float] = None,
     is_calibrated_mm: bool = False,
     boxes_are_yxyx: bool = True,
-    min_root_conf: float = 0.30,
+    min_root_conf: float = 0.55,
     work_dim: int = 384,
 ) -> List[Dict[str, Any]]:
     """

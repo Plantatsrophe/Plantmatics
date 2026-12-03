@@ -46,6 +46,7 @@ from scripts.vision.step02_lm3_asset_utils import (
     _oriented_mask_filename,
     _safe_float,
 )
+from scripts.vision.step02_conservative_quality_gate import attach_lm3_leaf_quality_attrs
 from scripts.vision.step02_lm3_petiole_reconcile import (
     measure_petiole_polygon_arc_px,
     reconcile_lm3_native_petiole_and_blade,
@@ -119,6 +120,7 @@ def parcel_lm3_specimen_sheet(
 
     det_boxes_work: Dict[int, Tuple[float, float, float, float]] = {}
     det_cls_id_map: Dict[int, int] = {}
+    det_conf_map: Dict[int, float] = {}
     root_detections: List[Tuple[int, int, int, int]] = []
     root_detections_conf: List[Tuple[Tuple[int, int, int, int], float]] = []
     capitulum_detections: List[Tuple[Tuple[int, int, int, int], Optional[np.ndarray], float, int]] = []
@@ -134,8 +136,9 @@ def parcel_lm3_specimen_sheet(
         wx1, wy1, wx2, wy2 = float(p_r["x1"] or 0), float(p_r["y1"] or 0), float(p_r["x2"] or 0), float(p_r["y2"] or 0)
         det_boxes_work[did] = (wx1, wy1, wx2, wy2)
         det_cls_id_map[did] = cid
-        b_sheet = unscale_working_bbox_to_sheet((wy1, wx1, wy2, wx2), ws, (orig_h, orig_w))
         conf_p = float(p_r["conf"] or 0.0)
+        det_conf_map[did] = conf_p
+        b_sheet = unscale_working_bbox_to_sheet((wy1, wx1, wy2, wx2), ws, (orig_h, orig_w))
         if cid == 7 or c_name == "Roots":
             root_detections.append(b_sheet)
             root_detections_conf.append((b_sheet, conf_p))
@@ -339,14 +342,7 @@ def parcel_lm3_specimen_sheet(
             lamina_trace_length_px=float(lam_tr_px),
             has_native_petiole_mask=has_pet_mask_native,
         )
-        g_row = gi_by_leaf.get(lm3_lid)
-        gi_used = _safe_float(g_row["used_frac"]) if (g_row is not None and "used_frac" in g_row.keys()) else None
-        bs_sin = _safe_float(b_row["sinuosity"]) if (b_row is not None and "sinuosity" in b_row.keys()) else None
-        inst_obj.bilateral_dice = float(_safe_float(b_row["dice"]) if (b_row is not None and _safe_float(b_row["dice"]) is not None) else 1.0)  # type: ignore[attr-defined]
-        inst_obj.si_a = float(_safe_float(b_row["si_a"]) if (b_row is not None and _safe_float(b_row["si_a"]) is not None) else 0.0)  # type: ignore[attr-defined]
-        inst_obj.lm3_gates_pass = bool(b_row["gates_pass"]) if (b_row is not None and b_row["gates_pass"] is not None) else bool(ori_ok)  # type: ignore[attr-defined]
-        inst_obj.lm3_used_frac = float(gi_used) if gi_used is not None else np.nan  # type: ignore[attr-defined]
-        inst_obj.lm3_sinuosity = float(bs_sin) if bs_sin is not None else np.nan  # type: ignore[attr-defined]
+        attach_lm3_leaf_quality_attrs(inst_obj, det_conf_map.get(did), _safe_float(lsr["conf"]), b_row, gi_by_leaf.get(lm3_lid), ori_ok)
         inst_obj.n_lamina_components = max(1, int(lsr["num_parts"] or 1), leaf_ring_counts.get(did, 1))  # type: ignore[attr-defined]
         inst_obj.hole_area_frac = round(float(hole_frac), 4)  # type: ignore[attr-defined]
 

@@ -92,9 +92,9 @@ thresholds:
   # Standard baseline gatekeepers (existing)
   pcd_conf: 0.35
   minimum_confidence_threshold: 0.65
-  min_megapixels: 8.0
+  min_megapixels: 12.0
   min_file_size_kb: 500.0
-  min_sharpness_laplacian: 80.0
+  min_sharpness_laplacian: 60.0
   max_uncertainty_meters: 5000.0
   western_longitude_threshold: -100.0
   geographic_scope: "eastern_na"
@@ -143,9 +143,9 @@ harvesting:
   min_cis_mississippi_fraction: 0.05
   transcontinental_ecoregion_gate: true
   home_herbarium: "NCU"
-  min_megapixels: 8.0
+  min_megapixels: 12.0
   min_file_size_kb: 500.0
-  min_sharpness_laplacian: 80.0
+  min_sharpness_laplacian: 60.0
   check_sharpness: true
   webp_quality: 92
   download_concurrency: 15
