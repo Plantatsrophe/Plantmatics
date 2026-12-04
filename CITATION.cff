@@ -348,3 +348,148 @@ references:
     year: 2019
     journal: "Methods in Ecology and Evolution"
     doi: "10.1111/2041-210X.13152"
+  - type: article
+    title: "Genotyping polyploids from messy sequencing data"
+    authors:
+      - family-names: "Gerard"
+        given-names: "David"
+      - family-names: "Ferrão"
+        given-names: "Luís F. V."
+      - family-names: "Garcia"
+        given-names: "Antonio A. F."
+      - family-names: "Stephens"
+        given-names: "Matthew"
+    year: 2018
+    journal: "Genetics"
+    volume: 210
+    issue: 3
+    start: 789
+    end: 807
+    doi: "10.1534/genetics.118.301468"
+  - type: article
+    title: "polyRAD: Genotype calling with uncertainty from sequencing data in polyploids and diploids"
+    authors:
+      - family-names: "Clark"
+        given-names: "Lindsay V."
+      - family-names: "Lipka"
+        given-names: "Alexander E."
+      - family-names: "Sacks"
+        given-names: "Erik J."
+    year: 2019
+    journal: "G3: Genes|Genomes|Genetics"
+    volume: 9
+    issue: 3
+    start: 663
+    end: 673
+    doi: "10.1534/g3.118.200913"
+  - type: article
+    title: "Dsuite: Fast D-statistics and related admixture evidence from VCF files"
+    authors:
+      - family-names: "Malinsky"
+        given-names: "Milan"
+      - family-names: "Matschiner"
+        given-names: "Michael"
+      - family-names: "Svardal"
+        given-names: "Hannes"
+    year: 2021
+    journal: "Molecular Ecology Resources"
+    volume: 21
+    issue: 2
+    start: 584
+    end: 595
+    doi: "10.1111/1755-0998.13265"
+  - type: article
+    title: "triangulaR: An R package for identifying AIMs and building triangle plots using SNP data from hybrid zones"
+    authors:
+      - family-names: "Wiens"
+        given-names: "Benjamin J."
+      - family-names: "Colella"
+        given-names: "Jocelyn P."
+    year: 2025
+    journal: "Molecular Ecology Resources"
+    volume: 25
+    issue: 2
+    doi: "10.1111/1755-0998.14039"
+  - type: article
+    title: "Species tree inference with BPP using genomic sequences and the multispecies coalescent"
+    authors:
+      - family-names: "Flouri"
+        given-names: "Tomáš"
+      - family-names: "Jiao"
+        given-names: "Xiyun"
+      - family-names: "Rannala"
+        given-names: "Bruce"
+      - family-names: "Yang"
+        given-names: "Ziheng"
+    year: 2018
+    journal: "Molecular Biology and Evolution"
+    volume: 35
+    issue: 10
+    start: 2585
+    end: 2593
+    doi: "10.1093/molbev/msy147"
+  - type: article
+    title: "Hierarchical heuristic species delimitation under the multispecies coalescent model with migration"
+    authors:
+      - family-names: "Kornai"
+        given-names: "Daniel"
+      - family-names: "Jiao"
+        given-names: "Xiyun"
+      - family-names: "Ji"
+        given-names: "Jing"
+      - family-names: "Flouri"
+        given-names: "Tomáš"
+      - family-names: "Yang"
+        given-names: "Ziheng"
+    year: 2024
+    journal: "Systematic Biology"
+    volume: 73
+    issue: 6
+    start: 1015
+    end: 1031
+    doi: "10.1093/sysbio/syae050"
+  - type: article
+    title: "ASTRAL-Pro 2: ultrafast species tree estimation from multi-copy gene family trees"
+    authors:
+      - family-names: "Zhang"
+        given-names: "Chao"
+      - family-names: "Mirarab"
+        given-names: "Siavash"
+    year: 2022
+    journal: "Bioinformatics"
+    volume: 38
+    issue: 21
+    start: 4949
+    end: 4950
+    doi: "10.1093/bioinformatics/btac620"
+  - type: article
+    title: "Comparing methods for detecting multilocus adaptation with multivariate genotype-environment associations"
+    authors:
+      - family-names: "Forester"
+        given-names: "Brenna R."
+      - family-names: "Lasky"
+        given-names: "Jesse R."
+      - family-names: "Wagner"
+        given-names: "Helene H."
+      - family-names: "Urban"
+        given-names: "Dean L."
+    year: 2018
+    journal: "Molecular Ecology"
+    volume: 27
+    issue: 9
+    start: 2215
+    end: 2233
+    doi: "10.1111/mec.14584"
+  - type: book
+    title: "Algorithmic Learning in a Random World"
+    authors:
+      - family-names: "Vovk"
+        given-names: "Vladimir"
+      - family-names: "Gammerman"
+        given-names: "Alex"
+      - family-names: "Shafer"
+        given-names: "Glenn"
+    year: 2005
+    publisher:
+      name: "Springer"
+      city: "New York"
