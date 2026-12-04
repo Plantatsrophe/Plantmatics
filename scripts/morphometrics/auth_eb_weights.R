@@ -49,7 +49,7 @@ compute_empirical_bayes_authority_weights <- function(
     m[is.na(m)] <- FALSE
     m
   } else {
-    is_type_mask | (det_tier %in% c("Tier_1_Gold", "Tier_2_Silver")) | is_promoted
+    is_type_mask | (det_tier %in% c("Tier_1_Gold", "Tier_1b_Author_Hypothesis", "Tier_2_Silver")) | is_promoted
   }
   if (mode == "active_passive" && target_modality %in% c("all", "morph") && "morph_tier_source" %in% names(df)) {
     mts_eb <- trimws(as.character(df$morph_tier_source))
@@ -70,8 +70,14 @@ compute_empirical_bayes_authority_weights <- function(
   if (!has_explicit_active && mode == "active_passive") {
     gold_eb <- act_mask & (is_type_mask | (det_tier == "Tier_1_Gold"))
     for (tx_g in unique(taxa_vec[act_mask & !is.na(taxa_vec) & nzchar(taxa_vec)])) {
-      m_tx <- !is.na(taxa_vec) & (taxa_vec == tx_g)
-      if (sum(gold_eb & m_tx) >= 15L) act_mask[m_tx & !gold_eb] <- FALSE
+      m_tx <- which(act_mask & !is.na(taxa_vec) & (taxa_vec == tx_g))
+      if (sum(gold_eb[m_tx]) >= 15L) {
+        uncov_tx <- if (exists(".compute_regional_gold_uncovered_mask", mode = "function")) {
+          .compute_regional_gold_uncovered_mask(df, m_tx, gold_eb[m_tx], cell_km = 50.0)
+        } else rep(FALSE, length(m_tx))
+        drop_eb <- m_tx[!gold_eb[m_tx] & !uncov_tx]
+        if (length(drop_eb) > 0L) act_mask[drop_eb] <- FALSE
+      }
     }
   }
 
@@ -87,8 +93,11 @@ compute_empirical_bayes_authority_weights <- function(
       ifelse(
         det_tier == "Tier_1_Gold", "Tier_1_Gold",
         ifelse(
-          det_tier == "Tier_2_Silver", "Tier_2_Silver",
-          ifelse(is_promoted, "Tier_3_Bronze_Promoted", "Tier_3_Bronze")
+          det_tier == "Tier_1b_Author_Hypothesis", "Tier_1b_Author_Hypothesis",
+          ifelse(
+            det_tier == "Tier_2_Silver", "Tier_2_Silver",
+            ifelse(is_promoted, "Tier_3_Bronze_Promoted", "Tier_3_Bronze")
+          )
         )
       )
     )
@@ -98,6 +107,7 @@ compute_empirical_bayes_authority_weights <- function(
     "Tier_0_Primary_Type" = 0.999,
     "Tier_0_Secondary_Type" = 0.985,
     "Tier_1_Gold" = 0.95,
+    "Tier_1b_Author_Hypothesis" = 0.85,
     "Tier_2_Silver" = 0.85,
     "Tier_3_Bronze_Promoted" = 0.65,
     "Tier_3_Bronze" = 0.35
@@ -235,10 +245,13 @@ compute_empirical_bayes_authority_weights <- function(
         ifelse(
           det_tier == "Tier_1_Gold", aw_cfg$tier_1_gold * (w_eb / 0.95),
           ifelse(
-            det_tier == "Tier_2_Silver", aw_cfg$tier_2_silver * (w_eb / 0.85),
+            det_tier == "Tier_1b_Author_Hypothesis", aw_cfg$tier_1b_author_hypothesis * (w_eb / 0.85),
             ifelse(
-              is_promoted, aw_cfg$tier_3_bronze_promoted * (w_eb / 0.65),
-              aw_cfg$tier_3_bronze * (w_eb / 0.35)
+              det_tier == "Tier_2_Silver", aw_cfg$tier_2_silver * (w_eb / 0.85),
+              ifelse(
+                is_promoted, aw_cfg$tier_3_bronze_promoted * (w_eb / 0.65),
+                aw_cfg$tier_3_bronze * (w_eb / 0.35)
+              )
             )
           )
         )

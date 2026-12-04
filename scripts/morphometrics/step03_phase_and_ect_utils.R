@@ -296,21 +296,36 @@ compute_smooth_unified_ect_r <- function(coo, num_thresh = 32L, num_dirs = 360L,
   } else NULL
 }
 
-normalize_ect_matrix_to_unified_sublevel_r <- function(ect_mat, target_nr = 32L, target_nc = 360L) {
+normalize_ect_matrix_to_unified_sublevel_r <- function(ect_mat, target_nr = 32L, target_nc = 360L, coo = NULL) {
+  if (!is.null(coo) && is.matrix(coo) && nrow(coo) >= 6L && ncol(coo) >= 2L) {
+    rec_m <- compute_smooth_unified_ect_r(coo, num_thresh = as.integer(target_nr), num_dirs = as.integer(target_nc))
+    if (!is.null(rec_m)) return(rec_m)
+  }
   if (is.null(ect_mat) || !is.matrix(ect_mat) || nrow(ect_mat) < 4L || ncol(ect_mat) < 4L) return(NULL)
   m <- if (exists(".resample_ect_directions_r", mode = "function")) {
     .resample_ect_directions_r(ect_mat, target_nr = as.integer(target_nr), target_nc = as.integer(target_nc))
   } else ect_mat
   if (is.null(m)) return(NULL)
-  nr <- nrow(m)
-  # Symmetrically lift legacy half-interval [0, 1] closed-cycle matrices (decreasing 1+ -> 0) onto unified [-1, 1] arch (0 -> 1+ -> 0)
+  nr <- nrow(m); nc <- ncol(m)
+  # Lift legacy [0, 1] superlevel matrices onto [-1, 1] sublevel grid via antipodal pairing (never mirror t onto -t)
   top_m <- mean(m[1L, ], na.rm = TRUE)
   bot_m <- mean(m[nr, ], na.rm = TRUE)
   if (is.finite(top_m) && is.finite(bot_m) && (top_m > bot_m + 0.25) && (bot_m < 0.25)) {
-    half_n <- as.integer(floor(nr / 2L))
-    idx_up <- round(seq(nr, 1L, length.out = half_n))
-    idx_dn <- round(seq(1L, nr, length.out = nr - half_n))
-    m <- rbind(m[idx_up, , drop = FALSE], m[idx_dn, , drop = FALSE])
+    r_src <- seq(0.0, 1.0, length.out = nr)
+    t_grid <- seq(-1.0, 1.0, length.out = nr)
+    if (nc >= 4L && (nc %% 2L == 0L)) {
+      opp_cols <- ((seq_len(nc) - 1L + as.integer(nc %/% 2L)) %% nc) + 1L
+      neg_i <- which(t_grid < 0.0); pos_i <- which(t_grid >= 0.0)
+      out_m <- matrix(0.0, nrow = nr, ncol = nc)
+      for (j in seq_len(nc)) {
+        if (length(neg_i) > 0L) out_m[neg_i, j] <- stats::approx(r_src, m[, opp_cols[j]], xout = -t_grid[neg_i], rule = 2)$y
+        if (length(pos_i) > 0L) out_m[pos_i, j] <- stats::approx(r_src, m[, j], xout = t_grid[pos_i], rule = 2)$y
+      }
+      m <- out_m
+    } else {
+      u_grid <- 0.5 * (t_grid + 1.0)
+      for (j in seq_len(nc)) m[, j] <- stats::approx(r_src, m[rev(seq_len(nr)), j], xout = u_grid, rule = 2)$y
+    }
   }
   m
 }

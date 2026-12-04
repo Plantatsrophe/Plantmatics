@@ -261,18 +261,11 @@ partition_taxon_complexes <- function(W, taxa, n_vouchers_vec, n_gs_vec, leiden_
   n_taxa <- length(taxa); W <- as.matrix(W); diag(W) <- 0.0; nv_map <- stats::setNames(as.integer(n_vouchers_vec[taxa]), taxa)
   # Metric chord/kernel dissimilarity sqrt(1 - W_ij) satisfies Euclidean geometry for Ward.D2 (Murtagh & Legendre 2014)
   D_mat <- matrix(sqrt(pmax(1.0 - pmin(pmax(as.numeric(W), 0.0), 1.0), 0.0)), nrow = n_taxa, ncol = n_taxa, dimnames = list(taxa, taxa)); diag(D_mat) <- 0.0
-  dist_obj <- stats::as.dist(D_mat); off_vals <- W[upper.tri(W)]
-  tau <- min(0.03, stats::quantile(off_vals[off_vals > 0], probs = 0.50, na.rm = TRUE))
-  if (!is.finite(tau) || tau <= 0) tau <- 0.01
-  W_adj <- W; W_adj[W_adj < tau] <- 0.0
-  for (i in seq_len(n_taxa)) {
-    if (sum(W_adj[i, ] > 0) == 0L && max(W[i, ]) > 0) {
-      best_j <- which.max(W[i, ]); W_adj[i, best_j] <- W[i, best_j]; W_adj[best_j, i] <- W[best_j, i]
-    }
-  }
-  k_cap <- min(as.integer(max_complexes), max(1L, n_taxa - 1L))
+  dist_obj <- stats::as.dist(D_mat)
+  W_adj <- W; W_adj[W_adj < 0.15] <- 0.0
+  k_cap <- min(max(as.integer(max_complexes), as.integer(ceiling(n_taxa / 2L))), max(1L, n_taxa - 1L))
   leiden_comm <- .with_preserved_rng_seed(42L, function() {
-    comm <- rep(1L, n_taxa); best_mod <- -Inf
+    comm <- seq_len(n_taxa); best_mod <- -Inf
     if (requireNamespace("igraph", quietly = TRUE) && sum(W_adj > 0) > 0) {
       g <- igraph::graph_from_adjacency_matrix(W_adj, mode = "undirected", weighted = TRUE, diag = FALSE)
       for (gm in leiden_resolutions) {
@@ -283,7 +276,7 @@ partition_taxon_complexes <- function(W, taxa, n_vouchers_vec, n_gs_vec, leiden_
         if (!is.null(cl_try)) {
           memb <- as.integer(igraph::membership(cl_try)); k_m <- length(unique(memb))
           q_val <- tryCatch(igraph::modularity(g, memb, weights = igraph::E(g)$weight), error = function(e) -1.0)
-          if (k_m >= 2L && k_m <= k_cap && is.finite(q_val) && q_val > best_mod) { best_mod <- q_val; comm <- memb }
+          if (k_m >= 2L && is.finite(q_val) && q_val > best_mod) { best_mod <- q_val; comm <- memb }
         }
       }
       if (length(unique(comm)) < 2L) {
@@ -453,8 +446,12 @@ run_step07_complex_discovery <- function(full_df, opts = list()) {
     if (length(focal_nodes) > 0L) {
       cdf_now <- part_res$complexes_df; focal_cids <- unique(cdf_now$consensus_complex_id[cdf_now$species_standardized %in% focal_nodes])
       same_complex <- cdf_now$species_standardized[cdf_now$consensus_complex_id %in% focal_cids]
-      aff_mask <- apply(morph_res$C_morph_sym[focal_nodes, , drop = FALSE] >= min_aff, 2L, any)
-      selected_neighbors <- sort(setdiff(union(same_complex, taxa[aff_mask]), focal_nodes))
+      dir_aff <- apply(W[focal_nodes, , drop = FALSE] >= 0.15, 2L, any) | apply(morph_res$C_morph_sym[focal_nodes, , drop = FALSE] >= max(0.04, min_aff), 2L, any)
+      selected_neighbors <- sort(setdiff(union(intersect(same_complex, taxa[dir_aff]), taxa[dir_aff]), focal_nodes))
+      if (length(selected_neighbors) == 0L) {
+        nn_fb <- cdf_now$nearest_neighbor_taxon[cdf_now$species_standardized %in% focal_nodes & cdf_now$nearest_neighbor_affinity >= 0.10]
+        selected_neighbors <- sort(setdiff(nn_fb[nzchar(nn_fb)], focal_nodes))
+      }
     }
     if (!is.null(opts$output_neighbors) && nzchar(opts$output_neighbors)) .atomic_write_complex_lines(selected_neighbors, opts$output_neighbors)
   } else if (!is.null(opts$output_neighbors) && nzchar(opts$output_neighbors)) .atomic_write_complex_lines(part_res$complexes_df$species_standardized, opts$output_neighbors)

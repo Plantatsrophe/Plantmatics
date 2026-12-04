@@ -183,41 +183,70 @@ if (!exists("theme_packera_pub", mode = "function") || !exists("save_packera_png
   )
 }
 
+.format_parent_tile_label <- function(rank_chr, target_chr) {
+  abbr_tx <- function(s) {
+    s <- trimws(as.character(s))
+    if (is.na(s) || !nzchar(s) || s == "Unresolved_Congener") return("Unresolved")
+    if (grepl(" x ", s, fixed = TRUE)) {
+      pts <- strsplit(s, " x ", fixed = TRUE)[[1L]]
+      return(paste(vapply(pts, function(z) abbreviate_icn_taxon(trimws(z), abbreviate_genus = TRUE), character(1L)), collapse = " x "))
+    }
+    abbreviate_icn_taxon(s, abbreviate_genus = TRUE)
+  }
+  vapply(seq_along(rank_chr), function(i) {
+    rk <- as.character(rank_chr[i]); tg <- abbr_tx(target_chr[i])
+    if (identical(rk, "Recommended_Infraspecific_Variety")) return(sprintf("%s\nvar. nov.", tg))
+    if (identical(rk, "Recommended_Hybrid_or_Allopolyploid")) return(sprintf("Hybrid:\n%s", tg))
+    if (identical(rk, "Candidate_Allopolyploid_Species")) return(sprintf("Allopolyploid:\n%s", tg))
+    if (identical(rk, "Recommended_New_Species")) return(sprintf("New Species\n(sis: %s)", tg))
+    if (identical(rk, "Candidate_New_Species_Pending_DNA")) return(sprintf("Cand. New Sp.\n(cf. %s)", tg))
+    if (identical(rk, "Conspecific_Synonym")) return(sprintf("Conspecific:\n%s", tg))
+    sprintf("Provisional\n(cf. %s)", tg)
+  }, character(1L))
+}
+
 .build_novel_panel_c_grid <- function(ent_df) {
   if (is.null(ent_df) || nrow(ent_df) == 0L) return(empty_packera_panel_gg("C. 5-Stream Evidence Consensus Grid", "No candidate entities"))
   ent_df$row_lbl <- sprintf("%s (n=%d; %s)", ent_df$novel_entity_id, as.integer(ent_df$n_vouchers), as.character(ent_df$consensus_fraction))
   row_order <- rev(ent_df$row_lbl)
   col_specs <- list(
-    c("1. Morphology", "stream_morphology"),
-    c("2. Ecology", "stream_ecology"),
-    c("3. Phenology", "stream_phenology"),
-    c("4. Phylogenomics", "stream_phylogenomics"),
-    c("5. Cytology", "stream_cytology")
+    c("1. Morph", "stream_morphology"),
+    c("2. Eco", "stream_ecology"),
+    c("3. Pheno", "stream_phenology"),
+    c("4. Geno", "stream_phylogenomics"),
+    c("5. Cyto", "stream_cytology")
   )
-  tiles <- do.call(rbind, lapply(col_specs, function(cs) {
+  tiles <- do.call(rbind, lapply(seq_along(col_specs), function(ci) {
+    cs <- col_specs[[ci]]
     vals <- as.character(ent_df[[cs[2L]]])
     vals[is.na(vals) | !nzchar(vals)] <- "MISSING"
     short_txt <- ifelse(vals == "MISSING", "MISS", ifelse(vals == "DIVERGENT", "DIV", ifelse(vals == "HYBRID", "HYB", substr(vals, 1L, 4L))))
-    data.frame(row_lbl = ent_df$row_lbl, col_lbl = cs[1L], status = vals, txt = short_txt, is_rank = FALSE, stringsAsFactors = FALSE)
+    data.frame(row_lbl = ent_df$row_lbl, x_pos = as.numeric(ci), tile_w = 0.94, status = vals, txt = short_txt, txt_sz = 2.55, stringsAsFactors = FALSE)
   }))
   r_short <- unname(.NOVEL_RANK_SHORT[as.character(ent_df$recommended_rank)])
   r_short[is.na(r_short)] <- "Provisional (UCS)"
-  rank_tiles <- data.frame(row_lbl = ent_df$row_lbl, col_lbl = "6. Final Rank", status = r_short, txt = r_short, is_rank = TRUE, stringsAsFactors = FALSE)
+  rec_txt <- .format_parent_tile_label(ent_df$recommended_rank, ent_df$target_parent_or_sister)
+  rank_tiles <- data.frame(row_lbl = ent_df$row_lbl, x_pos = 6.60, tile_w = 2.10, status = r_short, txt = rec_txt, txt_sz = 2.35, stringsAsFactors = FALSE)
   all_t <- rbind(tiles, rank_tiles)
   all_t$row_lbl <- factor(all_t$row_lbl, levels = row_order)
-  all_t$col_lbl <- factor(all_t$col_lbl, levels = c(vapply(col_specs, `[[`, character(1L), 1L), "6. Final Rank"))
   pal_all <- c(.NOVEL_STREAM_PALETTE, .NOVEL_RANK_PALETTE)
   txt_col <- ifelse(all_t$status == "MISSING", "#4B5563", "white")
 
-  ggplot2::ggplot(all_t, ggplot2::aes(x = .data$col_lbl, y = .data$row_lbl, fill = .data$status)) +
-    ggplot2::geom_tile(color = "white", linewidth = 0.65) +
-    ggplot2::geom_text(ggplot2::aes(label = .data$txt), color = txt_col, fontface = "bold", size = 2.6) +
+  ggplot2::ggplot(all_t, ggplot2::aes(x = .data$x_pos, y = .data$row_lbl, fill = .data$status)) +
+    ggplot2::geom_tile(ggplot2::aes(width = .data$tile_w), height = 0.90, color = "white", linewidth = 0.65) +
+    ggplot2::geom_text(ggplot2::aes(label = .data$txt, size = .data$txt_sz), color = txt_col, fontface = "bold", lineheight = 0.92, show.legend = FALSE) +
+    ggplot2::scale_size_identity() +
+    ggplot2::scale_x_continuous(
+      breaks = c(1, 2, 3, 4, 5, 6.60),
+      labels = c("1. Morph", "2. Eco", "3. Pheno", "4. Geno", "5. Cyto", "6. Taxonomic Call & Parent/Sister"),
+      expand = ggplot2::expansion(mult = c(0.02, 0.03))
+    ) +
     ggplot2::scale_fill_manual(values = pal_all, breaks = names(.NOVEL_STREAM_PALETTE), name = "Stream Verdict") +
     theme_packera_pub(base_size = 9.0) +
-    ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 20, hjust = 1), legend.position = "bottom", legend.title = ggplot2::element_text(size = 8.0, face = "bold"), legend.text = ggplot2::element_text(size = 7.4)) +
+    ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 14, hjust = 0.9), legend.position = "bottom", legend.title = ggplot2::element_text(size = 8.0, face = "bold"), legend.text = ggplot2::element_text(size = 7.4)) +
     ggplot2::labs(
-      title = "C. Dynamic-Denominator 5-Stream Consensus Matrix",
-      subtitle = "Consensus scores divide strictly by evaluable streams (grey MISS = missing evidence, never scored NESTED)",
+      title = "C. Dynamic-Denominator 5-Stream Consensus & Parent/Sister Call",
+      subtitle = "Scores divide strictly by evaluable streams (grey MISS != NESTED); Col 6 names parent or hybrid cross",
       x = NULL, y = NULL
     )
 }
@@ -235,17 +264,18 @@ if (!exists("theme_packera_pub", mode = "function") || !exists("save_packera_png
   d$entity_f <- factor(d$novel_entity_id, levels = rev(d$novel_entity_id))
   q12_s <- ifelse(is.finite(suppressWarnings(as.numeric(d$interspecific_ancestry_q12))), sprintf("Q12=%.2f", as.numeric(d$interspecific_ancestry_q12)), "Q12=NA")
   dxy_s <- ifelse(is.finite(g_dxy), sprintf("dxy=%.4f", g_dxy), "")
+  gsis_s <- ifelse(!is.na(d$geno_sister_taxon) & nzchar(as.character(d$geno_sister_taxon)), paste0("vs ", abbreviate_icn_taxon(as.character(d$geno_sister_taxon), abbreviate_genus = TRUE)), "")
   cy_s <- ifelse(!is.na(d$entity_cytotype) & nzchar(as.character(d$entity_cytotype)), sprintf("%s vs %s", d$entity_cytotype, ifelse(!is.na(d$sister_cytotype) & nzchar(as.character(d$sister_cytotype)), d$sister_cytotype, "?")), "Ploidy NA")
   d$anno <- ifelse(!has_seq, sprintf("Unsequenced | %s", cy_s),
-    ifelse(is.finite(d$plot_gdi), sprintf("%.2f (%s | %s)", d$plot_gdi, q12_s, cy_s),
-      sprintf("n=1 (%s%s%s | %s)", dxy_s, ifelse(nzchar(dxy_s), ", ", ""), q12_s, cy_s)))
+    ifelse(is.finite(d$plot_gdi), sprintf("%.2f %s (%s | %s)", d$plot_gdi, gsis_s, q12_s, cy_s),
+      sprintf("n=1 %s (%s%s%s | %s)", gsis_s, dxy_s, ifelse(nzchar(dxy_s), ", ", ""), q12_s, cy_s)))
 
   ggplot2::ggplot(d, ggplot2::aes(x = .data$plot_val, y = .data$entity_f, fill = .data$gdi_kind)) +
     ggplot2::geom_vline(xintercept = 0.20, linetype = "dashed", color = "#64748B", linewidth = 0.45) +
     ggplot2::geom_vline(xintercept = 0.70, linetype = "dashed", color = "#6D28D9", linewidth = 0.55) +
     ggplot2::geom_col(width = 0.58, color = "#111827", linewidth = 0.25) +
-    ggplot2::geom_text(ggplot2::aes(label = .data$anno), hjust = -0.04, size = 2.45, color = "#111827") +
-    ggplot2::scale_x_continuous(limits = c(0, 1.55), breaks = c(0, 0.20, 0.50, 0.70, 1.0)) +
+    ggplot2::geom_text(ggplot2::aes(label = .data$anno), hjust = -0.03, size = 2.30, color = "#111827") +
+    ggplot2::scale_x_continuous(limits = c(0, 1.72), breaks = c(0, 0.20, 0.50, 0.70, 1.0)) +
     ggplot2::scale_fill_manual(values = c("BPP/MSC gdi (n>=2)" = "#6D28D9", "Sister-theta proxy (n=1)" = "#0D9488", "Sequenced (n=1, sister n=1)" = "#F59E0B", "Unsequenced" = "#D1D5DB"), name = "Divergence Metric") +
     theme_packera_pub(base_size = 9.0) +
     ggplot2::theme(legend.position = "bottom", legend.title = ggplot2::element_text(size = 8.0, face = "bold"), legend.text = ggplot2::element_text(size = 7.4)) +
@@ -274,7 +304,7 @@ render_novel_taxa_consensus_plate_png <- function(
   n_ent <- nrow(ent_df); n_v <- sum(as.integer(ent_df$n_vouchers), na.rm = TRUE)
   hdr_t <- bquote(bold("Independent Putative Novel Taxa Evaluation (" ~ italic("Packera") ~ "sp. nov.;" ~ .(sprintf("N = %d Entities, %d Vouchers)", n_ent, n_v))))
   top_row <- (pA | pB) + patchwork::plot_layout(widths = c(1.35, 1.0))
-  bot_row <- (pC | pD) + patchwork::plot_layout(widths = c(1.15, 1.0))
+  bot_row <- (pC | pD) + patchwork::plot_layout(widths = c(1.28, 1.0))
   plate <- (top_row / bot_row) +
     patchwork::plot_layout(heights = c(1.12, max(0.95, 0.55 + 0.08 * n_ent))) +
     patchwork::plot_annotation(

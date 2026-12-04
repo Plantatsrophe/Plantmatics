@@ -162,7 +162,8 @@ is_extralimital_or_conflicted_non_type <- function(df) {
   raw[is.na(raw) | !nzchar(trimws(raw))] <- "Tier_3_Bronze"
   out <- rep("Tier_3_Bronze", n)
   out[grepl("tier_?2|silver", raw, ignore.case = TRUE)] <- "Tier_2_Silver"
-  out[grepl("tier_?[01]|gold|type", raw, ignore.case = TRUE)] <- "Tier_1_Gold"
+  out[grepl("tier_?[01]([^b[:alnum:]]|$)|gold|type", raw, ignore.case = TRUE)] <- "Tier_1_Gold"
+  out[grepl("tier_?1b|author_hypothesis", raw, ignore.case = TRUE)] <- "Tier_1b_Author_Hypothesis"
   t_info <- .identify_type_specimen_vec(df)
   # Quarantine non-type open-nomenclature and hybrid-formula sheets to Tier_3_Bronze.
   is_open_hyb <- .identify_open_or_hybrid_concept_mask(df)
@@ -173,6 +174,59 @@ is_extralimital_or_conflicted_non_type <- function(df) {
     out[t_info$is_type_specimen] <- "Tier_1_Gold"
   }
   out
+}
+
+.norm_state_code_auth <- function(st_vec) {
+  s <- tolower(gsub("[^[:alpha:][:space:]]", "", trimws(as.character(st_vec))))
+  s <- gsub("[[:space:]]+", " ", s); s[is.na(s)] <- ""
+  st_map <- c(
+    "alabama"="al", "arkansas"="ar", "connecticut"="ct", "delaware"="de", "district of columbia"="dc",
+    "florida"="fl", "georgia"="ga", "illinois"="il", "indiana"="in", "iowa"="ia", "kansas"="ks",
+    "kentucky"="ky", "louisiana"="la", "maine"="me", "maryland"="md", "massachusetts"="ma",
+    "michigan"="mi", "minnesota"="mn", "mississippi"="ms", "missouri"="mo", "nebraska"="ne",
+    "new hampshire"="nh", "new jersey"="nj", "new york"="ny", "north carolina"="nc", "north dakota"="nd",
+    "ohio"="oh", "oklahoma"="ok", "pennsylvania"="pa", "rhode island"="ri", "south carolina"="sc",
+    "south dakota"="sd", "tennessee"="tn", "texas"="tx", "vermont"="vt", "virginia"="va",
+    "west virginia"="wv", "wisconsin"="wi", "ontario"="on", "quebec"="qc", "new brunswick"="nb", "nova scotia"="ns"
+  )
+  hit <- s %in% names(st_map)
+  if (any(hit)) s[hit] <- unname(st_map[s[hit]])
+  s
+}
+
+.compute_regional_gold_uncovered_mask <- function(df, idx_tx, is_gold_local, cell_km = 50.0) {
+  m <- length(idx_tx)
+  if (m == 0L || is.null(df) || !is.data.frame(df)) return(logical(0))
+  if (!any(is_gold_local)) return(rep(TRUE, m))
+  sub_d <- df[idx_tx, , drop = FALSE]
+  lat <- if ("decimalLatitude" %in% names(sub_d)) suppressWarnings(as.numeric(sub_d$decimalLatitude)) else rep(NA_real_, m)
+  lon <- if ("decimalLongitude" %in% names(sub_d)) suppressWarnings(as.numeric(sub_d$decimalLongitude)) else rep(NA_real_, m)
+  is_cent <- if ("is_centroid_or_inst_coord" %in% names(sub_d)) {
+    rc <- sub_d$is_centroid_or_inst_coord
+    if (is.logical(rc)) !is.na(rc) & rc else if (is.numeric(rc)) !is.na(rc) & (rc != 0) else tolower(trimws(as.character(rc))) %in% c("true", "t", "1", "yes")
+  } else rep(FALSE, m)
+  has_geo <- is.finite(lat) & is.finite(lon) & (abs(lat) <= 90.0) & (abs(lon) <= 180.0) & !(lat == 0.0 & lon == 0.0) & !is_cent
+  dlat <- max(0.05, as.numeric(cell_km) / 111.0)
+  dlon <- pmax(0.05, as.numeric(cell_km) / pmax(20.0, 111.0 * cos(ifelse(has_geo, lat, 0.0) * pi / 180.0)))
+  cell_k <- ifelse(has_geo, paste0(floor(lat / dlat), ":", floor(lon / dlon)), "")
+  st_raw <- if ("stateProvince" %in% names(sub_d)) sub_d$stateProvince else if ("state" %in% names(sub_d)) sub_d$state else rep("", m)
+  st_k <- .norm_state_code_auth(st_raw)
+  gold_cells <- unique(cell_k[is_gold_local & nzchar(cell_k)])
+  gold_states <- unique(st_k[is_gold_local & nzchar(st_k)])
+  gold_geo <- which(is_gold_local & has_geo)
+  far_from_gold <- rep(TRUE, m)
+  if (length(gold_geo) > 0L && any(has_geo)) {
+    g_lat <- lat[gold_geo]; g_lon <- lon[gold_geo]
+    for (ii in which(has_geo)) {
+      dy_km <- (lat[ii] - g_lat) * 111.32
+      dx_km <- (lon[ii] - g_lon) * 111.32 * cos(0.5 * (lat[ii] + g_lat) * pi / 180.0)
+      far_from_gold[ii] <- min(sqrt(dx_km^2 + dy_km^2)) > as.numeric(cell_km)
+    }
+  }
+  ifelse(
+    nzchar(cell_k), !(cell_k %in% gold_cells) & far_from_gold,
+    ifelse(nzchar(st_k), !(st_k %in% gold_states), FALSE)
+  )
 }
 
 .resolve_authority_taxon_vec <- function(df, taxon_col = "species_standardized") {

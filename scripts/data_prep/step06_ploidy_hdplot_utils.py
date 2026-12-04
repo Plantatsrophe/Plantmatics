@@ -67,15 +67,17 @@ def _fit_betabinom_ploidy_models(
             lz[ui] = np.minimum(0.0, m0 + np.log(np.maximum(1e-300, np.sum(np.exp(lp - m0[None, :]), axis=0))))
         return lz[inv_dp]
 
-    def _fit_one(fracs: Sequence[float], h_grid: Sequence[float], tau_grid: Sequence[float]) -> Tuple[float, float, float]:
+    tau_grid = (0.005, 0.015, 0.035, 0.065, 0.10)
+
+    def _fit_one(fracs: Sequence[float], h_grid: Sequence[float]) -> Tuple[float, float, float]:
         f_arr = np.asarray(fracs, dtype=np.float64)
         c_num = f_arr.size
-        best_ll, best_h, best_tau = -math.inf, 1.0, 0.02
+        best_reg, best_ll, best_h, best_tau = -math.inf, -math.inf, 1.0, 0.015
         for h_b in h_grid:
             p_vec = _biased_p(f_arr, h_b)
             for tau_v in tau_grid:
                 bb_mat = _bb_logpmf(na[:, None], nr[:, None], p_vec[None, :], tau_v) - _trunc_logz(p_vec, tau_v)
-                pi0, pic = 0.04, np.full(c_num, 0.96 / c_num, dtype=np.float64)
+                pi0, pic = 0.03, np.full(c_num, 0.97 / c_num, dtype=np.float64)
                 prev = -math.inf
                 for _ in range(max_iter):
                     lj = np.hstack([(math.log(max(1e-9, pi0)) + log_u_col)[:, None], bb_mat + np.log(np.maximum(1e-9, pic))[None, :]])
@@ -86,22 +88,23 @@ def _fit_betabinom_ploidy_models(
                         break
                     prev = ll
                     resp = np.exp(lj - lse[:, None])
-                    pi0 = float(min(0.45, max(0.01, np.mean(resp[:, 0]))))
+                    pi0 = float(min(0.45, max(0.03, np.mean(resp[:, 0]))))
                     nkc = np.maximum(1e-4, np.sum(resp[:, 1:], axis=0))
                     pic = (1.0 - pi0) * (nkc / float(np.sum(nkc)))
-                if prev > best_ll:
-                    best_ll, best_h, best_tau = prev, float(h_b), float(tau_v)
+                reg_ll = prev - 0.25 * float(n_tot) * ((tau_v / 0.10) ** 2)
+                if reg_ll > best_reg:
+                    best_reg, best_ll, best_h, best_tau = reg_ll, reg_ll, float(h_b), float(tau_v)
         return best_ll, best_h, best_tau
 
-    # Estimate diploid mapping bias h & overdispersion tau first; constrain polyploids to plausible read-bias band
-    ll_2x, h_2x, tau_2x = _fit_one([0.50], [0.75, 0.85, 0.95, 1.0, 1.08, 1.20], [0.005, 0.015, 0.035, 0.07])
-    h_poly = sorted({round(h_2x, 3), 1.0})
-    tau_poly = [0.005, 0.015, min(0.04, max(0.01, tau_2x))]
+    # Estimate mapping bias h & free overdispersion tau across 2x/3x/4x/6x with >=3% uniform error floor
+    h_full = (0.75, 0.85, 0.95, 1.0, 1.08, 1.20)
+    ll_2x, h_2x, tau_2x = _fit_one([0.50], h_full)
+    h_poly = sorted({round(h_2x, 3), 0.95, 1.0, 1.05})
     specs = [("2x", [0.50], 3), ("3x", [1.0 / 3.0, 2.0 / 3.0], 4), ("4x", [0.25, 0.50, 0.75], 5), ("6x", [1.0 / 6.0, 2.0 / 6.0, 0.50, 4.0 / 6.0, 5.0 / 6.0], 7)]
     logl_map: Dict[str, float] = {"2x": float(ll_2x)}
     bic_map: Dict[str, float] = {"2x": float(-2.0 * ll_2x + 3.0 * log_n)}
     for label, fracs, k_par in specs[1:]:
-        ll_k, _, _ = _fit_one(fracs, h_poly, tau_poly)
+        ll_k, _, _ = _fit_one(fracs, h_poly)
         logl_map[label] = float(ll_k)
         bic_map[label] = float(-2.0 * ll_k + float(k_par) * log_n)
 
@@ -161,19 +164,11 @@ def _fit_nquire_em_models(ratios: np.ndarray, max_iter: int = 25) -> Dict[str, A
     """Fit Weiß et al. (2018) EM Gaussian-plus-uniform-noise ploidy models (`2x/3x/4x/6x`)."""
     n = max(2, int(ratios.size))
     log_n = math.log(n)
-    specs: List[Tuple[str, Sequence[float], int, bool]] = [
-        ("2x", [0.50], 2, False),
-        ("3x", [1.0 / 3.0, 2.0 / 3.0], 3, False),
-        ("4x", [0.25, 0.50, 0.75], 4, False),
-        ("6x", [1.0 / 6.0, 2.0 / 6.0, 0.50, 4.0 / 6.0, 5.0 / 6.0], 6, False),
-    ]
+    specs: List[Tuple[str, Sequence[float], int, bool]] = [("2x", [0.50], 2, False), ("3x", [1.0 / 3.0, 2.0 / 3.0], 3, False), ("4x", [0.25, 0.50, 0.75], 4, False), ("6x", [1.0 / 6.0, 2.0 / 6.0, 0.50, 4.0 / 6.0, 5.0 / 6.0], 6, False)]
     logl_map, bic_map, sigma_map, pi0_map = {}, {}, {}, {}
     for label, centers, k_params, upd_means in specs:
         logl, sig, p0, _, _ = _em_nquire_component(ratios, centers, update_means=upd_means, max_iter=max_iter)
-        logl_map[label] = float(logl)
-        bic_map[label] = float(-2.0 * logl + k_params * log_n)
-        sigma_map[label] = float(sig)
-        pi0_map[label] = float(p0)
+        logl_map[label], bic_map[label], sigma_map[label], pi0_map[label] = float(logl), float(-2.0 * logl + k_params * log_n), float(sig), float(p0)
 
     best_label = min(("2x", "3x", "4x", "6x"), key=lambda lbl: bic_map[lbl])
     delta_bic_vs_2x = float(max(0.0, bic_map["2x"] - bic_map[best_label]))
@@ -188,7 +183,8 @@ def _fit_nquire_em_models(ratios: np.ndarray, max_iter: int = 25) -> Dict[str, A
 def _infer_sample_cytotype(
     ref_vec: np.ndarray, alt_vec: np.ndarray, dosage_vec: np.ndarray, user_ploidy: Optional[int],
     species_modal_ploidy: Optional[int] = None, is_multi_cytotype: bool = False,
-    min_het_loci: Optional[int] = None, strong_delta_bic: Optional[float] = None, min_delta_logl_per_locus: Optional[float] = None,
+    min_het_loci: Optional[int] = None, strong_delta_bic: Optional[float] = None,
+    min_delta_logl_per_locus: Optional[float] = None, is_query: bool = False,
 ) -> Tuple[str, Optional[float]]:
     """Infer cytotype (`2x`/`3x`/`4x`/`6x`/`8x`/`mixed/uncertain`) and signed nQuire EM BIC score."""
     gcfg: Dict[str, Any] = {}
@@ -230,14 +226,13 @@ def _infer_sample_cytotype(
         return "2x", round(-bic_gap_2x_vs_poly, 4)
 
     n_het = int(nr_use.size)
+    med_het_dp = float(np.median(nr_use + na_use))
     logl_map = fit.get("logL_map", {})
     delta_logl_per_locus = (float(logl_map.get(best_label, 0.0)) - float(logl_map.get("2x", 0.0))) / float(max(1, n_het))
-    if not has_user_ploidy and species_modal_ploidy == 2 and not is_multi_cytotype:
-        if (
-            n_het >= eff_min_het
-            and delta_bic_vs_2x >= eff_strong_bic
-            and delta_logl_per_locus >= eff_min_logl_per_locus
-        ):
+    enforce_diploid_baseline = (not has_user_ploidy) and ((species_modal_ploidy == 2 and not is_multi_cytotype) or species_modal_ploidy is None or bool(is_query))
+    if enforce_diploid_baseline:
+        req_het = eff_min_het if (species_modal_ploidy == 2 or int(dosage_vec.size) >= eff_min_het or best_label == "3x") else max(15, int(0.80 * dosage_vec.size))
+        if n_het >= req_het and med_het_dp >= 18.0 and delta_bic_vs_2x >= eff_strong_bic and delta_logl_per_locus >= eff_min_logl_per_locus:
             return best_label, round(delta_bic_vs_2x, 4)
         return "2x", 0.0
 

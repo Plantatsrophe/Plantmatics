@@ -19,10 +19,7 @@ class TestPhase1MonographerLoanAndBatchHygiene(unittest.TestCase):
              collectors while personal collections (`recordedBy == identifiedBy`) remain
              `Tier_1_Gold`.
         """
-        from scripts.core.taxonomy_authority import (
-            apply_corpus_authority_tiers,
-            parse_determiner_tier,
-        )
+        from scripts.core.taxonomy_authority import apply_corpus_authority_tiers, parse_determiner_tier
 
         tier_adj, _, _ = parse_determiner_tier(
             type_status_raw="None",
@@ -101,10 +98,7 @@ class TestPhase1MonographerLoanAndBatchHygiene(unittest.TestCase):
         """
         import inspect
         import scripts.core.taxonomy_authority as tax_auth
-        from scripts.core.taxonomy_authority import (
-            apply_corpus_authority_tiers,
-            parse_determiner_tier,
-        )
+        from scripts.core.taxonomy_authority import apply_corpus_authority_tiers, parse_determiner_tier
 
         classify_fn = getattr(tax_auth, "classify_determiner_tier", None)
 
@@ -203,6 +197,53 @@ class TestPhase1MonographerLoanAndBatchHygiene(unittest.TestCase):
             self.assertEqual(tier_map[f"LOAN_MAHONEY_{idx:02d}"], "Tier_1_Gold")
         for idx in range(28):
             self.assertEqual(tier_map[f"SINGLE_BATCH_{idx:02d}"], "Tier_2_Silver")
+
+    def test_per_institution_batch_demotion_basionym_caps_millefolium_and_coord_quarantine(self):
+        """Verify per-institution batch demotion across >=2 herbaria, basionym-year segregate caps, millefolium unification, and coord quarantine."""
+        import sqlite3, tempfile
+        from pathlib import Path
+        import scripts.core.harvester as ch
+        from scripts.core.coord_hygiene_utils import evaluate_coordinate_centroid_quarantine
+        from scripts.core.step01_concept_authority_utils import _load_post1980_segregate_specs, apply_post1980_segregate_recency_caps
+        from scripts.core.taxonomy_authority import apply_corpus_authority_tiers
+
+        rows = [
+            {"catalogNumber": f"TENN_UND_{i:02d}", "institutionCode": "TENN", "scientificName": "Packera anonyma", "species_raw": "Packera anonyma", "type_status": "None", "identifiedBy": "T.M. Barkley", "recordedBy": f"Coll {i}", "dateIdentified": "", "locality": "Rocky slope", "habitat": "Woods"}
+            for i in range(26)
+        ] + [
+            {"catalogNumber": "TENN_DATED", "institutionCode": "TENN", "scientificName": "Packera anonyma", "species_raw": "Packera anonyma", "type_status": "None", "identifiedBy": "T.M. Barkley", "recordedBy": "Coll 99", "dateIdentified": "2002-05-01", "locality": "Rocky slope", "habitat": "Woods"},
+            {"catalogNumber": "MO_SINGLE", "institutionCode": "MO", "scientificName": "Packera anonyma", "species_raw": "Packera anonyma", "type_status": "None", "identifiedBy": "T.M. Barkley", "recordedBy": "Coll 98", "dateIdentified": "", "locality": "Rocky slope", "habitat": "Woods"},
+        ]
+        scored_b = apply_corpus_authority_tiers(pd.DataFrame(rows))
+        tm = dict(zip(scored_b["catalogNumber"], scored_b["determiner_tier"]))
+        self.assertEqual((tm["TENN_UND_00"], tm["TENN_DATED"], tm["MO_SINGLE"]), ("Tier_2_Silver", "Tier_1_Gold", "Tier_1_Gold"))
+
+        with tempfile.TemporaryDirectory() as td:
+            db_p = Path(td) / "seg.sqlite"
+            with sqlite3.connect(str(db_p)) as c:
+                c.execute("CREATE TABLE taxon_backbone_profiles (species_standardized TEXT, publication_year INT, basionym_name TEXT, accepted_authorship TEXT, homotypic_synonyms_json TEXT, publication_citation TEXT);")
+                c.execute("INSERT INTO taxon_backbone_profiles VALUES ('Packera dubia', 1999, 'Cineraria dubia', '(Spreng.) Trock & Mabb.', '[\"Cineraria dubia Spreng.\"]', '');")
+                c.execute("INSERT INTO taxon_backbone_profiles VALUES ('Packera serpenticola', 2014, '', 'Boufford, Kartesz, S.H.Shi & R.Zhou', '[]', 'Phytoneuron 2014');")
+            segs = _load_post1980_segregate_specs(db_p)
+            self.assertNotIn("Packera dubia", segs)
+            self.assertIn("clay", segs["Packera serpenticola"][2])
+            df_s = pd.DataFrame([
+                {"catalogNumber": "MODERN_NO_IDYR", "species_standardized": "Packera anonyma", "species_raw": "Packera anonyma", "determiner_tier": "Tier_1_Gold", "stateProvince": "NC", "county": "Clay", "year": 2019},
+                {"catalogNumber": "OLD_BUF_50KM", "species_standardized": "Packera anonyma", "species_raw": "Senecio anonymus", "determiner_tier": "Tier_1_Gold", "stateProvince": "NC", "county": "Macon", "decimalLatitude": 35.12, "decimalLongitude": -83.55, "year": 1985},
+            ])
+            cs = apply_post1980_segregate_recency_caps(df_s, db_path=db_p).set_index("catalogNumber")
+            self.assertEqual((cs.loc["MODERN_NO_IDYR", "determiner_tier"], cs.loc["OLD_BUF_50KM", "determiner_tier"]), ("Tier_1_Gold", "Tier_2_Silver"))
+
+        ch._DYNAMIC_SYNONYM_TO_CANONICAL["packera millefolia"] = "Packera millefolia"
+        try:
+            self.assertEqual(ch.standardize_packera_taxon("Packera millefolia"), "Packera millefolium")
+            self.assertEqual(ch.standardize_packera_taxon("Packera millefolium"), "Packera millefolium")
+        finally:
+            ch._DYNAMIC_SYNONYM_TO_CANONICAL["packera millefolia"] = "Packera millefolium"
+        sg = {"counties": {"north carolina|orange": {"centroid_lat": 36.0610, "centroid_lon": -79.1205}}}
+        self.assertEqual(evaluate_coordinate_centroid_quarantine(35.9108, -79.0505, locality="Morgan Creek bluff", is_type_specimen=True), (True, "herbarium_institution_rooftop"))
+        self.assertEqual(evaluate_coordinate_centroid_quarantine(36.0610, -79.1205, locality="Rocky ridge along Eno River", county="Orange", state_prov="NC", is_type_specimen=True, us_spatial_graph=sg), (True, "county_centroid_suspect"))
+        self.assertEqual(evaluate_coordinate_centroid_quarantine(35.5000, -80.0000, locality="Granite outcrop ridge", issues={"COORDINATE_ROUNDED"}), (False, ""))
 
 
 if __name__ == "__main__":

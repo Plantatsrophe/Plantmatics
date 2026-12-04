@@ -187,7 +187,7 @@ Sys.unsetenv("PLANTMATICS_DEMO_MODE")
 out1 <- out1[order(out1$catalogNumber, out1$plant_individual_id), , drop = FALSE]; out2 <- out2[order(out2$catalogNumber, out2$plant_individual_id), , drop = FALSE]
 al_r1 <- read.csv(file.path(s04_dir, "r1", "allom.csv"), stringsAsFactors = FALSE)
 res$w3 <- list(insuff_csv = file.exists(file.path(tmp_root, "insuff_allom.csv")), insuff_png = file.exists(file.path(tmp_root, "insuff_04a.png")), r1_png = file.exists(file.path(s04_dir, "r_ph", "fig04a.png")), bic_cols = all(c("optimal_K_raw", "optimal_K_merged", "selected_model") %in% names(bic_sel)), has_sheet_delta = "blade_cie_l_sheet_delta_std" %in% names(out_ph), sel_feats = as.character(out_ph$selected_morph_features[1L]))
-res$rerun <- list(ok_p3 = isTRUE(ok_p3), harm_gone = harm_gone, n1 = nrow(out1), n2 = nrow(out2), r2_size = as.numeric(al_r1$R2[grepl("^log_centsize$", al_r1$Term)][1L]), slopes_homog = isTRUE(as.logical(al_r1$Slopes_Homogeneous[grepl(":", al_r1$Term)][1L])), a1_changed = max(abs(out1$A1 - spec_df$A1[match(out1$catalogNumber, spec_df$catalogNumber)])), diff_pc1 = max(abs(out1$PC1 - out2$PC1)), diff_a1 = max(abs(out1$A1 - out2$A1)), diff_sol = max(abs(out1$solidity - out2$solidity)), diff_prob = max(abs(out1$cda_posterior_prob - out2$cda_posterior_prob)))
+res$rerun <- list(ok_p3 = isTRUE(ok_p3), harm_gone = harm_gone, n1 = nrow(out1), n2 = nrow(out2), r2_size = as.numeric(al_r1$R2[grepl("^log_centsize$", al_r1$Term)][1L]), slopes_homog = isTRUE(as.logical(al_r1$Slopes_Homogeneous[grepl(":", al_r1$Term)][1L])), a1_changed = max(abs(out1$A1 - spec_df$A1[match(out1$catalogNumber, spec_df$catalogNumber)])), has_allom_resid = ("allom_resid_PC1" %in% names(out1)) && (max(abs(out1$allom_resid_PC1 - out1$PC1), na.rm = TRUE) > 1e-4), has_homog_csv = file.exists(file.path(s04_dir, "r1", "allometry_homogeneity_test.csv")), diff_pc1 = max(abs(out1$PC1 - out2$PC1)), diff_a1 = max(abs(out1$A1 - out2$A1)), diff_sol = max(abs(out1$solidity - out2$solidity)), diff_prob = max(abs(out1$cda_posterior_prob - out2$cda_posterior_prob)))
 jsonlite::write_json(res, out_json, auto_unbox = TRUE, na = "null", digits = 10)
 """
 
@@ -297,7 +297,8 @@ class TestStep04AuditHygiene(unittest.TestCase):
         self.assertEqual((int(rr["n1"]), int(rr["n2"])), (24, 24))
         self.assertGreaterEqual(float(rr["r2_size"]), 0.10)
         self.assertTrue(bool(rr["slopes_homog"]))
-        self.assertGreater(float(rr["a1_changed"]), 1e-4)
+        self.assertEqual(float(rr["a1_changed"]), 0.0)
+        self.assertTrue(bool(rr["has_allom_resid"]) and bool(rr["has_homog_csv"]))
         for dk in ("diff_pc1", "diff_a1", "diff_sol", "diff_prob"):
             self.assertLess(float(rr[dk]), 1e-6, f"Non-idempotent SQLite rerun delta on {dk}: {rr[dk]}")
         w3 = self.results["w3"]

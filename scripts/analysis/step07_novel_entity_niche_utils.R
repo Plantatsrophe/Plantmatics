@@ -53,7 +53,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 .ne_mode_chr <- function(x) {
   v <- trimws(as.character(x))
-  v <- v[!is.na(v) & nzchar(v) & !(tolower(v) %in% c("na", "none", "null", "unknown", "unknown_lithology", "unresolved_congener", "packera sp. nov.", "open_set_novel_lineage"))]
+  v <- v[!is.na(v) & nzchar(v) & !(tolower(v) %in% c("na", "none", "null", "unknown", "unclassified", "unrecorded", "unknown_lithology", "unresolved_congener", "packera sp. nov.", "open_set_novel_lineage"))]
   if (length(v) == 0L) "" else names(sort(table(v), decreasing = TRUE))[1L]
 }
 
@@ -110,17 +110,18 @@ resolve_novel_entity_ids_r <- function(df, user_q_csv = "data/taxonomy/user_quer
   for (i in nov_idx) {
     cu <- cats_u[i]
     if (nzchar(cu) && (cu %in% names(uq_pop))) { out[i] <- unname(uq_pop[[cu]]); next }
-    if (nzchar(cur_eid[i]) && !(tolower(cur_eid[i]) %in% c("packera sp. nov.", "unknown", "putative_novel_query"))) { out[i] <- cur_eid[i]; next }
+    ce <- sub("^SOLO_", "", cur_eid[i])
+    if (nzchar(ce) && !(tolower(ce) %in% c("packera sp. nov.", "unknown", "putative_novel_query"))) { out[i] <- ce; next }
     if (nzchar(ex_v[i]) && (ex_v[i] %in% shared_ex)) {
       tok <- gsub("[^A-Za-z0-9]+", "_", ex_v[i]); tok <- sub("^_+|_+$", "", tok)
       out[i] <- paste0("EXS_", toupper(substr(tok, 1L, 40L))); next
     }
     if (nzchar(rep_v[i]) && (rep_v[i] %in% shared_rep)) {
       tok <- gsub("[^A-Za-z0-9]+", "_", rep_v[i]); tok <- sub("^_+|_+$", "", tok)
-      out[i] <- paste0("REP_", toupper(substr(tok, 1L, 40L))); next
+      out[i] <- toupper(substr(tok, 1L, 40L)); next
     }
-    ct <- gsub("[^A-Za-z0-9_-]+", "", cats[i])
-    out[i] <- paste0("SOLO_", if (nzchar(ct)) ct else sprintf("ROW%d", i))
+    ct <- gsub("[^A-Za-z0-9_+-]+", "", cats[i])
+    out[i] <- if (nzchar(ct)) ct else sprintf("ROW%d", i)
   }
   out
 }
@@ -218,7 +219,7 @@ evaluate_novel_entity_niche_contrasts <- function(df, ref_idx, ent_rows, sister_
       lith_diff <- nzchar(ent_lith) && nzchar(sis_lith) && ent_lith != sis_lith && (ent_lith %in% az_cls || sis_lith %in% az_cls)
       out_e <- mean(.ne_bool(df, "is_rock_outcrop", n)[ent_fine]); out_s <- mean(.ne_bool(df, "is_rock_outcrop", n)[tr_rows])
       wet_e <- mean(.ne_bool(df, "is_nwi_wetland", n)[ent_fine]); wet_s <- mean(.ne_bool(df, "is_nwi_wetland", n)[tr_rows])
-      hab_diff <- nzchar(ent_hab) && nzchar(sis_hab) && !(ent_hab %in% c("None", "Unknown", "Matrix_Mesic")) && ent_hab != sis_hab
+      hab_diff <- nzchar(ent_hab) && nzchar(sis_hab) && !(ent_hab %in% c("None", "Unknown", "Unclassified", "Unrecorded", "Matrix_Mesic")) && !(sis_hab %in% c("None", "Unknown", "Unclassified", "Unrecorded")) && ent_hab != sis_hab
       sub_shift <- isTRUE(lith_diff || abs(out_e - out_s) >= 0.45 || abs(wet_e - wet_s) >= 0.45 || hab_diff)
       sub_note <- sprintf("lith=%s vs %s; hab=%s vs %s", ifelse(nzchar(ent_lith), ent_lith, "NA"), ifelse(nzchar(sis_lith), sis_lith, "NA"), ifelse(nzchar(ent_hab), ent_hab, "NA"), ifelse(nzchar(sis_hab), sis_hab, "NA"))
     }

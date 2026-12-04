@@ -91,11 +91,11 @@ def resolve_novel_entity_id(
     Resolve deterministic `novel_entity_id` with explicit opt-in grouping ONLY (zero geographic auto-merging).
 
     Precedence:
-      1. Explicit curated `population_id` from `data/taxonomy/user_query_vouchers.csv` (e.g., FK1, PAR1, VAL1, VAL2, GA_CAT1).
+      1. Explicit curated `population_id` from `data/taxonomy/user_query_vouchers.csv` (matching Brandon's project/sequencing IDs such as PACAURFK1, PACPAUPAR1, PACPAUVAL1, PACMILVAL1).
       2. Pre-populated explicit `novel_entity_id` (if not a generic placeholder).
       3. Shared numbered `exsiccatae_key` when >= 2 novel sheets belong to the exact same exsiccatae gathering.
       4. Shared `replicate_pair_id` when >= 2 rows represent sequencing replicates of the same voucher/individual.
-      5. Individual per-sheet `SOLO_<catalogNumber>` so sympatric convergence / hybrid-swarm sheets are never merged.
+      5. Individual per-sheet herbarium `catalogNumber` (e.g., NCU00441996) so sympatric convergence / hybrid-swarm sheets are never merged.
     """
     cat_raw = _clean_str(catalog_number)
     curated_pop = resolve_novel_population_override(cat_raw, user_q_map)
@@ -103,6 +103,8 @@ def resolve_novel_entity_id(
         return curated_pop
 
     exp = _clean_str(explicit_entity_id)
+    if exp.startswith("SOLO_"):
+        exp = exp[5:]
     if exp and exp.lower() not in {"packera sp. nov.", "unknown", "putative_novel_query"}:
         return exp
 
@@ -116,10 +118,10 @@ def resolve_novel_entity_id(
     if rep_k and shared_replicate_ids and rep_k.upper() in shared_replicate_ids:
         tok = re.sub(r"[^A-Za-z0-9]+", "_", rep_k).strip("_").upper()
         if tok:
-            return f"REP_{tok[:40]}"
+            return f"{tok[:40]}"
 
-    cat_tok = re.sub(r"[^A-Za-z0-9_-]+", "", cat_raw) or "UNKNOWN"
-    return f"SOLO_{cat_tok}"
+    cat_tok = re.sub(r"[^A-Za-z0-9_+-]+", "", cat_raw) or "UNKNOWN"
+    return cat_tok
 
 
 def assign_novel_entity_ids(

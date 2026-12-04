@@ -160,6 +160,7 @@ pick_row <- function(d, cid) {
     sub = as.character(d$taxonomic_treatment_subtype[k]),
     rec = as.character(d$recommended_determination[k]),
     act = as.character(d$synthesis_triage_action[k]),
+    rat = as.character(d$synthesis_rationale[k]),
     res_bas = if (is.na(d$resurrection_basionym[k])) NULL else as.character(d$resurrection_basionym[k])
   )
 }
@@ -237,8 +238,9 @@ class TestStep07TypeAndBasionymRules(unittest.TestCase):
             self.assertTrue(r[key]["homo"], f"Homotypic type must remain anchor in {key}")
             for blocked in ("het", "unc", "open", "hyb"):
                 self.assertFalse(r[key][blocked], f"{blocked} must be quarantined from {key}")
-        self.assertEqual(r["mt_hyb"]["sub"], "Hybrid_Introgressant")
-        self.assertIn(" x ", r["mt_hyb"]["rec"])
+        # Unsequenced hybrid-formula herbarium sheet stays quarantined from anchors and blocked from uncorroborated Hybrid_Introgressant
+        self.assertNotEqual(r["mt_hyb"]["sub"], "Hybrid_Introgressant")
+        self.assertIn("genetic corroboration required", r["mt_hyb"]["rat"])
 
     def test_rule_bc_concordance_and_offline_homotypic_vs_heterotypic_basionym_guards(self) -> None:
         r = self.res

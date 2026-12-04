@@ -285,7 +285,7 @@ def _build_master_row(
     else:
         r2, s2, s3, s4, s6 = g2, dict.fromkeys(s1, ""), dict.fromkeys(s1, ""), {"n_focal_otus": 0, "gmm_optimal_k": ""}, {}
     n_raw = max(int(s1["n_focal_otus"] or 0), int(s2.get("n_focal_otus") or 0), int(n_disc))
-    n_misid = int(s2.get("n_focal_misidentification_reassign") or 0)
+    n_misid = min(n_raw, max(0, int(s2.get("n_focal_misidentification_reassign") or 0)))
     gdi_pool = (s3.get("median_coalescent_gdi"), s2.get("median_coalescent_gdi")) if sweep_ran else (s1.get("median_coalescent_gdi"),)
     gdi = next((v for v in gdi_pool if v is not None), None)
     rep_cyto = next((s.get("reported_cytotypes") for s in (s3, s2, s1) if s.get("reported_cytotypes")), "")
@@ -294,10 +294,12 @@ def _build_master_row(
     n_clean = int(s3.get("n_focal_otus") or 0)
     n_eco_s3 = int(s3.get("n_subspecies_ecotype") or 0)
     s6_ranks = str(s6.get("lineage_rank_calls") or "")
-    s6_has_sub = any(tok in s6_ranks for tok in ("Distinct_Species_Candidate", "Formal_Subspecies_or_Variety", "Allopatric_Disjunct_Lineage", "Ecotype_Pending_Genomics"))
+    s6_has_sub = any(tok in s6_ranks for tok in ("Distinct_Species_Candidate", "Formal_Subspecies_or_Variety", "Allopatric_Disjunct_Lineage"))
+    s6_pend_eco = ("Ecotype_Pending_Genomics" in s6_ranks) and not s6_has_sub
     verdict = ("Genus baseline only (intraspecific sweep skipped)" if not sweep_ran else
                "Candidate cryptic lineage detected" if int(s3.get("n_cohesive_cryptic_otus") or 0) > 0 else
-               "Intraspecific ecotypic substructure detected" if (s6_has_sub or n_eco_s3 >= max(5, int(0.05 * max(1, n_clean)))) else "Single cohesive evolutionary lineage")
+               "Intraspecific ecotypic substructure detected" if (s6_has_sub or (not s6_ranks and n_eco_s3 >= max(5, int(0.05 * max(1, n_clean))))) else
+               "Edaphic variation detected (pending genomic test)" if s6_pend_eco else "Single cohesive evolutionary lineage")
     return {
         "parent_run_id": parent_run_id, "species_standardized": sp, "species_subdir": slug,
         "leiden_complex_id": _lookup_leiden_id(ws, conn, sp, (r2, g2, g1_eff)),

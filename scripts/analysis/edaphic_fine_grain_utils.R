@@ -145,9 +145,11 @@ flag_coordinate_uncertainty <- function(
   min_r = 100.0,
   max_r = 1000.0
 ) {
+  was_missing_unc <- isTRUE(attr(df, "missing_unc_col"))
   df <- as.data.frame(df, stringsAsFactors = FALSE)
   n <- nrow(df)
   if (n == 0L) return(df)
+  had_unc_col <- !was_missing_unc && any(c("coordinateUncertaintyInMeters", "coordinateUncertainty") %in% names(df))
 
   unc_raw <- if ("coordinateUncertaintyInMeters" %in% names(df)) {
     suppressWarnings(as.numeric(df$coordinateUncertaintyInMeters))
@@ -181,21 +183,27 @@ flag_coordinate_uncertainty <- function(
   }
 
   df$coordinateUncertaintyInMeters <- unc_raw
+  if (!had_unc_col) attr(df, "missing_unc_col") <- TRUE
   df$high_coord_uncertainty_flag <- !is.na(unc_raw) & is.finite(unc_raw) & (unc_raw > as.numeric(max_uncertainty_m))
-  df$is_training_eligible_coord <- !df$high_coord_uncertainty_flag
-  df$is_clim_eligible_coord <- (!df$high_coord_uncertainty_flag & !q_c) |
+  df$is_training_eligible_coord <- !df$high_coord_uncertainty_flag & !q_c & (!had_unc_col | is.na(unc_raw) | !is.finite(unc_raw) | unc_raw > 0.0)
+  df$is_clim_eligible_coord <- (!df$high_coord_uncertainty_flag & !q_c & (!had_unc_col | is.na(unc_raw) | !is.finite(unc_raw) | unc_raw > 0.0)) |
                                (is_t_u & !q_c & (is.na(unc_raw) | !is.finite(unc_raw) | unc_raw <= 50000.0))
 
-  yr_raw <- if ("year" %in% names(df)) suppressWarnings(as.numeric(df$year)) else rep(NA_real_, n)
-  has_year_col <- ("year" %in% names(df)) && any(is.finite(yr_raw))
-  modern_gps_fallback <- if (has_year_col) (is.finite(yr_raw) & yr_raw >= 2000) else rep(TRUE, n)
-  df$is_edaphic_eligible_coord <- (is.finite(unc_raw) & unc_raw > 0 & (unc_raw <= as.numeric(max_edaphic_uncertainty_m))) |
-                                  ((is.na(unc_raw) | !is.finite(unc_raw)) & modern_gps_fallback)
-  df$edaphic_coord_weight <- ifelse(
-    is.finite(unc_raw) & unc_raw > 0,
-    ifelse(unc_raw <= 500.0, 1.0, ifelse(unc_raw <= as.numeric(max_edaphic_uncertainty_m), 0.70, 0.0)),
-    ifelse(modern_gps_fallback, 0.60, 0.0)
-  )
+  # Require explicit finite coordinateUncertainty in (0, max_edaphic_uncertainty_m] when uncertainty column exists (never year >= 2000 NA fallback)
+  df$is_edaphic_eligible_coord <- if (had_unc_col) {
+    is.finite(unc_raw) & (unc_raw > 0.0) & (unc_raw <= as.numeric(max_edaphic_uncertainty_m))
+  } else {
+    rep(TRUE, n)
+  }
+  df$edaphic_coord_weight <- if (had_unc_col) {
+    ifelse(
+      is.finite(unc_raw) & (unc_raw > 0.0),
+      ifelse(unc_raw <= 500.0, 1.0, ifelse(unc_raw <= as.numeric(max_edaphic_uncertainty_m), 0.70, 0.0)),
+      0.0
+    )
+  } else {
+    rep(0.70, n)
+  }
   df$buffer_radius_m <- compute_uncertainty_buffer_radius(unc_raw, default_r = default_r, min_r = min_r, max_r = max_r)
 
   # Quarantined centroids/rooftops and > 10 km coords are edaphically ineligible regardless of type status
@@ -257,7 +265,7 @@ extract_uncertainty_buffered_predictors <- function(df, env_dir = "data/environm
     lon_v <- suppressWarnings(as.numeric(df$longitude))
     unc_b <- suppressWarnings(as.numeric(df$coordinateUncertaintyInMeters))
     valid_pts <- is.finite(lat_v) & is.finite(lon_v) &
-                 (df$is_edaphic_eligible_coord | is.na(unc_b) | (is.finite(unc_b) & unc_b <= 5000.0))
+                 (df$is_edaphic_eligible_coord | (is.finite(unc_b) & unc_b > 0.0 & unc_b <= 5000.0))
     if (any(valid_pts) && requireNamespace("terra", quietly = TRUE) && (length(pol_files) > 0L || length(sol_files) > 0L)) {
       v_idx <- which(valid_pts)
       pts_v <- tryCatch(terra::vect(df[v_idx, c("longitude", "latitude"), drop = FALSE], geom = c("longitude", "latitude"), crs = "EPSG:4326"), error = function(e) NULL)
@@ -404,6 +412,19 @@ compute_derived_habitat_predictors <- function(df, db_conn = NULL, env_dir = "da
 
   if (exists("enrich_geochem_wetland_predictors", mode = "function")) {
     df <- enrich_geochem_wetland_predictors(df, db_conn = db_conn, env_dir = env_dir)
+  }
+  # Suppress open-water riverine/lacustrine channel NWI seepage artifacts on corroborated rock outcrops
+  if ("is_rock_outcrop" %in% names(df) && "nwi_wetland_system" %in% names(df)) {
+    ro_b <- !is.na(df$is_rock_outcrop) & (as.character(df$is_rock_outcrop) %in% c("TRUE", "1", "T", "true"))
+    nwi_sys_v <- tolower(trimws(ifelse(is.na(df$nwi_wetland_system), "", as.character(df$nwi_wetland_system))))
+    riv_rock <- ro_b & grepl("^(riverine|lacustrine|r[0-9]|l[0-9])", nwi_sys_v)
+    if (any(riv_rock)) {
+      if ("is_nwi_wetland" %in% names(df)) df$is_nwi_wetland[riv_rock] <- if (is.logical(df$is_nwi_wetland)) FALSE else 0L
+      if ("wetland_seepage_index" %in% names(df)) df$wetland_seepage_index[riv_rock] <- 0.0
+    }
+  }
+  if ("lithic_outcrop_index" %in% names(df) && exists("mask_micro_scale_predictors_by_uncertainty", mode = "function")) {
+    df <- mask_micro_scale_predictors_by_uncertainty(df, cols = c("lithic_outcrop_index", "wetland_seepage_index"), max_uncertainty_m = 1000.0)
   }
   df
 }

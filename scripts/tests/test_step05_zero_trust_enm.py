@@ -162,14 +162,14 @@ class TestStep05ZeroTrustENM(unittest.TestCase):
               set.seed(77); n_h <- 24
               lat_h <- seq(34.0, 38.0, length.out = n_h); lon_h <- rep(c(-83.0, -78.0), length.out = n_h)
               elev_h <- c(rep(200.0, n_h - 2), 1200.0, 1400.0); yr_h <- rep(seq(1960, 2020, length.out = 6), 4)
-              true_doy <- round(115.0 + 4.0 * (lat_h - 34.0) + 0.80 * (lon_h - median(lon_h)) + (4.0 / 121.92) * (elev_h - median(elev_h)) - 0.10 * (yr_h - median(yr_h)))
+              true_doy <- round(115.0 + 4.0 * (lat_h - 34.0) - 0.80 * (lon_h - median(lon_h)) + (4.0 / 121.92) * (elev_h - median(elev_h)) - 0.10 * (yr_h - median(yr_h)))
               df_hop <- data.frame(
                 catalogNumber = paste0("HOP_", seq_len(n_h)), species_standardized = "Packera dubia", determiner_tier = "Tier_1_Gold",
                 decimalLatitude = lat_h, decimalLongitude = lon_h, elevation_m = elev_h, year = yr_h, doy = true_doy,
                 reproductiveCondition = "fl", voucher_phenological_state = "anthesis", total_capitula = 5, n_anthesis = 4, stringsAsFactors = FALSE
               )
               hop_res <- compute_phenological_anomalies(df_hop, demo = FALSE)
-              stopifnot(abs(hop_res$baseline$b_elev - (4.0 / 121.92)) < 1e-6 && abs(hop_res$baseline$b_lon - 0.80) < 1e-6)
+              stopifnot(abs(hop_res$baseline$b_elev - (4.0 / 121.92)) < 1e-6 && abs(hop_res$baseline$b_lon - (-0.80)) < 1e-6)
               stopifnot(hop_res$baseline$b_year < -0.04 && all(abs(hop_res$df$delta_doy[23:24]) < 3.0))
 
               set.seed(101); n_lk <- 80; sp_lk <- rep(c("Packera dubia", "Packera paupercula"), each = 40)

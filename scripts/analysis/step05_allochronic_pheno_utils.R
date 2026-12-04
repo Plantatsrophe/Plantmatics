@@ -117,11 +117,11 @@ model_latitudinal_spring_baseline <- function(flowering_df, circ_mean_doy = NULL
   r_null <- cf$r_bar; r_res <- mean(cos(wrap_rad(theta_obs - theta_hat)), na.rm = TRUE)
   r2_val <- if (is.finite(r_null) && is.finite(r_res) && (1.0 - r_null) > 1e-8) max(0.0, min(1.0, (r_res - r_null) / (1.0 - r_null))) else 0.0
   tbl <- cf$model_selection_table; s_i <- which(tbl$Model == cf$selected_model)[1L]; m0_i <- which(tbl$Model == "M0_Constant_Phase")[1L]
-  k_sel <- if (!is.na(s_i)) tbl$k_params[s_i] else 2L
+  k_sel <- if (!is.na(s_i)) tbl$k_params[s_i] else 2L; k_m0 <- if (!is.na(m0_i)) tbl$k_params[m0_i] else 2L
   ll_sel <- if (!is.na(s_i)) tbl$LogLik[s_i] else NA_real_; ll_m0 <- if (!is.na(m0_i)) tbl$LogLik[m0_i] else NA_real_
 
-  p_val <- if (is.finite(k_sel) && k_sel > 2L && is.finite(ll_sel) && is.finite(ll_m0)) {
-    stats::pchisq(max(0.0, 2.0 * (ll_sel - ll_m0)), df = k_sel - 2L, lower.tail = FALSE)
+  p_val <- if (is.finite(k_sel) && is.finite(k_m0) && k_sel > k_m0 && is.finite(ll_sel) && is.finite(ll_m0)) {
+    stats::pchisq(max(0.0, 2.0 * (ll_sel - ll_m0)), df = k_sel - k_m0, lower.tail = FALSE)
   } else if (identical(cf$selected_model, "M1_Hopkins_1918_Fixed")) {
     d_obs_c <- circular_signed_doy_offset(valid$doy, mu_0_doy); d_pred_c <- wrap_rad(theta_hat - cf$mu_0) * day_per_rad
     if (length(d_pred_c) >= 3L && is.finite(stats::sd(d_pred_c, na.rm = TRUE)) && stats::sd(d_pred_c, na.rm = TRUE) > 1e-8) {
@@ -185,7 +185,8 @@ test_allochronic_bimodality_von_mises <- function(resid_days, weights = NULL) {
   for (si in seq_len(6L)) { cl <- abs(u - c_a) <= abs(u - c_b); if (sum(cl) >= 2L && sum(!cl) >= 2L) { c_a <- mean(u[cl]); c_b <- mean(u[!cl]) } }
   k_st <- max(2.0, min(80.0, kap_k1 * 1.5))
   starts <- list(list(m1 = qs[2L], m2 = qs[5L], p1 = 0.50), list(m1 = c_a, m2 = c_b, p1 = 0.50),
-                 list(m1 = qs[1L], m2 = qs[4L], p1 = 0.30), list(m1 = qs[3L], m2 = qs[6L], p1 = 0.70))
+                 list(m1 = qs[1L], m2 = qs[4L], p1 = 0.30), list(m1 = qs[3L], m2 = qs[6L], p1 = 0.70),
+                 list(m1 = 0.0, m2 = pi, p1 = 0.75), list(m1 = -0.35, m2 = 2.40, p1 = 0.70))
   best <- NULL
   for (st in starts) {
     fit <- run_em(wrap_rad(mu_k1 + st$m1), wrap_rad(mu_k1 + st$m2), st$p1, k_st)
@@ -212,10 +213,16 @@ compute_phenological_anomalies <- function(df, output_csv = NULL, summary_csv = 
   valid_doy <- is.finite(df$doy) & df$doy >= 1.0 & df$doy <= 366.0
   valid_lat <- is.finite(df$decimalLatitude) & df$decimalLatitude >= -90.0 & df$decimalLatitude <= 90.0
 
-  if ("reproductiveCondition" %in% names(df)) {
+  has_rc_col <- "reproductiveCondition" %in% names(df)
+  if (has_rc_col) {
     rc <- tolower(trimws(as.character(df$reproductiveCondition))); rc[is.na(rc)] <- ""
     dwc_fruit_only <- grepl("fruit", rc) & !grepl("fl", rc); dwc_sterile_only <- grepl("sterile", rc) & !grepl("fl", rc)
-  } else { dwc_fruit_only <- rep(FALSE, n_r); dwc_sterile_only <- rep(FALSE, n_r) }
+    dwc_explicit_fl <- grepl("(^|[^[:alpha:]])(fl|flr|fls|flower|flowers|flowering|anthesis|bloom|blooming|corolla|fertile)([^[:alpha:]]|$)", rc)
+    dwc_blank <- !nzchar(rc)
+  } else {
+    rc <- rep("", n_r); dwc_fruit_only <- rep(FALSE, n_r); dwc_sterile_only <- rep(FALSE, n_r)
+    dwc_explicit_fl <- rep(FALSE, n_r); dwc_blank <- rep(TRUE, n_r)
+  }
   pass_dwc <- !(dwc_fruit_only | dwc_sterile_only)
 
   v_state <- if ("voucher_phenological_state" %in% names(df)) { s <- tolower(trimws(as.character(df$voucher_phenological_state))); s[is.na(s)] <- ""; s } else rep("", n_r)
@@ -242,7 +249,33 @@ compute_phenological_anomalies <- function(df, output_csv = NULL, summary_csv = 
     grepl("sterile|vegetative|rosette|bud_only|fruiting_only|post_fruiting|senescent", v_state)
   has_valid_cv <- ((v_state != "" & v_state != "unknown" & v_state != "na") & (tot_caps > 0 | is_explicit_non_anth_cv)) | (n_anth_vec > 0) | (n_fruit_vec > 0) | (n_sen_vec > 0)
   is_cv_anth_label <- (grepl("anthesis", v_state) | (n_anth_vec > 0) | (has_model_a_ver & ver_ant_col)) & !is_late_fruit_sen
-  raw_anthesis_cand <- valid_doy & valid_lat & pass_dwc & !is_late_fruit_sen & ((has_valid_cv & is_cv_anth_label) | (!has_valid_cv))
+  cohort_has_cv <- any(has_valid_cv)
+  require_explicit_dwc <- cohort_has_cv || (has_rc_col && sum(dwc_explicit_fl & valid_doy & valid_lat) >= 5L)
+  no_cv_anth_ok <- if (require_explicit_dwc) (dwc_explicit_fl & pass_dwc & !is_late_fruit_sen) else (pass_dwc & !is_late_fruit_sen)
+  raw_anthesis_cand <- valid_doy & valid_lat & pass_dwc & !is_late_fruit_sen & ((has_valid_cv & is_cv_anth_label) | (!has_valid_cv & no_cv_anth_ok))
+
+  # Test allochronic bimodality across the FULL uncensored 365-day circle on verified-anthesis candidates BEFORE vernal censoring
+  has_genuine_bimodality <- FALSE; bimod_pre_365 <- NULL
+  if (sum(raw_anthesis_cand) >= 8L) {
+    idx_365 <- which(raw_anthesis_cand)
+    lat_m365 <- stats::median(df$decimalLatitude[idx_365], na.rm = TRUE)
+    doy_adj_365 <- wrap_doy_365(df$doy[idx_365] - 4.0 * (df$decimalLatitude[idx_365] - lat_m365))
+    c0_365 <- compute_circular_mean_doy(doy_adj_365)
+    res_365 <- circular_signed_doy_offset(doy_adj_365, c0_365)
+    w_365 <- ifelse(has_head_phase[idx_365], pmax(0.20, w_anth_raw[idx_365]), 1.0)
+    bimod_pre_365 <- test_allochronic_bimodality_von_mises(res_365, weights = w_365)
+    if (is.finite(bimod_pre_365$allochronic_bimodality_delta_bic) && bimod_pre_365$allochronic_bimodality_delta_bic >= 10.0 &&
+        is.finite(bimod_pre_365$ashman_d) && bimod_pre_365$ashman_d >= 2.0) has_genuine_bimodality <- TRUE
+    if (!has_genuine_bimodality && "species_standardized" %in% names(df)) {
+      sp_365 <- as.character(df$species_standardized[idx_365]); tb_365 <- table(sp_365[!is.na(sp_365) & nzchar(sp_365)])
+      for (tx_p in names(tb_365[tb_365 >= 8L])) {
+        ii_p <- which(sp_365 == tx_p)
+        bt_p <- test_allochronic_bimodality_von_mises(res_365[ii_p], weights = w_365[ii_p])
+        if (is.finite(bt_p$allochronic_bimodality_delta_bic) && bt_p$allochronic_bimodality_delta_bic >= 10.0 &&
+            is.finite(bt_p$ashman_d) && bt_p$ashman_d >= 2.0) { has_genuine_bimodality <- TRUE; break }
+      }
+    }
+  }
 
   cfg_b <- if (exists("load_step05_macroecology_config", mode = "function")) load_step05_macroecology_config(config_path) else read_config_phenology_bounds(config_path)
   min_d <- if (!is.null(cfg_b$min_flowering_doy) && is.finite(cfg_b$min_flowering_doy)) as.numeric(cfg_b$min_flowering_doy) else 30.0
@@ -250,7 +283,7 @@ compute_phenological_anomalies <- function(df, output_csv = NULL, summary_csv = 
   raw_doy_pool <- if (any(raw_anthesis_cand)) df$doy[raw_anthesis_cand] else df$doy[valid_doy]
   circ_mean_raw <- if (length(raw_doy_pool) > 0L) compute_circular_mean_doy(raw_doy_pool) else compute_circular_mean_doy(c(min_d, max_d))
   circ_med_doy <- if (length(raw_doy_pool) > 0L && is.finite(circ_mean_raw)) wrap_doy_365(circ_mean_raw + stats::median(circular_signed_doy_offset(raw_doy_pool, circ_mean_raw), na.rm = TRUE)) else circ_mean_raw
-  is_vernal_cohort <- is.finite(circ_med_doy) && (min_d <= max_d) && (circ_med_doy >= min_d) && (circ_med_doy < 170.0)
+  is_vernal_cohort <- (!has_genuine_bimodality) && is.finite(circ_med_doy) && (min_d <= max_d) && (circ_med_doy >= min_d) && (circ_med_doy < 170.0)
   in_vernal_win <- valid_doy & (df$doy >= min_d) & (df$doy <= min(max_d, 240.0))
   offseason_vernal_mask <- if (is_vernal_cohort) (valid_doy & !in_vernal_win) else rep(FALSE, n_r)
 
@@ -259,7 +292,11 @@ compute_phenological_anomalies <- function(df, output_csv = NULL, summary_csv = 
   lat_min_gate <- if (length(lat_pool) > 0L) max(-90.0, min(lat_pool, na.rm = TRUE) - 3.0) else -90.0
   lat_max_gate <- if (length(lat_pool) > 0L) min(90.0, max(lat_pool, na.rm = TRUE) + 3.0) else 90.0
 
-  if (is_vernal_cohort) {
+  if (has_genuine_bimodality) {
+    pass_doy_gate <- valid_doy
+    vp_b <- if (any(raw_anthesis_cand & in_vernal_win)) df$doy[raw_anthesis_cand & in_vernal_win] else raw_doy_pool
+    circ_mean_doy <- if (length(vp_b) > 0L) compute_circular_mean_doy(vp_b) else circ_mean_raw
+  } else if (is_vernal_cohort) {
     pass_doy_gate <- in_vernal_win
     vp <- if (any(raw_anthesis_cand & in_vernal_win)) df$doy[raw_anthesis_cand & in_vernal_win] else raw_doy_pool
     circ_mean_doy <- if (length(vp) > 0L) compute_circular_mean_doy(vp) else circ_mean_raw
@@ -274,22 +311,26 @@ compute_phenological_anomalies <- function(df, output_csv = NULL, summary_csv = 
     circ_mean_doy <- circ_mean_raw
   }
   pass_calendar <- pass_doy_gate & valid_lat & (df$decimalLatitude >= lat_min_gate) & (df$decimalLatitude <= lat_max_gate)
-  cv_anthesis <- (has_valid_cv & is_cv_anth_label) | (!has_valid_cv & pass_calendar & pass_dwc & !is_late_fruit_sen)
+  cv_anthesis <- (has_valid_cv & is_cv_anth_label) | (!has_valid_cv & pass_calendar & no_cv_anth_ok)
   cv_fruit <- (has_valid_cv & !is_cv_anth_label & grepl("fruit", v_state)) | (!has_valid_cv & dwc_fruit_only)
   cv_sterile <- (has_valid_cv & !is_cv_anth_label & (v_state %in% c("sterile", "vegetative", "rosette_only", "bud", "bud_only", "senescent") | grepl("sterile|vegetative|rosette|bud|senescent", v_state))) | (!has_valid_cv & dwc_sterile_only)
 
   is_verified_anthesis <- pass_calendar & pass_dwc & cv_anthesis & !offseason_vernal_mask & !is_late_fruit_sen
   is_fruit_excluded <- (pass_calendar & (cv_fruit | dwc_fruit_only) & !is_verified_anthesis) | is_late_fruit_sen
   is_sterile_excluded <- pass_calendar & (cv_sterile | dwc_sterile_only) & !is_verified_anthesis & !is_fruit_excluded
+  is_blank_unverified <- (!has_valid_cv) & dwc_blank & pass_calendar & pass_dwc & !offseason_vernal_mask & !is_fruit_excluded & !is_sterile_excluded & !is_verified_anthesis
   df$is_verified_anthesis <- is_verified_anthesis; df$is_active_anthesis <- is_verified_anthesis
-  df$anthesis_dominance_weight <- ifelse(has_head_phase, round(w_anth_raw, 6), ifelse(is_verified_anthesis, 1.0, 0.0))
+  df$anthesis_dominance_weight <- ifelse(
+    has_head_phase, round(w_anth_raw, 6),
+    ifelse(is_verified_anthesis, ifelse(!has_valid_cv & dwc_blank & has_rc_col, 0.35, 1.0), ifelse(is_blank_unverified, 0.35, 0.0))
+  )
   phen_state <- ifelse(nzchar(v_state) & !(v_state %in% c("unknown", "na")), v_state, "unknown")
   phen_state[is_verified_anthesis & phen_state %in% c("unknown", "")] <- "anthesis"
   phen_state[is_sterile_excluded] <- "sterile"; phen_state[is_fruit_excluded] <- "fruiting_only"
   phen_state[!pass_calendar | offseason_vernal_mask] <- "offseason_or_fruiting_flush"
   phen_state[is_late_fruit_sen] <- "fruiting_only"; df$phenological_state <- phen_state
-  afs <- rep("Excluded_Calendar_Gate", n_r); afs[pass_calendar] <- "Excluded_Other"; afs[is_sterile_excluded] <- "Excluded_Sterile"
-  afs[is_fruit_excluded] <- "Excluded_Fruit_Only"; afs[is_verified_anthesis] <- "Verified_Anthesis"
+  afs <- rep("Excluded_Calendar_Gate", n_r); afs[pass_calendar] <- "Excluded_Other"; afs[is_blank_unverified] <- "Unverified_Blank_Phenophase"
+  afs[is_sterile_excluded] <- "Excluded_Sterile"; afs[is_fruit_excluded] <- "Excluded_Fruit_Only"; afs[is_verified_anthesis] <- "Verified_Anthesis"
   afs[is_late_fruit_sen] <- "Late_Fruiting_Senescent_Excluded"; df$anthesis_filter_status <- afs; df$phenophase_status <- afs
 
   if (!("authority_weight" %in% names(df)) && exists("resolve_ecological_authority_weights", mode = "function")) df$authority_weight <- resolve_ecological_authority_weights(df)
@@ -309,8 +350,9 @@ compute_phenological_anomalies <- function(df, output_csv = NULL, summary_csv = 
   ext_ph_mask <- if (exists(".is_step05_extralimital_non_type", mode = "function")) .is_step05_extralimital_non_type(df, group_vec = ph_grp_v, clean_base_mask = is_active_ref & !quar_ph_mask, is_type_vec = is_t_ph) else rep(FALSE, n_r)
   excl_base <- quar_ph_mask | open_hyb_ph; is_active_ref <- is_active_ref & !excl_base & !ext_ph_mask
 
-  base_idx <- which(df$is_verified_anthesis & is_active_ref)
-  if (length(base_idx) < 5L && sum(df$is_verified_anthesis & !excl_base) > length(base_idx)) base_idx <- which(df$is_verified_anthesis & !excl_base)
+  base_pool <- if (has_genuine_bimodality && sum(df$is_verified_anthesis & in_vernal_win & is_active_ref) >= 6L) (df$is_verified_anthesis & in_vernal_win) else df$is_verified_anthesis
+  base_idx <- which(base_pool & is_active_ref)
+  if (length(base_idx) < 5L && sum(base_pool & !excl_base) > length(base_idx)) base_idx <- which(base_pool & !excl_base)
   if (length(base_idx) < 2L) base_idx <- which(pass_calendar & !excl_base & !is_late_fruit_sen)
   if (length(base_idx) == 0L) base_idx <- which(valid_doy & valid_lat & !excl_base & !is_late_fruit_sen)
   calc_row_wts <- function(idx_v) {
@@ -332,7 +374,9 @@ compute_phenological_anomalies <- function(df, output_csv = NULL, summary_csv = 
   }
   df$delta_doy <- NA_real_; df$delta_doy_resid <- NA_real_; df$hopkins_adjusted_doy_resid <- NA_real_
   has_both <- valid_doy & df$is_verified_anthesis & !offseason_vernal_mask & is.finite(theta_pred) & is.finite(df$expected_doy)
-  if (any(has_both)) { dd_b <- wrap_rad(doy_to_rad(df$doy[has_both]) - theta_pred[has_both]) * day_per_rad; df$delta_doy[has_both] <- dd_b; df$delta_doy_resid[has_both] <- dd_b; df$hopkins_adjusted_doy_resid[has_both] <- dd_b }
+  has_proj <- valid_doy & (df$is_verified_anthesis | is_blank_unverified) & !offseason_vernal_mask & is.finite(theta_pred) & is.finite(df$expected_doy)
+  if (any(has_proj)) { dd_p <- wrap_rad(doy_to_rad(df$doy[has_proj]) - theta_pred[has_proj]) * day_per_rad; df$delta_doy[has_proj] <- dd_p; df$delta_doy_resid[has_proj] <- dd_p }
+  if (any(has_both)) df$hopkins_adjusted_doy_resid[has_both] <- df$delta_doy[has_both]
   med_lat <- if (any(valid_lat)) stats::median(df$decimalLatitude[valid_lat], na.rm = TRUE) else NA_real_
   ref_doy_base <- if (is.finite(med_lat) && is.function(baseline$predict_doy_rad)) wrap_doy_365(baseline$predict_doy_rad(data.frame(decimalLatitude = med_lat))[1L] * day_per_rad) else circ_mean_doy
   if (!is.finite(ref_doy_base)) ref_doy_base <- circ_mean_doy

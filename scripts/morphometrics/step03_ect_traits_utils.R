@@ -125,7 +125,7 @@ extract_step03_leaf_ect_vectors <- function(contours_list, fac_df, masks_dir = N
       i <- idx_vec[k]; mat_i <- NULL; coo_i <- NULL
       if (has_coos) { sk <- if (nzchar(sid_v[i])) sid_v[i] else if (!is.null(rn_df)) rn_df[i] else NULL; coo_i <- if (!is.null(sk) && !is.null(coo_nms) && (sk %in% coo_nms)) contours_list[[sk]] else if (i <= length(contours_list)) contours_list[[i]] else NULL }
       if (!is_nj_v[i] && !is.null(coo_i)) mat_i <- compute_smooth_unified_ect_r(coo_i, num_thresh = target_nr, num_dirs = target_nc)
-      if (is.null(mat_i) && nzchar(cp_vec[i])) mat_i <- normalize_ect_matrix_to_unified_sublevel_r(read_numpy_ect_r(cp_vec[i]), target_nr = target_nr, target_nc = target_nc)
+      if (is.null(mat_i) && nzchar(cp_vec[i])) mat_i <- normalize_ect_matrix_to_unified_sublevel_r(read_numpy_ect_r(cp_vec[i]), target_nr = target_nr, target_nc = target_nc, coo = if (!is_nj_v[i]) coo_i else NULL)
       if (is.null(mat_i) && !is.null(coo_i)) mat_i <- compute_smooth_unified_ect_r(coo_i, num_thresh = target_nr, num_dirs = target_nc)
       if (!is.null(mat_i)) {
         s_res <- .summarize_and_symmetrize_ect_matrix(.resample_ect_directions_r(mat_i, target_nr = target_nr, target_nc = target_nc))

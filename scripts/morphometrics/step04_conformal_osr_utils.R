@@ -169,18 +169,28 @@ compute_mondrian_conformal_osr_p_r <- function(
   res_p
 }
 
-compute_mondrian_conformal_from_d2_r <- function(d2_sp, sp_taxa, sp_raw, active_mask = NULL, p_dim = 4L, min_cal_n = 8L) {
+compute_mondrian_conformal_from_d2_r <- function(
+  d2_sp, sp_taxa, sp_raw, active_mask = NULL, p_dim = 4L, min_cal_n = 8L,
+  centroid_is_sample_mean = FALSE, type_anchor_rows_list = NULL
+) {
   n <- nrow(d2_sp); G <- length(sp_taxa)
   if (n == 0L || G == 0L) return(numeric(0))
   act_ok <- if (!is.null(active_mask) && length(active_mask) == n) as.logical(active_mask) else rep(TRUE, n)
   act_ok[is.na(act_ok)] <- FALSE
+  sm_flags <- rep_len(as.logical(centroid_is_sample_mean), G); sm_flags[is.na(sm_flags)] <- FALSE
   cal_by_sp <- vector("list", G)
   for (si in seq_len(G)) {
-    ik <- which(act_ok & as.character(sp_raw) == sp_taxa[si] & is.finite(d2_sp[, si]))
+    tx_s <- sp_taxa[si]
+    ik <- which(act_ok & as.character(sp_raw) == tx_s & is.finite(d2_sp[, si]))
+    if (!sm_flags[si] && !is.null(type_anchor_rows_list) && (tx_s %in% names(type_anchor_rows_list))) {
+      ik_nt <- setdiff(ik, as.integer(type_anchor_rows_list[[tx_s]]))
+      if (length(ik_nt) >= 3L) ik <- ik_nt
+    }
     if (length(ik) >= 3L) {
-      # Inflate in-sample Mahalanobis d2 by (n_s / (n_s - 1))^2 for LOO nonconformity equivalence
+      # Apply (n_s / (n_s - 1))^2 LOO mean-shift factor ONLY when centroid is the calibration sample mean
       n_s <- length(ik)
-      cal_by_sp[[si]] <- d2_sp[ik, si] * ((n_s / max(1.0, n_s - 1.0))^2)
+      loo_mult <- if (isTRUE(sm_flags[si])) ((n_s / max(1.0, n_s - 1.0))^2) else 1.0
+      cal_by_sp[[si]] <- d2_sp[ik, si] * loo_mult
     }
   }
   cal_pool <- unlist(cal_by_sp, use.names = FALSE); cal_pool <- cal_pool[is.finite(cal_pool)]

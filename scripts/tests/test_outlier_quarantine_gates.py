@@ -274,9 +274,9 @@ class OutlierQuarantineGateTests(unittest.TestCase):
                  "state_prov": "North Carolina", "us_spatial_graph": spatial_graph},
                 (True, "county_centroid_suspect"),
             ),
-            (35.9000, -79.0500, {"locality": "", "uncertainty_m": None, "issues": set()}, (False, "")),
-            (35.9108, -79.0505, {"locality": "diabase flatrock outcrop along Morgan Creek, 0.4 mi S of Hwy 54"}, (False, "")),
-            (35.9108, -79.0505, {"locality": "Chapel Hill, Orange Co.", "is_type_specimen": True}, (False, "")),
+            (35.8500, -79.0500, {"locality": "", "uncertainty_m": None, "issues": set()}, (False, "")),
+            (35.9108, -79.0505, {"locality": "diabase flatrock outcrop along Morgan Creek, 0.4 mi S of Hwy 54"}, (True, "herbarium_institution_rooftop")),
+            (35.9108, -79.0505, {"locality": "Chapel Hill, Orange Co.", "is_type_specimen": True}, (True, "herbarium_institution_rooftop")),
         ]
         for lat, lon, kw, expected in cases:
             self.assertEqual(_call_coord_classifier(classify_fn, lat, lon, **kw), expected)

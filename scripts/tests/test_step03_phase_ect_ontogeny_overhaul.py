@@ -153,6 +153,43 @@ class TestStep03PhaseEctOntogenyOverhaul(unittest.TestCase):
         stopifnot(is.finite(sp_aug$root_crown_width_mm[1L]), is.na(sp_aug$root_crown_width_mm[2L]))
         stopifnot(is.finite(sp_aug$corymb_span_mm[1L]), is.na(sp_aug$corymb_span_mm[2L]))
         stopifnot(is.finite(sp_aug$tooth_freq_per_cm[1L]), is.na(sp_aug$tooth_freq_per_cm[2L]))
+
+        # 6. Legacy [0, 1] superlevel ECT polarity preservation & taxon-stratified BLUP + non_jordan parallel track
+        g01 <- seq(0, 1, length.out = 32L)
+        m_leg <- matrix(0.5, nrow = 32L, ncol = 360L)
+        m_leg[, 1L] <- as.numeric(g01 <= 0.82)
+        m_leg[, 181L] <- as.numeric(g01 <= 0.34)
+        m_norm <- normalize_ect_matrix_to_unified_sublevel_r(m_leg)
+        stopifnot(identical(dim(m_norm), c(32L, 360L)), max(abs(m_norm[1:16, 1L] - rev(m_norm[17:32, 1L]))) > 0.15)
+        m_from_coo <- normalize_ect_matrix_to_unified_sublevel_r(m_leg, coo = coo_sym)
+        stopifnot(max(abs(m_from_coo - ect_m)) < 1e-9)
+
+        mk_shoot <- function(id, sp, sl_a1, is_nj = FALSE) {
+          zs <- c("basal", "transitional", "cauline"); s_v <- c(0.0, 0.5, 1.0)
+          data.frame(
+            catalogNumber = id, plant_individual_id = 0L, species_standardized = sp,
+            leaf_zone = zs, leaf_zone_confidence = c(0.95, 0.50, 0.90),
+            A1 = if (is_nj) rep(NA_real_, 3L) else (-0.90 - sl_a1 * s_v),
+            D1 = if (is_nj) rep(NA_real_, 3L) else (0.45 - 0.15 * sl_a1 * s_v),
+            ECT_PC1 = -1.0 + (if (is_nj) 1.8 else (1.2 * sl_a1)) * s_v,
+            solidity = 0.88 - (if (is_nj) 0.45 else (0.20 * sl_a1)) * s_v,
+            aspect_ratio = 1.5 + 0.8 * s_v, is_contour_outlier = FALSE, stringsAsFactors = FALSE
+          )
+        }
+        lf_tx <- do.call(rbind, c(
+          lapply(1:16, function(i) mk_shoot(sprintf("OBO_%02d", i), "Packera obovata", 0.02 * ((i %% 3L) - 1L))),
+          lapply(1:16, function(i) mk_shoot(sprintf("AUR_%02d", i), "Packera aurea", 1.35 + 0.03 * ((i %% 3L) - 1L))),
+          list(mk_shoot("MIL_NJ", "Packera millefolium", 0.0, is_nj = TRUE))
+        ))
+        sp_tx <- aggregate(cbind(solidity, aspect_ratio, ECT_PC1) ~ catalogNumber + plant_individual_id + species_standardized, data = lf_tx[lf_tx$leaf_zone == "basal", ], FUN = median)
+        sp_tx$morph_tier_source <- "Basal_Rosette"
+        sp_tx$A1 <- ifelse(sp_tx$catalogNumber == "MIL_NJ", NA_real_, -0.90)
+        sp_tx$D1 <- ifelse(sp_tx$catalogNumber == "MIL_NJ", NA_real_, 0.45)
+        ont_tx <- fit_ontogenetic_reaction_norm_blups(lf_tx, sp_tx, c("A1", "D1"))
+        obo_sl <- mean(abs(ont_tx$ontogeny_efa_slope_pc1[ont_tx$species_standardized == "Packera obovata"]))
+        aur_sl <- mean(ont_tx$ontogeny_efa_slope_pc1[ont_tx$species_standardized == "Packera aurea"])
+        nj_r <- ont_tx[ont_tx$catalogNumber == "MIL_NJ", , drop = FALSE]
+        stopifnot(aur_sl > 0.80, obo_sl < 0.15, is.na(nj_r$A1), is.na(nj_r$ontogeny_efa_slope_pc1), is.finite(nj_r$ontogeny_ect_slope_pc1), nj_r$ontogeny_ect_slope_pc1 > 1.0)
         cat("STEP03_OVERHAUL_WARM_R_OK\n")
         """
         with tempfile.TemporaryDirectory(prefix="t_s03_ov_") as td:

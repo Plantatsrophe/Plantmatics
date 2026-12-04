@@ -157,7 +157,7 @@ df_sx <- data.frame(
   rf_predicted_prob = c(rep(0.92, 10L), 0.88, 0.88, NA_real_, NA_real_, 0.92),
   edaphic_niche_overlap_d = c(rep(0.85, 10L), 0.82, 0.82, NA_real_, NA_real_, 0.88),
   edaphic_z_score = c(rep(0.3, 10L), 0.4, 0.4, NA_real_, NA_real_, 0.4),
-  geno_linkage_tier = c("G1_Direct_Voucher", "G1_Direct_Voucher", rep(NA_character_, 3L), "G1_Direct_Voucher", "G1_Direct_Voucher", rep(NA_character_, 3L), "G1_Direct_Voucher", NA_character_, NA_character_, "G2_Conditional_Deme_Hull", NA_character_),
+  geno_linkage_tier = c("G1_Direct_Voucher", "G1_Direct_Voucher", rep(NA_character_, 3L), "G1_Direct_Voucher", "G1_Direct_Voucher", rep(NA_character_, 3L), "G1_Direct_Voucher", NA_character_, NA_character_, "G2_Population_Voucher_Proxy", NA_character_),
   geno_quality_pass = c(TRUE, TRUE, rep(NA, 3L), TRUE, TRUE, rep(NA, 3L), TRUE, NA, NA, TRUE, NA),
   geno_predicted_taxon = c("Packera aurea", "Packera aurea", rep(NA_character_, 3L), "Packera obovata", "Packera obovata", rep(NA_character_, 3L), "Packera aurea", NA_character_, NA_character_, "Packera aurea", NA_character_),
   geno_posterior_prob = c(0.96, 0.95, rep(NA_real_, 3L), 0.96, 0.95, rep(NA_real_, 3L), 0.95, NA_real_, NA_real_, 0.85, NA_real_),

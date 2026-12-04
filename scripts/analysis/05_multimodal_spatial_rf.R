@@ -328,6 +328,7 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
     vdf <- compute_derived_habitat_predictors(vdf, db_conn = gwc, env_dir = opts$env_dir)
     if (!is.null(gwc) && exists("disconnect_packera_db", mode = "function")) tryCatch(disconnect_packera_db(gwc), error = function(e) NULL)
   }
+  if (exists("mask_micro_scale_predictors_by_uncertainty", mode = "function")) vdf <- mask_micro_scale_predictors_by_uncertainty(vdf, max_uncertainty_m = 1000.0)
 
   pheno_res <- compute_phenological_anomalies(vdf, output_csv = opts$pheno_anomalies, summary_csv = opts$pheno_summary, demo = dm)
   vdf <- pheno_res$df; pheno_plot_df <- vdf
@@ -407,7 +408,7 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
     }
   }
   for (nc in c("hopkins_adjusted_doy", "hopkins_adjusted_doy_resid", "anthesis_dominance_weight", "allochronic_bimodality_delta_bic", "nearest_type_basionym_edaphic_z", "sensu_stricto_edaphic_z", "edaphic_schoener_d", "niche_bc_5d", "niche_sorensen_hv", "disjunction_gap_km", "lithic_outcrop_index", "summer_moisture_deficit_idx", "maritime_continentality_idx")) if (!(nc %in% names(vdf))) vdf[[nc]] <- rep(NA_real_, nrow(vdf))
-  for (cc in c("nearest_type_niche_basionym", "ecotype_regime", "sensu_stricto_ecotype_regime", "biogeographic_sector", "habitat_text_class")) if (!(cc %in% names(vdf))) vdf[[cc]] <- rep(NA_character_, nrow(vdf))
+  for (cc in c("nearest_type_niche_basionym", "ecotype_regime", "ecotype_assignment_tier", "sensu_stricto_ecotype_regime", "biogeographic_sector", "habitat_text_class")) if (!(cc %in% names(vdf))) vdf[[cc]] <- rep(NA_character_, nrow(vdf))
 
   exp_df <- if (all(c("decimalLatitude", "decimalLongitude") %in% names(vdf))) vdf[, setdiff(names(vdf), c("latitude", "longitude")), drop = FALSE] else vdf
   write_csv_atomic(exp_df, opts$output_flags, demo = dm)

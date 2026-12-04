@@ -1,7 +1,7 @@
 catalogNumber,query_label,nearest_reference_taxon_hint,population_id,notes
-NCU00470035,Packera sp. nov.,Packera aurea,FK1,"Gadsden Co. FL Little River floodplain putative novel species; nextRAD PACAURFK1M and PACAURFK1P"
-NCU00438250,Packera sp. nov.,Packera paupercula,PAR1,"Fayette Co. PA Youghiogheny River sandstone putative novel species; nextRAD PACPAUPAR1P"
-NCU00445867,Packera sp. nov.,Packera paupercula,VAL1,"Lee Co. VA limestone barren entire-leaf putative novel species; nextRAD PACPAUVAL1M and PACPAUVAL1P"
-NCU00445858,Packera sp. nov.,Packera millefolia,VAL2,"Lee Co. VA limestone barren dissected-leaf putative novel species; nextRAD PACMILVAL1M and PACMILVAL1P"
-NCU00445611,Packera sp. nov.,Packera paupercula,GA_CAT1,"Catoosa Co. GA Chickamauga cedar glade NCU voucher marked Packera sp. nov. in taxonRemarks"
-NCU00445855,Packera sp. nov.,Packera paupercula,GA_CAT1,"Catoosa Co. GA Chickamauga cedar glade NCU voucher marked Packera sp. nov. in taxonRemarks"
+NCU00470035,Packera sp. nov.,Packera aurea,PACAURFK1,"Gadsden Co. FL Little River floodplain (voucher PACSPNOV1-03-FL1-20230213; nextRAD PACAURFK1M/P)"
+NCU00438250,Packera sp. nov.,Packera paupercula,PACPAUPAR1,"Fayette Co. PA Youghiogheny River sandstone (voucher PACNOV01-PAR1; nextRAD PACPAUPAR1P)"
+NCU00445867,Packera sp. nov.,Packera paupercula,PACPAUVAL1,"Lee Co. VA limestone barren (nextRAD PACPAUVAL1M/P)"
+NCU00445858,Packera sp. nov.,Packera millefolium,PACMILVAL1,"Lee Co. VA limestone barren (voucher PACMIL01-VAL2; nextRAD PACMILVAL1M/P)"
+NCU00445611,Packera sp. nov.,Packera paupercula,NCU00445611+5855,"Catoosa Co. GA Battlefield School limestone glade NCU voucher marked Packera sp. nov. in taxonRemarks"
+NCU00445855,Packera sp. nov.,Packera paupercula,NCU00445611+5855,"Catoosa Co. GA Battlefield School limestone glade NCU voucher marked Packera sp. nov. in taxonRemarks"

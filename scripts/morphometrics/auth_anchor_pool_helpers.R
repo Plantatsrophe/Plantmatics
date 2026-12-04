@@ -65,136 +65,102 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         col_sub <- which(v_ok)
         X_gs <- X_gs_raw[, col_sub, drop = FALSE]
         p_eff <- ncol(X_gs)
+        df_gs <- df[idx_gs, , drop = FALSE]
+        mm_split <- if (exists("split_bimodal_anchor_pools", mode = "function")) {
+          split_bimodal_anchor_pools(df_sub = df_gs, X_sub = X_gs, is_dis_sub = is_dis_mode[idx_gs], allow_dis_fallback = allow_dis_split)
+        } else list(is_multimodal = FALSE, n_modes = 1L, modes = list(seq_len(nrow(X_gs))))
+        modes_list <- if (length(mm_split$modes) >= 1L) mm_split$modes else list(seq_len(nrow(X_gs)))
+        n_modes_k <- length(modes_list)
+
         extreme_type_local <- rep(FALSE, nrow(X_gs))
         if (any(gs_anchor_type_local) && sum(!gs_anchor_type_local) >= 5L) {
-          nt_strict <- gs_gold_local & !gs_type_local & !gs_het_local
-          nt_mask <- if (sum(nt_strict) >= 5L) nt_strict else if (sum(gs_gold_local & !gs_type_local) >= 5L) (gs_gold_local & !gs_type_local) else !gs_anchor_type_local
-          X_nt <- X_gs[nt_mask, , drop = FALSE]
-          mu_nt <- .compute_robust_taxon_medoid(X_nt)
-          cov_nt_raw <- stats::cov(X_nt)
-          cov_nt_raw[!is.finite(cov_nt_raw)] <- 0.0
-          reg_nt <- max(1e-4, 0.05 * max(mean(diag(cov_nt_raw), na.rm = TRUE), 1e-4))
-          S_nt <- cov_nt_raw + diag(reg_nt, nrow = p_eff, ncol = p_eff)
           type_pos <- which(gs_anchor_type_local)
-          d2_type_prelim <- tryCatch(
-            stats::mahalanobis(X_gs[type_pos, , drop = FALSE], center = mu_nt, cov = S_nt),
-            error = function(e) rep(0.0, length(type_pos))
-          )
-          extreme_type_local[type_pos] <- is.finite(d2_type_prelim) & (d2_type_prelim > stats::qchisq(0.99, df = p_eff))
+          d2_tp_min <- rep(Inf, length(type_pos))
+          for (pm0 in modes_list) {
+            nt_strict <- pm0[gs_gold_local[pm0] & !gs_type_local[pm0] & !gs_het_local[pm0]]
+            nt_m <- if (length(nt_strict) >= 4L) nt_strict else pm0[!gs_anchor_type_local[pm0]]
+            if (length(nt_m) < 3L) next
+            X_nt <- X_gs[nt_m, , drop = FALSE]
+            mu_nt <- .compute_robust_taxon_medoid(X_nt)
+            cov_nt <- stats::cov(X_nt); cov_nt[!is.finite(cov_nt)] <- 0.0
+            reg_nt <- max(1e-4, 0.05 * max(mean(diag(cov_nt), na.rm = TRUE), 1e-4))
+            d2_m0 <- tryCatch(stats::mahalanobis(X_gs[type_pos, , drop = FALSE], center = mu_nt, cov = cov_nt + diag(reg_nt, p_eff)), error = function(e) rep(0.0, length(type_pos)))
+            d2_tp_min <- pmin(d2_tp_min, ifelse(is.finite(d2_m0), d2_m0, Inf))
+          }
+          if (any(is.finite(d2_tp_min))) extreme_type_local[type_pos] <- is.finite(d2_tp_min) & (d2_tp_min > stats::qchisq(0.99, df = p_eff))
         }
         non_ext_type_pos <- which(gs_anchor_type_local & !extreme_type_local)
         if (n_type_k > 0L && length(non_ext_type_pos) == 0L && sum(!gs_anchor_type_local) >= 5L) {
-          mu_type_gs <- NULL
-          gamma_k <- 0.0
+          mu_type_gs <- NULL; gamma_k <- 0.0
         } else if (length(non_ext_type_pos) > 0L) {
           mu_type_gs <- .compute_robust_taxon_medoid(X_gs[non_ext_type_pos, , drop = FALSE])
         } else {
           mu_type_gs <- NULL
         }
-        gs_dis_pos <- if (allow_dis_split) which(is_dis_mode[idx_gs]) else integer(0)
-        gs_ent_pos <- if (allow_dis_split) which(!is_dis_mode[idx_gs]) else seq_len(nrow(X_gs))
         S_sub_pool <- if (!is.null(S_pool)) S_pool[col_sub, col_sub, drop = FALSE] else (stats::cov(X_gs) + diag(1e-4, nrow = p_eff, ncol = p_eff))
-        d2_gs <- rep(NA_real_, nrow(X_gs))
-        if (allow_dis_split && length(gs_dis_pos) >= 3L && length(gs_ent_pos) >= 3L) {
-          drop_gs <- rep(FALSE, nrow(X_gs))
-          for (pos_m in list(gs_ent_pos, gs_dis_pos)) {
-            Xm <- X_gs[pos_m, , drop = FALSE]
-            # Prefer non-heterotypic Gold+Type anchors for mode medoid when >= 3 exist.
-            pos_m_gold_strict <- pos_m[gs_gold_local[pos_m] & !extreme_type_local[pos_m] & !gs_het_local[pos_m] & !gs_het_type_local[pos_m]]
-            pos_m_gold <- if (length(pos_m_gold_strict) >= 3L) pos_m_gold_strict else pos_m[gs_gold_local[pos_m] & !extreme_type_local[pos_m]]
-            has_gold_med_m <- length(pos_m_gold) >= 3L
-            use_gold_m <- length(pos_m_gold) >= min_anc
-            pos_m_fit <- if (use_gold_m) pos_m_gold else pos_m[!extreme_type_local[pos_m]]
-            if (length(pos_m_fit) < 3L) pos_m_fit <- pos_m
-            Xm_fit <- X_gs[pos_m_fit, , drop = FALSE]
-            st_m <- if (exists("fit_student_t_loc_scatter_r", mode = "function") && nrow(Xm_fit) >= max(5L, p_eff + 2L)) fit_student_t_loc_scatter_r(Xm_fit, nu = 5.0) else NULL
-            cent_raw_m <- if (has_gold_med_m) {
-              if (!is.null(st_m) && use_gold_m) st_m$center else .compute_robust_taxon_medoid(X_gs[pos_m_gold, , drop = FALSE])
-            } else if (!is.null(st_m)) {
-              st_m$center
-            } else {
-              .compute_robust_taxon_medoid(Xm_fit)
-            }
-            cent_m <- cent_raw_m
-            cov_shift_m <- matrix(0.0, nrow = p_eff, ncol = p_eff)
-            if (!is.null(mu_type_gs) && gamma_k > 0.0) {
-              sub_types <- pos_m[gs_anchor_type_local[pos_m] & !extreme_type_local[pos_m]]
-              mu_sub <- if (length(sub_types) > 0L) .compute_robust_taxon_medoid(X_gs[sub_types, , drop = FALSE]) else mu_type_gs
-              cent_m <- (1.0 - gamma_k) * cent_raw_m + gamma_k * mu_sub
-              d_mu_m <- cent_m - cent_raw_m
-              cov_shift_m <- tcrossprod(d_mu_m) + diag(sum(d_mu_m^2) / max(1.0, p_eff), nrow = p_eff, ncol = p_eff)
-            }
-            cov_m <- (if (!is.null(st_m)) {
-              (if (!is.null(st_m$scale_mat)) st_m$scale_mat else st_m$cov) + diag(1e-5, nrow = p_eff, ncol = p_eff)
-            } else if (nrow(Xm_fit) >= (p_eff + 3L)) {
-              0.65 * stats::cov(Xm_fit) + 0.35 * S_sub_pool + diag(1e-5, nrow = p_eff, ncol = p_eff)
-            } else {
-              S_sub_pool + diag(1e-4, nrow = p_eff, ncol = p_eff)
-            }) + cov_shift_m
-            wt_m <- if (exists("compute_student_t_anchor_weights_r", mode = "function")) {
-              compute_student_t_anchor_weights_r(Xm, cent_m, cov_m, nu = 5.0, extreme_p = 0.001)
-            } else {
-              d2_tmp <- tryCatch(stats::mahalanobis(Xm, center = cent_m, cov = cov_m), error = function(e) rep(0.0, nrow(Xm)))
-              list(d2 = d2_tmp, weights = pmin(1.0, (5.0 + p_eff) / (5.0 + d2_tmp)), is_extreme = is.finite(d2_tmp) & (d2_tmp > p_eff * stats::qf(0.999, p_eff, 5.0)))
-            }
-            d2_m <- wt_m$d2; d2_gs[pos_m] <- d2_m; st_weights_local[pos_m] <- wt_m$weights
-            # Retain heavy-tail Gold via soft Student-t weights; hard-exclude only extreme F_{p,5} anomalies (p<0.001 Gold, p<0.01 Silver)
-            q_thr_m <- ifelse(
-              gs_silver_local[pos_m] & has_gold_med_m & !gs_paratype_local[pos_m],
-              as.numeric(p_eff) * stats::qf(0.99, df1 = p_eff, df2 = 5.0),
-              as.numeric(p_eff) * stats::qf(0.999, df1 = p_eff, df2 = 5.0)
-            )
-            dr_m <- is.finite(d2_m) & (d2_m > q_thr_m)
-            if (any(dr_m) && sum(!dr_m) >= 2L) drop_gs[pos_m[dr_m]] <- TRUE
+
+        # Evaluate FastMCD + Student-t scatter on each legitimate within-taxon sub-mode (G = 1..3)
+        # and measure outlier D^2 relative to the NEAREST legitimate sub-mode so cryptic 15-20% sub-lineages are never purged.
+        d2_mode_mat <- matrix(Inf, nrow = nrow(X_gs), ncol = n_modes_k)
+        w_mode_mat <- matrix(0.05, nrow = nrow(X_gs), ncol = n_modes_k)
+        mode_has_gold <- logical(n_modes_k)
+        for (mi in seq_len(n_modes_k)) {
+          pos_m <- modes_list[[mi]]
+          pos_m_gold_strict <- pos_m[gs_gold_local[pos_m] & !extreme_type_local[pos_m] & !gs_het_local[pos_m] & !gs_het_type_local[pos_m]]
+          pos_m_gold <- if (length(pos_m_gold_strict) >= 3L) pos_m_gold_strict else pos_m[gs_gold_local[pos_m] & !extreme_type_local[pos_m]]
+          mode_has_gold[mi] <- length(pos_m_gold) >= 3L
+          use_gold_m <- length(pos_m_gold) >= min_anc
+          pos_m_fit <- if (use_gold_m) pos_m_gold else pos_m[!extreme_type_local[pos_m]]
+          if (length(pos_m_fit) < 3L) pos_m_fit <- pos_m
+          Xm_fit <- X_gs[pos_m_fit, , drop = FALSE]
+          mcd_m <- if (exists(".fit_fast_mcd_cov", mode = "function") && nrow(Xm_fit) >= max(12L, p_eff + 2L)) .fit_fast_mcd_cov(Xm_fit, allow_parallel = !isTRUE(par_taxa)) else NULL
+          st_m <- if (exists("fit_student_t_loc_scatter_r", mode = "function") && nrow(Xm_fit) >= max(5L, p_eff + 2L)) fit_student_t_loc_scatter_r(Xm_fit, nu = 5.0) else NULL
+          cent_raw_m <- if (mode_has_gold[mi]) {
+            if (!is.null(st_m) && use_gold_m) st_m$center else if (!is.null(mcd_m) && use_gold_m) as.numeric(mcd_m$center) else .compute_robust_taxon_medoid(X_gs[pos_m_gold, , drop = FALSE])
+          } else if (!is.null(st_m)) st_m$center else if (!is.null(mcd_m)) as.numeric(mcd_m$center) else .compute_robust_taxon_medoid(Xm_fit)
+          cent_m <- cent_raw_m
+          cov_shift_m <- matrix(0.0, nrow = p_eff, ncol = p_eff)
+          sub_types <- pos_m[gs_anchor_type_local[pos_m] & !extreme_type_local[pos_m]]
+          if (!is.null(mu_type_gs) && gamma_k > 0.0 && (n_modes_k == 1L || length(sub_types) > 0L)) {
+            mu_sub <- if (length(sub_types) > 0L) .compute_robust_taxon_medoid(X_gs[sub_types, , drop = FALSE]) else mu_type_gs
+            cent_m <- (1.0 - gamma_k) * cent_raw_m + gamma_k * mu_sub
+            d_mu_m <- cent_m - cent_raw_m
+            cov_shift_m <- tcrossprod(d_mu_m) + diag(sum(d_mu_m^2) / max(1.0, p_eff), nrow = p_eff, ncol = p_eff)
           }
-        } else {
-          # Prefer non-heterotypic Gold+Type anchors for overall taxon medoid when >= 3 exist.
-          gold_core_strict <- which(gs_gold_local & !extreme_type_local & !gs_het_local & !gs_het_type_local)
-          gold_core_pos <- if (length(gold_core_strict) >= 3L) gold_core_strict else which(gs_gold_local & !extreme_type_local)
-          has_gold_medoid <- length(gold_core_pos) >= 3L
-          use_gold_core <- length(gold_core_pos) >= min_anc
-          X_gs_fit <- if (use_gold_core) {
-            X_gs[gold_core_pos, , drop = FALSE]
-          } else if (any(extreme_type_local) && sum(!extreme_type_local) >= 5L) {
-            X_gs[!extreme_type_local, , drop = FALSE]
+          cov_m <- (if (!is.null(st_m)) {
+            sc_st <- if (!is.null(st_m$scale_mat)) st_m$scale_mat else st_m$cov
+            if (!is.null(mcd_m) && !is.null(mcd_m$cov)) 0.65 * sc_st + 0.35 * as.matrix(mcd_m$cov) + diag(1e-5, p_eff) else sc_st + diag(1e-5, p_eff)
+          } else if (!is.null(mcd_m) && !is.null(mcd_m$cov)) {
+            0.75 * as.matrix(mcd_m$cov) + 0.25 * S_sub_pool + diag(1e-5, p_eff)
+          } else if (nrow(Xm_fit) >= (p_eff + 3L)) {
+            0.70 * stats::cov(Xm_fit) + 0.30 * S_sub_pool + diag(1e-4, p_eff)
           } else {
-            X_gs
-          }
-          st_gs <- if (exists("fit_student_t_loc_scatter_r", mode = "function") && nrow(X_gs_fit) >= max(5L, p_eff + 2L)) fit_student_t_loc_scatter_r(X_gs_fit, nu = 5.0) else NULL
-          center_raw_gs <- if (has_gold_medoid) {
-            if (!is.null(st_gs) && use_gold_core) st_gs$center else .compute_robust_taxon_medoid(X_gs[gold_core_pos, , drop = FALSE])
-          } else if (!is.null(st_gs)) {
-            st_gs$center
+            0.50 * stats::cov(Xm_fit) + 0.50 * S_sub_pool + diag(1e-4, p_eff)
+          }) + cov_shift_m
+          wt_all_m <- if (exists("compute_student_t_anchor_weights_r", mode = "function")) {
+            compute_student_t_anchor_weights_r(X_gs, cent_m, cov_m, nu = 5.0, extreme_p = 0.001)
           } else {
-            .compute_robust_taxon_medoid(X_gs_fit)
-          }
-          center_gs <- center_raw_gs
-          cov_shift_gs <- matrix(0.0, nrow = p_eff, ncol = p_eff)
-          if (!is.null(mu_type_gs) && gamma_k > 0.0) {
-            center_gs <- (1.0 - gamma_k) * center_raw_gs + gamma_k * mu_type_gs
-            d_mu_gs <- center_gs - center_raw_gs
-            cov_shift_gs <- tcrossprod(d_mu_gs) + diag(sum(d_mu_gs^2) / max(1.0, p_eff), nrow = p_eff, ncol = p_eff)
-          }
-          cov_gs <- (if (!is.null(st_gs)) {
-            (if (!is.null(st_gs$scale_mat)) st_gs$scale_mat else st_gs$cov) + diag(1e-5, nrow = p_eff, ncol = p_eff)
-          } else if (nrow(X_gs_fit) >= (p_eff + 3L)) {
-            0.75 * stats::cov(X_gs_fit) + 0.25 * S_sub_pool + diag(1e-4, nrow = p_eff, ncol = p_eff)
-          } else {
-            0.50 * stats::cov(X_gs_fit) + 0.50 * S_sub_pool + diag(1e-4, nrow = p_eff, ncol = p_eff)
-          }) + cov_shift_gs
-          wt_gs <- if (exists("compute_student_t_anchor_weights_r", mode = "function")) {
-            compute_student_t_anchor_weights_r(X_gs, center_gs, cov_gs, nu = 5.0, extreme_p = 0.001)
-          } else {
-            d2_tmp <- tryCatch(stats::mahalanobis(X_gs, center = center_gs, cov = cov_gs), error = function(e) rep(0.0, nrow(X_gs)))
+            d2_tmp <- tryCatch(stats::mahalanobis(X_gs, center = cent_m, cov = cov_m), error = function(e) rep(0.0, nrow(X_gs)))
             list(d2 = d2_tmp, weights = pmin(1.0, (5.0 + p_eff) / (5.0 + d2_tmp)))
           }
-          d2_gs <- wt_gs$d2; st_weights_local <- wt_gs$weights
-          q_thr_gs <- ifelse(
-            gs_silver_local & has_gold_medoid & !gs_paratype_local,
-            as.numeric(p_eff) * stats::qf(0.99, df1 = p_eff, df2 = 5.0),
-            as.numeric(p_eff) * stats::qf(0.999, df1 = p_eff, df2 = 5.0)
-          )
-          drop_gs <- is.finite(d2_gs) & (d2_gs > q_thr_gs)
+          d2_mode_mat[, mi] <- ifelse(is.finite(wt_all_m$d2), wt_all_m$d2, Inf)
+          w_mode_mat[, mi] <- ifelse(is.finite(wt_all_m$weights), wt_all_m$weights, 0.05)
+        }
+        best_mi <- max.col(-d2_mode_mat, ties.method = "first")
+        lin_best <- cbind(seq_len(nrow(X_gs)), best_mi)
+        d2_gs <- d2_mode_mat[lin_best]
+        st_weights_local <- w_mode_mat[lin_best]
+        has_gold_near <- mode_has_gold[best_mi] | (sum(gs_gold_local & !extreme_type_local) >= 3L)
+        q_thr_gs <- ifelse(
+          gs_silver_local & has_gold_near & !gs_paratype_local,
+          as.numeric(p_eff) * stats::qf(0.99, df1 = p_eff, df2 = 5.0),
+          as.numeric(p_eff) * stats::qf(0.999, df1 = p_eff, df2 = 5.0)
+        )
+        drop_gs <- is.finite(d2_gs) & (d2_gs > q_thr_gs)
+        if (n_modes_k >= 2L) {
+          for (pm_chk in modes_list) {
+            if (sum(!drop_gs[pm_chk]) < 2L) drop_gs[pm_chk[order(d2_gs[pm_chk])[seq_len(min(2L, length(pm_chk)))]]] <- FALSE
+          }
         }
         # Nomenclatural type pruning immunity: preserve homotypic name-bearing/non-paratype types unconditionally;
         # allow pruning strongly divergent heterotypic types (> chi-sq_0.995) when >= 5 sensu stricto anchors exist.
@@ -217,9 +183,16 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     }
   }
 
-  # Step 2: Strict Pure-Gold Baseline Gate (N_Gold_clean >= min_gold_pure -> Silver passive) & Fallback Promotion
+  # Step 2: Regional Silver Retention when N_Gold_clean >= min_gold_pure & Fallback Promotion
+  # Retain Tier_2_Silver / Tier_1b_Author_Hypothesis vouchers in 50 km cells / states lacking Tier_1_Gold coverage.
   n_gold_clean <- sum(is_gold[idx_gs_clean])
-  silver_passive_out <- if (n_gold_clean >= max(min_anc, as.integer(min_gold_pure))) idx_gs_clean[is_silver[idx_gs_clean]] else integer(0)
+  silver_passive_out <- integer(0)
+  if (n_gold_clean >= max(min_anc, as.integer(min_gold_pure)) && any(is_silver[idx_gs_clean])) {
+    uncov_reg <- if (exists(".compute_regional_gold_uncovered_mask", mode = "function")) {
+      .compute_regional_gold_uncovered_mask(df, idx_gs_clean, is_gold[idx_gs_clean], cell_km = 50.0)
+    } else rep(FALSE, length(idx_gs_clean))
+    silver_passive_out <- idx_gs_clean[is_silver[idx_gs_clean] & !uncov_reg]
+  }
   if (length(silver_passive_out) > 0L) idx_gs_clean <- setdiff(idx_gs_clean, silver_passive_out)
   n_gs <- length(idx_gs_clean)
   n_tx_pool <- sum(anchor_pool & (taxa_vec == tx))
@@ -266,14 +239,15 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
           stats::mahalanobis(X_use[idx_br, , drop = FALSE], center = medoid_tx, cov = cov_tx),
           error = function(e) rowSums(sweep(X_use[idx_br, , drop = FALSE], 2, medoid_tx, "-")^2)
         )
-        ref_dis <- if (allow_dis_split) ref_ids[is_dis_mode[ref_ids]] else integer(0)
-        ref_ent <- if (allow_dis_split) ref_ids[!is_dis_mode[ref_ids]] else ref_ids
-        if (allow_dis_split && length(ref_dis) >= 2L && length(ref_ent) >= 2L) {
-          med_dis <- .compute_robust_taxon_medoid(X_use[ref_dis, , drop = FALSE], S_inv = S_pool_inv)
-          med_ent <- .compute_robust_taxon_medoid(X_use[ref_ent, , drop = FALSE], S_inv = S_pool_inv)
-          d2_dis <- tryCatch(stats::mahalanobis(X_use[idx_br, , drop = FALSE], center = med_dis, cov = cov_tx), error = function(e) d2_br)
-          d2_ent <- tryCatch(stats::mahalanobis(X_use[idx_br, , drop = FALSE], center = med_ent, cov = cov_tx), error = function(e) d2_br)
-          d2_br <- pmin(d2_br, d2_dis, d2_ent, na.rm = TRUE)
+        mm_ref <- if (exists("split_bimodal_anchor_pools", mode = "function")) {
+          split_bimodal_anchor_pools(df_sub = df[ref_ids, , drop = FALSE], X_sub = X_ref, is_dis_sub = is_dis_mode[ref_ids], allow_dis_fallback = allow_dis_split)
+        } else list(is_multimodal = FALSE, modes = list(seq_len(nrow(X_ref))))
+        if (isTRUE(mm_ref$is_multimodal) && length(mm_ref$modes) >= 2L) {
+          for (pm_r in mm_ref$modes) if (length(pm_r) >= 2L) {
+            med_r <- .compute_robust_taxon_medoid(X_ref[pm_r, , drop = FALSE], S_inv = S_pool_inv)
+            d2_r <- tryCatch(stats::mahalanobis(X_use[idx_br, , drop = FALSE], center = med_r, cov = cov_tx), error = function(e) d2_br)
+            d2_br <- pmin(d2_br, d2_r, na.rm = TRUE)
+          }
         }
         ord_br <- order(d2_br, na.last = NA)
         q80_thr <- stats::qchisq(mahal_q_bronze_promo, df = p_eff)

@@ -165,8 +165,8 @@ class TestStep01TaxonomicClarity(unittest.TestCase):
         self.assertEqual(extract_identification_year(identified_by_raw="T. M. Barkley, 1988"), 1988)
 
         df_cap = pd.DataFrame([
-            {"catalogNumber": "PRE_NC", "species_standardized": "Packera anonyma", "determiner_tier": "Tier_1_Gold", "stateProvince": "North Carolina", "county": "Burke County", "identification_year": 1990, "year": 1990, "type_status": "", "concept_synonymy_status": "Accepted_Sensu_Stricto", "is_open_or_hybrid_concept": False},
-            {"catalogNumber": "POST_NC", "species_standardized": "Packera anonyma", "determiner_tier": "Tier_1_Gold", "stateProvince": "North Carolina", "county": "Burke County", "identification_year": 2016, "year": 2016, "type_status": "", "concept_synonymy_status": "Accepted_Sensu_Stricto", "is_open_or_hybrid_concept": False},
+            {"catalogNumber": "PRE_NC", "species_standardized": "Packera anonyma", "determiner_tier": "Tier_1_Gold", "stateProvince": "North Carolina", "county": "Clay County", "identification_year": 1990, "year": 1990, "type_status": "", "concept_synonymy_status": "Accepted_Sensu_Stricto", "is_open_or_hybrid_concept": False},
+            {"catalogNumber": "POST_NC", "species_standardized": "Packera anonyma", "determiner_tier": "Tier_1_Gold", "stateProvince": "North Carolina", "county": "Clay County", "identification_year": 2016, "year": 2016, "type_status": "", "concept_synonymy_status": "Accepted_Sensu_Stricto", "is_open_or_hybrid_concept": False},
             {"catalogNumber": "WAKE_NC", "species_standardized": "Packera anonyma", "determiner_tier": "Tier_1_Gold", "stateProvince": "North Carolina", "county": "Wake County", "identification_year": 1990, "year": 1990, "type_status": "", "concept_synonymy_status": "Accepted_Sensu_Stricto", "is_open_or_hybrid_concept": False},
             {"catalogNumber": "HET_S", "species_standardized": "Packera dubia", "determiner_tier": "Tier_1_Gold", "stateProvince": "Georgia", "county": "Clarke", "identification_year": 2019, "year": 2019, "type_status": "", "concept_synonymy_status": "Heterotypic_Synonym", "is_open_or_hybrid_concept": False},
         ])

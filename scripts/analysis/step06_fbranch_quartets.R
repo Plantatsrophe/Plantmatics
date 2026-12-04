@@ -49,7 +49,7 @@ compute_tree_guided_fbranch <- function(pass_df, dos_mat, raw_genomics_dir, back
       f_branch_fb = numeric(0), polarization_source = character(0), stringsAsFactors = FALSE
     )
     n <- nrow(pass_df)
-    return(list(fbranch_df = empty_df, f_branch_max = rep(0.0, n), f_branch_donor_taxon = rep(NA_character_, n), polarization_source = "insufficient_taxa"))
+    return(list(fbranch_df = empty_df, f_branch_max = rep(0.0, n), f_branch_donor_taxon = rep("", n), polarization_source = "insufficient_taxa"))
   }
 
   p_mat <- matrix(NA_real_, nrow = length(uniq_taxa), ncol = ncol(dos_mat), dimnames = list(uniq_taxa, NULL))
@@ -69,11 +69,12 @@ compute_tree_guided_fbranch <- function(pass_df, dos_mat, raw_genomics_dir, back
   if (exists("run_dsuite_fbranch_external_r", mode = "function")) {
     ext_fb <- run_dsuite_fbranch_external_r(pass_df, raw_genomics_dir, taxa_eff, outgroup, ingroups, p_dist, all_samples_df = all_samples_df)
     if (is.data.frame(ext_fb) && nrow(ext_fb) > 0L) {
-      f_max <- rep(0.0, nrow(pass_df)); f_don <- rep(NA_character_, nrow(pass_df))
+      f_max <- rep(0.0, nrow(pass_df)); f_don <- rep("", nrow(pass_df))
       for (i in seq_len(nrow(pass_df))) {
         hits <- ext_fb[ext_fb$recipient_taxon == taxa_eff[i], , drop = FALSE]
         if (nrow(hits) > 0L) {
-          top <- which.max(hits$f_branch_fb); f_max[i] <- hits$f_branch_fb[top]; f_don[i] <- hits$donor_taxon[top]
+          top <- which.max(hits$f_branch_fb); f_max[i] <- hits$f_branch_fb[top]
+          if (is.finite(f_max[i]) && f_max[i] > 1e-6) f_don[i] <- hits$donor_taxon[top]
         }
       }
       return(list(fbranch_df = ext_fb, f_branch_max = round(f_max, 4), f_branch_donor_taxon = f_don, polarization_source = "Dsuite_Dtrios_Fbranch"))
@@ -122,11 +123,12 @@ compute_tree_guided_fbranch <- function(pass_df, dos_mat, raw_genomics_dir, back
     outgroup_o = character(0), d_stat = numeric(0), jackknife_z = numeric(0),
     f_branch_fb = numeric(0), polarization_source = character(0), stringsAsFactors = FALSE
   )
-  f_max <- rep(0.0, nrow(pass_df)); f_don <- rep(NA_character_, nrow(pass_df))
+  f_max <- rep(0.0, nrow(pass_df)); f_don <- rep("", nrow(pass_df))
   for (i in seq_len(nrow(pass_df))) {
     hits <- fbranch_df[fbranch_df$recipient_taxon == taxa_eff[i], , drop = FALSE]
     if (nrow(hits) > 0L) {
-      top <- which.max(hits$f_branch_fb); f_max[i] <- hits$f_branch_fb[top]; f_don[i] <- hits$donor_taxon[top]
+      top <- which.max(hits$f_branch_fb); f_max[i] <- hits$f_branch_fb[top]
+      if (is.finite(f_max[i]) && f_max[i] > 1e-6) f_don[i] <- hits$donor_taxon[top]
     }
   }
   list(fbranch_df = fbranch_df, f_branch_max = round(f_max, 4), f_branch_donor_taxon = f_don, polarization_source = pol_src)

@@ -20,85 +20,54 @@ SSURGO_CANONICAL_COLS <- c(
   if (exists("SSURGO_OUTCROP_SERIES_REGEX", inherits = TRUE)) get("SSURGO_OUTCROP_SERIES_REGEX", inherits = TRUE) else "(^|[^[:alnum:]_])(rock outcrop|rock land|flatrock|glade|boulders|wake|ashlar|gladeville|barfield|goldston|manteo|ramsey|lily|chrome|conowingo)($|[^[:alnum:]_])"
 }
 
+.is_ssurgo_open_water_mu <- function(musym = "", muname = "", compname = "") {
+  n <- max(length(musym), length(muname), length(compname), 1L)
+  ms <- toupper(trimws(rep_len(ifelse(is.na(musym), "", as.character(musym)), n)))
+  mu <- trimws(rep_len(ifelse(is.na(muname), "", as.character(muname)), n))
+  cn <- trimws(rep_len(ifelse(is.na(compname), "", as.character(compname)), n))
+  (ms %in% c("W", "WATER", "M-W")) | grepl("^(water|open[[:space:]]+water)($|[^[:alnum:]_])", mu, ignore.case = TRUE) |
+    (!nzchar(ms) & !nzchar(mu) & grepl("^(water|open[[:space:]]+water)$", cn, ignore.case = TRUE))
+}
+
+.has_rock_riparian_habitat_cue <- function(txt_vec) {
+  tx <- tolower(ifelse(is.na(txt_vec), "", as.character(txt_vec)))
+  grepl("(^|[^[:alnum:]_])(boulder|boulders|cliff|cliffs|outcrop|outcrops|ledge|ledges|bluff|bluffs|gorge|rock|rocks|rocky|sandstone|granite|gneiss|limestone|dolomite|shale|shoal|shoals|talus|crevice|flatrock|glade)($|[^[:alnum:]_])", tx)
+}
+
 parse_ssurgo_slope_pct <- function(muname_vec) {
   vapply(as.character(muname_vec), function(m) {
     if (is.na(m) || !nzchar(m)) return(NA_real_)
-    ml <- tolower(m)
-    reg_m <- regmatches(ml, regexec("([0-9]+)[[:space:]]*to[[:space:]]*([0-9]+)[[:space:]]*percent[[:space:]]*slope", ml))[[1L]]
-    if (length(reg_m) == 3L) return(mean(c(as.numeric(reg_m[2L]), as.numeric(reg_m[3L]))))
-    if (grepl("very steep", ml)) return(35.0)
-    if (grepl("hilly|steep", ml)) return(18.0)
-    if (grepl("dissected|rolling", ml)) return(12.0)
-    if (grepl("undulating|gently sloping", ml)) return(4.0)
-    if (grepl("nearly level|level|muck|flooded|lake plain", ml)) return(1.0)
-    if (grepl("rock outcrop|flatrock|glade", ml)) return(6.0)
-    NA_real_
+    ml <- tolower(m); rm <- regmatches(ml, regexec("([0-9]+)[[:space:]]*to[[:space:]]*([0-9]+)[[:space:]]*percent[[:space:]]*slope", ml))[[1L]]
+    if (length(rm) == 3L) return(mean(c(as.numeric(rm[2L]), as.numeric(rm[3L]))))
+    if (grepl("very steep", ml)) 35.0 else if (grepl("hilly|steep", ml)) 18.0 else if (grepl("dissected|rolling", ml)) 12.0 else if (grepl("undulating|gently sloping", ml)) 4.0 else if (grepl("nearly level|level|muck|flooded|lake plain", ml)) 1.0 else if (grepl("rock outcrop|flatrock|glade", ml)) 6.0 else NA_real_
   }, numeric(1), USE.NAMES = FALSE)
 }
 
-classify_ssurgo_outcrop <- function(
-  muname = "", compname = "", taxsuborder = "", taxgreatgroup = "", compkind = "",
-  lat = NA, lon = NA, is_demo = FALSE, demo = NULL, reskind = "",
-  soil_ph = NA_real_, soil_sand = NA_real_, soil_cec = NA_real_,
-  bedrock_depth_cm = NA_real_, rock_outcrop_pct = NA_real_
-) {
+classify_ssurgo_outcrop <- function(muname = "", compname = "", taxsuborder = "", taxgreatgroup = "", compkind = "", lat = NA, lon = NA, is_demo = FALSE, demo = NULL, reskind = "", soil_ph = NA_real_, soil_sand = NA_real_, soil_cec = NA_real_, bedrock_depth_cm = NA_real_, rock_outcrop_pct = NA_real_) {
   eff_demo <- if (!is.null(demo)) isTRUE(demo) else isTRUE(is_demo)
-  mu_cn <- paste(muname, compname)
-  mu_lc_only <- tolower(trimws(as.character(muname)[1L]))
-  if (grepl("(^|[^[:alnum:]_])(urban land|water|dumps|pits|quarries|udorthents|borrow|beaches)($|[^[:alnum:]_])", mu_lc_only) &&
-      !grepl("rock outcrop|rock land|flatrock|glade", mu_lc_only)) {
-    return(list(is_rock_outcrop = FALSE, outcrop_class = "Non-outcrop matrix"))
-  }
+  mu_cn <- paste(muname, compname); mu_lc_only <- tolower(trimws(as.character(muname)[1L]))
+  if (grepl("(^|[^[:alnum:]_])(urban land|water|dumps|pits|quarries|udorthents|borrow|beaches)($|[^[:alnum:]_])", mu_lc_only) && !grepl("rock outcrop|rock land|flatrock|glade", mu_lc_only)) return(list(is_rock_outcrop = FALSE, outcrop_class = "Non-outcrop matrix"))
   desc <- tolower(trimws(paste(muname, compname, taxsuborder, taxgreatgroup, compkind, reskind)))
   is_lithic_series <- grepl(.ssurgo_outcrop_series_pat(), mu_cn, ignore.case = TRUE)
   is_misc_rock <- grepl("miscellaneous area", tolower(as.character(compkind))) && grepl("rock|rubble|outcrop|boulder", desc)
-
   ph_num <- suppressWarnings(as.numeric(soil_ph)[1L]); sand_num <- suppressWarnings(as.numeric(soil_sand)[1L])
-  cec_num <- suppressWarnings(as.numeric(soil_cec)[1L]); bed_num <- suppressWarnings(as.numeric(bedrock_depth_cm)[1L])
-  ro_num <- suppressWarnings(as.numeric(rock_outcrop_pct)[1L])
+  cec_num <- suppressWarnings(as.numeric(soil_cec)[1L]); bed_num <- suppressWarnings(as.numeric(bedrock_depth_cm)[1L]); ro_num <- suppressWarnings(as.numeric(rock_outcrop_pct)[1L])
   has_shallow_phys <- (is.finite(ro_num) && ro_num >= 15.0) || (is.finite(bed_num) && bed_num <= 50.0)
   lith_pat <- "(^|[^[:alnum:]_])lithic($|[^[:alnum:]_])"
-  has_lithic_word <- grepl(lith_pat, tolower(paste(muname, compname, taxsuborder, taxgreatgroup))) ||
-                     (grepl(lith_pat, tolower(as.character(reskind))) && (!is.finite(bed_num) || bed_num <= 50.0))
-
+  has_lithic_word <- grepl(lith_pat, tolower(paste(muname, compname, taxsuborder, taxgreatgroup))) || (grepl(lith_pat, tolower(as.character(reskind))) && (!is.finite(bed_num) || bed_num <= 50.0))
   is_serp_txt  <- grepl("chrome|trego|conowingo|aldino|serpentine|ultramafic|peridotite|dunite|soapstone", desc)
   is_mafic_txt <- grepl("iredell|mecklenburg|wilkes|enon|poindexter|diabase|gabbro|basalt|metabasalt|amphibolite|trap rock|greenstone|hornblende|mafic", desc)
   is_lime_txt  <- grepl("gladeville|barfield|cedars|talbott|colbert|limestone|dolomite|dolostone|calcareous|alvar|karst|marble|chalk|rendolls|calciustolls|calciudolls|cedar glade|limestone glade", desc)
   is_sand_txt  <- grepl("ramsey|lily|sewanee|goldston|manteo|wallen|dekab|berks|weikert|channery|shale barren|sandstone|quartzite|siliceous|chert|novaculite|shale|argillite", desc)
-  is_gran_txt  <- grepl("wake|louisburg|flatrock|granit|gneiss|felsic|catao|hempstead|ashlar|rion|wateree|pegmatite|rhyolite", desc) ||
-                  (grepl("appling", desc) && grepl("flatrock", desc))
-
+  is_gran_txt  <- grepl("wake|louisburg|flatrock|granit|gneiss|felsic|catao|hempstead|ashlar|rion|wateree|pegmatite|rhyolite", desc) || (grepl("appling", desc) && grepl("flatrock", desc))
   demo_gran <- FALSE; demo_lime <- FALSE
   if (isTRUE(eff_demo)) {
     la <- suppressWarnings(as.numeric(lat)[1L]); lo <- suppressWarnings(as.numeric(lon)[1L])
     demo_gran <- grepl("dystrudepts|rock outcrop", desc) && !is.na(lo) && lo > -84.5 && lo < -77.5 && !is.na(la) && la > 32.5 && la < 37.0
     demo_lime <- grepl("hapludolls|rendolls", desc) && !is.na(lo) && lo > -88.5 && lo < -83.0 && !is.na(la) && la > 34.5 && la < 37.5
   }
-
-  is_outcrop <- grepl("rock outcrop|rock land|flatrock|glade|shale barren|barren|rubble|boulder|weikert|talus|cliff", desc) ||
-                has_lithic_word || is_lithic_series || is_misc_rock || has_shallow_phys || is_serp_txt || demo_gran || demo_lime
-
-  outcrop_class <- if (!is_outcrop) {
-    "Non-outcrop matrix"
-  } else if (is_serp_txt) {
-    "Serpentine"
-  } else if (is_mafic_txt) {
-    "Diabase/Mafic glade"
-  } else if (is_lime_txt || demo_lime) {
-    "Limestone glade"
-  } else if (is_sand_txt) {
-    "Sandstone/Siliceous"
-  } else if (is_gran_txt || demo_gran) {
-    "Granitic flatrock"
-  } else if (is.finite(ph_num) && ph_num >= 6.8) {
-    "Limestone glade"
-  } else if (is.finite(cec_num) && cec_num >= 20.0 && (!is.finite(sand_num) || sand_num < 50.0)) {
-    "Diabase/Mafic glade"
-  } else if (is.finite(sand_num) && sand_num >= 60.0 && (!is.finite(ph_num) || ph_num <= 5.5)) {
-    "Granitic flatrock"
-  } else {
-    "Sandstone/Siliceous"
-  }
+  is_outcrop <- grepl("rock outcrop|rock land|flatrock|glade|shale barren|barren|rubble|boulder|weikert|talus|cliff", desc) || has_lithic_word || is_lithic_series || is_misc_rock || has_shallow_phys || is_serp_txt || demo_gran || demo_lime
+  outcrop_class <- if (!is_outcrop) "Non-outcrop matrix" else if (is_serp_txt) "Serpentine" else if (is_mafic_txt) "Diabase/Mafic glade" else if (is_lime_txt || demo_lime) "Limestone glade" else if (is_sand_txt) "Sandstone/Siliceous" else if (is_gran_txt || demo_gran) "Granitic flatrock" else if (is.finite(ph_num) && ph_num >= 6.8) "Limestone glade" else if (is.finite(cec_num) && cec_num >= 20.0 && (!is.finite(sand_num) || sand_num < 50.0)) "Diabase/Mafic glade" else if (is.finite(sand_num) && sand_num >= 60.0 && (!is.finite(ph_num) || ph_num <= 5.5)) "Granitic flatrock" else "Sandstone/Siliceous"
   list(is_rock_outcrop = is_outcrop, outcrop_class = outcrop_class)
 }
 
@@ -142,31 +111,17 @@ enrich_ssurgo_pedology_from_series <- function(d, demo = FALSE) {
       d$ssurgo_bedrock_depth_cm[i] <- if (grepl("^rock outcrop$|^rock land$", mu_lc)) 6.0 else if (grepl("rock outcrop|flatrock|gladeville", desc_lc)) 22.0 else if (grepl(paste0(lith_pat, "|wake|ashlar|goldston|manteo|ramsey|lily|chrome|weikert"), desc_lc)) 36.0 else if (grepl("louisburg|rion|wateree|wilkes|poindexter|enon|iredell|mecklenburg|diabase|granite", desc_lc)) 64.0 else if (is_out) 38.0 else if (grepl("pacolet|appling|cecil|wedowee|madison|hapludults|kanhapludults", desc_lc)) 155.0 else 200.0
     }
     d$ssurgo_bedrock_depth_cm[i] <- pmin(200.0, pmax(0.0, d$ssurgo_bedrock_depth_cm[i]))
-    est <- if (ocl == "Granitic flatrock" || grepl("rock outcrop|wake|louisburg|ashlar|rion|wateree|granite|flatrock|dystrudepts", desc_lc)) {
-      c(74.0, 8.5, 4.75, 1.8, 4.2, 2.4)
-    } else if (grepl("iredell|mecklenburg|wilkes|poindexter|enon|diabase|amphibolite|metabasalt|greenstone|hornblende", desc_lc)) {
-      c(38.0, 34.0, 6.35, 2.2, 21.5, 5.2)
-    } else if (ocl == "Limestone glade" || grepl("gladeville|barfield|talbott|limestone|dolomite|rendolls|hapludolls", desc_lc)) {
-      c(26.0, 36.0, 7.25, 3.8, 26.0, 3.1)
-    } else if (ocl == "Serpentine" || grepl("chrome|serpentine|ultramafic", desc_lc)) {
-      c(34.0, 28.0, 6.65, 2.6, 24.0, 4.0)
-    } else if (ocl == "Sandstone/Siliceous" || grepl("ramsey|lily|sewanee|sandstone|goldston|manteo|berks|weikert|channery|shale barren", desc_lc)) {
-      c(68.0, 11.0, 4.85, 1.9, 5.1, 3.2)
-    } else if (grepl("muck|saprists|fibrists|hemists|houghton|carbondale|lupton|tawas|wasda|deford", desc_lc)) {
-      c(22.0, 14.0, 5.80, 42.0, 36.0, 16.5)
-    } else if (grepl("psamments|quartzipsamments|udipsamments|lakeland|wagram|plainfield|coloma|ottokee|corolla|duckston|bonneau|ocilla|spinks|boyer|dune", desc_lc)) {
-      c(85.0, 5.5, 5.05, 1.1, 3.9, 3.8)
-    } else if (grepl("olls|udolls|aquolls|argiaquolls|endoaquolls|tama|pewamo|sloan|cohoctah|granby", desc_lc)) {
-      c(28.0, 26.0, 6.75, 4.2, 21.5, 10.2)
-    } else if (grepl("sandy clay loam|clay loam|cecil|pacolet", desc_lc)) {
-      c(46.0, 28.0, 5.30, 1.6, 8.2, 7.8)
-    } else if (grepl("fine sandy loam|sandy loam|loamy sand|appling|goldsboro|kempsville|slagle|myatt|tomotley|nansemond|hurlock|fallsington", desc_lc)) {
-      c(66.0, 13.0, 5.20, 1.5, 6.2, 6.5)
-    } else if (grepl("silt loam", desc_lc)) {
-      c(24.0, 21.0, 6.10, 2.8, 14.5, 9.5)
-    } else {
-      c(52.0, 19.0, 5.65, 2.0, 10.5, 7.2)
-    }
+    est <- if (ocl == "Granitic flatrock" || grepl("rock outcrop|wake|louisburg|ashlar|rion|wateree|granite|flatrock|dystrudepts", desc_lc)) c(74.0, 8.5, 4.75, 1.8, 4.2, 2.4)
+      else if (grepl("iredell|mecklenburg|wilkes|poindexter|enon|diabase|amphibolite|metabasalt|greenstone|hornblende", desc_lc)) c(38.0, 34.0, 6.35, 2.2, 21.5, 5.2)
+      else if (ocl == "Limestone glade" || grepl("gladeville|barfield|talbott|limestone|dolomite|rendolls|hapludolls", desc_lc)) c(26.0, 36.0, 7.25, 3.8, 26.0, 3.1)
+      else if (ocl == "Serpentine" || grepl("chrome|serpentine|ultramafic", desc_lc)) c(34.0, 28.0, 6.65, 2.6, 24.0, 4.0)
+      else if (ocl == "Sandstone/Siliceous" || grepl("ramsey|lily|sewanee|sandstone|goldston|manteo|berks|weikert|channery|shale barren", desc_lc)) c(68.0, 11.0, 4.85, 1.9, 5.1, 3.2)
+      else if (grepl("muck|saprists|fibrists|hemists|houghton|carbondale|lupton|tawas|wasda|deford", desc_lc)) c(22.0, 14.0, 5.80, 42.0, 36.0, 16.5)
+      else if (grepl("psamments|quartzipsamments|udipsamments|lakeland|wagram|plainfield|coloma|ottokee|corolla|duckston|bonneau|ocilla|spinks|boyer|dune", desc_lc)) c(85.0, 5.5, 5.05, 1.1, 3.9, 3.8)
+      else if (grepl("olls|udolls|aquolls|argiaquolls|endoaquolls|tama|pewamo|sloan|cohoctah|granby", desc_lc)) c(28.0, 26.0, 6.75, 4.2, 21.5, 10.2)
+      else if (grepl("sandy clay loam|clay loam|cecil|pacolet", desc_lc)) c(46.0, 28.0, 5.30, 1.6, 8.2, 7.8)
+      else if (grepl("fine sandy loam|sandy loam|loamy sand|appling|goldsboro|kempsville|slagle|myatt|tomotley|nansemond|hurlock|fallsington", desc_lc)) c(66.0, 13.0, 5.20, 1.5, 6.2, 6.5)
+      else if (grepl("silt loam", desc_lc)) c(24.0, 21.0, 6.10, 2.8, 14.5, 9.5) else c(52.0, 19.0, 5.65, 2.0, 10.5, 7.2)
     if (is.na(d$ssurgo_sand_pct[i])) d$ssurgo_sand_pct[i] <- est[1L]; if (is.na(d$ssurgo_clay_pct[i])) d$ssurgo_clay_pct[i] <- est[2L]
     if (is.na(d$ssurgo_ph[i])) d$ssurgo_ph[i] <- est[3L]; if (is.na(d$ssurgo_om_pct[i])) d$ssurgo_om_pct[i] <- est[4L]
     if (is.na(d$ssurgo_cec[i])) d$ssurgo_cec[i] <- est[5L]; if (is.na(d$ssurgo_aws_0_50cm[i])) d$ssurgo_aws_0_50cm[i] <- est[6L]
@@ -174,12 +129,16 @@ enrich_ssurgo_pedology_from_series <- function(d, demo = FALSE) {
   d
 }
 
-build_ssurgo_buffered_sda_sql <- function(sub_pts, buffer_deg = 0.00045) {
-  # Tight 30-50 m focal positional tolerance (0.00027 to 0.00045 deg); never expands to 1 km
+build_ssurgo_buffered_sda_sql <- function(sub_pts, buffer_deg = 0.00045, rescue_ring = FALSE) {
+  # Tight 30-50 m focal tolerance by default; expands to max(0.0015, unc_deg) (~150-250 m) ONLY for riparian open-water rescue
   tol_deg <- suppressWarnings(as.numeric(buffer_deg)[1L])
   if (!is.finite(tol_deg) || tol_deg <= 0) tol_deg <- 0.00045
-  tol_deg <- pmin(0.00045, pmax(0.00027, tol_deg))
-  union_rows <- vapply(seq_len(nrow(sub_pts)), function(i) sprintf("SELECT %d AS gid, %.6f AS lon, %.6f AS lat, %.5f AS buf_deg", as.integer(sub_pts$gid[i]), as.numeric(sub_pts$longitude[i]), as.numeric(sub_pts$latitude[i]), tol_deg), character(1))
+  tol_deg <- if (isTRUE(rescue_ring)) pmin(0.0045, pmax(0.0015, tol_deg)) else pmin(0.00045, pmax(0.00027, tol_deg))
+  pt_buf <- if (isTRUE(rescue_ring) && "riparian_buf_deg" %in% names(sub_pts)) {
+    rb <- suppressWarnings(as.numeric(sub_pts$riparian_buf_deg))
+    ifelse(is.finite(rb) & rb > 0, pmin(0.0045, pmax(0.0015, rb)), tol_deg)
+  } else rep(tol_deg, nrow(sub_pts))
+  union_rows <- vapply(seq_len(nrow(sub_pts)), function(i) sprintf("SELECT %d AS gid, %.6f AS lon, %.6f AS lat, %.5f AS buf_deg", as.integer(sub_pts$gid[i]), as.numeric(sub_pts$longitude[i]), as.numeric(sub_pts$latitude[i]), pt_buf[i]), character(1))
   sprintf(
     paste0("-- WKT ST_Buffer(ST_Point(lon, lat), %.5f) (tight 30-50m focal positional tolerance)\n",
            "WITH pts AS (%s), buffered_pts AS (SELECT gid, lon, lat, geometry::STGeomFromText('POINT(' + CAST(lon AS VARCHAR(32)) + ' ' + CAST(lat AS VARCHAR(32)) + ')', 4326).STBuffer(buf_deg) AS geom FROM pts),\n",
@@ -200,11 +159,18 @@ aggregate_ssurgo_tabular_to_points <- function(sub_pts, tab_res, classify_fn = N
   for (i in seq_len(n_sub)) {
     gid_i <- sub_pts$gid[i]; lat_i <- sub_pts$latitude[i]; lon_i <- sub_pts$longitude[i]; cat_i <- as.character(sub_pts$catalogNumber[i])
     rows_i <- if (!is.null(tab_res) && nrow(tab_res) > 0L && "gid" %in% names(tab_res)) tab_res[!is.na(tab_res$gid) & as.integer(tab_res$gid) == as.integer(gid_i), , drop = FALSE] else data.frame()
+    if (nrow(rows_i) > 0L) {
+      is_w_r <- .is_ssurgo_open_water_mu(if ("musym" %in% names(rows_i)) rows_i$musym else "", if ("muname" %in% names(rows_i)) rows_i$muname else "", if ("compname" %in% names(rows_i)) rows_i$compname else "")
+      if (any(!is_w_r)) rows_i <- rows_i[!is_w_r, , drop = FALSE]
+    }
     if (nrow(rows_i) == 0L) {
       out_list[[i]] <- data.frame(catalogNumber = cat_i, latitude = lat_i, longitude = lon_i, musym = NA_character_, muname = NA_character_, taxsuborder = NA_character_, taxgreatgroup = NA_character_, is_rock_outcrop = FALSE, outcrop_class = "Non-outcrop matrix", ssurgo_rock_outcrop_pct = NA_real_, ssurgo_lithic_series_pct = NA_real_, ssurgo_bedrock_depth_cm = NA_real_, ssurgo_sand_pct = NA_real_, ssurgo_clay_pct = NA_real_, ssurgo_ph = NA_real_, ssurgo_om_pct = NA_real_, ssurgo_cec = NA_real_, ssurgo_aws_0_50cm = NA_real_, stringsAsFactors = FALSE)
       next
     }
 
+    hab_txt_i <- paste(if ("habitat" %in% names(sub_pts)) sub_pts$habitat[i] else "", if ("locality" %in% names(sub_pts)) sub_pts$locality[i] else "", if ("occurrenceRemarks" %in% names(sub_pts)) sub_pts$occurrenceRemarks[i] else "")
+    rock_hab <- .has_rock_riparian_habitat_cue(hab_txt_i)
+    is_ring_i <- ("is_riparian_rescue" %in% names(sub_pts)) && isTRUE(sub_pts$is_riparian_rescue[i])
     mk_chr <- ifelse(is.na(rows_i$mukey), "", as.character(rows_i$mukey))
     ck_raw <- if ("cokey" %in% names(rows_i)) as.character(rows_i$cokey) else paste0(mk_chr, "_", rows_i$compname)
     rows_i$cokey_id <- ifelse(is.na(ck_raw) | !nzchar(ck_raw), paste0("r_", seq_len(nrow(rows_i))), ck_raw)
@@ -213,8 +179,17 @@ aggregate_ssurgo_tabular_to_points <- function(sub_pts, tab_res, classify_fn = N
     comp_pct_w <- suppressWarnings(as.numeric(comp_df$comppct_r)); comp_pct_w[!is.finite(comp_pct_w) | comp_pct_w <= 0] <- 15.0
 
     mu_lc_all <- tolower(trimws(ifelse(is.na(comp_df$muname), "", as.character(comp_df$muname))))
-    focal_mk <- comp_mk[order(ifelse(grepl("rock outcrop|rock land|flatrock|glade", mu_lc_all), 1L, 0L), ifelse(!is.na(comp_df$majcompflag) & comp_df$majcompflag == "Yes", 1L, 0L), comp_pct_w, decreasing = TRUE)[1L]]
-    focal_rows <- rows_i[mk_chr == focal_mk, , drop = FALSE]; focal_comp <- comp_df[comp_mk == focal_mk, , drop = FALSE]
+    cn_lc_all <- tolower(trimws(ifelse(is.na(comp_df$compname), "", as.character(comp_df$compname))))
+    tg_lc_all <- tolower(paste(if ("taxsubgrp" %in% names(comp_df)) comp_df$taxsubgrp else "", if ("taxgreatgroup" %in% names(comp_df)) comp_df$taxgreatgroup else ""))
+    rock_pri <- ifelse(grepl("rock outcrop|rock land|flatrock|glade|boulder|cliff|rubble", paste(mu_lc_all, cn_lc_all)), 2L,
+                       ifelse(rock_hab & (grepl(.ssurgo_outcrop_series_pat(), paste(mu_lc_all, cn_lc_all), ignore.case = TRUE) | grepl(lith_pat, tg_lc_all)), 1L, 0L))
+    focal_mk <- comp_mk[order(rock_pri, ifelse(!is.na(comp_df$majcompflag) & comp_df$majcompflag == "Yes", 1L, 0L), comp_pct_w, decreasing = TRUE)[1L]]
+    if (is_ring_i) {
+      keep_mks <- if (rock_hab && any(rock_pri > 0L)) unique(comp_mk[rock_pri > 0L]) else unique(comp_mk)
+      focal_rows <- rows_i[mk_chr %in% keep_mks, , drop = FALSE]; focal_comp <- comp_df[comp_mk %in% keep_mks, , drop = FALSE]
+    } else {
+      focal_rows <- rows_i[mk_chr == focal_mk, , drop = FALSE]; focal_comp <- comp_df[comp_mk == focal_mk, , drop = FALSE]
+    }
     f_pct_raw <- suppressWarnings(as.numeric(focal_comp$comppct_r)); f_has_pct <- is.finite(f_pct_raw) & f_pct_raw > 0; f_pct_w <- ifelse(f_has_pct, f_pct_raw, 15.0)
 
     cn_lc <- tolower(trimws(ifelse(is.na(focal_comp$compname), "", as.character(focal_comp$compname))))
@@ -234,11 +209,12 @@ aggregate_ssurgo_tabular_to_points <- function(sub_pts, tab_res, classify_fn = N
     }, logical(1))
     is_lith_c <- (!is_rock_c) & (grepl(lith_pat, tolower(paste(tsg, tgg))) | comp_lith_r)
 
-    rock_pct <- if (any(is_rock_c)) { if (any(f_has_pct[is_rock_c])) pmin(100.0, sum(f_pct_raw[is_rock_c & f_has_pct], na.rm = TRUE)) else NA_real_ } else if (all(!f_has_pct) && any(grepl("rock outcrop|rock land", mu_lc_f))) NA_real_ else 0.0
-    lith_pct <- if (any(is_lith_c)) { if (any(f_has_pct[is_lith_c])) pmin(100.0, sum(f_pct_raw[is_lith_c & f_has_pct], na.rm = TRUE)) else NA_real_ } else 0.0
+    n_mk_f <- max(1L, length(unique(focal_comp$mukey)))
+    rock_pct <- if (any(is_rock_c)) { if (any(f_has_pct[is_rock_c])) pmin(100.0, sum(f_pct_raw[is_rock_c & f_has_pct], na.rm = TRUE) / n_mk_f) else NA_real_ } else if (all(!f_has_pct) && any(grepl("rock outcrop|rock land", mu_lc_f))) NA_real_ else 0.0
+    lith_pct <- if (any(is_lith_c)) { if (any(f_has_pct[is_lith_c])) pmin(100.0, sum(f_pct_raw[is_lith_c & f_has_pct], na.rm = TRUE) / n_mk_f) else NA_real_ } else 0.0
 
-    # Prevent < 25% minor inclusions from hijacking rep_row unless muname explicitly names Rock outcrop/flatrock/glade
-    elig_out <- (is_rock_c | is_lith_c) & (mu_exp | (f_has_pct & f_pct_raw >= 25.0))
+    # Prevent < 25% minor inclusions from hijacking rep_row unless muname or riparian boulder/cliff text corroborates rock
+    elig_out <- (is_rock_c | is_lith_c) & (mu_exp | (is_ring_i & rock_hab) | (f_has_pct & f_pct_raw >= 25.0))
     rep_pool <- if (any(elig_out)) focal_comp[elig_out, , drop = FALSE] else focal_comp
     rep_row <- rep_pool[order(ifelse(!is.na(rep_pool$majcompflag) & rep_pool$majcompflag == "Yes", 1L, 0L), suppressWarnings(as.numeric(rep_pool$comppct_r)), decreasing = TRUE)[1L], , drop = FALSE]
 
@@ -315,6 +291,35 @@ normalize_ssurgo_cols <- function(d) {
   enrich_ssurgo_pedology_from_series(d)[, SSURGO_CANONICAL_COLS, drop = FALSE]
 }
 
+.pts_unc_m_vec <- function(pts_df) {
+  n <- nrow(pts_df); if (n == 0L) return(numeric(0))
+  if (!any(c("coordinateUncertaintyInMeters", "coordinateUncertainty") %in% names(pts_df))) return(rep(250.0, n))
+  u <- if ("coordinateUncertaintyInMeters" %in% names(pts_df)) suppressWarnings(as.numeric(pts_df$coordinateUncertaintyInMeters)) else rep(NA_real_, n)
+  if ("coordinateUncertainty" %in% names(pts_df)) { ua <- suppressWarnings(as.numeric(pts_df$coordinateUncertainty)); m <- !is.finite(u) & is.finite(ua); if (any(m)) u[m] <- ua[m] }
+  u
+}
+
+.needs_riparian_water_rescue <- function(ss_df, pts_df) {
+  if (is.null(ss_df) || nrow(ss_df) == 0L || nrow(ss_df) != nrow(pts_df)) return(logical(0))
+  u_m <- .pts_unc_m_vec(pts_df); is_w <- .is_ssurgo_open_water_mu(ss_df$musym, ss_df$muname, "")
+  na_hz <- (!("ssurgo_ph" %in% names(ss_df)) | !is.finite(suppressWarnings(as.numeric(ss_df$ssurgo_ph)))) & (!("ssurgo_sand_pct" %in% names(ss_df)) | !is.finite(suppressWarnings(as.numeric(ss_df$ssurgo_sand_pct))))
+  is_w & na_hz & is.finite(u_m) & (u_m > 0.0) & (u_m <= 500.0)
+}
+
+rescue_riparian_water_ssurgo_points <- function(pts_df, ss_df, post_sql_fn = .post_ssurgo_sda_sql, demo = FALSE) {
+  if (isTRUE(demo) || is.null(ss_df) || nrow(ss_df) == 0L) return(ss_df)
+  w_mask <- .needs_riparian_water_rescue(ss_df, pts_df); if (!any(w_mask)) return(ss_df)
+  w_idx <- which(w_mask); sub_w <- pts_df[w_idx, , drop = FALSE]; sub_w$gid <- seq_len(nrow(sub_w))
+  sub_w$riparian_buf_deg <- pmin(0.0045, pmax(0.0015, .pts_unc_m_vec(sub_w) / 111320.0)); sub_w$is_riparian_rescue <- TRUE
+  bt_w <- tryCatch(post_sql_fn(build_ssurgo_buffered_sda_sql(sub_w, buffer_deg = max(sub_w$riparian_buf_deg), rescue_ring = TRUE)), error = function(e) NULL)
+  if (is.data.frame(bt_w) && nrow(bt_w) > 0L && "mukey" %in% names(bt_w)) {
+    resc <- normalize_ssurgo_cols(aggregate_ssurgo_tabular_to_points(sub_w, bt_w, classify_fn = classify_ssurgo_outcrop, is_demo = FALSE))
+    ok_r <- (!.is_ssurgo_open_water_mu(resc$musym, resc$muname, "")) & (!is.na(resc$musym) | !is.na(resc$muname))
+    if (any(ok_r)) ss_df[w_idx[ok_r], ] <- resc[ok_r, , drop = FALSE]
+  }
+  ss_df
+}
+
 .hydrate_ssurgo_from_sqlite <- function(pts_df, cache_dir, demo = FALSE) {
   if (isTRUE(demo) || !exists("query_environmental_cache_sqlite", mode = "function") || nrow(pts_df) == 0L) return(list(hit_df = NULL, hit_idx = integer(0)))
   p_ll <- sprintf("%.5f_%.5f", round(as.numeric(pts_df$latitude), 5), round(as.numeric(pts_df$longitude), 5))
@@ -325,7 +330,9 @@ normalize_ssurgo_cols <- function(d) {
   mh <- ifelse(!is.na(mc), mc, ml); has_h <- !is.na(mh)
   if (!any(has_h)) return(list(hit_df = NULL, hit_idx = integer(0)))
   cand <- sql_ss[mh[has_h], , drop = FALSE]
-  ok_s <- (if ("musym" %in% names(cand)) !is.na(cand$musym) & nzchar(trimws(as.character(cand$musym))) else rep(FALSE, nrow(cand))) | (if ("muname" %in% names(cand)) !is.na(cand$muname) & nzchar(trimws(as.character(cand$muname))) else rep(FALSE, nrow(cand)))
+  ok_s <- ((if ("musym" %in% names(cand)) !is.na(cand$musym) & nzchar(trimws(as.character(cand$musym))) else rep(FALSE, nrow(cand))) |
+           (if ("muname" %in% names(cand)) !is.na(cand$muname) & nzchar(trimws(as.character(cand$muname))) else rep(FALSE, nrow(cand)))) &
+          !.needs_riparian_water_rescue(cand, pts_df[has_h, , drop = FALSE])
   if (!any(ok_s)) return(list(hit_df = NULL, hit_idx = integer(0)))
   hi <- which(has_h)[ok_s]; hr <- cand[ok_s, , drop = FALSE]
   hr$catalogNumber <- as.character(pts_df$catalogNumber[hi]); hr$latitude <- pts_df$latitude[hi]; hr$longitude <- pts_df$longitude[hi]
@@ -333,32 +340,27 @@ normalize_ssurgo_cols <- function(d) {
 }
 
 .post_ssurgo_sda_sql <- function(sql_txt, timeout_sec = 45) {
-  if (requireNamespace("soilDB", quietly = TRUE)) {
-    res_sd <- tryCatch(soilDB::SDA_query(sql_txt), error = function(e) NULL)
-    if (is.data.frame(res_sd) && nrow(res_sd) > 0L) return(res_sd)
-  }
+  if (requireNamespace("soilDB", quietly = TRUE)) { res_sd <- tryCatch(soilDB::SDA_query(sql_txt), error = function(e) NULL); if (is.data.frame(res_sd) && nrow(res_sd) > 0L) return(res_sd) }
   if (!requireNamespace("httr", quietly = TRUE) || !requireNamespace("jsonlite", quietly = TRUE)) return(NULL)
-  body_j <- jsonlite::toJSON(list(query = sql_txt, format = "JSON+COLUMNNAME"), auto_unbox = TRUE)
-  resp <- tryCatch(httr::POST("https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest", body = body_j, httr::content_type_json(), httr::timeout(timeout_sec)), error = function(e) NULL)
+  resp <- tryCatch(httr::POST("https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest", body = jsonlite::toJSON(list(query = sql_txt, format = "JSON+COLUMNNAME"), auto_unbox = TRUE), httr::content_type_json(), httr::timeout(timeout_sec)), error = function(e) NULL)
   if (is.null(resp) || httr::status_code(resp) != 200L) return(NULL)
   parsed <- tryCatch(jsonlite::fromJSON(httr::content(resp, as = "text", encoding = "UTF-8"), simplifyMatrix = TRUE), error = function(e) NULL)
   tab <- if (is.list(parsed) && !is.null(parsed$Table)) parsed$Table else NULL
   if (is.null(tab) || !is.matrix(tab) || nrow(tab) < 2L) return(NULL)
-  df_out <- as.data.frame(tab[-1L, , drop = FALSE], stringsAsFactors = FALSE)
-  names(df_out) <- as.character(tab[1L, ])
-  df_out
+  df_out <- as.data.frame(tab[-1L, , drop = FALSE], stringsAsFactors = FALSE); names(df_out) <- as.character(tab[1L, ]); df_out
 }
 
 query_ssurgo_sda_batch <- function(batch_df, cache_dir, batch_idx, max_retries = 4, demo = FALSE, batch_size = 75) {
   bh <- if (requireNamespace("digest", quietly = TRUE)) substr(digest::digest(paste(batch_df$catalogNumber, batch_df$latitude, batch_df$longitude, collapse = ";"), algo = "md5"), 1L, 12L) else sprintf("b%04d", batch_idx)
   c_rds <- file.path(cache_dir, sprintf("ssurgo_batch_%03d_%s.rds", batch_idx, bh))
   c_csv <- file.path(cache_dir, sprintf("ssurgo_batch_%03d_%s.csv", batch_idx, bh))
-  if (file.exists(c_rds)) return(normalize_ssurgo_cols(readRDS(c_rds)))
-  if (file.exists(c_csv)) return(normalize_ssurgo_cols(as.data.frame(readr::read_csv(c_csv, show_col_types = FALSE))))
+  pts_cols <- intersect(c("catalogNumber", "longitude", "latitude", "coordinateUncertaintyInMeters", "coordinateUncertainty", "habitat", "locality", "occurrenceRemarks"), names(batch_df))
+  pts_df <- batch_df[, pts_cols, drop = FALSE]
+  if (file.exists(c_rds)) { rd <- normalize_ssurgo_cols(readRDS(c_rds)); if (!any(.needs_riparian_water_rescue(rd, pts_df))) return(rd) }
+  if (file.exists(c_csv)) { cd <- normalize_ssurgo_cols(as.data.frame(readr::read_csv(c_csv, show_col_types = FALSE))); if (!any(.needs_riparian_water_rescue(cd, pts_df))) return(cd) }
   hyd <- .hydrate_ssurgo_from_sqlite(batch_df, cache_dir, demo = demo)
   if (!is.null(hyd$hit_df) && length(hyd$hit_idx) == nrow(batch_df)) return(hyd$hit_df)
 
-  pts_df <- batch_df[, c("catalogNumber", "longitude", "latitude")]
   n_pts <- nrow(pts_df); query_ok <- FALSE; res_df <- NULL; delays <- c(1, 2, 4, 8)
   if (!isTRUE(demo) && (requireNamespace("soilDB", quietly = TRUE) || (requireNamespace("httr", quietly = TRUE) && requireNamespace("jsonlite", quietly = TRUE)))) {
     chunks <- split(seq_len(n_pts), ceiling(seq_len(n_pts) / max(1L, min(as.integer(batch_size), 100L))))
@@ -368,7 +370,7 @@ query_ssurgo_sda_batch <- function(batch_df, cache_dir, batch_idx, max_retries =
       for (att in seq_len(max_retries)) {
         tryCatch({
           bt <- .post_ssurgo_sda_sql(build_ssurgo_buffered_sda_sql(sub_pts, buffer_deg = 0.00045))
-          if (is.data.frame(bt) && nrow(bt) > 0L && "mukey" %in% names(bt)) { ch_df <- normalize_ssurgo_cols(aggregate_ssurgo_tabular_to_points(sub_pts, bt, classify_fn = classify_ssurgo_outcrop, is_demo = FALSE)); ch_ok <- TRUE; break }
+          if (is.data.frame(bt) && nrow(bt) > 0L && "mukey" %in% names(bt)) { ch_df <- rescue_riparian_water_ssurgo_points(sub_pts, normalize_ssurgo_cols(aggregate_ssurgo_tabular_to_points(sub_pts, bt, classify_fn = classify_ssurgo_outcrop, is_demo = FALSE)), demo = FALSE); ch_ok <- TRUE; break }
           if (!requireNamespace("soilDB", quietly = TRUE) || !requireNamespace("sf", quietly = TRUE)) next
           pts_sf <- sf::st_as_sf(sub_pts, coords = c("longitude", "latitude"), crs = 4326)
           sp_res <- tryCatch(soilDB::SDA_spatialQuery(tryCatch(suppressWarnings(sf::st_buffer(pts_sf, dist = 0.00045)), error = function(e) pts_sf), what = "mukey", db = "SSURGO", byFeature = TRUE), error = function(e_sp) {
@@ -382,7 +384,7 @@ query_ssurgo_sda_batch <- function(batch_df, cache_dir, batch_idx, max_retries =
               sql_b <- sprintf("SELECT m.mukey, m.musym, m.muname, ma.brockdepmin, ma.aws050wta, c.cokey, c.compname, c.comppct_r, c.compkind, c.majcompflag, c.taxsuborder, c.taxgrtgroup AS taxgreatgroup, c.taxsubgrp, cr.resdept_r, cr.reskind, ch.hzdept_r, ch.hzdepb_r, ch.sandtotal_r, ch.claytotal_r, ch.ph1to1h2o_r, ch.om_r, ch.cec7_r FROM mapunit m LEFT JOIN muaggatt ma ON m.mukey = ma.mukey LEFT JOIN component c ON m.mukey = c.mukey LEFT JOIN corestrictions cr ON c.cokey = cr.cokey LEFT JOIN chorizon ch ON c.cokey = ch.cokey AND ch.hzdept_r < 20 WHERE m.mukey IN (%s)", paste0("'", mks, "'", collapse = ","))
               tr <- soilDB::SDA_query(sql_b)
               if (is.data.frame(tr) && nrow(tr) > 0L) {
-                ch_df <- normalize_ssurgo_cols(aggregate_ssurgo_tabular_to_points(sub_pts, merge(sp_res[, intersect(c("gid", "mukey"), names(sp_res)), drop = FALSE], tr, by = "mukey", all.x = TRUE), classify_fn = classify_ssurgo_outcrop, is_demo = FALSE))
+                ch_df <- rescue_riparian_water_ssurgo_points(sub_pts, normalize_ssurgo_cols(aggregate_ssurgo_tabular_to_points(sub_pts, merge(sp_res[, intersect(c("gid", "mukey"), names(sp_res)), drop = FALSE], tr, by = "mukey", all.x = TRUE), classify_fn = classify_ssurgo_outcrop, is_demo = FALSE)), demo = FALSE)
                 ch_ok <- TRUE; break
               }
             }

@@ -154,31 +154,7 @@ def load_canonical_trait_audit_dataframe(db_path: Path, discovery_run_id: Option
                 vals = vals.where(cal_mask, np.nan)
             df[tr] = vals
 
-    # Apply Step 04 / Stage 6 Empirical Bayes shrinkage institutionCode centering to sheet-delta wool columns
-    inst_str = df["institutionCode"].fillna("").astype(str).str.strip()
-    for p_col in (
-        "blade_cie_l_q85_sheet_delta", "blade_cie_l_sheet_delta",
-        "basal_zone_cie_l_delta", "abaxial_cie_l_sheet_delta", "cauline_cie_l_q85_sheet_delta",
-    ):
-        if p_col not in df.columns:
-            continue
-        pv = df[p_col].to_numpy(dtype=float, copy=True)
-        ok_p = np.isfinite(pv) & (inst_str != "")
-        if int(np.sum(ok_p)) < 30:
-            continue
-        grand_med = float(np.median(pv[ok_p]))
-        for ic, cnt in inst_str[ok_p].value_counts().items():
-            if cnt < 8:
-                continue
-            m_ic = ok_p & (inst_str == ic)
-            shrk = float(cnt) / (float(cnt) + 10.0)
-            pv[m_ic] = pv[m_ic] - shrk * (float(np.median(pv[m_ic])) - grand_med)
-        df[p_col] = pv
-    if "cauline_cie_l_q85_sheet_delta" in df.columns and "blade_cie_l_q85_sheet_delta" in df.columns:
-        c_eb = df["cauline_cie_l_q85_sheet_delta"].to_numpy(dtype=float)
-        b_eb = df["blade_cie_l_q85_sheet_delta"].to_numpy(dtype=float)
-        df["basal_to_cauline_wool_delta"] = np.where(np.isfinite(c_eb) & np.isfinite(b_eb), c_eb - b_eb, np.nan)
-
+    # Retain raw uncentered CIELAB sheet-delta wool traits so Gate 2 measures honest raw eta2_institution
     # Build collector+number+year cross-herbarium isoduplicate key
     iso_keys: List[str] = []
     stop_w = {"and", "with", "jr", "sr", "iii", "dr", "prof", "collector", "unknown", "et", "al"}
@@ -347,7 +323,7 @@ def run_gate4_fna_positive_controls(df: pd.DataFrame) -> pd.DataFrame:
             mw_p, r_rb, med_hi, med_lo, dir_ok = np.nan, np.nan, np.nan, np.nan, False
 
         rows.append({
-            "trait_name": tr, "family": fam, "fna_hypothesis": fna_lbl,
+            "trait_name": tr, "family": fam, "fna_hypothesis": fna_lbl, "fna_expected_sign": int(exp_sign),
             "n_measured_gs": len(sub), "kw_h_15sp": round(float(kw_h), 2) if np.isfinite(kw_h) else np.nan,
             "kw_p_15sp": signif_f(kw_p), "kw_eta2_15sp": round(float(kw_eta2), 4) if np.isfinite(kw_eta2) else np.nan,
             "fna_high_med": round(med_hi, 3) if np.isfinite(med_hi) else np.nan,

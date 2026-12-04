@@ -218,55 +218,59 @@ sample_barve_accessible_background_m <- function(
   0.90 * S + 0.10 * diag(dg, d, d) + diag(1e-4, d, d)
 }
 
-compute_nd_hypervolume_overlap <- function(X1, X2, n_mc = 4000L, seed = 42L) {
-  X1 <- as.matrix(X1); X2 <- as.matrix(X2); storage.mode(X1) <- "double"; storage.mode(X2) <- "double"
-  d <- ncol(X1)
-  if (nrow(X1) < 3L || nrow(X2) < 3L || d < 1L) {
-    return(list(BC_nd = NA_real_, Mahal_D_nd = NA_real_, Sorensen_HV = NA_real_, Jaccard_HV = NA_real_, HV_Beta_Total = NA_real_, HV_Beta_Repl = NA_real_, HV_Beta_Rich = NA_real_))
-  }
+.fit_hv_gmm_comps <- function(X, allow_mix = TRUE, G_cand = 1:2) {
+  d <- ncol(X); mk1 <- function(Xm) { S <- .regularized_cov_nd(Xm); iS <- tryCatch(solve(S), error = function(e) solve(S + diag(1e-3, d))); list(list(pi = 1.0, mu = colMeans(Xm), S = S, invS = iS, ldet = as.numeric(determinant(S, logarithm = TRUE)$modulus))) }
+  if (!isTRUE(allow_mix) || max(G_cand) < 2L || nrow(X) < max(16L, 3L * d) || !requireNamespace("mclust", quietly = TRUE)) return(mk1(X))
+  f1 <- tryCatch(mclust::Mclust(X, G = 1L, verbose = FALSE), error = function(e) NULL)
+  f2 <- tryCatch(mclust::Mclust(X, G = 2L, verbose = FALSE), error = function(e) NULL)
+  if (is.null(f1) || is.null(f2) || !is.finite(f1$bic) || !is.finite(f2$bic) || (f2$bic - f1$bic) < 10.0) return(mk1(X))
+  cl <- as.integer(f2$classification); tb <- table(cl)
+  if (length(tb) < 2L || min(tb) < max(4L, d + 1L)) return(mk1(X))
+  lapply(1:2, function(g) { Xg <- X[cl == g, , drop = FALSE]; S <- .regularized_cov_nd(Xg); iS <- tryCatch(solve(S), error = function(e) solve(S + diag(1e-3, d))); list(pi = nrow(Xg) / nrow(X), mu = colMeans(Xg), S = S, invS = iS, ldet = as.numeric(determinant(S, logarithm = TRUE)$modulus)) })
+}
+
+compute_nd_hypervolume_overlap <- function(X1, X2, n_mc = 4000L, seed = 42L, allow_mixture = TRUE, G = 1:2) {
+  X1 <- as.matrix(X1); X2 <- as.matrix(X2); storage.mode(X1) <- "double"; storage.mode(X2) <- "double"; d <- ncol(X1)
+  if (nrow(X1) < 3L || nrow(X2) < 3L || d < 1L) return(list(BC_nd = NA_real_, Mahal_D_nd = NA_real_, Sorensen_HV = NA_real_, Jaccard_HV = NA_real_, HV_Beta_Total = NA_real_, HV_Beta_Repl = NA_real_, HV_Beta_Rich = NA_real_))
   m1 <- colMeans(X1); m2 <- colMeans(X2); dm <- m1 - m2
   S1 <- .regularized_cov_nd(X1); S2 <- .regularized_cov_nd(X2); S <- 0.5 * (S1 + S2)
-  invS <- tryCatch(solve(S), error = function(e) solve(S + diag(1e-3, d)))
-  q_form <- max(0.0, as.numeric(t(dm) %*% invS %*% dm))
-  detS <- as.numeric(determinant(S, logarithm = TRUE)$modulus)
-  det1 <- as.numeric(determinant(S1, logarithm = TRUE)$modulus)
-  det2 <- as.numeric(determinant(S2, logarithm = TRUE)$modulus)
-  bc_val <- max(0.0, min(1.0, exp(-(0.125 * q_form + 0.5 * (detS - 0.5 * det1 - 0.5 * det2)))))
-  mahal_d <- sqrt(q_form)
+  invS <- tryCatch(solve(S), error = function(e) solve(S + diag(1e-3, d))); q_form <- max(0.0, as.numeric(t(dm) %*% invS %*% dm))
+  detS <- as.numeric(determinant(S, logarithm = TRUE)$modulus); det1 <- as.numeric(determinant(S1, logarithm = TRUE)$modulus); det2 <- as.numeric(determinant(S2, logarithm = TRUE)$modulus)
+  bc_val <- max(0.0, min(1.0, exp(-(0.125 * q_form + 0.5 * (detS - 0.5 * det1 - 0.5 * det2))))); mahal_d <- sqrt(q_form)
 
-  # Deterministic Monte Carlo 95% ellipsoid/KDE hypervolume integration (Mammola & Cardoso 2020)
   os <- if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) get(".Random.seed", envir = .GlobalEnv) else NULL
   set.seed(as.integer(seed)); on.exit({ if (!is.null(os)) assign(".Random.seed", os, envir = .GlobalEnv) }, add = TRUE)
-  chi_cut <- stats::qchisq(0.95, df = d)
-  invS1 <- tryCatch(solve(S1), error = function(e) solve(S1 + diag(1e-3, d)))
-  invS2 <- tryCatch(solve(S2), error = function(e) solve(S2 + diag(1e-3, d)))
-  log_v1 <- 0.5 * det1; log_v2 <- 0.5 * det2
-  v_max <- max(log_v1, log_v2); V1_rel <- exp(log_v1 - v_max); V2_rel <- exp(log_v2 - v_max)
-
+  chi_cut <- stats::qchisq(0.95, df = d); n_half <- max(500L, as.integer(round(n_mc / 2L)))
+  c1 <- .fit_hv_gmm_comps(X1, allow_mixture, G); c2 <- .fit_hv_gmm_comps(X2, allow_mixture, G)
   sample_ell <- function(mu, Sm, n_s) {
     eg <- eigen(Sm, symmetric = TRUE); L <- eg$vectors %*% diag(sqrt(pmax(eg$values, 1e-6)), d, d)
-    Z <- matrix(stats::rnorm(n_s * d), nrow = n_s, ncol = d)
-    r_u <- (stats::runif(n_s)^(1.0 / d)) * sqrt(chi_cut)
-    Z_u <- sweep(Z, 1L, sqrt(pmax(rowSums(Z^2), 1e-12)), "/") * r_u
-    sweep(Z_u %*% t(L), 2L, mu, "+")
+    Z <- matrix(stats::rnorm(n_s * d), nrow = n_s, ncol = d); r_u <- (stats::runif(n_s)^(1.0 / d)) * sqrt(chi_cut)
+    sweep((sweep(Z, 1L, sqrt(pmax(rowSums(Z^2), 1e-12)), "/") * r_u) %*% t(L), 2L, mu, "+")
   }
-  n_half <- max(500L, as.integer(round(n_mc / 2L)))
-  P1 <- sample_ell(m1, S1, n_half); P2 <- sample_ell(m2, S2, n_half)
-  d2_1in2 <- rowSums((sweep(P1, 2L, m2, "-") %*% invS2) * sweep(P1, 2L, m2, "-"))
-  d2_2in1 <- rowSums((sweep(P2, 2L, m1, "-") %*% invS1) * sweep(P2, 2L, m1, "-"))
-  V_int <- 0.5 * (V1_rel * mean(d2_1in2 <= chi_cut) + V2_rel * mean(d2_2in1 <= chi_cut))
-  V_int <- max(0.0, min(V1_rel, V2_rel, V_int))
+  in_union <- function(P, comps) {
+    cnt <- integer(nrow(P))
+    for (cp in comps) { dfp <- sweep(P, 2L, cp$mu, "-"); cnt <- cnt + as.integer(rowSums((dfp %*% cp$invS) * dfp) <= chi_cut) }
+    cnt
+  }
+  v_ref <- max(c(vapply(c1, function(cp) 0.5 * cp$ldet, numeric(1)), vapply(c2, function(cp) 0.5 * cp$ldet, numeric(1))))
+  eval_hv <- function(comps) {
+    ng <- max(250L, as.integer(ceiling(n_half / length(comps)))); Ps <- list(); ws <- numeric(0)
+    for (cp in comps) { Pg <- sample_ell(cp$mu, cp$S, ng); v_g <- exp(0.5 * cp$ldet - v_ref); ov <- pmax(1L, in_union(Pg, comps)); Ps[[length(Ps) + 1L]] <- Pg; ws <- c(ws, rep(v_g / ng, ng) / ov) }
+    list(P = do.call(rbind, Ps), w = ws, V = sum(ws))
+  }
+  H1 <- eval_hv(c1); H2 <- eval_hv(c2); V1_rel <- H1$V; V2_rel <- H2$V
+  V_int <- max(0.0, min(V1_rel, V2_rel, 0.5 * (sum(H1$w[in_union(H1$P, c2) > 0L]) + sum(H2$w[in_union(H2$P, c1) > 0L]))))
+  if (length(c1) > 1L || length(c2) > 1L) {
+    dens_m <- function(P, comps) { out <- numeric(nrow(P)); for (cp in comps) { dfp <- sweep(P, 2L, cp$mu, "-"); out <- out + cp$pi * exp(-0.5 * (d * log(2.0 * pi) + cp$ldet + rowSums((dfp %*% cp$invS) * dfp))) }; pmax(out, 1e-300) }
+    g1 <- sample.int(length(c1), n_half, replace = TRUE, prob = vapply(c1, `[[`, numeric(1), "pi"))
+    Pm <- do.call(rbind, lapply(seq_along(c1), function(g) { ng <- sum(g1 == g); if (ng == 0L) return(NULL); eg <- eigen(c1[[g]]$S, symmetric = TRUE); sweep(matrix(stats::rnorm(ng * d), ng, d) %*% t(eg$vectors %*% diag(sqrt(pmax(eg$values, 1e-6)), d, d)), 2L, c1[[g]]$mu, "+") }))
+    bc_val <- max(0.0, min(1.0, mean(sqrt(dens_m(Pm, c2) / dens_m(Pm, c1)))))
+  }
   V_uni <- max(1e-9, V1_rel + V2_rel - V_int)
-  sor <- max(0.0, min(1.0, (2.0 * V_int) / max(1e-9, V1_rel + V2_rel)))
-  jac <- max(0.0, min(1.0, V_int / V_uni))
-  b_tot <- max(0.0, min(1.0, 1.0 - jac))
-  b_repl <- max(0.0, min(1.0, (2.0 * min(max(0.0, V1_rel - V_int), max(0.0, V2_rel - V_int))) / V_uni))
-  b_rich <- max(0.0, min(1.0, abs(V1_rel - V2_rel) / V_uni))
-  list(
-    BC_nd = round(bc_val, 4), Mahal_D_nd = round(mahal_d, 3),
-    Sorensen_HV = round(sor, 4), Jaccard_HV = round(jac, 4),
-    HV_Beta_Total = round(b_tot, 4), HV_Beta_Repl = round(b_repl, 4), HV_Beta_Rich = round(b_rich, 4)
-  )
+  list(BC_nd = round(bc_val, 4), Mahal_D_nd = round(mahal_d, 3), Sorensen_HV = round(max(0.0, min(1.0, (2.0 * V_int) / max(1e-9, V1_rel + V2_rel))), 4),
+       Jaccard_HV = round(max(0.0, min(1.0, V_int / V_uni)), 4), HV_Beta_Total = round(max(0.0, min(1.0, 1.0 - V_int / V_uni)), 4),
+       HV_Beta_Repl = round(max(0.0, min(1.0, (2.0 * min(max(0.0, V1_rel - V_int), max(0.0, V2_rel - V_int))) / V_uni)), 4),
+       HV_Beta_Rich = round(max(0.0, min(1.0, abs(V1_rel - V2_rel) / V_uni)), 4))
 }
 
 run_nd_hypervolume_niche_tests <- function(
@@ -331,13 +335,14 @@ run_nd_hypervolume_niche_tests <- function(
     i1 <- which(g_sub == t1); i2 <- which(g_sub == t2)
     X1 <- ord_coords[i1, , drop = FALSE]; X2 <- ord_coords[i2, , drop = FALSE]
     obs <- compute_nd_hypervolume_overlap(X1, X2, n_mc = 3000L, seed = seed + pr_idx)
-    X_pool <- rbind(X1, X2); n1 <- nrow(X1); n_tot <- nrow(X_pool)
-    n_p <- max(19L, as.integer(n_perm))
-    perm_bc <- rng_fn(as.integer(seed + pr_idx * 31L), vapply(seq_len(n_p), function(b) {
-      s1 <- sample.int(n_tot, n1); s2 <- setdiff(seq_len(n_tot), s1)
-      compute_nd_hypervolume_overlap(X_pool[s1, , drop = FALSE], X_pool[s2, , drop = FALSE], n_mc = 400L, seed = seed + b)$BC_nd
-    }, numeric(1)))
-    p_eq <- round((sum(perm_bc <= obs$BC_nd, na.rm = TRUE) + 1.0) / (sum(is.finite(perm_bc)) + 1.0), 4)
+    p_eq <- if (as.integer(n_perm) <= 0L) NA_real_ else {
+      n_p <- max(19L, as.integer(n_perm)); X_pool <- rbind(X1, X2); n1 <- nrow(X1); n_tot <- nrow(X_pool)
+      perm_bc <- rng_fn(as.integer(seed + pr_idx * 31L), vapply(seq_len(n_p), function(b) {
+        s1 <- sample.int(n_tot, n1); s2 <- setdiff(seq_len(n_tot), s1)
+        compute_nd_hypervolume_overlap(X_pool[s1, , drop = FALSE], X_pool[s2, , drop = FALSE], n_mc = 400L, seed = seed + b, allow_mixture = FALSE)$BC_nd
+      }, numeric(1)))
+      round((sum(perm_bc <= obs$BC_nd, na.rm = TRUE) + 1.0) / (sum(is.finite(perm_bc)) + 1.0), 4)
+    }
     data.frame(
       Pair = paste0(t1, " vs ", t2), Taxon1 = t1, Taxon2 = t2,
       HV_Dims = n_dims, Var_2D_Pct = var_2d, Var_ND_Pct = var_nd,

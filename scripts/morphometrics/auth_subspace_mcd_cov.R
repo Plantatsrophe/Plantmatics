@@ -139,7 +139,7 @@ select_morphometric_subspace <- function(X, group_vec = NULL, min_p = 2L, max_p 
 .prepare_anchor_feature_matrix <- function(df, feature_matrix = NULL, max_p = NULL, group_vec = NULL) {
   n <- nrow(df)
   if (is.null(feature_matrix)) {
-    auto_cols <- .discover_numeric_sorted_cols(names(df), "^PC[0-9]+$")
+    auto_cols <- unique(c(.discover_numeric_sorted_cols(names(df), "^PC[0-9]+$"), .discover_numeric_sorted_cols(names(df), "^ECT_PC[0-9]+(_std)?$")))
     if (length(auto_cols) == 0L) auto_cols <- .discover_numeric_sorted_cols(names(df), "^[AD][0-9]+$")
     if (length(auto_cols) == 0L) return(NULL)
     feature_matrix <- df[, auto_cols, drop = FALSE]
@@ -150,8 +150,11 @@ select_morphometric_subspace <- function(X, group_vec = NULL, min_p = 2L, max_p 
   if (is.null(colnames(X))) colnames(X) <- paste0("V", seq_len(ncol(X)))
 
   primary_cols <- grep("^PC[0-9]+$|^[AD]_?[0-9]+$", colnames(X))
-  if (length(primary_cols) == 0L) primary_cols <- seq_len(ncol(X))
-  has_feat <- rowSums(!is.finite(X[, primary_cols, drop = FALSE])) == 0L
+  ect_p_cols <- grep("^ECT_PC[0-9]+(_std)?$", colnames(X))
+  has_prim <- if (length(primary_cols) > 0L) rowSums(!is.finite(X[, primary_cols, drop = FALSE])) == 0L else rep(FALSE, n)
+  has_ect_f <- if (length(ect_p_cols) >= 2L) rowSums(is.finite(X[, ect_p_cols, drop = FALSE])) >= 2L else rep(FALSE, n)
+  min_req_f <- min(2L, ncol(X))
+  has_feat <- has_prim | has_ect_f | (rowSums(is.finite(X)) >= min_req_f)
   if (sum(has_feat) < 2L) {
     has_feat <- rowSums(is.finite(X)) > 0L
   }
@@ -185,48 +188,34 @@ select_morphometric_subspace <- function(X, group_vec = NULL, min_p = 2L, max_p 
 }
 
 .compute_robust_taxon_medoid <- function(X_sub, S_inv = NULL) {
-  X_sub <- as.matrix(X_sub)
-  m <- nrow(X_sub)
-  p <- ncol(X_sub)
+  X_sub <- as.matrix(X_sub); m <- nrow(X_sub); p <- ncol(X_sub)
   if (m == 0L) return(rep(0.0, p))
   if (m == 1L) return(as.numeric(X_sub[1, ]))
   if (m <= 4L) return(as.numeric(apply(X_sub, 2, stats::median, na.rm = TRUE)))
+  scale_mad <- function(M) {
+    mads <- apply(M, 2, stats::mad, na.rm = TRUE); sds <- apply(M, 2, stats::sd, na.rm = TRUE)
+    sweep(M, 2, ifelse(is.finite(mads) & mads > 1e-8, mads, ifelse(is.finite(sds) & sds > 1e-8, sds, 1.0)), "/")
+  }
   if (m <= 600L) {
     if (is.null(S_inv)) {
-      mads <- apply(X_sub, 2, stats::mad, na.rm = TRUE)
-      sds <- apply(X_sub, 2, stats::sd, na.rm = TRUE)
-      sc <- ifelse(is.finite(mads) & mads > 1e-8, mads, ifelse(is.finite(sds) & sds > 1e-8, sds, 1.0))
-      Z <- sweep(X_sub, 2, sc, "/")
-      dmat <- as.matrix(stats::dist(Z, method = "euclidean"))
+      dmat <- as.matrix(stats::dist(scale_mad(X_sub), method = "euclidean"))
     } else {
-      # Pairwise Mahalanobis distances under precision matrix S_inv
-      G <- X_sub %*% S_inv %*% t(X_sub)
-      dg <- diag(G)
-      d2mat <- outer(dg, dg, "+") - 2.0 * G
-      d2mat[d2mat < 0.0] <- 0.0
-      dmat <- as.matrix(sqrt(d2mat))
+      G <- X_sub %*% S_inv %*% t(X_sub); dg <- diag(G)
+      dmat <- as.matrix(sqrt(pmax(outer(dg, dg, "+") - 2.0 * G, 0.0)))
     }
     row_d <- rowSums(dmat, na.rm = TRUE)
   } else {
     ref_idx <- unique(round(seq(1L, m, length.out = 400L)))
     if (is.null(S_inv)) {
-      mads <- apply(X_sub, 2, stats::mad, na.rm = TRUE)
-      sds <- apply(X_sub, 2, stats::sd, na.rm = TRUE)
-      sc <- ifelse(is.finite(mads) & mads > 1e-8, mads, ifelse(is.finite(sds) & sds > 1e-8, sds, 1.0))
-      Z <- sweep(X_sub, 2, sc, "/")
-      Z_ref <- Z[ref_idx, , drop = FALSE]
+      Z <- scale_mad(X_sub); Z_ref <- Z[ref_idx, , drop = FALSE]
       d2mat <- outer(rowSums(Z * Z), rowSums(Z_ref * Z_ref), "+") - 2.0 * tcrossprod(Z, Z_ref)
     } else {
-      XS <- X_sub %*% S_inv
-      X_ref <- X_sub[ref_idx, , drop = FALSE]
-      d_all <- rowSums(XS * X_sub)
-      d2mat <- outer(d_all, d_all[ref_idx], "+") - 2.0 * tcrossprod(XS, X_ref)
+      XS <- X_sub %*% S_inv; d_all <- rowSums(XS * X_sub)
+      d2mat <- outer(d_all, d_all[ref_idx], "+") - 2.0 * tcrossprod(XS, X_sub[ref_idx, , drop = FALSE])
     }
-    d2mat[d2mat < 0.0] <- 0.0
-    row_d <- rowSums(sqrt(d2mat), na.rm = TRUE)
+    row_d <- rowSums(sqrt(pmax(d2mat, 0.0)), na.rm = TRUE)
   }
-  k_core <- max(2L, ceiling(0.60 * m))
-  core_idx <- order(row_d)[seq_len(min(m, k_core))]
+  core_idx <- order(row_d)[seq_len(min(m, max(2L, ceiling(0.60 * m))))]
   as.numeric(colMeans(X_sub[core_idx, , drop = FALSE]))
 }
 
@@ -295,21 +284,100 @@ select_morphometric_subspace <- function(X, group_vec = NULL, min_p = 2L, max_p 
   if (!is.null(best_res)) best_res else cand_fits[[1L]]
 }
 
-.estimate_pooled_within_cov <- function(X_use, taxa_vec, det_tier, valid_pool) {
+split_bimodal_anchor_pools <- function(
+  df_sub = NULL, X_sub = NULL, is_dis_sub = NULL, allow_dis_fallback = FALSE,
+  min_delta_bic = 10.0, min_submode_n = 5L, min_submode_frac = 0.15
+) {
+  n_k <- if (!is.null(X_sub)) nrow(as.matrix(X_sub)) else if (!is.null(df_sub)) nrow(df_sub) else 0L
+  uni_out <- list(is_multimodal = FALSE, n_modes = 1L, mode_id = rep(1L, max(0L, n_k)),
+                  modes = if (n_k > 0L) list(seq_len(n_k)) else list(), delta_bic = 0.0, method = "unimodal")
+  if (n_k < 6L) return(uni_out)
+  cand_vecs <- list()
+  add_col <- function(key, v) {
+    vn <- suppressWarnings(as.numeric(v))
+    if (length(vn) == n_k && sum(is.finite(vn)) >= 5L && isTRUE(stats::sd(vn, na.rm = TRUE) > 1e-8)) cand_vecs[[key]] <<- vn
+  }
+  for (j in 1:4) {
+    ek <- paste0("ECT_PC", j); ek_s <- paste0(ek, "_std"); pk <- paste0("PC", j)
+    if (!is.null(df_sub) && is.data.frame(df_sub)) {
+      if (ek %in% names(df_sub)) add_col(ek, df_sub[[ek]]) else if (ek_s %in% names(df_sub)) add_col(ek, df_sub[[ek_s]])
+      if (pk %in% names(df_sub)) add_col(pk, df_sub[[pk]])
+    }
+    if (!is.null(X_sub) && !is.null(colnames(X_sub))) {
+      if (!(ek %in% names(cand_vecs))) {
+        if (ek %in% colnames(X_sub)) add_col(ek, X_sub[, ek]) else if (ek_s %in% colnames(X_sub)) add_col(ek, X_sub[, ek_s])
+      }
+      if (!(pk %in% names(cand_vecs)) && (pk %in% colnames(X_sub))) add_col(pk, X_sub[, pk])
+    }
+  }
+  if (length(cand_vecs) == 0L && !is.null(X_sub)) {
+    Xm <- as.matrix(X_sub)
+    for (j in seq_len(min(6L, ncol(Xm)))) add_col(paste0("X", j), Xm[, j])
+  }
+  min_req <- max(as.integer(min_submode_n), as.integer(ceiling(as.numeric(min_submode_frac) * n_k)))
+  if (length(cand_vecs) >= 1L && n_k >= (2L * min_req) && requireNamespace("mclust", quietly = TRUE)) {
+    M_mm <- do.call(cbind, cand_vecs)
+    for (j in seq_len(ncol(M_mm))) {
+      bad <- !is.finite(M_mm[, j])
+      if (any(bad)) M_mm[bad, j] <- stats::median(M_mm[!bad, j], na.rm = TRUE)
+      sc <- max(stats::mad(M_mm[, j]), stats::sd(M_mm[, j]), 1e-6)
+      M_mm[, j] <- (M_mm[, j] - stats::median(M_mm[, j])) / sc
+    }
+    p_cap <- max(1L, min(ncol(M_mm), 8L, as.integer(floor(n_k / 4L))))
+    M_mm <- M_mm[, seq_len(p_cap), drop = FALSE]
+    m_nms <- if (ncol(M_mm) == 1L) c("E", "V") else c("EII", "VII", "EEI", "VVI")
+    f1 <- tryCatch(mclust::Mclust(M_mm, G = 1L, modelNames = m_nms, verbose = FALSE), error = function(e) NULL)
+    max_g <- min(3L, as.integer(floor(n_k / min_req)))
+    if (!is.null(f1) && is.finite(f1$bic[1L]) && max_g >= 2L) {
+      best_fg <- NULL; best_bic <- -Inf; best_dbic <- 0.0
+      for (g_try in 2L:max_g) {
+        fg <- tryCatch(mclust::Mclust(M_mm, G = g_try, modelNames = m_nms, verbose = FALSE), error = function(e) NULL)
+        if (is.null(fg) || !is.finite(fg$bic[1L])) next
+        dbic <- as.numeric(fg$bic[1L] - f1$bic[1L])
+        cls_g <- as.integer(fg$classification)
+        tab_g <- tabulate(cls_g, nbins = g_try)
+        if (is.finite(dbic) && (dbic >= as.numeric(min_delta_bic)) && all(tab_g >= min_req) && (fg$bic[1L] > best_bic)) {
+          best_fg <- fg; best_bic <- as.numeric(fg$bic[1L]); best_dbic <- dbic
+        }
+      }
+      if (!is.null(best_fg)) {
+        cid <- as.integer(best_fg$classification)
+        return(list(is_multimodal = TRUE, n_modes = as.integer(best_fg$G[1L]), mode_id = cid,
+                    modes = unname(split(seq_len(n_k), cid)), delta_bic = best_dbic, method = "mclust_ect_pc"))
+      }
+    }
+  }
+  if (isTRUE(allow_dis_fallback) && !is.null(is_dis_sub) && length(is_dis_sub) == n_k) {
+    d_m <- !is.na(is_dis_sub) & as.logical(is_dis_sub)
+    if (sum(d_m) >= 3L && sum(!d_m) >= 3L) {
+      cid <- ifelse(d_m, 2L, 1L)
+      return(list(is_multimodal = TRUE, n_modes = 2L, mode_id = cid,
+                  modes = list(which(!d_m), which(d_m)), delta_bic = NA_real_, method = "heteroblastic_fallback"))
+    }
+  }
+  uni_out
+}
+
+.estimate_pooled_within_cov <- function(X_use, taxa_vec, det_tier, valid_pool, df = NULL) {
   p <- ncol(X_use)
   u_pool_tx <- setdiff(unique(taxa_vec[valid_pool]), "Unassigned_Packera")
   build_resid <- function(tx) {
     idx_gold <- which(valid_pool & (taxa_vec == tx) & (det_tier == "Tier_1_Gold"))
-    idx_gs <- which(valid_pool & (taxa_vec == tx) & (det_tier %in% c("Tier_1_Gold", "Tier_2_Silver")))
+    idx_gs <- which(valid_pool & (taxa_vec == tx) & (det_tier %in% c("Tier_1_Gold", "Tier_1b_Author_Hypothesis", "Tier_2_Silver")))
     idx_tx <- if (length(idx_gs) >= 3L) idx_gs else which(valid_pool & (taxa_vec == tx))
     if (length(idx_tx) < 3L) return(NULL)
     X_t <- X_use[idx_tx, , drop = FALSE]
-    med_t <- if (length(idx_gold) >= 3L) {
-      .compute_robust_taxon_medoid(X_use[idx_gold, , drop = FALSE])
+    mm_t <- split_bimodal_anchor_pools(df_sub = if (!is.null(df)) df[idx_tx, , drop = FALSE] else NULL, X_sub = X_t)
+    if (isTRUE(mm_t$is_multimodal) && length(mm_t$modes) >= 2L) {
+      diff_t <- matrix(0.0, nrow = nrow(X_t), ncol = p)
+      for (pm in mm_t$modes) {
+        med_m <- .compute_robust_taxon_medoid(X_t[pm, , drop = FALSE])
+        diff_t[pm, ] <- sweep(X_t[pm, , drop = FALSE], 2, med_m, "-")
+      }
     } else {
-      .compute_robust_taxon_medoid(X_t)
+      med_t <- if (length(idx_gold) >= 3L) .compute_robust_taxon_medoid(X_use[idx_gold, , drop = FALSE]) else .compute_robust_taxon_medoid(X_t)
+      diff_t <- sweep(X_t, 2, med_t, "-")
     }
-    diff_t <- sweep(X_t, 2, med_t, "-")
     nz_mask <- rowSums(diff_t^2) > 1e-12
     if (sum(nz_mask) >= 2L) diff_t <- diff_t[nz_mask, , drop = FALSE]
     if (length(idx_gs) < 3L && nrow(diff_t) >= 5L) {

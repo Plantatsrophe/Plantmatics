@@ -166,6 +166,7 @@ propagate_conditional_deme_priors <- function(df, ga_df = NULL, morph_X = NULL, 
     df$geno_deme_weight_scale[i] <- w_scale_i; df$geno_linkage_tier[i] <- "G2_Conditional_Deme_Hull"
     if ("linkage_tier" %in% names(df)) df$linkage_tier[i] <- "G2_Conditional_Deme_Hull"
     df$genomic_propagation_tier[i] <- "G2_Conditional_Deme_Hull"; df$geno_predicted_taxon[i] <- cand_sp
+    df$deme_hull_prior_note[i] <- sprintf("Descriptive <=2km deme hull match to %s (dist=%.2f km, mahal_d2=%.2f; non-voting in consensus)", cand_sp, min_d, d2_cand)
     if (!is.null(anc_df$gcl) && nzchar(anc_df$gcl[near_a])) {
       if (!("genetic_cluster" %in% names(df))) df$genetic_cluster <- rep(NA_character_, n)
       df$genetic_cluster[i] <- anc_df$gcl[near_a]
@@ -275,7 +276,7 @@ propagate_cluster_gdi_governance <- function(df, gdi_df = NULL, morph_X = NULL, 
   gmm_v <- .pick_num_prop(df, "gmm_cluster"); eco_v <- trimws(.pick_chr_prop(df, "ecotype_regime", ""))
   sp <- trimws(.pick_chr_prop(df, "species_standardized", "")); rec_ploidy <- .extract_known_ploidy_vec(df)
   lat <- .pick_num_prop(df, "decimalLatitude"); lon <- .pick_num_prop(df, "decimalLongitude")
-  eco_l3 <- trimws(.pick_chr_prop(df, c("ecoregion_l3_code", "epa_ecoregion_l3", "NA_L3CODE"), ""))
+  eco_l3 <- trimws(.pick_chr_prop(df, c("ecoregion_l3_code", "epa_ecoregion_l3", "NA_L3CODE", "regional_group"), ""))
   mcl_col <- ifelse(is.finite(gmm_v) & nzchar(sp) & sp != "Unknown", paste(sp, as.integer(gmm_v), eco_v, sep = "||"), "")
   g12_tiers <- c("G1_Direct_Voucher", "G1_Exsiccatae_Isoduplicate", "G2_Population_Voucher_Proxy")
   gdi_cls_v <- .pick_chr_prop(df, "gdi_classification", "")
@@ -320,14 +321,14 @@ propagate_cluster_gdi_governance <- function(df, gdi_df = NULL, morph_X = NULL, 
     for (m_rows in mcl_groups) {
       inf_r <- m_rows[!is.na(rec_ploidy[m_rows]) | src_ok[m_rows]]; if (length(inf_r) == 0L) next
       has_c <- is.finite(lat[m_rows]) & is.finite(lon[m_rows]) & !is_cent_raw[m_rows]; ok_c <- m_rows[has_c]; no_c <- m_rows[!has_c]
-      if (length(no_c) > 0L) { r0 <- eval_sub_gdi(inf_r); mcl_conflict_v[no_c] <- r0$conf | (!is.na(r0$pl) & !is.na(rec_ploidy[no_c]) & rec_ploidy[no_c] != r0$pl); if (!r0$conf) mcl_gdi_v[no_c] <- r0$gdi }
+      if (length(no_c) > 0L) { r0 <- eval_sub_gdi(inf_r); mcl_conflict_v[no_c] <- r0$conf | (!is.na(r0$pl) & !is.na(rec_ploidy[no_c]) & rec_ploidy[no_c] != r0$pl) }
       if (length(ok_c) > 0L) {
-        inf_ll <- inf_r[is.finite(lat[inf_r]) & is.finite(lon[inf_r]) & !is_cent_raw[inf_r]]; inf_noll <- setdiff(inf_r, inf_ll)
-        if (length(inf_ll) == 0L) { r1 <- eval_sub_gdi(inf_noll); mcl_conflict_v[ok_c] <- r1$conf | (!is.na(r1$pl) & !is.na(rec_ploidy[ok_c]) & rec_ploidy[ok_c] != r1$pl); if (!r1$conf) mcl_gdi_v[ok_c] <- r1$gdi }
-        else {
-          near_m <- packera_haversine_km(lat[ok_c], lon[ok_c], lat[inf_ll], lon[inf_ll], pairwise = TRUE, earth_radius_km = 6371.0088) <= 250.0
+        inf_ll <- inf_r[is.finite(lat[inf_r]) & is.finite(lon[inf_r]) & !is_cent_raw[inf_r]]
+        if (length(inf_ll) > 0L) {
+          near_m <- packera_haversine_km(lat[ok_c], lon[ok_c], lat[inf_ll], lon[inf_ll], pairwise = TRUE, earth_radius_km = 6371.0088) <= 150.0
           for (ri in seq_along(ok_c)) {
-            qi <- ok_c[ri]; rk <- eval_sub_gdi(c(inf_noll, inf_ll[near_m[ri, ]]))
+            qi <- ok_c[ri]; near_i <- inf_ll[near_m[ri, ]]; if (nzchar(eco_l3[qi]) && any(nzchar(eco_l3[near_i]))) near_i <- near_i[eco_l3[near_i] == eco_l3[qi]]
+            rk <- eval_sub_gdi(near_i)
             mcl_conflict_v[qi] <- rk$conf || (!is.na(rk$pl) && !is.na(rec_ploidy[qi]) && rec_ploidy[qi] != rk$pl); if (!rk$conf) mcl_gdi_v[qi] <- rk$gdi
           }
         }
@@ -352,7 +353,7 @@ propagate_cluster_gdi_governance <- function(df, gdi_df = NULL, morph_X = NULL, 
           if (is.finite(d2_res$d2) && d2_res$df >= 2L && d2_res$d2 <= stats::qchisq(0.95, df = d2_res$df)) sp[i] else ""
         } else ""
       if (nzchar(cand) && !is.null(tx_med[[cand]]) && !isTRUE(tx_het[[cand]])) {
-        sp_ok <- if (tier[i] %in% g12_tiers) TRUE else .passes_gdi_spatial_gate_prop(i, cand, src_ok, pred, lat, lon, is_cent_raw, eco_l3, max_km = 150.0)
+        sp_ok <- if (tier[i] %in% g12_tiers) TRUE else .passes_gdi_spatial_gate_prop(i, cand, src_ok, pred, lat, lon, is_cent_raw, eco_l3, max_km = 75.0)
         t_pls <- tx_anchor_pls[[cand]]; if (!sp_ok || (!is.na(rec_ploidy[i]) && length(t_pls) == 1L && rec_ploidy[i] != t_pls[1L])) NA_real_ else tx_med[[cand]]
       } else NA_real_
     }

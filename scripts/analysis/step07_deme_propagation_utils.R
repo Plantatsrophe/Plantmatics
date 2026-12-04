@@ -24,15 +24,12 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     (trimws(.pick_chr_prop(df, "concept_synonymy_status", "")) == "Heterotypic_Synonym") | .pick_bool_prop(df, "is_open_or_hybrid_concept", FALSE)
 }
 if (!exists(".is_step07_centroid_coord", mode = "function")) {
-  .is_step07_centroid_coord <- function(df) {
-    n <- nrow(df); if (n == 0L) return(logical(0)); if (!("is_centroid_or_inst_coord" %in% names(df))) return(rep(FALSE, n))
-    .safe_bool_prop(df$is_centroid_or_inst_coord) & !(.is_type_prop(df) & !.is_step07_quarantined_concept_prop(df))
-  }
+  .is_step07_centroid_coord <- function(df) if (nrow(df) == 0L || !("is_centroid_or_inst_coord" %in% names(df))) rep(FALSE, nrow(df)) else .safe_bool_prop(df$is_centroid_or_inst_coord) & !(.is_type_prop(df) & !.is_step07_quarantined_concept_prop(df))
 }
 
 .init_propagation_cols <- function(df, reset = FALSE) {
   n <- nrow(df)
-  for (c in c("genomic_propagation_tier", "tier0_calibrated_taxon")) df[[c]] <- if (reset || !(c %in% names(df))) rep(NA_character_, n) else as.character(df[[c]])
+  for (c in c("genomic_propagation_tier", "tier0_calibrated_taxon", "deme_hull_prior_note")) df[[c]] <- if (reset || !(c %in% names(df))) rep(NA_character_, n) else as.character(df[[c]])
   for (c in c("deme_mahal_d2", "geno_deme_weight_scale", "tier0_calibrated_prob", "cluster_propagated_gdi")) df[[c]] <- if (reset || !(c %in% names(df))) rep(NA_real_, n) else suppressWarnings(as.numeric(df[[c]]))
   df[["tier0_abstention_flag"]] <- if (reset || !("tier0_abstention_flag" %in% names(df))) rep(NA_integer_, n) else suppressWarnings(as.integer(df[["tier0_abstention_flag"]]))
   df
@@ -251,8 +248,9 @@ if (!exists(".is_step07_centroid_coord", mode = "function")) {
   list(conflict = FALSE, gdi = NA_real_, pl = c_pl)
 }
 
-.passes_gdi_spatial_gate_prop <- function(i, cand, src_ok, pred, lat, lon, is_cent, eco_l3, max_km = 150.0) {
-  if (!is.finite(lat[i]) || !is.finite(lon[i]) || isTRUE(is_cent[i])) return(TRUE)
-  anc <- which(src_ok & pred == cand & is.finite(lat) & is.finite(lon) & !is_cent); if (length(anc) == 0L) return(TRUE)
-  (nzchar(eco_l3[i]) && any(nzchar(eco_l3[anc]) & eco_l3[anc] == eco_l3[i])) || (min(.haversine_km_vec(lat[i], lon[i], lat[anc], lon[anc]), na.rm = TRUE) <= max_km)
+.passes_gdi_spatial_gate_prop <- function(i, cand, src_ok, pred, lat, lon, is_cent, eco_l3, max_km = 75.0) {
+  if (!is.finite(lat[i]) || !is.finite(lon[i]) || isTRUE(is_cent[i])) return(FALSE)
+  anc <- which(src_ok & pred == cand & is.finite(lat) & is.finite(lon) & !is_cent); if (length(anc) == 0L) return(FALSE)
+  dk <- .haversine_km_vec(lat[i], lon[i], lat[anc], lon[anc]); near <- anc[is.finite(dk) & dk <= max_km]
+  (length(near) > 0L) && nzchar(eco_l3[i]) && any(nzchar(eco_l3[near]) & eco_l3[near] == eco_l3[i])
 }

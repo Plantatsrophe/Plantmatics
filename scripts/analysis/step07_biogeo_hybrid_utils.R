@@ -2,11 +2,9 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 .haversine_km_step07 <- function(lat1, lon1, lat2_vec, lon2_vec) {
   if (exists("packera_haversine_km", mode = "function")) return(packera_haversine_km(lat1, lon1, lat2_vec, lon2_vec, earth_radius_km = 6371.0088))
-  dlat <- (lat2_vec - lat1) * (pi / 180.0); dlon <- (lon2_vec - lon1) * (pi / 180.0)
-  a_hv <- sin(dlat * 0.5)^2 + cos(lat1 * (pi / 180.0)) * cos(lat2_vec * (pi / 180.0)) * sin(dlon * 0.5)^2
+  a_hv <- sin(((lat2_vec - lat1) * (pi / 180.0)) * 0.5)^2 + cos(lat1 * (pi / 180.0)) * cos(lat2_vec * (pi / 180.0)) * sin(((lon2_vec - lon1) * (pi / 180.0)) * 0.5)^2
   6371.0088 * 2.0 * atan2(sqrt(pmax(0.0, a_hv)), sqrt(pmax(0.0, 1.0 - a_hv)))
 }
-
 .circ_arc_days_step07 <- function(theta1, theta2) abs(atan2(sin(theta1 - theta2), cos(theta1 - theta2))) * (365.25 / (2.0 * pi))
 
 .resolve_db_syntopy_taxa <- function(db_rows) {
@@ -14,25 +12,17 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   sc_nm <- if ("species_standardized" %in% names(db_rows)) as.character(db_rows$species_standardized) else rep("", nrow(db_rows))
   sn_nm <- if ("scientificName" %in% names(db_rows)) as.character(db_rows$scientificName) else rep("", nrow(db_rows))
   sr_nm <- if ("species_raw" %in% names(db_rows)) as.character(db_rows$species_raw) else rep("", nrow(db_rows))
-  raw_nm <- ifelse(!is.na(sc_nm) & nzchar(trimws(sc_nm)), sc_nm, ifelse(!is.na(sn_nm) & nzchar(trimws(sn_nm)), sn_nm, sr_nm))
-  standardize_packera_taxon(raw_nm)
+  standardize_packera_taxon(ifelse(!is.na(sc_nm) & nzchar(trimws(sc_nm)), sc_nm, ifelse(!is.na(sn_nm) & nzchar(trimws(sn_nm)), sn_nm, sr_nm)))
 }
-
 if (!exists(".parse_step07_semicolon_cols", mode = "function")) {
   .parse_step07_semicolon_cols <- function(df, col_name) {
     if (!(col_name %in% names(df))) return(character(0))
-    rv <- as.character(stats::na.omit(df[[col_name]])); rv <- trimws(rv[nzchar(trimws(rv))])
-    if (length(rv) == 0L) return(character(0))
-    toks <- unique(trimws(unlist(strsplit(rv, ";", fixed = TRUE))))
-    intersect(toks[nzchar(toks) & !(tolower(toks) %in% c("na", "none", "null"))], names(df))
+    rv <- trimws(as.character(stats::na.omit(df[[col_name]]))); rv <- rv[nzchar(rv)]; if (length(rv) == 0L) return(character(0))
+    toks <- unique(trimws(unlist(strsplit(rv, ";", fixed = TRUE)))); intersect(toks[nzchar(toks) & !(tolower(toks) %in% c("na", "none", "null"))], names(df))
   }
 }
-
 if (!exists(".sort_numbered_pc_cols", mode = "function")) {
-  .sort_numbered_pc_cols <- function(cols, prefix) {
-    if (length(cols) <= 1L) return(cols)
-    cols[order(suppressWarnings(as.integer(sub(paste0("^", prefix), "", cols))), cols)]
-  }
+  .sort_numbered_pc_cols <- function(cols, prefix) if (length(cols) <= 1L) cols else cols[order(suppressWarnings(as.integer(sub(paste0("^", prefix), "", cols))), cols)]
 }
 
 .resolve_step07_edaphic_predictors <- function(df) {
@@ -63,8 +53,7 @@ if (!exists(".sort_numbered_pc_cols", mode = "function")) {
   noise_m <- if ("is_confident_label_noise" %in% names(df)) (!is.na(df$is_confident_label_noise) & as.logical(df$is_confident_label_noise)) else rep(FALSE, n)
   coh_mask <- if (!is.null(clean_coh_mask) && length(clean_coh_mask) == n) (clean_coh_mask & !noise_m) else (!noise_m)
   robust_disp <- function(v) {
-    v <- v[is.finite(v)]; if (length(v) < 2L) return(NA_real_)
-    mv <- stats::mad(v, constant = 1.4826); sv <- stats::sd(v)
+    v <- v[is.finite(v)]; if (length(v) < 2L) return(NA_real_); mv <- stats::mad(v, constant = 1.4826); sv <- stats::sd(v)
     if (is.finite(mv) && mv > 1e-6) (if (is.finite(sv)) max(mv, 0.25 * sv) else mv) else if (is.finite(sv) && sv > 1e-6) sv else NA_real_
   }
   coh_center <- numeric(p_env); coh_disp <- numeric(p_env)
@@ -100,20 +89,15 @@ if (!exists(".sort_numbered_pc_cols", mode = "function")) {
   out <- integer(0)
   for (item in txt) {
     m <- regmatches(item, gregexpr("([0-9]+)[[:space:]]*x($|[^A-Za-z0-9_])", item, ignore.case = TRUE))[[1L]]
-    if (length(m) > 0L) {
-      vals <- suppressWarnings(as.integer(sub("[[:space:]]*x.*$", "", tolower(m))))
-      out <- c(out, vals[!is.na(vals) & vals >= 2L & vals <= 16L])
-    }
+    if (length(m) > 0L) { vals <- suppressWarnings(as.integer(sub("[[:space:]]*x.*$", "", tolower(m)))); out <- c(out, vals[!is.na(vals) & vals >= 2L & vals <= 16L]) }
   }
   sort(unique(out))
 }
-
 .infer_taxon_ploidy_levels <- function(tx, sp_vec, vp_vec, tx_cyto_vec) {
   if (is.null(tx) || is.na(tx) || !nzchar(trimws(tx))) return(integer(0))
   idx <- which(sp_vec == tx); if (length(idx) == 0L) return(integer(0))
   vp <- vp_vec[idx]; vp <- vp[!is.na(vp) & is.finite(vp) & vp >= 2L]
-  if (length(vp) > 0L) return(as.integer(round(stats::median(vp))))
-  .parse_cytotype_x_vals(tx_cyto_vec[idx])
+  if (length(vp) > 0L) as.integer(round(stats::median(vp))) else .parse_cytotype_x_vals(tx_cyto_vec[idx])
 }
 
 .hybrid_cytotype_annotation <- function(vp_i, tax_cyto_i, p_a, p_b, sp_vec, vp_vec, tx_cyto_vec) {
@@ -372,13 +356,19 @@ if (!exists(".sort_numbered_pc_cols", mode = "function")) {
   self_morph_S_inv_by_tx <- if (!is.null(morph_X) && !is.null(morph_S_inv) && exists("compute_per_species_shrinkage_s_inv_map", mode = "function")) compute_per_species_shrinkage_s_inv_map(morph_X, ref_idx_by_taxon, active_taxa, morph_centroids, S_reg) else list()
 
   organ_taxa <- unique(c(active_taxa, cohort_species)); has_anthesis_doy_by_tx <- stats::setNames(rep(FALSE, length(organ_taxa)), organ_taxa)
+  sigma_doy_by_tx <- stats::setNames(rep(12.0, length(organ_taxa)), organ_taxa)
+  ph_all_bg <- if ("fine_soil_ph" %in% names(df)) suppressWarnings(as.numeric(df$fine_soil_ph)) else if ("soil_ph" %in% names(df)) suppressWarnings(as.numeric(df$soil_ph)) else rep(NA_real_, n)
+  ed_ph_by_tx <- list()
   sec_cols <- intersect(c("involucre_height_mm", "log1p_capitulum_count", "petiole_to_blade_ratio", "phyllary_tip_melanism_l", "corymb_peduncle_spacing_mm", "sinus_indentation_ratio", "lateral_lobe_count", "root_spread_ar", "stolon_bridge_score", "log_blade_width_mm", "basal_cordate_index", "heteroblasty_ect_distance"), names(df))
   sec_cols <- sec_cols[vapply(sec_cols, function(cc) sum(is.finite(suppressWarnings(as.numeric(df[[cc]])))) >= 4L, logical(1))]
   sec_mat <- if (length(sec_cols) > 0L) { m_t <- matrix(NA_real_, nrow = n, ncol = length(sec_cols), dimnames = list(NULL, sec_cols)); for (sj in seq_along(sec_cols)) m_t[, sj] <- suppressWarnings(as.numeric(df[[sec_cols[sj]]])); m_t } else NULL
   sec_med_tx <- list(); sec_mad <- stats::setNames(rep(NA_real_, length(sec_cols)), sec_cols)
   for (tx in organ_taxa) {
     ri <- ref_idx_by_taxon[[tx]]; if (length(ri) == 0L) next
-    has_anthesis_doy_by_tx[[tx]] <- any(valid_doy_all[ri] & anth_all[ri] & is.finite(hop_doy_all[ri]))
+    d_tx <- hop_doy_all[ri[valid_doy_all[ri] & anth_all[ri] & is.finite(hop_doy_all[ri])]]
+    has_anthesis_doy_by_tx[[tx]] <- length(d_tx) > 0L
+    if (length(d_tx) >= 3L) { th_t <- 2.0 * pi * (d_tx / 365.25); r_t <- max(1e-4, min(0.9995, sqrt(mean(sin(th_t))^2 + mean(cos(th_t))^2))); sigma_doy_by_tx[[tx]] <- max(8.0, min(28.0, (365.25 / (2.0 * pi)) * sqrt(-2.0 * log(r_t)))) }
+    ph_t <- ph_all_bg[ri[is.finite(ph_all_bg[ri])]]; if (length(ph_t) >= 2L) ed_ph_by_tx[[tx]] <- c(stats::median(ph_t), max(0.45, stats::mad(ph_t, constant = 1.4826)))
     if (!is.null(sec_mat)) { mv <- stats::setNames(rep(NA_real_, ncol(sec_mat)), colnames(sec_mat)); for (sj in seq_len(ncol(sec_mat))) { vv <- sec_mat[ri, sj]; vv <- vv[is.finite(vv)]; if (length(vv) >= 2L) mv[sj] <- stats::median(vv) }; sec_med_tx[[tx]] <- mv }
   }
   if (!is.null(sec_mat)) for (sj in seq_len(ncol(sec_mat))) {
@@ -417,7 +407,8 @@ if (!exists(".sort_numbered_pc_cols", mode = "function")) {
        geo_is_intra = isTRUE(is_intra), geo_plaus_mat = geo_plaus_mat, geo_weight_mat = geo_weight_mat, geo_dist_km_mat = geo_dist_km_mat,
        morph_X = morph_X, morph_centroids = morph_centroids, morph_S_inv = morph_S_inv, self_morph_S_inv = self_morph_S_inv, self_morph_S_inv_by_tx = self_morph_S_inv_by_tx, sel_mc = sel_mc,
        morph_coord_cols = morph_coord_cols, sec_organ_cols = sec_cols, sec_organ_mat = sec_mat, sec_organ_med_by_tx = sec_med_tx,
-       sec_organ_mad_pool = sec_mad, has_anthesis_doy_by_tx = has_anthesis_doy_by_tx, syntopy_pool_by_tx = syntopy_pool_by_tx)
+       sec_organ_mad_pool = sec_mad, has_anthesis_doy_by_tx = has_anthesis_doy_by_tx, sigma_doy_by_tx = sigma_doy_by_tx,
+       ed_ph_by_tx = ed_ph_by_tx, ph_all_bg = ph_all_bg, syntopy_pool_by_tx = syntopy_pool_by_tx)
 }
 
 .eval_five_gate_hybrid_pair_impl <- function(row_i, p1_tx, p2_tx, morph_sp_i, cda_prob_i, cda_sec_tx_i, cda_sec_p_i, cda_marg_i,
@@ -435,7 +426,7 @@ if (!exists(".sort_numbered_pc_cols", mode = "function")) {
     ll1 <- k1[is.finite(p1$lats[k1]) & is.finite(p1$lons[k1])]; ll2 <- k2[is.finite(p2$lats[k2]) & is.finite(p2$lons[k2])]
     if (length(ll1) > 0L) d1_km <- min(.haversine_km_step07(lat_i, lon_i, p1$lats[ll1], p1$lons[ll1]))
     if (length(ll2) > 0L) d2_km <- min(.haversine_km_step07(lat_i, lon_i, p2$lats[ll2], p2$lons[ll2]))
-    syn_ok <- is.finite(d1_km) && is.finite(d2_km) && ((d1_km <= 15.0 && d2_km <= 15.0) || (same_sc1 && same_sc2 && d1_km <= 25.0 && d2_km <= 25.0))
+    syn_ok <- is.finite(d1_km) && is.finite(d2_km) && (d1_km <= 25.0 && d2_km <= 25.0)
   } else { syn_ok <- same_sc1 && same_sc2; if (syn_ok) { d1_km <- 0.0; d2_km <- 0.0 } }
   if (!syn_ok) return(fail_res)
 
@@ -444,14 +435,32 @@ if (!exists(".sort_numbered_pc_cols", mode = "function")) {
       isTRUE(bg_ctx$has_anthesis_doy_by_tx[[p1_tx]]) && isTRUE(bg_ctx$has_anthesis_doy_by_tx[[p2_tx]]) &&
       (p1_tx %in% names(mu_theta_hop)) && (p2_tx %in% names(mu_theta_hop))) {
     th1 <- mu_theta_hop[[p1_tx]]; th2 <- mu_theta_hop[[p2_tx]]; ddoy_12 <- .circ_arc_days_step07(th1, th2)
-    if (!is.finite(ddoy_12) || ddoy_12 > 21.0) return(fail_res)
+    s1 <- if (p1_tx %in% names(bg_ctx$sigma_doy_by_tx)) bg_ctx$sigma_doy_by_tx[[p1_tx]] else 12.0
+    s2 <- if (p2_tx %in% names(bg_ctx$sigma_doy_by_tx)) bg_ctx$sigma_doy_by_tx[[p2_tx]] else 12.0
+    ovl_12 <- exp(-(ddoy_12^2) / max(1.0, 4.0 * (s1^2 + s2^2)))
+    if (!is.finite(ddoy_12) || (ovl_12 < 0.10 && ddoy_12 > 2.0 * sqrt(s1^2 + s2^2))) return(fail_res)
     if (valid_doy_all[row_i] && anth_all[row_i] && is.finite(hop_doy_all[row_i])) {
       thi <- 2.0 * pi * (hop_doy_all[row_i] / 365.25); thm <- atan2(0.5 * (sin(th1) + sin(th2)), 0.5 * (cos(th1) + cos(th2)))
-      if (min(.circ_arc_days_step07(thi, th1), .circ_arc_days_step07(thi, th2), .circ_arc_days_step07(thi, thm)) > 21.0) return(fail_res)
+      if (min(.circ_arc_days_step07(thi, th1), .circ_arc_days_step07(thi, th2), .circ_arc_days_step07(thi, thm)) > max(24.0, 2.2 * max(s1, s2))) return(fail_res)
     }
   }
-  if ((is.finite(d_edaph_i) && d_edaph_i < 0.25) || (is.finite(edaph_z_i) && edaph_z_i > 2.5)) return(fail_res)
+  ph_i <- if (!is.null(bg_ctx$ph_all_bg)) bg_ctx$ph_all_bg[row_i] else NA_real_
+  e1 <- bg_ctx$ed_ph_by_tx[[p1_tx]]; e2 <- bg_ctx$ed_ph_by_tx[[p2_tx]]
+  ed_pair_ok <- (!is.na(edaph_sp_i) && (edaph_sp_i %in% c(p1_tx, p2_tx))) || (!is.finite(edaph_z_i) || edaph_z_i <= 3.0) ||
+    (is.finite(ph_i) && !is.null(e1) && !is.null(e2) && (ph_i >= min(e1[1L] - 2.5 * e1[2L], e2[1L] - 2.5 * e2[2L]) && ph_i <= max(e1[1L] + 2.5 * e1[2L], e2[1L] + 2.5 * e2[2L])))
+  if (!ed_pair_ok) return(fail_res)
 
+  n_sd <- 0L; adm_o <- FALSE
+  if (!is.null(bg_ctx$sec_organ_mat) && length(bg_ctx$sec_organ_cols) > 0L) {
+    m1 <- bg_ctx$sec_organ_med_by_tx[[p1_tx]]; m2 <- bg_ctx$sec_organ_med_by_tx[[p2_tx]]
+    for (sj in seq_along(bg_ctx$sec_organ_cols)) {
+      vij <- bg_ctx$sec_organ_mat[row_i, sj]; mj <- bg_ctx$sec_organ_mad_pool[sj]
+      if (is.finite(vij) && !is.null(m1) && !is.null(m2) && is.finite(m1[sj]) && is.finite(m2[sj]) && is.finite(mj) && abs(m2[sj] - m1[sj]) >= 1.2 * mj) {
+        n_sd <- n_sd + 1L; to <- (vij - m1[sj]) / (m2[sj] - m1[sj])
+        if (to >= 0.15 && to <= 0.85) adm_o <- TRUE
+      }
+    }
+  }
   has_mc <- !is.null(bg_ctx$morph_X) && !is.null(bg_ctx$morph_centroids) && !is.null(bg_ctx$morph_S_inv) &&
             (p1_tx %in% rownames(bg_ctx$morph_centroids)) && (p2_tx %in% rownames(bg_ctx$morph_centroids)) && all(is.finite(bg_ctx$morph_X[row_i, ]))
   if (has_mc) {
@@ -459,28 +468,20 @@ if (!exists(".sort_numbered_pc_cols", mode = "function")) {
     d2_12 <- max(0.0, as.numeric(t(d12) %*% bg_ctx$morph_S_inv %*% d12)); if (!is.finite(d2_12) || d2_12 < 2.25) return(fail_res)
     xi <- bg_ctx$morph_X[row_i, ]; t_ab <- as.numeric(t(xi - mu1) %*% bg_ctx$morph_S_inv %*% d12) / d2_12
     rp <- (xi - mu1) - t_ab * d12; d2_perp <- max(0.0, as.numeric(t(rp) %*% bg_ctx$morph_S_inv %*% rp))
-    if (!is.finite(t_ab) || t_ab < 0.22 || t_ab > 0.78 || !is.finite(d2_perp) || d2_perp > stats::qchisq(0.90, df = max(1L, ncol(bg_ctx$morph_X) - 1L))) return(fail_res)
+    if (!is.finite(t_ab) || t_ab < 0.18 || t_ab > 0.82 || !is.finite(d2_perp) || d2_perp > 1.5 * stats::qchisq(0.975, df = max(1L, ncol(bg_ctx$morph_X) - 1L))) return(fail_res)
+  } else if (n_sd >= 1L && adm_o && (!is.finite(cda_prob_i) || cda_prob_i < 0.80)) {
+    t_ab <- 0.50; d2_perp <- 0.0
   } else {
-    if (is.null(morph_sp_i) || !(morph_sp_i %in% c(p1_tx, p2_tx)) || !is.finite(cda_prob_i) || cda_prob_i < 0.32 || cda_prob_i > 0.65 || !is.finite(cda_marg_i) || cda_marg_i > 0.22) return(fail_res)
-    if (is.finite(cda_sec_p_i) && (cda_sec_p_i < 0.25 || (cda_prob_i + cda_sec_p_i) < 0.75)) return(fail_res)
+    if (is.null(morph_sp_i) || !(morph_sp_i %in% c(p1_tx, p2_tx)) || !is.finite(cda_prob_i) || cda_prob_i < 0.25 || cda_prob_i >= 0.80) return(fail_res)
+    if (is.finite(cda_sec_p_i) && (cda_sec_p_i < 0.18 || (cda_prob_i + cda_sec_p_i) < 0.70)) return(fail_res)
     t_ab <- if (morph_sp_i == p2_tx) cda_prob_i else (1.0 - cda_prob_i); d2_perp <- 0.0
   }
-  if (is.finite(cda_prob_i) && cda_prob_i >= 0.68) return(fail_res)
-  if (!((is.finite(cda_marg_i) && cda_marg_i <= 0.25) || (is.finite(gmm_unc_i) && gmm_unc_i >= 0.22))) return(fail_res)
-  has_p2 <- (!is.null(morph_sp_i) && morph_sp_i == p2_tx) || (!is.null(cda_sec_tx_i) && cda_sec_tx_i == p2_tx && (!is.finite(cda_sec_p_i) || cda_sec_p_i >= 0.20)) ||
-            (!is.na(edaph_sp_i) && edaph_sp_i == p2_tx) || (is.finite(gmm_unc_i) && gmm_unc_i >= 0.28)
+  if (is.finite(cda_prob_i) && cda_prob_i >= 0.80) return(fail_res)
+  if (!has_mc && !adm_o && !((is.finite(cda_marg_i) && cda_marg_i <= 0.60) || (is.finite(gmm_unc_i) && gmm_unc_i >= 0.20))) return(fail_res)
+  has_p2 <- has_mc || adm_o || (!is.null(morph_sp_i) && morph_sp_i == p2_tx) || (!is.null(cda_sec_tx_i) && cda_sec_tx_i == p2_tx && (!is.finite(cda_sec_p_i) || cda_sec_p_i >= 0.18)) ||
+            (!is.na(edaph_sp_i) && edaph_sp_i == p2_tx) || (is.finite(gmm_unc_i) && gmm_unc_i >= 0.25)
   if (!has_p2) return(fail_res)
-  if (!is.null(bg_ctx$sec_organ_mat) && length(bg_ctx$sec_organ_cols) > 0L) {
-    m1 <- bg_ctx$sec_organ_med_by_tx[[p1_tx]]; m2 <- bg_ctx$sec_organ_med_by_tx[[p2_tx]]; n_d <- 0L; adm_o <- FALSE
-    for (sj in seq_along(bg_ctx$sec_organ_cols)) {
-      vij <- bg_ctx$sec_organ_mat[row_i, sj]; mj <- bg_ctx$sec_organ_mad_pool[sj]
-      if (is.finite(vij) && !is.null(m1) && !is.null(m2) && is.finite(m1[sj]) && is.finite(m2[sj]) && is.finite(mj) && abs(m2[sj] - m1[sj]) >= 1.2 * mj) {
-        n_d <- n_d + 1L; to <- (vij - m1[sj]) / (m2[sj] - m1[sj])
-        if ((to >= 0.15 && to <= 0.85) || (t_ab >= 0.50 && to <= 0.45) || (t_ab <= 0.50 && to >= 0.55)) adm_o <- TRUE
-      }
-    }
-    if (n_d >= 1L && !adm_o && !(is.finite(asym_i) && asym_i >= 0.18)) return(fail_res)
-  }
+  if (n_sd >= 1L && !adm_o && !(is.finite(asym_i) && asym_i >= 0.18) && !(has_mc && t_ab >= 0.25 && t_ab <= 0.75)) return(fail_res)
   list(pass = TRUE, d1_km = d1_km, d2_km = d2_km, ddoy_12 = ddoy_12, t_ab = t_ab, d2_perp = d2_perp,
-       score = (1.0 - 2.0 * abs(t_ab - 0.50)) - 0.08 * d2_perp - 0.02 * (if (is.finite(d2_km)) d2_km else 10.0))
+       score = (1.0 - 2.0 * abs(t_ab - 0.50)) - 0.06 * d2_perp - 0.02 * (if (is.finite(d2_km)) d2_km else 10.0))
 }

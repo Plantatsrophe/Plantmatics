@@ -58,7 +58,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     rf_sp <- if (!is.na(mv$rf_pred_dv[i]) && nzchar(mv$rf_pred_dv[i])) mv$rf_pred_dv[i] else edaph_sp
     rf_prob <- mv$rf_prob_dv[i]; edaph_z_i <- mv$edaph_z_vec[i]; te_z_i <- mv$te_z_dv[i]
     edaph_z <- if (is.finite(edaph_z_i)) edaph_z_i else te_z_i
-    d_edaph <- if (!is.na(mv$d_ed1_dv[i])) mv$d_ed1_dv[i] else if (!is.na(mv$d_ed2_dv[i])) mv$d_ed2_dv[i] else if (!is.na(mv$d_ed3_dv[i])) mv$d_ed3_dv[i] else if (is_intra) (if (is.finite(edaph_z)) exp(-0.5 * (edaph_z / 1.8)^2) else 0.75) else if (edaph_sp != given_sp && is.finite(edaph_z) && edaph_z > 2.0) 0.22 else 0.75
+    d_edaph <- if (!is.na(mv$d_ed1_dv[i])) mv$d_ed1_dv[i] else if (!is.na(mv$d_ed2_dv[i])) mv$d_ed2_dv[i] else if (!is.na(mv$d_ed3_dv[i])) mv$d_ed3_dv[i] else if (is_intra) (if (is.finite(edaph_z)) exp(-0.5 * (edaph_z / 1.8)^2) else 0.75) else if (is.finite(edaph_z)) exp(-0.5 * (edaph_z / 2.2)^2) else 0.75
     ph_str <- if (is.finite(mv$ph_num_all[i])) sprintf("%.2f", mv$ph_num_all[i]) else "NA"; sand_str <- if (is.finite(mv$sand_num_all[i])) sprintf("%.1f%%", mv$sand_num_all[i]) else "NA"
     gmm_unc <- if (!is.na(mv$gmm_unc_dv[i])) mv$gmm_unc_dv[i] else 0.05; g_cl <- if (!is.na(mv$gmm_cl_dv[i])) mv$gmm_cl_dv[i] else 1L
     ddoy <- if (is.finite(mv$ddoy1_dv[i])) mv$ddoy1_dv[i] else if (is.finite(mv$ddoy2_dv[i])) mv$ddoy2_dv[i] else 0.0
@@ -289,11 +289,49 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     eff_triple_conflict <- !is_intra && (triage_cat == "Severe_Triple_Stream_Conflict") && outside_self_morph_95 && (both_alt_agree || morph_edaph_alt_agree || single_morph_reassign || congener_osr_reassign) && tier_authority_gate_ok
     morph_corrupt_cand <- !is_intra && is_mo_flag && morph_is_taxon && (morph_sp != given_sp) && (!is.na(eff_cda_prob) && eff_cda_prob >= (if (is_tier1_pure_i) max(0.68, cda_cut) else 0.85)) && !edaph_contradicts_morph && tier_authority_gate_ok
     geno_uncontradicted_reassign <- !is_type_specimen_i && !is_sensu_stricto_locked_i && geno_unilat_tier_ok && geno_strong_i && (geno_sp_i != given_sp) && (geno_prob_i >= if (geno_g1_direct) 0.85 else 0.92) && !(morph_concordant_self && eco_supports_given)
-    defer_hyb_formula_to_stage2 <- !is_intra && bg_ctx$can_evaluate_hybrids && has_hyb_formula_i && !exs_conflict_reassign && !geno_uncontradicted_reassign && (!is.finite(cda_prob) || cda_prob < 0.68)
+    defer_hyb_formula_to_stage2 <- !is_intra && bg_ctx$can_evaluate_hybrids && has_hyb_formula_i && !exs_conflict_reassign && !geno_uncontradicted_reassign && (!is.finite(cda_prob) || cda_prob < 0.80)
+    has_caul_sec_i <- !is_tier1_pure_i && !is.null(bg_ctx$sec_organ_mat) && any(is.finite(bg_ctx$sec_organ_mat[i, ]))
+    has_morph_i <- isTRUE(mv$has_observed_or_sheet_morph[i]) && ((is_tier1_pure_i && !is.null(morph_sp) && !is.na(morph_sp) && nzchar(morph_sp) && is.finite(cda_prob)) || has_caul_sec_i)
+    geno_contemp_direct_i <- geno_g1_direct && geno_contemp_hybrid_i && is.finite(geno_q12_i) && (geno_q12_i >= 0.35)
+    if (!is_intra && bg_ctx$can_evaluate_hybrids && !geno_divergent_nonhybrid_i && !geno_ancient_introg_i && (has_morph_i || geno_contemp_direct_i) && !is_sensu_stricto_locked_i && (!morph_concordant_self || geno_contemp_direct_i || defer_hyb_formula_to_stage2) && (given_sp %in% bg_ctx$cohort_species)) {
+      nn_mahal_sp <- .resolve_nearest_mahal_ctx(i, given_sp, bg_ctx$cohort_species, bg_ctx); explicit_p2 <- NA_character_
+      for (hs in unique(stats::na.omit(c(raw_sp, mv$verb_conc_dv[i])))) {
+        if (!is.na(explicit_p2)) break
+        if (grepl("[A-Z][a-z]*\\.?[[:space:]]+[a-z][a-z-]+([[:space:]]*×[[:space:]]*|[[:space:]]+[xX][[:space:]]+)([A-Z][a-z]*\\.?[[:space:]]+)?[a-z][a-z-]+", hs) || grepl("(^|[[:space:]])[x×][[:space:]]+[a-z]", hs, ignore.case = TRUE)) {
+          for (pt in trimws(unlist(strsplit(hs, "([[:space:]]*×[[:space:]]*|[[:space:]]+[xX][[:space:]]+)")))) {
+            m_bi <- regmatches(pt, regexpr("^([A-Z][a-z]*\\.?[[:space:]]+)?[a-z][a-z-]+", pt)); if (length(m_bi) == 0L || !nzchar(m_bi[1L])) next
+            cp <- if (grepl("^[A-Z][a-z]*\\.?[[:space:]]+", m_bi[1L])) standardize_packera_taxon(m_bi[1L]) else standardize_packera_taxon(paste("Packera", m_bi[1L]))
+            if (!is.na(cp) && (cp %in% bg_ctx$cohort_species) && cp != given_sp) { explicit_p2 <- cp; break }
+          }
+        }
+      }
+      dcands <- unique(stats::na.omit(c(explicit_p2,
+        if (has_geno_i && (mv$geno_adm_dv[i] || geno_contemp_hybrid_i) && !is.na(mv$geno_p1_dv[i]) && mv$geno_p1_dv[i] != given_sp) mv$geno_p1_dv[i] else NA_character_,
+        if (has_geno_i && (mv$geno_adm_dv[i] || geno_contemp_hybrid_i) && !is.na(mv$geno_p2_dv[i]) && mv$geno_p2_dv[i] != given_sp) mv$geno_p2_dv[i] else NA_character_,
+        if (!is.null(org_sig)) org_sig$hq_donor_hint[i] else NA_character_, if (morph_is_taxon && morph_sp != given_sp) morph_sp else NA_character_,
+        if (sec_is_taxon && cda_sec_taxon != given_sp) cda_sec_taxon else NA_character_, if (!is.na(min_cong_tx_i) && min_cong_tx_i != given_sp) min_cong_tx_i else NA_character_,
+        if (!is.na(nt_m_i) && nt_m_i != given_sp) nt_m_i else NA_character_, if (edaph_is_taxon && edaph_sp != given_sp) edaph_sp else NA_character_, nn_mahal_sp)))
+      dcands <- dcands[dcands %in% bg_ctx$cohort_species & dcands != given_sp]; best_g <- NULL
+      if (has_morph_i) for (dc in dcands) {
+        ge <- hybrid_eval_fn(i, given_sp, dc, morph_sp, cda_prob, cda_sec_taxon, cda_sec, cda_marg, gmm_unc, edaph_sp, d_edaph, edaph_z, asym_i)
+        if (isTRUE(ge$pass) && (is.null(best_g) || ge$score > best_g$score)) { best_g <- ge; best_g$p2 <- dc }
+      }
+      if (!is.null(best_g)) {
+        hyb_cand_pass[k] <- TRUE; hyb_cand_p1[k] <- given_sp; hyb_cand_p2[k] <- best_g$p2; hyb_cand_d1_km[k] <- best_g$d1_km
+        hyb_cand_d2_km[k] <- best_g$d2_km; hyb_cand_ddoy[k] <- best_g$ddoy_12; hyb_cand_t_ab[k] <- best_g$t_ab; hyb_cand_d2_perp[k] <- best_g$d2_perp
+      } else if (geno_contemp_direct_i) {
+        p1_g <- if (!is.na(mv$geno_p1_dv[i]) && .is_valid_packera_taxon_step07(mv$geno_p1_dv[i], bg_ctx$active_taxa)) mv$geno_p1_dv[i] else given_sp
+        p2_g <- if (!is.na(mv$geno_p2_dv[i]) && .is_valid_packera_taxon_step07(mv$geno_p2_dv[i], bg_ctx$active_taxa) && mv$geno_p2_dv[i] != p1_g) mv$geno_p2_dv[i] else if (length(dcands) > 0L) dcands[1L] else NA_character_
+        if (!is.na(p1_g) && !is.na(p2_g) && p1_g != p2_g) {
+          hyb_cand_pass[k] <- TRUE; hyb_cand_p1[k] <- p1_g; hyb_cand_p2[k] <- p2_g; hyb_cand_d1_km[k] <- 0.0; hyb_cand_d2_km[k] <- 0.0
+          hyb_cand_ddoy[k] <- if (is.finite(ddoy)) abs(ddoy) else 0.0; hyb_cand_t_ab[k] <- if (is.finite(geno_h_i)) geno_h_i else 0.5; hyb_cand_d2_perp[k] <- 0.0
+        }
+      }
+    }
     is_misid <- if (is_intra) {
       (exs_conflict_reassign && .is_valid_packera_taxon_step07(mv$exs_gold_tx_dv[i], bg_ctx$active_taxa) && (mv$exs_gold_tx_dv[i] != given_sp)) ||
         (geno_uncontradicted_reassign && !exs_supports_given && !is.na(geno_sp_i) && .is_valid_packera_taxon_step07(geno_sp_i, bg_ctx$active_taxa) && (geno_sp_i != given_sp))
-    } else if (defer_hyb_formula_to_stage2) FALSE else {
+    } else if (defer_hyb_formula_to_stage2 || (hyb_cand_pass[k] && !portal_lag_reassign && !(geno_uncontradicted_reassign && !exs_supports_given))) FALSE else {
       (!morph_concordant_self && ((!is_taphonomic_plasticity && !is_crypt && ((outside_self_morph_95 && tier_authority_gate_ok && (both_alt_agree || morph_edaph_alt_agree || eff_triple_conflict || single_morph_reassign || morph_corrupt_cand)) || gold_bf_reassign)) || (type_control_reassign && !exs_supports_given) || (congener_osr_reassign && !exs_supports_given))) || portal_lag_reassign || (geno_uncontradicted_reassign && !exs_supports_given)
     }
 
@@ -398,44 +436,6 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       }
       if (intra_eco_out) {
         set_k(k, "Ecophenotypic_Plasticity", given_sp, "MEDIUM", "Annotate_Taphonomic_Ecophenotype", paste0(sprintf("Stage 4 Plasticity: Morphometric outlier retained within %s intraspecific envelope (GMM K%d, self_d2=%s, edaphic_z=%s)", given_sp, g_cl, ifelse(is.finite(self_d2_eff), sprintf("%.2f", self_d2_eff), "NA"), ifelse(is.finite(edaph_z), sprintf("%.2f", edaph_z), "NA")), cong_aud_note), "Variety / Ecotype", "Ecophenotypic_Plasticity"); next
-      }
-    }
-
-    has_morph_i <- isTRUE(mv$has_observed_or_sheet_morph[i]) && is_tier1_pure_i && (!is.null(morph_sp) && !is.na(morph_sp) && nzchar(morph_sp) && is.finite(cda_prob))
-    geno_contemp_direct_i <- geno_g1_direct && geno_contemp_hybrid_i && is.finite(geno_q12_i) && (geno_q12_i >= 0.35)
-    if (bg_ctx$can_evaluate_hybrids && !geno_divergent_nonhybrid_i && !geno_ancient_introg_i && (has_morph_i || geno_contemp_direct_i) && (!both_alt_agree || defer_hyb_formula_to_stage2) && !is_sensu_stricto_locked_i && (!morph_concordant_self || geno_contemp_direct_i || defer_hyb_formula_to_stage2) && (given_sp %in% bg_ctx$cohort_species)) {
-      nn_mahal_sp <- .resolve_nearest_mahal_ctx(i, given_sp, bg_ctx$cohort_species, bg_ctx); explicit_p2 <- NA_character_
-      for (hs in unique(stats::na.omit(c(raw_sp, mv$verb_conc_dv[i])))) {
-        if (!is.na(explicit_p2)) break
-        if (grepl("[A-Z][a-z]*\\.?[[:space:]]+[a-z][a-z-]+([[:space:]]*×[[:space:]]*|[[:space:]]+[xX][[:space:]]+)([A-Z][a-z]*\\.?[[:space:]]+)?[a-z][a-z-]+", hs) || grepl("(^|[[:space:]])[x×][[:space:]]+[a-z]", hs, ignore.case = TRUE)) {
-          for (pt in trimws(unlist(strsplit(hs, "([[:space:]]*×[[:space:]]*|[[:space:]]+[xX][[:space:]]+)")))) {
-            m_bi <- regmatches(pt, regexpr("^([A-Z][a-z]*\\.?[[:space:]]+)?[a-z][a-z-]+", pt)); if (length(m_bi) == 0L || !nzchar(m_bi[1L])) next
-            cp <- if (grepl("^[A-Z][a-z]*\\.?[[:space:]]+", m_bi[1L])) standardize_packera_taxon(m_bi[1L]) else standardize_packera_taxon(paste("Packera", m_bi[1L]))
-            if (!is.na(cp) && (cp %in% bg_ctx$cohort_species) && cp != given_sp) { explicit_p2 <- cp; break }
-          }
-        }
-      }
-      dcands <- unique(stats::na.omit(c(explicit_p2,
-        if (has_geno_i && (mv$geno_adm_dv[i] || geno_contemp_hybrid_i) && !is.na(mv$geno_p1_dv[i]) && mv$geno_p1_dv[i] != given_sp) mv$geno_p1_dv[i] else NA_character_,
-        if (has_geno_i && (mv$geno_adm_dv[i] || geno_contemp_hybrid_i) && !is.na(mv$geno_p2_dv[i]) && mv$geno_p2_dv[i] != given_sp) mv$geno_p2_dv[i] else NA_character_,
-        if (!is.null(org_sig)) org_sig$hq_donor_hint[i] else NA_character_, if (morph_is_taxon && morph_sp != given_sp) morph_sp else NA_character_,
-        if (sec_is_taxon && cda_sec_taxon != given_sp) cda_sec_taxon else NA_character_, if (!is.na(min_cong_tx_i) && min_cong_tx_i != given_sp) min_cong_tx_i else NA_character_,
-        if (!is.na(nt_m_i) && nt_m_i != given_sp) nt_m_i else NA_character_, if (edaph_is_taxon && edaph_sp != given_sp) edaph_sp else NA_character_, nn_mahal_sp)))
-      dcands <- dcands[dcands %in% bg_ctx$cohort_species & dcands != given_sp]; best_g <- NULL
-      if (has_morph_i) for (dc in dcands) {
-        ge <- hybrid_eval_fn(i, given_sp, dc, morph_sp, cda_prob, cda_sec_taxon, cda_sec, cda_marg, gmm_unc, edaph_sp, d_edaph, edaph_z, asym_i)
-        if (isTRUE(ge$pass) && (is.null(best_g) || ge$score > best_g$score)) { best_g <- ge; best_g$p2 <- dc }
-      }
-      if (!is.null(best_g)) {
-        hyb_cand_pass[k] <- TRUE; hyb_cand_p1[k] <- given_sp; hyb_cand_p2[k] <- best_g$p2; hyb_cand_d1_km[k] <- best_g$d1_km
-        hyb_cand_d2_km[k] <- best_g$d2_km; hyb_cand_ddoy[k] <- best_g$ddoy_12; hyb_cand_t_ab[k] <- best_g$t_ab; hyb_cand_d2_perp[k] <- best_g$d2_perp
-      } else if (geno_contemp_direct_i) {
-        p1_g <- if (!is.na(mv$geno_p1_dv[i]) && .is_valid_packera_taxon_step07(mv$geno_p1_dv[i], bg_ctx$active_taxa)) mv$geno_p1_dv[i] else given_sp
-        p2_g <- if (!is.na(mv$geno_p2_dv[i]) && .is_valid_packera_taxon_step07(mv$geno_p2_dv[i], bg_ctx$active_taxa) && mv$geno_p2_dv[i] != p1_g) mv$geno_p2_dv[i] else if (length(dcands) > 0L) dcands[1L] else NA_character_
-        if (!is.na(p1_g) && !is.na(p2_g) && p1_g != p2_g) {
-          hyb_cand_pass[k] <- TRUE; hyb_cand_p1[k] <- p1_g; hyb_cand_p2[k] <- p2_g; hyb_cand_d1_km[k] <- 0.0; hyb_cand_d2_km[k] <- 0.0
-          hyb_cand_ddoy[k] <- if (is.finite(ddoy)) abs(ddoy) else 0.0; hyb_cand_t_ab[k] <- if (is.finite(geno_h_i)) geno_h_i else 0.5; hyb_cand_d2_perp[k] <- 0.0
-        }
       }
     }
 

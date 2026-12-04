@@ -16,6 +16,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from scripts.vision.step02_conservative_quality_gate import (
+    ConservativeQualityFloor,
     attach_lm3_leaf_quality_attrs,
     compute_sheet_sharpness_10ppm,
     evaluate_conservative_leaf_hard_floor,
@@ -76,9 +77,33 @@ class TestStep02ConservativeQualityGate(unittest.TestCase):
         kw["sharpness_10ppm"] = 48.0
         kw["is_calibrated_mm"] = False
         flags = evaluate_conservative_leaf_hard_floor(**kw)
-        self.assertIn("UNCALIBRATED_RULER", flags)
+        self.assertNotIn("UNCALIBRATED_RULER", flags)
         self.assertIn("LOW_RESOLUTION_PX_MM", flags)
         self.assertIn("LOW_OPTICAL_SHARPNESS", flags)
+        strict_mm_flags = evaluate_conservative_leaf_hard_floor(**kw, floor=ConservativeQualityFloor(require_calibrated_mm=True))
+        self.assertIn("UNCALIBRATED_RULER", strict_mm_flags)
+
+    def test_scale_free_uncalibrated_fk1_natural_and_bipinnatisect_rescue(self) -> None:
+        # Uncalibrated intact leaf (PAR1/VAL1) passes dimensionless shape/ECT floor
+        self.assertEqual(evaluate_conservative_leaf_hard_floor(**dict(self._pristine_simple_kwargs(), is_calibrated_mm=False)), [])
+        # FK1-like intact natural simple blade (seg>=0.70, dice>=0.72, kpt_mean>=0.72, not clipped) passes
+        fk1 = dict(self._pristine_simple_kwargs(), is_archetypal=False, archetype_score=0.66, det_conf=0.80, seg_conf=0.78, bilateral_dice=0.76, kpt_conf_min=0.55, kpt_conf_mean=0.79, is_crop_clipped=False)
+        self.assertEqual(evaluate_conservative_leaf_hard_floor(**fk1), [])
+        self.assertIn("NON_ARCHETYPAL_BLADE", evaluate_conservative_leaf_hard_floor(**dict(fk1, is_crop_clipped=True)))
+        # Deeply bipinnatisect leaf (0.12 <= solidity < 0.38 with >=4 lateral lobes) passes; linear sliver fails
+        bip = dict(self._pristine_simple_kwargs(), solidity=0.18, lateral_lobe_count=6, sinus_indentation_ratio=0.62, bilateral_lobe_symmetry=True, is_archetypal=False, archetype_score=0.22, det_conf=0.52, seg_conf=0.64, bilateral_dice=0.68, gi_used_frac=0.78)
+        self.assertEqual(evaluate_conservative_leaf_hard_floor(**bip), [])
+        sliv = dict(self._pristine_simple_kwargs(), solidity=0.22, aspect_ratio=7.8, lateral_lobe_count=0, bilateral_lobe_symmetry=False)
+        self.assertIn("LINEAR_STEM_OR_TAPE_SLIVER", evaluate_conservative_leaf_hard_floor(**sliv))
+
+    def test_four_gate_trait_audit_adjudication_quarantines(self) -> None:
+        import pandas as pd
+        from scripts.vision.audit_morphological_traits import _adjudicate_trait_row
+
+        self.assertEqual(_adjudicate_trait_row(pd.Series({"trait_name": "abaxial_cie_l_sheet_delta", "eta2_taxon": np.nan, "eta2_tech_total": np.nan, "n_valid": 42}))[0], "QUARANTINE_INSUFFICIENT_COVERAGE")
+        self.assertEqual(_adjudicate_trait_row(pd.Series({"trait_name": "blade_cie_l_q85_sheet_delta", "eta2_taxon": 0.028, "eta2_tech_total": 0.035, "n_valid": 400}))[0], "QUARANTINE_TECH_NUISANCE")
+        self.assertEqual(_adjudicate_trait_row(pd.Series({"trait_name": "plant_height_cm", "eta2_taxon": 0.14, "eta2_tech_total": 0.03, "n_valid": 380, "fna_expected_sign": 1, "fna_direction_matches": False, "fna_mw_p": 0.0004, "fna_rank_biserial_r": -0.32}))[0], "QUARANTINE_INVERTED_FNA")
+        self.assertEqual(_adjudicate_trait_row(pd.Series({"trait_name": "solidity", "eta2_taxon": 0.42, "eta2_tech_total": 0.02, "n_valid": 620, "kw_p_15sp": 1e-18, "fna_bh_q": 1e-12, "fna_direction_matches": True, "fna_mw_p": 1e-12, "fna_rank_biserial_r": 0.68}))[0], "PASS_BIOLOGICAL")
 
     def test_primary_type_exempt_from_optical_but_not_broken_mask(self) -> None:
         kw = self._pristine_simple_kwargs()

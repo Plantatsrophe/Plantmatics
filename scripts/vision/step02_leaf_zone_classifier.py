@@ -18,10 +18,9 @@ from scripts.vision.step02_leaf_zone_geometry import (
     compute_leaf_archetype_score,
     compute_pid_vertical_metrics,
     parse_zone_inputs,
-    resolve_intrinsic_petiole_ratio,
     scope_organ_pts_to_pid,
 )
-from scripts.vision.step02_rosette_crown_solver import _estimate_single_plant_crown, rescue_sibling_occluded_rosette_petioles
+from scripts.vision.step02_rosette_crown_solver import _estimate_single_plant_crown
 
 
 def project_along_stem_polyline(
@@ -100,6 +99,21 @@ def _resolve_pid_poles_and_hub_radius(
     return c_pt, cap_pt, r_hub
 
 
+def _has_vascular_petiole_edge(rec: Mapping[str, Any], g_item: Mapping[str, Any], med_blade_px: float, raw_d_crown: float, r_hub: float) -> bool:
+    """Detect discrete vascular petiole organ/pose topology without lamina/petiole shape or width ratios."""
+    pet_mask = rec.get("petiole_mask")
+    if bool(rec.get("has_petiole_mask", False)) or (isinstance(pet_mask, np.ndarray) and np.count_nonzero(pet_mask) > 0):
+        return True
+    p_tip, p_base = g_item["p_tip"], g_item["p_base"]
+    seg_px = math.hypot(float(p_tip[0]) - float(p_base[0]), float(p_tip[1]) - float(p_base[1]))
+    pose_px = float(g_item.get("pose_poly_px") or rec.get("pose_petiole_polyline_px") or 0.0)
+    skel_px = float(rec.get("geodesic_petiole_skeleton_px") or 0.0)
+    min_edge = max(8.0, 0.14 * max(med_blade_px, 40.0))
+    if max(seg_px, pose_px) >= min_edge:
+        return True
+    return bool(skel_px >= min_edge and raw_d_crown <= 2.2 * max(r_hub, 50.0))
+
+
 def _trace_pid_inward_rays(
     pid_items: Sequence[Tuple[int, Mapping[str, Any]]], g_list: Sequence[Mapping[str, Any]],
     blade_lengths: Sequence[float], med_blade_px: float, plant_span: float,
@@ -107,25 +121,23 @@ def _trace_pid_inward_rays(
     has_roots: bool, has_caps: bool, pid_has_explicit_crown: bool,
     spec_bin: Optional[np.ndarray], is_bent_stem: bool, explicit_p_bend: Optional[Tuple[float, float]],
 ) -> Dict[str, Any]:
-    """Trace leaf inward petiole rays toward `c_pt`, evaluate tuft convergence, PCA stem axis, and V-bend arch."""
+    """Trace leaf inward rays toward `c_pt`, evaluate attachment crowding, upright shoot axis, and V-bend arch."""
     traced_att_pts: List[Tuple[float, float]] = []
-    ray_crown_miss_px: List[float] = []
     ray_converges_to_crown: List[bool] = []
-    intrinsic_has_pet: List[bool] = []
-    effective_pet_ratios: List[float] = []
-    effective_has_pet: List[bool] = []
+    has_pet_edges: List[bool] = []
 
-    prelim_scape_dx = float(cap_pt[0] - c_pt[0]) if cap_pt is not None else 0.0
-    prelim_scape_dy = float(cap_pt[1] - c_pt[1]) if cap_pt is not None else 0.0
-    prelim_scape_len = math.hypot(prelim_scape_dx, prelim_scape_dy)
+    prelim_dx = float(cap_pt[0] - c_pt[0]) if cap_pt is not None else 0.0
+    prelim_dy = float(cap_pt[1] - c_pt[1]) if cap_pt is not None else 0.0
+    prelim_len = math.hypot(prelim_dx, prelim_dy)
 
     for idx_i, (_, rec_i) in enumerate(pid_items):
         g_i, blade_px_i = g_list[idx_i], blade_lengths[idx_i]
         p_base_i, p_tip_i, u_in_i = g_i["p_base"], g_i["p_tip"], g_i["ray_dir"]
-
-        raw_d_crown = math.hypot(p_tip_i[0] - c_pt[0], p_tip_i[1] - c_pt[1])
-        pet_ratio_i, has_pet_i = resolve_intrinsic_petiole_ratio(rec_i, g_i, blade_px_i, raw_d_crown)
-        intrinsic_has_pet.append(has_pet_i)
+        raw_d_tip = math.hypot(p_tip_i[0] - c_pt[0], p_tip_i[1] - c_pt[1])
+        raw_d_base = math.hypot(p_base_i[0] - c_pt[0], p_base_i[1] - c_pt[1])
+        raw_d_crown = min(raw_d_tip, raw_d_base)
+        has_pet_i = _has_vascular_petiole_edge(rec_i, g_i, med_blade_px, raw_d_crown, r_hub)
+        has_pet_edges.append(has_pet_i)
 
         max_ray_reach = 3.8 * max(blade_px_i, med_blade_px, 50.0)
         t_proj = float(c_pt[0] - p_tip_i[0]) * u_in_i[0] + float(c_pt[1] - p_tip_i[1]) * u_in_i[1]
@@ -149,59 +161,62 @@ def _trace_pid_inward_rays(
                 mask_ray_ok = False
 
         is_aerial_stem_node = False
-        if has_caps and prelim_scape_len > 60.0 and raw_d_crown > 1.35 * r_hub:
-            s_prelim = ((p_tip_i[0] - c_pt[0]) * prelim_scape_dx + (p_tip_i[1] - c_pt[1]) * prelim_scape_dy) / (prelim_scape_len * prelim_scape_len)
+        if has_caps and prelim_len > 60.0 and raw_d_crown > 1.35 * r_hub:
+            s_prelim = ((p_tip_i[0] - c_pt[0]) * prelim_dx + (p_tip_i[1] - c_pt[1]) * prelim_dy) / (prelim_len * prelim_len)
             if s_prelim > (0.22 if has_pet_i else 0.16):
                 is_aerial_stem_node = True
 
         converges = (
-            raw_d_crown <= r_hub
+            raw_d_crown <= 1.15 * r_hub
             or (
                 t_proj >= -0.15 * blade_px_i
-                and raw_d_crown <= max_ray_reach
+                and raw_d_tip <= max_ray_reach
                 and d_perp_crown <= 1.05 * r_hub
                 and mask_ray_ok
                 and not is_aerial_stem_node
-                and (
-                    not has_caps
-                    or (has_pet_i and pet_ratio_i >= 0.30 and raw_d_crown <= 1.95 * r_hub)
-                    or (has_pet_i and raw_d_crown <= 1.55 * r_hub)
-                    or raw_d_crown <= 1.25 * r_hub
-                )
+                and (not has_caps or (has_pet_i and raw_d_tip <= 1.95 * r_hub) or raw_d_crown <= 1.30 * r_hub)
             )
         )
-
-        if (has_roots or pid_has_explicit_crown) and converges and t_clamped > 0.0 and d_perp_crown < raw_d_crown:
-            p_att_i = ray_closest_pt
-            traced_pet_px = math.hypot(p_base_i[0] - p_att_i[0], p_base_i[1] - p_att_i[1])
-            if blade_px_i > 1e-6 and traced_pet_px > pet_ratio_i * blade_px_i:
-                pet_ratio_i = float(traced_pet_px / blade_px_i)
-                if pet_ratio_i >= 0.15:
-                    has_pet_i = True
-        else:
-            p_att_i = p_tip_i
-
+        p_att_i = ray_closest_pt if ((has_roots or pid_has_explicit_crown) and converges and t_clamped > 0.0 and d_perp_crown < raw_d_tip) else p_tip_i
         traced_att_pts.append(p_att_i)
-        ray_crown_miss_px.append(d_perp_crown)
         ray_converges_to_crown.append(converges)
-        effective_pet_ratios.append(pet_ratio_i)
-        effective_has_pet.append(has_pet_i)
 
     n_leaves_pid = len(pid_items)
-    conv_pet_vals = [effective_pet_ratios[k] for k in range(n_leaves_pid) if ray_converges_to_crown[k] and effective_pet_ratios[k] > 0.0]
-    if n_leaves_pid >= 4 and len(conv_pet_vals) >= max(3, n_leaves_pid - 1) and float(np.median(conv_pet_vals)) >= 0.75:
-        med_conv_pet = float(np.median(conv_pet_vals))
-        for k in range(n_leaves_pid):
-            if not ray_converges_to_crown[k] and blade_lengths[k] >= 0.75 * med_blade_px and (ray_crown_miss_px[k] <= 0.85 * r_hub or med_conv_pet >= 0.85):
-                ray_converges_to_crown[k] = True
-                traced_att_pts[k] = c_pt
-                traced_pet_k = math.hypot(g_list[k]["p_base"][0] - c_pt[0], g_list[k]["p_base"][1] - c_pt[1])
-                if blade_lengths[k] > 1e-6:
-                    effective_pet_ratios[k] = max(effective_pet_ratios[k], float(traced_pet_k / blade_lengths[k]))
-                    effective_has_pet[k] = True
+    dists_att_crown = [
+        min(float(math.hypot(traced_att_pts[k][0] - c_pt[0], traced_att_pts[k][1] - c_pt[1])), float(math.hypot(g_list[k]["p_base"][0] - c_pt[0], g_list[k]["p_base"][1] - c_pt[1])))
+        if ray_converges_to_crown[k]
+        else float(math.hypot(traced_att_pts[k][0] - c_pt[0], traced_att_pts[k][1] - c_pt[1]))
+        for k in range(n_leaves_pid)
+    ]
 
+    # Topological sibling-bbox occlusion rescue near crown (100% shape-free and rotation-invariant)
+    if n_leaves_pid >= 3 and sum(1 for d_c in dists_att_crown if d_c <= 1.35 * r_hub) >= 2:
+        max_occ_r = min(2.6 * max(med_blade_px, 50.0), (0.45 * prelim_len) if (cap_pt is not None and prelim_len > 60.0) else (3.0 * max(med_blade_px, 50.0)))
+        for k in range(n_leaves_pid):
+            pb_k = g_list[k]["p_base"]
+            d_bc = math.hypot(pb_k[0] - c_pt[0], pb_k[1] - c_pt[1])
+            if not ray_converges_to_crown[k] and 12.0 <= d_bc <= max_occ_r and any(
+                (bb := pid_items[j][1].get("bbox")) is not None and len(bb) == 4 and any(
+                    (float(bb[1]) - 18.0) <= (pb_k[0] + f * (c_pt[0] - pb_k[0])) <= (float(bb[3]) + 18.0)
+                    and (float(bb[0]) - 18.0) <= (pb_k[1] + f * (c_pt[1] - pb_k[1])) <= (float(bb[2]) + 18.0)
+                    for f in (0.12, 0.28, 0.48)
+                ) for j in range(n_leaves_pid) if j != k
+            ):
+                ray_converges_to_crown[k], traced_att_pts[k], dists_att_crown[k] = True, c_pt, 0.0
+
+    # Upright root/rosette-to-apex shoot unit vector u_shoot (inverts cleanly under 180-deg sheet rotation)
     att_span_px, att_elongation = 0.0, 1.0
-    stem_axis_vec: Tuple[float, float] = (0.0, -1.0)
+    if cap_pt is not None and prelim_len > 25.0:
+        u_shoot: Tuple[float, float] = (prelim_dx / prelim_len, prelim_dy / prelim_len)
+    elif g_list:
+        ap_med_x = float(np.median([g["p_apex"][0] for g in g_list]))
+        ap_med_y = float(np.median([g["p_apex"][1] for g in g_list]))
+        ap_dx, ap_dy = ap_med_x - c_pt[0], ap_med_y - c_pt[1]
+        ap_len = math.hypot(ap_dx, ap_dy)
+        u_shoot = (ap_dx / ap_len, ap_dy / ap_len) if ap_len > 8.0 else (0.0, -1.0)
+    else:
+        u_shoot = (0.0, -1.0)
+
     if n_leaves_pid >= 2:
         att_arr = np.asarray(traced_att_pts, dtype=np.float64)
         centered = att_arr - np.mean(att_arr, axis=0, keepdims=True)
@@ -209,133 +224,137 @@ def _trace_pid_inward_rays(
         att_elongation = math.sqrt(float(max(eigvals_pca[-1], 0.0)) / max(float(max(eigvals_pca[0], 1.0)), 1.0))
         axis_u = eigvecs_pca[:, -1]
         att_span_px = float(np.ptp(centered @ axis_u))
-        out_vecs = np.asarray([(-g["ray_dir"][0], -g["ray_dir"][1]) for g in g_list], dtype=np.float64)
-        if float(np.dot(np.mean(out_vecs, axis=0), axis_u)) < 0.0:
-            axis_u = -axis_u
-        stem_axis_vec = (float(axis_u[0]), float(axis_u[1]))
+        if cap_pt is None or prelim_len <= 25.0:
+            out_vecs = np.asarray([(-g["ray_dir"][0], -g["ray_dir"][1]) for g in g_list], dtype=np.float64)
+            if float(np.dot(np.mean(out_vecs, axis=0), axis_u)) < 0.0:
+                axis_u = -axis_u
+            u_shoot = (float(axis_u[0]), float(axis_u[1]))
 
     p_bend = explicit_p_bend
-    if p_bend is None and cap_pt is not None and n_leaves_pid >= 2:
-        chord_dx, chord_dy = float(cap_pt[0] - c_pt[0]), float(cap_pt[1] - c_pt[1])
-        chord_len = math.hypot(chord_dx, chord_dy)
-        if is_bent_stem or chord_len < 0.55 * plant_span:
-            best_arch_d, best_arch_pt = 0.0, None
-            for pt_a in traced_att_pts:
-                if chord_len > 20.0:
-                    ux_c, uy_c = chord_dx / chord_len, chord_dy / chord_len
-                    cl_c = max(0.0, min(chord_len, (pt_a[0] - c_pt[0]) * ux_c + (pt_a[1] - c_pt[1]) * uy_c))
-                    d_arch = math.hypot(pt_a[0] - (c_pt[0] + cl_c * ux_c), pt_a[1] - (c_pt[1] + cl_c * uy_c))
-                else:
-                    d_arch = math.hypot(pt_a[0] - c_pt[0], pt_a[1] - c_pt[1])
-                if d_arch > best_arch_d:
-                    best_arch_d, best_arch_pt = d_arch, pt_a
-            if best_arch_pt is not None and best_arch_d >= max(0.32 * plant_span, 1.5 * r_hub):
-                p_bend = best_arch_pt
+    if p_bend is None and cap_pt is not None and n_leaves_pid >= 2 and (is_bent_stem or prelim_len < 0.55 * plant_span):
+        best_arch_d, best_arch_pt = 0.0, None
+        for pt_a in traced_att_pts:
+            if prelim_len > 20.0:
+                ux_c, uy_c = prelim_dx / prelim_len, prelim_dy / prelim_len
+                cl_c = max(0.0, min(prelim_len, (pt_a[0] - c_pt[0]) * ux_c + (pt_a[1] - c_pt[1]) * uy_c))
+                d_arch = math.hypot(pt_a[0] - (c_pt[0] + cl_c * ux_c), pt_a[1] - (c_pt[1] + cl_c * uy_c))
+            else:
+                d_arch = math.hypot(pt_a[0] - c_pt[0], pt_a[1] - c_pt[1])
+            if d_arch > best_arch_d:
+                best_arch_d, best_arch_pt = d_arch, pt_a
+        if best_arch_pt is not None and best_arch_d >= max(0.32 * plant_span, 1.5 * r_hub):
+            p_bend = best_arch_pt
 
-    dists_att_crown = [float(math.hypot(pt_a[0] - c_pt[0], pt_a[1] - c_pt[1])) for pt_a in traced_att_pts]
+    crowd_rad = max(1.45 * r_hub, 1.75 * med_blade_px, 95.0)
+    hub_nb_rad = min(1.10 * r_hub, max(1.35 * med_blade_px, 65.0))
+    crowd_scores: List[float] = []
+    hub_neighbors: List[int] = []
+    for i in range(n_leaves_pid):
+        if n_leaves_pid >= 2:
+            d_sibs = [math.hypot(traced_att_pts[i][0] - traced_att_pts[j][0], traced_att_pts[i][1] - traced_att_pts[j][1]) for j in range(n_leaves_pid) if j != i]
+            crowd_scores.append(float(np.clip(1.0 - (min(d_sibs) / crowd_rad), 0.0, 1.0)))
+            hub_neighbors.append(sum(1 for ds in d_sibs if ds <= hub_nb_rad))
+        else:
+            crowd_scores.append(0.5 if ((has_roots or pid_has_explicit_crown) and dists_att_crown[i] <= 1.35 * r_hub) else 0.0)
+            hub_neighbors.append(0)
+
     n_converging = sum(1 for c_flag in ray_converges_to_crown if c_flag)
-    auric_scores = [compute_auriculate_clasping_score(pid_items[k][1], effective_pet_ratios[k]) for k in range(n_leaves_pid)]
-    clean_pets = [effective_pet_ratios[k] for k in range(n_leaves_pid) if bool(pid_items[k][1].get("efa_qc_pass", True))]
-    pid_max_pet = max(clean_pets or effective_pet_ratios, default=0.0)
-    xs_b = [float(g["p_base"][0]) for g in g_list]
-    ys_b = [float(g["p_base"][1]) for g in g_list]
-    cx_span = (max(xs_b) - min(xs_b)) if n_leaves_pid >= 2 else 0.0
-    cy_span = max((max(ys_b) - min(ys_b)) if n_leaves_pid >= 2 else 1.0, 1.0)
     return {
         "traced_att_pts": traced_att_pts, "dists_att_crown": dists_att_crown,
         "max_dist_att": max(dists_att_crown) if dists_att_crown else 0.0,
         "ray_converges_to_crown": ray_converges_to_crown, "n_converging": n_converging,
         "frac_converging": float(n_converging) / float(max(n_leaves_pid, 1)),
-        "intrinsic_has_pet": intrinsic_has_pet, "effective_pet_ratios": effective_pet_ratios,
-        "effective_has_pet": effective_has_pet, "auric_scores": auric_scores,
-        "pid_max_pet": pid_max_pet, "cx_span": cx_span, "cy_span": cy_span,
+        "has_pet_edges": has_pet_edges, "crowd_scores": crowd_scores, "hub_neighbors": hub_neighbors,
         "att_span_px": att_span_px, "att_elongation": att_elongation,
-        "stem_axis_vec": stem_axis_vec, "p_bend": p_bend,
+        "u_shoot": u_shoot, "scape_len": prelim_len, "p_bend": p_bend,
     }
 
 
-def _score_single_leaf_zone(
-    idx_item: int, g_item: Mapping[str, Any], ray_info: Mapping[str, Any],
+def _compute_s_dev_for_plant(
+    g_list: Sequence[Mapping[str, Any]], ray_info: Mapping[str, Any],
     c_pt: Tuple[float, float], cap_pt: Optional[Tuple[float, float]], r_hub: float,
-    flags: Mapping[str, bool], cy_rel_i: float = 0.5, med_blade_px: float = 90.0,
-) -> Tuple[str, float, float]:
+    med_blade_px: float, has_roots: bool, has_caps: bool, pid_has_explicit_crown: bool,
+) -> List[Tuple[str, float, float, float]]:
     """
-    Compute shape-independent Two-Expert continuous shoot posterior `p_basal in [0.02, 0.98]`
-    (`s_dev = 1 - p_basal` stored losslessly via `(zone_label, max(p_basal, 1 - p_basal))`).
+    Compute genuinely shape-free, 180-deg rotation-invariant developmental coordinate
+    `s_dev in [0.02, 0.98]` (`0` = basal rosette crown, `1` = apical cauline inflorescence)
+    strictly from crown-vs-inflorescence proximity, upright `u_shoot` projection, and
+    within-cluster attachment crowding (zero leaf-shape or cordate-base circularity).
     """
     traced_att_pts = ray_info["traced_att_pts"]
-    p_att = traced_att_pts[idx_item]
-    dist_crown_px = ray_info["dists_att_crown"][idx_item]
+    dists_crown = ray_info["dists_att_crown"]
     max_dist_att = ray_info["max_dist_att"]
-    converges_i = ray_info["ray_converges_to_crown"][idx_item]
-    pet_ratio = ray_info["effective_pet_ratios"][idx_item]
-    has_pet = ray_info["effective_has_pet"][idx_item]
-    auric_i = ray_info["auric_scores"][idx_item]
-    pid_max_pet = ray_info["pid_max_pet"]
-    n_leaves_pid = len(traced_att_pts)
+    converges = ray_info["ray_converges_to_crown"]
+    has_pet = ray_info["has_pet_edges"]
+    crowd = ray_info["crowd_scores"]
+    hub_nb = ray_info["hub_neighbors"]
+    u_shoot = ray_info["u_shoot"]
+    scape_len = float(ray_info["scape_len"])
     p_bend = ray_info["p_bend"]
+    n_l = len(traced_att_pts)
 
-    ref_pet = min(pid_max_pet, 0.90)
-    rel_pet_def = (
-        float(np.clip((ref_pet - pet_ratio) / max(ref_pet, 0.35), 0.0, 1.0))
-        if (n_leaves_pid >= 2 and pid_max_pet >= 0.22 and pet_ratio < 0.75)
-        else 0.0
+    n_basal_hub = sum(
+        1 for i in range(n_l)
+        if dists_crown[i] <= 1.45 * r_hub and (has_pet[i] or crowd[i] >= 0.32 or hub_nb[i] >= 1 or has_roots or pid_has_explicit_crown)
     )
-    if (flags["has_roots"] or flags["pid_has_explicit_crown"]) and (
-        dist_crown_px <= max(1.35 * r_hub, 95.0) or (not flags.get("untrusted_euc_axis", False) and cy_rel_i >= 0.80)
-    ) and auric_i < 0.12:
-        rel_pet_def *= 0.25
-    eta_ins = -0.35 + 2.35 * math.log1p(min(max(pet_ratio, 0.0), 3.5)) - 1.45 * rel_pet_def - 2.10 * auric_i
+    is_clipped_upper_stem = bool(has_caps and not has_roots and not pid_has_explicit_crown and n_basal_hub == 0)
+    is_sessile_stem_frag = bool(
+        not has_roots and not has_caps and not pid_has_explicit_crown and n_l >= 2
+        and sum(1 for hp in has_pet if hp) == 0 and max(crowd, default=0.0) < 0.35
+        and ray_info["att_elongation"] >= 2.6 and ray_info["att_span_px"] > 1.6 * med_blade_px
+    )
+    is_sterile_rosette = bool(
+        not has_caps and not is_sessile_stem_frag
+        and (has_roots or pid_has_explicit_crown or n_basal_hub >= 1 or ray_info["frac_converging"] >= 0.65 or ray_info["att_elongation"] < 2.6)
+    )
 
-    if flags["is_detached_sterile_rosette"]:
-        dist_norm = min(0.24, dist_crown_px / max(3.5 * r_hub, 150.0))
-        eta_tot = max(1.05, eta_ins + 1.95 - 0.80 * dist_norm)
-    elif flags["is_rooted_sterile_tuft"] and (converges_i or has_pet or auric_i < 0.12):
-        dist_norm = min(0.22, dist_crown_px / max(3.5 * r_hub, 150.0))
-        eta_tot = max(1.05, eta_ins + 2.05 - 0.75 * dist_norm)
-    elif flags.get("is_sterile_petiolate_tuft", False) and auric_i < 0.16:
-        dist_norm = min(0.32, dist_crown_px / max(3.5 * r_hub, 150.0))
-        eta_tot = max(0.85, eta_ins + 1.85 - 0.70 * dist_norm)
-    elif flags["is_clipped_upper_flowering_stem"]:
-        dist_norm = max(0.55, min(1.0, 0.55 + 0.45 * project_along_stem_polyline(p_att, c_pt, cap_pt, p_bend))) if cap_pt is not None else 0.75
-        eta_tot = min(-0.65, eta_ins - 1.65 - 0.65 * (dist_norm - 0.55))
-    elif flags["has_caps"] and cap_pt is not None:
-        p_eval_pt = p_att if converges_i else g_item["p_tip"]
-        raw_d_tip = float(math.hypot(p_eval_pt[0] - c_pt[0], p_eval_pt[1] - c_pt[1]))
-        s_stem_tip = project_along_stem_polyline(p_eval_pt, c_pt, cap_pt, p_bend)
-        scape_span = max(math.hypot(cap_pt[0] - c_pt[0], cap_pt[1] - c_pt[1]), 1.5 * r_hub, 100.0)
-        horiz_off = min(abs(p_eval_pt[0] - c_pt[0]), abs(p_eval_pt[0] - cap_pt[0]))
-        is_lat_ramet = bool(horiz_off > max(0.75 * scape_span, 3.5 * med_blade_px) and pet_ratio >= 0.35 and auric_i < 0.12)
-        dist_norm = 0.12 if is_lat_ramet else max(0.0, min(1.0, 0.78 * s_stem_tip + 0.22 * min(1.0, raw_d_tip / scape_span)))
-        if not flags.get("untrusted_euc_axis", False) and (flags["has_roots"] or flags["pid_has_explicit_crown"]) and cap_pt[1] < c_pt[1] - 80.0:
-            y_elev = max(0.0, (c_pt[1] - p_eval_pt[1]) / max(c_pt[1] - cap_pt[1], 100.0))
-            if y_elev <= 0.16 and cy_rel_i >= 0.78 and auric_i < 0.12:
-                dist_norm = min(dist_norm, max(0.04, 0.85 * y_elev + 0.04))
-        w_pos = 0.22 if ((flags.get("untrusted_euc_axis", False) and p_bend is None) or is_lat_ramet) else (1.15 if (flags["has_roots"] or flags["pid_has_explicit_crown"]) else 0.55)
-        stem_lin = max(-1.35, min(1.10, (0.28 - dist_norm) / 0.28))
-        tuft_bonus = 0.35 if ((converges_i or cy_rel_i >= 0.82) and dist_norm <= 0.20 and auric_i < 0.12) else 0.0
-        eta_tot = eta_ins + w_pos * stem_lin + tuft_bonus
-        if pet_ratio >= 0.62 and auric_i < 0.10 and (dist_norm <= 0.45 or flags.get("untrusted_euc_axis", False) or is_lat_ramet):
-            eta_tot = max(eta_tot, 0.45 + 0.90 * math.log1p(pet_ratio - 0.50))
-    elif not flags["has_caps"]:
-        dist_norm = max(0.0, min(1.0, dist_crown_px / max(max_dist_att, 2.5 * r_hub, 120.0)))
-        if flags["is_sessile_stem_fragment"] and not flags["pid_has_explicit_crown"]:
-            dist_norm = max(0.55, min(1.0, 0.55 + 0.45 * dist_norm))
-            eta_tot = min(-0.45, eta_ins - 1.35)
+    out: List[Tuple[str, float, float, float]] = []
+    for i in range(n_l):
+        d_cr = float(dists_crown[i])
+        conv_i, hp_i, cr_i = bool(converges[i]), bool(has_pet[i]), float(crowd[i])
+        p_eval = traced_att_pts[i] if conv_i else g_list[i]["p_tip"]
+
+        if is_sterile_rosette:
+            dist_norm = min(0.30, d_cr / max(3.5 * r_hub, 150.0))
+            eta_basal = 1.65 + 0.55 * cr_i + (0.45 if (conv_i or hp_i) else 0.15) - 1.10 * dist_norm
+        elif is_clipped_upper_stem:
+            s_poly = project_along_stem_polyline(p_eval, c_pt, cap_pt, p_bend) if cap_pt is not None else 0.5
+            dist_norm = max(0.55, min(1.0, 0.55 + 0.45 * s_poly))
+            eta_basal = -1.65 - 0.85 * (dist_norm - 0.55)
+        elif has_caps and cap_pt is not None:
+            s_poly = project_along_stem_polyline(p_eval, c_pt, cap_pt, p_bend)
+            d_cap = math.hypot(p_eval[0] - cap_pt[0], p_eval[1] - cap_pt[1])
+            rel_poles = d_cr / max(d_cr + d_cap, 1.0)
+            scape_span = max(scape_len, 1.5 * r_hub, 100.0)
+            proj_u = (p_eval[0] - c_pt[0]) * u_shoot[0] + (p_eval[1] - c_pt[1]) * u_shoot[1]
+            d_perp_stem = abs((p_eval[0] - c_pt[0]) * (-u_shoot[1]) + (p_eval[1] - c_pt[1]) * u_shoot[0])
+            is_displaced_ramet = bool(hp_i and d_perp_stem > max(2.2 * med_blade_px, 1.5 * r_hub) and (proj_u > 1.05 * scape_span or d_perp_stem > 0.65 * scape_span))
+            if is_displaced_ramet:
+                dist_norm = 0.12
+                eta_basal = 1.35 + 0.35 * cr_i
+            else:
+                dist_norm = max(0.0, min(1.0, 0.72 * s_poly + 0.28 * rel_poles))
+                near_hub = (
+                    1.45 if d_cr <= 1.15 * r_hub
+                    else (0.75 if (d_cr <= 1.55 * r_hub and (conv_i or cr_i >= 0.35)) else -0.85 * min(1.8, (d_cr - 1.25 * r_hub) / max(r_hub, 50.0)))
+                )
+                eta_basal = near_hub + 2.60 * (0.20 - dist_norm) + 0.55 * cr_i + (0.35 if conv_i else 0.0)
+        elif is_sessile_stem_frag:
+            dist_norm = max(0.55, min(1.0, 0.55 + 0.45 * (d_cr / max(max_dist_att, 2.5 * r_hub, 120.0))))
+            eta_basal = -1.40 - 0.60 * (dist_norm - 0.55)
         else:
-            eta_topo = (1.85 if has_pet else 0.75) - 0.85 * dist_norm + (0.25 if converges_i else 0.0)
-            eta_tot = eta_ins + eta_topo
-    else:
-        sv = ray_info["stem_axis_vec"]
-        proj_vals = [(pt_a[0] - c_pt[0]) * sv[0] + (pt_a[1] - c_pt[1]) * sv[1] for pt_a in traced_att_pts]
-        p_min = min(proj_vals) if proj_vals else 0.0
-        p_ptp = max(max(proj_vals) - p_min, 2.5 * r_hub, 120.0) if proj_vals else 120.0
-        dist_norm = max(0.0, min(1.0, (proj_vals[idx_item] - p_min) / p_ptp))
-        eta_tot = eta_ins + 0.45 * max(-1.2, min(1.0, (0.30 - dist_norm) / 0.30))
+            proj_vals = [(pt_a[0] - c_pt[0]) * u_shoot[0] + (pt_a[1] - c_pt[1]) * u_shoot[1] for pt_a in traced_att_pts]
+            p_min = min(proj_vals) if proj_vals else 0.0
+            p_ptp = max(max(proj_vals) - p_min, 2.5 * r_hub, 120.0) if proj_vals else 120.0
+            dist_norm = max(0.0, min(1.0, (proj_vals[i] - p_min) / p_ptp))
+            eta_basal = 0.85 * (0.30 - dist_norm) / 0.30 + 0.45 * cr_i
 
-    p_basal = float(np.clip(1.0 / (1.0 + math.exp(-max(-12.0, min(12.0, eta_tot)))), 0.02, 0.98))
-    _ = cy_rel_i
-    return ("basal" if p_basal >= 0.50 else "cauline"), round(float(max(p_basal, 1.0 - p_basal)), 4), dist_norm
+        p_basal = float(np.clip(1.0 / (1.0 + math.exp(-max(-12.0, min(12.0, eta_basal)))), 0.02, 0.98))
+        s_dev = round(1.0 - p_basal, 4)
+        zone_lbl = "basal" if p_basal >= 0.50 else "cauline"
+        zone_conf = round(float(max(p_basal, 1.0 - p_basal)), 4)
+        out.append((zone_lbl, zone_conf, dist_norm, s_dev))
+    return out
 
 
 def classify_leaf_zone_anatomical(
@@ -406,58 +425,20 @@ def classify_leaf_zone_anatomical(
         cy_rel_by_leaf = compute_pid_vertical_metrics(
             pid_items, g_list, roots_pid, caps_pid, c_pt, plant_bbox, len(records_by_pid)
         )
-        rescue_sibling_occluded_rosette_petioles(pid_items, g_list, blade_lengths, med_blade_px, c_pt, cap_pt, ray_info, cy_rel_by_leaf)
-
-        n_leaves_pid = len(pid_items)
-        dists_att_crown = ray_info["dists_att_crown"]
-        max_dist_att = ray_info["max_dist_att"]
-        att_span_px, att_elongation = ray_info["att_span_px"], ray_info["att_elongation"]
-        frac_converging = ray_info["frac_converging"]
-        intrinsic_has_pet = ray_info["intrinsic_has_pet"]
-        n_pet_pid = sum(1 for hp in ray_info["effective_has_pet"] if hp)
-
-        is_clipped_upper_flowering_stem = bool(
-            has_caps and not has_roots
-            and sum(1 for i in range(n_leaves_pid) if intrinsic_has_pet[i] and dists_att_crown[i] <= 1.85 * r_hub) == 0
+        s_dev_rows = _compute_s_dev_for_plant(
+            g_list, ray_info, c_pt, cap_pt, r_hub, med_blade_px, has_roots, has_caps, pid_has_explicit_crown
         )
-        is_sessile_stem_fragment = False
-        is_detached_sterile_rosette = False
-        if not has_roots and not has_caps:
-            is_sessile_stem_fragment = n_pet_pid == 0 and n_leaves_pid >= 2 and att_span_px > 1.15 * med_blade_px
-            if not is_sessile_stem_fragment and (
-                (n_leaves_pid <= 2 and max_dist_att <= 2.2 * r_hub and (n_pet_pid >= 1 or att_span_px <= 1.15 * med_blade_px))
-                or (frac_converging >= 0.85 and max_dist_att <= 1.85 * r_hub and n_pet_pid >= 1)
-                or (att_span_px < 1.85 * med_blade_px and (n_pet_pid >= 1 or frac_converging >= 0.65))
-                or (att_elongation < 2.6 and n_pet_pid >= 1)
-            ):
-                is_detached_sterile_rosette = True
-
-        eff_pets = ray_info["effective_pet_ratios"]
-        has_low_sessile = any((not ray_info["effective_has_pet"][k]) and cy_rel_by_leaf[k] >= 0.65 for k in range(n_leaves_pid))
-        has_long_pet_any = any(eff_pets[k] >= 0.40 for k in range(n_leaves_pid))
-        has_top_rosette = any(eff_pets[k] >= 0.45 and cy_rel_by_leaf[k] <= 0.30 for k in range(n_leaves_pid))
-        likely_v_folded = bool(
-            has_caps and n_leaves_pid >= 3
-            and ((has_low_sessile and has_long_pet_any) or (ray_info["cx_span"] > 0.80 * ray_info["cy_span"]) or is_bent_stem)
-        )
-
-        flags = {
-            "has_roots": has_roots, "has_caps": has_caps, "pid_has_explicit_crown": pid_has_explicit_crown,
-            "is_detached_sterile_rosette": is_detached_sterile_rosette,
-            "is_rooted_sterile_tuft": bool(has_roots and not has_caps and (frac_converging >= 0.70 or att_span_px < 2.2 * r_hub)),
-            "is_sterile_petiolate_tuft": bool((not has_caps) and (n_pet_pid >= 1 or ray_info["pid_max_pet"] >= 0.22) and not is_sessile_stem_fragment),
-            "is_clipped_upper_flowering_stem": is_clipped_upper_flowering_stem,
-            "is_sessile_stem_fragment": is_sessile_stem_fragment,
-            "untrusted_euc_axis": bool(likely_v_folded or has_top_rosette),
-        }
 
         for idx_item, (lid, rec) in enumerate(pid_items):
-            zone_label, zone_conf, dist_norm = _score_single_leaf_zone(
-                idx_item, g_list[idx_item], ray_info, c_pt, cap_pt, r_hub, flags, cy_rel_by_leaf[idx_item], med_blade_px
-            )
-            auric_sc = compute_auriculate_clasping_score(rec, float(ray_info["effective_pet_ratios"][idx_item]))
+            zone_label, zone_conf, dist_norm, s_dev = s_dev_rows[idx_item]
+            pet_seg_r = math.hypot(
+                g_list[idx_item]["p_tip"][0] - g_list[idx_item]["p_base"][0],
+                g_list[idx_item]["p_tip"][1] - g_list[idx_item]["p_base"][1],
+            ) / max(blade_lengths[idx_item], 1.0)
+            auric_sc = compute_auriculate_clasping_score(rec, float(pet_seg_r))
             results[int(lid)] = {
                 "leaf_zone": zone_label, "leaf_zone_confidence": zone_conf,
+                "s_dev": s_dev,
                 "dist_from_crown_norm": round(float(dist_norm), 4),
                 "cy_rel_plant_bbox": round(float(cy_rel_by_leaf[idx_item]), 4),
                 "archetype_score": round(float(compute_leaf_archetype_score(rec, zone_conf)), 4),

@@ -129,14 +129,11 @@ compute_probabilistic_consensus_scores <- function(df) {
   geno_adm_cv <- if ("is_geno_admixed" %in% df_nms_c) .step07_safe_bool(df$is_geno_admixed) else rep(FALSE, n)
   geno_qry_cv <- if ("is_putative_novel_or_hybrid_query" %in% df_nms_c) .step07_safe_bool(df$is_putative_novel_or_hybrid_query) else rep(FALSE, n)
   geno_link_scale <- ifelse(geno_tier_cv == "G1_Direct_Voucher", 1.00, ifelse(geno_tier_cv == "G1_Exsiccatae_Isoduplicate", 0.95,
-                     ifelse(geno_tier_cv == "G2_Population_Voucher_Proxy", 0.90, ifelse(geno_tier_cv == "G2_Conditional_Deme_Hull", ifelse(is.finite(deme_w_cv) & deme_w_cv > 0.0, pmin(0.75, pmax(0.45, deme_w_cv)), 0.75), 0.00))))
-  geno_link_scale[is.na(geno_link_scale)] <- 0.0; run_has_geno <- any(has_geno_row) && is.finite(w_geno_base)
-  df$w_geno_kappa <- if (run_has_geno) ifelse(has_geno_row, round(w_geno_base * geno_link_scale, 4), 0.0) else NA_real_
-  t0_abstain_cv <- if ("tier0_abstention_flag" %in% df_nms_c) suppressWarnings(as.integer(df$tier0_abstention_flag)) else rep(NA_integer_, n)
-  t0_cal_tax_cv <- trimws(.chr_col(df, "tier0_calibrated_taxon", n)); t0_cal_prob_cv <- .num_col(df, "tier0_calibrated_prob", n)
-  lopo_raw <- if (!is.null(prop_sum_attr) && !is.null(prop_sum_attr$lopo_cv_kappa)) suppressWarnings(as.numeric(prop_sum_attr$lopo_cv_kappa)) else NA_real_
-  lopo_cv_kappa <- min(1.0, max(0.0, if (is.finite(lopo_raw)) lopo_raw else 0.60))
-  known_species_pool <- unique(given_sp_cv[!is.na(given_sp_cv) & nzchar(trimws(given_sp_cv)) & given_sp_cv != "Unknown"])
+                     ifelse(geno_tier_cv == "G2_Population_Voucher_Proxy", 0.90, 0.00)))
+  geno_link_scale[is.na(geno_link_scale)] <- 0.0
+  deme_desc_scale <- ifelse(!is.na(geno_tier_cv) & geno_tier_cv == "G2_Conditional_Deme_Hull", ifelse(is.finite(deme_w_cv) & deme_w_cv > 0.0, pmin(0.75, pmax(0.45, deme_w_cv)), 0.75), geno_link_scale)
+  run_has_geno <- (any(has_geno_row) || any(!is.na(geno_tier_cv) & geno_tier_cv == "G2_Conditional_Deme_Hull")) && is.finite(w_geno_base)
+  df$w_geno_kappa <- if (run_has_geno) ifelse(has_geno_row | (!is.na(geno_tier_cv) & geno_tier_cv == "G2_Conditional_Deme_Hull"), round(w_geno_base * deme_desc_scale, 4), 0.0) else NA_real_
 
   morph_is_sub <- !is.na(morph_sp_cv) & grepl("^Morphotype_K", morph_sp_cv); m_sub <- rep(is_single_sp_cons, n) | morph_is_sub
   edaph_is_eco <- !is.na(edaph_sp_cv) & grepl("^Ecotype_", edaph_sp_cv); e_sub <- rep(is_single_sp_cons, n) | edaph_is_eco
@@ -172,17 +169,12 @@ compute_probabilistic_consensus_scores <- function(df) {
     if (any(g_ad)) pg_v[g_ad] <- ifelse(is.finite(geno_qmax_cv[ig[g_ad]]), pmax(if (is_single_sp_cons) 0.35 else 0.40, pmin(0.92, 1.0 - geno_qmax_cv[ig[g_ad]])), if (is_single_sp_cons) 0.72 else 0.65)
     p_g[ig] <- pg_v
   }
-  has_t0_s <- (geno_link_scale == 0.0) & !is.na(t0_abstain_cv) & (t0_abstain_cv == 0L) & is.finite(t0_cal_prob_cv) & (t0_cal_prob_cv >= 0.80) & !is.na(t0_cal_tax_cv) & nzchar(t0_cal_tax_cv) & (t0_cal_tax_cv != "Sensu_Lato_DNA_Required")
-  w_t0_v <- ifelse(has_t0_s & lopo_cv_kappa > 0.0, 0.50 * lopo_cv_kappa, NA_real_)
-  is_t0_alt <- (grepl(" ", t0_cal_tax_cv, fixed = TRUE) | (t0_cal_tax_cv %in% known_species_pool)) & !is.na(given_sp_cv) & (t0_cal_tax_cv != given_sp_cv)
-  p_t0_v <- ifelse(is.finite(w_t0_v), pmin(1.0, pmax(0.0, 1.0 - ifelse(is_t0_alt, 1.0 - t0_cal_prob_cv, t0_cal_prob_cv))), NA_real_)
-
   W_mat <- cbind(w_morph_base * (0.5 + 0.5 * vec_prec(prec_morph, morph_sp_cv)), w_edaph_base * (0.5 + 0.5 * vec_prec(prec_edaph, edaph_sp_cv)),
-                 rep(w_pheno_base, n), ifelse(has_geno_row & is.finite(w_geno_base), w_geno_base * geno_link_scale, NA_real_), w_t0_v)
-  P_mat <- cbind(p_m, p_e, p_p, p_g, p_t0_v); AV <- is.finite(P_mat) & is.finite(W_mat); n_mod_out <- as.integer(rowSums(AV))
+                 rep(w_pheno_base, n), ifelse(has_geno_row & is.finite(w_geno_base) & (geno_link_scale > 0.0), w_geno_base * geno_link_scale, NA_real_))
+  P_mat <- cbind(p_m, p_e, p_p, p_g); AV <- is.finite(P_mat) & is.finite(W_mat); n_mod_out <- as.integer(rowSums(AV))
   W_use <- ifelse(AV, W_mat, 0.0); P_use <- ifelse(AV, P_mat, 0.0); w_sum <- rowSums(W_use)
   p_conf_out <- round(pmin(1.0, pmax(0.0, ifelse(w_sum > 0.0, rowSums(W_use * P_use) / w_sum, 0.0))), 4); p_score_out <- round(1.0 - p_conf_out, 4)
-  AV4 <- AV[, 1:4, drop = FALSE]; W4 <- ifelse(AV4, pmax(0.0, W_mat[, 1:4, drop = FALSE]), 0.0); s4 <- rowSums(W4); S4_sx <- matrix(0.0, nrow = n, ncol = 4L)
+  AV4 <- AV; W4 <- ifelse(AV4, pmax(0.0, W_mat), 0.0); s4 <- rowSums(W4); S4_sx <- matrix(0.0, nrow = n, ncol = 4L)
   if (any(ok4 <- s4 > 0.0)) {
     i4 <- which(ok4); R4 <- round(W4[i4, , drop = FALSE] / s4[i4], 6L)
     im <- max.col(ifelse(AV4[i4, , drop = FALSE], R4, -Inf), ties.method = "first"); ijm <- cbind(seq_along(i4), im)

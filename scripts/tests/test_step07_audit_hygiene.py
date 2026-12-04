@@ -128,6 +128,9 @@ mk_syn <- function(cent_b) {
     cda_posterior_margin = c(rep(0.90, 8L), 0.02, 0.04),
     gmm_uncertainty = c(rep(0.02, 8L), 0.35, 0.38),
     gmm_cluster = c(rep(1L, 8L), 1L, 1L),
+    geno_linkage_tier = c(rep(NA_character_, 8L), "G1_Direct_Voucher", "G1_Direct_Voucher"), geno_quality_pass = c(rep(NA, 8L), TRUE, TRUE),
+    geno_predicted_taxon = c(rep(NA_character_, 8L), "Packera aurea", "Packera aurea"), geno_posterior_prob = c(rep(NA_real_, 8L), 0.52, 0.52),
+    is_geno_admixed = c(rep(FALSE, 8L), TRUE, TRUE), geno_parent_1 = c(rep(NA_character_, 8L), "Packera aurea", "Packera aurea"), geno_parent_2 = c(rep(NA_character_, 8L), "Packera dubia", "Packera dubia"),
     morph_tier_source = rep("Basal_Rosette", 10L),
     basal_leaf_count = rep(3L, 10L),
     stringsAsFactors = FALSE

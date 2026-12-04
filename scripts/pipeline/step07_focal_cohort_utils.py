@@ -223,7 +223,7 @@ def _collect_genomics_and_cytology(
     gdi_rows = _read_genomics_csv(run_dir, "coalescent_gdi_delimitation.csv")
     if gdi_rows:
         for gr in gdi_rows:
-            if str(gr.get("gdi_source") or "").strip() not in ("", "nextrad_msc", "hybseq_supermatrix_msc"):
+            if str(gr.get("gdi_source") or "").strip() not in ("", "nextrad_msc", "nextrad_msc_sister_theta_proxy", "hybseq_supermatrix_msc"):
                 continue
             if focal_std and standardize_packera_taxon(str(gr.get("taxon") or "")) != focal_std:
                 continue
@@ -277,16 +277,23 @@ def _collect_genomics_and_cytology(
 def _collect_complex_neighbors(complex_rows: Sequence[Mapping[str, Any]], run_dir: Path, focal_std: str) -> List[str]:
     neighbors: List[str] = []
     focal_cid: Optional[str] = None
+    aff_rows = _read_csv_rows(run_dir / "outputs" / "reports" / "pairwise_taxon_affinity_matrix.csv")
+    aff_ok: Optional[Set[str]] = None
+    for ar in aff_rows:
+        if standardize_packera_taxon(str(ar.get("species_standardized") or ar.get("taxon") or "")) == focal_std:
+            aff_ok = {sp for k, v in ar.items() if k not in ("species_standardized", "taxon") and (sp := standardize_packera_taxon(k)) and sp != focal_std and (_safe_float(v) or 0.0) >= 0.15}
+            break
     for cr in complex_rows:
         if standardize_packera_taxon(str(cr.get("species_standardized") or "")) == focal_std:
             focal_cid = str(cr.get("consensus_complex_id") or "").strip()
             nn = standardize_packera_taxon(str(cr.get("nearest_neighbor_taxon") or ""))
-            if nn and nn != focal_std:
+            nn_aff = _safe_float(cr.get("nearest_neighbor_affinity"))
+            if nn and nn != focal_std and (nn_aff is None or nn_aff >= 0.10):
                 neighbors.append(nn)
     if focal_cid:
         for cr in complex_rows:
             sp = standardize_packera_taxon(str(cr.get("species_standardized") or ""))
-            if str(cr.get("consensus_complex_id") or "").strip() == focal_cid and sp and sp != focal_std and sp not in neighbors:
+            if str(cr.get("consensus_complex_id") or "").strip() == focal_cid and sp and sp != focal_std and (aff_ok is None or sp in aff_ok) and sp not in neighbors:
                 neighbors.append(sp)
     neigh_txt = run_dir / "outputs" / "reports" / "focal_auto_neighbors.txt"
     if neigh_txt.is_file():
@@ -300,6 +307,7 @@ def _collect_complex_neighbors(complex_rows: Sequence[Mapping[str, Any]], run_di
 def _extract_stage_metrics(
     *, stage_name: str, run_id: str, focal_std: str, runs_root: Path, conn: Optional[sqlite3.Connection]
 ) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+    focal_std = (standardize_packera_taxon(focal_std) or focal_std) if focal_std else ""
     run_dir = runs_root / run_id
     triage_rows = _fetch_triage_rows_for_run(conn, run_id, run_dir)
     complex_rows = _fetch_complex_rows_for_run(conn, run_id, run_dir)
@@ -404,7 +412,7 @@ def _extract_stage_metrics(
         "n_type_synonymy_candidate": _count_sub("Type_Synonymy_Candidate"),
         "n_neighbor_type_controls": _count_sub("Confirmed_Type_Control", pool=non_focal_rows),
         "n_misidentification_reassign": _count_sub("Misidentification_Reassign"),
-        "n_focal_misidentification_reassign": _count_sub("Misidentification_Reassign", pool=focal_rows),
+        "n_focal_misidentification_reassign": min(len(focal_rows), _count_sub("Misidentification_Reassign", pool=focal_rows)),
         "n_hybrid_introgressant": _count_sub("Hybrid_Introgressant"),
         "hybrid_parent_pairs": _format_hybrid_parent_pairs(eval_rows),
         "n_subspecies_ecotype": _count_sub("Subspecies_Ecotype"),

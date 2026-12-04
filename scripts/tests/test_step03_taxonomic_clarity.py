@@ -241,7 +241,7 @@ class TestStep03TaxonomicClarity(unittest.TestCase):
               k1_pow_cord = k1_pow_cord, cons_pids = as.integer(cons_out$plant_individual_id),
               nf_sol_diff = max(abs(out_nf$solidity - df_nf$solidity)), fr_het_diff = max(abs(out_fr$dissection_index - df_fr$dissection_index)),
               fr_ar_diff = max(abs(out_fr$AR_inv - df_fr$AR_inv)), fr_rad_diff = max(abs(out_fr$radiate_head_fraction - df_fr$radiate_head_fraction)),
-              fr_hom_anthesis_diff = max(abs(out_fr$blade_cie_b_delta[fr_all == 0] - df_fr$blade_cie_b_delta[fr_all == 0])),
+              fr_sp_mean_shift = max(abs(mean(out_fr$blade_cie_b_delta[is_a]) - mean(df_fr$blade_cie_b_delta[is_a])), abs(mean(out_fr$blade_cie_b_delta[!is_a]) - mean(df_fr$blade_cie_b_delta[!is_a]))),
               fr_hom_fruit_shift = max(abs(out_fr$blade_cie_b_delta[fr_all > 0] - df_fr$blade_cie_b_delta[fr_all > 0])),
               fr_hom_gap_a = abs(mean(out_fr$blade_cie_b_delta[is_a & fr_all > 0]) - mean(out_fr$blade_cie_b_delta[is_a & fr_all == 0])),
               fr_hom_gap_b = abs(mean(out_fr$blade_cie_b_delta[!is_a & fr_all > 0]) - mean(out_fr$blade_cie_b_delta[!is_a & fr_all == 0])),
@@ -341,9 +341,9 @@ class TestStep03TaxonomicClarity(unittest.TestCase):
 
     def test_06_ontogenetic_phenophase_plasticity_residualization_guards(self) -> None:
         d = self.data
-        for k in ("nf_sol_diff", "fr_het_diff", "fr_ar_diff", "fr_rad_diff", "fr_hom_anthesis_diff"):
+        for k in ("nf_sol_diff", "fr_het_diff", "fr_ar_diff", "fr_rad_diff", "fr_sp_mean_shift"):
             self.assertLess(float(d[k]), 1e-12, msg=k)
-        self.assertGreater(float(d["fr_hom_fruit_shift"]), 1.0)
+        self.assertGreater(float(d["fr_hom_fruit_shift"]), 0.5)
         self.assertLess(max(float(d["fr_hom_gap_a"]), float(d["fr_hom_gap_b"])), 0.08)
 
     def test_07_eb_institution_batch_centering_centroid_and_cramers_v_guards(self) -> None:

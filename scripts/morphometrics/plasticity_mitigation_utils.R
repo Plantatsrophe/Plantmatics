@@ -183,7 +183,15 @@ residualize_ontogenetic_phenophase_plasticity <- function(
     if (is.finite(r2_w) && r2_w >= min_partial_r2 && is.finite(p_val) && p_val < 0.05) {
       fin_all <- which(is.finite(yv) & stats::complete.cases(C_eval))
       if (length(fin_all) > 0L) {
-        delta_vals <- as.numeric(C_eval[fin_all, , drop = FALSE] %*% beta_w)
+        sp_fin <- sp_raw[fin_all]
+        C_cent_eval <- matrix(0.0, nrow = length(fin_all), ncol = ncol(C_eval))
+        for (jc in seq_len(ncol(C_eval))) {
+          c_grand <- stats::weighted.mean(C_eval[sub_rows, jc], w = w_sub, na.rm = TRUE)
+          c_by_sp <- vapply(split(seq_along(sub_rows), sub_sp), function(ii) stats::weighted.mean(C_eval[sub_rows[ii], jc], w = w_sub[ii], na.rm = TRUE), numeric(1L))
+          mu_c_fin <- ifelse(sp_fin %in% names(c_by_sp), unname(c_by_sp[sp_fin]), c_grand)
+          C_cent_eval[, jc] <- C_eval[fin_all, jc] - mu_c_fin
+        }
+        delta_vals <- as.numeric(C_cent_eval %*% beta_w)
         nz_adj <- which(is.finite(delta_vals) & abs(delta_vals) > 0.0)
         if (length(nz_adj) > 0L) {
           df[[col_nm]][fin_all[nz_adj]] <- round(yv[fin_all[nz_adj]] - delta_vals[nz_adj], 6)
@@ -267,54 +275,46 @@ merge_plastic_gmm_components_ridgeline <- function(
     return(list(best_k = 1L, classification = rep(1L, nrow(Z_eval)), uncertainty = rep(0.0, nrow(Z_eval)),
                 probs_eval = matrix(1.0, nrow = nrow(Z_eval), ncol = 1L), merged_any = merged_any))
   }
-  # Precompute pairwise ridgelines on initial components so merging never chains inflated pooled covariances.
-  pis_0 <- nk_0 / sum(nk_0)
-  mus_0 <- lapply(seq_len(G_0), function(k) colSums(X_core * Z_core[, k]) / max(sum(Z_core[, k]), 1e-12))
-  Sigs_0 <- lapply(seq_len(G_0), function(k) {
-    wk <- Z_core[, k]; Xc_k <- sweep(X_core, 2L, mus_0[[k]], "-"); Sk <- crossprod(Xc_k * sqrt(wk)) / max(sum(wk), 1.0)
-    Sk + diag(0.02 * mean(diag(as.matrix(Sk))) + 1e-4, nrow = p, ncol = p)
-  })
-  nm_0 <- matrix(2L, nrow = G_0, ncol = G_0); rr_0 <- matrix(0.0, nrow = G_0, ncol = G_0)
-  for (j in seq_len(G_0 - 1L)) for (l in (j + 1L):G_0) {
-    rl <- .compute_ridgeline_valley_ratio(pis_0[j], mus_0[[j]], Sigs_0[[j]], pis_0[l], mus_0[[l]], Sigs_0[[l]])
-    if (min(pis_0[j], pis_0[l]) < 0.25) {
-      S_av <- 0.5 * (Sigs_0[[j]] + Sigs_0[[l]]); dv_jl <- mus_0[[j]] - mus_0[[l]]
-      d_jl <- sqrt(max(0.0, sum(dv_jl * tryCatch(solve(S_av, dv_jl), error = function(e) rep(0.0, p)))))
-      if (is.finite(d_jl) && d_jl >= 2.60) {
-        rl_eq <- .compute_ridgeline_valley_ratio(0.5, mus_0[[j]], Sigs_0[[j]], 0.5, mus_0[[l]], Sigs_0[[l]])
-        if (as.integer(rl_eq$n_modes) >= 2L && as.numeric(rl_eq$ridge_ratio) < ridge_thr) rl <- rl_eq
-      }
-    }
-    nm_0[j, l] <- nm_0[l, j] <- as.integer(rl$n_modes); rr_0[j, l] <- rr_0[l, j] <- as.numeric(rl$ridge_ratio)
-  }
-  grps <- as.list(seq_len(G_0))
+  # Iteratively merge components along Hennig (2010) / Ray & Lindsay (2005) ridgeline saddle unimodality
+  # using true relative mixing weights pi_a / (pi_a + pi_b) and re-evaluating merged component geometry at each step.
+  Z_curr <- Z_core; Z_out <- Z_eval
   repeat {
-    if (length(grps) < 2L) break
+    G_c <- ncol(Z_curr)
+    if (G_c < 2L) break
+    nk_c <- pmax(colSums(Z_curr, na.rm = TRUE), 1e-12); pis_c <- nk_c / sum(nk_c)
+    mus_c <- lapply(seq_len(G_c), function(k) colSums(X_core * Z_curr[, k]) / nk_c[k])
+    Sigs_c <- lapply(seq_len(G_c), function(k) {
+      wk <- Z_curr[, k]; Xc_k <- sweep(X_core, 2L, mus_c[[k]], "-"); Sk <- crossprod(Xc_k * sqrt(wk)) / max(sum(wk), 1.0)
+      Sk + diag(0.02 * mean(diag(as.matrix(Sk))) + 1e-4, nrow = p, ncol = p)
+    })
     best_pair <- NULL; best_ratio <- -1.0
-    for (a in seq_len(length(grps) - 1L)) for (b in (a + 1L):length(grps)) {
-      nm_sub <- nm_0[grps[[a]], grps[[b]], drop = FALSE]; rr_sub <- rr_0[grps[[a]], grps[[b]], drop = FALSE]
-      pair_rr <- min(rr_sub)
-      if (all((nm_sub <= 1L) | (rr_sub >= ridge_thr)) && (pair_rr > best_ratio)) {
-        best_ratio <- pair_rr; best_pair <- c(a, b)
+    for (a in seq_len(G_c - 1L)) for (b in (a + 1L):G_c) {
+      rl <- .compute_ridgeline_valley_ratio(pis_c[a], mus_c[[a]], Sigs_c[[a]], pis_c[b], mus_c[[b]], Sigs_c[[b]])
+      rr_ab <- as.numeric(rl$ridge_ratio)
+      if (((as.integer(rl$n_modes) <= 1L) || (rr_ab >= ridge_thr)) && (rr_ab > best_ratio)) {
+        best_ratio <- rr_ab; best_pair <- c(a, b)
       }
     }
     if (is.null(best_pair)) break
-    grps[[best_pair[1L]]] <- c(grps[[best_pair[1L]]], grps[[best_pair[2L]]]); grps[[best_pair[2L]]] <- NULL
+    a1 <- best_pair[1L]; b1 <- best_pair[2L]
+    Z_curr[, a1] <- Z_curr[, a1] + Z_curr[, b1]; Z_curr <- Z_curr[, -b1, drop = FALSE]
+    Z_out[, a1] <- Z_out[, a1] + Z_out[, b1]; Z_out <- Z_out[, -b1, drop = FALSE]
     merged_any <- TRUE
   }
-  if (isTRUE(intraspecific_mode) && nrow(X_core) >= 25L && length(grps) >= 2L) {
+  if (isTRUE(intraspecific_mode) && nrow(X_core) >= 25L && ncol(Z_curr) >= 2L) {
     min_sp <- max(5L, as.integer(floor(0.05 * nrow(X_core))))
     repeat {
-      if (length(grps) < 2L) break
-      g_sz <- vapply(grps, function(ix) sum(nk_0[ix]), numeric(1L)); sm_i <- which(g_sz < min_sp)
+      if (ncol(Z_curr) < 2L) break
+      g_sz <- colSums(Z_curr, na.rm = TRUE); sm_i <- which(g_sz < min_sp)
       if (length(sm_i) == 0L) break
-      a_sm <- sm_i[which.min(g_sz[sm_i])]; oth <- setdiff(seq_along(grps), a_sm)
-      mu_g <- function(ix) colSums(do.call(rbind, lapply(ix, function(k) mus_0[[k]] * nk_0[k]))) / max(sum(nk_0[ix]), 1e-12)
-      mu_sm <- mu_g(grps[[a_sm]]); b_tgt <- oth[which.min(vapply(oth, function(bi) sum((mu_sm - mu_g(grps[[bi]]))^2), numeric(1L)))]
-      grps[[b_tgt]] <- c(grps[[b_tgt]], grps[[a_sm]]); grps[[a_sm]] <- NULL; merged_any <- TRUE
+      a_sm <- sm_i[which.min(g_sz[sm_i])]; oth <- setdiff(seq_len(ncol(Z_curr)), a_sm)
+      mu_c <- function(k) colSums(X_core * Z_curr[, k]) / max(sum(Z_curr[, k]), 1e-12)
+      mu_sm <- mu_c(a_sm); b_tgt <- oth[which.min(vapply(oth, function(bi) sum((mu_sm - mu_c(bi))^2), numeric(1L)))]
+      Z_curr[, b_tgt] <- Z_curr[, b_tgt] + Z_curr[, a_sm]; Z_curr <- Z_curr[, -a_sm, drop = FALSE]
+      Z_out[, b_tgt] <- Z_out[, b_tgt] + Z_out[, a_sm]; Z_out <- Z_out[, -a_sm, drop = FALSE]
+      merged_any <- TRUE
     }
   }
-  Z_out <- do.call(cbind, lapply(grps, function(idx) rowSums(Z_eval[, idx, drop = FALSE])))
   best_k <- ncol(Z_out)
   cls_out <- if (best_k == 1L) rep(1L, nrow(Z_out)) else as.integer(max.col(Z_out, ties.method = "first"))
   unc_out <- if (best_k == 1L) rep(0.0, nrow(Z_out)) else round(pmax(0.0, 1.0 - Z_out[cbind(seq_len(nrow(Z_out)), cls_out)]), 6)

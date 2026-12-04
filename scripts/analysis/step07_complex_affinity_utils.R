@@ -268,9 +268,7 @@ compute_morphometric_affinity <- function(morph_df, anchor_df, taxa) {
   for (i in seq_len(n_taxa)) for (j in seq_len(n_taxa)) if (i != j) {
     diff_ij <- centroids[i, ] - centroids[j, ]; D2_mahal[i, j] <- max(0.0, as.numeric(t(diff_ij) %*% S_inv %*% diff_ij))
   }
-  off_diag_d2 <- D2_mahal[upper.tri(D2_mahal)]; med_d2 <- stats::median(off_diag_d2[off_diag_d2 > 0], na.rm = TRUE)
-  scale_d2 <- if (is.finite(med_d2) && med_d2 > 1e-8) min(med_d2, 2.0 * stats::qchisq(0.99, df = max(2L, p))) else 1.0
-  K_mahal <- exp(-D2_mahal / (2.0 * max(scale_d2, 1.0))); diag(K_mahal) <- 0.0
+  K_mahal <- exp(-D2_mahal / (2.0 * max(2.0, as.numeric(p)))); diag(K_mahal) <- 0.0
   noise_m <- if ("is_confident_label_noise" %in% names(morph_df)) (!is.na(morph_df$is_confident_label_noise) & as.logical(morph_df$is_confident_label_noise)) else rep(FALSE, nrow(morph_df))
   sub_call <- if ("taxonomic_treatment_subtype" %in% names(morph_df)) as.character(morph_df$taxonomic_treatment_subtype) else rep("", nrow(morph_df))
   misid_m <- !is.na(sub_call) & (sub_call == "Misidentification_Reassign")

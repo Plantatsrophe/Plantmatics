@@ -211,24 +211,21 @@ apply_gmm_icl_bootstrap_gate <- function(X_core, X_pcs, bic_table, best_k, best_
   has_st <- is.list(student_t_res) && isTRUE(student_t_res$ok) && is.finite(suppressWarnings(as.numeric(student_t_res$student_t_2dbic)))
   st_k <- if (has_st) as.integer(student_t_res$student_t_gmm_k) else NA_integer_
   st_bic <- if (has_st) as.numeric(student_t_res$student_t_2dbic) else NA_real_
+  st_prev_map <- if (has_st && !is.null(student_t_res$delta_bic_prev_by_k)) student_t_res$delta_bic_prev_by_k else NULL
   if (has_st) { bic_table$student_t_gmm_k <- st_k; bic_table$student_t_2dbic <- round(st_bic, 3) }
   boot_p <- NA_real_; did_icl_collapse <- FALSE
   idx_1 <- match(1L, bic_table$K); idx_2 <- match(2L, bic_table$K)
   if (!is.na(idx_1) && !is.na(idx_2) && is.finite(bic_table$BIC[idx_1]) && is.finite(bic_table$BIC[idx_2])) {
     b12 <- run_gmm_pair_bootstrap_lrt(X_core, g_null = 1L, g_alt = 2L, modelNames = modelNames, B = 199L, seed = seed); boot_p <- b12$p_value
-    bic_table$Boot_LRT_Stat_K1_vs_K2[idx_1] <- 0.0; bic_table$Boot_LRT_P_K1_vs_K2[idx_1] <- 1.0
-    bic_table$Boot_LRT_Stat_K1_vs_K2[idx_2] <- b12$lrt_stat; bic_table$Boot_LRT_P_K1_vs_K2[idx_2] <- boot_p
+    bic_table$Boot_LRT_Stat_K1_vs_K2[c(idx_1, idx_2)] <- c(0.0, b12$lrt_stat); bic_table$Boot_LRT_P_K1_vs_K2[c(idx_1, idx_2)] <- c(1.0, boot_p)
     bic_table$Boot_LRT_Stat_prev[idx_2] <- b12$lrt_stat; bic_table$Boot_LRT_P_prev[idx_2] <- boot_p
   }
   fails_k12_gate <- function(delta_icl, bp) {
     if (isTRUE(is_intra_gmm)) {
       if (!(is.finite(bp) && bp < 0.05)) return(TRUE)
       if (has_st) {
-        st_pass <- (st_k >= 2L) && (st_bic >= 10.0)
         nu1_v <- if (!is.null(student_t_res$nu1) && is.finite(student_t_res$nu1)) as.numeric(student_t_res$nu1) else 60.0
-        heavy_tail_veto <- (st_k <= 1L) && (nu1_v < 20.0)
-        icl_ok <- is.finite(delta_icl) && (delta_icl > 0.0) && !heavy_tail_veto
-        return(!(st_pass || icl_ok))
+        return(!(((st_k >= 2L) && (st_bic >= 10.0)) || (is.finite(delta_icl) && (delta_icl > 0.0) && !((st_k <= 1L) && (nu1_v < 20.0)))))
       }
       return(!(is.finite(delta_icl) && delta_icl > 0.0))
     }
@@ -238,8 +235,8 @@ apply_gmm_icl_bootstrap_gate <- function(X_core, X_pcs, bic_table, best_k, best_
     if (isTRUE(is_intra_gmm)) {
       if (!(is.finite(bp) && bp < 0.05)) return(TRUE)
       if (is.finite(delta_icl) && delta_icl > 0.0) return(FALSE)
-      if (has_st && st_k >= as.integer(k_seq) && st_bic >= 10.0) return(FALSE)
-      return(TRUE)
+      st_step <- if (!is.null(st_prev_map) && (as.character(k_seq) %in% names(st_prev_map))) suppressWarnings(as.numeric(st_prev_map[[as.character(k_seq)]])) else if (has_st && !is.null(student_t_res$delta_bic_prev) && identical(st_k, as.integer(k_seq))) suppressWarnings(as.numeric(student_t_res$delta_bic_prev)) else NA_real_
+      return(!(has_st && (st_k >= as.integer(k_seq)) && is.finite(st_step) && (st_step >= 6.0)))
     }
     is.finite(delta_icl) && delta_icl <= 0.0 && is.finite(bp) && bp >= 0.05
   }

@@ -182,11 +182,16 @@ nov_rows <- rbind(
   mk_nov("N_SP", "ENT_NEWSP", 30.5, -84.5, TRUE, 0.002, "NONE", 7.8, 12, "Carbonate_Calcareous", TRUE, 70, TRUE, 0.85, 0.04, "CL_EXCL_1", "4x", "Packera aurea"),
   mk_nov("N_PEND", "ENT_PENDDNA", 34.5, -84.0, TRUE, 0.004, "NONE", 8.0, 15, "Ultramafic_Serpentine", TRUE, 75, FALSE, NA_real_, NA_real_, "", "", "Packera aurea"),
   mk_nov("N_HYB", "ENT_HYB", 36.8, -83.1, FALSE, NA_real_, "", 6.7, 105, "Carbonate_Calcareous", FALSE, NA_real_, TRUE, NA_real_, 0.52, "CL_HYB", "3x", "Packera paupercula", "Packera aurea", "Packera paupercula"),
-  mk_nov("N_VAR", "ENT_VAR", 35.1, -80.2, TRUE, 0.40, "Packera aurea", 8.1, 10, "Ultramafic_Serpentine", FALSE, NA_real_, TRUE, 0.12, 0.03, "CL_Packera_aurea", "2x", "Packera aurea"),
+  mk_nov("N_VAR", "ENT_VAR", 35.1, -80.2, TRUE, 0.10, "Packera aurea", 8.1, 10, "Ultramafic_Serpentine", FALSE, NA_real_, TRUE, 0.35, 0.03, "CL_Packera_aurea", "2x", "Packera aurea"),
   mk_nov("N_CON", "ENT_CONSP", 35.8, -79.2, TRUE, 0.55, "Packera aurea", 5.2, 138, "Felsic_Granitic_Gneiss", TRUE, 111, TRUE, 0.08, 0.02, "CL_Packera_aurea", "2x", "Packera aurea"),
-  mk_nov("N_PROV", "ENT_PROV", 36.0, -79.5, FALSE, NA_real_, "", 8.2, 12, "Ultramafic_Serpentine", FALSE, NA_real_, FALSE, NA_real_, NA_real_, "", "", "Packera aurea")
+  mk_nov("N_PROV", "ENT_PROV", 36.0, -79.5, FALSE, NA_real_, "", 8.2, 12, "Ultramafic_Serpentine", FALSE, NA_real_, FALSE, NA_real_, NA_real_, "", "", "Packera aurea"),
+  mk_nov("N_3X", "ENT_3X_CLONE", 36.6, -83.1, FALSE, NA_real_, "", 6.8, 108, "Carbonate_Calcareous", FALSE, NA_real_, TRUE, NA_real_, 0.10, "CL_Packera_paupercula", "3x", "Packera paupercula"),
+  mk_nov("N_INDET", "ENT_INDET_0DIV", 35.7, -79.1, TRUE, 0.12, "Packera aurea", 5.3, 135, "Felsic_Granitic_Gneiss", FALSE, NA_real_, FALSE, NA_real_, NA_real_, "", "", "Packera aurea"),
+  { u_r <- mk_nov("N_UNSEQ_INT", "ENT_UNSEQ_INT", 35.9, -79.0, TRUE, 0.50, "Packera aurea", 8.0, 15, "Felsic_Granitic_Gneiss", FALSE, NA_real_, FALSE, NA_real_, NA_real_, "", "", "Packera aurea"); u_r$PC1 <- 2.0; u_r$PC2 <- 1.5; u_r }
 )
-all_df <- rbind(ref_df, nov_rows)
+# Add sympatric P. paupercula neighbor at 35.9, -79.0 so ENT_UNSEQ_INT sits midway between sympatric parents with ZERO DNA
+sym_pau <- ref_df[16L, , drop = FALSE]; sym_pau$catalogNumber <- "PAU_SYM_01"; sym_pau$decimalLatitude <- 35.901; sym_pau$decimalLongitude <- -79.001
+all_df <- rbind(ref_df, sym_pau, nov_rows)
 res <- evaluate_novel_entity_consensus(all_df, user_q_csv = "")
 es <- res$entity_summary
 render_novel_taxa_consensus_plate_png(ref_df, res$voucher_details, es, out_png = out_png)
@@ -231,15 +236,15 @@ class TestNovelTaxaOverhaul(unittest.TestCase):
             uq_path = ws / "data" / "taxonomy" / "user_query_vouchers.csv"
             uq_path.parent.mkdir(parents=True, exist_ok=True)
             pd.DataFrame([
-                {"catalogNumber": "NCU00445867", "population_id": "VAL1", "nearest_reference_taxon_hint": "Packera paupercula"},
-                {"catalogNumber": "NCU00445858", "population_id": "VAL2", "nearest_reference_taxon_hint": "Packera millefolia"},
-                {"catalogNumber": "NCU00445611", "population_id": "GA_CAT1", "nearest_reference_taxon_hint": "Packera anonyma"},
-                {"catalogNumber": "NCU00445855", "population_id": "GA_CAT1", "nearest_reference_taxon_hint": "Packera anonyma"},
+                {"catalogNumber": "NCU00445867", "population_id": "PACPAUVAL1", "nearest_reference_taxon_hint": "Packera paupercula"},
+                {"catalogNumber": "NCU00445858", "population_id": "PACMILVAL1", "nearest_reference_taxon_hint": "Packera millefolia"},
+                {"catalogNumber": "NCU00445611", "population_id": "NCU00445611+5855", "nearest_reference_taxon_hint": "Packera paupercula"},
+                {"catalogNumber": "NCU00445855", "population_id": "NCU00445611+5855", "nearest_reference_taxon_hint": "Packera paupercula"},
             ]).to_csv(uq_path, index=False)
 
             uq_map = load_user_query_vouchers(ws)
-            self.assertEqual(resolve_novel_population_override("NCU00445867", uq_map), "VAL1")
-            self.assertEqual(resolve_novel_population_override("NCU00445858", uq_map), "VAL2")
+            self.assertEqual(resolve_novel_population_override("NCU00445867", uq_map), "PACPAUVAL1")
+            self.assertEqual(resolve_novel_population_override("NCU00445858", uq_map), "PACMILVAL1")
 
             df = pd.DataFrame([
                 {"catalogNumber": "NCU00445867", "species_standardized": NOVEL_SPECIES_LABEL, "concept_synonymy_status": NOVEL_CONCEPT_STATUS, "decimalLatitude": 36.680, "decimalLongitude": -83.140},
@@ -253,14 +258,14 @@ class TestNovelTaxaOverhaul(unittest.TestCase):
             df = assign_novel_entity_ids(df, workspace_root=ws)
             df = detect_sympatric_novel_context(df, max_km=5.0, workspace_root=ws)
             eids = dict(zip(df["catalogNumber"], df["novel_entity_id"]))
-            # Zero geographic auto-merging at Joe Mountain: identical lat/lon stays SOLO_<cat>
-            self.assertEqual(eids["NCU00441996"], "SOLO_NCU00441996")
-            self.assertEqual(eids["NCU00441997"], "SOLO_NCU00441997")
-            # Explicit curated population_id separates VAL1 vs VAL2 and unites GA_CAT1
-            self.assertEqual(eids["NCU00445867"], "VAL1")
-            self.assertEqual(eids["NCU00445858"], "VAL2")
-            self.assertEqual(eids["NCU00445611"], "GA_CAT1")
-            self.assertEqual(eids["NCU00445855"], "GA_CAT1")
+            # Zero geographic auto-merging at Joe Mountain: identical lat/lon stays bare barcode (no SOLO_ prefix)
+            self.assertEqual(eids["NCU00441996"], "NCU00441996")
+            self.assertEqual(eids["NCU00441997"], "NCU00441997")
+            # Explicit curated population_id preserves Brandon's real project IDs & voucher IDs
+            self.assertEqual(eids["NCU00445867"], "PACPAUVAL1")
+            self.assertEqual(eids["NCU00445858"], "PACMILVAL1")
+            self.assertEqual(eids["NCU00445611"], "NCU00445611+5855")
+            self.assertEqual(eids["NCU00445855"], "NCU00445611+5855")
             # Sympatric context flagged at both Joe Mountain and Lee Co. VA
             sym = dict(zip(df["catalogNumber"], df["sympatric_context_flag"]))
             self.assertTrue(sym["NCU00441996"] and sym["NCU00441997"] and sym["NCU00445867"] and sym["NCU00445858"])
@@ -376,8 +381,8 @@ class TestNovelTaxaOverhaul(unittest.TestCase):
             self.assertFalse(res["qc_ref_uncal"])
             self.assertIn("Packera dubia", res["cps_match"])
             self.assertEqual(res["cps_novel"], "NONE")
-            self.assertEqual(res["n_entities"], 6)
-            self.assertEqual(res["n_vouchers"], 6)
+            self.assertEqual(res["n_entities"], 9)
+            self.assertEqual(res["n_vouchers"], 9)
             self.assertFalse(res["nov_types_any"])
             self.assertGreater(res["ed_z_newsp"], 2.0)
             self.assertEqual(res["morph_hyb"], "MISSING")
@@ -390,6 +395,10 @@ class TestNovelTaxaOverhaul(unittest.TestCase):
             self.assertEqual(ranks["ENT_VAR"], "Recommended_Infraspecific_Variety")
             self.assertEqual(ranks["ENT_CONSP"], "Conspecific_Synonym")
             self.assertEqual(ranks["ENT_PROV"], "Provisional_Single_Stream_Pending_Evidence")
+            self.assertEqual(ranks["ENT_3X_CLONE"], "Putative_Triploid_Clone_or_Hybrid")
+            self.assertEqual(ranks["ENT_INDET_0DIV"], "Indeterminate_Pending_Sampling")
+            # Unsequenced sympatric morphospace intermediate MUST NOT be called a hybrid without genetic evidence
+            self.assertEqual(ranks["ENT_UNSEQ_INT"], "Recommended_Infraspecific_Variety")
             self.assertTrue(res["png_exists"])
 
 

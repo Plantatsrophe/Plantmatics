@@ -57,8 +57,13 @@ def _adjudicate_trait_row(row: pd.Series) -> Tuple[str, str]:
     e_inst = _safe_num(row, "eta2_institution", 0.0)
     e_phe = _safe_num(row, "eta2_phenophase", 0.0)
     kw_p = _safe_num(row, "kw_p_15sp", 1.0)
-    fna_dir = True if "PC" in tr else bool(row.get("fna_direction_matches", True))
+    default_sign = 0.0 if ("PC" in tr or tr in {"pixels_per_mm", "lamina_curvature"}) else 1.0
+    exp_sign = int(_safe_num(row, "fna_expected_sign", default_sign))
+    fna_dir = True if exp_sign == 0 else bool(row.get("fna_direction_matches", True))
+    fna_p = _safe_num(row, "fna_mw_p", 1.0)
     fna_q = _safe_num(row, "fna_bh_q", 1.0)
+    fna_r = _safe_num(row, "fna_rank_biserial_r", 0.0)
+    n_valid = _safe_num(row, "n_valid", _safe_num(row, "n_gold_silver", _safe_num(row, "n_measured_gs", 0.0)))
     ccc_ds = _safe_num(row, "ccc_downsample_065x", np.nan)
     ccc_exp = _safe_num(row, "ccc_exposure_warm", np.nan)
     ccc_rot = _safe_num(row, "ccc_rotate_180", np.nan)
@@ -68,14 +73,20 @@ def _adjudicate_trait_row(row: pd.Series) -> Tuple[str, str]:
             return "CALIBRATION_ANCHOR_PASS", f"Ruler calibration scales cleanly under 0.65x downsampling (CCC={ccc_ds:.3f})."
         return "CONDITIONAL_NEEDS_GUARD", f"Ruler lattice sensitivity under 0.65x downsampling (CCC={ccc_ds:.3f})."
 
-    notes: List[str] = []
     if tr == "blade_cie_l_norm" or (np.isfinite(ccc_exp) and ccc_exp < 0.65):
-        return "ARTIFACT_OR_DRIFT_PRONE", f"Drifts under +8 L* camera exposure shift (CCC={ccc_exp:.3f}) or institution rig (eta2_inst={e_inst:.3f}); sheet-referenced delta required."
-    if np.isfinite(e_tax) and np.isfinite(e_tech) and e_tech > e_tax and e_tech >= 0.04:
-        return "ARTIFACT_OR_DRIFT_PRONE", f"Technical nuisance variance (eta2={e_tech:.3f}) exceeds interspecific biological signal (eta2={e_tax:.3f})."
+        return "QUARANTINE_ARTIFACT_OR_DRIFT", f"Drifts under +8 L* camera exposure shift (CCC={ccc_exp:.3f}) or institution rig (eta2_inst={e_inst:.3f}); sheet-referenced delta required."
+    if not np.isfinite(e_tax) or not np.isfinite(n_valid) or n_valid < 150.0:
+        n_disp = 0 if not np.isfinite(n_valid) else int(n_valid)
+        return "QUARANTINE_INSUFFICIENT_COVERAGE", f"Insufficient non-missing Gold/Silver coverage (n_valid={n_disp} < 150, eta2_taxon={e_tax}) for biological validation."
+    if np.isfinite(e_tech) and e_tech >= e_tax:
+        sn_ratio = e_tax / max(e_tech, 1e-6)
+        return "QUARANTINE_TECH_NUISANCE", f"Technical nuisance variance (eta2_tech={e_tech:.3f}) meets or exceeds biological signal (eta2_taxon={e_tax:.3f}, S/N={sn_ratio:.2f} < 1.0)."
+    if exp_sign != 0 and np.isfinite(fna_p) and fna_p < 0.01 and ((np.isfinite(fna_r) and (fna_r * float(exp_sign)) < 0.0) or (not np.isfinite(fna_r) and not fna_dir)):
+        return "QUARANTINE_INVERTED_FNA", f"Statistically inverted against expected FNA directionality (p={fna_p:.3g}, rank-biserial r={fna_r:.3f}); cut-stem or pressing bias."
     if kw_p > 0.05 and fna_q > 0.05:
         return "WEAK_OR_UNINFORMATIVE", f"Weak interspecific signal across 15 species (KW p={kw_p:.3g}, FNA q={fna_q:.3g})."
 
+    notes: List[str] = []
     if not fna_dir and fna_q < 0.05:
         notes.append("inverted vs simple FNA expectation (check phenophase/allometry confounding)")
     if np.isfinite(e_dpi) and e_dpi >= 0.04:
@@ -91,7 +102,7 @@ def _adjudicate_trait_row(row: pd.Series) -> Tuple[str, str]:
 
     if notes:
         return "CONDITIONAL_WITH_GUARD", "; ".join(notes)
-    return "PASS_BIOLOGICAL", f"Strong biological signal (eta2_taxon={e_tax:.3f}, KW p={kw_p:.2g}) with low technical drift (eta2_tech={e_tech:.3f})."
+    return "PASS_BIOLOGICAL", f"Strong biological signal (n={int(n_valid)}, eta2_taxon={e_tax:.3f}, KW p={kw_p:.2g}) with low technical drift (eta2_tech={e_tech:.3f})."
 
 
 def main() -> None:
@@ -146,6 +157,7 @@ def main() -> None:
     merged = merged.merge(g1.drop(columns=["family"], errors="ignore"), on="trait_name", how="left")
     if not g3.empty:
         merged = merged.merge(g3, on="trait_name", how="left")
+    merged["n_valid"] = merged["n_gold_silver"].combine_first(merged["n_measured_gs"]) if "n_gold_silver" in merged.columns else merged["n_measured_gs"]
 
     verdicts, notes = zip(*[_adjudicate_trait_row(r) for _, r in merged.iterrows()])
     merged["audit_verdict"] = list(verdicts)

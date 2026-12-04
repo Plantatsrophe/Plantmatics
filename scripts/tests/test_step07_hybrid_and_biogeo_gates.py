@@ -237,12 +237,12 @@ class TestStep07HybridAndBiogeoGates(unittest.TestCase):
 
     def test_five_gate_hybrid_swarm_pass_and_veto_conditions(self) -> None:
         r = self.res
-        for key in ("h_deme1", "h_deme2", "h_x", "h_g1"):
-            self.assertEqual(r[key]["sub"], "Hybrid_Introgressant", f"{key} should pass 5-gate hybrid check")
-            self.assertTrue(bool(r[key]["coh"]))
-            self.assertEqual({r[key]["p1"], r[key]["p2"]}, {"Packera dubia", "Packera aurea"})
-        for key in ("h_allo", "h_alloch", "h_off", "h_sing", "h_buck"):
-            self.assertNotEqual(r[key]["sub"], "Hybrid_Introgressant", f"{key} must fail hybrid gates")
+        # Strict genetic-corroboration invariant: ONLY genetically corroborated h_g1 receives Hybrid_Introgressant
+        self.assertEqual(r["h_g1"]["sub"], "Hybrid_Introgressant", "h_g1 with G1 DNA admixture must pass hybrid check")
+        self.assertTrue(bool(r["h_g1"]["coh"]))
+        self.assertEqual({r["h_g1"]["p1"], r["h_g1"]["p2"]}, {"Packera dubia", "Packera aurea"})
+        for key in ("h_deme1", "h_deme2", "h_x", "h_allo", "h_alloch", "h_off", "h_sing", "h_buck"):
+            self.assertNotEqual(r[key]["sub"], "Hybrid_Introgressant", f"Unsequenced {key} must not be called Hybrid_Introgressant without DNA")
             self.assertFalse(bool(r[key]["coh"]))
         self.assertEqual(r["h_buck"]["sub"], "Confirmed_Species")
         self.assertFalse(bool(r["intra_can_hyb"]))

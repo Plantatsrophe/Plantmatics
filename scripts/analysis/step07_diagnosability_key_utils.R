@@ -79,6 +79,35 @@ hydrate_ecotypes_from_stage4 <- function(df, s4_mc_path) {
   df
 }
 
+.resolve_locus_classicus_mask_s06d <- function(df, lc_csv = "data/taxonomy/curated_locus_classicus.csv") {
+  n <- nrow(df); if (n == 0L) return(list(mask = logical(0), wants_lithic = FALSE))
+  is_t <- if ("is_type_specimen" %in% names(df)) (!is.na(df$is_type_specimen) & as.logical(df$is_type_specimen)) else rep(FALSE, n)
+  cs_v <- if ("concept_synonymy_status" %in% names(df)) tolower(.nz_s06d(df$concept_synonymy_status)) else rep("", n)
+  hom_t <- is_t & !grepl("heterotypic", cs_v)
+  sp_v <- if ("species_standardized" %in% names(df)) tolower(.nz_s06d(df$species_standardized)) else rep("", n)
+  u_sp <- unique(sp_v[nzchar(sp_v) & sp_v != "packera sp. nov."]); wants_lithic <- FALSE; lc_hit <- rep(FALSE, n)
+  if (length(u_sp) >= 1L && file.exists(lc_csv)) {
+    lc_df <- tryCatch(utils::read.csv(lc_csv, stringsAsFactors = FALSE), error = function(e) data.frame())
+    if (nrow(lc_df) > 0L && all(c("species_standardized", "locus_classicus_text") %in% names(lc_df))) {
+      m_lc <- which(tolower(.nz_s06d(lc_df$species_standardized)) %in% u_sp)
+      if (length(m_lc) > 0L) {
+        lc_txt <- tolower(paste(lc_df$locus_classicus_text[m_lc], if ("topotype_note" %in% names(lc_df)) lc_df$topotype_note[m_lc] else "", collapse = " "))
+        wants_lithic <- grepl("flatrock|granit|rock|outcrop|serpentin|limestone|glade|barren|cliff", lc_txt)
+        cty_m <- regmatches(lc_txt, gregexpr("[a-z]+([[:space:]]+[a-z]+)?[[:space:]]+count(y|ies)", lc_txt))[[1L]]
+        cty_toks <- unique(trimws(gsub("[[:space:]]+(and[[:space:]]+)?count(y|ies)$", "", gsub("^(.*[[:space:]])?and[[:space:]]+", "", cty_m))))
+        if (grepl("lancaster[[:space:]]+and[[:space:]]+kershaw", lc_txt)) cty_toks <- unique(c(cty_toks, "lancaster", "kershaw"))
+        d_cty <- tolower(gsub("[[:space:]]+county$", "", if ("county" %in% names(df)) .nz_s06d(df$county) else rep("", n)))
+        d_loc <- tolower(if ("locality" %in% names(df)) .nz_s06d(df$locality) else rep("", n))
+        lith_v <- if ("lithic_outcrop_index" %in% names(df)) suppressWarnings(as.numeric(df$lithic_outcrop_index)) else rep(NA_real_, n)
+        ro_v <- if ("is_rock_outcrop" %in% names(df)) (!is.na(df$is_rock_outcrop) & as.logical(df$is_rock_outcrop)) else rep(FALSE, n)
+        for (ct in cty_toks[nzchar(cty_toks)]) lc_hit <- lc_hit | (d_cty == ct) | grepl(ct, d_loc, fixed = TRUE)
+        if (wants_lithic && any(lc_hit & (ro_v | (is.finite(lith_v) & lith_v >= 0.35)))) lc_hit <- lc_hit & (ro_v | (is.finite(lith_v) & lith_v >= 0.35))
+      }
+    }
+  }
+  list(mask = hom_t | lc_hit, wants_lithic = wants_lithic)
+}
+
 assign_stage06_candidate_lineages <- function(df, min_n = 5L) {
   n <- nrow(df)
   if (n == 0L) return(list(lineage = character(0), ss_lineage = "", valid_lineages = character(0), n_lineages = 0L))
@@ -88,79 +117,64 @@ assign_stage06_candidate_lineages <- function(df, min_n = 5L) {
   ss_v <- if ("sensu_stricto_ecotype_regime" %in% names(df)) .nz_s06d(df$sensu_stricto_ecotype_regime) else rep("", n)
   gmm_v <- if ("gmm_cluster" %in% names(df)) .nz_s06d(df$gmm_cluster) else rep("", n)
   lat_v <- if ("decimalLatitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLatitude)) else rep(NA_real_, n)
-  has_any_disj <- any(nzchar(sec_v) & sec_v != "Continuous_Range")
-  has_any_eco <- any(grepl("^Ecotype_", eco_v))
+  has_any_disj <- any(nzchar(sec_v) & sec_v != "Continuous_Range"); has_any_eco <- any(grepl("^Ecotype_", eco_v))
+  lc_info <- .resolve_locus_classicus_mask_s06d(df); lc_mask <- lc_info$mask
 
   ss_tok <- ""
-  nz_ss <- ss_v[nzchar(ss_v)]
-  if (length(nz_ss) > 0L) ss_tok <- names(sort(table(nz_ss), decreasing = TRUE))[1L]
+  if (any(lc_mask & grepl("^Ecotype_", eco_v))) ss_tok <- names(sort(table(eco_v[lc_mask & grepl("^Ecotype_", eco_v)]), decreasing = TRUE))[1L]
+  else if (length(nz_ss <- ss_v[nzchar(ss_v)]) > 0L) ss_tok <- names(sort(table(nz_ss), decreasing = TRUE))[1L]
 
   lin <- rep(NA_character_, n)
   if (has_any_disj && !has_any_eco) lin[is.finite(lat_v)] <- "Sensu_Stricto_Primary_Range_Core"
   if (any(m_eco <- grepl("^Ecotype_", eco_v))) lin[m_eco] <- .clean_regime_lbl(eco_v[m_eco], is_ss = nzchar(ss_tok) & (eco_v[m_eco] == ss_tok))
-  # Joint Biogeographic-Sector x Edaphic-Ecotype promotion with >=85% mutual overlap deduplication
+  prot_ss <- lc_mask | (has_any_eco & !is.na(lin) & grepl("^Sensu_Stricto_", lin))
   u_secs <- unique(sec_v[nzchar(sec_v) & (sec_v != "Continuous_Range")])
   for (sc in u_secs) {
-    m_sc <- (sec_v == sc); n_sc <- sum(m_sc); if (n_sc < min_n) next
-    existing_lbls <- unique(stats::na.omit(lin[m_sc]))
-    max_mut_ov <- 0.0
+    m_sc <- (sec_v == sc) & !prot_ss; n_sc <- sum(m_sc); if (n_sc < min_n) next
+    existing_lbls <- unique(stats::na.omit(lin[m_sc])); max_mut_ov <- 0.0
     for (el in existing_lbls) {
       n_el <- sum(!is.na(lin) & (lin == el)); n_int <- sum(m_sc & !is.na(lin) & (lin == el))
       ov_el <- n_int / max(1L, max(n_sc, n_el)); if (ov_el > max_mut_ov) max_mut_ov <- ov_el
     }
     if (max_mut_ov < 0.85) lin[m_sc] <- sc
   }
-  m_cry <- (sub_v == "Putative_Cryptic_Species") & nzchar(gmm_v); lin[m_cry] <- paste0("Cryptic_Morphotype_K", gmm_v[m_cry])
+  m_cry <- (sub_v == "Putative_Cryptic_Species") & nzchar(gmm_v) & !lc_mask; lin[m_cry] <- paste0("Cryptic_Morphotype_K", gmm_v[m_cry])
   cs_v <- if ("concept_synonymy_status" %in% names(df)) .nz_s06d(df$concept_synonymy_status) else rep("", n)
   sp_v <- if ("species_standardized" %in% names(df)) tolower(.nz_s06d(df$species_standardized)) else rep("", n)
   m_nov <- (cs_v == "Putative_Novel_Query") | (sp_v == "packera sp. nov.")
   if (any(m_nov)) lin[m_nov] <- "Putative_Novel_Query"
-  tab_l <- table(lin[!is.na(lin)])
-  valid_l <- names(tab_l[tab_l >= min_n])
-  if (length(valid_l) < 2L) {
-    tab_g <- table(gmm_v[nzchar(gmm_v) & !m_nov])
-    valid_g <- names(tab_g[tab_g >= min_n])
-    if (length(valid_g) >= 2L) {
-      lin <- ifelse(!m_nov & (gmm_v %in% valid_g), paste0("Morphotype_K", gmm_v), ifelse(m_nov, "Putative_Novel_Query", NA_character_))
-      tab_l <- table(lin[!is.na(lin)])
-      valid_l <- names(tab_l[tab_l >= min_n])
-    }
-  }
+  tab_l <- table(lin[!is.na(lin)]); valid_l <- names(tab_l[tab_l >= min_n])
   lin[!(lin %in% valid_l)] <- NA_character_
   ss_lin <- if (nzchar(ss_tok)) .clean_regime_lbl(ss_tok, is_ss = TRUE) else ""
   if (!nzchar(ss_lin) || !(ss_lin %in% valid_l)) {
     ss_pref <- valid_l[grepl("^Sensu_Stricto_", valid_l)]
-    non_nov <- setdiff(valid_l, "Putative_Novel_Query")
-    pool_ss <- if (length(non_nov) >= 1L) non_nov else valid_l
-    ss_lin <- if (length(ss_pref) >= 1L) ss_pref[1L] else if (length(pool_ss) >= 1L) names(sort(tab_l[pool_ss], decreasing = TRUE))[1L] else ""
+    pool_ss <- if (length(non_nov <- setdiff(valid_l, "Putative_Novel_Query")) >= 1L) non_nov else valid_l
+    if (length(ss_pref) >= 1L) ss_lin <- ss_pref[1L]
+    else if (length(pool_ss) >= 1L) {
+      tez_v <- if ("type_edaphic_z_score" %in% names(df)) suppressWarnings(as.numeric(df$type_edaphic_z_score)) else rep(NA_real_, n)
+      lith_v <- if ("lithic_outcrop_index" %in% names(df)) suppressWarnings(as.numeric(df$lithic_outcrop_index)) else rep(NA_real_, n)
+      sc_ss <- vapply(pool_ss, function(gl) {
+        ig <- which(!is.na(lin) & lin == gl)
+        100.0 * sum(lc_mask[ig]) - (if (any(is.finite(tez_v[ig]))) stats::median(tez_v[ig], na.rm = TRUE) else 0.0) +
+          (if (lc_info$wants_lithic && any(is.finite(lith_v[ig]))) 5.0 * stats::median(lith_v[ig], na.rm = TRUE) else 0.0)
+      }, numeric(1L))
+      ss_lin <- pool_ss[order(-sc_ss, pool_ss)[1L]]
+    } else ss_lin <- ""
   }
   list(lineage = lin, ss_lineage = ss_lin, valid_lineages = sort(valid_l), n_lineages = length(valid_l))
 }
 
 select_stage06_morph_features <- function(df, lineage_vec = NULL) {
-  pc_cols <- grep("^PC[0-9]+$", names(df), value = TRUE)
-  if (length(pc_cols) > 6L) pc_cols <- pc_cols[seq_len(6L)]
+  pc_cols <- utils::head(grep("^PC[0-9]+$", names(df), value = TRUE), 6L)
   ect_cols <- intersect(c("ECT_PC1", "ECT_PC2", "ECT_PC3", "ect_lobe_complexity"), names(df))
   sparse_organ_cols <- c("log1p_capitulum_count", "phyllary_tip_melanism_l", "corymb_peduncle_spacing_mm", "root_spread_ar", "stolon_bridge_score")
-  arch_cols <- intersect(c(
-    "aspect_ratio", "solidity", "dissection_index", "basal_cordate_index",
-    "terminal_lobe_area_frac", "margin_serration_index", "margin_tooth_acuteness",
-    "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm",
-    "auriculate_clasping_score", "heteroblasty_ect_distance",
-    "base_angle_deg", "apex_angle_deg", "lamina_curvature", "petiole_to_blade_ratio",
-    sparse_organ_cols
-  ), names(df))
+  arch_cols <- intersect(c("aspect_ratio", "solidity", "dissection_index", "basal_cordate_index", "terminal_lobe_area_frac", "margin_serration_index", "margin_tooth_acuteness", "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm", "auriculate_clasping_score", "heteroblasty_ect_distance", "base_angle_deg", "apex_angle_deg", "lamina_curvature", "petiole_to_blade_ratio", sparse_organ_cols), names(df))
   cand <- unique(c(pc_cols, ect_cols, arch_cols))
   use_mask <- if (!is.null(lineage_vec) && sum(!is.na(lineage_vec)) >= 12L) !is.na(lineage_vec) else rep(TRUE, nrow(df))
-  denom <- max(1L, sum(use_mask))
-  keep <- character(0)
+  denom <- max(1L, sum(use_mask)); keep <- character(0)
   for (cl in cand) {
-    v <- suppressWarnings(as.numeric(df[[cl]][use_mask]))
-    fin <- v[is.finite(v)]
-    min_cov <- if (cl %in% sparse_organ_cols) 0.25 else 0.55
-    if (length(fin) >= 12L && stats::sd(fin) > 1e-6 && (length(fin) / denom) >= min_cov) {
-      keep <- c(keep, cl)
-    }
+    fin <- suppressWarnings(as.numeric(df[[cl]][use_mask])); fin <- fin[is.finite(fin)]
+    if (length(fin) >= 12L && stats::sd(fin) > 1e-6 && (length(fin) / denom) >= (if (cl %in% sparse_organ_cols) 0.25 else 0.55)) keep <- c(keep, cl)
   }
   keep
 }
@@ -188,60 +202,59 @@ select_stage06_morph_features <- function(df, lineage_vec = NULL) {
   list(pred = model$classes[max.col(P, ties.method = "first")], prob = P, max_prob = apply(P, 1L, max))
 }
 
-run_candidate_lineage_oof_cda <- function(df, lineage_vec, morph_cols, seed = 42L) {
-  n <- nrow(df)
-  valid_lin <- sort(unique(stats::na.omit(lineage_vec)))
-  G <- length(valid_lin)
+run_candidate_lineage_oof_cda <- function(df, lineage_vec, morph_cols = NULL, seed = 42L) {
+  n <- nrow(df); valid_lin <- sort(unique(stats::na.omit(lineage_vec))); G <- length(valid_lin)
+  if (is.null(morph_cols)) morph_cols <- select_stage06_morph_features(df, lineage_vec = lineage_vec)
+  morph_cols <- intersect(morph_cols, names(df))
   if (G < 2L || length(morph_cols) < 2L) {
     return(list(available = FALSE, global_oof_acc = NA_real_, recall_by_lin = stats::setNames(rep(NA_real_, G), valid_lin),
                 oof_pred = rep(NA_character_, n), oof_prob = rep(NA_real_, n), cv1 = rep(NA_real_, n), cv2 = rep(NA_real_, n), pair_df = data.frame()))
   }
-  X_raw <- as.matrix(df[, morph_cols, drop = FALSE]); storage.mode(X_raw) <- "double"; X_unimp <- X_raw
-  for (j in seq_len(ncol(X_raw))) {
-    col_v <- X_raw[, j]; med_j <- stats::median(col_v[is.finite(col_v)])
-    col_v[!is.finite(col_v)] <- if (is.finite(med_j)) med_j else 0.0; X_raw[, j] <- col_v
-  }
   tier_v <- if ("determiner_tier" %in% names(df)) .nz_s06d(df$determiner_tier) else rep("Tier_2_Silver", n)
   is_type_v <- if ("is_type_specimen" %in% names(df)) (!is.na(df$is_type_specimen) & as.logical(df$is_type_specimen)) else rep(FALSE, n)
   is_basal_v <- if ("morph_tier_source" %in% names(df)) !(.nz_s06d(df$morph_tier_source) %in% c("Cauline_Only_Fallback", "Transitional_Passive")) else rep(TRUE, n)
-
-  gs_mask <- !is.na(lineage_vec) & is_basal_v & (tier_v %in% c("Tier_0_Type", "Tier_1_Gold", "Tier_2_Silver") | is_type_v)
-  train_mask <- gs_mask
-  for (g in valid_lin) {
-    if (sum(train_mask & lineage_vec == g, na.rm = TRUE) < 8L) {
-      train_mask[!is.na(lineage_vec) & lineage_vec == g & is_basal_v] <- TRUE
-    }
-  }
+  train_mask <- !is.na(lineage_vec) & is_basal_v & (tier_v %in% c("Tier_0_Type", "Tier_1_Gold", "Tier_2_Silver") | is_type_v)
+  for (g in valid_lin) if (sum(train_mask & lineage_vec == g, na.rm = TRUE) < 8L) train_mask[!is.na(lineage_vec) & lineage_vec == g & is_basal_v] <- TRUE
   lat_v <- if ("decimalLatitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLatitude)) else rep(NA_real_, n)
   lon_v <- if ("decimalLongitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLongitude)) else rep(NA_real_, n)
   st_v <- if ("stateProvince" %in% names(df)) .nz_s06d(df$stateProvince) else rep("UNK", n)
   inst_v <- if ("institutionCode" %in% names(df)) .nz_s06d(df$institutionCode) else rep("INST", n)
-  blk_v <- ifelse(is.finite(lat_v) & is.finite(lon_v),
-                  paste0("GEO_", round(lat_v * 2.0) / 2.0, "_", round(lon_v * 2.0) / 2.0),
-                  paste0("ADM_", st_v, "_", inst_v))
+  blk_v <- ifelse(is.finite(lat_v) & is.finite(lon_v), paste0("GEO_", round(lat_v / 0.225), "_", round(lon_v / 0.275)), paste0("ADM_", st_v, "_", inst_v))
 
-  tr_idx <- which(train_mask)
-  set.seed(seed)
-  K_folds <- 5L
-  fold_assign <- integer(length(tr_idx))
+  tr_idx <- which(train_mask); set.seed(seed); K_folds <- 5L; fold_assign <- integer(length(tr_idx)); single_deme_lin <- character(0)
   for (g in valid_lin) {
-    loc_g <- which(lineage_vec[tr_idx] == g)
-    blks_g <- unique(blk_v[tr_idx[loc_g]])
+    loc_g <- which(lineage_vec[tr_idx] == g); blks_g <- unique(blk_v[tr_idx[loc_g]])
     if (length(blks_g) >= 2L) {
       blk_f <- stats::setNames(((seq_along(blks_g) - 1L) %% min(K_folds, length(blks_g))) + 1L, sample(blks_g))
       fold_assign[loc_g] <- blk_f[blk_v[tr_idx[loc_g]]]
     } else {
-      fold_assign[loc_g] <- ((seq_along(loc_g) - 1L) %% min(K_folds, length(loc_g))) + 1L
+      single_deme_lin <- c(single_deme_lin, g); fold_assign[loc_g] <- 0L
     }
   }
+  phot_cols <- intersect(c("blade_cie_l_median", "blade_cie_a_median", "blade_cie_b_median", "phyllary_tip_melanism_l"), morph_cols)
+  center_phot_fold <- function(X_tr_m, inst_tr, X_te_m, inst_te) {
+    if (length(phot_cols) == 0L || !any(nzchar(inst_tr))) return(list(tr = X_tr_m, te = X_te_m))
+    for (pc in intersect(phot_cols, colnames(X_tr_m))) {
+      vt <- X_tr_m[, pc]; ok <- is.finite(vt) & nzchar(inst_tr); if (sum(ok) < 20L) next
+      gm <- stats::median(vt[ok]); tb <- table(inst_tr[ok])
+      for (ic in names(tb[tb >= 8L])) {
+        sh <- (as.numeric(tb[[ic]]) / (as.numeric(tb[[ic]]) + 10.0)) * (stats::median(vt[ok & inst_tr == ic]) - gm)
+        X_tr_m[inst_tr == ic, pc] <- X_tr_m[inst_tr == ic, pc] - sh; X_te_m[inst_te == ic, pc] <- X_te_m[inst_te == ic, pc] - sh
+      }
+    }
+    list(tr = X_tr_m, te = X_te_m)
+  }
 
-  oof_pred_tr <- character(length(tr_idx))
-  oof_prob_tr <- numeric(length(tr_idx))
+  X_unimp <- as.matrix(df[, morph_cols, drop = FALSE]); storage.mode(X_unimp) <- "double"
+  oof_pred_tr <- rep(NA_character_, length(tr_idx)); oof_prob_tr <- rep(NA_real_, length(tr_idx))
   oof_mat_tr <- matrix(NA_real_, nrow = length(tr_idx), ncol = G, dimnames = list(NULL, valid_lin))
-  for (f in sort(unique(fold_assign))) {
+  for (f in sort(unique(fold_assign[fold_assign >= 1L]))) {
     in_te <- which(fold_assign == f); in_tr <- which(fold_assign != f)
-    if (length(in_tr) < G + 2L || length(unique(lineage_vec[tr_idx[in_tr]])) < G) in_tr <- seq_along(tr_idx)
-    X_f_tr <- X_unimp[tr_idx[in_tr], , drop = FALSE]; X_f_te <- X_unimp[tr_idx[in_te], , drop = FALSE]
+    if (length(in_tr) < G + 2L || length(unique(lineage_vec[tr_idx[in_tr]])) < G) next
+    f_cols <- intersect(morph_cols, select_stage06_morph_features(df[tr_idx[in_tr], , drop = FALSE], lineage_vec = lineage_vec[tr_idx[in_tr]]))
+    if (length(f_cols) < 2L) f_cols <- morph_cols
+    cp_f <- center_phot_fold(X_unimp[tr_idx[in_tr], f_cols, drop = FALSE], inst_v[tr_idx[in_tr]], X_unimp[tr_idx[in_te], f_cols, drop = FALSE], inst_v[tr_idx[in_te]])
+    X_f_tr <- cp_f$tr; X_f_te <- cp_f$te
     for (j in seq_len(ncol(X_f_tr))) {
       mj <- stats::median(X_f_tr[is.finite(X_f_tr[, j]), j]); if (!is.finite(mj)) mj <- 0.0
       X_f_tr[!is.finite(X_f_tr[, j]), j] <- mj; X_f_te[!is.finite(X_f_te[, j]), j] <- mj
@@ -256,17 +269,22 @@ run_candidate_lineage_oof_cda <- function(df, lineage_vec, morph_cols, seed = 42
   repro_mc <- intersect(c("log1p_capitulum_count"), colnames(X_unimp))
   has_repro_tr <- (is.finite(cap_raw_tr) & cap_raw_tr >= 1.0) | (if (length(repro_mc) > 0L) rowSums(is.finite(X_unimp[tr_idx, repro_mc, drop = FALSE])) >= 1L else rep(FALSE, length(tr_idx)))
   repro_recall <- stats::setNames(vapply(valid_lin, function(g) {
-    ig <- which(lineage_vec[tr_idx] == g & has_repro_tr)
-    if (length(ig) >= 4L) mean(oof_pred_tr[ig] == g) else NA_real_
+    ig <- which(lineage_vec[tr_idx] == g & has_repro_tr & !is.na(oof_pred_tr))
+    if (!(g %in% single_deme_lin) && length(ig) >= 4L) mean(oof_pred_tr[ig] == g) else NA_real_
   }, numeric(1L)), valid_lin)
   repro_oof_acc <- if (all(is.finite(repro_recall))) mean(repro_recall) else NA_real_
 
-  recall_by_lin <- stats::setNames(numeric(G), valid_lin)
-  for (g in valid_lin) {
-    ig <- which(lineage_vec[tr_idx] == g)
-    recall_by_lin[g] <- if (length(ig) > 0L) mean(oof_pred_tr[ig] == g) else NA_real_
+  recall_by_lin <- stats::setNames(rep(NA_real_, G), valid_lin)
+  for (g in setdiff(valid_lin, single_deme_lin)) {
+    ig <- which(lineage_vec[tr_idx] == g & !is.na(oof_pred_tr))
+    if (length(ig) > 0L) recall_by_lin[g] <- mean(oof_pred_tr[ig] == g)
   }
-  global_oof_acc <- mean(recall_by_lin, na.rm = TRUE)
+  global_oof_acc <- if (length(single_deme_lin) == 0L && any(is.finite(recall_by_lin))) mean(recall_by_lin, na.rm = TRUE) else NA_real_
+  cp_all <- center_phot_fold(X_unimp[tr_idx, , drop = FALSE], inst_v[tr_idx], X_unimp, inst_v); X_raw <- cp_all$te
+  for (j in seq_len(ncol(X_raw))) {
+    mj <- stats::median(cp_all$tr[is.finite(cp_all$tr[, j]), j]); if (!is.finite(mj)) mj <- 0.0
+    X_raw[!is.finite(X_raw[, j]), j] <- mj
+  }
 
   # Full model for canonical axes and ungeoreferenced / Bronze projection
   m_all <- colMeans(X_raw[tr_idx, , drop = FALSE])
@@ -320,6 +338,7 @@ run_candidate_lineage_oof_cda <- function(df, lineage_vec, morph_cols, seed = 42
        oof_pred = oof_pred_full, oof_prob = oof_prob_full, cv1 = cv1, cv2 = cv2,
        pair_df = do.call(rbind, pair_rows))
 }
+evaluate_stage06_oof_cda <- run_candidate_lineage_oof_cda
 
 .schoener_d_2d <- function(M, g_vec, ga, gb, bins = 64L) {
   in_p <- !is.na(g_vec) & (g_vec %in% c(ga, gb)) & (rowSums(is.finite(M)) > 0L)
@@ -336,10 +355,7 @@ run_candidate_lineage_oof_cda <- function(df, lineage_vec, morph_cols, seed = 42
   pc <- tryCatch(stats::prcomp(Ms, rank. = 2L)$x, error = function(e) Ms[, seq_len(min(2L, ncol(Ms))), drop = FALSE])
   .safe_bw <- function(v, span_ref) {
     h <- suppressWarnings(tryCatch(MASS::bandwidth.nrd(v), error = function(e) NA_real_))
-    if (is.finite(h) && h > 1e-6) return(h)
-    sv <- stats::sd(v, na.rm = TRUE)
-    if (is.finite(sv) && sv > 1e-6) return(max(1e-3, 1.06 * sv * length(v)^(-0.2)))
-    max(1e-3, 0.05 * max(span_ref, 1.0))
+    if (is.finite(h) && h > 1e-6) h else if (is.finite(sv <- stats::sd(v, na.rm = TRUE)) && sv > 1e-6) max(1e-3, 1.06 * sv * length(v)^(-0.2)) else max(1e-3, 0.05 * max(span_ref, 1.0))
   }
   if (ncol(pc) == 1L) {
     r1 <- range(pc[, 1L]); pad1 <- max(0.25, 0.15 * diff(r1))
@@ -387,40 +403,23 @@ augment_pairwise_niche_and_pheno <- function(df, lineage_vec, pair_df) {
     ia <- which(!is.na(lineage_vec) & lineage_vec == ga & is.finite(lat_v) & is.finite(lon_v))
     ib <- which(!is.na(lineage_vec) & lineage_vec == gb & is.finite(lat_v) & is.finite(lon_v))
     if (length(ia) >= 1L && length(ib) >= 1L) {
-      min_d <- if (exists("packera_haversine_km", mode = "function")) {
-        min(packera_haversine_km(lat_v[ia], lon_v[ia], lat_v[ib], lon_v[ib], pairwise = TRUE, earth_radius_km = 6371.0))
-      } else {
-        rad <- pi / 180.0
-        dlat <- outer(lat_v[ia] * rad, lat_v[ib] * rad, "-")
-        dlon <- outer(lon_v[ia] * rad, lon_v[ib] * rad, "-")
-        a_h <- sin(dlat / 2)^2 + outer(cos(lat_v[ia] * rad), cos(lat_v[ib] * rad), "*") * sin(dlon / 2)^2
-        min(6371.0 * 2.0 * asin(pmin(1.0, sqrt(pmax(0.0, a_h)))))
+      min_d <- if (exists("packera_haversine_km", mode = "function")) min(packera_haversine_km(lat_v[ia], lon_v[ia], lat_v[ib], lon_v[ib], pairwise = TRUE, earth_radius_km = 6371.0)) else {
+        rad <- pi / 180.0; dlat <- outer(lat_v[ia] * rad, lat_v[ib] * rad, "-"); dlon <- outer(lon_v[ia] * rad, lon_v[ib] * rad, "-")
+        min(6371.0 * 2.0 * asin(pmin(1.0, sqrt(pmax(0.0, sin(dlat / 2)^2 + outer(cos(lat_v[ia] * rad), cos(lat_v[ib] * rad), "*") * sin(dlon / 2)^2)))))
       }
-      gap_km[i] <- round(min_d, 1)
-      bar_type[i] <- if (min_d >= 200.0) "Allopatric_Geographic_Barrier" else "Parapatric_or_Mosaic_Contact"
-    } else {
-      gap_km[i] <- NA_real_; bar_type[i] <- "Unresolved_Contact"
-    }
+      gap_km[i] <- round(min_d, 1); bar_type[i] <- if (min_d >= 200.0) "Allopatric_Geographic_Barrier" else "Parapatric_or_Mosaic_Contact"
+    } else { gap_km[i] <- NA_real_; bar_type[i] <- "Unresolved_Contact" }
   }
-  pair_df$d_clim <- d_clim; pair_df$d_edaph <- d_edaph
-  pair_df$delta_hopkins_doy_days <- d_doy; pair_df$min_interlineage_gap_km <- gap_km
-  pair_df$contact_or_barrier_mode <- bar_type
-  pair_df
+  pair_df$d_clim <- d_clim; pair_df$d_edaph <- d_edaph; pair_df$delta_hopkins_doy_days <- d_doy; pair_df$min_interlineage_gap_km <- gap_km; pair_df$contact_or_barrier_mode <- bar_type; pair_df
 }
 
 build_dichotomous_key_table <- function(df, lineage_vec) {
-  valid_lin <- sort(unique(stats::na.omit(lineage_vec)))
-  if (length(valid_lin) < 2L) return(data.frame())
+  valid_lin <- sort(unique(stats::na.omit(lineage_vec))); if (length(valid_lin) < 2L) return(data.frame())
   if (!("capitula_count" %in% names(df)) && ("total_capitula" %in% names(df))) df$capitula_count <- df$total_capitula
   is_cal <- if ("is_calibrated_mm" %in% names(df)) (!is.na(df$is_calibrated_mm) & as.logical(df$is_calibrated_mm)) else rep(FALSE, nrow(df))
   mm_traits <- c("blade_length_mm", "blade_width_mm", "petiole_length_mm", "involucre_height_mm", "corymb_peduncle_spacing_mm", "corymb_span_mm", "plant_height_cm")
-  ratio_traits <- c("aspect_ratio", "petiole_to_blade_ratio", "solidity", "dissection_index", "basal_cordate_index",
-                    "terminal_lobe_area_frac", "base_angle_deg", "apex_angle_deg", "margin_serration_index",
-                    "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm", "auriculate_clasping_score",
-                    "heteroblasty_ect_distance", "capitula_count", "phyllary_tip_melanism_l",
-                    "root_spread_ar", "stolon_bridge_score")
-  cand_t <- intersect(c(mm_traits, ratio_traits), names(df))
-  rows_k <- list()
+  ratio_traits <- c("aspect_ratio", "petiole_to_blade_ratio", "solidity", "dissection_index", "basal_cordate_index", "terminal_lobe_area_frac", "base_angle_deg", "apex_angle_deg", "margin_serration_index", "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm", "auriculate_clasping_score", "heteroblasty_ect_distance", "capitula_count", "phyllary_tip_melanism_l", "root_spread_ar", "stolon_bridge_score")
+  cand_t <- intersect(c(mm_traits, ratio_traits), names(df)); rows_k <- list()
   for (tr in cand_t) {
     v <- suppressWarnings(as.numeric(df[[tr]]))
     if (tr %in% mm_traits) v[!is_cal] <- NA_real_

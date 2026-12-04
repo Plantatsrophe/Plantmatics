@@ -235,7 +235,6 @@ main_stage06_diagnosability <- function() {
 
   s4_sibling_mc <- file.path(dirname(src_dir), "04_spatial_thin_field_audit", "data", "tables", "multimodal_conflict_flags.csv")
   merged <- hydrate_ecotypes_from_stage4(merged, s4_sibling_mc)
-  merged <- center_stage06_photometry_by_institution(merged)
   if (!("log1p_capitulum_count" %in% names(merged)) && any(c("capitula_count", "total_capitula") %in% names(merged))) {
     cc_v <- suppressWarnings(as.numeric(merged[[if ("capitula_count" %in% names(merged)) "capitula_count" else "total_capitula"]]))
     merged$log1p_capitulum_count <- ifelse(is.finite(cc_v) & cc_v >= 1, round(log1p(cc_v), 5), NA_real_)
@@ -243,6 +242,7 @@ main_stage06_diagnosability <- function() {
   lin_res <- assign_stage06_candidate_lineages(merged, min_n = 5L)
   morph_cols <- select_stage06_morph_features(merged, lineage_vec = lin_res$lineage)
   oof_res <- run_candidate_lineage_oof_cda(merged, lin_res$lineage, morph_cols)
+  merged <- center_stage06_photometry_by_institution(merged)
   pair_df <- if (isTRUE(oof_res$available)) augment_pairwise_niche_and_pheno(merged, lin_res$lineage, oof_res$pair_df) else data.frame()
   key_df <- build_dichotomous_key_table(merged, lin_res$lineage)
   sep_axes_res <- select_stage06_separating_eco_axes(merged, lin_res$lineage, key_df = key_df)

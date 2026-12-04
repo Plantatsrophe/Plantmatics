@@ -23,6 +23,7 @@ compute_type_specimen_morph_control <- function(
       type_rank = integer(0),
       has_empirical_type_anchor = logical(0),
       type_morph_mahal_d2 = numeric(0),
+      type_morph_df = integer(0),
       nearest_type_morph_taxon = character(0),
       nearest_type_basionym = character(0),
       nearest_type_basionym_d2 = numeric(0),
@@ -296,7 +297,7 @@ compute_type_specimen_morph_control <- function(
     }
   }
 
-  osr_res <- .compute_open_set_recognition_metrics(df, X_mat, S_inv, d2_mat, active_taxa, taxa_vec, gmm_cl)
+  osr_res <- .compute_open_set_recognition_metrics(df, X_mat, S_inv, d2_mat, active_taxa, taxa_vec, gmm_cl, has_emp_map = has_emp_map, type_anchor_rows_list = type_anchor_rows_list)
 
   eff_df_vec <- rep(as.integer(max(1L, p)), n)
   if (length(no_efa_idx) > 0L) {
@@ -359,6 +360,7 @@ compute_type_specimen_morph_control <- function(
     type_rank = as.integer(type_rank),
     has_empirical_type_anchor = as.logical(has_empirical_type_anchor),
     type_morph_mahal_d2 = as.numeric(type_morph_mahal_d2),
+    type_morph_df = as.integer(eff_df_vec),
     nearest_type_morph_taxon = as.character(nearest_type_morph_taxon),
     nearest_type_basionym = as.character(nearest_type_basionym),
     nearest_type_basionym_d2 = as.numeric(nearest_type_basionym_d2),

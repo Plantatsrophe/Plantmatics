@@ -167,19 +167,7 @@ if focal_raw:
 
             comp_file = next((p for p in comp_candidates if p.is_file() and p.stat().st_size > 0), None)
             aff_file = next((p for p in aff_candidates if p.is_file() and p.stat().st_size > 0), None)
-            if comp_file is not None:
-                cdf = pd.read_csv(comp_file, low_memory=False)
-                sp_c_col = 'species_standardized' if 'species_standardized' in cdf.columns else ('taxon' if 'taxon' in cdf.columns else None)
-                if sp_c_col is not None and 'consensus_complex_id' in cdf.columns:
-                    cdf['taxon_std'] = cdf[sp_c_col].apply(standardize_packera_taxon)
-                    focal_rows = cdf[cdf['taxon_std'] == focal_taxon]
-                    if not focal_rows.empty:
-                        f_cid = focal_rows['consensus_complex_id'].iloc[0]
-                        same_c = [
-                            col_std for col_std in cdf[(cdf['consensus_complex_id'] == f_cid) & (cdf['taxon_std'] != focal_taxon)]['taxon_std'].tolist()
-                            if isinstance(col_std, str) and col_std.startswith('Packera ') and col_std != focal_taxon
-                        ]
-                        discovered_neighbors.extend(same_c)
+            aff_strong = set()
             if aff_file is not None:
                 adf = pd.read_csv(aff_file, low_memory=False)
                 sp_a_col = 'species_standardized' if 'species_standardized' in adf.columns else ('taxon' if 'taxon' in adf.columns else None)
@@ -188,16 +176,22 @@ if focal_raw:
                     frow = adf[adf['taxon_std'] == focal_taxon]
                     if not frow.empty:
                         for col in adf.columns:
-                            if col in ('species_standardized', 'taxon', 'taxon_std'):
-                                continue
+                            if col in ('species_standardized', 'taxon', 'taxon_std'): continue
                             col_std = standardize_packera_taxon(col)
                             if isinstance(col_std, str) and col_std.startswith('Packera ') and col_std != focal_taxon:
                                 try:
-                                    val = float(frow[col].iloc[0])
-                                    if val >= min_affinity_val:
-                                        discovered_neighbors.append(col_std)
-                                except Exception:
-                                    pass
+                                    if float(frow[col].iloc[0]) >= max(0.15, min_affinity_val): aff_strong.add(col_std); discovered_neighbors.append(col_std)
+                                except Exception: pass
+            if comp_file is not None:
+                cdf = pd.read_csv(comp_file, low_memory=False)
+                sp_c_col = 'species_standardized' if 'species_standardized' in cdf.columns else ('taxon' if 'taxon' in cdf.columns else None)
+                if sp_c_col is not None and 'consensus_complex_id' in cdf.columns:
+                    cdf['taxon_std'] = cdf[sp_c_col].apply(standardize_packera_taxon)
+                    focal_rows = cdf[cdf['taxon_std'] == focal_taxon]
+                    if not focal_rows.empty:
+                        f_cid = focal_rows['consensus_complex_id'].iloc[0]
+                        same_c = [col_std for col_std in cdf[(cdf['consensus_complex_id'] == f_cid) & (cdf['taxon_std'] != focal_taxon)]['taxon_std'].tolist() if isinstance(col_std, str) and col_std.startswith('Packera ') and col_std != focal_taxon and (aff_file is None or col_std in aff_strong)]
+                        discovered_neighbors.extend(same_c)
             if not discovered_neighbors:
                 nf = next((p for p in neigh_candidates if p.is_file() and p.stat().st_size > 0), None)
                 if nf is not None:

@@ -61,8 +61,19 @@ class TestPhase1AuthorityHygieneAndExsiccataeConflict(unittest.TestCase):
         )
         self.assertNotEqual(tier_dyn_leak, "Tier_1_Gold")
 
-        # 4. Specialist collected, identifiedBy is blank or explicitly references collector -> Tier_1_Gold
-        for id_by in ["", "collector", "id. by collector", "same"]:
+        # 4. Specialist collected: blank identifiedBy stays Tier_3_Bronze; explicit collector-ref promotes to Tier_1_Gold
+        tier_blank, _, det_blank = parse_determiner_tier(
+            type_status_raw="",
+            identified_by_raw="",
+            recorded_by_raw="T.M. Barkley",
+            history_raw="",
+            institution_code_raw="UNCC",
+            locality_raw="Prairie slope",
+            habitat_raw="",
+        )
+        self.assertEqual(tier_blank, "Tier_3_Bronze")
+        self.assertEqual(det_blank, "")
+        for id_by in ["collector", "id. by collector", "det. by collector", "same"]:
             with self.subTest(identified_by=id_by):
                 tier_fb, _, _ = parse_determiner_tier(
                     type_status_raw="",

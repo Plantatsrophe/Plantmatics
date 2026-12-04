@@ -18,7 +18,7 @@ if (!exists(".s05_bcol", mode = "function")) {
 if (!exists(".s05_resolve_anchor_flags", mode = "function")) {
   .s05_resolve_anchor_flags <- function(df, grp_vec, active_taxa, is_intra = FALSE) {
     n <- nrow(df)
-    fe <- if (exists("is_fine_edaphic_type_or_anchor_eligible", mode = "function")) is_fine_edaphic_type_or_anchor_eligible(df, 10000.0, 50000.0) else list(edaphic_ok = rep(TRUE, n), clim_ok = rep(TRUE, n), is_open_hyb = rep(FALSE, n), is_quarantined_type = rep(FALSE, n))
+    fe <- if (exists("is_fine_edaphic_type_or_anchor_eligible", mode = "function")) is_fine_edaphic_type_or_anchor_eligible(df, 2000.0, 50000.0) else list(edaphic_ok = rep(TRUE, n), clim_ok = rep(TRUE, n), is_open_hyb = rep(FALSE, n), is_quarantined_type = rep(FALSE, n))
     elig <- .s05_bcol(df, "is_training_eligible_coord", TRUE) & fe$edaphic_ok
     is_t <- if (exists(".identify_type_specimen_vec", mode = "function")) as.logical(.identify_type_specimen_vec(df)$is_type_specimen) else .s05_bcol(df, "is_type_specimen", FALSE)
     is_p <- .s05_bcol(df, "is_promoted_bronze", FALSE); cl_n <- .s05_bcol(df, "is_confident_label_noise", FALSE)
@@ -26,7 +26,7 @@ if (!exists(".s05_resolve_anchor_flags", mode = "function")) {
     is_ht <- .s05_bcol(df, "is_heterotypic_type_audit", FALSE)
     if ("anchor_tier_source" %in% names(df)) is_ht <- is_ht | (!is.na(df$anchor_tier_source) & as.character(df$anchor_tier_source) == "Passive_Heterotypic_Type_Audit")
     is_tc <- is_t & !fe$is_quarantined_type & !is_ht
-    tier_m <- if (exists(".s05_gold_priority_tier_mask", mode = "function")) .s05_gold_priority_tier_mask(det_t, grp_vec, is_tc, is_p, elig & (!cl_n | is_tc) & !fe$is_open_hyb & !is_ht & !fe$is_quarantined_type) else (grepl("Tier_1|Gold|Tier_2|Silver", det_t, ignore.case = TRUE) | is_p | is_tc)
+    tier_m <- if (exists(".s05_gold_priority_tier_mask", mode = "function")) .s05_gold_priority_tier_mask(det_t, grp_vec, is_tc, is_p, elig & (!cl_n | is_tc) & !fe$is_open_hyb & !is_ht & !fe$is_quarantined_type, df = df) else (grepl("Tier_1|Gold|Tier_2|Silver", det_t, ignore.case = TRUE) | is_p | is_tc)
     tok <- tier_m & (!cl_n | is_tc) & !fe$is_open_hyb & !is_ht & !fe$is_quarantined_type
     if (exists(".is_step05_extralimital_non_type", mode = "function")) tok <- tok & !.is_step05_extralimital_non_type(df, grp_vec, tok & elig, is_tc)
     mg <- if (isTRUE(is_intra)) .s05_bcol(df, "is_missing_gmm_cluster", FALSE) else rep(FALSE, n)
@@ -185,7 +185,7 @@ compute_pca_env_partition_overlap <- function(bg_mat, grp_col, sp1, sp2, n_perm 
 }
 .prepare_niche_calib_df <- function(df, intraspecific_mode, primary_vars = NULL) {
   if (!("analysis_group" %in% names(df)) || all(is.na(df$analysis_group) | !nzchar(trimws(as.character(df$analysis_group))))) df <- resolve_analysis_group(df, intraspecific_mode = intraspecific_mode, primary_env_vars = primary_vars, rf_var_weights = NULL)
-  fe <- if (exists("is_fine_edaphic_type_or_anchor_eligible", mode = "function")) is_fine_edaphic_type_or_anchor_eligible(df, 10000.0, 50000.0) else list(edaphic_ok = rep(TRUE, nrow(df)), is_open_hyb = rep(FALSE, nrow(df)), is_quarantined_type = rep(FALSE, nrow(df)))
+  fe <- if (exists("is_fine_edaphic_type_or_anchor_eligible", mode = "function")) is_fine_edaphic_type_or_anchor_eligible(df, 2000.0, 50000.0) else list(edaphic_ok = rep(TRUE, nrow(df)), is_open_hyb = rep(FALSE, nrow(df)), is_quarantined_type = rep(FALSE, nrow(df)))
   el <- .s05_bcol(df, "is_training_eligible_coord", TRUE) & fe$edaphic_ok & !fe$is_open_hyb & !fe$is_quarantined_type
   am <- el & !is.na(resolve_active_anchor_groups(df, intraspecific_mode = intraspecific_mode))
   dc <- if (sum(am) >= 10L) df[am, , drop = FALSE] else if (sum(el) >= 10L) df[el, , drop = FALSE] else df
@@ -259,10 +259,11 @@ run_warren_niche_identity_tests <- function(df, env_vars = NULL, n_perm = 100, i
   if (nrow(sdf) > 0L) sdf$PC1_PC2_Var_Pct <- rep(if (!is.null(pjt) && is.finite(pjt$var_2d_pct)) pjt$var_2d_pct else NA_real_, nrow(sdf))
   if (nrow(sdf) > 0L && exists("run_nd_hypervolume_niche_tests", mode = "function")) {
     cat_hv <- if (exists("discover_categorical_eco_predictors", mode = "function")) discover_categorical_eco_predictors(dc, min_finite = 6L, min_coverage_frac = 0.40) else character(0)
-    hv_df <- tryCatch(run_nd_hypervolume_niche_tests(dc, env_vars, cat_cols = cat_hv, group_col = if (cal$is_intra) "analysis_group" else "species_standardized", env_dir = env_dir, n_perm = if (isTRUE(psw)) 19L else min(199L, max(49L, as.integer(n_perm))), max_dims = 5L, demo = demo), error = function(e) NULL)
+    hv_df <- tryCatch(run_nd_hypervolume_niche_tests(dc, env_vars, cat_cols = cat_hv, group_col = if (cal$is_intra) "analysis_group" else "species_standardized", env_dir = env_dir, n_perm = if (isTRUE(psw)) 0L else min(199L, max(49L, as.integer(n_perm))), max_dims = 5L, demo = demo), error = function(e) NULL)
     if (is.data.frame(hv_df) && nrow(hv_df) > 0L) {
       k_s <- paste0(sdf$Taxon1, "__", sdf$Taxon2); mi <- match(k_s, paste0(hv_df$Taxon1, "__", hv_df$Taxon2)); mi2 <- match(k_s, paste0(hv_df$Taxon2, "__", hv_df$Taxon1)); mi[is.na(mi)] <- mi2[is.na(mi)]
       for (hc in c("HV_Dims", "Var_ND_Pct", "BC_5D", "Mahal_D_5D", "Sorensen_HV", "Jaccard_HV", "HV_Beta_Total", "HV_Beta_Repl", "HV_Beta_Rich", "p_equiv_5D")) sdf[[hc]] <- ifelse(!is.na(mi), hv_df[[hc]][mi], NA_real_)
+      if (isTRUE(psw)) sdf$p_equiv_5D <- rep(NA_real_, nrow(sdf))
     }
   }
   list(summary = sdf, permutations = if (length(pl) > 0L) do.call(rbind, pl) else data.frame(), collinearity_blocks = bscr)

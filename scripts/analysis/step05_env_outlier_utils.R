@@ -20,7 +20,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   if (length(x) != n) x <- rep_len(x, n)
   if (is.logical(x)) return(!is.na(x) & x)
   if (is.numeric(x) || is.integer(x)) return(!is.na(x) & is.finite(x) & (x != 0))
-  sx <- tolower(trimws(as.character(x))); !is.na(sx) & (sx %in% c("true", "1", "t", "yes"))
+  sx <- tolower(trimws(as.character(x))); !is.na(sx) & (sx %in% c("true", "1", "1.0", "t", "yes"))
 }
 
 .resolve_type_flag_vec <- function(df, is_type_vec = NULL) {
@@ -46,16 +46,11 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 .filter_point_mass_mat_cols <- function(Xg, max_tie_frac = 0.25) {
   if (is.null(Xg) || !is.matrix(Xg) || ncol(Xg) < 3L || !exists("screen_edaphic_point_mass_columns", mode = "function")) return(Xg)
   if (is.null(colnames(Xg))) colnames(Xg) <- paste0("V", seq_len(ncol(Xg)))
-  res <- tryCatch(screen_edaphic_point_mass_columns(Xg, max_tie_frac = max_tie_frac), error = function(e) NULL)
-  if (is.null(res)) return(Xg)
+  res <- tryCatch(screen_edaphic_point_mass_columns(Xg, max_tie_frac = max_tie_frac), error = function(e) NULL); if (is.null(res)) return(Xg)
   if (is.matrix(res) || is.data.frame(res)) { m <- as.matrix(res); return(if (nrow(m) == nrow(Xg) && ncol(m) >= 1L) m else Xg) }
   sel <- if (is.list(res)) {
     k_hit <- intersect(c("kept_cols", "kept_vars", "selected_variables", "selected_vars", "keep_cols", "keep"), names(res))
-    if (length(k_hit) > 0L) {
-      res[[k_hit[1L]]]
-    } else if ((is.matrix(res$X) || is.data.frame(res$X)) && nrow(res$X) == nrow(Xg) && ncol(res$X) >= 1L) {
-      return(as.matrix(res$X))
-    } else NULL
+    if (length(k_hit) > 0L) res[[k_hit[1L]]] else if ((is.matrix(res$X) || is.data.frame(res$X)) && nrow(res$X) == nrow(Xg) && ncol(res$X) >= 1L) return(as.matrix(res$X)) else NULL
   } else res
   if (is.character(sel) && length(intersect(sel, colnames(Xg))) >= 1L) return(Xg[, intersect(sel, colnames(Xg)), drop = FALSE])
   if (is.logical(sel) && length(sel) == ncol(Xg) && any(sel, na.rm = TRUE)) return(Xg[, !is.na(sel) & sel, drop = FALSE])
@@ -71,7 +66,8 @@ detect_r_centroid_or_inst_quarantine <- function(df, is_type_vec = NULL, exempt_
     is_q <- .coerce_bool_flag_vec(df$is_centroid_or_inst_coord, n)
     if ("coord_quarantine_reason" %in% names(df)) { r_raw <- trimws(as.character(df$coord_quarantine_reason)); r_raw[is.na(r_raw)] <- ""; reason <- r_raw }
     reason[!is_q] <- ""; need_def <- is_q & !nzchar(reason); if (any(need_def)) reason[need_def] <- "centroid_or_inst_flagged"
-  } else if ("locality" %in% names(df) && any(c("decimalLatitude", "latitude") %in% names(df)) && any(c("decimalLongitude", "longitude") %in% names(df))) {
+  }
+  if (any(!is_q) && "locality" %in% names(df) && any(c("decimalLatitude", "latitude") %in% names(df)) && any(c("decimalLongitude", "longitude") %in% names(df))) {
     lat_v <- .coalesce_coord_col(df, c("decimalLatitude", "latitude"), n)
     lon_v <- .coalesce_coord_col(df, c("decimalLongitude", "longitude"), n)
     loc_v <- as.character(df$locality); loc_v[is.na(loc_v)] <- ""
@@ -84,7 +80,7 @@ detect_r_centroid_or_inst_quarantine <- function(df, is_type_vec = NULL, exempt_
       "woodland|meadow|prairie|savanna|barren|trail|roadside|hwy|highway|preserve|natural[[:space:]]+area|",
       "granite|gneiss|limestone|shale|serpentine|diabase|sandstone)([^A-Za-z]|$)"
     )
-    cand_idx <- which(is.finite(lat_v) & is.finite(lon_v) & abs(lat_v) <= 90.0 & abs(lon_v) <= 180.0 &
+    cand_idx <- which((!is_q) & is.finite(lat_v) & is.finite(lon_v) & abs(lat_v) <= 90.0 & abs(lon_v) <= 180.0 &
                       (!isTRUE(exempt_types) | !is_t) & !grepl(wild_rx, trimws(paste(loc_v, hab_v)), ignore.case = TRUE))
     if (length(cand_idx) > 0L) {
       d_m <- if (exists("packera_haversine_km", mode = "function")) {
@@ -125,7 +121,24 @@ has_corroborated_azonal_habitat <- function(df) {
   az
 }
 
-screen_within_taxon_env_mcd_outliers <- function(df, X_env_mat, group_vec, active_anchor_mask, is_type_vec = NULL, p_cutoff = 0.005, min_n_group = 12L, seed = 42L) {
+.protected_gps_or_dna_voucher_mask <- function(df, is_quarantined_vec = NULL) {
+  if (is.null(df) || !is.data.frame(df) || nrow(df) == 0L) return(list(is_dna = logical(0), is_gps_gs = logical(0)))
+  n <- nrow(df); nms <- names(df)
+  is_q <- if (!is.null(is_quarantined_vec) && length(is_quarantined_vec) == n) .coerce_bool_flag_vec(is_quarantined_vec, n) else rep(FALSE, n)
+  is_dna <- rep(FALSE, n)
+  for (gc in intersect(c("geno_linkage_tier", "linkage_tier", "genomic_linkage_tier"), nms)) {
+    gv <- trimws(as.character(df[[gc]])); gv[is.na(gv)] <- ""
+    is_dna <- is_dna | grepl("^G1_Direct_Voucher|^G1_Exsiccatae", gv, ignore.case = TRUE)
+  }
+  if ("genetic_sample_id" %in% nms) { gid <- trimws(as.character(df$genetic_sample_id)); gid[is.na(gid) | tolower(gid) %in% c("na", "null", "none")] <- ""; is_dna <- is_dna | nzchar(gid) }
+  u <- .coalesce_coord_col(df, c("coordinateUncertaintyInMeters", "coordinateUncertainty"), n)
+  det_t <- if ("determiner_tier" %in% nms) as.character(df$determiner_tier) else rep("", n); det_t[is.na(det_t)] <- ""
+  is_gs <- grepl("Tier_0|Tier_1|Tier_2|Gold|Silver", det_t, ignore.case = TRUE)
+  is_gps_gs <- (!is_q) & is_gs & is.finite(u) & (u > 0.0) & (u <= 100.0)
+  list(is_dna = is_dna & !is_q, is_gps_gs = is_gps_gs, u = u, is_gs = is_gs & !is_q)
+}
+
+screen_within_taxon_env_mcd_outliers <- function(df, X_env_mat, group_vec, active_anchor_mask, is_type_vec = NULL, p_cutoff = 0.001, min_n_group = 12L, seed = 42L) {
   had_seed <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
   old_seed <- if (had_seed) get(".Random.seed", envir = .GlobalEnv, inherits = FALSE) else NULL
   on.exit({ if (had_seed) assign(".Random.seed", old_seed, envir = .GlobalEnv) else if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) rm(".Random.seed", envir = .GlobalEnv) }, add = TRUE)
@@ -141,6 +154,10 @@ screen_within_taxon_env_mcd_outliers <- function(df, X_env_mat, group_vec, activ
     return(list(env_mahal_d2 = env_mahal_d2, env_mcd_outlier_flag = env_mcd_outlier_flag, env_outlier_rescued_azonal = env_outlier_rescued_azonal,
                 raw_mcd_exceed_flag = raw_mcd_exceed_flag, is_type_specimen = is_t, is_azonal_corroborated = azonal_vec))
   }
+  q_chk <- if (is.data.frame(df)) detect_r_centroid_or_inst_quarantine(df, is_type_vec = is_t, exempt_types = FALSE)$is_quarantined else rep(FALSE, n)
+  prot <- .protected_gps_or_dna_voucher_mask(df, is_quarantined_vec = q_chk)
+  lat_all <- if (is.data.frame(df)) .coalesce_coord_col(df, c("decimalLatitude", "latitude"), n) else rep(NA_real_, n)
+  lon_all <- if (is.data.frame(df)) .coalesce_coord_col(df, c("decimalLongitude", "longitude"), n) else rep(NA_real_, n)
   act_m <- if (is.null(active_anchor_mask)) rep(TRUE, n) else .coerce_bool_flag_vec(active_anchor_mask, n)
   grp_chr <- as.character(group_vec); act_rows <- which(act_m & !is.na(grp_chr) & nzchar(trimws(grp_chr)))
 
@@ -150,7 +167,7 @@ screen_within_taxon_env_mcd_outliers <- function(df, X_env_mat, group_vec, activ
     keep_j <- vapply(seq_len(ncol(Xg)), function(j) { vj <- Xg[, j]; fin <- is.finite(vj); sum(fin) >= 2L && length(unique(vj[fin])) >= 2L && is.finite(stats::sd(vj[fin])) && stats::sd(vj[fin]) > 1e-12 }, logical(1))
     if (!any(keep_j)) next
     Xg <- .filter_point_mass_mat_cols(Xg[, keep_j, drop = FALSE], max_tie_frac = 0.25)
-    Zg <- matrix(0.0, nrow = n_g, ncol = ncol(Xg))
+    Zg <- matrix(0.0, nrow = n_g, ncol = ncol(Xg)); colnames(Zg) <- colnames(Xg)
     for (j in seq_len(ncol(Xg))) {
       vj <- Xg[, j]; fin <- is.finite(vj); mj <- stats::median(vj[fin], na.rm = TRUE); vj[!fin] <- mj
       Zg[, j] <- (vj - mj) / max(1.4826 * stats::mad(vj, constant = 1, na.rm = TRUE), 0.15 * stats::sd(vj), 1e-6)
@@ -164,8 +181,9 @@ screen_within_taxon_env_mcd_outliers <- function(df, X_env_mat, group_vec, activ
     if (ncol(pr$x) >= 2L && n_av >= 2L && k_pc < 2L) k_pc <- 2L
     Z_pc <- pr$x[, seq_len(k_pc), drop = FALSE]
 
+    q_mcd <- min(n_g - 1L, max(as.integer(floor((n_g + k_pc + 1L) / 2L)), as.integer(floor(0.85 * n_g))))
     mcd_fit <- if (requireNamespace("MASS", quietly = TRUE)) tryCatch({
-      fit <- MASS::cov.mcd(Z_pc, quantile.used = as.integer(floor((n_g + k_pc + 1L) / 2L)))
+      fit <- MASS::cov.mcd(Z_pc, quantile.used = q_mcd)
       cm <- matrix(as.numeric(fit$cov), nrow = k_pc, ncol = k_pc); cv <- as.numeric(fit$center)
       if (length(cv) != k_pc || any(!is.finite(cv)) || any(!is.finite(cm)) || is.null(tryCatch(solve(cm), error = function(e) NULL))) stop("bad")
       list(center = cv, cov = cm)
@@ -175,10 +193,29 @@ screen_within_taxon_env_mcd_outliers <- function(df, X_env_mat, group_vec, activ
                       cov = diag(pmax(1.4826 * apply(Z_pc, 2L, stats::mad, constant = 1, na.rm = TRUE), 1e-3)^2, nrow = k_pc, ncol = k_pc))
     }
     d2_env <- tryCatch(stats::mahalanobis(Z_pc, mcd_fit$center, mcd_fit$cov + diag(1e-6, nrow = k_pc, ncol = k_pc)), error = function(e) rep(NA_real_, n_g))
-    cand <- is.finite(d2_env) & (d2_env > stats::qchisq(1.0 - p_cutoff, df = k_pc))
+    eff_cut <- min(0.005, max(1e-6, as.numeric(p_cutoff)))
+    cand <- is.finite(d2_env) & (d2_env > stats::qchisq(1.0 - eff_cut, df = k_pc))
+    gps_ok_g <- prot$is_gps_gs[idx_g]; dna_ok_g <- prot$is_dna[idx_g]; sym_bad <- rep(FALSE, n_g)
+    has_ll_g <- all(is.finite(lat_all[idx_g])) && all(is.finite(lon_all[idx_g]))
+    d_km <- if (has_ll_g) 111.32 * sqrt(outer(lat_all[idx_g], lat_all[idx_g], "-")^2 + (outer(lon_all[idx_g], lon_all[idx_g], "-") * cos(mean(lat_all[idx_g]) * pi / 180.0))^2) else NULL
+    bio_j <- grep("^bio[0-9]+", if (!is.null(colnames(Zg))) colnames(Zg) else character(0), ignore.case = TRUE)
+    if (has_ll_g && length(bio_j) >= 1L && any(cand & !dna_ok_g)) {
+      for (ci in which(cand & !dna_ok_g)) {
+        nbr <- which((seq_len(n_g) != ci) & (!cand) & (d_km[ci, ] <= 180.0))
+        if (length(nbr) >= 4L && max(abs(Zg[ci, bio_j] - apply(Zg[nbr, bio_j, drop = FALSE], 2L, stats::median))) > 4.5) { sym_bad[ci] <- TRUE; gps_ok_g[ci] <- FALSE }
+      }
+    }
+    immune_g <- is_t[idx_g] | azonal_vec[idx_g] | dna_ok_g | gps_ok_g
+    seed_i <- which((dna_ok_g | gps_ok_g) & !is_t[idx_g] & !azonal_vec[idx_g])
+    if (has_ll_g && length(seed_i) > 0L && any(cand & !immune_g & prot$is_gs[idx_g] & !sym_bad)) {
+      for (ci in which(cand & !immune_g & prot$is_gs[idx_g] & !sym_bad)) {
+        ns <- seed_i[d_km[ci, seed_i] <= 150.0]
+        if (length(ns) > 0L && min(apply(abs(sweep(Zg[ns, , drop = FALSE], 2L, Zg[ci, ], "-")), 1L, max)) <= 2.5) immune_g[ci] <- TRUE
+      }
+    }
     env_mahal_d2[idx_g] <- round(d2_env, 4); raw_mcd_exceed_flag[idx_g] <- cand
-    env_outlier_rescued_azonal[idx_g] <- cand & (!is_t[idx_g]) & azonal_vec[idx_g]
-    env_mcd_outlier_flag[idx_g] <- cand & (!is_t[idx_g]) & (!azonal_vec[idx_g])
+    env_outlier_rescued_azonal[idx_g] <- cand & (!is_t[idx_g]) & immune_g
+    env_mcd_outlier_flag[idx_g] <- cand & (!immune_g)
   }
   list(env_mahal_d2 = env_mahal_d2, env_mcd_outlier_flag = env_mcd_outlier_flag, env_outlier_rescued_azonal = env_outlier_rescued_azonal,
        raw_mcd_exceed_flag = raw_mcd_exceed_flag, is_type_specimen = is_t, is_azonal_corroborated = azonal_vec)

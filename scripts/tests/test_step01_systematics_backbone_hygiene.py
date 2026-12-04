@@ -64,7 +64,7 @@ class TestStep1SystematicsAndDownstreamAuthorityAudit(unittest.TestCase):
         )
         self.assertEqual(
             parse_determiner_tier(None, "B. Fuller", "Field Collector", None, "UNKNOWN_HERB", "Roadside", None)[0],
-            "Tier_1_Gold",
+            "Tier_1b_Author_Hypothesis",
         )
         self.assertEqual(
             parse_determiner_tier(None, "T. O. Fuller", "Field Collector", None, "NCU", "Granite outcrop near Wake Forest", None)[0],
@@ -87,17 +87,15 @@ class TestStep1SystematicsAndDownstreamAuthorityAudit(unittest.TestCase):
         )
         self.assertEqual(tier_reannot, "Tier_3_Bronze")
 
-        # 4. Regional floristician field collection with blank identifiedBy routes to Tier_2_Silver (not blind Tier_1_Gold)
-        tier_reg_collector, _, _ = parse_determiner_tier(
-            type_status_raw=None,
-            identified_by_raw="",
-            recorded_by_raw="Julian Campbell",
-            history_raw=None,
-            institution_code_raw="EKY",
-            locality_raw="Limestone glade",
-            habitat_raw=None,
+        # 4. Regional floristician field collection with blank identifiedBy stays Tier_3_Bronze; explicit collector-ref routes to Tier_2_Silver
+        self.assertEqual(
+            parse_determiner_tier(None, "", "Julian Campbell", None, "EKY", "Limestone glade", None)[0],
+            "Tier_3_Bronze",
         )
-        self.assertEqual(tier_reg_collector, "Tier_2_Silver")
+        self.assertEqual(
+            parse_determiner_tier(None, "det. by collector", "Julian Campbell", None, "EKY", "Limestone glade", None)[0],
+            "Tier_2_Silver",
+        )
 
         # 5. Layer 3 self-identification across distributed duplicates (identifiedBy == recordedBy) must NOT promote collector
         dup_rows = [

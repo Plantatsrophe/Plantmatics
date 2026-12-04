@@ -47,26 +47,32 @@ def _solve_nu_ecm(rhs_val: float) -> float:
     return 3.0 if abs(fa) < abs(fb) else 60.0
 
 
-def _fit_student_t_ecm_k(X: np.ndarray, k: int, diag_only: bool, seed: int, max_iter: int = 80) -> Dict[str, Any]:
-    """Fit a K-component Multivariate Student-t mixture via exact ECM."""
+def _fit_student_t_ecm_k(X: np.ndarray, k: int, cov_mode: str, seed: int, max_iter: int = 80) -> Dict[str, Any]:
+    """Fit a K-component Multivariate Student-t mixture via exact ECM (diag, vve, or full)."""
     n, p = X.shape
-    cov0 = np.cov(X.T) if p > 1 else np.array([[float(np.var(X))]])
+    diag_only = cov_mode in ("diag", "vve")
+    rot_q = np.eye(p, dtype=np.float64)
+    if cov_mode == "vve" and p > 1:
+        c_pool = np.atleast_2d(np.cov(X.T)) + 1e-5 * np.eye(p)
+        _, rot_q = np.linalg.eigh(0.5 * (c_pool + c_pool.T))
+    Xr = X @ rot_q if cov_mode == "vve" and p > 1 else X
+    cov0 = np.cov(Xr.T) if p > 1 else np.array([[float(np.var(Xr))]])
     cov0 = np.atleast_2d(cov0) + 1e-4 * np.eye(p)
     if diag_only:
         cov0 = np.diag(np.maximum(np.diag(cov0), 1e-4))
     if k == 1:
-        mus = np.mean(X, axis=0, keepdims=True)
+        mus = np.mean(Xr, axis=0, keepdims=True)
         covs = [cov0.copy()]
         pis = np.array([1.0], dtype=np.float64)
         nus = np.array([12.0], dtype=np.float64)
     else:
-        km = KMeans(n_clusters=k, n_init=8, random_state=int(seed + k)).fit(X)
+        km = KMeans(n_clusters=k, n_init=8, random_state=int(seed + k)).fit(Xr)
         mus = km.cluster_centers_.astype(np.float64)
         pis = np.maximum(np.bincount(km.labels_, minlength=k).astype(np.float64) / float(n), 1e-3)
         pis /= np.sum(pis)
         covs = []
         for j in range(k):
-            Xj = X[km.labels_ == j]
+            Xj = Xr[km.labels_ == j]
             if Xj.shape[0] > p + 2:
                 cj = np.atleast_2d(np.cov(Xj.T)) + 1e-4 * np.eye(p)
                 covs.append(np.diag(np.maximum(np.diag(cj), 1e-4)) if diag_only else cj)
@@ -80,7 +86,7 @@ def _fit_student_t_ecm_k(X: np.ndarray, k: int, diag_only: bool, seed: int, max_
         log_comp = np.zeros((n, k), dtype=np.float64)
         d2_mat = np.zeros((n, k), dtype=np.float64)
         for j in range(k):
-            lp, d2 = _mvt_logpdf(X, mus[j], covs[j], float(nus[j]))
+            lp, d2 = _mvt_logpdf(Xr, mus[j], covs[j], float(nus[j]))
             log_comp[:, j] = math.log(max(float(pis[j]), 1e-12)) + lp
             d2_mat[:, j] = d2
         lse = logsumexp(log_comp, axis=1)
@@ -97,8 +103,8 @@ def _fit_student_t_ecm_k(X: np.ndarray, k: int, diag_only: bool, seed: int, max_
             u_j = (nu_j + p) / (nu_j + d2_mat[:, j])
             w_j = tau[:, j] * u_j
             sw_j = max(float(np.sum(w_j)), 1e-8)
-            mus[j] = np.sum(w_j[:, None] * X, axis=0) / sw_j
-            dx = X - mus[j]
+            mus[j] = np.sum(w_j[:, None] * Xr, axis=0) / sw_j
+            dx = Xr - mus[j]
             Sc = ((dx * w_j[:, None]).T @ dx) / nk[j] + 1e-4 * np.eye(p)
             covs[j] = np.diag(np.maximum(np.diag(Sc), 1e-4)) if diag_only else 0.5 * (Sc + Sc.T)
             rhs = (
@@ -108,7 +114,12 @@ def _fit_student_t_ecm_k(X: np.ndarray, k: int, diag_only: bool, seed: int, max_
             )
             nus[j] = _solve_nu_ecm(rhs)
 
-    cov_params = k * p if diag_only else k * (p * (p + 1) // 2)
+    if cov_mode == "diag":
+        cov_params = k * p
+    elif cov_mode == "vve":
+        cov_params = (p * (p - 1) // 2) + k * p
+    else:
+        cov_params = k * (p * (p + 1) // 2)
     n_params = (k - 1) + k * p + cov_params + k
     bic = 2.0 * prev_ll - float(n_params) * math.log(max(n, 2))
     return {"k": int(k), "bic": float(bic), "loglik": float(prev_ll), "nus": [round(float(v), 2) for v in nus]}
@@ -121,22 +132,37 @@ def run_student_t_ecm_file(input_csv: str, output_json: str, max_k: int = 6, see
     n, p = X.shape
     eff_max_k = min(int(max_k), 6, max(1, n // max(12, p + 2)))
     if n < max(24, p + 5) or p < 1 or eff_max_k < 2:
-        out = {"student_t_gmm_k": 1, "student_t_2dbic": 0.0, "nu1": 60.0, "bic_by_k": {"1": 0.0}, "nu_best": [60.0]}
+        out = {
+            "student_t_gmm_k": 1, "student_t_2dbic": 0.0, "delta_bic_vs_1": 0.0,
+            "delta_bic_prev": 0.0, "delta_bic_prev_by_k": {"1": 0.0},
+            "nu1": 60.0, "bic_by_k": {"1": 0.0}, "nu_best": [60.0],
+        }
         Path(output_json).write_text(json.dumps(out, indent=2), encoding="utf-8")
         return out
     mu_x = np.mean(X, axis=0)
     sd_x = np.where(np.std(X, axis=0) > 1e-6, np.std(X, axis=0), 1.0)
     Xs = (X - mu_x) / sd_x
-    diag_only = (float(n) / float(max(p, 1))) < 15.0
-    fits = [_fit_student_t_ecm_k(Xs, k, diag_only=diag_only, seed=int(seed)) for k in range(1, eff_max_k + 1)]
+    np_ratio = float(n) / float(max(p, 1))
+    cov_mode = "diag" if np_ratio < 5.0 else ("vve" if (n <= 250 or np_ratio < 15.0) else "full")
+    fits = [_fit_student_t_ecm_k(Xs, k, cov_mode=cov_mode, seed=int(seed)) for k in range(1, eff_max_k + 1)]
     bic_1 = fits[0]["bic"]
     nu1 = float(fits[0]["nus"][0]) if fits[0]["nus"] else 60.0
-    best_fit = max(fits, key=lambda d: d["bic"])
-    two_dbic = float(best_fit["bic"] - bic_1)
-    best_k = int(best_fit["k"]) if two_dbic >= 10.0 else 1
+    delta_prev_map = {"1": 0.0}
+    for i in range(1, len(fits)):
+        delta_prev_map[str(fits[i]["k"])] = round(float(fits[i]["bic"] - fits[i - 1]["bic"]), 3)
+    best_idx = int(np.argmax([f["bic"] for f in fits]))
+    best_fit = fits[best_idx]
+    delta_bic_vs_1 = float(best_fit["bic"] - bic_1)
+    prev_bic = fits[best_idx - 1]["bic"] if best_idx >= 1 else bic_1
+    delta_bic_prev = float(best_fit["bic"] - prev_bic)
+    best_k = int(best_fit["k"]) if delta_bic_vs_1 >= 10.0 else 1
     out = {
         "student_t_gmm_k": int(best_k),
-        "student_t_2dbic": round(two_dbic, 3),
+        "student_t_2dbic": round(delta_bic_vs_1, 3),
+        "delta_bic_vs_1": round(delta_bic_vs_1, 3),
+        "delta_bic_prev": round(delta_bic_prev, 3),
+        "delta_bic_prev_by_k": delta_prev_map,
+        "cov_mode": cov_mode,
         "nu1": round(nu1, 2),
         "bic_by_k": {str(f["k"]): round(f["bic"], 3) for f in fits},
         "nu_best": best_fit["nus"],

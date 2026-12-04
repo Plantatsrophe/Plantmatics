@@ -47,12 +47,11 @@ if (!exists(".to_bool_s05", mode = "function")) .to_bool_s05 <- function(x) if (
   out_m
 }
 
-.step05_anchor_flags <- function(df, min_edaph_n = 6L) {
+.step05_anchor_flags <- function(df, min_edaph_n = 1L) {
   n <- nrow(df)
-  geo_el <- if (exists("is_fine_edaphic_type_or_anchor_eligible", mode = "function")) tryCatch(is_fine_edaphic_type_or_anchor_eligible(df, max_edaphic_unc_m = 10000.0, max_clim_unc_m = 50000.0), error = function(e) NULL) else NULL
-  elig <- if ("is_training_eligible_coord" %in% names(df)) { e <- as.logical(df$is_training_eligible_coord); e[is.na(e)] <- TRUE; e } else rep(TRUE, n)
-  for (uc in intersect(c("coordinateUncertaintyInMeters", "coordinateUncertainty"), names(df))) { u <- suppressWarnings(as.numeric(df[[uc]])); elig <- elig & (is.na(u) | u <= 10000.0) }
-  if (!is.null(geo_el) && !is.null(geo_el$edaphic_ok) && length(geo_el$edaphic_ok) == n && sum(as.logical(geo_el$edaphic_ok), na.rm = TRUE) >= min_edaph_n) elig <- elig & !is.na(geo_el$edaphic_ok) & as.logical(geo_el$edaphic_ok)
+  geo_el <- if (exists("is_fine_edaphic_type_or_anchor_eligible", mode = "function")) tryCatch(is_fine_edaphic_type_or_anchor_eligible(df, max_edaphic_unc_m = 2000.0, max_clim_unc_m = 50000.0), error = function(e) NULL) else NULL
+  elig <- if ("is_training_eligible_coord" %in% names(df)) { e <- as.logical(df$is_training_eligible_coord); e[is.na(e)] <- FALSE; e } else rep(TRUE, n)
+  if (!is.null(geo_el) && !is.null(geo_el$edaphic_ok) && length(geo_el$edaphic_ok) == n) elig <- elig & !is.na(geo_el$edaphic_ok) & as.logical(geo_el$edaphic_ok)
 
   det_t <- if ("determiner_tier" %in% names(df)) ifelse(is.na(df$determiner_tier) | !nzchar(trimws(as.character(df$determiner_tier))), "Tier_3_Bronze", as.character(df$determiner_tier)) else rep("Tier_1_Gold", n)
   is_t <- if ("is_type_specimen" %in% names(df)) .to_bool_s05(df$is_type_specimen) else rep(FALSE, n)
@@ -82,6 +81,9 @@ resolve_analysis_group <- function(df, intraspecific_mode = FALSE, primary_env_v
   ret_k1 <- function(msg = FALSE) {
     if (isTRUE(msg)) message(sprintf("[Independent Step 05 ENM] Retaining K=1 unimodal ecological envelope for '%s'.", base_taxon))
     df$analysis_group <- rep(base_taxon, n_rows); df$ecotype_regime <- df$analysis_group
+    u_k1 <- if ("coordinateUncertaintyInMeters" %in% names(df)) suppressWarnings(as.numeric(df$coordinateUncertaintyInMeters)) else rep(NA_real_, n_rows)
+    ed_k1 <- if (exists("is_micro_scale_coord_eligible", mode = "function")) is_micro_scale_coord_eligible(df, 1000.0) else rep(TRUE, n_rows)
+    df$ecotype_assignment_tier <- ifelse(ed_k1, "Fine_GPS_Core", ifelse(is.finite(u_k1) & u_k1 > 1000.0 & u_k1 <= 5000.0, "Coarse_Projected", NA_character_))
     attr(df, "is_post_selection_ecotype") <- FALSE; df
   }
 
@@ -114,6 +116,7 @@ resolve_analysis_group <- function(df, intraspecific_mode = FALSE, primary_env_v
     if (!is.null(famd_res) && isTRUE(famd_res$accepted) && famd_res$k_opt >= 2L) {
       lbls <- as.character(famd_res$labels); lbls[!nzchar(trimws(lbls))] <- NA_character_
       df$analysis_group <- lbls; df$ecotype_regime <- lbls
+      df$ecotype_assignment_tier <- if (!is.null(famd_res$assignment_tier) && length(famd_res$assignment_tier) == n_rows) as.character(famd_res$assignment_tier) else ifelse(!is.na(lbls), "Fine_GPS_Core", NA_character_)
       attr(df, "is_post_selection_ecotype") <- TRUE
       attr(df, "ecotype_engine") <- "FAMD_GMM"
       attr(df, "famd_ecotype_metrics") <- famd_res$metrics
@@ -137,13 +140,15 @@ resolve_analysis_group <- function(df, intraspecific_mode = FALSE, primary_env_v
   ext_m <- .is_step05_extralimital_non_type(df_rag, group_vec = rag_grp_v, clean_base_mask = fl$elig, is_type_vec = fl$is_t)
   anc_mask <- fl$elig & (grepl("Tier_0|Tier_1|Gold|Tier_2|Silver", fl$det_t, ignore.case = TRUE) | fl$is_t) & !fl$quar & !fl$open_h & !cl_nt & !ext_m
   if (sum(anc_mask) < 8L) anc_mask <- fl$elig & !fl$quar & !fl$open_h & !cl_nt
-  if (sum(anc_mask) < 8L) anc_mask <- fl$elig & !fl$quar & !fl$open_h
-  if (sum(anc_mask) < 6L) anc_mask <- rep(TRUE, n_rows)
+  if (sum(anc_mask) < 6L) anc_mask <- fl$elig & !fl$quar & !fl$open_h
+  if (sum(anc_mask) < 6L) return(ret_k1())
   anc_idx <- which(anc_mask)
 
   cand_env <- if (!is.null(primary_env_vars) && length(primary_env_vars) > 0L) setdiff(intersect(as.character(primary_env_vars), names(df_rag)), exclude_cols)
     else if (exists("discover_candidate_eco_predictors", mode = "function")) setdiff(discover_candidate_eco_predictors(df_rag, include_pheno = FALSE, min_finite = 3L), exclude_cols)
     else character(0)
+  sub_only <- cand_env[!grepl("^(bio[0-9]*|summer_moisture_|maritime_continentality_|elev)", cand_env, ignore.case = TRUE)]
+  if (length(sub_only) >= 2L) cand_env <- sub_only
   if (length(cand_env) == 0L) {
     cand_env <- names(df_rag)[vapply(names(df_rag), function(nm) {
       if (nm %in% exclude_cols || grepl("^polaris_", nm, ignore.case = TRUE) ||
@@ -388,7 +393,7 @@ resolve_active_anchor_groups <- function(df, intraspecific_mode = FALSE) {
   fl <- .step05_anchor_flags(df, min_edaph_n = 4L)
   miss_gmm <- if (is_intra && "is_missing_gmm_cluster" %in% names(df)) .to_bool_s05(df$is_missing_gmm_cluster) else rep(FALSE, n_r)
   valid_g <- !is.na(g_raw) & nzchar(g_raw) & (g_raw != "Unknown") & ((!fl$cl_noise) | fl$is_t) & !fl$quar & !fl$open_h
-  tier_ok <- if (exists(".s05_gold_priority_tier_mask", mode = "function")) .s05_gold_priority_tier_mask(fl$det_t, g_raw, fl$is_t, fl$is_prom, fl$elig & valid_g) else (grepl("Tier_1|Gold|Tier_2|Silver", fl$det_t, ignore.case = TRUE) | fl$is_prom | fl$is_t)
+  tier_ok <- if (exists(".s05_gold_priority_tier_mask", mode = "function")) .s05_gold_priority_tier_mask(fl$det_t, g_raw, fl$is_t, fl$is_prom, fl$elig & valid_g, df = df) else (grepl("Tier_1|Gold|Tier_2|Silver", fl$det_t, ignore.case = TRUE) | fl$is_prom | fl$is_t)
   ext_m <- .is_step05_extralimital_non_type(df, group_vec = g_raw, clean_base_mask = (tier_ok & fl$elig & valid_g), is_type_vec = fl$is_t)
   base_anc <- tier_ok & fl$elig & valid_g & !ext_m
   is_anc <- base_anc & !miss_gmm

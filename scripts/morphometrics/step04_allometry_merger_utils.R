@@ -82,7 +82,8 @@ is_step04_calibrated_mm <- function(df) {
     G <- K_int[idx]; mn <- toupper(trimws(row_models[idx]))
     if (has_mclust) { np_m <- tryCatch(as.numeric(mclust::nMclustParams(modelName = mn, d = p, G = G)), error = function(e) NA_real_); if (is.finite(np_m) && np_m >= 1.0) return(np_m) }
     cov_p <- switch(mn, "E"=1.0, "V"=as.numeric(G), "EII"=1.0, "VII"=as.numeric(G), "EEI"=as.numeric(p), "VEI"=as.numeric(G+p-1L),
-                    "EVI"=as.numeric(1L+G*(p-1L)), "VVI"=as.numeric(G*p), "EEE"=as.numeric(p*(p+1L)/2.0), "VVV"=as.numeric(G*p*(p+1L)/2.0), "FULL_COVARIANCE_EM"=as.numeric(G*p*(p+1L)/2.0), as.numeric(G*p))
+                    "EVI"=as.numeric(1L+G*(p-1L)), "VVI"=as.numeric(G*p), "EEE"=as.numeric(p*(p+1L)/2.0), "VVE"=as.numeric(G+p-1L+p*(p-1L)/2.0),
+                    "VVV"=as.numeric(G*p*(p+1L)/2.0), "FULL_COVARIANCE_EM"=as.numeric(G*p*(p+1L)/2.0), as.numeric(G*p))
     (G - 1.0) + G * p + cov_p
   }, numeric(1))
 }
@@ -246,37 +247,8 @@ merge_reproductive_traits_by_individual <- function(agg_df, repro_path) {
   .backfill_cols_by_individual(agg_df, r_sub_pid, r_sub_cat, r_val_cols, jk$single_cat, idx_pid, match(as.character(agg_df$catalogNumber), as.character(r_sub_cat$catalogNumber)), as_num = FALSE)
 }
 
-.update_step04_allometry_pcs <- function(morpho_df, sub_df, gold_df, valid_idx, sym_names, active_cols, pca_resids, ref_mean_cs, eff_weight) {
-  all_sym_idx <- which(stats::complete.cases(morpho_df[, sym_names, drop = FALSE]))
-  if (length(all_sym_idx) == 0L) return(morpho_df)
-  proj_pcs <- scale(as.matrix(morpho_df[all_sym_idx, sym_names[active_cols], drop = FALSE]), center = pca_resids$center, scale = FALSE) %*% pca_resids$rotation
-  pc_cols <- grep("^PC[0-9]+$", names(morpho_df), value = TRUE)
-  if (length(pc_cols) > 1L) pc_cols <- pc_cols[order(as.integer(gsub("[^0-9]", "", pc_cols)))]
-  for (p in seq_along(pc_cols)) morpho_df[all_sym_idx, pc_cols[p]] <- if (p <= ncol(proj_pcs)) round(proj_pcs[, p], 6) else 0.0
-  morpho_df
-}
-
-.update_step04_allometry_scalars <- function(morpho_df, sub_df, gold_df, valid_idx, ref_mean_cs) {
-  sc_cands <- intersect(c(paste0("ECT_PC", seq_len(8L)), "ect_lobe_complexity", "solidity", "q25_solidity", "dissection_index", "aspect_ratio", "petiole_to_blade_ratio", "scape_to_basal_leaf_ratio",
-                          "basal_cordate_index", "terminal_lobe_area_frac", "margin_serration_index", "margin_tooth_acuteness", "base_angle_deg", "apex_angle_deg", "lamina_curvature"), names(morpho_df))
-  for (sc_nm in sc_cands) {
-    yv_g <- suppressWarnings(as.numeric(gold_df[[sc_nm]])); ok_g <- is.finite(yv_g) & is.finite(gold_df$log_centsize)
-    if (sum(ok_g) < 10L || stats::sd(yv_g[ok_g]) <= 1e-6) next
-    g_sub <- gold_df[ok_g, , drop = FALSE]; g_sub$.y_sc <- yv_g[ok_g]; g_sub$scientificName <- droplevels(factor(g_sub$scientificName)); p_int_sc <- 1.0
-    if (nlevels(g_sub$scientificName) >= 2L) {
-      fi <- tryCatch(stats::lm(.y_sc ~ log_centsize * scientificName, data = g_sub, weights = eff_weight), error = function(e) NULL)
-      if (!is.null(fi)) { ai <- stats::anova(fi); ii <- grep(":", rownames(ai))[1L]; if (!is.na(ii) && is.finite(ai[["Pr(>F)"]][ii])) p_int_sc <- ai[["Pr(>F)"]][ii] }
-    }
-    if (p_int_sc > 0.05) {
-      fs <- tryCatch(if (nlevels(g_sub$scientificName) >= 2L) stats::lm(.y_sc ~ log_centsize + scientificName, data = g_sub, weights = eff_weight) else stats::lm(.y_sc ~ log_centsize, data = g_sub, weights = eff_weight), error = function(e) NULL)
-      if (!is.null(fs)) {
-        b_sc <- unname(stats::coef(fs)["log_centsize"]); p_s_sc <- tryCatch(summary(fs)$coefficients["log_centsize", "Pr(>|t|)"], error = function(e) 1.0)
-        if (is.finite(b_sc) && is.finite(p_s_sc) && p_s_sc < 0.05) { yv_a <- suppressWarnings(as.numeric(morpho_df[[sc_nm]][valid_idx])); fv <- is.finite(yv_a); if (any(fv)) morpho_df[[sc_nm]][valid_idx[fv]] <- round(yv_a[fv] - b_sc * (sub_df$log_centsize[fv] - ref_mean_cs), 6) }
-      }
-    }
-  }
-  attr(morpho_df, "allometry_corrected_scalars") <- TRUE; morpho_df
-}
+# Within-taxon size-residualized plasticity audit helpers live in step04_audit_zscore_ramet_utils.R
+# so primary PC1..k, A1..Dk, and ECT_PC1..8 remain unadjusted for evolutionary stature differences.
 
 audit_institutional_batch_effects <- function(morpho_df, output_csv = "outputs/reports/institutional_batch_effect_audit.csv", min_obs = 15, selected_features = NULL, pre_quarantine_audit = NULL) {
   if (!("institutionCode" %in% names(morpho_df))) return(NULL)

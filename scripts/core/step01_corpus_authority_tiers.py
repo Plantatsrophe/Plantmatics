@@ -13,7 +13,11 @@ except ImportError:
     pd = None  # type: ignore[assignment]
 
 from scripts.core.config import MAJOR_HERBARIA_CODES
-from scripts.core.step01_concept_authority_utils import apply_concept_and_segregate_recency_caps
+from scripts.core.step01_concept_authority_utils import (
+    AUTHOR_HYPOTHESIS_REGEXES,
+    _has_author_hypothesis_match,
+    apply_concept_and_segregate_recency_caps,
+)
 from scripts.core.step01_corpus_authority_discovery import discover_corpus_authorities
 from scripts.core.step01_determiner_surnames import (
     GENERIC_DETERMINER_TOKENS,
@@ -27,7 +31,7 @@ from scripts.core.step01_determiner_surnames import (
     _has_specialist_match,
     _is_explicit_collector_reference,
     _is_missing_identified_by,
-    _should_fallback_to_collector,
+    _should_fallback_to_collector,  # noqa: F401
     classify_nomenclatural_type_rank,
     normalize_determiner_surnames,
 )
@@ -35,6 +39,11 @@ from scripts.core.step01_exsiccatae_fingerprint import (
     _as_bool_flag,
     _resolve_row_standardized_packera,
     normalize_collector,
+)
+
+_COLLECTOR_REF_SUB_RE = re.compile(
+    r"\b(?:(?:id(?:entified)?|det(?:ermined)?|annot(?:ated)?|ver(?:ified)?|conf(?:irmed)?)\.?\s+by\s+(?:the\s+)?collector(?:s)?|same\s+as\s+collector(?:s)?)\b",
+    re.IGNORECASE,
 )
 
 
@@ -51,21 +60,13 @@ def parse_determiner_tier(
     is_open_or_hybrid: bool = False,
 ) -> Tuple[str, str, str]:
     """
-    Evaluates Darwin Core fields to assign a taxonomic determination credibility tier
-    using the 3-Layer Dynamic Expert & Herbarium Authority Engine:
-      - Layer 1: Genus-wide Packera / Senecioneae monographer patterns (`SPECIALIST_PATTERNS`).
-      - Layer 2 & 3: Dynamic protologue authors and corpus-derived multi-institution
-        specialists (`dynamic_specialists`) and regional research herbaria (`dynamic_herbaria`).
-
-    Tiers:
-      - Tier_1_Gold: Primary/secondary nomenclatural types, monographers, protologue authors,
-        or corpus-verified multi-herbarium specialists.
-      - Tier_2_Silver: Determinations from major or corpus-qualified research herbaria with
-        complete ecological locality and attributed determiner.
-      - Tier_3_Bronze: Unverified candidate collections, general collectors, or missing determiner.
-
-    Returns:
-        Tuple[str, str, str]: (determiner_tier, type_status_clean, identified_by_combined)
+    Evaluates Darwin Core fields to assign a taxonomic determination credibility tier:
+      - Tier_0_Type_Anchor: Nomenclatural types bearing a study-author hypothesis determination.
+      - Tier_1_Gold: Primary/secondary nomenclatural types or core Packera monographers.
+      - Tier_1b_Author_Hypothesis: Study-author (J. Brandon Fuller) explicit determinations.
+      - Tier_2_Silver: Regional/historical Senecioneae specialists, corpus-verified multi-herbarium
+        specialists, or major/dynamic research herbaria with rich locality and attributed determiner.
+      - Tier_3_Bronze: Unverified candidate collections, blank-identifiedBy sheets, or open/hybrid concepts.
     """
     type_status = "" if (type_status_raw is None or (isinstance(type_status_raw, float) and math.isnan(type_status_raw))) else str(type_status_raw).strip()
     identified_by = "" if (identified_by_raw is None or (isinstance(identified_by_raw, float) and math.isnan(identified_by_raw))) else str(identified_by_raw).strip()
@@ -79,62 +80,62 @@ def parse_determiner_tier(
     is_type = type_rank > 0
 
     is_non_person_det = _has_non_person_determination_token(identified_by)
-    has_collector_ref = False if is_non_person_det else _is_explicit_collector_reference(identified_by)
+    id_is_coll_ref = False if is_non_person_det else (_is_explicit_collector_reference(identified_by) or bool(_COLLECTOR_REF_SUB_RE.search(identified_by)))
     has_explicit_det = bool(
         not is_non_person_det
         and identified_by
         and not _is_missing_identified_by(identified_by)
-        and not has_collector_ref
+        and not id_is_coll_ref
     )
-    fallback_to_collector = (
-        False
-        if (is_non_person_det and type_rank <= 0)
-        else _should_fallback_to_collector(identified_by)
+    hist_is_coll_ref = bool(
+        not has_explicit_det
+        and history
+        and not _has_non_person_determination_token(history)
+        and (_is_explicit_collector_reference(history) or bool(_COLLECTOR_REF_SUB_RE.search(history)))
     )
+    has_collector_ref = id_is_coll_ref or hist_is_coll_ref
 
     if has_collector_ref and recorded_by:
         identified_by_combined = recorded_by
     elif has_explicit_det:
         identified_by_combined = identified_by
     else:
-        identified_by_combined = history if history else (recorded_by if recorded_by else identified_by)
+        identified_by_combined = history if (history and not _is_missing_identified_by(history)) else identified_by
 
-    # Quarantine non-type open-nomenclature and hybrid-formula sheets strictly to Tier_3_Bronze
     if is_open_or_hybrid and not is_type:
         return "Tier_3_Bronze", type_status_clean, identified_by_combined
 
-    # Match specialists strictly on current determination (`identifiedBy`), only consulting
-    # `verbatimIdentificationHistory` when `identifiedBy` is absent/collector-ref (so an older
-    # superseded specialist annotation in history never promotes a newer non-specialist override).
-    eff_id_for_specialist = "" if is_non_person_det else identified_by
+    eff_id_for_specialist = "" if (is_non_person_det or id_is_coll_ref) else identified_by
     eff_hist_for_specialist = (
         ""
-        if (has_explicit_det or _has_non_person_determination_token(history))
+        if (has_explicit_det or hist_is_coll_ref or _has_non_person_determination_token(history))
         else history
     )
 
     is_core_monographer = False
+    is_author_hypothesis = False
     is_regional_specialist_silver = False
     if not (is_non_person_det and not eff_hist_for_specialist and type_rank <= 0):
         explicit_det_text = f"{eff_id_for_specialist} | {eff_hist_for_specialist}".strip(" |")
         if explicit_det_text and _has_core_monographer_match(explicit_det_text):
             is_core_monographer = True
+        elif explicit_det_text and _has_author_hypothesis_match(explicit_det_text):
+            is_author_hypothesis = True
         elif explicit_det_text and (
             _has_regional_or_historical_specialist_match(explicit_det_text)
             or _has_specialist_match(explicit_det_text)
         ):
             is_regional_specialist_silver = True
-        elif fallback_to_collector and recorded_by:
+        elif has_collector_ref and recorded_by:
             if _has_core_monographer_match(recorded_by):
                 is_core_monographer = True
+            elif _has_author_hypothesis_match(recorded_by):
+                is_author_hypothesis = True
             elif _has_regional_or_historical_specialist_match(recorded_by) or _has_specialist_match(recorded_by):
-                # Regional flora collectors on blank-identifiedBy field labels route to Silver
                 is_regional_specialist_silver = True
 
-    # Corpus-discovered multi-herbarium specialists cap at Tier_2_Silver (never Tier_1_Gold),
-    # and apply ONLY to explicit determinations/unoverridden history (never collector fallback).
     is_dynamic_corpus_specialist_silver = False
-    if not is_core_monographer and not is_regional_specialist_silver and dynamic_specialists and (has_explicit_det or eff_hist_for_specialist):
+    if not (is_core_monographer or is_author_hypothesis or is_regional_specialist_silver) and dynamic_specialists and (has_explicit_det or eff_hist_for_specialist):
         dyn_spec_set: Set[str] = set()
         for item in dynamic_specialists:
             if item is None:
@@ -158,6 +159,9 @@ def parse_determiner_tier(
                     if re.search(pat, det_audit_raw) or re.search(pat, det_audit_ascii):
                         is_dynamic_corpus_specialist_silver = True
                         break
+
+    if is_author_hypothesis:
+        return ("Tier_0_Type_Anchor" if is_type else "Tier_1b_Author_Hypothesis"), type_status_clean, identified_by_combined
 
     if is_type or is_core_monographer:
         return "Tier_1_Gold", type_status_clean, identified_by_combined
@@ -198,13 +202,11 @@ def apply_corpus_authority_tiers(
     """
     Applies the 3-Layer Dynamic Authority Engine across an assembled DataFrame:
       - Discovers corpus-level multi-herbarium specialists and dynamic regional herbaria.
-      - Collects per-taxon protologue authors from Darwin Core `scientificName` / `species_raw`.
-      - Detects undated institutional batch transfers (>= 25 sheets at 1 institution across >= 10
-        collectors) and demotes non-type historical sheets collected by others from `Tier_1_Gold`
-        to `Tier_2_Silver` for out-of-sample screening, while exempting recognized *Packera*
-        specialists who annotate across multiple herbaria or multiple species in a batch.
-      - Re-evaluates `determiner_tier` across all rows cleanly without downgrading pre-scored
-        Silver rows whose `locality` / `habitat` columns were already omitted upon CSV persistence.
+      - Audits per-institution `(institutionCode, identifiedBy)` undated or mass-stamped blocks
+        (`>= 25` sheets across `>= 10` collectors at that institution, without exempting determiners
+        appearing at multiple herbaria globally) and demotes undated historical transfers to
+        `Tier_2_Silver` while preserving dated specialist annotations and personal collections.
+      - Applies concept and post-1980 segregate recency caps cleanly.
     """
     if df is None or df.empty:
         return df
@@ -220,33 +222,22 @@ def apply_corpus_authority_tiers(
 
     from scripts.core.harvester import standardize_packera_taxon
 
-    # Tally (institutionCode, identifiedBy) batch statistics to detect undated institutional batch transfers
-    batch_voucher_counts: Dict[Tuple[str, str], int] = {}
-    batch_collectors: Dict[Tuple[str, str], Set[str]] = {}
-    batch_dates: Dict[Tuple[str, str], Set[str]] = {}
-    det_institutions: Dict[str, Set[str]] = {}
-    surname_institutions: Dict[str, Set[str]] = {}
-    key_species_counts: Dict[Tuple[str, str], Dict[str, int]] = {}
+    # Audit per-(institutionCode, determiner) undated and mass-stamped blocks independently per institution
+    undated_counts: Dict[Tuple[str, str], int] = {}
+    undated_collectors: Dict[Tuple[str, str], Set[str]] = {}
+    undated_species: Dict[Tuple[str, str], Dict[str, int]] = {}
+    stamped_counts: Dict[Tuple[str, str, str], int] = {}
+    stamped_collectors: Dict[Tuple[str, str, str], Set[str]] = {}
+    stamped_species: Dict[Tuple[str, str, str], Dict[str, int]] = {}
 
     for _, row in out.iterrows():
-        raw_names_row = [
-            row.get("scientificName"),
-            row.get("species_raw"),
-        ]
-        std_sp = None
-        for rn in raw_names_row:
-            std_sp = standardize_packera_taxon(rn)
-            if std_sp:
-                break
-        if not std_sp:
-            std_sp = _resolve_row_standardized_packera(row)
-
+        std_sp = standardize_packera_taxon(row.get("scientificName")) or standardize_packera_taxon(row.get("species_raw")) or _resolve_row_standardized_packera(row)
         inst_r = row.get("institutionCode")
         inst_key = "" if (inst_r is None or pd.isna(inst_r)) else str(inst_r).strip().upper()
         id_r = row.get("_raw_identified_by") if "_raw_identified_by" in out.columns else row.get("identifiedBy")
         id_str_clean = "" if (id_r is None or pd.isna(id_r)) else str(id_r).strip()
         id_key = re.sub(r"\s+", " ", id_str_clean.lower()) if id_str_clean else ""
-        if (
+        if not (
             inst_key
             and inst_key not in _INVALID_INSTITUTION_CODES
             and id_key
@@ -254,58 +245,51 @@ def apply_corpus_authority_tiers(
             and not _is_explicit_collector_reference(id_key)
             and not _has_non_person_determination_token(id_key)
         ):
-            b_key = (inst_key, id_key)
-            batch_voucher_counts[b_key] = batch_voucher_counts.get(b_key, 0) + 1
-            det_institutions.setdefault(id_key, set()).add(inst_key)
-            for s_n in normalize_determiner_surnames(id_str_clean):
-                surname_institutions.setdefault(s_n, set()).add(inst_key)
-            sp_val = str(std_sp or "").strip().lower()
-            if sp_val:
-                sp_map = key_species_counts.setdefault(b_key, {})
-                sp_map[sp_val] = sp_map.get(sp_val, 0) + 1
-            rec_r = row.get("recordedBy")
-            col_norm = normalize_collector("" if (rec_r is None or pd.isna(rec_r)) else str(rec_r))
-            if col_norm and col_norm != "unknown":
-                batch_collectors.setdefault(b_key, set()).add(col_norm)
-            dt_id_r = row.get("_raw_date_identified") if "_raw_date_identified" in out.columns else row.get("dateIdentified")
-            dt_id_str = "" if (dt_id_r is None or pd.isna(dt_id_r)) else str(dt_id_r).strip()
-            if dt_id_str and dt_id_str.lower() not in {"none", "nan", "null", "na", "n/a", "unknown"}:
-                batch_dates.setdefault(b_key, set()).add(dt_id_str)
-
-    flagged_batch_keys: Set[Tuple[str, str]] = set()
-    for b_key, v_cnt in batch_voucher_counts.items():
-        if v_cnt < 25 or len(batch_collectors.get(b_key, set())) < 10:
             continue
-        _inst_k, _id_k = b_key
-        if _has_specialist_match(_id_k):
-            inst_set_for_det = set(det_institutions.get(_id_k, set()))
-            for _sn in normalize_determiner_surnames(_id_k):
-                if _sn in PACKERA_SPECIALISTS:
-                    inst_set_for_det |= surname_institutions.get(_sn, set())
-            n_inst_for_det = len(inst_set_for_det)
-            sp_counts = key_species_counts.get(b_key, {})
-            n_species_in_batch = len(sp_counts)
-            max_sp_share = (
-                (max(sp_counts.values()) / max(1, sum(sp_counts.values())))
-                if sp_counts
-                else 1.0
-            )
-            if n_inst_for_det >= 2 or (n_species_in_batch >= 2 and max_sp_share < 0.85):
-                continue
-        flagged_batch_keys.add(b_key)
+        b_key = (inst_key, id_key)
+        rec_r = row.get("recordedBy")
+        col_norm = normalize_collector("" if (rec_r is None or pd.isna(rec_r)) else str(rec_r))
+        sp_val = str(std_sp or "").strip().lower()
+        dt_id_r = row.get("_raw_date_identified") if "_raw_date_identified" in out.columns else row.get("dateIdentified")
+        dt_id_str = "" if (dt_id_r is None or pd.isna(dt_id_r)) else str(dt_id_r).strip()
+        id_yr_r = row.get("identification_year") if "identification_year" in out.columns else None
+        has_emb_yr = bool(re.search(r"\b(1[89]|20)\d{2}\b", id_str_clean))
+        has_fld_yr = bool(dt_id_str and re.search(r"\b(1[89]|20)\d{2}\b", dt_id_str)) or bool(
+            id_yr_r is not None and not pd.isna(id_yr_r) and re.search(r"\b(1[89]|20)\d{2}\b", str(id_yr_r))
+        )
+        if not has_emb_yr and not has_fld_yr:
+            undated_counts[b_key] = undated_counts.get(b_key, 0) + 1
+            if col_norm and col_norm != "unknown":
+                undated_collectors.setdefault(b_key, set()).add(col_norm)
+            if sp_val:
+                sp_map = undated_species.setdefault(b_key, {})
+                sp_map[sp_val] = sp_map.get(sp_val, 0) + 1
+        elif not has_emb_yr and dt_id_str:
+            s_key = (inst_key, id_key, dt_id_str)
+            stamped_counts[s_key] = stamped_counts.get(s_key, 0) + 1
+            if col_norm and col_norm != "unknown":
+                stamped_collectors.setdefault(s_key, set()).add(col_norm)
+            if sp_val:
+                sp_map_s = stamped_species.setdefault(s_key, {})
+                sp_map_s[sp_val] = sp_map_s.get(sp_val, 0) + 1
+
+    def _is_multi_species_loan_block(_id_k: str, sp_counts: Dict[str, int]) -> bool:
+        if not _has_specialist_match(_id_k) or len(sp_counts) < 2:
+            return False
+        return (max(sp_counts.values()) / max(1, sum(sp_counts.values()))) < 0.85
+
+    flagged_undated_keys: Set[Tuple[str, str]] = {
+        b_key for b_key, v_cnt in undated_counts.items()
+        if v_cnt >= 25 and len(undated_collectors.get(b_key, set())) >= 10 and not _is_multi_species_loan_block(b_key[1], undated_species.get(b_key, {}))
+    }
+    flagged_stamped_keys: Set[Tuple[str, str, str]] = {
+        s_key for s_key, v_cnt in stamped_counts.items()
+        if v_cnt >= 25 and len(stamped_collectors.get(s_key, set())) >= 10 and not _is_multi_species_loan_block(s_key[1], stamped_species.get(s_key, {}))
+    }
 
     has_determiner_cols = any(
         c in out.columns
-        for c in (
-            "_raw_identified_by",
-            "identifiedBy",
-            "recordedBy",
-            "_raw_type_status",
-            "type_status",
-            "typeStatus",
-            "_raw_history",
-            "verbatimIdentificationHistory",
-        )
+        for c in ("_raw_identified_by", "identifiedBy", "recordedBy", "_raw_type_status", "type_status", "typeStatus", "_raw_history", "verbatimIdentificationHistory")
     )
     if not has_determiner_cols and "determiner_tier" in out.columns:
         return out
@@ -314,7 +298,7 @@ def apply_corpus_authority_tiers(
         any(c in out.columns for c in ("_raw_locality", "locality", "verbatimLocality"))
         and any(c in out.columns for c in ("_raw_habitat", "habitat"))
     )
-    has_date_id_cols = any(c in out.columns for c in ("_raw_date_identified", "dateIdentified"))
+    has_date_id_cols = any(c in out.columns for c in ("_raw_date_identified", "dateIdentified", "identification_year"))
 
     new_tiers: List[str] = []
     new_types: List[str] = []
@@ -326,11 +310,7 @@ def apply_corpus_authority_tiers(
         rec_raw = row.get("recordedBy")
         hist_raw = row.get("_raw_history") if "_raw_history" in out.columns else row.get("verbatimIdentificationHistory")
         inst_raw = row.get("institutionCode")
-        loc_raw = (
-            row.get("_raw_locality")
-            if "_raw_locality" in out.columns
-            else (row.get("locality") if "locality" in out.columns else row.get("verbatimLocality"))
-        )
+        loc_raw = row.get("_raw_locality") if "_raw_locality" in out.columns else (row.get("locality") if "locality" in out.columns else row.get("verbatimLocality"))
         hab_raw = row.get("_raw_habitat") if "_raw_habitat" in out.columns else row.get("habitat")
 
         raw_sci = row.get("scientificName") or row.get("species_raw")
@@ -359,7 +339,7 @@ def apply_corpus_authority_tiers(
             tier_eval = "Tier_3_Bronze"
         elif is_exsiccatae_transfer:
             tier_eval = "Tier_2_Silver"
-        elif prev_tier in {"Tier_1_Gold", "Tier_2_Silver"} and ex_gold and std_sp == ex_gold and tier_eval == "Tier_3_Bronze":
+        elif prev_tier in {"Tier_1_Gold", "Tier_1b_Author_Hypothesis", "Tier_2_Silver"} and ex_gold and std_sp == ex_gold and tier_eval == "Tier_3_Bronze":
             tier_eval = prev_tier
         elif (
             not has_locality_cols
@@ -371,38 +351,35 @@ def apply_corpus_authority_tiers(
         ):
             tier_eval = "Tier_2_Silver"
 
-        # Demote undated (or batch-identical-dated) institutional batch transfers on historical sheets
-        # collected by others (type_rank == 0) from Tier_1_Gold to Tier_2_Silver
-        if has_date_id_cols and tier_eval == "Tier_1_Gold" and not (ex_gold and std_sp == ex_gold):
-            t_rank, _ = classify_nomenclatural_type_rank(t_raw)
-            if t_rank == 0:
-                inst_key = "" if (inst_raw is None or pd.isna(inst_raw)) else str(inst_raw).strip().upper()
-                id_str_row = "" if (id_raw is None or pd.isna(id_raw)) else str(id_raw).strip()
-                id_key = re.sub(r"\s+", " ", id_str_row.lower()) if id_str_row else ""
-                b_key = (inst_key, id_key)
-                if b_key in flagged_batch_keys:
-                    dt_id_r = row.get("_raw_date_identified") if "_raw_date_identified" in out.columns else row.get("dateIdentified")
-                    dt_id_str = "" if (dt_id_r is None or pd.isna(dt_id_r)) else str(dt_id_r).strip()
-                    has_embedded_year = bool(id_str_row and re.search(r"\b(19|20)\d{2}\b", id_str_row))
-                    has_date = bool(dt_id_str and re.search(r"\b(19|20)\d{2}\b", dt_id_str)) or has_embedded_year
-                    has_blank_or_batch_date = (
-                        not has_date
-                        or (not has_embedded_year and len(batch_dates.get(b_key, set())) <= 1)
-                    )
-                    if has_blank_or_batch_date:
-                        det_surnames = set(normalize_determiner_surnames(id_raw))
-                        rec_str = "" if (rec_raw is None or pd.isna(rec_raw)) else str(rec_raw)
-                        rec_surnames = set(normalize_determiner_surnames(rec_str))
-                        rec_primary = normalize_collector(rec_str)
-                        if rec_primary and rec_primary != "unknown":
-                            rec_surnames.add(rec_primary)
-                        rec_ascii = _fold_ascii(rec_str)
-                        collector_matches_det = bool(det_surnames & rec_surnames) or any(
-                            bool(re.search(rf"(?<![a-zA-ZÀ-ÿ]){re.escape(ds)}(?![a-zA-ZÀ-ÿ])", rec_ascii))
-                            for ds in det_surnames
-                        )
-                        if not collector_matches_det:
-                            tier_eval = "Tier_2_Silver"
+        if has_date_id_cols and tier_eval == "Tier_1_Gold" and not (ex_gold and std_sp == ex_gold) and t_rank_row == 0:
+            inst_key = "" if (inst_raw is None or pd.isna(inst_raw)) else str(inst_raw).strip().upper()
+            id_str_row = "" if (id_raw is None or pd.isna(id_raw)) else str(id_raw).strip()
+            id_key = re.sub(r"\s+", " ", id_str_row.lower()) if id_str_row else ""
+            b_key = (inst_key, id_key)
+            dt_id_r = row.get("_raw_date_identified") if "_raw_date_identified" in out.columns else row.get("dateIdentified")
+            dt_id_str = "" if (dt_id_r is None or pd.isna(dt_id_r)) else str(dt_id_r).strip()
+            id_yr_r = row.get("identification_year") if "identification_year" in out.columns else None
+            has_emb_yr = bool(id_str_row and re.search(r"\b(1[89]|20)\d{2}\b", id_str_row))
+            has_fld_yr = bool(dt_id_str and re.search(r"\b(1[89]|20)\d{2}\b", dt_id_str)) or bool(
+                id_yr_r is not None and not pd.isna(id_yr_r) and re.search(r"\b(1[89]|20)\d{2}\b", str(id_yr_r))
+            )
+            is_flagged_row = (not has_emb_yr and not has_fld_yr and b_key in flagged_undated_keys) or (
+                not has_emb_yr and bool(dt_id_str) and (inst_key, id_key, dt_id_str) in flagged_stamped_keys
+            )
+            if is_flagged_row:
+                det_surnames = set(normalize_determiner_surnames(id_raw))
+                rec_str = "" if (rec_raw is None or pd.isna(rec_raw)) else str(rec_raw)
+                rec_surnames = set(normalize_determiner_surnames(rec_str))
+                rec_primary = normalize_collector(rec_str)
+                if rec_primary and rec_primary != "unknown":
+                    rec_surnames.add(rec_primary)
+                rec_ascii = _fold_ascii(rec_str)
+                collector_matches_det = bool(det_surnames & rec_surnames) or any(
+                    bool(re.search(rf"(?<![a-zA-ZÀ-ÿ]){re.escape(ds)}(?![a-zA-ZÀ-ÿ])", rec_ascii))
+                    for ds in det_surnames
+                )
+                if not collector_matches_det:
+                    tier_eval = "Tier_2_Silver"
 
         new_tiers.append(tier_eval)
         prev_type = str(row.get("type_status", "") if not pd.isna(row.get("type_status", "")) else "").strip()

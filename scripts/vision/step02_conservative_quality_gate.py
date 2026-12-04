@@ -37,7 +37,7 @@ _PRIMARY_TYPE_TOKENS = ("HOLOTYPE", "ISOTYPE", "LECTOTYPE", "NEOTYPE", "SYNTYPE"
 class ConservativeQualityFloor:
     """Uniform Hard Floor thresholds for optical sharpness, resolution, and LM3 segment certainty."""
 
-    require_calibrated_mm: bool = True
+    require_calibrated_mm: bool = False
     min_pixels_per_mm: float = 9.5
     min_sharpness_10ppm: float = 90.0
     exclude_non_primary_duplicates: bool = True
@@ -75,19 +75,11 @@ class ConservativeQualityFloor:
 DEFAULT_HARD_FLOOR = ConservativeQualityFloor()
 
 CONSERVATIVE_GATE_FLAG_TOKENS: frozenset[str] = frozenset({
-    "UNCALIBRATED_RULER",
-    "LOW_RESOLUTION_PX_MM",
-    "LOW_OPTICAL_SHARPNESS",
-    "NON_PRIMARY_DUPLICATE",
-    "EXSICCATAE_TAXONOMIC_CONFLICT",
-    "MISSING_LM3_SYMMETRY",
-    "LOW_LM3_DET_CONF",
-    "LOW_LM3_SEG_CONF",
-    "LOW_LM3_LANDMARK_CONF",
-    "NON_ARCHETYPAL_BLADE",
-    "CONSERVATIVE_SYMMETRY_FAIL",
-    "DARK_OXIDIZED_BLADE",
-    "MICRO_AREA_FRAGMENT",
+    "UNCALIBRATED_RULER", "LOW_RESOLUTION_PX_MM", "LOW_OPTICAL_SHARPNESS",
+    "NON_PRIMARY_DUPLICATE", "EXSICCATAE_TAXONOMIC_CONFLICT", "MISSING_LM3_SYMMETRY",
+    "LOW_LM3_DET_CONF", "LOW_LM3_SEG_CONF", "LOW_LM3_LANDMARK_CONF",
+    "NON_ARCHETYPAL_BLADE", "CONSERVATIVE_SYMMETRY_FAIL", "DARK_OXIDIZED_BLADE",
+    "MICRO_AREA_FRAGMENT", "DEGRADED_OR_TATTERED_BLADE", "LINEAR_STEM_OR_TAPE_SLIVER",
 })
 
 
@@ -190,6 +182,7 @@ def evaluate_conservative_leaf_hard_floor(
     det_conf: Optional[float] = None,
     seg_conf: Optional[float] = None,
     kpt_conf_min: Optional[float] = None,
+    kpt_conf_mean: Optional[float] = None,
     is_archetypal: Optional[bool] = None,
     archetype_score: Optional[float] = None,
     bilateral_dice: Optional[float] = None,
@@ -201,6 +194,11 @@ def evaluate_conservative_leaf_hard_floor(
     blade_length_mm: Optional[float] = None,
     leaf_zone: Optional[str] = None,
     solidity: Optional[float] = None,
+    aspect_ratio: Optional[float] = None,
+    lateral_lobe_count: Optional[int] = None,
+    sinus_indentation_ratio: Optional[float] = None,
+    enclosed_void_frac: Optional[float] = None,
+    is_crop_clipped: Optional[bool] = None,
     bilateral_lobe_symmetry: bool = False,
     floor: ConservativeQualityFloor = DEFAULT_HARD_FLOOR,
 ) -> List[str]:
@@ -229,12 +227,18 @@ def evaluate_conservative_leaf_hard_floor(
             reasons.append("LOW_OPTICAL_SHARPNESS")
 
     # 2. LM3 symmetry & pose integrity floor
+    bd, sia = _finite_float(bilateral_dice), _finite_float(si_a)
     if floor.require_lm3_bsym and has_lm3_bsym is False:
         reasons.append("MISSING_LM3_SYMMETRY")
     if lm3_gates_pass is False:
         reasons.append("MISSING_LM3_SYMMETRY")
-    kmin = _finite_float(kpt_conf_min)
-    if kmin is not None and kmin < floor.min_kpt_conf_min:
+    kmin, kmean = _finite_float(kpt_conf_min), _finite_float(kpt_conf_mean)
+    eff_kpt_min = (
+        min(floor.min_kpt_conf_min, 0.50)
+        if (kmean is not None and kmean >= 0.72 and bd is not None and bd >= 0.72)
+        else floor.min_kpt_conf_min
+    )
+    if kmin is not None and kmin < eff_kpt_min:
         reasons.append("LOW_LM3_LANDMARK_CONF")
 
     # 3. Minimum physical/pixel size & extreme blackened-tissue guard (ExG NOT used -> anthocyanin-purple safe!)
@@ -251,11 +255,24 @@ def evaluate_conservative_leaf_hard_floor(
     if lnorm is not None and lnorm < floor.min_blade_cie_l_norm:
         reasons.append("DARK_OXIDIZED_BLADE")
 
-    # 4. Dissection-aware YOLO confidence, archetype, symmetry, tape bleed, & curvature gates
-    sol_v = _finite_float(solidity)
-    is_dis = bool(sol_v is not None and sol_v < 0.72 and bilateral_lobe_symmetry)
+    # 4. Dissection-aware solidity, sliver, YOLO confidence, archetype, symmetry, tape bleed, & curvature gates
+    sol_v, ar_v = _finite_float(solidity), _finite_float(aspect_ratio)
+    sir_v, evf_v = _finite_float(sinus_indentation_ratio), _finite_float(enclosed_void_frac)
+    llc_v = int(lateral_lobe_count) if (lateral_lobe_count is not None and _finite_float(lateral_lobe_count) is not None) else None
+    is_linear_sliver = bool(ar_v is not None and ar_v > 6.5 and (llc_v is None or llc_v < 2) and not bilateral_lobe_symmetry)
+    if is_linear_sliver:
+        reasons.append("LINEAR_STEM_OR_TAPE_SLIVER")
+    has_dis_evidence = bool(
+        bilateral_lobe_symmetry
+        or (llc_v is not None and llc_v >= 4)
+        or (sir_v is not None and sir_v >= 0.35 and (llc_v is None or llc_v >= 2))
+        or (evf_v is not None and evf_v > 0.005)
+    )
+    sol_floor = 0.12 if (has_dis_evidence and not is_linear_sliver) else 0.38
+    if sol_v is not None and sol_v < sol_floor:
+        reasons.append("DEGRADED_OR_TATTERED_BLADE")
+    is_dis = bool(sol_v is not None and 0.12 <= sol_v < 0.72 and has_dis_evidence and not is_linear_sliver)
     dc, sc = _finite_float(det_conf), _finite_float(seg_conf)
-    bd, sia = _finite_float(bilateral_dice), _finite_float(si_a)
     uf, curv = _finite_float(gi_used_frac), _finite_float(lamina_curvature)
     arch = _finite_float(archetype_score)
 
@@ -271,6 +288,7 @@ def evaluate_conservative_leaf_hard_floor(
         if curv is not None and curv > floor.dissected_max_curvature:
             reasons.append("FOLDED_MIDVEIN_TRACE")
     else:
+        natural_intact = bool(sc is not None and sc >= 0.70 and bd is not None and bd >= 0.72 and not bool(is_crop_clipped))
         is_borderline_outline = bool((arch is not None and arch < 0.83) or (bd is not None and bd < 0.88))
         is_crystal_outline = bool(arch is not None and arch >= 0.88 and bd is not None and bd >= 0.90)
         req_det = (
@@ -278,16 +296,20 @@ def evaluate_conservative_leaf_hard_floor(
             else (0.35 if (is_crystal_outline and sc is not None and sc >= 0.88) else floor.simple_min_det_conf)
         )
         req_seg = (
-            floor.simple_borderline_seg_conf if is_borderline_outline
+            (0.70 if (natural_intact and dc is not None and dc >= 0.70) else floor.simple_borderline_seg_conf)
+            if is_borderline_outline
             else (0.45 if (is_crystal_outline and dc is not None and dc >= 0.85) else floor.simple_min_seg_conf)
         )
         if dc is not None and dc < req_det:
             reasons.append("LOW_LM3_DET_CONF")
         if sc is not None and sc < req_seg:
             reasons.append("LOW_LM3_SEG_CONF")
-        if (floor.simple_require_archetypal and is_archetypal is False) or (arch is not None and arch < floor.simple_min_archetype_score):
+        eff_req_arch = False if natural_intact else floor.simple_require_archetypal
+        eff_min_arch = min(floor.simple_min_archetype_score, 0.55) if natural_intact else floor.simple_min_archetype_score
+        if (eff_req_arch and is_archetypal is False) or (arch is not None and arch < eff_min_arch):
             reasons.append("NON_ARCHETYPAL_BLADE")
-        if (bd is not None and bd < floor.simple_min_bilateral_dice) or (sia is not None and abs(sia) > floor.simple_max_abs_si_a):
+        eff_min_bd = min(floor.simple_min_bilateral_dice, 0.72) if (natural_intact and (sia is None or abs(sia) <= floor.simple_max_abs_si_a)) else floor.simple_min_bilateral_dice
+        if (bd is not None and bd < eff_min_bd) or (sia is not None and abs(sia) > floor.simple_max_abs_si_a):
             reasons.append("CONSERVATIVE_SYMMETRY_FAIL")
         if uf is not None and uf < floor.simple_min_used_frac:
             reasons.append("PAPER_OR_TAPE_MASK_BLEED")
@@ -319,6 +341,7 @@ def evaluate_sheet_inst_hard_floor(
         det_conf=getattr(inst, "det_conf", None),
         seg_conf=getattr(inst, "seg_conf", None),
         kpt_conf_min=getattr(inst, "kpt_conf_min", None),
+        kpt_conf_mean=_finite_float(getattr(inst, "kpt_conf_mean", None)),
         is_archetypal=getattr(inst, "is_archetypal", None),
         archetype_score=_finite_float(getattr(inst, "archetype_score", None)),
         bilateral_dice=_finite_float(getattr(inst, "bilateral_dice", None)),
@@ -329,18 +352,18 @@ def evaluate_sheet_inst_hard_floor(
         area_px=area_px,
         blade_length_mm=blade_length_mm,
         solidity=_finite_float(getattr(inst, "solidity", None)),
+        aspect_ratio=_finite_float(getattr(inst, "aspect_ratio", None)),
+        lateral_lobe_count=getattr(inst, "lateral_lobe_count", None),
+        sinus_indentation_ratio=_finite_float(getattr(inst, "sinus_indentation_ratio", None)),
+        enclosed_void_frac=_finite_float(getattr(inst, "enclosed_void_frac", qc_ev.get("enclosed_void_frac", None))),
+        is_crop_clipped=bool((getattr(inst, "trim_meta", None) or {}).get("is_crop_clipped", getattr(inst, "is_crop_clipped", False))),
         bilateral_lobe_symmetry=bool(qc_ev.get("bilateral_lobe_symmetry", False)),
         floor=floor,
     )
 
 
 __all__ = (
-    "ConservativeQualityFloor",
-    "DEFAULT_HARD_FLOOR",
-    "CONSERVATIVE_GATE_FLAG_TOKENS",
-    "is_primary_nomenclatural_type",
-    "compute_sheet_sharpness_10ppm",
-    "attach_lm3_leaf_quality_attrs",
-    "evaluate_conservative_leaf_hard_floor",
-    "evaluate_sheet_inst_hard_floor",
+    "ConservativeQualityFloor", "DEFAULT_HARD_FLOOR", "CONSERVATIVE_GATE_FLAG_TOKENS",
+    "is_primary_nomenclatural_type", "compute_sheet_sharpness_10ppm", "attach_lm3_leaf_quality_attrs",
+    "evaluate_conservative_leaf_hard_floor", "evaluate_sheet_inst_hard_floor",
 )

@@ -16,6 +16,7 @@ select_adaptive_reference_anchors <- function(
   if (is.null(df) || nrow(df) == 0L) {
     return(list(
       active_mask = logical(0),
+      clustering_active_mask = logical(0),
       is_type_anchor = logical(0),
       is_gold_anchor = logical(0),
       is_silver_anchor = logical(0),
@@ -64,12 +65,12 @@ select_adaptive_reference_anchors <- function(
   is_nb_type_valid <- as.logical(type_info$is_name_bearing_type) & valid_pool
   is_nb_type_valid[is.na(is_nb_type_valid)] <- FALSE
   is_gold <- (((det_tier == "Tier_1_Gold") & anchor_pool) | (type_rank >= 1L & valid_pool))
-  is_silver <- (det_tier == "Tier_2_Silver") & !is_gold & anchor_pool
+  is_silver <- (det_tier %in% c("Tier_2_Silver", "Tier_1b_Author_Hypothesis")) & !is_gold & anchor_pool
   is_gs <- is_gold | is_silver
   is_promoted_bronze <- rep(FALSE, n)
 
   S_pool <- if (!is.null(X_use) && sum(valid_pool) >= 4L) {
-    .estimate_pooled_within_cov(X_use, taxa_vec, det_tier, valid_pool)
+    .estimate_pooled_within_cov(X_use, taxa_vec, det_tier, valid_pool, df = df)
   } else {
     NULL
   }
@@ -291,8 +292,11 @@ select_adaptive_reference_anchors <- function(
             ifelse(
               is_gold, "Tier_1_Gold_Anchor",
               ifelse(
-                is_silver, "Tier_2_Silver_Anchor",
-                ifelse(is_promoted_bronze, "Tier_3_Bronze_Promoted", "Passive_Projected")
+                is_silver & (det_tier == "Tier_1b_Author_Hypothesis"), "Tier_1b_Author_Hypothesis_Anchor",
+                ifelse(
+                  is_silver, "Tier_2_Silver_Anchor",
+                  ifelse(is_promoted_bronze, "Tier_3_Bronze_Promoted", "Passive_Projected")
+                )
               )
             )
           )
@@ -301,8 +305,10 @@ select_adaptive_reference_anchors <- function(
     )
   )
 
+  clustering_active_mask <- as.logical(active_mask | (passive_het_type_mask & valid_pool & !extralimital_mask & !is_open_hyb_non_type))
   list(
     active_mask = as.logical(active_mask),
+    clustering_active_mask = clustering_active_mask,
     is_type_anchor = as.logical(is_type_valid & active_mask),
     is_gold_anchor = as.logical(is_gold),
     is_silver_anchor = as.logical(is_silver),

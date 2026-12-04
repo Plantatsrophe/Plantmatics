@@ -11,17 +11,10 @@ load_step05_macroecology_config <- function(cfg_path = "config/config.yaml") {
     min_flowering_doy = 30.0, max_flowering_doy = 220.0, min_flowering_lat = 24.0, max_flowering_lat = 55.0
   )
   if (is.null(cfg_path) || length(cfg_path) == 0L || is.na(cfg_path[1L])) return(defaults)
-  e_cfg <- if (exists("env_plantmatics_or_packera", mode = "function")) {
-    env_plantmatics_or_packera("PLANTMATICS_CONFIG_PATH", "PACKERA_CONFIG_PATH")
-  } else {
-    v <- trimws(Sys.getenv("PLANTMATICS_CONFIG_PATH", unset = ""))
-    if (nzchar(v)) v else trimws(Sys.getenv("PACKERA_CONFIG_PATH", unset = ""))
+  e_cfg <- if (exists("env_plantmatics_or_packera", mode = "function")) env_plantmatics_or_packera("PLANTMATICS_CONFIG_PATH", "PACKERA_CONFIG_PATH") else {
+    v <- trimws(Sys.getenv("PLANTMATICS_CONFIG_PATH", unset = "")); if (nzchar(v)) v else trimws(Sys.getenv("PACKERA_CONFIG_PATH", unset = ""))
   }
-  cpath <- if (nzchar(e_cfg) && file.exists(e_cfg) && identical(trimws(as.character(cfg_path[1L])), "config/config.yaml")) {
-    e_cfg
-  } else {
-    trimws(as.character(cfg_path[1L]))
-  }
+  cpath <- if (nzchar(e_cfg) && file.exists(e_cfg) && identical(trimws(as.character(cfg_path[1L])), "config/config.yaml")) e_cfg else trimws(as.character(cfg_path[1L]))
   if (!nzchar(cpath) || !file.exists(cpath)) return(defaults)
   is_valid_cfg <- function(k, v) {
     if (length(v) != 1L || !is.finite(v)) return(FALSE)
@@ -82,41 +75,21 @@ compute_haversine_dist_km_matrix <- function(coords_a, coords_b = NULL) {
   d_mat
 }
 
-.build_mixed_famd_or_pca_coords <- function(
-    X_df, num_cols, cat_cols = character(0), min_dims = 2L, max_dims = 5L,
-    var_target = NULL, famd_max_ncp = max_dims, pca_max_dims = max_dims
-) {
+.build_mixed_famd_or_pca_coords <- function(X_df, num_cols, cat_cols = character(0), min_dims = 2L, max_dims = 5L, var_target = NULL, famd_max_ncp = max_dims, pca_max_dims = max_dims) {
   ord_coords <- NULL; var_2d <- NA_real_; var_nd <- NA_real_; n_dims <- as.integer(min_dims)
   if (length(cat_cols) >= 1L && requireNamespace("FactoMineR", quietly = TRUE)) {
     famd_res <- tryCatch(FactoMineR::FAMD(X_df, ncp = min(as.integer(famd_max_ncp), ncol(X_df)), graph = FALSE), error = function(e) NULL)
     if (!is.null(famd_res) && is.matrix(famd_res$ind$coord)) {
-      cum_v <- as.numeric(famd_res$eig[, 3L])
-      if (!is.null(var_target) && is.finite(var_target)) {
-        hit_v <- which(cum_v >= as.numeric(var_target))
-        n_dims <- max(as.integer(min_dims), min(as.integer(max_dims), if (length(hit_v) > 0L) hit_v[1L] else as.integer(pca_max_dims), ncol(famd_res$ind$coord)))
-      } else {
-        n_dims <- min(as.integer(max_dims), ncol(famd_res$ind$coord))
-      }
-      ord_coords <- famd_res$ind$coord[, seq_len(n_dims), drop = FALSE]
-      var_2d <- round(cum_v[min(2L, length(cum_v))], 2)
-      var_nd <- round(cum_v[min(n_dims, length(cum_v))], 2)
+      cum_v <- as.numeric(famd_res$eig[, 3L]); hit_v <- if (!is.null(var_target) && is.finite(var_target)) which(cum_v >= as.numeric(var_target)) else integer(0)
+      n_dims <- if (!is.null(var_target) && is.finite(var_target)) max(as.integer(min_dims), min(as.integer(max_dims), if (length(hit_v) > 0L) hit_v[1L] else as.integer(pca_max_dims), ncol(famd_res$ind$coord))) else min(as.integer(max_dims), ncol(famd_res$ind$coord))
+      ord_coords <- famd_res$ind$coord[, seq_len(n_dims), drop = FALSE]; var_2d <- round(cum_v[min(2L, length(cum_v))], 2); var_nd <- round(cum_v[min(n_dims, length(cum_v))], 2)
     }
   }
   if (is.null(ord_coords)) {
-    pca <- stats::prcomp(X_df[, num_cols, drop = FALSE], center = TRUE, scale. = TRUE)
-    pv <- pca$sdev^2 / max(1e-9, sum(pca$sdev^2)) * 100.0
-    cp <- cumsum(pv)
-    n_nondeg <- max(1L, sum(pv >= 1.0))
-    if (!is.null(var_target) && is.finite(var_target)) {
-      hit_v <- which(cp >= as.numeric(var_target))
-      n_tgt <- if (length(hit_v) > 0L) hit_v[1L] else as.integer(pca_max_dims)
-      n_dims <- min(ncol(pca$x), max(as.integer(min_dims), min(as.integer(pca_max_dims), n_tgt)))
-    } else {
-      n_dims <- min(ncol(pca$x), max(as.integer(min_dims), min(as.integer(pca_max_dims), n_nondeg)))
-    }
+    pca <- stats::prcomp(X_df[, num_cols, drop = FALSE], center = TRUE, scale. = TRUE); pv <- pca$sdev^2 / max(1e-9, sum(pca$sdev^2)) * 100.0; cp <- cumsum(pv); n_nondeg <- max(1L, sum(pv >= 1.0))
+    n_dims <- if (!is.null(var_target) && is.finite(var_target)) { hit_v <- which(cp >= as.numeric(var_target)); min(ncol(pca$x), max(as.integer(min_dims), min(as.integer(pca_max_dims), if (length(hit_v) > 0L) hit_v[1L] else as.integer(pca_max_dims)))) } else min(ncol(pca$x), max(as.integer(min_dims), min(as.integer(pca_max_dims), n_nondeg)))
     if (n_dims > n_nondeg && n_nondeg >= as.integer(min_dims)) n_dims <- n_nondeg
-    ord_coords <- pca$x[, seq_len(n_dims), drop = FALSE]
-    var_2d <- round(cp[min(2L, length(cp))], 2); var_nd <- round(cp[min(n_dims, length(cp))], 2)
+    ord_coords <- pca$x[, seq_len(n_dims), drop = FALSE]; var_2d <- round(cp[min(2L, length(cp))], 2); var_nd <- round(cp[min(n_dims, length(cp))], 2)
   }
   list(coords = ord_coords, n_dims = n_dims, var_2d = var_2d, var_nd = var_nd)
 }
@@ -163,23 +136,30 @@ compute_fold_reclustered_ecotype_ref <- function(X_tr_imp, y_tr, X_te_imp, seed 
     idx_s <- which(!is.na(y_fac) & as.integer(y_fac) == s_i)
     sup_c[s_i, ] <- if (length(idx_s) > 0L) colMeans(Z_tr[idx_s, , drop = FALSE]) else colMeans(Z_tr)
   }
-  km <- tryCatch(stats::kmeans(Z_tr, centers = k_lvls, nstart = 20L, iter.max = 50L), error = function(e) NULL)
-  if (is.null(km) || is.null(km$centers) || nrow(km$centers) < k_lvls || any(!is.finite(km$centers))) return(as.character(lvls[nearest_idx(Z_te, sup_c)]))
+  mc_fit <- if (nrow(Z_tr) >= max(12L, 3L * k_lvls) && requireNamespace("mclust", quietly = TRUE)) tryCatch(mclust::Mclust(Z_tr, G = k_lvls, verbose = FALSE), error = function(e) NULL) else NULL
+  unsup_c <- NULL; te_cl <- NULL
+  if (!is.null(mc_fit) && !is.null(mc_fit$parameters$mean) && ncol(as.matrix(mc_fit$parameters$mean)) == k_lvls) {
+    unsup_c <- t(as.matrix(mc_fit$parameters$mean))
+    pr_te <- tryCatch(stats::predict(mc_fit, newdata = Z_te)$classification, error = function(e) NULL)
+    if (!is.null(pr_te) && length(pr_te) == n_te) te_cl <- as.integer(pr_te)
+  }
+  if (is.null(unsup_c) || nrow(unsup_c) < k_lvls || any(!is.finite(unsup_c))) {
+    km <- tryCatch(stats::kmeans(Z_tr, centers = k_lvls, nstart = 20L, iter.max = 50L), error = function(e) NULL)
+    if (is.null(km) || is.null(km$centers) || nrow(km$centers) < k_lvls || any(!is.finite(km$centers))) return(as.character(lvls[nearest_idx(Z_te, sup_c)]))
+    unsup_c <- km$centers; te_cl <- nearest_idx(Z_te, unsup_c)
+  } else if (is.null(te_cl)) te_cl <- nearest_idx(Z_te, unsup_c)
 
   C_mat <- matrix(0.0, nrow = k_lvls, ncol = k_lvls)
-  for (u in seq_len(k_lvls)) for (s_i in seq_len(k_lvls)) C_mat[u, s_i] <- sum((km$centers[u, ] - sup_c[s_i, ])^2)
+  for (u in seq_len(k_lvls)) for (s_i in seq_len(k_lvls)) C_mat[u, s_i] <- sum((unsup_c[u, ] - sup_c[s_i, ])^2)
   if (k_lvls <= 4L) {
     gen_perms <- function(vals) if (length(vals) <= 1L) list(vals) else unlist(lapply(seq_along(vals), function(i) lapply(gen_perms(vals[-i]), function(sp) c(vals[i], sp))), recursive = FALSE)
     perms <- gen_perms(seq_len(k_lvls))
     perm <- perms[[which.min(vapply(perms, function(p) sum(vapply(seq_len(k_lvls), function(u) C_mat[u, p[u]], numeric(1))), numeric(1)))[1L]]]
   } else {
     perm <- integer(k_lvls); C_work <- C_mat
-    for (step in seq_len(k_lvls)) {
-      pos <- which.min(C_work); u_b <- ((pos - 1L) %% k_lvls) + 1L; s_b <- ((pos - 1L) %/% k_lvls) + 1L
-      perm[u_b] <- s_b; C_work[u_b, ] <- Inf; C_work[, s_b] <- Inf
-    }
+    for (step in seq_len(k_lvls)) { pos <- which.min(C_work); u_b <- ((pos - 1L) %% k_lvls) + 1L; s_b <- ((pos - 1L) %/% k_lvls) + 1L; perm[u_b] <- s_b; C_work[u_b, ] <- Inf; C_work[, s_b] <- Inf }
   }
-  as.character(lvls[perm[nearest_idx(Z_te, km$centers)]])
+  as.character(lvls[perm[te_cl]])
 }
 
 fetch_step02_phenology_from_sqlite <- function(catalog_numbers = NULL, vouchers_path = NULL, demo = FALSE) {
@@ -340,13 +320,27 @@ summarize_weighted_circular_phenology <- function(target_flowering, active_tx, c
   out_df <- do.call(rbind, rows); rownames(out_df) <- NULL; out_df
 }
 
-.s05_gold_priority_tier_mask <- function(det_t, grp_vec, is_tc, is_prom, elig_base = NULL, min_gold = 15L) {
+.s05_gold_priority_tier_mask <- function(det_t, grp_vec, is_tc, is_prom, elig_base = NULL, min_gold = 15L, df = NULL) {
   n <- length(det_t); if (n == 0L) return(logical(0))
+  if (is.null(df)) { pf <- parent.frame(); if (exists("df", envir = pf, inherits = FALSE)) { cand <- get("df", envir = pf); if (is.data.frame(cand) && nrow(cand) == n) df <- cand } }
   eb <- if (is.null(elig_base) || length(elig_base) != n) rep(TRUE, n) else (!is.na(elig_base) & as.logical(elig_base))
   g_m <- grepl("Tier_0|Tier_1|Gold", det_t, ignore.case = TRUE) | (!is.na(is_tc) & as.logical(is_tc))
   s_m <- grepl("Tier_2|Silver", det_t, ignore.case = TRUE) | (!is.na(is_prom) & as.logical(is_prom))
+  cell_50k <- rep("", n); st_v <- rep("", n)
+  if (is.data.frame(df) && nrow(df) == n) {
+    la <- if ("latitude" %in% names(df)) suppressWarnings(as.numeric(df$latitude)) else if ("decimalLatitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLatitude)) else rep(NA_real_, n)
+    lo <- if ("longitude" %in% names(df)) suppressWarnings(as.numeric(df$longitude)) else if ("decimalLongitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLongitude)) else rep(NA_real_, n)
+    ok_ll <- is.finite(la) & is.finite(lo); if (any(ok_ll)) cell_50k[ok_ll] <- paste0(floor(la[ok_ll] / 0.45), "_", floor(lo[ok_ll] / (0.45 / pmax(0.25, cos(la[ok_ll] * pi / 180.0)))))
+    sc <- intersect(c("stateProvince", "state"), names(df))[1L]; if (!is.na(sc)) { st_v <- toupper(trimws(as.character(df[[sc]]))); st_v[is.na(st_v) | st_v %in% c("NA", "UNKNOWN")] <- "" }
+  }
   gv <- trimws(ifelse(is.na(grp_vec), "", as.character(grp_vec))); use_s <- rep(FALSE, n)
-  for (gk in unique(gv[nzchar(gv) & gv != "Unknown"])) if (sum(g_m & eb & (gv == gk)) < as.integer(min_gold)) use_s[gv == gk] <- TRUE
+  for (gk in unique(gv[nzchar(gv) & gv != "Unknown"])) {
+    ik <- which(gv == gk); gk_idx <- ik[g_m[ik] & eb[ik]]
+    if (length(gk_idx) < as.integer(min_gold)) { use_s[ik] <- TRUE } else {
+      gc <- unique(cell_50k[gk_idx][nzchar(cell_50k[gk_idx])]); gs <- unique(st_v[gk_idx][nzchar(st_v[gk_idx])])
+      use_s[ik] <- (nzchar(cell_50k[ik]) & !(cell_50k[ik] %in% gc)) | (nzchar(st_v[ik]) & !(st_v[ik] %in% gs))
+    }
+  }
   if (any(!nzchar(gv) | gv == "Unknown") && sum(g_m & eb) < as.integer(min_gold)) use_s[!nzchar(gv) | gv == "Unknown"] <- TRUE
   g_m | (s_m & use_s)
 }

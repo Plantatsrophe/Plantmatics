@@ -232,6 +232,7 @@ run_dsuite_fbranch_external_r <- function(pass_df, raw_genomics_dir, taxa_eff, o
     if (!is.finite(d_v) || !is.finite(z_v)) return(NULL)
     fb_k <- fb_map[[paste0(p2k, "||", p3k)]]
     fb_v <- if (!is.null(fb_k) && is.finite(fb_k)) fb_k else if (abs(z_v) >= 2.0 && is.finite(f4_v)) max(0.0, min(1.0, f4_v)) else 0.0
+    if (!is.finite(fb_v) || fb_v <= 1e-6) fb_v <- 0.0
     data.frame(
       recipient_taxon = unname(tok_to_tx[p2k]), donor_taxon = unname(tok_to_tx[p3k]), sister_p1 = unname(tok_to_tx[p1k]),
       outgroup_o = eff_outgroup_lbl, d_stat = round(abs(d_v), 4), jackknife_z = round(abs(z_v), 3),

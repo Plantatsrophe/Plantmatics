@@ -19,6 +19,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from scripts.morphometrics.step04_hgb_student_t_bridge import _build_group_splits
+from scripts.morphometrics.step04_student_t_gmm import run_student_t_ecm_file
 from scripts.tests._r_session import rscript_available, run_warm_r_cmd
 
 
@@ -87,6 +88,14 @@ class TestStep04ZeroLeakageOsrOverhaul(unittest.TestCase):
             self.assertEqual(int(sm["n_spatial_folds"]), 5)
             non_rare_fpr = float(out_df.iloc[: n_a + n_b]["rare_taxon_lr_alert"].mean())
             self.assertLessEqual(non_rare_fpr, 0.055, f"OOF rare-alert FPR too high: {non_rare_fpr}")
+            st_in, st_out = tp / "st_in.csv", tp / "st_out.json"
+            pd.DataFrame(np.vstack([rng.normal(-3.0, 0.5, (35, 3)), rng.normal(3.0, 0.5, (35, 3))]), columns=["X1", "X2", "X3"]).to_csv(st_in, index=False)
+            run_student_t_ecm_file(str(st_in), str(st_out), max_k=3, seed=42)
+            st_meta = json.loads(st_out.read_text(encoding="utf-8"))
+            self.assertIn("delta_bic_prev_by_k", st_meta)
+            self.assertEqual(int(st_meta["student_t_gmm_k"]), 2)
+            self.assertGreater(float(st_meta["delta_bic_prev_by_k"]["2"]), 10.0)
+            self.assertLess(float(st_meta["delta_bic_prev_by_k"]["3"]), float(st_meta["delta_bic_vs_1"]))
 
     def test_03_warm_r_conformal_osr_student_t_mfa_nested_lrt_rrpp_and_polish(self) -> None:
         """Verify run-scoped Mondrian conformal OSR, Student-t weights, eigenvalue-preserving MFA, nested LRT, RRPP pairwise, and Step 05/Stage 6 polish."""
@@ -204,6 +213,45 @@ class TestStep04ZeroLeakageOsrOverhaul(unittest.TestCase):
         kt6 <- build_dichotomous_key_table(df_k6, lin_k6)
         stopifnot(!isTRUE(kt6$has_non_overlapping_iqr[kt6$trait_name == "corymb_span_mm"]))
         stopifnot(isTRUE(kt6$has_non_overlapping_iqr[kt6$trait_name == "blade_width_mm"]))
+
+        # 10. Milestone 3: Tier_1b_Author_Hypothesis (0.75), regional 50km Silver retention, G=1:3 sub-mode protection, heterotypic clustering_active_mask, & Wilson-Hilferty z
+        df_t1b <- data.frame(
+          catalogNumber = paste0("T1B_", 1:20), plant_individual_id = 0L, species_standardized = "Packera dubia",
+          determiner_tier = c(rep("Tier_1_Gold", 16L), "Tier_2_Silver", "Tier_2_Silver", "Tier_1b_Author_Hypothesis", "Tier_1b_Author_Hypothesis"),
+          stateProvince = c(rep("NC", 18L), "AL", "GA"),
+          decimalLatitude = c(rep(35.91, 18L), 33.52, 32.84), decimalLongitude = c(rep(-79.05, 18L), -86.81, -83.63),
+          morph_tier_source = "Basal_Rosette", PC1 = rnorm(20L, 0.0, 0.15), PC2 = rnorm(20L, 0.0, 0.15), stringsAsFactors = FALSE
+        )
+        std_tiers <- .standardize_determiner_tier_vec(df_t1b)
+        stopifnot(all(std_tiers[19:20] == "Tier_1b_Author_Hypothesis"))
+        anc_reg <- select_adaptive_reference_anchors(df_t1b, feature_matrix = as.matrix(df_t1b[, c("PC1", "PC2")]), taxon_col = "species_standardized")
+        stopifnot(!any(anc_reg$active_mask[17:18]), all(anc_reg$active_mask[19:20]))
+        w_reg <- compute_authority_precision_weights(df_t1b, active_mask = anc_reg$active_mask)
+        stopifnot(all(w_reg[17:18] == 0.0), mean(w_reg[1:16]) > mean(w_reg[19:20]), all(w_reg[19:20] > 0.0))
+
+        set.seed(707L)
+        df_mm <- rbind(
+          data.frame(catalogNumber = paste0("MM_A_", 1:24), plant_individual_id = 0L, species_standardized = "Packera aurea", determiner_tier = "Tier_1_Gold", morph_tier_source = "Basal_Rosette", solidity = 0.89, PC1 = rnorm(24L, -2.6, 0.18), PC2 = rnorm(24L, 0.2, 0.18), ECT_PC1 = rnorm(24L, -2.2, 0.18), ECT_PC2 = rnorm(24L, 0.1, 0.18), stringsAsFactors = FALSE),
+          data.frame(catalogNumber = paste0("MM_B_", 1:6), plant_individual_id = 0L, species_standardized = "Packera aurea", determiner_tier = "Tier_1_Gold", morph_tier_source = "Basal_Rosette", solidity = 0.88, PC1 = rnorm(6L, 3.4, 0.18), PC2 = rnorm(6L, -1.6, 0.18), ECT_PC1 = rnorm(6L, 2.9, 0.18), ECT_PC2 = rnorm(6L, -1.2, 0.18), stringsAsFactors = FALSE)
+        )
+        anc_mm <- select_adaptive_reference_anchors(df_mm, feature_matrix = as.matrix(df_mm[, c("PC1", "PC2", "ECT_PC1", "ECT_PC2")]), taxon_col = "species_standardized")
+        stopifnot(sum(anc_mm$active_mask[25:30]) >= 5L)
+
+        df_het <- rbind(
+          df_mm[1:10, , drop = FALSE],
+          data.frame(catalogNumber = "NY00232445", plant_individual_id = 0L, species_standardized = "Packera aurea", determiner_tier = "Tier_1_Gold", morph_tier_source = "Basal_Rosette", solidity = 0.86, PC1 = 2.8, PC2 = -1.1, ECT_PC1 = 2.4, ECT_PC2 = -0.9, stringsAsFactors = FALSE)
+        )
+        df_het$type_status <- c("Holotype of Packera aurea", rep("", 9L), "Holotype of Senecio alabamensis")
+        df_het$concept_synonymy_status <- c(rep("Sensu_Stricto", 10L), "Heterotypic_Synonym")
+        anc_het <- select_adaptive_reference_anchors(df_het, feature_matrix = as.matrix(df_het[, c("PC1", "PC2")]), taxon_col = "species_standardized")
+        stopifnot(!isTRUE(anc_het$active_mask[11L]), isTRUE(anc_het$clustering_active_mask[11L]))
+
+        d2_cf <- matrix(c(1, 2, 3, 4, 5, 6, 7, 8, 9, 4.5), ncol = 1L)
+        cf_mean <- compute_mondrian_conformal_from_d2_r(d2_cf, "SpA", rep("SpA", 10L), active_mask = c(rep(TRUE, 9L), FALSE), min_cal_n = 8L, centroid_is_sample_mean = TRUE)
+        cf_ext <- compute_mondrian_conformal_from_d2_r(d2_cf, "SpA", rep("SpA", 10L), active_mask = c(rep(TRUE, 9L), FALSE), min_cal_n = 8L, centroid_is_sample_mean = FALSE)
+        stopifnot(cf_mean[10L] > cf_ext[10L])
+        zw <- chisq_wilson_hilferty_z_r(stats::qchisq(0.99, df = c(2, 8)), c(2, 8))
+        stopifnot(all(is.finite(zw)), abs(zw[1L] - zw[2L]) < 0.08)
         cat("STEP04_OVERHAUL_WARM_R_OK\n")
         """
         with tempfile.TemporaryDirectory(prefix="t_s04_ov_") as td:

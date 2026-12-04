@@ -104,7 +104,7 @@ class TestStep01RobustnessAudit(unittest.TestCase):
         self.assertEqual(int(df_roll["catalogNumber"].str.startswith("CA_").sum()), 2)
 
     def test_authority_decircularization_no_self_gold_no_protologue_and_silver_cap(self) -> None:
-        """Verify Fuller Gold promotion, protologue removal, multilingual missing-det hygiene, and corpus Silver cap."""
+        """Verify Fuller Tier_1b_Author_Hypothesis routing, protologue removal, multilingual missing-det hygiene, and corpus Silver cap."""
         self.assertFalse(hasattr(ta, "extract_" + "protologue_authors"))
 
         for det_name in ("J. Brandon Fuller", "B. Fuller", "Fuller, J. Brandon"):
@@ -114,8 +114,16 @@ class TestStep01RobustnessAudit(unittest.TestCase):
             tier_unk, _, _ = ta.parse_determiner_tier(
                 None, det_name, "Field Collector", None, "UNKNOWN_HERB", "Roadside", None
             )
-            self.assertEqual(tier_ncu, "Tier_1_Gold")
-            self.assertEqual(tier_unk, "Tier_1_Gold")
+            tier_holo, _, _ = ta.parse_determiner_tier(
+                "Holotype", det_name, "Field Collector", None, "NCU", "Granite flatrock", None
+            )
+            tier_open, _, _ = ta.parse_determiner_tier(
+                None, det_name, "Field Collector", None, "NCU", "Granite flatrock", None, is_open_or_hybrid=True
+            )
+            self.assertEqual(tier_ncu, "Tier_1b_Author_Hypothesis")
+            self.assertEqual(tier_unk, "Tier_1b_Author_Hypothesis")
+            self.assertEqual(tier_holo, "Tier_0_Type_Anchor")
+            self.assertEqual(tier_open, "Tier_3_Bronze")
 
         for det_name in ("K. Sprengel", "F. Michaux", "T. O. Fuller"):
             tier_ncu, _, _ = ta.parse_determiner_tier(

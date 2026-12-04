@@ -77,8 +77,10 @@ def normalize_packera_orthography(name: Any) -> str:
     if not txt or txt.lower() in {"nan", "none", "null", "na"}:
         return ""
     low = txt.lower()
-    if low == "packera millefolia":
+    if low in {"packera millefolia", "packera millefolium"}:
         return "Packera millefolium"
+    if low.startswith("packera millefolia "):
+        return f"Packera millefolium {txt.split(' ', 2)[2]}"
     if re.fullmatch(r"packera\s*(?:×|x)?\s*memmingeri", low):
         return "Packera memmingeri"
     return txt
@@ -205,6 +207,9 @@ def resolve_eastern_resident_whitelist(
                     s_clean = re.sub(r"\s+", " ", str(sv).strip())
                     if s_clean:
                         whitelist.add(s_clean)
+                        s_norm = normalize_packera_orthography(s_clean)
+                        if s_norm:
+                            whitelist.add(s_norm)
     return whitelist
 
 

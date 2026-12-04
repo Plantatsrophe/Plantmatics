@@ -64,7 +64,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   }
   p <- ncol(X_pc)
 
-  is_high_tier <- (det_tier %in% c("Tier_1_Gold", "Tier_2_Silver")) | is_promoted
+  is_high_tier <- (det_tier %in% c("Tier_1_Gold", "Tier_1b_Author_Hypothesis", "Tier_2_Silver")) | is_promoted
   ref_idx_by_k <- vector("list", G)
   names(ref_idx_by_k) <- valid_taxa
   taxa_with_ref <- logical(G)
@@ -216,7 +216,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       # Specialist sheet itself suffers zero conflict penalty; elevated Silver duplicate gets mild 0.18 uncertainty
       ex_disagree <- ifelse(agrees_gold, FALSE, ex_conf)
       eps_err <- apply_bool_flag(eps_err, ex_disagree, pos_rate = 0.85, neg_rate = 0.05)
-      elev_silv <- eval_mask & agrees_gold & (dt_ex == "Tier_2_Silver")
+      elev_silv <- eval_mask & agrees_gold & (dt_ex %in% c("Tier_2_Silver", "Tier_1b_Author_Hypothesis"))
       if (any(elev_silv)) {
         eps_err[elev_silv] <- ifelse(is.finite(eps_err[elev_silv]), pmax(eps_err[elev_silv], 0.18), 0.18)
       }

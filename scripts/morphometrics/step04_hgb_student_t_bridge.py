@@ -1,14 +1,5 @@
 #!/usr/bin/env python3
-"""
-Step 04 Hybrid Python Companion:
-  1. `classify`: Native-NaN Multi-Organ HistGradientBoostingClassifier with
-     fold-internal Empirical Bayes visual centering, square-root tempered
-     class weighting (alpha = 0.50), 5-fold 0.5-deg spatial-block CV +
-     Leave-One-Institution-Group-Out (LOIO) CV, and class-balanced Friedman
-     Regularized Discriminant Analysis (FriedmanRDA) rare-taxon LR alert head.
-  2. `student_t`: Multivariate Student-t Mixture Model via exact ECM
-     (Peel & McLachlan 2000) for heavy-tail-robust GMM consensus in MFA space.
-"""
+"""Step 04 Hybrid Python Companion: Native-NaN HGB + FriedmanRDA + Student-t ECM."""
 
 from __future__ import annotations
 
@@ -28,40 +19,53 @@ from sklearn.model_selection import StratifiedGroupKFold, StratifiedKFold
 from scripts.morphometrics.step04_student_t_gmm import run_student_t_ecm_file
 
 
+def _cramers_v_inst_eco(inst_v: np.ndarray, eco_v: np.ndarray) -> float:
+    ok = np.array([bool(i) and bool(e) and e.lower() not in ("na", "unknown", "unassigned") for i, e in zip(inst_v, eco_v)], dtype=bool)
+    if int(np.sum(ok)) < 12:
+        return 0.0
+    tab = pd.crosstab(inst_v[ok], eco_v[ok]).to_numpy(dtype=np.float64)
+    tab = tab[tab.sum(axis=1) >= 2]
+    tab = tab[:, tab.sum(axis=0) >= 1] if tab.shape[0] >= 2 else tab
+    if tab.shape[0] < 2 or tab.shape[1] < 2:
+        return 0.0
+    n_t = float(tab.sum())
+    exp_t = np.outer(tab.sum(axis=1), tab.sum(axis=0)) / max(n_t, 1.0)
+    chi2 = float(np.sum(np.where(exp_t > 1e-9, ((tab - exp_t) ** 2) / np.maximum(exp_t, 1e-9), 0.0)))
+    return math.sqrt(chi2 / max(1.0, n_t * float(min(tab.shape[0], tab.shape[1]) - 1)))
+
+
 def _fit_eb_visual_offsets(
-    X_tr: np.ndarray, y_tr: np.ndarray, inst_tr: np.ndarray, vis_idx: Sequence[int], min_inst_n: int = 8
+    X_tr: np.ndarray, y_tr: np.ndarray, inst_tr: np.ndarray, vis_idx: Sequence[int],
+    min_inst_n: int = 8, ecoregion_tr: Optional[np.ndarray] = None,
 ) -> Dict[int, Dict[str, float]]:
-    """Estimate fold-internal Empirical Bayes institutional location offsets on visual columns."""
+    """Estimate fold-internal Empirical Bayes institutional offsets stratified by (ecoregion, institutionCode) when cramers_v < 0.45."""
     offsets: Dict[int, Dict[str, float]] = {}
     if not vis_idx or X_tr.shape[0] < 15:
         return offsets
     valid_inst = np.array([isinstance(s, str) and len(s.strip()) > 0 for s in inst_tr], dtype=bool)
-    if int(np.sum(valid_inst)) < 12:
+    if int(np.sum(valid_inst)) < 12 or len(np.unique(inst_tr[valid_inst])) < 2:
         return offsets
-    u_inst = np.unique(inst_tr[valid_inst])
-    if len(u_inst) < 2:
+    eco_clean = np.array([str(e).strip() if e is not None else "" for e in ecoregion_tr], dtype=object) if ecoregion_tr is not None else np.full(len(inst_tr), "", dtype=object)
+    if _cramers_v_inst_eco(inst_tr[valid_inst], eco_clean[valid_inst]) >= 0.45:
         return offsets
-    u_sp = np.unique(y_tr[valid_inst])
+    u_inst, u_sp = np.unique(inst_tr[valid_inst]), np.unique(y_tr[valid_inst])
     for j in vis_idx:
         col = X_tr[:, j]
         ok = valid_inst & np.isfinite(col)
         if int(np.sum(ok)) < 12 or float(np.nanvar(col[ok])) <= 1e-10:
             continue
-        yi, si, ii = col[ok], y_tr[ok], inst_tr[ok]
+        yi, si, ii, ei = col[ok], y_tr[ok], inst_tr[ok], eco_clean[ok]
         sp_mu = {sp: float(np.mean(yi[si == sp])) for sp in u_sp if np.any(si == sp)}
-        resid = np.array([yi[k] - sp_mu.get(si[k], 0.0) for k in range(len(yi))], dtype=np.float64)
-        d_raw, n_map = {}, {}
-        for inst_k in u_inst:
-            m = ii == inst_k
-            nk = int(np.sum(m))
-            if nk >= 2:
-                d_raw[str(inst_k)], n_map[str(inst_k)] = float(np.mean(resid[m])), nk
+        st_keys = np.array([f"{s}||{e}" if (e and e.lower() not in ("na", "unknown", "unassigned")) else "" for s, e in zip(si, ei)], dtype=object)
+        st_mu = {sk: float(np.mean(yi[st_keys == sk])) for sk in np.unique(st_keys) if sk and int(np.sum(st_keys == sk)) >= 3 and len(np.unique(ii[st_keys == sk])) >= 2}
+        resid = np.array([yi[k] - st_mu.get(st_keys[k], sp_mu.get(si[k], 0.0)) for k in range(len(yi))], dtype=np.float64)
+        d_raw = {str(ik): float(np.mean(resid[ii == ik])) for ik in u_inst if int(np.sum(ii == ik)) >= 2}
+        n_map = {str(ik): int(np.sum(ii == ik)) for ik in u_inst if int(np.sum(ii == ik)) >= 2}
         if len(d_raw) < 2:
             continue
         s2 = float(np.var(resid))
         elig = [k for k, nk in n_map.items() if nk >= min_inst_n] or list(d_raw.keys())
-        se2 = float(np.mean([s2 / max(n_map[k], 1) for k in elig]))
-        tau2 = max(0.0, float(np.var([d_raw[k] for k in elig])) - se2)
+        tau2 = max(0.0, float(np.var([d_raw[k] for k in elig])) - float(np.mean([s2 / max(n_map[k], 1) for k in elig])))
         if tau2 <= 1e-9 or not math.isfinite(tau2):
             continue
         eb_map = {k: float(v * (tau2 / (tau2 + s2 / max(n_map[k], 1))) * min(1.0, n_map[k] / float(min_inst_n))) for k, v in d_raw.items()}
@@ -102,13 +106,12 @@ class FriedmanRDA:
     """OAS-regularized shrunk discriminant analysis with uniform prior for calibrated rare-taxon scoring."""
 
     def __init__(self, lam: float = 0.85, gamma: float = 0.20) -> None:
-        self.lam, self.gamma = float(lam), float(gamma)
+        self.lam, self.gamma, self.n_classes_ = float(lam), float(gamma), 0
         self.mu_: Optional[np.ndarray] = None
-        self.inv_cov_: List[np.ndarray] = []
-        self.logdet_, self.present_ = np.array([]), np.array([], dtype=bool)
         self.col_med_: Optional[np.ndarray] = None
         self.col_sd_: Optional[np.ndarray] = None
-        self.n_classes_: int = 0
+        self.inv_cov_: List[np.ndarray] = []
+        self.logdet_, self.present_ = np.array([]), np.array([], dtype=bool)
 
     def _prep(self, X: np.ndarray, fit: bool = False) -> np.ndarray:
         Xm = X.astype(np.float64, copy=True)
@@ -118,10 +121,7 @@ class FriedmanRDA:
                 med = np.nanmedian(Xm, axis=0)
             self.col_med_ = np.where(np.isfinite(med), med, 0.0)
         assert self.col_med_ is not None
-        for j in range(Xm.shape[1]):
-            bad = ~np.isfinite(Xm[:, j])
-            if np.any(bad):
-                Xm[bad, j] = self.col_med_[j]
+        Xm = np.where(np.isfinite(Xm), Xm, self.col_med_)
         if fit:
             sd = np.std(Xm, axis=0)
             self.col_sd_ = np.where(np.isfinite(sd) & (sd > 1e-6), sd, 1.0)
@@ -131,21 +131,17 @@ class FriedmanRDA:
     def fit(self, X: np.ndarray, y: np.ndarray, n_classes: int) -> "FriedmanRDA":
         Xs = self._prep(X, fit=True)
         n, p = Xs.shape
-        self.n_classes_ = int(n_classes)
-        self.mu_ = np.zeros((n_classes, p), dtype=np.float64)
-        self.present_ = np.zeros(n_classes, dtype=bool)
+        self.n_classes_, self.mu_ = int(n_classes), np.zeros((n_classes, p), dtype=np.float64)
+        self.present_, n_ks = np.zeros(n_classes, dtype=bool), np.zeros(n_classes, dtype=np.float64)
         S_list: List[Optional[np.ndarray]] = [None] * n_classes
-        n_ks = np.zeros(n_classes, dtype=np.float64)
         xc_parts: List[np.ndarray] = []
         for k in range(n_classes):
             Xk = Xs[y == k]
             n_ks[k] = float(Xk.shape[0])
             if Xk.shape[0] == 0:
                 continue
-            self.present_[k] = True
-            mk = np.mean(Xk, axis=0)
-            self.mu_[k] = mk
-            dx = Xk - mk
+            self.present_[k], self.mu_[k] = True, np.mean(Xk, axis=0)
+            dx = Xk - self.mu_[k]
             xc_parts.append(dx)
             if Xk.shape[0] >= max(8, p + 2):
                 S_list[k] = (dx.T @ dx) / float(max(1, Xk.shape[0] - 1))
@@ -154,17 +150,13 @@ class FriedmanRDA:
             S_pool = OAS(assume_centered=True).fit(X_cent).covariance_
         except Exception:
             S_pool = (X_cent.T @ X_cent) / float(max(1, n - n_classes))
-        tr_pool = float(np.trace(S_pool)) / max(p, 1)
-        I_p = np.eye(p, dtype=np.float64)
-        self.inv_cov_ = []
-        self.logdet_ = np.zeros(n_classes, dtype=np.float64)
+        tr_pool, I_p = float(np.trace(S_pool)) / max(p, 1), np.eye(p, dtype=np.float64)
+        self.inv_cov_, self.logdet_ = [], np.zeros(n_classes, dtype=np.float64)
         for k in range(n_classes):
             Sk = S_list[k] if S_list[k] is not None else S_pool
             lam_k = max(self.lam, float(p + 10) / float(p + 10 + max(n_ks[k], 1.0)))
             S_l = (1.0 - lam_k) * Sk + lam_k * S_pool
-            tr_k = float(np.trace(S_l)) / max(p, 1)
-            S_reg = (1.0 - self.gamma) * S_l + self.gamma * max(tr_k, tr_pool, 1e-4) * I_p + 1e-5 * I_p
-            S_reg = 0.5 * (S_reg + S_reg.T)
+            S_reg = 0.5 * ((1.0 - self.gamma) * (S_l + S_l.T) + 2.0 * self.gamma * max(float(np.trace(S_l)) / max(p, 1), tr_pool, 1e-4) * I_p) + 1e-5 * I_p
             sign, ld = np.linalg.slogdet(S_reg)
             if sign <= 0 or not math.isfinite(ld):
                 S_reg = np.diag(np.maximum(np.diag(S_reg), 1e-3))
@@ -176,14 +168,11 @@ class FriedmanRDA:
     def predict_proba(self, X: np.ndarray) -> np.ndarray:
         assert self.mu_ is not None
         Xs = self._prep(X, fit=False)
-        n = Xs.shape[0]
-        ll = np.full((n, self.n_classes_), -1e9, dtype=np.float64)
+        ll = np.full((Xs.shape[0], self.n_classes_), -1e9, dtype=np.float64)
         for k in range(self.n_classes_):
-            if not self.present_[k]:
-                continue
-            dx = Xs - self.mu_[k]
-            d2 = np.sum((dx @ self.inv_cov_[k]) * dx, axis=1)
-            ll[:, k] = -0.5 * (self.logdet_[k] + np.maximum(d2, 0.0))
+            if self.present_[k]:
+                dx = Xs - self.mu_[k]
+                ll[:, k] = -0.5 * (self.logdet_[k] + np.maximum(np.sum((dx @ self.inv_cov_[k]) * dx, axis=1), 0.0))
         ll -= logsumexp(ll, axis=1, keepdims=True)
         return np.exp(ll)
 
@@ -300,6 +289,7 @@ def run_classify_mode(args: argparse.Namespace) -> None:
     w_all = pd.to_numeric(df["eff_weight"], errors="coerce").fillna(1.0).to_numpy(dtype=np.float64)
     inst_all = df["institutionCode"].fillna("").astype(str).str.strip().to_numpy()
     grp_spatial = df["spatial_block_id"].fillna("UNK").astype(str).to_numpy()
+    eco_all = df["regional_group"].fillna("").astype(str).str.strip().to_numpy() if "regional_group" in df.columns else None
 
     X_full = df[feat_cols].apply(pd.to_numeric, errors="coerce").to_numpy(dtype=np.float64)
     X_core = df[core_cols].apply(pd.to_numeric, errors="coerce").to_numpy(dtype=np.float64) if core_cols else X_full
@@ -308,13 +298,23 @@ def run_classify_mode(args: argparse.Namespace) -> None:
     counts_cls = np.bincount(y_act, minlength=g_cnt)
     rare_cls_idx = [k for k in range(g_cnt) if 0 < counts_cls[k] < rare_n_max]
 
-    # 1. 5-fold 0.5-deg Spatial-Block CV for OOF HGB & FriedmanRDA
-    sp_splits = _build_group_splits(y_act, grp_spatial[act_idx], n_splits=5, seed=seed)
+    # 1. Exact R spatial-deme fold alignment when fold_id is supplied; fallback to decoupled 5-fold block CV
+    sp_splits: List[Tuple[np.ndarray, np.ndarray]] = []
+    if "fold_id" in df.columns:
+        f_raw = pd.to_numeric(df["fold_id"], errors="coerce").fillna(-1).to_numpy(dtype=np.int32)[act_idx]
+        u_f = sorted(int(v) for v in np.unique(f_raw) if v >= 0)
+        cand_sp = [(np.where(f_raw != fi)[0], np.where(f_raw == fi)[0]) for fi in u_f]
+        cand_sp = [(tr, te) for tr, te in cand_sp if len(tr) >= g_cnt and len(te) > 0]
+        if len(cand_sp) >= 2:
+            sp_splits = cand_sp
+    if not sp_splits:
+        sp_splits = _build_group_splits(y_act, grp_spatial[act_idx], n_splits=5, seed=seed)
     P_hgb_oof = np.full((len(act_idx), g_cnt), 1.0 / g_cnt, dtype=np.float64)
     P_rda_oof = np.full((len(act_idx), g_cnt), 1.0 / g_cnt, dtype=np.float64)
     for fi, (tr, te) in enumerate(sp_splits):
         tr_g, te_g = act_idx[tr], act_idx[te]
-        eb_off = _fit_eb_visual_offsets(X_full[tr_g], y_str[tr_g], inst_all[tr_g], vis_idx)
+        eco_tr = eco_all[tr_g] if eco_all is not None else None
+        eb_off = _fit_eb_visual_offsets(X_full[tr_g], y_str[tr_g], inst_all[tr_g], vis_idx, ecoregion_tr=eco_tr)
         X_tr_eb = _apply_eb_visual_offsets(X_full[tr_g], inst_all[tr_g], eb_off)
         X_te_eb = _apply_eb_visual_offsets(X_full[te_g], inst_all[te_g], eb_off)
         sw_tr = _tempered_sample_weights(y_act[tr], w_all[tr_g], g_cnt, alpha=alpha)
@@ -323,58 +323,50 @@ def run_classify_mode(args: argparse.Namespace) -> None:
         P_hgb_oof[te] = 0.0
         for ci_pos, ci_val in enumerate(clf.classes_):
             P_hgb_oof[te, int(ci_val)] = pr[:, ci_pos]
-        eb_c = _fit_eb_visual_offsets(X_core[tr_g], y_str[tr_g], inst_all[tr_g], core_vis_idx) if core_vis_idx else {}
+        eb_c = _fit_eb_visual_offsets(X_core[tr_g], y_str[tr_g], inst_all[tr_g], core_vis_idx, ecoregion_tr=eco_tr) if core_vis_idx else {}
         rda = FriedmanRDA(lam=0.85, gamma=0.20).fit(_apply_eb_visual_offsets(X_core[tr_g], inst_all[tr_g], eb_c) if eb_c else X_core[tr_g], y_act[tr], g_cnt)
         P_rda_oof[te] = rda.predict_proba(_apply_eb_visual_offsets(X_core[te_g], inst_all[te_g], eb_c) if eb_c else X_core[te_g])
 
     pred_sp = np.argmax(P_hgb_oof, axis=1)
-    sp_acc = float(accuracy_score(y_act, pred_sp))
-    sp_bal = float(balanced_accuracy_score(y_act, pred_sp))
+    sp_acc, sp_bal = float(accuracy_score(y_act, pred_sp)), float(balanced_accuracy_score(y_act, pred_sp))
     sp_f1 = float(f1_score(y_act, pred_sp, average="macro", zero_division=0))
 
     # 2. 5-fold Leave-One-Institution-Group-Out (LOIO) CV
     loio_acc, loio_bal, loio_f1, loio_k = float("nan"), float("nan"), float("nan"), 0
     inst_ok = np.array([len(s) > 0 for s in inst_all[act_idx]], dtype=bool)
-    u_inst_act = np.unique(inst_all[act_idx[inst_ok]])
-    if len(u_inst_act) >= 5 and int(np.sum(inst_ok)) >= 40:
+    if len(np.unique(inst_all[act_idx[inst_ok]])) >= 5 and int(np.sum(inst_ok)) >= 40:
         sub_i = np.where(inst_ok)[0]
         loio_splits = _build_group_splits(y_act[sub_i], inst_all[act_idx[sub_i]], n_splits=5, seed=seed + 101)
         loio_k = len(loio_splits)
         P_loio = np.full((len(sub_i), g_cnt), 1.0 / g_cnt, dtype=np.float64)
         for fi, (tr_s, te_s) in enumerate(loio_splits):
             tr_g, te_g = act_idx[sub_i[tr_s]], act_idx[sub_i[te_s]]
-            eb_off = _fit_eb_visual_offsets(X_full[tr_g], y_str[tr_g], inst_all[tr_g], vis_idx)
-            X_tr_eb = _apply_eb_visual_offsets(X_full[tr_g], inst_all[tr_g], eb_off)
-            X_te_eb = _apply_eb_visual_offsets(X_full[te_g], inst_all[te_g], eb_off)
-            sw_tr = _tempered_sample_weights(y_act[sub_i[tr_s]], w_all[tr_g], g_cnt, alpha=alpha)
-            clf_l = _fit_hgb_model(X_tr_eb, y_act[sub_i[tr_s]], sw_tr, seed=seed + 101 + fi)
-            pr_l = clf_l.predict_proba(X_te_eb)
+            eb_off = _fit_eb_visual_offsets(X_full[tr_g], y_str[tr_g], inst_all[tr_g], vis_idx, ecoregion_tr=eco_all[tr_g] if eco_all is not None else None)
+            clf_l = _fit_hgb_model(_apply_eb_visual_offsets(X_full[tr_g], inst_all[tr_g], eb_off), y_act[sub_i[tr_s]], _tempered_sample_weights(y_act[sub_i[tr_s]], w_all[tr_g], g_cnt, alpha=alpha), seed=seed + 101 + fi)
+            pr_l = clf_l.predict_proba(_apply_eb_visual_offsets(X_full[te_g], inst_all[te_g], eb_off))
             P_loio[te_s] = 0.0
             for ci_pos, ci_val in enumerate(clf_l.classes_):
                 P_loio[te_s, int(ci_val)] = pr_l[:, ci_pos]
         pred_loio = np.argmax(P_loio, axis=1)
-        loio_acc = float(accuracy_score(y_act[sub_i], pred_loio))
-        loio_bal = float(balanced_accuracy_score(y_act[sub_i], pred_loio))
+        loio_acc, loio_bal = float(accuracy_score(y_act[sub_i], pred_loio)), float(balanced_accuracy_score(y_act[sub_i], pred_loio))
         loio_f1 = float(f1_score(y_act[sub_i], pred_loio, average="macro", zero_division=0))
 
-    # 3. Fit full active models for passive specimens & apply strictly OOF temperature calibration
-    eb_full = _fit_eb_visual_offsets(X_full[act_idx], y_str[act_idx], inst_all[act_idx], vis_idx)
+    # 3. Fit full active models for passive projection & keep OOF calibration strictly restricted to act_idx
+    eco_act = eco_all[act_idx] if eco_all is not None else None
+    eb_full = _fit_eb_visual_offsets(X_full[act_idx], y_str[act_idx], inst_all[act_idx], vis_idx, ecoregion_tr=eco_act)
     X_all_eb = _apply_eb_visual_offsets(X_full, inst_all, eb_full)
-    sw_full = _tempered_sample_weights(y_act, w_all[act_idx], g_cnt, alpha=alpha)
-    clf_full = _fit_hgb_model(X_all_eb[act_idx], y_act, sw_full, seed=seed + 777)
+    clf_full = _fit_hgb_model(X_all_eb[act_idx], y_act, _tempered_sample_weights(y_act, w_all[act_idx], g_cnt, alpha=alpha), seed=seed + 777)
     P_hgb_all = np.zeros((n_all, g_cnt), dtype=np.float64)
     pr_all = clf_full.predict_proba(X_all_eb)
     for ci_pos, ci_val in enumerate(clf_full.classes_):
         P_hgb_all[:, int(ci_val)] = pr_all[:, ci_pos]
     P_hgb_oof, P_hgb_all = _calibrate_oof_and_all(P_hgb_oof, P_hgb_all, act_idx, y_act, sp_splits)
 
-    eb_cf = _fit_eb_visual_offsets(X_core[act_idx], y_str[act_idx], inst_all[act_idx], core_vis_idx) if core_vis_idx else {}
+    eb_cf = _fit_eb_visual_offsets(X_core[act_idx], y_str[act_idx], inst_all[act_idx], core_vis_idx, ecoregion_tr=eco_act) if core_vis_idx else {}
     X_core_eb = _apply_eb_visual_offsets(X_core, inst_all, eb_cf) if eb_cf else X_core
-    rda_full = FriedmanRDA(lam=0.85, gamma=0.20).fit(X_core_eb[act_idx], y_act, g_cnt)
-    P_rda_all = rda_full.predict_proba(X_core_eb)
+    P_rda_all = FriedmanRDA(lam=0.85, gamma=0.20).fit(X_core_eb[act_idx], y_act, g_cnt).predict_proba(X_core_eb)
     P_rda_oof, P_rda_all = _calibrate_oof_and_all(P_rda_oof, P_rda_all, act_idx, y_act, sp_splits)
 
-    # Blend temperature-calibrated OOF HGB + OOF Shrinkage-LDA probabilities
     lda_cols = [f"lda_p_{k}" for k in range(g_cnt)]
     if all(c in df.columns for c in lda_cols):
         P_lda = df[lda_cols].apply(pd.to_numeric, errors="coerce").to_numpy(dtype=np.float64)
@@ -386,6 +378,8 @@ def run_classify_mode(args: argparse.Namespace) -> None:
         P_ens = P_hgb_all.copy()
     P_ens = np.clip(P_ens, 1e-12, 1.0)
     P_ens /= np.sum(P_ens, axis=1, keepdims=True)
+    is_oof_cal = np.zeros(n_all, dtype=np.int32)
+    is_oof_cal[act_idx] = 1
 
     # Calibrated OAS-Shrinkage Rare-Taxon Likelihood Ratio Alert (empirical OOF FPR <= 0.05)
     ens_top = np.argmax(P_ens, axis=1)
@@ -411,22 +405,24 @@ def run_classify_mode(args: argparse.Namespace) -> None:
                 p_thr = max(p_thr, float(np.quantile(p_r_all[nr_idx], 0.96)))
         rare_alert = ((best_r_cls != ens_top) & (p_r_all >= p_thr) & (lr_raw >= lr_thr)).astype(np.int32)
 
+    P_ens_oof = np.full((n_all, g_cnt), np.nan, dtype=np.float64)
+    P_ens_oof[act_idx] = P_ens[act_idx]
     out_dict: Dict[str, Any] = {
         "hgb_predicted_taxon": [classes[i] for i in hgb_top], "hgb_posterior_prob": np.round(P_hgb_all[np.arange(n_all), hgb_top], 5),
         "ens_predicted_taxon": [classes[i] for i in ens_top], "ens_posterior_prob": np.round(P_ens[np.arange(n_all), ens_top], 5),
         "complex_local_taxon": [classes[i] for i in rda_top], "rare_taxon_lr_alert": rare_alert, "rare_taxon_lr_score": np.round(rare_lr, 4),
+        "is_oof_calibrated": is_oof_cal,
     }
     for k in range(g_cnt):
         out_dict[f"ens_p_{k}"] = np.round(P_ens[:, k], 6)
+        out_dict[f"oof_ens_p_{k}"] = np.round(P_ens_oof[:, k], 6)
     pd.DataFrame(out_dict).to_csv(args.output_csv, index=False)
 
     summary = {
         "morph_spatial_cv_acc": round(sp_acc, 4), "morph_spatial_bal_acc": round(sp_bal, 4), "morph_spatial_macro_f1": round(sp_f1, 4),
-        "morph_loio_cv_acc": round(loio_acc, 4) if math.isfinite(loio_acc) else None,
-        "morph_loio_bal_acc": round(loio_bal, 4) if math.isfinite(loio_bal) else None,
-        "morph_loio_macro_f1": round(loio_f1, 4) if math.isfinite(loio_f1) else None,
-        "n_active": int(len(act_idx)), "n_hgb_features": int(len(feat_cols)), "n_rare_alerts": int(np.sum(rare_alert)),
-        "n_spatial_folds": int(len(sp_splits)), "n_loio_folds": int(loio_k),
+        "morph_loio_cv_acc": round(loio_acc, 4) if math.isfinite(loio_acc) else None, "morph_loio_bal_acc": round(loio_bal, 4) if math.isfinite(loio_bal) else None,
+        "morph_loio_macro_f1": round(loio_f1, 4) if math.isfinite(loio_f1) else None, "n_active": int(len(act_idx)), "n_hgb_features": int(len(feat_cols)),
+        "n_rare_alerts": int(np.sum(rare_alert)), "n_spatial_folds": int(len(sp_splits)), "n_loio_folds": int(loio_k),
     }
     if args.summary_json:
         Path(args.summary_json).write_text(json.dumps(summary, indent=2), encoding="utf-8")

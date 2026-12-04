@@ -428,7 +428,7 @@ run_fourier_extraction <- function(opts) {
   run_otu_ect_pca <- function(s_df, l_df, has_efa_m) {
     if (is.null(ect_ext) || !is.matrix(ect_ext$ect_mat) || nrow(ect_ext$ect_mat) != nrow(l_df) || !exists("fit_and_project_otu_ect_pca", mode = "function")) return(list(specimen_df = s_df, leaf_df = l_df))
     is_bas <- is.na(s_df$morph_tier_source) | !(s_df$morph_tier_source %in% c("Cauline_Only_Fallback", "Transitional_Passive")); is_ok <- !(!is.na(s_df$is_contour_outlier) & as.logical(s_df$is_contour_outlier)) | (!is.na(s_df$is_type_specimen) & as.logical(s_df$is_type_specimen))
-    is_gs <- if (exists(".standardize_determiner_tier_vec", mode = "function")) .standardize_determiner_tier_vec(s_df) %in% c("Tier_1_Gold", "Tier_2_Silver") else grepl("tier_?[012]|gold|silver|type", as.character(s_df$determiner_tier), ignore.case = TRUE)
+    is_gs <- if (exists(".standardize_determiner_tier_vec", mode = "function")) .standardize_determiner_tier_vec(s_df) %in% c("Tier_1_Gold", "Tier_1b_Author_Hypothesis", "Tier_2_Silver") else grepl("tier_?[012]|gold|silver|author_hypothesis|type", as.character(s_df$determiner_tier), ignore.case = TRUE)
     is_ex <- if (exists("is_extralimital_or_conflicted_non_type", mode = "function")) is_extralimital_or_conflicted_non_type(s_df) else rep(FALSE, nrow(s_df))
     act_m <- ((is.finite(s_df$authority_weight) & s_df$authority_weight > 0.0) | (!has_efa_m & is_gs & !is_ex)) & is_bas & is_ok
     orig_aw <- s_df$authority_weight; s_in <- s_df; mi_add <- act_m & !(is.finite(orig_aw) & orig_aw > 0.0)
@@ -473,14 +473,10 @@ run_fourier_extraction <- function(opts) {
   for (anm in intersect(c("ect_sym_vecs", "ect_basal_var_exp", "ect_sym_dim"), names(ect_attrs))) attr(efa_df, anm) <- ect_attrs[[anm]]
   if (exists("compute_separate_cauline_otu_track", mode = "function")) {
     specimen_df <- compute_separate_cauline_otu_track(efa_df, specimen_df, sym_names)
-    if (exists("fit_apply_step03_ontogenetic_reaction_norms", mode = "function")) {
-      rn_post <- fit_apply_step03_ontogenetic_reaction_norms(build_clf(efa_df), specimen_df, sym_names)
-      if ("ontogeny_ect_slope_pc1" %in% names(rn_post)) specimen_df$ontogeny_ect_slope_pc1 <- rn_post$ontogeny_ect_slope_pc1
-    }
+    if (exists("fit_apply_step03_ontogenetic_reaction_norms", mode = "function")) { rn_post <- fit_apply_step03_ontogenetic_reaction_norms(build_clf(efa_df), specimen_df, sym_names); for (oc in intersect(c("ontogeny_ect_slope_pc1", "ontogeny_blup_r2", paste0("ECT_PC", seq_len(8L)), "solidity", "aspect_ratio", "dissection_index"), names(rn_post))) specimen_df[[oc]] <- rn_post[[oc]] }
   }
   if (!exists("augment_step03_multiorgan_otu_traits", mode = "function") && exists("packera_source_once", mode = "function")) packera_source_once("scripts/morphometrics/step03_multiorgan_export_utils.R", "augment_step03_multiorgan_otu_traits", self_dirs = .s03_dir)
   if (exists("augment_step03_multiorgan_otu_traits", mode = "function")) { specimen_df <- augment_step03_multiorgan_otu_traits(specimen_df, efa_df); efa_df$log_centsize_mm <- compute_clean_physical_log_centsize_mm(efa_df) }
-
   # 6. Export CSVs, SQLite Persistence & Step 03 Figures
   exp_pcs <- paste0("PC", seq_len(k_export))
   lead_cols <- intersect(c("catalogNumber", "plant_individual_id", "leaf_id", "mask_is_upright", "leaf_zone", "leaf_zone_confidence", "dist_from_crown_norm", "cy_rel_plant_bbox", "pixels_per_mm", "is_calibrated_mm", "scale_source", "allometry_scale_tier", "species_standardized", "scientificName", "species_raw", "identifiedBy", "determiner_tier", "type_status", "is_type_specimen", "is_promoted_bronze", "anchor_tier_source", "authority_weight", "is_passive", "spatial_balance_weight", "efd_harmonic_opt", "efd_k95_pcs", exp_pcs, paste0("ECT_PC", seq_len(8L)), "ect_lobe_complexity", "ect_lobe_symmetry", "aspect_ratio", "circularity", "solidity", "dissection_index", "archetype_score", "petiole_length_mm", "petiole_width_mm", "blade_length_mm", "blade_width_mm", "petiole_to_blade_ratio", "lamina_trace_length_mm", "base_angle_deg", "apex_angle_deg", "lamina_curvature", "basal_cordate_index", "margin_serration_index", "margin_tooth_acuteness", "terminal_lobe_area_frac", .s03_phot_cols(efa_df), "is_abaxial_pressed_leaf", "is_dissected", "harmonic_roughness", "is_contour_outlier", "leaf_quality_weight", "area_mm2", "area_px", "centroid_size_px", "centroid_size", "log_centsize", "log_centsize_mm", "log_centsize_unboxed", "mask_source"), names(efa_df))

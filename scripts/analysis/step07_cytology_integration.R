@@ -271,8 +271,10 @@ run_step07_cytology_integration <- function(df, conn = NULL, cytology_dir = "dat
   ok_dsp <- which(nzchar(d_sp) & d_sp != "Unknown")
   d_sp_map <- if (length(ok_dsp) > 0L) split(ok_dsp, d_sp[ok_dsp]) else list()
   r_sp_map <- if (length(r_sp) > 0L && any(nzchar(r_sp))) split(which(nzchar(r_sp)), r_sp[nzchar(r_sp)]) else list()
+  d_rep <- .pick_col_chr(df, c("replicate_pair_id"), "")
+  pre_tx_cyt <- .pick_col_chr(df, c("taxon_reported_cytotypes"), "")
   all_taxa <- names(d_sp_map)
-  tx_cyt_str <- rep(NA_character_, n); tx_multi_vec <- rep(NA_integer_, n); emp_tx_cyt_str <- rep(NA_character_, n)
+  tx_cyt_str <- ifelse(nzchar(pre_tx_cyt), pre_tx_cyt, NA_character_); tx_multi_vec <- rep(NA_integer_, n); emp_tx_cyt_str <- rep(NA_character_, n)
   for (sp in all_taxa) {
     idx_sp <- d_sp_map[[sp]]; r_idx_sp <- r_sp_map[[sp]]
     emp_obs_pl <- unique(c(emp_v_pl[idx_sp][emp_is_typed[idx_sp] & !is.na(emp_v_pl[idx_sp])], if (length(r_idx_sp) > 0L) r_pl[r_idx_sp[!is.na(r_pl[r_idx_sp])]] else integer(0)))
@@ -284,7 +286,18 @@ run_step07_cytology_integration <- function(df, conn = NULL, cytology_dir = "dat
     emp_pl <- sort(unique(c(parsed_rep[!is.na(parsed_rep)], emp_obs_pl[!is.na(emp_obs_pl)])))
     emp_final <- if (length(emp_pl) > 0L) paste(paste0(emp_pl, "x"), collapse = ", ") else if (has_tax_entry && nzchar(rep_txt)) rep_txt else NA_character_
     emp_tx_cyt_str[idx_sp] <- emp_final
-    all_pl <- if (length(emp_pl) > 0L || has_tax_entry) emp_pl else sort(unique(obs_pl[!is.na(obs_pl)]))
+    nq_promo_pl <- integer(0)
+    if (length(emp_pl) == 0L && !has_tax_entry) {
+      tp_idx <- idx_sp[is_typed[idx_sp] & !is.na(v_pl[idx_sp])]
+      if (length(tp_idx) >= 2L) {
+        bio_id <- ifelse(nzchar(d_rep[tp_idx]), paste0("R:", d_rep[tp_idx]), ifelse(nzchar(d_ex[tp_idx]), paste0("E:", d_ex[tp_idx]), ifelse(nzchar(d_cat[tp_idx]), paste0("C:", d_cat[tp_idx]), paste0("I:", tp_idx))))
+        for (p_cand in sort(unique(v_pl[tp_idx]))) {
+          if (length(unique(bio_id[v_pl[tp_idx] == p_cand])) >= 2L) nq_promo_pl <- c(nq_promo_pl, p_cand)
+        }
+      }
+    }
+    all_pl <- if (length(emp_pl) > 0L || has_tax_entry) emp_pl else nq_promo_pl
+    if (length(all_pl) == 0L && !has_tax_entry && length(obs_bx) == 0L) next
     rep_final <- if (length(all_pl) > 0L) paste(paste0(all_pl, "x"), collapse = ", ") else if (has_tax_entry && nzchar(rep_txt)) rep_txt else NA_character_
     is_m <- isTRUE(tax_multi_map[[sp]]) || length(all_pl) >= 2L || length(unique(obs_bx[!is.na(obs_bx)])) >= 2L
     tx_cyt_str[idx_sp] <- rep_final; tx_multi_vec[idx_sp] <- if (is_m) 1L else 0L

@@ -211,16 +211,16 @@ class TestEasternNAMonographCLI(unittest.TestCase):
         from scripts.pipeline.resolve_eastern_na_packera import _build_master_row
         with tempfile.TemporaryDirectory() as tmp:
             ws = Path(tmp).resolve()
-            db_path = _seed_voucher_db(ws / "data" / "plantmatics.sqlite", {"Packera millefolia": 20})
+            db_path = _seed_voucher_db(ws / "data" / "plantmatics.sqlite", {"Packera millefolium": 20})
             pid, g1, g2 = "eastern_na_test", "eastern_na_test/00_genus_wide/01_raw_discovery", "eastern_na_test/00_genus_wide/02_purified_genus"
-            _seed_stage_outputs(ws, db_path, g1, [{"catalogNumber": f"M_{i}", "plant_individual_id": 0, "species_standardized": "Packera millefolia", "taxonomic_treatment_subtype": "Confirmed_Species", "gmm_cluster": "1"} for i in range(10)])
-            s2_rows = ([{"catalogNumber": f"M_{i}", "plant_individual_id": 0, "species_standardized": "Packera millefolia", "taxonomic_treatment_subtype": "Misidentification_Reassign" if i < 2 else "Confirmed_Species", "gmm_cluster": "1"} for i in range(20)] +
+            _seed_stage_outputs(ws, db_path, g1, [{"catalogNumber": f"M_{i}", "plant_individual_id": 0, "species_standardized": "Packera millefolium", "taxonomic_treatment_subtype": "Confirmed_Species", "gmm_cluster": "1"} for i in range(10)])
+            s2_rows = ([{"catalogNumber": f"M_{i}", "plant_individual_id": 0, "species_standardized": "Packera millefolium", "taxonomic_treatment_subtype": "Misidentification_Reassign" if i < 2 else "Confirmed_Species", "gmm_cluster": "1"} for i in range(20)] +
                        [{"catalogNumber": f"OUT_{i}", "plant_individual_id": 0, "species_standardized": "Packera anonyma", "taxonomic_treatment_subtype": "Misidentification_Reassign", "gmm_cluster": "2"} for i in range(15)])
-            _seed_stage_outputs(ws, db_path, f"{pid}/Packera_millefolia/02_complex_triage", s2_rows)
-            s3_rows = [{"catalogNumber": f"M_{i}", "plant_individual_id": 0, "species_standardized": "Packera millefolia", "taxonomic_treatment_subtype": "Subspecies_Ecotype" if i == 0 else "Confirmed_Species", "gmm_cluster": "1"} for i in range(18)]
+            _seed_stage_outputs(ws, db_path, f"{pid}/Packera_millefolium/02_complex_triage", s2_rows)
+            s3_rows = [{"catalogNumber": f"M_{i}", "plant_individual_id": 0, "species_standardized": "Packera millefolium", "taxonomic_treatment_subtype": "Subspecies_Ecotype" if i == 0 else "Confirmed_Species", "gmm_cluster": "1"} for i in range(18)]
             for st in ("03_intraspecific_clean", "04_spatial_thin_field_audit"):
-                _seed_stage_outputs(ws, db_path, f"{pid}/Packera_millefolia/{st}", s3_rows)
-            row = _build_master_row(ws, None, pid, "Packera millefolia", 10, g1, g2, sweep_ran=True)
+                _seed_stage_outputs(ws, db_path, f"{pid}/Packera_millefolium/{st}", s3_rows)
+            row = _build_master_row(ws, None, pid, "Packera millefolium", 10, g1, g2, sweep_ran=True)
             self.assertEqual((row["n_raw_otus"], row["n_misid_purged"], row["pct_misid_purged"]), (20, 2, "10.00"))
             self.assertEqual(row["primary_verdict"], "Single cohesive evolutionary lineage")
 

@@ -38,89 +38,19 @@ class TestStep02ShootZonationAndRescorer(unittest.TestCase):
         from scripts.vision.rescore_step02_qc_and_zones import rescore_tier_a_leaves
 
         leaves_flowering = [
-            {
-                "leaf_id": 1,
-                "plant_individual_id": 0,
-                "p_petiole_tip": (495.0, 2190.0),
-                "p_base_sheet": (460.0, 2120.0),
-                "p_apex_sheet": (420.0, 2030.0),
-                "blade_length_px": 98.0,
-                "petiole_length_px": 80.0,
-                "petiole_to_blade_ratio": 0.82,
-                "has_petiole_mask": True,
-            },
-            {
-                "leaf_id": 2,
-                "plant_individual_id": 0,
-                "p_petiole_tip": (506.0, 2185.0),
-                "p_base_sheet": (548.0, 2115.0),
-                "p_apex_sheet": (590.0, 2025.0),
-                "blade_length_px": 99.0,
-                "petiole_length_px": 81.0,
-                "petiole_to_blade_ratio": 0.82,
-                "has_petiole_mask": True,
-            },
-            {
-                "leaf_id": 3,
-                "plant_individual_id": 0,
-                "p_petiole_tip": (502.0, 1660.0),
-                "p_base_sheet": (530.0, 1635.0),
-                "p_apex_sheet": (585.0, 1585.0),
-                "blade_length_px": 74.0,
-                "petiole_length_px": 22.0,
-                "petiole_to_blade_ratio": 0.30,
-                "has_petiole_mask": True,
-            },
+            {"leaf_id": 1, "plant_individual_id": 0, "p_petiole_tip": (495.0, 2190.0), "p_base_sheet": (460.0, 2120.0), "p_apex_sheet": (420.0, 2030.0), "blade_length_px": 98.0, "petiole_length_px": 80.0, "petiole_to_blade_ratio": 0.82, "has_petiole_mask": True},
+            {"leaf_id": 2, "plant_individual_id": 0, "p_petiole_tip": (506.0, 2185.0), "p_base_sheet": (548.0, 2115.0), "p_apex_sheet": (590.0, 2025.0), "blade_length_px": 99.0, "petiole_length_px": 81.0, "petiole_to_blade_ratio": 0.82, "has_petiole_mask": True},
+            {"leaf_id": 3, "plant_individual_id": 0, "p_petiole_tip": (502.0, 1660.0), "p_base_sheet": (530.0, 1635.0), "p_apex_sheet": (585.0, 1585.0), "blade_length_px": 74.0, "petiole_length_px": 22.0, "petiole_to_blade_ratio": 0.30, "has_petiole_mask": True},
         ]
-        zones_fl = classify_leaf_zone_anatomical(
-            leaves_flowering,
-            crowns_by_pid={0: (500.0, 2200.0)},
-            capitula_detections=[(380.0, 480.0, 420.0, 520.0)],
-        )
-        self.assertEqual(zones_fl[1]["leaf_zone"], "basal")
-        self.assertEqual(zones_fl[2]["leaf_zone"], "basal")
-        self.assertEqual(zones_fl[3]["leaf_zone"], "cauline")
+        zones_fl = classify_leaf_zone_anatomical(leaves_flowering, crowns_by_pid={0: (500.0, 2200.0)}, capitula_detections=[(380.0, 480.0, 420.0, 520.0)])
+        self.assertEqual([zones_fl[k]["leaf_zone"] for k in (1, 2, 3)], ["basal", "basal", "cauline"])
 
         leaves_cut_stem = [
-            {
-                "leaf_id": 10,
-                "plant_individual_id": 0,
-                "p_petiole_tip": (400.0, 1280.0),
-                "p_base_sheet": (400.0, 1280.0),
-                "p_apex_sheet": (455.0, 1210.0),
-                "blade_length_px": 89.0,
-                "petiole_length_px": 0.0,
-                "petiole_to_blade_ratio": 0.0,
-                "has_petiole_mask": False,
-            },
-            {
-                "leaf_id": 11,
-                "plant_individual_id": 0,
-                "p_petiole_tip": (398.0, 920.0),
-                "p_base_sheet": (398.0, 920.0),
-                "p_apex_sheet": (345.0, 855.0),
-                "blade_length_px": 84.0,
-                "petiole_length_px": 0.0,
-                "petiole_to_blade_ratio": 0.0,
-                "has_petiole_mask": False,
-            },
-            {
-                "leaf_id": 12,
-                "plant_individual_id": 0,
-                "p_petiole_tip": (402.0, 610.0),
-                "p_base_sheet": (402.0, 610.0),
-                "p_apex_sheet": (450.0, 550.0),
-                "blade_length_px": 77.0,
-                "petiole_length_px": 0.0,
-                "petiole_to_blade_ratio": 0.0,
-                "has_petiole_mask": False,
-            },
+            {"leaf_id": 10, "plant_individual_id": 0, "p_petiole_tip": (400.0, 1280.0), "p_base_sheet": (400.0, 1280.0), "p_apex_sheet": (455.0, 1210.0), "blade_length_px": 89.0, "petiole_length_px": 0.0, "petiole_to_blade_ratio": 0.0, "has_petiole_mask": False},
+            {"leaf_id": 11, "plant_individual_id": 0, "p_petiole_tip": (398.0, 920.0), "p_base_sheet": (398.0, 920.0), "p_apex_sheet": (345.0, 855.0), "blade_length_px": 84.0, "petiole_length_px": 0.0, "petiole_to_blade_ratio": 0.0, "has_petiole_mask": False},
+            {"leaf_id": 12, "plant_individual_id": 0, "p_petiole_tip": (402.0, 610.0), "p_base_sheet": (402.0, 610.0), "p_apex_sheet": (450.0, 550.0), "blade_length_px": 77.0, "petiole_length_px": 0.0, "petiole_to_blade_ratio": 0.0, "has_petiole_mask": False},
         ]
-        zones_cut = classify_leaf_zone_anatomical(
-            leaves_cut_stem,
-            crowns_by_pid={},
-            capitula_detections=[(240.0, 380.0, 280.0, 420.0)],
-        )
+        zones_cut = classify_leaf_zone_anatomical(leaves_cut_stem, crowns_by_pid={}, capitula_detections=[(240.0, 380.0, 280.0, 420.0)])
         self.assertEqual([zones_cut[k]["leaf_zone"] for k in (10, 11, 12)], ["cauline", "cauline", "cauline"])
 
         with tempfile.TemporaryDirectory() as tmp_d:
@@ -311,6 +241,53 @@ class TestStep02ShootZonationAndRescorer(unittest.TestCase):
         ])
         self.assertEqual(list(filter_canonical_cauline_exemplar_pool(c_cand.iloc[:1])["leaf_id"]), [])
         self.assertEqual(list(filter_canonical_cauline_exemplar_pool(c_cand)["leaf_id"]), [2])
+
+    def test_shape_free_cuneate_rosette_180_rotation_and_dissected_frond_rescue(self) -> None:
+        from scripts.core.db import get_db_connection
+        from scripts.vision.organ_crown_metrics import classify_leaf_zone_anatomical
+        from scripts.vision.rescore_step02_qc_and_zones import rescore_tier_a_leaves
+
+        # 1. Cuneate/tapering P. obovata basal rosette (PBR=0, BCI=-0.35) matches cordate s_dev & is 180-deg invariant
+        cuneate = [
+            {"leaf_id": 1, "plant_individual_id": 0, "p_petiole_tip": (495.0, 2010.0), "p_base_sheet": (495.0, 2010.0), "p_apex_sheet": (430.0, 1930.0), "blade_length_px": 100.0, "petiole_width_px": 24.0, "blade_width_px": 32.0, "petiole_to_blade_ratio": 0.0, "basal_cordate_index": -0.35, "has_petiole_mask": False},
+            {"leaf_id": 2, "plant_individual_id": 0, "p_petiole_tip": (510.0, 2005.0), "p_base_sheet": (510.0, 2005.0), "p_apex_sheet": (575.0, 1925.0), "blade_length_px": 100.0, "petiole_width_px": 24.0, "blade_width_px": 32.0, "petiole_to_blade_ratio": 0.0, "basal_cordate_index": -0.32, "has_petiole_mask": False},
+            {"leaf_id": 3, "plant_individual_id": 0, "p_petiole_tip": (500.0, 1320.0), "p_base_sheet": (500.0, 1320.0), "p_apex_sheet": (555.0, 1250.0), "blade_length_px": 85.0, "petiole_to_blade_ratio": 0.0, "basal_cordate_index": 0.30, "has_petiole_mask": False},
+        ]
+        cordate = [dict(r, petiole_to_blade_ratio=1.25, petiole_width_px=3.0, basal_cordate_index=0.35) for r in cuneate]
+        z_cun = classify_leaf_zone_anatomical(cuneate, capitula_detections=[(380.0, 480.0, 420.0, 520.0)])
+        z_cor = classify_leaf_zone_anatomical(cordate, capitula_detections=[(380.0, 480.0, 420.0, 520.0)])
+        self.assertEqual([z_cun[k]["leaf_zone"] for k in (1, 2, 3)], ["basal", "basal", "cauline"])
+        for k in (1, 2, 3):
+            self.assertEqual(z_cun[k]["s_dev"], z_cor[k]["s_dev"])
+        rot180 = [dict(r, p_petiole_tip=(1000.0 - r["p_petiole_tip"][0], 2400.0 - r["p_petiole_tip"][1]), p_base_sheet=(1000.0 - r["p_base_sheet"][0], 2400.0 - r["p_base_sheet"][1]), p_apex_sheet=(1000.0 - r["p_apex_sheet"][0], 2400.0 - r["p_apex_sheet"][1])) for r in cuneate]
+        z_rot = classify_leaf_zone_anatomical(rot180, capitula_detections=[(1980.0, 480.0, 2020.0, 520.0)])
+        for k in (1, 2, 3):
+            self.assertAlmostEqual(z_cun[k]["s_dev"], z_rot[k]["s_dev"], places=4)
+
+        # 2. Zero-leaf dissected frond rescue (bipinnatisect P. millefolia / VAL2 archetype)
+        with tempfile.TemporaryDirectory() as tmp_d:
+            data_dir = Path(tmp_d) / "data"
+            for sub in ("raw_vouchers", "masks", "ect", "contours", "tables"):
+                (data_dir / sub).mkdir(parents=True, exist_ok=True)
+            sheet = np.full((600, 500, 3), 240, dtype=np.uint8)
+            cv2.rectangle(sheet, (246, 260), (254, 490), (45, 85, 40), -1)
+            for yy in (290, 335, 380, 425, 465):
+                cv2.ellipse(sheet, (215, yy), (32, 8), 0, 0, 360, (45, 85, 40), -1)
+                cv2.ellipse(sheet, (285, yy), (32, 8), 0, 0, 360, (45, 85, 40), -1)
+            img_p = data_dir / "raw_vouchers" / "MILLE_1.png"
+            cv2.imwrite(str(img_p), sheet)
+            db_file = data_dir / "plantmatics.sqlite"
+            conn = get_db_connection(db_path=db_file, init_schema=True)
+            try:
+                with conn:
+                    conn.execute("INSERT INTO vouchers (catalogNumber, scientificName, species_standardized, determiner_tier, image_path, qc_status, failure_reason) VALUES ('MILLE_1', 'Packera millefolia', 'Packera millefolia', 'Tier_1_Gold', ?, 'FAILED_QC', 'no_leaves_detected');", (str(img_p),))
+            finally:
+                conn.close()
+            st = rescore_tier_a_leaves(db_path=db_file, data_dir=data_dir, workers=1)
+            self.assertGreaterEqual(st["rescued_fronds"], 1)
+            self.assertTrue((data_dir / "masks" / "MILLE_1_frond_1.png").is_file())
+            self.assertEqual(np.load(str(data_dir / "ect" / "MILLE_1_frond_1_ect.npy")).shape, (32, 360))
+            self.assertEqual(len(pd.read_csv(data_dir / "contours" / "MILLE_1_frond_1.csv")), 120)
 
 
 if __name__ == "__main__":

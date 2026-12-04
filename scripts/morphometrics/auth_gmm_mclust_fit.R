@@ -15,6 +15,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     tier_0_type = 3.0,
     tier_0_syntype = 2.5,
     tier_1_gold = 2.0,
+    tier_1b_author_hypothesis = 0.75,
     tier_2_silver = 0.75,
     tier_3_bronze_promoted = 0.50,
     tier_3_bronze = 0.35
@@ -34,6 +35,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       if (!is.null(aw$tier_0_type)) defs$tier_0_type <- max(0.5, as.numeric(aw$tier_0_type))
       if (!is.null(aw$tier_0_syntype)) defs$tier_0_syntype <- max(0.5, as.numeric(aw$tier_0_syntype))
       if (!is.null(aw$tier_1_gold)) defs$tier_1_gold <- max(0.2, as.numeric(aw$tier_1_gold))
+      if (!is.null(aw$tier_1b_author_hypothesis)) defs$tier_1b_author_hypothesis <- max(0.05, as.numeric(aw$tier_1b_author_hypothesis))
       if (!is.null(aw$tier_2_silver)) defs$tier_2_silver <- max(0.05, as.numeric(aw$tier_2_silver))
       if (!is.null(aw$tier_3_bronze_promoted)) defs$tier_3_bronze_promoted <- max(0.05, as.numeric(aw$tier_3_bronze_promoted))
       if (!is.null(aw$tier_3_bronze)) defs$tier_3_bronze <- max(0.01, as.numeric(aw$tier_3_bronze))
@@ -66,7 +68,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   for (tx in u_tx) {
     idx_tx_act <- which(act_mask & (taxa_vec == tx))
     idx_tg <- idx_tx_act[is_type_mask[idx_tx_act] | (det_tier[idx_tx_act] == "Tier_1_Gold")]
-    idx_sv <- idx_tx_act[!is_type_mask[idx_tx_act] & (det_tier[idx_tx_act] == "Tier_2_Silver")]
+    idx_sv <- idx_tx_act[!is_type_mask[idx_tx_act] & (det_tier[idx_tx_act] %in% c("Tier_2_Silver", "Tier_1b_Author_Hypothesis"))]
     if (length(idx_tg) >= as.integer(min_type_gold) && length(idx_sv) >= 1L) {
       w_tg_sum <- sum(w_vec[idx_tg], na.rm = TRUE)
       w_sv_sum <- sum(w_vec[idx_sv], na.rm = TRUE)
@@ -230,7 +232,7 @@ fit_parallel_mclust_gmm <- function(X_core, G_vec, modelNames = NULL, max_hc_sub
   prior_supported <- if (p_dim == 1L) {
     c("E", "V")
   } else {
-    c("EII", "VII", "EEI", "VEI", "EVI", "VVI", "EEE", "EEV", "VEV", "VVV")
+    c("EII", "VII", "EEI", "VEI", "EVI", "VVI", "EEE", "VVE", "EEV", "VEV", "VVV")
   }
   cand_models <- if (!is.null(modelNames) && length(modelNames) > 0L) {
     as.character(modelNames)

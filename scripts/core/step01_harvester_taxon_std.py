@@ -130,6 +130,12 @@ def _query_gbif_backbone_and_synonyms(
                     if acc_cand:
                         accepted_packera = acc_cand
 
+        if accepted_packera:
+            raw_acc = accepted_packera
+            accepted_packera = normalize_packera_orthography(accepted_packera) or raw_acc
+            for orth_cand in (raw_acc, accepted_packera):
+                if orth_cand and orth_cand not in found_binomials:
+                    found_binomials.append(orth_cand)
         return accepted_packera, found_binomials, author_SciNames, is_exact_synonym
 
     if is_mocked:
@@ -200,6 +206,8 @@ def expand_taxon_synonyms_gbif(
     canonical_packera = _extract_canonical_binomial(clean_input, {"Packera"})
     if canonical_packera and canonical_packera.lower() in _harv._DYNAMIC_SYNONYM_TO_CANONICAL:
         canonical_packera = _harv._DYNAMIC_SYNONYM_TO_CANONICAL[canonical_packera.lower()]
+    if canonical_packera:
+        canonical_packera = normalize_packera_orthography(canonical_packera) or canonical_packera
 
     cfg_group_matched: List[str] = []
     if cfg_synonyms:
@@ -229,17 +237,25 @@ def expand_taxon_synonyms_gbif(
     gbif_acc, gbif_syns, gbif_author_names = _harv._query_gbif_backbone_and_synonyms(gbif_query_target)
     query_is_synonym = _harv._GBIF_BACKBONE_SYNONYM_FLAG.get(gbif_query_target.strip().lower(), False)
     if gbif_acc and gbif_acc.startswith("Packera "):
+        gbif_acc_norm = normalize_packera_orthography(gbif_acc) or gbif_acc
         if not (canonical_packera and canonical_packera.startswith("Packera ")):
-            canonical_packera = gbif_acc
-        elif query_is_synonym and gbif_acc.lower() != canonical_packera.lower():
-            canonical_packera = gbif_acc
+            canonical_packera = gbif_acc_norm
+        elif query_is_synonym and gbif_acc_norm.lower() != canonical_packera.lower():
+            canonical_packera = gbif_acc_norm
         _add_candidate(gbif_acc)
+        _add_candidate(gbif_acc_norm)
     for g_syn in gbif_syns:
         _add_candidate(g_syn)
 
     if canonical_packera and canonical_packera.startswith("Packera "):
+        canonical_packera = normalize_packera_orthography(canonical_packera) or canonical_packera
+        if canonical_packera == "Packera millefolium":
+            _add_candidate("Packera millefolium")
+            _add_candidate("Packera millefolia")
         canon_low = canonical_packera.lower()
         other_protected = protected_lower - {canon_low}
+        if canonical_packera == "Packera millefolium":
+            other_protected.discard("packera millefolia")
         if cfg_group_matched:
             _harv._register_dynamic_synonyms(canonical_packera, cfg_group_matched, None, allow_packera_species_remap=True)
         safe_expanded = [
@@ -293,29 +309,30 @@ def standardize_packera_taxon(raw_name: Any) -> Optional[str]:
         gbif_acc, gbif_syns, gbif_authors = _harv._query_gbif_backbone_and_synonyms(cand_bin)
         is_exact_syn = _harv._GBIF_BACKBONE_SYNONYM_FLAG.get(cand_bin.lower(), False)
         if gbif_acc and gbif_acc.startswith("Packera ") and (is_non_packera_syn_genus or is_exact_syn):
+            gbif_acc = normalize_packera_orthography(gbif_acc) or gbif_acc
             _harv._register_dynamic_synonyms(
                 gbif_acc,
                 [s_orig, cand_bin, *gbif_syns],
                 gbif_authors,
                 allow_packera_species_remap=is_exact_syn,
             )
-            return gbif_acc
+            return normalize_packera_orthography(gbif_acc)
 
     # 1. Dynamic GBIF Backbone & runtime/SQLite synonym dictionary lookup
     if s_compact in _harv._DYNAMIC_SYNONYM_TO_CANONICAL:
-        return _harv._DYNAMIC_SYNONYM_TO_CANONICAL[s_compact]
+        return normalize_packera_orthography(_harv._DYNAMIC_SYNONYM_TO_CANONICAL[s_compact])
 
     var_m = re.match(r"^([a-z]+\s+[a-z-]+\s+(?:var\.?|subsp\.?|ssp\.?|f\.?)\s+[a-z-]+)", s_compact)
     if var_m:
         var_raw = var_m.group(1)
         if var_raw in _harv._DYNAMIC_SYNONYM_TO_CANONICAL:
-            return _harv._DYNAMIC_SYNONYM_TO_CANONICAL[var_raw]
+            return normalize_packera_orthography(_harv._DYNAMIC_SYNONYM_TO_CANONICAL[var_raw])
         var_dot = re.sub(r"\b(var|subsp|ssp|f)\b\.?", r"\1.", var_raw)
         if var_dot in _harv._DYNAMIC_SYNONYM_TO_CANONICAL:
-            return _harv._DYNAMIC_SYNONYM_TO_CANONICAL[var_dot]
+            return normalize_packera_orthography(_harv._DYNAMIC_SYNONYM_TO_CANONICAL[var_dot])
 
     if cand_bin and cand_bin.lower() in _harv._DYNAMIC_SYNONYM_TO_CANONICAL:
-        return _harv._DYNAMIC_SYNONYM_TO_CANONICAL[cand_bin.lower()]
+        return normalize_packera_orthography(_harv._DYNAMIC_SYNONYM_TO_CANONICAL[cand_bin.lower()])
 
     # 2. General genus-wide botanical regex for any valid Packera binomial
     m = re.match(r"^packera(?:\s*×\s*|\s+[x×]\s+|\s+)([a-z][a-z-]*)", s_compact, flags=re.IGNORECASE)
@@ -329,8 +346,9 @@ def standardize_packera_taxon(raw_name: Any) -> Optional[str]:
     if is_non_packera_syn_genus:
         gbif_acc, gbif_syns, gbif_authors = _harv._query_gbif_backbone_and_synonyms(cand_bin)
         if gbif_acc and gbif_acc.startswith("Packera "):
+            gbif_acc = normalize_packera_orthography(gbif_acc) or gbif_acc
             _harv._register_dynamic_synonyms(gbif_acc, [s_orig, cand_bin, *gbif_syns], gbif_authors)
             _harv._persist_dynamic_synonyms_for_taxon(gbif_acc)
-            return gbif_acc
+            return normalize_packera_orthography(gbif_acc)
 
     return None

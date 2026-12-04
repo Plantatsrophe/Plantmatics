@@ -12,19 +12,11 @@ Description:
 
 from __future__ import annotations
 
-import argparse
-import hashlib
-import json
-import pickle
-import sqlite3
-import sys
-import tempfile
+import argparse, hashlib, json, pickle, sqlite3, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
-
-import numpy as np
-import pandas as pd
+import numpy as np, pandas as pd
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
@@ -58,11 +50,9 @@ logger = setup_logging(name="plantmatics.genomics.ingest")
 
 
 def _opt_float_val(val: Any) -> Optional[float]:
-    if val is None or isinstance(val, bool):
-        return None
+    if val is None or isinstance(val, bool): return None
     try:
-        f = float(val)
-        return f if np.isfinite(f) else None
+        return f if np.isfinite(f := float(val)) else None
     except (TypeError, ValueError):
         return None
 
@@ -256,23 +246,15 @@ def _global_vcf_cache_path(
         except OSError:
             return None
     v_sig = "|".join(f"{v.get('catalogNumber','')}:{v.get('species_standardized','')}:{v.get('is_centroid_or_inst_coord','')}:{v.get('coord_quarantine_reason','')}:{v.get('concept_synonymy_status','')}:{v.get('is_open_or_hybrid_concept','')}:{v.get('type_status','')}:{v.get('typified_basionym','')}:{v.get('coordinateUncertainty','')}" for v in vouchers[:200])
-    h.update(f"step06_v4|{min_hq_reads}|{max_missing_rate}|{paralog_ho_threshold}|{hdplot_d_threshold}|{len(vouchers)}|{len(db_priors.get('by_taxon', {}))}|{v_sig}".encode("utf-8"))
+    h.update(f"step06_v6|{min_hq_reads}|{max_missing_rate}|{paralog_ho_threshold}|{hdplot_d_threshold}|{len(vouchers)}|{len(db_priors.get('by_taxon', {}))}|{v_sig}".encode("utf-8"))
     return Path(tempfile.gettempdir()) / "plantmatics_step06_vcf_cache" / f"{h.hexdigest()[:24]}.pkl"
 
 
 def run_genomic_ingestion(
-    genomics_dir: Path,
-    out_dir: Path,
-    db_path: Optional[Path] = None,
-    min_hq_reads: int = 50000,
-    max_missing_rate: float = 0.80,
-    paralog_ho_threshold: float = 0.60,
-    hdplot_d_threshold: float = 4.0,
-    demo: bool = False,
-    vouchers_csv: Optional[Path] = None,
-    focal_taxon: Optional[str] = None,
-    intraspecific_mode: bool = False,
-    genomic_tier: str = "legacy",
+    genomics_dir: Path, out_dir: Path, db_path: Optional[Path] = None, min_hq_reads: int = 50000,
+    max_missing_rate: float = 0.80, paralog_ho_threshold: float = 0.60, hdplot_d_threshold: float = 4.0,
+    demo: bool = False, vouchers_csv: Optional[Path] = None, focal_taxon: Optional[str] = None,
+    intraspecific_mode: bool = False, genomic_tier: str = "legacy",
 ) -> Dict[str, Any]:
     """Ingest staged genomic assets, apply HDplot & taxon-stratified EB dosage estimation, link vouchers, and upsert Tier A SQLite."""
     gen_res, out_res = genomics_dir.resolve(), out_dir.resolve()
@@ -366,13 +348,27 @@ def run_genomic_ingestion(
             ref_recs_eff = ref_pass_recs if ref_pass_recs else pass_recs
             ref_rows = [sample_idx_map[r["genetic_sample_id"]] for r in ref_recs_eff]
             if pass_rows:
+                rep_sidxs: Dict[str, List[int]] = {}
+                for pr in pass_recs:
+                    if rpid := str(pr.get("replicate_pair_id") or "").strip():
+                        rep_sidxs.setdefault(rpid, []).append(sample_idx_map[pr["genetic_sample_id"]])
+                def _pool_vecs(sidx_c: int, rpid_c: str, idx_sl: Any) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+                    grp = rep_sidxs.get(rpid_c) if rpid_c else None
+                    if not grp or len(grp) < 2:
+                        return ref_depth_mat[sidx_c, idx_sl], alt_depth_mat[sidx_c, idx_sl], dosage_mat[sidx_c, idx_sl]
+                    rm, am, dm = ref_depth_mat[grp, :][:, idx_sl], alt_depth_mat[grp, :][:, idx_sl], dosage_mat[grp, :][:, idx_sl]
+                    fin_d, fin_g = np.isfinite(rm) & np.isfinite(am), np.isfinite(dm)
+                    rv_p = np.where(np.any(fin_d, axis=0), np.sum(np.where(fin_d, rm, 0.0), axis=0), np.nan)
+                    av_p = np.where(np.any(fin_d, axis=0), np.sum(np.where(fin_d, am, 0.0), axis=0), np.nan)
+                    dv_p = np.divide(np.sum(np.where(fin_g, dm, 0.0), axis=0), np.maximum(1, np.sum(fin_g, axis=0)), out=np.full(dm.shape[1], np.nan), where=np.any(fin_g, axis=0))
+                    return rv_p, av_p, dv_p
                 cyto_cache: Dict[Tuple[Any, ...], Tuple[str, Any]] = {}
-                def _cached_cyto(sidx_c: int, idx_sl: Any, u_p: Any, sp_m: Any, sp_mu: bool) -> Tuple[str, Any]:
-                    rv, av, dv = ref_depth_mat[sidx_c, idx_sl], alt_depth_mat[sidx_c, idx_sl], dosage_mat[sidx_c, idx_sl]
+                def _cached_cyto(sidx_c: int, rpid_c: str, idx_sl: Any, u_p: Any, sp_m: Any, sp_mu: bool, is_q: bool) -> Tuple[str, Any]:
+                    rv, av, dv = _pool_vecs(sidx_c, rpid_c, idx_sl)
                     hm = np.isfinite(rv) & np.isfinite(av) & np.isfinite(dv) & ((rv + av) >= 10.0) & (dv > 0.05) & (dv < 0.95)
-                    ck = (sidx_c, u_p, sp_m, bool(sp_mu), rv[hm].tobytes(), av[hm].tobytes())
+                    ck = (rpid_c or sidx_c, u_p, sp_m, bool(sp_mu), bool(is_q), rv[hm].tobytes(), av[hm].tobytes())
                     if (hit_c := cyto_cache.get(ck)) is None:
-                        hit_c = cyto_cache[ck] = _infer_sample_cytotype(rv, av, dv, u_p, species_modal_ploidy=sp_m, is_multi_cytotype=sp_mu, min_het_loci=min_het_cfg, strong_delta_bic=strong_bic_cfg, min_delta_logl_per_locus=min_logl_per_locus_cfg)
+                        hit_c = cyto_cache[ck] = _infer_sample_cytotype(rv, av, dv, u_p, species_modal_ploidy=sp_m, is_multi_cytotype=sp_mu, min_het_loci=min_het_cfg, strong_delta_bic=strong_bic_cfg, min_delta_logl_per_locus=min_logl_per_locus_cfg, is_query=is_q)
                     return hit_c
                 # Empirical-prior-only diploid anchor selection BEFORE HDplot (zero circular pre-HDplot ploidy inference)
                 ref_cytos, ref_plds, ref_taxa_l = [], [], []
@@ -393,14 +389,15 @@ def run_genomic_ingestion(
                     clean_cyto_idx = np.where(keep_mask & (hd_df["paraloss_status"].astype(str).to_numpy() != "multi_copy"))[0]
                     base_cyto_idx = clean_cyto_idx if clean_cyto_idx.size >= 15 else kept_indices
                     def _fit_cyto_one(r_item: Dict[str, Any]) -> Tuple[Dict[str, Any], str, Any, str, bool]:
-                        sid = r_item["genetic_sample_id"]; sidx = sample_idx_map[sid]; use_idx = base_cyto_idx
+                        sid, rpid = r_item["genetic_sample_id"], str(r_item.get("replicate_pair_id") or "").strip()
+                        sidx, use_idx, is_q = sample_idx_map[sid], base_cyto_idx, bool(r_item.get("is_putative_novel_or_hybrid_query"))
                         if sc_indices.size >= min_het_cfg:
-                            rv_sc, av_sc, dv_sc = ref_depth_mat[sidx, sc_indices], alt_depth_mat[sidx, sc_indices], dosage_mat[sidx, sc_indices]; dp_sc = rv_sc + av_sc
+                            rv_sc, av_sc, dv_sc = _pool_vecs(sidx, rpid, sc_indices); dp_sc = rv_sc + av_sc
                             hm_sc = np.isfinite(rv_sc) & np.isfinite(av_sc) & np.isfinite(dv_sc) & (dp_sc >= 10.0) & (dv_sc > 0.05) & (dv_sc < 0.95)
                             if np.any(hm_sc) and int(np.sum(((av_sc[hm_sc] / np.maximum(1.0, dp_sc[hm_sc])) >= 0.10) & ((av_sc[hm_sc] / np.maximum(1.0, dp_sc[hm_sc])) <= 0.90))) >= min_het_cfg:
                                 use_idx = sc_indices
                         u_pl, sp_m, sp_mu, has_u_cyto = cyto_ctx_by_sid.get(sid, (r_item.get("ploidy_level"), None, False, False))
-                        inf_c, nq_d = _cached_cyto(sidx, use_idx, u_pl, sp_m, sp_mu)
+                        inf_c, nq_d = _cached_cyto(sidx, rpid, use_idx, u_pl, sp_m, sp_mu, is_q)
                         return r_item, sid, inf_c, nq_d, has_u_cyto
                     n_cw = min(resolve_max_workers(), len(pass_recs)) if len(pass_recs) >= 8 else 1
                     cyto_results = list(ThreadPoolExecutor(max_workers=n_cw).map(_fit_cyto_one, pass_recs)) if n_cw > 1 else [_fit_cyto_one(r_item) for r_item in pass_recs]

@@ -44,24 +44,26 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         grepl("(^|[[:space:]])[x×][[:space:]]+[a-z]", hyb_lbl_ci, ignore.case = TRUE) ||
         (!is.na(mv$conc_syn_dv[ci]) && trimws(mv$conc_syn_dv[ci]) == "Hybrid_Formula")
       geno_adm_ci <- mv$has_geno_dv[ci] && !mv$geno_divergent_nonhybrid_v[ci] && !mv$geno_ancient_introg_v[ci] &&
-        (mv$geno_adm_dv[ci] || mv$geno_contemp_hybrid_v[ci]) && identical(mv$geno_tier_dv[ci], "G1_Direct_Voucher")
-      if (n_dm_v >= 2L || has_x || geno_adm_ci) {
+        (mv$geno_adm_dv[ci] || mv$geno_contemp_hybrid_v[ci]) &&
+        (mv$geno_tier_dv[ci] %in% c("G1_Direct_Voucher", "G1_Exsiccatae_Isoduplicate", "G2_Population_Voucher_Proxy"))
+      # Strict genetic-corroboration invariant: Hybrid_Introgressant requires direct genetic admixture evidence
+      if (geno_adm_ci) {
         p_a <- st_res$hyb_cand_p1[ci]; p_b <- st_res$hyb_cand_p2[ci]; t_ci <- if (!is.na(mv$tier_dv[ci])) mv$tier_dv[ci] else "Tier_3_Bronze"
         hybrid_zone_cohesion_pass[ci] <- TRUE; hybrid_parent_1[ci] <- p_a; hybrid_parent_2[ci] <- p_b
-        status_calls[ci] <- "Hybrid_Intergrade_Swarm"; rec_taxa[ci] <- sprintf("%s x %s", p_a, p_b)
+        status_calls[ci] <- if (n_dm_v >= 2L) "Confirmed_Contact_Hybrid_Swarm" else "Putative_Hybrid_Single_Voucher"; rec_taxa[ci] <- sprintf("%s x %s", p_a, p_b)
         triage_prios[ci] <- if (t_ci == "Tier_1_Gold") "HIGH" else "MEDIUM"; triage_acts[ci] <- "Flag_Hybrid_Swarm_Intergrade"
         hcn <- .hybrid_cytotype_annotation(mv$voucher_ploidy_v[ci], mv$taxon_cyto_str_v[ci], p_a, p_b, mv$sp_all_vec, mv$voucher_ploidy_v, mv$taxon_cyto_str_v)
         rationales[ci] <- paste0(sprintf(
-          "Stage 2 Confirmed Hybrid Swarm (%s x %s): Syntopic parents verified within %.1f km and %.1f km (co-flowering |dDOY|=%.1fd), parental chord t_AB=%.2f (d2_perp=%.2f), corroborated across n=%d contact-zone vouchers",
+          "Stage 2 Genetically Corroborated Hybrid (%s x %s): Syntopic parents verified within %.1f km and %.1f km (co-flowering |dDOY|=%.1fd), parental chord t_AB=%.2f (d2_perp=%.2f), corroborated by %s DNA (n_deme=%d)",
           p_a, p_b, ifelse(is.finite(st_res$hyb_cand_d1_km[ci]), st_res$hyb_cand_d1_km[ci], 0.0), ifelse(is.finite(st_res$hyb_cand_d2_km[ci]), st_res$hyb_cand_d2_km[ci], 0.0),
-          ifelse(is.finite(st_res$hyb_cand_ddoy[ci]), st_res$hyb_cand_ddoy[ci], 0.0), st_res$hyb_cand_t_ab[ci], ifelse(is.finite(st_res$hyb_cand_d2_perp[ci]), st_res$hyb_cand_d2_perp[ci], 0.0), n_dm_v
+          ifelse(is.finite(st_res$hyb_cand_ddoy[ci]), st_res$hyb_cand_ddoy[ci], 0.0), st_res$hyb_cand_t_ab[ci], ifelse(is.finite(st_res$hyb_cand_d2_perp[ci]), st_res$hyb_cand_d2_perp[ci], 0.0), as.character(mv$geno_tier_dv[ci]), n_dm_v
         ), hcn, if (!is.null(org_sig)) org_sig$format_stage2_maternal_note(ci, p_a, p_b) else "")
         treat_broad[ci] <- "Hybrid / Introgressant"; treat_sub[ci] <- "Hybrid_Introgressant"
       } else if (isTRUE(mv$cyto_barrier_pass_v[ci])) {
         raw_c_sp <- if (!is.na(mv$raw_sp_dv[ci])) mv$raw_sp_dv[ci] else st_res$hyb_cand_p1[ci]
         g_ci <- if (!is.na(mv$gmm_cl_dv[ci]) && mv$gmm_cl_dv[ci] >= 1L) mv$gmm_cl_dv[ci] else 1L
         st4_ci <- .build_stage4_cytotype_decision(st_res$hyb_cand_p1[ci], raw_c_sp, g_ci,
-          sprintf("Stage 4 Intraspecific Cytotype Differentiation: Unreplicated sympatric intermediate toward %s (t_AB=%.2f, n_deme=1) retained as subspecific cytotype series", st_res$hyb_cand_p2[ci], st_res$hyb_cand_t_ab[ci]))
+          sprintf("Stage 4 Intraspecific Cytotype Differentiation: Unsequenced sympatric intermediate toward %s (t_AB=%.2f, n_deme=%d; genetic corroboration required for hybrid call) retained as subspecific cytotype series", st_res$hyb_cand_p2[ci], st_res$hyb_cand_t_ab[ci], n_dm_v))
         status_calls[ci] <- st4_ci$status; rec_taxa[ci] <- st4_ci$rec; triage_prios[ci] <- st4_ci$prio
         triage_acts[ci] <- st4_ci$act; rationales[ci] <- st4_ci$rat; treat_broad[ci] <- st4_ci$broad; treat_sub[ci] <- st4_ci$sub
       } else {
@@ -69,8 +71,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
           status_calls[ci] <- "Species_Confirmed"; rec_taxa[ci] <- st_res$hyb_cand_p1[ci]; triage_prios[ci] <- "LOW"
           triage_acts[ci] <- "Accept_Current_Determination"; treat_broad[ci] <- "Confirmed Species"; treat_sub[ci] <- "Confirmed_Species"
         }
-        rationales[ci] <- paste0(rationales[ci], sprintf(" [Unreplicated sympatric intermediate toward %s (t_AB=%.2f, n_deme=1); retained as %s under conservative population hybrid gate]",
-          st_res$hyb_cand_p2[ci], st_res$hyb_cand_t_ab[ci], st_res$hyb_cand_p1[ci]))
+        rationales[ci] <- paste0(rationales[ci], sprintf(" [Unsequenced sympatric intermediate toward %s (t_AB=%.2f, n_deme=%d); genetic corroboration required before hybrid call; retained as %s]",
+          st_res$hyb_cand_p2[ci], st_res$hyb_cand_t_ab[ci], n_dm_v, st_res$hyb_cand_p1[ci]))
       }
     }
   }
@@ -86,6 +88,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     has_leaf_s <- mv$orig_has_obs_morph_v[s_idx] & (mv$orig_n_leaves_v[s_idx] >= 1L)
     conf_leaf_s <- is_basal_s & is_conf_s & ((!is.na(mv$orig_cda_pred_v[s_idx]) & mv$orig_cda_pred_v[s_idx] == cl_ctx$sp_clean_vec[s_idx]) | (!is.na(mv$is_typ_morph_dv[s_idx]) & mv$is_typ_morph_dv[s_idx]))
     is_mixed_r <- function(r, ref_r) {
+      if (treat_sub[r] == "Hybrid_Introgressant" || isTRUE(hybrid_zone_cohesion_pass[r])) return(TRUE)
       if (!cl_ctx$t1_pure_all[r] || !cl_ctx$t1_pure_all[ref_r]) return(FALSE)
       if (!is.null(mv$ont_s_min_dv) && is.finite(mv$ont_s_min_dv[r]) && is.finite(mv$ont_s_min_dv[ref_r]) && (mv$ont_s_min_dv[r] > 0.50) && (mv$ont_s_min_dv[ref_r] <= 0.35)) return(FALSE)
       nbr <- if (!is.na(mv$bas_dv[r])) mv$bas_dv[r] else mv$orig_n_leaves_v[r]; nbref <- if (!is.na(mv$bas_dv[ref_r])) mv$bas_dv[ref_r] else mv$orig_n_leaves_v[ref_r]
@@ -105,8 +108,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     if (any(conf_leaf_s)) {
       ref_conf_r <- s_idx[which(conf_leaf_s)[which.max(w_r[which(conf_leaf_s)])]]
       for (kp in seq_along(s_idx)) {
-        r <- s_idx[kp]; if (st_res$portal_lag_flag[r] || (is_conf_s[kp] && rec_taxa[r] == cl_ctx$sp_clean_vec[r]) || isTRUE(mv$cyto_barrier_pass_v[r])) next
-        if (!(treat_sub[r] %in% c("Hybrid_Introgressant", "Misidentification_Reassign", "Ecophenotypic_Plasticity") || status_calls[r] %in% c("Hybrid_Intergrade_Swarm", "Putative_Hybrid_Introgression", "Ambiguous_Needs_Expert_Review", "Misidentification_Severe"))) next
+        r <- s_idx[kp]; if (st_res$portal_lag_flag[r] || treat_sub[r] == "Hybrid_Introgressant" || isTRUE(hybrid_zone_cohesion_pass[r]) || (is_conf_s[kp] && rec_taxa[r] == cl_ctx$sp_clean_vec[r]) || isTRUE(mv$cyto_barrier_pass_v[r])) next
+        if (!(treat_sub[r] %in% c("Misidentification_Reassign", "Ecophenotypic_Plasticity") || status_calls[r] %in% c("Ambiguous_Needs_Expert_Review", "Misidentification_Severe"))) next
         if (!is_mixed_r(r, ref_conf_r)) {
           status_calls[r] <- "Species_Confirmed"; treat_sub[r] <- "Confirmed_Species"; treat_broad[r] <- "Confirmed Species"; rec_taxa[r] <- cl_ctx$sp_clean_vec[r]
           hybrid_zone_cohesion_pass[r] <- FALSE; hybrid_parent_1[r] <- NA_character_; hybrid_parent_2[r] <- NA_character_; resurrection_basionym[r] <- NA_character_
@@ -117,7 +120,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     } else if (any(has_leaf_s)) {
       cp_idx <- if (any(is_basal_s)) which(is_basal_s) else which(has_leaf_s); best_r <- s_idx[cp_idx[which.max(w_r[cp_idx])]]
       for (r in s_idx) {
-        if (r == best_r || st_res$portal_lag_flag[r]) next
+        if (r == best_r || st_res$portal_lag_flag[r] || treat_sub[r] == "Hybrid_Introgressant" || isTRUE(hybrid_zone_cohesion_pass[r])) next
         if ((mv$geno_gdi_oversplit_v[r] && treat_sub[best_r] == "Putative_Cryptic_Species") || (mv$tier0_abstain_dv[r] && (treat_sub[best_r] %in% c("Putative_Cryptic_Species", "Subspecies_Ecotype"))) ||
             (isTRUE(mv$cyto_barrier_pass_v[r]) && (treat_sub[best_r] %in% c("Ecophenotypic_Plasticity", "Confirmed_Species")))) next
         if (!is_mixed_r(r, best_r)) copy_ramet_from(r, best_r)
@@ -259,4 +262,5 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   }
   df
 }
+apply_step07_postprocess_guards <- .apply_step07_postprocess_and_guards
 

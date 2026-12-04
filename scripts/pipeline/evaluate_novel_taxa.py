@@ -223,7 +223,7 @@ def _ensure_per_entity_gdi_table(
         try:
             gdf = pd.read_csv(src_gdi)
             taxa_g = set(gdf["taxon"].astype(str).tolist()) if "taxon" in gdf.columns else set()
-            if "sister_theta_gdi_proxy" in gdf.columns and ("Packera sp. nov._VAL2" in taxa_g or "Packera sp. nov._VAL1" not in taxa_g):
+            if "sister_theta_gdi_proxy" in gdf.columns and any(t.startswith("Packera sp. nov._PAC") for t in taxa_g):
                 return src_gdi
         except Exception:
             pass
@@ -279,7 +279,7 @@ def _write_novel_taxa_markdown_report(
         "",
         f"I evaluated **{len(ent_df)}** putative novel candidate entities spanning **{int(ent_df['n_vouchers'].sum())}** herbarium vouchers independently against the purified Eastern North America reference library in `{source_dir.name}`.",
         "Every voucher remains explicitly designated as a non-type (`is_type_specimen = FALSE`) in tables and figures; catalog numbers below are listed strictly as candidate potential type vouchers pending formal publication.",
-        "No voucher was dropped for missing evidence. Dynamic-denominator scoring divides divergent stream counts strictly by evaluable streams (`n_divergent / n_evaluable`), and ungrouped sympatric sheets stay individual `SOLO_<catalogNumber>` evaluations with zero geographic auto-merging.",
+        "No voucher was dropped for missing evidence. Dynamic-denominator scoring divides divergent stream counts strictly by evaluable streams (`n_divergent / n_evaluable`), and ungrouped sympatric sheets stay individual per-voucher evaluations (labeled by herbarium catalogNumber) with zero geographic auto-merging.",
         "",
         "## Executive Consensus Summary",
         "",
@@ -302,7 +302,12 @@ def _write_novel_taxa_markdown_report(
     lines.extend(["", "## Per-Entity Taxonomic Dossiers", ""])
     for _, r in ent_df.iterrows():
         lines.append(f"### `{r['novel_entity_id']}`: {r['recommended_label']}")
-        lines.append(f"* **Candidate Potential Type Vouchers (Not Published Types):** `{r['catalog_numbers']}` ({r['states_counties']})")
+        v_rec = _fv(r.get("voucher_record_numbers"), "")
+        rec_sfx = f" | Field / Project Voucher No.: `{v_rec}`" if v_rec else ""
+        lines.append(f"* **Candidate Potential Type Vouchers (Not Published Types):** `{r['catalog_numbers']}`{rec_sfx} ({r['states_counties']})")
+        g_cav = _fv(r.get("geno_sampling_caveat"), "")
+        if g_cav:
+            lines.append(f"* **Genomic Reference Library Note:** {g_cav}.")
         lines.append(f"* **Consensus Score:** `{r['consensus_fraction']}` divergent streams across {int(r['n_evaluable_streams'])}/5 evaluable streams (missing: `{_fv(r.get('missing_streams_list'), 'None')}`).")
         lines.append(
             f"* **Morphology ({r['stream_morphology']}):** nearest congener = `{_fv(r.get('morph_nearest_taxon'))}`, "

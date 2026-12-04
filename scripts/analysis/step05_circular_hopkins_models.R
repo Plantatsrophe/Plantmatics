@@ -62,13 +62,41 @@ run_rayleigh_uniformity_test <- function(theta) {
   v <- suppressWarnings(as.numeric(df[[hits[1L]]])); v[!is.finite(v) | v < lo | v > hi] <- NA_real_; v
 }
 
-.eval_vm_profile <- function(theta_obs, off_days, w = NULL) {
+.eval_vm_profile <- function(theta_obs, off_days, w = NULL, grp_f = NULL) {
   r <- theta_obs - (2.0 * pi / 365.25) * off_days
   wn <- .norm_vm_w(w, length(r))
   c_r <- sum(wn$w_norm * cos(r)); s_r <- sum(wn$w_norm * sin(r))
   mu_0 <- atan2(s_r, c_r); r_bar <- sqrt(c_r^2 + s_r^2)
-  kap <- estimate_von_mises_kappa(r_bar, wn$n_eff)
-  list(mu_0 = mu_0, kappa = kap, R_bar = r_bar, loglik = loglik_von_mises(r, mu_0, kap, w = wn$w_raw), n_eff = wn$n_eff)
+  if (is.null(grp_f) || nlevels(grp_f) < 2L) {
+    kap <- estimate_von_mises_kappa(r_bar, wn$n_eff)
+    return(list(mu_0 = mu_0, kappa = kap, R_bar = r_bar, loglik = loglik_von_mises(r, mu_0, kap, w = wn$w_raw), n_eff = wn$n_eff))
+  }
+  g_lv <- levels(grp_f); mu_g <- numeric(length(g_lv)); c_align <- 0.0
+  for (gi in seq_along(g_lv)) {
+    ig <- which(as.integer(grp_f) == gi); wg <- .norm_vm_w(wn$w_raw[ig], length(ig))
+    cg <- sum(wg$w_norm * cos(r[ig])); sg <- sum(wg$w_norm * sin(r[ig])); mu_g[gi] <- atan2(sg, cg)
+    c_align <- c_align + sum(wn$w_norm[ig] * cos(r[ig] - mu_g[gi]))
+  }
+  kap_g <- estimate_von_mises_kappa(min(1.0 - 1e-8, max(0.0, c_align)), wn$n_eff)
+  ll_g <- if (kap_g <= 1e-8) -wn$n_eff * log(2.0 * pi) else {
+    i0_sc <- max(1e-300, besselI(kap_g, nu = 0.0, expon.scaled = TRUE))
+    wn$n_eff * (kap_g * c_align - log(2.0 * pi) - (log(i0_sc) + kap_g))
+  }
+  list(mu_0 = mu_0, kappa = kap_g, R_bar = c_align, loglik = ll_g, n_eff = wn$n_eff)
+}
+
+.fit_thermal_anom_proj <- function(y_th, lat_c, elev_c, w_v, use_elev = FALSE) {
+  ok <- is.finite(y_th) & is.finite(lat_c) & (!use_elev | is.finite(elev_c))
+  if (sum(ok) < 6L) {
+    m0 <- if (any(is.finite(y_th))) stats::median(y_th[is.finite(y_th)]) else 0.0
+    return(list(b0 = m0, blat = 0.0, belev = 0.0, anom = ifelse(is.finite(y_th), y_th - m0, 0.0)))
+  }
+  X_d <- if (use_elev) cbind(1.0, lat_c[ok], elev_c[ok]) else cbind(1.0, lat_c[ok])
+  sw <- sqrt(pmax(if (length(w_v) == length(y_th)) w_v[ok] else 1.0, 1e-6))
+  cf <- tryCatch(qr.coef(qr(X_d * sw), y_th[ok] * sw), error = function(e) c(mean(y_th[ok]), 0.0, 0.0))
+  cf[!is.finite(cf)] <- 0.0; b0 <- cf[1L]; bl <- cf[2L]; be <- if (use_elev && length(cf) >= 3L) cf[3L] else 0.0
+  pred <- b0 + bl * lat_c + be * elev_c
+  list(b0 = b0, blat = bl, belev = be, anom = ifelse(is.finite(y_th), y_th - pred, 0.0))
 }
 
 select_circular_hopkins_baseline_model <- function(flowering_df, obs_weights = NULL) {
@@ -107,17 +135,28 @@ select_circular_hopkins_baseline_model <- function(flowering_df, obs_weights = N
   med_or <- function(x, fb = 0.0) { f <- x[pos_w & is.finite(x)]; if (length(f) == 0L) f <- x[is.finite(x)]; if (length(f) > 0L) stats::median(f) else fb }
   lat_ref <- med_or(lat_v, 0.0); lon_ref <- med_or(lon_v, 0.0); elev_ref <- med_or(elev_v, 0.0)
   mat_ref <- med_or(mat_v, 0.0); yr_ref <- med_or(yr_v, 1990.0)
+  # Strictly exclude constant-day vernal_photoperiod_doy105 (r > 0.999 with latitude); orthogonalize thermal covariates against (lat, elev)
   vernal_col <- if ((is.finite(lat_ref) && lat_ref >= 50.0) || (is.finite(elev_ref) && elev_ref >= 1500.0)) "bio10_mean_temp_warmest_qtr" else "bio11_mean_temp_coldest_qtr"
   vernal_v <- .extract_circ_cov(df_v, c(vernal_col), -60.0, 60.0); vernal_ref <- med_or(vernal_v, 0.0)
 
   lat_c <- lat_v - lat_ref
   lon_c <- ifelse(is.finite(lon_v), lon_v - lon_ref, 0.0); elev_c <- ifelse(is.finite(elev_v), elev_v - elev_ref, 0.0)
-  mat_c <- ifelse(is.finite(mat_v), mat_v - mat_ref, 0.0); yr_c <- ifelse(is.finite(yr_v), yr_v - yr_ref, 0.0)
-  vernal_c <- ifelse(is.finite(vernal_v), vernal_v - vernal_ref, 0.0)
+  yr_c <- ifelse(is.finite(yr_v), yr_v - yr_ref, 0.0)
+
+  tax_grp <- NULL; k_tax <- 0L
+  if ("species_standardized" %in% names(df_v)) {
+    sp_c <- trimws(as.character(df_v$species_standardized))
+    sp_c[is.na(sp_c) | !nzchar(sp_c) | tolower(sp_c) %in% c("unknown", "na", "packera sp. nov.")] <- ""
+    tb_sp <- table(sp_c[nzchar(sp_c)]); ok_sp <- names(tb_sp[tb_sp >= 3L])
+    if (length(ok_sp) >= 2L && n_eff > (length(ok_sp) + 6.0)) {
+      sp_g <- ifelse(sp_c %in% ok_sp, sp_c, ok_sp[1L])
+      tax_grp <- factor(sp_g); k_tax <- nlevels(tax_grp) - 1L
+    }
+  }
 
   m_list <- list()
   add_cand <- function(nm, k_p, prf, bl = 0.0, blo = 0.0, be = 0.0, bm = 0.0, by = 0.0, bv = 0.0) {
-    m_list[[length(m_list) + 1L]] <<- list(name = nm, k = as.integer(k_p), mu_0 = prf$mu_0, kappa = prf$kappa, loglik = prf$loglik,
+    m_list[[length(m_list) + 1L]] <<- list(name = nm, k = as.integer(k_p + k_tax), mu_0 = prf$mu_0, kappa = prf$kappa, loglik = prf$loglik,
                                            b_lat = as.numeric(bl), b_lon = as.numeric(blo), b_elev = as.numeric(be),
                                            b_mat = as.numeric(bm), b_year = as.numeric(by), b_vernal = as.numeric(bv))
   }
@@ -125,22 +164,26 @@ select_circular_hopkins_baseline_model <- function(flowering_df, obs_weights = N
   n_pos <- sum(pos_w)
   has_cov <- function(v, min_n, min_f, min_sd) sum(is.finite(v[pos_w])) >= max(min_n, as.integer(ceiling(min_f * n_pos))) && is.finite(stats::sd(v[pos_w], na.rm = TRUE)) && stats::sd(v[pos_w], na.rm = TRUE) > min_sd
   has_elev <- has_cov(elev_v, 5L, 0.50, 5.0); has_lon <- has_cov(lon_v, 10L, 0.0, 0.5)
-  has_mat <- !has_elev && has_cov(mat_v, 10L, 0.50, 0.5); has_yr <- has_cov(yr_v, 15L, 0.80, 4.999)
-  has_vernal <- has_cov(vernal_v, 10L, 0.50, 0.5)
-  be_m1 <- if (has_elev) 4.00 / 121.92 else 0.0; blo_m1 <- if (has_lon) 0.80 else 0.0
+  mat_proj <- .fit_thermal_anom_proj(mat_v, lat_c, elev_c, w_v, use_elev = has_elev)
+  vern_proj <- .fit_thermal_anom_proj(vernal_v, lat_c, elev_c, w_v, use_elev = has_elev)
+  mat_c <- mat_proj$anom; vernal_c <- vern_proj$anom
+  has_mat <- has_cov(mat_v, 10L, 0.50, 0.3) && is.finite(stats::sd(mat_c[pos_w], na.rm = TRUE)) && stats::sd(mat_c[pos_w], na.rm = TRUE) > 0.12
+  has_yr <- has_cov(yr_v, 15L, 0.80, 4.999)
+  has_vernal <- has_cov(vernal_v, 10L, 0.50, 0.3) && is.finite(stats::sd(vernal_c[pos_w], na.rm = TRUE)) && stats::sd(vernal_c[pos_w], na.rm = TRUE) > 0.12
+  be_m1 <- if (has_elev) 4.00 / 121.92 else 0.0; blo_m1 <- if (has_lon) -0.80 else 0.0
 
-  add_cand("M0_Constant_Phase", 2L, .eval_vm_profile(theta_obs, rep(0.0, n), w = w_v))
-  add_cand("M1_Hopkins_1918_Fixed", 2L, .eval_vm_profile(theta_obs, 4.00 * lat_c + be_m1 * elev_c + blo_m1 * lon_c, w = w_v),
+  add_cand("M0_Constant_Phase", 2L, .eval_vm_profile(theta_obs, rep(0.0, n), w = w_v, grp_f = tax_grp))
+  add_cand("M1_Hopkins_1918_Fixed", 2L, .eval_vm_profile(theta_obs, 4.00 * lat_c + be_m1 * elev_c + blo_m1 * lon_c, w = w_v, grp_f = tax_grp),
            bl = 4.00, blo = blo_m1, be = be_m1)
 
   b_lat_m2 <- 0.0; lat_sd <- stats::sd(lat_v[pos_w], na.rm = TRUE); has_lat_var <- is.finite(lat_sd) && lat_sd > 0.05
   if (n >= 10L && has_lat_var) {
     base_off <- blo_m1 * lon_c + be_m1 * elev_c; g_lat <- seq(-15.0, 25.0, by = 0.25)
-    b_init <- g_lat[which.max(vapply(g_lat, function(bl) .eval_vm_profile(theta_obs, bl * lat_c + base_off, w = w_v)$loglik, numeric(1)))]
-    opt2 <- stats::optimize(function(bl) .eval_vm_profile(theta_obs, bl * lat_c + base_off, w = w_v)$loglik,
+    b_init <- g_lat[which.max(vapply(g_lat, function(bl) .eval_vm_profile(theta_obs, bl * lat_c + base_off, w = w_v, grp_f = tax_grp)$loglik, numeric(1)))]
+    opt2 <- stats::optimize(function(bl) .eval_vm_profile(theta_obs, bl * lat_c + base_off, w = w_v, grp_f = tax_grp)$loglik,
                             interval = c(max(-15.0, b_init - 1.0), min(25.0, b_init + 1.0)), maximum = TRUE)
     b_lat_m2 <- as.numeric(opt2$maximum)
-    add_cand("M2_Empirical_Lat", 3L, .eval_vm_profile(theta_obs, b_lat_m2 * lat_c + base_off, w = w_v), bl = b_lat_m2, blo = blo_m1, be = be_m1)
+    add_cand("M2_Empirical_Lat", 3L, .eval_vm_profile(theta_obs, b_lat_m2 * lat_c + base_off, w = w_v, grp_f = tax_grp), bl = b_lat_m2, blo = blo_m1, be = be_m1)
   }
 
   calc_aicc <- function(ll, kp) if (n_eff > kp + 1.0 && is.finite(ll)) -2.0 * ll + 2.0 * kp + (2.0 * kp * (kp + 1.0)) / (n_eff - kp - 1.0) else Inf
@@ -153,31 +196,31 @@ select_circular_hopkins_baseline_model <- function(flowering_df, obs_weights = N
       for (idx in seq_along(cov_specs)) off <- off + pc[idx + off_i] * cov_specs[[idx]]$x
       off
     }
-    eval_fn <- function(par) { pc <- pmin(ubs, pmax(lbs, par)); .eval_vm_profile(theta_obs, calc_off(pc), w = w_v)$loglik - 1e-4 * sum((par - pc)^2) }
+    eval_fn <- function(par) { pc <- pmin(ubs, pmax(lbs, par)); .eval_vm_profile(theta_obs, calc_off(pc), w = w_v, grp_f = tax_grp)$loglik - 1e-4 * sum((par - pc)^2) }
     starts <- starts_fn(cov_specs)
-    best_p <- pmin(ubs, pmax(lbs, starts[[1L]])); best_ll <- .eval_vm_profile(theta_obs, calc_off(best_p), w = w_v)$loglik
+    best_p <- pmin(ubs, pmax(lbs, starts[[1L]])); best_ll <- .eval_vm_profile(theta_obs, calc_off(best_p), w = w_v, grp_f = tax_grp)$loglik
     for (st in starts) {
       res_o <- tryCatch(stats::optim(st, eval_fn, method = "BFGS", control = list(fnscale = -1, maxit = 200L)), error = function(e) NULL)
       if (!is.null(res_o) && is.finite(res_o$value)) {
-        pc <- pmin(ubs, pmax(lbs, res_o$par)); ll_ex <- .eval_vm_profile(theta_obs, calc_off(pc), w = w_v)$loglik
+        pc <- pmin(ubs, pmax(lbs, res_o$par)); ll_ex <- .eval_vm_profile(theta_obs, calc_off(pc), w = w_v, grp_f = tax_grp)$loglik
         if (is.finite(ll_ex) && ll_ex > best_ll) { best_ll <- ll_ex; best_p <- pc }
       }
     }
     b_ex <- c(elev = default_elev, mat = 0.0, year = 0.0, vernal = 0.0)
     for (idx in seq_along(cov_specs)) b_ex[cov_specs[[idx]]$nm] <- best_p[idx + off_i]
-    list(k = as.integer(k_val), prf = .eval_vm_profile(theta_obs, calc_off(best_p), w = w_v), aicc = calc_aicc(best_ll, k_val),
+    list(k = as.integer(k_val), prf = .eval_vm_profile(theta_obs, calc_off(best_p), w = w_v, grp_f = tax_grp), aicc = calc_aicc(best_ll, k_val + k_tax),
          bl = if (fit_lat) best_p[1L] else 0.0, blo = blo_m1, be = unname(b_ex["elev"]), bm = unname(b_ex["mat"]), by = unname(b_ex["year"]), bv = unname(b_ex["vernal"]))
   }
 
   yr_sp <- list(nm = "year", x = yr_c, lb = -1.5, ub = 1.5, p_init = -0.08)
   elev_sp <- list(nm = "elev", x = elev_c, lb = -0.05, ub = 0.10, p_init = 4.0 / 121.92)
+  mat_sp <- list(nm = "mat", x = mat_c, lb = -15.0, ub = 5.0, p_init = -2.0)
   if (n >= 18L && has_lat_var && (has_elev || has_mat || has_yr)) {
-    tc_sp <- if (has_elev) elev_sp else if (has_mat) list(nm = "mat", x = mat_c, lb = -15.0, ub = 5.0, p_init = -2.0) else NULL
     sub_vars <- list()
     if (has_yr && n_eff > 5.0) sub_vars[[1L]] <- fit_vm_sub(blo_m1 * lon_c + be_m1 * elev_c, list(yr_sp), 4L, function(cs) list(c(b_lat_m2, 0.0), c(4.0, -0.08)))
-    if (n >= 25L && !is.null(tc_sp)) {
-      cs_3b <- if (has_yr) list(tc_sp, yr_sp) else list(tc_sp)
-      sub_vars[[length(sub_vars) + 1L]] <- fit_vm_sub(blo_m1 * lon_c, cs_3b, 3L + length(cs_3b), function(cs) list(c(b_lat_m2, rep(0.0, length(cs))), c(4.0, vapply(cs, function(s) s$p_init, numeric(1)))))
+    if (n >= 25L && (has_elev || has_mat)) {
+      cs_3b <- c(if (has_elev) list(elev_sp) else list(), if (has_mat) list(mat_sp) else list(), if (has_yr) list(yr_sp) else list())
+      sub_vars[[length(sub_vars) + 1L]] <- fit_vm_sub(blo_m1 * lon_c, cs_3b, 3L + length(cs_3b), function(cs) list(c(b_lat_m2, rep(0.0, length(cs))), c(4.0, vapply(cs, function(s) s$p_init, numeric(1)))), default_elev = if (has_elev) 0.0 else be_m1)
     }
     if (length(sub_vars) > 0L) {
       w3 <- sub_vars[[which.min(vapply(sub_vars, function(v) v$aicc, numeric(1)))]]
@@ -226,9 +269,12 @@ select_circular_hopkins_baseline_model <- function(flowering_df, obs_weights = N
     qmat <- .extract_circ_cov(nd, c("bio1_temp_mean", "mat"), -60.0, 60.0)
     qyr <- .extract_circ_cov(nd, c("year"), 1750.0, 2100.0)
     qvernal <- if (nzchar(vernal_col)) .extract_circ_cov(nd, c(vernal_col), -60.0, 60.0) else rep(NA_real_, nrow(nd))
-    off_q <- sel$b_lat * (qlat - lat_ref) + ifelse(is.finite(qlon), sel$b_lon * (qlon - lon_ref), 0.0) +
-             ifelse(is.finite(qelev), sel$b_elev * (qelev - elev_ref), 0.0) + ifelse(is.finite(qmat), sel$b_mat * (qmat - mat_ref), 0.0) +
-             ifelse(is.finite(qyr), sel$b_year * (qyr - yr_ref), 0.0) + ifelse(is.finite(qvernal), sel$b_vernal * (qvernal - vernal_ref), 0.0)
+    qlc <- qlat - lat_ref; qec <- ifelse(is.finite(qelev), qelev - elev_ref, 0.0)
+    qmat_anom <- ifelse(is.finite(qmat), qmat - (mat_proj$b0 + mat_proj$blat * qlc + mat_proj$belev * qec), 0.0)
+    qvern_anom <- ifelse(is.finite(qvernal), qvernal - (vern_proj$b0 + vern_proj$blat * qlc + vern_proj$belev * qec), 0.0)
+    off_q <- sel$b_lat * qlc + ifelse(is.finite(qlon), sel$b_lon * (qlon - lon_ref), 0.0) +
+             sel$b_elev * qec + sel$b_mat * qmat_anom +
+             ifelse(is.finite(qyr), sel$b_year * (qyr - yr_ref), 0.0) + sel$b_vernal * qvern_anom
     ifelse(is.finite(qlat), wrap_rad(sel$mu_0 + rad_per_day * off_q), NA_real_)
   }
   list(

@@ -78,7 +78,7 @@ prepare_step04_standardized_features <- function(closed_df, pca_cols, outline_on
                     "ontogeny_efa_slope_pc1", "ontogeny_ect_slope_pc1", "ontogeny_solidity_slope", "ontogeny_ar_slope", "ontogeny_mid_curvature")
   diag_phys_raw <- c("log_centsize", "petiole_length_mm", "lamina_trace_length_mm", "plant_height_cm")
   repro_arch_raw <- c("log1p_capitulum_count", "petiole_to_blade_ratio", "scape_to_basal_leaf_ratio")
-  topo_arch_raw <- c("ECT_PC1", "ECT_PC2", "ECT_PC3", "ect_lobe_complexity", "basal_cordate_index", "solidity", "q25_solidity", "dissection_index",
+  topo_arch_raw <- c(paste0("ECT_PC", seq_len(8L)), "ect_lobe_complexity", "basal_cordate_index", "solidity", "q25_solidity", "dissection_index",
                      "terminal_lobe_area_frac", "margin_serration_index", "margin_tooth_acuteness", "base_angle_deg", "apex_angle_deg",
                      "lamina_curvature", "within_rosette_efa_dispersion", "aspect_ratio")
   for (col_nm in unique(intersect(c(repro_arch_raw, topo_arch_raw, caul_het_raw, diag_phys_raw), names(closed_df)))) {
@@ -154,7 +154,7 @@ project_shared_subspace_step04 <- function(df, cda_res, gmm_res, pca_cols) {
   no_efa_idx <- which(!stats::complete.cases(df[, guard_cols, drop = FALSE]))
   if (length(no_efa_idx) == 0L) return(list(cda_res = cda_res, gmm_res = gmm_res))
 
-  n <- nrow(df); cda_res$is_active[no_efa_idx] <- FALSE
+  n <- nrow(df)
   if (!is.null(cda_res$X_proj) && is.matrix(cda_res$X_proj) && nrow(cda_res$X_proj) == n) {
     pc_xp <- grep("^PC[0-9]+$", colnames(cda_res$X_proj))
     if (length(pc_xp) > 0L) cda_res$X_proj[no_efa_idx, pc_xp] <- NA_real_
@@ -162,7 +162,7 @@ project_shared_subspace_step04 <- function(df, cda_res, gmm_res, pca_cols) {
   if (is.null(cda_res$self_morph_mahal_d2)) cda_res$self_morph_mahal_d2 <- rep(NA_real_, n)
   if (is.null(cda_res$self_morph_df)) cda_res$self_morph_df <- rep(NA_integer_, n)
 
-  base_topo <- c("ECT_PC1", "ECT_PC2", "ECT_PC3", "ect_lobe_complexity", "solidity", "q25_solidity", "dissection_index",
+  base_topo <- c(paste0("ECT_PC", seq_len(8L)), "ect_lobe_complexity", "solidity", "q25_solidity", "dissection_index",
                  "basal_cordate_index", "terminal_lobe_area_frac", "margin_serration_index", "margin_tooth_acuteness",
                  "base_angle_deg", "apex_angle_deg", "lamina_curvature", "aspect_ratio",
                  "petiole_to_blade_ratio", "scape_to_basal_leaf_ratio", "sinus_indentation_ratio",
@@ -183,6 +183,7 @@ project_shared_subspace_step04 <- function(df, cda_res, gmm_res, pca_cols) {
 
   clear_unproj <- function(idx_v) {
     if (length(idx_v) == 0L) return(invisible(NULL))
+    cda_res$is_active[idx_v] <<- FALSE
     cda_res$predicted_taxon[idx_v] <<- NA_character_; cda_res$posterior_prob[idx_v] <<- NA_real_
     cda_res$second_taxon[idx_v] <<- NA_character_; cda_res$second_posterior_prob[idx_v] <<- NA_real_
     cda_res$posterior_margin[idx_v] <<- NA_real_
@@ -247,11 +248,11 @@ project_shared_subspace_step04 <- function(df, cda_res, gmm_res, pca_cols) {
       lp <- numeric(G_sh); d2_sh_vec <- numeric(G_sh)
       for (ki in seq_along(g_lvls)) { dv <- X_sh[ri, ] - mu_g[ki, ]; d2_sh_vec[ki] <- max(0.0, as.numeric(t(dv) %*% S_inv_sh %*% dv)); lp[ki] <- log(1.0 / G_sh) - 0.5 * d2_sh_vec[ki] }
       pp <- exp(lp - max(lp)); pp <- pp / max(sum(pp), 1e-12)
-      if (!is.null(cda_res$post_probs) && ncol(cda_res$post_probs) == G_sh) cda_res$post_probs[ri, ] <- pp; if (!is.null(cda_res$oof_post_probs) && ncol(cda_res$oof_post_probs) == G_sh) cda_res$oof_post_probs[ri, ] <- pp
+      if (!is.null(cda_res$post_probs) && ncol(cda_res$post_probs) == G_sh) cda_res$post_probs[ri, ] <- pp
       best_k <- which.max(pp); oth_k <- setdiff(seq_len(G_sh), best_k); sec_k <- oth_k[which.max(pp[oth_k])]
       cda_res$predicted_taxon[ri] <- g_lvls[best_k]; cda_res$posterior_prob[ri] <- pp[best_k]
       cda_res$second_taxon[ri] <- g_lvls[sec_k]; cda_res$second_posterior_prob[ri] <- pp[sec_k]; cda_res$posterior_margin[ri] <- pp[best_k] - pp[sec_k]
-      if (!is.null(cda_res$oof_posterior_prob)) cda_res$oof_posterior_prob[ri] <- pp[best_k]
+      if (!is.null(cda_res$oof_posterior_prob) && !isTRUE(cda_res$is_active[ri])) cda_res$oof_posterior_prob[ri] <- NA_real_
       if (!is.null(cda_res$cl_class_map) && (g_lvls[best_k] %in% names(cda_res$cl_class_map))) cda_res$cl_target_threshold[ri] <- unname(cda_res$cl_class_map[g_lvls[best_k]])
       yi_sh <- match(grp_all[ri], g_lvls)
       cda_res$self_morph_mahal_d2[ri] <- if (!is.na(yi_sh)) round(d2_sh_vec[yi_sh] / (1.0 + 1.0 / max(1.0, neff_g[yi_sh])), 4) else NA_real_

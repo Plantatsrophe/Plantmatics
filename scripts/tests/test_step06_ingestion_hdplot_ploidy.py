@@ -144,14 +144,17 @@ class TestStep06IngestionHdplotPloidy(unittest.TestCase):
             (geno_dir / "nextrad_raw_reads").mkdir(parents=True, exist_ok=True)
             (geno_dir / "nextrad_raw_reads" / "sample.F.fq.g").write_bytes(b"raw")
 
-            self.assertFalse(INGEST_MOD.discover_genomic_inputs(geno_dir).has_genetic_payload)
-            self.assertEqual(INGEST_MOD.run_genomic_ingestion(genomics_dir=geno_dir, out_dir=out_dir)["status"], "skipped_empty")
-            self.assertEqual(len(list(geno_dir.iterdir())), 8, "Empty no-op must never write into data/genomics/")
-            with self.assertRaises(ValueError):
-                INGEST_MOD.run_genomic_ingestion(genomics_dir=geno_dir, out_dir=geno_dir / "parsed_subdir")
+            empty_db = tmp / "empty_guard.sqlite"
+            env_guard = {"PLANTMATICS_GENOMICS_DIR": str(geno_dir), "PLANTMATICS_DB_PATH": str(empty_db), "PACKERA_DB_PATH": str(empty_db)}
+            with mock.patch.dict(os.environ, env_guard):
+                self.assertFalse(INGEST_MOD.discover_genomic_inputs(geno_dir).has_genetic_payload)
+                self.assertEqual(INGEST_MOD.run_genomic_ingestion(genomics_dir=geno_dir, out_dir=out_dir, db_path=empty_db)["status"], "skipped_empty")
+                self.assertEqual(len(list(geno_dir.iterdir())), 8, "Empty no-op must never write into data/genomics/")
+                with self.assertRaises(ValueError):
+                    INGEST_MOD.run_genomic_ingestion(genomics_dir=geno_dir, out_dir=geno_dir / "parsed_subdir", db_path=empty_db)
 
             cli_args = type("Ns", (), {"intraspecific_mode": False, "focal_taxon": None, "db_path": None, "demo": False, "genomics_dir": None})()
-            with mock.patch.dict(os.environ, {"PLANTMATICS_GENOMICS_DIR": str(geno_dir)}), mock.patch("subprocess.run") as m_run:
+            with mock.patch.dict(os.environ, env_guard), mock.patch("subprocess.run") as m_run:
                 self.assertIsNone(root_main.run_genomics_stream(cli_args, run_dir, tables_dir, figs_dir, "Rscript"))
                 m_run.assert_not_called()
 
@@ -160,7 +163,7 @@ class TestStep06IngestionHdplotPloidy(unittest.TestCase):
                 _build_synthetic_vcf_text(["PACTOMSCG1M", "PACSCHNCB1M"], [("loc1", [("0/0", 20, 20, 0), ("1/1", 20, 0, 20)])]),
                 encoding="utf-8",
             )
-            with mock.patch.dict(os.environ, {"PLANTMATICS_GENOMICS_DIR": str(geno_dir)}), mock.patch("subprocess.run") as m_run:
+            with mock.patch.dict(os.environ, env_guard), mock.patch("subprocess.run") as m_run:
                 self.assertEqual(root_main.run_genomics_stream(cli_args, run_dir, tables_dir, figs_dir, "Rscript"), run_dir / "outputs" / "genomics")
                 self.assertEqual(m_run.call_count, 2)
                 cmd0 = " ".join(str(x) for x in m_run.call_args_list[0].args[0])
@@ -408,7 +411,9 @@ class TestStep06IngestionHdplotPloidy(unittest.TestCase):
             (geno_poly / "user_genetic_metadata.csv").write_text(
                 "genetic_sample_id,species_standardized,ploidy_level\n" + "".join(f"{s},Packera dubia,4\n" for s in p8), encoding="utf-8",
             )
-            INGEST_MOD.run_genomic_ingestion(geno_poly, out_poly, min_hq_reads=0)
+            poly_db = tmp / "test_poly8.sqlite"
+            with mock.patch.dict(os.environ, {"PLANTMATICS_DB_PATH": str(poly_db), "PACKERA_DB_PATH": str(poly_db)}):
+                INGEST_MOD.run_genomic_ingestion(geno_poly, out_poly, db_path=poly_db, min_hq_reads=0)
             with open(out_poly / "hdplot_locus_diagnostics.tsv", encoding="utf-8") as fh:
                 hd_p = {r["locus_id"]: r for r in csv.DictReader(fh, delimiter="\t")}
             self.assertEqual((hd_p["L_PL_RESCUE"]["hdplot_keep"], hd_p["L_UNANN_HI"]["hdplot_keep"]), ("1", "0"))

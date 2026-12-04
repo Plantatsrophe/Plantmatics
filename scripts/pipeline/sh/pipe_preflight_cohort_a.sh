@@ -97,20 +97,18 @@ requested_taxa = set(custom_taxa)
 if focal_std_req:
     requested_taxa.add(focal_std_req)
 
-# Restore requested-taxon vouchers that exist in the canonical SQLite vouchers table but are missing
-# from the curated_vouchers.csv snapshot (taxon-restricted harvests UPSERT into SQLite but are never
-# promoted to data/tables/curated_vouchers.csv, so --skip-harvest runs would otherwise silently drop them).
-if requested_taxa and os.environ.get('PLANTMATICS_DEMO_MODE') != '1' and os.environ.get('PACKERA_DEMO_MODE') != '1' and seed_data == root_data:
+# Restore canonical SQLite vouchers missing from curated_vouchers.csv (both genus-wide and taxon-restricted runs)
+if os.environ.get('PLANTMATICS_DEMO_MODE') != '1' and os.environ.get('PACKERA_DEMO_MODE') != '1' and seed_data == root_data:
     from scripts.core.db import get_db_connection as _get_db_conn_sync, reconcile_curated_vouchers_csv_with_db
     sync_db_path = os.environ.get('PLANTMATICS_DB_PATH') or os.environ.get('PACKERA_DB_PATH') or str(root_data / 'plantmatics.sqlite')
     if Path(sync_db_path).is_file():
         conn_sync = _get_db_conn_sync(db_path=sync_db_path, init_schema=True, workspace_root=root_data.parent)
         try:
-            n_synced = reconcile_curated_vouchers_csv_with_db(conn_sync, csv_path, taxa=requested_taxa, taxon_resolver=_resolve_preflight_taxon)
+            n_synced = reconcile_curated_vouchers_csv_with_db(conn_sync, csv_path, taxa=(requested_taxa or None), taxon_resolver=_resolve_preflight_taxon)
         finally:
             conn_sync.close()
         if n_synced:
-            print(f'[Preflight: SQLite Voucher Sync] Restored {n_synced} vouchers for requested taxa {sorted(requested_taxa)} from SQLite vouchers that were missing from curated_vouchers.csv.')
+            print(f'[Preflight: SQLite Voucher Sync] Restored {n_synced} vouchers for requested taxa {sorted(requested_taxa) or "ALL"} from SQLite vouchers that were missing from curated_vouchers.csv.')
 
 df = pd.read_csv(csv_path, low_memory=False)
 initial_voucher_count = len(df)
@@ -302,20 +300,21 @@ if exclude_misidentified:
                         db_run_count = len(_matched_rids)
                         if _matched_rids:
                             _pid_expr = 'COALESCE(plant_individual_id, 0)' if 'plant_individual_id' in _tri_cols else '0'
+                            _cda_expr = 'cda_posterior_prob' if 'cda_posterior_prob' in _tri_cols else 'NULL'
+                            _rat_expr = 'COALESCE(synthesis_rationale, "")' if 'synthesis_rationale' in _tri_cols else '""'
                             _ph_rids = ','.join('?' for _ in _matched_rids)
-                            for _cat_r, _pid_r, _sub_r in conn_mis.execute(
-                                f'SELECT catalogNumber, {_pid_expr}, taxonomic_treatment_subtype FROM curation_triage WHERE run_id IN ({_ph_rids})',
+                            for _cat_r, _pid_r, _sub_r, _cda_r, _rat_r in conn_mis.execute(
+                                f'SELECT catalogNumber, {_pid_expr}, taxonomic_treatment_subtype, {_cda_expr}, {_rat_expr} FROM curation_triage WHERE run_id IN ({_ph_rids})',
                                 tuple(_matched_rids),
                             ).fetchall():
                                 _cs = '' if _cat_r is None else str(_cat_r).strip()
-                                if not _cs:
-                                    continue
-                                _pi = _norm_pid(_pid_r)
-                                _ss = '' if _sub_r is None else str(_sub_r).strip()
+                                if not _cs: continue
+                                _pi, _ss, _rt = _norm_pid(_pid_r), ('' if _sub_r is None else str(_sub_r).strip()), str(_rat_r or '')
+                                _cp = float(_cda_r) if (_cda_r is not None and str(_cda_r).strip() not in ('', 'None', 'NA', 'nan')) else None
+                                _hc_ok = (_cp is None or not math.isfinite(_cp) or _cp >= 0.85 or _cs.upper() in g1_dna_cats_up or any(k in _rt for k in ('Independent Genomic', 'Exsiccatae', 'Extralimital')))
                                 triaged_pids_by_cat.setdefault(_cs, set()).add(_pi)
-                                if _ss == 'Misidentification_Reassign' or (_ss != '' and _ss not in ALLOWED_TREATMENT_SUBTYPES):
-                                    misid_pids_by_cat.setdefault(_cs, set()).add(_pi)
-                                    flagged_ramets.add((_cs, _pi))
+                                if (_ss == 'Misidentification_Reassign' and _hc_ok) or (_ss != '' and _ss != 'Misidentification_Reassign' and _ss not in ALLOWED_TREATMENT_SUBTYPES):
+                                    misid_pids_by_cat.setdefault(_cs, set()).add(_pi); flagged_ramets.add((_cs, _pi))
             finally:
                 conn_mis.close()
         except Exception:
@@ -378,9 +377,10 @@ if exclude_misidentified:
             if 'plant_individual_id' in tdf_tri.columns
             else pd.Series(0, index=tdf_tri.index)
         )
-        is_misid = (sub_series == 'Misidentification_Reassign') | (
-            ~sub_series.isin(ALLOWED_TREATMENT_SUBTYPES) & (sub_series != '')
-        )
+        cda_s = pd.to_numeric(tdf_tri['cda_posterior_prob'], errors='coerce') if 'cda_posterior_prob' in tdf_tri.columns else pd.Series(float('nan'), index=tdf_tri.index)
+        rat_s = tdf_tri['synthesis_rationale'].fillna('').astype(str) if 'synthesis_rationale' in tdf_tri.columns else pd.Series('', index=tdf_tri.index)
+        hc_csv = cda_s.isna() | (cda_s >= 0.85) | cat_series.str.upper().isin(g1_dna_cats_up) | rat_s.str.contains('Independent Genomic|Exsiccatae|Extralimital', regex=True)
+        is_misid = ((sub_series == 'Misidentification_Reassign') & hc_csv) | (~sub_series.isin(ALLOWED_TREATMENT_SUBTYPES | {'Misidentification_Reassign'}) & (sub_series != ''))
         for c_val, p_val, bad_flag in zip(cat_series, pid_series, is_misid):
             if not c_val:
                 continue

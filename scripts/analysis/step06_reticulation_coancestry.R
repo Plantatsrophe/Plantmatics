@@ -320,7 +320,7 @@ compute_hybrid_index_q12 <- function(pass_df, dos_mat, q_mat = NULL, p1_vec = NU
     is_div_dist <- !is.null(d_mat) && ((is_nonref[i] && is.finite(nearest_ref_d) && nearest_ref_d > div_dist_cut && q12_val < 0.72) || (priv_div >= 0.14 && q12_val < 0.65) || (n_diag < 8L && is.finite(nearest_ref_d) && nearest_ref_d > med_ref_d + 1.5 * mad_ref_d))
     is_div_i <- is_div_assign || is_div_dist
     if (n_diag < 6L) {
-      c_low <- if (is_div_i) "Divergent_NonHybrid_Lineage" else if (h_val <= 0.10 && q12_val < 0.20) "Pure_Parent_1" else if (h_val >= 0.90 && q12_val < 0.20) "Pure_Parent_2" else if (h_val >= 0.35 && h_val <= 0.65 && q12_val >= 0.70) "F1_Hybrid" else if (h_val >= 0.30 && h_val <= 0.70 && q12_val >= 0.35) "F2_Hybrid" else if (h_val < 0.35 && q12_val >= 0.25) "BC1_Parent_1" else if (h_val > 0.65 && q12_val >= 0.25) "BC1_Parent_2" else if (q12_val < 0.25 && h_val > 0.10 && h_val < 0.90) "Advanced_Introgressant" else "Pure_Parent_1"
+      c_low <- if (is_div_i) "Divergent_NonHybrid_Lineage" else if (h_val <= 0.10 && q12_val < 0.20) "Pure_Parent_1" else if (h_val >= 0.90 && q12_val < 0.20) "Pure_Parent_2" else if (h_val >= 0.35 && h_val <= 0.65 && q12_val >= 0.70) "F1_Hybrid" else if (h_val >= 0.30 && h_val <= 0.70 && q12_val >= 0.35) "F2_Hybrid" else if (h_val < 0.35 && q12_val >= 0.25) "BC1_Parent_1" else if (h_val > 0.65 && q12_val >= 0.25) "BC1_Parent_2" else if (q12_val >= 0.12 && q12_val < 0.25 && h_val >= 0.10 && h_val <= 0.90) "Advanced_Introgressant" else if (h_val <= 0.50) "Pure_Parent_1" else "Pure_Parent_2"
       return(list(pa = pa, pb = pb, n_diag = n_diag, h = round(h_val, 4), q12 = round(q12_val, 4), cls = c_low, is_div = is_div_i, cand_idx = 0L, pure_idx = 0L, aicc = NA_real_, wt = NA_real_, delta = NA_real_, raw_p = NA_real_))
     }
     sw2_d <- sum(w_diag^2)
@@ -361,7 +361,8 @@ compute_hybrid_index_q12 <- function(pass_df, dos_mat, q_mat = NULL, p1_vec = NU
   if (length(fin_p) > 0L) lrt_q_bh[fin_p] <- stats::p.adjust(raw_p_out[fin_p], method = "BH")
   for (i in seq_len(n)) {
     if (cand_best_idx[i] == 0L) next
-    cls_out[i] <- if (is_div_vec[i]) "Divergent_NonHybrid_Lineage" else if (cand_best_idx[i] >= 3L && is.finite(delta_aicc_out[i]) && delta_aicc_out[i] >= 2.0 && is.finite(lrt_q_bh[i]) && lrt_q_bh[i] < 0.05) model_names[cand_best_idx[i]] else model_names[pure_best_idx[i]]
+    adv_ok <- (cand_best_idx[i] != 7L) || (is.finite(lrt_q_bh[i]) && lrt_q_bh[i] < 0.01 && is.finite(h_out[i]) && h_out[i] >= 0.10 && h_out[i] <= 0.90 && is.finite(q12_out[i]) && q12_out[i] >= 0.12)
+    cls_out[i] <- if (is_div_vec[i]) "Divergent_NonHybrid_Lineage" else if (cand_best_idx[i] >= 3L && adv_ok && is.finite(delta_aicc_out[i]) && delta_aicc_out[i] >= 2.0 && is.finite(lrt_q_bh[i]) && lrt_q_bh[i] < 0.05) model_names[cand_best_idx[i]] else model_names[pure_best_idx[i]]
   }
 
   tri_df <- data.frame(

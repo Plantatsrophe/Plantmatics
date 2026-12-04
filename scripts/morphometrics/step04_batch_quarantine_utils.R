@@ -290,21 +290,19 @@ project_multiblock_mfa_gmm_space <- function(df, mfa_blocks, ref_mask, n_pcs = 6
 }
 
 run_step04_student_t_consensus <- function(X_core, max_k = 6L, seed = 42L) {
-  fb <- list(ok = FALSE, student_t_gmm_k = NA_integer_, student_t_2dbic = NA_real_, nu1 = 60.0)
-  py_bin <- .resolve_step04_python_bin()
-  br_py <- "scripts/morphometrics/step04_hgb_student_t_bridge.py"
+  fb <- list(ok = FALSE, student_t_gmm_k = NA_integer_, student_t_2dbic = NA_real_, delta_bic_prev = NA_real_, delta_bic_prev_by_k = NULL, nu1 = 60.0)
+  py_bin <- .resolve_step04_python_bin(); br_py <- "scripts/morphometrics/step04_hgb_student_t_bridge.py"
   min_n_st <- max(45L, 8L * as.integer(ncol(X_core)))
   if (!nzchar(py_bin) || !file.exists(br_py) || nrow(X_core) < min_n_st || !requireNamespace("jsonlite", quietly = TRUE)) return(fb)
-  td <- tempfile("s04_st_"); dir.create(td, recursive = TRUE, showWarnings = FALSE)
-  on.exit(unlink(td, recursive = TRUE), add = TRUE)
-  in_csv <- file.path(td, "x_core.csv"); out_js <- file.path(td, "st_out.json")
-  utils::write.csv(as.data.frame(X_core), in_csv, row.names = FALSE)
+  td <- tempfile("s04_st_"); dir.create(td, recursive = TRUE, showWarnings = FALSE); on.exit(unlink(td, recursive = TRUE), add = TRUE)
+  in_csv <- file.path(td, "x_core.csv"); out_js <- file.path(td, "st_out.json"); utils::write.csv(as.data.frame(X_core), in_csv, row.names = FALSE)
   rc <- tryCatch(system2(py_bin, c("-m", "scripts.morphometrics.step04_hgb_student_t_bridge", "student_t", "--input-csv", in_csv, "--output-json", out_js, "--max-k", as.character(min(as.integer(max_k), 6L)), "--seed", as.character(as.integer(seed))), stdout = FALSE, stderr = FALSE), error = function(e) 1L)
   if (!identical(as.integer(rc), 0L) || !file.exists(out_js)) return(fb)
   parsed <- tryCatch(jsonlite::fromJSON(out_js), error = function(e) NULL)
   if (is.null(parsed) || is.null(parsed$student_t_gmm_k)) return(fb)
   nu1_v <- if (!is.null(parsed$nu1) && is.finite(suppressWarnings(as.numeric(parsed$nu1)))) as.numeric(parsed$nu1) else 60.0
-  list(ok = TRUE, student_t_gmm_k = as.integer(parsed$student_t_gmm_k), student_t_2dbic = as.numeric(parsed$student_t_2dbic), nu1 = nu1_v)
+  db_prev <- if (!is.null(parsed$delta_bic_prev) && is.finite(suppressWarnings(as.numeric(parsed$delta_bic_prev)))) as.numeric(parsed$delta_bic_prev) else NA_real_
+  list(ok = TRUE, student_t_gmm_k = as.integer(parsed$student_t_gmm_k), student_t_2dbic = as.numeric(parsed$student_t_2dbic), delta_bic_prev = db_prev, delta_bic_prev_by_k = parsed$delta_bic_prev_by_k, nu1 = nu1_v)
 }
 
 apply_step04_hgb_multiorgan_companion <- function(df, cda_res, hgb_cols, core_cols, target_taxa, rep_dir = "outputs/reports", seed = 42L, cfg_v2 = load_step04_v2_config()) {
@@ -327,13 +325,20 @@ apply_step04_hgb_multiorgan_companion <- function(df, cda_res, hgb_cols, core_co
   st_w[!is.finite(st_w) | st_w <= 0] <- 1.0
   eff_w <- (if (!is.null(cda_res$authority_weight)) as.numeric(cda_res$authority_weight) else rep(1.0, n)) * (if ("spatial_balance_weight" %in% names(df)) suppressWarnings(as.numeric(df$spatial_balance_weight)) else rep(1.0, n)) * st_w
   eff_w[!is.finite(eff_w) | eff_w <= 0] <- 1.0
-  pay <- data.frame(is_active = as.logical(cda_res$is_active), species_standardized = as.character(df$species_standardized), eff_weight = eff_w, institutionCode = inst_v, spatial_block_id = sb_id, stringsAsFactors = FALSE)
+  rg_pay <- if ("regional_group" %in% names(df)) ifelse(is.na(df$regional_group), "", trimws(as.character(df$regional_group))) else rep("", n)
+  rg_pay[is_c] <- ""
+  fid_pay <- if (!is.null(cda_res$oof_fold_id) && length(cda_res$oof_fold_id) == n) as.integer(cda_res$oof_fold_id) else rep(-1L, n)
+  pay <- data.frame(is_active = as.logical(cda_res$is_active), species_standardized = as.character(df$species_standardized), eff_weight = eff_w, institutionCode = inst_v, regional_group = rg_pay, spatial_block_id = sb_id, fold_id = fid_pay, stringsAsFactors = FALSE)
   raw_vis <- attr(df, "raw_pre_eb_visual_std"); use_fold_eb <- FALSE
   for (cl in unique(c(hgb_use, core_use))) {
     if (is.list(raw_vis) && (cl %in% names(raw_vis)) && length(raw_vis[[cl]]) == n) { pay[[cl]] <- as.numeric(raw_vis[[cl]]); use_fold_eb <- TRUE }
     else pay[[cl]] <- suppressWarnings(as.numeric(df[[cl]]))
   }
-  lda_src <- if (!is.null(cda_res$oof_post_probs) && is.matrix(cda_res$oof_post_probs) && ncol(cda_res$oof_post_probs) == length(g_lvls)) cda_res$oof_post_probs else cda_res$post_probs
+  lda_src <- cda_res$post_probs
+  if (!is.null(cda_res$oof_post_probs) && is.matrix(cda_res$oof_post_probs) && identical(dim(cda_res$oof_post_probs), dim(lda_src))) {
+    ai_m <- which(as.logical(cda_res$is_active))
+    if (length(ai_m) > 0L) lda_src[ai_m, ] <- cda_res$oof_post_probs[ai_m, , drop = FALSE]
+  }
   if (!is.null(lda_src) && ncol(lda_src) == length(g_lvls)) {
     for (k in seq_along(g_lvls)) pay[[paste0("lda_p_", k - 1L)]] <- round(as.numeric(lda_src[, k]), 6)
   }
@@ -351,6 +356,8 @@ apply_step04_hgb_multiorgan_companion <- function(df, cda_res, hgb_cols, core_co
   if (nrow(out_h) != n) return(cda_res)
   sum_h <- if (file.exists(sum_js)) tryCatch(jsonlite::fromJSON(sum_js), error = function(e) list()) else list()
   P_ens <- as.matrix(out_h[, paste0("ens_p_", seq_along(g_lvls) - 1L), drop = FALSE]); colnames(P_ens) <- g_lvls
+  oof_c_nms <- paste0("oof_ens_p_", seq_along(g_lvls) - 1L)
+  P_oof_ens <- if (all(oof_c_nms %in% names(out_h))) { m_o <- as.matrix(out_h[, oof_c_nms, drop = FALSE]); colnames(m_o) <- g_lvls; m_o } else NULL
   top1 <- max.col(P_ens, ties.method = "first"); p1 <- P_ens[cbind(seq_len(n), top1)]
   P2 <- P_ens; P2[cbind(seq_len(n), top1)] <- -Inf; top2 <- max.col(P2, ties.method = "first"); p2 <- P_ens[cbind(seq_len(n), top2)]
   lin_pred <- as.character(cda_res$predicted_taxon); lin_prob <- as.numeric(cda_res$posterior_prob)
@@ -361,7 +368,7 @@ apply_step04_hgb_multiorgan_companion <- function(df, cda_res, hgb_cols, core_co
   cda_res$linear_cda_predicted_taxon <- lin_pred; cda_res$linear_cda_posterior_prob <- lin_prob
   cda_res$post_probs <- P_ens; cda_res$predicted_taxon <- g_lvls[top1]; cda_res$posterior_prob <- p1
   cda_res$second_taxon <- g_lvls[top2]; cda_res$second_posterior_prob <- p2; cda_res$posterior_margin <- p1 - p2
-  if (exists(".recompute_unified_oof_audit_metrics", mode = "function")) cda_res <- .recompute_unified_oof_audit_metrics(df, cda_res, P_ens)
+  if (exists(".recompute_unified_oof_audit_metrics", mode = "function")) cda_res <- .recompute_unified_oof_audit_metrics(df, cda_res, P_ens, P_oof_ens = P_oof_ens)
   unproj <- if (!is.null(cda_res$shared_subspace) && !is.null(cda_res$shared_subspace$no_efa_idx) && !is.null(cda_res$shared_subspace$obs_counts)) intersect(cda_res$shared_subspace$no_efa_idx, which(cda_res$shared_subspace$obs_counts < 2L)) else integer(0)
   if (length(unproj) > 0L) { cda_res$predicted_taxon[unproj] <- NA_character_; cda_res$posterior_prob[unproj] <- NA_real_; cda_res$second_taxon[unproj] <- NA_character_; cda_res$second_posterior_prob[unproj] <- NA_real_; cda_res$posterior_margin[unproj] <- NA_real_; cda_res$oof_posterior_prob[unproj] <- NA_real_ }
   cda_res$hgb_predicted_taxon <- as.character(out_h$hgb_predicted_taxon)

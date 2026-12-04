@@ -90,7 +90,7 @@ has_active_genomic_row_mask <- function(df) {
   tier_col <- if (any(c("geno_linkage_tier", "linkage_tier") %in% nms)) {
     .coalesce_chr_cols_r(df, c("geno_linkage_tier", "linkage_tier"), default = "")
   } else rep("G1_Direct_Voucher", n)
-  tier_ok <- tier_col %in% c("G1_Direct_Voucher", "G1_Exsiccatae_Isoduplicate", "G2_Population_Voucher_Proxy", "G2_Conditional_Deme_Hull")
+  tier_ok <- tier_col %in% c("G1_Direct_Voucher", "G1_Exsiccatae_Isoduplicate", "G2_Population_Voucher_Proxy")
   qc_ok <- if ("geno_quality_pass" %in% nms) .safe_bool_vec_r(df$geno_quality_pass) else rep(TRUE, n)
   prob_ok <- if ("geno_posterior_prob" %in% nms) is.finite(suppressWarnings(as.numeric(df$geno_posterior_prob))) else rep(TRUE, n)
   pred_ok & tier_ok & qc_ok & prob_ok
