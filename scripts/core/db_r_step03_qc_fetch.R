@@ -24,8 +24,8 @@ evaluate_step03_lm3_efa_qc <- function(df, allow_multi_component_ect = FALSE) {
   ect_only_codes <- c("MULTI_COMPONENT_PINNAE", "ENCLOSED_INTERLOBE_VOID")
   nov_dimless_codes <- c("UNCALIBRATED_RULER", "DARK_OXIDIZED_BLADE")
   is_nov_q <- rep(FALSE, n)
-  if ("concept_synonymy_status" %in% names(df)) is_nov_q <- is_nov_q | (trimws(as.character(df$concept_synonymy_status)) == "Putative_Novel_Query")
-  if ("species_standardized" %in% names(df)) is_nov_q <- is_nov_q | grepl("^Packera[[:space:]]+sp\\.?[[:space:]]+nov\\.?$", trimws(as.character(df$species_standardized)), ignore.case = TRUE)
+  if ("concept_synonymy_status" %in% names(df)) is_nov_q <- is_nov_q | (!is.na(df$concept_synonymy_status) & trimws(as.character(df$concept_synonymy_status)) == "Putative_Novel_Query")
+  if ("species_standardized" %in% names(df)) is_nov_q <- is_nov_q | (!is.na(df$species_standardized) & grepl("^Packera[[:space:]]+sp\\.?[[:space:]]+nov\\.?$", trimws(as.character(df$species_standardized)), ignore.case = TRUE))
   raw_qfr <- if ("qc_flag_reason" %in% names(df)) toupper(trimws(as.character(df$qc_flag_reason))) else rep("", n)
   raw_qfr[is.na(raw_qfr)] <- ""
   is_ect_only_flag <- vapply(raw_qfr, function(s) {

@@ -100,9 +100,9 @@ is_extralimital_or_conflicted_non_type <- function(df) {
   }
   if (is.data.frame(df)) {
     is_nov_tp <- rep(FALSE, n)
-    if ("concept_synonymy_status" %in% names(df)) is_nov_tp <- is_nov_tp | (trimws(as.character(df$concept_synonymy_status)) == "Putative_Novel_Query")
-    if ("species_standardized" %in% names(df)) is_nov_tp <- is_nov_tp | grepl("^Packera[[:space:]]+sp\\.?[[:space:]]+nov\\.?$", trimws(as.character(df$species_standardized)), ignore.case = TRUE)
-    if (any(is_nov_tp)) { type_rank[is_nov_tp] <- 0L; is_nb_type[is_nov_tp] <- FALSE }
+    if ("concept_synonymy_status" %in% names(df)) is_nov_tp <- is_nov_tp | (!is.na(df$concept_synonymy_status) & trimws(as.character(df$concept_synonymy_status)) == "Putative_Novel_Query")
+    if ("species_standardized" %in% names(df)) is_nov_tp <- is_nov_tp | (!is.na(df$species_standardized) & grepl("^Packera[[:space:]]+sp\\.?[[:space:]]+nov\\.?$", trimws(as.character(df$species_standardized)), ignore.case = TRUE))
+    if (any(is_nov_tp, na.rm = TRUE)) { type_rank[is_nov_tp] <- 0L; is_nb_type[is_nov_tp] <- FALSE }
   }
   clean_lbl <- ifelse(type_rank >= 1L & nzchar(raw_trim), raw_trim, ifelse(type_rank >= 1L, "TYPE", "None"))
   list(

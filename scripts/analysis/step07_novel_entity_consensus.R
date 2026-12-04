@@ -114,15 +114,21 @@ evaluate_novel_entity_consensus <- function(
     g_p1_e <- .ne_mode_chr(.ne_chr(df, "geno_parent_1", n)[er][g_qc_e]); g_p2_e <- .ne_mode_chr(.ne_chr(df, "geno_parent_2", n)[er][g_qc_e])
     g_coanc_e <- .ne_mode_chr(g_coanc_all[er][g_qc_e])
     g_gdi_e <- stats::median(.ne_num(df, "coalescent_gdi", n)[er][g_qc_e], na.rm = TRUE); if (!is.finite(g_gdi_e)) g_gdi_e <- NA_real_
-    g_sproxy_e <- NA_real_; g_dxy_rat_e <- NA_real_
+    g_sproxy_e <- NA_real_; g_dxy_rat_e <- NA_real_; g_dxy_e <- NA_real_
     if (eid %in% names(gdi_by_ent)) {
       gr <- gdi_by_ent[[eid]]
-      if ("coalescent_gdi" %in% names(gr) && is.finite(suppressWarnings(as.numeric(gr$coalescent_gdi[1L])))) g_gdi_e <- as.numeric(gr$coalescent_gdi[1L])
+      # Always authoritatively override stale pre-split DB gdi when per-entity coalescent table is supplied
+      g_gdi_e <- if ("coalescent_gdi" %in% names(gr)) suppressWarnings(as.numeric(gr$coalescent_gdi[1L])) else NA_real_
+      if (!is.finite(g_gdi_e)) g_gdi_e <- NA_real_
       if ("sister_theta_gdi_proxy" %in% names(gr)) g_sproxy_e <- suppressWarnings(as.numeric(gr$sister_theta_gdi_proxy[1L]))
       if ("dxy_to_sister_theta_ratio" %in% names(gr)) g_dxy_rat_e <- suppressWarnings(as.numeric(gr$dxy_to_sister_theta_ratio[1L]))
-      if (!nzchar(g_sis_e) && "nearest_sister_taxon" %in% names(gr)) g_sis_e <- .ne_mode_chr(gr$nearest_sister_taxon[1L])
+      if ("d_xy" %in% names(gr)) g_dxy_e <- suppressWarnings(as.numeric(gr$d_xy[1L]))
+      if ("nearest_sister_taxon" %in% names(gr)) {
+        sis_ov <- .ne_mode_chr(gr$nearest_sister_taxon[1L])
+        if (nzchar(sis_ov)) g_sis_e <- sis_ov
+      }
     }
-    has_geno <- any(g_qc_e) && (nzchar(g_sis_e) || nzchar(g_pred_e) || any(nzchar(g_raw_pred)) || nzchar(g_coanc_e) || is.finite(g_gdi_e) || is.finite(g_sproxy_e))
+    has_geno <- any(g_qc_e) && (nzchar(g_sis_e) || nzchar(g_pred_e) || any(nzchar(g_raw_pred)) || nzchar(g_coanc_e) || is.finite(g_gdi_e) || is.finite(g_sproxy_e) || is.finite(g_dxy_e))
     coanc_excl <- has_geno && nzchar(g_coanc_e) && length(ref_coanc) >= 1L && !(g_coanc_e %in% ref_coanc)
     open_rej_g <- has_geno && (any(.ne_bool(df, "geno_open_set_rejected", n)[er]) || coanc_excl || identical(g_hyb_e, "Divergent_NonHybrid_Lineage") || any(tolower(g_raw_pred) == "open_set_novel_lineage"))
 
@@ -152,7 +158,12 @@ evaluate_novel_entity_consensus <- function(
     eff_gdi <- if (is.finite(g_gdi_e)) g_gdi_e else g_sproxy_e
     s4_geno <- if (!has_geno) "MISSING" else if (is_contemp_hyb) "HYBRID" else if (open_rej_g && (!is.finite(g_q12_e) || g_q12_e < 0.25) && ((is.finite(eff_gdi) && eff_gdi > 0.70) || (coanc_excl && is.finite(g_dxy_rat_e) && g_dxy_rat_e >= 1.50))) "DIVERGENT" else if (open_rej_g || coanc_excl || (is.finite(eff_gdi) && eff_gdi >= 0.20)) "PARTIAL" else "NESTED"
 
-    ent_pl <- .ne_parse_ploidy_set(c(.ne_chr(df, "inferred_cytotype", n)[er], .ne_num(df, "voucher_ploidy_level", n)[er]))
+    gs_pl_txt <- if (!is.null(genomic_samples_df) && is.data.frame(genomic_samples_df) && all(c("catalogNumber", "inferred_cytotype") %in% names(genomic_samples_df))) {
+      gs_m <- toupper(trimws(as.character(genomic_samples_df$catalogNumber))) %in% toupper(cats_e)
+      gs_q <- if ("geno_quality_pass" %in% names(genomic_samples_df)) .ne_bool(genomic_samples_df, "geno_quality_pass", nrow(genomic_samples_df)) else rep(TRUE, nrow(genomic_samples_df))
+      as.character(genomic_samples_df$inferred_cytotype[gs_m & gs_q])
+    } else character(0)
+    ent_pl <- .ne_parse_ploidy_set(c(.ne_chr(df, "inferred_cytotype", n)[er], .ne_num(df, "voucher_ploidy_level", n)[er], gs_pl_txt))
     sis_pl <- if (nzchar(sister_eff) && sister_eff %in% names(cyto_by_sp)) cyto_by_sp[[sister_eff]] else integer(0)
     ent_pl_lbl <- if (length(ent_pl) > 0L) paste0(paste(ent_pl, collapse = "/"), "x") else NA_character_
     sis_pl_lbl <- if (length(sis_pl) > 0L) paste0(paste(sis_pl, collapse = "/"), "x") else NA_character_
@@ -217,7 +228,7 @@ evaluate_novel_entity_consensus <- function(
       nearest_eco_congener = niche_e$nearest_eco_congener, clim_z_vs_sister = cz_s,
       substrate_shift_flag = isTRUE(niche_e$substrate_shift_flag), substrate_contrast_note = niche_e$substrate_contrast_note,
       delta_doy_vs_sister = niche_e$delta_doy_vs_sister,
-      geno_sister_taxon = g_sis_e, coalescent_gdi = g_gdi_e, sister_theta_gdi_proxy = g_sproxy_e,
+      geno_sister_taxon = g_sis_e, geno_d_xy = g_dxy_e, coalescent_gdi = g_gdi_e, sister_theta_gdi_proxy = g_sproxy_e,
       dxy_to_sister_theta_ratio = g_dxy_rat_e, interspecific_ancestry_q12 = g_q12_e,
       f_branch_max = g_fb_e, coancestry_cluster = g_coanc_e, coancestry_exclusive = coanc_excl,
       entity_cytotype = ent_pl_lbl, sister_cytotype = sis_pl_lbl,

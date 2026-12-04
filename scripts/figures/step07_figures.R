@@ -29,7 +29,7 @@ PACKERA_TREATMENT_HOLLOW_SHAPES <- c(
 .build_cytology_fig_subtitle <- function(df, exclude_placeholders = TRUE) {
   if (is.null(df) || !is.data.frame(df) || nrow(df) == 0L) return("")
   if (isTRUE(exclude_placeholders)) {
-    keep_c <- (if ("species_standardized" %in% names(df)) !.is_placeholder_taxon_07(df$species_standardized) else rep(TRUE, nrow(df))) & (if ("concept_synonymy_status" %in% names(df)) trimws(as.character(df$concept_synonymy_status)) != "Putative_Novel_Query" else TRUE)
+    keep_c <- (if ("species_standardized" %in% names(df)) !.is_placeholder_taxon_07(df$species_standardized) else rep(TRUE, nrow(df))) & (if ("concept_synonymy_status" %in% names(df)) (is.na(df$concept_synonymy_status) | trimws(as.character(df$concept_synonymy_status)) != "Putative_Novel_Query") else TRUE)
     if (any(keep_c)) df <- df[keep_c, , drop = FALSE] else return("")
   }
   vp_x <- if ("voucher_ploidy_level" %in% names(df)) suppressWarnings(as.integer(df$voucher_ploidy_level)) else rep(NA_integer_, nrow(df))

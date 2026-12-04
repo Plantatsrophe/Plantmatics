@@ -189,8 +189,13 @@ def _load_master_and_zero_drop_novel_vouchers(
         master_df.loc[nov_m, "species_standardized"] = NOVEL_SPECIES_LABEL
         master_df.loc[nov_m, "concept_synonymy_status"] = NOVEL_CONCEPT_STATUS
         if "is_type_specimen" in master_df.columns:
-            master_df.loc[nov_m, "is_type_specimen"] = False
+            if pd.api.types.is_numeric_dtype(master_df["is_type_specimen"]):
+                master_df.loc[nov_m, "is_type_specimen"] = 0
+            else:
+                master_df["is_type_specimen"] = master_df["is_type_specimen"].astype("object")
+                master_df.loc[nov_m, "is_type_specimen"] = False
         if "type_status" in master_df.columns:
+            master_df["type_status"] = master_df["type_status"].astype("object")
             master_df.loc[nov_m, "type_status"] = None
 
     # Enforce authoritative VAL1 vs VAL2 population_id on genomic_samples in memory
@@ -288,36 +293,45 @@ def _write_novel_taxa_markdown_report(
             f"{r['stream_phylogenomics']} | {r['stream_cytology']} | `{r['consensus_fraction']}` | "
             f"**{r['recommended_rank']}** | {r['target_parent_or_sister']} |"
         )
+    def _fv(val: Any, default: str = "NA") -> str:
+        if val is None or (isinstance(val, float) and pd.isna(val)):
+            return default
+        s = str(val).strip()
+        return default if (not s or s.lower() in ("nan", "none", "null")) else s
+
     lines.extend(["", "## Per-Entity Taxonomic Dossiers", ""])
     for _, r in ent_df.iterrows():
         lines.append(f"### `{r['novel_entity_id']}`: {r['recommended_label']}")
         lines.append(f"* **Candidate Potential Type Vouchers (Not Published Types):** `{r['catalog_numbers']}` ({r['states_counties']})")
-        lines.append(f"* **Consensus Score:** `{r['consensus_fraction']}` divergent streams across {int(r['n_evaluable_streams'])}/5 evaluable streams (missing: `{r['missing_streams_list'] or 'None'}`).")
+        lines.append(f"* **Consensus Score:** `{r['consensus_fraction']}` divergent streams across {int(r['n_evaluable_streams'])}/5 evaluable streams (missing: `{_fv(r.get('missing_streams_list'), 'None')}`).")
         lines.append(
-            f"* **Morphology ({r['stream_morphology']}):** nearest congener = `{r['morph_nearest_taxon'] or 'NA'}`, "
-            f"conformal prediction set = `{r['conformal_prediction_set']}`, OSR p = `{r['open_set_novelty_p']}`, "
-            f"pairwise sister D = `{r['morph_D_vs_sister']}`."
+            f"* **Morphology ({r['stream_morphology']}):** nearest congener = `{_fv(r.get('morph_nearest_taxon'))}`, "
+            f"conformal prediction set = `{_fv(r.get('conformal_prediction_set'))}`, OSR p = `{_fv(r.get('open_set_novelty_p'))}`, "
+            f"pairwise sister D = `{_fv(r.get('morph_D_vs_sister'))}`."
         )
         lines.append(
-            f"* **Ecology & Substrate ({r['stream_ecology']}):** `edaphic_z_vs_sister = {r['edaphic_z_vs_sister']}`, "
-            f"`min_congener_edaphic_z = {r['min_congener_edaphic_z']}` (nearest eco: `{r['nearest_eco_congener'] or 'NA'}`), "
-            f"`clim_z_vs_sister = {r['clim_z_vs_sister']}`, substrate note: `{r['substrate_contrast_note'] or 'NA'}`."
+            f"* **Ecology & Substrate ({r['stream_ecology']}):** `edaphic_z_vs_sister = {_fv(r.get('edaphic_z_vs_sister'))}`, "
+            f"`min_congener_edaphic_z = {_fv(r.get('min_congener_edaphic_z'))}` (nearest eco: `{_fv(r.get('nearest_eco_congener'))}`), "
+            f"`clim_z_vs_sister = {_fv(r.get('clim_z_vs_sister'))}`, substrate note: `{_fv(r.get('substrate_contrast_note'))}`."
         )
-        lines.append(f"* **Phenology ({r['stream_phenology']}):** circular Hopkins offset vs. sister = `{r['delta_doy_vs_sister']}` days.")
+        lines.append(f"* **Phenology ({r['stream_phenology']}):** circular Hopkins offset vs. sister = `{_fv(r.get('delta_doy_vs_sister'))}` days.")
         lines.append(
-            f"* **Phylogenomics ({r['stream_phylogenomics']}):** sister = `{r['geno_sister_taxon'] or 'NA'}`, "
-            f"`coalescent_gdi = {r['coalescent_gdi']}`, `sister_theta_gdi_proxy = {r['sister_theta_gdi_proxy']}`, "
-            f"`dxy / theta_sister = {r['dxy_to_sister_theta_ratio']}`, `Q12 = {r['interspecific_ancestry_q12']}`, "
-            f"coancestry cluster = `{r['coancestry_cluster'] or 'NA'}` (exclusive = `{r['coancestry_exclusive']}`)."
+            f"* **Phylogenomics ({r['stream_phylogenomics']}):** sister = `{_fv(r.get('geno_sister_taxon'))}`, "
+            f"`d_xy = {_fv(r.get('geno_d_xy'))}`, `coalescent_gdi = {_fv(r.get('coalescent_gdi'))}`, "
+            f"`sister_theta_gdi_proxy = {_fv(r.get('sister_theta_gdi_proxy'))}`, "
+            f"`dxy / theta_sister = {_fv(r.get('dxy_to_sister_theta_ratio'))}`, `Q12 = {_fv(r.get('interspecific_ancestry_q12'))}`, "
+            f"coancestry cluster = `{_fv(r.get('coancestry_cluster'))}` (exclusive = `{r['coancestry_exclusive']}`)."
         )
-        lines.append(f"* **Cytology ({r['stream_cytology']}):** candidate cytotype = `{r['entity_cytotype']}` vs. sister baseline = `{r['sister_cytotype']}`.")
+        lines.append(f"* **Cytology ({r['stream_cytology']}):** candidate cytotype = `{_fv(r.get('entity_cytotype'))}` vs. sister baseline = `{_fv(r.get('sister_cytotype'))}`.")
         if bool(r.get("sympatric_context_flag")):
+            sc_txt = _fv(r.get("sympatric_congeners"), "None")
+            sn_txt = _fv(r.get("sympatric_novel_entities"), "None")
             lines.append(
-                f"* **Sympatric Contact / Convergence Alert:** Co-occurs within 5 km of congeners (`{r['sympatric_congeners'] or 'None'}`) "
-                f"and/or other candidate entities (`{r['sympatric_novel_entities'] or 'None'}`). "
+                f"* **Sympatric Contact / Convergence Alert:** Co-occurs within 5 km of congeners (`{sc_txt}`) "
+                f"and other candidate entities (`{sn_txt}`). "
                 f"Morphospace intermediacy flag = `{r['sympatric_morph_intermediate']}`."
             )
-        lines.append(f"* **Required Follow-Up Checklist:** {r['follow_up_checklist'] or 'Ready for formal taxonomic manuscript preparation.'}")
+        lines.append(f"* **Required Follow-Up Checklist:** {_fv(r.get('follow_up_checklist'), 'Ready for formal taxonomic manuscript preparation.')}")
         lines.append("")
     out_md.write_text("\n".join(lines), encoding="utf-8")
     return out_md

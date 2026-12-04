@@ -158,8 +158,11 @@ mk_nov <- function(cat, eid, lat, lon, has_m, osr_p, cps, ph, bd, lith, anth, do
   row$catalogNumber <- cat; row$species_standardized <- "Packera sp. nov."; row$concept_synonymy_status <- "Putative_Novel_Query"
   row$novel_entity_id <- eid; row$decimalLatitude <- lat; row$decimalLongitude <- lon
   row$is_type_specimen <- TRUE; row$type_status <- "HOLOTYPE"
-  row$PC1 <- if (has_m) 9.5 else NA_real_; row$PC2 <- if (has_m) -8.5 else NA_real_; row$PC3 <- if (has_m) 5.0 else NA_real_
-  row$solidity <- if (has_m) 0.45 else NA_real_; row$dissection_index <- if (has_m) 3.8 else NA_real_
+  row$PC1 <- if (!has_m) NA_real_ else if (osr_p < 0.05) 9.5 else 0.05
+  row$PC2 <- if (!has_m) NA_real_ else if (osr_p < 0.05) -8.5 else -0.05
+  row$PC3 <- if (!has_m) NA_real_ else if (osr_p < 0.05) 5.0 else 0.0
+  row$solidity <- if (!has_m) NA_real_ else if (osr_p < 0.05) 0.45 else 0.85
+  row$dissection_index <- if (!has_m) NA_real_ else if (osr_p < 0.05) 3.8 else 1.2
   row$can1 <- row$PC1; row$can2 <- row$PC2
   row$min_congener_mahal_d2 <- if (has_m) (if (osr_p < 0.05) 45.0 else 2.2) else NA_real_
   row$min_congener_taxon <- if (has_m) sis else ""; row$cda_predicted_taxon <- if (has_m) sis else ""

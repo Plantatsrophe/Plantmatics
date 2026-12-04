@@ -150,14 +150,22 @@ if (!exists("theme_packera_pub", mode = "function") || !exists("save_packera_png
     if (length(sis_taxa) > 0L) rf[rf$species_standardized %in% sis_taxa, , drop = FALSE] else rf
   } else data.frame()
 
-  all_lon <- c(ent_ok$decimalLongitude, if (nrow(ref_map) > 0L) suppressWarnings(as.numeric(ref_map[[lon_c]])) else numeric(0))
-  all_lat <- c(ent_ok$decimalLatitude, if (nrow(ref_map) > 0L) suppressWarnings(as.numeric(ref_map[[lat_c]])) else numeric(0))
-  m_ctx <- build_na_projected_basemap_gg(all_lon, all_lat)
+  # Zoom map viewport around candidate entities (+ generous regional margin) so Eastern US candidates breathe cleanly
+  cand_lon_r <- range(ent_ok$decimalLongitude, na.rm = TRUE)
+  cand_lat_r <- range(ent_ok$decimalLatitude, na.rm = TRUE)
+  vp_lon <- c(max(-105.0, cand_lon_r[1L] - 5.5), min(-67.0, cand_lon_r[2L] + 5.5))
+  vp_lat <- c(max(24.5, cand_lat_r[1L] - 3.5), min(48.0, cand_lat_r[2L] + 3.8))
+  m_ctx <- build_na_projected_basemap_gg(vp_lon, vp_lat)
   pm <- m_ctx$plot
   if (nrow(ref_map) > 0L) {
-    r_proj <- project_lonlat_points_r(ref_map, m_ctx, lon_col = lon_c, lat_col = lat_c)
-    if (nrow(r_proj) > 1200L) r_proj <- r_proj[unique(round(seq(1L, nrow(r_proj), length.out = 1200L))), , drop = FALSE]
-    pm <- pm + ggplot2::geom_point(data = r_proj, ggplot2::aes(x = .data$map_x, y = .data$map_y), shape = 16L, size = 1.0, alpha = 0.22, color = "#64748B", inherit.aes = FALSE, show.legend = FALSE)
+    rlon <- suppressWarnings(as.numeric(ref_map[[lon_c]])); rlat <- suppressWarnings(as.numeric(ref_map[[lat_c]]))
+    in_vp <- is.finite(rlon) & is.finite(rlat) & rlon >= (vp_lon[1L] - 2.0) & rlon <= (vp_lon[2L] + 2.0) & rlat >= (vp_lat[1L] - 2.0) & rlat <= (vp_lat[2L] + 2.0)
+    ref_vp <- ref_map[in_vp, , drop = FALSE]
+    if (nrow(ref_vp) > 0L) {
+      r_proj <- project_lonlat_points_r(ref_vp, m_ctx, lon_col = lon_c, lat_col = lat_c)
+      if (nrow(r_proj) > 1200L) r_proj <- r_proj[unique(round(seq(1L, nrow(r_proj), length.out = 1200L))), , drop = FALSE]
+      pm <- pm + ggplot2::geom_point(data = r_proj, ggplot2::aes(x = .data$map_x, y = .data$map_y), shape = 16L, size = 1.0, alpha = 0.25, color = "#64748B", inherit.aes = FALSE, show.legend = FALSE)
+    }
   }
   e_proj <- project_lonlat_points_r(ent_ok, m_ctx, lon_col = "decimalLongitude", lat_col = "decimalLatitude")
   e_proj$rank_short <- unname(.NOVEL_RANK_SHORT[as.character(e_proj$recommended_rank)])
@@ -170,8 +178,8 @@ if (!exists("theme_packera_pub", mode = "function") || !exists("save_packera_png
     ggplot2::scale_fill_manual(values = .NOVEL_RANK_PALETTE)
   pm <- add_centroid_repel_labels_gg(pm, e_proj, "map_x", "map_y", "map_lbl", size = 2.65)
   pm + ggplot2::labs(
-    title = "B. Geographic Localities vs. Sister Congener Ranges",
-    subtitle = "EPSG:5070 Albers | Grey = sister congeners | Diamonds = candidate entities (* = sympatric <=5 km)"
+    title = "B. Candidate Localities",
+    subtitle = "EPSG:5070 Albers | Grey = congeners | * <=5 km"
   )
 }
 
@@ -189,7 +197,8 @@ if (!exists("theme_packera_pub", mode = "function") || !exists("save_packera_png
   tiles <- do.call(rbind, lapply(col_specs, function(cs) {
     vals <- as.character(ent_df[[cs[2L]]])
     vals[is.na(vals) | !nzchar(vals)] <- "MISSING"
-    data.frame(row_lbl = ent_df$row_lbl, col_lbl = cs[1L], status = vals, txt = ifelse(vals == "MISSING", "MISS", substr(vals, 1L, 4L)), is_rank = FALSE, stringsAsFactors = FALSE)
+    short_txt <- ifelse(vals == "MISSING", "MISS", ifelse(vals == "DIVERGENT", "DIV", ifelse(vals == "HYBRID", "HYB", substr(vals, 1L, 4L))))
+    data.frame(row_lbl = ent_df$row_lbl, col_lbl = cs[1L], status = vals, txt = short_txt, is_rank = FALSE, stringsAsFactors = FALSE)
   }))
   r_short <- unname(.NOVEL_RANK_SHORT[as.character(ent_df$recommended_rank)])
   r_short[is.na(r_short)] <- "Provisional (UCS)"
@@ -218,26 +227,31 @@ if (!exists("theme_packera_pub", mode = "function") || !exists("save_packera_png
   d <- ent_df
   g_dir <- suppressWarnings(as.numeric(d$coalescent_gdi))
   g_prx <- suppressWarnings(as.numeric(d$sister_theta_gdi_proxy))
+  g_dxy <- if ("geno_d_xy" %in% names(d)) suppressWarnings(as.numeric(d$geno_d_xy)) else rep(NA_real_, nrow(d))
+  has_seq <- as.character(d$stream_phylogenomics) != "MISSING"
   d$plot_gdi <- ifelse(is.finite(g_dir), g_dir, g_prx)
-  d$gdi_kind <- ifelse(is.finite(g_dir), "BPP/MSC gdi (n>=2)", ifelse(is.finite(g_prx), "Sister-theta proxy (n=1)", "Unsequenced"))
-  d$plot_val <- ifelse(is.finite(d$plot_gdi), d$plot_gdi, 0.0)
+  d$gdi_kind <- ifelse(is.finite(g_dir), "BPP/MSC gdi (n>=2)", ifelse(is.finite(g_prx), "Sister-theta proxy (n=1)", ifelse(has_seq, "Sequenced (n=1, sister n=1)", "Unsequenced")))
+  d$plot_val <- ifelse(is.finite(d$plot_gdi), d$plot_gdi, ifelse(has_seq, 0.04, 0.0))
   d$entity_f <- factor(d$novel_entity_id, levels = rev(d$novel_entity_id))
-  q12_s <- ifelse(is.finite(suppressWarnings(as.numeric(d$interspecific_ancestry_q12))), sprintf("Q12=%.2f", as.numeric(d$interspecific_ancestry_q12)), "Unseq")
+  q12_s <- ifelse(is.finite(suppressWarnings(as.numeric(d$interspecific_ancestry_q12))), sprintf("Q12=%.2f", as.numeric(d$interspecific_ancestry_q12)), "Q12=NA")
+  dxy_s <- ifelse(is.finite(g_dxy), sprintf("dxy=%.4f", g_dxy), "")
   cy_s <- ifelse(!is.na(d$entity_cytotype) & nzchar(as.character(d$entity_cytotype)), sprintf("%s vs %s", d$entity_cytotype, ifelse(!is.na(d$sister_cytotype) & nzchar(as.character(d$sister_cytotype)), d$sister_cytotype, "?")), "Ploidy NA")
-  d$anno <- ifelse(d$gdi_kind == "Unsequenced", sprintf("Unsequenced | %s", cy_s), sprintf("%.2f (%s | %s)", d$plot_val, q12_s, cy_s))
+  d$anno <- ifelse(!has_seq, sprintf("Unsequenced | %s", cy_s),
+    ifelse(is.finite(d$plot_gdi), sprintf("%.2f (%s | %s)", d$plot_gdi, q12_s, cy_s),
+      sprintf("n=1 (%s%s%s | %s)", dxy_s, ifelse(nzchar(dxy_s), ", ", ""), q12_s, cy_s)))
 
   ggplot2::ggplot(d, ggplot2::aes(x = .data$plot_val, y = .data$entity_f, fill = .data$gdi_kind)) +
     ggplot2::geom_vline(xintercept = 0.20, linetype = "dashed", color = "#64748B", linewidth = 0.45) +
     ggplot2::geom_vline(xintercept = 0.70, linetype = "dashed", color = "#6D28D9", linewidth = 0.55) +
     ggplot2::geom_col(width = 0.58, color = "#111827", linewidth = 0.25) +
-    ggplot2::geom_text(ggplot2::aes(label = .data$anno), hjust = -0.06, size = 2.55, color = "#111827") +
-    ggplot2::scale_x_continuous(limits = c(0, 1.48), breaks = c(0, 0.20, 0.50, 0.70, 1.0)) +
-    ggplot2::scale_fill_manual(values = c("BPP/MSC gdi (n>=2)" = "#6D28D9", "Sister-theta proxy (n=1)" = "#0D9488", "Unsequenced" = "#D1D5DB"), name = "Divergence Metric") +
+    ggplot2::geom_text(ggplot2::aes(label = .data$anno), hjust = -0.04, size = 2.45, color = "#111827") +
+    ggplot2::scale_x_continuous(limits = c(0, 1.55), breaks = c(0, 0.20, 0.50, 0.70, 1.0)) +
+    ggplot2::scale_fill_manual(values = c("BPP/MSC gdi (n>=2)" = "#6D28D9", "Sister-theta proxy (n=1)" = "#0D9488", "Sequenced (n=1, sister n=1)" = "#F59E0B", "Unsequenced" = "#D1D5DB"), name = "Divergence Metric") +
     theme_packera_pub(base_size = 9.0) +
     ggplot2::theme(legend.position = "bottom", legend.title = ggplot2::element_text(size = 8.0, face = "bold"), legend.text = ggplot2::element_text(size = 7.4)) +
     ggplot2::labs(
       title = "D. Phylogenomic Divergence (gdi) & Cytotype Contrast",
-      subtitle = "Dashed lines at gdi = 0.20 (conspecific ceiling) and 0.70 (species threshold); n=1 uses sister theta proxy",
+      subtitle = "Dashed: gdi = 0.20 (conspecific) & 0.70 (species); amber ticks = sequenced n=1 pending >=2 indiv",
       x = "Genealogical Divergence Index (gdi or Sister-Theta Proxy)", y = NULL
     )
 }
@@ -259,7 +273,9 @@ render_novel_taxa_consensus_plate_png <- function(
 
   n_ent <- nrow(ent_df); n_v <- sum(as.integer(ent_df$n_vouchers), na.rm = TRUE)
   hdr_t <- bquote(bold("Independent Putative Novel Taxa Evaluation (" ~ italic("Packera") ~ "sp. nov.;" ~ .(sprintf("N = %d Entities, %d Vouchers)", n_ent, n_v))))
-  plate <- ((pA | pB) / (pC | pD)) +
+  top_row <- (pA | pB) + patchwork::plot_layout(widths = c(1.35, 1.0))
+  bot_row <- (pC | pD) + patchwork::plot_layout(widths = c(1.15, 1.0))
+  plate <- (top_row / bot_row) +
     patchwork::plot_layout(heights = c(1.12, max(0.95, 0.55 + 0.08 * n_ent))) +
     patchwork::plot_annotation(
       title = hdr_t,
