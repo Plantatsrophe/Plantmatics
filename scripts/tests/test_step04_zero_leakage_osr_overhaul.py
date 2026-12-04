@@ -104,14 +104,22 @@ class TestStep04ZeroLeakageOsrOverhaul(unittest.TestCase):
         on.exit(unlink(td, recursive = TRUE), add = TRUE)
         db_p <- file.path(td, "osr_scope.sqlite")
         con <- DBI::dbConnect(RSQLite::SQLite(), db_p)
+        DBI::dbWriteTable(con, "pipeline_runs", data.frame(
+          run_id = c("old_hist_run", "dubia_test/01_eastern_discovery"),
+          start_timestamp = c("2026-01-01T00:00:00", "2026-12-03T10:00:00"),
+          end_timestamp = c("2026-01-01T01:00:00", "2026-12-03T11:00:00"),
+          stringsAsFactors = FALSE
+        ), overwrite = TRUE)
         DBI::dbWriteTable(con, "otu_morphometrics", data.frame(
           run_id = c(rep("old_hist_run", 4L), rep("dubia_test/01_eastern_discovery", 4L)),
           species_standardized = rep(c("Packera aurea", "Packera dubia"), 4L),
           stringsAsFactors = FALSE
         ), overwrite = TRUE)
         rid_hit <- resolve_osr_reference_run_ids_r(con, "dubia_test/03_intraspecific_clean")
+        rid_latest <- resolve_osr_reference_run_ids_r(con, "unrelated_run_xyz")
         DBI::dbDisconnect(con)
         stopifnot(identical(rid_hit, "dubia_test/01_eastern_discovery"))
+        stopifnot(identical(rid_latest, "dubia_test/01_eastern_discovery"))
 
         # 2. Mondrian conformal OSR controls Type I error on heavy-tailed t_3 data
         set.seed(101L)
@@ -130,7 +138,9 @@ class TestStep04ZeroLeakageOsrOverhaul(unittest.TestCase):
         X_t5 <- matrix(rt(240L, df = 5), nrow = 80L, ncol = 3L)
         X_t5[80L, ] <- c(35.0, -30.0, 28.0)
         st_f <- fit_student_t_loc_scatter_r(X_t5, nu = 5.0)
-        wt_f <- compute_student_t_anchor_weights_r(X_t5, st_f$center, st_f$cov, nu = 5.0, extreme_p = 0.001)
+        st_small <- fit_student_t_loc_scatter_r(X_t5[1:4, , drop = FALSE], nu = 5.0)
+        stopifnot(!is.null(st_f$scale_mat), !is.null(st_small$scale_mat))
+        wt_f <- compute_student_t_anchor_weights_r(X_t5, st_f$center, st_f$scale_mat, nu = 5.0, extreme_p = 0.001)
         stopifnot(mean(!wt_f$is_extreme[1:79]) >= 0.90, isTRUE(wt_f$is_extreme[80L]), wt_f$weights[80L] < 0.05)
 
         # 4. Eigenvalue-preserving MFA & involucre_width_mm unconditional quarantine
@@ -170,9 +180,9 @@ class TestStep04ZeroLeakageOsrOverhaul(unittest.TestCase):
         ar_k1 <- .format_step04_anchor_audit_reason(1L, data.frame(species_standardized = "Packera dubia", determiner_tier = "Tier_3_Bronze", stringsAsFactors = FALSE), cda_k1, "Packera dubia", "Morphotype_K1", 1.0, FALSE)
         stopifnot(!isTRUE(ar_k1$flag), ar_k1$triage == "CLEAN")
 
-        # 8. RRPP::pairwise() + morphol.disparity() works cleanly even with non-uniform weights
+        # 8. RRPP::pairwise() + morphol.disparity() works cleanly with non-uniform weights AND singleton taxon (n=1)
         set.seed(606L)
-        n_r <- 40L; sp_r <- factor(rep(c("Packera aurea", "Packera dubia"), each = 20L))
+        n_r <- 41L; sp_r <- factor(c(rep("Packera aurea", 20L), rep("Packera dubia", 20L), "Packera memmingeri"))
         lc_r <- rnorm(n_r, 3.0, 0.3); Y_r <- cbind(0.5 * lc_r + ifelse(sp_r == "Packera aurea", 0.3 * lc_r, -0.3 * lc_r) + rnorm(n_r, 0, 0.05), rnorm(n_r, 0, 0.1))
         w_r <- runif(n_r, 0.4, 2.5)
         fit_r <- .run_lm_rrpp_pinned(Y_r, lc_r, sp_r, w_r, permutations = 49L, rr_par = FALSE)

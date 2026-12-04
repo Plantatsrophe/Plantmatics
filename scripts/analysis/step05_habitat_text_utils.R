@@ -32,11 +32,12 @@ parse_herbarium_habitat_text <- function(df) {
 
   m_serp <- grepl("serpentin|ultramafic|soapstone|peridotit|dunite|soldiers[[:space:]]+delight", txt)
   m_calc <- !m_serp & grepl("limeston|dolomit|dolostone|calcareous|cedar[[:space:]]+glade|alvar|chalk|marl|karst|marble", txt)
-  m_gran <- !(m_serp | m_calc) & grepl("granit|flatrock|flat[[:space:]]+rock|gneiss|monadnock|exfoliat|forty[[:space:]]+acre[[:space:]]+rock|stone[[:space:]]+mtn|stone[[:space:]]+mountain|arabia[[:space:]]+mtn|rock[[:space:]]+outcrop|rocky[[:space:]]+outcrop|rock[[:space:]]+ledge", txt)
-  m_shale <- !(m_serp | m_calc | m_gran) & grepl("shale[[:space:]]+barren|shale[[:space:]]+slope|shale[[:space:]]+cliff|sandstone|quartzit|chert|novaculit|talus|slate|rock[[:space:]]+cliff|bluff[[:space:]]+rock", txt)
-  m_wet <- !(m_serp | m_calc | m_gran | m_shale) & grepl("seep|swamp|bog|fen|marsh|floodplain|bottomland|wet[[:space:]]+meadow|cypress|stream[[:space:]]+bank|creek[[:space:]]+bank|riparian|alluvial|pocosin|bayhead|wet[[:space:]]+ditch|swale", txt)
-  m_prai <- !(m_serp | m_calc | m_gran | m_shale | m_wet) & grepl("prairie|savanna|savannah|glade|barren|bluestem|post[[:space:]]+oak|cross[[:space:]]+timbers|blackland|open[[:space:]]+meadow|dry[[:space:]]+woods", txt)
-  m_sand <- !(m_serp | m_calc | m_gran | m_shale | m_wet | m_prai) & grepl("coastal[[:space:]]+plain|sandhill|sand[[:space:]]+hill|sandy|pine[[:space:]]+barren|longleaf|flatwood|pineland|dune|sand[[:space:]]+ridge|sand[[:space:]]+road|sandy[[:space:]]+road|sandy[[:space:]]+soil|loamy[[:space:]]+sand|deep[[:space:]]+sand", txt)
+  m_shale <- !(m_serp | m_calc) & grepl("shale[[:space:]]+barren|shale[[:space:]]+slope|shale[[:space:]]+cliff|shale[[:space:]]+rock|sandstone|quartzit|chert|novaculit|talus|slate|rock[[:space:]]+cliff|bluff[[:space:]]+rock", txt)
+  m_gran <- !(m_serp | m_calc | m_shale) & grepl("granit|flatrock|flat[[:space:]]+rock|gneiss|monadnock|exfoliat|forty[[:space:]]+acre[[:space:]]+rock|stone[[:space:]]+mtn|stone[[:space:]]+mountain|arabia[[:space:]]+mtn|rock[[:space:]]+outcrop|rocky[[:space:]]+outcrop|rock[[:space:]]+ledge", txt)
+  m_wet <- !(m_serp | m_calc | m_shale | m_gran) & grepl("seep|swamp|bog|fen|marsh|floodplain|bottomland|wet[[:space:]]+meadow|cypress|stream[[:space:]]+bank|creek[[:space:]]+bank|riparian|alluvial|pocosin|bayhead|wet[[:space:]]+ditch|swale", txt)
+  m_sand <- !(m_serp | m_calc | m_shale | m_gran | m_wet) & grepl("coastal[[:space:]]+plain|sandhill|sand[[:space:]]+hill|pine[[:space:]]+barren|sand[[:space:]]+barren|longleaf|flatwood|pineland|dune|sand[[:space:]]+ridge|sand[[:space:]]+road|sandy[[:space:]]+road|sandy[[:space:]]+soil|loamy[[:space:]]+sand|deep[[:space:]]+sand|sandy", txt)
+  txt_prai <- gsub("savannah[[:space:]]*,?[[:space:]]*(ga|georgia|river|national|wildlife|refuge|ogeechee|coastal|port|harbor|area|county|airport|city|basin)", " ", txt)
+  m_prai <- !(m_serp | m_calc | m_shale | m_gran | m_wet | m_sand) & grepl("prairie|savanna|savannah|glade|barren|bluestem|post[[:space:]]+oak|cross[[:space:]]+timbers|blackland|open[[:space:]]+meadow|dry[[:space:]]+woods", txt_prai)
 
   out[m_serp] <- "Serpentine_Ultramafic"
   out[m_calc] <- "Calcareous_Glade"

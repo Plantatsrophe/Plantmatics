@@ -112,7 +112,7 @@ resolve_analysis_group <- function(df, intraspecific_mode = FALSE, primary_env_v
   if (exists("discover_famd_gmm_ecotypes", mode = "function") && n_rows >= 28L) {
     famd_res <- tryCatch(discover_famd_gmm_ecotypes(df_rag, num_cols = primary_env_vars), error = function(e) NULL)
     if (!is.null(famd_res) && isTRUE(famd_res$accepted) && famd_res$k_opt >= 2L) {
-      lbls <- as.character(famd_res$labels); lbls[is.na(lbls) | !nzchar(lbls)] <- base_taxon
+      lbls <- as.character(famd_res$labels); lbls[!nzchar(trimws(lbls))] <- NA_character_
       df$analysis_group <- lbls; df$ecotype_regime <- lbls
       attr(df, "is_post_selection_ecotype") <- TRUE
       attr(df, "ecotype_engine") <- "FAMD_GMM"

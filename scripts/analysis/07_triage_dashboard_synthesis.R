@@ -129,7 +129,7 @@ apply_taxonomic_decision_matrix <- function(df, intraspecific_mode = FALSE, gmm_
   }
   cyto_md_attr <- attr(df, "cytology_markdown_lines"); cyto_bar_lbl_attr <- attr(df, "cytotype_barrier_labels"); gigas_df_attr <- attr(df, "gigas_concordance_df")
 
-  if (!("genomic_propagation_tier" %in% names(df)) && any(.has_step07_geno_row_mask(df)) && exists("run_step07_genomic_propagation", mode = "function")) {
+  if (!("genomic_propagation_tier" %in% names(df)) && exists("run_step07_genomic_propagation", mode = "function")) {
     df <- run_step07_genomic_propagation(df, opts)
   }
   prop_sum_attr <- attr(df, "genomic_propagation_summary")

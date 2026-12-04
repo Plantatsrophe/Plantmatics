@@ -140,7 +140,7 @@ compute_uncertainty_buffer_radius <- function(coord_unc_m, default_r = 250.0, mi
 flag_coordinate_uncertainty <- function(
   df,
   max_uncertainty_m = 10000.0,
-  max_edaphic_uncertainty_m = 2000.0,
+  max_edaphic_uncertainty_m = 1000.0,
   default_r = 250.0,
   min_r = 100.0,
   max_r = 1000.0
@@ -193,7 +193,7 @@ flag_coordinate_uncertainty <- function(
                                   ((is.na(unc_raw) | !is.finite(unc_raw)) & modern_gps_fallback)
   df$edaphic_coord_weight <- ifelse(
     is.finite(unc_raw) & unc_raw > 0,
-    ifelse(unc_raw <= 500.0, 1.0, ifelse(unc_raw <= 2000.0, 0.70, ifelse(unc_raw <= as.numeric(max_edaphic_uncertainty_m), 0.45, 0.0))),
+    ifelse(unc_raw <= 500.0, 1.0, ifelse(unc_raw <= as.numeric(max_edaphic_uncertainty_m), 0.70, 0.0)),
     ifelse(modern_gps_fallback, 0.60, 0.0)
   )
   df$buffer_radius_m <- compute_uncertainty_buffer_radius(unc_raw, default_r = default_r, min_r = min_r, max_r = max_r)

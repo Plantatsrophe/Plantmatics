@@ -19,22 +19,25 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 }
 
 .run_rrpp_pairwise_and_disparity <- function(fit_rrpp, Y, log_cs, sp_fac, permutations, rr_par) {
-  pw <- tryCatch(RRPP::pairwise(fit_rrpp, groups = sp_fac, covariate = log_cs), error = function(e) NULL); fit_pw <- fit_rrpp
+  sp_fac <- droplevels(factor(sp_fac))
+  ok_sp <- levels(sp_fac)[vapply(levels(sp_fac), function(s) { ix <- which(sp_fac == s); length(ix) >= 3L && isTRUE(stats::sd(log_cs[ix], na.rm = TRUE) > 1e-6) }, logical(1L))]
+  if (length(ok_sp) < 2L) return(NULL)
+  need_sub <- length(ok_sp) < nlevels(sp_fac); keep <- if (need_sub) (sp_fac %in% ok_sp) else rep(TRUE, length(sp_fac))
+  Y_pw <- Y[keep, , drop = FALSE]; log_pw <- log_cs[keep]; sp_pw <- droplevels(sp_fac[keep])
+  fit_pw <- if (need_sub) NULL else fit_rrpp
+  pw <- if (!is.null(fit_pw)) tryCatch(RRPP::pairwise(fit_pw, groups = sp_pw, covariate = log_pw), error = function(e) NULL) else NULL
   if (is.null(pw)) {
-    rdf <- RRPP::rrpp.data.frame(Y = Y, log_centsize = log_cs, scientificName = sp_fac)
+    rdf <- RRPP::rrpp.data.frame(Y = Y_pw, log_centsize = log_pw, scientificName = sp_pw)
     fit_pw <- tryCatch(RRPP::lm.rrpp(Y ~ log_centsize * scientificName, data = rdf, iter = permutations, turbo = TRUE, Parallel = rr_par, print.progress = FALSE), error = function(e) NULL)
-    if (!is.null(fit_pw)) pw <- tryCatch(RRPP::pairwise(fit_pw, groups = sp_fac, covariate = log_cs), error = function(e) NULL)
+    if (!is.null(fit_pw)) pw <- tryCatch(RRPP::pairwise(fit_pw, groups = sp_pw, covariate = log_pw), error = function(e) NULL)
   }
   if (is.null(pw)) return(NULL)
-  vc_s <- tryCatch(as.data.frame(summary(pw, test.type = "VC", angle.type = "deg")$summary.table), error = function(e) NULL)
-  dt_s <- tryCatch(as.data.frame(summary(pw, test.type = "dist")$summary.table), error = function(e) NULL)
+  vc_s <- tryCatch(as.data.frame(summary(pw, test.type = "VC", angle.type = "deg")$summary.table), error = function(e) NULL); dt_s <- tryCatch(as.data.frame(summary(pw, test.type = "dist")$summary.table), error = function(e) NULL)
   if (is.null(vc_s) || nrow(vc_s) == 0L) return(NULL)
   pw_df <- data.frame(Pair = rownames(vc_s), r = round(vc_s[[1L]], 4), angle_deg = round(vc_s[[2L]], 3), Z_angle = round(vc_s[["Z"]], 4), p_angle = round(vc_s[[ncol(vc_s)]], 5), stringsAsFactors = FALSE)
   if (!is.null(dt_s) && nrow(dt_s) == nrow(vc_s)) { pw_df$slope_dist <- round(dt_s[[1L]], 4); pw_df$p_dist <- round(dt_s[[ncol(dt_s)]], 5) }
-  pw_var <- if (!is.null(fit_pw)) tryCatch(summary(RRPP::pairwise(fit_pw, groups = sp_fac), test.type = "var")$summary.table, error = function(e) NULL) else NULL
-  if (!is.null(pw_var) && nrow(pw_var) == nrow(pw_df)) {
-    pw_df$disparity_diff <- round(as.numeric(pw_var[[1L]]), 5); pw_df$disparity_p <- round(as.numeric(pw_var[[ncol(pw_var)]]), 5)
-  }
+  pw_var <- if (!is.null(fit_pw)) tryCatch(summary(RRPP::pairwise(fit_pw, groups = sp_pw), test.type = "var")$summary.table, error = function(e) NULL) else NULL
+  if (!is.null(pw_var) && nrow(pw_var) == nrow(pw_df)) { pw_df$disparity_diff <- round(as.numeric(pw_var[[1L]]), 5); pw_df$disparity_p <- round(as.numeric(pw_var[[ncol(pw_var)]]), 5) }
   pw_df
 }
 
@@ -95,7 +98,7 @@ prepare_step04_standardized_features <- function(closed_df, pca_cols, outline_on
   cfg_v2 <- if (exists("load_step04_v2_config", mode = "function")) load_step04_v2_config() else list(batch_quarantine_phys_max_eta2 = 0.05, batch_quarantine_vis_post_eb_max_eta2 = 0.03)
   cov_cands <- cand_pool[vapply(cand_pool, function(sc) has_cov(sc, if (sc %in% caul_het_std) 0.45 else 0.70), logical(1))]
   hgb_raw_cands <- unique(c(pca_cols, cand_pool[vapply(cand_pool, function(sc) has_cov(sc, 0.15), logical(1))]))
-  if (exists("evaluate_step04_batch_quarantine", mode = "function") && length(cov_cands) > 0L) {
+  if (exists("evaluate_step04_batch_quarantine", mode = "function") && length(unique(c(cov_cands, hgb_raw_cands))) > 0L) {
     bq_res <- evaluate_step04_batch_quarantine(closed_df, unique(c(cov_cands, hgb_raw_cands)), ref_mask = ref_mask, phys_max_eta2 = cfg_v2$batch_quarantine_phys_max_eta2, vis_post_eb_max_eta2 = cfg_v2$batch_quarantine_vis_post_eb_max_eta2)
     cov_cands <- intersect(cov_cands, bq_res$kept_cols)
     hgb_raw_cands <- unique(c(pca_cols, intersect(hgb_raw_cands, bq_res$kept_cols)))
@@ -185,6 +188,7 @@ project_shared_subspace_step04 <- function(df, cda_res, gmm_res, pca_cols) {
     cda_res$posterior_margin[idx_v] <<- NA_real_
     if (!is.null(cda_res$canonical_scores)) cda_res$canonical_scores[idx_v, ] <<- NA_real_
     if (!is.null(cda_res$oof_posterior_prob)) cda_res$oof_posterior_prob[idx_v] <<- NA_real_
+    if (!is.null(cda_res$post_probs)) cda_res$post_probs[idx_v, ] <<- NA_real_; if (!is.null(cda_res$oof_post_probs)) cda_res$oof_post_probs[idx_v, ] <<- NA_real_
     cda_res$self_morph_mahal_d2[idx_v] <<- NA_real_; cda_res$self_morph_df[idx_v] <<- NA_integer_
   }
   if (length(shared_cols) < 2L || length(act_idx) < 4L) { clear_unproj(no_efa_idx); return(list(cda_res = cda_res, gmm_res = gmm_res)) }
@@ -243,7 +247,7 @@ project_shared_subspace_step04 <- function(df, cda_res, gmm_res, pca_cols) {
       lp <- numeric(G_sh); d2_sh_vec <- numeric(G_sh)
       for (ki in seq_along(g_lvls)) { dv <- X_sh[ri, ] - mu_g[ki, ]; d2_sh_vec[ki] <- max(0.0, as.numeric(t(dv) %*% S_inv_sh %*% dv)); lp[ki] <- log(1.0 / G_sh) - 0.5 * d2_sh_vec[ki] }
       pp <- exp(lp - max(lp)); pp <- pp / max(sum(pp), 1e-12)
-      if (!is.null(cda_res$post_probs) && ncol(cda_res$post_probs) == G_sh) cda_res$post_probs[ri, ] <- pp
+      if (!is.null(cda_res$post_probs) && ncol(cda_res$post_probs) == G_sh) cda_res$post_probs[ri, ] <- pp; if (!is.null(cda_res$oof_post_probs) && ncol(cda_res$oof_post_probs) == G_sh) cda_res$oof_post_probs[ri, ] <- pp
       best_k <- which.max(pp); oth_k <- setdiff(seq_len(G_sh), best_k); sec_k <- oth_k[which.max(pp[oth_k])]
       cda_res$predicted_taxon[ri] <- g_lvls[best_k]; cda_res$posterior_prob[ri] <- pp[best_k]
       cda_res$second_taxon[ri] <- g_lvls[sec_k]; cda_res$second_posterior_prob[ri] <- pp[sec_k]; cda_res$posterior_margin[ri] <- pp[best_k] - pp[sec_k]
@@ -276,7 +280,7 @@ project_shared_subspace_step04 <- function(df, cda_res, gmm_res, pca_cols) {
       dv <- X_sh[ri, ] - gm_sh; raw_d2 <- max(0.0, as.numeric(t(dv) %*% S_inv_sh %*% dv))
       cda_res$predicted_taxon[ri] <- g_lvls[1L]; cda_res$posterior_prob[ri] <- 1.0
       cda_res$second_taxon[ri] <- NA_character_; cda_res$second_posterior_prob[ri] <- 0.0; cda_res$posterior_margin[ri] <- 1.0
-      if (!is.null(cda_res$post_probs) && ncol(cda_res$post_probs) == 1L) cda_res$post_probs[ri, 1L] <- 1.0
+      if (!is.null(cda_res$post_probs) && ncol(cda_res$post_probs) == 1L) cda_res$post_probs[ri, 1L] <- 1.0; if (!is.null(cda_res$oof_post_probs) && ncol(cda_res$oof_post_probs) == 1L) cda_res$oof_post_probs[ri, 1L] <- 1.0
       if (!is.null(cda_res$oof_posterior_prob)) cda_res$oof_posterior_prob[ri] <- 1.0
       cda_res$self_morph_mahal_d2[ri] <- round(raw_d2 / (1.0 + 1.0 / neff_1), 4); cda_res$self_morph_df[ri] <- as.integer(p_sh)
       if (!is.null(cda_res$canonical_scores)) {

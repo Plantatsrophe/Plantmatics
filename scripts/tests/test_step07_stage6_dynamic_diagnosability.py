@@ -60,6 +60,7 @@ source("scripts/figures/theme_packera_pub.R")
 source("scripts/analysis/step07_diagnosability_key_utils.R")
 source("scripts/figures/step07_diagnosability_figures.R")
 source("scripts/figures/step07_diagnosability_single_fig.R")
+source("scripts/analysis/step07_lineage_diagnosability.R")
 args <- commandArgs(trailingOnly = TRUE)
 out_json <- args[1L]; out_png <- args[2L]; out_single_png <- args[3L]
 
@@ -122,6 +123,59 @@ df_serp <- data.frame(
 serp_eco_ax <- .select_single_lineage_eco_axes(df_serp)
 render_lineage_diagnosability_png(df_serp, rep(NA_character_, 24L), list(available = FALSE), data.frame(), "Packera serpenticola", out_single_png)
 
+# 5. Exclusive 1-to-1 basionym assignment, per-lineage IQR key, and NA d_edaph guard in adjudicate_lineage_ranks
+df_ex <- data.frame(
+  catalogNumber = sprintf("EX_%02d", 1:30),
+  species_standardized = rep("Packera dubia", 30L),
+  determiner_tier = rep("Tier_1_Gold", 30L),
+  decimalLatitude = c(rep(34.5, 10L), rep(32.4, 10L), rep(38.6, 10L)),
+  decimalLongitude = c(rep(-81.0, 10L), rep(-86.5, 10L), rep(-76.5, 10L)),
+  is_type_specimen = c(TRUE, rep(FALSE, 9L), TRUE, rep(FALSE, 19L)),
+  concept_synonymy_status = c("Homotypic_Synonym", rep("", 9L), "Heterotypic_Synonym", rep("", 19L)),
+  typified_basionym = c("Senecio tomentosus", rep("", 9L), "Senecio alabamensis", rep("", 19L)),
+  nearest_type_niche_basionym = c(rep("", 10L), rep("Senecio alabamensis", 20L)),
+  nearest_type_basionym_edaphic_z = c(rep(NA_real_, 10L), rep(0.8, 10L), rep(1.1, 10L)),
+  stringsAsFactors = FALSE
+)
+lin_ex <- list(
+  lineage = c(rep("Sensu_Stricto_Lithic", 10L), rep("Southern_Sand", 10L), rep("MidAtlantic_Sand", 10L)),
+  ss_lineage = "Sensu_Stricto_Lithic",
+  valid_lineages = c("MidAtlantic_Sand", "Sensu_Stricto_Lithic", "Southern_Sand")
+)
+oof_ex <- list(global_oof_acc = 0.55, recall_by_lin = c(MidAtlantic_Sand = 0.50, Sensu_Stricto_Lithic = 0.60, Southern_Sand = 0.55))
+pair_ex <- data.frame(
+  lineage_a = c("Sensu_Stricto_Lithic", "Sensu_Stricto_Lithic", "MidAtlantic_Sand"),
+  lineage_b = c("Southern_Sand", "MidAtlantic_Sand", "Southern_Sand"),
+  d_edaph = c(0.40, NA_real_, NA_real_), min_interlineage_gap_km = c(50.0, 100.0, 150.0), stringsAsFactors = FALSE
+)
+key_ex <- data.frame(
+  trait_name = "aspect_ratio", min_group_n = 10L, has_non_overlapping_iqr = TRUE,
+  non_overlapping_pairs = "MidAtlantic_Sand||Southern_Sand", stringsAsFactors = FALSE
+)
+diag_ex <- adjudicate_lineage_ranks(df_ex, lin_ex, oof_ex, pair_ex, key_ex, "Packera dubia")
+rownames(diag_ex) <- diag_ex$candidate_lineage
+
+# 6. Non-circular Stage 6 rank guards: reject Morphotype_K* double-dipping & chance-level soil splits; accept habitat-text corroborated ecotype
+df_nc <- data.frame(
+  catalogNumber = sprintf("NC_%02d", 1:30), species_standardized = rep("Packera aurea", 30L),
+  determiner_tier = rep("Tier_1_Gold", 30L), is_type_specimen = rep(FALSE, 30L),
+  habitat_text_class = c(rep("Granitic_Flatrock", 10L), rep("Unclassified", 10L), rep("Coastal_Plain_Sand", 10L)),
+  stringsAsFactors = FALSE
+)
+diag_mfb <- adjudicate_lineage_ranks(
+  df_nc[1:20, ], list(lineage = c(rep("Morphotype_K1", 10L), rep("Morphotype_K2", 10L)), ss_lineage = "Morphotype_K1", valid_lineages = c("Morphotype_K1", "Morphotype_K2")),
+  list(global_oof_acc = 0.88, recall_by_lin = c(Morphotype_K1 = 0.90, Morphotype_K2 = 0.86)),
+  data.frame(lineage_a = "Morphotype_K1", lineage_b = "Morphotype_K2", d_edaph = NA_real_, min_interlineage_gap_km = 0.0, stringsAsFactors = FALSE),
+  data.frame(trait_name = "PC1", min_group_n = 10L, has_non_overlapping_iqr = TRUE, non_overlapping_pairs = "Morphotype_K1||Morphotype_K2", stringsAsFactors = FALSE), "Packera aurea"
+)
+diag_ch <- adjudicate_lineage_ranks(
+  df_nc, list(lineage = c(rep("SS_Core", 10L), rep("Noise_Soil", 10L), rep("Corrob_Sand", 10L)), ss_lineage = "SS_Core", valid_lineages = c("SS_Core", "Noise_Soil", "Corrob_Sand")),
+  list(global_oof_acc = 0.28, recall_by_lin = c(SS_Core = 0.30, Noise_Soil = 0.25, Corrob_Sand = 0.30)),
+  data.frame(lineage_a = c("SS_Core", "SS_Core"), lineage_b = c("Noise_Soil", "Corrob_Sand"), d_edaph = c(0.30, 0.25), min_interlineage_gap_km = c(2.0, 5.0), stringsAsFactors = FALSE),
+  data.frame(trait_name = "stolon_bridge_score", min_group_n = 10L, has_non_overlapping_iqr = TRUE, non_overlapping_pairs = "SS_Core||Noise_Soil", stringsAsFactors = FALSE), "Packera aurea"
+)
+rownames(diag_mfb) <- diag_mfb$candidate_lineage; rownames(diag_ch) <- diag_ch$candidate_lineage
+
 jsonlite::write_json(list(
   ss_lineage = lin_ss$ss_lineage,
   sep_axes = sep_w$axes,
@@ -131,7 +185,15 @@ jsonlite::write_json(list(
   single_png_exists = file.exists(out_single_png),
   single_png_size = if (file.exists(out_single_png)) as.integer(file.info(out_single_png)$size) else 0L,
   serp_eco_axes = serp_eco_ax,
-  lbl_clean = lbl_clean
+  lbl_clean = lbl_clean,
+  ex_south_bas = as.character(diag_ex["Southern_Sand", "available_basionym"]),
+  ex_mid_bas = as.character(diag_ex["MidAtlantic_Sand", "available_basionym"]),
+  ex_mid_iqr = isTRUE(diag_ex["MidAtlantic_Sand", "has_non_overlapping_key_trait"]),
+  ex_mid_rank = as.character(diag_ex["MidAtlantic_Sand", "recommended_rank"]),
+  ex_south_rank = as.character(diag_ex["Southern_Sand", "recommended_rank"]),
+  nc_mfb_rank = as.character(diag_mfb["Morphotype_K2", "recommended_rank"]),
+  nc_noise_rank = as.character(diag_ch["Noise_Soil", "recommended_rank"]),
+  nc_corrob_rank = as.character(diag_ch["Corrob_Sand", "recommended_rank"])
 ), out_json, auto_unbox = TRUE)
 """
 
@@ -177,6 +239,14 @@ class TestStep07Stage6DynamicDiagnosability(unittest.TestCase):
             self.assertTrue(out_sp.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
             self.assertEqual(res["serp_eco_axes"], ["soil_ca_mg_molar_ratio", "soil_ultramafic_ni_cr_index"])
             self.assertNotIn("Coastal_Plain_Sand_Matrix", res["lbl_clean"])
+            self.assertEqual(res["ex_south_bas"], "Senecio alabamensis")
+            self.assertEqual(res["ex_mid_bas"], "None_Matched (Untypified_Lineage)")
+            self.assertFalse(bool(res["ex_mid_iqr"]))
+            self.assertEqual(res["ex_mid_rank"], "Continuous_Intraspecific_Variant")
+            self.assertEqual(res["ex_south_rank"], "Ecotype_Pending_Genomics")
+            self.assertEqual(res["nc_mfb_rank"], "Continuous_Intraspecific_Variant")
+            self.assertEqual(res["nc_noise_rank"], "Continuous_Intraspecific_Variant")
+            self.assertEqual(res["nc_corrob_rank"], "Ecotype_Pending_Genomics")
 
     @unittest.skipIf(not rscript_available(), "Rscript unavailable or fast audit active")
     def test_schoener_d_2d_handles_zero_iqr_ties(self) -> None:

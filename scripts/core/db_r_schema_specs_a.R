@@ -245,7 +245,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         auriculate_clasping_score = "REAL", sinus_indentation_ratio = "REAL", lateral_lobe_count = "REAL", tooth_freq_per_cm = "REAL",
         vest_gabor_aniso = "REAL", vest_gabor_fine = "REAL", vest_glcm_dissim = "REAL", vest_glcm_contrast = "REAL", vest_glcm_homog = "REAL",
         vest_lbp3_entropy = "REAL", vest_lap_hf_energy = "REAL", vest_chroma_med = "REAL", vest_white_wool_frac = "REAL", vest_wool_whiteness_idx = "REAL",
-        hgb_predicted_taxon = "TEXT", hgb_posterior_prob = "REAL", complex_local_taxon = "TEXT", rare_taxon_lr_alert = "INTEGER",
+        linear_cda_predicted_taxon = "TEXT", linear_cda_posterior_prob = "REAL", hgb_predicted_taxon = "TEXT", hgb_posterior_prob = "REAL", complex_local_taxon = "TEXT", rare_taxon_lr_alert = "INTEGER",
         rare_taxon_lr_score = "REAL", student_t_gmm_k = "INTEGER", student_t_2dbic = "REAL", morph_loio_cv_acc = "REAL", morph_spatial_cv_acc = "REAL",
         root_spread_ar = "REAL", stolon_bridge_score = "REAL", root_crown_width_mm = "REAL", root_branching_density = "REAL",
         axil_wool_gabor_aniso = "REAL", axil_wool_glcm_contrast = "REAL", phyllary_tip_melanism_l = "REAL", phyllary_tip_melanism_a = "REAL",

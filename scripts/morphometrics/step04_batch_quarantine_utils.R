@@ -22,11 +22,8 @@ STEP04_TIER2_LEAF_RAW <- c(
 )
 
 STEP04_TIER2_ORGAN_RAW <- c(
-  "involucre_height_mm",
-  "root_spread_ar", "stolon_bridge_score", "root_crown_width_mm",
-  "root_branching_density",
-  "phyllary_tip_melanism_l", "phyllary_tip_melanism_a",
-  "corymb_span_mm", "corymb_flatness_ratio", "corymb_peduncle_spacing_mm"
+  "involucre_height_mm", "root_spread_ar", "stolon_bridge_score", "root_crown_width_mm", "root_branching_density",
+  "phyllary_tip_melanism_l", "phyllary_tip_melanism_a", "corymb_span_mm", "corymb_flatness_ratio", "corymb_peduncle_spacing_mm"
 )
 
 STEP04_LOG_SIZE_RAW <- c(
@@ -46,20 +43,8 @@ is_step04_visual_batch_trait <- function(col_nm) {
 }
 
 load_step04_v2_config <- function(cfg_path = "config/config.yaml") {
-  out <- list(
-    ridge_intraspecific_max = 0.75,
-    cda_prior_tempering_alpha = 0.50,
-    enable_hgb_multiorgan_bridge = TRUE,
-    batch_quarantine_phys_max_eta2 = 0.05,
-    batch_quarantine_vis_post_eb_max_eta2 = 0.03,
-    ect_export_pcs = 8L
-  )
-  e1 <- if (exists("env_plantmatics_or_packera", mode = "function")) {
-    env_plantmatics_or_packera("PLANTMATICS_CONFIG_PATH", "PACKERA_CONFIG_PATH")
-  } else {
-    v <- trimws(Sys.getenv("PLANTMATICS_CONFIG_PATH", unset = ""))
-    if (nzchar(v)) v else trimws(Sys.getenv("PACKERA_CONFIG_PATH", unset = ""))
-  }
+  out <- list(ridge_intraspecific_max = 0.75, cda_prior_tempering_alpha = 0.50, enable_hgb_multiorgan_bridge = TRUE, batch_quarantine_phys_max_eta2 = 0.05, batch_quarantine_vis_post_eb_max_eta2 = 0.03, ect_export_pcs = 8L)
+  e1 <- if (exists("env_plantmatics_or_packera", mode = "function")) env_plantmatics_or_packera("PLANTMATICS_CONFIG_PATH", "PACKERA_CONFIG_PATH") else { v <- trimws(Sys.getenv("PLANTMATICS_CONFIG_PATH", unset = "")); if (nzchar(v)) v else trimws(Sys.getenv("PACKERA_CONFIG_PATH", unset = "")) }
   eff <- if (nzchar(e1) && file.exists(e1)) e1 else cfg_path
   if (!nzchar(eff) || !file.exists(eff) || !requireNamespace("yaml", quietly = TRUE)) return(out)
   raw_y <- tryCatch(yaml::read_yaml(eff), error = function(e) NULL)
@@ -131,9 +116,10 @@ add_step04_log_size_and_tier2_cols <- function(closed_df, ref_idx) {
 evaluate_step04_batch_quarantine <- function(df, cand_cols, ref_mask = NULL, phys_max_eta2 = 0.05, vis_post_eb_max_eta2 = 0.03, min_inst_n = 15L) {
   cand_cols <- unique(intersect(as.character(cand_cols), names(df)))
   uncond <- unique(c(intersect(cand_cols, STEP04_UNCONDITIONAL_QUARANTINE_COLS), grep(STEP04_RETIRED_VESTITURE_REGEX, cand_cols, value = TRUE)))
+  uncond_df <- if (length(uncond) > 0L) data.frame(feature = uncond, is_visual = is_step04_visual_batch_trait(uncond), partial_eta_sq = NA_real_, p_value_bh = NA_real_, threshold = NA_real_, quarantined = TRUE, stringsAsFactors = FALSE) else NULL
   rem <- setdiff(cand_cols, uncond)
   if (length(rem) == 0L || !("institutionCode" %in% names(df)) || nrow(df) < 30L) {
-    return(list(kept_cols = rem, quarantined_cols = uncond, audit_df = NULL))
+    return(list(kept_cols = rem, quarantined_cols = uncond, audit_df = uncond_df))
   }
   inst_v <- trimws(as.character(df$institutionCode))
   inst_v[is.na(df$institutionCode) | !nzchar(inst_v)] <- NA_character_
@@ -141,7 +127,7 @@ evaluate_step04_batch_quarantine <- function(df, cand_cols, ref_mask = NULL, phy
   if (!is.null(ref_mask) && length(ref_mask) == nrow(df) && sum(ok_base & ref_mask) >= 20L) ok_base <- ok_base & as.logical(ref_mask)
   inst_tab <- table(inst_v[ok_base])
   rep_inst <- names(inst_tab[inst_tab >= as.integer(min_inst_n)])
-  if (length(rep_inst) < 2L) return(list(kept_cols = rem, quarantined_cols = uncond, audit_df = NULL))
+  if (length(rep_inst) < 2L) return(list(kept_cols = rem, quarantined_cols = uncond, audit_df = uncond_df))
   sub_all <- df[ok_base & (inst_v %in% rep_inst), , drop = FALSE]
   sub_all$.inst <- droplevels(factor(trimws(as.character(sub_all$institutionCode))))
   sp_v <- if ("species_standardized" %in% names(sub_all)) as.character(sub_all$species_standardized) else rep("Packera", nrow(sub_all))
@@ -207,6 +193,7 @@ evaluate_step04_batch_quarantine <- function(df, cand_cols, ref_mask = NULL, phy
   kept_all <- rem[!drop_m]
   if (any(drop_m)) message(sprintf("[Batch Quarantine Gate] Quarantined %d batch-confounded traits: %s", sum(drop_m), paste(rem[drop_m], collapse = ", ")))
   aud <- data.frame(feature = rem, is_visual = is_vis, partial_eta_sq = round(etas, 5), p_value_bh = signif(q_bh, 4), threshold = thr, quarantined = drop_m, stringsAsFactors = FALSE)
+  if (!is.null(uncond_df)) aud <- rbind(aud, uncond_df)
   list(kept_cols = kept_all, quarantined_cols = quar_all, audit_df = aud)
 }
 
@@ -336,7 +323,9 @@ apply_step04_hgb_multiorgan_companion <- function(df, cda_res, hgb_cols, core_co
   lat[is_c] <- NA_real_; lon[is_c] <- NA_real_
   sb_id <- ifelse(is.finite(lat) & is.finite(lon), sprintf("B_%.1f_%.1f", floor(lat * 2.0) / 2.0, floor(lon * 2.0) / 2.0), if ("population_deme_id" %in% names(df)) as.character(df$population_deme_id) else paste0("CAT_", seq_len(n)))
   inst_v <- if ("institutionCode" %in% names(df)) ifelse(is.na(df$institutionCode), "", trimws(as.character(df$institutionCode))) else rep("", n)
-  eff_w <- (if (!is.null(cda_res$authority_weight)) as.numeric(cda_res$authority_weight) else rep(1.0, n)) * (if ("spatial_balance_weight" %in% names(df)) suppressWarnings(as.numeric(df$spatial_balance_weight)) else rep(1.0, n))
+  st_w <- if (!is.null(cda_res$anchor_student_t_weight) && length(cda_res$anchor_student_t_weight) == n) suppressWarnings(as.numeric(cda_res$anchor_student_t_weight)) else if ("anchor_student_t_weight" %in% names(df)) suppressWarnings(as.numeric(df$anchor_student_t_weight)) else rep(1.0, n)
+  st_w[!is.finite(st_w) | st_w <= 0] <- 1.0
+  eff_w <- (if (!is.null(cda_res$authority_weight)) as.numeric(cda_res$authority_weight) else rep(1.0, n)) * (if ("spatial_balance_weight" %in% names(df)) suppressWarnings(as.numeric(df$spatial_balance_weight)) else rep(1.0, n)) * st_w
   eff_w[!is.finite(eff_w) | eff_w <= 0] <- 1.0
   pay <- data.frame(is_active = as.logical(cda_res$is_active), species_standardized = as.character(df$species_standardized), eff_weight = eff_w, institutionCode = inst_v, spatial_block_id = sb_id, stringsAsFactors = FALSE)
   raw_vis <- attr(df, "raw_pre_eb_visual_std"); use_fold_eb <- FALSE
@@ -352,7 +341,7 @@ apply_step04_hgb_multiorgan_companion <- function(df, cda_res, hgb_cols, core_co
   bench_csv <- if (!is.null(rep_dir) && nzchar(rep_dir)) file.path(rep_dir, "morph_cv_loio_benchmark.csv") else ""
   if (nzchar(bench_csv)) dir.create(dirname(bench_csv), recursive = TRUE, showWarnings = FALSE)
   if (requireNamespace("data.table", quietly = TRUE)) data.table::fwrite(pay, in_csv, na = "") else utils::write.csv(pay, in_csv, row.names = FALSE, na = "")
-  meta_obj <- list(classes = g_lvls, hgb_cols = hgb_use, core_cols = if (length(core_use) >= 2L) core_use else hgb_use, vis_cols = hgb_use[is_step04_visual_batch_trait(hgb_use)], eb_already_applied = !use_fold_eb, prior_alpha = cfg_v2$cda_prior_tempering_alpha, seed = as.integer(seed), hgb_blend_weight = 0.65, rare_taxon_n_max = 100L)
+  meta_obj <- list(classes = I(as.character(g_lvls)), hgb_cols = I(as.character(hgb_use)), core_cols = I(as.character(if (length(core_use) >= 2L) core_use else hgb_use)), vis_cols = I(as.character(hgb_use[is_step04_visual_batch_trait(hgb_use)])), eb_already_applied = !use_fold_eb, prior_alpha = cfg_v2$cda_prior_tempering_alpha, seed = as.integer(seed), hgb_blend_weight = 0.65, rare_taxon_n_max = 100L)
   jsonlite::write_json(meta_obj, meta_js, auto_unbox = TRUE)
   cmd_args <- c("-m", "scripts.morphometrics.step04_hgb_student_t_bridge", "classify", "--input-csv", in_csv, "--meta-json", meta_js, "--output-csv", out_csv, "--summary-json", sum_js)
   if (nzchar(bench_csv)) cmd_args <- c(cmd_args, "--benchmark-csv", bench_csv)
@@ -364,10 +353,17 @@ apply_step04_hgb_multiorgan_companion <- function(df, cda_res, hgb_cols, core_co
   P_ens <- as.matrix(out_h[, paste0("ens_p_", seq_along(g_lvls) - 1L), drop = FALSE]); colnames(P_ens) <- g_lvls
   top1 <- max.col(P_ens, ties.method = "first"); p1 <- P_ens[cbind(seq_len(n), top1)]
   P2 <- P_ens; P2[cbind(seq_len(n), top1)] <- -Inf; top2 <- max.col(P2, ties.method = "first"); p2 <- P_ens[cbind(seq_len(n), top2)]
-  cda_res$linear_cda_predicted_taxon <- as.character(cda_res$predicted_taxon); cda_res$linear_cda_posterior_prob <- as.numeric(cda_res$posterior_prob)
+  lin_pred <- as.character(cda_res$predicted_taxon); lin_prob <- as.numeric(cda_res$posterior_prob)
+  if (!is.null(lda_src) && is.matrix(lda_src) && nrow(lda_src) == n && ncol(lda_src) == length(g_lvls)) {
+    ok_l <- apply(lda_src, 1L, function(r) all(is.finite(r)) && sum(r) > 0.5)
+    if (any(ok_l)) { lt <- max.col(lda_src[ok_l, , drop = FALSE], ties.method = "first"); lin_pred[ok_l] <- g_lvls[lt]; lin_prob[ok_l] <- lda_src[cbind(which(ok_l), lt)] }
+  }
+  cda_res$linear_cda_predicted_taxon <- lin_pred; cda_res$linear_cda_posterior_prob <- lin_prob
   cda_res$post_probs <- P_ens; cda_res$predicted_taxon <- g_lvls[top1]; cda_res$posterior_prob <- p1
   cda_res$second_taxon <- g_lvls[top2]; cda_res$second_posterior_prob <- p2; cda_res$posterior_margin <- p1 - p2
   if (exists(".recompute_unified_oof_audit_metrics", mode = "function")) cda_res <- .recompute_unified_oof_audit_metrics(df, cda_res, P_ens)
+  unproj <- if (!is.null(cda_res$shared_subspace) && !is.null(cda_res$shared_subspace$no_efa_idx) && !is.null(cda_res$shared_subspace$obs_counts)) intersect(cda_res$shared_subspace$no_efa_idx, which(cda_res$shared_subspace$obs_counts < 2L)) else integer(0)
+  if (length(unproj) > 0L) { cda_res$predicted_taxon[unproj] <- NA_character_; cda_res$posterior_prob[unproj] <- NA_real_; cda_res$second_taxon[unproj] <- NA_character_; cda_res$second_posterior_prob[unproj] <- NA_real_; cda_res$posterior_margin[unproj] <- NA_real_; cda_res$oof_posterior_prob[unproj] <- NA_real_ }
   cda_res$hgb_predicted_taxon <- as.character(out_h$hgb_predicted_taxon)
   cda_res$hgb_posterior_prob <- as.numeric(out_h$hgb_posterior_prob)
   cda_res$complex_local_taxon <- as.character(out_h$complex_local_taxon)
@@ -384,6 +380,8 @@ apply_step04_hgb_multiorgan_companion <- function(df, cda_res, hgb_cols, core_co
 
 attach_step04_v2_audit_cols <- function(df, cda_res, gmm_res = NULL) {
   n <- nrow(df)
+  if (!is.null(cda_res$linear_cda_predicted_taxon) && length(cda_res$linear_cda_predicted_taxon) == n) df$linear_cda_predicted_taxon <- as.character(cda_res$linear_cda_predicted_taxon)
+  if (!is.null(cda_res$linear_cda_posterior_prob) && length(cda_res$linear_cda_posterior_prob) == n) df$linear_cda_posterior_prob <- round(as.numeric(cda_res$linear_cda_posterior_prob), 4)
   if (!is.null(cda_res$hgb_predicted_taxon) && length(cda_res$hgb_predicted_taxon) == n) df$hgb_predicted_taxon <- as.character(cda_res$hgb_predicted_taxon)
   if (!is.null(cda_res$hgb_posterior_prob) && length(cda_res$hgb_posterior_prob) == n) df$hgb_posterior_prob <- round(as.numeric(cda_res$hgb_posterior_prob), 4)
   if (!is.null(cda_res$complex_local_taxon) && length(cda_res$complex_local_taxon) == n) df$complex_local_taxon <- as.character(cda_res$complex_local_taxon)

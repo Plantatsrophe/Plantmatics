@@ -279,9 +279,10 @@ render_step04_gmm_cda_png <- function(audit_df, cda_res = NULL, gmm_res = NULL,
   tab_df <- as.data.frame(table(Taxon = df$plot_group, Cluster = paste0("G", cl_vec)), stringsAsFactors = FALSE)
   tab_df$Pct <- 100.0 * tab_df$Freq / stats::ave(tab_df$Freq, tab_df$Taxon, FUN = function(x) max(sum(x), 1L))
   tab_pos <- tab_df[tab_df$Freq > 0, , drop = FALSE]
-  if (nrow(tab_pos) > 0L) tab_pos$lbl <- sprintf("%d\n(%.0f%%)", tab_pos$Freq, tab_pos$Pct)
+  n_cl_u <- length(unique(tab_df$Cluster))
+  if (nrow(tab_pos) > 0L) tab_pos$lbl <- if (length(active_groups) >= 10L && n_cl_u <= 8L) sprintf("%d (%.0f%%)", tab_pos$Freq, tab_pos$Pct) else sprintf("%d\n(%.0f%%)", tab_pos$Freq, tab_pos$Pct)
   pt <- ggplot2::ggplot(tab_df, ggplot2::aes(x = .data$Cluster, y = .data$Taxon, fill = .data$Pct)) + ggplot2::geom_tile(color = "white", linewidth = 0.45)
-  if (nrow(tab_pos) > 0L) pt <- pt + ggplot2::geom_text(data = tab_pos, ggplot2::aes(x = .data$Cluster, y = .data$Taxon, label = .data$lbl), size = if (length(active_groups) > 15L) 2.2 else 2.65, color = ifelse(tab_pos$Pct > 50, "#111827", "white"), inherit.aes = FALSE)
+  if (nrow(tab_pos) > 0L) pt <- pt + ggplot2::geom_text(data = tab_pos, ggplot2::aes(x = .data$Cluster, y = .data$Taxon, label = .data$lbl), size = if (length(active_groups) >= 12L) 2.25 else 2.6, color = ifelse(tab_pos$Pct > 50, "#111827", "white"), inherit.aes = FALSE)
   p_cont <- pt + ggplot2::scale_fill_viridis_c(option = "cividis", limits = c(0, 100), name = "Row %") +
     ggplot2::scale_y_discrete(labels = icn_discrete_labeller(abbreviate_genus = TRUE)) + theme_packera_pub(base_size = 9.2) +
     ggplot2::labs(title = "D. Taxon x Unsupervised GMM Cluster Concordance", subtitle = sprintf("Selected K* = %d (Confusion matrix & organ blocks on fig04d)", best_k), x = "Unsupervised Mixture Cluster", y = NULL)

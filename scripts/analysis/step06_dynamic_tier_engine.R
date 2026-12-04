@@ -268,8 +268,9 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
       payload$norm_quartet_score <- qcf_res$norm_quartet_score
       payload$hybseq_qcf_df <- qcf_res$qcf_df
       if (exists("infer_astral_pro3_species_tree", mode = "function")) tr_ap3 <- infer_astral_pro3_species_tree(gt_info$trees, active_taxa)
+      payload$astral_pro3_tree <- tr_ap3
     }
-    tr_nuc <- .prune_tree_to_taxa(bb$trees$MO %||% bb$trees$ASTRALPro %||% bb$trees$wASTRAL %||% tr_ap3, active_taxa)
+    tr_nuc <- .prune_tree_to_taxa(tr_ap3 %||% bb$trees$MO %||% bb$trees$ASTRALPro %||% bb$trees$wASTRAL, active_taxa)
     tr_pl <- .prune_tree_to_taxa(bb$trees$plastome111, active_taxa)
     tr_rt <- if (length(bb$reltime_trees) > 0L) .prune_tree_to_taxa(bb$reltime_trees[[1L]], active_taxa) else NULL
     if (nrow(assign_df) > 0L) {

@@ -235,9 +235,15 @@ compute_hybrid_index_q12 <- function(pass_df, dos_mat, q_mat = NULL, p1_vec = NU
   if (length(ref_taxa) < 2L) return(empty_fallback("Undetermined", if (length(ref_taxa) == 1L) ref_taxa[1L] else NA_character_, NA_character_))
 
   q_cols <- if (q_has_taxa) colnames(q_mat) else ref_taxa
+  freq_df <- pass_df; freq_dos <- dos_mat; freq_nonref <- is_nonref
+  if (exists("collapse_bio_replicates_step06", mode = "function") && ("replicate_pair_id" %in% names(pass_df))) {
+    col_f <- collapse_bio_replicates_step06(pass_df, dos_mat = dos_mat)
+    if (col_f$n_collapsed > 0L) { freq_df <- col_f$pass_df; freq_dos <- col_f$dos_mat; freq_nonref <- is_nonref[col_f$rep_idx] }
+  }
+  freq_sp <- if ("species_standardized" %in% names(freq_df)) as.character(freq_df$species_standardized) else rep(NA_character_, nrow(freq_df))
   taxa_freq <- stats::setNames(lapply(ref_taxa, function(tx) {
-    idx <- which(!is_nonref & species_vec == tx); if (length(idx) == 0L) idx <- which(species_vec == tx)
-    if (length(idx) == 0L) rep(NA_real_, ncol(dos_mat)) else colMeans(dos_mat[idx, , drop = FALSE], na.rm = TRUE)
+    idx <- which(!freq_nonref & freq_sp == tx); if (length(idx) == 0L) idx <- which(freq_sp == tx)
+    if (length(idx) == 0L) rep(NA_real_, ncol(freq_dos)) else colMeans(freq_dos[idx, , drop = FALSE], na.rm = TRUE)
   }), ref_taxa)
 
   a_row <- rep(NA_integer_, n)
@@ -320,10 +326,21 @@ compute_hybrid_index_q12 <- function(pass_df, dos_mat, q_mat = NULL, p1_vec = NU
     sw2_d <- sum(w_diag^2)
     n_eff <- if (sw_d > 0.0 && sw2_d > 0.0) (sw_d^2) / sw2_d else as.numeric(n_diag)
     w_eff <- if (sw_d > 0.0) w_diag * (n_eff / sw_d) else rep(1.0, length(x_pol))
-    n11 <- sum(w_eff[x_pol < 0.25]); n12 <- sum(w_eff[x_pol >= 0.25 & x_pol <= 0.75]); n22 <- sum(w_eff[x_pol > 0.75])
+    # Fractional genotype projection (exact for diploid {0, 0.5, 1} and unbiased for polyploid {0.25, 0.75})
+    p11_l <- pmax(0.0, 1.0 - 2.0 * x_pol); p12_l <- pmax(0.0, 1.0 - abs(2.0 * x_pol - 1.0)); p22_l <- pmax(0.0, 2.0 * x_pol - 1.0)
+    n11 <- sum(w_eff * p11_l); n12 <- sum(w_eff * p12_l); n22 <- sum(w_eff * p22_l)
+    fa_pol <- ifelse(fb[diag_m] >= fa[diag_m], fa[diag_m], 1.0 - fa[diag_m])
+    fb_pol <- ifelse(fb[diag_m] >= fa[diag_m], fb[diag_m], 1.0 - fb[diag_m])
+    fm_pol <- 0.5 * (fa_pol + fb_pol); wm_fn <- function(v) if (sw_d > 0.0) sum(w_diag * v) / sw_d else mean(v)
+    h_p1 <- wm_fn(fa_pol); q_p1 <- wm_fn(2.0 * fa_pol * (1.0 - fa_pol))
+    h_p2 <- wm_fn(fb_pol); q_p2 <- wm_fn(2.0 * fb_pol * (1.0 - fb_pol))
+    h_f1 <- 0.5 * (h_p1 + h_p2); q_f1 <- wm_fn(fa_pol * (1.0 - fb_pol) + (1.0 - fa_pol) * fb_pol)
+    q_f2 <- wm_fn(2.0 * fm_pol * (1.0 - fm_pol))
+    h_b1 <- 0.75 * h_p1 + 0.25 * h_p2; q_b1 <- wm_fn(fa_pol * (1.0 - fm_pol) + (1.0 - fa_pol) * fm_pol)
+    h_b2 <- 0.25 * h_p1 + 0.75 * h_p2; q_b2 <- wm_fn(fb_pol * (1.0 - fm_pol) + (1.0 - fb_pol) * fm_pol)
     eps_eff <- if (exists("compute_beta_binom_parent_eps_r", mode = "function")) compute_beta_binom_parent_eps_r(pass_df, pa, pb, is_nonref, base_eps = 0.015) else 0.015
     adv_fit <- .fit_advanced_introgressant_mle(n11, n12, n22, h_val, q12_val, eps = eps_eff)
-    ll_vec <- c(.eval_hybrid_multinomial_ll(n11, n12, n22, 0.0, 0.0, eps = eps_eff), .eval_hybrid_multinomial_ll(n11, n12, n22, 1.0, 0.0, eps = eps_eff), .eval_hybrid_multinomial_ll(n11, n12, n22, 0.5, 1.0, eps = eps_eff), .eval_hybrid_multinomial_ll(n11, n12, n22, 0.5, 0.5, eps = eps_eff), .eval_hybrid_multinomial_ll(n11, n12, n22, 0.25, 0.5, eps = eps_eff), .eval_hybrid_multinomial_ll(n11, n12, n22, 0.75, 0.5, eps = eps_eff), adv_fit$ll)
+    ll_vec <- c(.eval_hybrid_multinomial_ll(n11, n12, n22, h_p1, q_p1, eps = eps_eff), .eval_hybrid_multinomial_ll(n11, n12, n22, h_p2, q_p2, eps = eps_eff), .eval_hybrid_multinomial_ll(n11, n12, n22, h_f1, q_f1, eps = eps_eff), .eval_hybrid_multinomial_ll(n11, n12, n22, h_f1, q_f2, eps = eps_eff), .eval_hybrid_multinomial_ll(n11, n12, n22, h_b1, q_b1, eps = eps_eff), .eval_hybrid_multinomial_ll(n11, n12, n22, h_b2, q_b2, eps = eps_eff), adv_fit$ll)
     aicc_vec <- vapply(seq_along(ll_vec), function(m) -2.0 * ll_vec[m] + 2.0 * k_vec[m] + (2.0 * k_vec[m] * (k_vec[m] + 1.0)) / max(1.0, n_eff - k_vec[m] - 1.0), numeric(1))
     w_vec <- exp(-0.5 * (aicc_vec - min(aicc_vec))); w_vec <- w_vec / sum(w_vec); best_idx <- which.min(aicc_vec)
     list(pa = pa, pb = pb, n_diag = n_diag, h = round(h_val, 4), q12 = round(q12_val, 4), cls = "Pending", is_div = is_div_i,

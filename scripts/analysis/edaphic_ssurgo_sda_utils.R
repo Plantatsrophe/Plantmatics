@@ -44,6 +44,11 @@ classify_ssurgo_outcrop <- function(
 ) {
   eff_demo <- if (!is.null(demo)) isTRUE(demo) else isTRUE(is_demo)
   mu_cn <- paste(muname, compname)
+  mu_lc_only <- tolower(trimws(as.character(muname)[1L]))
+  if (grepl("(^|[^[:alnum:]_])(urban land|water|dumps|pits|quarries|udorthents|borrow|beaches)($|[^[:alnum:]_])", mu_lc_only) &&
+      !grepl("rock outcrop|rock land|flatrock|glade", mu_lc_only)) {
+    return(list(is_rock_outcrop = FALSE, outcrop_class = "Non-outcrop matrix"))
+  }
   desc <- tolower(trimws(paste(muname, compname, taxsuborder, taxgreatgroup, compkind, reskind)))
   is_lithic_series <- grepl(.ssurgo_outcrop_series_pat(), mu_cn, ignore.case = TRUE)
   is_misc_rock <- grepl("miscellaneous area", tolower(as.character(compkind))) && grepl("rock|rubble|outcrop|boulder", desc)
@@ -240,8 +245,9 @@ aggregate_ssurgo_tabular_to_points <- function(sub_pts, tab_res, classify_fn = N
     maj_ck <- focal_comp$cokey_id[mu_exp | (!f_has_pct) | (f_pct_raw >= 25.0)]
     if (length(maj_ck) == 0L) maj_ck <- focal_comp$cokey_id
     bed_rows <- focal_rows[focal_rows$cokey_id %in% maj_ck, , drop = FALSE]
-    res_c <- if ("resdept_r" %in% names(bed_rows)) suppressWarnings(as.numeric(bed_rows$resdept_r)) else numeric(0)
-    res_c <- res_c[is.finite(res_c) & res_c >= 0]
+    res_c_all <- if ("resdept_r" %in% names(bed_rows)) suppressWarnings(as.numeric(bed_rows$resdept_r)) else numeric(0)
+    rk_bed <- if ("reskind" %in% names(bed_rows)) tolower(ifelse(is.na(bed_rows$reskind), "", as.character(bed_rows$reskind))) else rep("", length(res_c_all))
+    res_c <- res_c_all[is.finite(res_c_all) & res_c_all >= 0 & grepl("lithic|paralithic|bedrock", rk_bed)]
     brk_m <- if ("brockdepmin" %in% names(bed_rows)) suppressWarnings(as.numeric(bed_rows$brockdepmin)) else numeric(0)
     brk_m <- brk_m[is.finite(brk_m) & brk_m >= 0]
     res_d <- if (mu_exp || length(res_c) == 0L) c(res_c, brk_m) else res_c
@@ -300,7 +306,11 @@ normalize_ssurgo_cols <- function(d) {
   d$is_rock_outcrop <- if ("is_rock_outcrop" %in% names(d)) .safe_ssurgo_logical(d$is_rock_outcrop, nrow(d)) else rep(FALSE, nrow(d))
   ro_n <- if ("ssurgo_rock_outcrop_pct" %in% names(d)) suppressWarnings(as.numeric(d$ssurgo_rock_outcrop_pct)) else rep(NA_real_, nrow(d))
   bd_n <- if ("ssurgo_bedrock_depth_cm" %in% names(d)) suppressWarnings(as.numeric(d$ssurgo_bedrock_depth_cm)) else rep(NA_real_, nrow(d))
-  d$is_rock_outcrop <- d$is_rock_outcrop | (is.finite(ro_n) & ro_n >= 15.0) | (is.finite(bd_n) & bd_n <= 50.0)
+  mu_lc_n <- tolower(ifelse(is.na(d$muname), "", trimws(as.character(d$muname))))
+  is_anthro_n <- grepl("(^|[^[:alnum:]_])(urban land|water|dumps|pits|quarries|udorthents|borrow|beaches)($|[^[:alnum:]_])", mu_lc_n) &
+                 !grepl("rock outcrop|rock land|flatrock|glade", mu_lc_n)
+  d$is_rock_outcrop <- (d$is_rock_outcrop | (is.finite(ro_n) & ro_n >= 15.0) | (is.finite(bd_n) & bd_n <= 50.0)) & !is_anthro_n
+  d$outcrop_class[is_anthro_n] <- "Non-outcrop matrix"
   d$outcrop_class[has_ss & (is.na(d$outcrop_class) | !nzchar(d$outcrop_class))] <- "Non-outcrop matrix"
   enrich_ssurgo_pedology_from_series(d)[, SSURGO_CANONICAL_COLS, drop = FALSE]
 }
@@ -315,11 +325,28 @@ normalize_ssurgo_cols <- function(d) {
   mh <- ifelse(!is.na(mc), mc, ml); has_h <- !is.na(mh)
   if (!any(has_h)) return(list(hit_df = NULL, hit_idx = integer(0)))
   cand <- sql_ss[mh[has_h], , drop = FALSE]
-  ok_s <- (if ("musym" %in% names(cand)) !is.na(cand$musym) & nzchar(as.character(cand$musym)) else rep(FALSE, nrow(cand))) | (if ("ssurgo_rock_outcrop_pct" %in% names(cand)) !is.na(cand$ssurgo_rock_outcrop_pct) else rep(FALSE, nrow(cand)))
+  ok_s <- (if ("musym" %in% names(cand)) !is.na(cand$musym) & nzchar(trimws(as.character(cand$musym))) else rep(FALSE, nrow(cand))) | (if ("muname" %in% names(cand)) !is.na(cand$muname) & nzchar(trimws(as.character(cand$muname))) else rep(FALSE, nrow(cand)))
   if (!any(ok_s)) return(list(hit_df = NULL, hit_idx = integer(0)))
   hi <- which(has_h)[ok_s]; hr <- cand[ok_s, , drop = FALSE]
   hr$catalogNumber <- as.character(pts_df$catalogNumber[hi]); hr$latitude <- pts_df$latitude[hi]; hr$longitude <- pts_df$longitude[hi]
   list(hit_df = normalize_ssurgo_cols(hr), hit_idx = hi)
+}
+
+.post_ssurgo_sda_sql <- function(sql_txt, timeout_sec = 45) {
+  if (requireNamespace("soilDB", quietly = TRUE)) {
+    res_sd <- tryCatch(soilDB::SDA_query(sql_txt), error = function(e) NULL)
+    if (is.data.frame(res_sd) && nrow(res_sd) > 0L) return(res_sd)
+  }
+  if (!requireNamespace("httr", quietly = TRUE) || !requireNamespace("jsonlite", quietly = TRUE)) return(NULL)
+  body_j <- jsonlite::toJSON(list(query = sql_txt, format = "JSON+COLUMNNAME"), auto_unbox = TRUE)
+  resp <- tryCatch(httr::POST("https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest", body = body_j, httr::content_type_json(), httr::timeout(timeout_sec)), error = function(e) NULL)
+  if (is.null(resp) || httr::status_code(resp) != 200L) return(NULL)
+  parsed <- tryCatch(jsonlite::fromJSON(httr::content(resp, as = "text", encoding = "UTF-8"), simplifyMatrix = TRUE), error = function(e) NULL)
+  tab <- if (is.list(parsed) && !is.null(parsed$Table)) parsed$Table else NULL
+  if (is.null(tab) || !is.matrix(tab) || nrow(tab) < 2L) return(NULL)
+  df_out <- as.data.frame(tab[-1L, , drop = FALSE], stringsAsFactors = FALSE)
+  names(df_out) <- as.character(tab[1L, ])
+  df_out
 }
 
 query_ssurgo_sda_batch <- function(batch_df, cache_dir, batch_idx, max_retries = 4, demo = FALSE, batch_size = 75) {
@@ -333,15 +360,16 @@ query_ssurgo_sda_batch <- function(batch_df, cache_dir, batch_idx, max_retries =
 
   pts_df <- batch_df[, c("catalogNumber", "longitude", "latitude")]
   n_pts <- nrow(pts_df); query_ok <- FALSE; res_df <- NULL; delays <- c(1, 2, 4, 8)
-  if (!isTRUE(demo) && requireNamespace("soilDB", quietly = TRUE) && requireNamespace("sf", quietly = TRUE)) {
+  if (!isTRUE(demo) && (requireNamespace("soilDB", quietly = TRUE) || (requireNamespace("httr", quietly = TRUE) && requireNamespace("jsonlite", quietly = TRUE)))) {
     chunks <- split(seq_len(n_pts), ceiling(seq_len(n_pts) / max(1L, min(as.integer(batch_size), 100L))))
     c_res <- list(); all_ok <- TRUE
     for (ci in seq_along(chunks)) {
       sub_pts <- pts_df[chunks[[ci]], , drop = FALSE]; sub_pts$gid <- seq_len(nrow(sub_pts)); ch_ok <- FALSE; ch_df <- NULL
       for (att in seq_len(max_retries)) {
         tryCatch({
-          bt <- tryCatch(soilDB::SDA_query(build_ssurgo_buffered_sda_sql(sub_pts, buffer_deg = 0.00045)), error = function(e) NULL)
+          bt <- .post_ssurgo_sda_sql(build_ssurgo_buffered_sda_sql(sub_pts, buffer_deg = 0.00045))
           if (is.data.frame(bt) && nrow(bt) > 0L && "mukey" %in% names(bt)) { ch_df <- normalize_ssurgo_cols(aggregate_ssurgo_tabular_to_points(sub_pts, bt, classify_fn = classify_ssurgo_outcrop, is_demo = FALSE)); ch_ok <- TRUE; break }
+          if (!requireNamespace("soilDB", quietly = TRUE) || !requireNamespace("sf", quietly = TRUE)) next
           pts_sf <- sf::st_as_sf(sub_pts, coords = c("longitude", "latitude"), crs = 4326)
           sp_res <- tryCatch(soilDB::SDA_spatialQuery(tryCatch(suppressWarnings(sf::st_buffer(pts_sf, dist = 0.00045)), error = function(e) pts_sf), what = "mukey", db = "SSURGO", byFeature = TRUE), error = function(e_sp) {
             if (!grepl("numbers of columns", conditionMessage(e_sp), fixed = TRUE)) stop(e_sp)

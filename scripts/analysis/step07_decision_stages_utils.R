@@ -354,14 +354,14 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       n_in_m <- as.integer(in_m_ok) + as.integer(has_allochronic_barrier) + as.integer(has_edaphic_barrier) + as.integer(geno_gdi_cryptic_support_i) + as.integer(cyto_v_in)
       raw_in_c <- !is_sensu_stricto_locked_i && !is_taphonomic_plasticity && (cryptic_cluster_cohesion_pass[k] || geno_gdi_cryptic_support_i) && (osr_cryptic_ok_i || (geno_gdi_cryptic_support_i && !is.finite(mv$min_cong_d2_dv[i]))) && (!has_cytotype_barrier_i || (outside_self_morph_95 && morph_exceeds_chisq95_i)) && in_m_ok && (is.na(cda_prob) || cda_prob < 0.70 || geno_gdi_cryptic_support_i) && (has_ep_in || cyto_v_in) && (n_in_m >= 2L)
       is_cry_in <- raw_in_c && !geno_gdi_oversplit_i && !tier0_abstain_i
-      has_ep_div <- (is_anth && abs(ddoy) >= tau_ecotype_i) || (d_edaph < 0.45) || (is.finite(edaph_z) && edaph_z > 2.0) || (!cryptic_non_clinal_pass[k] && is.finite(clinal_r2_i) && clinal_r2_i >= 0.60)
+      has_ep_div <- (is_anth && abs(ddoy) >= tau_ecotype_i) || (d_edaph < 0.45) || (is.finite(edaph_z) && edaph_z > 2.0 && (n < 50L || cryptic_cluster_cohesion_pass[k])) || (!cryptic_non_clinal_pass[k] && is.finite(clinal_r2_i) && clinal_r2_i >= 0.60)
       obs_self_out_95_i <- is.finite(self_d2_eff) && (self_d2_eff > stats::qchisq(0.95, df = self_df_i))
       k1_bimod_pheno_i <- (g_cl == 1L) && !is_taphonomic_plasticity && raw_pheno_shift_i && is_mo_flag && is.finite(bimod_val_i) && (bimod_val_i > 2.0)
       is_sec_eco_i <- !is.null(mv$is_sec_eco_regime_dv) && isTRUE(mv$is_sec_eco_regime_dv[i])
       reg_key_i <- if (is_sec_eco_i && !is.null(mv$eco_reg_dv)) paste(given_sp, mv$eco_reg_dv[i], sep = "||") else ""
       sec_reg_pop_ok_i <- nzchar(reg_key_i) && !is.null(cl_ctx$sec_eco_cohesion_map) && isTRUE(cl_ctx$sec_eco_cohesion_map[[reg_key_i]])
       sec_reg_bas_i <- if (nzchar(reg_key_i) && !is.null(cl_ctx$sec_eco_basionym_map) && !is.null(cl_ctx$sec_eco_basionym_map[[reg_key_i]])) cl_ctx$sec_eco_basionym_map[[reg_key_i]] else NA_character_
-      is_sec_eco_corrob_i <- is_sec_eco_i && (sec_reg_pop_ok_i || has_ep_div || is_mo_flag || obs_self_out_95_i || is_heterotypic_bas_match_i)
+      is_sec_eco_corrob_i <- is_sec_eco_i && (sec_reg_pop_ok_i || is_heterotypic_bas_match_i || (is_anth && abs(ddoy) >= tau_ecotype_i && (is_mo_flag || obs_self_out_95_i)))
       eco_reg_note_i <- if (is_sec_eco_i && !is.null(mv$eco_reg_dv) && nzchar(mv$eco_reg_dv[i])) sprintf(" [Step 05 Ecological Regime: %s]", mv$eco_reg_dv[i]) else ""
       disj_note_i <- if (is_disj_pass_i) sprintf(" [Allopatric Barrier Disjunction: %s (gap=%.0f km)]", bio_sec_i, ifelse(!is.null(mv$disj_gap_dv) && is.finite(mv$disj_gap_dv[i]), mv$disj_gap_dv[i], 250.0)) else ""
       if (is_cry_in) {
@@ -443,9 +443,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     obs_self_out_95_ms <- is.finite(self_d2_eff) && (self_d2_eff > stats::qchisq(0.95, df = self_df_i))
     k1_bimod_pheno_ms <- (g_cl == 1L) && !is_taphonomic_plasticity && raw_pheno_shift_i && is_mo_flag && is.finite(bimod_val_i) && (bimod_val_i > 2.0)
     is_sec_eco_ms <- !is.null(mv$is_sec_eco_regime_dv) && isTRUE(mv$is_sec_eco_regime_dv[i])
-    is_sec_eco_corrob_ms <- is_sec_eco_ms && ((d_edaph < 0.45) || (is.finite(edaph_z) && edaph_z > 2.0) || (is_anth && abs(ddoy) >= tau_ecotype_i) || is_mo_flag || obs_self_out_95_ms || is_heterotypic_bas_match_i)
+    reg_key_ms <- if (is_sec_eco_ms && !is.null(mv$eco_reg_dv)) paste(given_sp, mv$eco_reg_dv[i], sep = "||") else ""
+    is_sec_eco_corrob_ms <- is_sec_eco_ms && ((nzchar(reg_key_ms) && !is.null(cl_ctx$sec_eco_cohesion_map) && isTRUE(cl_ctx$sec_eco_cohesion_map[[reg_key_ms]])) || is_heterotypic_bas_match_i || (is_anth && abs(ddoy) >= tau_ecotype_i && (is_mo_flag || obs_self_out_95_ms)))
     is_pheno_eco_ms <- !is_taphonomic_plasticity && ((pheno_unimodal_blocked_i && (g_cl > 1L || is_mo_flag)) || k1_bimod_pheno_ms)
-    is_cohesive_ecotype <- !is_sensu_stricto_locked_i && !is_crypt && !tier0_abstain_i && (has_infra || is_sec_eco_corrob_ms || is_pheno_eco_ms || ((g_cl > 1L) && ((d_edaph < 0.45) || (is.finite(edaph_z) && edaph_z > 2.0) || (is_anth && abs(ddoy) >= tau_ecotype_i) || (!cryptic_non_clinal_pass[k] && is.finite(clinal_r2_i) && clinal_r2_i >= 0.60))))
+    is_cohesive_ecotype <- !is_sensu_stricto_locked_i && !is_crypt && !tier0_abstain_i && (has_infra || is_sec_eco_corrob_ms || is_pheno_eco_ms || ((g_cl > 1L) && (obs_self_out_95_ms || is_mo_flag || (!cryptic_non_clinal_pass[k] && is.finite(clinal_r2_i) && clinal_r2_i >= 0.60)) && ((is.finite(edaph_z) && edaph_z > 2.0) || (is_anth && abs(ddoy) >= tau_ecotype_i) || (!cryptic_non_clinal_pass[k] && is.finite(clinal_r2_i) && clinal_r2_i >= 0.60))))
     if (is_crypt && !hyb_cand_pass[k]) {
       pn_m <- if (is_cluster_prop_gdi_only_i && is.finite(eff_gdi_i) && (eff_gdi_i > 0.70) && !tier0_abstain_i) sprintf(" [Candidate Member via Cluster-Propagated gdi=%.2f; confirm by targeted sequencing]", eff_gdi_i) else ""
       cn_m <- if (has_cytotype_barrier_i) { bp <- .resolve_cytotype_barrier_pair(i, given_sp, g_cl, mv$cat_sheet_vec[i], mv$pid_cyto_dv[i], cyto_bar_lbl_attr, mv$sp_all_vec, mv$gmm_cl_dv, mv$voucher_ploidy_v, mv$taxon_cyto_str_v, mv$is_type_dv, mv$is_typ_morph_dv); sprintf(" [Postzygotic Heteroploid Barrier: cluster ploidy %s vs type-cluster %s]", bp$cl_lbl, bp$type_lbl) } else ""

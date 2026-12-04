@@ -221,8 +221,9 @@ build_triage_queue <- function(opts) {
         mm_ex$catalogNumber <- as.character(mm_ex$catalogNumber)
         ex_num <- intersect(c("sensu_stricto_edaphic_z", "edaphic_schoener_d", "disjunction_gap_km"), names(mm_ex))
         ex_chr <- intersect(c("sensu_stricto_ecotype_regime", "biogeographic_sector", "ecotype_regime"), names(mm_ex))
-        ex_keep <- unique(c("catalogNumber", intersect("plant_individual_id", names(mm_ex)), ex_num, ex_chr))
-        if (length(c(ex_num, ex_chr)) > 0L) vouchers <- safe_left_join_and_coalesce(vouchers, mm_ex[, ex_keep, drop = FALSE], numeric_coalesce_cols = ex_num, chr_coalesce_cols = ex_chr, append_missing = TRUE)
+        ex_lgl <- intersect(c("is_heterotypic_type_audit"), names(mm_ex))
+        ex_keep <- unique(c("catalogNumber", intersect("plant_individual_id", names(mm_ex)), ex_num, ex_chr, ex_lgl))
+        if (length(c(ex_num, ex_chr, ex_lgl)) > 0L) vouchers <- safe_left_join_and_coalesce(vouchers, mm_ex[, ex_keep, drop = FALSE], numeric_coalesce_cols = ex_num, chr_coalesce_cols = ex_chr, lgl_coalesce_cols = ex_lgl, append_missing = TRUE)
       }
     }
     if (!is.null(opts$morphometrics) && nzchar(opts$morphometrics) && file.exists(opts$morphometrics)) {
@@ -230,8 +231,8 @@ build_triage_queue <- function(opts) {
       if (is.data.frame(mo_ex) && "catalogNumber" %in% names(mo_ex)) {
         mo_ex$catalogNumber <- as.character(mo_ex$catalogNumber)
         mo_diag_c <- if (exists("STEP07_MULTIORGAN_CONTRAST_COLS", inherits = TRUE)) STEP07_MULTIORGAN_CONTRAST_COLS else character(0)
-        mo_num_ex <- intersect(unique(c("cda_given_taxon_prob", "cda_sympatric_posterior_prob", "cda_sympatric_bf_vs_given", "target_congener_gold_d2", "ontogeny_s_min", "hgb_posterior_prob", "rare_taxon_lr_alert", "rare_taxon_lr_score", "morph_spatial_cv_acc", "morph_loio_cv_acc", "student_t_gmm_k", "student_t_2dbic", mo_diag_c)), names(mo_ex))
-        mo_chr_ex <- intersect(c("cda_sympatric_best_taxon", "hgb_predicted_taxon", "complex_local_taxon"), names(mo_ex))
+        mo_num_ex <- intersect(unique(c("cda_given_taxon_prob", "cda_sympatric_posterior_prob", "cda_sympatric_bf_vs_given", "target_congener_gold_d2", "ontogeny_s_min", "hgb_posterior_prob", "linear_cda_posterior_prob", "rare_taxon_lr_alert", "rare_taxon_lr_score", "morph_spatial_cv_acc", "morph_loio_cv_acc", "student_t_gmm_k", "student_t_2dbic", mo_diag_c)), names(mo_ex))
+        mo_chr_ex <- intersect(c("cda_sympatric_best_taxon", "hgb_predicted_taxon", "linear_cda_predicted_taxon", "complex_local_taxon"), names(mo_ex))
         mo_keep <- unique(c("catalogNumber", intersect("plant_individual_id", names(mo_ex)), mo_num_ex, mo_chr_ex))
         if (length(c(mo_num_ex, mo_chr_ex)) > 0L) vouchers <- safe_left_join_and_coalesce(vouchers, mo_ex[, mo_keep, drop = FALSE], numeric_coalesce_cols = mo_num_ex, chr_coalesce_cols = mo_chr_ex, append_missing = FALSE)
       }
@@ -248,7 +249,7 @@ build_triage_queue <- function(opts) {
       "log1p_capitulum_count", .STEP07_MORPHO_NUM_COLS
     )
     step07_chr_coalesce <- c("ecotype_regime", "sensu_stricto_ecotype_regime", "biogeographic_sector", "anthesis_filter_status", "nearest_type_niche_basionym", "typified_basionym", "concept_synonymy_status", "anchor_tier_source")
-    step07_lgl_coalesce <- c("is_open_or_hybrid_concept")
+    step07_lgl_coalesce <- c("is_open_or_hybrid_concept", "is_heterotypic_type_audit")
     run_dir_env <- env_plantmatics_or_packera("PLANTMATICS_RUN_DIR", "PACKERA_RUN_DIR")
     def_dt_dir <- normalizePath(if (nzchar(run_dir_env)) file.path(run_dir_env, "data/tables") else "data/tables", mustWork = FALSE)
     vouch_dir <- normalizePath(dirname(opts$vouchers), mustWork = FALSE); is_isolated_vouch_dir <- !identical(vouch_dir, def_dt_dir)

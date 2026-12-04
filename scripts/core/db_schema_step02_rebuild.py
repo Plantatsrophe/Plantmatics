@@ -248,12 +248,14 @@ def _rebuild_tier_a_step02_tables_if_needed(
     if not to_rebuild:
         return
 
+    fk_row = conn.execute("PRAGMA foreign_keys;").fetchone()
+    fk_is_on = bool(fk_row and int(fk_row[0]) == 1)
     toggled_fk = False
-    if not conn.in_transaction:
-        fk_row = conn.execute("PRAGMA foreign_keys;").fetchone()
-        if fk_row and int(fk_row[0]) == 1:
-            conn.execute("PRAGMA foreign_keys = OFF;")
-            toggled_fk = True
+    if fk_is_on and not conn.in_transaction:
+        conn.execute("PRAGMA foreign_keys = OFF;")
+        toggled_fk = True
+    elif fk_is_on and conn.in_transaction:
+        return
 
     try:
         for tname, ccols, create_tmp_ddl, post_indexes in to_rebuild:
@@ -275,7 +277,7 @@ def _rebuild_tier_a_step02_tables_if_needed(
                     for c in shared_cols
                 )
                 where_clause = ""
-                if not toggled_fk:
+                if fk_is_on and not toggled_fk:
                     if tname == "plant_individuals" and "vouchers" in existing_tables:
                         where_clause = " WHERE catalogNumber IN (SELECT catalogNumber FROM vouchers)"
                     elif tname in {"extracted_leaves", "voucher_reproductive_phenology"} and "plant_individuals" in existing_tables:

@@ -203,6 +203,8 @@ synthesize_multiscale_edaphics <- function(df, ssurgo_out = "data/tables/ssurgo_
 
 left_join_by_voucher_individual <- function(base_df, mod_df, keep_cols) {
   if (is.null(mod_df) || nrow(mod_df) == 0L || !("catalogNumber" %in% names(mod_df))) return(base_df)
+  keep_attrs <- list(ecotype_engine = attr(base_df, "ecotype_engine"), is_post_selection_ecotype = attr(base_df, "is_post_selection_ecotype"), famd_ecotype_metrics = attr(base_df, "famd_ecotype_metrics"))
+  .restore_attrs <- function(d) { for (ak in names(keep_attrs)) if (!is.null(keep_attrs[[ak]])) attr(d, ak) <- keep_attrs[[ak]]; d }
   base_df$catalogNumber <- as.character(base_df$catalogNumber); mod_df$catalogNumber <- as.character(mod_df$catalogNumber)
   kc <- intersect(names(mod_df), keep_cols); vc <- setdiff(kc, c("catalogNumber", "plant_individual_id"))
   ovc <- intersect(vc, names(base_df)); adc <- setdiff(vc, ovc); hmp <- "plant_individual_id" %in% kc
@@ -222,7 +224,7 @@ left_join_by_voucher_individual <- function(base_df, mod_df, keep_cols) {
     bc2 <- table(out$catalogNumber); isc <- ifelse(out$catalogNumber %in% intersect(names(bc2[bc2 == 1L]), names(mc[mc == 1L])), match(out$catalogNumber, msub$catalogNumber), NA_integer_)
     for (cl in adc) { nm <- is.na(out[[cl]]) & is.na(iex); if (any(nm & !is.na(ish))) { h <- nm & !is.na(ish); out[[cl]][h] <- sh[[cl]][ish[h]] }; h2 <- is.na(out[[cl]]) & is.na(iex) & !is.na(isc); if (any(h2)) out[[cl]][h2] <- msub[[cl]][isc[h2]] }
     for (cl in ovc) { h1 <- is.na(out[[cl]]) & !is.na(iex); if (any(h1)) out[[cl]][h1] <- msub[[cl]][iex[h1]]; h2 <- is.na(out[[cl]]) & !is.na(ish); if (any(h2)) out[[cl]][h2] <- sh[[cl]][ish[h2]]; h3 <- is.na(out[[cl]]) & !is.na(isc); if (any(h3)) out[[cl]][h3] <- msub[[cl]][isc[h3]] }
-    return(out)
+    return(.restore_attrs(out))
   }
   jc <- unique(c("catalogNumber", if (hmp && !("plant_individual_id" %in% names(base_df))) "plant_individual_id" else character(0), adc))
   out <- dplyr::left_join(base_df, msub[, jc, drop = FALSE], by = "catalogNumber")
@@ -230,7 +232,7 @@ left_join_by_voucher_individual <- function(base_df, mod_df, keep_cols) {
     ic <- if (hmp && "plant_individual_id" %in% names(out)) match(paste0(out$catalogNumber, "__", out$plant_individual_id), paste0(msub$catalogNumber, "__", msub$plant_individual_id)) else match(out$catalogNumber, msub$catalogNumber)
     for (cl in ovc) { h <- is.na(out[[cl]]) & !is.na(ic); if (any(h)) out[[cl]][h] <- msub[[cl]][ic[h]] }
   }
-  out
+  .restore_attrs(out)
 }
 
 .source_step05_mod("scripts/analysis/step05_habitat_text_utils.R", "step05_habitat_text_utils.R", c("parse_herbarium_habitat_text", "summarize_habitat_text_corroboration"), optional = TRUE)
@@ -321,7 +323,6 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
     if (exists("extract_sgmc_lithology", mode = "function")) vdf <- extract_sgmc_lithology(vdf, env_dir = opts$env_dir, demo = dm)
     if (exists("extract_uncertainty_buffered_predictors", mode = "function")) vdf <- extract_uncertainty_buffered_predictors(vdf, env_dir = opts$env_dir, demo = dm)
   }
-  synthesize_multiscale_edaphics(vdf, ssurgo_out = opts$ssurgo_table, contingency_out = opts$contingency_table, demo = dm)
   if (exists("compute_derived_habitat_predictors", mode = "function")) {
     gwc <- if (!dm && exists("connect_packera_db", mode = "function") && (nzchar(Sys.getenv("RUN_ID", "")) || nzchar(env_plantmatics_or_packera("PLANTMATICS_DB_PATH", "PACKERA_DB_PATH")) || (exists("is_sqlite_active_for_inputs", mode = "function") && is_sqlite_active_for_inputs(opts$vouchers, demo = dm)))) tryCatch(connect_packera_db(read_only = TRUE, demo = FALSE), error = function(e) NULL) else NULL
     vdf <- compute_derived_habitat_predictors(vdf, db_conn = gwc, env_dir = opts$env_dir)
@@ -347,6 +348,7 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
     vdf$analysis_group <- rep(if (length(sb) > 0L && nzchar(sb[1L])) sb[1L] else "Intraspecific_Lineage", nrow(vdf))
     vdf$ecotype_regime <- vdf$analysis_group; attr(vdf, "is_post_selection_ecotype") <- FALSE
   }
+  synthesize_multiscale_edaphics(vdf, ssurgo_out = opts$ssurgo_table, contingency_out = opts$contingency_table, demo = dm)
   vif_res <- if (is.list(srf$collinearity_screening)) srf$collinearity_screening else NULL
   kept_rf <- if (!is.null(vif_res) && length(vif_res$kept_vars) > 0L) vif_res$kept_vars else cand_eco
   vdf$spatial_block_cv_acc <- round(srf$Spatial_Block_CV_Accuracy, 4); vdf$spatial_autocorr_range_km <- srf$spatial_autocorr_range_km

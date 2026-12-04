@@ -232,12 +232,21 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         if (nzchar(so_adj$spatial_outlier_rationale[si]) && !grepl(vd, cr, fixed = TRUE)) {
           df$synthesis_rationale[si] <- paste0(cr, so_adj$spatial_outlier_rationale[si])
         }
-        if (vd == "Misidentification_Reassign" && !is_intra_s7 && !isTRUE(mv$is_type_dv[si]) && !is.na(alt) && nzchar(alt) && alt != gsp && tolower(gsp) != "packera sp. nov.") {
+        alt_ok_tok <- !is.na(alt) && nzchar(alt) && alt != gsp
+        is_protected_sub <- isTRUE(df$taxonomic_treatment_subtype[si] %in% c("Hybrid_Introgressant", "Confirmed_Type_Control", "Type_Synonymy_Candidate"))
+        exs_holds_given <- !is.na(mv$exs_gold_tx_dv[si]) && nzchar(mv$exs_gold_tx_dv[si]) && (mv$exs_gold_tx_dv[si] == gsp)
+        dna_conf_alt <- alt_ok_tok && isTRUE(mv$has_geno_dv[si]) && !is.na(mv$geno_pred_dv[si]) && (mv$geno_pred_dv[si] == alt) &&
+          (mv$geno_tier_dv[si] %in% c("G1_Direct_Voucher", "G1_Exsiccatae_Isoduplicate", "G2_Population_Voucher_Proxy"))
+        alt_geo_ok <- alt_ok_tok && (dna_conf_alt || !exists(".eval_taxon_geo_plausibility_ctx", mode = "function") ||
+          isTRUE(.eval_taxon_geo_plausibility_ctx(si, alt, bg_ctx, is_intra_s7)$plausible))
+        if (vd == "Misidentification_Reassign" && !is_intra_s7 && !isTRUE(mv$is_type_dv[si]) && !is_protected_sub &&
+            !exs_holds_given && alt_geo_ok && tolower(gsp) != "packera sp. nov.") {
           df$taxonomic_status_call[si] <- "Misidentification_Severe"; df$taxonomic_treatment_broad[si] <- "Misidentification / Cryptic Species"
           df$taxonomic_treatment_subtype[si] <- "Misidentification_Reassign"; df$recommended_determination[si] <- alt
           df$synthesis_triage_priority[si] <- if (tr_s == "Tier_1_Gold") "CRITICAL" else "HIGH"
           df$synthesis_triage_action[si] <- "Reassign_Extralimital_Misidentification"
-        } else if (vd %in% c("Spatial_Outlier_Review", "Type_Spatial_Anomaly_Check")) {
+        } else if (vd %in% c("Spatial_Outlier_Review", "Type_Spatial_Anomaly_Check", "Misidentification_Reassign")) {
+          if (vd == "Misidentification_Reassign") df$spatial_outlier_verdict[si] <- "Spatial_Outlier_Review"
           if (df$synthesis_triage_priority[si] %in% c("LOW", "RESOLVED")) {
             df$synthesis_triage_priority[si] <- if (tr_s == "Tier_1_Gold" || isTRUE(mv$is_type_dv[si])) "HIGH" else "MEDIUM"
           }

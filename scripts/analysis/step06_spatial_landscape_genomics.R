@@ -109,7 +109,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 .fetch_posthoc_step04_step05_covariates <- function(pass_df, db_path, run_id, demo) {
   n <- nrow(pass_df); pc_cands <- paste0("PC", 1:15)
   smooth_eco <- c("lithic_outcrop_index", "wetland_seepage_index", "hopkins_adjusted_doy_resid", "summer_moisture_deficit_idx", "maritime_continentality_idx", "fine_soil_ph", "climate_pc1", "climate_pc2")
-  base_eco <- c("bio1_temp_mean", "bio12_precip_annual", "bio4_temp_seasonality", "soil_ph", "soil_clay_pct", "elevation_m")
+  base_eco <- c("bio1_temp_mean", "bio12_precip_annual", "bio4_temp_seasonality", "soil_ph", "fine_soil_clay", "soil_clay", "elevation_m")
   eco_cands <- c(smooth_eco, base_eco)
   out_morph <- matrix(NA_real_, nrow = n, ncol = length(pc_cands), dimnames = list(NULL, pc_cands))
   out_eco <- matrix(NA_real_, nrow = n, ncol = length(eco_cands), dimnames = list(NULL, eco_cands))

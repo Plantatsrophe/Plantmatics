@@ -234,18 +234,28 @@ standardize_sgmc_lithology <- function(
   rn <- function(x) { if (is.null(x) || length(x) == 0L) return(rep(NA_real_, n)); rep_len(suppressWarnings(as.numeric(x)), n) }
 
   oc_c <- tolower(trimws(rs(outcrop_class)))
-  combined <- trimws(paste(tolower(trimws(paste(rs(rocktype1), rs(rocktype2), rs(major1), rs(major2), rs(minor1), rs(unit_name), rs(generalize), rs(rock_type)))), tolower(trimws(paste(rs(muname), rs(compname), rs(taxsuborder), rs(taxgreatgroup), rs(reskind), ifelse(oc_c == "non-outcrop matrix", "", oc_c))))))
+  sgmc_txt <- tolower(trimws(paste(rs(rocktype1), rs(rocktype2), rs(major1), rs(major2), rs(minor1), rs(unit_name), rs(generalize), rs(rock_type))))
+  ss_txt <- tolower(trimws(paste(rs(muname), rs(compname), rs(taxsuborder), rs(taxgreatgroup), rs(reskind), ifelse(oc_c == "non-outcrop matrix", "", oc_c))))
+  combined <- trimws(paste(sgmc_txt, ss_txt))
   ph_v <- rn(soil_ph); sand_v <- rn(soil_sand); cec_v <- rn(soil_cec); bed_v <- rn(bedrock_depth_cm); ro_v <- rn(rock_outcrop_pct); lat_v <- rn(lat); lon_v <- rn(lon)
 
-  m_u <- grepl("ultramafic|serpentin|peridotit|dunit|pyroxenit|soapstone|talc|ophiolit|chrome|conowingo|aldino", combined) | (oc_c == "serpentine")
-  m_m <- !m_u & (grepl("mafic|diabas|gabbro|basalt|metabasalt|amphibolit|greenstone|hornblende|metavolcanic|metadiorit|norite|anorthosit|trap rock|iredell|mecklenburg|wilkes|poindexter|enon", combined) | (oc_c == "diabase/mafic glade"))
-  m_c <- !(m_u | m_m) & (grepl("carbonat|limeston|dolostone|dolomit|marble|chalk|marl|calcarenit|travertin|karst|coquina|alvar|gladeville|barfield|talbott|colbert|rendolls|calciustolls|calciudolls", combined) | (oc_c == "limestone glade"))
-  m_f <- !(m_u | m_m | m_c) & (grepl("felsic|crystalline|granit|granodiorit|monzonit|quartz monzonit|gneiss|pegmatit|rhyolit|aplit|dacit|migmatit|wake|louisburg|ashlar|rion|wateree|pacolet|appling|cecil|wedowee|madison", combined) | (oc_c == "granitic flatrock"))
-  m_s <- !(m_u | m_m | m_c | m_f) & (grepl("siliciclastic|(^|[^[:alnum:]_])consolidated($|[^[:alnum:]_])|sandstone|quartzit|arkos|conglomerat|greywack|graywack|siltston|shale|slate|phyllit|mudston|argillit|chert|novaculit|schist|ramsey|lily|sewanee|goldston|manteo|wallen|dekab|berks|weikert|channery", combined) | (oc_c == "sandstone/siliceous"))
-  m_n <- !(m_u | m_m | m_c | m_f | m_s) & grepl("unconsolidated|alluvi|colluvi|coastal plain|terrace|loess|till|outwash|glacial|dune|eolian|sandhill|muck|peat|saprist|psamment|aquult|aquoll|aquept|fluvent|wagram|lakeland|plainfield|goldsboro|norfolk|myatt|rains|lynchburg|tama", combined)
-
-  out_cls <- character(n); out_cls[m_u] <- "Ultramafic_Serpentine"; out_cls[m_m] <- "Mafic_Igneous_Metamorphic"; out_cls[m_c] <- "Carbonate_Calcareous"
-  out_cls[m_f] <- "Felsic_Granitic_Gneiss"; out_cls[m_s] <- "Siliciclastic_Consolidated"; out_cls[m_n] <- "Unconsolidated_Sedimentary"
+  .match_lith <- function(txt, oc_v = NULL) {
+    has_oc <- !is.null(oc_v) && length(oc_v) == length(txt)
+    m_u <- grepl("ultramafic|serpentin|peridotit|dunit|pyroxenit|soapstone|talc|ophiolit|chrome|conowingo|aldino", txt) | (if (has_oc) (oc_v == "serpentine") else FALSE)
+    m_m <- !m_u & (grepl("mafic|diabas|gabbro|basalt|metabasalt|amphibolit|greenstone|hornblende|metavolcanic|metadiorit|norite|anorthosit|trap rock|iredell|mecklenburg|wilkes|poindexter|enon", txt) | (if (has_oc) (oc_v == "diabase/mafic glade") else FALSE))
+    m_c <- !(m_u | m_m) & (grepl("carbonat|limeston|dolostone|dolomit|marble|chalk|marl|calcarenit|travertin|karst|coquina|alvar|gladeville|barfield|talbott|colbert|rendolls|calciustolls|calciudolls", txt) | (if (has_oc) (oc_v == "limestone glade") else FALSE))
+    m_f <- !(m_u | m_m | m_c) & (grepl("felsic|crystalline|granit|granodiorit|monzonit|quartz monzonit|gneiss|pegmatit|rhyolit|aplit|dacit|migmatit|wake|louisburg|ashlar|rion|wateree|pacolet|appling|cecil|wedowee|madison", txt) | (if (has_oc) (oc_v == "granitic flatrock") else FALSE))
+    m_s <- !(m_u | m_m | m_c | m_f) & (grepl("siliciclastic|(^|[^[:alnum:]_])consolidated($|[^[:alnum:]_])|sandstone|quartzit|arkos|conglomerat|greywack|graywack|siltston|shale|slate|phyllit|mudston|argillit|chert|novaculit|schist|ramsey|lily|sewanee|goldston|manteo|wallen|dekab|berks|weikert|channery", txt) | (if (has_oc) (oc_v == "sandstone/siliceous") else FALSE))
+    m_n <- !(m_u | m_m | m_c | m_f | m_s) & grepl("unconsolidated|alluvi|colluvi|coastal plain|terrace|loess|till|outwash|glacial|dune|eolian|sandhill|muck|peat|saprist|psamment|aquult|aquoll|aquept|fluvent|wagram|lakeland|plainfield|goldsboro|norfolk|myatt|rains|lynchburg|tama", txt)
+    res <- character(length(txt))
+    res[m_u] <- "Ultramafic_Serpentine"; res[m_m] <- "Mafic_Igneous_Metamorphic"; res[m_c] <- "Carbonate_Calcareous"
+    res[m_f] <- "Felsic_Granitic_Gneiss"; res[m_s] <- "Siliciclastic_Consolidated"; res[m_n] <- "Unconsolidated_Sedimentary"
+    res
+  }
+  # Tier 1: real USGS SGMC geology polygons ALWAYS take priority over SSURGO soil series regexes
+  out_cls <- .match_lith(sgmc_txt, oc_v = NULL)
+  no_sg <- which(!nzchar(out_cls))
+  if (length(no_sg) > 0L) out_cls[no_sg] <- .match_lith(ss_txt[no_sg], oc_v = oc_c[no_sg])
 
   rem <- which(!nzchar(out_cls))
   if (length(rem) > 0L) {
@@ -266,6 +276,7 @@ extract_sgmc_lithology <- function(df, env_dir = "data/environmental", demo = FA
   prev <- if ("sgmc_lithology_class" %in% names(df)) as.character(df$sgmc_lithology_class) else rep("", n)
   prev[is.na(prev) | tolower(trimws(prev)) %in% c("na", "unknown", "unknown_lithology")] <- ""
 
+  sgmc_hit <- rep(FALSE, n)
   lat_v <- suppressWarnings(as.numeric(df$latitude)); lon_v <- suppressWarnings(as.numeric(df$longitude)); v_pts <- !is.na(lat_v) & !is.na(lon_v)
   if (!isTRUE(demo) && any(v_pts) && requireNamespace("sf", quietly = TRUE)) {
     sg_f <- unlist(lapply(unique(c(file.path(env_dir, "sgmc"), env_dir)), function(d) if (dir.exists(d)) list.files(d, pattern = "sgmc.*\\.(gpkg|shp|geojson)$", full.names = TRUE, ignore.case = TRUE) else character(0)))
@@ -277,7 +288,7 @@ extract_sgmc_lithology <- function(df, env_dir = "data/environmental", demo = FA
       c1 <- pm(c("ROCKTYPE1", "MAJOR1")); c2 <- pm(c("ROCKTYPE2", "MAJOR2", "MINOR1")); cm <- pm(c("MAJOR1", "ROCKTYPE1"))
       cu1 <- pm(c("UNIT_NAME", "UNITNAME")); cg <- pm(c("GENERALIZE", "GENERALIZED_LITH", "GEN_LITH")); cr <- pm(c("ROCK_TYPE", "ORIG_LABEL"))
       for (k in seq_along(vi)) if (length(hits[[k]]) > 0L) {
-        rg <- hits[[k]][1L]
+        rg <- hits[[k]][1L]; sgmc_hit[vi[k]] <- TRUE
         if (!is.na(c1)) r1[vi[k]] <- as.character(sf_g[[c1]][rg]); if (!is.na(c2)) r2[vi[k]] <- as.character(sf_g[[c2]][rg])
         if (!is.na(cm)) m1[vi[k]] <- as.character(sf_g[[cm]][rg]); if (!is.na(cu1)) un[vi[k]] <- as.character(sf_g[[cu1]][rg])
         if (!is.na(cg)) gn[vi[k]] <- as.character(sf_g[[cg]][rg]); if (!is.na(cr)) rt[vi[k]] <- as.character(sf_g[[cr]][rg])
@@ -287,7 +298,7 @@ extract_sgmc_lithology <- function(df, env_dir = "data/environmental", demo = FA
 
   lith <- standardize_sgmc_lithology(
     rocktype1 = r1, rocktype2 = r2, major1 = m1, unit_name = un, muname = pc("muname"), outcrop_class = pc("outcrop_class"),
-    lat = lat_v, lon = lon_v, is_demo = isTRUE(demo), generalize = ifelse(nzchar(trimws(gn)), gn, prev), rock_type = rt,
+    lat = lat_v, lon = lon_v, is_demo = isTRUE(demo), generalize = ifelse(sgmc_hit, gn, ifelse(nzchar(trimws(gn)), gn, prev)), rock_type = rt,
     compname = pc("compname"), taxsuborder = pc("taxsuborder"), taxgreatgroup = pc("taxgreatgroup"), reskind = pc("reskind"),
     soil_ph = pn(c("fine_soil_ph", "soil_ph")), soil_sand = pn(c("fine_soil_sand", "soil_sand")), soil_cec = pn(c("fine_soil_cec", "soil_cec")),
     bedrock_depth_cm = pn(c("fine_bedrock_depth_cm", "ssurgo_bedrock_depth_cm")), rock_outcrop_pct = pn("ssurgo_rock_outcrop_pct")
@@ -367,8 +378,8 @@ load_and_update_fine_grain_cache <- function(
     }
 
     has_sgmc <- "sgmc_lithology_class" %in% names(df)
-    sg_emp <- if (has_sgmc) is.na(df$sgmc_lithology_class) | !nzchar(trimws(as.character(df$sgmc_lithology_class))) else rep(TRUE, n)
-    need_sgmc <- sg_emp & ((!was_in_cache) | (!has_sgmc & in_conus_c))
+    sg_emp <- if (has_sgmc) is.na(df$sgmc_lithology_class) | !nzchar(trimws(as.character(df$sgmc_lithology_class))) | tolower(trimws(as.character(df$sgmc_lithology_class))) == "unknown_lithology" else rep(TRUE, n)
+    need_sgmc <- sg_emp & ((!was_in_cache) | (!has_sgmc & in_conus_c) | (in_conus_c & length(list.files(file.path(env_dir, "sgmc"), pattern = "sgmc.*\\.(gpkg|shp|geojson)$", ignore.case = TRUE)) > 0L))
     if (any(need_sgmc)) {
       g_sub <- extract_sgmc_lithology(df[need_sgmc, , drop = FALSE], env_dir = env_dir, demo = demo)
       for (col in c("sgmc_lithology_class", "is_azonal_lithology")) if (col %in% names(g_sub)) { if (!(col %in% names(df))) df[[col]] <- rep(NA, n); df[[col]][need_sgmc] <- g_sub[[col]] }
@@ -406,7 +417,10 @@ load_and_update_fine_grain_cache <- function(
       sb_eff <- ifelse(is.finite(ro_v) & ro_v >= 15.0 & (!is.finite(sb_v) | sb_v > 50.0), 0.0, sb_v)
       fix_b <- is.finite(sb_eff) & (!is.finite(suppressWarnings(as.numeric(df$fine_bedrock_depth_cm))) | suppressWarnings(as.numeric(df$fine_bedrock_depth_cm)) > (sb_eff + 5.0))
       if (any(fix_b)) df$fine_bedrock_depth_cm[fix_b] <- round(pmin(200.0, pmax(0.0, sb_eff[fix_b])), 1)
-      df$is_rock_outcrop <- df$is_rock_outcrop | (is.finite(ro_v) & ro_v >= 15.0) | (is.finite(sb_eff) & sb_eff <= 50.0)
+      mu_lc_u <- if ("muname" %in% names(df)) tolower(ifelse(is.na(df$muname), "", trimws(as.character(df$muname)))) else rep("", n)
+      is_anthro_u <- grepl("(^|[^[:alnum:]_])(urban land|water|dumps|pits|quarries|udorthents|borrow|beaches)($|[^[:alnum:]_])", mu_lc_u) & !grepl("rock outcrop|rock land|flatrock|glade", mu_lc_u)
+      df$is_rock_outcrop <- (df$is_rock_outcrop | (is.finite(ro_v) & ro_v >= 15.0) | (is.finite(sb_eff) & sb_eff <= 50.0)) & !is_anthro_u
+      if ("outcrop_class" %in% names(df) && any(is_anthro_u)) df$outcrop_class[is_anthro_u] <- "Non-outcrop matrix"
     }
     if (!san_st && n_unc == 0L && !any(need_sgmc) && !isTRUE(need_buf)) return(df)
   } else {
@@ -416,9 +430,17 @@ load_and_update_fine_grain_cache <- function(
 
   if (!isTRUE(demo)) {
     ec <- intersect(FINE_GRAIN_CACHE_COLS, names(df)); nc <- df[, ec, drop = FALSE]
-    comb <- if (!is.null(cached_df) && nrow(cached_df) > 0L) {
-      for (mc in setdiff(ec, names(cached_df))) cached_df[[mc]] <- NA
-      cc <- intersect(ec, names(cached_df)); rb <- rbind(nc[, cc, drop = FALSE], cached_df[, cc, drop = FALSE]); rb[!duplicated(rb$catalogNumber), , drop = FALSE]
+    base_csv <- cached_df
+    if (isTRUE(sql_covers_geo) && file.exists(cache_path)) {
+      prev_csv <- tryCatch(if (requireNamespace("data.table", quietly = TRUE)) as.data.frame(data.table::fread(cache_path, showProgress = FALSE, na.strings = c("", "NA")), stringsAsFactors = FALSE) else as.data.frame(readr::read_csv(cache_path, show_col_types = FALSE), stringsAsFactors = FALSE), error = function(e) NULL)
+      if (!is.null(prev_csv) && nrow(prev_csv) > 0L) {
+        prev_csv$catalogNumber <- as.character(prev_csv$catalogNumber)
+        base_csv <- if (!is.null(base_csv) && nrow(base_csv) > 0L) { for (mc in setdiff(ec, names(prev_csv))) prev_csv[[mc]] <- NA; for (mc in setdiff(ec, names(base_csv))) base_csv[[mc]] <- NA; cc_u <- intersect(ec, intersect(names(base_csv), names(prev_csv))); rbind(base_csv[, cc_u, drop = FALSE], prev_csv[, cc_u, drop = FALSE]) } else prev_csv
+      }
+    }
+    comb <- if (!is.null(base_csv) && nrow(base_csv) > 0L) {
+      for (mc in setdiff(ec, names(base_csv))) base_csv[[mc]] <- NA
+      cc <- intersect(ec, names(base_csv)); rb <- rbind(nc[, cc, drop = FALSE], base_csv[, cc, drop = FALSE]); rb[!duplicated(rb$catalogNumber), , drop = FALSE]
     } else nc[!duplicated(nc$catalogNumber), , drop = FALSE]
     dir.create(dirname(cache_path), recursive = TRUE, showWarnings = FALSE); tc <- paste0(cache_path, ".tmp")
     if (requireNamespace("data.table", quietly = TRUE)) data.table::fwrite(comb, file = tc, na = "", quote = "auto", logical01 = FALSE) else readr::write_csv(comb, tc)

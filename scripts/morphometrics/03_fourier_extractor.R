@@ -367,7 +367,10 @@ run_fourier_extraction <- function(opts) {
 
   # 5. Basal OTU Aggregation & Authoritative OTU-Level Weighted PCA
   valid_closed <- complete.cases(efa_df[, intersect(sym_names, names(efa_df)), drop = FALSE]) & !non_jordan_mask
-  ind_keys <- paste(efa_df$catalogNumber, efa_df$plant_individual_id, sep = "__"); agg_keep <- valid_closed | !(ind_keys %in% unique(ind_keys[valid_closed]))
+  ind_keys <- paste(efa_df$catalogNumber, efa_df$plant_individual_id, sep = "__")
+  lz_cur <- if ("leaf_zone" %in% names(efa_df)) tolower(trimws(as.character(efa_df$leaf_zone))) else rep("basal", nrow(efa_df))
+  ind_has_valid_basal <- ind_keys %in% unique(ind_keys[valid_closed & lz_cur != "cauline"])
+  agg_keep <- valid_closed | !(ind_keys %in% unique(ind_keys[valid_closed])) | (lz_cur != "cauline" & !ind_has_valid_basal)
   build_clf <- function(edf) { clf <- edf[agg_keep, , drop = FALSE]; if (!is.null(ect_attrs$ect_sym_vecs)) attr(clf, "ect_sym_vecs") <- ect_attrs$ect_sym_vecs[agg_keep]; attr(clf, "ect_basal_var_exp") <- ect_attrs$ect_basal_var_exp; attr(clf, "ect_sym_dim") <- ect_attrs$ect_sym_dim; clf }
   closed_leaf_df <- build_clf(efa_df); otu_harm_cols <- intersect(if (isTRUE(f_cfg$symmetrize_efa_harmonics)) sym_names else harmonic_names, names(efa_df))
   specimen_df <- aggregate_step03_otu_medians_fast(closed_leaf_df, otu_harm_cols, sym_names)

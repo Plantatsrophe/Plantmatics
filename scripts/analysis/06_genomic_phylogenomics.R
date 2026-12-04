@@ -148,8 +148,11 @@ run_step06_genomic_phylogenomics <- function(opts) {
     dos_mat <- ld_res$dos_mat; locus_w <- ld_res$locus_weights
   }
 
+  is_out_row <- (if ("role_in_run" %in% names(pass_df)) (!is.na(pass_df$role_in_run) & tolower(as.character(pass_df$role_in_run)) == "outgroup") else rep(FALSE, nrow(pass_df))) |
+    (if ("species_standardized" %in% names(pass_df)) (!is.na(pass_df$species_standardized) & grepl("^Erechtites", as.character(pass_df$species_standardized), ignore.case = TRUE)) else rep(FALSE, nrow(pass_df)))
   is_intra_pol <- isTRUE(opts[["intraspecific-mode"]]) && ("role_in_run" %in% names(pass_df)) && any(pass_df$role_in_run == "polarizing_sister", na.rm = TRUE)
-  ord_idx <- if (is_intra_pol) which(is.na(pass_df$role_in_run) | pass_df$role_in_run != "polarizing_sister") else seq_len(nrow(pass_df))
+  excl_ord <- is_out_row | (if (is_intra_pol) (!is.na(pass_df$role_in_run) & pass_df$role_in_run == "polarizing_sister") else rep(FALSE, nrow(pass_df)))
+  ord_idx <- which(!excl_ord)
   if (length(ord_idx) < 3L) ord_idx <- seq_len(nrow(pass_df))
   dos_ord <- dos_mat[ord_idx, , drop = FALSE]; pass_ord <- pass_df[ord_idx, , drop = FALSE]
 
@@ -182,13 +185,12 @@ run_step06_genomic_phylogenomics <- function(opts) {
     pam_fit <- if (requireNamespace("cluster", quietly = TRUE)) tryCatch(cluster::pam(stats::as.dist(d_ord), k = best_k, diss = TRUE), error = function(e) NULL) else NULL
     clus_ord <- if (!is.null(pam_fit)) pam_fit$clustering else max.col(ce_res$Q_opt, ties.method = "first")
   }
-  gen_cluster <- rep("Polarizing_Sister", nrow(pass_df))
+  gen_cluster <- ifelse(is_out_row, "Outgroup", "Polarizing_Sister")
   gen_cluster[ord_idx] <- sprintf("Geno_Cluster_%d", as.integer(clus_ord))
 
   is_holdout <- .is_step06_concept_or_heterotypic_holdout(pass_df)
   is_ref_anchor <- (is.na(pass_df$is_putative_novel_or_hybrid_query) | as.integer(pass_df$is_putative_novel_or_hybrid_query) == 0L) &
-    !is_holdout & !is.na(pass_df$species_standardized) & nzchar(pass_df$species_standardized)
-  if (is_intra_pol) is_ref_anchor <- is_ref_anchor & (is.na(pass_df$role_in_run) | pass_df$role_in_run != "polarizing_sister")
+    !is_holdout & !excl_ord & !is.na(pass_df$species_standardized) & nzchar(pass_df$species_standardized)
   ref_idx <- which(is_ref_anchor); ref_tbl <- table(pass_df$species_standardized[ref_idx]); keep_taxa <- names(ref_tbl[ref_tbl >= 1L])
   if (length(keep_taxa) >= 2L) ref_idx <- ref_idx[pass_df$species_standardized[ref_idx] %in% keep_taxa] else keep_taxa <- names(ref_tbl)
 
@@ -299,7 +301,7 @@ run_step06_genomic_phylogenomics <- function(opts) {
   coanc_res <- compute_microhaplotype_coancestry(pass_ord$genetic_sample_id, dos_ord, raw_geno_dir)
   coanc_full_cl <- rep("Polarizing_Sister", nrow(pass_df)); coanc_full_cl[ord_idx] <- coanc_res$cluster
   tri_res <- compute_hybrid_index_q12(pass_df, dos_mat, q_mat, p1, p2, d_mat, locus_weights = locus_w)
-  fb_res <- compute_tree_guided_fbranch(pass_df, dos_mat, raw_geno_dir, backbone = pub_bb)
+  fb_res <- compute_tree_guided_fbranch(pass_df, dos_mat, raw_geno_dir, backbone = pub_bb, all_samples_df = samples_df)
   cf_res <- compute_quartet_concordance_snps2cf(pass_df, dos_mat, locus_weights = locus_w)
   pub_eval <- evaluate_public_backbone_and_organellar(pass_df, raw_geno_dir, out_dir)
   is_admixed[tri_res$hybrid_class == "Divergent_NonHybrid_Lineage"] <- 0L
@@ -336,17 +338,22 @@ run_step06_genomic_phylogenomics <- function(opts) {
     margin_vec[open_rej_nov] <- NA_real_
   }
 
-  cl_tmp <- file.path(out_dir, "parsed_genomic_clusters_tmp.csv")
+  cl_tmp <- file.path(out_dir, "parsed_genomic_clusters_tmp.csv"); ld_dos_tmp <- file.path(out_dir, "ld_thinned_dosage_tmp.tsv")
   utils::write.csv(data.frame(genetic_sample_id = pass_df$genetic_sample_id, genetic_cluster = gen_cluster, stringsAsFactors = FALSE), cl_tmp, row.names = FALSE)
+  dos_for_coal <- dosage_tsv
+  if (is.matrix(dos_mat) && nrow(dos_mat) > 0L && ncol(dos_mat) > 0L) {
+    readr::write_tsv(cbind(data.frame(genetic_sample_id = rownames(dos_mat), stringsAsFactors = FALSE), as.data.frame(dos_mat, check.names = FALSE)), ld_dos_tmp, na = "")
+    dos_for_coal <- ld_dos_tmp
+  }
   py_bin <- if (file.exists(".venv/bin/python")) ".venv/bin/python" else Sys.which("python3")
   coal_script <- "scripts/analysis/step06_coalescent_delimitation.py"
   if (nzchar(py_bin) && file.exists(coal_script)) {
-    c_args <- c(shQuote(coal_script), "--genomics-dir", shQuote(raw_geno_dir), "--out-dir", shQuote(out_dir), "--parsed-samples", shQuote(samples_csv), "--dosage-tsv", shQuote(dosage_tsv), "--cluster-csv", shQuote(cl_tmp), "--gdi-source", "nextrad_msc", "--n-boot", "250")
+    c_args <- c(shQuote(coal_script), "--genomics-dir", shQuote(raw_geno_dir), "--out-dir", shQuote(out_dir), "--parsed-samples", shQuote(samples_csv), "--dosage-tsv", shQuote(dos_for_coal), "--cluster-csv", shQuote(cl_tmp), "--gdi-source", "nextrad_msc", "--n-boot", "250")
     if (nzchar(trimws(as.character(opts[["focal-taxon"]])))) c_args <- c(c_args, "--focal-taxon", shQuote(trimws(as.character(opts[["focal-taxon"]]))))
     if (isTRUE(opts[["intraspecific-mode"]])) c_args <- c(c_args, "--intraspecific-mode")
     tryCatch(system2(py_bin, args = c_args, stdout = TRUE, stderr = TRUE), error = function(e) warning("[Step 06 Coalescent] ", e$message))
   }
-  unlink(cl_tmp)
+  unlink(c(cl_tmp, ld_dos_tmp))
   gdi_samp_csv <- file.path(out_dir, "coalescent_gdi_samples.csv"); gdi_tax_csv <- file.path(out_dir, "coalescent_gdi_delimitation.csv")
   gdi_df <- if (file.exists(gdi_tax_csv)) utils::read.csv(gdi_tax_csv, stringsAsFactors = FALSE) else data.frame()
   gdi_s_df <- if (file.exists(gdi_samp_csv)) utils::read.csv(gdi_samp_csv, stringsAsFactors = FALSE) else data.frame()

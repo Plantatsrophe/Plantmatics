@@ -303,11 +303,14 @@ normalize_ect_matrix_to_unified_sublevel_r <- function(ect_mat, target_nr = 32L,
   } else ect_mat
   if (is.null(m)) return(NULL)
   nr <- nrow(m)
-  # Convert legacy [0, 1] superlevel matrices (decreasing 1 -> 0) onto unified sublevel orientation (increasing 0 -> 1)
+  # Symmetrically lift legacy half-interval [0, 1] closed-cycle matrices (decreasing 1+ -> 0) onto unified [-1, 1] arch (0 -> 1+ -> 0)
   top_m <- mean(m[1L, ], na.rm = TRUE)
   bot_m <- mean(m[nr, ], na.rm = TRUE)
   if (is.finite(top_m) && is.finite(bot_m) && (top_m > bot_m + 0.25) && (bot_m < 0.25)) {
-    m <- m[seq.int(nr, 1L, by = -1L), , drop = FALSE]
+    half_n <- as.integer(floor(nr / 2L))
+    idx_up <- round(seq(nr, 1L, length.out = half_n))
+    idx_dn <- round(seq(1L, nr, length.out = nr - half_n))
+    m <- rbind(m[idx_up, , drop = FALSE], m[idx_dn, , drop = FALSE])
   }
   m
 }

@@ -169,7 +169,7 @@ def assemble_packera_voucher_readout(pipe: Any, sheet_parcel: Dict[str, Any]) ->
         p_traits = extract_packera_leaf_margin_and_base_traits(pmask_u8, oriented_points=ori_pts if ori_pts else None)
         for tk in ("basal_cordate_index", "margin_serration_index", "margin_tooth_acuteness", "terminal_lobe_area_frac"):
             setattr(inst, tk, p_traits.get(tk, np.nan))
-        attach_leaf_tier2_attrs(inst, pmask_u8, img_bgr, sheet_h, sheet_w, paper_lab_sheet, pixels_per_mm, is_calibrated_mm, sheet_acuity=sheet_acuity)
+        attach_leaf_tier2_attrs(inst, pmask_u8, img_bgr, sheet_h, sheet_w, paper_lab_sheet, pixels_per_mm, is_calibrated_mm, sheet_acuity=sheet_acuity, is_upright_mask=bool(item.get("is_upright_mask", False)))
 
         tm_d = inst.trim_meta or {}
         uf_val = float(getattr(inst, "lm3_used_frac", np.nan))
@@ -304,7 +304,8 @@ def assemble_packera_voucher_readout(pipe: Any, sheet_parcel: Dict[str, Any]) ->
         ph_sub.setdefault("radiate_head_fraction", np.nan)
         r_sub["radiate_head_fraction"] = ph_sub.get("radiate_head_fraction", np.nan)
         cap_boxes_pid = [it["bbox"] for it in p_caps if isinstance(it, dict) and it.get("bbox") is not None]
-        attach_ramet_tier2_organs(sheet_parcel, cap_boxes_pid or cap_boxes_all, crowns_by_pid.get(pid_r) if isinstance(crowns_by_pid, dict) else None, len(unique_pids), pixels_per_mm, is_calibrated_mm, img_bgr, spec_mask_sheet, by_plant_pet.setdefault(pid_r, {}), r_sub, ph_sub, sheet_acuity=sheet_acuity)
+        eff_caps_pid = cap_boxes_pid if len(unique_pids) > 1 else (cap_boxes_pid or cap_boxes_all)
+        attach_ramet_tier2_organs(sheet_parcel, eff_caps_pid, crowns_by_pid.get(pid_r) if isinstance(crowns_by_pid, dict) else None, len(unique_pids), pixels_per_mm, is_calibrated_mm, img_bgr, spec_mask_sheet, by_plant_pet.setdefault(pid_r, {}), r_sub, ph_sub, sheet_acuity=sheet_acuity, all_crowns=crowns_by_pid if len(unique_pids) > 1 else None, pid=pid_r)
         repro_by_pid[pid_r], pheno_by_pid[pid_r] = r_sub, ph_sub
 
     extracted_records: List[Dict[str, Any]] = []

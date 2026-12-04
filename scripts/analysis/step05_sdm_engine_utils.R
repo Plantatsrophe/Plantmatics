@@ -331,17 +331,31 @@ compute_continuous_boyce_index <- function(suitability_all, suitability_pres, n_
       # Prioritize CHELSA 1 km GeoTIFFs ahead of coarser WorldClim rasters
       is_ch <- grepl("climate_chelsa_1km|chelsa_bio", gsub("\\\\", "/", tif_files), ignore.case = TRUE)
       tif_files <- c(tif_files[is_ch], tif_files[!is_ch])
+      .load_soilgrids_0_15 <- function(tfs, prop_pat, nm_out, max_ok) {
+        f05 <- tfs[grepl(paste0(prop_pat, ".*0[-_]5"), tolower(basename(tfs)))]
+        f515 <- tfs[grepl(paste0(prop_pat, ".*5[-_]15"), tolower(basename(tfs)))]
+        r05 <- if (length(f05) > 0L) tryCatch({ rr <- terra::rast(f05[1L])[[1L]]; .crop_resample(rr, nm_out, .sg_div(rr, max_ok)) }, error = function(e) NULL) else NULL
+        r515 <- if (length(f515) > 0L) tryCatch({ rr <- terra::rast(f515[1L])[[1L]]; .crop_resample(rr, nm_out, .sg_div(rr, max_ok)) }, error = function(e) NULL) else NULL
+        if (!is.null(r05) && !is.null(r515)) { rc <- (r05 + 2.0 * r515) / 3.0; names(rc) <- nm_out; return(rc) }
+        if (!is.null(r515)) return(r515); r05
+      }
       solus_specs <- list(
-        list(p = "ph1to1h2o", v = "fine_soil_ph", aux = NULL, div = 100.0, need = "fine_soil_ph" %in% kept_vars),
-        list(p = "cec7", v = "fine_soil_cec", aux = NULL, div = 10.0, need = "fine_soil_cec" %in% kept_vars),
-        list(p = "fragvol", v = "fine_cfvo_pct", aux = "cfvo", div = 1.0, need = any(c("fine_cfvo_pct", "lithic_outcrop_index") %in% kept_vars)),
-        list(p = "sandtotal", v = "fine_soil_sand", aux = "sand", div = 1.0, need = any(c("ilr_texture_1", "ilr_texture_2", "fine_soil_sand") %in% kept_vars)),
-        list(p = "claytotal", v = "fine_soil_clay", aux = "clay", div = 1.0, need = any(c("ilr_texture_1", "ilr_texture_2", "fine_soil_clay") %in% kept_vars)),
-        list(p = "silttotal", v = "soil_silt_pct", aux = "silt", div = 1.0, need = any(c("ilr_texture_1", "ilr_texture_2", "soil_silt_pct") %in% kept_vars))
+        list(p = "ph1to1h2o", sg = "phh2o", mx = 14.5, v = "fine_soil_ph", aux = NULL, div = 100.0, need = "fine_soil_ph" %in% kept_vars),
+        list(p = "cec7", sg = "cec", mx = 90.0, v = "fine_soil_cec", aux = NULL, div = 10.0, need = "fine_soil_cec" %in% kept_vars),
+        list(p = "fragvol", sg = "cfvo", mx = 105.0, v = "fine_cfvo_pct", aux = "cfvo", div = 1.0, need = any(c("fine_cfvo_pct", "lithic_outcrop_index") %in% kept_vars)),
+        list(p = "sandtotal", sg = "sand", mx = 105.0, v = "fine_soil_sand", aux = "sand", div = 1.0, need = any(c("ilr_texture_1", "ilr_texture_2", "fine_soil_sand") %in% kept_vars)),
+        list(p = "claytotal", sg = "clay", mx = 105.0, v = "fine_soil_clay", aux = "clay", div = 1.0, need = any(c("ilr_texture_1", "ilr_texture_2", "fine_soil_clay") %in% kept_vars)),
+        list(p = "silttotal", sg = "silt", mx = 105.0, v = "soil_silt_pct", aux = "silt", div = 1.0, need = any(c("ilr_texture_1", "ilr_texture_2", "soil_silt_pct") %in% kept_vars))
       )
-      for (sp in solus_specs) if (isTRUE(sp$need) && !is.null(rs <- .load_solus_trapezoid(tif_files, sp$p, sp$v, scale_div = sp$div))) {
-        if (sp$v %in% kept_vars && !(sp$v %in% names(loaded_layers))) loaded_layers[[sp$v]] <- rs
-        if (!is.null(sp$aux) && is.null(raw_aux[[sp$aux]])) { ra <- rs; names(ra) <- sp$aux; raw_aux[[sp$aux]] <- ra }
+      for (sp in solus_specs) if (isTRUE(sp$need)) {
+        rs <- .load_solus_trapezoid(tif_files, sp$p, sp$v, scale_div = sp$div)
+        rsg <- .load_soilgrids_0_15(tif_files, sp$sg, sp$v, sp$mx)
+        if (!is.null(rs) && !is.null(rsg)) { rs <- tryCatch(terra::cover(rs, rsg), error = function(e) rs); names(rs) <- sp$v }
+        else if (is.null(rs) && !is.null(rsg)) rs <- rsg
+        if (!is.null(rs)) {
+          if (sp$v %in% kept_vars && !(sp$v %in% names(loaded_layers))) loaded_layers[[sp$v]] <- rs
+          if (!is.null(sp$aux) && is.null(raw_aux[[sp$aux]])) { ra <- rs; names(ra) <- sp$aux; raw_aux[[sp$aux]] <- ra }
+        }
       }
       if (any(c("fine_bedrock_depth_cm", "lithic_outcrop_index") %in% kept_vars)) {
         f_bed <- tif_files[grepl("^anylithicdpt", tolower(basename(tif_files)))]

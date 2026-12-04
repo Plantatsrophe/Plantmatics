@@ -216,7 +216,7 @@ fit_tier0_calibrated_projection <- function(df, opts = list()) {
   classes <- sort(names(cls_tab[cls_tab >= 2L])); train_idx <- which(t0$is_tier0_dna_anchor & is_basal & row_fin & (y_all %in% classes))
   if (length(classes) < 2L || length(train_idx) < 4L) { attr(df, "tier0_projection_summary") <- empty_sum; return(df) }
 
-  pop_col <- .pick_chr_prop(df, c("population_deme_id", "coancestry_cluster"), "")
+  pop_col <- .pick_chr_prop(df, c("population_id", "geno_population_id", "population_deme_id", "coancestry_cluster"), "")
   lat <- .pick_num_prop(df, "decimalLatitude"); lon <- .pick_num_prop(df, "decimalLongitude")
   pop_vec <- ifelse(nzchar(pop_col), pop_col, ifelse(is.finite(lat) & is.finite(lon), sprintf("%.1f_%.1f", round(lat, 1), round(lon, 1)), as.character(seq_len(n))))
   oof_logits <- matrix(NA_real_, nrow = length(train_idx), ncol = length(classes)); u_pops <- unique(pop_vec[train_idx])

@@ -284,8 +284,8 @@ def render_complex_resolution_markdown(
             cl = _nz(tr.get("gmm_cluster")) or "unclustered"
             t_sub = _nz(tr.get("taxonomic_treatment_subtype")) or "Confirmed_Type_Control"
             bas = (
-                _nz(tr.get("nearest_type_basionym"))
-                or _nz(tr.get("typified_basionym"))
+                _nz(tr.get("typified_basionym"))
+                or _nz(tr.get("nearest_type_basionym"))
                 or _nz(tr.get("backbone_basionym_name"))
                 or _nz(tr.get("basionym_name"))
                 or _nz(tr.get("species_raw"))

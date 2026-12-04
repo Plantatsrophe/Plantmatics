@@ -276,22 +276,28 @@ def _build_master_row(
     slug, runs_root = slugify_taxon(sp), ws / "runs"
     s1, _ = _extract_stage_metrics(stage_name="Stage_1_Discovery", run_id=g1_eff, focal_std=sp, runs_root=runs_root, conn=conn)
     if sweep_ran:
-        _, r2, r3, r4, r5, _ = _six_stage_run_ids(f"{parent_run_id}/{slug}/", discovery_run_id=g1_eff)
+        _, r2, r3, r4, r5, r6 = _six_stage_run_ids(f"{parent_run_id}/{slug}/", discovery_run_id=g1_eff)
         _, _, _, r4_leg = _stage_run_ids(f"{parent_run_id}/{slug}/", discovery_run_id=g1_eff)
         r4_eff = r4 if (runs_root / r4).exists() else (r5 if (runs_root / r5).exists() else r4_leg)
         s2, s3, s4 = (_extract_stage_metrics(stage_name=st, run_id=rid, focal_std=sp, runs_root=runs_root, conn=conn)[0]
                       for st, rid in (("Stage_2_Complex_Triage", r2), ("Stage_3_Intraspecific_Clean", r3), ("Stage_4_Spatial_Thin_Field_Audit", r4_eff)))
+        s6 = _extract_stage_metrics(stage_name="Stage_6_Lineage_Diagnosability", run_id=r6, focal_std=sp, runs_root=runs_root, conn=conn)[0] if (runs_root / r6).exists() else {}
     else:
-        r2, s2, s3, s4 = g2, dict.fromkeys(s1, ""), dict.fromkeys(s1, ""), {"n_focal_otus": 0, "gmm_optimal_k": ""}
-    n_raw, n_misid = int(s1["n_focal_otus"] or 0) or int(n_disc), int(s2.get("n_misidentification_reassign") or 0)
+        r2, s2, s3, s4, s6 = g2, dict.fromkeys(s1, ""), dict.fromkeys(s1, ""), {"n_focal_otus": 0, "gmm_optimal_k": ""}, {}
+    n_raw = max(int(s1["n_focal_otus"] or 0), int(s2.get("n_focal_otus") or 0), int(n_disc))
+    n_misid = int(s2.get("n_focal_misidentification_reassign") or 0)
     gdi_pool = (s3.get("median_coalescent_gdi"), s2.get("median_coalescent_gdi")) if sweep_ran else (s1.get("median_coalescent_gdi"),)
     gdi = next((v for v in gdi_pool if v is not None), None)
     rep_cyto = next((s.get("reported_cytotypes") for s in (s3, s2, s1) if s.get("reported_cytotypes")), "")
     n_cyto = max((int(s.get("n_cytovouchers_linked") or 0) for s in (s3, s2, s1)), default=0)
     geno_tier = next((s.get("active_genomic_tier") for s in (s3, s2, s1) if s.get("active_genomic_tier")), "")
+    n_clean = int(s3.get("n_focal_otus") or 0)
+    n_eco_s3 = int(s3.get("n_subspecies_ecotype") or 0)
+    s6_ranks = str(s6.get("lineage_rank_calls") or "")
+    s6_has_sub = any(tok in s6_ranks for tok in ("Distinct_Species_Candidate", "Formal_Subspecies_or_Variety", "Allopatric_Disjunct_Lineage", "Ecotype_Pending_Genomics"))
     verdict = ("Genus baseline only (intraspecific sweep skipped)" if not sweep_ran else
                "Candidate cryptic lineage detected" if int(s3.get("n_cohesive_cryptic_otus") or 0) > 0 else
-               "Intraspecific ecotypic substructure detected" if int(s3.get("n_subspecies_ecotype") or 0) > 0 else "Single cohesive evolutionary lineage")
+               "Intraspecific ecotypic substructure detected" if (s6_has_sub or n_eco_s3 >= max(5, int(0.05 * max(1, n_clean)))) else "Single cohesive evolutionary lineage")
     return {
         "parent_run_id": parent_run_id, "species_standardized": sp, "species_subdir": slug,
         "leiden_complex_id": _lookup_leiden_id(ws, conn, sp, (r2, g2, g1_eff)),

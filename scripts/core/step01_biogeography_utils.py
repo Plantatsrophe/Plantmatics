@@ -46,7 +46,7 @@ from scripts.core.taxonomy_authority import (
 )
 
 EASTERN_NA_TDWG_L3_CODES: FrozenSet[str] = frozenset({
-    "ALA", "CNT", "DEL", "DWC", "FLO", "GEO", "ILL", "INI", "KTY", "MAI",
+    "ALA", "CNT", "DEL", "FLO", "GEO", "ILL", "INI", "KTY", "MAI",
     "MAS", "MRY", "MIC", "MSI", "NCA", "NWH", "NWJ", "NWY", "OHI", "PEN",
     "RHO", "SCA", "TEN", "VER", "VRG", "WDC", "WIS", "WVA", "LAB", "NBR",
     "NFL", "NSC", "ONT", "PEI", "QUE",

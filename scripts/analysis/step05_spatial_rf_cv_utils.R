@@ -256,7 +256,7 @@ compute_spatial_rf_mems <- function(df, env_vars, n_trees = 500, intraspecific_m
 
   fe <- if (exists("is_fine_edaphic_type_or_anchor_eligible", mode = "function")) is_fine_edaphic_type_or_anchor_eligible(df, 10000.0, 50000.0) else list(edaphic_ok = rep(TRUE, n), clim_ok = rep(TRUE, n), is_open_hyb = rep(FALSE, n), is_quarantined_type = rep(FALSE, n))
   elig_c <- if ("is_training_eligible_coord" %in% names(df)) as.logical(df$is_training_eligible_coord) else rep(TRUE, n); elig_c[is.na(elig_c)] <- TRUE; elig_c <- elig_c & fe$edaphic_ok & has_geo
-  elig_e <- if ("is_edaphic_eligible_coord" %in% names(df)) as.logical(df$is_edaphic_eligible_coord) else if ("coordinateUncertaintyInMeters" %in% names(df)) { u2 <- suppressWarnings(as.numeric(df$coordinateUncertaintyInMeters)); is.finite(u2) & u2 > 0.0 & u2 <= 2000.0 } else elig_c
+  elig_e <- if ("is_edaphic_eligible_coord" %in% names(df)) as.logical(df$is_edaphic_eligible_coord) else if ("coordinateUncertaintyInMeters" %in% names(df)) { u2 <- suppressWarnings(as.numeric(df$coordinateUncertaintyInMeters)); is.finite(u2) & u2 > 0.0 & u2 <= 1000.0 } else elig_c
   elig_e[is.na(elig_e)] <- FALSE; elig_e <- elig_e & fe$edaphic_ok
   det_t <- if (exists(".standardize_determiner_tier_vec", mode = "function")) .standardize_determiner_tier_vec(df) else if ("determiner_tier" %in% names(df)) as.character(df$determiner_tier) else rep("Tier_2_Silver", n)
   t_inf <- if (exists(".identify_type_specimen_vec", mode = "function")) .identify_type_specimen_vec(df) else { tf <- if ("is_type_specimen" %in% names(df)) as.logical(df$is_type_specimen) else rep(FALSE, n); tf[is.na(tf)] <- FALSE; list(is_type_specimen = tf) }
@@ -462,7 +462,7 @@ compute_spatial_rf_mems <- function(df, env_vars, n_trees = 500, intraspecific_m
   fpred <- rep(NA_character_, n); fpred[anc_i] <- oof_p; fblk <- rep(NA_character_, n); fblk[anc_i] <- as.character(fids)
   if (length(pas_i) > 0L) {
     X_pas_rf <- if (!is.null(cat_df)) cbind(as.data.frame(X_env[pas_i, , drop = FALSE], check.names = FALSE), cat_df[pas_i, , drop = FALSE]) else as.data.frame(X_env[pas_i, , drop = FALSE])
-    pp <- if (requireNamespace("ranger", quietly = TRUE)) { pr <- stats::predict(tm$rf_prob_anchor, data = X_pas_rf, num.threads = rf_th)$predictions; if (!is.matrix(pr)) matrix(pr, nrow = length(pas_i), dimnames = list(NULL, names(pr))) else pr } else stats::predict(tm$rf_prob_anchor, newdata = X_env[pas_i, , drop = FALSE], type = "prob")
+    pp <- if (requireNamespace("ranger", quietly = TRUE)) { pr <- stats::predict(tm$rf_prob_anchor, data = X_pas_rf, num.threads = rf_th)$predictions; if (!is.matrix(pr)) matrix(pr, nrow = length(pas_i), dimnames = list(NULL, names(pr))) else pr } else stats::predict(tm$rf_prob_anchor, newdata = X_pas_rf, type = "prob")
     pp <- .calibrate_small_n_rf_probs(pp, y_anc, 10L); for (cl in intersect(colnames(pp), clv)) fmat[pas_i, cl] <- pp[, cl]; fpred[pas_i] <- colnames(pp)[max.col(pp, ties.method = "first")]
   }
   p_pr <- apply(fmat, 1L, function(r) if (all(is.na(r))) NA_real_ else max(r, na.rm = TRUE))

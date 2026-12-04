@@ -358,7 +358,7 @@ def compute_leaf_ect_descriptor(
                 g.add_cycle(cyc)
             g.center_coordinates(center_type="bounding_box")
             g.scale_coordinates(1.0)
-            calc = ECT(num_dirs=eff_dirs, thresholds=np.linspace(0.0, 1.0, eff_dirs), bound_radius=1.0).calculate(g)
+            calc = ECT(num_dirs=eff_dirs, thresholds=np.linspace(-1.0, 1.0, eff_thresh), bound_radius=1.0).calculate(g)
             ect_raw = np.asarray(calc.T, dtype=np.float32)
             thetas = np.asarray(calc.directions.thetas, dtype=np.float32)
             ect_mat = np.asarray(ect_compute.tip_up_directions(ect_raw, thetas)[0], dtype=np.float32)

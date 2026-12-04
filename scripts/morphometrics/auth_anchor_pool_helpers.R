@@ -125,7 +125,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
               cov_shift_m <- tcrossprod(d_mu_m) + diag(sum(d_mu_m^2) / max(1.0, p_eff), nrow = p_eff, ncol = p_eff)
             }
             cov_m <- (if (!is.null(st_m)) {
-              st_m$cov + diag(1e-5, nrow = p_eff, ncol = p_eff)
+              (if (!is.null(st_m$scale_mat)) st_m$scale_mat else st_m$cov) + diag(1e-5, nrow = p_eff, ncol = p_eff)
             } else if (nrow(Xm_fit) >= (p_eff + 3L)) {
               0.65 * stats::cov(Xm_fit) + 0.35 * S_sub_pool + diag(1e-5, nrow = p_eff, ncol = p_eff)
             } else {
@@ -176,7 +176,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
             cov_shift_gs <- tcrossprod(d_mu_gs) + diag(sum(d_mu_gs^2) / max(1.0, p_eff), nrow = p_eff, ncol = p_eff)
           }
           cov_gs <- (if (!is.null(st_gs)) {
-            st_gs$cov + diag(1e-5, nrow = p_eff, ncol = p_eff)
+            (if (!is.null(st_gs$scale_mat)) st_gs$scale_mat else st_gs$cov) + diag(1e-5, nrow = p_eff, ncol = p_eff)
           } else if (nrow(X_gs_fit) >= (p_eff + 3L)) {
             0.75 * stats::cov(X_gs_fit) + 0.25 * S_sub_pool + diag(1e-4, nrow = p_eff, ncol = p_eff)
           } else {

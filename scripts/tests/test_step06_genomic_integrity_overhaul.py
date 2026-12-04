@@ -124,6 +124,17 @@ class TestStep06GenomicIntegrityOverhaul(unittest.TestCase):
             msci_txt = ctl_path.read_text(encoding="utf-8")
             self.assertIn("species&tree = 2 PopA PopB", msci_txt)
             self.assertIn("(PopA,PopB);", msci_txt)
+            # 4-taxon UPGMA guide tree must cluster sequence-similar (PopA,PopC) and (PopB,PopD) rather than alphabetical (PopA,PopB)
+            _, ctl4 = export_bpp_msci_files(
+                sample_ids=["S1", "S2", "S3", "S4"],
+                taxa_labels=["PopA", "PopB", "PopC", "PopD"],
+                seqs=["AAAAAAAAAAAA", "TTTTTTTTTTTT", "AAAAAAAAAAAAC"[:12], "TTTTTTTTTTTTG"[:12]],
+                block_slices=[(0, 12)],
+                out_dir=tp / "bpp4",
+            )
+            txt4 = ctl4.read_text(encoding="utf-8")
+            self.assertTrue("(PopA,PopC)" in txt4 or "(PopC,PopA)" in txt4, txt4)
+            self.assertTrue("(PopB,PopD)" in txt4 or "(PopD,PopB)" in txt4, txt4)
 
     def test_05_warm_r_quartet_backbone_ld_thinning_triangular_fbranch_and_step07_guards(self) -> None:
         """Verify gene-tree quartet qCF, 1-SNP/tag LD thinning, triangulaR parents, signed f_dM, and Step 07 guards."""
@@ -185,6 +196,21 @@ class TestStep06GenomicIntegrityOverhaul(unittest.TestCase):
         )
         stopifnot(all(hq$hybrid_class[1:6] == "Pure_Parent_1"), all(hq$hybrid_class[7:12] == "Pure_Parent_2"))
         stopifnot(all(hq$hybrid_class[13:14] == "F1_Hybrid"))
+
+        # 3b. Fractional tetraploid 0.25 dosage stays near h=0.25 (unbiased) and non-fixed 0.20/0.80 parents stay pure
+        G_poly <- rbind(
+          matrix(0.0, nrow = 6L, ncol = n_loc_h),
+          matrix(1.0, nrow = 6L, ncol = n_loc_h),
+          matrix(0.25, nrow = 2L, ncol = n_loc_h)
+        )
+        rownames(G_poly) <- c(paste0("P1_", 1:6), paste0("P2_", 1:6), "BC1_4X_1", "BC1_4X_2")
+        colnames(G_poly) <- sprintf("RAD%03d:15", seq_len(n_loc_h))
+        hq_poly <- compute_hybrid_index_q12(
+          data.frame(genetic_sample_id = rownames(G_poly), species_standardized = c(rep("Packera dubia", 6L), rep("Packera anonyma", 6L), "Packera dubia", "Packera dubia"),
+                     is_putative_novel_or_hybrid_query = c(rep(0L, 12L), 1L, 1L), stringsAsFactors = FALSE),
+          G_poly, p1_vec = rep("Packera dubia", 14L), p2_vec = rep("Packera anonyma", 14L)
+        )
+        stopifnot(all(abs(hq_poly$hybrid_index_h[13:14] - 0.25) < 0.05), all(hq_poly$hybrid_class[13:14] == "BC1_Parent_1"))
 
         # 4. Step 07 cytology integration decouples DNA-inferred ploidy from empirical CCDB taxon_reported_cytotypes
         df_c7 <- data.frame(

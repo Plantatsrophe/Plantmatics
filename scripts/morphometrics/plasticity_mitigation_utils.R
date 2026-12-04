@@ -40,10 +40,11 @@ merge_voucher_phenophase_covariates <- function(df, harmonics_path = NULL, vouch
       on.exit(if (exists("disconnect_packera_db", mode = "function")) disconnect_packera_db(conn) else tryCatch(DBI::dbDisconnect(conn), error = function(e) NULL), add = TRUE)
       if (isTRUE(tryCatch(DBI::dbExistsTable(conn, "voucher_reproductive_phenology"), error = function(e) FALSE))) {
         avail_f <- tryCatch(DBI::dbListFields(conn, "voucher_reproductive_phenology"), error = function(e) character(0))
-        want_f <- intersect(c("catalogNumber", "plant_individual_id", "n_anthesis", "n_bud", "n_fruiting", "n_senescent", "total_capitula", "corymb_head_count_est", "radiate_head_fraction", "phenological_state", "is_verified_anthesis"), avail_f)
+        want_f <- intersect(c("catalogNumber", "plant_individual_id", "n_anthesis", "n_bud", "n_fruiting", "n_senescent", "total_capitula", "corymb_head_count_est", "radiate_head_fraction", "phenological_state", "voucher_phenological_state", "is_verified_anthesis"), avail_f)
         if ("catalogNumber" %in% want_f && length(want_f) >= 2L) {
           q_cols <- paste(vapply(want_f, function(cl) as.character(DBI::dbQuoteIdentifier(conn, cl)), character(1)), collapse = ", ")
           ph_df <- tryCatch(DBI::dbGetQuery(conn, sprintf("SELECT %s FROM voucher_reproductive_phenology;", q_cols)), error = function(e) NULL)
+          if (is.data.frame(ph_df) && !("phenological_state" %in% names(ph_df)) && ("voucher_phenological_state" %in% names(ph_df))) ph_df$phenological_state <- ph_df$voucher_phenological_state
         }
       }
     }
@@ -300,6 +301,18 @@ merge_plastic_gmm_components_ridgeline <- function(
     if (is.null(best_pair)) break
     grps[[best_pair[1L]]] <- c(grps[[best_pair[1L]]], grps[[best_pair[2L]]]); grps[[best_pair[2L]]] <- NULL
     merged_any <- TRUE
+  }
+  if (isTRUE(intraspecific_mode) && nrow(X_core) >= 25L && length(grps) >= 2L) {
+    min_sp <- max(5L, as.integer(floor(0.05 * nrow(X_core))))
+    repeat {
+      if (length(grps) < 2L) break
+      g_sz <- vapply(grps, function(ix) sum(nk_0[ix]), numeric(1L)); sm_i <- which(g_sz < min_sp)
+      if (length(sm_i) == 0L) break
+      a_sm <- sm_i[which.min(g_sz[sm_i])]; oth <- setdiff(seq_along(grps), a_sm)
+      mu_g <- function(ix) colSums(do.call(rbind, lapply(ix, function(k) mus_0[[k]] * nk_0[k]))) / max(sum(nk_0[ix]), 1e-12)
+      mu_sm <- mu_g(grps[[a_sm]]); b_tgt <- oth[which.min(vapply(oth, function(bi) sum((mu_sm - mu_g(grps[[bi]]))^2), numeric(1L)))]
+      grps[[b_tgt]] <- c(grps[[b_tgt]], grps[[a_sm]]); grps[[a_sm]] <- NULL; merged_any <- TRUE
+    }
   }
   Z_out <- do.call(cbind, lapply(grps, function(idx) rowSums(Z_eval[, idx, drop = FALSE])))
   best_k <- ncol(Z_out)

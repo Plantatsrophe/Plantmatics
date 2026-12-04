@@ -225,7 +225,7 @@ adjudicate_spatial_outlier_consensus <- function(df, sp_out_res = NULL, is_intra
   typ_m <- if ("is_typical_morphotype" %in% names(df)) .so_to_bool(df$is_typical_morphotype, n) else rep(FALSE, n)
   min_cong_tx <- .so_pick_chr(df, c("min_congener_taxon"), n, default = "")
   min_cong_d2 <- .so_pick_num(df, c("min_congener_mahal_d2"), n)
-  osr_df <- .so_pick_num(df, c("osr_df"), n); osr_df[!is.finite(osr_df) | osr_df < 1.0] <- 5.0
+  osr_df <- .so_pick_num(df, c("open_set_df", "osr_df"), n); osr_df[!is.finite(osr_df) | osr_df < 1.0] <- 5.0
 
   edaph_sp <- .so_pick_chr(df, c("edaphic_best_fit_taxon", "rf_predicted_taxon"), n, default = "")
   rf_p <- .so_pick_num(df, c("rf_predicted_prob"), n)
@@ -240,6 +240,8 @@ adjudicate_spatial_outlier_consensus <- function(df, sp_out_res = NULL, is_intra
   g_prob <- .so_pick_num(df, c("geno_posterior_prob"), n)
   g_qc <- if ("geno_quality_pass" %in% names(df)) .so_to_bool(df$geno_quality_pass, n) else rep(FALSE, n)
   g_adm <- if ("is_geno_admixed" %in% names(df)) .so_to_bool(df$is_geno_admixed, n) else rep(FALSE, n)
+  g_tier <- .so_pick_chr(df, c("geno_linkage_tier", "linkage_tier"), n, default = "")
+  g_direct <- if (any(c("geno_linkage_tier", "linkage_tier") %in% names(df))) (g_tier %in% c("G1_Direct_Voucher", "G1_Exsiccatae_Isoduplicate", "G2_Population_Voucher_Proxy")) else rep(TRUE, n)
 
   verdict <- rep("None", n)
   alt_tx <- rep(NA_character_, n)
@@ -293,7 +295,7 @@ adjudicate_spatial_outlier_consensus <- function(df, sp_out_res = NULL, is_intra
     # Block 4: Genomics
     b4 <- "neutral"
     b4_alt <- NA_character_
-    if (g_qc[i] && !g_adm[i] && nzchar(g_pred[i]) && is.finite(g_prob[i]) && g_prob[i] >= 0.85) {
+    if (g_direct[i] && g_qc[i] && !g_adm[i] && nzchar(g_pred[i]) && is.finite(g_prob[i]) && g_prob[i] >= 0.85) {
       if (g_pred[i] == gsp) b4 <- "confirm" else { b4 <- "contradict"; b4_alt <- g_pred[i] }
     }
 
@@ -304,7 +306,7 @@ adjudicate_spatial_outlier_consensus <- function(df, sp_out_res = NULL, is_intra
     n_cont_v[i] <- as.integer(n_cont)
 
     cand_alt <- if (!is.na(b4_alt)) b4_alt else if (!is.na(b1_alt)) b1_alt else b2_alt
-    if (!is_intra && (b4 == "contradict" || (n_cont >= 2L && n_conf == 0L) || (b1 == "contradict" && b2 == "contradict")) && !is.na(cand_alt) && nzchar(cand_alt) && cand_alt != gsp) {
+    if (!is_intra && b4 != "confirm" && (b4 == "contradict" || (n_cont >= 2L && n_conf == 0L) || (b1 == "contradict" && b2 == "contradict")) && !is.na(cand_alt) && nzchar(cand_alt) && cand_alt != gsp) {
       verdict[i] <- "Misidentification_Reassign"
       alt_tx[i] <- cand_alt
       rat_v[i] <- sprintf(

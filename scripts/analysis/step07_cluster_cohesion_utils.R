@@ -403,8 +403,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         rk <- paste(sp_k, rg_nm, sep = "||")
         idx_rg <- er_rows[mv$eco_reg_dv[er_rows] == rg_nm & t1_pure_all[er_rows] & !mv$open_hyb_dv[er_rows]]
         if (length(idx_rg) == 0L) { sec_eco_cohesion_map[[rk]] <- FALSE; next }
-        ev_ok <- if (n < 50L && !has_cc_g) length(idx_rg) >= 3L else (length(unique(gathering_event_key_all[idx_rg])) >= 5L && length(unique(spatial_deme_vec[idx_rg])) >= min(3L, max(1L, length(unique(spatial_deme_vec[er_rows])))))
-        d_m <- stats::median(d_edaph_all[idx_rg], na.rm = TRUE); sz_m <- stats::median(mv$ss_edaph_z_dv[idx_rg], na.rm = TRUE)
+        ev_ok <- if (n < 50L) length(idx_rg) >= 3L else (length(unique(gathering_event_key_all[idx_rg])) >= 5L && length(unique(spatial_deme_vec[idx_rg])) >= min(3L, max(1L, length(unique(spatial_deme_vec[er_rows])))))
+        d_m <- stats::median(d_edaph_all[idx_rg], na.rm = TRUE); sz_m <- stats::median(ifelse(is.finite(mv$ss_edaph_z_dv[idx_rg]), mv$ss_edaph_z_dv[idx_rg], edaph_z_all[idx_rg]), na.rm = TRUE)
         cv_v <- mv$srf_cv_acc_dv[idx_rg]; cv_ok <- !any(is.finite(cv_v)) || (stats::median(cv_v[is.finite(cv_v)], na.rm = TRUE) >= 0.70)
         sig_eco <- cv_ok && ((is.finite(d_m) && d_m < 0.35) || (is.finite(sz_m) && sz_m > 2.0))
         het_tp_rg <- er_rows[mv$eco_reg_dv[er_rows] == rg_nm & mv$is_type_dv[er_rows] & (mv$is_het_audit_dv[er_rows] | (!is.na(mv$conc_syn_dv[er_rows]) & mv$conc_syn_dv[er_rows] == "Heterotypic_Synonym"))]
@@ -438,7 +438,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       idx_mn <- which(sp_clean_vec == sp_k & mv$bio_sec_dv != sn & is.finite(lat_v_cl) & t1_pure_all & !mv$open_hyb_dv)
       if (length(idx_dj) == 0L || length(idx_mn) == 0L) { disjunct_sector_pass_map[[dk]] <- FALSE; next }
       gap_ok <- any(is.finite(mv$disj_gap_dv[idx_dj]) & mv$disj_gap_dv[idx_dj] >= 250.0)
-      ev_dj <- if (n < 50L && !has_cc_g) length(idx_dj) >= 3L else (length(unique(gathering_event_key_all[idx_dj])) >= 5L && length(unique(spatial_deme_vec[idx_dj])) >= min(3L, max(1L, length(unique(spatial_deme_vec[idx_dj])))))
+      ev_dj <- if (n < 50L && !has_cc_g) length(idx_dj) >= 3L else (length(unique(gathering_event_key_all[idx_dj])) >= 5L && length(unique(spatial_deme_vec[idx_dj])) >= min(3L, max(1L, length(unique(spatial_deme_vec[c(idx_dj, idx_mn)])))))
       g_dj <- mv$geno_gcl_dv[idx_dj]; g_dj <- g_dj[grepl("^Geno_Cluster_", g_dj)]; g_mn <- mv$geno_gcl_dv[idx_mn]; g_mn <- g_mn[grepl("^Geno_Cluster_", g_mn)]
       sig_gd <- (length(g_dj) > 0L && length(g_mn) > 0L && length(intersect(unique(g_dj), unique(g_mn))) == 0L); cz_dj <- mv$clim_z_dv[idx_dj]
       disjunct_sector_pass_map[[dk]] <- isTRUE(gap_ok && ev_dj && (sig_gd || .morph_contrast_pass(idx_mn, idx_dj) || (any(is.finite(cz_dj)) && stats::median(cz_dj[is.finite(cz_dj)], na.rm = TRUE) > 1.5)))

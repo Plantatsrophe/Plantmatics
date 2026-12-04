@@ -306,7 +306,7 @@ if (!exists(".sort_numbered_pc_cols", mode = "function")) {
           if ("usda_county_status" %in% vf) "AND (v.determiner_tier = 'Tier_0_Type_Anchor' OR COALESCE(LOWER(TRIM(v.usda_county_status)), '') NOT IN ('out_of_range', 'natureserve_exotic_or_waif'))" else "",
           if ("exsiccatae_taxonomic_conflict" %in% vf) "AND (v.determiner_tier = 'Tier_0_Type_Anchor' OR COALESCE(v.exsiccatae_taxonomic_conflict, 0) = 0)" else "",
           if ("is_centroid_or_inst_coord" %in% vf) "AND (v.determiner_tier = 'Tier_0_Type_Anchor' OR COALESCE(v.is_centroid_or_inst_coord, 0) = 0)" else "",
-          "AND NOT EXISTS (SELECT 1 FROM curation_triage ct WHERE ct.catalogNumber = v.catalogNumber AND ct.taxonomic_treatment_subtype = 'Misidentification_Reassign');")
+          "AND v.catalogNumber NOT IN (SELECT DISTINCT catalogNumber FROM curation_triage WHERE taxonomic_treatment_subtype = 'Misidentification_Reassign');")
         db_syntopy_rows <- tryCatch(DBI::dbGetQuery(c_geo, q_syn), error = function(e) NULL)
       }
     }, error = function(e) NULL)

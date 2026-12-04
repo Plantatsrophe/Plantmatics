@@ -190,7 +190,7 @@ compute_genetree_quartet_concordance <- function(tree_list, active_taxa, max_qua
   nqs <- if (nrow(qcf_df) > 0L) round(mean(qcf_df$quartet_support, na.rm = TRUE), 4) else NA_real_
 
   tx_rows <- lapply(use_taxa, function(tx) {
-    hit <- grepl(tx, qcf_df$quartet_id, fixed = TRUE)
+    hit <- vapply(strsplit(as.character(qcf_df$quartet_id), ";", fixed = TRUE), function(toks) tx %in% toks, logical(1L))
     if (!any(hit)) return(NULL)
     data.frame(
       taxon = tx,

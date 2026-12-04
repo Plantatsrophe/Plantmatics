@@ -31,6 +31,13 @@ _LITHIC_SERIES_RE = re.compile(
     re.I,
 )
 _LITHIC_WORD_RE = re.compile(r"(^|[^a-z0-9_])lithic($|[^a-z0-9_])", re.I)
+_ANTHRO_NONROCK_RE = re.compile(r"(^|[^a-z0-9_])(urban land|water|dumps|pits|quarries|udorthents|borrow|beaches)($|[^a-z0-9_])", re.I)
+_SYNTHETIC_LEGACY_MUNAMES = frozenset({
+    "Rock outcrop-Wake complex, 2 to 10 percent slopes", "Gladeville-Rock outcrop complex, 2 to 12 percent slopes",
+    "Cecil sandy clay loam, 2 to 8 percent slopes", "Appling sandy loam, 2 to 6 percent slopes",
+    "Wagram sand, 0 to 6 percent slopes", "Tama silt loam, 0 to 2 percent slopes",
+    "Generic Upland loam, 1 to 5 percent slopes",
+})
 
 
 def _to_bool(val: Any) -> Optional[bool]:
@@ -54,6 +61,9 @@ def _classify_outcrop_row(
     existing_outcrop_class: str = "",
 ) -> Tuple[int, str]:
     desc = f"{muname} {taxsuborder} {taxgreatgroup}".lower()
+    mu_lc = (muname or "").lower()
+    if _ANTHRO_NONROCK_RE.search(mu_lc) and not re.search(r"rock outcrop|rock land|flatrock|glade", mu_lc):
+        return 0, "Non-outcrop matrix"
     is_shallow = (ro_pct is not None and ro_pct >= 15.0) or (ss_bed is not None and ss_bed <= 50.0)
     is_txt = bool(_LITHIC_SERIES_RE.search(desc) or _LITHIC_WORD_RE.search(desc))
     is_serp = bool(re.search(r"chrome|trego|conowingo|aldino|serpentin|ultramafic|peridotit", desc)) or (
@@ -64,27 +74,19 @@ def _classify_outcrop_row(
     is_sand = bool(re.search(r"ramsey|lily|sewanee|goldston|manteo|berks|weikert|shale|sandstone|quartzit|channery", desc))
     is_gran = bool(re.search(r"wake|louisburg|ashlar|rion|wateree|flatrock|granit|gneiss|felsic", desc))
 
-    is_out = bool(is_shallow or is_txt or is_serp or (existing_outcrop_flag is True))
+    is_out = bool(is_shallow or is_txt or is_serp or (existing_outcrop_flag is True and not mu_lc))
     if not is_out:
         return 0, "Non-outcrop matrix"
     if existing_outcrop_class and existing_outcrop_class not in ("Non-outcrop matrix", "NA", ""):
         return 1, existing_outcrop_class
-    if is_serp:
-        return 1, "Serpentine"
-    if is_mafic or sgmc_lith == "Mafic_Igneous_Metamorphic":
-        return 1, "Diabase/Mafic glade"
-    if is_lime or sgmc_lith == "Carbonate_Calcareous":
-        return 1, "Limestone glade"
-    if is_gran or sgmc_lith == "Felsic_Granitic_Gneiss":
-        return 1, "Granitic flatrock"
-    if is_sand or sgmc_lith == "Siliciclastic_Consolidated":
-        return 1, "Sandstone/Siliceous"
-    if ph is not None and ph >= 6.8:
-        return 1, "Limestone glade"
-    if cec is not None and cec >= 20.0 and (sand is None or sand < 50.0):
-        return 1, "Diabase/Mafic glade"
-    if sand is not None and sand >= 60.0 and (ph is None or ph <= 5.5):
-        return 1, "Granitic flatrock"
+    if is_serp: return 1, "Serpentine"
+    if is_mafic or sgmc_lith == "Mafic_Igneous_Metamorphic": return 1, "Diabase/Mafic glade"
+    if is_lime or sgmc_lith == "Carbonate_Calcareous": return 1, "Limestone glade"
+    if is_gran or sgmc_lith == "Felsic_Granitic_Gneiss": return 1, "Granitic flatrock"
+    if is_sand or sgmc_lith == "Siliciclastic_Consolidated": return 1, "Sandstone/Siliceous"
+    if ph is not None and ph >= 6.8: return 1, "Limestone glade"
+    if cec is not None and cec >= 20.0 and (sand is None or sand < 50.0): return 1, "Diabase/Mafic glade"
+    if sand is not None and sand >= 60.0 and (ph is None or ph <= 5.5): return 1, "Granitic flatrock"
     return 1, "Sandstone/Siliceous"
 
 
@@ -96,36 +98,34 @@ def _load_ssurgo_batch_records(ssurgo_dir: Path) -> Dict[str, Dict[str, Any]]:
     for csv_p in sorted(ssurgo_dir.glob("ssurgo_batch_*.csv")):
         try:
             with csv_p.open("r", encoding="utf-8", errors="replace", newline="") as fh:
-                for row in csv.DictReader(fh):
-                    cat = str(row.get("catalogNumber") or "").strip()
-                    if not cat:
-                        continue
-                    cur = out.get(cat)
-                    ro = _to_float(row.get("ssurgo_rock_outcrop_pct"))
-                    bd = _to_float(row.get("ssurgo_bedrock_depth_cm"))
-                    is_o = _to_bool(row.get("is_rock_outcrop"))
-                    oc = str(row.get("outcrop_class") or "").strip()
-                    score = (
-                        (4 if is_o else 0)
-                        + (3 if ro is not None and ro >= 15.0 else 0)
-                        + (2 if bd is not None else 0)
-                        + (1 if oc and oc != "Non-outcrop matrix" else 0)
-                        + (1 if str(row.get("muname") or "").strip() else 0)
-                    )
-                    if cur is None or score > cur["_score"]:
-                        out[cat] = {
-                            "_score": score,
-                            "musym": str(row.get("musym") or "").strip() or None,
-                            "muname": str(row.get("muname") or "").strip() or None,
-                            "taxsuborder": str(row.get("taxsuborder") or "").strip() or None,
-                            "taxgreatgroup": str(row.get("taxgreatgroup") or "").strip() or None,
-                            "is_rock_outcrop": is_o,
-                            "outcrop_class": oc or None,
-                            "ssurgo_rock_outcrop_pct": ro,
-                            "ssurgo_lithic_series_pct": _to_float(row.get("ssurgo_lithic_series_pct")),
-                            "ssurgo_bedrock_depth_cm": bd,
-                            "ssurgo_aws_0_50cm": _to_float(row.get("ssurgo_aws_0_50cm")),
-                        }
+                reader = csv.DictReader(fh)
+                fnames = set(reader.fieldnames or [])
+                has_full_sda = "ssurgo_bedrock_depth_cm" in fnames and "ssurgo_rock_outcrop_pct" in fnames
+                batch_rows = list(reader)
+            # Reject legacy 9-col synthetic demo fallback batches (only hardcoded demo soil names)
+            if not has_full_sda:
+                mus = {str(rw.get("muname") or "").strip() for rw in batch_rows if str(rw.get("muname") or "").strip()}
+                if mus and mus.issubset(_SYNTHETIC_LEGACY_MUNAMES):
+                    continue
+            mtime = csv_p.stat().st_mtime
+            for row in batch_rows:
+                cat = str(row.get("catalogNumber") or "").strip()
+                if not cat:
+                    continue
+                cur = out.get(cat)
+                ro, bd, is_o = _to_float(row.get("ssurgo_rock_outcrop_pct")), _to_float(row.get("ssurgo_bedrock_depth_cm")), _to_bool(row.get("is_rock_outcrop"))
+                oc, mu_s = str(row.get("outcrop_class") or "").strip(), str(row.get("muname") or "").strip()
+                score = (10 if has_full_sda else 0) + (4 if bd is not None else 0) + (3 if ro is not None else 0) + (2 if mu_s else 0)
+                if cur is None or (score, mtime) > (cur["_score"], cur["_mtime"]):
+                    out[cat] = {
+                        "_score": score, "_mtime": mtime, "_has_full_sda": has_full_sda,
+                        "musym": str(row.get("musym") or "").strip() or None, "muname": mu_s or None,
+                        "taxsuborder": str(row.get("taxsuborder") or "").strip() or None,
+                        "taxgreatgroup": str(row.get("taxgreatgroup") or "").strip() or None,
+                        "is_rock_outcrop": is_o, "outcrop_class": oc or None,
+                        "ssurgo_rock_outcrop_pct": ro, "ssurgo_lithic_series_pct": _to_float(row.get("ssurgo_lithic_series_pct")),
+                        "ssurgo_bedrock_depth_cm": bd, "ssurgo_aws_0_50cm": _to_float(row.get("ssurgo_aws_0_50cm")),
+                    }
         except Exception:
             continue
     return out
@@ -352,13 +352,28 @@ def repair_environmental_cache(
         ss = ss_map.get(cat, {})
         rb = raster_map.get(llk, {})
 
-        muname = str(ss.get("muname") or r.get("muname") or "").strip()
-        musym = str(ss.get("musym") or r.get("musym") or "").strip()
-        taxsub = str(ss.get("taxsuborder") or r.get("taxsuborder") or "").strip()
-        taxgg = str(ss.get("taxgreatgroup") or r.get("taxgreatgroup") or "").strip()
-        ro_pct = ss.get("ssurgo_rock_outcrop_pct") if ss.get("ssurgo_rock_outcrop_pct") is not None else _to_float(r.get("ssurgo_rock_outcrop_pct"))
-        lith_pct = ss.get("ssurgo_lithic_series_pct") if ss.get("ssurgo_lithic_series_pct") is not None else _to_float(r.get("ssurgo_lithic_series_pct"))
-        ss_bed = ss.get("ssurgo_bedrock_depth_cm") if ss.get("ssurgo_bedrock_depth_cm") is not None else _to_float(r.get("ssurgo_bedrock_depth_cm"))
+        raw_mu = str(r.get("muname") or "").strip()
+        is_poisoned_legacy = raw_mu in _SYNTHETIC_LEGACY_MUNAMES and not ss.get("_has_full_sda") and not ss.get("muname")
+        if is_poisoned_legacy:
+            muname, musym, taxsub, taxgg = "", "", "", ""
+            ro_pct, lith_pct, ss_bed = None, 0.0, None
+            ex_out_flag, ex_out_cls = False, "Non-outcrop matrix"
+        elif ss.get("muname") or ss.get("_has_full_sda"):
+            muname = str(ss.get("muname") or "").strip()
+            musym = str(ss.get("musym") or "").strip()
+            taxsub = str(ss.get("taxsuborder") or "").strip()
+            taxgg = str(ss.get("taxgreatgroup") or "").strip()
+            ro_pct = ss.get("ssurgo_rock_outcrop_pct") if ss.get("ssurgo_rock_outcrop_pct") is not None else _to_float(r.get("ssurgo_rock_outcrop_pct"))
+            lith_pct = ss.get("ssurgo_lithic_series_pct")
+            ss_bed = ss.get("ssurgo_bedrock_depth_cm") if ss.get("ssurgo_bedrock_depth_cm") is not None else _to_float(r.get("ssurgo_bedrock_depth_cm"))
+            ex_out_flag = ss.get("is_rock_outcrop")
+            ex_out_cls = str(ss.get("outcrop_class") or "").strip()
+        else:
+            muname, musym = raw_mu, str(r.get("musym") or "").strip()
+            taxsub, taxgg = str(r.get("taxsuborder") or "").strip(), str(r.get("taxgreatgroup") or "").strip()
+            ro_pct, lith_pct = _to_float(r.get("ssurgo_rock_outcrop_pct")), _to_float(r.get("ssurgo_lithic_series_pct"))
+            ss_bed = _to_float(r.get("ssurgo_bedrock_depth_cm"))
+            ex_out_flag, ex_out_cls = _to_bool(r.get("is_rock_outcrop")), str(r.get("outcrop_class") or "").strip()
         sol_bed = _to_float(r.get("solus_resdept_cm"))
         aws50 = ss.get("ssurgo_aws_0_50cm") if ss.get("ssurgo_aws_0_50cm") is not None else _to_float(r.get("ssurgo_aws_0_50cm"))
         sgmc_l = str(r.get("sgmc_lithology_class") or "").strip()
@@ -376,8 +391,8 @@ def repair_environmental_cache(
         is_out, ocl = _classify_outcrop_row(
             muname, taxsub, taxgg, sgmc_l, ro_pct, ss_bed_eff,
             _to_float(r.get("fine_soil_ph")), _to_float(r.get("fine_soil_sand")), _to_float(r.get("fine_soil_cec")),
-            existing_outcrop_flag=(ss.get("is_rock_outcrop") if ss.get("is_rock_outcrop") is True else _to_bool(r.get("is_rock_outcrop"))),
-            existing_outcrop_class=str(ss.get("outcrop_class") or r.get("outcrop_class") or "").strip(),
+            existing_outcrop_flag=ex_out_flag,
+            existing_outcrop_class=ex_out_cls,
         )
         if is_out == 1:
             n_outcrop_on += 1

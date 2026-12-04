@@ -231,7 +231,7 @@ fetch_step04_morphometrics_from_db <- function(
       "morphometric_outlier_flag", "misidentification_flag", "triage_priority", "discordance_reason",
       "has_empirical_type_anchor", "type_morph_mahal_d2", "nearest_type_morph_taxon", "nearest_type_basionym", "nearest_type_basionym_d2",
       "type_morph_concordance", "is_typical_morphotype", "min_congener_mahal_d2", "min_congener_taxon", "open_set_novelty_p", "open_set_df",
-      "is_confident_label_noise", "selected_morph_features", "hgb_predicted_taxon", "hgb_posterior_prob",
+      "is_confident_label_noise", "selected_morph_features", "linear_cda_predicted_taxon", "linear_cda_posterior_prob", "hgb_predicted_taxon", "hgb_posterior_prob",
       "complex_local_taxon", "rare_taxon_lr_alert", "rare_taxon_lr_score", "student_t_gmm_k", "student_t_2dbic",
       "morph_loio_cv_acc", "morph_spatial_cv_acc", grep("_std$", names(df), value = TRUE)
     ))
@@ -264,6 +264,9 @@ persist_step04_to_sqlite <- function(
   if (!("plant_individual_id" %in% names(df_db))) df_db$plant_individual_id <- 0L
   df_db$plant_individual_id[is.na(df_db$plant_individual_id)] <- 0L
 
+  .migrate_dynamic_sqlite_table_r(conn, "otu_morphometrics")
+  s04_clear <- intersect(c("gmm_cluster", "gmm_uncertainty", "cda_predicted_taxon", "cda_posterior_prob", "linear_cda_predicted_taxon", "linear_cda_posterior_prob", "cda_oof_posterior_prob", "cl_target_threshold", "self_morph_mahal_d2", "self_morph_df", "cda_second_taxon", "cda_second_posterior_prob", "cda_posterior_margin", "loocv_accuracy", "can1", "can2", "can3", "ecoregion_cda_predicted", "ecoregion_cda_posterior_prob", "ecoregion_can1", "ecoregion_can2", "morphometric_outlier_flag", "misidentification_flag", "triage_priority", "discordance_reason", "has_empirical_type_anchor", "type_morph_mahal_d2", "nearest_type_morph_taxon", "nearest_type_basionym", "nearest_type_basionym_d2", "type_morph_concordance", "is_typical_morphotype", "min_congener_mahal_d2", "min_congener_taxon", "open_set_novelty_p", "open_set_df", "is_confident_label_noise", "selected_morph_features", "hgb_predicted_taxon", "hgb_posterior_prob", "complex_local_taxon", "rare_taxon_lr_alert", "rare_taxon_lr_score", "student_t_gmm_k", "student_t_2dbic", "morph_loio_cv_acc", "morph_spatial_cv_acc"), DBI::dbListFields(conn, "otu_morphometrics"))
+  if (length(s04_clear) > 0L) tryCatch(DBI::dbExecute(conn, sprintf("UPDATE otu_morphometrics SET %s WHERE run_id = $1;", paste(sprintf("%s = NULL", s04_clear), collapse = ", ")), params = list(rid)), error = function(e) NULL)
   db_upsert_dataframe(
     conn,
     table_name = "otu_morphometrics",

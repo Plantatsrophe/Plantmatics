@@ -361,10 +361,12 @@ def extract_root_habit_and_corymb_geometry(
 def attach_leaf_tier2_attrs(
     inst: Any, pmask_u8: np.ndarray, img_bgr: np.ndarray, sheet_h: int, sheet_w: int,
     paper_lab: Optional[Tuple[float, float, float]], pixels_per_mm: Optional[float], is_calibrated_mm: bool,
-    sheet_acuity: Optional[float] = None,
+    sheet_acuity: Optional[float] = None, is_upright_mask: bool = False,
 ) -> None:
     """Attach Tier 2 sinus/lobe geometry and resolution-gated native-sheet vestiture attributes to a DetectedInstance."""
-    sl_tr = extract_leaf_sinus_and_lobe_traits(pmask_u8, pixels_per_mm=pixels_per_mm, is_calibrated_mm=is_calibrated_mm)
+    ws = float(getattr(inst, "work_scale", 1.0) or 1.0)
+    eff_ppm = (float(pixels_per_mm) * ws) if (is_upright_mask and pixels_per_mm is not None and np.isfinite(ws) and ws > 0.0) else pixels_per_mm
+    sl_tr = extract_leaf_sinus_and_lobe_traits(pmask_u8, pixels_per_mm=eff_ppm, is_calibrated_mm=is_calibrated_mm)
     for sk, sv in sl_tr.items():
         setattr(inst, sk, sv)
     ox, oy = getattr(inst, "mask_origin", (int(inst.bbox[1]), int(inst.bbox[0])))
@@ -385,10 +387,14 @@ def attach_ramet_tier2_organs(
     sheet_parcel: Dict[str, Any], cap_boxes: Sequence[Tuple[int, int, int, int]], crown_pt: Any, n_shoots: int,
     pixels_per_mm: Optional[float], is_calibrated_mm: bool, img_bgr: np.ndarray, spec_mask: Optional[np.ndarray],
     p_sub_mut: Dict[str, Any], r_sub: Dict[str, Any], ph_sub: Dict[str, Any], sheet_acuity: Optional[float] = None,
+    all_crowns: Optional[Dict[int, Any]] = None, pid: Optional[int] = None,
 ) -> None:
     """Populate Tier 2 root habit, resolution-gated stem-axil wool, corymb geometry, and phyllary melanism on a ramet."""
     sh, sw = img_bgr.shape[:2]
-    rh = extract_root_habit_and_corymb_geometry(sheet_parcel["root_detections"], cap_boxes, crown_pt, pixels_per_mm, is_calibrated_mm, sheet_bgr=img_bgr, spec_mask=spec_mask, n_rosette_shoots=max(1, int(n_shoots)), sheet_acuity=sheet_acuity)
+    r_dets = list(sheet_parcel["root_detections"])
+    if all_crowns and pid is not None and crown_pt is not None and len(all_crowns) > 1 and r_dets:
+        r_dets = [d for d in r_dets if min(all_crowns, key=lambda k: ((0.5 * (d[1] + d[3]) - float(all_crowns[k][0])) ** 2 + (0.5 * (d[0] + d[2]) - float(all_crowns[k][1])) ** 2) if all_crowns[k] is not None else 1e18) == pid]
+    rh = extract_root_habit_and_corymb_geometry(r_dets, cap_boxes, crown_pt, pixels_per_mm, is_calibrated_mm, sheet_bgr=img_bgr, spec_mask=spec_mask, n_rosette_shoots=max(1, int(n_shoots)), sheet_acuity=sheet_acuity)
     for rk in ("root_spread_ar", "stolon_bridge_score", "root_crown_width_mm", "root_branching_density", "axil_wool_gabor_aniso", "axil_wool_glcm_contrast"):
         p_sub_mut[rk] = rh[rk]
     for ck in ("corymb_span_mm", "corymb_flatness_ratio", "corymb_peduncle_spacing_mm"):

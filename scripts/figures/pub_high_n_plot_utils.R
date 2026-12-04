@@ -415,7 +415,8 @@ build_shared_taxon_legend_gg <- function(
   } else g_u
   names(lbl_e) <- g_u
   is_v <- identical(direction, "vertical")
-  nr <- if (!is.null(nrow)) as.integer(nrow) else if (is_v) NULL else min(4L, max(1L, as.integer(ceiling(length(g_u) / 4L))))
+  per_row_max <- if (max(nchar(g_u), na.rm = TRUE) >= 28L) 2L else 4L
+  nr <- if (!is.null(nrow)) as.integer(nrow) else if (is_v) NULL else min(5L, max(1L, as.integer(ceiling(length(g_u) / per_row_max))))
   nc <- if (!is.null(ncol)) as.integer(ncol) else if (is_v) 1L else NULL
   pos <- if (is_v) "right" else "bottom"
   p0 <- ggplot2::ggplot(df_l, ggplot2::aes(x = .data$x, y = .data$y, color = .data$grp))
@@ -436,10 +437,10 @@ build_shared_taxon_legend_gg <- function(
       legend.position = pos,
       legend.direction = direction,
       legend.title = ggplot2::element_text(face = "bold", size = 8.2),
-      legend.text = ggplot2::element_text(size = 7.4),
+      legend.text = ggplot2::element_text(size = 7.2, margin = ggplot2::margin(r = 10)),
       legend.key.size = grid::unit(0.75, "lines"),
-      legend.key.spacing.x = grid::unit(0.45, "cm"),
-      legend.spacing.x = grid::unit(0.35, "cm"),
+      legend.key.spacing.x = grid::unit(0.75, "cm"),
+      legend.spacing.x = grid::unit(0.55, "cm"),
       legend.margin = ggplot2::margin(2, 6, 2, 6)
     )
   extract_shared_legend_gg(p0, position = pos)

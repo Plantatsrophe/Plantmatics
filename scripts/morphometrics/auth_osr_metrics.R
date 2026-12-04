@@ -97,10 +97,24 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
             geo_sel_h <- if (all(c("decimalLatitude", "decimalLongitude") %in% flds_v)) ", v.decimalLatitude AS _osr_lat, v.decimalLongitude AS _osr_lon" else ""
             q_cols <- paste0(paste(paste0("h.", use_c), collapse = ", "), geo_sel_h)
             lz_clause <- if ("leaf_zone" %in% flds_h) " AND COALESCE(LOWER(h.leaf_zone), 'basal') != 'cauline'" else ""
-            db_df <- DBI::dbGetQuery(con, sprintf(
-              "SELECT v.species_standardized, %s FROM leaf_efa_harmonics h JOIN %s v ON h.catalogNumber = v.catalogNumber WHERE v.species_standardized LIKE 'Packera %%'%s",
-              q_cols, v_tbl, lz_clause
-            ))
+            if ("run_id" %in% flds_h) {
+              h_runs <- tryCatch(DBI::dbGetQuery(con, sprintf(
+                "SELECT h.run_id, COUNT(DISTINCT v.species_standardized) AS n_sp, COUNT(*) AS n_rows FROM leaf_efa_harmonics h JOIN %s v ON h.catalogNumber = v.catalogNumber WHERE v.species_standardized LIKE 'Packera %%' GROUP BY h.run_id HAVING COUNT(DISTINCT v.species_standardized) >= 2;", v_tbl
+              )), error = function(e) data.frame())
+              h_rids <- if (is.data.frame(h_runs) && nrow(h_runs) > 0L) trimws(as.character(h_runs$run_id)) else character(0)
+              q_rid_h <- if (length(ref_rid) >= 1L && nzchar(ref_rid[1L]) && (ref_rid[1L] %in% h_rids)) ref_rid[1L] else if (length(h_rids) > 0L) as.character(h_runs$run_id[order(-h_runs$n_sp, -h_runs$n_rows)][1L]) else ""
+              if (nzchar(q_rid_h)) {
+                db_df <- DBI::dbGetQuery(con, sprintf(
+                  "SELECT v.species_standardized, %s FROM leaf_efa_harmonics h JOIN %s v ON h.catalogNumber = v.catalogNumber WHERE v.species_standardized LIKE 'Packera %%'%s AND h.run_id = $1",
+                  q_cols, v_tbl, lz_clause
+                ), params = list(q_rid_h))
+              }
+            } else {
+              db_df <- DBI::dbGetQuery(con, sprintf(
+                "SELECT v.species_standardized, %s FROM leaf_efa_harmonics h JOIN %s v ON h.catalogNumber = v.catalogNumber WHERE v.species_standardized LIKE 'Packera %%'%s",
+                q_cols, v_tbl, lz_clause
+              ))
+            }
           }
         }
         if (is.null(db_df) || nrow(db_df) < 6L) return(NULL)

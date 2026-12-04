@@ -41,12 +41,15 @@ add_projected_scale_north_gg <- function(p, bbox_proj) {
   nx <- as.numeric(bbox_proj["xmax"]) - 0.07 * span_x_m
   ny0 <- as.numeric(bbox_proj["ymax"]) - 0.14 * span_y_m
   ny1 <- as.numeric(bbox_proj["ymax"]) - 0.055 * span_y_m
+  bg_pill <- grDevices::adjustcolor("#FFFFFF", alpha.f = 0.80)
   p +
+    ggplot2::annotate("segment", x = bx0, xend = bx1, y = by0, yend = by0, linewidth = 2.0, color = bg_pill) +
     ggplot2::annotate("segment", x = bx0, xend = bx1, y = by0, yend = by0, linewidth = 0.85, color = "#1F2937") +
-    ggplot2::annotate("text", x = 0.5 * (bx0 + bx1), y = by0 + 0.042 * span_y_m, label = paste0(bar_km, " km"), size = 2.7, color = "#1F2937") +
+    ggplot2::annotate("label", x = 0.5 * (bx0 + bx1), y = by0 + 0.044 * span_y_m, label = paste0(bar_km, " km"), size = 2.6, color = "#1F2937", fill = bg_pill, linewidth = 0, label.padding = grid::unit(0.10, "lines")) +
+    ggplot2::annotate("segment", x = nx, xend = nx, y = ny0, yend = ny1, linewidth = 1.9, color = bg_pill) +
     ggplot2::annotate("segment", x = nx, xend = nx, y = ny0, yend = ny1, linewidth = 0.75, color = "#1F2937",
                       arrow = grid::arrow(length = grid::unit(0.14, "cm"), type = "open")) +
-    ggplot2::annotate("text", x = nx, y = ny1 + 0.028 * span_y_m, label = "N", fontface = "bold", size = 2.9, color = "#1F2937")
+    ggplot2::annotate("label", x = nx, y = ny1 + 0.032 * span_y_m, label = "N", fontface = "bold", size = 2.8, color = "#1F2937", fill = bg_pill, linewidth = 0, label.padding = grid::unit(0.10, "lines"))
 }
 
 .na_basemap_cache <- new.env(hash = TRUE, parent = emptyenv())

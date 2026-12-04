@@ -69,6 +69,16 @@ df_disj$rf_given_taxon_prob[n_core + 1L] <- 0.65
 df_disj$climatic_z_score[n_core + 1L] <- 1.2
 adj_d <- adjudicate_spatial_outlier_consensus(df_disj, is_intra = FALSE)
 
+# 4. Direct G1 DNA confirmation vetoes morph+eco contradiction -> Verified_Disjunct_Range_Extension, whereas G4 proxy cannot confirm
+df_dna <- df_pseu[1:(n_core + 1L), , drop = FALSE]
+df_dna$geno_linkage_tier <- c(rep("", n_core), "G1_Direct_Voucher")
+df_dna$geno_quality_pass <- c(rep(FALSE, n_core), TRUE)
+df_dna$geno_predicted_taxon <- c(rep("", n_core), "Packera pseudaurea")
+df_dna$geno_posterior_prob <- c(rep(NA_real_, n_core), 0.99)
+adj_g1 <- adjudicate_spatial_outlier_consensus(df_dna, is_intra = FALSE)
+df_dna$geno_linkage_tier[n_core + 1L] <- "G4_Species_Prior"
+adj_g4 <- adjudicate_spatial_outlier_consensus(df_dna, is_intra = FALSE)
+
 jsonlite::write_json(list(
   qc_gold_flagged = isTRUE(det_p$spatial_outlier_flag[n_core + 1L]),
   qc_gold_quarantined = isTRUE(det_p$spatial_outlier_anchor_quarantine[n_core + 1L]),
@@ -79,7 +89,9 @@ jsonlite::write_json(list(
   type_immune_quarantine = !isTRUE(det_p$spatial_outlier_anchor_quarantine[n_core + 2L]),
   type_verdict = as.character(adj_p$spatial_outlier_verdict[n_core + 2L]),
   roan_flagged_n = sum(det_s$spatial_outlier_flag[25:28]),
-  genuine_disj_verdict = as.character(adj_d$spatial_outlier_verdict[n_core + 1L])
+  genuine_disj_verdict = as.character(adj_d$spatial_outlier_verdict[n_core + 1L]),
+  g1_dna_veto_verdict = as.character(adj_g1$spatial_outlier_verdict[n_core + 1L]),
+  g4_proxy_verdict = as.character(adj_g4$spatial_outlier_verdict[n_core + 1L])
 ), out_json, auto_unbox = TRUE)
 """
 
@@ -106,6 +118,8 @@ class TestStep07SpatialOutlierConsensus(unittest.TestCase):
             self.assertEqual(res["type_verdict"], "Type_Spatial_Anomaly_Check")
             self.assertEqual(int(res["roan_flagged_n"]), 0)
             self.assertEqual(res["genuine_disj_verdict"], "Verified_Disjunct_Range_Extension")
+            self.assertEqual(res["g1_dna_veto_verdict"], "Verified_Disjunct_Range_Extension")
+            self.assertEqual(res["g4_proxy_verdict"], "Misidentification_Reassign")
 
 
 if __name__ == "__main__":

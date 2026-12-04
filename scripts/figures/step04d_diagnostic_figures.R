@@ -79,14 +79,18 @@ render_step04d_diagnostic_png <- function(
     pred_col <- if (has_hgb) "hgb_predicted_taxon" else if ("cda_predicted_taxon" %in% names(df)) "cda_predicted_taxon" else NULL
     df$.pred_grp <- if (!is.null(pred_col)) trimws(as.character(df[[pred_col]])) else NA_character_
     mode_lbl <- if (identical(pred_col, "hgb_predicted_taxon")) "HGB Multi-Organ (Spatial-Block OOF)" else "Ledoit-Wolf Shrinkage CDA"
+    has_lin_col <- "linear_cda_predicted_taxon" %in% names(df) && any(!is.na(df$linear_cda_predicted_taxon) & nzchar(as.character(df$linear_cda_predicted_taxon)))
     if (!is.null(cda_res) && !is.null(cda_res$linear_cda_predicted_taxon) && length(cda_res$linear_cda_predicted_taxon) == nrow(df)) {
       df$.lin_pred_grp <- trimws(as.character(cda_res$linear_cda_predicted_taxon))
-      lin_lbl <- "Linear Shrinkage CDA"
+      lin_lbl <- "Linear Shrinkage CDA (OOF)"
+    } else if (has_lin_col) {
+      df$.lin_pred_grp <- trimws(as.character(df$linear_cda_predicted_taxon))
+      lin_lbl <- "Linear Shrinkage CDA (OOF)"
     } else if (has_hgb && "cda_predicted_taxon" %in% names(df)) {
       df$.lin_pred_grp <- trimws(as.character(df$cda_predicted_taxon))
       lin_lbl <- "OOF HGB + LDA Ensemble"
     } else {
-      df$.lin_pred_grp <- NA_character_; lin_lbl <- "Linear Shrinkage CDA"
+      df$.lin_pred_grp <- NA_character_; lin_lbl <- "Linear Shrinkage CDA (OOF)"
     }
   } else {
     g_info <- resolve_adaptive_group_col_r(df)

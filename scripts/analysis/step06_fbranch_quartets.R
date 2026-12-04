@@ -32,7 +32,7 @@ if (!exists("run_dsuite_fbranch_external_r", mode = "function") && file.exists("
   trios
 }
 
-compute_tree_guided_fbranch <- function(pass_df, dos_mat, raw_genomics_dir, backbone = NULL) {
+compute_tree_guided_fbranch <- function(pass_df, dos_mat, raw_genomics_dir, backbone = NULL, all_samples_df = NULL) {
   dsuite_bin <- if (exists("resolve_bio_binary_r", mode = "function")) resolve_bio_binary_r("Dsuite") else Sys.which("Dsuite")
   if (nzchar(dsuite_bin)) message("[Step 06 Introgression] Detected Dsuite binary at: ", dsuite_bin)
 
@@ -67,7 +67,7 @@ compute_tree_guided_fbranch <- function(pass_df, dos_mat, raw_genomics_dir, back
   }
 
   if (exists("run_dsuite_fbranch_external_r", mode = "function")) {
-    ext_fb <- run_dsuite_fbranch_external_r(pass_df, raw_genomics_dir, taxa_eff, outgroup, ingroups, p_dist)
+    ext_fb <- run_dsuite_fbranch_external_r(pass_df, raw_genomics_dir, taxa_eff, outgroup, ingroups, p_dist, all_samples_df = all_samples_df)
     if (is.data.frame(ext_fb) && nrow(ext_fb) > 0L) {
       f_max <- rep(0.0, nrow(pass_df)); f_don <- rep(NA_character_, nrow(pass_df))
       for (i in seq_len(nrow(pass_df))) {

@@ -259,6 +259,10 @@ fit_and_project_maxent_sdm_maps <- function(
   is_intra <- isTRUE(intraspecific_mode) || (length(unique(stats::na.omit(df_raw$species_standardized))) < 2L)
   grp_vec <- if (is_intra && "analysis_group" %in% names(df_raw)) as.character(df_raw$analysis_group) else as.character(df_raw$species_standardized)
   grp_vec[is.na(grp_vec) | !nzchar(grp_vec)] <- "Unknown"
+  if (is_intra && "is_edaphic_eligible_coord" %in% names(df_raw)) {
+    ed_ok_sdm <- .sdm_coerce_bool(df_raw$is_edaphic_eligible_coord, n_df)
+    grp_vec[grepl("^Ecotype_[0-9]+_", grp_vec) & !ed_ok_sdm] <- "Unknown"
+  }
   tbl_elig <- table(grp_vec[elig_mask & grp_vec != "Unknown"])
   target_groups <- names(tbl_elig[tbl_elig >= 5L])
   if (length(target_groups) == 0L) target_groups <- names(tbl_elig[tbl_elig >= 2L])

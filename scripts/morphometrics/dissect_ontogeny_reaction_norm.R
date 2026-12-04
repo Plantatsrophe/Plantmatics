@@ -220,7 +220,7 @@ fit_apply_step03_ontogenetic_reaction_norms <- function(closed_leaf_df, specimen
         midc_v[k] <- round(gamma_i[n_h_cols + 3L], 5)
       }
 
-      if (s_min_i > 0.35) {
+      if (isTRUE(has_span_i) && is.finite(s_min_i) && s_min_i > 0.35 && s_min_i <= 0.65) {
         if (n_h_cols >= 1L && any(has_harm[idx])) H_sub[k, ] <- round(alpha_i[seq_len(n_h_cols)], 6)
         if (has_sol_c) sol_u[k] <- round(min(1.0, max(0.10, alpha_i[n_h_cols + 3L])), 4)
         if (has_ar_c) ar_u[k] <- round(min(25.0, max(0.35, exp(alpha_i[n_h_cols + 4L]))), 4)

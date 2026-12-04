@@ -43,20 +43,27 @@ hydrate_ecotypes_from_stage4 <- function(df, s4_mc_path) {
   new_eco <- ifelse(as.character(df$catalogNumber) %in% names(s4_map), s4_map[as.character(df$catalogNumber)], "")
   f_cols <- intersect(c("topo_slope_deg", "lithic_outcrop_index", "fine_bedrock_depth_cm", "fine_soil_sand", "fine_soil_ph", "wetland_seepage_index", "bio12_precip_annual"), intersect(names(df), names(s4)))
   if (length(f_cols) >= 2L && any(has_ll & !nzchar(new_eco))) {
-    M4 <- as.matrix(sapply(f_cols, function(cl) suppressWarnings(as.numeric(s4[[cl]]))))
-    ok4 <- grepl("^Ecotype_", s4_eco) & is.finite(rowSums(M4))
-    if (sum(ok4) >= 8L) {
-      m_c <- colMeans(M4[ok4, , drop = FALSE]); s_c <- apply(M4[ok4, , drop = FALSE], 2L, stats::sd); s_c[!is.finite(s_c) | s_c < 1e-6] <- 1.0
-      M4s <- scale(M4[ok4, , drop = FALSE], center = m_c, scale = s_c)
-      meds <- do.call(rbind, lapply(regs, function(rg) apply(M4s[s4_eco[ok4] == rg, , drop = FALSE], 2L, stats::median)))
-      rownames(meds) <- regs
+    is_e4 <- grepl("^Ecotype_", s4_eco)
+    M4_all <- as.matrix(sapply(f_cols, function(cl) suppressWarnings(as.numeric(s4[[cl]]))))
+    keep_fc <- vapply(seq_len(ncol(M4_all)), function(j) mean(is.finite(M4_all[is_e4, j])) >= 0.50, logical(1L))
+    f_cols <- f_cols[keep_fc]; M4 <- M4_all[, keep_fc, drop = FALSE]
+    ok4 <- is_e4 & (ncol(M4) >= 2L) & (rowMeans(is.finite(M4)) >= 0.50)
+    if (length(f_cols) >= 2L && sum(ok4) >= 8L) {
+      M4o <- M4[ok4, , drop = FALSE]; med4 <- apply(M4o, 2L, function(v) stats::median(v[is.finite(v)]))
+      med4[!is.finite(med4)] <- 0.0
+      for (j in seq_len(ncol(M4o))) M4o[!is.finite(M4o[, j]), j] <- med4[j]
+      m_c <- colMeans(M4o); s_c <- apply(M4o, 2L, stats::sd); s_c[!is.finite(s_c) | s_c < 1e-6] <- 1.0
+      M4s <- scale(M4o, center = m_c, scale = s_c); regs_ok <- regs[regs %in% unique(s4_eco[ok4])]
+      meds <- do.call(rbind, lapply(regs_ok, function(rg) apply(M4s[s4_eco[ok4] == rg, , drop = FALSE], 2L, stats::median)))
+      rownames(meds) <- regs_ok
       M3 <- as.matrix(sapply(f_cols, function(cl) suppressWarnings(as.numeric(df[[cl]]))))
-      fill_idx <- which(has_ll & !nzchar(new_eco) & is.finite(rowSums(M3)))
-      if (length(fill_idx) > 0L) {
-        M3s <- scale(M3[fill_idx, , drop = FALSE], center = m_c, scale = s_c)
-        d_mat <- sapply(regs, function(rg) rowSums(sweep(M3s, 2L, meds[rg, ], "-")^2))
+      fill_idx <- which(has_ll & !nzchar(new_eco) & (rowMeans(is.finite(M3)) >= 0.50))
+      if (length(fill_idx) > 0L && length(regs_ok) >= 2L) {
+        M3f <- M3[fill_idx, , drop = FALSE]; for (j in seq_len(ncol(M3f))) M3f[!is.finite(M3f[, j]), j] <- med4[j]
+        M3s <- scale(M3f, center = m_c, scale = s_c)
+        d_mat <- sapply(regs_ok, function(rg) rowSums(sweep(M3s, 2L, meds[rg, ], "-")^2))
         if (is.null(dim(d_mat))) d_mat <- matrix(d_mat, nrow = 1L)
-        new_eco[fill_idx] <- regs[max.col(-d_mat, ties.method = "first")]
+        new_eco[fill_idx] <- regs_ok[max.col(-d_mat, ties.method = "first")]
       }
     }
   }
@@ -159,41 +166,26 @@ select_stage06_morph_features <- function(df, lineage_vec = NULL) {
 }
 
 .fit_shrinkage_lda_equal_prior <- function(X_tr, y_tr) {
-  classes <- sort(unique(y_tr))
-  G <- length(classes); p <- ncol(X_tr); N <- nrow(X_tr)
-  mu_mat <- matrix(0.0, nrow = G, ncol = p, dimnames = list(classes, colnames(X_tr)))
-  S_W <- matrix(0.0, nrow = p, ncol = p)
+  classes <- sort(unique(y_tr)); G <- length(classes); p <- ncol(X_tr); N <- nrow(X_tr)
+  mu_mat <- matrix(0.0, nrow = G, ncol = p, dimnames = list(classes, colnames(X_tr))); S_W <- matrix(0.0, nrow = p, ncol = p)
   for (g in classes) {
-    idx <- which(y_tr == g)
-    Xg <- X_tr[idx, , drop = FALSE]
-    mu_g <- colMeans(Xg)
-    mu_mat[g, ] <- mu_g
-    Xc <- sweep(Xg, 2L, mu_g, "-")
-    S_W <- S_W + crossprod(Xc)
+    Xg <- X_tr[which(y_tr == g), , drop = FALSE]; mu_g <- colMeans(Xg); mu_mat[g, ] <- mu_g
+    S_W <- S_W + crossprod(sweep(Xg, 2L, mu_g, "-"))
   }
-  S_W <- S_W / max(1.0, N - G)
-  lam <- min(0.55, max(0.08, p / max(1.0, N - G)))
-  d_diag <- diag(S_W)
-  d_diag[!is.finite(d_diag) | d_diag < 1e-6] <- 1.0
+  S_W <- S_W / max(1.0, N - G); lam <- min(0.55, max(0.08, p / max(1.0, N - G)))
+  d_diag <- diag(S_W); d_diag[!is.finite(d_diag) | d_diag < 1e-6] <- 1.0
   Sigma <- (1.0 - lam) * S_W + lam * diag(d_diag, nrow = p)
-  Sigma_inv <- tryCatch(solve(Sigma), error = function(e) MASS::ginv(Sigma))
-  list(classes = classes, mu = mu_mat, Sigma_inv = Sigma_inv)
+  list(classes = classes, mu = mu_mat, Sigma_inv = tryCatch(solve(Sigma), error = function(e) MASS::ginv(Sigma)))
 }
 
 .predict_shrinkage_lda <- function(model, X_te) {
-  G <- length(model$classes); n <- nrow(X_te)
-  log_p <- matrix(0.0, nrow = n, ncol = G, dimnames = list(NULL, model$classes))
+  G <- length(model$classes); n <- nrow(X_te); log_p <- matrix(0.0, nrow = n, ncol = G, dimnames = list(NULL, model$classes))
   for (k in seq_len(G)) {
-    g <- model$classes[k]
-    diff_k <- sweep(X_te, 2L, model$mu[g, ], "-")
-    d2_k <- rowSums((diff_k %*% model$Sigma_inv) * diff_k)
-    log_p[, k] <- -0.5 * pmax(0.0, d2_k)
+    diff_k <- sweep(X_te, 2L, model$mu[model$classes[k], ], "-")
+    log_p[, k] <- -0.5 * pmax(0.0, rowSums((diff_k %*% model$Sigma_inv) * diff_k))
   }
-  mx <- apply(log_p, 1L, max)
-  P <- exp(sweep(log_p, 1L, mx, "-"))
-  P <- sweep(P, 1L, pmax(1e-12, rowSums(P)), "/")
-  pred <- model$classes[max.col(P, ties.method = "first")]
-  list(pred = pred, prob = P, max_prob = apply(P, 1L, max))
+  P <- exp(sweep(log_p, 1L, apply(log_p, 1L, max), "-")); P <- sweep(P, 1L, pmax(1e-12, rowSums(P)), "/")
+  list(pred = model$classes[max.col(P, ties.method = "first")], prob = P, max_prob = apply(P, 1L, max))
 }
 
 run_candidate_lineage_oof_cda <- function(df, lineage_vec, morph_cols, seed = 42L) {
@@ -330,9 +322,17 @@ run_candidate_lineage_oof_cda <- function(df, lineage_vec, morph_cols, seed = 42
 }
 
 .schoener_d_2d <- function(M, g_vec, ga, gb, bins = 64L) {
-  ok <- is.finite(rowSums(M)) & !is.na(g_vec) & (g_vec %in% c(ga, gb))
+  in_p <- !is.na(g_vec) & (g_vec %in% c(ga, gb)) & (rowSums(is.finite(M)) > 0L)
+  if (sum(in_p & g_vec == ga) < 4L || sum(in_p & g_vec == gb) < 4L || ncol(M) == 0L) return(NA_real_)
+  Mp <- M[in_p, , drop = FALSE]
+  kf <- vapply(seq_len(ncol(Mp)), function(j) mean(is.finite(Mp[, j])) >= 0.50 && isTRUE(stats::sd(Mp[, j], na.rm = TRUE) > 1e-8), logical(1L))
+  if (!any(kf)) kf <- vapply(seq_len(ncol(Mp)), function(j) mean(is.finite(Mp[, j])) >= 0.50, logical(1L))
+  if (!any(kf)) return(NA_real_)
+  M_sub <- M[, kf, drop = FALSE]; ok <- in_p & (rowMeans(is.finite(M_sub)) >= 0.50)
   if (sum(ok & g_vec == ga) < 4L || sum(ok & g_vec == gb) < 4L) return(NA_real_)
-  Ms <- scale(M[ok, , drop = FALSE]); Ms[, !is.finite(colSums(Ms))] <- 0.0; g_ok <- g_vec[ok]
+  M_ok <- M_sub[ok, , drop = FALSE]
+  for (j in seq_len(ncol(M_ok))) { mj <- stats::median(M_ok[is.finite(M_ok[, j]), j]); M_ok[!is.finite(M_ok[, j]), j] <- if (is.finite(mj)) mj else 0.0 }
+  Ms <- scale(M_ok); Ms[!is.finite(Ms)] <- 0.0; g_ok <- g_vec[ok]
   pc <- tryCatch(stats::prcomp(Ms, rank. = 2L)$x, error = function(e) Ms[, seq_len(min(2L, ncol(Ms))), drop = FALSE])
   .safe_bw <- function(v, span_ref) {
     h <- suppressWarnings(tryCatch(MASS::bandwidth.nrd(v), error = function(e) NA_real_))
@@ -440,17 +440,13 @@ build_dichotomous_key_table <- function(df, lineage_vec) {
       q25_v[k] <- qs[1L]; q75_v[k] <- qs[3L]
       summ_parts[k] <- sprintf("%s: %.2f [%.2f to %.2f] (n=%d)", valid_lin[k], qs[2L], qs[1L], qs[3L], length(vg))
     }
-    req_iqr_n <- if (nrow(df) >= 50L) 10L else 4L
-    non_ov <- FALSE
-    if (min_g_n >= req_iqr_n) {
-      for (a in seq_len(G_ok - 1L)) for (b in (a + 1L):G_ok) {
-        if (q25_v[a] > q75_v[b] || q25_v[b] > q75_v[a]) non_ov <- TRUE
-      }
-    }
+    req_iqr_n <- if (nrow(df) >= 50L) 10L else 4L; non_ov_pairs <- character(0)
+    if (min_g_n >= req_iqr_n) for (a in seq_len(G_ok - 1L)) for (b in (a + 1L):G_ok) if (q25_v[a] > q75_v[b] || q25_v[b] > q75_v[a]) non_ov_pairs <- c(non_ov_pairs, paste0(valid_lin[a], "||", valid_lin[b]))
     rows_k[[length(rows_k) + 1L]] <- data.frame(
       trait_name = tr, is_physical_mm = (tr %in% mm_traits), n_measured = N_ok, min_group_n = min_g_n,
       kw_statistic = round(as.numeric(kw$statistic), 2), kw_p_value = as.numeric(kw$p.value),
-      eta_sq = round(eta_h, 4), has_non_overlapping_iqr = non_ov,
+      eta_sq = round(eta_h, 4), has_non_overlapping_iqr = (length(non_ov_pairs) > 0L),
+      non_overlapping_pairs = paste(non_ov_pairs, collapse = ";"),
       lineage_iqr_summary = paste(summ_parts, collapse = " | "), stringsAsFactors = FALSE
     )
   }

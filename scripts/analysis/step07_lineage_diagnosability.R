@@ -4,23 +4,13 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # Stage 06 Supervised Candidate-Lineage Diagnosability, Pairwise Niche/Barrier
 # Equivalence, Dichotomous Key Character Table, and Basionym Adjudication Engine.
 
-suppressPackageStartupMessages({
-  for (pkg in c("MASS", "ggplot2", "optparse")) {
-    if (requireNamespace(pkg, quietly = TRUE)) library(pkg, character.only = TRUE)
-  }
-})
+suppressPackageStartupMessages(for (pkg in c("MASS", "ggplot2", "optparse")) if (requireNamespace(pkg, quietly = TRUE)) library(pkg, character.only = TRUE))
 
-.s06d_dirs <- unique(c(
-  "scripts/analysis",
-  dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)),
-            unlist(lapply(sys.frames(), function(fr) fr$ofile))))
-))
+.s06d_dirs <- unique(c("scripts/analysis", dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile))))))
 .src_s06d <- function(rel, sym = NULL) {
   if (!is.null(sym) && exists(sym, mode = "function")) return(invisible(TRUE))
   if (exists("packera_source_once", mode = "function")) return(packera_source_once(file.path("scripts", rel), sym, self_dirs = .s06d_dirs))
-  for (p in unique(c(file.path("scripts", rel), file.path(.s06d_dirs, basename(rel)), file.path(.s06d_dirs, "..", rel)))) {
-    if (!is.na(p) && nzchar(p) && file.exists(p)) { source(p); return(invisible(TRUE)) }
-  }
+  for (p in unique(c(file.path("scripts", rel), file.path(.s06d_dirs, basename(rel)), file.path(.s06d_dirs, "..", rel)))) if (!is.na(p) && nzchar(p) && file.exists(p)) { source(p); return(invisible(TRUE)) }
   invisible(FALSE)
 }
 .src_s06d("core/db_utils.R", "packera_mclapply")
@@ -32,37 +22,24 @@ suppressPackageStartupMessages({
 
 .write_csv_atomic_s06d <- function(df_obj, path_out) {
   if (exists("write_packera_csv_atomic", mode = "function")) return(write_packera_csv_atomic(df_obj, path_out, use_dt = FALSE, na = ""))
-  dir.create(dirname(path_out), recursive = TRUE, showWarnings = FALSE)
-  tmp_p <- paste0(path_out, ".", Sys.getpid(), ".tmp")
-  utils::write.csv(df_obj, file = tmp_p, row.names = FALSE, na = "")
-  file.rename(tmp_p, path_out)
+  dir.create(dirname(path_out), recursive = TRUE, showWarnings = FALSE); tmp_p <- paste0(path_out, ".", Sys.getpid(), ".tmp")
+  utils::write.csv(df_obj, file = tmp_p, row.names = FALSE, na = ""); file.rename(tmp_p, path_out)
 }
 
 parse_stage06_diag_args <- function(args = commandArgs(trailingOnly = TRUE)) {
-  if (requireNamespace("optparse", quietly = TRUE)) {
-    mo <- optparse::make_option
-    ol <- list(
-      mo("--source-run", type = "character", default = ""),
-      mo("--run-dir", type = "character", default = ""),
-      mo("--run-id", type = "character", default = ""),
-      mo("--focal-taxon", type = "character", default = ""),
-      mo("--demo", action = "store_true", default = FALSE)
-    )
-    opts <- optparse::parse_args(optparse::OptionParser(option_list = ol), args = args)
-    names(opts) <- gsub("-", "_", names(opts))
-    return(opts)
-  }
-  stop("optparse package is required for step07_lineage_diagnosability.R")
+  if (!requireNamespace("optparse", quietly = TRUE)) stop("optparse package is required for step07_lineage_diagnosability.R")
+  mo <- optparse::make_option
+  opts <- optparse::parse_args(optparse::OptionParser(option_list = list(
+    mo("--source-run", type = "character", default = ""), mo("--run-dir", type = "character", default = ""),
+    mo("--run-id", type = "character", default = ""), mo("--focal-taxon", type = "character", default = ""),
+    mo("--demo", action = "store_true", default = FALSE)
+  )), args = args)
+  names(opts) <- gsub("-", "_", names(opts)); opts
 }
 
 resolve_source_run_dir <- function(src_tok) {
   clean <- trimws(as.character(src_tok))
-  cands <- c(clean, file.path("runs", clean), sub("^runs/", "", clean))
-  for (c_p in cands) {
-    if (nzchar(c_p) && dir.exists(c_p) && file.exists(file.path(c_p, "data", "tables", "triage_queue.csv"))) {
-      return(normalizePath(c_p, mustWork = TRUE))
-    }
-  }
+  for (c_p in c(clean, file.path("runs", clean), sub("^runs/", "", clean))) if (nzchar(c_p) && dir.exists(c_p) && file.exists(file.path(c_p, "data", "tables", "triage_queue.csv"))) return(normalizePath(c_p, mustWork = TRUE))
   stop(sprintf("Stage 06 could not locate Stage 03 source run tables for --source-run='%s'", clean))
 }
 
@@ -98,9 +75,57 @@ adjudicate_lineage_ranks <- function(df, lin_res, oof_res, pair_df, key_df, foca
   nt_bz_v <- if ("nearest_type_basionym_edaphic_z" %in% names(df)) suppressWarnings(as.numeric(df$nearest_type_basionym_edaphic_z)) else rep(NA_real_, nrow(df))
   ht_v <- if ("habitat_text_class" %in% names(df)) .nz_s06d(df$habitat_text_class) else if (exists("parse_herbarium_habitat_text", mode = "function")) .nz_s06d(parse_herbarium_habitat_text(df)) else rep("Unrecorded", nrow(df))
 
+  lat_v <- if ("decimalLatitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLatitude)) else rep(NA_real_, nrow(df))
+  lon_v <- if ("decimalLongitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLongitude)) else rep(NA_real_, nrow(df))
+  cs_v <- if ("concept_synonymy_status" %in% names(df)) tolower(.nz_s06d(df$concept_synonymy_status)) else rep("", nrow(df))
+  bt_v <- if ("basionym_synonymy_type" %in% names(df)) tolower(.nz_s06d(df$basionym_synonymy_type)) else rep("", nrow(df))
+  hom_mask <- (cs_v == "homotypic_synonym") | (bt_v == "homotypic") | (!is.na(lin_res$lineage) & lin_res$lineage == ss_lin & is_type_v & !grepl("heterotypic", cs_v))
+  hom_bas_lo <- unique(tolower(c(focal_taxon, typ_bas_v[hom_mask & nzchar(typ_bas_v)])))
+  bas_by_lin <- stats::setNames(rep("", length(valid_lin)), valid_lin); claimed_bas <- character(0)
+  if (nzchar(ss_lin) && ss_lin %in% valid_lin) bas_by_lin[ss_lin] <- paste0(focal_taxon, " (sensu stricto locus classicus)")
+  p1_c <- list()
+  for (g in setdiff(valid_lin, ss_lin)) {
+    ig <- which(!is.na(lin_res$lineage) & lin_res$lineage == g)
+    th <- typ_bas_v[ig][is_type_v[ig] & nzchar(typ_bas_v[ig]) & !(tolower(typ_bas_v[ig]) %in% hom_bas_lo)]
+    if (length(th) > 0L) for (b in names(tb <- table(th))) p1_c[[length(p1_c) + 1L]] <- list(g = g, b = b, n = as.integer(tb[[b]]))
+  }
+  if (length(p1_c) > 0L) for (it in p1_c[order(-vapply(p1_c, `[[`, integer(1L), "n"))]) {
+    if (!nzchar(bas_by_lin[it$g]) && !(tolower(it$b) %in% claimed_bas)) { bas_by_lin[it$g] <- it$b; claimed_bas <- c(claimed_bas, tolower(it$b)) }
+  }
+  p2_c <- list()
+  for (g in setdiff(valid_lin, ss_lin)) {
+    if (nzchar(bas_by_lin[g]) || grepl("Disjunct", g, ignore.case = TRUE)) next
+    ig <- which(!is.na(lin_res$lineage) & lin_res$lineage == g); ig_ll <- ig[is.finite(lat_v[ig]) & is.finite(lon_v[ig])]
+    ok_n <- ig[nzchar(nt_bas_v[ig]) & is.finite(nt_bz_v[ig]) & nt_bz_v[ig] <= 2.5 & !(tolower(nt_bas_v[ig]) %in% c(hom_bas_lo, claimed_bas))]
+    for (b in names(tb <- table(nt_bas_v[ok_n]))) {
+      if (as.integer(tb[[b]]) < 3L) next
+      tb_ll <- which(is_type_v & tolower(typ_bas_v) == tolower(b) & is.finite(lat_v) & is.finite(lon_v))
+      if (length(tb_ll) > 0L && length(ig_ll) > 0L) {
+        rad <- pi / 180.0; dl <- outer(lat_v[ig_ll] * rad, lat_v[tb_ll] * rad, "-"); dn <- outer(lon_v[ig_ll] * rad, lon_v[tb_ll] * rad, "-")
+        ah <- sin(dl / 2)^2 + outer(cos(lat_v[ig_ll] * rad), cos(lat_v[tb_ll] * rad), "*") * sin(dn / 2)^2
+        if (min(6371.0 * 2.0 * asin(pmin(1.0, sqrt(pmax(0.0, ah))))) > 400.0) next
+      }
+      p2_c[[length(p2_c) + 1L]] <- list(g = g, b = b, n = as.integer(tb[[b]]), z = stats::median(nt_bz_v[ok_n[nt_bas_v[ok_n] == b]]))
+    }
+  }
+  if (length(p2_c) > 0L) for (it in p2_c[order(vapply(p2_c, `[[`, numeric(1L), "z"), -vapply(p2_c, `[[`, integer(1L), "n"))]) {
+    if (!nzchar(bas_by_lin[it$g]) && !(tolower(it$b) %in% claimed_bas)) { bas_by_lin[it$g] <- it$b; claimed_bas <- c(claimed_bas, tolower(it$b)) }
+  }
+  bas_by_lin[!nzchar(bas_by_lin)] <- "None_Matched (Untypified_Lineage)"
+
   req_k_n <- if (nrow(df) >= 50L) 10L else 4L
   key_ok_n <- if ("min_group_n" %in% names(key_df)) (suppressWarnings(as.integer(key_df$min_group_n)) >= req_k_n) else rep(TRUE, nrow(key_df))
   any_iqr_key <- nrow(key_df) > 0L && any((key_df$has_non_overlapping_iqr %in% TRUE) & key_ok_n)
+  has_pair_col <- nrow(key_df) > 0L && ("non_overlapping_pairs" %in% names(key_df))
+  iqr_rows_ok <- if (has_pair_col) which((key_df$has_non_overlapping_iqr %in% TRUE) & key_ok_n & nzchar(.nz_s06d(key_df$non_overlapping_pairs))) else integer(0)
+  iqr_pair_toks <- if (length(iqr_rows_ok) > 0L) unique(unlist(strsplit(.nz_s06d(key_df$non_overlapping_pairs[iqr_rows_ok]), ";", fixed = TRUE))) else character(0)
+  K_lin <- max(2L, length(valid_lin))
+  oof_acc_all <- if (!is.null(oof_res$global_oof_acc)) suppressWarnings(as.numeric(oof_res$global_oof_acc)) else NA_real_
+  above_chance_morph <- is.finite(oof_acc_all) && (oof_acc_all >= max(0.50, (1.0 / K_lin) + 0.15))
+  mod_morph_ok <- is.finite(oof_acc_all) && (oof_acc_all >= max(0.45, (1.0 / K_lin) + 0.15))
+  ss_ht_rec <- if (nzchar(ss_lin)) { h_ss <- ht_v[!is.na(lin_res$lineage) & lin_res$lineage == ss_lin]; h_ss[nzchar(h_ss) & !(h_ss %in% c("Unrecorded", "Unclassified"))] } else character(0)
+  ss_dom_ht <- if (length(ss_ht_rec) > 0L) names(sort(table(ss_ht_rec), decreasing = TRUE))[1L] else "Unclassified"
+  spec_ht_set <- c("Granitic_Flatrock", "Serpentine_Ultramafic", "Calcareous_Glade", "Shale_Siliceous_Barren", "Coastal_Plain_Sand", "Prairie_Savanna")
   rows_out <- list()
   for (g in valid_lin) {
     idx <- which(!is.na(lin_res$lineage) & lin_res$lineage == g)
@@ -108,76 +133,47 @@ adjudicate_lineage_ranks <- function(df, lin_res, oof_res, pair_df, key_df, foca
     rec_g <- if (g %in% names(oof_res$recall_by_lin)) as.numeric(oof_res$recall_by_lin[g]) else NA_real_
     rep_rec_g <- if (!is.null(oof_res$repro_recall_by_lin) && (g %in% names(oof_res$repro_recall_by_lin))) as.numeric(oof_res$repro_recall_by_lin[g]) else NA_real_
     rep_acc_all <- if (!is.null(oof_res$repro_oof_acc)) as.numeric(oof_res$repro_oof_acc) else NA_real_
-    pass_75 <- (is.finite(rec_g) && (rec_g >= 0.75)) || (is.finite(rep_rec_g) && (rep_rec_g >= 0.75) && is.finite(rep_acc_all) && (rep_acc_all >= 0.70))
+    pass_75 <- (is.finite(rec_g) && (rec_g >= 0.75) && above_chance_morph) || (is.finite(rep_rec_g) && (rep_rec_g >= 0.75) && is.finite(rep_acc_all) && (rep_acc_all >= 0.70))
+    has_iqr_g <- if (!has_pair_col) any_iqr_key else if (g == ss_lin) any(vapply(iqr_pair_toks, function(tk) g %in% strsplit(tk, "||", fixed = TRUE)[[1L]], logical(1L))) else (nzchar(ss_lin) && any(c(paste0(g, "||", ss_lin), paste0(ss_lin, "||", g)) %in% iqr_pair_toks))
 
     pw_sub <- if (nrow(pair_df) > 0L) pair_df[pair_df$lineage_a == g | pair_df$lineage_b == g, , drop = FALSE] else data.frame()
     min_de <- if (nrow(pw_sub) > 0L && any(is.finite(pw_sub$d_edaph))) min(pw_sub$d_edaph, na.rm = TRUE) else NA_real_
     min_gap <- if (nrow(pw_sub) > 0L && any(is.finite(pw_sub$min_interlineage_gap_km))) min(pw_sub$min_interlineage_gap_km, na.rm = TRUE) else 0.0
+    has_pheno_bar <- nrow(pw_sub) > 0L && all(c("abs_delta_doy", "pheno_p") %in% names(pw_sub)) && any(is.finite(pw_sub$abs_delta_doy) & pw_sub$abs_delta_doy >= 12.0 & is.finite(pw_sub$pheno_p) & pw_sub$pheno_p < 0.01)
     med_gdi <- if (any(is.finite(gdi_v[idx]))) stats::median(gdi_v[idx], na.rm = TRUE) else NA_real_
-
-    # Resolve available basionym
-    bas_lbl <- ""
-    if (g == ss_lin) {
-      bas_lbl <- paste0(focal_taxon, " (sensu stricto locus classicus)")
-    } else {
-      t_hits <- unique(typ_bas_v[idx][is_type_v[idx] & nzchar(typ_bas_v[idx])])
-      if (length(t_hits) > 0L) {
-        bas_lbl <- t_hits[1L]
-      } else if (!grepl("Disjunct", g, ignore.case = TRUE)) {
-        nb_ok <- nt_bas_v[idx][nzchar(nt_bas_v[idx]) & is.finite(nt_bz_v[idx]) & nt_bz_v[idx] <= 2.5]
-        if (length(nb_ok) >= 3L) bas_lbl <- names(sort(table(nb_ok), decreasing = TRUE))[1L]
-      }
-      if (!nzchar(bas_lbl)) bas_lbl <- "None_Matched (Untypified_Lineage)"
-    }
-
-    rank_call <- if (g == ss_lin) {
-      "Sensu_Stricto_Typical_Lineage"
-    } else if (is.finite(med_gdi) && med_gdi >= 0.70 && pass_75) {
-      "Distinct_Species_Candidate"
-    } else if (pass_75 || any_iqr_key) {
-      "Formal_Subspecies_or_Variety"
-    } else if (is.finite(min_gap) && min_gap >= 200.0) {
-      "Allopatric_Disjunct_Lineage (Morphologically_Overlapping)"
-    } else if (!is.finite(min_de) || min_de < 0.65) {
-      "Ecotype_Pending_Genomics"
-    } else {
-      "Continuous_Intraspecific_Variant"
-    }
+    bas_lbl <- bas_by_lin[[g]]
     ht_g <- ht_v[idx]; ht_rec <- ht_g[nzchar(ht_g) & !(ht_g %in% c("Unrecorded", "Unclassified"))]
     dom_ht <- if (length(ht_rec) > 0L) names(sort(table(ht_rec), decreasing = TRUE))[1L] else "Unclassified"
     ht_pct <- if (length(ht_rec) > 0L) round(100.0 * sum(ht_rec == dom_ht) / length(ht_rec), 1) else NA_real_
+    has_contrast_ht <- (dom_ht %in% spec_ht_set) && (dom_ht != ss_dom_ht) && (length(ht_rec) >= 5L) && is.finite(ht_pct) && (ht_pct >= 50.0)
+    is_morph_fb <- grepl("^Morphotype_K[0-9]+", g)
+    has_non_morph_bar <- (is.finite(min_de) && min_de < 0.45) || (is.finite(min_gap) && min_gap >= 200.0) || has_pheno_bar || (is.finite(med_gdi) && med_gdi >= 0.20)
+    has_eco_corrob <- (mod_morph_ok && is.finite(rec_g) && rec_g >= 0.50) || has_pheno_bar || (is.finite(med_gdi) && med_gdi >= 0.20) || has_contrast_ht
+
+    rank_call <- if (g == ss_lin) "Sensu_Stricto_Typical_Lineage" else if (is.finite(med_gdi) && med_gdi >= 0.70 && pass_75) "Distinct_Species_Candidate" else if ((!is_morph_fb || has_non_morph_bar) && (pass_75 || (has_iqr_g && above_chance_morph && is.finite(rec_g) && rec_g >= 0.50))) "Formal_Subspecies_or_Variety" else if (is.finite(min_gap) && min_gap >= 200.0) "Allopatric_Disjunct_Lineage (Morphologically_Overlapping)" else if (is.finite(min_de) && min_de < 0.45 && has_eco_corrob) "Ecotype_Pending_Genomics" else "Continuous_Intraspecific_Variant"
 
     rows_out[[length(rows_out) + 1L]] <- data.frame(
       candidate_lineage = g, n_plants = length(idx), n_gold_silver = n_gs,
-      global_oof_morph_accuracy = round(oof_res$global_oof_acc, 4),
-      oof_morph_recall = round(rec_g, 4),
+      global_oof_morph_accuracy = round(oof_res$global_oof_acc, 4), oof_morph_recall = round(rec_g, 4),
       reproductive_oof_morph_accuracy = if (is.finite(rep_acc_all)) round(rep_acc_all, 4) else NA_real_,
       reproductive_oof_recall = if (is.finite(rep_rec_g)) round(rep_rec_g, 4) else NA_real_,
-      passes_75_rule = pass_75,
-      has_non_overlapping_key_trait = any_iqr_key,
+      passes_75_rule = pass_75, has_non_overlapping_key_trait = has_iqr_g,
       median_soil_sand_pct = if (any(is.finite(sand_v[idx]))) round(stats::median(sand_v[idx], na.rm = TRUE), 1) else NA_real_,
       median_soil_ph = if (any(is.finite(ph_v[idx]))) round(stats::median(ph_v[idx], na.rm = TRUE), 2) else NA_real_,
       median_lithic_outcrop_index = if (any(is.finite(lith_v[idx]))) round(stats::median(lith_v[idx], na.rm = TRUE), 4) else NA_real_,
-      top_sep_axis1_name = ax1,
-      top_sep_axis1_median = if (any(is.finite(ax1_v[idx]))) round(stats::median(ax1_v[idx], na.rm = TRUE), 3) else NA_real_,
-      top_sep_axis2_name = ax2,
-      top_sep_axis2_median = if (any(is.finite(ax2_v[idx]))) round(stats::median(ax2_v[idx], na.rm = TRUE), 3) else NA_real_,
+      top_sep_axis1_name = ax1, top_sep_axis1_median = if (any(is.finite(ax1_v[idx]))) round(stats::median(ax1_v[idx], na.rm = TRUE), 3) else NA_real_,
+      top_sep_axis2_name = ax2, top_sep_axis2_median = if (any(is.finite(ax2_v[idx]))) round(stats::median(ax2_v[idx], na.rm = TRUE), 3) else NA_real_,
       min_d_edaph_vs_others = if (is.finite(min_de)) round(min_de, 3) else NA_real_,
       min_gap_km_vs_others = if (is.finite(min_gap)) round(min_gap, 1) else 0.0,
       median_coalescent_gdi = if (is.finite(med_gdi)) round(med_gdi, 4) else NA_real_,
       dominant_habitat_text_class = dom_ht, habitat_text_corroboration_pct = ht_pct,
-      available_basionym = bas_lbl, recommended_rank = rank_call,
-      stringsAsFactors = FALSE
+      available_basionym = bas_lbl, recommended_rank = rank_call, stringsAsFactors = FALSE
     )
   }
   do.call(rbind, rows_out)
 }
 
-center_stage06_photometry_by_institution <- function(
-  df,
-  cols = c("phyllary_tip_melanism_l", "phyllary_tip_melanism_a"),
-  min_inst_n = 8L
-) {
+center_stage06_photometry_by_institution <- function(df, cols = c("phyllary_tip_melanism_l", "phyllary_tip_melanism_a"), min_inst_n = 8L) {
   if (!("institutionCode" %in% names(df))) return(df)
   inst_v <- .nz_s06d(df$institutionCode)
   for (cl in intersect(cols, names(df))) {
@@ -216,13 +212,23 @@ main_stage06_diagnosability <- function() {
   merged <- tq_src
   merged$._key <- key_join(merged)
   for (aux in list(mc_df, mf_df)) {
-    if (nrow(aux) > 0L && all(c("catalogNumber", "plant_individual_id") %in% names(aux))) {
-      aux$._key <- key_join(aux)
-      aux <- aux[!duplicated(aux$._key), , drop = FALSE]
-      add_cols <- setdiff(names(aux), names(merged))
-      if (length(add_cols) > 0L) {
-        m_idx <- match(merged$._key, aux$._key)
-        for (cl in add_cols) merged[[cl]] <- aux[[cl]][m_idx]
+    if (nrow(aux) > 0L && "catalogNumber" %in% names(aux)) {
+      if (!("plant_individual_id" %in% names(aux))) aux$plant_individual_id <- 0L
+      aux$._key <- key_join(aux); aux <- aux[!duplicated(aux$._key), , drop = FALSE]
+      m_idx <- match(merged$._key, aux$._key)
+      if (any(is.na(m_idx))) {
+        fb_m <- match(as.character(merged$catalogNumber), as.character(aux$catalogNumber))
+        m_idx[is.na(m_idx)] <- fb_m[is.na(m_idx)]
+      }
+      for (cl in setdiff(names(aux), c("._key", "catalogNumber", "plant_individual_id"))) {
+        vals <- aux[[cl]][m_idx]
+        if (!(cl %in% names(merged))) { merged[[cl]] <- vals; next }
+        cur <- merged[[cl]]
+        miss <- if (is.character(cur)) (is.na(cur) | !nzchar(trimws(cur))) else is.na(cur)
+        if (any(miss & !is.na(vals))) {
+          if (is.character(cur) != is.character(vals)) merged[[cl]][miss & !is.na(vals)] <- as.character(vals[miss & !is.na(vals)])
+          else merged[[cl]][miss & !is.na(vals)] <- vals[miss & !is.na(vals)]
+        }
       }
     }
   }

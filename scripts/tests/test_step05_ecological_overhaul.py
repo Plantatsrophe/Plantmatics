@@ -59,24 +59,31 @@ X_pm <- cbind(
 )
 pm_scr <- screen_edaphic_point_mass_columns(X_pm, max_tie_frac = 0.25)
 
-# 3. Zero-leakage herbarium habitat-text parsing
+# 3. Zero-leakage herbarium habitat-text parsing (including Savannah, GA city guard)
 df_ht <- data.frame(
-  catalogNumber = paste0("HT_", 1:6),
+  catalogNumber = paste0("HT_", 1:7),
   habitat = c(
     "Granite flatrock outcrop depressions in thin soil",
     "Blackland calcareous prairie over chalk",
     "Coastal plain longleaf pine sandhills",
     "Serpentine barren ultramafic talus",
     "Sphagnum bog seepage fen margin",
-    "Roadside ditch"
+    "Roadside ditch",
+    "Roadside near Savannah, GA, Savannah National Wildlife Refuge"
   ),
-  locality = rep("", 6L),
+  locality = rep("", 7L),
   stringsAsFactors = FALSE
 )
 ht_cls <- parse_herbarium_habitat_text(df_ht)
 df_ht$habitat_text_class <- ht_cls
-df_ht$bio1_temp_mean <- seq(12, 17, length.out = 6L)
+df_ht$bio1_temp_mean <- seq(12, 18, length.out = 7L)
 eco_cands_ht <- discover_candidate_eco_predictors(df_ht, include_pheno = FALSE, min_finite = 2L)
+
+# 3b. SSURGO corestrictions bedrock filter (Natric claypan excluded) & >1000m coarse abstention
+nat_agg <- aggregate_ssurgo_tabular_to_points(
+  data.frame(gid = 1L, catalogNumber = "NAT1", latitude = 34.77, longitude = -91.20, stringsAsFactors = FALSE),
+  data.frame(gid = 1L, mukey = "99", musym = "Lf", muname = "Lafe-Bonn complex, 0 to 1 percent slopes", brockdepmin = NA_real_, aws050wta = 6.0, cokey = "99_1", compname = "Lafe", comppct_r = 65, compkind = "Series", majcompflag = "Yes", taxsuborder = "Alfisols", taxgreatgroup = "Natraqualfs", taxsubgrp = "Glossic Natraqualfs", hzdept_r = 0, hzdepb_r = 15, sandtotal_r = 18, claytotal_r = 22, ph1to1h2o_r = 6.1, om_r = 1.5, cec7_r = 14, resdept_r = 13, reskind = "Natric", stringsAsFactors = FALSE)
+)
 
 # 4. Mixed FAMD + mclust single-domain azonal ecotype discovery & rare azonal floor
 set.seed(2026L)
@@ -96,6 +103,7 @@ df_az <- data.frame(
   topo_tri_500m = c(rnorm(n_az, 14.0, 2.0), rnorm(n_mx, 1.8, 0.5)),
   sgmc_lithology_class = c(rep("Granitic_Felsic", n_az), rep("Alluvial_Sand", n_mx)),
   outcrop_class = c(rep("Granitic flatrock", n_az), rep("Non-Outcrop", n_mx)),
+  is_edaphic_eligible_coord = c(rep(TRUE, n_tot - 2L), FALSE, FALSE),
   stringsAsFactors = FALSE
 )
 famd_az <- discover_famd_gmm_ecotypes(
@@ -184,12 +192,26 @@ df_dedup <- data.frame(
 )
 lin_dd <- assign_stage06_candidate_lineages(df_dedup, min_n = 5L)
 
+# 9. Step 05 dry coastal sand (is_nwi_wetland = 0 despite nearby NWI system) & silty prairie disambiguation
+lbl_dry_sand <- generate_descriptive_ecotype_label(data.frame(
+  sgmc_lithology_class = "Unconsolidated_Sediments", is_nwi_wetland = 0L, nwi_wetland_system = "Palustrine",
+  fine_soil_sand = 76.0, soil_silt_pct = 12.0, elevation_m = 35.0, decimalLongitude = -80.8, decimalLatitude = 32.8
+), 1L)
+lbl_prairie <- generate_descriptive_ecotype_label(data.frame(
+  sgmc_lithology_class = "Unconsolidated_Sediments", is_nwi_wetland = 0L,
+  fine_soil_sand = 22.0, soil_silt_pct = 55.0, decimalLongitude = -94.2, decimalLatitude = 35.1
+), 2L)
+nwi_sys_in_valid <- "nwi_wetland_system" %in% VALID_CATEGORICAL_ECO_PREDICTORS
+
 jsonlite::write_json(list(
   lg_res = as.logical(lg_res),
   loi_flatrock = as.numeric(loi_flatrock),
   pm_kept = as.character(pm_scr),
   ht_cls = as.character(ht_cls),
   ht_leaked = "habitat_text_class" %in% eco_cands_ht,
+  nat_is_ro = isTRUE(nat_agg$is_rock_outcrop[1L]),
+  nat_bd_na = is.na(nat_agg$ssurgo_bedrock_depth_cm[1L]),
+  famd_coarse_na = all(is.na(famd_az$labels[(n_tot - 1L):n_tot])),
   famd_az_k = as.integer(famd_az$k_opt),
   famd_az_oof = as.numeric(if (!is.null(famd_az$metrics$spatial_oof_bal_acc)) famd_az$metrics$spatial_oof_bal_acc else NA_real_),
   famd_az_labels = as.character(unique(stats::na.omit(famd_az$labels))),
@@ -204,7 +226,10 @@ jsonlite::write_json(list(
   cv_endemic_acc = as.numeric(srf_cv$Endemic_WithinRange_CV_Acc),
   cv_endemic_taxa = as.character(srf_cv$narrow_endemic_taxa),
   cv_has_foliar_ibe = is.data.frame(srf_cv$ibe_summary) && ("Foliar_Morphology_IBE" %in% srf_cv$ibe_summary$Modality),
-  dedup_lineages = as.character(lin_dd$valid_lineages)
+  dedup_lineages = as.character(lin_dd$valid_lineages),
+  lbl_dry_sand = as.character(lbl_dry_sand),
+  lbl_prairie = as.character(lbl_prairie),
+  nwi_sys_in_valid = isTRUE(nwi_sys_in_valid)
 ), out_json, auto_unbox = TRUE, na = "null")
 """
 
@@ -225,8 +250,12 @@ class TestStep05EcologicalOverhaul(unittest.TestCase):
             sgmc_lith="Unconsolidated_Coastal_Plain", ro_pct=0.0, ss_bed=200.0,
             ph=5.5, sand=92.0, cec=3.0,
         )
-        self.assertEqual(is_n, 0)
-        self.assertEqual(cls_n, "Non-outcrop matrix")
+        self.assertEqual(is_n, 0); self.assertEqual(cls_n, "Non-outcrop matrix")
+        is_u, cls_u = _classify_outcrop_row(
+            muname="Urban land-Udorthents complex", taxsuborder="", taxgreatgroup="",
+            sgmc_lith="Felsic_Granitic_Gneiss", ro_pct=0.0, ss_bed=10.0, ph=5.5, sand=60.0, cec=8.0,
+        )
+        self.assertEqual((is_u, cls_u), (0, "Non-outcrop matrix"))
 
     @unittest.skipIf(not rscript_available(), "Rscript unavailable or fast audit active")
     def test_r_ecological_overhaul_end_to_end(self) -> None:
@@ -250,19 +279,12 @@ class TestStep05EcologicalOverhaul(unittest.TestCase):
         self.assertTrue({"fine_bedrock_depth_cm", "lithic_outcrop_index", "ssurgo_rock_outcrop_pct", "nwi_wetland_dist_m"}.issubset(kept))
         self.assertNotIn("dummy_flat_col", kept)
 
-        # 3. Zero-leakage habitat-text parsing
-        self.assertEqual(
-            data["ht_cls"],
-            [
-                "Granitic_Flatrock",
-                "Calcareous_Glade",
-                "Coastal_Plain_Sand",
-                "Serpentine_Ultramafic",
-                "Wetland_Seep",
-                "Unclassified",
-            ],
-        )
+        # 3. Zero-leakage habitat-text parsing, Natric non-bedrock exclusion, & >1000m coarse abstention
+        self.assertEqual(data["ht_cls"], ["Granitic_Flatrock", "Calcareous_Glade", "Coastal_Plain_Sand", "Serpentine_Ultramafic", "Wetland_Seep", "Unclassified", "Unclassified"])
         self.assertFalse(bool(data["ht_leaked"]))
+        self.assertFalse(bool(data["nat_is_ro"]))
+        self.assertTrue(bool(data["nat_bd_na"]))
+        self.assertTrue(bool(data["famd_coarse_na"]))
 
         # 4. Mixed FAMD + mclust azonal discovery & unimodal null conservation
         self.assertEqual(int(data["famd_az_k"]), 2)
@@ -299,6 +321,12 @@ class TestStep05EcologicalOverhaul(unittest.TestCase):
         self.assertIn("Subhumid_Prairie_Plains", lins)
         self.assertNotIn("Disjunct_SW_Sector", lins)
         self.assertIn("Disjunct_NW_Sector", lins)
+
+        # 9. Dry coastal sand vs silty prairie labels & NWI system excluded from valid categorical predictors
+        self.assertIn("SE_Atlantic_Deep_Sand", str(data["lbl_dry_sand"]))
+        self.assertNotIn("Basin", str(data["lbl_dry_sand"]))
+        self.assertIn("Silty_Prairie_Plains", str(data["lbl_prairie"]))
+        self.assertFalse(bool(data["nwi_sys_in_valid"]))
 
 
 if __name__ == "__main__":

@@ -72,13 +72,18 @@ def _load_curated_locus_classicus() -> Dict[str, str]:
 CURATED_LOCUS_CLASSICUS_BY_TAXON: Dict[str, str] = _load_curated_locus_classicus()
 _FALLBACK_POST1980_SEGREGATES: Dict[str, Tuple[int, Set[str], Set[str]]] = {"Packera serpenticola": (2014, {"NC"}, {"burke"}), "Packera insulae-regalis": (2011, {"MI"}, {"keweenaw"})}
 _US_STATE_TO_ABBR: Dict[str, str] = {
-    "ALABAMA": "AL", "ARKANSAS": "AR", "CONNECTICUT": "CT", "DELAWARE": "DE", "DISTRICT OF COLUMBIA": "DC",
-    "FLORIDA": "FL", "GEORGIA": "GA", "ILLINOIS": "IL", "INDIANA": "IN", "IOWA": "IA", "KENTUCKY": "KY",
-    "LOUISIANA": "LA", "MAINE": "ME", "MARYLAND": "MD", "MASSACHUSETTS": "MA", "MICHIGAN": "MI",
-    "MINNESOTA": "MN", "MISSISSIPPI": "MS", "MISSOURI": "MO", "NEW HAMPSHIRE": "NH", "NEW JERSEY": "NJ",
-    "NEW YORK": "NY", "NORTH CAROLINA": "NC", "OHIO": "OH", "PENNSYLVANIA": "PA", "RHODE ISLAND": "RI",
-    "SOUTH CAROLINA": "SC", "TENNESSEE": "TN", "TEXAS": "TX", "VERMONT": "VT", "VIRGINIA": "VA",
-    "WEST VIRGINIA": "WV", "WISCONSIN": "WI",
+    "ALABAMA": "AL", "ALASKA": "AK", "ARIZONA": "AZ", "ARKANSAS": "AR", "CALIFORNIA": "CA", "COLORADO": "CO",
+    "CONNECTICUT": "CT", "DELAWARE": "DE", "DISTRICT OF COLUMBIA": "DC", "FLORIDA": "FL", "GEORGIA": "GA",
+    "HAWAII": "HI", "IDAHO": "ID", "ILLINOIS": "IL", "INDIANA": "IN", "IOWA": "IA", "KANSAS": "KS", "KENTUCKY": "KY",
+    "LOUISIANA": "LA", "MAINE": "ME", "MARYLAND": "MD", "MASSACHUSETTS": "MA", "MICHIGAN": "MI", "MINNESOTA": "MN",
+    "MISSISSIPPI": "MS", "MISSOURI": "MO", "MONTANA": "MT", "NEBRASKA": "NE", "NEVADA": "NV", "NEW HAMPSHIRE": "NH",
+    "NEW JERSEY": "NJ", "NEW MEXICO": "NM", "NEW YORK": "NY", "NORTH CAROLINA": "NC", "NORTH DAKOTA": "ND",
+    "OHIO": "OH", "OKLAHOMA": "OK", "OREGON": "OR", "PENNSYLVANIA": "PA", "RHODE ISLAND": "RI", "SOUTH CAROLINA": "SC",
+    "SOUTH DAKOTA": "SD", "TENNESSEE": "TN", "TEXAS": "TX", "UTAH": "UT", "VERMONT": "VT", "VIRGINIA": "VA",
+    "WASHINGTON": "WA", "WEST VIRGINIA": "WV", "WISCONSIN": "WI", "WYOMING": "WY",
+    "ALBERTA": "AB", "BRITISH COLUMBIA": "BC", "MANITOBA": "MB", "NEW BRUNSWICK": "NB",
+    "NEWFOUNDLAND AND LABRADOR": "NL", "NEWFOUNDLAND": "NL", "NORTHWEST TERRITORIES": "NT", "NOVA SCOTIA": "NS",
+    "NUNAVUT": "NU", "ONTARIO": "ON", "PRINCE EDWARD ISLAND": "PE", "QUEBEC": "QC", "SASKATCHEWAN": "SK", "YUKON": "YT",
 }
 
 
@@ -171,10 +176,11 @@ def extract_typified_basionym(rec: Mapping[str, Any], is_type_specimen: bool, al
     return ""
 
 
-def _parse_year_token(raw_val: Any, max_year: int) -> Optional[int]:
+def _parse_year_token(raw_val: Any, max_year: Optional[int] = None) -> Optional[int]:
     """Return the first standalone 4-digit year within [1753, max_year], else None."""
+    hi = datetime.date.today().year if max_year is None else int(max_year)
     for m_y in re.finditer(r"(?<!\d)(1[7-9]\d{2}|20\d{2}|2100)(?!\d)", _clean_str(raw_val)):
-        if 1753 <= (yr := int(m_y.group(1))) <= max_year:
+        if 1753 <= (yr := int(m_y.group(1))) <= hi:
             return yr
     return None
 
@@ -305,18 +311,15 @@ def apply_concept_and_segregate_recency_caps(
         if _clean_str(out.at[idx, "determiner_tier"]) != "Tier_1_Gold" or not (sp_row := _clean_str(out.at[idx, "species_standardized"] if "species_standardized" in out.columns else out.at[idx, "scientificName"])):
             continue
         if c_stat == "Heterotypic_Synonym":
-            out.at[idx, "determiner_tier"] = "Tier_2_Silver"
-            continue
-        eff_yr = next((int(float(out.at[idx, c])) for c in ("identification_year", "year") if c in out.columns and out.at[idx, c] is not None and not pd.isna(out.at[idx, c]) and str(out.at[idx, c]).strip()), None)
-        if eff_yr is None:
-            continue
+            out.at[idx, "determiner_tier"] = "Tier_2_Silver"; continue
+        eff_yr = next((yr_p for c in ("identification_year", "year") if c in out.columns and (yr_p := _parse_year_token(out.at[idx, c])) is not None), None)
+        if eff_yr is None: continue
         st_row = _norm_state(out.at[idx, "stateProvince"] if "stateProvince" in out.columns else "")
         cnt_row = _norm_county(out.at[idx, "county"] if "county" in out.columns else "")
         lat_r = out.at[idx, "decimalLatitude"] if "decimalLatitude" in out.columns else None
         lon_r = out.at[idx, "decimalLongitude"] if "decimalLongitude" in out.columns else None
         for seg_sp, (pub_yr, seg_sts, seg_cnts, seg_pts) in segs.items():
-            if sp_row == seg_sp or eff_yr >= pub_yr:
-                continue
+            if sp_row == seg_sp or eff_yr >= pub_yr: continue
             in_cnt = bool(cnt_row and cnt_row in seg_cnts and (not seg_sts or st_row in seg_sts))
             in_sub = bool(not seg_cnts and st_row and st_row in seg_sts)
             in_buf = bool(seg_pts and lat_r is not None and lon_r is not None and not pd.isna(lat_r) and not pd.isna(lon_r) and any(
@@ -324,8 +327,7 @@ def apply_concept_and_segregate_recency_caps(
                 for sl, sn in seg_pts
             ))
             if in_cnt or in_sub or in_buf:
-                out.at[idx, "determiner_tier"] = "Tier_2_Silver"
-                break
+                out.at[idx, "determiner_tier"] = "Tier_2_Silver"; break
     return out
 
 
@@ -355,7 +357,7 @@ def backfill_sqlite_voucher_concepts(db_or_conn: Union[str, Path, sqlite3.Connec
                 dt_new = "Tier_3_Bronze" if (not is_t and ci["is_open_or_hybrid_concept"]) else ("Tier_2_Silver" if (not is_t and dt_cur == "Tier_1_Gold" and ci["concept_synonymy_status"] == "Heterotypic_Synonym") else dt_cur)
                 vals = (ci["typified_basionym"] or cur_tb, ci["verbatim_taxon_concept"], ci["concept_synonymy_status"], ci["identification_year"] if ci["identification_year"] is not None else rm.get("identification_year"), 1 if ci["is_open_or_hybrid_concept"] else 0, ci["infraspecific_taxon"] or _clean_str(rm.get("infraspecific_taxon")), dt_new or None, cat)
                 conn.execute("UPDATE vouchers SET typified_basionym=?, verbatim_taxon_concept=?, concept_synonymy_status=?, identification_year=?, is_open_or_hybrid_concept=?, infraspecific_taxon=?, determiner_tier=COALESCE(?, determiner_tier) WHERE catalogNumber=?;", vals)
-                updated_by_cat[cat] = {"typified_basionym": vals[0], "verbatim_taxon_concept": vals[1], "concept_synonymy_status": vals[2], "identification_year": "" if vals[3] is None else str(vals[3]), "is_open_or_hybrid_concept": "True" if vals[4] else "False", "determiner_tier": dt_new or dt_cur}
+                updated_by_cat[cat] = {"typified_basionym": vals[0], "verbatim_taxon_concept": vals[1], "concept_synonymy_status": vals[2], "identification_year": "" if vals[3] is None else str(vals[3]), "is_open_or_hybrid_concept": "True" if vals[4] else "False", "infraspecific_taxon": vals[5], "determiner_tier": dt_new or dt_cur}
                 n_up += 1
         conn.commit()
         for cp in (Path(p) for p in csv_paths if Path(p).is_file()):

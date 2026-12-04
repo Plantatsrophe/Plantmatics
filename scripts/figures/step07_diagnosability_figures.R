@@ -320,9 +320,10 @@ render_lineage_diagnosability_png <- function(
   }
   G <- length(valid_lin)
 
-  pal_cols <- if (exists("TOL_OKABE_24")) unname(TOL_OKABE_24[seq_along(valid_lin)]) else c("#0072B2", "#D55E00", "#009E73", "#CC79A7")[seq_along(valid_lin)]
+  pal_cols <- if (exists("TOL_OKABE_24")) unname(TOL_OKABE_24[seq_along(valid_lin)]) else c("#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00")[((seq_along(valid_lin) - 1L) %% 5L) + 1L]
   names(pal_cols) <- valid_lin
   shp_vals <- stats::setNames(c(0L, 1L, 2L, 5L, 6L)[((seq_along(valid_lin) - 1L) %% 5L) + 1L], valid_lin)
+  g_leg <- ggplot2::guide_legend(nrow = if (G >= 4L) 2L else 1L, byrow = TRUE)
 
   # Panel A: 1D CV1 density + hollow specimen strip when G == 2; 2D CV1 vs CV2 when G >= 3
   ok_a1 <- !is.na(lineage_vec) & is.finite(oof_res$cv1)
@@ -350,11 +351,8 @@ render_lineage_diagnosability_png <- function(
       ggplot2::stat_ellipse(level = 0.75, linewidth = 0.7, linetype = "dashed") +
       ggplot2::scale_color_manual(values = pal_cols, name = "Candidate Lineage") +
       ggplot2::scale_shape_manual(values = shp_vals, name = "Candidate Lineage") +
-      ggplot2::labs(
-        title = sprintf("A. Supervised Morphospace (%s)", focal_taxon),
-        subtitle = sprintf("Spatially blocked OOF accuracy = %.1f%% (dashed = 75%% ellipse)", 100.0 * oof_res$global_oof_acc),
-        x = "Canonical Variate 1 (CV1)", y = "Canonical Variate 2 (CV2)"
-      ) +
+      ggplot2::guides(color = g_leg, shape = g_leg) +
+      ggplot2::labs(title = sprintf("A. Supervised Morphospace (%s)", focal_taxon), subtitle = sprintf("Spatially blocked OOF accuracy = %.1f%% (dashed = 75%% ellipse)", 100.0 * oof_res$global_oof_acc), x = "Canonical Variate 1 (CV1)", y = "Canonical Variate 2 (CV2)") +
       theme_packera_pub(base_size = 9.0)
   }
 
@@ -424,8 +422,8 @@ render_lineage_diagnosability_png <- function(
         df_c$lineage <- factor(df_c$lineage, levels = valid_lin)
         p3 <- ggplot2::ggplot(df_c, ggplot2::aes(y = .data$trait, x = .data$med, color = .data$lineage, shape = .data$lineage)) +
           ggplot2::geom_vline(xintercept = 0.0, linetype = "dotted", color = "#888888", linewidth = 0.45) +
-          ggplot2::geom_errorbarh(ggplot2::aes(xmin = .data$q25, xmax = .data$q75),
-                                  height = 0.22, linewidth = 0.7, position = ggplot2::position_dodge(width = 0.45)) +
+          ggplot2::geom_errorbar(ggplot2::aes(xmin = .data$q25, xmax = .data$q75),
+                                 orientation = "y", width = 0.22, linewidth = 0.7, position = ggplot2::position_dodge(width = 0.45)) +
           ggplot2::geom_point(size = 2.2, stroke = 0.8, position = ggplot2::position_dodge(width = 0.45)) +
           ggplot2::scale_color_manual(values = pal_cols, guide = "none") +
           ggplot2::scale_shape_manual(values = shp_vals, guide = "none") +
@@ -448,8 +446,9 @@ render_lineage_diagnosability_png <- function(
   p4 <- .build_panel_d_genomic_cytology(df, lineage_vec, valid_lin, pal_cols, focal_taxon, src_dir = src_dir)
 
   if (requireNamespace("patchwork", quietly = TRUE)) {
-    comb <- (p1 + p2) / (p3 + p4) + patchwork::plot_layout(guides = "collect") & ggplot2::theme(legend.position = "bottom")
-    save_packera_png_300(comb, out_png, width = 13.5, height = 10.2, dpi = 300L)
+    comb <- (p1 + p2) / (p3 + p4) + patchwork::plot_layout(guides = "collect") &
+      ggplot2::theme(legend.position = "bottom", legend.text = ggplot2::element_text(size = 8.0, margin = ggplot2::margin(r = 8)))
+    save_packera_png_300(comb, out_png, width = 13.5, height = 10.6, dpi = 300L)
   } else {
     save_packera_png_300(p1, out_png, width = 7.5, height = 5.6, dpi = 300L)
   }

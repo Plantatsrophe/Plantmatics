@@ -17,7 +17,7 @@ if (!exists("WC_BIO_LOOKUP", inherits = TRUE)) {
 }
 VALID_CLIM_BIO_PREDICTORS <- c("bio1_temp_mean", "bio2_mean_diurnal_range", "bio4_temp_seasonality", "bio5_max_temp_warmest_month", "bio6_min_temp_coldest_month", "bio10_mean_temp_warmest_qtr", "bio11_mean_temp_coldest_qtr", "bio12_precip_annual", "bio13_precip_wettest_month", "bio14_precip_driest_month", "bio15_precip_seasonality", "bio16_precip_wettest_qtr", "bio17_precip_driest_qtr")
 VALID_TOPO_PREDICTORS <- c("topo_slope_deg", "topo_tri_500m", "topo_elev_range_500m", "topo_tpi_30m", "topo_hli_30m", "topo_twi_30m")
-VALID_CATEGORICAL_ECO_PREDICTORS <- c("sgmc_lithology_class", "outcrop_class", "nwi_wetland_system")
+VALID_CATEGORICAL_ECO_PREDICTORS <- c("sgmc_lithology_class", "outcrop_class")
 NON_ENM_RAW_GEOCHEM_HYDRO_COLS <- c("soil_ca_mg_molar_ratio", "soil_ultramafic_ni_cr_index", "soil_carbonate_c_pct", "ultramafic_calcareous_gradient", "is_nwi_wetland", "nwi_wetland_system", "nwi_wetland_dist_m", "nwpl_indicator_code", "nwpl_wetland_score")
 
 extract_rast_buffered_mean <- function(rast_obj, pts_vect, radii_m) {

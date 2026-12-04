@@ -12,10 +12,7 @@ Step 04 Hybrid Python Companion:
 
 from __future__ import annotations
 
-import argparse
-import json
-import math
-import warnings
+import argparse, json, math, warnings
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -213,14 +210,20 @@ def _apply_temperature(P: np.ndarray, temp: float) -> np.ndarray:
 
 
 def _calibrate_oof_and_all(
-    P_oof: np.ndarray, P_all: np.ndarray, act_idx: np.ndarray, y_act: np.ndarray, splits: List[Tuple[np.ndarray, np.ndarray]]
+    P_oof: np.ndarray, P_all: np.ndarray, act_idx: np.ndarray, y_act: np.ndarray,
+    splits: List[Tuple[np.ndarray, np.ndarray]], valid_mask: Optional[np.ndarray] = None,
 ) -> Tuple[np.ndarray, np.ndarray]:
     """Apply strictly leave-one-fold-out temperature scaling to active OOF and full scaling to passive rows."""
-    P_oof_c = P_oof.copy()
+    P_oof_c, P_all_c = P_oof.copy(), P_all.copy()
+    v_oof = np.all(np.isfinite(P_oof), axis=1) if valid_mask is None else valid_mask[act_idx]
+    v_all = np.all(np.isfinite(P_all), axis=1) if valid_mask is None else valid_mask
     for tr, te in splits:
-        P_oof_c[te] = _apply_temperature(P_oof[te], _fit_temperature(P_oof[tr], y_act[tr]))
-    P_all_c = _apply_temperature(P_all, _fit_temperature(P_oof, y_act))
-    P_all_c[act_idx] = P_oof_c
+        tr_v, te_v = tr[v_oof[tr]], te[v_oof[te]]
+        if len(te_v) > 0:
+            P_oof_c[te_v] = _apply_temperature(P_oof[te_v], _fit_temperature(P_oof[tr_v], y_act[tr_v]))
+    if np.any(v_all):
+        P_all_c[v_all] = _apply_temperature(P_all[v_all], _fit_temperature(P_oof[v_oof], y_act[v_oof]))
+    P_all_c[act_idx[v_oof]] = P_oof_c[v_oof]
     return P_oof_c, P_all_c
 
 
@@ -282,15 +285,17 @@ def run_classify_mode(args: argparse.Namespace) -> None:
     cls_to_i = {c: i for i, c in enumerate(classes)}
     feat_cols: List[str] = [c for c in meta["hgb_cols"] if c in df.columns]
     core_cols: List[str] = [c for c in meta["core_cols"] if c in df.columns]
-    vis_cols_set = set(meta.get("vis_cols", []))
+    raw_vc = meta.get("vis_cols", [])
+    vis_cols_set = {raw_vc} if isinstance(raw_vc, str) else set(raw_vc or [])
     eb_already_applied = bool(meta.get("eb_already_applied", False))
     vis_idx = [] if eb_already_applied else [i for i, c in enumerate(feat_cols) if c in vis_cols_set]
+    core_vis_idx = [] if eb_already_applied else [i for i, c in enumerate(core_cols) if c in vis_cols_set]
     alpha = float(meta.get("prior_alpha", 0.50))
     seed = int(meta.get("seed", 42))
     blend_w = float(meta.get("hgb_blend_weight", 0.65))
     rare_n_max = int(meta.get("rare_taxon_n_max", 100))
 
-    act_mask = df["is_active"].astype(bool).to_numpy()
+    act_mask = df["is_active"].fillna(False).astype(bool).to_numpy()
     y_str = df["species_standardized"].astype(str).to_numpy()
     w_all = pd.to_numeric(df["eff_weight"], errors="coerce").fillna(1.0).to_numpy(dtype=np.float64)
     inst_all = df["institutionCode"].fillna("").astype(str).str.strip().to_numpy()
@@ -318,8 +323,9 @@ def run_classify_mode(args: argparse.Namespace) -> None:
         P_hgb_oof[te] = 0.0
         for ci_pos, ci_val in enumerate(clf.classes_):
             P_hgb_oof[te, int(ci_val)] = pr[:, ci_pos]
-        rda = FriedmanRDA(lam=0.85, gamma=0.20).fit(X_core[tr_g], y_act[tr], g_cnt)
-        P_rda_oof[te] = rda.predict_proba(X_core[te_g])
+        eb_c = _fit_eb_visual_offsets(X_core[tr_g], y_str[tr_g], inst_all[tr_g], core_vis_idx) if core_vis_idx else {}
+        rda = FriedmanRDA(lam=0.85, gamma=0.20).fit(_apply_eb_visual_offsets(X_core[tr_g], inst_all[tr_g], eb_c) if eb_c else X_core[tr_g], y_act[tr], g_cnt)
+        P_rda_oof[te] = rda.predict_proba(_apply_eb_visual_offsets(X_core[te_g], inst_all[te_g], eb_c) if eb_c else X_core[te_g])
 
     pred_sp = np.argmax(P_hgb_oof, axis=1)
     sp_acc = float(accuracy_score(y_act, pred_sp))
@@ -362,8 +368,10 @@ def run_classify_mode(args: argparse.Namespace) -> None:
         P_hgb_all[:, int(ci_val)] = pr_all[:, ci_pos]
     P_hgb_oof, P_hgb_all = _calibrate_oof_and_all(P_hgb_oof, P_hgb_all, act_idx, y_act, sp_splits)
 
-    rda_full = FriedmanRDA(lam=0.85, gamma=0.20).fit(X_core[act_idx], y_act, g_cnt)
-    P_rda_all = rda_full.predict_proba(X_core)
+    eb_cf = _fit_eb_visual_offsets(X_core[act_idx], y_str[act_idx], inst_all[act_idx], core_vis_idx) if core_vis_idx else {}
+    X_core_eb = _apply_eb_visual_offsets(X_core, inst_all, eb_cf) if eb_cf else X_core
+    rda_full = FriedmanRDA(lam=0.85, gamma=0.20).fit(X_core_eb[act_idx], y_act, g_cnt)
+    P_rda_all = rda_full.predict_proba(X_core_eb)
     P_rda_oof, P_rda_all = _calibrate_oof_and_all(P_rda_oof, P_rda_all, act_idx, y_act, sp_splits)
 
     # Blend temperature-calibrated OOF HGB + OOF Shrinkage-LDA probabilities
@@ -371,8 +379,8 @@ def run_classify_mode(args: argparse.Namespace) -> None:
     if all(c in df.columns for c in lda_cols):
         P_lda = df[lda_cols].apply(pd.to_numeric, errors="coerce").to_numpy(dtype=np.float64)
         valid_lda = np.all(np.isfinite(P_lda), axis=1) & (np.sum(P_lda, axis=1) > 0.5)
-        if np.all(valid_lda[act_idx]):
-            _, P_lda = _calibrate_oof_and_all(P_lda[act_idx], P_lda, act_idx, y_act, sp_splits)
+        if int(np.sum(valid_lda[act_idx])) >= 10:
+            _, P_lda = _calibrate_oof_and_all(P_lda[act_idx], P_lda, act_idx, y_act, sp_splits, valid_mask=valid_lda)
         P_ens = np.where(valid_lda[:, None], blend_w * P_hgb_all + (1.0 - blend_w) * P_lda, P_hgb_all)
     else:
         P_ens = P_hgb_all.copy()
@@ -430,11 +438,6 @@ def run_classify_mode(args: argparse.Namespace) -> None:
         pd.DataFrame(bench_rows).to_csv(args.benchmark_csv, index=False)
 
 
-def run_student_t_mode(args: argparse.Namespace) -> None:
-    """Delegate Student-t ECM consensus fitting to step04_student_t_gmm."""
-    run_student_t_ecm_file(args.input_csv, args.output_json, max_k=int(args.max_k), seed=int(args.seed))
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description="Step 04 Hybrid HGB/OAS-RDA & Student-t ECM Companion")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -445,7 +448,7 @@ def main() -> None:
     p_st.add_argument("--input-csv", required=True); p_st.add_argument("--output-json", required=True)
     p_st.add_argument("--max-k", type=int, default=6); p_st.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
-    run_classify_mode(args) if args.cmd == "classify" else run_student_t_mode(args)
+    run_classify_mode(args) if args.cmd == "classify" else run_student_t_ecm_file(args.input_csv, args.output_json, max_k=int(args.max_k), seed=int(args.seed))
 
 
 if __name__ == "__main__":

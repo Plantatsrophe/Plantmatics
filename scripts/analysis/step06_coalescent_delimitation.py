@@ -148,32 +148,28 @@ def _build_shared_pair_block_stats(
         nc_l = np.sum(ok_all, axis=0)
         non_hom = ~((nc_l >= 4) & (np.sum(ok_all & (mat > 0.15) & (mat < 0.85), axis=0) >= 0.80 * nc_l))
         joint_ab = np.any(ok_all[idx_a], axis=0) & np.any(ok_all[idx_b], axis=0) & non_hom
+        nxy, dxy = np.zeros(n_blk, dtype=np.float64), np.zeros(n_blk, dtype=np.float64)
 
         def _dos_within(idxs: Sequence[int], out_n: np.ndarray, out_d: np.ndarray) -> None:
             for bi, cols in enumerate(blk_cols):
-                if cols.size == 0:
-                    continue
-                jm = joint_ab[cols]
-                if not np.any(jm):
-                    continue
-                sub = np.clip(mat[:, cols], 0.0, 1.0)
-                ok = ok_all[:, cols] & jm[None, :]
+                if cols.size == 0 or not np.any(jm := joint_ab[cols]): continue
+                sub = np.clip(mat[:, cols], 0.0, 1.0); ok = ok_all[:, cols] & jm[None, :]
                 if len(idxs) == 1:
-                    i0 = idxs[0]
-                    oki = ok[i0]
-                    xs = np.where(oki, sub[i0], 0.0)
+                    i0 = idxs[0]; oki = ok[i0]; xs = np.where(oki, sub[i0], 0.0)
                     out_n[bi], out_d[bi] = float(np.sum(2.0 * xs * np.where(oki, 1.0 - sub[i0], 0.0))), float(np.sum(oki)) * sc
                 else:
-                    ok_f = ok[idxs].astype(np.float64)
-                    xs = np.where(ok[idxs], sub[idxs], 0.0)
-                    omx = np.where(ok[idxs], 1.0 - sub[idxs], 0.0)
-                    c_m = (ok_f @ ok_f.T) * sc
-                    d_m = xs @ omx.T + omx @ xs.T
-                    iu = np.triu_indices(len(idxs), k=1)
-                    out_n[bi], out_d[bi] = float(np.sum(d_m[iu])), float(np.sum(c_m[iu]))
+                    ok_f = ok[idxs].astype(np.float64); xs = np.where(ok[idxs], sub[idxs], 0.0); omx = np.where(ok[idxs], 1.0 - sub[idxs], 0.0)
+                    c_m, d_m = (ok_f @ ok_f.T) * sc, xs @ omx.T + omx @ xs.T
+                    iu = np.triu_indices(len(idxs), k=1); out_n[bi], out_d[bi] = float(np.sum(d_m[iu])), float(np.sum(c_m[iu]))
 
-        _dos_within(idx_a, na, da)
-        _dos_within(idx_b, nb, db)
+        for bi, cols in enumerate(blk_cols):
+            if cols.size == 0 or not np.any(jm := joint_ab[cols]): continue
+            sub = np.clip(mat[:, cols], 0.0, 1.0); ok = ok_all[:, cols] & jm[None, :]
+            oa, ob = ok[idx_a].astype(np.float64), ok[idx_b].astype(np.float64)
+            xa, xb = np.where(ok[idx_a], sub[idx_a], 0.0), np.where(ok[idx_b], sub[idx_b], 0.0)
+            oma, omb = np.where(ok[idx_a], 1.0 - sub[idx_a], 0.0), np.where(ok[idx_b], 1.0 - sub[idx_b], 0.0)
+            dxy[bi], nxy[bi] = float(np.sum(oa @ ob.T)) * sc, float(np.sum(xa @ omb.T + oma @ xb.T))
+        _dos_within(idx_a, na, da); _dos_within(idx_b, nb, db)
         return na, da, nb, db, nxy, dxy
     return None
 
@@ -218,23 +214,20 @@ def compute_coalescent_gdi_delimitation(
         if sh_vecs is not None:
             na_v, da_v, nb_v, db_v, nxy_v, dxy_v = sh_vecs
             th_a = max(1e-4, float(np.sum(na_v) / np.sum(da_v))) if float(np.sum(da_v)) > 0.0 else 1e-4
-            th_b = max(1e-4, float(np.sum(nb_v) / np.sum(db_v))) if float(np.sum(db_v)) > 0.0 else 1e-4
+            th_b = (max(1e-4, float(np.sum(nb_v) / np.sum(db_v))) if float(np.sum(db_v)) > 0.0 else 1e-4) if len(idx_b) >= max(1, int(min_bio_samples)) else th_a
             dxy = float(np.sum(nxy_v) / np.sum(dxy_v)) if float(np.sum(dxy_v)) > 0.0 else 0.0
             tau_net = max(0.0, 0.5 * (dxy - 0.5 * (th_a + th_b)))
             gdi_obs = float(1.0 - math.exp(-2.0 * tau_net / max(1e-4, th_a)))
             b_ta = np.where(np.sum(da_v[boot_draws], axis=1) > 0.0, np.maximum(1e-4, np.sum(na_v[boot_draws], axis=1) / np.maximum(1e-12, np.sum(da_v[boot_draws], axis=1))), 1e-4)
-            b_tb = np.where(np.sum(db_v[boot_draws], axis=1) > 0.0, np.maximum(1e-4, np.sum(nb_v[boot_draws], axis=1) / np.maximum(1e-12, np.sum(db_v[boot_draws], axis=1))), 1e-4)
+            b_tb = np.where(np.sum(db_v[boot_draws], axis=1) > 0.0, np.maximum(1e-4, np.sum(nb_v[boot_draws], axis=1) / np.maximum(1e-12, np.sum(db_v[boot_draws], axis=1))), 1e-4) if len(idx_b) >= max(1, int(min_bio_samples)) else b_ta
             b_dxy = np.where(np.sum(dxy_v[boot_draws], axis=1) > 0.0, np.sum(nxy_v[boot_draws], axis=1) / np.maximum(1e-12, np.sum(dxy_v[boot_draws], axis=1)), 0.0)
             boot_vals = 1.0 - np.exp(-2.0 * np.maximum(0.0, 0.5 * (b_dxy - 0.5 * (b_ta + b_tb))) / np.maximum(1e-4, b_ta))
         else:
             th_a, th_b, dxy = _calc_lineage_theta_and_dxy(diff_blk, call_blk, within_het, within_call, idx_a, idx_b)
+            if len(idx_b) < max(1, int(min_bio_samples)): th_b = th_a
             tau_net = max(0.0, 0.5 * (dxy - 0.5 * (th_a + th_b)))
             gdi_obs = float(1.0 - math.exp(-2.0 * tau_net / max(1e-4, th_a)))
-            boot_vals = [
-                1.0 - math.exp(-2.0 * max(0.0, 0.5 * (b_dxy - 0.5 * (b_ta + b_tb))) / max(1e-4, b_ta))
-                for b_row in boot_draws
-                for b_ta, b_tb, b_dxy in (_calc_lineage_theta_and_dxy(diff_blk, call_blk, within_het, within_call, idx_a, idx_b, blk_indices=b_row),)
-            ]
+            boot_vals = [1.0 - math.exp(-2.0 * max(0.0, 0.5 * (b_dxy - 0.5 * (b_ta + (b_tb if len(idx_b) >= max(1, int(min_bio_samples)) else b_ta)))) / max(1e-4, b_ta)) for b_row in boot_draws for b_ta, b_tb, b_dxy in (_calc_lineage_theta_and_dxy(diff_blk, call_blk, within_het, within_call, idx_a, idx_b, blk_indices=b_row),)]
         ci_low, ci_high = float(np.percentile(boot_vals, 2.5)), float(np.percentile(boot_vals, 97.5))
 
         ix_r, ix_c = np.ix_(idx_a, idx_b)
@@ -402,14 +395,18 @@ def run_coalescent_delimitation(
             if len(set(cand_q)) >= 4:
                 svdq_lbls = cand_q
         svdq_df = compute_svdquartets_support(a1, a2, svdq_lbls, sids, n_boot=200, seed=202611)
-        loci_phy, ctl_path = export_bpp_msci_files(sids, taxa_labels, seqs, block_slices, out_dir, substitution_model=best_model)
-        run_bpp_a00_summary_if_available(out_dir, loci_phy, ctl_path, len(set(taxa_labels)), len(block_slices))
-        gdi_df, gdi_s_df = compute_coalescent_gdi_delimitation(
-            sids, taxa_labels, diff_blk, call_blk, within_het, within_call,
-            n_boot=eff_n_boot, substitution_model=best_model, bpp_out_path=out_dir / "bpp_msci_out.txt", shared_ctx=aln_sh_ctx,
-        )
+        ploidy_by_taxon: Dict[str, int] = {}
+        if parsed_samples_csv and parsed_samples_csv.is_file():
+            for _, r_p in pd.read_csv(parsed_samples_csv, dtype=str, keep_default_na=False).iterrows():
+                tx_p = str(r_p.get("species_standardized") or "").strip(); cy_p = str(r_p.get("inferred_cytotype") or r_p.get("ploidy_level") or "").strip().lower().rstrip("x")
+                if tx_p and cy_p.isdigit() and int(cy_p) in (2, 3, 4, 6, 8): ploidy_by_taxon.setdefault(tx_p, int(cy_p))
+        loci_phy, ctl_path = export_bpp_msci_files(sids, taxa_labels, seqs, block_slices, out_dir, substitution_model=best_model, ploidy_by_taxon=ploidy_by_taxon or None)
+        bpp_a00 = run_bpp_a00_summary_if_available(out_dir, loci_phy, ctl_path, len(set(taxa_labels)), len(block_slices))
+        if bpp_a00: logger.info("BPP A00 summary converged (%d thetas, %d taus -> %s).", len(bpp_a00.get("thetas", {})), len(bpp_a00.get("taus", {})), bpp_a00.get("out_path"))
+        bpp_bf_p = (out_dir / "bpp_msci_out.txt") if (out_dir / "bpp_msci_out.txt").is_file() else (Path(bpp_a00["out_path"]) if bpp_a00 and bpp_a00.get("out_path") else (out_dir / "bpp_msci_out.txt"))
+        gdi_df, gdi_s_df = compute_coalescent_gdi_delimitation(sids, taxa_labels, diff_blk, call_blk, within_het, within_call, n_boot=eff_n_boot, substitution_model=best_model, bpp_out_path=bpp_bf_p, shared_ctx=aln_sh_ctx)
         adequacy_df = gdi_df.attrs.pop("adequacy_df", pd.DataFrame())
-        gdi_df, gdi_s_df, adequacy_df = _apply_intraspecific_demes(gdi_df, gdi_s_df, adequacy_df, sids, taxa_labels, diff_blk, call_blk, within_het, within_call, eff_n_boot, best_model, out_dir / "bpp_msci_out.txt", sh_ctx=aln_sh_ctx)
+        gdi_df, gdi_s_df, adequacy_df = _apply_intraspecific_demes(gdi_df, gdi_s_df, adequacy_df, sids, taxa_labels, diff_blk, call_blk, within_het, within_call, eff_n_boot, best_model, bpp_bf_p, sh_ctx=aln_sh_ctx)
         gdi_df["gdi_source"] = gdi_source
         gdi_s_df = _expand_gdi_samples(gdi_s_df, group_members, orig_sids)
         gdi_s_df["gdi_source"] = gdi_source

@@ -121,7 +121,7 @@ build_step07a_morph_montage_gg <- function(sub_m, active_taxa, x_lbl, y_lbl, nco
   if (!is.null(xlims_m) && !is.null(ylims_m)) p <- p + ggplot2::coord_cartesian(xlim = xlims_m, ylim = ylims_m)
 
   p_out <- p +
-    ggplot2::facet_wrap(~ taxon_strip, ncol = ncol_use) +
+    ggplot2::facet_wrap(~ taxon_strip, ncol = ncol_use, labeller = ggplot2::label_wrap_gen(width = 30L)) +
     ggplot2::scale_fill_manual(values = PACKERA_TREATMENT_PALETTE, drop = FALSE) +
     ggplot2::scale_shape_manual(values = PACKERA_TREATMENT_FILLED_SHAPES, drop = FALSE) +
     theme_packera_pub(base_size = 8.8) +
@@ -207,7 +207,7 @@ build_step07a_map_montage_gg <- function(pts_g, pts_unc, m_ctx, active_taxa, map
   }
 
   p_out <- pm +
-    ggplot2::facet_wrap(~ taxon_strip, ncol = ncol_use) +
+    ggplot2::facet_wrap(~ taxon_strip, ncol = ncol_use, labeller = ggplot2::label_wrap_gen(width = 30L)) +
     ggplot2::scale_fill_manual(values = PACKERA_TREATMENT_PALETTE, drop = FALSE) +
     ggplot2::scale_shape_manual(values = PACKERA_TREATMENT_FILLED_SHAPES, drop = FALSE) +
     theme_packera_pub(base_size = 8.8) +

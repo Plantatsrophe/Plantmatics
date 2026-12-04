@@ -60,7 +60,7 @@ resolve_osr_reference_run_ids_r <- function(con, active_rid = "") {
   # 4. Fallback for standalone/flat intraspecific runs: pick strictly ONE latest matching multi-species run
   if (DBI::dbExistsTable(con, "pipeline_runs")) {
     pr <- tryCatch(
-      DBI::dbGetQuery(con, "SELECT run_id, created_at FROM pipeline_runs ORDER BY created_at DESC;"),
+      DBI::dbGetQuery(con, "SELECT run_id, COALESCE(end_timestamp, start_timestamp) AS ts FROM pipeline_runs ORDER BY ts DESC;"),
       error = function(e) data.frame()
     )
     if (is.data.frame(pr) && nrow(pr) > 0L) {
@@ -84,10 +84,9 @@ resolve_osr_reference_run_ids_r <- function(con, active_rid = "") {
   d2_cal <- rep(NA_real_, n_c)
   u_f <- unique(folds)
   if (length(u_f) == n_c) {
-    # Fast exact vectorized leave-one-out centroid distance
-    tot <- colSums(X_cls)
+    # Exact leave-one-out coordinate-wise median matching cent_db and clustered LOO branch
     for (i in seq_len(n_c)) {
-      mu_loo <- (tot - X_cls[i, ]) / (n_c - 1.0)
+      mu_loo <- apply(X_cls[-i, , drop = FALSE], 2L, stats::median, na.rm = TRUE)
       dv <- X_cls[i, ] - mu_loo
       d2_cal[i] <- max(0.0, as.numeric(t(dv) %*% S_inv %*% dv))
     }

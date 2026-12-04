@@ -12,11 +12,7 @@ Description:
 
 from __future__ import annotations
 
-import importlib
-import math
-import os
-import re
-import sqlite3
+import importlib, math, os, re, sqlite3
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from itertools import combinations
@@ -26,10 +22,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import numpy as np
 import pandas as pd
 
-from scripts.analysis.step06_coalescent_models import (
-    _resolve_max_workers,
-    select_nucleotide_substitution_model,
-)
+from scripts.analysis.step06_coalescent_models import _resolve_max_workers, select_nucleotide_substitution_model
 from scripts.core.io_utils import get_env_dual, open_sqlite_readonly
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -252,12 +245,33 @@ def compute_svdquartets_support(
     return pd.DataFrame(rows, columns=empty_cols) if not rows else pd.DataFrame(rows)
 
 
-def _build_balanced_newick(tokens: Sequence[str]) -> str:
-    toks = list(tokens)
-    if len(toks) <= 1: return f"({''.join(toks)});"
-    def _rec(sub: Sequence[str]) -> str:
-        return sub[0] if len(sub) == 1 else f"({_rec(sub[:len(sub)//2])},{_rec(sub[len(sub)//2:])})"
-    return _rec(toks) + ";"
+def _build_distance_guide_newick(uniq_taxa: Sequence[str], sp_toks: Sequence[str], taxa_labels: Sequence[str], seqs: Sequence[str]) -> str:
+    """Build UPGMA guide tree from pairwise taxon sequence p-distances (falls back to balanced split)."""
+    m = len(sp_toks)
+    if m <= 1: return f"({''.join(sp_toks)});"
+    if m == 2: return f"({sp_toks[0]},{sp_toks[1]});"
+    n_sites = min((len(s) for s in seqs), default=0)
+    if n_sites < 10:
+        def _bal(sub: Sequence[str]) -> str: return sub[0] if len(sub) == 1 else f"({_bal(sub[:len(sub)//2])},{_bal(sub[len(sub)//2:])})"
+        return _bal(sp_toks) + ";"
+    step = max(1, n_sites // 2000)
+    rep_arr = []
+    for tx in uniq_taxa:
+        sub_s = [np.frombuffer(sq[:n_sites:step].encode("ascii", errors="replace"), dtype=np.uint8) for t, sq in zip(taxa_labels, seqs) if t == tx]
+        rep_arr.append(sub_s[0] if sub_s else np.zeros(0, dtype=np.uint8))
+    dmat = np.full((m, m), 0.5, dtype=np.float64); np.fill_diagonal(dmat, 0.0)
+    valid_b = np.isin(np.arange(256, dtype=np.uint8), [ord("A"), ord("C"), ord("G"), ord("T")])
+    for i in range(m):
+        for j in range(i + 1, m):
+            a, b = rep_arr[i], rep_arr[j]
+            ok = valid_b[a] & valid_b[b] if a.size == b.size and a.size > 0 else np.zeros(0, dtype=bool)
+            dmat[i, j] = dmat[j, i] = float(np.mean(a[ok] != b[ok])) if np.any(ok) else 0.5
+    clusters: List[Tuple[str, List[int]]] = [(sp_toks[i], [i]) for i in range(m)]
+    while len(clusters) > 1:
+        best_p, best_d = min((((i, j), float(np.mean(dmat[np.ix_(clusters[i][1], clusters[j][1])]))) for i in range(len(clusters)) for j in range(i + 1, len(clusters))), key=lambda x: x[1])
+        i, j = best_p; _ = best_d
+        clusters[i] = (f"({clusters[i][0]},{clusters[j][0]})", clusters[i][1] + clusters[j][1]); clusters.pop(j)
+    return clusters[0][0] + ";"
 
 
 def export_bpp_msci_files(
@@ -290,7 +304,7 @@ def export_bpp_msci_files(
         f"Imapfile = {imap_path.name}\noutfile = bpp_msci_out.txt\nmcmcfile = bpp_msci_mcmc.txt\nmodel = {bpp_model}\n"
         f"{gamma_line}cleandata = 0\nspeciesdelimitation = 0\nspeciestree = 0\n"
         f"species&tree = {len(uniq_taxa)} {' '.join(sp_toks)}\n"
-        f"    {' '.join(str(tx_counts[tx]) for tx in uniq_taxa)}\n    {_build_balanced_newick(sp_toks)}\n"
+        f"    {' '.join(str(tx_counts[tx]) for tx in uniq_taxa)}\n    {_build_distance_guide_newick(uniq_taxa, sp_toks, taxa_labels, seqs)}\n"
         f"thetaprior = 3 0.004 e\ntauprior = 3 0.004\nphiprior = 1 1\n"
         f"nloci = {max(1, n_written)}\nburnin = 4000\nnsample = 20000\nsampfreq = 2\n"
     )
@@ -306,7 +320,10 @@ def run_bpp_a00_summary_if_available(out_dir: Path, loci_phy: Path, ctl_path: Pa
     import subprocess
     a00_ctl, a00_out = out_dir / "bpp_a00_fast.ctl", out_dir / "bpp_a00_out.txt"
     txt = ctl_path.read_text(encoding="utf-8")
-    for pat, rep in ((r"outfile\s*=\s*\S+", f"outfile = {a00_out.name}"), (r"mcmcfile\s*=\s*\S+", "mcmcfile = bpp_a00_mcmc.txt"), (r"nloci\s*=\s*\d+", f"nloci = {min(40, max(1, n_blocks))}"), (r"burnin\s*=\s*\d+", "burnin = 1000"), (r"nsample\s*=\s*\d+", "nsample = 2000"), (r"phiprior\s*=.*\n", "")):
+    m_nl = re.search(r"nloci\s*=\s*(\d+)", txt)
+    n_avail = min(int(m_nl.group(1)), int(n_blocks)) if m_nl else int(n_blocks)
+    if n_avail < 10: return None
+    for pat, rep in ((r"outfile\s*=\s*\S+", f"outfile = {a00_out.name}"), (r"mcmcfile\s*=\s*\S+", "mcmcfile = bpp_a00_mcmc.txt"), (r"nloci\s*=\s*\d+", f"nloci = {min(40, max(1, n_avail))}"), (r"burnin\s*=\s*\d+", "burnin = 1000"), (r"nsample\s*=\s*\d+", "nsample = 2000"), (r"phiprior\s*=.*\n", "")):
         txt = re.sub(pat, rep, txt)
     a00_ctl.write_text(txt + f"threads = {min(12, max(1, _resolve_max_workers()))}\n", encoding="utf-8")
     try:
@@ -449,12 +466,7 @@ def _select_models_for_skimmed_fastas(genomics_dir: Path, exclude_paths: Sequenc
 
     def _fit_skimmed(fa_path: Path) -> List[Dict[str, Any]]:
         sk_sids, sk_seqs = parse_invariant_alignment(fa_path)
-        if len(sk_sids) < 3 or not sk_seqs:
-            return []
-        return list(select_nucleotide_substitution_model(dict(zip(sk_sids, sk_seqs)), sk_sids, alignment_name=fa_path.name).get("table_rows") or [])
+        return [] if (len(sk_sids) < 3 or not sk_seqs) else list(select_nucleotide_substitution_model(dict(zip(sk_sids, sk_seqs)), sk_sids, alignment_name=fa_path.name).get("table_rows") or [])
 
-    rows: List[Dict[str, Any]] = []
-    for fa_path in candidates:
-        rows.extend(_fit_skimmed(fa_path))
-    return rows
+    return [row for fa_path in candidates for row in _fit_skimmed(fa_path)]
 

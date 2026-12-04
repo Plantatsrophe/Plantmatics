@@ -48,11 +48,24 @@ def _fit_betabinom_ploidy_models(
     log_n = math.log(n_tot)
     nr, na = ref_v.astype(np.float64), alt_v.astype(np.float64)
     dp = nr + na
-    log_u_col = -np.log(np.maximum(1.0, dp + 1.0))
+    k_lo, k_hi = np.ceil(0.10 * dp).astype(np.int64), np.floor(0.90 * dp).astype(np.int64)
+    log_u_col = -np.log(np.maximum(1.0, (k_hi - k_lo + 1).astype(np.float64)))
+    u_dp, inv_dp = np.unique(np.round(dp).astype(np.int64), return_inverse=True)
 
     def _biased_p(f_vec: np.ndarray, h_bias: float) -> np.ndarray:
         fp = (1.0 - eps) * f_vec + eps * (1.0 - f_vec)
         return np.clip(fp / np.maximum(1e-9, fp + h_bias * (1.0 - fp)), 1e-5, 1.0 - 1e-5)
+
+    def _trunc_logz(p_vec: np.ndarray, tau_v: float) -> np.ndarray:
+        lz = np.zeros((u_dp.size, p_vec.size), dtype=np.float64)
+        for ui, d_i in enumerate(u_dp):
+            lo, hi = int(math.ceil(0.10 * d_i)), int(math.floor(0.90 * d_i))
+            if hi < lo: continue
+            ks = np.arange(lo, hi + 1, dtype=np.float64)
+            lp = _bb_logpmf(ks[:, None], (float(d_i) - ks)[:, None], p_vec[None, :], tau_v)
+            m0 = np.max(lp, axis=0)
+            lz[ui] = np.minimum(0.0, m0 + np.log(np.maximum(1e-300, np.sum(np.exp(lp - m0[None, :]), axis=0))))
+        return lz[inv_dp]
 
     def _fit_one(fracs: Sequence[float], h_grid: Sequence[float], tau_grid: Sequence[float]) -> Tuple[float, float, float]:
         f_arr = np.asarray(fracs, dtype=np.float64)
@@ -61,7 +74,7 @@ def _fit_betabinom_ploidy_models(
         for h_b in h_grid:
             p_vec = _biased_p(f_arr, h_b)
             for tau_v in tau_grid:
-                bb_mat = _bb_logpmf(na[:, None], nr[:, None], p_vec[None, :], tau_v)
+                bb_mat = _bb_logpmf(na[:, None], nr[:, None], p_vec[None, :], tau_v) - _trunc_logz(p_vec, tau_v)
                 pi0, pic = 0.04, np.full(c_num, 0.96 / c_num, dtype=np.float64)
                 prev = -math.inf
                 for _ in range(max_iter):
@@ -173,30 +186,18 @@ def _fit_nquire_em_models(ratios: np.ndarray, max_iter: int = 25) -> Dict[str, A
 
 
 def _infer_sample_cytotype(
-    ref_vec: np.ndarray,
-    alt_vec: np.ndarray,
-    dosage_vec: np.ndarray,
-    user_ploidy: Optional[int],
-    species_modal_ploidy: Optional[int] = None,
-    is_multi_cytotype: bool = False,
-    min_het_loci: Optional[int] = None,
-    strong_delta_bic: Optional[float] = None,
-    min_delta_logl_per_locus: Optional[float] = None,
+    ref_vec: np.ndarray, alt_vec: np.ndarray, dosage_vec: np.ndarray, user_ploidy: Optional[int],
+    species_modal_ploidy: Optional[int] = None, is_multi_cytotype: bool = False,
+    min_het_loci: Optional[int] = None, strong_delta_bic: Optional[float] = None, min_delta_logl_per_locus: Optional[float] = None,
 ) -> Tuple[str, Optional[float]]:
     """Infer cytotype (`2x`/`3x`/`4x`/`6x`/`8x`/`mixed/uncertain`) and signed nQuire EM BIC score."""
     gcfg: Dict[str, Any] = {}
     if min_het_loci is None or strong_delta_bic is None or min_delta_logl_per_locus is None:
-        try:
-            gcfg = dict(resolve_genomics_config() or {})
-        except Exception:
-            gcfg = {}
+        try: gcfg = dict(resolve_genomics_config() or {})
+        except Exception: gcfg = {}
     eff_min_het = int(min_het_loci if min_het_loci is not None else gcfg.get("nquire_min_het_loci", 60))
     eff_strong_bic = float(strong_delta_bic if strong_delta_bic is not None else gcfg.get("nquire_strong_delta_bic", 25.0))
-    eff_min_logl_per_locus = float(
-        min_delta_logl_per_locus
-        if min_delta_logl_per_locus is not None
-        else gcfg.get("nquire_min_delta_logl_per_locus", 0.15)
-    )
+    eff_min_logl_per_locus = float(min_delta_logl_per_locus if min_delta_logl_per_locus is not None else gcfg.get("nquire_min_delta_logl_per_locus", 0.15))
 
     valid = np.isfinite(ref_vec) & np.isfinite(alt_vec) & np.isfinite(dosage_vec)
     dp = ref_vec + alt_vec

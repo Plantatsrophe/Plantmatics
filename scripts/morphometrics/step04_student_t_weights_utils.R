@@ -20,7 +20,7 @@ fit_student_t_loc_scatter_r <- function(X, nu = 5.0, max_iter = 25L, tol = 1e-4,
   if (n <= p + 1L) {
     v_d <- apply(X, 2L, stats::var); v_d[!is.finite(v_d) | v_d <= 1e-8] <- 1.0
     S0 <- diag(v_d, nrow = p, ncol = p) + diag(ridge, nrow = p, ncol = p)
-    return(list(center = mu, cov = S0, weights = rep(1.0, n), d2 = rep(0.0, n), nu = nu))
+    return(list(center = mu, cov = S0, scale_mat = S0, weights = rep(1.0, n), d2 = rep(0.0, n), nu = nu))
   }
   S <- stats::cov(X); S[!is.finite(S)] <- 0.0
   S <- 0.5 * (S + t(S)) + diag(max(ridge, 1e-5 * max(mean(diag(S)), 1.0)), nrow = p, ncol = p)

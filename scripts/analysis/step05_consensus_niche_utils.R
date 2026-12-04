@@ -415,18 +415,18 @@ execute_crossmodal_consensus <- function(df, intraspecific_mode = FALSE, rf_res 
         if (!is.null(rfm) && any(is.finite(rfm[i, ]))) { pri <- as.numeric(rfm[i, ]); nar <- !is.finite(pri); if (any(nar)) pri[nar] <- max(0.0, 1.0 - sum(pri[!nar])) / sum(nar); pri <- pmax(pri, 1e-6); pri <- pri / sum(pri); sce <- wrf * log(pri) + (1.0 - wrf) * log(pmi) } else sce <- log(pmi)
         esp <- if (all(!is.finite(sce))) gsp else atx[which.max(sce)][1L]
       }
-      ez <- if (has_zm) (if (!is.na(gi_v[i])) zeng$Z_ed[i, gi_v[i]] else 0.0) else zeng$eval_specimen_z(i, gsp, "edaphic")
-      cz <- if (has_zm) (if (!is.na(gi_v[i])) zeng$Z_cl[i, gi_v[i]] else NA_real_) else zeng$eval_specimen_z(i, gsp, "climatic")
+      ez <- if (has_zm) (if (!is.na(gi_v[i])) zeng$Z_ed[i, gi_v[i]] else NA_real_) else if (!is.na(gsp)) zeng$eval_specimen_z(i, gsp, "edaphic") else NA_real_
+      cz <- if (has_zm) (if (!is.na(gi_v[i])) zeng$Z_cl[i, gi_v[i]] else NA_real_) else if (!is.na(gsp)) zeng$eval_specimen_z(i, gsp, "climatic") else NA_real_
     }
     eb[i] <- esp; ezv[i] <- if (is.finite(ez)) round(ez, 3) else NA_real_; czv[i] <- if (is.finite(cz)) round(cz, 3) else NA_real_
-    ap <- if (hm && msp != gsp) msp else if (he && !is.na(esp)) esp else gsp
-    eza <- if (he) (if (has_zm) { ai <- match(ap, atx); if (!is.na(ai)) zeng$Z_ed[i, ai] else 0.0 } else zeng$eval_specimen_z(i, ap, "edaphic")) else NA_real_
+    ap <- if (hm && !is.na(msp) && (is.na(gsp) || msp != gsp)) msp else if (he && !is.na(esp)) esp else gsp
+    eza <- if (he && !is.na(ap)) (if (has_zm) { ai <- match(ap, atx); if (!is.na(ai)) zeng$Z_ed[i, ai] else 0.0 } else zeng$eval_specimen_z(i, ap, "edaphic")) else NA_real_
     sf[i] <- isTRUE(foa[i] && !is.na(gsp) && (as.character(gsp) %in% names(is_spec)) && isTRUE(is_spec[[as.character(gsp)]]))
-    pg <- tprof[[gsp]]; ad <- if (hp && !is.null(pg) && is.finite(pg$mean_theta)) abs(atan2(sin(df$pheno_theta[i] - pg$mean_theta), cos(df$pheno_theta[i] - pg$mean_theta))) else NA_real_
+    pg <- if (!is.na(gsp) && nzchar(gsp) && (gsp %in% names(tprof))) tprof[[gsp]] else NULL; ad <- if (hp && !is.null(pg) && is.finite(pg$mean_theta)) abs(atan2(sin(df$pheno_theta[i] - pg$mean_theta), cos(df$pheno_theta[i] - pg$mean_theta))) else NA_real_
     rgp <- if (!is.null(rfm) && !is.na(gsp) && (gsp %in% colnames(rfm))) suppressWarnings(as.numeric(rfm[i, gsp])) else if ("rf_given_taxon_prob" %in% names(df)) suppressWarnings(as.numeric(df$rf_given_taxon_prob[i])) else NA_real_
     pag <- if (is.finite(ad)) isTRUE(ad < (pi / 3.0)) else NA; if (is.finite(cz) && cz > 3.5 && (!is.finite(rgp) || rgp < 0.25)) pag <- NA
-    om <- c(if (hm) (msp == gsp) else NA, if (he && !is.na(esp)) (esp == gsp) else NA, pag); noi <- sum(!is.na(om)); nob[i] <- as.integer(noi); cv_o[i] <- if (noi > 0L) round(sum(om, na.rm = TRUE) / noi, 2) else NA_real_
-    edd <- he && !is.na(esp) && (esp != gsp); mod <- hm && (msp != gsp); phd <- isTRUE(!is.na(pag) && !pag)
+    om <- c(if (hm && !is.na(gsp)) (msp == gsp) else NA, if (he && !is.na(esp) && !is.na(gsp)) (esp == gsp) else NA, pag); noi <- sum(!is.na(om)); nob[i] <- as.integer(noi); cv_o[i] <- if (noi > 0L) round(sum(om, na.rm = TRUE) / noi, 2) else NA_real_
+    edd <- he && !is.na(esp) && !is.na(gsp) && (esp != gsp); mod <- hm && !is.na(msp) && !is.na(gsp) && (msp != gsp); phd <- isTRUE(!is.na(pag) && !pag)
     if (mod && edd && (esp == msp || phd || mo || (!is.na(cp) && cp >= 0.70))) { cf[i] <- TRUE; tc[i] <- "Severe_Triple_Stream_Conflict"; nt[i] <- sprintf("Given %s contradicted by Morphology (%s) and Fine-Grain Edaphic (%s)", gsp, msp, esp)
     } else if (he && is.finite(ez) && ez > 3.0 && !mod) { cf[i] <- TRUE; tc[i] <- "Edaphic_Envelope_Violation"; nt[i] <- sprintf("Specimen outside physiological primary-edaphic tolerance (%s; edaphic_z=%.2f)", paste(utils::head(zeng$primary_edaph_vars, 4L), collapse = ","), ez)
     } else if (phd && !mod && !edd) { cf[i] <- TRUE; tc[i] <- "Phenological_Anomaly_Outlier"; nt[i] <- sprintf("Verified-anthesis DOY %.0f diverges from seasonal peak (ang_diff=%.2f rad)", rdoy[i], ad)

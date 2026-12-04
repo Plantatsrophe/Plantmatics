@@ -104,9 +104,18 @@ compute_haversine_dist_km_matrix <- function(coords_a, coords_b = NULL) {
   }
   if (is.null(ord_coords)) {
     pca <- stats::prcomp(X_df[, num_cols, drop = FALSE], center = TRUE, scale. = TRUE)
-    n_dims <- max(as.integer(min_dims), min(as.integer(pca_max_dims), ncol(pca$x)))
+    pv <- pca$sdev^2 / max(1e-9, sum(pca$sdev^2)) * 100.0
+    cp <- cumsum(pv)
+    n_nondeg <- max(1L, sum(pv >= 1.0))
+    if (!is.null(var_target) && is.finite(var_target)) {
+      hit_v <- which(cp >= as.numeric(var_target))
+      n_tgt <- if (length(hit_v) > 0L) hit_v[1L] else as.integer(pca_max_dims)
+      n_dims <- min(ncol(pca$x), max(as.integer(min_dims), min(as.integer(pca_max_dims), n_tgt)))
+    } else {
+      n_dims <- min(ncol(pca$x), max(as.integer(min_dims), min(as.integer(pca_max_dims), n_nondeg)))
+    }
+    if (n_dims > n_nondeg && n_nondeg >= as.integer(min_dims)) n_dims <- n_nondeg
     ord_coords <- pca$x[, seq_len(n_dims), drop = FALSE]
-    cp <- cumsum(pca$sdev^2) / max(1e-9, sum(pca$sdev^2)) * 100.0
     var_2d <- round(cp[min(2L, length(cp))], 2); var_nd <- round(cp[min(n_dims, length(cp))], 2)
   }
   list(coords = ord_coords, n_dims = n_dims, var_2d = var_2d, var_nd = var_nd)

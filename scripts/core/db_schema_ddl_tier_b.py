@@ -246,7 +246,7 @@ def _build_tier_b_schema_ddl() -> str:
         bas_blade_wid_q75 REAL, bas_blade_wid_iqr REAL, bas_bci_max REAL, rosette_ECT1_iqr REAL, auriculate_clasping_score REAL,
         sinus_indentation_ratio REAL, lateral_lobe_count REAL, tooth_freq_per_cm REAL, vest_gabor_aniso REAL, vest_gabor_fine REAL,
         vest_glcm_dissim REAL, vest_glcm_contrast REAL, vest_glcm_homog REAL, vest_lbp3_entropy REAL, vest_lap_hf_energy REAL,
-        vest_chroma_med REAL, vest_white_wool_frac REAL, vest_wool_whiteness_idx REAL, hgb_predicted_taxon TEXT, hgb_posterior_prob REAL,
+        vest_chroma_med REAL, vest_white_wool_frac REAL, vest_wool_whiteness_idx REAL, linear_cda_predicted_taxon TEXT, linear_cda_posterior_prob REAL, hgb_predicted_taxon TEXT, hgb_posterior_prob REAL,
         complex_local_taxon TEXT, rare_taxon_lr_alert INTEGER, rare_taxon_lr_score REAL, student_t_gmm_k INTEGER, student_t_2dbic REAL,
         morph_loio_cv_acc REAL, morph_spatial_cv_acc REAL, {sheet_organ_ddl},
         PRIMARY KEY (run_id, catalogNumber, plant_individual_id),
@@ -359,6 +359,7 @@ def _build_tier_b_schema_ddl() -> str:
         PRIMARY KEY (run_id, catalogNumber, plant_individual_id),
         FOREIGN KEY (run_id) REFERENCES pipeline_runs(run_id) ON DELETE CASCADE
     );
+    CREATE INDEX IF NOT EXISTS idx_curation_triage_subtype_cat ON curation_triage(taxonomic_treatment_subtype, catalogNumber);
 
     CREATE TABLE IF NOT EXISTS genetic_lineage_assignments (
         run_id TEXT NOT NULL,

@@ -144,7 +144,7 @@ select_diagnostic_locus_mask_r <- function(ok, delta_p, min_loci = 10L) {
   paste0("(", in_str, ",", outgroup_tok, ");")
 }
 
-run_dsuite_fbranch_external_r <- function(pass_df, raw_genomics_dir, taxa_eff, outgroup, ingroups, p_dist_mat) {
+run_dsuite_fbranch_external_r <- function(pass_df, raw_genomics_dir, taxa_eff, outgroup, ingroups, p_dist_mat, all_samples_df = NULL) {
   if (identical(trimws(Sys.getenv("PLANTMATICS_SKIP_DSUITE", unset = "")), "1")) return(NULL)
   dsuite_bin <- if (exists("resolve_bio_binary_r", mode = "function")) resolve_bio_binary_r("Dsuite") else Sys.which("Dsuite")
   if (!nzchar(dsuite_bin) || is.null(raw_genomics_dir) || !dir.exists(raw_genomics_dir)) return(NULL)
@@ -164,12 +164,31 @@ run_dsuite_fbranch_external_r <- function(pass_df, raw_genomics_dir, taxa_eff, o
   clean_v <- sub("_sorted(\\.bam)?$", "", basename(vcf_sids))
   sids_p <- as.character(pass_df$genetic_sample_id)
   m_idx <- match(clean_v, sids_p)
-  if (sum(!is.na(m_idx)) < 4L) return(NULL)
+  ext_og_ids <- character(0); ext_og_lbl <- "Erechtites hieraciifolius"
+  if (is.data.frame(all_samples_df) && nrow(all_samples_df) > 0L && "genetic_sample_id" %in% names(all_samples_df)) {
+    og_r <- (if ("role_in_run" %in% names(all_samples_df)) (!is.na(all_samples_df$role_in_run) & tolower(as.character(all_samples_df$role_in_run)) == "outgroup") else rep(FALSE, nrow(all_samples_df))) |
+      (if ("species_standardized" %in% names(all_samples_df)) (!is.na(all_samples_df$species_standardized) & grepl("^Erechtites", as.character(all_samples_df$species_standardized), ignore.case = TRUE)) else rep(FALSE, nrow(all_samples_df)))
+    if (any(og_r)) {
+      ext_og_ids <- as.character(all_samples_df$genetic_sample_id[og_r])
+      sp_o <- as.character(all_samples_df$species_standardized[og_r]); sp_o <- sp_o[!is.na(sp_o) & nzchar(sp_o)]
+      if (length(sp_o) > 0L) ext_og_lbl <- sp_o[1L]
+    }
+  }
+  ext_og_mask <- (clean_v %in% ext_og_ids) | grepl("^EREHIE", clean_v, ignore.case = TRUE)
+  if ((sum(!is.na(m_idx)) + sum(ext_og_mask & is.na(m_idx))) < 4L) return(NULL)
   tok_of <- function(x) gsub("[^A-Za-z0-9_.-]+", "_", trimws(as.character(x)))
-  tx_to_tok <- stats::setNames(vapply(unique(c(outgroup, ingroups)), tok_of, character(1L)), unique(c(outgroup, ingroups)))
+  all_tx <- unique(c(outgroup, ingroups))
+  tx_to_tok <- stats::setNames(vapply(all_tx, tok_of, character(1L)), all_tx)
   tok_to_tx <- stats::setNames(names(tx_to_tok), unname(tx_to_tok))
-  sets_sp <- ifelse(is.na(m_idx), "xxx", ifelse(taxa_eff[m_idx] == outgroup, "Outgroup", unname(tx_to_tok[taxa_eff[m_idx]])))
-  present_in <- intersect(unname(tx_to_tok[ingroups]), unique(sets_sp))
+  if (any(ext_og_mask)) {
+    eff_outgroup_lbl <- ext_og_lbl
+    sets_sp <- ifelse(ext_og_mask, "Outgroup", ifelse(is.na(m_idx), "xxx", unname(tx_to_tok[taxa_eff[m_idx]])))
+    present_in <- intersect(unname(tx_to_tok[all_tx]), unique(sets_sp))
+  } else {
+    eff_outgroup_lbl <- outgroup
+    sets_sp <- ifelse(is.na(m_idx), "xxx", ifelse(taxa_eff[m_idx] == outgroup, "Outgroup", unname(tx_to_tok[taxa_eff[m_idx]])))
+    present_in <- intersect(unname(tx_to_tok[ingroups]), unique(sets_sp))
+  }
   if (!("Outgroup" %in% sets_sp) || length(present_in) < 3L) return(NULL)
 
   td <- tempfile("dsuite_run_"); dir.create(td, recursive = TRUE, showWarnings = FALSE)
@@ -179,9 +198,13 @@ run_dsuite_fbranch_external_r <- function(pass_df, raw_genomics_dir, taxa_eff, o
   p_tok_mat <- p_dist_mat
   if (is.matrix(p_tok_mat)) dimnames(p_tok_mat) <- list(unname(tx_to_tok[rownames(p_tok_mat)]), unname(tx_to_tok[colnames(p_tok_mat)]))
   writeLines(.write_dsuite_newick_r("Outgroup", present_in, p_tok_mat), tree_p)
-  dt_out <- tryCatch(suppressWarnings(system2(dsuite_bin, c("Dtrios", "-t", tree_p, "-k", "40", "--no-combine", "-o", pref_p, vcf_path, sets_p), stdout = TRUE, stderr = TRUE)), error = function(e) NULL)
+  dt_out <- tryCatch(suppressWarnings(system2(dsuite_bin, c("Dtrios", "-t", tree_p, "-k", "40", "-o", pref_p, vcf_path, sets_p), stdout = TRUE, stderr = TRUE)), error = function(e) NULL)
   tree_txt <- paste0(pref_p, "_tree.txt")
-  if (is.null(dt_out) || !file.exists(tree_txt)) return(NULL)
+  dt_rc <- attr(dt_out, "status")
+  if (is.null(dt_out) || (!is.null(dt_rc) && !identical(as.integer(dt_rc), 0L)) || !file.exists(tree_txt)) {
+    warning(sprintf("[Step 06 Dsuite] Dtrios fallback (rc=%s, file=%s): %s", if (is.null(dt_rc)) "NA" else as.character(dt_rc), basename(vcf_path), paste(utils::tail(as.character(dt_out), 3L), collapse = " | ")))
+    return(NULL)
+  }
   dt_df <- tryCatch(utils::read.delim(tree_txt, stringsAsFactors = FALSE, check.names = FALSE), error = function(e) NULL)
   if (is.null(dt_df) || nrow(dt_df) == 0L || !all(c("P1", "P2", "P3", "Dstatistic", "Z-score", "f4-ratio") %in% names(dt_df))) return(NULL)
 
@@ -211,13 +234,13 @@ run_dsuite_fbranch_external_r <- function(pass_df, raw_genomics_dir, taxa_eff, o
     fb_v <- if (!is.null(fb_k) && is.finite(fb_k)) fb_k else if (abs(z_v) >= 2.0 && is.finite(f4_v)) max(0.0, min(1.0, f4_v)) else 0.0
     data.frame(
       recipient_taxon = unname(tok_to_tx[p2k]), donor_taxon = unname(tok_to_tx[p3k]), sister_p1 = unname(tok_to_tx[p1k]),
-      outgroup_o = outgroup, d_stat = round(abs(d_v), 4), jackknife_z = round(abs(z_v), 3),
+      outgroup_o = eff_outgroup_lbl, d_stat = round(abs(d_v), 4), jackknife_z = round(abs(z_v), 3),
       f_branch_fb = round(fb_v, 4), polarization_source = "Dsuite_Dtrios_Fbranch", stringsAsFactors = FALSE
     )
   })
   out_df <- do.call(rbind, Filter(Negate(is.null), rows))
   if (is.null(out_df) || nrow(out_df) == 0L) return(NULL)
-  message(sprintf("[Step 06 Introgression] Executed Dsuite Dtrios+Fbranch on %s (%d trios, outgroup=%s).", basename(vcf_path), nrow(out_df), outgroup))
+  message(sprintf("[Step 06 Introgression] Executed Dsuite Dtrios+Fbranch on %s (%d trios, outgroup=%s).", basename(vcf_path), nrow(out_df), eff_outgroup_lbl))
   out_df
 }
 
