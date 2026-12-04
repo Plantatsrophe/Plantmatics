@@ -84,6 +84,7 @@ def _build_tier_a_schema_ddl() -> str:
         is_open_or_hybrid_concept INTEGER DEFAULT 0,
         is_sensitive_locality INTEGER DEFAULT 0,
         spatial_balance_weight REAL,
+        novel_entity_id TEXT,
         species_standardized TEXT,
         pixels_per_mm REAL,
         is_calibrated_mm INTEGER,

@@ -42,7 +42,7 @@ fetch_step04_morphometrics_from_db <- function(
       "exsiccatae_taxonomic_conflict", "exsiccatae_gold_taxon",
       "is_centroid_or_inst_coord", "coord_quarantine_reason",
       "typified_basionym", "verbatim_taxon_concept", "concept_synonymy_status",
-      "identification_year", "is_open_or_hybrid_concept"
+      "identification_year", "is_open_or_hybrid_concept", "novel_entity_id"
     ),
     v_cols
   )

@@ -421,6 +421,16 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
     finally:
         if conn is not None:
             conn.close()
+    if not args.summarize_only and (ws / "data" / "taxonomy" / "user_query_vouchers.csv").is_file() and (ws / "runs" / g2).is_dir():
+        nov_dir = parent_dir / "01_novel_taxa_evaluation"
+        if args.force or not (nov_dir / "Novel_Taxa_Consensus_Summary.csv").is_file():
+            try:
+                from scripts.pipeline.evaluate_novel_taxa import run_novel_taxa_evaluation
+                run_novel_taxa_evaluation(source_run=str(ws / "runs" / g2), out_dir=nov_dir, db_path=ro_db_file, workspace_root=ws, threads=int(args.threads or os.cpu_count() or 8))
+                statuses[f"{parent_run_id}/01_novel_taxa_evaluation"] = "completed"
+            except Exception as exc_nt:
+                statuses[f"{parent_run_id}/01_novel_taxa_evaluation"] = f"warn_{type(exc_nt).__name__}"
+                print(f"[Novel Taxa Eval Note] Could not complete 01_novel_taxa_evaluation: {exc_nt}", file=sys.stderr)
     sweep_ran = not args.skip_intraspecific_sweep
     if sweep_ran:
         sp_jobs = max(1, int(getattr(args, "species_jobs", 1) or 1))

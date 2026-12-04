@@ -227,6 +227,9 @@ standardize_taxon_name <- function(raw_vec) {
     if (grepl("^Morphotype_K[0-9]+$|^Ecotype_|^LatTertile_|_Coastal$|_Outcrop$|\\[K[0-9]+\\]$", s_orig, ignore.case = TRUE)) {
       std_u[i] <- s_orig; next
     }
+    if (grepl("^(packera|p\\.)[[:space:]]+(sp\\.?[[:space:]]+nov\\.?|nov\\.?[[:space:]]+sp\\.?|spec\\.?[[:space:]]+nov\\.?|sp\\.?[[:space:]]+ined\\.?)$", s)) {
+      std_u[i] <- "Packera sp. nov."; next
+    }
     if (has_syn && (s %in% names(syn_map))) {
       std_u[i] <- unname(syn_map[[s]]); next
     }

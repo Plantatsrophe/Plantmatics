@@ -41,7 +41,7 @@ def _build_master_view_select_part_a() -> str:
         "bas_blade_wid_q75", "bas_blade_wid_iqr", "bas_bci_max", "rosette_ECT1_iqr", "auriculate_clasping_score",
         "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm", "hgb_predicted_taxon", "hgb_posterior_prob",
         "complex_local_taxon", "rare_taxon_lr_alert", "rare_taxon_lr_score", "student_t_gmm_k", "student_t_2dbic",
-        "morph_loio_cv_acc", "morph_spatial_cv_acc",
+        "morph_loio_cv_acc", "morph_spatial_cv_acc", "conformal_prediction_set",
     )
     om_v2_selects = ",\n        ".join(f"om.{c} AS {c}" for c in om_v2_cols)
 

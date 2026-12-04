@@ -102,6 +102,17 @@ resolve_osr_reference_run_ids_r <- function(con, active_rid = "") {
   d2_cal[is.finite(d2_cal)]
 }
 
+format_conformal_prediction_sets_r <- function(p_mat, sp_levels, alpha = 0.05) {
+  if (is.null(p_mat) || !is.matrix(p_mat) || nrow(p_mat) == 0L || ncol(p_mat) == 0L) return(character(0))
+  n_r <- nrow(p_mat); sp_c <- as.character(sp_levels)
+  vapply(seq_len(n_r), function(i) {
+    pv <- as.numeric(p_mat[i, ])
+    if (!any(is.finite(pv))) return(NA_character_)
+    hits <- which(is.finite(pv) & pv >= as.numeric(alpha))
+    if (length(hits) == 0L) "NONE" else paste(sort(unique(sp_c[hits])), collapse = ";")
+  }, character(1L))
+}
+
 compute_mondrian_conformal_osr_p_r <- function(
   d2_eval,
   X_ref,
@@ -130,7 +141,10 @@ compute_mondrian_conformal_osr_p_r <- function(
     min_d2 <- d2_af[cbind(seq_len(n_ev), max.col(-d2_af, ties.method = "first"))]
     min_d2[!is.finite(min_d2)] <- NA_real_
     df_u <- if (!is.null(df_vec) && length(df_vec) == n_ev) pmax(1L, as.integer(df_vec)) else rep(p_dim, n_ev)
-    return(round(1.0 - stats::pchisq(min_d2, df = df_u), 6))
+    p_chi <- matrix(1.0 - stats::pchisq(d2_eval, df = matrix(df_u, nrow = n_ev, ncol = G)), nrow = n_ev, ncol = G)
+    out_fb <- round(1.0 - stats::pchisq(min_d2, df = df_u), 6)
+    attr(out_fb, "conformal_prediction_set") <- format_conformal_prediction_sets_r(p_chi, sp_levels, alpha = 0.05)
+    return(out_fb)
   }
 
   # Scale calibration distances by df_i / p_dim when row i was evaluated on a reduced topological subspace
@@ -150,7 +164,9 @@ compute_mondrian_conformal_osr_p_r <- function(
     v <- p_mat[i, ]; v <- v[is.finite(v)]
     if (length(v) == 0L) NA_real_ else max(v)
   }, numeric(1L))
-  round(pmin(1.0, pmax(0.0, p_out)), 6)
+  res_p <- round(pmin(1.0, pmax(0.0, p_out)), 6)
+  attr(res_p, "conformal_prediction_set") <- format_conformal_prediction_sets_r(p_mat, sp_levels, alpha = 0.05)
+  res_p
 }
 
 compute_mondrian_conformal_from_d2_r <- function(d2_sp, sp_taxa, sp_raw, active_mask = NULL, p_dim = 4L, min_cal_n = 8L) {
@@ -172,7 +188,10 @@ compute_mondrian_conformal_from_d2_r <- function(d2_sp, sp_taxa, sp_raw, active_
     d2_fin <- ifelse(is.finite(d2_sp), d2_sp, Inf)
     min_all <- d2_fin[cbind(seq_len(n), max.col(-d2_fin, ties.method = "first"))]
     min_all[!is.finite(min_all) | min_all < 0.0] <- 0.0
-    return(round(1.0 - stats::pchisq(min_all, df = max(1L, as.integer(p_dim))), 6))
+    p_chi2 <- matrix(1.0 - stats::pchisq(d2_sp, df = max(1L, as.integer(p_dim))), nrow = n, ncol = G)
+    out_fb2 <- round(1.0 - stats::pchisq(min_all, df = max(1L, as.integer(p_dim))), 6)
+    attr(out_fb2, "conformal_prediction_set") <- format_conformal_prediction_sets_r(p_chi2, sp_taxa, alpha = 0.05)
+    return(out_fb2)
   }
   p_mat <- matrix(0.0, nrow = n, ncol = G)
   for (si in seq_len(G)) {
@@ -187,5 +206,7 @@ compute_mondrian_conformal_from_d2_r <- function(d2_sp, sp_taxa, sp_raw, active_
     v <- p_mat[i, ]; v <- v[is.finite(v)]
     if (length(v) == 0L) NA_real_ else max(v)
   }, numeric(1L))
-  round(pmin(1.0, pmax(0.0, p_out)), 6)
+  res_p2 <- round(pmin(1.0, pmax(0.0, p_out)), 6)
+  attr(res_p2, "conformal_prediction_set") <- format_conformal_prediction_sets_r(p_mat, sp_taxa, alpha = 0.05)
+  res_p2
 }

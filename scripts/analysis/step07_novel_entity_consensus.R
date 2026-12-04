@@ -1,0 +1,240 @@
+if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
+# ==============================================================================
+# Module: scripts/analysis/step07_novel_entity_consensus.R
+# Independent 5-Stream Entity-Level Consensus Adjudicator for Putative Novel
+# Queries (Packera sp. nov.):
+#   - Explicit opt-in grouping only (curated population_id / shared exsiccatae /
+#     replicate pair -> else individual SOLO_<catalogNumber>; zero geo-merging).
+#   - Zero-drop missing-evidence resilience: dynamic denominator
+#     (n_divergent / n_evaluable_streams); MISSING is never scored as NESTED.
+#   - Five taxonomic rank calls: Recommended_Hybrid_or_Allopolyploid (including
+#     Candidate_Allopolyploid_Species), Recommended_New_Species (or
+#     Candidate_New_Species_Pending_DNA), Recommended_Infraspecific_Variety,
+#     Conspecific_Synonym, and Provisional_Single_Stream_Pending_Evidence.
+# Pure POSIX ERE compliant.
+# ==============================================================================
+
+if (!exists("resolve_novel_entity_ids_r", mode = "function") || !exists("evaluate_novel_entity_niche_contrasts", mode = "function")) {
+  for (.nu_p in c("scripts/analysis/step07_novel_entity_niche_utils.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step07_novel_entity_niche_utils.R"))) {
+    if (!is.na(.nu_p) && nzchar(.nu_p) && file.exists(.nu_p)) { source(.nu_p); break }
+  }
+}
+
+evaluate_novel_entity_consensus <- function(
+  df,
+  user_q_csv = "data/taxonomy/user_query_vouchers.csv",
+  cytology_summary_df = NULL,
+  genomic_samples_df = NULL,
+  gdi_delim_df = NULL
+) {
+  if (is.null(df) || !is.data.frame(df) || nrow(df) == 0L) return(list(entity_summary = data.frame(), voucher_details = data.frame()))
+  df <- as.data.frame(df, stringsAsFactors = FALSE); n <- nrow(df)
+  eid_vec <- resolve_novel_entity_ids_r(df, user_q_csv = user_q_csv)
+  df$novel_entity_id <- eid_vec
+  nov_idx <- which(nzchar(eid_vec))
+  if (length(nov_idx) == 0L) return(list(entity_summary = data.frame(), voucher_details = df[0L, , drop = FALSE]))
+
+  # Enforce hard non-type invariant on all candidate novel vouchers
+  df$is_type_specimen[nov_idx] <- FALSE
+  if ("type_status" %in% names(df)) df$type_status[nov_idx] <- NA_character_
+
+  sym_ctx <- detect_sympatric_novel_context_r(df, nov_idx, eid_vec, max_km = 5.0, genomic_df = genomic_samples_df)
+  df$sympatric_context_flag <- sym_ctx$sympatric_context_flag
+  df$sympatric_novel_entities <- sym_ctx$sympatric_novel_entities
+  df$sympatric_congeners <- sym_ctx$sympatric_congeners
+
+  sp_all <- .ne_chr(df, "species_standardized", n)
+  ref_idx <- setdiff(which(nzchar(sp_all) & !(tolower(sp_all) %in% c("unknown", "packera sp. nov."))), nov_idx)
+  uq_df <- .load_user_query_csv_r(user_q_csv)
+  hint_map <- if (is.data.frame(uq_df) && nrow(uq_df) > 0L && all(c("catalogNumber", "nearest_reference_taxon_hint") %in% names(uq_df))) {
+    stats::setNames(trimws(as.character(uq_df$nearest_reference_taxon_hint)), toupper(trimws(as.character(uq_df$catalogNumber))))
+  } else character(0)
+
+  g_coanc_all <- .ne_chr(df, "coancestry_cluster", n); g_qc_all <- .ne_bool(df, "geno_quality_pass", n)
+  ref_coanc <- unique(g_coanc_all[ref_idx][g_qc_all[ref_idx] & nzchar(g_coanc_all[ref_idx])])
+
+  cyto_by_sp <- list()
+  if (!is.null(cytology_summary_df) && is.data.frame(cytology_summary_df) && nrow(cytology_summary_df) > 0L && "species_standardized" %in% names(cytology_summary_df)) {
+    for (ci in seq_len(nrow(cytology_summary_df))) {
+      tx_c <- trimws(as.character(cytology_summary_df$species_standardized[ci]))
+      pl_c <- .ne_parse_ploidy_set(c(cytology_summary_df$reported_cytotypes[ci], cytology_summary_df$modal_ploidy_level[ci]))
+      if (nzchar(tx_c) && length(pl_c) > 0L) cyto_by_sp[[tx_c]] <- pl_c
+    }
+  }
+  if ("taxon_reported_cytotypes" %in% names(df)) {
+    for (tx_r in unique(sp_all[ref_idx])) {
+      if (!(tx_r %in% names(cyto_by_sp))) {
+        pl_r <- .ne_parse_ploidy_set(df$taxon_reported_cytotypes[ref_idx[sp_all[ref_idx] == tx_r]])
+        if (length(pl_r) > 0L) cyto_by_sp[[tx_r]] <- pl_r
+      }
+    }
+  }
+
+  gdi_by_ent <- list()
+  if (!is.null(gdi_delim_df) && is.data.frame(gdi_delim_df) && nrow(gdi_delim_df) > 0L && "taxon" %in% names(gdi_delim_df)) {
+    for (gi in seq_len(nrow(gdi_delim_df))) {
+      tx_g <- trimws(as.character(gdi_delim_df$taxon[gi]))
+      if (grepl("^Packera sp\\. nov\\._", tx_g)) {
+        ek <- sub("^Packera sp\\. nov\\._", "", tx_g)
+        gdi_by_ent[[ek]] <- gdi_delim_df[gi, , drop = FALSE]
+      }
+    }
+  }
+
+  uniq_eids <- sort(unique(eid_vec[nov_idx]))
+  summary_rows <- list()
+
+  for (eid in uniq_eids) {
+    er <- which(eid_vec == eid)
+    cats_e <- sort(unique(.ne_chr(df, "catalogNumber", n)[er]))
+    hints_e <- unique(unname(hint_map[toupper(cats_e)])); hints_e <- hints_e[!is.na(hints_e) & nzchar(hints_e)]
+    hint_sp <- if (length(hints_e) > 0L) hints_e[1L] else ""
+
+    osr_p_v <- .ne_num(df, c("open_set_novelty_p", "osr_p_value"), n)[er]
+    min_d2_v <- .ne_num(df, "min_congener_mahal_d2", n)[er]
+    osr_df_v <- .ne_num(df, c("open_set_df", "osr_df"), n)[er]; osr_df_v[!is.finite(osr_df_v) | osr_df_v < 1.0] <- 5.0
+    cps_v <- .ne_chr(df, "conformal_prediction_set", n)[er]
+    min_tx_e <- .ne_mode_chr(.ne_chr(df, "min_congener_taxon", n)[er])
+    cda_tx_e <- .ne_mode_chr(.ne_chr(df, "cda_predicted_taxon", n)[er])
+    morph_near <- if (nzchar(min_tx_e)) min_tx_e else cda_tx_e
+    has_morph <- any(is.finite(osr_p_v)) || any(is.finite(min_d2_v)) || nzchar(morph_near)
+    cps_agg <- if (any(nzchar(cps_v))) {
+      u_cp <- unique(unlist(strsplit(cps_v[nzchar(cps_v) & cps_v != "NONE"], ";", fixed = TRUE)))
+      if (length(u_cp) == 0L) "NONE" else paste(sort(u_cp), collapse = ";")
+    } else NA_character_
+
+    g_qc_e <- g_qc_all[er]
+    g_pred_e <- .ne_mode_chr(.ne_chr(df, "geno_predicted_taxon", n)[er][g_qc_e])
+    g_raw_pred <- .ne_chr(df, "geno_predicted_taxon", n)[er][g_qc_e]
+    g_sis_e <- .ne_mode_chr(.ne_chr(df, "nearest_tree_sister_taxon", n)[er][g_qc_e])
+    g_q12_e <- suppressWarnings(max(.ne_num(df, "interspecific_ancestry_q12", n)[er][g_qc_e], na.rm = TRUE)); if (!is.finite(g_q12_e)) g_q12_e <- NA_real_
+    g_fb_e <- suppressWarnings(max(.ne_num(df, "f_branch_max", n)[er][g_qc_e], na.rm = TRUE)); if (!is.finite(g_fb_e)) g_fb_e <- NA_real_
+    g_adm_e <- any(.ne_bool(df, "is_geno_admixed", n)[er][g_qc_e])
+    g_hyb_e <- .ne_mode_chr(.ne_chr(df, c("hybrid_generation_class", "geno_hybrid_class"), n)[er][g_qc_e])
+    g_p1_e <- .ne_mode_chr(.ne_chr(df, "geno_parent_1", n)[er][g_qc_e]); g_p2_e <- .ne_mode_chr(.ne_chr(df, "geno_parent_2", n)[er][g_qc_e])
+    g_coanc_e <- .ne_mode_chr(g_coanc_all[er][g_qc_e])
+    g_gdi_e <- stats::median(.ne_num(df, "coalescent_gdi", n)[er][g_qc_e], na.rm = TRUE); if (!is.finite(g_gdi_e)) g_gdi_e <- NA_real_
+    g_sproxy_e <- NA_real_; g_dxy_rat_e <- NA_real_
+    if (eid %in% names(gdi_by_ent)) {
+      gr <- gdi_by_ent[[eid]]
+      if ("coalescent_gdi" %in% names(gr) && is.finite(suppressWarnings(as.numeric(gr$coalescent_gdi[1L])))) g_gdi_e <- as.numeric(gr$coalescent_gdi[1L])
+      if ("sister_theta_gdi_proxy" %in% names(gr)) g_sproxy_e <- suppressWarnings(as.numeric(gr$sister_theta_gdi_proxy[1L]))
+      if ("dxy_to_sister_theta_ratio" %in% names(gr)) g_dxy_rat_e <- suppressWarnings(as.numeric(gr$dxy_to_sister_theta_ratio[1L]))
+      if (!nzchar(g_sis_e) && "nearest_sister_taxon" %in% names(gr)) g_sis_e <- .ne_mode_chr(gr$nearest_sister_taxon[1L])
+    }
+    has_geno <- any(g_qc_e) && (nzchar(g_sis_e) || nzchar(g_pred_e) || any(nzchar(g_raw_pred)) || nzchar(g_coanc_e) || is.finite(g_gdi_e) || is.finite(g_sproxy_e))
+    coanc_excl <- has_geno && nzchar(g_coanc_e) && length(ref_coanc) >= 1L && !(g_coanc_e %in% ref_coanc)
+    open_rej_g <- has_geno && (any(.ne_bool(df, "geno_open_set_rejected", n)[er]) || coanc_excl || identical(g_hyb_e, "Divergent_NonHybrid_Lineage") || any(tolower(g_raw_pred) == "open_set_novel_lineage"))
+
+    sister_eff <- if (nzchar(g_sis_e)) g_sis_e else if (nzchar(g_pred_e)) g_pred_e else if (nzchar(morph_near)) morph_near else hint_sp
+    sym_flag_e <- any(df$sympatric_context_flag[er])
+    sym_nov_e <- paste(sort(unique(unlist(strsplit(df$sympatric_novel_entities[er][nzchar(df$sympatric_novel_entities[er])], ";", fixed = TRUE)))), collapse = ";")
+    sym_cong_e <- paste(sort(unique(unlist(strsplit(df$sympatric_congeners[er][nzchar(df$sympatric_congeners[er])], ";", fixed = TRUE)))), collapse = ";")
+
+    m_extra <- .eval_morph_dist_and_intermediacy(df, ref_idx, er, sister_eff, df$sympatric_congeners[er])
+    min_osr_p <- if (any(is.finite(osr_p_v))) min(osr_p_v[is.finite(osr_p_v)]) else NA_real_
+    med_d2 <- if (any(is.finite(min_d2_v))) stats::median(min_d2_v[is.finite(min_d2_v)]) else NA_real_
+    med_df <- stats::median(osr_df_v, na.rm = TRUE)
+    s1_morph <- if (!has_morph) "MISSING" else if (identical(cps_agg, "NONE") || (is.finite(min_osr_p) && min_osr_p < 0.05) || (is.finite(med_d2) && med_d2 > stats::qchisq(0.95, df = med_df) && (!is.finite(m_extra$morph_D_vs_sister) || m_extra$morph_D_vs_sister >= 1.5))) "DIVERGENT" else if ((is.finite(min_osr_p) && min_osr_p < 0.15) || (is.finite(m_extra$morph_D_vs_sister) && m_extra$morph_D_vs_sister >= 1.0)) "PARTIAL" else "NESTED"
+
+    niche_e <- evaluate_novel_entity_niche_contrasts(df, ref_idx, er, sister_taxon = sister_eff, morph_nearest_taxon = morph_near)
+    if (!nzchar(sister_eff) && nzchar(niche_e$nearest_eco_congener)) sister_eff <- niche_e$nearest_eco_congener
+    ez_s <- niche_e$edaphic_z_vs_sister; cz_s <- niche_e$clim_z_vs_sister
+    s2_eco <- if (!is.finite(ez_s) && !is.finite(niche_e$min_congener_edaphic_z)) "MISSING" else if ((is.finite(ez_s) && ez_s > 2.5) || (isTRUE(niche_e$substrate_shift_flag) && is.finite(ez_s) && ez_s > 1.8)) "DIVERGENT" else if ((is.finite(ez_s) && ez_s > 1.5) || (is.finite(cz_s) && cz_s > 2.0) || isTRUE(niche_e$substrate_shift_flag)) "PARTIAL" else "NESTED"
+    s3_pheno <- if (!is.finite(niche_e$delta_doy_vs_sister)) "MISSING" else if (abs(niche_e$delta_doy_vs_sister) >= 21.0) "DIVERGENT" else if (abs(niche_e$delta_doy_vs_sister) >= 12.0) "PARTIAL" else "NESTED"
+
+    is_contemp_hyb <- has_geno && (
+      (is.finite(g_q12_e) && g_q12_e >= 0.35) ||
+      (g_hyb_e %in% c("F1_Hybrid", "F2_Hybrid", "BC1_Parent_1", "BC1_Parent_2", "F2_Backcross", "Recent_Admixed", "Contemporary_Hybrid_Backcross")) ||
+      (g_adm_e && is.finite(g_q12_e) && g_q12_e >= 0.25) ||
+      (is.finite(g_fb_e) && g_fb_e >= 0.10 && isTRUE(m_extra$sympatric_morph_intermediate))
+    )
+    eff_gdi <- if (is.finite(g_gdi_e)) g_gdi_e else g_sproxy_e
+    s4_geno <- if (!has_geno) "MISSING" else if (is_contemp_hyb) "HYBRID" else if (open_rej_g && (!is.finite(g_q12_e) || g_q12_e < 0.25) && ((is.finite(eff_gdi) && eff_gdi > 0.70) || (coanc_excl && is.finite(g_dxy_rat_e) && g_dxy_rat_e >= 1.50))) "DIVERGENT" else if (open_rej_g || coanc_excl || (is.finite(eff_gdi) && eff_gdi >= 0.20)) "PARTIAL" else "NESTED"
+
+    ent_pl <- .ne_parse_ploidy_set(c(.ne_chr(df, "inferred_cytotype", n)[er], .ne_num(df, "voucher_ploidy_level", n)[er]))
+    sis_pl <- if (nzchar(sister_eff) && sister_eff %in% names(cyto_by_sp)) cyto_by_sp[[sister_eff]] else integer(0)
+    ent_pl_lbl <- if (length(ent_pl) > 0L) paste0(paste(ent_pl, collapse = "/"), "x") else NA_character_
+    sis_pl_lbl <- if (length(sis_pl) > 0L) paste0(paste(sis_pl, collapse = "/"), "x") else NA_character_
+    s5_cyto <- if (length(ent_pl) == 0L || length(sis_pl) == 0L) "MISSING" else if (any(ent_pl %in% c(4L, 6L, 8L)) && all(sis_pl == 2L)) "DIVERGENT" else if (any(ent_pl == 3L) || !all(ent_pl %in% sis_pl)) "PARTIAL" else "NESTED"
+
+    stream_vec <- c(Morphology = s1_morph, Ecology = s2_eco, Phenology = s3_pheno, Phylogenomics = s4_geno, Cytology = s5_cyto)
+    eval_mask <- stream_vec != "MISSING"
+    n_eval <- sum(eval_mask); n_div <- sum(stream_vec == "DIVERGENT"); n_part <- sum(stream_vec == "PARTIAL"); n_nest <- sum(stream_vec == "NESTED")
+    miss_list <- paste(names(stream_vec)[!eval_mask], collapse = ";")
+    is_sym_hyb <- !has_geno && sym_flag_e && isTRUE(m_extra$sympatric_morph_intermediate)
+    is_allo_4x <- is_contemp_hyb && any(ent_pl %in% c(4L, 6L)) && coanc_excl
+
+    target_parent <- if (nzchar(sister_eff)) sister_eff else "Unresolved_Congener"
+    if (is_allo_4x) {
+      rec_rank <- "Candidate_Allopolyploid_Species"
+      rec_label <- sprintf("Evaluate stabilized %s allopolyploid species [%s; parents: %s]", ent_pl_lbl, eid, ifelse(nzchar(g_p1_e) && nzchar(g_p2_e), paste(g_p1_e, "x", g_p2_e), target_parent))
+    } else if (is_contemp_hyb || is_sym_hyb) {
+      rec_rank <- "Recommended_Hybrid_or_Allopolyploid"
+      hyb_p <- if (nzchar(g_p1_e) && nzchar(g_p2_e) && g_p1_e != g_p2_e) paste(g_p1_e, "x", g_p2_e) else if (nzchar(m_extra$sym_parent_pair)) m_extra$sym_parent_pair else target_parent
+      rec_label <- sprintf("Evaluate as putative hybrid [%s; %s]", eid, hyb_p)
+      target_parent <- hyb_p
+    } else if (n_eval >= 2L && n_div >= 2L && s4_geno == "DIVERGENT") {
+      rec_rank <- "Recommended_New_Species"
+      rec_label <- sprintf("Packera sp. nov. [%s; sister: %s]", eid, target_parent)
+    } else if (n_eval >= 2L && n_div >= 2L && s4_geno == "MISSING") {
+      rec_rank <- "Candidate_New_Species_Pending_DNA"
+      rec_label <- sprintf("Candidate Packera sp. nov. pending DNA [%s; nearest: %s]", eid, target_parent)
+    } else if (n_eval >= 2L && s4_geno != "DIVERGENT" && (n_div >= 1L || n_part >= 1L)) {
+      rec_rank <- "Recommended_Infraspecific_Variety"
+      rec_label <- sprintf("Evaluate as %s var. nov. [%s]", target_parent, eid)
+    } else if (n_eval >= 2L && n_div == 0L && n_part == 0L && n_nest == n_eval) {
+      rec_rank <- "Conspecific_Synonym"
+      rec_label <- sprintf("Assign to %s [%s]", target_parent, eid)
+    } else {
+      rec_rank <- "Provisional_Single_Stream_Pending_Evidence"
+      rec_label <- sprintf("Provisional %s pending additional streams [nearest: %s]", eid, target_parent)
+    }
+
+    todo <- character(0)
+    if (s1_morph == "MISSING") todo <- c(todo, "Collect well-pressed basal rosette voucher")
+    if (s3_pheno == "MISSING") todo <- c(todo, "Collect active-anthesis flowering voucher")
+    if (s4_geno == "MISSING") todo <- c(todo, "Sequence nextRAD/HybSeq + >=2 biological individuals")
+    else if (!is.finite(g_gdi_e)) todo <- c(todo, "Sequence >=2 distinct biological individuals for two-population BPP gdi")
+    if (s5_cyto == "MISSING" || any(ent_pl == 3L)) todo <- c(todo, "Confirm cytotype (2x/3x/4x) via flow cytometry or chromosome squash")
+    if (sym_flag_e) todo <- c(todo, sprintf("Audit sympatric contact zone/hybrid swarm (%s)", ifelse(nzchar(sym_cong_e), sym_cong_e, sym_nov_e)))
+
+    summary_rows[[length(summary_rows) + 1L]] <- data.frame(
+      novel_entity_id = eid, n_vouchers = length(cats_e), catalog_numbers = paste(cats_e, collapse = ";"),
+      states_counties = paste(sort(unique(paste(.ne_chr(df, "stateProvince", n)[er], .ne_chr(df, "county", n)[er], sep = ": "))), collapse = "; "),
+      decimalLatitude = round(stats::median(.ne_num(df, c("decimalLatitude", "latitude"), n)[er], na.rm = TRUE), 5),
+      decimalLongitude = round(stats::median(.ne_num(df, c("decimalLongitude", "longitude"), n)[er], na.rm = TRUE), 5),
+      reference_hint = hint_sp, target_parent_or_sister = target_parent,
+      stream_morphology = s1_morph, stream_ecology = s2_eco, stream_phenology = s3_pheno,
+      stream_phylogenomics = s4_geno, stream_cytology = s5_cyto,
+      n_divergent_streams = as.integer(n_div), n_partial_streams = as.integer(n_part),
+      n_evaluable_streams = as.integer(n_eval), consensus_fraction = sprintf("%d/%d", as.integer(n_div), as.integer(n_eval)),
+      missing_streams_list = miss_list,
+      recommended_rank = rec_rank, recommended_label = rec_label,
+      morph_nearest_taxon = morph_near, conformal_prediction_set = cps_agg,
+      min_congener_mahal_d2 = round(med_d2, 3), open_set_novelty_p = round(min_osr_p, 5), morph_D_vs_sister = m_extra$morph_D_vs_sister,
+      edaphic_z_vs_sister = ez_s, min_congener_edaphic_z = niche_e$min_congener_edaphic_z,
+      nearest_eco_congener = niche_e$nearest_eco_congener, clim_z_vs_sister = cz_s,
+      substrate_shift_flag = isTRUE(niche_e$substrate_shift_flag), substrate_contrast_note = niche_e$substrate_contrast_note,
+      delta_doy_vs_sister = niche_e$delta_doy_vs_sister,
+      geno_sister_taxon = g_sis_e, coalescent_gdi = g_gdi_e, sister_theta_gdi_proxy = g_sproxy_e,
+      dxy_to_sister_theta_ratio = g_dxy_rat_e, interspecific_ancestry_q12 = g_q12_e,
+      f_branch_max = g_fb_e, coancestry_cluster = g_coanc_e, coancestry_exclusive = coanc_excl,
+      entity_cytotype = ent_pl_lbl, sister_cytotype = sis_pl_lbl,
+      sympatric_context_flag = sym_flag_e, sympatric_novel_entities = sym_nov_e, sympatric_congeners = sym_cong_e,
+      sympatric_morph_intermediate = isTRUE(m_extra$sympatric_morph_intermediate),
+      candidate_type_note = "Candidate potential type voucher (NOT a published nomenclatural type)",
+      follow_up_checklist = paste(todo, collapse = "; "),
+      stringsAsFactors = FALSE
+    )
+  }
+
+  ent_df <- do.call(rbind, summary_rows)
+  nov_v_df <- df[nov_idx, , drop = FALSE]
+  m_idx <- match(nov_v_df$novel_entity_id, ent_df$novel_entity_id)
+  nov_v_df$recommended_rank <- ent_df$recommended_rank[m_idx]
+  nov_v_df$target_parent_or_sister <- ent_df$target_parent_or_sister[m_idx]
+  nov_v_df$consensus_fraction <- ent_df$consensus_fraction[m_idx]
+  nov_v_df$candidate_type_note <- ent_df$candidate_type_note[m_idx]
+  list(entity_summary = ent_df, voucher_details = nov_v_df)
+}

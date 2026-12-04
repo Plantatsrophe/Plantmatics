@@ -127,7 +127,7 @@ def _migrate_dynamic_schema_columns(
             "basionym_synonymy_type", "w_morph_simplex", "w_edaphic_simplex",
             "w_pheno_simplex", "w_geno_simplex", "geno_deme_weight_scale",
             "portal_metadata_lag_flag", "portal_lag_trigger_gate",
-            "is_marginal_range_extension",
+            "is_marginal_range_extension", "novel_entity_id",
         )
         if ct_cols_now and (
             ct_cols_now != set(canon_ct_cols) or cur_uv < PLANTMATICS_SCHEMA_USER_VERSION
@@ -188,7 +188,7 @@ def _migrate_dynamic_schema_columns(
                     geno_deme_weight_scale REAL,
                     portal_metadata_lag_flag INTEGER,
                     portal_lag_trigger_gate TEXT,
-                    is_marginal_range_extension INTEGER,
+                    is_marginal_range_extension INTEGER, novel_entity_id TEXT,
                     PRIMARY KEY (run_id, catalogNumber, plant_individual_id),
                     FOREIGN KEY (run_id) REFERENCES pipeline_runs(run_id) ON DELETE CASCADE
                 );
@@ -203,6 +203,7 @@ def _migrate_dynamic_schema_columns(
                 """
                 DROP TABLE curation_triage;
                 ALTER TABLE _curation_triage_v20261127 RENAME TO curation_triage;
+                CREATE INDEX IF NOT EXISTS idx_curation_triage_subtype_cat ON curation_triage(taxonomic_treatment_subtype, catalogNumber);
                 """
             )
 
@@ -255,6 +256,7 @@ def init_db_schema(conn: sqlite3.Connection) -> None:
                 or "identification_year" not in v_cols
                 or "is_open_or_hybrid_concept" not in v_cols
                 or "is_sensitive_locality" not in v_cols
+                or "novel_entity_id" not in v_cols
             ):
                 _migrate_vouchers_schema_columns(conn)
             el_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(extracted_leaves);").fetchall()}
@@ -264,8 +266,11 @@ def init_db_schema(conn: sqlite3.Connection) -> None:
             srf_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(spatial_rf_predictions);").fetchall()}
             gs_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(genomic_samples);").fetchall()}
             ct_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(curation_triage);").fetchall()}
-            mv_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(v_integrative_triage_master);").fetchall()}
-            req_mv_cols = {"is_passive", "scale_source", "ontogeny_s_min", "ontogeny_s_span", "ontogeny_blup_r2", "ontogeny_efa_slope_pc1", "ontogeny_ect_slope_pc1", "ontogeny_solidity_slope", "ontogeny_ar_slope", "ontogeny_mid_curvature", "AR_inv_std", "log1p_capitulum_count", "corymb_head_count_est", "radiate_head_fraction", "blade_cie_l_norm", "blade_cie_l_sheet_delta", "blade_cie_a_delta", "blade_cie_b_delta", "basal_cordate_index", "blade_cie_l_q85_sheet_delta", "abaxial_leaf_fraction", "nearest_type_basionym", "reproductive_trait_status", "ecoregion_can1", "ecoregion_can2", "hybrid_zone_cohesion_pass", "hybrid_parent_1", "hybrid_parent_2", "cda_oof_posterior_prob", "self_morph_mahal_d2", "open_set_df", "cryptic_non_clinal_pass", "resurrection_basionym", "w_geno_kappa", "geno_predicted_taxon", "geno_linkage_tier", "is_geno_admixed", "coalescent_gdi", "hybrid_generation_class", "cytonuclear_discordant", "public_plastome_match", "public_its_match", "waxy_lineage_match", "public_backbone_clade", "public_phytop_ils_index", "public_phytop_ih_index", "genomic_propagation_tier", "cluster_propagated_gdi", "cytology_linkage_tier", "voucher_sporophytic_2n", "voucher_ploidy_level", "taxon_reported_cytotypes", "is_multi_cytotype_taxon", "cytotype_reproductive_barrier_pass", "soil_ca_mg_molar_ratio", "soil_ultramafic_ni_cr_index", "soil_carbonate_c_pct", "is_nwi_wetland", "nwi_wetland_system", "nwi_wetland_dist_m", "hydro_edaphic_niche_regime", "wetland_fidelity_concordance", "basionym_synonymy_type", "w_morph_simplex", "w_edaphic_simplex", "w_pheno_simplex", "w_geno_simplex", "geno_deme_weight_scale", "portal_metadata_lag_flag", "portal_lag_trigger_gate", "is_marginal_range_extension", "backbone_basionym_name", "protologue_url", "natureserve_global_rank", "nwpl_indicator_code", "nwpl_wetland_score", "is_centroid_or_inst_coord", "coord_quarantine_reason", "typified_basionym", "verbatim_taxon_concept", "concept_synonymy_status", "identification_year", "is_open_or_hybrid_concept", "is_sensitive_locality", "env_mahal_d2", "env_mcd_outlier_flag", "ssurgo_lithic_series_pct", "ecotype_regime", "lithic_outcrop_index", "summer_moisture_deficit_idx", "maritime_continentality_idx", "hopkins_adjusted_doy", "hopkins_adjusted_doy_resid", "anthesis_dominance_weight", "allochronic_bimodality_delta_bic", "nearest_type_niche_basionym", "nearest_type_basionym_edaphic_z", "cauline_cie_l_q85_sheet_delta", "basal_to_cauline_wool_delta", "habitat_text_class", "niche_bc_5d", "niche_sorensen_hv", "ECT_PC8", "hgb_predicted_taxon", "student_t_gmm_k", "root_spread_ar", "phyllary_tip_melanism_l"}
+            try:
+                mv_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(v_integrative_triage_master);").fetchall()}
+            except sqlite3.OperationalError:
+                mv_cols = set()
+            req_mv_cols = {"is_passive", "scale_source", "ontogeny_s_min", "ontogeny_s_span", "ontogeny_blup_r2", "ontogeny_efa_slope_pc1", "ontogeny_ect_slope_pc1", "ontogeny_solidity_slope", "ontogeny_ar_slope", "ontogeny_mid_curvature", "AR_inv_std", "log1p_capitulum_count", "corymb_head_count_est", "radiate_head_fraction", "blade_cie_l_norm", "blade_cie_l_sheet_delta", "blade_cie_a_delta", "blade_cie_b_delta", "basal_cordate_index", "blade_cie_l_q85_sheet_delta", "abaxial_leaf_fraction", "nearest_type_basionym", "reproductive_trait_status", "ecoregion_can1", "ecoregion_can2", "hybrid_zone_cohesion_pass", "hybrid_parent_1", "hybrid_parent_2", "cda_oof_posterior_prob", "self_morph_mahal_d2", "open_set_df", "cryptic_non_clinal_pass", "resurrection_basionym", "w_geno_kappa", "geno_predicted_taxon", "geno_linkage_tier", "is_geno_admixed", "coalescent_gdi", "hybrid_generation_class", "cytonuclear_discordant", "public_plastome_match", "public_its_match", "waxy_lineage_match", "public_backbone_clade", "public_phytop_ils_index", "public_phytop_ih_index", "genomic_propagation_tier", "cluster_propagated_gdi", "cytology_linkage_tier", "voucher_sporophytic_2n", "voucher_ploidy_level", "taxon_reported_cytotypes", "is_multi_cytotype_taxon", "cytotype_reproductive_barrier_pass", "soil_ca_mg_molar_ratio", "soil_ultramafic_ni_cr_index", "soil_carbonate_c_pct", "is_nwi_wetland", "nwi_wetland_system", "nwi_wetland_dist_m", "hydro_edaphic_niche_regime", "wetland_fidelity_concordance", "basionym_synonymy_type", "w_morph_simplex", "w_edaphic_simplex", "w_pheno_simplex", "w_geno_simplex", "geno_deme_weight_scale", "portal_metadata_lag_flag", "portal_lag_trigger_gate", "is_marginal_range_extension", "backbone_basionym_name", "protologue_url", "natureserve_global_rank", "nwpl_indicator_code", "nwpl_wetland_score", "is_centroid_or_inst_coord", "coord_quarantine_reason", "typified_basionym", "verbatim_taxon_concept", "concept_synonymy_status", "identification_year", "is_open_or_hybrid_concept", "is_sensitive_locality", "env_mahal_d2", "env_mcd_outlier_flag", "ssurgo_lithic_series_pct", "ecotype_regime", "lithic_outcrop_index", "summer_moisture_deficit_idx", "maritime_continentality_idx", "hopkins_adjusted_doy", "hopkins_adjusted_doy_resid", "anthesis_dominance_weight", "allochronic_bimodality_delta_bic", "nearest_type_niche_basionym", "nearest_type_basionym_edaphic_z", "cauline_cie_l_q85_sheet_delta", "basal_to_cauline_wool_delta", "habitat_text_class", "niche_bc_5d", "niche_sorensen_hv", "ECT_PC8", "hgb_predicted_taxon", "student_t_gmm_k", "root_spread_ar", "phyllary_tip_melanism_l", "novel_entity_id", "conformal_prediction_set"}
             if (
                 "leaf_zone" not in el_cols
                 or "area_mm2" not in el_cols
@@ -295,6 +300,7 @@ def init_db_schema(conn: sqlite3.Connection) -> None:
                 or "ECT_PC8" not in om_cols
                 or "hgb_predicted_taxon" not in om_cols
                 or "student_t_gmm_k" not in om_cols
+                or "conformal_prediction_set" not in om_cols
                 or "blade_width_mm" not in om_cols
                 or "scale_source" not in om_cols
                 or "is_promoted_bronze" not in om_cols
@@ -338,6 +344,7 @@ def init_db_schema(conn: sqlite3.Connection) -> None:
                 or "portal_metadata_lag_flag" not in ct_cols
                 or "portal_lag_trigger_gate" not in ct_cols
                 or "is_marginal_range_extension" not in ct_cols
+                or "novel_entity_id" not in ct_cols
                 or not req_mv_cols.issubset(mv_cols)
             ):
                 _migrate_dynamic_schema_columns(conn, recreate_view=True)

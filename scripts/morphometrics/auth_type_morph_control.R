@@ -368,6 +368,7 @@ compute_type_specimen_morph_control <- function(
     min_congener_taxon = as.character(osr_res$min_congener_taxon),
     open_set_novelty_p = as.numeric(osr_res$open_set_novelty_p),
     open_set_df = as.integer(osr_res$open_set_df),
+    conformal_prediction_set = if (!is.null(osr_res$conformal_prediction_set) && length(osr_res$conformal_prediction_set) == n) as.character(osr_res$conformal_prediction_set) else rep(NA_character_, n),
     type_centroids = type_centroids,
     basionym_type_centroids = basionym_type_centroids,
     flags = flags,

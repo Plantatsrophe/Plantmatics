@@ -148,6 +148,8 @@ def upsert_vouchers_records(
             row_dict["is_primary_duplicate"] = _to_bool_int(rec.get("is_primary_duplicate"), default=1)
         if "duplicate_count" in rec and not _is_missing(rec.get("duplicate_count")):
             row_dict["duplicate_count"] = _to_int(rec.get("duplicate_count"), default=1)
+        if "novel_entity_id" in rec and not _is_missing(rec.get("novel_entity_id")):
+            row_dict["novel_entity_id"] = _to_str(rec.get("novel_entity_id"))
         if "exsiccatae_taxonomic_conflict" in rec and not _is_missing(rec.get("exsiccatae_taxonomic_conflict")):
             row_dict["exsiccatae_taxonomic_conflict"] = _to_bool_int(rec.get("exsiccatae_taxonomic_conflict"), default=0)
         if "exsiccatae_gold_taxon" in rec and not _is_missing(rec.get("exsiccatae_gold_taxon")):

@@ -111,7 +111,7 @@ if focal_raw:
         subset_df = focal_df
         print(f'[Strategy 2: Pure Intraspecific] Retained {len(subset_df)} {focal_taxon} vouchers (0 outgroup anchors).')
     else:
-        present_taxa = sorted([t for t in df['species_standardized'].dropna().unique().tolist() if str(t).startswith('Packera ')])
+        present_taxa = sorted([t for t in df['species_standardized'].dropna().unique().tolist() if str(t).startswith('Packera ') and str(t) != NOVEL_SPECIES_LABEL])
         base_outgroups = present_taxa
         outgroup_taxa = [t for t in base_outgroups if t != focal_taxon and t not in exclude_taxa]
 
@@ -209,7 +209,7 @@ if focal_raw:
                         if isinstance(col_std, str) and col_std.startswith('Packera ') and col_std != focal_taxon
                     ]
             if discovered_neighbors:
-                disc_set = {t for t in discovered_neighbors if isinstance(t, str) and t.startswith('Packera ')} - exclude_taxa - {focal_taxon}
+                disc_set = {t for t in discovered_neighbors if isinstance(t, str) and t.startswith('Packera ') and t != NOVEL_SPECIES_LABEL} - exclude_taxa - {focal_taxon}
                 if disc_set:
                     outgroup_taxa = [t for t in outgroup_taxa if t in disc_set] or sorted(disc_set)
                     print(f'[Auto-Neighbors] Empirical complex & affinity neighbors for {focal_taxon}: {outgroup_taxa}')
@@ -227,9 +227,10 @@ if focal_raw:
             f'Outgroup anchors (Gold->Silver->Bronze): {outgroup_counts} | Tier breakdown: {outgroup_tiers} '
             f'(Total: {len(subset_df)})'
         )
-    subset_df, _n_nov = attach_routed_novel_queries(subset_df, df, focal_taxon, _ws_tax_root, db_path=(Path(target_db_path) if non_demo_pf else None), phase_a_reports_dir=locals().get('ts_reports'))
-    if _n_nov:
-        print(f'[Preflight: Putative Novel Queries] Routed {_n_nov} Packera sp. nov. query sheet(s) passively to {focal_taxon}.')
+    if (not intraspecific_mode) and os.environ.get('PLANTMATICS_INCLUDE_NOVEL_QUERIES', '0') == '1':
+        subset_df, _n_nov = attach_routed_novel_queries(subset_df, df, focal_taxon, _ws_tax_root, db_path=(Path(target_db_path) if non_demo_pf else None), phase_a_reports_dir=locals().get('ts_reports'), source_run_id=locals().get('ts_norm'))
+        if _n_nov:
+            print(f'[Preflight: Putative Novel Queries] Routed {_n_nov} Packera sp. nov. query sheet(s) passively to {focal_taxon}.')
 else:
     subset_df = df
 

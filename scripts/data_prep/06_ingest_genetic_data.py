@@ -33,6 +33,8 @@ if str(PROJECT_ROOT) not in sys.path:
 from scripts.core.config import resolve_genomics_config, resolve_max_workers
 from scripts.core.db import get_db_connection, upsert_genomic_samples
 from scripts.core.logger import setup_logging
+from scripts.core.step01_novel_entity_utils import resolve_novel_population_override
+from scripts.core.step01_novel_query_utils import load_user_query_vouchers
 from scripts.data_prep.step06_public_cohort_ingestor import has_valid_public_genomic_records, resolve_and_stage_dynamic_genomic_cohort
 from scripts.data_prep.step06_ploidy_hdplot_utils import (
     _CYTO_TO_PLOIDY, _compute_eb_polyrad_dosage, _em_nquire_component, _evaluate_hdplot_loci,
@@ -75,6 +77,7 @@ def _resolve_sample_record(
     min_hq_reads: int, max_missing_rate: float,
     cyto_ctx_out: Optional[Dict[str, Tuple[Optional[int], Optional[int], bool, bool]]] = None,
     ref_holdout_out: Optional[set] = None,
+    user_q_map: Optional[Dict[str, Dict[str, str]]] = None,
 ) -> Tuple[Dict[str, Any], Optional[int]]:
     parsed, u_meta = parse_sample_code(sid), direct_user_meta.get(sid)
     f_row, st, org = _match_field_record(sid, parsed, field_rows), stats_map.get(sid, {}), organellar_map.get(sid, {})
@@ -202,7 +205,7 @@ def _resolve_sample_record(
         "genetic_sample_id": sid, "catalogNumber": link.get("catalogNumber"), "exsiccatae_key": link.get("exsiccatae_key"),
         "genbank_accession": gb_acc,
         "project_id": (u_meta or {}).get("project_id") or ((f_row or {}).get("project_id") if (f_same_taxon or is_nov_code) else None) or parsed.get("replicate_pair_id"),
-        "population_id": (u_meta or {}).get("population_id") or parsed.get("population_id"),
+        "population_id": resolve_novel_population_override(link.get("catalogNumber"), user_q_map) or (u_meta or {}).get("population_id") or parsed.get("population_id"),
         "replicate_pair_id": (u_meta or {}).get("replicate_pair_id") or parsed.get("replicate_pair_id"),
         "taxon_raw": raw_t, "species_standardized": sp_std, "is_putative_novel_or_hybrid_query": 1 if is_query else 0,
         "ploidy_level": ploidy, "marker_platform": (u_meta or {}).get("marker_platform") or marker_platform,
@@ -241,7 +244,8 @@ def _global_vcf_cache_path(
     assets: StagedGenomicAssets, vouchers: Sequence[Dict[str, Any]], db_priors: Dict[str, Dict[str, Any]],
     min_hq_reads: int, max_missing_rate: float, paralog_ho_threshold: float, hdplot_d_threshold: float,
 ) -> Optional[Path]:
-    sig_files = [*assets.variant_files[:1], *assets.dosage_files[:1], *assets.stats_files, *assets.key_files, *assets.metadata_csvs, *assets.organellar_files]
+    uq_csv_p = PROJECT_ROOT / "data" / "taxonomy" / "user_query_vouchers.csv"
+    sig_files = [*assets.variant_files[:1], *assets.dosage_files[:1], *assets.stats_files, *assets.key_files, *assets.metadata_csvs, *assets.organellar_files, *([uq_csv_p] if uq_csv_p.is_file() else [])]
     if not (assets.variant_files or assets.dosage_files):
         return None
     h = hashlib.sha256()
@@ -252,7 +256,7 @@ def _global_vcf_cache_path(
         except OSError:
             return None
     v_sig = "|".join(f"{v.get('catalogNumber','')}:{v.get('species_standardized','')}:{v.get('is_centroid_or_inst_coord','')}:{v.get('coord_quarantine_reason','')}:{v.get('concept_synonymy_status','')}:{v.get('is_open_or_hybrid_concept','')}:{v.get('type_status','')}:{v.get('typified_basionym','')}:{v.get('coordinateUncertainty','')}" for v in vouchers[:200])
-    h.update(f"step06_v3|{min_hq_reads}|{max_missing_rate}|{paralog_ho_threshold}|{hdplot_d_threshold}|{len(vouchers)}|{len(db_priors.get('by_taxon', {}))}|{v_sig}".encode("utf-8"))
+    h.update(f"step06_v4|{min_hq_reads}|{max_missing_rate}|{paralog_ho_threshold}|{hdplot_d_threshold}|{len(vouchers)}|{len(db_priors.get('by_taxon', {}))}|{v_sig}".encode("utf-8"))
     return Path(tempfile.gettempdir()) / "plantmatics_step06_vcf_cache" / f"{h.hexdigest()[:24]}.pkl"
 
 
@@ -346,8 +350,9 @@ def run_genomic_ingestion(
         sample_idx_map, n_loci_raw = {sid: i for i, sid in enumerate(dosage_samples)}, (int(dosage_mat.shape[1]) if dosage_mat.ndim == 2 else 0)
         ex_prior_lc = {_normalize_exsiccatae_lookup_key(k).lower(): v for k, v in db_priors["by_exsiccatae"].items()}
         fallback_ploidy_by_sid, cyto_ctx_by_sid, ref_holdout_sids = {}, {}, set()
+        user_q_map = load_user_query_vouchers(PROJECT_ROOT)
         for sid in all_sample_ids:
-            rec, fb_pl = _resolve_sample_record(sid, vouchers, exsiccatae_index, field_rows, direct_user_meta, stats_map, organellar_map, db_priors, ex_prior_lc, dosage_mat, ref_depth_mat, alt_depth_mat, sample_idx_map, n_loci_raw, marker_platform, min_hq_reads, max_missing_rate, cyto_ctx_out=cyto_ctx_by_sid, ref_holdout_out=ref_holdout_sids)
+            rec, fb_pl = _resolve_sample_record(sid, vouchers, exsiccatae_index, field_rows, direct_user_meta, stats_map, organellar_map, db_priors, ex_prior_lc, dosage_mat, ref_depth_mat, alt_depth_mat, sample_idx_map, n_loci_raw, marker_platform, min_hq_reads, max_missing_rate, cyto_ctx_out=cyto_ctx_by_sid, ref_holdout_out=ref_holdout_sids, user_q_map=user_q_map)
             records.append(rec); fallback_ploidy_by_sid[sid] = fb_pl
         if unvouch_sids := [r["genetic_sample_id"] for r in records if not r.get("catalogNumber")]:
             logger.warning("Sequenced sample(s) lack herbarium voucher accession (%d unvouchered; deposit voucher to upgrade from G3/G4): %s", len(unvouch_sids), ", ".join(unvouch_sids))

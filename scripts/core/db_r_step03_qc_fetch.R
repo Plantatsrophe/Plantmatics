@@ -22,22 +22,31 @@ evaluate_step03_lm3_efa_qc <- function(df, allow_multi_component_ect = FALSE) {
   is_enc_void <- !is.na(evf_vec) & is.finite(evf_vec) & (evf_vec > 0.020)
 
   ect_only_codes <- c("MULTI_COMPONENT_PINNAE", "ENCLOSED_INTERLOBE_VOID")
+  nov_dimless_codes <- c("UNCALIBRATED_RULER", "DARK_OXIDIZED_BLADE")
+  is_nov_q <- rep(FALSE, n)
+  if ("concept_synonymy_status" %in% names(df)) is_nov_q <- is_nov_q | (trimws(as.character(df$concept_synonymy_status)) == "Putative_Novel_Query")
+  if ("species_standardized" %in% names(df)) is_nov_q <- is_nov_q | grepl("^Packera[[:space:]]+sp\\.?[[:space:]]+nov\\.?$", trimws(as.character(df$species_standardized)), ignore.case = TRUE)
   raw_qfr <- if ("qc_flag_reason" %in% names(df)) toupper(trimws(as.character(df$qc_flag_reason))) else rep("", n)
   raw_qfr[is.na(raw_qfr)] <- ""
   is_ect_only_flag <- vapply(raw_qfr, function(s) {
-    if (!nzchar(s) || s %in% c("PASS", "OK", "NONE", "NA")) {
-      return(FALSE)
-    }
+    if (!nzchar(s) || s %in% c("PASS", "OK", "NONE", "NA")) return(FALSE)
     toks <- trimws(unlist(strsplit(s, "[;,]")))
     toks <- toks[nzchar(toks) & !(toks %in% c("PASS", "OK", "NONE", "NA"))]
     length(toks) > 0L && all(toks %in% ect_only_codes)
+  }, logical(1))
+  is_nov_dimless_rescue <- is_nov_q & vapply(raw_qfr, function(s) {
+    if (!nzchar(s) || s %in% c("PASS", "OK", "NONE", "NA")) return(FALSE)
+    toks <- trimws(unlist(strsplit(s, "[;,]")))
+    toks <- toks[nzchar(toks) & !(toks %in% c("PASS", "OK", "NONE", "NA"))]
+    ok_set <- if (isTRUE(allow_multi_component_ect)) c(nov_dimless_codes, ect_only_codes) else nov_dimless_codes
+    length(toks) > 0L && all(toks %in% ok_set)
   }, logical(1))
 
   if ("ect_qc_pass" %in% names(df) && isTRUE(allow_multi_component_ect)) {
     raw_ectp <- tolower(trimws(as.character(df$ect_qc_pass)))
     ect_exp_pass <- !is.na(raw_ectp) & raw_ectp %in% c("1", "1.0", "true", "t", "yes")
     ect_exp_fail <- !is.na(raw_ectp) & raw_ectp %in% c("0", "0.0", "false", "f", "no")
-    keep[ect_exp_fail] <- FALSE
+    keep[ect_exp_fail & !is_nov_dimless_rescue] <- FALSE
     # Explicitly approved ECT leaves bypass EFA-only multi-component / <=0.08 void gates
     if (any(ect_exp_pass)) {
       is_ect_only_flag[ect_exp_pass] <- TRUE
@@ -47,17 +56,17 @@ evaluate_step03_lm3_efa_qc <- function(df, allow_multi_component_ect = FALSE) {
     raw_eqc <- tolower(trimws(as.character(df$efa_qc_pass)))
     eqc_fail <- !is.na(raw_eqc) & raw_eqc %in% c("0", "0.0", "false", "f", "no")
     if (isTRUE(allow_multi_component_ect)) {
-      keep[eqc_fail & !(is_ect_only_flag | ((is_multi_cc | is_enc_void) & !nzchar(raw_qfr)))] <- FALSE
+      keep[eqc_fail & !(is_ect_only_flag | is_nov_dimless_rescue | ((is_multi_cc | is_enc_void) & !nzchar(raw_qfr)))] <- FALSE
     } else {
-      keep[eqc_fail] <- FALSE
+      keep[eqc_fail & !is_nov_dimless_rescue] <- FALSE
     }
   }
   if ("qc_flag_reason" %in% names(df)) {
     bad_qfr <- nzchar(raw_qfr) & !(raw_qfr %in% c("PASS", "OK", "NONE", "NA"))
     if (isTRUE(allow_multi_component_ect)) {
-      keep[bad_qfr & !is_ect_only_flag] <- FALSE
+      keep[bad_qfr & !is_ect_only_flag & !is_nov_dimless_rescue] <- FALSE
     } else {
-      keep[bad_qfr] <- FALSE
+      keep[bad_qfr & !is_nov_dimless_rescue] <- FALSE
     }
   }
   if ("detector_class_id" %in% names(df)) {
@@ -312,7 +321,8 @@ evaluate_step03_lm3_efa_qc <- function(df, allow_multi_component_ect = FALSE) {
       sel_opt("v", v_fields, "usda_county_status"),
       sel_opt("v", v_fields, "exsiccatae_key"),
       sel_opt("v", v_fields, "exsiccatae_taxonomic_conflict", "0"),
-      sel_opt("v", v_fields, "exsiccatae_gold_taxon")
+      sel_opt("v", v_fields, "exsiccatae_gold_taxon"),
+      sel_opt("v", v_fields, "novel_entity_id")
     ),
     collapse = ", "
   )

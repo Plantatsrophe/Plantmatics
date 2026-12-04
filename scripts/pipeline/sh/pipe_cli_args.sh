@@ -15,6 +15,7 @@ _pipe_init_defaults() {
   CUSTOM_TAXA_RAW=()
   EXCLUDE_TAXA_RAW=()
   INTRASPECIFIC_MODE="false"
+  INCLUDE_NOVEL_QUERIES=false
   GOLD_ANCHORS=30
   GOLD_ONLY=false
   DETERMINER_TIER=""
@@ -87,6 +88,7 @@ Taxonomic Scope & Complex Discovery:
   --focal-taxon "<Binomial>"         Target a focal Packera species for targeted synthesis
   --exclude-taxon "<Binomial>"       Exclude one or more specified taxa from the active run
   --intraspecific-mode               Single-taxon intraspecific morphotype/ecotype delimitation mode
+  --include-novel-queries            Opt-in: passively attach routed Packera sp. nov. queries into a focal complex run
   --expand-synonyms / --no-expand-synonyms
                                      Toggle GBIF synonym/basionym expansion (default: --expand-synonyms)
   --discover-complexes               Enable focal auto-neighbor complex scoping in unified Step 07 synthesis
@@ -169,6 +171,7 @@ _pipe_consume_extra_arg() {
     --exclude-taxon) EXCLUDE_TAXA_RAW+=("$2"); _PIPE_SHIFT=2 ;;
     --exclude-taxon=*) EXCLUDE_TAXA_RAW+=("${1#*=}") ;;
     --intraspecific-mode) INTRASPECIFIC_MODE="true" ;;
+    --include-novel-queries) INCLUDE_NOVEL_QUERIES=true ;;
     --gold-anchors) GOLD_ANCHORS="$2"; _PIPE_SHIFT=2 ;;
     --gold-anchors=*) GOLD_ANCHORS="${1#*=}" ;;
     --taxon|--taxa)
@@ -287,5 +290,10 @@ _pipe_finalize_cli_args() {
   fi
   if [[ "${INTRASPECIFIC_MODE}" == "true" ]]; then
     INTRASPECIFIC_ARGS=("--intraspecific-mode")
+  fi
+  if [[ "${INCLUDE_NOVEL_QUERIES}" == "true" ]]; then
+    export PLANTMATICS_INCLUDE_NOVEL_QUERIES="1"
+  else
+    export PLANTMATICS_INCLUDE_NOVEL_QUERIES="${PLANTMATICS_INCLUDE_NOVEL_QUERIES:-0}"
   fi
 }

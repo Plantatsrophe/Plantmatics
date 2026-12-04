@@ -351,8 +351,8 @@ def _load_sample_metadata(
             for _, r in sdf.iterrows():
                 sid = str(r["genetic_sample_id"])
                 tx = str(r.get("species_standardized") or r.get("taxon_raw") or "")
-                if str(r.get("is_putative_novel_or_hybrid_query", "0")) == "1":
-                    pop = str(r.get("population_id") or "")
+                if str(r.get("is_putative_novel_or_hybrid_query", "0")).strip().lower() in ("1", "true", "t", "yes") or tx.lower() == "packera sp. nov.":
+                    pop = str(r.get("population_id") or "").strip()
                     tx = f"{tx}_{pop}" if (tx and pop) else (tx or sid)
                 if tx:
                     sample_taxon_map[sid] = tx
@@ -372,10 +372,12 @@ def _load_sample_metadata(
         try:
             conn = open_sqlite_readonly(db_p)
             try:
-                for sid_r, sp_r, rp_r, hq_r, mr_r, qp_r in conn.execute("SELECT genetic_sample_id, species_standardized, replicate_pair_id, hq_reads, missing_genotype_rate, geno_quality_pass FROM genomic_samples;").fetchall():
+                for sid_r, sp_r, pop_r, is_q_r, rp_r, hq_r, mr_r, qp_r in conn.execute("SELECT genetic_sample_id, species_standardized, population_id, is_putative_novel_or_hybrid_query, replicate_pair_id, hq_reads, missing_genotype_rate, geno_quality_pass FROM genomic_samples;").fetchall():
                     if not (sid_s := str(sid_r or "").strip()):
                         continue
-                    if sid_s not in sample_taxon_map and sp_r: sample_taxon_map[sid_s] = str(sp_r)
+                    if sid_s not in sample_taxon_map and sp_r:
+                        pop_s = str(pop_r or "").strip()
+                        sample_taxon_map[sid_s] = f"{sp_r}_{pop_s}" if ((int(is_q_r or 0) == 1 or str(sp_r).strip().lower() == "packera sp. nov.") and pop_s) else str(sp_r)
                     rp_s = str(rp_r or "").strip()
                     if sid_s not in rep_pair_map and rp_s and rp_s.upper() not in {"NA", "NONE", "NAN", "NULL"}: rep_pair_map[sid_s] = rp_s
                     if sid_s not in hq_reads_map and hq_r is not None: hq_reads_map[sid_s] = float(hq_r)

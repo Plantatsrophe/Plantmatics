@@ -201,13 +201,18 @@ def compute_coalescent_gdi_delimitation(
     boot_draws = rng.integers(0, n_blk, size=(max(10, n_boot), n_blk)) if n_blk > 1 else np.zeros((10, 1), dtype=int)
 
     def _eval_tx_gdi(tx: str) -> Optional[Tuple[str, Dict[str, Any], Dict[str, Any]]]:
-        others = [o for o in taxa if o != tx]
+        desc_others = [o for o in taxa if o != tx and not o.startswith("Packera sp. nov.")]
+        others = desc_others or [o for o in taxa if o != tx]
         if not others:
             return None
         sister = min(others, key=lambda o: pair_dxy.get((tx, o), 1.0))
         idx_a, idx_b = by_taxon[tx], by_taxon[sister]
         if len(idx_a) < max(1, int(min_bio_samples)):
-            rec_u = {"taxon": tx, "nearest_sister_taxon": sister, "n_samples": len(idx_a), "n_loci_blocks": n_blk, "theta_lineage": np.nan, "theta_sister": np.nan, "d_xy": round(pair_dxy.get((tx, sister), 0.0), 6), "tau_net": np.nan, "coalescent_gdi": np.nan, "gdi_ci_low": np.nan, "gdi_ci_high": np.nan, "dosage_amova_phi_st": np.nan, "gdi_classification": "Undetermined_Single_Individual", "bpp_introgression_bf": 1.0, "substitution_model": substitution_model, "bf_method": "insufficient_individuals"}
+            _, th_b_s, dxy_s = _calc_lineage_theta_and_dxy(diff_blk, call_blk, within_het, within_call, idx_a, idx_b)
+            th_s_ok = th_b_s if len(idx_b) >= max(1, int(min_bio_samples)) else np.nan
+            s_proxy = round(float(1.0 - math.exp(-2.0 * max(0.0, 0.5 * (dxy_s - th_s_ok)) / max(1e-4, th_s_ok))), 4) if (np.isfinite(th_s_ok) and dxy_s > 0.0) else np.nan
+            s_ratio = round(float(dxy_s / max(1e-4, th_s_ok)), 4) if (np.isfinite(th_s_ok) and dxy_s > 0.0) else np.nan
+            rec_u = {"taxon": tx, "nearest_sister_taxon": sister, "n_samples": len(idx_a), "n_loci_blocks": n_blk, "theta_lineage": np.nan, "theta_sister": round(th_s_ok, 6) if np.isfinite(th_s_ok) else np.nan, "d_xy": round(dxy_s, 6), "tau_net": np.nan, "coalescent_gdi": np.nan, "gdi_ci_low": np.nan, "gdi_ci_high": np.nan, "dosage_amova_phi_st": np.nan, "sister_theta_gdi_proxy": s_proxy, "dxy_to_sister_theta_ratio": s_ratio, "gdi_classification": "Undetermined_Single_Individual", "bpp_introgression_bf": 1.0, "substitution_model": substitution_model, "bf_method": "insufficient_individuals"}
             ad_u = {"taxon": tx, "nearest_sister_taxon": sister, "substitution_model": substitution_model, "bf_method": "insufficient_individuals", "bic_m0": np.nan, "bic_m1": np.nan, "log_bf_10": 0.0, "bf_10": 1.0, "w_introgr": np.nan, "tau_introgr": np.nan, "tau_sp": np.nan, "coalescent_gdi": np.nan, "gdi_classification": "Undetermined_Single_Individual"}
             return tx, rec_u, ad_u
         sh_vecs = _build_shared_pair_block_stats(idx_a, idx_b, diff_blk, call_blk, shared_ctx)
@@ -238,10 +243,12 @@ def compute_coalescent_gdi_delimitation(
         phi_st = max(0.0, min(1.0, (dxy - 0.5 * (th_a + th_b)) / max(1e-6, dxy))) if dxy > 0.0 else 0.0
         gdi_cls = "Single_Lineage_Oversplit" if gdi_obs < 0.20 else ("Distinct_Coalescent_Lineage" if gdi_obs > 0.70 else "Ambiguous_Incomplete_Sorting")
 
+        s_proxy_m = round(float(1.0 - math.exp(-2.0 * max(0.0, 0.5 * (dxy - th_b)) / max(1e-4, th_b))), 4) if (np.isfinite(th_b) and dxy > 0.0) else np.nan
         rec = {
             "taxon": tx, "nearest_sister_taxon": sister, "n_samples": len(idx_a), "n_loci_blocks": n_blk,
             "theta_lineage": round(th_a, 6), "theta_sister": round(th_b, 6), "d_xy": round(dxy, 6), "tau_net": round(tau_net, 6),
             "coalescent_gdi": round(gdi_obs, 4), "gdi_ci_low": round(ci_low, 4), "gdi_ci_high": round(ci_high, 4), "dosage_amova_phi_st": round(phi_st, 4),
+            "sister_theta_gdi_proxy": s_proxy_m, "dxy_to_sister_theta_ratio": round(float(dxy / max(1e-4, th_b)), 4) if (np.isfinite(th_b) and dxy > 0.0) else np.nan,
             "gdi_classification": gdi_cls, "bpp_introgression_bf": bpp_bf, "substitution_model": substitution_model, "bf_method": bf_info["bf_method"],
         }
         ad_row = {
@@ -278,7 +285,8 @@ def compute_coalescent_gdi_delimitation(
         {
             "genetic_sample_id": sid, "lineage_taxon": tx, "nearest_sister_taxon": info.get("nearest_sister_taxon"),
             "coalescent_gdi": info.get("coalescent_gdi"), "gdi_ci_low": info.get("gdi_ci_low"),
-            "gdi_ci_high": info.get("gdi_ci_high"), "gdi_classification": info.get("gdi_classification"),
+            "gdi_ci_high": info.get("gdi_ci_high"), "sister_theta_gdi_proxy": info.get("sister_theta_gdi_proxy"),
+            "dxy_to_sister_theta_ratio": info.get("dxy_to_sister_theta_ratio"), "gdi_classification": info.get("gdi_classification"),
             "bpp_introgression_bf": info.get("bpp_introgression_bf"),
         }
         for sid, tx in zip(sample_ids, taxa_labels)

@@ -11,12 +11,14 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   min_congener_taxon <- rep(NA_character_, n)
   open_set_novelty_p <- rep(NA_real_, n)
   open_set_df <- rep(as.integer(p), n)
+  conformal_prediction_set <- rep(NA_character_, n)
   if (n == 0L) {
-    return(list(min_congener_mahal_d2 = min_congener_mahal_d2, min_congener_taxon = min_congener_taxon, open_set_novelty_p = open_set_novelty_p, open_set_df = integer(0)))
+    return(list(min_congener_mahal_d2 = min_congener_mahal_d2, min_congener_taxon = min_congener_taxon, open_set_novelty_p = open_set_novelty_p, open_set_df = integer(0), conformal_prediction_set = character(0)))
   }
 
   sp_raw <- if (!is.null(df) && "species_standardized" %in% names(df)) as.character(df$species_standardized) else as.character(taxa_vec)
-  sp_taxa <- active_taxa[grepl("^Packera[[:space:]]+", active_taxa)]
+  is_nov_nm <- function(x) grepl("^Packera[[:space:]]+sp\\.?[[:space:]]+nov\\.?$", trimws(as.character(x)), ignore.case = TRUE)
+  sp_taxa <- active_taxa[grepl("^Packera[[:space:]]+", active_taxa) & !is_nov_nm(active_taxa)]
   if (length(sp_taxa) >= 2L && !is.null(d2_mat) && ncol(d2_mat) >= 2L) {
     sp_cols <- match(sp_taxa, active_taxa)
     d2_sp <- d2_mat[, sp_cols, drop = FALSE]
@@ -27,7 +29,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       act_m <- if (!is.null(df) && "is_passive" %in% names(df)) (is.na(df$is_passive) | !as.logical(df$is_passive)) else if (!is.null(df) && "authority_weight" %in% names(df)) (suppressWarnings(as.numeric(df$authority_weight)) > 0) else NULL
       compute_mondrian_conformal_from_d2_r(d2_sp, sp_taxa, sp_raw, active_mask = act_m, p_dim = p)
     } else round(1.0 - stats::pchisq(min_all, df = p), 6)
-    yi_sp <- ifelse(!is.na(sp_raw) & grepl("^Packera[[:space:]]+", sp_raw), sp_raw, as.character(taxa_vec))
+    cps_attr <- attr(open_set_novelty_p, "conformal_prediction_set")
+    if (!is.null(cps_attr) && length(cps_attr) == n) conformal_prediction_set <- as.character(cps_attr)
+    else if (exists("format_conformal_prediction_sets_r", mode = "function")) conformal_prediction_set <- format_conformal_prediction_sets_r(matrix(1.0 - stats::pchisq(d2_sp, df = p), nrow = n, ncol = length(sp_taxa)), sp_taxa, alpha = 0.05)
+    yi_sp <- ifelse(!is.na(sp_raw) & grepl("^Packera[[:space:]]+", sp_raw) & !is_nov_nm(sp_raw), sp_raw, as.character(taxa_vec))
     self_c <- match(yi_sp, sp_taxa); has_sc <- which(!is.na(self_c))
     d2_oth <- d2_fin
     if (length(has_sc) > 0L) d2_oth[cbind(has_sc, self_c[has_sc])] <- Inf
@@ -35,7 +40,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     best_d <- d2_oth[cbind(seq_len(n), best_o)]; ok_o <- is.finite(best_d)
     min_congener_mahal_d2[ok_o] <- round(as.numeric(best_d[ok_o]), 4)
     min_congener_taxon[ok_o] <- sp_taxa[best_o[ok_o]]
-    return(list(min_congener_mahal_d2 = min_congener_mahal_d2, min_congener_taxon = min_congener_taxon, open_set_novelty_p = open_set_novelty_p, open_set_df = open_set_df))
+    return(list(min_congener_mahal_d2 = min_congener_mahal_d2, min_congener_taxon = min_congener_taxon, open_set_novelty_p = as.numeric(open_set_novelty_p), open_set_df = open_set_df, conformal_prediction_set = conformal_prediction_set))
   }
 
   # Single-taxon intraspecific mode: query canonical SQLite for congeneric Packera centroids
@@ -122,8 +127,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         if (length(use_c) < 2L) return(NULL)
         for (uc in use_c) db_df[[uc]] <- suppressWarnings(as.numeric(db_df[[uc]]))
         cc <- stats::complete.cases(db_df[, use_c, drop = FALSE])
-        db_df <- db_df[cc & !is.na(db_df$species_standardized) & grepl("^Packera[[:space:]]+", db_df$species_standardized), , drop = FALSE]
-        focal_sp <- unique(sp_raw[!is.na(sp_raw) & grepl("^Packera[[:space:]]+", sp_raw)])
+        db_df <- db_df[cc & !is.na(db_df$species_standardized) & grepl("^Packera[[:space:]]+", db_df$species_standardized) & !is_nov_nm(db_df$species_standardized), , drop = FALSE]
+        focal_sp <- unique(sp_raw[!is.na(sp_raw) & grepl("^Packera[[:space:]]+", sp_raw) & !is_nov_nm(sp_raw)])
         if (all(c("_osr_lat", "_osr_lon") %in% names(db_df)) && all(c("decimalLatitude", "decimalLongitude") %in% names(df))) {
           d_lat <- suppressWarnings(as.numeric(df$decimalLatitude)); d_lon <- suppressWarnings(as.numeric(df$decimalLongitude))
           act_g <- is.finite(d_lat) & is.finite(d_lon) & (abs(d_lat) <= 90) & (abs(d_lon) <= 180)
@@ -193,19 +198,23 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         oth_cols <- match(oth_sp, all_sp)
         d2_oth <- d2_all[, oth_cols, drop = FALSE]
         best_c <- max.col(-d2_oth, ties.method = "first")
+        p_db_vec <- if (exists("compute_mondrian_conformal_osr_p_r", mode = "function")) {
+          coords_db <- if (all(c("_osr_lat", "_osr_lon") %in% names(db_df))) data.frame(decimalLatitude = db_df[["_osr_lat"]], decimalLongitude = db_df[["_osr_lon"]]) else NULL
+          compute_mondrian_conformal_osr_p_r(d2_all, X_db_s, db_df$species_standardized, all_sp, S_db_inv, coords_ref = coords_db, df_vec = df_vec)
+        } else {
+          d2_af <- ifelse(is.finite(d2_all), d2_all, Inf)
+          min_d2_r <- d2_af[cbind(seq_len(n), max.col(-d2_af, ties.method = "first"))]
+          min_d2_r[!is.finite(min_d2_r)] <- NA_real_
+          round(1.0 - stats::pchisq(min_d2_r, df = df_vec), 6)
+        }
+        cps_db <- attr(p_db_vec, "conformal_prediction_set")
+        if (is.null(cps_db) || length(cps_db) != n) cps_db <- rep(NA_character_, n)
         list(
           min_congener_mahal_d2 = round(d2_oth[cbind(seq_len(n), best_c)], 4),
           min_congener_taxon = oth_sp[best_c],
-          open_set_novelty_p = if (exists("compute_mondrian_conformal_osr_p_r", mode = "function")) {
-            coords_db <- if (all(c("_osr_lat", "_osr_lon") %in% names(db_df))) data.frame(decimalLatitude = db_df[["_osr_lat"]], decimalLongitude = db_df[["_osr_lon"]]) else NULL
-            compute_mondrian_conformal_osr_p_r(d2_all, X_db_s, db_df$species_standardized, all_sp, S_db_inv, coords_ref = coords_db, df_vec = df_vec)
-          } else {
-            d2_af <- ifelse(is.finite(d2_all), d2_all, Inf)
-            min_d2_r <- d2_af[cbind(seq_len(n), max.col(-d2_af, ties.method = "first"))]
-            min_d2_r[!is.finite(min_d2_r)] <- NA_real_
-            round(1.0 - stats::pchisq(min_d2_r, df = df_vec), 6)
-          },
-          open_set_df = as.integer(df_vec)
+          open_set_novelty_p = as.numeric(p_db_vec),
+          open_set_df = as.integer(df_vec),
+          conformal_prediction_set = as.character(cps_db)
         )
       }
 
@@ -228,7 +237,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   diff_c <- sweep(X_mat, 2L, mu_core, "-")
   d2_core <- pmax(0.0, rowSums((diff_c %*% S_inv) * diff_c))
   open_set_novelty_p <- round(1.0 - stats::pchisq(d2_core, df = p), 6)
-  list(min_congener_mahal_d2 = min_congener_mahal_d2, min_congener_taxon = min_congener_taxon, open_set_novelty_p = open_set_novelty_p, open_set_df = open_set_df)
+  list(min_congener_mahal_d2 = min_congener_mahal_d2, min_congener_taxon = min_congener_taxon, open_set_novelty_p = open_set_novelty_p, open_set_df = open_set_df, conformal_prediction_set = conformal_prediction_set)
 }
 
 

@@ -24,6 +24,7 @@ _VOUCHERS_MIGRATION_COLUMNS: Tuple[Tuple[str, str], ...] = (
     ("is_open_or_hybrid_concept", "INTEGER DEFAULT 0"),
     ("is_sensitive_locality", "INTEGER DEFAULT 0"),
     ("spatial_balance_weight", "REAL"),
+    ("novel_entity_id", "TEXT"),
 )
 
 _DYNAMIC_TABLE_MIGRATION_SPECS: Dict[str, Tuple[Tuple[str, str], ...]] = {
@@ -239,6 +240,7 @@ _DYNAMIC_TABLE_MIGRATION_SPECS: Dict[str, Tuple[Tuple[str, str], ...]] = {
             ("linear_cda_predicted_taxon", "TEXT"), ("linear_cda_posterior_prob", "REAL"), ("hgb_predicted_taxon", "TEXT"),
             ("hgb_posterior_prob", "REAL"), ("complex_local_taxon", "TEXT"), ("rare_taxon_lr_alert", "INTEGER"), ("rare_taxon_lr_score", "REAL"),
             ("student_t_gmm_k", "INTEGER"), ("student_t_2dbic", "REAL"), ("morph_loio_cv_acc", "REAL"), ("morph_spatial_cv_acc", "REAL"),
+            ("conformal_prediction_set", "TEXT"),
             *((col, "REAL") for col in TIER2_SHEET_ORGAN_COLS),
         ]
     ),
@@ -302,6 +304,7 @@ _DYNAMIC_TABLE_MIGRATION_SPECS: Dict[str, Tuple[Tuple[str, str], ...]] = {
         ("portal_metadata_lag_flag", "INTEGER"),
         ("portal_lag_trigger_gate", "TEXT"),
         ("is_marginal_range_extension", "INTEGER"),
+        ("novel_entity_id", "TEXT"),
     ),
     "taxon_backbone_profiles": (
         ("target_genus", "TEXT NOT NULL DEFAULT 'Packera'"),

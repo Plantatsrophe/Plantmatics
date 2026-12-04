@@ -16,19 +16,22 @@ if (!exists("render_step07b_complex_network_png", mode = "function") || !exists(
 }
 
 PACKERA_TREATMENT_PALETTE <- c(
-  "Confirmed_Species" = "#0072B2", "Confirmed_Type_Control" = "#332288", "Subspecies_Ecotype" = "#009E73", "Ecophenotypic_Plasticity" = "#56B4E9",
-  "Hybrid_Introgressant" = "#E69F00", "Putative_Cryptic_Species" = "#CC79A7", "Type_Synonymy_Candidate" = "#882255", "Misidentification_Reassign" = "#D55E00"
+  "Confirmed_Species" = "#0072B2", "Confirmed_Type_Control" = "#332288", "Subspecies_Ecotype" = "#009E73", "Ecophenotypic_Plasticity" = "#56B4E9", "Hybrid_Introgressant" = "#E69F00", "Putative_Cryptic_Species" = "#CC79A7",
+  "Type_Synonymy_Candidate" = "#882255", "Misidentification_Reassign" = "#D55E00", "Candidate_Novel_Species_CCS" = "#7C3AED", "Unconfirmed_Candidate_Species_UCS" = "#D97706", "Recommended_New_Species" = "#6D28D9", "Recommended_Infraspecific_Variety" = "#0D9488", "Conspecific_Morphological_Match" = "#475569"
 )
 PACKERA_TREATMENT_HOLLOW_SHAPES <- c(
-  "Confirmed_Species" = 1L, "Confirmed_Type_Control" = 5L, "Subspecies_Ecotype" = 2L, "Ecophenotypic_Plasticity" = 0L,
-  "Hybrid_Introgressant" = 5L, "Putative_Cryptic_Species" = 6L, "Type_Synonymy_Candidate" = 2L, "Misidentification_Reassign" = 6L
+  "Confirmed_Species" = 1L, "Confirmed_Type_Control" = 5L, "Subspecies_Ecotype" = 2L, "Ecophenotypic_Plasticity" = 0L, "Hybrid_Introgressant" = 5L, "Putative_Cryptic_Species" = 6L,
+  "Type_Synonymy_Candidate" = 2L, "Misidentification_Reassign" = 6L, "Candidate_Novel_Species_CCS" = 8L, "Unconfirmed_Candidate_Species_UCS" = 0L, "Recommended_New_Species" = 8L, "Recommended_Infraspecific_Variety" = 2L, "Conspecific_Morphological_Match" = 1L
 )
 
 .is_placeholder_taxon_07 <- function(x) { xv <- trimws(as.character(x)); is.na(xv) | !nzchar(xv) | grepl("^(Unknown|Packera[[:space:]]+sp\\.?([[:space:]]+nov\\.?)?)$", xv, ignore.case = TRUE) }
 
-.build_cytology_fig_subtitle <- function(df, exclude_placeholders = FALSE) {
+.build_cytology_fig_subtitle <- function(df, exclude_placeholders = TRUE) {
   if (is.null(df) || !is.data.frame(df) || nrow(df) == 0L) return("")
-  if (isTRUE(exclude_placeholders) && "species_standardized" %in% names(df)) { keep_c <- !.is_placeholder_taxon_07(df$species_standardized); if (any(keep_c)) df <- df[keep_c, , drop = FALSE] }
+  if (isTRUE(exclude_placeholders)) {
+    keep_c <- (if ("species_standardized" %in% names(df)) !.is_placeholder_taxon_07(df$species_standardized) else rep(TRUE, nrow(df))) & (if ("concept_synonymy_status" %in% names(df)) trimws(as.character(df$concept_synonymy_status)) != "Putative_Novel_Query" else TRUE)
+    if (any(keep_c)) df <- df[keep_c, , drop = FALSE] else return("")
+  }
   vp_x <- if ("voucher_ploidy_level" %in% names(df)) suppressWarnings(as.integer(df$voucher_ploidy_level)) else rep(NA_integer_, nrow(df))
   vp_2n <- if ("voucher_sporophytic_2n" %in% names(df)) suppressWarnings(as.integer(df$voucher_sporophytic_2n)) else rep(NA_integer_, nrow(df))
   tx_cy <- if ("taxon_reported_cytotypes" %in% names(df)) trimws(as.character(df$taxon_reported_cytotypes)) else rep("", nrow(df))
@@ -179,7 +182,7 @@ render_step07a_integrative_synthesis_png <- function(
     pts_g <- if (nrow(tdf_map) > 0L) project_lonlat_points_r(tdf_map, m_ctx, lon_col = lon_col, lat_col = lat_col) else tdf_map[0L, , drop = FALSE]
     pts_unc <- if (nrow(unc_type_df) > 0L) project_lonlat_points_r(unc_type_df, m_ctx, lon_col = lon_col, lat_col = lat_col) else unc_type_df[0L, , drop = FALSE]
     if (isTRUE(use_montage_07) && exists("build_step07a_map_montage_gg", mode = "function")) {
-      ms_m <- "EPSG:5070 Albers Equal Area (per-species triage calls, DNA halos & Types)"
+      ms_m <- "EPSG:5070 Albers Equal Area (per-species triage calls, amber + = DNA, double-ring = Types)"
       if (is.finite(n_quar_nt) && n_quar_nt > 0L) ms_m <- sprintf("%s | %d centroid/inst. excluded", ms_m, n_quar_nt)
       mont_b <- build_step07a_map_montage_gg(pts_g, pts_unc, m_ctx, active_taxa, map_sub = ms_m)
     }
@@ -197,7 +200,7 @@ render_step07a_integrative_synthesis_png <- function(
       geno_halo_pts <- pts_g[(!is.na(gl_g) & gl_g %in% g_halo_tiers) | (!is.na(gp_g) & gp_g %in% g_halo_tiers), , drop = FALSE]
       cyto_halo_pts <- pts_g[!is.na(cy_g) & cy_g %in% c_halo_tiers, , drop = FALSE]
       has_halo_anchors <- (nrow(geno_halo_pts) > 0L) || (nrow(cyto_halo_pts) > 0L)
-      if (nrow(geno_halo_pts) > 0L) pm <- pm + ggplot2::geom_point(data = geno_halo_pts, ggplot2::aes(x = .data$map_x, y = .data$map_y), inherit.aes = FALSE, shape = 1L, fill = NA, size = 4.0, stroke = 0.7, color = "#1E293B", show.legend = FALSE)
+      if (nrow(geno_halo_pts) > 0L) pm <- pm + ggplot2::geom_point(data = geno_halo_pts, ggplot2::aes(x = .data$map_x, y = .data$map_y), inherit.aes = FALSE, shape = 3L, size = 2.6, stroke = 0.75, color = "#B45309", show.legend = FALSE)
       if (nrow(cyto_halo_pts) > 0L) pm <- pm + ggplot2::geom_point(data = cyto_halo_pts, ggplot2::aes(x = .data$map_x, y = .data$map_y), inherit.aes = FALSE, shape = 5L, fill = NA, size = 4.0, stroke = 0.7, color = "#1E293B", show.legend = FALSE)
       bg_g <- pts_g[as.character(pts_g$treatment_call) %in% bg_calls_07, , drop = FALSE]
       fg_g <- pts_g[!(as.character(pts_g$treatment_call) %in% bg_calls_07), , drop = FALSE]
@@ -216,7 +219,7 @@ render_step07a_integrative_synthesis_png <- function(
     if (nrow(pts_type_all) > 0L && exists("add_nomenclatural_type_layer_gg", mode = "function")) {
       pm <- add_nomenclatural_type_layer_gg(pm, pts_type_all, x_col = "map_x", y_col = "map_y", show_uncertain_coord = TRUE)
     }
-    map_sub <- if (has_halo_anchors) "EPSG:5070 Albers (O = G1/G2 DNA, <> = C1/C2 2n)" else "NAD83 / Conus Albers Equal Area (EPSG:5070)"
+    map_sub <- if (has_halo_anchors) "EPSG:5070 Albers (amber + = G1/G2 DNA, <> = C1/C2 2n)" else "NAD83 / Conus Albers Equal Area (EPSG:5070)"
     if (is.finite(n_quar_nt) && n_quar_nt > 0L) map_sub <- sprintf("%s\n%d centroid/inst. non-types excluded", map_sub, n_quar_nt)
     pm + ggplot2::labs(title = "B. Geographic Contact Zones, Anomalies & Type Localities", subtitle = map_sub)
     }
@@ -386,7 +389,7 @@ render_step07a_integrative_synthesis_png <- function(
   n_cl_gdi <- sum(is.finite(cl_gdi_v))
   n_dna_abst <- sum(!is.na(t0_abs_v) & t0_abs_v == 1L)
   has_prop_fig <- (n_exs_dup + n_deme_hull + n_t0_cal + n_cl_gdi + n_dna_abst) > 0L
-  cyto_sub_07a <- .build_cytology_fig_subtitle(df, exclude_placeholders = (length(sp_u_06) < 2L))
+  cyto_sub_07a <- .build_cytology_fig_subtitle(df, exclude_placeholders = TRUE)
   has_sub_07a <- has_prop_fig || nzchar(cyto_sub_07a)
 
   shared_leg_07 <- if (exists("build_step07a_shared_call_legend_gg", mode = "function")) build_step07a_shared_call_legend_gg(levels(tdf$treatment_call), show_type_note = TRUE) else NULL

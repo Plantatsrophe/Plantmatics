@@ -54,6 +54,7 @@ _MASTER_VIEW_PART_B_SQL: str = """\
         ct.portal_metadata_lag_flag AS portal_metadata_lag_flag,
         ct.portal_lag_trigger_gate AS portal_lag_trigger_gate,
         ct.is_marginal_range_extension AS is_marginal_range_extension,
+        COALESCE(ct.novel_entity_id, v.novel_entity_id) AS novel_entity_id,
         -- Tier A Taxonomic Backbone & NWPL Wetland Indicator
         tbp.basionym_name AS backbone_basionym_name,
         tbp.locus_classicus_text AS locus_classicus_text,

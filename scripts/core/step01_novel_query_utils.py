@@ -322,6 +322,7 @@ def route_novel_queries_to_focal_cohort(
     workspace_root: Path,
     db_path: Optional[Path] = None,
     phase_a_reports_dir: Optional[Path] = None,
+    source_run_id: Optional[str] = None,
 ) -> Any:
     """
     Select `Packera sp. nov.` / `Putative_Novel_Query` vouchers whose DNA, Phase A OSR/triage
@@ -352,8 +353,16 @@ def route_novel_queries_to_focal_cohort(
             matched_cats.add(ck)
 
     cand_cats = set(cand_df["catalogNumber"].astype(str).str.strip().str.upper())
-    # Criterion 1: Linked Step 06 DNA in SQLite points to focal_taxon
-    if db_path is not None and Path(db_path).is_file() and cand_cats:
+    # Criterion 1: Linked Step 06 DNA in SQLite strictly scoped to an explicit run_id (never scanning all historical runs)
+    eff_run_id = _clean_txt(source_run_id)
+    if not eff_run_id and phase_a_reports_dir is not None:
+        base_r = Path(phase_a_reports_dir).parent.parent if Path(phase_a_reports_dir).name == "reports" else Path(phase_a_reports_dir)
+        runs_anchor = Path(workspace_root) / "runs"
+        try:
+            eff_run_id = base_r.resolve().relative_to(runs_anchor.resolve()).as_posix()
+        except ValueError:
+            eff_run_id = base_r.name
+    if db_path is not None and Path(db_path).is_file() and cand_cats and eff_run_id:
         try:
             conn = open_sqlite_readonly(db_path)
             try:
@@ -361,12 +370,12 @@ def route_novel_queries_to_focal_cohort(
                 if "genetic_lineage_assignments" in tbls:
                     g_cols = {r[1] for r in conn.execute("PRAGMA table_info(genetic_lineage_assignments)").fetchall()}
                     sel_t = [c for c in ("geno_predicted_taxon", "nearest_tree_sister_taxon", "geno_parent_1") if c in g_cols]
-                    if "catalogNumber" in g_cols and sel_t:
+                    if {"catalogNumber", "run_id"}.issubset(g_cols) and sel_t:
                         ph = ",".join("?" for _ in cand_cats)
                         for row in conn.execute(
                             f"SELECT UPPER(TRIM(catalogNumber)), {', '.join(sel_t)} "
-                            f"FROM genetic_lineage_assignments WHERE UPPER(TRIM(catalogNumber)) IN ({ph})",
-                            tuple(sorted(cand_cats)),
+                            f"FROM genetic_lineage_assignments WHERE run_id = ? AND UPPER(TRIM(catalogNumber)) IN ({ph})",
+                            (eff_run_id, *sorted(cand_cats)),
                         ).fetchall():
                             if any(_clean_txt(v).lower() == focal_low for v in row[1:]):
                                 matched_cats.add(str(row[0]))
@@ -409,6 +418,7 @@ def attach_routed_novel_queries(
     workspace_root: Path,
     db_path: Optional[Path] = None,
     phase_a_reports_dir: Optional[Path] = None,
+    source_run_id: Optional[str] = None,
 ) -> Tuple[Any, int]:
     """Attach empirically routed `Packera sp. nov.` query vouchers to `subset_df` without duplication."""
     if pd is None or subset_df is None or df_all is None or df_all.empty or not focal_taxon:
@@ -419,6 +429,7 @@ def attach_routed_novel_queries(
         workspace_root=workspace_root,
         db_path=db_path,
         phase_a_reports_dir=phase_a_reports_dir,
+        source_run_id=source_run_id,
     )
     if routed is None or routed.empty or "catalogNumber" not in routed.columns:
         return subset_df, 0

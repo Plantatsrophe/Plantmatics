@@ -113,8 +113,8 @@ parse_args_robust <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
 
 get_active_packera_taxa <- function(species_vec) {
   u_sp <- sort(unique(as.character(stats::na.omit(species_vec))))
-  u_p <- u_sp[nzchar(u_sp) & u_sp != "Unknown" & grepl("^Packera[[:space:]]+", u_sp)]
-  if (length(u_p) > 0L) u_p else u_sp[nzchar(u_sp) & u_sp != "Unknown"]
+  u_p <- u_sp[nzchar(u_sp) & u_sp != "Unknown" & grepl("^Packera[[:space:]]+", u_sp) & !grepl("^Packera[[:space:]]+sp\\.?[[:space:]]+nov\\.?$", u_sp, ignore.case = TRUE)]
+  if (length(u_p) > 0L) u_p else u_sp[nzchar(u_sp) & u_sp != "Unknown" & !grepl("^Packera[[:space:]]+sp\\.?[[:space:]]+nov\\.?$", u_sp, ignore.case = TRUE)]
 }
 
 is_canonical_prod_path <- function(p) {

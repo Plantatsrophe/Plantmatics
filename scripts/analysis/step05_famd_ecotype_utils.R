@@ -116,7 +116,10 @@ discover_famd_gmm_ecotypes <- function(
 
   lat_v <- if ("latitude" %in% names(df)) suppressWarnings(as.numeric(df$latitude)) else if ("decimalLatitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLatitude)) else rep(NA_real_, n)
   lon_v <- if ("longitude" %in% names(df)) suppressWarnings(as.numeric(df$longitude)) else if ("decimalLongitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLongitude)) else rep(NA_real_, n)
-  geo_ok <- is.finite(lat_v) & is.finite(lon_v)
+  is_nov_famd <- rep(FALSE, n)
+  if ("concept_synonymy_status" %in% names(df)) is_nov_famd <- is_nov_famd | (trimws(as.character(df$concept_synonymy_status)) == "Putative_Novel_Query")
+  if ("species_standardized" %in% names(df)) is_nov_famd <- is_nov_famd | grepl("^Packera[[:space:]]+sp\\.?[[:space:]]+nov\\.?$", trimws(as.character(df$species_standardized)), ignore.case = TRUE)
+  geo_ok <- is.finite(lat_v) & is.finite(lon_v) & !is_nov_famd
   if ("is_centroid_or_inst_coord" %in% names(df)) geo_ok <- geo_ok & !(toupper(as.character(df$is_centroid_or_inst_coord)) %in% c("TRUE", "T", "1"))
   if ("is_confident_label_noise" %in% names(df)) geo_ok <- geo_ok & !(toupper(as.character(df$is_confident_label_noise)) %in% c("TRUE", "T", "1"))
   if ("is_edaphic_eligible_coord" %in% names(df)) {
@@ -292,7 +295,7 @@ discover_famd_gmm_ecotypes <- function(
   out_lbls[idx_geo] <- raw_lbls[cl_clean]
 
   # Abstain coarse (> 1000 m) and edaphically ineligible pins from micro-edaphic ecotypes (retain NA_character_)
-  rem_ok <- is.finite(lat_v) & is.finite(lon_v)
+  rem_ok <- is.finite(lat_v) & is.finite(lon_v) & !is_nov_famd
   if ("is_edaphic_eligible_coord" %in% names(df)) rem_ok <- rem_ok & !is.na(df$is_edaphic_eligible_coord) & (toupper(as.character(df$is_edaphic_eligible_coord)) %in% c("TRUE", "T", "1"))
   else if ("coordinateUncertaintyInMeters" %in% names(df)) { u_rem <- suppressWarnings(as.numeric(df$coordinateUncertaintyInMeters)); rem_ok <- rem_ok & (is.na(u_rem) | u_rem <= 1000.0) }
   rem_geo <- setdiff(which(rem_ok), idx_geo)
