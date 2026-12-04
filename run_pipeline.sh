@@ -249,7 +249,7 @@ if [[ "${START_STEP}" -le 6 ]]; then
     echo "[Step 06/07] Running Independent Genomic Ingestion & Phylogenomic Integration..."
     GENO_IN_DB_ARGS=()
     GENO_R_DB_ARGS=()
-    local _eff_db_p="${PLANTMATICS_DB_PATH:-${PACKERA_DB_PATH:-}}"
+    _eff_db_p="${PLANTMATICS_DB_PATH:-${PACKERA_DB_PATH:-}}"
     if [[ -n "${_eff_db_p}" ]]; then
       GENO_IN_DB_ARGS=(--db-path "${_eff_db_p}")
       GENO_R_DB_ARGS=(--db "${_eff_db_p}")
