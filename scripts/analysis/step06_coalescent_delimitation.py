@@ -343,7 +343,7 @@ def run_coalescent_delimitation(
     def _finalize_gdi_src(df_t: pd.DataFrame, df_s: pd.DataFrame, dflt_src: str) -> Tuple[pd.DataFrame, pd.DataFrame]:
         for d in (df_t, df_s):
             ovr = d.pop("_gdi_src_override") if "_gdi_src_override" in d.columns else pd.Series("", index=d.index)
-            d["gdi_source"] = [str(v) if str(v).strip() else dflt_src for v in ovr]
+            d["gdi_source"] = [str(v) if (str(v).strip() and dflt_src == "nextrad_msc") else dflt_src for v in ovr]
         return df_t, df_s
     cluster_map: Dict[str, str] = {}
     cl_src = cluster_csv if (cluster_csv and cluster_csv.is_file()) else parsed_samples_csv

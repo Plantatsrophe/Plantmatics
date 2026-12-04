@@ -283,7 +283,9 @@ compute_phenological_anomalies <- function(df, output_csv = NULL, summary_csv = 
   raw_doy_pool <- if (any(raw_anthesis_cand)) df$doy[raw_anthesis_cand] else df$doy[valid_doy]
   circ_mean_raw <- if (length(raw_doy_pool) > 0L) compute_circular_mean_doy(raw_doy_pool) else compute_circular_mean_doy(c(min_d, max_d))
   circ_med_doy <- if (length(raw_doy_pool) > 0L && is.finite(circ_mean_raw)) wrap_doy_365(circ_mean_raw + stats::median(circular_signed_doy_offset(raw_doy_pool, circ_mean_raw), na.rm = TRUE)) else circ_mean_raw
-  is_vernal_cohort <- (!has_genuine_bimodality) && is.finite(circ_med_doy) && (min_d <= max_d) && (circ_med_doy >= min_d) && (circ_med_doy < 170.0)
+  was_vernal_med <- is.finite(circ_med_doy) && (min_d <= max_d) && (circ_med_doy >= min_d) && (circ_med_doy < 170.0)
+  has_autumn_flush <- was_vernal_med && any(raw_anthesis_cand & df$doy > 240.0 & df$doy < 335.0)
+  is_vernal_cohort <- (!has_genuine_bimodality) && was_vernal_med
   in_vernal_win <- valid_doy & (df$doy >= min_d) & (df$doy <= min(max_d, 240.0))
   offseason_vernal_mask <- if (is_vernal_cohort) (valid_doy & !in_vernal_win) else rep(FALSE, n_r)
 
@@ -294,7 +296,7 @@ compute_phenological_anomalies <- function(df, output_csv = NULL, summary_csv = 
 
   if (has_genuine_bimodality) {
     pass_doy_gate <- valid_doy
-    vp_b <- if (any(raw_anthesis_cand & in_vernal_win)) df$doy[raw_anthesis_cand & in_vernal_win] else raw_doy_pool
+    vp_b <- if (has_autumn_flush && any(raw_anthesis_cand & in_vernal_win)) df$doy[raw_anthesis_cand & in_vernal_win] else raw_doy_pool
     circ_mean_doy <- if (length(vp_b) > 0L) compute_circular_mean_doy(vp_b) else circ_mean_raw
   } else if (is_vernal_cohort) {
     pass_doy_gate <- in_vernal_win
@@ -350,7 +352,7 @@ compute_phenological_anomalies <- function(df, output_csv = NULL, summary_csv = 
   ext_ph_mask <- if (exists(".is_step05_extralimital_non_type", mode = "function")) .is_step05_extralimital_non_type(df, group_vec = ph_grp_v, clean_base_mask = is_active_ref & !quar_ph_mask, is_type_vec = is_t_ph) else rep(FALSE, n_r)
   excl_base <- quar_ph_mask | open_hyb_ph; is_active_ref <- is_active_ref & !excl_base & !ext_ph_mask
 
-  base_pool <- if (has_genuine_bimodality && sum(df$is_verified_anthesis & in_vernal_win & is_active_ref) >= 6L) (df$is_verified_anthesis & in_vernal_win) else df$is_verified_anthesis
+  base_pool <- if (has_autumn_flush && sum(df$is_verified_anthesis & in_vernal_win & is_active_ref) >= 6L) (df$is_verified_anthesis & in_vernal_win) else df$is_verified_anthesis
   base_idx <- which(base_pool & is_active_ref)
   if (length(base_idx) < 5L && sum(base_pool & !excl_base) > length(base_idx)) base_idx <- which(base_pool & !excl_base)
   if (length(base_idx) < 2L) base_idx <- which(pass_calendar & !excl_base & !is_late_fruit_sen)

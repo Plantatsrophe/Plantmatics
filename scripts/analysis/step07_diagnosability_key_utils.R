@@ -83,8 +83,12 @@ hydrate_ecotypes_from_stage4 <- function(df, s4_mc_path) {
   n <- nrow(df); if (n == 0L) return(list(mask = logical(0), wants_lithic = FALSE))
   is_t <- if ("is_type_specimen" %in% names(df)) (!is.na(df$is_type_specimen) & as.logical(df$is_type_specimen)) else rep(FALSE, n)
   cs_v <- if ("concept_synonymy_status" %in% names(df)) tolower(.nz_s06d(df$concept_synonymy_status)) else rep("", n)
-  hom_t <- is_t & !grepl("heterotypic", cs_v)
   sp_v <- if ("species_standardized" %in% names(df)) tolower(.nz_s06d(df$species_standardized)) else rep("", n)
+  tb_v <- if ("typified_basionym" %in% names(df)) tolower(.nz_s06d(df$typified_basionym)) else rep("", n)
+  ep_sp <- substr(sub("^[^[:space:]]+[[:space:]]+([^[:space:]]+).*$", "\\1", sp_v), 1L, 5L)
+  ep_tb <- substr(sub("^[^[:space:]]+[[:space:]]+([^[:space:]]+).*$", "\\1", tb_v), 1L, 5L)
+  het_tb <- nzchar(tb_v) & (cs_v != "homotypic_synonym") & nzchar(ep_sp) & nzchar(ep_tb) & (ep_tb != ep_sp)
+  hom_t <- is_t & !grepl("heterotypic", cs_v) & !het_tb
   u_sp <- unique(sp_v[nzchar(sp_v) & sp_v != "packera sp. nov."]); wants_lithic <- FALSE; lc_hit <- rep(FALSE, n)
   if (length(u_sp) >= 1L && file.exists(lc_csv)) {
     lc_df <- tryCatch(utils::read.csv(lc_csv, stringsAsFactors = FALSE), error = function(e) data.frame())
@@ -127,7 +131,7 @@ assign_stage06_candidate_lineages <- function(df, min_n = 5L) {
   lin <- rep(NA_character_, n)
   if (has_any_disj && !has_any_eco) lin[is.finite(lat_v)] <- "Sensu_Stricto_Primary_Range_Core"
   if (any(m_eco <- grepl("^Ecotype_", eco_v))) lin[m_eco] <- .clean_regime_lbl(eco_v[m_eco], is_ss = nzchar(ss_tok) & (eco_v[m_eco] == ss_tok))
-  prot_ss <- lc_mask | (has_any_eco & !is.na(lin) & grepl("^Sensu_Stricto_", lin))
+  prot_ss <- lc_mask | (has_any_eco & !is.na(lin) & grepl("^Sensu_Stricto_", lin) & (!nzchar(sec_v) | sec_v == "Continuous_Range"))
   u_secs <- unique(sec_v[nzchar(sec_v) & (sec_v != "Continuous_Range")])
   for (sc in u_secs) {
     m_sc <- (sec_v == sc) & !prot_ss; n_sc <- sum(m_sc); if (n_sc < min_n) next

@@ -220,7 +220,10 @@ def _collect_genomics_and_cytology(
         if focal_std
         else list(eval_rows)
     )
-    gdi_rows = _read_genomics_csv(run_dir, "coalescent_gdi_delimitation.csv")
+    gm_rows = _read_genomics_csv(run_dir, "genomic_model_metrics.csv")
+    act_tier = str(gm_rows[0].get("active_genomic_tier") or "").strip() if gm_rows else ""
+    tier_allows_gdi = act_tier not in ("Tier_3_Public_MultiLocus", "Tier_4_Genomic_Sampling_Gap")
+    gdi_rows = _read_genomics_csv(run_dir, "coalescent_gdi_delimitation.csv") if tier_allows_gdi else []
     if gdi_rows:
         for gr in gdi_rows:
             if str(gr.get("gdi_source") or "").strip() not in ("", "nextrad_msc", "nextrad_msc_sister_theta_proxy", "hybseq_supermatrix_msc"):
@@ -230,7 +233,7 @@ def _collect_genomics_and_cytology(
             if (gv := _safe_float(gr.get("coalescent_gdi"))) is not None and math.isfinite(gv):
                 gdi_vals.append(gv)
     for r in scan_rows:
-        if not gdi_rows:
+        if tier_allows_gdi and not gdi_rows:
             if (gv := _first_float(r, ("coalescent_gdi", "cluster_propagated_gdi"))) is not None and math.isfinite(gv):
                 gdi_vals.append(gv)
         bc = str(r.get("public_backbone_clade") or "").strip()

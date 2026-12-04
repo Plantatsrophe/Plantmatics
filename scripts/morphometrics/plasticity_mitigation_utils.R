@@ -194,7 +194,7 @@ residualize_ontogenetic_phenophase_plasticity <- function(
         delta_vals <- as.numeric(C_cent_eval %*% beta_w)
         nz_adj <- which(is.finite(delta_vals) & abs(delta_vals) > 0.0)
         if (length(nz_adj) > 0L) {
-          df[[col_nm]][fin_all[nz_adj]] <- round(yv[fin_all[nz_adj]] - delta_vals[nz_adj], 6)
+          df[[col_nm]][fin_all[nz_adj]] <- yv[fin_all[nz_adj]] - delta_vals[nz_adj]
         }
       }
     }

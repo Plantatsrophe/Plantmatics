@@ -291,9 +291,9 @@ run_step07_cytology_integration <- function(df, conn = NULL, cytology_dir = "dat
       tp_idx <- idx_sp[is_typed[idx_sp] & !is.na(v_pl[idx_sp])]
       if (length(tp_idx) >= 2L) {
         bio_id <- ifelse(nzchar(d_rep[tp_idx]), paste0("R:", d_rep[tp_idx]), ifelse(nzchar(d_ex[tp_idx]), paste0("E:", d_ex[tp_idx]), ifelse(nzchar(d_cat[tp_idx]), paste0("C:", d_cat[tp_idx]), paste0("I:", tp_idx))))
-        for (p_cand in sort(unique(v_pl[tp_idx]))) {
-          if (length(unique(bio_id[v_pl[tp_idx] == p_cand])) >= 2L) nq_promo_pl <- c(nq_promo_pl, p_cand)
-        }
+        u_pl <- sort(unique(v_pl[tp_idx]))
+        bio_cnt <- vapply(u_pl, function(p_c) length(unique(bio_id[v_pl[tp_idx] == p_c])), integer(1L))
+        if (any(bio_cnt >= 2L)) nq_promo_pl <- u_pl
       }
     }
     all_pl <- if (length(emp_pl) > 0L || has_tax_entry) emp_pl else nq_promo_pl
