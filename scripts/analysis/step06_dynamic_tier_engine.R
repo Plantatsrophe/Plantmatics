@@ -6,6 +6,14 @@
 
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
+if (!exists("compute_genetree_quartet_concordance", mode = "function")) {
+  if (exists("packera_source_once", mode = "function")) {
+    packera_source_once("scripts/analysis/step06_quartet_backbone_utils.R", "compute_genetree_quartet_concordance")
+  } else if (file.exists("scripts/analysis/step06_quartet_backbone_utils.R")) {
+    source("scripts/analysis/step06_quartet_backbone_utils.R")
+  }
+}
+
 `%||%` <- function(a, b) if (is.null(a) || length(a) == 0L || (length(a) == 1L && is.na(a))) b else a
 
 .empty_gdi_df_tier <- function(gdi_src = "nextrad_msc") {
@@ -220,7 +228,14 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
     if (length(sp_nx) > 0L) {
       assign_df$geno_predicted_taxon[sp_nx] <- as.character(assign_df$sparse_nextrad_pred_taxon[sp_nx])
       assign_df$geno_posterior_prob[sp_nx] <- suppressWarnings(as.numeric(assign_df$sparse_nextrad_prob[sp_nx]))
-      assign_df$linkage_tier[sp_nx] <- "G1_Direct_Voucher"; assign_df$geno_linkage_tier[sp_nx] <- "G1_Direct_Voucher"
+      has_cat_sp <- !is.na(assign_df$catalogNumber[sp_nx]) & nzchar(trimws(as.character(assign_df$catalogNumber[sp_nx])))
+      if (any(has_cat_sp)) {
+        assign_df$linkage_tier[sp_nx[has_cat_sp]] <- "G1_Direct_Voucher"
+        assign_df$geno_linkage_tier[sp_nx[has_cat_sp]] <- "G1_Direct_Voucher"
+      }
+      if (any(!has_cat_sp)) {
+        assign_df$geno_linkage_tier[sp_nx[!has_cat_sp]] <- assign_df$linkage_tier[sp_nx[!has_cat_sp]]
+      }
     }
   }
 
@@ -229,19 +244,32 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
 
   if (identical(active_tier, "Tier_2_Public_HybSeq")) {
     sm_fa <- if (!is.null(tier_manifest$locus_alignments$hybseq_supermatrix)) as.character(tier_manifest$locus_alignments$hybseq_supermatrix) else file.path(parsed_dir, "hybseq_scoped_supermatrix.fasta")
-    if (nzchar(py_bin) && file.exists(coal_py) && file.exists(sm_fa)) {
+    has_real_sm <- exists("is_genuine_dna_fasta_r", mode = "function") && is_genuine_dna_fasta_r(sm_fa)
+    if (has_real_sm && nzchar(py_bin) && file.exists(coal_py)) {
       tryCatch(system2(py_bin, c(shQuote(coal_py), "--genomics-dir", shQuote(raw_geno_dir), "--out-dir", shQuote(out_dir), "--parsed-samples", shQuote(samples_csv), "--alignment-file", shQuote(sm_fa), "--gdi-source", "hybseq_supermatrix_msc", "--n-boot", "100"), stdout = TRUE, stderr = TRUE), error = function(e) NULL)
     }
-    if (file.exists(file.path(out_dir, "coalescent_gdi_delimitation.csv"))) {
+    if (has_real_sm && file.exists(file.path(out_dir, "coalescent_gdi_delimitation.csv"))) {
       gdi_df <- utils::read.csv(file.path(out_dir, "coalescent_gdi_delimitation.csv"), stringsAsFactors = FALSE)
       if (nrow(gdi_df) > 0L && exists(".normalize_public_packera_taxon", mode = "function")) {
         gdi_df$taxon <- .normalize_public_packera_taxon(gdi_df$taxon)
         if ("nearest_sister_taxon" %in% names(gdi_df)) gdi_df$nearest_sister_taxon <- .normalize_public_packera_taxon(gdi_df$nearest_sister_taxon)
       }
     }
-    if (file.exists(file.path(out_dir, "svdquartets_support.csv"))) svdq_df <- utils::read.csv(file.path(out_dir, "svdquartets_support.csv"), stringsAsFactors = FALSE)
-    dna_o <- .dna_dist_and_pcoa(sm_fa)
-    tr_nuc <- .prune_tree_to_taxa(bb$trees$MO %||% bb$trees$ASTRALPro %||% bb$trees$wASTRAL, active_taxa)
+    if (has_real_sm && file.exists(file.path(out_dir, "svdquartets_support.csv"))) svdq_df <- utils::read.csv(file.path(out_dir, "svdquartets_support.csv"), stringsAsFactors = FALSE)
+    dna_o <- if (has_real_sm) .dna_dist_and_pcoa(sm_fa) else list(pco = data.frame(), dmat = NULL, comp = data.frame())
+    gt_info <- if (exists("load_dryad_gene_trees", mode = "function")) load_dryad_gene_trees(raw_geno_dir) else list(trees = list(), n_trees = 0L)
+    tr_ap3 <- NULL
+    if (gt_info$n_trees >= 3L && exists("compute_genetree_quartet_concordance", mode = "function")) {
+      qcf_res <- compute_genetree_quartet_concordance(gt_info$trees, active_taxa)
+      if (nrow(qcf_res$qcf_df) > 0L) {
+        readr::write_csv(qcf_res$qcf_df, file.path(out_dir, "quartet_concordance_factors_hybseq.csv"), na = "")
+        if (nrow(svdq_df) == 0L) svdq_df <- qcf_res$qcf_df
+      }
+      payload$norm_quartet_score <- qcf_res$norm_quartet_score
+      payload$hybseq_qcf_df <- qcf_res$qcf_df
+      if (exists("infer_astral_pro3_species_tree", mode = "function")) tr_ap3 <- infer_astral_pro3_species_tree(gt_info$trees, active_taxa)
+    }
+    tr_nuc <- .prune_tree_to_taxa(bb$trees$MO %||% bb$trees$ASTRALPro %||% bb$trees$wASTRAL %||% tr_ap3, active_taxa)
     tr_pl <- .prune_tree_to_taxa(bb$trees$plastome111, active_taxa)
     tr_rt <- if (length(bb$reltime_trees) > 0L) .prune_tree_to_taxa(bb$reltime_trees[[1L]], active_taxa) else NULL
     if (nrow(assign_df) > 0L) {
@@ -317,11 +345,14 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
         assign_df$geno_predicted_taxon[sb_i] <- NA_character_; assign_df$geno_posterior_prob[sb_i] <- NA_real_
         assign_df$linkage_tier[sb_i] <- ifelse(is.na(assign_df$catalogNumber[sb_i]) | !nzchar(assign_df$catalogNumber[sb_i]), "G4_Ungeoreferenced_Tip", "G3_Public_Sanger_NonMutating")
         assign_df$geno_linkage_tier[sb_i] <- assign_df$linkage_tier[sb_i]
+        pl_loc <- ifelse(!is.na(assign_df$public_its_match[sb_i]), "its",
+                         ifelse(!is.na(assign_df$public_plastome_match[sb_i]), "plastid",
+                                ifelse(!is.na(assign_df$waxy_lineage_match[sb_i]), "waxy", "barcode")))
         pl_new <- data.frame(
-          genetic_sample_id = assign_df$genetic_sample_id[sb_i],
-          locus = ifelse(!is.na(assign_df$public_its_match[sb_i]), "its", ifelse(!is.na(assign_df$public_plastome_match[sb_i]), "plastid", "waxy")),
+          genetic_sample_id = assign_df$genetic_sample_id[sb_i], locus = pl_loc,
           best_match_taxon = assign_df$species_standardized[sb_i], best_ref_header = assign_df$genetic_sample_id[sb_i],
-          ref_source_file = "public_packera_multilocus", n_shared_11mers = 150L, kmer_containment = 0.92, kmer_jaccard = 0.85,
+          ref_source_file = "public_sanger_direct_accession", n_shared_11mers = NA_integer_,
+          kmer_containment = NA_real_, kmer_jaccard = NA_real_,
           containment_gate_pass = 1L, stringsAsFactors = FALSE
         )
         pub_eval$placement_df <- unique(rbind(pub_eval$placement_df, pl_new))
@@ -378,7 +409,19 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
     payload$tree_primary <- .prune_tree_to_taxa(bb$trees$MO %||% bb$trees$ASTRALPro, active_taxa)
     payload$tree_secondary <- .prune_tree_to_taxa(bb$trees$plastome111, active_taxa)
     payload$coverage_matrix_df <- expand.grid(taxon = active_taxa, modality = c("Morph", "Eco_RF", "Cytology_2n", "Public_DNA", "NextRAD"), stringsAsFactors = FALSE)
-    payload$coverage_matrix_df$present_frac <- ifelse(payload$coverage_matrix_df$modality == "Cytology_2n" & payload$coverage_matrix_df$taxon %in% sql_ctx$summary$species_standardized, 1.0, ifelse(payload$coverage_matrix_df$modality %in% c("Morph", "Eco_RF"), 1.0, 0.0))
+    v_sp_ok <- if (nrow(v_df) > 0L && "species_standardized" %in% names(v_df)) unique(as.character(v_df$species_standardized)) else character(0)
+    geo_sp_ok <- if (nrow(v_df) > 0L && all(c("species_standardized", "decimalLatitude", "decimalLongitude") %in% names(v_df))) {
+      unique(as.character(v_df$species_standardized[is.finite(suppressWarnings(as.numeric(v_df$decimalLatitude))) & is.finite(suppressWarnings(as.numeric(v_df$decimalLongitude)))]))
+    } else character(0)
+    pub_sp_ok <- if (nrow(pub_eval$concordance_df) > 0L && "taxon" %in% names(pub_eval$concordance_df)) unique(as.character(pub_eval$concordance_df$taxon)) else character(0)
+    nx_sp_ok <- if (nrow(assign_df) > 0L && "marker_platform" %in% names(assign_df)) unique(as.character(assign_df$species_standardized[assign_df$marker_platform %in% c("nextRAD", "ddRAD", "PacBio_HiFi")])) else character(0)
+    payload$coverage_matrix_df$present_frac <- mapply(function(tx, md) {
+      if (md == "Cytology_2n") as.numeric(tx %in% sql_ctx$summary$species_standardized)
+      else if (md == "Morph") as.numeric(tx %in% v_sp_ok)
+      else if (md == "Eco_RF") as.numeric(tx %in% geo_sp_ok)
+      else if (md == "Public_DNA") as.numeric(tx %in% pub_sp_ok)
+      else as.numeric(tx %in% nx_sp_ok)
+    }, payload$coverage_matrix_df$taxon, payload$coverage_matrix_df$modality)
   }
 
   n_foc <- if (nzchar(focal_std) && nrow(assign_df) > 0L) sum(tolower(assign_df$species_standardized) == tolower(focal_std), na.rm = TRUE) else nrow(assign_df)

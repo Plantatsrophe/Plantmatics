@@ -21,7 +21,8 @@ select_adaptive_reference_anchors <- function(
       is_silver_anchor = logical(0),
       is_promoted_bronze = logical(0),
       is_confident_label_noise = logical(0),
-      anchor_tier_source = character(0)
+      anchor_tier_source = character(0),
+      anchor_student_t_weight = numeric(0)
     ))
   }
 
@@ -112,6 +113,12 @@ select_adaptive_reference_anchors <- function(
   all_het_non_ss <- unlist(lapply(tx_results, `[[`, "het_non_ss"), use.names = FALSE)
   all_promo <- unlist(lapply(tx_results, `[[`, "promo"), use.names = FALSE)
   all_silver_passive <- unlist(lapply(tx_results, `[[`, "silver_passive"), use.names = FALSE)
+  anchor_st_w <- rep(1.0, n)
+  for (tr_i in tx_results) {
+    if (!is.null(tr_i$idx_gs) && length(tr_i$idx_gs) > 0L && length(tr_i$st_weights) == length(tr_i$idx_gs)) {
+      anchor_st_w[tr_i$idx_gs] <- pmax(0.05, pmin(1.0, as.numeric(tr_i$st_weights)))
+    }
+  }
   if (length(all_silver_passive) > 0L) {
     is_gs[all_silver_passive] <- FALSE
     is_silver[all_silver_passive] <- FALSE
@@ -301,6 +308,7 @@ select_adaptive_reference_anchors <- function(
     is_silver_anchor = as.logical(is_silver),
     is_promoted_bronze = as.logical(is_promoted_bronze),
     is_confident_label_noise = as.logical(is_confident_label_noise),
-    anchor_tier_source = as.character(anchor_tier_source)
+    anchor_tier_source = as.character(anchor_tier_source),
+    anchor_student_t_weight = as.numeric(anchor_st_w)
   )
 }

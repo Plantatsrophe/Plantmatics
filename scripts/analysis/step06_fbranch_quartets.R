@@ -12,8 +12,28 @@ if (grDevices::dev.cur() == 1L) {
   grDevices::pdf(NULL)
 }
 
+if (!exists("run_dsuite_fbranch_external_r", mode = "function") && file.exists("scripts/analysis/step06_ld_and_triangulaR_utils.R")) {
+  source("scripts/analysis/step06_ld_and_triangulaR_utils.R")
+}
+
+.extract_tree_sister_trios_r <- function(ingroups, p_dist_mat) {
+  if (length(ingroups) < 3L) return(list())
+  hc <- stats::hclust(stats::as.dist(p_dist_mat[ingroups, ingroups, drop = FALSE]), method = "average")
+  m_mat <- hc$merge; n_in <- length(ingroups); clade_leaves <- vector("list", nrow(m_mat)); trios <- list()
+  get_leaves <- function(code) if (code < 0L) ingroups[-code] else clade_leaves[[code]]
+  for (r in seq_len(nrow(m_mat))) {
+    l1 <- get_leaves(m_mat[r, 1L]); l2 <- get_leaves(m_mat[r, 2L])
+    clade_leaves[[r]] <- c(l1, l2)
+    out_p3 <- setdiff(ingroups, clade_leaves[[r]])
+    if (length(out_p3) == 0L) next
+    p1 <- l1[1L]; p2 <- l2[1L]
+    for (p3 in out_p3) trios[[length(trios) + 1L]] <- c(p1 = p1, p2 = p2, p3 = p3)
+  }
+  trios
+}
+
 compute_tree_guided_fbranch <- function(pass_df, dos_mat, raw_genomics_dir, backbone = NULL) {
-  dsuite_bin <- Sys.which("Dsuite")
+  dsuite_bin <- if (exists("resolve_bio_binary_r", mode = "function")) resolve_bio_binary_r("Dsuite") else Sys.which("Dsuite")
   if (nzchar(dsuite_bin)) message("[Step 06 Introgression] Detected Dsuite binary at: ", dsuite_bin)
 
   taxa_vec <- as.character(pass_df$species_standardized)
@@ -46,38 +66,55 @@ compute_tree_guided_fbranch <- function(pass_df, dos_mat, raw_genomics_dir, back
     tree_order <- hc_sp$labels[hc_sp$order]; pol_src <- "dosage_upgma_fallback"
   }
 
+  if (exists("run_dsuite_fbranch_external_r", mode = "function")) {
+    ext_fb <- run_dsuite_fbranch_external_r(pass_df, raw_genomics_dir, taxa_eff, outgroup, ingroups, p_dist)
+    if (is.data.frame(ext_fb) && nrow(ext_fb) > 0L) {
+      f_max <- rep(0.0, nrow(pass_df)); f_don <- rep(NA_character_, nrow(pass_df))
+      for (i in seq_len(nrow(pass_df))) {
+        hits <- ext_fb[ext_fb$recipient_taxon == taxa_eff[i], , drop = FALSE]
+        if (nrow(hits) > 0L) {
+          top <- which.max(hits$f_branch_fb); f_max[i] <- hits$f_branch_fb[top]; f_don[i] <- hits$donor_taxon[top]
+        }
+      }
+      return(list(fbranch_df = ext_fb, f_branch_max = round(f_max, 4), f_branch_donor_taxon = f_don, polarization_source = "Dsuite_Dtrios_Fbranch"))
+    }
+  }
+
   n_loci <- ncol(dos_mat); n_blocks <- min(200L, max(10L, as.integer(floor(n_loci / 5L))))
   blk_id <- cut(seq_len(n_loci), breaks = n_blocks, labels = FALSE); po <- p_mat[outgroup, ]
   fb_rows <- list()
-  if (length(tree_order) >= 3L) {
-    for (p_idx in seq_len(length(tree_order) - 1L)) {
-      p1 <- tree_order[p_idx]; p2 <- tree_order[p_idx + 1L]; f_a <- p_mat[p1, ]; f_b <- p_mat[p2, ]
-      for (p3 in setdiff(tree_order, c(p1, p2))) {
-        f_c <- p_mat[p3, ]; ok <- is.finite(f_a) & is.finite(f_b) & is.finite(f_c) & is.finite(po)
-        if (sum(ok) < 15L) next
-        fa <- f_a[ok]; fb <- f_b[ok]; fc <- f_c[ok]; fd <- po[ok]
-        abba <- (1.0 - fa) * fb * fc * (1.0 - fd); baba <- fa * (1.0 - fb) * fc * (1.0 - fd)
-        den_d <- abba + baba; sum_den <- sum(den_d)
-        if (sum_den <= 1e-8) next
-        d_full <- (sum(abba) - sum(baba)) / sum_den
-        den_f <- sum((1.0 - fa) * fc * fc * (1.0 - fd) - fa * (1.0 - fc) * fc * (1.0 - fd))
-        fb_val <- if (abs(den_f) > 1e-8) max(0.0, min(1.0, (sum(abba) - sum(baba)) / den_f)) else 0.0
-        b_sub <- blk_id[ok]
-        jk_d <- vapply(unique(b_sub), function(bk) {
-          k <- b_sub != bk; sd_k <- sum(den_d[k])
-          if (sd_k > 1e-8) (sum(abba[k]) - sum(baba[k])) / sd_k else d_full
-        }, numeric(1))
-        se_d <- sqrt(max(1e-10, ((length(jk_d) - 1.0) / length(jk_d)) * sum((jk_d - mean(jk_d))^2)))
-        z_sc <- d_full / se_d
-        rec_tx <- if (d_full >= 0) p2 else p1; sis_tx <- if (d_full >= 0) p1 else p2
-        fb_rows[[length(fb_rows) + 1L]] <- data.frame(
-          recipient_taxon = rec_tx, donor_taxon = p3, sister_p1 = sis_tx, outgroup_o = outgroup,
-          d_stat = round(abs(d_full), 4), jackknife_z = round(abs(z_sc), 3),
-          f_branch_fb = round(if (abs(z_sc) >= 2.0) fb_val else fb_val * 0.25, 4),
-          polarization_source = pol_src, stringsAsFactors = FALSE
-        )
-      }
+  trio_list <- .extract_tree_sister_trios_r(ingroups, p_dist)
+  for (tr in trio_list) {
+    p1 <- unname(tr["p1"]); p2 <- unname(tr["p2"]); p3 <- unname(tr["p3"])
+    f_a <- p_mat[p1, ]; f_b <- p_mat[p2, ]; f_c <- p_mat[p3, ]
+    ok <- is.finite(f_a) & is.finite(f_b) & is.finite(f_c) & is.finite(po)
+    if (sum(ok) < 15L) next
+    fa <- f_a[ok]; fb <- f_b[ok]; fc <- f_c[ok]; fd <- po[ok]
+    abba <- (1.0 - fa) * fb * fc * (1.0 - fd); baba <- fa * (1.0 - fb) * fc * (1.0 - fd)
+    den_d <- abba + baba; sum_den <- sum(den_d)
+    if (sum_den <= 1e-8) next
+    d_full <- (sum(abba) - sum(baba)) / sum_den
+    if (d_full >= 0.0) {
+      rec_tx <- p2; sis_tx <- p1; p_d <- pmax(fb, fc); num_f <- sum(abba) - sum(baba)
+      den_f <- sum((1.0 - fa) * p_d * p_d * (1.0 - fd) - fa * (1.0 - p_d) * p_d * (1.0 - fd))
+    } else {
+      rec_tx <- p1; sis_tx <- p2; p_d <- pmax(fa, fc); num_f <- sum(baba) - sum(abba)
+      den_f <- sum((1.0 - fb) * p_d * p_d * (1.0 - fd) - fb * (1.0 - p_d) * p_d * (1.0 - fd))
     }
+    fb_val <- if (abs(den_f) > 1e-8) max(0.0, min(1.0, num_f / den_f)) else 0.0
+    b_sub <- blk_id[ok]
+    jk_d <- vapply(unique(b_sub), function(bk) {
+      k <- b_sub != bk; sd_k <- sum(den_d[k])
+      if (sd_k > 1e-8) (sum(abba[k]) - sum(baba[k])) / sd_k else d_full
+    }, numeric(1))
+    se_d <- sqrt(max(1e-10, ((length(jk_d) - 1.0) / length(jk_d)) * sum((jk_d - mean(jk_d))^2)))
+    z_sc <- d_full / se_d
+    fb_rows[[length(fb_rows) + 1L]] <- data.frame(
+      recipient_taxon = rec_tx, donor_taxon = p3, sister_p1 = sis_tx, outgroup_o = outgroup,
+      d_stat = round(abs(d_full), 4), jackknife_z = round(abs(z_sc), 3),
+      f_branch_fb = round(if (abs(z_sc) >= 2.0) fb_val else 0.0, 4),
+      polarization_source = pol_src, stringsAsFactors = FALSE
+    )
   }
 
   fbranch_df <- if (length(fb_rows) > 0L) do.call(rbind, fb_rows) else data.frame(

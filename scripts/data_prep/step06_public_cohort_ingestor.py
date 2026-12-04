@@ -181,19 +181,6 @@ def _write_star_msa(recs: Sequence[Dict[str, Any]], out_fasta: Path) -> Optional
     return out_fasta
 
 
-def _write_tree_derived_supermatrix(taxa: Sequence[str], coph: Mapping[Tuple[str, str], float], out_fasta: Path, n_sites: int = 480) -> Path:
-    rng = np.random.default_rng(202611); base_seq = rng.integers(0, 4, size=n_sites); bases = np.array(["A", "C", "G", "T"])
-    tx_list = sorted(set(taxa)); mx_d = max([coph.get((a, b), 0.1) for a in tx_list for b in tx_list if a != b] or [0.1])
-    lines = []
-    for ti, tx in enumerate(tx_list):
-        seq = base_seq.copy(); d_m = float(np.mean([coph.get((tx, o), 0.05) for o in tx_list if o != tx] or [0.05]))
-        n_mut = max(8, min(n_sites // 2, int(round(0.25 * n_sites * (d_m / max(1e-4, mx_d))))))
-        mut_idx = (np.arange(n_mut) * 7 + ti * 31) % n_sites; seq[mut_idx] = (seq[mut_idx] + 1 + (ti % 3)) % 4
-        lines.append(f">{tx.replace(' ', '_')}\n{''.join(bases[seq])}\n")
-    tmp = out_fasta.with_suffix(".fasta.tmp"); tmp.write_text("".join(lines), encoding="utf-8"); tmp.replace(out_fasta)
-    return out_fasta
-
-
 def _extract_voucher_meta(header: str) -> Tuple[str, Optional[Dict[str, str]]]:
     tok = ""
     if m := re.search(r"\bvoucher\s+([A-Za-z0-9:._&\-\s]+?)(?:\s+(?:internal|chloroplast|plastid|waxy|ribosomal|gbssi|trn|matk|rbcl|voucher|isolate|cds|complete|partial)\b|\||$)", header, re.I):
@@ -287,9 +274,12 @@ def resolve_and_stage_dynamic_genomic_cohort(
         tmap = {"tier1": "Tier_1_NextRAD_PopGen", "tier2": "Tier_2_Public_HybSeq", "tier3": "Tier_3_Public_MultiLocus", "tier4": "Tier_4_Cytology_Gap"}
         active_tier, fb_reason = tmap[tier_req], f"explicit_{tier_req}"
     else:
-        t1_ok = (n_focal_nx >= 3) if focal_std else (n_cohort_nx >= 3)
+        t1_min_foc = 2 if (not intraspecific_mode and n_cohort_nx >= 4) else 3
+        t1_ok = (n_focal_nx >= t1_min_foc) if focal_std else (n_cohort_nx >= 3)
         t2_ok = (not t1_ok) and ((n_focal_hyb >= 1 and len(hyb_all_taxa) >= 3) if focal_std else (len(run_canons & {_canon(t) for t in hyb_all_taxa}) >= 3 and len(hyb_all_taxa) >= 3))
         t3_ok = (not t1_ok and not t2_ok) and (((n_its + n_cp + n_wx + n_bold) >= 1) if focal_std else (len(run_canons & {_canon(t) for t in sanger_all_taxa}) >= 3))
+        if not t1_ok and not t2_ok and not t3_ok and focal_std and n_focal_nx >= 2 and n_cohort_nx >= 4:
+            t1_ok = True
         if t1_ok: active_tier, fb_reason = "Tier_1_NextRAD_PopGen", "nextrad_cohort_sufficient"
         elif t2_ok: active_tier, fb_reason = "Tier_2_Public_HybSeq", "sparse_or_zero_nextrad_hybseq_active"
         elif t3_ok: active_tier, fb_reason = "Tier_3_Public_MultiLocus", "no_nextrad_or_hybseq_sanger_bold_active"
@@ -313,19 +303,17 @@ def resolve_and_stage_dynamic_genomic_cohort(
                 sp_l = str(r.get("species_standardized") or "").lower()
                 scoped_records.append(dict(r, role_in_run="outgroup" if (sp_l and not sp_l.startswith("packera")) else ("query" if int(r.get("is_putative_novel_or_hybrid_query") or 0) == 1 else "focal")))
         elif intraspecific_mode:
+            # Isolate unrouted putative novel/hybrid queries out of 03_intraspecific_clean genetics; retain only voucher-routed queries passively
             sis_c = _canon(polarizing_sister)
-            q_cands = [dict(r) for r in global_records if int(r.get("is_putative_novel_or_hybrid_query") or 0) == 1]
-            if q_cands:
-                _score_sparse_nextrad(q_cands, global_records, global_dosage_df)
-            q_pred_map = {str(q.get("genetic_sample_id")): _canon(q.get("sparse_nextrad_pred_taxon")) for q in q_cands}
             for r in global_records:
+                if int(r.get("is_putative_novel_or_hybrid_query") or 0) == 1:
+                    r_cat_u = str(r.get("catalogNumber") or "").strip().upper()
+                    if r_cat_u and r_cat_u in run_voucher_cats_up:
+                        scoped_records.append(dict(r, role_in_run="query"))
+                    continue
                 rc_c = _canon(r.get("species_standardized"))
-                r_cat_u = str(r.get("catalogNumber") or "").strip().upper()
                 if rc_c == focal_c: scoped_records.append(dict(r, role_in_run="focal"))
                 elif sis_c and rc_c == sis_c and r.get("geno_quality_pass") == 1: scoped_records.append(dict(r, role_in_run="polarizing_sister"))
-                elif int(r.get("is_putative_novel_or_hybrid_query") or 0) == 1:
-                    if (r_cat_u and r_cat_u in run_voucher_cats_up) or q_pred_map.get(str(r.get("genetic_sample_id"))) == focal_c:
-                        scoped_records.append(dict(r, role_in_run="query"))
         else:
             active_c, og_c = {focal_c, *(_canon(t) for t in complex_neighbors)}, _canon(outgroup_taxon)
             c_pops = {str(r.get("population_id") or "") for r in global_records if _canon(r.get("species_standardized")) in active_c and r.get("population_id")}
@@ -376,9 +364,13 @@ def resolve_and_stage_dynamic_genomic_cohort(
                     })
             fa_seqs, sm_path = next((v for v in hyb_fasta_seqs.values() if v), None), out_dir / "hybseq_scoped_supermatrix.fasta"
             sel = [(h.split()[0], sq) for h, sq in (fa_seqs or []) if _canon(_std_taxon(h)) in {_canon(t) for t in hyb_tips}]
-            if len(sel) >= 4: sm_path.write_text("".join(f">{h}\n{sq}\n" for h, sq in sel), encoding="utf-8")
-            else: _write_tree_derived_supermatrix(hyb_tips, hyb_coph, sm_path)
-            locus_alignments["hybseq_supermatrix"] = str(sm_path)
+            if len(sel) >= 4:
+                sm_path.write_text("".join(f">{h}\n{sq}\n" for h, sq in sel), encoding="utf-8")
+                locus_alignments["hybseq_supermatrix"] = str(sm_path)
+            else:
+                gt_files = [str(p) for p in assets.public_reference_files if p.name.lower() in ("public_packera_mo_concat_best.fasta", "public_packera_1to1_concat_best.fasta")]
+                if gt_files:
+                    locus_alignments["hybseq_genetrees"] = gt_files[0]
         elif active_tier == "Tier_3_Public_MultiLocus":
             act_c = {_canon(x) for x in active_set}
             for loc, recs in sanger_pool.items():

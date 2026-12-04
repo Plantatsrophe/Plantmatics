@@ -29,6 +29,13 @@ if (!exists("compute_tree_guided_fbranch", mode = "function")) {
     }
   }
 }
+if (!exists("thin_dosage_one_snp_per_contig", mode = "function")) {
+  if (exists("packera_source_once", mode = "function")) {
+    packera_source_once("scripts/analysis/step06_ld_and_triangulaR_utils.R", "thin_dosage_one_snp_per_contig")
+  } else if (file.exists("scripts/analysis/step06_ld_and_triangulaR_utils.R")) {
+    source("scripts/analysis/step06_ld_and_triangulaR_utils.R")
+  }
+}
 
 .find_122bp_phylip <- function(raw_genomics_dir) {
   if (is.null(raw_genomics_dir) || !dir.exists(raw_genomics_dir)) return("")
@@ -183,6 +190,10 @@ compute_hybrid_index_q12 <- function(pass_df, dos_mat, q_mat = NULL, p1_vec = NU
     list(triangle_df = tri_df, hybrid_index_h = tri_df$hybrid_index_h, q12 = tri_df$interspecific_ancestry_q12, hybrid_class = tri_df$hybrid_generation_class)
   }
   if (n == 0L || is.null(dos_mat) || ncol(dos_mat) == 0L) return(empty_fallback(character(0), character(0), character(0)))
+  if (exists("thin_dosage_one_snp_per_contig", mode = "function")) {
+    ld_hi <- thin_dosage_one_snp_per_contig(dos_mat, locus_weights = locus_weights, min_keep = 12L)
+    dos_mat <- ld_hi$dos_mat; locus_weights <- ld_hi$locus_weights
+  }
 
   w_loci <- rep(1.0, ncol(dos_mat))
   if (!is.null(locus_weights)) {
@@ -282,7 +293,9 @@ compute_hybrid_index_q12 <- function(pass_df, dos_mat, q_mat = NULL, p1_vec = NU
     pb <- if (!is.na(p2_vec[i]) && nzchar(p2_vec[i]) && p2_vec[i] %in% ref_taxa && p2_vec[i] != pa) p2_vec[i] else if (length(pb_pool) >= 1L) pb_pool[1L] else pa
     fa <- taxa_freq[[pa]]; fb <- taxa_freq[[pb]]
     if (is.null(fa) || is.null(fb) || identical(pa, pb)) return(list(pa = pa, pb = pb, n_diag = 0L, h = NA_real_, q12 = NA_real_, cls = "Undetermined", is_div = FALSE, cand_idx = 0L, pure_idx = 0L, aicc = NA_real_, wt = NA_real_, delta = NA_real_, raw_p = NA_real_))
-    ok <- is.finite(y) & is.finite(fa) & is.finite(fb); delta_p <- abs(fb - fa); diag_m <- ok & (delta_p >= 0.45); n_diag <- sum(diag_m)
+    ok <- is.finite(y) & is.finite(fa) & is.finite(fb); delta_p <- abs(fb - fa)
+    diag_m <- if (exists("select_diagnostic_locus_mask_r", mode = "function")) select_diagnostic_locus_mask_r(ok, delta_p, min_loci = 10L)$mask else (ok & (delta_p >= 0.45))
+    n_diag <- sum(diag_m)
     if (n_diag == 0L) return(list(pa = pa, pb = pb, n_diag = 0L, h = NA_real_, q12 = NA_real_, cls = "Undetermined", is_div = FALSE, cand_idx = 0L, pure_idx = 0L, aicc = NA_real_, wt = NA_real_, delta = NA_real_, raw_p = NA_real_))
 
     conserved_m <- ok & (delta_p <= 0.15)
@@ -308,8 +321,9 @@ compute_hybrid_index_q12 <- function(pass_df, dos_mat, q_mat = NULL, p1_vec = NU
     n_eff <- if (sw_d > 0.0 && sw2_d > 0.0) (sw_d^2) / sw2_d else as.numeric(n_diag)
     w_eff <- if (sw_d > 0.0) w_diag * (n_eff / sw_d) else rep(1.0, length(x_pol))
     n11 <- sum(w_eff[x_pol < 0.25]); n12 <- sum(w_eff[x_pol >= 0.25 & x_pol <= 0.75]); n22 <- sum(w_eff[x_pol > 0.75])
-    adv_fit <- .fit_advanced_introgressant_mle(n11, n12, n22, h_val, q12_val, eps = 0.015)
-    ll_vec <- c(.eval_hybrid_multinomial_ll(n11, n12, n22, 0.0, 0.0), .eval_hybrid_multinomial_ll(n11, n12, n22, 1.0, 0.0), .eval_hybrid_multinomial_ll(n11, n12, n22, 0.5, 1.0), .eval_hybrid_multinomial_ll(n11, n12, n22, 0.5, 0.5), .eval_hybrid_multinomial_ll(n11, n12, n22, 0.25, 0.5), .eval_hybrid_multinomial_ll(n11, n12, n22, 0.75, 0.5), adv_fit$ll)
+    eps_eff <- if (exists("compute_beta_binom_parent_eps_r", mode = "function")) compute_beta_binom_parent_eps_r(pass_df, pa, pb, is_nonref, base_eps = 0.015) else 0.015
+    adv_fit <- .fit_advanced_introgressant_mle(n11, n12, n22, h_val, q12_val, eps = eps_eff)
+    ll_vec <- c(.eval_hybrid_multinomial_ll(n11, n12, n22, 0.0, 0.0, eps = eps_eff), .eval_hybrid_multinomial_ll(n11, n12, n22, 1.0, 0.0, eps = eps_eff), .eval_hybrid_multinomial_ll(n11, n12, n22, 0.5, 1.0, eps = eps_eff), .eval_hybrid_multinomial_ll(n11, n12, n22, 0.5, 0.5, eps = eps_eff), .eval_hybrid_multinomial_ll(n11, n12, n22, 0.25, 0.5, eps = eps_eff), .eval_hybrid_multinomial_ll(n11, n12, n22, 0.75, 0.5, eps = eps_eff), adv_fit$ll)
     aicc_vec <- vapply(seq_along(ll_vec), function(m) -2.0 * ll_vec[m] + 2.0 * k_vec[m] + (2.0 * k_vec[m] * (k_vec[m] + 1.0)) / max(1.0, n_eff - k_vec[m] - 1.0), numeric(1))
     w_vec <- exp(-0.5 * (aicc_vec - min(aicc_vec))); w_vec <- w_vec / sum(w_vec); best_idx <- which.min(aicc_vec)
     list(pa = pa, pb = pb, n_diag = n_diag, h = round(h_val, 4), q12 = round(q12_val, 4), cls = "Pending", is_div = is_div_i,

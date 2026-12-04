@@ -229,9 +229,12 @@ def compute_svdquartets_support(
         b_s1 = _svd_residual(boot_t4.transpose(0, 1, 3, 2, 4).reshape(-1, 16, 16))
         b_s2 = _svd_residual(boot_t4.transpose(0, 1, 4, 2, 3).reshape(-1, 16, 16))
         boot_win = np.argmin(np.stack([b_s0, b_s1, b_s2], axis=1), axis=1)
-        n_match = int(np.sum(boot_win == best_idx))
-        boot_supp = float(n_match / float(len(boot_win)))
-        p_val = float((len(boot_win) - n_match + 1) / float(len(boot_win) + 1))
+        n_match, n_tot_b = int(np.sum(boot_win == best_idx)), len(boot_win)
+        boot_supp = float(n_match / float(n_tot_b))
+        if abs(s_sec - s_best) <= 1e-12: p_val = 1.0
+        else:
+            p_binom = sum(math.comb(n_tot_b, k) * ((1.0 / 3.0) ** k) * ((2.0 / 3.0) ** (n_tot_b - k)) for k in range(n_match, n_tot_b + 1))
+            p_val = min(1.0, max(float(p_binom), float((n_tot_b - n_match + 1) / float(n_tot_b + 1))))
 
         return {
             "quartet_id": f"{t1};{t2};{t3};{t4}", "best_split": split_labels[best_idx],
@@ -249,43 +252,70 @@ def compute_svdquartets_support(
     return pd.DataFrame(rows, columns=empty_cols) if not rows else pd.DataFrame(rows)
 
 
+def _build_balanced_newick(tokens: Sequence[str]) -> str:
+    toks = list(tokens)
+    if len(toks) <= 1: return f"({''.join(toks)});"
+    def _rec(sub: Sequence[str]) -> str:
+        return sub[0] if len(sub) == 1 else f"({_rec(sub[:len(sub)//2])},{_rec(sub[len(sub)//2:])})"
+    return _rec(toks) + ";"
+
+
 def export_bpp_msci_files(
     sample_ids: Sequence[str], taxa_labels: Sequence[str], seqs: Sequence[str],
-    block_slices: Sequence[Tuple[int, int]], out_dir: Path, max_loci: int = 200, substitution_model: str = "JC69",
+    block_slices: Sequence[Tuple[int, int]], out_dir: Path, max_loci: int = 200,
+    substitution_model: str = "JC69", ploidy_by_taxon: Optional[Mapping[str, int]] = None,
 ) -> Tuple[Path, Path]:
-    """Write BPP-formatted multi-locus PHYLIP and `bpp_msci.ctl` into run-scoped `out_dir`."""
+    """Write BPP-formatted multi-locus PHYLIP and valid 3-line `bpp_msci.ctl` into `out_dir`."""
     out_dir.mkdir(parents=True, exist_ok=True)
     loci_phy, ctl_path, imap_path = out_dir / "bpp_msci_loci.phy", out_dir / "bpp_msci.ctl", out_dir / "bpp_imap.txt"
-    sel_blocks = list(block_slices)[:max_loci]
-
+    sel_blocks, n_written = list(block_slices)[:max_loci], 0
     with open(loci_phy, "wt", encoding="utf-8") as fh:
         for st, en in sel_blocks:
             keep_rows = [(sid, sq[st:en]) for sid, sq in zip(sample_ids, seqs) if any(ch in "ACGT" for ch in sq[st:en])]
-            if len(keep_rows) < 4:
-                continue
+            if len(keep_rows) < 4: continue
             fh.write(f"{len(keep_rows)} {en - st}\n")
-            for sid, ss in keep_rows:
-                fh.write(f"^{sid:<18s} {re.sub(r'[^ACGTURYKSWMN?-]', 'N', ss)}\n")
-            fh.write("\n")
-
+            for sid, ss in keep_rows: fh.write(f"^{sid:<18s} {re.sub(r'[^ACGTURYKSWMN?-]', 'N', ss)}\n")
+            fh.write("\n"); n_written += 1
     uniq_taxa = sorted(set(taxa_labels))
-    with open(imap_path, "wt", encoding="utf-8") as ih:
-        for sid, tx in zip(sample_ids, taxa_labels):
-            ih.write(f"{sid}\t{tx.replace(' ', '_')}\n")
-
+    tok_map = {tx: re.sub(r"[^A-Za-z0-9_]+", "_", tx.strip()).strip("_") or "Taxon" for tx in uniq_taxa}
+    tx_counts = {tx: sum(1 for t in taxa_labels if t == tx) for tx in uniq_taxa}
+    imap_path.write_text("".join(f"{sid}\t{tok_map[tx]}\n" for sid, tx in zip(sample_ids, taxa_labels)), encoding="utf-8")
     base_sub = str(substitution_model or "JC69").split("+", 1)[0].upper()
     bpp_model = "HKY" if base_sub in ("HKY85", "TN93", "F81", "K80") else "JC69"
     gamma_line = "alpha = 0.5\n" if "+G4" in str(substitution_model or "").upper() else ""
-    species_tokens = " ".join(tx.replace(" ", "_") for tx in uniq_taxa)
+    sp_toks = [tok_map[tx] for tx in uniq_taxa]
+    pl_comment = (f"* Polyploid inheritance scalars (ploidy/2): {', '.join(f'{tok_map[tx]}={(int(ploidy_by_taxon.get(tx, 2) or 2))/2.0:.2f}' for tx in uniq_taxa)}\n") if ploidy_by_taxon else ""
     ctl_txt = (
-        f"* BIC selected substitution model: {substitution_model}\nseed = 202611\nseqfile = {loci_phy.name}\n"
+        f"* BIC selected substitution model: {substitution_model}\n{pl_comment}seed = 202611\nseqfile = {loci_phy.name}\n"
         f"Imapfile = {imap_path.name}\noutfile = bpp_msci_out.txt\nmcmcfile = bpp_msci_mcmc.txt\nmodel = {bpp_model}\n"
-        f"{gamma_line}speciesdelimitation = 0\nspeciestree = 0\nspecies&tree = {len(uniq_taxa)} {species_tokens}\n"
-        f"    {' '.join(['1'] * len(uniq_taxa))}\nthetaprior = 3 0.004 e\ntauprior = 3 0.004\nphiprior = 1 1\n"
-        f"nloci = {len(sel_blocks)}\nburnin = 4000\nnsample = 20000\nsampfreq = 2\n"
+        f"{gamma_line}cleandata = 0\nspeciesdelimitation = 0\nspeciestree = 0\n"
+        f"species&tree = {len(uniq_taxa)} {' '.join(sp_toks)}\n"
+        f"    {' '.join(str(tx_counts[tx]) for tx in uniq_taxa)}\n    {_build_balanced_newick(sp_toks)}\n"
+        f"thetaprior = 3 0.004 e\ntauprior = 3 0.004\nphiprior = 1 1\n"
+        f"nloci = {max(1, n_written)}\nburnin = 4000\nnsample = 20000\nsampfreq = 2\n"
     )
     ctl_path.write_text(ctl_txt, encoding="utf-8")
     return loci_phy, ctl_path
+
+
+def run_bpp_a00_summary_if_available(out_dir: Path, loci_phy: Path, ctl_path: Path, n_taxa: int, n_blocks: int) -> Optional[Dict[str, Any]]:
+    """Run local BPP A00 MCMC on up to 40 unlinked loci when available and not skipped."""
+    if os.environ.get("PLANTMATICS_SKIP_BPP") == "1" or n_taxa < 2 or n_blocks < 10 or not loci_phy.is_file() or loci_phy.stat().st_size == 0: return None
+    from scripts.core.io_utils import resolve_bio_binary
+    if not (bpp_bin := resolve_bio_binary("bpp")): return None
+    import subprocess
+    a00_ctl, a00_out = out_dir / "bpp_a00_fast.ctl", out_dir / "bpp_a00_out.txt"
+    txt = ctl_path.read_text(encoding="utf-8")
+    for pat, rep in ((r"outfile\s*=\s*\S+", f"outfile = {a00_out.name}"), (r"mcmcfile\s*=\s*\S+", "mcmcfile = bpp_a00_mcmc.txt"), (r"nloci\s*=\s*\d+", f"nloci = {min(40, max(1, n_blocks))}"), (r"burnin\s*=\s*\d+", "burnin = 1000"), (r"nsample\s*=\s*\d+", "nsample = 2000"), (r"phiprior\s*=.*\n", "")):
+        txt = re.sub(pat, rep, txt)
+    a00_ctl.write_text(txt + f"threads = {min(12, max(1, _resolve_max_workers()))}\n", encoding="utf-8")
+    try:
+        res = subprocess.run([bpp_bin, "--cfile", a00_ctl.name, "--quiet"], cwd=str(out_dir), capture_output=True, text=True, timeout=45)
+        if res.returncode != 0 or not a00_out.is_file(): return None
+        out_t = a00_out.read_text(encoding="utf-8", errors="replace")
+        return {"bpp_bin": bpp_bin, "out_path": str(a00_out), "thetas": {m.group(1): float(m.group(2)) for m in re.finditer(r"theta_\d+([A-Za-z0-9_]+)\s+([0-9.eE+-]+)", out_t)}, "taus": {m.group(1): float(m.group(2)) for m in re.finditer(r"tau_\d+([A-Za-z0-9_]+)\s+([0-9.eE+-]+)", out_t)}}
+    except Exception:
+        return None
 
 
 def _load_sample_metadata(
@@ -409,9 +439,11 @@ def _expand_gdi_samples(gdi_s_df: pd.DataFrame, group_members: Mapping[str, List
 
 
 def _select_models_for_skimmed_fastas(genomics_dir: Path, exclude_paths: Sequence[Path]) -> List[Dict[str, Any]]:
-    """Run BIC substitution model selection across any recursive `skimmed_*.fasta` alignments."""
+    """Run BIC substitution model selection across aligned `skimmed_*_aligned.fasta` (fallback `skimmed_*.fasta`)."""
     excl_resolved = {p.resolve() for p in exclude_paths}
-    candidates = sorted(p for p in genomics_dir.rglob("skimmed_*.fasta") if p.is_file() and not any(part.startswith(".") for part in p.parts) and p.resolve() not in excl_resolved)
+    raw_cands = sorted(p for p in genomics_dir.rglob("skimmed_*.fasta") if p.is_file() and not any(part.startswith(".") for part in p.parts) and p.resolve() not in excl_resolved)
+    aligned_loci = {p.name.lower().replace("_aligned.fasta", "") for p in raw_cands if p.name.lower().endswith("_aligned.fasta")}
+    candidates = [p for p in raw_cands if not (p.name.lower().endswith("_consensus.fasta") and p.name.lower().replace("_consensus.fasta", "") in aligned_loci)]
     if not candidates:
         return []
 

@@ -27,6 +27,7 @@ generate_descriptive_ecotype_label <- function(df_sub, k_idx = 1L) {
   bd <- med_num("fine_bedrock_depth_cm"); ro <- med_num("ssurgo_rock_outcrop_pct")
   elev <- med_num("elevation_m"); sand <- med_num("fine_soil_sand"); silt <- med_num("soil_silt_pct")
   bio18 <- med_num("bio18_precip_warmest_qtr"); bio5 <- med_num("bio5_max_temp_warmest_month")
+  bio6 <- med_num("bio6_min_temp_coldest_month"); lat_m <- med_num("decimalLatitude"); lon_m <- med_num("decimalLongitude")
   is_wet <- if ("nwi_wetland_system" %in% names(df_sub)) mean(!is.na(df_sub$nwi_wetland_system) & nzchar(trimws(as.character(df_sub$nwi_wetland_system))) & as.character(df_sub$nwi_wetland_system) != "Upland") >= 0.45 else FALSE
   is_out <- (is.finite(bd) && bd <= 60.0) || (is.finite(ro) && ro >= 15.0) ||
             ("is_rock_outcrop" %in% names(df_sub) && mean(!is.na(df_sub$is_rock_outcrop) & toupper(as.character(df_sub$is_rock_outcrop)) %in% c("TRUE", "T", "1", "1.0")) >= 0.35)
@@ -36,7 +37,15 @@ generate_descriptive_ecotype_label <- function(df_sub, k_idx = 1L) {
   } else if (is_out) {
     "Lithic_Outcrop"
   } else if (is_wet) {
-    "Wetland_Basin"
+    if ((is.finite(silt) && silt >= 30.0) || (is.finite(lon_m) && lon_m <= -87.0) || (is.finite(bio5) && bio5 >= 33.0 && is.finite(bio18) && bio18 <= 315.0)) {
+      "Warm_Prairie_Loam_Basin"
+    } else if ((is.finite(sand) && sand >= 55.0) || (is.finite(lat_m) && lat_m <= 33.8)) {
+      "Southern_Deep_Sand_Basin"
+    } else if ((is.finite(lat_m) && lat_m >= 34.5) || (is.finite(bio6) && bio6 <= 1.0)) {
+      "MidAtlantic_Coastal_Basin"
+    } else {
+      "Wetland_Basin"
+    }
   } else if (is.finite(sand) && sand >= 58.0 && is.finite(elev) && elev <= 65.0) {
     "Coastal_Sand"
   } else if (is.finite(silt) && silt >= 34.0 && (!is.finite(bio18) || bio18 <= 315.0)) {

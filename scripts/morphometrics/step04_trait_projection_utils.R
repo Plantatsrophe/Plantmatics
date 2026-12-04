@@ -5,20 +5,37 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
 
 .run_lm_rrpp_pinned <- function(Y, log_cs, sp_fac, eff_w, permutations, rr_par) {
-  keys <- c("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
-  old_e <- Sys.getenv(keys, unset = NA_character_)
-  on.exit({
-    for (nm in keys) if (is.na(old_e[[nm]])) Sys.unsetenv(nm) else do.call(Sys.setenv, stats::setNames(list(old_e[[nm]]), nm))
-  }, add = TRUE)
+  keys <- c("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"); old_e <- Sys.getenv(keys, unset = NA_character_)
+  on.exit(for (nm in keys) if (is.na(old_e[[nm]])) Sys.unsetenv(nm) else do.call(Sys.setenv, stats::setNames(list(old_e[[nm]]), nm)), add = TRUE)
   Sys.setenv(OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1", MKL_NUM_THREADS = "1")
   rdf <- RRPP::rrpp.data.frame(Y = Y, log_centsize = log_cs, scientificName = sp_fac)
-  tryCatch(
-    RRPP::lm.rrpp(Y ~ log_centsize * scientificName, data = rdf, weights = eff_w, iter = permutations, turbo = TRUE, Parallel = rr_par, print.progress = FALSE),
-    error = function(e) tryCatch(
-      RRPP::lm.rrpp(Y ~ log_centsize * scientificName, data = rdf, iter = permutations, turbo = TRUE, Parallel = rr_par, print.progress = FALSE),
-      error = function(e2) NULL
-    )
-  )
+  if (nrow(Y) <= 450L && !is.null(eff_w) && length(eff_w) == nrow(Y)) {
+    cov_w <- diag(1.0 / pmax(as.numeric(eff_w), 1e-3), nrow = nrow(Y), ncol = nrow(Y))
+    f_gls <- tryCatch(RRPP::lm.rrpp(Y ~ log_centsize * scientificName, data = rdf, Cov = cov_w, iter = permutations, turbo = TRUE, Parallel = rr_par, print.progress = FALSE), error = function(e) NULL)
+    if (!is.null(f_gls)) return(f_gls)
+  }
+  tryCatch(RRPP::lm.rrpp(Y ~ log_centsize * scientificName, data = rdf, weights = eff_w, iter = permutations, turbo = TRUE, Parallel = rr_par, print.progress = FALSE),
+           error = function(e) tryCatch(RRPP::lm.rrpp(Y ~ log_centsize * scientificName, data = rdf, iter = permutations, turbo = TRUE, Parallel = rr_par, print.progress = FALSE), error = function(e2) NULL))
+}
+
+.run_rrpp_pairwise_and_disparity <- function(fit_rrpp, Y, log_cs, sp_fac, permutations, rr_par) {
+  pw <- tryCatch(RRPP::pairwise(fit_rrpp, groups = sp_fac, covariate = log_cs), error = function(e) NULL); fit_pw <- fit_rrpp
+  if (is.null(pw)) {
+    rdf <- RRPP::rrpp.data.frame(Y = Y, log_centsize = log_cs, scientificName = sp_fac)
+    fit_pw <- tryCatch(RRPP::lm.rrpp(Y ~ log_centsize * scientificName, data = rdf, iter = permutations, turbo = TRUE, Parallel = rr_par, print.progress = FALSE), error = function(e) NULL)
+    if (!is.null(fit_pw)) pw <- tryCatch(RRPP::pairwise(fit_pw, groups = sp_fac, covariate = log_cs), error = function(e) NULL)
+  }
+  if (is.null(pw)) return(NULL)
+  vc_s <- tryCatch(as.data.frame(summary(pw, test.type = "VC", angle.type = "deg")$summary.table), error = function(e) NULL)
+  dt_s <- tryCatch(as.data.frame(summary(pw, test.type = "dist")$summary.table), error = function(e) NULL)
+  if (is.null(vc_s) || nrow(vc_s) == 0L) return(NULL)
+  pw_df <- data.frame(Pair = rownames(vc_s), r = round(vc_s[[1L]], 4), angle_deg = round(vc_s[[2L]], 3), Z_angle = round(vc_s[["Z"]], 4), p_angle = round(vc_s[[ncol(vc_s)]], 5), stringsAsFactors = FALSE)
+  if (!is.null(dt_s) && nrow(dt_s) == nrow(vc_s)) { pw_df$slope_dist <- round(dt_s[[1L]], 4); pw_df$p_dist <- round(dt_s[[ncol(dt_s)]], 5) }
+  pw_var <- if (!is.null(fit_pw)) tryCatch(summary(RRPP::pairwise(fit_pw, groups = sp_fac), test.type = "var")$summary.table, error = function(e) NULL) else NULL
+  if (!is.null(pw_var) && nrow(pw_var) == nrow(pw_df)) {
+    pw_df$disparity_diff <- round(as.numeric(pw_var[[1L]]), 5); pw_df$disparity_p <- round(as.numeric(pw_var[[ncol(pw_var)]]), 5)
+  }
+  pw_df
 }
 
 mask_uncalibrated_step04_mm_cols <- function(df) {
@@ -66,29 +83,15 @@ prepare_step04_standardized_features <- function(closed_df, pca_cols, outline_on
     vf <- which(is.finite(vv)); if (length(vf) < 5L) next
     vr <- intersect(vf, ref_idx); if (length(vr) < 3L) vr <- vf
     m_v <- mean(vv[vr]); s_v <- stats::sd(vv[vr]); sc_nm <- paste0(col_nm, "_std")
-    if (is.finite(s_v) && s_v > 1e-6) {
-      out_v <- rep(NA_real_, n); out_v[vf] <- round((vv[vf] - m_v) / s_v, 5); closed_df[[sc_nm]] <- out_v
-    } else if (col_nm %in% c(repro_arch_raw, diag_phys_raw)) {
-      out_v <- rep(NA_real_, n); out_v[vf] <- 0.0; closed_df[[sc_nm]] <- out_v
-    }
+    if (is.finite(s_v) && s_v > 1e-6) { out_v <- rep(NA_real_, n); out_v[vf] <- round((vv[vf] - m_v) / s_v, 5); closed_df[[sc_nm]] <- out_v }
+    else if (col_nm %in% c(repro_arch_raw, diag_phys_raw)) { out_v <- rep(NA_real_, n); out_v[vf] <- 0.0; closed_df[[sc_nm]] <- out_v }
   }
   if (exists("add_step04_log_size_and_tier2_cols", mode = "function")) closed_df <- add_step04_log_size_and_tier2_cols(closed_df, ref_idx)
   if (isTRUE(outline_only)) return(list(df = closed_df, gmm_cols = pca_cols, cda_cols = pca_cols, mfa_blocks = NULL, hgb_cols = pca_cols))
-
-  has_cov <- function(col_nm, min_frac = 0.70) {
-    if (!(col_nm %in% names(closed_df))) return(FALSE)
-    vv <- suppressWarnings(as.numeric(closed_df[[col_nm]][ref_idx]))
-    (mean(is.finite(vv)) >= min_frac) && (sum(is.finite(vv)) >= 5L) && isTRUE(stats::sd(vv, na.rm = TRUE) > 1e-6)
-  }
+  has_cov <- function(col_nm, min_frac = 0.70) (col_nm %in% names(closed_df)) && { vv <- suppressWarnings(as.numeric(closed_df[[col_nm]][ref_idx])); (mean(is.finite(vv)) >= min_frac) && (sum(is.finite(vv)) >= 5L) && isTRUE(stats::sd(vv, na.rm = TRUE) > 1e-6) }
   caul_het_std <- paste0(caul_het_raw, "_std")
   t2_std_all <- if (exists("STEP04_LOG_SIZE_RAW", mode = "character")) paste0(c(STEP04_LOG_SIZE_RAW, STEP04_TIER2_LEAF_RAW, STEP04_TIER2_ORGAN_RAW), "_std") else character(0)
-  cand_pool <- unique(c(
-    "log1p_capitulum_count_std", "petiole_to_blade_ratio_std", "scape_to_basal_leaf_ratio_std",
-    paste0("ECT_PC", seq_len(8L), "_std"), "ect_lobe_complexity_std", "basal_cordate_index_std",
-    "solidity_std", "q25_solidity_std", "dissection_index_std", "terminal_lobe_area_frac_std",
-    "margin_serration_index_std", "margin_tooth_acuteness_std", "base_angle_deg_std", "apex_angle_deg_std", "lamina_curvature_std",
-    "within_rosette_efa_dispersion_std", "aspect_ratio_std", caul_het_std, t2_std_all
-  ))
+  cand_pool <- unique(c("log1p_capitulum_count_std", "petiole_to_blade_ratio_std", "scape_to_basal_leaf_ratio_std", paste0("ECT_PC", seq_len(8L), "_std"), "ect_lobe_complexity_std", "basal_cordate_index_std", "solidity_std", "q25_solidity_std", "dissection_index_std", "terminal_lobe_area_frac_std", "margin_serration_index_std", "margin_tooth_acuteness_std", "base_angle_deg_std", "apex_angle_deg_std", "lamina_curvature_std", "within_rosette_efa_dispersion_std", "aspect_ratio_std", caul_het_std, t2_std_all))
   cfg_v2 <- if (exists("load_step04_v2_config", mode = "function")) load_step04_v2_config() else list(batch_quarantine_phys_max_eta2 = 0.05, batch_quarantine_vis_post_eb_max_eta2 = 0.03)
   cov_cands <- cand_pool[vapply(cand_pool, function(sc) has_cov(sc, if (sc %in% caul_het_std) 0.45 else 0.70), logical(1))]
   hgb_raw_cands <- unique(c(pca_cols, cand_pool[vapply(cand_pool, function(sc) has_cov(sc, 0.15), logical(1))]))

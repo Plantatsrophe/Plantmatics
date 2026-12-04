@@ -80,8 +80,9 @@ export_genomic_field_triage_csv <- function(opts, triage_df) {
     nq_pl <- suppressWarnings(as.integer(sub("x$", "", tolower(trimws(as.character(df$inferred_cytotype))))))
     nq_pl[is.na(nq_pl) | nq_pl < 2L | nq_pl > 16L] <- NA_integer_
     qc_v <- if ("geno_quality_pass" %in% names(df)) .safe_bool_vec_r(df$geno_quality_pass) else rep(TRUE, nrow(df))
-    v_pl <- if ("voucher_ploidy_level" %in% names(df)) suppressWarnings(as.integer(df$voucher_ploidy_level)) else rep(NA_integer_, nrow(df))
-    rep_v <- if ("taxon_reported_cytotypes" %in% names(df)) as.character(df$taxon_reported_cytotypes) else rep(NA_character_, nrow(df))
+    emp_aud <- attr(df, "empirical_cytology_audit")
+    v_pl <- if (!is.null(emp_aud) && length(emp_aud$voucher_ploidy) == nrow(df)) suppressWarnings(as.integer(emp_aud$voucher_ploidy)) else if ("voucher_ploidy_level" %in% names(df)) suppressWarnings(as.integer(df$voucher_ploidy_level)) else rep(NA_integer_, nrow(df))
+    rep_v <- if (!is.null(emp_aud) && length(emp_aud$taxon_cytotypes) == nrow(df)) as.character(emp_aud$taxon_cytotypes) else if ("taxon_reported_cytotypes" %in% names(df)) as.character(df$taxon_reported_cytotypes) else rep(NA_character_, nrow(df))
     sp_v <- if ("species_standardized" %in% names(df)) trimws(as.character(df$species_standardized)) else rep("", nrow(df))
     cat_v <- if ("catalogNumber" %in% names(df)) trimws(as.character(df$catalogNumber)) else as.character(seq_len(nrow(df)))
     disc_lbls <- character(0); n_chk <- 0L
@@ -240,14 +241,16 @@ build_genomic_markdown_summary <- function(opts, df) {
     ))
   }
   if (!is.null(pop_df) && nrow(pop_df) > 0L) {
-    n_pl <- sum(as.character(pop_df$locus) == "plastid", na.rm = TRUE)
-    n_it <- sum(as.character(pop_df$locus) == "its", na.rm = TRUE)
-    n_wx <- sum(as.character(pop_df$locus) == "waxy", na.rm = TRUE)
-    top_tx <- unique(as.character(pop_df$best_match_taxon[!is.na(pop_df$best_match_taxon) & nzchar(pop_df$best_match_taxon)]))
-    med_c <- if ("kmer_containment" %in% names(pop_df)) suppressWarnings(stats::median(as.numeric(pop_df$kmer_containment), na.rm = TRUE)) else NA_real_
+    pass_pop <- if ("containment_gate_pass" %in% names(pop_df)) pop_df[!is.na(pop_df$containment_gate_pass) & as.integer(pop_df$containment_gate_pass) == 1L, , drop = FALSE] else pop_df
+    n_pl <- sum(as.character(pass_pop$locus) == "plastid", na.rm = TRUE)
+    n_it <- sum(as.character(pass_pop$locus) == "its", na.rm = TRUE)
+    n_wx <- sum(as.character(pass_pop$locus) == "waxy", na.rm = TRUE)
+    tx_vals <- as.character(pass_pop$best_match_taxon[!is.na(pass_pop$best_match_taxon) & nzchar(pass_pop$best_match_taxon)])
+    top_tx <- if (length(tx_vals) > 0L) names(sort(table(tx_vals), decreasing = TRUE)) else character(0)
+    med_c <- if ("kmer_containment" %in% names(pass_pop) && nrow(pass_pop) > 0L) suppressWarnings(stats::median(as.numeric(pass_pop$kmer_containment), na.rm = TRUE)) else NA_real_
     lines <- c(lines, sprintf(
-      "- **GenBank/BOLD Plastid-ITS-waxy Placement:** %d sample-locus matches (plastid=%d, ITS=%d, waxy=%d; median 11-mer containment=%s; top matched references: %s)%s.",
-      nrow(pop_df), n_pl, n_it, n_wx, if (is.finite(med_c)) sprintf("%.3f", med_c) else "NA",
+      "- **GenBank/BOLD Plastid-ITS-waxy Placement:** %d gate-passing sample-locus matches (%d evaluated; plastid=%d, ITS=%d, waxy=%d; median 11-mer containment=%s; top matched references: %s)%s.",
+      nrow(pass_pop), nrow(pop_df), n_pl, n_it, n_wx, if (is.finite(med_c)) sprintf("%.3f", med_c) else "NA",
       if (length(top_tx) > 0L) paste(utils::head(top_tx, 5L), collapse = ", ") else "none",
       if (is.null(pbc_df) || nrow(pbc_df) == 0L) cx_str else ""
     ))

@@ -63,12 +63,16 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   kept_pc_cols <- pc_idx
   if (length(pc_idx) >= 3L) {
     v_obs <- apply(X[, pc_idx, drop = FALSE], 2, stats::var, na.rm = TRUE)
-    v_prop <- v_obs / max(sum(v_obs, na.rm = TRUE), 1e-12)
+    v_obs[!is.finite(v_obs) | v_obs < 0.0] <- 0.0
+    ord_v <- order(v_obs, decreasing = TRUE)
+    v_prop <- v_obs / max(sum(v_obs), 1e-12)
+    v_prop_ranked <- v_prop[ord_v]
     k_m <- length(pc_idx)
     bs_prop <- vapply(seq_len(k_m), function(j) sum(1 / (j:k_m)) / k_m, numeric(1))
     horn_thr <- (1 + sqrt(k_m / max(N, k_m + 1)))^2 / k_m
-    keep_pc <- which(is.finite(v_prop) & (v_prop >= pmin(bs_prop * 0.55, horn_thr * 0.55)))
-    if (length(keep_pc) < min_p) keep_pc <- sort(unique(c(seq_len(min(min_p, k_m)), keep_pc)))
+    keep_rank <- which(is.finite(v_prop_ranked) & (v_prop_ranked >= pmin(bs_prop * 0.55, horn_thr * 0.55)))
+    keep_pc <- sort(ord_v[keep_rank])
+    if (length(keep_pc) < min_p) keep_pc <- sort(unique(c(ord_v[seq_len(min(min_p, k_m))], keep_pc)))
     rem_pc <- setdiff(which(is.finite(v_prop) & v_prop >= 0.004), keep_pc)
     if (length(rem_pc) > 0L) {
       rescued <- integer(0)
@@ -325,13 +329,9 @@ select_morphometric_subspace <- function(X, group_vec = NULL, min_p = 2L, max_p 
   if (length(resid_blocks) > 0L) {
     R_all <- do.call(rbind, resid_blocks)
     if (nrow(R_all) >= (p + 2L)) {
-      if (nrow(R_all) >= 25L && requireNamespace("MASS", quietly = TRUE)) {
-        q_used <- min(nrow(R_all) - 1L, max(floor(0.80 * nrow(R_all)), floor((nrow(R_all) + p + 1L) / 2L)))
-        rob <- .fit_fast_mcd_cov(R_all, q_used = q_used)
-        if (!is.null(rob) && !is.null(rob$cov)) {
-          c_mcd <- .mcd_consistency_factor(q_used / nrow(R_all), p)
-          return(c_mcd * rob$cov + diag(1e-5, nrow = p, ncol = p))
-        }
+      if (nrow(R_all) >= 12L && exists("fit_student_t_loc_scatter_r", mode = "function")) {
+        st_fit <- tryCatch(fit_student_t_loc_scatter_r(R_all, nu = 5.0), error = function(e) NULL)
+        if (!is.null(st_fit) && !is.null(st_fit$cov)) return(st_fit$cov + diag(1e-5, nrow = p, ncol = p))
       }
       return(stats::cov(R_all) + diag(1e-5, nrow = p, ncol = p))
     }

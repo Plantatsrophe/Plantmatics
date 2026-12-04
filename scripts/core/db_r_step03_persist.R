@@ -294,8 +294,9 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     mask_source = paste0("sqlite://extracted_leaves/", sid_vec),
     stringsAsFactors = FALSE
   )
-  t2_num_cols <- c("work_scale", "auriculate_clasping_score", "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm", "vest_gabor_aniso", "vest_gabor_fine", "vest_glcm_dissim", "vest_glcm_contrast", "vest_glcm_homog", "vest_lbp3_entropy", "vest_lap_hf_energy", "vest_chroma_med", "vest_white_wool_frac", "vest_wool_whiteness_idx", "root_spread_ar", "stolon_bridge_score", "root_crown_width_mm", "root_branching_density", "axil_wool_gabor_aniso", "axil_wool_glcm_contrast", "ray_corona_protrusion", "ray_fourier_power", "phyllary_tip_melanism_l", "phyllary_tip_melanism_a", "phyllary_glcm_contrast", "corymb_span_mm", "corymb_flatness_ratio", "corymb_peduncle_spacing_mm")
+  t2_num_cols <- c("work_scale", "auriculate_clasping_score", "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm", "vest_gabor_aniso", "vest_gabor_fine", "vest_glcm_dissim", "vest_glcm_contrast", "vest_glcm_homog", "vest_lbp3_entropy", "vest_lap_hf_energy", "vest_chroma_med", "vest_white_wool_frac", "vest_wool_whiteness_idx", "root_spread_ar", "stolon_bridge_score", "root_crown_width_mm", "root_branching_density", "axil_wool_gabor_aniso", "axil_wool_glcm_contrast", "phyllary_tip_melanism_l", "phyllary_tip_melanism_a", "phyllary_glcm_contrast", "corymb_span_mm", "corymb_flatness_ratio", "corymb_peduncle_spacing_mm")
   for (tc in t2_num_cols) if (tc %in% names(sub_rows)) meta_df[[tc]] <- pull_sub_num(tc)
+  if ("efa_qc_pass" %in% names(sub_rows)) meta_df[["efa_qc_pass"]] <- pull_sub_int("efa_qc_pass")
   if ("ect_qc_pass" %in% names(sub_rows)) meta_df[["ect_qc_pass"]] <- pull_sub_int("ect_qc_pass")
   meta_df <- coerce_sqlite_logical_cols(meta_df)
   rownames(meta_df) <- sid_vec
@@ -333,7 +334,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       paste0("ECT_PC", seq_len(8L)), "Cauline_ECT_PC1", "Cauline_ECT_PC2",
       "log_centsize_mm", "abs_C1_med", "abs_B2_med", "bas_blade_wid_q75", "bas_blade_wid_iqr", "bas_bci_max", "rosette_ECT1_iqr",
       "auriculate_clasping_score", "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm", "vest_gabor_aniso", "vest_gabor_fine", "vest_glcm_dissim", "vest_glcm_contrast", "vest_glcm_homog", "vest_lbp3_entropy", "vest_lap_hf_energy", "vest_chroma_med", "vest_white_wool_frac", "vest_wool_whiteness_idx",
-      "root_spread_ar", "stolon_bridge_score", "root_crown_width_mm", "root_branching_density", "axil_wool_gabor_aniso", "axil_wool_glcm_contrast", "ray_corona_protrusion", "ray_fourier_power", "phyllary_tip_melanism_l", "phyllary_tip_melanism_a", "phyllary_glcm_contrast", "corymb_span_mm", "corymb_flatness_ratio", "corymb_peduncle_spacing_mm",
+      "root_spread_ar", "stolon_bridge_score", "root_crown_width_mm", "root_branching_density", "axil_wool_gabor_aniso", "axil_wool_glcm_contrast", "phyllary_tip_melanism_l", "phyllary_tip_melanism_a", "phyllary_glcm_contrast", "corymb_span_mm", "corymb_flatness_ratio", "corymb_peduncle_spacing_mm",
       "hgb_posterior_prob", "rare_taxon_lr_score", "student_t_2dbic", "morph_loio_cv_acc", "morph_spatial_cv_acc",
       "ect_lobe_complexity", "cauline_ect_lobe_complexity",
       "ect_bilateral_asym", "heteroblasty_ect_distance",

@@ -200,7 +200,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         } else {
           cx <- mean(coo[, 1L])
           cy <- mean(coo[, 2L])
-          sqrt(sum((coo[, 1L] - cx)^2 + (coo[, 2L] - cy)^2))
+          sqrt(mean((coo[, 1L] - cx)^2 + (coo[, 2L] - cy)^2))
         }
       } else {
         cs_val <- NA_real_
@@ -235,7 +235,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         if (length(ch_idx) >= 3L) {
           hc <- coo[ch_idx, , drop = FALSE]
           h_area <- 0.5 * abs(sum(hc[, 1L] * c(hc[-1L, 2L], hc[1L, 2L]) - c(hc[-1L, 1L], hc[1L, 1L]) * hc[, 2L]))
-          if (h_area > 1e-6) sol_val <- round(min(1.0, area_px / h_area), 4)
+          area_u <- if (is_cal_vec[i]) (area_px / (ppm_vec[i]^2)) else area_px
+          if (h_area > 1e-6) sol_val <- round(min(1.0, area_u / h_area), 4)
         }
       }
 

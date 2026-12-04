@@ -228,6 +228,8 @@ def _read_local_csv(csv_path: Path, smap: Dict[str, str], *, reload_cache: bool 
                 rec = {c: (low.get(c.lower()) or None) for c in RECORD_COLUMNS}
                 for ic in ("gametophytic_n", "sporophytic_2n", "base_x", "ploidy_level", "b_chromosomes", "is_aneuploid_or_odd_ploid", "is_approximate"): rec[ic] = _opt_num(low.get(ic), int)
                 for fc in ("c_value_1c_pg", "c_value_2c_pg"): rec[fc] = _opt_num(low.get(fc), float)
+                if rec["gametophytic_n"] is not None or rec["sporophytic_2n"] is not None:
+                    rec.update(_classify_cytotype(rec["gametophytic_n"], rec["sporophytic_2n"], int(rec["b_chromosomes"] or 0), int(rec["is_approximate"] or 0), str(rec.get("raw_count_str") or "")))
                 if rec["cytology_linkage_tier"] != "C1_Direct_Cytovoucher": rec["catalogNumber"] = None
                 rec.update(tax); out.append(rec)
             continue
@@ -240,6 +242,7 @@ def _cross_link_and_summarize(records: List[Dict[str, Any]], ctx: Mapping[str, A
     for rec in records:
         r = dict(rec); base_id = re.sub(r"_[0-9A-F]{6}$", "", str(r.get("cytology_id") or ""))
         cat = str(r.get("catalogNumber") or "").strip() or ctx["gb_to_cat"].get(str(r.get("genbank_accession") or "").strip().upper(), "")
+        cat = re.sub(r"^NCu(?=\d)", "NCU", cat)
         vc = str(r.get("voucher_citation") or "")
         if not r.get("collector_surname") and vc:
             vm = re.search(r"\b([A-Z][a-zA-Z\-]+)\s*,\s*(?:[A-Z]\.\s*){1,3}(?:et\s+al\.?\s*)?#?\s*(\d+[A-Za-z]?)\b", vc) or re.search(r"\b([A-Z][a-zA-Z\-]+)\s+#?\s*(\d+[A-Za-z]?)\b", vc)
@@ -273,15 +276,17 @@ def _cross_link_and_summarize(records: List[Dict[str, Any]], ctx: Mapping[str, A
         modal_2n = min(Counter(sp2n).items(), key=lambda kv: (-kv[1], kv[0]))[0] if sp2n else None
         pl_set, bx_set = sorted({int(g["ploidy_level"]) for g in bio if g.get("ploidy_level") is not None}), sorted({int(g["base_x"]) for g in bio if g.get("base_x") is not None})
         labels = [f"{p}x" for p in pl_set] + (["aneuploid"] if any(g.get("cytotype_label") == "aneuploid" for g in bio) else [])
-        is_multi = int(len(pl_set) >= 2 or len(bx_set) >= 2 or len(set(sp2n)) >= 2)
+        is_multi = int(len(pl_set) >= 2)
         c2_vals, bs_vals = [float(g["c_value_2c_pg"]) for g in bio if g.get("c_value_2c_pg") is not None], sorted({str(g["breeding_system"]).strip() for g in bio if g.get("breeding_system")})
         for g in grp:
             if g.get("cytology_linkage_tier") == "UNLINKED": g["cytology_linkage_tier"] = "C4_Taxon_MultiCytotype" if is_multi else "C3_Taxon_Monomorphic"
+        modal_cls = _classify_cytotype(None, modal_2n, 0, 0, "") if modal_2n else {}
+        has_dys = int(len(bx_set) >= 2 or len(set(sp2n)) > max(1, len(pl_set)) or any(g.get("cytotype_label") == "aneuploid" or (g.get("ploidy_level") is not None and g.get("base_x") is None) for g in bio))
         summaries.append({
             "species_standardized": sp, "n_cytology_records": len(bio), "n_direct_cytovouchers": len({g["catalogNumber"] for g in grp if g.get("cytology_linkage_tier") == "C1_Direct_Cytovoucher" and g.get("catalogNumber")}),
-            "modal_sporophytic_2n": modal_2n, "modal_base_x": (22 if modal_2n in _X22 else (23 if modal_2n in _X23 else None)) if modal_2n else None,
-            "modal_ploidy_level": (_X22.get(modal_2n) or _X23.get(modal_2n)) if modal_2n else None, "reported_cytotypes": ", ".join(labels) if labels else None,
-            "is_multi_cytotype_taxon": is_multi, "has_dysploid_series": int(len(bx_set) >= 2 or any(g.get("cytotype_label") == "aneuploid" for g in bio)),
+            "modal_sporophytic_2n": modal_2n, "modal_base_x": modal_cls.get("base_x"),
+            "modal_ploidy_level": modal_cls.get("ploidy_level"), "reported_cytotypes": ", ".join(labels) if labels else None,
+            "is_multi_cytotype_taxon": is_multi, "has_dysploid_series": has_dys,
             "has_odd_polyploid_or_apomixis": int(any(g.get("is_aneuploid_or_odd_ploid") == 1 or "apom" in str(g.get("breeding_system") or "").lower() for g in bio)),
             "mean_2c_pg": round(sum(c2_vals) / len(c2_vals), 4) if c2_vals else None, "breeding_system_summary": "; ".join(bs_vals) if bs_vals else None,
         })

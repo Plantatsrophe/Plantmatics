@@ -14,6 +14,7 @@ import yaml
 
 from scripts.core.artifact_manager import ensure_model_weights
 from scripts.core.config import PipelineConfig
+from scripts.core.io_utils import resolve_bio_binary
 from scripts.pipeline.cli_run_context import PROJECT_ROOT, _main_attr, logger
 
 
@@ -121,6 +122,7 @@ def check_environment(args: Optional[argparse.Namespace] = None) -> bool:
         ("pygbif", "pygbif"),
         ("duckdb", "DuckDB"),
         ("onnxruntime", "ONNX Runtime"),
+        ("hhsd", "hhsd MSC-M"),
     ]
     for opt_mod_name, opt_display in optional_py_packages:
         try:
@@ -143,6 +145,7 @@ def check_environment(args: Optional[argparse.Namespace] = None) -> bool:
         "RRPP", "vegan", "cluster", "ranger", "FactoMineR", "glmnet",
         "ape", "phangorn", "igraph", "clustvarsel", "geodata", "soilDB",
         "adespatial", "blockCV", "spatialRF", "data.table", "matrixStats", "yaml",
+        "updog", "polyRAD", "vcfR", "triangulaR",
     ]
     cran_r_pkgs = ["remotes"] + [p for p in (required_r_pkgs + optional_r_pkgs) if p != "Momocs"]
     cran_pkg_str = ", ".join(f'"{p}"' for p in cran_r_pkgs)
@@ -354,6 +357,17 @@ def check_environment(args: Optional[argparse.Namespace] = None) -> bool:
         print(f"  [FAIL] Fine-tuned model checkpoint not found at: {model_path}")
         print("         Remediation: Run `python main.py download-weights` or place trained weights manually.")
         critical_failure = True
+
+    bio_specs = [
+        ("minimap2", ()), ("samtools", ()), ("bcftools", ()), ("iqtree2", ("iqtree", "iqtree3")),
+        ("mafft", ()), ("Dsuite", ()), ("bpp", ()), ("astral-pro3", ("astral-pro", "wastral")),
+    ]
+    bio_found = [b for b, als in bio_specs if resolve_bio_binary(b, als, which_fn=_shutil.which)]
+    bio_miss = [b for b, als in bio_specs if b not in bio_found]
+    if bio_found:
+        print(f"  [PASS] Local bioinformatics toolchain detected: {', '.join(bio_found)}")
+    if bio_miss:
+        print(f"  [INFO] Optional bioinformatics binaries using native Python/R fallback: {', '.join(bio_miss)}")
 
     # -------------------------------------------------------------------------
     # Readiness Verdict

@@ -105,13 +105,14 @@ augment_step03_multiorgan_otu_traits <- function(specimen_df, leaf_df) {
   bw_q75 <- rep(NA_real_, n_s); bw_iqr <- rep(NA_real_, n_s)
   bci_max <- rep(NA_real_, n_s); ect1_iqr <- rep(NA_real_, n_s)
 
+  cal_gated_t2 <- c("root_crown_width_mm", "corymb_span_mm", "corymb_peduncle_spacing_mm", "tooth_freq_per_cm")
   vm_present <- intersect(STEP03_VEST_AND_MARGIN_COLS, names(leaf_df))
-  vm_vecs <- stats::setNames(lapply(vm_present, pull_l), vm_present)
+  vm_vecs <- stats::setNames(lapply(vm_present, function(cn) { v <- pull_l(cn); if (cn %in% cal_gated_t2) v[!cal_l] <- NA_real_; v }), vm_present)
   vm_out <- lapply(vm_present, function(x) rep(NA_real_, n_s))
   names(vm_out) <- vm_present
 
   so_present <- intersect(STEP03_SHEET_ORGAN_COLS, names(leaf_df))
-  so_vecs <- stats::setNames(lapply(so_present, pull_l), so_present)
+  so_vecs <- stats::setNames(lapply(so_present, function(cn) { v <- pull_l(cn); if (cn %in% cal_gated_t2) v[!cal_l] <- NA_real_; v }), so_present)
   so_out <- lapply(so_present, function(x) rep(NA_real_, n_s))
   names(so_out) <- so_present
 

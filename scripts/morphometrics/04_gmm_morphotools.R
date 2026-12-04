@@ -89,11 +89,7 @@ test_and_correct_allometry <- function(morpho_df, correct_mode = "auto", permuta
     if (!is.null(fit_rrpp)) {
       anova_df <- as.data.frame(anova(fit_rrpp)$table); anova_df$Term <- rownames(anova_df); rownames(anova_df) <- NULL
       if ("SS" %in% names(anova_df)) anova_df$SumOfSqs <- anova_df$SS; if ("Rsq" %in% names(anova_df)) anova_df$R2 <- anova_df$Rsq; if ("Pr(>F)" %in% names(anova_df)) anova_df$p_value <- anova_df[["Pr(>F)"]]
-      pw <- tryCatch(RRPP::pairwise(fit_rrpp, groups = gold_df$scientificName, covariate = gold_df$log_centsize), error = function(e) NULL)
-      if (!is.null(pw)) {
-        vc_s <- tryCatch(as.data.frame(summary(pw, test.type = "VC", angle.type = "deg")$summary.table), error = function(e) NULL); dt_s <- tryCatch(as.data.frame(summary(pw, test.type = "dist")$summary.table), error = function(e) NULL)
-        if (!is.null(vc_s) && nrow(vc_s) > 0) { pw_df <- data.frame(Pair = rownames(vc_s), r = round(vc_s[[1]], 4), angle_deg = round(vc_s[[2]], 3), Z_angle = round(vc_s[["Z"]], 4), p_angle = round(vc_s[[ncol(vc_s)]], 5), stringsAsFactors = FALSE); if (!is.null(dt_s) && nrow(dt_s) == nrow(vc_s)) { pw_df$slope_dist <- round(dt_s[[1]], 4); pw_df$p_dist <- round(dt_s[[ncol(dt_s)]], 5) } }
-      }
+      pw_df <- if (exists(".run_rrpp_pairwise_and_disparity", mode = "function")) .run_rrpp_pairwise_and_disparity(fit_rrpp, Y, gold_df$log_centsize, gold_df$scientificName, permutations, rr_par) else NULL
     }
   }
   if (is.null(anova_df) && requireNamespace("vegan", quietly = TRUE) && nlevels(gold_df$scientificName) >= 2) {
@@ -188,11 +184,12 @@ run_gmm_cluster_analysis <- function(df, feature_cols, max_k = 8, use_clustvarse
   if (exists("impute_matrix_iterative_pca_r", mode = "function")) X <- impute_matrix_iterative_pca_r(X, ref_mask = ref_cand) else for (j in seq_len(ncol(X))) if (any(is.na(X[, j]))) X[is.na(X[, j]), j] <- if (any(!is.na(X[ref_cand, j]))) stats::median(X[ref_cand, j], na.rm = TRUE) else 0.0
   if (exists("screen_gmm_point_mass_columns", mode = "function")) X <- X[, screen_gmm_point_mass_columns(X, ref_cand), drop = FALSE]
   selected_cols <- select_morphometric_subspace(X[ref_cand, , drop = FALSE], aux_df = sub_v[ref_cand, , drop = FALSE]); X <- X[, selected_cols, drop = FALSE]
-  mfa_p <- if (!is.null(mfa_blocks) && length(mfa_blocks) >= 2L && exists("project_multiblock_mfa_gmm_space", mode = "function")) project_multiblock_mfa_gmm_space(sub_v, mfa_blocks, ref_mask = ref_cand, n_pcs = 6L) else NULL
   seed_i <- as.integer(if (!is.null(seed) && is.finite(seed)) seed else 42L); set.seed(seed_i); best_k <- 1; best_name <- "Full_Covariance_EM"; bic_table <- NULL; bic_raw_mat <- NULL; pure_res <- NULL; cls_sub <- NULL; unc_sub <- NULL; did_merge <- FALSE; did_icl_collapse <- FALSE
   X_mah <- X[, if (length(intersect(pc_guard_cols, colnames(X))) > 0) intersect(pc_guard_cols, colnames(X)) else colnames(X), drop = FALSE]
   mahal_outliers <- screen_regime_stratified_mcd_outliers(X_mah, fit_pos = which(ref_cand), solidity_vec = sub_v$solidity, is_dissected_vec = sub_v$is_dissected, k_mcd = ncol(X_mah), p_cutoff = 0.005, seed = seed_i, immune_mask = .identify_type_specimen_vec(sub_v)$is_type_specimen)
   core_idx <- if (sum(ref_cand & !mahal_outliers, na.rm = TRUE) >= 6) which(ref_cand & !mahal_outliers) else which(ref_cand)
+  core_mask <- rep(FALSE, N_valid); core_mask[core_idx] <- TRUE
+  mfa_p <- if (!is.null(mfa_blocks) && length(mfa_blocks) >= 2L && exists("project_multiblock_mfa_gmm_space", mode = "function")) project_multiblock_mfa_gmm_space(sub_v, mfa_blocks, ref_mask = core_mask, n_pcs = 6L) else NULL
   if (!is.null(mfa_p)) { X <- mfa_p$X_mfa; selected_cols <- unique(c(selected_cols, mfa_p$used_cols)) }
   if (requireNamespace("clustvarsel", quietly = TRUE) && isTRUE(use_clustvarsel)) {
     cvs <- if (exists("run_bounded_clustvarsel", mode = "function")) run_bounded_clustvarsel(X, core_idx, max_k = max_k, seed = seed_i) else tryCatch({ set.seed(seed_i); clustvarsel::clustvarsel(X[if (length(core_idx) > 350L) core_idx[seq_len(350L)] else core_idx, , drop = FALSE], G = seq_len(min(max_k, 5L)), itermax = 100, parallel = FALSE, verbose = FALSE) }, error = function(e) NULL)
@@ -247,7 +244,7 @@ run_canonical_discriminant_analysis <- function(df, feature_cols, target_taxa, g
   } else {
     df$grouping_col <- df$species_standardized; used_unscreened_fb <- FALSE
     anc_cda <- select_adaptive_reference_anchors(df, feature_matrix = as.matrix(df[, if (length(pc_req) > 0) pc_req else feature_cols, drop = FALSE]), taxon_col = "grouping_col")
-    df$is_promoted_bronze <- anc_cda$is_promoted_bronze; df$anchor_tier_source <- anc_cda$anchor_tier_source; df$is_confident_label_noise <- as.logical(anc_cda$is_confident_label_noise)
+    df$is_promoted_bronze <- anc_cda$is_promoted_bronze; df$anchor_tier_source <- anc_cda$anchor_tier_source; df$is_confident_label_noise <- as.logical(anc_cda$is_confident_label_noise); df$anchor_student_t_weight <- if (!is.null(anc_cda$anchor_student_t_weight)) anc_cda$anchor_student_t_weight else rep(1.0, nrow(df))
     df$authority_weight <- compute_authority_precision_weights(df, active_mask = anc_cda$active_mask); authority_weight <- df$authority_weight
     is_train_cand <- anc_cda$active_mask & is_basal_primary & (df$grouping_col %in% target_taxa) & has_pcs; tr_tab <- table(factor(df$grouping_col[is_train_cand], levels = target_taxa))
     if (sum(tr_tab >= 2L) >= 2L) { target_taxa <- names(tr_tab[tr_tab >= 2L]); is_train_cand <- is_train_cand & (df$grouping_col %in% target_taxa) } else if (any(tr_tab < 2L)) {
@@ -276,7 +273,8 @@ run_canonical_discriminant_analysis <- function(df, feature_cols, target_taxa, g
   if (!is_intra) is_active <- is_train_cand
   df$authority_weight <- compute_authority_precision_weights(df, active_mask = is_active); authority_weight <- df$authority_weight
   df$spatial_balance_weight <- compute_spatial_balance_weights(df, active_mask = is_train_cand, recompute = TRUE)
-  eff_weight <- authority_weight * df$spatial_balance_weight; active_idx <- which(is_train_cand); passive_idx <- which(!is_active)
+  st_w_all <- if ("anchor_student_t_weight" %in% names(df)) suppressWarnings(as.numeric(df$anchor_student_t_weight)) else rep(1.0, nrow(df)); st_w_all[!is.finite(st_w_all) | st_w_all <= 0] <- 1.0
+  eff_weight <- authority_weight * df$spatial_balance_weight * st_w_all; active_idx <- which(is_train_cand); passive_idx <- which(!is_active)
   message(sprintf("Active Anchors (Complete): %d | Passive Projected: %d", length(active_idx), length(passive_idx)))
   if (length(active_idx) < length(target_taxa)) stop("Insufficient complete active reference anchors for CDA.")
   X_a <- X[active_idx, , drop = FALSE]; y_a <- df$grouping_col[active_idx]; eff_weight <- eff_weight[active_idx]; if (all(eff_weight <= 0)) eff_weight <- rep(1.0, length(active_idx))
@@ -336,8 +334,8 @@ run_canonical_discriminant_analysis <- function(df, feature_cols, target_taxa, g
        shrinkage_lambda = attr(S_reg, "shrinkage_lambda"), selected_features = feature_cols, predicted_taxon = g_levels[pred_idx], posterior_prob = posterior_prob, second_taxon = second_taxon,
        second_posterior_prob = second_posterior_prob, post_probs = post_probs, posterior_margin = posterior_margin, is_active = is_active, is_promoted_bronze = df$is_promoted_bronze, is_confident_label_noise = df$is_confident_label_noise,
        anchor_tier_source = df$anchor_tier_source, authority_weight = df$authority_weight, structure_loadings = struct_corr, loocv_accuracy = loocv_accuracy, grouping_col = df$grouping_col, X_proj = X_proj, S_reg = S_reg,
-       self_morph_mahal_d2 = oof_self$self_morph_mahal_d2, self_morph_df = oof_self$self_morph_df, oof_posterior_prob = oof_self$oof_posterior_prob, cl_target_threshold = oof_self$cl_target_threshold, cl_class_map = oof_self$cl_class_map,
-       given_taxon_prob = oof_self$given_taxon_prob, sympatric_best_taxon = oof_self$sympatric_best_taxon, sympatric_posterior_prob = oof_self$sympatric_posterior_prob, sympatric_bf_vs_given = oof_self$sympatric_bf_vs_given, target_congener_gold_d2 = oof_self$target_congener_gold_d2, target_congener_can_d2 = oof_self$target_congener_can_d2, is_intraspecific_mode = is_intra)
+       self_morph_mahal_d2 = oof_self$self_morph_mahal_d2, self_morph_df = oof_self$self_morph_df, oof_post_probs = oof_self$oof_post_probs, oof_posterior_prob = oof_self$oof_posterior_prob, cl_target_threshold = oof_self$cl_target_threshold, cl_class_map = oof_self$cl_class_map,
+       given_taxon_prob = oof_self$given_taxon_prob, sympatric_best_taxon = oof_self$sympatric_best_taxon, sympatric_posterior_prob = oof_self$sympatric_posterior_prob, sympatric_bf_vs_given = oof_self$sympatric_bf_vs_given, target_congener_gold_d2 = oof_self$target_congener_gold_d2, target_congener_can_d2 = oof_self$target_congener_can_d2, D2_gold_mat = oof_self$D2_gold_mat, D2_can_mat = oof_self$D2_can_mat, is_intraspecific_mode = is_intra)
 }
 
 # 5. Outlier Flagging & Herbarium Misidentification Auditing
@@ -379,6 +377,7 @@ audit_misidentifications <- function(df, cda_res, gmm_res = NULL, selected_featu
     oh_ov <- apply_open_or_hybrid_concept_audit_overrides(df, cda_res, flags, triage, reasons, misid_flags, p_audit)
     cda_res <- oh_ov$cda_res; flags <- oh_ov$flags; triage <- oh_ov$triage; reasons <- oh_ov$reasons; misid_flags <- oh_ov$misid_flags
   }
+  mis_sync <- which(misid_flags & (triage %in% c("CLEAN", "LOW"))); if (length(mis_sync) > 0L) { triage[mis_sync] <- "HIGH"; reasons[mis_sync] <- ifelse(!is.na(df$min_congener_taxon[mis_sync]), sprintf("Intraspecific_Congener_OSR_Misidentification_to_%s", gsub(" ", "_", df$min_congener_taxon[mis_sync])), "Intraspecific_Congener_OSR_Misidentification") }
   outlier_flags <- !is_type_audit & (is_osr_novel | mahal_out | (!is.na(df$type_morph_mahal_d2) & (df$type_morph_mahal_d2 > stats::qchisq(0.995, df = p_audit)) & !misid_flags))
   nov_idx <- which(outlier_flags & !misid_flags & (triage %in% c("CLEAN", "LOW"))); if (length(nov_idx) > 0L) { triage[nov_idx] <- "HIGH"; reasons[nov_idx] <- "Open_Set_Morphospace_Outlier_Novelty" }
   if (!is.null(cda_res$is_promoted_bronze)) df$is_promoted_bronze <- as.logical(cda_res$is_promoted_bronze)
@@ -473,11 +472,11 @@ run_gmm_morphotools_pipeline <- function(opts) {
   .write_atomic_csv_s04(gmm_res$bic_table, opts$output_report)
   if (!is.null(opts$output_flags) && nzchar(opts$output_flags)) .write_atomic_csv_s04(gmm_res$bic_table, file.path(dirname(opts$output_flags), "gmm_bic_model_selection.csv"))
   cda_res <- run_canonical_discriminant_analysis(closed_df, cda_cols, target_taxa, gmm_res = gmm_res, intraspecific_mode = is_intra_mode)
-  tp_proj <- project_shared_subspace_step04(closed_df, cda_res, gmm_res, pca_cols); cda_res <- tp_proj$cda_res; gmm_res <- tp_proj$gmm_res
   if (exists("apply_step04_hgb_multiorgan_companion", mode = "function")) cda_res <- apply_step04_hgb_multiorgan_companion(closed_df, cda_res, feat_pools$hgb_cols, cda_cols, target_taxa, rep_dir = dirname(opts$output_report), seed = opts$seed)
+  tp_proj <- project_shared_subspace_step04(closed_df, cda_res, gmm_res, pca_cols); cda_res <- tp_proj$cda_res; gmm_res <- tp_proj$gmm_res
   selected_features <- unique(c(cda_res$selected_features, gmm_res$selected_features)); if (length(selected_features) == 0L) selected_features <- cda_cols
   audited_df <- audit_misidentifications(closed_df, cda_res, gmm_res, selected_features = selected_features); if (exists("attach_step04_v2_audit_cols", mode = "function")) audited_df <- attach_step04_v2_audit_cols(audited_df, cda_res, gmm_res)
-  audit_institutional_batch_effects(audited_df, output_csv = opts$output_batch_audit, selected_features = selected_features)
+  audit_institutional_batch_effects(audited_df, output_csv = opts$output_batch_audit, selected_features = selected_features, pre_quarantine_audit = attr(closed_df, "batch_quarantine_audit"))
   rep_dir <- dirname(opts$output_report); eco_cda_res <- if (exists("run_supervised_ecoregion_cda", mode = "function")) run_supervised_ecoregion_cda(audited_df, cda_cols, gmm_res = gmm_res, output_summary_csv = file.path(rep_dir, "ecoregion_supervised_cda_summary.csv"), permutations = opts$permutations, seed = opts$seed) else NULL
   if (!is.null(eco_cda_res)) { audited_df$regional_group <- eco_cda_res$ecoregion_vec; audited_df$ecoregion_cda_predicted <- eco_cda_res$ecoregion_cda_predicted; audited_df$ecoregion_cda_posterior_prob <- eco_cda_res$ecoregion_cda_posterior_prob; audited_df$ecoregion_can1 <- eco_cda_res$ecoregion_can1; audited_df$ecoregion_can2 <- eco_cda_res$ecoregion_can2; audited_df$ecoregion_loocv_accuracy <- eco_cda_res$loocv_accuracy }
   manova_res <- if (exists("run_multivariate_manova_audit", mode = "function")) run_multivariate_manova_audit(audited_df, cda_cols, gmm_res, output_group_csv = file.path(rep_dir, "manova_group_significance.csv"), output_pairwise_csv = file.path(rep_dir, "manova_pairwise_posthoc.csv"), include_gmm_clusters = FALSE) else NULL

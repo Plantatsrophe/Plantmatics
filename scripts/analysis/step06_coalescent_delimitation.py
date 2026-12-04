@@ -42,7 +42,9 @@ from scripts.analysis.step06_coalescent_alignment_utils import (
     _encode_haplotype_alleles, _expand_gdi_samples, _infer_taxon,
     _load_sample_metadata, _select_models_for_skimmed_fastas,
     compute_svdquartets_support, export_bpp_msci_files, parse_invariant_alignment,
+    run_bpp_a00_summary_if_available,
 )
+from scripts.core.io_utils import resolve_bio_binary
 from scripts.analysis.step06_coalescent_models import (
     _apply_evo_distance, _resolve_max_workers, compute_coalescent_introgression_bf,
     compute_model_corrected_divergence_blocks, select_nucleotide_substitution_model,
@@ -377,10 +379,10 @@ def run_coalescent_delimitation(
         eff_blk = eff_block_len if n_sites >= eff_block_len * 2 else max(20, n_sites // 4 or n_sites)
         block_slices = [(st, min(n_sites, st + eff_blk)) for st in range(0, n_sites, eff_blk) if (min(n_sites, st + eff_blk) - st) >= 15]
 
-        if paup_bin := shutil.which("paup"):
+        if paup_bin := resolve_bio_binary("paup"):
             logger.info("Detected external PAUP* binary (%s); running SVDquartets check alongside Python engine.", paup_bin)
-        if bpp_bin := shutil.which("bpp"):
-            logger.info("Detected external BPP binary (%s); generated control file for MSci.", bpp_bin)
+        if bpp_bin := resolve_bio_binary("bpp"):
+            logger.info("Detected external BPP binary (%s); executing MSC control & A00 validation.", bpp_bin)
 
         primary_spec = select_nucleotide_substitution_model(dict(zip(sids, seqs)), sids, alignment_name=primary_path.name)
         model_rows = list(primary_spec.get("table_rows") or []) + _select_models_for_skimmed_fastas(genomics_dir, [primary_path])
@@ -400,7 +402,8 @@ def run_coalescent_delimitation(
             if len(set(cand_q)) >= 4:
                 svdq_lbls = cand_q
         svdq_df = compute_svdquartets_support(a1, a2, svdq_lbls, sids, n_boot=200, seed=202611)
-        export_bpp_msci_files(sids, taxa_labels, seqs, block_slices, out_dir, substitution_model=best_model)
+        loci_phy, ctl_path = export_bpp_msci_files(sids, taxa_labels, seqs, block_slices, out_dir, substitution_model=best_model)
+        run_bpp_a00_summary_if_available(out_dir, loci_phy, ctl_path, len(set(taxa_labels)), len(block_slices))
         gdi_df, gdi_s_df = compute_coalescent_gdi_delimitation(
             sids, taxa_labels, diff_blk, call_blk, within_het, within_call,
             n_boot=eff_n_boot, substitution_model=best_model, bpp_out_path=out_dir / "bpp_msci_out.txt", shared_ctx=aln_sh_ctx,

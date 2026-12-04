@@ -93,11 +93,11 @@ if (!exists("screen_public_fasta_outliers", mode = "function") || !exists(".empt
     c(geno_dir, out_dir, if (nzchar(out_dir)) dirname(out_dir) else "", if (nzchar(out_dir)) file.path(dirname(out_dir), "genomics") else "")
   ))
   locus_specs <- list(
-    list(locus = "plastid", qfile = "skimmed_plastid_consensus.fasta",
+    list(locus = "plastid", qfiles = c("skimmed_plastid_aligned.fasta", "skimmed_plastid_consensus.fasta"), min_ref_taxa = 1L,
          refs = c("public_packera_111mapping_plastomes.fasta", "public_packera_18complete_plastomes.fasta", "public_packera_plastomes_and_cpdna.fasta")),
-    list(locus = "its", qfile = "skimmed_its_consensus.fasta",
+    list(locus = "its", qfiles = c("skimmed_its_aligned.fasta", "skimmed_its_consensus.fasta"), min_ref_taxa = 1L,
          refs = c("public_packera_its_ets.fasta", "public_packera_bold_barcodes.fasta", "bain_jansen_sequences.fasta")),
-    list(locus = "waxy", qfile = "skimmed_waxy_consensus.fasta",
+    list(locus = "waxy", qfiles = c("skimmed_waxy_aligned.fasta", "skimmed_waxy_consensus.fasta"), min_ref_taxa = 10L,
          refs = c("public_packera_waxy_nuclear.fasta"))
   )
   rows <- list(); audit_list <- list()
@@ -119,6 +119,7 @@ if (!exists("screen_public_fasta_outliers", mode = "function") || !exists(".empt
     }
     if (length(ref_list) == 0L) next
     refs <- do.call(rbind, ref_list)
+    if (length(unique(refs$taxon)) < as.integer(sp$min_ref_taxa)) next
     qc_fa <- NULL
     if (nrow(refs) >= 16L && requireNamespace("digest", quietly = TRUE)) {
       c_dir <- file.path(dirname(tempdir()), "plantmatics_org11_cache"); dir.create(c_dir, recursive = TRUE, showWarnings = FALSE)
@@ -133,12 +134,15 @@ if (!exists("screen_public_fasta_outliers", mode = "function") || !exists(".empt
     }
     if (!is.null(qc_fa$audit_df) && nrow(qc_fa$audit_df) > 0L) audit_list[[length(audit_list) + 1L]] <- qc_fa$audit_df
     refs <- qc_fa$clean_refs; r_km <- qc_fa$clean_kmers
-    qp <- .find_organellar_file(search_dirs, sp$qfile)
+    if (length(unique(refs$taxon)) < as.integer(sp$min_ref_taxa)) next
+    qp <- ""
+    for (qf_cand in sp$qfiles) { qp <- .find_organellar_file(search_dirs, qf_cand); if (nzchar(qp)) break }
     qdf <- .read_fasta_named(qp)
     if (nrow(qdf) == 0L || nrow(refs) == 0L) next
     r_len <- vapply(r_km, length, integer(1L)); valid_r <- which(r_len > 0L)
     if (length(valid_r) == 0L) next
-    r_sk <- lapply(seq_along(r_km), function(ri) if (r_len[ri] > 6000L) r_km[[ri]][endsWith(r_km[[ri]], "AA")] else r_km[[ri]])
+    bal_pat <- "^(AC.{3}GT|GT.{3}AC|TG.{3}CA|CA.{3}TG)"
+    r_sk <- lapply(seq_along(r_km), function(ri) if (r_len[ri] > 6000L) r_km[[ri]][grepl(bal_pat, r_km[[ri]])] else r_km[[ri]])
     r_sk_len <- vapply(r_sk, length, integer(1L))
     if (has_fm) for (ri in valid_r) { if (r_len[ri] >= 3L) fastmatch::fmatch("", r_km[[ri]], nomatch = 0L); if (r_sk_len[ri] >= 3L) fastmatch::fmatch("", r_sk[[ri]], nomatch = 0L) }
     eval_q <- function(qi) {
@@ -147,7 +151,7 @@ if (!exists("screen_public_fasta_outliers", mode = "function") || !exists(".empt
       qf <- .kmers_11(qdf$seq[qi]); qr <- .kmers_11(.revcomp_seq(qdf$seq[qi]))
       q_len <- length(qf); if (q_len < 3L) return(NULL)
       use_q_sk <- q_len > 6000L
-      qf_u <- if (use_q_sk) qf[endsWith(qf, "AA")] else qf; qr_u <- if (use_q_sk) qr[endsWith(qr, "AA")] else qr
+      qf_u <- if (use_q_sk) qf[grepl(bal_pat, qf)] else qf; qr_u <- if (use_q_sk) qr[grepl(bal_pat, qr)] else qr
       q_eff <- length(qf_u); if (q_eff < 3L) { qf_u <- qf; qr_u <- qr; q_eff <- q_len; use_q_sk <- FALSE }
       best <- list(score = -1, sh = 0L, cont = 0.0, jac = 0.0, ri = NA_integer_)
       for (ri in valid_r) {

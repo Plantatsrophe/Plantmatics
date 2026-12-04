@@ -187,3 +187,24 @@ def _fetch_dryad_packera_files(
 
 _obtain_dryad_token = _resolve_dryad_bearer_token
 _fetch_dryad = _fetch_dryad_packera_files
+
+
+def detect_dryad_file_kind(path: Path) -> str:
+    """Classify a staged Dryad file as `dna_fasta_alignment`, `multi_newick_genetrees`, `species_tree`, or `other`."""
+    if not path.is_file():
+        return "other"
+    try:
+        head_lines = [ln.strip() for ln in path.read_text(encoding="utf-8", errors="ignore").splitlines()[:40] if ln.strip()]
+    except OSError:
+        return "other"
+    if not head_lines:
+        return "other"
+    if head_lines[0].startswith(">"):
+        return "dna_fasta_alignment"
+    nwk_cnt = sum(1 for ln in head_lines if ln.startswith("(") and ";" in ln)
+    if nwk_cnt >= 2:
+        return "multi_newick_genetrees"
+    if nwk_cnt == 1 or head_lines[0].upper().startswith("#NEXUS"):
+        return "species_tree"
+    return "other"
+

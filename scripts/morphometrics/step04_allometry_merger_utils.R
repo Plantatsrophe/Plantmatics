@@ -142,14 +142,11 @@ fit_gmm_em_pure <- function(X, max_k = 8, tol = 1e-5, max_iter = 150, X_eval = N
 
 merge_manifest_petiole_traits_by_individual <- function(agg_df, man_cand) {
   if (is.null(agg_df) || nrow(agg_df) == 0L || is.null(man_cand) || !nzchar(man_cand) || !file.exists(man_cand)) return(agg_df)
-  mm_cols <- c("petiole_length_mm", "blade_length_mm", "lamina_trace_length_mm")
-  arch_med_cols <- c("base_angle_deg", "apex_angle_deg", "lamina_curvature", "basal_cordate_index", "margin_serration_index", "margin_tooth_acuteness", "terminal_lobe_area_frac")
+  mm_cols <- c("petiole_length_mm", "blade_length_mm", "lamina_trace_length_mm"); arch_med_cols <- c("base_angle_deg", "apex_angle_deg", "lamina_curvature", "basal_cordate_index", "margin_serration_index", "margin_tooth_acuteness", "terminal_lobe_area_frac")
   phot_cols <- c("blade_cie_l_norm", "blade_cie_l_sd", "blade_cie_l_q85_sheet_delta", "blade_cie_l_sheet_delta", "basal_zone_cie_l_delta", "blade_cie_a_delta", "blade_cie_b_delta", "blade_cie_a_browning_delta", "blade_cie_b_yellowing_delta")
   target_pcols <- c(mm_cols, "petiole_to_blade_ratio", arch_med_cols, phot_cols, "abaxial_cie_l_sheet_delta", "abaxial_leaf_fraction")
-  need_cols <- target_pcols[vapply(target_pcols, function(cl) !(cl %in% names(agg_df)) || any(is.na(agg_df[[cl]])), logical(1))]
-  if (length(need_cols) == 0L) return(agg_df)
-  man_df <- tryCatch(utils::read.csv(man_cand, stringsAsFactors = FALSE), error = function(e) NULL)
-  if (is.null(man_df) || nrow(man_df) == 0L || !("catalogNumber" %in% names(man_df))) return(agg_df)
+  need_cols <- target_pcols[vapply(target_pcols, function(cl) !(cl %in% names(agg_df)) || any(is.na(agg_df[[cl]])), logical(1))]; if (length(need_cols) == 0L) return(agg_df)
+  man_df <- tryCatch(utils::read.csv(man_cand, stringsAsFactors = FALSE), error = function(e) NULL); if (is.null(man_df) || nrow(man_df) == 0L || !("catalogNumber" %in% names(man_df))) return(agg_df)
   if ("efa_qc_pass" %in% names(man_df)) {
     eq_m <- tolower(trimws(as.character(man_df$efa_qc_pass)))
     man_df <- man_df[is.na(eq_m) | !(eq_m %in% c("0", "0.0", "false", "f", "no")), , drop = FALSE]
@@ -234,6 +231,7 @@ merge_reproductive_traits_by_individual <- function(agg_df, repro_path) {
   }
   cand_r <- c("AR_inv", "radiate_head_fraction", "capitula_count", "corymb_head_count_est", "anthesis_head_count", "fruiting_head_count", "Flower_MANY", "Seed_Fruit_MANY",
               "log1p_capitulum_count", "involucre_height_px", "involucre_width_px", "involucre_height_mm", "involucre_width_mm",
+              "phyllary_tip_melanism_l", "phyllary_tip_melanism_a", "corymb_span_mm", "corymb_flatness_ratio", "corymb_peduncle_spacing_mm",
               "plant_height_mm", "plant_height_cm", "scape_to_basal_leaf_ratio", "is_bent_stem")
   r_val_cols <- intersect(names(repro_df), cand_r)
   r_val_cols <- r_val_cols[vapply(r_val_cols, function(cl) !(cl %in% names(agg_df)) || any(is.na(agg_df[[cl]])), logical(1))]
@@ -280,7 +278,7 @@ merge_reproductive_traits_by_individual <- function(agg_df, repro_path) {
   attr(morpho_df, "allometry_corrected_scalars") <- TRUE; morpho_df
 }
 
-audit_institutional_batch_effects <- function(morpho_df, output_csv = "outputs/reports/institutional_batch_effect_audit.csv", min_obs = 15, selected_features = NULL) {
+audit_institutional_batch_effects <- function(morpho_df, output_csv = "outputs/reports/institutional_batch_effect_audit.csv", min_obs = 15, selected_features = NULL, pre_quarantine_audit = NULL) {
   if (!("institutionCode" %in% names(morpho_df))) return(NULL)
   dyn_sel <- if (!is.null(selected_features) && length(selected_features) > 0L) intersect(as.character(selected_features), names(morpho_df)) else discover_sorted_morph_cols(morpho_df, "^PC[0-9]+$")
   test_feats <- unique(c(intersect(c("PC1", "PC2"), names(morpho_df)), dyn_sel))
@@ -321,6 +319,10 @@ audit_institutional_batch_effects <- function(morpho_df, output_csv = "outputs/r
   if (length(rows_out) == 0L) return(NULL)
   anova_df <- do.call(rbind, rows_out); inst_rows <- which(anova_df$Term == "institutionCode"); q_bh <- stats::p.adjust(raw_ps, method = "BH"); anova_df$p_value_bh[inst_rows] <- signif(q_bh, 4)
   anova_df$Batch_Effect_Status[inst_rows] <- ifelse(anova_df$partial_eta_sq[inst_rows] >= 0.05 & q_bh < 0.05, "Exceeds 0.05 (q_BH < 0.05)", ifelse(anova_df$partial_eta_sq[inst_rows] < 0.05, "Pass (<0.05)", "Pass (q_BH >= 0.05)"))
+  if (is.data.frame(pre_quarantine_audit) && nrow(pre_quarantine_audit) > 0L && all(c("feature", "partial_eta_sq", "p_value_bh", "quarantined") %in% names(pre_quarantine_audit))) {
+    pq_q <- pre_quarantine_audit[(as.logical(pre_quarantine_audit$quarantined) %in% TRUE) & !(pre_quarantine_audit$feature %in% unique(anova_df$Response)), , drop = FALSE]
+    if (nrow(pq_q) > 0L) anova_df <- rbind(anova_df, data.frame(Response = pq_q$feature, Term = "institutionCode", Df = NA_integer_, Sum_Sq = NA_real_, Mean_Sq = NA_real_, F_value = NA_real_, p_value = pq_q$p_value_bh, P_value = pq_q$p_value_bh, p_value_bh = pq_q$p_value_bh, R_squared = round(pq_q$partial_eta_sq, 4), Adj_R_squared = NA_real_, partial_eta_sq = round(pq_q$partial_eta_sq, 4), pre_eb_partial_eta_sq = round(pq_q$partial_eta_sq, 4), Batch_Effect_Status = "Quarantined (Pre-Modeling Gate)", stringsAsFactors = FALSE))
+  }
   if (!is.null(output_csv) && nzchar(output_csv)) { dir.create(dirname(output_csv), recursive = TRUE, showWarnings = FALSE); tmp_ba <- paste0(output_csv, ".", Sys.getpid(), ".tmp"); write.csv(anova_df, file = tmp_ba, row.names = FALSE); file.rename(tmp_ba, output_csv) }
   invisible(list(lm_pc1 = fits[["PC1"]], lm_pc2 = fits[["PC2"]], models = fits, anova_table = anova_df))
 }

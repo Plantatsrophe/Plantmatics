@@ -89,11 +89,13 @@ render_step04_allometry_png <- function(sub_df, r2_size = 0.0, p_size = 1.0, r2_
                   subtitle = sub_stats, x = x_size_lbl, y = sprintf("Primary Foliar Shape (%s)", y_cand))
   p_reg <- add_nomenclatural_type_layer_gg(p_reg, sub_a, "cs_x", "shape_y") + ggplot2::theme(legend.position = "none")
 
-  # Panel B: Within-Taxon Allometric Slope Forest Plot (drops duplicate residual PCA!)
+  # Panel B: Weighted Within-Taxon Allometric Slope Forest Plot
+  sub_a$.wt_a <- if ("eff_weight" %in% names(sub_a)) suppressWarnings(as.numeric(sub_a$eff_weight)) else if ("authority_weight" %in% names(sub_a)) suppressWarnings(as.numeric(sub_a$authority_weight)) else rep(1.0, nrow(sub_a))
+  sub_a$.wt_a[!is.finite(sub_a$.wt_a) | sub_a$.wt_a <= 0.0] <- 1.0
   slope_rows <- lapply(active_groups, function(g) {
     sg <- sub_a[sub_a$plot_group == g, , drop = FALSE]
     if (nrow(sg) < 6L || stats::sd(sg$cs_x) < 1e-6) return(NULL)
-    fit_g <- tryCatch(stats::lm(shape_y ~ cs_x, data = sg), error = function(e) NULL)
+    fit_g <- tryCatch(stats::lm(shape_y ~ cs_x, data = sg, weights = sg$.wt_a), error = function(e) NULL)
     if (is.null(fit_g)) return(NULL)
     sm <- tryCatch(summary(fit_g)$coefficients, error = function(e) NULL)
     if (is.null(sm) || nrow(sm) < 2L || any(!is.finite(sm[2L, 1:2]))) return(NULL)
@@ -105,7 +107,7 @@ render_step04_allometry_png <- function(sub_df, r2_size = 0.0, p_size = 1.0, r2_
     sdf <- do.call(rbind, slope_rows)
     sdf <- sdf[order(sdf$beta, decreasing = FALSE), , drop = FALSE]
     sdf$group <- factor(sdf$group, levels = sdf$group)
-    pooled_beta <- tryCatch(stats::coef(stats::lm(shape_y ~ cs_x + plot_group, data = sub_a))[["cs_x"]], error = function(e) NA_real_)
+    pooled_beta <- tryCatch(stats::coef(stats::lm(shape_y ~ cs_x + plot_group, data = sub_a, weights = sub_a$.wt_a))[["cs_x"]], error = function(e) NA_real_)
     p_f <- ggplot2::ggplot(sdf, ggplot2::aes(y = .data$group, color = .data$group)) +
       ggplot2::geom_vline(ggplot2::aes(xintercept = 0, linetype = "Null Slope (0)"), color = "#64748B", linewidth = 0.6)
     if (is.finite(pooled_beta)) p_f <- p_f + ggplot2::geom_vline(ggplot2::aes(xintercept = pooled_beta, linetype = "Pooled Within-Taxon Slope"), color = "#D55E00", linewidth = 0.65)
@@ -312,21 +314,24 @@ render_step04_ecoregion_batch_png <- function(audit_df, eco_cda_res = NULL, gmm_
     r2_col <- intersect(c("Partial_R2_Institution", "partial_eta_sq", "R_squared", "R2_Institution", "R2", "eta_sq"), names(batch_df))[1L]
     q_col <- intersect(c("p_value_bh", "p_adj_bh", "q_value_BH", "p_adj", "q_value", "p_value", "P_value"), names(batch_df))[1L]
     if (!is.na(f_col) && !is.na(r2_col)) {
+      st_col <- intersect(c("Batch_Effect_Status", "status"), names(batch_df))[1L]
       b <- data.frame(feat = as.character(batch_df[[f_col]]), r2 = suppressWarnings(as.numeric(batch_df[[r2_col]])),
-                      qval = if (!is.na(q_col)) suppressWarnings(as.numeric(batch_df[[q_col]])) else rep(1.0, nrow(batch_df)), stringsAsFactors = FALSE)
+                      qval = if (!is.na(q_col)) suppressWarnings(as.numeric(batch_df[[q_col]])) else rep(1.0, nrow(batch_df)),
+                      is_q = if (!is.na(st_col)) grepl("Quarantined", as.character(batch_df[[st_col]]), ignore.case = TRUE) else rep(FALSE, nrow(batch_df)),
+                      stringsAsFactors = FALSE)
       b <- b[is.finite(b$r2) & !is.na(b$feat) & nzchar(b$feat), , drop = FALSE]
       b <- b[!duplicated(b$feat), , drop = FALSE]
       bdf <- utils::head(b[order(b$r2, decreasing = TRUE), , drop = FALSE], 20L)
     }
     if (nrow(bdf) > 0L) {
-      bdf$sig <- ifelse(!is.na(bdf$qval) & bdf$qval < 0.05 & bdf$r2 >= 0.05, "Quarantined / Flagged (R2 >= 0.05)", "Clean (< 5% Institutional Variance)")
+      bdf$sig <- ifelse(bdf$is_q | (!is.na(bdf$qval) & bdf$qval < 0.05 & bdf$r2 >= 0.05), "Quarantined / Flagged", "Clean (< Threshold)")
       bdf$feat_lbl <- if (exists("format_morph_trait_labels", mode = "function")) format_morph_trait_labels(bdf$feat) else bdf$feat
       bdf$feat_lbl <- factor(bdf$feat_lbl, levels = unique(bdf$feat_lbl[order(bdf$r2)]))
       ggplot2::ggplot(bdf, ggplot2::aes(x = .data$r2, y = .data$feat_lbl, color = .data$sig)) +
         ggplot2::geom_vline(xintercept = c(0.03, 0.05), linetype = c("dotted", "dashed"), color = c("#64748B", "#D55E00"), linewidth = 0.6) +
         ggplot2::geom_segment(ggplot2::aes(x = 0, xend = .data$r2, y = .data$feat_lbl, yend = .data$feat_lbl), linewidth = 0.85) +
         ggplot2::geom_point(shape = 21L, fill = "white", size = 2.6, stroke = 1.1) +
-        ggplot2::scale_color_manual(values = c("Clean (< 5% Institutional Variance)" = "#0072B2", "Quarantined / Flagged (R2 >= 0.05)" = "#D55E00"), name = NULL) +
+        ggplot2::scale_color_manual(values = c("Clean (< Threshold)" = "#0072B2", "Quarantined / Flagged" = "#D55E00"), name = NULL) +
         theme_packera_pub(base_size = 9.0) + ggplot2::theme(legend.position = "bottom") +
         ggplot2::labs(title = "A. Institutional Herbarium Batch Quarantine Audit",
                       subtitle = "Taxon + ecoregion ANCOVA partial R2 (dotted=3% visual, dashed=5% physical)",

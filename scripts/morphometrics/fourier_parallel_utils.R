@@ -138,7 +138,9 @@ run_parallel_momocs_efa <- function(coo_list, fac_df, nb_h, calibrate_fn) {
     fac_df$log_centsize <- ifelse(cal_ok & !is.na(fac_df$centroid_size) & fac_df$centroid_size > 0, round(log10(fac_df$centroid_size), 6), NA_real_)
   }
   out_obj <- Momocs::Out(scaled_coos, fac = fac_df)
-  h_opt <- calibrate_fn(out_obj, nb_h = nb_h)
+  h_opt_raw <- calibrate_fn(out_obj, nb_h = nb_h)
+  h_opt <- as.integer(h_opt_raw)
+  if (!is.null(attr(h_opt_raw, "harmonic_power_profile"))) attr(h_opt, "harmonic_power_profile") <- attr(h_opt_raw, "harmonic_power_profile")
 
   efa_chunk_fn <- function(idx_vec) {
     sub_out <- Momocs::Out(scaled_coos[idx_vec])
@@ -152,12 +154,12 @@ run_parallel_momocs_efa <- function(coo_list, fac_df, nb_h, calibrate_fn) {
   harm_mat <- do.call(rbind, coe_chunks)
   rownames(harm_mat) <- names(scaled_coos)
   ef_res <- tryCatch({
-    tpl <- Momocs::efourier(Momocs::slice(out_obj, 1L), nb.h = h_opt, norm = FALSE, start = FALSE)
+    tpl <- Momocs::efourier(Momocs::Out(scaled_coos[1L]), nb.h = h_opt, norm = FALSE, start = FALSE)
     tpl$coe <- harm_mat
     tpl$fac <- fac_df
     tpl
   }, error = function(e) list(coe = harm_mat, fac = fac_df))
-  list(out_obj = out_obj, fac_df = fac_df, h_opt = as.integer(h_opt), ef_res = ef_res, harm_mat = harm_mat)
+  list(out_obj = out_obj, fac_df = fac_df, h_opt = h_opt, ef_res = ef_res, harm_mat = harm_mat)
 }
 
 aggregate_step03_otu_medians_fast <- function(closed_leaf_df, all_harm_cols, sym_names) {

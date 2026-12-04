@@ -80,6 +80,11 @@ def _classify_cytotype(
     n_val: Optional[int], sp_2n: int, b_chr: int, approx: int, raw_str: str, force_odd: bool = False,
 ) -> Dict[str, Any]:
     bx, pl = (22, _X22[sp_2n]) if sp_2n in _X22 else ((23, _X23[sp_2n]) if sp_2n in _X23 else (None, None))
+    if pl is None:
+        for k in range(2, 9):
+            if (22 * k - min(6, k)) <= sp_2n <= (23 * k + 2):
+                pl = k
+                break
     is_odd = int(force_odd or pl is None or pl in (3, 5, 7) or sp_2n % 2 == 1)
     n_eff = None if (force_odd or sp_2n % 2 == 1) else (sp_2n // 2 if (pl is not None and n_val is None) else n_val)
     return {
@@ -179,6 +184,7 @@ def resolve_packera_cytology_taxon(
     }
     for src in (_default_db_synonyms(), _DYNAMIC_SYNONYM_TO_CANONICAL, synonym_map or {}):
         smap.update({str(k).strip().lower(): v for k, v in src.items() if isinstance(v, str) and v.startswith("Packera ")})
+    smap.update({"packera schweinitzitziana": "Packera schweinitziana", "packera insulae-regalia": "Packera insulae-regalis", "packera millefolia": "Packera millefolium"})
     binom, is_sen = f"{words[0].lower()} {words[1].lower()}", words[0].lower() in ("senecio", "cineraria")
     if re.search(r"\bledeb\.?\b", orig, re.I) or ((is_sen or "tomentos" in orig.lower()) and sporophytic_2n is not None and int(sporophytic_2n) in _OLD_WORLD_2N):
         return None

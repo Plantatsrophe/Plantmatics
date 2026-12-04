@@ -98,7 +98,9 @@ adjudicate_lineage_ranks <- function(df, lin_res, oof_res, pair_df, key_df, foca
   nt_bz_v <- if ("nearest_type_basionym_edaphic_z" %in% names(df)) suppressWarnings(as.numeric(df$nearest_type_basionym_edaphic_z)) else rep(NA_real_, nrow(df))
   ht_v <- if ("habitat_text_class" %in% names(df)) .nz_s06d(df$habitat_text_class) else if (exists("parse_herbarium_habitat_text", mode = "function")) .nz_s06d(parse_herbarium_habitat_text(df)) else rep("Unrecorded", nrow(df))
 
-  any_iqr_key <- nrow(key_df) > 0L && any(isTRUE(key_df$has_non_overlapping_iqr) | key_df$has_non_overlapping_iqr == TRUE)
+  req_k_n <- if (nrow(df) >= 50L) 10L else 4L
+  key_ok_n <- if ("min_group_n" %in% names(key_df)) (suppressWarnings(as.integer(key_df$min_group_n)) >= req_k_n) else rep(TRUE, nrow(key_df))
+  any_iqr_key <- nrow(key_df) > 0L && any((key_df$has_non_overlapping_iqr %in% TRUE) & key_ok_n)
   rows_out <- list()
   for (g in valid_lin) {
     idx <- which(!is.na(lin_res$lineage) & lin_res$lineage == g)

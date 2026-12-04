@@ -427,7 +427,8 @@ build_dichotomous_key_table <- function(df, lineage_vec) {
     if (identical(tr, "capitula_count")) v[!is.finite(v) | v < 1.0] <- NA_real_
     ok <- !is.na(lineage_vec) & is.finite(v)
     cnt_by_g <- table(factor(lineage_vec[ok], levels = valid_lin))
-    if (any(cnt_by_g < 4L)) next
+    min_g_n <- min(as.integer(cnt_by_g))
+    if (min_g_n < 4L) next
     kw <- tryCatch(stats::kruskal.test(v[ok] ~ factor(lineage_vec[ok])), error = function(e) NULL)
     if (is.null(kw)) next
     N_ok <- sum(ok); G_ok <- length(valid_lin)
@@ -439,12 +440,15 @@ build_dichotomous_key_table <- function(df, lineage_vec) {
       q25_v[k] <- qs[1L]; q75_v[k] <- qs[3L]
       summ_parts[k] <- sprintf("%s: %.2f [%.2f to %.2f] (n=%d)", valid_lin[k], qs[2L], qs[1L], qs[3L], length(vg))
     }
+    req_iqr_n <- if (nrow(df) >= 50L) 10L else 4L
     non_ov <- FALSE
-    for (a in seq_len(G_ok - 1L)) for (b in (a + 1L):G_ok) {
-      if (q25_v[a] > q75_v[b] || q25_v[b] > q75_v[a]) non_ov <- TRUE
+    if (min_g_n >= req_iqr_n) {
+      for (a in seq_len(G_ok - 1L)) for (b in (a + 1L):G_ok) {
+        if (q25_v[a] > q75_v[b] || q25_v[b] > q75_v[a]) non_ov <- TRUE
+      }
     }
     rows_k[[length(rows_k) + 1L]] <- data.frame(
-      trait_name = tr, is_physical_mm = (tr %in% mm_traits), n_measured = N_ok,
+      trait_name = tr, is_physical_mm = (tr %in% mm_traits), n_measured = N_ok, min_group_n = min_g_n,
       kw_statistic = round(as.numeric(kw$statistic), 2), kw_p_value = as.numeric(kw$p.value),
       eta_sq = round(eta_h, 4), has_non_overlapping_iqr = non_ov,
       lineage_iqr_summary = paste(summ_parts, collapse = " | "), stringsAsFactors = FALSE

@@ -12,20 +12,17 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   out
 }
 .pick_bool_prop <- function(df, cols, default = FALSE) { for (c in cols) if (c %in% names(df)) return(.safe_bool_prop(df[[c]])); rep(default, nrow(df)) }
-
 .is_type_prop <- function(df) {
   if (nrow(df) == 0L) return(logical(0))
   ts <- .pick_chr_prop(df, c("typeStatus", "type_status"), "")
   .pick_bool_prop(df, "is_type_specimen", FALSE) | (.pick_chr_prop(df, c("authority_tier", "determiner_tier"), "") == "Tier_0_Type_Anchor") |
     (grepl("type", ts, ignore.case = TRUE) & !grepl("non[- ]?type|not a type", ts, ignore.case = TRUE))
 }
-
 .is_step07_quarantined_concept_prop <- function(df) {
   if (nrow(df) == 0L) return(logical(0))
   (trimws(.pick_chr_prop(df, "anchor_tier_source", "")) %in% c("Passive_Heterotypic_Type_Audit", "Passive_Type_Uncertain_Coord", "Passive_Open_or_Hybrid_Concept")) |
     (trimws(.pick_chr_prop(df, "concept_synonymy_status", "")) == "Heterotypic_Synonym") | .pick_bool_prop(df, "is_open_or_hybrid_concept", FALSE)
 }
-
 if (!exists(".is_step07_centroid_coord", mode = "function")) {
   .is_step07_centroid_coord <- function(df) {
     n <- nrow(df); if (n == 0L) return(logical(0)); if (!("is_centroid_or_inst_coord" %in% names(df))) return(rep(FALSE, n))
@@ -252,4 +249,10 @@ if (!exists(".is_step07_centroid_coord", mode = "function")) {
     if (length(tb) > 0L && (as.numeric(tb[1L]) / length(a_idx)) >= 0.75) return(list(conflict = FALSE, gdi = stats::median(g_col[a_idx[pred[a_idx] == names(tb)[1L]]]), pl = c_pl))
   }
   list(conflict = FALSE, gdi = NA_real_, pl = c_pl)
+}
+
+.passes_gdi_spatial_gate_prop <- function(i, cand, src_ok, pred, lat, lon, is_cent, eco_l3, max_km = 150.0) {
+  if (!is.finite(lat[i]) || !is.finite(lon[i]) || isTRUE(is_cent[i])) return(TRUE)
+  anc <- which(src_ok & pred == cand & is.finite(lat) & is.finite(lon) & !is_cent); if (length(anc) == 0L) return(TRUE)
+  (nzchar(eco_l3[i]) && any(nzchar(eco_l3[anc]) & eco_l3[anc] == eco_l3[i])) || (min(.haversine_km_vec(lat[i], lon[i], lat[anc], lon[anc]), na.rm = TRUE) <= max_km)
 }

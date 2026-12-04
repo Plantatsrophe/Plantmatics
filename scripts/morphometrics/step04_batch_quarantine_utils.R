@@ -9,8 +9,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 STEP04_UNCONDITIONAL_QUARANTINE_COLS <- c(
   "radiate_head_fraction", "radiate_head_fraction_std", "AR_inv", "AR_inv_std",
-  "ray_corona_protrusion", "ray_corona_protrusion_std",
-  "ray_fourier_power", "ray_fourier_power_std"
+  "involucre_width_mm", "involucre_width_mm_std"
 )
 
 STEP04_RETIRED_VESTITURE_REGEX <- "^(vest_|axil_wool_|phyllary_glcm_contrast|blade_cie_|basal_zone_cie_|abaxial_cie_|cauline_cie_|basal_to_cauline_wool_delta)"
@@ -23,7 +22,7 @@ STEP04_TIER2_LEAF_RAW <- c(
 )
 
 STEP04_TIER2_ORGAN_RAW <- c(
-  "involucre_height_mm", "involucre_width_mm",
+  "involucre_height_mm",
   "root_spread_ar", "stolon_bridge_score", "root_crown_width_mm",
   "root_branching_density",
   "phyllary_tip_melanism_l", "phyllary_tip_melanism_a",
@@ -101,8 +100,17 @@ add_step04_log_size_and_tier2_cols <- function(closed_df, ref_idx) {
     lc <- suppressWarnings(as.numeric(closed_df$log_centsize_mm)); lc[!cal_ok] <- NA_real_
     closed_df$log_centsize_mm <- lc
   }
-  # Apply EB institutional centering on macroscopic Tier 2 capitulum/phyllary visual columns
-  vis_t2 <- intersect(c("phyllary_tip_melanism_l", "phyllary_tip_melanism_a", grep("^ray_", names(closed_df), value = TRUE)), names(closed_df))
+  # Preserve raw pre-EB visual columns for strictly fold-internal EB inside HGB CV, then center for unsupervised tables
+  vis_t2 <- intersect(c("phyllary_tip_melanism_l", "phyllary_tip_melanism_a"), names(closed_df))
+  raw_vis_map <- list()
+  for (vc in vis_t2) {
+    vv <- suppressWarnings(as.numeric(closed_df[[vc]])); vf <- which(is.finite(vv))
+    if (length(vf) >= 5L) {
+      vr <- intersect(vf, ref_idx); if (length(vr) < 3L) vr <- vf
+      s_v <- stats::sd(vv[vr]); if (is.finite(s_v) && s_v > 1e-6) { ov <- rep(NA_real_, n); ov[vf] <- round((vv[vf] - mean(vv[vr])) / s_v, 5); raw_vis_map[[paste0(vc, "_std")]] <- ov }
+    }
+  }
+  if (length(raw_vis_map) > 0L) attr(closed_df, "raw_pre_eb_visual_std") <- raw_vis_map
   if (length(vis_t2) > 0L && exists("apply_eb_institution_batch_centering", mode = "function")) {
     closed_df <- apply_eb_institution_batch_centering(closed_df, target_cols = vis_t2, min_inst_n = 10L)
   }
@@ -205,13 +213,14 @@ evaluate_step04_batch_quarantine <- function(df, cand_cols, ref_mask = NULL, phy
 build_step04_mfa_blocks <- function(closed_df, pc_cols, kept_std_cols, ref_idx, min_cov = 0.70) {
   has_c <- function(cl) (cl %in% names(closed_df)) && (mean(is.finite(suppressWarnings(as.numeric(closed_df[[cl]][ref_idx])))) >= min_cov) && isTRUE(stats::sd(suppressWarnings(as.numeric(closed_df[[cl]][ref_idx])), na.rm = TRUE) > 1e-6)
   pool <- kept_std_cols[vapply(kept_std_cols, has_c, logical(1L))]
+  sz_raw_use <- if ("log_centsize_mm_std" %in% pool) setdiff(STEP04_LOG_SIZE_RAW, "log_area_mm2") else STEP04_LOG_SIZE_RAW
   blocks <- list(
     Outline = intersect(pc_cols, names(closed_df)),
     ECT = intersect(c(paste0("ECT_PC", seq_len(8L), "_std"), "ect_lobe_complexity_std", "rosette_ECT1_iqr_std"), pool),
-    Size = intersect(c(paste0(STEP04_LOG_SIZE_RAW, "_std"), "bas_blade_wid_q75_std", "bas_blade_wid_iqr_std"), pool),
+    Size = intersect(c(paste0(sz_raw_use, "_std"), "bas_blade_wid_q75_std", "bas_blade_wid_iqr_std"), pool),
     MarginBase = intersect(c("basal_cordate_index_std", "bas_bci_max_std", "solidity_std", "q25_solidity_std", "dissection_index_std", "margin_serration_index_std", "margin_tooth_acuteness_std", "base_angle_deg_std", "apex_angle_deg_std", "lamina_curvature_std", "aspect_ratio_std", "petiole_to_blade_ratio_std", "sinus_indentation_ratio_std", "lateral_lobe_count_std", "tooth_freq_per_cm_std", "abs_C1_med_std", "abs_B2_med_std", "within_rosette_efa_dispersion_std"), pool),
     Ontogeny = intersect(c("ontogeny_efa_slope_pc1_std", "ontogeny_ect_slope_pc1_std", "ontogeny_solidity_slope_std", "ontogeny_ar_slope_std", "ontogeny_mid_curvature_std", "heteroblasty_efa_distance_std", "heteroblasty_ect_distance_std", "basal_vs_cauline_solidity_delta_std", "cauline_solidity_med_std", "cauline_dissection_index_med_std"), pool),
-    Reproductive = intersect(c("log1p_capitulum_count_std", "involucre_height_mm_std", "involucre_width_mm_std", "phyllary_tip_melanism_l_std", "phyllary_tip_melanism_a_std", "corymb_span_mm_std", "corymb_flatness_ratio_std", "corymb_peduncle_spacing_mm_std"), pool),
+    Reproductive = intersect(c("log1p_capitulum_count_std", "involucre_height_mm_std", "phyllary_tip_melanism_l_std", "phyllary_tip_melanism_a_std", "corymb_span_mm_std", "corymb_flatness_ratio_std", "corymb_peduncle_spacing_mm_std"), pool),
     RootHabit = intersect(c("root_spread_ar_std", "stolon_bridge_score_std", "root_crown_width_mm_std", "root_branching_density_std"), pool)
   )
   blocks[lengths(blocks) >= 1L]
@@ -285,12 +294,12 @@ project_multiblock_mfa_gmm_space <- function(df, mfa_blocks, ref_mask, n_pcs = 6
   if (is.null(sv_all) || ncol(sv_all$v) < 2L) return(NULL)
   k_out <- max(2L, min(as.integer(n_pcs), ncol(sv_all$v), sum(sv_all$d > 1e-6)))
   scores <- Z_mfa %*% sv_all$v[, seq_len(k_out), drop = FALSE]
-  # Scale MFA scores to unit variance on active anchors for numerical Mclust/Student-t stability
-  sc_sd <- apply(scores[ref_i, , drop = FALSE], 2L, stats::sd)
-  sc_sd[!is.finite(sc_sd) | sc_sd <= 1e-6] <- 1.0
-  scores <- sweep(scores, 2L, sc_sd, "/")
+  # Normalize all MFA axes by scalar sd(MFA_PC1) to preserve Escofier-Pages singular value hierarchy
+  sc_norm <- stats::sd(scores[ref_i, 1L])
+  if (!is.finite(sc_norm) || sc_norm <= 1e-6) sc_norm <- 1.0
+  scores <- scores / sc_norm
   colnames(scores) <- paste0("MFA_PC", seq_len(k_out))
-  list(X_mfa = scores, block_names = names(blk_mats), used_cols = unique(used_cols))
+  list(X_mfa = scores, block_names = names(blk_mats), used_cols = unique(used_cols), singular_values = sv_all$d[seq_len(k_out)])
 }
 
 run_step04_student_t_consensus <- function(X_core, max_k = 6L, seed = 42L) {
@@ -330,15 +339,20 @@ apply_step04_hgb_multiorgan_companion <- function(df, cda_res, hgb_cols, core_co
   eff_w <- (if (!is.null(cda_res$authority_weight)) as.numeric(cda_res$authority_weight) else rep(1.0, n)) * (if ("spatial_balance_weight" %in% names(df)) suppressWarnings(as.numeric(df$spatial_balance_weight)) else rep(1.0, n))
   eff_w[!is.finite(eff_w) | eff_w <= 0] <- 1.0
   pay <- data.frame(is_active = as.logical(cda_res$is_active), species_standardized = as.character(df$species_standardized), eff_weight = eff_w, institutionCode = inst_v, spatial_block_id = sb_id, stringsAsFactors = FALSE)
-  for (cl in unique(c(hgb_use, core_use))) pay[[cl]] <- suppressWarnings(as.numeric(df[[cl]]))
-  if (!is.null(cda_res$post_probs) && ncol(cda_res$post_probs) == length(g_lvls)) {
-    for (k in seq_along(g_lvls)) pay[[paste0("lda_p_", k - 1L)]] <- round(as.numeric(cda_res$post_probs[, k]), 6)
+  raw_vis <- attr(df, "raw_pre_eb_visual_std"); use_fold_eb <- FALSE
+  for (cl in unique(c(hgb_use, core_use))) {
+    if (is.list(raw_vis) && (cl %in% names(raw_vis)) && length(raw_vis[[cl]]) == n) { pay[[cl]] <- as.numeric(raw_vis[[cl]]); use_fold_eb <- TRUE }
+    else pay[[cl]] <- suppressWarnings(as.numeric(df[[cl]]))
+  }
+  lda_src <- if (!is.null(cda_res$oof_post_probs) && is.matrix(cda_res$oof_post_probs) && ncol(cda_res$oof_post_probs) == length(g_lvls)) cda_res$oof_post_probs else cda_res$post_probs
+  if (!is.null(lda_src) && ncol(lda_src) == length(g_lvls)) {
+    for (k in seq_along(g_lvls)) pay[[paste0("lda_p_", k - 1L)]] <- round(as.numeric(lda_src[, k]), 6)
   }
   in_csv <- file.path(td, "hgb_in.csv"); meta_js <- file.path(td, "meta.json"); out_csv <- file.path(td, "hgb_out.csv"); sum_js <- file.path(td, "sum.json")
   bench_csv <- if (!is.null(rep_dir) && nzchar(rep_dir)) file.path(rep_dir, "morph_cv_loio_benchmark.csv") else ""
   if (nzchar(bench_csv)) dir.create(dirname(bench_csv), recursive = TRUE, showWarnings = FALSE)
   if (requireNamespace("data.table", quietly = TRUE)) data.table::fwrite(pay, in_csv, na = "") else utils::write.csv(pay, in_csv, row.names = FALSE, na = "")
-  meta_obj <- list(classes = g_lvls, hgb_cols = hgb_use, core_cols = if (length(core_use) >= 2L) core_use else hgb_use, vis_cols = hgb_use[is_step04_visual_batch_trait(hgb_use)], eb_already_applied = TRUE, prior_alpha = cfg_v2$cda_prior_tempering_alpha, seed = as.integer(seed), hgb_blend_weight = 0.65, rare_taxon_n_max = 100L)
+  meta_obj <- list(classes = g_lvls, hgb_cols = hgb_use, core_cols = if (length(core_use) >= 2L) core_use else hgb_use, vis_cols = hgb_use[is_step04_visual_batch_trait(hgb_use)], eb_already_applied = !use_fold_eb, prior_alpha = cfg_v2$cda_prior_tempering_alpha, seed = as.integer(seed), hgb_blend_weight = 0.65, rare_taxon_n_max = 100L)
   jsonlite::write_json(meta_obj, meta_js, auto_unbox = TRUE)
   cmd_args <- c("-m", "scripts.morphometrics.step04_hgb_student_t_bridge", "classify", "--input-csv", in_csv, "--meta-json", meta_js, "--output-csv", out_csv, "--summary-json", sum_js)
   if (nzchar(bench_csv)) cmd_args <- c(cmd_args, "--benchmark-csv", bench_csv)
@@ -350,8 +364,10 @@ apply_step04_hgb_multiorgan_companion <- function(df, cda_res, hgb_cols, core_co
   P_ens <- as.matrix(out_h[, paste0("ens_p_", seq_along(g_lvls) - 1L), drop = FALSE]); colnames(P_ens) <- g_lvls
   top1 <- max.col(P_ens, ties.method = "first"); p1 <- P_ens[cbind(seq_len(n), top1)]
   P2 <- P_ens; P2[cbind(seq_len(n), top1)] <- -Inf; top2 <- max.col(P2, ties.method = "first"); p2 <- P_ens[cbind(seq_len(n), top2)]
+  cda_res$linear_cda_predicted_taxon <- as.character(cda_res$predicted_taxon); cda_res$linear_cda_posterior_prob <- as.numeric(cda_res$posterior_prob)
   cda_res$post_probs <- P_ens; cda_res$predicted_taxon <- g_lvls[top1]; cda_res$posterior_prob <- p1
   cda_res$second_taxon <- g_lvls[top2]; cda_res$second_posterior_prob <- p2; cda_res$posterior_margin <- p1 - p2
+  if (exists(".recompute_unified_oof_audit_metrics", mode = "function")) cda_res <- .recompute_unified_oof_audit_metrics(df, cda_res, P_ens)
   cda_res$hgb_predicted_taxon <- as.character(out_h$hgb_predicted_taxon)
   cda_res$hgb_posterior_prob <- as.numeric(out_h$hgb_posterior_prob)
   cda_res$complex_local_taxon <- as.character(out_h$complex_local_taxon)

@@ -424,7 +424,9 @@ reconcile_step06_cytonuclear_discordance <- function(full_audit, assign_df = NUL
     wx_g <- eval_loc(pl_wx, sids[i], pub_wx[i])
     if (cp_g$had_row && !cp_g$pass && "public_plastome_match" %in% names(full_audit)) full_audit$public_plastome_match[i] <- NA_character_
     if (its_g$had_row && !its_g$pass && "public_its_match" %in% names(full_audit)) full_audit$public_its_match[i] <- NA_character_
-    if (wx_g$had_row && !wx_g$pass && "waxy_lineage_match" %in% names(full_audit)) full_audit$waxy_lineage_match[i] <- NA_character_
+    if ((wx_g$had_row && !wx_g$pass) || (!wx_g$pass && grepl("^Waxy_Lineage_", as.character(pub_wx[i]), ignore.case = TRUE))) {
+      if ("waxy_lineage_match" %in% names(full_audit)) full_audit$waxy_lineage_match[i] <- NA_character_
+    }
     if (!isTRUE(is_emp_ok[i])) next
     ek <- eff_k[i]; if (!nzchar(ek)) next
     clade_conflict <- FALSE

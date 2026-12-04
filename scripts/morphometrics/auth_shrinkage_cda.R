@@ -129,22 +129,17 @@ compute_weighted_shrinkage_cda_loocv <- function(
           X_tr_f <- X_tr_f[keep_tr, , drop = FALSE]; y_tr <- y_tr[keep_tr]; w_tr <- w_tr[keep_tr]
         }
       }
+      mu_sc <- colMeans(X_tr_f); sd_sc <- apply(X_tr_f, 2L, stats::sd)
+      sd_sc[!is.finite(sd_sc) | sd_sc <= 1e-8] <- 1.0
+      X_tr_f <- sweep(sweep(X_tr_f, 2L, mu_sc, "-"), 2L, sd_sc, "/")
+      X_te_f <- sweep(sweep(X_te_f, 2L, mu_sc, "-"), 2L, sd_sc, "/")
       mu_k_f <- matrix(0.0, nrow = K, ncol = p_f); W_mat_f <- matrix(0.0, nrow = p_f, ncol = p_f)
       X_c_f <- matrix(0.0, nrow = nrow(X_tr_f), ncol = p_f); w_tr_eff <- w_tr; w_corr_f <- 0.0
+      pres_k <- logical(K)
       for (k in seq_len(K)) {
         ik <- which(as.integer(y_tr) == k)
-        if (length(ik) == 0L) {
-          ik_all <- which(as.integer(y_f) == k)
-          if (use_cand && !is.null(med_tr_map) && all(colnames(X_tr_f) %in% colnames(X_cand))) {
-            fb_m <- X_cand[ik_all, colnames(X_tr_f), drop = FALSE]
-            for (jc in seq_len(ncol(fb_m))) { bj <- !is.finite(fb_m[, jc]); if (any(bj)) fb_m[bj, jc] <- med_tr_map[jc] }
-            mu_k_f[k, ] <- colMeans(fb_m)
-          } else {
-            mu_k_f[k, ] <- colMeans(X_a[ik_all, , drop = FALSE], na.rm = TRUE)
-            mu_k_f[k, !is.finite(mu_k_f[k, ])] <- 0.0
-          }
-          next
-        }
+        if (length(ik) == 0L) next
+        pres_k[k] <- TRUE
         wk <- w_tr_eff[ik]; sw_k <- sum(wk)
         if (sw_k <= 1e-12) { wk <- rep(1.0, length(ik)); sw_k <- sum(wk); w_tr_eff[ik] <- wk }
         w_corr_f <- w_corr_f + (sum(wk^2) / sw_k)
@@ -152,18 +147,20 @@ compute_weighted_shrinkage_cda_loocv <- function(
         dk <- sweep(Xk, 2L, mk, "-"); X_c_f[ik, ] <- dk
         W_mat_f <- W_mat_f + crossprod(dk, dk * wk)
       }
+      pk_idx <- which(pres_k)
+      if (length(pk_idx) == 0L) next
       denom_f <- max(sum(w_tr_eff) - w_corr_f, 1.0)
       S_w_f <- W_mat_f / denom_f
       S_reg_f <- compute_ledoit_wolf_cov(S_w_f, X_centered = X_c_f, n_obs = nrow(X_tr_f), weights = w_tr_eff)
       if (is.list(S_reg_f) && !is.null(S_reg_f$S_reg)) S_reg_f <- S_reg_f$S_reg
       S_inv_f <- tryCatch(solve(S_reg_f), error = function(e) diag(1.0 / pmax(diag(S_reg_f), 1e-6), nrow = p_f, ncol = p_f))
-      nk_f <- pmax(1.0, as.numeric(tabulate(as.integer(y_tr), nbins = K)))
-      priors_f <- if (is.finite(prior_alpha) && prior_alpha > 0.0) { pr <- nk_f^as.numeric(prior_alpha); pr / sum(pr) } else priors
+      nk_f <- as.numeric(tabulate(as.integer(y_tr), nbins = K))[pk_idx]
+      priors_p <- if (is.finite(prior_alpha) && prior_alpha > 0.0) { pr <- pmax(1.0, nk_f)^as.numeric(prior_alpha); pr / sum(pr) } else rep(1.0 / length(pk_idx), length(pk_idx))
       pr_f <- character(length(test_idx))
       for (ti in seq_along(test_idx)) {
-        diff_i <- sweep(mu_k_f, 2L, X_te_f[ti, ], "-")
+        diff_i <- sweep(mu_k_f[pk_idx, , drop = FALSE], 2L, X_te_f[ti, ], "-")
         d2_i <- rowSums((diff_i %*% S_inv_f) * diff_i)
-        pr_f[ti] <- g_levels[which.max(-0.5 * d2_i + log(priors_f))]
+        pr_f[ti] <- g_levels[pk_idx[which.max(-0.5 * d2_i + log(priors_p))]]
       }
       idx_out <- c(idx_out, test_idx); prd_out <- c(prd_out, pr_f)
     }

@@ -1,19 +1,17 @@
-# ==============================================================================
-# Module: scripts/morphometrics/step03_ect_traits_utils.R
 # Step 03 Point-1-Preserving Winding, OTU-Anchored ECT PCA & Step 02 Trait Agg
-# ==============================================================================
-
 .step03_ect_traits_ensure_deps <- function() {
   if (exists("packera_source_once", mode = "function")) {
     packera_source_once("scripts/core/db_utils.R", "packera_mclapply")
     packera_source_once("scripts/morphometrics/step03_config_scale_utils.R", c("discover_step03_photometry_cols", "STEP03_LEAF_ARCH_MED_COLS"))
     packera_source_once("scripts/morphometrics/dissected_leaf_utils.R", c("read_numpy_ect_r", "compute_cycle_ect_r"))
+    packera_source_once("scripts/morphometrics/step03_phase_and_ect_utils.R", c("compute_smooth_unified_ect_r", "normalize_ect_matrix_to_unified_sublevel_r", "resolve_ect_pc1_sign_target_r"))
     return(invisible(TRUE))
   }
   for (pair in list(
     list(!exists("packera_mclapply", mode = "function"), c("scripts/core/db_utils.R", "db_utils.R")),
     list(!exists("discover_step03_photometry_cols", mode = "function") || !exists("STEP03_LEAF_ARCH_MED_COLS"), c("scripts/morphometrics/step03_config_scale_utils.R", "step03_config_scale_utils.R")),
-    list(!exists("read_numpy_ect_r", mode = "function") || !exists("compute_cycle_ect_r", mode = "function"), c("scripts/morphometrics/dissected_leaf_utils.R", "dissected_leaf_utils.R"))
+    list(!exists("read_numpy_ect_r", mode = "function") || !exists("compute_cycle_ect_r", mode = "function"), c("scripts/morphometrics/dissected_leaf_utils.R", "dissected_leaf_utils.R")),
+    list(!exists("compute_smooth_unified_ect_r", mode = "function"), c("scripts/morphometrics/step03_phase_and_ect_utils.R", "step03_phase_and_ect_utils.R"))
   )) if (isTRUE(pair[[1L]])) for (p in pair[[2L]]) if (file.exists(p)) { source(p); break }
 }
 
@@ -65,7 +63,7 @@ ensure_clockwise_keep_start_r <- function(coo) {
   coo
 }
 
-extract_step03_leaf_ect_vectors <- function(contours_list, fac_df, masks_dir = NULL, num_thresh = 16L, num_dirs = 36L) {
+extract_step03_leaf_ect_vectors <- function(contours_list, fac_df, masks_dir = NULL, num_thresh = 32L, num_dirs = 360L) {
   .step03_ect_traits_ensure_deps()
   n_leaves <- if (!is.null(fac_df) && is.data.frame(fac_df)) nrow(fac_df) else length(contours_list)
   if (is.null(n_leaves) || n_leaves == 0L) {
@@ -116,16 +114,19 @@ extract_step03_leaf_ect_vectors <- function(contours_list, fac_df, masks_dir = N
   m_dim <- as.integer(target_nr * (floor(target_nc / 2L) + 1L))
   has_coos <- !is.null(contours_list) && length(contours_list) > 0L
   coo_nms <- if (has_coos) names(contours_list) else NULL; rn_df <- if (has_df) rownames(fac_df) else NULL
+  ncc_v <- if (has_df && "n_lamina_components" %in% names(fac_df)) suppressWarnings(as.integer(fac_df$n_lamina_components)) else rep(1L, n_leaves)
+  ev_v <- if (has_df && "enclosed_void_frac" %in% names(fac_df)) suppressWarnings(as.numeric(fac_df$enclosed_void_frac)) else rep(0.0, n_leaves)
+  qfr_v <- if (has_df && "qc_flag_reason" %in% names(fac_df)) toupper(trimws(as.character(fac_df$qc_flag_reason))) else rep("", n_leaves)
+  is_nj_v <- (!is.na(ncc_v) & ncc_v > 1L) | (is.finite(ev_v) & ev_v > 0.020) | (!is.na(qfr_v) & grepl("ENCLOSED_INTERLOBE_VOID|MULTI_COMPONENT_PINNAE", qfr_v))
   wk_res <- run_pl(chunks, function(idx_vec) {
     m <- length(idx_vec); em_sub <- matrix(NA_real_, nrow = m, ncol = m_dim); sv_sub <- vector("list", m)
     comp_s <- rep(NA_real_, m); lsym_s <- rep(NA_real_, m); basym_s <- rep(NA_real_, m); val_s <- logical(m)
     for (k in seq_len(m)) {
-      i <- idx_vec[k]; mat_i <- if (nzchar(cp_vec[i])) read_numpy_ect_r(cp_vec[i]) else NULL
-      if (is.null(mat_i) && has_coos) {
-        sk <- if (nzchar(sid_v[i])) sid_v[i] else if (!is.null(rn_df)) rn_df[i] else NULL
-        coo_i <- if (!is.null(sk) && !is.null(coo_nms) && (sk %in% coo_nms)) contours_list[[sk]] else if (i <= length(contours_list)) contours_list[[i]] else NULL
-        mat_i <- compute_cycle_ect_r(coo_i, num_thresh = target_nr, num_dirs = target_nc)
-      }
+      i <- idx_vec[k]; mat_i <- NULL; coo_i <- NULL
+      if (has_coos) { sk <- if (nzchar(sid_v[i])) sid_v[i] else if (!is.null(rn_df)) rn_df[i] else NULL; coo_i <- if (!is.null(sk) && !is.null(coo_nms) && (sk %in% coo_nms)) contours_list[[sk]] else if (i <= length(contours_list)) contours_list[[i]] else NULL }
+      if (!is_nj_v[i] && !is.null(coo_i)) mat_i <- compute_smooth_unified_ect_r(coo_i, num_thresh = target_nr, num_dirs = target_nc)
+      if (is.null(mat_i) && nzchar(cp_vec[i])) mat_i <- normalize_ect_matrix_to_unified_sublevel_r(read_numpy_ect_r(cp_vec[i]), target_nr = target_nr, target_nc = target_nc)
+      if (is.null(mat_i) && !is.null(coo_i)) mat_i <- compute_smooth_unified_ect_r(coo_i, num_thresh = target_nr, num_dirs = target_nc)
       if (!is.null(mat_i)) {
         s_res <- .summarize_and_symmetrize_ect_matrix(.resample_ect_directions_r(mat_i, target_nr = target_nr, target_nc = target_nc))
         if (!is.null(s_res)) {
@@ -195,21 +196,21 @@ fit_and_project_otu_ect_pca <- function(leaf_ect_mat, leaf_df, specimen_df, acti
     attr(specimen_df, "ect_otu_projected") <- TRUE
     return(list(specimen_df = specimen_df, leaf_df = leaf_df, otu_ect_mat = otu_ect_mat, otu_valid = otu_valid, loadings = matrix(0.0, nrow = max(0L, m_dim), ncol = 0L), center = numeric(max(0L, m_dim))))
   }
-
   grp_l <- split(seq_len(n_leaf), .step03_composite_keys(leaf_df)); s_keys <- .step03_composite_keys(specimen_df)
   has_lz_col <- "leaf_zone" %in% names(leaf_df)
   lz_l <- if (has_lz_col) tolower(trimws(as.character(leaf_df$leaf_zone))) else rep("basal", n_leaf)
   lz_l[is.na(lz_l) | !(lz_l %in% c("basal", "cauline"))] <- "basal"
   mts_s <- if ("morph_tier_source" %in% names(specimen_df)) trimws(as.character(specimen_df$morph_tier_source)) else rep(NA_character_, n_spec)
   is_basal_otu <- is.na(mts_s) | !nzchar(mts_s) | (mts_s == "Basal_Rosette")
-
+  out_l <- if ("is_contour_outlier" %in% names(leaf_df)) (!is.na(leaf_df$is_contour_outlier) & as.logical(leaf_df$is_contour_outlier)) else rep(FALSE, n_leaf)
+  typ_l <- if ("is_type_specimen" %in% names(leaf_df)) (!is.na(leaf_df$is_type_specimen) & as.logical(leaf_df$is_type_specimen)) else rep(FALSE, n_leaf)
+  clean_l <- (!out_l) | typ_l
   otu_chunk_fn <- function(s_idx) {
-    ms <- length(s_idx); em_s <- matrix(NA_real_, nrow = ms, ncol = m_dim); ov_s <- logical(ms)
-    cp_s <- rep(NA_real_, ms); ls_s <- rep(NA_real_, ms)
+    ms <- length(s_idx); em_s <- matrix(NA_real_, nrow = ms, ncol = m_dim); ov_s <- logical(ms); cp_s <- rep(NA_real_, ms); ls_s <- rep(NA_real_, ms)
     for (k in seq_len(ms)) {
-      i <- s_idx[k]; idx_all <- grp_l[[s_keys[i]]]
-      if (is.null(idx_all) || length(idx_all) == 0L) next
+      i <- s_idx[k]; idx_all <- grp_l[[s_keys[i]]]; if (is.null(idx_all) || length(idx_all) == 0L) next
       idx_val <- idx_all[leaf_valid[idx_all]]; if (length(idx_val) == 0L) next
+      if (any(clean_l[idx_val])) idx_val <- idx_val[clean_l[idx_val]]
       use_idx <- if (is_basal_otu[i] && has_lz_col) { bas_v <- idx_val[lz_l[idx_val] == "basal"]; if (length(bas_v) >= 1L) bas_v else idx_val } else idx_val
       med_v <- .col_medians_fast(ect_m[use_idx, , drop = FALSE]); if (!any(is.finite(med_v))) next
       med_v[!is.finite(med_v)] <- 0.0; em_s[k, ] <- med_v; ov_s[k] <- TRUE
@@ -229,7 +230,6 @@ fit_and_project_otu_ect_pca <- function(leaf_ect_mat, leaf_df, specimen_df, acti
     o1 <- otu_chunk_fn(seq_len(n_spec)); otu_ect_mat <- o1$em; otu_valid <- o1$ov; otu_comp <- o1$cp; otu_lsym <- o1$ls
   }
   specimen_df$ect_lobe_complexity <- otu_comp; specimen_df$ect_lobe_symmetry <- otu_lsym
-
   act_mask <- if (!is.null(active_otu_mask) && length(active_otu_mask) == n_spec) (!is.na(active_otu_mask) & as.logical(active_otu_mask)) else rep(TRUE, n_spec)
   det_tier <- if ("determiner_tier" %in% names(specimen_df)) tolower(trimws(as.character(specimen_df$determiner_tier))) else rep("", n_spec)
   is_bronze <- !is.na(det_tier) & (det_tier == "tier_3_bronze")
@@ -267,9 +267,10 @@ fit_and_project_otu_ect_pca <- function(leaf_ect_mat, leaf_df, specimen_df, acti
       if (!is.null(svd_e) && !is.null(svd_e$v) && ncol(svd_e$v) >= 1L) {
         v_mat <- svd_e$v; otu_v_idx <- which(otu_valid)
         sc_otu <- sweep(otu_ect_mat[otu_v_idx, act_c, drop = FALSE], 2L, mu_act, "-") %*% v_mat
-        sc_f1 <- sc_otu[match(fit_idx, otu_v_idx), 1L]; cp_f <- otu_comp[fit_idx]
-        if (sum(is.finite(sc_f1) & is.finite(cp_f)) >= 2L && stats::sd(sc_f1, na.rm = TRUE) > 1e-10 && stats::sd(cp_f, na.rm = TRUE) > 1e-10) {
-          r_sg <- suppressWarnings(stats::cor(sc_f1, cp_f, use = "complete.obs"))
+        sc_f1 <- sc_otu[match(fit_idx, otu_v_idx), 1L]
+        tg_f <- resolve_ect_pc1_sign_target_r(specimen_df, fit_idx, fallback_vec = otu_comp)
+        if (!is.null(tg_f) && sum(is.finite(sc_f1) & is.finite(tg_f)) >= 3L && stats::sd(sc_f1, na.rm = TRUE) > 1e-10) {
+          r_sg <- suppressWarnings(stats::cor(sc_f1, tg_f, use = "complete.obs"))
           if (is.finite(r_sg) && r_sg < 0.0) { v_mat[, 1L] <- -v_mat[, 1L]; sc_otu[, 1L] <- -sc_otu[, 1L] }
         }
         loadings <- matrix(0.0, nrow = m_dim, ncol = ncol(v_mat)); loadings[act_c, ] <- v_mat

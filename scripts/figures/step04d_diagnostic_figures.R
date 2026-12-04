@@ -18,7 +18,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   "Physical Size" = c("log_centsize_mm", "log_blade_width_mm", "log_blade_length_mm", "log_area_mm2", "log_petiole_length_mm", "log_petiole_width_mm", "log_plant_height_cm", "blade_width_mm", "blade_length_mm"),
   "Margin & Base" = c("basal_cordate_index", "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm", "margin_serration_index", "terminal_lobe_area_frac", "petiole_to_blade_ratio", "auriculate_clasping_score"),
   "Ontogeny & Heteroblasty" = c("ontogeny_efa_slope_pc1", "ontogeny_ect_slope_pc1", "ontogeny_solidity_slope", "ontogeny_ar_slope", "ontogeny_mid_curvature", "heteroblasty_efa_distance", "heteroblasty_ect_distance", "within_rosette_efa_dispersion", "basal_vs_cauline_solidity_delta", "cauline_solidity_med"),
-  "Capitulum & Corymb" = c("involucre_height_mm", "involucre_width_mm", "corymb_peduncle_spacing_mm", "corymb_span_mm", "log1p_capitulum_count", "phyllary_tip_melanism_l"),
+  "Capitulum & Corymb" = c("involucre_height_mm", "corymb_peduncle_spacing_mm", "corymb_span_mm", "log1p_capitulum_count", "phyllary_tip_melanism_l"),
   "Underground Habit" = c("root_spread_ar", "stolon_bridge_score", "root_crown_width_mm", "root_branching_density")
 )
 
@@ -75,16 +75,25 @@ render_step04d_diagnostic_png <- function(
   # Determine true/predicted group columns (species in genus mode; ecoregion/morphotype in focal mode)
   if (is_multi_sp) {
     df$.true_grp <- sp_raw
-    pred_col <- if ("hgb_predicted_taxon" %in% names(df) && any(!is.na(df$hgb_predicted_taxon) & nzchar(as.character(df$hgb_predicted_taxon)))) {
-      "hgb_predicted_taxon"
-    } else if ("cda_predicted_taxon" %in% names(df)) "cda_predicted_taxon" else NULL
+    has_hgb <- "hgb_predicted_taxon" %in% names(df) && any(!is.na(df$hgb_predicted_taxon) & nzchar(as.character(df$hgb_predicted_taxon)))
+    pred_col <- if (has_hgb) "hgb_predicted_taxon" else if ("cda_predicted_taxon" %in% names(df)) "cda_predicted_taxon" else NULL
     df$.pred_grp <- if (!is.null(pred_col)) trimws(as.character(df[[pred_col]])) else NA_character_
-    mode_lbl <- if (identical(pred_col, "hgb_predicted_taxon")) "Hybrid HGB + FriedmanRDA (Spatial-Block OOF)" else "Ledoit-Wolf Shrinkage CDA"
+    mode_lbl <- if (identical(pred_col, "hgb_predicted_taxon")) "HGB Multi-Organ (Spatial-Block OOF)" else "Ledoit-Wolf Shrinkage CDA"
+    if (!is.null(cda_res) && !is.null(cda_res$linear_cda_predicted_taxon) && length(cda_res$linear_cda_predicted_taxon) == nrow(df)) {
+      df$.lin_pred_grp <- trimws(as.character(cda_res$linear_cda_predicted_taxon))
+      lin_lbl <- "Linear Shrinkage CDA"
+    } else if (has_hgb && "cda_predicted_taxon" %in% names(df)) {
+      df$.lin_pred_grp <- trimws(as.character(df$cda_predicted_taxon))
+      lin_lbl <- "OOF HGB + LDA Ensemble"
+    } else {
+      df$.lin_pred_grp <- NA_character_; lin_lbl <- "Linear Shrinkage CDA"
+    }
   } else {
     g_info <- resolve_adaptive_group_col_r(df)
     df$.true_grp <- g_info$values
     pred_col <- if ("ecoregion_cda_predicted" %in% names(df) && identical(g_info$col, "regional_group")) "ecoregion_cda_predicted" else NULL
     df$.pred_grp <- if (!is.null(pred_col)) trimws(as.character(df[[pred_col]])) else df$.true_grp
+    df$.lin_pred_grp <- NA_character_; lin_lbl <- "Linear Shrinkage CDA"
     mode_lbl <- sprintf("Focal Intraspecific (%s)", g_info$mode_label)
   }
 
@@ -193,8 +202,8 @@ render_step04d_diagnostic_png <- function(
     rec_rows <- lapply(grp_u, function(g) {
       sg <- ev_df[ev_df$.true_grp == g, , drop = FALSE]
       r_main <- 100.0 * mean(sg$.pred_grp == g, na.rm = TRUE)
-      r_lin <- if (is_multi_sp && "cda_predicted_taxon" %in% names(sg) && !identical(pred_col, "cda_predicted_taxon")) {
-        100.0 * mean(trimws(as.character(sg$cda_predicted_taxon)) == g, na.rm = TRUE)
+      r_lin <- if (is_multi_sp && ".lin_pred_grp" %in% names(sg) && any(!is.na(sg$.lin_pred_grp))) {
+        100.0 * mean(sg$.lin_pred_grp == g, na.rm = TRUE)
       } else NA_real_
       n_lr_g <- if ("rare_taxon_lr_alert" %in% names(sg)) sum(suppressWarnings(as.integer(sg$rare_taxon_lr_alert)) == 1L, na.rm = TRUE) else 0L
       data.frame(group = g, n = nrow(sg), recall_main = r_main, recall_lin = r_lin, n_lr = n_lr_g, stringsAsFactors = FALSE)
@@ -210,19 +219,21 @@ render_step04d_diagnostic_png <- function(
     ), collapse = " | ")
     p_r <- ggplot2::ggplot(rdf, ggplot2::aes(y = .data$group))
     if (is.finite(loio_cv)) p_r <- p_r + ggplot2::geom_vline(ggplot2::aes(xintercept = 100.0 * loio_cv, linetype = "LOIO CV Mean"), color = "#64748B", linewidth = 0.6)
+    main_lbl <- if (identical(pred_col, "hgb_predicted_taxon")) "HGB (Spatial-Block OOF)" else "Shrinkage CDA"
     if (has_lin) {
       p_r <- p_r +
         ggplot2::geom_segment(ggplot2::aes(x = .data$recall_lin, xend = .data$recall_main, yend = .data$group), color = "#94A3B8", linewidth = 1.1) +
-        ggplot2::geom_point(ggplot2::aes(x = .data$recall_lin, shape = "Linear CDA"), size = 2.4, stroke = 0.9, color = "#64748B")
+        ggplot2::geom_point(ggplot2::aes(x = .data$recall_lin, shape = lin_lbl), size = 2.4, stroke = 0.9, color = "#64748B")
     } else {
       p_r <- p_r + ggplot2::geom_segment(ggplot2::aes(x = 0, xend = .data$recall_main, yend = .data$group), color = "#CBD5E1", linewidth = 1.4)
     }
+    shp_vals <- stats::setNames(c(16L, 1L), c(main_lbl, lin_lbl))
     p_r +
-      ggplot2::geom_point(ggplot2::aes(x = .data$recall_main, color = .data$group, shape = "Hybrid HGB+RDA"), size = 2.8) +
+      ggplot2::geom_point(ggplot2::aes(x = .data$recall_main, color = .data$group, shape = main_lbl), size = 2.8) +
       ggplot2::geom_text(ggplot2::aes(x = pmin(98.5, pmax(.data$recall_main, ifelse(is.finite(.data$recall_lin), .data$recall_lin, .data$recall_main)) + 2.8), label = ifelse(.data$n_lr > 0L, sprintf("%.0f%% (+%d LR)", .data$recall_main, .data$n_lr), sprintf("%.0f%%", .data$recall_main))),
                          hjust = 0, size = 2.45, color = "#111827") +
       ggplot2::scale_color_manual(values = pal_map, guide = "none") +
-      ggplot2::scale_shape_manual(values = c("Hybrid HGB+RDA" = 16L, "Linear CDA" = 1L), name = NULL) +
+      ggplot2::scale_shape_manual(values = shp_vals, name = NULL) +
       (if (is.finite(loio_cv)) ggplot2::scale_linetype_manual(values = c("LOIO CV Mean" = "dotted"), name = NULL) else NULL) +
       ggplot2::scale_y_discrete(labels = .format_group_axis_labels_r(as.character(rdf$group))) +
       ggplot2::scale_x_continuous(limits = c(0, 114), breaks = c(0, 25, 50, 75, 100)) +

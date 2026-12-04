@@ -202,7 +202,12 @@ def discover_genomic_inputs(genomics_dir: Path) -> StagedGenomicAssets:
     assets = StagedGenomicAssets([], [], [], [], [], [], [], [], [], [])
     if not genomics_dir.exists() or not genomics_dir.is_dir():
         return assets
-    skip_names = {"parsed_genomic_samples.csv", "allele_dosage_matrix.tsv", "genomic_manifest.json", "hdplot_locus_diagnostics.tsv", "locus_weights.tsv"}
+    skip_names = {
+        "parsed_genomic_samples.csv", "allele_dosage_matrix.tsv", "genomic_manifest.json",
+        "hdplot_locus_diagnostics.tsv", "locus_weights.tsv",
+        "packera_bio_individual_depths.tsv", "packera_replicate_concordance.csv",
+        "skimmed_organellar_alignment_qc.csv",
+    }
     for p in sorted(genomics_dir.rglob("*")):
         if not p.is_file() or any(part.startswith(".") for part in p.relative_to(genomics_dir).parts):
             continue
@@ -229,6 +234,8 @@ def discover_genomic_inputs(genomics_dir: Path) -> StagedGenomicAssets:
             assets.admixture_q_files.append(p)
         elif low.endswith(ALIGNMENT_SUFFIXES) and not low.startswith(("vcfref_", "ref_packera")):
             assets.alignment_files.append(p)
+    if len(assets.variant_files) > 1:
+        assets.variant_files.sort(key=lambda p: (0 if "outgroup_remapped" in p.name.lower() else 1, str(p)))
     return assets
 
 

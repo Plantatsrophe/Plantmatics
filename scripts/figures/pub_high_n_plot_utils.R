@@ -437,7 +437,10 @@ build_shared_taxon_legend_gg <- function(
       legend.direction = direction,
       legend.title = ggplot2::element_text(face = "bold", size = 8.2),
       legend.text = ggplot2::element_text(size = 7.4),
-      legend.key.size = grid::unit(0.75, "lines")
+      legend.key.size = grid::unit(0.75, "lines"),
+      legend.key.spacing.x = grid::unit(0.45, "cm"),
+      legend.spacing.x = grid::unit(0.35, "cm"),
+      legend.margin = ggplot2::margin(2, 6, 2, 6)
     )
   extract_shared_legend_gg(p0, position = pos)
 }

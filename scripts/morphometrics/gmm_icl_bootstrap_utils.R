@@ -72,6 +72,16 @@ compute_gmm_icl_profile <- function(X_core, bic_table, modelNames = NULL, pure_r
   data.frame(K = bic_table$K, ICL = round(icl_vec, 2), Delta_ICL_vs_Null = round(icl_vec - icl_1, 2), Classification_Entropy = round(ent_vec, 3), stringsAsFactors = FALSE)
 }
 
+.resolve_nested_null_model_r <- function(mn_alt, g_null) {
+  if (is.null(mn_alt) || length(mn_alt) != 1L || is.na(mn_alt) || !nzchar(mn_alt)) return(NULL)
+  mn_u <- toupper(trimws(as.character(mn_alt)))
+  if (as.integer(g_null) >= 2L) return(mn_u)
+  if (mn_u %in% c("E", "V")) return("E")
+  if (mn_u %in% c("EII", "VII")) return("EII")
+  if (mn_u %in% c("EEI", "VEI", "EVI", "VVI")) return("EEI")
+  "EEE"
+}
+
 .fit_g_pair <- function(X_mat, g_null, g_alt, mn_null, mn_alt, has_mclust, fit_seed) {
   g_null <- as.integer(g_null); g_alt <- as.integer(g_alt)
   if (has_mclust) {
@@ -80,12 +90,18 @@ compute_gmm_icl_profile <- function(X_core, bic_table, modelNames = NULL, pure_r
     fit_one <- function(G_v, mn_v) {
       set.seed(fit_seed); f <- tryCatch(mclust::Mclust(X_mat, G = G_v, modelNames = mn_v, control = ctrl_b, initialization = init_b, verbose = FALSE), error = function(e) NULL)
       if (is.null(f)) { set.seed(fit_seed); f <- tryCatch(mclust::Mclust(X_mat, G = G_v, modelNames = mn_v, prior = mclust::priorControl(), control = ctrl_b, initialization = init_b, verbose = FALSE), error = function(e) NULL) }
-      if (is.null(f) && !is.null(mn_v) && !identical(mn_v, "VVI")) { set.seed(fit_seed); f <- tryCatch(mclust::Mclust(X_mat, G = G_v, modelNames = "VVI", prior = mclust::priorControl(), control = ctrl_b, initialization = init_b, verbose = FALSE), error = function(e) NULL) }
       f
     }
-    f_null <- fit_one(g_null, mn_null); f_alt <- fit_one(g_alt, mn_alt)
-    if (!is.null(f_null) && !is.null(f_alt) && is.finite(as.numeric(f_null$loglik[1L])) && is.finite(as.numeric(f_alt$loglik[1L]))) {
-      return(list(fit_null = f_null, fit_alt = f_alt, ok = TRUE))
+    f_alt <- fit_one(g_alt, mn_alt)
+    if (!is.null(f_alt) && is.finite(as.numeric(f_alt$loglik[1L]))) {
+      mn_lock <- .resolve_nested_null_model_r(f_alt$modelName, g_null)
+      f_null <- fit_one(g_null, if (!is.null(mn_lock)) mn_lock else mn_null)
+      if (!is.null(f_null) && is.finite(as.numeric(f_null$loglik[1L]))) return(list(fit_null = f_null, fit_alt = f_alt, ok = TRUE))
+    }
+    # Nested VVI/EEI fallback so G_null is guaranteed nested inside G_alt
+    f_alt2 <- fit_one(g_alt, "VVI"); f_null2 <- fit_one(g_null, .resolve_nested_null_model_r("VVI", g_null))
+    if (!is.null(f_null2) && !is.null(f_alt2) && is.finite(as.numeric(f_null2$loglik[1L])) && is.finite(as.numeric(f_alt2$loglik[1L]))) {
+      return(list(fit_null = f_null2, fit_alt = f_alt2, ok = TRUE))
     }
   }
   if (exists("fit_gmm_em_pure", mode = "function")) {
@@ -228,10 +244,16 @@ apply_gmm_icl_bootstrap_gate <- function(X_core, X_pcs, bic_table, best_k, best_
     is.finite(delta_icl) && delta_icl <= 0.0 && is.finite(bp) && bp >= 0.05
   }
   if (best_k >= 2L) {
-    delta_icl_k2 <- if (!is.na(idx_2)) as.numeric(bic_table$Delta_ICL_vs_Null[idx_2]) else NA_real_
-    if (fails_k12_gate(delta_icl_k2, boot_p)) {
-      message(sprintf("[Model Selection Gate] Collapsed GMM K=%d -> K=1 (Delta_ICL_K2=%.2f, Boot_LRT_p=%.4f, StudentT_K=%s, 2dBIC_t=%s).",
-                      as.integer(best_k), delta_icl_k2, as.numeric(boot_p), as.character(st_k), as.character(round(st_bic, 2))))
+    k_ge2 <- which(bic_table$K >= 2L & is.finite(bic_table$Delta_ICL_vs_Null))
+    delta_icl_peak <- if (length(k_ge2) > 0L) max(as.numeric(bic_table$Delta_ICL_vs_Null[k_ge2]), na.rm = TRUE) else NA_real_
+    bp_eff <- boot_p
+    if (best_k >= 3L && is.finite(delta_icl_peak) && delta_icl_peak > 0.0 && (!is.finite(bp_eff) || bp_eff >= 0.05)) {
+      b1k <- run_gmm_pair_bootstrap_lrt(X_core, g_null = 1L, g_alt = best_k, modelNames = modelNames, B = 199L, seed = seed)
+      if (is.finite(b1k$p_value)) bp_eff <- min(bp_eff, b1k$p_value, na.rm = TRUE)
+    }
+    if (fails_k12_gate(delta_icl_peak, bp_eff)) {
+      message(sprintf("[Model Selection Gate] Collapsed GMM K=%d -> K=1 (Max_Delta_ICL_K>=2=%.2f, Boot_LRT_p=%.4f, StudentT_K=%s, 2dBIC_t=%s).",
+                      as.integer(best_k), delta_icl_peak, as.numeric(bp_eff), as.character(st_k), as.character(round(st_bic, 2))))
       best_k <- 1L; cls_sub <- rep(1L, nrow(X_pcs)); unc_sub <- rep(0.0, nrow(X_pcs))
       z_eval_mat <- matrix(1.0, nrow = nrow(X_pcs), ncol = 1L)
       best_name <- paste0(best_name, "_ICLBootCollapsed"); did_icl_collapse <- TRUE

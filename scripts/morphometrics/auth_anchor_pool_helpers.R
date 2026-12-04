@@ -16,6 +16,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   promo_out <- integer(0)
   idx_gs <- which(is_gs & (taxa_vec == tx))
   idx_gs_clean <- idx_gs
+  st_weights_local <- rep(1.0, length(idx_gs))
   gs_type_local <- is_type_valid[idx_gs]
   gs_nb_type_local <- is_nb_type_valid[idx_gs]
   gs_paratype_local <- gs_type_local & !gs_nb_type_local
@@ -106,15 +107,11 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
             pos_m_fit <- if (use_gold_m) pos_m_gold else pos_m[!extreme_type_local[pos_m]]
             if (length(pos_m_fit) < 3L) pos_m_fit <- pos_m
             Xm_fit <- X_gs[pos_m_fit, , drop = FALSE]
-            rob_m <- NULL; q_m <- nrow(Xm_fit)
-            if (nrow(Xm_fit) >= max(12L, 5L * p_eff) && requireNamespace("MASS", quietly = TRUE)) {
-              q_m <- min(nrow(Xm_fit) - 1L, max(floor(0.80 * nrow(Xm_fit)), floor((nrow(Xm_fit) + p_eff + 1L) / 2L)))
-              rob_m <- .fit_fast_mcd_cov(Xm_fit, q_used = q_m, allow_parallel = !par_taxa)
-            }
+            st_m <- if (exists("fit_student_t_loc_scatter_r", mode = "function") && nrow(Xm_fit) >= max(5L, p_eff + 2L)) fit_student_t_loc_scatter_r(Xm_fit, nu = 5.0) else NULL
             cent_raw_m <- if (has_gold_med_m) {
-              if (!is.null(rob_m) && use_gold_m) rob_m$center else .compute_robust_taxon_medoid(X_gs[pos_m_gold, , drop = FALSE])
-            } else if (!is.null(rob_m)) {
-              rob_m$center
+              if (!is.null(st_m) && use_gold_m) st_m$center else .compute_robust_taxon_medoid(X_gs[pos_m_gold, , drop = FALSE])
+            } else if (!is.null(st_m)) {
+              st_m$center
             } else {
               .compute_robust_taxon_medoid(Xm_fit)
             }
@@ -127,24 +124,25 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
               d_mu_m <- cent_m - cent_raw_m
               cov_shift_m <- tcrossprod(d_mu_m) + diag(sum(d_mu_m^2) / max(1.0, p_eff), nrow = p_eff, ncol = p_eff)
             }
-            cov_m <- (if (!is.null(rob_m)) {
-              .mcd_consistency_factor(q_m / nrow(Xm_fit), p_eff) * rob_m$cov + diag(1e-5, nrow = p_eff, ncol = p_eff)
+            cov_m <- (if (!is.null(st_m)) {
+              st_m$cov + diag(1e-5, nrow = p_eff, ncol = p_eff)
             } else if (nrow(Xm_fit) >= (p_eff + 3L)) {
               0.65 * stats::cov(Xm_fit) + 0.35 * S_sub_pool + diag(1e-5, nrow = p_eff, ncol = p_eff)
             } else {
               S_sub_pool + diag(1e-4, nrow = p_eff, ncol = p_eff)
             }) + cov_shift_m
-            d2_m <- tryCatch(stats::mahalanobis(Xm, center = cent_m, cov = cov_m), error = function(e) rep(0.0, nrow(Xm)))
-            d2_gs[pos_m] <- d2_m
-            # Screen Paratypes strictly alongside standard Gold anchors while keeping name-bearing types immune.
+            wt_m <- if (exists("compute_student_t_anchor_weights_r", mode = "function")) {
+              compute_student_t_anchor_weights_r(Xm, cent_m, cov_m, nu = 5.0, extreme_p = 0.001)
+            } else {
+              d2_tmp <- tryCatch(stats::mahalanobis(Xm, center = cent_m, cov = cov_m), error = function(e) rep(0.0, nrow(Xm)))
+              list(d2 = d2_tmp, weights = pmin(1.0, (5.0 + p_eff) / (5.0 + d2_tmp)), is_extreme = is.finite(d2_tmp) & (d2_tmp > p_eff * stats::qf(0.999, p_eff, 5.0)))
+            }
+            d2_m <- wt_m$d2; d2_gs[pos_m] <- d2_m; st_weights_local[pos_m] <- wt_m$weights
+            # Retain heavy-tail Gold via soft Student-t weights; hard-exclude only extreme F_{p,5} anomalies (p<0.001 Gold, p<0.01 Silver)
             q_thr_m <- ifelse(
-              gs_paratype_local[pos_m],
-              stats::qchisq(mahal_q_gold_silver, df = p_eff),
-              ifelse(
-                gs_silver_local[pos_m] & has_gold_med_m,
-                stats::qchisq(min(mahal_q_gold_silver, 0.90), df = p_eff),
-                stats::qchisq(mahal_q_gold_silver, df = p_eff)
-              )
+              gs_silver_local[pos_m] & has_gold_med_m & !gs_paratype_local[pos_m],
+              as.numeric(p_eff) * stats::qf(0.99, df1 = p_eff, df2 = 5.0),
+              as.numeric(p_eff) * stats::qf(0.999, df1 = p_eff, df2 = 5.0)
             )
             dr_m <- is.finite(d2_m) & (d2_m > q_thr_m)
             if (any(dr_m) && sum(!dr_m) >= 2L) drop_gs[pos_m[dr_m]] <- TRUE
@@ -162,15 +160,11 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
           } else {
             X_gs
           }
-          rob_gs <- NULL; q_mcd <- nrow(X_gs_fit)
-          if (nrow(X_gs_fit) >= max(12L, 5L * p_eff) && requireNamespace("MASS", quietly = TRUE)) {
-            q_mcd <- min(nrow(X_gs_fit) - 1L, max(floor(0.80 * nrow(X_gs_fit)), floor((nrow(X_gs_fit) + p_eff + 1L) / 2L)))
-            rob_gs <- .fit_fast_mcd_cov(X_gs_fit, q_used = q_mcd, allow_parallel = !par_taxa)
-          }
+          st_gs <- if (exists("fit_student_t_loc_scatter_r", mode = "function") && nrow(X_gs_fit) >= max(5L, p_eff + 2L)) fit_student_t_loc_scatter_r(X_gs_fit, nu = 5.0) else NULL
           center_raw_gs <- if (has_gold_medoid) {
-            if (!is.null(rob_gs) && use_gold_core) rob_gs$center else .compute_robust_taxon_medoid(X_gs[gold_core_pos, , drop = FALSE])
-          } else if (!is.null(rob_gs)) {
-            rob_gs$center
+            if (!is.null(st_gs) && use_gold_core) st_gs$center else .compute_robust_taxon_medoid(X_gs[gold_core_pos, , drop = FALSE])
+          } else if (!is.null(st_gs)) {
+            st_gs$center
           } else {
             .compute_robust_taxon_medoid(X_gs_fit)
           }
@@ -181,22 +175,24 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
             d_mu_gs <- center_gs - center_raw_gs
             cov_shift_gs <- tcrossprod(d_mu_gs) + diag(sum(d_mu_gs^2) / max(1.0, p_eff), nrow = p_eff, ncol = p_eff)
           }
-          cov_gs <- (if (!is.null(rob_gs)) {
-            .mcd_consistency_factor(q_mcd / nrow(X_gs_fit), p_eff) * rob_gs$cov + diag(1e-5, nrow = p_eff, ncol = p_eff)
+          cov_gs <- (if (!is.null(st_gs)) {
+            st_gs$cov + diag(1e-5, nrow = p_eff, ncol = p_eff)
           } else if (nrow(X_gs_fit) >= (p_eff + 3L)) {
             0.75 * stats::cov(X_gs_fit) + 0.25 * S_sub_pool + diag(1e-4, nrow = p_eff, ncol = p_eff)
           } else {
             0.50 * stats::cov(X_gs_fit) + 0.50 * S_sub_pool + diag(1e-4, nrow = p_eff, ncol = p_eff)
           }) + cov_shift_gs
-          d2_gs <- tryCatch(stats::mahalanobis(X_gs, center = center_gs, cov = cov_gs), error = function(e) rep(0.0, nrow(X_gs)))
+          wt_gs <- if (exists("compute_student_t_anchor_weights_r", mode = "function")) {
+            compute_student_t_anchor_weights_r(X_gs, center_gs, cov_gs, nu = 5.0, extreme_p = 0.001)
+          } else {
+            d2_tmp <- tryCatch(stats::mahalanobis(X_gs, center = center_gs, cov = cov_gs), error = function(e) rep(0.0, nrow(X_gs)))
+            list(d2 = d2_tmp, weights = pmin(1.0, (5.0 + p_eff) / (5.0 + d2_tmp)))
+          }
+          d2_gs <- wt_gs$d2; st_weights_local <- wt_gs$weights
           q_thr_gs <- ifelse(
-            gs_paratype_local,
-            stats::qchisq(mahal_q_gold_silver, df = p_eff),
-            ifelse(
-              gs_silver_local & has_gold_medoid,
-              stats::qchisq(min(mahal_q_gold_silver, 0.90), df = p_eff),
-              stats::qchisq(mahal_q_gold_silver, df = p_eff)
-            )
+            gs_silver_local & has_gold_medoid & !gs_paratype_local,
+            as.numeric(p_eff) * stats::qf(0.99, df1 = p_eff, df2 = 5.0),
+            as.numeric(p_eff) * stats::qf(0.999, df1 = p_eff, df2 = 5.0)
           )
           drop_gs <- is.finite(d2_gs) & (d2_gs > q_thr_gs)
         }
@@ -299,5 +295,5 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     }
   }
   het_non_ss_out <- if (any(gs_het_type_local) && sum((gs_gold_local & !gs_het_local & !gs_het_type_local) | gs_homo_type_local) >= 3L) idx_gs[gs_het_type_local] else integer(0)
-  list(pruned = pruned_out, pruned_het_type = pruned_het_type_out, het_non_ss = het_non_ss_out, promo = promo_out, silver_passive = silver_passive_out)
+  list(pruned = pruned_out, pruned_het_type = pruned_het_type_out, het_non_ss = het_non_ss_out, promo = promo_out, silver_passive = silver_passive_out, idx_gs = idx_gs, st_weights = st_weights_local)
 }

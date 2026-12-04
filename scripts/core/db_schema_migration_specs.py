@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Dict, Tuple
 from scripts.core.db_schema_env_cols import (
     ENVIRONMENTAL_BOOL_COLS, ENVIRONMENTAL_CACHE_COLUMNS, ENVIRONMENTAL_TEXT_COLS,
-    HARMONIC_COLS, PC_COLS, SYM_HARMONIC_COLS, WC_BIO_COLUMNS,
+    HARMONIC_COLS, PC_COLS, SYM_HARMONIC_COLS, TIER2_SHEET_ORGAN_COLS, WC_BIO_COLUMNS,
 )
 
 _VOUCHERS_MIGRATION_COLUMNS: Tuple[Tuple[str, str], ...] = (
@@ -155,6 +155,7 @@ _DYNAMIC_TABLE_MIGRATION_SPECS: Dict[str, Tuple[Tuple[str, str], ...]] = {
             ("vest_glcm_contrast", "REAL"), ("vest_glcm_homog", "REAL"), ("vest_lbp3_entropy", "REAL"),
             ("vest_lap_hf_energy", "REAL"), ("vest_chroma_med", "REAL"),
             ("vest_white_wool_frac", "REAL"), ("vest_wool_whiteness_idx", "REAL"),
+            *((col, "REAL") for col in TIER2_SHEET_ORGAN_COLS),
         ]
     ),
     "otu_morphometrics": tuple(
@@ -237,6 +238,7 @@ _DYNAMIC_TABLE_MIGRATION_SPECS: Dict[str, Tuple[Tuple[str, str], ...]] = {
             ("vest_chroma_med", "REAL"), ("vest_white_wool_frac", "REAL"), ("vest_wool_whiteness_idx", "REAL"), ("hgb_predicted_taxon", "TEXT"),
             ("hgb_posterior_prob", "REAL"), ("complex_local_taxon", "TEXT"), ("rare_taxon_lr_alert", "INTEGER"), ("rare_taxon_lr_score", "REAL"),
             ("student_t_gmm_k", "INTEGER"), ("student_t_2dbic", "REAL"), ("morph_loio_cv_acc", "REAL"), ("morph_spatial_cv_acc", "REAL"),
+            *((col, "REAL") for col in TIER2_SHEET_ORGAN_COLS),
         ]
     ),
     "spatial_rf_predictions": tuple(

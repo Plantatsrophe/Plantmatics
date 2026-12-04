@@ -140,9 +140,37 @@ fit_apply_step03_ontogenetic_reaction_norms <- function(closed_leaf_df, specimen
   )
   R_all <- Y_full - Z_all %*% B_pop
 
-  # Closed-form Empirical Bayes BLUP shrinkage matrix Lambda = diag(lam0, lam1, lam2)
-  lam0 <- 0.65; lam1 <- 3.80; lam2 <- 7.50
+  # Empirical-variance (MoM/REML) shrinkage ratios Lambda = diag(lam0, lam1, lam2) from multi-leaf shoots
+  lam0 <- 0.55; lam1 <- 1.50; lam2 <- 3.50
+  sc_idx <- n_h_cols + c(1L, 3L, 4L)
+  sc_sd <- apply(Y_full[fit_m, sc_idx, drop = FALSE], 2L, stats::sd, na.rm = TRUE)
+  sc_sd[!is.finite(sc_sd) | sc_sd < 1e-6] <- 1.0
+  R_std <- sweep(R_all[, sc_idx, drop = FALSE], 2L, sc_sd, "/")
+  b_ols_l <- list(); sig2_v <- numeric(0); inv_diag_l <- list()
+  for (g_i in grp_l) {
+    gi <- g_i[keep_l[g_i]]; if (length(gi) < 3L) next
+    sp_g <- max(s_dev[gi], na.rm = TRUE) - min(s_dev[gi], na.rm = TRUE); if (!is.finite(sp_g) || sp_g < 0.30) next
+    Zg <- Z_all[gi, , drop = FALSE]; Rg <- R_std[gi, , drop = FALSE]
+    XtX_i <- tryCatch(solve(crossprod(Zg) + diag(c(1e-4, 1e-3, 1e-2))), error = function(e) NULL)
+    if (is.null(XtX_i)) next
+    bg <- XtX_i %*% crossprod(Zg, Rg); eg <- Rg - Zg %*% bg
+    df_g <- max(1L, nrow(Zg) - 3L)
+    sig2_v <- c(sig2_v, mean(colSums(eg^2)) / df_g)
+    b_ols_l[[length(b_ols_l) + 1L]] <- bg; inv_diag_l[[length(inv_diag_l) + 1L]] <- diag(XtX_i)
+  }
+  if (length(b_ols_l) >= 12L) {
+    sig2_hat <- max(1e-4, stats::median(sig2_v, na.rm = TRUE))
+    inv_m <- rowMeans(do.call(cbind, inv_diag_l), na.rm = TRUE)
+    est_lam <- function(row_j, lo, hi, fb) {
+      m_j <- do.call(rbind, lapply(b_ols_l, function(b) as.numeric(b[row_j, ])))
+      tot_v <- mean(apply(m_j, 2L, stats::var, na.rm = TRUE), na.rm = TRUE)
+      tau2 <- tot_v - sig2_hat * inv_m[row_j]
+      if (is.finite(tau2) && tau2 > 1e-4) pmin(hi, pmax(lo, sig2_hat / tau2)) else fb
+    }
+    lam0 <- est_lam(1L, 0.25, 4.00, 0.55); lam1 <- est_lam(2L, 0.35, 6.00, 1.50); lam2 <- est_lam(3L, 0.75, 10.00, 3.50)
+  }
   Lambda <- diag(c(lam0, lam1, lam2))
+  lz_l <- if ("leaf_zone" %in% names(closed_leaf_df)) tolower(trimws(as.character(closed_leaf_df$leaf_zone))) else rep("basal", n_leaf)
   H_spec <- if (n_h_cols >= 1L) { m <- as.matrix(specimen_df[, sym_cols, drop = FALSE]); storage.mode(m) <- "double"; m } else NULL
   has_sol_c <- "solidity" %in% names(specimen_df); sol_sp <- if (has_sol_c) as.numeric(specimen_df$solidity) else NULL
   has_ar_c <- "aspect_ratio" %in% names(specimen_df); ar_sp <- if (has_ar_c) as.numeric(specimen_df$aspect_ratio) else NULL
@@ -177,13 +205,20 @@ fit_apply_step03_ontogenetic_reaction_norms <- function(closed_leaf_df, specimen
       alpha_i <- as.numeric(B_pop[1L, ] + Ui[1L, ])
       beta_i <- as.numeric(B_pop[2L, ] + Ui[2L, ])
       gamma_i <- as.numeric(B_pop[3L, ] + Ui[3L, ])
-      r2_i <- max(0.10, min(1.0, 1.0 - lam0 * as.numeric(Vi[1L, 1L])))
+      has_span_i <- (length(idx) >= 3L) && is.finite(s_span_i) && (s_span_i >= 0.30)
 
-      smin_v[k] <- round(s_min_i, 4); sspan_v[k] <- round(s_span_i, 4); r2_v[k] <- round(r2_i, 5)
-      efas_v[k] <- round(beta_i[n_h_cols + 1L], 5)
-      ects_v[k] <- if (has_ect1) round(beta_i[n_h_cols + 2L], 5) else NA_real_
-      sols_v[k] <- round(beta_i[n_h_cols + 3L], 5); ars_v[k] <- round(beta_i[n_h_cols + 4L], 5)
-      midc_v[k] <- round(gamma_i[n_h_cols + 3L], 5)
+      smin_v[k] <- round(s_min_i, 4); sspan_v[k] <- round(s_span_i, 4)
+      if (isTRUE(has_span_i)) {
+        Y_sc_i <- sweep(Y_full[idx, sc_idx, drop = FALSE], 2L, sc_sd, "/")
+        Y_hat_i <- sweep(Zi %*% (B_pop[, sc_idx, drop = FALSE] + Ui[, sc_idx, drop = FALSE]), 2L, sc_sd, "/")
+        sst_i <- sum(sweep(Y_sc_i, 2L, colMeans(Y_sc_i), "-")^2)
+        sse_i <- sum((Y_sc_i - Y_hat_i)^2)
+        r2_v[k] <- if (is.finite(sst_i) && sst_i > 1e-8 && is.finite(sse_i)) round(max(0.0, min(1.0, 1.0 - sse_i / sst_i)), 5) else NA_real_
+        efas_v[k] <- round(beta_i[n_h_cols + 1L], 5)
+        ects_v[k] <- if (has_ect1) round(beta_i[n_h_cols + 2L], 5) else NA_real_
+        sols_v[k] <- round(beta_i[n_h_cols + 3L], 5); ars_v[k] <- round(beta_i[n_h_cols + 4L], 5)
+        midc_v[k] <- round(gamma_i[n_h_cols + 3L], 5)
+      }
 
       if (s_min_i > 0.35) {
         if (n_h_cols >= 1L && any(has_harm[idx])) H_sub[k, ] <- round(alpha_i[seq_len(n_h_cols)], 6)
@@ -205,7 +240,8 @@ fit_apply_step03_ontogenetic_reaction_norms <- function(closed_leaf_df, specimen
           }
         }
       }
-      if (has_mts_c) mts_u[k] <- if (s_min_i > 0.65) "Cauline_Only_Fallback" else "Basal_Rosette"
+      all_caul_i <- all(!is.na(lz_l[idx]) & lz_l[idx] == "cauline")
+      if (has_mts_c) mts_u[k] <- if (isTRUE(all_caul_i) || (is.finite(s_min_i) && s_min_i > 0.65)) "Cauline_Only_Fallback" else "Basal_Rosette"
     }
     list(smin = smin_v, sspan = sspan_v, r2 = r2_v, efas = efas_v, ects = ects_v, sols = sols_v,
          ars = ars_v, midc = midc_v, H = H_sub, sol = sol_u, ar = ar_u, di = di_u, mts = mts_u)

@@ -230,6 +230,7 @@ run_step07_cytology_integration <- function(df, conn = NULL, cytology_dir = "dat
     }
   }
 
+  emp_v_pl <- v_pl; emp_is_typed <- is_typed
   is_nq_anchor <- rep(FALSE, n)
   nq_direct <- which(!is_typed & is.na(tier) & hq_nq_mask)
   if (length(nq_direct) > 0L) {
@@ -271,15 +272,19 @@ run_step07_cytology_integration <- function(df, conn = NULL, cytology_dir = "dat
   d_sp_map <- if (length(ok_dsp) > 0L) split(ok_dsp, d_sp[ok_dsp]) else list()
   r_sp_map <- if (length(r_sp) > 0L && any(nzchar(r_sp))) split(which(nzchar(r_sp)), r_sp[nzchar(r_sp)]) else list()
   all_taxa <- names(d_sp_map)
-  tx_cyt_str <- rep(NA_character_, n); tx_multi_vec <- rep(NA_integer_, n)
+  tx_cyt_str <- rep(NA_character_, n); tx_multi_vec <- rep(NA_integer_, n); emp_tx_cyt_str <- rep(NA_character_, n)
   for (sp in all_taxa) {
     idx_sp <- d_sp_map[[sp]]; r_idx_sp <- r_sp_map[[sp]]
+    emp_obs_pl <- unique(c(emp_v_pl[idx_sp][emp_is_typed[idx_sp] & !is.na(emp_v_pl[idx_sp])], if (length(r_idx_sp) > 0L) r_pl[r_idx_sp[!is.na(r_pl[r_idx_sp])]] else integer(0)))
     obs_pl <- unique(c(v_pl[idx_sp][is_typed[idx_sp] & !is.na(v_pl[idx_sp])], if (length(r_idx_sp) > 0L) r_pl[r_idx_sp[!is.na(r_pl[r_idx_sp])]] else integer(0)))
     obs_bx <- unique(c(row_bx[idx_sp][is_typed[idx_sp] & !is.na(row_bx[idx_sp])], if (length(r_idx_sp) > 0L) r_bx[r_idx_sp[!is.na(r_bx[r_idx_sp])]] else integer(0)))
     rep_txt <- tax_rep_map[[sp]]; has_tax_entry <- !is.null(rep_txt)
     if (!has_tax_entry && length(obs_pl) == 0L && length(obs_bx) == 0L) next
     parsed_rep <- if (has_tax_entry && nzchar(rep_txt)) .parse_ploidy_int(unlist(strsplit(rep_txt, "[,;/ ]+"))) else integer(0)
-    all_pl <- sort(unique(c(parsed_rep[!is.na(parsed_rep)], obs_pl[!is.na(obs_pl)])))
+    emp_pl <- sort(unique(c(parsed_rep[!is.na(parsed_rep)], emp_obs_pl[!is.na(emp_obs_pl)])))
+    emp_final <- if (length(emp_pl) > 0L) paste(paste0(emp_pl, "x"), collapse = ", ") else if (has_tax_entry && nzchar(rep_txt)) rep_txt else NA_character_
+    emp_tx_cyt_str[idx_sp] <- emp_final
+    all_pl <- if (length(emp_pl) > 0L || has_tax_entry) emp_pl else sort(unique(obs_pl[!is.na(obs_pl)]))
     rep_final <- if (length(all_pl) > 0L) paste(paste0(all_pl, "x"), collapse = ", ") else if (has_tax_entry && nzchar(rep_txt)) rep_txt else NA_character_
     is_m <- isTRUE(tax_multi_map[[sp]]) || length(all_pl) >= 2L || length(unique(obs_bx[!is.na(obs_bx)])) >= 2L
     tx_cyt_str[idx_sp] <- rep_final; tx_multi_vec[idx_sp] <- if (is_m) 1L else 0L
@@ -339,5 +344,6 @@ run_step07_cytology_integration <- function(df, conn = NULL, cytology_dir = "dat
   attr(df, "cytotype_barrier_labels") <- barrier_labels
   attr(df, "cytology_markdown_lines") <- md_lines
   attr(df, "gigas_concordance_df") <- gigas_df
+  attr(df, "empirical_cytology_audit") <- list(voucher_ploidy = as.integer(emp_v_pl), taxon_cytotypes = as.character(emp_tx_cyt_str))
   df
 }

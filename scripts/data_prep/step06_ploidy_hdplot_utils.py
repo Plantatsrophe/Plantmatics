@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
+from scipy.special import betaln, gammaln
 
 from scripts.core.config import resolve_genomics_config
 from scripts.data_prep.step06_voucher_linker_utils import _parse_int_ploidy
@@ -27,6 +28,78 @@ from scripts.data_prep.step06_voucher_linker_utils import _parse_int_ploidy
 logger = logging.getLogger("plantmatics.genomics.ingest")
 
 _CYTO_TO_PLOIDY = {"2x": 2, "3x": 3, "4x": 4, "6x": 6, "8x": 8}
+
+
+def _bb_logpmf(na: np.ndarray, nr: np.ndarray, p: np.ndarray, tau: float) -> np.ndarray:
+    """Exact Beta-Binomial log-PMF for `(na, nr)` with allele prob `p` and overdispersion `tau`."""
+    n = na + nr
+    t = max(1e-4, min(0.35, float(tau)))
+    conc = (1.0 - t) / t
+    pc = np.clip(p, 1e-5, 1.0 - 1e-5)
+    a_par, b_par = pc * conc, (1.0 - pc) * conc
+    return gammaln(n + 1.0) - gammaln(na + 1.0) - gammaln(nr + 1.0) + betaln(na + a_par, nr + b_par) - betaln(a_par, b_par)
+
+
+def _fit_betabinom_ploidy_models(
+    ref_v: np.ndarray, alt_v: np.ndarray, *, eps: float = 0.005, max_iter: int = 20,
+) -> Dict[str, Any]:
+    """Fit updog-style Beta-Binomial read-bias (`h`) + overdispersion (`tau`) ploidy models (`2x/3x/4x/6x`)."""
+    n_tot = max(2, int(ref_v.size))
+    log_n = math.log(n_tot)
+    nr, na = ref_v.astype(np.float64), alt_v.astype(np.float64)
+    dp = nr + na
+    log_u_col = -np.log(np.maximum(1.0, dp + 1.0))
+
+    def _biased_p(f_vec: np.ndarray, h_bias: float) -> np.ndarray:
+        fp = (1.0 - eps) * f_vec + eps * (1.0 - f_vec)
+        return np.clip(fp / np.maximum(1e-9, fp + h_bias * (1.0 - fp)), 1e-5, 1.0 - 1e-5)
+
+    def _fit_one(fracs: Sequence[float], h_grid: Sequence[float], tau_grid: Sequence[float]) -> Tuple[float, float, float]:
+        f_arr = np.asarray(fracs, dtype=np.float64)
+        c_num = f_arr.size
+        best_ll, best_h, best_tau = -math.inf, 1.0, 0.02
+        for h_b in h_grid:
+            p_vec = _biased_p(f_arr, h_b)
+            for tau_v in tau_grid:
+                bb_mat = _bb_logpmf(na[:, None], nr[:, None], p_vec[None, :], tau_v)
+                pi0, pic = 0.04, np.full(c_num, 0.96 / c_num, dtype=np.float64)
+                prev = -math.inf
+                for _ in range(max_iter):
+                    lj = np.hstack([(math.log(max(1e-9, pi0)) + log_u_col)[:, None], bb_mat + np.log(np.maximum(1e-9, pic))[None, :]])
+                    m = np.max(lj, axis=1)
+                    lse = m + np.log(np.sum(np.exp(lj - m[:, None]), axis=1))
+                    ll = float(np.sum(lse))
+                    if abs(ll - prev) < 1e-5:
+                        break
+                    prev = ll
+                    resp = np.exp(lj - lse[:, None])
+                    pi0 = float(min(0.45, max(0.01, np.mean(resp[:, 0]))))
+                    nkc = np.maximum(1e-4, np.sum(resp[:, 1:], axis=0))
+                    pic = (1.0 - pi0) * (nkc / float(np.sum(nkc)))
+                if prev > best_ll:
+                    best_ll, best_h, best_tau = prev, float(h_b), float(tau_v)
+        return best_ll, best_h, best_tau
+
+    # Estimate diploid mapping bias h & overdispersion tau first; constrain polyploids to plausible read-bias band
+    ll_2x, h_2x, tau_2x = _fit_one([0.50], [0.75, 0.85, 0.95, 1.0, 1.08, 1.20], [0.005, 0.015, 0.035, 0.07])
+    h_poly = sorted({round(h_2x, 3), 1.0})
+    tau_poly = [0.005, 0.015, min(0.04, max(0.01, tau_2x))]
+    specs = [("2x", [0.50], 3), ("3x", [1.0 / 3.0, 2.0 / 3.0], 4), ("4x", [0.25, 0.50, 0.75], 5), ("6x", [1.0 / 6.0, 2.0 / 6.0, 0.50, 4.0 / 6.0, 5.0 / 6.0], 7)]
+    logl_map: Dict[str, float] = {"2x": float(ll_2x)}
+    bic_map: Dict[str, float] = {"2x": float(-2.0 * ll_2x + 3.0 * log_n)}
+    for label, fracs, k_par in specs[1:]:
+        ll_k, _, _ = _fit_one(fracs, h_poly, tau_poly)
+        logl_map[label] = float(ll_k)
+        bic_map[label] = float(-2.0 * ll_k + float(k_par) * log_n)
+
+    best_label = min(("2x", "3x", "4x", "6x"), key=lambda lbl: bic_map[lbl])
+    delta_bic_vs_2x = float(max(0.0, bic_map["2x"] - bic_map[best_label]))
+    bic_gap_2x_vs_poly = float(min(bic_map["3x"], bic_map["4x"], bic_map["6x"]) - bic_map["2x"])
+    return {
+        "best_label": best_label, "logL_map": logl_map, "bic_map": bic_map,
+        "bias_2x": h_2x, "tau_2x": tau_2x,
+        "delta_bic_vs_2x": delta_bic_vs_2x, "bic_gap_2x_vs_poly": bic_gap_2x_vs_poly,
+    }
 
 
 def _em_nquire_component(
@@ -127,17 +200,20 @@ def _infer_sample_cytotype(
 
     valid = np.isfinite(ref_vec) & np.isfinite(alt_vec) & np.isfinite(dosage_vec)
     dp = ref_vec + alt_vec
-    het_mask = valid & (dp >= 10.0) & (dosage_vec > 0.05) & (dosage_vec < 0.95)
-    ratios = (alt_vec[het_mask] / np.maximum(1.0, dp[het_mask])).astype(np.float64)
-    ratios = ratios[(ratios >= 0.10) & (ratios <= 0.90)]
-    if ratios.size < 15:
+    het_base = valid & (dosage_vec > 0.05) & (dosage_vec < 0.95)
+    ratios_all = np.divide(alt_vec, np.maximum(1.0, dp))
+    het_hi = het_base & (dp >= 20.0) & (ratios_all >= 0.10) & (ratios_all <= 0.90)
+    het_lo = het_base & (dp >= 10.0) & (ratios_all >= 0.10) & (ratios_all <= 0.90)
+    use_mask = het_hi if int(np.sum(het_hi)) >= 30 else het_lo
+    nr_use, na_use = ref_vec[use_mask].astype(np.float64), alt_vec[use_mask].astype(np.float64)
+    if nr_use.size < 15:
         if user_ploidy in (2, 3, 4, 6, 8):
             return f"{int(user_ploidy)}x", 0.0
         if species_modal_ploidy in (2, 3, 4, 6, 8) and not is_multi_cytotype:
             return f"{int(species_modal_ploidy)}x", 0.0
         return "mixed/uncertain", None
 
-    fit = _fit_nquire_em_models(ratios, max_iter=25)
+    fit = _fit_betabinom_ploidy_models(nr_use, na_use)
     best_label = str(fit["best_label"])
     delta_bic_vs_2x = float(fit["delta_bic_vs_2x"])
     bic_gap_2x_vs_poly = float(fit["bic_gap_2x_vs_poly"])
@@ -152,7 +228,7 @@ def _infer_sample_cytotype(
             return f"{prior_p}x", 0.0
         return "2x", round(-bic_gap_2x_vs_poly, 4)
 
-    n_het = int(ratios.size)
+    n_het = int(nr_use.size)
     logl_map = fit.get("logL_map", {})
     delta_logl_per_locus = (float(logl_map.get(best_label, 0.0)) - float(logl_map.get("2x", 0.0))) / float(max(1, n_het))
     if not has_user_ploidy and species_modal_ploidy == 2 and not is_multi_cytotype:
@@ -222,8 +298,9 @@ def _evaluate_hdplot_loci(
     paraloss_catalog: Optional[Mapping[str, Tuple[int, float]]] = None, genomics_dir: Optional[Path] = None,
     ref_cytotypes: Optional[Sequence[Optional[str]]] = None,
     ref_ploidies: Optional[Sequence[Optional[int]]] = None,
+    ref_taxa: Optional[Sequence[Optional[str]]] = None,
 ) -> Tuple[np.ndarray, pd.DataFrame]:
-    """Apply McKinney et al. (2017) polyploid-stratified HDplot filter (`H <= 0.60`, `|D| <= 4.0`) without MAF pruning."""
+    """Apply McKinney et al. (2017) diploid-anchored + per-species HDplot filter (`H <= 0.60`, `|D| <= 4.0`)."""
     cat = paraloss_catalog if paraloss_catalog is not None else _load_paraloss1272_catalog(genomics_dir)
     n_loci = len(locus_ids)
     keep_mask = np.ones(n_loci, dtype=bool)
@@ -238,6 +315,7 @@ def _evaluate_hdplot_loci(
             if cy == "2x" or (cy in ("", "mixed/uncertain") and pl == 2):
                 diploid_ref_idx.append(i)
     use_diploid_subset = len(diploid_ref_idx) >= 4
+    eval_idx = diploid_ref_idx if use_diploid_subset else list(range(n_ref))
     if use_diploid_subset:
         eval_ref = sub_ref[diploid_ref_idx, :]
         eval_rd = ref_d_ref[diploid_ref_idx, :] if ref_d_ref.size > 0 else ref_d_ref
@@ -261,7 +339,7 @@ def _evaluate_hdplot_loci(
         het_mask_r = fin_mask_r & (eval_ref > 0.05) & (eval_ref < 0.95)
     n_hets_arr = np.sum(het_mask_r, axis=0)
     n_hets_l = n_hets_arr.tolist()
-    h_obs_l = np.where(np.sum(fin_mask_r, axis=0) > 0, n_hets_arr / np.maximum(1, np.sum(fin_mask_r, axis=0)).astype(np.float64), 0.0).tolist()
+    h_obs_arr = np.where(np.sum(fin_mask_r, axis=0) > 0, n_hets_arr / np.maximum(1, np.sum(fin_mask_r, axis=0)).astype(np.float64), 0.0)
 
     if has_ref_depths:
         ok_d = het_mask_r & np.isfinite(eval_rd) & np.isfinite(eval_ad)
@@ -269,10 +347,31 @@ def _evaluate_hdplot_loci(
         nb_arr = np.sum(np.where(ok_d, eval_ad.astype(np.float64), 0.0), axis=0)
         ntot_arr = na_arr + nb_arr
         d_arr = np.where(ntot_arr >= 10.0, (na_arr - 0.5 * ntot_arr) / np.sqrt(np.maximum(1.0, 0.25 * ntot_arr)), 0.0)
-        na_l, nb_l, d_l = na_arr.tolist(), nb_arr.tolist(), d_arr.tolist()
     else:
-        na_l = nb_l = d_l = [0.0] * n_loci
+        na_arr = nb_arr = d_arr = np.zeros(n_loci, dtype=np.float64)
 
+    # Per-species HDplot worst-case screen (small-n guard avoids false positives on n=4..9 diploid species)
+    sp_h_flag = np.zeros(n_loci, dtype=bool)
+    sp_d_max = np.zeros(n_loci, dtype=np.float64)
+    if ref_taxa is not None and len(eval_idx) >= 4:
+        eval_taxa = [str(ref_taxa[i] or "").strip() if i < len(ref_taxa) else "" for i in eval_idx]
+        for tx in sorted({t for t in eval_taxa if t}):
+            rows_t = [ri for ri, t in enumerate(eval_taxa) if t == tx]
+            if len(rows_t) < 4:
+                continue
+            nc_t = np.sum(fin_mask_r[rows_t, :], axis=0)
+            nh_t = np.sum(het_mask_r[rows_t, :], axis=0)
+            ht = np.where(nc_t >= 4, nh_t / np.maximum(1, nc_t).astype(np.float64), 0.0)
+            sp_h_flag |= ((nc_t >= 10) & (ht > float(h_max))) | ((nc_t >= 4) & (nc_t < 10) & (ht >= max(float(h_max), 0.80)))
+            if has_ref_depths:
+                ok_t = het_mask_r[rows_t, :] & np.isfinite(eval_rd[rows_t, :]) & np.isfinite(eval_ad[rows_t, :])
+                ra_t = np.sum(np.where(ok_t, eval_rd[rows_t, :].astype(np.float64), 0.0), axis=0)
+                rb_t = np.sum(np.where(ok_t, eval_ad[rows_t, :].astype(np.float64), 0.0), axis=0)
+                nt_t = ra_t + rb_t
+                dt = np.where(nt_t >= 20.0, np.abs(ra_t - 0.5 * nt_t) / np.sqrt(np.maximum(1.0, 0.25 * nt_t)), 0.0)
+                sp_d_max = np.maximum(sp_d_max, dt)
+
+    h_obs_l, na_l, nb_l, d_l = h_obs_arr.tolist(), na_arr.tolist(), nb_arr.tolist(), d_arr.tolist()
     f_h_max, f_d_max = float(h_max), float(d_max)
     for j in range(n_loci):
         n_called_r, n_hets_r, h_obs = int(n_called_l[j]), int(n_hets_l[j]), float(h_obs_l[j])
@@ -282,8 +381,8 @@ def _evaluate_hdplot_loci(
         eff_h_max = max(f_h_max, 0.65) if (not use_diploid_subset and matched_pl and is_sc == 1) else f_h_max
         reason = "PASS"
         if n_fin_p_l[j] < 2: keep_mask[j] = False; reason = "monomorphic_or_sparse"
-        elif n_called_r >= 4 and h_obs > eff_h_max: keep_mask[j] = False; reason = f"HDplot_H>{eff_h_max:.2f}"
-        elif (na_sum + nb_sum) >= 10.0 and abs(d_stat) > f_d_max: keep_mask[j] = False; reason = f"HDplot_|D|>{f_d_max:.1f}"
+        elif (n_called_r >= 4 and h_obs > eff_h_max) or bool(sp_h_flag[j]): keep_mask[j] = False; reason = f"HDplot_H>{eff_h_max:.2f}"
+        elif ((na_sum + nb_sum) >= 10.0 and abs(d_stat) > f_d_max) or float(sp_d_max[j]) > f_d_max: keep_mask[j] = False; reason = f"HDplot_|D|>{f_d_max:.1f}"
         elif float(std_p_l[j]) <= 1e-8: keep_mask[j] = False; reason = "monomorphic_or_sparse"
         diag_rows.append({
             "locus_id": locus_ids[j], "n_called_ref": n_called_r, "n_hets_ref": n_hets_r,
@@ -300,25 +399,28 @@ def _evaluate_hdplot_loci(
 def _compute_eb_polyrad_dosage(
     dosage_sub: np.ndarray, ref_sub: np.ndarray, alt_sub: np.ndarray, cytotypes: Sequence[str],
     fallback_ploidies: Optional[Sequence[Optional[int]]] = None, eps: float = 0.005,
-    taxa_labels: Optional[Sequence[Optional[str]]] = None,
+    taxa_labels: Optional[Sequence[Optional[str]]] = None, overdispersion_tau: float = 0.015,
 ) -> np.ndarray:
-    """Estimate taxon-stratified Empirical Bayes discrete polyploid posterior dosage in `[0, 1]`."""
+    """Estimate unsupervised polyRAD-style Iterative-PopStruct Beta-Binomial posterior dosage in `[0, 1]` (zero taxon leakage)."""
+    _ = taxa_labels  # Explicitly ignored: allele-frequency priors must stay strictly unsupervised
     out = dosage_sub.copy().astype(np.float32)
     if ref_sub.size == 0 or alt_sub.size == 0 or out.size == 0:
         return out
 
+    n_s, n_l = out.shape
     p_hat = np.nanmean(dosage_sub, axis=0)
     p_global = np.where(np.isfinite(p_hat), np.clip(p_hat, 0.01, 0.99), 0.5).astype(np.float64)
-    p_by_taxon: Dict[str, np.ndarray] = {}
-    if taxa_labels is not None:
-        uniq_tx = {str(lbl).strip() for lbl in taxa_labels if lbl is not None and str(lbl).strip()}
-        for tx in uniq_tx:
-            tx_rows = [idx for idx, lbl in enumerate(taxa_labels) if str(lbl or "").strip() == tx]
-            if tx_rows:
-                sub_tx = dosage_sub[tx_rows, :]
-                n_tx = np.sum(np.isfinite(sub_tx), axis=0).astype(np.float64)
-                sum_tx = np.nansum(sub_tx, axis=0).astype(np.float64)
-                p_by_taxon[tx] = np.clip((sum_tx + 2.0 * p_global) / (n_tx + 2.0), 0.01, 0.99)
+    # Unsupervised low-rank population-structure prior (Clark et al. 2019 IteratePopStruct SVD)
+    p_prior_mat = np.broadcast_to(p_global[None, :], (n_s, n_l)).copy()
+    if n_s >= 6 and n_l >= 10:
+        centered = np.where(np.isfinite(dosage_sub), dosage_sub.astype(np.float64) - p_global[None, :], 0.0)
+        try:
+            u, s, vt = np.linalg.svd(centered, full_matrices=False)
+            k_pc = max(1, min(4, n_s - 2, int(np.sum(s > 1e-6))))
+            recon = (u[:, :k_pc] * s[:k_pc]) @ vt[:k_pc, :]
+            p_prior_mat = np.clip(0.70 * (p_global[None, :] + recon) + 0.30 * p_global[None, :], 0.01, 0.99)
+        except np.linalg.LinAlgError:
+            pass
 
     for i, cy in enumerate(cytotypes):
         ploidy_p = _CYTO_TO_PLOIDY.get(str(cy or "").strip().lower())
@@ -329,18 +431,16 @@ def _compute_eb_polyrad_dosage(
             ploidy_p = 2
         ks = np.arange(ploidy_p + 1, dtype=np.float64)
         ratios_k = ks / float(ploidy_p)
-        ek = np.clip((1.0 - eps) * ratios_k + eps * (1.0 - ratios_k), 1e-6, 1.0 - 1e-6)
+        ek = np.clip((1.0 - eps) * ratios_k + eps * (1.0 - ratios_k), 1e-5, 1.0 - 1e-5)
         log_comb = np.log(np.asarray([comb(ploidy_p, int(k)) for k in ks], dtype=np.float64))
 
         nr, na = ref_sub[i, :].astype(np.float64), alt_sub[i, :].astype(np.float64)
         called = np.isfinite(dosage_sub[i, :]) & np.isfinite(nr) & np.isfinite(na) & ((nr + na) > 0.0)
         if not np.any(called):
             continue
-        tx_lbl = str(taxa_labels[i] or "").strip() if (taxa_labels is not None and i < len(taxa_labels)) else ""
-        p_vec = p_by_taxon.get(tx_lbl, p_global)
-        p_c = p_vec[called][:, None]
+        p_c = p_prior_mat[i, called][:, None]
         prior = log_comb[None, :] + ks[None, :] * np.log(p_c) + (ploidy_p - ks[None, :]) * np.log(1.0 - p_c)
-        ll = na[called][:, None] * np.log(ek[None, :]) + nr[called][:, None] * np.log(1.0 - ek[None, :])
+        ll = _bb_logpmf(na[called][:, None], nr[called][:, None], ek[None, :], overdispersion_tau)
         log_post = prior + ll
         log_post -= np.max(log_post, axis=1, keepdims=True)
         w = np.exp(log_post)

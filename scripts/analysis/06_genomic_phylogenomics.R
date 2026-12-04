@@ -55,6 +55,7 @@ if (!exists("persist_step06_genomics_to_sqlite", mode = "function")) .src_step06
 if (!exists("save_packera_png_300", mode = "function")) .src_step06_rel("scripts/figures/theme_packera_pub.R")
 if (!exists(".compute_allele_sharing_distance", mode = "function")) .src_step06_rel("scripts/analysis/step06_phylogenomics_utils.R")
 if (!exists("compute_microhaplotype_coancestry", mode = "function")) .src_step06_rel("scripts/analysis/step06_reticulation_coancestry.R")
+if (!exists("thin_dosage_one_snp_per_contig", mode = "function")) .src_step06_rel("scripts/analysis/step06_ld_and_triangulaR_utils.R")
 if (!exists("run_step06_landscape_genomics", mode = "function")) .src_step06_rel("scripts/analysis/step06_spatial_landscape_genomics.R")
 if (!exists("load_public_packera_backbone", mode = "function")) .src_step06_rel("scripts/analysis/step06_public_backbone.R")
 if (!exists("select_admixture_k_cross_entropy", mode = "function")) .src_step06_rel("scripts/analysis/step06_model_selection.R")
@@ -141,6 +142,11 @@ run_step06_genomic_phylogenomics <- function(opts) {
   dos_mat <- as.matrix(dos_df[match(common_ids, dos_df$genetic_sample_id), setdiff(names(dos_df), "genetic_sample_id"), drop = FALSE])
   storage.mode(dos_mat) <- "numeric"; rownames(dos_mat) <- common_ids
   locus_w <- .load_locus_weights_tsv(parsed_dir, colnames(dos_mat))
+  if (exists("thin_dosage_one_snp_per_contig", mode = "function")) {
+    ld_res <- thin_dosage_one_snp_per_contig(dos_mat, locus_weights = locus_w)
+    if (ld_res$n_thinned < ld_res$n_raw) message(sprintf("[Step 06 LD] 1-SNP/contig thinning retained %d/%d loci.", ld_res$n_thinned, ld_res$n_raw))
+    dos_mat <- ld_res$dos_mat; locus_w <- ld_res$locus_weights
+  }
 
   is_intra_pol <- isTRUE(opts[["intraspecific-mode"]]) && ("role_in_run" %in% names(pass_df)) && any(pass_df$role_in_run == "polarizing_sister", na.rm = TRUE)
   ord_idx <- if (is_intra_pol) which(is.na(pass_df$role_in_run) | pass_df$role_in_run != "polarizing_sister") else seq_len(nrow(pass_df))
@@ -234,6 +240,7 @@ run_step06_genomic_phylogenomics <- function(opts) {
     }
   }
   valid_oof <- !is.na(oof_pred)
+  if (exists("format_loro_eval_audit_r", mode = "function")) message(format_loro_eval_audit_r(y_loro, oof_pred)$summary_msg)
   loro_acc <- if (any(valid_oof)) mean(oof_pred[valid_oof] == y_loro[valid_oof], na.rm = TRUE) else NA_real_
   loro_kappa <- if (sum(valid_oof) >= 2L) .compute_kappa_r(y_loro[valid_oof], oof_pred[valid_oof]) else NA_real_
   loro_logloss <- if (any(is.finite(oof_logloss))) mean(oof_logloss, na.rm = TRUE) else NA_real_
@@ -254,15 +261,7 @@ run_step06_genomic_phylogenomics <- function(opts) {
   }
 
   q_ext <- .read_admixture_q_if_present(q_files, common_ids, keep_taxa, probs_mat)
-  q_mat_ord <- if (!is.null(q_ext)) q_ext[ord_idx, , drop = FALSE] else {
-    q_out <- ce_res$Q_opt
-    if (length(unique(y_ref[!is.na(y_ref) & nzchar(y_ref)])) >= 2L && nrow(full_model$centroids) >= 2L) {
-      q_sup <- .solve_admixture_simplex(X_dapc[ord_idx, , drop = FALSE], full_model$centroids, rownames(full_model$centroids)); rownames(q_sup) <- pass_ord$genetic_sample_id
-      ce_sup <- evaluate_q_reconstruction_ce(dos_ord, q_sup, n_folds = 5L, seed = 202611L, locus_weights = locus_w); ce_opt <- ce_res$selected_k_cross_entropy
-      if (ncol(q_out) == 1L || (is.finite(ce_sup) && length(ce_opt) == 1L && is.finite(ce_opt) && ce_sup <= 1.05 * ce_opt)) q_out <- q_sup
-    }
-    q_out
-  }
+  q_mat_ord <- if (!is.null(q_ext)) q_ext[ord_idx, , drop = FALSE] else ce_res$Q_opt
   q_mat <- matrix(0.0, nrow = nrow(pass_df), ncol = ncol(q_mat_ord), dimnames = list(common_ids, colnames(q_mat_ord)))
   q_mat[ord_idx, ] <- q_mat_ord
   if (any(!seq_len(nrow(pass_df)) %in% ord_idx)) q_mat[-ord_idx, 1L] <- 1.0
@@ -405,8 +404,9 @@ run_step06_genomic_phylogenomics <- function(opts) {
   m_pass <- match(full_audit$genetic_sample_id, pass_df$genetic_sample_id)
   for (mcol in c("public_plastome_match", "public_its_match", "waxy_lineage_match")) {
     if (!(mcol %in% names(full_audit))) full_audit[[mcol]] <- NA_character_
-    need_fill <- !is.na(m_pass) & (is.na(full_audit[[mcol]]) | !nzchar(as.character(full_audit[[mcol]])))
-    if (any(need_fill)) full_audit[[mcol]][need_fill] <- pub_eval[[mcol]][m_pass[need_fill]]
+    ev_v <- if (!is.null(pub_eval[[mcol]])) as.character(pub_eval[[mcol]]) else rep(NA_character_, nrow(pass_df))
+    has_ev <- !is.na(m_pass) & !is.na(ev_v[m_pass]) & nzchar(ev_v[m_pass])
+    if (any(has_ev)) full_audit[[mcol]][has_ev] <- ev_v[m_pass[has_ev]]
   }
   full_audit <- reconcile_step06_cytonuclear_discordance(full_audit, assign_df = assign_df, placement_df = pub_eval$placement_df)
   persist_df <- assign_df

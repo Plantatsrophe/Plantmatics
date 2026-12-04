@@ -35,15 +35,15 @@ add_projected_scale_north_gg <- function(p, bbox_proj) {
   if (!is.finite(span_x_m) || !is.finite(span_y_m) || span_x_m <= 0 || span_y_m <= 0) return(p)
   nice_km_opts <- c(25, 50, 100, 200, 250, 500, 1000)
   bar_km <- nice_km_opts[which.min(abs(nice_km_opts * 1000 - 0.20 * span_x_m))]
-  bx1 <- as.numeric(bbox_proj["xmax"]) - 0.05 * span_x_m
+  bx1 <- as.numeric(bbox_proj["xmax"]) - 0.075 * span_x_m
   bx0 <- bx1 - bar_km * 1000.0
-  by0 <- as.numeric(bbox_proj["ymin"]) + 0.06 * span_y_m
-  nx <- as.numeric(bbox_proj["xmax"]) - 0.06 * span_x_m
+  by0 <- as.numeric(bbox_proj["ymin"]) + 0.085 * span_y_m
+  nx <- as.numeric(bbox_proj["xmax"]) - 0.07 * span_x_m
   ny0 <- as.numeric(bbox_proj["ymax"]) - 0.14 * span_y_m
-  ny1 <- as.numeric(bbox_proj["ymax"]) - 0.05 * span_y_m
+  ny1 <- as.numeric(bbox_proj["ymax"]) - 0.055 * span_y_m
   p +
     ggplot2::annotate("segment", x = bx0, xend = bx1, y = by0, yend = by0, linewidth = 0.85, color = "#1F2937") +
-    ggplot2::annotate("text", x = 0.5 * (bx0 + bx1), y = by0 + 0.032 * span_y_m, label = paste0(bar_km, " km"), size = 2.7, color = "#1F2937") +
+    ggplot2::annotate("text", x = 0.5 * (bx0 + bx1), y = by0 + 0.042 * span_y_m, label = paste0(bar_km, " km"), size = 2.7, color = "#1F2937") +
     ggplot2::annotate("segment", x = nx, xend = nx, y = ny0, yend = ny1, linewidth = 0.75, color = "#1F2937",
                       arrow = grid::arrow(length = grid::unit(0.14, "cm"), type = "open")) +
     ggplot2::annotate("text", x = nx, y = ny1 + 0.028 * span_y_m, label = "N", fontface = "bold", size = 2.9, color = "#1F2937")

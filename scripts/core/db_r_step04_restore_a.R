@@ -137,6 +137,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
   for (spec in list(
     list(col = "ECT_PC1", d = 6L), list(col = "ECT_PC2", d = 6L), list(col = "ECT_PC3", d = 6L),
+    list(col = "ECT_PC4", d = 6L), list(col = "ECT_PC5", d = 6L), list(col = "ECT_PC6", d = 6L),
+    list(col = "ECT_PC7", d = 6L), list(col = "ECT_PC8", d = 6L),
     list(col = "ect_lobe_complexity", d = 4L),
     list(col = "solidity", d = 4L), list(col = "dissection_index", d = 4L), list(col = "aspect_ratio", d = 4L),
     list(col = "base_angle_deg", d = 4L), list(col = "apex_angle_deg", d = 4L), list(col = "lamina_curvature", d = 4L),

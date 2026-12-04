@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from scripts.core.db_schema_ddl_tier_a import _build_tier_a_schema_ddl
-from scripts.core.db_schema_env_cols import HARMONIC_COLS, PC_COLS, SYM_HARMONIC_COLS, WC_BIO_COLUMNS
+from scripts.core.db_schema_env_cols import HARMONIC_COLS, PC_COLS, SYM_HARMONIC_COLS, TIER2_SHEET_ORGAN_COLS, WC_BIO_COLUMNS
 from scripts.core.db_schema_master_view_b import _build_master_view_ddl
 
 def _build_tier_b_schema_ddl() -> str:
     harm_ddl = ",\n        ".join(f"{h} REAL" for h in HARMONIC_COLS)
     sym_harm_ddl = ",\n        ".join(f"{h} REAL" for h in SYM_HARMONIC_COLS)
     pc_ddl = ",\n        ".join(f"{p} REAL" for p in PC_COLS)
+    sheet_organ_ddl = ",\n        ".join(f"{col} REAL" for col in TIER2_SHEET_ORGAN_COLS)
     wc_srf_ddl = ",\n        ".join(f"{col} REAL" for col in WC_BIO_COLUMNS)
     master_view_ddl = _build_master_view_ddl()
     return f"""\
@@ -119,7 +120,7 @@ def _build_tier_b_schema_ddl() -> str:
         vest_gabor_aniso REAL, vest_gabor_fine REAL, vest_glcm_dissim REAL,
         vest_glcm_contrast REAL, vest_glcm_homog REAL, vest_lbp3_entropy REAL,
         vest_lap_hf_energy REAL, vest_chroma_med REAL, vest_white_wool_frac REAL,
-        vest_wool_whiteness_idx REAL,
+        vest_wool_whiteness_idx REAL, {sheet_organ_ddl},
         ect_lobe_complexity REAL,
         ect_bilateral_asym REAL,
         {pc_ddl},
@@ -247,7 +248,7 @@ def _build_tier_b_schema_ddl() -> str:
         vest_glcm_dissim REAL, vest_glcm_contrast REAL, vest_glcm_homog REAL, vest_lbp3_entropy REAL, vest_lap_hf_energy REAL,
         vest_chroma_med REAL, vest_white_wool_frac REAL, vest_wool_whiteness_idx REAL, hgb_predicted_taxon TEXT, hgb_posterior_prob REAL,
         complex_local_taxon TEXT, rare_taxon_lr_alert INTEGER, rare_taxon_lr_score REAL, student_t_gmm_k INTEGER, student_t_2dbic REAL,
-        morph_loio_cv_acc REAL, morph_spatial_cv_acc REAL,
+        morph_loio_cv_acc REAL, morph_spatial_cv_acc REAL, {sheet_organ_ddl},
         PRIMARY KEY (run_id, catalogNumber, plant_individual_id),
         FOREIGN KEY (run_id) REFERENCES pipeline_runs(run_id) ON DELETE CASCADE
     );

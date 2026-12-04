@@ -89,7 +89,7 @@ fetch_step04_morphometrics_from_db <- function(
     add_coalesce_col(cn_arch, c("om", "pi"))
   }
   add_coalesce_col("AR_inv", c("om", "vrp"))
-  for (cn_vrp in c("capitula_count", "involucre_height_px", "involucre_width_px", "involucre_height_mm", "involucre_width_mm", "corymb_head_count_est", "radiate_head_fraction", "anthesis_head_count", "fruiting_head_count", "ray_corona_protrusion", "ray_fourier_power", "phyllary_tip_melanism_l", "phyllary_tip_melanism_a", "phyllary_glcm_contrast", "corymb_span_mm", "corymb_flatness_ratio", "corymb_peduncle_spacing_mm")) {
+  for (cn_vrp in c("capitula_count", "involucre_height_px", "involucre_width_px", "involucre_height_mm", "involucre_width_mm", "corymb_head_count_est", "radiate_head_fraction", "anthesis_head_count", "fruiting_head_count", "phyllary_tip_melanism_l", "phyllary_tip_melanism_a", "phyllary_glcm_contrast", "corymb_span_mm", "corymb_flatness_ratio", "corymb_peduncle_spacing_mm")) {
     add_coalesce_col(cn_vrp, c("vrp", "pi", "om", "v"))
   }
 
@@ -184,24 +184,23 @@ fetch_step04_morphometrics_from_db <- function(
             raw_s03_cols <- intersect(
               c(
                 PACKERA_DB_HARMONIC_COLS, PACKERA_DB_PC_COLS,
-                "ECT_PC1", "ECT_PC2", "ECT_PC3", "Cauline_PC1", "Cauline_PC2", "Cauline_PC3",
+                paste0("ECT_PC", seq_len(8L)), "Cauline_PC1", "Cauline_PC2", "Cauline_PC3",
                 "Cauline_ECT_PC1", "Cauline_ECT_PC2", "aspect_ratio", "solidity", "q25_solidity",
                 "dissection_index", "dissected_leaf_fraction", "within_rosette_efa_dispersion",
                 "ontogeny_s_min", "ontogeny_s_span", "ontogeny_blup_r2",
-                "ontogeny_efa_slope_pc1", "ontogeny_ect_slope_pc1",
-                "ontogeny_solidity_slope", "ontogeny_ar_slope", "ontogeny_mid_curvature",
-                "heteroblasty_efa_distance", "heteroblasty_ect_distance", "ect_lobe_complexity",
-                "cauline_ect_lobe_complexity",
+                "ontogeny_efa_slope_pc1", "ontogeny_ect_slope_pc1", "ontogeny_solidity_slope", "ontogeny_ar_slope", "ontogeny_mid_curvature",
+                "heteroblasty_efa_distance", "heteroblasty_ect_distance", "ect_lobe_complexity", "cauline_ect_lobe_complexity",
                 "base_angle_deg", "apex_angle_deg", "lamina_curvature", "lamina_trace_length_mm",
-                "basal_cordate_index", "margin_serration_index", "margin_tooth_acuteness",
-                "terminal_lobe_area_frac",
-                "blade_cie_l_norm", "blade_cie_l_sd",
-                "blade_cie_l_sheet_delta", "blade_cie_l_q85_sheet_delta", "basal_zone_cie_l_delta",
-                "blade_cie_a_delta", "blade_cie_b_delta",
-                "is_abaxial_pressed_leaf", "abaxial_leaf_fraction", "abaxial_cie_l_sheet_delta",
-                "cauline_cie_l_q85_sheet_delta", "basal_to_cauline_wool_delta",
-                "blade_cie_a_browning_delta", "blade_cie_b_yellowing_delta",
-                "centroid_size", "log_centsize", "scale_source"
+                "basal_cordate_index", "margin_serration_index", "margin_tooth_acuteness", "terminal_lobe_area_frac",
+                "abs_C1_med", "abs_B2_med", "bas_blade_wid_q75", "bas_blade_wid_iqr", "bas_bci_max",
+                "rosette_ECT1_iqr", "auriculate_clasping_score", "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm",
+                "root_spread_ar", "stolon_bridge_score", "root_crown_width_mm", "root_branching_density",
+                "axil_wool_gabor_aniso", "axil_wool_glcm_contrast", "phyllary_tip_melanism_l", "phyllary_tip_melanism_a",
+                "phyllary_glcm_contrast", "corymb_span_mm", "corymb_flatness_ratio", "corymb_peduncle_spacing_mm",
+                "blade_cie_l_norm", "blade_cie_l_sd", "blade_cie_l_sheet_delta", "blade_cie_l_q85_sheet_delta", "basal_zone_cie_l_delta",
+                "blade_cie_a_delta", "blade_cie_b_delta", "is_abaxial_pressed_leaf", "abaxial_leaf_fraction", "abaxial_cie_l_sheet_delta",
+                "cauline_cie_l_q85_sheet_delta", "basal_to_cauline_wool_delta", "blade_cie_a_browning_delta", "blade_cie_b_yellowing_delta",
+                "centroid_size", "log_centsize", "log_centsize_mm", "scale_source"
               ),
               names(hm_raw)
             )
@@ -223,21 +222,19 @@ fetch_step04_morphometrics_from_db <- function(
         }
       }
     }
-    stale_s04_cols <- c(
+    stale_s04_cols <- unique(c(
       "gmm_cluster", "gmm_uncertainty", "cda_predicted_taxon", "cda_posterior_prob",
-      "cda_oof_posterior_prob", "cl_target_threshold", "self_morph_mahal_d2", "self_morph_df",
+      "cda_oof_posterior_prob", "cda_given_taxon_prob", "cda_sympatric_best_taxon", "cda_sympatric_posterior_prob",
+      "cda_sympatric_bf_vs_given", "target_congener_gold_d2", "cl_target_threshold", "self_morph_mahal_d2", "self_morph_df",
       "cda_second_taxon", "cda_second_posterior_prob", "cda_posterior_margin",
-      "loocv_accuracy", "can1", "can2", "can3", "ecoregion_cda_predicted",
-      "ecoregion_cda_posterior_prob", "ecoregion_can1", "ecoregion_can2",
-      "morphometric_outlier_flag", "misidentification_flag", "triage_priority",
-      "discordance_reason", "has_empirical_type_anchor", "type_morph_mahal_d2",
-      "nearest_type_morph_taxon", "nearest_type_basionym", "nearest_type_basionym_d2",
-      "type_morph_concordance", "is_typical_morphotype",
-      "min_congener_mahal_d2", "min_congener_taxon", "open_set_novelty_p", "open_set_df",
+      "loocv_accuracy", "can1", "can2", "can3", "ecoregion_cda_predicted", "ecoregion_cda_posterior_prob", "ecoregion_can1", "ecoregion_can2",
+      "morphometric_outlier_flag", "misidentification_flag", "triage_priority", "discordance_reason",
+      "has_empirical_type_anchor", "type_morph_mahal_d2", "nearest_type_morph_taxon", "nearest_type_basionym", "nearest_type_basionym_d2",
+      "type_morph_concordance", "is_typical_morphotype", "min_congener_mahal_d2", "min_congener_taxon", "open_set_novelty_p", "open_set_df",
       "is_confident_label_noise", "selected_morph_features", "hgb_predicted_taxon", "hgb_posterior_prob",
       "complex_local_taxon", "rare_taxon_lr_alert", "rare_taxon_lr_score", "student_t_gmm_k", "student_t_2dbic",
-      "morph_loio_cv_acc", "morph_spatial_cv_acc"
-    )
+      "morph_loio_cv_acc", "morph_spatial_cv_acc", grep("_std$", names(df), value = TRUE)
+    ))
     df <- df[, setdiff(names(df), stale_s04_cols), drop = FALSE]
   }
   df

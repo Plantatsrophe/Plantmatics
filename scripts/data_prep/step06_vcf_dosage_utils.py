@@ -137,6 +137,7 @@ def _parse_vcf_with_depths(vcf_path: Path) -> Tuple[List[str], List[str], np.nda
                 fmt_hit = (f_idx, f_idx.get("GT", -1), f_idx.get("DS", -1))
                 fmt_cache[fmt_raw] = fmt_hit
             fmt_idx, gt_idx, dos_idx = fmt_hit
+            pf_idx, ft_idx = fmt_idx.get("PF", -1), fmt_idx.get("FT", -1)
 
             vec = np.full(len(sample_ids), np.nan, dtype=np.float32)
             rvec = np.full(len(sample_ids), np.nan, dtype=np.float32)
@@ -144,6 +145,10 @@ def _parse_vcf_with_depths(vcf_path: Path) -> Tuple[List[str], List[str], np.nda
             loc_row_idx = len(rows_loci)
             for idx, cell in enumerate(parts[9 : 9 + len(sample_ids)]):
                 fields = cell.split(":")
+                if (0 <= pf_idx < len(fields) and fields[pf_idx].strip().upper() == "FAIL") or (
+                    0 <= ft_idx < len(fields) and fields[ft_idx].strip().upper() not in ("", ".", "PASS")
+                ):
+                    continue
                 gt_tok = fields[gt_idx] if 0 <= gt_idx < len(fields) else "."
                 if (gt_parsed := gt_cache.get(gt_tok)) is None:
                     gt_parsed = (_gt_to_dosage(gt_tok), _gt_allele_ploidy(gt_tok))

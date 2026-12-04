@@ -1,0 +1,192 @@
+if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
+# ==============================================================================
+# Module: scripts/morphometrics/step04_conformal_osr_utils.R
+# Run-scoped SQLite OSR reference resolution and distribution-free Mondrian
+# (class-conditional) conformal open-set novelty p-values over fixed non-SVD
+# harmonic + topological scalars (Vovk et al. 2005; Guan & Tibshirani 2022).
+# Pure POSIX ERE compliant.
+# ==============================================================================
+
+STEP04_OSR_NON_SVD_COLS <- c(
+  paste0("A", 1:6), paste0("D", 1:6),
+  "solidity", "dissection_index",
+  "basal_cordate_index", "terminal_lobe_area_frac", "margin_serration_index",
+  "sinus_indentation_ratio", "lateral_lobe_count", "petiole_to_blade_ratio",
+  "ect_lobe_complexity", "phyllary_tip_melanism_l"
+)
+
+resolve_osr_reference_run_ids_r <- function(con, active_rid = "") {
+  if (is.null(con) || !requireNamespace("DBI", quietly = TRUE) || !DBI::dbExistsTable(con, "otu_morphometrics")) {
+    return(character(0))
+  }
+  flds <- tryCatch(DBI::dbListFields(con, "otu_morphometrics"), error = function(e) character(0))
+  if (!all(c("run_id", "species_standardized") %in% flds)) return(character(0))
+  rid_clean <- trimws(as.character(active_rid)[1L])
+  if (is.na(rid_clean)) rid_clean <- ""
+
+  # 1. Inspect available multi-species runs in otu_morphometrics (never pool across historical runs)
+  run_stats <- tryCatch(
+    DBI::dbGetQuery(
+      con,
+      "SELECT run_id, COUNT(DISTINCT species_standardized) AS n_sp, COUNT(*) AS n_rows FROM otu_morphometrics WHERE species_standardized LIKE 'Packera %' GROUP BY run_id HAVING COUNT(DISTINCT species_standardized) >= 2;"
+    ),
+    error = function(e) data.frame()
+  )
+  if (!is.data.frame(run_stats) || nrow(run_stats) == 0L) return(character(0))
+  avail_rids <- trimws(as.character(run_stats$run_id))
+
+  # 2. Exact match on active_rid first (multi-species run)
+  if (nzchar(rid_clean) && (rid_clean %in% avail_rids)) return(rid_clean)
+
+  # 3. Sibling discovery run under the exact same parent run prefix (e.g. dubia_.../01_eastern_discovery)
+  if (nzchar(rid_clean) && grepl("/", rid_clean, fixed = TRUE)) {
+    parts <- strsplit(rid_clean, "/", fixed = TRUE)[[1L]]
+    parent_pfx <- parts[1L]
+    cand_sibs <- c(
+      paste0(parent_pfx, "/01_eastern_discovery"),
+      paste0(parent_pfx, "/00_genus_wide/01_eastern_discovery"),
+      paste0(parent_pfx, "/02_complex_triage"),
+      paste0(parent_pfx, "/00_genus_wide/02_complex_triage")
+    )
+    hit_sib <- intersect(cand_sibs, avail_rids)
+    if (length(hit_sib) > 0L) return(hit_sib[1L])
+    same_parent <- avail_rids[startsWith(avail_rids, paste0(parent_pfx, "/"))]
+    if (length(same_parent) > 0L) {
+      sub_rs <- run_stats[match(same_parent, avail_rids), , drop = FALSE]
+      return(as.character(sub_rs$run_id[order(-sub_rs$n_sp, -sub_rs$n_rows)][1L]))
+    }
+  }
+
+  # 4. Fallback for standalone/flat intraspecific runs: pick strictly ONE latest matching multi-species run
+  if (DBI::dbExistsTable(con, "pipeline_runs")) {
+    pr <- tryCatch(
+      DBI::dbGetQuery(con, "SELECT run_id, created_at FROM pipeline_runs ORDER BY created_at DESC;"),
+      error = function(e) data.frame()
+    )
+    if (is.data.frame(pr) && nrow(pr) > 0L) {
+      pr_rids <- intersect(trimws(as.character(pr$run_id)), avail_rids)
+      if (length(pr_rids) > 0L) return(pr_rids[1L])
+    }
+  }
+  as.character(run_stats$run_id[order(-run_stats$n_sp, -run_stats$n_rows)][1L])
+}
+
+.compute_loo_class_d2_r <- function(X_cls, S_inv, coords_cls = NULL, deme_radius_km = 10.0) {
+  n_c <- nrow(X_cls)
+  if (n_c < 3L) return(numeric(0))
+  folds <- if (!is.null(coords_cls) && is.data.frame(coords_cls) && nrow(coords_cls) == n_c &&
+               exists("build_taxon_blind_gathering_deme_folds", mode = "function")) {
+    fv <- tryCatch(build_taxon_blind_gathering_deme_folds(coords_cls, n_obs = n_c, deme_radius_km = deme_radius_km), error = function(e) seq_len(n_c))
+    if (length(unique(fv)) >= 2L) fv else seq_len(n_c)
+  } else {
+    seq_len(n_c)
+  }
+  d2_cal <- rep(NA_real_, n_c)
+  u_f <- unique(folds)
+  if (length(u_f) == n_c) {
+    # Fast exact vectorized leave-one-out centroid distance
+    tot <- colSums(X_cls)
+    for (i in seq_len(n_c)) {
+      mu_loo <- (tot - X_cls[i, ]) / (n_c - 1.0)
+      dv <- X_cls[i, ] - mu_loo
+      d2_cal[i] <- max(0.0, as.numeric(t(dv) %*% S_inv %*% dv))
+    }
+  } else {
+    for (fid in u_f) {
+      te <- which(folds == fid); tr <- which(folds != fid)
+      if (length(tr) < 2L) next
+      mu_tr <- apply(X_cls[tr, , drop = FALSE], 2L, stats::median, na.rm = TRUE)
+      dv <- sweep(X_cls[te, , drop = FALSE], 2L, mu_tr, "-")
+      d2_cal[te] <- pmax(0.0, rowSums((dv %*% S_inv) * dv))
+    }
+  }
+  d2_cal[is.finite(d2_cal)]
+}
+
+compute_mondrian_conformal_osr_p_r <- function(
+  d2_eval,
+  X_ref,
+  y_ref,
+  sp_levels,
+  S_inv,
+  coords_ref = NULL,
+  df_vec = NULL,
+  min_cal_n = 8L
+) {
+  n_ev <- nrow(d2_eval); G <- length(sp_levels)
+  if (n_ev == 0L || G == 0L) return(numeric(0))
+  p_dim <- max(1L, ncol(X_ref))
+  cal_by_sp <- vector("list", G); names(cal_by_sp) <- sp_levels
+  for (si in seq_len(G)) {
+    ik <- which(as.character(y_ref) == sp_levels[si])
+    if (length(ik) >= 3L) {
+      c_sub <- if (!is.null(coords_ref) && is.data.frame(coords_ref) && nrow(coords_ref) == nrow(X_ref)) coords_ref[ik, , drop = FALSE] else NULL
+      cal_by_sp[[si]] <- .compute_loo_class_d2_r(X_ref[ik, , drop = FALSE], S_inv, coords_cls = c_sub)
+    }
+  }
+  cal_pool <- unlist(cal_by_sp, use.names = FALSE)
+  cal_pool <- cal_pool[is.finite(cal_pool)]
+  if (length(cal_pool) < as.integer(min_cal_n)) {
+    d2_af <- ifelse(is.finite(d2_eval), d2_eval, Inf)
+    min_d2 <- d2_af[cbind(seq_len(n_ev), max.col(-d2_af, ties.method = "first"))]
+    min_d2[!is.finite(min_d2)] <- NA_real_
+    df_u <- if (!is.null(df_vec) && length(df_vec) == n_ev) pmax(1L, as.integer(df_vec)) else rep(p_dim, n_ev)
+    return(round(1.0 - stats::pchisq(min_d2, df = df_u), 6))
+  }
+
+  # Scale calibration distances by df_i / p_dim when row i was evaluated on a reduced topological subspace
+  scale_row <- if (!is.null(df_vec) && length(df_vec) == n_ev) pmax(1.0, as.numeric(df_vec)) / as.numeric(p_dim) else rep(1.0, n_ev)
+  p_mat <- matrix(0.0, nrow = n_ev, ncol = G)
+  for (si in seq_len(G)) {
+    cal_s <- if (length(cal_by_sp[[si]]) >= as.integer(min_cal_n)) cal_by_sp[[si]] else cal_pool
+    n_cs <- length(cal_s)
+    d_col <- d2_eval[, si]
+    for (i in seq_len(n_ev)) {
+      if (!is.finite(d_col[i])) { p_mat[i, si] <- NA_real_; next }
+      d_norm <- d_col[i] / scale_row[i]
+      p_mat[i, si] <- (1.0 + sum(cal_s >= d_norm)) / (n_cs + 1.0)
+    }
+  }
+  p_out <- vapply(seq_len(n_ev), function(i) {
+    v <- p_mat[i, ]; v <- v[is.finite(v)]
+    if (length(v) == 0L) NA_real_ else max(v)
+  }, numeric(1L))
+  round(pmin(1.0, pmax(0.0, p_out)), 6)
+}
+
+compute_mondrian_conformal_from_d2_r <- function(d2_sp, sp_taxa, sp_raw, active_mask = NULL, p_dim = 4L, min_cal_n = 8L) {
+  n <- nrow(d2_sp); G <- length(sp_taxa)
+  if (n == 0L || G == 0L) return(numeric(0))
+  act_ok <- if (!is.null(active_mask) && length(active_mask) == n) as.logical(active_mask) else rep(TRUE, n)
+  act_ok[is.na(act_ok)] <- FALSE
+  cal_by_sp <- vector("list", G)
+  for (si in seq_len(G)) {
+    ik <- which(act_ok & as.character(sp_raw) == sp_taxa[si] & is.finite(d2_sp[, si]))
+    if (length(ik) >= 3L) {
+      # Inflate in-sample Mahalanobis d2 by (n_s / (n_s - 1))^2 for LOO nonconformity equivalence
+      n_s <- length(ik)
+      cal_by_sp[[si]] <- d2_sp[ik, si] * ((n_s / max(1.0, n_s - 1.0))^2)
+    }
+  }
+  cal_pool <- unlist(cal_by_sp, use.names = FALSE); cal_pool <- cal_pool[is.finite(cal_pool)]
+  if (length(cal_pool) < as.integer(min_cal_n)) {
+    d2_fin <- ifelse(is.finite(d2_sp), d2_sp, Inf)
+    min_all <- d2_fin[cbind(seq_len(n), max.col(-d2_fin, ties.method = "first"))]
+    min_all[!is.finite(min_all) | min_all < 0.0] <- 0.0
+    return(round(1.0 - stats::pchisq(min_all, df = max(1L, as.integer(p_dim))), 6))
+  }
+  p_mat <- matrix(0.0, nrow = n, ncol = G)
+  for (si in seq_len(G)) {
+    cal_s <- if (length(cal_by_sp[[si]]) >= as.integer(min_cal_n)) cal_by_sp[[si]] else cal_pool
+    n_cs <- length(cal_s); d_col <- d2_sp[, si]
+    for (i in seq_len(n)) {
+      if (!is.finite(d_col[i])) { p_mat[i, si] <- NA_real_; next }
+      p_mat[i, si] <- (1.0 + sum(cal_s >= d_col[i])) / (n_cs + 1.0)
+    }
+  }
+  p_out <- vapply(seq_len(n), function(i) {
+    v <- p_mat[i, ]; v <- v[is.finite(v)]
+    if (length(v) == 0L) NA_real_ else max(v)
+  }, numeric(1L))
+  round(pmin(1.0, pmax(0.0, p_out)), 6)
+}

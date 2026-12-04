@@ -183,28 +183,27 @@ compute_separate_cauline_otu_track <- function(efa_df, specimen_df, sym_names = 
           c_apx <- .caul_med_v(apx_l, caul_idx, 1L, TRUE)
           cbl_s[k] <- if (is.finite(c_bl)) c_bl else NA_real_
 
-          b_bl <- if (n_bas >= 1L) .caul_med_v(bl_l, bas_cal, 4L, TRUE) else NA_real_
-          if (!is.finite(b_bl) && isTRUE(spec_cal_ok[i]) && !is.null(sp_bl_in) && is.finite(sp_bl_in[i]) && sp_bl_in[i] > 0.0) b_bl <- sp_bl_in[i]
-          b_cs <- if (n_bas >= 1L) .caul_med_v(cs_l, bas_cal, 4L, TRUE) else NA_real_
-          if (!is.finite(b_cs) && isTRUE(spec_cal_ok[i]) && !is.null(sp_cs_in) && is.finite(sp_cs_in[i]) && sp_cs_in[i] > 0.0) b_cs <- sp_cs_in[i]
-          b_cs_px <- if (n_bas >= 1L) .caul_med_v(cs_px_l, bas_idx, 3L, TRUE) else NA_real_
-          b_apx <- if (n_bas >= 1L) .caul_med_v(apx_l, bas_idx, 1L, TRUE) else NA_real_
-          if (is.finite(b_bl) && is.finite(c_bl) && c_bl > 1e-6) bclr_s[k] <- round(b_bl / c_bl, 4) else
-          if (is.finite(b_cs) && is.finite(c_cs) && c_cs > 1e-6) bclr_s[k] <- round(b_cs / c_cs, 4) else
-          if (is.finite(b_cs_px) && is.finite(c_cs_px) && c_cs_px > 1e-6) bclr_s[k] <- round(b_cs_px / c_cs_px, 4) else
-          if (is.finite(b_apx) && is.finite(c_apx) && c_apx > 1e-6) bclr_s[k] <- round(sqrt(b_apx / c_apx), 4)
-
-          b_sol <- if (has_sp_sol) sol_u[k] else .caul_med_v(sol_l, bas_idx, 4L)
-          if (is.finite(b_sol) && is.finite(csol_s[k])) bcsd_s[k] <- round(b_sol - csol_s[k], 4)
-
+          if (n_bas >= 1L) {
+            b_bl <- .caul_med_v(bl_l, bas_cal, 4L, TRUE)
+            if (!is.finite(b_bl) && isTRUE(spec_cal_ok[i]) && !is.null(sp_bl_in) && is.finite(sp_bl_in[i]) && sp_bl_in[i] > 0.0) b_bl <- sp_bl_in[i]
+            b_cs <- .caul_med_v(cs_l, bas_cal, 4L, TRUE)
+            if (!is.finite(b_cs) && isTRUE(spec_cal_ok[i]) && !is.null(sp_cs_in) && is.finite(sp_cs_in[i]) && sp_cs_in[i] > 0.0) b_cs <- sp_cs_in[i]
+            b_cs_px <- .caul_med_v(cs_px_l, bas_idx, 3L, TRUE); b_apx <- .caul_med_v(apx_l, bas_idx, 1L, TRUE)
+            if (is.finite(b_bl) && is.finite(c_bl) && c_bl > 1e-6) bclr_s[k] <- round(b_bl / c_bl, 4) else
+            if (is.finite(b_cs) && is.finite(c_cs) && c_cs > 1e-6) bclr_s[k] <- round(b_cs / c_cs, 4) else
+            if (is.finite(b_cs_px) && is.finite(c_cs_px) && c_cs_px > 1e-6) bclr_s[k] <- round(b_cs_px / c_cs_px, 4) else
+            if (is.finite(b_apx) && is.finite(c_apx) && c_apx > 1e-6) bclr_s[k] <- round(sqrt(b_apx / c_apx), 4)
+            b_sol <- if (has_sp_sol) sol_u[k] else .caul_med_v(sol_l, bas_idx, 4L)
+            if (is.finite(b_sol) && is.finite(csol_s[k])) bcsd_s[k] <- round(b_sol - csol_s[k], 4)
+          }
           if (!is.null(lq85_l)) {
-            c_ab <- abax_l[caul_idx]
-            c_adax <- if (any(!c_ab)) caul_idx[!c_ab] else caul_idx
-            c_lq85 <- .caul_med_v(lq85_l, c_adax, 4L)
-            if (!is.finite(c_lq85)) c_lq85 <- .caul_med_v(lq85_l, caul_idx, 4L)
+            c_ab <- abax_l[caul_idx]; c_adax <- if (any(!c_ab)) caul_idx[!c_ab] else caul_idx
+            c_lq85 <- .caul_med_v(lq85_l, c_adax, 4L); if (!is.finite(c_lq85)) c_lq85 <- .caul_med_v(lq85_l, caul_idx, 4L)
             clq_s[k] <- c_lq85
-            b_lq85 <- if (!is.null(sp_lq_in)) sp_lq_in[i] else if (n_bas >= 1L) .caul_med_v(lq85_l, bas_idx, 4L) else NA_real_
-            if (is.finite(c_lq85) && is.finite(b_lq85)) bcwd_s[k] <- round(c_lq85 - b_lq85, 4)
+            if (n_bas >= 1L) {
+              b_lq85 <- if (!is.null(sp_lq_in)) sp_lq_in[i] else .caul_med_v(lq85_l, bas_idx, 4L)
+              if (is.finite(c_lq85) && is.finite(b_lq85)) bcwd_s[k] <- round(c_lq85 - b_lq85, 4)
+            }
           }
 
           if (!is.null(sym_mat_all) && any(sym_cc_all[caul_idx])) {
@@ -287,7 +286,15 @@ compute_separate_cauline_otu_track <- function(efa_df, specimen_df, sym_names = 
     caul_harm_list <- res_c$charm; caul_ect_list <- res_c$cect
     if (has_sp_blc) specimen_df$basal_leaf_count <- res_c$blc
     if (has_sp_lc) specimen_df$leaf_count <- res_c$lc
-    if (has_sp_mts) specimen_df$morph_tier_source <- res_c$mts
+    if (has_sp_mts) {
+      specimen_df$morph_tier_source <- res_c$mts
+      typ_s <- if ("is_type_specimen" %in% names(specimen_df)) (!is.na(specimen_df$is_type_specimen) & as.logical(specimen_df$is_type_specimen)) else rep(FALSE, n_spec)
+      cb_p <- !is.na(res_c$mts) & (res_c$mts %in% c("Cauline_Only_Fallback", "Transitional_Passive")) & !typ_s
+      if (any(cb_p)) {
+        if ("authority_weight" %in% names(specimen_df)) specimen_df$authority_weight[cb_p] <- 0.0
+        if ("is_passive" %in% names(specimen_df)) specimen_df$is_passive[cb_p] <- TRUE
+      }
+    }
     if (has_sp_sol) specimen_df$solidity <- res_c$sol
     if (has_sp_q25) specimen_df$q25_solidity <- res_c$q25
     if (has_sp_di) specimen_df$dissection_index <- res_c$di

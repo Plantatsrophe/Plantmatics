@@ -160,7 +160,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         vest_gabor_aniso = "REAL", vest_gabor_fine = "REAL", vest_glcm_dissim = "REAL",
         vest_glcm_contrast = "REAL", vest_glcm_homog = "REAL", vest_lbp3_entropy = "REAL",
         vest_lap_hf_energy = "REAL", vest_chroma_med = "REAL",
-        vest_white_wool_frac = "REAL", vest_wool_whiteness_idx = "REAL"
+        vest_white_wool_frac = "REAL", vest_wool_whiteness_idx = "REAL",
+        root_spread_ar = "REAL", stolon_bridge_score = "REAL", root_crown_width_mm = "REAL", root_branching_density = "REAL",
+        axil_wool_gabor_aniso = "REAL", axil_wool_glcm_contrast = "REAL", phyllary_tip_melanism_l = "REAL", phyllary_tip_melanism_a = "REAL",
+        phyllary_glcm_contrast = "REAL", corymb_span_mm = "REAL", corymb_flatness_ratio = "REAL", corymb_peduncle_spacing_mm = "REAL"
       )
     ))
   }
@@ -243,7 +246,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         vest_gabor_aniso = "REAL", vest_gabor_fine = "REAL", vest_glcm_dissim = "REAL", vest_glcm_contrast = "REAL", vest_glcm_homog = "REAL",
         vest_lbp3_entropy = "REAL", vest_lap_hf_energy = "REAL", vest_chroma_med = "REAL", vest_white_wool_frac = "REAL", vest_wool_whiteness_idx = "REAL",
         hgb_predicted_taxon = "TEXT", hgb_posterior_prob = "REAL", complex_local_taxon = "TEXT", rare_taxon_lr_alert = "INTEGER",
-        rare_taxon_lr_score = "REAL", student_t_gmm_k = "INTEGER", student_t_2dbic = "REAL", morph_loio_cv_acc = "REAL", morph_spatial_cv_acc = "REAL"
+        rare_taxon_lr_score = "REAL", student_t_gmm_k = "INTEGER", student_t_2dbic = "REAL", morph_loio_cv_acc = "REAL", morph_spatial_cv_acc = "REAL",
+        root_spread_ar = "REAL", stolon_bridge_score = "REAL", root_crown_width_mm = "REAL", root_branching_density = "REAL",
+        axil_wool_gabor_aniso = "REAL", axil_wool_glcm_contrast = "REAL", phyllary_tip_melanism_l = "REAL", phyllary_tip_melanism_a = "REAL",
+        phyllary_glcm_contrast = "REAL", corymb_span_mm = "REAL", corymb_flatness_ratio = "REAL", corymb_peduncle_spacing_mm = "REAL"
       )
     ))
   }

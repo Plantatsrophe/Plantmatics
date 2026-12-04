@@ -321,6 +321,11 @@ run_step06_landscape_genomics <- function(pass_df, d_geno_mat, db_path = "", run
     } else assign(".Random.seed", old_seed, envir = .GlobalEnv)
   }, add = TRUE)
   set.seed(as.integer(seed))
+  if (!exists("collapse_bio_replicates_step06", mode = "function") && file.exists("scripts/analysis/step06_ld_and_triangulaR_utils.R")) source("scripts/analysis/step06_ld_and_triangulaR_utils.R")
+  if (exists("collapse_bio_replicates_step06", mode = "function")) {
+    col_res <- collapse_bio_replicates_step06(pass_df, d_mat = d_geno_mat)
+    if (col_res$n_collapsed > 0L) { pass_df <- col_res$pass_df; d_geno_mat <- col_res$d_mat }
+  }
 
   pop_tab <- table(as.character(pass_df$population_id[!is.na(pass_df$population_id) & nzchar(pass_df$population_id)]))
   median_n_pop <- if (length(pop_tab) > 0L) stats::median(as.numeric(pop_tab)) else 1.0
@@ -359,10 +364,9 @@ run_step06_landscape_genomics <- function(pass_df, d_geno_mat, db_path = "", run
   mmrr_res <- .fit_mmrr_model_table(dg_sub, d_geo_log, d_eco, d_morph, use_morph, eff_perm, use_eco = use_eco)
   if (nzchar(out_dir)) { dir.create(out_dir, recursive = TRUE, showWarnings = FALSE); utils::write.csv(mmrr_res$models_df, file.path(out_dir, "mmrr_model_selection.csv"), row.names = FALSE) }
 
-  sim_geno <- pmax(0.0, 1.0 - dg_sub[ut]); d_km_v <- d_geo[ut]; decay_scale <- max(25.0, stats::median(d_km_v, na.rm = TRUE))
-  r2_sp <- suppressWarnings(stats::cor(sim_geno, exp(-d_km_v / decay_scale), use = "complete.obs")^2)
-  r2_nonsp <- if (use_eco) suppressWarnings(stats::cor(sim_geno, .zscore_vec(d_eco[ut]), use = "complete.obs")^2) else NA_real_
-  r2_sp <- if (is.finite(r2_sp)) max(0.0, r2_sp) else 0.0; r2_nonsp <- if (is.finite(r2_nonsp)) max(0.0, r2_nonsp) else NA_real_
+  sp_geo <- if ("species_standardized" %in% names(pass_df)) pass_df$species_standardized[geo_idx] else NULL
+  prda_res <- if (exists("compute_partial_rda_landscape_r", mode = "function")) compute_partial_rda_landscape_r(if (use_eco) eco_mat else NULL, lat[geo_idx], lon[geo_idx], dg_sub, species_vec = sp_geo) else list(r2_spatial = NA_real_, r2_nonspatial = NA_real_)
+  r2_sp <- prda_res$r2_spatial; r2_nonsp <- prda_res$r2_nonspatial
   feems_res <- .select_feems_lambda_and_edges(pass_df, geo_idx, lat, lon, dg_sub, d_geo, d_geo_log)
   summary_df <- .build_landscape_summary_df(
     length(geo_idx), median_n_pop, small_n_guard, excl_str, mmrr_res$r2_full, mmrr_res$p_full,

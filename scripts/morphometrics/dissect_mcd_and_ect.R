@@ -406,14 +406,10 @@ compute_leaf_ect_features <- function(efa_df, coo_list = NULL, contours_dir = NU
         X_all <- sweep(M_ect[, act_c, drop = FALSE], 2L, mu_fit, "-")
         sc_all <- X_all %*% svd_e$v
         sc_ref <- sc_all[ref_pos, 1L]
-        lc_ref <- lobe_comp[valid_idx[ref_pos]]
-        # Align ECT_PC1 sign positively with ect_lobe_complexity strictly on active basal reference anchors
-        if (sum(is.finite(lc_ref)) >= 3L && stats::sd(sc_ref, na.rm = TRUE) > 1e-8 && stats::sd(lc_ref, na.rm = TRUE) > 1e-8) {
-          r_sign <- suppressWarnings(stats::cor(sc_ref, lc_ref, use = "complete.obs"))
-          if (is.finite(r_sign) && r_sign < 0.0) {
-            sc_all[, 1L] <- -sc_all[, 1L]
-            svd_e$v[, 1L] <- -svd_e$v[, 1L]
-          }
+        tg_ref <- if (exists("resolve_ect_pc1_sign_target_r", mode = "function")) resolve_ect_pc1_sign_target_r(efa_df, valid_idx[ref_pos], fallback_vec = lobe_comp) else lobe_comp[valid_idx[ref_pos]]
+        if (!is.null(tg_ref) && sum(is.finite(sc_ref) & is.finite(tg_ref)) >= 3L && stats::sd(sc_ref, na.rm = TRUE) > 1e-8 && stats::sd(tg_ref, na.rm = TRUE) > 1e-8) {
+          r_sign <- suppressWarnings(stats::cor(sc_ref, tg_ref, use = "complete.obs"))
+          if (is.finite(r_sign) && r_sign < 0.0) { sc_all[, 1L] <- -sc_all[, 1L]; svd_e$v[, 1L] <- -svd_e$v[, 1L] }
         }
         efa_df$ECT_PC1[valid_idx] <- round(sc_all[, 1L], 6)
         if (ncol(sc_all) >= 2L) efa_df$ECT_PC2[valid_idx] <- round(sc_all[, 2L], 6) else efa_df$ECT_PC2[valid_idx] <- 0.0

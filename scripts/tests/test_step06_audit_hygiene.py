@@ -125,6 +125,7 @@ class TestStep06AuditHygiene(unittest.TestCase):
             cls.r_res = json.loads(out_json.read_text(encoding="utf-8"))
 
     def test_taxon_stratified_eb_polyrad_dosage_and_2x_default(self) -> None:
+        # Unsupervised IteratePopStruct EB polyRAD dosage must have ZERO taxon-label leakage
         dos = np.array([[0.90]] * 4 + [[0.10]] * 3 + [[0.50]] + [[0.90]] + [[0.10]], dtype=np.float32)
         ref = np.full((10, 1), 3.0, dtype=np.float32)
         alt = np.full((10, 1), 1.0, dtype=np.float32)
@@ -132,8 +133,13 @@ class TestStep06AuditHygiene(unittest.TestCase):
         taxa = ["Packera aurea"] * 4 + ["Packera dubia"] * 4 + ["Packera aurea", "Packera dubia"]
         eb_pan = ING._compute_eb_polyrad_dosage(dos, ref, alt, cytos, taxa_labels=None)
         eb_tax = ING._compute_eb_polyrad_dosage(dos, ref, alt, cytos, taxa_labels=taxa)
-        self.assertLess(float(eb_tax[7, 0]), float(eb_pan[7, 0]) - 0.05)
-        self.assertGreater(float(eb_tax[8, 0]), float(eb_pan[8, 0]) + 0.05)
+        self.assertTrue(np.allclose(eb_tax, eb_pan, atol=1e-6))
+
+        # Multi-locus unsupervised SVD structure prior separates latent clusters without labels
+        dos_ml = np.vstack([np.full((5, 12), 0.90, dtype=np.float32), np.full((5, 12), 0.10, dtype=np.float32)])
+        ref_ml, alt_ml = np.full((10, 12), 3.0, dtype=np.float32), np.full((10, 12), 1.0, dtype=np.float32)
+        eb_ml = ING._compute_eb_polyrad_dosage(dos_ml, ref_ml, alt_ml, ["4x"] * 10, taxa_labels=None)
+        self.assertGreater(float(eb_ml[0, 0]), float(eb_ml[5, 0]) + 0.15)
 
         d_mix = np.array([[0.5], [0.5]], dtype=np.float32)
         r_mix = np.array([[30.0], [30.0]], dtype=np.float32)

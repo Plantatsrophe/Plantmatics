@@ -23,7 +23,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     d2_fin <- ifelse(is.finite(d2_sp), d2_sp, Inf)
     min_all <- d2_fin[cbind(seq_len(n), max.col(-d2_fin, ties.method = "first"))]
     min_all[!is.finite(min_all) | min_all < 0.0] <- 0.0
-    open_set_novelty_p <- round(1.0 - stats::pchisq(min_all, df = p), 6)
+    open_set_novelty_p <- if (exists("compute_mondrian_conformal_from_d2_r", mode = "function")) {
+      act_m <- if (!is.null(df) && "is_passive" %in% names(df)) (is.na(df$is_passive) | !as.logical(df$is_passive)) else if (!is.null(df) && "authority_weight" %in% names(df)) (suppressWarnings(as.numeric(df$authority_weight)) > 0) else NULL
+      compute_mondrian_conformal_from_d2_r(d2_sp, sp_taxa, sp_raw, active_mask = act_m, p_dim = p)
+    } else round(1.0 - stats::pchisq(min_all, df = p), 6)
     yi_sp <- ifelse(!is.na(sp_raw) & grepl("^Packera[[:space:]]+", sp_raw), sp_raw, as.character(taxa_vec))
     self_c <- match(yi_sp, sp_taxa); has_sc <- which(!is.na(self_c))
     d2_oth <- d2_fin
@@ -44,21 +47,18 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       con <- connect_packera_db(read_only = TRUE)
       if (is.null(con)) return(NULL)
       on.exit(tryCatch(DBI::dbDisconnect(con), error = function(e) NULL), add = TRUE)
-      inv_cands <- intersect(
-        c(
-          paste0("A", 1:6), paste0("D", 1:6),
-          "solidity", "dissection_index",
-          "basal_cordate_index", "terminal_lobe_area_frac", "margin_serration_index",
-          "sinus_indentation_ratio", "lateral_lobe_count", "petiole_to_blade_ratio",
-          "ECT_PC1", "ECT_PC2", "ect_lobe_complexity",
-          "phyllary_tip_melanism_l"
-        ),
-        names(df)
+      inv_base <- if (exists("STEP04_OSR_NON_SVD_COLS", mode = "character")) STEP04_OSR_NON_SVD_COLS else c(
+        paste0("A", 1:6), paste0("D", 1:6), "solidity", "dissection_index",
+        "basal_cordate_index", "terminal_lobe_area_frac", "margin_serration_index",
+        "sinus_indentation_ratio", "lateral_lobe_count", "petiole_to_blade_ratio",
+        "ect_lobe_complexity", "phyllary_tip_melanism_l"
       )
+      inv_cands <- intersect(inv_base, names(df))
       inv_cands <- inv_cands[vapply(inv_cands, function(cl) is.numeric(df[[cl]]) && mean(is.finite(df[[cl]])) >= 0.50, logical(1))]
       raw_pc_cands <- intersect(c("PC1", "PC2", "PC3"), names(df))
       raw_pc_cands <- raw_pc_cands[vapply(raw_pc_cands, function(cl) is.numeric(df[[cl]]) && mean(is.finite(df[[cl]])) >= 0.80, logical(1))]
       active_rid <- if (exists("resolve_packera_run_id", mode = "function")) tryCatch(as.character(resolve_packera_run_id(NULL)), error = function(e) "") else ""
+      ref_rid <- if (exists("resolve_osr_reference_run_ids_r", mode = "function")) resolve_osr_reference_run_ids_r(con, active_rid) else active_rid
 
       eval_db_space <- function(cand_cols, require_same_run = FALSE) {
         if (length(cand_cols) < 2L) return(NULL)
@@ -75,10 +75,12 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
             where_parts <- c("o.species_standardized LIKE 'Packera %'")
             if ("authority_weight" %in% flds) where_parts <- c(where_parts, "COALESCE(o.authority_weight, 1.0) > 0")
             if ("morph_tier_source" %in% flds) where_parts <- c(where_parts, "COALESCE(o.morph_tier_source, 'Basal_Rosette') NOT IN ('Cauline_Only_Fallback', 'Transitional_Passive')")
-            if (isTRUE(require_same_run) && "run_id" %in% flds) {
-              if (!nzchar(active_rid)) return(NULL)
-              sql <- sprintf("SELECT %s FROM otu_morphometrics o%s WHERE %s AND o.run_id = $1", q_cols, geo_join, paste(where_parts, collapse = " AND "))
-              db_df <- DBI::dbGetQuery(con, sql, params = list(active_rid))
+            if ("run_id" %in% flds) {
+              q_rid <- if (isTRUE(require_same_run)) active_rid else if (length(ref_rid) >= 1L && nzchar(ref_rid[1L])) ref_rid[1L] else ""
+              if (nzchar(q_rid)) {
+                sql <- sprintf("SELECT %s FROM otu_morphometrics o%s WHERE %s AND o.run_id = $1", q_cols, geo_join, paste(where_parts, collapse = " AND "))
+                db_df <- DBI::dbGetQuery(con, sql, params = list(q_rid))
+              }
             } else if (!isTRUE(require_same_run)) {
               sql <- sprintf("SELECT %s FROM otu_morphometrics o%s WHERE %s", q_cols, geo_join, paste(where_parts, collapse = " AND "))
               db_df <- DBI::dbGetQuery(con, sql)
@@ -180,7 +182,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         list(
           min_congener_mahal_d2 = round(d2_oth[cbind(seq_len(n), best_c)], 4),
           min_congener_taxon = oth_sp[best_c],
-          open_set_novelty_p = {
+          open_set_novelty_p = if (exists("compute_mondrian_conformal_osr_p_r", mode = "function")) {
+            coords_db <- if (all(c("_osr_lat", "_osr_lon") %in% names(db_df))) data.frame(decimalLatitude = db_df[["_osr_lat"]], decimalLongitude = db_df[["_osr_lon"]]) else NULL
+            compute_mondrian_conformal_osr_p_r(d2_all, X_db_s, db_df$species_standardized, all_sp, S_db_inv, coords_ref = coords_db, df_vec = df_vec)
+          } else {
             d2_af <- ifelse(is.finite(d2_all), d2_all, Inf)
             min_d2_r <- d2_af[cbind(seq_len(n), max.col(-d2_af, ties.method = "first"))]
             min_d2_r[!is.finite(min_d2_r)] <- NA_real_
@@ -219,6 +224,11 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     suppressWarnings(as.numeric(sub_v$authority_weight))
   } else {
     rep(1.0, nrow(sub_v))
+  }
+  if ("spatial_balance_weight" %in% names(sub_v)) {
+    w_sb <- suppressWarnings(as.numeric(sub_v$spatial_balance_weight))
+    w_sb[!is.finite(w_sb) | w_sb <= 0.0] <- 1.0
+    w_all <- w_all * w_sb
   }
   w_all[!is.finite(w_all) | !ref_cand] <- 0.0
   if (all(w_all <= 0.0)) w_all[ref_cand] <- 1.0

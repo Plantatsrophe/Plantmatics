@@ -10,6 +10,12 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from scripts.core.config_resolvers import resolve_max_workers
+from scripts.core.io_utils import resolve_bio_binary
+
+try:
+    from scipy.optimize import minimize as _scipy_minimize
+except ImportError:
+    _scipy_minimize = None
 
 _resolve_max_workers = resolve_max_workers
 
@@ -177,27 +183,29 @@ def _eval_tree_logl(
 
 def _optimize_log_params(obj_fn: Any, init_vals: Sequence[float], bounds: Sequence[Tuple[float, float]]) -> Tuple[List[float], float]:
     cur = [math.log(min(hi, max(lo, v))) for v, (lo, hi) in zip(init_vals, bounds)]
-    best_val, gr = float(obj_fn([math.exp(z) for z in cur])), (math.sqrt(5.0) - 1.0) / 2.0
-    for _ in range(2):
-        for idx, (lo, hi) in enumerate(bounds):
-            a, b = math.log(lo), math.log(hi)
+    best_val, log_bnds = float(obj_fn([math.exp(z) for z in cur])), [(math.log(lo), math.log(hi)) for lo, hi in bounds]
+    if _scipy_minimize is not None:
+        try:
+            res = _scipy_minimize(lambda z: -float(obj_fn([math.exp(float(x)) for x in z])), np.asarray(cur, dtype=np.float64), method="L-BFGS-B", bounds=log_bnds, options={"maxiter": 30, "ftol": 1e-7})
+            cand_z = [min(hi, max(lo, float(x))) for x, (lo, hi) in zip(res.x, log_bnds)]
+            cand_v = float(obj_fn([math.exp(z) for z in cand_z]))
+            if math.isfinite(cand_v) and cand_v > best_val: cur, best_val = cand_z, cand_v
+            return [math.exp(z) for z in cur], best_val
+        except Exception:
+            pass
+    gr = (math.sqrt(5.0) - 1.0) / 2.0
+    for _ in range(3):
+        for idx, (a, b) in enumerate(log_bnds):
             c, d = b - gr * (b - a), a + gr * (b - a)
             def _ev(z: float) -> float:
-                vec = list(cur)
-                vec[idx] = z
+                vec = list(cur); vec[idx] = z
                 return float(obj_fn([math.exp(x) for x in vec]))
             fc, fd = _ev(c), _ev(d)
-            for _ in range(8):
-                if fc < fd:
-                    a, c, fc = c, d, fd
-                    d, fd = a + gr * (b - a), _ev(a + gr * (b - a))
-                else:
-                    b, d, fd = d, c, fc
-                    c, fc = b - gr * (b - a), _ev(b - gr * (b - a))
-            z_opt = 0.5 * (a + b)
-            cand = _ev(z_opt)
-            if cand > best_val:
-                cur[idx], best_val = z_opt, cand
+            for _ in range(10):
+                if fc < fd: a, c, fc = c, d, fd; d, fd = a + gr * (b - a), _ev(a + gr * (b - a))
+                else: b, d, fd = d, c, fc; c, fc = b - gr * (b - a), _ev(b - gr * (b - a))
+            z_opt = 0.5 * (a + b); cand = _ev(z_opt)
+            if cand > best_val: cur[idx], best_val = z_opt, cand
     return [math.exp(z) for z in cur], best_val
 
 
@@ -219,9 +227,6 @@ def select_nucleotide_substitution_model(
     prop_inv = float((n_sites - n_var) / max(1, n_sites))
     asc_applied = bool(prop_inv < 0.05 and n_sites >= 30)
     active = mat[:, var_mask] if (asc_applied and n_var >= 5) else mat
-    if active.shape[1] > 2000:
-        sub_idx = np.linspace(0, active.shape[1] - 1, 2000, dtype=int)
-        active = active[:, sub_idx]
     n_eff = int(active.shape[1])
     pats, counts = np.unique(active, axis=1, return_counts=True)
     n_pat = int(pats.shape[1])
@@ -250,6 +255,10 @@ def select_nucleotide_substitution_model(
             kr, ky = (p[1], p[2]) if base == "TN93" else ((p[1], p[1]) if use_k else (1.0, 1.0))
             return _eval_tree_logl(tip_masks, counts, n_pat, tree_nodes, pi_use, kr, ky, p[0], p[-1] if use_g else None, asc_applied)
         opt, logl = _optimize_log_params(_obj, inits, bnds)
+        if use_g:
+            opt_hi, logl_hi = _optimize_log_params(_obj, inits[:-1] + [20.0], bnds)
+            if logl_hi > logl:
+                opt, logl = opt_hi, logl_hi
         kr, ky = (opt[1], opt[2]) if base == "TN93" else ((opt[1], opt[1]) if use_k else (1.0, 1.0))
         alp = opt[-1] if use_g else None
         bic = -2.0 * logl + k_tot * math.log(max(2, n_eff))
@@ -274,12 +283,13 @@ def select_nucleotide_substitution_model(
         r["delta_BIC"], r["bic_weight"] = round(r["BIC"] - min_bic, 4), round(w / w_sum, 4)
     results.sort(key=lambda r: (r["BIC"], r["k_params"]))
     best, iq_model = results[0], None
-    if shutil.which("iqtree2") and os.environ.get("PLANTMATICS_SKIP_IQTREE2") != "1" and n_eff >= 10:
+    iq_bin = resolve_bio_binary("iqtree2", ("iqtree", "iqtree3"))
+    if iq_bin and os.environ.get("PLANTMATICS_SKIP_IQTREE2") != "1" and n_eff >= 10:
         try:
             with tempfile.TemporaryDirectory() as td:
                 fa = Path(td) / "aln.fasta"
                 fa.write_text("".join(f">{sid}\n{seqs[sid]}\n" for sid in present), encoding="utf-8")
-                res = subprocess.run(["iqtree2", "-s", str(fa), "-m", "MF", "-T", str(min(58, _resolve_max_workers())), "--prefix", str(Path(td) / "iq")], capture_output=True, text=True, timeout=15)
+                res = subprocess.run([iq_bin, "-s", str(fa), "-m", "MF", "-T", str(min(58, _resolve_max_workers())), "--prefix", str(Path(td) / "iq")], capture_output=True, text=True, timeout=15)
                 m = re.search(r"Best-fit model according to BIC:\s*(\S+)", res.stdout)
                 iq_model = m.group(1).strip() if m else None
         except Exception:

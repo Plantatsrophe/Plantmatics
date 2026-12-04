@@ -275,6 +275,7 @@ propagate_cluster_gdi_governance <- function(df, gdi_df = NULL, morph_X = NULL, 
   gmm_v <- .pick_num_prop(df, "gmm_cluster"); eco_v <- trimws(.pick_chr_prop(df, "ecotype_regime", ""))
   sp <- trimws(.pick_chr_prop(df, "species_standardized", "")); rec_ploidy <- .extract_known_ploidy_vec(df)
   lat <- .pick_num_prop(df, "decimalLatitude"); lon <- .pick_num_prop(df, "decimalLongitude")
+  eco_l3 <- trimws(.pick_chr_prop(df, c("ecoregion_l3_code", "epa_ecoregion_l3", "NA_L3CODE"), ""))
   mcl_col <- ifelse(is.finite(gmm_v) & nzchar(sp) & sp != "Unknown", paste(sp, as.integer(gmm_v), eco_v, sep = "||"), "")
   g12_tiers <- c("G1_Direct_Voucher", "G1_Exsiccatae_Isoduplicate", "G2_Population_Voucher_Proxy")
   gdi_cls_v <- .pick_chr_prop(df, "gdi_classification", "")
@@ -350,7 +351,10 @@ propagate_cluster_gdi_governance <- function(df, gdi_df = NULL, morph_X = NULL, 
           d2_res <- .subspace_mahal_d2_prop(morph_X[i, ], mu_taxon[[sp[i]]], morph_X, S_inv_full = morph_S_inv, is_basal = is_basal)
           if (is.finite(d2_res$d2) && d2_res$df >= 2L && d2_res$d2 <= stats::qchisq(0.95, df = d2_res$df)) sp[i] else ""
         } else ""
-      if (nzchar(cand) && !is.null(tx_med[[cand]]) && !isTRUE(tx_het[[cand]])) { t_pls <- tx_anchor_pls[[cand]]; if (!is.na(rec_ploidy[i]) && length(t_pls) == 1L && rec_ploidy[i] != t_pls[1L]) NA_real_ else tx_med[[cand]] } else NA_real_
+      if (nzchar(cand) && !is.null(tx_med[[cand]]) && !isTRUE(tx_het[[cand]])) {
+        sp_ok <- if (tier[i] %in% g12_tiers) TRUE else .passes_gdi_spatial_gate_prop(i, cand, src_ok, pred, lat, lon, is_cent_raw, eco_l3, max_km = 150.0)
+        t_pls <- tx_anchor_pls[[cand]]; if (!sp_ok || (!is.na(rec_ploidy[i]) && length(t_pls) == 1L && rec_ploidy[i] != t_pls[1L])) NA_real_ else tx_med[[cand]]
+      } else NA_real_
     }
     if (is.finite(gval)) {
       df$cluster_propagated_gdi[i] <- round(gval, 4L)

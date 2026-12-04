@@ -252,7 +252,7 @@ def _global_vcf_cache_path(
         except OSError:
             return None
     v_sig = "|".join(f"{v.get('catalogNumber','')}:{v.get('species_standardized','')}:{v.get('is_centroid_or_inst_coord','')}:{v.get('coord_quarantine_reason','')}:{v.get('concept_synonymy_status','')}:{v.get('is_open_or_hybrid_concept','')}:{v.get('type_status','')}:{v.get('typified_basionym','')}:{v.get('coordinateUncertainty','')}" for v in vouchers[:200])
-    h.update(f"step06_v2|{min_hq_reads}|{max_missing_rate}|{paralog_ho_threshold}|{hdplot_d_threshold}|{len(vouchers)}|{len(db_priors.get('by_taxon', {}))}|{v_sig}".encode("utf-8"))
+    h.update(f"step06_v3|{min_hq_reads}|{max_missing_rate}|{paralog_ho_threshold}|{hdplot_d_threshold}|{len(vouchers)}|{len(db_priors.get('by_taxon', {}))}|{v_sig}".encode("utf-8"))
     return Path(tempfile.gettempdir()) / "plantmatics_step06_vcf_cache" / f"{h.hexdigest()[:24]}.pkl"
 
 
@@ -369,24 +369,26 @@ def run_genomic_ingestion(
                     if (hit_c := cyto_cache.get(ck)) is None:
                         hit_c = cyto_cache[ck] = _infer_sample_cytotype(rv, av, dv, u_p, species_modal_ploidy=sp_m, is_multi_cytotype=sp_mu, min_het_loci=min_het_cfg, strong_delta_bic=strong_bic_cfg, min_delta_logl_per_locus=min_logl_per_locus_cfg)
                     return hit_c
-                ref_cytos, ref_plds = [], []
+                # Empirical-prior-only diploid anchor selection BEFORE HDplot (zero circular pre-HDplot ploidy inference)
+                ref_cytos, ref_plds, ref_taxa_l = [], [], []
                 for r_item in ref_recs_eff:
                     sid_r, cur_c = r_item["genetic_sample_id"], str(r_item.get("inferred_cytotype") or "").strip()
-                    u_pl, sp_m, sp_mu, has_u_c = cyto_ctx_by_sid.get(sid_r, (r_item.get("ploidy_level"), None, False, False))
-                    if (not has_u_c) and u_pl is None and ref_depth_mat.size > 0 and alt_depth_mat.size > 0:
-                        cur_c, _ = _cached_cyto(sample_idx_map[sid_r], slice(None), u_pl, sp_m, sp_mu)
+                    u_pl, sp_m, sp_mu, _ = cyto_ctx_by_sid.get(sid_r, (r_item.get("ploidy_level"), None, False, False))
                     ref_cytos.append(cur_c); ref_plds.append(u_pl if u_pl is not None else (sp_m if not sp_mu else None))
+                    ref_taxa_l.append(str(r_item.get("species_standardized") or "").strip())
                 rd_ref = ref_depth_mat[ref_rows, :] if ref_depth_mat.size > 0 else np.empty((0, 0), dtype=np.float32)
                 ad_ref = alt_depth_mat[ref_rows, :] if alt_depth_mat.size > 0 else np.empty((0, 0), dtype=np.float32)
-                keep_mask, hd_df = _evaluate_hdplot_loci(dosage_mat[pass_rows, :], dosage_mat[ref_rows, :], rd_ref, ad_ref, locus_ids, h_max=paralog_ho_threshold, d_max=hdplot_d_threshold, paraloss_catalog=paraloss_catalog, ref_cytotypes=ref_cytos, ref_ploidies=ref_plds)
+                keep_mask, hd_df = _evaluate_hdplot_loci(dosage_mat[pass_rows, :], dosage_mat[ref_rows, :], rd_ref, ad_ref, locus_ids, h_max=paralog_ho_threshold, d_max=hdplot_d_threshold, paraloss_catalog=paraloss_catalog, ref_cytotypes=ref_cytos, ref_ploidies=ref_plds, ref_taxa=ref_taxa_l)
                 hd_df.to_csv(hdplot_out_path, sep="\t", index=False, na_rep="NA")
                 kept_indices = np.where(keep_mask)[0]
                 n_loci_retained = int(kept_indices.size)
                 kept_loci, kept_dosage = [locus_ids[int(j)] for j in kept_indices], dosage_mat[pass_rows, :][:, kept_indices]
                 if ref_depth_mat.size > 0 and alt_depth_mat.size > 0 and n_loci_retained > 0:
                     sc_indices = np.where(keep_mask & (hd_df["is_paraloss1272_single_copy"].to_numpy(dtype=int) == 1))[0]
+                    clean_cyto_idx = np.where(keep_mask & (hd_df["paraloss_status"].astype(str).to_numpy() != "multi_copy"))[0]
+                    base_cyto_idx = clean_cyto_idx if clean_cyto_idx.size >= 15 else kept_indices
                     def _fit_cyto_one(r_item: Dict[str, Any]) -> Tuple[Dict[str, Any], str, Any, str, bool]:
-                        sid = r_item["genetic_sample_id"]; sidx = sample_idx_map[sid]; use_idx = kept_indices
+                        sid = r_item["genetic_sample_id"]; sidx = sample_idx_map[sid]; use_idx = base_cyto_idx
                         if sc_indices.size >= min_het_cfg:
                             rv_sc, av_sc, dv_sc = ref_depth_mat[sidx, sc_indices], alt_depth_mat[sidx, sc_indices], dosage_mat[sidx, sc_indices]; dp_sc = rv_sc + av_sc
                             hm_sc = np.isfinite(rv_sc) & np.isfinite(av_sc) & np.isfinite(dv_sc) & (dp_sc >= 10.0) & (dv_sc > 0.05) & (dv_sc < 0.95)
@@ -402,8 +404,7 @@ def run_genomic_ingestion(
                         r_item["nquire_delta_logl"] = nq_d
                         if str(r_item.get("inferred_cytotype") or "") in _CYTO_TO_PLOIDY: fallback_ploidy_by_sid[sid] = _CYTO_TO_PLOIDY[str(r_item["inferred_cytotype"])]
                 if not from_precomputed_dosage and ref_depth_mat.size > 0 and n_loci_retained > 0:
-                    eb_taxa = [None if (r["is_putative_novel_or_hybrid_query"] or r.get("is_open_or_hybrid_concept", 0) or r["genetic_sample_id"] in ref_holdout_sids) else r.get("species_standardized") for r in pass_recs]
-                    kept_dosage = _compute_eb_polyrad_dosage(kept_dosage, ref_depth_mat[pass_rows, :][:, kept_indices], alt_depth_mat[pass_rows, :][:, kept_indices], [str(r["inferred_cytotype"]) for r in pass_recs], fallback_ploidies=[fallback_ploidy_by_sid.get(r["genetic_sample_id"]) for r in pass_recs], taxa_labels=eb_taxa)
+                    kept_dosage = _compute_eb_polyrad_dosage(kept_dosage, ref_depth_mat[pass_rows, :][:, kept_indices], alt_depth_mat[pass_rows, :][:, kept_indices], [str(r["inferred_cytotype"]) for r in pass_recs], fallback_ploidies=[fallback_ploidy_by_sid.get(r["genetic_sample_id"]) for r in pass_recs])
                 for pos_i, r in enumerate(pass_recs):
                     r["hdplot_retained_loci"] = int(np.sum(np.isfinite(kept_dosage[pos_i, :]))) if n_loci_retained > 0 else 0
                 dos_df = pd.DataFrame(np.round(kept_dosage, 4), columns=kept_loci); dos_df.insert(0, "genetic_sample_id", pass_ids)

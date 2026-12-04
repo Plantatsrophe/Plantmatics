@@ -222,3 +222,30 @@ def default_http_get(
     """Perform a simple HTTP GET (or POST when `data` is given) returning raw response bytes."""
     return http_request_bytes(url, timeout=timeout, user_agent=user_agent, headers=headers, data=data, gunzip=False)
 
+
+def resolve_bio_binary(
+    name: str,
+    aliases: Sequence[str] = (),
+    *,
+    which_fn: Any = None,
+) -> Optional[str]:
+    """Locate a bioinformatics binary in `PLANTMATICS_BIO_BIN_DIR`, `$PATH`, or `~/.local/share/plantmatics_bio/bin`."""
+    candidates = [str(name).strip(), *(str(a).strip() for a in aliases)]
+    candidates = [c for c in candidates if c]
+    if not candidates:
+        return None
+    extra_dirs: list[Path] = []
+    if env_dir := get_env_dual("BIO_BIN_DIR"):
+        extra_dirs.append(Path(env_dir).expanduser())
+    extra_dirs.append(Path.home() / ".local" / "share" / "plantmatics_bio" / "bin")
+    finder = which_fn or shutil.which
+    for cand in candidates:
+        for bdir in extra_dirs:
+            fp = bdir / cand
+            if fp.is_file() and os.access(fp, os.X_OK):
+                return str(fp)
+        if hit := finder(cand):
+            return str(hit)
+    return None
+
+

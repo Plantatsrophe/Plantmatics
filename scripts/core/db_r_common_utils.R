@@ -190,3 +190,23 @@ compute_cohens_kappa_core <- function(
   }
   if (!is.null(digits) && is.finite(digits)) round(out, as.integer(digits)) else out
 }
+
+resolve_bio_binary_r <- function(name, aliases = character(0)) {
+  cands <- unique(c(as.character(name), as.character(aliases)))
+  cands <- cands[!is.na(cands) & nzchar(trimws(cands))]
+  if (length(cands) == 0L) return("")
+  env_d <- trimws(Sys.getenv("PLANTMATICS_BIO_BIN_DIR", unset = Sys.getenv("PACKERA_BIO_BIN_DIR", unset = "")))
+  bio_dirs <- unique(c(
+    if (nzchar(env_d)) path.expand(env_d) else character(0),
+    path.expand("~/.local/share/plantmatics_bio/bin")
+  ))
+  for (cn in cands) {
+    for (bd in bio_dirs) {
+      fp <- file.path(bd, cn)
+      if (file.exists(fp) && file.access(fp, mode = 1L) == 0L) return(fp)
+    }
+    wh <- unname(Sys.which(cn))
+    if (nzchar(wh)) return(wh)
+  }
+  ""
+}

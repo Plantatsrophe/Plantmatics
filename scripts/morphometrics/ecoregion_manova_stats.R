@@ -12,7 +12,6 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     c(
       paste0("PC", seq_len(5)),
       paste0("ECT_PC", seq_len(3)),
-      "AR_inv_std",
       "petiole_to_blade_ratio_std",
       "scape_to_basal_leaf_ratio_std",
       "aspect_ratio_std",

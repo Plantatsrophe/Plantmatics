@@ -11,6 +11,7 @@ for (.sd in list(c("scripts/morphometrics/step03_config_scale_utils.R", "step03_
   c("scripts/morphometrics/dissected_leaf_utils.R", "dissected_leaf_utils.R", "compute_dissection_index_from_coo"),
   c("scripts/core/db_utils.R", file.path("..", "core", "db_utils.R"), "persist_step03_to_sqlite"),
   c("scripts/morphometrics/step03_ect_traits_utils.R", "step03_ect_traits_utils.R", "fit_and_project_otu_ect_pca"),
+  c("scripts/morphometrics/step03_phase_and_ect_utils.R", "step03_phase_and_ect_utils.R", "optimize_upright_efa_phase_r"),
   c("scripts/morphometrics/fourier_parallel_utils.R", "fourier_parallel_utils.R", "align_contour_horizontal_xax"))) {
   if (!exists(.sd[3L], mode = "function")) for (.p in c(.sd[1L], file.path(.s03_dir, .sd[2L]))) if (!is.na(.p) && nzchar(.p) && file.exists(.p)) { source(.p); break }
 }
@@ -50,7 +51,7 @@ parse_args_robust <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
 # 2. Pure-R Mathematical Engine: Homologized EFA (Momocs / Kuhl & Giardina Fallback)
 compute_efourier_coords_pure <- function(coo, nb_h = 12, norm = FALSE, start = FALSE) {
   if (is.null(coo) || nrow(coo) < 5) return(rep(NA_real_, nb_h * 4))
-  coo <- sweep(coo, 2, colMeans(coo, na.rm = TRUE), "-"); cs <- sqrt(sum(coo[, 1]^2 + coo[, 2]^2, na.rm = TRUE)); if (is.finite(cs) && cs > 1e-8) coo <- coo / cs
+  coo <- sweep(coo, 2, colMeans(coo, na.rm = TRUE), "-"); cs <- sqrt(mean(coo[, 1]^2 + coo[, 2]^2, na.rm = TRUE)); if (is.finite(cs) && cs > 1e-8) coo <- coo / cs
   if (coo[1, 1] != coo[nrow(coo), 1] || coo[1, 2] != coo[nrow(coo), 2]) coo <- rbind(coo, coo[1, ])
   dx <- diff(coo[, 1]); dy <- diff(coo[, 2]); dt <- sqrt(dx^2 + dy^2); v <- dt > 1e-7; if (sum(v) < 5) return(rep(NA_real_, nb_h * 4))
   dx <- dx[v]; dy <- dy[v]; dt <- dt[v]; tv <- c(0, cumsum(dt)); Tp <- tv[length(tv)]; if (Tp <= 0) return(rep(NA_real_, nb_h * 4))
@@ -70,24 +71,25 @@ compute_efourier_coords_pure <- function(coo, nb_h = 12, norm = FALSE, start = F
 compute_centsize_robust <- function(coo) {
   if (is.null(coo) || nrow(coo) < 3) return(NA_real_)
   if (requireNamespace("Momocs", quietly = TRUE)) { cs <- tryCatch(Momocs::coo_centsize(coo), error = function(e) NA_real_); if (!is.na(cs) && is.finite(cs) && cs > 0) return(cs) }
-  val <- sqrt(sum((coo[, 1] - mean(coo[, 1], na.rm = TRUE))^2 + (coo[, 2] - mean(coo[, 2], na.rm = TRUE))^2, na.rm = TRUE)); if (is.finite(val) && val > 0) val else NA_real_
+  val <- sqrt(mean((coo[, 1] - mean(coo[, 1], na.rm = TRUE))^2 + (coo[, 2] - mean(coo[, 2], na.rm = TRUE))^2, na.rm = TRUE)); if (is.finite(val) && val > 0) val else NA_real_
 }
 
 verify_harmonic_power_calibration <- function(out_obj = NULL, harm_mat = NULL, nb_h = 12L, min_h = 6L, max_h = 24L, target_power = 0.99) {
-  min_h <- max(1L, as.integer(min_h)); max_h <- max(min_h, as.integer(max_h))
-  fb_h <- max(min_h, min(max_h, as.integer(if (is.null(nb_h) || is.na(nb_h)) 12L else nb_h))); h_opt <- fb_h; cum_pct <- NA_real_
+  min_h <- max(2L, as.integer(min_h)); max_h <- max(min_h, as.integer(max_h))
+  fb_h <- max(min_h, min(max_h, as.integer(if (is.null(nb_h) || is.na(nb_h)) 12L else nb_h))); h_opt <- fb_h; cum_pct <- NA_real_; cd <- NULL
   if (exists("calibrate_dissection_aware_harmonics", mode = "function")) {
     fmls <- names(formals(calibrate_dissection_aware_harmonics)); ca <- list(out_obj = out_obj, harm_mat = harm_mat, nb_h = nb_h, min_h = min_h, max_h = max_h); if ("target_power" %in% fmls || "..." %in% fmls) ca$target_power <- target_power
     cd <- do.call(calibrate_dissection_aware_harmonics, ca); h_opt <- cd$h_opt; cum_pct <- cd$cum_pct
-  } else if (!is.null(out_obj) && requireNamespace("Momocs", quietly = TRUE)) {
-    cr <- tryCatch(Momocs::calibrate_harmonicpower_efourier(if (length(out_obj$coo) > 150L) Momocs::slice(out_obj, seq_len(150L)) else out_obj, nb.h = max_h, plot = FALSE), error = function(e) NULL); if (!is.null(cr) && length(cr$q) > 0L) h_opt <- fb_h
+  } else if (!is.null(out_obj) && exists("calibrate_harmonic_power_direct_r", mode = "function")) {
+    cd <- calibrate_harmonic_power_direct_r(out_obj = out_obj, nb_h = nb_h, min_h = min_h, max_h = max_h, target_power = target_power); h_opt <- cd$h_opt; cum_pct <- cd$cum_pct
   }
   if ((is.na(cum_pct) || !is.finite(cum_pct)) && !is.null(harm_mat) && ncol(harm_mat) >= 4L) {
     hp <- vapply(seq_len(max(suppressWarnings(as.integer(gsub("[^0-9]", "", colnames(harm_mat)))), fb_h, na.rm = TRUE)), function(n) { cn <- intersect(paste0(c("A", "B", "C", "D"), n), colnames(harm_mat)); if (length(cn) > 0L) mean(rowSums(harm_mat[, cn, drop = FALSE]^2, na.rm = TRUE) / 2.0, na.rm = TRUE) else 0.0 }, numeric(1))
     te <- sum(hp) + tail(hp, 1) * 0.15; cum_pct <- if (te > 1e-12) min(99.99, (sum(hp[seq_len(min(h_opt, length(hp)))]) / te) * 100.0) else 99.50
   }
   if (is.na(cum_pct) || !is.finite(cum_pct)) cum_pct <- 99.50; thr <- if (is.finite(target_power) && target_power > 0 && target_power <= 1.0) target_power * 100.0 else 99.0
-  message(sprintf("Harmonic Power Calibration (Bonhomme et al. 2014): H_opt = %d captures %.2f%% cumulative harmonic power (threshold >= %.1f%%: %s).", as.integer(h_opt), cum_pct, thr, ifelse(cum_pct >= thr, "PASS", "WARN"))); as.integer(h_opt)
+  message(sprintf("Harmonic Power Calibration (Bonhomme et al. 2014): H_opt = %d captures %.2f%% cumulative harmonic power (threshold >= %.1f%%: %s).", as.integer(h_opt), cum_pct, thr, ifelse(cum_pct >= thr, "PASS", "WARN")))
+  out_h <- as.integer(h_opt); if (!is.null(cd)) attr(out_h, "harmonic_power_profile") <- cd; out_h
 }
 
 prune_within_taxon_mahalanobis <- function(X, df, ref_mask = NULL, q = 0.95, min_anchors_per_taxon = 5L, taxon_col = "species_standardized") {
@@ -117,8 +119,9 @@ prune_within_taxon_mahalanobis <- function(X, df, ref_mask = NULL, q = 0.95, min
   list(pca = structure(list(sdev = sd_v, rotation = eig$vectors, center = wt_cov$center, scale = FALSE), class = "prcomp"), cols = cols, k_95 = as.integer(k95))
 }
 
-extract_symmetric_fourier_pcs <- function(ef, fac_df = NULL, num_pcs = 5, seed = 42, fit_pca = TRUE, ...) {
+extract_symmetric_fourier_pcs <- function(ef, fac_df = NULL, num_pcs = 5, seed = 42, fit_pca = TRUE, phase_unwind = TRUE, ...) {
   coe <- if (is.list(ef) && !is.null(ef$coe)) as.matrix(ef$coe) else as.matrix(ef); if (is.null(fac_df) && is.list(ef) && !is.null(ef$fac)) fac_df <- as.data.frame(ef$fac)
+  if (isTRUE(phase_unwind) && !isTRUE(attr(coe, "efa_phase_unwound")) && exists("optimize_upright_efa_phase_r", mode = "function")) coe <- optimize_upright_efa_phase_r(coe)$coe
   sr <- grep("^[AD]_?[0-9]+$", colnames(coe), value = TRUE); ar <- grep("^[BC]_?[0-9]+$", colnames(coe), value = TRUE)
   vc <- complete.cases(coe[, if (length(sr) > 0) sr else seq_len(ncol(coe)), drop = FALSE])
   sv <- if (length(sr) > 0) ifelse(vc, rowSums(coe[, sr, drop = FALSE]^2, na.rm = TRUE), NA_real_) else rep(0.0, nrow(coe)); av <- if (length(ar) > 0) ifelse(vc, rowSums(coe[, ar, drop = FALSE]^2, na.rm = TRUE), NA_real_) else rep(0.0, nrow(coe)); pa <- ifelse(vc, av / pmax(sv + av, 1e-12), NA_real_)
@@ -126,10 +129,6 @@ extract_symmetric_fourier_pcs <- function(ef, fac_df = NULL, num_pcs = 5, seed =
   ts <- if (exists(".identify_type_specimen_vec", mode = "function")) .identify_type_specimen_vec(out_df)$is_type_specimen else rep(FALSE, nrow(out_df)); sol <- if ("solidity" %in% names(out_df)) ifelse(is.na(out_df$solidity), 1.0, as.numeric(out_df$solidity)) else rep(1.0, nrow(out_df))
   cc <- coe; cc[!is.finite(cc)] <- 0.0; rc <- compute_dissection_aware_roughness(cc, solidity_vec = sol, pct_asymmetry_vec = ifelse(is.finite(pa), pa, 0.0))
   iso <- ifelse(vc, rc$is_contour_outlier, FALSE); iso[as.logical(ts)] <- FALSE; coe_s <- coe
-  if (requireNamespace("Momocs", quietly = TRUE) && inherits(ef, "OutCoe") && any(vc)) {
-    if (all(vc)) { es <- tryCatch(Momocs::rm_asym(ef), error = function(e) NULL); if (!is.null(es$coe)) coe_s <- as.matrix(es$coe) }
-    else { se <- tryCatch(Momocs::slice(ef, which(vc)), error = function(e) NULL); ss <- if (!is.null(se)) tryCatch(Momocs::rm_asym(se), error = function(e) NULL) else NULL; if (!is.null(ss$coe)) coe_s[which(vc), colnames(ss$coe)] <- as.matrix(ss$coe) }
-  }
   if (length(ar) > 0L && any(vc)) coe_s[which(vc), ar] <- 0.0
   scols <- grep("^[AD]_?[0-9]+$", colnames(coe_s), value = TRUE); smat <- coe_s[, if (length(scols) > 0) scols else colnames(coe_s), drop = FALSE]; if (any(!vc)) smat[!vc, ] <- NA_real_
   aw <- if ("archetype_score" %in% names(out_df)) { a <- suppressWarnings(as.numeric(out_df$archetype_score)); ifelse(is.na(a) | !is.finite(a) | a <= 0, 1.0, pmin(pmax(a, 0.20), 1.0)) } else rep(1.0, nrow(out_df))
@@ -291,11 +290,11 @@ run_fourier_extraction <- function(opts) {
   # 3. Dynamic Harmonic Power Calibration & Homologized EFA
   eff_min_h <- if (isTRUE(f_cfg$cohort_adaptive_mode)) f_cfg$min_harmonics else f_cfg$harmonics; eff_max_h <- if (isTRUE(f_cfg$cohort_adaptive_mode)) f_cfg$max_harmonics else f_cfg$harmonics
   cal_fn <- function(o = NULL, harm_mat = NULL, nb_h = f_cfg$harmonics) verify_harmonic_power_calibration(o, harm_mat = harm_mat, nb_h = nb_h, min_h = eff_min_h, max_h = eff_max_h, target_power = f_cfg$target_harmonic_power)
-  efa_ok <- FALSE; harm_mat <- out_obj <- ef_res <- NULL; h_opt <- max(eff_min_h, min(eff_max_h, as.integer(f_cfg$harmonics)))
+  efa_ok <- FALSE; harm_mat <- out_obj <- ef_res <- h_prof <- NULL; h_opt <- max(eff_min_h, min(eff_max_h, as.integer(f_cfg$harmonics)))
   if (requireNamespace("Momocs", quietly = TRUE)) {
     if (length(coo_list) >= 32L && exists("run_parallel_momocs_efa", mode = "function") && exists("resolve_packera_workers", mode = "function") && resolve_packera_workers(64L) > 1L) {
       p_efa <- tryCatch(run_parallel_momocs_efa(coo_list, fac_df, f_cfg$harmonics, cal_fn), error = function(e) NULL)
-      if (!is.null(p_efa$harm_mat)) { out_obj <- p_efa$out_obj; fac_df <- p_efa$fac_df; h_opt <- p_efa$h_opt; ef_res <- p_efa$ef_res; harm_mat <- p_efa$harm_mat; efa_ok <- TRUE; harmonic_names <- as.vector(outer(c("A", "B", "C", "D"), seq_len(h_opt), function(x, y) paste0(x, y))) }
+      if (!is.null(p_efa$harm_mat)) { out_obj <- p_efa$out_obj; fac_df <- p_efa$fac_df; h_opt <- p_efa$h_opt; h_prof <- attr(h_opt, "harmonic_power_profile"); ef_res <- p_efa$ef_res; harm_mat <- p_efa$harm_mat; efa_ok <- TRUE; harmonic_names <- as.vector(outer(c("A", "B", "C", "D"), seq_len(h_opt), function(x, y) paste0(x, y))) }
     }
     if (!efa_ok && !is.null(out_obj <- tryCatch(Momocs::Out(coo_list, fac = fac_df), error = function(e) NULL))) {
       cs_v <- tryCatch(Momocs::coo_centsize(out_obj), error = function(e) NULL)
@@ -305,13 +304,13 @@ run_fourier_extraction <- function(opts) {
         fac_df$log_centsize <- ifelse(cal_ok & !is.na(fac_df$centroid_size) & fac_df$centroid_size > 0, round(log10(fac_df$centroid_size), 6), NA_real_)
         fac_df <- .populate_step03_unboxed_scale(fac_df, cs_px_override = ifelse(!cal_ok, as.numeric(cs_v), NA_real_))
       }
-      out_obj <- Momocs::coo_center(out_obj) %>% Momocs::coo_scale(); h_opt <- cal_fn(out_obj, nb_h = f_cfg$harmonics); harmonic_names <- as.vector(outer(c("A", "B", "C", "D"), seq_len(h_opt), function(x, y) paste0(x, y)))
+      out_obj <- Momocs::coo_center(out_obj) %>% Momocs::coo_scale(); h_opt <- cal_fn(out_obj, nb_h = f_cfg$harmonics); h_prof <- attr(h_opt, "harmonic_power_profile"); harmonic_names <- as.vector(outer(c("A", "B", "C", "D"), seq_len(h_opt), function(x, y) paste0(x, y)))
       ef_res <- tryCatch(Momocs::efourier(out_obj, nb.h = h_opt, norm = FALSE, start = FALSE), error = function(e) NULL)
       if (!is.null(ef_res$coe)) { harm_mat <- as.matrix(ef_res$coe); efa_ok <- TRUE }
     }
   }
   if (!efa_ok || is.null(harm_mat)) {
-    h_opt <- cal_fn(out_obj, nb_h = f_cfg$harmonics); harmonic_names <- as.vector(outer(c("A", "B", "C", "D"), seq_len(h_opt), function(x, y) paste0(x, y)))
+    h_opt <- cal_fn(if (!is.null(out_obj)) out_obj else coo_list, nb_h = f_cfg$harmonics); h_prof <- attr(h_opt, "harmonic_power_profile"); harmonic_names <- as.vector(outer(c("A", "B", "C", "D"), seq_len(h_opt), function(x, y) paste0(x, y)))
     h_l <- if (length(coo_list) >= 32L && exists("packera_mclapply", mode = "function")) packera_mclapply(coo_list, function(c) compute_efourier_coords_pure(c, nb_h = h_opt, norm = FALSE, start = FALSE), mc.cores = resolve_packera_workers(64L, length(coo_list))) else lapply(coo_list, function(c) compute_efourier_coords_pure(c, nb_h = h_opt, norm = FALSE, start = FALSE))
     harm_mat <- do.call(rbind, h_l); colnames(harm_mat) <- harmonic_names
   }
@@ -321,7 +320,9 @@ run_fourier_extraction <- function(opts) {
   if ("n_lamina_components" %in% names(fac_df)) non_jordan_mask <- non_jordan_mask | (!is.na(fac_df$n_lamina_components) & as.integer(fac_df$n_lamina_components) > 1L)
   if ("enclosed_void_frac" %in% names(fac_df)) { ev <- suppressWarnings(as.numeric(fac_df$enclosed_void_frac)); non_jordan_mask <- non_jordan_mask | (!is.na(ev) & is.finite(ev) & ev > 0.020) }
   if ("qc_flag_reason" %in% names(fac_df)) non_jordan_mask <- non_jordan_mask | (!is.na(fac_df$qc_flag_reason) & grepl("ENCLOSED_INTERLOBE_VOID|MULTI_COMPONENT_PINNAE", toupper(trimws(as.character(fac_df$qc_flag_reason)))))
-  if (any(non_jordan_mask)) { harm_mat[which(non_jordan_mask), ] <- NA_real_; if (!is.null(ef_res$coe)) { ef_res$coe <- harm_mat; ef_res$fac <- fac_df } }
+  if (any(non_jordan_mask)) harm_mat[which(non_jordan_mask), ] <- NA_real_
+  if (exists("optimize_upright_efa_phase_r", mode = "function")) harm_mat <- optimize_upright_efa_phase_r(harm_mat)$coe
+  if (!is.null(ef_res$coe)) { ef_res$coe <- harm_mat; ef_res$fac <- fac_df }
 
   if (!is.null(vouchers_df) && "catalogNumber" %in% names(vouchers_df)) {
     vd <- vouchers_df[!duplicated(vouchers_df$catalogNumber), , drop = FALSE]
@@ -356,7 +357,7 @@ run_fourier_extraction <- function(opts) {
   } else leaf_harm_mat <- harm_mat
   efa_df <- cbind(fac_df, as.data.frame(leaf_harm_mat)); efa_df$efd_harmonic_opt <- as.integer(h_opt)
   for (scol in c("sym_var", "asym_var", "pct_asymmetry", "harmonic_roughness", "is_contour_outlier", "leaf_quality_weight")) if (scol %in% names(sym_res$df)) efa_df[[scol]] <- sym_res$df[[scol]]
-  ect_ext <- if (exists("extract_step03_leaf_ect_vectors", mode = "function")) extract_step03_leaf_ect_vectors(coo_list, efa_df, masks_dir = opts$masks_dir) else NULL; ect_attrs <- list()
+  ect_ext <- if (exists("extract_step03_leaf_ect_vectors", mode = "function")) extract_step03_leaf_ect_vectors(coo_list, efa_df, masks_dir = opts$masks_dir, num_thresh = 32L, num_dirs = 360L) else NULL; ect_attrs <- list()
   if (!is.null(ect_ext) && is.matrix(ect_ext$ect_mat) && nrow(ect_ext$ect_mat) == nrow(efa_df)) {
     efa_df$ect_lobe_complexity <- ect_ext$complexity; efa_df$ect_lobe_symmetry <- ect_ext$lobe_sym; if (!is.null(ect_ext$bilateral_asym)) efa_df$ect_bilateral_asym <- ect_ext$bilateral_asym
     ect_attrs <- list(ect_sym_mats = ect_ext$ect_sym_mats, ect_sym_vecs = ect_ext$sym_vecs, ect_sym_dim = ect_ext$ect_sym_dim)
@@ -468,9 +469,7 @@ run_fourier_extraction <- function(opts) {
   specimen_df <- .propagate_step03_unboxed_otu(specimen_df, efa_df)
   for (anm in intersect(c("ect_sym_vecs", "ect_basal_var_exp", "ect_sym_dim"), names(ect_attrs))) attr(efa_df, anm) <- ect_attrs[[anm]]
   if (exists("compute_separate_cauline_otu_track", mode = "function")) {
-    ect_k <- intersect(c(paste0("ECT_PC", seq_len(8L)), "ect_lobe_complexity", "ect_lobe_symmetry"), names(specimen_df)); ect_sv <- specimen_df[, ect_k, drop = FALSE]
     specimen_df <- compute_separate_cauline_otu_track(efa_df, specimen_df, sym_names)
-    for (ec in ect_k) { fv <- suppressWarnings(as.numeric(ect_sv[[ec]])); ok_f <- is.finite(fv); if (any(ok_f)) specimen_df[[ec]][ok_f] <- fv[ok_f] }
     if (exists("fit_apply_step03_ontogenetic_reaction_norms", mode = "function")) {
       rn_post <- fit_apply_step03_ontogenetic_reaction_norms(build_clf(efa_df), specimen_df, sym_names)
       if ("ontogeny_ect_slope_pc1" %in% names(rn_post)) specimen_df$ontogeny_ect_slope_pc1 <- rn_post$ontogeny_ect_slope_pc1
@@ -485,7 +484,7 @@ run_fourier_extraction <- function(opts) {
   efa_df <- efa_df[, c(lead_cols, setdiff(names(efa_df), lead_cols))]; for (anm in intersect(c("ect_sym_mats", "ect_sym_vecs", "ect_coo_list", "ect_basal_var_exp", "ect_sym_dim"), names(ect_attrs))) attr(efa_df, anm) <- ect_attrs[[anm]]
   spec_attrs <- attributes(specimen_df)[c("ect_basal_var_exp", "ect_cauline_var_exp")]
   lead_spec <- intersect(c("catalogNumber", "plant_individual_id", "leaf_count", "basal_leaf_count", "cauline_leaf_count", "morph_tier_source", "ontogeny_s_min", "ontogeny_s_span", "ontogeny_blup_r2", "ontogeny_efa_slope_pc1", "ontogeny_ect_slope_pc1", "ontogeny_solidity_slope", "ontogeny_ar_slope", "ontogeny_mid_curvature", "foliar_variance", "within_rosette_efa_dispersion", "heteroblasty_efa_distance", "heteroblasty_ect_distance", "pixels_per_mm", "is_calibrated_mm", "scale_source", "allometry_scale_tier", "mask_is_upright", "species_standardized", "scientificName", "species_raw", "identifiedBy", "determiner_tier", "type_status", "is_type_specimen", "is_promoted_bronze", "anchor_tier_source", "authority_weight", "is_passive", "spatial_balance_weight", "efd_harmonic_opt", "efd_k95_pcs", exp_pcs, "Cauline_PC1", "Cauline_PC2", "Cauline_PC3", paste0("ECT_PC", seq_len(8L)), "Cauline_ECT_PC1", "Cauline_ECT_PC2", "ect_lobe_complexity", "ect_lobe_symmetry", "cauline_ect_lobe_complexity", "aspect_ratio", "circularity", "solidity", "q25_solidity", "dissection_index", "dissected_leaf_fraction", "cauline_solidity_med", "cauline_dissection_index_med", "cauline_aspect_ratio_med", "cauline_blade_length_mm", "basal_vs_cauline_length_ratio", "basal_vs_cauline_solidity_delta", "cauline_cie_l_q85_sheet_delta", "basal_to_cauline_wool_delta", "archetype_score", "petiole_length_mm", "petiole_width_mm", "blade_length_mm", "blade_width_mm", "petiole_to_blade_ratio", "lamina_trace_length_mm", "base_angle_deg", "apex_angle_deg", "lamina_curvature", "basal_cordate_index", "margin_serration_index", "margin_tooth_acuteness", "terminal_lobe_area_frac", .s03_phot_cols(specimen_df), "is_dissected", "harmonic_roughness", "is_contour_outlier", "leaf_quality_weight", "area_mm2", "area_px", "centroid_size", "log_centsize", "log_centsize_mm", "log_centsize_unboxed"), names(specimen_df))
-  specimen_df <- specimen_df[, c(lead_spec, setdiff(names(specimen_df), lead_spec))]; for (anm in intersect(c("ect_basal_var_exp", "ect_cauline_var_exp"), names(spec_attrs))) attr(specimen_df, anm) <- spec_attrs[[anm]]
+  specimen_df <- specimen_df[, c(lead_spec, setdiff(names(specimen_df), lead_spec))]; for (anm in intersect(c("ect_basal_var_exp", "ect_cauline_var_exp"), names(spec_attrs))) attr(specimen_df, anm) <- spec_attrs[[anm]]; if (!is.null(h_prof)) attr(specimen_df, "harmonic_power_profile") <- h_prof
 
   if (!is.null(opts$output_individual) && nzchar(opts$output_individual)) { write_step03_csv_fast(efa_df, opts$output_individual); message("Individual leaf EFA harmonics archive exported: ", opts$output_individual, " (Rows: ", nrow(efa_df), ")") }
   write_step03_csv_fast(specimen_df, opts$output); message("Specimen-aggregated EFA harmonics table exported: ", opts$output, " (Rows: ", nrow(specimen_df), ")")

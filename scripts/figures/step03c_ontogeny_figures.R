@@ -38,10 +38,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       vals <- dg$y[dg$sbin == b]
       if (length(vals) < 2L) next
       med_v <- stats::median(vals)
-      se_v <- if (length(vals) >= 3L) stats::sd(vals) / sqrt(length(vals)) else 0.0
+      qv <- as.numeric(stats::quantile(vals, probs = c(0.25, 0.75), na.rm = TRUE, names = FALSE))
       rows[[length(rows) + 1L]] <- data.frame(
         group = gn, s_mid = mids[b], n = length(vals),
-        y_med = med_v, y_lo = med_v - 1.96 * se_v, y_hi = med_v + 1.96 * se_v,
+        y_med = med_v, y_lo = qv[1L], y_hi = qv[2L],
         stringsAsFactors = FALSE
       )
     }
@@ -109,6 +109,12 @@ render_step03c_ontogeny_norms_png <- function(
     leaf_df$plot_group <- resolve_plot_group_labels(leaf_df)
   }
   leaf_df <- leaf_df[leaf_df$plot_group %in% active_groups, , drop = FALSE]
+  if ("is_contour_outlier" %in% names(leaf_df)) {
+    ol_c <- !is.na(leaf_df$is_contour_outlier) & as.logical(leaf_df$is_contour_outlier)
+    tl_c <- if ("is_type_specimen" %in% names(leaf_df)) (!is.na(leaf_df$is_type_specimen) & as.logical(leaf_df$is_type_specimen)) else rep(FALSE, nrow(leaf_df))
+    keep_c <- (!ol_c) | tl_c
+    if (sum(keep_c) >= 6L) leaf_df <- leaf_df[keep_c, , drop = FALSE]
+  }
   leaf_df$s_dev <- .compute_s_dev_safe_03c(leaf_df)
 
   pal_map <- get_combinatorial_palette_r(active_groups)
@@ -122,7 +128,7 @@ render_step03c_ontogeny_norms_png <- function(
   p_a1 <- .build_reaction_curve_panel_03c(
     leaf_df, if ("PC1" %in% names(leaf_df)) "PC1" else "aspect_ratio", "plot_group", pal_map, top_curve_groups,
     title = "A1. EFA Shape Trajectory Along Shoot (PC1 vs. s_dev)",
-    subtitle = sprintf("Binned median +/- 95%% SE across top %d groups (s_dev = 0 basal -> 1 apical)", length(top_curve_groups)),
+    subtitle = sprintf("Binned median + IQR ribbon across top %d groups (outlier-screened)", length(top_curve_groups)),
     y_lbl = if ("PC1" %in% names(leaf_df)) "Symmetric EFA PC1" else "Aspect Ratio"
   )
   p_a2 <- .build_reaction_curve_panel_03c(
@@ -132,14 +138,18 @@ render_step03c_ontogeny_norms_png <- function(
     y_lbl = if ("solidity" %in% names(leaf_df)) "Blade Solidity (Area / Convex Hull)" else "Dissection Index"
   )
 
-  # Panel B: Petiole Loss & Cordate/Auriculate Shift along s_dev (skip overlapping 0.0 endpoint boxes; shared legend serves all panels)
+  # Panel B: Non-circular blade-base / clasping architectural shift across s_dev
+  b_col <- if ("auriculate_clasping_score" %in% names(leaf_df) && sum(is.finite(suppressWarnings(as.numeric(leaf_df$auriculate_clasping_score)))) >= 10L) {
+    "auriculate_clasping_score"
+  } else if ("basal_cordate_index" %in% names(leaf_df) && sum(is.finite(suppressWarnings(as.numeric(leaf_df$basal_cordate_index)))) >= 10L) {
+    "basal_cordate_index"
+  } else "aspect_ratio"
+  b_ylbl <- if (b_col == "auriculate_clasping_score") "Auriculate Stem-Clasping Score" else if (b_col == "basal_cordate_index") "Basal Cordate Sinus Index" else "Blade Aspect Ratio (L / W)"
   p_b1 <- .build_reaction_curve_panel_03c(
-    leaf_df, if ("petiole_to_blade_ratio" %in% names(leaf_df)) "petiole_to_blade_ratio" else "basal_cordate_index",
-    "plot_group", pal_map, top_curve_groups,
-    title = "B. Petiole Loss & Stem-Clasping Transition Across s_dev",
-    subtitle = "Basal petiolate rosette transitioning to sessile / auriculate-clasping cauline leaves",
-    y_lbl = if ("petiole_to_blade_ratio" %in% names(leaf_df)) "Petiole-to-Blade Length Ratio" else "Basal Cordate Index",
-    show_end_labels = FALSE
+    leaf_df, b_col, "plot_group", pal_map, top_curve_groups,
+    title = "B. Blade-Base & Stem-Clasping Shift Across s_dev",
+    subtitle = "Independent lamina-base geometry along basal-to-cauline shoot gradient",
+    y_lbl = b_ylbl, show_end_labels = FALSE
   )
 
   # Panel C: Heteroblasty Magnitude & Reaction-Norm Slope Intervals (all groups)

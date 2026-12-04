@@ -88,23 +88,31 @@ render_step03_figures_suite <- function(
 
   # Plate 03A: fig03a_efa_morphospace_and_harmonics.png
   fn_03a <- function() {
+    hp_prof <- attr(specimen_df, "harmonic_power_profile")
     harm_cols <- grep("^[ABCD][0-9]+$", names(spec_df), value = TRUE)
-    max_h <- if (length(harm_cols) > 0L) max(suppressWarnings(as.integer(gsub("^[ABCD]", "", harm_cols))), na.rm = TRUE) else 12L
+    max_h <- if (!is.null(hp_prof) && !is.null(hp_prof$power_by_h) && length(hp_prof$power_by_h) >= 6L) {
+      length(hp_prof$power_by_h)
+    } else if (length(harm_cols) > 0L) max(suppressWarnings(as.integer(gsub("^[ABCD]", "", harm_cols))), na.rm = TRUE) else 12L
     max_h <- max(6L, min(24L, ifelse(is.finite(max_h), max_h, 12L)))
     h_opt_val <- if ("efd_harmonic_opt" %in% names(spec_df) && any(is.finite(suppressWarnings(as.numeric(spec_df$efd_harmonic_opt))))) {
       as.integer(stats::median(suppressWarnings(as.numeric(spec_df$efd_harmonic_opt)), na.rm = TRUE))
     } else min(12L, max_h)
 
-    pow_vec <- vapply(seq_len(max_h), function(k) {
-      ck <- intersect(paste0(c("A", "B", "C", "D"), k), names(spec_df))
-      if (length(ck) == 0L) return(0.0)
-      m_k <- as.matrix(spec_df[, ck, drop = FALSE]); storage.mode(m_k) <- "double"
-      ok_r <- rowSums(is.finite(m_k)) > 0L
-      if (!any(ok_r)) return(0.0)
-      mean(0.5 * rowSums(m_k[ok_r, , drop = FALSE]^2, na.rm = TRUE), na.rm = TRUE)
-    }, numeric(1))
-    if (sum(pow_vec) <= 1e-12) pow_vec <- (1.0 / (seq_len(max_h)^2.4))
-    cum_pow <- 100.0 * cumsum(pow_vec) / max(sum(pow_vec), 1e-12)
+    if (!is.null(hp_prof) && !is.null(hp_prof$power_by_h) && length(hp_prof$power_by_h) >= max_h) {
+      pow_vec <- as.numeric(hp_prof$power_by_h[seq_len(max_h)])
+      cum_pow <- if (!is.null(hp_prof$cum_tot_by_h) && length(hp_prof$cum_tot_by_h) >= max_h) as.numeric(hp_prof$cum_tot_by_h[seq_len(max_h)]) else (100.0 * cumsum(pow_vec) / max(sum(pow_vec), 1e-12))
+    } else {
+      pow_vec <- vapply(seq_len(max_h), function(k) {
+        ck <- intersect(paste0(c("A", "B", "C", "D"), k), names(spec_df))
+        if (length(ck) == 0L) return(0.0)
+        m_k <- as.matrix(spec_df[, ck, drop = FALSE]); storage.mode(m_k) <- "double"
+        ok_r <- rowSums(is.finite(m_k)) > 0L
+        if (!any(ok_r)) return(0.0)
+        mean(0.5 * rowSums(m_k[ok_r, , drop = FALSE]^2, na.rm = TRUE), na.rm = TRUE)
+      }, numeric(1))
+      if (sum(pow_vec) <= 1e-12) pow_vec <- (1.0 / (seq_len(max_h)^2.4))
+      cum_pow <- 100.0 * cumsum(pow_vec) / max(sum(pow_vec), 1e-12)
+    }
     hp_df <- data.frame(harmonic = seq_len(max_h), log_pow = log10(pmax(pow_vec, 1e-9)), cum_power = cum_pow)
 
     asym_med <- NA_real_

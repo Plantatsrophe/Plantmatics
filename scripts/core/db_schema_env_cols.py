@@ -16,6 +16,13 @@ SYM_HARMONIC_COLS: Tuple[str, ...] = tuple(
 
 PC_COLS: Tuple[str, ...] = tuple(f"PC{idx}" for idx in range(1, 16))
 
+TIER2_SHEET_ORGAN_COLS: Tuple[str, ...] = (
+    "root_spread_ar", "stolon_bridge_score", "root_crown_width_mm", "root_branching_density",
+    "axil_wool_gabor_aniso", "axil_wool_glcm_contrast", "phyllary_tip_melanism_l",
+    "phyllary_tip_melanism_a", "phyllary_glcm_contrast", "corymb_span_mm",
+    "corymb_flatness_ratio", "corymb_peduncle_spacing_mm",
+)
+
 WC_BIO_COLUMNS: Tuple[str, ...] = (
     "bio1_temp_mean",
     "bio2_mean_diurnal_range",
@@ -148,6 +155,6 @@ ENVIRONMENTAL_BOOL_COLS: Set[str] = {
 }
 
 __all__ = (
-    "HARMONIC_COLS", "SYM_HARMONIC_COLS", "PC_COLS", "WC_BIO_COLUMNS",
+    "HARMONIC_COLS", "SYM_HARMONIC_COLS", "PC_COLS", "TIER2_SHEET_ORGAN_COLS", "WC_BIO_COLUMNS",
     "ENVIRONMENTAL_CACHE_COLUMNS", "ENVIRONMENTAL_TEXT_COLS", "ENVIRONMENTAL_BOOL_COLS",
 )

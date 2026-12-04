@@ -100,65 +100,29 @@ reconcile_step03_basal_otu_medians <- function(specimen_df, closed_leaf_df, all_
 }
 
 .compute_oof_cda_and_self_ellipsoid <- function(
-  X_proj,
-  active_idx,
-  y_a,
-  w_a,
-  g_levels,
-  group_means,
-  S_reg,
-  grouping_col_all,
-  predicted_taxon_all,
-  posterior_prob_all,
-  coords_df = NULL,
-  intraspecific_mode = FALSE,
-  deme_radius_km = 10.0,
-  Z_all_full = NULL,
-  centroids_full = NULL,
-  post_probs = NULL
+  X_proj, active_idx, y_a, w_a, g_levels, group_means, S_reg, grouping_col_all,
+  predicted_taxon_all, posterior_prob_all, coords_df = NULL, intraspecific_mode = FALSE,
+  deme_radius_km = 10.0, Z_all_full = NULL, centroids_full = NULL, post_probs = NULL
 ) {
-  n_all <- nrow(X_proj)
-  p <- max(1L, ncol(X_proj))
-  G <- length(g_levels)
-  self_d2 <- rep(NA_real_, n_all)
-  self_df <- rep(as.integer(p), n_all)
-  oof_prob <- as.numeric(posterior_prob_all)
-  cl_thr_vec <- rep(NA_real_, n_all)
-  cl_map <- stats::setNames(rep(NA_real_, G), g_levels)
-  given_prob <- rep(NA_real_, n_all)
-  sym_best_tx <- rep(NA_character_, n_all)
-  sym_post_p <- rep(NA_real_, n_all)
-  sym_bf_vec <- rep(NA_real_, n_all)
-  sym_gold_d2 <- rep(NA_real_, n_all)
-  sym_can_d2 <- rep(NA_real_, n_all)
-
-  S_inv <- tryCatch(
-    solve(S_reg),
-    error = function(e) diag(1.0 / pmax(diag(S_reg), 1e-5), nrow = p, ncol = p)
-  )
+  n_all <- nrow(X_proj); p <- max(1L, ncol(X_proj)); G <- length(g_levels)
+  self_d2 <- rep(NA_real_, n_all); self_df <- rep(as.integer(p), n_all)
+  oof_prob <- as.numeric(posterior_prob_all); cl_thr_vec <- rep(NA_real_, n_all)
+  cl_map <- stats::setNames(rep(NA_real_, G), g_levels); given_prob <- rep(NA_real_, n_all)
+  sym_best_tx <- rep(NA_character_, n_all); sym_post_p <- rep(NA_real_, n_all)
+  sym_bf_vec <- rep(NA_real_, n_all); sym_gold_d2 <- rep(NA_real_, n_all); sym_can_d2 <- rep(NA_real_, n_all)
+  S_inv <- tryCatch(solve(S_reg), error = function(e) diag(1.0 / pmax(diag(S_reg), 1e-5), nrow = p, ncol = p))
 
   # 1. Leave-one-out within-taxon Mahalanobis tolerance distance (Zapata & Jimenez 2012)
-  #    Depends strictly on active_idx so passive Tier_3_Bronze rows have zero influence on active anchors.
-  sum_w_g <- stats::setNames(numeric(G), g_levels)
+  sum_w_g <- stats::setNames(numeric(G), g_levels); neff_g <- stats::setNames(rep(1.0, G), g_levels)
   sum_wx_g <- matrix(0.0, nrow = G, ncol = p, dimnames = list(g_levels, colnames(X_proj)))
-  neff_g <- stats::setNames(rep(1.0, G), g_levels)
-  n_act_g <- stats::setNames(integer(G), g_levels)
-  act_pos_map <- rep(NA_integer_, n_all)
-  act_pos_map[active_idx] <- seq_along(active_idx)
-
+  n_act_g <- stats::setNames(integer(G), g_levels); act_pos_map <- rep(NA_integer_, n_all); act_pos_map[active_idx] <- seq_along(active_idx)
   for (k in seq_len(G)) {
-    gk <- g_levels[k]
-    mk <- which(y_a == gk)
-    n_act_g[k] <- length(mk)
+    mk <- which(y_a == g_levels[k]); n_act_g[k] <- length(mk)
     if (length(mk) > 0L) {
-      wk <- pmax(1e-6, as.numeric(w_a[mk]))
-      sum_w_g[k] <- sum(wk)
+      wk <- pmax(1e-6, as.numeric(w_a[mk])); sum_w_g[k] <- sum(wk)
       sum_wx_g[k, ] <- colSums(X_proj[active_idx[mk], , drop = FALSE] * wk)
       neff_g[k] <- max(1.0, (sum(wk)^2) / max(sum(wk^2), 1e-12))
-    } else {
-      sum_wx_g[k, ] <- group_means[k, ]
-      sum_w_g[k] <- 1.0
-    }
+    } else { sum_wx_g[k, ] <- group_means[k, ]; sum_w_g[k] <- 1.0 }
   }
 
   grp_chr <- as.character(grouping_col_all)
@@ -182,6 +146,8 @@ reconcile_step03_basal_otu_medians <- function(specimen_df, closed_leaf_df, all_
     self_d2[ok_s] <- round(raw_d2 / (1.0 + 1.0 / pmax(1.0, neff_s)), 4)
   }
 
+  P_oof_full <- if (!is.null(post_probs) && is.matrix(post_probs) && nrow(post_probs) == n_all && ncol(post_probs) == G) post_probs else matrix(1.0 / G, nrow = n_all, ncol = G, dimnames = list(NULL, g_levels))
+  D2_gold_mat <- NULL; D2_can_mat <- NULL
   # 2. Deme-blocked Out-of-Fold CDA Posteriors & Confident Learning Class Thresholds (Northcutt et al. 2021)
   if (!isTRUE(intraspecific_mode) && G >= 2L && length(active_idx) >= (G + 2L) && !all(grepl("^Morphotype_K", g_levels))) {
     N_a <- length(active_idx)
@@ -209,28 +175,39 @@ reconcile_step03_basal_otu_medians <- function(specimen_df, closed_leaf_df, all_
       for (fid in fids) {
         te <- which(fold_vec == fid); tr <- which(fold_vec != fid)
         if (length(tr) < G) tr <- setdiff(seq_len(N_a), te[1L])
-        X_tr <- X_a[tr, , drop = FALSE]; y_tr <- y_fac[tr]
+        X_tr_raw <- X_a[tr, , drop = FALSE]; X_te_raw <- X_a[te, , drop = FALSE]; y_tr <- y_fac[tr]
+        mu_sc <- colMeans(X_tr_raw, na.rm = TRUE); mu_sc[!is.finite(mu_sc)] <- 0.0
+        for (jc in seq_len(p)) {
+          bt <- !is.finite(X_tr_raw[, jc]); if (any(bt)) X_tr_raw[bt, jc] <- mu_sc[jc]
+          be <- !is.finite(X_te_raw[, jc]); if (any(be)) X_te_raw[be, jc] <- mu_sc[jc]
+        }
+        sd_sc <- apply(X_tr_raw, 2L, stats::sd); sd_sc[!is.finite(sd_sc) | sd_sc <= 1e-8] <- 1.0
+        X_tr <- sweep(sweep(X_tr_raw, 2L, mu_sc, "-"), 2L, sd_sc, "/")
+        X_te <- sweep(sweep(X_te_raw, 2L, mu_sc, "-"), 2L, sd_sc, "/")
         w_tr <- .balance_cda_class_weights(as.character(y_tr), pmax(1e-6, as.numeric(w_a[tr])), g_levels)
         mu_f <- matrix(0.0, nrow = G, ncol = p); W_f <- matrix(0.0, nrow = p, ncol = p)
-        Xc_f <- matrix(0.0, nrow = nrow(X_tr), ncol = p); w_corr <- 0.0
+        Xc_f <- matrix(0.0, nrow = nrow(X_tr), ncol = p); w_corr <- 0.0; pres_k <- logical(G)
         for (k in seq_len(G)) {
           ik <- which(as.integer(y_tr) == k)
-          if (length(ik) == 0L) { mu_f[k, ] <- group_means[k, ]; next }
+          if (length(ik) == 0L) next
+          pres_k[k] <- TRUE
           wk <- w_tr[ik]; sw <- sum(wk); w_corr <- w_corr + (sum(wk^2) / sw)
           mk <- colSums(X_tr[ik, , drop = FALSE] * wk) / sw; mu_f[k, ] <- mk
           dk <- sweep(X_tr[ik, , drop = FALSE], 2L, mk, "-"); Xc_f[ik, ] <- dk
           W_f <- W_f + crossprod(dk, dk * wk)
         }
+        pk_idx <- which(pres_k)
         S_wf <- W_f / max(sum(w_tr) - w_corr, 1.0)
         S_rf <- compute_ledoit_wolf_cov(S_wf, X_centered = Xc_f, n_obs = nrow(X_tr), weights = w_tr)
         if (is.list(S_rf) && !is.null(S_rf$S_reg)) S_rf <- S_rf$S_reg
-        S_if <- tryCatch(solve(S_rf), error = function(e) S_inv)
+        S_if <- tryCatch(solve(S_rf), error = function(e) diag(1.0 / pmax(diag(S_rf), 1e-5), nrow = p, ncol = p))
         pm_f <- matrix(0.0, nrow = length(te), ncol = G); dm_f <- matrix(NA_real_, nrow = length(te), ncol = G)
         for (ti in seq_along(te)) {
-          diff_i <- sweep(mu_f, 2L, X_a[te[ti], ], "-")
-          d2_i <- pmax(0.0, rowSums((diff_i %*% S_if) * diff_i)); dm_f[ti, ] <- d2_i
-          ll_i <- log(priors) - 0.5 * d2_i; pp_i <- exp(ll_i - max(ll_i))
-          pm_f[ti, ] <- pp_i / max(sum(pp_i), 1e-12)
+          if (length(pk_idx) == 0L) { pm_f[ti, ] <- 1.0 / G; next }
+          diff_i <- sweep(mu_f[pk_idx, , drop = FALSE], 2L, X_te[ti, ], "-")
+          d2_p <- pmax(0.0, rowSums((diff_i %*% S_if) * diff_i)); dm_f[ti, pk_idx] <- d2_p
+          ll_p <- log(priors[pk_idx]) - 0.5 * d2_p; pp_p <- exp(ll_p - max(ll_p))
+          pm_f[ti, pk_idx] <- pp_p / max(sum(pp_p), 1e-12)
         }
         b_cnt <- b_cnt + 1L; idx_o <- c(idx_o, te); p_list[[b_cnt]] <- pm_f; d_list[[b_cnt]] <- dm_f
       }
@@ -314,21 +291,67 @@ reconcile_step03_basal_otu_medians <- function(specimen_df, closed_leaf_df, all_
       sym_bf_vec[i] <- round(bf_val, 3)
       sym_post_p[i] <- round(bf_val / (1.0 + bf_val), 4)
     }
+    P_oof_full[active_idx, ] <- P_oof_act
+    D2_gold_mat <- D2_full_all
+    for (pos_a in seq_len(N_a)) {
+      ri <- active_idx[pos_a]; ok_d <- is.finite(D2_oof_act[pos_a, ])
+      if (any(ok_d)) D2_gold_mat[ri, ok_d] <- D2_oof_act[pos_a, ok_d] / (1.0 + 1.0 / pmax(1.0, neff_g[ok_d]))
+    }
+    D2_can_mat <- D2_can_all
+    for (pos_a in seq_len(N_a)) {
+      ri <- active_idx[pos_a]; ok_d <- is.finite(D2_oof_act[pos_a, ])
+      if (any(ok_d)) D2_can_mat[ri, ok_d] <- D2_oof_act[pos_a, ok_d]
+    }
   }
 
-  list(
-    self_morph_mahal_d2 = self_d2,
-    self_morph_df = self_df,
-    oof_posterior_prob = round(oof_prob, 4),
-    cl_target_threshold = cl_thr_vec,
-    cl_class_map = cl_map,
-    given_taxon_prob = round(given_prob, 4),
-    sympatric_best_taxon = sym_best_tx,
-    sympatric_posterior_prob = sym_post_p,
-    sympatric_bf_vs_given = sym_bf_vec,
-    target_congener_gold_d2 = sym_gold_d2,
-    target_congener_can_d2 = sym_can_d2
-  )
+  list(self_morph_mahal_d2 = self_d2, self_morph_df = self_df, oof_post_probs = P_oof_full, oof_posterior_prob = round(oof_prob, 4),
+       cl_target_threshold = cl_thr_vec, cl_class_map = cl_map, given_taxon_prob = round(given_prob, 4), sympatric_best_taxon = sym_best_tx,
+       sympatric_posterior_prob = sym_post_p, sympatric_bf_vs_given = sym_bf_vec, target_congener_gold_d2 = sym_gold_d2,
+       target_congener_can_d2 = sym_can_d2, D2_gold_mat = D2_gold_mat, D2_can_mat = D2_can_mat)
+}
+
+.recompute_unified_oof_audit_metrics <- function(df, cda_res, P_ens) {
+  if (is.null(P_ens) || !is.matrix(P_ens) || ncol(P_ens) < 2L || nrow(P_ens) != nrow(df)) return(cda_res)
+  g_levels <- colnames(P_ens); G <- length(g_levels); n_all <- nrow(P_ens)
+  act_idx <- which(as.logical(cda_res$is_active))
+  grp_chr <- if (!is.null(cda_res$grouping_col)) as.character(cda_res$grouping_col) else as.character(df$species_standardized)
+  w_act <- if (!is.null(cda_res$authority_weight)) as.numeric(cda_res$authority_weight[act_idx]) else rep(1.0, length(act_idx))
+  w_act[!is.finite(w_act) | w_act <= 0] <- 1.0
+  cl_map <- stats::setNames(rep(0.68, G), g_levels)
+  for (k in seq_len(G)) {
+    ik <- which(grp_chr[act_idx] == g_levels[k])
+    if (length(ik) > 0L) {
+      wk <- w_act[ik]; tk_raw <- sum(wk * P_ens[act_idx[ik], k]) / sum(wk)
+      cl_map[k] <- round(max(0.52, min(0.86, tk_raw)), 4)
+    }
+  }
+  top1 <- max.col(P_ens, ties.method = "first")
+  cda_res$oof_post_probs <- P_ens
+  cda_res$oof_posterior_prob <- round(P_ens[cbind(seq_len(n_all), top1)], 4)
+  cda_res$cl_class_map <- cl_map
+  cda_res$cl_target_threshold <- unname(cl_map[top1])
+  plaus_mat <- .build_step04_sympatric_matrix(df, act_idx, grp_chr[act_idx], g_levels)
+  given_p <- rep(NA_real_, n_all); sym_tx <- rep(NA_character_, n_all); sym_pp <- rep(NA_real_, n_all)
+  sym_bf <- rep(NA_real_, n_all); sym_gd2 <- cda_res$target_congener_gold_d2; sym_cd2 <- cda_res$target_congener_can_d2
+  if (is.null(sym_gd2)) sym_gd2 <- rep(NA_real_, n_all); if (is.null(sym_cd2)) sym_cd2 <- rep(NA_real_, n_all)
+  d2g <- cda_res$D2_gold_mat; d2c <- cda_res$D2_can_mat
+  for (i in seq_len(n_all)) {
+    ki <- match(grp_chr[i], g_levels); if (is.na(ki)) next
+    given_p[i] <- round(P_ens[i, ki], 4)
+    oth <- setdiff(seq_len(G), ki)
+    if (!is.null(plaus_mat)) oth <- oth[plaus_mat[i, oth]]
+    if (length(oth) == 0L) next
+    best_o <- oth[which.max(P_ens[i, oth])]
+    sym_tx[i] <- g_levels[best_o]
+    bf_v <- min(9999.0, max(1e-5, P_ens[i, best_o] / max(P_ens[i, ki], 1e-6)))
+    sym_bf[i] <- round(bf_v, 3); sym_pp[i] <- round(bf_v / (1.0 + bf_v), 4)
+    if (!is.null(d2g) && nrow(d2g) == n_all && ncol(d2g) == G) sym_gd2[i] <- round(d2g[i, best_o], 4)
+    if (!is.null(d2c) && nrow(d2c) == n_all && ncol(d2c) == G) sym_cd2[i] <- round(d2c[i, best_o], 4)
+  }
+  cda_res$given_taxon_prob <- given_p; cda_res$sympatric_best_taxon <- sym_tx
+  cda_res$sympatric_posterior_prob <- sym_pp; cda_res$sympatric_bf_vs_given <- sym_bf
+  cda_res$target_congener_gold_d2 <- sym_gd2; cda_res$target_congener_can_d2 <- sym_cd2
+  cda_res
 }
 
 .format_step04_anchor_audit_reason <- function(i, df, cda_res, raw_sp, pred_sp, post_p, is_act) {
@@ -342,6 +365,9 @@ reconcile_step03_basal_otu_medians <- function(specimen_df, closed_leaf_df, all_
   is_promo <- (!is.na(ats) && ats == "Tier_3_Bronze_Promoted") || (!is.null(cda_res$is_promoted_bronze) && isTRUE(as.logical(cda_res$is_promoted_bronze[i])))
 
   is_morphotype_grp <- grepl("^Morphotype_K", raw_sp) || grepl("^Morphotype_K", pred_sp)
+  if (isTRUE(cda_res$is_intraspecific_mode) && grepl("^Morphotype_K[0-9]+$", pred_sp) && !grepl("^Morphotype_K[0-9]+$", raw_sp)) {
+    return(list(flag = FALSE, triage = "CLEAN", reason = sprintf("Projected_Intraspecific_%s", pred_sp)))
+  }
   self_d2_i <- if (!is.null(cda_res$self_morph_mahal_d2) && length(cda_res$self_morph_mahal_d2) >= i) cda_res$self_morph_mahal_d2[i] else NA_real_
   self_df_i <- if (!is.null(cda_res$self_morph_df) && length(cda_res$self_morph_df) >= i && !is.na(cda_res$self_morph_df[i])) as.integer(cda_res$self_morph_df[i]) else 3L
   in_self_95 <- !is_morphotype_grp && is.finite(self_d2_i) && (self_d2_i <= stats::qchisq(0.95, df = max(1L, self_df_i)))

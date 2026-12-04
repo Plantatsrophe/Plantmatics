@@ -250,24 +250,38 @@ apply_otu_confidence_routing_tier <- function(specimen_df, closed_leaf_df) {
   if (is.null(specimen_df) || nrow(specimen_df) == 0L || is.null(closed_leaf_df) || nrow(closed_leaf_df) == 0L) return(specimen_df)
   if (!("morph_tier_source" %in% names(specimen_df))) return(specimen_df)
   if (exists("resolve_continuous_shoot_index_r", mode = "function")) {
+    n_l <- nrow(closed_leaf_df)
     s_dev <- resolve_continuous_shoot_index_r(closed_leaf_df)
+    out_l <- if ("is_contour_outlier" %in% names(closed_leaf_df)) (!is.na(closed_leaf_df$is_contour_outlier) & as.logical(closed_leaf_df$is_contour_outlier)) else rep(FALSE, n_l)
+    typ_l <- if ("is_type_specimen" %in% names(closed_leaf_df)) (!is.na(closed_leaf_df$is_type_specimen) & as.logical(closed_leaf_df$is_type_specimen)) else rep(FALSE, n_l)
+    eqc_l <- if ("efa_qc_pass" %in% names(closed_leaf_df)) !(tolower(trimws(as.character(closed_leaf_df$efa_qc_pass))) %in% c("0", "0.0", "false", "f", "no")) else rep(TRUE, n_l)
+    lz_l <- if ("leaf_zone" %in% names(closed_leaf_df)) tolower(trimws(as.character(closed_leaf_df$leaf_zone))) else rep("basal", n_l)
+    keep_l <- eqc_l & ((!out_l) | typ_l)
     s_keys <- paste0(trimws(as.character(specimen_df$catalogNumber)), "__", ifelse(is.na(specimen_df$plant_individual_id), 0L, as.integer(specimen_df$plant_individual_id)))
     l_keys <- paste0(trimws(as.character(closed_leaf_df$catalogNumber)), "__", ifelse(is.na(closed_leaf_df$plant_individual_id), 0L, as.integer(closed_leaf_df$plant_individual_id)))
-    grp_l <- split(seq_len(nrow(closed_leaf_df)), l_keys)
+    grp_l <- split(seq_len(n_l), l_keys)
+    blc_s <- if ("basal_leaf_count" %in% names(specimen_df)) suppressWarnings(as.integer(specimen_df$basal_leaf_count)) else rep(NA_integer_, nrow(specimen_df))
+    typ_s <- if ("is_type_specimen" %in% names(specimen_df)) (!is.na(specimen_df$is_type_specimen) & as.logical(specimen_df$is_type_specimen)) else rep(FALSE, nrow(specimen_df))
     n_apical <- 0L
     for (i in seq_len(nrow(specimen_df))) {
-      idx_l <- grp_l[[s_keys[i]]]
-      if (is.null(idx_l) || length(idx_l) == 0L) next
+      idx_raw <- grp_l[[s_keys[i]]]
+      if (is.null(idx_raw) || length(idx_raw) == 0L) next
+      idx_l <- idx_raw[keep_l[idx_raw]]; if (length(idx_l) == 0L) idx_l <- idx_raw[eqc_l[idx_raw]]; if (length(idx_l) == 0L) idx_l <- idx_raw
       s_min_i <- min(s_dev[idx_l], na.rm = TRUE)
-      if (is.finite(s_min_i) && s_min_i > 0.65) {
+      all_caul <- all(!is.na(lz_l[idx_l]) & lz_l[idx_l] == "cauline") || (!is.na(blc_s[i]) && blc_s[i] == 0L)
+      if (isTRUE(all_caul) || (is.finite(s_min_i) && s_min_i > 0.65)) {
         specimen_df$morph_tier_source[i] <- "Cauline_Only_Fallback"
+        if (!isTRUE(typ_s[i])) {
+          if ("authority_weight" %in% names(specimen_df)) specimen_df$authority_weight[i] <- 0.0
+          if ("is_passive" %in% names(specimen_df)) specimen_df$is_passive[i] <- TRUE
+        }
         n_apical <- n_apical + 1L
       } else {
         specimen_df$morph_tier_source[i] <- "Basal_Rosette"
       }
     }
     if (n_apical > 0L) {
-      message(sprintf("[Step 03 Ontogeny Routing] Retained 100%% of leaves; marked %d pure apical clippings (min s_dev > 0.65) as Cauline_Only_Fallback.", n_apical))
+      message(sprintf("[Step 03 Ontogeny Routing] Retained 100%% of leaves; marked %d cauline/apical OTUs as Cauline_Only_Fallback.", n_apical))
     }
   }
   specimen_df
@@ -300,62 +314,17 @@ calibrate_dissection_aware_harmonics <- function(
   max_h = 24L,
   target_power = 0.99
 ) {
-  fb_h <- max(as.integer(min_h), min(as.integer(max_h), as.integer(if (is.null(nb_h) || is.na(nb_h)) 12L else nb_h)))
-  h_opt <- fb_h
-  cum_pct <- NA_real_
-
-  if (!is.null(out_obj) && requireNamespace("Momocs", quietly = TRUE) && !is.null(out_obj$coo)) {
-    n_tot <- length(out_obj$coo)
-    sol <- if (!is.null(solidity_vec) && length(solidity_vec) == n_tot) {
-      suppressWarnings(as.numeric(solidity_vec))
-    } else if (!is.null(out_obj$fac) && "solidity" %in% names(out_obj$fac)) {
-      suppressWarnings(as.numeric(out_obj$fac$solidity))
-    } else {
-      rep(NA_real_, n_tot)
-    }
-
-    strat_idx <- if (n_tot > 240L && sum(is.finite(sol)) >= 20L) {
-      qs <- stats::quantile(sol[is.finite(sol)], probs = c(0, 0.25, 0.50, 0.75, 1.0), na.rm = TRUE, names = FALSE)
-      bins <- findInterval(ifelse(is.finite(sol), sol, stats::median(sol, na.rm = TRUE)), unique(qs), rightmost.closed = TRUE)
-      unlist(lapply(sort(unique(bins)), function(b) {
-        ib <- which(bins == b)
-        if (length(ib) <= 60L) ib else ib[round(seq(1, length(ib), length.out = 60L))]
-      }), use.names = FALSE)
-    } else if (n_tot > 240L) {
-      round(seq(1, n_tot, length.out = 240L))
-    } else {
-      seq_len(n_tot)
-    }
-    strat_idx <- sort(unique(pmax(1L, pmin(n_tot, as.integer(strat_idx)))))
-
-    cal_all <- tryCatch({
-      sub_all <- if (length(strat_idx) < n_tot) Momocs::slice(out_obj, strat_idx) else out_obj
-      Momocs::calibrate_harmonicpower_efourier(sub_all, nb.h = as.integer(max_h), plot = FALSE)
-    }, error = function(e) NULL)
-    parsed_all <- .extract_harmonic_opt_from_cal(cal_all, min_h = min_h, max_h = max_h, target_power = target_power)
-    if (!is.null(parsed_all)) {
-      h_opt <- parsed_all$h_opt
-      cum_pct <- parsed_all$cum_pct
-    }
-
-    # Ensure dissected / lowest-solidity quartile also achieves target cumulative harmonic power
-    dis_idx <- which(is.finite(sol) & sol < 0.72)
-    if (length(dis_idx) >= 5L) {
-      if (length(dis_idx) > 80L) {
-        ord_d <- dis_idx[order(sol[dis_idx])]
-        dis_idx <- sort(ord_d[round(seq(1, length(ord_d), length.out = 80L))])
-      }
-      cal_dis <- tryCatch({
-        sub_dis <- Momocs::slice(out_obj, dis_idx)
-        Momocs::calibrate_harmonicpower_efourier(sub_dis, nb.h = as.integer(max_h), plot = FALSE)
-      }, error = function(e) NULL)
-      parsed_dis <- .extract_harmonic_opt_from_cal(cal_dis, min_h = min_h, max_h = max_h, target_power = target_power)
-      if (!is.null(parsed_dis) && parsed_dis$h_opt > h_opt) {
-        h_opt <- parsed_dis$h_opt
-        cum_pct <- min(c(cum_pct, parsed_dis$cum_pct), na.rm = TRUE)
-      }
+  if (!exists("calibrate_harmonic_power_direct_r", mode = "function")) {
+    for (p in c("scripts/morphometrics/step03_phase_and_ect_utils.R", "step03_phase_and_ect_utils.R")) {
+      if (file.exists(p)) { source(p); break }
     }
   }
-
-  list(h_opt = as.integer(h_opt), cum_pct = as.numeric(cum_pct))
+  if (exists("calibrate_harmonic_power_direct_r", mode = "function")) {
+    return(calibrate_harmonic_power_direct_r(
+      out_obj = out_obj, solidity_vec = solidity_vec, nb_h = nb_h,
+      min_h = min_h, max_h = max_h, target_power = target_power
+    ))
+  }
+  fb_h <- max(as.integer(min_h), min(as.integer(max_h), as.integer(if (is.null(nb_h) || is.na(nb_h)) 12L else nb_h)))
+  list(h_opt = as.integer(fb_h), cum_pct = NA_real_)
 }

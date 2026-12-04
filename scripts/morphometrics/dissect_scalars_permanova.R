@@ -179,6 +179,8 @@ filter_biologically_variable_dissection_scalars <- function(df, cand_scalars, ac
       is.finite(sd_v) && sd_v >= 0.35
     } else if (raw_nm == "blade_cie_l_norm" && max(abs(raw_v), na.rm = TRUE) <= 2.0) {
       is.finite(sd_v) && sd_v >= 0.03
+    } else if (grepl("^ontogeny_", raw_nm)) {
+      is.finite(sd_v) && sd_v >= 0.002 && (length(raw_v) >= 5L)
     } else if (grepl("(cie_|blade_cie_)", raw_nm)) {
       is.finite(sd_v) && sd_v >= 1.25
     } else {
@@ -209,7 +211,7 @@ prune_collinear_dissection_scalars <- function(
   tier3_traits <- c(
     "ECT_PC1", "ECT_PC2", "ECT_PC3", "basal_cordate_index",
     "q25_solidity", "solidity", "dissection_index", "terminal_lobe_area_frac",
-    "AR_inv", "radiate_head_fraction", "petiole_to_blade_ratio"
+    "petiole_to_blade_ratio"
   )
   tier2_traits <- c(
     "margin_serration_index", "margin_tooth_acuteness",
