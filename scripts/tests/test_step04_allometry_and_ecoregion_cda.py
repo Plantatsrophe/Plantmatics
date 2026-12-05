@@ -75,6 +75,8 @@ class TestStep04AllometryAndEcoregionCDA(unittest.TestCase):
                     rec[f"C{k}"] = 0.0
                     rec[f"D{k}"] = float((c2 * 0.06) / k + rng.normal(0.0, 0.003))
                 rows.append(rec)
+                lat_j = (lat + 0.18 * (j % 3) + 0.05) if j < 10 else np.nan
+                lon_j = (lon - 0.20 * (j // 3) - 0.05) if j < 10 else np.nan
                 vouch_rows.append({
                     "catalogNumber": cat,
                     "species_raw": "Packera anonyma",
@@ -82,10 +84,10 @@ class TestStep04AllometryAndEcoregionCDA(unittest.TestCase):
                     "institutionCode": "NCU" if j % 2 == 0 else "TEX",
                     "stateProvince": st_name,
                     "county": co_name,
-                    "decimalLatitude": lat if j < 10 else np.nan,
-                    "decimalLongitude": lon if j < 10 else np.nan,
-                    "latitude": lat if j < 10 else np.nan,
-                    "longitude": lon if j < 10 else np.nan,
+                    "decimalLatitude": lat_j,
+                    "decimalLongitude": lon_j,
+                    "latitude": lat_j,
+                    "longitude": lon_j,
                     "regional_group": eco_name,
                     "doy": 118 + j,
                 })

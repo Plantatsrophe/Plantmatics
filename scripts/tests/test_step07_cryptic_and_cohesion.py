@@ -140,10 +140,11 @@ df_ect <- data.frame(
 ect_deme <- propagate_conditional_deme_priors(df_ect)
 ect_t0 <- fit_tier0_calibrated_projection(df_ect)
 
-# 5. Sign-verified nQuire cytotype barriers (2x <= -4.0, 4x >= +4.0 vs wrong signs rejected)
+# 5. Strict empirical C1/C2 cytotype barriers vs unpromoted RADseq inferred_cytotype
 mk_nq <- function(dl_2x, dl_4x) {
   data.frame(
     catalogNumber = c("NQ_2X_1", "NQ_2X_2", "NQ_4X_1", "NQ_4X_2", "NQ_4X_U"),
+    exsiccatae_key = c("coll_a|101", "coll_b|102", "coll_c|201", "coll_d|202", "coll_e|203"),
     species_standardized = rep("Packera dubia", 5L),
     gmm_cluster = c(1L, 1L, 2L, 2L, 2L),
     geno_linkage_tier = c("G1_Direct_Voucher", "G1_Direct_Voucher", "G1_Direct_Voucher", "G1_Exsiccatae_Isoduplicate", NA_character_),
@@ -154,8 +155,16 @@ mk_nq <- function(dl_2x, dl_4x) {
     stringsAsFactors = FALSE
   )
 }
-nq_valid <- run_step07_cytology_integration(mk_nq(-7.5, 8.2), opts = list(cytological_records_df = data.frame(), taxon_cytology_summary_df = data.frame()))
-nq_wrong <- run_step07_cytology_integration(mk_nq(7.5, -8.2), opts = list(cytological_records_df = data.frame(), taxon_cytology_summary_df = data.frame()))
+emp_rec_df <- data.frame(
+  catalogNumber = c("NQ_2X_1", "NQ_2X_2", "NQ_4X_1", "NQ_4X_2"),
+  species_standardized = rep("Packera dubia", 4L),
+  cytology_linkage_tier = rep("C1_Direct_Cytovoucher", 4L),
+  ploidy_level = c(2L, 2L, 4L, 4L),
+  sporophytic_2n = c(44L, 44L, 88L, 88L),
+  stringsAsFactors = FALSE
+)
+nq_valid <- run_step07_cytology_integration(mk_nq(-7.5, 8.2), opts = list(cytological_records_df = emp_rec_df, taxon_cytology_summary_df = data.frame()))
+nq_wrong <- run_step07_cytology_integration(mk_nq(-7.5, 8.2), opts = list(cytological_records_df = data.frame(), taxon_cytology_summary_df = data.frame()))
 
 # 6. Duplicate single-gathering cohesion block & allopatric spatial-cline block
 df_dup_blk <- mk_allo(6.0)
