@@ -82,6 +82,7 @@ def audit_sqlite_database_integrity(
         oob_coords: List[str] = []
         poly_mismatch: List[str] = []
         sha_buckets: Dict[str, List[str]] = {}
+        ek_num_buckets: Dict[Tuple[str, str], List[str]] = {}
         ek_taxa: Dict[str, Set[str]] = {}
         ek_rows: Dict[str, List[sqlite3.Row]] = {}
 
@@ -133,11 +134,15 @@ def audit_sqlite_database_integrity(
             ek = str(r["exsiccatae_key"] or "").strip()
             rec_num = str(r["recordNumber"] or "").strip().lower()
             sp_s = str(r["species_standardized"] or "").strip()
+            m_bnum = re.search(r"(\d{4,})$", cat)
+            if ek and not ek.startswith("singleton_") and "_sn_" not in ek and m_bnum:
+                ek_num_buckets.setdefault((ek, m_bnum.group(1).lstrip("0") or "0"), []).append(cat)
             if ek and not ek.startswith("singleton_") and "_sn_" not in ek and rec_num not in {"", "s.n.", "s.n", "sn"} and sp_s:
                 ek_taxa.setdefault(ek, set()).add(sp_s)
                 ek_rows.setdefault(ek, []).append(r)
 
         dup_sha = [f"{sha[:12]}:{','.join(cs)}" for sha, cs in sha_buckets.items() if len(cs) > 1]
+        dup_phys_bc = [f"{ek}:{','.join(cs)}" for (ek, _), cs in ek_num_buckets.items() if len(cs) > 1]
 
         unflagged_ek_conf: List[str] = []
         for ek, tset in ek_taxa.items():
@@ -161,6 +166,7 @@ def audit_sqlite_database_integrity(
             "missing_vouchers_columns": len(missing_cols),
             "bare_numeric_catalog_ids": len(bare_num),
             "duplicate_scan_sha256": len(dup_sha),
+            "duplicate_physical_barcodes": len(dup_phys_bc),
             "missing_webp_scans": len(missing_webp),
             "non_person_identified_by": len(bad_ident),
             "symbiota_batch_author_stamps": len(bad_author_stamp),
@@ -175,6 +181,7 @@ def audit_sqlite_database_integrity(
             "missing_vouchers_columns": missing_cols[:10],
             "bare_numeric_catalog_ids": bare_num[:10],
             "duplicate_scan_sha256": dup_sha[:10],
+            "duplicate_physical_barcodes": dup_phys_bc[:10],
             "missing_webp_scans": missing_webp[:10],
             "non_person_identified_by": bad_ident[:10],
             "symbiota_batch_author_stamps": bad_author_stamp[:10],

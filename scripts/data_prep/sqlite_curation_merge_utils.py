@@ -190,6 +190,21 @@ def run_catalog_and_scan_deduplication(
             "UPDATE vouchers SET curation_audit_flags = ? WHERE catalogNumber = ?;",
             (_append_audit_flag(win.get("curation_audit_flags"), "dedup_identical_scan_sha256"), win_cat),
         )
+    by_ek_num: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+    for r in conn.execute("SELECT * FROM vouchers;").fetchall():
+        rd = dict(r)
+        ek = str(rd.get("exsiccatae_key") or "").strip()
+        m_num = re.search(r"(\d{4,})$", str(rd.get("catalogNumber") or "").strip())
+        if ek and not ek.startswith("singleton_") and "_sn_" not in ek and m_num:
+            by_ek_num.setdefault((ek, m_num.group(1).lstrip("0") or "0"), []).append(rd)
+    for grp in by_ek_num.values():
+        if len(grp) < 2:
+            continue
+        win, losers = select_canonical_duplicate_winner(grp, leaf_counts=leaf_counts, has_webp_on_disk=has_webp_bool)
+        win_cat = str(win["catalogNumber"])
+        for los in losers:
+            merge_or_rename_catalog_id(conn, str(los["catalogNumber"]), win_cat, raw_dir, winner_exists=True, remap_pairs=remap_pairs)
+            n_sha_dedup += 1
     if remap_pairs:
         conn.execute("CREATE TEMP TABLE IF NOT EXISTS _cat_remap (old_cat TEXT PRIMARY KEY, new_cat TEXT NOT NULL);")
         conn.execute("DELETE FROM _cat_remap;")

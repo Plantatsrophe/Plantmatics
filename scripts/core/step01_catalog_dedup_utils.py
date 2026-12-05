@@ -179,11 +179,12 @@ def score_duplicate_voucher_row(
     row: Mapping[str, Any],
     leaf_counts: Optional[Mapping[str, int]] = None,
     has_webp_on_disk: Optional[Mapping[str, bool]] = None,
-) -> Tuple[int, int, int, int, int, int, str]:
+) -> Tuple[int, int, int, int, int, int, int, str]:
     """Rank physical-sheet duplicate rows so the richest prefixed canonical barcode wins."""
     cat = str(row.get("catalogNumber") or "").strip()
     has_alpha = 1 if bool(re.search(r"[A-Za-z]", cat)) else 0
     has_img = 1 if (has_webp_on_disk.get(cat, False) if has_webp_on_disk is not None else bool(row.get("image_path"))) else 0
+    not_bc_prefix = 0 if cat.lower().startswith("barcode-") else 1
     n_leaves = int((leaf_counts or {}).get(cat, 0))
     qc_pass = 1 if str(row.get("qc_status") or "") == "PASS" else 0
     tier_rk = _TIER_PRIORITY.get(str(row.get("determiner_tier") or "").strip(), 0)
@@ -193,7 +194,7 @@ def score_duplicate_voucher_row(
         and not bool(row.get("is_centroid_or_inst_coord") in {1, True, "1", "True", "true"})
     ) else 0
     meta_len = len(str(row.get("locality") or "")) + len(str(row.get("identifiedBy") or ""))
-    return (has_alpha, has_img, n_leaves, qc_pass, tier_rk, has_good_coord * 1000 + meta_len, cat)
+    return (has_alpha, has_img, not_bc_prefix, n_leaves, qc_pass, tier_rk, has_good_coord * 1000 + meta_len, cat)
 
 
 def select_canonical_duplicate_winner(

@@ -371,8 +371,9 @@ def check_environment(args: Optional[argparse.Namespace] = None) -> bool:
 
     if getattr(args, "strict_db", False):
         from scripts.data_prep.sqlite_curation_audit_utils import audit_sqlite_database_integrity
-        db_target = Path(getattr(args, "db", None) or (_proj_root / "data" / "plantmatics.sqlite"))
-        db_audit = audit_sqlite_database_integrity(db_target, workspace_root=_proj_root)
+        db_target = Path(getattr(args, "db", None) or (_proj_root / "data" / "plantmatics.sqlite")).resolve()
+        db_ws = db_target.parent.parent if db_target.parent.name == "data" else _proj_root
+        db_audit = audit_sqlite_database_integrity(db_target, workspace_root=db_ws)
         if db_audit["passed"]:
             s_info = db_audit["summary"]
             print(f"  [PASS] Strict SQLite curation audit passed ({s_info['total_vouchers']} vouchers, {s_info['extracted_leaves']} leaves, 0 violations)")

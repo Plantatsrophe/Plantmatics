@@ -170,11 +170,12 @@ class TestSQLiteCurationAndHardening(unittest.TestCase):
         self.assertTrue(is_dms)
         self.assertEqual(dms_r, "dms_entered_as_decimal")
 
+        surnames_6 = ("Ahles", "Radford", "Bell", "Bozeman", "Leonard", "Massey")
         mc_rows = [
-            {"catalogNumber": f"TOWN_{i}", "decimalLatitude": 35.9102, "decimalLongitude": -79.0558, "recordedBy": f"Collector{i}", "year": 1970 + i, "locality": "Chapel Hill", "county": "Orange", "stateProvince": "NC"}
+            {"catalogNumber": f"TOWN_{i}", "decimalLatitude": 35.9102, "decimalLongitude": -79.0558, "recordedBy": surnames_6[i], "year": 1970 + i, "locality": "Chapel Hill", "county": "Orange", "stateProvince": "NC"}
             for i in range(6)
         ] + [
-            {"catalogNumber": f"BUCK_{i}", "decimalLatitude": 35.0842, "decimalLongitude": -83.6167, "recordedBy": f"Botanist{i}", "year": 1990 + i, "locality": "Buck Creek serpentine barren", "county": "Clay", "stateProvince": "NC"}
+            {"catalogNumber": f"BUCK_{i}", "decimalLatitude": 35.0842, "decimalLongitude": -83.6167, "recordedBy": surnames_6[i], "year": 1990 + i, "locality": "Buck Creek serpentine barren", "county": "Clay", "stateProvince": "NC"}
             for i in range(6)
         ]
         flagged_mc = detect_empirical_multicollector_centroids(mc_rows)

@@ -384,11 +384,6 @@ def ingest_gbif_occurrence_record(
         issues=issue_set, is_type_specimen=bool(is_rec_type or _harv.classify_nomenclatural_type_rank(type_status)[0] >= 1),
         us_spatial_graph=us_spatial_graph, hit_county_keys=hit_cks,
     )
-    doy_val = (
-        float(datetime.date(year_val, month_val, day_val).timetuple().tm_yday)
-        if (year_val is not None and month_val is not None and day_val is not None)
-        else None
-    )
     raw_id_orig = str(rec.get("_verbatim_identified_by") or rec.get("identifiedBy") or "").strip()
     raw_dt_orig = str(rec.get("_date_identified_raw") or rec.get("dateIdentified") or "").strip()
     raw_hist_str = str(rec.get("verbatimIdentificationHistory") or "").strip()
@@ -409,7 +404,7 @@ def ingest_gbif_occurrence_record(
         "county": rec.get("county") or "", "stateProvince": state_prov or "",
         "locality": " ; ".join(x for x in (str(raw_loc_val or "").strip(), str(raw_hab_val or "").strip()) if x),
         "decimalLatitude": lat_val, "decimalLongitude": lon_val, "coordinateUncertainty": uncertainty_val,
-        "year": year_val, "month": month_val, "day": day_val, "eventDate": event_date, "doy": doy_val,
+        "year": year_val, "month": month_val, "day": day_val, "eventDate": event_date,
         "regional_group": regional_group, "image_path": relative_image_path,
         "exsiccatae_taxonomic_conflict": bool(verbatim_conflict), "exsiccatae_gold_taxon": verbatim_gold_taxon,
         "verbatim_identified_by": raw_id_orig, "date_identified_raw": raw_dt_orig,
