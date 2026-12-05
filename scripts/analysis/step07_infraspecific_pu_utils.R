@@ -92,9 +92,14 @@ supplement_transcontinental_ss_anchors_r <- function(df, focal_taxon, db_path = 
            v.infraspecific_taxon, v.typified_basionym, v.exsiccatae_key,
            v.is_calibrated_mm, v.is_centroid_or_inst_coord,
            pi.root_spread_ar, pi.stolon_bridge_score, pi.plant_height_mm, pi.plant_height_cm,
-           pi.petiole_length_mm, pi.blade_length_mm, pi.petiole_to_blade_ratio
+           pi.petiole_length_mm, pi.blade_length_mm, pi.petiole_to_blade_ratio,
+           vrp.involucre_height_mm, vrp.involucre_width_mm, vrp.AR_inv, vrp.total_capitula,
+           vrp.corymb_head_count_est, vrp.corymb_span_mm, vrp.corymb_flatness_ratio,
+           vrp.corymb_peduncle_spacing_mm, vrp.phyllary_tip_melanism_l, vrp.radiate_head_fraction
     FROM vouchers v
     LEFT JOIN plant_individuals pi ON pi.catalogNumber = v.catalogNumber
+    LEFT JOIN voucher_reproductive_phenology vrp
+      ON vrp.catalogNumber = v.catalogNumber AND vrp.plant_individual_id = COALESCE(pi.plant_individual_id, 0)
     WHERE v.species_standardized = ? AND v.qc_status = 'PASS'
       AND (v.type_status IS NOT NULL AND v.type_status != ''
            OR (v.decimalLongitude IS NOT NULL AND v.decimalLongitude < -98.0
@@ -105,30 +110,31 @@ supplement_transcontinental_ss_anchors_r <- function(df, focal_taxon, db_path = 
   west_v <- west_v[!(.nz_infra(west_v$catalogNumber) %in% existing_cats), , drop = FALSE]
   if (nrow(west_v) == 0L) return(df)
 
-  # Hydrate latest OTU morphometrics for these Western reference anchors when present in SQLite
+  # Hydrate latest OTU morphometrics and EFA harmonics for Western reference anchors in SQLite
   om_tbls <- tryCatch(DBI::dbListTables(con), error = function(e) character(0))
-  if ("otu_morphometrics" %in% om_tbls) {
-    cats_in <- paste(sprintf("'%s'", gsub("'", "''", unique(west_v$catalogNumber))), collapse = ",")
+  cats_in <- paste(sprintf("'%s'", gsub("'", "''", unique(west_v$catalogNumber))), collapse = ",")
+  has_morph_match <- FALSE
+  for (tb_nm in intersect(c("otu_morphometrics", "leaf_efa_harmonics"), om_tbls)) {
     om_q <- tryCatch(
-      DBI::dbGetQuery(con, sprintf("SELECT * FROM otu_morphometrics WHERE catalogNumber IN (%s) ORDER BY rowid DESC;", cats_in)),
+      DBI::dbGetQuery(con, sprintf("SELECT * FROM %s WHERE catalogNumber IN (%s) ORDER BY rowid DESC;", tb_nm, cats_in)),
       error = function(e) data.frame()
     )
-    if (nrow(om_q) > 0L) {
-      om_k <- paste(om_q$catalogNumber, ifelse(is.na(om_q$plant_individual_id), 0L, om_q$plant_individual_id), sep = "||")
-      om_q <- om_q[!duplicated(om_k), , drop = FALSE]
-      wk <- paste(west_v$catalogNumber, west_v$plant_individual_id, sep = "||")
-      ok_m <- match(wk, paste(om_q$catalogNumber, ifelse(is.na(om_q$plant_individual_id), 0L, om_q$plant_individual_id), sep = "||"))
+    if (nrow(om_q) == 0L) next
+    om_k <- paste(om_q$catalogNumber, ifelse(is.na(om_q$plant_individual_id), 0L, om_q$plant_individual_id), sep = "||")
+    om_q <- om_q[!duplicated(om_k), , drop = FALSE]
+    wk <- paste(west_v$catalogNumber, west_v$plant_individual_id, sep = "||")
+    ok_m <- match(wk, paste(om_q$catalogNumber, ifelse(is.na(om_q$plant_individual_id), 0L, om_q$plant_individual_id), sep = "||"))
+    if (!any(!is.na(ok_m))) next
+    if (!has_morph_match) {
       keep_w <- !is.na(ok_m)
-      if (!any(keep_w)) return(df)
       west_v <- west_v[keep_w, , drop = FALSE]
-      om_sub <- om_q[ok_m[keep_w], , drop = FALSE]
-      for (cl in setdiff(names(om_sub), names(west_v))) west_v[[cl]] <- om_sub[[cl]]
-    } else {
-      return(df)
+      ok_m <- ok_m[keep_w]
+      has_morph_match <- TRUE
     }
-  } else {
-    return(df)
+    om_sub <- om_q[ok_m, , drop = FALSE]
+    for (cl in setdiff(names(om_sub), names(west_v))) west_v[[cl]] <- om_sub[[cl]]
   }
+  if (!has_morph_match) return(df)
 
   west_v$._is_western_trans_anchor <- TRUE
   for (cl in setdiff(names(df), names(west_v))) west_v[[cl]] <- NA
