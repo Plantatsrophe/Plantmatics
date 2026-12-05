@@ -19,6 +19,11 @@ from scripts.core.db_schema_step02_rebuild import (
     _rebuild_tier_a_step02_tables_if_needed,
     _tier_a_step02_needs_rebuild,
 )
+from scripts.core.db_schema_vouchers_rebuild import (
+    _rebuild_curation_triage_if_needed,
+    _rebuild_vouchers_table_if_needed,
+    _vouchers_needs_canonical_rebuild,
+)
 
 def _migrate_vouchers_schema_columns(conn: sqlite3.Connection) -> None:
     """Idempotently add optional exsiccatae conflict audit columns to existing `vouchers` tables."""
@@ -46,6 +51,7 @@ def _migrate_dynamic_schema_columns(
          (`bio1..bio19`), `climatic_z_score`, or `primary_*_predictors` columns.
       3. Optionally drops and recreates `v_integrative_triage_master` whenever all base tables exist.
     """
+    caller_in_tx = conn.in_transaction
     existing_tables: Set[str] = {
         str(r[0])
         for r in conn.execute(
@@ -56,6 +62,9 @@ def _migrate_dynamic_schema_columns(
         return
 
     conn.execute("DROP VIEW IF EXISTS v_integrative_triage_master;")
+    if "vouchers" in existing_tables:
+        _migrate_vouchers_schema_columns(conn)
+    _rebuild_vouchers_table_if_needed(conn, existing_tables, caller_in_tx=caller_in_tx)
 
     for table_name, col_specs in _DYNAMIC_TABLE_MIGRATION_SPECS.items():
         if table_name not in existing_tables:
@@ -72,6 +81,8 @@ def _migrate_dynamic_schema_columns(
 
 
 
+    if conn.in_transaction and not caller_in_tx:
+        conn.commit()
     _rebuild_tier_a_step02_tables_if_needed(conn, existing_tables)
 
     if (
@@ -96,116 +107,9 @@ def _migrate_dynamic_schema_columns(
             }
         )
 
-    if "curation_triage" in existing_tables:
-        ct_cols_now = {
-            str(r[1]) for r in conn.execute("PRAGMA table_info(curation_triage);").fetchall()
-        }
-        for _ct_col, _ct_type in _DYNAMIC_TABLE_MIGRATION_SPECS["curation_triage"]:
-            if ct_cols_now and _ct_col not in ct_cols_now:
-                conn.execute(f"ALTER TABLE curation_triage ADD COLUMN {_ct_col} {_ct_type};")
-                ct_cols_now.add(_ct_col)
-        cur_uv_row = conn.execute("PRAGMA user_version;").fetchone()
-        cur_uv = int(cur_uv_row[0]) if (cur_uv_row and cur_uv_row[0] is not None) else 0
-        canon_ct_cols = (
-            "run_id", "catalogNumber", "plant_individual_id",
-            "w_morph_kappa", "w_edaphic_kappa", "w_pheno_kappa", "w_geno_kappa",
-            "n_available_modalities", "probabilistic_consensus_conflict",
-            "probabilistic_consensus_score", "hopkins_adjusted_doy",
-            "delta_doy_resid", "taxonomic_status_call", "recommended_determination",
-            "taxonomic_treatment_broad", "taxonomic_treatment_subtype",
-            "synthesis_triage_priority", "synthesis_triage_action",
-            "synthesis_rationale", "cryptic_cluster_cohesion_pass",
-            "cryptic_non_clinal_pass", "resurrection_basionym",
-            "hybrid_zone_cohesion_pass", "hybrid_parent_1", "hybrid_parent_2",
-            "is_completed_voucher", "genomic_propagation_tier",
-            "tier0_calibrated_taxon", "tier0_calibrated_prob",
-            "tier0_abstention_flag", "deme_mahal_d2", "cluster_propagated_gdi",
-            "cytology_linkage_tier", "voucher_sporophytic_2n",
-            "voucher_ploidy_level", "taxon_reported_cytotypes",
-            "is_multi_cytotype_taxon", "cytotype_reproductive_barrier_pass",
-            "hydro_edaphic_niche_regime", "wetland_fidelity_concordance",
-            "basionym_synonymy_type", "w_morph_simplex", "w_edaphic_simplex",
-            "w_pheno_simplex", "w_geno_simplex", "geno_deme_weight_scale",
-            "portal_metadata_lag_flag", "portal_lag_trigger_gate",
-            "is_marginal_range_extension", "novel_entity_id",
-        )
-        if ct_cols_now and (
-            ct_cols_now != set(canon_ct_cols) or cur_uv < PLANTMATICS_SCHEMA_USER_VERSION
-        ):
-            ct_pre_rebuild_cols = {
-                str(r[1]) for r in conn.execute("PRAGMA table_info(curation_triage);").fetchall()
-            }
-            shared_ct = [c for c in canon_ct_cols if c in ct_pre_rebuild_cols]
-            conn.executescript(
-                """
-                DROP TABLE IF EXISTS _curation_triage_v20261127;
-                CREATE TABLE _curation_triage_v20261127 (
-                    run_id TEXT NOT NULL,
-                    catalogNumber TEXT NOT NULL,
-                    plant_individual_id INTEGER NOT NULL DEFAULT 0,
-                    w_morph_kappa REAL,
-                    w_edaphic_kappa REAL,
-                    w_pheno_kappa REAL,
-                    w_geno_kappa REAL,
-                    n_available_modalities INTEGER,
-                    probabilistic_consensus_conflict REAL,
-                    probabilistic_consensus_score REAL,
-                    hopkins_adjusted_doy REAL,
-                    delta_doy_resid REAL,
-                    taxonomic_status_call TEXT,
-                    recommended_determination TEXT,
-                    taxonomic_treatment_broad TEXT,
-                    taxonomic_treatment_subtype TEXT,
-                    synthesis_triage_priority TEXT,
-                    synthesis_triage_action TEXT,
-                    synthesis_rationale TEXT,
-                    cryptic_cluster_cohesion_pass INTEGER,
-                    cryptic_non_clinal_pass INTEGER,
-                    resurrection_basionym TEXT,
-                    hybrid_zone_cohesion_pass INTEGER,
-                    hybrid_parent_1 TEXT,
-                    hybrid_parent_2 TEXT,
-                    is_completed_voucher INTEGER,
-                    genomic_propagation_tier TEXT,
-                    tier0_calibrated_taxon TEXT,
-                    tier0_calibrated_prob REAL,
-                    tier0_abstention_flag INTEGER,
-                    deme_mahal_d2 REAL,
-                    cluster_propagated_gdi REAL,
-                    cytology_linkage_tier TEXT,
-                    voucher_sporophytic_2n INTEGER,
-                    voucher_ploidy_level INTEGER,
-                    taxon_reported_cytotypes TEXT,
-                    is_multi_cytotype_taxon INTEGER,
-                    cytotype_reproductive_barrier_pass INTEGER,
-                    hydro_edaphic_niche_regime TEXT,
-                    wetland_fidelity_concordance REAL,
-                    basionym_synonymy_type TEXT,
-                    w_morph_simplex REAL,
-                    w_edaphic_simplex REAL,
-                    w_pheno_simplex REAL,
-                    w_geno_simplex REAL,
-                    geno_deme_weight_scale REAL,
-                    portal_metadata_lag_flag INTEGER,
-                    portal_lag_trigger_gate TEXT,
-                    is_marginal_range_extension INTEGER, novel_entity_id TEXT,
-                    PRIMARY KEY (run_id, catalogNumber, plant_individual_id),
-                    FOREIGN KEY (run_id) REFERENCES pipeline_runs(run_id) ON DELETE CASCADE
-                );
-                """
-            )
-            if shared_ct:
-                cols_csv = ", ".join(shared_ct)
-                conn.execute(
-                    f"INSERT OR REPLACE INTO _curation_triage_v20261127 ({cols_csv}) SELECT {cols_csv} FROM curation_triage;"
-                )
-            conn.executescript(
-                """
-                DROP TABLE curation_triage;
-                ALTER TABLE _curation_triage_v20261127 RENAME TO curation_triage;
-                CREATE INDEX IF NOT EXISTS idx_curation_triage_subtype_cat ON curation_triage(taxonomic_treatment_subtype, catalogNumber);
-                """
-            )
+    _rebuild_curation_triage_if_needed(
+        conn, existing_tables, _DYNAMIC_TABLE_MIGRATION_SPECS["curation_triage"]
+    )
 
     if recreate_view and set(_MASTER_VIEW_REQUIRED_TABLES).issubset(existing_tables):
         conn.executescript(MASTER_VIEW_DDL)
@@ -257,6 +161,8 @@ def init_db_schema(conn: sqlite3.Connection) -> None:
                 or "is_open_or_hybrid_concept" not in v_cols
                 or "is_sensitive_locality" not in v_cols
                 or "novel_entity_id" not in v_cols
+                or "curation_audit_flags" not in v_cols
+                or "image_sha256" not in v_cols
             ):
                 _migrate_vouchers_schema_columns(conn)
             el_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(extracted_leaves);").fetchall()}
@@ -288,6 +194,7 @@ def init_db_schema(conn: sqlite3.Connection) -> None:
                 or "ect_qc_pass" not in el_cols
                 or "vest_gabor_aniso" not in el_cols
                 or _tier_a_step02_needs_rebuild(conn)
+                or _vouchers_needs_canonical_rebuild(conn)
                 or "scale_source" not in leh_cols
                 or "ECT_PC8" not in leh_cols
                 or "bbox_x1" not in leh_cols

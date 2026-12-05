@@ -44,6 +44,11 @@ from scripts.core.db_schema_step02_rebuild import (
     _table_needs_canonical_rebuild,
     _tier_a_step02_needs_rebuild,
 )
+from scripts.core.db_schema_vouchers_rebuild import (
+    _CANONICAL_VOUCHERS_COLS,
+    _rebuild_vouchers_table_if_needed,
+    _vouchers_needs_canonical_rebuild,
+)
 
 __all__ = (
     "HARMONIC_COLS", "SYM_HARMONIC_COLS", "PC_COLS", "WC_BIO_COLUMNS",
@@ -51,9 +56,10 @@ __all__ = (
     "_build_master_view_ddl", "_build_schema_ddl", "MASTER_VIEW_DDL", "SCHEMA_DDL",
     "_VOUCHERS_MIGRATION_COLUMNS", "_DYNAMIC_TABLE_MIGRATION_SPECS", "_MASTER_VIEW_REQUIRED_TABLES",
     "_migrate_vouchers_schema_columns", "PLANTMATICS_SCHEMA_USER_VERSION",
-    "PACKERA_SCHEMA_USER_VERSION", "_CANONICAL_PLANT_INDIVIDUALS_COLS",
-    "_CANONICAL_EXTRACTED_LEAVES_COLS", "_CANONICAL_VOUCHER_REPRO_COLS",
-    "_table_needs_canonical_rebuild", "_tier_a_step02_needs_rebuild",
-    "_rebuild_tier_a_step02_tables_if_needed", "_migrate_dynamic_schema_columns",
-    "migrate_database_schema", "init_db_schema",
+    "PACKERA_SCHEMA_USER_VERSION", "_CANONICAL_VOUCHERS_COLS",
+    "_CANONICAL_PLANT_INDIVIDUALS_COLS", "_CANONICAL_EXTRACTED_LEAVES_COLS",
+    "_CANONICAL_VOUCHER_REPRO_COLS", "_vouchers_needs_canonical_rebuild",
+    "_rebuild_vouchers_table_if_needed", "_table_needs_canonical_rebuild",
+    "_tier_a_step02_needs_rebuild", "_rebuild_tier_a_step02_tables_if_needed",
+    "_migrate_dynamic_schema_columns", "migrate_database_schema", "init_db_schema",
 )

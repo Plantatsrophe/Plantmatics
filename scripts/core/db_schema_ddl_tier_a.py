@@ -90,12 +90,20 @@ def _build_tier_a_schema_ddl() -> str:
         is_calibrated_mm INTEGER,
         qc_status TEXT DEFAULT 'PENDING' CHECK(qc_status IN ('PASS', 'FAILED_QC', 'PENDING')),
         failure_reason TEXT,
-        failure_details TEXT
+        failure_details TEXT,
+        verbatim_identified_by TEXT, date_identified_raw TEXT, verbatim_identification_history TEXT,
+        data_source TEXT, gbif_key TEXT, image_sha256 TEXT, curation_audit_flags TEXT,
+        CHECK(decimalLatitude IS NULL OR (decimalLatitude BETWEEN -90.0 AND 90.0 AND (decimalLongitude IS NULL OR NOT (ABS(decimalLatitude) < 0.01 AND ABS(decimalLongitude) < 0.01)))),
+        CHECK(decimalLongitude IS NULL OR (decimalLongitude BETWEEN -180.0 AND 180.0)),
+        CHECK(doy IS NULL OR (doy BETWEEN 1.0 AND 366.0)),
+        CHECK(is_calibrated_mm IS NULL OR is_calibrated_mm = 0 OR pixels_per_mm > 0.0)
     );
 
     CREATE INDEX IF NOT EXISTS idx_vouchers_species_std ON vouchers(species_standardized);
     CREATE INDEX IF NOT EXISTS idx_vouchers_qc_status ON vouchers(qc_status);
     CREATE INDEX IF NOT EXISTS idx_vouchers_det_tier ON vouchers(determiner_tier);
+    CREATE INDEX IF NOT EXISTS idx_vouchers_exsiccatae_key ON vouchers(exsiccatae_key);
+    CREATE INDEX IF NOT EXISTS idx_vouchers_image_sha256 ON vouchers(image_sha256);
 
     CREATE TABLE IF NOT EXISTS plant_individuals (
         catalogNumber TEXT NOT NULL,

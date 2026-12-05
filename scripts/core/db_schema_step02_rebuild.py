@@ -295,6 +295,8 @@ def _rebuild_tier_a_step02_tables_if_needed(
                 conn.execute(idx_sql)
     finally:
         if toggled_fk:
+            if conn.in_transaction:
+                conn.commit()
             conn.execute("PRAGMA foreign_keys = ON;")
 
 __all__ = (

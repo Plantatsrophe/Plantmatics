@@ -25,6 +25,13 @@ _VOUCHERS_MIGRATION_COLUMNS: Tuple[Tuple[str, str], ...] = (
     ("is_sensitive_locality", "INTEGER DEFAULT 0"),
     ("spatial_balance_weight", "REAL"),
     ("novel_entity_id", "TEXT"),
+    ("verbatim_identified_by", "TEXT"),
+    ("date_identified_raw", "TEXT"),
+    ("verbatim_identification_history", "TEXT"),
+    ("data_source", "TEXT"),
+    ("gbif_key", "TEXT"),
+    ("image_sha256", "TEXT"),
+    ("curation_audit_flags", "TEXT"),
 )
 
 _DYNAMIC_TABLE_MIGRATION_SPECS: Dict[str, Tuple[Tuple[str, str], ...]] = {
