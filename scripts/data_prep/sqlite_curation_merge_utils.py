@@ -32,7 +32,12 @@ TIER_B_CAT_TABLES: Tuple[str, ...] = (
 
 
 def merge_or_rename_catalog_id(
-    conn: sqlite3.Connection, old_cat: str, new_cat: str, raw_dir: Path, winner_exists: bool
+    conn: sqlite3.Connection,
+    old_cat: str,
+    new_cat: str,
+    raw_dir: Path,
+    winner_exists: bool,
+    remap_pairs: List[Tuple[str, str]],
 ) -> None:
     """Atomically rename `old_cat -> new_cat` or merge `old_cat` into an existing `new_cat` row."""
     if old_cat == new_cat:
@@ -43,6 +48,7 @@ def merge_or_rename_catalog_id(
         old_webp.rename(new_webp)
     elif old_webp.is_file() and new_webp.is_file():
         old_webp.unlink()
+    remap_pairs.append((old_cat, new_cat))
 
     if not winner_exists:
         conn.execute(
@@ -57,11 +63,6 @@ def merge_or_rename_catalog_id(
             (new_cat, old_cat, new_cat, old_cat, old_cat),
         )
         conn.execute("UPDATE voucher_reproductive_phenology SET catalogNumber = ? WHERE catalogNumber = ?;", (new_cat, old_cat))
-        for opt_tbl in ("genomic_samples", "cytological_records", "environmental_cache", "genetic_lineage_assignments"):
-            conn.execute(f"UPDATE {opt_tbl} SET catalogNumber = ? WHERE catalogNumber = ?;", (new_cat, old_cat))
-        for tb in TIER_B_CAT_TABLES:
-            conn.execute(f"UPDATE OR IGNORE {tb} SET catalogNumber = ? WHERE catalogNumber = ?;", (new_cat, old_cat))
-            conn.execute(f"DELETE FROM {tb} WHERE catalogNumber = ?;", (old_cat,))
         return
 
     w_leaves = conn.execute("SELECT COUNT(*) FROM extracted_leaves WHERE catalogNumber = ?;", (new_cat,)).fetchone()[0]
@@ -96,11 +97,6 @@ def merge_or_rename_catalog_id(
             f"WHERE catalogNumber = ?;",
             (old_cat, new_cat),
         )
-    for opt_tbl in ("genomic_samples", "cytological_records", "environmental_cache", "genetic_lineage_assignments"):
-        conn.execute(f"UPDATE {opt_tbl} SET catalogNumber = ? WHERE catalogNumber = ?;", (new_cat, old_cat))
-    for tb in TIER_B_CAT_TABLES:
-        conn.execute(f"UPDATE OR IGNORE {tb} SET catalogNumber = ? WHERE catalogNumber = ?;", (new_cat, old_cat))
-        conn.execute(f"DELETE FROM {tb} WHERE catalogNumber = ?;", (old_cat,))
     conn.execute("DELETE FROM vouchers WHERE catalogNumber = ?;", (old_cat,))
 
 
@@ -112,6 +108,7 @@ def run_catalog_and_scan_deduplication(
         conn.commit()
     conn.execute("PRAGMA foreign_keys = OFF;")
     existing_cats = {str(r[0]) for r in conn.execute("SELECT catalogNumber FROM vouchers;").fetchall()}
+    remap_pairs: List[Tuple[str, str]] = []
     n_merged_bare = 0
     n_renamed_bare = 0
     for r in conn.execute("SELECT catalogNumber, institutionCode FROM vouchers;").fetchall():
@@ -123,7 +120,7 @@ def run_catalog_and_scan_deduplication(
         if target_cat == cat:
             continue
         win_exists = target_cat in existing_cats
-        merge_or_rename_catalog_id(conn, cat, target_cat, raw_dir, winner_exists=win_exists)
+        merge_or_rename_catalog_id(conn, cat, target_cat, raw_dir, winner_exists=win_exists, remap_pairs=remap_pairs)
         existing_cats.discard(cat)
         existing_cats.add(target_cat)
         if win_exists:
@@ -149,11 +146,15 @@ def run_catalog_and_scan_deduplication(
         else:
             webp_paths_by_cat[cat] = real_p
 
-    for gc in ghost_cats:
-        conn.execute("DELETE FROM plant_individuals WHERE catalogNumber = ?;", (gc,))
+    if ghost_cats:
+        conn.execute("CREATE TEMP TABLE IF NOT EXISTS _ghost_cats (cat TEXT PRIMARY KEY);")
+        conn.execute("DELETE FROM _ghost_cats;")
+        conn.executemany("INSERT OR IGNORE INTO _ghost_cats VALUES (?);", [(g,) for g in ghost_cats])
+        conn.execute("DELETE FROM plant_individuals WHERE catalogNumber IN (SELECT cat FROM _ghost_cats);")
         for tb in TIER_B_CAT_TABLES:
-            conn.execute(f"DELETE FROM {tb} WHERE catalogNumber = ?;", (gc,))
-        conn.execute("DELETE FROM vouchers WHERE catalogNumber = ?;", (gc,))
+            conn.execute(f"DELETE FROM {tb} WHERE catalogNumber IN (SELECT cat FROM _ghost_cats);")
+        conn.execute("DELETE FROM vouchers WHERE catalogNumber IN (SELECT cat FROM _ghost_cats);")
+        conn.execute("DROP TABLE _ghost_cats;")
     conn.commit()
 
     cats_to_hash = sorted(webp_paths_by_cat.keys())
@@ -183,12 +184,30 @@ def run_catalog_and_scan_deduplication(
         win, losers = select_canonical_duplicate_winner(grp, leaf_counts=leaf_counts, has_webp_on_disk=has_webp_bool)
         win_cat = str(win["catalogNumber"])
         for los in losers:
-            merge_or_rename_catalog_id(conn, str(los["catalogNumber"]), win_cat, raw_dir, winner_exists=True)
+            merge_or_rename_catalog_id(conn, str(los["catalogNumber"]), win_cat, raw_dir, winner_exists=True, remap_pairs=remap_pairs)
             n_sha_dedup += 1
         conn.execute(
             "UPDATE vouchers SET curation_audit_flags = ? WHERE catalogNumber = ?;",
             (_append_audit_flag(win.get("curation_audit_flags"), "dedup_identical_scan_sha256"), win_cat),
         )
+    if remap_pairs:
+        conn.execute("CREATE TEMP TABLE IF NOT EXISTS _cat_remap (old_cat TEXT PRIMARY KEY, new_cat TEXT NOT NULL);")
+        conn.execute("DELETE FROM _cat_remap;")
+        conn.executemany("INSERT OR REPLACE INTO _cat_remap VALUES (?, ?);", remap_pairs)
+        for opt_tbl in ("genomic_samples", "cytological_records", "environmental_cache", "genetic_lineage_assignments"):
+            conn.execute(
+                f"UPDATE {opt_tbl} SET catalogNumber = (SELECT new_cat FROM _cat_remap WHERE old_cat = {opt_tbl}.catalogNumber) "
+                f"WHERE catalogNumber IN (SELECT old_cat FROM _cat_remap);"
+            )
+        for tb in TIER_B_CAT_TABLES:
+            conn.execute(
+                f"UPDATE OR IGNORE {tb} SET catalogNumber = (SELECT new_cat FROM _cat_remap WHERE old_cat = {tb}.catalogNumber) "
+                f"WHERE catalogNumber IN (SELECT old_cat FROM _cat_remap);"
+            )
+            conn.execute(f"DELETE FROM {tb} WHERE catalogNumber IN (SELECT old_cat FROM _cat_remap);")
+        conn.execute("DROP TABLE _cat_remap;")
+    for tb in TIER_B_CAT_TABLES:
+        conn.execute(f"DELETE FROM {tb} WHERE catalogNumber NOT IN (SELECT catalogNumber FROM vouchers);")
     conn.commit()
     conn.execute("PRAGMA foreign_keys = ON;")
     return {

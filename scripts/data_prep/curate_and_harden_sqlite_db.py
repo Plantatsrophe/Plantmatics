@@ -74,17 +74,42 @@ def curate_sqlite_database(
     if backup_path is not None:
         bak_p = Path(backup_path).resolve()
         bak_p.parent.mkdir(parents=True, exist_ok=True)
-        src_c, dst_c = sqlite3.connect(str(db_p)), sqlite3.connect(str(bak_p))
-        with dst_c:
-            src_c.backup(dst_c)
-        dst_c.close()
-        src_c.close()
+        if not (bak_p.is_file() and bak_p.stat().st_size > 0):
+            src_c, dst_c = sqlite3.connect(str(db_p)), sqlite3.connect(str(bak_p))
+            with dst_c:
+                src_c.backup(dst_c)
+            dst_c.close()
+            src_c.close()
         stats["backup_path"] = str(bak_p)
 
     conn = get_db_connection(db_path=db_p, init_schema=True, workspace_root=ws_root)
     try:
         migrate_database_schema(conn)
         stats["initial_vouchers"] = int(conn.execute("SELECT COUNT(*) FROM vouchers;").fetchone()[0])
+
+        if prune_old_runs:
+            runs_dir = ws_root / "runs"
+            keep_prefixes: List[str] = ["eastern_na_20261205_021746", "dubia_20261204_173458"]
+            if runs_dir.is_dir():
+                for sym in runs_dir.glob("latest*"):
+                    if sym.exists():
+                        try:
+                            rel_t = sym.resolve().relative_to(runs_dir.resolve()).as_posix()
+                            if rel_t and rel_t not in keep_prefixes:
+                                keep_prefixes.append(rel_t)
+                        except ValueError:
+                            pass
+            all_rids = [str(r[0]) for r in conn.execute("SELECT run_id FROM pipeline_runs;").fetchall()]
+            drop_rids = [rid for rid in all_rids if not any(rid == kp or rid.startswith(f"{kp}/") for kp in keep_prefixes)]
+            for start in range(0, len(drop_rids), 200):
+                chunk = drop_rids[start : start + 200]
+                ph = ", ".join("?" for _ in chunk)
+                for tb in (*TIER_B_CAT_TABLES, "genetic_lineage_assignments", "taxon_complexes", "pipeline_runs"):
+                    conn.execute(f"DELETE FROM {tb} WHERE run_id IN ({ph});", chunk)
+            conn.commit()
+            stats["pruned_old_runs"] = len(drop_rids)
+            stats["retained_active_runs"] = len(all_rids) - len(drop_rids)
+
         stats.update(run_catalog_and_scan_deduplication(conn, ws_root, raw_dir))
 
         sernec_idx = load_sernec_index(ws_root)
@@ -274,29 +299,6 @@ def curate_sqlite_database(
         )
         stats["env_cache_oob_deleted"] = max(0, cur_env_del.rowcount)
         conn.commit()
-
-        if prune_old_runs:
-            runs_dir = ws_root / "runs"
-            keep_prefixes: List[str] = ["eastern_na_20261205_021746", "dubia_20261204_173458"]
-            if runs_dir.is_dir():
-                for sym in runs_dir.glob("latest*"):
-                    if sym.exists():
-                        try:
-                            rel_t = sym.resolve().relative_to(runs_dir.resolve()).as_posix()
-                            if rel_t and rel_t not in keep_prefixes:
-                                keep_prefixes.append(rel_t)
-                        except ValueError:
-                            pass
-            all_rids = [str(r[0]) for r in conn.execute("SELECT run_id FROM pipeline_runs;").fetchall()]
-            drop_rids = [rid for rid in all_rids if not any(rid == kp or rid.startswith(f"{kp}/") for kp in keep_prefixes)]
-            for start in range(0, len(drop_rids), 200):
-                chunk = drop_rids[start : start + 200]
-                ph = ", ".join("?" for _ in chunk)
-                for tb in (*TIER_B_CAT_TABLES, "genetic_lineage_assignments", "taxon_complexes", "pipeline_runs"):
-                    conn.execute(f"DELETE FROM {tb} WHERE run_id IN ({ph});", chunk)
-            conn.commit()
-            stats["pruned_old_runs"] = len(drop_rids)
-            stats["retained_active_runs"] = len(all_rids) - len(drop_rids)
 
         csv_target = ws_root / "data" / "tables" / "curated_vouchers.csv"
         csv_extra = [

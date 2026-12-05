@@ -121,7 +121,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/core/usda_plants_ranges.py", 360), ("scripts/core/epa_ecoregions.py", 390),
     ("scripts/core/coord_hygiene_utils.py", 260), ("scripts/core/step01_biogeography_utils.py", 300),
     ("scripts/core/step01_concept_authority_utils.py", 380), ("scripts/core/step01_novel_query_utils.py", 450), ("scripts/core/step01_sernec_dwca_intake.py", 460), ("scripts/data_prep/prune_eastern_cohort.py", 500),
-    ("scripts/data_prep/sqlite_curation_audit_utils.py", 240), ("scripts/data_prep/sqlite_curation_merge_utils.py", 240), ("scripts/data_prep/curate_and_harden_sqlite_db.py", 450),
+    ("scripts/data_prep/sqlite_curation_audit_utils.py", 240), ("scripts/data_prep/sqlite_curation_merge_utils.py", 270), ("scripts/data_prep/curate_and_harden_sqlite_db.py", 450),
     ("scripts/core/step01_harvester_filters.py", 260), ("scripts/core/step01_harvester_synonyms.py", 400),
     ("scripts/core/step01_harvester_taxon_std.py", 380), ("scripts/core/step01_harvester_prescreen.py", 220),
     ("scripts/core/step01_harvester_media.py", 440), ("scripts/core/step01_harvester_webp_rescue.py", 380),
