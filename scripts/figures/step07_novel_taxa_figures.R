@@ -6,7 +6,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 #   Panel A: Genus Morphospace (50% core contours of nearest described congeners
 #            + distinct non-type star/diamond markers for novel_entity_id)
 #   Panel B: EPSG:5070 Albers Map (sister congener ranges + candidate localities)
-#   Panel C: 5-Stream Consensus Evidence Grid (DIVERGENT / PARTIAL / NESTED /
+#   Panel C: 4-Stream Consensus Evidence Grid (DIVERGENT / PARTIAL / NESTED /
 #            HYBRID / neutral grey MISSING + Final Taxonomic Rank Call)
 #   Panel D: Phylogenomic & Cytological Diagnostic Profile
 # Pure POSIX ERE compliant; zero double-ring Type confusion on sp. nov.
@@ -207,15 +207,14 @@ if (!exists("theme_packera_pub", mode = "function") || !exists("save_packera_png
 }
 
 .build_novel_panel_c_grid <- function(ent_df) {
-  if (is.null(ent_df) || nrow(ent_df) == 0L) return(empty_packera_panel_gg("C. 5-Stream Evidence Consensus Grid", "No candidate entities"))
+  if (is.null(ent_df) || nrow(ent_df) == 0L) return(empty_packera_panel_gg("C. 4-Stream Evidence Consensus Grid", "No candidate entities"))
   ent_df$row_lbl <- sprintf("%s (n=%d; %s)", ent_df$novel_entity_id, as.integer(ent_df$n_vouchers), as.character(ent_df$consensus_fraction))
   row_order <- rev(ent_df$row_lbl)
   col_specs <- list(
     c("1. Morph", "stream_morphology"),
     c("2. Eco", "stream_ecology"),
     c("3. Pheno", "stream_phenology"),
-    c("4. Geno", "stream_phylogenomics"),
-    c("5. Cyto", "stream_cytology")
+    c("4. Geno", "stream_phylogenomics")
   )
   tiles <- do.call(rbind, lapply(seq_along(col_specs), function(ci) {
     cs <- col_specs[[ci]]
@@ -227,7 +226,7 @@ if (!exists("theme_packera_pub", mode = "function") || !exists("save_packera_png
   r_short <- unname(.NOVEL_RANK_SHORT[as.character(ent_df$recommended_rank)])
   r_short[is.na(r_short)] <- "Provisional (UCS)"
   rec_txt <- .format_parent_tile_label(ent_df$recommended_rank, ent_df$target_parent_or_sister)
-  rank_tiles <- data.frame(row_lbl = ent_df$row_lbl, x_pos = 6.60, tile_w = 2.10, status = r_short, txt = rec_txt, txt_sz = 2.35, stringsAsFactors = FALSE)
+  rank_tiles <- data.frame(row_lbl = ent_df$row_lbl, x_pos = 5.60, tile_w = 2.10, status = r_short, txt = rec_txt, txt_sz = 2.35, stringsAsFactors = FALSE)
   all_t <- rbind(tiles, rank_tiles)
   all_t$row_lbl <- factor(all_t$row_lbl, levels = row_order)
   pal_all <- c(.NOVEL_STREAM_PALETTE, .NOVEL_RANK_PALETTE)
@@ -238,16 +237,16 @@ if (!exists("theme_packera_pub", mode = "function") || !exists("save_packera_png
     ggplot2::geom_text(ggplot2::aes(label = .data$txt, size = .data$txt_sz), color = txt_col, fontface = "bold", lineheight = 0.92, show.legend = FALSE) +
     ggplot2::scale_size_identity() +
     ggplot2::scale_x_continuous(
-      breaks = c(1, 2, 3, 4, 5, 6.60),
-      labels = c("1. Morph", "2. Eco", "3. Pheno", "4. Geno", "5. Cyto", "6. Taxonomic Call & Parent/Sister"),
+      breaks = c(1, 2, 3, 4, 5.60),
+      labels = c("1. Morph", "2. Eco", "3. Pheno", "4. Geno", "5. Taxonomic Call & Parent/Sister"),
       expand = ggplot2::expansion(mult = c(0.02, 0.03))
     ) +
     ggplot2::scale_fill_manual(values = pal_all, breaks = names(.NOVEL_STREAM_PALETTE), name = "Stream Verdict") +
     theme_packera_pub(base_size = 9.0) +
     ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 14, hjust = 0.9), legend.position = "bottom", legend.title = ggplot2::element_text(size = 8.0, face = "bold"), legend.text = ggplot2::element_text(size = 7.4)) +
     ggplot2::labs(
-      title = "C. Dynamic-Denominator 5-Stream Consensus & Parent/Sister Call",
-      subtitle = "Scores divide strictly by evaluable streams (grey MISS != NESTED); Col 6 names parent or hybrid cross",
+      title = "C. Dynamic-Denominator 4-Stream Consensus & Parent/Sister Call",
+      subtitle = "Scores divide strictly by evaluable streams (grey MISS != NESTED); Col 5 names parent or hybrid cross",
       x = NULL, y = NULL
     )
 }
@@ -266,7 +265,7 @@ if (!exists("theme_packera_pub", mode = "function") || !exists("save_packera_png
   q12_s <- ifelse(is.finite(suppressWarnings(as.numeric(d$interspecific_ancestry_q12))), sprintf("Q12=%.2f", as.numeric(d$interspecific_ancestry_q12)), "Q12=NA")
   dxy_s <- ifelse(is.finite(g_dxy), sprintf("dxy=%.4f", g_dxy), "")
   gsis_s <- ifelse(!is.na(d$geno_sister_taxon) & nzchar(as.character(d$geno_sister_taxon)), paste0("vs ", abbreviate_icn_taxon(as.character(d$geno_sister_taxon), abbreviate_genus = TRUE)), "")
-  cy_s <- ifelse(!is.na(d$entity_cytotype) & nzchar(as.character(d$entity_cytotype)), sprintf("%s vs %s", d$entity_cytotype, ifelse(!is.na(d$sister_cytotype) & nzchar(as.character(d$sister_cytotype)), d$sister_cytotype, "?")), ifelse(!is.na(d$sister_cytotype) & nzchar(as.character(d$sister_cytotype)), sprintf("Cyto NA (ref %s)", d$sister_cytotype), "Cyto NA"))
+  cy_s <- ifelse(!is.na(d$entity_cytotype) & nzchar(as.character(d$entity_cytotype)), sprintf("%s vs %s", d$entity_cytotype, ifelse(!is.na(d$sister_cytotype) & nzchar(as.character(d$sister_cytotype)), d$sister_cytotype, "?")), ifelse(!is.na(d$sister_cytotype) & nzchar(as.character(d$sister_cytotype)), sprintf("Cyto NA [ref %s]", d$sister_cytotype), "Cyto NA"))
   d$anno <- ifelse(!has_seq, sprintf("Unsequenced | %s", cy_s),
     ifelse(is.finite(d$plot_gdi), sprintf("%.2f %s (%s | %s)", d$plot_gdi, gsis_s, q12_s, cy_s),
       sprintf("n=1 %s (%s%s%s | %s)", gsis_s, dxy_s, ifelse(nzchar(dxy_s), ", ", ""), q12_s, cy_s)))

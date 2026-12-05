@@ -116,7 +116,7 @@ render_step07a_integrative_synthesis_png <- function(
     x2[fb_y_ect] <- ect2_v[fb_y_ect]
     if (y_lbl != "ECT PC2 (Topological)") y_lbl <- paste0(y_lbl, " / ECT PC2")
   }
-  tdf$mx <- x1; tdf$my <- x2
+  tdf$mx <- x1; tdf$my <- x2; tdf$.is_ect_fb <- fb_x_ect | fb_y_ect
   sub_m <- tdf[is.finite(tdf$mx) & is.finite(tdf$my), , drop = FALSE]
 
   is_high_n_07 <- nrow(sub_m) > PACKERA_HIGH_N_THRESHOLD
@@ -124,6 +124,7 @@ render_step07a_integrative_synthesis_png <- function(
   fill_shp_07 <- if (exists("PACKERA_TREATMENT_FILLED_SHAPES")) PACKERA_TREATMENT_FILLED_SHAPES else PACKERA_TREATMENT_HOLLOW_SHAPES
   use_montage_07 <- (length(active_taxa) >= 3L) && (nrow(sub_m) > 150L) && exists("build_step07a_morph_montage_gg", mode = "function")
   mont_a <- if (isTRUE(use_montage_07)) build_step07a_morph_montage_gg(sub_m, active_taxa, x_lbl, y_lbl) else NULL
+  has_multi_grp_a <- is.null(mont_a) && (length(active_taxa) >= 2L)
   if (!is.null(mont_a)) {
     p_morph <- mont_a$plot
   } else if (is_high_n_07) {
@@ -141,11 +142,9 @@ render_step07a_integrative_synthesis_png <- function(
     xlims_m <- robust_quantile_limits_r(sub_m$mx, probs = c(0.01, 0.99), pad_frac = 0.08)
     ylims_m <- robust_quantile_limits_r(sub_m$my, probs = c(0.01, 0.99), pad_frac = 0.08)
     if (!is.null(xlims_m) && !is.null(ylims_m)) p_morph <- p_morph + ggplot2::coord_cartesian(xlim = xlims_m, ylim = ylims_m)
-    p_morph <- p_morph +
-      ggplot2::scale_fill_manual(values = PACKERA_TREATMENT_PALETTE, drop = FALSE) +
-      ggplot2::scale_shape_manual(values = fill_shp_07, drop = FALSE) +
-      theme_packera_pub(base_size = 9.4) + ggplot2::theme(legend.position = "none") +
-      ggplot2::labs(title = "A. Integrative Morphospace & Non-Confirmed Calls", subtitle = "Soft backdrop = Confirmed Species; filled colored symbols = all non-confirmed calls & Types", x = x_lbl, y = y_lbl)
+    sub_a_txt <- if (has_multi_grp_a) "Soft backdrop = Confirmed Species; 50% contours & badges = groups; filled = non-confirmed & Types" else "Soft backdrop = Confirmed Species; filled colored symbols = all non-confirmed calls & Types"
+    p_morph <- p_morph + ggplot2::scale_fill_manual(values = PACKERA_TREATMENT_PALETTE, drop = FALSE) + ggplot2::scale_shape_manual(values = fill_shp_07, drop = FALSE) +
+      theme_packera_pub(base_size = 9.4) + ggplot2::theme(legend.position = "none") + ggplot2::labs(title = "A. Integrative Morphospace & Non-Confirmed Calls", subtitle = sub_a_txt, x = x_lbl, y = y_lbl)
   } else {
     is_cf_s <- as.character(sub_m$treatment_call) == "Confirmed_Species"
     p_morph <- ggplot2::ggplot() +
@@ -153,14 +152,15 @@ render_step07a_integrative_synthesis_png <- function(
       ggplot2::geom_vline(xintercept = 0, linetype = "dotted", color = "#9CA3AF", linewidth = 0.4)
     if (any(is_cf_s)) p_morph <- p_morph + ggplot2::geom_point(data = sub_m[is_cf_s, , drop = FALSE], ggplot2::aes(x = .data$mx, y = .data$my, fill = .data$treatment_call, shape = .data$treatment_call), size = 2.0, stroke = 0.35, color = "#1E3A5F", alpha = 0.42, show.legend = FALSE)
     if (any(!is_cf_s)) p_morph <- p_morph + ggplot2::geom_point(data = sub_m[!is_cf_s, , drop = FALSE], ggplot2::aes(x = .data$mx, y = .data$my, fill = .data$treatment_call, shape = .data$treatment_call), size = 2.6, stroke = 0.48, color = "#111827", alpha = 0.92, show.legend = FALSE)
-    p_morph <- p_morph +
-      ggplot2::scale_fill_manual(values = PACKERA_TREATMENT_PALETTE, drop = FALSE) +
-      ggplot2::scale_shape_manual(values = fill_shp_07, drop = FALSE) +
-      theme_packera_pub(base_size = 9.6) + ggplot2::theme(legend.position = "none") +
-      ggplot2::labs(title = "A. Integrative Morphospace & Nomenclatural Type Baseline", subtitle = "Filled colored symbols encode non-confirmed 5-stage calls (double-ringed = Types)", x = x_lbl, y = y_lbl)
+    sub_a_sm <- if (has_multi_grp_a) "50% contours & badges = groups; filled symbols = non-confirmed calls (double-ringed = Types)" else "Filled colored symbols encode non-confirmed 5-stage calls (double-ringed = Types)"
+    p_morph <- p_morph + ggplot2::scale_fill_manual(values = PACKERA_TREATMENT_PALETTE, drop = FALSE) + ggplot2::scale_shape_manual(values = fill_shp_07, drop = FALSE) +
+      theme_packera_pub(base_size = 9.6) + ggplot2::theme(legend.position = "none") + ggplot2::labs(title = "A. Integrative Morphospace & Nomenclatural Type Baseline", subtitle = sub_a_sm, x = x_lbl, y = y_lbl)
   }
   if (is.null(mont_a) && nrow(sub_m) > 0L && exists("add_nomenclatural_type_layer_gg", mode = "function")) {
     p_morph <- add_nomenclatural_type_layer_gg(p_morph, sub_m, x_col = "mx", y_col = "my", show_uncertain_coord = FALSE)
+  }
+  if (has_multi_grp_a && exists("overlay_step07a_group_contours_gg", mode = "function")) {
+    p_morph <- overlay_step07a_group_contours_gg(p_morph, sub_m, active_taxa)
   }
 
   # Panel B: Projected North American Geographic Contact Zones & Triage Map
@@ -182,9 +182,13 @@ render_step07a_integrative_synthesis_png <- function(
     pts_g <- if (nrow(tdf_map) > 0L) project_lonlat_points_r(tdf_map, m_ctx, lon_col = lon_col, lat_col = lat_col) else tdf_map[0L, , drop = FALSE]
     pts_unc <- if (nrow(unc_type_df) > 0L) project_lonlat_points_r(unc_type_df, m_ctx, lon_col = lon_col, lat_col = lat_col) else unc_type_df[0L, , drop = FALSE]
     if (isTRUE(use_montage_07) && exists("build_step07a_map_montage_gg", mode = "function")) {
-      ms_m <- "EPSG:5070 Albers Equal Area (per-species triage calls, amber + = DNA, double-ring = Types)"
+      ms_m <- "EPSG:5070 Albers Equal Area (grey = full range, amber + = DNA, double-ring = Types)"
       if (is.finite(n_quar_nt) && n_quar_nt > 0L) ms_m <- sprintf("%s | %d centroid/inst. excluded", ms_m, n_quar_nt)
       mont_b <- build_step07a_map_montage_gg(pts_g, pts_unc, m_ctx, active_taxa, map_sub = ms_m)
+    } else if (is.null(mont_a) && (length(active_taxa) == 2L) && exists("build_step07a_map_montage_gg", mode = "function")) {
+      ms_d <- "EPSG:5070 Albers (grey = full range; amber + = DNA; double-ring = Types)"
+      if (is.finite(n_quar_nt) && n_quar_nt > 0L) ms_d <- sprintf("%s\n%d centroid/inst. non-types excluded", ms_d, n_quar_nt)
+      mont_b <- build_step07a_map_montage_gg(pts_g, pts_unc, m_ctx, active_taxa, map_sub = ms_d, ncol_max = 2L, min_groups = 2L, inline_duo = TRUE)
     }
     if (!is.null(mont_b)) {
       mont_b$plot
@@ -239,14 +243,8 @@ render_step07a_integrative_synthesis_png <- function(
     ggplot2::scale_x_continuous(labels = function(x) paste0(round(100 * x), "%"), expand = c(0, 0)) +
     ggplot2::scale_y_discrete(labels = icn_discrete_labeller(abbreviate_genus = TRUE, counts_map = cnt_tx)) +
     ggplot2::scale_fill_manual(values = PACKERA_TREATMENT_PALETTE, labels = function(x) gsub("_", " ", x), name = "5-Stage Call", drop = TRUE) +
-    theme_packera_pub(base_size = 9.5) +
-    ggplot2::theme(legend.position = "none") +
-    ggplot2::labs(
-      title = "C. Hierarchical 5-Stage Treatment Outcomes",
-      subtitle = "Proportion of specimens per taxon across integrative categories",
-      x = "Proportion of Evaluated Specimens (%)",
-      y = NULL
-    )
+    theme_packera_pub(base_size = 9.5) + ggplot2::theme(legend.position = "none") +
+    ggplot2::labs(title = "C. Hierarchical 5-Stage Treatment Outcomes", subtitle = "Proportion of specimens per taxon across integrative categories", x = "Proportion of Evaluated Specimens (%)", y = NULL)
 
   # Panel D: Independent Multi-Evidence Wettstein Concordance Matrix
   w_m <- if ("w_morph_kappa" %in% names(tdf) && any(is.finite(suppressWarnings(as.numeric(tdf$w_morph_kappa))))) stats::median(suppressWarnings(as.numeric(tdf$w_morph_kappa)), na.rm = TRUE) else 0.50
@@ -332,37 +330,19 @@ render_step07a_integrative_synthesis_png <- function(
       score_vec <- c(pct_morph, pct_eco, pct_ect_osr, pct_pheno, pct_cons)
     }
 
-    data.frame(
-      plot_group = tx,
-      stream = factor(stream_lvls, levels = stream_lvls),
-      score = score_vec,
-      stringsAsFactors = FALSE
-    )
+    data.frame(plot_group = tx, stream = factor(stream_lvls, levels = stream_lvls), score = score_vec, stringsAsFactors = FALSE)
   })
   wett_df <- do.call(rbind, wett_rows)
   wett_df$lbl <- ifelse(is.finite(wett_df$score), sprintf("%.0f%%", wett_df$score), "N/A")
-  wett_sub <- if (has_geno_stream) {
-    sprintf("OOF \u03ba weights: Morph = %.2f | Edaphic = %.2f | Phenology = %.2f | Genomic = %s", w_m, w_e, w_p, ifelse(is.finite(w_g), sprintf("%.2f", w_g), "N/A"))
-  } else {
-    sprintf("OOF \u03ba weights: Morph = %.2f | Edaphic = %.2f | Phenology = %.2f", w_m, w_e, w_p)
-  }
+  wett_sub <- if (has_geno_stream) sprintf("OOF \u03ba weights: Morph = %.2f | Edaphic = %.2f | Phenology = %.2f | Genomic = %s", w_m, w_e, w_p, ifelse(is.finite(w_g), sprintf("%.2f", w_g), "N/A")) else sprintf("OOF \u03ba weights: Morph = %.2f | Edaphic = %.2f | Phenology = %.2f", w_m, w_e, w_p)
 
   p_wett <- ggplot2::ggplot(wett_df, ggplot2::aes(x = .data$stream, y = .data$plot_group, fill = .data$score)) +
     ggplot2::geom_tile(color = "white", linewidth = 0.5) +
-    ggplot2::geom_text(
-      ggplot2::aes(label = .data$lbl),
-      size = if (length(active_taxa) > 15L) 2.2 else 2.75,
-      color = ifelse(!is.finite(wett_df$score) | wett_df$score > 45, "#111827", "white")
-    ) +
+    ggplot2::geom_text(ggplot2::aes(label = .data$lbl), size = if (length(active_taxa) > 15L) 2.2 else 2.75, color = ifelse(!is.finite(wett_df$score) | wett_df$score > 45, "#111827", "white")) +
     ggplot2::scale_fill_viridis_c(option = "cividis", limits = c(0, 100), na.value = "#F3F4F6", name = "Support %") +
     ggplot2::scale_y_discrete(labels = icn_discrete_labeller(abbreviate_genus = TRUE)) +
-    theme_packera_pub(base_size = 9.4) +
-    ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 25, hjust = 1)) +
-    ggplot2::labs(
-      title = "D. Multi-Evidence Wettstein Concordance Grid",
-      subtitle = wett_sub,
-      x = NULL, y = NULL
-    )
+    theme_packera_pub(base_size = 9.4) + ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 25, hjust = 1)) +
+    ggplot2::labs(title = "D. Multi-Evidence Wettstein Concordance Grid", subtitle = wett_sub, x = NULL, y = NULL)
 
   dyn_h_06a <- max(10.2, 6.2 + 0.28 * length(active_taxa))
   ft_07 <- trimws(as.character(focal_taxon))
@@ -393,24 +373,23 @@ render_step07a_integrative_synthesis_png <- function(
   has_sub_07a <- has_prop_fig || nzchar(cyto_sub_07a)
 
   shared_leg_07 <- if (exists("build_step07a_shared_call_legend_gg", mode = "function")) build_step07a_shared_call_legend_gg(levels(tdf$treatment_call), show_type_note = TRUE) else NULL
-  is_montage_lay <- !is.null(mont_a) || !is.null(mont_b)
+  is_montage_lay <- !is.null(mont_a) && !is.null(mont_b)
+  is_duo_map <- !is_montage_lay && !is.null(mont_b)
   ra <- if (!is.null(mont_a)) mont_a$n_rows else 2L; rb <- if (!is.null(mont_b)) mont_b$n_rows else 2L
+  top_pair <- if (is_duo_map) (p_morph | p_map) + patchwork::plot_layout(widths = c(0.90, 1.16)) else (p_morph | p_map)
+  bot_pair <- if (is_duo_map) (p_treat | p_wett) + patchwork::plot_layout(widths = c(0.90, 1.16)) else (p_treat | p_wett)
   body_06a <- if (is_montage_lay && !is.null(shared_leg_07)) {
     (p_morph / shared_leg_07 / p_map / (p_treat | p_wett)) + patchwork::plot_layout(heights = c(0.46 * ra + 0.30, 0.24, 0.52 * rb + 0.35, 1.45))
   } else if (is_montage_lay) {
     (p_morph / p_map / (p_treat | p_wett)) + patchwork::plot_layout(heights = c(0.46 * ra + 0.30, 0.52 * rb + 0.35, 1.45))
   } else if (!is.null(shared_leg_07)) {
-    ((p_morph | p_map) / shared_leg_07 / (p_treat | p_wett)) + patchwork::plot_layout(heights = c(1.12, 0.16, 1.05))
-  } else ((p_morph | p_map) / (p_treat | p_wett)) + patchwork::plot_layout(heights = c(1.12, 1.05))
+    (top_pair / shared_leg_07 / bot_pair) + patchwork::plot_layout(heights = c(1.14, 0.16, 1.04))
+  } else (top_pair / bot_pair) + patchwork::plot_layout(heights = c(1.14, 1.04))
   sub_parts <- c(if (has_prop_fig) sprintf("[Exs-Dup: %d | Deme-Hull: %d | Tier0-Cal: %d | Cluster-gdi: %d | DNA-Abstain: %d]", n_exs_dup, n_deme_hull, n_t0_cal, n_cl_gdi, n_dna_abst), if (nzchar(cyto_sub_07a)) cyto_sub_07a)
-  plate_06a <- body_06a + patchwork::plot_annotation(
-    title = hdr_title, subtitle = if (length(sub_parts) > 0L) paste(sub_parts, collapse = " ") else NULL,
-    theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 12.5), plot.subtitle = ggplot2::element_text(size = 9.0, color = "#374151"))
-  )
-
+  plate_06a <- body_06a + patchwork::plot_annotation(title = hdr_title, subtitle = if (length(sub_parts) > 0L) paste(sub_parts, collapse = " ") else NULL, theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 12.5), plot.subtitle = ggplot2::element_text(size = 9.0, color = "#374151")))
   canon_07a <- file.path(fdir, "fig07a_integrative_taxonomic_synthesis.png")
   extra_targets <- if (!is.null(out_plot_path) && nzchar(out_plot_path) && !grepl("Figure_Integrative_", basename(out_plot_path))) c(out_plot_path) else character(0)
-  w_07a <- if (is_montage_lay) 15.6 else 14.4
+  w_07a <- if (is_montage_lay) 15.6 else if (is_duo_map) 15.4 else 14.4
   h_07a <- if (is_montage_lay) max(14.8, 6.4 + 2.05 * ra + 2.15 * rb) else dyn_h_06a + 0.6
   res_07a <- save_packera_png_300(plate_06a, canon_07a, width = w_07a, height = h_07a, also_copy_to = extra_targets)
   if (exists("render_step07c_curation_type_audit_png", mode = "function")) tryCatch(render_step07c_curation_type_audit_png(df = df, figures_dir = fdir, focal_taxon = focal_taxon), error = function(e) warning("fig07c render note: ", e$message))

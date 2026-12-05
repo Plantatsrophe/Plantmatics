@@ -197,6 +197,8 @@ all_df <- rbind(ref_df, sym_pau, nov_rows)
 res <- evaluate_novel_entity_consensus(all_df, user_q_csv = "")
 es <- res$entity_summary
 render_novel_taxa_consensus_plate_png(ref_df, res$voucher_details, es, out_png = out_png)
+p_c <- .build_novel_panel_c_grid(es)
+pc_x_lbls <- p_c$scales$get_scales("x")$labels
 
 ranks <- stats::setNames(as.character(es$recommended_rank), as.character(es$novel_entity_id))
 ed_zs <- stats::setNames(as.numeric(es$edaphic_z_vs_sister), as.character(es$novel_entity_id))
@@ -226,6 +228,7 @@ jsonlite::write_json(list(
   cyto_uncounted_missing = all(cyto_st[c("ENT_NEWSP", "ENT_VAR", "ENT_CONSP")] == "MISSING"),
   eval_hyb = unname(eval_cnt["ENT_HYB"]),
   eval_prov = unname(eval_cnt["ENT_PROV"]),
+  panel_c_x_labels = as.character(pc_x_lbls),
   png_exists = file.exists(out_png) && file.info(out_png)$size > 10000L
 ), out_json, auto_unbox = TRUE)
 """
@@ -404,6 +407,7 @@ class TestNovelTaxaOverhaul(unittest.TestCase):
             self.assertEqual(ranks["ENT_INDET_0DIV"], "Indeterminate_Pending_Sampling")
             # Unsequenced sympatric morphospace intermediate MUST NOT be called a hybrid without genetic evidence
             self.assertEqual(ranks["ENT_UNSEQ_INT"], "Recommended_Infraspecific_Variety")
+            self.assertEqual(res["panel_c_x_labels"], ["1. Morph", "2. Eco", "3. Pheno", "4. Geno", "5. Taxonomic Call & Parent/Sister"])
             self.assertTrue(res["png_exists"])
 
 

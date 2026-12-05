@@ -224,8 +224,13 @@ render_fig06c_cytonuclear_paralog_cytotype_png(file.path(fig_dir, "fig06c_cytonu
                                                parsed_dir = file.path(run_dir, "missing_parsed"), out_dir = file.path(run_dir, "missing_out"),
                                                full_audit_df = merge(pass_df, assign_df, by = "genetic_sample_id"))
 
-# Step 07 + focal revision plates + interactive HTML
+# Step 07 + focal revision plates + interactive HTML + G=2 morphotype split-map audit
 render_step07a_integrative_synthesis_png(base_df, out_plot_path = file.path(fig_dir, "fig07a_integrative_taxonomic_synthesis.png"), focal_taxon = "Packera dubia")
+m2_df <- base_df; m2_df$species_standardized <- "Packera aurea"; m2_df$plot_group <- paste0("Morphotype_K", m2_df$gmm_cluster)
+m2_df$treatment_call <- factor(m2_df$taxonomic_treatment_subtype, levels = names(PACKERA_TREATMENT_PALETTE))
+m2_df$mx <- m2_df$can1; m2_df$my <- m2_df$can2; m2_pts <- project_lonlat_points_r(m2_df, bm)
+duo_m <- build_step07a_map_montage_gg(m2_pts, m2_pts[0L, , drop = FALSE], bm, c("Morphotype_K1", "Morphotype_K2"), ncol_max = 2L, min_groups = 2L, inline_duo = TRUE)
+p_c2 <- overlay_step07a_group_contours_gg(ggplot2::ggplot(), m2_df, c("Morphotype_K1", "Morphotype_K2"))
 W <- matrix(c(1.0, 0.35, 0.12, 0.35, 1.0, 0.42, 0.12, 0.42, 1.0), nrow = 3L,
             dimnames = list(c("Packera dubia", "Packera anonyma", "Packera aurea"), c("Packera dubia", "Packera anonyma", "Packera aurea")))
 cdf <- data.frame(species_standardized = rownames(W), n_vouchers = c(8L, 8L, 6L), consensus_complex_id = c(1L, 1L, 2L), stringsAsFactors = FALSE)
@@ -250,6 +255,9 @@ res <- list(
   bm_crs = as.integer(bm$crs),
   bm_has_bbox = !is.null(bm$bbox_proj),
   bm_water_bg = bg_fill,
+  duo_map_n_taxa = duo_m$n_taxa,
+  duo_map_strip_face = as.character(duo_m$plot$theme$strip.text$face),
+  morph_c2_layers = length(p_c2$layers),
   html_path = html_path
 )
 jsonlite::write_json(res, json_out, auto_unbox = TRUE)
@@ -361,6 +369,9 @@ class TestPubFigureAuditSuite(unittest.TestCase):
         self.assertEqual(d["bm_crs"], 5070)
         self.assertTrue(d["bm_has_bbox"])
         self.assertEqual(d["bm_water_bg"], "#EEF4F8")
+        self.assertEqual(d["duo_map_n_taxa"], 2)
+        self.assertEqual(d["duo_map_strip_face"], "bold")
+        self.assertGreaterEqual(d["morph_c2_layers"], 5)
 
         expected_pngs: List[str] = [
             "fig01_cohort_biogeography_and_authority.png", "fig03a_efa_morphospace_and_harmonics.png",
