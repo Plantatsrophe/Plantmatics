@@ -45,6 +45,17 @@ extract_rast_buffered_mean <- function(rast_obj, pts_vect, radii_m) {
   pt_vals
 }
 
+.extract_rast_files_safe <- function(flist, pts_vect, radii_m, env_dir = NULL) {
+  cf <- crop_and_compress_na_rasters(flist, env_dir = env_dir)
+  fast <- tryCatch(extract_rast_buffered_mean(crop_and_compress_na_rasters(terra::rast(cf), env_dir = env_dir), pts_vect, radii_m), error = function(e) NULL)
+  if (!is.null(fast)) return(fast)
+  parts <- Filter(Negate(is.null), lapply(cf, function(fp) tryCatch(extract_rast_buffered_mean(crop_and_compress_na_rasters(terra::rast(fp), env_dir = env_dir), pts_vect, radii_m), error = function(e) NULL)))
+  if (length(parts) == 0L) stop("[rast] extents do not match and per-file fallback extracted 0 layers")
+  out <- data.frame(ID = seq_len(nrow(parts[[1L]])))
+  for (pt in parts) for (cn in setdiff(names(pt), "ID")) out[[cn]] <- if (cn %in% names(out)) ifelse(is.finite(suppressWarnings(as.numeric(out[[cn]]))), out[[cn]], pt[[cn]]) else pt[[cn]]
+  out
+}
+
 extract_soilgrids_rhizosphere_col <- function(sg_vals, var_pattern) {
   nms <- names(sg_vals)
   i0 <- grep(paste0(var_pattern, ".*(0-5|0_5)"), nms, ignore.case = TRUE)
@@ -296,8 +307,8 @@ extract_environmental_layers <- function(df, env_dir, demo = FALSE) {
   if (length(wcf) > 0L && length(sgf) > 0L && requireNamespace("terra", quietly = TRUE)) {
     ex_c <- tryCatch({
       pts <- terra::vect(df[, c("longitude", "latitude")], geom = c("longitude", "latitude"), crs = "EPSG:4326")
-      wcv <- extract_rast_buffered_mean(crop_and_compress_na_rasters(terra::rast(crop_and_compress_na_rasters(wcf, env_dir = env_dir)), env_dir = env_dir), pts, df$buffer_radius_m)
-      sgv <- extract_rast_buffered_mean(crop_and_compress_na_rasters(terra::rast(crop_and_compress_na_rasters(sgf, env_dir = env_dir)), env_dir = env_dir), pts, df$buffer_radius_m)
+      wcv <- .extract_rast_files_safe(wcf, pts, df$buffer_radius_m, env_dir = env_dir)
+      sgv <- .extract_rast_files_safe(sgf, pts, df$buffer_radius_m, env_dir = env_dir)
       out_c <- .assign_sg(assign_wc_bio_from_extracted(df, wcv), sgv, FALSE)
       out_c$climate_source <- rep(if (length(chelsa_f) >= 19L) "CHELSA_v2.1_1km" else "WorldClim_v2.1_2.5m", nrow(out_c))
       out_c
@@ -307,6 +318,7 @@ extract_environmental_layers <- function(df, env_dir, demo = FALSE) {
 
   if (!isTRUE(demo) && requireNamespace("geodata", quietly = TRUE) && requireNamespace("terra", quietly = TRUE) &&
       (is_canonical_prod_path(env_dir) || identical(trimws(env_plantmatics_or_packera("PLANTMATICS_ENABLE_GEODATA_DOWNLOAD", "PACKERA_ENABLE_GEODATA_DOWNLOAD")), "TRUE"))) {
+    old_to <- getOption("timeout"); options(timeout = max(600L, suppressWarnings(as.integer(old_to)), na.rm = TRUE)); on.exit(options(timeout = old_to), add = TRUE)
     ex_g <- tryCatch({
       dir.create(env_dir, recursive = TRUE, showWarnings = FALSE)
       wcr <- tryCatch({
@@ -323,8 +335,9 @@ extract_environmental_layers <- function(df, env_dir, demo = FALSE) {
       sgl <- crop_and_compress_na_rasters(Filter(Negate(is.null), c(lapply(sdl, function(v) tryCatch(geodata::soil_world(v, 5, path = env_dir), error = function(e) NULL)),
                                                                     lapply(sdl, function(v) tryCatch(geodata::soil_world(v, 15, path = env_dir), error = function(e) NULL)))), env_dir = env_dir)
       pts <- terra::vect(df[, c("longitude", "latitude")], geom = c("longitude", "latitude"), crs = "EPSG:4326")
+      sgl_srcs <- unlist(lapply(sgl, function(el) if (inherits(el, "SpatRaster")) terra::sources(el) else as.character(el)), use.names = FALSE)
       .assign_sg(assign_wc_bio_from_extracted(df, extract_rast_buffered_mean(wcr, pts, df$buffer_radius_m)),
-                 extract_rast_buffered_mean(crop_and_compress_na_rasters(terra::rast(sgl), env_dir = env_dir), pts, df$buffer_radius_m), FALSE)
+                 .extract_rast_files_safe(sgl_srcs, pts, df$buffer_radius_m, env_dir = env_dir), FALSE)
     }, error = function(e) { extract_err <<- e$message; NULL })
     if (!is.null(ex_g)) return(.fin_ext(ex_g))
   }

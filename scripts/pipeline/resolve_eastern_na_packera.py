@@ -265,7 +265,7 @@ def _lookup_leiden_id(ws: Path, conn: Optional[sqlite3.Connection], sp: str, run
     for rid in filter(None, run_ids):
         for cr in _fetch_complex_rows_for_run(conn, rid, runs_root / rid):
             if standardize_packera_taxon(str(cr.get("species_standardized") or "")) == sp:
-                cid = str(cr.get("leiden_complex_id") or cr.get("consensus_complex_id") or "").strip()
+                cid = str(cr.get("consensus_complex_id") or cr.get("leiden_complex_id") or "").strip()
                 if cid.upper() not in NA_TOKENS:
                     return cid
     return ""

@@ -96,8 +96,8 @@ assign_spatial_grid_blocks <- function(coords, block_deg = 0.50, k = 5L) {
       }
     }
     bg_c <- if (nrow(bg_pool) > as.integer(n_bg)) bg_pool[sample.int(nrow(bg_pool), as.integer(n_bg)), , drop = FALSE] else bg_pool
-    X_emp <- do.call(cbind, lapply(seq_len(p_c), function(j) sample(X_pres[, j], nrow(bg_c), replace = TRUE)))
-    colnames(X_emp) <- pred_nms
+    X_emp <- if (p_c > 0L && nrow(X_pres) > 0L) X_pres[sample.int(nrow(X_pres), nrow(bg_c), replace = TRUE), , drop = FALSE] else matrix(numeric(0), nrow = nrow(bg_c), ncol = 0L)
+    if (p_c > 0L) colnames(X_emp) <- pred_nms
     return(list(coords = bg_c, X_bg = X_emp, background_source = "Empirical_Marginal_Fallback"))
   }
   # Explicit --demo mode ONLY synthetic background generator
@@ -352,6 +352,10 @@ compute_spatial_rf_mems <- function(df, env_vars, n_trees = 500, intraspecific_m
   if (length(levels(y_anc)) < 2L) {
     stx <- if (length(levels(y_anc)) == 1L) levels(y_anc)[1L] else as.character(stats::na.omit(df$species_standardized))[1L]
     if (is.na(stx) || !nzchar(stx)) stx <- "Packera dubia"
+    if (length(anc_i) == 0L || ncol(X_env) == 0L) {
+      imp0 <- data.frame(Variable = character(0), Group = character(0), NonSpatialImportance = numeric(0), SpatialImportance = numeric(0), PositiveImportance = numeric(0), RelativeImportancePct = numeric(0), stringsAsFactors = FALSE)
+      return(.assemble_srf_return(list(rf_spatial = NULL, rf_nonspatial = NULL, rf_prob_anchor = NULL, oob_ns = NA_real_, oob_sp = NA_real_), imp0, .build_varpart_df(imp0, NULL, FALSE), NULL, MEMs, NA_real_, 55.0, rep(stx, n), rep(0.75, n), rep(0.75, n), .resolve_rf_source_tags(n, anc_i, logical(length(anc_i)), elig_coord, is_oh, is_ht, is_qt, has_geo), matrix(0.75, nrow = n, ncol = 1L, dimnames = list(NULL, stx)), rep(NA_character_, n), cscr, list(mean_p = 0.0, jaccard = 1.0), 0.0, 1.0, mcd, FALSE, anc_i, pas_i, list(single_lineage_mode = TRUE, ibe_summary = NULL)))
+    }
     aci <- estimate_spatial_autocorrelation_block_size(coords[anc_i, , drop = FALSE], X_env[anc_i, , drop = FALSE])
     bg <- .generate_accessible_background_env(coords[anc_i, , drop = FALSE], X_env[anc_i, , drop = FALSE], min(600L, max(120L, 2L * length(anc_i))), 42L, env_dir, demo, aci$range_km)
     cpb <- rbind(coords[anc_i, , drop = FALSE], bg$coords); Xepb <- rbind(X_env[anc_i, , drop = FALSE], bg$X_bg)

@@ -194,6 +194,12 @@ run_gmm_cluster_analysis <- function(df, feature_cols, max_k = 8, use_clustvarse
     mrg <- merge_plastic_gmm_components_ridgeline(X_pcs, X_core, z_eval_mat, z_eval_mat[core_idx, , drop = FALSE], intraspecific_mode = is_intra_gmm, ridge_intraspecific_max = cfg_v2$ridge_intraspecific_max)
     if (isTRUE(mrg$merged_any)) { did_merge <- TRUE; message(sprintf("[Plasticity Gate] Morphological ridgeline unimodality test merged GMM K=%d -> K=%d.", best_k, mrg$best_k)); best_k <- mrg$best_k; cls_sub <- mrg$classification; unc_sub <- mrg$uncertainty; best_name <- paste0(best_name, "_RidgelineMerged") }
   }
+  if (is_intra_gmm && best_k >= 2L && !is.null(cls_sub) && all(c("decimalLatitude", "decimalLongitude") %in% names(sub_v))) {
+    la_i <- suppressWarnings(as.numeric(sub_v$decimalLatitude)); lo_i <- suppressWarnings(as.numeric(sub_v$decimalLongitude))
+    qc_i <- if ("is_centroid_or_inst_coord" %in% names(sub_v)) (!is.na(sub_v$is_centroid_or_inst_coord) & as.logical(sub_v$is_centroid_or_inst_coord)) else rep(FALSE, nrow(sub_v))
+    go_i <- is.finite(la_i) & is.finite(lo_i) & !qc_i; dm_i <- ifelse(go_i, paste0(floor(la_i / 0.135), "_", floor(lo_i / 0.165)), NA_character_)
+    if (sum(go_i) >= 6L && any(vapply(sort(unique(stats::na.omit(cls_sub))), function(ki) length(unique(stats::na.omit(dm_i[cls_sub == ki]))) < 2L, logical(1)))) { did_merge <- TRUE; best_k <- 1L; cls_sub <- rep(1L, nrow(X_pcs)); unc_sub <- rep(0.0, nrow(X_pcs)); best_name <- paste0(best_name, "_SingleDemeCollapsed") }
+  }
   if (is.null(cls_sub)) { best_k <- 1L; best_name <- "Unimodal_G1_Null"; cls_sub <- rep(1L, nrow(X_pcs)); unc_sub <- rep(0.0, nrow(X_pcs)) }
   relab <- .canonical_relabel_gmm_clusters(sub_v, cls_sub, best_k, ref_cand, core_idx); cls_sub <- relab$cls_sub; cls <- rep(NA_integer_, nrow(df)); unc <- rep(NA_real_, nrow(df)); cls[valid_rows] <- cls_sub; unc[valid_rows] <- unc_sub
   bic_table <- .finalize_gmm_bic_table(bic_table, raw_k, best_k, best_name, nrow(X_core), relab$n_eff_ratio, ncol(X_pcs), bic_raw_mat, did_merge, did_icl_collapse)
