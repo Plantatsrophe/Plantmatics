@@ -287,7 +287,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     # Core SQLite Python/R bridges, config, CLI, shell, & Warm-R session (Buckets 3 & 4)
     ("scripts/core/db_schema.py", 240), ("scripts/core/db_schema_env_cols.py", 450), ("scripts/core/db_schema_master_view_a.py", 360),
     ("scripts/core/db_schema_master_view_b.py", 360), ("scripts/core/db_schema_ddl_tier_a.py", 440), ("scripts/core/db_schema_ddl_tier_b.py", 440),
-    ("scripts/core/db_schema_migration_specs.py", 480), ("scripts/core/db_schema_step02_rebuild.py", 360), ("scripts/core/db_schema_migrations.py", 360),
+    ("scripts/core/db_schema_migration_specs.py", 480), ("scripts/core/db_schema_step02_rebuild.py", 360), ("scripts/core/db_schema_vouchers_rebuild.py", 280), ("scripts/core/db_schema_migrations.py", 360),
     ("scripts/core/db.py", 250), ("scripts/core/db_column_constants.py", 450), ("scripts/core/db_conn_pragmas.py", 450),
     ("scripts/core/db_vouchers_synonyms.py", 450), ("scripts/core/db_step02_leaf_rows.py", 350), ("scripts/core/db_step02_contours_tx.py", 350),
     ("scripts/core/db_step02_loader.py", 450), ("scripts/core/db_cohort_consolidation.py", 450), ("scripts/core/db_cohort_and_env_cache.py", 450),

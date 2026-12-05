@@ -5,7 +5,7 @@ Step 01 taxon synonym and Darwin Core voucher SQLite persistence plus CSV reconc
 from __future__ import annotations
 
 import csv
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import io
 import json
 import os
@@ -88,13 +88,44 @@ def _infer_species_standardized_fallback(sci_name: Optional[str], sp_raw: Option
                 return f"Packera {ep}"
     return None
 
+def _compute_valid_doy(
+    yr: Optional[int], mo: Optional[int], dy: Optional[int], raw_doy: Optional[float]
+) -> Optional[float]:
+    if raw_doy is not None and 1.0 <= raw_doy <= 366.0:
+        return float(raw_doy)
+    if yr is not None and mo is not None and dy is not None and 1700 <= yr <= 2100 and 1 <= mo <= 12 and 1 <= dy <= 31:
+        try:
+            return float(date(int(yr), int(mo), int(dy)).timetuple().tm_yday)
+        except ValueError:
+            return None
+    return None
+
+
+_STEP01_OVERWRITABLE_VOUCHER_COLS: Set[str] = {
+    "institutionCode", "scientificName", "species_raw", "recordedBy", "recordNumber",
+    "identifiedBy", "determiner_tier", "type_status", "county", "stateProvince",
+    "locality", "decimalLatitude", "decimalLongitude", "coordinateUncertainty",
+    "year", "month", "day", "eventDate", "doy", "regional_group", "image_path",
+    "exsiccatae_key", "is_primary_duplicate", "duplicate_count",
+    "exsiccatae_taxonomic_conflict", "exsiccatae_gold_taxon", "usda_symbol",
+    "usda_county_status", "infraspecific_taxon", "georef_qc_status",
+    "is_centroid_or_inst_coord", "coord_quarantine_reason", "typified_basionym",
+    "verbatim_taxon_concept", "concept_synonymy_status", "identification_year",
+    "is_open_or_hybrid_concept", "is_sensitive_locality", "spatial_balance_weight",
+    "novel_entity_id", "species_standardized", "verbatim_identified_by",
+    "date_identified_raw", "verbatim_identification_history", "data_source",
+    "gbif_key", "image_sha256", "curation_audit_flags",
+}
+
+
 def upsert_vouchers_records(
     conn: sqlite3.Connection,
     records: Sequence[Mapping[str, Any]],
 ) -> int:
     """
     UPSERT Darwin Core voucher rows into `vouchers`, preserving existing Step 02
-    calibration and QC columns when not explicitly provided in `records`.
+    calibration and QC columns when not explicitly provided in `records` while
+    allowing explicit Step 01 `None`/blank values to clear stale metadata.
     """
     if not records:
         return 0
@@ -103,93 +134,109 @@ def upsert_vouchers_records(
     bb_map = {str(r[0]): {"basionym_name": r[1], "homotypic_synonyms_json": r[2]} for r in conn.execute("SELECT species_standardized, basionym_name, homotypic_synonyms_json FROM taxon_backbone_profiles;").fetchall() if r[0]} if "taxon_backbone_profiles" in tbls else {}
     v_cols = get_table_columns(conn, "vouchers")
     ex_conc = {str(r[0]): (str(r[1] or "").strip(), str(r[2] or "").strip()) for r in conn.execute("SELECT catalogNumber, concept_synonymy_status, typified_basionym FROM vouchers;").fetchall() if r[0]} if {"catalogNumber", "concept_synonymy_status", "typified_basionym"}.issubset(v_cols) else {}
+    valid_recs = [r for r in records if _to_str(r.get("catalogNumber"))]
+    if not valid_recs:
+        return 0
+    overwrite_cols: Set[str] = {
+        c for c in _STEP01_OVERWRITABLE_VOUCHER_COLS if all(c in r for r in valid_recs)
+    }
     norm_rows: List[Dict[str, Any]] = []
 
-    for rec in records:
+    for rec in valid_recs:
         cat = _to_str(rec.get("catalogNumber"))
-        if not cat:
-            continue
+        assert cat is not None
         sci = _to_str(rec.get("scientificName")) or _to_str(rec.get("species_raw"))
         sp_raw = _to_str(rec.get("species_raw")) or sci
         dec_lat = _to_float(rec.get("decimalLatitude"))
         dec_lon = _to_float(rec.get("decimalLongitude"))
-        ident = _to_str(rec.get("identifiedBy"))
+        bad_coord = (
+            (dec_lat is not None and not (-90.0 <= dec_lat <= 90.0))
+            or (dec_lon is not None and not (-180.0 <= dec_lon <= 180.0))
+            or (dec_lat is not None and dec_lon is not None and abs(dec_lat) < 0.01 and abs(dec_lon) < 0.01)
+        )
+        if bad_coord:
+            dec_lat, dec_lon = None, None
         sp_std = _to_str(rec.get("species_standardized")) or _infer_species_standardized_fallback(sci, sp_raw, syn_map)
+        yr, mo, dy = _to_int(rec.get("year")), _to_int(rec.get("month")), _to_int(rec.get("day"))
+        doy_val = _compute_valid_doy(yr, mo, dy, _to_float(rec.get("doy")))
+        ppm_val = _to_float(rec.get("pixels_per_mm"))
+        cal_val = _to_bool_int(rec.get("is_calibrated_mm"))
+        if cal_val == 1 and (ppm_val is None or ppm_val <= 0.0):
+            cal_val = 0
 
-        row_dict: Dict[str, Any] = {
-            "catalogNumber": cat,
-            "institutionCode": _to_str(rec.get("institutionCode")),
-            "scientificName": sci,
-            "species_raw": sp_raw,
-            "recordedBy": _to_str(rec.get("recordedBy")),
-            "recordNumber": _to_str(rec.get("recordNumber")),
-            "identifiedBy": ident,
-            "determiner_tier": _to_str(rec.get("determiner_tier")),
-            "type_status": _to_str(rec.get("type_status")),
-            "county": _to_str(rec.get("county")),
-            "stateProvince": _to_str(rec.get("stateProvince")),
-            "locality": _to_str(rec.get("locality")) or _to_str(" ; ".join(x for x in (str(rec.get("_raw_locality") or "").strip(), str(rec.get("habitat") or rec.get("_raw_habitat") or "").strip()) if x)),
-            "decimalLatitude": dec_lat,
-            "decimalLongitude": dec_lon,
-            "coordinateUncertainty": _to_float(rec.get("coordinateUncertainty")),
-            "year": _to_int(rec.get("year")),
-            "month": _to_int(rec.get("month")),
-            "day": _to_int(rec.get("day")),
-            "eventDate": _to_str(rec.get("eventDate")),
-            "doy": _to_float(rec.get("doy")),
-            "regional_group": _to_str(rec.get("regional_group")),
-            "image_path": _to_str(rec.get("image_path")),
-            "exsiccatae_key": _to_str(rec.get("exsiccatae_key")),
-            "species_standardized": sp_std,
-            "pixels_per_mm": _to_float(rec.get("pixels_per_mm")),
-            "is_calibrated_mm": _to_bool_int(rec.get("is_calibrated_mm")),
-        }
-        if "is_primary_duplicate" in rec and not _is_missing(rec.get("is_primary_duplicate")):
-            row_dict["is_primary_duplicate"] = _to_bool_int(rec.get("is_primary_duplicate"), default=1)
-        if "duplicate_count" in rec and not _is_missing(rec.get("duplicate_count")):
-            row_dict["duplicate_count"] = _to_int(rec.get("duplicate_count"), default=1)
-        if "novel_entity_id" in rec and not _is_missing(rec.get("novel_entity_id")):
-            row_dict["novel_entity_id"] = _to_str(rec.get("novel_entity_id"))
-        if "exsiccatae_taxonomic_conflict" in rec and not _is_missing(rec.get("exsiccatae_taxonomic_conflict")):
-            row_dict["exsiccatae_taxonomic_conflict"] = _to_bool_int(rec.get("exsiccatae_taxonomic_conflict"), default=0)
-        if "exsiccatae_gold_taxon" in rec and not _is_missing(rec.get("exsiccatae_gold_taxon")):
-            row_dict["exsiccatae_gold_taxon"] = _to_str(rec.get("exsiccatae_gold_taxon"))
-        if "usda_symbol" in rec and not _is_missing(rec.get("usda_symbol")):
-            row_dict["usda_symbol"] = _to_str(rec.get("usda_symbol"))
-        if "usda_county_status" in rec and not _is_missing(rec.get("usda_county_status")):
-            row_dict["usda_county_status"] = _to_str(rec.get("usda_county_status"))
-        if "infraspecific_taxon" in rec and not _is_missing(rec.get("infraspecific_taxon")):
-            row_dict["infraspecific_taxon"] = _to_str(rec.get("infraspecific_taxon"))
-        if "georef_qc_status" in rec and not _is_missing(rec.get("georef_qc_status")):
-            row_dict["georef_qc_status"] = _to_str(rec.get("georef_qc_status"))
-        if "is_centroid_or_inst_coord" in rec and not _is_missing(rec.get("is_centroid_or_inst_coord")):
-            row_dict["is_centroid_or_inst_coord"] = _to_bool_int(rec.get("is_centroid_or_inst_coord"), default=0)
-        if "coord_quarantine_reason" in rec and not _is_missing(rec.get("coord_quarantine_reason")):
-            row_dict["coord_quarantine_reason"] = _to_str(rec.get("coord_quarantine_reason"))
-        if "typified_basionym" in rec and not _is_missing(rec.get("typified_basionym")):
-            row_dict["typified_basionym"] = _to_str(rec.get("typified_basionym"))
-        if "verbatim_taxon_concept" in rec and not _is_missing(rec.get("verbatim_taxon_concept")):
-            row_dict["verbatim_taxon_concept"] = _to_str(rec.get("verbatim_taxon_concept"))
-        if "concept_synonymy_status" in rec and not _is_missing(rec.get("concept_synonymy_status")):
-            row_dict["concept_synonymy_status"] = _to_str(rec.get("concept_synonymy_status"))
-        if "identification_year" in rec and not _is_missing(rec.get("identification_year")):
+        row_dict: Dict[str, Any] = {"catalogNumber": cat}
+        if "scientificName" in rec or "species_raw" in rec:
+            row_dict["scientificName"] = sci
+            row_dict["species_raw"] = sp_raw
+        if "species_standardized" in rec or sp_std is not None:
+            row_dict["species_standardized"] = sp_std
+        for str_col in (
+            "institutionCode", "recordedBy", "recordNumber", "identifiedBy",
+            "determiner_tier", "type_status", "county", "stateProvince",
+            "eventDate", "regional_group", "image_path", "exsiccatae_key",
+            "exsiccatae_gold_taxon", "usda_symbol", "usda_county_status",
+            "infraspecific_taxon", "georef_qc_status", "coord_quarantine_reason",
+            "typified_basionym", "verbatim_taxon_concept", "concept_synonymy_status",
+            "novel_entity_id", "verbatim_identified_by", "date_identified_raw",
+            "verbatim_identification_history", "data_source", "gbif_key",
+            "image_sha256", "curation_audit_flags",
+        ):
+            if str_col in rec:
+                row_dict[str_col] = _to_str(rec.get(str_col))
+        loc_fallback = _to_str(" ; ".join(x for x in (str(rec.get("_raw_locality") or "").strip(), str(rec.get("habitat") or rec.get("_raw_habitat") or "").strip()) if x))
+        if "locality" in rec or loc_fallback is not None:
+            row_dict["locality"] = _to_str(rec.get("locality")) or loc_fallback
+        if "decimalLatitude" in rec or bad_coord:
+            row_dict["decimalLatitude"] = dec_lat
+        if "decimalLongitude" in rec or bad_coord:
+            row_dict["decimalLongitude"] = dec_lon
+        if bad_coord:
+            row_dict["is_centroid_or_inst_coord"] = 1
+            if not row_dict.get("coord_quarantine_reason"):
+                row_dict["coord_quarantine_reason"] = "null_island_or_out_of_bounds_coord"
+            overwrite_cols.update({"decimalLatitude", "decimalLongitude", "is_centroid_or_inst_coord"})
+        if "coordinateUncertainty" in rec:
+            row_dict["coordinateUncertainty"] = _to_float(rec.get("coordinateUncertainty"))
+        if "year" in rec:
+            row_dict["year"] = yr
+        if "month" in rec:
+            row_dict["month"] = mo
+        if "day" in rec:
+            row_dict["day"] = dy
+        if "doy" in rec or doy_val is not None:
+            row_dict["doy"] = doy_val
+        if "pixels_per_mm" in rec and ppm_val is not None:
+            row_dict["pixels_per_mm"] = ppm_val
+        if "is_calibrated_mm" in rec and cal_val is not None:
+            row_dict["is_calibrated_mm"] = cal_val
+        for bool_col, def_b in (
+            ("is_primary_duplicate", 1), ("exsiccatae_taxonomic_conflict", 0),
+            ("is_centroid_or_inst_coord", 0), ("is_open_or_hybrid_concept", 0),
+            ("is_sensitive_locality", 0),
+        ):
+            if bool_col in rec and not (bad_coord and bool_col == "is_centroid_or_inst_coord"):
+                row_dict[bool_col] = _to_bool_int(rec.get(bool_col), default=def_b) if not _is_missing(rec.get(bool_col)) else None
+        if "duplicate_count" in rec:
+            row_dict["duplicate_count"] = _to_int(rec.get("duplicate_count"), default=1) if not _is_missing(rec.get("duplicate_count")) else None
+        if "identification_year" in rec:
             row_dict["identification_year"] = _to_int(rec.get("identification_year"))
-        if "is_open_or_hybrid_concept" in rec and not _is_missing(rec.get("is_open_or_hybrid_concept")):
-            row_dict["is_open_or_hybrid_concept"] = _to_bool_int(rec.get("is_open_or_hybrid_concept"), default=0)
         ts_clean = str(row_dict.get("type_status") or "").strip()
         is_t_row = bool(ts_clean and ts_clean.upper() not in {"NONE", "NOT A TYPE", "NON-TYPE"})
         prev_cs, prev_tb = ex_conc.get(cat, ("", ""))
-        need_conc = bool((sci or sp_raw or is_t_row) and "concept_synonymy_status" not in row_dict and (not prev_cs or (is_t_row and "typified_basionym" not in row_dict and not prev_tb)))
+        need_conc = bool((sci or sp_raw or is_t_row) and not row_dict.get("concept_synonymy_status") and (not prev_cs or (is_t_row and not row_dict.get("typified_basionym") and not prev_tb)))
         if need_conc:
             ci = parse_voucher_taxonomic_concept(rec, sp_std, is_t_row, {"Packera", "Senecio", "Cineraria"}, bb_map)
-            row_dict.setdefault("concept_synonymy_status", ci["concept_synonymy_status"])
-            row_dict.setdefault("verbatim_taxon_concept", ci["verbatim_taxon_concept"])
-            row_dict.setdefault("is_open_or_hybrid_concept", 1 if ci["is_open_or_hybrid_concept"] else 0)
-            if ci["typified_basionym"]:
-                row_dict.setdefault("typified_basionym", ci["typified_basionym"])
-            if ci["identification_year"] is not None:
-                row_dict.setdefault("identification_year", int(ci["identification_year"]))
-        if "spatial_balance_weight" in rec and not _is_missing(rec.get("spatial_balance_weight")):
+            if not row_dict.get("concept_synonymy_status"):
+                row_dict["concept_synonymy_status"] = ci["concept_synonymy_status"]
+            if not row_dict.get("verbatim_taxon_concept"):
+                row_dict["verbatim_taxon_concept"] = ci["verbatim_taxon_concept"]
+            if row_dict.get("is_open_or_hybrid_concept") is None:
+                row_dict["is_open_or_hybrid_concept"] = 1 if ci["is_open_or_hybrid_concept"] else 0
+            if ci["typified_basionym"] and not row_dict.get("typified_basionym"):
+                row_dict["typified_basionym"] = ci["typified_basionym"]
+            if ci["identification_year"] is not None and row_dict.get("identification_year") is None:
+                row_dict["identification_year"] = int(ci["identification_year"])
+        if "spatial_balance_weight" in rec:
             row_dict["spatial_balance_weight"] = _to_float(rec.get("spatial_balance_weight"))
         qc_val = _to_str(rec.get("qc_status"))
         if qc_val in {"PASS", "FAILED_QC", "PENDING"}:
@@ -206,6 +253,7 @@ def upsert_vouchers_records(
         rows=norm_rows,
         pk_cols=("catalogNumber",),
         preserve_existing_on_null=True,
+        overwrite_cols=overwrite_cols,
     )
 
 _CSV_BOOL_VOUCHER_COLUMNS = frozenset({

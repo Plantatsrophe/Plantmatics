@@ -22,7 +22,14 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       is_open_or_hybrid_concept = "INTEGER DEFAULT 0",
       is_sensitive_locality = "INTEGER DEFAULT 0",
       spatial_balance_weight = "REAL",
-      novel_entity_id = "TEXT"
+      novel_entity_id = "TEXT",
+      verbatim_identified_by = "TEXT",
+      date_identified_raw = "TEXT",
+      verbatim_identification_history = "TEXT",
+      data_source = "TEXT",
+      gbif_key = "TEXT",
+      image_sha256 = "TEXT",
+      curation_audit_flags = "TEXT"
     ))
   }
   if (identical(table_name, "plant_individuals")) {

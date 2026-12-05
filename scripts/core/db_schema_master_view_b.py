@@ -137,12 +137,19 @@ _MASTER_VIEW_PART_B_SQL: str = """\
         ON ec.lat_lon_key = COALESCE(
             srf.lat_lon_key,
             CASE
-                WHEN v.decimalLatitude IS NOT NULL
+                WHEN COALESCE(v.is_centroid_or_inst_coord, 0) = 0
+                 AND v.decimalLatitude IS NOT NULL
                  AND v.decimalLongitude IS NOT NULL
                 THEN printf('%.5f_%.5f', v.decimalLatitude, v.decimalLongitude)
                 ELSE NULL
             END,
-            (SELECT ec2.lat_lon_key FROM environmental_cache ec2 WHERE ec2.catalogNumber = rac.catalogNumber LIMIT 1)
+            CASE
+                WHEN COALESCE(v.is_centroid_or_inst_coord, 0) = 0
+                 AND v.decimalLatitude IS NOT NULL
+                 AND v.decimalLongitude IS NOT NULL
+                THEN (SELECT ec2.lat_lon_key FROM environmental_cache ec2 WHERE ec2.catalogNumber = rac.catalogNumber LIMIT 1)
+                ELSE NULL
+            END
         )
     LEFT JOIN curation_triage ct
         ON ct.run_id = rac.run_id

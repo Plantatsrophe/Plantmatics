@@ -53,11 +53,12 @@ from scripts.core.db_run_tables_ingest import (
 from scripts.core.db_schema import (
     MASTER_VIEW_DDL, PACKERA_SCHEMA_USER_VERSION, PLANTMATICS_SCHEMA_USER_VERSION,
     SCHEMA_DDL, _CANONICAL_EXTRACTED_LEAVES_COLS, _CANONICAL_PLANT_INDIVIDUALS_COLS,
-    _CANONICAL_VOUCHER_REPRO_COLS, _DYNAMIC_TABLE_MIGRATION_SPECS,
+    _CANONICAL_VOUCHER_REPRO_COLS, _CANONICAL_VOUCHERS_COLS, _DYNAMIC_TABLE_MIGRATION_SPECS,
     _MASTER_VIEW_REQUIRED_TABLES, _VOUCHERS_MIGRATION_COLUMNS,
     _build_master_view_ddl, _build_schema_ddl, _migrate_dynamic_schema_columns,
     _migrate_vouchers_schema_columns, _rebuild_tier_a_step02_tables_if_needed,
-    _table_needs_canonical_rebuild, _tier_a_step02_needs_rebuild,
+    _rebuild_vouchers_table_if_needed, _table_needs_canonical_rebuild,
+    _tier_a_step02_needs_rebuild, _vouchers_needs_canonical_rebuild,
     init_db_schema, migrate_database_schema,
 )
 from scripts.core.db_step02_contours_tx import (

@@ -221,7 +221,7 @@ connect_packera_db <- function(
   .apply_packera_sqlite_pragmas_r(conn, read_only = FALSE)
 
   cur_ver <- .get_sqlite_user_version_r(conn)
-  v_fields_chk <- if (db_table_exists_safe(conn, "vouchers")) tryCatch(DBI::dbListFields(conn, "vouchers"), error = function(e) character(0)) else c("typified_basionym", "verbatim_taxon_concept", "concept_synonymy_status", "identification_year", "is_open_or_hybrid_concept", "is_sensitive_locality")
+  v_fields_chk <- if (db_table_exists_safe(conn, "vouchers")) tryCatch(DBI::dbListFields(conn, "vouchers"), error = function(e) character(0)) else c("typified_basionym", "verbatim_taxon_concept", "concept_synonymy_status", "identification_year", "is_open_or_hybrid_concept", "is_sensitive_locality", "curation_audit_flags", "image_sha256")
   pi_fields_chk <- if (db_table_exists_safe(conn, "plant_individuals")) tryCatch(DBI::dbListFields(conn, "plant_individuals"), error = function(e) character(0)) else c("root_spread_ar", "stolon_bridge_score", "root_crown_width_mm", "root_branching_density")
   el_fields_chk <- if (db_table_exists_safe(conn, "extracted_leaves")) tryCatch(DBI::dbListFields(conn, "extracted_leaves"), error = function(e) character(0)) else c("leaf_zone", "ect_path", "bbox_x1", "basal_cordate_index", "blade_cie_l_q85_sheet_delta", "is_abaxial_pressed_leaf", "ect_qc_pass", "vest_gabor_aniso")
   vrp_fields_chk <- if (db_table_exists_safe(conn, "voucher_reproductive_phenology")) tryCatch(DBI::dbListFields(conn, "voucher_reproductive_phenology"), error = function(e) character(0)) else c("corymb_head_count_est", "radiate_head_fraction", "phyllary_tip_melanism_l", "corymb_span_mm")
@@ -245,7 +245,7 @@ connect_packera_db <- function(
     "is_marginal_range_extension"
   )
   mv_fields_chk <- if (db_table_exists_safe(conn, "v_integrative_triage_master")) tryCatch(DBI::dbListFields(conn, "v_integrative_triage_master"), error = function(e) character(0)) else character(0)
-  v_has_concept <- all(c("typified_basionym", "verbatim_taxon_concept", "concept_synonymy_status", "identification_year", "is_open_or_hybrid_concept", "is_sensitive_locality") %in% v_fields_chk)
+  v_has_concept <- all(c("typified_basionym", "verbatim_taxon_concept", "concept_synonymy_status", "identification_year", "is_open_or_hybrid_concept", "is_sensitive_locality", "curation_audit_flags", "image_sha256") %in% v_fields_chk)
   pi_has_latest <- all(c("root_spread_ar", "stolon_bridge_score", "root_crown_width_mm", "root_branching_density") %in% pi_fields_chk)
   el_has_zone <- all(c("leaf_zone", "ect_path", "bbox_x1", "basal_cordate_index", "blade_cie_l_q85_sheet_delta", "is_abaxial_pressed_leaf", "ect_qc_pass", "vest_gabor_aniso") %in% el_fields_chk)
   vrp_has_latest <- all(c("corymb_head_count_est", "radiate_head_fraction", "phyllary_tip_melanism_l", "corymb_span_mm") %in% vrp_fields_chk)

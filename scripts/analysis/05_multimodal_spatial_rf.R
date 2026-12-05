@@ -306,10 +306,10 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   if ("is_primary_duplicate" %in% names(vdf)) vdf <- vdf[is.na(vdf$is_primary_duplicate) | toupper(as.character(vdf$is_primary_duplicate)) %in% c("TRUE", "T", "1"), , drop = FALSE]
   for (px in list(c("latitude", "decimalLatitude"), c("longitude", "decimalLongitude"))) {
     if (!(px[1L] %in% names(vdf))) vdf[[px[1L]]] <- NA_real_; v1 <- suppressWarnings(as.numeric(vdf[[px[1L]]]))
-    if (px[2L] %in% names(vdf)) { v2 <- suppressWarnings(as.numeric(vdf[[px[2L]]])); v1 <- ifelse(is.finite(v1), v1, v2) }
+    if (px[2L] %in% names(vdf)) { v2 <- suppressWarnings(as.numeric(vdf[[px[2L]]])); v1 <- ifelse(is.finite(v2), v2, v1) }
     vdf[[px[1L]]] <- v1
   }
-  hgeo <- is.finite(vdf$latitude) & is.finite(vdf$longitude) & abs(vdf$latitude) <= 90.0 & abs(vdf$longitude) <= 180.0
+  hgeo <- is.finite(vdf$latitude) & is.finite(vdf$longitude) & abs(vdf$latitude) <= 90.0 & abs(vdf$longitude) <= 180.0 & !(abs(vdf$latitude) < 0.01 & abs(vdf$longitude) < 0.01)
   ng_df <- vdf[!hgeo, , drop = FALSE]; vdf <- vdf[hgeo, , drop = FALSE]
   if (nrow(vdf) == 0L) stop("Zero georeferenced vouchers available for Step 05 spatial ecological modeling.")
   dm <- isTRUE(opts$demo); skip_f <- if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else identical(trimws(env_plantmatics_or_packera("PLANTMATICS_SKIP_FIGURES", "PACKERA_SKIP_FIGURES")), "1")

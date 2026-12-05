@@ -24,6 +24,7 @@ from scripts.core.db_schema import (
     _DYNAMIC_TABLE_MIGRATION_SPECS,
     _migrate_dynamic_schema_columns,
     _table_needs_canonical_rebuild,
+    _vouchers_needs_canonical_rebuild,
     init_db_schema,
 )
 
@@ -233,6 +234,7 @@ def upsert_rows_generic(
     rows: Sequence[Mapping[str, Any]],
     pk_cols: Sequence[str],
     preserve_existing_on_null: bool = True,
+    overwrite_cols: Optional[Set[str]] = None,
 ) -> int:
     """
     Parameterized batch UPSERT (`ON CONFLICT(...) DO UPDATE`) for arbitrary rows.
@@ -261,8 +263,12 @@ def upsert_rows_generic(
 
     if non_pk_cols:
         if preserve_existing_on_null:
+            ov_set = overwrite_cols or set()
             updates_sql = ", ".join(
-                f"{c} = COALESCE(excluded.{c}, {table_name}.{c})" for c in non_pk_cols
+                f"{c} = excluded.{c}"
+                if c in ov_set
+                else f"{c} = COALESCE(excluded.{c}, {table_name}.{c})"
+                for c in non_pk_cols
             )
         else:
             updates_sql = ", ".join(f"{c} = excluded.{c}" for c in non_pk_cols)
@@ -291,6 +297,9 @@ def upsert_rows_generic(
     return len(payload)
 
 def _ensure_dynamic_table_migrated(conn: sqlite3.Connection, table_name: str) -> None:
+    if table_name == "vouchers" and _vouchers_needs_canonical_rebuild(conn):
+        _migrate_dynamic_schema_columns(conn)
+        return
     canon_map = {
         "plant_individuals": _CANONICAL_PLANT_INDIVIDUALS_COLS,
         "extracted_leaves": _CANONICAL_EXTRACTED_LEAVES_COLS,
