@@ -369,6 +369,18 @@ def check_environment(args: Optional[argparse.Namespace] = None) -> bool:
     if bio_miss:
         print(f"  [INFO] Optional bioinformatics binaries using native Python/R fallback: {', '.join(bio_miss)}")
 
+    if getattr(args, "strict_db", False):
+        from scripts.data_prep.sqlite_curation_audit_utils import audit_sqlite_database_integrity
+        db_target = Path(getattr(args, "db", None) or (_proj_root / "data" / "plantmatics.sqlite"))
+        db_audit = audit_sqlite_database_integrity(db_target, workspace_root=_proj_root)
+        if db_audit["passed"]:
+            s_info = db_audit["summary"]
+            print(f"  [PASS] Strict SQLite curation audit passed ({s_info['total_vouchers']} vouchers, {s_info['extracted_leaves']} leaves, 0 violations)")
+        else:
+            bad_items = ", ".join(f"{k}={v}" for k, v in db_audit["violations"].items() if v > 0)
+            print(f"  [FAIL] Strict SQLite curation audit failed: {bad_items}")
+            critical_failure = True
+
     # -------------------------------------------------------------------------
     # Readiness Verdict
     # -------------------------------------------------------------------------

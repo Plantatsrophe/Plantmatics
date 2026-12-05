@@ -20,6 +20,7 @@ def reconcile_cross_taxon_exsiccatae_with_db(
     df: pd.DataFrame,
     conn: Any,
     standardize_fn: Optional[Any] = None,
+    update_db_siblings: bool = True,
 ) -> pd.DataFrame:
     """
     Cross-reference `exsiccatae_key` across the full SQLite `vouchers` table so duplicate
@@ -195,6 +196,29 @@ def reconcile_cross_taxon_exsiccatae_with_db(
             conf_vals[pos_i] = bool(conf_vals[pos_i] or row_conf)
             if best_gold_tx and not gold_vals[pos_i] and (not multi_gold or best_gold_from_inrange or r_extra):
                 gold_vals[pos_i] = best_gold_tx
+
+        if update_db_siblings and "exsiccatae_taxonomic_conflict" in v_cols:
+            for drec in db_by_key[ek]:
+                d_cat = str(drec.get("catalogNumber") or "").strip()
+                if not d_cat or d_cat in batch_cats:
+                    continue
+                d_tx = _std_tx(drec)
+                d_extra = _is_extralimital_status(drec)
+                d_conf = (
+                    bool(d_tx and d_tx != best_gold_tx)
+                    if (best_gold_tx and not multi_gold)
+                    else (bool(d_extra and d_tx and d_tx != unanimous_inrange_tx) if unanimous_inrange_tx else True)
+                )
+                if d_conf:
+                    try:
+                        conn.execute(
+                            "UPDATE vouchers SET exsiccatae_taxonomic_conflict = 1, "
+                            "exsiccatae_gold_taxon = COALESCE(NULLIF(?, ''), exsiccatae_gold_taxon) "
+                            "WHERE catalogNumber = ?;",
+                            (best_gold_tx if not multi_gold else "", d_cat),
+                        )
+                    except Exception:
+                        pass
 
     out_df["exsiccatae_taxonomic_conflict"] = conf_vals
     out_df["exsiccatae_gold_taxon"] = gold_vals

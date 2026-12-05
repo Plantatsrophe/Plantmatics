@@ -100,7 +100,7 @@ def parse_determiner_tier(
     elif has_explicit_det:
         identified_by_combined = identified_by
     else:
-        identified_by_combined = history if (history and not _is_missing_identified_by(history)) else identified_by
+        identified_by_combined = ""
 
     if is_open_or_hybrid and not is_type:
         return "Tier_3_Bronze", type_status_clean, identified_by_combined
@@ -250,12 +250,18 @@ def apply_corpus_authority_tiers(
         rec_r = row.get("recordedBy")
         col_norm = normalize_collector("" if (rec_r is None or pd.isna(rec_r)) else str(rec_r))
         sp_val = str(std_sp or "").strip().lower()
-        dt_id_r = row.get("_raw_date_identified") if "_raw_date_identified" in out.columns else row.get("dateIdentified")
+        dt_id_r = (
+            row.get("_raw_date_identified")
+            if "_raw_date_identified" in out.columns
+            else (row.get("dateIdentified") if "dateIdentified" in out.columns else row.get("date_identified_raw"))
+        )
         dt_id_str = "" if (dt_id_r is None or pd.isna(dt_id_r)) else str(dt_id_r).strip()
+        is_zero_stamp = bool(re.match(r"^\s*(?:1[89]\d{2}|20\d{2})-00-00\s*$", dt_id_str))
         id_yr_r = row.get("identification_year") if "identification_year" in out.columns else None
         has_emb_yr = bool(re.search(r"\b(1[89]|20)\d{2}\b", id_str_clean))
-        has_fld_yr = bool(dt_id_str and re.search(r"\b(1[89]|20)\d{2}\b", dt_id_str)) or bool(
-            id_yr_r is not None and not pd.isna(id_yr_r) and re.search(r"\b(1[89]|20)\d{2}\b", str(id_yr_r))
+        has_fld_yr = (not is_zero_stamp) and (
+            bool(dt_id_str and re.search(r"\b(1[89]|20)\d{2}\b", dt_id_str))
+            or bool(id_yr_r is not None and not pd.isna(id_yr_r) and re.search(r"\b(1[89]|20)\d{2}\b", str(id_yr_r)))
         )
         if not has_emb_yr and not has_fld_yr:
             undated_counts[b_key] = undated_counts.get(b_key, 0) + 1
@@ -264,7 +270,7 @@ def apply_corpus_authority_tiers(
             if sp_val:
                 sp_map = undated_species.setdefault(b_key, {})
                 sp_map[sp_val] = sp_map.get(sp_val, 0) + 1
-        elif not has_emb_yr and dt_id_str:
+        if not has_emb_yr and dt_id_str:
             s_key = (inst_key, id_key, dt_id_str)
             stamped_counts[s_key] = stamped_counts.get(s_key, 0) + 1
             if col_norm and col_norm != "unknown":
@@ -298,7 +304,7 @@ def apply_corpus_authority_tiers(
         any(c in out.columns for c in ("_raw_locality", "locality", "verbatimLocality"))
         and any(c in out.columns for c in ("_raw_habitat", "habitat"))
     )
-    has_date_id_cols = any(c in out.columns for c in ("_raw_date_identified", "dateIdentified", "identification_year"))
+    has_date_id_cols = any(c in out.columns for c in ("_raw_date_identified", "dateIdentified", "date_identified_raw", "identification_year"))
 
     new_tiers: List[str] = []
     new_types: List[str] = []
@@ -351,20 +357,28 @@ def apply_corpus_authority_tiers(
         ):
             tier_eval = "Tier_2_Silver"
 
-        if has_date_id_cols and tier_eval == "Tier_1_Gold" and not (ex_gold and std_sp == ex_gold) and t_rank_row == 0:
+        if has_date_id_cols and tier_eval in {"Tier_1_Gold", "Tier_1b_Author_Hypothesis"} and not (ex_gold and std_sp == ex_gold) and t_rank_row == 0:
             inst_key = "" if (inst_raw is None or pd.isna(inst_raw)) else str(inst_raw).strip().upper()
             id_str_row = "" if (id_raw is None or pd.isna(id_raw)) else str(id_raw).strip()
             id_key = re.sub(r"\s+", " ", id_str_row.lower()) if id_str_row else ""
             b_key = (inst_key, id_key)
-            dt_id_r = row.get("_raw_date_identified") if "_raw_date_identified" in out.columns else row.get("dateIdentified")
+            dt_id_r = (
+                row.get("_raw_date_identified")
+                if "_raw_date_identified" in out.columns
+                else (row.get("dateIdentified") if "dateIdentified" in out.columns else row.get("date_identified_raw"))
+            )
             dt_id_str = "" if (dt_id_r is None or pd.isna(dt_id_r)) else str(dt_id_r).strip()
+            is_zero_stamp = bool(re.match(r"^\s*(?:1[89]\d{2}|20\d{2})-00-00\s*$", dt_id_str))
             id_yr_r = row.get("identification_year") if "identification_year" in out.columns else None
             has_emb_yr = bool(id_str_row and re.search(r"\b(1[89]|20)\d{2}\b", id_str_row))
-            has_fld_yr = bool(dt_id_str and re.search(r"\b(1[89]|20)\d{2}\b", dt_id_str)) or bool(
-                id_yr_r is not None and not pd.isna(id_yr_r) and re.search(r"\b(1[89]|20)\d{2}\b", str(id_yr_r))
+            has_fld_yr = (not is_zero_stamp) and (
+                bool(dt_id_str and re.search(r"\b(1[89]|20)\d{2}\b", dt_id_str))
+                or bool(id_yr_r is not None and not pd.isna(id_yr_r) and re.search(r"\b(1[89]|20)\d{2}\b", str(id_yr_r)))
             )
-            is_flagged_row = (not has_emb_yr and not has_fld_yr and b_key in flagged_undated_keys) or (
-                not has_emb_yr and bool(dt_id_str) and (inst_key, id_key, dt_id_str) in flagged_stamped_keys
+            is_flagged_row = (
+                (tier_eval == "Tier_1b_Author_Hypothesis" and is_zero_stamp)
+                or (not has_emb_yr and not has_fld_yr and b_key in flagged_undated_keys)
+                or (not has_emb_yr and bool(dt_id_str) and (inst_key, id_key, dt_id_str) in flagged_stamped_keys)
             )
             if is_flagged_row:
                 det_surnames = set(normalize_determiner_surnames(id_raw))
@@ -379,7 +393,7 @@ def apply_corpus_authority_tiers(
                     for ds in det_surnames
                 )
                 if not collector_matches_det:
-                    tier_eval = "Tier_2_Silver"
+                    tier_eval = "Tier_3_Bronze" if tier_eval == "Tier_1b_Author_Hypothesis" else "Tier_2_Silver"
 
         new_tiers.append(tier_eval)
         prev_type = str(row.get("type_status", "") if not pd.isna(row.get("type_status", "")) else "").strip()

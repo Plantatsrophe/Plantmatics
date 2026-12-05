@@ -198,15 +198,20 @@ screen_within_taxon_env_mcd_outliers <- function(df, X_env_mat, group_vec, activ
     gps_ok_g <- prot$is_gps_gs[idx_g]; dna_ok_g <- prot$is_dna[idx_g]; sym_bad <- rep(FALSE, n_g)
     has_ll_g <- all(is.finite(lat_all[idx_g])) && all(is.finite(lon_all[idx_g]))
     d_km <- if (has_ll_g) 111.32 * sqrt(outer(lat_all[idx_g], lat_all[idx_g], "-")^2 + (outer(lon_all[idx_g], lon_all[idx_g], "-") * cos(mean(lat_all[idx_g]) * pi / 180.0))^2) else NULL
-    bio_j <- grep("^bio[0-9]+", if (!is.null(colnames(Zg))) colnames(Zg) else character(0), ignore.case = TRUE)
-    if (has_ll_g && length(bio_j) >= 1L && any(cand & !dna_ok_g)) {
+    if (has_ll_g && ncol(Zg) >= 1L && any(cand & !dna_ok_g)) {
       for (ci in which(cand & !dna_ok_g)) {
         nbr <- which((seq_len(n_g) != ci) & (!cand) & (d_km[ci, ] <= 180.0))
-        if (length(nbr) >= 4L && max(abs(Zg[ci, bio_j] - apply(Zg[nbr, bio_j, drop = FALSE], 2L, stats::median))) > 4.5) { sym_bad[ci] <- TRUE; gps_ok_g[ci] <- FALSE }
+        if (length(nbr) >= 4L && max(abs(Zg[ci, ] - apply(Zg[nbr, , drop = FALSE], 2L, stats::median))) > 4.5) { sym_bad[ci] <- TRUE; gps_ok_g[ci] <- FALSE }
       }
     }
-    immune_g <- is_t[idx_g] | azonal_vec[idx_g] | dna_ok_g | gps_ok_g
-    seed_i <- which((dna_ok_g | gps_ok_g) & !is_t[idx_g] & !azonal_vec[idx_g])
+    az_eff_g <- azonal_vec[idx_g]
+    if (mean(az_eff_g) >= 0.70 && is.data.frame(df) && ("sgmc_lithology_class" %in% names(df))) {
+      sg_g <- trimws(as.character(df$sgmc_lithology_class[idx_g])); sg_ok <- sg_g[!is.na(sg_g) & nzchar(sg_g)]
+      dom_sg <- if (length(sg_ok) >= 3L) names(sort(table(sg_ok), decreasing = TRUE))[1L] else ""
+      if (nzchar(dom_sg)) az_eff_g <- az_eff_g & (!is.na(sg_g) & (sg_g == dom_sg))
+    }
+    immune_g <- is_t[idx_g] | az_eff_g | dna_ok_g | gps_ok_g
+    seed_i <- which((dna_ok_g | gps_ok_g) & !is_t[idx_g] & !az_eff_g)
     if (has_ll_g && length(seed_i) > 0L && any(cand & !immune_g & prot$is_gs[idx_g] & !sym_bad)) {
       for (ci in which(cand & !immune_g & prot$is_gs[idx_g] & !sym_bad)) {
         ns <- seed_i[d_km[ci, seed_i] <= 150.0]

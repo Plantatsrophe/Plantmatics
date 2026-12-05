@@ -146,36 +146,36 @@ detect_species_adaptive_spatial_outliers <- function(
     idx_tx <- which(tx_v == tx & has_ll & !is_cent)
     nt <- length(idx_tx)
     if (nt < as.integer(min_n_taxon)) next
-    D_km <- .so_haversine_km_mat(lat_v[idx_tx], lon_v[idx_tx])
-    diag(D_km) <- NA_real_
-    mean_d <- rowMeans(D_km, na.rm = TRUE)
-    nn_d <- apply(D_km, 1L, function(r) { f <- r[is.finite(r)]; if (length(f) > 0L) min(f) else NA_real_ })
-    mean_km_out[idx_tx] <- round(mean_d, 2)
-    nn_km_out[idx_tx] <- round(nn_d, 2)
+    g_key <- paste0(exs_v[idx_tx], "|", round(lat_v[idx_tx], 4), "|", round(lon_v[idx_tx], 4))
+    ug <- which(!duplicated(g_key)); map_u <- match(g_key, g_key[ug]); nu <- length(ug)
+    if (nu < 3L) next
+    D_u <- .so_haversine_km_mat(lat_v[idx_tx[ug]], lon_v[idx_tx[ug]])
+    diag(D_u) <- NA_real_
+    mean_u <- rowMeans(D_u, na.rm = TRUE)
+    nn_u <- apply(D_u, 1L, function(r) { f <- r[is.finite(r)]; if (length(f) > 0L) min(f) else NA_real_ })
+    mean_d <- mean_u[map_u]; nn_d <- nn_u[map_u]
+    mean_km_out[idx_tx] <- round(mean_d, 2); nn_km_out[idx_tx] <- round(nn_d, 2)
 
-    q_m <- stats::quantile(mean_d, probs = c(0.25, 0.50, 0.75), na.rm = TRUE, names = FALSE)
+    q_m <- stats::quantile(mean_u, probs = c(0.25, 0.50, 0.75), na.rm = TRUE, names = FALSE)
     iqr_m <- q_m[3L] - q_m[1L]
-    mad_m <- 1.4826 * stats::mad(mean_d, constant = 1.0, na.rm = TRUE)
+    mad_m <- 1.4826 * stats::mad(mean_u, constant = 1.0, na.rm = TRUE)
+    eff_min_mean <- max(15.0, min(as.numeric(min_mean_km), q_m[3L] + 8.0 * max(iqr_m, mad_m, 2.0)))
+    eff_min_nn <- max(15.0, min(as.numeric(min_nn_km), 6.0 * max(iqr_m, mad_m, 2.5)))
+    eff_gap <- max(15.0, min(50.0, 4.0 * max(iqr_m, mad_m, 3.0)))
+    eff_min_u <- min(as.integer(min_n_taxon), nu)
     flag_iqr <- is.finite(mean_d) & is.finite(iqr_m) & (iqr_m > 1e-6) & (mean_d > q_m[3L] + iqr_mult * iqr_m)
     flag_mad <- is.finite(mean_d) & is.finite(mad_m) & (mad_m > 1e-6) & (mean_d > q_m[2L] + mad_mult * mad_m)
-    flag_rj_mean <- .reverse_jackknife_upper(mean_d, min_n = min_n_taxon, min_gap_km = 50.0)
-    flag_rj_nn <- .reverse_jackknife_upper(nn_d, min_n = min_n_taxon, min_gap_km = 50.0) & is.finite(nn_d) & (nn_d >= min_nn_km)
+    flag_rj_mean <- .reverse_jackknife_upper(mean_u, min_n = eff_min_u, min_gap_km = eff_gap)[map_u]
+    flag_rj_nn <- .reverse_jackknife_upper(nn_u, min_n = eff_min_u, min_gap_km = eff_gap)[map_u] & is.finite(nn_d) & (nn_d >= eff_min_nn)
 
-    loc_g <- integer(nt)
-    for (j in seq_len(nt)) {
-      nbrs <- which(is.na(D_km[j, ]) | D_km[j, ] <= local_radius_km)
-      loc_g[j] <- length(unique(exs_v[idx_tx[nbrs]]))
-    }
-    loc_gath_out[idx_tx] <- loc_g
+    loc_u <- vapply(seq_len(nu), function(j) length(unique(exs_v[idx_tx[ug[which(is.na(D_u[j, ]) | D_u[j, ] <= local_radius_km)]]])), integer(1))
+    loc_g <- loc_u[map_u]; loc_gath_out[idx_tx] <- loc_g
 
-    raw_hit <- (flag_iqr | flag_mad | flag_rj_mean | flag_rj_nn) & is.finite(mean_d) & (mean_d >= min_mean_km)
-    # Guard documented multi-gathering regional disjunctions while flagging isolated or out-of-range outliers
-    doc_disj_exempt <- (!is_usda_out[idx_tx]) & (loc_g >= as.integer(min_documented_cluster_gatherings)) & is.finite(nn_d) & (nn_d < min_nn_km)
-    # Also ensure flagged subset is a minority tail (< 25% of species occurrences)
+    raw_hit <- (flag_iqr | flag_mad | flag_rj_mean | flag_rj_nn) & is.finite(mean_d) & (mean_d >= eff_min_mean)
+    doc_disj_exempt <- (!is_usda_out[idx_tx]) & (loc_g >= as.integer(min_documented_cluster_gatherings)) & is.finite(nn_d) & (nn_d < eff_min_nn)
     eff_hit <- raw_hit & !doc_disj_exempt
-    if (sum(eff_hit) > max(1L, as.integer(floor(0.25 * nt)))) {
-      # Keep only the most isolated points when an entire large regional disjunction triggered
-      eff_hit <- eff_hit & (is_usda_out[idx_tx] | (is.finite(nn_d) & nn_d >= min_nn_km & loc_g < as.integer(min_documented_cluster_gatherings)))
+    if (sum(eff_hit[ug]) > max(1L, as.integer(floor(0.25 * nu)))) {
+      eff_hit <- eff_hit & (is_usda_out[idx_tx] | (is.finite(nn_d) & nn_d >= eff_min_nn & loc_g < as.integer(min_documented_cluster_gatherings)))
     }
     for (j in which(eff_hit)) {
       ms <- character(0)

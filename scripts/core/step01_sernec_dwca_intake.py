@@ -15,6 +15,7 @@ import pandas as pd
 
 from scripts.core.coord_hygiene_utils import evaluate_coordinate_centroid_quarantine
 from scripts.core.epa_ecoregions import infer_regional_group
+from scripts.core.step01_catalog_dedup_utils import resolve_symbiota_prior_physical_determination
 from scripts.core.step01_novel_query_utils import parse_putative_novel_qualifier
 
 DEFAULT_SERNEC_DWCA_DIR = Path("data") / "local_private" / "sernec_dwca"
@@ -22,9 +23,7 @@ _VALID_GENERA: Set[str] = {"Packera", "Senecio", "Cineraria"}
 
 
 def _clean_val(val: Any) -> str:
-    if val is None:
-        return ""
-    if isinstance(val, float) and math.isnan(val):
+    if val is None or (isinstance(val, float) and math.isnan(val)):
         return ""
     try:
         if pd.isna(val):
@@ -101,48 +100,49 @@ def _read_dwca_member(source_path: Path, candidates: Sequence[str], usecols: Opt
 
 def _build_multimedia_url_map(mm_df: pd.DataFrame) -> Dict[str, str]:
     """Map Symbiota `coreid` -> highest-resolution image URL (`accessURI` > `goodQualityAccessURI` > `identifier`)."""
-    if mm_df is None or mm_df.empty:
-        return {}
-    key_col = "coreid" if "coreid" in mm_df.columns else ("id" if "id" in mm_df.columns else None)
-    if not key_col:
+    key_col = "coreid" if (mm_df is not None and "coreid" in mm_df.columns) else ("id" if (mm_df is not None and "id" in mm_df.columns) else None)
+    if mm_df is None or mm_df.empty or not key_col:
         return {}
     out: Dict[str, str] = {}
     for _, row in mm_df.iterrows():
         cid = _clean_val(row.get(key_col))
         if not cid or cid in out:
             continue
-        url = ""
         for col in ("accessURI", "goodQualityAccessURI", "identifier", "thumbnailAccessURI"):
-            if col in mm_df.columns:
-                cand = _clean_val(row.get(col))
-                if cand.startswith(("http://", "https://")):
-                    url = cand
-                    break
-        if url:
-            out[cid] = url
+            if col in mm_df.columns and (cand := _clean_val(row.get(col))).startswith(("http://", "https://")):
+                out[cid] = cand
+                break
     return out
 
 
-def _build_identification_history_map(ident_df: pd.DataFrame) -> Dict[str, str]:
-    """Map Symbiota `coreid` -> semicolon-separated determination history strings."""
+def _build_identification_history_maps(
+    ident_df: pd.DataFrame,
+) -> Tuple[Dict[str, str], Dict[str, List[Dict[str, str]]]]:
+    """Map Symbiota `coreid` -> (history_str, structured_rows_list)."""
     if ident_df is None or ident_df.empty:
-        return {}
+        return {}, {}
     key_col = "coreid" if "coreid" in ident_df.columns else ("id" if "id" in ident_df.columns else None)
     if not key_col:
-        return {}
+        return {}, {}
     buckets: Dict[str, List[str]] = {}
+    struct_map: Dict[str, List[Dict[str, str]]] = {}
     for _, row in ident_df.iterrows():
         cid = _clean_val(row.get(key_col))
         if not cid:
             continue
-        det = _clean_val(row.get("identifiedBy"))
-        sci = _clean_val(row.get("scientificName"))
-        dt = _clean_val(row.get("dateIdentified"))
-        rem = _clean_val(row.get("identificationRemarks"))
+        det, sci = _clean_val(row.get("identifiedBy")), _clean_val(row.get("scientificName"))
+        dt, rem = _clean_val(row.get("dateIdentified")), _clean_val(row.get("identificationRemarks"))
+        struct_map.setdefault(cid, []).append(
+            {"identifiedBy": det, "scientificName": sci, "dateIdentified": dt, "identificationRemarks": rem}
+        )
         parts = [p for p in (sci, f"det. {det}" if det else "", dt, rem) if p]
         if parts:
             buckets.setdefault(cid, []).append(" | ".join(parts))
-    return {k: "; ".join(v[:12]) for k, v in buckets.items()}
+    return {k: "; ".join(v[:12]) for k, v in buckets.items()}, struct_map
+
+
+def _build_identification_history_map(ident_df: pd.DataFrame) -> Dict[str, str]:
+    return _build_identification_history_maps(ident_df)[0]
 
 
 def load_sernec_dwca_occurrence_records(
@@ -179,7 +179,7 @@ def load_sernec_dwca_occurrence_records(
         usecols=("coreid", "id", "identifiedBy", "scientificName", "dateIdentified", "identificationRemarks"),
     )
     mm_map = _build_multimedia_url_map(mm_df)
-    hist_map = _build_identification_history_map(ident_df)
+    hist_map, ident_rows_map = _build_identification_history_maps(ident_df)
     target_up = {c.strip().upper() for c in target_catalog_numbers} if target_catalog_numbers else None
 
     records: List[Dict[str, Any]] = []
@@ -206,42 +206,47 @@ def load_sernec_dwca_occurrence_records(
         loc_sec = _opt_int(row.get("localitySecurity"))
         is_sensitive = int(bool(loc_sec and loc_sec > 0) or bool(info_wh))
 
+        verb_id_by = _clean_val(row.get("identifiedBy"))
+        verb_dt_id = _clean_val(row.get("dateIdentified"))
+        rec_by = _clean_val(row.get("recordedBy"))
+        eff_sci, eff_id_by, eff_dt_id, audit_flag = sci, verb_id_by, verb_dt_id, ""
+        rev = resolve_symbiota_prior_physical_determination(
+            verb_id_by, verb_dt_id, rec_by, sci, ident_rows_map.get(cid, ())
+        )
+        if rev is not None:
+            eff_sci = rev["scientificName"] or sci
+            eff_id_by = rev["identifiedBy"]
+            eff_dt_id = rev["dateIdentified"]
+            audit_flag = rev["audit_flag"]
+
         rec: Dict[str, Any] = {
-            "key": f"sernec_{cid or cat}",
-            "catalogNumber": cat,
+            "key": f"sernec_{cid or cat}", "catalogNumber": cat,
             "institutionCode": _clean_val(row.get("institutionCode")) or "SERNEC",
             "basisOfRecord": _clean_val(row.get("basisOfRecord")) or "PRESERVED_SPECIMEN",
-            "occurrenceID": _clean_val(row.get("occurrenceID")),
-            "scientificName": sci,
+            "occurrenceID": _clean_val(row.get("occurrenceID")), "scientificName": eff_sci,
             "acceptedScientificName": _clean_val(row.get("acceptedNameUsage")),
-            "genus": genus,
-            "taxonRank": _clean_val(row.get("taxonRank")),
-            "identifiedBy": _clean_val(row.get("identifiedBy")),
-            "dateIdentified": _clean_val(row.get("dateIdentified")),
+            "genus": genus, "taxonRank": _clean_val(row.get("taxonRank")),
+            "identifiedBy": eff_id_by, "dateIdentified": eff_dt_id,
+            "_verbatim_identified_by": verb_id_by, "_date_identified_raw": verb_dt_id,
+            "curation_audit_flags": audit_flag,
             "identificationRemarks": _clean_val(row.get("identificationRemarks")),
             "taxonRemarks": _clean_val(row.get("taxonRemarks")),
             "identificationQualifier": _clean_val(row.get("identificationQualifier")),
             "occurrenceRemarks": _clean_val(row.get("occurrenceRemarks")),
             "fieldNotes": _clean_val(row.get("fieldNotes")),
             "typeStatus": _clean_val(row.get("typeStatus")),
-            "recordedBy": _clean_val(row.get("recordedBy")),
-            "recordNumber": _clean_val(row.get("recordNumber")),
+            "recordedBy": rec_by, "recordNumber": _clean_val(row.get("recordNumber")),
             "eventDate": _clean_val(row.get("eventDate")),
-            "year": _opt_int(row.get("year")),
-            "month": _opt_int(row.get("month")),
-            "day": _opt_int(row.get("day")),
+            "year": _opt_int(row.get("year")), "month": _opt_int(row.get("month")), "day": _opt_int(row.get("day")),
             "habitat": _clean_val(row.get("habitat")),
             "countryCode": _clean_val(row.get("countryCode")) or "US",
             "country": _clean_val(row.get("country")) or "United States",
             "stateProvince": _clean_val(row.get("stateProvince")),
-            "county": _clean_val(row.get("county")),
-            "locality": _clean_val(row.get("locality")),
-            "decimalLatitude": lat_v,
-            "decimalLongitude": lon_v,
+            "county": _clean_val(row.get("county")), "locality": _clean_val(row.get("locality")),
+            "decimalLatitude": lat_v, "decimalLongitude": lon_v,
             "coordinateUncertaintyInMeters": unc_v,
             "verbatimIdentificationHistory": hist_map.get(cid, ""),
-            "informationWithheld": info_wh,
-            "is_sensitive_locality": is_sensitive,
+            "informationWithheld": info_wh, "is_sensitive_locality": is_sensitive,
             "media": [{"type": "StillImage", "identifier": img_url}] if img_url else [],
             "_source_bundle": source_path.name,
         }
@@ -272,6 +277,9 @@ def hydrate_sqlite_vouchers_from_sernec_dwca(
     if not db_p.is_file() or not archives:
         return stats
 
+    from scripts.core.usda_plants_ranges import load_us_county_spatial_graph
+
+    us_sg = load_us_county_spatial_graph(allow_download=False)
     conn = sqlite3.connect(str(db_p))
     try:
         cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(vouchers)").fetchall()}
@@ -303,37 +311,35 @@ def hydrate_sqlite_vouchers_from_sernec_dwca(
                     continue
                 db_cat, db_lat, db_lon, db_cnty, db_st, db_loc, db_inst, db_open, db_cs = ex
                 updates: Dict[str, Any] = {}
+                if rec.get("verbatimIdentificationHistory") and "verbatim_identification_history" in cols:
+                    updates["verbatim_identification_history"] = rec["verbatimIdentificationHistory"]
+                if rec.get("_verbatim_identified_by") and "verbatim_identified_by" in cols:
+                    updates["verbatim_identified_by"] = rec["_verbatim_identified_by"]
+                if rec.get("_date_identified_raw") and "date_identified_raw" in cols:
+                    updates["date_identified_raw"] = rec["_date_identified_raw"]
 
                 lat_v, lon_v = rec.get("decimalLatitude"), rec.get("decimalLongitude")
                 unc_v = rec.get("coordinateUncertaintyInMeters")
-                if (db_lat is None or db_lon is None) and lat_v is not None and lon_v is not None:
+                if (db_lat is None or db_lon is None) and lat_v is not None and lon_v is not None and not (abs(lat_v) < 0.01 and abs(lon_v) < 0.01):
                     is_q, q_reason = evaluate_coordinate_centroid_quarantine(
-                        lat=lat_v,
-                        lon=lon_v,
+                        lat=lat_v, lon=lon_v,
                         locality=rec.get("locality") or db_loc or "",
                         habitat=rec.get("habitat") or "",
                         county=rec.get("county") or db_cnty or "",
                         state_prov=rec.get("stateProvince") or db_st or "",
-                        uncertainty_m=unc_v,
+                        uncertainty_m=unc_v, us_spatial_graph=us_sg,
                     )
-                    qc_stat = (
-                        "quarantined_centroid_or_inst"
-                        if is_q
-                        else ("high_uncertainty_retained" if unc_v is not None and unc_v > 5000.0 else "valid")
-                    )
-                    updates["decimalLatitude"] = lat_v
-                    updates["decimalLongitude"] = lon_v
+                    qc_stat = "quarantined_centroid_or_inst" if is_q else ("high_uncertainty_retained" if unc_v is not None and unc_v > 5000.0 else "valid")
+                    updates.update({
+                        "decimalLatitude": lat_v, "decimalLongitude": lon_v,
+                        "georef_qc_status": qc_stat, "is_centroid_or_inst_coord": 1 if is_q else 0,
+                        "coord_quarantine_reason": q_reason or "", "is_sensitive_locality": 1,
+                        "regional_group": infer_regional_group(
+                            lat=lat_v, lon=lon_v, state_province=rec.get("stateProvince") or db_st, county=rec.get("county") or db_cnty
+                        ),
+                    })
                     if unc_v is not None:
                         updates["coordinateUncertainty"] = unc_v
-                    updates["georef_qc_status"] = qc_stat
-                    updates["is_centroid_or_inst_coord"] = 1 if is_q else 0
-                    updates["coord_quarantine_reason"] = q_reason or ""
-                    updates["regional_group"] = infer_regional_group(
-                        lat=lat_v, lon=lon_v,
-                        state_province=rec.get("stateProvince") or db_st,
-                        county=rec.get("county") or db_cnty,
-                    )
-                    updates["is_sensitive_locality"] = 1
                     stats["coords_hydrated"] += 1
 
                 if not _clean_val(db_cnty) and _clean_val(rec.get("county")):

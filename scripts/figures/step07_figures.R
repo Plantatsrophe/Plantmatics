@@ -142,7 +142,7 @@ render_step07a_integrative_synthesis_png <- function(
     xlims_m <- robust_quantile_limits_r(sub_m$mx, probs = c(0.01, 0.99), pad_frac = 0.08)
     ylims_m <- robust_quantile_limits_r(sub_m$my, probs = c(0.01, 0.99), pad_frac = 0.08)
     if (!is.null(xlims_m) && !is.null(ylims_m)) p_morph <- p_morph + ggplot2::coord_cartesian(xlim = xlims_m, ylim = ylims_m)
-    sub_a_txt <- if (has_multi_grp_a) "Soft backdrop = Confirmed Species; 50% contours & badges = groups; filled = non-confirmed & Types" else "Soft backdrop = Confirmed Species; filled colored symbols = all non-confirmed calls & Types"
+    sub_a_txt <- if (has_multi_grp_a) "Soft backdrop = Confirmed Species; 50% contours & badges = groups\nFilled colored symbols = all non-confirmed calls & Types" else "Soft backdrop = Confirmed Species; filled colored symbols = all non-confirmed calls & Types"
     p_morph <- p_morph + ggplot2::scale_fill_manual(values = PACKERA_TREATMENT_PALETTE, drop = FALSE) + ggplot2::scale_shape_manual(values = fill_shp_07, drop = FALSE) +
       theme_packera_pub(base_size = 9.4) + ggplot2::theme(legend.position = "none") + ggplot2::labs(title = "A. Integrative Morphospace & Non-Confirmed Calls", subtitle = sub_a_txt, x = x_lbl, y = y_lbl)
   } else {
@@ -152,7 +152,7 @@ render_step07a_integrative_synthesis_png <- function(
       ggplot2::geom_vline(xintercept = 0, linetype = "dotted", color = "#9CA3AF", linewidth = 0.4)
     if (any(is_cf_s)) p_morph <- p_morph + ggplot2::geom_point(data = sub_m[is_cf_s, , drop = FALSE], ggplot2::aes(x = .data$mx, y = .data$my, fill = .data$treatment_call, shape = .data$treatment_call), size = 2.0, stroke = 0.35, color = "#1E3A5F", alpha = 0.42, show.legend = FALSE)
     if (any(!is_cf_s)) p_morph <- p_morph + ggplot2::geom_point(data = sub_m[!is_cf_s, , drop = FALSE], ggplot2::aes(x = .data$mx, y = .data$my, fill = .data$treatment_call, shape = .data$treatment_call), size = 2.6, stroke = 0.48, color = "#111827", alpha = 0.92, show.legend = FALSE)
-    sub_a_sm <- if (has_multi_grp_a) "50% contours & badges = groups; filled symbols = non-confirmed calls (double-ringed = Types)" else "Filled colored symbols encode non-confirmed 5-stage calls (double-ringed = Types)"
+    sub_a_sm <- if (has_multi_grp_a) "50% contours & badges = groups\nFilled symbols = non-confirmed calls (double-ringed = Types)" else "Filled colored symbols encode non-confirmed 5-stage calls (double-ringed = Types)"
     p_morph <- p_morph + ggplot2::scale_fill_manual(values = PACKERA_TREATMENT_PALETTE, drop = FALSE) + ggplot2::scale_shape_manual(values = fill_shp_07, drop = FALSE) +
       theme_packera_pub(base_size = 9.6) + ggplot2::theme(legend.position = "none") + ggplot2::labs(title = "A. Integrative Morphospace & Nomenclatural Type Baseline", subtitle = sub_a_sm, x = x_lbl, y = y_lbl)
   }
@@ -185,7 +185,7 @@ render_step07a_integrative_synthesis_png <- function(
       ms_m <- "EPSG:5070 Albers Equal Area (grey = full range, amber + = DNA, double-ring = Types)"
       if (is.finite(n_quar_nt) && n_quar_nt > 0L) ms_m <- sprintf("%s | %d centroid/inst. excluded", ms_m, n_quar_nt)
       mont_b <- build_step07a_map_montage_gg(pts_g, pts_unc, m_ctx, active_taxa, map_sub = ms_m)
-    } else if (is.null(mont_a) && (length(active_taxa) == 2L) && exists("build_step07a_map_montage_gg", mode = "function")) {
+    } else if (is.null(mont_a) && (length(active_taxa) >= 2L) && exists("build_step07a_map_montage_gg", mode = "function")) {
       ms_d <- "EPSG:5070 Albers (grey = full range; amber + = DNA; double-ring = Types)"
       if (is.finite(n_quar_nt) && n_quar_nt > 0L) ms_d <- sprintf("%s\n%d centroid/inst. non-types excluded", ms_d, n_quar_nt)
       mont_b <- build_step07a_map_montage_gg(pts_g, pts_unc, m_ctx, active_taxa, map_sub = ms_d, ncol_max = 2L, min_groups = 2L, inline_duo = TRUE)

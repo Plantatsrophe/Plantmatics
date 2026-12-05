@@ -179,7 +179,7 @@ build_step07a_map_montage_gg <- function(pts_g, pts_unc, m_ctx, active_taxa, map
   strip_lvls <- .fmt_montage_taxon_strip_07a(keep_tx, cnt_g)
   if (nrow(pg) > 0L) pg$taxon_strip <- factor(.fmt_montage_taxon_strip_07a(pg$plot_group, cnt_g), levels = strip_lvls)
   if (nrow(pu) > 0L) pu$taxon_strip <- factor(.fmt_montage_taxon_strip_07a(pu$plot_group, cnt_g), levels = strip_lvls)
-  ncol_use <- if (isTRUE(inline_duo)) length(keep_tx) else min(as.integer(ncol_max), max(3L, ceiling(sqrt(length(keep_tx)))))
+  ncol_use <- if (isTRUE(inline_duo)) min(2L, length(keep_tx)) else min(as.integer(ncol_max), max(3L, ceiling(sqrt(length(keep_tx)))))
   n_rows <- as.integer(ceiling(length(keep_tx) / ncol_use))
   strip_face <- if (any(grepl("^(Morphotype|Ecotype|Complex|Cluster|Deme)", keep_tx))) "bold" else "bold.italic"
 

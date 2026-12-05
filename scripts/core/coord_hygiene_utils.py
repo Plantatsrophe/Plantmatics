@@ -237,4 +237,16 @@ def evaluate_coordinate_centroid_quarantine(
         if is_centi_deg and ("COORDINATE_ROUNDED" in issue_set or (unc_val is None and admin_only_loc)):
             return True, "coarse_grid_rounded"
 
+    from scripts.core.step01_coord_consensus_utils import detect_dms_concatenation_error, evaluate_polygon_admin_mismatch
+
+    is_dms_bad, dms_reason = detect_dms_concatenation_error(lat_f, lon_f, loc_hab)
+    if is_dms_bad:
+        return True, dms_reason
+    if us_spatial_graph:
+        is_poly_bad, poly_reason = evaluate_polygon_admin_mismatch(
+            lat_f, lon_f, county=county, state_prov=state_prov, us_spatial_graph=us_spatial_graph, hit_county_keys=hit_county_keys
+        )
+        if is_poly_bad:
+            return True, poly_reason
+
     return False, ""

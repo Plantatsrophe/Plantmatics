@@ -8,6 +8,7 @@ import re
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from scripts.core.epa_ecoregions import _US_STATE_ABBR_TO_FULL, _normalize_us_state_name
+from scripts.core.step01_catalog_dedup_utils import canonicalize_voucher_catalog_number
 from scripts.core.step01_harvester_filters import (
     _FATAL_GBIF_GEO_ISSUES,
     _NA_STATE_PROVINCE_BBOXES,
@@ -261,17 +262,9 @@ def ingest_gbif_occurrence_record(
     inst_code = str(rec.get("institutionCode") or rec.get("collectionCode") or "UNKNOWN_INST").strip() or "UNKNOWN_INST"
     inst_norm_up = inst_code.upper()
     gbif_key = str(rec.get("key", ""))
-
-    if raw_catalog and str(raw_catalog).strip():
-        raw_cat_str = str(raw_catalog).strip()
-        clean_cat = _harv.sanitize_filename(raw_cat_str)
-        # Prefix institutionCode onto bare numeric/non-alphabetic accession numbers (e.g. '12345' -> 'GA_12345')
-        if not re.search(r"[A-Za-z]", raw_cat_str) and inst_norm_up not in _harv._INVALID_INSTITUTION_CODES:
-            catalog_number = f"{_harv.sanitize_filename(inst_code)}_{clean_cat}"
-        else:
-            catalog_number = clean_cat
-    else:
-        catalog_number = f"{_harv.sanitize_filename(inst_code)}_{gbif_key}"
+    catalog_number = canonicalize_voucher_catalog_number(
+        raw_catalog, inst_code, gbif_key=gbif_key, sanitize_fn=_harv.sanitize_filename
+    )
 
     prev_inst = catalog_to_inst.get(catalog_number)
     if prev_inst is not None and prev_inst != inst_norm_up and inst_norm_up not in _harv._INVALID_INSTITUTION_CODES:
@@ -370,88 +363,64 @@ def ingest_gbif_occurrence_record(
 
     # 5. Initial Layer 1 + Layer 2 Determiner Tier Stratification
     determiner_tier, type_status, identified_by_clean = _harv.parse_determiner_tier(
-        type_status_raw=rec.get("typeStatus"),
-        identified_by_raw=rec.get("identifiedBy"),
-        recorded_by_raw=rec.get("recordedBy"),
-        history_raw=rec.get("verbatimIdentificationHistory"),
-        institution_code_raw=inst_code,
-        locality_raw=raw_loc_val,
-        habitat_raw=raw_hab_val,
-        dynamic_specialists=None,
-        is_open_or_hybrid=is_open_or_hybrid,
+        type_status_raw=rec.get("typeStatus"), identified_by_raw=rec.get("identifiedBy"),
+        recorded_by_raw=rec.get("recordedBy"), history_raw=rec.get("verbatimIdentificationHistory"),
+        institution_code_raw=inst_code, locality_raw=raw_loc_val, habitat_raw=raw_hab_val,
+        dynamic_specialists=None, is_open_or_hybrid=is_open_or_hybrid,
     )
 
     # 6. North American (CEC / US EPA) Level III Ecoregion Polygon Assignment
     regional_group = _harv.infer_regional_group(
-        lat=lat_val,
-        lon=lon_val,
-        state_province=state_prov,
-        habitat=raw_hab_val,
-        locality=raw_loc_val,
-        county=rec.get("county"),
+        lat=lat_val, lon=lon_val, state_province=state_prov,
+        habitat=raw_hab_val, locality=raw_loc_val, county=rec.get("county"),
     )
 
     verbatim_conflict, verbatim_gold_taxon = _harv._detect_verbatim_identification_conflict(
-        rec=rec,
-        resolved_canonical=(resolved_packera or sci_name_val),
-        determiner_tier=determiner_tier,
+        rec=rec, resolved_canonical=(resolved_packera or sci_name_val), determiner_tier=determiner_tier,
     )
     is_cent_q, coord_q_reason = _harv.evaluate_coordinate_centroid_quarantine(
-        lat=lat_val,
-        lon=lon_val,
-        locality=str(raw_loc_val or ""),
-        habitat=str(raw_hab_val or ""),
-        county=str(rec.get("county") or ""),
-        state_prov=str(state_prov or ""),
-        uncertainty_m=uncertainty_val,
-        issues=issue_set,
-        is_type_specimen=bool(is_rec_type or _harv.classify_nomenclatural_type_rank(type_status)[0] >= 1),
-        us_spatial_graph=us_spatial_graph,
-        hit_county_keys=hit_cks,
+        lat=lat_val, lon=lon_val, locality=str(raw_loc_val or ""), habitat=str(raw_hab_val or ""),
+        county=str(rec.get("county") or ""), state_prov=str(state_prov or ""), uncertainty_m=uncertainty_val,
+        issues=issue_set, is_type_specimen=bool(is_rec_type or _harv.classify_nomenclatural_type_rank(type_status)[0] >= 1),
+        us_spatial_graph=us_spatial_graph, hit_county_keys=hit_cks,
     )
+    doy_val = (
+        float(datetime.date(year_val, month_val, day_val).timetuple().tm_yday)
+        if (year_val is not None and month_val is not None and day_val is not None)
+        else None
+    )
+    raw_id_orig = str(rec.get("_verbatim_identified_by") or rec.get("identifiedBy") or "").strip()
+    raw_dt_orig = str(rec.get("_date_identified_raw") or rec.get("dateIdentified") or "").strip()
+    raw_hist_str = str(rec.get("verbatimIdentificationHistory") or "").strip()
     curated_record = {
-        "catalogNumber": catalog_number,
-        "institutionCode": inst_code,
-        "scientificName": sci_name_val,
-        "species_raw": species_raw_val,
-        "infraspecific_taxon": infraspecific_val,
-        "typified_basionym": typ_bas_val,
+        "catalogNumber": catalog_number, "institutionCode": inst_code,
+        "scientificName": sci_name_val, "species_raw": species_raw_val,
+        "infraspecific_taxon": infraspecific_val, "typified_basionym": typ_bas_val,
         "verbatim_taxon_concept": str(concept_info.get("verbatim_taxon_concept") or ""),
         "concept_synonymy_status": str(concept_info.get("concept_synonymy_status") or "Accepted_Sensu_Stricto"),
         "identification_year": concept_info.get("identification_year"),
         "is_open_or_hybrid_concept": is_open_or_hybrid,
         "is_sensitive_locality": int(bool(rec.get("is_sensitive_locality") or rec.get("_is_sensitive_locality"))),
-        "georef_qc_status": georef_qc_status,
-        "is_centroid_or_inst_coord": bool(is_cent_q),
+        "georef_qc_status": georef_qc_status, "is_centroid_or_inst_coord": bool(is_cent_q),
         "coord_quarantine_reason": str(coord_q_reason or ""),
         "recordedBy": str(rec.get("recordedBy") or "").strip(),
         "recordNumber": str(rec.get("recordNumber") or "").strip(),
-        "identifiedBy": identified_by_clean,
-        "determiner_tier": determiner_tier,
-        "type_status": type_status,
-        "county": rec.get("county") or "",
-        "stateProvince": state_prov or "",
+        "identifiedBy": identified_by_clean, "determiner_tier": determiner_tier, "type_status": type_status,
+        "county": rec.get("county") or "", "stateProvince": state_prov or "",
         "locality": " ; ".join(x for x in (str(raw_loc_val or "").strip(), str(raw_hab_val or "").strip()) if x),
-        "decimalLatitude": lat_val,
-        "decimalLongitude": lon_val,
-        "coordinateUncertainty": uncertainty_val,
-        "year": year_val,
-        "month": month_val,
-        "day": day_val,
-        "eventDate": event_date,
-        "regional_group": regional_group,
-        "image_path": relative_image_path,
-        "exsiccatae_taxonomic_conflict": bool(verbatim_conflict),
-        "exsiccatae_gold_taxon": verbatim_gold_taxon,
-        "_image_url": image_url,
-        "_is_western_rec": bool(is_west_rec),
-        "_is_type_rec": bool(is_rec_type),
+        "decimalLatitude": lat_val, "decimalLongitude": lon_val, "coordinateUncertainty": uncertainty_val,
+        "year": year_val, "month": month_val, "day": day_val, "eventDate": event_date, "doy": doy_val,
+        "regional_group": regional_group, "image_path": relative_image_path,
+        "exsiccatae_taxonomic_conflict": bool(verbatim_conflict), "exsiccatae_gold_taxon": verbatim_gold_taxon,
+        "verbatim_identified_by": raw_id_orig, "date_identified_raw": raw_dt_orig,
+        "verbatim_identification_history": raw_hist_str,
+        "data_source": "SERNEC_DwCA" if rec.get("_source_bundle") else "GBIF",
+        "gbif_key": gbif_key, "curation_audit_flags": str(rec.get("curation_audit_flags") or ""),
+        "_image_url": image_url, "_is_western_rec": bool(is_west_rec), "_is_type_rec": bool(is_rec_type),
         "_raw_identified_by": str(rec.get("identifiedBy") or "").strip(),
         "_raw_date_identified": str(rec.get("dateIdentified") or "").strip(),
-        "_raw_history": str(rec.get("verbatimIdentificationHistory") or "").strip(),
-        "_raw_type_status": str(rec.get("typeStatus") or "").strip(),
-        "_raw_locality": str(raw_loc_val or "").strip(),
-        "_raw_habitat": str(raw_hab_val or "").strip(),
+        "_raw_history": raw_hist_str, "_raw_type_status": str(rec.get("typeStatus") or "").strip(),
+        "_raw_locality": str(raw_loc_val or "").strip(), "_raw_habitat": str(raw_hab_val or "").strip(),
     }
     all_curated_records.append(curated_record)
     if gbif_key and seen_gbif_keys is not None:

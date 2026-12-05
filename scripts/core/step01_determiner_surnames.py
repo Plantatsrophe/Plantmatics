@@ -77,8 +77,8 @@ def _fold_ascii(text: str) -> str:
 
 
 _MISSING_IDENTIFIED_BY_TOKENS: Set[str] = {
-    "", "none", "nan", "null", "na", "n/a", "<na>",
-    "unknown", "unassigned", "unspecified", "unrecorded", "not recorded", "not evident",
+    "", "none", "nan", "null", "na", "n/a", "<na>", "s.d.", "s.d", "sine dato", "no date",
+    "unknown", "unassigned", "unspecified", "unrecorded", "not recorded", "not evident", "not specified",
     "non précisé", "non precise", "indéterminé", "indetermine", "inconnu", "sin determinar", "no determinado",
 }
 _NON_PERSON_DETERMINATION_TOKENS: Tuple[str, ...] = (
@@ -106,9 +106,17 @@ _NON_PERSON_DETERMINATION_TOKENS: Tuple[str, ...] = (
     "idigbio",
     "unverified",
     "unknown",
+    "not specified",
+    "det. unknown",
+    "det. not specified",
     "anonymous",
     "leg. ign",
     "s.n.",
+    "s.d.",
+)
+_BARE_TAXON_IN_DET_REGEX = re.compile(
+    r"^\s*(?:Packera|Senecio|Cineraria|Asteraceae)\b(?![^;|]*\b(?:det\.?|annot\.?|ver\.?|conf\.?)\s+[A-Z])",
+    re.IGNORECASE,
 )
 _FLORA_CITATION_REGEX = re.compile(
     r"\b(?:fide|sensu|sec\.|according\s+to|per|after|following)\s+[A-Z]"
@@ -206,6 +214,8 @@ def _has_non_person_determination_token(val: Optional[Any]) -> bool:
     if not s_low:
         return False
     if any(tok in s_low for tok in _NON_PERSON_DETERMINATION_TOKENS):
+        return True
+    if _BARE_TAXON_IN_DET_REGEX.search(s_raw):
         return True
     return bool(_FLORA_CITATION_REGEX.search(s_raw))
 

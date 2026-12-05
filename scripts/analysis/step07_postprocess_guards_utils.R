@@ -103,7 +103,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       rec_taxa[r] <<- rec_taxa[src_idx]; hybrid_zone_cohesion_pass[r] <<- hybrid_zone_cohesion_pass[src_idx]
       hybrid_parent_1[r] <<- hybrid_parent_1[src_idx]; hybrid_parent_2[r] <<- hybrid_parent_2[src_idx]
       resurrection_basionym[r] <<- resurrection_basionym[src_idx]; triage_prios[r] <<- triage_prios[src_idx]; triage_acts[r] <<- triage_acts[src_idx]
-      if (!grepl("\\[Sheet-Coherent Ramet Consensus\\]", rationales[r])) rationales[r] <<- paste0(rationales[r], " [Sheet-Coherent Ramet Consensus]")
+      src_rat <- sub("[[:space:]]*\\[Sheet-Coherent Ramet Consensus\\]$", "", rationales[src_idx])
+      rationales[r] <<- paste0(src_rat, " [Sheet-Coherent Ramet Consensus]")
     }
     if (any(conf_leaf_s)) {
       ref_conf_r <- s_idx[which(conf_leaf_s)[which.max(w_r[which(conf_leaf_s)])]]
@@ -114,13 +115,20 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
           status_calls[r] <- "Species_Confirmed"; treat_sub[r] <- "Confirmed_Species"; treat_broad[r] <- "Confirmed Species"; rec_taxa[r] <- cl_ctx$sp_clean_vec[r]
           hybrid_zone_cohesion_pass[r] <- FALSE; hybrid_parent_1[r] <- NA_character_; hybrid_parent_2[r] <- NA_character_; resurrection_basionym[r] <- NA_character_
           triage_prios[r] <- "RESOLVED"; triage_acts[r] <- "Accept_Current_Determination"
-          if (!grepl("\\[Sheet-Coherent Ramet Consensus\\]", rationales[r])) rationales[r] <- paste0(rationales[r], " [Sheet-Coherent Ramet Consensus]")
+          ref_rat <- sub("[[:space:]]*\\[Sheet-Coherent Ramet Consensus\\]$", "", rationales[ref_conf_r])
+          rationales[r] <- paste0(ref_rat, " [Sheet-Coherent Ramet Consensus]")
         }
       }
     } else if (any(has_leaf_s)) {
-      cp_idx <- if (any(is_basal_s)) which(is_basal_s) else which(has_leaf_s); best_r <- s_idx[cp_idx[which.max(w_r[cp_idx])]]
+      none_pred_given <- all(is.na(mv$orig_cda_pred_v[s_idx]) | (mv$orig_cda_pred_v[s_idx] != cl_ctx$sp_clean_vec[s_idx]))
+      misid_pool <- which(has_leaf_s & (treat_sub[s_idx] == "Misidentification_Reassign" | status_calls[s_idx] == "Misidentification_Severe"))
+      cp_idx <- if (none_pred_given && length(misid_pool) > 0L) misid_pool else if (any(is_basal_s)) which(is_basal_s) else which(has_leaf_s)
+      best_r <- s_idx[cp_idx[which.max(w_r[cp_idx])]]
       for (r in s_idx) {
         if (r == best_r || st_res$portal_lag_flag[r] || treat_sub[r] == "Hybrid_Introgressant" || isTRUE(hybrid_zone_cohesion_pass[r])) next
+        if ((treat_sub[r] == "Misidentification_Reassign" || status_calls[r] == "Misidentification_Severe") &&
+            (treat_sub[best_r] %in% c("Confirmed_Species", "Ecophenotypic_Plasticity")) &&
+            (is.na(mv$orig_cda_pred_v[best_r]) || mv$orig_cda_pred_v[best_r] != cl_ctx$sp_clean_vec[best_r])) next
         if ((mv$geno_gdi_oversplit_v[r] && treat_sub[best_r] == "Putative_Cryptic_Species") || (mv$tier0_abstain_dv[r] && (treat_sub[best_r] %in% c("Putative_Cryptic_Species", "Subspecies_Ecotype"))) ||
             (isTRUE(mv$cyto_barrier_pass_v[r]) && (treat_sub[best_r] %in% c("Ecophenotypic_Plasticity", "Confirmed_Species")))) next
         if (!is_mixed_r(r, best_r)) copy_ramet_from(r, best_r)

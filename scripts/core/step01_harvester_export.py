@@ -150,9 +150,12 @@ def export_curated_table(
                             "usda_symbol", "usda_county_status", "infraspecific_taxon",
                             "typified_basionym", "verbatim_taxon_concept",
                             "concept_synonymy_status", "identification_year",
-                            "is_open_or_hybrid_concept", "georef_qc_status",
-                            "is_centroid_or_inst_coord", "coord_quarantine_reason",
-                            "spatial_balance_weight",
+                            "is_open_or_hybrid_concept", "is_sensitive_locality",
+                            "georef_qc_status", "is_centroid_or_inst_coord",
+                            "coord_quarantine_reason", "spatial_balance_weight",
+                            "verbatim_identified_by", "date_identified_raw",
+                            "verbatim_identification_history", "data_source",
+                            "gbif_key", "image_sha256", "curation_audit_flags",
                         )
                         sql_cols = list(final_cols) + [
                             c for c in sql_extra if c in df.columns and c not in final_cols

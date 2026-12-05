@@ -98,6 +98,7 @@ def register_subcommands_a(subparsers: Any) -> None:
     # Subcommand: check-env
     p_check = subparsers.add_parser(
         "check-env",
+        aliases=["doctor"],
         help="Run comprehensive preflight environment & dependency diagnostics",
     )
     p_check.add_argument(
@@ -106,6 +107,13 @@ def register_subcommands_a(subparsers: Any) -> None:
         default=False,
         help="Treat warnings (such as missing CUDA) as critical failures.",
     )
+    p_check.add_argument(
+        "--strict-db",
+        action="store_true",
+        default=False,
+        help="Run zero-tolerance SQLite schema, FK, scan, authority, and polygon curation audit.",
+    )
+    p_check.add_argument("--db", type=Path, default=None, help="Optional override path to SQLite database for --strict-db.")
 
     # Subcommand: download-weights
     p_dl = subparsers.add_parser(

@@ -204,7 +204,7 @@ def main() -> None:
     if not args.subcommand:
         parser.error("the following arguments are required: subcommand")
 
-    if args.subcommand == "check-env":
+    if args.subcommand in ("check-env", "doctor"):
         run_check_env(args)
         return
 
