@@ -151,7 +151,7 @@ def run_catalog_and_scan_deduplication(
         conn.execute("DELETE FROM _ghost_cats;")
         conn.executemany("INSERT OR IGNORE INTO _ghost_cats VALUES (?);", [(g,) for g in ghost_cats])
         conn.execute("DELETE FROM plant_individuals WHERE catalogNumber IN (SELECT cat FROM _ghost_cats);")
-        for tb in TIER_B_CAT_TABLES:
+        for tb in (*TIER_B_CAT_TABLES, "voucher_historical_concepts"):
             conn.execute(f"DELETE FROM {tb} WHERE catalogNumber IN (SELECT cat FROM _ghost_cats);")
         conn.execute("DELETE FROM vouchers WHERE catalogNumber IN (SELECT cat FROM _ghost_cats);")
         conn.execute("DROP TABLE _ghost_cats;")
@@ -214,14 +214,14 @@ def run_catalog_and_scan_deduplication(
                 f"UPDATE {opt_tbl} SET catalogNumber = (SELECT new_cat FROM _cat_remap WHERE old_cat = {opt_tbl}.catalogNumber) "
                 f"WHERE catalogNumber IN (SELECT old_cat FROM _cat_remap);"
             )
-        for tb in TIER_B_CAT_TABLES:
+        for tb in (*TIER_B_CAT_TABLES, "voucher_historical_concepts"):
             conn.execute(
                 f"UPDATE OR IGNORE {tb} SET catalogNumber = (SELECT new_cat FROM _cat_remap WHERE old_cat = {tb}.catalogNumber) "
                 f"WHERE catalogNumber IN (SELECT old_cat FROM _cat_remap);"
             )
             conn.execute(f"DELETE FROM {tb} WHERE catalogNumber IN (SELECT old_cat FROM _cat_remap);")
         conn.execute("DROP TABLE _cat_remap;")
-    for tb in TIER_B_CAT_TABLES:
+    for tb in (*TIER_B_CAT_TABLES, "voucher_historical_concepts"):
         conn.execute(f"DELETE FROM {tb} WHERE catalogNumber NOT IN (SELECT catalogNumber FROM vouchers);")
     conn.commit()
     conn.execute("PRAGMA foreign_keys = ON;")

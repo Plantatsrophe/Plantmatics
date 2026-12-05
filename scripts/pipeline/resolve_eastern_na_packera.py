@@ -358,7 +358,7 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument(flag, type=Path, default=None)
     p.add_argument("--only-taxa", action="append", nargs="+", default=[])
     p.add_argument("--exclude-taxon", action="append", default=[])
-    for flag in ("--resume", "--gold-only", "--skip-harvest", "--skip-discovery", "--skip-intraspecific-sweep", "--force", "--summarize-only", "--dry-run"):
+    for flag in ("--resume", "--gold-only", "--skip-harvest", "--skip-discovery", "--skip-intraspecific-sweep", "--stage06-and-synthesis-only", "--force", "--summarize-only", "--dry-run"):
         p.add_argument(flag, action="store_true", default=False)
     return p
 
@@ -412,18 +412,19 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
     parent_dir, genus_dir = ws / "runs" / parent_run_id, ws / "runs" / parent_run_id / "00_genus_wide"
     genus_dir.mkdir(parents=True, exist_ok=True)
     _update_latest_eastern_na_symlink(ws, parent_run_id)
-    statuses: Dict[str, str] = {g1_eff: "skipped_discovery_flag"} if args.skip_discovery else {}
-    if (rc := _run_stage_batch(ws, "", genus_cmds, args, statuses)) != 0:
+    stage06_only = bool(getattr(args, "stage06_and_synthesis_only", False))
+    statuses: Dict[str, str] = {g1_eff: "skipped_discovery_flag"} if (args.skip_discovery or stage06_only) else {}
+    if not stage06_only and (rc := _run_stage_batch(ws, "", genus_cmds, args, statuses)) != 0:
         return rc
     ro_db_file = _resolve_ro_db_path(ws, args.db)
     conn = _open_ro_conn(ro_db_file)
     try:
-        _compile_genus_summary(ws, genus_dir, g1_eff, g2, g3, conn)
+        if not stage06_only:
+            _compile_genus_summary(ws, genus_dir, g1_eff, g2, g3, conn)
         qualifying = discover_qualifying_eastern_species(ws, **disc_kw)
     finally:
-        if conn is not None:
-            conn.close()
-    if not args.summarize_only and (ws / "data" / "taxonomy" / "user_query_vouchers.csv").is_file() and (ws / "runs" / g2).is_dir():
+        if conn is not None: conn.close()
+    if not args.summarize_only and not stage06_only and (ws / "data" / "taxonomy" / "user_query_vouchers.csv").is_file() and (ws / "runs" / g2).is_dir():
         nov_dir = parent_dir / "01_novel_taxa_evaluation"
         if args.force or not (nov_dir / "Novel_Taxa_Consensus_Summary.csv").is_file():
             try:
@@ -434,7 +435,10 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
                 statuses[f"{parent_run_id}/01_novel_taxa_evaluation"] = f"warn_{type(exc_nt).__name__}"
                 print(f"[Novel Taxa Eval Note] Could not complete 01_novel_taxa_evaluation: {exc_nt}", file=sys.stderr)
     sweep_ran = not args.skip_intraspecific_sweep
-    if sweep_ran:
+    if stage06_only and sweep_ran:
+        from scripts.pipeline.step07_infraspecific_monograph_utils import rerun_stage06_for_monograph_species
+        rerun_stage06_for_monograph_species(ws=ws, parent_run_id=parent_run_id, qualifying=qualifying, slugify_fn=slugify_taxon, threads=int(args.threads or 16), species_jobs=int(args.species_jobs or 4))
+    elif sweep_ran:
         sp_jobs = max(1, int(getattr(args, "species_jobs", 1) or 1))
         def _run_sp(sp_name: str) -> Tuple[str, str, int, Dict[str, str]]:
             slug = slugify_taxon(sp_name); sp_pref = f"{parent_run_id}/{slug}/"; st_m: Dict[str, str] = {}
@@ -456,24 +460,23 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
         if sweep_ran:
             compile_complex_resolution_summary(focal_taxon=sp_name, prefix=f"{parent_run_id}/{slug}/", discovery_run_id=g1_eff, workspace_root=ws, db_path=args.db, output_dir=parent_dir / slug)
         th_conn = _open_ro_conn(ro_db_file)
-        try:
-            return _build_master_row(ws, th_conn, parent_run_id, sp_name, cnt, g1_eff, g2, sweep_ran)
+        try: return _build_master_row(ws, th_conn, parent_run_id, sp_name, cnt, g1_eff, g2, sweep_ran)
         finally:
-            if th_conn is not None:
-                th_conn.close()
+            if th_conn is not None: th_conn.close()
 
     if len(qualifying) >= 2:
-        sum_wk = min(len(qualifying), max(1, int(args.threads or os.cpu_count() or 8)), 32)
-        with ThreadPoolExecutor(max_workers=sum_wk) as ex_sum:
+        with ThreadPoolExecutor(max_workers=min(len(qualifying), max(1, int(args.threads or os.cpu_count() or 8)), 32)) as ex_sum:
             master_rows = list(ex_sum.map(_compile_sp_row, qualifying))
     else:
         master_rows = [_compile_sp_row(it) for it in qualifying]
 
+    from scripts.pipeline.step07_infraspecific_monograph_utils import compile_monograph_infraspecific_synthesis
+    _, _, infra_md = compile_monograph_infraspecific_synthesis(parent_dir=parent_dir, species_slugs=[(sp, slugify_taxon(sp)) for sp, _ in qualifying])
     artifacts = (parent_dir / "Eastern_NA_Packera_Master_Synthesis.csv", parent_dir / "Eastern_NA_Packera_Monograph_Report.md", parent_dir / "monograph_run_manifest.json")
     has_cyto = any(r.get("reported_cytotypes") or int(r.get("n_cytovouchers_linked") or 0) > 0 for r in master_rows)
     csv_cols = MASTER_SYNTHESIS_COLS + (("reported_cytotypes", "n_cytovouchers_linked") if has_cyto else ())
     _write_atomic_csv(artifacts[0], csv_cols, master_rows)
-    _write_atomic_text(artifacts[1], _render_monograph_report(parent_run_id, args, g1_eff, g2, g3, master_rows))
+    _write_atomic_text(artifacts[1], _render_monograph_report(parent_run_id, args, g1_eff, g2, g3, master_rows) + infra_md)
     _write_atomic_text(artifacts[2], json.dumps({
         "parent_run_id": parent_run_id, "created_date": datetime.now().astimezone().isoformat(), "unique_id": unique_id,
         "git_commit_sha": _git_commit_sha(ws), "cli_arguments": raw_argv,
@@ -482,8 +485,7 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
     }, indent=2) + "\n")
     try:
         from scripts.figures.monograph_eastern_na_synthesis_fig import render_monograph_eastern_na_synthesis_png
-        mono_png = render_monograph_eastern_na_synthesis_png(parent_dir, master_rows, g2_run_id=g2)
-        if mono_png is not None and mono_png.is_file():
+        if (mono_png := render_monograph_eastern_na_synthesis_png(parent_dir, master_rows, g2_run_id=g2)) is not None and mono_png.is_file():
             artifacts = (*artifacts, mono_png)
     except Exception as exc_mf:
         print(f"[Monograph Figure Note] Could not render Figure_Monograph_Eastern_NA_Synthesis.png: {exc_mf}", file=sys.stderr)

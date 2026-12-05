@@ -262,7 +262,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/figures/step07b_network_figures.R", 320), ("scripts/pipeline/resolve_focal_species_complex.py", 340),
     ("scripts/pipeline/step07_focal_cohort_utils.py", 450), ("scripts/pipeline/step07_focal_stage_runners.py", 450),
     ("scripts/pipeline/step07_focal_parent_run.py", 260), ("scripts/pipeline/step07_focal_report_writer.py", 340),
-    ("scripts/analysis/step07_lineage_diagnosability.R", 300), ("scripts/analysis/step07_diagnosability_key_utils.R", 470),
+    ("scripts/analysis/step07_lineage_diagnosability.R", 315), ("scripts/analysis/step07_diagnosability_key_utils.R", 470),
     ("scripts/analysis/step07_morph_diagnosability_utils.R", 270), ("scripts/pipeline/resolve_eastern_na_packera.py", 500),
     ("scripts/figures/step07_diagnosability_figures.R", 460), ("scripts/figures/step07_diagnosability_single_fig.R", 260),
     ("scripts/figures/step07a_montage_utils.R", 260), ("scripts/figures/step07c_curation_figures.R", 190),
@@ -324,6 +324,13 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/pipeline/evaluate_novel_taxa.py", 460), ("evaluate_packera_sp_nov.sh", 60),
     ("scripts/vision/step02_scale_stature_rescue.py", 380), ("scripts/morphometrics/step04_size_subspace_utils.R", 340),
     ("scripts/tests/test_novel_taxa_overhaul.py", 420), ("scripts/tests/test_size_calibration_and_weighting.py", 360),
+    # Historical infraspecific & heterotypic resurrection modules (Stage 6B)
+    ("scripts/core/db_historical_concepts.py", 330), ("scripts/core/step01_historical_infraspecific_utils.py", 420),
+    ("scripts/core/step01_historical_protologue_specs.py", 330), ("scripts/data_prep/build_historical_infraspecific_registry.py", 440),
+    ("scripts/data_prep/harvest_historical_infraspecific_types.py", 470), ("scripts/analysis/step07_infraspecific_pu_utils.R", 360),
+    ("scripts/analysis/step07_historical_infraspecific_audit.R", 460), ("scripts/analysis/step07_infraspecific_unify_utils.R", 360),
+    ("scripts/figures/step07_infraspecific_figures.R", 380), ("scripts/pipeline/step07_infraspecific_monograph_utils.py", 340),
+    ("scripts/tests/test_historical_infraspecific_resurrection.py", 420),
 )
 
 EXTRA_500_LINE_BOUNDED_MODULES: Tuple[str, ...] = (

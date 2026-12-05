@@ -39,6 +39,11 @@ from scripts.core.db_genomics_cytology_persist import (
     upsert_genomic_samples, upsert_natureserve_subnational_ranges,
     upsert_taxon_backbone_profiles, upsert_taxon_cytology_summary,
 )
+from scripts.core.db_historical_concepts import (
+    HISTORICAL_CONCEPTS_COLUMNS, VOUCHER_HISTORICAL_CONCEPTS_COLUMNS,
+    ensure_historical_concept_tables, load_historical_concepts_for_species,
+    replace_voucher_historical_concepts, upsert_historical_infraspecific_concepts,
+)
 from scripts.core.db_morph_and_rf_persist import (
     _LEAF_EFA_BOOL_COLS, _LEAF_EFA_FLOAT_COLS, _LEAF_EFA_INT_COLS,
     _LEAF_EFA_STR_COLS, _OTU_MORPH_BOOL_COLS, _OTU_MORPH_FLOAT_COLS,
@@ -108,4 +113,7 @@ __all__ = (
     "_table_needs_canonical_rebuild", "_tier_a_step02_needs_rebuild",
     "_rebuild_tier_a_step02_tables_if_needed", "_migrate_dynamic_schema_columns",
     "migrate_database_schema", "init_db_schema",
+    "HISTORICAL_CONCEPTS_COLUMNS", "VOUCHER_HISTORICAL_CONCEPTS_COLUMNS",
+    "ensure_historical_concept_tables", "upsert_historical_infraspecific_concepts",
+    "replace_voucher_historical_concepts", "load_historical_concepts_for_species",
 )

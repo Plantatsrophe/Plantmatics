@@ -238,6 +238,12 @@ def build_cli_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--harvest-infraspecific-types",
+        action="store_true",
+        default=False,
+        help="Run targeted GBIF + iDigBio + SERNEC harvest for missing varietal/heterotypic types and sparse trinomials.",
+    )
+    parser.add_argument(
         "--db",
         type=str,
         default=None,
@@ -267,6 +273,15 @@ def main(argv: list[str] | None = None) -> None:
 
     log_file_path = Path(args.log_file)
     logger = setup_logger(log_file_path=log_file_path, verbose=args.verbose)
+    if getattr(args, "harvest_infraspecific_types", False):
+        from scripts.data_prep.harvest_historical_infraspecific_types import run_targeted_infraspecific_harvest
+        run_targeted_infraspecific_harvest(
+            db_path=Path(args.db) if getattr(args, "db", None) else None,
+            concurrency=args.concurrency,
+            download_images=bool(args.download_images),
+            logger=logger,
+        )
+        return
 
     target_taxa = list(args.taxa) if args.taxa else []
 

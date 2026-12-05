@@ -1,0 +1,445 @@
+#!/usr/bin/env python3
+"""Targeted GBIF, iDigBio, and SERNEC DwC-A harvester for missing varietal/heterotypic types and sparse trinomials."""
+
+from __future__ import annotations
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import datetime
+import hashlib
+import json
+import logging
+from pathlib import Path
+import re
+import sqlite3
+import sys
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+from urllib import parse as _uparse
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from scripts.core.config import PipelineConfig, resolve_max_workers
+from scripts.core.db import (
+    get_db_connection,
+    reconcile_curated_vouchers_csv_with_db,
+    resolve_db_path,
+    upsert_vouchers_records,
+)
+from scripts.core.harvester import VoucherHarvester
+from scripts.core.io_utils import default_http_get, to_text
+from scripts.core.step01_catalog_dedup_utils import canonicalize_voucher_catalog_number
+from scripts.core.step01_sernec_dwca_intake import (
+    discover_sernec_dwca_bundles,
+    load_sernec_dwca_occurrence_records,
+)
+from scripts.core.taxonomy_authority import (
+    apply_corpus_authority_tiers,
+    discover_corpus_authorities,
+    reconcile_cross_taxon_exsiccatae_with_db,
+    setup_logger,
+    stratify_duplicates,
+)
+from scripts.core.usda_plants_ranges import load_us_county_spatial_graph
+from scripts.data_prep.build_historical_infraspecific_registry import sync_historical_registry_and_csv
+from scripts.data_prep.curate_and_harden_sqlite_db import curate_sqlite_database
+
+_USER_AGENT = "Plantmatics-InfraspecificHarvester/1.0 (UNC-Chapel Hill Herbarium)"
+_EASTERN_MONOGRAPH_PARENTS: Tuple[str, ...] = (
+    "Packera anonyma", "Packera antennariifolia", "Packera aurea", "Packera crawfordii",
+    "Packera dubia", "Packera glabella", "Packera indecora", "Packera millefolium",
+    "Packera obovata", "Packera pauciflora", "Packera paupercula", "Packera plattensis",
+    "Packera pseudaurea", "Packera schweinitziana", "Packera serpenticola",
+)
+_TRANSCONTINENTAL_ANCHOR_QUERIES: Tuple[Tuple[str, str], ...] = (
+    ("Packera pseudaurea", "Senecio pseudaureus"),
+    ("Packera pseudaurea", "Packera pseudaurea var. pseudaurea"),
+    ("Packera pseudaurea", "Packera pseudaurea var. flavula"),
+    ("Packera pseudaurea", "Senecio flavulus"),
+    ("Packera paupercula", "Senecio flavovirens"),
+)
+
+
+def _strip_authorship_from_synonym(syn: str) -> str:
+    txt = re.sub(r"\s+", " ", str(syn or "").strip())
+    m_inf = re.match(r"^([A-Za-z-]+\s+[a-z-]+\s+(?:subsp|ssp|var|f|forma)\.?\s+[a-z-]+)\b", txt, re.IGNORECASE)
+    if m_inf:
+        return m_inf.group(1)
+    m_bin = re.match(r"^([A-Za-z-]+\s+[a-z-]+)\b", txt)
+    return m_bin.group(1) if m_bin else txt
+
+
+def _build_query_plan(
+    conn: sqlite3.Connection,
+    sparse_threshold: int = 25,
+) -> Tuple[List[Tuple[str, str, bool]], Dict[str, Tuple[str, ...]]]:
+    """
+    Build `(parent_species, query_scientific_name, types_only)` targets:
+      - `types_only=True`: query `typeStatus=*` for all Eastern + transcontinental parent species & synonyms.
+      - `types_only=False`: query up to 80 StillImage vouchers for sparse concepts (`n_active < sparse_threshold`).
+    """
+    sync_historical_registry_and_csv(db_path=None, sync_db=True)
+    counts = dict(
+        conn.execute(
+            """
+            SELECT concept_id, COUNT(*)
+            FROM voucher_historical_concepts
+            WHERE is_superseded_by_specialist = 0
+            GROUP BY concept_id;
+            """
+        ).fetchall()
+    )
+    cur = conn.cursor()
+    cur.execute(
+        """
+        SELECT concept_id, parent_species, canonical_concept, concept_eval_tier,
+               basionym_name, synonyms_json, synonym_regex_posix
+        FROM historical_infraspecific_concepts
+        WHERE parent_species IN ({});
+        """.format(", ".join(["?"] * len(_EASTERN_MONOGRAPH_PARENTS))),
+        _EASTERN_MONOGRAPH_PARENTS,
+    )
+    cols = [d[0] for d in cur.description or ()]
+    c_rows = [dict(zip(cols, r)) for r in cur.fetchall()]
+
+    queries: List[Tuple[str, str, bool]] = []
+    seen_q: Set[Tuple[str, str, bool]] = set()
+    ere_by_parent: Dict[str, List[str]] = {}
+
+    for sp in _EASTERN_MONOGRAPH_PARENTS:
+        seen_q.add((sp, sp, True))
+        queries.append((sp, sp, True))
+
+    for row in c_rows:
+        parent = str(row["parent_species"])
+        cid = str(row["concept_id"])
+        n_cur = int(counts.get(cid, 0))
+        is_sparse = (row["concept_eval_tier"] == "Full_Resurrection_Test") and (n_cur < sparse_threshold)
+        ere_s = str(row.get("synonym_regex_posix") or "")
+        if is_sparse and ere_s and ere_s != "^$":
+            ere_by_parent.setdefault(parent, []).append(ere_s)
+
+        raw_names: List[str] = []
+        if row.get("basionym_name"):
+            raw_names.append(_strip_authorship_from_synonym(str(row["basionym_name"])))
+        try:
+            for s in json.loads(row.get("synonyms_json") or "[]"):
+                raw_names.append(_strip_authorship_from_synonym(str(s)))
+        except Exception:
+            pass
+        for q_nm in dict.fromkeys(n for n in raw_names if n):
+            k_typ = (parent, q_nm, True)
+            if k_typ not in seen_q:
+                seen_q.add(k_typ)
+                queries.append(k_typ)
+            if is_sparse:
+                k_sp = (parent, q_nm, False)
+                if k_sp not in seen_q:
+                    seen_q.add(k_sp)
+                    queries.append(k_sp)
+
+    for parent, q_nm in _TRANSCONTINENTAL_ANCHOR_QUERIES:
+        for t_flag in (True, False):
+            k_tr = (parent, q_nm, t_flag)
+            if k_tr not in seen_q:
+                seen_q.add(k_tr)
+                queries.append(k_tr)
+
+    return queries, {k: tuple(v) for k, v in ere_by_parent.items()}
+
+
+def _fetch_gbif_query(query_name: str, types_only: bool, limit: int = 80) -> List[Dict[str, Any]]:
+    params: Dict[str, Any] = {
+        "scientificName": query_name,
+        "basisOfRecord": "PRESERVED_SPECIMEN",
+        "mediaType": "StillImage",
+        "limit": min(300, max(10, limit)),
+    }
+    if types_only:
+        params["typeStatus"] = "*"
+    url = f"https://api.gbif.org/v1/occurrence/search?{_uparse.urlencode(params)}"
+    try:
+        raw = to_text(default_http_get(url, timeout=20.0, user_agent=_USER_AGENT))
+        payload = json.loads(raw) if raw.strip() else {}
+        res = payload.get("results") if isinstance(payload, Mapping) else []
+        out: List[Dict[str, Any]] = []
+        for r in res or []:
+            if isinstance(r, dict) and str(r.get("countryCode") or "").upper() in {"US", "CA", ""}:
+                if not r.get("verbatimScientificName"):
+                    r["verbatimScientificName"] = query_name
+                out.append(r)
+        return out
+    except Exception:
+        return []
+
+
+def _fetch_idigbio_query(query_name: str, types_only: bool, limit: int = 60) -> List[Dict[str, Any]]:
+    rq: Dict[str, Any] = {"scientificname": query_name.lower(), "hasImage": True}
+    if types_only:
+        rq["typestatus"] = {"type": "exists"}
+    body = json.dumps({"rq": rq, "limit": min(100, max(10, limit))}).encode("utf-8")
+    headers = {"Accept": "application/json", "Content-Type": "application/json"}
+    try:
+        raw = to_text(
+            default_http_get(
+                "https://search.idigbio.org/v2/search/records",
+                timeout=20.0,
+                user_agent=_USER_AGENT,
+                headers=headers,
+                data=body,
+            )
+        )
+        payload = json.loads(raw) if raw.strip() else {}
+    except Exception:
+        return []
+    items = payload.get("items") if isinstance(payload, Mapping) else []
+    out: List[Dict[str, Any]] = []
+    for it in items or []:
+        if not isinstance(it, Mapping):
+            continue
+        idx = it.get("indexTerms") or {}
+        dwc = it.get("data") or {}
+        cc = str(idx.get("iso_country_code") or dwc.get("dwc:countryCode") or "").upper()
+        if cc not in {"USA", "US", "CAN", "CA", ""}:
+            continue
+        m_ids = idx.get("mediarecords") or []
+        if not m_ids:
+            continue
+        gp = idx.get("geopoint") or {}
+        img_url = f"https://api.idigbio.org/v2/media/{m_ids[0]}?size=fullsize"
+        sci_v = str(dwc.get("dwc:scientificName") or idx.get("scientificname") or query_name)
+        out.append({
+            "key": f"idigbio_{it.get('uuid', '')}",
+            "institutionCode": dwc.get("dwc:institutionCode") or idx.get("institutioncode"),
+            "catalogNumber": dwc.get("dwc:catalogNumber") or idx.get("catalognumber"),
+            "scientificName": sci_v,
+            "verbatimScientificName": sci_v,
+            "verbatimIdentification": dwc.get("dwc:verbatimIdentification") or query_name,
+            "recordedBy": dwc.get("dwc:recordedBy") or idx.get("collector"),
+            "recordNumber": dwc.get("dwc:recordNumber") or idx.get("recordnumber"),
+            "identifiedBy": dwc.get("dwc:identifiedBy"),
+            "dateIdentified": dwc.get("dwc:dateIdentified"),
+            "typeStatus": dwc.get("dwc:typeStatus") or idx.get("typestatus"),
+            "countryCode": "CA" if cc in {"CAN", "CA"} else "US",
+            "stateProvince": dwc.get("dwc:stateProvince") or idx.get("stateprovince"),
+            "county": dwc.get("dwc:county") or idx.get("county"),
+            "locality": dwc.get("dwc:locality") or idx.get("locality"),
+            "decimalLatitude": gp.get("lat") if isinstance(gp, Mapping) else dwc.get("dwc:decimalLatitude"),
+            "decimalLongitude": gp.get("lon") if isinstance(gp, Mapping) else dwc.get("dwc:decimalLongitude"),
+            "coordinateUncertaintyInMeters": dwc.get("dwc:coordinateUncertaintyInMeters"),
+            "eventDate": dwc.get("dwc:eventDate") or idx.get("datecollected"),
+            "year": dwc.get("dwc:year"),
+            "month": dwc.get("dwc:month"),
+            "day": dwc.get("dwc:day"),
+            "media": [{"type": "StillImage", "format": "image/jpeg", "identifier": img_url}],
+        })
+    return out
+
+
+def _compute_sha256(path: Path) -> Optional[str]:
+    if not path.is_file():
+        return None
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def run_targeted_infraspecific_harvest(
+    *,
+    db_path: Optional[Path] = None,
+    sparse_threshold: int = 25,
+    concurrency: int = 24,
+    download_images: bool = True,
+    logger: Optional[logging.Logger] = None,
+) -> Dict[str, Any]:
+    """Harvest missing varietal/heterotypic types and sparse trinomials across GBIF, iDigBio, and SERNEC."""
+    cfg = PipelineConfig.from_yaml()
+    log = logger or setup_logger(log_file_path=Path(cfg.paths.summary_log), verbose=False)
+    eff_db = resolve_db_path(db_path)
+    conn = get_db_connection(eff_db, init_schema=True)
+    try:
+        queries, ere_by_parent = _build_query_plan(conn, sparse_threshold=sparse_threshold)
+        existing_cats: Set[str] = {
+            str(r[0]) for r in conn.execute("SELECT catalogNumber FROM vouchers;").fetchall()
+        }
+        existing_sha: Set[str] = {
+            str(r[0]) for r in conn.execute("SELECT image_sha256 FROM vouchers WHERE image_sha256 IS NOT NULL AND image_sha256 != '';").fetchall()
+        }
+    finally:
+        conn.close()
+
+    log.info(f"[InfraspecificHarvest] Executing {len(queries)} targeted type/trinomial portal queries (workers={min(16, concurrency)})...")
+    raw_hits: List[Tuple[str, Dict[str, Any], bool]] = []
+
+    def _run_one(item: Tuple[str, str, bool]) -> List[Tuple[str, Dict[str, Any], bool]]:
+        parent, q_nm, t_only = item
+        lim = 100 if t_only else 50
+        out_l = [(parent, r, t_only) for r in _fetch_gbif_query(q_nm, t_only, limit=lim)]
+        if t_only or ("var." in q_nm.lower() or "subsp." in q_nm.lower() or q_nm.lower().startswith(("senecio ", "cineraria "))):
+            out_l.extend((parent, r, t_only) for r in _fetch_idigbio_query(q_nm, t_only, limit=40))
+        return out_l
+
+    with ThreadPoolExecutor(max_workers=min(16, max(2, concurrency))) as pool:
+        futs = [pool.submit(_run_one, q) for q in queries]
+        for fut in as_completed(futs):
+            try:
+                raw_hits.extend(fut.result())
+            except Exception:
+                pass
+
+    # Local SERNEC DwC-A scan for unharvested type specimens & sparse (< 25 sheets) historical epithets
+    sparse_toks = (
+        "elliottii", "divisifol", "elongat", "umbratilis", "ashei", "intercurs", "aquiloni",
+        "intercedens", "fastigiat", "tussilagin", "alabamens", "earlei", "angustifol",
+        "lobat", "lyrat", "mississip", "carolinian", "lanceolat", "praelong", "neoscotic",
+        "gypsophil", "firmifol", "gaspens", "victorin", "fallax", "burkei", "discoide", "croce", "atropurpure",
+    )
+    sernec_nontype_cnt: Dict[str, int] = {}
+    for b_path in discover_sernec_dwca_bundles(PROJECT_ROOT):
+        for s_rec in load_sernec_dwca_occurrence_records(b_path, require_image=True, logger=log):
+            t_st = str(s_rec.get("typeStatus") or "").strip()
+            sci_low = " ".join(
+                str(s_rec.get(k) or "") for k in ("scientificName", "verbatimScientificName", "verbatimIdentification", "verbatimIdentificationHistory")
+            ).lower()
+            if t_st:
+                raw_hits.append(("Packera", s_rec, True))
+            else:
+                hit_tok = next((tk for tk in sparse_toks if tk in sci_low), None)
+                if hit_tok and sernec_nontype_cnt.get(hit_tok, 0) < 35:
+                    sernec_nontype_cnt[hit_tok] = sernec_nontype_cnt.get(hit_tok, 0) + 1
+                    raw_hits.append(("Packera", s_rec, False))
+
+    harv = VoucherHarvester(
+        taxa=list(_EASTERN_MONOGRAPH_PARENTS),
+        geographic_scope="north_america",
+        exclude_western=False,
+        include_western=True,
+        countries=["US", "CA"],
+        expand_synonyms=False,
+        concurrency=concurrency,
+        raw_dir=Path(cfg.paths.raw_vouchers_dir),
+        output_csv=Path(cfg.paths.curated_vouchers_csv),
+        db_path=eff_db,
+        usda_county_filter=False,
+        include_ungeoreferenced_state_vouchers=True,
+        logger=log,
+    )
+    try:
+        us_graph = load_us_county_spatial_graph(allow_download=False)
+    except Exception:
+        us_graph = {}
+
+    curated_new: List[Dict[str, Any]] = []
+    seen_cat_keys: Set[Tuple[str, str]] = set()
+    seen_gbif: Set[str] = set()
+    cat_to_inst: Dict[str, str] = {}
+    counters: Dict[str, int] = {"harvested": 0, "retained": 0}
+    cur_year = datetime.date.today().year + 1
+
+    import scripts.core.harvester as _hmod
+    for parent_hint, rec, req_type in raw_hits:
+        inst_guess = str(rec.get("institutionCode") or "").strip()
+        cat_guess = canonicalize_voucher_catalog_number(rec.get("catalogNumber"), inst_guess)
+        if cat_guess and cat_guess in existing_cats:
+            continue
+        is_dir_genus = (parent_hint == "Packera")
+        if not is_dir_genus and not rec.get("acceptedScientificName"):
+            rec["acceptedScientificName"] = parent_hint
+        pre_len = len(curated_new)
+        _hmod.ingest_gbif_occurrence_record(
+            harv, rec, parent_hint, is_dir_genus, cur_year, us_graph,
+            curated_new, seen_cat_keys, cat_to_inst, counters,
+            require_type=req_type, seen_gbif_keys=seen_gbif,
+        )
+        if len(curated_new) > pre_len:
+            added = curated_new[-1]
+            # Enforce canonically prefixed catalogNumber & skip existing sheets
+            c_clean = canonicalize_voucher_catalog_number(added.get("catalogNumber"), added.get("institutionCode"))
+            if not c_clean or c_clean in existing_cats:
+                curated_new.pop()
+                continue
+            added["catalogNumber"] = c_clean
+            added["image_path"] = f"data/raw_vouchers/{c_clean}.webp"
+            existing_cats.add(c_clean)
+
+    log.info(f"[InfraspecificHarvest] Candidate unharvested records passing Gates 0-6: {len(curated_new)}")
+    if not curated_new:
+        reg_stats = sync_historical_registry_and_csv(db_path=eff_db, sync_db=True)
+        return {"n_candidates": 0, "n_ingested": 0, "affected_species": [], **reg_stats}
+
+    df_new = _hmod.pd.DataFrame(curated_new)
+    df_new = apply_corpus_authority_tiers(df_new)
+    df_new = stratify_duplicates(df_new, home_herbarium=cfg.harvesting.home_herbarium)
+
+    if download_images:
+        df_new, _dl_stats = _hmod.download_and_validate_voucher_media(harv, df_new)
+        if df_new is None or df_new.empty:
+            reg_stats = sync_historical_registry_and_csv(db_path=eff_db, sync_db=True)
+            return {"n_candidates": len(curated_new), "n_ingested": 0, "affected_species": [], **reg_stats}
+
+    # Filter out byte-identical multi-barcode scan duplicates against existing SQLite SHA-256 hashes
+    kept_rows: List[Dict[str, Any]] = []
+    for r_dict in df_new.to_dict(orient="records"):
+        rel_img = str(r_dict.get("image_path") or "")
+        img_p = (PROJECT_ROOT / rel_img) if rel_img and not Path(rel_img).is_absolute() else Path(rel_img)
+        if download_images and not img_p.is_file():
+            continue
+        sha = _compute_sha256(img_p) if img_p.is_file() else None
+        if sha and sha in existing_sha:
+            try:
+                img_p.unlink(missing_ok=True)
+            except OSError:
+                pass
+            continue
+        if sha:
+            existing_sha.add(sha)
+            r_dict["image_sha256"] = sha
+        r_dict["data_source"] = "infraspecific_targeted_harvest"
+        kept_rows.append(r_dict)
+
+    affected_sp = sorted({str(r.get("species_standardized") or "") for r in kept_rows if r.get("species_standardized")})
+    if kept_rows:
+        conn = get_db_connection(eff_db, init_schema=True)
+        try:
+            upsert_vouchers_records(conn, kept_rows)
+            reconcile_cross_taxon_exsiccatae_with_db(_hmod.pd.DataFrame(kept_rows), conn)
+            reconcile_curated_vouchers_csv_with_db(conn, Path(cfg.paths.curated_vouchers_csv))
+        finally:
+            conn.close()
+        curate_sqlite_database(db_path=eff_db, workspace_root=PROJECT_ROOT, prune_old_runs=False)
+
+    reg_stats = sync_historical_registry_and_csv(db_path=eff_db, sync_db=True)
+    log.info(
+        f"[InfraspecificHarvest] Ingested {len(kept_rows)} new type/trinomial vouchers across {len(affected_sp)} species: {affected_sp}"
+    )
+    return {
+        "n_candidates": len(curated_new),
+        "n_ingested": len(kept_rows),
+        "affected_species": affected_sp,
+        **reg_stats,
+    }
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    cfg = PipelineConfig.from_yaml()
+    p = argparse.ArgumentParser(description="Targeted GBIF/iDigBio/SERNEC harvester for historical infraspecific types & sparse trinomials.")
+    p.add_argument("--db", type=Path, default=None, help="Optional SQLite DB path override.")
+    p.add_argument("--sparse-threshold", type=int, default=25, help="Minimum active vouchers before skipping non-type trinomial expansion.")
+    p.add_argument("--concurrency", type=int, default=resolve_max_workers(default=24, cap=32, cfg=cfg))
+    p.add_argument("--download-images", action=argparse.BooleanOptionalAction, default=True)
+    args = p.parse_args(list(argv) if argv is not None else None)
+    stats = run_targeted_infraspecific_harvest(
+        db_path=args.db,
+        sparse_threshold=args.sparse_threshold,
+        concurrency=args.concurrency,
+        download_images=bool(args.download_images),
+    )
+    print(json.dumps(stats, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

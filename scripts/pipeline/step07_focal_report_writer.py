@@ -14,6 +14,10 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Sequence
 
 from scripts.pipeline.step07_focal_cohort_utils import NA_TOKENS, _read_csv_rows
+from scripts.pipeline.step07_infraspecific_monograph_utils import (
+    build_focal_stage6b_markdown_section,
+    compute_stage6_aligned_verdict_text,
+)
 
 
 def _nz(val: Any) -> str:
@@ -100,23 +104,17 @@ def render_complex_resolution_markdown(
         if so_counts else ""
     )
 
-    if int(s3.get("n_cohesive_cryptic_otus") or 0) > 0:
-        verdict = (
-            f"We detected a candidate cryptic species inside *{focal_std}* ({s3['n_cohesive_cryptic_otus']} purified "
-            f"plants in shape K = {s3.get('gmm_optimal_k') or 'N/A'}) that separates cleanly from the type baseline."
-        )
-    elif int(s3.get("n_subspecies_ecotype") or 0) > 0:
-        verdict = (
-            f"*{focal_std}* holds together as one species (0 cryptic species), while splitting internally into "
-            f"well-supported habitat or geographic lineages ({s3['n_subspecies_ecotype']} plants flagged at infraspecific rank; "
-            f"shape K = {s3.get('gmm_optimal_k') or 1})."
-        )
-    else:
-        verdict = (
-            f"*{focal_std}* resolves as one cohesive species after we removed {n_purged_before_stage3_otus} misidentified "
-            f"plants ({n_purged_before_stage3_sheets} full sheets) before Stage 3 (shape K = {s3.get('gmm_optimal_k') or 1}; "
-            f"cryptic species = 0)."
-        )
+    s6_rep_dir = (runs_root / str(s6["run_id"]) / "outputs" / "reports") if (s6 is not None and _nz(s6.get("run_id"))) else None
+    s6_diag_rows: List[Dict[str, str]] = _read_csv_rows(s6_rep_dir / "candidate_lineage_diagnosability.csv") if s6_rep_dir else []
+    s6_pair_rows: List[Dict[str, str]] = _read_csv_rows(s6_rep_dir / "candidate_lineage_pairwise_tests.csv") if s6_rep_dir else []
+    s6_key_rows: List[Dict[str, str]] = _read_csv_rows(s6_rep_dir / "dichotomous_key_character_table.csv") if s6_rep_dir else []
+    s6b_sec_lines, s6b_audit_rows = build_focal_stage6b_markdown_section(
+        focal_std=focal_std, s6_rep_dir=s6_rep_dir, section_num=(4 if s6_diag_rows else 3)
+    )
+    verdict = compute_stage6_aligned_verdict_text(
+        focal_std=focal_std, s3=s3, s6_diag_rows=s6_diag_rows, s6b_audit_rows=s6b_audit_rows,
+        n_purged_otus=n_purged_before_stage3_otus, n_purged_sheets=n_purged_before_stage3_sheets,
+    )
 
     eco_line = ""
     if eco_counts or disj_counts:
@@ -147,15 +145,6 @@ def render_complex_resolution_markdown(
             f"*{focal_std}* plants (shape K = {s4.get('gmm_optimal_k') or 'N/A'}; varieties/ecotypes = {s4['n_subspecies_ecotype']}; "
             f"cryptic species = {s4['n_cohesive_cryptic_otus']})."
         )
-
-    s6_diag_rows: List[Dict[str, str]] = []
-    s6_pair_rows: List[Dict[str, str]] = []
-    s6_key_rows: List[Dict[str, str]] = []
-    if s6 is not None and _nz(s6.get("run_id")):
-        s6_rep_dir = runs_root / str(s6["run_id"]) / "outputs" / "reports"
-        s6_diag_rows = _read_csv_rows(s6_rep_dir / "candidate_lineage_diagnosability.csv")
-        s6_pair_rows = _read_csv_rows(s6_rep_dir / "candidate_lineage_pairwise_tests.csv")
-        s6_key_rows = _read_csv_rows(s6_rep_dir / "dichotomous_key_character_table.csv")
 
     s6_bullet = ""
     if s6_diag_rows:
@@ -274,7 +263,9 @@ def render_complex_resolution_markdown(
                     break
             if lc_note:
                 break
-    sec_type_num = 4 if s6_diag_rows else 3
+    if s6b_sec_lines:
+        md_lines.extend(s6b_sec_lines)
+    sec_type_num = 3 + (1 if s6_diag_rows else 0) + (1 if s6b_sec_lines else 0)
     sec_pull_num = sec_type_num + 1
     md_lines.extend(["", f"## {sec_type_num}. Type Specimens and Naming Anchors", ""])
     if type_controls or lc_note:

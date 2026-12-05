@@ -24,15 +24,15 @@ estimate_spatial_autocorrelation_block_size <- function(coords, X_env, default_k
   if (n < 10L) return(list(range_km = default_km, range_m = default_km * 1000.0, range_deg = round(default_km / 111.32, 4)))
   if (n > 2500L) { si <- unique(round(seq(1L, n, length.out = 2500L))); coords <- coords[si, , drop = FALSE]; X_env <- X_env[si, , drop = FALSE] }
   r_km <- tryCatch({
-    d_m <- .haversine_km_safe(coords); d_v <- d_m[upper.tri(d_m)]; if (length(d_v) < 5L) return(default_km)
-    pc1 <- tryCatch(stats::prcomp(X_env, center = TRUE, scale. = TRUE)$x[, 1L], error = function(e) X_env[, 1L])
-    v_v <- outer(pc1, pc1, function(a, b) 0.5 * (a - b)^2)[upper.tri(d_m)]; sill <- stats::var(pc1, na.rm = TRUE)
-    if (!is.finite(sill) || sill <= 1e-8) return(default_km)
-    brks <- unique(stats::quantile(d_v, probs = seq(0.0, 0.8, length.out = 9L), na.rm = TRUE)); if (length(brks) < 3L) return(default_km)
-    bins <- cut(d_v, breaks = brks, include.lowest = TRUE)
-    gb <- tapply(v_v, bins, mean, na.rm = TRUE); db <- tapply(d_v, bins, mean, na.rm = TRUE)
-    ri <- which(gb >= 0.85 * sill)
-    pmax(22.0, pmin(278.0, if (length(ri) > 0L) as.numeric(db[ri[1L]]) else as.numeric(stats::median(d_v, na.rm = TRUE) * 0.25)))
+    d_m <- .haversine_km_safe(coords); d_v <- d_m[upper.tri(d_m)]
+    pc1 <- if (length(d_v) >= 5L) tryCatch(stats::prcomp(X_env, center = TRUE, scale. = TRUE)$x[, 1L], error = function(e) X_env[, 1L]) else numeric(0)
+    sill <- if (length(pc1) > 1L) stats::var(pc1, na.rm = TRUE) else NA_real_
+    brks <- if (is.finite(sill) && sill > 1e-8) unique(stats::quantile(d_v, probs = seq(0.0, 0.8, length.out = 9L), na.rm = TRUE)) else numeric(0)
+    if (length(brks) < 3L) default_km else {
+      v_v <- outer(pc1, pc1, function(a, b) 0.5 * (a - b)^2)[upper.tri(d_m)]; bins <- cut(d_v, breaks = brks, include.lowest = TRUE)
+      gb <- tapply(v_v, bins, mean, na.rm = TRUE); db <- tapply(d_v, bins, mean, na.rm = TRUE); ri <- which(gb >= 0.85 * sill)
+      pmax(22.0, pmin(278.0, if (length(ri) > 0L) as.numeric(db[ri[1L]]) else as.numeric(stats::median(d_v, na.rm = TRUE) * 0.25)))
+    }
   }, error = function(e) default_km)
   if (!is.finite(r_km) || is.na(r_km)) r_km <- default_km
   list(range_km = round(r_km, 2), range_m = round(r_km * 1000.0, 0), range_deg = round(r_km / 111.32, 4))

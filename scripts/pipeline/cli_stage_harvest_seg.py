@@ -119,6 +119,8 @@ def run_harvest(args: argparse.Namespace, cfg: PipelineConfig) -> None:
     elif getattr(args, "harvest_full_continental_range", None) is False:
         cmd.append("--no-harvest-full-continental-range")
 
+    if getattr(args, "harvest_infraspecific_types", False):
+        cmd.append("--harvest-infraspecific-types")
     if args.download_images:
         cmd.append("--download-images")
     if getattr(args, "force", False):

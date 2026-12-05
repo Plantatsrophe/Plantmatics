@@ -1,0 +1,359 @@
+#!/usr/bin/env python3
+"""Regression tests for Stage 6B historical infraspecific & heterotypic resurrection engine."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sqlite3
+import sys
+import tempfile
+import unittest
+from typing import Any, Dict
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from scripts.core.db import (
+    PLANTMATICS_SCHEMA_USER_VERSION,
+    get_db_connection,
+    replace_voucher_historical_concepts,
+    upsert_historical_infraspecific_concepts,
+    upsert_taxon_backbone_profiles,
+    upsert_taxon_synonyms,
+    upsert_vouchers_records,
+)
+from scripts.core.db_schema import _CANONICAL_VOUCHERS_COLS
+from scripts.core.step01_historical_infraspecific_utils import extract_voucher_historical_concept_links
+from scripts.data_prep.build_historical_infraspecific_registry import build_genus_historical_registry_from_db
+from scripts.tests._r_session import run_warm_r_cmd
+
+SKIP_R_COND = (
+    os.environ.get("PLANTMATICS_FAST_AUDIT") == "1"
+    or os.environ.get("PACKERA_FAST_AUDIT") == "1"
+    or shutil.which("Rscript") is None
+)
+
+_PERL_ESC_RE = re.compile(r"(\\[sdwbSDWB]|\(\?:)")
+
+
+class TestHistoricalInfraspecificRegistryAndParser(unittest.TestCase):
+    """Verify Tier-A SQLite invariance, pre-lumping slip recovery, superseding rules, and pure POSIX ERE."""
+
+    def test_sqlite_invariance_and_prelumping_slip_recovery(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="hist_infra_db_") as td:
+            db_p = Path(td) / "test_plantmatics.sqlite"
+            conn = get_db_connection(db_p, init_schema=True)
+            try:
+                v_cols = [r[1] for r in conn.execute("PRAGMA table_info(vouchers);").fetchall()]
+                self.assertEqual(tuple(v_cols), tuple(_CANONICAL_VOUCHERS_COLS))
+                self.assertEqual(len(v_cols), 54)
+                u_ver = conn.execute("PRAGMA user_version;").fetchone()[0]
+                self.assertEqual(u_ver, PLANTMATICS_SCHEMA_USER_VERSION)
+
+                upsert_taxon_backbone_profiles(conn, [
+                    {
+                        "species_standardized": "Packera obovata",
+                        "target_genus": "Packera",
+                        "heterotypic_synonyms_json": json.dumps([
+                            "Senecio rotundus (Britton) Small",
+                            "Senecio obovatus var. rotundus Britton",
+                            "Senecio elliottii Torr. & A.Gray",
+                        ]),
+                    },
+                    {
+                        "species_standardized": "Packera aurea",
+                        "target_genus": "Packera",
+                        "heterotypic_synonyms_json": json.dumps(["Senecio aureus f. ecoronatus Fernald"]),
+                    },
+                    {
+                        "species_standardized": "Packera dubia",
+                        "target_genus": "Packera",
+                        "heterotypic_synonyms_json": json.dumps([
+                            "Senecio tomentosus Michx.",
+                            "Senecio alabamensis Britton ex Small",
+                            "Senecio tomentosus f. alabamensis (Britton ex Small) Fernald",
+                        ]),
+                    },
+                ])
+                upsert_taxon_synonyms(conn, {
+                    "packera paupercula var. balsamitae (muhl. ex willd.) mohlenbr.": "Packera paupercula",
+                    "packera paupercula var. savannarum r.r.kowal": "Packera paupercula",
+                    "senecio gaspensis var. victorinii j.rousseau": "Packera paupercula",
+                })
+                upsert_vouchers_records(conn, [
+                    # 1. Bare binomial folder hiding a 1978 Kowal var. balsamitae slip -> active Candidate_Concept
+                    {
+                        "catalogNumber": "NCU_BALS_1", "institutionCode": "NCU",
+                        "species_standardized": "Packera paupercula", "species_raw": "Packera paupercula",
+                        "scientificName": "Packera paupercula", "identifiedBy": "",
+                        "determiner_tier": "Tier_3_Bronze", "qc_status": "PASS",
+                        "verbatim_identification_history": "Senecio pauperculus var. balsamitae | det. R. R. Kowal | 1978-06-10; Packera paupercula | det. Folder Move | 2015",
+                    },
+                    # 2. Older balsamitae slip superseded by newer 2006 Kowal var. savannarum slip
+                    {
+                        "catalogNumber": "WIS_SAV_1", "institutionCode": "WIS",
+                        "species_standardized": "Packera paupercula", "species_raw": "Packera paupercula var. savannarum",
+                        "scientificName": "Packera paupercula", "identifiedBy": "R. R. Kowal",
+                        "determiner_tier": "Tier_1_Gold", "identification_year": 2006, "qc_status": "PASS",
+                        "verbatim_identification_history": "Senecio pauperculus var. balsamitae | det. Collector | 1952",
+                    },
+                    # 3. Modernized heterotypic type (CAN_10091935 pattern) -> links strictly to victorinii, NOT autonym
+                    {
+                        "catalogNumber": "CAN_VICT_TYPE", "institutionCode": "CAN",
+                        "species_standardized": "Packera paupercula", "species_raw": "Packera paupercula var. paupercula",
+                        "scientificName": "Packera paupercula var. paupercula", "type_status": "Isotype",
+                        "determiner_tier": "Tier_0_Type", "year": 1945, "qc_status": "PASS",
+                        "verbatim_identification_history": "Senecio gaspensis var. victorini | det. J. Rousseau | 1950",
+                    },
+                ])
+
+                concepts, vhc = build_genus_historical_registry_from_db(conn, workspace_root=Path(td))
+                upsert_historical_infraspecific_concepts(conn, concepts)
+                replace_voucher_historical_concepts(conn, vhc)
+
+                c_by_id = {c["concept_id"]: c for c in concepts}
+                # Pure forma vs basionym-backed forma
+                self.assertEqual(c_by_id["packera_aurea__ecoronatus"]["concept_eval_tier"], "Sporadic_Forma_Polymorphism")
+                self.assertEqual(c_by_id["packera_dubia__alabamensis"]["concept_eval_tier"], "Full_Resurrection_Test")
+                # Replaced homotypic synonym Senecio tomentosus must NOT become a candidate segregate of Packera dubia
+                self.assertNotIn("packera_dubia__tomentosa", c_by_id)
+                self.assertNotIn("packera_dubia__tomentosus", c_by_id)
+                # Zero Perl regex escapes across all generated POSIX ERE strings
+                for c in concepts:
+                    ere = str(c.get("synonym_regex_posix") or "")
+                    self.assertIsNone(_PERL_ESC_RE.search(ere), f"Perl escape leaked into {c['concept_id']}: {ere}")
+
+                vhc_map = {(r["catalogNumber"], r["concept_id"]): r for r in vhc}
+                r_bals = vhc_map[("NCU_BALS_1", "packera_paupercula__balsamitae")]
+                self.assertEqual(r_bals["is_superseded_by_specialist"], 0)
+                self.assertAlmostEqual(float(r_bals["authority_weight"]), 0.85, places=2)
+
+                self.assertEqual(vhc_map[("WIS_SAV_1", "packera_paupercula__balsamitae")]["is_superseded_by_specialist"], 1)
+                self.assertEqual(vhc_map[("WIS_SAV_1", "packera_paupercula__savannarum")]["is_superseded_by_specialist"], 0)
+
+                self.assertIn(("CAN_VICT_TYPE", "packera_paupercula__victorinii"), vhc_map)
+                self.assertNotIn(("CAN_VICT_TYPE", "packera_paupercula__autonym_paupercula"), vhc_map)
+            finally:
+                conn.close()
+
+
+_WARM_R_STAGE6B_CODE = r"""
+if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
+args <- commandArgs(trailingOnly = TRUE)
+out_json <- args[1L]; work_dir <- args[2L]
+suppressPackageStartupMessages({ library(jsonlite); library(DBI); library(RSQLite) })
+source("scripts/analysis/07_triage_dashboard_synthesis.R")
+source("scripts/analysis/step07_lineage_diagnosability.R")
+
+# A. Verify Stage 3 retired blind `has_infra` noise when GMM K=1 and niche/phenology are uniform
+df_k1_noise <- data.frame(
+  catalogNumber = sprintf("OBO_%02d", 1:16),
+  plant_individual_id = 0L,
+  species_standardized = rep("Packera obovata", 16L),
+  species_raw = c(rep("Packera obovata", 14L), "Packera obovata var. rotundus", "Packera obovata var. elliottii"),
+  determiner_tier = c(rep("Tier_1_Gold", 14L), "Tier_3_Bronze", "Tier_3_Bronze"),
+  decimalLatitude = seq(35.5, 36.2, length.out = 16L),
+  decimalLongitude = seq(-80.5, -79.8, length.out = 16L),
+  phenological_state = rep("anthesis", 16L),
+  doy = rep(112.0, 16L), delta_doy_resid = rep(0.5, 16L),
+  PC1 = seq(-0.3, 0.3, length.out = 16L), PC2 = rep(0.02, 16L),
+  can1 = seq(-0.3, 0.3, length.out = 16L), can2 = rep(0.02, 16L),
+  cda_predicted_taxon = rep("Packera obovata", 16L), cda_posterior_prob = rep(0.95, 16L),
+  self_morph_mahal_d2 = rep(0.8, 16L),
+  edaphic_best_fit_taxon = rep("Packera obovata", 16L),
+  edaphic_niche_overlap_d = rep(0.92, 16L), edaphic_z_score = rep(0.4, 16L),
+  gmm_cluster = rep(1L, 16L), morphometric_outlier_flag = rep(FALSE, 16L),
+  morph_tier_source = rep("Basal_Rosette", 16L), basal_leaf_count = rep(3L, 16L),
+  stringsAsFactors = FALSE
+)
+res_s3_k1 <- apply_taxonomic_decision_matrix(df_k1_noise, intraspecific_mode = TRUE, gmm_two_delta_bic = 0.0, opts = list(demo = TRUE))
+
+# B. Synthetic SQLite DB & cohort testing PU holdout, Species vs Variety vs Priority Merge vs Synonymy, & Stage 6A/6B unification
+db_file <- file.path(work_dir, "stage6b_test.sqlite")
+con <- DBI::dbConnect(RSQLite::SQLite(), db_file)
+DBI::dbExecute(con, "CREATE TABLE vouchers (catalogNumber TEXT PRIMARY KEY, species_standardized TEXT, qc_status TEXT, type_status TEXT, decimalLongitude REAL, determiner_tier TEXT);")
+DBI::dbExecute(con, "CREATE TABLE historical_infraspecific_concepts (
+  concept_id TEXT PRIMARY KEY, parent_species TEXT, canonical_concept TEXT, epithet_key TEXT,
+  original_rank TEXT, concept_eval_tier TEXT, basionym_name TEXT, publication_year INTEGER,
+  recommended_packera_var_name TEXT, nomenclatural_action_needed TEXT, synonyms_json TEXT,
+  synonym_regex_posix TEXT, type_catalog_numbers TEXT, locus_classicus_state TEXT,
+  locus_classicus_counties TEXT, locus_classicus_lat REAL, locus_classicus_lon REAL,
+  locus_classicus_radius_km REAL, protologue_ecoregions TEXT, protologue_substrate TEXT,
+  diagnostic_organs_note TEXT, updated_at TEXT
+);")
+DBI::dbExecute(con, "CREATE TABLE voucher_historical_concepts (
+  catalogNumber TEXT, concept_id TEXT, parent_species TEXT, canonical_concept TEXT,
+  assignment_role TEXT, assignment_source TEXT, authority_tier TEXT, authority_weight REAL,
+  matched_raw_text TEXT, annotation_year INTEGER, is_nomenclatural_type INTEGER,
+  is_superseded_by_specialist INTEGER, superseded_to_concept TEXT, updated_at TEXT,
+  PRIMARY KEY (catalogNumber, concept_id)
+);")
+
+set.seed(123L)
+N <- 80L
+# 1..20: Sensu stricto allopatric core (Piedmont, 2x, stoloniferous, low wool)
+# 21..36: Concept A (1898 species candidate: Coastal Savanna, 4x cytotype barrier + gdi=0.82, non-overlapping PC1 & stolon)
+# 37..50: Concept B1 (1902 valid variety: Ozark Highlands carbonate, distinct PC2 & wool, no DNA -> Candidate_Species_Pending_DNA)
+# 51..60: Concept B2 (2006 younger duplicate of B1 in Ozark Highlands -> must merge into 1902 B1 by priority!)
+# 61..70: Concept C (1930 plastic synonym overlapping sensu stricto in Piedmont)
+# 71..80: Unannotated sympatric Ozark sheets -> must be held out in U_sym (0 overlap with P_ss) & high-posterior ones enter ledger!
+cats <- sprintf("V_%03d", seq_len(N))
+reg_grp <- c(rep("Piedmont", 20L), rep("Southeastern Plains", 16L), rep("Ozark Highlands", 24L), rep("Piedmont", 10L), rep("Ozark Highlands", 10L))
+lats <- c(runif(20L, 35.5, 36.3), runif(16L, 31.8, 32.5), runif(24L, 37.0, 37.6), runif(10L, 35.6, 36.2), runif(10L, 37.1, 37.5))
+lons <- c(runif(20L, -80.5, -79.5), runif(16L, -84.5, -83.8), runif(24L, -92.8, -91.8), runif(10L, -80.4, -79.6), runif(10L, -92.6, -92.0))
+
+pc1 <- c(rnorm(20L, -2.5, 0.30), rnorm(16L, 3.8, 0.28), rnorm(24L, 0.2, 0.30), rnorm(10L, -2.4, 0.35), rnorm(10L, 0.25, 0.25))
+pc2 <- c(rnorm(20L, -1.5, 0.30), rnorm(16L, -1.2, 0.30), rnorm(24L, 3.4, 0.28), rnorm(10L, -1.4, 0.35), rnorm(10L, 3.45, 0.22))
+ect1 <- pc1 * 0.9 + rnorm(N, 0, 0.15)
+stolon <- c(rnorm(20L, 0.85, 0.05), rnorm(16L, 0.05, 0.03), rnorm(24L, 0.12, 0.04), rnorm(10L, 0.83, 0.06), rnorm(10L, 0.11, 0.04))
+wool <- c(rnorm(20L, -2.0, 0.4), rnorm(16L, -1.8, 0.4), rnorm(24L, 6.5, 0.5), rnorm(10L, -1.9, 0.4), rnorm(10L, 6.6, 0.4))
+ph <- c(rnorm(20L, 5.2, 0.2), rnorm(16L, 4.5, 0.2), rnorm(24L, 7.5, 0.2), rnorm(10L, 5.3, 0.2), rnorm(10L, 7.5, 0.2))
+sand <- c(rnorm(20L, 45, 5), rnorm(16L, 88, 3), rnorm(24L, 22, 4), rnorm(10L, 46, 5), rnorm(10L, 21, 4))
+ploidy <- c(rep(2L, 20L), rep(4L, 16L), rep(NA_integer_, 44L))
+gdi <- c(rep(0.10, 20L), rep(0.82, 16L), rep(NA_real_, 44L))
+eco6a <- c(rep("Ecotype_1_fine_soil_ph_Low", 20L), rep("Ecotype_3_fine_soil_sand_High", 16L), rep("Ecotype_2_fine_soil_ph_High", 24L), rep("Ecotype_1_fine_soil_ph_Low", 10L), rep("Ecotype_2_fine_soil_ph_High", 10L))
+
+df_sim <- data.frame(
+  catalogNumber = cats, plant_individual_id = 0L, institutionCode = rep(c("NCU", "MO", "NY", "US"), length.out = N),
+  species_standardized = rep("Packera testtaxon", N), species_raw = rep("Packera testtaxon", N),
+  determiner_tier = rep("Tier_1_Gold", N), is_type_specimen = seq_len(N) %in% c(1L, 21L, 37L),
+  type_status = ifelse(seq_len(N) %in% c(1L, 21L, 37L), "Holotype", ""),
+  typified_basionym = ifelse(seq_len(N) == 1L, "Packera testtaxon", ifelse(seq_len(N) == 21L, "Senecio alpha", ifelse(seq_len(N) == 37L, "Packera testtaxon var. beta", ""))),
+  concept_synonymy_status = ifelse(seq_len(N) %in% c(21L, 37L), "Heterotypic_Synonym", "Homotypic_Synonym"),
+  exsiccatae_key = paste0("coll_", seq_len(N)), stateProvince = rep("NC", N), county = rep("Wake", N),
+  regional_group = reg_grp, decimalLatitude = lats, decimalLongitude = lons,
+  is_calibrated_mm = TRUE, is_centroid_or_inst_coord = 0L, is_edaphic_eligible_coord = TRUE,
+  is_active_anthesis = TRUE, hopkins_adjusted_doy = c(rep(110, 20L), rep(138, 16L), rep(112, 44L)),
+  PC1 = pc1, PC2 = pc2, PC3 = rnorm(N, 0, 0.4), ECT_PC1 = ect1, ECT_PC2 = pc2 * 0.8,
+  solidity = plogis(pc1 * 0.3), circularity = plogis(-pc2 * 0.2), aspect_ratio = exp(pc1 * 0.15),
+  stolon_bridge_score = stolon, blade_cie_l_q85_sheet_delta = wool, log1p_capitulum_count = rep(2.2, N),
+  fine_soil_ph = ph, fine_soil_sand = sand, lithic_outcrop_index = plogis((ph - 6.0) * 1.5),
+  bio1_temp_mean = rnorm(N, 15, 1.2), bio12_precip_annual = rnorm(N, 1150, 80),
+  voucher_ploidy_level = ploidy, coalescent_gdi = gdi, ecotype_regime = eco6a,
+  sensu_stricto_ecotype_regime = rep("Ecotype_1_fine_soil_ph_Low", N),
+  morph_tier_source = rep("Basal_Rosette", N), stringsAsFactors = FALSE
+)
+
+DBI::dbWriteTable(con, "vouchers", data.frame(
+  catalogNumber = cats, species_standardized = "Packera testtaxon", qc_status = "PASS",
+  type_status = df_sim$type_status, decimalLongitude = lons, determiner_tier = "Tier_1_Gold", stringsAsFactors = FALSE
+), append = TRUE)
+
+c_tbl <- data.frame(
+  concept_id = c("packera_testtaxon__alpha", "packera_testtaxon__beta", "packera_testtaxon__beta_young", "packera_testtaxon__gamma", "packera_testtaxon__ecoronata"),
+  parent_species = rep("Packera testtaxon", 5L),
+  canonical_concept = c("Packera testtaxon var. alpha", "Packera testtaxon var. beta", "Packera testtaxon var. beta_young", "Packera testtaxon var. gamma", "Packera testtaxon f. ecoronata"),
+  epithet_key = c("alpha", "beta", "beta_young", "gamma", "ecoronata"),
+  original_rank = c("species_basionym", "var.", "var.", "var.", "f."),
+  concept_eval_tier = c(rep("Full_Resurrection_Test", 4L), "Sporadic_Forma_Polymorphism"),
+  basionym_name = c("Senecio alpha", "Packera testtaxon var. beta", "Packera testtaxon var. beta_young", "Senecio gamma", "Senecio testtaxon f. ecoronata"),
+  publication_year = c(1898L, 1902L, 2006L, 1930L, 1945L),
+  recommended_packera_var_name = c("Packera testtaxon var. alpha", "Packera testtaxon var. beta", "Packera testtaxon var. beta_young", "Packera testtaxon var. gamma", "Packera testtaxon f. ecoronata"),
+  nomenclatural_action_needed = c("Requires_Packera_Comb_et_Stat_Nov", "Existing_Packera_Comb_Available", "Existing_Packera_Comb_Available", "Requires_Packera_Comb_Nov", "Sporadic_Forma_No_Varietal_Transfer"),
+  synonyms_json = rep("[]", 5L), synonym_regex_posix = rep("^$", 5L),
+  type_catalog_numbers = c("V_021", "V_037", "", "", ""),
+  locus_classicus_state = c("GA", "MO", "MO", "NC", "NC"), locus_classicus_counties = rep("", 5L),
+  locus_classicus_lat = c(32.1, 37.3, 37.3, 35.9, 35.9), locus_classicus_lon = c(-84.1, -92.3, -92.3, -80.0, -80.0),
+  locus_classicus_radius_km = rep(35.0, 5L),
+  protologue_ecoregions = c("Southeastern Plains", "Ozark Highlands", "Ozark Highlands", "Piedmont", "Piedmont"),
+  protologue_substrate = c("Coastal_Sand", "Carbonate_Limestone", "Carbonate_Limestone", "Upland", "Upland"),
+  diagnostic_organs_note = rep("test", 5L), updated_at = rep("2026-12-05", 5L), stringsAsFactors = FALSE
+)
+DBI::dbWriteTable(con, "historical_infraspecific_concepts", c_tbl, append = TRUE)
+
+vhc_tbl <- rbind(
+  data.frame(catalogNumber = "V_001", concept_id = "packera_testtaxon__autonym", parent_species = "Packera testtaxon", canonical_concept = "Packera testtaxon var. testtaxon", assignment_role = "Homotypic_Parent_Type", assignment_source = "Nomenclatural_Type", authority_tier = "Tier_0_Type", authority_weight = 1.0, matched_raw_text = "Packera testtaxon", annotation_year = 1850L, is_nomenclatural_type = 1L, is_superseded_by_specialist = 0L, superseded_to_concept = "", updated_at = "2026", stringsAsFactors = FALSE),
+  data.frame(catalogNumber = cats[21:36], concept_id = "packera_testtaxon__alpha", parent_species = "Packera testtaxon", canonical_concept = "Packera testtaxon var. alpha", assignment_role = "Candidate_Concept", assignment_source = "Specialist_Annotation", authority_tier = "Tier_1_Gold", authority_weight = c(1.0, rep(0.85, 15L)), matched_raw_text = "Senecio alpha", annotation_year = 1990L, is_nomenclatural_type = c(1L, rep(0L, 15L)), is_superseded_by_specialist = 0L, superseded_to_concept = "", updated_at = "2026", stringsAsFactors = FALSE),
+  data.frame(catalogNumber = cats[37:50], concept_id = "packera_testtaxon__beta", parent_species = "Packera testtaxon", canonical_concept = "Packera testtaxon var. beta", assignment_role = "Candidate_Concept", assignment_source = "Specialist_Annotation", authority_tier = "Tier_1_Gold", authority_weight = c(1.0, rep(0.85, 13L)), matched_raw_text = "var. beta", annotation_year = 2002L, is_nomenclatural_type = c(1L, rep(0L, 13L)), is_superseded_by_specialist = 0L, superseded_to_concept = "", updated_at = "2026", stringsAsFactors = FALSE),
+  data.frame(catalogNumber = cats[51:60], concept_id = "packera_testtaxon__beta_young", parent_species = "Packera testtaxon", canonical_concept = "Packera testtaxon var. beta_young", assignment_role = "Candidate_Concept", assignment_source = "Specialist_Annotation", authority_tier = "Tier_1_Gold", authority_weight = 0.85, matched_raw_text = "var. beta_young", annotation_year = 2006L, is_nomenclatural_type = 0L, is_superseded_by_specialist = 0L, superseded_to_concept = "", updated_at = "2026", stringsAsFactors = FALSE),
+  data.frame(catalogNumber = cats[61:70], concept_id = "packera_testtaxon__gamma", parent_species = "Packera testtaxon", canonical_concept = "Packera testtaxon var. gamma", assignment_role = "Candidate_Concept", assignment_source = "Historical_Annotation_Slip", authority_tier = "Tier_2_Silver", authority_weight = 0.85, matched_raw_text = "var. gamma", annotation_year = 1940L, is_nomenclatural_type = 0L, is_superseded_by_specialist = 0L, superseded_to_concept = "", updated_at = "2026", stringsAsFactors = FALSE),
+  data.frame(catalogNumber = "V_005", concept_id = "packera_testtaxon__ecoronata", parent_species = "Packera testtaxon", canonical_concept = "Packera testtaxon f. ecoronata", assignment_role = "Forma_Polymorphism", assignment_source = "Primary_Voucher_Label", authority_tier = "Tier_2_Silver", authority_weight = 0.85, matched_raw_text = "f. ecoronata", annotation_year = 1950L, is_nomenclatural_type = 0L, is_superseded_by_specialist = 0L, superseded_to_concept = "", updated_at = "2026", stringsAsFactors = FALSE)
+)
+DBI::dbWriteTable(con, "voucher_historical_concepts", vhc_tbl, append = TRUE)
+DBI::dbDisconnect(con)
+
+# Verify PU sympatric holdout directly on beta
+pu_beta <- build_concept_pu_partition(df_sim, c_tbl[c_tbl$concept_id == "packera_testtaxon__beta", , drop = FALSE], vhc_tbl, "Packera testtaxon")
+pu_no_leak <- (length(intersect(pu_beta$idx_usym, pu_beta$idx_ss)) == 0L) && all(71:80 %in% pu_beta$idx_usym)
+
+lin6a <- assign_stage06_candidate_lineages(df_sim, min_n = 5L)
+mc6a <- select_stage06_morph_features(df_sim, lineage_vec = lin6a$lineage)
+oof6a <- run_candidate_lineage_oof_cda(df_sim, lin6a$lineage, mc6a)
+pw6a <- augment_pairwise_niche_and_pheno(df_sim, lin6a$lineage, oof6a$pair_df)
+key6a <- build_dichotomous_key_table(df_sim, lin6a$lineage)
+diag6a <- adjudicate_lineage_ranks(df_sim, lin6a, oof6a, pw6a, key6a, "Packera testtaxon")
+
+rep_dir <- file.path(work_dir, "reports"); fig_dir <- file.path(work_dir, "figures")
+dir.create(rep_dir, recursive = TRUE); dir.create(fig_dir, recursive = TRUE)
+s6b <- run_stage06b_historical_resurrection(df_sim, lin6a, diag6a, "Packera testtaxon", rep_dir, fig_dir, db_path = db_file)
+
+aud <- s6b$audit_6b
+png_p <- file.path(fig_dir, "Figure_Infraspecific_Resurrection_Packera_testtaxon.png")
+det_p <- file.path(rep_dir, "curatorial_infraspecific_determinations.csv")
+forma_p <- file.path(rep_dir, "forma_polymorphism_audit.csv")
+
+write_json(list(
+  s3_k1_calls = unique(as.character(res_s3_k1$taxonomic_treatment_subtype)),
+  pu_no_leak = pu_no_leak,
+  verdicts = stats::setNames(as.list(as.character(aud$taxonomic_verdict)), as.character(aud$concept_id)),
+  pending_dna = stats::setNames(as.list(as.logical(aud$candidate_species_pending_dna)), as.character(aud$concept_id)),
+  merged_into = stats::setNames(as.list(as.character(aud$merged_into_priority_concept)), as.character(aud$concept_id)),
+  matched_6a = stats::setNames(as.list(as.character(aud$matched_stage6a_ecotype)), as.character(aud$concept_id)),
+  diag6a_bas = stats::setNames(as.list(as.character(s6b$diag_6a$available_basionym)), as.character(s6b$diag_6a$candidate_lineage)),
+  has_key_md = nzchar(s6b$key_md),
+  png_exists = file.exists(png_p) && (file.info(png_p)$size > 5000),
+  det_count = if (file.exists(det_p)) nrow(utils::read.csv(det_p)) else 0L,
+  forma_exists = file.exists(forma_p)
+), out_json, auto_unbox = TRUE)
+"""
+
+
+@unittest.skipIf(SKIP_R_COND, "Skipping warm-R Stage 6B resurrection suite under fast audit or missing Rscript.")
+class TestWarmRStage06BResurrectionEngine(unittest.TestCase):
+    """End-to-end warm-R tests for PU holdout, 4-tier verdicts, priority merging, Stage 6A/6B unification, and 300-DPI plate."""
+
+    res: Dict[str, Any] = {}
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        with tempfile.TemporaryDirectory(prefix="stage6b_warm_r_") as td:
+            tmp = Path(td)
+            r_p, out_j = tmp / "probe_s6b.R", tmp / "out.json"
+            r_p.write_text(_WARM_R_STAGE6B_CODE, encoding="utf-8")
+            proc = run_warm_r_cmd(["Rscript", str(r_p), str(out_j), str(tmp)], stage_key="step07", cwd=PROJECT_ROOT, skip_figures=False)
+            if proc.returncode != 0:
+                raise AssertionError(f"Warm R Stage 6B probe failed ({proc.returncode}):\n{proc.stdout}\n{proc.stderr}")
+            cls.res = json.loads(out_j.read_text(encoding="utf-8"))
+
+    def test_retired_stage3_has_infra_and_pu_non_circularity(self) -> None:
+        s3_c = self.res["s3_k1_calls"]
+        s3_list = [s3_c] if isinstance(s3_c, str) else list(s3_c)
+        self.assertEqual(s3_list, ["Confirmed_Species"])
+        self.assertTrue(self.res["pu_no_leak"])
+
+    def test_four_tier_verdicts_priority_merge_stage6a_unification_and_outputs(self) -> None:
+        v = self.res["verdicts"]
+        self.assertEqual(v["packera_testtaxon__alpha"], "Resurrect_as_Distinct_Species")
+        self.assertEqual(v["packera_testtaxon__beta"], "Recognize_Valid_Variety")
+        self.assertTrue(self.res["pending_dna"]["packera_testtaxon__beta"])
+        # Younger sister variety (2006) merges into elder 1902 variety by ICN priority
+        self.assertEqual(v["packera_testtaxon__beta_young"], "Retain_in_Synonymy")
+        self.assertEqual(self.res["merged_into"]["packera_testtaxon__beta_young"], "Packera testtaxon var. beta")
+        # Plastic synonym fails 75% rule & niche shift
+        self.assertEqual(v["packera_testtaxon__gamma"], "Retain_in_Synonymy")
+        # Unsupervised Stage 6A ecotypes adopt validated Stage 6B ICN names
+        self.assertTrue(nz := bool(self.res["matched_6a"]["packera_testtaxon__beta"]))
+        self.assertTrue(nz)
+        self.assertTrue(self.res["has_key_md"])
+        self.assertTrue(self.res["png_exists"])
+        self.assertGreaterEqual(int(self.res["det_count"]), 5)
+        self.assertTrue(self.res["forma_exists"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -19,6 +19,10 @@ suppressPackageStartupMessages(for (pkg in c("MASS", "ggplot2", "optparse")) if 
 .src_s06d("analysis/step07_diagnosability_key_utils.R", "build_stage06_diagnosability_keys")
 .src_s06d("figures/step07_diagnosability_figures.R", "render_lineage_diagnosability_png")
 .src_s06d("figures/step07_diagnosability_single_fig.R", "render_single_lineage_diagnosability_png")
+.src_s06d("analysis/step07_infraspecific_pu_utils.R", "build_concept_pu_partition")
+.src_s06d("analysis/step07_historical_infraspecific_audit.R", "evaluate_single_historical_concept_r")
+.src_s06d("analysis/step07_infraspecific_unify_utils.R", "run_stage06b_historical_resurrection")
+.src_s06d("figures/step07_infraspecific_figures.R", "render_infraspecific_resurrection_png")
 
 .write_csv_atomic_s06d <- function(df_obj, path_out) {
   if (exists("write_packera_csv_atomic", mode = "function")) return(write_packera_csv_atomic(df_obj, path_out, use_dt = FALSE, na = ""))
@@ -247,6 +251,13 @@ main_stage06_diagnosability <- function() {
   key_df <- build_dichotomous_key_table(merged, lin_res$lineage)
   sep_axes_res <- select_stage06_separating_eco_axes(merged, lin_res$lineage, key_df = key_df)
   diag_df <- adjudicate_lineage_ranks(merged, lin_res, oof_res, pair_df, key_df, opts$focal_taxon, sep_axes_res = sep_axes_res)
+  out_tables <- file.path(out_run_dir, "data", "tables")
+  out_reports <- file.path(out_run_dir, "outputs", "reports")
+  out_figs <- file.path(out_run_dir, "outputs", "figures")
+  if (exists("run_stage06b_historical_resurrection", mode = "function") && !isTRUE(opts$demo)) {
+    s6b_out <- run_stage06b_historical_resurrection(merged, lin_res, diag_df, opts$focal_taxon, out_reports, out_figs)
+    diag_df <- s6b_out$diag_6a
+  }
 
   rank_map <- stats::setNames(diag_df$recommended_rank, diag_df$candidate_lineage)
   bas_map <- stats::setNames(diag_df$available_basionym, diag_df$candidate_lineage)
@@ -260,9 +271,6 @@ main_stage06_diagnosability <- function() {
   tq_out$lineage_recommended_rank <- ifelse(base_lin %in% names(rank_map), rank_map[base_lin], "")
   tq_out$lineage_available_basionym <- ifelse(base_lin %in% names(bas_map), bas_map[base_lin], "")
 
-  out_tables <- file.path(out_run_dir, "data", "tables")
-  out_reports <- file.path(out_run_dir, "outputs", "reports")
-  out_figs <- file.path(out_run_dir, "outputs", "figures")
   .write_csv_atomic_s06d(tq_out, file.path(out_tables, "triage_queue.csv"))
   .write_csv_atomic_s06d(diag_df, file.path(out_reports, "candidate_lineage_diagnosability.csv"))
   .write_csv_atomic_s06d(pair_df, file.path(out_reports, "candidate_lineage_pairwise_tests.csv"))

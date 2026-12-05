@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import List
+from scripts.core.db_historical_concepts import HISTORICAL_CONCEPTS_DDL
 from scripts.core.db_schema_env_cols import ENVIRONMENTAL_BOOL_COLS, ENVIRONMENTAL_CACHE_COLUMNS, ENVIRONMENTAL_TEXT_COLS
 
 def _build_tier_a_schema_ddl() -> str:
@@ -413,7 +414,7 @@ def _build_tier_a_schema_ddl() -> str:
         PRIMARY KEY (species_standardized, country_code, subnation_code)
     );
     CREATE INDEX IF NOT EXISTS idx_ns_ranges_taxon_sub ON natureserve_subnational_ranges(species_standardized, subnation_code);
-
+{HISTORICAL_CONCEPTS_DDL}
 """
 
 __all__ = ("_build_tier_a_schema_ddl",)

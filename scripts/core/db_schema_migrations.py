@@ -7,6 +7,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Set
 
+from scripts.core.db_historical_concepts import ensure_historical_concept_tables
 from scripts.core.db_schema_ddl_tier_b import SCHEMA_DDL
 from scripts.core.db_schema_master_view_b import MASTER_VIEW_DDL
 from scripts.core.db_schema_migration_specs import (
@@ -92,6 +93,8 @@ def _migrate_dynamic_schema_columns(
         or "taxon_cytology_summary" not in existing_tables
         or "taxon_backbone_profiles" not in existing_tables
         or "natureserve_subnational_ranges" not in existing_tables
+        or "historical_infraspecific_concepts" not in existing_tables
+        or "voucher_historical_concepts" not in existing_tables
     ):
         conn.executescript(SCHEMA_DDL)
         # Ensure master view stays dropped until subsequent table rebuilds finish.
@@ -104,6 +107,8 @@ def _migrate_dynamic_schema_columns(
                 "taxon_cytology_summary",
                 "taxon_backbone_profiles",
                 "natureserve_subnational_ranges",
+                "historical_infraspecific_concepts",
+                "voucher_historical_concepts",
             }
         )
 
@@ -255,6 +260,11 @@ def init_db_schema(conn: sqlite3.Connection) -> None:
                 or not req_mv_cols.issubset(mv_cols)
             ):
                 _migrate_dynamic_schema_columns(conn, recreate_view=True)
+            if (
+                "historical_infraspecific_concepts" not in existing_objs
+                or "voucher_historical_concepts" not in existing_objs
+            ):
+                ensure_historical_concept_tables(conn)
             conn.execute("PRAGMA foreign_keys = ON;")
             return
 

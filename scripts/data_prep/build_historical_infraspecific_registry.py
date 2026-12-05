@@ -1,0 +1,359 @@
+#!/usr/bin/env python3
+"""Build flat genus-wide `data/taxonomy/historical_infraspecific_concepts.csv` and sync Tier-A SQLite tables."""
+
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import re
+import sqlite3
+import sys
+from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from scripts.core.db import (
+    HISTORICAL_CONCEPTS_COLUMNS,
+    ensure_historical_concept_tables,
+    get_db_connection,
+    replace_voucher_historical_concepts,
+    resolve_db_path,
+    upsert_historical_infraspecific_concepts,
+)
+from scripts.core.io_utils import atomic_write_csv_rows
+from scripts.core.step01_historical_infraspecific_utils import (
+    EXCLUDED_CORE_SYNONYMS_BY_PARENT,
+    PURE_FORMA_EPITHETS,
+    build_posix_ere_for_synonyms,
+    extract_voucher_historical_concept_links,
+    is_autonym_for_parent,
+    make_concept_id,
+    normalize_concept_epithet,
+)
+from scripts.core.step01_historical_protologue_specs import CURATED_HISTORICAL_CONCEPT_SPECS
+from scripts.core.step01_sernec_dwca_intake import (
+    _build_identification_history_maps,
+    _read_dwca_member,
+    discover_sernec_dwca_bundles,
+)
+
+HISTORICAL_CONCEPTS_CSV_NAME = "historical_infraspecific_concepts.csv"
+_INFRA_SYN_RE = re.compile(
+    r"^([A-Za-z-]+)\s+([a-z][a-z-]+)\s+(subsp|ssp|var|f|forma)\.?\s+([a-z][a-z-]+)\b(.*)$",
+    re.IGNORECASE,
+)
+_BINOM_SYN_RE = re.compile(
+    r"^([A-Za-z-]+)\s+([a-z][a-z-]+)\b(.*)$",
+    re.IGNORECASE,
+)
+_PACKERA_COMB_RE = re.compile(r"^Packera\s+[a-z-]+\s+var\.\s+[a-z-]+\b", re.IGNORECASE)
+_YEAR_RE = re.compile(r"\b(1[789]\d{2}|20\d{2})\b")
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _validate_flat_taxonomy_dir(tax_dir: Path) -> None:
+    if tax_dir.exists() and not tax_dir.is_dir():
+        raise ValueError(f"Taxonomy path is not a directory: {tax_dir}")
+    subdirs = [p.name for p in tax_dir.iterdir() if p.is_dir()] if tax_dir.exists() else []
+    if subdirs:
+        raise ValueError(f"Flat staging invariant violated under {tax_dir}; found subdirs: {subdirs}")
+    tax_dir.mkdir(parents=True, exist_ok=True)
+
+
+def _rank_priority(rk: str) -> int:
+    return {"var.": 3, "subsp.": 2, "species_basionym": 1, "f.": 0}.get(rk, 0)
+
+
+def _parse_synonym_into_bucket(
+    raw_syn: str,
+    parent_species: str,
+    buckets: Dict[Tuple[str, str], Dict[str, Any]],
+) -> None:
+    txt = re.sub(r"\s+", " ", str(raw_syn or "").strip())
+    if not txt:
+        return
+    excl = EXCLUDED_CORE_SYNONYMS_BY_PARENT.get(parent_species, set())
+    m_inf = _INFRA_SYN_RE.match(txt)
+    if m_inf:
+        g, sp_ep, rk_raw, inf_ep, rest = (
+            m_inf.group(1).capitalize(),
+            m_inf.group(2).lower(),
+            m_inf.group(3).lower().rstrip("."),
+            m_inf.group(4).lower(),
+            m_inf.group(5).strip(),
+        )
+        full_prefix = f"{g.lower()} {sp_ep} {rk_raw}. {inf_ep}"
+        ep_key = normalize_concept_epithet(inf_ep)
+        if full_prefix in excl or is_autonym_for_parent(parent_species, inf_ep) or (parent_species == "Packera aurea" and ep_key == "semicordata"):
+            return
+        rk_norm = "subsp." if rk_raw in {"subsp", "ssp"} else ("f." if rk_raw in {"f", "forma"} else "var.")
+        b = buckets.setdefault(
+            (parent_species, ep_key),
+            {
+                "synonyms": set(),
+                "epithet_variants": set(),
+                "basionym_binomials": set(),
+                "ranks": set(),
+                "years": set(),
+                "packera_var_comb": None,
+            },
+        )
+        disp = f"{g} {sp_ep} {rk_norm} {inf_ep}" + (f" {rest}" if rest else "")
+        b["synonyms"].add(disp)
+        b["epithet_variants"].update({inf_ep, ep_key})
+        b["ranks"].add(rk_norm)
+        for ym in _YEAR_RE.findall(txt):
+            b["years"].add(int(ym))
+        if _PACKERA_COMB_RE.match(disp):
+            b["packera_var_comb"] = disp
+        return
+
+    m_bin = _BINOM_SYN_RE.match(txt)
+    if m_bin:
+        g, sp_ep, rest = m_bin.group(1).capitalize(), m_bin.group(2).lower(), m_bin.group(3).strip()
+        if g not in {"Packera", "Senecio", "Cineraria", "Tephroseris", "Cacalia", "Jacobaea"}:
+            return
+        pair_low = f"{g.lower()} {sp_ep}"
+        if pair_low in excl or pair_low == parent_species.lower() or is_autonym_for_parent(parent_species, sp_ep):
+            return
+        ep_key = normalize_concept_epithet(sp_ep)
+        b = buckets.setdefault(
+            (parent_species, ep_key),
+            {
+                "synonyms": set(),
+                "epithet_variants": set(),
+                "basionym_binomials": set(),
+                "ranks": set(),
+                "years": set(),
+                "packera_var_comb": None,
+            },
+        )
+        disp = f"{g} {sp_ep}" + (f" {rest}" if rest else "")
+        b["synonyms"].add(disp)
+        b["epithet_variants"].update({sp_ep, ep_key})
+        b["basionym_binomials"].add(f"{g} {sp_ep}")
+        b["ranks"].add("species_basionym")
+        for ym in _YEAR_RE.findall(txt):
+            b["years"].add(int(ym))
+
+
+def _load_sernec_structured_histories(
+    conn: sqlite3.Connection,
+    workspace_root: Path,
+) -> Dict[str, List[Dict[str, str]]]:
+    """Map canonical `vouchers.catalogNumber` -> structured Symbiota `identifications.csv` rows when available."""
+    bundles = discover_sernec_dwca_bundles(workspace_root)
+    if not bundles:
+        return {}
+    valid_cats = {str(r[0]) for r in conn.execute("SELECT catalogNumber FROM vouchers;").fetchall()}
+    out: Dict[str, List[Dict[str, str]]] = {}
+    for b_path in bundles:
+        occ_df = _read_dwca_member(
+            b_path, ("occurrences.csv", "occurrence.txt"), usecols=("id", "institutionCode", "catalogNumber")
+        )
+        ident_df = _read_dwca_member(
+            b_path,
+            ("identifications.csv", "identification.txt"),
+            usecols=("coreid", "id", "identifiedBy", "scientificName", "dateIdentified", "identificationRemarks"),
+        )
+        if occ_df.empty or ident_df.empty:
+            continue
+        _, struct_by_cid = _build_identification_history_maps(ident_df)
+        for _, r in occ_df.iterrows():
+            cid = str(r.get("id") or "").strip()
+            raw_cat = str(r.get("catalogNumber") or "").strip()
+            inst = str(r.get("institutionCode") or "").strip()
+            if not (cid and raw_cat) or cid not in struct_by_cid:
+                continue
+            for cand_cat in (raw_cat, f"{inst}_{raw_cat}" if inst else ""):
+                if cand_cat and cand_cat in valid_cats:
+                    out[cand_cat] = struct_by_cid[cid]
+    return out
+
+
+def build_genus_historical_registry_from_db(
+    conn: sqlite3.Connection,
+    *,
+    workspace_root: Path = PROJECT_ROOT,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Assemble genus-wide `historical_infraspecific_concepts` and `voucher_historical_concepts` rows."""
+    ensure_historical_concept_tables(conn)
+    buckets: Dict[Tuple[str, str], Dict[str, Any]] = {}
+
+    # 1. Seed from `taxon_backbone_profiles` heterotypic synonyms
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='taxon_backbone_profiles';").fetchone():
+        for parent, het_json in conn.execute(
+            "SELECT species_standardized, heterotypic_synonyms_json FROM taxon_backbone_profiles;"
+        ).fetchall():
+            if not parent or not het_json:
+                continue
+            try:
+                syns = json.loads(het_json)
+            except Exception:
+                syns = []
+            for s in syns:
+                _parse_synonym_into_bucket(str(s), str(parent).strip(), buckets)
+
+    # 2. Seed from `taxon_synonyms` infraspecific entries
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='taxon_synonyms';").fetchone():
+        for raw_low, parent in conn.execute(
+            "SELECT raw_name_lower, canonical_packera FROM taxon_synonyms;"
+        ).fetchall():
+            if not (raw_low and parent):
+                continue
+            s_low = str(raw_low).strip()
+            if any(tok in s_low for tok in (" var. ", " subsp. ", " ssp. ", " f. ", " forma ")):
+                _parse_synonym_into_bucket(s_low, str(parent).strip(), buckets)
+
+    # 3. Merge curated North American varieties/basionyms (ensuring post-1970 varieties are always present)
+    for key_pair, spec in CURATED_HISTORICAL_CONCEPT_SPECS.items():
+        b = buckets.setdefault(
+            key_pair,
+            {
+                "synonyms": set(),
+                "epithet_variants": {key_pair[1]},
+                "basionym_binomials": set(),
+                "ranks": {str(spec.get("original_rank") or "var.")},
+                "years": set(),
+                "packera_var_comb": None,
+            },
+        )
+        if spec.get("basionym_name"):
+            _parse_synonym_into_bucket(str(spec["basionym_name"]), key_pair[0], buckets)
+        if spec.get("recommended_packera_var_name") and spec.get("nomenclatural_action_needed") == "Existing_Packera_Comb_Available":
+            b["packera_var_comb"] = str(spec["recommended_packera_var_name"])
+            b["synonyms"].add(str(spec["recommended_packera_var_name"]))
+
+    # 4. Construct preliminary concept rows
+    ts = _now_iso()
+    concepts: List[Dict[str, Any]] = []
+    concepts_by_sp: Dict[str, List[Dict[str, Any]]] = {}
+    for (parent, ep_key), b in sorted(buckets.items()):
+        spec = CURATED_HISTORICAL_CONCEPT_SPECS.get((parent, ep_key), {})
+        ranks = set(b["ranks"])
+        best_rank = str(spec.get("original_rank") or max(ranks, key=_rank_priority, default="var."))
+        has_non_forma_rank = any(r in {"var.", "subsp.", "species_basionym"} for r in ranks) or best_rank != "f."
+        is_pure_forma = (not has_non_forma_rank) or (ep_key in PURE_FORMA_EPITHETS and best_rank == "f.")
+        eval_tier = "Sporadic_Forma_Polymorphism" if is_pure_forma else "Full_Resurrection_Test"
+
+        canon_label = (
+            f"{parent} f. {ep_key}" if is_pure_forma else f"{parent} var. {ep_key}"
+        )
+        existing_pk_comb = b.get("packera_var_comb")
+        rec_name = str(
+            spec.get("recommended_packera_var_name")
+            or existing_pk_comb
+            or canon_label
+        )
+        if is_pure_forma:
+            nom_action = "Sporadic_Forma_No_Varietal_Transfer"
+        elif spec.get("nomenclatural_action_needed"):
+            nom_action = str(spec["nomenclatural_action_needed"])
+        elif existing_pk_comb:
+            nom_action = "Existing_Packera_Comb_Available"
+        elif best_rank == "species_basionym" and "var." not in ranks and "subsp." not in ranks:
+            nom_action = "Requires_Packera_Comb_et_Stat_Nov"
+        else:
+            nom_action = "Requires_Packera_Comb_Nov"
+
+        pub_yr = spec.get("publication_year") or (min(b["years"]) if b["years"] else None)
+        syn_list = sorted(b["synonyms"])
+        bas_nm = str(spec.get("basionym_name") or (syn_list[0] if syn_list else canon_label))
+        ere = build_posix_ere_for_synonyms(b["epithet_variants"], b["basionym_binomials"])
+
+        row = {
+            "concept_id": make_concept_id(parent, ep_key),
+            "parent_species": parent,
+            "canonical_concept": canon_label,
+            "epithet_key": ep_key,
+            "original_rank": best_rank,
+            "concept_eval_tier": eval_tier,
+            "basionym_name": bas_nm,
+            "publication_year": pub_yr,
+            "recommended_packera_var_name": rec_name,
+            "nomenclatural_action_needed": nom_action,
+            "synonyms_json": json.dumps(syn_list),
+            "synonym_regex_posix": ere,
+            "type_catalog_numbers": str(spec.get("type_catalog_numbers") or ""),
+            "locus_classicus_state": spec.get("locus_classicus_state"),
+            "locus_classicus_counties": spec.get("locus_classicus_counties"),
+            "locus_classicus_lat": spec.get("locus_classicus_lat"),
+            "locus_classicus_lon": spec.get("locus_classicus_lon"),
+            "locus_classicus_radius_km": spec.get("locus_classicus_radius_km") or 35.0,
+            "protologue_ecoregions": spec.get("protologue_ecoregions"),
+            "protologue_substrate": spec.get("protologue_substrate"),
+            "diagnostic_organs_note": spec.get("diagnostic_organs_note"),
+            "updated_at": ts,
+        }
+        concepts.append(row)
+        concepts_by_sp.setdefault(parent, []).append(row)
+
+    # 5. Extract voucher-level historical determinations & populate verified type catalog numbers
+    cur = conn.cursor()
+    cur.execute(
+        """
+        SELECT catalogNumber, species_standardized, species_raw, scientificName,
+               infraspecific_taxon, type_status, typified_basionym, verbatim_taxon_concept,
+               verbatim_identification_history, identifiedBy, determiner_tier,
+               identification_year, date_identified_raw, year, eventDate, is_open_or_hybrid_concept
+        FROM vouchers;
+        """
+    )
+    v_cols = [d[0] for d in cur.description or ()]
+    v_rows = [dict(zip(v_cols, r)) for r in cur.fetchall()]
+    sernec_hist = _load_sernec_structured_histories(conn, workspace_root)
+    vhc_rows, type_cats_by_cid = extract_voucher_historical_concept_links(
+        v_rows, concepts_by_sp, sernec_history_by_cat=sernec_hist
+    )
+    for c_row in concepts:
+        t_cats = type_cats_by_cid.get(c_row["concept_id"], [])
+        if t_cats:
+            c_row["type_catalog_numbers"] = ";".join(t_cats)
+
+    return concepts, vhc_rows
+
+
+def sync_historical_registry_and_csv(
+    *,
+    db_path: Optional[Path] = None,
+    taxonomy_dir: Optional[Path] = None,
+    sync_db: bool = True,
+) -> Dict[str, int]:
+    """Build historical concept registry, write flat CSV in `data/taxonomy/`, and sync SQLite."""
+    eff_db = resolve_db_path(db_path)
+    eff_tax_dir = Path(taxonomy_dir or (PROJECT_ROOT / "data" / "taxonomy"))
+    _validate_flat_taxonomy_dir(eff_tax_dir)
+    conn = get_db_connection(eff_db, init_schema=True)
+    try:
+        concepts, vhc_rows = build_genus_historical_registry_from_db(conn, workspace_root=PROJECT_ROOT)
+        csv_path = eff_tax_dir / HISTORICAL_CONCEPTS_CSV_NAME
+        atomic_write_csv_rows(csv_path, HISTORICAL_CONCEPTS_COLUMNS, concepts)
+        n_c, n_v = len(concepts), len(vhc_rows)
+        if sync_db:
+            n_c = upsert_historical_infraspecific_concepts(conn, concepts)
+            n_v = replace_voucher_historical_concepts(conn, vhc_rows)
+        return {"n_concepts": n_c, "n_voucher_links": n_v}
+    finally:
+        conn.close()
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description="Build genus-wide historical infraspecific concept registry.")
+    parser.add_argument("--db", type=Path, default=None, help="Optional SQLite database path override.")
+    parser.add_argument("--taxonomy-dir", type=Path, default=None, help="Flat taxonomy directory (default: data/taxonomy).")
+    parser.add_argument("--sync-db", action=argparse.BooleanOptionalAction, default=True, help="Persist registry and voucher links into SQLite Tier A.")
+    args = parser.parse_args(argv)
+    stats = sync_historical_registry_and_csv(db_path=args.db, taxonomy_dir=args.taxonomy_dir, sync_db=bool(args.sync_db))
+    print(f"[OK] Built {stats['n_concepts']} historical concepts and {stats['n_voucher_links']} voucher concept links.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

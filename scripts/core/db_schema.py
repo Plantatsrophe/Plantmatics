@@ -12,6 +12,12 @@ Description:
 
 from __future__ import annotations
 
+from scripts.core.db_historical_concepts import (
+    HISTORICAL_CONCEPTS_COLUMNS,
+    HISTORICAL_CONCEPTS_DDL,
+    VOUCHER_HISTORICAL_CONCEPTS_COLUMNS,
+    ensure_historical_concept_tables,
+)
 from scripts.core.db_schema_ddl_tier_b import SCHEMA_DDL, _build_schema_ddl
 from scripts.core.db_schema_env_cols import (
     ENVIRONMENTAL_BOOL_COLS,
@@ -62,4 +68,6 @@ __all__ = (
     "_rebuild_vouchers_table_if_needed", "_table_needs_canonical_rebuild",
     "_tier_a_step02_needs_rebuild", "_rebuild_tier_a_step02_tables_if_needed",
     "_migrate_dynamic_schema_columns", "migrate_database_schema", "init_db_schema",
+    "HISTORICAL_CONCEPTS_COLUMNS", "VOUCHER_HISTORICAL_CONCEPTS_COLUMNS",
+    "HISTORICAL_CONCEPTS_DDL", "ensure_historical_concept_tables",
 )

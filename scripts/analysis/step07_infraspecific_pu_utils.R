@@ -1,0 +1,316 @@
+if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
+# ==============================================================================
+# Module: scripts/analysis/step07_infraspecific_pu_utils.R
+# Positive-Unlabeled (PU) Cohort & Locus Classicus Anchor Partitioner for Stage 6B
+# Historical Infraspecific & Heterotypic Resurrection Testing.
+# Enforces:
+#   - Genus-wide SQLite / CSV historical concept loading + transcontinental Western
+#     sensu stricto reference anchor supplementation.
+#   - Authority-weighted Candidate Pool (Type=1.0, Gold/Silver=0.85, Student-t-shrunk
+#     Bronze=0.45; physical-only primary when n >= 8; badged Topotype <= 35 km when n < 8).
+#   - Non-circular Sensu Stricto Reference Pool holding out sympatric unannotated
+#     binomial sheets as PU queries (U_sym).
+# Pure POSIX ERE compliant (zero Perl escapes).
+# ==============================================================================
+
+.nz_infra <- function(x) {
+  if (is.null(x)) return(character(0))
+  s <- trimws(as.character(x))
+  s[is.na(s) | toupper(s) %in% c("", "NA", "NAN", "NONE", "NULL")] <- ""
+  s
+}
+
+load_historical_concepts_and_links_r <- function(focal_taxon, db_path = NULL) {
+  sp_clean <- trimws(as.character(focal_taxon))
+  concepts_df <- data.frame()
+  vhc_df <- data.frame()
+
+  if (requireNamespace("DBI", quietly = TRUE) && requireNamespace("RSQLite", quietly = TRUE)) {
+    eff_db <- if (!is.null(db_path) && nzchar(as.character(db_path))) as.character(db_path)
+      else if (nzchar(Sys.getenv("PLANTMATICS_DB_PATH"))) Sys.getenv("PLANTMATICS_DB_PATH")
+      else if (nzchar(Sys.getenv("PACKERA_DB_PATH"))) Sys.getenv("PACKERA_DB_PATH")
+      else "data/plantmatics.sqlite"
+    if (file.exists(eff_db)) {
+      con <- tryCatch(DBI::dbConnect(RSQLite::SQLite(), dbname = eff_db, flags = RSQLite::SQLITE_RO), error = function(e) NULL)
+      if (!is.null(con)) {
+        on.exit(tryCatch(DBI::dbDisconnect(con), error = function(e) NULL), add = TRUE)
+        tbls <- tryCatch(DBI::dbListTables(con), error = function(e) character(0))
+        if ("historical_infraspecific_concepts" %in% tbls) {
+          concepts_df <- tryCatch(
+            DBI::dbGetQuery(
+              con,
+              "SELECT * FROM historical_infraspecific_concepts WHERE parent_species = ? ORDER BY COALESCE(publication_year, 9999) ASC, concept_id ASC;",
+              params = list(sp_clean)
+            ),
+            error = function(e) data.frame()
+          )
+        }
+        if ("voucher_historical_concepts" %in% tbls) {
+          vhc_df <- tryCatch(
+            DBI::dbGetQuery(
+              con,
+              "SELECT * FROM voucher_historical_concepts WHERE parent_species = ? AND COALESCE(is_superseded_by_specialist, 0) = 0;",
+              params = list(sp_clean)
+            ),
+            error = function(e) data.frame()
+          )
+        }
+      }
+    }
+  }
+
+  if (nrow(concepts_df) == 0L && file.exists("data/taxonomy/historical_infraspecific_concepts.csv")) {
+    all_c <- tryCatch(utils::read.csv("data/taxonomy/historical_infraspecific_concepts.csv", stringsAsFactors = FALSE), error = function(e) data.frame())
+    if (nrow(all_c) > 0L && "parent_species" %in% names(all_c)) {
+      concepts_df <- all_c[.nz_infra(all_c$parent_species) == sp_clean, , drop = FALSE]
+    }
+  }
+  list(concepts = concepts_df, vhc = vhc_df)
+}
+
+supplement_transcontinental_ss_anchors_r <- function(df, focal_taxon, db_path = NULL) {
+  sp_clean <- trimws(as.character(focal_taxon))
+  trans_taxa <- c("Packera pseudaurea", "Packera paupercula", "Packera indecora", "Packera pauciflora", "Packera plattensis")
+  if (!(sp_clean %in% trans_taxa) || nrow(df) == 0L) return(df)
+  if (!requireNamespace("DBI", quietly = TRUE) || !requireNamespace("RSQLite", quietly = TRUE)) return(df)
+
+  eff_db <- if (!is.null(db_path) && nzchar(as.character(db_path))) as.character(db_path)
+    else if (nzchar(Sys.getenv("PLANTMATICS_DB_PATH"))) Sys.getenv("PLANTMATICS_DB_PATH")
+    else "data/plantmatics.sqlite"
+  if (!file.exists(eff_db)) return(df)
+
+  con <- tryCatch(DBI::dbConnect(RSQLite::SQLite(), dbname = eff_db, flags = RSQLite::SQLITE_RO), error = function(e) NULL)
+  if (is.null(con)) return(df)
+  on.exit(tryCatch(DBI::dbDisconnect(con), error = function(e) NULL), add = TRUE)
+
+  existing_cats <- unique(.nz_infra(df$catalogNumber))
+  q_sql <- "
+    SELECT v.catalogNumber, COALESCE(pi.plant_individual_id, 0) AS plant_individual_id,
+           v.institutionCode, v.species_standardized, v.species_raw, v.scientificName,
+           v.determiner_tier, v.type_status, v.stateProvince, v.county, v.locality,
+           v.decimalLatitude, v.decimalLongitude, v.doy, v.regional_group,
+           v.infraspecific_taxon, v.typified_basionym, v.exsiccatae_key,
+           v.is_calibrated_mm, v.is_centroid_or_inst_coord,
+           pi.root_spread_ar, pi.stolon_bridge_score, pi.plant_height_mm, pi.plant_height_cm,
+           pi.petiole_length_mm, pi.blade_length_mm, pi.petiole_to_blade_ratio
+    FROM vouchers v
+    LEFT JOIN plant_individuals pi ON pi.catalogNumber = v.catalogNumber
+    WHERE v.species_standardized = ? AND v.qc_status = 'PASS'
+      AND (v.type_status IS NOT NULL AND v.type_status != ''
+           OR (v.decimalLongitude IS NOT NULL AND v.decimalLongitude < -98.0
+               AND v.determiner_tier IN ('Tier_0_Type', 'Tier_1_Gold', 'Tier_1b_Author_Hypothesis', 'Tier_2_Silver')));
+  "
+  west_v <- tryCatch(DBI::dbGetQuery(con, q_sql, params = list(sp_clean)), error = function(e) data.frame())
+  if (nrow(west_v) == 0L) return(df)
+  west_v <- west_v[!(.nz_infra(west_v$catalogNumber) %in% existing_cats), , drop = FALSE]
+  if (nrow(west_v) == 0L) return(df)
+
+  # Hydrate latest OTU morphometrics for these Western reference anchors when present in SQLite
+  om_tbls <- tryCatch(DBI::dbListTables(con), error = function(e) character(0))
+  if ("otu_morphometrics" %in% om_tbls) {
+    cats_in <- paste(sprintf("'%s'", gsub("'", "''", unique(west_v$catalogNumber))), collapse = ",")
+    om_q <- tryCatch(
+      DBI::dbGetQuery(con, sprintf("SELECT * FROM otu_morphometrics WHERE catalogNumber IN (%s) ORDER BY rowid DESC;", cats_in)),
+      error = function(e) data.frame()
+    )
+    if (nrow(om_q) > 0L) {
+      om_k <- paste(om_q$catalogNumber, ifelse(is.na(om_q$plant_individual_id), 0L, om_q$plant_individual_id), sep = "||")
+      om_q <- om_q[!duplicated(om_k), , drop = FALSE]
+      wk <- paste(west_v$catalogNumber, west_v$plant_individual_id, sep = "||")
+      ok_m <- match(wk, paste(om_q$catalogNumber, ifelse(is.na(om_q$plant_individual_id), 0L, om_q$plant_individual_id), sep = "||"))
+      keep_w <- !is.na(ok_m)
+      if (!any(keep_w)) return(df)
+      west_v <- west_v[keep_w, , drop = FALSE]
+      om_sub <- om_q[ok_m[keep_w], , drop = FALSE]
+      for (cl in setdiff(names(om_sub), names(west_v))) west_v[[cl]] <- om_sub[[cl]]
+    } else {
+      return(df)
+    }
+  } else {
+    return(df)
+  }
+
+  west_v$._is_western_trans_anchor <- TRUE
+  for (cl in setdiff(names(df), names(west_v))) west_v[[cl]] <- NA
+  west_v <- west_v[, names(df), drop = FALSE]
+  rbind(df, west_v)
+}
+
+.haversine_vec_km_infra <- function(lat1, lon1, lat2, lon2) {
+  rad <- pi / 180.0
+  dlat <- (lat1 - lat2) * rad
+  dlon <- (lon1 - lon2) * rad
+  a <- sin(dlat / 2.0)^2 + cos(lat1 * rad) * cos(lat2 * rad) * sin(dlon / 2.0)^2
+  6371.0 * 2.0 * asin(pmin(1.0, sqrt(pmax(0.0, a))))
+}
+
+.shrink_bronze_anchor_weights_student_t <- function(df, idx_cand, w_raw, morph_cols, nu_df = 4.0) {
+  if (length(idx_cand) < 6L || length(morph_cols) < 2L) return(w_raw)
+  m_cols <- intersect(morph_cols, names(df))
+  if (length(m_cols) < 2L) return(w_raw)
+  X <- as.matrix(sapply(m_cols, function(cl) suppressWarnings(as.numeric(df[[cl]][idx_cand]))))
+  if (is.null(dim(X))) return(w_raw)
+  keep_c <- vapply(seq_len(ncol(X)), function(j) sum(is.finite(X[, j])) >= 5L && isTRUE(stats::sd(X[, j], na.rm = TRUE) > 1e-6), logical(1L))
+  if (sum(keep_c) < 2L) return(w_raw)
+  X <- X[, keep_c, drop = FALSE]
+  hi_mask <- w_raw >= 0.80
+  ref_rows <- if (sum(hi_mask) >= 4L) which(hi_mask) else seq_len(nrow(X))
+  meds <- apply(X[ref_rows, , drop = FALSE], 2L, function(v) stats::median(v[is.finite(v)]))
+  mads <- apply(X[ref_rows, , drop = FALSE], 2L, function(v) max(1.4826 * stats::mad(v[is.finite(v)], constant = 1.0), stats::sd(v[is.finite(v)]), 1e-4))
+  for (j in seq_len(ncol(X))) X[!is.finite(X[, j]), j] <- meds[j]
+  Z <- sweep(sweep(X, 2L, meds, "-"), 2L, mads, "/")
+  d2 <- rowSums(Z^2)
+  p_dim <- ncol(Z)
+  br_mask <- w_raw < 0.70
+  if (any(br_mask)) {
+    w_raw[br_mask] <- round(w_raw[br_mask] * ((nu_df + p_dim) / (nu_df + pmax(0.0, d2[br_mask]))), 4)
+  }
+  w_raw
+}
+
+build_concept_pu_partition <- function(df, concept_row, vhc_df, focal_taxon, morph_cols = character(0)) {
+  n <- nrow(df)
+  cid <- as.character(concept_row$concept_id[1L])
+  cat_v <- .nz_infra(df$catalogNumber)
+  lat_v <- if ("decimalLatitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLatitude)) else rep(NA_real_, n)
+  lon_v <- if ("decimalLongitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLongitude)) else rep(NA_real_, n)
+  cent_q <- if ("is_centroid_or_inst_coord" %in% names(df)) (!is.na(df$is_centroid_or_inst_coord) & as.integer(df$is_centroid_or_inst_coord) == 1L) else rep(FALSE, n)
+  geo_ok <- is.finite(lat_v) & is.finite(lon_v) & !cent_q
+  reg_v <- if ("regional_group" %in% names(df)) .nz_infra(df$regional_group) else rep("", n)
+  st_v <- if ("stateProvince" %in% names(df)) toupper(.nz_infra(df$stateProvince)) else rep("", n)
+  cty_v <- if ("county" %in% names(df)) tolower(gsub("[[:space:]]+(county|parish|co[.]?)$", "", .nz_infra(df$county), ignore.case = TRUE)) else rep("", n)
+  tier_v <- if ("determiner_tier" %in% names(df)) .nz_infra(df$determiner_tier) else rep("Tier_3_Bronze", n)
+  is_basal_v <- if ("morph_tier_source" %in% names(df)) !(.nz_infra(df$morph_tier_source) %in% c("Cauline_Only_Fallback", "Transitional_Passive")) else rep(TRUE, n)
+
+  # 1. Extract physically annotated & type vouchers from `vhc_df` (plus regex fallback on `species_raw` if `vhc_df` empty)
+  cand_vhc <- if (nrow(vhc_df) > 0L) vhc_df[.nz_infra(vhc_df$concept_id) == cid & .nz_infra(vhc_df$assignment_role) == "Candidate_Concept", , drop = FALSE] else data.frame()
+  aut_vhc <- if (nrow(vhc_df) > 0L) vhc_df[.nz_infra(vhc_df$assignment_role) %in% c("Autonym_Control", "Homotypic_Parent_Type"), , drop = FALSE] else data.frame()
+  rival_cats <- if (nrow(vhc_df) > 0L) unique(.nz_infra(vhc_df$catalogNumber[.nz_infra(vhc_df$concept_id) != cid & .nz_infra(vhc_df$assignment_role) == "Candidate_Concept"])) else character(0)
+  aut_cats <- unique(.nz_infra(aut_vhc$catalogNumber))
+  hom_type_cats <- if (nrow(aut_vhc) > 0L) unique(.nz_infra(aut_vhc$catalogNumber[.nz_infra(aut_vhc$assignment_role) == "Homotypic_Parent_Type"])) else character(0)
+
+  cand_wt_map <- if (nrow(cand_vhc) > 0L) stats::setNames(suppressWarnings(as.numeric(cand_vhc$authority_weight)), .nz_infra(cand_vhc$catalogNumber)) else numeric(0)
+  cand_typ_cats <- if (nrow(cand_vhc) > 0L) unique(.nz_infra(cand_vhc$catalogNumber[suppressWarnings(as.integer(cand_vhc$is_nomenclatural_type)) == 1L])) else character(0)
+
+  if (length(cand_wt_map) == 0L && nzchar(.nz_infra(concept_row$synonym_regex_posix[1L]))) {
+    ere_pat <- as.character(concept_row$synonym_regex_posix[1L])
+    if (ere_pat != "^$" && "species_raw" %in% names(df)) {
+      m_rx <- tryCatch(grepl(ere_pat, .nz_infra(df$species_raw), ignore.case = TRUE, perl = FALSE), error = function(e) rep(FALSE, n))
+      if (any(m_rx)) {
+        fb_w <- ifelse(tier_v[m_rx] %in% c("Tier_0_Type", "Tier_1_Gold", "Tier_1b_Author_Hypothesis", "Tier_2_Silver"), 0.85, 0.45)
+        cand_wt_map <- stats::setNames(fb_w, cat_v[m_rx])
+      }
+    }
+  }
+
+  idx_phys <- which((cat_v %in% names(cand_wt_map)) & (is_basal_v | (cat_v %in% cand_typ_cats)))
+  w_phys <- unname(cand_wt_map[cat_v[idx_phys]])
+  w_phys[!is.finite(w_phys)] <- 0.45
+  n_phys_sheets <- length(unique(cat_v[idx_phys]))
+  n_phys_otus <- length(idx_phys)
+
+  # 2. Topotype Supplementation strictly when `n_phys_otus < 8` (Decision 5)
+  idx_topo <- integer(0)
+  lc_lat <- suppressWarnings(as.numeric(concept_row$locus_classicus_lat[1L]))
+  lc_lon <- suppressWarnings(as.numeric(concept_row$locus_classicus_lon[1L]))
+  lc_rad <- suppressWarnings(as.numeric(concept_row$locus_classicus_radius_km[1L]))
+  if (!is.finite(lc_rad) || lc_rad <= 0.0) lc_rad <- 35.0
+  lc_ctys <- tolower(trimws(unlist(strsplit(.nz_infra(concept_row$locus_classicus_counties[1L]), ";", fixed = TRUE))))
+  lc_ctys <- lc_ctys[nzchar(lc_ctys)]
+  lc_sub <- tolower(.nz_infra(concept_row$protologue_substrate[1L]))
+
+  if (n_phys_otus < 8L && is.finite(lc_lat) && is.finite(lc_lon)) {
+    d_lc <- ifelse(geo_ok, .haversine_vec_km_infra(lat_v, lon_v, lc_lat, lc_lon), Inf)
+    cty_ok <- if (length(lc_ctys) > 0L) (cty_v %in% lc_ctys | d_lc <= pmin(lc_rad, 25.0)) else (d_lc <= lc_rad)
+    sub_ok <- rep(TRUE, n)
+    if (grepl("serpentin|ultramafic|mafic|shale|granit|carbonate|limestone|gypsum", lc_sub)) {
+      lith_v <- if ("lithic_outcrop_index" %in% names(df)) suppressWarnings(as.numeric(df$lithic_outcrop_index)) else rep(NA_real_, n)
+      ph_v <- if ("fine_soil_ph" %in% names(df)) suppressWarnings(as.numeric(df$fine_soil_ph)) else rep(NA_real_, n)
+      if (grepl("carbonate|limestone|gypsum|dolomite", lc_sub) && any(is.finite(ph_v))) sub_ok <- !is.finite(ph_v) | (ph_v >= 5.6)
+      if (grepl("flatrock|shale|barren|serpentin", lc_sub) && any(is.finite(lith_v))) sub_ok <- !is.finite(lith_v) | (lith_v >= 0.15)
+    }
+    elig_topo <- which(geo_ok & (d_lc <= lc_rad) & cty_ok & sub_ok & is_basal_v &
+                         !(cat_v %in% c(names(cand_wt_map), rival_cats, aut_cats)))
+    idx_topo <- elig_topo
+  }
+
+  idx_cand <- c(idx_phys, idx_topo)
+  w_cand <- c(w_phys, rep(0.65, length(idx_topo)))
+  w_cand <- .shrink_bronze_anchor_weights_student_t(df, idx_cand, w_cand, morph_cols)
+  anchor_mode <- if (n_phys_otus >= 8L) "Physical_Types_and_Slips"
+    else if (length(idx_topo) > 0L && (n_phys_otus + length(idx_topo)) >= 8L) "Topotype_Supplemented"
+    else if (n_phys_otus > 0L) "Physical_Under_8"
+    else "Unanchored"
+  phys_status <- if (n_phys_otus >= 8L) "Adequate_Physical_Anchors" else sprintf("Data_Deficient_Physical_N_%d", n_phys_otus)
+
+  # 3. Clean Sensu Stricto Reference Pool (P_ss) & Sympatric Unlabeled Holdout (U_sym)
+  lc_parent <- if (exists(".resolve_locus_classicus_mask_s06d", mode = "function")) .resolve_locus_classicus_mask_s06d(df)$mask else rep(FALSE, n)
+  is_west_tr <- if ("._is_western_trans_anchor" %in% names(df)) (!is.na(df$._is_western_trans_anchor) & as.logical(df$._is_western_trans_anchor)) else rep(FALSE, n)
+  explicit_ss <- ((cat_v %in% c(aut_cats, hom_type_cats)) | lc_parent | is_west_tr) & !(cat_v %in% c(cat_v[idx_cand], rival_cats)) & is_basal_v
+
+  # Candidate sympatric ecoregions & 85 km spatial buffer
+  cand_regs <- reg_v[idx_cand][nzchar(reg_v[idx_cand]) & reg_v[idx_cand] != "Unassigned"]
+  proto_regs <- trimws(unlist(strsplit(.nz_infra(concept_row$protologue_ecoregions[1L]), ";", fixed = TRUE)))
+  proto_regs <- proto_regs[nzchar(proto_regs)]
+  sym_regs <- unique(c(proto_regs, if (length(cand_regs) > 0L) names(table(cand_regs)[table(cand_regs) >= max(2L, ceiling(0.12 * length(cand_regs)))]) else character(0)))
+
+  near_cand_geo <- rep(FALSE, n)
+  cand_ll <- idx_cand[geo_ok[idx_cand]]
+  if (length(cand_ll) > 0L && any(geo_ok)) {
+    g_idx <- which(geo_ok)
+    rad <- pi / 180.0
+    dlat <- outer(lat_v[g_idx] * rad, lat_v[cand_ll] * rad, "-")
+    dlon <- outer(lon_v[g_idx] * rad, lon_v[cand_ll] * rad, "-")
+    ah <- sin(dlat / 2.0)^2 + outer(cos(lat_v[g_idx] * rad), cos(lat_v[cand_ll] * rad), "*") * sin(dlon / 2.0)^2
+    d_mat <- matrix(6371.0 * 2.0 * asin(pmin(1.0, sqrt(pmax(0.0, as.numeric(ah))))), nrow = length(g_idx), ncol = length(cand_ll))
+    min_d_cand <- apply(d_mat, 1L, min)
+    near_cand_geo[g_idx] <- (min_d_cand <= 85.0)
+  }
+  in_sym_zone <- (nzchar(reg_v) & (reg_v %in% sym_regs)) | near_cand_geo
+
+  unlabeled_binomial <- !(cat_v %in% c(cat_v[idx_cand], rival_cats, aut_cats, hom_type_cats)) & !lc_parent & !is_west_tr & is_basal_v
+  eco_v <- if ("ecotype_regime" %in% names(df)) .nz_infra(df$ecotype_regime) else rep("", n)
+  ss_eco_v <- if ("sensu_stricto_ecotype_regime" %in% names(df)) .nz_infra(df$sensu_stricto_ecotype_regime) else rep("", n)
+  ss_eco_tok <- if (any(nzchar(ss_eco_v))) names(sort(table(ss_eco_v[nzchar(ss_eco_v)]), decreasing = TRUE))[1L] else ""
+  in_ss_eco <- if (nzchar(ss_eco_tok) && any(eco_v == ss_eco_tok)) (!nzchar(eco_v) | (eco_v == ss_eco_tok)) else rep(TRUE, n)
+
+  # Identify parent sensu stricto home ecoregions from homotypic types, autonyms, or parent locus classicus
+  ss_seed_idx <- which(explicit_ss & nzchar(reg_v) & reg_v != "Unassigned")
+  ss_home_regs <- if (length(ss_seed_idx) > 0L) unique(reg_v[ss_seed_idx]) else character(0)
+  cand_in_ss_home <- length(intersect(sym_regs, ss_home_regs)) > 0L
+
+  idx_usym <- which(unlabeled_binomial & in_sym_zone & !(cand_in_ss_home & in_ss_eco & (reg_v %in% ss_home_regs)))
+  allopatric_ss <- unlabeled_binomial & !in_sym_zone & in_ss_eco & geo_ok &
+    (tier_v %in% c("Tier_0_Type", "Tier_1_Gold", "Tier_1b_Author_Hypothesis", "Tier_2_Silver"))
+  if (cand_in_ss_home) {
+    home_ss <- unlabeled_binomial & (reg_v %in% ss_home_regs) & in_ss_eco & geo_ok &
+      (tier_v %in% c("Tier_0_Type", "Tier_1_Gold", "Tier_1b_Author_Hypothesis", "Tier_2_Silver"))
+    allopatric_ss <- allopatric_ss | home_ss
+  }
+  if (sum(explicit_ss | allopatric_ss) < 12L) {
+    allopatric_ss <- unlabeled_binomial & !in_sym_zone & in_ss_eco & geo_ok
+  }
+
+  idx_ss <- which(explicit_ss | allopatric_ss)
+  w_ss <- ifelse(cat_v[idx_ss] %in% hom_type_cats, 1.0,
+                 ifelse(cat_v[idx_ss] %in% aut_cats | lc_parent[idx_ss] | is_west_tr[idx_ss], 0.90, 0.75))
+
+  list(
+    concept_id = cid,
+    idx_cand = idx_cand,
+    w_cand = w_cand,
+    idx_phys = idx_phys,
+    idx_topo = idx_topo,
+    idx_ss = idx_ss,
+    w_ss = w_ss,
+    idx_usym = idx_usym,
+    cand_type_cats = cand_typ_cats,
+    hom_type_cats = hom_type_cats,
+    anchor_mode = anchor_mode,
+    physical_only_status = phys_status,
+    n_phys_sheets = n_phys_sheets,
+    n_phys_otus = n_phys_otus,
+    n_topo_otus = length(idx_topo),
+    sym_ecoregions = sym_regs
+  )
+}
