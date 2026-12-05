@@ -144,9 +144,12 @@ evaluate_novel_entity_consensus <- function(
     niche_pre <- evaluate_novel_entity_niche_contrasts(df, ref_idx, er, sister_taxon = "", morph_nearest_taxon = morph_near)
     vcf_incomplete <- has_geno && length(seq_ref_taxa) > 0L && (length(seq_ref_taxa) < length(u_ref_all))
     hyb_pre <- has_geno && ((is.finite(g_q12_e) && g_q12_e >= 0.35) || (g_adm_e && is.finite(g_q12_e) && g_q12_e >= 0.25))
-    geno_outgroup_only <- vcf_incomplete && !hyb_pre && (open_rej_g || (!nzchar(morph_near) && nzchar(hint_sp) && (hint_sp %in% u_ref_all))) && !(nzchar(hint_sp) && (hint_sp %in% seq_ref_taxa)) && !(nzchar(morph_near) && (morph_near %in% seq_ref_taxa))
+    max_mp <- suppressWarnings(max(c(.ne_num(df, "hgb_posterior_prob", n)[er], .ne_num(df, "cda_posterior_prob", n)[er], .ne_num(df, "linear_cda_posterior_prob", n)[er]), na.rm = TRUE))
+    cps_vec <- if (!is.na(cps_agg) && nzchar(cps_agg) && cps_agg != "NONE") unlist(strsplit(cps_agg, ";", fixed = TRUE)) else character(0)
+    morph_conf <- nzchar(morph_near) && (!nzchar(hint_sp) || identical(morph_near, hint_sp) || (!is.finite(max_mp) || max_mp >= 0.60) || (length(cps_vec) > 0L && !(hint_sp %in% cps_vec)))
+    geno_outgroup_only <- vcf_incomplete && !hyb_pre && (open_rej_g || (!morph_conf && nzchar(hint_sp) && (hint_sp %in% u_ref_all))) && !(nzchar(hint_sp) && (hint_sp %in% seq_ref_taxa)) && !(morph_conf && (morph_near %in% seq_ref_taxa))
     geno_sis_obj <- if (has_geno && !geno_outgroup_only) (if (nzchar(g_sis_e)) g_sis_e else g_pred_e) else ""
-    obj_sis <- if (nzchar(morph_near)) morph_near else if (nzchar(geno_sis_obj)) geno_sis_obj else if (nzchar(hint_sp) && (hint_sp %in% u_ref_all)) "" else if (length(sym_cong_vec) > 0L) sym_cong_vec[1L] else if (nzchar(niche_pre$nearest_eco_congener)) niche_pre$nearest_eco_congener else ""
+    obj_sis <- if (morph_conf) morph_near else if (nzchar(geno_sis_obj)) geno_sis_obj else if (nzchar(hint_sp) && (hint_sp %in% u_ref_all)) "" else if (nzchar(morph_near)) morph_near else if (length(sym_cong_vec) > 0L) sym_cong_vec[1L] else if (nzchar(niche_pre$nearest_eco_congener)) niche_pre$nearest_eco_congener else ""
     used_hint_fb <- !nzchar(obj_sis) && nzchar(hint_sp)
     sister_eff <- if (nzchar(obj_sis)) obj_sis else if (nzchar(hint_sp)) hint_sp else if (nzchar(g_sis_e)) g_sis_e else ""
     cand_ref_tx <- sister_eff
