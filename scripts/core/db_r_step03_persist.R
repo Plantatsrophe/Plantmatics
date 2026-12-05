@@ -332,7 +332,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       "basal_vs_cauline_solidity_delta", "cauline_cie_l_q85_sheet_delta", "basal_to_cauline_wool_delta", "heteroblasty_efa_distance",
       "Cauline_PC1", "Cauline_PC2", "Cauline_PC3",
       paste0("ECT_PC", seq_len(8L)), "Cauline_ECT_PC1", "Cauline_ECT_PC2",
-      "log_centsize_mm", "abs_C1_med", "abs_B2_med", "bas_blade_wid_q75", "bas_blade_wid_iqr", "bas_bci_max", "rosette_ECT1_iqr",
+      "log_centsize_mm", "abs_C1_med", "abs_B2_med", "bas_blade_wid_q75", "bas_blade_wid_iqr", "total_basal_leaf_length_mm", "rosette_span_mm", "bas_bci_max", "rosette_ECT1_iqr",
       "auriculate_clasping_score", "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm", "vest_gabor_aniso", "vest_gabor_fine", "vest_glcm_dissim", "vest_glcm_contrast", "vest_glcm_homog", "vest_lbp3_entropy", "vest_lap_hf_energy", "vest_chroma_med", "vest_white_wool_frac", "vest_wool_whiteness_idx",
       "root_spread_ar", "stolon_bridge_score", "root_crown_width_mm", "root_branching_density", "axil_wool_gabor_aniso", "axil_wool_glcm_contrast", "phyllary_tip_melanism_l", "phyllary_tip_melanism_a", "phyllary_glcm_contrast", "corymb_span_mm", "corymb_flatness_ratio", "corymb_peduncle_spacing_mm",
       "hgb_posterior_prob", "rare_taxon_lr_score", "student_t_2dbic", "morph_loio_cv_acc", "morph_spatial_cv_acc",

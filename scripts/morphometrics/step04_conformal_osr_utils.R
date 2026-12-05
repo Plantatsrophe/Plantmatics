@@ -9,6 +9,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 STEP04_OSR_NON_SVD_COLS <- c(
   paste0("A", 1:6), paste0("D", 1:6),
+  "log_centsize_mm", "blade_length_mm", "blade_width_mm",
+  "total_basal_leaf_length_mm", "rosette_span_mm",
   "solidity", "dissection_index",
   "basal_cordate_index", "terminal_lobe_area_frac", "margin_serration_index",
   "sinus_indentation_ratio", "lateral_lobe_count", "petiole_to_blade_ratio",

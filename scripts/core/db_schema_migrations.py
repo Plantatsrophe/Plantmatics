@@ -308,7 +308,7 @@ def init_db_schema(conn: sqlite3.Connection) -> None:
                 or "basal_cordate_index" not in om_cols
                 or "blade_cie_l_q85_sheet_delta" not in om_cols
                 or "abaxial_leaf_fraction" not in om_cols
-                or "ontogeny_mid_curvature" not in om_cols
+                or "ontogeny_mid_curvature" not in om_cols or "rosette_span_mm" not in om_cols or "total_basal_leaf_length_mm" not in om_cols
                 or "ssurgo_lithic_series_pct" not in ec_cols
                 or "topo_tri_500m" not in ec_cols
                 or "topo_elev_range_500m" not in ec_cols

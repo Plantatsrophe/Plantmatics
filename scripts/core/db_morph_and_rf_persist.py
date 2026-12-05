@@ -120,7 +120,7 @@ _OTU_MORPH_FLOAT_COLS: Tuple[str, ...] = (
     "heteroblasty_efa_distance", "Cauline_PC1", "Cauline_PC2", "Cauline_PC3", "ECT_PC1", "ECT_PC2",
     "ECT_PC3", "Cauline_ECT_PC1", "Cauline_ECT_PC2", "ect_lobe_complexity",
     "cauline_ect_lobe_complexity", "heteroblasty_ect_distance", "aspect_ratio", "area_px",
-    "petiole_length_mm", "blade_length_mm", "petiole_to_blade_ratio", "centroid_size",
+    "petiole_length_mm", "blade_length_mm", "total_basal_leaf_length_mm", "rosette_span_mm", "petiole_to_blade_ratio", "centroid_size",
     "log_centsize", "AR_inv", "AR_inv_std", *SYM_HARMONIC_COLS, "sym_var", "asym_var",
     "pct_asymmetry", "harmonic_roughness", "leaf_quality_weight", "foliar_variance",
     "within_rosette_efa_dispersion", "ontogeny_s_min", "ontogeny_s_span", "ontogeny_blup_r2",

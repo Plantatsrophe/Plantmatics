@@ -318,10 +318,11 @@ def _write_novel_taxa_markdown_report(
         if g_cav:
             lines.append(f"* **Genomic Reference Library Note:** {g_cav}.")
         lines.append(f"* **Consensus Score:** `{r['consensus_fraction']}` divergent streams across {int(r['n_evaluable_streams'])}/5 evaluable streams (missing: `{_fv(r.get('missing_streams_list'), 'None')}`).")
+        sz_sfx = f", basal blade = `{_fv(r.get('basal_blade_length_mm_med'))} mm`, size Z vs. sister = `{_fv(r.get('size_z_vs_sister'))}`" if _fv(r.get("basal_blade_length_mm_med"), "") else ""
         lines.append(
             f"* **Morphology ({r['stream_morphology']}):** nearest congener = `{_fv(r.get('morph_nearest_taxon'))}`, "
             f"conformal prediction set = `{_fv(r.get('conformal_prediction_set'))}`, OSR p = `{_fv(r.get('open_set_novelty_p'))}`, "
-            f"pairwise sister D = `{_fv(r.get('morph_D_vs_sister'))}`."
+            f"pairwise sister D = `{_fv(r.get('morph_D_vs_sister'))}`{sz_sfx}."
         )
         lines.append(
             f"* **Ecology & Substrate ({r['stream_ecology']}):** `edaphic_z_vs_sister = {_fv(r.get('edaphic_z_vs_sister'))}`, "

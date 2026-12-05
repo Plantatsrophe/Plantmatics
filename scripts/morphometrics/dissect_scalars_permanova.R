@@ -211,7 +211,9 @@ prune_collinear_dissection_scalars <- function(
   tier3_traits <- c(
     "ECT_PC1", "ECT_PC2", "ECT_PC3", "basal_cordate_index",
     "q25_solidity", "solidity", "dissection_index", "terminal_lobe_area_frac",
-    "petiole_to_blade_ratio"
+    "petiole_to_blade_ratio", "log_centsize_mm", "log_area_mm2",
+    "log_blade_length_mm", "log_blade_width_mm", "log_total_basal_leaf_length_mm",
+    "log_rosette_span_mm", "log_plant_height_cm", "bas_blade_wid_q75"
   )
   tier2_traits <- c(
     "margin_serration_index", "margin_tooth_acuteness",

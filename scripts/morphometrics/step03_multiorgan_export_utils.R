@@ -2,10 +2,9 @@
 # Module: scripts/morphometrics/step03_multiorgan_export_utils.R
 # Step 03 multi-organ OTU trait aggregation:
 #   - DPI-free physical log_centsize_mm guardrail (verified against area_mm2)
-#   - Pre-symmetrization asymmetry magnitudes (abs_C1_med, abs_B2_med)
-#   - Low-batch within-rosette quantile & dispersion summaries
-#   - OTU medians for Tier 2 vestiture texture, auriculate clasping, sinus/lobe,
-#     root/rhizome habit, stem-axil wool, ray-corona, phyllary, and corymb traits.
+#   - Universal vegetative rosette size (total_basal_leaf_length_mm, rosette_span_mm)
+#   - Sheet-paired cauline/heteroblasty backfill across co-mounted shoots
+#   - Pre-symmetrization asymmetry magnitudes & Tier 2 organ medians.
 # Pure POSIX ERE compliant.
 # ==============================================================================
 
@@ -46,11 +45,7 @@ STEP03_SHEET_ORGAN_COLS <- c(
 compute_clean_physical_log_centsize_mm <- function(df) {
   n <- nrow(df)
   if (n == 0L) return(numeric(0))
-  cal_ok <- if ("is_calibrated_mm" %in% names(df)) {
-    !is.na(df$is_calibrated_mm) & as.logical(df$is_calibrated_mm)
-  } else {
-    rep(FALSE, n)
-  }
+  cal_ok <- if ("is_calibrated_mm" %in% names(df)) (!is.na(df$is_calibrated_mm) & as.logical(df$is_calibrated_mm)) else rep(FALSE, n)
   if ("scale_source" %in% names(df)) {
     ss <- tolower(trimws(as.character(df$scale_source)))
     cal_ok <- cal_ok & !(ss %in% c("mp_estimated", "predicted_from_megapixels", "tick_lattice_unboxed", "uncalibrated"))
@@ -58,8 +53,6 @@ compute_clean_physical_log_centsize_mm <- function(df) {
   amm2 <- if ("area_mm2" %in% names(df)) suppressWarnings(as.numeric(df$area_mm2)) else rep(NA_real_, n)
   bl <- if ("blade_length_mm" %in% names(df)) suppressWarnings(as.numeric(df$blade_length_mm)) else rep(NA_real_, n)
   bw <- if ("blade_width_mm" %in% names(df)) suppressWarnings(as.numeric(df$blade_width_mm)) else rep(NA_real_, n)
-  # Physical area_mm2 is always unscaled to native pixels/mm and has inst_partial_eta2 = 0.0105.
-  # 0.5 * log10(area_mm2) scales linearly with log10(centroid_size_mm) with zero work_scale DPI bias.
   out <- rep(NA_real_, n)
   ok_a <- cal_ok & is.finite(amm2) & (amm2 > 1e-4)
   out[ok_a] <- round(0.5 * log10(amm2[ok_a]), 6)
@@ -68,19 +61,54 @@ compute_clean_physical_log_centsize_mm <- function(df) {
   out
 }
 
+.backfill_sheet_paired_cauline_traits <- function(specimen_df) {
+  if (is.null(specimen_df) || nrow(specimen_df) < 2L || !("catalogNumber" %in% names(specimen_df))) return(specimen_df)
+  cats <- trimws(as.character(specimen_df$catalogNumber))
+  dup_cats <- unique(cats[duplicated(cats)])
+  if (length(dup_cats) == 0L) return(specimen_df)
+  mts <- if ("morph_tier_source" %in% names(specimen_df)) as.character(specimen_df$morph_tier_source) else rep("Basal_Rosette", nrow(specimen_df))
+  cau_cols <- intersect(c("Cauline_PC1", "Cauline_PC2", "Cauline_PC3", "Cauline_ECT_PC1", "Cauline_ECT_PC2",
+                          "cauline_solidity_med", "cauline_dissection_index_med", "cauline_aspect_ratio_med",
+                          "cauline_blade_length_mm", "cauline_ect_lobe_complexity"), names(specimen_df))
+  for (ct in dup_cats) {
+    ir <- which(cats == ct)
+    bas_r <- ir[is.na(mts[ir]) | !(mts[ir] %in% c("Cauline_Only_Fallback", "Transitional_Passive"))]
+    cau_r <- ir[!is.na(mts[ir]) & mts[ir] == "Cauline_Only_Fallback"]
+    if (length(bas_r) == 0L) next
+    # Donor can be an explicit Cauline_Only_Fallback shoot (using its own solidity/PCs when cauline_* is NA) or sibling with cauline leaves
+    for (br in bas_r) {
+      for (cc in cau_cols) {
+        if (!is.finite(suppressWarnings(as.numeric(specimen_df[[cc]][br])))) {
+          dv <- suppressWarnings(as.numeric(specimen_df[[cc]][ir]))
+          if (!any(is.finite(dv)) && length(cau_r) > 0L) {
+            fb_map <- c(cauline_solidity_med = "solidity", cauline_dissection_index_med = "dissection_index",
+                        cauline_aspect_ratio_med = "aspect_ratio", cauline_blade_length_mm = "blade_length_mm",
+                        cauline_ect_lobe_complexity = "ect_lobe_complexity", Cauline_ECT_PC1 = "ECT_PC1", Cauline_ECT_PC2 = "ECT_PC2")
+            if (cc %in% names(fb_map) && fb_map[[cc]] %in% names(specimen_df)) dv <- suppressWarnings(as.numeric(specimen_df[[fb_map[[cc]]]][cau_r]))
+          }
+          if (any(is.finite(dv))) specimen_df[[cc]][br] <- round(stats::median(dv[is.finite(dv)]), 4)
+        }
+      }
+      if ("basal_vs_cauline_solidity_delta" %in% names(specimen_df) && !is.finite(suppressWarnings(as.numeric(specimen_df$basal_vs_cauline_solidity_delta[br])))) {
+        bs <- suppressWarnings(as.numeric(specimen_df$solidity[br])); cs <- suppressWarnings(as.numeric(specimen_df$cauline_solidity_med[br]))
+        if (is.finite(bs) && is.finite(cs)) specimen_df$basal_vs_cauline_solidity_delta[br] <- round(bs - cs, 4)
+      }
+      if ("basal_vs_cauline_length_ratio" %in% names(specimen_df) && !is.finite(suppressWarnings(as.numeric(specimen_df$basal_vs_cauline_length_ratio[br])))) {
+        bl <- suppressWarnings(as.numeric(specimen_df$blade_length_mm[br])); cl <- suppressWarnings(as.numeric(specimen_df$cauline_blade_length_mm[br]))
+        if (is.finite(bl) && is.finite(cl) && cl > 0.5) specimen_df$basal_vs_cauline_length_ratio[br] <- round(bl / cl, 4)
+      }
+    }
+  }
+  specimen_df
+}
+
 augment_step03_multiorgan_otu_traits <- function(specimen_df, leaf_df) {
   if (is.null(specimen_df) || nrow(specimen_df) == 0L) return(specimen_df)
   n_s <- nrow(specimen_df)
   specimen_df$log_centsize_mm <- compute_clean_physical_log_centsize_mm(specimen_df)
   if (is.null(leaf_df) || nrow(leaf_df) == 0L) return(specimen_df)
 
-  pid_fn <- function(d) {
-    if ("plant_individual_id" %in% names(d)) {
-      v <- suppressWarnings(as.integer(d$plant_individual_id))
-      v[is.na(v)] <- 0L
-      v
-    } else rep(0L, nrow(d))
-  }
+  pid_fn <- function(d) if ("plant_individual_id" %in% names(d)) { v <- suppressWarnings(as.integer(d$plant_individual_id)); v[is.na(v)] <- 0L; v } else rep(0L, nrow(d))
   l_keys <- paste(trimws(as.character(leaf_df$catalogNumber)), pid_fn(leaf_df), sep = "__")
   s_keys <- paste(trimws(as.character(specimen_df$catalogNumber)), pid_fn(specimen_df), sep = "__")
   grp_map <- split(seq_len(nrow(leaf_df)), l_keys)
@@ -97,65 +125,67 @@ augment_step03_multiorgan_otu_traits <- function(specimen_df, leaf_df) {
   pull_l <- function(cn) if (cn %in% names(leaf_df)) suppressWarnings(as.numeric(leaf_df[[cn]])) else NULL
   c1_v <- pull_l("C1"); b2_v <- pull_l("B2")
   bw_v <- pull_l("blade_width_mm"); if (!is.null(bw_v)) bw_v[!cal_l] <- NA_real_
-  bci_v <- pull_l("basal_cordate_index")
-  ect1_v <- pull_l("ECT_PC1")
+  bl_v <- pull_l("blade_length_mm"); if (!is.null(bl_v)) bl_v[!cal_l] <- NA_real_
+  pl_v <- pull_l("petiole_length_mm"); if (!is.null(pl_v)) pl_v[!cal_l] <- NA_real_
+  ppm_v <- pull_l("pixels_per_mm"); if (!is.null(ppm_v)) ppm_v[!cal_l | ppm_v <= 0] <- NA_real_
+  bx1_v <- pull_l("bbox_x1"); by1_v <- pull_l("bbox_y1"); bx2_v <- pull_l("bbox_x2"); by2_v <- pull_l("bbox_y2")
+  bci_v <- pull_l("basal_cordate_index"); ect1_v <- pull_l("ECT_PC1")
 
-  # Prepare output columns
   abs_c1 <- rep(NA_real_, n_s); abs_b2 <- rep(NA_real_, n_s)
   bw_q75 <- rep(NA_real_, n_s); bw_iqr <- rep(NA_real_, n_s)
+  tot_bl <- rep(NA_real_, n_s); ros_sp <- rep(NA_real_, n_s)
   bci_max <- rep(NA_real_, n_s); ect1_iqr <- rep(NA_real_, n_s)
 
   cal_gated_t2 <- c("root_crown_width_mm", "corymb_span_mm", "corymb_peduncle_spacing_mm", "tooth_freq_per_cm")
   vm_present <- intersect(STEP03_VEST_AND_MARGIN_COLS, names(leaf_df))
   vm_vecs <- stats::setNames(lapply(vm_present, function(cn) { v <- pull_l(cn); if (cn %in% cal_gated_t2) v[!cal_l] <- NA_real_; v }), vm_present)
-  vm_out <- lapply(vm_present, function(x) rep(NA_real_, n_s))
-  names(vm_out) <- vm_present
-
+  vm_out <- stats::setNames(lapply(vm_present, function(x) rep(NA_real_, n_s)), vm_present)
   so_present <- intersect(STEP03_SHEET_ORGAN_COLS, names(leaf_df))
   so_vecs <- stats::setNames(lapply(so_present, function(cn) { v <- pull_l(cn); if (cn %in% cal_gated_t2) v[!cal_l] <- NA_real_; v }), so_present)
-  so_out <- lapply(so_present, function(x) rep(NA_real_, n_s))
-  names(so_out) <- so_present
+  so_out <- stats::setNames(lapply(so_present, function(x) rep(NA_real_, n_s)), so_present)
 
+  mts_s <- if ("morph_tier_source" %in% names(specimen_df)) as.character(specimen_df$morph_tier_source) else rep("Basal_Rosette", n_s)
   for (i in seq_len(n_s)) {
     idx <- grp_map[[s_keys[i]]]
     if (length(idx) == 0L) next
-    # Propagate individual/sheet-level root & corymb descriptors across all leaves of OTU
-    for (sc in so_present) {
-      sv <- so_vecs[[sc]][idx]
-      so_out[[sc]][i] <- .s03_safe_med(sv, 4L)
-    }
-    ko <- !(out_l[idx] & !typ_l[idx])
-    if (any(ko)) idx <- idx[ko]
+    for (sc in so_present) so_out[[sc]][i] <- .s03_safe_med(so_vecs[[sc]][idx], 4L)
+    ko <- !(out_l[idx] & !typ_l[idx]); if (any(ko)) idx <- idx[ko]
     bas_idx <- idx[is.na(lz_l[idx]) | lz_l[idx] == "basal"]
     cau_idx <- idx[!is.na(lz_l[idx]) & lz_l[idx] == "cauline"]
     use_idx <- if (length(bas_idx) > 0L) bas_idx else idx
 
     if (!is.null(c1_v)) abs_c1[i] <- .s03_safe_med(abs(c1_v[use_idx]), 6L)
     if (!is.null(b2_v)) abs_b2[i] <- .s03_safe_med(abs(b2_v[use_idx]), 6L)
-    if (!is.null(bw_v)) {
-      bw_q75[i] <- .s03_safe_q75(bw_v[use_idx])
-      bw_iqr[i] <- .s03_safe_iqr(bw_v[use_idx])
+    if (!is.null(bw_v)) { bw_q75[i] <- .s03_safe_q75(bw_v[use_idx]); bw_iqr[i] <- .s03_safe_iqr(bw_v[use_idx]) }
+    if (length(bas_idx) > 0L && (is.na(mts_s[i]) || mts_s[i] != "Cauline_Only_Fallback") && !is.null(bl_v)) {
+      pet_add <- if (!is.null(pl_v)) ifelse(is.finite(pl_v[bas_idx]) & pl_v[bas_idx] > 0, pl_v[bas_idx], 0.0) else 0.0
+      tl_vec <- bl_v[bas_idx] + pet_add
+      tot_bl[i] <- .s03_safe_q75(tl_vec)
+      if (is.finite(tot_bl[i])) {
+        if (length(bas_idx) >= 2L && !is.null(bx1_v) && !is.null(bx2_v) && !is.null(by1_v) && !is.null(by2_v) && !is.null(ppm_v)) {
+          ok_b <- is.finite(bx1_v[bas_idx]) & is.finite(bx2_v[bas_idx]) & is.finite(by1_v[bas_idx]) & is.finite(by2_v[bas_idx]) & is.finite(ppm_v[bas_idx])
+          if (sum(ok_b) >= 2L) {
+            bi <- bas_idx[ok_b]; ppm_m <- stats::median(ppm_v[bi])
+            raw_sp <- sqrt((max(bx2_v[bi]) - min(bx1_v[bi]))^2 + (max(by2_v[bi]) - min(by1_v[bi]))^2) / ppm_m
+            ros_sp[i] <- round(min(max(raw_sp, tot_bl[i]), 2.5 * tot_bl[i]), 3)
+          }
+        }
+        if (!is.finite(ros_sp[i])) ros_sp[i] <- round(1.65 * tot_bl[i], 3)
+      }
     }
-    if (!is.null(bci_v)) {
-      bf <- bci_v[use_idx]; bf <- bf[is.finite(bf)]
-      if (length(bf) > 0L) bci_max[i] <- round(max(bf), 4)
-    }
+    if (!is.null(bci_v)) { bf <- bci_v[use_idx]; bf <- bf[is.finite(bf)]; if (length(bf) > 0L) bci_max[i] <- round(max(bf), 4) }
     if (!is.null(ect1_v)) ect1_iqr[i] <- .s03_safe_iqr(ect1_v[use_idx])
-
     for (vc in vm_present) {
-      # Auriculate clasping is specifically diagnostic on cauline leaves when present
       t_idx <- if (identical(vc, "auriculate_clasping_score") && length(cau_idx) > 0L) cau_idx else use_idx
       vm_out[[vc]][i] <- .s03_safe_med(vm_vecs[[vc]][t_idx], 4L)
     }
   }
 
-  specimen_df$abs_C1_med <- abs_c1
-  specimen_df$abs_B2_med <- abs_b2
-  specimen_df$bas_blade_wid_q75 <- bw_q75
-  specimen_df$bas_blade_wid_iqr <- bw_iqr
-  specimen_df$bas_bci_max <- bci_max
-  specimen_df$rosette_ECT1_iqr <- ect1_iqr
+  specimen_df$abs_C1_med <- abs_c1; specimen_df$abs_B2_med <- abs_b2
+  specimen_df$bas_blade_wid_q75 <- bw_q75; specimen_df$bas_blade_wid_iqr <- bw_iqr
+  specimen_df$total_basal_leaf_length_mm <- tot_bl; specimen_df$rosette_span_mm <- ros_sp
+  specimen_df$bas_bci_max <- bci_max; specimen_df$rosette_ECT1_iqr <- ect1_iqr
   for (vc in vm_present) specimen_df[[vc]] <- vm_out[[vc]]
   for (sc in so_present) specimen_df[[sc]] <- so_out[[sc]]
-  specimen_df
+  .backfill_sheet_paired_cauline_traits(specimen_df)
 }

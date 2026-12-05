@@ -47,10 +47,11 @@ mask_uncalibrated_step04_mm_cols <- function(df) {
   cal_ok <- if (exists("is_step04_calibrated_mm", mode = "function")) is_step04_calibrated_mm(df) else rep(TRUE, nrow(df))
   if (length(cal_ok) != nrow(df) || all(cal_ok)) return(df)
   mm_cols <- c("log_centsize", "log_centsize_mm", "centroid_size", "area_mm2", "petiole_length_mm", "petiole_width_mm",
-               "blade_length_mm", "blade_width_mm", "lamina_trace_length_mm", "cauline_blade_length_mm",
+               "blade_length_mm", "blade_width_mm", "total_basal_leaf_length_mm", "rosette_span_mm", "lamina_trace_length_mm", "cauline_blade_length_mm",
                "involucre_height_mm", "involucre_width_mm", "plant_height_mm", "plant_height_cm",
-               "log_area_mm2", "log_blade_width_mm", "log_blade_length_mm", "log_petiole_length_mm",
-               "log_petiole_width_mm", "log_plant_height_cm", "root_crown_width_mm", "corymb_span_mm", "corymb_peduncle_spacing_mm")
+               "log_area_mm2", "log_blade_width_mm", "log_blade_length_mm", "log_total_basal_leaf_length_mm", "log_rosette_span_mm",
+               "log_petiole_length_mm", "log_petiole_width_mm", "log_plant_height_cm", "bas_blade_wid_q75", "bas_blade_wid_iqr",
+               "root_crown_width_mm", "corymb_span_mm", "corymb_peduncle_spacing_mm", "tooth_freq_per_cm")
   for (mc in intersect(mm_cols, names(df))) { v <- suppressWarnings(as.numeric(df[[mc]])); v[!cal_ok] <- NA_real_; df[[mc]] <- v }
   df
 }
@@ -139,8 +140,9 @@ prepare_step04_standardized_features <- function(closed_df, pca_cols, outline_on
     } else gmm_cand
     gmm_cols <- unique(c(pca_cols, gmm_extra))
   }
+  cda_gv <- if (!isTRUE(intraspecific_mode) && ("species_standardized" %in% names(closed_df))) closed_df$species_standardized else NULL
   cda_extra <- if (length(dis_var) > 0L && exists("prune_collinear_dissection_scalars", mode = "function")) {
-    prune_collinear_dissection_scalars(closed_df, base_cols = pca_cols, cand_scalars = dis_var, active_mask = ref_mask, group_vec = NULL, max_r = 0.90)
+    prune_collinear_dissection_scalars(closed_df, base_cols = pca_cols, cand_scalars = dis_var, active_mask = ref_mask, group_vec = cda_gv, max_r = 0.90)
   } else dis_var
   mfa_blocks <- if (exists("build_step04_mfa_blocks", mode = "function")) build_step04_mfa_blocks(closed_df, pc_cols, dis_var, ref_idx, min_cov = 0.70) else NULL
   list(df = closed_df, gmm_cols = gmm_cols, cda_cols = unique(c(pca_cols, cda_extra)), mfa_blocks = mfa_blocks, hgb_cols = hgb_raw_cands)
@@ -164,9 +166,9 @@ project_shared_subspace_step04 <- function(df, cda_res, gmm_res, pca_cols) {
 
   base_topo <- c(paste0("ECT_PC", seq_len(8L)), "ect_lobe_complexity", "solidity", "q25_solidity", "dissection_index",
                  "basal_cordate_index", "terminal_lobe_area_frac", "margin_serration_index", "margin_tooth_acuteness",
-                 "base_angle_deg", "apex_angle_deg", "lamina_curvature", "aspect_ratio",
-                 "petiole_to_blade_ratio", "scape_to_basal_leaf_ratio", "sinus_indentation_ratio",
-                 "lateral_lobe_count", "phyllary_tip_melanism_l")
+                 "base_angle_deg", "apex_angle_deg", "lamina_curvature", "aspect_ratio", "log_centsize_mm", "log_blade_length_mm",
+                 "log_blade_width_mm", "log_total_basal_leaf_length_mm", "log_rosette_span_mm", "log_plant_height_cm",
+                 "petiole_to_blade_ratio", "scape_to_basal_leaf_ratio", "sinus_indentation_ratio", "lateral_lobe_count", "phyllary_tip_melanism_l")
   act_idx <- which(as.logical(cda_res$is_active)); shared_cols <- character(0)
   if (length(act_idx) >= 4L) {
     for (bt in base_topo) {

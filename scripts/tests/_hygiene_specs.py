@@ -316,9 +316,11 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/tests/test_step01_novel_query_workflow.py", 340), ("scripts/tests/test_step01_retention_and_exsiccatae.py", 320),
     ("scripts/tests/test_step07_spatial_outlier_consensus.py", 280), ("scripts/tests/test_step07_stage6_dynamic_diagnosability.py", 300),
     ("scripts/core/step01_novel_entity_utils.py", 280), ("scripts/analysis/step07_novel_entity_niche_utils.R", 340),
+    ("scripts/analysis/step07_novel_morph_size_utils.R", 240),
     ("scripts/analysis/step07_novel_entity_consensus.R", 280), ("scripts/figures/step07_novel_taxa_figures.R", 320),
     ("scripts/pipeline/evaluate_novel_taxa.py", 460), ("evaluate_packera_sp_nov.sh", 60),
-    ("scripts/tests/test_novel_taxa_overhaul.py", 420),
+    ("scripts/vision/step02_scale_stature_rescue.py", 380), ("scripts/morphometrics/step04_size_subspace_utils.R", 340),
+    ("scripts/tests/test_novel_taxa_overhaul.py", 420), ("scripts/tests/test_size_calibration_and_weighting.py", 360),
 )
 
 EXTRA_500_LINE_BOUNDED_MODULES: Tuple[str, ...] = (

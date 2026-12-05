@@ -196,9 +196,9 @@ run_gmm_cluster_analysis <- function(df, feature_cols, max_k = 8, use_clustvarse
   }
   if (is_intra_gmm && best_k >= 2L && !is.null(cls_sub) && all(c("decimalLatitude", "decimalLongitude") %in% names(sub_v))) {
     la_i <- suppressWarnings(as.numeric(sub_v$decimalLatitude)); lo_i <- suppressWarnings(as.numeric(sub_v$decimalLongitude))
-    qc_i <- if ("is_centroid_or_inst_coord" %in% names(sub_v)) (!is.na(sub_v$is_centroid_or_inst_coord) & as.logical(sub_v$is_centroid_or_inst_coord)) else rep(FALSE, nrow(sub_v))
+    qc_i <- if ("is_centroid_or_inst_coord" %in% names(sub_v)) tolower(trimws(as.character(sub_v$is_centroid_or_inst_coord))) %in% c("1", "1.0", "true", "t", "yes") else rep(FALSE, nrow(sub_v))
     go_i <- is.finite(la_i) & is.finite(lo_i) & !qc_i; dm_i <- ifelse(go_i, paste0(floor(la_i / 0.135), "_", floor(lo_i / 0.165)), NA_character_)
-    if (sum(go_i) >= 6L && any(vapply(sort(unique(stats::na.omit(cls_sub))), function(ki) length(unique(stats::na.omit(dm_i[cls_sub == ki]))) < 2L, logical(1)))) { did_merge <- TRUE; best_k <- 1L; cls_sub <- rep(1L, nrow(X_pcs)); unc_sub <- rep(0.0, nrow(X_pcs)); best_name <- paste0(best_name, "_SingleDemeCollapsed") }
+    if (sum(go_i, na.rm = TRUE) >= 6L && any(vapply(sort(unique(stats::na.omit(cls_sub))), function(ki) length(unique(stats::na.omit(dm_i[!is.na(cls_sub) & cls_sub == ki]))) < 2L, logical(1)))) { did_merge <- TRUE; best_k <- 1L; cls_sub <- rep(1L, nrow(X_pcs)); unc_sub <- rep(0.0, nrow(X_pcs)); best_name <- paste0(best_name, "_SingleDemeCollapsed") }
   }
   if (is.null(cls_sub)) { best_k <- 1L; best_name <- "Unimodal_G1_Null"; cls_sub <- rep(1L, nrow(X_pcs)); unc_sub <- rep(0.0, nrow(X_pcs)) }
   relab <- .canonical_relabel_gmm_clusters(sub_v, cls_sub, best_k, ref_cand, core_idx); cls_sub <- relab$cls_sub; cls <- rep(NA_integer_, nrow(df)); unc <- rep(NA_real_, nrow(df)); cls[valid_rows] <- cls_sub; unc[valid_rows] <- unc_sub
@@ -240,8 +240,8 @@ run_canonical_discriminant_analysis <- function(df, feature_cols, target_taxa, g
   keep_cda_comp <- vapply(feature_cols, function(fc) ((fc %in% pc_req) && any(is.finite(suppressWarnings(as.numeric(df[[fc]][is_train_cand]))))) || (mean(is.finite(suppressWarnings(as.numeric(df[[fc]][is_train_cand])))) >= 0.70), logical(1))
   if (sum(keep_cda_comp) >= 2L) feature_cols <- feature_cols[keep_cda_comp]
   X_raw_cand <- as.matrix(df[, feature_cols, drop = FALSE]); storage.mode(X_raw_cand) <- "double"
-  X_full <- if (exists("impute_matrix_iterative_pca_r", mode = "function")) impute_matrix_iterative_pca_r(X_raw_cand, ref_mask = is_train_cand) else X_raw_cand
-  for (j in seq_len(ncol(X_full))) if (any(is.na(X_full[, j]))) X_full[is.na(X_full[, j]), j] <- if (any(!is.na(X_full[is_train_cand, j]))) stats::median(X_full[is_train_cand, j], na.rm = TRUE) else 0.0
+  X_full <- if (exists("impute_step04_zero_size_fabrication_r", mode = "function")) impute_step04_zero_size_fabrication_r(X_raw_cand, df, ref_mask = is_train_cand, group_vec = df$grouping_col) else if (exists("impute_matrix_iterative_pca_r", mode = "function")) impute_matrix_iterative_pca_r(X_raw_cand, ref_mask = is_train_cand) else X_raw_cand
+  for (j in seq_len(ncol(X_full))) { na_tr <- is_train_cand & is.na(X_full[, j]); if (any(na_tr)) X_full[na_tr, j] <- if (any(!is.na(X_full[is_train_cand, j]))) stats::median(X_full[is_train_cand, j], na.rm = TRUE) else 0.0 }
   feature_cols <- select_morphometric_subspace(X_full[is_train_cand, , drop = FALSE], group_vec = df$grouping_col[is_train_cand], aux_df = df[is_train_cand, , drop = FALSE], allow_supervised_f = !is_intra)
   if (any(!has_pcs_only[has_pcs])) { ect_cda <- grep("^ECT_PC[0-9]+(_std)?$", colnames(X_full), value = TRUE); if (length(ect_cda) > 0L) feature_cols <- unique(c(feature_cols, ect_cda[seq_len(min(3L, length(ect_cda)))])) }
   X <- X_full[, feature_cols, drop = FALSE]; p <- ncol(X)
@@ -262,6 +262,7 @@ run_canonical_discriminant_analysis <- function(df, feature_cols, target_taxa, g
   eff_weight <- authority_weight * df$spatial_balance_weight * st_w_all; active_idx <- which(is_train_cand); passive_idx <- which(!is_active)
   message(sprintf("Active Anchors (Complete): %d | Passive Projected: %d", length(active_idx), length(passive_idx)))
   if (length(active_idx) < length(target_taxa)) stop("Insufficient complete active reference anchors for CDA.")
+  if (exists("scale_step04_cda_blocks_r", mode = "function")) X <- scale_step04_cda_blocks_r(X, active_idx)
   X_a <- X[active_idx, , drop = FALSE]; y_a <- df$grouping_col[active_idx]; eff_weight <- eff_weight[active_idx]; if (all(eff_weight <= 0)) eff_weight <- rep(1.0, length(active_idx))
   if (!is_intra && length(target_taxa) >= 2L && exists(".balance_cda_class_weights", mode = "function")) eff_weight <- .balance_cda_class_weights(y_a, eff_weight, target_taxa)
   w_a <- eff_weight; N_a <- nrow(X_a)
@@ -304,6 +305,10 @@ run_canonical_discriminant_analysis <- function(df, feature_cols, target_taxa, g
   alpha_pr <- if (!is_intra && exists("load_step04_v2_config", mode = "function")) load_step04_v2_config()$cda_prior_tempering_alpha else 0.0; priors <- if (is.finite(alpha_pr) && alpha_pr > 0.0) { nk_p <- vapply(g_levels, function(gk) max(1.0, as.numeric(sum(y_a == gk))), numeric(1L)); pr <- nk_p^alpha_pr; pr / sum(pr) } else rep(1/g, g); post_probs <- matrix(0.0, nrow = nrow(df), ncol = g, dimnames = list(NULL, g_levels))
   for (k in seq_along(g_levels)) { dz <- sweep(Z_all_full, 2L, centroids_full[k, ], "-"); post_probs[, k] <- log(priors[k]) - 0.5 * rowSums(dz^2) }
   pp_fin <- ifelse(is.finite(post_probs), post_probs, -Inf); post_probs <- exp(post_probs - pp_fin[cbind(seq_len(nrow(post_probs)), max.col(pp_fin, ties.method = "first"))]); post_probs <- post_probs / pmax(rowSums(post_probs, na.rm = TRUE), 1e-12)
+  if (exists("project_uncalibrated_cda_subspace_r", mode = "function")) {
+    pu <- project_uncalibrated_cda_subspace_r(df, X, grand_mean, group_means, S_reg, priors, Z_all_full, post_probs); post_probs <- pu$post_probs
+    if (!is.null(dc <- attr(post_probs, "dx_uncal_cond"))) { X_proj[dc$rows, ] <- sweep(dc$dx, 2L, grand_mean, "+"); Z_all_full[dc$rows, ] <- dc$dx %*% eig_vecs_full }
+  }
   pred_idx <- max.col(post_probs, ties.method = "first"); posterior_prob <- post_probs[cbind(seq_len(nrow(post_probs)), pred_idx)]
   second_idx <- if (g >= 2L) { pp2 <- post_probs; pp2[cbind(seq_len(nrow(pp2)), pred_idx)] <- -Inf; max.col(pp2, ties.method = "first") } else rep(NA_integer_, nrow(df))
   second_taxon <- if (g >= 2L) colnames(post_probs)[second_idx] else rep(NA_character_, nrow(df)); second_posterior_prob <- if (g >= 2L) post_probs[cbind(seq_len(nrow(post_probs)), second_idx)] else rep(0.0, nrow(df))

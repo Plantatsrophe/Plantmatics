@@ -49,6 +49,7 @@ for (.auth_mod in c(
   "auth_concept_type_masks.R",
   "step04_student_t_weights_utils.R",
   "step04_conformal_osr_utils.R",
+  "step04_size_subspace_utils.R",
   "auth_subspace_mcd_cov.R",
   "auth_anchor_pool_helpers.R",
   "auth_adaptive_anchors.R",

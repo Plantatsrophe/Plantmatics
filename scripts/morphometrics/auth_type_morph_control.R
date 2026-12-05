@@ -340,6 +340,11 @@ compute_type_specimen_morph_control <- function(
     type_morph_concordance <- sh_upd$type_morph_concordance
     is_typical_morphotype <- sh_upd$is_typical_morphotype; osr_res <- sh_upd$osr_res
   }
+  if (exists("compute_block_balanced_osr_metrics_r", mode = "function")) {
+    act_anc <- if (!is.null(cda_res) && !is.null(cda_res$is_active)) cda_res$is_active else NULL
+    bb_osr <- compute_block_balanced_osr_metrics_r(df, active_taxa, taxa_vec, det_tier, is_type_specimen, is_noise_vec, auth_w, active_anchor_mask = act_anc)
+    if (!is.null(bb_osr)) osr_res <- bb_osr
+  }
 
   if (!is.null(flags) && !is.null(triage) && !is.null(reasons) && any(is_type_specimen)) {
     grp_vec <- if (!is.null(cda_res) && !is.null(cda_res$grouping_col)) as.character(cda_res$grouping_col) else taxa_vec

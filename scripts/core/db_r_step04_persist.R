@@ -192,7 +192,7 @@ fetch_step04_morphometrics_from_db <- function(
                 "heteroblasty_efa_distance", "heteroblasty_ect_distance", "ect_lobe_complexity", "cauline_ect_lobe_complexity",
                 "base_angle_deg", "apex_angle_deg", "lamina_curvature", "lamina_trace_length_mm",
                 "basal_cordate_index", "margin_serration_index", "margin_tooth_acuteness", "terminal_lobe_area_frac",
-                "abs_C1_med", "abs_B2_med", "bas_blade_wid_q75", "bas_blade_wid_iqr", "bas_bci_max",
+                "abs_C1_med", "abs_B2_med", "bas_blade_wid_q75", "bas_blade_wid_iqr", "total_basal_leaf_length_mm", "rosette_span_mm", "bas_bci_max",
                 "rosette_ECT1_iqr", "auriculate_clasping_score", "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm",
                 "root_spread_ar", "stolon_bridge_score", "root_crown_width_mm", "root_branching_density",
                 "axil_wool_gabor_aniso", "axil_wool_glcm_contrast", "phyllary_tip_melanism_l", "phyllary_tip_melanism_a",

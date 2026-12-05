@@ -28,6 +28,7 @@ STEP04_TIER2_ORGAN_RAW <- c(
 
 STEP04_LOG_SIZE_RAW <- c(
   "log_centsize_mm", "log_area_mm2", "log_blade_width_mm", "log_blade_length_mm",
+  "log_total_basal_leaf_length_mm", "log_rosette_span_mm",
   "log_petiole_length_mm", "log_petiole_width_mm", "log_plant_height_cm"
 )
 
@@ -62,9 +63,14 @@ add_step04_log_size_and_tier2_cols <- function(closed_df, ref_idx) {
   n <- nrow(closed_df)
   if (n == 0L) return(closed_df)
   cal_ok <- if (exists("is_step04_calibrated_mm", mode = "function")) is_step04_calibrated_mm(closed_df) else rep(TRUE, n)
+  if (!("total_basal_leaf_length_mm" %in% names(closed_df)) && ("blade_length_mm" %in% names(closed_df))) {
+    blv <- suppressWarnings(as.numeric(closed_df$blade_length_mm)); plv <- if ("petiole_length_mm" %in% names(closed_df)) suppressWarnings(as.numeric(closed_df$petiole_length_mm)) else rep(0.0, n)
+    plv[!is.finite(plv) | plv < 0.0] <- 0.0; closed_df$total_basal_leaf_length_mm <- ifelse(cal_ok & is.finite(blv) & blv > 0.0, round(blv + plv, 4), NA_real_)
+  }
   log_map <- list(
     log_area_mm2 = "area_mm2", log_blade_width_mm = "blade_width_mm",
-    log_blade_length_mm = "blade_length_mm", log_petiole_length_mm = "petiole_length_mm",
+    log_blade_length_mm = "blade_length_mm", log_total_basal_leaf_length_mm = "total_basal_leaf_length_mm",
+    log_rosette_span_mm = "rosette_span_mm", log_petiole_length_mm = "petiole_length_mm",
     log_petiole_width_mm = "petiole_width_mm", log_plant_height_cm = "plant_height_cm"
   )
   for (l_nm in names(log_map)) {

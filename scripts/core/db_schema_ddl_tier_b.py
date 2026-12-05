@@ -243,7 +243,7 @@ def _build_tier_b_schema_ddl() -> str:
         open_set_df INTEGER,
         is_confident_label_noise INTEGER,
         ECT_PC4 REAL, ECT_PC5 REAL, ECT_PC6 REAL, ECT_PC7 REAL, ECT_PC8 REAL, log_centsize_mm REAL, abs_C1_med REAL, abs_B2_med REAL,
-        bas_blade_wid_q75 REAL, bas_blade_wid_iqr REAL, bas_bci_max REAL, rosette_ECT1_iqr REAL, auriculate_clasping_score REAL,
+        bas_blade_wid_q75 REAL, bas_blade_wid_iqr REAL, total_basal_leaf_length_mm REAL, rosette_span_mm REAL, bas_bci_max REAL, rosette_ECT1_iqr REAL, auriculate_clasping_score REAL,
         sinus_indentation_ratio REAL, lateral_lobe_count REAL, tooth_freq_per_cm REAL, vest_gabor_aniso REAL, vest_gabor_fine REAL,
         vest_glcm_dissim REAL, vest_glcm_contrast REAL, vest_glcm_homog REAL, vest_lbp3_entropy REAL, vest_lap_hf_energy REAL,
         vest_chroma_med REAL, vest_white_wool_frac REAL, vest_wool_whiteness_idx REAL, linear_cda_predicted_taxon TEXT, linear_cda_posterior_prob REAL, hgb_predicted_taxon TEXT, hgb_posterior_prob REAL,

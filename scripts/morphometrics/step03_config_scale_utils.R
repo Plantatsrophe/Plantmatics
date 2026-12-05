@@ -3,7 +3,9 @@
 # Step 03 Config Loading, Calibration Provenance & Photometry/Trait Contracts
 # ==============================================================================
 
-STEP03_PRIMARY_CALIBRATED_SOURCES <- c("ruler_calibrated", "measured_from_ruler", "measured_from_fieldprism")
+STEP03_PRIMARY_CALIBRATED_SOURCES <- c(
+  "ruler_calibrated", "measured_from_ruler", "measured_from_fieldprism", "manual_landmark_calibrated"
+)
 STEP03_UNCALIBRATED_SOURCES <- c(
   "mp_estimated", "predicted_from_megapixels", "tick_lattice_unboxed", "uncalibrated"
 )

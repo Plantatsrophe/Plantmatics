@@ -127,8 +127,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         use_c <- intersect(cand_cols, names(db_df))
         if (length(use_c) < 2L) return(NULL)
         for (uc in use_c) db_df[[uc]] <- suppressWarnings(as.numeric(db_df[[uc]]))
-        cc <- stats::complete.cases(db_df[, use_c, drop = FALSE])
-        db_df <- db_df[cc & !is.na(db_df$species_standardized) & grepl("^Packera[[:space:]]+", db_df$species_standardized) & !is_nov_nm(db_df$species_standardized), , drop = FALSE]
+        fin_cnt <- rowSums(is.finite(as.matrix(db_df[, use_c, drop = FALSE])))
+        db_df <- db_df[(fin_cnt >= min(3L, length(use_c))) & !is.na(db_df$species_standardized) & grepl("^Packera[[:space:]]+", db_df$species_standardized) & !is_nov_nm(db_df$species_standardized), , drop = FALSE]
         focal_sp <- unique(sp_raw[!is.na(sp_raw) & grepl("^Packera[[:space:]]+", sp_raw) & !is_nov_nm(sp_raw)])
         if (all(c("_osr_lat", "_osr_lon") %in% names(db_df)) && all(c("decimalLatitude", "decimalLongitude") %in% names(df))) {
           d_lat <- suppressWarnings(as.numeric(df$decimalLatitude)); d_lon <- suppressWarnings(as.numeric(df$decimalLongitude))
@@ -162,9 +162,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         for (si in seq_along(all_sp)) {
           sp_nm <- all_sp[si]
           sub_m <- if (sp_nm %in% db_df$species_standardized) X_db_s[db_df$species_standardized == sp_nm, , drop = FALSE] else X_loc_imp
-          med_s <- apply(sub_m, 2L, stats::median, na.rm = TRUE)
+          med_s <- apply(sub_m, 2L, function(col_v) { cf <- col_v[is.finite(col_v)]; if (length(cf) > 0L) stats::median(cf) else stats::median(X_db_s[, 1L], na.rm = TRUE) })
           cent_db[si, ] <- med_s
-          resid_list[[si]] <- sweep(sub_m, 2L, med_s, "-")
+          r_sub <- sweep(sub_m, 2L, med_s, "-"); r_sub[!is.finite(r_sub)] <- 0.0
+          resid_list[[si]] <- r_sub
         }
         R_pool <- do.call(rbind, resid_list)
         S_raw_db <- if (nrow(R_pool) >= 3L) stats::cov(R_pool) else diag(1.0, ncol(X_loc_imp))
@@ -177,14 +178,11 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
           d2_all[, si] <- pmax(0.0, rowSums((df_s %*% S_db_inv) * df_s))
         }
         df_vec <- rep(ncol(X_loc_imp), n)
-        # Re-evaluate any multi-island rows lacking harmonics strictly on their observed topological subset
-        topo_pos <- which(!(use_c %in% c(paste0("A", 1:24), paste0("D", 1:24))))
+        # Re-evaluate any rows lacking harmonics or uncalibrated size strictly on their observed feature subset
         incomplete_rows <- which(!stats::complete.cases(X_loc_s))
-        if (length(incomplete_rows) > 0L && length(topo_pos) >= 2L) {
-          S_sub <- S_pool_db[topo_pos, topo_pos, drop = FALSE]
-          S_sub_inv <- tryCatch(solve(S_sub), error = function(e) diag(1.0 / pmax(diag(S_sub), 1e-4), length(topo_pos)))
+        if (length(incomplete_rows) > 0L) {
           for (ri in incomplete_rows) {
-            obs_r <- topo_pos[is.finite(X_loc_s[ri, topo_pos])]
+            obs_r <- which(is.finite(X_loc_s[ri, ]))
             if (length(obs_r) >= 2L) {
               S_r <- S_pool_db[obs_r, obs_r, drop = FALSE]
               S_r_inv <- tryCatch(solve(S_r), error = function(e) diag(1.0 / pmax(diag(S_r), 1e-4), length(obs_r)))

@@ -94,11 +94,12 @@ evaluate_novel_entity_consensus <- function(
     hints_e <- unique(unname(hint_map[toupper(cats_e)])); hints_e <- hints_e[!is.na(hints_e) & nzchar(hints_e)]
     hint_sp <- if (length(hints_e) > 0L) hints_e[1L] else ""
 
-    osr_p_v <- .ne_num(df, c("open_set_novelty_p", "osr_p_value"), n)[er]
-    min_d2_v <- .ne_num(df, "min_congener_mahal_d2", n)[er]
-    osr_df_v <- .ne_num(df, c("open_set_df", "osr_df"), n)[er]; osr_df_v[!is.finite(osr_df_v) | osr_df_v < 1.0] <- 5.0
-    cps_v <- .ne_chr(df, "conformal_prediction_set", n)[er]
-    morph_near <- .resolve_novel_morph_nearest_r(df, ref_idx, er)
+    er_m <- if (exists("filter_novel_entity_primary_morph_rows_r", mode = "function")) filter_novel_entity_primary_morph_rows_r(df, er) else er
+    osr_p_v <- .ne_num(df, c("open_set_novelty_p", "osr_p_value"), n)[er_m]
+    min_d2_v <- .ne_num(df, "min_congener_mahal_d2", n)[er_m]
+    osr_df_v <- .ne_num(df, c("open_set_df", "osr_df"), n)[er_m]; osr_df_v[!is.finite(osr_df_v) | osr_df_v < 1.0] <- 5.0
+    cps_v <- .ne_chr(df, "conformal_prediction_set", n)[er_m]
+    morph_near <- .resolve_novel_morph_nearest_r(df, ref_idx, er_m)
     has_morph <- any(is.finite(osr_p_v)) || any(is.finite(min_d2_v)) || nzchar(morph_near)
     cps_agg <- if (any(nzchar(cps_v))) {
       u_cp <- unique(unlist(strsplit(cps_v[nzchar(cps_v) & cps_v != "NONE"], ";", fixed = TRUE)))
@@ -144,7 +145,7 @@ evaluate_novel_entity_consensus <- function(
     niche_pre <- evaluate_novel_entity_niche_contrasts(df, ref_idx, er, sister_taxon = "", morph_nearest_taxon = morph_near)
     vcf_incomplete <- has_geno && length(seq_ref_taxa) > 0L && (length(seq_ref_taxa) < length(u_ref_all))
     hyb_pre <- has_geno && ((is.finite(g_q12_e) && g_q12_e >= 0.35) || (g_adm_e && is.finite(g_q12_e) && g_q12_e >= 0.25))
-    max_mp <- suppressWarnings(max(c(.ne_num(df, "hgb_posterior_prob", n)[er], .ne_num(df, "cda_posterior_prob", n)[er], .ne_num(df, "linear_cda_posterior_prob", n)[er]), na.rm = TRUE))
+    max_mp <- suppressWarnings(max(c(.ne_num(df, "hgb_posterior_prob", n)[er_m], .ne_num(df, "cda_posterior_prob", n)[er_m], .ne_num(df, "linear_cda_posterior_prob", n)[er_m]), na.rm = TRUE))
     cps_vec <- if (!is.na(cps_agg) && nzchar(cps_agg) && cps_agg != "NONE") unlist(strsplit(cps_agg, ";", fixed = TRUE)) else character(0)
     morph_conf <- nzchar(morph_near) && (!nzchar(hint_sp) || identical(morph_near, hint_sp) || (!is.finite(max_mp) || max_mp >= 0.60) || (length(cps_vec) > 0L && !(hint_sp %in% cps_vec)))
     geno_outgroup_only <- vcf_incomplete && !hyb_pre && (open_rej_g || (!morph_conf && nzchar(hint_sp) && (hint_sp %in% u_ref_all))) && !(nzchar(hint_sp) && (hint_sp %in% seq_ref_taxa)) && !(morph_conf && (morph_near %in% seq_ref_taxa))
@@ -160,11 +161,12 @@ evaluate_novel_entity_consensus <- function(
     )
     geno_caveat <- paste(cav_parts, collapse = "; ")
 
-    m_extra <- .eval_morph_dist_and_intermediacy(df, ref_idx, er, sister_eff, df$sympatric_congeners[er])
+    m_extra <- .eval_morph_dist_and_intermediacy(df, ref_idx, er_m, sister_eff, df$sympatric_congeners[er])
     min_osr_p <- if (any(is.finite(osr_p_v))) min(osr_p_v[is.finite(osr_p_v)]) else NA_real_
     med_d2 <- if (any(is.finite(min_d2_v))) stats::median(min_d2_v[is.finite(min_d2_v)]) else NA_real_
     med_df <- stats::median(osr_df_v, na.rm = TRUE)
-    s1_morph <- if (!has_morph) "MISSING" else if (identical(cps_agg, "NONE") || (is.finite(min_osr_p) && min_osr_p < 0.05) || (is.finite(med_d2) && med_d2 > stats::qchisq(0.95, df = med_df) && (!is.finite(m_extra$morph_D_vs_sister) || m_extra$morph_D_vs_sister >= 1.5))) "DIVERGENT" else if ((is.finite(min_osr_p) && min_osr_p < 0.15) || (is.finite(m_extra$morph_D_vs_sister) && m_extra$morph_D_vs_sister >= 1.0)) "PARTIAL" else "NESTED"
+    sz_div <- is.finite(m_extra$size_z_vs_sister) && abs(m_extra$size_z_vs_sister) >= 2.25
+    s1_morph <- if (!has_morph) "MISSING" else if (identical(cps_agg, "NONE") || (is.finite(min_osr_p) && min_osr_p < 0.05) || (sz_div && is.finite(m_extra$morph_D_vs_sister) && m_extra$morph_D_vs_sister >= 1.40) || (is.finite(med_d2) && med_d2 > stats::qchisq(0.95, df = med_df) && (!is.finite(m_extra$morph_D_vs_sister) || m_extra$morph_D_vs_sister >= 1.5))) "DIVERGENT" else if ((is.finite(min_osr_p) && min_osr_p < 0.15) || (is.finite(m_extra$morph_D_vs_sister) && m_extra$morph_D_vs_sister >= 1.0) || (is.finite(m_extra$size_z_vs_sister) && abs(m_extra$size_z_vs_sister) >= 1.65)) "PARTIAL" else "NESTED"
 
     niche_e <- evaluate_novel_entity_niche_contrasts(df, ref_idx, er, sister_taxon = sister_eff, morph_nearest_taxon = morph_near)
     if (!nzchar(sister_eff) && nzchar(niche_e$nearest_eco_congener)) sister_eff <- niche_e$nearest_eco_congener
@@ -247,6 +249,7 @@ evaluate_novel_entity_consensus <- function(
       recommended_rank = rec_rank, recommended_label = rec_label,
       morph_nearest_taxon = morph_near, conformal_prediction_set = cps_agg,
       min_congener_mahal_d2 = round(med_d2, 3), open_set_novelty_p = round(min_osr_p, 5), morph_D_vs_sister = m_extra$morph_D_vs_sister,
+      size_z_vs_sister = m_extra$size_z_vs_sister, basal_blade_length_mm_med = m_extra$basal_blade_length_mm_med,
       edaphic_z_vs_sister = ez_s, min_congener_edaphic_z = niche_e$min_congener_edaphic_z,
       nearest_eco_congener = niche_e$nearest_eco_congener, clim_z_vs_sister = cz_s,
       substrate_shift_flag = isTRUE(niche_e$substrate_shift_flag), substrate_contrast_note = niche_e$substrate_contrast_note,

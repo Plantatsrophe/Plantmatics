@@ -81,6 +81,11 @@ if (!exists("theme_packera_pub", mode = "function") || !exists("save_packera_png
   nov_ok <- nov_v_df[is.finite(nov_v_df$mx) & is.finite(nov_v_df$my), , drop = FALSE]
   nov_cent <- if (nrow(nov_ok) > 0L) {
     do.call(rbind, lapply(split(nov_ok, nov_ok$novel_entity_id), function(dd) {
+      if (nrow(dd) > 1L && ("morph_tier_source" %in% names(dd))) {
+        mts_d <- tolower(trimws(as.character(dd$morph_tier_source)))
+        bas_d <- is.na(mts_d) | !nzchar(mts_d) | !(mts_d %in% c("cauline_only_fallback", "transitional_passive"))
+        if (any(bas_d)) dd <- dd[bas_d, , drop = FALSE]
+      }
       data.frame(
         novel_entity_id = dd$novel_entity_id[1L],
         mx = stats::median(dd$mx, na.rm = TRUE),

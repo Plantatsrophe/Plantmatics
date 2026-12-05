@@ -190,14 +190,20 @@ def _init_qc_worker() -> None:
     cv2.setNumThreads(1)
 
 
-def _apply_scale_updates_and_normalize(el_df: pd.DataFrame, ruler_cal_scales: Dict[str, float], unboxed_scales: Dict[str, float], cal_src_set: set[str]) -> None:
-    """Apply newly solved ruler scales onto `el_df` and normalize `scale_source` provenance."""
+def _apply_scale_updates_and_normalize(
+    el_df: pd.DataFrame, ruler_cal_scales: Dict[str, float], unboxed_scales: Dict[str, float],
+    cal_src_set: set[str], landmark_cats: Optional[set[str]] = None,
+) -> None:
+    """Apply newly solved ruler and manual-landmark scales onto `el_df` and normalize `scale_source`."""
     _ = unboxed_scales
+    lm_set = landmark_cats or set()
     if ruler_cal_scales:
-        mapped_px = el_df["catalogNumber"].astype(str).str.strip().map(ruler_cal_scales)
+        cats_s = el_df["catalogNumber"].astype(str).str.strip()
+        mapped_px = cats_s.map(ruler_cal_scales)
         if bool((m_upd := mapped_px.notna()).any()):
             new_px = mapped_px.loc[m_upd].astype(float)
-            el_df.loc[m_upd, "pixels_per_mm"], el_df.loc[m_upd, "is_calibrated_mm"], el_df.loc[m_upd, "scale_source"] = new_px, 1, "ruler_calibrated"
+            el_df.loc[m_upd, "pixels_per_mm"], el_df.loc[m_upd, "is_calibrated_mm"] = new_px, 1
+            el_df.loc[m_upd, "scale_source"] = np.where(cats_s.loc[m_upd].isin(lm_set), "manual_landmark_calibrated", "ruler_calibrated")
             for v_col, v_val in (("voucher_px_per_mm", new_px), ("voucher_is_cal", 1)):
                 if v_col in el_df.columns:
                     el_df.loc[m_upd, v_col] = v_val
@@ -225,13 +231,15 @@ def _apply_scale_updates_and_normalize(el_df: pd.DataFrame, ruler_cal_scales: Di
 
 
 def run_ruler_calibration_backfill(el_df: pd.DataFrame, eff_data_dir: Path, n_workers: int) -> Tuple[Dict[str, float], Dict[str, float]]:
-    """Backfill empirical LeafMachine3 ruler calibrations from `<lm3_project>/<run>.sqlite` onto `el_df`."""
+    """Backfill empirical LeafMachine3 ruler and manual-landmark calibrations onto `el_df`."""
+    from scripts.vision.step02_scale_stature_rescue import load_curated_scale_overrides
     _ = n_workers
     load_cal_fn, cal_src_set = _resolve_hook("load_ruler_calibrations", load_ruler_calibrations), {str(s).strip().lower() for s in _CALIBRATED_SCALE_SOURCES}
     for col_d, val_d in (("scale_source", ""), ("is_calibrated_mm", 0), ("pixels_per_mm", np.nan)):
         if col_d not in el_df.columns:
             el_df[col_d] = val_d
     ruler_cal_scales: Dict[str, float] = {}
+    lm_cats: set[str] = set()
     for cand_dir in (eff_data_dir / "lm3_project", eff_data_dir):
         if cand_dir.is_dir():
             c_map = load_cal_fn(cand_dir)
@@ -240,7 +248,13 @@ def run_ruler_calibration_backfill(el_df: pd.DataFrame, eff_data_dir: Path, n_wo
                 cf_s, ws_v = str(src_map.get(cat_k, "")).strip().lower(), float((rec_map.get(cat_k) or {}).get("work_scale", 1.0) or 1.0)
                 if cf_s in cal_src_set and px_v is not None and float(px_v) > 0.0:
                     ruler_cal_scales[str(cat_k)] = round((float(px_v) / ws_v) if ws_v < 1.0 else float(px_v), 4)
-    _apply_scale_updates_and_normalize(el_df, ruler_cal_scales, {}, cal_src_set)
+                    if cf_s == "manual_landmark_calibrated":
+                        lm_cats.add(str(cat_k))
+    for cat_ov, px_ov in load_curated_scale_overrides(eff_data_dir).items():
+        if cat_ov not in ruler_cal_scales:
+            ruler_cal_scales[cat_ov] = px_ov
+            lm_cats.add(cat_ov)
+    _apply_scale_updates_and_normalize(el_df, ruler_cal_scales, {}, cal_src_set, landmark_cats=lm_cats)
     return ruler_cal_scales, {}
 
 

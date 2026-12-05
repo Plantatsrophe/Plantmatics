@@ -39,6 +39,7 @@ _CALIBRATED_SCALE_SOURCES: Tuple[str, ...] = (
     "ruler_calibrated",
     "measured_from_ruler",
     "measured_from_fieldprism",
+    "manual_landmark_calibrated",
 )
 
 

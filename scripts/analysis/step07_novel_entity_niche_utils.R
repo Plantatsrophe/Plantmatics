@@ -10,6 +10,12 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # Pure POSIX ERE compliant.
 # ==============================================================================
 
+if (!exists("eval_block_balanced_novel_morph_r", mode = "function")) {
+  for (.nm_p in c("scripts/analysis/step07_novel_morph_size_utils.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step07_novel_morph_size_utils.R"))) {
+    if (!is.na(.nm_p) && nzchar(.nm_p) && file.exists(.nm_p)) { source(.nm_p); break }
+  }
+}
+
 .ne_chr <- function(df, cols, n) {
   for (col in cols) {
     if (col %in% names(df)) {
@@ -246,60 +252,11 @@ evaluate_novel_entity_niche_contrasts <- function(df, ref_idx, ent_rows, sister_
 }
 
 .eval_morph_dist_and_intermediacy <- function(df, ref_idx, ent_rows, sister_taxon, sym_congeners) {
-  m_cols <- intersect(c(paste0("PC", 1:5), paste0("ECT_PC", 1:3), "solidity", "dissection_index", "aspect_ratio", "basal_cordate_index", "margin_serration_index", "sinus_indentation_ratio", "petiole_to_blade_ratio"), names(df))
-  if (length(m_cols) < 2L || length(ent_rows) == 0L || length(ref_idx) < 6L) return(list(morph_D_vs_sister = NA_real_, sympatric_morph_intermediate = FALSE, sym_parent_pair = ""))
-  X_all <- as.matrix(df[, m_cols, drop = FALSE]); storage.mode(X_all) <- "double"
-  obs_e <- which(colSums(is.finite(X_all[ent_rows, , drop = FALSE])) >= 1L & colSums(is.finite(X_all[ref_idx, , drop = FALSE])) >= 5L)
-  if (length(obs_e) < 2L) return(list(morph_D_vs_sister = NA_real_, sympatric_morph_intermediate = FALSE, sym_parent_pair = ""))
-  X_sub <- X_all[, obs_e, drop = FALSE]
-  mu_g <- apply(X_sub[ref_idx, , drop = FALSE], 2L, stats::median, na.rm = TRUE)
-  sd_g <- apply(X_sub[ref_idx, , drop = FALSE], 2L, stats::sd, na.rm = TRUE)
-  keep_v <- which(is.finite(sd_g) & sd_g > 1e-6)
-  if (length(keep_v) < 2L) return(list(morph_D_vs_sister = NA_real_, sympatric_morph_intermediate = FALSE, sym_parent_pair = ""))
-  X_s <- sweep(sweep(X_sub[, keep_v, drop = FALSE], 2L, mu_g[keep_v], "-"), 2L, sd_g[keep_v], "/")
-  ent_vec <- apply(X_s[ent_rows, , drop = FALSE], 2L, stats::median, na.rm = TRUE)
-  ok_c <- which(is.finite(ent_vec))
-  if (length(ok_c) < 2L) return(list(morph_D_vs_sister = NA_real_, sympatric_morph_intermediate = FALSE, sym_parent_pair = ""))
-  X_s <- X_s[, ok_c, drop = FALSE]; ent_vec <- ent_vec[ok_c]; p <- length(ok_c)
-  sp_r <- trimws(as.character(df$species_standardized[ref_idx]))
-  X_ref <- X_s[ref_idx, , drop = FALSE]
-  for (j in seq_len(p)) { na_j <- !is.finite(X_ref[, j]); if (any(na_j)) X_ref[na_j, j] <- stats::median(X_ref[!na_j, j]) }
-  res_l <- lapply(split(seq_len(nrow(X_ref)), sp_r), function(ii) {
-    if (length(ii) < 2L) return(NULL)
-    sweep(X_ref[ii, , drop = FALSE], 2L, colMeans(X_ref[ii, , drop = FALSE]), "-")
-  })
-  R_m <- do.call(rbind, Filter(Negate(is.null), res_l))
-  S_w <- if (!is.null(R_m) && nrow(R_m) >= 5L) (0.75 * stats::cov(R_m) + 0.25 * diag(pmax(diag(stats::cov(R_m)), 1e-3), p)) else diag(1.0, p)
-  S_inv <- tryCatch(solve(S_w), error = function(e) diag(1.0 / pmax(diag(S_w), 1e-3), p))
-
-  morph_D <- NA_real_
-  if (nzchar(sister_taxon)) {
-    si <- which(sp_r == sister_taxon)
-    if (length(si) >= 3L) {
-      dv <- ent_vec - colMeans(X_ref[si, , drop = FALSE])
-      morph_D <- round(sqrt(max(0.0, as.numeric(t(dv) %*% S_inv %*% dv)) / sqrt(p)), 3)
-    }
-  }
-  sym_inter <- FALSE; sym_pair <- ""
-  sym_sp <- unique(trimws(unlist(strsplit(paste(sym_congeners, collapse = ";"), ";", fixed = TRUE))))
-  sym_sp <- sym_sp[nzchar(sym_sp) & vapply(sym_sp, function(s) sum(sp_r == s) >= 3L, logical(1L))]
-  if (length(sym_sp) >= 2L) {
-    for (a in seq_len(length(sym_sp) - 1L)) for (b in seq(a + 1L, length(sym_sp))) {
-      m1 <- colMeans(X_ref[sp_r == sym_sp[a], , drop = FALSE]); m2 <- colMeans(X_ref[sp_r == sym_sp[b], , drop = FALSE])
-      ab <- m2 - m1; den <- as.numeric(t(ab) %*% S_inv %*% ab)
-      if (den <= 1.0) next
-      t_proj <- as.numeric(t(ent_vec - m1) %*% S_inv %*% ab) / den
-      if (is.finite(t_proj) && t_proj >= 0.20 && t_proj <= 0.80) {
-        orth <- (ent_vec - m1) - t_proj * ab
-        d_orth <- sqrt(max(0.0, as.numeric(t(orth) %*% S_inv %*% orth)) / p)
-        if (is.finite(d_orth) && d_orth <= 1.35) { sym_inter <- TRUE; sym_pair <- paste(sym_sp[a], sym_sp[b], sep = " x "); break }
-      }
-    }
-  }
-  list(morph_D_vs_sister = morph_D, sympatric_morph_intermediate = sym_inter, sym_parent_pair = sym_pair)
+  eval_block_balanced_novel_morph_r(df, ref_idx, ent_rows, sister_taxon, sym_congeners)
 }
 
 .resolve_novel_morph_nearest_r <- function(df, ref_idx, ent_rows) {
+  ent_rows <- filter_novel_entity_primary_morph_rows_r(df, ent_rows)
   n <- nrow(df); if (length(ent_rows) == 0L) return("")
   mts <- tolower(.ne_chr(df, "morph_tier_source", n)[ent_rows])
   rw <- ifelse(mts == "basal_rosette", 2.0, ifelse(mts == "cauline_only_fallback", 0.4, 1.0))
@@ -318,18 +275,24 @@ evaluate_novel_entity_niche_contrasts <- function(df, ref_idx, ent_rows, sister_
   add_votes("hgb_predicted_taxon", "hgb_posterior_prob", 1.25)
   add_votes("cda_predicted_taxon", "cda_posterior_prob", 1.15)
   add_votes("linear_cda_predicted_taxon", "linear_cda_posterior_prob", 1.00)
+  add_votes("min_congener_taxon", "", 1.10)
+  cps_raw <- if ("conformal_prediction_set" %in% names(df)) .ne_chr(df, "conformal_prediction_set", n)[ent_rows] else character(0)
+  cps_keep <- unique(trimws(unlist(strsplit(cps_raw[nzchar(cps_raw) & toupper(cps_raw) != "NONE"], ";", fixed = TRUE))))
   sp_r <- .ne_chr(df, "species_standardized", n)[ref_idx]; tab_r <- table(sp_r[nzchar(sp_r) & !(tolower(sp_r) %in% bad_m)])
   u_mr <- names(tab_r)[as.integer(tab_r) >= 3L]
   lat <- .ne_num(df, c("decimalLatitude", "latitude"), n); lon <- .ne_num(df, c("decimalLongitude", "longitude"), n); cent <- .ne_bool(df, "is_centroid_or_inst_coord", n)
   el_ok <- ent_rows[is.finite(lat[ent_rows]) & is.finite(lon[ent_rows])]; rl_ok <- ref_idx[is.finite(lat[ref_idx]) & is.finite(lon[ref_idx]) & !cent[ref_idx]]
   for (tx in u_mr) {
-    md <- .eval_morph_dist_and_intermediacy(df, ref_idx, ent_rows, tx, character(0))$morph_D_vs_sister
+    ev_m <- .eval_morph_dist_and_intermediacy(df, ref_idx, ent_rows, tx, character(0))
+    md <- ev_m$morph_D_vs_sister
     if (!is.finite(md)) next
     gf <- 1.0; tr_g <- rl_ok[.ne_chr(df, "species_standardized", n)[rl_ok] == tx]
     if (length(el_ok) > 0L && length(tr_g) > 0L && is.finite(dk <- min(.ne_haversine_km(stats::median(lat[el_ok]), stats::median(lon[el_ok]), lat[tr_g], lon[tr_g]), na.rm = TRUE))) {
       gf <- if (dk <= 100.0) 1.15 else if (dk <= 350.0) 1.00 else 0.65
     }
-    sc[tx] <- (if (tx %in% names(sc)) sc[[tx]] else 0.0) + sum(rw) * 1.15 * exp(-0.5 * min(16.0, md^2)) * gf
+    cps_f <- if (length(cps_keep) > 0L && !(tx %in% cps_keep)) 0.45 else 1.0
+    sz_f <- if (is.finite(ev_m$size_z_vs_sister) && abs(ev_m$size_z_vs_sister) > 2.5) 1.0 / (1.0 + 0.25 * (abs(ev_m$size_z_vs_sister) - 2.5)^2) else 1.0
+    sc[tx] <- (if (tx %in% names(sc)) sc[[tx]] else 0.0) + sum(rw) * 1.35 * (1.0 / (1.0 + 0.35 * md^2)) * gf * cps_f * sz_f
   }
   if (length(sc) == 0L && ("min_congener_taxon" %in% names(df))) {
     mt <- .ne_chr(df, "min_congener_taxon", n)[ent_rows]; mt <- mt[nzchar(mt) & !(tolower(mt) %in% bad_m)]

@@ -33,6 +33,9 @@ from scripts.vision.step02_rescore_workers import (
     run_ruler_calibration_backfill,
 )
 from scripts.vision.step02_rosette_crown_pose import reconstruct_rescore_leaf_pose_from_bbox
+from scripts.vision.step02_scale_stature_rescue import (
+    rezone_detached_vertical_cauline_shoots, sync_plant_individuals_scale_and_stature,
+)
 
 logger = logging.getLogger("RescoreStep02")
 _ORIG_GLOBALS: Dict[str, Any] = {}
@@ -291,7 +294,11 @@ def sync_rescored_csv_snapshots(
                     if col_o in c_df.columns and bool(m_rc.any() or m_ub.any()):
                         c_df[col_o] = c_df[col_o].astype(object)
                         if bool(m_rc.any()):
-                            c_df.loc[m_rc, col_o] = rc_v
+                            if col_o == "scale_source" and not el_df.empty and "scale_source" in el_df.columns:
+                                ss_by_cat = el_df.groupby(el_df["catalogNumber"].astype(str).str.strip())["scale_source"].first().to_dict()
+                                c_df.loc[m_rc, col_o] = c_keys.loc[m_rc].map(lambda k: ss_by_cat.get(k) or rc_v)
+                            else:
+                                c_df.loc[m_rc, col_o] = rc_v
                         if bool(m_ub.any()):
                             c_df.loc[m_ub, col_o] = ub_v
                 write_atomic(curated_csv, c_df.to_csv(index=False))
@@ -393,10 +400,12 @@ def rescore_tier_a_leaves_impl(
         ruler_cal_scales, unboxed_scales = run_ruler_calibration_backfill(el_df, eff_data_dir, n_workers)
         run_leaf_qc_evaluation(el_df, eff_data_dir, seg_partial, n_workers)
         crown_backfills = rescore_anatomical_leaf_zones(el_df)
+        rezone_detached_vertical_cauline_shoots(el_df)
         upd_photo, n_photo_upd, n_sheet_delta_rec = recompute_leaf_photometry_and_abaxial_flags(el_df, eff_data_dir, recompute_photometry, n_workers)
         if conn is None:
             conn = get_conn(db_path=db_path, init_schema=False)
         persist_rescored_leaves_to_sqlite(conn, el_df, upd_photo, crown_backfills, ruler_cal_scales, unboxed_scales)
+        sync_plant_individuals_scale_and_stature(conn, el_df, eff_data_dir)
         if can_reopen:
             conn.close()
             conn = None

@@ -42,6 +42,8 @@ def _resolve_scale_provenance(
     emp_norm = {str(s).strip().lower() for s in (empirical_sources or ())}
     if raw_norm == "tick_lattice_unboxed" or src_norm == "tick_lattice_unboxed":
         return "tick_lattice_unboxed", "tick_lattice_unboxed", False
+    if raw_norm == "manual_landmark_calibrated" or src_norm == "manual_landmark_calibrated":
+        return "manual_landmark_calibrated", "manual_landmark_calibrated", True
     if src_norm in emp_norm or raw_norm in emp_norm:
         out_cf = str(eff_source or "").strip()
         if not out_cf or src_norm not in emp_norm:
@@ -300,6 +302,15 @@ def load_ruler_calibration_records(
                 _merge_rec(_parse_calibration_row(row.to_dict(), min_confidence=min_confidence))
         except Exception as exc:
             logger.debug("Error reading ruler CSV %s: %s", rf_res, exc)
+
+    from scripts.vision.step02_scale_stature_rescue import MANUAL_LANDMARK_SOURCE, load_curated_scale_overrides
+    for cat_ov, px_ov in load_curated_scale_overrides(lm3_path).items():
+        if cat_ov not in records or not records[cat_ov].get("is_empirical_ruler"):
+            records[cat_ov] = {
+                "catalog_number": cat_ov, "pixels_per_mm": px_ov, "cf_px_per_cm": px_ov * 10.0,
+                "fp_cf_px_per_cm": None, "cf_source": MANUAL_LANDMARK_SOURCE,
+                "scale_source": MANUAL_LANDMARK_SOURCE, "work_scale": 1.0, "is_empirical_ruler": True,
+            }
 
     return records
 

@@ -38,7 +38,7 @@ def _build_master_view_select_part_a() -> str:
     vrp_v2_selects = ",\n        ".join(f"CASE WHEN vrp.catalogNumber IS NOT NULL THEN vrp.{c} ELSE vrp0.{c} END AS {c}" for c in vrp_v2_cols)
     om_v2_cols = (
         "ECT_PC4", "ECT_PC5", "ECT_PC6", "ECT_PC7", "ECT_PC8", "log_centsize_mm", "abs_C1_med", "abs_B2_med",
-        "bas_blade_wid_q75", "bas_blade_wid_iqr", "bas_bci_max", "rosette_ECT1_iqr", "auriculate_clasping_score",
+        "bas_blade_wid_q75", "bas_blade_wid_iqr", "total_basal_leaf_length_mm", "rosette_span_mm", "bas_bci_max", "rosette_ECT1_iqr", "auriculate_clasping_score",
         "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm", "hgb_predicted_taxon", "hgb_posterior_prob",
         "complex_local_taxon", "rare_taxon_lr_alert", "rare_taxon_lr_score", "student_t_gmm_k", "student_t_2dbic",
         "morph_loio_cv_acc", "morph_spatial_cv_acc", "conformal_prediction_set",
