@@ -39,6 +39,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     has_sh_obs <- !is.na(obs_sh) & (obs_sh >= 2L)
 
     type_centroids_sh <- matrix(0.0, nrow = G, ncol = p_sh, dimnames = list(active_taxa, colnames(X_sh)))
+    pop_centroids_sh <- matrix(0.0, nrow = G, ncol = p_sh, dimnames = list(active_taxa, colnames(X_sh)))
     n_eff_sh_vec <- stats::setNames(rep(1.0, G), active_taxa)
     anchor_rows_sh_list <- stats::setNames(vector("list", G), active_taxa)
     sh_act_idx <- if (!is.null(sh$act_idx)) as.integer(sh$act_idx) else integer(0)
@@ -70,6 +71,11 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         }
         anchor_rows_sh_list[[tx_k]] <- integer(0)
       }
+      pop_r_sh <- tx_rows[!is_noise_vec[tx_rows] & has_sh_obs[tx_rows] & ((det_tier[tx_rows] == "Tier_1_Gold") | (tx_rows %in% emp_type_all))]
+      if (length(pop_r_sh) < 3L) pop_r_sh <- tx_rows[!is_noise_vec[tx_rows] & has_sh_obs[tx_rows]]
+      pop_centroids_sh[k, ] <- if (length(pop_r_sh) >= 3L) {
+        w_sh <- pmax(auth_w[pop_r_sh], 0.25); as.numeric(colSums(X_sh[pop_r_sh, , drop = FALSE] * w_sh) / sum(w_sh))
+      } else type_centroids_sh[k, ]
     }
 
     use_emp_bas_sh <- any(grepl("^Morphotype_K", active_taxa)) && length(emp_type_all) > 0L
@@ -171,12 +177,15 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         nearest_type_basionym_d2[ri] <- round(d2_b_sh[b_best], 4)
       }
       if (length(sp_taxa_sh) >= 2L) {
-        d2_sp_ri <- d2_sh_tx[sp_cols_sh]
+        d2_sp_ri <- vapply(sp_cols_sh, function(kk) {
+          dv_p <- X_sh[ri, ] - pop_centroids_sh[kk, ]
+          rp <- as.numeric(t(dv_p) %*% S_inv_sh %*% dv_p); if (!is.finite(rp) || rp < 0.0) 0.0 else rp
+        }, numeric(1L))
         min_all_ri <- min(d2_sp_ri, na.rm = TRUE)
         if (!is.finite(min_all_ri) || min_all_ri < 0.0) min_all_ri <- 0.0
         osr_res$open_set_novelty_p[ri] <- round(1.0 - stats::pchisq(min_all_ri, df = max(1L, p_sh)), 6)
         osr_res$open_set_df[ri] <- as.integer(p_sh)
-        yi_sp <- if (!is.na(sp_raw_sh[ri]) && grepl("^Packera[[:space:]]+", sp_raw_sh[ri])) sp_raw_sh[ri] else taxa_vec[ri]
+        yi_sp <- if (!is.na(sp_raw_sh[ri]) && grepl("^Packera[[:space:]]+", sp_raw_sh[ri]) && !grepl("^Packera[[:space:]]+sp\\.?([[:space:]]+nov\\.?)?$", sp_raw_sh[ri], ignore.case = TRUE)) sp_raw_sh[ri] else taxa_vec[ri]
         oth_idx <- which(sp_taxa_sh != yi_sp)
         if (length(oth_idx) >= 1L) {
           d_sub <- d2_sp_ri[oth_idx]

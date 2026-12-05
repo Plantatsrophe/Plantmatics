@@ -128,7 +128,8 @@ compute_type_specimen_morph_control <- function(
   auth_w[!is.finite(auth_w) | auth_w <= 0.0] <- 1.0
 
   bad_tx <- c("", "Unknown", "Unassigned_Packera", "NA")
-  active_taxa <- sort(unique(taxa_vec[!is.na(taxa_vec) & !(taxa_vec %in% bad_tx)]))
+  is_nov_tx <- grepl("^Packera[[:space:]]+sp\\.?([[:space:]]+nov\\.?)?$", trimws(as.character(taxa_vec)), ignore.case = TRUE)
+  active_taxa <- sort(unique(taxa_vec[!is.na(taxa_vec) & !(taxa_vec %in% bad_tx) & !is_nov_tx]))
   if (length(active_taxa) == 0L) {
     active_taxa <- sort(unique(stats::na.omit(taxa_vec)))
   }
@@ -297,7 +298,26 @@ compute_type_specimen_morph_control <- function(
     }
   }
 
-  osr_res <- .compute_open_set_recognition_metrics(df, X_mat, S_inv, d2_mat, active_taxa, taxa_vec, gmm_cl, has_emp_map = has_emp_map, type_anchor_rows_list = type_anchor_rows_list)
+  # Use uniform Gold/Type population centroids (without 1 + 1/n_eff_type division) for OSR congener distances
+  osr_d2_mat <- matrix(NA_real_, nrow = n, ncol = G, dimnames = list(NULL, active_taxa))
+  has_cda_mu <- !is.null(cda_res) && !is.null(cda_res$class_means) && is.matrix(cda_res$class_means) && ncol(cda_res$class_means) == p
+  for (k in seq_len(G)) {
+    tx_k <- active_taxa[k]
+    mu_pop_k <- if (has_cda_mu && (tx_k %in% rownames(cda_res$class_means))) {
+      as.numeric(cda_res$class_means[tx_k, ])
+    } else {
+      r_k <- which(taxa_vec == tx_k & has_efa_row & !is_noise_vec & (is_type_specimen | det_tier == "Tier_1_Gold"))
+      if (length(r_k) < 3L) r_k <- which(taxa_vec == tx_k & has_efa_row & !is_noise_vec)
+      if (length(r_k) >= 3L) {
+        wk <- pmax(auth_w[r_k], 0.25); as.numeric(colSums(X_mat[r_k, , drop = FALSE] * wk) / sum(wk))
+      } else as.numeric(type_centroids[k, ])
+    }
+    diff_pk <- sweep(X_mat, 2L, mu_pop_k, "-")
+    raw_pk <- rowSums((diff_pk %*% S_inv) * diff_pk)
+    raw_pk[!is.finite(raw_pk) | raw_pk < 0.0] <- 0.0
+    osr_d2_mat[, k] <- raw_pk
+  }
+  osr_res <- .compute_open_set_recognition_metrics(df, X_mat, S_inv, osr_d2_mat, active_taxa, taxa_vec, gmm_cl, has_emp_map = NULL, type_anchor_rows_list = NULL)
 
   eff_df_vec <- rep(as.integer(max(1L, p)), n)
   if (length(no_efa_idx) > 0L) {

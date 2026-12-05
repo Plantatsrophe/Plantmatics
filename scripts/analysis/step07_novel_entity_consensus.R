@@ -71,7 +71,8 @@ evaluate_novel_entity_consensus <- function(
   }
 
   gdi_by_ent <- list()
-  seq_ref_taxa <- character(0)
+  u_ref_all <- sort(unique(sp_all[ref_idx]))
+  seq_ref_taxa <- sort(unique(sp_all[ref_idx][g_qc_all[ref_idx]]))
   if (!is.null(gdi_delim_df) && is.data.frame(gdi_delim_df) && nrow(gdi_delim_df) > 0L && "taxon" %in% names(gdi_delim_df)) {
     for (gi in seq_len(nrow(gdi_delim_df))) {
       tx_g <- trimws(as.character(gdi_delim_df$taxon[gi]))
@@ -97,9 +98,7 @@ evaluate_novel_entity_consensus <- function(
     min_d2_v <- .ne_num(df, "min_congener_mahal_d2", n)[er]
     osr_df_v <- .ne_num(df, c("open_set_df", "osr_df"), n)[er]; osr_df_v[!is.finite(osr_df_v) | osr_df_v < 1.0] <- 5.0
     cps_v <- .ne_chr(df, "conformal_prediction_set", n)[er]
-    min_tx_e <- .ne_mode_chr(.ne_chr(df, "min_congener_taxon", n)[er])
-    cda_tx_e <- .ne_mode_chr(.ne_chr(df, "cda_predicted_taxon", n)[er])
-    morph_near <- if (nzchar(min_tx_e)) min_tx_e else cda_tx_e
+    morph_near <- .resolve_novel_morph_nearest_r(df, ref_idx, er)
     has_morph <- any(is.finite(osr_p_v)) || any(is.finite(min_d2_v)) || nzchar(morph_near)
     cps_agg <- if (any(nzchar(cps_v))) {
       u_cp <- unique(unlist(strsplit(cps_v[nzchar(cps_v) & cps_v != "NONE"], ";", fixed = TRUE)))
@@ -143,16 +142,18 @@ evaluate_novel_entity_consensus <- function(
     sym_cong_vec <- sort(unique(unlist(strsplit(df$sympatric_congeners[er][nzchar(df$sympatric_congeners[er])], ";", fixed = TRUE))))
     sym_cong_e <- paste(sym_cong_vec, collapse = ";")
     niche_pre <- evaluate_novel_entity_niche_contrasts(df, ref_idx, er, sister_taxon = "", morph_nearest_taxon = morph_near)
-    morph_missing_vcf <- has_geno && length(seq_ref_taxa) > 0L && nzchar(morph_near) && !(morph_near %in% seq_ref_taxa)
-    geno_sis_obj <- if (has_geno && !morph_missing_vcf) (if (nzchar(g_sis_e)) g_sis_e else g_pred_e) else ""
-    obj_sis <- if (nzchar(morph_near)) morph_near else if (nzchar(geno_sis_obj)) geno_sis_obj else if (length(sym_cong_vec) > 0L) sym_cong_vec[1L] else if (nzchar(niche_pre$nearest_eco_congener)) niche_pre$nearest_eco_congener else ""
+    vcf_incomplete <- has_geno && length(seq_ref_taxa) > 0L && (length(seq_ref_taxa) < length(u_ref_all))
+    hyb_pre <- has_geno && ((is.finite(g_q12_e) && g_q12_e >= 0.35) || (g_adm_e && is.finite(g_q12_e) && g_q12_e >= 0.25))
+    geno_outgroup_only <- vcf_incomplete && !hyb_pre && (open_rej_g || (!nzchar(morph_near) && nzchar(hint_sp) && (hint_sp %in% u_ref_all))) && !(nzchar(hint_sp) && (hint_sp %in% seq_ref_taxa)) && !(nzchar(morph_near) && (morph_near %in% seq_ref_taxa))
+    geno_sis_obj <- if (has_geno && !geno_outgroup_only) (if (nzchar(g_sis_e)) g_sis_e else g_pred_e) else ""
+    obj_sis <- if (nzchar(morph_near)) morph_near else if (nzchar(geno_sis_obj)) geno_sis_obj else if (nzchar(hint_sp) && (hint_sp %in% u_ref_all)) "" else if (length(sym_cong_vec) > 0L) sym_cong_vec[1L] else if (nzchar(niche_pre$nearest_eco_congener)) niche_pre$nearest_eco_congener else ""
     used_hint_fb <- !nzchar(obj_sis) && nzchar(hint_sp)
-    sister_eff <- if (nzchar(obj_sis)) obj_sis else hint_sp
+    sister_eff <- if (nzchar(obj_sis)) obj_sis else if (nzchar(hint_sp)) hint_sp else if (nzchar(g_sis_e)) g_sis_e else ""
     cand_ref_tx <- sister_eff
     ref_absent_in_vcf <- has_geno && length(seq_ref_taxa) > 0L && nzchar(sister_eff) && !(sister_eff %in% seq_ref_taxa)
     cav_parts <- c(
-      if (ref_absent_in_vcf) sprintf("%s absent from nextRAD VCF (%d described spp. sequenced; nearest sequenced: %s)", sister_eff, length(seq_ref_taxa), ifelse(nzchar(g_sis_e), g_sis_e, "NA")) else NULL,
-      if (used_hint_fb) "Fallback target from curated reference_hint (objective morph/geno/sympatric sister unavailable)" else if (nzchar(hint_sp) && nzchar(sister_eff) && sister_eff != hint_sp) sprintf("Curated reference_hint (%s) superseded by objective match (%s)", hint_sp, sister_eff) else NULL
+      if (ref_absent_in_vcf) sprintf("%s absent from %d-species nextRAD VCF (closest sequenced outgroup: %s)", sister_eff, length(seq_ref_taxa), ifelse(nzchar(g_sis_e), g_sis_e, "NA")) else NULL,
+      if (used_hint_fb) "Target congener from curated reference_hint (objective morph/sequenced sister unavailable)" else if (nzchar(hint_sp) && nzchar(sister_eff) && sister_eff != hint_sp) sprintf("Curated reference_hint (%s) superseded by objective match (%s)", hint_sp, sister_eff) else NULL
     )
     geno_caveat <- paste(cav_parts, collapse = "; ")
 
@@ -175,15 +176,12 @@ evaluate_novel_entity_consensus <- function(
       (is.finite(g_fb_e) && g_fb_e >= 0.10 && isTRUE(m_extra$sympatric_morph_intermediate))
     )
     eff_gdi <- if (is.finite(g_gdi_e)) g_gdi_e else g_sproxy_e
-    s4_geno <- if (!has_geno) "MISSING" else if (is_contemp_hyb) "HYBRID" else if (open_rej_g && (!is.finite(g_q12_e) || g_q12_e < 0.25) && ((is.finite(eff_gdi) && eff_gdi > 0.70) || (coanc_excl && is.finite(g_dxy_rat_e) && g_dxy_rat_e >= 1.50))) "DIVERGENT" else if (open_rej_g || coanc_excl || (is.finite(eff_gdi) && eff_gdi >= 0.20)) "PARTIAL" else "NESTED"
+    s4_geno <- if (!has_geno) "MISSING" else if (is_contemp_hyb) "HYBRID" else if (!ref_absent_in_vcf && open_rej_g && (!is.finite(g_q12_e) || g_q12_e < 0.25) && ((is.finite(eff_gdi) && eff_gdi > 0.70) || (coanc_excl && is.finite(g_dxy_rat_e) && g_dxy_rat_e >= 1.50))) "DIVERGENT" else if (open_rej_g || coanc_excl || (is.finite(eff_gdi) && eff_gdi >= 0.20)) "PARTIAL" else "NESTED"
 
-    gs_pl_txt <- if (!is.null(genomic_samples_df) && is.data.frame(genomic_samples_df) && all(c("catalogNumber", "inferred_cytotype") %in% names(genomic_samples_df))) {
-      gs_m <- toupper(trimws(as.character(genomic_samples_df$catalogNumber))) %in% toupper(cats_e)
-      gs_q <- if ("geno_quality_pass" %in% names(genomic_samples_df)) .ne_bool(genomic_samples_df, "geno_quality_pass", nrow(genomic_samples_df)) else rep(TRUE, nrow(genomic_samples_df))
-      as.character(genomic_samples_df$inferred_cytotype[gs_m & gs_q])
-    } else character(0)
-    ent_pl <- .ne_parse_ploidy_set(gs_pl_txt)
-    if (length(ent_pl) == 0L) ent_pl <- .ne_parse_ploidy_set(c(.ne_chr(df, "inferred_cytotype", n)[er], .ne_num(df, "voucher_ploidy_level", n)[er]))
+    # Cytology is evaluated strictly on empirical C1/C2 voucher counts (never Step 06 RADseq inferred_cytotype).
+    ctier_er <- toupper(.ne_chr(df, "cytology_linkage_tier", n)[er])
+    emp_ok_er <- !nzchar(ctier_er) | grepl("^C[12]_", ctier_er)
+    ent_pl <- .ne_parse_ploidy_set(.ne_num(df, c("voucher_ploidy_level", "geno_ploidy_level"), n)[er][emp_ok_er])
     sis_pl <- if (nzchar(sister_eff) && sister_eff %in% names(cyto_by_sp)) cyto_by_sp[[sister_eff]] else integer(0)
     ent_pl_lbl <- if (length(ent_pl) > 0L) paste0(paste(ent_pl, collapse = "/"), "x") else NA_character_
     sis_pl_lbl <- if (length(sis_pl) > 0L) paste0(paste(sis_pl, collapse = "/"), "x") else NA_character_

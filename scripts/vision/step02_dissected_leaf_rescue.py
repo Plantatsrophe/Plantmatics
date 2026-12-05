@@ -92,17 +92,23 @@ def _build_basal_foreground_mask(img_bgr: Optional[np.ndarray], sm_raw: Optional
         sh, sw = sm_raw.shape[:2]
     else:
         return None, (0, 0), (0.0, 0.0)
+    if img_bgr is not None:
+        p_l, p_a, p_b = estimate_sheet_border_paper_lab(img_bgr)
+        lab = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2LAB).astype(np.float32)
+        l_pct, chr_ab = lab[:, :, 0] * (100.0 / 255.0), np.hypot((lab[:, :, 1] - 128.0) - p_a, (lab[:, :, 2] - 128.0) - p_b)
     if sm_raw is not None and sm_raw.size > 0:
         fg = cv2.resize(np.where(sm_raw > 0, 255, 0).astype(np.uint8), (sw, sh), interpolation=cv2.INTER_NEAREST)
         if img_bgr is not None:
-            p_l, _, _ = estimate_sheet_border_paper_lab(img_bgr)
-            lab = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2LAB).astype(np.float32)
-            fg = np.where((fg > 0) & (((lab[:, :, 0] * (100.0 / 255.0)) < p_l - 7.0) | (np.hypot(lab[:, :, 1] - 128.0, lab[:, :, 2] - 128.0) > 11.0)), 255, 0).astype(np.uint8)
+            fg = np.where((fg > 0) & ((l_pct < p_l - 7.0) | (chr_ab > 11.0)) & ~((l_pct < 15.0) & (chr_ab < 8.0)), 255, 0).astype(np.uint8)
     else:
-        p_l, _, _ = estimate_sheet_border_paper_lab(img_bgr)
-        lab = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2LAB).astype(np.float32)  # type: ignore[arg-type]
-        fg = np.where(((p_l - lab[:, :, 0] * (100.0 / 255.0)) > 14.0) | (np.hypot(lab[:, :, 1] - 128.0, lab[:, :, 2] - 128.0) > 14.0), 255, 0).astype(np.uint8)
+        min_chr = 9.0 if max(sh, sw) >= 900 else 0.0
+        fg = np.where(((p_l - l_pct) > 14.0) & ((chr_ab >= min_chr) | ((l_pct < p_l - 8.0) & (chr_ab > 14.0))) & ~((l_pct < 18.0) & (chr_ab < 8.0)), 255, 0).astype(np.uint8)
         fg = cv2.morphologyEx(fg, cv2.MORPH_OPEN, np.ones((3, 3), dtype=np.uint8))
+    if img_bgr is not None and max(sh, sw) >= 900:
+        pr, pc = np.where(np.mean((l_pct >= p_l - 18.0) & (chr_ab <= 18.0), axis=1) >= 0.25)[0], np.where(np.mean((l_pct >= p_l - 18.0) & (chr_ab <= 18.0), axis=0) >= 0.25)[0]
+        y_lo, y_hi = (max(int(0.03 * sh), int(pr[0]) + int(0.015 * sh)), min(int(0.95 * sh), int(pr[-1]) - int(0.015 * sh))) if pr.size >= 2 else (int(0.03 * sh), int(0.95 * sh))
+        x_lo, x_hi = (max(int(0.02 * sw), int(pc[0]) + int(0.015 * sw)), min(int(0.97 * sw), int(pc[-1]) - int(0.015 * sw))) if pc.size >= 2 else (int(0.02 * sw), int(0.97 * sw))
+        fg[:y_lo, :], fg[y_hi:, :], fg[:, :x_lo], fg[:, x_hi:] = 0, 0, 0, 0
     for y1, x1, y2, x2 in [*meta.get("arch_boxes", []), *meta.get("cap_boxes", [])]:
         fg[max(0, y1 - 4) : min(sh, y2 + 4), max(0, x1 - 4) : min(sw, x2 + 4)] = 0
     roots, caps = meta.get("root_boxes", []), meta.get("cap_boxes", [])
@@ -215,6 +221,9 @@ def _rescue_single_voucher_worker(task: Tuple[str, Any, Any, Any, int, bool, Dic
         efa_ok = 1 if (n_comp == 1 and evf <= 0.02) else 0
         q_reason = "PASS" if efa_ok == 1 else ";".join([r for r, c in (("MULTI_COMPONENT_PINNAE", n_comp > 1), ("ENCLOSED_INTERLOBE_VOID", evf > 0.02)) if c] or ["DISSECTED_LEAF_ECT_ONLY"])
         phot = compute_calibrated_blade_photometry(img_bgr, fg[by1:by2, bx1:bx2], mask_origin=(bx1, by1), paper_l_ref=paper_l, pixels_per_mm=ppm if is_cal else None) if img_bgr is not None else {}
+        if n_comp > 12 or (_sfloat(phot.get("blade_cie_l_sheet_delta")) is not None and float(phot["blade_cie_l_sheet_delta"]) > -8.0):
+            for fp_rm in (m_out, e_out, c_out): fp_rm.unlink(missing_ok=True)
+            continue
         bl_px, bw_px, area_px = float(uh), float(uw), float(sm["area_px"])
         bl_px_vals.append(bl_px)
         rec_map: Dict[str, Any] = {c: None for c in _CANONICAL_EXTRACTED_LEAVES_COLS}

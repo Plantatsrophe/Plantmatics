@@ -87,22 +87,21 @@ def _load_master_and_zero_drop_novel_vouchers(
     """Load purified genus-wide reference data plus 100% of `Packera sp. nov.` sheets (zero-drop)."""
     run_id = resolve_canonical_run_id(run_dir=source_dir, workspace_root=workspace_root)
     uq_map = load_user_query_vouchers(workspace_root)
-    master_df = pd.DataFrame()
-    cyto_sum_df = pd.DataFrame()
-    geno_samp_df = pd.DataFrame()
+    master_df, cyto_sum_df, geno_samp_df = pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
+    emp_cyto_by_cat: Dict[str, int] = {}
 
     if db_path.is_file():
         conn = open_sqlite_readonly(db_path)
         try:
             tbls = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type IN ('table', 'view')").fetchall()}
             if "v_integrative_triage_master" in tbls:
-                master_df = pd.read_sql_query(
-                    "SELECT * FROM v_integrative_triage_master WHERE run_id = ?",
-                    conn,
-                    params=(run_id,),
-                )
+                master_df = pd.read_sql_query("SELECT * FROM v_integrative_triage_master WHERE run_id = ?", conn, params=(run_id,))
             if "taxon_cytology_summary" in tbls:
                 cyto_sum_df = pd.read_sql_query("SELECT * FROM taxon_cytology_summary", conn)
+            if "cytological_records" in tbls:
+                for cat_c, pl_c, tr_c in conn.execute("SELECT catalogNumber, ploidy_level, cytology_linkage_tier FROM cytological_records WHERE catalogNumber IS NOT NULL AND ploidy_level IS NOT NULL").fetchall():
+                    if (not str(tr_c or "").strip() or str(tr_c).strip().upper().startswith(("C1_", "C2_"))) and str(cat_c or "").strip():
+                        emp_cyto_by_cat[str(cat_c).strip().upper()] = int(pl_c)
             if "genomic_samples" in tbls:
                 geno_samp_df = pd.read_sql_query("SELECT * FROM genomic_samples", conn)
             # Zero-drop recovery: append any Putative_Novel_Query voucher in Tier A `vouchers` missing from `master_df`
@@ -197,6 +196,16 @@ def _load_master_and_zero_drop_novel_vouchers(
         if "type_status" in master_df.columns:
             master_df["type_status"] = master_df["type_status"].astype("object")
             master_df.loc[nov_m, "type_status"] = None
+        for pc in ("voucher_ploidy_level", "geno_ploidy_level", "voucher_sporophytic_2n"):
+            if pc in master_df.columns: master_df.loc[nov_m, pc] = pd.NA
+        for sc in ("cytology_linkage_tier", "taxon_reported_cytotypes"):
+            if sc in master_df.columns:
+                master_df[sc] = master_df[sc].astype("object"); master_df.loc[nov_m, sc] = None
+        if emp_cyto_by_cat and "voucher_ploidy_level" in master_df.columns:
+            for ridx in master_df.index[nov_m]:
+                if (cu := str(master_df.at[ridx, "catalogNumber"] or "").strip().upper()) in emp_cyto_by_cat:
+                    master_df.at[ridx, "voucher_ploidy_level"] = emp_cyto_by_cat[cu]
+                    if "cytology_linkage_tier" in master_df.columns: master_df.at[ridx, "cytology_linkage_tier"] = "C1_Direct_Cytovoucher"
 
     # Enforce authoritative VAL1 vs VAL2 population_id on genomic_samples in memory
     if not geno_samp_df.empty and "catalogNumber" in geno_samp_df.columns:
@@ -327,7 +336,10 @@ def _write_novel_taxa_markdown_report(
             f"`dxy / theta_sister = {_fv(r.get('dxy_to_sister_theta_ratio'))}`, `Q12 = {_fv(r.get('interspecific_ancestry_q12'))}`, "
             f"coancestry cluster = `{_fv(r.get('coancestry_cluster'))}` (exclusive = `{r['coancestry_exclusive']}`)."
         )
-        lines.append(f"* **Cytology ({r['stream_cytology']}):** candidate cytotype = `{_fv(r.get('entity_cytotype'))}` vs. sister baseline = `{_fv(r.get('sister_cytotype'))}`.")
+        lines.append(
+            f"* **Cytology ({r['stream_cytology']}):** empirical voucher count = `{_fv(r.get('entity_cytotype'), 'uncounted (NA)')}`; "
+            f"target species *sensu stricto* literature reference = `{_fv(r.get('sister_cytotype'))}`."
+        )
         if bool(r.get("sympatric_context_flag")):
             sc_txt = _fv(r.get("sympatric_congeners"), "None")
             sn_txt = _fv(r.get("sympatric_novel_entities"), "None")

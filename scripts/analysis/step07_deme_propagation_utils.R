@@ -135,7 +135,7 @@ if (!exists(".is_step07_centroid_coord", mode = "function")) {
 
 .extract_known_ploidy_vec <- function(tbl) {
   n <- nrow(tbl); out <- rep(NA_integer_, n); if (n == 0L) return(out)
-  for (col in c("voucher_ploidy_level", "geno_ploidy_level", "ploidy_level", "inferred_cytotype")) {
+  for (col in c("voucher_ploidy_level", "geno_ploidy_level", "ploidy_level")) {
     if (!col %in% names(tbl)) next
     v <- suppressWarnings(as.integer(round(as.numeric(sub("x$", "", tolower(trimws(as.character(tbl[[col]]))))))))
     v[is.na(v) | v < 2L | v > 16L] <- NA_integer_; m <- is.na(out) & !is.na(v); if (any(m)) out[m] <- v[m]

@@ -166,21 +166,9 @@ run_step07_cytology_integration <- function(df, conn = NULL, cytology_dir = "dat
   has_rec <- is.data.frame(rec_df) && nrow(rec_df) > 0L
   has_tax <- is.data.frame(tax_df) && nrow(tax_df) > 0L
 
-  nq_pl_raw <- .pick_col_raw(df, c("inferred_cytotype"))
-  nq_pl <- if (is.null(nq_pl_raw)) rep(NA_integer_, n) else .parse_ploidy_int(nq_pl_raw)
-  nq_dl_raw <- .pick_col_raw(df, c("nquire_delta_logl"))
-  nq_dl <- if (is.null(nq_dl_raw)) rep(NA_real_, n) else suppressWarnings(as.numeric(as.character(nq_dl_raw)))
-  g_tier <- .pick_col_chr(df, c("geno_linkage_tier", "linkage_tier"), "")
-  g_qc <- if (any(c("geno_quality_pass", "qc_pass") %in% names(df))) .safe_bool_cyto(.pick_col_raw(df, c("geno_quality_pass", "qc_pass"))) else rep(TRUE, n)
-  q12_raw <- .pick_col_raw(df, c("interspecific_ancestry_q12"))
-  q12_v <- if (is.null(q12_raw)) rep(NA_real_, n) else suppressWarnings(as.numeric(as.character(q12_raw)))
-  g_adm_recent <- if ("is_geno_admixed" %in% names(df)) (.safe_bool_cyto(df$is_geno_admixed) & (is.na(q12_v) | q12_v >= 0.35)) else rep(FALSE, n)
-  hq_nq_mask <- (g_tier %in% c("G1_Direct_Voucher", "G1_Exsiccatae_Isoduplicate")) &
-    g_qc & !g_adm_recent & !is.na(nq_pl) & is.finite(nq_dl) &
-    ((nq_pl == 2L & nq_dl <= -4.0) | (nq_pl >= 3L & nq_dl >= 4.0))
-
-  if (!has_rec && !has_tax && !any(hq_nq_mask)) {
+  if (!has_rec && !has_tax) {
     attr(df, "cytology_markdown_lines") <- character(0); attr(df, "cytotype_barrier_labels") <- character(0)
+    attr(df, "gigas_concordance_df") <- .compute_gigas_audit(df[0L, , drop = FALSE], integer(0), character(0))
     return(df)
   }
 
@@ -188,10 +176,18 @@ run_step07_cytology_integration <- function(df, conn = NULL, cytology_dir = "dat
   d_ex <- .norm_exsiccatae_cyto(.pick_col_chr(df, c("exsiccatae_key"), ""))
   d_gb <- .pick_col_chr(df, c("genbank_accession"), "")
   d_sp <- .pick_col_chr(df, c("species_standardized"), "")
+  d_cs <- tolower(.pick_col_chr(df, c("concept_synonymy_status"), ""))
+  d_open <- if ("is_open_or_hybrid_concept" %in% names(df)) .safe_bool_cyto(df$is_open_or_hybrid_concept) else rep(FALSE, n)
+  is_ss_row <- nzchar(d_sp) & !(tolower(d_sp) %in% c("unknown", "unassigned_packera")) &
+    !grepl("^Packera[[:space:]]+sp\\.?([[:space:]]+nov\\.?)?$", d_sp, ignore.case = TRUE) &
+    !grepl("(^|[[:space:]])(cf\\.|aff\\.)([[:space:]]|$)", d_sp, ignore.case = TRUE) &
+    !(d_cs %in% c("putative_novel_query", "open_nomenclature")) & !d_open
+
   tier <- rep(NA_character_, n); v_2n <- rep(NA_integer_, n); v_pl <- rep(NA_integer_, n)
   row_bx <- rep(NA_integer_, n); is_typed <- rep(FALSE, n)
   r_pl <- integer(0); r_2n <- integer(0); r_bx <- integer(0); r_sp <- character(0)
 
+  # Voucher-level cytology is restricted strictly to empirical C1/C2 counts (never Step 06 RADseq nQuire).
   if (has_rec) {
     r_cat <- .pick_col_chr(rec_df, c("catalogNumber"), ""); r_ex <- .norm_exsiccatae_cyto(.pick_col_chr(rec_df, c("exsiccatae_key"), ""))
     r_gb <- .pick_col_chr(rec_df, c("genbank_accession"), ""); r_sp <- .pick_col_chr(rec_df, c("species_standardized"), "")
@@ -206,50 +202,25 @@ run_step07_cytology_integration <- function(df, conn = NULL, cytology_dir = "dat
     vok_idx <- which(r_vok)
     mk_cyto_env <- function(kv) {
       e <- new.env(hash = TRUE, parent = emptyenv()); ok <- nzchar(kv[vok_idx])
-      if (any(ok)) list2env(split(vok_idx[ok], substr(kv[vok_idx[ok]], 1L, 250L)), envir = e)
+      if (any(ok)) list2env(split(vok_idx[ok], substr(tolower(kv[vok_idx[ok]]), 1L, 250L)), envir = e)
       e
     }
     cat_env <- mk_cyto_env(r_cat); gb_env <- mk_cyto_env(r_gb); ex_env <- mk_cyto_env(r_ex)
     for (i in which(nzchar(d_cat) | nzchar(d_gb) | nzchar(d_ex))) {
-      c_hits <- if (nzchar(d_cat[i])) get0(substr(d_cat[i], 1L, 250L), envir = cat_env, inherits = FALSE, ifnotfound = integer(0)) else integer(0)
-      if (length(c_hits) == 0L && nzchar(d_gb[i])) c_hits <- get0(substr(d_gb[i], 1L, 250L), envir = gb_env, inherits = FALSE, ifnotfound = integer(0))
+      c_hits <- if (nzchar(d_cat[i])) get0(substr(tolower(d_cat[i]), 1L, 250L), envir = cat_env, inherits = FALSE, ifnotfound = integer(0)) else integer(0)
+      if (length(c_hits) == 0L && nzchar(d_gb[i])) c_hits <- get0(substr(tolower(d_gb[i]), 1L, 250L), envir = gb_env, inherits = FALSE, ifnotfound = integer(0))
       if (length(c_hits) > 0L) {
         tier[i] <- "C1_Direct_Cytovoucher"; v_pl[i] <- .unanimous_or_na_int(r_pl[c_hits])
         v_2n[i] <- .unanimous_or_na_int(r_2n[c_hits]); row_bx[i] <- .unanimous_or_na_int(r_bx[c_hits])
         is_typed[i] <- !is.na(v_pl[i]) || !is.na(row_bx[i])
       } else if (nzchar(d_ex[i])) {
-        e_hits <- get0(substr(d_ex[i], 1L, 250L), envir = ex_env, inherits = FALSE, ifnotfound = integer(0))
+        e_hits <- get0(substr(tolower(d_ex[i]), 1L, 250L), envir = ex_env, inherits = FALSE, ifnotfound = integer(0))
         if (length(e_hits) > 0L) {
           pl_e <- .unanimous_or_na_int(r_pl[e_hits]); bx_e <- .unanimous_or_na_int(r_bx[e_hits])
           if (!is.na(pl_e) || !is.na(bx_e)) {
             tier[i] <- "C2_Exsiccatae_Cytoduplicate"; v_pl[i] <- pl_e
             v_2n[i] <- .unanimous_or_na_int(r_2n[e_hits]); row_bx[i] <- bx_e; is_typed[i] <- TRUE
           }
-        }
-      }
-    }
-  }
-
-  emp_v_pl <- v_pl; emp_is_typed <- is_typed
-  is_nq_anchor <- rep(FALSE, n)
-  nq_direct <- which(!is_typed & is.na(tier) & hq_nq_mask)
-  if (length(nq_direct) > 0L) {
-    v_pl[nq_direct] <- nq_pl[nq_direct]; is_typed[nq_direct] <- TRUE; is_nq_anchor[nq_direct] <- TRUE
-  }
-  if (any(hq_nq_mask)) {
-    t_stat_all <- tolower(.pick_col_chr(df, c("type_status"), ""))
-    a_tier_all <- tolower(.pick_col_chr(df, c("authority_tier", "determiner_tier"), ""))
-    is_type_col <- if ("is_type_specimen" %in% names(df)) .safe_bool_cyto(df$is_type_specimen) else rep(FALSE, n)
-    is_nom_type <- is_type_col | grepl("(^|[^a-z])(holo|iso|lecto|neo|syn)type([^a-z]|$)", t_stat_all) | (a_tier_all == "tier_0_type")
-    hq_ex_idx <- which(hq_nq_mask & nzchar(d_ex))
-    nq_ex_env <- new.env(hash = TRUE, parent = emptyenv())
-    if (length(hq_ex_idx) > 0L) list2env(split(hq_ex_idx, substr(d_ex[hq_ex_idx], 1L, 250L)), envir = nq_ex_env)
-    for (j in which(!is_typed & is.na(tier) & nzchar(d_ex) & !is_nom_type)) {
-      nq_ex_hits <- get0(substr(d_ex[j], 1L, 250L), envir = nq_ex_env, inherits = FALSE, ifnotfound = integer(0))
-      if (length(nq_ex_hits) > 0L) {
-        pl_nq_ex <- .unanimous_or_na_int(nq_pl[nq_ex_hits])
-        if (!is.na(pl_nq_ex)) {
-          v_pl[j] <- pl_nq_ex; is_typed[j] <- TRUE; is_nq_anchor[j] <- TRUE
         }
       }
     }
@@ -268,35 +239,22 @@ run_step07_cytology_integration <- function(df, conn = NULL, cytology_dir = "dat
     }
   }
 
-  ok_dsp <- which(nzchar(d_sp) & d_sp != "Unknown")
+  # Taxon-level literature cytology applies strictly as background reference for species sensu stricto.
+  ok_dsp <- which(is_ss_row)
   d_sp_map <- if (length(ok_dsp) > 0L) split(ok_dsp, d_sp[ok_dsp]) else list()
   r_sp_map <- if (length(r_sp) > 0L && any(nzchar(r_sp))) split(which(nzchar(r_sp)), r_sp[nzchar(r_sp)]) else list()
-  d_rep <- .pick_col_chr(df, c("replicate_pair_id"), "")
   pre_tx_cyt <- .pick_col_chr(df, c("taxon_reported_cytotypes"), "")
   all_taxa <- names(d_sp_map)
-  tx_cyt_str <- ifelse(nzchar(pre_tx_cyt), pre_tx_cyt, NA_character_); tx_multi_vec <- rep(NA_integer_, n); emp_tx_cyt_str <- rep(NA_character_, n)
+  tx_cyt_str <- ifelse(is_ss_row & nzchar(pre_tx_cyt), pre_tx_cyt, NA_character_)
+  tx_multi_vec <- rep(NA_integer_, n)
   for (sp in all_taxa) {
     idx_sp <- d_sp_map[[sp]]; r_idx_sp <- r_sp_map[[sp]]
-    emp_obs_pl <- unique(c(emp_v_pl[idx_sp][emp_is_typed[idx_sp] & !is.na(emp_v_pl[idx_sp])], if (length(r_idx_sp) > 0L) r_pl[r_idx_sp[!is.na(r_pl[r_idx_sp])]] else integer(0)))
     obs_pl <- unique(c(v_pl[idx_sp][is_typed[idx_sp] & !is.na(v_pl[idx_sp])], if (length(r_idx_sp) > 0L) r_pl[r_idx_sp[!is.na(r_pl[r_idx_sp])]] else integer(0)))
     obs_bx <- unique(c(row_bx[idx_sp][is_typed[idx_sp] & !is.na(row_bx[idx_sp])], if (length(r_idx_sp) > 0L) r_bx[r_idx_sp[!is.na(r_bx[r_idx_sp])]] else integer(0)))
     rep_txt <- tax_rep_map[[sp]]; has_tax_entry <- !is.null(rep_txt)
     if (!has_tax_entry && length(obs_pl) == 0L && length(obs_bx) == 0L) next
     parsed_rep <- if (has_tax_entry && nzchar(rep_txt)) .parse_ploidy_int(unlist(strsplit(rep_txt, "[,;/ ]+"))) else integer(0)
-    emp_pl <- sort(unique(c(parsed_rep[!is.na(parsed_rep)], emp_obs_pl[!is.na(emp_obs_pl)])))
-    emp_final <- if (length(emp_pl) > 0L) paste(paste0(emp_pl, "x"), collapse = ", ") else if (has_tax_entry && nzchar(rep_txt)) rep_txt else NA_character_
-    emp_tx_cyt_str[idx_sp] <- emp_final
-    nq_promo_pl <- integer(0)
-    if (length(emp_pl) == 0L && !has_tax_entry) {
-      tp_idx <- idx_sp[is_typed[idx_sp] & !is.na(v_pl[idx_sp])]
-      if (length(tp_idx) >= 2L) {
-        bio_id <- ifelse(nzchar(d_rep[tp_idx]), paste0("R:", d_rep[tp_idx]), ifelse(nzchar(d_ex[tp_idx]), paste0("E:", d_ex[tp_idx]), ifelse(nzchar(d_cat[tp_idx]), paste0("C:", d_cat[tp_idx]), paste0("I:", tp_idx))))
-        u_pl <- sort(unique(v_pl[tp_idx]))
-        bio_cnt <- vapply(u_pl, function(p_c) length(unique(bio_id[v_pl[tp_idx] == p_c])), integer(1L))
-        if (any(bio_cnt >= 2L)) nq_promo_pl <- u_pl
-      }
-    }
-    all_pl <- if (length(emp_pl) > 0L || has_tax_entry) emp_pl else nq_promo_pl
+    all_pl <- sort(unique(c(parsed_rep[!is.na(parsed_rep)], obs_pl[!is.na(obs_pl)])))
     if (length(all_pl) == 0L && !has_tax_entry && length(obs_bx) == 0L) next
     rep_final <- if (length(all_pl) > 0L) paste(paste0(all_pl, "x"), collapse = ", ") else if (has_tax_entry && nzchar(rep_txt)) rep_txt else NA_character_
     is_m <- isTRUE(tax_multi_map[[sp]]) || length(all_pl) >= 2L || length(unique(obs_bx[!is.na(obs_bx)])) >= 2L
@@ -332,7 +290,7 @@ run_step07_cytology_integration <- function(df, conn = NULL, cytology_dir = "dat
     }
   }
 
-  gigas_df <- .compute_gigas_audit(df, ifelse(is_typed, v_pl, NA_integer_), d_sp)
+  gigas_df <- .compute_gigas_audit(df, ifelse(is_typed, v_pl, NA_integer_), ifelse(is_ss_row, d_sp, ""))
   csv_target <- if (is.character(opts$cytology_summary_path) && nzchar(opts$cytology_summary_path)) opts$cytology_summary_path
   else if (is.character(opts$report_out) && nzchar(opts$report_out)) file.path(dirname(opts$report_out), "cytotype_concordance_summary.csv")
   else if (is.character(opts$reports_dir) && nzchar(opts$reports_dir)) file.path(opts$reports_dir, "cytotype_concordance_summary.csv")
@@ -342,9 +300,8 @@ run_step07_cytology_integration <- function(df, conn = NULL, cytology_dir = "dat
   }
 
   n_c1 <- sum(!is.na(tier) & tier == "C1_Direct_Cytovoucher"); n_c2 <- sum(!is.na(tier) & tier == "C2_Exsiccatae_Cytoduplicate")
-  n_nq <- sum(is_nq_anchor); n_mc <- length(unique(d_sp[!is.na(tx_multi_vec) & tx_multi_vec == 1L]))
-  nq_txt <- if (n_nq > 0L) sprintf(", %d Step06 `nQuire` high-confidence anchor(s)", n_nq) else ""
-  md_lines <- c(sprintf("- **Step 07 Cytological Linkage:** %d `C1` direct cytovouchers, %d `C2` exsiccatae cytoduplicates%s, %d typed anchors total across %d multi-cytotype taxa.", n_c1, n_c2, nq_txt, sum(is_typed), n_mc))
+  n_mc <- length(unique(d_sp[!is.na(tx_multi_vec) & tx_multi_vec == 1L]))
+  md_lines <- c(sprintf("- **Step 07 Cytological Linkage:** %d `C1` direct cytovouchers, %d `C2` exsiccatae cytoduplicates (%d empirical voucher counts total; reference literature summaries across %d multi-cytotype species sensu stricto).", n_c1, n_c2, sum(is_typed), n_mc))
   if (length(barrier_labels) > 0L) md_lines <- c(md_lines, sprintf("- **Postzygotic Heteroploid Barriers:** %d cohesive cluster(s) passed heteroploid/dysploid isolation (%s).", length(barrier_labels), paste(paste(names(barrier_labels), barrier_labels, sep = ": "), collapse = "; ")))
   if (nrow(gigas_df) > 0L) md_lines <- c(md_lines, sprintf("- **Post-Hoc Gigas Morphometric Audit:** Evaluated %d cytotype-trait comparison(s) across `area_mm2`, `petiole_width_mm`, and capitula without circular trait feedback.", nrow(gigas_df)))
 
@@ -357,6 +314,6 @@ run_step07_cytology_integration <- function(df, conn = NULL, cytology_dir = "dat
   attr(df, "cytotype_barrier_labels") <- barrier_labels
   attr(df, "cytology_markdown_lines") <- md_lines
   attr(df, "gigas_concordance_df") <- gigas_df
-  attr(df, "empirical_cytology_audit") <- list(voucher_ploidy = as.integer(emp_v_pl), taxon_cytotypes = as.character(emp_tx_cyt_str))
+  attr(df, "empirical_cytology_audit") <- list(voucher_ploidy = as.integer(v_pl), taxon_cytotypes = as.character(tx_cyt_str))
   df
 }

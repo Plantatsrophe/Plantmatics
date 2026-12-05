@@ -424,7 +424,7 @@ def run_coalescent_delimitation(
         ploidy_by_taxon: Dict[str, int] = {}
         if parsed_samples_csv and parsed_samples_csv.is_file():
             for _, r_p in pd.read_csv(parsed_samples_csv, dtype=str, keep_default_na=False).iterrows():
-                tx_p = str(r_p.get("species_standardized") or "").strip(); cy_p = str(r_p.get("inferred_cytotype") or r_p.get("ploidy_level") or "").strip().lower().rstrip("x")
+                tx_p = str(r_p.get("species_standardized") or "").strip(); cy_p = str(r_p.get("ploidy_level") or "").strip().lower().rstrip("x")
                 if tx_p and cy_p.isdigit() and int(cy_p) in (2, 3, 4, 6, 8): ploidy_by_taxon.setdefault(tx_p, int(cy_p))
         loci_phy, ctl_path = export_bpp_msci_files(sids, taxa_labels, seqs, block_slices, out_dir, substitution_model=best_model, ploidy_by_taxon=ploidy_by_taxon or None)
         bpp_a00 = run_bpp_a00_summary_if_available(out_dir, loci_phy, ctl_path, len(set(taxa_labels)), len(block_slices))

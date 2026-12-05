@@ -338,20 +338,18 @@ c_nq$df$geno_linkage_tier <- NA_character_; c_nq$df$geno_quality_pass <- NA_inte
 c_nq$df$inferred_cytotype <- NA_character_; c_nq$df$nquire_delta_logl <- NA_real_
 idx_g1 <- c(1L, 6L, 8L)
 c_nq$df$geno_linkage_tier[idx_g1] <- "G1_Direct_Voucher"; c_nq$df$geno_quality_pass[idx_g1] <- 1L
-c_nq$df$inferred_cytotype[idx_g1] <- c("2x", "4x", "4x"); c_nq$df$nquire_delta_logl[idx_g1] <- c(-8.5, 9.2, 9.2)
+c_nq$df$inferred_cytotype[idx_g1] <- c("2x", "4x", "4x"); c_nq$df$nquire_delta_logl[idx_g1] <- c(-28.5, 39.2, 39.2)
+# Step 06 RADseq nQuire inferred_cytotype must NEVER fabricate empirical voucher_ploidy_level or heteroploid barriers
 r_nq <- run_step07_cytology_integration(c_nq$df, cytology_dir = "{empty_cyto.as_posix()}")
-stopifnot(all(r_nq$cytotype_reproductive_barrier_pass[6:10] == 1L), r_nq$is_multi_cytotype_taxon[1] == 1L, nrow(attr(r_nq, "gigas_concordance_df")) > 0L)
-stopifnot(all(r_nq$cytology_linkage_tier %in% c("C3_Taxon_Monomorphic", "C4_Taxon_MultiCytotype", NA_character_)))
-stopifnot(r_nq$voucher_ploidy_level[1] == 2L, is.na(r_nq$voucher_sporophytic_2n[1]), r_nq$voucher_ploidy_level[6] == 4L)
-d_nq <- apply_taxonomic_decision_matrix(r_nq, intraspecific_mode = FALSE)
-stopifnot(all(d_nq$taxonomic_treatment_subtype[6:10] == "Putative_Cryptic_Species"), all(grepl("[Postzygotic Heteroploid Barrier:", d_nq$synthesis_rationale[6:10], fixed = TRUE)))
+stopifnot(all(is.na(r_nq$cytology_linkage_tier)), all(is.na(r_nq$voucher_ploidy_level)), all(is.na(r_nq$cytotype_reproductive_barrier_pass) | r_nq$cytotype_reproductive_barrier_pass == 0L))
+stopifnot(nrow(attr(r_nq, "gigas_concordance_df")) == 0L)
 
-c_rej1 <- c_nq$df; c_rej1$nquire_delta_logl[6] <- 2.5; c_rej1$geno_linkage_tier[8] <- "G2_Conditional_Deme_Hull"
-r_rej1 <- run_step07_cytology_integration(c_rej1, cytology_dir = "{empty_cyto.as_posix()}")
-stopifnot(all(r_rej1$cytotype_reproductive_barrier_pass == 0L), is.na(r_rej1$voucher_ploidy_level[6]), is.na(r_rej1$voucher_ploidy_level[8]))
-c_rej2 <- c_nq$df; c_rej2$nquire_delta_logl[1] <- 0.0
-r_rej2 <- run_step07_cytology_integration(c_rej2, cytology_dir = "{empty_cyto.as_posix()}")
-stopifnot(all(r_rej2$cytotype_reproductive_barrier_pass == 0L), is.na(r_rej2$voucher_ploidy_level[1]))
+# Species sensu stricto receives C3/C4 background reference; Putative_Novel_Query / Packera sp. nov. receives NA unless C1/C2
+c_ss <- c_nq$df
+c_ss$species_standardized[12] <- "Packera sp. nov."; c_ss$concept_synonymy_status <- c(rep("Accepted", 11), "Putative_Novel_Query")
+r_ss <- run_step07_cytology_integration(c_ss, opts = list(cytological_records_df = data.frame(), taxon_cytology_summary_df = c_nq$tx))
+stopifnot(r_ss$taxon_reported_cytotypes[1] == "2x, 4x", r_ss$cytology_linkage_tier[1] == "C4_Taxon_MultiCytotype")
+stopifnot(is.na(r_ss$taxon_reported_cytotypes[12]), is.na(r_ss$cytology_linkage_tier[12]), is.na(r_ss$voucher_ploidy_level[12]))
 
 c_c1 <- c_nq$df; c_c1$inferred_cytotype[1] <- "4x"; c_c1$nquire_delta_logl[1] <- 8.0
 r_c1 <- run_step07_cytology_integration(c_c1, opts = list(cytological_records_df = c_nq$rec[1, , drop = FALSE]))

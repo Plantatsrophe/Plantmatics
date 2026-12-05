@@ -298,3 +298,41 @@ evaluate_novel_entity_niche_contrasts <- function(df, ref_idx, ent_rows, sister_
   }
   list(morph_D_vs_sister = morph_D, sympatric_morph_intermediate = sym_inter, sym_parent_pair = sym_pair)
 }
+
+.resolve_novel_morph_nearest_r <- function(df, ref_idx, ent_rows) {
+  n <- nrow(df); if (length(ent_rows) == 0L) return("")
+  mts <- tolower(.ne_chr(df, "morph_tier_source", n)[ent_rows])
+  rw <- ifelse(mts == "basal_rosette", 2.0, ifelse(mts == "cauline_only_fallback", 0.4, 1.0))
+  bad_m <- c("", "na", "none", "null", "unknown", "unclassified", "unrecorded", "unresolved_congener", "packera sp. nov.", "open_set_novel_lineage")
+  sc <- numeric(0)
+  add_votes <- function(tx_col, pr_col, mult) {
+    if (!(tx_col %in% names(df))) return()
+    tv <- .ne_chr(df, tx_col, n)[ent_rows]
+    pv <- if (nzchar(pr_col) && (pr_col %in% names(df))) .ne_num(df, pr_col, n)[ent_rows] else rep(0.65, length(ent_rows))
+    pv[!is.finite(pv) | pv <= 0.0] <- 0.65
+    for (k in seq_along(ent_rows)) {
+      tk <- tv[k]; if (!nzchar(tk) || (tolower(tk) %in% bad_m)) next
+      sc[tk] <<- (if (tk %in% names(sc)) sc[[tk]] else 0.0) + rw[k] * mult * pv[k]
+    }
+  }
+  add_votes("hgb_predicted_taxon", "hgb_posterior_prob", 1.25)
+  add_votes("cda_predicted_taxon", "cda_posterior_prob", 1.15)
+  add_votes("linear_cda_predicted_taxon", "linear_cda_posterior_prob", 1.00)
+  if ("min_congener_taxon" %in% names(df)) {
+    mt <- .ne_chr(df, "min_congener_taxon", n)[ent_rows]; md2 <- .ne_num(df, "min_congener_mahal_d2", n)[ent_rows]
+    mdf <- .ne_num(df, c("open_set_df", "osr_df"), n)[ent_rows]; mdf[!is.finite(mdf) | mdf < 1.0] <- 5.0
+    for (k in seq_along(ent_rows)) {
+      tk <- mt[k]; if (!nzchar(tk) || (tolower(tk) %in% bad_m)) next
+      sim_k <- if (is.finite(md2[k])) exp(-0.5 * min(20.0, max(0.0, md2[k]) / mdf[k])) else 0.55
+      sc[tk] <- (if (tk %in% names(sc)) sc[[tk]] else 0.0) + rw[k] * 0.90 * max(0.15, sim_k)
+    }
+  }
+  if (length(sc) == 0L) return("")
+  top_cands <- names(sc)[sc >= (0.92 * max(sc))]
+  if (length(top_cands) == 1L) return(top_cands[1L])
+  d_tie <- vapply(top_cands, function(tx) {
+    md <- .eval_morph_dist_and_intermediacy(df, ref_idx, ent_rows, tx, character(0))$morph_D_vs_sister
+    if (is.finite(md)) md else Inf
+  }, numeric(1L))
+  if (any(is.finite(d_tie))) top_cands[which.min(d_tie)] else names(sort(sc, decreasing = TRUE))[1L]
+}

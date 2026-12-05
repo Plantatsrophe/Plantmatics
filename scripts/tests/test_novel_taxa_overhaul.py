@@ -146,6 +146,7 @@ mk_ref <- function(sp, n, lat0, lon0, ph0, sand0, bd0, doy0, pc1, pc2, lith, cyt
     geno_open_set_rejected = rep(FALSE, n), coalescent_gdi = rep(0.15, n),
     inferred_cytotype = rep(cyto, n), voucher_ploidy_level = rep(2L, n),
     taxon_reported_cytotypes = rep(cyto, n), novel_entity_id = rep("", n),
+    cytology_linkage_tier = rep(NA_character_, n),
     stringsAsFactors = FALSE
   )
 }
@@ -153,7 +154,7 @@ ref_df <- rbind(
   mk_ref("Packera aurea", 15L, 35.9, -79.0, 5.2, 40, 140, 110, 0.0, 0.0, "Felsic_Granitic_Gneiss", "2x"),
   mk_ref("Packera paupercula", 15L, 37.0, -83.0, 6.8, 35, 110, 130, 4.0, 3.0, "Carbonate_Calcareous", "2x")
 )
-mk_nov <- function(cat, eid, lat, lon, has_m, osr_p, cps, ph, bd, lith, anth, doy, has_g, gdi, q12, coanc, cyto, sis, p1 = "", p2 = "") {
+mk_nov <- function(cat, eid, lat, lon, has_m, osr_p, cps, ph, bd, lith, anth, doy, has_g, gdi, q12, coanc, cyto, sis, p1 = "", p2 = "", emp_pl = NA_integer_) {
   row <- ref_df[1L, , drop = FALSE]
   row$catalogNumber <- cat; row$species_standardized <- "Packera sp. nov."; row$concept_synonymy_status <- "Putative_Novel_Query"
   row$novel_entity_id <- eid; row$decimalLatitude <- lat; row$decimalLongitude <- lon
@@ -175,17 +176,18 @@ mk_nov <- function(cat, eid, lat, lon, has_m, osr_p, cps, ph, bd, lith, anth, do
   row$hybrid_generation_class <- if (has_g && is.finite(q12) && q12 >= 0.35) "F1_Hybrid" else if (has_g && is.finite(gdi) && gdi > 0.70) "Divergent_NonHybrid_Lineage" else ""
   row$geno_parent_1 <- p1; row$geno_parent_2 <- p2; row$coancestry_cluster <- if (has_g) coanc else ""
   row$geno_open_set_rejected <- has_g && is.finite(gdi) && gdi > 0.70
-  row$inferred_cytotype <- cyto; row$voucher_ploidy_level <- NA_integer_; row$taxon_reported_cytotypes <- ""
+  row$inferred_cytotype <- cyto; row$voucher_ploidy_level <- as.integer(emp_pl); row$taxon_reported_cytotypes <- ""
+  row$cytology_linkage_tier <- if (!is.na(emp_pl)) "C1_Direct_Cytovoucher" else NA_character_
   row
 }
 nov_rows <- rbind(
   mk_nov("N_SP", "ENT_NEWSP", 30.5, -84.5, TRUE, 0.002, "NONE", 7.8, 12, "Carbonate_Calcareous", TRUE, 70, TRUE, 0.85, 0.04, "CL_EXCL_1", "4x", "Packera aurea"),
   mk_nov("N_PEND", "ENT_PENDDNA", 34.5, -84.0, TRUE, 0.004, "NONE", 8.0, 15, "Ultramafic_Serpentine", TRUE, 75, FALSE, NA_real_, NA_real_, "", "", "Packera aurea"),
-  mk_nov("N_HYB", "ENT_HYB", 36.8, -83.1, FALSE, NA_real_, "", 6.7, 105, "Carbonate_Calcareous", FALSE, NA_real_, TRUE, NA_real_, 0.52, "CL_HYB", "3x", "Packera paupercula", "Packera aurea", "Packera paupercula"),
+  mk_nov("N_HYB", "ENT_HYB", 36.8, -83.1, FALSE, NA_real_, "", 6.7, 105, "Carbonate_Calcareous", FALSE, NA_real_, TRUE, NA_real_, 0.52, "CL_HYB", "3x", "Packera paupercula", "Packera aurea", "Packera paupercula", 3L),
   mk_nov("N_VAR", "ENT_VAR", 35.1, -80.2, TRUE, 0.10, "Packera aurea", 8.1, 10, "Ultramafic_Serpentine", FALSE, NA_real_, TRUE, 0.35, 0.03, "CL_Packera_aurea", "2x", "Packera aurea"),
   mk_nov("N_CON", "ENT_CONSP", 35.8, -79.2, TRUE, 0.55, "Packera aurea", 5.2, 138, "Felsic_Granitic_Gneiss", TRUE, 111, TRUE, 0.08, 0.02, "CL_Packera_aurea", "2x", "Packera aurea"),
   mk_nov("N_PROV", "ENT_PROV", 36.0, -79.5, FALSE, NA_real_, "", 8.2, 12, "Ultramafic_Serpentine", FALSE, NA_real_, FALSE, NA_real_, NA_real_, "", "", "Packera aurea"),
-  mk_nov("N_3X", "ENT_3X_CLONE", 36.6, -83.1, FALSE, NA_real_, "", 6.8, 108, "Carbonate_Calcareous", FALSE, NA_real_, TRUE, NA_real_, 0.10, "CL_Packera_paupercula", "3x", "Packera paupercula"),
+  mk_nov("N_3X", "ENT_3X_CLONE", 36.6, -83.1, FALSE, NA_real_, "", 6.8, 108, "Carbonate_Calcareous", FALSE, NA_real_, TRUE, NA_real_, 0.10, "CL_Packera_paupercula", "3x", "Packera paupercula", "", "", 3L),
   mk_nov("N_INDET", "ENT_INDET_0DIV", 35.7, -79.1, TRUE, 0.12, "Packera aurea", 5.3, 135, "Felsic_Granitic_Gneiss", FALSE, NA_real_, FALSE, NA_real_, NA_real_, "", "", "Packera aurea"),
   { u_r <- mk_nov("N_UNSEQ_INT", "ENT_UNSEQ_INT", 35.9, -79.0, TRUE, 0.50, "Packera aurea", 8.0, 15, "Felsic_Granitic_Gneiss", FALSE, NA_real_, FALSE, NA_real_, NA_real_, "", "", "Packera aurea"); u_r$PC1 <- 2.0; u_r$PC2 <- 1.5; u_r }
 )
@@ -199,6 +201,7 @@ render_novel_taxa_consensus_plate_png(ref_df, res$voucher_details, es, out_png =
 ranks <- stats::setNames(as.character(es$recommended_rank), as.character(es$novel_entity_id))
 ed_zs <- stats::setNames(as.numeric(es$edaphic_z_vs_sister), as.character(es$novel_entity_id))
 morph_st <- stats::setNames(as.character(es$stream_morphology), as.character(es$novel_entity_id))
+cyto_st <- stats::setNames(as.character(es$stream_cytology), as.character(es$novel_entity_id))
 eval_cnt <- stats::setNames(as.integer(es$n_evaluable_streams), as.character(es$novel_entity_id))
 
 jsonlite::write_json(list(
@@ -220,6 +223,7 @@ jsonlite::write_json(list(
   ranks = as.list(ranks),
   ed_z_newsp = unname(ed_zs["ENT_NEWSP"]),
   morph_hyb = unname(morph_st["ENT_HYB"]),
+  cyto_uncounted_missing = all(cyto_st[c("ENT_NEWSP", "ENT_VAR", "ENT_CONSP")] == "MISSING"),
   eval_hyb = unname(eval_cnt["ENT_HYB"]),
   eval_prov = unname(eval_cnt["ENT_PROV"]),
   png_exists = file.exists(out_png) && file.info(out_png)$size > 10000L
@@ -386,6 +390,7 @@ class TestNovelTaxaOverhaul(unittest.TestCase):
             self.assertFalse(res["nov_types_any"])
             self.assertGreater(res["ed_z_newsp"], 2.0)
             self.assertEqual(res["morph_hyb"], "MISSING")
+            self.assertTrue(res["cyto_uncounted_missing"])
             self.assertEqual(res["eval_hyb"], 3)
             self.assertEqual(res["eval_prov"], 1)
             ranks = res["ranks"]

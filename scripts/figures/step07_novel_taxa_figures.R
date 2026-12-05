@@ -27,23 +27,17 @@ if (!exists("theme_packera_pub", mode = "function") || !exists("save_packera_png
 )
 
 .NOVEL_RANK_SHORT <- c(
-  "Recommended_New_Species" = "New Species",
-  "Candidate_New_Species_Pending_DNA" = "Sp. (Pending DNA)",
-  "Candidate_Allopolyploid_Species" = "Allopolyploid Sp.",
-  "Recommended_Hybrid_or_Allopolyploid" = "Hybrid",
-  "Recommended_Infraspecific_Variety" = "Variety (var. nov.)",
-  "Conspecific_Synonym" = "Conspecific",
+  "Recommended_New_Species" = "New Species", "Candidate_New_Species_Pending_DNA" = "Sp. (Pending DNA)",
+  "Candidate_Allopolyploid_Species" = "Allopolyploid Sp.", "Recommended_Hybrid_or_Allopolyploid" = "Hybrid",
+  "Putative_Triploid_Clone_or_Hybrid" = "Triploid Clone", "Recommended_Infraspecific_Variety" = "Variety (var. nov.)",
+  "Conspecific_Synonym" = "Conspecific", "Indeterminate_Pending_Sampling" = "Indeterminate",
   "Provisional_Single_Stream_Pending_Evidence" = "Provisional (UCS)"
 )
 
 .NOVEL_RANK_PALETTE <- c(
-  "New Species" = "#5B21B6",
-  "Sp. (Pending DNA)" = "#7C3AED",
-  "Allopolyploid Sp." = "#9D174D",
-  "Hybrid" = "#DC2626",
-  "Variety (var. nov.)" = "#0F766E",
-  "Conspecific" = "#1D4ED8",
-  "Provisional (UCS)" = "#B45309"
+  "New Species" = "#5B21B6", "Sp. (Pending DNA)" = "#7C3AED", "Allopolyploid Sp." = "#9D174D",
+  "Hybrid" = "#DC2626", "Triploid Clone" = "#BE123C", "Variety (var. nov.)" = "#0F766E",
+  "Conspecific" = "#1D4ED8", "Indeterminate" = "#475569", "Provisional (UCS)" = "#B45309"
 )
 
 .pick_morph_axes_nov <- function(df) {
@@ -200,7 +194,9 @@ if (!exists("theme_packera_pub", mode = "function") || !exists("save_packera_png
     if (identical(rk, "Candidate_Allopolyploid_Species")) return(sprintf("Allopolyploid:\n%s", tg))
     if (identical(rk, "Recommended_New_Species")) return(sprintf("New Species\n(sis: %s)", tg))
     if (identical(rk, "Candidate_New_Species_Pending_DNA")) return(sprintf("Cand. New Sp.\n(cf. %s)", tg))
+    if (identical(rk, "Putative_Triploid_Clone_or_Hybrid")) return(sprintf("Triploid Clone\n(cf. %s)", tg))
     if (identical(rk, "Conspecific_Synonym")) return(sprintf("Conspecific:\n%s", tg))
+    if (identical(rk, "Indeterminate_Pending_Sampling")) return(sprintf("Indeterminate\n(cf. %s)", tg))
     sprintf("Provisional\n(cf. %s)", tg)
   }, character(1L))
 }
@@ -265,7 +261,7 @@ if (!exists("theme_packera_pub", mode = "function") || !exists("save_packera_png
   q12_s <- ifelse(is.finite(suppressWarnings(as.numeric(d$interspecific_ancestry_q12))), sprintf("Q12=%.2f", as.numeric(d$interspecific_ancestry_q12)), "Q12=NA")
   dxy_s <- ifelse(is.finite(g_dxy), sprintf("dxy=%.4f", g_dxy), "")
   gsis_s <- ifelse(!is.na(d$geno_sister_taxon) & nzchar(as.character(d$geno_sister_taxon)), paste0("vs ", abbreviate_icn_taxon(as.character(d$geno_sister_taxon), abbreviate_genus = TRUE)), "")
-  cy_s <- ifelse(!is.na(d$entity_cytotype) & nzchar(as.character(d$entity_cytotype)), sprintf("%s vs %s", d$entity_cytotype, ifelse(!is.na(d$sister_cytotype) & nzchar(as.character(d$sister_cytotype)), d$sister_cytotype, "?")), "Ploidy NA")
+  cy_s <- ifelse(!is.na(d$entity_cytotype) & nzchar(as.character(d$entity_cytotype)), sprintf("%s vs %s", d$entity_cytotype, ifelse(!is.na(d$sister_cytotype) & nzchar(as.character(d$sister_cytotype)), d$sister_cytotype, "?")), ifelse(!is.na(d$sister_cytotype) & nzchar(as.character(d$sister_cytotype)), sprintf("Cyto NA (ref %s)", d$sister_cytotype), "Cyto NA"))
   d$anno <- ifelse(!has_seq, sprintf("Unsequenced | %s", cy_s),
     ifelse(is.finite(d$plot_gdi), sprintf("%.2f %s (%s | %s)", d$plot_gdi, gsis_s, q12_s, cy_s),
       sprintf("n=1 %s (%s%s%s | %s)", gsis_s, dxy_s, ifelse(nzchar(dxy_s), ", ", ""), q12_s, cy_s)))

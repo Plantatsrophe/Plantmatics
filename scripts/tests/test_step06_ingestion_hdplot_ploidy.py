@@ -298,6 +298,14 @@ class TestStep06IngestionHdplotPloidy(unittest.TestCase):
             ),
             ("2x", 0.0),
         )
+        # Putative novel queries (is_query=True) without empirical ploidy must return mixed/uncertain rather than inventing 2x
+        self.assertEqual(
+            hd._infer_sample_cytotype(
+                np.array([30.0, 10.0] * 20), np.array([10.0, 30.0] * 20), np.full(40, 0.5, dtype=np.float32), None,
+                species_modal_ploidy=2, is_multi_cytotype=False, min_het_loci=60, strong_delta_bic=25.0, min_delta_logl_per_locus=0.15, is_query=True,
+            ),
+            ("mixed/uncertain", None),
+        )
 
     def test_polyploid_vcf_ds_and_rowwise_mixed_ploidy_dosage_scaling(self) -> None:
         """Verify 4x/6x VCF FORMAT/DS ploidy scaling and row-wise mixed-ploidy dosage table scaling."""

@@ -406,8 +406,9 @@ def evaluate_leaf_damage_and_fold_qc(
     ext_floor_out = 0.08 if has_genuine_dis else 0.32
     if is_linear_sliver or float(solidity) < sol_floor_out or (np.isfinite(mask_extent) and float(mask_extent) < ext_floor_out):
         reasons.append("DEGRADED_OR_TATTERED_BLADE")
+    intact_curved_base = bool(lm3_gates_pass) and not is_crop_clipped and int(n_lamina_components) == 1 and float(bilateral_dice) >= 0.78 and abs(float(si_a)) <= 0.27
     if archetype_score is not None and np.isfinite(archetype_score) and int(n_lamina_components) == 1:
-        simple_arch_min = 0.55 if (not is_crop_clipped and float(bilateral_dice) >= 0.72 and abs(float(si_a)) <= 0.20) else 0.70
+        simple_arch_min = 0.55 if (not is_crop_clipped and float(bilateral_dice) >= 0.72 and abs(float(si_a)) <= 0.20) else (0.58 if intact_curved_base else 0.70)
         if (not is_dissected and float(archetype_score) < simple_arch_min) or (is_dissected and 0.0 < float(archetype_score) < 0.15):
             reasons.append("DEGRADED_OR_TATTERED_BLADE")
     max_br = 2.40 if (is_dissected and (used_frac is None or float(used_frac) >= 0.72)) else 1.40
@@ -417,7 +418,7 @@ def evaluate_leaf_damage_and_fold_qc(
         reasons.append("LONGITUDINAL_MARGIN_CREASE")
 
     min_bd = 0.60 if is_dissected else (0.72 if (not is_crop_clipped and abs(float(si_a)) <= 0.20) else 0.78)
-    max_sia = 0.34 if is_dissected else (0.28 if (float(solidity) < 0.72 and lyrate_bal) else 0.22)
+    max_sia = 0.34 if is_dissected else (0.28 if (float(solidity) < 0.72 and lyrate_bal) else (0.27 if intact_curved_base else 0.22))
     lm3_gate_fail = (not bool(lm3_gates_pass)) and (not (is_dissected and float(bilateral_dice) >= 0.72 and abs(float(si_a)) <= 0.20))
     if has_stalk_bleed or float(bilateral_dice) < min_bd or abs(float(si_a)) >= max_sia or lm3_gate_fail:
         reasons.append("UNILATERAL_ASYMMETRY_OR_TEAR" if (has_stalk_bleed or (float(solidity) < 0.72 and not bilateral_lobe_sym)) else "UNRESOLVED_CLUMP")

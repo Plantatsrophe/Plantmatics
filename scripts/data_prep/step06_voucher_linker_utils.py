@@ -356,7 +356,7 @@ def _link_sample_to_voucher(
 
     def _ret_g1(v: Mapping[str, Any], tier: str = "G1_Direct_Voucher") -> Dict[str, Any]:
         return {
-            "catalogNumber": str(v.get("catalogNumber")), "voucher": v, "linkage_tier": tier,
+            "catalogNumber": str(v.get("catalogNumber") or "").strip(), "voucher": v, "linkage_tier": tier,
             "exsiccatae_key": _resolve_output_exsiccatae_key(v, user_meta, field_row),
             "coordinateUncertainty": _opt_float(v.get("coordinateUncertainty")),
             "is_centroid_or_inst_coord": _coerce_flag_int(v.get("is_centroid_or_inst_coord")),

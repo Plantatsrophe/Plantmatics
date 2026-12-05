@@ -206,7 +206,7 @@ def _infer_sample_cytotype(
     if nr_use.size < 15:
         if user_ploidy in (2, 3, 4, 6, 8):
             return f"{int(user_ploidy)}x", 0.0
-        if species_modal_ploidy in (2, 3, 4, 6, 8) and not is_multi_cytotype:
+        if (not is_query) and species_modal_ploidy in (2, 3, 4, 6, 8) and not is_multi_cytotype:
             return f"{int(species_modal_ploidy)}x", 0.0
         return "mixed/uncertain", None
 
@@ -217,12 +217,14 @@ def _infer_sample_cytotype(
     has_user_ploidy = user_ploidy in (2, 3, 4, 6, 8)
     prior_p: Optional[int] = (
         int(user_ploidy) if has_user_ploidy
-        else (int(species_modal_ploidy) if (species_modal_ploidy in (2, 3, 4, 6, 8) and not is_multi_cytotype) else None)
+        else (int(species_modal_ploidy) if ((not is_query) and species_modal_ploidy in (2, 3, 4, 6, 8) and not is_multi_cytotype) else None)
     )
 
     if best_label == "2x":
         if prior_p in (3, 4, 6, 8) and abs(bic_gap_2x_vs_poly) < 4.0:
             return f"{prior_p}x", 0.0
+        if is_query and not has_user_ploidy and (int(nr_use.size) < max(20, eff_min_het // 2) or abs(bic_gap_2x_vs_poly) < 4.0):
+            return "mixed/uncertain", None
         return "2x", round(-bic_gap_2x_vs_poly, 4)
 
     n_het = int(nr_use.size)
@@ -234,6 +236,8 @@ def _infer_sample_cytotype(
         req_het = eff_min_het if (species_modal_ploidy == 2 or int(dosage_vec.size) >= eff_min_het or best_label == "3x") else max(15, int(0.80 * dosage_vec.size))
         if n_het >= req_het and med_het_dp >= 18.0 and delta_bic_vs_2x >= eff_strong_bic and delta_logl_per_locus >= eff_min_logl_per_locus:
             return best_label, round(delta_bic_vs_2x, 4)
+        if is_query:
+            return "mixed/uncertain", None
         return "2x", 0.0
 
     strong_thresh = 6.0 if n_het < 40 else 4.0
