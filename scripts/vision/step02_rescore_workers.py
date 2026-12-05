@@ -153,12 +153,12 @@ def _eval_row_with_sheet(row: Dict[str, Any], data_dir: Path, seg_partial: bool,
         sinus_indentation_ratio=_fval("sinus_indentation_ratio", float("nan")),
         aspect_ratio=_fval("aspect_ratio", float("nan")),
     )
-    if "_frond_" in Path(str(row.get("mask_path") or "")).name:
+    if "_dissected_leaf_" in Path(str(row.get("mask_path") or "")).name:
         efa_ok_f = bool(ncc_val == 1 and evf_val <= 0.02)
         qc_res["bilateral_lobe_symmetry"] = True
         qc_res["efa_qc_pass"] = efa_ok_f
         qc_res["ect_qc_pass"] = bool(evf_val <= 0.08)
-        qc_res["qc_flag_reason"] = "PASS" if efa_ok_f else ";".join([r for r, c in (("MULTI_COMPONENT_PINNAE", ncc_val > 1), ("ENCLOSED_INTERLOBE_VOID", evf_val > 0.02)) if c] or ["DISSECTED_FROND_ECT_ONLY"])
+        qc_res["qc_flag_reason"] = "PASS" if efa_ok_f else ";".join([r for r, c in (("MULTI_COMPONENT_PINNAE", ncc_val > 1), ("ENCLOSED_INTERLOBE_VOID", evf_val > 0.02)) if c] or ["DISSECTED_LEAF_ECT_ONLY"])
     return {
         "solidity": sol_val, "circularity": circ_val, "enclosed_void_frac": round(float(evf_val), 4),
         "hole_area_frac": round(float(haf_val), 4), "is_crop_clipped": 1 if clipped_val else 0,

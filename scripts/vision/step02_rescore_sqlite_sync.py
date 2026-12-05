@@ -25,7 +25,7 @@ from scripts.core.config import PipelineConfig, resolve_max_workers
 from scripts.core.db import get_db_connection
 from scripts.core.io_utils import atomic_write_text
 from scripts.vision.organ_crown_metrics import classify_leaf_zone_anatomical
-from scripts.vision.step02_dissected_frond_rescue import rescue_dissected_fronds_in_sqlite
+from scripts.vision.step02_dissected_leaf_rescue import rescue_dissected_leaves_in_sqlite
 from scripts.vision.step02_rescore_photometry import recompute_leaf_photometry_and_abaxial_flags
 from scripts.vision.step02_rescore_workers import (
     _resolve_hook,
@@ -193,7 +193,7 @@ def rescore_anatomical_leaf_zones(el_df: pd.DataFrame) -> List[Tuple[float, floa
             ref_b = clean_ref if len(clean_ref) >= 2 else grp_after
             med_ar, med_area = float(ref_b["aspect_ratio"].median()), float(ref_b["area_px"].median())
             for idx_b, rb in grp_after.iterrows():
-                if "_frond_" in str(rb.get("mask_path") or ""):
+                if "_dissected_leaf_" in str(rb.get("mask_path") or ""):
                     continue
                 ar_b = float(rb["aspect_ratio"]) if pd.notna(rb.get("aspect_ratio")) else med_ar
                 area_b = float(rb["area_px"]) if pd.notna(rb.get("area_px")) else med_area
@@ -363,9 +363,9 @@ def sync_rescored_csv_snapshots(
 def rescore_tier_a_leaves_impl(
     db_path: Optional[Path] = None, data_dir: Optional[Path] = None, manifest_csv: Optional[Path] = None,
     segment_partial_leaves: Optional[bool] = None, recompute_photometry: bool = False,
-    rescue_dissected_fronds: bool = True, workers: Optional[int] = None,
+    rescue_dissected_leaves: bool = True, workers: Optional[int] = None,
 ) -> Dict[str, int]:
-    """Re-evaluates read-only leaf QC gates, Packera traits, ruler scales, frond rescue, photometry, and zones."""
+    """Re-evaluates read-only leaf QC gates, Packera traits, ruler scales, dissected-leaf rescue, photometry, and zones."""
     proj_root, log = _resolve_hook("PROJECT_ROOT", PROJECT_ROOT, _ORIG_GLOBALS), _resolve_hook("logger", logger, _ORIG_GLOBALS)
     cfg_cls, resolve_wk = _resolve_hook("PipelineConfig", PipelineConfig, _ORIG_GLOBALS), _resolve_hook("resolve_max_workers", resolve_max_workers, _ORIG_GLOBALS)
     get_conn = _resolve_hook("get_db_connection", get_db_connection, _ORIG_GLOBALS)
@@ -374,22 +374,22 @@ def rescore_tier_a_leaves_impl(
     eff_data_dir = (Path(data_dir) if data_dir is not None else (proj_root / "data")).resolve()
     eff_manifest = Path(manifest_csv).resolve() if manifest_csv is not None else (eff_data_dir / "tables" / "extracted_leaf_manifest.csv")
     seg_partial = bool(segment_partial_leaves) if segment_partial_leaves is not None else bool(getattr(cfg.segmentation, "segment_partial_leaves", False))
+    n_workers = max(1, int(workers)) if (workers is not None and int(workers) >= 1) else resolve_wk(default=os.cpu_count() or 8, cap=64)
 
     conn = get_conn(db_path=db_path, init_schema=True)
     db_str = "" if db_path is None else str(db_path)
     can_reopen = (get_conn is get_db_connection) and (db_str != ":memory:") and ("mode=memory" not in db_str)
     try:
-        n_resc_fronds, n_resc_vouchers = rescue_dissected_fronds_in_sqlite(conn, eff_data_dir) if rescue_dissected_fronds else (0, 0)
+        n_resc_leaves, n_resc_vouchers = rescue_dissected_leaves_in_sqlite(conn, eff_data_dir, workers=n_workers) if rescue_dissected_leaves else (0, 0)
         el_df = pd.read_sql_query(_EXTRACT_LEAVES_SQL, conn)
         if el_df.empty:
             log.info("No rows in extracted_leaves to re-score.")
-            return {"total": 0, "efa_qc_pass": 0, "flagged": 0, "basal": 0, "cauline": 0, "ruler_calibrated_vouchers": 0, "tick_lattice_unboxed_vouchers": 0, "photometry_recomputed": 0, "rescued_fronds": 0, "rescued_vouchers": 0}
+            return {"total": 0, "efa_qc_pass": 0, "flagged": 0, "basal": 0, "cauline": 0, "ruler_calibrated_vouchers": 0, "tick_lattice_unboxed_vouchers": 0, "photometry_recomputed": 0, "rescued_dissected_leaves": 0, "rescued_vouchers": 0}
         if can_reopen:
             conn.close()
             conn = None
 
         n_rows = len(el_df)
-        n_workers = max(1, int(workers)) if (workers is not None and int(workers) >= 1) else resolve_wk(default=os.cpu_count() or 8, cap=64)
         ruler_cal_scales, unboxed_scales = run_ruler_calibration_backfill(el_df, eff_data_dir, n_workers)
         run_leaf_qc_evaluation(el_df, eff_data_dir, seg_partial, n_workers)
         crown_backfills = rescore_anatomical_leaf_zones(el_df)
@@ -404,12 +404,12 @@ def rescore_tier_a_leaves_impl(
 
         n_pass, n_bas = int((el_df["efa_qc_pass"] == 1).sum()), int((el_df["leaf_zone"].astype(str).str.lower() == "basal").sum())
         n_flag, n_caul = int(n_rows - n_pass), int((el_df["leaf_zone"].astype(str).str.lower() == "cauline").sum())
-        log.info(f"Re-scored {n_rows} leaves: efa_qc_pass={n_pass}, flagged={n_flag}, basal={n_bas}, cauline={n_caul}, ruler_calibrated={len(ruler_cal_scales)}, rescued_fronds={n_resc_fronds}.")
+        log.info(f"Re-scored {n_rows} leaves: efa_qc_pass={n_pass}, flagged={n_flag}, basal={n_bas}, cauline={n_caul}, ruler_calibrated={len(ruler_cal_scales)}, rescued_dissected_leaves={n_resc_leaves}.")
         return {
             "total": n_rows, "efa_qc_pass": n_pass, "flagged": n_flag, "basal": n_bas, "cauline": n_caul,
             "ruler_calibrated_vouchers": len(ruler_cal_scales), "tick_lattice_unboxed_vouchers": len(unboxed_scales),
             "photometry_recomputed": n_photo_upd, "sheet_delta_recovered": n_sheet_delta_rec,
-            "rescued_fronds": n_resc_fronds, "rescued_vouchers": n_resc_vouchers,
+            "rescued_dissected_leaves": n_resc_leaves, "rescued_vouchers": n_resc_vouchers,
         }
     finally:
         if conn is not None:

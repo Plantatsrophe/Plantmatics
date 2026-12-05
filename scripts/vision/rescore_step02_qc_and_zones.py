@@ -81,17 +81,17 @@ def rescore_tier_a_leaves(
     manifest_csv: Optional[Path] = None,
     segment_partial_leaves: Optional[bool] = None,
     recompute_photometry: bool = False,
-    rescue_dissected_fronds: bool = True,
+    rescue_dissected_leaves: bool = True,
     workers: Optional[int] = None,
 ) -> Dict[str, int]:
-    """Re-evaluates read-only leaf QC gates, Packera traits, ruler scales, frond rescue, photometry, and zones."""
+    """Re-evaluates read-only leaf QC gates, Packera traits, ruler scales, dissected-leaf rescue, photometry, and zones."""
     return rescore_tier_a_leaves_impl(
         db_path=db_path,
         data_dir=data_dir,
         manifest_csv=manifest_csv,
         segment_partial_leaves=segment_partial_leaves,
         recompute_photometry=recompute_photometry,
-        rescue_dissected_fronds=rescue_dissected_fronds,
+        rescue_dissected_leaves=rescue_dissected_leaves,
         workers=workers,
     )
 
@@ -105,7 +105,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument("--manifest", type=Path, default=None, help="Optional extracted_leaf_manifest.csv path override.")
     parser.add_argument("--allow-partial-leaves", action="store_true", default=False, help="Allow detector_class_id == 1 (Leaf_PARTIAL) to pass QC.")
     parser.add_argument("--recompute-photometry", action="store_true", default=False, help="Recompute blade_cie_l_norm/sd where crops or sheet-matched masks exist.")
-    parser.add_argument("--rescue-dissected-fronds", action=argparse.BooleanOptionalAction, default=True, help="Rescue basal dissected fronds on zero-leaf FAILED_QC sheets.")
+    parser.add_argument("--rescue-dissected-leaves", action=argparse.BooleanOptionalAction, default=True, help="Rescue basal dissected leaves on zero-leaf FAILED_QC sheets.")
     parser.add_argument("--workers", "-j", "--threads", dest="workers", type=int, default=None, help="Worker thread/process count cap (default: auto up to 64).")
     return parser.parse_args(argv)
 
@@ -118,7 +118,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         manifest_csv=args.manifest,
         segment_partial_leaves=True if args.allow_partial_leaves else None,
         recompute_photometry=bool(args.recompute_photometry),
-        rescue_dissected_fronds=bool(args.rescue_dissected_fronds),
+        rescue_dissected_leaves=bool(args.rescue_dissected_leaves),
         workers=args.workers,
     )
 

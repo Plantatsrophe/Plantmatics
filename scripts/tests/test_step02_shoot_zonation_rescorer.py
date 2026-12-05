@@ -242,7 +242,7 @@ class TestStep02ShootZonationAndRescorer(unittest.TestCase):
         self.assertEqual(list(filter_canonical_cauline_exemplar_pool(c_cand.iloc[:1])["leaf_id"]), [])
         self.assertEqual(list(filter_canonical_cauline_exemplar_pool(c_cand)["leaf_id"]), [2])
 
-    def test_shape_free_cuneate_rosette_180_rotation_and_dissected_frond_rescue(self) -> None:
+    def test_shape_free_cuneate_rosette_180_rotation_and_dissected_leaf_rescue(self) -> None:
         from scripts.core.db import get_db_connection
         from scripts.vision.organ_crown_metrics import classify_leaf_zone_anatomical
         from scripts.vision.rescore_step02_qc_and_zones import rescore_tier_a_leaves
@@ -264,7 +264,7 @@ class TestStep02ShootZonationAndRescorer(unittest.TestCase):
         for k in (1, 2, 3):
             self.assertAlmostEqual(z_cun[k]["s_dev"], z_rot[k]["s_dev"], places=4)
 
-        # 2. Zero-leaf dissected frond rescue (bipinnatisect P. millefolia / VAL2 archetype)
+        # 2. Zero-leaf dissected leaf rescue (bipinnatisect P. millefolium / VAL2 archetype)
         with tempfile.TemporaryDirectory() as tmp_d:
             data_dir = Path(tmp_d) / "data"
             for sub in ("raw_vouchers", "masks", "ect", "contours", "tables"):
@@ -280,14 +280,14 @@ class TestStep02ShootZonationAndRescorer(unittest.TestCase):
             conn = get_db_connection(db_path=db_file, init_schema=True)
             try:
                 with conn:
-                    conn.execute("INSERT INTO vouchers (catalogNumber, scientificName, species_standardized, determiner_tier, image_path, qc_status, failure_reason) VALUES ('MILLE_1', 'Packera millefolia', 'Packera millefolia', 'Tier_1_Gold', ?, 'FAILED_QC', 'no_leaves_detected');", (str(img_p),))
+                    conn.execute("INSERT INTO vouchers (catalogNumber, scientificName, species_standardized, determiner_tier, image_path, qc_status, failure_reason) VALUES ('MILLE_1', 'Packera millefolium', 'Packera millefolium', 'Tier_1_Gold', ?, 'FAILED_QC', 'no_leaves_detected');", (str(img_p),))
             finally:
                 conn.close()
             st = rescore_tier_a_leaves(db_path=db_file, data_dir=data_dir, workers=1)
-            self.assertGreaterEqual(st["rescued_fronds"], 1)
-            self.assertTrue((data_dir / "masks" / "MILLE_1_frond_1.png").is_file())
-            self.assertEqual(np.load(str(data_dir / "ect" / "MILLE_1_frond_1_ect.npy")).shape, (32, 360))
-            self.assertEqual(len(pd.read_csv(data_dir / "contours" / "MILLE_1_frond_1.csv")), 120)
+            self.assertGreaterEqual(st["rescued_dissected_leaves"], 1)
+            self.assertTrue((data_dir / "masks" / "MILLE_1_dissected_leaf_1.png").is_file())
+            self.assertEqual(np.load(str(data_dir / "ect" / "MILLE_1_dissected_leaf_1_ect.npy")).shape, (32, 360))
+            self.assertEqual(len(pd.read_csv(data_dir / "contours" / "MILLE_1_dissected_leaf_1.csv")), 120)
 
 
 if __name__ == "__main__":

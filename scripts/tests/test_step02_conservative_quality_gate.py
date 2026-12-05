@@ -132,7 +132,7 @@ class TestStep02ConservativeQualityGate(unittest.TestCase):
         ):
             self.assertIn(tok, flags)
 
-    def test_dissected_frond_passes_without_archetype_penalty(self) -> None:
+    def test_dissected_leaf_passes_without_archetype_penalty(self) -> None:
         kw = self._pristine_simple_kwargs()
         kw.update(
             solidity=0.52,

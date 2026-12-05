@@ -42,7 +42,7 @@ FORBIDDEN_OBSOLETE_SAM2_AND_PRUNED_HELPER_TOKENS: Tuple[str, ...] = (
     "detect_ruler_scale_hough", "trim_petiole_tail", "_sample_cross_sectional_widths",
     "_disambiguate_base_apex_endpoints", "homologize_contour_starting_point",
     "_align_and_normalize_contour", "align_contour_basal_apical", "is_non_lamina_petiole_ribbon",
-    "extract_protologue_authors",
+    "extract_protologue_authors", "dissected_frond", "rescued_fronds", "step02_dissected_frond_rescue", "_frond_", "DISSECTED_FROND_ECT_ONLY",
     # Pre-LeafMachine3 legacy Python QC, mask-bridging & Tier-2 reflection tokens
     "leaf_gatekeeper", "LeafRoutingResult", "TIER_1_DIRECT", "TIER_2_REFLECTED",
     "Tier_1_Direct", "Tier_2_Reflected", "Tier_1_Pure", "Tier_2_Fallback",
@@ -164,7 +164,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/vision/leaf_geometry_utils.py", 480), ("scripts/tests/_lm3_native_test_helpers.py", 260),
     ("scripts/tests/test_step02_vision_hygiene.py", 380), ("scripts/tests/test_step02_taxonomic_clarity.py", 400),
     ("scripts/vision/configure_leafmachine3.py", 290), ("scripts/vision/step02_botanical_extractors.py", 460),
-    ("scripts/vision/step02_conservative_quality_gate.py", 390), ("scripts/vision/step02_dissected_frond_rescue.py", 290), ("scripts/vision/step02_fig_plate02c.py", 500),
+    ("scripts/vision/step02_conservative_quality_gate.py", 390), ("scripts/vision/step02_dissected_leaf_rescue.py", 290), ("scripts/vision/step02_fig_plate02c.py", 500),
     ("scripts/vision/step02_geodesic_plant_height.py", 380), ("scripts/vision/step02_lm3_petiole_reconcile.py", 250),
     ("scripts/vision/step02_vestiture_resolution_gate.py", 460),
     ("scripts/tests/test_step02_capitulum_phenology.py", 410), ("scripts/tests/test_step02_conservative_quality_gate.py", 210),
