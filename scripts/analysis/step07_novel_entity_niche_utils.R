@@ -175,7 +175,7 @@ evaluate_novel_entity_niche_contrasts <- function(df, ref_idx, ent_rows, sister_
   lat <- .ne_num(df, c("decimalLatitude", "latitude"), n); lon <- .ne_num(df, c("decimalLongitude", "longitude"), n)
   unc <- .ne_num(df, c("coordinateUncertainty", "coordinateUncertaintyInMeters"), n)
   cent <- .ne_bool(df, "is_centroid_or_inst_coord", n)
-  fine_ok <- is.finite(lat) & is.finite(lon) & !cent & (is.na(unc) | unc <= 1000.0)
+  fine_ok <- is.finite(lat) & is.finite(lon) & !cent & (is.na(unc) | unc <= 2000.0)
   ent_fine <- ent_rows[fine_ok[ent_rows]]
   ref_fine <- ref_idx[fine_ok[ref_idx]]
   ref_sp_v <- .ne_chr(df, "species_standardized", n)
@@ -311,28 +311,29 @@ evaluate_novel_entity_niche_contrasts <- function(df, ref_idx, ent_rows, sister_
     pv <- if (nzchar(pr_col) && (pr_col %in% names(df))) .ne_num(df, pr_col, n)[ent_rows] else rep(0.65, length(ent_rows))
     pv[!is.finite(pv) | pv <= 0.0] <- 0.65
     for (k in seq_along(ent_rows)) {
-      tk <- tv[k]; if (!nzchar(tk) || (tolower(tk) %in% bad_m)) next
+      tk <- tv[k]; if (!nzchar(tk) || (tolower(tk) %in% bad_m) || pv[k] < 0.45) next
       sc[tk] <<- (if (tk %in% names(sc)) sc[[tk]] else 0.0) + rw[k] * mult * pv[k]
     }
   }
   add_votes("hgb_predicted_taxon", "hgb_posterior_prob", 1.25)
   add_votes("cda_predicted_taxon", "cda_posterior_prob", 1.15)
   add_votes("linear_cda_predicted_taxon", "linear_cda_posterior_prob", 1.00)
-  if ("min_congener_taxon" %in% names(df)) {
-    mt <- .ne_chr(df, "min_congener_taxon", n)[ent_rows]; md2 <- .ne_num(df, "min_congener_mahal_d2", n)[ent_rows]
-    mdf <- .ne_num(df, c("open_set_df", "osr_df"), n)[ent_rows]; mdf[!is.finite(mdf) | mdf < 1.0] <- 5.0
-    for (k in seq_along(ent_rows)) {
-      tk <- mt[k]; if (!nzchar(tk) || (tolower(tk) %in% bad_m)) next
-      sim_k <- if (is.finite(md2[k])) exp(-0.5 * min(20.0, max(0.0, md2[k]) / mdf[k])) else 0.55
-      sc[tk] <- (if (tk %in% names(sc)) sc[[tk]] else 0.0) + rw[k] * 0.90 * max(0.15, sim_k)
-    }
-  }
-  if (length(sc) == 0L) return("")
-  top_cands <- names(sc)[sc >= (0.92 * max(sc))]
-  if (length(top_cands) == 1L) return(top_cands[1L])
-  d_tie <- vapply(top_cands, function(tx) {
+  sp_r <- .ne_chr(df, "species_standardized", n)[ref_idx]; tab_r <- table(sp_r[nzchar(sp_r) & !(tolower(sp_r) %in% bad_m)])
+  u_mr <- names(tab_r)[as.integer(tab_r) >= 3L]
+  lat <- .ne_num(df, c("decimalLatitude", "latitude"), n); lon <- .ne_num(df, c("decimalLongitude", "longitude"), n); cent <- .ne_bool(df, "is_centroid_or_inst_coord", n)
+  el_ok <- ent_rows[is.finite(lat[ent_rows]) & is.finite(lon[ent_rows])]; rl_ok <- ref_idx[is.finite(lat[ref_idx]) & is.finite(lon[ref_idx]) & !cent[ref_idx]]
+  for (tx in u_mr) {
     md <- .eval_morph_dist_and_intermediacy(df, ref_idx, ent_rows, tx, character(0))$morph_D_vs_sister
-    if (is.finite(md)) md else Inf
-  }, numeric(1L))
-  if (any(is.finite(d_tie))) top_cands[which.min(d_tie)] else names(sort(sc, decreasing = TRUE))[1L]
+    if (!is.finite(md)) next
+    gf <- 1.0; tr_g <- rl_ok[.ne_chr(df, "species_standardized", n)[rl_ok] == tx]
+    if (length(el_ok) > 0L && length(tr_g) > 0L && is.finite(dk <- min(.ne_haversine_km(stats::median(lat[el_ok]), stats::median(lon[el_ok]), lat[tr_g], lon[tr_g]), na.rm = TRUE))) {
+      gf <- if (dk <= 100.0) 1.15 else if (dk <= 350.0) 1.00 else 0.65
+    }
+    sc[tx] <- (if (tx %in% names(sc)) sc[[tx]] else 0.0) + sum(rw) * 1.15 * exp(-0.5 * min(16.0, md^2)) * gf
+  }
+  if (length(sc) == 0L && ("min_congener_taxon" %in% names(df))) {
+    mt <- .ne_chr(df, "min_congener_taxon", n)[ent_rows]; mt <- mt[nzchar(mt) & !(tolower(mt) %in% bad_m)]
+    if (length(mt) > 0L) return(.ne_mode_chr(mt))
+  }
+  if (length(sc) == 0L) "" else names(sort(sc, decreasing = TRUE))[1L]
 }
