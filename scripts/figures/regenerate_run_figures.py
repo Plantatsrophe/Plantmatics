@@ -1,0 +1,296 @@
+#!/usr/bin/env python3
+"""Parallel in-place figure and interactive HTML regenerator for Plantmatics runs."""
+
+from __future__ import annotations
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import csv
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+
+import cv2
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from scripts.core.config import resolve_max_workers
+from scripts.core.io_utils import get_env_dual
+
+NATIVE_THREAD_ENV: Dict[str, str] = {
+    "OMP_NUM_THREADS": "1",
+    "OPENBLAS_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1",
+    "VECLIB_MAXIMUM_THREADS": "1",
+    "RCPP_PARALLEL_NUM_THREADS": "1",
+    "NUMEXPR_NUM_THREADS": "1",
+}
+
+
+def _resolve_db_path(ws: Path, db_arg: Optional[Path]) -> Path:
+    if db_arg is not None:
+        return Path(db_arg).resolve()
+    env_db = get_env_dual("DB_PATH")
+    if env_db:
+        return Path(env_db).resolve()
+    return (ws / "data" / "plantmatics.sqlite").resolve()
+
+
+def _parse_stage_metadata(stage_dir: Path, ws: Path) -> Tuple[str, str, bool]:
+    runs_root = (ws / "runs").resolve()
+    s_res = stage_dir.resolve()
+    rel_id = s_res.relative_to(runs_root).as_posix() if runs_root in s_res.parents else s_res.name
+    focal_tx = ""
+    is_intra = stage_dir.name in ("03_intraspecific_clean", "04_spatial_thin_field_audit", "05_monographer_gold_audit")
+    meta_p = stage_dir / "outputs" / "reports" / "run_metadata.json"
+    if meta_p.is_file():
+        try:
+            meta = json.loads(meta_p.read_text(encoding="utf-8"))
+            rel_id = str(meta.get("run_id") or rel_id)
+            cli = [str(x) for x in (meta.get("cli_arguments") or [])]
+            if "--intraspecific-mode" in cli:
+                is_intra = True
+            if "--focal-taxon" in cli:
+                idx = cli.index("--focal-taxon")
+                if idx + 1 < len(cli):
+                    focal_tx = cli[idx + 1].strip()
+        except Exception:
+            pass
+    if not focal_tx and stage_dir.parent.name.startswith("Packera_"):
+        focal_tx = stage_dir.parent.name.replace("_", " ")
+    return rel_id, focal_tx, is_intra
+
+
+def discover_regeneration_targets(
+    run_dir: Optional[Path] = None,
+    parent_dir: Optional[Path] = None,
+) -> Dict[str, List[Path]]:
+    """Discover deterministic ordered lists of stage, Stage 6, novel-taxa, and monograph dirs."""
+    out: Dict[str, List[Path]] = {"stages": [], "stage06_diag": [], "novel_taxa": [], "monograph": []}
+    if run_dir is not None:
+        rd = Path(run_dir).resolve()
+        if (rd / "Novel_Taxa_Consensus_Summary.csv").is_file():
+            out["novel_taxa"].append(rd)
+        elif rd.name == "06_lineage_diagnosability" or (rd / "outputs" / "reports" / "candidate_lineage_diagnosability.csv").is_file():
+            out["stage06_diag"].append(rd)
+        elif (rd / "data" / "tables").is_dir():
+            out["stages"].append(rd)
+    if parent_dir is not None:
+        pd_res = Path(parent_dir).resolve()
+        if (pd_res / "Eastern_NA_Packera_Master_Synthesis.csv").is_file():
+            out["monograph"].append(pd_res)
+        nov_d = pd_res / "01_novel_taxa_evaluation"
+        if (nov_d / "Novel_Taxa_Consensus_Summary.csv").is_file():
+            out["novel_taxa"].append(nov_d)
+        for tq in sorted(pd_res.rglob("data/tables/triage_queue.csv")):
+            s_dir = tq.parents[2]
+            if any(pt.startswith("_") and pt != "_inputs" for pt in s_dir.relative_to(pd_res).parts):
+                continue
+            if s_dir.name == "06_lineage_diagnosability":
+                out["stage06_diag"].append(s_dir)
+            else:
+                out["stages"].append(s_dir)
+    for k in out:
+        seen = set()
+        dedup: List[Path] = []
+        for p in out[k]:
+            if p not in seen:
+                seen.add(p)
+                dedup.append(p)
+        out[k] = dedup
+    return out
+
+
+def _prewarm_shared_caches(ws: Path, threads: int, run_fn: Callable[..., Any]) -> None:
+    if run_fn is not subprocess.run:
+        return
+    env = {**os.environ, **NATIVE_THREAD_ENV, "PLANTMATICS_MAX_WORKERS": str(threads), "PACKERA_MAX_WORKERS": str(threads)}
+    r_code = (
+        "if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL); "
+        "source('scripts/core/db_utils.R'); source('scripts/figures/theme_packera_pub.R'); "
+        "source('scripts/figures/step06_tree_tanglegram_utils.R'); "
+        "tryCatch(get_canonical_na_basemap_5070(), error = function(e) NULL); "
+        "if (file.exists('data/genomics/snpsaurus_nextrad/packera.phylip') && requireNamespace('ape', quietly = TRUE)) { "
+        "  al <- readLines('data/genomics/snpsaurus_nextrad/packera.phylip', warn = FALSE); "
+        "  al <- trimws(al[-1L]); al <- al[nzchar(al)]; "
+        "  ids <- sub('[[:space:]]+.*$', '', al); "
+        "  if (length(ids) >= 4L) { "
+        "    tr0 <- ape::nj(stats::dist(matrix(seq_along(ids), ncol = 1L))); tr0$tip.label <- ids; "
+        "    tryCatch(ensure_phylip_bootstrap_support_06a(tr0), error = function(e) NULL) "
+        "  } "
+        "}"
+    )
+    run_fn(["Rscript", "-e", r_code], cwd=str(ws), env=env, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def _regenerate_single_stage(
+    stage_dir: Path,
+    ws: Path,
+    db_path: Path,
+    child_threads: int,
+    run_fn: Callable[..., Any],
+) -> Dict[str, Any]:
+    rel_id, focal_tx, is_intra = _parse_stage_metadata(stage_dir, ws)
+    env = {
+        **os.environ,
+        **NATIVE_THREAD_ENV,
+        "PLANTMATICS_MAX_WORKERS": str(max(1, child_threads)),
+        "PACKERA_MAX_WORKERS": str(max(1, child_threads)),
+        "PLANTMATICS_RUN_DIR": str(stage_dir),
+        "PACKERA_RUN_DIR": str(stage_dir),
+        "PLANTMATICS_DB_PATH": str(db_path),
+    }
+    py_bin = str(ws / ".venv" / "bin" / "python") if (ws / ".venv" / "bin" / "python").is_file() else sys.executable
+    v_csv = stage_dir / "data" / "tables" / "curated_vouchers.csv"
+    f_dir = stage_dir / "outputs" / "figures"
+    f_dir.mkdir(parents=True, exist_ok=True)
+
+    rc_list: List[int] = []
+    if v_csv.is_file() and v_csv.stat().st_size > 4:
+        p1 = run_fn(
+            [py_bin, str(ws / "scripts" / "vision" / "step01_figures.py"), "--vouchers", str(v_csv), "--output-plot", str(f_dir / "fig01_cohort_biogeography_and_authority.png"), "-j", str(max(1, child_threads))],
+            cwd=str(ws), env=env, check=False, capture_output=True, text=True,
+        )
+        rc_list.append(int(getattr(p1, "returncode", 0)))
+
+    man_csv = stage_dir / "data" / "tables" / "extracted_leaf_manifest.csv"
+    if man_csv.is_file() and man_csv.stat().st_size > 4:
+        cmd02 = [py_bin, str(ws / "scripts" / "vision" / "step02_figures.py"), "--regenerate-figures-only", "--output-dir", str(stage_dir / "data"), "-j", str(max(1, child_threads))]
+        if v_csv.is_file():
+            cmd02.extend(["--vouchers-csv", str(v_csv)])
+        p2 = run_fn(cmd02, cwd=str(ws), env=env, check=False, capture_output=True, text=True)
+        rc_list.append(int(getattr(p2, "returncode", 0)))
+
+    cmd_r = [
+        "Rscript", str(ws / "scripts" / "figures" / "regenerate_stage_r_figures.R"),
+        "--mode", "stage", "--stage-dir", str(stage_dir),
+        "--run-id", rel_id, "--db", str(db_path), "-j", str(max(1, child_threads)),
+    ]
+    if focal_tx:
+        cmd_r.extend(["--focal-taxon", focal_tx])
+    if is_intra:
+        cmd_r.append("--intraspecific-mode")
+    pr = run_fn(cmd_r, cwd=str(ws), env=env, check=False, capture_output=True, text=True)
+    rc_list.append(int(getattr(pr, "returncode", 0)))
+    return {"stage": rel_id, "status": "ok" if all(c == 0 for c in rc_list) else "warn", "returncodes": rc_list}
+
+
+def _regenerate_stage06_diag(s6_dir: Path, ws: Path, child_threads: int, run_fn: Callable[..., Any]) -> Dict[str, Any]:
+    s3_dir = s6_dir.parent / "03_intraspecific_clean"
+    if not (s3_dir / "data" / "tables" / "triage_queue.csv").is_file():
+        return {"stage": str(s6_dir), "status": "skipped_missing_s3"}
+    rel_id, focal_tx, _ = _parse_stage_metadata(s6_dir, ws)
+    env = {**os.environ, **NATIVE_THREAD_ENV, "PLANTMATICS_MAX_WORKERS": str(max(1, child_threads)), "PACKERA_MAX_WORKERS": str(max(1, child_threads))}
+    cmd = [
+        "Rscript", str(ws / "scripts" / "analysis" / "step07_lineage_diagnosability.R"),
+        "--source-run", str(s3_dir), "--run-dir", str(s6_dir), "--run-id", rel_id,
+    ]
+    if focal_tx:
+        cmd.extend(["--focal-taxon", focal_tx])
+    pr = run_fn(cmd, cwd=str(ws), env=env, check=False, capture_output=True, text=True)
+    return {"stage": rel_id, "status": "ok" if getattr(pr, "returncode", 0) == 0 else "warn"}
+
+
+def regenerate_all_figures(
+    *,
+    run_dir: Optional[Path] = None,
+    parent_dir: Optional[Path] = None,
+    db_path: Optional[Path] = None,
+    threads: Optional[int] = None,
+    stage_jobs: Optional[int] = None,
+    workspace_root: Path = PROJECT_ROOT,
+    subprocess_fn: Callable[..., Any] = subprocess.run,
+) -> Dict[str, Any]:
+    """Regenerate all PNG plates and interactive HTML dashboards deterministically across 1..N workers."""
+    ws = Path(workspace_root).resolve()
+    eff_db = _resolve_db_path(ws, db_path)
+    eff_threads = int(threads) if (threads is not None and int(threads) >= 1) else resolve_max_workers()
+    cv2.setNumThreads(1)
+    for k, v in NATIVE_THREAD_ENV.items():
+        os.environ[k] = v
+
+    targets = discover_regeneration_targets(run_dir=run_dir, parent_dir=parent_dir)
+    _prewarm_shared_caches(ws, eff_threads, subprocess_fn)
+
+    is_mocked = subprocess_fn is not subprocess.run
+    max_conc = 1 if (eff_threads <= 1 or is_mocked) else (int(stage_jobs) if (stage_jobs and stage_jobs >= 1) else min(8, eff_threads))
+
+    stage_list = targets["stages"]
+    n_st_jobs = max(1, min(max_conc, max(1, len(stage_list))))
+    t_per_stage = max(1, eff_threads // n_st_jobs)
+    if n_st_jobs > 1 and len(stage_list) > 1:
+        with ThreadPoolExecutor(max_workers=n_st_jobs) as pool:
+            stage_results = list(pool.map(lambda sd: _regenerate_single_stage(sd, ws, eff_db, t_per_stage, subprocess_fn), stage_list))
+    else:
+        stage_results = [_regenerate_single_stage(sd, ws, eff_db, t_per_stage, subprocess_fn) for sd in stage_list]
+
+    s6_list = targets["stage06_diag"]
+    n_s6_jobs = max(1, min(max_conc, max(1, len(s6_list))))
+    t_per_s6 = max(1, eff_threads // n_s6_jobs)
+    if n_s6_jobs > 1 and len(s6_list) > 1:
+        with ThreadPoolExecutor(max_workers=n_s6_jobs) as pool:
+            s6_results = list(pool.map(lambda sd: _regenerate_stage06_diag(sd, ws, t_per_s6, subprocess_fn), s6_list))
+    else:
+        s6_results = [_regenerate_stage06_diag(sd, ws, t_per_s6, subprocess_fn) for sd in s6_list]
+
+    nov_results: List[str] = []
+    for nd in targets["novel_taxa"]:
+        env_n = {**os.environ, **NATIVE_THREAD_ENV, "PLANTMATICS_MAX_WORKERS": str(eff_threads), "PACKERA_MAX_WORKERS": str(eff_threads)}
+        pn = subprocess_fn(
+            ["Rscript", str(ws / "scripts" / "figures" / "regenerate_stage_r_figures.R"), "--mode", "novel_taxa", "--stage-dir", str(nd), "-j", str(eff_threads)],
+            cwd=str(ws), env=env_n, check=False, capture_output=True, text=True,
+        )
+        nov_results.append("ok" if getattr(pn, "returncode", 0) == 0 else "warn")
+
+    mono_results: List[str] = []
+    if not is_mocked:
+        from scripts.figures.monograph_eastern_na_synthesis_fig import render_monograph_eastern_na_synthesis_png
+        for md in targets["monograph"]:
+            ms_csv = md / "Eastern_NA_Packera_Master_Synthesis.csv"
+            with ms_csv.open("r", encoding="utf-8", newline="") as fh:
+                rows = list(csv.DictReader(fh))
+            rel_p = md.relative_to((ws / "runs").resolve()).as_posix() if (ws / "runs").resolve() in md.parents else md.name
+            out_m = render_monograph_eastern_na_synthesis_png(md, rows, g2_run_id=f"{rel_p}/00_genus_wide/02_purified_genus")
+            mono_results.append(str(out_m) if out_m is not None else "none")
+
+    return {
+        "n_stages": len(stage_results),
+        "n_stage06_diag": len(s6_results),
+        "n_novel_taxa": len(nov_results),
+        "n_monograph": len(mono_results),
+        "stages": stage_results,
+        "stage06_diag": s6_results,
+        "novel_taxa": nov_results,
+        "monograph": mono_results,
+    }
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(description="Parallel in-place figure and HTML regenerator for Plantmatics runs.")
+    p.add_argument("--run-dir", type=Path, default=None, help="Single stage directory to regenerate.")
+    p.add_argument("--parent-dir", type=Path, default=None, help="Parent monograph or focal-complex run directory.")
+    p.add_argument("--db", type=Path, default=None, help="Read-only SQLite WAL database path.")
+    p.add_argument("-j", "--threads", "--workers", dest="threads", type=int, default=None, help="Total CPU worker budget.")
+    p.add_argument("--stage-jobs", type=int, default=None, help="Concurrent stage subprocesses (default: auto <= 8).")
+    return p
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    args = build_parser().parse_args(list(argv) if argv is not None else None)
+    if args.run_dir is None and args.parent_dir is None:
+        raise SystemExit("Provide --run-dir and/or --parent-dir.")
+    summary = regenerate_all_figures(
+        run_dir=args.run_dir, parent_dir=args.parent_dir, db_path=args.db,
+        threads=args.threads, stage_jobs=args.stage_jobs,
+    )
+    print(json.dumps({k: summary[k] for k in ("n_stages", "n_stage06_diag", "n_novel_taxa", "n_monograph")}, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

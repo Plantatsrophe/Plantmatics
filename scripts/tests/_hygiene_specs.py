@@ -272,7 +272,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/tests/test_step07_cryptic_and_cohesion.py", 440), ("scripts/tests/test_step07_complex_discovery.py", 440),
     ("scripts/tests/test_step07_sqlite_and_reports.py", 440), ("scripts/tests/test_step07_deme_propagation.py", 300),
     ("scripts/tests/test_step07_organellar_triage.py", 280), ("scripts/tests/test_step07_genomic_propagation_contract.py", 460),
-    ("scripts/tests/test_step07_audit_hygiene.py", 400), ("scripts/tests/test_parallel_thread_scaling.py", 410),
+    ("scripts/tests/test_step07_audit_hygiene.py", 400), ("scripts/tests/test_parallel_thread_scaling.py", 450),
     # Shared morphometrics & figure theme facades + siblings (Bucket 1)
     ("scripts/morphometrics/authority_weighting_utils.R", 140), ("scripts/morphometrics/auth_concept_type_masks.R", 440), ("scripts/morphometrics/auth_subspace_mcd_cov.R", 440),
     ("scripts/morphometrics/auth_anchor_pool_helpers.R", 360), ("scripts/morphometrics/auth_adaptive_anchors.R", 360), ("scripts/morphometrics/auth_deme_ledoit_cov.R", 440),
@@ -286,6 +286,9 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/morphometrics/pub_taxon_label_utils.R", 420), ("scripts/figures/theme_packera_pub.R", 400),
     ("scripts/figures/icn_palette_utils.R", 230), ("scripts/figures/basemap_exemplar_utils.R", 240),
     ("scripts/figures/pub_high_n_plot_utils.R", 485),
+    ("scripts/figures/basemap_canonical_na.R", 260), ("scripts/figures/pub_label_math_utils.R", 240), ("scripts/figures/pub_basemap_py.py", 280),
+    ("scripts/figures/step04b_gmm_cda_panels.R", 260), ("scripts/figures/step05a_overlap_polar_utils.R", 210), ("scripts/figures/step05c_boyce_inset_utils.R", 180),
+    ("scripts/figures/step06_tree_tanglegram_utils.R", 260), ("scripts/figures/regenerate_stage_r_figures.R", 380), ("scripts/figures/regenerate_run_figures.py", 300),
     # Core SQLite Python/R bridges, config, CLI, shell, & Warm-R session (Buckets 3 & 4)
     ("scripts/core/db_schema.py", 240), ("scripts/core/db_schema_env_cols.py", 450), ("scripts/core/db_schema_master_view_a.py", 360),
     ("scripts/core/db_schema_master_view_b.py", 360), ("scripts/core/db_schema_ddl_tier_a.py", 440), ("scripts/core/db_schema_ddl_tier_b.py", 440),
@@ -315,7 +318,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/tests/test_cli_run_pipeline_preflight.py", 440), ("scripts/tests/test_cli_purge_and_compute_flags.py", 440), ("scripts/tests/test_sql_ddl_wal_and_contours.py", 440),
     ("scripts/tests/test_sql_multiplant_and_master_view.py", 440), ("scripts/tests/test_sql_consolidation_and_migration.py", 440), ("scripts/tests/test_sql_schema_20261127_roundtrip.py", 440),
     ("scripts/tests/test_sqlite_curation_hygiene.py", 320),
-    ("scripts/tests/test_pub_figure_audit_suite.py", 420),
+    ("scripts/tests/test_pub_figure_audit_suite.py", 460),
     ("scripts/tests/test_step01_novel_query_workflow.py", 340), ("scripts/tests/test_step01_retention_and_exsiccatae.py", 320),
     ("scripts/tests/test_step07_spatial_outlier_consensus.py", 280), ("scripts/tests/test_step07_stage6_dynamic_diagnosability.py", 300),
     ("scripts/core/step01_novel_entity_utils.py", 280), ("scripts/analysis/step07_novel_entity_niche_utils.R", 340),

@@ -79,6 +79,9 @@ if [[ ! -s "${RUN_DIR}/data/tables/curated_vouchers.csv" ]]; then
     exit 1
   fi
 fi
+if [[ ! -s "${RUN_DIR}/outputs/figures/fig01_cohort_biogeography_and_authority.png" && "${PLANTMATICS_SKIP_FIGURES:-0}" != "1" && "${PACKERA_SKIP_FIGURES:-0}" != "1" && -s "${RUN_DIR}/data/tables/curated_vouchers.csv" ]]; then
+  "${PYTHON_MAIN}" -c "from scripts.vision.step01_figures import generate_step01_cohort_audit_figure; generate_step01_cohort_audit_figure('${RUN_DIR}/data/tables/curated_vouchers.csv', '${RUN_DIR}/outputs/figures/fig01_cohort_biogeography_and_authority.png')" || true
+fi
 }
 
 _pipe_run_step02_segment() {

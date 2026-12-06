@@ -2,9 +2,9 @@
 """
 Phase C Monograph Master Synthesis Plate (`Figure_Monograph_Eastern_NA_Synthesis.png`):
   Panel A: Eastern NA EPSG:5070 Species Richness & Verified Hybrid-Zone Hotspot Map.
-  Panel B: Cross-Species Integrative Monograph Delimitation Scorecard.
-  Panel C: Multi-Organ Visual Field Key (15 Species x 14 Key Botanical Characters,
-           Z-scored heatmap with raw species medians, clustered by sibling complex).
+  Panel B: Cross-Species Integrative Monograph Delimitation Scorecard (K* Full -> Thinned).
+  Panel C: Multi-Organ Visual Field Key (Z-scored heatmap with raw species medians,
+           cross-hatched NaN cells, and Leiden complex dividers).
 Strictly 300-DPI PNG-only.
 """
 
@@ -23,7 +23,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.vision.step01_figures import _NA_LAND_LONLAT, _project_epsg5070_km
+from scripts.figures.pub_basemap_py import draw_na_basemap_py, project_albers_5070_km as _project_epsg5070_km
 from scripts.vision.step02_fig_style_assets import (
     _atomic_save_matplotlib_fig,
     _parse_bool_val,
@@ -31,24 +31,25 @@ from scripts.vision.step02_fig_style_assets import (
 )
 
 _FIELD_KEY_SPECS: Tuple[Tuple[str, str, str], ...] = (
-    ("blade_width_mm", "Blade Wid\n(mm)", "{:.0f}"),
-    ("basal_cordate_index", "Cordate\nIndex", "{:.2f}"),
-    ("petiole_to_blade_ratio", "Petiole /\nBlade", "{:.2f}"),
-    ("sinus_indentation_ratio", "Sinus\nIndent", "{:.2f}"),
-    ("lateral_lobe_count", "Lobe\nCount", "{:.1f}"),
-    ("phyllary_tip_melanism_l", "Phyllary\nMelanism", "{:.1f}"),
-    ("heteroblasty_ect_distance", "Hetero-\nblasty", "{:.1f}"),
-    ("involucre_height_mm", "Involucre\n(mm)", "{:.1f}"),
-    ("corymb_peduncle_spacing_mm", "Corymb\nSpace", "{:.0f}"),
-    ("root_spread_ar", "Root\nSpread", "{:.2f}"),
-    ("fine_soil_ph", "Soil\npH", "{:.1f}"),
-    ("soil_ca_mg_molar_ratio", "Ca:Mg\nRatio", "{:.1f}"),
-    ("hopkins_adjusted_doy", "Anthesis\nDOY", "{:.0f}"),
+    ("blade_width_mm", "Blade Wid.\n(mm)", "{:.0f}"),
+    ("basal_cordate_index", "Cordate\nIndex (0-1)", "{:.2f}"),
+    ("petiole_to_blade_ratio", "Petiole /\nBlade Ratio", "{:.2f}"),
+    ("sinus_indentation_ratio", "Sinus Depth\nRatio (0-1)", "{:.2f}"),
+    ("lateral_lobe_count", "Lateral\nLobes (n)", "{:.1f}"),
+    ("phyllary_tip_melanism_l", "Phyllary\nMelanism (L*)", "{:.1f}"),
+    ("heteroblasty_ect_distance", "Heteroblasty\n(ECT Dist.)", "{:.1f}"),
+    ("involucre_height_mm", "Involucre\nHeight (mm)", "{:.1f}"),
+    ("corymb_peduncle_spacing_mm", "Corymb\nSpace (mm)", "{:.0f}"),
+    ("root_spread_ar", "Root Spread\n(W/D Ratio)", "{:.2f}"),
+    ("fine_soil_ph", "Soil pH\n(H\u2082O)", "{:.1f}"),
+    ("soil_ca_mg_molar_ratio", "Soil Ca:Mg\n(Molar)", "{:.1f}"),
+    ("hopkins_adjusted_doy", "Anthesis\n(DOY)", "{:.0f}"),
 )
 
 _VERDICT_COLORS: Dict[str, str] = {
     "Candidate cryptic lineage detected": "#CC79A7",
     "Intraspecific ecotypic substructure detected": "#009E73",
+    "Edaphic variation detected (pending genomic test)": "#E69F00",
     "Single cohesive evolutionary lineage": "#0072B2",
     "Genus baseline only (intraspecific sweep skipped)": "#64748B",
 }
@@ -82,131 +83,143 @@ def _load_g2_triage_and_morph(parent_dir: Path, g2_run_id: Optional[str] = None)
             new_c = [c for c in d.columns if c not in base.columns]
             if new_c:
                 key_cols = ["catalogNumber", "plant_individual_id"] if ("plant_individual_id" in base.columns and "plant_individual_id" in d.columns) else ["catalogNumber"]
-                d_sub = d.drop_duplicates(subset=key_cols)[[*key_cols, *new_c]]
-                base = base.merge(d_sub, on=key_cols, how="left")
+                base = base.merge(d.drop_duplicates(subset=key_cols)[[*key_cols, *new_c]], on=key_cols, how="left")
     return base
 
 
 def _draw_panel_a_richness_map(ax: Any, g2_df: pd.DataFrame) -> None:
-    """Panel A: EPSG:5070 Species Richness Hexbin + Verified Hybrid-Zone Hotspots."""
+    """Panel A: EPSG:5070 Species Richness Hexbin on US + Canada + Great Lakes basemap."""
     ax.set_facecolor("#EEF4F8")
     lat_c = next((c for c in ("decimalLatitude", "latitude") if c in g2_df.columns), None)
     lon_c = next((c for c in ("decimalLongitude", "longitude") if c in g2_df.columns), None)
     if len(g2_df) == 0 or lat_c is None or lon_c is None:
-        ax.text(0.5, 0.5, "Georeferenced G2 genus table\nunavailable for richness map", ha="center", va="center", transform=ax.transAxes, fontsize=8.8, color="#64748B")
-        ax.set_title("A. Eastern NA Packera Richness & Hybrid Hotspots", fontsize=9.8, fontweight="bold", loc="left")
+        ax.text(0.5, 0.5, "Georeferenced G2 genus table\nunavailable for richness map", ha="center", va="center", transform=ax.transAxes, fontsize=10.2, color="#64748B")
+        ax.set_title("A. Eastern NA Species Richness", fontsize=11.6, fontweight="bold", loc="left")
         return
     lat = pd.to_numeric(g2_df[lat_c], errors="coerce")
     lon = pd.to_numeric(g2_df[lon_c], errors="coerce")
     is_c = g2_df["is_centroid_or_inst_coord"].apply(_parse_bool_val) if "is_centroid_or_inst_coord" in g2_df.columns else pd.Series(False, index=g2_df.index)
-    ok = lat.notna() & lon.notna() & (lat >= 20.0) & (lat <= 65.0) & (lon >= -108.0) & (lon <= -52.0) & (~is_c)
+    ok = lat.notna() & lon.notna() & (lat >= 18.0) & (lat <= 70.0) & (lon >= -168.0) & (lon <= -52.0) & (~is_c)
     sub = g2_df.loc[ok].copy()
     if len(sub) < 5:
-        ax.text(0.5, 0.5, "Insufficient clean occurrences", ha="center", va="center", transform=ax.transAxes, fontsize=8.8, color="#64748B")
-        ax.set_title("A. Eastern NA Packera Richness & Hybrid Hotspots", fontsize=9.8, fontweight="bold", loc="left")
+        ax.text(0.5, 0.5, "Insufficient clean occurrences", ha="center", va="center", transform=ax.transAxes, fontsize=10.2, color="#64748B")
+        ax.set_title("A. Eastern NA Species Richness", fontsize=11.6, fontweight="bold", loc="left")
         return
 
-    px, py = _project_epsg5070_km(lon.loc[ok], lat.loc[ok])
-    sub["_x"], sub["_y"] = px, py
-    sp_col = "species_standardized" if "species_standardized" in sub.columns else "scientificName"
-    sp_codes = pd.Categorical(sub[sp_col].astype(str)).codes.astype(float)
+    draw_na_basemap_py(ax, lon.loc[ok].tolist(), lat.loc[ok].tolist(), geographic_scope="eastern_na", add_locator_inset=True)
+    east_m = (lon.loc[ok] >= -104.5) & (lat.loc[ok] <= 54.5)
+    sub_e = sub.loc[east_m].copy() if bool(east_m.any()) else sub
+    px, py = _project_epsg5070_km(lon.loc[sub_e.index], lat.loc[sub_e.index])
+    sub_e["_x"], sub_e["_y"] = px, py
+    sp_col = "species_standardized" if "species_standardized" in sub_e.columns else "scientificName"
+    sp_codes = pd.Categorical(sub_e[sp_col].astype(str)).codes.astype(float)
 
-    ax.fill(*_project_epsg5070_km(*zip(*_NA_LAND_LONLAT)), facecolor="#FAFAF8", edgecolor="#94A3B8", lw=0.8, zorder=1)
     hb = ax.hexbin(
         px, py, C=sp_codes, reduce_C_function=lambda vals: float(len(set(vals))),
-        gridsize=26, cmap="YlGnBu", mincnt=1, linewidths=0.25, edgecolors="#CBD5E1", alpha=0.90, zorder=3,
+        gridsize=26, cmap="YlGnBu", mincnt=1, linewidths=0.25, edgecolors="#CBD5E1", alpha=0.88, zorder=3,
     )
-    cb = ax.figure.colorbar(hb, ax=ax, fraction=0.042, pad=0.02)
-    cb.set_label("Species / Hex Cell", fontsize=7.6)
-    cb.ax.tick_params(labelsize=7.2)
+    cb = ax.figure.colorbar(hb, ax=ax, fraction=0.040, pad=0.02, shrink=0.82)
+    cb.set_label("Species / Hex Cell", fontsize=9.8, fontweight="bold")
+    cb.ax.tick_params(labelsize=9.2)
 
-    sub_call = sub["taxonomic_treatment_subtype"].astype(str) if "taxonomic_treatment_subtype" in sub.columns else pd.Series("", index=sub.index)
-    hyb = sub[sub_call == "Hybrid_Introgressant"]
+    sub_call = sub_e["taxonomic_treatment_subtype"].astype(str) if "taxonomic_treatment_subtype" in sub_e.columns else pd.Series("", index=sub_e.index)
+    hyb = sub_e[sub_call == "Hybrid_Introgressant"]
     if len(hyb) > 0:
-        ax.scatter(hyb["_x"], hyb["_y"], s=34, marker="D", facecolors="none", edgecolors="#D97706", linewidths=1.15, alpha=0.88, zorder=6, label=f"Hybrid Introgressants (n={len(hyb)})")
-        ax.legend(loc="lower right", fontsize=7.0, frameon=True, facecolor="white", framealpha=0.92, edgecolor="#CBD5E1")
-
-    x_lo, x_hi = float(np.percentile(px, 0.5)), float(np.percentile(px, 99.5))
-    y_lo, y_hi = float(np.percentile(py, 0.5)), float(np.percentile(py, 99.5))
-    xp, yp = max(160.0, 0.12 * (x_hi - x_lo)), max(160.0, 0.12 * (y_hi - y_lo))
-    ax.set(xlim=(x_lo - xp, x_hi + xp), ylim=(y_lo - yp, y_hi + yp), xlabel="Albers Easting (km, EPSG:5070)", ylabel="Albers Northing (km, EPSG:5070)")
-    ax.set_aspect("equal", adjustable="box")
-    ax.annotate("N", xy=(0.94, 0.94), xytext=(0.94, 0.83), xycoords="axes fraction", ha="center", va="center", fontsize=8.2, fontweight="bold", color="#111827", arrowprops=dict(arrowstyle="-|>", color="#111827", lw=1.2), zorder=9)
-    ax.set_title(f"A. Eastern NA Species Richness & Hybrid Hotspots (n={len(sub)} sheets)", fontsize=9.8, fontweight="bold", loc="left")
+        ax.scatter(hyb["_x"], hyb["_y"], s=44, marker="D", facecolors="none", edgecolors="#D97706", linewidths=1.3, alpha=0.92, zorder=6, label=f"Hybrid Introgressants (n={len(hyb)})")
+        ax.legend(loc="lower left", fontsize=8.8, frameon=True, facecolor="white", framealpha=0.92, edgecolor="#CBD5E1")
+        ttl_a = f"A. Eastern NA Species Richness & Hybrid Hotspots (n = {len(sub_e):,} sheets)"
+    else:
+        ttl_a = f"A. Eastern NA Species Richness (n = {len(sub_e):,} georeferenced sheets)"
+    ax.set_title(ttl_a, fontsize=11.4, fontweight="bold", loc="left")
 
 
-def _draw_panel_b_scorecard(ax: Any, master_df: pd.DataFrame) -> List[str]:
-    """Panel B: Visual 15-Species Monograph Delimitation Scorecard returning ordered species list."""
+def _draw_panel_b_scorecard(ax: Any, master_df: pd.DataFrame) -> Tuple[List[str], List[int]]:
+    """Panel B: Visual Monograph Delimitation Scorecard returning ordered species and complex break indices."""
     if len(master_df) == 0:
         ax.axis("off")
-        ax.set_title("B. Monograph Delimitation Scorecard", fontsize=9.8, fontweight="bold", loc="left")
-        return []
+        ax.set_title("B. Monograph Delimitation Scorecard", fontsize=11.6, fontweight="bold", loc="left")
+        return [], []
     mdf = master_df.copy()
     mdf["_cid"] = mdf.get("leiden_complex_id", pd.Series("", index=mdf.index)).astype(str)
     mdf["_raw_n"] = pd.to_numeric(mdf.get("n_raw_otus", 0), errors="coerce").fillna(0)
     mdf = mdf.sort_values(by=["_cid", "_raw_n"], ascending=[True, False]).reset_index(drop=True)
     sp_order = list(mdf["species_standardized"].astype(str))
+    cids = list(mdf["_cid"])
+    breaks = [i for i in range(1, len(cids)) if cids[i] != cids[i - 1]]
 
-    ax.set_xlim(0.0, 10.0)
-    ax.set_ylim(-0.6, len(mdf) + 0.5)
+    ax.set_xlim(0.0, 10.4)
+    ax.set_ylim(-0.65, len(mdf) + 0.85)
     ax.invert_yaxis()
     ax.axis("off")
-    cols_x = [(0.05, "Species", "left"), (2.65, "Clean", "right"), (3.55, "Misid%", "right"),
-              (4.35, "Hyb", "right"), (5.05, "K*", "center"), (5.85, "gdi", "right"),
-              (6.65, "2n / Ploidy", "left"), (8.15, "Monograph Verdict", "left")]
+    cols_x = [
+        (0.05, "Species (Complex)", "left"), (2.80, "Clean", "right"), (3.70, "Misid%", "right"),
+        (4.35, "Hyb", "right"), (5.18, "K* (Full\u2192Thin)", "center"), (6.15, "gdi", "right"),
+        (6.80, "2n / Ploidy", "left"), (8.25, "Monograph Verdict", "left"),
+    ]
     for cx, hdr, ha in cols_x:
-        ax.text(cx, -0.35, hdr, fontsize=7.6, fontweight="bold", color="#0F172A", ha=ha, va="center")
-    ax.plot([0.0, 10.0], [-0.02, -0.02], color="#334155", lw=1.0)
+        ax.text(cx, -0.35, hdr, fontsize=9.0, fontweight="bold", color="#0F172A", ha=ha, va="center")
+    ax.plot([0.0, 10.4], [-0.02, -0.02], color="#334155", lw=1.1)
+    for bi in breaks:
+        ax.plot([0.0, 10.4], [float(bi) - 0.05, float(bi) - 0.05], color="#94A3B8", lw=0.75, ls="--")
+
+    def _clean_cell(val: Any, fallback: str = "-") -> str:
+        s = "" if (val is None or pd.isna(val)) else str(val).strip()
+        return fallback if (not s or s.lower() in {"nan", "none", "na", "null"}) else s
 
     for i, r in mdf.iterrows():
-        y = float(i) + 0.42
+        y = float(i) + 0.44
         if i % 2 == 1:
-            ax.axhspan(y - 0.45, y + 0.45, color="#F8FAFC", zorder=0)
-        sp_lbl = format_icn_taxon_mathtext(str(r["species_standardized"]), abbreviate_genus=True)
+            ax.axhspan(y - 0.46, y + 0.46, color="#F8FAFC", zorder=0)
+        cid_s = _clean_cell(r.get("leiden_complex_id"), "")
+        sp_lbl = format_icn_taxon_mathtext(str(r["species_standardized"]), abbreviate_genus=True) + (f" [C{cid_s}]" if cid_s else "")
         n_cln = int(pd.to_numeric(r.get("n_purified_intraspecific_otus", r.get("n_raw_otus", 0)), errors="coerce") or 0)
-        def _clean_cell(val: Any, fallback: str = "-") -> str:
-            s = "" if (val is None or pd.isna(val)) else str(val).strip()
-            return fallback if (not s or s.lower() in {"nan", "none", "na", "null"}) else s
         mis_p = _clean_cell(r.get("pct_misid_purged"), "0.0")
         hyb_n = int(pd.to_numeric(r.get("n_hybrids_stage2", 0), errors="coerce") or 0)
         opt_k = _clean_cell(r.get("intraspecific_optimal_k"), "-")
+        thin_k = _clean_cell(r.get("thinned_optimal_k"), opt_k)
+        k_disp = f"{opt_k}\u2192{thin_k}" if (opt_k not in {"-", ""} and thin_k not in {"-", ""} and opt_k != thin_k) else opt_k
+        k_persists = thin_k not in {"1", "-", "N/A", ""}
         gdi_s = _clean_cell(r.get("median_coalescent_gdi"), "-")
         cyto_s = _clean_cell(r.get("reported_cytotypes"), "-")[:14]
         verd = str(r.get("primary_verdict", "")).strip()
         v_col = _VERDICT_COLORS.get(verd, "#334155")
-        v_short = verd.replace("Single cohesive evolutionary lineage", "Cohesive Species").replace("Intraspecific ecotypic substructure detected", "Ecotypic Substructure").replace("Candidate cryptic lineage detected", "Cryptic Candidate").replace("Genus baseline only (intraspecific sweep skipped)", "Baseline Only")
+        v_short = (
+            verd.replace("Single cohesive evolutionary lineage", "Cohesive Species")
+            .replace("Intraspecific ecotypic substructure detected", "Ecotypic Substructure")
+            .replace("Edaphic variation detected (pending genomic test)", "Edaphic (Pending DNA)")
+            .replace("Candidate cryptic lineage detected", "Cryptic Candidate")
+            .replace("Genus baseline only (intraspecific sweep skipped)", "Baseline Only")
+        )
+        ax.text(0.05, y, sp_lbl, fontsize=8.8, ha="left", va="center", color="#0F172A")
+        ax.text(2.80, y, f"{n_cln:,}", fontsize=8.6, ha="right", va="center", color="#1E293B")
+        ax.text(3.70, y, f"{float(mis_p):.1f}%" if mis_p.replace(".", "", 1).isdigit() else mis_p, fontsize=8.6, ha="right", va="center", color="#B45309" if (mis_p.replace(".", "", 1).isdigit() and float(mis_p) >= 10.0) else "#334155")
+        ax.text(4.35, y, str(hyb_n), fontsize=8.6, ha="right", va="center", color="#1E293B")
+        ax.text(5.18, y, k_disp, fontsize=8.6, fontweight="bold", ha="center", va="center", color="#CC79A7" if k_persists else ("#B45309" if "\u2192" in k_disp else "#334155"))
+        ax.text(6.15, y, gdi_s[:5], fontsize=8.5, ha="right", va="center", color="#1E293B")
+        ax.text(6.80, y, cyto_s, fontsize=8.2, ha="left", va="center", color="#475569")
+        ax.text(8.25, y, v_short, fontsize=8.3, fontweight="bold", ha="left", va="center", color="white", bbox=dict(boxstyle="round,pad=0.18", fc=v_col, ec="none", alpha=0.92))
+    ax.text(0.05, float(len(mdf)) + 0.45, "Note: K* shows Full Cohort \u2192 15 km Spatially Thinned morphotype count (e.g. 2\u21921 resolves as sampling/plasticity within a cohesive species).", fontsize=8.2, color="#475569", ha="left", va="center")
+    ax.set_title(f"B. Integrative Monograph Delimitation Scorecard ({len(mdf)} Qualifying Species)", fontsize=11.4, fontweight="bold", loc="left")
+    return sp_order, breaks
 
-        ax.text(0.05, y, sp_lbl, fontsize=7.6, ha="left", va="center", color="#0F172A")
-        ax.text(2.65, y, str(n_cln), fontsize=7.4, ha="right", va="center", color="#1E293B")
-        ax.text(3.55, y, f"{float(mis_p):.1f}%" if mis_p.replace(".", "", 1).isdigit() else mis_p, fontsize=7.4, ha="right", va="center", color="#B45309" if (mis_p.replace(".", "", 1).isdigit() and float(mis_p) >= 10.0) else "#334155")
-        ax.text(4.35, y, str(hyb_n), fontsize=7.4, ha="right", va="center", color="#1E293B")
-        ax.text(5.05, y, opt_k, fontsize=7.5, fontweight="bold", ha="center", va="center", color="#CC79A7" if opt_k not in {"1", "-", "N/A", ""} else "#334155")
-        ax.text(5.85, y, gdi_s[:5], fontsize=7.3, ha="right", va="center", color="#1E293B")
-        ax.text(6.65, y, cyto_s, fontsize=7.0, ha="left", va="center", color="#475569")
-        ax.text(8.15, y, v_short, fontsize=7.2, fontweight="bold", ha="left", va="center", color="white",
-                bbox=dict(boxstyle="round,pad=0.18", fc=v_col, ec="none", alpha=0.92))
-    ax.set_title(f"B. Integrative Monograph Delimitation Scorecard ({len(mdf)} Qualifying Species)", fontsize=9.8, fontweight="bold", loc="left")
-    return sp_order
 
+def _draw_panel_c_visual_field_key(ax: Any, g2_df: pd.DataFrame, sp_order: Sequence[str], complex_breaks: Sequence[int]) -> None:
+    """Panel C: Z-scored Multi-Organ Visual Field Key with hatched NaN cells and complex dividers."""
+    from matplotlib.patches import Rectangle
 
-def _draw_panel_c_visual_field_key(ax: Any, g2_df: pd.DataFrame, sp_order: Sequence[str]) -> None:
-    """Panel C: Z-scored Multi-Organ Visual Field Key with raw physical/botanical medians."""
     sp_col = "species_standardized" if "species_standardized" in g2_df.columns else None
     if len(g2_df) == 0 or sp_col is None:
-        ax.text(0.5, 0.5, "G2 multi-organ traits unavailable\nfor visual field key", ha="center", va="center", transform=ax.transAxes, fontsize=8.8, color="#64748B")
-        ax.set_title("C. Multi-Organ Diagnostic Character Matrix (Visual Field Key)", fontsize=9.8, fontweight="bold", loc="left")
+        ax.text(0.5, 0.5, "G2 multi-organ traits unavailable\nfor visual field key", ha="center", va="center", transform=ax.transAxes, fontsize=10.2, color="#64748B")
+        ax.set_title("C. Multi-Organ Diagnostic Character Matrix (Visual Field Key)", fontsize=11.6, fontweight="bold", loc="left")
         return
 
     avail_specs = [sp for sp in _FIELD_KEY_SPECS if sp[0] in g2_df.columns and pd.to_numeric(g2_df[sp[0]], errors="coerce").notna().sum() >= 10]
     if not avail_specs:
-        ax.text(0.5, 0.5, "No diagnostic multi-organ trait columns populated", ha="center", va="center", transform=ax.transAxes, fontsize=8.8, color="#64748B")
-        ax.set_title("C. Multi-Organ Diagnostic Character Matrix", fontsize=9.8, fontweight="bold", loc="left")
+        ax.text(0.5, 0.5, "No diagnostic multi-organ trait columns populated", ha="center", va="center", transform=ax.transAxes, fontsize=10.2, color="#64748B")
+        ax.set_title("C. Multi-Organ Diagnostic Character Matrix", fontsize=11.6, fontweight="bold", loc="left")
         return
 
-    taxa_all = [s for s in sp_order if (g2_df[sp_col] == s).any()]
-    if not taxa_all:
-        taxa_all = sorted(g2_df[sp_col].dropna().astype(str).unique())
-
+    taxa_all = [s for s in sp_order if (g2_df[sp_col] == s).any()] or sorted(g2_df[sp_col].dropna().astype(str).unique())
     raw_mat = np.full((len(taxa_all), len(avail_specs)), np.nan, dtype=float)
     z_mat = np.full_like(raw_mat, np.nan)
     for j, (col_nm, _, _) in enumerate(avail_specs):
@@ -221,36 +234,40 @@ def _draw_panel_c_visual_field_key(ax: Any, g2_df: pd.DataFrame, sp_order: Seque
         if np.sum(np.isfinite(col_fin)) >= 2 and float(np.nanstd(col_fin)) > 1e-8:
             z_mat[:, j] = np.clip((col_fin - float(np.nanmean(col_fin))) / float(np.nanstd(col_fin)), -2.2, 2.2)
 
-    im = ax.imshow(z_mat, cmap="RdBu_r", vmin=-2.2, vmax=2.2, aspect="auto")
-    cb = ax.figure.colorbar(im, ax=ax, fraction=0.022, pad=0.015)
-    cb.set_label("Trait Z-Score", fontsize=7.6)
-    cb.ax.tick_params(labelsize=7.2)
+    cmap_use = ax.imshow(np.ma.masked_invalid(z_mat), cmap="RdBu_r", vmin=-2.2, vmax=2.2, aspect="auto")
+    cb = ax.figure.colorbar(cmap_use, ax=ax, fraction=0.022, pad=0.015)
+    cb.set_label("Standardized Trait Z-Score", fontsize=9.6, fontweight="bold")
+    cb.ax.tick_params(labelsize=9.0)
 
     for i in range(len(taxa_all)):
         for j, (col_nm, _, fmt_s) in enumerate(avail_specs):
             rv, zv = raw_mat[i, j], z_mat[i, j]
             if np.isfinite(rv):
-                disp_v = (10.0 ** rv) if col_nm == "soil_ca_mg_molar_ratio" else rv
+                disp_v = (10.0**rv) if col_nm == "soil_ca_mg_molar_ratio" else rv
                 txt_col = "white" if (np.isfinite(zv) and abs(zv) > 1.25) else "#111827"
-                ax.text(j, i, fmt_s.format(disp_v), ha="center", va="center", fontsize=6.7, color=txt_col, fontweight="bold" if (np.isfinite(zv) and abs(zv) > 1.25) else "normal")
+                ax.text(j, i, fmt_s.format(disp_v), ha="center", va="center", fontsize=8.4, color=txt_col, fontweight="bold" if (np.isfinite(zv) and abs(zv) > 1.25) else "normal")
+            else:
+                ax.add_patch(Rectangle((j - 0.5, i - 0.5), 1.0, 1.0, facecolor="#E2E8F0", edgecolor="#CBD5E1", hatch="///", lw=0.6))
+                ax.text(j, i, "N/A", ha="center", va="center", fontsize=7.6, color="#475569")
+
+    for bi in complex_breaks:
+        if 0 < bi < len(taxa_all):
+            ax.axhline(float(bi) - 0.5, color="#1E293B", lw=1.5, zorder=5)
 
     ax.set_xticks(np.arange(len(avail_specs)))
-    ax.set_xticklabels([s[1] for s in avail_specs], fontsize=7.4, fontweight="bold")
+    ax.set_xticklabels([s[1] for s in avail_specs], fontsize=8.8, fontweight="bold")
     ax.set_yticks(np.arange(len(taxa_all)))
-    ax.set_yticklabels([format_icn_taxon_mathtext(s, abbreviate_genus=True) for s in taxa_all], fontsize=7.6)
+    ax.set_yticklabels([format_icn_taxon_mathtext(s, abbreviate_genus=True) for s in taxa_all], fontsize=9.4)
     ax.set_xticks(np.arange(-0.5, len(avail_specs), 1), minor=True)
     ax.set_yticks(np.arange(-0.5, len(taxa_all), 1), minor=True)
     ax.grid(which="minor", color="white", linestyle="-", linewidth=1.2)
     ax.tick_params(which="minor", bottom=False, left=False)
-    ax.set_title("C. Multi-Organ Diagnostic Character Matrix (Visual Field Key: Cell = Species Median, Fill = Z-Score)", fontsize=9.8, fontweight="bold", loc="left")
+    ax.set_title("C. Multi-Organ Diagnostic Character Matrix (Cell = Species Median, Fill = Z-Score, Hatched = N/A)", fontsize=11.4, fontweight="bold", loc="left")
 
 
 def render_monograph_eastern_na_synthesis_png(
-    parent_dir: Path,
-    master_rows: Sequence[Dict[str, Any]],
-    g2_run_id: Optional[str] = None,
-    out_png: Optional[Path] = None,
-    dpi: int = 300,
+    parent_dir: Path, master_rows: Sequence[Dict[str, Any]], g2_run_id: Optional[str] = None,
+    out_png: Optional[Path] = None, dpi: int = 300,
 ) -> Optional[Path]:
     """Render Phase C master monograph plate (`Figure_Monograph_Eastern_NA_Synthesis.png`) at 300 DPI."""
     if os.environ.get("PLANTMATICS_SKIP_FIGURES") == "1" or os.environ.get("PACKERA_SKIP_FIGURES") == "1":
@@ -269,13 +286,13 @@ def render_monograph_eastern_na_synthesis_png(
         return None
 
     n_sp = len(master_df) if len(master_df) > 0 else (int(g2_df["species_standardized"].nunique()) if "species_standardized" in g2_df.columns else 1)
-    fig = plt.figure(figsize=(16.0, max(11.2, 7.6 + 0.32 * n_sp)), dpi=int(dpi), layout="constrained")
-    gs = GridSpec(2, 2, figure=fig, height_ratios=[1.12, 1.05], width_ratios=[1.0, 1.25])
+    fig = plt.figure(figsize=(14.4, max(11.4, 8.0 + 0.28 * n_sp)), dpi=int(dpi), layout="constrained")
+    gs = GridSpec(2, 2, figure=fig, height_ratios=[1.12, 1.05], width_ratios=[1.0, 1.32])
     _draw_panel_a_richness_map(fig.add_subplot(gs[0, 0]), g2_df)
-    sp_ord = _draw_panel_b_scorecard(fig.add_subplot(gs[0, 1]), master_df)
-    _draw_panel_c_visual_field_key(fig.add_subplot(gs[1, :]), g2_df, sp_ord)
+    sp_ord, c_breaks = _draw_panel_b_scorecard(fig.add_subplot(gs[0, 1]), master_df)
+    _draw_panel_c_visual_field_key(fig.add_subplot(gs[1, :]), g2_df, sp_ord, c_breaks)
 
-    fig.suptitle(f"Eastern North American Packera Monograph: Integrative Delimitation, Richness & Multi-Organ Field Key ({n_sp} Species)", fontsize=12.0, fontweight="bold")
+    fig.suptitle(f"Eastern North American Packera Monograph: Integrative Delimitation, Richness & Multi-Organ Field Key ({n_sp} Species)", fontsize=13.2, fontweight="bold")
     saved = _atomic_save_matplotlib_fig(fig, target_png, dpi=int(dpi))
     plt.close(fig)
     return saved

@@ -49,7 +49,7 @@ def _find_sheet_image_path(cat_id: str, hint_path: Any, out_dir: Path, resolve_f
 
 
 def _render_single_sheet_overlay_task(task: tuple) -> Optional[Path]:
-    cat_id, img_p_str, grp_records, has_bboxes, ph_txt, tier_txt, sheet_dir_str = task
+    cat_id, img_p_str, grp_records, has_bboxes, ph_txt, tier_txt, repro_txt, sheet_dir_str = task
     bgr = cv2.imread(img_p_str, cv2.IMREAD_COLOR)
     if bgr is None or bgr.size == 0 or not grp_records:
         return None
@@ -68,11 +68,20 @@ def _render_single_sheet_overlay_task(task: tuple) -> Optional[Path]:
         x2, y2 = int(round(float(lrow["bbox_x2"]) * disp_scale)), int(round(float(lrow["bbox_y2"]) * disp_scale))
         lz = str(lrow.get("leaf_zone", "basal")).strip().lower()
         gates_ok = _parse_bool_val(lrow.get("lm3_gates_pass", True), default=True)
-        col_bgr = (130, 130, 130) if not gates_ok else ((178, 114, 0) if lz != "cauline" else (115, 158, 0))
+        col_bgr = (110, 110, 110) if not gates_ok else ((178, 114, 0) if lz != "cauline" else (115, 158, 0))
         cv2.rectangle(canvas, (x1, y1), (x2, y2), col_bgr, 2, cv2.LINE_AA)
         pid = int(pd.to_numeric(lrow.get("plant_individual_id", 1), errors="coerce") or 1)
         ramet_boxes.setdefault(pid, []).append((x1, y1, x2, y2))
-        cv2.putText(canvas, f"L{int(lrow.get('leaf_id', 1))}:{lz[:3].upper()}", (x1 + 3, max(14, y1 - 4)), cv2.FONT_HERSHEY_SIMPLEX, 0.42, col_bgr, 1, cv2.LINE_AA)
+        lbl_l = f"L{int(lrow.get('leaf_id', 1))}:{lz[:3].upper()}"
+        (lw_t, lh_t), _ = cv2.getTextSize(lbl_l, cv2.FONT_HERSHEY_DUPLEX, 0.44, 1)
+        tx0 = max(2, min(canvas.shape[1] - lw_t - 8, x1))
+        ty0 = max(lh_t + 6, y1 - 4)
+        px0, py0, px1, py1 = max(0, tx0 - 3), max(0, ty0 - lh_t - 4), min(canvas.shape[1], tx0 + lw_t + 5), min(canvas.shape[0], ty0 + 3)
+        sub_p = canvas[py0:py1, px0:px1]
+        if sub_p.size > 0:
+            canvas[py0:py1, px0:px1] = cv2.addWeighted(np.full_like(sub_p, 255), 0.85, sub_p, 0.15, 0.0)
+            cv2.rectangle(canvas, (px0, py0), (px1, py1), col_bgr, 1, cv2.LINE_AA)
+        cv2.putText(canvas, lbl_l, (tx0 + 1, ty0 - 1), cv2.FONT_HERSHEY_DUPLEX, 0.44, col_bgr, 1, cv2.LINE_AA)
 
     if len(ramet_boxes) >= 2:
         for pid, boxes in sorted(ramet_boxes.items()):
@@ -80,29 +89,46 @@ def _render_single_sheet_overlay_task(task: tuple) -> Optional[Path]:
             rx2, ry2 = min(canvas.shape[1] - 2, max(b[2] for b in boxes) + 10), min(canvas.shape[0] - 2, max(b[3] for b in boxes) + 10)
             cv2.rectangle(canvas, (rx1, ry1), (rx2, ry2), (0, 94, 213), 2, cv2.LINE_AA)
             tag_txt = f"Ramet #{pid}"
-            (tw, th), _ = cv2.getTextSize(tag_txt, cv2.FONT_HERSHEY_SIMPLEX, 0.48, 1)
+            (tw, th), _ = cv2.getTextSize(tag_txt, cv2.FONT_HERSHEY_DUPLEX, 0.50, 1)
             by_top = max(4, ry1 - th - 10)
             cv2.rectangle(canvas, (rx1, by_top), (rx1 + tw + 12, by_top + th + 8), (0, 94, 213), -1)
-            cv2.putText(canvas, tag_txt, (rx1 + 6, by_top + th + 2), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (255, 255, 255), 1, cv2.LINE_AA)
+            cv2.putText(canvas, tag_txt, (rx1 + 6, by_top + th + 2), cv2.FONT_HERSHEY_DUPLEX, 0.50, (255, 255, 255), 1, cv2.LINE_AA)
 
     r0 = grp_records[0]
     sp_lbl = _standardize_packera_species_py(r0.get("species_standardized", r0.get("scientificName", "")), r0.get("infraspecific_taxon", None)).replace("×", "x")
     px_mm = pd.to_numeric(r0.get("pixels_per_mm", np.nan), errors="coerce")
     sc_src = str(r0.get("scale_source", "tick_lattice_unboxed")).strip()
-    cal_txt = f"{float(px_mm):.2f} px/mm ({sc_src})" if (_parse_bool_val(r0.get("is_calibrated_mm", False)) and pd.notna(px_mm) and float(px_mm) > 0) else "uncalibrated (tick_lattice_unboxed)"
-    fscale = min(0.50, max(0.36, canvas.shape[1] / 1750.0))
-    (cw_ref, ch_ref), _ = cv2.getTextSize("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", cv2.FONT_HERSHEY_SIMPLEX, fscale, 1)
-    max_chars = max(22, int((canvas.shape[1] - 28) / max(6.2, float(cw_ref) / 34.0)))
-    line1, line2 = f"{cat_id} | {sp_lbl} | Authority: {tier_txt}", f"Leaves: {len(grp_records)} (DBSCAN Ramets: {max(1, len(ramet_boxes))}) | Phenology: {ph_txt} | Scale: {cal_txt}"
+    is_cal_ok = _parse_bool_val(r0.get("is_calibrated_mm", False)) and pd.notna(px_mm) and float(px_mm) > 0
+    cal_txt = f"{float(px_mm):.2f} px/mm ({sc_src})" if is_cal_ok else "uncalibrated (tick_lattice_unboxed)"
+    if is_cal_ok:
+        bar_mm_s = 50 if (50.0 * float(px_mm) * disp_scale <= 0.42 * canvas.shape[1]) else 20
+        bar_px_s = int(round(float(bar_mm_s) * float(px_mm) * disp_scale))
+        if 20 <= bar_px_s <= int(0.65 * canvas.shape[1]):
+            bx1_s, by_s = canvas.shape[1] - 18, canvas.shape[0] - 18
+            bx0_s = bx1_s - bar_px_s
+            cv2.rectangle(canvas, (max(0, bx0_s - 8), max(0, by_s - 26)), (min(canvas.shape[1], bx1_s + 8), min(canvas.shape[0], by_s + 8)), (255, 255, 255), -1)
+            cv2.rectangle(canvas, (max(0, bx0_s - 8), max(0, by_s - 26)), (min(canvas.shape[1], bx1_s + 8), min(canvas.shape[0], by_s + 8)), (40, 48, 60), 1, cv2.LINE_AA)
+            cv2.line(canvas, (bx0_s, by_s), (bx1_s, by_s), (20, 24, 28), 3, cv2.LINE_AA)
+            s_lbl = f"{bar_mm_s} mm verified"
+            (sw_b, _), _ = cv2.getTextSize(s_lbl, cv2.FONT_HERSHEY_DUPLEX, 0.46, 1)
+            cv2.putText(canvas, s_lbl, (max(4, bx0_s + (bar_px_s - sw_b) // 2), by_s - 7), cv2.FONT_HERSHEY_DUPLEX, 0.46, (20, 24, 28), 1, cv2.LINE_AA)
+
+    fscale = min(0.52, max(0.36, canvas.shape[1] / 1750.0))
+    (cw_ref, ch_ref), _ = cv2.getTextSize("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", cv2.FONT_HERSHEY_DUPLEX, fscale, 1)
+    max_chars = max(22, int((canvas.shape[1] - 28) / max(6.4, float(cw_ref) / 34.0)))
+    repro_part = f" | {repro_txt}" if repro_txt else ""
+    line1 = f"{cat_id} | {sp_lbl} | Authority: {tier_txt}"
+    line2 = f"Leaves: {len(grp_records)} (DBSCAN Ramets: {max(1, len(ramet_boxes))}){repro_part} | Phenology: {ph_txt} | Scale: {cal_txt}"
     w1 = textwrap.wrap(line1, width=max_chars, break_long_words=False, break_on_hyphens=False) or [line1]
     w2 = textwrap.wrap(line2, width=max_chars, break_long_words=False, break_on_hyphens=False) or [line2]
     b_lines = [(ln, fscale, (20, 24, 28)) for ln in w1] + [(ln, fscale * 0.94, (55, 65, 81)) for ln in w2]
-    line_step = max(18, int(round(ch_ref * 1.75)) + 6)
+    line_step = max(20, int(round(ch_ref * 1.85)) + 6)
     banner_h = 16 + line_step * len(b_lines)
-    banner = np.full((banner_h, canvas.shape[1], 3), 248, dtype=np.uint8)
-    cv2.line(banner, (0, banner_h - 1), (canvas.shape[1], banner_h - 1), (190, 195, 202), 1)
+    banner_2x = np.full((banner_h * 2, canvas.shape[1] * 2, 3), 248, dtype=np.uint8)
     for li, (txt_ln, fs_ln, col_ln) in enumerate(b_lines):
-        cv2.putText(banner, txt_ln, (14, 10 + (li + 1) * line_step - 5), cv2.FONT_HERSHEY_SIMPLEX, fs_ln, col_ln, 1, cv2.LINE_AA)
+        cv2.putText(banner_2x, txt_ln, (28, 20 + (li + 1) * line_step * 2 - 10), cv2.FONT_HERSHEY_DUPLEX, fs_ln * 2.0, col_ln, 2, cv2.LINE_AA)
+    banner = cv2.resize(banner_2x, (canvas.shape[1], banner_h), interpolation=cv2.INTER_AREA)
+    cv2.line(banner, (0, banner_h - 1), (canvas.shape[1], banner_h - 1), (190, 195, 202), 1)
     sheet_dir = Path(sheet_dir_str)
     out_overlay = sheet_dir / f"{re.sub(r'[^A-Za-z0-9_.-]+', '_', cat_id)}_lm3_sheet_overlay.png"
     tmp_ov = sheet_dir / f".{out_overlay.stem}_{os.getpid()}_{threading.get_ident()}.png"
@@ -120,12 +146,24 @@ def export_lm3_sheet_diagnostic_overlays(
     max_sheets: int = 24,
 ) -> List[Path]:
     """Export capped 300-DPI whole-sheet LeafMachine3 overlays (`lm3_sheet_overlays/*.png`) for priority sheets."""
-    _ = repro_df
     resolve_fn = _resolve_facade_hook("_resolve_asset_path", _resolve_asset_path, _ORIG_RESOLVE_ASSET_PATH)
     out_dir = Path(figures_dir)
     sheet_dir = out_dir / "lm3_sheet_overlays"
     if extracted_df is None or len(extracted_df) == 0 or "catalogNumber" not in extracted_df.columns or int(max_sheets) <= 0:
         return []
+
+    repro_map: Dict[str, str] = {}
+    if repro_df is not None and len(repro_df) > 0 and "catalogNumber" in repro_df.columns:
+        cap_col = next((c for c in ("capitulum_count", "capitula_count", "n_capitula") if c in repro_df.columns), None)
+        ih_col = next((c for c in ("involucre_height_mm", "involucre_height_med_mm") if c in repro_df.columns), None)
+        for cat_r, rg in repro_df.groupby(repro_df["catalogNumber"].astype(str).str.strip(), sort=False):
+            if not cat_r:
+                continue
+            caps = int(pd.to_numeric(rg[cap_col], errors="coerce").fillna(0).sum()) if cap_col else len(rg)
+            ih_m = pd.to_numeric(rg[ih_col], errors="coerce").dropna() if ih_col else pd.Series(dtype=float)
+            bits = ([f"Capitula: {caps}"] if caps > 0 else []) + ([f"InvH: {float(ih_m.median()):.1f}mm"] if len(ih_m) > 0 else [])
+            if bits:
+                repro_map[cat_r] = ", ".join(bits)
 
     df = extracted_df.copy()
     df["cat_clean"] = df["catalogNumber"].astype(str).str.strip()
@@ -176,7 +214,8 @@ def export_lm3_sheet_diagnostic_overlays(
             continue
         tasks.append((
             cat_id, str(img_p), grp.to_dict(orient="records"), has_bboxes,
-            pheno_map.get(cat_id, "unscored"), v_map_tier.get(cat_id, str(grp.iloc[0].get("determiner_tier", ""))), str(sheet_dir),
+            pheno_map.get(cat_id, "unscored"), v_map_tier.get(cat_id, str(grp.iloc[0].get("determiner_tier", ""))),
+            repro_map.get(cat_id, ""), str(sheet_dir),
         ))
         if len(tasks) >= int(max_sheets):
             break
@@ -227,10 +266,10 @@ def _repel_medoid_annotations(
     wrapped_lbls = [_wrap_mathtext_label(p[2], width=24) for p in points_xy_label_col]
     pos = np.array([[p[0], p[1] + 0.04 * y_span] for p in points_xy_label_col], dtype=float)
     widths = np.array([
-        min(0.40, max(0.14, 0.0125 * max(len(re.sub(r"[$\\{}]|it", "", ln)) for ln in wl.split("\n")))) * x_span
+        min(0.42, max(0.16, 0.0155 * max(len(re.sub(r"[$\\{}]|it", "", ln)) for ln in wl.split("\n")))) * x_span
         for wl in wrapped_lbls
     ])
-    heights = np.array([(0.062 * len(wl.split("\n")) + 0.016) * y_span for wl in wrapped_lbls])
+    heights = np.array([(0.076 * len(wl.split("\n")) + 0.020) * y_span for wl in wrapped_lbls])
     pts_sc: Optional[np.ndarray] = None
     if scatter_xy is not None and len(scatter_xy) > 0:
         arr_sc = np.asarray(scatter_xy, dtype=float)
@@ -267,9 +306,9 @@ def _repel_medoid_annotations(
         xk = float(np.clip(pos[idx, 0], xlim[0] + 0.52 * widths[idx], xlim[1] - 0.52 * widths[idx]))
         yk = float(np.clip(pos[idx, 1], ylim[0] + 0.62 * heights[idx], ylim[1] - 0.62 * heights[idx]))
         ax.annotate(
-            wrapped_lbls[idx], xy=(x0, y0), xytext=(xk, yk), ha="center", va="center", fontsize=7.0, color="#1f2937",
-            bbox=dict(boxstyle="round,pad=0.18", facecolor="white", edgecolor=col, alpha=0.90, linewidth=0.75),
-            arrowprops=dict(arrowstyle="-", color=col, lw=0.65, shrinkA=2, shrinkB=3), zorder=8,
+            wrapped_lbls[idx], xy=(x0, y0), xytext=(xk, yk), ha="center", va="center", fontsize=8.8, color="#0f172a",
+            bbox=dict(boxstyle="round,pad=0.18", facecolor="white", edgecolor=col, alpha=0.92, linewidth=0.85),
+            arrowprops=dict(arrowstyle="-", color=col, lw=0.75, shrinkA=2, shrinkB=3), zorder=8,
         )
 
 

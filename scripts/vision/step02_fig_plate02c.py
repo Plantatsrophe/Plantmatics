@@ -26,6 +26,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from scripts.core.io_utils import open_sqlite_readonly
 from scripts.vision.step02_fig_plate02a import _resolve_atomic_fig_saver
+from scripts.vision.step02_fig_sheet_overlays import _repel_medoid_annotations
 from scripts.vision.step02_fig_style_assets import format_icn_taxon_mathtext, get_combinatorial_taxon_style
 
 logger = logging.getLogger("SegmentAndExtract")
@@ -172,13 +173,14 @@ def _draw_1d_intervals_py(
         ord_g = sorted(stats_map.keys(), key=lambda g: stats_map[g][3], reverse=True)
     ypos = np.arange(len(ord_g))
     for i, g in enumerate(ord_g):
+        ax.axhline(i, color="#E2E8F0", ls=":", lw=0.65, zorder=1)
         if g not in stats_map:
             continue
         n_g, q10, q25, med, q75, q90 = stats_map[g]
         col, _ = style_map.get(g, ("#0072B2", "o"))
-        ax.plot([q10, q90], [i, i], color="#94A3B8", lw=1.2, solid_capstyle="round", zorder=2)
-        ax.plot([q25, q75], [i, i], color=col, lw=4.2, alpha=0.88, solid_capstyle="round", zorder=3)
-        ax.scatter([med], [i], s=32, marker="o", facecolors="white", edgecolors=col, linewidths=1.3, zorder=4)
+        ax.plot([q10, q90], [i, i], color="#94A3B8", lw=1.4, solid_capstyle="round", zorder=2)
+        ax.plot([q25, q75], [i, i], color=col, lw=4.5, alpha=0.88, solid_capstyle="round", zorder=3)
+        ax.scatter([med], [i], s=40, marker="o", facecolors="white", edgecolors=col, linewidths=1.4, zorder=4)
     if overlay_df is not None and overlay_col and overlay_col in overlay_df.columns and grp_col in overlay_df.columns:
         ov_num = pd.to_numeric(overlay_df[overlay_col], errors="coerce")
         ov_ok = overlay_df.assign(_ov=ov_num).dropna(subset=["_ov"])
@@ -195,10 +197,11 @@ def _draw_1d_intervals_py(
     if hide_yticklabels:
         ax.tick_params(axis="y", labelleft=False)
     else:
-        ax.set_yticklabels([f"{_fmt_grp_lbl(g, is_focal)} (n={stats_map[g][0]})" if g in stats_map else _fmt_grp_lbl(g, is_focal) for g in ord_g], fontsize=7.4)
+        ax.set_yticklabels([f"{_fmt_grp_lbl(g, is_focal)} (n={stats_map[g][0]:,})" if g in stats_map else _fmt_grp_lbl(g, is_focal) for g in ord_g], fontsize=8.8)
         ax.invert_yaxis()
-    ax.set_xlabel(xlabel, fontsize=8.4)
-    ax.set_title(title, fontsize=9.1, fontweight="bold", loc="left")
+    ax.tick_params(axis="x", labelsize=9.0)
+    ax.set_xlabel(xlabel, fontsize=10.0, fontweight="bold")
+    ax.set_title(title, fontsize=10.8, fontweight="bold", loc="left")
     ax.grid(True, axis="x", linestyle=":", lw=0.5, alpha=0.55)
     return ord_g
 
@@ -206,6 +209,7 @@ def _draw_1d_intervals_py(
 def _draw_2d_iqr_centroids_py(
     ax: Any, df: pd.DataFrame, grp_col: str, x_col: str, y_col: str, groups: List[str],
     style_map: Dict[str, Tuple[str, str]], is_focal: bool, title: str, xlabel: str, ylabel: str,
+    use_mean_y: bool = False,
 ) -> None:
     """Render clean 2D median centroids + IQR crosshairs (plus hollow points at small N)."""
     if df is None or len(df) == 0 or grp_col not in df.columns or x_col not in df.columns or y_col not in df.columns:
@@ -242,40 +246,27 @@ def _draw_2d_iqr_centroids_py(
             continue
         col, mk = style_map.get(g, ("#0072B2", "o"))
         xq25, xmed, xq75 = np.nanpercentile(sg["_x"], [25, 50, 75])
-        yq25, ymed, yq75 = np.nanpercentile(sg["_y"], [25, 50, 75])
-        iqr_xs.extend([float(xq25), float(xq75)])
-        iqr_ys.extend([float(yq25), float(yq75)])
-        ax.plot([xq25, xq75], [ymed, ymed], color=col, lw=1.35, alpha=0.72, zorder=3)
-        ax.plot([xmed, xmed], [yq25, yq75], color=col, lw=1.35, alpha=0.72, zorder=3)
-        ax.scatter([xmed], [ymed], s=76, marker="o", facecolors="white", edgecolors="none", alpha=0.92, zorder=4)
-        ax.scatter([xmed], [ymed], s=52, marker=mk, facecolors="none", edgecolors=col, linewidths=1.35, zorder=5)
+        yq25, ymed_q, yq75 = np.nanpercentile(sg["_y"], [25, 50, 75])
+        ymed = float(np.nanmean(sg["_y"])) if use_mean_y else float(ymed_q)
+        iqr_xs.extend([float(xq25), float(xq75), float(xmed)])
+        iqr_ys.extend([float(yq25), float(yq75), float(ymed)])
+        ax.plot([xq25, xq75], [ymed, ymed], color=col, lw=1.45, alpha=0.75, zorder=3)
+        ax.plot([xmed, xmed], [min(yq25, ymed), max(yq75, ymed)], color=col, lw=1.45, alpha=0.75, zorder=3)
+        ax.scatter([xmed], [ymed], s=84, marker="o", facecolors="white", edgecolors="none", alpha=0.92, zorder=4)
+        ax.scatter([xmed], [ymed], s=58, marker=mk, facecolors="none", edgecolors=col, linewidths=1.45, zorder=5)
         cent_pts.append((float(xmed), float(ymed), _fmt_grp_lbl(g, is_focal), col))
     if iqr_xs and iqr_ys:
         x_lo_i, x_hi_i = min(iqr_xs), max(iqr_xs)
         y_lo_i, y_hi_i = min(iqr_ys), max(iqr_ys)
         x_sp = max(x_hi_i - x_lo_i, 0.08 * max(abs(x_hi_i), 1.0))
         y_sp = max(y_hi_i - y_lo_i, 0.08 * max(abs(y_hi_i), 1.0))
-        ax.set_xlim(x_lo_i - 0.16 * x_sp, x_hi_i + 0.22 * x_sp)
-        ax.set_ylim(y_lo_i - 0.16 * y_sp, y_hi_i + 0.20 * y_sp)
-    cent_pts.sort(key=lambda t: (t[1], t[0]))
-    placed_y: List[Tuple[float, float]] = []
-    xlo_a, xhi_a = ax.get_xlim()
-    ylo_a, yhi_a = ax.get_ylim()
-    xr = max(1e-6, float(xhi_a - xlo_a))
-    yr = max(1e-6, float(yhi_a - ylo_a))
-    for i, (cx, cy, lbl, col) in enumerate(cent_pts):
-        dy = 6 if (i % 2 == 0) else -11
-        dx = 5 if (i % 3 != 2) else -5
-        for px_o, py_o in placed_y:
-            if abs(cx - px_o) < 0.22 * xr and abs(cy - py_o) < 0.08 * yr:
-                dy = dy + (11 if dy >= 0 else -11)
-        placed_y.append((cx, cy))
-        ax.annotate(lbl, (cx, cy), xytext=(dx, dy), textcoords="offset points", fontsize=6.5, color=col, fontweight="bold",
-                    ha=("left" if dx >= 0 else "right"), clip_on=True,
-                    arrowprops=dict(arrowstyle="-", color=col, lw=0.45, alpha=0.55) if abs(dy) > 12 else None,
-                    bbox=dict(boxstyle="round,pad=0.14", fc="white", ec="none", alpha=0.80), zorder=6)
-    ax.set(xlabel=xlabel, ylabel=ylabel)
-    ax.set_title(title, fontsize=9.6, fontweight="bold", loc="left")
+        ax.set_xlim(x_lo_i - 0.18 * x_sp, x_hi_i + 0.24 * x_sp)
+        ax.set_ylim(y_lo_i - 0.18 * y_sp, y_hi_i + 0.24 * y_sp)
+    _repel_medoid_annotations(ax, cent_pts, ax.get_xlim(), ax.get_ylim(), scatter_xy=sub[["_x", "_y"]].to_numpy(dtype=float))
+    ax.set_xlabel(xlabel, fontsize=10.0, fontweight="bold")
+    ax.set_ylabel(ylabel, fontsize=10.0, fontweight="bold")
+    ax.tick_params(labelsize=9.2)
+    ax.set_title(title, fontsize=11.0, fontweight="bold", loc="left")
     ax.grid(True, linestyle=":", lw=0.5, alpha=0.55)
 
 
@@ -371,10 +362,15 @@ def _draw_capitulum_inset_strip(
             stat_s = f"H={ih_v:.1f}mm, W={iw_v:.1f}mm" if np.isfinite(iw_v) else f"H={ih_v:.1f}mm"
             if cut_rgb is not None:
                 ax.imshow(cut_rgb)
-                ax.set_title(f"{tag}\n{sp_s} ({stat_s})", fontsize=6.4, pad=2)
+                if np.isfinite(ih_v) and ih_v > 0.5:
+                    frac_2mm = min(0.55, max(0.14, 2.0 / (1.44 * ih_v)))
+                    ax.plot([0.92 - frac_2mm, 0.92], [0.09, 0.09], transform=ax.transAxes, color="white", lw=3.0, zorder=5)
+                    ax.plot([0.92 - frac_2mm, 0.92], [0.09, 0.09], transform=ax.transAxes, color="#111827", lw=1.4, zorder=6)
+                    ax.text(0.92 - 0.5 * frac_2mm, 0.13, "2 mm", transform=ax.transAxes, ha="center", va="bottom", fontsize=7.4, fontweight="bold", color="#111827", bbox=dict(boxstyle="round,pad=0.08", fc="white", ec="none", alpha=0.84), zorder=7)
+                ax.set_title(f"{tag}\n{sp_s} ({stat_s})", fontsize=8.0, pad=2.5)
             else:
                 ax.set_facecolor("#f8fafc")
-                ax.text(0.5, 0.5, f"{tag}\n{sp_s}\n({stat_s})", ha="center", va="center", fontsize=6.6, color="#64748B", transform=ax.transAxes)
+                ax.text(0.5, 0.5, f"{tag}\n{sp_s}\n({stat_s})", ha="center", va="center", fontsize=8.2, color="#64748B", transform=ax.transAxes)
     finally:
         if lm3_conn is not None:
             lm3_conn.close()
@@ -406,13 +402,13 @@ def render_plate02c_multiorgan_anatomy(
         and "involucre_height_mm" in repro_h.columns
         and pd.to_numeric(repro_h["involucre_height_mm"], errors="coerce").notna().sum() >= 3
     )
-    extra_h = max(0.0, 0.20 * max(0, len(groups) - 10))
-    fig = plt.figure(figsize=(15.2, 12.6 + extra_h), dpi=300, layout="constrained")
-    gs = GridSpec(3, 2, figure=fig, height_ratios=[1.22, 0.16, 1.05])
+    extra_h = max(0.0, 0.18 * max(0, len(groups) - 10))
+    fig = plt.figure(figsize=(14.4, 12.2 + extra_h), dpi=300, layout="constrained")
+    gs = GridSpec(3, 2, figure=fig, height_ratios=[1.25, 0.16, 1.05])
 
     # Panel A: Involucre Cup Architecture (Principal Phyllary Length vs. Involucre Width) + native head cutouts
     if has_cap_strip:
-        gs_a = gs[0, 0].subgridspec(2, 1, height_ratios=[3.0, 1.25], hspace=0.26)
+        gs_a = gs[0, 0].subgridspec(2, 1, height_ratios=[3.3, 1.05], hspace=0.18)
         ax_a = fig.add_subplot(gs_a[0, 0])
         _draw_2d_iqr_centroids_py(
             ax_a, repro_h, "_grp", "involucre_height_mm", "involucre_width_mm",
@@ -448,7 +444,7 @@ def render_plate02c_multiorgan_anatomy(
         Line2D([0], [0], marker="o", color="#94A3B8", lw=1.2, markerfacecolor="white", markeredgecolor="#111827", markersize=5.4, label="Dot=Median | Bar=IQR | Whisker=10-90%"),
     ]
     ax_leg.legend(handles=leg_h, loc="center", ncol=min(6, max(3, int(np.ceil(len(leg_h) / 3.0)))),
-                  fontsize=7.2, frameon=True, facecolor="#FAFAF8", edgecolor="#CBD5E1", title="Taxon / Group & Interval Key (Shared Across Panels A, B, C & D)", title_fontsize=7.8)
+                  fontsize=8.6, frameon=True, facecolor="#FAFAF8", edgecolor="#CBD5E1", title="Taxon / Group & Interval Key (Shared Across Panels A, B, C & D)", title_fontsize=9.2)
 
     # Panel C: Plant Stature & Petiole Architecture (Geodesic Plant Height + Native LM3 Petiole Length)
     bas_leaf_df = leaf_df[leaf_df["zone_clean"] == "basal"] if ("zone_clean" in leaf_df.columns and (leaf_df["zone_clean"] == "basal").any()) else leaf_df
@@ -469,16 +465,17 @@ def render_plate02c_multiorgan_anatomy(
             "C2. Corymb Spacing", "Peduncle Spacing (mm)", fixed_order=(ord_c if ord_c else None), hide_yticklabels=bool(ord_c),
         )
 
-    # Panel D: Margin & Dissection Architecture (Sinus Indentation vs. Lateral Lobe Count)
+    # Panel D: Margin & Dissection Architecture (Sinus Indentation vs. Mean Lateral Lobe Count)
     _draw_2d_iqr_centroids_py(
         fig.add_subplot(gs[2, 1]), bas_leaf_df, "_grp",
         "sinus_indentation_ratio", "lateral_lobe_count", groups, style_map, is_focal,
-        "D. Leaf Margin & Sinus Dissection (Medians ± IQR)",
-        "Sinus Indentation Ratio (0=Entire, 1=Deeply Pinnatifid)", "Lateral Lobe Count",
+        "D. Leaf Margin & Sinus Dissection (Mean Lobes vs. Median Sinus)",
+        "Sinus Indentation Ratio (0=Entire, 1=Deeply Pinnatifid)", "Mean Lateral Lobe Count (with IQR)",
+        use_mean_y=True,
     )
 
-    scope_tag = f"Focal Intraspecific ({ctx['active_taxa'][0]})" if is_focal and ctx["active_taxa"] else f"N={len(groups)} Taxa"
-    fig.suptitle(f"Step 02: Multi-Organ Diagnostic Botanical Anatomy ({scope_tag})", fontsize=11.6, fontweight="bold")
+    scope_tag = f"Focal Intraspecific ({ctx['active_taxa'][0]})" if is_focal and ctx["active_taxa"] else f"N = {len(groups)} Taxa"
+    fig.suptitle(f"Step 02: Multi-Organ Diagnostic Botanical Anatomy ({scope_tag})", fontsize=13.0, fontweight="bold")
     out_png = saver(fig, out_dir / "fig02c_multiorgan_diagnostic_anatomy", dpi=300)
     plt.close(fig)
     return out_png[1] if isinstance(out_png, tuple) else Path(out_png)

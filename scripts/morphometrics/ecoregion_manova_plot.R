@@ -43,8 +43,8 @@ format_manova_pillai_subtitle <- function(
       if (is.finite(v_val) && is.finite(f_val)) {
         ndf_s <- if (is.finite(ndf) && abs(ndf - round(ndf)) < 1e-5) sprintf("%d", as.integer(round(ndf))) else sprintf("%.1f", ndf)
         ddf_s <- if (is.finite(ddf) && abs(ddf - round(ddf)) < 1e-5) sprintf("%d", as.integer(round(ddf))) else sprintf("%.1f", ddf)
-        p_s <- if (!is.finite(p_val)) "NA" else if (p_val < 1e-4) sprintf("%.2e", p_val) else sprintf("%.4f", p_val)
-        return(sprintf("Omnibus MANOVA: Pillai's Trace V = %.3f, F(%s, %s) = %.2f, p = %s", v_val, ndf_s, ddf_s, f_val, p_s))
+        p_s <- if (!is.finite(p_val)) "P = NA" else if (p_val < 1e-4) "P < 0.0001" else sprintf("P = %.4f", p_val)
+        return(sprintf("Omnibus MANOVA: Pillai's Trace V = %.3f, F(%s, %s) = %.2f, %s", v_val, ndf_s, ddf_s, f_val, p_s))
       } else if (is.finite(v_val) && !is.finite(p_val)) {
         return(sprintf("Descriptive Multivariate Separation: Pillai's Trace V = %.3f (post-clustering p suppressed)", v_val))
       }

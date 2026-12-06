@@ -4,9 +4,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # Step 04 Plate 04D (`fig04d_sibling_complex_confusion_and_organ_blocks.png`):
 #   1. Panel A: Row-normalized OOF confusion matrix ordered by sibling-complex
 #      similarity (genus-wide) or regional/morphotype CV confusion (focal).
-#   2. Panel B: Multi-organ anatomical block discriminatory contribution
-#      (EFA Outline, ECT Topology, Physical Size, Margin/Base,
-#      Ontogeny/Heteroblasty, Reproductive/Corymb, Underground Habit).
+#   2. Panel B: Multi-organ anatomical block discriminatory contribution.
 #   3. Panel C: Per-species OOF Recall (HGB+RDA vs. Linear CDA) + Spatial-Block
 #      vs. LOIO CV benchmark & Rare-Taxon FriedmanRDA LR rescue alerts.
 # Pure POSIX ERE; 300-DPI PNG-only.
@@ -72,7 +70,6 @@ render_step04d_diagnostic_png <- function(
   sp_u <- sort(unique(sp_raw[!is.na(sp_raw) & nzchar(sp_raw) & sp_raw != "Unknown"]))
   is_multi_sp <- length(sp_u) >= 2L
 
-  # Determine true/predicted group columns (species in genus mode; ecoregion/morphotype in focal mode)
   if (is_multi_sp) {
     df$.true_grp <- sp_raw
     has_hgb <- "hgb_predicted_taxon" %in% names(df) && any(!is.na(df$hgb_predicted_taxon) & nzchar(as.character(df$hgb_predicted_taxon)))
@@ -101,7 +98,6 @@ render_step04d_diagnostic_png <- function(
     mode_lbl <- sprintf("Focal Intraspecific (%s)", g_info$mode_label)
   }
 
-  # Restrict confusion audit to active anchors when available (prevents Bronze noise inflation)
   is_bas_04d <- if ("morph_tier_source" %in% names(df)) is.na(df$morph_tier_source) | !(trimws(as.character(df$morph_tier_source)) %in% c("Cauline_Only_Fallback", "Transitional_Passive")) else rep(TRUE, nrow(df))
   eval_mask <- (if (any(is_bas_04d)) is_bas_04d else rep(TRUE, nrow(df))) &
     !is.na(df$.true_grp) & nzchar(df$.true_grp) & df$.true_grp != "Unknown" &
@@ -118,7 +114,7 @@ render_step04d_diagnostic_png <- function(
   }
   pal_map <- get_combinatorial_palette_r(grp_u)
 
-  # Panel A: Row-Normalized Sibling-Complex Confusion Matrix
+  # Panel A: Row-Normalized Sibling-Complex Confusion Matrix (with % on off-diagonals and proper dark/light contrast)
   p_conf <- if (nrow(ev_df) >= 6L && length(grp_u) >= 2L) {
     cm_raw <- table(True = factor(ev_df$.true_grp, levels = grp_u), Pred = factor(ev_df$.pred_grp, levels = grp_u))
     row_tot <- pmax(1.0, rowSums(cm_raw))
@@ -126,40 +122,38 @@ render_step04d_diagnostic_png <- function(
     ord_tx <- .order_confusion_taxa_04d(cm_pct)
     cm_pct <- cm_pct[ord_tx, ord_tx, drop = FALSE]
     cm_cnt <- as.matrix(cm_raw)[ord_tx, ord_tx, drop = FALSE]
-    fmt_nm <- function(v) if (is_multi_sp && exists("abbreviate_icn_taxon", mode = "function")) abbreviate_icn_taxon(v, abbreviate_genus = TRUE) else gsub("_", " ", v)
-    ord_short <- fmt_nm(ord_tx)
-    cm_df <- expand.grid(True = ord_short, Pred = ord_short, stringsAsFactors = FALSE)
+    cm_df <- expand.grid(True = ord_tx, Pred = ord_tx, stringsAsFactors = FALSE)
     cm_df$Pct <- as.numeric(cm_pct)
     cm_df$Cnt <- as.integer(cm_cnt)
     cm_df$is_diag <- cm_df$True == cm_df$Pred
-    cm_df$lbl <- ifelse(cm_df$is_diag, sprintf("%.0f%%", cm_df$Pct), ifelse(cm_df$Pct >= 4.0, sprintf("%.0f", cm_df$Pct), ""))
-    cm_df$True <- factor(cm_df$True, levels = rev(ord_short))
-    cm_df$Pred <- factor(cm_df$Pred, levels = ord_short)
+    cm_df$lbl <- ifelse(cm_df$is_diag | cm_df$Pct >= 4.0, sprintf("%.0f%%", cm_df$Pct), "")
+    cm_df$True <- factor(cm_df$True, levels = rev(ord_tx))
+    cm_df$Pred <- factor(cm_df$Pred, levels = ord_tx)
     ov_acc <- 100.0 * sum(diag(cm_cnt)) / max(1L, sum(cm_cnt))
     bal_acc <- mean(diag(cm_pct), na.rm = TRUE)
-    txt_sz <- if (length(ord_tx) > 12L) 2.35 else 2.85
+    txt_sz <- if (length(ord_tx) > 12L) 2.75 else 3.25
+    ax_lbl_fn <- if (is_multi_sp) icn_discrete_labeller(abbreviate_genus = TRUE) else function(v) gsub("_", " ", v)
     ggplot2::ggplot(cm_df, ggplot2::aes(x = .data$Pred, y = .data$True, fill = .data$Pct)) +
       ggplot2::geom_tile(color = "white", linewidth = 0.45) +
       ggplot2::geom_text(ggplot2::aes(label = .data$lbl, fontface = ifelse(.data$is_diag, "bold", "plain")),
-                         size = txt_sz, color = ifelse(cm_df$Pct > 48.0, "white", "#111827")) +
+                         size = txt_sz, color = ifelse(cm_df$Pct >= 42.0, "white", "#111827")) +
       ggplot2::scale_fill_viridis_c(option = "mako", direction = -1, limits = c(0, 100), name = "Row %") +
-      theme_packera_pub(base_size = 9.0) +
-      ggplot2::theme(
-        axis.text.x = ggplot2::element_text(angle = 38, hjust = 1, face = if (is_multi_sp) "italic" else "plain", size = 7.6),
-        axis.text.y = ggplot2::element_text(face = if (is_multi_sp) "italic" else "plain", size = 7.6)
-      ) +
+      ggplot2::scale_x_discrete(labels = ax_lbl_fn) +
+      ggplot2::scale_y_discrete(labels = ax_lbl_fn) +
+      theme_packera_pub(base_size = 11.0) +
+      ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 38, hjust = 1, size = 9.2), axis.text.y = ggplot2::element_text(size = 9.2)) +
       ggplot2::labs(
         title = "A. Sibling-Complex Ordered OOF Confusion Matrix",
-        subtitle = sprintf("%s | Overall = %.1f%%, Balanced = %.1f%% (n = %d; off-diag >= 4%% shown)", mode_lbl, ov_acc, bal_acc, sum(cm_cnt)),
+        subtitle = sprintf("%s | Overall = %.1f%%, Balanced = %.1f%% (n = %d; cells \u2265 4%% shown)", mode_lbl, ov_acc, bal_acc, sum(cm_cnt)),
         x = "Predicted Taxon / Group", y = "Curated Taxon / Group"
       )
   } else {
     ggplot2::ggplot() +
-      ggplot2::annotate("text", x = 0.5, y = 0.5, label = "Single-group cohort\n(cross-taxon confusion matrix N/A)", color = "#6B7280", size = 3.2) +
-      theme_packera_pub(base_size = 9.2) + ggplot2::labs(title = "A. Classification Confusion Matrix", x = NULL, y = NULL)
+      ggplot2::annotate("text", x = 0.5, y = 0.5, label = "Single-group cohort\n(cross-taxon confusion matrix N/A)", color = "#6B7280", size = 3.6) +
+      theme_packera_pub(base_size = 11.2) + ggplot2::labs(title = "A. Classification Confusion Matrix", x = NULL, y = NULL)
   }
 
-  # Panel B: Multi-Organ Anatomical Block Discriminatory Contribution (Mean & Max Kruskal-Wallis eta2)
+  # Panel B: Multi-Organ Anatomical Block Discriminatory Contribution
   blk_rows <- list(); bas_blks_04d <- c("EFA Outline", "ECT Topology", "Physical Size", "Margin & Base")
   for (bnm in names(.STEP04D_ORGAN_BLOCKS)) {
     bcols <- intersect(.STEP04D_ORGAN_BLOCKS[[bnm]], names(df))
@@ -179,25 +173,26 @@ render_step04d_diagnostic_png <- function(
     bdf <- do.call(rbind, blk_rows)
     bdf <- bdf[order(bdf$max_eta2, decreasing = FALSE), , drop = FALSE]
     bdf$block_lbl <- factor(sprintf("%s (%d)", bdf$block, bdf$n_traits), levels = sprintf("%s (%d)", bdf$block, bdf$n_traits))
+    dx_pad <- 0.032 * max(bdf$max_eta2, 0.25)
     ggplot2::ggplot(bdf, ggplot2::aes(y = .data$block_lbl)) +
-      ggplot2::geom_segment(ggplot2::aes(x = 0, xend = .data$max_eta2, yend = .data$block_lbl), color = "#CBD5E1", linewidth = 2.6, lineend = "round") +
-      ggplot2::geom_segment(ggplot2::aes(x = 0, xend = .data$mean_eta2, yend = .data$block_lbl, color = "Block Mean eta2"), linewidth = 4.2, lineend = "round") +
-      ggplot2::geom_point(ggplot2::aes(x = .data$max_eta2, color = "Strongest Single Trait"), shape = 21L, fill = "white", size = 2.6, stroke = 1.2) +
-      ggplot2::geom_text(ggplot2::aes(x = .data$max_eta2 + 0.015, label = sprintf("max=%.2f", .data$max_eta2)), hjust = 0, size = 2.55, color = "#334155") +
-      ggplot2::scale_color_manual(values = c("Block Mean eta2" = "#0072B2", "Strongest Single Trait" = "#D55E00"), name = NULL) +
+      ggplot2::geom_segment(ggplot2::aes(x = 0, xend = .data$max_eta2, yend = .data$block_lbl), color = "#CBD5E1", linewidth = 2.8, lineend = "round") +
+      ggplot2::geom_segment(ggplot2::aes(x = 0, xend = .data$mean_eta2, yend = .data$block_lbl, color = "Block Mean \u03b7\u00b2"), linewidth = 4.4, lineend = "round") +
+      ggplot2::geom_point(ggplot2::aes(x = .data$max_eta2, color = "Strongest Single Trait"), shape = 21L, fill = "white", size = 2.9, stroke = 1.25) +
+      ggplot2::geom_text(ggplot2::aes(x = .data$max_eta2 + dx_pad, label = sprintf("max = %.2f", .data$max_eta2)), hjust = 0, size = 3.05, color = "#334155") +
+      ggplot2::scale_color_manual(values = c("Block Mean \u03b7\u00b2" = "#0072B2", "Strongest Single Trait" = "#D55E00"), name = NULL) +
       ggplot2::guides(color = ggplot2::guide_legend(override.aes = list(shape = c(NA, 21L), linewidth = c(3.5, 0), fill = "white"))) +
-      ggplot2::scale_x_continuous(limits = c(0, min(1.05, max(bdf$max_eta2, 0.25) * 1.28))) +
-      theme_packera_pub(base_size = 9.0) + ggplot2::theme(legend.position = "bottom") +
+      ggplot2::scale_x_continuous(limits = c(0, min(1.12, max(bdf$max_eta2, 0.25) * 1.32))) +
+      theme_packera_pub(base_size = 11.0) + ggplot2::theme(legend.position = "bottom") +
       ggplot2::labs(
         title = "B. Multi-Organ Anatomical Block Signal",
         subtitle = "Kruskal-Wallis taxonomic effect size across anatomical organ blocks",
         x = expression("Taxonomic Effect Size (" * eta^2 * ")"), y = NULL
       )
   } else {
-    ggplot2::ggplot() + theme_packera_pub(base_size = 9.2) + ggplot2::labs(title = "B. Multi-Organ Anatomical Block Signal", subtitle = "Single-group or missing multi-organ traits")
+    ggplot2::ggplot() + theme_packera_pub(base_size = 11.0) + ggplot2::labs(title = "B. Multi-Organ Anatomical Block Signal", subtitle = "Single-group or missing multi-organ traits")
   }
 
-  # Panel C: Per-Species OOF Recall (Hybrid HGB+RDA vs. Linear CDA) + LOIO Benchmark + Rare-Taxon LR Alerts
+  # Panel C: Per-Species OOF Recall (anchored strictly to recall_main so HGB% never labels Linear CDA circle!)
   bench_df <- .read_loio_benchmark_04d(fdir)
   sp_cv <- if ("morph_spatial_cv_acc" %in% names(df) && any(is.finite(suppressWarnings(as.numeric(df$morph_spatial_cv_acc))))) stats::median(suppressWarnings(as.numeric(df$morph_spatial_cv_acc)), na.rm = TRUE) else NA_real_
   loio_cv <- if ("morph_loio_cv_acc" %in% names(df) && any(is.finite(suppressWarnings(as.numeric(df$morph_loio_cv_acc))))) stats::median(suppressWarnings(as.numeric(df$morph_loio_cv_acc)), na.rm = TRUE) else NA_real_
@@ -221,43 +216,46 @@ render_step04d_diagnostic_png <- function(
     rdf <- rdf[order(rdf$recall_main, decreasing = FALSE), , drop = FALSE]
     rdf$group <- factor(rdf$group, levels = rdf$group)
     has_lin <- any(is.finite(rdf$recall_lin))
+    lin_ahead <- is.finite(rdf$recall_lin) & (rdf$recall_lin > rdf$recall_main + 3.5)
+    rdf$lbl_x <- ifelse(!lin_ahead, pmin(102.0, rdf$recall_main + 2.6), rdf$recall_main + 1.8)
+    rdf$lbl_vj <- ifelse(!lin_ahead, 0.5, -0.58)
+    rdf$lbl_txt <- ifelse(rdf$n_lr > 0L, sprintf("%.0f%% (+%d LR)", rdf$recall_main, rdf$n_lr), sprintf("%.0f%%", rdf$recall_main))
     bench_sub <- paste(c(
       if (is.finite(sp_cv)) sprintf("Spatial-Block CV = %.1f%%", 100.0 * sp_cv) else NULL,
       if (is.finite(loio_cv)) sprintf("LOIO CV = %.1f%%", 100.0 * loio_cv) else NULL,
       sprintf("Rare-Taxon LR Alerts = %d", n_rare_lr)
     ), collapse = " | ")
     p_r <- ggplot2::ggplot(rdf, ggplot2::aes(y = .data$group))
-    if (is.finite(loio_cv)) p_r <- p_r + ggplot2::geom_vline(ggplot2::aes(xintercept = 100.0 * loio_cv, linetype = "LOIO CV Mean"), color = "#64748B", linewidth = 0.6)
+    if (is.finite(loio_cv)) p_r <- p_r + ggplot2::geom_vline(ggplot2::aes(xintercept = 100.0 * loio_cv, linetype = "LOIO CV Mean"), color = "#64748B", linewidth = 0.65)
     main_lbl <- if (identical(pred_col, "hgb_predicted_taxon")) "HGB (Spatial-Block OOF)" else "Shrinkage CDA"
     if (has_lin) {
       p_r <- p_r +
-        ggplot2::geom_segment(ggplot2::aes(x = .data$recall_lin, xend = .data$recall_main, yend = .data$group), color = "#94A3B8", linewidth = 1.1) +
-        ggplot2::geom_point(ggplot2::aes(x = .data$recall_lin, shape = lin_lbl), size = 2.4, stroke = 0.9, color = "#64748B")
+        ggplot2::geom_segment(ggplot2::aes(x = .data$recall_lin, xend = .data$recall_main, yend = .data$group), color = "#94A3B8", linewidth = 1.2) +
+        ggplot2::geom_point(ggplot2::aes(x = .data$recall_lin, shape = lin_lbl), size = 2.6, stroke = 0.95, color = "#64748B")
     } else {
-      p_r <- p_r + ggplot2::geom_segment(ggplot2::aes(x = 0, xend = .data$recall_main, yend = .data$group), color = "#CBD5E1", linewidth = 1.4)
+      p_r <- p_r + ggplot2::geom_segment(ggplot2::aes(x = 0, xend = .data$recall_main, yend = .data$group), color = "#CBD5E1", linewidth = 1.5)
     }
     shp_vals <- stats::setNames(c(16L, 1L), c(main_lbl, lin_lbl))
     p_r +
-      ggplot2::geom_point(ggplot2::aes(x = .data$recall_main, color = .data$group, shape = main_lbl), size = 2.8) +
-      ggplot2::geom_text(ggplot2::aes(x = pmin(98.5, pmax(.data$recall_main, ifelse(is.finite(.data$recall_lin), .data$recall_lin, .data$recall_main)) + 2.8), label = ifelse(.data$n_lr > 0L, sprintf("%.0f%% (+%d LR)", .data$recall_main, .data$n_lr), sprintf("%.0f%%", .data$recall_main))),
-                         hjust = 0, size = 2.45, color = "#111827") +
+      ggplot2::geom_point(ggplot2::aes(x = .data$recall_main, color = .data$group, shape = main_lbl), size = 3.0) +
+      ggplot2::geom_text(ggplot2::aes(x = .data$lbl_x, label = .data$lbl_txt, vjust = .data$lbl_vj), hjust = 0, size = 2.95, color = "#111827") +
       ggplot2::scale_color_manual(values = pal_map, guide = "none") +
       ggplot2::scale_shape_manual(values = shp_vals, name = NULL) +
       (if (is.finite(loio_cv)) ggplot2::scale_linetype_manual(values = c("LOIO CV Mean" = "dotted"), name = NULL) else NULL) +
       ggplot2::scale_y_discrete(labels = .format_group_axis_labels_r(as.character(rdf$group))) +
-      ggplot2::scale_x_continuous(limits = c(0, 114), breaks = c(0, 25, 50, 75, 100)) +
-      theme_packera_pub(base_size = 9.0) +
+      ggplot2::scale_x_continuous(limits = c(-1, 118), breaks = c(0, 25, 50, 75, 100)) +
+      theme_packera_pub(base_size = 11.0) +
       ggplot2::theme(legend.position = "bottom") +
       ggplot2::labs(title = "C. Per-Taxon Recall & Rare-Taxon LR Rescue", subtitle = if (nzchar(bench_sub)) bench_sub else "Out-of-fold taxonomic recall comparison", x = "Out-of-Fold Recall (%)", y = NULL)
   } else {
-    ggplot2::ggplot() + theme_packera_pub(base_size = 9.2) + ggplot2::labs(title = "C. Per-Taxon Recall & Rare-Taxon LR Rescue", subtitle = "Requires >= 2 evaluated groups")
+    ggplot2::ggplot() + theme_packera_pub(base_size = 11.0) + ggplot2::labs(title = "C. Per-Taxon Recall & Rare-Taxon LR Rescue", subtitle = "Requires \u2265 2 evaluated groups")
   }
 
-  dyn_h <- max(9.6, 5.8 + 0.28 * length(grp_u))
+  dyn_h <- max(10.0, 6.2 + 0.28 * length(grp_u))
   plate_04d <- (p_conf | (p_blk / p_rec)) + patchwork::plot_layout(widths = c(1.22, 1.0)) +
     patchwork::plot_annotation(
       title = "Step 04: Sibling-Complex Confusion, Multi-Organ Block Contribution & Spatial/LOIO Recall",
-      theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 12.2))
+      theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 13.4))
     )
-  save_packera_png_300(plate_04d, out_png, width = 14.8, height = dyn_h)
+  save_packera_png_300(plate_04d, out_png, width = 15.0, height = dyn_h)
 }

@@ -51,6 +51,7 @@ def _render_lm3_silhouette_card(
     card_size: int = 320,
     prefer_rgb: bool = True,
     is_type: bool = False,
+    draw_text_badges: bool = True,
 ) -> np.ndarray:
     """Render square RGB card with masked RGB cutout or silhouette, midrib vector, and 10 mm scale bar."""
     card = np.full((card_size, card_size, 3), 255, dtype=np.uint8)
@@ -99,8 +100,8 @@ def _render_lm3_silhouette_card(
         cv2.circle(card, (x_tip, y_tip), 4, (255, 255, 255), -1, cv2.LINE_AA)
         cv2.circle(card, (x_tip, y_tip), 4, acc_rgb, 1, cv2.LINE_AA)
 
-    # Physical 10 mm scale bar on ruler-calibrated specimens
-    if is_calibrated and pixels_per_mm is not None and np.isfinite(pixels_per_mm) and float(pixels_per_mm) > 0:
+    # Physical 10 mm scale bar on ruler-calibrated specimens (standalone cache cards)
+    if draw_text_badges and is_calibrated and pixels_per_mm is not None and np.isfinite(pixels_per_mm) and float(pixels_per_mm) > 0:
         bar_px, bar_mm = int(round(10.0 * float(pixels_per_mm) * scale)), 10
         if bar_px > int(card_size * 0.45):
             bar_px, bar_mm = int(round(5.0 * float(pixels_per_mm) * scale)), 5
@@ -110,22 +111,22 @@ def _render_lm3_silhouette_card(
             cv2.line(card, (bx0, by - 3), (bx0, by + 3), (30, 30, 30), 1, cv2.LINE_AA)
             cv2.line(card, (bx1, by - 3), (bx1, by + 3), (30, 30, 30), 1, cv2.LINE_AA)
             lbl_bar = f"{bar_mm} mm"
-            (tw_b, th_b), _ = cv2.getTextSize(lbl_bar, cv2.FONT_HERSHEY_SIMPLEX, 0.44, 1)
+            (tw_b, th_b), _ = cv2.getTextSize(lbl_bar, cv2.FONT_HERSHEY_DUPLEX, 0.48, 1)
             tx_b = max(6, min(card_size - tw_b - 6, bx0 + (bar_px - tw_b) // 2))
             ty_b = by - 8
-            cv2.rectangle(card, (tx_b - 3, ty_b - th_b - 2), (tx_b + tw_b + 3, ty_b + 2), (255, 255, 255), -1)
-            cv2.putText(card, lbl_bar, (tx_b, ty_b), cv2.FONT_HERSHEY_SIMPLEX, 0.44, (20, 20, 20), 1, cv2.LINE_AA)
+            cv2.rectangle(card, (tx_b - 4, ty_b - th_b - 3), (tx_b + tw_b + 4, ty_b + 3), (255, 255, 255), -1)
+            cv2.putText(card, lbl_bar, (tx_b, ty_b), cv2.FONT_HERSHEY_DUPLEX, 0.48, (20, 20, 20), 1, cv2.LINE_AA)
 
-    if is_type:
-        tag = "[TYPE]"
-        (tw_t, th_t), _ = cv2.getTextSize(tag, cv2.FONT_HERSHEY_SIMPLEX, 0.42, 1)
-        cv2.rectangle(card, (6, 6), (6 + tw_t + 10, 6 + th_t + 8), (51, 34, 136), -1)
-        cv2.putText(card, tag, (11, 6 + th_t + 3), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (255, 255, 255), 1, cv2.LINE_AA)
+    if draw_text_badges and is_type:
+        tag = "TYPE"
+        (tw_t, th_t), _ = cv2.getTextSize(tag, cv2.FONT_HERSHEY_DUPLEX, 0.50, 1)
+        cv2.rectangle(card, (6, 6), (6 + tw_t + 12, 6 + th_t + 10), (51, 34, 136), -1)
+        cv2.putText(card, tag, (12, 6 + th_t + 5), cv2.FONT_HERSHEY_DUPLEX, 0.50, (255, 255, 255), 1, cv2.LINE_AA)
 
     return card
 
 
-def _render_lm3_ect_rgb(mask_u8: np.ndarray, n_dirs: int = 160, size: int = 320) -> Optional[np.ndarray]:
+def _render_lm3_ect_rgb(mask_u8: np.ndarray, n_dirs: int = 160, size: int = 384) -> Optional[np.ndarray]:
     """Delegate polar radial ECT + contour rendering directly to LeafMachine3 `render_radial_ect_overlay`."""
     _ensure_ect_module_loaded()
     from leafmachine3.core.ect_compute import compute_ect

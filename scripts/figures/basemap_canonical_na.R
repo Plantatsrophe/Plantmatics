@@ -32,7 +32,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     for (sp_m in split(seq_len(nrow(coords)), grp_id)) {
       if (length(sp_m) < 4L) next
       xy <- round(coords[sp_m, 1:2, drop = FALSE], max_decimals)
-      keep_r <- c(TRUE, (abs(diff(xy[, 1L])) + abs(diff(xy[, 2L]))) > 0.0015)
+      if ((diff(range(xy[, 1L])) + diff(range(xy[, 2L]))) < 0.08) next
+      keep_r <- c(TRUE, (abs(diff(xy[, 1L])) + abs(diff(xy[, 2L]))) > 0.008)
       xy <- xy[keep_r, , drop = FALSE]
       if (nrow(xy) >= 4L) {
         rings[[length(rings) + 1L]] <- list(lon = as.numeric(xy[, 1L]), lat = as.numeric(xy[, 2L]))
@@ -49,7 +50,13 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   old_s2 <- tryCatch(suppressMessages(sf::sf_use_s2(FALSE)), error = function(e) NULL)
   on.exit(if (!is.null(old_s2)) tryCatch(suppressMessages(sf::sf_use_s2(old_s2)), error = function(e) NULL), add = TRUE)
   paths <- .na_basemap_disk_paths()
-  is_demo <- identical(trimws(env_plantmatics_or_packera("PLANTMATICS_DEMO_MODE", "PACKERA_DEMO_MODE")), "1")
+  demo_raw <- if (exists("env_plantmatics_or_packera", mode = "function")) {
+    env_plantmatics_or_packera("PLANTMATICS_DEMO_MODE", "PACKERA_DEMO_MODE")
+  } else {
+    v_pm <- Sys.getenv("PLANTMATICS_DEMO_MODE", unset = "")
+    if (nzchar(v_pm)) v_pm else Sys.getenv("PACKERA_DEMO_MODE", unset = "")
+  }
+  is_demo <- identical(trimws(demo_raw), "1")
   crop_bb <- c(xmin = -170, ymin = 14, xmax = -50, ymax = 75)
 
   admin_sf <- NULL
@@ -177,8 +184,8 @@ resolve_map_framing_ll <- function(lon_vec, lat_vec, geographic_scope = "auto", 
   )
 }
 
-attach_continental_locator_inset_gg <- function(p_main, frame_info, target_crs = 5070L) {
-  if (is.null(frame_info) || !isTRUE(frame_info$has_western_outliers)) return(p_main)
+attach_continental_locator_inset_gg <- function(p_main, frame_info, target_crs = 5070L, lon_all = NULL, lat_all = NULL) {
+  if (is.null(frame_info)) return(p_main)
   if (!requireNamespace("patchwork", quietly = TRUE) || !requireNamespace("sf", quietly = TRUE)) return(p_main)
   sf_pair <- .get_cached_na_sf(target_crs)
   if (is.null(sf_pair$land)) return(p_main)
@@ -186,15 +193,25 @@ attach_continental_locator_inset_gg <- function(p_main, frame_info, target_crs =
     pts_c <- sf::st_sfc(sf::st_point(c(-165, 22)), sf::st_point(c(-52, 22)), sf::st_point(c(-52, 69)), sf::st_point(c(-165, 69)), crs = 4326L)
     sf::st_bbox(sf::st_transform(pts_c, target_crs))
   }, error = function(e) NULL)
-  bb_box <- tryCatch({
-    xl <- frame_info$xlim; yl <- frame_info$ylim
-    poly_ll <- sf::st_sfc(sf::st_polygon(list(rbind(c(xl[1], yl[1]), c(xl[2], yl[1]), c(xl[2], yl[2]), c(xl[1], yl[2]), c(xl[1], yl[1])))), crs = 4326L)
-    sf::st_transform(poly_ll, target_crs)
-  }, error = function(e) NULL)
-  pts_all <- tryCatch({
-    d_p <- data.frame(lon = frame_info$all_lon, lat = frame_info$all_lat)
+  is_proj_bb <- inherits(frame_info, "bbox") || (is.numeric(frame_info) && all(c("xmin", "ymin", "xmax", "ymax") %in% names(frame_info)))
+  bb_box <- if (is_proj_bb) {
+    tryCatch(sf::st_as_sfc(sf::st_bbox(c(xmin = as.numeric(frame_info["xmin"]), ymin = as.numeric(frame_info["ymin"]), xmax = as.numeric(frame_info["xmax"]), ymax = as.numeric(frame_info["ymax"])), crs = target_crs)), error = function(e) NULL)
+  } else if (is.list(frame_info)) {
+    if (!isTRUE(frame_info$has_western_outliers) && !isTRUE(frame_info$is_narrow_endemic)) return(p_main)
+    if (is.null(lon_all)) lon_all <- frame_info$all_lon
+    if (is.null(lat_all)) lat_all <- frame_info$all_lat
+    tryCatch({
+      xl <- frame_info$xlim; yl <- frame_info$ylim
+      poly_ll <- sf::st_sfc(sf::st_polygon(list(rbind(c(xl[1], yl[1]), c(xl[2], yl[1]), c(xl[2], yl[2]), c(xl[1], yl[2]), c(xl[1], yl[1])))), crs = 4326L)
+      sf::st_transform(poly_ll, target_crs)
+    }, error = function(e) NULL)
+  } else NULL
+  ok_ll <- !is.null(lon_all) && !is.null(lat_all) && length(lon_all) == length(lat_all) && any(is.finite(lon_all) & is.finite(lat_all))
+  pts_all <- if (ok_ll) tryCatch({
+    keep_p <- is.finite(lon_all) & is.finite(lat_all)
+    d_p <- data.frame(lon = as.numeric(lon_all[keep_p]), lat = as.numeric(lat_all[keep_p]))
     sf::st_transform(sf::st_as_sf(d_p, coords = c("lon", "lat"), crs = 4326L), target_crs)
-  }, error = function(e) NULL)
+  }, error = function(e) NULL) else NULL
   if (is.null(bb_na) || is.null(bb_box)) return(p_main)
 
   p_in <- ggplot2::ggplot() +

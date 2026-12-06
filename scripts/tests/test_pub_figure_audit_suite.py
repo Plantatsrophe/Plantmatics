@@ -411,6 +411,20 @@ class TestPubFigureAuditSuite(unittest.TestCase):
         self.assertIn("fig07c_herbarium_curation_and_type_concordance.png", html_text)
         self.assertNotIn("Figure_Integrative_", html_text)
 
+    def test_journal_overhaul_cartography_tanglegram_and_pvalues(self) -> None:
+        from scripts.figures.pub_basemap_py import _load_na_rings_projected_km
+        cache = _load_na_rings_projected_km()
+        self.assertGreaterEqual(len(cache.get("admin1", [])), 60)
+        self.assertGreaterEqual(len(cache.get("lakes", [])), 5)
+        self.assertTrue((PROJECT_ROOT / "data" / "environmental" / "basemap" / "na_basemap_5070.rds").is_file())
+        sdm_src = (PROJECT_ROOT / "scripts" / "figures" / "step05_sdm_figures.R").read_text(encoding="utf-8")
+        tang_src = (PROJECT_ROOT / "scripts" / "figures" / "step06_tree_tanglegram_utils.R").read_text(encoding="utf-8")
+        lbl_src = (PROJECT_ROOT / "scripts" / "figures" / "pub_label_math_utils.R").read_text(encoding="utf-8")
+        self.assertIn("mask_sdm_raster_terrestrial_5070", sdm_src)
+        self.assertIn("build_cytonuclear_tanglegram_06c", tang_src)
+        self.assertIn("P < 0.0001", lbl_src)
+        self.assertIn("build_ordination_symbol_key_gg", lbl_src)
+
 
 if __name__ == "__main__":
     unittest.main()

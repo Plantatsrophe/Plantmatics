@@ -112,8 +112,9 @@ add_adaptive_2d_layer_gg <- function(
   threshold = PACKERA_HIGH_N_THRESHOLD, rare_n = 40L, contour_level = 0.50,
   repel_centroids = TRUE, show_small_ellipses = TRUE, ellipse_small_level = 0.85,
   max_bg_pts = 2400L, legend_name = "Taxon / Group", clip_axes = TRUE,
-  overlay_types = FALSE, show_uncertain_types = FALSE
+  overlay_types = FALSE, show_uncertain_types = FALSE, pad_frac = 0.10, show_uncertain_coord = NULL
 ) {
+  if (!is.null(show_uncertain_coord)) show_uncertain_types <- isTRUE(show_uncertain_coord)
   sub <- df
   sub$.ax_x <- suppressWarnings(as.numeric(sub[[x_col]]))
   sub$.ax_y <- suppressWarnings(as.numeric(sub[[y_col]]))
@@ -227,8 +228,8 @@ add_adaptive_2d_layer_gg <- function(
   }
 
   if (isTRUE(clip_axes) && is_high_n) {
-    xlims <- robust_quantile_limits_r(sub$.ax_x, probs = c(0.01, 0.99), pad_frac = 0.10)
-    ylims <- robust_quantile_limits_r(sub$.ax_y, probs = c(0.01, 0.99), pad_frac = 0.10)
+    xlims <- robust_quantile_limits_r(sub$.ax_x, probs = c(0.01, 0.99), pad_frac = pad_frac)
+    ylims <- robust_quantile_limits_r(sub$.ax_y, probs = c(0.01, 0.99), pad_frac = pad_frac)
     if (!is.null(xlims) && !is.null(ylims)) {
       p <- p + ggplot2::coord_cartesian(xlim = xlims, ylim = ylims)
     }

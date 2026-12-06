@@ -118,7 +118,8 @@ wrap_no_orphan_units_r <- function(txt_vec, width = 34L) {
   ur[match(xv, u)]
 }
 
-format_icn_repel_plotmath_vec <- function(lbl_vec, bold_all = FALSE) {
+format_icn_repel_plotmath_vec <- function(lbl_vec, bold_all = FALSE, bold_latin = NULL) {
+  if (!is.null(bold_latin)) bold_all <- isTRUE(bold_latin)
   xv <- promote_display_nothospecies_r(as.character(lbl_vec))
   if (length(xv) == 0L) return(character(0))
   vapply(xv, function(s) {
@@ -160,7 +161,10 @@ extract_type_obstacles_df <- function(df, x_col, y_col, show_uncertain_coord = F
   data.frame(ox = xv[ok], oy = yv[ok])
 }
 
-build_ordination_symbol_key_gg <- function(df = NULL, is_high_n = TRUE, show_uncertain_coord = FALSE, contour_pct = 50L) {
+build_ordination_symbol_key_gg <- function(
+  df = NULL, is_high_n = TRUE, show_uncertain_coord = FALSE, contour_pct = 50L,
+  has_contours = NULL, has_density = NULL, ...
+) {
   if (!exists("extract_shared_legend_gg", mode = "function")) return(NULL)
   tiers <- if (!is.null(df) && is.data.frame(df) && nrow(df) > 0L && exists("classify_type_plot_tier_r", mode = "function")) {
     classify_type_plot_tier_r(df)
@@ -173,17 +177,22 @@ build_ordination_symbol_key_gg <- function(df = NULL, is_high_n = TRUE, show_unc
   add_k <- function(lbl, col, shp, lty, lw) {
     items <<- c(items, lbl); cols <<- c(cols, col); shps <<- c(shps, as.integer(shp)); ltys <<- c(ltys, lty); lws <<- c(lws, lw)
   }
-  if (isTRUE(is_high_n)) {
-    add_k(sprintf("%d%% Core Contour", as.integer(contour_pct)), "#1E293B", NA_integer_, "solid", 0.95)
-    add_k("2D Kernel Density", "#94A3B8", NA_integer_, "dotted", 0.75)
-    add_k("Group Medoid", "#0072B2", 1L, "blank", 0.0)
-  }
+  show_c <- if (is.null(has_contours)) isTRUE(is_high_n) else isTRUE(has_contours)
+  show_d <- if (is.null(has_density)) isTRUE(is_high_n) else isTRUE(has_density)
+  if (show_c) add_k(sprintf("%d%% Core Contour", as.integer(contour_pct)), "#1E293B", NA_integer_, "solid", 0.95)
+  if (show_d) add_k("2D Kernel Density", "#94A3B8", NA_integer_, "dotted", 0.75)
+  if (show_c || show_d) add_k("Group Medoid", "#0072B2", 1L, "blank", 0.0)
   if (has_conf) add_k("Confirmed Type Control", "#332288", 23L, "blank", 0.0)
   if (has_syn) add_k("Type Synonymy Candidate", "#882255", 24L, "blank", 0.0)
   if (has_unc) add_k("Uncertain-Coord Type", "#64748B", 1L, "blank", 0.0)
   if (length(items) == 0L) return(NULL)
 
-  dk <- data.frame(x = seq_along(items), y = 1.0, item = factor(items, levels = items), stringsAsFactors = FALSE)
+  dk <- data.frame(
+    x = rep(c(1.0, 2.0), each = length(items)),
+    y = 1.0,
+    item = factor(rep(items, times = 2L), levels = items),
+    stringsAsFactors = FALSE
+  )
   names(cols) <- items; names(shps) <- items; names(ltys) <- items
   p0 <- ggplot2::ggplot(dk, ggplot2::aes(x = .data$x, y = .data$y, color = .data$item, shape = .data$item, linetype = .data$item)) +
     ggplot2::geom_line(linewidth = 0.9) +

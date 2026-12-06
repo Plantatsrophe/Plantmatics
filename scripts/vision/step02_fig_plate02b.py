@@ -51,11 +51,11 @@ def render_plate02b_qc_and_phenophase(
     from matplotlib.gridspec import GridSpec
 
     df: pd.DataFrame = ctx["df"]
-    active_taxa: List[str] = ctx["active_taxa"]
+    active_taxa: List[str] = sorted(ctx["active_taxa"], key=lambda tx: int((df["species_clean"] == tx).sum()), reverse=True)
     saver = save_fig_fn if save_fig_fn is not None else _resolve_atomic_fig_saver()
 
-    extra_h = max(0.0, 0.24 * max(0, len(active_taxa) - 8))
-    fig_b = plt.figure(figsize=(14.4, 9.8 + 1.15 * extra_h), dpi=300, layout="constrained")
+    extra_h = max(0.0, 0.22 * max(0, len(active_taxa) - 8))
+    fig_b = plt.figure(figsize=(14.2, min(15.2, 10.2 + extra_h)), dpi=300, layout="constrained")
     gs_b = GridSpec(2, 2, figure=fig_b)
     ax_qc = fig_b.add_subplot(gs_b[0, 0])
     ax_yield = fig_b.add_subplot(gs_b[0, 1])
@@ -78,41 +78,53 @@ def render_plate02b_qc_and_phenophase(
         pct_uncal.append(100.0 * float(is_unc.sum()) / n_t)
         eqc_tx = sub_tx["efa_qc_pass"].apply(lambda v: _parse_bool_val(v, default=True)) if "efa_qc_pass" in sub_tx.columns else sub_tx["exemplar_ok"]
         qc_pass_pct.append(100.0 * float(eqc_tx.sum()) / n_t)
-        counts_lbl.append(f"{format_icn_taxon_mathtext(tx, abbreviate_genus=(len(active_taxa) > 4))} (n={len(sub_tx)})")
+        counts_lbl.append(f"{format_icn_taxon_mathtext(tx, abbreviate_genus=(len(active_taxa) > 4))} (n={len(sub_tx):,})")
 
     b1, b2, b3 = np.array(pct_ruler), np.array(pct_unboxed), np.array(pct_uncal)
     ax_qc.barh(y_pos, b1, height=0.62, color="#0072B2", alpha=0.86, label="Ruler / FieldPrism (mm)")
     ax_qc.barh(y_pos, b2, left=b1, height=0.62, color="#E69F00", alpha=0.86, label="Unboxed Tick-Lattice (mm masked)")
     ax_qc.barh(y_pos, b3, left=b1 + b2, height=0.62, color="#d1d5db", alpha=0.90, label="Uncalibrated (px)")
-    ax_qc.scatter(qc_pass_pct, y_pos, s=42, marker="D", facecolors="none", edgecolors="#111827", linewidths=1.2, zorder=5, label="Clean EFA/LM3 QC %")
-    ax_qc.set(yticks=y_pos, xlim=(0, 108), xlabel="Percentage of Extracted Leaves (%)")
-    ax_qc.set_yticklabels(counts_lbl, fontsize=7.6)
+    ax_qc.scatter(qc_pass_pct, y_pos, s=50, marker="D", facecolors="white", edgecolors="#111827", linewidths=1.35, zorder=5, label="Clean EFA/LM3 QC %")
+    ax_qc.set_yticks(y_pos)
+    ax_qc.set_xlim(-3.8, 108.5)
+    ax_qc.set_xlabel("Percentage of Extracted Leaves (%)", fontsize=10.4, fontweight="bold")
+    ax_qc.set_yticklabels(counts_lbl, fontsize=9.2)
+    ax_qc.tick_params(axis="x", labelsize=9.4)
     ax_qc.invert_yaxis()
     n_fail_sheets = len(failed_df) if failed_df is not None else 0
-    ax_qc.set_title(f"A. Ruler Calibration & Clean LM3 Gate Yield (Failed Sheets: {n_fail_sheets})", fontsize=9.8, fontweight="bold", loc="left", pad=34)
-    ax_qc.legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=2, fontsize=6.9, frameon=False)
+    ax_qc.set_title(f"A. Ruler Calibration & Clean LM3 Gate Yield (Failed Sheets: {n_fail_sheets})", fontsize=11.2, fontweight="bold", loc="left", pad=36)
+    ax_qc.legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=2, fontsize=8.8, frameon=False)
     ax_qc.grid(True, axis="x", linestyle=":", lw=0.5, alpha=0.55)
 
-    # Panel B: Basal Rosette vs. Cauline Stem Leaf Yield & Photometry Summary
+    # Panel B: Basal Rosette vs. Cauline Stem Leaf Yield (symlog scale for rare vs. abundant taxa)
     b_cnts = [int(((df["species_clean"] == tx) & (df["zone_clean"] == "basal")).sum()) for tx in active_taxa]
     c_cnts = [int(((df["species_clean"] == tx) & (df["zone_clean"] == "cauline")).sum()) for tx in active_taxa]
-    ax_yield.barh(y_pos - 0.17, b_cnts, height=0.32, color="#0072B2", alpha=0.86, label="Basal Rosette Leaves")
-    ax_yield.barh(y_pos + 0.17, c_cnts, height=0.32, color="#009E73", alpha=0.86, label="Cauline Stem Leaves")
-    ax_yield.set(yticks=y_pos, xlabel="Extracted Leaf Count (n)")
-    ax_yield.set_yticklabels([f"{format_icn_taxon_mathtext(tx, abbreviate_genus=True)} ({b_cnts[i]}/{c_cnts[i]})" for i, tx in enumerate(active_taxa)], fontsize=7.5)
+    ax_yield.barh(y_pos - 0.17, b_cnts, height=0.33, color="#0072B2", alpha=0.88, label="Basal Rosette Leaves")
+    ax_yield.barh(y_pos + 0.17, c_cnts, height=0.33, color="#009E73", alpha=0.88, label="Cauline Stem Leaves")
+    max_cnt = max([1, *b_cnts, *c_cnts])
+    if max_cnt >= 250 and min([c for c in (b_cnts + c_cnts) if c > 0] or [1]) <= 40:
+        ax_yield.set_xscale("symlog", linthresh=10.0)
+        ax_yield.set_xlim(0.0, max_cnt * 2.3)
+        ax_yield.set_xlabel("Extracted Leaf Count (n, symlog scale)", fontsize=10.4, fontweight="bold")
+    else:
+        ax_yield.set_xlim(0.0, max_cnt * 1.18)
+        ax_yield.set_xlabel("Extracted Leaf Count (n)", fontsize=10.4, fontweight="bold")
+    ax_yield.set_yticks(y_pos)
+    ax_yield.set_yticklabels([f"{format_icn_taxon_mathtext(tx, abbreviate_genus=True)} ({b_cnts[i]:,}/{c_cnts[i]:,})" for i, tx in enumerate(active_taxa)], fontsize=9.2)
+    ax_yield.tick_params(axis="x", labelsize=9.2)
     ax_yield.invert_yaxis()
     cie_parts: List[str] = []
     if "blade_cie_l_sheet_delta" in df.columns:
         adax_s = pd.to_numeric(df["blade_cie_l_sheet_delta"], errors="coerce")
         if adax_s.notna().any():
-            cie_parts.append(f"Adaxial med ΔL*={float(adax_s.dropna().median()):+.1f}")
+            cie_parts.append(f"Adaxial med \u0394L*={float(adax_s.dropna().median()):+.1f}")
     if "abaxial_cie_l_sheet_delta" in df.columns:
         ab_v = pd.to_numeric(df["abaxial_cie_l_sheet_delta"], errors="coerce").dropna()
         if len(ab_v) > 0:
-            cie_parts.append(f"Abaxial med ΔL*={float(ab_v.median()):+.1f}")
+            cie_parts.append(f"Abaxial med \u0394L*={float(ab_v.median()):+.1f}")
     b_ttl = "B. Basal Rosette vs. Cauline Stem Organ Yield" + (f"\n({' | '.join(cie_parts)})" if cie_parts else "")
-    ax_yield.set_title(b_ttl, fontsize=9.4 if cie_parts else 9.8, fontweight="bold", loc="left", pad=30 if not cie_parts else 22)
-    ax_yield.legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=2, fontsize=7.0, frameon=False)
+    ax_yield.set_title(b_ttl, fontsize=10.8 if cie_parts else 11.2, fontweight="bold", loc="left", pad=32 if not cie_parts else 24)
+    ax_yield.legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=2, fontsize=8.8, frameon=False)
     ax_yield.grid(True, axis="x", linestyle=":", lw=0.5, alpha=0.55)
 
     # Panel C: Determinate Cyme Phenophase Stratification
@@ -142,15 +154,17 @@ def render_plate02b_qc_and_phenophase(
             arr_p = np.array([100.0 * float(pred_fn(ph_work.loc[ph_work["species_clean"] == tx, "state_norm"]).sum()) / max(1, int((ph_work["species_clean"] == tx).sum())) for tx in taxa_ph])
             ax_pheno.barh(pos_p, arr_p, left=left_acc, height=0.60, color=col_p, alpha=0.88, label=lbl_p)
             left_acc += arr_p
-        ax_pheno.set(yticks=pos_p, xlim=(0, 100), xlabel="Voucher Proportion (%)")
-        ax_pheno.set_yticklabels([f"{format_icn_taxon_mathtext(tx, abbreviate_genus=True)} (n={int((ph_work['species_clean'] == tx).sum())})" for tx in taxa_ph], fontsize=7.5)
+        ax_pheno.set_yticks(pos_p); ax_pheno.set_xlim(0, 100)
+        ax_pheno.set_xlabel("Voucher Proportion (%)", fontsize=10.4, fontweight="bold")
+        ax_pheno.set_yticklabels([f"{format_icn_taxon_mathtext(tx, abbreviate_genus=True)} (n={int((ph_work['species_clean'] == tx).sum()):,})" for tx in taxa_ph], fontsize=9.2)
+        ax_pheno.tick_params(axis="x", labelsize=9.4)
         ax_pheno.invert_yaxis()
-        ax_pheno.legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=2, fontsize=6.9, frameon=False)
+        ax_pheno.legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=2, fontsize=8.8, frameon=False)
         ax_pheno.grid(True, axis="x", linestyle=":", lw=0.5, alpha=0.55)
     else:
-        ax_pheno.text(0.5, 0.5, "No capitulum phenology\nrecords in cohort", ha="center", va="center", fontsize=8.5, color="#6b7280", transform=ax_pheno.transAxes)
+        ax_pheno.text(0.5, 0.5, "No capitulum phenology\nrecords in cohort", ha="center", va="center", fontsize=10.2, color="#6b7280", transform=ax_pheno.transAxes)
         ax_pheno.set(xticks=[], yticks=[])
-    ax_pheno.set_title("C. Determinate Cyme Phenophase Stratification", fontsize=9.8, fontweight="bold", loc="left", pad=34)
+    ax_pheno.set_title("C. Determinate Cyme Phenophase Stratification", fontsize=11.2, fontweight="bold", loc="left", pad=36)
 
     # Panel D: Leaf QC Rejection / Retention Diagnostics (replaces cluttered A1/A2 scatter blobs)
     qcr = df.get("qc_flag_reason", pd.Series("PASS", index=df.index)).fillna("PASS").astype(str).str.strip().str.upper()
@@ -167,14 +181,16 @@ def render_plate02b_qc_and_phenophase(
         if arr_q.sum() > 0:
             ax_flags.barh(y_pos, arr_q, left=left_q, height=0.60, color=col_q, alpha=0.88, label=lbl_q)
             left_q += arr_q
-    ax_flags.set(yticks=y_pos, xlim=(0, 100), xlabel="Percentage of Segmented Leaves (%)")
-    ax_flags.set_yticklabels([format_icn_taxon_mathtext(tx, abbreviate_genus=True) for tx in active_taxa], fontsize=7.5)
+    ax_flags.set_yticks(y_pos); ax_flags.set_xlim(0, 100)
+    ax_flags.set_xlabel("Percentage of Segmented Leaves (%)", fontsize=10.4, fontweight="bold")
+    ax_flags.set_yticklabels([format_icn_taxon_mathtext(tx, abbreviate_genus=True) for tx in active_taxa], fontsize=9.2)
+    ax_flags.tick_params(axis="x", labelsize=9.4)
     ax_flags.invert_yaxis()
-    ax_flags.legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=2, fontsize=6.9, frameon=False)
+    ax_flags.legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=2, fontsize=8.8, frameon=False)
     ax_flags.grid(True, axis="x", linestyle=":", lw=0.5, alpha=0.55)
-    ax_flags.set_title("D. Leaf Segmentation QC Pass vs. Rejection Reasons", fontsize=9.8, fontweight="bold", loc="left", pad=34)
+    ax_flags.set_title("D. Leaf Segmentation QC Pass vs. Rejection Reasons", fontsize=11.2, fontweight="bold", loc="left", pad=36)
 
-    fig_b.suptitle("Step 02: Segmentation Quality Control, Ruler Calibration, Organ Yield & Phenophase", fontsize=11.5, fontweight="bold")
+    fig_b.suptitle("Step 02: Segmentation Quality Control, Ruler Calibration, Organ Yield & Phenophase", fontsize=13.0, fontweight="bold")
     fig02b_png = saver(fig_b, out_dir / "fig02b_segmentation_qc_and_phenophase", dpi=300)
     plt.close(fig_b)
     return fig02b_png[1] if isinstance(fig02b_png, tuple) else Path(fig02b_png)

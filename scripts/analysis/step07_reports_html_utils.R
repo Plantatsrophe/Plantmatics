@@ -309,6 +309,28 @@ generate_interactive_triage_html <- function(df, html_path, focal_taxon = "", op
     paste0("<section style=\"background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:10px 14px;margin-bottom:14px;\"><div style=\"font-size:0.75rem;text-transform:uppercase;letter-spacing:0.04em;color:#475569;margin-bottom:4px;\">Empirical Species Complexes (Leiden / Metric Ward.D2)</div>", paste(cl_chips, collapse = ""), "</section>")
   } else ""
 
+  html_dir_abs <- normalizePath(dirname(html_path), winslash = "/", mustWork = FALSE)
+  ws_abs <- normalizePath(getwd(), winslash = "/", mustWork = FALSE)
+  rel_from_html <- function(target_abs) {
+    p1 <- strsplit(sub("^/+", "", html_dir_abs), "/", fixed = TRUE)[[1L]]
+    p2 <- strsplit(sub("^/+", "", normalizePath(target_abs, winslash = "/", mustWork = FALSE)), "/", fixed = TRUE)[[1L]]
+    k <- 0L; lim <- min(length(p1), length(p2))
+    while (k < lim && identical(p1[k + 1L], p2[k + 1L])) k <- k + 1L
+    ups <- rep("..", length(p1) - k); dns <- if (k < length(p2)) p2[(k + 1L):length(p2)] else character(0)
+    out <- paste(c(ups, dns), collapse = "/")
+    if (nzchar(out)) out else "."
+  }
+  raw_v_rel <- rel_from_html(file.path(ws_abs, "data", "raw_vouchers"))
+  ov_cands_abs <- unique(c(
+    file.path(html_dir_abs, "..", "figures", "lm3_sheet_overlays"),
+    file.path(html_dir_abs, "..", "..", "02_complex_triage", "outputs", "figures", "lm3_sheet_overlays"),
+    file.path(html_dir_abs, "..", "..", "..", "..", "genus_wide_stages", "outputs", "figures", "lm3_sheet_overlays"),
+    file.path(ws_abs, "outputs", "figures", "lm3_sheet_overlays")
+  ))
+  ov_existing <- ov_cands_abs[dir.exists(ov_cands_abs)]
+  if (length(ov_existing) == 0L) ov_existing <- ov_cands_abs[1L]
+  ov_js_arr <- paste0("[", paste(.json_escape_vec(vapply(ov_existing, rel_from_html, character(1))), collapse = ","), "]")
+
   fig_rel_cands <- c(
     "Cohort Biogeography" = "../figures/fig01_cohort_biogeography_and_authority.png",
     "LM3 & ECT Exemplars" = "../figures/fig02a_lm3_organ_and_ect_exemplars.png",
@@ -332,6 +354,15 @@ generate_interactive_triage_html <- function(df, html_path, focal_taxon = "", op
     "Complex Network (fig07b)" = "../figures/fig07b_taxon_complex_delimitation_network.png",
     "Herbarium Curation & Types (fig07c)" = "../figures/fig07c_herbarium_curation_and_type_concordance.png"
   )
+  for (s6_dir in c(file.path(html_dir_abs, "..", "figures"), file.path(html_dir_abs, "..", "..", "06_lineage_diagnosability", "outputs", "figures"))) {
+    if (dir.exists(s6_dir)) {
+      for (fp6 in Sys.glob(file.path(s6_dir, "Figure_*.png"))) {
+        bn6 <- basename(fp6)
+        lbl6 <- if (grepl("^Figure_Lineage_Diagnosability_", bn6)) "Stage 6 Diagnosability" else if (grepl("^Figure_Infraspecific_Resurrection_", bn6)) "Stage 6B Infraspecific Audit" else if (grepl("^Figure_Novel_Taxa_", bn6)) "Novel Taxa Evaluation" else bn6
+        if (!(lbl6 %in% names(fig_rel_cands))) fig_rel_cands[[lbl6]] <- rel_from_html(fp6)
+      }
+    }
+  }
   fig_links <- unlist(lapply(names(fig_rel_cands), function(fnm) {
     rel_p <- fig_rel_cands[[fnm]]
     if (file.exists(normalizePath(file.path(dirname(html_path), rel_p), mustWork = FALSE))) sprintf("<a href=\"%s\" target=\"_blank\" style=\"display:inline-block;margin:2px 8px 2px 0;padding:3px 9px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:6px;font-size:0.80rem;color:#1d4ed8;text-decoration:none;\">%s (300 DPI PNG)</a>", rel_p, .html_escape_vec(fnm)) else NULL
@@ -370,7 +401,8 @@ generate_interactive_triage_html <- function(df, html_path, focal_taxon = "", op
     "const ICN_ROM = new Set(['var.','var','subsp.','subsp','ssp.','ssp','f.','forma','cf.','cf','aff.','aff','sp.','sp','nov.','nov','sect.','sect','s.s.','s.l.','ined.','x','\\u00d7']);",
     "function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;');}",
     "function fmtSci(s){const raw=String(s||'').trim();if(!raw)return '';if(!/(^|[ (\\[])(Packera|P\\.|Senecio)[ ]+/.test(raw))return esc(raw);let inTax=false;return raw.split(/[ ]+/).map(tk=>{const pre=(tk.match(/^[(\\[]+/)||[''])[0],rest=tk.slice(pre.length),suf=(rest.match(/[,;)\\]]+$/)||[''])[0],core=rest.slice(0,rest.length-suf.length),low=core.toLowerCase();if(core==='Packera'||core==='P.'||core==='Senecio'){inTax=true;return esc(pre)+'<span class=\"sci\">'+esc(core)+'</span>'+esc(suf);}if(ICN_ROM.has(low)){inTax=!(low==='sp.'||low==='sp'||low==='nov.'||low==='nov'||low==='s.s.'||low==='s.l.'||low==='ined.');return esc(tk);}if(inTax&&core.startsWith('\\u00d7')&&/^[a-z][a-z-]+$/.test(core.slice(1))){return esc(pre)+esc(core.slice(0,1))+'<span class=\"sci\">'+esc(core.slice(1))+'</span>'+esc(suf);}if(inTax&&/^[a-z][a-z-]+$/.test(core)){return esc(pre)+'<span class=\"sci\">'+esc(core)+'</span>'+esc(suf);}inTax=false;return esc(tk);}).join(' ');}",
-    "function loadModalImg(){const img=document.getElementById('modalImg'),msg=document.getElementById('modalMsg'),btn=document.getElementById('btnToggleScan');msg.style.display='none';img.style.display='inline-block';const ov='../figures/lm3_sheet_overlays/'+encodeURIComponent(modalCat.replace(/[^A-Za-z0-9_.-]+/g, '_') + '_lm3_sheet_overlay.png'),raws=['.webp','.jpg','.jpeg','.png'].map(ext=>'../../../data/raw_vouchers/'+encodeURIComponent(modalCat)+ext);btn.textContent=modalRaw?'Show LM3 Overlay':'Show Raw Scan';function tryRaw(i){if(i>=raws.length){img.style.display='none';msg.textContent=(modalRaw?'Raw voucher scan':'Sheet preview image')+' not found locally for '+modalCat;msg.style.display='block';return;}img.onerror=function(){tryRaw(i+1);};img.src=raws[i];}if(modalRaw){tryRaw(0);return;}img.onerror=function(){modalRaw=true;btn.textContent='Show LM3 Overlay';tryRaw(0);};img.src=ov;}",
+    sprintf("const OV_DIRS = %s, RAW_V_DIR = %s;", ov_js_arr, .json_escape_vec(raw_v_rel)),
+    "function loadModalImg(){const img=document.getElementById('modalImg'),msg=document.getElementById('modalMsg'),btn=document.getElementById('btnToggleScan');msg.style.display='none';img.style.display='inline-block';const ovs=OV_DIRS.map(d=>d+'/'+encodeURIComponent(modalCat.replace(/[^A-Za-z0-9_.-]+/g, '_')+'_lm3_sheet_overlay.png')),raws=['.webp','.jpg','.jpeg','.png'].map(ext=>RAW_V_DIR+'/'+encodeURIComponent(modalCat)+ext);btn.textContent=modalRaw?'Show LM3 Overlay':'Show Raw Scan';function tryRaw(i){if(i>=raws.length){img.style.display='none';msg.textContent=(modalRaw?'Raw voucher scan':'Sheet preview image')+' not found locally for '+modalCat;msg.style.display='block';return;}img.onerror=function(){tryRaw(i+1);};img.src=raws[i];}function tryOv(i){if(i>=ovs.length){modalRaw=true;btn.textContent='Show LM3 Overlay';tryRaw(0);return;}img.onerror=function(){tryOv(i+1);};img.src=ovs[i];}if(modalRaw){tryRaw(0);return;}tryOv(0);}",
     "function openModal(cat){modalCat=cat;modalRaw=false;document.getElementById('modalTitle').textContent='Herbarium Voucher: '+cat;document.getElementById('sheetModal').classList.add('open');loadModalImg();}",
     "document.getElementById('btnToggleScan').addEventListener('click',()=>{modalRaw=!modalRaw;loadModalImg();});document.getElementById('btnCloseModal').addEventListener('click',()=>document.getElementById('sheetModal').classList.remove('open'));document.getElementById('sheetModal').addEventListener('click',e=>{if(e.target.id==='sheetModal')document.getElementById('sheetModal').classList.remove('open');});document.addEventListener('keydown',e=>{if(e.key==='Escape')document.getElementById('sheetModal').classList.remove('open');});",
     "function fmtSub(s,c){const t=(s==='Type_Synonymy_Candidate'||c==='Type_Synonymy_Candidate')?'Type_Synonymy_Candidate':((s==='Confirmed_Type_Control'||c==='Confirmed_Type_Control')?'Confirmed_Type_Control':s);if(t==='Type_Synonymy_Candidate')return '<span class=\"sub-badge s-Type_Synonymy_Candidate\">'+esc(t)+'</span>';if(t==='Confirmed_Type_Control')return '<span class=\"sub-badge s-Confirmed_Type_Control\">'+esc(t)+'</span>';return esc(s);}",

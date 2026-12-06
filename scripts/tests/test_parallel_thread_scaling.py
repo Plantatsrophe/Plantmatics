@@ -383,6 +383,38 @@ class TestParallelThreadScaling(unittest.TestCase):
                 else:
                     self.assertAlmostEqual(float(batch_out[key][k]), float(s_row[k]), places=6)
 
+    def test_regenerate_run_figures_1_vs_n_worker_parity(self) -> None:
+        from types import SimpleNamespace
+        from scripts.figures.regenerate_run_figures import regenerate_all_figures
+        with tempfile.TemporaryDirectory() as td:
+            pdir = Path(td) / "runs" / "mock_monograph"
+            for slug in ("Packera_aurea", "Packera_dubia", "Packera_obovata"):
+                for st in ("02_complex_triage", "03_intraspecific_clean", "06_lineage_diagnosability"):
+                    tdir = pdir / slug / st / "data" / "tables"
+                    tdir.mkdir(parents=True, exist_ok=True)
+                    (tdir / "triage_queue.csv").write_text("catalogNumber\nNCU1\n", encoding="utf-8")
+                    if st != "06_lineage_diagnosability":
+                        (tdir / "curated_vouchers.csv").write_text("catalogNumber\nNCU1\n", encoding="utf-8")
+            calls_1, calls_4 = [], []
+            def _mk_runner(sink):
+                def _fn(cmd, **kwargs):
+                    sink.append(tuple(cmd))
+                    return SimpleNamespace(returncode=0, stdout="", stderr="")
+                return _fn
+            r1 = regenerate_all_figures(parent_dir=pdir, threads=1, stage_jobs=1, workspace_root=Path(td), subprocess_fn=_mk_runner(calls_1))
+            r4 = regenerate_all_figures(parent_dir=pdir, threads=4, stage_jobs=3, workspace_root=Path(td), subprocess_fn=_mk_runner(calls_4))
+            self.assertEqual(r1["stages"], r4["stages"])
+            self.assertEqual(r1["stage06_diag"], r4["stage06_diag"])
+            def _norm_j(cmd):
+                out, i = [], 0
+                while i < len(cmd):
+                    if cmd[i] == "-j" and i + 1 < len(cmd):
+                        out.extend(["-j", "N"]); i += 2
+                    else:
+                        out.append(cmd[i]); i += 1
+                return tuple(out)
+            self.assertEqual([_norm_j(c) for c in calls_1], [_norm_j(c) for c in calls_4])
+
 
 if __name__ == "__main__":
     unittest.main()
