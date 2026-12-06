@@ -111,7 +111,8 @@ add_adaptive_2d_layer_gg <- function(
   p, df, x_col, y_col, group_col, pal_map, shp_map, lbl_exprs = NULL,
   threshold = PACKERA_HIGH_N_THRESHOLD, rare_n = 40L, contour_level = 0.50,
   repel_centroids = TRUE, show_small_ellipses = TRUE, ellipse_small_level = 0.85,
-  max_bg_pts = 2400L, legend_name = "Taxon / Group", clip_axes = TRUE
+  max_bg_pts = 2400L, legend_name = "Taxon / Group", clip_axes = TRUE,
+  overlay_types = FALSE, show_uncertain_types = FALSE
 ) {
   sub <- df
   sub$.ax_x <- suppressWarnings(as.numeric(sub[[x_col]]))
@@ -216,8 +217,13 @@ add_adaptive_2d_layer_gg <- function(
     ggplot2::scale_color_manual(values = pal_map, labels = lbl_exprs, name = legend_name) +
     ggplot2::scale_shape_manual(values = shp_map, labels = lbl_exprs, name = legend_name)
 
+  if (isTRUE(overlay_types) && exists("add_nomenclatural_type_layer_gg", mode = "function")) {
+    p <- add_nomenclatural_type_layer_gg(p, df, x_col, y_col, show_uncertain_coord = show_uncertain_types)
+  }
+
   if (isTRUE(repel_centroids) && (is_high_n || length(groups_u) > 8L) && nrow(cent_df) >= 2L && exists("add_centroid_repel_labels_gg", mode = "function")) {
-    p <- add_centroid_repel_labels_gg(p, cent_df, "cx", "cy", "lbl", color_col = "group", size = 2.65)
+    obs_t <- if (exists("extract_type_obstacles_df", mode = "function")) extract_type_obstacles_df(df, x_col, y_col, show_uncertain_coord = show_uncertain_types) else NULL
+    p <- add_centroid_repel_labels_gg(p, cent_df, "cx", "cy", "lbl", color_col = "group", size = 3.55, obstacle_df = obs_t)
   }
 
   if (isTRUE(clip_axes) && is_high_n) {
@@ -271,7 +277,7 @@ build_clean_1d_interval_gg <- function(
   if (isTRUE(show_kw_p) && !is_post_sel && length(ord_g) >= 2L && nrow(d_ok) >= 5L) {
     kw_p <- tryCatch(stats::kruskal.test(val ~ group, data = d_ok)$p.value, error = function(e) NA_real_)
     if (is.finite(kw_p)) {
-      kw_txt <- sprintf("Kruskal-Wallis p = %.3g", kw_p)
+      kw_txt <- if (exists("format_pub_pvalue_r", mode = "function")) format_pub_pvalue_r(kw_p, prefix = "Kruskal-Wallis P") else sprintf("Kruskal-Wallis P = %.3g", kw_p)
       sub_eff <- if (nzchar(sub_eff)) paste0(sub_eff, " | ", kw_txt) else kw_txt
     }
   }
@@ -311,7 +317,7 @@ build_clean_1d_interval_gg <- function(
   p +
     ggplot2::scale_color_manual(values = pal_map, guide = "none") +
     ggplot2::scale_y_discrete(labels = .format_group_axis_labels_r(ord_g)) +
-    theme_packera_pub(base_size = 9.2) +
+    theme_packera_pub(base_size = 11.4) +
     ggplot2::theme(legend.position = "none") +
     ggplot2::labs(title = title, subtitle = sub_eff, x = x_lbl, y = NULL)
 }
@@ -338,9 +344,12 @@ build_clean_multifacet_1d_intervals_gg <- function(
     if (sum(ok) < 2L) next
     if (isTRUE(show_kw_p) && !is_post_sel && length(unique(g_all[ok])) >= 2L && sum(ok) >= 5L) {
       kw_p <- tryCatch(stats::kruskal.test(vv[ok] ~ factor(g_all[ok]))$p.value, error = function(e) NA_real_)
-      if (is.finite(kw_p)) lbl <- if (kw_p < 1e-300) sprintf("%s (KW p<1e-300)", lbl) else sprintf("%s (KW p=%.2g)", lbl, kw_p)
+      if (is.finite(kw_p)) {
+        p_s <- if (exists("format_pub_pvalue_r", mode = "function")) format_pub_pvalue_r(kw_p, prefix = "KW P") else sprintf("KW P=%.2g", kw_p)
+        lbl <- sprintf("%s (%s)", lbl, p_s)
+      }
     }
-    flbl <- paste(strwrap(lbl, width = 24L), collapse = "\n")
+    flbl <- if (exists("wrap_no_orphan_units_r", mode = "function")) wrap_no_orphan_units_r(lbl, width = 26L) else paste(strwrap(lbl, width = 24L), collapse = "\n")
     d_sub <- data.frame(group = g_all[ok], val = vv[ok], facet_lbl = flbl, stringsAsFactors = FALSE)
     s_sub <- .summarize_1d_intervals_r(d_sub, "val", "group", facet_lbl = flbl)
     sum_list[[length(sum_list) + 1L]] <- s_sub
@@ -377,8 +386,8 @@ build_clean_multifacet_1d_intervals_gg <- function(
     ggplot2::facet_wrap(~ facet_lbl, scales = "free_x", ncol = as.integer(ncol)) +
     ggplot2::scale_color_manual(values = pal_map, guide = "none") +
     ggplot2::scale_y_discrete(labels = .format_group_axis_labels_r(ord_g)) +
-    theme_packera_pub(base_size = 9.0) +
-    ggplot2::theme(legend.position = "none", panel.spacing = grid::unit(0.95, "lines"), strip.text = ggplot2::element_text(size = 7.4, face = "bold", lineheight = 0.92, margin = ggplot2::margin(3, 3, 3, 3, unit = "pt"))) +
+    theme_packera_pub(base_size = 11.2) +
+    ggplot2::theme(legend.position = "none", panel.spacing = grid::unit(0.95, "lines"), strip.text = ggplot2::element_text(size = 9.8, face = "bold", lineheight = 0.96, margin = ggplot2::margin(3, 3, 3, 3, unit = "pt"))) +
     ggplot2::labs(title = title, subtitle = subtitle, x = x_lbl, y = NULL)
 }
 
@@ -432,13 +441,13 @@ build_shared_taxon_legend_gg <- function(
       color = ggplot2::guide_legend(nrow = nr, ncol = nc, byrow = TRUE, title.position = if (is_v) "top" else "top", title.hjust = 0.5, override.aes = list(size = 2.6, stroke = 1.1, alpha = 1.0)),
       shape = ggplot2::guide_legend(nrow = nr, ncol = nc, byrow = TRUE, title.position = "top", title.hjust = 0.5)
     ) +
-    theme_packera_pub(base_size = 8.6) +
+    theme_packera_pub(base_size = 10.8) +
     ggplot2::theme(
       legend.position = pos,
       legend.direction = direction,
-      legend.title = ggplot2::element_text(face = "bold", size = 8.2),
-      legend.text = ggplot2::element_text(size = 7.2, margin = ggplot2::margin(r = 10)),
-      legend.key.size = grid::unit(0.75, "lines"),
+      legend.title = ggplot2::element_text(face = "bold", size = 10.2),
+      legend.text = ggplot2::element_text(size = 9.6, margin = ggplot2::margin(r = 10)),
+      legend.key.size = grid::unit(0.88, "lines"),
       legend.key.spacing.x = grid::unit(0.75, "cm"),
       legend.spacing.x = grid::unit(0.55, "cm"),
       legend.margin = ggplot2::margin(2, 6, 2, 6)
@@ -447,19 +456,16 @@ build_shared_taxon_legend_gg <- function(
 }
 
 build_interval_key_legend_gg <- function(title = "Distribution Key") {
-  dk <- data.frame(
-    x = c(1, 2, 3), y = c(1, 1, 1),
-    item = factor(c("Median", "Interquartile Range (25-75%)", "10th-90th Percentile"),
-                  levels = c("Median", "Interquartile Range (25-75%)", "10th-90th Percentile"))
-  )
+  lv_k <- c("Median", "Interquartile Range (25 to 75%)", "10th to 90th Percentile")
+  dk <- data.frame(x = c(1, 2, 3), y = c(1, 1, 1), item = factor(lv_k, levels = lv_k))
   p0 <- ggplot2::ggplot(dk, ggplot2::aes(x = .data$x, y = .data$y, color = .data$item, linetype = .data$item, shape = .data$item)) +
-    ggplot2::geom_point(size = 2.4, stroke = 1.05, fill = "white") +
-    ggplot2::geom_line(linewidth = 1.3) +
-    ggplot2::scale_color_manual(values = c("Median" = "#1F2937", "Interquartile Range (25-75%)" = "#0072B2", "10th-90th Percentile" = "#94A3B8"), name = title) +
-    ggplot2::scale_linetype_manual(values = c("Median" = "blank", "Interquartile Range (25-75%)" = "solid", "10th-90th Percentile" = "solid"), name = title) +
-    ggplot2::scale_shape_manual(values = c("Median" = 21L, "Interquartile Range (25-75%)" = NA, "10th-90th Percentile" = NA), name = title) +
-    ggplot2::guides(color = ggplot2::guide_legend(nrow = 1L, override.aes = list(linewidth = c(0, 2.6, 0.8), shape = c(21L, NA, NA), fill = "white"))) +
-    theme_packera_pub(base_size = 8.4) +
-    ggplot2::theme(legend.position = "bottom", legend.title = ggplot2::element_text(face = "bold", size = 8.0), legend.text = ggplot2::element_text(size = 7.5))
+    ggplot2::geom_point(size = 2.8, stroke = 1.1, fill = "white") +
+    ggplot2::geom_line(linewidth = 1.4) +
+    ggplot2::scale_color_manual(values = c("Median" = "#111827", "Interquartile Range (25 to 75%)" = "#334155", "10th to 90th Percentile" = "#94A3B8"), name = title) +
+    ggplot2::scale_linetype_manual(values = c("Median" = "blank", "Interquartile Range (25 to 75%)" = "solid", "10th to 90th Percentile" = "solid"), name = title) +
+    ggplot2::scale_shape_manual(values = c("Median" = 21L, "Interquartile Range (25 to 75%)" = NA, "10th to 90th Percentile" = NA), name = title) +
+    ggplot2::guides(color = ggplot2::guide_legend(nrow = 1L, override.aes = list(linewidth = c(0, 2.8, 0.9), shape = c(21L, NA, NA), fill = "white"))) +
+    theme_packera_pub(base_size = 10.8) +
+    ggplot2::theme(legend.position = "bottom", legend.title = ggplot2::element_text(face = "bold", size = 10.2), legend.text = ggplot2::element_text(size = 9.6))
   extract_shared_legend_gg(p0, position = "bottom")
 }

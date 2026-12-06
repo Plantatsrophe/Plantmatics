@@ -27,7 +27,8 @@ PACKERA_ICN_ROMAN_TOKENS <- c(
 }
 
 abbreviate_icn_taxon <- function(label_vec, abbreviate_genus = FALSE) {
-  xv <- as.character(label_vec); if (length(xv) == 0L) return(character(0))
+  xv <- if (exists("promote_display_nothospecies_r", mode = "function")) promote_display_nothospecies_r(as.character(label_vec)) else as.character(label_vec)
+  if (length(xv) == 0L) return(character(0))
   u <- unique(xv)
   ur <- vapply(u, function(s) {
     if (is.na(s) || !nzchar(trimws(s))) return("Unknown")
@@ -108,6 +109,7 @@ format_icn_title_expr <- function(prefix = "", taxon = "", suffix = "", bold_all
   pre_s <- if (is.null(prefix) || length(prefix) == 0L || is.na(prefix[1L])) "" else as.character(prefix)[1L]
   suf_s <- if (is.null(suffix) || length(suffix) == 0L || is.na(suffix[1L])) "" else as.character(suffix)[1L]
   tx_s <- if (is.null(taxon) || length(taxon) == 0L || is.na(taxon[1L])) "" else trimws(as.character(taxon)[1L])
+  if (nzchar(tx_s) && exists("promote_display_nothospecies_r", mode = "function")) tx_s <- promote_display_nothospecies_r(tx_s)[1L]
   if (!nzchar(tx_s) || grepl("^(Ecotype|Morphotype|Complex|Cluster|Deme)_", tx_s, ignore.case = TRUE) ||
       grepl("^(Unknown|Unassigned|Asteraceae)", tx_s, ignore.case = TRUE) || !grepl("^[A-Z][a-z.]*[[:space:]]+", tx_s)) {
     return(paste0(pre_s, gsub("_", " ", tx_s), suf_s))
@@ -192,10 +194,10 @@ add_nomenclatural_type_layer_gg <- function(p, df, x_col, y_col, show_uncertain_
   s_df <- tdf[tdf$tier == "Type_Synonymy_Candidate", , drop = FALSE]
   u_df <- tdf[tdf$tier == "Passive_Type_Uncertain_Coord", , drop = FALSE]
   is_dense_t <- nrow(tdf) > 15L || nrow(df) > 400L
-  sz_o <- if (is_dense_t) 2.85 else 4.2
-  sz_i <- if (is_dense_t) 1.50 else 2.2
-  st_o <- if (is_dense_t) 0.85 else 1.1
-  st_i <- if (is_dense_t) 0.70 else 0.9
+  sz_o <- if (is_dense_t) 3.15 else 4.35
+  sz_i <- if (is_dense_t) 1.65 else 2.25
+  st_o <- if (is_dense_t) 0.92 else 1.12
+  st_i <- if (is_dense_t) 0.75 else 0.92
   if (nrow(c_df) > 0L) {
     p <- p +
       ggplot2::geom_point(data = c_df, ggplot2::aes(x = .data$tx, y = .data$ty), shape = 23, fill = NA, size = sz_o, stroke = st_o, color = "#332288", inherit.aes = FALSE, show.legend = FALSE) +
@@ -218,6 +220,6 @@ apply_high_richness_legend_gg <- function(p, n_groups, cutoff = 12L, ncol_bottom
   ng <- suppressWarnings(as.integer(n_groups[1L]))
   if (is.na(ng) || ng <= cutoff) return(p)
   if (ng > hide_above) return(p + ggplot2::theme(legend.position = "none"))
-  p + ggplot2::theme(legend.position = "bottom", legend.text = ggplot2::element_text(size = 7.2), legend.key.size = grid::unit(0.32, "cm")) +
+  p + ggplot2::theme(legend.position = "bottom", legend.text = ggplot2::element_text(size = 9.8), legend.key.size = grid::unit(0.42, "cm")) +
     ggplot2::guides(color = ggplot2::guide_legend(ncol = ncol_bottom, byrow = TRUE), shape = ggplot2::guide_legend(ncol = ncol_bottom, byrow = TRUE))
 }

@@ -101,6 +101,8 @@ def _standardize_packera_species_py(raw_val: Any, infraspecific_val: Any = None)
         return "Unassigned_Packera"
     if re.match(r"^(?:Morphotype|Ecotype|Complex)_[A-Za-z0-9_.-]+$", s_raw):
         return s_raw
+    if re.match(r"^(?:Packera|P\.)\s+(?:sp\.?\s+nov\.?|nov\.?\s+sp\.?|spec\.?\s+nov\.?|sp\.?\s+ined\.?)$", s_raw, flags=re.I):
+        return "Packera sp. nov."
 
     # Extract explicit infraspecific rank from raw string or companion column before binomial standardization
     infra_suffix = ""
@@ -159,6 +161,7 @@ def format_icn_taxon_mathtext(label_raw: Any, abbreviate_genus: bool = False) ->
         return "Unknown"
     if re.match(r"^(?:Morphotype|Ecotype|Complex|Unassigned|Cluster|Unknown)\b", s, flags=re.I):
         return s.replace("_", " ")
+    s = re.sub(r"^(Packera|P\.)\s+memmingeri(\b|$)", r"\1 ×memmingeri\2", s)
     tokens = s.split()
     if len(tokens) < 2 or not re.match(r"^[A-Z][a-z]+$", tokens[0]):
         return s.replace("_", " ")

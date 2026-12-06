@@ -35,21 +35,21 @@ add_projected_scale_north_gg <- function(p, bbox_proj) {
   if (!is.finite(span_x_m) || !is.finite(span_y_m) || span_x_m <= 0 || span_y_m <= 0) return(p)
   nice_km_opts <- c(25, 50, 100, 200, 250, 500, 1000)
   bar_km <- nice_km_opts[which.min(abs(nice_km_opts * 1000 - 0.20 * span_x_m))]
-  bx1 <- as.numeric(bbox_proj["xmax"]) - 0.075 * span_x_m
+  bx1 <- as.numeric(bbox_proj["xmax"]) - 0.065 * span_x_m
   bx0 <- bx1 - bar_km * 1000.0
-  by0 <- as.numeric(bbox_proj["ymin"]) + 0.085 * span_y_m
-  nx <- as.numeric(bbox_proj["xmax"]) - 0.07 * span_x_m
-  ny0 <- as.numeric(bbox_proj["ymax"]) - 0.14 * span_y_m
-  ny1 <- as.numeric(bbox_proj["ymax"]) - 0.055 * span_y_m
-  bg_pill <- grDevices::adjustcolor("#FFFFFF", alpha.f = 0.80)
+  by0 <- as.numeric(bbox_proj["ymin"]) + 0.075 * span_y_m
+  nx <- bx1 - 0.025 * span_x_m
+  ny0 <- by0 + 0.088 * span_y_m
+  ny1 <- by0 + 0.162 * span_y_m
+  bg_pill <- grDevices::adjustcolor("#FFFFFF", alpha.f = 0.85)
   p +
-    ggplot2::annotate("segment", x = bx0, xend = bx1, y = by0, yend = by0, linewidth = 2.0, color = bg_pill) +
-    ggplot2::annotate("segment", x = bx0, xend = bx1, y = by0, yend = by0, linewidth = 0.85, color = "#1F2937") +
-    ggplot2::annotate("label", x = 0.5 * (bx0 + bx1), y = by0 + 0.044 * span_y_m, label = paste0(bar_km, " km"), size = 2.6, color = "#1F2937", fill = bg_pill, linewidth = 0, label.padding = grid::unit(0.10, "lines")) +
-    ggplot2::annotate("segment", x = nx, xend = nx, y = ny0, yend = ny1, linewidth = 1.9, color = bg_pill) +
-    ggplot2::annotate("segment", x = nx, xend = nx, y = ny0, yend = ny1, linewidth = 0.75, color = "#1F2937",
-                      arrow = grid::arrow(length = grid::unit(0.14, "cm"), type = "open")) +
-    ggplot2::annotate("label", x = nx, y = ny1 + 0.032 * span_y_m, label = "N", fontface = "bold", size = 2.8, color = "#1F2937", fill = bg_pill, linewidth = 0, label.padding = grid::unit(0.10, "lines"))
+    ggplot2::annotate("segment", x = bx0, xend = bx1, y = by0, yend = by0, linewidth = 2.4, color = bg_pill) +
+    ggplot2::annotate("segment", x = bx0, xend = bx1, y = by0, yend = by0, linewidth = 1.05, color = "#1F2937") +
+    ggplot2::annotate("label", x = 0.5 * (bx0 + bx1), y = by0 + 0.040 * span_y_m, label = paste0(bar_km, " km"), size = 3.25, fontface = "bold", color = "#1F2937", fill = bg_pill, linewidth = 0, label.padding = grid::unit(0.12, "lines")) +
+    ggplot2::annotate("segment", x = nx, xend = nx, y = ny0, yend = ny1, linewidth = 2.1, color = bg_pill) +
+    ggplot2::annotate("segment", x = nx, xend = nx, y = ny0, yend = ny1, linewidth = 0.88, color = "#1F2937",
+                      arrow = grid::arrow(length = grid::unit(0.16, "cm"), type = "open")) +
+    ggplot2::annotate("label", x = nx, y = ny1 + 0.032 * span_y_m, label = "N", fontface = "bold", size = 3.4, color = "#1F2937", fill = bg_pill, linewidth = 0, label.padding = grid::unit(0.12, "lines"))
 }
 
 .na_basemap_cache <- new.env(hash = TRUE, parent = emptyenv())
@@ -58,7 +58,14 @@ add_projected_scale_north_gg <- function(p, bbox_proj) {
   k <- as.character(target_crs)[1L]
   hit <- get0(k, envir = .na_basemap_cache, inherits = FALSE)
   if (!is.null(hit)) return(hit)
-  if (!requireNamespace("sf", quietly = TRUE) || !requireNamespace("maps", quietly = TRUE)) return(list(land = NULL, states = NULL))
+  if (exists("load_canonical_na_sf", mode = "function")) {
+    res_c <- load_canonical_na_sf(target_crs = target_crs, allow_download = FALSE)
+    if (!is.null(res_c$states)) {
+      assign(k, res_c, envir = .na_basemap_cache)
+      return(res_c)
+    }
+  }
+  if (!requireNamespace("sf", quietly = TRUE) || !requireNamespace("maps", quietly = TRUE)) return(list(land = NULL, states = NULL, lakes = NULL, land_terrestrial = NULL))
   old_s2 <- tryCatch(suppressMessages(sf::sf_use_s2(FALSE)), error = function(e) NULL)
   on.exit(if (!is.null(old_s2)) tryCatch(suppressMessages(sf::sf_use_s2(old_s2)), error = function(e) NULL), add = TRUE)
   na_sf <- tryCatch({
@@ -71,27 +78,32 @@ add_projected_scale_north_gg <- function(p, bbox_proj) {
     sf_usa <- if (is.na(sf::st_crs(sf_usa))) sf::st_set_crs(sf_usa, 4326) else sf::st_transform(sf_usa, 4326)
     sf::st_transform(suppressWarnings(sf::st_make_valid(sf_usa)), target_crs)
   }, error = function(e) NULL)
-  res <- list(land = na_sf, states = bg_sf)
+  res <- list(land = na_sf, states = bg_sf, lakes = NULL, land_terrestrial = na_sf)
   if (!is.null(bg_sf)) assign(k, res, envir = .na_basemap_cache)
   res
 }
 
-build_na_projected_basemap_gg <- function(lon_vec, lat_vec, target_crs = 5070L) {
-  lon <- suppressWarnings(as.numeric(lon_vec)); lat <- suppressWarnings(as.numeric(lat_vec))
-  ok <- is.finite(lon) & is.finite(lat) & lat >= 10 & lat <= 75 & lon >= -170 & lon <= -50
-  lon_use <- if (any(ok)) lon[ok] else c(-96.0, -75.0); lat_use <- if (any(ok)) lat[ok] else c(30.0, 44.0)
-  pad_lon <- max(2.2, 0.14 * diff(range(lon_use))); pad_lat <- max(1.8, 0.14 * diff(range(lat_use)))
-  xlim_ll <- c(max(-168, min(lon_use) - pad_lon), min(-52, max(lon_use) + pad_lon))
-  ylim_ll <- c(max(18, min(lat_use) - pad_lat), min(72, max(lat_use) + pad_lat))
+build_na_projected_basemap_gg <- function(lon_vec, lat_vec, target_crs = 5070L, geographic_scope = "auto", narrow_km = 500.0) {
+  fr <- if (exists("resolve_map_framing_ll", mode = "function")) {
+    resolve_map_framing_ll(lon_vec, lat_vec, geographic_scope = geographic_scope, narrow_km = narrow_km)
+  } else {
+    lon <- suppressWarnings(as.numeric(lon_vec)); lat <- suppressWarnings(as.numeric(lat_vec))
+    ok <- is.finite(lon) & is.finite(lat) & lat >= 10 & lat <= 75 & lon >= -170 & lon <= -50
+    lu <- if (any(ok)) lon[ok] else c(-96.0, -75.0); la <- if (any(ok)) lat[ok] else c(30.0, 44.0)
+    pl <- max(2.2, 0.14 * diff(range(lu))); pa <- max(1.8, 0.14 * diff(range(la)))
+    list(xlim = c(max(-168, min(lu) - pl), min(-52, max(lu) + pl)), ylim = c(max(18, min(la) - pa), min(72, max(la) + pa)), has_western_outliers = FALSE, is_narrow_endemic = FALSE, all_lon = lu, all_lat = la)
+  }
+  xlim_ll <- fr$xlim; ylim_ll <- fr$ylim
 
   can_sf <- requireNamespace("sf", quietly = TRUE) && requireNamespace("maps", quietly = TRUE)
   if (isTRUE(can_sf)) {
-    sf_pair <- .get_cached_na_sf(target_crs); na_sf <- sf_pair$land; bg_sf <- sf_pair$states
+    sf_pair <- .get_cached_na_sf(target_crs); na_sf <- sf_pair$land; bg_sf <- sf_pair$states; lk_sf <- sf_pair$lakes
 
     bbox_proj <- tryCatch({
       pts_bb <- sf::st_sfc(
         sf::st_point(c(xlim_ll[1], ylim_ll[1])), sf::st_point(c(xlim_ll[2], ylim_ll[1])),
         sf::st_point(c(xlim_ll[2], ylim_ll[2])), sf::st_point(c(xlim_ll[1], ylim_ll[2])),
+        sf::st_point(c(0.5 * sum(xlim_ll), ylim_ll[2])),
         crs = 4326
       )
       sf::st_bbox(sf::st_transform(pts_bb, target_crs))
@@ -99,11 +111,10 @@ build_na_projected_basemap_gg <- function(lon_vec, lat_vec, target_crs = 5070L) 
 
     if (!is.null(bg_sf) && !is.null(bbox_proj)) {
       p_base <- ggplot2::ggplot()
-      if (!is.null(na_sf)) {
-        p_base <- p_base + ggplot2::geom_sf(data = na_sf, fill = "#FAFAFA", color = "#CBD5E1", linewidth = 0.30)
-      }
+      if (!is.null(na_sf)) p_base <- p_base + ggplot2::geom_sf(data = na_sf, fill = "#FAFAFA", color = "#CBD5E1", linewidth = 0.30)
+      p_base <- p_base + ggplot2::geom_sf(data = bg_sf, fill = "#FAFAFA", color = "#CBD5E1", linewidth = 0.28)
+      if (!is.null(lk_sf)) p_base <- p_base + ggplot2::geom_sf(data = lk_sf, fill = "#EEF4F8", color = "#94A3B8", linewidth = 0.24)
       p_base <- p_base +
-        ggplot2::geom_sf(data = bg_sf, fill = "#FAFAFA", color = "#CBD5E1", linewidth = 0.28) +
         ggplot2::coord_sf(
           crs = target_crs,
           xlim = c(as.numeric(bbox_proj["xmin"]), as.numeric(bbox_proj["xmax"])),
@@ -117,7 +128,7 @@ build_na_projected_basemap_gg <- function(lon_vec, lat_vec, target_crs = 5070L) 
         ) +
         ggplot2::labs(x = NULL, y = NULL)
       p_base <- add_projected_scale_north_gg(p_base, bbox_proj)
-      return(list(plot = p_base, projected = TRUE, crs = target_crs, xlim = xlim_ll, ylim = ylim_ll, bbox_proj = bbox_proj))
+      return(list(plot = p_base, projected = TRUE, crs = target_crs, xlim = xlim_ll, ylim = ylim_ll, bbox_proj = bbox_proj, frame_info = fr))
     }
   }
 
@@ -210,6 +221,9 @@ PACKERA_MORPH_TRAIT_LABEL_DICT <- c(
 )
 
 format_morph_trait_labels <- function(var_names) {
+  if (exists("humanize_trait_or_axis_label_r", mode = "function")) {
+    return(humanize_trait_or_axis_label_r(var_names, base_dict = PACKERA_MORPH_TRAIT_LABEL_DICT))
+  }
   vapply(as.character(var_names), function(nm) {
     if (is.na(nm) || !nzchar(trimws(nm))) return("")
     base_nm <- sub("_(std|scaled)$", "", trimws(nm))

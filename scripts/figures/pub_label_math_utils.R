@@ -1,0 +1,203 @@
+if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
+# ==============================================================================
+# Module: scripts/figures/pub_label_math_utils.R
+# Exact SI-unit botanical trait humanizer, P-value inequality formatter,
+# mixed-rank ICN plotmath parser, no-orphan line wrapper, and shared ordination
+# symbol/Type legend strip. Pure POSIX ERE; 300-DPI PNG-only.
+# ==============================================================================
+
+PACKERA_DISPLAY_NOTHOSPECIES_EPITHETS <- c("memmingeri")
+
+promote_display_nothospecies_r <- function(label_vec) {
+  xv <- as.character(label_vec)
+  if (length(xv) == 0L) return(character(0))
+  vapply(xv, function(s) {
+    if (is.na(s) || !nzchar(trimws(s))) return(s)
+    s_tr <- trimws(s)
+    for (ep in PACKERA_DISPLAY_NOTHOSPECIES_EPITHETS) {
+      pat_full <- paste0("^(Packera|P\\.)[[:space:]]+", ep, "($|[^a-z-])")
+      if (grepl(pat_full, s_tr) && !grepl("\u00d7", s_tr, fixed = TRUE)) {
+        s_tr <- sub(paste0("^(Packera|P\\.)[[:space:]]+(", ep, ")"), "\\1 \u00d7\\2", s_tr)
+      }
+    }
+    s_tr
+  }, character(1), USE.NAMES = FALSE)
+}
+
+format_pub_pvalue_r <- function(p_val, prefix = "P", digits = 2L) {
+  pv <- suppressWarnings(as.numeric(p_val))
+  if (length(pv) == 0L) return(character(0))
+  vapply(pv, function(p) {
+    if (!is.finite(p) || p < 0) return(paste0(prefix, " = NA"))
+    if (p < 0.0001) return(paste0(prefix, " < 0.0001"))
+    if (p < 0.01) return(sprintf("%s = %.4f", prefix, p))
+    sprintf("%s = %.*g", prefix, as.integer(digits), p)
+  }, character(1), USE.NAMES = FALSE)
+}
+
+PACKERA_SI_TRAIT_EXTRA_DICT <- c(
+  "involucre_height_mm" = "Involucre Height (mm)",
+  "involucre_width_mm" = "Involucre Width (mm)",
+  "plant_height_cm" = "Plant Height (cm)",
+  "log_centsize" = "Log Centroid Size",
+  "log_centsize_mm" = "Log Centroid Size (mm)",
+  "log_area_mm2" = "Log Lamina Area (mm\u00b2)",
+  "log_leaf_area_mm2" = "Log Lamina Area (mm\u00b2)",
+  "blade_length_mm" = "Lamina Length (mm)",
+  "blade_width_mm" = "Lamina Width (mm)",
+  "petiole_length_mm" = "Petiole Length (mm)",
+  "petiole_width_mm" = "Petiole Width (mm)",
+  "tooth_freq_per_cm" = "Margin Tooth Density (teeth/cm)",
+  "sinus_depth_ratio" = "Sinus Indentation Depth Ratio",
+  "lateral_lobe_count" = "Lateral Lobe Pairs",
+  "auricle_clasping_index" = "Auriculate Stem-Clasping Score",
+  "phyllary_melanism_score" = "Phyllary Tip Melanism Index",
+  "corymb_interhead_mm" = "Corymb Inter-Capitulum Spacing (mm)",
+  "corymb_compactness" = "Corymb Compactness Ratio",
+  "root_spread_mm" = "Rhizome & Stolon Crown Spread (mm)",
+  "vest_floccose_wool_frac" = "Floccose Wool Coverage Fraction",
+  "vest_tomentum_contrast" = "Lamina Tomentum Contrast (CIE L*)",
+  "vest_glabrate_index" = "Glabrate Surface Index",
+  "s_dev" = "Developmental Shoot Position (s_dev)"
+)
+
+humanize_trait_or_axis_label_r <- function(var_names, base_dict = NULL) {
+  vapply(as.character(var_names), function(nm) {
+    if (is.na(nm) || !nzchar(trimws(nm))) return("")
+    base_nm <- sub("_(std|scaled|resid|raw)$", "", trimws(nm))
+    if (!is.null(base_dict) && base_nm %in% names(base_dict)) {
+      lbl0 <- unname(base_dict[[base_nm]])
+      return(gsub("log mm\\^2", "log mm\u00b2", gsub("\\(deg\\)", "(\u00b0)", lbl0)))
+    }
+    if (base_nm %in% names(PACKERA_SI_TRAIT_EXTRA_DICT)) return(unname(PACKERA_SI_TRAIT_EXTRA_DICT[[base_nm]]))
+    if (grepl("^ECT_PC[0-9]+$", base_nm)) return(sub("^ECT_PC([0-9]+)$", "Topological ECT PC\\1", base_nm))
+    if (grepl("^Cauline_ECT_PC[0-9]+$", base_nm, ignore.case = TRUE)) return(sub("^Cauline_ECT_PC([0-9]+)$", "Cauline ECT PC\\1", base_nm, ignore.case = TRUE))
+    if (grepl("^Basal_ECT_PC[0-9]+$", base_nm, ignore.case = TRUE)) return(sub("^Basal_ECT_PC([0-9]+)$", "Basal ECT PC\\1", base_nm, ignore.case = TRUE))
+    if (grepl("^PC[0-9]+$", base_nm)) return(sub("^PC([0-9]+)$", "EFA Morphometric PC\\1", base_nm))
+    if (grepl("^vest_", base_nm)) base_nm <- paste0("vestiture_", sub("^vest_", "", base_nm))
+
+    unit_sfx <- ""
+    if (grepl("_per_cm$", base_nm)) { unit_sfx <- " (/cm)"; base_nm <- sub("_per_cm$", "", base_nm) }
+    else if (grepl("_per_mm$", base_nm)) { unit_sfx <- " (/mm)"; base_nm <- sub("_per_mm$", "", base_nm) }
+    else if (grepl("_mm2$", base_nm)) { unit_sfx <- " (mm\u00b2)"; base_nm <- sub("_mm2$", "", base_nm) }
+    else if (grepl("_cm2$", base_nm)) { unit_sfx <- " (cm\u00b2)"; base_nm <- sub("_cm2$", "", base_nm) }
+    else if (grepl("_mm$", base_nm)) { unit_sfx <- " (mm)"; base_nm <- sub("_mm$", "", base_nm) }
+    else if (grepl("_cm$", base_nm)) { unit_sfx <- " (cm)"; base_nm <- sub("_cm$", "", base_nm) }
+    else if (grepl("_km$", base_nm)) { unit_sfx <- " (km)"; base_nm <- sub("_km$", "", base_nm) }
+    else if (grepl("_m$", base_nm)) { unit_sfx <- " (m)"; base_nm <- sub("_m$", "", base_nm) }
+    else if (grepl("_deg$", base_nm)) { unit_sfx <- " (\u00b0)"; base_nm <- sub("_deg$", "", base_nm) }
+    else if (grepl("_pct$", base_nm)) { unit_sfx <- " (%)"; base_nm <- sub("_pct$", "", base_nm) }
+
+    clean_t <- tools::toTitleCase(gsub("_", " ", base_nm))
+    clean_t <- gsub("(^|[[:space:]])Log1p([[:space:]]|$)", "\\1Log(1+x)\\2", clean_t)
+    clean_t <- gsub("(^|[[:space:]])Cie([[:space:]]|$)", "\\1CIE\\2", clean_t)
+    clean_t <- gsub("(^|[[:space:]])Ect([[:space:]]|$)", "\\1ECT\\2", clean_t)
+    clean_t <- gsub("(^|[[:space:]])Efa([[:space:]]|$)", "\\1EFA\\2", clean_t)
+    clean_t <- gsub("(^|[[:space:]])Iqr([[:space:]]|$)", "\\1IQR\\2", clean_t)
+    paste0(clean_t, unit_sfx)
+  }, character(1), USE.NAMES = FALSE)
+}
+
+wrap_no_orphan_units_r <- function(txt_vec, width = 34L) {
+  xv <- as.character(txt_vec)
+  if (length(xv) == 0L) return(character(0))
+  u <- unique(xv)
+  ur <- vapply(u, function(s) {
+    if (is.na(s) || !nzchar(trimws(s))) return("")
+    s_clean <- gsub("deg C", "\u00b0C", gsub("H2O", "H\u2082O", gsub("g/cm3", "g/cm\u00b3", trimws(s), fixed = TRUE), fixed = TRUE), fixed = TRUE)
+    # Protect spaces inside short parenthetical units from strwrap line splitting
+    m_par <- regexpr("\\([^()]{1,18}\\)$", s_clean)
+    if (m_par > 0L) {
+      pre <- substr(s_clean, 1L, m_par - 1L)
+      par_tok <- gsub(" ", "\u00a0", substr(s_clean, m_par, nchar(s_clean)), fixed = TRUE)
+      s_clean <- paste0(pre, par_tok)
+    }
+    wrapped <- paste(strwrap(s_clean, width = as.integer(width)), collapse = "\n")
+    gsub("\u00a0", " ", wrapped, fixed = TRUE)
+  }, character(1), USE.NAMES = FALSE)
+  ur[match(xv, u)]
+}
+
+format_icn_repel_plotmath_vec <- function(lbl_vec, bold_all = FALSE) {
+  xv <- promote_display_nothospecies_r(as.character(lbl_vec))
+  if (length(xv) == 0L) return(character(0))
+  vapply(xv, function(s) {
+    if (is.na(s) || !nzchar(trimws(s))) return('""')
+    s_tr <- trimws(s)
+    # Detect optional trailing count or tag such as " (n=12)" or " [Harvard_001]"
+    suf_txt <- ""
+    m_suf <- regexpr("[[:space:]]+(\\([^()]+\\)|\\[[^][]+\\])$", s_tr)
+    if (m_suf > 1L) {
+      suf_txt <- substr(s_tr, m_suf, nchar(s_tr))
+      s_tr <- trimws(substr(s_tr, 1L, m_suf - 1L))
+    }
+    is_nonlatin <- grepl("^(Morphotype|Ecotype|Complex|Cluster|Deme|Unknown|Unassigned|Novel|Entity|Other|Outgroup|Sector|Lineage|Ancestral)", s_tr, ignore.case = TRUE) ||
+      !grepl("^[A-Z][a-z.]*[[:space:]]+", s_tr)
+    esc_fn <- if (exists(".esc_plotmath_str", mode = "function")) .esc_plotmath_str else function(z) gsub('"', '\\"', z, fixed = TRUE)
+    if (is_nonlatin || !exists(".icn_taxon_plotmath_str", mode = "function")) {
+      plain_s <- paste0(gsub("_", " ", s_tr), suf_txt)
+      return(if (isTRUE(bold_all)) sprintf('bold("%s")', esc_fn(plain_s)) else sprintf('"%s"', esc_fn(plain_s)))
+    }
+    pm_core <- .icn_taxon_plotmath_str(s_tr, bold_all = bold_all)
+    if (nzchar(suf_txt)) {
+      suf_pm <- if (isTRUE(bold_all)) sprintf('bold("%s")', esc_fn(trimws(suf_txt))) else sprintf('"%s"', esc_fn(trimws(suf_txt)))
+      pm_core <- paste0(pm_core, " ~ ", suf_pm)
+    }
+    ok_parse <- tryCatch({ parse(text = pm_core); TRUE }, error = function(e) FALSE)
+    if (isTRUE(ok_parse)) pm_core else sprintf('"%s"', esc_fn(paste0(s_tr, suf_txt)))
+  }, character(1), USE.NAMES = FALSE)
+}
+
+extract_type_obstacles_df <- function(df, x_col, y_col, show_uncertain_coord = FALSE) {
+  empty_obs <- data.frame(ox = numeric(0), oy = numeric(0))
+  if (is.null(df) || !is.data.frame(df) || nrow(df) == 0L || !all(c(x_col, y_col) %in% names(df))) return(empty_obs)
+  if (!exists("classify_type_plot_tier_r", mode = "function")) return(empty_obs)
+  tiers <- classify_type_plot_tier_r(df)
+  keep <- tiers != "None" & (isTRUE(show_uncertain_coord) | tiers != "Passive_Type_Uncertain_Coord")
+  xv <- suppressWarnings(as.numeric(df[[x_col]])); yv <- suppressWarnings(as.numeric(df[[y_col]]))
+  ok <- keep & is.finite(xv) & is.finite(yv)
+  if (!any(ok)) return(empty_obs)
+  data.frame(ox = xv[ok], oy = yv[ok])
+}
+
+build_ordination_symbol_key_gg <- function(df = NULL, is_high_n = TRUE, show_uncertain_coord = FALSE, contour_pct = 50L) {
+  if (!exists("extract_shared_legend_gg", mode = "function")) return(NULL)
+  tiers <- if (!is.null(df) && is.data.frame(df) && nrow(df) > 0L && exists("classify_type_plot_tier_r", mode = "function")) {
+    classify_type_plot_tier_r(df)
+  } else character(0)
+  has_conf <- any(tiers == "Confirmed_Type_Control")
+  has_syn <- any(tiers == "Type_Synonymy_Candidate")
+  has_unc <- isTRUE(show_uncertain_coord) && any(tiers == "Passive_Type_Uncertain_Coord")
+
+  items <- character(0); cols <- character(0); shps <- integer(0); ltys <- character(0); lws <- numeric(0)
+  add_k <- function(lbl, col, shp, lty, lw) {
+    items <<- c(items, lbl); cols <<- c(cols, col); shps <<- c(shps, as.integer(shp)); ltys <<- c(ltys, lty); lws <<- c(lws, lw)
+  }
+  if (isTRUE(is_high_n)) {
+    add_k(sprintf("%d%% Core Contour", as.integer(contour_pct)), "#1E293B", NA_integer_, "solid", 0.95)
+    add_k("2D Kernel Density", "#94A3B8", NA_integer_, "dotted", 0.75)
+    add_k("Group Medoid", "#0072B2", 1L, "blank", 0.0)
+  }
+  if (has_conf) add_k("Confirmed Type Control", "#332288", 23L, "blank", 0.0)
+  if (has_syn) add_k("Type Synonymy Candidate", "#882255", 24L, "blank", 0.0)
+  if (has_unc) add_k("Uncertain-Coord Type", "#64748B", 1L, "blank", 0.0)
+  if (length(items) == 0L) return(NULL)
+
+  dk <- data.frame(x = seq_along(items), y = 1.0, item = factor(items, levels = items), stringsAsFactors = FALSE)
+  names(cols) <- items; names(shps) <- items; names(ltys) <- items
+  p0 <- ggplot2::ggplot(dk, ggplot2::aes(x = .data$x, y = .data$y, color = .data$item, shape = .data$item, linetype = .data$item)) +
+    ggplot2::geom_line(linewidth = 0.9) +
+    ggplot2::geom_point(size = 3.1, stroke = 1.05, fill = NA) +
+    ggplot2::scale_color_manual(values = cols, name = "Symbol & Nomenclatural Key:") +
+    ggplot2::scale_shape_manual(values = shps, name = "Symbol & Nomenclatural Key:") +
+    ggplot2::scale_linetype_manual(values = ltys, name = "Symbol & Nomenclatural Key:") +
+    ggplot2::guides(color = ggplot2::guide_legend(nrow = 1L, byrow = TRUE, override.aes = list(linewidth = lws, shape = shps, size = 3.1, stroke = 1.05, fill = NA))) +
+    theme_packera_pub(base_size = 11.2) +
+    ggplot2::theme(
+      legend.position = "bottom",
+      legend.title = ggplot2::element_text(face = "bold", size = 10.4),
+      legend.text = ggplot2::element_text(size = 10.0, margin = ggplot2::margin(r = 8)),
+      legend.margin = ggplot2::margin(2, 6, 2, 6)
+    )
+  extract_shared_legend_gg(p0, position = "bottom")
+}

@@ -116,7 +116,7 @@ def build_focal_stage6b_markdown_section(
     key_md_p = s6_rep_dir / "varietal_dichotomous_key.md"
     key_md = key_md_p.read_text(encoding="utf-8").strip() if key_md_p.is_file() else ""
     s6_tq = s6_rep_dir.parents[1] / "data" / "tables" / "triage_queue.csv"
-    if s6_tq.is_file() and ("Calibrated Indented Key" in key_md or (not key_md and audit_rows)):
+    if s6_tq.is_file() and ("Calibrated Indented Key" in key_md or not key_md):
         fresh_md = build_stage6_infraspecific_fsus_key_md(
             s6_tq,
             audit_p if audit_p.is_file() else None,
@@ -128,7 +128,7 @@ def build_focal_stage6b_markdown_section(
             key_md = fresh_md
             key_md_p.write_text(fresh_md + "\n", encoding="utf-8")
 
-    if not audit_rows and not forma_rows:
+    if not audit_rows and not forma_rows and not key_md:
         return [], []
 
     lines: List[str] = [

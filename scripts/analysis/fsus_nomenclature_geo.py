@@ -208,6 +208,28 @@ def format_fsus_taxon_terminal(
     bmap = backbone_map or {}
     if not clean:
         return "***Packera*** sp.", ""
+    if concept_row and bool(concept_row.get("is_novel_entity")):
+        rk_nov = str(concept_row.get("recommended_rank") or "").strip()
+        eid_n = str(concept_row.get("novel_entity_id") or "").strip()
+        loc_s = str(concept_row.get("short_loc") or "").strip()
+        idx_n = int(concept_row.get("novel_index") or 1)
+        cats_n = str(concept_row.get("catalog_numbers") or eid_n).replace(";", ", ").strip()
+        syn_cand = f"[candidate voucher(s), not published types: {cats_n}]" if cats_n else ""
+        tag_bits = [b for b in (loc_s, eid_n) if b]
+        if rk_nov in {"Recommended_New_Species", "Candidate_New_Species_Pending_DNA"}:
+            if parent_species and parent_species.startswith("Packera "):
+                tag_bits.append(f"aff. *{parent_species}*")
+            if rk_nov == "Candidate_New_Species_Pending_DNA":
+                tag_bits.append("pending DNA")
+            return f"***Packera*** sp. {idx_n} [{'; '.join(tag_bits)}] ined.", syn_cand
+        sp_bin = parent_species if parent_species.startswith("Packera ") else clean
+        sp_auth = (
+            CURATED_SPECIES_AUTHORSHIP.get(sp_bin)
+            or normalize_author_spacing(str((bmap.get(sp_bin) or {}).get("accepted_authorship") or ""))
+        )
+        sp_fmt = f"***{sp_bin}*** {sp_auth}".strip() if sp_auth else f"***{sp_bin}***"
+        return f"{sp_fmt} var. {idx_n} [{'; '.join(tag_bits)}] ined.", syn_cand
+
     if "sp. nov." in clean or "var. nov." in clean or clean.startswith("Putative_Novel"):
         return clean, ""
 

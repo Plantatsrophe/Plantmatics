@@ -166,27 +166,28 @@ resolve_plot_group_labels <- function(df, cda_res = NULL, gmm_res = NULL, group_
   resolve_taxon_or_rank_vector(df)
 }
 
-theme_packera_pub <- function(base_size = 10.2) {
+theme_packera_pub <- function(base_size = 11.8) {
   ggplot2::theme_bw(base_size = base_size, base_family = "sans") +
     ggplot2::theme(
-      plot.title = ggplot2::element_text(face = "bold", size = base_size + 0.8, hjust = 0, color = "#111827"),
-      plot.subtitle = ggplot2::element_text(size = base_size - 1.1, hjust = 0, color = "#4B5563"),
-      axis.title = ggplot2::element_text(size = base_size - 0.3, color = "#1F2937"),
-      axis.text = ggplot2::element_text(size = base_size - 1.1, color = "#1F2937"),
-      panel.border = ggplot2::element_rect(color = "#9CA3AF", fill = NA, linewidth = 0.65),
+      plot.title = ggplot2::element_text(face = "bold", size = base_size + 1.1, hjust = 0, color = "#111827"),
+      plot.subtitle = ggplot2::element_text(size = base_size - 0.9, hjust = 0, color = "#4B5563"),
+      axis.title = ggplot2::element_text(face = "bold", size = base_size - 0.2, color = "#1F2937"),
+      axis.text = ggplot2::element_text(size = base_size - 0.9, color = "#1F2937"),
+      panel.border = ggplot2::element_rect(color = "#9CA3AF", fill = NA, linewidth = 0.68),
       panel.grid.major = ggplot2::element_line(color = "#E5E7EB", linewidth = 0.35, linetype = "dotted"),
       panel.grid.minor = ggplot2::element_blank(),
       strip.background = ggplot2::element_rect(fill = "#F3F4F6", color = "#D1D5DB", linewidth = 0.5),
-      strip.text = ggplot2::element_text(face = "bold", size = base_size - 0.8, color = "#111827"),
+      strip.text = ggplot2::element_text(face = "bold", size = base_size - 0.6, color = "#111827"),
       legend.background = ggplot2::element_rect(fill = "white", color = "#D1D5DB", linewidth = 0.4),
       legend.key = ggplot2::element_rect(fill = NA, color = NA),
-      legend.title = ggplot2::element_text(face = "bold", size = base_size - 1.0),
-      legend.text = ggplot2::element_text(size = base_size - 1.3),
-      plot.margin = ggplot2::margin(6, 8, 6, 8, unit = "pt")
+      legend.title = ggplot2::element_text(face = "bold", size = base_size - 0.7),
+      legend.text = ggplot2::element_text(size = base_size - 1.0),
+      plot.margin = ggplot2::margin(7, 9, 7, 9, unit = "pt")
     )
 }
 
 wrap_clean_label_r <- function(txt_vec, width = 28L) {
+  if (exists("wrap_no_orphan_units_r", mode = "function")) return(wrap_no_orphan_units_r(txt_vec, width = width))
   xv <- as.character(txt_vec); if (length(xv) == 0L) return(character(0))
   u <- unique(xv)
   ur <- vapply(u, function(s) {
@@ -196,35 +197,44 @@ wrap_clean_label_r <- function(txt_vec, width = 28L) {
   ur[match(xv, u)]
 }
 
-add_centroid_repel_labels_gg <- function(p, cent_df, x_col, y_col, label_col, color_col = NULL, size = 2.85, allow_ggrepel = TRUE) {
+add_centroid_repel_labels_gg <- function(p, cent_df, x_col, y_col, label_col, color_col = NULL, size = 3.55, allow_ggrepel = TRUE, obstacle_df = NULL) {
   if (is.null(cent_df) || nrow(cent_df) == 0L) return(p)
-  xc <- as.character(x_col)[1L]
-  yc <- as.character(y_col)[1L]
-  lc <- as.character(label_col)[1L]
+  xc <- as.character(x_col)[1L]; yc <- as.character(y_col)[1L]; lc <- as.character(label_col)[1L]
   if (!all(c(xc, yc, lc) %in% names(cent_df))) return(p)
-  xv <- suppressWarnings(as.numeric(cent_df[[xc]]))
-  yv <- suppressWarnings(as.numeric(cent_df[[yc]]))
+  xv <- suppressWarnings(as.numeric(cent_df[[xc]])); yv <- suppressWarnings(as.numeric(cent_df[[yc]]))
   lv <- as.character(cent_df[[lc]])
   has_col <- !is.null(color_col) && length(color_col) > 0L && nzchar(as.character(color_col)[1L]) && (as.character(color_col)[1L] %in% names(cent_df))
   cv <- if (has_col) as.character(cent_df[[as.character(color_col)[1L]]]) else rep("#111827", nrow(cent_df))
   ok <- is.finite(xv) & is.finite(yv) & !is.na(lv) & nzchar(trimws(lv))
   if (!any(ok)) return(p)
-  rep_df <- data.frame(rx = xv[ok], ry = yv[ok], rlbl = lv[ok], rcol = cv[ok], stringsAsFactors = FALSE)
-  is_latin <- all(grepl("^[A-Z][a-z.]*[[:space:]]+[a-z]", rep_df$rlbl))
-  face_use <- if (is_latin) "italic" else "plain"
-  sz_num <- as.numeric(size)[1L]
+  use_pm <- exists("format_icn_repel_plotmath_vec", mode = "function")
+  rlbl_use <- if (use_pm) format_icn_repel_plotmath_vec(lv[ok], bold_all = FALSE) else lv[ok]
+  rep_df <- data.frame(rx = xv[ok], ry = yv[ok], rlbl = rlbl_use, rcol = cv[ok], stringsAsFactors = FALSE)
+  sz_num <- max(3.25, as.numeric(size)[1L])
   if (isTRUE(allow_ggrepel) && requireNamespace("ggrepel", quietly = TRUE)) {
+    rep_with_obs <- rep_df
+    if (!is.null(obstacle_df) && is.data.frame(obstacle_df) && nrow(obstacle_df) > 0L && all(c("ox", "oy") %in% names(obstacle_df))) {
+      ox <- suppressWarnings(as.numeric(obstacle_df$ox)); oy <- suppressWarnings(as.numeric(obstacle_df$oy))
+      ok_o <- is.finite(ox) & is.finite(oy)
+      if (any(ok_o)) {
+        obs_rows <- data.frame(rx = ox[ok_o], ry = oy[ok_o], rlbl = rep(if (use_pm) "" else "", sum(ok_o)), rcol = rep(rep_df$rcol[1L], sum(ok_o)), stringsAsFactors = FALSE)
+        rep_with_obs <- rbind(rep_df, obs_rows)
+      }
+    }
     rep_fmls <- names(formals(ggrepel::geom_label_repel))
     base_args <- list(
-      data = rep_df,
-      fill = grDevices::adjustcolor("white", alpha.f = 0.88),
+      data = rep_with_obs,
+      fill = grDevices::adjustcolor("white", alpha.f = 0.90),
       size = sz_num,
-      fontface = face_use,
+      parse = use_pm,
       show.legend = FALSE,
       inherit.aes = FALSE
     )
-    if ("max.overlaps" %in% rep_fmls) base_args$max.overlaps <- 50
-    if ("box.padding" %in% rep_fmls) base_args$box.padding <- 0.28
+    if (!use_pm) base_args$fontface <- if (all(grepl("^[A-Z][a-z.]*[[:space:]]+[a-z]", rep_df$rlbl))) "italic" else "plain"
+    if ("seed" %in% rep_fmls) base_args$seed <- 42L
+    if ("max.overlaps" %in% rep_fmls) base_args$max.overlaps <- 60
+    if ("box.padding" %in% rep_fmls) base_args$box.padding <- 0.30
+    if ("point.padding" %in% rep_fmls) base_args$point.padding <- 0.24
     if (has_col) {
       base_args$mapping <- ggplot2::aes(x = .data$rx, y = .data$ry, label = .data$rlbl, color = .data$rcol)
     } else {
@@ -238,28 +248,21 @@ add_centroid_repel_labels_gg <- function(p, cent_df, x_col, y_col, label_col, co
     return(p + ggplot2::geom_label(
       data = rep_df,
       mapping = ggplot2::aes(x = .data$rx, y = .data$ry, label = .data$rlbl, color = .data$rcol),
-      fill = grDevices::adjustcolor("white", alpha.f = 0.86),
-      size = sz_num,
-      fontface = face_use,
-      show.legend = FALSE,
-      inherit.aes = FALSE
+      fill = grDevices::adjustcolor("white", alpha.f = 0.88),
+      size = sz_num, parse = use_pm, show.legend = FALSE, inherit.aes = FALSE
     ))
   }
   p + ggplot2::geom_label(
     data = rep_df,
     mapping = ggplot2::aes(x = .data$rx, y = .data$ry, label = .data$rlbl),
-    fill = grDevices::adjustcolor("white", alpha.f = 0.86),
-    color = "#111827",
-    size = sz_num,
-    fontface = face_use,
-    show.legend = FALSE,
-    inherit.aes = FALSE
+    fill = grDevices::adjustcolor("white", alpha.f = 0.88), color = "#111827",
+    size = sz_num, parse = use_pm, show.legend = FALSE, inherit.aes = FALSE
   )
 }
 
 empty_packera_panel_gg <- function(
     title = "", msg = "No data available", subtitle = NULL,
-    void_theme = FALSE, base_size = 9.3, text_size = 3.25, text_color = "#6B7280"
+    void_theme = FALSE, base_size = 11.4, text_size = 3.85, text_color = "#6B7280"
 ) {
   p <- ggplot2::ggplot() +
     ggplot2::annotate("text", x = 0.5, y = 0.5, label = msg, size = text_size, color = text_color) +
@@ -289,7 +292,9 @@ if (!exists(".__PLANTMATICS_THEME_PUB_LOADED__", envir = .load_env, inherits = F
     !exists("get_combinatorial_palette_r", envir = .load_env, mode = "function", inherits = FALSE)) {
   .cmn_r <- normalizePath(file.path(.fig_self_dir, "..", "core", "db_r_common_utils.R"), mustWork = FALSE)
   if (!exists("is_packera_skip_figures", mode = "function") && file.exists(.cmn_r)) source(.cmn_r, local = .load_env)
+  if (file.exists(file.path(.fig_self_dir, "pub_label_math_utils.R"))) source(file.path(.fig_self_dir, "pub_label_math_utils.R"), local = .load_env)
   source(file.path(.fig_self_dir, "icn_palette_utils.R"), local = .load_env)
+  if (file.exists(file.path(.fig_self_dir, "basemap_canonical_na.R"))) source(file.path(.fig_self_dir, "basemap_canonical_na.R"), local = .load_env)
   source(file.path(.resolve_self_dir("scripts/figures", "basemap_exemplar_utils.R"), "basemap_exemplar_utils.R"), local = .load_env)
   source(file.path(.resolve_self_dir("scripts/figures", "pub_high_n_plot_utils.R"), "pub_high_n_plot_utils.R"), local = .load_env)
   assign(".__PLANTMATICS_THEME_PUB_LOADED__", TRUE, envir = .load_env)

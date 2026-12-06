@@ -186,12 +186,15 @@ def _format_flowering_months(rows: Sequence[Mapping[str, Any]]) -> Tuple[str, Op
     for r in rows:
         doy = _to_float(r.get("doy"))
         m_val = _to_float(r.get("month"))
+        cap_c = _to_float(r.get("capitula_count"))
+        p_state = str(r.get("voucher_phenological_state") or "").strip().lower()
+        explicitly_sterile = (cap_c is not None and cap_c == 0.0) or p_state in {"vegetative", "sterile"}
         is_anth = _is_truthy(r.get("is_active_anthesis")) or _is_truthy(r.get("is_verified_anthesis"))
         if is_anth and doy is not None and 30 <= doy <= 320:
             anthesis_doys.append(doy)
-        elif doy is not None and 35 <= doy <= 305:
+        elif not explicitly_sterile and doy is not None and 35 <= doy <= 305:
             fallback_months.append(_doy_to_month(doy))
-        elif m_val is not None and 2 <= int(round(m_val)) <= 10:
+        elif not explicitly_sterile and m_val is not None and 2 <= int(round(m_val)) <= 10:
             fallback_months.append(int(round(m_val)))
     if len(anthesis_doys) >= 3:
         s_doys = sorted(anthesis_doys)
@@ -315,11 +318,12 @@ def _profile_single_taxon(task: Tuple[str, Mapping[str, Any], Sequence[Mapping[s
     vetted_ecos = [e for e, cnt in eco_counts.items() if cnt >= min_eco] or list(eco_counts.keys())
     provs = map_ecoregions_to_fsus_provinces(vetted_ecos)
 
-    ns_native: Set[str] = set() if is_infra else set((registries.get("native_subnations") or {}).get(parent_sp, set()))
+    use_sp_range = (not is_infra) or bool(meta.get("preserve_species_range", False))
+    ns_native: Set[str] = set((registries.get("native_subnations") or {}).get(parent_sp, set())) if use_sp_range else set()
     st_counts = Counter(sc for r in clean_rows if (sc := normalize_postal_subnation(r.get("stateProvince"))))
     min_st = max(3, int(0.003 * len(clean_rows))) if len(clean_rows) >= 100 else (2 if len(clean_rows) >= 30 else 1)
     emp_states = {st for st, cnt in st_counts.items() if cnt >= min_st or (ns_native and st in ns_native)} or set(st_counts.keys())
-    merged_states = (emp_states | ns_native) if not is_infra else emp_states
+    merged_states = (emp_states | ns_native) if use_sp_range else emp_states
     if disp_name == "Packera serpenticola":
         merged_states, provs = {"NC"}, ["Mt"]
     east_st, west_st = sort_subnations_floristically(merged_states, eastern_scope_only=eastern_scope)

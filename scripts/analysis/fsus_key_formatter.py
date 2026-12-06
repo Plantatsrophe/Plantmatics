@@ -19,6 +19,8 @@ from scripts.analysis.fsus_botanical_priors import (
 from scripts.analysis.fsus_complex_novel_keys import (
     build_focal_sympatric_complex_fsus_key_md as _build_focal_complex_impl,
     build_novel_taxa_fsus_key_section as _build_novel_impl,
+    discover_sibling_novel_eval_files,
+    inject_qualifying_novel_entities_into_groups,
     read_csv_dicts,
 )
 from scripts.analysis.fsus_dichotomous_key_engine import (
@@ -242,6 +244,9 @@ def build_monograph_genus_fsus_key_section(
 
     registries = load_taxonomy_registries(PROJECT_ROOT)
     grouped, meta = collect_species_and_variety_groups(rows, audit_rows, det_rows, registries, cytology_map=cyto_map)
+    c_csv, v_csv = discover_sibling_novel_eval_files(pdir)
+    if c_csv and v_csv:
+        inject_qualifying_novel_entities_into_groups(grouped, meta, read_csv_dicts(c_csv), read_csv_dicts(v_csv))
     if len(grouped) < 2:
         return ""
     profiles = build_taxon_field_profiles(grouped, meta, registries, eastern_scope=eastern_scope, threads=threads)
@@ -284,6 +289,12 @@ def build_stage6_infraspecific_fsus_key_md(
     registries = load_taxonomy_registries(PROJECT_ROOT)
     allowed = {focal_taxon} if focal_taxon else None
     grouped, meta = collect_species_and_variety_groups(rows, audit_rows, det_rows, registries, allowed_species=allowed)
+    c_csv, v_csv = discover_sibling_novel_eval_files(triage_csv)
+    if c_csv and v_csv:
+        inject_qualifying_novel_entities_into_groups(
+            grouped, meta, read_csv_dicts(c_csv), read_csv_dicts(v_csv),
+            allowed_species=allowed, single_species_only=bool(focal_taxon),
+        )
 
     if len(grouped) < 2 and diag_csv is not None and Path(diag_csv).is_file():
         diag_rows = read_csv_dicts(diag_csv)
@@ -374,6 +385,9 @@ def build_step07_run_fsus_key_section(
     det_rows = read_csv_dicts(det_csv)
     registries = load_taxonomy_registries(PROJECT_ROOT)
     grouped, meta = collect_species_and_variety_groups(rows, audit_rows, det_rows, registries)
+    c_csv, v_csv = discover_sibling_novel_eval_files(triage_csv)
+    if c_csv and v_csv:
+        inject_qualifying_novel_entities_into_groups(grouped, meta, read_csv_dicts(c_csv), read_csv_dicts(v_csv))
     if len(grouped) < 2:
         if focal_taxon:
             md = build_stage6_infraspecific_fsus_key_md(

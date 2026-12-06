@@ -309,9 +309,69 @@ class TestFSUSDichotomousKeyEngine(unittest.TestCase):
             ])
             self.assertEqual(rc, 0)
             nov_txt = out_nov.read_text(encoding="utf-8")
-            self.assertIn("consolidated sandstone and siliciclastic ledges (Pennsylvania: Fayette)", nov_txt)
+            self.assertIn("consolidated sandstone and siliciclastic rock ledges (PA: Fayette Co.)", nov_txt)
             self.assertNotIn("heads 0 per corymb", nov_txt)
+            self.assertNotIn("; Jul]", nov_txt)
+            self.assertIn("var. 1 [PA: Fayette Co.; PA_SAND_1] ined.", nov_txt)
+            self.assertIn("var. ***anonyma***", nov_txt)
             self.assertIn("FRAG_NO_MORPH", nov_txt)
+
+            # Verify Monograph Genus Key auto-discovers sibling 01_novel_taxa_evaluation and filters strictly to Option 1 ranks
+            mono_root = tmp / "eastern_na_test"
+            g2_tables = mono_root / "00_genus_wide" / "02_purified_genus" / "data" / "tables"
+            nov_eval = mono_root / "01_novel_taxa_evaluation"
+            g2_tables.mkdir(parents=True, exist_ok=True)
+            nov_eval.mkdir(parents=True, exist_ok=True)
+            (g2_tables / "triage_queue.csv").write_text(tq_csv.read_text(encoding="utf-8"), encoding="utf-8")
+            mixed_cons = [
+                *cons_rows,
+                {
+                    "novel_entity_id": "NEW_SP_1",
+                    "n_vouchers": "1",
+                    "catalog_numbers": "NCU_SP1",
+                    "states_counties": "Georgia: Catoosa",
+                    "target_parent_or_sister": "Packera dubia",
+                    "morph_nearest_taxon": "Packera dubia",
+                    "stream_morphology": "DIVERGENT",
+                    "stream_ecology": "DIVERGENT",
+                    "recommended_rank": "Recommended_New_Species",
+                    "substrate_contrast_note": "lith=Carbonate_Calcareous vs Unconsolidated_Sedimentary",
+                    "edaphic_z_vs_sister": "3.80",
+                    "sympatric_congeners": "Packera anonyma",
+                },
+                {
+                    "novel_entity_id": "INDET_SKIP_1",
+                    "n_vouchers": "1",
+                    "catalog_numbers": "NCU_IND1",
+                    "states_counties": "Virginia: Lee",
+                    "target_parent_or_sister": "Packera aurea",
+                    "morph_nearest_taxon": "Packera aurea",
+                    "stream_morphology": "NESTED",
+                    "stream_ecology": "DIVERGENT",
+                    "recommended_rank": "Indeterminate_Pending_Sampling",
+                    "substrate_contrast_note": "lith=Carbonate_Calcareous vs Siliciclastic_Consolidated",
+                    "edaphic_z_vs_sister": "2.40",
+                    "sympatric_congeners": "Packera obovata",
+                },
+            ]
+            with (nov_eval / "Novel_Taxa_Consensus_Summary.csv").open("w", encoding="utf-8", newline="") as fh:
+                w = csv.DictWriter(fh, fieldnames=sorted({k for r in mixed_cons for k in r.keys()}))
+                w.writeheader()
+                w.writerows(mixed_cons)
+            with (nov_eval / "Novel_Taxa_Voucher_Details.csv").open("w", encoding="utf-8", newline="") as fh:
+                v2 = {**v_row, "novel_entity_id": "NEW_SP_1", "catalogNumber": "NCU_SP1", "stateProvince": "GA"}
+                v3 = {**v_row, "novel_entity_id": "INDET_SKIP_1", "catalogNumber": "NCU_IND1", "stateProvince": "VA"}
+                w = csv.DictWriter(fh, fieldnames=list(v_row.keys()))
+                w.writeheader()
+                w.writerows([v_row, v2, v3])
+
+            from scripts.analysis.fsus_key_formatter import build_monograph_genus_fsus_key_section
+            mono_md = build_monograph_genus_fsus_key_section(mono_root, [], [], threads=2)
+            self.assertIn("***Packera*** sp. 1 [GA: Catoosa Co.; NEW_SP_1; aff. *Packera dubia*] ined.", mono_md)
+            self.assertIn("***Packera anonyma*** (Alph. Wood) W.A. Weber & Á. Löve var. 1 [PA: Fayette Co.; PA_SAND_1] ined.", mono_md)
+            self.assertIn("***Packera anonyma*** (Alph. Wood) W.A. Weber & Á. Löve var. ***anonyma***", mono_md)
+            self.assertNotIn("INDET_SKIP_1", mono_md)
+            self.assertNotIn("FRAG_NO_MORPH", mono_md)
 
     @unittest.skipIf(SKIP_R_COND, "Skipping warm-R FSUS bridge check under fast audit or missing Rscript.")
     def test_warm_r_fsus_key_bridge(self) -> None:
