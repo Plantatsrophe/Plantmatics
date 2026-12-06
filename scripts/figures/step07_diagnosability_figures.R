@@ -203,7 +203,7 @@ select_stage06_separating_eco_axes <- function(df, lineage_vec, key_df = NULL, m
   pl_v <- if ("voucher_ploidy_level" %in% names(df)) suppressWarnings(as.integer(df$voucher_ploidy_level)) else rep(NA_integer_, nrow(df))
   n_pl_v <- if (any(!is.na(lineage_vec))) sum(is.finite(pl_v) & !is.na(lineage_vec)) else sum(is.finite(pl_v))
   tier_pretty <- gsub("_", " ", tier_lbl)
-  sis_note <- if (nzchar(gctx$polarizing_sister)) sprintf(" | Sister: %s", abbreviate_icn_taxon(gctx$polarizing_sister, abbreviate_genus = TRUE)) else ""
+  sis_note <- if (nzchar(gctx$polarizing_sister)) sprintf("\nSister: %s", abbreviate_icn_taxon(gctx$polarizing_sister, abbreviate_genus = TRUE)) else ""
   sub_txt <- sprintf("%s | %s (cytovouchers = %d)%s", tier_pretty, cyto_note, n_pl_v, sis_note)
   t_d_expr <- if (exists("format_icn_title_expr", mode = "function")) format_icn_title_expr("D. Genomic & Cytological Support (", focal_taxon, ")", bold_all = TRUE) else sprintf("D. Genomic & Cytological Support (%s)", focal_taxon)
 

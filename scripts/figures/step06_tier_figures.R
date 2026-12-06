@@ -123,12 +123,16 @@ for (.p6t in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R")) {
   if (nrow(df) == 0L) return(.tier_empty(title_txt, "No CCDB/ICNA chromosome counts staged in SQLite"))
   if (length(active_taxa) > 0L && any(df$species_standardized %in% active_taxa)) df <- df[df$species_standardized %in% active_taxa, , drop = FALSE]
   lab_fn <- if (exists("icn_discrete_labeller", mode = "function")) icn_discrete_labeller(abbreviate_genus = TRUE) else ggplot2::waiver()
-  df$pl_lbl <- if ("ploidy_level" %in% names(df)) as.character(df$ploidy_level) else paste0(round(df$val2n / 23), "x")
+  pl_raw <- if ("ploidy_level" %in% names(df)) trimws(as.character(df$ploidy_level)) else as.character(round(df$val2n / 23))
+  df$pl_lbl <- ifelse(grepl("^[0-9]+$", pl_raw), paste0(pl_raw, "x"), pl_raw)
+  yr_2n <- range(df$val2n, na.rm = TRUE)
+  yl_2n <- if (diff(yr_2n) < 2) c(yr_2n[1L] - 2, yr_2n[2L] + 2) else NULL
   ggplot2::ggplot(df, ggplot2::aes(x = .data$species_standardized, y = .data$val2n, color = .data$pl_lbl, shape = .data$pl_lbl)) +
     ggplot2::geom_point(size = 3.0, fill = NA, stroke = 1.05, position = ggplot2::position_jitter(width = 0.12, height = 0, seed = 42L)) +
     ggplot2::scale_color_manual(values = get_combinatorial_palette_r(unique(df$pl_lbl)), name = "Ploidy") +
     ggplot2::scale_shape_manual(values = get_combinatorial_hollow_shapes_r(unique(df$pl_lbl)), name = "Ploidy") +
     ggplot2::scale_x_discrete(labels = lab_fn) +
+    ggplot2::scale_y_continuous(limits = yl_2n, breaks = function(lim) unique(round(pretty(lim)))) +
     ggplot2::labs(title = title_txt, subtitle = sprintf("CCDB/ICNA SQLite records (n = %d)", nrow(df)), x = NULL, y = "Sporophytic Count (2n)") +
     theme_packera_pub(base_size = 10.6) + ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 25, hjust = 1, size = 9.0))
 }
@@ -349,10 +353,14 @@ for (.p6t in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R")) {
   fn_c <- function() {
     p6c_a <- .tier_cytology_gg(p$cyto_records_df, p$cyto_summary_df, p$active_taxa, "A. Complex Sporophytic 2n Distribution")
     p6c_b <- if (is.data.frame(p$cyto_records_df) && nrow(p$cyto_records_df) > 0L && "cytology_linkage_tier" %in% names(p$cyto_records_df)) {
-      cr <- p$cyto_records_df; cr$lt <- gsub("_", " ", as.character(cr$cytology_linkage_tier))
-      ggplot2::ggplot(cr, ggplot2::aes(x = .data$lt, fill = .data$species_standardized)) +
-        ggplot2::geom_bar() + ggplot2::scale_fill_manual(values = get_combinatorial_palette_r(unique(cr$species_standardized)), labels = lab_icn, name = "Taxon") +
-        ggplot2::labs(title = "B. C1/C2 Cytovoucher Linkage Summary", x = "Linkage Tier", y = "Records") + theme_packera_pub(base_size = 10.4)
+      cr <- if (length(p$active_taxa) > 0L && any(p$cyto_records_df$species_standardized %in% p$active_taxa)) p$cyto_records_df[p$cyto_records_df$species_standardized %in% p$active_taxa, , drop = FALSE] else p$cyto_records_df
+      cr$lt <- sub("^([C][0-9])[[:space:]]+", "\\1\n", gsub("_", " ", as.character(cr$cytology_linkage_tier)))
+      tx_tab <- sort(table(cr$species_standardized), decreasing = TRUE)
+      cr$tx_disp <- if (length(tx_tab) > 12L) ifelse(cr$species_standardized %in% names(tx_tab)[1:10], cr$species_standardized, "Other Packera spp.") else cr$species_standardized
+      ggplot2::ggplot(cr, ggplot2::aes(x = .data$lt, fill = .data$tx_disp)) +
+        ggplot2::geom_bar(width = 0.65) + ggplot2::scale_fill_manual(values = get_combinatorial_palette_r(unique(cr$tx_disp)), labels = lab_icn, name = "Taxon") +
+        ggplot2::labs(title = "B. C1/C2 Cytovoucher Linkage Summary", x = "Linkage Tier", y = "Records") + theme_packera_pub(base_size = 10.4) +
+        ggplot2::theme(axis.text.x = ggplot2::element_text(size = 8.6, lineheight = 0.92))
     } else .tier_empty("B. C1/C2 Cytovoucher Linkage Summary", "No cytovoucher linkage records")
     p6c_c <- .tier_geo_map_gg(p$cyto_records_df, "C. Georeferenced Cytotype Map (2x to 8x)", color_col = "ploidy_level")
     p6c_d <- if (is.data.frame(p$cyto_summary_df) && nrow(p$cyto_summary_df) >= 2L) {

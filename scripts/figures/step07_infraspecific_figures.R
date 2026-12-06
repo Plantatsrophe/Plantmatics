@@ -56,7 +56,7 @@ render_infraspecific_resurrection_png <- function(df, audit_df, res_list, key_al
         ggplot2::scale_shape_manual(values = shp_grp, name = "Cohort Pool") +
         ggplot2::labs(
           title = "A. Out-of-Fold PU Discriminant Density",
-          subtitle = sprintf("Lead concept: %s | Min OOF Recall = %.1f%% (%s)", lead_short, 100.0 * audit_df$min_group_oof_recall[lead_i], gsub("_", " ", audit_df$taxonomic_verdict[lead_i])),
+          subtitle = sprintf("Lead concept: %s\nMin OOF Recall = %.1f%% (%s)", lead_short, 100.0 * audit_df$min_group_oof_recall[lead_i], gsub("_", " ", audit_df$taxonomic_verdict[lead_i])),
           x = "Out-of-Fold Multi-Organ Log-Odds Score (0 = Equal-Prior Boundary)", y = "Kernel Density"
         ) +
         theme_packera_pub(base_size = 10.6)
@@ -83,26 +83,21 @@ render_infraspecific_resurrection_png <- function(df, audit_df, res_list, key_al
     ok_ll <- is.finite(lat_v[m_idx]) & is.finite(lon_v[m_idx]) & !cent_q[m_idx]
     if (sum(ok_ll) >= 5L) {
       dfb <- data.frame(lon = lon_v[m_idx[ok_ll]], lat = lat_v[m_idx[ok_ll]], group = factor(m_role[ok_ll], levels = names(pal_grp)), is_type = cat_v[m_idx[ok_ll]] %in% c(lead_pd$cand_type_cats, lead_pd$hom_type_cats), stringsAsFactors = FALSE)
-      pts_sf <- sf::st_transform(sf::st_as_sf(dfb, coords = c("lon", "lat"), crs = 4326L), 5070L)
-      xy <- sf::st_coordinates(pts_sf); dfb$X <- xy[, 1L]; dfb$Y <- xy[, 2L]
-      xr <- range(dfb$X); yr <- range(dfb$Y)
-      pad_x <- max(140000.0, 0.20 * diff(xr)); pad_y <- max(140000.0, 0.20 * diff(yr))
-      xl_5070 <- c(xr[1L] - pad_x, xr[2L] + pad_x); yl_5070 <- c(yr[1L] - pad_y, yr[2L] + pad_y)
-      bm <- if (exists("build_us_canada_basemap_layers", mode = "function")) tryCatch(build_us_canada_basemap_layers(xlim_5070 = xl_5070, ylim_5070 = yl_5070), error = function(e) list()) else list()
-      p2 <- ggplot2::ggplot() + bm +
-        ggplot2::geom_point(data = dfb, ggplot2::aes(x = .data$X, y = .data$Y, color = .data$group, shape = .data$group), size = 2.1, stroke = 0.80, alpha = 0.88) +
-        ggplot2::scale_color_manual(values = pal_grp, guide = "none") + ggplot2::scale_shape_manual(values = shp_grp, guide = "none")
-      if (any(dfb$is_type)) {
-        dft_m <- dfb[dfb$is_type, , drop = FALSE]
-        p2 <- p2 +
-          ggplot2::geom_point(data = dft_m, ggplot2::aes(x = .data$X, y = .data$Y, color = .data$group), shape = 1L, size = 4.4, stroke = 1.05, show.legend = FALSE) +
-          ggplot2::geom_point(data = dft_m, ggplot2::aes(x = .data$X, y = .data$Y, color = .data$group), shape = 5L, size = 2.4, stroke = 0.95, show.legend = FALSE)
+      if (exists("build_na_projected_basemap_gg", mode = "function") && exists("project_lonlat_points_r", mode = "function")) {
+        bm_ctx <- build_na_projected_basemap_gg(dfb$lon, dfb$lat, target_crs = 5070L, geographic_scope = "auto")
+        pts_p <- project_lonlat_points_r(dfb, bm_ctx, lon_col = "lon", lat_col = "lat")
+        p2 <- bm_ctx$plot +
+          ggplot2::geom_point(data = pts_p, ggplot2::aes(x = .data$map_x, y = .data$map_y, color = .data$group, shape = .data$group), size = 2.15, stroke = 0.85, alpha = 0.88, inherit.aes = FALSE) +
+          ggplot2::scale_color_manual(values = pal_grp, guide = "none") + ggplot2::scale_shape_manual(values = shp_grp, guide = "none")
+        if (any(pts_p$is_type)) {
+          dft_m <- pts_p[pts_p$is_type, , drop = FALSE]
+          p2 <- p2 +
+            ggplot2::geom_point(data = dft_m, ggplot2::aes(x = .data$map_x, y = .data$map_y, color = .data$group), shape = 1L, size = 4.4, stroke = 1.05, inherit.aes = FALSE, show.legend = FALSE) +
+            ggplot2::geom_point(data = dft_m, ggplot2::aes(x = .data$map_x, y = .data$map_y, color = .data$group), shape = 5L, size = 2.4, stroke = 0.95, inherit.aes = FALSE, show.legend = FALSE)
+        }
+        p2 <- p2 + theme_packera_pub(base_size = 10.6) + ggplot2::theme(panel.background = ggplot2::element_rect(fill = "#EEF4F8", color = NA)) +
+          ggplot2::labs(title = "B. Geographic Cohesion & PU Demes", subtitle = "EPSG:5070 Albers (US + Canada + Great Lakes)\nDouble-ring = Type vouchers", x = NULL, y = NULL)
       }
-      bb_m <- c(xmin = xl_5070[1L], xmax = xl_5070[2L], ymin = yl_5070[1L], ymax = yl_5070[2L])
-      if (exists("add_projected_scale_north_gg", mode = "function")) p2 <- add_projected_scale_north_gg(p2, bb_m)
-      p2 <- p2 + ggplot2::coord_sf(crs = sf::st_crs(5070L), xlim = xl_5070, ylim = yl_5070, expand = FALSE) +
-        theme_packera_pub(base_size = 10.6) + ggplot2::theme(panel.background = ggplot2::element_rect(fill = "#EEF4F8", color = NA)) +
-        ggplot2::labs(title = "B. Geographic Cohesion & PU Demes", subtitle = "EPSG:5070 Albers (US + Canada + Great Lakes)\nDouble-ring = Type vouchers", x = NULL, y = NULL)
     }
   }
   if (is.null(p2)) p2 <- empty_packera_panel_gg("B. Geographic Cohesion & PU Demes", "Insufficient non-centroid coordinates for Albers projection.", base_size = 10.6)
@@ -148,7 +143,8 @@ render_infraspecific_resurrection_png <- function(df, audit_df, res_list, key_al
   for (ri in seq_len(nrow(sub_a))) {
     c_short <- sub("^Packera[[:space:]]+[a-z-]+[[:space:]]+", "", as.character(sub_a$recommended_packera_var_name[ri]))
     v_short <- switch(as.character(sub_a$taxonomic_verdict[ri]), Resurrect_as_Distinct_Species = "[SPECIES]", Recognize_Valid_Variety = "[VALID VAR.]", Retain_in_Synonymy = "[SYNONYM]", "[DEFICIENT]")
-    y_lbl <- sprintf("%s %s (n=%d)", c_short, v_short, sub_a$n_cand_anchors[ri])
+    y_raw <- sprintf("%s %s (n=%d)", c_short, v_short, sub_a$n_cand_anchors[ri])
+    y_lbl <- if (exists("wrap_clean_label_r", mode = "function")) wrap_clean_label_r(y_raw, width = 34L) else y_raw
     ed_sup <- if (is.finite(sub_a$d_edaph[ri])) max(0.0, min(1.0, 1.0 - sub_a$d_edaph[ri])) else NA_real_
     bg_sup <- if (is.finite(sub_a$ecoregion_sorting_purity[ri])) sub_a$ecoregion_sorting_purity[ri] else NA_real_
     ph_sup <- if (is.finite(sub_a$abs_delta_hopkins_doy[ri])) min(1.0, sub_a$abs_delta_hopkins_doy[ri] / 21.0) else NA_real_
@@ -158,13 +154,12 @@ render_infraspecific_resurrection_png <- function(df, audit_df, res_list, key_al
     for (si in seq_along(st_nms)) sc_rows[[length(sc_rows) + 1L]] <- data.frame(concept = y_lbl, stream = factor(st_nms[si], levels = st_nms), val = vals[si], txt = if (is.finite(vals[si])) sprintf("%.0f%%", 100.0 * vals[si]) else "N/A", stringsAsFactors = FALSE)
   }
   dfd <- do.call(rbind, sc_rows); dfd$concept <- factor(dfd$concept, levels = rev(unique(dfd$concept)))
-  t_d_expr <- if (exists("format_icn_title_expr", mode = "function")) format_icn_title_expr("D. Historical Resurrection Scorecard (", focal_taxon, ")", bold_all = TRUE) else sprintf("D. Historical Resurrection Scorecard (%s)", focal_taxon)
   p4 <- ggplot2::ggplot(dfd, ggplot2::aes(x = .data$stream, y = .data$concept, fill = .data$val)) +
     ggplot2::geom_tile(color = "#FFFFFF", linewidth = 0.6) +
     ggplot2::geom_text(ggplot2::aes(label = .data$txt), size = 3.05, color = "#111111") +
     ggplot2::scale_fill_gradient2(low = "#D9E6F2", mid = "#E69F00", high = "#009E73", midpoint = 0.60, limits = c(0.0, 1.0), na.value = "#EEEEEE", name = "Support") +
-    ggplot2::labs(title = t_d_expr, subtitle = "75% morph gate + eco/biogeo cohesion + reproductive isolation", x = NULL, y = NULL) +
-    theme_packera_pub(base_size = 10.4) + ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 20, hjust = 1))
+    ggplot2::labs(title = "D. Historical Resurrection Scorecard", subtitle = "75% morph gate + eco/biogeo cohesion\n+ reproductive isolation", x = NULL, y = NULL) +
+    theme_packera_pub(base_size = 10.4) + ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 20, hjust = 1), axis.text.y = ggplot2::element_text(size = 8.9))
 
   if (requireNamespace("patchwork", quietly = TRUE)) {
     has_pw_free <- exists("free", envir = asNamespace("patchwork"), mode = "function")
