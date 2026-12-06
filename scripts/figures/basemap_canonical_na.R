@@ -214,8 +214,14 @@ attach_continental_locator_inset_gg <- function(p_main, frame_info, target_crs =
   }, error = function(e) NULL) else NULL
   if (is.null(bb_na) || is.null(bb_box)) return(p_main)
 
+  in_k <- paste0("inset_", as.character(target_crs)[1L])
+  land_in <- if (exists(".na_basemap_cache", inherits = TRUE)) get0(in_k, envir = .na_basemap_cache, inherits = FALSE) else NULL
+  if (is.null(land_in)) {
+    land_in <- tryCatch(suppressWarnings(sf::st_simplify(sf_pair$land, dTolerance = if (as.integer(target_crs) == 4326L) 0.12 else 12000.0)), error = function(e) sf_pair$land)
+    if (exists(".na_basemap_cache", inherits = TRUE)) assign(in_k, land_in, envir = .na_basemap_cache)
+  }
   p_in <- ggplot2::ggplot() +
-    ggplot2::geom_sf(data = sf_pair$land, fill = "#F8FAFC", color = "#94A3B8", linewidth = 0.22)
+    ggplot2::geom_sf(data = land_in, fill = "#F8FAFC", color = "#94A3B8", linewidth = 0.22)
   if (!is.null(pts_all) && nrow(pts_all) > 0L) {
     p_in <- p_in + ggplot2::geom_sf(data = pts_all, color = "#334155", size = 0.45, alpha = 0.65)
   }
