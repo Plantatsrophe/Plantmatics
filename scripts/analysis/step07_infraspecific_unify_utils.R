@@ -284,11 +284,11 @@ run_stage06b_historical_resurrection <- function(df, lin_res_6a, diag_6a_df, foc
 
   .write_csv_atomic_s06d(audit_df, file.path(out_reports, "historical_infraspecific_audit.csv"))
   if (nrow(key_all) > 0L) .write_csv_atomic_s06d(key_all, file.path(out_reports, "historical_infraspecific_key_traits.csv"))
-  if (nrow(det_all) > 0L) .write_csv_atomic_s06d(det_all, file.path(out_reports, "curatorial_infraspecific_determinations.csv"))
+  if (nrow(det_all) > 0L) .write_csv_atomic_s06d(det_all, file.path(out_reports, "curatorial_infraspecific_determinations.csv")) else unlink(file.path(out_reports, "curatorial_infraspecific_determinations.csv"))
   if (nzchar(key_md)) {
     dir.create(out_reports, recursive = TRUE, showWarnings = FALSE)
     writeLines(key_md, con = file.path(out_reports, "varietal_dichotomous_key.md"))
-  }
+  } else unlink(file.path(out_reports, "varietal_dichotomous_key.md"))
 
   if (exists("render_infraspecific_resurrection_png", mode = "function")) {
     slug <- gsub("[^A-Za-z0-9]+", "_", trimws(focal_taxon))
