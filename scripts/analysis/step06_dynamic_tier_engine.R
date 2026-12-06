@@ -15,6 +15,7 @@ if (!exists("compute_genetree_quartet_concordance", mode = "function")) {
 }
 
 `%||%` <- function(a, b) if (is.null(a) || length(a) == 0L || (length(a) == 1L && is.na(a))) b else a
+if (!exists(".resolve_first_nonempty", mode = "function")) .resolve_first_nonempty <- function(a, b) if (!is.null(a) && length(a) > 0L && !is.na(a[1L]) && nzchar(trimws(as.character(a[1L])))) as.character(a[1L]) else as.character(b[1L])
 
 .empty_gdi_df_tier <- function(gdi_src = "nextrad_msc") {
   data.frame(

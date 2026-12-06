@@ -357,7 +357,10 @@ main_regen <- function() {
     res <- lapply(tasks, function(fn) tryCatch({ fn(); "ok" }, error = function(e) paste0("ERR: ", conditionMessage(e))))
   }
   errs <- Filter(function(x) is.character(x) && grepl("^ERR:", x), res)
-  if (length(errs) > 0L) { for (er in errs) message("[Regen Stage Warning] ", er) }
+  if (length(errs) > 0L) {
+    for (er in errs) message("[Regen Stage Error] ", er)
+    quit(save = "no", status = 1L)
+  }
   invisible(TRUE)
 }
 
