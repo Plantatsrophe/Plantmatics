@@ -174,14 +174,21 @@ build_step07a_map_montage_gg <- function(pts_g, pts_unc, m_ctx, active_taxa, map
   ncol_use <- if (isTRUE(inline_duo)) min(2L, length(keep_tx)) else min(as.integer(ncol_max), max(3L, ceiling(sqrt(length(keep_tx)))))
   n_rows <- as.integer(ceiling(length(keep_tx) / ncol_use))
 
-  sf_pair <- if (isTRUE(m_ctx$projected) && exists("load_canonical_na_sf", mode = "function")) load_canonical_na_sf(m_ctx$crs) else if (isTRUE(m_ctx$projected) && exists(".get_cached_na_sf", mode = "function")) .get_cached_na_sf(m_ctx$crs) else list(land = NULL, states = NULL)
+  sf_pair <- if (isTRUE(m_ctx$projected) && exists(".get_cached_na_sf", mode = "function")) .get_cached_na_sf(m_ctx$crs) else if (isTRUE(m_ctx$projected) && exists("load_canonical_na_sf", mode = "function")) load_canonical_na_sf(m_ctx$crs) else list(land = NULL, states = NULL)
   adm_sf <- if (!is.null(sf_pair$admin1)) sf_pair$admin1 else sf_pair$states
   pm <- ggplot2::ggplot()
   lw_b <- if (isTRUE(inline_duo)) 0.24 else 0.18
   if (isTRUE(m_ctx$projected) && !is.null(adm_sf)) {
-    pm <- pm + ggplot2::geom_sf(data = adm_sf, fill = "#FAFAF8", color = "#CBD5E1", linewidth = lw_b, inherit.aes = FALSE)
-    if (!is.null(sf_pair$lakes)) pm <- pm + ggplot2::geom_sf(data = sf_pair$lakes, fill = "#EEF4F8", color = "#94A3B8", linewidth = lw_b * 0.85, inherit.aes = FALSE)
-    if (!is.null(sf_pair$land)) pm <- pm + ggplot2::geom_sf(data = sf_pair$land, fill = NA, color = "#94A3B8", linewidth = lw_b, inherit.aes = FALSE)
+    crp_m <- function(s) {
+      if (is.null(s) || is.null(m_ctx$bbox_proj)) return(s)
+      px <- 0.12 * as.numeric(m_ctx$bbox_proj["xmax"] - m_ctx$bbox_proj["xmin"]); py <- 0.12 * as.numeric(m_ctx$bbox_proj["ymax"] - m_ctx$bbox_proj["ymin"])
+      cbb <- c(xmin = as.numeric(m_ctx$bbox_proj["xmin"]) - px, ymin = as.numeric(m_ctx$bbox_proj["ymin"]) - py, xmax = as.numeric(m_ctx$bbox_proj["xmax"]) + px, ymax = as.numeric(m_ctx$bbox_proj["ymax"]) + py)
+      tryCatch(suppressWarnings(sf::st_crop(s, cbb)), error = function(e) s)
+    }
+    adm_c <- crp_m(adm_sf); lk_c <- crp_m(sf_pair$lakes); ld_c <- crp_m(sf_pair$land)
+    if (!is.null(adm_c) && length(sf::st_geometry(adm_c)) > 0L) pm <- pm + ggplot2::geom_sf(data = adm_c, fill = "#FAFAF8", color = "#CBD5E1", linewidth = lw_b, inherit.aes = FALSE)
+    if (!is.null(lk_c) && length(sf::st_geometry(lk_c)) > 0L) pm <- pm + ggplot2::geom_sf(data = lk_c, fill = "#EEF4F8", color = "#94A3B8", linewidth = lw_b * 0.85, inherit.aes = FALSE)
+    if (!is.null(ld_c) && length(sf::st_geometry(ld_c)) > 0L) pm <- pm + ggplot2::geom_sf(data = ld_c, fill = NA, color = "#94A3B8", linewidth = lw_b, inherit.aes = FALSE)
   }
   if (nrow(pts_g) > 0L) {
     gh_idx <- if (nrow(pts_g) > 1800L) unique(round(seq(1L, nrow(pts_g), length.out = 1800L))) else seq_len(nrow(pts_g))

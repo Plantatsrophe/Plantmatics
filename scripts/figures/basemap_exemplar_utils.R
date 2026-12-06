@@ -110,22 +110,17 @@ build_na_projected_basemap_gg <- function(lon_vec, lat_vec, target_crs = 5070L, 
     }, error = function(e) NULL)
 
     if (!is.null(bg_sf) && !is.null(bbox_proj)) {
-      p_base <- ggplot2::ggplot()
-      if (!is.null(na_sf)) p_base <- p_base + ggplot2::geom_sf(data = na_sf, fill = "#FAFAFA", color = "#CBD5E1", linewidth = 0.30)
-      p_base <- p_base + ggplot2::geom_sf(data = bg_sf, fill = "#FAFAFA", color = "#CBD5E1", linewidth = 0.28)
-      if (!is.null(lk_sf)) p_base <- p_base + ggplot2::geom_sf(data = lk_sf, fill = "#EEF4F8", color = "#94A3B8", linewidth = 0.24)
+      px <- 0.12 * as.numeric(bbox_proj["xmax"] - bbox_proj["xmin"]); py <- 0.12 * as.numeric(bbox_proj["ymax"] - bbox_proj["ymin"])
+      cbb <- c(xmin = as.numeric(bbox_proj["xmin"]) - px, ymin = as.numeric(bbox_proj["ymin"]) - py, xmax = as.numeric(bbox_proj["xmax"]) + px, ymax = as.numeric(bbox_proj["ymax"]) + py)
+      crp <- function(s) if (is.null(s)) NULL else tryCatch(suppressWarnings(sf::st_crop(s, cbb)), error = function(e) s)
+      na_c <- crp(na_sf); bg_c <- crp(bg_sf); lk_c <- crp(lk_sf); p_base <- ggplot2::ggplot()
+      if (!is.null(na_c) && length(sf::st_geometry(na_c)) > 0L) p_base <- p_base + ggplot2::geom_sf(data = na_c, fill = "#FAFAFA", color = "#CBD5E1", linewidth = 0.30)
+      if (!is.null(bg_c) && length(sf::st_geometry(bg_c)) > 0L) p_base <- p_base + ggplot2::geom_sf(data = bg_c, fill = "#FAFAFA", color = "#CBD5E1", linewidth = 0.28)
+      if (!is.null(lk_c) && length(sf::st_geometry(lk_c)) > 0L) p_base <- p_base + ggplot2::geom_sf(data = lk_c, fill = "#EEF4F8", color = "#94A3B8", linewidth = 0.24)
       p_base <- p_base +
-        ggplot2::coord_sf(
-          crs = target_crs,
-          xlim = c(as.numeric(bbox_proj["xmin"]), as.numeric(bbox_proj["xmax"])),
-          ylim = c(as.numeric(bbox_proj["ymin"]), as.numeric(bbox_proj["ymax"])),
-          expand = FALSE
-        ) +
+        ggplot2::coord_sf(crs = target_crs, xlim = c(as.numeric(bbox_proj["xmin"]), as.numeric(bbox_proj["xmax"])), ylim = c(as.numeric(bbox_proj["ymin"]), as.numeric(bbox_proj["ymax"])), expand = FALSE) +
         theme_packera_pub() +
-        ggplot2::theme(
-          panel.background = ggplot2::element_rect(fill = "#EEF4F8", color = NA),
-          panel.grid.major = ggplot2::element_line(color = "#CBD5E1", linewidth = 0.28, linetype = "dotted")
-        ) +
+        ggplot2::theme(panel.background = ggplot2::element_rect(fill = "#EEF4F8", color = NA), panel.grid.major = ggplot2::element_line(color = "#CBD5E1", linewidth = 0.28, linetype = "dotted")) +
         ggplot2::labs(x = NULL, y = NULL)
       p_base <- add_projected_scale_north_gg(p_base, bbox_proj)
       return(list(plot = p_base, projected = TRUE, crs = target_crs, xlim = xlim_ll, ylim = ylim_ll, bbox_proj = bbox_proj, frame_info = fr))
