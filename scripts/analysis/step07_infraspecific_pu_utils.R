@@ -20,6 +20,12 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   s
 }
 
+.norm_reg_infra <- function(x) {
+  s <- gsub("^_+|_+$", "", gsub("[^a-z0-9]+", "_", tolower(.nz_infra(x))))
+  s[s %in% c("", "unassigned", "unknown", "unknown_ecoregion")] <- ""
+  s
+}
+
 load_historical_concepts_and_links_r <- function(focal_taxon, db_path = NULL) {
   sp_clean <- trimws(as.character(focal_taxon))
   concepts_df <- data.frame()
@@ -260,9 +266,10 @@ build_concept_pu_partition <- function(df, concept_row, vhc_df, focal_taxon, mor
   is_west_tr <- if ("._is_western_trans_anchor" %in% names(df)) (!is.na(df$._is_western_trans_anchor) & as.logical(df$._is_western_trans_anchor)) else rep(FALSE, n)
   explicit_ss <- ((cat_v %in% c(aut_cats, hom_type_cats)) | lc_parent | is_west_tr) & !(cat_v %in% c(cat_v[idx_cand], rival_cats)) & is_basal_v
 
-  # Candidate sympatric ecoregions & 85 km spatial buffer
-  cand_regs <- reg_v[idx_cand][nzchar(reg_v[idx_cand]) & reg_v[idx_cand] != "Unassigned"]
-  proto_regs <- trimws(unlist(strsplit(.nz_infra(concept_row$protologue_ecoregions[1L]), ";", fixed = TRUE)))
+  # Candidate sympatric ecoregions & 85 km spatial buffer (normalized across space/underscore conventions)
+  reg_k <- .norm_reg_infra(reg_v)
+  cand_regs <- reg_k[idx_cand][nzchar(reg_k[idx_cand])]
+  proto_regs <- .norm_reg_infra(unlist(strsplit(.nz_infra(concept_row$protologue_ecoregions[1L]), ";", fixed = TRUE)))
   proto_regs <- proto_regs[nzchar(proto_regs)]
   sym_regs <- unique(c(proto_regs, if (length(cand_regs) > 0L) names(table(cand_regs)[table(cand_regs) >= max(2L, ceiling(0.12 * length(cand_regs)))]) else character(0)))
 
@@ -278,7 +285,7 @@ build_concept_pu_partition <- function(df, concept_row, vhc_df, focal_taxon, mor
     min_d_cand <- apply(d_mat, 1L, min)
     near_cand_geo[g_idx] <- (min_d_cand <= 85.0)
   }
-  in_sym_zone <- (nzchar(reg_v) & (reg_v %in% sym_regs)) | near_cand_geo
+  in_sym_zone <- (nzchar(reg_k) & (reg_k %in% sym_regs)) | near_cand_geo
 
   unlabeled_binomial <- !(cat_v %in% c(cat_v[idx_cand], rival_cats, aut_cats, hom_type_cats)) & !lc_parent & !is_west_tr & is_basal_v
   eco_v <- if ("ecotype_regime" %in% names(df)) .nz_infra(df$ecotype_regime) else rep("", n)
@@ -287,15 +294,15 @@ build_concept_pu_partition <- function(df, concept_row, vhc_df, focal_taxon, mor
   in_ss_eco <- if (nzchar(ss_eco_tok) && any(eco_v == ss_eco_tok)) (!nzchar(eco_v) | (eco_v == ss_eco_tok)) else rep(TRUE, n)
 
   # Identify parent sensu stricto home ecoregions from homotypic types, autonyms, or parent locus classicus
-  ss_seed_idx <- which(explicit_ss & nzchar(reg_v) & reg_v != "Unassigned")
-  ss_home_regs <- if (length(ss_seed_idx) > 0L) unique(reg_v[ss_seed_idx]) else character(0)
+  ss_seed_idx <- which(explicit_ss & nzchar(reg_k))
+  ss_home_regs <- if (length(ss_seed_idx) > 0L) unique(reg_k[ss_seed_idx]) else character(0)
   cand_in_ss_home <- length(intersect(sym_regs, ss_home_regs)) > 0L
 
-  idx_usym <- which(unlabeled_binomial & in_sym_zone & !(cand_in_ss_home & in_ss_eco & (reg_v %in% ss_home_regs)))
+  idx_usym <- which(unlabeled_binomial & in_sym_zone & !(cand_in_ss_home & in_ss_eco & (reg_k %in% ss_home_regs)))
   allopatric_ss <- unlabeled_binomial & !in_sym_zone & in_ss_eco & geo_ok &
     (tier_v %in% c("Tier_0_Type", "Tier_1_Gold", "Tier_1b_Author_Hypothesis", "Tier_2_Silver"))
   if (cand_in_ss_home) {
-    home_ss <- unlabeled_binomial & (reg_v %in% ss_home_regs) & in_ss_eco & geo_ok &
+    home_ss <- unlabeled_binomial & (reg_k %in% ss_home_regs) & in_ss_eco & geo_ok &
       (tier_v %in% c("Tier_0_Type", "Tier_1_Gold", "Tier_1b_Author_Hypothesis", "Tier_2_Silver"))
     allopatric_ss <- allopatric_ss | home_ss
   }

@@ -115,9 +115,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       alt_cands <- stats::na.omit(c(if (morph_is_taxon && morph_sp != given_sp) morph_sp else NA_character_, if (edaph_is_taxon && edaph_sp != given_sp && edaph_strong_support) edaph_sp else NA_character_, if (!is.na(nt_m_i) && nt_m_i != given_sp) nt_m_i else NA_character_, if (!is.na(nt_e_i) && nt_e_i != given_sp) nt_e_i else NA_character_))
       alt_cands <- alt_cands[nzchar(alt_cands)]; typ_bas_i <- if (!is.na(mv$typ_bas_dv[i]) && nzchar(trimws(mv$typ_bas_dv[i]))) trimws(mv$typ_bas_dv[i]) else ""
       conc_syn_i <- if (!is.na(mv$conc_syn_dv[i]) && nzchar(trimws(mv$conc_syn_dv[i]))) trimws(mv$conc_syn_dv[i]) else ""; typ_bas_homo_i <- homo_typ_v[i]
-      het_audit_src_i <- (!is.na(mv$anch_src_dv[i]) && trimws(mv$anch_src_dv[i]) == "Passive_Heterotypic_Type_Audit") || (!is.na(mv$rf_pred_src_dv[i]) && trimws(mv$rf_pred_src_dv[i]) == "Passive_Heterotypic_Type_Audit") || isTRUE(mv$is_het_audit_dv[i])
-      is_heterotypic_type_i <- (conc_syn_i == "Heterotypic_Synonym") || het_audit_src_i || identical(typ_bas_homo_i, FALSE)
-      is_explicit_homotypic_type_i <- !is_heterotypic_type_i && ((conc_syn_i %in% c("Homotypic_Sensu_Stricto", "Homotypic_Synonym", "Accepted_Sensu_Stricto")) || identical(typ_bas_homo_i, TRUE))
+      acc_inf_tp <- (conc_syn_i != "Heterotypic_Synonym") && grepl("^packera[[:space:]]+[a-z-]+[[:space:]]+(var|subsp|ssp)[.]?[[:space:]]+[a-z-]+", tolower(typ_bas_i)) && startsWith(tolower(typ_bas_i), paste0(tolower(given_sp), " "))
+      het_audit_src_i <- !acc_inf_tp && ((!is.na(mv$anch_src_dv[i]) && trimws(mv$anch_src_dv[i]) == "Passive_Heterotypic_Type_Audit") || (!is.na(mv$rf_pred_src_dv[i]) && trimws(mv$rf_pred_src_dv[i]) == "Passive_Heterotypic_Type_Audit") || isTRUE(mv$is_het_audit_dv[i]))
+      is_heterotypic_type_i <- !acc_inf_tp && ((conc_syn_i == "Heterotypic_Synonym") || het_audit_src_i || identical(typ_bas_homo_i, FALSE))
+      is_explicit_homotypic_type_i <- !is_heterotypic_type_i && (acc_inf_tp || (conc_syn_i %in% c("Homotypic_Sensu_Stricto", "Homotypic_Synonym", "Accepted_Sensu_Stricto")) || identical(typ_bas_homo_i, TRUE))
       if (is_heterotypic_type_i) {
         het_non_typ_i <- (is_intra && ((!is.na(mv$is_typ_morph_dv[i]) && !isTRUE(mv$is_typ_morph_dv[i])) || (g_cl > 1L))) || (!is.null(morph_sp) && grepl("^Morphotype_K([2-9]|[1-9][0-9]+)$", morph_sp))
         if (type_synonymy_agree || (length(alt_cands) > 0L) || het_non_typ_i || het_audit_src_i || (is.finite(te_z_i) && te_z_i > 2.5)) {
@@ -181,8 +182,9 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       is.finite(self_d2_eff) && (self_d2_eff > stats::qchisq(0.995, df = self_df_i)) &&
       is.finite(edaph_z_i) && (edaph_z_i > 2.5) && is.finite(te_z_i) && (te_z_i > 4.0) &&
       !is.na(vote_morph) && (vote_morph != given_sp) && !is.na(vote_edaph) && (vote_edaph != given_sp) && deviates_from_given_type
-    type_control_reassign <- (!is_type_specimen_i && !morph_concordant_self && outside_self_morph_95 && (!isTRUE(typ_m_i) || (is.finite(tm_d2_i) && tm_d2_i > tm_chisq95_i)) &&
-      !is.na(vote_morph) && !is.na(vote_edaph) && (vote_morph == vote_edaph) && (vote_morph != given_sp) && deviates_from_given_type) || severe_dual_excl
+    gold_pk_infra <- (det_t == "Tier_1_Gold") && !is.na(mv$conc_syn_dv[i]) && (trimws(mv$conc_syn_dv[i]) == "Infraspecific_Taxon") && grepl("^packera[[:space:]]+[a-z-]+[[:space:]]+(var|subsp|ssp)[.]?[[:space:]]+[a-z-]+", tolower(raw_sp))
+    type_control_reassign <- !gold_pk_infra && ((!is_type_specimen_i && !morph_concordant_self && outside_self_morph_95 && (!isTRUE(typ_m_i) || (is.finite(tm_d2_i) && tm_d2_i > tm_chisq95_i)) &&
+      !is.na(vote_morph) && !is.na(vote_edaph) && (vote_morph == vote_edaph) && (vote_morph != given_sp) && deviates_from_given_type) || severe_dual_excl)
     type_control_target_sp <- if (severe_dual_excl && (vote_morph != vote_edaph)) {
       rk_sd <- .rank_sympatric_congeners_ctx(i, given_sp, morph_sp, cda_prob, cda_sec_taxon, cda_sec, edaph_sp, edaph_is_taxon, rf_sp, rf_is_taxon, rf_prob, min_cong_tx_i, nt_m_i, nt_e_i, te_z_i, FALSE, NA_character_, NA_real_, cl_ctx, bg_ctx, mv, FALSE)
       if (!is.null(rk_sd$best) && nzchar(rk_sd$best) && rk_sd$best != given_sp) rk_sd$best else vote_edaph

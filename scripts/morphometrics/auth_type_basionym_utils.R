@@ -95,6 +95,35 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   out
 }
 
+# Identify accepted Packera infraspecific types so they remain active Tier_0_Type_Anchor controls
+# while keeping species-level sensu stricto centroids anchored to homotypic autonym types.
+.is_accepted_packera_infraspecific_type <- function(basionym_vec, accepted_vec, df = NULL) {
+  n_b <- length(basionym_vec)
+  if (n_b == 0L) return(logical(0))
+  b_low <- gsub("[[:space:]]+", " ", tolower(trimws(as.character(basionym_vec))))
+  a_low <- gsub("[[:space:]]+", " ", tolower(trimws(as.character(accepted_vec))))
+  if (!is.null(df) && nrow(df) == n_b && "species_standardized" %in% names(df)) {
+    sp_df <- gsub("[[:space:]]+", " ", tolower(trimws(as.character(df$species_standardized))))
+    use_sp <- !is.na(sp_df) & grepl("^packera [a-z][a-z-]+$", sp_df)
+    a_low[use_sp] <- sp_df[use_sp]
+    if ("typified_basionym" %in% names(df)) {
+      tb_df <- gsub("[[:space:]]+", " ", tolower(trimws(as.character(df$typified_basionym))))
+      use_tb <- (!nzchar(b_low) | b_low == a_low) & !is.na(tb_df) & nzchar(tb_df)
+      b_low[use_tb] <- tb_df[use_tb]
+    }
+  }
+  cs_ok <- if (!is.null(df) && nrow(df) == n_b && "concept_synonymy_status" %in% names(df)) {
+    cs <- trimws(as.character(df$concept_synonymy_status))
+    is.na(cs) | !nzchar(cs) | (cs == "Infraspecific_Taxon")
+  } else rep(TRUE, n_b)
+  sp_ok <- grepl("^packera [a-z][a-z-]+$", a_low)
+  trinom_ok <- grepl("^packera [a-z][a-z-]+ (var|subsp|ssp)[.]? [a-z][a-z-]+([[:space:]].*)?$", b_low)
+  same_sp <- sp_ok & trinom_ok & vapply(seq_len(n_b), function(i) startsWith(b_low[i], paste0(a_low[i], " ")), logical(1L))
+  ep_sp <- sub("^packera ([a-z][a-z-]+).*$", "\\1", a_low)
+  ep_tr <- sub("^packera [a-z][a-z-]+ (var|subsp|ssp)[.]? ([a-z][a-z-]+).*$", "\\2", b_low)
+  as.logical(cs_ok & same_sp & (ep_tr != ep_sp))
+}
+
 .filter_homotypic_type_rows <- function(df, type_rows, accepted_taxon) {
   if (length(type_rows) == 0L || is.null(df) || nrow(df) == 0L) return(integer(0))
   df_sub <- df[type_rows, , drop = FALSE]

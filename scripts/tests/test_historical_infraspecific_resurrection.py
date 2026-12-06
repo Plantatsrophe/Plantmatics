@@ -28,7 +28,9 @@ from scripts.core.db import (
     upsert_vouchers_records,
 )
 from scripts.core.db_schema import _CANONICAL_VOUCHERS_COLS
+from scripts.core.step01_exsiccatae_fingerprint import resolve_gold_exsiccatae_consensus
 from scripts.core.step01_historical_infraspecific_utils import extract_voucher_historical_concept_links
+from scripts.core.taxonomy_authority import stratify_duplicates
 from scripts.data_prep.build_historical_infraspecific_registry import build_genus_historical_registry_from_db
 from scripts.tests._r_session import run_warm_r_cmd
 
@@ -141,6 +143,41 @@ class TestHistoricalInfraspecificRegistryAndParser(unittest.TestCase):
             finally:
                 conn.close()
 
+    def test_post_collection_specialist_exsiccatae_priority_over_collector_self_id(self) -> None:
+        import pandas as pd
+
+        df_uttal = pd.DataFrame([
+            {
+                "catalogNumber": "NCU00040582", "institutionCode": "NCU",
+                "species_standardized": "Packera paupercula", "species_raw": "Packera paupercula var. appalachiana A.M.Mahoney",
+                "recordedBy": "Uttal, Leonard J.", "recordNumber": "6413", "eventDate": "1969-05-08",
+                "identifiedBy": "McKenzie Mahoney, Alison", "determiner_tier": "Tier_1_Gold", "usda_county_status": "in_range",
+            },
+            {
+                "catalogNumber": "VPI-V-0016606", "institutionCode": "VPI",
+                "species_standardized": "Packera plattensis", "species_raw": "Packera plattensis",
+                "recordedBy": "L.J. Uttal", "recordNumber": "6413", "eventDate": "1969-05-08",
+                "identifiedBy": "L.J. Uttal", "determiner_tier": "Tier_1_Gold", "usda_county_status": "in_range",
+            },
+            {
+                "catalogNumber": "VPI-V-0016614", "institutionCode": "VPI",
+                "species_standardized": "Packera plattensis", "species_raw": "Packera plattensis",
+                "recordedBy": "L. J. Uttal", "recordNumber": "6413", "eventDate": "1969-05-08",
+                "identifiedBy": "L. J. Uttal", "determiner_tier": "Tier_1_Gold", "usda_county_status": "in_range",
+            },
+        ])
+        strat = stratify_duplicates(df_uttal).set_index("catalogNumber")
+        self.assertFalse(bool(strat.loc["NCU00040582", "exsiccatae_taxonomic_conflict"]))
+        self.assertTrue(bool(strat.loc["VPI-V-0016606", "exsiccatae_taxonomic_conflict"]))
+        self.assertTrue(bool(strat.loc["VPI-V-0016614", "exsiccatae_taxonomic_conflict"]))
+        self.assertEqual(strat.loc["NCU00040582", "exsiccatae_gold_taxon"], "Packera paupercula")
+        self.assertEqual(strat.loc["VPI-V-0016606", "exsiccatae_gold_taxon"], "Packera paupercula")
+        best_tx, multi_g, _ = resolve_gold_exsiccatae_consensus([
+            {"tx": "Packera paupercula", "tier": "Tier_1_Gold", "extra": False, "pre_conf": False, "recordedBy": "L. J. Uttal", "identifiedBy": "R. R. Kowal", "species_raw": "Packera paupercula var. appalachiana"},
+            {"tx": "Packera plattensis", "tier": "Tier_1_Gold", "extra": False, "pre_conf": False, "recordedBy": "L. J. Uttal", "identifiedBy": "L. J. Uttal", "species_raw": "Packera plattensis"},
+        ])
+        self.assertEqual((best_tx, multi_g), ("Packera paupercula", False))
+
 
 _WARM_R_STAGE6B_CODE = r"""
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
@@ -203,7 +240,7 @@ N <- 80L
 # 61..70: Concept C (1930 plastic synonym overlapping sensu stricto in Piedmont)
 # 71..80: Unannotated sympatric Ozark sheets -> must be held out in U_sym (0 overlap with P_ss) & high-posterior ones enter ledger!
 cats <- sprintf("V_%03d", seq_len(N))
-reg_grp <- c(rep("Piedmont", 20L), rep("Southeastern Plains", 16L), rep("Ozark Highlands", 24L), rep("Piedmont", 10L), rep("Ozark Highlands", 10L))
+reg_grp <- c(rep("Piedmont", 20L), rep("Southeastern_Plains", 16L), rep("Ozark_Highlands", 24L), rep("Piedmont", 10L), rep("Ozark_Highlands", 10L))
 lats <- c(runif(20L, 35.5, 36.3), runif(16L, 31.8, 32.5), runif(24L, 37.0, 37.6), runif(10L, 35.6, 36.2), runif(10L, 37.1, 37.5))
 lons <- c(runif(20L, -80.5, -79.5), runif(16L, -84.5, -83.8), runif(24L, -92.8, -91.8), runif(10L, -80.4, -79.6), runif(10L, -92.6, -92.0))
 
@@ -224,7 +261,7 @@ df_sim <- data.frame(
   determiner_tier = rep("Tier_1_Gold", N), is_type_specimen = seq_len(N) %in% c(1L, 21L, 37L),
   type_status = ifelse(seq_len(N) %in% c(1L, 21L, 37L), "Holotype", ""),
   typified_basionym = ifelse(seq_len(N) == 1L, "Packera testtaxon", ifelse(seq_len(N) == 21L, "Senecio alpha", ifelse(seq_len(N) == 37L, "Packera testtaxon var. beta", ""))),
-  concept_synonymy_status = ifelse(seq_len(N) %in% c(21L, 37L), "Heterotypic_Synonym", "Homotypic_Synonym"),
+  concept_synonymy_status = ifelse(seq_len(N) == 21L, "Heterotypic_Synonym", ifelse(seq_len(N) == 37L, "Infraspecific_Taxon", "Homotypic_Synonym")),
   exsiccatae_key = paste0("coll_", seq_len(N)), stateProvince = rep("NC", N), county = rep("Wake", N),
   regional_group = reg_grp, decimalLatitude = lats, decimalLongitude = lons,
   is_calibrated_mm = TRUE, is_centroid_or_inst_coord = 0L, is_edaphic_eligible_coord = TRUE,
@@ -277,9 +314,11 @@ vhc_tbl <- rbind(
 DBI::dbWriteTable(con, "voucher_historical_concepts", vhc_tbl, append = TRUE)
 DBI::dbDisconnect(con)
 
-# Verify PU sympatric holdout directly on beta
+# Verify PU sympatric holdout directly on beta (including underscore ecoregion & accepted varietal type mask)
+anc_sim <- select_adaptive_reference_anchors(df_sim)
+acc_var_type_active <- (anc_sim$anchor_tier_source[37L] == "Tier_0_Type_Anchor") && (anc_sim$anchor_tier_source[21L] == "Passive_Heterotypic_Type_Audit")
 pu_beta <- build_concept_pu_partition(df_sim, c_tbl[c_tbl$concept_id == "packera_testtaxon__beta", , drop = FALSE], vhc_tbl, "Packera testtaxon")
-pu_no_leak <- (length(intersect(pu_beta$idx_usym, pu_beta$idx_ss)) == 0L) && all(71:80 %in% pu_beta$idx_usym)
+pu_no_leak <- acc_var_type_active && (length(intersect(pu_beta$idx_usym, pu_beta$idx_ss)) == 0L) && all(71:80 %in% pu_beta$idx_usym)
 
 lin6a <- assign_stage06_candidate_lineages(df_sim, min_n = 5L)
 mc6a <- select_stage06_morph_features(df_sim, lineage_vec = lin6a$lineage)

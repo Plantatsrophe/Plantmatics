@@ -18,7 +18,7 @@ from scripts.core.step01_determiner_surnames import classify_nomenclatural_type_
 from scripts.core.step01_exsiccatae_fingerprint import (
     _as_bool_flag, _is_extralimital_status, _resolve_row_standardized_packera,
     get_image_resolution_score, haversine_distance_meters, normalize_collector,
-    normalize_event_date, normalize_record_number, resolve_voucher_image_path,
+    normalize_event_date, normalize_record_number, resolve_gold_exsiccatae_consensus, resolve_voucher_image_path,
 )
 
 
@@ -367,37 +367,16 @@ def stratify_duplicates(
         inrange_taxa = {idx_to_std_tx[idx] for idx in indices if idx_to_std_tx.get(idx) and not idx_to_extra.get(idx, False)}
         has_conflict = len(distinct_taxa) >= 2
 
-        inrange_gold_counts: Dict[str, int] = {}
-        inrange_gold_best_idx: Dict[str, Any] = {}
-        all_gold_counts: Dict[str, int] = {}
-        all_gold_best_idx: Dict[str, Any] = {}
-        for idx in indices:
-            tx_i = idx_to_std_tx.get(idx, "")
-            if idx_to_tier.get(idx) == "Tier_1_Gold" and tx_i:
-                all_gold_counts[tx_i] = all_gold_counts.get(tx_i, 0) + 1
-                if tx_i not in all_gold_best_idx or idx_to_score[idx] > idx_to_score[all_gold_best_idx[tx_i]]:
-                    all_gold_best_idx[tx_i] = idx
-                if not idx_to_extra.get(idx, False) and not conflict_list[idx_to_pos[idx]]:
-                    inrange_gold_counts[tx_i] = inrange_gold_counts.get(tx_i, 0) + 1
-                    if tx_i not in inrange_gold_best_idx or idx_to_score[idx] > idx_to_score[inrange_gold_best_idx[tx_i]]:
-                        inrange_gold_best_idx[tx_i] = idx
-
-        best_gold_taxon = ""
-        best_gold_source_idx: Any = None
-        best_gold_from_inrange = False
-        active_gold_counts = inrange_gold_counts if inrange_gold_counts else all_gold_counts
-        active_gold_best = inrange_gold_best_idx if inrange_gold_counts else all_gold_best_idx
-        if active_gold_counts:
-            best_gold_from_inrange = bool(inrange_gold_counts)
-            ranked_gold = sorted(
-                active_gold_counts.keys(),
-                key=lambda tx: (active_gold_counts[tx], idx_to_score[active_gold_best[tx]]),
-                reverse=True,
-            )
-            best_gold_taxon = ranked_gold[0]
-            best_gold_source_idx = active_gold_best[best_gold_taxon]
-
-        multi_gold_disagreement = len(active_gold_counts) >= 2
+        best_gold_taxon, multi_gold_disagreement, best_gold_from_inrange = resolve_gold_exsiccatae_consensus([
+            {
+                "tx": idx_to_std_tx.get(idx, ""), "tier": idx_to_tier.get(idx, ""),
+                "extra": idx_to_extra.get(idx, False), "pre_conf": conflict_list[idx_to_pos[idx]],
+                "recordedBy": group_df.loc[idx].get("recordedBy"), "identifiedBy": group_df.loc[idx].get("identifiedBy"),
+                "type_status": group_df.loc[idx].get("type_status") or group_df.loc[idx].get("typeStatus"),
+                "species_raw": group_df.loc[idx].get("species_raw"),
+            }
+            for idx in indices
+        ])
         unanimous_inrange_tx = next(iter(inrange_taxa)) if len(inrange_taxa) == 1 else ""
         for idx in indices:
             pos_i = idx_to_pos[idx]
@@ -405,15 +384,13 @@ def stratify_duplicates(
             if not has_conflict:
                 row_conflict = False
             elif best_gold_taxon and not multi_gold_disagreement:
-                # Unanimous Tier_1_Gold consensus exists: flag only sheets whose label disagreed with Gold consensus
                 row_conflict = bool(row_tx_i and row_tx_i != best_gold_taxon)
             elif unanimous_inrange_tx:
-                # Unanimous in-range determination across duplicates: flag only disagreeing extralimital duplicates
                 row_conflict = bool(idx_to_extra.get(idx, False) and row_tx_i and row_tx_i != unanimous_inrange_tx)
             else:
                 row_conflict = True
             conflict_list[pos_i] = bool(conflict_list[pos_i] or row_conflict)
-            if best_gold_taxon and (not multi_gold_disagreement or best_gold_from_inrange or idx_to_extra.get(idx, False)):
+            if best_gold_taxon and (not multi_gold_disagreement or idx_to_extra.get(idx, False) or (best_gold_from_inrange and row_tx_i == best_gold_taxon)):
                 gold_taxon_list[pos_i] = best_gold_taxon
 
         scored_candidates.sort(key=lambda x: x[0], reverse=True)

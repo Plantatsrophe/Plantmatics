@@ -297,8 +297,8 @@ compute_type_locality_ecological_control <- function(df, primary_env_vars = NULL
 
   bas_all <- if (exists(".canonicalize_type_basionym_vec", mode = "function")) .canonicalize_type_basionym_vec(df, fallback_taxa = grp_vec)
     else if ("typified_basionym" %in% names(df)) { tb <- trimws(as.character(df$typified_basionym)); ifelse(!is.na(tb) & nzchar(tb), tb, grp_vec) } else grp_vec
-  if (!exists(".is_homotypic_sensu_stricto_basionym", mode = "function") && exists("packera_source_once", mode = "function")) {
-    packera_source_once("scripts/morphometrics/auth_type_basionym_utils.R", ".is_homotypic_sensu_stricto_basionym", optional = TRUE)
+  if (!exists(".is_accepted_packera_infraspecific_type", mode = "function") && exists("packera_source_once", mode = "function")) {
+    packera_source_once("scripts/morphometrics/auth_type_basionym_utils.R", ".is_accepted_packera_infraspecific_type", optional = TRUE)
   }
   is_homo_all <- if (exists(".is_homotypic_sensu_stricto_basionym", mode = "function")) .is_homotypic_sensu_stricto_basionym(bas_all, grp_vec, df = df)
     else .fallback_is_homotypic_s05(bas_all, grp_vec, df = df)
@@ -426,6 +426,7 @@ compute_type_locality_ecological_control <- function(df, primary_env_vars = NULL
     } else pr_ss <- build_profile(tx_rows, integer(0), excl_rows = q_tx)
     ref_het_pr <- if (!is.null(pr_sp_ss)) pr_sp_ss else pr_ss
     if (length(het_t) > 0L) for (hi in het_t) {
+      if (exists(".is_accepted_packera_infraspecific_type", mode = "function") && isTRUE(.is_accepted_packera_infraspecific_type(bas_all[hi], grp_vec[hi], df = df[hi, , drop = FALSE]))) { type_niche_status[hi] <- "Confirmed_Type_Control"; type_niche_audit_status[hi] <- "Accepted_Infraspecific_Type"; next }
       ev_h <- eval_prof(hi, ref_het_pr, audit_vars, audit_wts); pe <- ev_h$p_eff
       if (pe >= 1L) {
         c_chi <- stats::qchisq(0.99, df = pe); c_rms <- sqrt(c_chi / pe)

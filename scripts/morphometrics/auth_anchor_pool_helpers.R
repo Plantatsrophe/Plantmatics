@@ -24,7 +24,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   gs_homo_type_local <- gs_type_local & .is_homotypic_sensu_stricto_basionym(
     gs_bas_local, rep(tx, length(idx_gs)), df = df[idx_gs, , drop = FALSE]
   )
-  gs_het_type_local <- gs_type_local & !gs_homo_type_local
+  gs_acc_infra_type_local <- gs_type_local & !gs_homo_type_local & .is_accepted_packera_infraspecific_type(
+    gs_bas_local, rep(tx, length(idx_gs)), df = df[idx_gs, , drop = FALSE]
+  )
+  gs_het_type_local <- gs_type_local & !gs_homo_type_local & !gs_acc_infra_type_local
   # Restrict type-medoid shrinkage strictly to homotypic sensu stricto types so heterotypic types never pull a species' baseline.
   gs_anchor_type_local <- if (any(gs_nb_type_local & gs_homo_type_local)) {
     gs_nb_type_local & gs_homo_type_local
@@ -165,7 +168,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         # Nomenclatural type pruning immunity: preserve homotypic name-bearing/non-paratype types unconditionally;
         # allow pruning strongly divergent heterotypic types (> chi-sq_0.995) when >= 5 sensu stricto anchors exist.
         is_explicit_paratype_local <- grepl("paratype", type_info$type_status_clean[idx_gs], ignore.case = TRUE)
-        is_homo_type_immune <- gs_homo_type_local & !is_explicit_paratype_local
+        is_homo_type_immune <- (gs_homo_type_local | gs_acc_infra_type_local) & !is_explicit_paratype_local
         if (any(is_homo_type_immune)) {
           drop_gs[is_homo_type_immune] <- FALSE
         }

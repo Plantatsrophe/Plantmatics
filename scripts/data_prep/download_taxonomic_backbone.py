@@ -164,6 +164,11 @@ def _parse_col_entries(entries: Sequence[Mapping[str, Any]], target_genus: str, 
                 syn_queue.append((acc_std, full_lbl, ("homotypic" in status) or bool(usage.get("homotypic") or item.get("homotypic"))))
             continue
         if rank and rank not in {"species", "nothospecies"}:
+            if status == "accepted" and rank in {"variety", "subspecies"}:
+                acc_std, _, _ = _parse_species_name(sci, target_genus)
+                toks_l = [t for t in str(sci).lower().split() if t not in {"var.", "var", "subsp.", "subsp", "ssp.", "ssp"}]
+                if acc_std and (full_lbl := f"{sci} {auth}".strip() if auth else str(sci).strip()):
+                    syn_queue.append((acc_std, full_lbl, len(toks_l) >= 3 and toks_l[1] == toks_l[-1]))
             continue
         sp_std, disp_name, is_hyb = _parse_species_name(sci, target_genus)
         if not sp_std:

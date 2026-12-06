@@ -73,7 +73,7 @@ hydrate_ecotypes_from_stage4 <- function(df, s4_mc_path) {
   if (!any(nzchar(ss_cur)) && "is_type_specimen" %in% names(df)) {
     is_t <- !is.na(df$is_type_specimen) & as.logical(df$is_type_specimen)
     cs_v <- if ("concept_synonymy_status" %in% names(df)) tolower(.nz_s06d(df$concept_synonymy_status)) else rep("", nrow(df))
-    hom_t <- is_t & !grepl("heterotypic", cs_v) & nzchar(new_eco)
+    hom_t <- is_t & !grepl("heterotypic|infraspecific", cs_v) & nzchar(new_eco)
     if (any(hom_t)) df$sensu_stricto_ecotype_regime <- names(sort(table(new_eco[hom_t]), decreasing = TRUE))[1L]
   }
   df
@@ -86,8 +86,8 @@ hydrate_ecotypes_from_stage4 <- function(df, s4_mc_path) {
   sp_v <- if ("species_standardized" %in% names(df)) tolower(.nz_s06d(df$species_standardized)) else rep("", n)
   tb_v <- if ("typified_basionym" %in% names(df)) tolower(.nz_s06d(df$typified_basionym)) else rep("", n)
   ep_sp <- substr(sub("^[^[:space:]]+[[:space:]]+([^[:space:]]+).*$", "\\1", sp_v), 1L, 5L)
-  ep_tb <- substr(sub("^[^[:space:]]+[[:space:]]+([^[:space:]]+).*$", "\\1", tb_v), 1L, 5L)
-  het_tb <- nzchar(tb_v) & (cs_v != "homotypic_synonym") & nzchar(ep_sp) & nzchar(ep_tb) & (ep_tb != ep_sp)
+  ep_tb <- substr(ifelse(grepl("[[:space:]](var|subsp|ssp|f)[.]?[[:space:]]+[a-z][a-z-]+", tb_v), sub("^.*[[:space:]](var|subsp|ssp|f)[.]?[[:space:]]+([a-z][a-z-]+).*$", "\\2", tb_v), sub("^[^[:space:]]+[[:space:]]+([^[:space:]]+).*$", "\\1", tb_v)), 1L, 5L)
+  het_tb <- (cs_v == "infraspecific_taxon" & (!nzchar(ep_tb) | ep_tb != ep_sp)) | (nzchar(tb_v) & (cs_v != "homotypic_synonym") & nzchar(ep_sp) & nzchar(ep_tb) & (ep_tb != ep_sp))
   hom_t <- is_t & !grepl("heterotypic", cs_v) & !het_tb
   u_sp <- unique(sp_v[nzchar(sp_v) & sp_v != "packera sp. nov."]); wants_lithic <- FALSE; lc_hit <- rep(FALSE, n)
   if (length(u_sp) >= 1L && file.exists(lc_csv)) {

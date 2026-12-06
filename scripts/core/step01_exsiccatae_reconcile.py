@@ -13,6 +13,7 @@ from scripts.core.step01_exsiccatae_fingerprint import (
     _as_bool_flag,
     _is_extralimital_status,
     _resolve_row_standardized_packera,
+    resolve_gold_exsiccatae_consensus,
 )
 
 
@@ -55,13 +56,9 @@ def reconcile_cross_taxon_exsiccatae_with_db(
     want_cols = [
         c
         for c in (
-            "catalogNumber",
-            "exsiccatae_key",
-            "species_standardized",
-            "scientificName",
-            "species_raw",
-            "determiner_tier",
-            "usda_county_status",
+            "catalogNumber", "exsiccatae_key", "species_standardized", "scientificName",
+            "species_raw", "recordedBy", "identifiedBy", "type_status",
+            "determiner_tier", "usda_county_status",
         )
         if c in v_cols
     ]
@@ -137,11 +134,11 @@ def reconcile_cross_taxon_exsiccatae_with_db(
         for i_l in batch_indices:
             r_s = out_df.loc[i_l]
             siblings.append({
-                "catalogNumber": str(r_s.get("catalogNumber") or ""),
-                "tx": _std_tx(r_s),
-                "tier": str(r_s.get("determiner_tier") or "").strip(),
-                "extra": _is_extralimital_status(r_s),
+                "catalogNumber": str(r_s.get("catalogNumber") or ""), "tx": _std_tx(r_s),
+                "tier": str(r_s.get("determiner_tier") or "").strip(), "extra": _is_extralimital_status(r_s),
                 "pre_conf": _as_bool_flag(r_s.get("exsiccatae_taxonomic_conflict")),
+                "recordedBy": r_s.get("recordedBy"), "identifiedBy": r_s.get("identifiedBy"),
+                "type_status": r_s.get("type_status"), "species_raw": r_s.get("species_raw"),
             })
         for drec in db_by_key[ek]:
             d_cat = str(drec.get("catalogNumber") or "").strip()
@@ -152,11 +149,10 @@ def reconcile_cross_taxon_exsiccatae_with_db(
                 if any(t == d_tx for t in same_cat_tx):
                     continue
             siblings.append({
-                "catalogNumber": d_cat,
-                "tx": d_tx,
-                "tier": str(drec.get("determiner_tier") or "").strip(),
-                "extra": _is_extralimital_status(drec),
-                "pre_conf": False,
+                "catalogNumber": d_cat, "tx": d_tx,
+                "tier": str(drec.get("determiner_tier") or "").strip(), "extra": _is_extralimital_status(drec),
+                "pre_conf": False, "recordedBy": drec.get("recordedBy"), "identifiedBy": drec.get("identifiedBy"),
+                "type_status": drec.get("type_status"), "species_raw": drec.get("species_raw"),
             })
 
         distinct_taxa = {s["tx"] for s in siblings if s["tx"]}
@@ -164,21 +160,7 @@ def reconcile_cross_taxon_exsiccatae_with_db(
             continue
 
         inrange_taxa = {s["tx"] for s in siblings if s["tx"] and not s["extra"]}
-        inrange_gold_counts: Dict[str, int] = {}
-        all_gold_counts: Dict[str, int] = {}
-        for s in siblings:
-            if s["tier"] == "Tier_1_Gold" and s["tx"]:
-                all_gold_counts[s["tx"]] = all_gold_counts.get(s["tx"], 0) + 1
-                if not s["extra"] and not s["pre_conf"]:
-                    inrange_gold_counts[s["tx"]] = inrange_gold_counts.get(s["tx"], 0) + 1
-
-        active_gold = inrange_gold_counts if inrange_gold_counts else all_gold_counts
-        best_gold_tx = ""
-        best_gold_from_inrange = False
-        multi_gold = len(active_gold) >= 2
-        if active_gold:
-            best_gold_from_inrange = bool(inrange_gold_counts)
-            best_gold_tx = sorted(active_gold.items(), key=lambda kv: (kv[1], kv[0]), reverse=True)[0][0]
+        best_gold_tx, multi_gold, best_gold_from_inrange = resolve_gold_exsiccatae_consensus(siblings)
         unanimous_inrange_tx = next(iter(inrange_taxa)) if len(inrange_taxa) == 1 else ""
 
         pos_map = {idx_lbl: pos for pos, idx_lbl in enumerate(out_df.index)}
@@ -194,7 +176,7 @@ def reconcile_cross_taxon_exsiccatae_with_db(
             else:
                 row_conf = True
             conf_vals[pos_i] = bool(conf_vals[pos_i] or row_conf)
-            if best_gold_tx and not gold_vals[pos_i] and (not multi_gold or best_gold_from_inrange or r_extra):
+            if best_gold_tx and (not multi_gold or r_extra or (best_gold_from_inrange and not gold_vals[pos_i] and r_tx == best_gold_tx)):
                 gold_vals[pos_i] = best_gold_tx
 
         if update_db_siblings and "exsiccatae_taxonomic_conflict" in v_cols:
@@ -213,9 +195,9 @@ def reconcile_cross_taxon_exsiccatae_with_db(
                     try:
                         conn.execute(
                             "UPDATE vouchers SET exsiccatae_taxonomic_conflict = 1, "
-                            "exsiccatae_gold_taxon = COALESCE(NULLIF(?, ''), exsiccatae_gold_taxon) "
+                            "exsiccatae_gold_taxon = CASE WHEN ? != '' THEN ? ELSE exsiccatae_gold_taxon END "
                             "WHERE catalogNumber = ?;",
-                            (best_gold_tx if not multi_gold else "", d_cat),
+                            (best_gold_tx if not multi_gold else "", best_gold_tx if not multi_gold else "", d_cat),
                         )
                     except Exception:
                         pass

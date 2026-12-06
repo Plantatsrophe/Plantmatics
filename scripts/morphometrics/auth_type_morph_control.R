@@ -362,6 +362,8 @@ compute_type_specimen_morph_control <- function(
       )
       is_het_type_i <- !.is_homotypic_sensu_stricto_basionym(
         basionym_vec_all[i], tx_i, df = df[i, , drop = FALSE]
+      ) && !.is_accepted_packera_infraspecific_type(
+        basionym_vec_all[i], tx_i, df = df[i, , drop = FALSE]
       )
       eff_df_i <- max(1L, as.integer(eff_df_vec[i]))
       if (r_sp != p_sp && is.finite(pp) && pp >= 0.85) {

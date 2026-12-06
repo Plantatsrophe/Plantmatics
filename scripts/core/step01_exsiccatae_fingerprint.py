@@ -6,7 +6,7 @@ from __future__ import annotations
 import math
 from pathlib import Path
 import re
-from typing import Any, List, Mapping, Optional, Union
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 try:
     import pandas as pd
@@ -250,10 +250,7 @@ def _resolve_row_standardized_packera(row: Mapping[str, Any]) -> str:
 
 def _is_extralimital_status(row_or_status: Any) -> bool:
     """Return True if a voucher row carries an out-of-range or exotic/waif USDA/NatureServe flag."""
-    if isinstance(row_or_status, dict) or (pd is not None and isinstance(row_or_status, pd.Series)):
-        raw_st = row_or_status.get("usda_county_status")
-    else:
-        raw_st = row_or_status
+    raw_st = row_or_status.get("usda_county_status") if (isinstance(row_or_status, dict) or (pd is not None and isinstance(row_or_status, pd.Series))) else row_or_status
     if raw_st is None or (pd is not None and pd.isna(raw_st)):
         return False
     return str(raw_st).strip().lower() in {"out_of_range", "natureserve_exotic_or_waif"}
@@ -262,6 +259,31 @@ def _is_extralimital_status(row_or_status: Any) -> bool:
 def _as_bool_flag(val: Any) -> bool:
     if val is None or (pd is not None and pd.isna(val)):
         return False
-    if isinstance(val, bool):
-        return val
-    return str(val).strip().lower() in {"true", "1", "t", "yes"}
+    return val if isinstance(val, bool) else str(val).strip().lower() in {"true", "1", "t", "yes"}
+
+
+def resolve_gold_exsiccatae_consensus(siblings: Sequence[Mapping[str, Any]]) -> Tuple[str, bool, bool]:
+    """Return `(best_gold_tx, multi_gold, from_inrange)` prioritizing types and post-collection specialists over self-IDs."""
+    from scripts.core.step01_catalog_dedup_utils import collector_matches_determiner
+    from scripts.core.step01_determiner_surnames import classify_nomenclatural_type_rank
+
+    gold = [s for s in siblings if s.get("tier") in {"Tier_0_Type_Anchor", "Tier_1_Gold"} and s.get("tx")]
+    if not gold:
+        return ("", False, False)
+    inrange = [s for s in gold if not s.get("extra") and not s.get("pre_conf")]
+    pool, from_inrange = (inrange, True) if inrange else (gold, False)
+    strata = [
+        3 if (s.get("tier") == "Tier_0_Type_Anchor" or classify_nomenclatural_type_rank(s.get("type_status"))[0] > 0)
+        else (2 if (str(s.get("identifiedBy") or "").strip() and not collector_matches_determiner(s.get("recordedBy"), s.get("identifiedBy"))) else 1)
+        for s in pool
+    ]
+    top_s = max(strata)
+    counts: Dict[str, Tuple[int, int]] = {}
+    for s, st in zip(pool, strata):
+        if st != top_s:
+            continue
+        c0, p0 = counts.get(str(s["tx"]), (0, 0))
+        sr = str(s.get("species_raw") or "").lower()
+        counts[str(s["tx"])] = (c0 + 1, p0 + (1 if (" var. " in sr and sr.startswith("packera ")) else 0))
+    best_tx = sorted(counts.items(), key=lambda kv: (kv[1][0], kv[1][1], kv[0]), reverse=True)[0][0]
+    return (best_tx, len(counts) >= 2, from_inrange)
