@@ -326,7 +326,6 @@ for (.src_f in c(
 
 main_regen <- function() {
   opts <- .parse_regen_args()
-  if (exists("get_canonical_na_basemap_5070", mode = "function")) tryCatch(get_canonical_na_basemap_5070(), error = function(e) NULL)
   if (identical(opts$mode, "novel_taxa")) {
     source("scripts/figures/step07_novel_taxa_figures.R")
     nd <- opts$stage_dir

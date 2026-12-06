@@ -372,7 +372,7 @@ render_step03_figures_suite <- function(
   }
 
   skip_03 <- if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else identical(trimws(env_plantmatics_or_packera("PLANTMATICS_SKIP_FIGURES", "PACKERA_SKIP_FIGURES")), "1")
-  nw_03 <- if (!skip_03 && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(3L, 3L) else 1L
+  nw_03 <- if (sink.number() == 0L && !skip_03 && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(3L, 3L) else 1L
   paths_03 <- if (nw_03 >= 2L) packera_mclapply(list(fn_03a, fn_03b, fn_03c), function(fn) fn(), mc.cores = min(3L, nw_03)) else list(fn_03a(), fn_03b(), fn_03c())
   invisible(as.character(unlist(paths_03, use.names = FALSE)))
 }

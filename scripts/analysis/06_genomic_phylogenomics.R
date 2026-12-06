@@ -478,8 +478,7 @@ run_step06_genomic_phylogenomics <- function(opts) {
       else render_fig06c_cytonuclear_paralog_cytotype_png(fig_c, parsed_dir, out_dir, full_audit, pub_concordance_df = pub_eval$concordance_df, organellar_placement_df = pub_eval$placement_df, db_path = eff_db_ro)
     }
     f6_unmocked <- identical(render_fig06a_genomic_pcoa_tree_png, .S06_ORIG_FA) && identical(render_fig06b_reticulation_gdi_png, .S06_ORIG_FB) && identical(render_fig06c_cytonuclear_paralog_cytotype_png, .S06_ORIG_FC)
-    nw_f6 <- if (f6_unmocked && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(3L, 3L) else 1L
-    if (nw_f6 > 1L && exists(".get_cached_na_sf", mode = "function")) tryCatch(.get_cached_na_sf(5070L), error = function(e) NULL)
+    nw_f6 <- if (sink.number() == 0L && f6_unmocked && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(3L, 3L) else 1L
     if (nw_f6 > 1L) packera_mclapply(1:3, run_f6, mc.cores = nw_f6) else lapply(1:3, run_f6)
   }
 
