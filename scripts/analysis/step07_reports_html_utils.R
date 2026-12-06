@@ -24,7 +24,14 @@ render_synthesis_figure_png <- function(df, out_path, cda_summary = NULL, focal_
   skip_figs <- if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else identical(trimws(env_plantmatics_or_packera("PLANTMATICS_SKIP_FIGURES", "PACKERA_SKIP_FIGURES")), "1")
   if (!skip_figs && exists(".get_cached_na_sf", mode = "function")) tryCatch(.get_cached_na_sf(5070L), error = function(e) NULL)
   fig_jobs <- list()
-  if (exists("render_step07_synthesis_plate_png", mode = "function")) {
+  can_split_07c <- !skip_figs && exists("render_step07a_integrative_synthesis_png", mode = "function") &&
+    ("render_fig07c" %in% names(formals(render_step07a_integrative_synthesis_png))) &&
+    exists("render_step07c_curation_type_audit_png", mode = "function") &&
+    (!exists("render_step07_synthesis_plate_png", mode = "function") || !isTRUE(attr(render_step07_synthesis_plate_png, "is_mock")))
+  if (can_split_07c) {
+    out_07a <- if (exists("normalize_png_path", mode = "function")) normalize_png_path(out_png) else out_png
+    fig_jobs[[length(fig_jobs) + 1L]] <- function() render_step07a_integrative_synthesis_png(df = full_df, out_plot_path = out_07a, cda_summary = cda_summary, focal_taxon = focal_taxon, render_fig07c = FALSE)
+  } else if (exists("render_step07_synthesis_plate_png", mode = "function")) {
     fig_jobs[[length(fig_jobs) + 1L]] <- function() render_step07_synthesis_plate_png(full_df, out_png, cda_summary = cda_summary, focal_taxon = focal_taxon)
   }
   if (!skip_figs) {
@@ -38,8 +45,11 @@ render_synthesis_figure_png <- function(df, out_path, cda_summary = NULL, focal_
         affinity_mat = matrix(1.0, nrow = 1L, ncol = 1L, dimnames = list(c_lbl, c_lbl)), out_complex_path = c_out, voucher_df = df
       ), error = function(e) warning("Single-taxon deme network render warning: ", e$message))
     }
+    if (can_split_07c) {
+      fig_jobs[[length(fig_jobs) + 1L]] <- function() tryCatch(render_step07c_curation_type_audit_png(df = full_df, figures_dir = dirname(out_png), focal_taxon = focal_taxon), error = function(e) warning("fig07c render note: ", e$message))
+    }
   }
-  nw_fig <- if (!skip_figs && length(fig_jobs) >= 2L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(length(fig_jobs), length(fig_jobs)) else 1L
+  nw_fig <- if (!skip_figs && length(fig_jobs) >= 2L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(3L, length(fig_jobs)) else 1L
   if (nw_fig >= 2L) packera_mclapply(fig_jobs, function(fn) fn(), mc.cores = nw_fig) else lapply(fig_jobs, function(fn) fn())
   invisible(out_png)
 }

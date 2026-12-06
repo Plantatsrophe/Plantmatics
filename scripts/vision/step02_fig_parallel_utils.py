@@ -146,9 +146,32 @@ def render_sheet_overlay_tasks(
             cv2.setNumThreads(prev_cv_threads)
 
 
+def prepare_plate02a_tile_cards(
+    tasks: Sequence[Any],
+    worker_fn: Callable[[Any], Any],
+    hooks_unpatched: bool,
+) -> List[Any]:
+    """Decode and composite Plate 02A taxon tile RGB cards concurrently before serial Matplotlib drawing."""
+    if not tasks:
+        return []
+    eff_unpatched = bool(hooks_unpatched and cv2_hooks_unpatched())
+    n_workers = resolve_fig_workers(cap=16) if eff_unpatched else 1
+    if not eff_unpatched or len(tasks) < 2 or n_workers <= 1:
+        return [worker_fn(t) for t in tasks]
+    prev_cv_threads = cv2.getNumThreads()
+    try:
+        cv2.setNumThreads(1)
+        with ThreadPoolExecutor(max_workers=min(n_workers, len(tasks), 16)) as tpool:
+            return list(tpool.map(worker_fn, tasks))
+    finally:
+        if prev_cv_threads > 0:
+            cv2.setNumThreads(prev_cv_threads)
+
+
 __all__ = [
     "batch_screen_smooth_closed_masks",
     "cv2_hooks_unpatched",
+    "prepare_plate02a_tile_cards",
     "render_ect_exemplar_tasks",
     "render_sheet_overlay_tasks",
     "resolve_fig_workers",

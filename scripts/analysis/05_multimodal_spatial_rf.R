@@ -456,10 +456,21 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   if (is.data.frame(disj_res$summary_df) && nrow(disj_res$summary_df) > 0L) write_csv_atomic(disj_res$summary_df, file.path(dirname(opts$output_summary), "geographic_disjunction_summary.csv"), demo = dm)
   if (is.data.frame(srf$variance_partition) && nrow(srf$variance_partition) > 0L) write_csv_atomic(srf$variance_partition, file.path(dirname(opts$output_summary), "variance_partitioning_summary.csv"), demo = dm)
   if (!skip_f) {
-    can_par_f <- exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function") && (resolve_packera_workers(2L, 2L) >= 2L) && identical(export_spatial_rf_figures, .S05_ORIG_FIG_A) && identical(export_phenological_latitudinal_figures, .S05_ORIG_FIG_B) && (!exists("render_step05b_hopkins_phenology_png", mode = "function") || !isTRUE(attr(render_step05b_hopkins_phenology_png, "is_mock")))
+    can_par_f <- exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function") && (resolve_packera_workers(3L, 3L) >= 2L) && identical(export_spatial_rf_figures, .S05_ORIG_FIG_A) && identical(export_phenological_latitudinal_figures, .S05_ORIG_FIG_B) && (!exists("render_step05b_hopkins_phenology_png", mode = "function") || !isTRUE(attr(render_step05b_hopkins_phenology_png, "is_mock")))
     if (can_par_f) {
       if (exists(".ensure_step05_fig_modules", mode = "function")) .ensure_step05_fig_modules()
-      packera_mclapply(1:2, function(fi) if (fi == 1L) export_spatial_rf_figures(geo_vdf, srf, niche, opts$output_plot, pheno_res = pheno_res) else export_phenological_latitudinal_figures(pheno_plot_df, pheno_res$baseline, opts$pheno_plot, pheno_summary = pheno_res$summary, bimod_info = pheno_res$allochronic_bimodality), mc.cores = 2L)
+      if (exists(".get_cached_na_sf", mode = "function")) tryCatch(.get_cached_na_sf(5070L), error = function(e) NULL)
+      has_05d <- exists("render_step05d_substrate_niche_png", mode = "function") && exists("render_step05a_ecological_niche_png", mode = "function") && ("render_fig05d" %in% names(formals(render_step05a_ecological_niche_png)))
+      out_png_a <- if (!is.null(opts$output_plot) && nzchar(opts$output_plot)) { if (exists("normalize_png_path", mode = "function")) normalize_png_path(opts$output_plot) else opts$output_plot } else "outputs/figures/fig05a_ecological_niche_and_rf_importance.png"
+      n_fj <- if (has_05d) 3L else 2L
+      run_fj <- function(fi) {
+        if (fi == 1L) {
+          if (has_05d) { render_step05a_ecological_niche_png(geo_vdf, srf_res = srf, niche_res = niche, out_plot_path = out_png_a, render_fig05d = FALSE); message(sprintf("Saved Step 05 ecological niche & RF PNG plate -> %s", out_png_a)) }
+          else export_spatial_rf_figures(geo_vdf, srf, niche, opts$output_plot, pheno_res = pheno_res)
+        } else if (fi == 2L) export_phenological_latitudinal_figures(pheno_plot_df, pheno_res$baseline, opts$pheno_plot, pheno_summary = pheno_res$summary, bimod_info = pheno_res$allochronic_bimodality)
+        else tryCatch(render_step05d_substrate_niche_png(df = geo_vdf, figures_dir = dirname(out_png_a)), error = function(e) warning("fig05d render note: ", e$message))
+      }
+      packera_mclapply(seq_len(n_fj), run_fj, mc.cores = resolve_packera_workers(3L, n_fj))
     } else {
       export_phenological_latitudinal_figures(pheno_plot_df, pheno_res$baseline, opts$pheno_plot, pheno_summary = pheno_res$summary, bimod_info = pheno_res$allochronic_bimodality)
       export_spatial_rf_figures(geo_vdf, srf, niche, opts$output_plot, pheno_res = pheno_res)

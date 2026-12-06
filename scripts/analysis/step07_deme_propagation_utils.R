@@ -236,10 +236,8 @@ if (!exists(".is_step07_centroid_coord", mode = "function")) {
     m_rows <- m_rows[keep]
   }
   if (length(m_rows) == 0L) return(list(conflict = FALSE, gdi = NA_real_, pl = NULL))
-  mk_pls <- unique(rec_ploidy[m_rows[!is.na(rec_ploidy[m_rows])]])
-  if (length(mk_pls) > 1L) return(list(conflict = TRUE, gdi = NA_real_, pl = NULL))
-  c_pl <- if (length(mk_pls) == 1L) mk_pls[1L] else NULL
-  if (!is.na(rec_ploidy[i]) && !is.null(c_pl) && rec_ploidy[i] != c_pl) return(list(conflict = TRUE, gdi = NA_real_, pl = c_pl))
+  mk_pls <- unique(rec_ploidy[m_rows[!is.na(rec_ploidy[m_rows])]]); if (length(mk_pls) > 1L) return(list(conflict = TRUE, gdi = NA_real_, pl = NULL))
+  c_pl <- if (length(mk_pls) == 1L) mk_pls[1L] else NULL; if (!is.na(rec_ploidy[i]) && !is.null(c_pl) && rec_ploidy[i] != c_pl) return(list(conflict = TRUE, gdi = NA_real_, pl = c_pl))
   a_idx <- m_rows[src_ok[m_rows]]
   if (length(a_idx) >= 2L) {
     tb <- sort(table(pred[a_idx]), decreasing = TRUE)
@@ -253,4 +251,8 @@ if (!exists(".is_step07_centroid_coord", mode = "function")) {
   anc <- which(src_ok & pred == cand & is.finite(lat) & is.finite(lon) & !is_cent); if (length(anc) == 0L) return(FALSE)
   dk <- .haversine_km_vec(lat[i], lon[i], lat[anc], lon[anc]); near <- anc[is.finite(dk) & dk <= max_km]
   (length(near) > 0L) && nzchar(eco_l3[i]) && any(nzchar(eco_l3[near]) & eco_l3[near] == eco_l3[i])
+}
+.prop_par_chunks <- function(idx_v, fn, min_n = 256L) {
+  nw <- if (length(idx_v) >= as.integer(min_n) && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(idx_v)) else 1L
+  if (nw > 1L) packera_mclapply(lapply(parallel::splitIndices(length(idx_v), nw), function(k) idx_v[k]), fn, mc.cores = nw) else list(fn(idx_v))
 }

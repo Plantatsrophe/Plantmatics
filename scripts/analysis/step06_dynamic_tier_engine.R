@@ -143,7 +143,7 @@ if (!exists("compute_genetree_quartet_concordance", mode = "function")) {
   db <- dna_obj$dna_bin; ns_b <- if (!is.null(db) && is.matrix(db)) ncol(db) else 0L
   bp <- if (ns_b >= 4L) tryCatch({
     im <- matrix(sample.int(ns_b, 200L * ns_b, replace = TRUE), nrow = ns_b, ncol = 200L)
-    nw_b <- if (exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(58L, 200L) else 1L
+    nw_b <- if (exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, 200L) else 1L
     eb <- function(b) tryCatch(ape::bionj(ape::dist.dna(db[, im[, b], drop = FALSE], model = "K80", pairwise.deletion = TRUE)), error = function(e) NULL)
     bs_t <- Filter(function(x) inherits(x, "phylo"), if (nw_b > 1L) packera_mclapply(seq_len(200L), eb, mc.cores = nw_b) else lapply(seq_len(200L), eb))
     if (length(bs_t) >= 10L) ape::prop.clades(tr, bs_t, rooted = ape::is.rooted(tr)) else NULL
@@ -317,7 +317,7 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
       }
       list(loc_nm = loc_nm, tr = tr_b, pco = dna_o$pco, b = bl, d = dl, m = ml, ms = ms)
     }
-    nw_l <- if (length(loc_files) >= 2L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(58L, length(loc_files)) else 1L
+    nw_l <- if (length(loc_files) > 6L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(loc_files)) else 1L
     loc_outs <- if (nw_l > 1L) packera_mclapply(seq_along(loc_files), eval_loc, mc.cores = nw_l) else lapply(seq_along(loc_files), eval_loc)
     for (lo in loc_outs) {
       trees_loc[[lo$loc_nm]] <- lo$tr; if (nrow(pco_all) == 0L && nrow(lo$pco) > 0L) pco_all <- lo$pco

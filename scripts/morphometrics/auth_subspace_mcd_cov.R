@@ -233,29 +233,31 @@ select_morphometric_subspace <- function(X, group_vec = NULL, min_p = 2L, max_p 
   if (is.null(q_used)) {
     q_used <- min(n_m - 1L, max(floor(0.80 * n_m), floor((n_m + p_m + 1L) / 2L)))
   }
+  had_seed <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+  old_seed <- if (had_seed) get(".Random.seed", envir = .GlobalEnv, inherits = FALSE) else NULL
+  on.exit({ if (had_seed) assign(".Random.seed", old_seed, envir = .GlobalEnv) else if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) rm(".Random.seed", envir = .GlobalEnv) }, add = TRUE)
+  set.seed(as.integer(seed))
   if (n_m <= 250L) {
     return(tryCatch(MASS::cov.rob(X_mat, method = "mcd", quantile.used = q_used), error = function(e) NULL))
   }
   # Partitioned parallel FastMCD (Rousseeuw & Van Driessen 1999) + 2 full-sample C-steps across all n_m rows
-  old_seed <- if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) get(".Random.seed", envir = .GlobalEnv, inherits = FALSE) else NULL
-  on.exit({ if (!is.null(old_seed)) assign(".Random.seed", old_seed, envir = .GlobalEnv) }, add = TRUE)
-  set.seed(as.integer(seed))
   q_frac <- min(0.95, max(0.50, q_used / n_m))
   n_blk <- min(32L, max(2L, as.integer(ceiling(n_m / 120L))))
   blk_cap <- min(n_m, n_blk * 350L)
   pool_idx <- if (blk_cap < n_m) round(seq(1L, n_m, length.out = blk_cap)) else seq_len(n_m)
   perm_idx <- pool_idx[sample.int(length(pool_idx))]
   blocks <- split(perm_idx, rep_len(seq_len(n_blk), length(perm_idx)))
-  fit_block <- function(b_idx) {
-    Xb <- X_mat[b_idx, , drop = FALSE]
+  fit_block <- function(bi) {
+    set.seed(as.integer(seed) + as.integer(bi) * 1009L)
+    Xb <- X_mat[blocks[[bi]], , drop = FALSE]
     nb <- nrow(Xb)
     qb <- min(nb - 1L, max(floor(q_frac * nb), floor((nb + p_m + 1L) / 2L)))
     tryCatch(MASS::cov.rob(Xb, method = "mcd", quantile.used = qb), error = function(e) NULL)
   }
   cand_fits <- if (isTRUE(allow_parallel) && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) {
-    packera_mclapply(blocks, fit_block, mc.cores = resolve_packera_workers(64L, n_blk))
+    packera_mclapply(seq_along(blocks), fit_block, mc.cores = resolve_packera_workers(64L, n_blk), mc.preschedule = FALSE)
   } else {
-    lapply(blocks, fit_block)
+    lapply(seq_along(blocks), fit_block)
   }
   cand_fits <- Filter(function(f) !is.null(f) && !is.null(f$cov) && !is.null(f$center), cand_fits)
   if (length(cand_fits) == 0L) return(NULL)
@@ -389,7 +391,7 @@ split_bimodal_anchor_pools <- function(
     diff_t * df_scale
   }
   resid_blocks <- if (length(u_pool_tx) >= 2L && sum(valid_pool) >= 120L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) {
-    packera_mclapply(u_pool_tx, build_resid, mc.cores = resolve_packera_workers(64L, length(u_pool_tx)))
+    packera_mclapply(u_pool_tx, build_resid, mc.cores = resolve_packera_workers(64L, length(u_pool_tx)), mc.preschedule = FALSE)
   } else {
     lapply(u_pool_tx, build_resid)
   }

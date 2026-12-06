@@ -135,7 +135,7 @@ if (grDevices::dev.cur() == 1L) {
     }
     i_seq <- seq_len(n - 1L)
     nw_d <- if (n >= 64L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(i_seq)) else 1L
-    for (rr in (if (nw_d > 1L) packera_mclapply(i_seq, eval_row_i, mc.cores = nw_d) else lapply(i_seq, eval_row_i))) {
+    for (rr in (if (nw_d > 1L) packera_mclapply(i_seq, eval_row_i, mc.cores = nw_d, mc.preschedule = FALSE) else lapply(i_seq, eval_row_i))) {
       n_shared_mat[rr$i, rr$js] <- rr$ns; n_shared_mat[rr$js, rr$i] <- rr$ns; d_mat[rr$i, rr$js] <- rr$d; d_mat[rr$js, rr$i] <- rr$d
     }
   }
@@ -277,9 +277,11 @@ if (grDevices::dev.cur() == 1L) {
 
 .compute_posthoc_congruence <- function(pass_df, d_geno_mat, pco_coords, db_path, run_id, demo) {
   congr_rows <- list()
-  o_omp <- Sys.getenv("OMP_NUM_THREADS", unset = NA_character_); o_ob <- Sys.getenv("OPENBLAS_NUM_THREADS", unset = NA_character_)
-  Sys.setenv(OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1")
-  on.exit({ if (is.na(o_omp)) Sys.unsetenv("OMP_NUM_THREADS") else Sys.setenv(OMP_NUM_THREADS = o_omp); if (is.na(o_ob)) Sys.unsetenv("OPENBLAS_NUM_THREADS") else Sys.setenv(OPENBLAS_NUM_THREADS = o_ob) }, add = TRUE)
+  nw_base <- if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L) else 1L
+  g_vars <- c("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "PLANTMATICS_IN_FORK_WORKER")
+  old_ev <- Sys.getenv(g_vars, unset = NA_character_)
+  Sys.setenv(OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1", MKL_NUM_THREADS = "1", VECLIB_MAXIMUM_THREADS = "1", PLANTMATICS_IN_FORK_WORKER = "1")
+  on.exit({ for (k in seq_along(g_vars)) if (is.na(old_ev[[k]])) Sys.unsetenv(g_vars[[k]]) else do.call(Sys.setenv, stats::setNames(list(old_ev[[k]]), g_vars[[k]])) }, add = TRUE)
   lat_v <- suppressWarnings(as.numeric(pass_df$decimalLatitude)); lon_v <- suppressWarnings(as.numeric(pass_df$decimalLongitude))
   geo_idx <- if (exists(".filter_step06_valid_geo_idx", mode = "function")) {
     .filter_step06_valid_geo_idx(pass_df, lat_v, lon_v, db_path = db_path)
@@ -290,7 +292,7 @@ if (grDevices::dev.cur() == 1L) {
     d_g_sub <- d_geno_mat[geo_idx, geo_idx, drop = FALSE]
     has_var <- is.finite(stats::sd(d_g_sub[upper.tri(d_g_sub)], na.rm = TRUE)) && stats::sd(d_g_sub[upper.tri(d_g_sub)], na.rm = TRUE) > 0 &&
       is.finite(stats::sd(d_geo[upper.tri(d_geo)], na.rm = TRUE)) && stats::sd(d_geo[upper.tri(d_geo)], na.rm = TRUE) > 0
-    nw_vg <- if (ng >= 250L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L) else 1L
+    nw_vg <- if (ng >= 250L) nw_base else 1L
     m_res <- if (has_var && requireNamespace("vegan", quietly = TRUE)) tryCatch(vegan::mantel(stats::as.dist(d_g_sub), stats::as.dist(d_geo), permutations = 999L, parallel = nw_vg), error = function(e) NULL) else NULL
     congr_rows[[length(congr_rows) + 1L]] <- data.frame(
       comparison = "Genomic_vs_Geographic_IBD", n_samples = ng,
@@ -336,7 +338,7 @@ if (grDevices::dev.cur() == 1L) {
       X_m <- as.matrix(morph_linked_rows[m_match[ok_m], c("PC1", "PC2", "PC3"), drop = FALSE]); X_m[!is.finite(X_m)] <- 0.0
       X_g <- pco_coords[ok_m, seq_len(min(3L, ncol(pco_coords))), drop = FALSE]; d_m <- as.matrix(stats::dist(X_m)); d_g <- d_geno_mat[ok_m, ok_m, drop = FALSE]
       has_mvar <- is.finite(stats::sd(d_g[upper.tri(d_g)], na.rm = TRUE)) && stats::sd(d_g[upper.tri(d_g)], na.rm = TRUE) > 0 && is.finite(stats::sd(d_m[upper.tri(d_m)], na.rm = TRUE)) && stats::sd(d_m[upper.tri(d_m)], na.rm = TRUE) > 0
-      nw_vg2 <- if (length(ok_m) >= 250L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L) else 1L
+      nw_vg2 <- if (length(ok_m) >= 250L) nw_base else 1L
       m_gm <- if (has_mvar && requireNamespace("vegan", quietly = TRUE)) tryCatch(vegan::mantel(stats::as.dist(d_g), stats::as.dist(d_m), permutations = 999L, parallel = nw_vg2), error = function(e) NULL) else NULL
       p_gm <- if (has_mvar && requireNamespace("vegan", quietly = TRUE)) tryCatch(vegan::protest(X_g, X_m, permutations = 999L, parallel = nw_vg2), error = function(e) NULL) else NULL
       congr_rows[[length(congr_rows) + 1L]] <- data.frame(

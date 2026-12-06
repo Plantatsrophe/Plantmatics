@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 from pathlib import Path
 import sys
 from typing import List, Tuple
@@ -25,6 +26,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from scripts.core.config import resolve_max_workers  # noqa: E402
 from scripts.vision.trait_audit_gate3_gpu import run_gate3_perturbation_suite  # noqa: E402
 from scripts.vision.trait_audit_gates_stats import (  # noqa: E402
     load_canonical_trait_audit_dataframe,
@@ -118,7 +120,14 @@ def main() -> None:
     ap.add_argument("--gate3-sheets", type=int, default=36)
     ap.add_argument("--device", type=str, default="cuda")
     ap.add_argument("--skip-gate3", action="store_true")
+    ap.add_argument("-j", "--threads", "--workers", dest="threads", type=int, default=None, help="Maximum CPU worker threads (default: auto).")
     args = ap.parse_args()
+
+    eff_threads = int(args.threads) if (args.threads is not None and int(args.threads) >= 1) else resolve_max_workers()
+    os.environ["PLANTMATICS_MAX_WORKERS"] = str(eff_threads)
+    os.environ["PACKERA_MAX_WORKERS"] = str(eff_threads)
+    for _bk in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS"):
+        os.environ.setdefault(_bk, "1")
 
     out_dir = args.output_dir
     out_dir.mkdir(parents=True, exist_ok=True)

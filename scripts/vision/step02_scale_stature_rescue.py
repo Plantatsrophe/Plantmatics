@@ -8,6 +8,7 @@ basal rosettes.
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import logging
 import math
 import sqlite3
@@ -17,6 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 
+from scripts.core.config import resolve_max_workers
 from scripts.core.io_utils import atomic_write_text, open_sqlite_readonly
 
 logger = logging.getLogger("RescoreStep02")
@@ -136,6 +138,49 @@ def rezone_detached_vertical_cauline_shoots(el_df: pd.DataFrame) -> int:
     return rezone_cnt
 
 
+def _eval_sheet_corymb_stature(
+    item: Tuple[str, float, float, float, Optional[pd.DataFrame]],
+) -> Tuple[str, List[Tuple[float, float, float]]]:
+    """Evaluate rooted vertical flowering-shoot geometry on one sheet (read-only)."""
+    cat, ws, ow, oh, det = item
+    if det is None or det.empty or ws <= 0.0:
+        return cat, []
+    roots = det[(det["cls_name"] == "Roots") & (det["conf"] >= 0.35)]
+    if roots.empty:
+        return cat, []
+    others = det[det["cls_name"] != "Roots"].copy()
+    if len(others) < 2:
+        return cat, []
+    others["cx"] = 0.5 * (others["x1"] + others["x2"]) / ws
+    others["cy"] = 0.5 * (others["y1"] + others["y2"]) / ws
+    others["h_nat"] = (others["y2"] - others["y1"]) / ws
+    hits: List[Tuple[float, float, float]] = []
+    for _, rr in roots.iterrows():
+        rcx = 0.5 * (float(rr["x1"]) + float(rr["x2"])) / ws
+        rcy = (float(rr["y1"]) + 0.30 * (float(rr["y2"]) - float(rr["y1"]))) / ws
+        if rcy < 0.40 * oh:
+            continue
+        corridor = others[(others["cy"] < rcy - 150.0) & ((others["cx"] - rcx).abs() <= 0.16 * ow)].sort_values("cy", ascending=False)
+        if len(corridor) < 3:
+            continue
+        y_apex = float(corridor["cy"].min())
+        v_span = rcy - y_apex
+        med_h = float(corridor["h_nat"].median())
+        apex_boxes = corridor[corridor["cy"] <= y_apex + 220.0]
+        has_compact_apex = any(
+            str(cn) in {"Flower_ONE", "Flower_MANY", "Seed_Fruit_ONE", "Seed_Fruit_MANY", "Bud"}
+            or (str(cn) == "Leaf_PARTIAL" and float(hn) <= 180.0)
+            for cn, hn in zip(apex_boxes["cls_name"], apex_boxes["h_nat"])
+        )
+        if v_span >= max(1400.0, 4.5 * max(med_h, 80.0)) and has_compact_apex:
+            pts_x = [rcx, *corridor["cx"].tolist()]
+            pts_y = [rcy, *corridor["cy"].tolist()]
+            arc_px = float(sum(math.hypot(pts_x[k + 1] - pts_x[k], pts_y[k + 1] - pts_y[k]) for k in range(len(pts_x) - 1)))
+            arc_px = min(arc_px, 1.35 * math.hypot(pts_x[-1] - rcx, pts_y[-1] - rcy))
+            hits.append((rcx, rcy, round(arc_px, 2)))
+    return cat, hits
+
+
 def _rescue_missed_corymb_stem_heights_from_lm3(
     eff_data_dir: Path,
     unmeasured_cats: set[str],
@@ -178,47 +223,25 @@ def _rescue_missed_corymb_stem_heights_from_lm3(
             ro.close()
 
         by_sid = {int(sid): g for sid, g in pd_df.groupby("specimen_id", sort=False)}
-        for _, sr in s_df.iterrows():
-            sid = int(sr["specimen_id"])
-            cat = str(sr["image_stem"]).strip()
-            ws = float(sr["work_scale"] or 1.0)
-            ow = float(sr["original_width"] or 3200.0)
-            oh = float(sr["original_height"] or 4800.0)
-            det = by_sid.get(sid)
-            if det is None or det.empty or ws <= 0.0:
-                continue
-            roots = det[(det["cls_name"] == "Roots") & (det["conf"] >= 0.35)]
-            if roots.empty:
-                continue
-            others = det[det["cls_name"] != "Roots"].copy()
-            if len(others) < 2:
-                continue
-            others["cx"] = 0.5 * (others["x1"] + others["x2"]) / ws
-            others["cy"] = 0.5 * (others["y1"] + others["y2"]) / ws
-            others["h_nat"] = (others["y2"] - others["y1"]) / ws
-            for _, rr in roots.iterrows():
-                rcx = 0.5 * (float(rr["x1"]) + float(rr["x2"])) / ws
-                rcy = (float(rr["y1"]) + 0.30 * (float(rr["y2"]) - float(rr["y1"]))) / ws
-                if rcy < 0.40 * oh:
-                    continue
-                corridor = others[(others["cy"] < rcy - 150.0) & ((others["cx"] - rcx).abs() <= 0.16 * ow)].sort_values("cy", ascending=False)
-                if len(corridor) < 3:
-                    continue
-                y_apex = float(corridor["cy"].min())
-                v_span = rcy - y_apex
-                med_h = float(corridor["h_nat"].median())
-                apex_boxes = corridor[corridor["cy"] <= y_apex + 220.0]
-                has_compact_apex = any(
-                    str(cn) in {"Flower_ONE", "Flower_MANY", "Seed_Fruit_ONE", "Seed_Fruit_MANY", "Bud"}
-                    or (str(cn) == "Leaf_PARTIAL" and float(hn) <= 180.0)
-                    for cn, hn in zip(apex_boxes["cls_name"], apex_boxes["h_nat"])
-                )
-                if v_span >= max(1400.0, 4.5 * max(med_h, 80.0)) and has_compact_apex:
-                    pts_x = [rcx, *corridor["cx"].tolist()]
-                    pts_y = [rcy, *corridor["cy"].tolist()]
-                    arc_px = float(sum(math.hypot(pts_x[k + 1] - pts_x[k], pts_y[k + 1] - pts_y[k]) for k in range(len(pts_x) - 1)))
-                    arc_px = min(arc_px, 1.35 * math.hypot(pts_x[-1] - rcx, pts_y[-1] - rcy))
-                    rescued.setdefault(cat, []).append((rcx, rcy, round(arc_px, 2)))
+        sheet_tasks = [
+            (
+                str(sr["image_stem"]).strip(),
+                float(sr["work_scale"]) if (pd.notna(sr["work_scale"]) and float(sr["work_scale"]) > 0.0) else 1.0,
+                float(sr["original_width"]) if (pd.notna(sr["original_width"]) and float(sr["original_width"]) > 0.0) else 3200.0,
+                float(sr["original_height"]) if (pd.notna(sr["original_height"]) and float(sr["original_height"]) > 0.0) else 4800.0,
+                by_sid.get(int(sr["specimen_id"])),
+            )
+            for _, sr in s_df.iterrows()
+        ]
+        n_w = min(resolve_max_workers(cap=16), len(sheet_tasks)) if len(sheet_tasks) >= 16 else 1
+        if n_w > 1:
+            with ThreadPoolExecutor(max_workers=n_w) as pool:
+                sheet_res = list(pool.map(_eval_sheet_corymb_stature, sheet_tasks))
+        else:
+            sheet_res = [_eval_sheet_corymb_stature(t) for t in sheet_tasks]
+        for cat_r, hits in sheet_res:
+            if hits:
+                rescued.setdefault(cat_r, []).extend(hits)
     return rescued
 
 

@@ -26,6 +26,7 @@ import subprocess
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from scripts.core.config import resolve_max_workers
 from scripts.data_prep.env_sgmc_3dep_utils import MIN_VALID_FILE_BYTES, _is_valid_tiff
 
 logger = logging.getLogger("packera.env_layers")
@@ -154,7 +155,7 @@ def _fetch_chelsa_one_via_terra(
 def ensure_chelsa_1km_layers(
     env_dir: Path,
     force: bool = False,
-    max_workers: int = 6,
+    max_workers: Optional[int] = None,
     rscript_bin: Optional[str] = None,
     timeout: float = 600.0,
     run_fn: Callable[..., subprocess.CompletedProcess] = subprocess.run,
@@ -176,15 +177,14 @@ def ensure_chelsa_1km_layers(
     logger.info(
         f"Streaming and cropping {len(missing_specs)} CHELSA v2.1 1 km North America bio raster(s) into {chelsa_dir}..."
     )
-    workers = max(1, min(int(max_workers), 8, len(missing_specs)))
+    chelsa_cap = 8 if max_workers is None else min(8, max(1, int(max_workers)))
+    workers = max(1, min(resolve_max_workers(default=chelsa_cap, cap=chelsa_cap), len(missing_specs)))
     downloaded, failed = 0, []
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-        futs = [
-            pool.submit(_fetch_chelsa_one_via_terra, spec, chelsa_dir, rscript, NA_CLIP_BBOX, timeout, run_fn)
-            for spec in missing_specs
-        ]
-        for fut in concurrent.futures.as_completed(futs):
-            fname, ok, note = fut.result()
+        for fname, ok, note in pool.map(
+            lambda sp: _fetch_chelsa_one_via_terra(sp, chelsa_dir, rscript, NA_CLIP_BBOX, timeout, run_fn),
+            missing_specs,
+        ):
             if ok:
                 downloaded += 1
                 logger.info(f"  [CHELSA 1km] {fname}: {note}")
@@ -270,7 +270,7 @@ def _fetch_soilgrids_one_via_terra(
 def ensure_soilgrids_surface_layers(
     env_dir: Path,
     force: bool = False,
-    max_workers: int = 4,
+    max_workers: Optional[int] = None,
     rscript_bin: Optional[str] = None,
     timeout: float = 240.0,
     run_fn: Callable[..., subprocess.CompletedProcess] = subprocess.run,
@@ -292,15 +292,14 @@ def ensure_soilgrids_surface_layers(
     logger.info(
         f"Provisioning {len(missing_specs)} SoilGrids 0-15 cm North America layer(s) into {soil_dir}..."
     )
-    workers = max(1, min(int(max_workers), 4, len(missing_specs)))
+    soil_cap = 4 if max_workers is None else min(4, max(1, int(max_workers)))
+    workers = max(1, min(resolve_max_workers(default=soil_cap, cap=soil_cap), len(missing_specs)))
     downloaded, failed = 0, []
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-        futs = [
-            pool.submit(_fetch_soilgrids_one_via_terra, spec, soil_dir, rscript, NA_CLIP_BBOX, timeout, run_fn)
-            for spec in missing_specs
-        ]
-        for fut in concurrent.futures.as_completed(futs):
-            fname, ok, note = fut.result()
+        for fname, ok, note in pool.map(
+            lambda sp: _fetch_soilgrids_one_via_terra(sp, soil_dir, rscript, NA_CLIP_BBOX, timeout, run_fn),
+            missing_specs,
+        ):
             if ok:
                 downloaded += 1
                 logger.info(f"  [SoilGrids 0-15cm] {fname}: {note}")

@@ -5,17 +5,18 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
 
 .run_lm_rrpp_pinned <- function(Y, log_cs, sp_fac, eff_w, permutations, rr_par) {
-  keys <- c("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"); old_e <- Sys.getenv(keys, unset = NA_character_)
+  if (is.numeric(rr_par) && rr_par <= 1L) rr_par <- FALSE
+  keys <- c("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "RCPP_PARALLEL_NUM_THREADS"); old_e <- Sys.getenv(keys, unset = NA_character_)
   on.exit(for (nm in keys) if (is.na(old_e[[nm]])) Sys.unsetenv(nm) else do.call(Sys.setenv, stats::setNames(list(old_e[[nm]]), nm)), add = TRUE)
-  Sys.setenv(OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1", MKL_NUM_THREADS = "1")
+  Sys.setenv(OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1", MKL_NUM_THREADS = "1", VECLIB_MAXIMUM_THREADS = "1", RCPP_PARALLEL_NUM_THREADS = "1")
   rdf <- RRPP::rrpp.data.frame(Y = Y, log_centsize = log_cs, scientificName = sp_fac)
   if (nrow(Y) <= 450L && !is.null(eff_w) && length(eff_w) == nrow(Y)) {
     cov_w <- diag(1.0 / pmax(as.numeric(eff_w), 1e-3), nrow = nrow(Y), ncol = nrow(Y))
     f_gls <- tryCatch(RRPP::lm.rrpp(Y ~ log_centsize * scientificName, data = rdf, Cov = cov_w, iter = permutations, turbo = TRUE, Parallel = rr_par, print.progress = FALSE), error = function(e) NULL)
     if (!is.null(f_gls)) return(f_gls)
   }
-  tryCatch(RRPP::lm.rrpp(Y ~ log_centsize * scientificName, data = rdf, weights = eff_w, iter = permutations, turbo = TRUE, Parallel = rr_par, print.progress = FALSE),
-           error = function(e) tryCatch(RRPP::lm.rrpp(Y ~ log_centsize * scientificName, data = rdf, iter = permutations, turbo = TRUE, Parallel = rr_par, print.progress = FALSE), error = function(e2) NULL))
+  f_w <- if (!is.null(eff_w)) tryCatch(RRPP::lm.rrpp(Y ~ log_centsize * scientificName, data = rdf, weights = eff_w, iter = permutations, turbo = TRUE, Parallel = rr_par, print.progress = FALSE), error = function(e) NULL) else NULL
+  if (!is.null(f_w)) f_w else tryCatch(RRPP::lm.rrpp(Y ~ log_centsize * scientificName, data = rdf, iter = permutations, turbo = TRUE, Parallel = rr_par, print.progress = FALSE), error = function(e2) NULL)
 }
 
 .run_rrpp_pairwise_and_disparity <- function(fit_rrpp, Y, log_cs, sp_fac, permutations, rr_par) {
@@ -27,8 +28,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   fit_pw <- if (need_sub) NULL else fit_rrpp
   pw <- if (!is.null(fit_pw)) tryCatch(RRPP::pairwise(fit_pw, groups = sp_pw, covariate = log_pw), error = function(e) NULL) else NULL
   if (is.null(pw)) {
-    rdf <- RRPP::rrpp.data.frame(Y = Y_pw, log_centsize = log_pw, scientificName = sp_pw)
-    fit_pw <- tryCatch(RRPP::lm.rrpp(Y ~ log_centsize * scientificName, data = rdf, iter = permutations, turbo = TRUE, Parallel = rr_par, print.progress = FALSE), error = function(e) NULL)
+    fit_pw <- .run_lm_rrpp_pinned(Y_pw, log_pw, sp_pw, NULL, permutations, rr_par)
     if (!is.null(fit_pw)) pw <- tryCatch(RRPP::pairwise(fit_pw, groups = sp_pw, covariate = log_pw), error = function(e) NULL)
   }
   if (is.null(pw)) return(NULL)

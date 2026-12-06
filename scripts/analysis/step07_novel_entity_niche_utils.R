@@ -251,11 +251,11 @@ evaluate_novel_entity_niche_contrasts <- function(df, ref_idx, ent_rows, sister_
   )
 }
 
-.eval_morph_dist_and_intermediacy <- function(df, ref_idx, ent_rows, sister_taxon, sym_congeners) {
-  eval_block_balanced_novel_morph_r(df, ref_idx, ent_rows, sister_taxon, sym_congeners)
+.eval_morph_dist_and_intermediacy <- function(df, ref_idx, ent_rows, sister_taxon, sym_congeners, ref_pre = NULL) {
+  eval_block_balanced_novel_morph_r(df, ref_idx, ent_rows, sister_taxon, sym_congeners, ref_pre = ref_pre)
 }
 
-.resolve_novel_morph_nearest_r <- function(df, ref_idx, ent_rows) {
+.resolve_novel_morph_nearest_r <- function(df, ref_idx, ent_rows, ref_pre = NULL) {
   ent_rows <- filter_novel_entity_primary_morph_rows_r(df, ent_rows)
   n <- nrow(df); if (length(ent_rows) == 0L) return("")
   mts <- tolower(.ne_chr(df, "morph_tier_source", n)[ent_rows])
@@ -282,8 +282,9 @@ evaluate_novel_entity_niche_contrasts <- function(df, ref_idx, ent_rows, sister_
   u_mr <- names(tab_r)[as.integer(tab_r) >= 3L]
   lat <- .ne_num(df, c("decimalLatitude", "latitude"), n); lon <- .ne_num(df, c("decimalLongitude", "longitude"), n); cent <- .ne_bool(df, "is_centroid_or_inst_coord", n)
   el_ok <- ent_rows[is.finite(lat[ent_rows]) & is.finite(lon[ent_rows])]; rl_ok <- ref_idx[is.finite(lat[ref_idx]) & is.finite(lon[ref_idx]) & !cent[ref_idx]]
+  if (is.null(ref_pre) && length(u_mr) > 0L && exists("precompute_block_balanced_morph_ref_r", mode = "function")) ref_pre <- precompute_block_balanced_morph_ref_r(df, ref_idx)
   for (tx in u_mr) {
-    ev_m <- .eval_morph_dist_and_intermediacy(df, ref_idx, ent_rows, tx, character(0))
+    ev_m <- .eval_morph_dist_and_intermediacy(df, ref_idx, ent_rows, tx, character(0), ref_pre = ref_pre)
     md <- ev_m$morph_D_vs_sister
     if (!is.finite(md)) next
     gf <- 1.0; tr_g <- rl_ok[.ne_chr(df, "species_standardized", n)[rl_ok] == tx]

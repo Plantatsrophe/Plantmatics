@@ -66,7 +66,7 @@ compute_gmm_icl_profile <- function(X_core, bic_table, modelNames = NULL, pure_r
   }
   n_miss <- sum(!is.na(k_vec) & (k_vec > 1L) & !(as.character(k_vec) %in% pre_ok))
   nw_icl <- if (n_miss >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, n_miss) else 1L
-  icl_rows <- if (nw_icl > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(seq_along(k_vec), eval_icl_k, mc.cores = nw_icl) else lapply(seq_along(k_vec), eval_icl_k)
+  icl_rows <- if (nw_icl > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(seq_along(k_vec), eval_icl_k, mc.cores = nw_icl, mc.preschedule = FALSE) else lapply(seq_along(k_vec), eval_icl_k)
   for (i in seq_along(k_vec)) { icl_vec[i] <- icl_rows[[i]][1L]; ent_vec[i] <- icl_rows[[i]][2L] }
   idx_1 <- match(1L, k_vec); icl_1 <- if (!is.na(idx_1) && is.finite(icl_vec[idx_1])) icl_vec[idx_1] else icl_vec[1L]
   data.frame(K = bic_table$K, ICL = round(icl_vec, 2), Delta_ICL_vs_Null = round(icl_vec - icl_1, 2), Classification_Entropy = round(ent_vec, 3), stringsAsFactors = FALSE)
@@ -163,7 +163,7 @@ run_gmm_pair_bootstrap_lrt <- function(X_core, g_null = 1L, g_alt = 2L, modelNam
     ll1 <- as.numeric(bp$fit_null$loglik); ll2 <- as.numeric(bp$fit_alt$loglik)
     if (!is.finite(ll1) || !is.finite(ll2)) NA_real_ else max(0.0, 2.0 * (ll2 - ll1))
   }
-  lrt_list <- if (exists("packera_mclapply", mode = "function")) packera_mclapply(seq_len(B), boot_worker, mc.cores = if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, B) else 1L) else lapply(seq_len(B), boot_worker)
+  lrt_list <- if (exists("packera_mclapply", mode = "function")) packera_mclapply(seq_len(B), boot_worker, mc.cores = if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, B) else 1L, mc.preschedule = FALSE) else lapply(seq_len(B), boot_worker)
   lrt_boot <- as.numeric(unlist(lrt_list)); n_valid <- sum(is.finite(lrt_boot))
   boot_p <- if (n_valid > 0L) (1.0 + sum(lrt_boot >= obs_lrt, na.rm = TRUE)) / (n_valid + 1.0) else 1.0
   list(lrt_stat = round(obs_lrt, 3), p_value = round(boot_p, 4), n_boot_valid = as.integer(n_valid), null_model = as.character(fit_null$modelName), alt_model = as.character(fit_alt$modelName))

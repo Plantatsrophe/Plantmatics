@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import concurrent.futures
 import json
 import logging
 import urllib.parse
 from pathlib import Path
-from typing import Dict, List, Optional, Union
+from typing import Dict, List, Optional, Tuple, Union
 
-from scripts.core.config import CIS_MISSISSIPPI_STATES_PROVINCES
+from scripts.core.config import CIS_MISSISSIPPI_STATES_PROVINCES, resolve_max_workers
 from scripts.core.epa_ecoregions import _US_STATE_ABBR_TO_FULL
 from scripts.core.step01_harvester_filters import _extract_canonical_binomial
 
@@ -62,50 +63,61 @@ def prescreen_eastern_na_residents_gbif(
             "Ontario", "Quebec", "New Brunswick", "Nova Scotia",
             "Prince Edward Island", "Newfoundland and Labrador",
         ]
+        facet_tasks: List[Tuple[str, str]] = []
         for ctry in facet_countries:
-            # Total country count per speciesKey to compute cis-Mississippi residency share
             tot_url = (
                 f"https://api.gbif.org/v1/occurrence/search?"
                 f"taxonKey={genus_key_val}&country={ctry}"
                 f"&basisOfRecord=PRESERVED_SPECIMEN&mediaType=StillImage"
                 f"&facet=speciesKey&facetMincount=1&facetLimit=500&limit=0"
             )
-            req_tot = _harv.urllib.request.Request(tot_url, headers={"Accept": "application/json"})
-            with _harv.urllib.request.urlopen(req_tot, timeout=15.0) as resp_tot:
-                tot_payload = json.loads(resp_tot.read().decode("utf-8"))
-            tot_facets = tot_payload.get("facets", []) or []
-            for item in ((tot_facets[0].get("counts", []) or []) if tot_facets else []):
-                if isinstance(item, dict) and str(item.get("name", "")).isdigit():
-                    k_int = int(item["name"])
-                    tot_key_counts[k_int] = tot_key_counts.get(k_int, 0) + int(item.get("count", 0))
-
+            facet_tasks.append(("tot", tot_url))
             st_list = cis_us_states if ctry == "US" else (cis_ca_provs if ctry == "CA" else [])
-            facet_urls = []
             if st_list:
                 st_q = "&".join(f"stateProvince={urllib.parse.quote(s)}" for s in st_list)
-                facet_urls.append(
+                facet_tasks.append((
+                    "cis",
                     f"https://api.gbif.org/v1/occurrence/search?"
                     f"taxonKey={genus_key_val}&country={ctry}&{st_q}"
                     f"&basisOfRecord=PRESERVED_SPECIMEN&mediaType=StillImage"
-                    f"&facet=speciesKey&facetMincount=1&facetLimit=500&limit=0"
-                )
+                    f"&facet=speciesKey&facetMincount=1&facetLimit=500&limit=0",
+                ))
             else:
-                facet_urls.append(
+                facet_tasks.append((
+                    "cis",
                     f"https://api.gbif.org/v1/occurrence/search?"
                     f"taxonKey={genus_key_val}&country={ctry}&decimalLongitude={cis_lon_bound}"
                     f"&basisOfRecord=PRESERVED_SPECIMEN&mediaType=StillImage"
-                    f"&facet=speciesKey&facetMincount=1&facetLimit=500&limit=0"
-                )
-            for facet_url in facet_urls:
-                req = _harv.urllib.request.Request(facet_url, headers={"Accept": "application/json"})
-                with _harv.urllib.request.urlopen(req, timeout=15.0) as resp_http:
-                    payload = json.loads(resp_http.read().decode("utf-8"))
-                facets = payload.get("facets", []) or []
-                sp_counts = (facets[0].get("counts", []) or []) if facets else []
-                for item in sp_counts:
-                    if isinstance(item, dict) and str(item.get("name", "")).isdigit():
-                        k_int = int(item["name"])
-                        cis_key_counts[k_int] = cis_key_counts.get(k_int, 0) + int(item.get("count", 0))
+                    f"&facet=speciesKey&facetMincount=1&facetLimit=500&limit=0",
+                ))
+
+        def _fetch_facet_counts(task: Tuple[str, str]) -> Tuple[str, List[Dict[str, object]]]:
+            kind, url = task
+            req = _harv.urllib.request.Request(url, headers={"Accept": "application/json"})
+            with _harv.urllib.request.urlopen(req, timeout=15.0) as resp_http:
+                payload = json.loads(resp_http.read().decode("utf-8"))
+            facets = payload.get("facets", []) or []
+            return kind, ((facets[0].get("counts", []) or []) if facets else [])
+
+        u_open = _harv.urllib.request.urlopen
+        u_mocked = bool(
+            hasattr(u_open, "_mock_name")
+            or hasattr(u_open, "assert_called")
+            or getattr(u_open, "__module__", "") != "urllib.request"
+        )
+        f_workers = min(resolve_max_workers(default=12, cap=12), len(facet_tasks)) if (facet_tasks and not u_mocked) else 1
+        if f_workers > 1 and len(facet_tasks) > 1:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=f_workers) as f_pool:
+                facet_results = list(f_pool.map(_fetch_facet_counts, facet_tasks))
+        else:
+            facet_results = [_fetch_facet_counts(t) for t in facet_tasks]
+
+        for kind, sp_counts in facet_results:
+            target_counts = tot_key_counts if kind == "tot" else cis_key_counts
+            for item in sp_counts:
+                if isinstance(item, dict) and str(item.get("name", "")).isdigit():
+                    k_int = int(item["name"])
+                    target_counts[k_int] = target_counts.get(k_int, 0) + int(item.get("count", 0))
 
         canon_whitelist_low = {
             s.lower()
@@ -116,24 +128,37 @@ def prescreen_eastern_na_residents_gbif(
         }
         base_set_lower = {b.lower(): b for b in base_taxa}
         resolved_names = set()
-        for sk, c_cis in cis_key_counts.items():
-            c_tot = max(c_cis, tot_key_counts.get(sk, c_cis))
-            cis_share = float(c_cis) / float(max(1, c_tot))
+        sk_items = sorted(cis_key_counts.items())
+
+        def _resolve_species_key(item: Tuple[int, int]) -> Tuple[int, int, Optional[str]]:
+            sk_k, c_cis_k = item
             try:
-                u_info = sp_mod.name_usage(key=sk) if hasattr(sp_mod, "name_usage") else {}
-                cand = None
+                u_info = sp_mod.name_usage(key=sk_k) if hasattr(sp_mod, "name_usage") else {}
+                cand_k = None
                 if isinstance(u_info, dict):
-                    cand = _extract_canonical_binomial(
+                    cand_k = _extract_canonical_binomial(
                         u_info.get("canonicalName") or u_info.get("species") or u_info.get("scientificName"),
                         {"Packera"},
                     )
-                if not cand:
-                    continue
-                is_canon_east = cand.lower() in canon_whitelist_low
-                if is_canon_east or (c_cis >= min_res_n and cis_share >= min_cis_frac):
-                    resolved_names.add(base_set_lower.get(cand.lower(), cand))
+                return sk_k, c_cis_k, cand_k
             except Exception:
-                pass
+                return sk_k, c_cis_k, None
+
+        sp_workers = min(resolve_max_workers(default=12, cap=12), len(sk_items)) if sk_items else 1
+        if sp_workers > 1 and len(sk_items) > 1 and hasattr(sp_mod, "name_usage"):
+            with concurrent.futures.ThreadPoolExecutor(max_workers=sp_workers) as sp_pool:
+                usage_results = list(sp_pool.map(_resolve_species_key, sk_items))
+        else:
+            usage_results = [_resolve_species_key(it) for it in sk_items]
+
+        for sk, c_cis, cand in usage_results:
+            if not cand:
+                continue
+            c_tot = max(c_cis, tot_key_counts.get(sk, c_cis))
+            cis_share = float(c_cis) / float(max(1, c_tot))
+            is_canon_east = cand.lower() in canon_whitelist_low
+            if is_canon_east or (c_cis >= min_res_n and cis_share >= min_cis_frac):
+                resolved_names.add(base_set_lower.get(cand.lower(), cand))
         # Ensure narrow cis-Mississippi endemics in base_taxa with locality-redacted records are never dropped
         for b_tx in base_taxa:
             if b_tx.lower() in canon_whitelist_low:

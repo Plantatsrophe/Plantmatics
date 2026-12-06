@@ -13,6 +13,7 @@ Description:
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import csv, logging, math, re
 from math import comb
 from pathlib import Path
@@ -22,7 +23,7 @@ import numpy as np
 import pandas as pd
 from scipy.special import betaln, gammaln
 
-from scripts.core.config import resolve_genomics_config
+from scripts.core.config import resolve_genomics_config, resolve_max_workers
 from scripts.data_prep.step06_voucher_linker_utils import _parse_int_ploidy
 
 logger = logging.getLogger("plantmatics.genomics.ingest")
@@ -422,30 +423,29 @@ def _compute_eb_polyrad_dosage(
         except np.linalg.LinAlgError:
             pass
 
-    for i, cy in enumerate(cytotypes):
+    def _eval_row(i: int) -> Optional[Tuple[int, np.ndarray, np.ndarray]]:
+        cy = cytotypes[i]
         ploidy_p = _CYTO_TO_PLOIDY.get(str(cy or "").strip().lower())
         if ploidy_p is None and fallback_ploidies is not None and i < len(fallback_ploidies):
-            if (fb := _parse_int_ploidy(fallback_ploidies[i])) in (2, 3, 4, 6, 8):
-                ploidy_p = int(fb)
-        if ploidy_p is None:
-            ploidy_p = 2
-        ks = np.arange(ploidy_p + 1, dtype=np.float64)
-        ratios_k = ks / float(ploidy_p)
+            if (fb := _parse_int_ploidy(fallback_ploidies[i])) in (2, 3, 4, 6, 8): ploidy_p = int(fb)
+        ploidy_p = ploidy_p or 2
+        ks = np.arange(ploidy_p + 1, dtype=np.float64); ratios_k = ks / float(ploidy_p)
         ek = np.clip((1.0 - eps) * ratios_k + eps * (1.0 - ratios_k), 1e-5, 1.0 - 1e-5)
         log_comb = np.log(np.asarray([comb(ploidy_p, int(k)) for k in ks], dtype=np.float64))
-
         nr, na = ref_sub[i, :].astype(np.float64), alt_sub[i, :].astype(np.float64)
         called = np.isfinite(dosage_sub[i, :]) & np.isfinite(nr) & np.isfinite(na) & ((nr + na) > 0.0)
-        if not np.any(called):
-            continue
+        if not np.any(called): return None
         p_c = p_prior_mat[i, called][:, None]
-        prior = log_comb[None, :] + ks[None, :] * np.log(p_c) + (ploidy_p - ks[None, :]) * np.log(1.0 - p_c)
-        ll = _bb_logpmf(na[called][:, None], nr[called][:, None], ek[None, :], overdispersion_tau)
-        log_post = prior + ll
-        log_post -= np.max(log_post, axis=1, keepdims=True)
-        w = np.exp(log_post)
-        w /= np.sum(w, axis=1, keepdims=True)
-        out[i, called] = np.sum(w * ratios_k[None, :], axis=1).astype(np.float32)
+        log_post = log_comb[None, :] + ks[None, :] * np.log(p_c) + (ploidy_p - ks[None, :]) * np.log(1.0 - p_c) + _bb_logpmf(na[called][:, None], nr[called][:, None], ek[None, :], overdispersion_tau)
+        log_post -= np.max(log_post, axis=1, keepdims=True); w = np.exp(log_post); w /= np.sum(w, axis=1, keepdims=True)
+        return i, called, np.sum(w * ratios_k[None, :], axis=1).astype(np.float32)
+
+    n_w = min(resolve_max_workers(), n_s) if (n_s >= 16 and n_l >= 5000) else 1
+    if n_w > 1:
+        with ThreadPoolExecutor(max_workers=n_w) as pool: row_res = list(pool.map(_eval_row, range(len(cytotypes))))
+    else: row_res = [_eval_row(i) for i in range(len(cytotypes))]
+    for item in row_res:
+        if item is not None: out[item[0], item[1]] = item[2]
 
     return np.clip(out, 0.0, 1.0)
 

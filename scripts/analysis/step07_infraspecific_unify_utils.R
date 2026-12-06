@@ -251,14 +251,16 @@ run_stage06b_historical_resurrection <- function(df, lin_res_6a, diag_6a_df, foc
   }
 
   base_mc <- select_stage06b_multiorgan_features(df_eval, seq_len(nrow(df_eval)))
-  res_list <- list(); audit_rows <- list(); key_rows <- list(); det_rows <- list()
-  for (i in seq_len(nrow(full_c))) {
-    crow <- full_c[i, , drop = FALSE]
-    cid <- as.character(crow$concept_id[1L])
+  eval_c <- function(i) {
+    crow <- full_c[i, , drop = FALSE]; cid <- as.character(crow$concept_id[1L])
     pu_p <- build_concept_pu_partition(df_eval, crow, vhc_df, focal_taxon, morph_cols = base_mc)
-    ev <- evaluate_single_historical_concept_r(df_eval, crow, pu_p, focal_taxon, seed = 42L + i)
-    res_list[[cid]] <- ev
-    audit_rows[[length(audit_rows) + 1L]] <- ev$audit_row
+    list(cid = cid, ev = evaluate_single_historical_concept_r(df_eval, crow, pu_p, focal_taxon, seed = 42L + i))
+  }
+  nw_c <- if (nrow(full_c) >= 2L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, nrow(full_c)) else 1L
+  c_outs <- if (nw_c > 1L) packera_mclapply(seq_len(nrow(full_c)), eval_c, mc.cores = nw_c, mc.preschedule = FALSE) else lapply(seq_len(nrow(full_c)), eval_c)
+  res_list <- list(); audit_rows <- list(); key_rows <- list(); det_rows <- list()
+  for (co in c_outs) {
+    ev <- co$ev; res_list[[co$cid]] <- ev; audit_rows[[length(audit_rows) + 1L]] <- ev$audit_row
     if (nrow(ev$key_df) > 0L) key_rows[[length(key_rows) + 1L]] <- ev$key_df
     if (nrow(ev$det_df) > 0L) det_rows[[length(det_rows) + 1L]] <- ev$det_df
   }

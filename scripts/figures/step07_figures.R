@@ -55,7 +55,8 @@ render_step07a_integrative_synthesis_png <- function(
   df,
   out_plot_path = "outputs/figures/fig07a_integrative_taxonomic_synthesis.png",
   cda_summary = NULL,
-  focal_taxon = ""
+  focal_taxon = "",
+  render_fig07c = TRUE
 ) {
   if (!requireNamespace("ggplot2", quietly = TRUE) || !requireNamespace("patchwork", quietly = TRUE)) {
     return(invisible(""))
@@ -392,6 +393,6 @@ render_step07a_integrative_synthesis_png <- function(
   w_07a <- if (is_montage_lay) 15.6 else if (is_duo_map) 15.4 else 14.4
   h_07a <- if (is_montage_lay) max(14.8, 6.4 + 2.05 * ra + 2.15 * rb) else dyn_h_06a + 0.6
   res_07a <- save_packera_png_300(plate_06a, canon_07a, width = w_07a, height = h_07a, also_copy_to = extra_targets)
-  if (exists("render_step07c_curation_type_audit_png", mode = "function")) tryCatch(render_step07c_curation_type_audit_png(df = df, figures_dir = fdir, focal_taxon = focal_taxon), error = function(e) warning("fig07c render note: ", e$message))
+  if (isTRUE(render_fig07c) && exists("render_step07c_curation_type_audit_png", mode = "function")) tryCatch(render_step07c_curation_type_audit_png(df = df, figures_dir = fdir, focal_taxon = focal_taxon), error = function(e) warning("fig07c render note: ", e$message))
   invisible(res_07a)
 }

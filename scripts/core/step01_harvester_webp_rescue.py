@@ -11,6 +11,7 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set, Tuple, Union
 
+from scripts.core.config import resolve_max_workers
 from scripts.core.step01_media_qc_cache import (
     audit_voucher_images_parallel,
     rescue_failed_exsiccatae_in_waves,
@@ -94,15 +95,7 @@ def migrate_existing_vouchers_to_webp(
             for jpg_path in jpg_files:
                 migrated_count += _convert_single_jpg(jpg_path)
         else:
-            env_workers = (
-                os.environ.get("PLANTMATICS_MAX_WORKERS", "").strip()
-                or os.environ.get("PACKERA_MAX_WORKERS", "").strip()
-            )
-            max_workers = (
-                max(1, int(env_workers))
-                if env_workers.isdigit()
-                else min(16, max(4, (os.cpu_count() or 4) * 2))
-            )
+            max_workers = resolve_max_workers(default=min(16, max(4, (os.cpu_count() or 4) * 2)), cap=16)
             completed_jpgs = 0
             with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
                 for res in pool.map(_convert_single_jpg, jpg_files):

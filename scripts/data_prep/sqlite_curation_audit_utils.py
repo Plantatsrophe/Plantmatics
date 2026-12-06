@@ -5,12 +5,15 @@ consumed by `check-env --strict-db`, `curate_and_harden_sqlite_db.py`, and CI te
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
+import os
 from pathlib import Path
 import re
 import sqlite3
-from typing import Any, Dict, List, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
+from scripts.core.config import resolve_max_workers
 from scripts.core.db_schema_vouchers_rebuild import _CANONICAL_VOUCHERS_COLS
 from scripts.core.step01_catalog_dedup_utils import (
     collector_matches_determiner,
@@ -80,11 +83,17 @@ def audit_sqlite_database_integrity(
         bad_author_stamp: List[str] = []
         missing_doy: List[str] = []
         oob_coords: List[str] = []
-        poly_mismatch: List[str] = []
+        poly_jobs: List[Tuple[str, float, float, str, str]] = []
         sha_buckets: Dict[str, List[str]] = {}
         ek_num_buckets: Dict[Tuple[str, str], List[str]] = {}
         ek_taxa: Dict[str, Set[str]] = {}
         ek_rows: Dict[str, List[sqlite3.Row]] = {}
+
+        raw_dir = ws_root / "data" / "raw_vouchers"
+        raw_files_set: Set[str] = set()
+        if check_webp_files and raw_dir.is_dir():
+            with os.scandir(raw_dir) as it_d:
+                raw_files_set = {e.name for e in it_d if e.is_file()}
 
         for r in v_rows:
             cat = str(r["catalogNumber"] or "").strip()
@@ -92,11 +101,10 @@ def audit_sqlite_database_integrity(
             if re.fullmatch(r"\d+", cat) and inst not in _INVALID_INSTITUTION_CODES:
                 bare_num.append(f"{cat} ({inst})")
 
-            if check_webp_files:
+            if check_webp_files and f"{cat}.webp" not in raw_files_set:
                 img_rel = str(r["image_path"] or f"data/raw_vouchers/{cat}.webp").strip()
                 img_p = Path(img_rel) if Path(img_rel).is_absolute() else (ws_root / img_rel)
-                alt_p = ws_root / "data" / "raw_vouchers" / f"{cat}.webp"
-                if not (img_p.is_file() or alt_p.is_file()):
+                if not img_p.is_file():
                     missing_webp.append(cat)
 
             sha_v = str(r["image_sha256"] or "").strip() if "image_sha256" in v_col_set else ""
@@ -125,11 +133,7 @@ def audit_sqlite_database_integrity(
                 ):
                     oob_coords.append(cat)
                 elif not is_q:
-                    bad_p, reason_p = evaluate_polygon_admin_mismatch(
-                        lat, lon, county=str(r["county"] or ""), state_prov=str(r["stateProvince"] or ""), us_spatial_graph=us_sg
-                    )
-                    if bad_p:
-                        poly_mismatch.append(f"{cat} ({reason_p})")
+                    poly_jobs.append((cat, float(lat), float(lon), str(r["county"] or ""), str(r["stateProvince"] or "")))
 
             ek = str(r["exsiccatae_key"] or "").strip()
             rec_num = str(r["recordNumber"] or "").strip().lower()
@@ -140,6 +144,18 @@ def audit_sqlite_database_integrity(
             if ek and not ek.startswith("singleton_") and "_sn_" not in ek and rec_num not in {"", "s.n.", "s.n", "sn"} and sp_s:
                 ek_taxa.setdefault(ek, set()).add(sp_s)
                 ek_rows.setdefault(ek, []).append(r)
+
+        def _check_poly(job: Tuple[str, float, float, str, str]) -> Optional[str]:
+            c_j, la_j, lo_j, co_j, st_j = job
+            bad_p, reason_p = evaluate_polygon_admin_mismatch(la_j, lo_j, county=co_j, state_prov=st_j, us_spatial_graph=us_sg)
+            return f"{c_j} ({reason_p})" if bad_p else None
+
+        poly_w = min(resolve_max_workers(default=16, cap=16), len(poly_jobs)) if len(poly_jobs) >= 16 else 1
+        if poly_w > 1:
+            with ThreadPoolExecutor(max_workers=poly_w) as p_pool:
+                poly_mismatch = [m for m in p_pool.map(_check_poly, poly_jobs) if m is not None]
+        else:
+            poly_mismatch = [m for job in poly_jobs if (m := _check_poly(job)) is not None]
 
         dup_sha = [f"{sha[:12]}:{','.join(cs)}" for sha, cs in sha_buckets.items() if len(cs) > 1]
         dup_phys_bc = [f"{ek}:{','.join(cs)}" for (ek, _), cs in ek_num_buckets.items() if len(cs) > 1]

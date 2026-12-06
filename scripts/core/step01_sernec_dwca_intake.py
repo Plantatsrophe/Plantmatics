@@ -408,17 +408,13 @@ def run_priority_and_sernec_intake_pass(
     prio_cats = collect_priority_harvest_catalog_numbers(harvester_self.workspace_dir) if is_live_gbif else []
     prio_cats_up = {c.upper() for c in prio_cats}
     if is_live_gbif:
-        for p_cat in prio_cats:
-            if p_cat.upper() in have_cats_up:
-                continue
-            try:
-                resp = _harv.occ.search(catalogNumber=p_cat, basisOfRecord="PRESERVED_SPECIMEN", limit=20)
-                for r_hit in (resp.get("results", []) if isinstance(resp, dict) else []):
-                    n0 = len(all_curated_records)
-                    _ingest_p3(r_hit)
-                    stats["gbif_priority_ingested"] += max(0, len(all_curated_records) - n0)
-            except Exception:
-                continue
+        from scripts.core.step01_harvester_parallel_fetch import prefetch_priority_gbif_barcodes
+        missing_prio = [p_cat for p_cat in prio_cats if p_cat.upper() not in have_cats_up]
+        for _p_cat, hits in prefetch_priority_gbif_barcodes(missing_prio, _harv.occ.search):
+            for r_hit in hits:
+                n0 = len(all_curated_records)
+                _ingest_p3(r_hit)
+                stats["gbif_priority_ingested"] += max(0, len(all_curated_records) - n0)
 
     explicit_paths = getattr(harvester_self, "sernec_dwca_paths", None)
     bundles = discover_sernec_dwca_bundles(harvester_self.workspace_dir, explicit_paths=explicit_paths)

@@ -152,15 +152,16 @@ if (!exists(".STEP05_CROPPED_ENV_DIRS", inherits = FALSE)) .STEP05_CROPPED_ENV_D
 
 crop_and_compress_na_rasters <- function(rast_obj = NULL, env_dir = NULL, na_bbox = c(-168.0, -50.0, 14.0, 72.0)) {
   if (!requireNamespace("terra", quietly = TRUE)) return(rast_obj)
-  na_ext <- terra::ext(na_bbox[1L], na_bbox[2L], na_bbox[3L], na_bbox[4L])
+  nb_num <- as.numeric(na_bbox)
   .crop_one <- function(tp) {
     if (is.null(tp) || !nzchar(tp) || !file.exists(tp) || grepl("\\.crop_tmp\\.tif$", tp, ignore.case = TRUE)) return(tp)
     rd <- tryCatch(terra::rast(tp), error = function(e) NULL)
     ex <- if (!is.null(rd)) tryCatch(terra::ext(rd), error = function(e) NULL) else NULL
     if (is.null(ex) || !(terra::xmin(ex) < -170.0 || terra::xmax(ex) > 0.0 || terra::ymin(ex) < 0.0 || terra::ymax(ex) > 75.0)) return(tp)
-    tmp <- paste0(tp, ".crop_tmp.tif")
+    na_ext_w <- terra::ext(nb_num[1L], nb_num[2L], nb_num[3L], nb_num[4L])
+    tmp <- sprintf("%s.%d.crop_tmp.tif", tp, Sys.getpid())
     ok <- tryCatch({
-      rc <- terra::crop(rd, na_ext)
+      rc <- terra::crop(rd, na_ext_w)
       tryCatch(terra::writeRaster(rc, filename = tmp, overwrite = TRUE, gdal = c("COMPRESS=DEFLATE", "PREDICTOR=2", "ZLEVEL=6")),
                error = function(e2) terra::writeRaster(rc, filename = tmp, overwrite = TRUE, gdal = c("COMPRESS=DEFLATE", "ZLEVEL=6")))
       TRUE
@@ -187,8 +188,15 @@ crop_and_compress_na_rasters <- function(rast_obj = NULL, env_dir = NULL, na_bbo
   } else if (is.list(rast_obj)) {
     for (el in rast_obj) if (inherits(el, "SpatRaster")) cf <- c(cf, tryCatch(terra::sources(el), error = function(e) character(0)))
   }
-  for (p in unique(cf[nzchar(cf) & file.exists(cf)])) tryCatch(.crop_one(p), error = function(e) NULL)
+  u_cf <- unique(cf[nzchar(cf) & file.exists(cf)])
+  nw_cr <- if (length(u_cf) >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(u_cf)) else 1L
+  if (nw_cr > 1L && exists("packera_mclapply", mode = "function")) {
+    invisible(packera_mclapply(u_cf, function(p) tryCatch(.crop_one(p), error = function(e) NULL), mc.cores = nw_cr, mc.preschedule = FALSE))
+  } else {
+    for (p in u_cf) tryCatch(.crop_one(p), error = function(e) NULL)
+  }
   if (!is.null(nd_memo)) assign(nd_memo, mk_sig(dir_tifs), envir = .STEP05_CROPPED_ENV_DIRS)
+  na_ext <- terra::ext(nb_num[1L], nb_num[2L], nb_num[3L], nb_num[4L])
   if (inherits(rast_obj, "SpatRaster")) {
     srcs <- tryCatch(terra::sources(rast_obj), error = function(e) character(0)); srcs <- srcs[nzchar(srcs) & file.exists(srcs)]
     if (length(srcs) > 0L && all(file.exists(srcs))) rast_obj <- tryCatch(terra::rast(srcs), error = function(e) terra::crop(rast_obj, na_ext))

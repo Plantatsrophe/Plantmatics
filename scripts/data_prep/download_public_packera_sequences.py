@@ -9,8 +9,9 @@ Description: Retrieves public Packera sequences, phylogenomic trees, PhyTop
 
 from __future__ import annotations
 
-import argparse, csv, gzip, importlib, json, os, re, shutil, sys, tempfile, time
+import argparse, csv, gzip, importlib, json, os, re, shutil, sys, tempfile, threading, time
 import urllib.error, urllib.parse, urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
@@ -18,6 +19,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from scripts.core.config import resolve_max_workers
 from scripts.core.io_utils import atomic_write_bytes, ensure_flat_filename, http_request_bytes
 from scripts.data_prep.step06_synonym_utils import CANONICAL_SENECIO_PACKERA_SYNONYMS, canonical_taxon_equiv_key, normalize_public_header_binomial
 
@@ -65,6 +67,7 @@ def _build_ncbi_nuccore_term(target_genus: str = "Packera") -> str:
 _NCBI_TERM = _build_ncbi_nuccore_term("Packera")
 _normalize_taxon_binomial = normalize_public_header_binomial
 _LAST_NCBI_CALL = [0.0]
+_NCBI_LOCK = threading.Lock()
 
 
 _PUBLIC_NUCLEAR_BACKBONE_FILES = frozenset({
@@ -113,10 +116,11 @@ def _http_request(url: str, *, headers: Optional[Dict[str, str]] = None, timeout
 
 def _ncbi_get(endpoint: str, params: Dict[str, Any]) -> bytes:
     delay = 0.12 if os.environ.get("NCBI_API_KEY", "").strip() else 0.35
-    now = time.monotonic()
-    if _LAST_NCBI_CALL[0] > 0.0 and (now - _LAST_NCBI_CALL[0]) < delay:
-        time.sleep(delay - (now - _LAST_NCBI_CALL[0]))
-    _LAST_NCBI_CALL[0] = time.monotonic()
+    with _NCBI_LOCK:
+        now = time.monotonic()
+        if _LAST_NCBI_CALL[0] > 0.0 and (now - _LAST_NCBI_CALL[0]) < delay:
+            time.sleep(delay - (now - _LAST_NCBI_CALL[0]))
+        _LAST_NCBI_CALL[0] = time.monotonic()
     q = {**params, "tool": "plantmatics", "email": "plantmatics@users.noreply.github.com"}
     if api_key := os.environ.get("NCBI_API_KEY", "").strip():
         q["api_key"] = api_key
@@ -174,10 +178,10 @@ def _fetch_ncbi_nuccore(genomics_dir: Path, force: bool, target_genus: str = "Pa
     return counts
 
 
-def _fetch_sra_manifest(genomics_dir: Path, tmpd: Path, force: bool, target_genus: Optional[str] = None) -> List[Dict[str, str]]:
+def _fetch_sra_manifest(genomics_dir: Path, tmpd: Path, force: bool, target_genus: Optional[str] = None, max_workers: Optional[int] = None) -> List[Dict[str, str]]:
     genus = str(target_genus or _resolve_target_meta("resolve_target_genus", "TARGET_GENUS", "Packera")).strip() or "Packera"
     rows = fetch_ena_tax_tree_sra_rows(
-        genus, _SRA_BIOPROJECTS, http_get_fn=_http_request, ncbi_get_fn=_ncbi_get,
+        genus, _SRA_BIOPROJECTS, http_get_fn=_http_request, ncbi_get_fn=_ncbi_get, max_workers=max_workers,
     )
     tmp_csv = tmpd / "sra_runs.csv"
     with open(tmp_csv, "w", encoding="utf-8", newline="") as fh:
@@ -188,7 +192,7 @@ def _fetch_sra_manifest(genomics_dir: Path, tmpd: Path, force: bool, target_genu
     return rows
 
 
-def _skim_sra_accessions(accessions: Sequence[str], sra_rows: Sequence[Dict[str, str]], genomics_dir: Path, tmpd: Path) -> int:
+def _skim_sra_accessions(accessions: Sequence[str], sra_rows: Sequence[Dict[str, str]], genomics_dir: Path, tmpd: Path, max_workers: Optional[int] = None) -> int:
     targets = {a.strip().upper() for a in accessions if a and a.strip()}
     if not targets:
         return 0
@@ -199,7 +203,7 @@ def _skim_sra_accessions(accessions: Sequence[str], sra_rows: Sequence[Dict[str,
             rows = list(csv.DictReader(fh))
     skim_dir = tmpd / "skim_fastqs"
     skim_dir.mkdir(parents=True, exist_ok=True)
-    downloaded = 0
+    dl_jobs: List[Tuple[str, Path]] = []
     for r in rows:
         if (acc := str(r.get("run_accession", "")).strip()).upper() not in targets:
             continue
@@ -208,15 +212,29 @@ def _skim_sra_accessions(accessions: Sequence[str], sra_rows: Sequence[Dict[str,
                 continue
             dl_url = u if u.startswith(("http://", "https://")) else f"https://{u.lstrip('/')}"
             fname = Path(urllib.parse.urlparse(dl_url).path).name or f"{acc}_{idx}.fastq.gz"
-            try:
-                _http_request(dl_url, timeout=180, dest=skim_dir / fname)
-                downloaded += 1
-            except Exception as exc:
-                print(f"[WARN] Failed streaming SRA FASTQ {dl_url}: {exc}", file=sys.stderr)
+            dl_jobs.append((dl_url, skim_dir / fname))
+
+    def _dl_one(job: Tuple[str, Path]) -> int:
+        dl_url, dest = job
+        try:
+            _http_request(dl_url, timeout=180, dest=dest)
+            return 1
+        except Exception as exc:
+            print(f"[WARN] Failed streaming SRA FASTQ {dl_url}: {exc}", file=sys.stderr)
+            return 0
+
+    http_mocked = bool(hasattr(_http_request, "_mock_name") or hasattr(_http_request, "assert_called") or getattr(_http_request, "__module__", "") != __name__)
+    cap_w = 8 if max_workers is None else min(8, max(1, int(max_workers)))
+    n_w = min(resolve_max_workers(default=cap_w, cap=cap_w), len(dl_jobs)) if (dl_jobs and not http_mocked) else 1
+    if n_w > 1 and len(dl_jobs) > 1:
+        with ThreadPoolExecutor(max_workers=n_w) as pool:
+            downloaded = sum(pool.map(_dl_one, dl_jobs))
+    else:
+        downloaded = sum(_dl_one(j) for j in dl_jobs)
     if downloaded > 0:
         if (pr := str(Path(__file__).resolve().parents[2])) not in sys.path:
             sys.path.insert(0, pr)
-        importlib.import_module("scripts.data_prep.skim_offtarget_organellar").run_offtarget_organellar_skim(skim_dir, genomics_dir)
+        importlib.import_module("scripts.data_prep.skim_offtarget_organellar").run_offtarget_organellar_skim(skim_dir, genomics_dir, threads=max_workers)
     return downloaded
 
 
@@ -269,6 +287,7 @@ def download_public_packera_sequences(
     genomics_dir: Path, sources: Sequence[str] = ("ncbi", "dryad", "bold"),
     dryad_zip_dir: Optional[Path] = None, skim_sra_accessions: Optional[Sequence[str]] = None,
     force: bool = False, target_genus: Optional[str] = None, target_family: Optional[str] = None,
+    max_workers: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Download public reference sequences, ENA taxon-tree SRA manifests, and ParaLoss-1272 loci into `genomics_dir`."""
     _load_dotenv_defaults()
@@ -300,17 +319,18 @@ def download_public_packera_sequences(
             except Exception as exc:
                 print(f"[WARN] NCBI nuccore fetch failed: {exc}", file=sys.stderr)
         if "ncbi" in src_list or "sra" in src_list:
-            sra_rows = _fetch_sra_manifest(genomics_dir, tmpd, force=force, target_genus=genus)
+            sra_rows = _fetch_sra_manifest(genomics_dir, tmpd, force=force, target_genus=genus, max_workers=max_workers)
             counts["sra_runs"] = len(sra_rows)
         if "ncbi" in src_list or "paraloss" in src_list:
             counts["paraloss1272_loci"] = fetch_compositae_paraloss1272_catalog(genomics_dir, family, _atomic_save, http_get_fn=_http_request, force=force)
         if skim_sra_accessions:
-            counts["sra_skimmed_fastqs"] = _skim_sra_accessions([a.strip() for raw in skim_sra_accessions for a in str(raw).split(",") if a.strip()], sra_rows, genomics_dir, tmpd)
+            counts["sra_skimmed_fastqs"] = _skim_sra_accessions([a.strip() for raw in skim_sra_accessions for a in str(raw).split(",") if a.strip()], sra_rows, genomics_dir, tmpd, max_workers=max_workers)
         if "dryad" in src_list:
             dryad_status, counts["dryad_files"] = _fetch_dryad_packera_files(
                 genomics_dir, tmpd, dryad_zip_dir=dryad_zip_dir, force=force,
                 http_request_fn=_http_request, resolve_dest_fn=_resolve_public_dest,
                 atomic_save_fn=_atomic_save, token_fn=_resolve_dryad_bearer_token,
+                max_workers=max_workers,
             )
         if "bold" in src_list:
             counts["bold_records"] = _fetch_bold(genomics_dir, force=force)
@@ -329,8 +349,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--dryad-zip-dir", type=Path, default=None, help="Directory with manually downloaded Dryad .zip archives")
     parser.add_argument("--skim-sra-accessions", nargs="+", default=None, help="SRA/ENA run accessions to stream-skim via skim_offtarget_organellar")
     parser.add_argument("--force", action="store_true", default=False, help="Overwrite existing non-empty public_packera_* files")
+    parser.add_argument("-j", "--workers", type=int, default=None, help="Maximum concurrent HTTP worker threads (default: auto)")
     args = parser.parse_args(list(argv) if argv is not None else None)
-    summary = download_public_packera_sequences(args.genomics_dir, sources=args.sources, dryad_zip_dir=args.dryad_zip_dir, skim_sra_accessions=args.skim_sra_accessions, force=bool(args.force), target_genus=args.genus, target_family=args.family)
+    summary = download_public_packera_sequences(args.genomics_dir, sources=args.sources, dryad_zip_dir=args.dryad_zip_dir, skim_sra_accessions=args.skim_sra_accessions, force=bool(args.force), target_genus=args.genus, target_family=args.family, max_workers=args.workers)
     print(f"[INFO] Public Packera download summary: {json.dumps({'dryad_status': summary.get('dryad_status'), 'counts': summary.get('counts')})}")
     return 0
 

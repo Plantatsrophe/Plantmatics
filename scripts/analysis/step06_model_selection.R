@@ -172,25 +172,22 @@ select_admixture_k_cross_entropy <- function(dos_mat, d_mat = NULL, k_max = 8L, 
     best_k <- lea_res$best_k; Q_opt <- lea_res$Q_opt; ce_means <- lea_res$ce_means; rmse_means <- lea_res$rmse_means; sils <- lea_res$sils
   } else {
     folds <- .build_speckled_folds(X, n_folds = n_folds)
-    eval_k <- function(kv) {
-      set.seed(as.integer(seed) + as.integer(kv))
-      ce_f <- rep(NA_real_, length(folds)); rmse_f <- rep(NA_real_, length(folds))
-      for (f in seq_along(folds)) {
-        m_idx <- folds[[f]]; if (length(m_idx) == 0L) next
-        X_tr <- X; X_tr[m_idx] <- NA_real_; fit <- .fit_projected_nmf(X_tr, kv, n_iter = 35L, locus_weights = w_vec)
-        P_hat <- pmin(1.0 - 1e-5, pmax(1e-5, (fit$Q %*% fit$F)[m_idx])); x_obs <- X[m_idx]
-        w_m <- w_vec[((m_idx - 1L) %/% n) + 1L]; sw <- sum(w_m); if (!is.finite(sw) || sw <= 0.0) { w_m[] <- 1.0; sw <- length(w_m) }
-        ce_f[f] <- -sum(w_m * (x_obs * log(P_hat) + (1.0 - x_obs) * log(1.0 - P_hat))) / sw
-        rmse_f[f] <- sqrt(sum(w_m * (x_obs - P_hat)^2) / sw)
-      }
-      vc <- is.finite(ce_f)
-      list(ce_mean = if (any(vc)) mean(ce_f[vc]) else NA_real_, ce_se = if (sum(vc) >= 2L) stats::sd(ce_f[vc]) / sqrt(sum(vc)) else 0.0,
-           rmse_mean = if (any(is.finite(rmse_f))) mean(rmse_f, na.rm = TRUE) else NA_real_, sil = .compute_pam_silhouette(d_mat, kv))
+    kf_grid <- expand.grid(kv = k_grid, f = seq_along(folds), KEEP.OUT.ATTRS = FALSE)
+    eval_kf <- function(ii) {
+      kv <- kf_grid$kv[ii]; f <- kf_grid$f[ii]; m_idx <- folds[[f]]; if (length(m_idx) == 0L) return(c(NA_real_, NA_real_))
+      set.seed(as.integer(seed) + as.integer(kv) * 100L + as.integer(f))
+      X_tr <- X; X_tr[m_idx] <- NA_real_; fit <- .fit_projected_nmf(X_tr, kv, n_iter = 35L, locus_weights = w_vec)
+      P_hat <- pmin(1.0 - 1e-5, pmax(1e-5, (fit$Q %*% fit$F)[m_idx])); x_obs <- X[m_idx]
+      w_m <- w_vec[((m_idx - 1L) %/% n) + 1L]; sw <- sum(w_m); if (!is.finite(sw) || sw <= 0.0) { w_m[] <- 1.0; sw <- length(w_m) }
+      c(-sum(w_m * (x_obs * log(P_hat) + (1.0 - x_obs) * log(1.0 - P_hat))) / sw, sqrt(sum(w_m * (x_obs - P_hat)^2) / sw))
     }
-    nw <- if ((n * m) > 1000L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(k_grid)) else 1L
-    k_res <- if (nw > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(k_grid, eval_k, mc.cores = nw) else lapply(k_grid, eval_k)
-    ce_means <- vapply(k_res, `[[`, numeric(1L), "ce_mean"); ce_ses <- vapply(k_res, `[[`, numeric(1L), "ce_se")
-    rmse_means <- vapply(k_res, `[[`, numeric(1L), "rmse_mean"); sils <- vapply(k_res, `[[`, numeric(1L), "sil")
+    nw <- if ((n * m) > 1000L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, nrow(kf_grid)) else 1L
+    kf_res <- if (nw > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(seq_len(nrow(kf_grid)), eval_kf, mc.cores = nw) else lapply(seq_len(nrow(kf_grid)), eval_kf)
+    ce_all <- vapply(kf_res, `[`, numeric(1L), 1L); rmse_all <- vapply(kf_res, `[`, numeric(1L), 2L)
+    ce_means <- vapply(k_grid, function(kv) { v <- ce_all[kf_grid$kv == kv]; if (any(is.finite(v))) mean(v[is.finite(v)]) else NA_real_ }, numeric(1L))
+    ce_ses <- vapply(k_grid, function(kv) { v <- ce_all[kf_grid$kv == kv]; v <- v[is.finite(v)]; if (length(v) >= 2L) stats::sd(v) / sqrt(length(v)) else 0.0 }, numeric(1L))
+    rmse_means <- vapply(k_grid, function(kv) { v <- rmse_all[kf_grid$kv == kv]; if (any(is.finite(v))) mean(v[is.finite(v)]) else NA_real_ }, numeric(1L))
+    sils <- vapply(k_grid, function(kv) .compute_pam_silhouette(d_mat, kv), numeric(1L))
     best_k <- if (all(!is.finite(ce_means))) 1L else {
       min_i <- which.min(ce_means)
       min(k_grid[is.finite(ce_means) & ce_means <= (ce_means[min_i] + ifelse(is.finite(ce_ses[min_i]), ce_ses[min_i], 0.0))])
@@ -293,11 +290,12 @@ estimate_ledoit_wolf_lambda <- function(X_centered) {
   if (requireNamespace("phangorn", quietly = TRUE)) {
     pr <- tryCatch({
       pd <- phangorn::phyDat(dna_mat, type = "DNA"); f0 <- phangorn::pml(tr_sub, data = pd, k = 4L); ctrl <- phangorn::pml.control(trace = 0)
-      fits <- list(JC = phangorn::optim.pml(f0, model = "JC", rearrangement = "none", control = ctrl), K80 = phangorn::optim.pml(f0, model = "K80", rearrangement = "none", control = ctrl),
-                   HKY = phangorn::optim.pml(f0, model = "HKY", rearrangement = "none", control = ctrl), "GTR+G" = phangorn::optim.pml(f0, model = "GTR", optGamma = TRUE, rearrangement = "none", control = ctrl))
+      m_fn <- function(mi) if (mi == 1L) phangorn::optim.pml(f0, model = "JC", rearrangement = "none", control = ctrl) else if (mi == 2L) phangorn::optim.pml(f0, model = "K80", rearrangement = "none", control = ctrl) else if (mi == 3L) phangorn::optim.pml(f0, model = "HKY", rearrangement = "none", control = ctrl) else phangorn::optim.pml(f0, model = "GTR", optGamma = TRUE, rearrangement = "none", control = ctrl)
+      nw_m4 <- if (identical(.Platform$OS.type, "unix") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(4L, 4L) else 1L
+      fits <- stats::setNames(if (nw_m4 > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(1:4, m_fn, mc.cores = nw_m4) else lapply(1:4, m_fn), c("JC", "K80", "HKY", "GTR+G"))
       bics <- vapply(fits, function(f) { ll <- stats::logLik(f); dk <- attr(ll, "df"); if (is.null(dk)) dk <- f$df; -2 * as.numeric(ll) + as.numeric(dk) * log(max(1, ncol(dna_mat))) }, numeric(1L))
       bm <- names(which.min(bics)); w0 <- as.numeric(attr(pd, "weight")); wm <- stats::rmultinom(100L, sum(w0), w0 / sum(w0)); nt <- length(tr_sub$tip.label)
-      nw_bs <- if (identical(.Platform$OS.type, "unix") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(58L, 100L) else 1L
+      nw_bs <- if (identical(.Platform$OS.type, "unix") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, 100L) else 1L
       eb <- function(b) {
         db <- pd; attr(db, "weight") <- as.numeric(wm[, b])
         tb <- if (nt >= 4L) suppressWarnings(tryCatch(phangorn::optim.pml(stats::update(fits[[bm]], data = db), optNni = TRUE, control = ctrl)$tree, error = function(e) NULL)) else NULL

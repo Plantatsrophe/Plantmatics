@@ -83,40 +83,41 @@ compute_tree_guided_fbranch <- function(pass_df, dos_mat, raw_genomics_dir, back
 
   n_loci <- ncol(dos_mat); n_blocks <- min(200L, max(10L, as.integer(floor(n_loci / 5L))))
   blk_id <- cut(seq_len(n_loci), breaks = n_blocks, labels = FALSE); po <- p_mat[outgroup, ]
-  fb_rows <- list()
   trio_list <- .extract_tree_sister_trios_r(ingroups, p_dist)
-  for (tr in trio_list) {
+  eval_trio <- function(tr) {
     p1 <- unname(tr["p1"]); p2 <- unname(tr["p2"]); p3 <- unname(tr["p3"])
     f_a <- p_mat[p1, ]; f_b <- p_mat[p2, ]; f_c <- p_mat[p3, ]
     ok <- is.finite(f_a) & is.finite(f_b) & is.finite(f_c) & is.finite(po)
-    if (sum(ok) < 15L) next
+    if (sum(ok) < 15L) return(NULL)
     fa <- f_a[ok]; fb <- f_b[ok]; fc <- f_c[ok]; fd <- po[ok]
     abba <- (1.0 - fa) * fb * fc * (1.0 - fd); baba <- fa * (1.0 - fb) * fc * (1.0 - fd)
     den_d <- abba + baba; sum_den <- sum(den_d)
-    if (sum_den <= 1e-8) next
-    d_full <- (sum(abba) - sum(baba)) / sum_den
+    if (sum_den <= 1e-8) return(NULL)
+    tot_ab <- sum(abba); tot_ba <- sum(baba)
+    d_full <- (tot_ab - tot_ba) / sum_den
     if (d_full >= 0.0) {
-      rec_tx <- p2; sis_tx <- p1; p_d <- pmax(fb, fc); num_f <- sum(abba) - sum(baba)
+      rec_tx <- p2; sis_tx <- p1; p_d <- pmax(fb, fc); num_f <- tot_ab - tot_ba
       den_f <- sum((1.0 - fa) * p_d * p_d * (1.0 - fd) - fa * (1.0 - p_d) * p_d * (1.0 - fd))
     } else {
-      rec_tx <- p1; sis_tx <- p2; p_d <- pmax(fa, fc); num_f <- sum(baba) - sum(abba)
+      rec_tx <- p1; sis_tx <- p2; p_d <- pmax(fa, fc); num_f <- tot_ba - tot_ab
       den_f <- sum((1.0 - fb) * p_d * p_d * (1.0 - fd) - fb * (1.0 - p_d) * p_d * (1.0 - fd))
     }
     fb_val <- if (abs(den_f) > 1e-8) max(0.0, min(1.0, num_f / den_f)) else 0.0
     b_sub <- blk_id[ok]
-    jk_d <- vapply(unique(b_sub), function(bk) {
-      k <- b_sub != bk; sd_k <- sum(den_d[k])
-      if (sd_k > 1e-8) (sum(abba[k]) - sum(baba[k])) / sd_k else d_full
-    }, numeric(1))
+    blk_s <- rowsum(cbind(abba, baba, den_d), b_sub, reorder = FALSE)
+    sd_k <- sum_den - blk_s[, 3L]
+    jk_d <- ifelse(sd_k > 1e-8, ((tot_ab - blk_s[, 1L]) - (tot_ba - blk_s[, 2L])) / sd_k, d_full)
     se_d <- sqrt(max(1e-10, ((length(jk_d) - 1.0) / length(jk_d)) * sum((jk_d - mean(jk_d))^2)))
     z_sc <- d_full / se_d
-    fb_rows[[length(fb_rows) + 1L]] <- data.frame(
+    data.frame(
       recipient_taxon = rec_tx, donor_taxon = p3, sister_p1 = sis_tx, outgroup_o = outgroup,
       d_stat = round(abs(d_full), 4), jackknife_z = round(abs(z_sc), 3),
       f_branch_fb = round(if (abs(z_sc) >= 2.0) fb_val else 0.0, 4),
       polarization_source = pol_src, stringsAsFactors = FALSE
     )
   }
+  nw_fb <- if (length(trio_list) >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(trio_list)) else 1L
+  fb_rows <- Filter(Negate(is.null), if (nw_fb > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(trio_list, eval_trio, mc.cores = nw_fb) else lapply(trio_list, eval_trio))
 
   fbranch_df <- if (length(fb_rows) > 0L) do.call(rbind, fb_rows) else data.frame(
     recipient_taxon = character(0), donor_taxon = character(0), sister_p1 = character(0),

@@ -45,6 +45,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from scripts.core.config import resolve_max_workers
 from scripts.data_prep.env_climate_soil_utils import (
     CHELSA_BIO_SPECS,
     CHELSA_V2_BASE_URL,
@@ -155,7 +156,7 @@ def inspect_solus_cache(solus_dir: Path) -> Tuple[bool, List[Dict[str, Any]]]:
 def ensure_solus100_layers(
     env_dir: Path,
     force: bool = False,
-    max_workers: int = 4,
+    max_workers: Optional[int] = None,
     timeout: float = 180.0,
 ) -> Dict[str, Any]:
     """Ensure required USDA-NRCS SOLUS100 100 m GeoTIFFs exist in env_dir/solus_100m."""
@@ -180,7 +181,8 @@ def ensure_solus100_layers(
         return fname, ok
 
     downloaded, failed = 0, []
-    workers = max(1, min(int(max_workers), len(missing_specs)))
+    solus_cap = 4 if max_workers is None else min(4, max(1, int(max_workers)))
+    workers = max(1, min(resolve_max_workers(default=solus_cap, cap=solus_cap), len(missing_specs)))
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
         for fname, ok in pool.map(_dl_one, missing_specs):
             if ok:
@@ -226,7 +228,7 @@ def ensure_dem_3dep_layers(
     workspace_root: Path = PROJECT_ROOT,
     db_path: Optional[Path] = None,
     force: bool = False,
-    max_workers: int = 8,
+    max_workers: Optional[int] = None,
     rscript_bin: Optional[str] = None,
     timeout: float = 90.0,
 ) -> Dict[str, Any]:
@@ -253,7 +255,7 @@ def ensure_environmental_layers(
     force: bool = False,
     skip: bool = False,
     demo: bool = False,
-    max_workers: int = 6,
+    max_workers: Optional[int] = None,
     rscript_bin: Optional[str] = None,
     include_climate_soil: bool = False,
 ) -> Dict[str, Any]:
@@ -296,7 +298,12 @@ def ensure_environmental_layers(
             return {"status": "cached", "layers": layers_map}
 
     env_path.mkdir(parents=True, exist_ok=True)
-    solus_res = ensure_solus100_layers(env_path, force=force, max_workers=min(4, max(1, int(max_workers))))
+    eff_w = (
+        resolve_max_workers(default=8, cap=12)
+        if max_workers is None
+        else resolve_max_workers(default=max(1, int(max_workers)), cap=min(12, max(1, int(max_workers))))
+    )
+    solus_res = ensure_solus100_layers(env_path, force=force, max_workers=min(4, eff_w))
     sgmc_res = ensure_sgmc_layer(env_path, force=force, rscript_bin=rscript_bin)
     dem_res = ensure_dem_3dep_layers(
         env_path,
@@ -304,16 +311,16 @@ def ensure_environmental_layers(
         workspace_root=workspace_root,
         db_path=db_path,
         force=force,
-        max_workers=max(1, int(max_workers)),
+        max_workers=min(12, eff_w),
         rscript_bin=rscript_bin,
     )
     layers_out: Dict[str, Any] = {"solus_100m": solus_res, "sgmc": sgmc_res, "dem_3dep_30m": dem_res}
     if include_climate_soil:
         layers_out["climate_chelsa_1km"] = ensure_chelsa_1km_layers(
-            env_path, force=force, max_workers=max(1, min(8, int(max_workers))), rscript_bin=rscript_bin
+            env_path, force=force, max_workers=min(8, eff_w), rscript_bin=rscript_bin
         )
         layers_out["soil_world_0_15cm"] = ensure_soilgrids_surface_layers(
-            env_path, force=force, max_workers=max(1, min(4, int(max_workers))), rscript_bin=rscript_bin
+            env_path, force=force, max_workers=min(4, eff_w), rscript_bin=rscript_bin
         )
 
     statuses = {str(v["status"]) for v in layers_out.values()}
@@ -339,7 +346,7 @@ def build_cli_parser() -> argparse.ArgumentParser:
     parser.add_argument("--force", action="store_true", default=False, help="Force re-download even when cached layers already exist.")
     parser.add_argument("--skip", action="store_true", default=False, help="Skip all downloads immediately (no-op).")
     parser.add_argument("--demo", action="store_true", default=False, help="Skip downloads in ephemeral --demo mode.")
-    parser.add_argument("-j", "--workers", type=int, default=6, help="Concurrent download worker threads (default: 6).")
+    parser.add_argument("-j", "--workers", type=int, default=resolve_max_workers(default=8, cap=12), help="Concurrent download worker threads (default: auto, capped at 12).")
     parser.add_argument("--include-climate-soil", action="store_true", default=False, help="Also ensure CHELSA v2.1 1 km North America climate and SoilGrids 0-15 cm layers.")
     parser.add_argument("--strict", action="store_true", default=False, help="Exit with non-zero status if any missing environmental layer fails to download.")
     return parser

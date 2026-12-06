@@ -337,10 +337,13 @@ run_nd_hypervolume_niche_tests <- function(
     obs <- compute_nd_hypervolume_overlap(X1, X2, n_mc = 3000L, seed = seed + pr_idx)
     p_eq <- if (as.integer(n_perm) <= 0L) NA_real_ else {
       n_p <- max(19L, as.integer(n_perm)); X_pool <- rbind(X1, X2); n1 <- nrow(X1); n_tot <- nrow(X_pool)
-      perm_bc <- rng_fn(as.integer(seed + pr_idx * 31L), vapply(seq_len(n_p), function(b) {
-        s1 <- sample.int(n_tot, n1); s2 <- setdiff(seq_len(n_tot), s1)
+      s1_list <- rng_fn(as.integer(seed + pr_idx * 31L), lapply(seq_len(n_p), function(b) sample.int(n_tot, n1)))
+      ev_perm <- function(b) {
+        s1 <- s1_list[[b]]; s2 <- setdiff(seq_len(n_tot), s1)
         compute_nd_hypervolume_overlap(X_pool[s1, , drop = FALSE], X_pool[s2, , drop = FALSE], n_mc = 400L, seed = seed + b, allow_mixture = FALSE)$BC_nd
-      }, numeric(1)))
+      }
+      nw_p <- if (n_p >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, n_p) else 1L
+      perm_bc <- if (nw_p > 1L && exists("packera_mclapply", mode = "function")) unlist(packera_mclapply(seq_len(n_p), ev_perm, mc.cores = nw_p), use.names = FALSE) else vapply(seq_len(n_p), ev_perm, numeric(1))
       round((sum(perm_bc <= obs$BC_nd, na.rm = TRUE) + 1.0) / (sum(is.finite(perm_bc)) + 1.0), 4)
     }
     data.frame(
@@ -352,7 +355,7 @@ run_nd_hypervolume_niche_tests <- function(
       p_equiv_5D = p_eq, stringsAsFactors = FALSE
     )
   }
-  nw <- if (length(pairs_list) >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(58L, length(pairs_list)) else 1L
+  nw <- if (length(pairs_list) >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(pairs_list)) else 1L
   res_l <- if (nw > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(seq_along(pairs_list), eval_pair, mc.cores = nw) else lapply(seq_along(pairs_list), eval_pair)
   do.call(rbind, res_l)
 }

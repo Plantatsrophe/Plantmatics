@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -16,6 +17,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from scripts.core.config import resolve_max_workers
 from scripts.core.db import (
     HISTORICAL_CONCEPTS_COLUMNS,
     ensure_historical_concept_tables,
@@ -153,8 +155,8 @@ def _load_sernec_structured_histories(
     if not bundles:
         return {}
     valid_cats = {str(r[0]) for r in conn.execute("SELECT catalogNumber FROM vouchers;").fetchall()}
-    out: Dict[str, List[Dict[str, str]]] = {}
-    for b_path in bundles:
+
+    def _read_bundle(b_path: Path) -> List[Tuple[str, List[Dict[str, str]]]]:
         occ_df = _read_dwca_member(
             b_path, ("occurrences.csv", "occurrence.txt"), usecols=("id", "institutionCode", "catalogNumber")
         )
@@ -164,8 +166,9 @@ def _load_sernec_structured_histories(
             usecols=("coreid", "id", "identifiedBy", "scientificName", "dateIdentified", "identificationRemarks"),
         )
         if occ_df.empty or ident_df.empty:
-            continue
+            return []
         _, struct_by_cid = _build_identification_history_maps(ident_df)
+        pairs: List[Tuple[str, List[Dict[str, str]]]] = []
         for _, r in occ_df.iterrows():
             cid = str(r.get("id") or "").strip()
             raw_cat = str(r.get("catalogNumber") or "").strip()
@@ -174,7 +177,19 @@ def _load_sernec_structured_histories(
                 continue
             for cand_cat in (raw_cat, f"{inst}_{raw_cat}" if inst else ""):
                 if cand_cat and cand_cat in valid_cats:
-                    out[cand_cat] = struct_by_cid[cid]
+                    pairs.append((cand_cat, struct_by_cid[cid]))
+        return pairs
+
+    n_w = min(resolve_max_workers(cap=8), len(bundles)) if len(bundles) > 1 else 1
+    if n_w > 1:
+        with ThreadPoolExecutor(max_workers=n_w) as pool:
+            chunks = list(pool.map(_read_bundle, bundles))
+    else:
+        chunks = [_read_bundle(bp) for bp in bundles]
+    out: Dict[str, List[Dict[str, str]]] = {}
+    for ch in chunks:
+        for cand_cat, hist_rows in ch:
+            out[cand_cat] = hist_rows
     return out
 
 

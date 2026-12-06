@@ -9,9 +9,10 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import sqlite3
-from typing import List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import cv2
 import matplotlib
@@ -19,6 +20,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+
+from scripts.core.config import resolve_max_workers
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -79,7 +82,7 @@ def render_scorecard_overview_png(scorecard: pd.DataFrame, out_path: Path) -> No
     plt.close(fig)
 
 
-def _render_leaf_crop_with_mask(row: sqlite3.Row) -> Optional[np.ndarray]:
+def _render_leaf_crop_with_mask(row: Mapping[str, Any]) -> Optional[np.ndarray]:
     img_p = _resolve_existing_path(row["image_path"]) or _resolve_existing_path(f"data/raw_vouchers/{row['catalogNumber']}.webp")
     mask_p = _resolve_existing_path(row["mask_path"])
     if img_p is None:
@@ -116,43 +119,74 @@ def render_extreme_leaf_tails_png(db_path: Path, traits: Sequence[Tuple[str, str
     if n_rows == 1:
         axes = np.expand_dims(axes, axis=0)
 
-    for r_i, (tr_col, tr_lbl) in enumerate(traits):
+    trait_cands: List[Tuple[str, str, List[Dict[str, Any]], List[Dict[str, Any]]]] = []
+    all_jobs: List[Dict[str, Any]] = []
+    for tr_col, tr_lbl in traits:
         cal_clause = "AND v.is_calibrated_mm = 1" if tr_col.endswith("_mm") else ""
-        low_rows = conn.execute(
-            f"""
-            SELECT el.*, v.image_path, v.species_standardized
-            FROM extracted_leaves el
-            JOIN vouchers v ON v.catalogNumber = el.catalogNumber
-            WHERE el.efa_qc_pass = 1 AND el.leaf_zone = 'basal' AND el.{tr_col} IS NOT NULL
-              AND v.determiner_tier IN ('Tier_0_Type_Anchor', 'Tier_0_Type', 'Tier_1_Gold', 'Tier_2_Silver')
-              {cal_clause}
-            ORDER BY el.{tr_col} ASC LIMIT ?
-            """,
-            (k_each * 3,),
-        ).fetchall()
-        high_rows = conn.execute(
-            f"""
-            SELECT el.*, v.image_path, v.species_standardized
-            FROM extracted_leaves el
-            JOIN vouchers v ON v.catalogNumber = el.catalogNumber
-            WHERE el.efa_qc_pass = 1 AND el.leaf_zone = 'basal' AND el.{tr_col} IS NOT NULL
-              AND v.determiner_tier IN ('Tier_0_Type_Anchor', 'Tier_0_Type', 'Tier_1_Gold', 'Tier_2_Silver')
-              {cal_clause}
-            ORDER BY el.{tr_col} DESC LIMIT ?
-            """,
-            (k_each * 3,),
-        ).fetchall()
+        low_rows = [
+            dict(r)
+            for r in conn.execute(
+                f"""
+                SELECT el.*, v.image_path, v.species_standardized
+                FROM extracted_leaves el
+                JOIN vouchers v ON v.catalogNumber = el.catalogNumber
+                WHERE el.efa_qc_pass = 1 AND el.leaf_zone = 'basal' AND el.{tr_col} IS NOT NULL
+                  AND v.determiner_tier IN ('Tier_0_Type_Anchor', 'Tier_0_Type', 'Tier_1_Gold', 'Tier_2_Silver')
+                  {cal_clause}
+                ORDER BY el.{tr_col} ASC LIMIT ?
+                """,
+                (k_each * 3,),
+            ).fetchall()
+        ]
+        high_rows = [
+            dict(r)
+            for r in conn.execute(
+                f"""
+                SELECT el.*, v.image_path, v.species_standardized
+                FROM extracted_leaves el
+                JOIN vouchers v ON v.catalogNumber = el.catalogNumber
+                WHERE el.efa_qc_pass = 1 AND el.leaf_zone = 'basal' AND el.{tr_col} IS NOT NULL
+                  AND v.determiner_tier IN ('Tier_0_Type_Anchor', 'Tier_0_Type', 'Tier_1_Gold', 'Tier_2_Silver')
+                  {cal_clause}
+                ORDER BY el.{tr_col} DESC LIMIT ?
+                """,
+                (k_each * 3,),
+            ).fetchall()
+        ]
+        hi_rev = list(reversed(high_rows[: k_each * 2]))
+        trait_cands.append((tr_col, tr_lbl, low_rows, hi_rev))
+        all_jobs.extend(low_rows)
+        all_jobs.extend(hi_rev)
+    conn.close()
 
-        picked_lo: List[Tuple[np.ndarray, sqlite3.Row]] = []
-        for rw in low_rows:
-            cp = _render_leaf_crop_with_mask(rw)
+    n_w = min(resolve_max_workers(cap=16), len(all_jobs)) if len(all_jobs) >= 2 else 1
+    if n_w > 1:
+        prev_cv_threads = cv2.getNumThreads()
+        try:
+            cv2.setNumThreads(1)
+            with ThreadPoolExecutor(max_workers=n_w) as tpool:
+                all_crops = list(tpool.map(_render_leaf_crop_with_mask, all_jobs))
+        finally:
+            if prev_cv_threads > 0:
+                cv2.setNumThreads(prev_cv_threads)
+    else:
+        all_crops = [_render_leaf_crop_with_mask(rw) for rw in all_jobs]
+
+    offset = 0
+    for r_i, (tr_col, tr_lbl, low_rows, hi_rev) in enumerate(trait_cands):
+        lo_crops = all_crops[offset : offset + len(low_rows)]
+        offset += len(low_rows)
+        hi_crops = all_crops[offset : offset + len(hi_rev)]
+        offset += len(hi_rev)
+
+        picked_lo: List[Tuple[np.ndarray, Dict[str, Any]]] = []
+        for cp, rw in zip(lo_crops, low_rows):
             if cp is not None:
                 picked_lo.append((cp, rw))
             if len(picked_lo) == k_each:
                 break
-        picked_hi: List[Tuple[np.ndarray, sqlite3.Row]] = []
-        for rw in reversed(high_rows[: k_each * 2]):
-            cp = _render_leaf_crop_with_mask(rw)
+        picked_hi: List[Tuple[np.ndarray, Dict[str, Any]]] = []
+        for cp, rw in zip(hi_crops, hi_rev):
             if cp is not None:
                 picked_hi.append((cp, rw))
             if len(picked_hi) == k_each:
@@ -171,7 +205,6 @@ def render_extreme_leaf_tails_png(db_path: Path, traits: Sequence[Tuple[str, str
                              color="#0072B2" if tag == "LOW" else "#D55E00")
             if c_i == 0:
                 ax.set_ylabel(tr_lbl, fontsize=8.5, fontweight="bold")
-    conn.close()
     fig.suptitle("Extreme-Tail Visual Audit (Lowest 4 vs. Highest 4 Gold/Silver Leaves + Upright Mask Inset)", fontsize=12, fontweight="bold", y=0.995)
     fig.tight_layout(rect=[0, 0, 1, 0.98])
     out_path.parent.mkdir(parents=True, exist_ok=True)

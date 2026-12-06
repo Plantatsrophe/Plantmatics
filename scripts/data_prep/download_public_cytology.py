@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse, csv, hashlib, html, io, json, logging, re, sqlite3, sys, tempfile, time, zipfile
 import urllib.error, urllib.parse, urllib.request
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
@@ -13,6 +14,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from scripts.core.config import resolve_max_workers
 from scripts.core.db import get_db_connection, resolve_db_path, upsert_cytological_records, upsert_taxon_cytology_summary
 from scripts.core.harvester import standardize_packera_taxon
 from scripts.core.io_utils import (
@@ -182,18 +184,42 @@ def _fetch_icna(smap: Dict[str, str]) -> List[Dict[str, Any]]:
     return out
 
 
-def _fetch_fna(smap: Dict[str, str]) -> List[Dict[str, Any]]:
+def _is_http_mocked() -> bool:
+    for fn, mod in ((_http_request, __name__), (http_request_bytes, "scripts.core.io_utils"), (urllib.request.urlopen, "urllib.request")):
+        if hasattr(fn, "_mock_name") or hasattr(fn, "assert_called") or getattr(fn, "__module__", "") != mod:
+            return True
+    return False
+
+
+def _fetch_fna(smap: Dict[str, str], max_workers: Optional[int] = None) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     try: idx_html = _http_request("http://www.efloras.org/florataxon.aspx?flora_id=1&taxon_id=123645", 15, 1).decode("utf-8", errors="replace")
     except Exception as exc: logger.warning("FNA fetch unavailable: %s", exc); return out
-    for tid, name in re.findall(r'florataxon\.aspx\?flora_id=1&taxon_id=(\d+)[^>]*>([^<]*Packera[^<]+)<', idx_html, re.I)[:40]:
+    matches = re.findall(r'florataxon\.aspx\?flora_id=1&taxon_id=(\d+)[^>]*>([^<]*Packera[^<]+)<', idx_html, re.I)[:40]
+
+    def _fetch_one(item: Tuple[str, str]) -> List[Dict[str, Any]]:
+        tid, name = item
+        recs: List[Dict[str, Any]] = []
         try:
             plain = html.unescape(re.sub(r"<[^>]+>", " ", _http_request(f"http://www.efloras.org/florataxon.aspx?flora_id=1&taxon_id={tid}", 12, 1).decode("utf-8", errors="replace")))
             for k, m in enumerate(extract_label_cytology_mentions(plain)):
                 for j, c in enumerate(parse_packera_chromosome_record(m)):
                     tax = resolve_packera_cytology_taxon(html.unescape(name), smap, c["sporophytic_2n"])
-                    if tax: out.append(_make_record({"source_db": "FNA", "source_record_id": f"fna_{tid}_{k}", "reference_citation": "Flora of North America, Vol. 20 (efloras.org)"}, c, tax, j))
-        except Exception: continue
+                    if tax: recs.append(_make_record({"source_db": "FNA", "source_record_id": f"fna_{tid}_{k}", "reference_citation": "Flora of North America, Vol. 20 (efloras.org)"}, c, tax, j))
+        except Exception:
+            pass
+        return recs
+
+    cap_w = 8 if max_workers is None else min(8, max(1, int(max_workers)))
+    n_w = min(resolve_max_workers(default=cap_w, cap=cap_w), len(matches)) if (matches and not _is_http_mocked()) else 1
+    if n_w > 1 and len(matches) > 1:
+        _default_db_synonyms()
+        with ThreadPoolExecutor(max_workers=n_w) as pool:
+            chunks = list(pool.map(_fetch_one, matches))
+    else:
+        chunks = [_fetch_one(m) for m in matches]
+    for ch in chunks:
+        out.extend(ch)
     return out
 
 
@@ -301,6 +327,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p.add_argument("--sources", nargs="+", default=["ccdb", "icna", "fna", "labels"], choices=["ccdb", "icna", "fna", "labels"])
     p.add_argument("--local-cytology-csv", default=None); p.add_argument("--sync-db-only", action="store_true")
     p.add_argument("--db", default=None); p.add_argument("--no-db", action="store_true"); p.add_argument("--force", action="store_true")
+    p.add_argument("-j", "--workers", type=int, default=None, help="Maximum concurrent HTTP worker threads (default: auto, capped at 8).")
     args = p.parse_args(argv); cyto_dir = Path(args.cytology_dir).resolve(); cyto_dir.mkdir(parents=True, exist_ok=True)
     rec_dest, sum_dest, man_dest = (_ensure_flat_filename(cyto_dir, n) for n in ("public_packera_cytology_records.csv", "public_packera_taxon_cytology_summary.csv", "public_packera_cytology_manifest.json"))
     eff_db = None if args.no_db else Path(resolve_db_path(db_path=args.db, workspace_root=PROJECT_ROOT))
@@ -309,8 +336,24 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if rec_dest.is_file(): raw_records.extend(_read_local_csv(rec_dest, smap, reload_cache=True))
         if ctx["vouchers"]: raw_records.extend(_scan_labels(smap, ctx))
     else:
-        for src, fn in (("ccdb", _fetch_ccdb), ("icna", _fetch_icna), ("fna", _fetch_fna)):
-            if src in args.sources: raw_records.extend(fn(smap))
+        web_tasks = [(src, fn) for src, fn in (("ccdb", _fetch_ccdb), ("icna", _fetch_icna), ("fna", _fetch_fna)) if src in args.sources]
+        cap_s = 3 if args.workers is None else min(3, max(1, int(args.workers)))
+        n_src = min(resolve_max_workers(default=cap_s, cap=cap_s), len(web_tasks)) if (len(web_tasks) > 1 and not _is_http_mocked()) else 1
+        if n_src > 1:
+            _default_db_synonyms()
+            def _run_web_src(item: Tuple[str, Any]) -> Tuple[str, List[Dict[str, Any]], Dict[str, str]]:
+                s_name, fn = item; local_smap = dict(smap)
+                recs = fn(local_smap, max_workers=args.workers) if s_name == "fna" else fn(local_smap)
+                return s_name, recs, local_smap
+            with ThreadPoolExecutor(max_workers=n_src) as pool:
+                src_results = list(pool.map(_run_web_src, web_tasks))
+            for s_name, s_recs, s_smap in src_results:
+                for k_s, v_s in s_smap.items():
+                    if s_name == "ccdb" or k_s not in smap: smap[k_s] = v_s
+                raw_records.extend(s_recs)
+        else:
+            for src, fn in web_tasks:
+                raw_records.extend(fn(smap, max_workers=args.workers) if src == "fna" else fn(smap))
         if "labels" in args.sources: raw_records.extend(_scan_labels(smap, ctx))
     if args.local_cytology_csv: raw_records.extend(_read_local_csv(Path(args.local_cytology_csv).resolve(), smap))
     linked, summaries = _cross_link_and_summarize(raw_records, ctx)

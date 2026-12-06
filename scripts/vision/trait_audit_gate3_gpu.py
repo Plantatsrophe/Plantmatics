@@ -13,13 +13,14 @@ across 4 controlled transformations in a single batched GPU run:
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import importlib
 import math
 from pathlib import Path
 import sqlite3
 import sys
 import tempfile
-from typing import Any, Dict, List, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import cv2
 import numpy as np
@@ -29,6 +30,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 for _p in (PROJECT_ROOT, PROJECT_ROOT / "LeafMachine3"):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
+
+from scripts.core.config import resolve_gpu_batch_size, resolve_max_workers
 
 
 def _lins_ccc(x: np.ndarray, y: np.ndarray) -> float:
@@ -196,10 +199,11 @@ def run_gate3_perturbation_suite(
         v_rows: List[Dict[str, str]] = []
         valid_chosen: List[Tuple[str, str]] = []
 
-        for cat, img_p, sp in chosen:
+        def _prep_one(item: Tuple[str, Path, str]) -> Optional[Tuple[Tuple[str, str], List[Dict[str, str]]]]:
+            cat, img_p, sp = item
             img0 = cv2.imread(str(img_p))
             if img0 is None or img0.size == 0:
-                continue
+                return None
             h0, w0 = img0.shape[:2]
             perts = {
                 "base": img0,
@@ -207,12 +211,30 @@ def run_gate3_perturbation_suite(
                 "rot180": cv2.rotate(img0, cv2.ROTATE_180),
                 "exp8": _apply_exposure_warm_shift(img0, delta_l=8.0, delta_b=4.0),
             }
-            valid_chosen.append((cat, sp))
+            cat_rows: List[Dict[str, str]] = []
             for m_key, p_img in perts.items():
                 cid = f"G3_{m_key}_{cat}"
                 p_out = pert_dir / f"{cid}.jpg"
                 cv2.imwrite(str(p_out), p_img, [int(cv2.IMWRITE_JPEG_QUALITY), 98])
-                v_rows.append({"catalogNumber": cid, "image_path": str(p_out), "species_standardized": sp})
+                cat_rows.append({"catalogNumber": cid, "image_path": str(p_out), "species_standardized": sp})
+            return (cat, sp), cat_rows
+
+        n_pw = min(resolve_max_workers(cap=32), len(chosen)) if len(chosen) >= 2 else 1
+        if n_pw > 1:
+            prev_cv_threads = cv2.getNumThreads()
+            try:
+                cv2.setNumThreads(1)
+                with ThreadPoolExecutor(max_workers=n_pw) as tpool:
+                    prep_out = list(tpool.map(_prep_one, chosen))
+            finally:
+                if prev_cv_threads > 0:
+                    cv2.setNumThreads(prev_cv_threads)
+        else:
+            prep_out = [_prep_one(it) for it in chosen]
+        for entry in prep_out:
+            if entry is not None:
+                valid_chosen.append(entry[0])
+                v_rows.extend(entry[1])
 
         v_csv = tmp_dir / "vouchers.csv"
         pd.DataFrame(v_rows).to_csv(v_csv, index=False)
@@ -222,8 +244,8 @@ def run_gate3_perturbation_suite(
             output_dir=tmp_dir / "out",
             device=device,
             db_path=tmp_dir / "ephemeral_gate3.sqlite",
-            threads=16,
-            gpu_batch_size=8,
+            threads=resolve_max_workers(),
+            gpu_batch_size=resolve_gpu_batch_size(use_cuda=(device == "cuda")),
             save_debug_crops=False,
         )
         ext_df, _ = pipe.run()

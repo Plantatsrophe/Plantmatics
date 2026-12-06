@@ -53,7 +53,7 @@ def register_subcommands_b(subparsers: Any) -> None:
     p_skim.add_argument("--genomics-dir", type=Path, default=None, help="Destination data/genomics/ directory")
     p_skim.add_argument("--nuclear-tree", type=Path, default=None, help="Optional nuclear Newick tree for cytonuclear comparison")
     p_skim.add_argument("--out-dir", type=Path, default=None, help="Optional output directory for skimmed FASTAs and cytonuclear CSV (default: <genomics-dir>/public_organellar_and_loci)")
-    p_skim.add_argument("-j", "--threads", "--workers", dest="threads", type=int, default=None, help="Maximum CPU worker processes for parallel FASTQ skimming (default: auto).")
+    p_skim.add_argument("-j", "--threads", "--workers", dest="threads", type=int, default=argparse.SUPPRESS, help="Maximum CPU worker processes for parallel FASTQ skimming (default: auto).")
 
     # Subcommand: download-public-genomics (public NCBI/SRA/Dryad/BOLD staging into relational data/genomics/ subdirectories)
     p_dl_pub = subparsers.add_parser("download-public-genomics", help="Download public Packera sequences, trees, and SRA manifests into relational data/genomics/ subdirectories")
@@ -64,6 +64,7 @@ def register_subcommands_b(subparsers: Any) -> None:
     p_dl_pub.add_argument("--dryad-zip-dir", type=Path, default=None, help="Directory holding manually downloaded Dryad .zip archives")
     p_dl_pub.add_argument("--skim-sra-accessions", nargs="+", default=None, help="SRA/ENA run accessions to stream-skim via skim_offtarget_organellar")
     p_dl_pub.add_argument("--force", action="store_true", default=False, help="Overwrite existing non-empty public_packera_* files")
+    p_dl_pub.add_argument("-j", "--threads", "--workers", dest="threads", type=int, default=argparse.SUPPRESS, help="Maximum CPU worker threads for public genomic downloads (default: auto).")
 
     # Subcommand: download-public-cytology (public CCDB/ICNA/FNA/label staging into flat data/cytology/)
     p_dl_cyto = subparsers.add_parser("download-public-cytology", help="Download and cross-link public Packera cytological records into flat data/cytology/")
@@ -74,6 +75,7 @@ def register_subcommands_b(subparsers: Any) -> None:
     p_dl_cyto.add_argument("--db", type=Path, default=None, help="Optional override path to SQLite database")
     p_dl_cyto.add_argument("--no-db", action="store_true", default=False, help="Write flat CSV/JSON artifacts without updating SQLite")
     p_dl_cyto.add_argument("--force", action="store_true", default=False, help="Overwrite existing non-empty public_packera_cytology_* files")
+    p_dl_cyto.add_argument("-j", "--threads", "--workers", dest="threads", type=int, default=argparse.SUPPRESS, help="Maximum CPU worker threads for cytology downloads (default: auto).")
 
     # Subcommand: download-taxonomic-backbone
     p_dl_backbone = subparsers.add_parser("download-taxonomic-backbone", help="Download dynamic taxonomic backbone profiles and synonymy into flat data/taxonomy/")
@@ -82,6 +84,7 @@ def register_subcommands_b(subparsers: Any) -> None:
     p_dl_backbone.add_argument("--sync-only", "--sync-db-only", dest="sync_only", action="store_true", default=False, help="Skip network downloads and sync cached backbone into SQLite")
     p_dl_backbone.add_argument("--db", type=Path, default=None, help="Optional override path to SQLite database")
     p_dl_backbone.add_argument("--force", action="store_true", default=False, help="Overwrite existing taxonomic backbone cache files")
+    p_dl_backbone.add_argument("-j", "--threads", "--workers", dest="threads", type=int, default=argparse.SUPPRESS, help="Maximum CPU worker threads for taxonomic backbone downloads (default: auto).")
 
     # Subcommand: synthesis
     p_synth = subparsers.add_parser("synthesis", aliases=["analyze"], help="Steps 05-07: Spatial RF, Phylogenomics, & Triage Dashboard")

@@ -94,7 +94,7 @@ fit_gmm_em_pure <- function(X, max_k = 8, tol = 1e-5, max_iter = 150, X_eval = N
   if (is.null(X_eval)) X_eval <- X
   N <- nrow(X); p <- ncol(X); best_bic <- -Inf; best_model <- NULL; base_seed <- as.integer(if (!is.null(seed) && is.finite(seed)) seed else 42L)
   bic_table <- data.frame(K = seq_len(max_k), LogLik = NA_real_, n_params = NA_integer_, BIC = NA_real_)
-  for (k in seq_len(max_k)) {
+  fit_k_em <- function(k) {
     set.seed(base_seed + k)
     if (k == 1L) { mu <- matrix(colMeans(X), nrow = 1L); sigma <- list(stats::cov(X) + diag(1e-6, p)); pi_k <- c(1.0) } else {
       km <- stats::kmeans(X, centers = k, nstart = 10L, iter.max = 30L); mu <- km$centers; pi_k <- as.vector(table(factor(km$cluster, levels = seq_len(k)))) / N
@@ -110,13 +110,20 @@ fit_gmm_em_pure <- function(X, max_k = 8, tol = 1e-5, max_iter = 150, X_eval = N
       for (c in seq_len(k)) if (N_k[c] > 1e-6) { mu[c, ] <- colSums(resp[, c] * X) / N_k[c]; dx <- t(t(X) - mu[c, ]); sigma[[c]] <- (t(dx) %*% (resp[, c] * dx)) / N_k[c] + diag(1e-5, p) }
     }
     n_params <- (k - 1L) + k * p + k * (p * (p + 1L) / 2); bic_val <- 2 * loglik - n_params * log(N)
-    bic_table$LogLik[k] <- round(loglik, 2); bic_table$n_params[k] <- n_params; bic_table$BIC[k] <- round(bic_val, 2)
-    if (bic_val > best_bic) {
-      best_bic <- bic_val; ld_ev <- matrix(0, nrow = nrow(X_eval), ncol = k)
-      for (c in seq_len(k)) { dx_e <- t(t(X_eval) - mu[c, ]); si_e <- tryCatch(solve(sigma[[c]]), error = function(e) diag(1 / diag(sigma[[c]]))); ld_ev[, c] <- log(max(pi_k[c], 1e-12)) - 0.5 * (p * log(2 * pi) + log(max(det(sigma[[c]]), 1e-12)) + rowSums((dx_e %*% si_e) * dx_e)) }
-      ml_e <- apply(ld_ev, 1L, max); resp_ev <- exp(ld_ev - (ml_e + log(rowSums(exp(ld_ev - ml_e)))))
-      best_model <- list(k = k, classification = apply(resp_ev, 1L, which.max), uncertainty = 1 - apply(resp_ev, 1L, max), z = resp_ev, bic = bic_val)
-    }
+    list(k = k, loglik = loglik, n_params = n_params, bic_val = bic_val, mu = mu, sigma = sigma, pi_k = pi_k)
+  }
+  n_w_em <- if (max_k >= 2L && N >= 60L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, max_k) else 1L
+  em_res <- if (n_w_em > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(seq_len(max_k), fit_k_em, mc.cores = n_w_em, mc.preschedule = FALSE) else lapply(seq_len(max_k), fit_k_em)
+  best_el <- NULL
+  for (el in em_res) {
+    bic_table$LogLik[el$k] <- round(el$loglik, 2); bic_table$n_params[el$k] <- el$n_params; bic_table$BIC[el$k] <- round(el$bic_val, 2)
+    if (is.finite(el$bic_val) && el$bic_val > best_bic) { best_bic <- el$bic_val; best_el <- el }
+  }
+  if (!is.null(best_el)) {
+    k_b <- best_el$k; ld_ev <- matrix(0, nrow = nrow(X_eval), ncol = k_b)
+    for (c in seq_len(k_b)) { dx_e <- t(t(X_eval) - best_el$mu[c, ]); si_e <- tryCatch(solve(best_el$sigma[[c]]), error = function(e) diag(1 / diag(best_el$sigma[[c]]))); ld_ev[, c] <- log(max(best_el$pi_k[c], 1e-12)) - 0.5 * (p * log(2 * pi) + log(max(det(best_el$sigma[[c]]), 1e-12)) + rowSums((dx_e %*% si_e) * dx_e)) }
+    ml_e <- apply(ld_ev, 1L, max); resp_ev <- exp(ld_ev - (ml_e + log(rowSums(exp(ld_ev - ml_e)))))
+    best_model <- list(k = k_b, classification = apply(resp_ev, 1L, which.max), uncertainty = 1 - apply(resp_ev, 1L, max), z = resp_ev, bic = best_el$bic_val)
   }
   list(best = best_model, bic_table = bic_table)
 }
@@ -265,10 +272,11 @@ audit_institutional_batch_effects <- function(morpho_df, output_csv = "outputs/r
   if (!("species_standardized" %in% names(audit_subset))) audit_subset$species_standardized <- if ("scientificName" %in% names(audit_subset)) audit_subset$scientificName else "Unassigned_Packera"
   audit_subset$species_standardized <- droplevels(factor(audit_subset$species_standardized)); if (nlevels(audit_subset$institutionCode) < 2L) return(NULL)
   fits <- list(); rows_out <- list(); raw_ps <- numeric(0); pre_eb_map <- attr(morpho_df, "pre_eb_batch_partial_eta_sq")
-  for (feat in test_feats) {
-    sub_f <- audit_subset[is.finite(audit_subset[[feat]]), , drop = FALSE]
+  aux_ba_cols <- intersect(c("institutionCode", "species_standardized", "authority_weight", "spatial_balance_weight", "regional_group"), names(audit_subset))
+  eval_feat_ba <- function(feat) {
+    sub_f <- audit_subset[is.finite(audit_subset[[feat]]), unique(c(feat, aux_ba_cols)), drop = FALSE]
     sub_f$institutionCode <- droplevels(sub_f$institutionCode); sub_f$species_standardized <- droplevels(sub_f$species_standardized)
-    if (nrow(sub_f) < 6L || nlevels(sub_f$institutionCode) < 2L || stats::var(sub_f[[feat]], na.rm = TRUE) <= 1e-12) next
+    if (nrow(sub_f) < 6L || nlevels(sub_f$institutionCode) < 2L || stats::var(sub_f[[feat]], na.rm = TRUE) <= 1e-12) return(NULL)
     w_bf <- (if ("authority_weight" %in% names(sub_f)) suppressWarnings(as.numeric(sub_f$authority_weight)) else rep(1.0, nrow(sub_f))) * (if ("spatial_balance_weight" %in% names(sub_f)) suppressWarnings(as.numeric(sub_f$spatial_balance_weight)) else rep(1.0, nrow(sub_f)))
     w_bf[!is.finite(w_bf) | w_bf <= 0] <- 1.0
     rg_raw <- if ("regional_group" %in% names(sub_f)) trimws(as.character(sub_f$regional_group)) else rep("", nrow(sub_f))
@@ -277,17 +285,20 @@ audit_institutional_batch_effects <- function(morpho_df, output_csv = "outputs/r
     if (length(rg_clean) >= 2L) { rhs_r <- if (has_sp) "species_standardized + .rg_clean" else ".rg_clean"; cand_pairs[[1L]] <- list(red = stats::as.formula(paste(feat, "~", rhs_r)), full = stats::as.formula(paste(feat, "~", rhs_r, "+ institutionCode")), min_df = 3L) }
     if (has_sp) cand_pairs[[length(cand_pairs) + 1L]] <- list(red = stats::as.formula(paste(feat, "~ species_standardized")), full = stats::as.formula(paste(feat, "~ species_standardized + institutionCode")), min_df = 2L)
     cand_pairs[[length(cand_pairs) + 1L]] <- list(red = stats::as.formula(paste(feat, "~ 1")), full = stats::as.formula(paste(feat, "~ institutionCode")), min_df = 1L)
-    sel_pair <- NULL; for (cp in cand_pairs) if (qr(stats::model.matrix(cp$full, data = sub_f))$rank > qr(stats::model.matrix(cp$red, data = sub_f))$rank && (nrow(sub_f) - qr(stats::model.matrix(cp$full, data = sub_f))$rank) >= cp$min_df) { sel_pair <- cp; break }
-    if (is.null(sel_pair)) next
+    sel_pair <- NULL; for (cp in cand_pairs) { rk_f <- qr(stats::model.matrix(cp$full, data = sub_f))$rank; if (rk_f > qr(stats::model.matrix(cp$red, data = sub_f))$rank && (nrow(sub_f) - rk_f) >= cp$min_df) { sel_pair <- cp; break } }
+    if (is.null(sel_pair)) return(NULL)
     fit_red <- stats::lm(sel_pair$red, data = sub_f, weights = w_bf); fit_full <- stats::lm(sel_pair$full, data = sub_f, weights = w_bf); aov_cmp <- stats::anova(fit_red, fit_full); s_f <- summary(fit_full)
     df_i <- as.integer(aov_cmp$Df[2L]); df_r <- as.integer(aov_cmp$Res.Df[2L]); ss_i <- max(0.0, as.numeric(aov_cmp[["Sum of Sq"]][2L])); ss_r <- max(0.0, as.numeric(aov_cmp$RSS[2L]))
-    if (is.na(df_i) || df_i <= 0L || is.na(df_r) || df_r <= 0L) next
+    if (is.na(df_i) || df_i <= 0L || is.na(df_r) || df_r <= 0L) return(NULL)
     f_val <- as.numeric(aov_cmp$F[2L]); pv_f <- as.numeric(aov_cmp[["Pr(>F)"]][2L]); if (!is.finite(f_val)) f_val <- 0.0; if (!is.finite(pv_f)) pv_f <- 1.0
     r2_f <- ss_i / max(ss_i + ss_r, 1e-12); raw_ft <- sub("_std$", "", feat)
     pre_eta_f <- if (!is.null(pre_eb_map) && feat %in% names(pre_eb_map) && is.finite(pre_eb_map[[feat]])) as.numeric(pre_eb_map[[feat]]) else if (!is.null(pre_eb_map) && raw_ft %in% names(pre_eb_map) && is.finite(pre_eb_map[[raw_ft]])) as.numeric(pre_eb_map[[raw_ft]]) else r2_f
-    fits[[feat]] <- fit_full; raw_ps <- c(raw_ps, pv_f)
-    rows_out[[length(rows_out) + 1L]] <- data.frame(Response = c(feat, feat), Term = c("institutionCode", "Residuals"), Df = c(df_i, df_r), Sum_Sq = round(c(ss_i, ss_r), 4), Mean_Sq = round(c(ss_i / df_i, ss_r / df_r), 4), F_value = c(round(f_val, 4), NA), p_value = c(signif(pv_f, 4), NA), P_value = c(signif(pv_f, 4), NA), p_value_bh = c(NA_real_, NA_real_), R_squared = round(c(r2_f, NA), 4), Adj_R_squared = round(c(s_f$adj.r.squared, NA), 4), partial_eta_sq = round(c(r2_f, NA), 4), pre_eb_partial_eta_sq = round(c(pre_eta_f, NA), 4), Batch_Effect_Status = c(ifelse(r2_f < 0.05, "Pass (<0.05)", "Exceeds 0.05"), NA), stringsAsFactors = FALSE)
+    row_df <- data.frame(Response = c(feat, feat), Term = c("institutionCode", "Residuals"), Df = c(df_i, df_r), Sum_Sq = round(c(ss_i, ss_r), 4), Mean_Sq = round(c(ss_i / df_i, ss_r / df_r), 4), F_value = c(round(f_val, 4), NA), p_value = c(signif(pv_f, 4), NA), P_value = c(signif(pv_f, 4), NA), p_value_bh = c(NA_real_, NA_real_), R_squared = round(c(r2_f, NA), 4), Adj_R_squared = round(c(s_f$adj.r.squared, NA), 4), partial_eta_sq = round(c(r2_f, NA), 4), pre_eb_partial_eta_sq = round(c(pre_eta_f, NA), 4), Batch_Effect_Status = c(ifelse(r2_f < 0.05, "Pass (<0.05)", "Exceeds 0.05"), NA), stringsAsFactors = FALSE)
+    list(feat = feat, fit = fit_full, pv = pv_f, row = row_df)
   }
+  n_w_ba <- if (length(test_feats) >= 6L && nrow(audit_subset) >= 400L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(test_feats)) else 1L
+  ba_res <- if (n_w_ba > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(test_feats, eval_feat_ba, mc.cores = n_w_ba, mc.preschedule = FALSE) else lapply(test_feats, eval_feat_ba)
+  for (el in ba_res) if (!is.null(el)) { fits[[el$feat]] <- el$fit; raw_ps <- c(raw_ps, el$pv); rows_out[[length(rows_out) + 1L]] <- el$row }
   if (length(rows_out) == 0L) return(NULL)
   anova_df <- do.call(rbind, rows_out); inst_rows <- which(anova_df$Term == "institutionCode"); q_bh <- stats::p.adjust(raw_ps, method = "BH"); anova_df$p_value_bh[inst_rows] <- signif(q_bh, 4)
   anova_df$Batch_Effect_Status[inst_rows] <- ifelse(anova_df$partial_eta_sq[inst_rows] >= 0.05 & q_bh < 0.05, "Exceeds 0.05 (q_BH < 0.05)", ifelse(anova_df$partial_eta_sq[inst_rows] < 0.05, "Pass (<0.05)", "Pass (q_BH >= 0.05)"))

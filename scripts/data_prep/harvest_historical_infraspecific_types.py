@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor
 import datetime
 import hashlib
 import json
@@ -279,24 +279,28 @@ def run_targeted_infraspecific_harvest(
     finally:
         conn.close()
 
-    log.info(f"[InfraspecificHarvest] Executing {len(queries)} targeted type/trinomial portal queries (workers={min(16, concurrency)})...")
+    eff_workers = max(1, min(16, resolve_max_workers(default=concurrency, cap=16)))
+    log.info(f"[InfraspecificHarvest] Executing {len(queries)} targeted type/trinomial portal queries (workers={eff_workers})...")
     raw_hits: List[Tuple[str, Dict[str, Any], bool]] = []
 
     def _run_one(item: Tuple[str, str, bool]) -> List[Tuple[str, Dict[str, Any], bool]]:
         parent, q_nm, t_only = item
-        lim = 100 if t_only else 50
-        out_l = [(parent, r, t_only) for r in _fetch_gbif_query(q_nm, t_only, limit=lim)]
-        if t_only or ("var." in q_nm.lower() or "subsp." in q_nm.lower() or q_nm.lower().startswith(("senecio ", "cineraria "))):
-            out_l.extend((parent, r, t_only) for r in _fetch_idigbio_query(q_nm, t_only, limit=40))
-        return out_l
+        try:
+            lim = 100 if t_only else 50
+            out_l = [(parent, r, t_only) for r in _fetch_gbif_query(q_nm, t_only, limit=lim)]
+            if t_only or ("var." in q_nm.lower() or "subsp." in q_nm.lower() or q_nm.lower().startswith(("senecio ", "cineraria "))):
+                out_l.extend((parent, r, t_only) for r in _fetch_idigbio_query(q_nm, t_only, limit=40))
+            return out_l
+        except Exception:
+            return []
 
-    with ThreadPoolExecutor(max_workers=min(16, max(2, concurrency))) as pool:
-        futs = [pool.submit(_run_one, q) for q in queries]
-        for fut in as_completed(futs):
-            try:
-                raw_hits.extend(fut.result())
-            except Exception:
-                pass
+    if eff_workers > 1 and len(queries) > 1:
+        with ThreadPoolExecutor(max_workers=min(eff_workers, len(queries))) as pool:
+            for chunk in pool.map(_run_one, queries):
+                raw_hits.extend(chunk)
+    else:
+        for q in queries:
+            raw_hits.extend(_run_one(q))
 
     # Local SERNEC DwC-A scan for unharvested type specimens & sparse (< 25 sheets) historical epithets
     sparse_toks = (

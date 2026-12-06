@@ -116,6 +116,7 @@ __all__ = [
 
 if __name__ == "__main__":
     import argparse
+    import os
 
     parser = argparse.ArgumentParser(description="Step 02 300-DPI PNG Figures and LeafMachine3 Exemplar Exporter")
     parser.add_argument("--export-ect-exemplars", action="store_true", help="Export authentic LeafMachine3 radial ECT & silhouette overlays")
@@ -124,7 +125,13 @@ if __name__ == "__main__":
     parser.add_argument("--vouchers-csv", type=str, default="", help="Path to curated_vouchers.csv")
     parser.add_argument("--manifest-csv", type=str, default="", help="Path to extracted_leaf_manifest.csv")
     parser.add_argument("--regenerate-figures-only", action="store_true", help="Regenerate Step 02 publication figures")
+    parser.add_argument("-j", "--threads", "--workers", dest="threads", type=int, default=None, help="Maximum CPU worker threads (default: auto).")
     args = parser.parse_args()
+    if args.threads is not None and int(args.threads) >= 1:
+        os.environ["PLANTMATICS_MAX_WORKERS"] = str(int(args.threads))
+        os.environ["PACKERA_MAX_WORKERS"] = str(int(args.threads))
+        for _bk in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS"):
+            os.environ.setdefault(_bk, "1")
 
     if args.export_ect_exemplars:
         out_fdir = Path(args.output_dir)

@@ -390,31 +390,34 @@ augment_pairwise_niche_and_pheno <- function(df, lineage_vec, pair_df) {
   lat_v <- if ("decimalLatitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLatitude)) else rep(NA_real_, nrow(df))
   lon_v <- if ("decimalLongitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLongitude)) else rep(NA_real_, nrow(df))
 
-  d_clim <- numeric(nrow(pair_df)); d_edaph <- numeric(nrow(pair_df))
-  d_doy <- numeric(nrow(pair_df)); gap_km <- numeric(nrow(pair_df)); bar_type <- character(nrow(pair_df))
-  for (i in seq_len(nrow(pair_df))) {
+  lin_ed <- ifelse(ed_ok, lineage_vec, NA_character_)
+  eval_p <- function(i) {
     ga <- pair_df$lineage_a[i]; gb <- pair_df$lineage_b[i]
-    d_clim[i] <- if (!is.null(M_clim)) .schoener_d_2d(M_clim, lineage_vec, ga, gb) else NA_real_
-    lin_ed <- ifelse(ed_ok, lineage_vec, NA_character_)
-    d_edaph[i] <- if (!is.null(M_edaph)) .schoener_d_2d(M_edaph, lin_ed, ga, gb) else NA_real_
+    dc <- if (!is.null(M_clim)) .schoener_d_2d(M_clim, lineage_vec, ga, gb) else NA_real_
+    de <- if (!is.null(M_edaph)) .schoener_d_2d(M_edaph, lin_ed, ga, gb) else NA_real_
     ha <- hop_v[!is.na(lineage_vec) & lineage_vec == ga & anth_v & is.finite(hop_v)]
     hb <- hop_v[!is.na(lineage_vec) & lineage_vec == gb & anth_v & is.finite(hop_v)]
-    if (length(ha) >= 3L && length(hb) >= 3L) {
+    dd <- if (length(ha) >= 3L && length(hb) >= 3L) {
       tha <- atan2(mean(sin(2 * pi * ha / 365.25)), mean(cos(2 * pi * ha / 365.25)))
       thb <- atan2(mean(sin(2 * pi * hb / 365.25)), mean(cos(2 * pi * hb / 365.25)))
-      d_doy[i] <- round(abs(atan2(sin(tha - thb), cos(tha - thb))) * 365.25 / (2 * pi), 1)
-    } else d_doy[i] <- NA_real_
+      round(abs(atan2(sin(tha - thb), cos(tha - thb))) * 365.25 / (2 * pi), 1)
+    } else NA_real_
     ia <- which(!is.na(lineage_vec) & lineage_vec == ga & is.finite(lat_v) & is.finite(lon_v))
     ib <- which(!is.na(lineage_vec) & lineage_vec == gb & is.finite(lat_v) & is.finite(lon_v))
+    gk <- NA_real_; bt <- "Unresolved_Contact"
     if (length(ia) >= 1L && length(ib) >= 1L) {
       min_d <- if (exists("packera_haversine_km", mode = "function")) min(packera_haversine_km(lat_v[ia], lon_v[ia], lat_v[ib], lon_v[ib], pairwise = TRUE, earth_radius_km = 6371.0)) else {
         rad <- pi / 180.0; dlat <- outer(lat_v[ia] * rad, lat_v[ib] * rad, "-"); dlon <- outer(lon_v[ia] * rad, lon_v[ib] * rad, "-")
         min(6371.0 * 2.0 * asin(pmin(1.0, sqrt(pmax(0.0, sin(dlat / 2)^2 + outer(cos(lat_v[ia] * rad), cos(lat_v[ib] * rad), "*") * sin(dlon / 2)^2)))))
       }
-      gap_km[i] <- round(min_d, 1); bar_type[i] <- if (min_d >= 200.0) "Allopatric_Geographic_Barrier" else "Parapatric_or_Mosaic_Contact"
-    } else { gap_km[i] <- NA_real_; bar_type[i] <- "Unresolved_Contact" }
+      gk <- round(min_d, 1); bt <- if (min_d >= 200.0) "Allopatric_Geographic_Barrier" else "Parapatric_or_Mosaic_Contact"
+    }
+    list(dc = dc, de = de, dd = dd, gk = gk, bt = bt)
   }
-  pair_df$d_clim <- d_clim; pair_df$d_edaph <- d_edaph; pair_df$delta_hopkins_doy_days <- d_doy; pair_df$min_interlineage_gap_km <- gap_km; pair_df$contact_or_barrier_mode <- bar_type; pair_df
+  nw_p <- if (nrow(pair_df) >= 2L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, nrow(pair_df)) else 1L
+  pr_l <- if (nw_p > 1L) packera_mclapply(seq_len(nrow(pair_df)), eval_p, mc.cores = nw_p) else lapply(seq_len(nrow(pair_df)), eval_p)
+  pair_df$d_clim <- vapply(pr_l, `[[`, numeric(1L), "dc"); pair_df$d_edaph <- vapply(pr_l, `[[`, numeric(1L), "de"); pair_df$delta_hopkins_doy_days <- vapply(pr_l, `[[`, numeric(1L), "dd")
+  pair_df$min_interlineage_gap_km <- vapply(pr_l, `[[`, numeric(1L), "gk"); pair_df$contact_or_barrier_mode <- vapply(pr_l, `[[`, character(1L), "bt"); pair_df
 }
 
 build_dichotomous_key_table <- function(df, lineage_vec) {

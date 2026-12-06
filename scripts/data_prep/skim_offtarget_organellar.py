@@ -27,11 +27,12 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from scripts.core.config import resolve_max_workers
 from scripts.core.logger import setup_logging
 from scripts.data_prep.organellar_cytonuclear_utils import (
     _cluster_haplotypes,
     _detect_cytonuclear_discordance, _extract_species_from_seed_key,
-    _revcomp, match_best_public_lineage_with_metrics,
+    _revcomp, match_best_public_lineage_with_metrics, match_public_lineages_batch,
 )
 
 logger = setup_logging(name="packera.genomics.organellar")
@@ -45,12 +46,13 @@ _SEED_WAXY_ANCHORS: Dict[str, str] = {"Packera_waxy_GBSSI_core": "ATGGTGGATTGTGT
 _MAX_BUCKET_READS = 25000
 _FQ_PAT = re.compile(r"\.(fastq|fq)(\.gz)?$", re.IGNORECASE)
 _WORKER_CTX: Dict[str, Any] = {}
+_CONS_REF_KCACHE: Dict[str, Any] = {}
 
 
 def _resolve_threads(threads: Optional[int] = None) -> int:
-    if threads is not None and int(threads) >= 1: return int(threads)
-    env_w = (os.environ.get("PLANTMATICS_MAX_WORKERS") or os.environ.get("PACKERA_MAX_WORKERS") or "").strip()
-    return int(env_w) if env_w.isdigit() and int(env_w) >= 1 else max(1, min(os.cpu_count() or 1, 58))
+    if threads is not None and int(threads) >= 1:
+        return 1 if os.environ.get("PLANTMATICS_IN_FORK_WORKER", "").strip() == "1" else int(threads)
+    return resolve_max_workers(default=58)
 
 def _clean_sample_id(raw: str) -> str:
     return importlib.import_module("scripts.data_prep.06_ingest_genetic_data").clean_sample_id(raw)
@@ -140,13 +142,13 @@ def _iter_binary_fastq_stream(raw_f: Any, is_gz: bool) -> Iterator[str]:
     with io.TextIOWrapper(bio, encoding="utf-8", errors="replace") as fh:
         yield from (seq for _, seq in _iter_fastq_records_stream(fh) if seq)
 
-def _iter_fastq_file_seqs(p: Path) -> Iterator[str]:
+def _iter_fastq_file_seqs(p: Path, pigz_threads: int = 2) -> Iterator[str]:
     """Stream uppercase FASTQ sequences from a single `.fq`, `.fastq`, or `.gz` file."""
     is_gz = p.name.lower().endswith(".gz")
     pigz_bin = shutil.which("pigz") if is_gz else None
     gzip_bin = None if (not is_gz or pigz_bin) else shutil.which("gzip")
     if is_gz and (pigz_bin or gzip_bin):
-        cmd = [pigz_bin, "-p", "2", "-dc", str(p)] if pigz_bin else [str(gzip_bin), "-dc", str(p)]
+        cmd = [pigz_bin, "-p", str(max(1, int(pigz_threads))), "-dc", str(p)] if pigz_bin else [str(gzip_bin), "-dc", str(p)]
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", bufsize=1 << 20)
         try:
             assert proc.stdout is not None
@@ -215,21 +217,84 @@ def _bait_stream_into_buckets(
 
 
 def _init_skim_worker(ctx: Dict[str, Any]) -> None:
-    _WORKER_CTX.clear(); _WORKER_CTX.update(ctx)
-
+    os.environ["PLANTMATICS_IN_FORK_WORKER"] = "1"; _WORKER_CTX.clear(); _WORKER_CTX.update(ctx); _CONS_REF_KCACHE.clear()
 
 def _skim_file_worker(path_str: str) -> Tuple[str, str, int, List[str], List[str], List[str]]:
-    p = Path(path_str); cp_b: List[str] = []; its_b: List[str] = []; waxy_b: List[str] = []
-    seq_iter = _iter_fastq_file_seqs(p)
+    os.environ["PLANTMATICS_IN_FORK_WORKER"] = "1"; p = Path(path_str); cp_b: List[str] = []; its_b: List[str] = []; waxy_b: List[str] = []
+    seq_iter = _iter_fastq_file_seqs(p, pigz_threads=int(_WORKER_CTX.get("pigz_threads", 2)))
     try: n_reads = _bait_stream_into_buckets(seq_iter, _WORKER_CTX["seed_kmers"], _WORKER_CTX["cp_kidx"], _WORKER_CTX["its_kidx"], _WORKER_CTX["waxy_kidx"], cp_b, its_b, waxy_b)
     finally: seq_iter.close()
     return p.name, _infer_sample_from_fq_name(p.name), n_reads, cp_b, its_b, waxy_b
 
+def _assemble_single_sample(
+    sid: str, seqs: List[str], ctx: Mapping[str, Any], ref_kcache: Dict[str, Any],
+) -> Tuple[str, Optional[str], Optional[Dict[int, str]]]:
+    seeds, k, kidx, canon_idx, cidx_uniq, canon_len = ctx["seeds"], ctx["k"], ctx["kidx"], ctx["canon_idx"], ctx["cidx_uniq"], ctx["canon_len"]
+    min_reads, min_bases, want_pos = ctx["min_reads"], ctx["min_bases"], ctx["want_pos"]
+    ref_scores: Dict[str, float] = defaultdict(float)
+    for raw_seq in seqs[:400]:
+        for r_start in range(0, max(0, len(raw_seq) - k + 1), 16):
+            if not (hits := kidx.get(raw_seq[r_start : r_start + k])): continue
+            w = 1.0 / float(len(hits))
+            for sname, _, _ in hits: ref_scores[sname] += w
+    if not ref_scores: return sid, None, None
+    best_ref = max(ref_scores, key=lambda s: (ref_scores[s], len(seeds[s])))
+    seed_seq = seeds[best_ref]; target_len = len(seed_seq)
+    if target_len > 12000 and best_ref not in ref_kcache: ref_kcache[best_ref] = _build_kmer_index({best_ref: seed_seq}, k=k, step_override=1)
+    ref_idx = ref_kcache[best_ref] if target_len > 12000 else kidx
+    sparse, csparse, n_aligned, c_aligned = defaultdict(Counter), defaultdict(Counter), 0, 0
+    req_two = bool(cidx_uniq is not None and len(seqs) >= 25)
+    for raw_seq in seqs:
+        for r_start in range(0, max(0, len(raw_seq) - k + 1)):
+            if not (hits := ref_idx.get(raw_seq[r_start : r_start + k])): continue
+            if (hit := next((h for h in hits if h[0] == best_ref), None)) is None: continue
+            _, spos, is_rc = hit; oriented = _revcomp(raw_seq) if is_rc else raw_seq
+            offset = spos - ((len(raw_seq) - r_start - k) if is_rc else r_start); n_aligned += 1
+            for idx_b, ch in enumerate(oriented):
+                if 0 <= (gpos := offset + idx_b) < target_len and ch in "ACGT": sparse[gpos][ch] += 1
+            break
+        if cidx_uniq is not None and canon_len is not None:
+            seen_offs: List[Tuple[int, bool]] = []
+            picked: Optional[Tuple[int, bool]] = None
+            for r_start in range(0, max(0, len(raw_seq) - k + 1), 8):
+                if (ch := cidx_uniq.get(raw_seq[r_start : r_start + k])) is None: continue
+                coff = ch[1] - ((len(raw_seq) - r_start - k) if ch[2] else r_start)
+                if not req_two: picked = (coff, ch[2]); break
+                if any(o[1] == ch[2] and abs(o[0] - coff) <= 2 for o in seen_offs): picked = (coff, ch[2]); break
+                seen_offs.append((coff, ch[2]))
+            if picked is not None:
+                cor = _revcomp(raw_seq) if picked[1] else raw_seq; c_aligned += 1
+                for idx_b, ch in enumerate(cor):
+                    if 0 <= (cg := picked[0] + idx_b) < canon_len and ch in "ACGT": csparse[cg][ch] += 1
+        elif canon_idx is not None and canon_len is not None:
+            for r_start in range(0, max(0, len(raw_seq) - k + 1), 8):
+                if not (chits := canon_idx.get(raw_seq[r_start : r_start + k])): continue
+                _, cspos, crc = chits[0]; cor = _revcomp(raw_seq) if crc else raw_seq
+                coff = cspos - ((len(raw_seq) - r_start - k) if crc else r_start)
+                for idx_b, ch in enumerate(cor):
+                    if 0 <= (cg := coff + idx_b) < canon_len and ch in "ACGT": csparse[cg][ch] += 1
+                break
+    if n_aligned < min_reads or len(sparse) < min_bases: return sid, None, None
+    chars, prev = [], None
+    for j in sorted(sparse):
+        if prev is not None and (gap := j - prev - 1) > 0: chars.append("N" * min(gap, 17))
+        chars.append(sparse[j].most_common(1)[0][0]); prev = j
+    if len(cons_s := "".join(chars).strip("N")) >= min_bases and sum(c != "N" for c in cons_s) >= min_bases:
+        pos_d = None
+        if want_pos and csparse:
+            min_d = (5 if max(n_aligned, c_aligned) >= 500 else (2 if max(n_aligned, c_aligned) >= 30 else 1)) if cidx_uniq is not None else 1
+            pos_d = {p: c.most_common(1)[0][0] for p, c in csparse.items() if (tot := sum(c.values())) >= min_d and c.most_common(1)[0][1] / float(tot) >= (0.80 if min_d > 1 else 0.0)}
+        return sid, cons_s, pos_d
+    return sid, None, None
+
+
+def _assemble_sample_worker(item: Tuple[str, List[str]]) -> Tuple[str, Optional[str], Optional[Dict[int, str]]]:
+    os.environ["PLANTMATICS_IN_FORK_WORKER"] = "1"; return _assemble_single_sample(item[0], item[1], _WORKER_CTX, _CONS_REF_KCACHE)
 
 def _assemble_baited_consensus(
     reads_by_sample: Mapping[str, List[str]], seeds: Mapping[str, str], k: int = 17,
     kidx: Optional[Mapping[str, List[Tuple[str, int, bool]]]] = None, min_reads: int = 4, min_bases: int = 60,
-    pos_out: Optional[Dict[str, Dict[int, str]]] = None,
+    pos_out: Optional[Dict[str, Dict[int, str]]] = None, max_workers: int = 1,
 ) -> Dict[str, str]:
     """Bait reads by seed k-mers and construct per-sample consensus sequence by read pileup."""
     if not seeds or not reads_by_sample: return {}
@@ -241,65 +306,23 @@ def _assemble_baited_consensus(
         canon_len = len(seeds[ckey])
         canon_idx = _build_kmer_index({ckey: seeds[ckey]}, k=k, step_override=1) if (canon_len > 12000 or len(seeds) > 1) else kidx
         if max_slen > 20000: cidx_uniq = {km: hits[0] for km, hits in canon_idx.items() if len(hits) == 1}
+    items = sorted(reads_by_sample.items())
+    ctx_d = {"seeds": seeds, "k": k, "kidx": kidx, "canon_idx": canon_idx, "cidx_uniq": cidx_uniq, "canon_len": canon_len, "min_reads": min_reads, "min_bases": min_bases, "want_pos": pos_out is not None}
+    if len(items) >= 4 and int(max_workers) > 1 and os.environ.get("PLANTMATICS_IN_FORK_WORKER", "").strip() != "1":
+        n_w = min(int(max_workers), len(items)); _WORKER_CTX.clear(); _WORKER_CTX.update(ctx_d); _CONS_REF_KCACHE.clear()
+        use_fork = "fork" in mp.get_all_start_methods(); ctx_mp = mp.get_context("fork") if use_fork else mp.get_context()
+        pool_kw: Dict[str, Any] = {"processes": n_w} if use_fork else {"processes": n_w, "initializer": _init_skim_worker, "initargs": (dict(ctx_d),)}
+        try:
+            with ctx_mp.Pool(**pool_kw) as pool: assembled = pool.map(_assemble_sample_worker, items)
+        finally: _WORKER_CTX.clear(); _CONS_REF_KCACHE.clear()
+    else:
+        local_kcache: Dict[str, Any] = {}
+        assembled = [_assemble_single_sample(sid, seqs, ctx_d, local_kcache) for sid, seqs in items]
     cons_out: Dict[str, str] = {}
-    ref_kcache: Dict[str, Mapping[str, List[Tuple[str, int, bool]]]] = {}
-    for sid, seqs in sorted(reads_by_sample.items()):
-        ref_scores: Dict[str, float] = defaultdict(float)
-        for raw_seq in seqs[:400]:
-            for r_start in range(0, max(0, len(raw_seq) - k + 1), 16):
-                if not (hits := kidx.get(raw_seq[r_start : r_start + k])): continue
-                w = 1.0 / float(len(hits))
-                for sname, _, _ in hits: ref_scores[sname] += w
-        if not ref_scores: continue
-        best_ref = max(ref_scores, key=lambda s: (ref_scores[s], len(seeds[s])))
-        seed_seq = seeds[best_ref]; target_len = len(seed_seq)
-        if target_len > 12000:
-            if best_ref not in ref_kcache: ref_kcache[best_ref] = _build_kmer_index({best_ref: seed_seq}, k=k, step_override=1)
-            ref_idx = ref_kcache[best_ref]
-        else:
-            ref_idx = kidx
-        sparse, csparse, n_aligned, c_aligned = defaultdict(Counter), defaultdict(Counter), 0, 0
-        req_two = bool(cidx_uniq is not None and len(seqs) >= 25)
-        for raw_seq in seqs:
-            for r_start in range(0, max(0, len(raw_seq) - k + 1)):
-                if not (hits := ref_idx.get(raw_seq[r_start : r_start + k])): continue
-                if (hit := next((h for h in hits if h[0] == best_ref), None)) is None: continue
-                _, spos, is_rc = hit; oriented = _revcomp(raw_seq) if is_rc else raw_seq
-                offset = spos - ((len(raw_seq) - r_start - k) if is_rc else r_start); n_aligned += 1
-                for idx_b, ch in enumerate(oriented):
-                    if 0 <= (gpos := offset + idx_b) < target_len and ch in "ACGT": sparse[gpos][ch] += 1
-                break
-            if cidx_uniq is not None and canon_len is not None:
-                seen_offs: List[Tuple[int, bool]] = []
-                picked: Optional[Tuple[int, bool]] = None
-                for r_start in range(0, max(0, len(raw_seq) - k + 1), 8):
-                    if (ch := cidx_uniq.get(raw_seq[r_start : r_start + k])) is None: continue
-                    coff = ch[1] - ((len(raw_seq) - r_start - k) if ch[2] else r_start)
-                    if not req_two: picked = (coff, ch[2]); break
-                    if any(o[1] == ch[2] and abs(o[0] - coff) <= 2 for o in seen_offs): picked = (coff, ch[2]); break
-                    seen_offs.append((coff, ch[2]))
-                if picked is not None:
-                    cor = _revcomp(raw_seq) if picked[1] else raw_seq; c_aligned += 1
-                    for idx_b, ch in enumerate(cor):
-                        if 0 <= (cg := picked[0] + idx_b) < canon_len and ch in "ACGT": csparse[cg][ch] += 1
-            elif canon_idx is not None and canon_len is not None:
-                for r_start in range(0, max(0, len(raw_seq) - k + 1), 8):
-                    if not (chits := canon_idx.get(raw_seq[r_start : r_start + k])): continue
-                    _, cspos, crc = chits[0]; cor = _revcomp(raw_seq) if crc else raw_seq
-                    coff = cspos - ((len(raw_seq) - r_start - k) if crc else r_start)
-                    for idx_b, ch in enumerate(cor):
-                        if 0 <= (cg := coff + idx_b) < canon_len and ch in "ACGT": csparse[cg][ch] += 1
-                    break
-        if n_aligned < min_reads or len(sparse) < min_bases: continue
-        chars, prev = [], None
-        for j in sorted(sparse):
-            if prev is not None and (gap := j - prev - 1) > 0: chars.append("N" * min(gap, 17))
-            chars.append(sparse[j].most_common(1)[0][0]); prev = j
-        if len(cons_s := "".join(chars).strip("N")) >= min_bases and sum(c != "N" for c in cons_s) >= min_bases:
+    for sid, cons_s, pos_d in assembled:
+        if cons_s is not None:
             cons_out[sid] = cons_s
-            if pos_out is not None and csparse:
-                min_d = (5 if max(n_aligned, c_aligned) >= 500 else (2 if max(n_aligned, c_aligned) >= 30 else 1)) if cidx_uniq is not None else 1
-                pos_out[sid] = {p: c.most_common(1)[0][0] for p, c in csparse.items() if (tot := sum(c.values())) >= min_d and c.most_common(1)[0][1] / float(tot) >= (0.80 if min_d > 1 else 0.0)}
+            if pos_out is not None and pos_d is not None: pos_out[sid] = pos_d
     return cons_out
 
 
@@ -352,14 +375,15 @@ def run_offtarget_organellar_skim(
     fq_files = sorted((p for p in fastq_source.rglob("*") if p.is_file() and _FQ_PAT.search(p.name)), key=lambda p: (-p.stat().st_size, p.name)) if fastq_source.is_dir() else []
     if len(fq_files) > 1 and eff_threads > 1:
         n_workers = min(eff_threads, len(fq_files))
+        pigz_p = 1 if n_workers > max(1, eff_threads // 2) else 2
         logger.info("[skim-organellar] Scanning %d FASTQ file(s) across %d worker(s)...", len(fq_files), n_workers)
-        _WORKER_CTX.clear(); _WORKER_CTX.update({"seed_kmers": seed_kmers, "cp_kidx": cp_kidx, "its_kidx": its_kidx, "waxy_kidx": waxy_kidx})
+        _WORKER_CTX.clear(); _WORKER_CTX.update({"seed_kmers": seed_kmers, "cp_kidx": cp_kidx, "its_kidx": its_kidx, "waxy_kidx": waxy_kidx, "pigz_threads": pigz_p})
         use_fork = "fork" in mp.get_all_start_methods()
         ctx_mp = mp.get_context("fork") if use_fork else mp.get_context()
         pool_kw: Dict[str, Any] = {"processes": n_workers} if use_fork else {"processes": n_workers, "initializer": _init_skim_worker, "initargs": (dict(_WORKER_CTX),)}
         try:
             with ctx_mp.Pool(**pool_kw) as pool:
-                for done_i, (fname, sid, n_reads, cp_b, its_b, waxy_b) in enumerate(pool.imap_unordered(_skim_file_worker, [str(p) for p in fq_files]), start=1):
+                for done_i, (fname, sid, n_reads, cp_b, its_b, waxy_b) in enumerate(pool.imap(_skim_file_worker, [str(p) for p in fq_files]), start=1):
                     seen_samples.add(sid)
                     for src_b, dst_b in ((cp_b, cp_reads[sid]), (its_b, its_reads[sid]), (waxy_b, waxy_reads[sid])):
                         if src_b and len(dst_b) < _MAX_BUCKET_READS: dst_b.extend(src_b[: _MAX_BUCKET_READS - len(dst_b)])
@@ -375,16 +399,15 @@ def run_offtarget_organellar_skim(
         return {"status": "skipped_no_reads", "n_samples": 0}
 
     cp_pos, its_pos, wx_pos = {}, {}, {}
-    cp_cons = _assemble_baited_consensus(cp_reads, plastid_seeds, kidx=cp_kidx, min_reads=4, min_bases=80, pos_out=cp_pos)
-    its_cons = _assemble_baited_consensus(its_reads, its_seeds, kidx=its_kidx, min_reads=4, min_bases=60, pos_out=its_pos)
-    waxy_cons = _assemble_baited_consensus(waxy_reads, waxy_seeds, kidx=waxy_kidx, min_reads=4, min_bases=60, pos_out=wx_pos)
+    cp_cons = _assemble_baited_consensus(cp_reads, plastid_seeds, kidx=cp_kidx, min_reads=4, min_bases=80, pos_out=cp_pos, max_workers=eff_threads)
+    its_cons = _assemble_baited_consensus(its_reads, its_seeds, kidx=its_kidx, min_reads=4, min_bases=60, pos_out=its_pos, max_workers=eff_threads)
+    waxy_cons = _assemble_baited_consensus(waxy_reads, waxy_seeds, kidx=waxy_kidx, min_reads=4, min_bases=60, pos_out=wx_pos, max_workers=eff_threads)
     cp_clades = _cluster_haplotypes(cp_cons, "cp_Clade", pos_maps=cp_pos, min_id=0.990)
     its_ribo = _cluster_haplotypes(its_cons, "ITS_Ribotype", pos_maps=its_pos, min_id=0.990)
     waxy_clades = _cluster_haplotypes(waxy_cons, "Waxy_Lineage", pos_maps=wx_pos, min_id=0.990)
-    cp_cache, its_cache, waxy_cache = {}, {}, {}
-    cp_full = {sid: match_best_public_lineage_with_metrics(seq, plastid_seeds, _kcache=cp_cache, q_pos=cp_pos.get(sid), min_containment=0.80, min_shared_11mers=80) for sid, seq in cp_cons.items()}
-    its_full = {sid: match_best_public_lineage_with_metrics(seq, its_seeds, _kcache=its_cache, q_pos=its_pos.get(sid), min_containment=0.80, min_shared_11mers=80) for sid, seq in its_cons.items()}
-    waxy_full = {sid: match_best_public_lineage_with_metrics(seq, waxy_seeds, _kcache=waxy_cache, q_pos=wx_pos.get(sid), min_containment=0.80, min_shared_11mers=80) for sid, seq in waxy_cons.items()}
+    cp_full = match_public_lineages_batch(cp_cons, plastid_seeds, pos_map=cp_pos, min_containment=0.80, min_shared_11mers=80, max_workers=eff_threads)
+    its_full = match_public_lineages_batch(its_cons, its_seeds, pos_map=its_pos, min_containment=0.80, min_shared_11mers=80, max_workers=eff_threads)
+    waxy_full = match_public_lineages_batch(waxy_cons, waxy_seeds, pos_map=wx_pos, min_containment=0.80, min_shared_11mers=80, max_workers=eff_threads)
     pub_cp_match = {sid: (vals[0] if (vals[1] >= 0.80 and vals[2] >= 80) else "") for sid, vals in cp_full.items()}
     cp_metrics = {sid: (vals[1], vals[2]) for sid, vals in cp_full.items()}
     pub_its_match = {sid: (vals[0] if (vals[1] >= 0.80 and vals[2] >= 80) else "") for sid, vals in its_full.items()}

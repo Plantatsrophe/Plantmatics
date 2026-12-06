@@ -154,44 +154,41 @@ evaluate_step04_batch_quarantine <- function(df, cand_cols, ref_mask = NULL, phy
     (if ("spatial_balance_weight" %in% names(sub_all)) suppressWarnings(as.numeric(sub_all$spatial_balance_weight)) else rep(1.0, nrow(sub_all)))
   w_all[!is.finite(w_all) | w_all <= 0] <- 1.0
 
-  etas <- rep(0.0, length(rem)); pvals <- rep(1.0, length(rem)); is_vis <- is_step04_visual_batch_trait(rem)
-  for (i in seq_along(rem)) {
-    fc <- rem[i]; yv <- suppressWarnings(as.numeric(sub_all[[fc]]))
-    ok_i <- is.finite(yv)
-    if (sum(ok_i) < 20L || stats::var(yv[ok_i]) <= 1e-10) next
-    di <- sub_all[ok_i, , drop = FALSE]; di$.y <- yv[ok_i]; di$.inst <- droplevels(di$.inst); di$.sp <- droplevels(di$.sp); wi <- w_all[ok_i]
-    if (nlevels(di$.inst) < 2L) next
+  is_vis <- is_step04_visual_batch_trait(rem)
+  eval_bq_one <- function(i) {
+    fc <- rem[i]; yv <- suppressWarnings(as.numeric(sub_all[[fc]])); ok_i <- is.finite(yv); eta_v <- 0.0; pv_v <- 1.0
+    if (sum(ok_i) < 20L || stats::var(yv[ok_i]) <= 1e-10) return(c(eta_v, pv_v))
+    di <- sub_all[ok_i, c(".inst", ".sp", ".rg"), drop = FALSE]; di$.y <- yv[ok_i]; di$.inst <- droplevels(di$.inst); di$.sp <- droplevels(di$.sp); wi <- w_all[ok_i]
+    if (nlevels(di$.inst) < 2L) return(c(eta_v, pv_v))
     has_sp <- nlevels(di$.sp) >= 2L; has_rg <- length(unique(as.character(di$.rg)[as.character(di$.rg) != "Unassigned"])) >= 2L
     cands <- list()
     if (has_rg) { r1 <- if (has_sp) ".sp + .rg" else ".rg"; cands[[1L]] <- list(r = stats::as.formula(paste(".y ~", r1)), f = stats::as.formula(paste(".y ~", r1, "+ .inst"))) }
     if (has_sp) cands[[length(cands) + 1L]] <- list(r = stats::as.formula(".y ~ .sp"), f = stats::as.formula(".y ~ .sp + .inst"))
     cands[[length(cands) + 1L]] <- list(r = stats::as.formula(".y ~ 1"), f = stats::as.formula(".y ~ .inst"))
     sel <- NULL
-    for (cp in cands) {
-      rf <- qr(stats::model.matrix(cp$f, data = di))$rank; rr <- qr(stats::model.matrix(cp$r, data = di))$rank
-      if (rf > rr && (nrow(di) - rf) >= 3L) { sel <- cp; break }
-    }
-    if (is.null(sel)) next
+    for (cp in cands) { rf <- qr(stats::model.matrix(cp$f, data = di))$rank; rr <- qr(stats::model.matrix(cp$r, data = di))$rank; if (rf > rr && (nrow(di) - rf) >= 3L) { sel <- cp; break } }
+    if (is.null(sel)) return(c(eta_v, pv_v))
     aov_c <- tryCatch(stats::anova(stats::lm(sel$r, data = di, weights = wi), stats::lm(sel$f, data = di, weights = wi)), error = function(e) NULL)
-    if (is.null(aov_c) || nrow(aov_c) < 2L) next
-    ss_i <- max(0.0, as.numeric(aov_c[["Sum of Sq"]][2L])); ss_r <- max(0.0, as.numeric(aov_c$RSS[2L]))
-    pv_i <- suppressWarnings(as.numeric(aov_c[["Pr(>F)"]][2L]))
-    if (is.finite(ss_i) && is.finite(ss_r) && (ss_i + ss_r) > 1e-12) etas[i] <- ss_i / (ss_i + ss_r)
-    if (is.finite(pv_i)) pvals[i] <- pv_i
+    if (is.null(aov_c) || nrow(aov_c) < 2L) return(c(eta_v, pv_v))
+    ss_i <- max(0.0, as.numeric(aov_c[["Sum of Sq"]][2L])); ss_r <- max(0.0, as.numeric(aov_c$RSS[2L])); pv_i <- suppressWarnings(as.numeric(aov_c[["Pr(>F)"]][2L]))
+    if (is.finite(ss_i) && is.finite(ss_r) && (ss_i + ss_r) > 1e-12) eta_v <- ss_i / (ss_i + ss_r)
+    if (is.finite(pv_i)) pv_v <- pv_i
     if (isTRUE(is_vis[i])) {
-      # Brown-Forsythe institutional dispersion gate (threshold 0.10 blocks zero-inflated/clipping scanner artifacts without dropping biological pubescence)
       di_s <- di; di_s$.y <- abs(di$.y - stats::ave(di$.y, di$.sp, FUN = stats::median))
       aov_s <- tryCatch(stats::anova(stats::lm(sel$r, data = di_s, weights = wi), stats::lm(sel$f, data = di_s, weights = wi)), error = function(e) NULL)
       if (!is.null(aov_s) && nrow(aov_s) >= 2L) {
-        ss_is <- max(0.0, as.numeric(aov_s[["Sum of Sq"]][2L])); ss_rs <- max(0.0, as.numeric(aov_s$RSS[2L]))
-        pv_is <- suppressWarnings(as.numeric(aov_s[["Pr(>F)"]][2L]))
+        ss_is <- max(0.0, as.numeric(aov_s[["Sum of Sq"]][2L])); ss_rs <- max(0.0, as.numeric(aov_s$RSS[2L])); pv_is <- suppressWarnings(as.numeric(aov_s[["Pr(>F)"]][2L]))
         if (is.finite(ss_is) && is.finite(ss_rs) && (ss_is + ss_rs) > 1e-12) {
           eta_s <- ss_is / (ss_is + ss_rs)
-          if (eta_s >= 0.10 && is.finite(pv_is) && pv_is < 0.05) { etas[i] <- max(etas[i], eta_s); pvals[i] <- min(pvals[i], pv_is) }
+          if (eta_s >= 0.10 && is.finite(pv_is) && pv_is < 0.05) { eta_v <- max(eta_v, eta_s); pv_v <- min(pv_v, pv_is) }
         }
       }
     }
+    c(eta_v, pv_v)
   }
+  n_wbq <- if (length(rem) >= 6L && nrow(sub_all) >= 200L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(rem)) else 1L
+  bq_res <- if (n_wbq > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(seq_along(rem), eval_bq_one, mc.cores = n_wbq, mc.preschedule = FALSE) else lapply(seq_along(rem), eval_bq_one)
+  etas <- vapply(bq_res, `[`, numeric(1L), 1L); pvals <- vapply(bq_res, `[`, numeric(1L), 2L)
   q_bh <- stats::p.adjust(pvals, method = "BH")
   thr <- ifelse(is_vis, as.numeric(vis_post_eb_max_eta2), as.numeric(phys_max_eta2))
   drop_m <- (etas >= thr) & (q_bh < 0.05) & !grepl("^PC[0-9]+$", rem)

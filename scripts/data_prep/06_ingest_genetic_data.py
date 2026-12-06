@@ -12,7 +12,7 @@ Description:
 
 from __future__ import annotations
 
-import argparse, hashlib, json, pickle, sqlite3, sys, tempfile
+import argparse, hashlib, json, pickle, sqlite3, sys, tempfile, threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -362,13 +362,15 @@ def run_genomic_ingestion(
                     av_p = np.where(np.any(fin_d, axis=0), np.sum(np.where(fin_d, am, 0.0), axis=0), np.nan)
                     dv_p = np.divide(np.sum(np.where(fin_g, dm, 0.0), axis=0), np.maximum(1, np.sum(fin_g, axis=0)), out=np.full(dm.shape[1], np.nan), where=np.any(fin_g, axis=0))
                     return rv_p, av_p, dv_p
-                cyto_cache: Dict[Tuple[Any, ...], Tuple[str, Any]] = {}
+                cyto_cache, cyto_lock = {}, threading.Lock()
                 def _cached_cyto(sidx_c: int, rpid_c: str, idx_sl: Any, u_p: Any, sp_m: Any, sp_mu: bool, is_q: bool) -> Tuple[str, Any]:
                     rv, av, dv = _pool_vecs(sidx_c, rpid_c, idx_sl)
                     hm = np.isfinite(rv) & np.isfinite(av) & np.isfinite(dv) & ((rv + av) >= 10.0) & (dv > 0.05) & (dv < 0.95)
                     ck = (rpid_c or sidx_c, u_p, sp_m, bool(sp_mu), bool(is_q), rv[hm].tobytes(), av[hm].tobytes())
-                    if (hit_c := cyto_cache.get(ck)) is None:
-                        hit_c = cyto_cache[ck] = _infer_sample_cytotype(rv, av, dv, u_p, species_modal_ploidy=sp_m, is_multi_cytotype=sp_mu, min_het_loci=min_het_cfg, strong_delta_bic=strong_bic_cfg, min_delta_logl_per_locus=min_logl_per_locus_cfg, is_query=is_q)
+                    with cyto_lock: hit_c = cyto_cache.get(ck)
+                    if hit_c is None:
+                        hit_c = _infer_sample_cytotype(rv, av, dv, u_p, species_modal_ploidy=sp_m, is_multi_cytotype=sp_mu, min_het_loci=min_het_cfg, strong_delta_bic=strong_bic_cfg, min_delta_logl_per_locus=min_logl_per_locus_cfg, is_query=is_q)
+                        with cyto_lock: cyto_cache[ck] = hit_c
                     return hit_c
                 # Empirical-prior-only diploid anchor selection BEFORE HDplot (zero circular pre-HDplot ploidy inference)
                 ref_cytos, ref_plds, ref_taxa_l = [], [], []
@@ -400,7 +402,9 @@ def run_genomic_ingestion(
                         inf_c, nq_d = _cached_cyto(sidx, rpid, use_idx, u_pl, sp_m, sp_mu, is_q)
                         return r_item, sid, inf_c, nq_d, has_u_cyto
                     n_cw = min(resolve_max_workers(), len(pass_recs)) if len(pass_recs) >= 8 else 1
-                    cyto_results = list(ThreadPoolExecutor(max_workers=n_cw).map(_fit_cyto_one, pass_recs)) if n_cw > 1 else [_fit_cyto_one(r_item) for r_item in pass_recs]
+                    if n_cw > 1:
+                        with ThreadPoolExecutor(max_workers=n_cw) as cyto_pool: cyto_results = list(cyto_pool.map(_fit_cyto_one, pass_recs))
+                    else: cyto_results = [_fit_cyto_one(r_item) for r_item in pass_recs]
                     for r_item, sid, inf_c, nq_d, has_u_cyto in cyto_results:
                         if not has_u_cyto: r_item["inferred_cytotype"] = inf_c
                         r_item["nquire_delta_logl"] = nq_d

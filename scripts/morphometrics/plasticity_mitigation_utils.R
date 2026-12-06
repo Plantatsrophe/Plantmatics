@@ -122,22 +122,22 @@ residualize_ontogenetic_phenophase_plasticity <- function(
   sp_raw <- if ("species_standardized" %in% names(df)) as.character(df$species_standardized) else rep("Packera_sp", n)
   sp_raw[is.na(sp_raw) | !nzchar(trimws(sp_raw))] <- "Packera_sp"
 
-  for (col_nm in target_cols) {
+  C_full <- do.call(cbind, cov_list)
+  resid_one_col <- function(col_nm) {
     yv <- suppressWarnings(as.numeric(df[[col_nm]]))
-    if (sum(is.finite(yv[ref_idx])) < 12L) next
+    if (sum(is.finite(yv[ref_idx])) < 12L) return(NULL)
     is_pc_col <- grepl("^PC[0-9]+$", col_nm)
-    if (is_pc_col && !isTRUE(intraspecific_mode)) next
+    if (is_pc_col && !isTRUE(intraspecific_mode)) return(NULL)
 
-    C_full <- do.call(cbind, cov_list)
     fin_sub <- is.finite(yv[ref_idx]) & stats::complete.cases(C_full[ref_idx, , drop = FALSE])
-    if (sum(fin_sub) < 12L) next
+    if (sum(fin_sub) < 12L) return(NULL)
 
     sub_rows <- ref_idx[fin_sub]
     sub_sp <- droplevels(factor(sp_raw[sub_rows]))
     sp_cnts <- table(sub_sp)
     keep_sp <- names(sp_cnts[sp_cnts >= 3L])
     ok_sp <- as.character(sub_sp) %in% keep_sp
-    if (sum(ok_sp) < 12L) next
+    if (sum(ok_sp) < 12L) return(NULL)
 
     sub_rows <- sub_rows[ok_sp]
     sub_sp <- droplevels(sub_sp[ok_sp])
@@ -151,7 +151,7 @@ residualize_ontogenetic_phenophase_plasticity <- function(
       df_int <- data.frame(y = yv[sub_rows[ii_ok]], fruiting_frac = C_full[sub_rows[ii_ok], 1L], sub_sp = droplevels(sub_sp[ii_ok]), w = w_sub[ii_ok])
       an_int <- tryCatch(stats::anova(stats::lm(y ~ fruiting_frac * sub_sp, data = df_int, weights = w)), error = function(e) NULL)
       p_int <- if (!is.null(an_int) && "fruiting_frac:sub_sp" %in% rownames(an_int)) suppressWarnings(as.numeric(an_int["fruiting_frac:sub_sp", "Pr(>F)"])) else NA_real_
-      if (is.finite(p_int) && p_int <= 0.05) next
+      if (is.finite(p_int) && p_int <= 0.05) return(NULL)
     }
 
     w_sp_mean <- function(v_in) {
@@ -159,24 +159,24 @@ residualize_ontogenetic_phenophase_plasticity <- function(
     }
     y_dm <- as.numeric(yv[sub_rows] - w_sp_mean(yv[sub_rows]))
     ss_y <- sum(w_sub * (y_dm^2))
-    if (!is.finite(ss_y) || ss_y <= 1e-8) next
+    if (!is.finite(ss_y) || ss_y <= 1e-8) return(NULL)
 
     C_dm <- apply(C_full[sub_rows, , drop = FALSE], 2L, function(cv) as.numeric(cv - w_sp_mean(cv)))
     if (!is.matrix(C_dm)) C_dm <- matrix(C_dm, ncol = ncol(C_full))
     keep_c <- which(apply(C_dm, 2L, stats::sd) > 1e-5)
-    if (length(keep_c) == 0L) next
+    if (length(keep_c) == 0L) return(NULL)
     C_dm <- C_dm[, keep_c, drop = FALSE]
     C_eval <- C_full[, keep_c, drop = FALSE]
 
     fit_w <- tryCatch(stats::lm.wfit(x = C_dm, y = y_dm, w = w_sub), error = function(e) NULL)
-    if (is.null(fit_w)) next
+    if (is.null(fit_w)) return(NULL)
     beta_w <- fit_w$coefficients
     beta_w[!is.finite(beta_w)] <- 0.0
     rss_w <- sum(w_sub * (fit_w$residuals^2))
     r2_w <- max(0.0, 1.0 - (rss_w / ss_y))
     df1 <- max(1L, fit_w$rank)
     df2 <- length(sub_rows) - nlevels(sub_sp) - df1
-    if (df2 < 5L) next
+    if (df2 < 5L) return(NULL)
     f_stat <- ((ss_y - rss_w) / df1) / max(rss_w / df2, 1e-12)
     p_val <- stats::pf(f_stat, df1, df2, lower.tail = FALSE)
 
@@ -193,12 +193,14 @@ residualize_ontogenetic_phenophase_plasticity <- function(
         }
         delta_vals <- as.numeric(C_cent_eval %*% beta_w)
         nz_adj <- which(is.finite(delta_vals) & abs(delta_vals) > 0.0)
-        if (length(nz_adj) > 0L) {
-          df[[col_nm]][fin_all[nz_adj]] <- yv[fin_all[nz_adj]] - delta_vals[nz_adj]
-        }
+        if (length(nz_adj) > 0L) return(list(col = col_nm, idx = fin_all[nz_adj], vals = yv[fin_all[nz_adj]] - delta_vals[nz_adj]))
       }
     }
+    NULL
   }
+  n_w_pl <- if (length(target_cols) >= 8L && nrow(df) >= 500L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(target_cols)) else 1L
+  pl_res <- if (n_w_pl > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(target_cols, resid_one_col, mc.cores = n_w_pl, mc.preschedule = FALSE) else lapply(target_cols, resid_one_col)
+  for (pr in pl_res) if (!is.null(pr)) df[[pr$col]][pr$idx] <- pr$vals
   df
 }
 

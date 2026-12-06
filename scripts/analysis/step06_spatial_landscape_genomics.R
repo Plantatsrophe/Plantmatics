@@ -294,7 +294,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     }
     c(ss, nn)
   }
-  nw_f <- if (m >= 16L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(58L, m) else 1L
+  nw_f <- if (m >= 16L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, m) else 1L
   fv_tot <- Reduce("+", if (nw_f > 1L) packera_mclapply(seq_len(m), eval_feems_v, mc.cores = nw_f) else lapply(seq_len(m), eval_feems_v))
   cv_mse <- fv_tot[seq_len(nl)] / pmax(1.0, fv_tot[(nl + 1L):(2L * nl)])
   feems_cv_lambda <- lambdas[which.min(cv_mse)]

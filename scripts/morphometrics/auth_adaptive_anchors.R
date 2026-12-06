@@ -105,7 +105,7 @@ select_adaptive_reference_anchors <- function(
   }
 
   tx_results <- if (isTRUE(par_taxa)) {
-    packera_mclapply(unique_taxa, eval_one_taxon, mc.cores = resolve_packera_workers(64L, length(unique_taxa)))
+    packera_mclapply(unique_taxa, eval_one_taxon, mc.cores = resolve_packera_workers(64L, length(unique_taxa)), mc.preschedule = FALSE)
   } else {
     lapply(unique_taxa, eval_one_taxon)
   }
@@ -208,7 +208,7 @@ select_adaptive_reference_anchors <- function(
       }
       cl_par <- K_cl >= 2L && length(cl_act_idx) >= 80L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")
       cl_tx_res <- if (isTRUE(cl_par)) {
-        packera_mclapply(seq_len(K_cl), prep_tx_cl, mc.cores = resolve_packera_workers(64L, K_cl))
+        packera_mclapply(seq_len(K_cl), prep_tx_cl, mc.cores = resolve_packera_workers(64L, K_cl), mc.preschedule = FALSE)
       } else {
         lapply(seq_len(K_cl), prep_tx_cl)
       }

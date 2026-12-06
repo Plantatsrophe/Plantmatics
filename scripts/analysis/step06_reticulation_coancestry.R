@@ -112,21 +112,31 @@ compute_microhaplotype_coancestry <- function(pass_ids, dos_mat, raw_genomics_di
 
   if (all(rowSums(C_mat) == 0)) {
     n_loci <- ncol(dos_mat); step <- max(5L, min(20L, as.integer(floor(n_loci / 25L))))
-    for (st in seq(1L, max(1L, n_loci - step + 1L), by = step)) {
-      sub_m <- dos_mat[, st:min(n_loci, st + step - 1L), drop = FALSE]
-      for (i in seq_len(n)) {
-        dists <- vapply(seq_len(n), function(j) {
-          if (i == j) return(Inf)
-          ok <- is.finite(sub_m[i, ]) & is.finite(sub_m[j, ])
-          if (sum(ok) < 2L) Inf else mean(abs(sub_m[i, ok] - sub_m[j, ok]))
-        }, numeric(1))
-        fin <- which(is.finite(dists))
-        if (length(fin) > 0L) {
-          donors <- fin[dists[fin] <= min(dists[fin]) + 0.05]
-          C_mat[i, donors] <- C_mat[i, donors] + (1.0 / length(donors))
+    starts <- seq(1L, max(1L, n_loci - step + 1L), by = step)
+    eval_dos_chunk <- function(st_chunk) {
+      C_loc <- matrix(0.0, nrow = n, ncol = n)
+      for (st in st_chunk) {
+        sub_m <- dos_mat[, st:min(n_loci, st + step - 1L), drop = FALSE]
+        for (i in seq_len(n)) {
+          dists <- vapply(seq_len(n), function(j) {
+            if (i == j) return(Inf)
+            ok <- is.finite(sub_m[i, ]) & is.finite(sub_m[j, ])
+            if (sum(ok) < 2L) Inf else mean(abs(sub_m[i, ok] - sub_m[j, ok]))
+          }, numeric(1))
+          fin <- which(is.finite(dists))
+          if (length(fin) > 0L) {
+            donors <- fin[dists[fin] <= min(dists[fin]) + 0.05]
+            C_loc[i, donors] <- C_loc[i, donors] + (1.0 / length(donors))
+          }
         }
       }
+      C_loc
     }
+    nw_dw <- if (length(starts) >= 4L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(starts)) else 1L
+    if (nw_dw > 1L) {
+      s_chunks <- split(starts, cut(seq_along(starts), breaks = nw_dw, labels = FALSE))
+      C_mat <- C_mat + Reduce("+", packera_mclapply(s_chunks, eval_dos_chunk, mc.cores = nw_dw))
+    } else C_mat <- C_mat + eval_dos_chunk(starts)
   }
 
   rs <- rowSums(C_mat); C_norm <- C_mat

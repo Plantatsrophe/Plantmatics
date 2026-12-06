@@ -82,9 +82,9 @@ extract_step03_leaf_ect_vectors <- function(contours_list, fac_df, masks_dir = N
   lid_v <- if (has_df && "leaf_id" %in% names(fac_df)) { l <- suppressWarnings(as.integer(fac_df$leaf_id)); ifelse(is.na(l), seq_len(n_leaves), l) } else seq_len(n_leaves)
   sid_v <- if (has_df && "shape_id" %in% names(fac_df)) { s <- trimws(as.character(fac_df$shape_id)); s[is.na(s)] <- ""; s } else rep("", n_leaves)
   ep_v <- if (has_df && "ect_path" %in% names(fac_df)) { e <- trimws(as.character(fac_df$ect_path)); e[is.na(e)] <- ""; e } else rep("", n_leaves)
-  n_w <- if (n_leaves >= 32L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, ceiling(n_leaves / 256L)) else 1L
+  n_w <- if (n_leaves >= 32L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, ceiling(n_leaves / 32L)) else 1L
   chunks <- parallel::splitIndices(n_leaves, max(1L, min(n_leaves, n_w)))
-  run_pl <- function(X, FUN) if (n_w > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(X, FUN, mc.cores = n_w) else lapply(X, FUN)
+  run_pl <- function(X, FUN) if (n_w > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(X, FUN, mc.cores = n_w, mc.preschedule = FALSE) else lapply(X, FUN)
 
   cp_vec <- rep("", n_leaves); target_nr <- as.integer(num_thresh); target_nc <- as.integer(num_dirs)
   if (length(ect_dirs) > 0L || any(nzchar(ep_v))) {

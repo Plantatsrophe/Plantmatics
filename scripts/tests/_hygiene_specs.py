@@ -331,6 +331,11 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/analysis/step07_historical_infraspecific_audit.R", 460), ("scripts/analysis/step07_infraspecific_unify_utils.R", 360),
     ("scripts/figures/step07_infraspecific_figures.R", 380), ("scripts/pipeline/step07_infraspecific_monograph_utils.py", 340),
     ("scripts/tests/test_historical_infraspecific_resurrection.py", 420),
+    # Parallelism helpers & 1-vs-N parity suite
+    ("scripts/core/step01_harvester_parallel_fetch.py", 320), ("scripts/data_prep/step01_backbone_parallel_utils.py", 160),
+    ("scripts/data_prep/step06_star_msa_parallel_utils.py", 160), ("scripts/vision/step02_rescore_zone_parallel.py", 220),
+    ("scripts/morphometrics/step04_hgb_parallel_utils.py", 240), ("scripts/analysis/step07_cohesion_parallel_utils.R", 180),
+    ("scripts/tests/test_parallel_pipeline_upgrades.py", 380),
 )
 
 EXTRA_500_LINE_BOUNDED_MODULES: Tuple[str, ...] = (

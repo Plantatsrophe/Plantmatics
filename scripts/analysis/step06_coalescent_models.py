@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import math, multiprocessing as mp, os, re, shutil, subprocess, tempfile, threading
+import contextlib, math, multiprocessing as mp, os, re, shutil, subprocess, tempfile, threading
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -22,10 +22,15 @@ _resolve_max_workers = resolve_max_workers
 _CTMC_FORK_CTX: Dict[str, Any] = {}
 
 
+def _blas_thread_ctx() -> Any:
+    try:
+        from threadpoolctl import threadpool_limits
+        return threadpool_limits(limits=1)
+    except Exception: return contextlib.nullcontext()
+
 def _init_ctmc_fork() -> None:
-    os.environ["PLANTMATICS_IN_FORK_WORKER"] = "1"
-    os.environ["OMP_NUM_THREADS"] = "1"
-    os.environ["OPENBLAS_NUM_THREADS"] = "1"
+    for k in ("PLANTMATICS_IN_FORK_WORKER", "OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS"): os.environ[k] = "1"
+    _CTMC_FORK_CTX["_tl"] = _blas_thread_ctx()
 
 
 def _ctmc_fork_worker(spec_i: int) -> Dict[str, Any]:
@@ -289,7 +294,7 @@ def select_nucleotide_substitution_model(
             with tempfile.TemporaryDirectory() as td:
                 fa = Path(td) / "aln.fasta"
                 fa.write_text("".join(f">{sid}\n{seqs[sid]}\n" for sid in present), encoding="utf-8")
-                res = subprocess.run([iq_bin, "-s", str(fa), "-m", "MF", "-T", str(min(58, _resolve_max_workers())), "--prefix", str(Path(td) / "iq")], capture_output=True, text=True, timeout=15)
+                res = subprocess.run([iq_bin, "-s", str(fa), "-m", "MF", "-T", str(min(64, _resolve_max_workers())), "--prefix", str(Path(td) / "iq")], capture_output=True, text=True, timeout=15)
                 m = re.search(r"Best-fit model according to BIC:\s*(\S+)", res.stdout)
                 iq_model = m.group(1).strip() if m else None
         except Exception:

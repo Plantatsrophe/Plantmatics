@@ -12,10 +12,10 @@ import pandas as pd
 from scipy.optimize import minimize_scalar
 from scipy.special import logsumexp
 from sklearn.covariance import OAS
-from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.metrics import accuracy_score, balanced_accuracy_score, f1_score
 from sklearn.model_selection import StratifiedGroupKFold, StratifiedKFold
 
+from scripts.morphometrics.step04_hgb_parallel_utils import _fit_hgb_model, dispatch_step04_classify_tasks
 from scripts.morphometrics.step04_student_t_gmm import run_student_t_ecm_file
 
 
@@ -252,18 +252,6 @@ def _build_group_splits(y_int: np.ndarray, groups: np.ndarray, n_splits: int = 5
     return list(skf.split(np.zeros_like(y_int), y_int))
 
 
-def _fit_hgb_model(X_tr: np.ndarray, y_tr: np.ndarray, sw_tr: np.ndarray, seed: int) -> HistGradientBoostingClassifier:
-    """Instantiate and fit calibrated HistGradientBoostingClassifier with native NaN handling."""
-    n_tr = X_tr.shape[0]
-    clf = HistGradientBoostingClassifier(
-        max_iter=260 if n_tr >= 300 else 140, max_depth=6, learning_rate=0.06,
-        min_samples_leaf=max(4, min(8, n_tr // 25)), l2_regularization=1.5,
-        max_bins=255, early_stopping=False, random_state=int(seed),
-    )
-    clf.fit(X_tr, y_tr, sample_weight=sw_tr)
-    return clf
-
-
 def run_classify_mode(args: argparse.Namespace) -> None:
     """Run hybrid HGB + FriedmanRDA + LOIO benchmark companion for Step 04."""
     meta = json.loads(Path(args.meta_json).read_text(encoding="utf-8"))
@@ -311,29 +299,21 @@ def run_classify_mode(args: argparse.Namespace) -> None:
         sp_splits = _build_group_splits(y_act, grp_spatial[act_idx], n_splits=5, seed=seed)
     P_hgb_oof = np.full((len(act_idx), g_cnt), 1.0 / g_cnt, dtype=np.float64)
     P_rda_oof = np.full((len(act_idx), g_cnt), 1.0 / g_cnt, dtype=np.float64)
+    tasks: List[Tuple[Any, ...]] = []
     for fi, (tr, te) in enumerate(sp_splits):
         tr_g, te_g = act_idx[tr], act_idx[te]
         eco_tr = eco_all[tr_g] if eco_all is not None else None
-        eb_off = _fit_eb_visual_offsets(X_full[tr_g], y_str[tr_g], inst_all[tr_g], vis_idx, ecoregion_tr=eco_tr)
-        X_tr_eb = _apply_eb_visual_offsets(X_full[tr_g], inst_all[tr_g], eb_off)
-        X_te_eb = _apply_eb_visual_offsets(X_full[te_g], inst_all[te_g], eb_off)
-        sw_tr = _tempered_sample_weights(y_act[tr], w_all[tr_g], g_cnt, alpha=alpha)
-        clf = _fit_hgb_model(X_tr_eb, y_act[tr], sw_tr, seed=seed + fi)
-        pr = clf.predict_proba(X_te_eb)
-        P_hgb_oof[te] = 0.0
-        for ci_pos, ci_val in enumerate(clf.classes_):
-            P_hgb_oof[te, int(ci_val)] = pr[:, ci_pos]
-        eb_c = _fit_eb_visual_offsets(X_core[tr_g], y_str[tr_g], inst_all[tr_g], core_vis_idx, ecoregion_tr=eco_tr) if core_vis_idx else {}
-        rda = FriedmanRDA(lam=0.85, gamma=0.20).fit(_apply_eb_visual_offsets(X_core[tr_g], inst_all[tr_g], eb_c) if eb_c else X_core[tr_g], y_act[tr], g_cnt)
-        P_rda_oof[te] = rda.predict_proba(_apply_eb_visual_offsets(X_core[te_g], inst_all[te_g], eb_c) if eb_c else X_core[te_g])
-
-    pred_sp = np.argmax(P_hgb_oof, axis=1)
-    sp_acc, sp_bal = float(accuracy_score(y_act, pred_sp)), float(balanced_accuracy_score(y_act, pred_sp))
-    sp_f1 = float(f1_score(y_act, pred_sp, average="macro", zero_division=0))
+        tasks.append((
+            "spatial", te, X_full[tr_g], X_full[te_g], X_core[tr_g], X_core[te_g],
+            y_str[tr_g], y_act[tr], w_all[tr_g], inst_all[tr_g], inst_all[te_g],
+            eco_tr, vis_idx, core_vis_idx, g_cnt, alpha, seed + fi,
+        ))
 
     # 2. 5-fold Leave-One-Institution-Group-Out (LOIO) CV
     loio_acc, loio_bal, loio_f1, loio_k = float("nan"), float("nan"), float("nan"), 0
     inst_ok = np.array([len(s) > 0 for s in inst_all[act_idx]], dtype=bool)
+    sub_i: Optional[np.ndarray] = None
+    P_loio: Optional[np.ndarray] = None
     if len(np.unique(inst_all[act_idx[inst_ok]])) >= 5 and int(np.sum(inst_ok)) >= 40:
         sub_i = np.where(inst_ok)[0]
         loio_splits = _build_group_splits(y_act[sub_i], inst_all[act_idx[sub_i]], n_splits=5, seed=seed + 101)
@@ -341,30 +321,37 @@ def run_classify_mode(args: argparse.Namespace) -> None:
         P_loio = np.full((len(sub_i), g_cnt), 1.0 / g_cnt, dtype=np.float64)
         for fi, (tr_s, te_s) in enumerate(loio_splits):
             tr_g, te_g = act_idx[sub_i[tr_s]], act_idx[sub_i[te_s]]
-            eb_off = _fit_eb_visual_offsets(X_full[tr_g], y_str[tr_g], inst_all[tr_g], vis_idx, ecoregion_tr=eco_all[tr_g] if eco_all is not None else None)
-            clf_l = _fit_hgb_model(_apply_eb_visual_offsets(X_full[tr_g], inst_all[tr_g], eb_off), y_act[sub_i[tr_s]], _tempered_sample_weights(y_act[sub_i[tr_s]], w_all[tr_g], g_cnt, alpha=alpha), seed=seed + 101 + fi)
-            pr_l = clf_l.predict_proba(_apply_eb_visual_offsets(X_full[te_g], inst_all[te_g], eb_off))
-            P_loio[te_s] = 0.0
-            for ci_pos, ci_val in enumerate(clf_l.classes_):
-                P_loio[te_s, int(ci_val)] = pr_l[:, ci_pos]
+            eco_tr = eco_all[tr_g] if eco_all is not None else None
+            tasks.append((
+                "loio", te_s, X_full[tr_g], X_full[te_g], y_str[tr_g], y_act[sub_i[tr_s]],
+                w_all[tr_g], inst_all[tr_g], inst_all[te_g], eco_tr, vis_idx, g_cnt, alpha, seed + 101 + fi,
+            ))
+
+    # 3. Dispatch all spatial CV, LOIO CV, and full active fits in one bounded parallel wave
+    eco_act = eco_all[act_idx] if eco_all is not None else None
+    tasks.append(("full_hgb", act_idx, X_full, y_str[act_idx], y_act, w_all[act_idx], inst_all, eco_act, vis_idx, g_cnt, alpha, seed + 777))
+    tasks.append(("full_rda", act_idx, X_core, y_str[act_idx], y_act, inst_all, eco_act, core_vis_idx, g_cnt))
+    P_hgb_all = np.zeros((n_all, g_cnt), dtype=np.float64)
+    P_rda_all = np.zeros((n_all, g_cnt), dtype=np.float64)
+    for kind, idx_out, p1, p2 in dispatch_step04_classify_tasks(tasks, n_active=len(act_idx), cli_threads=getattr(args, "threads", None)):
+        if kind == "spatial":
+            P_hgb_oof[idx_out] = p1
+            P_rda_oof[idx_out] = p2
+        elif kind == "loio" and P_loio is not None:
+            P_loio[idx_out] = p1
+        elif kind == "full_hgb":
+            P_hgb_all = p1
+        elif kind == "full_rda":
+            P_rda_all = p1
+
+    pred_sp = np.argmax(P_hgb_oof, axis=1)
+    sp_acc, sp_bal = float(accuracy_score(y_act, pred_sp)), float(balanced_accuracy_score(y_act, pred_sp))
+    sp_f1 = float(f1_score(y_act, pred_sp, average="macro", zero_division=0))
+    if sub_i is not None and P_loio is not None:
         pred_loio = np.argmax(P_loio, axis=1)
         loio_acc, loio_bal = float(accuracy_score(y_act[sub_i], pred_loio)), float(balanced_accuracy_score(y_act[sub_i], pred_loio))
         loio_f1 = float(f1_score(y_act[sub_i], pred_loio, average="macro", zero_division=0))
-
-    # 3. Fit full active models for passive projection & keep OOF calibration strictly restricted to act_idx
-    eco_act = eco_all[act_idx] if eco_all is not None else None
-    eb_full = _fit_eb_visual_offsets(X_full[act_idx], y_str[act_idx], inst_all[act_idx], vis_idx, ecoregion_tr=eco_act)
-    X_all_eb = _apply_eb_visual_offsets(X_full, inst_all, eb_full)
-    clf_full = _fit_hgb_model(X_all_eb[act_idx], y_act, _tempered_sample_weights(y_act, w_all[act_idx], g_cnt, alpha=alpha), seed=seed + 777)
-    P_hgb_all = np.zeros((n_all, g_cnt), dtype=np.float64)
-    pr_all = clf_full.predict_proba(X_all_eb)
-    for ci_pos, ci_val in enumerate(clf_full.classes_):
-        P_hgb_all[:, int(ci_val)] = pr_all[:, ci_pos]
     P_hgb_oof, P_hgb_all = _calibrate_oof_and_all(P_hgb_oof, P_hgb_all, act_idx, y_act, sp_splits)
-
-    eb_cf = _fit_eb_visual_offsets(X_core[act_idx], y_str[act_idx], inst_all[act_idx], core_vis_idx, ecoregion_tr=eco_act) if core_vis_idx else {}
-    X_core_eb = _apply_eb_visual_offsets(X_core, inst_all, eb_cf) if eb_cf else X_core
-    P_rda_all = FriedmanRDA(lam=0.85, gamma=0.20).fit(X_core_eb[act_idx], y_act, g_cnt).predict_proba(X_core_eb)
     P_rda_oof, P_rda_all = _calibrate_oof_and_all(P_rda_oof, P_rda_all, act_idx, y_act, sp_splits)
 
     lda_cols = [f"lda_p_{k}" for k in range(g_cnt)]
@@ -440,11 +427,16 @@ def main() -> None:
     p_cls = sub.add_parser("classify")
     for flag, req in (("--input-csv", True), ("--meta-json", True), ("--output-csv", True), ("--summary-json", False), ("--benchmark-csv", False)):
         p_cls.add_argument(flag, required=req, default="" if not req else None)
+    p_cls.add_argument("-j", "--threads", type=int, default=None)
     p_st = sub.add_parser("student_t")
     p_st.add_argument("--input-csv", required=True); p_st.add_argument("--output-json", required=True)
     p_st.add_argument("--max-k", type=int, default=6); p_st.add_argument("--seed", type=int, default=42)
+    p_st.add_argument("-j", "--threads", type=int, default=None)
     args = parser.parse_args()
-    run_classify_mode(args) if args.cmd == "classify" else run_student_t_ecm_file(args.input_csv, args.output_json, max_k=int(args.max_k), seed=int(args.seed))
+    if args.cmd == "classify":
+        run_classify_mode(args)
+    else:
+        run_student_t_ecm_file(args.input_csv, args.output_json, max_k=int(args.max_k), seed=int(args.seed), threads=args.threads)
 
 
 if __name__ == "__main__":

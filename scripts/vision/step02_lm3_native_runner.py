@@ -17,6 +17,7 @@ Description:
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import copy
 import hashlib
 import json
@@ -31,21 +32,13 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 import yaml
 
-from scripts.core.config import PROJECT_ROOT
+from scripts.core.config import PROJECT_ROOT, resolve_max_workers
 from scripts.core.io_utils import atomic_write_text
 from scripts.vision.configure_leafmachine3 import load_native_lm3_config
 
 logger = logging.getLogger("SegmentAndExtract")
 
-SUPPORTED_LM3_IMAGE_EXTS: Tuple[str, ...] = (
-    ".webp",
-    ".jpg",
-    ".jpeg",
-    ".png",
-    ".tif",
-    ".tiff",
-    ".bmp",
-)
+SUPPORTED_LM3_IMAGE_EXTS: Tuple[str, ...] = (".webp", ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp")
 
 
 def sanitize_voucher_stem(catalog_number: str, used_stems: Optional[Set[str]] = None) -> str:
@@ -147,13 +140,28 @@ def stage_voucher_inputs_for_lm3(
     active_stem_map: Dict[str, Dict[str, str]] = {}
     pre_failures: List[Dict[str, Any]] = []
 
-    for row in voucher_rows:
-        cat = str(row.get("catalogNumber", "")).strip()
-        if not cat:
-            continue
-        raw_img = row.get("image_path", "")
-        taxon = str(row.get("scientificName", row.get("species_standardized", row.get("species_raw", ""))) or "").strip()
-        resolved_img = resolve_voucher_image_path(raw_img, cat, project_root=project_root, output_dir=output_dir)
+    parsed_rows = [
+        (
+            str(row.get("catalogNumber", "")).strip(),
+            row.get("image_path", ""),
+            str(row.get("scientificName", row.get("species_standardized", row.get("species_raw", ""))) or "").strip(),
+        )
+        for row in voucher_rows
+        if str(row.get("catalogNumber", "")).strip()
+    ]
+    n_lk_w = min(resolve_max_workers(cap=32), len(parsed_rows)) if len(parsed_rows) >= 8 else 1
+    if n_lk_w > 1:
+        with ThreadPoolExecutor(max_workers=n_lk_w) as pool:
+            resolved_imgs = list(pool.map(
+                lambda it: resolve_voucher_image_path(it[1], it[0], project_root=project_root, output_dir=output_dir),
+                parsed_rows,
+            ))
+    else:
+        resolved_imgs = [
+            resolve_voucher_image_path(raw_img, cat, project_root=project_root, output_dir=output_dir)
+            for cat, raw_img, _ in parsed_rows
+        ]
+    for (cat, raw_img, taxon), resolved_img in zip(parsed_rows, resolved_imgs):
         if resolved_img is None:
             pre_failures.append({
                 "catalogNumber": cat,
@@ -251,8 +259,8 @@ def write_plantmatics_lm3_settings_yaml(
     eff_vram = int(vram_per_worker_mb) if (vram_per_worker_mb is not None and int(vram_per_worker_mb) > 0) else (int(env_vram) if env_vram.isdigit() and int(env_vram) > 0 else None)
     if eff_vram is not None:
         comp.setdefault("vram", {})["per_worker_mb"] = eff_vram
-    if threads is not None and int(threads) > 0:
-        comp.setdefault("workers", {})["default"] = max(1, min(int(threads), 32))
+    eff_t = max(1, min(int(threads), 32)) if (threads is not None and int(threads) > 0) else resolve_max_workers(cap=32)
+    comp.setdefault("workers", {})["default"] = eff_t
 
     mods = cfg.setdefault("modules", {})
     mods.setdefault("leaf_segmenter", {})["include_partial"] = bool(include_partial)

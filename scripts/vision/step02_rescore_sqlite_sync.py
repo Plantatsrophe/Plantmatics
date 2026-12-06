@@ -11,6 +11,7 @@ import logging
 import math
 import os
 import sys
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -32,7 +33,7 @@ from scripts.vision.step02_rescore_workers import (
     run_leaf_qc_evaluation,
     run_ruler_calibration_backfill,
 )
-from scripts.vision.step02_rosette_crown_pose import reconstruct_rescore_leaf_pose_from_bbox
+from scripts.vision.step02_rescore_zone_parallel import run_parallel_anatomical_leaf_zones
 from scripts.vision.step02_scale_stature_rescue import (
     rezone_detached_vertical_cauline_shoots, sync_plant_individuals_scale_and_stature,
 )
@@ -107,108 +108,21 @@ def _opt_float(val: Any) -> Optional[float]:
     return fv if math.isfinite(fv) else None
 
 
-def rescore_anatomical_leaf_zones(el_df: pd.DataFrame) -> List[Tuple[float, float, str, int]]:
+def rescore_anatomical_leaf_zones(
+    el_df: pd.DataFrame,
+    n_workers: Optional[int] = None,
+) -> List[Tuple[float, float, str, int]]:
     """Re-evaluate basal vs. cauline leaf zones and sibling half-fold screens per plant individual."""
     classify_zone = _resolve_hook("classify_leaf_zone_anatomical", classify_leaf_zone_anatomical, _ORIG_GLOBALS)
-    crown_backfills: List[Tuple[float, float, str, int]] = []
-    for (_cat, _pid), grp in el_df.groupby(["catalogNumber", "plant_individual_id"], sort=False):
-        if len(grp) == 0:
-            continue
-        r0 = grp.iloc[0]
-        cx_cr = float(r0["crown_x"]) if pd.notna(r0.get("crown_x")) else None
-        cy_cr = float(r0["crown_y"]) if pd.notna(r0.get("crown_y")) else None
-        if cx_cr is None or cy_cr is None:
-            rx = float(r0["rosette_centroid_x"]) if pd.notna(r0.get("rosette_centroid_x")) else None
-            ry = float(r0["rosette_centroid_y"]) if pd.notna(r0.get("rosette_centroid_y")) else None
-            if rx is not None and ry is not None:
-                cx_cr, cy_cr = rx, ry
-                crown_backfills.append((cx_cr, cy_cr, str(_cat), int(_pid)))
-
-        has_caps = int(r0.get("eff_capitula_count") or 0) > 0
-        med_bld = float(grp["blade_length_px"].median()) if grp["blade_length_px"].notna().any() else 90.0
-        has_ver_height = bool(pd.notna(r0.get("plant_height_px")) and float(r0["plant_height_px"]) > 20.0)
-        p_height = float(r0["plant_height_px"]) if has_ver_height else (max(320.0, 3.8 * max(med_bld, 40.0)) if len(grp) >= 1 else None)
-        cx_eval, cy_eval = (cx_cr if cx_cr is not None else 1500.0), (cy_cr if cy_cr is not None else 2200.0)
-
-        # Reconstruct directional 2D anatomical frame across all plant individuals (>= 1 leaf)
-        if len(grp) >= 1 and p_height is not None:
-            leaf_recs: List[Dict[str, Any]] = []
-            n_prox_pet = 0
-            ys_box = [float(v) for v in pd.concat([grp.get("bbox_y1", pd.Series(dtype=float)), grp.get("bbox_y2", pd.Series(dtype=float))]).dropna()]
-            xs_box = [float(v) for v in pd.concat([grp.get("bbox_x1", pd.Series(dtype=float)), grp.get("bbox_x2", pd.Series(dtype=float))]).dropna()]
-            y_top_est = (min(ys_box) - 0.15 * max(med_bld, 60.0)) if ys_box else (cy_eval - p_height)
-            top_x_cands: List[float] = []
-            if ys_box:
-                y_cut = min(ys_box) + 0.30 * max(max(ys_box) - min(ys_box), 1.0)
-                for _, rl_x in grp.iterrows():
-                    if pd.notna(rl_x.get("bbox_y1")) and float(rl_x["bbox_y1"]) <= y_cut and pd.notna(rl_x.get("bbox_x1")) and pd.notna(rl_x.get("bbox_x2")):
-                        top_x_cands.append(0.5 * (float(rl_x["bbox_x1"]) + float(rl_x["bbox_x2"])))
-            x_cap_est = float(np.median(top_x_cands)) if top_x_cands else (float(np.median(xs_box)) if xs_box else cx_eval)
-            for _, r_l in grp.iterrows():
-                rec_pose, is_prox = reconstruct_rescore_leaf_pose_from_bbox(r_l, int(_pid), cx_eval, cy_eval, p_height)
-                if is_prox:
-                    n_prox_pet += 1
-                leaf_recs.append(rec_pose)
-            has_rosette_root = bool(has_ver_height or (not has_caps and n_prox_pet >= 1) or n_prox_pet >= 2)
-            inv_y = bool(ys_box and float(np.median(ys_box)) > cy_eval + 0.5 * max(med_bld, 40.0))
-            cap_y = max(max(ys_box) + 0.15 * max(med_bld, 60.0), cy_eval + (1.00 if has_ver_height else 0.75) * p_height) if inv_y else min(y_top_est, cy_eval - (1.00 if has_ver_height else 0.75) * p_height)
-            cap_box = [(cap_y - 20.0, x_cap_est - 20.0, cap_y + 20.0, x_cap_est + 20.0)] if has_caps else []
-            root_box = [(cy_eval - 20.0, cx_eval - 20.0, cy_eval + 20.0, cx_eval + 20.0)] if has_rosette_root else []
-            cr_pass = {int(_pid): (cx_eval, cy_eval)} if (has_rosette_root and cx_cr is not None and cy_cr is not None) else {}
-            z_res = classify_zone(
-                leaf_recs, crowns_by_pid=cr_pass, capitula_detections=cap_box,
-                root_boxes=root_box, is_bent_stem=bool(int(r0.get("is_bent_stem") or 0)),
-            )
-            for idx_l, r_l in grp.iterrows():
-                lid_i = int(r_l["leaf_id"])
-                if lid_i in z_res:
-                    lz_new, zc_new = str(z_res[lid_i]["leaf_zone"]), float(z_res[lid_i]["leaf_zone_confidence"])
-                    if int(r_l.get("is_calibrated_mm") or 0) == 1 and pd.notna(r_l.get("blade_length_mm")) and 0.0 < float(r_l["blade_length_mm"]) < 6.0:
-                        lz_new, zc_new = "cauline", max(zc_new if lz_new == "cauline" else 0.85, 0.85)
-                        toks_m = [t for t in str(el_df.at[idx_l, "qc_flag_reason"]).split(";") if t and t != "PASS"]
-                        if "MICRO_BRACT_OR_FRAGMENT" not in toks_m:
-                            toks_m.append("MICRO_BRACT_OR_FRAGMENT")
-                        el_df.at[idx_l, "efa_qc_pass"], el_df.at[idx_l, "ect_qc_pass"], el_df.at[idx_l, "qc_flag_reason"] = 0, 0, ";".join(toks_m)
-                    el_df.at[idx_l, "leaf_zone"] = lz_new
-                    el_df.at[idx_l, "leaf_zone_confidence"] = round(zc_new, 4)
-                    el_df.at[idx_l, "dist_from_crown_norm"] = z_res[lid_i]["dist_from_crown_norm"]
-                    p_px = _opt_float(el_df.at[idx_l, "petiole_length_px"]) if "petiole_length_px" in el_df.columns else None
-                    p_mm = _opt_float(el_df.at[idx_l, "petiole_length_mm"]) if "petiole_length_mm" in el_df.columns else None
-                    p_br = _opt_float(el_df.at[idx_l, "petiole_to_blade_ratio"]) if "petiole_to_blade_ratio" in el_df.columns else None
-                    if lz_new == "basal" and any(v is not None and v <= 0.0 for v in (p_px, p_mm, p_br)):
-                        for c_z in ("petiole_length_px", "petiole_length_mm", "petiole_to_blade_ratio"):
-                            if c_z in el_df.columns:
-                                el_df.at[idx_l, c_z] = np.nan
-                    elif lz_new == "cauline" and p_px is None and p_br is None:
-                        if "petiole_length_px" in el_df.columns:
-                            el_df.at[idx_l, "petiole_length_px"] = 0.0
-                        if "petiole_to_blade_ratio" in el_df.columns:
-                            el_df.at[idx_l, "petiole_to_blade_ratio"] = 0.0
-                        if "petiole_length_mm" in el_df.columns:
-                            el_df.at[idx_l, "petiole_length_mm"] = 0.0 if int(el_df.at[idx_l, "is_calibrated_mm"] or 0) == 1 else np.nan
-
-        # Whole-plant sibling aspect-ratio taco-fold screen across both basal and cauline zones
-        grp_after = el_df.loc[grp.index]
-        if len(grp_after) >= 3:
-            clean_ref = grp_after[(grp_after["efa_qc_pass"] == 1) & (grp_after["leaf_zone"].astype(str).str.lower() == "basal")]
-            if len(clean_ref) < 2:
-                clean_ref = grp_after[grp_after["efa_qc_pass"] == 1]
-            ref_b = clean_ref if len(clean_ref) >= 2 else grp_after
-            med_ar, med_area = float(ref_b["aspect_ratio"].median()), float(ref_b["area_px"].median())
-            for idx_b, rb in grp_after.iterrows():
-                if "_dissected_leaf_" in str(rb.get("mask_path") or ""):
-                    continue
-                ar_b = float(rb["aspect_ratio"]) if pd.notna(rb.get("aspect_ratio")) else med_ar
-                area_b = float(rb["area_px"]) if pd.notna(rb.get("area_px")) else med_area
-                rms_b, bd_b = float(rb["_min_rms"]), (float(rb["bilateral_dice"]) if pd.notna(rb.get("bilateral_dice")) else 1.0)
-                lsd_b = float(rb["blade_cie_l_sd"]) if pd.notna(rb.get("blade_cie_l_sd")) else 0.0
-                arch_b = float(rb["archetype_score"]) if pd.notna(rb.get("archetype_score")) else 1.0
-                if ar_b > 1.85 * max(med_ar, 0.5) and area_b < 0.65 * max(med_area, 1.0) and ((np.isfinite(rms_b) and rms_b < 0.028) or bd_b < 0.78 or (lsd_b >= 4.8 and arch_b < 0.88)):
-                    toks = [t for t in str(el_df.at[idx_b, "qc_flag_reason"]).split(";") if t and t != "PASS"]
-                    if "LONGITUDINAL_MARGIN_CREASE" not in toks:
-                        toks.append("LONGITUDINAL_MARGIN_CREASE")
-                    el_df.at[idx_b, "efa_qc_pass"], el_df.at[idx_b, "ect_qc_pass"], el_df.at[idx_b, "qc_flag_reason"] = 0, 0, ";".join(toks)
-    return crown_backfills
+    proc_pool = _resolve_hook("ProcessPoolExecutor", ProcessPoolExecutor, _ORIG_GLOBALS)
+    resolve_wk = _resolve_hook("resolve_max_workers", resolve_max_workers, _ORIG_GLOBALS)
+    eff_w = max(1, int(n_workers)) if (n_workers is not None and int(n_workers) >= 1) else resolve_wk(default=os.cpu_count() or 8, cap=64)
+    return run_parallel_anatomical_leaf_zones(
+        el_df,
+        classify_zone=classify_zone,
+        n_workers=eff_w,
+        proc_pool=proc_pool,
+    )
 
 
 def persist_rescored_leaves_to_sqlite(
@@ -399,7 +313,7 @@ def rescore_tier_a_leaves_impl(
         n_rows = len(el_df)
         ruler_cal_scales, unboxed_scales = run_ruler_calibration_backfill(el_df, eff_data_dir, n_workers)
         run_leaf_qc_evaluation(el_df, eff_data_dir, seg_partial, n_workers)
-        crown_backfills = rescore_anatomical_leaf_zones(el_df)
+        crown_backfills = rescore_anatomical_leaf_zones(el_df, n_workers=n_workers)
         rezone_detached_vertical_cauline_shoots(el_df)
         upd_photo, n_photo_upd, n_sheet_delta_rec = recompute_leaf_photometry_and_abaxial_flags(el_df, eff_data_dir, recompute_photometry, n_workers)
         if conn is None:

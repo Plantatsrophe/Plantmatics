@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import logging
 import os
 import sys
@@ -14,8 +15,8 @@ import cv2
 import numpy as np
 import pandas as pd
 
-from scripts.core.config import PipelineConfig
-from scripts.core.db import purge_segments_and_runs, record_voucher_segmentation_transaction
+from scripts.core.config import PipelineConfig, resolve_max_workers
+from scripts.core.db import is_canonical_or_explicit_db_context, purge_segments_and_runs, record_voucher_segmentation_transaction
 from scripts.vision.capitulum_phenology_classifier import classify_voucher_phenology
 from scripts.vision.lm3_compat import torch_cuda_available
 from scripts.vision.lm3_data_loader import _VoucherFinalizeBundle
@@ -129,6 +130,49 @@ def run_single_voucher_native_lm3(
     return bundle if _return_bundle else (bundle.extracted_records, bundle.failure_record)
 
 
+def _batch_purge_vouchers(pipe: Any, catalog_numbers: Sequence[str], facade: Optional[Any]) -> None:
+    """Scan artifact dirs once and unlink matching files concurrently when purging >= 32 vouchers."""
+    cats = [str(c).strip() for c in catalog_numbers if str(c).strip()]
+    if not cats: return
+    from scripts.vision.step02_pipe_init_checkpoint import purge_voucher_disk_artifacts as _orig_purge
+    purge_hook = getattr(facade, "purge_voucher_disk_artifacts", _orig_purge) if facade is not None else _orig_purge
+    unmocked = (
+        purge_hook is _orig_purge and not hasattr(pipe._purge_voucher_disk_artifacts, "assert_called")
+        and getattr(getattr(pipe, "_purge_voucher_disk_artifacts", None), "__func__", None) is getattr(type(pipe), "_purge_voucher_disk_artifacts", None)
+    )
+    if len(cats) < 32 or not unmocked:
+        for c in cats: pipe._purge_voucher_disk_artifacts(c)
+        return
+    cat_set, roots, to_unlink = set(cats), [pipe.output_dir], []
+    if pipe.force and os.environ.get("PLANTMATICS_DEMO_MODE") != "1" and os.environ.get("PACKERA_DEMO_MODE") != "1" and is_canonical_or_explicit_db_context(pipe.output_dir):
+        canon_data = PROJECT_ROOT / "data"
+        if canon_data.exists() and canon_data.resolve() != pipe.output_dir.resolve(): roots.append(canon_data)
+    for base_dir in roots:
+        for sub_rel, sep, suf, req_dot in (("contours", "_leaf", ".csv", False), ("ect", "_leaf", "_ect.npy", False), ("masks", "_leaf", ".png", False), ("cropped_patches", "_p", "", True), ("cropped_patches/capitula", "_cap", ".jpg", False)):
+            d_path = base_dir / sub_rel
+            if not d_path.is_dir(): continue
+            try:
+                with os.scandir(d_path) as it:
+                    for ent in it:
+                        nm = ent.name
+                        if suf and not nm.endswith(suf): continue
+                        pos = nm.find(sep)
+                        while pos != -1:
+                            if nm[:pos] in cat_set and (not req_dot or "." in nm[pos + len(sep) :]):
+                                to_unlink.append(Path(ent.path)); break
+                            pos = nm.find(sep, pos + 1)
+            except OSError: pass
+    def _rm_one(p: Path) -> None:
+        try:
+            if p.is_file() or p.is_symlink(): p.unlink(missing_ok=True)
+        except OSError: pass
+    n_w = min(resolve_max_workers(cap=32), len(to_unlink)) if len(to_unlink) >= 32 else 1
+    if n_w > 1:
+        with ThreadPoolExecutor(max_workers=n_w) as pool: list(pool.map(_rm_one, to_unlink))
+    else:
+        for p in to_unlink: _rm_one(p)
+
+
 def _run_custom_process_voucher_loop(
     pipe: Any,
     unskipped_rows: Sequence[Dict[str, Any]],
@@ -224,8 +268,7 @@ def run_segment_pipeline(
             )
         elif unskipped_rows:
             if pipe.force:
-                for r_u in unskipped_rows:
-                    pipe._purge_voucher_disk_artifacts(str(r_u["catalogNumber"]).strip())
+                _batch_purge_vouchers(pipe, [str(r_u["catalogNumber"]).strip() for r_u in unskipped_rows], facade)
             full_restart = bool(pipe.force and skipped_count == 0 and not getattr(pipe, "resume_lm3", False))
             input_dir, active_map, pre_fails = stage_voucher_inputs_for_lm3(
                 unskipped_rows, pipe.lm3_work_root, project_root=PROJECT_ROOT,

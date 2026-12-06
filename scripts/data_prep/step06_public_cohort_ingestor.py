@@ -2,7 +2,7 @@
 """Dynamic 4-tier Step 06 cohort resolution, MAD rogue QC, Hyb-Seq/Sanger staging, and manifest export."""
 from __future__ import annotations
 
-import csv, json, math, re, subprocess, tempfile
+import csv, json, math, re
 from collections import defaultdict
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
@@ -11,12 +11,19 @@ import numpy as np
 import pandas as pd
 
 from scripts.core.coord_hygiene_utils import haversine_distance_km
-from scripts.core.io_utils import resolve_bio_binary
+from scripts.core.io_utils import resolve_bio_binary  # noqa: F401
 
 from scripts.data_prep.step06_public_tree_qc_utils import (
     _mad_screen_tips, _parse_newick_tips_and_dists,
 )
 from scripts.data_prep.step06_sample_metadata_utils import StagedGenomicAssets, _safe_text
+from scripts.data_prep.step06_star_msa_parallel_utils import (
+    _banded_nw_align_pair,
+    _kmers_11,
+    _mafft_or_seeded_align_pair,
+    _slice_homologous,
+    align_star_msa_pairs,
+)
 from scripts.data_prep.step06_synonym_utils import canonical_taxon_equiv_key, extract_species_from_seed_key, normalize_step06_taxon_name
 from scripts.data_prep.step06_voucher_linker_utils import _build_exsiccatae_index, _link_sample_to_voucher
 
@@ -91,11 +98,6 @@ def _iter_fasta(path: Path, max_per_taxon: Optional[int] = None) -> List[Tuple[s
     return out
 
 
-def _kmers_11(seq: str) -> Set[str]:
-    s = re.sub(r"[^ACGT]", "", seq.upper())
-    return {s[i : i + 11] for i in range(max(0, len(s) - 10))} if len(s) >= 11 else set()
-
-
 def _screen_fasta_records(raw_recs: Sequence[Tuple[str, str]], locus: str) -> List[Dict[str, Any]]:
     cand = []
     for hdr, seq in raw_recs:
@@ -127,80 +129,13 @@ def _load_vouchers_augmented(vouchers: Sequence[Dict[str, Any]], vouchers_csv: O
     return merged, _build_exsiccatae_index(merged), sorted(run_taxa)
 
 
-def _mafft_or_seeded_align_pair(ref: str, qry: str) -> Tuple[str, str]:
-    if mafft_bin := resolve_bio_binary("mafft"):
-        try:
-            with tempfile.NamedTemporaryFile("w", suffix=".fa", delete=False, encoding="utf-8") as tf:
-                tf.write(f">r\n{ref}\n>q\n{qry}\n"); tmp_p = Path(tf.name)
-            try:
-                proc = subprocess.run([mafft_bin, "--quiet", "--auto", str(tmp_p)], capture_output=True, text=True, timeout=30, check=False)
-                if proc.returncode == 0 and ">" in proc.stdout:
-                    parts = ["".join(b.splitlines()[1:]).upper() for b in proc.stdout.split(">")[1:]]
-                    if len(parts) == 2 and len(parts[0]) == len(parts[1]) and len(parts[0]) > 0:
-                        return parts[0], parts[1]
-            finally:
-                tmp_p.unlink(missing_ok=True)
-        except Exception:
-            pass
-    k_len, r_pos, dup_k = 13, {}, set()
-    for i in range(0, len(ref) - k_len + 1, 4):
-        km = ref[i : i + k_len]
-        if "N" not in km:
-            dup_k.add(km) if km in r_pos else r_pos.setdefault(km, i)
-    anchors, pr, pq = [], -1, -1
-    for j in range(0, len(qry) - k_len + 1, 4):
-        km = qry[j : j + k_len]
-        if km not in dup_k and (ri := r_pos.get(km)) is not None and ri >= pr and j >= pq and abs((ri - pr) - (j - pq)) <= 400:
-            anchors.append((ri, j)); pr, pq = ri + k_len, j + k_len
-    out_r, out_q, cr, cq = [], [], 0, 0
-    for ar_i, aq_i in [*anchors, (len(ref), len(qry))]:
-        sr, sq = ref[cr:ar_i], qry[cq:aq_i]
-        while len(sr) > 2200 or len(sq) > 2200:
-            c1, c2 = min(len(sr), 2000), min(len(sq), 2000)
-            p_r, p_q = _banded_nw_align_pair(sr[:c1], sq[:c2], band=64); out_r.append(p_r); out_q.append(p_q); sr, sq = sr[c1:], sq[c2:]
-        if sr or sq:
-            p_r, p_q = _banded_nw_align_pair(sr, sq, band=64); out_r.append(p_r); out_q.append(p_q)
-        if ar_i < len(ref) and aq_i < len(qry):
-            out_r.append(ref[ar_i : ar_i + k_len]); out_q.append(qry[aq_i : aq_i + k_len]); cr, cq = ar_i + k_len, aq_i + k_len
-    return "".join(out_r), "".join(out_q)
-
-
-def _banded_nw_align_pair(ref: str, qry: str, band: int = 80) -> Tuple[str, str]:
-    n, m = len(ref), len(qry); band = max(band, abs(n - m) + 32)
-    if n > 2500 or m > 2500: return _mafft_or_seeded_align_pair(ref, qry)
-    dp = np.full((n + 1, m + 1), -10**9, dtype=np.int32); bt = np.zeros((n + 1, m + 1), dtype=np.int8); dp[0, 0] = 0
-    for i in range(1, min(n, band) + 1): dp[i, 0], bt[i, 0] = -2 * i, 1
-    for j in range(1, min(m, band) + 1): dp[0, j], bt[0, j] = -2 * j, 2
-    for i in range(1, n + 1):
-        ri = ref[i - 1]
-        for j in range(max(1, i - band), min(m, i + band) + 1):
-            sm, su, sl = dp[i - 1, j - 1] + (2 if ri == qry[j - 1] else -1), dp[i - 1, j] - 2, dp[i, j - 1] - 2
-            dp[i, j], bt[i, j] = (sm, 0) if (sm >= su and sm >= sl) else ((su, 1) if su >= sl else (sl, 2))
-    ar, aq, i, j = [], [], n, m
-    while i > 0 or j > 0:
-        mv = int(bt[i, j]) if (i > 0 and j > 0) else (1 if i > 0 else 2)
-        if mv == 0: ar.append(ref[i - 1]); aq.append(qry[j - 1]); i -= 1; j -= 1
-        elif mv == 1: ar.append(ref[i - 1]); aq.append("-"); i -= 1
-        else: ar.append("-"); aq.append(qry[j - 1]); j -= 1
-    return "".join(reversed(ar)), "".join(reversed(aq))
-
-
-def _slice_homologous(ref: str, sq: str) -> str:
-    if len(sq) <= int(2.2 * len(ref)): return sq
-    rk = _kmers_11(ref)
-    hits = [i for i in range(0, max(1, len(sq) - 10), 11) if sq[i : i + 11] in rk]
-    mid = int(np.median(hits)) if hits else (len(sq) // 2)
-    st = max(0, min(len(sq) - len(ref), mid - len(ref) // 2))
-    return sq[st : st + len(ref) + 60]
-
-
 def _write_star_msa(recs: Sequence[Dict[str, Any]], out_fasta: Path) -> Optional[Path]:
     if len(recs) < 4: return None
     target_w = max(250, min(1600, int(np.median([len(r["seq"]) for r in recs]))))
     ref_idx = int(np.argmin([abs(len(r["seq"]) - target_w) for r in recs]))
     ref_seq = recs[ref_idx]["seq"][:target_w]
     seqs_use = [ref_seq if i == ref_idx else _slice_homologous(ref_seq, r["seq"])[:target_w + 60] for i, r in enumerate(recs)]
-    pairs = [_banded_nw_align_pair(ref_seq, s) if i != ref_idx else (ref_seq, ref_seq) for i, s in enumerate(seqs_use)]
+    pairs = align_star_msa_pairs(ref_seq, seqs_use, ref_idx)
     gap_after = [0] * (len(ref_seq) + 1)
     for ar, _ in pairs:
         pos, run = 0, 0

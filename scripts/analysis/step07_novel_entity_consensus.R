@@ -86,9 +86,8 @@ evaluate_novel_entity_consensus <- function(
   }
 
   uniq_eids <- sort(unique(eid_vec[nov_idx]))
-  summary_rows <- list()
-
-  for (eid in uniq_eids) {
+  ref_pre_m <- if (exists("precompute_block_balanced_morph_ref_r", mode = "function")) precompute_block_balanced_morph_ref_r(df, ref_idx) else NULL
+  eval_eid <- function(eid) {
     er <- which(eid_vec == eid)
     cats_e <- sort(unique(.ne_chr(df, "catalogNumber", n)[er]))
     hints_e <- unique(unname(hint_map[toupper(cats_e)])); hints_e <- hints_e[!is.na(hints_e) & nzchar(hints_e)]
@@ -99,7 +98,7 @@ evaluate_novel_entity_consensus <- function(
     min_d2_v <- .ne_num(df, "min_congener_mahal_d2", n)[er_m]
     osr_df_v <- .ne_num(df, c("open_set_df", "osr_df"), n)[er_m]; osr_df_v[!is.finite(osr_df_v) | osr_df_v < 1.0] <- 5.0
     cps_v <- .ne_chr(df, "conformal_prediction_set", n)[er_m]
-    morph_near <- .resolve_novel_morph_nearest_r(df, ref_idx, er_m)
+    morph_near <- .resolve_novel_morph_nearest_r(df, ref_idx, er_m, ref_pre = ref_pre_m)
     has_morph <- any(is.finite(osr_p_v)) || any(is.finite(min_d2_v)) || nzchar(morph_near)
     cps_agg <- if (any(nzchar(cps_v))) {
       u_cp <- unique(unlist(strsplit(cps_v[nzchar(cps_v) & cps_v != "NONE"], ";", fixed = TRUE)))
@@ -161,7 +160,7 @@ evaluate_novel_entity_consensus <- function(
     )
     geno_caveat <- paste(cav_parts, collapse = "; ")
 
-    m_extra <- .eval_morph_dist_and_intermediacy(df, ref_idx, er_m, sister_eff, df$sympatric_congeners[er])
+    m_extra <- .eval_morph_dist_and_intermediacy(df, ref_idx, er_m, sister_eff, df$sympatric_congeners[er], ref_pre = ref_pre_m)
     min_osr_p <- if (any(is.finite(osr_p_v))) min(osr_p_v[is.finite(osr_p_v)]) else NA_real_
     med_d2 <- if (any(is.finite(min_d2_v))) stats::median(min_d2_v[is.finite(min_d2_v)]) else NA_real_
     med_df <- stats::median(osr_df_v, na.rm = TRUE)
@@ -234,7 +233,7 @@ evaluate_novel_entity_consensus <- function(
     if (s5_cyto == "MISSING" || any(ent_pl == 3L)) todo <- c(todo, "Confirm cytotype (2x/3x/4x) via flow cytometry or chromosome squash")
     if (sym_flag_e) todo <- c(todo, sprintf("Audit sympatric contact zone/hybrid swarm (%s)", ifelse(nzchar(sym_cong_e), sym_cong_e, sym_nov_e)))
 
-    summary_rows[[length(summary_rows) + 1L]] <- data.frame(
+    data.frame(
       novel_entity_id = eid, n_vouchers = length(cats_e), catalog_numbers = paste(cats_e, collapse = ";"),
       voucher_record_numbers = rec_nums_str,
       states_counties = paste(sort(unique(paste(.ne_chr(df, "stateProvince", n)[er], .ne_chr(df, "county", n)[er], sep = ": "))), collapse = "; "),
@@ -265,8 +264,8 @@ evaluate_novel_entity_consensus <- function(
       stringsAsFactors = FALSE
     )
   }
-
-  ent_df <- do.call(rbind, summary_rows)
+  nw_ne <- if (length(uniq_eids) >= 2L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(uniq_eids)) else 1L
+  ent_df <- do.call(rbind, if (nw_ne > 1L) packera_mclapply(uniq_eids, eval_eid, mc.cores = nw_ne) else lapply(uniq_eids, eval_eid))
   nov_v_df <- df[nov_idx, , drop = FALSE]
   m_idx <- match(nov_v_df$novel_entity_id, ent_df$novel_entity_id)
   nov_v_df$recommended_rank <- ent_df$recommended_rank[m_idx]

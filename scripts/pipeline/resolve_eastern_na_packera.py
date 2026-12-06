@@ -13,10 +13,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from scripts.core.config import resolve_max_workers
 from scripts.core.harvester import standardize_packera_taxon
-from scripts.core.io_utils import (
-    atomic_write_csv_rows, atomic_write_text, get_env_dual, open_sqlite_readonly, safe_finite_float,
-)
+from scripts.core.io_utils import atomic_write_csv_rows, atomic_write_text, get_env_dual, open_sqlite_readonly, safe_finite_float
 from scripts.core.taxonomy_authority import evaluate_eastern_na_cohort_filter
 from scripts.pipeline.resolve_focal_species_complex import (
     _extract_stage_metrics, _fetch_complex_rows_for_run, _read_csv_rows, _six_stage_run_ids, _stage_run_ids,
@@ -35,8 +34,7 @@ MASTER_SYNTHESIS_COLS: Tuple[str, ...] = (
     "thinned_stage4_otus", "thinned_optimal_k", "primary_verdict",
 )
 
-_write_atomic_text = atomic_write_text
-_write_atomic_csv = atomic_write_csv_rows
+_write_atomic_text, _write_atomic_csv = atomic_write_text, atomic_write_csv_rows
 
 def _resolve_ro_db_path(ws: Path, db_path: Optional[Path]) -> Path:
     if db_path is not None:
@@ -100,13 +98,10 @@ def resolve_parent_run_id(
     return fresh, _extract_uid_hex6(fresh)
 
 def _update_latest_eastern_na_symlink(workspace_root: Path, parent_run_id: str) -> None:
-    runs_dir = workspace_root / "runs"
-    runs_dir.mkdir(parents=True, exist_ok=True)
+    runs_dir = workspace_root / "runs"; runs_dir.mkdir(parents=True, exist_ok=True)
     tmp_link = runs_dir / f".latest_eastern_na_{os.getpid()}.tmp"
-    if tmp_link.exists() or tmp_link.is_symlink():
-        tmp_link.unlink()
-    tmp_link.symlink_to(parent_run_id)
-    tmp_link.replace(runs_dir / "latest_eastern_na")
+    if tmp_link.exists() or tmp_link.is_symlink(): tmp_link.unlink()
+    tmp_link.symlink_to(parent_run_id); tmp_link.replace(runs_dir / "latest_eastern_na")
 
 def _clean_binomial(raw: str) -> Optional[str]:
     std = standardize_packera_taxon(raw)
@@ -424,12 +419,13 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
         qualifying = discover_qualifying_eastern_species(ws, **disc_kw)
     finally:
         if conn is not None: conn.close()
+    eff_threads = int(args.threads) if (args.threads and int(args.threads) > 0) else resolve_max_workers()
     if not args.summarize_only and not stage06_only and (ws / "data" / "taxonomy" / "user_query_vouchers.csv").is_file() and (ws / "runs" / g2).is_dir():
         nov_dir = parent_dir / "01_novel_taxa_evaluation"
         if args.force or not (nov_dir / "Novel_Taxa_Consensus_Summary.csv").is_file():
             try:
                 from scripts.pipeline.evaluate_novel_taxa import run_novel_taxa_evaluation
-                run_novel_taxa_evaluation(source_run=str(ws / "runs" / g2), out_dir=nov_dir, db_path=ro_db_file, workspace_root=ws, threads=int(args.threads or os.cpu_count() or 8))
+                run_novel_taxa_evaluation(source_run=str(ws / "runs" / g2), out_dir=nov_dir, db_path=ro_db_file, workspace_root=ws, threads=eff_threads)
                 statuses[f"{parent_run_id}/01_novel_taxa_evaluation"] = "completed"
             except Exception as exc_nt:
                 statuses[f"{parent_run_id}/01_novel_taxa_evaluation"] = f"warn_{type(exc_nt).__name__}"
@@ -437,13 +433,14 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
     sweep_ran = not args.skip_intraspecific_sweep
     if stage06_only and sweep_ran:
         from scripts.pipeline.step07_infraspecific_monograph_utils import rerun_stage06_for_monograph_species
-        rerun_stage06_for_monograph_species(ws=ws, parent_run_id=parent_run_id, qualifying=qualifying, slugify_fn=slugify_taxon, threads=int(args.threads or 16), species_jobs=int(args.species_jobs or 4))
+        rerun_stage06_for_monograph_species(ws=ws, parent_run_id=parent_run_id, qualifying=qualifying, slugify_fn=slugify_taxon, threads=eff_threads, species_jobs=int(args.species_jobs or 4))
     elif sweep_ran:
         sp_jobs = max(1, int(getattr(args, "species_jobs", 1) or 1))
         def _run_sp(sp_name: str) -> Tuple[str, str, int, Dict[str, str]]:
             slug = slugify_taxon(sp_name); sp_pref = f"{parent_run_id}/{slug}/"; st_m: Dict[str, str] = {}
-            t_sub = max(1, int(args.threads) // min(sp_jobs, len(qualifying))) if (sp_jobs > 1 and args.threads) else args.threads
-            env_x = {"PLANTMATICS_NO_LATEST_SYMLINK": "1"} if (sp_jobs > 1 and len(qualifying) > 1) else None
+            is_par = sp_jobs > 1 and len(qualifying) > 1
+            t_sub = max(1, eff_threads // min(sp_jobs, len(qualifying))) if is_par else args.threads
+            env_x = {"PLANTMATICS_NO_LATEST_SYMLINK": "1", "PLANTMATICS_MAX_WORKERS": str(t_sub), "PACKERA_MAX_WORKERS": str(t_sub)} if is_par else None
             return sp_name, slug, _run_stage_batch(ws, sp_name, _species_commands(run_script, sp_name, sp_pref, g1_eff, args, t_sub), args, st_m, env_x), st_m
         if sp_jobs > 1 and len(qualifying) > 1:
             with ThreadPoolExecutor(max_workers=min(sp_jobs, len(qualifying))) as ex:
@@ -465,7 +462,7 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
             if th_conn is not None: th_conn.close()
 
     if len(qualifying) >= 2:
-        with ThreadPoolExecutor(max_workers=min(len(qualifying), max(1, int(args.threads or os.cpu_count() or 8)), 32)) as ex_sum:
+        with ThreadPoolExecutor(max_workers=min(len(qualifying), eff_threads, 32)) as ex_sum:
             master_rows = list(ex_sum.map(_compile_sp_row, qualifying))
     else:
         master_rows = [_compile_sp_row(it) for it in qualifying]

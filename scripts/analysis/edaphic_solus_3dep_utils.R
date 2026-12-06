@@ -49,31 +49,51 @@ extract_polaris_and_solus_predictors <- function(coords_df, env_dir = "data/envi
 
   if (!isTRUE(demo) && any(in_conus) && requireNamespace("terra", quietly = TRUE)) {
     c_idx <- which(in_conus)
-    pts_v <- terra::vect(df[c_idx, c("longitude", "latitude"), drop = FALSE], geom = c("longitude", "latitude"), crs = "EPSG:4326")
+    lon_c <- lon_v[c_idx]; lat_c <- lat_v[c_idx]
     ex_sol <- c(list.files(solus_dir, pattern = "\\.(tif|tiff)$", full.names = TRUE, ignore.case = TRUE),
                 if (dir.exists(gssurgo_dir)) list.files(gssurgo_dir, pattern = "\\.(tif|tiff)$", full.names = TRUE, ignore.case = TRUE) else character(0))
     if (length(ex_sol) > 0L) {
-      ext_1 <- function(rp) tryCatch({ r <- terra::rast(rp); as.numeric(terra::extract(r, .project_vect_to_rast(pts_v, r))[[2L]]) }, error = function(e) rep(NA_real_, length(c_idx)))
-      ext_0_15 <- function(cf, tf = identity) {
-        if (length(cf) == 0L) return(rep(NA_real_, length(c_idx)))
+      bn_all <- basename(ex_sol)
+      sel_0_15 <- function(cf) {
+        if (length(cf) == 0L) return(character(0))
         bn <- basename(cf)
         f05 <- cf[grepl("0_5|0-5", bn, ignore.case = TRUE)]; f515 <- cf[grepl("5_15|5-15", bn, ignore.case = TRUE)]
         f0 <- cf[grepl("(^|_)0_cm(_|\\.)", bn, ignore.case = TRUE)]; f5 <- cf[grepl("(^|_)5_cm(_|\\.)", bn, ignore.case = TRUE)]; f15 <- cf[grepl("(^|_)15_cm(_|\\.)", bn, ignore.case = TRUE)]
-        if (length(f05) > 0L && length(f515) > 0L) { compute_rhizosphere_0_15cm(tf(ext_1(f05[1L])), tf(ext_1(f515[1L]))) } else if (length(f0) > 0L && length(f5) > 0L && length(f15) > 0L) { compute_rhizosphere_0_15cm(0.5 * (tf(ext_1(f0[1L])) + tf(ext_1(f5[1L]))), 0.5 * (tf(ext_1(f5[1L])) + tf(ext_1(f15[1L])))) } else { tf(ext_1(cf[1L])) }
+        if (length(f05) > 0L && length(f515) > 0L) c(f05[1L], f515[1L]) else if (length(f0) > 0L && length(f5) > 0L && length(f15) > 0L) c(f0[1L], f5[1L], f15[1L]) else cf[1L]
       }
-      bn_all <- basename(ex_sol)
       # Extract SOLUS100 bedrock strictly from lithic/paralithic contact layers (anylithicdpt)
       lith_f <- ex_sol[grepl("anylithicdpt", bn_all, ignore.case = TRUE)]
-      if (length(lith_f) > 0L) { vr <- ext_1(lith_f[1L]); ok <- is.finite(vr) & vr >= 0.0; if (any(ok)) df$solus_resdept_cm[c_idx[ok]] <- round(pmin(200.0, pmax(0.0, vr[ok])), 1) }
-      vf <- ext_0_15(ex_sol[grepl("fragvol|cfvo", bn_all, ignore.case = TRUE)])
-      if (any(is.finite(vf) & vf >= 0.0)) { ok <- is.finite(vf) & vf >= 0.0; df$solus_fragvol_pct[c_idx[ok]] <- round(pmin(100.0, pmax(0.0, vf[ok])), 1) }
-      vp <- ext_0_15(ex_sol[grepl("^ph1to1h2o|^ph_solus", bn_all, ignore.case = TRUE)], .rescale_solus_ph_vec)
-      if (any(is.finite(vp))) solus_ph_vec[c_idx[is.finite(vp)]] <- round(vp[is.finite(vp)], 2)
-      for (sp in list(c("^sandtotal", "solus_sand_pct"), c("^claytotal", "solus_clay_pct"), c("^silttotal", "solus_silt_pct"))) {
-        vv <- ext_0_15(ex_sol[grepl(sp[1L], bn_all, ignore.case = TRUE)], function(z) .normalize_soilgrids_prop(z, "pct"))
+      p_sets <- list(
+        lith = if (length(lith_f) > 0L) lith_f[1L] else character(0),
+        frag = sel_0_15(ex_sol[grepl("fragvol|cfvo", bn_all, ignore.case = TRUE)]),
+        ph = sel_0_15(ex_sol[grepl("^ph1to1h2o|^ph_solus", bn_all, ignore.case = TRUE)]),
+        sand = sel_0_15(ex_sol[grepl("^sandtotal", bn_all, ignore.case = TRUE)]),
+        clay = sel_0_15(ex_sol[grepl("^claytotal", bn_all, ignore.case = TRUE)]),
+        silt = sel_0_15(ex_sol[grepl("^silttotal", bn_all, ignore.case = TRUE)]),
+        cec = sel_0_15(ex_sol[grepl("^cec7", bn_all, ignore.case = TRUE)])
+      )
+      u_paths <- unique(unlist(p_sets, use.names = FALSE))
+      ext_worker <- function(rp) tryCatch({
+        pts_w <- terra::vect(data.frame(longitude = lon_c, latitude = lat_c), geom = c("longitude", "latitude"), crs = "EPSG:4326")
+        r <- terra::rast(rp); as.numeric(terra::extract(r, .project_vect_to_rast(pts_w, r))[[2L]])
+      }, error = function(e) rep(NA_real_, length(c_idx)))
+      nw_s <- if (length(u_paths) >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(u_paths)) else 1L
+      ext_vals <- if (nw_s > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(u_paths, ext_worker, mc.cores = nw_s, mc.preschedule = FALSE) else lapply(u_paths, ext_worker)
+      ext_map <- stats::setNames(ext_vals, u_paths)
+      comb_0_15 <- function(ps, tf = identity) {
+        if (length(ps) == 0L) return(rep(NA_real_, length(c_idx)))
+        if (length(ps) == 2L) compute_rhizosphere_0_15cm(tf(ext_map[[ps[1L]]]), tf(ext_map[[ps[2L]]]))
+        else if (length(ps) == 3L) compute_rhizosphere_0_15cm(0.5 * (tf(ext_map[[ps[1L]]]) + tf(ext_map[[ps[2L]]])), 0.5 * (tf(ext_map[[ps[2L]]]) + tf(ext_map[[ps[3L]]])))
+        else tf(ext_map[[ps[1L]]])
+      }
+      if (length(p_sets$lith) > 0L) { vr <- ext_map[[p_sets$lith[1L]]]; ok <- is.finite(vr) & vr >= 0.0; if (any(ok)) df$solus_resdept_cm[c_idx[ok]] <- round(pmin(200.0, pmax(0.0, vr[ok])), 1) }
+      vf <- comb_0_15(p_sets$frag); if (any(is.finite(vf) & vf >= 0.0)) { ok <- is.finite(vf) & vf >= 0.0; df$solus_fragvol_pct[c_idx[ok]] <- round(pmin(100.0, pmax(0.0, vf[ok])), 1) }
+      vp <- comb_0_15(p_sets$ph, .rescale_solus_ph_vec); if (any(is.finite(vp))) solus_ph_vec[c_idx[is.finite(vp)]] <- round(vp[is.finite(vp)], 2)
+      for (sp in list(c("sand", "solus_sand_pct"), c("clay", "solus_clay_pct"), c("silt", "solus_silt_pct"))) {
+        vv <- comb_0_15(p_sets[[sp[1L]]], function(z) .normalize_soilgrids_prop(z, "pct"))
         if (any(is.finite(vv))) df[[sp[2L]]][c_idx[is.finite(vv)]] <- round(vv[is.finite(vv)], 1)
       }
-      vc <- ext_0_15(ex_sol[grepl("^cec7", bn_all, ignore.case = TRUE)], function(z) .normalize_soilgrids_prop(z / 10.0, "cec"))
+      vc <- comb_0_15(p_sets$cec, function(z) .normalize_soilgrids_prop(z / 10.0, "cec"))
       if (any(is.finite(vc))) df$solus_cec[c_idx[is.finite(vc)]] <- round(vc[is.finite(vc)], 2)
     }
   }

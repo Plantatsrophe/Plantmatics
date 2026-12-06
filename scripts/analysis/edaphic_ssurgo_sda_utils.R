@@ -398,7 +398,11 @@ query_ssurgo_sda_batch <- function(batch_df, cache_dir, batch_idx, max_retries =
   }
 
   if (query_ok && !is.null(res_df)) {
-    if (!isTRUE(demo)) { dir.create(cache_dir, recursive = TRUE, showWarnings = FALSE); readr::write_csv(res_df, paste0(c_csv, ".tmp")); file.rename(paste0(c_csv, ".tmp"), c_csv); saveRDS(res_df, paste0(c_rds, ".tmp")); file.rename(paste0(c_rds, ".tmp"), c_rds) }
+    if (!isTRUE(demo)) {
+      dir.create(cache_dir, recursive = TRUE, showWarnings = FALSE)
+      tmp_csv <- sprintf("%s.%d.tmp", c_csv, Sys.getpid()); tmp_rds <- sprintf("%s.%d.tmp", c_rds, Sys.getpid())
+      readr::write_csv(res_df, tmp_csv); file.rename(tmp_csv, c_csv); saveRDS(res_df, tmp_rds); file.rename(tmp_rds, c_rds)
+    }
     return(res_df)
   }
   if (!isTRUE(demo)) {

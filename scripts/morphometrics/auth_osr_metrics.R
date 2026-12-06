@@ -52,7 +52,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     if (!is.null(df) && exists("connect_packera_db", mode = "function") && requireNamespace("DBI", quietly = TRUE)) {
       con <- connect_packera_db(read_only = TRUE)
       if (is.null(con)) return(NULL)
-      on.exit(tryCatch(DBI::dbDisconnect(con), error = function(e) NULL), add = TRUE)
+      on.exit(if (!is.null(con)) tryCatch(DBI::dbDisconnect(con), error = function(e) NULL), add = TRUE)
       inv_base <- if (exists("STEP04_OSR_NON_SVD_COLS", mode = "character")) STEP04_OSR_NON_SVD_COLS else c(
         paste0("A", 1:6), paste0("D", 1:6), "solidity", "dissection_index",
         "basal_cordate_index", "terminal_lobe_area_frac", "margin_serration_index",
@@ -68,6 +68,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
       eval_db_space <- function(cand_cols, require_same_run = FALSE) {
         if (length(cand_cols) < 2L) return(NULL)
+        if (is.null(con)) { con <<- connect_packera_db(read_only = TRUE); if (is.null(con)) return(NULL) }
         db_df <- NULL
         v_geo_tbl <- if (DBI::dbExistsTable(con, "vouchers")) "vouchers" else if (DBI::dbExistsTable(con, "specimens")) "specimens" else ""
         has_geo_v <- nzchar(v_geo_tbl) && all(c("catalogNumber", "decimalLatitude", "decimalLongitude") %in% DBI::dbListFields(con, v_geo_tbl))
@@ -123,6 +124,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
             }
           }
         }
+        if (!is.null(con)) { tryCatch(DBI::dbDisconnect(con), error = function(e) NULL); con <<- NULL }
         if (is.null(db_df) || nrow(db_df) < 6L) return(NULL)
         use_c <- intersect(cand_cols, names(db_df))
         if (length(use_c) < 2L) return(NULL)

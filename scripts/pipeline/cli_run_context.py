@@ -47,6 +47,13 @@ def _apply_explicit_db_arg(args: Optional[argparse.Namespace], run_dir: Optional
     if threads_arg is not None and int(threads_arg) >= 1:
         os.environ["PLANTMATICS_MAX_WORKERS"] = str(int(threads_arg))
         os.environ["PACKERA_MAX_WORKERS"] = str(int(threads_arg))
+    if (
+        (threads_arg is not None and int(threads_arg) >= 1)
+        or os.environ.get("PLANTMATICS_MAX_WORKERS", "").strip()
+        or os.environ.get("PACKERA_MAX_WORKERS", "").strip()
+    ):
+        for _blas_k in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS"):
+            os.environ.setdefault(_blas_k, "1")
     gpu_bs_arg = getattr(args, "gpu_batch_size", None)
     if gpu_bs_arg is not None and int(gpu_bs_arg) >= 1:
         os.environ["PLANTMATICS_GPU_BATCH_SIZE"] = str(int(gpu_bs_arg))

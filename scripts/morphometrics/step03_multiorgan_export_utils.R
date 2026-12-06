@@ -131,61 +131,48 @@ augment_step03_multiorgan_otu_traits <- function(specimen_df, leaf_df) {
   bx1_v <- pull_l("bbox_x1"); by1_v <- pull_l("bbox_y1"); bx2_v <- pull_l("bbox_x2"); by2_v <- pull_l("bbox_y2")
   bci_v <- pull_l("basal_cordate_index"); ect1_v <- pull_l("ECT_PC1")
 
-  abs_c1 <- rep(NA_real_, n_s); abs_b2 <- rep(NA_real_, n_s)
-  bw_q75 <- rep(NA_real_, n_s); bw_iqr <- rep(NA_real_, n_s)
-  tot_bl <- rep(NA_real_, n_s); ros_sp <- rep(NA_real_, n_s)
-  bci_max <- rep(NA_real_, n_s); ect1_iqr <- rep(NA_real_, n_s)
-
   cal_gated_t2 <- c("root_crown_width_mm", "corymb_span_mm", "corymb_peduncle_spacing_mm", "tooth_freq_per_cm")
   vm_present <- intersect(STEP03_VEST_AND_MARGIN_COLS, names(leaf_df))
   vm_vecs <- stats::setNames(lapply(vm_present, function(cn) { v <- pull_l(cn); if (cn %in% cal_gated_t2) v[!cal_l] <- NA_real_; v }), vm_present)
-  vm_out <- stats::setNames(lapply(vm_present, function(x) rep(NA_real_, n_s)), vm_present)
   so_present <- intersect(STEP03_SHEET_ORGAN_COLS, names(leaf_df))
   so_vecs <- stats::setNames(lapply(so_present, function(cn) { v <- pull_l(cn); if (cn %in% cal_gated_t2) v[!cal_l] <- NA_real_; v }), so_present)
-  so_out <- stats::setNames(lapply(so_present, function(x) rep(NA_real_, n_s)), so_present)
-
   mts_s <- if ("morph_tier_source" %in% names(specimen_df)) as.character(specimen_df$morph_tier_source) else rep("Basal_Rosette", n_s)
-  for (i in seq_len(n_s)) {
-    idx <- grp_map[[s_keys[i]]]
-    if (length(idx) == 0L) next
-    for (sc in so_present) so_out[[sc]][i] <- .s03_safe_med(so_vecs[[sc]][idx], 4L)
-    ko <- !(out_l[idx] & !typ_l[idx]); if (any(ko)) idx <- idx[ko]
-    bas_idx <- idx[is.na(lz_l[idx]) | lz_l[idx] == "basal"]
-    cau_idx <- idx[!is.na(lz_l[idx]) & lz_l[idx] == "cauline"]
-    use_idx <- if (length(bas_idx) > 0L) bas_idx else idx
-
-    if (!is.null(c1_v)) abs_c1[i] <- .s03_safe_med(abs(c1_v[use_idx]), 6L)
-    if (!is.null(b2_v)) abs_b2[i] <- .s03_safe_med(abs(b2_v[use_idx]), 6L)
-    if (!is.null(bw_v)) { bw_q75[i] <- .s03_safe_q75(bw_v[use_idx]); bw_iqr[i] <- .s03_safe_iqr(bw_v[use_idx]) }
-    if (length(bas_idx) > 0L && (is.na(mts_s[i]) || mts_s[i] != "Cauline_Only_Fallback") && !is.null(bl_v)) {
-      pet_add <- if (!is.null(pl_v)) ifelse(is.finite(pl_v[bas_idx]) & pl_v[bas_idx] > 0, pl_v[bas_idx], 0.0) else 0.0
-      tl_vec <- bl_v[bas_idx] + pet_add
-      tot_bl[i] <- .s03_safe_q75(tl_vec)
-      if (is.finite(tot_bl[i])) {
-        if (length(bas_idx) >= 2L && !is.null(bx1_v) && !is.null(bx2_v) && !is.null(by1_v) && !is.null(by2_v) && !is.null(ppm_v)) {
-          ok_b <- is.finite(bx1_v[bas_idx]) & is.finite(bx2_v[bas_idx]) & is.finite(by1_v[bas_idx]) & is.finite(by2_v[bas_idx]) & is.finite(ppm_v[bas_idx])
-          if (sum(ok_b) >= 2L) {
-            bi <- bas_idx[ok_b]; ppm_m <- stats::median(ppm_v[bi])
-            raw_sp <- sqrt((max(bx2_v[bi]) - min(bx1_v[bi]))^2 + (max(by2_v[bi]) - min(by1_v[bi]))^2) / ppm_m
-            ros_sp[i] <- round(min(max(raw_sp, tot_bl[i]), 2.5 * tot_bl[i]), 3)
+  out_cols <- c("abs_C1_med", "abs_B2_med", "bas_blade_wid_q75", "bas_blade_wid_iqr", "total_basal_leaf_length_mm", "rosette_span_mm", "bas_bci_max", "rosette_ECT1_iqr", vm_present, so_present)
+  eval_s03_chunk <- function(s_idx) {
+    m <- length(s_idx); mat <- matrix(NA_real_, nrow = m, ncol = length(out_cols), dimnames = list(NULL, out_cols))
+    for (k in seq_len(m)) {
+      i <- s_idx[k]; idx <- grp_map[[s_keys[i]]]; if (length(idx) == 0L) next
+      for (sc in so_present) mat[k, sc] <- .s03_safe_med(so_vecs[[sc]][idx], 4L)
+      ko <- !(out_l[idx] & !typ_l[idx]); if (any(ko)) idx <- idx[ko]
+      bas_idx <- idx[is.na(lz_l[idx]) | lz_l[idx] == "basal"]
+      cau_idx <- idx[!is.na(lz_l[idx]) & lz_l[idx] == "cauline"]
+      use_idx <- if (length(bas_idx) > 0L) bas_idx else idx
+      if (!is.null(c1_v)) mat[k, "abs_C1_med"] <- .s03_safe_med(abs(c1_v[use_idx]), 6L)
+      if (!is.null(b2_v)) mat[k, "abs_B2_med"] <- .s03_safe_med(abs(b2_v[use_idx]), 6L)
+      if (!is.null(bw_v)) { mat[k, "bas_blade_wid_q75"] <- .s03_safe_q75(bw_v[use_idx]); mat[k, "bas_blade_wid_iqr"] <- .s03_safe_iqr(bw_v[use_idx]) }
+      if (length(bas_idx) > 0L && (is.na(mts_s[i]) || mts_s[i] != "Cauline_Only_Fallback") && !is.null(bl_v)) {
+        pet_add <- if (!is.null(pl_v)) ifelse(is.finite(pl_v[bas_idx]) & pl_v[bas_idx] > 0, pl_v[bas_idx], 0.0) else 0.0
+        tb_i <- .s03_safe_q75(bl_v[bas_idx] + pet_add); mat[k, "total_basal_leaf_length_mm"] <- tb_i
+        if (is.finite(tb_i)) {
+          rs_i <- NA_real_
+          if (length(bas_idx) >= 2L && !is.null(bx1_v) && !is.null(bx2_v) && !is.null(by1_v) && !is.null(by2_v) && !is.null(ppm_v)) {
+            ok_b <- is.finite(bx1_v[bas_idx]) & is.finite(bx2_v[bas_idx]) & is.finite(by1_v[bas_idx]) & is.finite(by2_v[bas_idx]) & is.finite(ppm_v[bas_idx])
+            if (sum(ok_b) >= 2L) {
+              bi <- bas_idx[ok_b]; raw_sp <- sqrt((max(bx2_v[bi]) - min(bx1_v[bi]))^2 + (max(by2_v[bi]) - min(by1_v[bi]))^2) / stats::median(ppm_v[bi])
+              rs_i <- round(min(max(raw_sp, tb_i), 2.5 * tb_i), 3)
+            }
           }
+          mat[k, "rosette_span_mm"] <- if (is.finite(rs_i)) rs_i else round(1.65 * tb_i, 3)
         }
-        if (!is.finite(ros_sp[i])) ros_sp[i] <- round(1.65 * tot_bl[i], 3)
       }
+      if (!is.null(bci_v)) { bf <- bci_v[use_idx]; bf <- bf[is.finite(bf)]; if (length(bf) > 0L) mat[k, "bas_bci_max"] <- round(max(bf), 4) }
+      if (!is.null(ect1_v)) mat[k, "rosette_ECT1_iqr"] <- .s03_safe_iqr(ect1_v[use_idx])
+      for (vc in vm_present) { t_idx <- if (identical(vc, "auriculate_clasping_score") && length(cau_idx) > 0L) cau_idx else use_idx; mat[k, vc] <- .s03_safe_med(vm_vecs[[vc]][t_idx], 4L) }
     }
-    if (!is.null(bci_v)) { bf <- bci_v[use_idx]; bf <- bf[is.finite(bf)]; if (length(bf) > 0L) bci_max[i] <- round(max(bf), 4) }
-    if (!is.null(ect1_v)) ect1_iqr[i] <- .s03_safe_iqr(ect1_v[use_idx])
-    for (vc in vm_present) {
-      t_idx <- if (identical(vc, "auriculate_clasping_score") && length(cau_idx) > 0L) cau_idx else use_idx
-      vm_out[[vc]][i] <- .s03_safe_med(vm_vecs[[vc]][t_idx], 4L)
-    }
+    mat
   }
-
-  specimen_df$abs_C1_med <- abs_c1; specimen_df$abs_B2_med <- abs_b2
-  specimen_df$bas_blade_wid_q75 <- bw_q75; specimen_df$bas_blade_wid_iqr <- bw_iqr
-  specimen_df$total_basal_leaf_length_mm <- tot_bl; specimen_df$rosette_span_mm <- ros_sp
-  specimen_df$bas_bci_max <- bci_max; specimen_df$rosette_ECT1_iqr <- ect1_iqr
-  for (vc in vm_present) specimen_df[[vc]] <- vm_out[[vc]]
-  for (sc in so_present) specimen_df[[sc]] <- so_out[[sc]]
+  n_w_mo <- if (n_s >= 256L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, ceiling(n_s / 128L)) else 1L
+  res_mat <- if (n_w_mo > 1L && exists("packera_mclapply", mode = "function")) do.call(rbind, packera_mclapply(parallel::splitIndices(n_s, min(n_s, n_w_mo)), eval_s03_chunk, mc.cores = n_w_mo, mc.preschedule = FALSE)) else eval_s03_chunk(seq_len(n_s))
+  for (oc in out_cols) specimen_df[[oc]] <- as.numeric(res_mat[, oc])
   .backfill_sheet_paired_cauline_traits(specimen_df)
 }

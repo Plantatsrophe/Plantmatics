@@ -132,62 +132,70 @@ def _load_ssurgo_batch_records(ssurgo_dir: Path) -> Dict[str, Dict[str, Any]]:
 
 
 def _run_r_raster_backfill(
-    pts_csv: Path,
-    out_csv: Path,
-    env_dir: Path,
-    workers: int = 58,
-    rscript_bin: Optional[str] = None,
+    pts_csv: Path, out_csv: Path, env_dir: Path,
+    workers: Optional[int] = None, rscript_bin: Optional[str] = None,
 ) -> bool:
     """Extract CHELSA 1 km bio1..bio19, SoilGrids 0-15 cm, buffered SOLUS100, and 500 m 3DEP TRI via R terra."""
     rscript = rscript_bin or shutil.which("Rscript")
     if not rscript:
         raise RuntimeError("Rscript not found on PATH.")
+    eff_w = resolve_max_workers(default=58) if workers is None else max(1, resolve_max_workers(default=int(workers), cap=int(workers)))
     r_script = f"""\
 suppressPackageStartupMessages({{ library(terra); library(data.table); library(parallel) }})
+Sys.setenv(OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1", GDAL_NUM_THREADS="1", PLANTMATICS_IN_FORK_WORKER="1")
 pts <- as.data.frame(data.table::fread("{pts_csv.as_posix()}", showProgress = FALSE))
-n <- nrow(pts)
-env_dir <- "{env_dir.as_posix()}"
-w_cores <- max(1L, min({int(workers)}L, as.integer(parallel::detectCores(logical = TRUE))))
+n <- nrow(pts); env_dir <- "{env_dir.as_posix()}"
+w_cores <- max(1L, min({int(eff_w)}L, as.integer(parallel::detectCores(logical = TRUE))))
+run_par <- function(X, FUN) if (.Platform$OS.type != "windows" && w_cores > 1L && length(X) > 1L) parallel::mclapply(X, FUN, mc.cores = min(w_cores, length(X)), mc.preschedule = FALSE) else lapply(X, FUN)
 out <- data.frame(lat_lon_key = pts$lat_lon_key, stringsAsFactors = FALSE)
 valid <- is.finite(pts$latitude) & is.finite(pts$longitude)
-v_idx <- which(valid)
-pts_v <- terra::vect(pts[v_idx, c("longitude", "latitude"), drop = FALSE], geom = c("longitude", "latitude"), crs = "EPSG:4326")
+v_idx <- which(valid); v_lon <- pts$longitude[v_idx]; v_lat <- pts$latitude[v_idx]
 
-# 1. CHELSA v2.1 1 km bio1..bio19 (preferred over WorldClim 2.5m)
+# 1. CHELSA v2.1 1 km bio1..bio19 (parallelized across 19 layers; SpatVector constructed inside each worker)
 chelsa_dir <- file.path(env_dir, "climate_chelsa_1km")
 bio_names <- c({", ".join(f'"{c}"' for c in WC_BIO_COLUMNS)})
 out$climate_source <- rep(NA_character_, n)
-if (dir.exists(chelsa_dir)) {{
+if (dir.exists(chelsa_dir) && length(v_idx) > 0L) {{
   cf <- list.files(chelsa_dir, pattern = "\\\\.(tif|tiff)$", full.names = TRUE, ignore.case = TRUE)
   if (length(cf) >= 19L) {{
+    c_tasks <- lapply(1:19, function(bi) {{ m <- cf[grepl(sprintf("bio0?%d(_|\\\\.)", bi), basename(cf), ignore.case = TRUE)]; list(bi = bi, f = if (length(m) > 0L) m[1L] else NA_character_) }})
+    c_res <- run_par(c_tasks, function(tk) {{
+      if (is.na(tk$f)) return(NULL)
+      pv <- terra::vect(data.frame(longitude = v_lon, latitude = v_lat), geom = c("longitude", "latitude"), crs = "EPSG:4326")
+      list(bi = tk$bi, vv = as.numeric(terra::extract(terra::rast(tk$f), pv)[[2L]]))
+    }})
     hit_any <- rep(FALSE, length(v_idx))
-    for (bi in 1:19) {{
-      pat <- sprintf("bio0?%d(_|\\\\.)", bi)
-      m <- cf[grepl(pat, basename(cf), ignore.case = TRUE)]
-      out[[bio_names[bi]]] <- rep(NA_real_, n)
-      if (length(m) > 0L) {{
-        r <- terra::rast(m[1L])
-        vv <- as.numeric(terra::extract(r, pts_v)[[2L]])
-        ok <- is.finite(vv)
-        hit_any <- hit_any | ok
-        out[[bio_names[bi]]][v_idx[ok]] <- round(vv[ok], 4)
-      }}
+    for (bi in 1:19) out[[bio_names[bi]]] <- rep(NA_real_, n)
+    for (el in c_res) if (is.list(el) && !is.null(el$vv)) {{
+      ok <- is.finite(el$vv); hit_any <- hit_any | ok
+      out[[bio_names[el$bi]]][v_idx[ok]] <- round(el$vv[ok], 4)
     }}
     out$climate_source[v_idx[hit_any]] <- "CHELSA_v2.1_1km"
   }}
 }}
 
-# 2. SoilGrids 0-15 cm weighted rhizosphere (for non-CONUS & surface fallback)
+# 2. SoilGrids 0-15 cm weighted rhizosphere (parallelized across up to 14 rasters; SpatVector inside workers)
 sg_dir <- file.path(env_dir, "soil_world")
-if (dir.exists(sg_dir)) {{
+if (dir.exists(sg_dir) && length(v_idx) > 0L) {{
   sg_tifs <- list.files(sg_dir, pattern = "\\\\.(tif|tiff)$", full.names = TRUE, ignore.case = TRUE)
   sg_map <- list(soil_ph="phh2o", soil_sand="sand", soil_clay="clay", soil_silt="silt", soil_cec="cec", soil_cfvo="cfvo", soil_bulk_density="bdod")
+  sg_tasks <- list()
   for (nm in names(sg_map)) {{
     tok <- sg_map[[nm]]
-    f05 <- sg_tifs[grepl(paste0("^", tok, ".*0-5cm"), basename(sg_tifs), ignore.case = TRUE)]
-    f515 <- sg_tifs[grepl(paste0("^", tok, ".*5-15cm"), basename(sg_tifs), ignore.case = TRUE)]
-    v05 <- if (length(f05) > 0L) as.numeric(terra::extract(terra::rast(f05[1L]), pts_v)[[2L]]) else rep(NA_real_, length(v_idx))
-    v515 <- if (length(f515) > 0L) as.numeric(terra::extract(terra::rast(f515[1L]), pts_v)[[2L]]) else rep(NA_real_, length(v_idx))
+    for (dep in c("0-5cm", "5-15cm")) {{
+      mf <- sg_tifs[grepl(paste0("^", tok, ".*", dep), basename(sg_tifs), ignore.case = TRUE)]
+      if (length(mf) > 0L) sg_tasks[[length(sg_tasks) + 1L]] <- list(nm = nm, dep = dep, f = mf[1L])
+    }}
+  }}
+  sg_res <- run_par(sg_tasks, function(tk) {{
+    pv <- terra::vect(data.frame(longitude = v_lon, latitude = v_lat), geom = c("longitude", "latitude"), crs = "EPSG:4326")
+    list(nm = tk$nm, dep = tk$dep, vv = as.numeric(terra::extract(terra::rast(tk$f), pv)[[2L]]))
+  }})
+  sg_vals <- list()
+  for (el in sg_res) if (is.list(el)) sg_vals[[paste0(el$nm, "__", el$dep)]] <- el$vv
+  for (nm in names(sg_map)) {{
+    v05 <- if (!is.null(sg_vals[[paste0(nm, "__0-5cm")]])) sg_vals[[paste0(nm, "__0-5cm")]] else rep(NA_real_, length(v_idx))
+    v515 <- if (!is.null(sg_vals[[paste0(nm, "__5-15cm")]])) sg_vals[[paste0(nm, "__5-15cm")]] else rep(NA_real_, length(v_idx))
     vc <- ifelse(is.finite(v05) & is.finite(v515), (v05 + 2.0 * v515) / 3.0, ifelse(is.finite(v05), v05, v515))
     fin <- vc[is.finite(vc)]
     if (length(fin) > 0L) {{
@@ -197,40 +205,38 @@ if (dir.exists(sg_dir)) {{
       if (nm == "soil_cec" && med > 90) vc <- vc / 10
       if (nm == "soil_bulk_density" && med > 10) vc <- vc / 100
     }}
-    out[[nm]] <- rep(NA_real_, n)
-    out[[nm]][v_idx] <- round(vc, 3)
+    out[[nm]] <- rep(NA_real_, n); out[[nm]][v_idx] <- round(vc, 3)
   }}
 }}
 
-# 3. 300m / 500m buffered SOLUS100 (min_bedrock_depth_buffer_cm, max_cfvo_buffer_pct, ph_q10/q90)
+# 3. 300m / 500m buffered SOLUS100 (parallelized across rasters; buf300/buf500 constructed inside each worker)
 sol_dir <- file.path(env_dir, "solus_100m")
 for (bc in c("min_bedrock_depth_buffer_cm", "max_cfvo_buffer_pct", "ph_q10_buffer", "ph_q90_buffer", "topo_tri_500m", "topo_elev_range_500m")) out[[bc]] <- rep(NA_real_, n)
 in_conus <- valid & pts$latitude >= 24.0 & pts$latitude <= 49.5 & pts$longitude >= -125.0 & pts$longitude <= -66.0
-c_idx <- which(in_conus)
+c_idx <- which(in_conus); c_lon <- pts$longitude[c_idx]; c_lat <- pts$latitude[c_idx]
 if (length(c_idx) > 0L && dir.exists(sol_dir)) {{
-  pts_c <- terra::vect(pts[c_idx, c("longitude", "latitude"), drop = FALSE], geom = c("longitude", "latitude"), crs = "EPSG:4326")
-  buf300 <- terra::buffer(pts_c, width = 300.0)
-  buf500 <- terra::buffer(pts_c, width = 500.0)
-  bd_f <- list.files(sol_dir, pattern = "anylithicdpt.*\\\\.tif$", full.names = TRUE, ignore.case = TRUE)
-  if (length(bd_f) > 0L) {{
-    r_bd <- terra::rast(bd_f[1L]); bp <- terra::project(buf300, terra::crs(r_bd))
-    ex <- terra::extract(r_bd, bp, fun = function(x) {{ xf <- x[is.finite(x)]; if (length(xf)==0L) NA_real_ else min(xf) }})[[2L]]
-    ok <- is.finite(ex) & ex >= 0; out$min_bedrock_depth_buffer_cm[c_idx[ok]] <- round(pmin(200, pmax(0, ex[ok])), 1)
-  }}
-  cf_f <- list.files(sol_dir, pattern = "fragvol_5_cm.*\\\\.tif$", full.names = TRUE, ignore.case = TRUE)
-  if (length(cf_f) > 0L) {{
-    r_cf <- terra::rast(cf_f[1L]); bp <- terra::project(buf500, terra::crs(r_cf))
-    ex <- terra::extract(r_cf, bp, fun = function(x) {{ xf <- x[is.finite(x)]; if (length(xf)==0L) NA_real_ else max(xf) }})[[2L]]
-    ok <- is.finite(ex) & ex >= 0; out$max_cfvo_buffer_pct[c_idx[ok]] <- round(pmin(100, pmax(0, ex[ok])), 1)
-  }}
-  ph_f <- list.files(sol_dir, pattern = "ph1to1h2o_5_cm.*\\\\.tif$", full.names = TRUE, ignore.case = TRUE)
-  if (length(ph_f) > 0L) {{
-    r_ph <- terra::rast(ph_f[1L]); bp <- terra::project(buf500, terra::crs(r_ph))
-    q10 <- terra::extract(r_ph, bp, fun = function(x) {{ xf <- x[is.finite(x)]; if (length(xf)==0L) NA_real_ else as.numeric(quantile(xf, 0.10)) }})[[2L]]
-    q90 <- terra::extract(r_ph, bp, fun = function(x) {{ xf <- x[is.finite(x)]; if (length(xf)==0L) NA_real_ else as.numeric(quantile(xf, 0.90)) }})[[2L]]
-    sc <- if (median(q10[is.finite(q10)], na.rm=TRUE) > 100) 100.0 else if (median(q10[is.finite(q10)], na.rm=TRUE) > 14.5) 10.0 else 1.0
-    out$ph_q10_buffer[c_idx[is.finite(q10)]] <- round(q10[is.finite(q10)] / sc, 2)
-    out$ph_q90_buffer[c_idx[is.finite(q90)]] <- round(q90[is.finite(q90)] / sc, 2)
+  sol_tasks <- Filter(Negate(is.null), list(
+    if (length(bd_f <- list.files(sol_dir, pattern = "anylithicdpt.*\\\\.tif$", full.names = TRUE, ignore.case = TRUE)) > 0L) list(kind = "bd", f = bd_f[1L], w = 300.0),
+    if (length(cf_f <- list.files(sol_dir, pattern = "fragvol_5_cm.*\\\\.tif$", full.names = TRUE, ignore.case = TRUE)) > 0L) list(kind = "cf", f = cf_f[1L], w = 500.0),
+    if (length(ph_f <- list.files(sol_dir, pattern = "ph1to1h2o_5_cm.*\\\\.tif$", full.names = TRUE, ignore.case = TRUE)) > 0L) list(kind = "ph", f = ph_f[1L], w = 500.0)
+  ))
+  sol_res <- run_par(sol_tasks, function(tk) {{
+    pts_c <- terra::vect(data.frame(longitude = c_lon, latitude = c_lat), geom = c("longitude", "latitude"), crs = "EPSG:4326")
+    r_s <- terra::rast(tk$f); bp <- terra::project(terra::buffer(pts_c, width = tk$w), terra::crs(r_s))
+    if (tk$kind == "bd") return(list(kind = "bd", v = terra::extract(r_s, bp, fun = function(x) {{ xf <- x[is.finite(x)]; if (length(xf)==0L) NA_real_ else min(xf) }})[[2L]]))
+    if (tk$kind == "cf") return(list(kind = "cf", v = terra::extract(r_s, bp, fun = function(x) {{ xf <- x[is.finite(x)]; if (length(xf)==0L) NA_real_ else max(xf) }})[[2L]]))
+    q10 <- terra::extract(r_s, bp, fun = function(x) {{ xf <- x[is.finite(x)]; if (length(xf)==0L) NA_real_ else as.numeric(quantile(xf, 0.10)) }})[[2L]]
+    q90 <- terra::extract(r_s, bp, fun = function(x) {{ xf <- x[is.finite(x)]; if (length(xf)==0L) NA_real_ else as.numeric(quantile(xf, 0.90)) }})[[2L]]
+    list(kind = "ph", q10 = q10, q90 = q90)
+  }})
+  for (el in sol_res) if (is.list(el)) {{
+    if (el$kind == "bd") {{ ok <- is.finite(el$v) & el$v >= 0; out$min_bedrock_depth_buffer_cm[c_idx[ok]] <- round(pmin(200, pmax(0, el$v[ok])), 1)
+    }} else if (el$kind == "cf") {{ ok <- is.finite(el$v) & el$v >= 0; out$max_cfvo_buffer_pct[c_idx[ok]] <- round(pmin(100, pmax(0, el$v[ok])), 1)
+    }} else if (el$kind == "ph") {{
+      fq <- el$q10[is.finite(el$q10)]; mq <- if (length(fq) > 0L) median(fq) else 0.0
+      sc <- if (mq > 100) 100.0 else if (mq > 14.5) 10.0 else 1.0
+      out$ph_q10_buffer[c_idx[is.finite(el$q10)]] <- round(el$q10[is.finite(el$q10)] / sc, 2); out$ph_q90_buffer[c_idx[is.finite(el$q90)]] <- round(el$q90[is.finite(el$q90)] / sc, 2)
+    }}
   }}
 }}
 
@@ -255,7 +261,7 @@ if (length(v_idx) > 0L && dir.exists(dem_dir)) {{
       rng_v <- suppressWarnings(as.numeric(terra::extract(rc, bv, fun = function(x) {{ xf <- x[is.finite(x)]; if (length(xf)<2L) NA_real_ else max(xf) - min(xf) }})[[2L]]))
       list(idx = rs_i, tri = round(tri_v, 3), rng = round(rng_v, 2))
     }}
-    res_l <- parallel::mclapply(matched, run_tile, mc.cores = min(w_cores, length(matched)))
+    res_l <- run_par(matched, run_tile)
     for (el in res_l) if (is.list(el) && length(el$idx) > 0L) {{
       ok1 <- is.finite(el$tri); if (any(ok1)) out$topo_tri_500m[el$idx[ok1]] <- el$tri[ok1]
       ok2 <- is.finite(el$rng); if (any(ok2)) out$topo_elev_range_500m[el$idx[ok2]] <- el$rng[ok2]
@@ -468,7 +474,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--db", type=Path, default=PROJECT_ROOT / "data" / "plantmatics.sqlite")
     ap.add_argument("--env-dir", type=Path, default=PROJECT_ROOT / "data" / "environmental")
     ap.add_argument("--backup-db", "--backup", dest="backup", type=Path, default=None)
-    ap.add_argument("--workers", type=int, default=None)
+    ap.add_argument("-j", "--workers", type=int, default=None)
     ap.add_argument("--skip-raster-backfill", action="store_true", default=False)
     args = ap.parse_args(argv)
     res = repair_environmental_cache(

@@ -48,15 +48,14 @@ audit_institutional_batch_effects_ancova <- function(df, min_obs = 5L) {
   base_clean <- base_raw & !noise_m & !pass_m & is_basal_anc
   base_valid <- if (sum(base_clean) >= 6L) base_clean else if (sum(base_raw & is_basal_anc) >= 6L) (base_raw & is_basal_anc) else base_raw
   if (sum(base_valid) < 6L) return(NULL)
-  rows_out <- list()
-  for (rc in resp_cols) {
-    rc_num <- suppressWarnings(as.numeric(df[[rc]])); valid_rc <- base_valid & is.finite(rc_num); if (sum(valid_rc) < 6L) next
+  eval_rc <- function(rc) {
+    rc_num <- suppressWarnings(as.numeric(df[[rc]])); valid_rc <- base_valid & is.finite(rc_num); if (sum(valid_rc) < 6L) return(NULL)
     sub_df <- df[valid_rc, , drop = FALSE]; sub_df[[rc]] <- rc_num[valid_rc]; sub_df$.w_ancova <- w_all[valid_rc]
     inst_tab <- table(sub_df$institutionCode); keep_inst <- names(inst_tab[inst_tab >= min_obs])
     if (length(keep_inst) >= 2L) sub_df <- sub_df[sub_df$institutionCode %in% keep_inst, , drop = FALSE]
-    if (nrow(sub_df) < 6L) next
+    if (nrow(sub_df) < 6L) return(NULL)
     sub_df$institutionCode <- droplevels(factor(sub_df$institutionCode)); sub_df$species_standardized <- droplevels(factor(sub_df$species_standardized))
-    if (nlevels(sub_df$institutionCode) < 2L) next
+    if (nlevels(sub_df$institutionCode) < 2L) return(NULL)
     is_cent_sub <- if (exists(".is_step07_centroid_coord", mode = "function")) .is_step07_centroid_coord(sub_df) else rep(FALSE, nrow(sub_df))
     has_reg <- ("regional_group" %in% names(sub_df)) && {
       rg_v <- trimws(as.character(sub_df$regional_group))
@@ -78,17 +77,18 @@ audit_institutional_batch_effects_ancova <- function(df, min_obs = 5L) {
         if (!is.na(inst_idx) && !is.na(res_idx)) { df_inst <- as.integer(aov_tab$Df[inst_idx]); ss_inst <- as.numeric(aov_tab$`Sum Sq`[inst_idx]); ss_res <- as.numeric(aov_tab$`Sum Sq`[res_idx]); f_val <- as.numeric(aov_tab$`F value`[inst_idx]); p_val <- as.numeric(aov_tab$`Pr(>F)`[inst_idx]) }
       }
     }
-    if (is.finite(df_inst) && df_inst >= 1L && is.finite(ss_inst) && is.finite(ss_res)) {
-      y_rc <- sub_df[[rc]]; ss_tot <- sum(sub_df$.w_ancova * (y_rc - stats::weighted.mean(y_rc, w = sub_df$.w_ancova))^2)
-      partial_eta_sq <- if ((ss_inst + ss_res) > 0) ss_inst / (ss_inst + ss_res) else 0.0
-      rows_out[[length(rows_out) + 1L]] <- data.frame(
-        Response = rc, Model = model_lbl, Term = "institutionCode", Df = df_inst, Sum_Sq = round(ss_inst, 4), Residual_Sum_Sq = round(ss_res, 4),
-        F_value = round(f_val, 4), P_value = signif(p_val, 4), partial_eta_sq = round(partial_eta_sq, 4),
-        R_squared = round(if (is.finite(ss_tot) && ss_tot > 0) ss_inst / ss_tot else 0.0, 4),
-        Batch_Effect_Status = ifelse(partial_eta_sq < 0.05, "Pass (<0.05)", "Exceeds 0.05"), stringsAsFactors = FALSE
-      )
-    }
+    if (!is.finite(df_inst) || df_inst < 1L || !is.finite(ss_inst) || !is.finite(ss_res)) return(NULL)
+    y_rc <- sub_df[[rc]]; ss_tot <- sum(sub_df$.w_ancova * (y_rc - stats::weighted.mean(y_rc, w = sub_df$.w_ancova))^2)
+    partial_eta_sq <- if ((ss_inst + ss_res) > 0) ss_inst / (ss_inst + ss_res) else 0.0
+    data.frame(
+      Response = rc, Model = model_lbl, Term = "institutionCode", Df = df_inst, Sum_Sq = round(ss_inst, 4), Residual_Sum_Sq = round(ss_res, 4),
+      F_value = round(f_val, 4), P_value = signif(p_val, 4), partial_eta_sq = round(partial_eta_sq, 4),
+      R_squared = round(if (is.finite(ss_tot) && ss_tot > 0) ss_inst / ss_tot else 0.0, 4),
+      Batch_Effect_Status = ifelse(partial_eta_sq < 0.05, "Pass (<0.05)", "Exceeds 0.05"), stringsAsFactors = FALSE
+    )
   }
+  nw_anc <- if (length(resp_cols) >= 4L && sum(base_valid) >= 500L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(resp_cols)) else 1L
+  rows_out <- Filter(Negate(is.null), if (nw_anc > 1L) packera_mclapply(resp_cols, eval_rc, mc.cores = nw_anc) else lapply(resp_cols, eval_rc))
   if (length(rows_out) == 0L) return(NULL)
   out_df <- do.call(rbind, rows_out); out_df$p_adj_bh <- signif(stats::p.adjust(out_df$P_value, method = "BH"), 4); out_df
 }

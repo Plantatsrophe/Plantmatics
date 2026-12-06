@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import concurrent.futures
 import os
 import re
+import threading
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Set, Union
 
@@ -225,17 +225,22 @@ def _get_packera_genus_key_gbif(timeout_seconds: float = 5.0) -> Optional[int]:
         except Exception:
             return None
 
-    executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
-    try:
-        future = executor.submit(_fetch_key)
-        res = future.result(timeout=timeout_seconds)
-        _harv._GBIF_GENUS_KEY_CACHE[cache_key] = res
-        return res
-    except Exception:
+    res_box: List[Any] = []
+    err_box: List[BaseException] = []
+    def _runner_key() -> None:
+        try:
+            res_box.append(_fetch_key())
+        except BaseException as exc:
+            err_box.append(exc)
+    th = threading.Thread(target=_runner_key, daemon=True)
+    th.start()
+    th.join(timeout=timeout_seconds)
+    if th.is_alive() or err_box or not res_box:
         _harv._GBIF_NETWORK_UNAVAILABLE = True
         return None
-    finally:
-        executor.shutdown(wait=False, cancel_futures=True)
+    res = res_box[0]
+    _harv._GBIF_GENUS_KEY_CACHE[cache_key] = res
+    return res
 
 
 def discover_genus_packera_species_gbif(limit: int = 1000) -> List[str]:
@@ -324,14 +329,19 @@ def discover_genus_packera_species_gbif(limit: int = 1000) -> List[str]:
         except Exception:
             return []
 
-    executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
-    try:
-        future = executor.submit(_fetch_species)
-        res = future.result(timeout=5.0)
-        _harv._GBIF_GENUS_SPECIES_CACHE[eff_limit] = list(res)
-        return res
-    except Exception:
+    res_box_sp: List[Any] = []
+    err_box_sp: List[BaseException] = []
+    def _runner_sp() -> None:
+        try:
+            res_box_sp.append(_fetch_species())
+        except BaseException as exc:
+            err_box_sp.append(exc)
+    th_sp = threading.Thread(target=_runner_sp, daemon=True)
+    th_sp.start()
+    th_sp.join(timeout=5.0)
+    if th_sp.is_alive() or err_box_sp or not res_box_sp:
         _harv._GBIF_NETWORK_UNAVAILABLE = True
         return []
-    finally:
-        executor.shutdown(wait=False, cancel_futures=True)
+    res = res_box_sp[0]
+    _harv._GBIF_GENUS_SPECIES_CACHE[eff_limit] = list(res)
+    return res

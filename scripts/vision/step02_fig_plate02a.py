@@ -22,7 +22,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from scripts.vision.step02_fig_ect_exemplars import (
     _render_lm3_ect_rgb, _render_lm3_silhouette_card, export_taxon_ect_exemplars, filter_canonical_cauline_exemplar_pool,
 )
-from scripts.vision.step02_fig_parallel_utils import batch_screen_smooth_closed_masks
+from scripts.vision.step02_fig_parallel_utils import batch_screen_smooth_closed_masks, prepare_plate02a_tile_cards
 from scripts.vision.step02_fig_style_assets import (
     _atomic_save_matplotlib_fig, _discover_downstream_table, _is_valid_smooth_closed_mask,
     _load_mask_or_contour_u8, _parse_bool_val, _resolve_asset_path, _resolve_facade_hook,
@@ -321,18 +321,24 @@ def render_plate02a_and_ect_cache(ctx: Dict[str, Any], out_dir: Path, save_fig_f
         else ["Basal Medoid (LM3 RGB Cutout)", "Basal Landmark / Mask Silhouette", "Cauline Medoid (LM3 RGB Cutout)"]
     )
 
-    for r_idx, sp_name in enumerate(active_taxa):
+    hooks_unpatched = (
+        resolve_fn is _ORIG_RESOLVE_ASSET_PATH and load_mask_fn is _ORIG_LOAD_MASK
+        and render_ect_fn is _ORIG_RENDER_ECT and render_sil_fn is _ORIG_RENDER_SIL
+    )
+
+    def _prepare_taxon_tiles(item: Tuple[int, str]) -> Tuple[int, str, int, Optional[str], List[Tuple[str, str, Optional[np.ndarray], Optional[np.ndarray], str, str, str]]]:
+        r_idx, sp_name = item
         sp_all = df[df["species_clean"] == sp_name]
         sp_clean = sp_all[sp_all["exemplar_ok"]]
+        warn_msg: Optional[str] = None
         if len(sp_clean) == 0:
             n_missing = sum(1 for _, r_chk in sp_all.iterrows() if resolve_fn(r_chk.get("mask_path", ""), out_dir) is None)
             if n_missing > 0:
-                logger.warning(f"fig02a: {n_missing} / {len(sp_all)} {sp_name} extracted leaves have no resolvable mask/contour asset on disk.")
+                warn_msg = f"fig02a: {n_missing} / {len(sp_all)} {sp_name} extracted leaves have no resolvable mask/contour asset on disk."
         col_hex, _ = style_map[sp_name]
 
         basal_pool = sp_clean[sp_clean["zone_clean"] == "basal"]
         if len(basal_pool) == 0 and len(sp_all[sp_all["zone_clean"] == "basal"]) > 0:
-            # Only fall back if masks were synthetic/empty path (never admit flagged outliers/clipped masks)
             sp_basal_only = sp_all[sp_all["zone_clean"] == "basal"]
             empty_mask_flags = pd.Series(
                 [not bool(str(pv or "").strip()) for pv in sp_basal_only.get("mask_path", pd.Series("", index=sp_basal_only.index))],
@@ -344,42 +350,21 @@ def render_plate02a_and_ect_cache(ctx: Dict[str, Any], out_dir: Path, save_fig_f
 
         if not has_cauline_any:
             q_rows = _pick_distinct_quantile_rows(basal_pool, [0.24, 0.50, 0.80])
-            tile_specs = [
-                ("leaf", q_rows[0], False, "20th %ile (Compact)"),
-                ("leaf", q_rows[1], True, "50th %ile (Medoid RGB)"),
-                ("leaf", q_rows[2], False, "80th %ile (Dissected)"),
-            ]
+            tile_specs = [("leaf", q_rows[0], False, "20th %ile (Compact)"), ("leaf", q_rows[1], True, "50th %ile (Medoid RGB)"), ("leaf", q_rows[2], False, "80th %ile (Dissected)")]
         else:
             b_rows = _pick_distinct_quantile_rows(basal_pool, [0.50, 0.80])
             c_rows = _pick_distinct_quantile_rows(cauline_pool, [0.50])
             b_med = _evict_taped_medoid_if_needed(b_rows[0], basal_pool, out_dir, load_mask_fn)
             c_med = _evict_taped_medoid_if_needed(c_rows[0], cauline_pool, out_dir, load_mask_fn)
-            tile_specs = [
-                ("leaf", b_med, True, "Basal Medoid (RGB)"),
-                ("leaf", b_rows[1] if b_rows[1] is not None else b_med, False, "Basal Mask / Landmarks"),
-                ("leaf", c_med, True, "Cauline Medoid (RGB)"),
-            ]
+            tile_specs = [("leaf", b_med, True, "Basal Medoid (RGB)"), ("leaf", b_rows[1] if b_rows[1] is not None else b_med, False, "Basal Mask / Landmarks"), ("leaf", c_med, True, "Cauline Medoid (RGB)")]
 
         tile_cache: Dict[Tuple[Any, bool], Tuple[Optional[np.ndarray], Optional[np.ndarray]]] = {}
+        prepared: List[Tuple[str, str, Optional[np.ndarray], Optional[np.ndarray], str, str, str]] = []
         for c_idx, (kind, row_sel, prefer_rgb, sub_tag) in enumerate(tile_specs):
-            ax = fig_a.add_subplot(gs_a[r_idx, c_idx])
-            ax.set_xticks([])
-            ax.set_yticks([])
-            for sp_edge in ax.spines.values():
-                sp_edge.set_edgecolor("#e5e7eb")
-                sp_edge.set_linewidth(0.8)
-
-            if c_idx == 0:
-                wrapped_sp = re.sub(r"\s+(subsp\.|var\.|f\.)\s+", r"\n\1 ", format_icn_taxon_mathtext(sp_name, abbreviate_genus=True))
-                ax.set_ylabel(f"{wrapped_sp}\n(n = {len(sp_all)} leaves)", fontsize=8.2, color="#111827", rotation=0, ha="right", va="center", labelpad=12)
-
             top_tag = col_headers[c_idx] if r_idx == 0 else sub_tag
             if row_sel is None:
-                ax.set_facecolor("#f9fafb")
-                ax.text(0.5, 0.5, "No clean organ\nin cohort", ha="center", va="center", fontsize=7.5, color="#9ca3af", transform=ax.transAxes)
-                ax.set_title(f"{top_tag}\nN/A", fontsize=7.4, color="#6b7280", pad=3)
+                prepared.append((kind, top_tag, None, None, "No clean organ\nin cohort", f"{top_tag}\nN/A", "#6b7280"))
                 continue
-
             cat_lbl = str(row_sel.get("cat_clean", row_sel.get("catalogNumber", "")))
             lid_lbl = int(float(row_sel.get("leaf_id", 1))) if pd.notna(row_sel.get("leaf_id", 1)) else 1
             need_rgb = bool(kind != "ect" and prefer_rgb)
@@ -391,39 +376,44 @@ def render_plate02a_and_ect_cache(ctx: Dict[str, Any], out_dir: Path, save_fig_f
                 mask_u8, rgb_patch = load_mask_fn(row_sel, out_dir, want_rgb=need_rgb) if load_mask_fn is _ORIG_LOAD_MASK else load_mask_fn(row_sel, out_dir)
                 tile_cache[(row_sel.name, need_rgb)] = (mask_u8, rgb_patch)
             if mask_u8 is None or int(np.count_nonzero(mask_u8)) == 0:
-                ax.set_facecolor("#f9fafb")
-                ax.text(0.5, 0.5, f"{cat_lbl}\n(mask unavailable)", ha="center", va="center", fontsize=7.5, color="#9ca3af", transform=ax.transAxes)
-                ax.set_title(f"{top_tag}\n{cat_lbl} (L{lid_lbl})", fontsize=7.4, color="#374151", pad=3)
+                prepared.append((kind, top_tag, None, None, f"{cat_lbl}\n(mask unavailable)", f"{top_tag}\n{cat_lbl} (L{lid_lbl})", "#374151"))
                 continue
-
+            ar_v, sol_v = pd.to_numeric(row_sel.get("ar_clean", np.nan), errors="coerce"), pd.to_numeric(row_sel.get("solidity_clean", np.nan), errors="coerce")
+            stat_s = f"L/W={float(ar_v):.2f}, Sol={float(sol_v):.2f}" if (pd.notna(ar_v) and pd.notna(sol_v)) else f"L{lid_lbl}"
+            title_s = f"{top_tag}\n{cat_lbl} ({stat_s})"
             if kind == "ect":
-                ect_card = render_ect_fn(mask_u8, n_dirs=160, size=320)
-                if ect_card is not None:
-                    ax.imshow(ect_card)
-                else:
-                    ax.text(0.5, 0.5, "ECT unavailable", ha="center", va="center", fontsize=7.5, transform=ax.transAxes)
+                prepared.append((kind, top_tag, None, mask_u8, "ECT unavailable", title_s, "#1f2937"))
             else:
                 px_mm = pd.to_numeric(row_sel.get("pixels_per_mm", np.nan), errors="coerce")
                 is_cal = _parse_bool_val(row_sel.get("is_calibrated_mm", False)) and str(row_sel.get("scale_source", "")).strip().lower() not in {"mp_estimated", "predicted_from_megapixels", "uncalibrated", "tick_lattice_unboxed"}
-                is_type_row = _parse_bool_val(row_sel.get("is_type_specimen", False)) or (
-                    str(row_sel.get("type_status", "")).strip().lower() not in {"", "none", "nan", "na", "not a type"}
-                )
+                is_type_row = _parse_bool_val(row_sel.get("is_type_specimen", False)) or (str(row_sel.get("type_status", "")).strip().lower() not in {"", "none", "nan", "na", "not a type"})
                 try:
-                    leaf_card = render_sil_fn(
-                        mask_u8, rgb_patch, accent_hex=col_hex, pixels_per_mm=float(px_mm) if pd.notna(px_mm) else None,
-                        is_calibrated=is_cal, card_size=320, prefer_rgb=prefer_rgb, is_type=is_type_row,
-                    )
+                    leaf_card = render_sil_fn(mask_u8, rgb_patch, accent_hex=col_hex, pixels_per_mm=float(px_mm) if pd.notna(px_mm) else None, is_calibrated=is_cal, card_size=320, prefer_rgb=prefer_rgb, is_type=is_type_row)
                 except TypeError:
-                    leaf_card = render_sil_fn(
-                        mask_u8, rgb_patch, accent_hex=col_hex, pixels_per_mm=float(px_mm) if pd.notna(px_mm) else None,
-                        is_calibrated=is_cal, card_size=320, prefer_rgb=prefer_rgb,
-                    )
-                ax.imshow(leaf_card)
+                    leaf_card = render_sil_fn(mask_u8, rgb_patch, accent_hex=col_hex, pixels_per_mm=float(px_mm) if pd.notna(px_mm) else None, is_calibrated=is_cal, card_size=320, prefer_rgb=prefer_rgb)
+                prepared.append((kind, top_tag, leaf_card, None, "", title_s, "#1f2937"))
+        return r_idx, sp_name, len(sp_all), warn_msg, prepared
 
-            ar_v = pd.to_numeric(row_sel.get("ar_clean", np.nan), errors="coerce")
-            sol_v = pd.to_numeric(row_sel.get("solidity_clean", np.nan), errors="coerce")
-            stat_s = f"L/W={float(ar_v):.2f}, Sol={float(sol_v):.2f}" if (pd.notna(ar_v) and pd.notna(sol_v)) else f"L{lid_lbl}"
-            ax.set_title(f"{top_tag}\n{cat_lbl} ({stat_s})", fontsize=7.3, color="#1f2937", pad=3)
+    taxon_tiles = prepare_plate02a_tile_cards(list(enumerate(active_taxa)), _prepare_taxon_tiles, hooks_unpatched=hooks_unpatched)
+    for r_idx, sp_name, n_all, warn_msg, prepared in taxon_tiles:
+        if warn_msg:
+            logger.warning(warn_msg)
+        for c_idx, (kind, _top_tag, card_rgb, ect_mask, empty_msg, title_s, title_col) in enumerate(prepared):
+            ax = fig_a.add_subplot(gs_a[r_idx, c_idx])
+            ax.set_xticks([]); ax.set_yticks([])
+            for sp_edge in ax.spines.values():
+                sp_edge.set_edgecolor("#e5e7eb"); sp_edge.set_linewidth(0.8)
+            if c_idx == 0:
+                wrapped_sp = re.sub(r"\s+(subsp\.|var\.|f\.)\s+", r"\n\1 ", format_icn_taxon_mathtext(sp_name, abbreviate_genus=True))
+                ax.set_ylabel(f"{wrapped_sp}\n(n = {n_all} leaves)", fontsize=8.2, color="#111827", rotation=0, ha="right", va="center", labelpad=12)
+            if kind == "ect" and ect_mask is not None:
+                card_rgb = render_ect_fn(ect_mask, n_dirs=160, size=320)
+            if card_rgb is not None:
+                ax.imshow(card_rgb)
+            else:
+                ax.set_facecolor("#f9fafb")
+                ax.text(0.5, 0.5, empty_msg, ha="center", va="center", fontsize=7.5, color="#9ca3af", transform=ax.transAxes)
+            ax.set_title(title_s, fontsize=7.3 if card_rgb is not None else 7.4, color=title_col, pad=3)
 
     fig_a.suptitle("Step 02: Native LeafMachine3 Basal & Cauline Organ Exemplars", fontsize=11.5, fontweight="bold")
     fig02a_png = saver(fig_a, out_dir / "fig02a_lm3_organ_and_ect_exemplars", dpi=300)

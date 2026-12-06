@@ -1,18 +1,5 @@
 #!/usr/bin/env python3
-"""
-===============================================================================
-Module: step02_lm3_parallel_parceler.py
-Project: Plantmatics: Integrative Taxonomic Delimitation Pipeline
-Affiliation: University of North Carolina at Chapel Hill Herbarium (NCU)
-
-Description:
-    Multi-process Phase 2B/2C LeafMachine3 SQLite parceler and Packera readout
-    engine. Streams specimen sheets across a `ProcessPoolExecutor` with live
-    `/proc/meminfo` memory backpressure (`~250 GB` ceiling with `>= 16 GiB`
-    OS/IDE safety reserve) and commits `500`-voucher batch transactions to
-    `data/plantmatics.sqlite`.
-===============================================================================
-"""
+"""Multi-process Phase 2B/2C LeafMachine3 SQLite parceler and Packera readout engine with RAM backpressure."""
 
 from __future__ import annotations
 
@@ -26,6 +13,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 import cv2
 
+from scripts.core.config import resolve_max_workers
 from scripts.core.io_utils import open_sqlite_readonly
 from scripts.vision.step02_lm3_db_parceler import parcel_lm3_specimen_sheet
 from scripts.vision.step02_packera_organismal_readout import assemble_packera_voucher_readout
@@ -57,18 +45,14 @@ def _mem_available_gib() -> float:
 
 
 def _init_parcel_worker(
-    lm3_db_str: str,
-    reports_dir_str: str,
-    output_dir_str: str,
-    ect_enabled: bool,
-    ect_num_dirs: int,
-    ect_num_thetas: int,
-    ruler_calibrations: Any,
-    pipe_cfg: Any,
-    save_debug_crops: bool,
-    cap_patches_str: str,
+    lm3_db_str: str, reports_dir_str: str, output_dir_str: str, ect_enabled: bool,
+    ect_num_dirs: int, ect_num_thetas: int, ruler_calibrations: Any, pipe_cfg: Any,
+    save_debug_crops: bool, cap_patches_str: str, is_worker: bool = True,
 ) -> None:
-    cv2.setNumThreads(1)
+    if is_worker:
+        cv2.setNumThreads(1)
+        for _k in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "PLANTMATICS_IN_FORK_WORKER"):
+            os.environ[_k] = "1"
     conn = open_sqlite_readonly(lm3_db_str, row_factory=sqlite3.Row)
     spec_by_stem = {str(r["image_stem"]): r for r in conn.execute("SELECT * FROM specimen").fetchall()}
     _W_STATE.clear()
@@ -136,7 +120,10 @@ def run_parallel_lm3_parcel_and_readout(
 ) -> int:
     """Parcel all `active_map` sheets across CPU workers with `>= 16 GiB` free-RAM guard (~250 GB budget)."""
     items = list(active_map.items())
-    n_workers = max(1, min(int(getattr(pipe, "threads", 0) or os.cpu_count() or 8), len(items)))
+    pw_ov = getattr(pipe, "post_workers_override", None)
+    t_req = int(pw_ov) if (pw_ov is not None and int(pw_ov) >= 1) else getattr(pipe, "threads", None)
+    max_w = resolve_max_workers() if not t_req else (1 if os.environ.get("PLANTMATICS_IN_FORK_WORKER") == "1" else int(t_req))
+    n_workers = max(1, min(max_w, len(items)))
     min_free_gib = float(os.environ.get("PLANTMATICS_MIN_FREE_RAM_GIB", "16.0") or 16.0)
     max_inflight = max(n_workers * 8, 512)
     pending_batch: List[Tuple[str, str, List[Dict[str, Any]], Optional[Dict[str, Any]]]] = []
@@ -179,6 +166,7 @@ def run_parallel_lm3_parcel_and_readout(
             str(lm3_db_p), str(rep_dir), str(pipe.output_dir), bool(pipe.ect_enabled),
             int(pipe.ect_num_dirs), int(pipe.ect_num_thetas), pipe.ruler_calibrations,
             pipe.config, bool(pipe.save_debug_crops), str(pipe.capitula_patches_dir),
+            is_worker=False,
         )
         try:
             for it in items:
@@ -200,16 +188,20 @@ def run_parallel_lm3_parcel_and_readout(
             pipe.config, bool(pipe.save_debug_crops), str(pipe.capitula_patches_dir),
         ),
     ) as pool:
-        inflight: set[Future[Any]] = set()
-        idx = 0
+        inflight: Dict[Future[Any], int] = {}
+        ready: Dict[int, Any] = {}
+        idx = next_emit = 0
         while idx < len(items) or inflight:
-            while idx < len(items) and len(inflight) < max_inflight and (_mem_available_gib() >= min_free_gib or len(inflight) < n_workers):
-                inflight.add(pool.submit(_parcel_and_readout_worker, items[idx]))
+            while idx < len(items) and (len(inflight) + len(ready)) < max_inflight and (_mem_available_gib() >= min_free_gib or len(inflight) < n_workers):
+                inflight[pool.submit(_parcel_and_readout_worker, items[idx])] = idx
                 idx += 1
             if inflight:
-                done, inflight = wait(inflight, return_when=FIRST_COMPLETED)
+                done, _ = wait(inflight, return_when=FIRST_COMPLETED)
                 for fut in done:
-                    _consume(fut.result())
+                    ready[inflight.pop(fut)] = fut.result()
+                while next_emit in ready:
+                    _consume(ready.pop(next_emit))
+                    next_emit += 1
     _flush_sql_batch()
     return processed_count
 

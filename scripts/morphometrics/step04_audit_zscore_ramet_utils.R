@@ -22,8 +22,9 @@ chisq_wilson_hilferty_z_r <- function(d2_vec, df_vec) {
 
 .compute_step04_allometry_anova_r <- function(Y, gold_df, permutations = 999L) {
   anova_df <- NULL; pw_df <- NULL
+  rr_par <- if (nrow(gold_df) >= 96L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, ceiling(permutations / 25L)) else FALSE
+  if (is.numeric(rr_par) && rr_par <= 1L) rr_par <- FALSE
   if (requireNamespace("RRPP", quietly = TRUE) && nlevels(gold_df$scientificName) >= 2L) {
-    rr_par <- if (nrow(gold_df) >= 96L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, ceiling(permutations / 25L)) else FALSE
     fit_rrpp <- .run_lm_rrpp_pinned(Y, gold_df$log_centsize, gold_df$scientificName, gold_df$eff_weight, permutations, rr_par)
     if (!is.null(fit_rrpp)) {
       anova_df <- as.data.frame(anova(fit_rrpp)$table); anova_df$Term <- rownames(anova_df); rownames(anova_df) <- NULL
@@ -32,7 +33,14 @@ chisq_wilson_hilferty_z_r <- function(d2_vec, df_vec) {
     }
   }
   if (is.null(anova_df) && requireNamespace("vegan", quietly = TRUE) && nlevels(gold_df$scientificName) >= 2L) {
-    af <- tryCatch(vegan::adonis2(Y ~ log_centsize * scientificName, data = gold_df, permutations = permutations, method = "euclidean", by = "terms"), error = function(e) NULL)
+    ad_par <- if (is.numeric(rr_par) && rr_par > 1L) as.integer(rr_par) else 1L
+    af <- local({
+      keys <- c("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "RCPP_PARALLEL_NUM_THREADS")
+      old_e <- Sys.getenv(keys, unset = NA_character_)
+      on.exit(for (nm in keys) if (is.na(old_e[[nm]])) Sys.unsetenv(nm) else do.call(Sys.setenv, stats::setNames(list(old_e[[nm]]), nm)), add = TRUE)
+      Sys.setenv(OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1", MKL_NUM_THREADS = "1", VECLIB_MAXIMUM_THREADS = "1", RCPP_PARALLEL_NUM_THREADS = "1")
+      tryCatch(vegan::adonis2(Y ~ log_centsize * scientificName, data = gold_df, permutations = permutations, method = "euclidean", by = "terms", parallel = ad_par), error = function(e) NULL)
+    })
     if (!is.null(af)) { anova_df <- as.data.frame(af); anova_df$Term <- rownames(anova_df); rownames(anova_df) <- NULL; if ("F.Model" %in% names(anova_df)) anova_df$F <- anova_df$F.Model; if ("Pr(>F)" %in% names(anova_df)) anova_df$p_value <- anova_df[["Pr(>F)"]] }
   }
   if (is.null(anova_df)) {

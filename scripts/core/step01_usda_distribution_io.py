@@ -7,6 +7,7 @@ Description:
 
 from __future__ import annotations
 
+import concurrent.futures
 from datetime import datetime, timezone
 import json
 import logging
@@ -17,6 +18,7 @@ import sqlite3
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple, Union
 import urllib.parse
 
+from scripts.core.config import resolve_max_workers
 from scripts.core.step01_usda_csv_parser import (  # noqa: F401
     _convert_usda_json_records_to_csv,
     _normalize_usda_distribution_payload,
@@ -208,19 +210,67 @@ def fetch_or_load_usda_taxon_range(
     force_refresh: bool = False,
     logger: Optional[logging.Logger] = None,
 ) -> Dict[str, Any]:
-    """
-    Load or download the unioned USDA PLANTS county range for `canonical_packera`
-    across all mapped USDA symbols and synonyms, persisting to CSV cache and SQLite.
-    """
+    """Load or download the unioned USDA PLANTS county range for `canonical_packera`."""
+    return _prefetch_usda_taxon_ranges_impl(
+        unique_taxa=[canonical_packera],
+        canon_to_syns={canonical_packera: list(synonym_names or ())},
+        cache_dir=cache_dir, db_path=db_path, workspace_dir=workspace_dir,
+        allow_network=allow_network, force_refresh=force_refresh, logger=logger,
+    )[canonical_packera]
+
+
+def _is_callable_mocked(fn: Any, expected_module: str) -> bool:
+    return bool(
+        fn is None or hasattr(fn, "_mock_name") or hasattr(fn, "assert_called")
+        or getattr(fn, "__module__", "") != expected_module
+    )
+
+
+def prefetch_usda_taxon_ranges_batch(
+    unique_taxa: Sequence[str],
+    canon_to_syns: Mapping[str, Sequence[str]],
+    *,
+    cache_dir: Optional[Path] = None,
+    db_path: Optional[Union[str, Path]] = None,
+    workspace_dir: Path = PROJECT_ROOT,
+    allow_network: bool = True,
+    force_refresh: bool = False,
+    logger: Optional[logging.Logger] = None,
+) -> Dict[str, Dict[str, Any]]:
+    """Batch-load cached USDA taxon ranges and concurrently prefetch cache-miss symbols with single-transaction SQLite persistence."""
+    import scripts.core.usda_plants_ranges as _usda
+
+    if _is_callable_mocked(_usda.fetch_or_load_usda_taxon_range, __name__):
+        return {
+            tx: _usda.fetch_or_load_usda_taxon_range(
+                canonical_packera=tx, synonym_names=canon_to_syns.get(tx, ()), cache_dir=cache_dir,
+                db_path=db_path, workspace_dir=workspace_dir, allow_network=allow_network,
+                force_refresh=force_refresh, logger=logger,
+            ) for tx in unique_taxa
+        }
+    return _prefetch_usda_taxon_ranges_impl(
+        unique_taxa=unique_taxa, canon_to_syns=canon_to_syns, cache_dir=cache_dir, db_path=db_path,
+        workspace_dir=workspace_dir, allow_network=allow_network, force_refresh=force_refresh, logger=logger,
+    )
+
+
+def _prefetch_usda_taxon_ranges_impl(
+    unique_taxa: Sequence[str],
+    canon_to_syns: Mapping[str, Sequence[str]],
+    *,
+    cache_dir: Optional[Path] = None,
+    db_path: Optional[Union[str, Path]] = None,
+    workspace_dir: Path = PROJECT_ROOT,
+    allow_network: bool = True,
+    force_refresh: bool = False,
+    logger: Optional[logging.Logger] = None,
+) -> Dict[str, Dict[str, Any]]:
     import scripts.core.usda_plants_ranges as _usda
 
     eff_cache_dir = Path(cache_dir) if cache_dir is not None else (Path(workspace_dir) / "data" / "environmental" / "usda_plants")
     dist_dir = eff_cache_dir / "distributions"
-
-    # 1. Check SQLite cache first unless force_refresh=True
     use_sqlite = db_path is not None or (
-        os.environ.get("PLANTMATICS_DEMO_MODE") != "1"
-        and os.environ.get("PACKERA_DEMO_MODE") != "1"
+        os.environ.get("PLANTMATICS_DEMO_MODE") != "1" and os.environ.get("PACKERA_DEMO_MODE") != "1"
         and _usda.is_canonical_or_explicit_db_context(eff_cache_dir, workspace_root=workspace_dir)
     )
     resolved_db: Optional[Union[str, Path]] = None
@@ -230,131 +280,135 @@ def fetch_or_load_usda_taxon_range(
         except Exception:
             resolved_db = None
 
+    taxon_ranges: Dict[str, Dict[str, Any]] = {}
+    pending_sql: List[Tuple[str, List[Dict[str, Any]]]] = []
     if not force_refresh and resolved_db is not None and resolved_db != ":memory:" and Path(resolved_db).is_file():
         try:
-            conn = _usda.get_db_connection(db_path=resolved_db, read_only=True, workspace_root=workspace_dir)
+            conn_r = _usda.get_db_connection(db_path=resolved_db, read_only=True, workspace_root=workspace_dir)
             try:
-                cached_sql = _usda._load_taxon_range_from_sqlite(conn, canonical_packera)
-                if cached_sql is not None and (cached_sql["counties"] or cached_sql["state_only_states"]):
-                    return cached_sql
+                for tx in unique_taxa:
+                    cached = _usda._load_taxon_range_from_sqlite(conn_r, tx)
+                    if cached is not None and (cached["counties"] or cached["state_only_states"]):
+                        taxon_ranges[tx] = cached
             finally:
-                conn.close()
+                conn_r.close()
         except Exception:
             pass
 
-    # 2. Check taxon-named local CSV override/cache `<Packera_epithet>.csv` if present
-    slug_csv = dist_dir / f"{re.sub(r'[^A-Za-z0-9_-]+', '_', canonical_packera.strip())}.csv"
-    if not force_refresh and slug_csv.is_file() and slug_csv.stat().st_size > 0:
-        parsed_slug = _usda.parse_usda_distribution_csv(
-            slug_csv.read_text(encoding="utf-8-sig", errors="replace"),
-            default_symbol=canonical_packera.upper(),
-        )
-        syms = sorted({str(r["usda_symbol"]) for r in parsed_slug["rows"] if r.get("usda_symbol")})
-        aug_slug_counties = _usda._augment_documented_counties(
-            canonical_packera,
-            set(parsed_slug["counties"]),
-            set(parsed_slug["documented_states"]),
-        )
-        result_slug = {
-            "canonical_packera": canonical_packera,
-            "symbols": syms,
-            "counties": aug_slug_counties,
-            "state_only_states": parsed_slug["state_only_states"],
-            "documented_states": parsed_slug["documented_states"],
-        }
-        if resolved_db is not None and parsed_slug["rows"]:
-            try:
-                conn_w = _usda.get_db_connection(db_path=resolved_db, init_schema=True, workspace_root=workspace_dir)
-                try:
-                    _usda._persist_taxon_range_to_sqlite(conn_w, canonical_packera, parsed_slug["rows"])
-                finally:
-                    conn_w.close()
-            except Exception:
-                pass
-        return result_slug
-
-    # 3. Resolve USDA symbol(s) via checklist / PlantSearch API
-    symbols = _usda.resolve_usda_symbols_for_taxon(
-        canonical_packera=canonical_packera,
-        synonym_names=synonym_names,
-        cache_dir=eff_cache_dir,
-        db_path=resolved_db,
-        allow_network=allow_network,
-        logger=logger,
-    )
-    if not symbols:
-        return {
-            "canonical_packera": canonical_packera,
-            "symbols": [],
-            "counties": set(),
-            "state_only_states": set(),
-            "documented_states": set(),
-        }
-
-    all_counties: Set[str] = set()
-    all_state_only: Set[str] = set()
-    all_doc_states: Set[str] = set()
-    all_rows: List[Dict[str, Any]] = []
-
-    for sym in symbols:
-        sym_csv_path = dist_dir / f"{sym}.csv"
-        csv_text: Optional[str] = None
-        if not force_refresh and sym_csv_path.is_file() and sym_csv_path.stat().st_size > 0:
-            try:
-                csv_text = sym_csv_path.read_text(encoding="utf-8-sig", errors="replace")
-            except Exception:
-                csv_text = None
-
-        if csv_text is not None:
-            probe_cached = _usda.parse_usda_distribution_csv(csv_text, default_symbol=sym)
-            if not probe_cached["counties"] and not probe_cached["state_only_states"] and allow_network:
-                csv_text = None
-
-        if csv_text is None and allow_network and not _usda._USDA_NETWORK_UNAVAILABLE:
-            csv_text = _usda._fetch_usda_symbol_distribution_csv(sym, timeout=15.0)
-            if csv_text:
-                try:
-                    _usda.atomic_write_text(sym_csv_path, csv_text)
-                except Exception as exc:
-                    if logger:
-                        logger.debug(f"Could not write cached USDA CSV {sym_csv_path}: {exc}")
-
-        if not csv_text:
+    miss_taxa: List[str] = []
+    for tx in unique_taxa:
+        if tx in taxon_ranges:
             continue
+        slug_csv = dist_dir / f"{re.sub(r'[^A-Za-z0-9_-]+', '_', tx.strip())}.csv"
+        if not force_refresh and slug_csv.is_file() and slug_csv.stat().st_size > 0:
+            parsed_slug = _usda.parse_usda_distribution_csv(slug_csv.read_text(encoding="utf-8-sig", errors="replace"), default_symbol=tx.upper())
+            taxon_ranges[tx] = {
+                "canonical_packera": tx,
+                "symbols": sorted({str(r["usda_symbol"]) for r in parsed_slug["rows"] if r.get("usda_symbol")}),
+                "counties": _usda._augment_documented_counties(tx, set(parsed_slug["counties"]), set(parsed_slug["documented_states"])),
+                "state_only_states": parsed_slug["state_only_states"], "documented_states": parsed_slug["documented_states"],
+            }
+            if parsed_slug["rows"]:
+                pending_sql.append((tx, parsed_slug["rows"]))
+        else:
+            miss_taxa.append(tx)
 
-        parsed = _usda.parse_usda_distribution_csv(csv_text, default_symbol=sym)
-        all_counties.update(parsed["counties"])
-        all_state_only.update(parsed["state_only_states"])
-        all_doc_states.update(parsed["documented_states"])
-        all_rows.extend(parsed["rows"])
+    if miss_taxa:
+        _usda.load_or_fetch_plantlst_index(cache_dir=eff_cache_dir, allow_network=allow_network, logger=logger)
+        tx_to_syms = {
+            tx: _usda.resolve_usda_symbols_for_taxon(canonical_packera=tx, synonym_names=canon_to_syns.get(tx, ()), cache_dir=eff_cache_dir, db_path=resolved_db, allow_network=allow_network, logger=logger)
+            for tx in miss_taxa
+        }
+        sym_csv_map: Dict[str, Optional[str]] = {}
+        miss_syms: List[str] = []
+        for syms in tx_to_syms.values():
+            for sym in syms:
+                if sym in sym_csv_map:
+                    continue
+                sym_p = dist_dir / f"{sym}.csv"
+                txt_c: Optional[str] = None
+                if not force_refresh and sym_p.is_file() and sym_p.stat().st_size > 0:
+                    try:
+                        txt_c = sym_p.read_text(encoding="utf-8-sig", errors="replace")
+                    except Exception:
+                        txt_c = None
+                if txt_c is not None:
+                    probe = _usda.parse_usda_distribution_csv(txt_c, default_symbol=sym)
+                    if not probe["counties"] and not probe["state_only_states"] and allow_network:
+                        txt_c = None
+                sym_csv_map[sym] = txt_c
+                if txt_c is None:
+                    miss_syms.append(sym)
+        http_mocked = (
+            _is_callable_mocked(_usda._http_get_text, "scripts.core.usda_plants_ranges")
+            or _is_callable_mocked(_usda._http_post_text, "scripts.core.usda_plants_ranges")
+            or _is_callable_mocked(_usda._http_post_json, "scripts.core.usda_plants_ranges")
+            or _is_callable_mocked(_usda._fetch_usda_symbol_distribution_csv, __name__)
+            or _is_callable_mocked(_usda.urllib.request.urlopen, "urllib.request")
+        )
+        if miss_syms and allow_network and not _usda._is_usda_network_unavailable():
+            def _fetch_sym(sym_k: str) -> Tuple[str, Optional[str]]:
+                txt_f = _usda._fetch_usda_symbol_distribution_csv(sym_k, timeout=15.0)
+                if txt_f:
+                    try:
+                        _usda.atomic_write_text(dist_dir / f"{sym_k}.csv", txt_f)
+                    except Exception:
+                        pass
+                return sym_k, txt_f
+            n_w = min(resolve_max_workers(default=8, cap=8), len(miss_syms)) if (not http_mocked and len(miss_syms) > 1) else 1
+            if n_w > 1:
+                with concurrent.futures.ThreadPoolExecutor(max_workers=n_w) as pool:
+                    for s_k, s_txt in pool.map(_fetch_sym, miss_syms):
+                        sym_csv_map[s_k] = s_txt
+            else:
+                for s_k in miss_syms:
+                    _, sym_csv_map[s_k] = _fetch_sym(s_k)
+        for tx in miss_taxa:
+            syms = tx_to_syms.get(tx, [])
+            if not syms:
+                taxon_ranges[tx] = {"canonical_packera": tx, "symbols": [], "counties": set(), "state_only_states": set(), "documented_states": set()}
+                continue
+            all_c: Set[str] = set(); all_so: Set[str] = set(); all_ds: Set[str] = set(); all_r: List[Dict[str, Any]] = []
+            for sym in syms:
+                if txt_s := sym_csv_map.get(sym):
+                    parsed = _usda.parse_usda_distribution_csv(txt_s, default_symbol=sym)
+                    all_c.update(parsed["counties"]); all_so.update(parsed["state_only_states"]); all_ds.update(parsed["documented_states"]); all_r.extend(parsed["rows"])
+            all_so = {st for st in all_so if not any(ck.startswith(f"{st}|") for ck in all_c)}
+            filt_r = [r for r in all_r if not (r.get("is_state_only") and r.get("state_norm") not in all_so)]
+            if filt_r:
+                pending_sql.append((tx, filt_r))
+            taxon_ranges[tx] = {
+                "canonical_packera": tx, "symbols": syms,
+                "counties": _usda._augment_documented_counties(tx, all_c, all_ds),
+                "state_only_states": all_so, "documented_states": all_ds,
+            }
 
-    # Any state with >=1 county record across synonyms is county-resolved rather than state-only
-    all_state_only = {
-        st for st in all_state_only
-        if not any(ck.startswith(f"{st}|") for ck in all_counties)
-    }
-    filtered_rows = [
-        r for r in all_rows
-        if not (r.get("is_state_only") and r.get("state_norm") not in all_state_only)
-    ]
-
-    if resolved_db is not None and filtered_rows:
+    if resolved_db is not None and pending_sql:
         try:
             conn_w = _usda.get_db_connection(db_path=resolved_db, init_schema=True, workspace_root=workspace_dir)
             try:
-                _usda._persist_taxon_range_to_sqlite(conn_w, canonical_packera, filtered_rows)
+                if len(pending_sql) == 1:
+                    _usda._persist_taxon_range_to_sqlite(conn_w, pending_sql[0][0], pending_sql[0][1])
+                else:
+                    now_iso = datetime.now(timezone.utc).isoformat()
+                    batch_payload: List[Tuple[str, str, str, str, Optional[str], Optional[str], int, str]] = []
+                    for tx, rows_tx in pending_sql:
+                        for r in rows_tx:
+                            st_n, co_n, sym_u = str(r.get("state_norm") or "").strip().lower(), str(r.get("county_norm") or "").strip().lower(), str(r.get("usda_symbol") or "").strip().upper()
+                            if st_n and sym_u:
+                                batch_payload.append((tx, sym_u, st_n, co_n, str(r.get("fips_code") or "").strip() or None, str(r.get("native_status") or "").strip() or None, 1 if r.get("is_state_only") else 0, now_iso))
+                    if batch_payload:
+                        with conn_w:
+                            conn_w.executemany(
+                                "INSERT INTO usda_county_ranges (canonical_packera, usda_symbol, state_norm, county_norm, fips_code, native_status, is_state_only, updated_at) "
+                                "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(canonical_packera, state_norm, county_norm) DO UPDATE SET "
+                                "usda_symbol=excluded.usda_symbol, fips_code=COALESCE(excluded.fips_code, usda_county_ranges.fips_code), "
+                                "native_status=COALESCE(excluded.native_status, usda_county_ranges.native_status), is_state_only=excluded.is_state_only, updated_at=excluded.updated_at;",
+                                batch_payload,
+                            )
             finally:
                 conn_w.close()
         except Exception as db_exc:
             if logger:
-                logger.debug(f"SQLite usda_county_ranges persistence skipped: {db_exc}")
-
-    all_counties = _usda._augment_documented_counties(canonical_packera, all_counties, all_doc_states)
-
-    return {
-        "canonical_packera": canonical_packera,
-        "symbols": symbols,
-        "counties": all_counties,
-        "state_only_states": all_state_only,
-        "documented_states": all_doc_states,
-    }
+                logger.debug(f"SQLite usda_county_ranges batch persistence skipped: {db_exc}")
+    return taxon_ranges

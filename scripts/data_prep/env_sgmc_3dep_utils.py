@@ -16,6 +16,7 @@ import shutil
 import sqlite3
 import subprocess
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -24,6 +25,7 @@ import zipfile
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
+from scripts.core.config import resolve_max_workers
 from scripts.core.io_utils import open_sqlite_readonly
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -70,7 +72,7 @@ def _atomic_download(
     """Download URL atomically to dest_path with exponential backoff."""
     opener = urlopen_fn or urllib.request.urlopen
     dest_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = dest_path.with_name(f".{dest_path.name}.part.{os.getpid()}")
+    tmp_path = dest_path.with_name(f".{dest_path.name}.part.{os.getpid()}.{threading.get_ident()}")
     last_err: Optional[Exception] = None
     for attempt in range(1, retries + 1):
         try:
@@ -339,20 +341,29 @@ def _download_single_3dep_tile(
 
 def _convert_hgt_batch_to_geotiff(
     hgt_paths: Sequence[Path], dem_dir: Path, rscript_bin: Optional[str] = None,
-    run_fn: Optional[Callable[..., Any]] = None,
+    run_fn: Optional[Callable[..., Any]] = None, max_workers: Optional[int] = None,
 ) -> int:
     """Convert staged .hgt tiles into DEFLATE-compressed EPSG:4326 GeoTIFFs via R terra (or keep .hgt)."""
     if not hgt_paths:
         return 0
     runner = run_fn or subprocess.run
     if (r_bin := rscript_bin or shutil.which("Rscript")):
+        conv_cap = 12 if max_workers is None else min(12, max(1, int(max_workers)))
+        mc_cores = max(1, min(resolve_max_workers(default=min(8, conv_cap), cap=conv_cap), len(hgt_paths)))
         r_conv = (
             'if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)\n'
-            'args <- commandArgs(trailingOnly = TRUE); dem_dir <- args[1]; hgt_list <- args[-1]; suppressPackageStartupMessages({ library(terra) }); n_ok <- 0L\n'
-            'for (hp in hgt_list) { if (!file.exists(hp)) next; st <- sub("\\\\.hgt$", "", basename(hp), ignore.case = TRUE); ot <- file.path(dem_dir, paste0(st, ".tif")); tt <- file.path(dem_dir, paste0(".", st, ".tmp.tif"))\n'
+            'Sys.setenv(OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1", GDAL_NUM_THREADS="1", PLANTMATICS_IN_FORK_WORKER="1")\n'
+            f'args <- commandArgs(trailingOnly = TRUE); dem_dir <- args[1]; hgt_list <- args[-1]; mc_cores <- {mc_cores}L\n'
+            'conv_one <- function(hp) {\n'
+            '  if (!file.exists(hp)) return(FALSE)\n'
+            '  suppressPackageStartupMessages({ library(terra) })\n'
+            '  st <- sub("\\\\.hgt$", "", basename(hp), ignore.case = TRUE)\n'
+            '  ot <- file.path(dem_dir, paste0(st, ".tif")); tt <- file.path(dem_dir, paste0(".", st, ".", Sys.getpid(), ".tmp.tif"))\n'
             '  ok <- tryCatch({ r <- terra::rast(hp); if (!nzchar(terra::crs(r))) terra::crs(r) <- "EPSG:4326"; terra::NAflag(r) <- -32768; terra::writeRaster(r, tt, overwrite = TRUE, datatype = "INT2S", NAflag = -32768, gdal = c("COMPRESS=DEFLATE", "PREDICTOR=2")); file.exists(tt) && file.info(tt)$size > 1024 }, error = function(e) FALSE)\n'
-            '  if (isTRUE(ok)) { if (file.exists(ot)) unlink(ot); if (!file.rename(tt, ot)) { file.copy(tt, ot, overwrite = TRUE); unlink(tt) }; n_ok <- n_ok + 1L } else if (file.exists(tt)) unlink(tt) }\n'
-            'cat(sprintf("CONVERTED_TIFS=%d\\n", n_ok))\n'
+            '  if (isTRUE(ok)) { if (file.exists(ot)) unlink(ot); if (!file.rename(tt, ot)) { file.copy(tt, ot, overwrite = TRUE); unlink(tt) }; TRUE } else { if (file.exists(tt)) unlink(tt); FALSE }\n'
+            '}\n'
+            'res <- if (.Platform$OS.type != "windows" && mc_cores > 1L && length(hgt_list) > 1L) parallel::mclapply(hgt_list, conv_one, mc.cores = min(mc_cores, length(hgt_list)), mc.preschedule = FALSE) else lapply(hgt_list, conv_one)\n'
+            'cat(sprintf("CONVERTED_TIFS=%d\\n", sum(vapply(res, isTRUE, logical(1L)))))\n'
         )
         with tempfile.NamedTemporaryFile("w", suffix=".R", delete=False, encoding="utf-8") as rf:
             rf.write(r_conv)
@@ -392,7 +403,7 @@ def inspect_dem_3dep_cache(dem_dir: Path, required_tiles: Set[Tuple[int, int]]) 
 
 def ensure_dem_3dep_layers(
     env_dir: Path, vouchers_csv: Optional[Path] = None, workspace_root: Path = PROJECT_ROOT,
-    db_path: Optional[Path] = None, force: bool = False, max_workers: int = 8,
+    db_path: Optional[Path] = None, force: bool = False, max_workers: Optional[int] = None,
     rscript_bin: Optional[str] = None, timeout: float = 90.0,
     urlopen_fn: Optional[Callable[..., Any]] = None, run_fn: Optional[Callable[..., Any]] = None,
 ) -> Dict[str, Any]:
@@ -409,11 +420,15 @@ def ensure_dem_3dep_layers(
 
     logger.info(f"Downloading {len(missing_tiles)} missing 1x1-deg ~30 m DEM tile(s) (out of {len(required_tiles)} cohort cell(s)) into {dem_dir}...")
     void_tiles, staged_hgts, direct_tifs, failed_tiles = _load_void_tiles_memo(dem_dir), [], 0, []
+    dem_cap = 12 if max_workers is None else min(12, max(1, int(max_workers)))
+    eff_w = max(1, min(resolve_max_workers(default=min(8, dem_cap), cap=dem_cap), len(missing_tiles)))
     with tempfile.TemporaryDirectory(prefix="packera_3dep_") as tmp_dir:
         staging_path = Path(tmp_dir)
-        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(int(max_workers), len(missing_tiles)))) as pool:
-            for fut in concurrent.futures.as_completed([pool.submit(_download_single_3dep_tile, la, lo, staging_path, dem_dir, timeout, urlopen_fn) for la, lo in missing_tiles]):
-                t_id, outcome, p_out = fut.result()
+        with concurrent.futures.ThreadPoolExecutor(max_workers=eff_w) as pool:
+            for t_id, outcome, p_out in pool.map(
+                lambda rc: _download_single_3dep_tile(rc[0], rc[1], staging_path, dem_dir, timeout, urlopen_fn),
+                missing_tiles,
+            ):
                 if outcome == "hgt" and p_out is not None:
                     staged_hgts.append(p_out)
                 elif outcome == "tif":
@@ -422,7 +437,7 @@ def ensure_dem_3dep_layers(
                     void_tiles.add(t_id)
                 else:
                     failed_tiles.append(t_id)
-        converted = _convert_hgt_batch_to_geotiff(staged_hgts, dem_dir=dem_dir, rscript_bin=rscript_bin, run_fn=run_fn)
+        converted = _convert_hgt_batch_to_geotiff(staged_hgts, dem_dir=dem_dir, rscript_bin=rscript_bin, run_fn=run_fn, max_workers=eff_w)
 
     if void_tiles:
         _save_void_tiles_memo(dem_dir, void_tiles)

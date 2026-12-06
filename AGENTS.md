@@ -17,6 +17,7 @@ I define here the non-negotiable architectural and mathematical invariants along
   * `.venv`: Primary orchestration (`main.py`, `run_pipeline.sh`), environmental layer downloads, and DuckDB/SQLite management.
   * `.venv_LM3` (`LeafMachine3/.venv`): LeafMachine3 ONNX Runtime isolation (YOLO26x, UNet++ v9, Ruler solver, ECT, and visual product rendering), relying strictly on standard-library `sqlite3`.
 * **Universal `< 500`-Line and Pure POSIX ERE Gates:** Every active Python and R source file alongside every shell script stays strictly below `500` lines (`RAW_STRICT_LINE_CEILINGS` in `scripts/tests/_hygiene_specs.py` plus the universal ceiling check in `scripts/tests/test_code_hygiene.py`). All active `.R` files use pure POSIX Extended Regular Expressions without Perl escapes (`\s` or `\d` or `\w` or `\b` or `(?:`).
+* **Mandatory Multithreading for New Scripts:** Every new Python or R script alongside every Bash orchestrator with parallelizable work must use canonical bounded worker pools (`resolve_max_workers()` in Python; `resolve_packera_workers()` plus `packera_mclapply()` in R) with `1`-vs-`N` bit-exact determinism and explicit BLAS/OpenMP/OpenCV oversubscription guards as specified in [`.agents/rules/multithreading.md`](.agents/rules/multithreading.md).
 * **Verification Gate:** Verify code hygiene and cross-stage contracts via `.venv/bin/python scripts/tests/run_audit.py` (or `.venv/bin/python scripts/tests/run_audit.py --fast` for rapid Python-only iteration before running the full warm-R audit).
 
 ## 2. Refactored Module Ownership Map

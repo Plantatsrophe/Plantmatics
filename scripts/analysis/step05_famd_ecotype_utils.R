@@ -56,7 +56,7 @@ generate_descriptive_ecotype_label <- function(df_sub, k_idx = 1L) {
     f_out
   })
   preds <- factor(rep(NA_character_, nrow(X_df)), levels = lvls)
-  n_th <- if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(58L, 58L) else 1L
+  n_th <- if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, 64L) else 1L
   dat <- X_df; dat$.eco_y <- cl_f
   for (f in sort(unique(folds))) {
     tr <- which(folds != f); te <- which(folds == f)
@@ -64,7 +64,7 @@ generate_descriptive_ecotype_label <- function(df_sub, k_idx = 1L) {
     dtr <- dat[tr, , drop = FALSE]; dtr$.eco_y <- droplevels(dtr$.eco_y)
     wt <- 1.0 / sqrt(pmax(1.0, as.numeric(table(dtr$.eco_y)))); names(wt) <- levels(dtr$.eco_y)
     fit <- tryCatch(ranger::ranger(.eco_y ~ ., data = dtr, num.trees = 250L, class.weights = wt, num.threads = n_th, seed = as.integer(seed + f)), error = function(e) NULL)
-    if (!is.null(fit)) preds[te] <- factor(as.character(stats::predict(fit, data = dat[te, , drop = FALSE])$predictions), levels = lvls)
+    if (!is.null(fit)) preds[te] <- factor(as.character(stats::predict(fit, data = dat[te, , drop = FALSE], num.threads = n_th)$predictions), levels = lvls)
   }
   ok <- !is.na(preds)
   if (sum(ok) < 10L) return(NA_real_)
@@ -177,11 +177,17 @@ discover_famd_gmm_ecotypes <- function(
   # Fit ellipsoidal mclust GMM over G = 1..max_k with parsimonious Delta-ICL elbow
   suppressPackageStartupMessages(library(mclust))
   k_cap <- min(as.integer(max_k), max(2L, as.integer(floor(nrow(sub_g) / 14L))))
-  rng_exec <- function(s, ex) if (exists("with_preserved_rng_seed_r", mode = "function")) with_preserved_rng_seed_r(s, ex) else { set.seed(as.integer(s)); force(ex) }
-  fits <- rng_exec(seed, lapply(seq_len(k_cap), function(g) tryCatch({
+  rng_exec <- function(s, ex) if (exists("with_preserved_rng_seed_r", mode = "function")) with_preserved_rng_seed_r(s, ex) else {
+    had_s <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE); old_s <- if (had_s) get(".Random.seed", envir = .GlobalEnv, inherits = FALSE) else NULL
+    on.exit(if (had_s) assign(".Random.seed", old_s, envir = .GlobalEnv) else if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) rm(".Random.seed", envir = .GlobalEnv), add = TRUE)
+    set.seed(as.integer(s)); force(ex)
+  }
+  nw_gmm <- if (k_cap >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, k_cap) else 1L
+  fit_g <- function(g) rng_exec(as.integer(seed) + as.integer(g), tryCatch({
     bic_g <- mclust::mclustBIC(ord_coords, G = g, prior = mclust::priorControl(), verbose = FALSE)
     mclust::Mclust(ord_coords, x = bic_g, verbose = FALSE)
-  }, error = function(e) NULL)))
+  }, error = function(e) NULL))
+  fits <- if (nw_gmm > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(seq_len(k_cap), fit_g, mc.cores = nw_gmm, mc.preschedule = FALSE) else lapply(seq_len(k_cap), fit_g)
   bics <- vapply(fits, function(f) if (!is.null(f) && is.finite(f$bic)) as.numeric(f$bic) else -Inf, numeric(1))
   icls <- vapply(fits, function(f) {
     if (is.null(f) || !is.finite(f$bic)) return(-Inf)
@@ -227,7 +233,19 @@ discover_famd_gmm_ecotypes <- function(
 
   u_fin <- sort(unique(cl_cur)); if (length(u_fin) < 2L) return(fail_ret("Collapsed_After_Overlap_Merge"))
   cl_clean <- match(cl_cur, u_fin); K_fin <- length(u_fin); perm_r2 <- NA_real_; perm_p <- NA_real_
-  if (requireNamespace("vegan", quietly = TRUE)) { ad <- rng_exec(seed, tryCatch(vegan::adonis2(stats::as.dist(gd_mat) ~ factor(cl_clean), permutations = 499L), error = function(e) NULL)); if (!is.null(ad)) { perm_r2 <- as.numeric(ad$R2[1L]); perm_p <- as.numeric(ad$`Pr(>F)`[1L]) } }
+  if (requireNamespace("vegan", quietly = TRUE)) {
+    nw_ad <- if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L) else 1L
+    ad <- rng_exec(seed, local({
+      if (nw_ad > 1L) {
+        g_vars <- c("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "PLANTMATICS_IN_FORK_WORKER")
+        old_ev <- Sys.getenv(g_vars, unset = NA_character_)
+        on.exit({ for (k in seq_along(g_vars)) if (is.na(old_ev[[k]])) Sys.unsetenv(g_vars[[k]]) else do.call(Sys.setenv, stats::setNames(list(old_ev[[k]]), g_vars[[k]])) }, add = TRUE)
+        Sys.setenv(OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1", MKL_NUM_THREADS = "1", VECLIB_MAXIMUM_THREADS = "1", PLANTMATICS_IN_FORK_WORKER = "1")
+      }
+      tryCatch(vegan::adonis2(stats::as.dist(gd_mat) ~ factor(cl_clean), permutations = 499L, parallel = nw_ad), error = function(e) NULL)
+    }))
+    if (!is.null(ad)) { perm_r2 <- as.numeric(ad$R2[1L]); perm_p <- as.numeric(ad$`Pr(>F)`[1L]) }
+  }
   if (!is.finite(perm_r2) || perm_r2 < as.numeric(min_permanova_r2) || !is.finite(perm_p) || perm_p > 0.01) return(fail_ret(sprintf("Failed_Gower_PERMANOVA_R2=%.3f_p=%.4f", ifelse(is.finite(perm_r2), perm_r2, 0), ifelse(is.finite(perm_p), perm_p, 1))))
   oof_bal <- .spatial_block_oof_ecotype_bal_acc(X_mix, cbind(lon_v[idx_geo], lat_v[idx_geo]), cl_clean, n_folds = 5L, seed = seed)
   if (!is.finite(oof_bal) || oof_bal < as.numeric(min_oof_bal_acc)) return(fail_ret(sprintf("Failed_Spatial_OOF_BalAcc=%s", ifelse(is.finite(oof_bal), sprintf("%.3f", oof_bal), "NA"))))

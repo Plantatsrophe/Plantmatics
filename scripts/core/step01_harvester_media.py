@@ -14,6 +14,7 @@ from scripts.core.config import (
     DEFAULT_MIN_FILE_SIZE_KB,
     DEFAULT_MIN_MEGAPIXELS,
     DEFAULT_MIN_SHARPNESS_LAPLACIAN,
+    resolve_max_workers,
 )
 from scripts.core.step01_herbarium_sheet_gate import evaluate_herbarium_sheet_gate, score_media_item_herbarium_priority
 from scripts.core.step01_media_qc_cache import (
@@ -335,7 +336,7 @@ async def download_all_voucher_images(
     eff_conc = max(1, int(concurrency_limit))
     per_host_limit = max(1, min(eff_conc, 6))
     semaphore = asyncio.Semaphore(eff_conc)
-    encode_semaphore = asyncio.Semaphore(min(16, max(4, os.cpu_count() or 4)))
+    encode_semaphore = asyncio.Semaphore(resolve_max_workers(default=16, cap=16))
     headers = {
         "User-Agent": "PackeraResearchBot/1.0 (UNC Chapel Hill Herbarium; Evolutionary Morphometrics Lab)"
     }

@@ -212,15 +212,18 @@ evaluate_step07_contrast_morph_diagnosability <- function(
   for (j in seq_len(pm)) { b <- !is.finite(Z_all[, j]); if (any(b)) Z_all[b, j] <- fit_full$meds[j]; Z_all[, j] <- (Z_all[, j] - fit_full$meds[j]) / fit_full$sds[j] }
   Si_all <- tryCatch(solve(fit_full$Sr), error = function(e) diag(1.0, pm))
   obs_d <- fit_full$d_mah
-  ge_cnt <- 0L
-  for (b_i in seq_len(as.integer(n_perm))) {
-    perm_b_dms <- u_dm_all[sample.int(n_dm_tot, size = n_b_dm, replace = FALSE)]
-    yb <- dm_all %in% perm_b_dms
-    if (sum(yb) < 3L || sum(!yb) < 3L) next
+  n_p <- as.integer(n_perm)
+  perm_list <- lapply(seq_len(n_p), function(b_i) u_dm_all[sample.int(n_dm_tot, size = n_b_dm, replace = FALSE)])
+  eval_perm <- function(b_i) {
+    yb <- dm_all %in% perm_list[[b_i]]
+    if (sum(yb) < 3L || sum(!yb) < 3L) return(0L)
     dv_b <- colMeans(Z_all[yb, , drop = FALSE]) - colMeans(Z_all[!yb, , drop = FALSE])
     d_b <- sqrt(max(0.0, sum(dv_b * as.numeric(Si_all %*% dv_b))))
-    if (is.finite(d_b) && d_b >= obs_d) ge_cnt <- ge_cnt + 1L
+    as.integer(is.finite(d_b) && d_b >= obs_d)
   }
+  nw_pm <- if (n_p >= 99L && length(comb) >= 200L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, n_p) else 1L
+  ge_vec <- if (nw_pm > 1L && exists("packera_mclapply", mode = "function")) unlist(packera_mclapply(seq_len(n_p), eval_perm, mc.cores = nw_pm), use.names = FALSE) else vapply(seq_len(n_p), eval_perm, integer(1L))
+  ge_cnt <- sum(ge_vec)
   perm_p <- (1.0 + as.numeric(ge_cnt)) / (as.numeric(n_perm) + 1.0)
   pass_all <- isTRUE(is.finite(hot_p) && (hot_p < 0.01) && is.finite(cv_auc) && (cv_auc >= as.numeric(min_cv_auc)) &&
                      is.finite(perm_p) && (perm_p < 0.01) && (zj_frac >= 0.65 || fit_full$d_mah >= 1.35))

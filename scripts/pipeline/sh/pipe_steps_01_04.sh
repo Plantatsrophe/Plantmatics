@@ -42,8 +42,9 @@ if [[ "${START_STEP}" -le 1 && "${REUSE_CANONICAL_DATA}" == "false" ]]; then
     elif [[ "${USDA_EXEMPT_GOLD}" == "false" ]]; then
       HARVEST_SPATIAL_ARGS+=(--no-usda-exempt-gold)
     fi
-    if [[ -n "${THREADS}" ]]; then
-      HARVEST_CONC=$(( THREADS > 32 ? 32 : (THREADS < 1 ? 1 : THREADS) ))
+    local _eff_t="${EFF_THREADS:-${THREADS:-}}"
+    if [[ -n "${_eff_t}" ]]; then
+      HARVEST_CONC=$(( _eff_t > 32 ? 32 : (_eff_t < 1 ? 1 : _eff_t) ))
       HARVEST_SPATIAL_ARGS+=(--concurrency "${HARVEST_CONC}")
     fi
     "${PYTHON_MAIN}" scripts/data_prep/01_voucher_harvester.py \
@@ -180,7 +181,6 @@ if [[ "${START_STEP}" -le 4 ]]; then
     --vouchers "${RUN_DIR}/data/tables/curated_vouchers.csv" \
     --output-dir "${RUN_DIR}/data" \
     --regenerate-figures-only \
-    --threads "${PLANTMATICS_MAX_WORKERS:-${PACKERA_MAX_WORKERS:-8}}" \
     "${COMPUTE_ARGS[@]}"
 fi
 }

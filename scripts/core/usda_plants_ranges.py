@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import re
+import threading
 from typing import Any, Dict, Mapping, Optional, Set, Tuple
 import urllib.error
 import urllib.request
@@ -110,15 +111,41 @@ for _s_a, _s_b in _SUBNATION_EDGE_PAIRS:
 _EXCLUDED_STATUS_TOKENS = ("excluded", "(x)", "false report", "erroneous")
 
 # Process-level caches
+_USDA_CACHE_LOCK = threading.Lock()
 _PLANTLST_INDEX_CACHE: Dict[Tuple[str, float], Dict[str, Any]] = {}
 _COUNTY_SPATIAL_GRAPH_CACHE: Dict[Tuple[str, float], Dict[str, Any]] = {}
 _USDA_NETWORK_UNAVAILABLE: bool = False
+_USDA_CONSEC_NET_FAILS: int = 0
 
 
 def reset_usda_network_state() -> None:
     """Reset cached network-unavailability state (used by unit tests)."""
-    global _USDA_NETWORK_UNAVAILABLE
-    _USDA_NETWORK_UNAVAILABLE = False
+    global _USDA_NETWORK_UNAVAILABLE, _USDA_CONSEC_NET_FAILS
+    with _USDA_CACHE_LOCK:
+        _USDA_NETWORK_UNAVAILABLE = False
+        _USDA_CONSEC_NET_FAILS = 0
+
+
+def _is_usda_network_unavailable() -> bool:
+    with _USDA_CACHE_LOCK:
+        return bool(_USDA_NETWORK_UNAVAILABLE)
+
+
+def _record_usda_network_success() -> None:
+    global _USDA_CONSEC_NET_FAILS
+    with _USDA_CACHE_LOCK:
+        _USDA_CONSEC_NET_FAILS = 0
+
+
+def _record_usda_network_failure() -> None:
+    global _USDA_NETWORK_UNAVAILABLE, _USDA_CONSEC_NET_FAILS
+    with _USDA_CACHE_LOCK:
+        if threading.current_thread() is threading.main_thread():
+            _USDA_NETWORK_UNAVAILABLE = True
+        else:
+            _USDA_CONSEC_NET_FAILS += 1
+            if _USDA_CONSEC_NET_FAILS >= 4:
+                _USDA_NETWORK_UNAVAILABLE = True
 
 
 def _extract_clean_binomial(raw_name: Any) -> Tuple[Optional[str], bool]:
@@ -144,8 +171,7 @@ def _extract_clean_binomial(raw_name: Any) -> Tuple[Optional[str], bool]:
 
 def _http_get_text(url: str, timeout: float = 12.0) -> Optional[str]:
     """Perform an unauthenticated HTTP GET returning decoded UTF-8 text or None on error."""
-    global _USDA_NETWORK_UNAVAILABLE
-    if _USDA_NETWORK_UNAVAILABLE:
+    if _is_usda_network_unavailable():
         return None
     req = urllib.request.Request(
         url,
@@ -160,18 +186,18 @@ def _http_get_text(url: str, timeout: float = 12.0) -> Optional[str]:
             if getattr(resp, "status", 200) != 200:
                 return None
             raw_bytes = resp.read()
+            _record_usda_network_success()
             return raw_bytes.decode("utf-8-sig", errors="replace")
     except urllib.error.HTTPError:
         return None
     except Exception:
-        _USDA_NETWORK_UNAVAILABLE = True
+        _record_usda_network_failure()
         return None
 
 
 def _http_post_text(url: str, payload: Mapping[str, Any], timeout: float = 15.0) -> Optional[str]:
     """Perform an unauthenticated HTTP POST with JSON payload returning raw UTF-8 text (CSV or JSON)."""
-    global _USDA_NETWORK_UNAVAILABLE
-    if _USDA_NETWORK_UNAVAILABLE:
+    if _is_usda_network_unavailable():
         return None
     body_bytes = json.dumps(dict(payload)).encode("utf-8")
     req = urllib.request.Request(
@@ -188,11 +214,13 @@ def _http_post_text(url: str, payload: Mapping[str, Any], timeout: float = 15.0)
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             if getattr(resp, "status", 200) != 200:
                 return None
-            return resp.read().decode("utf-8-sig", errors="replace")
+            out = resp.read().decode("utf-8-sig", errors="replace")
+            _record_usda_network_success()
+            return out
     except urllib.error.HTTPError:
         return None
     except Exception:
-        _USDA_NETWORK_UNAVAILABLE = True
+        _record_usda_network_failure()
         return None
 
 
@@ -225,6 +253,7 @@ from scripts.core.step01_usda_distribution_io import (  # noqa: E402, F401
     _load_taxon_range_from_sqlite,
     _persist_taxon_range_to_sqlite,
     fetch_or_load_usda_taxon_range,
+    prefetch_usda_taxon_ranges_batch,
 )
 from scripts.core.step01_usda_natureserve_utils import (  # noqa: E402, F401
     _evaluate_natureserve_voucher,

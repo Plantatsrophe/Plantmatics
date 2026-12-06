@@ -8,9 +8,9 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-from typing import Optional
+from typing import Dict, Optional, Tuple
 
-from scripts.core.config import PipelineConfig, resolve_canonical_run_id
+from scripts.core.config import PipelineConfig, resolve_canonical_run_id, resolve_max_workers
 from scripts.pipeline.cli_run_context import (
     PROJECT_ROOT,
     _main_attr,
@@ -18,6 +18,29 @@ from scripts.pipeline.cli_run_context import (
     logger,
     verify_file_exists,
 )
+
+
+def _resolve_geno_workers(args: argparse.Namespace) -> Tuple[int, Dict[str, str]]:
+    """Resolve CLI/env worker count and prepare subprocess env with BLAS/OMP pinning."""
+    raw_t = getattr(args, "threads", None)
+    eff_w = int(raw_t) if (raw_t is not None and int(raw_t) >= 1) else resolve_max_workers()
+    env = os.environ.copy()
+    env["PLANTMATICS_MAX_WORKERS"] = str(eff_w)
+    env["PACKERA_MAX_WORKERS"] = str(eff_w)
+    for _bk in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS"):
+        env.setdefault(_bk, "1")
+    return eff_w, env
+
+
+def _append_worker_flag_if_supported(cmd: list, script_path: Path, eff_w: int) -> None:
+    try:
+        txt = script_path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return
+    if "--workers" in txt:
+        cmd.extend(["--workers", str(eff_w)])
+    elif "--threads" in txt:
+        cmd.extend(["--threads", str(eff_w)])
 
 
 def run_genomics_stream(
@@ -113,8 +136,10 @@ def run_genomics_stream(
     if is_demo:
         cmd_ingest.append("--demo")
 
+    eff_w, sub_env = _resolve_geno_workers(args)
+    _append_worker_flag_if_supported(cmd_ingest, ingest_script, eff_w)
     _logger.info("Detected staged genomic inputs in %s; running standalone Step 06.", genomics_dir)
-    _subprocess.run(cmd_ingest, check=True)
+    _subprocess.run(cmd_ingest, env=sub_env, check=True)
 
     geno_script = _proj_root / "scripts" / "analysis" / "06_genomic_phylogenomics.R"
     _verify_file_exists(geno_script, "Step 06 Genomic Phylogenomics R script")
@@ -152,7 +177,7 @@ def run_genomics_stream(
         cmd_geno.append("--demo")
 
     _logger.info(f"Running Step 06 Genomic Phylogenomics: {' '.join(cmd_geno)}")
-    _subprocess.run(cmd_geno, check=True)
+    _subprocess.run(cmd_geno, env=sub_env, check=True)
     return geno_out_dir
 
 
@@ -201,9 +226,10 @@ def run_skim_organellar_cli(args: argparse.Namespace, cfg: PipelineConfig) -> No
         cmd.extend(["--nuclear-tree", str(args.nuclear_tree)])
     if getattr(args, "out_dir", None):
         cmd.extend(["--out-dir", str(args.out_dir)])
+    eff_w, sub_env = _resolve_geno_workers(args)
     if getattr(args, "threads", None) is not None:
         cmd.extend(["--threads", str(args.threads)])
-    _subprocess.run(cmd, check=True)
+    _subprocess.run(cmd, env=sub_env, check=True)
 
 
 def run_download_public_genomics_cli(args: argparse.Namespace, cfg: PipelineConfig) -> None:
@@ -227,9 +253,11 @@ def run_download_public_genomics_cli(args: argparse.Namespace, cfg: PipelineConf
         cmd.extend(["--family", str(args.family)])
     if getattr(args, "skim_sra_accessions", None):
         cmd.extend(["--skim-sra-accessions", *[str(a) for a in args.skim_sra_accessions]])
+    eff_w, sub_env = _resolve_geno_workers(args)
     if getattr(args, "force", False):
         cmd.append("--force")
-    _subprocess.run(cmd, check=True)
+    _append_worker_flag_if_supported(cmd, dl_script, eff_w)
+    _subprocess.run(cmd, env=sub_env, check=True)
 
 
 def run_download_taxonomic_backbone_cli(args: argparse.Namespace, cfg: PipelineConfig) -> None:
@@ -256,9 +284,14 @@ def run_download_taxonomic_backbone_cli(args: argparse.Namespace, cfg: PipelineC
             cmd.append("--sync-db-only")
     if getattr(args, "db", None) and "--db" in script_txt:
         cmd.extend(["--db", str(args.db)])
+    eff_w, sub_env = _resolve_geno_workers(args)
     if getattr(args, "force", False) and "--force" in script_txt:
         cmd.append("--force")
-    _subprocess.run(cmd, check=True)
+    if "--workers" in script_txt:
+        cmd.extend(["--workers", str(eff_w)])
+    elif "--threads" in script_txt:
+        cmd.extend(["--threads", str(eff_w)])
+    _subprocess.run(cmd, env=sub_env, check=True)
 
 
 def run_download_public_cytology_cli(args: argparse.Namespace, cfg: PipelineConfig) -> None:
@@ -282,6 +315,8 @@ def run_download_public_cytology_cli(args: argparse.Namespace, cfg: PipelineConf
         cmd.extend(["--db", str(args.db)])
     if getattr(args, "no_db", False):
         cmd.append("--no-db")
+    eff_w, sub_env = _resolve_geno_workers(args)
     if getattr(args, "force", False):
         cmd.append("--force")
-    _subprocess.run(cmd, check=True)
+    _append_worker_flag_if_supported(cmd, dl_script, eff_w)
+    _subprocess.run(cmd, env=sub_env, check=True)

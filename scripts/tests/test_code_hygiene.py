@@ -252,6 +252,25 @@ class TestCodeHygiene(unittest.TestCase):
                     found_pdfs.extend(str(p.relative_to(PROJECT_ROOT)) for p in fig_dir.rglob("*.pdf"))
         self.assertEqual(found_pdfs, [], "Unexpected PDF figure artifacts found:\n" + "\n".join(sorted(found_pdfs)))
 
+    def test_multithreading_workspace_rule_and_pool_hygiene(self):
+        """Verify multithreading workspace rule, with-managed executors, and packera_mclapply routing."""
+        rule_p = PROJECT_ROOT / ".agents" / "rules" / "multithreading.md"
+        self.assertTrue(rule_p.is_file(), "Missing workspace rule .agents/rules/multithreading.md")
+        r_txt = rule_p.read_text(encoding="utf-8")
+        self.assertIn("trigger: always_on", r_txt)
+        self.assertTrue("\u2013" not in r_txt and "\u2014" not in r_txt)
+        self.assertIn(".agents/rules/multithreading.md", (PROJECT_ROOT / "AGENTS.md").read_text(encoding="utf-8"))
+        bad_r = [f"{p.relative_to(PROJECT_ROOT)}:{i}" for p in iter_active_source_files() if p.suffix == ".R" and p.name != "db_r_env_parallel.R" for i, ln in enumerate(p.read_text(encoding="utf-8").splitlines(), 1) if not ln.lstrip().startswith("#") and "parallel::mclapply(" in ln]
+        self.assertEqual(bad_r, [], f"Active .R files must route through packera_mclapply(): {bad_r}")
+        bad_py = []
+        for p in iter_active_source_files():
+            if p.suffix != ".py" or "tests" in p.relative_to(PROJECT_ROOT).parts:
+                continue
+            tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
+            wc = {id(it.context_expr) for n in ast.walk(tree) if isinstance(n, ast.With) for it in n.items}
+            bad_py.extend(f"{p.relative_to(PROJECT_ROOT)}:{n.lineno}" for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", getattr(n.func, "attr", "")) in {"ThreadPoolExecutor", "ProcessPoolExecutor"} and id(n) not in wc)
+        self.assertEqual(bad_py, [], f"Executors must use a 'with' context manager: {bad_py}")
+
 
 if __name__ == "__main__":
     unittest.main()

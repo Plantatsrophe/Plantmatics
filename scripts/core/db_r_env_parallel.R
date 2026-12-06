@@ -30,6 +30,7 @@ resolve_packera_workers <- function(max_workers = 64L, n_tasks = NULL) {
     return(1L)
   }
   env_w <- suppressWarnings(as.integer(trimws(env_plantmatics_or_packera("PLANTMATICS_MAX_WORKERS", "PACKERA_MAX_WORKERS"))))
+  max_w_cap <- if (!is.null(max_workers) && length(max_workers) == 1L && is.finite(max_workers) && as.integer(max_workers) >= 1L) as.integer(max_workers) else NA_integer_
   if (is.na(env_w) || env_w < 1L) {
     det_log <- tryCatch(parallel::detectCores(logical = TRUE), error = function(e) 1L)
     det_phys <- tryCatch(parallel::detectCores(logical = FALSE), error = function(e) NA_integer_)
@@ -40,9 +41,9 @@ resolve_packera_workers <- function(max_workers = 64L, n_tasks = NULL) {
     } else {
       1L
     }
-    env_w <- min(as.integer(max_workers), base_cores)
+    env_w <- if (!is.na(max_w_cap)) min(max_w_cap, base_cores) else base_cores
   } else {
-    env_w <- as.integer(env_w)
+    env_w <- if (!is.na(max_w_cap)) min(max_w_cap, as.integer(env_w)) else as.integer(env_w)
   }
   if (!is.null(n_tasks) && length(n_tasks) == 1L && is.finite(n_tasks)) {
     env_w <- min(env_w, max(1L, as.integer(n_tasks)))

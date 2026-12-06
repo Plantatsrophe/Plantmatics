@@ -223,10 +223,10 @@ reconcile_step03_basal_otu_medians <- function(specimen_df, closed_leaf_df, all_
       }
       list(idx = idx_o, P = if (b_cnt > 0L) do.call(rbind, p_list) else NULL, D = if (b_cnt > 0L) do.call(rbind, d_list) else NULL)
     }
-    n_wo <- if (length(u_folds) >= 8L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(u_folds)) else 1L
+    n_wo <- if (length(u_folds) >= 2L && N_a >= 60L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(u_folds)) else 1L
     if (n_wo > 1L && exists("packera_mclapply", mode = "function")) {
       o_ch <- parallel::splitIndices(length(u_folds), min(length(u_folds), n_wo))
-      o_res <- packera_mclapply(o_ch, function(ci) oof_chunk_fn(u_folds[ci]), mc.cores = length(o_ch))
+      o_res <- packera_mclapply(o_ch, function(ci) oof_chunk_fn(u_folds[ci]), mc.cores = length(o_ch), mc.preschedule = FALSE)
       for (or in o_res) if (length(or$idx) > 0L) { P_oof_act[or$idx, ] <- or$P; D2_oof_act[or$idx, ] <- or$D }
     } else {
       or1 <- oof_chunk_fn(u_folds)

@@ -443,7 +443,15 @@ compute_isolation_by_environment <- function(df, edaph_vars = character(0), clim
     nw_ibe <- if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L) else 1L
     f_obs <- NA_real_; p_perm <- NA_real_
     if (requireNamespace("vegan", quietly = TRUE) && ncol(X_env) >= 1L && (n - ncol(X_env) - ncol(mem_mat)) >= 4L) {
-      rr <- tryCatch({ an <- suppressMessages(suppressWarnings(vegan::anova.cca(vegan::rda(Y ~ X_env + Condition(mem_mat)), permutations = as.integer(max(19L, n_perm)), parallel = nw_ibe))); list(F_val = as.numeric(an$F[1L]), p_val = as.numeric(an$`Pr(>F)`[1L])) }, error = function(e) NULL)
+      rr <- local({
+        if (nw_ibe > 1L) {
+          g_vars <- c("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "PLANTMATICS_IN_FORK_WORKER")
+          old_ev <- Sys.getenv(g_vars, unset = NA_character_)
+          on.exit({ for (k in seq_along(g_vars)) if (is.na(old_ev[[k]])) Sys.unsetenv(g_vars[[k]]) else do.call(Sys.setenv, stats::setNames(list(old_ev[[k]]), g_vars[[k]])) }, add = TRUE)
+          Sys.setenv(OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1", MKL_NUM_THREADS = "1", VECLIB_MAXIMUM_THREADS = "1", PLANTMATICS_IN_FORK_WORKER = "1")
+        }
+        tryCatch({ an <- suppressMessages(suppressWarnings(vegan::anova.cca(vegan::rda(Y ~ X_env + Condition(mem_mat)), permutations = as.integer(max(19L, n_perm)), parallel = nw_ibe))); list(F_val = as.numeric(an$F[1L]), p_val = as.numeric(an$`Pr(>F)`[1L])) }, error = function(e) NULL)
+      })
       if (!is.null(rr)) { f_obs <- rr$F_val; p_perm <- rr$p_val }
     }
     if (!is.finite(p_perm)) {

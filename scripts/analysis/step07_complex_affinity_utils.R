@@ -189,16 +189,18 @@ compute_ecological_affinity <- function(morph_df, taxa, anchor_mask = NULL) {
   grid_pts <- as.matrix(expand.grid(
     seq(z1_rng[1L] - 1.0, z1_rng[2L] + 1.0, length.out = 25L), seq(z2_rng[1L] - 1.0, z2_rng[2L] + 1.0, length.out = 25L)
   ))
-  has_tx_env <- stats::setNames(logical(n_taxa), taxa); dens_by_tx <- stats::setNames(vector("list", n_taxa), taxa)
-  for (tx in taxa) {
+  eval_tx_kde <- function(tx) {
     idx <- which(morph_df$species_standardized == tx & anchor_mask & has_row_env & !noise_m)
     if (length(idx) < 2L) idx <- which(morph_df$species_standardized == tx & has_row_env & !noise_m)
-    if (length(idx) == 0L) next
-    has_tx_env[[tx]] <- TRUE; Zt <- Z[idx, , drop = FALSE]; wt_t <- wt_all[idx]; wt_t <- wt_t / max(sum(wt_t), 1e-12)
+    if (length(idx) == 0L) return(NULL)
+    Zt <- Z[idx, , drop = FALSE]; wt_t <- wt_all[idx]; wt_t <- wt_t / max(sum(wt_t), 1e-12)
     bw <- max(0.35, 1.06 * mean(apply(Zt, 2L, function(v) if (length(v) >= 2L) max(stats::sd(v), 0.25) else 0.5)) * (length(idx)^(-0.2)))
     K_mat <- exp(-0.5 * (outer(grid_pts[, 1L], Zt[, 1L], "-")^2 + outer(grid_pts[, 2L], Zt[, 2L], "-")^2) / (bw^2))
-    p <- as.numeric(K_mat %*% wt_t); dens_by_tx[[tx]] <- p / max(sum(p), 1e-12)
+    p <- as.numeric(K_mat %*% wt_t); p / max(sum(p), 1e-12)
   }
+  nw_ek <- if (n >= 500L && n_taxa >= 4L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, n_taxa) else 1L
+  dens_by_tx <- stats::setNames(if (nw_ek > 1L) packera_mclapply(taxa, eval_tx_kde, mc.cores = nw_ek) else lapply(taxa, eval_tx_kde), taxa)
+  has_tx_env <- stats::setNames(!vapply(dens_by_tx, is.null, logical(1L)), taxa)
   for (i in seq_len(n_taxa)) for (j in seq_len(n_taxa)) if (i != j) {
     if (has_tx_env[[taxa[i]]] && has_tx_env[[taxa[j]]]) {
       S_env[i, j] <- max(0.0, min(1.0, 1.0 - 0.5 * sum(abs(dens_by_tx[[i]] - dens_by_tx[[j]])))); D_env[i, j] <- 1.0 - S_env[i, j]
@@ -274,10 +276,10 @@ compute_morphometric_affinity <- function(morph_df, anchor_df, taxa) {
   misid_m <- !is.na(sub_call) & (sub_call == "Misidentification_Reassign")
   C_morph <- matrix(0.0, nrow = n_taxa, ncol = n_taxa, dimnames = list(taxa, taxa))
   has_type_nn <- "nearest_type_morph_taxon" %in% names(morph_df)
-  for (i in seq_len(n_taxa)) {
+  eval_tx_cm <- function(i) {
     tx_i <- taxa[i]; idx_i <- which(morph_df$species_standardized == tx_i & !noise_m & !misid_m)
     if (length(idx_i) == 0L) idx_i <- which(morph_df$species_standardized == tx_i)
-    if (length(idx_i) == 0L) next
+    row_out <- numeric(n_taxa); if (length(idx_i) == 0L) return(row_out)
     X_i <- X_all[idx_i, , drop = FALSE]; w_i <- wt_all[idx_i]; w_i <- w_i / max(sum(w_i), 1e-12)
     cda_pred_i <- if ("cda_predicted_taxon" %in% names(morph_df)) as.character(morph_df$cda_predicted_taxon[idx_i]) else rep(tx_i, length(idx_i))
     type_nn_i <- if (has_type_nn) as.character(morph_df$nearest_type_morph_taxon[idx_i]) else rep(NA_character_, length(idx_i))
@@ -290,9 +292,13 @@ compute_morphometric_affinity <- function(morph_df, anchor_df, taxa) {
       hit_ij <- (!is.na(cda_pred_i) & cda_pred_i == taxa[j]) |
                 (!is.na(type_nn_i) & type_nn_i == taxa[j] & probs_i[, j] >= 0.10) |
                 (probs_i[, j] >= 0.15)
-      hit_ij[is.na(hit_ij)] <- FALSE; C_morph[i, j] <- sum(w_i * as.numeric(hit_ij))
+      hit_ij[is.na(hit_ij)] <- FALSE; row_out[j] <- sum(w_i * as.numeric(hit_ij))
     }
+    row_out
   }
+  nw_cm <- if (nrow(morph_df) >= 500L && n_taxa >= 4L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, n_taxa) else 1L
+  cm_rows <- if (nw_cm > 1L) packera_mclapply(seq_len(n_taxa), eval_tx_cm, mc.cores = nw_cm) else lapply(seq_len(n_taxa), eval_tx_cm)
+  for (i in seq_len(n_taxa)) C_morph[i, ] <- cm_rows[[i]]
   C_morph_sym <- 0.5 * (C_morph + t(C_morph)); diag(C_morph_sym) <- 0.0; S_morph <- 0.60 * K_mahal + 0.40 * C_morph_sym; diag(S_morph) <- 0.0
   list(S_morph = S_morph, K_mahal = K_mahal, C_morph_sym = C_morph_sym, D2_mahal = D2_mahal, morph_features = feat_cols, p_morph = p)
 }

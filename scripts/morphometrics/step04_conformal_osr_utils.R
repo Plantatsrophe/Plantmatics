@@ -128,14 +128,17 @@ compute_mondrian_conformal_osr_p_r <- function(
   n_ev <- nrow(d2_eval); G <- length(sp_levels)
   if (n_ev == 0L || G == 0L) return(numeric(0))
   p_dim <- max(1L, ncol(X_ref))
-  cal_by_sp <- vector("list", G); names(cal_by_sp) <- sp_levels
-  for (si in seq_len(G)) {
-    ik <- which(as.character(y_ref) == sp_levels[si])
-    if (length(ik) >= 3L) {
-      c_sub <- if (!is.null(coords_ref) && is.data.frame(coords_ref) && nrow(coords_ref) == nrow(X_ref)) coords_ref[ik, , drop = FALSE] else NULL
-      cal_by_sp[[si]] <- .compute_loo_class_d2_r(X_ref[ik, , drop = FALSE], S_inv, coords_cls = c_sub)
-    }
+  y_ref_chr <- as.character(y_ref)
+  has_cr <- !is.null(coords_ref) && is.data.frame(coords_ref) && nrow(coords_ref) == nrow(X_ref)
+  eval_sp_cal <- function(si) {
+    ik <- which(y_ref_chr == sp_levels[si])
+    if (length(ik) < 3L) return(NULL)
+    c_sub <- if (has_cr) coords_ref[ik, , drop = FALSE] else NULL
+    .compute_loo_class_d2_r(X_ref[ik, , drop = FALSE], S_inv, coords_cls = c_sub)
   }
+  n_w_osr <- if (G >= 2L && nrow(X_ref) >= 60L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, G) else 1L
+  cal_by_sp <- if (n_w_osr > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(seq_len(G), eval_sp_cal, mc.cores = n_w_osr, mc.preschedule = FALSE) else lapply(seq_len(G), eval_sp_cal)
+  names(cal_by_sp) <- sp_levels
   cal_pool <- unlist(cal_by_sp, use.names = FALSE)
   cal_pool <- cal_pool[is.finite(cal_pool)]
   if (length(cal_pool) < as.integer(min_cal_n)) {
@@ -151,15 +154,13 @@ compute_mondrian_conformal_osr_p_r <- function(
 
   # Scale calibration distances by df_i / p_dim when row i was evaluated on a reduced topological subspace
   scale_row <- if (!is.null(df_vec) && length(df_vec) == n_ev) pmax(1.0, as.numeric(df_vec)) / as.numeric(p_dim) else rep(1.0, n_ev)
-  p_mat <- matrix(0.0, nrow = n_ev, ncol = G)
+  p_mat <- matrix(NA_real_, nrow = n_ev, ncol = G)
   for (si in seq_len(G)) {
-    cal_s <- if (length(cal_by_sp[[si]]) >= as.integer(min_cal_n)) cal_by_sp[[si]] else cal_pool
-    n_cs <- length(cal_s)
-    d_col <- d2_eval[, si]
-    for (i in seq_len(n_ev)) {
-      if (!is.finite(d_col[i])) { p_mat[i, si] <- NA_real_; next }
-      d_norm <- d_col[i] / scale_row[i]
-      p_mat[i, si] <- (1.0 + sum(cal_s >= d_norm)) / (n_cs + 1.0)
+    cal_s <- sort(if (length(cal_by_sp[[si]]) >= as.integer(min_cal_n)) cal_by_sp[[si]] else cal_pool)
+    n_cs <- length(cal_s); d_col <- d2_eval[, si]; ok_v <- is.finite(d_col)
+    if (any(ok_v)) {
+      d_norm <- d_col[ok_v] / scale_row[ok_v]
+      p_mat[ok_v, si] <- (1.0 + (n_cs - findInterval(d_norm, cal_s, left.open = TRUE))) / (n_cs + 1.0)
     }
   }
   p_out <- vapply(seq_len(n_ev), function(i) {
@@ -205,14 +206,11 @@ compute_mondrian_conformal_from_d2_r <- function(
     attr(out_fb2, "conformal_prediction_set") <- format_conformal_prediction_sets_r(p_chi2, sp_taxa, alpha = 0.05)
     return(out_fb2)
   }
-  p_mat <- matrix(0.0, nrow = n, ncol = G)
+  p_mat <- matrix(NA_real_, nrow = n, ncol = G)
   for (si in seq_len(G)) {
-    cal_s <- if (length(cal_by_sp[[si]]) >= as.integer(min_cal_n)) cal_by_sp[[si]] else cal_pool
-    n_cs <- length(cal_s); d_col <- d2_sp[, si]
-    for (i in seq_len(n)) {
-      if (!is.finite(d_col[i])) { p_mat[i, si] <- NA_real_; next }
-      p_mat[i, si] <- (1.0 + sum(cal_s >= d_col[i])) / (n_cs + 1.0)
-    }
+    cal_s <- sort(if (length(cal_by_sp[[si]]) >= as.integer(min_cal_n)) cal_by_sp[[si]] else cal_pool)
+    n_cs <- length(cal_s); d_col <- d2_sp[, si]; ok_v <- is.finite(d_col)
+    if (any(ok_v)) p_mat[ok_v, si] <- (1.0 + (n_cs - findInterval(d_col[ok_v], cal_s, left.open = TRUE))) / (n_cs + 1.0)
   }
   p_out <- vapply(seq_len(n), function(i) {
     v <- p_mat[i, ]; v <- v[is.finite(v)]

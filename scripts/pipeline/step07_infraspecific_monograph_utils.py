@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import csv
+import os
 from pathlib import Path
 import subprocess
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from scripts.core.config import resolve_max_workers
 from scripts.pipeline.step07_focal_cohort_utils import NA_TOKENS, _read_csv_rows
 
 MONOGRAPH_INFRASPECIFIC_AUDIT_COLS: Tuple[str, ...] = (
@@ -231,13 +233,26 @@ def rerun_stage06_for_monograph_species(
     parent_run_id: str,
     qualifying: Sequence[Tuple[str, int]],
     slugify_fn: Any,
-    threads: int = 8,
+    threads: Optional[int] = None,
     species_jobs: int = 4,
 ) -> None:
     """Re-execute Stage 6A + Stage 6B (`step07_lineage_diagnosability.R`) across existing monograph species dirs."""
     from concurrent.futures import ThreadPoolExecutor
 
     r_script = ws / "scripts" / "analysis" / "step07_lineage_diagnosability.R"
+    eff_threads = int(threads) if (threads is not None and int(threads) >= 1) else resolve_max_workers()
+    wk = max(1, min(int(species_jobs or 4), max(1, len(qualifying)), eff_threads))
+    t_per_sp = max(1, eff_threads // wk)
+    sub_env = {
+        **os.environ,
+        "PLANTMATICS_MAX_WORKERS": str(t_per_sp),
+        "PACKERA_MAX_WORKERS": str(t_per_sp),
+        "OMP_NUM_THREADS": "1",
+        "OPENBLAS_NUM_THREADS": "1",
+        "MKL_NUM_THREADS": "1",
+        "VECLIB_MAXIMUM_THREADS": "1",
+        "NUMEXPR_NUM_THREADS": "1",
+    }
 
     def _one(item: Tuple[str, int]) -> None:
         sp_name, _ = item
@@ -254,9 +269,8 @@ def rerun_stage06_for_monograph_species(
             "--run-id", f"{parent_run_id}/{slug}/06_lineage_diagnosability",
             "--focal-taxon", sp_name,
         ]
-        subprocess.run(cmd, cwd=str(ws), check=True)
+        subprocess.run(cmd, cwd=str(ws), env=sub_env, check=True)
 
-    wk = max(1, min(int(species_jobs or 4), len(qualifying), int(threads or 8)))
     if wk > 1 and len(qualifying) > 1:
         with ThreadPoolExecutor(max_workers=wk) as pool:
             list(pool.map(_one, qualifying))

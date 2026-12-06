@@ -6,12 +6,13 @@ Deterministic, atomic, idempotent hardening and curation pipeline for `data/plan
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 import json
 from pathlib import Path
 import sqlite3
 import sys
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
 
@@ -19,10 +20,15 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from scripts.core.config import resolve_max_workers
 from scripts.core.coord_hygiene_utils import evaluate_coordinate_centroid_quarantine
 from scripts.core.db import get_db_connection, upsert_vouchers_records
 from scripts.core.db_schema_migrations import migrate_database_schema
-from scripts.core.epa_ecoregions import infer_regional_group
+from scripts.core.epa_ecoregions import (
+    infer_regional_group,
+    load_cec_na_level3_spatial_index,
+    load_epa_level3_spatial_index,
+)
 from scripts.core.harvester import EXPORT_COLUMNS, standardize_packera_taxon
 from scripts.core.step01_catalog_dedup_utils import (
     collector_matches_determiner,
@@ -214,32 +220,53 @@ def curate_sqlite_database(
             "non_person_identified_by_cleared": n_nonperson_clr, "collector_autofill_cleared": n_coll_copy_clr,
         })
 
+        # Pre-warm county, EPA L3, and CEC NA L3 spatial indices on main thread before read-only worker pool
         us_sg = load_us_county_spatial_graph(allow_download=False)
-        n_coord_null = n_coord_quar = 0
-        for r in rows_cur:
+        for _pre_fn in (load_epa_level3_spatial_index, lambda: load_cec_na_level3_spatial_index(allow_download=False)):
+            try:
+                _pre_fn()
+            except Exception:
+                pass
+
+        def _eval_coord_quar(r: Dict[str, Any]) -> Tuple[str, Optional[str]]:
             lat, lon = r.get("decimalLatitude"), r.get("decimalLongitude")
-            if lat is not None and lon is not None:
-                lf, lnf = float(lat), float(lon)
-                if not (-90.0 <= lf <= 90.0 and -180.0 <= lnf <= 180.0) or (abs(lf) < 0.01 and abs(lnf) < 0.01) or (lnf > -45.0):
-                    r["decimalLatitude"], r["decimalLongitude"] = None, None
-                    r["is_centroid_or_inst_coord"] = 1
-                    r["coord_quarantine_reason"] = "null_island_or_hemisphere_error"
-                    r["georef_qc_status"] = "zero_or_hemisphere_nullified"
-                    n_coord_null += 1
-                    continue
-                t_rk, _ = classify_nomenclatural_type_rank(r.get("type_status"))
-                is_q, q_reas = evaluate_coordinate_centroid_quarantine(
-                    lf, lnf, locality=str(r.get("locality") or ""), habitat="",
-                    county=str(r.get("county") or ""), state_prov=str(r.get("stateProvince") or "").strip(),
-                    uncertainty_m=r.get("coordinateUncertainty"), is_type_specimen=(t_rk >= 1),
-                    us_spatial_graph=us_sg,
-                )
-                if is_q:
-                    r["is_centroid_or_inst_coord"], r["coord_quarantine_reason"] = 1, q_reas
-                    r["georef_qc_status"] = "quarantined_centroid_or_inst"
-                    n_coord_quar += 1
-                elif bool(r.get("is_centroid_or_inst_coord") in {1, True, "1"}):
-                    n_coord_quar += 1
+            if lat is None or lon is None:
+                return "none", None
+            lf, lnf = float(lat), float(lon)
+            if not (-90.0 <= lf <= 90.0 and -180.0 <= lnf <= 180.0) or (abs(lf) < 0.01 and abs(lnf) < 0.01) or (lnf > -45.0):
+                return "nullify", None
+            t_rk, _ = classify_nomenclatural_type_rank(r.get("type_status"))
+            is_q, q_reas = evaluate_coordinate_centroid_quarantine(
+                lf, lnf, locality=str(r.get("locality") or ""), habitat="",
+                county=str(r.get("county") or ""), state_prov=str(r.get("stateProvince") or "").strip(),
+                uncertainty_m=r.get("coordinateUncertainty"), is_type_specimen=(t_rk >= 1),
+                us_spatial_graph=us_sg,
+            )
+            if is_q:
+                return "quarantine", q_reas
+            return ("pre_quar", None) if bool(r.get("is_centroid_or_inst_coord") in {1, True, "1"}) else ("none", None)
+
+        geo_w = min(resolve_max_workers(default=16, cap=16), len(rows_cur)) if len(rows_cur) >= 16 else 1
+        if geo_w > 1:
+            with ThreadPoolExecutor(max_workers=geo_w) as pool:
+                q_outcomes = list(pool.map(_eval_coord_quar, rows_cur))
+        else:
+            q_outcomes = [_eval_coord_quar(r) for r in rows_cur]
+
+        n_coord_null = n_coord_quar = 0
+        for r, (outcome, q_reas) in zip(rows_cur, q_outcomes):
+            if outcome == "nullify":
+                r["decimalLatitude"], r["decimalLongitude"] = None, None
+                r["is_centroid_or_inst_coord"] = 1
+                r["coord_quarantine_reason"] = "null_island_or_hemisphere_error"
+                r["georef_qc_status"] = "zero_or_hemisphere_nullified"
+                n_coord_null += 1
+            elif outcome == "quarantine":
+                r["is_centroid_or_inst_coord"], r["coord_quarantine_reason"] = 1, q_reas
+                r["georef_qc_status"] = "quarantined_centroid_or_inst"
+                n_coord_quar += 1
+            elif outcome == "pre_quar":
+                n_coord_quar += 1
 
         mc_cats = detect_empirical_multicollector_centroids(rows_cur)
         n_mc_new = 0
@@ -251,13 +278,25 @@ def curate_sqlite_database(
                 n_mc_new += 1
 
         ex_coord_stats = reconcile_exsiccatae_duplicate_coordinates(rows_cur, us_spatial_graph=us_sg)
-        n_doy_filled = 0
-        for r in rows_cur:
+
+        def _eval_region(r: Dict[str, Any]) -> Tuple[bool, Optional[str]]:
             if r.get("decimalLatitude") is not None and r.get("decimalLongitude") is not None:
-                r["regional_group"] = infer_regional_group(
+                return True, infer_regional_group(
                     lat=r["decimalLatitude"], lon=r["decimalLongitude"],
                     state_province=r.get("stateProvince"), county=r.get("county"), locality=r.get("locality"),
                 )
+            return False, None
+
+        if geo_w > 1:
+            with ThreadPoolExecutor(max_workers=geo_w) as pool:
+                reg_outcomes = list(pool.map(_eval_region, rows_cur))
+        else:
+            reg_outcomes = [_eval_region(r) for r in rows_cur]
+
+        n_doy_filled = 0
+        for r, (has_reg, reg_val) in zip(rows_cur, reg_outcomes):
+            if has_reg:
+                r["regional_group"] = reg_val
             yr, mo, dy = r.get("year"), r.get("month"), r.get("day")
             if yr is not None and mo is not None and dy is not None:
                 try:

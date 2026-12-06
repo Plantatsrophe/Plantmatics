@@ -86,11 +86,12 @@ compute_geographic_disjunction_audit <- function(
   gap_vec <- rep(NA_real_, n)
   sum_rows <- list()
 
-  for (tx in sort(unique(sp_v[!is.na(sp_v) & nzchar(sp_v) & sp_v != "Unknown"]))) {
+  valid_taxa <- sort(unique(sp_v[!is.na(sp_v) & nzchar(sp_v) & sp_v != "Unknown"]))
+  eval_tx <- function(tx) {
     sp_idx <- which(sp_v == tx)
     g_idx <- sp_idx[has_xy[sp_idx] & !fl$quar[sp_idx] & !fl$open_h[sp_idx] & !fl$cl_noise[sp_idx]]
     ng <- length(g_idx)
-    if (ng < 12L) next
+    if (ng < 12L) return(NULL)
     D_km <- compute_haversine_dist_km_matrix(cbind(longitude = lo[g_idx], latitude = la[g_idx]))
     diag(D_km) <- Inf
     in_t <- logical(ng); in_t[1L] <- TRUE
@@ -121,7 +122,7 @@ compute_geographic_disjunction_audit <- function(
       ca <- which(vis)
       if (min(length(ca), ng - length(ca)) >= min_cl) { best_e <- ei; comp_a <- ca; break }
     }
-    if (is.na(best_e)) next
+    if (is.na(best_e)) return(NULL)
     comp_b <- setdiff(seq_len(ng), comp_a)
     if (length(comp_a) <= length(comp_b)) { min_c <- comp_a; maj_c <- comp_b } else { min_c <- comp_b; maj_c <- comp_a }
 
@@ -150,21 +151,32 @@ compute_geographic_disjunction_audit <- function(
         reg_v[g_idx[min_c]], reg_v[g_idx[maj_c]]
       )
     } else "Continuous_Range"
-    gap_vec[sp_idx] <- round(g_km, 2)
+    sec_idx <- integer(0)
     if (is_disj) {
-      sec_vec[g_idx[min_c]] <- sec_lbl
+      sec_idx <- g_idx[min_c]
       min_st <- unique(st_v[g_idx[min_c]][nzchar(st_v[g_idx[min_c]])])
       maj_st <- unique(st_v[g_idx[maj_c]][nzchar(st_v[g_idx[maj_c]])])
       ug_sp <- sp_idx[!has_xy[sp_idx] & nzchar(st_v[sp_idx]) & (st_v[sp_idx] %in% setdiff(min_st, maj_st))]
-      if (length(ug_sp) > 0L) sec_vec[ug_sp] <- sec_lbl
+      if (length(ug_sp) > 0L) sec_idx <- c(sec_idx, ug_sp)
     }
-    sum_rows[[length(sum_rows) + 1L]] <- data.frame(
-      Taxon = tx, N_Georef_Clean = ng, Max_MST_Gap_km = round(g_km, 2),
-      Q90_MST_Edge_km = round(q90_w, 2), Gap_Ratio = round(g_rat, 3),
-      Zahn_Local_Ratio = round(zahn_ratio, 3), Zahn_Inconsistent = isTRUE(zahn_ok),
-      N_Primary_Sector = length(maj_c), N_Disjunct_Sector = length(min_c),
-      Disjunction_Sector = sec_lbl, Has_Major_Disjunction = is_disj, stringsAsFactors = FALSE
+    list(
+      sp_idx = sp_idx, g_km = round(g_km, 2), sec_idx = sec_idx, sec_lbl = sec_lbl,
+      row = data.frame(
+        Taxon = tx, N_Georef_Clean = ng, Max_MST_Gap_km = round(g_km, 2),
+        Q90_MST_Edge_km = round(q90_w, 2), Gap_Ratio = round(g_rat, 3),
+        Zahn_Local_Ratio = round(zahn_ratio, 3), Zahn_Inconsistent = isTRUE(zahn_ok),
+        N_Primary_Sector = length(maj_c), N_Disjunct_Sector = length(min_c),
+        Disjunction_Sector = sec_lbl, Has_Major_Disjunction = is_disj, stringsAsFactors = FALSE
+      )
     )
+  }
+  nw_m <- if (length(valid_taxa) >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(valid_taxa)) else 1L
+  tx_res <- if (nw_m > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(valid_taxa, eval_tx, mc.cores = nw_m, mc.preschedule = FALSE) else lapply(valid_taxa, eval_tx)
+  for (tr in tx_res) {
+    if (is.null(tr)) next
+    gap_vec[tr$sp_idx] <- tr$g_km
+    if (length(tr$sec_idx) > 0L) sec_vec[tr$sec_idx] <- tr$sec_lbl
+    sum_rows[[length(sum_rows) + 1L]] <- tr$row
   }
   list(
     sector_vec = sec_vec,

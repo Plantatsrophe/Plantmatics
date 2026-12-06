@@ -8,6 +8,7 @@ from typing import Any, Dict, Mapping, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
+from scripts.core.config_resolvers import resolve_max_workers
 from scripts.core.coord_hygiene_utils import haversine_distance_km
 
 try:
@@ -169,7 +170,7 @@ def compute_idw_soil_geochem_batch(
     coords = np.asarray([pts[key] for key in keys], dtype=np.float64)
     rlat, rlon = np.radians(coords[:, 0]), np.radians(coords[:, 1])
     clat = np.cos(rlat)
-    cand_lists = idx.tree.query_ball_point(np.column_stack((clat * np.cos(rlon), clat * np.sin(rlon), np.sin(rlat))), r=_chord_radius(max_dist_km), workers=-1)
+    cand_lists = idx.tree.query_ball_point(np.column_stack((clat * np.cos(rlon), clat * np.sin(rlon), np.sin(rlat))), r=_chord_radius(max_dist_km), workers=resolve_max_workers())
     k_use = max(1, int(k))
     return {
         key: (_eval_candidates_idw(float(coords[i, 0]), float(coords[i, 1]), idx, sorted(cands), max_dist_km, k_use, power) if cands else dict(_EMPTY_GEOCHEM))

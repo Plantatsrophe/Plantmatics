@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import math
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Set, Tuple
+
+from scripts.core.config import resolve_max_workers
 
 try:
     import numpy as np
@@ -120,6 +123,14 @@ def spatially_balance_and_thin_vouchers(
     lon_col = "decimalLongitude" if "decimalLongitude" in out_df.columns else None
 
     n_rows = len(out_df)
+    raw_img_paths = [str(v) if (v is not None and not pd.isna(v)) else "" for v in (out_df["image_path"] if "image_path" in out_df.columns else [""] * n_rows)]
+    u_paths = sorted({p for p in raw_img_paths if p})
+    def _score_img(p: str) -> float:
+        return get_image_resolution_score(str(resolve_voucher_image_path(p, workspace_dir=workspace_dir)), workspace_dir=workspace_dir)
+    w_img = min(resolve_max_workers(default=16, cap=16), len(u_paths)) if len(u_paths) > 1 else 1
+    if w_img > 1:
+        with ThreadPoolExecutor(max_workers=w_img) as img_pool: img_res_map = dict(zip(u_paths, img_pool.map(_score_img, u_paths)))
+    else: img_res_map = {p: _score_img(p) for p in u_paths}
     lats: List[Optional[float]] = [None] * n_rows
     lons: List[Optional[float]] = [None] * n_rows
     priority_tuples: List[Tuple[int, float, int, int, float, float, str]] = []
@@ -182,10 +193,8 @@ def spatially_balance_and_thin_vouchers(
             except (ValueError, TypeError):
                 coord_prec = 1.0 / (1.0 + 1000.0)
 
-        # 5. image_resolution_score
-        img_p = str(row.get("image_path", "") if not pd.isna(row.get("image_path", "")) else "")
-        resolved_img_p = resolve_voucher_image_path(img_p, workspace_dir=workspace_dir) if img_p else Path("")
-        res_score = get_image_resolution_score(str(resolved_img_p) if img_p else "", workspace_dir=workspace_dir)
+        # 5. image_resolution_score (pre-read concurrently across unique sheet paths)
+        res_score = img_res_map.get(raw_img_paths[i], 0.0) if raw_img_paths[i] else 0.0
 
         priority_tuples.append((has_type, t_subrank, tier_score, n_t1, round(coord_prec, 8), round(res_score, 4), cat_str))
 
@@ -235,8 +244,7 @@ def spatially_balance_and_thin_vouchers(
                 grp_k = f"{sp_val}||{hab_k}" if hab_k else sp_val
                 sp_geo_groups.setdefault(grp_k, []).append(idx)
 
-        thinned_indices: List[int] = []
-        for _sp_k, sp_idxs in sp_geo_groups.items():
+        def _thin_group(sp_idxs: List[int]) -> List[int]:
             sp_sorted = sorted(sp_idxs, key=lambda i: priority_tuples[i], reverse=True)
             kept_sp: List[int] = []
             k_lat, k_lon, n_k = np.empty(len(sp_sorted), dtype=float), np.empty(len(sp_sorted), dtype=float), 0
@@ -244,10 +252,15 @@ def spatially_balance_and_thin_vouchers(
                 c_lat, c_lon = float(lats[cand_i]), float(lons[cand_i])
                 exempt = is_type_flags[cand_i] or is_preserved_flags[cand_i] or (preserve_all_gold and is_gold_flags[cand_i])
                 if exempt or n_k == 0 or not bool(np.any(haversine_distances_meters_vec(c_lat, c_lon, k_lat[:n_k], k_lon[:n_k]) < thin_m)):
-                    kept_sp.append(cand_i)
-                    k_lat[n_k], k_lon[n_k] = c_lat, c_lon
-                    n_k += 1
-            thinned_indices.extend(kept_sp)
+                    kept_sp.append(cand_i); k_lat[n_k], k_lon[n_k] = c_lat, c_lon; n_k += 1
+            return kept_sp
+
+        grp_vals = list(sp_geo_groups.values())
+        w_c = min(resolve_max_workers(cap=8), len(grp_vals)) if len(grp_vals) > 1 else 1
+        if w_c > 1:
+            with ThreadPoolExecutor(max_workers=w_c) as c_pool: thinned_chunks = list(c_pool.map(_thin_group, grp_vals))
+        else: thinned_chunks = [_thin_group(g) for g in grp_vals]
+        thinned_indices = [idx for ch in thinned_chunks for idx in ch]
 
         thinned_indices.extend(non_geo_indices)
         active_indices = sorted(set(thinned_indices))
@@ -401,44 +414,30 @@ def spatially_balance_and_thin_vouchers(
     for k, sp_name in enumerate(ret_taxa):
         taxon_to_rows.setdefault(sp_name, []).append(k)
 
-    for _sp_name, t_idxs in taxon_to_rows.items():
+    def _taxon_kde_weights(t_idxs: List[int]) -> Tuple[np.ndarray, np.ndarray]:
         t_arr = np.array(t_idxs, dtype=int)
-        valid_geo_mask = np.isfinite(ret_lats[t_arr]) & np.isfinite(ret_lons[t_arr]) & eligible_anchor_mask[t_arr]
-        geo_idxs = t_arr[valid_geo_mask]
-        if len(geo_idxs) == 0:
-            continue
-
-        # Continuous geodesic 25 km + 75 km multi-scale Gaussian kernel specimen density d_local
-        # (free of arbitrary US state political-area penalties)
-        rad_lat = np.radians(ret_lats[geo_idxs])
-        rad_lon = np.radians(ret_lons[geo_idxs])
-        dlat_mat = rad_lat[:, None] - rad_lat[None, :]
-        dlon_mat = rad_lon[:, None] - rad_lon[None, :]
-        a_mat = (
-            np.sin(dlat_mat / 2.0) ** 2
-            + np.cos(rad_lat[:, None]) * np.cos(rad_lat[None, :]) * (np.sin(dlon_mat / 2.0) ** 2)
-        )
+        geo_idxs = t_arr[np.isfinite(ret_lats[t_arr]) & np.isfinite(ret_lons[t_arr]) & eligible_anchor_mask[t_arr]]
+        if len(geo_idxs) == 0: return geo_idxs, np.empty(0, dtype=float)
+        rad_lat, rad_lon = np.radians(ret_lats[geo_idxs]), np.radians(ret_lons[geo_idxs])
+        dlat_mat, dlon_mat = rad_lat[:, None] - rad_lat[None, :], rad_lon[:, None] - rad_lon[None, :]
+        a_mat = np.sin(dlat_mat / 2.0) ** 2 + np.cos(rad_lat[:, None]) * np.cos(rad_lat[None, :]) * (np.sin(dlon_mat / 2.0) ** 2)
         dist_km_mat = 2.0 * 6371.0 * np.arcsin(np.clip(np.sqrt(a_mat), 0.0, 1.0))
-        kern_fine = np.exp(-(dist_km_mat ** 2) / (2.0 * (bandwidth_km ** 2)))
-        kern_regional = 0.35 * np.exp(-(dist_km_mat ** 2) / (2.0 * ((3.0 * bandwidth_km) ** 2)))
-        kern_mat = kern_fine + kern_regional
+        kern_mat = np.exp(-(dist_km_mat ** 2) / (2.0 * (bandwidth_km ** 2))) + 0.35 * np.exp(-(dist_km_mat ** 2) / (2.0 * ((3.0 * bandwidth_km) ** 2)))
         np.fill_diagonal(kern_mat, 0.0)
-        d_local = 1.0 + np.sum(kern_mat, axis=1)
-
-        w_raw = 1.0 / np.sqrt(np.maximum(d_local, 1e-8))
+        w_raw = 1.0 / np.sqrt(np.maximum(1.0 + np.sum(kern_mat, axis=1), 1e-8))
         mean_raw = float(np.mean(w_raw))
-        if mean_raw > 0.0:
-            w_norm = w_raw / mean_raw
-        else:
-            w_norm = np.ones_like(w_raw)
-
-        w_spatial = np.clip(w_norm, 0.20, 3.00)
+        w_spatial = np.clip((w_raw / mean_raw) if mean_raw > 0.0 else np.ones_like(w_raw), 0.20, 3.00)
         for _ in range(3):
-            m_cur = float(np.mean(w_spatial))
-            if m_cur > 0.0:
-                w_spatial = np.clip(w_spatial / m_cur, 0.20, 3.00)
+            if (m_cur := float(np.mean(w_spatial))) > 0.0: w_spatial = np.clip(w_spatial / m_cur, 0.20, 3.00)
+        return geo_idxs, np.round(w_spatial, 6)
 
-        spatial_weights[geo_idxs] = np.round(w_spatial, 6)
+    tx_grps = list(taxon_to_rows.values())
+    w_e = min(resolve_max_workers(cap=8), len(tx_grps)) if len(tx_grps) > 1 else 1
+    if w_e > 1:
+        with ThreadPoolExecutor(max_workers=w_e) as e_pool: kde_res = list(e_pool.map(_taxon_kde_weights, tx_grps))
+    else: kde_res = [_taxon_kde_weights(g) for g in tx_grps]
+    for geo_idxs, w_vals in kde_res:
+        if len(geo_idxs) > 0: spatial_weights[geo_idxs] = w_vals
 
     out_df["spatial_balance_weight"] = spatial_weights
     return out_df

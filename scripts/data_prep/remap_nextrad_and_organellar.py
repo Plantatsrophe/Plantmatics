@@ -15,6 +15,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from scripts.core.config import resolve_max_workers
 from scripts.core.io_utils import atomic_write_csv_rows, atomic_write_text, resolve_bio_binary
 from scripts.data_prep.step06_sample_metadata_utils import clean_sample_id, parse_sample_code
 
@@ -302,8 +303,9 @@ def run_remap_and_organellar(
     *, raw_reads_dir: Path, rad_ref: Path, vcf_ref_contigs: Optional[Path],
     out_vcf_gz: Path, out_depths_tsv: Path, out_rep_qc_csv: Path,
     plastome_refs: Path, its_refs: Path, organellar_out_dir: Path,
-    threads: int = 58, min_dp: int = 6, max_missing_frac: float = 0.70, min_samples_per_contig: int = 10,
+    threads: Optional[int] = None, min_dp: int = 6, max_missing_frac: float = 0.70, min_samples_per_contig: int = 10,
 ) -> Dict[str, Any]:
+    threads = resolve_max_workers(default=58) if threads is None else (1 if os.environ.get("PLANTMATICS_IN_FORK_WORKER", "").strip() == "1" else max(1, int(threads)))
     minimap2, samtools, bcftools = _require_bio_bin("minimap2"), _require_bio_bin("samtools"), _require_bio_bin("bcftools")
     fqs = sorted(p for p in raw_reads_dir.iterdir() if p.is_file() and re.search(r"\.(?:fq|fastq)(?:\.gz)?$", p.name, re.I))
     if not fqs:
@@ -392,7 +394,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--plastome-refs", type=Path, default=PROJECT_ROOT / "data/genomics/public_organellar_and_loci/public_packera_18complete_plastomes.fasta")
     ap.add_argument("--its-refs", type=Path, default=PROJECT_ROOT / "data/genomics/public_organellar_and_loci/public_packera_its_ets.fasta")
     ap.add_argument("--organellar-out-dir", type=Path, default=PROJECT_ROOT / "data/genomics/public_organellar_and_loci")
-    ap.add_argument("--threads", type=int, default=58)
+    ap.add_argument("-j", "--threads", type=int, default=resolve_max_workers(default=58))
     args = ap.parse_args(argv)
     run_remap_and_organellar(
         raw_reads_dir=args.raw_reads_dir, rad_ref=args.rad_ref, vcf_ref_contigs=args.vcf_ref_contigs,

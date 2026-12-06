@@ -8,14 +8,17 @@ Gates 1, 2, and 4 statistical morphological trait audit against `data/plantmatic
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import re
 import sqlite3
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
 from scipy import stats
+
+from scripts.core.config import resolve_max_workers
 
 TRAIT_SPECS: Tuple[Tuple[str, str, bool, str, Tuple[str, ...], Tuple[str, ...], int], ...] = (
     # (trait, family, requires_mm_cal, fna_label, high_taxa, low_taxa, expected_sign)
@@ -209,10 +212,18 @@ def signif_f(val: float) -> float:
     return float(f"{val:.4g}") if (val is not None and np.isfinite(val)) else np.nan
 
 
+def _map_trait_specs(fn: Callable[[Any], Optional[Dict[str, Any]]], specs: Sequence[Any]) -> List[Dict[str, Any]]:
+    n_w = min(resolve_max_workers(), len(specs)) if len(specs) >= 2 else 1
+    if n_w > 1:
+        with ThreadPoolExecutor(max_workers=n_w) as pool:
+            res = list(pool.map(fn, specs))
+    else:
+        res = [fn(sp) for sp in specs]
+    return [r for r in res if r is not None]
+
+
 def run_gate1_repeatability(df: pd.DataFrame) -> pd.DataFrame:
     # Sheet-level aggregation for cross-herbarium duplicate sets across >= 2 distinct institutionCodes
-    sheet_grp = df.groupby(["_iso_key", "catalogNumber", "institutionCode"], as_index=False)
-    rows: List[Dict[str, Any]] = []
     valid_iso = df[df["_iso_key"] != ""]
     iso_inst_cnt = valid_iso.groupby("_iso_key")["institutionCode"].nunique()
     cross_keys = set(iso_inst_cnt[iso_inst_cnt >= 2].index)
@@ -221,21 +232,22 @@ def run_gate1_repeatability(df: pd.DataFrame) -> pd.DataFrame:
     multi_ramet_cats = set(df.groupby("catalogNumber")["plant_individual_id"].nunique().loc[lambda s: s >= 2].index)
     sub_ramet = df[df["catalogNumber"].isin(multi_ramet_cats)]
 
-    for tr, fam, *_ in TRAIT_SPECS:
+    def _one(spec: Tuple[Any, ...]) -> Optional[Dict[str, Any]]:
+        tr, fam = spec[0], spec[1]
         if tr not in df.columns:
-            continue
+            return None
         s_med = sub_cross.groupby(["_iso_key", "catalogNumber"])[tr].median().reset_index()
         cross_groups = [g[tr].to_numpy(dtype=float) for _, g in s_med.groupby("_iso_key")]
         icc_cross, p_cross, n_cross = _oneway_icc(cross_groups)
-
         ramet_groups = [g[tr].to_numpy(dtype=float) for _, g in sub_ramet.groupby("catalogNumber")]
         icc_ramet, p_ramet, n_ramet = _oneway_icc(ramet_groups)
-        rows.append({
+        return {
             "trait_name": tr, "family": fam,
             "n_cross_herbarium_sets": n_cross, "icc_cross_herbarium": icc_cross, "p_cross_herbarium": p_cross,
             "n_sister_ramet_sheets": n_ramet, "icc_sister_ramets": icc_ramet, "p_sister_ramets": p_ramet,
-        })
-    return pd.DataFrame(rows)
+        }
+
+    return pd.DataFrame(_map_trait_specs(_one, TRAIT_SPECS))
 
 
 def _type2_partial_eta2(y: np.ndarray, blocks: Dict[str, np.ndarray]) -> Dict[str, float]:
@@ -264,19 +276,18 @@ def run_gate2_nuisance_variance(df: pd.DataFrame) -> pd.DataFrame:
     gs["log_ppm"] = np.log(pd.to_numeric(gs["pixels_per_mm"], errors="coerce").clip(lower=1.0))
     gs["yr_num"] = pd.to_numeric(gs["collection_year"], errors="coerce")
 
-    rows: List[Dict[str, Any]] = []
-    for tr, fam, *_ in TRAIT_SPECS:
+    def _one(spec: Tuple[Any, ...]) -> Optional[Dict[str, Any]]:
+        tr, fam = spec[0], spec[1]
         if tr not in gs.columns:
-            continue
-        cols_req = [tr, "species_standardized", "inst_grp", "pheno_grp", "log_ppm", "yr_num"]
-        sub = gs[cols_req].dropna()
+            return None
+        sub = gs[[tr, "species_standardized", "inst_grp", "pheno_grp", "log_ppm", "yr_num"]].dropna()
         sp_cnts = sub["species_standardized"].value_counts()
         sub = sub[sub["species_standardized"].isin(sp_cnts[sp_cnts >= 8].index)]
         if len(sub) < 80 or sub["species_standardized"].nunique() < 4:
-            continue
+            return None
         yv = sub[tr].to_numpy(dtype=float)
         if np.std(yv) < 1e-8:
-            continue
+            return None
         yz = (yv - np.mean(yv)) / np.std(yv)
         blocks: Dict[str, np.ndarray] = {
             "taxon": pd.get_dummies(sub["species_standardized"], drop_first=True, dtype=float).to_numpy(),
@@ -287,20 +298,16 @@ def run_gate2_nuisance_variance(df: pd.DataFrame) -> pd.DataFrame:
         if tr != "pixels_per_mm":
             blocks["dpi"] = ((sub["log_ppm"] - sub["log_ppm"].mean()) / max(1e-6, sub["log_ppm"].std())).to_numpy(dtype=float)[:, None]
         etas = _type2_partial_eta2(yz, blocks)
-        e_tax = etas.get("taxon", 0.0)
-        e_dpi = etas.get("dpi", 0.0)
-        e_inst = etas.get("institution", 0.0)
-        e_yr = etas.get("year", 0.0)
-        e_phe = etas.get("phenophase", 0.0)
+        e_tax, e_dpi, e_inst, e_yr, e_phe = etas.get("taxon", 0.0), etas.get("dpi", 0.0), etas.get("institution", 0.0), etas.get("year", 0.0), etas.get("phenophase", 0.0)
         tech_sum = round(e_dpi + e_inst + e_yr, 4)
-        rows.append({
+        return {
             "trait_name": tr, "family": fam, "n_gold_silver": len(sub),
             "eta2_taxon": e_tax, "eta2_institution": e_inst, "eta2_dpi": e_dpi,
             "eta2_year": e_yr, "eta2_phenophase": e_phe,
-            "eta2_tech_total": tech_sum,
-            "signal_to_tech_ratio": round(e_tax / max(0.002, tech_sum), 2),
-        })
-    return pd.DataFrame(rows)
+            "eta2_tech_total": tech_sum, "signal_to_tech_ratio": round(e_tax / max(0.002, tech_sum), 2),
+        }
+
+    return pd.DataFrame(_map_trait_specs(_one, TRAIT_SPECS))
 
 
 def run_gate4_fna_positive_controls(df: pd.DataFrame) -> pd.DataFrame:
@@ -308,10 +315,10 @@ def run_gate4_fna_positive_controls(df: pd.DataFrame) -> pd.DataFrame:
         df["voucher_tier"].isin(["Tier_0_Type_Anchor", "Tier_0_Type", "Tier_1_Gold", "Tier_2_Silver"])
         | (df["voucher_type_status"].fillna("").astype(str).str.strip() != "")
     ].copy()
-    rows: List[Dict[str, Any]] = []
-    for tr, fam, _, fna_lbl, hi_taxa, lo_taxa, exp_sign in TRAIT_SPECS:
+    def _one(spec: Tuple[Any, ...]) -> Optional[Dict[str, Any]]:
+        tr, fam, _, fna_lbl, hi_taxa, lo_taxa, exp_sign = spec
         if tr not in gs.columns:
-            continue
+            return None
         sub = gs[["species_standardized", tr]].dropna()
         sp_vc = sub["species_standardized"].value_counts()
         keep_sp = sp_vc[sp_vc >= 8].index
@@ -322,7 +329,6 @@ def run_gate4_fna_positive_controls(df: pd.DataFrame) -> pd.DataFrame:
             kw_eta2 = max(0.0, (float(kw_h) - len(grp_arrays) + 1.0) / max(1.0, len(sub_kw) - len(grp_arrays)))
         else:
             kw_h, kw_p, kw_eta2 = np.nan, np.nan, np.nan
-
         hi_v = sub[sub["species_standardized"].isin(hi_taxa)][tr].to_numpy(dtype=float)
         lo_v = sub[sub["species_standardized"].isin(lo_taxa)][tr].to_numpy(dtype=float)
         if len(hi_v) >= 5 and len(lo_v) >= 5:
@@ -332,8 +338,7 @@ def run_gate4_fna_positive_controls(df: pd.DataFrame) -> pd.DataFrame:
             dir_ok = True if exp_sign == 0 else ((med_hi > med_lo) if exp_sign > 0 else (med_hi < med_lo))
         else:
             mw_p, r_rb, med_hi, med_lo, dir_ok = np.nan, np.nan, np.nan, np.nan, False
-
-        rows.append({
+        return {
             "trait_name": tr, "family": fam, "fna_hypothesis": fna_lbl, "fna_expected_sign": int(exp_sign),
             "n_measured_gs": len(sub), "kw_h_15sp": round(float(kw_h), 2) if np.isfinite(kw_h) else np.nan,
             "kw_p_15sp": signif_f(kw_p), "kw_eta2_15sp": round(float(kw_eta2), 4) if np.isfinite(kw_eta2) else np.nan,
@@ -341,8 +346,9 @@ def run_gate4_fna_positive_controls(df: pd.DataFrame) -> pd.DataFrame:
             "fna_low_med": round(med_lo, 3) if np.isfinite(med_lo) else np.nan,
             "fna_rank_biserial_r": round(float(r_rb), 3) if np.isfinite(r_rb) else np.nan,
             "fna_mw_p": signif_f(mw_p), "fna_direction_matches": bool(dir_ok),
-        })
-    out = pd.DataFrame(rows)
+        }
+
+    out = pd.DataFrame(_map_trait_specs(_one, TRAIT_SPECS))
     if not out.empty:
         valid_p = out["fna_mw_p"].fillna(1.0).to_numpy(dtype=float)
         # Benjamini-Hochberg FDR

@@ -50,109 +50,88 @@ optimize_upright_efa_phase_r <- function(harm_mat, max_phi = 0.45 * pi, n_grid =
     return(list(coe = M, phi_rad = phi_out, asym_before = asym_b, asym_after = asym_a))
   }
 
-  vi <- which(valid)
-  Av <- A[vi, , drop = FALSE]; Bv <- B[vi, , drop = FALSE]
-  Cv <- C[vi, , drop = FALSE]; Dv <- D[vi, , drop = FALSE]
-  nv <- length(vi)
-  j0 <- rowSums(Bv^2 + Cv^2)
-  asym_b[vi] <- j0
-
-  # Guard polarity on harmonic 1 so base (-X) never flips onto tip (+X)
+  vi <- which(valid); nv <- length(vi)
   has_h1 <- (blk$h[1L] == 1L)
-  a1_orig <- if (has_h1) Av[, 1L] else rep(0.0, nv)
-  b1_orig <- if (has_h1) Bv[, 1L] else rep(0.0, nv)
-  r1_orig <- sqrt(a1_orig^2 + b1_orig^2)
-  check_pol <- has_h1 & (abs(a1_orig) > 0.15 * r1_orig) & (r1_orig > 1e-8)
-
-  eval_j_scalar <- function(phi_s) {
-    cs <- cos(h_ord * phi_s); sn <- sin(h_ord * phi_s)
-    bt <- sweep(-Av, 2L, sn, "*") + sweep(Bv, 2L, cs, "*")
-    ct <- sweep(Cv, 2L, cs, "*") + sweep(Dv, 2L, sn, "*")
-    jv <- rowSums(bt^2 + ct^2)
-    if (any(check_pol)) {
-      a1_p <- a1_orig * cos(phi_s) + b1_orig * sin(phi_s)
-      bad <- check_pol & (a1_p * a1_orig < 0.0)
-      if (any(bad)) jv[bad] <- Inf
-    }
-    jv
-  }
-
-  # Stage 1: Vectorized coarse grid over [-max_phi, +max_phi]
   grid_phi <- seq(-max_phi, max_phi, length.out = max(11L, as.integer(n_grid)))
-  best_j <- j0
-  best_phi <- rep(0.0, nv)
-  for (gp in grid_phi) {
-    jg <- eval_j_scalar(gp)
-    imp <- is.finite(jg) & (jg < best_j)
-    if (any(imp)) {
-      best_j[imp] <- jg[imp]
-      best_phi[imp] <- gp
-    }
-  }
-
-  # Stage 2: Vectorized local 9-point refinement around each row's coarse optimum
   step_c <- if (length(grid_phi) >= 2L) (grid_phi[2L] - grid_phi[1L]) else (0.05 * pi)
-  eval_j_vec <- function(phi_v) {
-    ang <- outer(phi_v, h_ord, "*")
-    cs <- cos(ang); sn <- sin(ang)
-    bt <- -Av * sn + Bv * cs
-    ct <- Cv * cs + Dv * sn
-    jv <- rowSums(bt^2 + ct^2)
-    if (any(check_pol)) {
-      a1_p <- a1_orig * cos(phi_v) + b1_orig * sin(phi_v)
-      bad <- check_pol & (a1_p * a1_orig < 0.0)
-      if (any(bad)) jv[bad] <- Inf
-    }
-    jv
-  }
-  phi0 <- best_phi
-  for (off in seq(-step_c, step_c, length.out = 9L)) {
-    cand <- pmax(-max_phi, pmin(max_phi, phi0 + off))
-    jc <- eval_j_vec(cand)
-    imp <- is.finite(jc) & (jc < best_j)
-    if (any(imp)) {
-      best_j[imp] <- jc[imp]
-      best_phi[imp] <- cand[imp]
-    }
-  }
-
-  # Stage 3: Two safeguarded analytical Newton steps for machine precision
   step_f <- step_c / 4.0
-  for (it in 1:2) {
-    ang <- outer(best_phi, h_ord, "*")
-    cs <- cos(ang); sn <- sin(ang)
-    at <- Av * cs + Bv * sn; bt <- -Av * sn + Bv * cs
-    ct <- Cv * cs + Dv * sn; dt <- -Cv * sn + Dv * cs
-    g1 <- 2.0 * rowSums(sweep(-at * bt + ct * dt, 2L, h_ord, "*"))
-    g2 <- 2.0 * rowSums(sweep(at^2 - bt^2 + dt^2 - ct^2, 2L, h_ord^2, "*"))
-    ok_n <- is.finite(g1) & is.finite(g2) & (g2 > 1e-10)
-    if (!any(ok_n)) break
-    delta <- rep(0.0, nv)
-    delta[ok_n] <- pmax(-step_f, pmin(step_f, -g1[ok_n] / g2[ok_n]))
-    cand <- pmax(-max_phi, pmin(max_phi, best_phi + delta))
-    jc <- eval_j_vec(cand)
-    imp <- is.finite(jc) & (jc < best_j)
-    if (any(imp)) {
-      best_j[imp] <- jc[imp]
-      best_phi[imp] <- cand[imp]
+
+  opt_chunk <- function(v_sub) {
+    Av <- A[v_sub, , drop = FALSE]; Bv <- B[v_sub, , drop = FALSE]
+    Cv <- C[v_sub, , drop = FALSE]; Dv <- D[v_sub, , drop = FALSE]
+    nv_c <- length(v_sub); j0 <- rowSums(Bv^2 + Cv^2)
+    a1_orig <- if (has_h1) Av[, 1L] else rep(0.0, nv_c)
+    b1_orig <- if (has_h1) Bv[, 1L] else rep(0.0, nv_c)
+    r1_orig <- sqrt(a1_orig^2 + b1_orig^2)
+    check_pol <- has_h1 & (abs(a1_orig) > 0.15 * r1_orig) & (r1_orig > 1e-8)
+
+    eval_j_scalar <- function(phi_s) {
+      cs <- cos(h_ord * phi_s); sn <- sin(h_ord * phi_s)
+      bt <- sweep(-Av, 2L, sn, "*") + sweep(Bv, 2L, cs, "*")
+      ct <- sweep(Cv, 2L, cs, "*") + sweep(Dv, 2L, sn, "*")
+      jv <- rowSums(bt^2 + ct^2)
+      if (any(check_pol)) {
+        a1_p <- a1_orig * cos(phi_s) + b1_orig * sin(phi_s)
+        bad <- check_pol & (a1_p * a1_orig < 0.0)
+        if (any(bad)) jv[bad] <- Inf
+      }
+      jv
     }
+    best_j <- j0; best_phi <- rep(0.0, nv_c)
+    for (gp in grid_phi) {
+      jg <- eval_j_scalar(gp); imp <- is.finite(jg) & (jg < best_j)
+      if (any(imp)) { best_j[imp] <- jg[imp]; best_phi[imp] <- gp }
+    }
+    eval_j_vec <- function(phi_v) {
+      ang <- outer(phi_v, h_ord, "*"); cs <- cos(ang); sn <- sin(ang)
+      bt <- -Av * sn + Bv * cs; ct <- Cv * cs + Dv * sn
+      jv <- rowSums(bt^2 + ct^2)
+      if (any(check_pol)) {
+        a1_p <- a1_orig * cos(phi_v) + b1_orig * sin(phi_v)
+        bad <- check_pol & (a1_p * a1_orig < 0.0)
+        if (any(bad)) jv[bad] <- Inf
+      }
+      jv
+    }
+    phi0 <- best_phi
+    for (off in seq(-step_c, step_c, length.out = 9L)) {
+      cand <- pmax(-max_phi, pmin(max_phi, phi0 + off))
+      jc <- eval_j_vec(cand); imp <- is.finite(jc) & (jc < best_j)
+      if (any(imp)) { best_j[imp] <- jc[imp]; best_phi[imp] <- cand[imp] }
+    }
+    for (it in 1:2) {
+      ang <- outer(best_phi, h_ord, "*"); cs <- cos(ang); sn <- sin(ang)
+      at <- Av * cs + Bv * sn; bt <- -Av * sn + Bv * cs
+      ct <- Cv * cs + Dv * sn; dt <- -Cv * sn + Dv * cs
+      g1 <- 2.0 * rowSums(sweep(-at * bt + ct * dt, 2L, h_ord, "*"))
+      g2 <- 2.0 * rowSums(sweep(at^2 - bt^2 + dt^2 - ct^2, 2L, h_ord^2, "*"))
+      ok_n <- is.finite(g1) & is.finite(g2) & (g2 > 1e-10)
+      if (!any(ok_n)) break
+      delta <- rep(0.0, nv_c)
+      delta[ok_n] <- pmax(-step_f, pmin(step_f, -g1[ok_n] / g2[ok_n]))
+      cand <- pmax(-max_phi, pmin(max_phi, best_phi + delta))
+      jc <- eval_j_vec(cand); imp <- is.finite(jc) & (jc < best_j)
+      if (any(imp)) { best_j[imp] <- jc[imp]; best_phi[imp] <- cand[imp] }
+    }
+    worse <- !(is.finite(best_j) & (best_j <= j0))
+    if (any(worse)) { best_phi[worse] <- 0.0; best_j[worse] <- j0[worse] }
+    ang_f <- outer(best_phi, h_ord, "*"); cs_f <- cos(ang_f); sn_f <- sin(ang_f)
+    list(a = Av * cs_f + Bv * sn_f, b = -Av * sn_f + Bv * cs_f, c = Cv * cs_f + Dv * sn_f, d = -Cv * sn_f + Dv * cs_f, phi = best_phi, ab = j0, aa = best_j)
   }
 
-  # Never degrade asymmetry relative to phi = 0
-  worse <- !(is.finite(best_j) & (best_j <= j0))
-  if (any(worse)) {
-    best_phi[worse] <- 0.0
-    best_j[worse] <- j0[worse]
+  n_w_ph <- if (nv >= 2000L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, ceiling(nv / 500L)) else 1L
+  if (n_w_ph > 1L && exists("packera_mclapply", mode = "function")) {
+    ch_ph <- parallel::splitIndices(nv, min(nv, n_w_ph))
+    ph_res <- packera_mclapply(ch_ph, function(ci) opt_chunk(vi[ci]), mc.cores = n_w_ph, mc.preschedule = FALSE)
+    M[vi, blk$a] <- do.call(rbind, lapply(ph_res, `[[`, "a")); M[vi, blk$b] <- do.call(rbind, lapply(ph_res, `[[`, "b"))
+    M[vi, blk$c] <- do.call(rbind, lapply(ph_res, `[[`, "c")); M[vi, blk$d] <- do.call(rbind, lapply(ph_res, `[[`, "d"))
+    phi_out[vi] <- unlist(lapply(ph_res, `[[`, "phi"), use.names = FALSE)
+    asym_b[vi] <- unlist(lapply(ph_res, `[[`, "ab"), use.names = FALSE); asym_a[vi] <- unlist(lapply(ph_res, `[[`, "aa"), use.names = FALSE)
+  } else {
+    r1 <- opt_chunk(vi)
+    M[vi, blk$a] <- r1$a; M[vi, blk$b] <- r1$b; M[vi, blk$c] <- r1$c; M[vi, blk$d] <- r1$d
+    phi_out[vi] <- r1$phi; asym_b[vi] <- r1$ab; asym_a[vi] <- r1$aa
   }
-
-  ang_f <- outer(best_phi, h_ord, "*")
-  cs_f <- cos(ang_f); sn_f <- sin(ang_f)
-  M[vi, blk$a] <- Av * cs_f + Bv * sn_f
-  M[vi, blk$b] <- -Av * sn_f + Bv * cs_f
-  M[vi, blk$c] <- Cv * cs_f + Dv * sn_f
-  M[vi, blk$d] <- -Cv * sn_f + Dv * cs_f
-  phi_out[vi] <- best_phi
-  asym_a[vi] <- best_j
   attr(M, "efa_phase_unwound") <- TRUE
   attr(M, "efa_phase_shift_rad") <- phi_out
   list(coe = M, phi_rad = phi_out, asym_before = asym_b, asym_after = asym_a)

@@ -181,11 +181,15 @@ screen_public_tree_rogue_tips <- function(tr, tree_label = "public_tree", mad_z_
       }
     }
   }
-  if (is.null(sk_rev)) sk_rev <- lapply(seq_len(n), function(i) if (drop_g1[i]) character(0) else if (nzchar(seq_u[i])) .kmers_11_qc(.revcomp_qc(seq_u[i])) else if (length(sk_fwd[[i]]) > 0L) unique(vapply(sk_fwd[[i]], .revcomp_qc, character(1L), USE.NAMES = FALSE)) else character(0))
+  use_par <- exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")
+  if (is.null(sk_rev)) {
+    rev_one <- function(i) if (drop_g1[i]) character(0) else if (nzchar(seq_u[i])) .kmers_11_qc(.revcomp_qc(seq_u[i])) else if (length(sk_fwd[[i]]) > 0L) unique(vapply(sk_fwd[[i]], .revcomp_qc, character(1L), USE.NAMES = FALSE)) else character(0)
+    nw_rv <- if (use_par && n >= 32L) resolve_packera_workers(64L, n) else 1L
+    sk_rev <- if (nw_rv > 1L) packera_mclapply(seq_len(n), rev_one, mc.cores = nw_rv) else lapply(seq_len(n), rev_one)
+  }
 
   has_fm <- requireNamespace("fastmatch", quietly = TRUE)
   cnt_qc <- if (has_fm) function(q, r) sum(fastmatch::fmatch(q, r, nomatch = 0L) > 0L) else function(q, r) sum(match(q, r, nomatch = 0L) > 0L)
-  use_par <- exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")
   if (has_fm) for (ii in which(!drop_g1 & lengths(sk_fwd) > 0L)) fastmatch::fmatch("", sk_fwd[[ii]], nomatch = 0L)
 
   drop_g2 <- rep(FALSE, n); g2_metric <- rep(NA_real_, n); g2_z <- rep(NA_real_, n)
@@ -195,7 +199,7 @@ screen_public_tree_rogue_tips <- function(tr, tree_label = "public_tree", mad_z_
       li <- length(sk_fwd[[ii]]); others <- setdiff(pool_idx, ii); if (li == 0L || length(others) == 0L) return(0.0)
       max(vapply(others, function(jj) { lj <- length(sk_fwd[[jj]]); if (lj == 0L) 0.0 else { sh <- max(cnt_qc(sk_fwd[[ii]], sk_fwd[[jj]]), cnt_qc(sk_rev[[ii]], sk_fwd[[jj]])); max(sh / min(li, lj), sh / max(1L, li + lj - sh)) } }, numeric(1L)))
     }
-    nw_g2 <- if (use_par && length(eval_idx) >= 16L) resolve_packera_workers(58L, length(eval_idx)) else 1L
+    nw_g2 <- if (use_par && length(eval_idx) >= 16L) resolve_packera_workers(64L, length(eval_idx)) else 1L
     max_sim <- if (nw_g2 > 1L) unlist(packera_mclapply(eval_idx, eval_g2, mc.cores = nw_g2), use.names = FALSE) else vapply(eval_idx, eval_g2, numeric(1L))
     med_s <- stats::median(max_sim, na.rm = TRUE); mad_s <- max(c(1.4826 * stats::mad(max_sim, constant = 1, na.rm = TRUE), 0.01), na.rm = TRUE)
     z_sim <- (max_sim - med_s) / mad_s; drop_g2[eval_idx[is.finite(z_sim) & (max_sim < 0.08) & (z_sim < -mad_z_thresh)]] <- TRUE; g2_metric[eval_idx] <- max_sim; g2_z[eval_idx] <- z_sim
@@ -214,8 +218,8 @@ screen_public_tree_rogue_tips <- function(tr, tree_label = "public_tree", mad_z_
       }
       list(a = a, bs = bs, d = dv, s = sv)
     }
-    nw_g3 <- if (use_par && m >= 16L) resolve_packera_workers(58L, m - 1L) else 1L
-    r_g3 <- if (nw_g3 > 1L) packera_mclapply(seq_len(m - 1L), eval_g3_row, mc.cores = nw_g3) else lapply(seq_len(m - 1L), eval_g3_row)
+    nw_g3 <- if (use_par && m >= 16L) resolve_packera_workers(64L, m - 1L) else 1L
+    r_g3 <- if (nw_g3 > 1L) packera_mclapply(seq_len(m - 1L), eval_g3_row, mc.cores = nw_g3, mc.preschedule = FALSE) else lapply(seq_len(m - 1L), eval_g3_row)
     for (rg in r_g3) { D[rg$a, rg$bs] <- rg$d; D[rg$bs, rg$a] <- rg$d; same_str[rg$a, rg$bs] <- rg$s; same_str[rg$bs, rg$a] <- rg$s }
     if (requireNamespace("ape", quietly = TRUE)) {
       lens_s <- nchar(seq_u[surv_idx])
@@ -267,7 +271,7 @@ screen_public_fasta_outliers <- function(refs_df, locus_name, kmers_list = NULL,
   norm_tx <- .norm_taxon_qc(refs_df$taxon); is_pk <- grepl("^(Packera|P\\.)([[:space:]_]|$)", norm_tx, ignore.case = TRUE)
   is_out <- .is_designated_outgroup_taxon(norm_tx) | (!is_pk & .is_designated_outgroup_taxon(refs_df$header)); if (!any(is_pk)) is_pk <- !is_out
   clean_sq <- toupper(gsub("[-._[:space:]]", "", as.character(refs_df$seq)))
-  nw_km <- if (is.null(kmers_list) && n >= 32L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(58L, n) else 1L
+  nw_km <- if (is.null(kmers_list) && n >= 32L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, n) else 1L
   fwd_km <- if (!is.null(kmers_list) && length(kmers_list) == n) kmers_list else if (nw_km > 1L) packera_mclapply(clean_sq, .kmers_11_qc, mc.cores = nw_km) else lapply(clean_sq, .kmers_11_qc)
   grp <- paste(refs_df$ref_source, .submarker_qc(refs_df$header), sep = "::"); drop_mask <- rep(FALSE, n); audits <- list()
   for (idx in split(seq_len(n), grp)) {

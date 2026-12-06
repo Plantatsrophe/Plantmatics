@@ -247,8 +247,14 @@ def recompute_leaf_photometry_and_abaxial_flags(
 
         photo_items = [(cat_w, recs_w, eff_data_dir) for cat_w, recs_w in by_cat_photo.items()]
         if len(photo_items) >= 4 and n_workers > 1:
-            with thread_pool(max_workers=n_workers) as tpool:
-                photo_batches = list(tpool.map(photo_worker, photo_items))
+            prev_cv_threads = cv2.getNumThreads()
+            try:
+                cv2.setNumThreads(1)
+                with thread_pool(max_workers=n_workers) as tpool:
+                    photo_batches = list(tpool.map(photo_worker, photo_items))
+            finally:
+                if prev_cv_threads > 0:
+                    cv2.setNumThreads(prev_cv_threads)
         else:
             photo_batches = [photo_worker(it) for it in photo_items]
 

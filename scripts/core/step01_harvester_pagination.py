@@ -55,9 +55,29 @@ def execute_gbif_harvest_loop(harvester_self: Any) -> pd.DataFrame:
     except Exception:
         us_spatial_graph = {}
 
+    from scripts.core.step01_harvester_parallel_fetch import (
+        _has_finite_lon_in_results,
+        prefetch_gbif_taxa_pages,
+        resolve_gbif_page,
+    )
+    use_server_lon_filter = bool(harvester_self.exclude_western and not harvester_self.harvest_full_continental_range)
+    eff_query_west_lon = harvester_self.western_longitude_threshold
+    type_country_targets_all: List[Optional[str]] = list(country_targets)
+    if harvester_self.countries and None not in type_country_targets_all:
+        type_country_targets_all.append(None)
+    pre_genus_key = _harv._get_packera_genus_key_gbif() if any(t.strip().lower() == "packera" for t in harvester_self.taxa) else None
+    prefetched_by_taxon = prefetch_gbif_taxa_pages(
+        harvester_self.taxa, is_gbif_mocked=is_gbif_mocked, country_targets=country_targets,
+        type_country_targets=type_country_targets_all, max_records_per_taxon=harvester_self.max_records_per_taxon,
+        use_server_lon_filter=use_server_lon_filter, eff_query_west_lon=eff_query_west_lon,
+        include_ungeoreferenced_state_vouchers=harvester_self.include_ungeoreferenced_state_vouchers,
+        genus_key=pre_genus_key, occ_search_fn=_harv.occ.search, logger=harvester_self.logger,
+    )
+
     for taxon in harvester_self.taxa:
         is_direct_genus_query = taxon.strip().lower() == "packera"
-        genus_key = _harv._get_packera_genus_key_gbif() if is_direct_genus_query else None
+        genus_key = pre_genus_key if is_direct_genus_query else None
+        tx_prefetch = prefetched_by_taxon.get(taxon)
         country_desc = ",".join(harvester_self.countries) if harvester_self.countries else "GLOBAL"
         harvester_self.logger.info(
             f"Querying GBIF API for taxon: '{taxon}' "
@@ -72,8 +92,6 @@ def execute_gbif_harvest_loop(harvester_self: Any) -> pd.DataFrame:
                 catalog_to_inst, counters, require_type=require_type, seen_gbif_keys=seen_gbif_keys,
             )
 
-        use_server_lon_filter = bool(harvester_self.exclude_western and not harvester_self.harvest_full_continental_range)
-        eff_query_west_lon = harvester_self.western_longitude_threshold
         limit = 300
         pass1_quota = max(1, math.ceil(harvester_self.max_records_per_taxon / max(1, len(country_targets))))
         country_offsets: Dict[Optional[str], int] = {c: 0 for c in country_targets}
@@ -88,29 +106,17 @@ def execute_gbif_harvest_loop(harvester_self: Any) -> pd.DataFrame:
                 if stop_at_country_quota is not None and country_retained[country_code] >= stop_at_country_quota:
                     break
                 offset = country_offsets[country_code]
-                search_kwargs: Dict[str, Any] = {
-                    "basisOfRecord": "PRESERVED_SPECIMEN", "mediaType": "StillImage", "limit": limit, "offset": offset,
-                }
-                if is_direct_genus_query and genus_key is not None:
-                    search_kwargs["taxonKey"] = genus_key
-                else:
-                    search_kwargs["scientificName"] = taxon
+                search_kwargs: Dict[str, Any] = {"basisOfRecord": "PRESERVED_SPECIMEN", "mediaType": "StillImage", "limit": limit, "offset": offset}
+                search_kwargs["taxonKey" if (is_direct_genus_query and genus_key is not None) else "scientificName"] = genus_key if (is_direct_genus_query and genus_key is not None) else taxon
                 if country_code:
                     search_kwargs["country"] = country_code
                 if use_server_lon_filter:
                     search_kwargs["decimalLongitude"] = f"{eff_query_west_lon},-50.0"
-                try:
-                    response = _harv.occ.search(**search_kwargs)
-                except Exception as e:
-                    harvester_self.logger.error(f"GBIF API query error for '{taxon}' (country={country_code}) at offset {offset}: {e}")
-                    country_exhausted[country_code] = True
-                    break
-
-                if not isinstance(response, dict):
-                    country_exhausted[country_code] = True
-                    break
-                results = response.get("results", [])
-                raw_count = response.get("count")
+                results, raw_count, from_prefetch = resolve_gbif_page(
+                    tx_prefetch, bucket="country", country_code=country_code, offset=offset, limit=limit,
+                    search_kwargs=search_kwargs, occ_search_fn=_harv.occ.search, logger=harvester_self.logger,
+                    err_label=f"GBIF API query error for '{taxon}' (country={country_code}) at offset {offset}",
+                )
                 if not results:
                     country_exhausted[country_code] = True
                     break
@@ -151,7 +157,8 @@ def execute_gbif_harvest_loop(harvester_self: Any) -> pd.DataFrame:
                         and counters["retained"] < harvester_self.max_records_per_taxon
                     ):
                         exhausted_gbif_species_keys.add((country_code, next(iter(country_sp_keys[country_code]))))
-                _harv.time.sleep(0.05)
+                if not from_prefetch:
+                    _harv.time.sleep(0.05)
 
         for country_code in country_targets:
             if counters["retained"] >= harvester_self.max_records_per_taxon:
@@ -174,83 +181,55 @@ def execute_gbif_harvest_loop(harvester_self: Any) -> pd.DataFrame:
 
         # Ungeoreferenced (hasCoordinate=False) Cis-Mississippi State Rescue Pass for historical sheets
         if (
-            use_server_lon_filter
-            and harvester_self.include_ungeoreferenced_state_vouchers
-            and counters["retained"] < harvester_self.max_records_per_taxon
-            and not all_countries_dup_exhausted
+            use_server_lon_filter and harvester_self.include_ungeoreferenced_state_vouchers
+            and counters["retained"] < harvester_self.max_records_per_taxon and not all_countries_dup_exhausted
         ):
             for country_code in country_targets:
                 if counters["retained"] >= harvester_self.max_records_per_taxon:
                     break
                 u_offset = 0
                 while counters["retained"] < harvester_self.max_records_per_taxon:
-                    u_kwargs: Dict[str, Any] = {
-                        "basisOfRecord": "PRESERVED_SPECIMEN",
-                        "mediaType": "StillImage",
-                        "hasCoordinate": False,
-                        "limit": limit,
-                        "offset": u_offset,
-                    }
-                    if is_direct_genus_query and genus_key is not None:
-                        u_kwargs["taxonKey"] = genus_key
-                    else:
-                        u_kwargs["scientificName"] = taxon
+                    u_kwargs: Dict[str, Any] = {"basisOfRecord": "PRESERVED_SPECIMEN", "mediaType": "StillImage", "hasCoordinate": False, "limit": limit, "offset": u_offset}
+                    u_kwargs["taxonKey" if (is_direct_genus_query and genus_key is not None) else "scientificName"] = genus_key if (is_direct_genus_query and genus_key is not None) else taxon
                     if country_code:
                         u_kwargs["country"] = country_code
-                    try:
-                        u_resp = _harv.occ.search(**u_kwargs)
-                        u_results = u_resp.get("results", []) if isinstance(u_resp, dict) else []
-                        u_count = (
-                            int(u_resp.get("count"))
-                            if isinstance(u_resp, dict) and u_resp.get("count") is not None
-                            else (u_offset + len(u_results))
-                        )
-                    except Exception:
+                    u_results, u_raw_c, u_from_pf = resolve_gbif_page(
+                        tx_prefetch, bucket="ungeo", country_code=country_code, offset=u_offset, limit=limit,
+                        search_kwargs=u_kwargs, occ_search_fn=_harv.occ.search,
+                    )
+                    if not u_results or (u_offset == 0 and _has_finite_lon_in_results(u_results)):
                         break
-                    if not u_results:
-                        break
-                    # Guard against mock occ.search handlers ignoring hasCoordinate=False
-                    has_finite_lon = False
-                    for u_rec in u_results:
-                        lon_u = u_rec.get("decimalLongitude")
-                        try:
-                            if lon_u is not None and math.isfinite(float(lon_u)):
-                                has_finite_lon = True
-                                break
-                        except (TypeError, ValueError):
-                            pass
-                    if u_offset == 0 and has_finite_lon:
-                        break
+                    u_count = int(u_raw_c) if u_raw_c is not None else (u_offset + len(u_results))
                     seen_before = len(seen_catalog_keys)
                     for u_rec in u_results:
                         if counters["retained"] >= harvester_self.max_records_per_taxon:
                             break
-                        if not _harv.is_cis_mississippi_record(u_rec.get("stateProvince"), lat=None, lon=None):
-                            continue
-                        _ingest(u_rec, require_type=False)
+                        if _harv.is_cis_mississippi_record(u_rec.get("stateProvince"), lat=None, lon=None):
+                            _ingest(u_rec, require_type=False)
                     if len(seen_catalog_keys) == seen_before:
                         break
                     u_offset += len(u_results)
                     if u_offset >= u_count:
                         break
-                    _harv.time.sleep(0.05)
+                    if not u_from_pf:
+                        _harv.time.sleep(0.05)
 
         # Unconditional & Country-Unrestricted Type-Specimen Rescue (captures European/uncoded types even at quota)
-        type_country_targets: List[Optional[str]] = list(country_targets)
-        if harvester_self.countries and None not in type_country_targets:
-            type_country_targets.append(None)
-        for country_code in type_country_targets:
-            type_search_kwargs: Dict[str, Any] = {"basisOfRecord": "PRESERVED_SPECIMEN", "typeStatus": "*", "limit": 300, "offset": 0}
-            type_search_kwargs["taxonKey" if (is_direct_genus_query and genus_key is not None) else "scientificName"] = (
-                genus_key if (is_direct_genus_query and genus_key is not None) else taxon
-            )
-            if country_code:
-                type_search_kwargs["country"] = country_code
-            try:
-                type_resp = _harv.occ.search(**type_search_kwargs)
-                type_results = type_resp.get("results", []) if isinstance(type_resp, dict) else []
-            except Exception:
-                type_results = []
+        for country_code in type_country_targets_all:
+            if tx_prefetch is not None and country_code in tx_prefetch["type_records"]:
+                type_results = tx_prefetch["type_records"][country_code]
+            else:
+                type_search_kwargs: Dict[str, Any] = {"basisOfRecord": "PRESERVED_SPECIMEN", "typeStatus": "*", "limit": 300, "offset": 0}
+                type_search_kwargs["taxonKey" if (is_direct_genus_query and genus_key is not None) else "scientificName"] = (
+                    genus_key if (is_direct_genus_query and genus_key is not None) else taxon
+                )
+                if country_code:
+                    type_search_kwargs["country"] = country_code
+                try:
+                    type_resp = _harv.occ.search(**type_search_kwargs)
+                    type_results = type_resp.get("results", []) if isinstance(type_resp, dict) else []
+                except Exception:
+                    type_results = []
             if not type_results:
                 continue
             seen_before_t = len(seen_catalog_keys)

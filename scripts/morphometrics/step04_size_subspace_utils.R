@@ -293,7 +293,8 @@ compute_block_balanced_osr_metrics_r <- function(df, active_taxa, taxa_vec, det_
   for (k in seq_len(G)) {
     cal_k <- if (length(cal_by_k[[k]]) >= 20L) cal_by_k[[k]] else s_pool
     if (length(cal_k) >= 19L) {
-      p_eff[, k] <- vapply(s_mat[, k], function(sv) if (!is.finite(sv)) NA_real_ else (1.0 + sum(cal_k >= sv)) / (length(cal_k) + 1.0), numeric(1L))
+      cal_s <- sort(cal_k); n_c <- length(cal_s); vals <- s_mat[, k]; ok_v <- is.finite(vals)
+      if (any(ok_v)) p_eff[ok_v, k] <- (1.0 + (n_c - findInterval(vals[ok_v], cal_s, left.open = TRUE))) / (n_c + 1.0)
     } else {
       p_eff[, k] <- 1.0 - stats::pchisq(s_mat[, k] * stats::qchisq(0.95, df = d_tot), df = d_tot)
     }

@@ -13,6 +13,8 @@ Description:
 from __future__ import annotations
 
 import importlib
+import multiprocessing as mp
+import os
 import re
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -72,6 +74,81 @@ def _cluster_haplotypes(
     return out
 
 
+_MATCH_CTX: Dict[str, Any] = {}
+
+
+def _ensure_ref_kmer_cache(
+    ref_seeds: Mapping[str, str], use_k: int, cache: Dict[str, Any],
+) -> Tuple[List[Tuple[str, set[str], int, bool]], Counter[str]]:
+    ckey = f"__refs__{use_k}"
+    if ckey not in cache:
+        ref_list, sp_kmers = [], defaultdict(set)
+        for rkey, rseq in ref_seeds.items():
+            if not (sp := _extract_species_from_seed_key(rkey)) or len(rseq) < use_k:
+                continue
+            rc = _revcomp(rseq)
+            rk = {rseq[i : i + use_k] for i in range(len(rseq) - use_k + 1) if "N" not in rseq[i : i + use_k]}
+            rk |= {rc[i : i + use_k] for i in range(len(rc) - use_k + 1) if "N" not in rc[i : i + use_k]}
+            if rk:
+                low_rk = rkey.lower()
+                is_pure_its = (180 <= len(rseq) <= 670) and ("large|subunit" not in low_rk) and ("external" not in low_rk)
+                ref_list.append((sp, rk, len(rseq), is_pure_its))
+                sp_kmers[sp].update(rk)
+        cache[ckey] = (ref_list, Counter(km for rset in sp_kmers.values() for km in rset))
+    return cache[ckey]
+
+
+def _init_match_worker(ctx: Dict[str, Any]) -> None:
+    os.environ["PLANTMATICS_IN_FORK_WORKER"] = "1"
+    _MATCH_CTX.clear()
+    _MATCH_CTX.update(ctx)
+
+
+def _match_lineage_worker(item: Tuple[str, str]) -> Tuple[str, Tuple[str, float, int]]:
+    os.environ["PLANTMATICS_IN_FORK_WORKER"] = "1"
+    sid, seq = item
+    return sid, match_best_public_lineage_with_metrics(
+        seq, _MATCH_CTX["ref_seeds"], k=_MATCH_CTX["k"], _kcache=_MATCH_CTX["kcache"],
+        min_containment=_MATCH_CTX["min_containment"], min_shared_11mers=_MATCH_CTX["min_shared_11mers"],
+    )
+
+
+def match_public_lineages_batch(
+    cons_map: Mapping[str, str], ref_seeds: Mapping[str, str], k: int = 11,
+    pos_map: Optional[Mapping[str, Mapping[int, str]]] = None,
+    min_containment: float = 0.80, min_shared_11mers: int = 80, max_workers: int = 1,
+) -> Dict[str, Tuple[str, float, int]]:
+    """Match consensus sequences to public lineages with pre-warmed k-mer cache and optional mp.Pool."""
+    if not cons_map:
+        return {}
+    items = sorted(cons_map.items())
+    kcache: Dict[str, Any] = {}
+    max_ref_len = max((len(s) for s in ref_seeds.values()), default=0) if ref_seeds else 0
+    for use_k in sorted({17 if (len(sq) > 5000 and max_ref_len >= 20000) else k for _, sq in items if sq}):
+        if ref_seeds:
+            _ensure_ref_kmer_cache(ref_seeds, use_k, kcache)
+    if len(items) >= 4 and int(max_workers) > 1 and os.environ.get("PLANTMATICS_IN_FORK_WORKER", "").strip() != "1":
+        n_w = min(int(max_workers), len(items))
+        ctx_d = {"ref_seeds": ref_seeds, "kcache": kcache, "k": k, "min_containment": min_containment, "min_shared_11mers": min_shared_11mers}
+        _MATCH_CTX.clear()
+        _MATCH_CTX.update(ctx_d)
+        use_fork = "fork" in mp.get_all_start_methods()
+        ctx_mp = mp.get_context("fork") if use_fork else mp.get_context()
+        pool_kw: Dict[str, Any] = {"processes": n_w} if use_fork else {"processes": n_w, "initializer": _init_match_worker, "initargs": (dict(ctx_d),)}
+        try:
+            with ctx_mp.Pool(**pool_kw) as pool:
+                return dict(pool.map(_match_lineage_worker, items))
+        finally:
+            _MATCH_CTX.clear()
+    return {
+        sid: match_best_public_lineage_with_metrics(
+            seq, ref_seeds, k=k, _kcache=kcache, q_pos=(pos_map.get(sid) if pos_map is not None else None),
+            min_containment=min_containment, min_shared_11mers=min_shared_11mers,
+        )
+        for sid, seq in items
+    }
+
+
 def match_best_public_lineage_with_metrics(
     seq: str, ref_seeds: Mapping[str, str], k: int = 11,
     _kcache: Optional[Dict[str, Any]] = None, q_pos: Optional[Mapping[int, str]] = None,
@@ -91,22 +168,7 @@ def match_best_public_lineage_with_metrics(
     min_i = 15 if len(q_kmers) >= 30 else max(3, len(q_kmers) // 3)
     if not q_kmers:
         return "", 0.0, 0
-    ckey = f"__refs__{use_k}"
-    if ckey not in cache:
-        ref_list, sp_kmers = [], defaultdict(set)
-        for rkey, rseq in ref_seeds.items():
-            if not (sp := _extract_species_from_seed_key(rkey)) or len(rseq) < use_k:
-                continue
-            rc = _revcomp(rseq)
-            rk = {rseq[i : i + use_k] for i in range(len(rseq) - use_k + 1) if "N" not in rseq[i : i + use_k]}
-            rk |= {rc[i : i + use_k] for i in range(len(rc) - use_k + 1) if "N" not in rc[i : i + use_k]}
-            if rk:
-                low_rk = rkey.lower()
-                is_pure_its = (180 <= len(rseq) <= 670) and ("large|subunit" not in low_rk) and ("external" not in low_rk)
-                ref_list.append((sp, rk, len(rseq), is_pure_its))
-                sp_kmers[sp].update(rk)
-        cache[ckey] = (ref_list, Counter(km for rset in sp_kmers.values() for km in rset))
-    ref_list, df_cnt = cache[ckey]
+    ref_list, df_cnt = _ensure_ref_kmer_cache(ref_seeds, use_k, cache)
     complete_refs = [(sp, rk, rl, p_its) for sp, rk, rl, p_its in ref_list if rl >= 125000] if is_plastome_q else []
     pure_its_refs = [(sp, rk, rl, p_its) for sp, rk, rl, p_its in ref_list if p_its] if (not is_plastome_q and len(seq) <= 5000) else []
     pools = ((complete_refs, 0.10), (ref_list, 0.10)) if complete_refs else (((pure_its_refs, 0.10), (ref_list, 0.10)) if pure_its_refs else ((ref_list, 0.10),))

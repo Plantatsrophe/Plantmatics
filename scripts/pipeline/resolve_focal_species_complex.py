@@ -228,7 +228,7 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
                 else:
                     pending_mid.append((st_label, rid, cmd))
             if len(pending_mid) >= 2:
-                t_per_stage = max(1, eff_threads // 3)
+                t_per_stage = max(1, eff_threads // len(pending_mid))
                 sub_env = {
                     **os.environ,
                     "PLANTMATICS_NO_LATEST_SYMLINK": "1",

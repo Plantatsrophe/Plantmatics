@@ -142,51 +142,51 @@ detect_species_adaptive_spatial_outliers <- function(
   loc_gath_out <- rep(NA_integer_, n)
 
   valid_taxa <- unique(tx_v[nzchar(tx_v) & !(tx_v %in% c("Unknown", "Unassigned_Packera", "Packera sp. nov."))])
-  for (tx in valid_taxa) {
-    idx_tx <- which(tx_v == tx & has_ll & !is_cent)
-    nt <- length(idx_tx)
-    if (nt < as.integer(min_n_taxon)) next
+  if (length(valid_taxa) > 1L) {
+    tx_n <- vapply(valid_taxa, function(tx) sum(tx_v == tx & has_ll & !is_cent), integer(1L))
+    valid_taxa <- valid_taxa[order(-tx_n, valid_taxa)]
+  }
+  eval_tx_so <- function(tx) {
+    idx_tx <- which(tx_v == tx & has_ll & !is_cent); nt <- length(idx_tx)
+    if (nt < as.integer(min_n_taxon)) return(NULL)
     g_key <- paste0(exs_v[idx_tx], "|", round(lat_v[idx_tx], 4), "|", round(lon_v[idx_tx], 4))
     ug <- which(!duplicated(g_key)); map_u <- match(g_key, g_key[ug]); nu <- length(ug)
-    if (nu < 3L) next
-    D_u <- .so_haversine_km_mat(lat_v[idx_tx[ug]], lon_v[idx_tx[ug]])
-    diag(D_u) <- NA_real_
+    if (nu < 3L) return(NULL)
+    D_u <- .so_haversine_km_mat(lat_v[idx_tx[ug]], lon_v[idx_tx[ug]]); diag(D_u) <- NA_real_
     mean_u <- rowMeans(D_u, na.rm = TRUE)
     nn_u <- apply(D_u, 1L, function(r) { f <- r[is.finite(r)]; if (length(f) > 0L) min(f) else NA_real_ })
     mean_d <- mean_u[map_u]; nn_d <- nn_u[map_u]
-    mean_km_out[idx_tx] <- round(mean_d, 2); nn_km_out[idx_tx] <- round(nn_d, 2)
 
     q_m <- stats::quantile(mean_u, probs = c(0.25, 0.50, 0.75), na.rm = TRUE, names = FALSE)
-    iqr_m <- q_m[3L] - q_m[1L]
-    mad_m <- 1.4826 * stats::mad(mean_u, constant = 1.0, na.rm = TRUE)
+    iqr_m <- q_m[3L] - q_m[1L]; mad_m <- 1.4826 * stats::mad(mean_u, constant = 1.0, na.rm = TRUE)
     eff_min_mean <- max(15.0, min(as.numeric(min_mean_km), q_m[3L] + 8.0 * max(iqr_m, mad_m, 2.0)))
     eff_min_nn <- max(15.0, min(as.numeric(min_nn_km), 6.0 * max(iqr_m, mad_m, 2.5)))
-    eff_gap <- max(15.0, min(50.0, 4.0 * max(iqr_m, mad_m, 3.0)))
-    eff_min_u <- min(as.integer(min_n_taxon), nu)
+    eff_gap <- max(15.0, min(50.0, 4.0 * max(iqr_m, mad_m, 3.0))); eff_min_u <- min(as.integer(min_n_taxon), nu)
     flag_iqr <- is.finite(mean_d) & is.finite(iqr_m) & (iqr_m > 1e-6) & (mean_d > q_m[3L] + iqr_mult * iqr_m)
     flag_mad <- is.finite(mean_d) & is.finite(mad_m) & (mad_m > 1e-6) & (mean_d > q_m[2L] + mad_mult * mad_m)
     flag_rj_mean <- .reverse_jackknife_upper(mean_u, min_n = eff_min_u, min_gap_km = eff_gap)[map_u]
     flag_rj_nn <- .reverse_jackknife_upper(nn_u, min_n = eff_min_u, min_gap_km = eff_gap)[map_u] & is.finite(nn_d) & (nn_d >= eff_min_nn)
 
     loc_u <- vapply(seq_len(nu), function(j) length(unique(exs_v[idx_tx[ug[which(is.na(D_u[j, ]) | D_u[j, ] <= local_radius_km)]]])), integer(1))
-    loc_g <- loc_u[map_u]; loc_gath_out[idx_tx] <- loc_g
-
+    loc_g <- loc_u[map_u]
     raw_hit <- (flag_iqr | flag_mad | flag_rj_mean | flag_rj_nn) & is.finite(mean_d) & (mean_d >= eff_min_mean)
     doc_disj_exempt <- (!is_usda_out[idx_tx]) & (loc_g >= as.integer(min_documented_cluster_gatherings)) & is.finite(nn_d) & (nn_d < eff_min_nn)
     eff_hit <- raw_hit & !doc_disj_exempt
     if (sum(eff_hit[ug]) > max(1L, as.integer(floor(0.25 * nu)))) {
       eff_hit <- eff_hit & (is_usda_out[idx_tx] | (is.finite(nn_d) & nn_d >= eff_min_nn & loc_g < as.integer(min_documented_cluster_gatherings)))
     }
-    for (j in which(eff_hit)) {
-      ms <- character(0)
-      if (flag_iqr[j]) ms <- c(ms, "Zizka_5xIQR")
-      if (flag_mad[j]) ms <- c(ms, "Zizka_5xMAD")
-      if (flag_rj_mean[j]) ms <- c(ms, "ReverseJackknife_MeanDist")
-      if (flag_rj_nn[j]) ms <- c(ms, "ReverseJackknife_NN")
-      ii <- idx_tx[j]
-      sp_flag[ii] <- TRUE
-      sp_method[ii] <- paste(ms, collapse = "+")
-    }
+    hit_j <- which(eff_hit); hit_m <- vapply(hit_j, function(j) {
+      ms <- c(if (flag_iqr[j]) "Zizka_5xIQR", if (flag_mad[j]) "Zizka_5xMAD", if (flag_rj_mean[j]) "ReverseJackknife_MeanDist", if (flag_rj_nn[j]) "ReverseJackknife_NN")
+      paste(ms, collapse = "+")
+    }, character(1L))
+    list(idx_tx = idx_tx, mean_km = round(mean_d, 2), nn_km = round(nn_d, 2), loc_g = loc_g, hit_idx = idx_tx[hit_j], hit_m = hit_m)
+  }
+  nw_so <- if (length(valid_taxa) >= 2L && n >= 200L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(valid_taxa)) else 1L
+  so_res <- if (nw_so > 1L) packera_mclapply(valid_taxa, eval_tx_so, mc.cores = nw_so, mc.preschedule = FALSE) else lapply(valid_taxa, eval_tx_so)
+  for (sr in so_res) {
+    if (is.null(sr)) next
+    mean_km_out[sr$idx_tx] <- sr$mean_km; nn_km_out[sr$idx_tx] <- sr$nn_km; loc_gath_out[sr$idx_tx] <- sr$loc_g
+    if (length(sr$hit_idx) > 0L) { sp_flag[sr$hit_idx] <- TRUE; sp_method[sr$hit_idx] <- sr$hit_m }
   }
 
   # Zero Tier_1_Gold exemption: ONLY verified nomenclatural types (type_rank >= 1) are immune from anchor quarantine

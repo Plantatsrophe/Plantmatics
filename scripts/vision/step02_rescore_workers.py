@@ -3,8 +3,7 @@
 
 from __future__ import annotations
 
-import logging
-import sys
+import logging, os, sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
@@ -188,6 +187,7 @@ def _eval_sheet_qc_batch_worker(task: Tuple[str, list, str, bool]) -> list:
 
 def _init_qc_worker() -> None:
     cv2.setNumThreads(1)
+    for _k in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "PLANTMATICS_IN_FORK_WORKER"): os.environ[_k] = "1"
 
 
 def _apply_scale_updates_and_normalize(

@@ -2,6 +2,7 @@
 """Dryad API authentication, archive routing, SHA-256 verification, and safe extraction for Packera backbones."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import importlib.util
 import json
@@ -16,6 +17,7 @@ import zipfile
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from scripts.core.config import resolve_max_workers
 from scripts.core.io_utils import (
     CrossHostAuthStripRedirectHandler,
     http_request_bytes,
@@ -91,6 +93,12 @@ def _route_dryad_file(src: Path, zip_name: str) -> Optional[str]:
     return None
 
 
+def _is_live_default_http(fn: Any) -> bool:
+    if fn is None: return True
+    if hasattr(fn, "_mock_name") or hasattr(fn, "assert_called"): return False
+    return getattr(fn, "__module__", "") == "scripts.data_prep.download_public_packera_sequences" and getattr(fn, "__name__", "") == "_http_request"
+
+
 def _fetch_dryad_packera_files(
     genomics_dir: Path, tmpd: Path, dryad_zip_dir: Optional[Path], force: bool,
     *,
@@ -98,6 +106,7 @@ def _fetch_dryad_packera_files(
     resolve_dest_fn: Optional[Callable[[Path, str], Path]] = None,
     atomic_save_fn: Optional[Callable[..., Tuple[Path, bool]]] = None,
     token_fn: Optional[Callable[[], str]] = None,
+    max_workers: Optional[int] = None,
 ) -> Tuple[str, int]:
     """Retrieve, hash-verify, zip-slip-guard, and route Packera Dryad archives into `genomics_dir`."""
     req_fn = http_request_fn or _default_http_request
@@ -137,51 +146,57 @@ def _fetch_dryad_packera_files(
         if staged_zips:
             status = "local_zip_dir"
 
+    cap_w = 4 if max_workers is None else min(4, max(1, int(max_workers)))
+    live_http = _is_live_default_http(http_request_fn)
     if not staged_zips:
         try:
             tok = token_fn() if token_fn is not None else _resolve_dryad_bearer_token(http_request_fn=req_fn)
             if tok:
-                opener = urllib.request.build_opener(_CrossHostAuthStripRedirectHandler())
-                for zname in _DRYAD_ZIPS:
-                    if (meta := by_name.get(zname)) and meta.get("download_href"):
-                        req_fn(urllib.parse.urljoin("https://datadryad.org", str(meta["download_href"])), headers={"Authorization": f"Bearer {tok}"}, timeout=180, opener=opener, dest=tmpd / zname)
-                        staged_zips.append(tmpd / zname)
-                if staged_zips:
-                    status = "downloaded"
+                dl_items = [(zn, str(meta["download_href"])) for zn in _DRYAD_ZIPS if (meta := by_name.get(zn)) and meta.get("download_href")]
+                def _dl_zip(item: Tuple[str, str]) -> Path:
+                    zn, href = item; op = urllib.request.build_opener(_CrossHostAuthStripRedirectHandler())
+                    req_fn(urllib.parse.urljoin("https://datadryad.org", href), headers={"Authorization": f"Bearer {tok}"}, timeout=180, opener=op, dest=tmpd / zn)
+                    return tmpd / zn
+                n_dl = min(resolve_max_workers(default=cap_w, cap=cap_w), len(dl_items)) if (live_http and len(dl_items) > 1) else 1
+                if n_dl > 1:
+                    with ThreadPoolExecutor(max_workers=n_dl) as pool: staged_zips = list(pool.map(_dl_zip, dl_items))
+                else: staged_zips = [_dl_zip(it) for it in dl_items]
+                if staged_zips: status = "downloaded"
         except urllib.error.HTTPError as exc:
-            if exc.code in (401, 403):
-                staged_zips.clear()
-            else:
-                raise
+            if exc.code in (401, 403): staged_zips.clear()
+            else: raise
 
     if not staged_zips:
         pw_avail = importlib.util.find_spec("playwright") is not None
         print(f'[INFO] Dryad archives require authentication (playwright_installed={pw_avail}). Set DRYAD_API_TOKEN and run: export DRYAD_API_TOKEN="<token>" && .venv/bin/python main.py download-public-genomics --genomics-dir data/genomics or pass --dryad-zip-dir <DIR>.')
         return status, 0
 
-    n_extracted = 0
-    for zp in staged_zips:
+    def _verify_and_unpack(zp: Path) -> Tuple[Path, Path]:
         meta = by_name.get(zp.name, {})
         if str(meta.get("digestType", "")).lower() in ("sha-256", "sha256") and meta.get("digest"):
             h = hashlib.sha256()
             with open(zp, "rb") as fh:
-                for chunk in iter(lambda: fh.read(65536), b""):
-                    h.update(chunk)
+                for chunk in iter(lambda: fh.read(65536), b""): h.update(chunk)
             if h.hexdigest().lower() != str(meta["digest"]).strip().lower():
                 raise ValueError(f"SHA-256 mismatch for {zp.name}: expected {meta['digest']}, got {h.hexdigest()}")
-        unpack_dir = tmpd / f"unpack_{zp.stem}"
-        unpack_dir.mkdir(parents=True, exist_ok=True)
-        unpack_res = unpack_dir.resolve()
+        unpack_dir = tmpd / f"unpack_{zp.stem}"; unpack_dir.mkdir(parents=True, exist_ok=True); unpack_res = unpack_dir.resolve()
         with zipfile.ZipFile(zp, "r") as zf:
             for member in zf.infolist():
                 target = (unpack_dir / member.filename).resolve()
                 if target != unpack_res and unpack_res not in target.parents:
                     raise ValueError(f"Unsafe zip-slip entry in {zp.name}: {member.filename!r}")
             zf.extractall(unpack_dir)
+        return zp, unpack_dir
+
+    n_un = min(resolve_max_workers(default=cap_w, cap=cap_w), len(staged_zips)) if len(staged_zips) > 1 else 1
+    if n_un > 1:
+        with ThreadPoolExecutor(max_workers=n_un) as pool: unpacked = list(pool.map(_verify_and_unpack, staged_zips))
+    else: unpacked = [_verify_and_unpack(zp) for zp in staged_zips]
+    n_extracted = 0
+    for zp, unpack_dir in unpacked:
         for fp in sorted(unpack_dir.rglob("*")):
             if fp.is_file() and (out_name := _route_dryad_file(fp, zp.name)):
-                atomic_save_fn(genomics_dir, out_name, fp, force=force)
-                n_extracted += 1
+                atomic_save_fn(genomics_dir, out_name, fp, force=force); n_extracted += 1
     return status, n_extracted
 
 

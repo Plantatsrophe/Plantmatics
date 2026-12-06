@@ -23,9 +23,9 @@ def _add_common_subparser_args(subparser: argparse.ArgumentParser, include_gpu: 
     subparser.add_argument("--run-id", type=str, default=None, help="Run identifier for isolated run directory under runs/<run_id>/")
     subparser.add_argument("--db", type=Path, default=argparse.SUPPRESS, help="Optional override path to SQLite database")
     subparser.add_argument("--demo", action="store_true", default=False, help="Run in ephemeral test isolation mode (PLANTMATICS_DEMO_MODE=1).")
-    subparser.add_argument("-j", "--threads", "--workers", dest="threads", type=int, default=None, help="Maximum CPU worker threads across local Python and R stages (default: auto).")
+    subparser.add_argument("-j", "--threads", "--workers", dest="threads", type=int, default=argparse.SUPPRESS, help="Maximum CPU worker threads across local Python and R stages (default: auto).")
     if include_gpu:
-        subparser.add_argument("--gpu-batch-size", dest="gpu_batch_size", type=int, default=None, help="GPU inference batch size for LeafMachine3 (YOLO26x / UNet++ v9 / ONNX Runtime) (default: stage-optimal).")
+        subparser.add_argument("--gpu-batch-size", dest="gpu_batch_size", type=int, default=argparse.SUPPRESS, help="GPU inference batch size for LeafMachine3 (YOLO26x / UNet++ v9 / ONNX Runtime) (default: stage-optimal).")
         subparser.add_argument("--batch-size", dest="gpu_batch_size", type=int, default=argparse.SUPPRESS, help=argparse.SUPPRESS)
         subparser.add_argument("--wave-size", dest="wave_size", type=int, default=None, help="Number of herbarium sheets processed per cross-voucher GPU wave (default: 16 or --gpu-batch-size).")
         subparser.add_argument("--prefetch-workers", dest="prefetch_workers", type=int, default=None, help="Optional override for Stage A disk image prefetch worker thread count.")

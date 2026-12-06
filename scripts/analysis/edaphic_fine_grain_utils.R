@@ -268,52 +268,54 @@ extract_uncertainty_buffered_predictors <- function(df, env_dir = "data/environm
                  (df$is_edaphic_eligible_coord | (is.finite(unc_b) & unc_b > 0.0 & unc_b <= 5000.0))
     if (any(valid_pts) && requireNamespace("terra", quietly = TRUE) && (length(pol_files) > 0L || length(sol_files) > 0L)) {
       v_idx <- which(valid_pts)
-      pts_v <- tryCatch(terra::vect(df[v_idx, c("longitude", "latitude"), drop = FALSE], geom = c("longitude", "latitude"), crs = "EPSG:4326"), error = function(e) NULL)
-      buf_v <- if (!is.null(pts_v)) tryCatch(terra::buffer(pts_v, width = pmax(100.0, pmin(1000.0, as.numeric(df$buffer_radius_m[v_idx])))), error = function(e) NULL) else NULL
-      buf_bd_v <- if (!is.null(pts_v)) tryCatch(terra::buffer(pts_v, width = clamp_bedrock_buffer_radius_m(df$buffer_radius_m[v_idx], min_r = 100.0, max_bedrock_r = 300.0)), error = function(e) NULL) else NULL
-
-      if (!is.null(buf_v)) {
-        ph_tifs <- c(pol_files[grepl("^ph_", basename(pol_files), ignore.case = TRUE)],
-                     sol_files[grepl("^ph1to1h2o.*_5_cm_p|^ph1to1h2o|^ph_", basename(sol_files), ignore.case = TRUE)])
-        if (length(ph_tifs) > 0L) {
-          tryCatch({
-            r_ph <- terra::rast(ph_tifs[1L]); buf_ph <- .project_vect_to_rast(buf_v, r_ph)
-            df$ph_q10_buffer[v_idx] <- round(as.numeric(.rescale_solus_ph_vec(terra::extract(r_ph, buf_ph, fun = function(x) stats::quantile(x, probs = 0.10, na.rm = TRUE))[[2L]])), 2)
-            df$ph_q90_buffer[v_idx] <- round(as.numeric(.rescale_solus_ph_vec(terra::extract(r_ph, buf_ph, fun = function(x) stats::quantile(x, probs = 0.90, na.rm = TRUE))[[2L]])), 2)
-          }, error = function(e) NULL)
-        }
-        # Read strictly lithic/paralithic bedrock contact GeoTIFF (anylithicdpt_cm_p.tif)
-        res_tifs <- sol_files[grepl("anylithicdpt", basename(sol_files), ignore.case = TRUE)]
-        if (length(res_tifs) > 0L && !is.null(buf_bd_v)) {
-          min_accum <- rep(Inf, length(v_idx))
-          for (rt_p in res_tifs) {
-            tryCatch({
-              r_bd <- terra::rast(rt_p); buf_bd <- .project_vect_to_rast(buf_bd_v, r_bd)
-              ex_m <- suppressWarnings(as.numeric(terra::extract(r_bd, buf_bd, fun = function(x) {
-                xf <- x[is.finite(x)]
-                if (length(xf) == 0L) NA_real_ else min(xf)
-              })[[2L]]))
-              ok_m <- is.finite(ex_m) & ex_m >= 0.0
-              min_accum[ok_m] <- pmin(min_accum[ok_m], ex_m[ok_m])
-            }, error = function(e) NULL)
+      lon_c <- lon_v[v_idx]; lat_c <- lat_v[v_idx]
+      w_buf <- pmax(100.0, pmin(1000.0, as.numeric(df$buffer_radius_m[v_idx])))
+      w_bed <- clamp_bedrock_buffer_radius_m(df$buffer_radius_m[v_idx], min_r = 100.0, max_bedrock_r = 300.0)
+      ph_tifs <- c(pol_files[grepl("^ph_", basename(pol_files), ignore.case = TRUE)],
+                   sol_files[grepl("^ph1to1h2o.*_5_cm_p|^ph1to1h2o|^ph_", basename(sol_files), ignore.case = TRUE)])
+      # Read strictly lithic/paralithic bedrock contact GeoTIFF (anylithicdpt_cm_p.tif)
+      res_tifs <- unique(sol_files[grepl("anylithicdpt", basename(sol_files), ignore.case = TRUE)])
+      cf_tifs <- unique(utils::head(sol_files[grepl("fragvol_0_cm_p|fragvol_5_cm_p|fragvol_15_cm_p|fragvol|cfvo", basename(sol_files), ignore.case = TRUE)], 3L))
+      tasks <- list()
+      if (length(ph_tifs) > 0L) tasks[[length(tasks) + 1L]] <- list(kind = "ph", path = ph_tifs[1L])
+      for (rt_p in res_tifs) tasks[[length(tasks) + 1L]] <- list(kind = "bed", path = rt_p)
+      for (cf_p in cf_tifs) tasks[[length(tasks) + 1L]] <- list(kind = "cf", path = cf_p)
+      run_buf_task <- function(tk) tryCatch({
+        pts_w <- terra::vect(data.frame(longitude = lon_c, latitude = lat_c), geom = c("longitude", "latitude"), crs = "EPSG:4326")
+        if (identical(tk$kind, "ph")) {
+          buf_ph <- .project_vect_to_rast(terra::buffer(pts_w, width = w_buf), r_ph <- terra::rast(tk$path))
+          ex_df <- terra::extract(r_ph, buf_ph)
+          q10 <- rep(NA_real_, length(v_idx)); q90 <- rep(NA_real_, length(v_idx))
+          if (is.data.frame(ex_df) && nrow(ex_df) > 0L && ncol(ex_df) >= 2L) {
+            sp_v <- split(suppressWarnings(as.numeric(ex_df[[2L]])), as.integer(ex_df[[1L]]))
+            for (nm in names(sp_v)) {
+              xv <- sp_v[[nm]]; xv <- xv[is.finite(xv)]
+              if (length(xv) > 0L) { qs <- stats::quantile(xv, probs = c(0.10, 0.90), names = FALSE); ii <- as.integer(nm); q10[ii] <- qs[1L]; q90[ii] <- qs[2L] }
+            }
           }
-          min_accum[!is.finite(min_accum)] <- NA_real_
-          df$min_bedrock_depth_buffer_cm[v_idx] <- round(pmin(200.0, pmax(0.0, min_accum)), 1)
+          return(list(kind = "ph", q10 = round(as.numeric(.rescale_solus_ph_vec(q10)), 2), q90 = round(as.numeric(.rescale_solus_ph_vec(q90)), 2)))
         }
-        cf_tifs <- sol_files[grepl("fragvol_0_cm_p|fragvol_5_cm_p|fragvol_15_cm_p|fragvol|cfvo", basename(sol_files), ignore.case = TRUE)]
-        if (length(cf_tifs) > 0L) {
-          max_cf <- rep(-Inf, length(v_idx))
-          for (cf_p in utils::head(cf_tifs, 3L)) {
-            tryCatch({
-              r_cf <- terra::rast(cf_p); buf_cf <- .project_vect_to_rast(buf_v, r_cf)
-              ex_c <- suppressWarnings(as.numeric(terra::extract(r_cf, buf_cf, fun = function(x) max(x, na.rm = TRUE))[[2L]]))
-              ok_c <- is.finite(ex_c) & ex_c >= 0.0
-              max_cf[ok_c] <- pmax(max_cf[ok_c], ex_c[ok_c])
-            }, error = function(e) NULL)
-          }
-          max_cf[!is.finite(max_cf)] <- NA_real_
-          df$max_cfvo_buffer_pct[v_idx] <- round(pmin(100.0, pmax(0.0, max_cf)), 1)
+        if (identical(tk$kind, "bed")) {
+          buf_bd <- .project_vect_to_rast(terra::buffer(pts_w, width = w_bed), r_bd <- terra::rast(tk$path))
+          ex_m <- suppressWarnings(as.numeric(terra::extract(r_bd, buf_bd, fun = function(x) { xf <- x[is.finite(x)]; if (length(xf) == 0L) NA_real_ else min(xf) })[[2L]]))
+          return(list(kind = "bed", vals = ex_m))
         }
+        buf_cf <- .project_vect_to_rast(terra::buffer(pts_w, width = w_buf), r_cf <- terra::rast(tk$path))
+        ex_c <- suppressWarnings(as.numeric(terra::extract(r_cf, buf_cf, fun = function(x) { xf <- x[is.finite(x)]; if (length(xf) == 0L) NA_real_ else max(xf) })[[2L]]))
+        list(kind = "cf", vals = ex_c)
+      }, error = function(e) NULL)
+      if (length(tasks) > 0L) {
+        nw_b <- if (length(tasks) >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(tasks)) else 1L
+        t_res <- if (nw_b > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(tasks, run_buf_task, mc.cores = nw_b, mc.preschedule = FALSE) else lapply(tasks, run_buf_task)
+        min_accum <- rep(Inf, length(v_idx)); max_cf <- rep(-Inf, length(v_idx))
+        for (tr in t_res) {
+          if (is.null(tr)) next
+          if (identical(tr$kind, "ph")) { df$ph_q10_buffer[v_idx] <- tr$q10; df$ph_q90_buffer[v_idx] <- tr$q90 }
+          else if (identical(tr$kind, "bed")) { ok_m <- is.finite(tr$vals) & tr$vals >= 0.0; min_accum[ok_m] <- pmin(min_accum[ok_m], tr$vals[ok_m]) }
+          else if (identical(tr$kind, "cf")) { ok_c <- is.finite(tr$vals) & tr$vals >= 0.0; max_cf[ok_c] <- pmax(max_cf[ok_c], tr$vals[ok_c]) }
+        }
+        if (length(res_tifs) > 0L) { min_accum[!is.finite(min_accum)] <- NA_real_; df$min_bedrock_depth_buffer_cm[v_idx] <- round(pmin(200.0, pmax(0.0, min_accum)), 1) }
+        if (length(cf_tifs) > 0L) { max_cf[!is.finite(max_cf)] <- NA_real_; df$max_cfvo_buffer_pct[v_idx] <- round(pmin(100.0, pmax(0.0, max_cf)), 1) }
       }
     }
     return(df)

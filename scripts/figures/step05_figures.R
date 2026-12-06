@@ -34,7 +34,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 render_step05a_ecological_niche_png <- function(
   df, srf_res = NULL, niche_res = NULL,
-  out_plot_path = "outputs/figures/fig05a_ecological_niche_and_rf_importance.png"
+  out_plot_path = "outputs/figures/fig05a_ecological_niche_and_rf_importance.png",
+  render_fig05d = TRUE
 ) {
   if (!requireNamespace("ggplot2", quietly = TRUE) || !requireNamespace("patchwork", quietly = TRUE)) return(invisible(""))
   fdir <- if (!is.null(out_plot_path) && nzchar(out_plot_path)) dirname(out_plot_path) else "outputs/figures"
@@ -206,7 +207,7 @@ render_step05a_ecological_niche_png <- function(
       patchwork::plot_annotation(title = "Step 05: Spatial Block-CV Niche Modeling, Rhizosphere Pedology & Niche Overlap", theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 12.2)))
   }
   res_05a <- save_packera_png_300(plate_05a, file.path(fdir, "fig05a_ecological_niche_and_rf_importance.png"), width = 14.4, height = dyn_h_05a, also_copy_to = out_plot_path)
-  if (exists("render_step05d_substrate_niche_png", mode = "function")) {
+  if (isTRUE(render_fig05d) && exists("render_step05d_substrate_niche_png", mode = "function")) {
     tryCatch(render_step05d_substrate_niche_png(df = df, figures_dir = fdir), error = function(e) warning("fig05d render note: ", e$message))
   }
   invisible(res_05a)

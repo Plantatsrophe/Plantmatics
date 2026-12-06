@@ -401,10 +401,15 @@ run_step07_complex_discovery <- function(full_df, opts = list()) {
   n_vouchers_vec <- stats::setNames(as.integer(table(morph_df$species_standardized)[taxa]), taxa); anc <- select_taxon_anchors(morph_df)
   kappa_wts <- compute_modality_kappa_weights(morph_df, anc$anchor_mask)
   message(sprintf("[Step 07 Complex Discovery] Evaluating %d vouchers across %d Packera groups (%d anchors; kappa weights: morph=%.3f, edaphic=%.3f, pheno=%.3f%s).", nrow(morph_df), n_taxa, nrow(anc$anchor_df), kappa_wts$w_morph, kappa_wts$w_edaphic, kappa_wts$w_pheno, if (is.finite(kappa_wts$w_geno_raw)) sprintf(", geno=%.3f", kappa_wts$w_geno) else ""))
-  morph_res <- compute_morphometric_affinity(morph_df, anc$anchor_df, taxa)
-  pheno_res <- compute_hopkins_phenological_affinity(morph_df, taxa, anc$anchor_mask)
-  eco_res <- compute_ecological_affinity(morph_df, taxa, anc$anchor_mask)
-  geno_res <- if (exists("compute_genomic_complex_affinity", mode = "function")) compute_genomic_complex_affinity(morph_df, taxa, anc$anchor_mask) else list(available = FALSE, mat = NULL, n_taxa = 0L)
+  run_aff <- function(si) {
+    if (si == 1L) compute_morphometric_affinity(morph_df, anc$anchor_df, taxa)
+    else if (si == 2L) compute_hopkins_phenological_affinity(morph_df, taxa, anc$anchor_mask)
+    else if (si == 3L) compute_ecological_affinity(morph_df, taxa, anc$anchor_mask)
+    else if (exists("compute_genomic_complex_affinity", mode = "function")) compute_genomic_complex_affinity(morph_df, taxa, anc$anchor_mask) else list(available = FALSE, mat = NULL, n_taxa = 0L)
+  }
+  nw_aff <- if (exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function") && !any(vapply(list(compute_morphometric_affinity, compute_hopkins_phenological_affinity, compute_ecological_affinity), function(fn) isTRUE(attr(fn, "is_mock")), logical(1L)))) resolve_packera_workers(4L, 4L) else 1L
+  aff_l <- if (nw_aff > 1L) packera_mclapply(1:4, run_aff, mc.cores = nw_aff) else lapply(1:4, run_aff)
+  morph_res <- aff_l[[1L]]; pheno_res <- aff_l[[2L]]; eco_res <- aff_l[[3L]]; geno_res <- aff_l[[4L]]
   specimen_subtypes <- evaluate_hierarchical_complex_delimitation(morph_df, pheno_res, eco_res, geno_res = geno_res)
   W <- compute_multimodal_complex_affinity(morph_res, eco_res, pheno_res, kappa_wts, taxa, geno_res = geno_res)
   part_res <- partition_taxon_complexes(W = W, taxa = taxa, n_vouchers_vec = n_vouchers_vec, n_gs_vec = anc$n_gold_silver)

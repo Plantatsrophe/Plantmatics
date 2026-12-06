@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import math
 import sqlite3
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
@@ -321,20 +322,24 @@ def fast_uniform_lbp_r3_entropy(gray_u8: np.ndarray, fg_bool: np.ndarray) -> flo
     return float(-np.sum(p * np.log2(p)))
 
 
-_RO_SQLITE_CONNS: Dict[str, sqlite3.Connection] = {}
+_RO_SQLITE_TLS = threading.local()
 
 
 def get_cached_ro_sqlite_conn(db_path_str: Optional[str]) -> Optional[sqlite3.Connection]:
     if not db_path_str:
         return None
-    c = _RO_SQLITE_CONNS.get(db_path_str)
+    conns: Optional[Dict[str, sqlite3.Connection]] = getattr(_RO_SQLITE_TLS, "conns", None)
+    if conns is None:
+        conns = {}
+        _RO_SQLITE_TLS.conns = conns
+    c = conns.get(db_path_str)
     if c is not None:
         return c
     p = Path(db_path_str)
     if not p.is_file():
         return None
     c = open_sqlite_readonly(p)
-    _RO_SQLITE_CONNS[db_path_str] = c
+    conns[db_path_str] = c
     return c
 
 

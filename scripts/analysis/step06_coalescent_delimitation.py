@@ -25,7 +25,8 @@ _GDI_FORK_CTX: Dict[str, Any] = {}
 
 
 def _init_gdi_fork() -> None:
-    os.environ["PLANTMATICS_IN_FORK_WORKER"] = os.environ["OMP_NUM_THREADS"] = os.environ["OPENBLAS_NUM_THREADS"] = "1"
+    for k in ("PLANTMATICS_IN_FORK_WORKER", "OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS"): os.environ[k] = "1"
+    _GDI_FORK_CTX["_tl"] = _blas_thread_ctx()
 
 def _gdi_fork_worker(tx: str) -> Any:
     return _GDI_FORK_CTX["fn"](tx)
@@ -43,7 +44,7 @@ from scripts.analysis.step06_coalescent_alignment_utils import (
 )
 from scripts.core.io_utils import resolve_bio_binary
 from scripts.analysis.step06_coalescent_models import (
-    _apply_evo_distance, _resolve_max_workers, compute_coalescent_introgression_bf,
+    _apply_evo_distance, _blas_thread_ctx, _resolve_max_workers, compute_coalescent_introgression_bf,
     compute_model_corrected_divergence_blocks, select_nucleotide_substitution_model,
 )
 from scripts.core.config import resolve_genomics_config
@@ -272,7 +273,7 @@ def compute_coalescent_gdi_delimitation(
         finally:
             _GDI_FORK_CTX.clear()
     elif nw_tx > 1:
-        with ThreadPoolExecutor(max_workers=nw_tx) as pool:
+        with _blas_thread_ctx(), ThreadPoolExecutor(max_workers=nw_tx) as pool:
             tx_outs = list(pool.map(_eval_tx_gdi, taxa))
     else:
         tx_outs = [_eval_tx_gdi(tx) for tx in taxa]

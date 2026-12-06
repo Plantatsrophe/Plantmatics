@@ -11,7 +11,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path: sys.path.insert(0, str(PROJECT_ROOT))
-from scripts.core.config_resolvers import resolve_target_genus
+from scripts.core.config_resolvers import resolve_max_workers, resolve_target_genus
 from scripts.core.io_utils import atomic_write_csv_rows, default_http_get, get_env_dual, to_text
 from scripts.data_prep.geochem_ds801_utils import (
     compute_idw_soil_geochem,
@@ -249,7 +249,10 @@ def _fetch_usda_nwpl_species(genus: str, by_sp: Dict[str, List[Tuple[str, float]
             return [(sp_std, _USDA_REGIONS.get(str(d.get("Region") or "").replace("&", "and").strip().lower(), str(d.get("Region") or "EAST").strip().upper()), str(d.get("WetlandCode") or "").strip().upper().rstrip("+-*")) for d in desigs]
         except Exception:
             return []
-    with ThreadPoolExecutor(max_workers=12) as pool:
+    if not syms:
+        return
+    nw = min(resolve_max_workers(default=12, cap=12), len(syms))
+    with ThreadPoolExecutor(max_workers=nw) as pool:
         for res in pool.map(_one, syms):
             for sp_std, reg, code in res:
                 if code in _NWPL_SCORES: by_sp.setdefault(sp_std, []).append((reg, _NWPL_SCORES[code]))
@@ -335,6 +338,7 @@ def download_geochem_wetland_layers(
     env_dir: Path, vouchers_csv: Optional[Path] = None, db_path: Optional[Path] = None,
     genus: Optional[str] = None, skip_nwi_network: bool = False, force: bool = False,
     http_get_fn: Optional[Callable[..., Union[bytes, str]]] = None,
+    max_workers: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Ensure DS-801 geochemistry, NWI wetland/seep cache, NWPL scores, and SQLite upsert."""
     env_dir = Path(env_dir)
@@ -366,8 +370,18 @@ def download_geochem_wetland_layers(
         todo_pts = {k: v for k, v in pts.items() if k not in cached_complete_keys}
         if todo_pts:
             lock = threading.Lock()
-            with ThreadPoolExecutor(max_workers=min(32, max(4, len(todo_pts)))) as pool:
-                nwi_results = {k: fut.result() for k, fut in {k: pool.submit(query_nwi_point_or_cache, lat, lon, cache_map, cache_path, lock, skip_nwi_network, http_get_fn) for k, (lat, lon) in todo_pts.items()}.items()}
+            cap_w = 24 if max_workers is None else min(24, max(1, int(max_workers)))
+            nwi_w = min(resolve_max_workers(default=min(16, cap_w), cap=cap_w), len(todo_pts))
+            todo_items = list(todo_pts.items())
+            if nwi_w > 1 and len(todo_items) > 1 and http_get_fn is None:
+                with ThreadPoolExecutor(max_workers=nwi_w) as pool:
+                    res_list = list(pool.map(
+                        lambda kv: query_nwi_point_or_cache(kv[1][0], kv[1][1], cache_map, cache_path, lock, skip_nwi_network, http_get_fn),
+                        todo_items,
+                    ))
+                nwi_results = {kv[0]: res for kv, res in zip(todo_items, res_list)}
+            else:
+                nwi_results = {k: query_nwi_point_or_cache(lat, lon, cache_map, cache_path, lock, skip_nwi_network, http_get_fn) for k, (lat, lon) in todo_items}
         n_upserted = 0
         if conn is not None and todo_pts and has_env_tbl:
             cols = {r[1] for r in conn.execute("PRAGMA table_info(environmental_cache)").fetchall()}
@@ -397,8 +411,9 @@ def download_geochem_wetland_layers(
 def main(argv: Optional[Sequence[str]] = None) -> int:
     p = argparse.ArgumentParser(description="Provision USGS DS-801 geochemistry, USFWS NWI, and USACE NWPL layers.")
     for flg, kw in (("--env-dir", {"type": Path, "default": PROJECT_ROOT / "data" / "environmental"}), ("--vouchers", {"type": Path, "default": None}), ("--db", {"type": Path, "default": _default_db_path()}), ("--genus", {"default": _resolve_target_genus()}), ("--skip-nwi-network", {"action": "store_true", "default": False}), ("--force", {"action": "store_true", "default": False})): p.add_argument(flg, **kw)
+    p.add_argument("-j", "--workers", type=int, default=None, help="Maximum concurrent worker threads (default: auto).")
     a = p.parse_args(list(argv) if argv is not None else None)
-    print(f"[INFO] Geochem/wetland summary: {json.dumps(download_geochem_wetland_layers(a.env_dir, a.vouchers, a.db, a.genus, bool(a.skip_nwi_network), bool(a.force)))}")
+    print(f"[INFO] Geochem/wetland summary: {json.dumps(download_geochem_wetland_layers(a.env_dir, a.vouchers, a.db, a.genus, bool(a.skip_nwi_network), bool(a.force), max_workers=a.workers))}")
     return 0
 
 if __name__ == "__main__":

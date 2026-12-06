@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import concurrent.futures
 import math
 import re
+import threading
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from scripts.core.step01_biogeography_utils import normalize_packera_orthography
@@ -14,6 +14,9 @@ from scripts.core.step01_harvester_filters import (
     _SYNONYM_GENERA,
     _extract_canonical_binomial,
 )
+
+
+_GBIF_CACHE_LOCK = threading.Lock()
 
 
 def _query_gbif_backbone_and_synonyms(
@@ -31,10 +34,12 @@ def _query_gbif_backbone_and_synonyms(
 
     is_mocked = _harv._is_gbif_species_mocked()
     cache_key = query_name.strip().lower()
-    if not is_mocked and cache_key in _harv._GBIF_SYNONYM_CACHE:
-        return _harv._GBIF_SYNONYM_CACHE[cache_key]
-    if not is_mocked and _harv._GBIF_NETWORK_UNAVAILABLE:
-        return None, [], []
+    if not is_mocked:
+        with _GBIF_CACHE_LOCK:
+            if cache_key in _harv._GBIF_SYNONYM_CACHE:
+                return _harv._GBIF_SYNONYM_CACHE[cache_key]
+            if _harv._GBIF_NETWORK_UNAVAILABLE:
+                return None, [], []
 
     def _fetch() -> Tuple[Optional[str], List[str], List[str], bool]:
         sp = _harv.species
@@ -141,24 +146,41 @@ def _query_gbif_backbone_and_synonyms(
     if is_mocked:
         try:
             acc_p, f_bins, auth_s, is_syn = _fetch()
-            _harv._GBIF_BACKBONE_SYNONYM_FLAG[cache_key] = is_syn
+            with _GBIF_CACHE_LOCK:
+                _harv._GBIF_BACKBONE_SYNONYM_FLAG[cache_key] = is_syn
             return acc_p, f_bins, auth_s
         except Exception:
             return None, [], []
 
-    executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
-    try:
-        future = executor.submit(_fetch)
-        acc_p, f_bins, auth_s, is_syn = future.result(timeout=timeout_seconds)
+    result_tuple: Optional[Tuple[Optional[str], List[str], List[str], bool]] = None
+    if threading.current_thread() is not threading.main_thread():
+        try:
+            result_tuple = _fetch()
+        except Exception:
+            result_tuple = None
+    else:
+        holder: List[Tuple[Optional[str], List[str], List[str], bool]] = []
+        def _run_fetch() -> None:
+            try:
+                holder.append(_fetch())
+            except Exception:
+                pass
+        worker = threading.Thread(target=_run_fetch, daemon=True)
+        worker.start()
+        worker.join(timeout=timeout_seconds)
+        if holder:
+            result_tuple = holder[0]
+
+    if result_tuple is not None:
+        acc_p, f_bins, auth_s, is_syn = result_tuple
         res = (acc_p, f_bins, auth_s)
-        _harv._GBIF_SYNONYM_CACHE[cache_key] = res
-        _harv._GBIF_BACKBONE_SYNONYM_FLAG[cache_key] = is_syn
+        with _GBIF_CACHE_LOCK:
+            _harv._GBIF_SYNONYM_CACHE[cache_key] = res
+            _harv._GBIF_BACKBONE_SYNONYM_FLAG[cache_key] = is_syn
         return res
-    except Exception:
+    with _GBIF_CACHE_LOCK:
         _harv._GBIF_NETWORK_UNAVAILABLE = True
-        return None, [], []
-    finally:
-        executor.shutdown(wait=False, cancel_futures=True)
+    return None, [], []
 
 
 def expand_taxon_synonyms_gbif(
@@ -235,7 +257,8 @@ def expand_taxon_synonyms_gbif(
     # Query GBIF Species Backbone + Synonyms endpoint (fast 5s timeout + cached)
     gbif_query_target = canonical_packera if (canonical_packera and canonical_packera.startswith("Packera ")) else clean_input
     gbif_acc, gbif_syns, gbif_author_names = _harv._query_gbif_backbone_and_synonyms(gbif_query_target)
-    query_is_synonym = _harv._GBIF_BACKBONE_SYNONYM_FLAG.get(gbif_query_target.strip().lower(), False)
+    with _GBIF_CACHE_LOCK:
+        query_is_synonym = _harv._GBIF_BACKBONE_SYNONYM_FLAG.get(gbif_query_target.strip().lower(), False)
     if gbif_acc and gbif_acc.startswith("Packera "):
         gbif_acc_norm = normalize_packera_orthography(gbif_acc) or gbif_acc
         if not (canonical_packera and canonical_packera.startswith("Packera ")):
@@ -307,7 +330,8 @@ def standardize_packera_taxon(raw_name: Any) -> Optional[str]:
     # Packera lookups to resolve directly without being shadowed by earlier cache state.
     if cand_bin and _harv._is_gbif_species_mocked():
         gbif_acc, gbif_syns, gbif_authors = _harv._query_gbif_backbone_and_synonyms(cand_bin)
-        is_exact_syn = _harv._GBIF_BACKBONE_SYNONYM_FLAG.get(cand_bin.lower(), False)
+        with _GBIF_CACHE_LOCK:
+            is_exact_syn = _harv._GBIF_BACKBONE_SYNONYM_FLAG.get(cand_bin.lower(), False)
         if gbif_acc and gbif_acc.startswith("Packera ") and (is_non_packera_syn_genus or is_exact_syn):
             gbif_acc = normalize_packera_orthography(gbif_acc) or gbif_acc
             _harv._register_dynamic_synonyms(

@@ -108,6 +108,9 @@ run_preflight_env_layers() {
     if [[ "${SKIP_NWI_NETWORK:-false}" == "true" || "${PLANTMATICS_SKIP_NWI_NETWORK:-0}" == "1" || "${PACKERA_SKIP_NWI_NETWORK:-0}" == "1" ]]; then
       geochem_args+=("--skip-nwi-network")
     fi
+    if grep -q -- '--workers' "${PROJECT_ROOT}/scripts/data_prep/download_geochem_wetland_layers.py"; then
+      geochem_args+=("--workers" "${EFF_THREADS:-${PLANTMATICS_MAX_WORKERS:-8}}")
+    fi
     "${PYTHON_MAIN}" scripts/data_prep/download_geochem_wetland_layers.py \
       "${geochem_args[@]}" || echo "[Preflight] Geochem/wetland layer provisioning warning (continuing)."
   fi
@@ -124,6 +127,9 @@ run_preflight_public_cytology() {
   local cyto_extra_args=()
   if [[ -n "${CUSTOM_DB_PATH}" ]]; then
     cyto_extra_args+=("--db" "${CUSTOM_DB_PATH}")
+  fi
+  if grep -q -- '--workers' "${PROJECT_ROOT}/scripts/data_prep/download_public_cytology.py"; then
+    cyto_extra_args+=("--workers" "${EFF_THREADS:-${PLANTMATICS_MAX_WORKERS:-8}}")
   fi
   if [[ "${FORCE_CYTOLOGY_DOWNLOAD}" == "true" || "${DOWNLOAD_PUBLIC_CYTOLOGY}" -eq 1 ]]; then
     echo "[Preflight] Downloading public Packera cytological records into ${cyto_dir}..."
@@ -158,6 +164,9 @@ run_preflight_taxonomic_backbone() {
   local bb_args=()
   if [[ -n "${CUSTOM_DB_PATH}" ]] && grep -q -- '--db' "${bb_script}"; then
     bb_args+=("--db" "${CUSTOM_DB_PATH}")
+  fi
+  if grep -q -- '--workers' "${bb_script}"; then
+    bb_args+=("--workers" "${EFF_THREADS:-${PLANTMATICS_MAX_WORKERS:-8}}")
   fi
   local has_tax_cache=0
   if [[ -d "${tax_dir}" ]] && find "${tax_dir}" -maxdepth 1 -type f \( -name '*.csv' -o -name '*.json' \) -print -quit | grep -q .; then
@@ -225,7 +234,7 @@ GENOMICS_DIR_EFF="${PLANTMATICS_GENOMICS_DIR:-${PACKERA_GENOMICS_DIR:-${PROJECT_
 if [[ "${START_STEP}" -le 6 ]]; then
   if [[ "${DOWNLOAD_PUBLIC_GENOMICS}" -eq 1 ]]; then
     echo "[Step 06/07] Downloading public Packera sequences and phylogenomic trees into ${GENOMICS_DIR_EFF}..."
-    "${PYTHON_MAIN}" "${PROJECT_ROOT}/main.py" download-public-genomics --genomics-dir "${GENOMICS_DIR_EFF}"
+    "${PYTHON_MAIN}" "${PROJECT_ROOT}/main.py" download-public-genomics --genomics-dir "${GENOMICS_DIR_EFF}" --threads "${EFF_THREADS:-${PLANTMATICS_MAX_WORKERS:-8}}"
   fi
   HAS_GENO=0
   if [[ -d "${GENOMICS_DIR_EFF}" ]]; then

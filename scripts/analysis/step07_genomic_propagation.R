@@ -128,54 +128,56 @@ propagate_conditional_deme_priors <- function(df, ga_df = NULL, morph_X = NULL, 
     if (is.finite(r$d2) && r$df >= 2L) r$d2 else na_val
   }
 
-  for (i in cands) {
-    dists <- .haversine_km_vec(lat[i], lon[i], anc_df$lat, anc_df$lon); in_2km <- which(dists <= 2.0)
-    if (length(in_2km) == 0L || (is.finite(unc[i]) && unc[i] > 2000.0)) next
-    min_d <- min(dists[in_2km]); soft_mult <- if ((is.finite(unc[i]) && unc[i] > 1000.0) || (is.na(unc[i]) && min_d > 1.0)) 0.85 else 1.0
-    np <- in_2km[dists[in_2km] <= min_d + 1e-6]; near_a <- np[1L]
-    if (length(np) > 1L && is_basal[i]) { cd2 <- vapply(np, function(a) d2_row_tx(i, anc_df$taxon[a], Inf), numeric(1L)); if (any(is.finite(cd2))) near_a <- np[which.min(cd2)] }
-    cand_sp <- anc_df$taxon[near_a]
-    if (is.finite(az[i]) && is.finite(anc_df$azonal[near_a]) && as.integer(az[i]) != as.integer(anc_df$azonal[near_a])) next
-    if (!is.na(anc_df$ploidy[near_a]) && !is.na(rec_ploidy[i]) && anc_df$ploidy[near_a] != rec_ploidy[i]) next
-    if ((!is.na(is_multi_tx[i]) && is_multi_tx[i] == 1L) || (cand_sp %in% multi_sp_set)) {
-      df_2km_pl <- if (length(df_typed_ll) > 0L) df_typed_ll[.haversine_km_vec(lat[i], lon[i], lat[df_typed_ll], lon[df_typed_ll]) <= 2.0] else integer(0)
-      deme_pls <- unique(stats::na.omit(c(anc_df$ploidy[in_2km], row_typed_pl[df_2km_pl])))
-      if (length(deme_pls) > 1L || (length(deme_pls) == 1L && !is.na(rec_ploidy[i]) && rec_ploidy[i] != deme_pls[1L])) next
-      if (length(deme_pls) == 0L || is.na(rec_ploidy[i])) soft_mult <- soft_mult * 0.85
+  eval_c_ch <- function(ch) {
+    d2_i <- integer(0); d2_v <- numeric(0); ok_i <- integer(0); ok_sp <- character(0); ok_ws <- numeric(0); ok_nt <- character(0); ok_gc <- character(0); ok_pr <- numeric(0)
+    for (i in ch) {
+      dists <- .haversine_km_vec(lat[i], lon[i], anc_df$lat, anc_df$lon); in_2km <- which(dists <= 2.0)
+      if (length(in_2km) == 0L || (is.finite(unc[i]) && unc[i] > 2000.0)) next
+      min_d <- min(dists[in_2km]); soft_mult <- if ((is.finite(unc[i]) && unc[i] > 1000.0) || (is.na(unc[i]) && min_d > 1.0)) 0.85 else 1.0
+      np <- in_2km[dists[in_2km] <= min_d + 1e-6]; near_a <- np[1L]
+      if (length(np) > 1L && is_basal[i]) { cd2 <- vapply(np, function(a) d2_row_tx(i, anc_df$taxon[a], Inf), numeric(1L)); if (any(is.finite(cd2))) near_a <- np[which.min(cd2)] }
+      cand_sp <- anc_df$taxon[near_a]
+      if (is.finite(az[i]) && is.finite(anc_df$azonal[near_a]) && as.integer(az[i]) != as.integer(anc_df$azonal[near_a])) next
+      if (!is.na(anc_df$ploidy[near_a]) && !is.na(rec_ploidy[i]) && anc_df$ploidy[near_a] != rec_ploidy[i]) next
+      if ((!is.na(is_multi_tx[i]) && is_multi_tx[i] == 1L) || (cand_sp %in% multi_sp_set)) {
+        df_2km_pl <- if (length(df_typed_ll) > 0L) df_typed_ll[.haversine_km_vec(lat[i], lon[i], lat[df_typed_ll], lon[df_typed_ll]) <= 2.0] else integer(0)
+        deme_pls <- unique(stats::na.omit(c(anc_df$ploidy[in_2km], row_typed_pl[df_2km_pl])))
+        if (length(deme_pls) > 1L || (length(deme_pls) == 1L && !is.na(rec_ploidy[i]) && rec_ploidy[i] != deme_pls[1L])) next
+        if (length(deme_pls) == 0L || is.na(rec_ploidy[i])) soft_mult <- soft_mult * 0.85
+      }
+      dr_near <- anc_df$df_row[near_a]; ph_donor <- if (!is.na(dr_near) && is.finite(ph[dr_near])) ph[dr_near] else anc_df$ph[near_a]
+      ed_gate <- .eval_deme_edaphic_gate_prop(cand_sp, sp[i], ed_z[i], ph[i], ph_donor, ph_ref[[cand_sp]]); if (!ed_gate$pass) next
+      soft_mult <- soft_mult * ed_gate$mult
+      if (!is_basal[i] || is.null(mu_taxon[[cand_sp]])) next
+      d2_res <- .subspace_mahal_d2_prop(morph_X[i, ], mu_taxon[[cand_sp]], morph_X, S_inv_full = morph_S_inv, is_basal = is_basal)
+      if (!is.finite(d2_res$d2) || d2_res$df < 2L) next
+      d2_cand <- d2_res$d2; d2_i <- c(d2_i, i); d2_v <- c(d2_v, d2_cand); if (d2_cand > stats::qchisq(0.95, df = d2_res$df)) next
+      doy_donor <- if (!is.na(dr_near) && is_anth[dr_near] && is.finite(doy[dr_near])) doy[dr_near] else anc_df$doy[near_a]
+      ph_gate <- .eval_deme_anthesis_gate_prop(is_anth[i], doy[i], doy_donor, mu_doy[[cand_sp]], tau_eco_v[i]); if (!ph_gate$pass) next
+      soft_mult <- soft_mult * ph_gate$mult
+      df_2km_ver <- if (length(df_geo_verified) > 0L) t0$rectified_taxon[df_geo_verified[.haversine_km_vec(lat[i], lon[i], lat[df_geo_verified], lon[df_geo_verified]) <= 2.0]] else character(0)
+      alt_taxa <- setdiff(unique(c(anc_df$taxon[dists <= 5.0], df_2km_ver)), c(cand_sp, "", "Unknown"))
+      if (length(alt_taxa) > 0L) { alt_d2 <- vapply(alt_taxa, function(atx) d2_row_tx(i, atx, NA_real_), numeric(1L)); if (!any(is.finite(alt_d2)) || (min(alt_d2, na.rm = TRUE) - d2_cand) < 4.0) next }
+      w_scale_i <- round(pmin(0.75, pmax(0.45, 0.75 * soft_mult)), 4L); base_prob <- pmin(0.90, pmax(0.70, anc_df$prob[near_a] * (1.0 - 0.08 * (min_d / 2.0))))
+      ok_i <- c(ok_i, i); ok_sp <- c(ok_sp, cand_sp); ok_ws <- c(ok_ws, w_scale_i); ok_gc <- c(ok_gc, if (!is.null(anc_df$gcl) && nzchar(anc_df$gcl[near_a])) anc_df$gcl[near_a] else "")
+      ok_nt <- c(ok_nt, sprintf("Descriptive <=2km deme hull match to %s (dist=%.2f km, mahal_d2=%.2f; non-voting in consensus)", cand_sp, min_d, d2_cand))
+      ok_pr <- c(ok_pr, round(pmin(0.90, pmax(0.55, base_prob * (w_scale_i / 0.75))), 4L))
     }
-    dr_near <- anc_df$df_row[near_a]; ph_donor <- if (!is.na(dr_near) && is.finite(ph[dr_near])) ph[dr_near] else anc_df$ph[near_a]
-    ed_gate <- .eval_deme_edaphic_gate_prop(cand_sp, sp[i], ed_z[i], ph[i], ph_donor, ph_ref[[cand_sp]]); if (!ed_gate$pass) next
-    soft_mult <- soft_mult * ed_gate$mult
-    if (!is_basal[i] || is.null(mu_taxon[[cand_sp]])) next
-    d2_res <- .subspace_mahal_d2_prop(morph_X[i, ], mu_taxon[[cand_sp]], morph_X, S_inv_full = morph_S_inv, is_basal = is_basal)
-    if (!is.finite(d2_res$d2) || d2_res$df < 2L) next
-    d2_cand <- d2_res$d2; df$deme_mahal_d2[i] <- d2_cand; if (d2_cand > stats::qchisq(0.95, df = d2_res$df)) next
-    doy_donor <- if (!is.na(dr_near) && is_anth[dr_near] && is.finite(doy[dr_near])) doy[dr_near] else anc_df$doy[near_a]
-    ph_gate <- .eval_deme_anthesis_gate_prop(is_anth[i], doy[i], doy_donor, mu_doy[[cand_sp]], tau_eco_v[i]); if (!ph_gate$pass) next
-    soft_mult <- soft_mult * ph_gate$mult
-    df_2km_ver <- if (length(df_geo_verified) > 0L) t0$rectified_taxon[df_geo_verified[.haversine_km_vec(lat[i], lon[i], lat[df_geo_verified], lon[df_geo_verified]) <= 2.0]] else character(0)
-    alt_taxa <- setdiff(unique(c(anc_df$taxon[dists <= 5.0], df_2km_ver)), c(cand_sp, "", "Unknown"))
-    if (length(alt_taxa) > 0L) {
-      alt_d2 <- vapply(alt_taxa, function(atx) d2_row_tx(i, atx, NA_real_), numeric(1L))
-      if (!any(is.finite(alt_d2)) || (min(alt_d2, na.rm = TRUE) - d2_cand) < 4.0) next
-    }
+    list(d2_i = d2_i, d2_v = d2_v, ok_i = ok_i, ok_sp = ok_sp, ok_ws = ok_ws, ok_nt = ok_nt, ok_gc = ok_gc, ok_pr = ok_pr)
+  }
+  for (cr in .prop_par_chunks(cands, eval_c_ch, 256L)) {
+    if (length(cr$d2_i) > 0L) df$deme_mahal_d2[cr$d2_i] <- cr$d2_v
+    if (length(cr$ok_i) == 0L) next
     for (cc in c("geno_linkage_tier", "geno_predicted_taxon")) if (!(cc %in% names(df))) df[[cc]] <- rep(NA_character_, n)
     if (!("geno_quality_pass" %in% names(df))) df$geno_quality_pass <- rep(NA_integer_, n)
     if (!("geno_posterior_prob" %in% names(df))) df$geno_posterior_prob <- rep(NA_real_, n)
-    w_scale_i <- round(pmin(0.75, pmax(0.45, 0.75 * soft_mult)), 4L)
-    df$geno_deme_weight_scale[i] <- w_scale_i; df$geno_linkage_tier[i] <- "G2_Conditional_Deme_Hull"
-    if ("linkage_tier" %in% names(df)) df$linkage_tier[i] <- "G2_Conditional_Deme_Hull"
-    df$genomic_propagation_tier[i] <- "G2_Conditional_Deme_Hull"; df$geno_predicted_taxon[i] <- cand_sp
-    df$deme_hull_prior_note[i] <- sprintf("Descriptive <=2km deme hull match to %s (dist=%.2f km, mahal_d2=%.2f; non-voting in consensus)", cand_sp, min_d, d2_cand)
-    if (!is.null(anc_df$gcl) && nzchar(anc_df$gcl[near_a])) {
-      if (!("genetic_cluster" %in% names(df))) df$genetic_cluster <- rep(NA_character_, n)
-      df$genetic_cluster[i] <- anc_df$gcl[near_a]
-    }
-    df$geno_quality_pass[i] <- if (qc_num || !("geno_quality_pass" %in% names(df))) 1L else TRUE
-    if ("is_geno_admixed" %in% names(df)) df$is_geno_admixed[i] <- if (adm_num) 0L else FALSE
-    base_prob <- pmin(0.90, pmax(0.70, anc_df$prob[near_a] * (1.0 - 0.08 * (min_d / 2.0))))
-    df$geno_posterior_prob[i] <- round(pmin(0.90, pmax(0.55, base_prob * (w_scale_i / 0.75))), 4L)
-    if ("coalescent_gdi" %in% names(df)) df$coalescent_gdi[i] <- NA_real_
+    oi <- cr$ok_i; df$geno_deme_weight_scale[oi] <- cr$ok_ws; df$geno_linkage_tier[oi] <- "G2_Conditional_Deme_Hull"; df$genomic_propagation_tier[oi] <- "G2_Conditional_Deme_Hull"
+    if ("linkage_tier" %in% names(df)) df$linkage_tier[oi] <- "G2_Conditional_Deme_Hull"
+    df$geno_predicted_taxon[oi] <- cr$ok_sp; df$deme_hull_prior_note[oi] <- cr$ok_nt; df$geno_posterior_prob[oi] <- cr$ok_pr
+    df$geno_quality_pass[oi] <- if (qc_num || !("geno_quality_pass" %in% names(df))) 1L else TRUE
+    if ("is_geno_admixed" %in% names(df)) df$is_geno_admixed[oi] <- if (adm_num) 0L else FALSE
+    if ("coalescent_gdi" %in% names(df)) df$coalescent_gdi[oi] <- NA_real_
+    hg <- nzchar(cr$ok_gc); if (any(hg)) { if (!("genetic_cluster" %in% names(df))) df$genetic_cluster <- rep(NA_character_, n); df$genetic_cluster[oi[hg]] <- cr$ok_gc[hg] }
   }
   df
 }
@@ -318,28 +320,24 @@ propagate_cluster_gdi_governance <- function(df, gdi_df = NULL, morph_X = NULL, 
       if (length(ai) >= 2L) { tb <- sort(table(pred[ai]), decreasing = TRUE); if (length(tb) > 0L && (as.numeric(tb[1L]) / length(ai)) >= 0.75) gv <- stats::median(g_col[ai[pred[ai] == names(tb)[1L]]]) }
       list(conf = FALSE, gdi = gv, pl = cpl)
     }
-    for (m_rows in mcl_groups) {
-      inf_r <- m_rows[!is.na(rec_ploidy[m_rows]) | src_ok[m_rows]]; if (length(inf_r) == 0L) next
-      has_c <- is.finite(lat[m_rows]) & is.finite(lon[m_rows]) & !is_cent_raw[m_rows]; ok_c <- m_rows[has_c]; no_c <- m_rows[!has_c]
-      if (length(no_c) > 0L) { r0 <- eval_sub_gdi(inf_r); mcl_conflict_v[no_c] <- r0$conf | (!is.na(r0$pl) & !is.na(rec_ploidy[no_c]) & rec_ploidy[no_c] != r0$pl) }
-      if (length(ok_c) > 0L) {
-        inf_ll <- inf_r[is.finite(lat[inf_r]) & is.finite(lon[inf_r]) & !is_cent_raw[inf_r]]
-        if (length(inf_ll) > 0L) {
-          near_m <- packera_haversine_km(lat[ok_c], lon[ok_c], lat[inf_ll], lon[inf_ll], pairwise = TRUE, earth_radius_km = 6371.0088) <= 150.0
-          for (ri in seq_along(ok_c)) {
-            qi <- ok_c[ri]; near_i <- inf_ll[near_m[ri, ]]; if (nzchar(eco_l3[qi]) && any(nzchar(eco_l3[near_i]))) near_i <- near_i[eco_l3[near_i] == eco_l3[qi]]
-            rk <- eval_sub_gdi(near_i)
-            mcl_conflict_v[qi] <- rk$conf || (!is.na(rk$pl) && !is.na(rec_ploidy[qi]) && rec_ploidy[qi] != rk$pl); if (!rk$conf) mcl_gdi_v[qi] <- rk$gdi
-          }
-        }
-      }
-    }
+    eval_mcl_ch <- function(grp_ch) { ci <- integer(0); cv <- logical(0); gi <- integer(0); gv <- numeric(0)
+      for (m_rows in grp_ch) {
+        inf_r <- m_rows[!is.na(rec_ploidy[m_rows]) | src_ok[m_rows]]; if (length(inf_r) == 0L) next
+        has_c <- is.finite(lat[m_rows]) & is.finite(lon[m_rows]) & !is_cent_raw[m_rows]; ok_c <- m_rows[has_c]; no_c <- m_rows[!has_c]
+        if (length(no_c) > 0L) { r0 <- eval_sub_gdi(inf_r); ci <- c(ci, no_c); cv <- c(cv, r0$conf | (!is.na(r0$pl) & !is.na(rec_ploidy[no_c]) & rec_ploidy[no_c] != r0$pl)) }
+        inf_ll <- if (length(ok_c) > 0L) inf_r[is.finite(lat[inf_r]) & is.finite(lon[inf_r]) & !is_cent_raw[inf_r]] else integer(0)
+        if (length(inf_ll) > 0L) { near_m <- packera_haversine_km(lat[ok_c], lon[ok_c], lat[inf_ll], lon[inf_ll], pairwise = TRUE, earth_radius_km = 6371.0088) <= 150.0; for (ri in seq_along(ok_c)) {
+          qi <- ok_c[ri]; near_i <- inf_ll[near_m[ri, ]]; if (nzchar(eco_l3[qi]) && any(nzchar(eco_l3[near_i]))) near_i <- near_i[eco_l3[near_i] == eco_l3[qi]]
+          rk <- eval_sub_gdi(near_i); ci <- c(ci, qi); cv <- c(cv, rk$conf || (!is.na(rk$pl) && !is.na(rec_ploidy[qi]) && rec_ploidy[qi] != rk$pl))
+          if (!rk$conf) { gi <- c(gi, qi); gv <- c(gv, rk$gdi) }
+        } }
+      }; list(ci = ci, cv = cv, gi = gi, gv = gv) }
+    for (mr in .prop_par_chunks(mcl_groups, eval_mcl_ch, 4L)) { if (length(mr$ci) > 0L) mcl_conflict_v[mr$ci] <- mr$cv; if (length(mr$gi) > 0L) mcl_gdi_v[mr$gi] <- mr$gv }
   }
-  for (i in seq_len(n)) {
+  eval_gdi_ch <- function(ch) { out_g <- rep(NA_real_, length(ch)); for (k_i in seq_along(ch)) { i <- ch[k_i]
     if (adm[i] || pure_ev[i] || (!is.na(abst[i]) && abst[i] == 1L) || mcl_conflict_v[i]) next
     if ((nzchar(cl_col[i]) && isTRUE(cl_conflict[[cl_col[i]]])) || (nzchar(gcl_col[i]) && isTRUE(gcl_conflict[[gcl_col[i]]]))) next
-    if ((nzchar(cl_col[i]) && !is.na(rec_ploidy[i]) && !is.null(cl_anchor_pl[[cl_col[i]]]) && rec_ploidy[i] != cl_anchor_pl[[cl_col[i]]]) ||
-        (nzchar(gcl_col[i]) && !is.na(rec_ploidy[i]) && !is.null(gcl_anchor_pl[[gcl_col[i]]]) && rec_ploidy[i] != gcl_anchor_pl[[gcl_col[i]]])) next
+    if ((nzchar(cl_col[i]) && !is.na(rec_ploidy[i]) && !is.null(cl_anchor_pl[[cl_col[i]]]) && rec_ploidy[i] != cl_anchor_pl[[cl_col[i]]]) || (nzchar(gcl_col[i]) && !is.na(rec_ploidy[i]) && !is.null(gcl_anchor_pl[[gcl_col[i]]]) && rec_ploidy[i] != gcl_anchor_pl[[gcl_col[i]]])) next
     if (!is_cent_raw[i] && is.finite(lat[i]) && is.finite(lon[i]) && length(typed_ll) > 0L) {
       tl_near <- typed_ll[abs(lat[typed_ll] - lat[i]) <= 0.025]
       deme_pls <- if (length(tl_near) > 0L) unique(rec_ploidy[tl_near[.haversine_km_vec(lat[i], lon[i], lat[tl_near], lon[tl_near]) <= 2.0]]) else integer(0)
@@ -348,19 +346,18 @@ propagate_cluster_gdi_governance <- function(df, gdi_df = NULL, morph_X = NULL, 
     gval <- if (nzchar(gcl_col[i]) && !is.null(gcl_med[[gcl_col[i]]])) gcl_med[[gcl_col[i]]] else if (nzchar(cl_col[i]) && !is.null(cl_med[[cl_col[i]]])) cl_med[[cl_col[i]]] else if (is.finite(mcl_gdi_v[i])) mcl_gdi_v[i] else {
       cand <- if ((df$genomic_propagation_tier[i] %in% c("G1_Exsiccatae_Isoduplicate", "G2_Conditional_Deme_Hull") || tier[i] %in% g12_tiers) && nzchar(pred[i]) && pred[i] != "Unknown") pred[i]
         else if (!is.na(abst[i]) && abst[i] == 0L && nzchar(cal_tx[i]) && cal_tx[i] != "Sensu_Lato_DNA_Required") cal_tx[i]
-        else if (nzchar(sp[i]) && !is.null(tx_med[[sp[i]]]) && is_basal[i] && !is.null(morph_X) && !is.null(mu_taxon[[sp[i]]])) {
-          d2_res <- .subspace_mahal_d2_prop(morph_X[i, ], mu_taxon[[sp[i]]], morph_X, S_inv_full = morph_S_inv, is_basal = is_basal)
-          if (is.finite(d2_res$d2) && d2_res$df >= 2L && d2_res$d2 <= stats::qchisq(0.95, df = d2_res$df)) sp[i] else ""
-        } else ""
+        else if (nzchar(sp[i]) && !is.null(tx_med[[sp[i]]]) && is_basal[i] && !is.null(morph_X) && !is.null(mu_taxon[[sp[i]]])) { d2_res <- .subspace_mahal_d2_prop(morph_X[i, ], mu_taxon[[sp[i]]], morph_X, S_inv_full = morph_S_inv, is_basal = is_basal); if (is.finite(d2_res$d2) && d2_res$df >= 2L && d2_res$d2 <= stats::qchisq(0.95, df = d2_res$df)) sp[i] else "" } else ""
       if (nzchar(cand) && !is.null(tx_med[[cand]]) && !isTRUE(tx_het[[cand]])) {
         sp_ok <- if (tier[i] %in% g12_tiers) TRUE else .passes_gdi_spatial_gate_prop(i, cand, src_ok, pred, lat, lon, is_cent_raw, eco_l3, max_km = 75.0)
         t_pls <- tx_anchor_pls[[cand]]; if (!sp_ok || (!is.na(rec_ploidy[i]) && length(t_pls) == 1L && rec_ploidy[i] != t_pls[1L])) NA_real_ else tx_med[[cand]]
       } else NA_real_
     }
-    if (is.finite(gval)) {
-      df$cluster_propagated_gdi[i] <- round(gval, 4L)
-      if (is.na(df$genomic_propagation_tier[i]) && !(tier[i] %in% g12_tiers)) df$genomic_propagation_tier[i] <- "Cluster_GDI_Governed"
-    }
+    if (is.finite(gval)) out_g[k_i] <- round(gval, 4L)
+  }; list(idx = ch, g = out_g) }
+  for (gr in .prop_par_chunks(seq_len(n), eval_gdi_ch, 256L)) {
+    ok_g <- is.finite(gr$g); if (!any(ok_g)) next
+    gi <- gr$idx[ok_g]; df$cluster_propagated_gdi[gi] <- gr$g[ok_g]; nt <- gi[is.na(df$genomic_propagation_tier[gi]) & !(tier[gi] %in% g12_tiers)]
+    if (length(nt) > 0L) df$genomic_propagation_tier[nt] <- "Cluster_GDI_Governed"
   }
   df
 }

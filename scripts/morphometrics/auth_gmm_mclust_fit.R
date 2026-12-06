@@ -170,9 +170,24 @@ run_bounded_clustvarsel <- function(X_mat, core_idx, max_k = 8L, timeout_sec = 2
     }
   }
 
-  cvs_res <- if (.Platform$OS.type == "unix") {
+  had_seed <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+  old_seed <- if (had_seed) get(".Random.seed", envir = .GlobalEnv, inherits = FALSE) else NULL
+  on.exit({ if (had_seed) assign(".Random.seed", old_seed, envir = .GlobalEnv) else if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) rm(".Random.seed", envir = .GlobalEnv) }, add = TRUE)
+  in_fork <- identical(Sys.getenv("PLANTMATICS_IN_FORK_WORKER", unset = ""), "1")
+  cvs_res <- if (.Platform$OS.type == "unix" && !in_fork) {
+    guard_vars <- c("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "RCPP_PARALLEL_NUM_THREADS", "PLANTMATICS_IN_FORK_WORKER")
+    prev_env <- Sys.getenv(guard_vars, unset = NA_character_)
+    restore_cvs_env <- function() {
+      for (vn in guard_vars) {
+        pv <- prev_env[[vn]]
+        if (is.na(pv)) Sys.unsetenv(vn) else do.call(Sys.setenv, stats::setNames(list(pv), vn))
+      }
+    }
+    on.exit(restore_cvs_env(), add = TRUE)
+    Sys.setenv(OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1", MKL_NUM_THREADS = "1", VECLIB_MAXIMUM_THREADS = "1", RCPP_PARALLEL_NUM_THREADS = "1", PLANTMATICS_IN_FORK_WORKER = "1")
     jb <- parallel::mcparallel(tryCatch(run_cvs_inner(), error = function(e) NULL), silent = TRUE)
     col_res <- suppressWarnings(parallel::mccollect(jb, wait = FALSE, timeout = timeout_sec))
+    restore_cvs_env()
     if (is.null(col_res)) {
       tryCatch(tools::pskill(jb$pid, signal = 9L), error = function(e) NULL)
       tryCatch(suppressWarnings(parallel::mccollect(jb, wait = FALSE, timeout = 0.2)), error = function(e) NULL)
@@ -207,8 +222,12 @@ run_bounded_clustvarsel <- function(X_mat, core_idx, max_k = 8L, timeout_sec = 2
   -sum(zm * log(pmax(zm, 1e-12)))
 }
 
-fit_parallel_mclust_gmm <- function(X_core, G_vec, modelNames = NULL, max_hc_subset = 1500L) {
+fit_parallel_mclust_gmm <- function(X_core, G_vec, modelNames = NULL, max_hc_subset = 1500L, seed = 42L) {
   if (!requireNamespace("mclust", quietly = TRUE)) return(NULL)
+  had_seed <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+  old_seed <- if (had_seed) get(".Random.seed", envir = .GlobalEnv, inherits = FALSE) else NULL
+  on.exit({ if (had_seed) assign(".Random.seed", old_seed, envir = .GlobalEnv) else if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) rm(".Random.seed", envir = .GlobalEnv) }, add = TRUE)
+  seed_base <- as.integer(if (!is.null(seed) && is.finite(seed)) seed else 42L)
   if (!("package:mclust" %in% search())) {
     tryCatch(suppressPackageStartupMessages(library(mclust, quietly = TRUE, warn.conflicts = FALSE)), error = function(e) NULL)
   }
@@ -220,6 +239,7 @@ fit_parallel_mclust_gmm <- function(X_core, G_vec, modelNames = NULL, max_hc_sub
   ctrl <- mclust::emControl(itmax = c(180L, 180L), tol = c(1e-5, sqrt(.Machine$double.eps)))
 
   if (n_obs <= 40L && !has_ties) {
+    set.seed(seed_base)
     f_sm <- mclust::Mclust(X_core, G = G_int, modelNames = modelNames, control = ctrl, verbose = FALSE)
     if (!is.null(f_sm) && !is.null(f_sm$G)) {
       ke_sm <- stats::setNames(c(.mclust_fit_entropy(f_sm, n_obs)), as.character(f_sm$G[1L]))
@@ -255,6 +275,7 @@ fit_parallel_mclust_gmm <- function(X_core, G_vec, modelNames = NULL, max_hc_sub
   grid_df <- expand.grid(G = G_int, modelName = cand_models, stringsAsFactors = FALSE)
   n_tasks <- nrow(grid_df)
   fit_one_cell <- function(idx) {
+    set.seed(seed_base + as.integer(idx))
     g_i <- grid_df$G[idx]
     mn_i <- grid_df$modelName[idx]
     f <- tryCatch(
@@ -275,13 +296,14 @@ fit_parallel_mclust_gmm <- function(X_core, G_vec, modelNames = NULL, max_hc_sub
     } else {
       min(8L, n_tasks)
     }
-    packera_mclapply(seq_len(n_tasks), fit_one_cell, mc.cores = n_w)
+    packera_mclapply(seq_len(n_tasks), fit_one_cell, mc.cores = n_w, mc.preschedule = FALSE)
   } else {
     lapply(seq_len(n_tasks), fit_one_cell)
   }
 
   valid_idx <- which(vapply(fits, function(f) !is.null(f) && !is.null(f$bic) && is.finite(f$bic[1L]), logical(1L)))
   if (length(valid_idx) == 0L) {
+    set.seed(seed_base)
     return(mclust::Mclust(
       X_core, G = G_int, modelNames = intersect(cand_models, prior_supported),
       prior = mclust::priorControl(), control = ctrl, initialization = init_arg, verbose = FALSE

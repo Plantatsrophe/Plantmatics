@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import csv
 import io
 import json
@@ -15,6 +16,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from scripts.core.config import resolve_max_workers
 from scripts.core.io_utils import default_http_get, to_text
 
 _UA = "Plantmatics/1.0 (https://github.com/plantmatics; mailto:plantmatics@users.noreply.github.com)"
@@ -87,11 +89,23 @@ def _parse_ena_tsv_rows(tsv_text: str, default_bioproject: str = "") -> List[Dic
     return out
 
 
+def _is_live_default_http(fn: Any) -> bool:
+    if fn is None:
+        return True
+    if hasattr(fn, "_mock_name") or hasattr(fn, "assert_called"):
+        return False
+    return (
+        getattr(fn, "__module__", "") == "scripts.data_prep.download_public_packera_sequences"
+        and getattr(fn, "__name__", "") == "_http_request"
+    )
+
+
 def fetch_ena_tax_tree_sra_rows(
     target_genus: str,
     seed_bioprojects: Sequence[str],
     http_get_fn: Optional[Callable[..., Union[bytes, str]]] = None,
     ncbi_get_fn: Optional[Callable[[str, Dict[str, Any]], Union[bytes, str]]] = None,
+    max_workers: Optional[int] = None,
 ) -> List[Dict[str, str]]:
     """Query ENA tax_tree read runs and merge curated seed BioProjects cleanly."""
     getter = http_get_fn or _default_http_get
@@ -114,10 +128,9 @@ def fetch_ena_tax_tree_sra_rows(
         except Exception as exc:
             print(f"[INFO] ENA tax_tree({tax_id}) query failed ({exc}); checking seed BioProjects.", file=sys.stderr)
 
-    for prj in seed_bioprojects:
-        bp = str(prj or "").strip()
-        if not bp:
-            continue
+    bps = [str(prj or "").strip() for prj in seed_bioprojects if str(prj or "").strip()]
+
+    def _query_one_bp(bp: str) -> List[Dict[str, str]]:
         bp_rows: List[Dict[str, str]] = []
         q_bp = urllib.parse.quote(bp)
         for url in (
@@ -158,6 +171,16 @@ def fetch_ena_tax_tree_sra_rows(
                             })
             except Exception as exc:
                 print(f"[WARN] NCBI SRA fallback failed for {bp}: {exc}", file=sys.stderr)
+        return bp_rows
+
+    cap_w = 6 if max_workers is None else min(6, max(1, int(max_workers)))
+    n_w = min(resolve_max_workers(default=cap_w, cap=cap_w), len(bps)) if (bps and _is_live_default_http(http_get_fn)) else 1
+    if n_w > 1 and len(bps) > 1:
+        with ThreadPoolExecutor(max_workers=n_w) as pool:
+            bp_batches = list(pool.map(_query_one_bp, bps))
+    else:
+        bp_batches = [_query_one_bp(bp) for bp in bps]
+    for bp_rows in bp_batches:
         _add(bp_rows)
     return rows
 

@@ -1,5 +1,15 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
+if (!exists(".eval_step07_ecotype_and_disjunct_contrasts_parallel", mode = "function")) {
+  if (exists("packera_source_once", mode = "function")) {
+    packera_source_once("scripts/analysis/step07_cohesion_parallel_utils.R", ".eval_step07_ecotype_and_disjunct_contrasts_parallel", local_env = environment())
+  } else {
+    for (.p7c in c("scripts/analysis/step07_cohesion_parallel_utils.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step07_cohesion_parallel_utils.R"))) {
+      if (!is.na(.p7c) && nzchar(.p7c) && file.exists(.p7c)) { source(.p7c); break }
+    }
+  }
+}
+
 .norm_collector_surname <- function(cv) {
   cv_chr <- as.character(cv); if (length(cv_chr) == 0L) return(character(0))
   u <- unique(cv_chr)
@@ -169,44 +179,6 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   }
   out[ok] <- !.step07_safe_bool(.is_homotypic_sensu_stricto_basionym(trimws(bas_v[ok]), sp_v[ok], df = df_sub))
   out
-}
-
-.compute_step07_sympatric_gold_bf_ctx <- function(df, bg_ctx, mv, is_intra, sp_clean_vec) {
-  n <- nrow(df); sym_tx <- rep(NA_character_, n); sym_bf <- rep(NA_real_, n); sym_pp <- rep(NA_real_, n)
-  sym_d2 <- rep(NA_real_, n); sym_df <- rep(mv$p_type_morph, n); sym_in95 <- logical(n); act_tx <- bg_ctx$active_taxa
-  if (isTRUE(is_intra) || length(act_tx) < 2L) return(list(sym_best_tx = sym_tx, sym_bf_vec = sym_bf, sym_pair_p = sym_pp, sym_gold_d2 = sym_d2, sym_gold_df = sym_df, sym_in_gold_95 = sym_in95))
-  has_mx <- !is.null(bg_ctx$morph_X) && !is.null(bg_ctx$morph_centroids) && !is.null(bg_ctx$morph_S_inv) && (ncol(bg_ctx$morph_X) >= 2L)
-  pd_m <- if (has_mx) ncol(bg_ctx$morph_X) else mv$p_type_morph
-  ref_n_map <- stats::setNames(vapply(act_tx, function(tx) max(1.0, as.numeric(length(bg_ctx$syntopy_pool_by_tx[[tx]]$cats))), numeric(1)), act_tx)
-  for (tx in act_tx) if (tx %in% names(mv$med_doy)) ref_n_map[[tx]] <- max(1.0, as.numeric(sum(sp_clean_vec == tx & mv$anchor_all & !mv$noise_all, na.rm = TRUE)))
-  has_gp_mat <- !is.null(bg_ctx$geo_plaus_mat) && identical(isTRUE(is_intra), bg_ctx$geo_is_intra) && all(act_tx %in% colnames(bg_ctx$geo_plaus_mat))
-
-  for (i in seq_len(n)) {
-    g_sp <- sp_clean_vec[i]; if (is.na(g_sp) || !(g_sp %in% act_tx)) next
-    oth_all <- setdiff(act_tx, g_sp)
-    plaus_c <- if (has_gp_mat) oth_all[bg_ctx$geo_plaus_mat[i, oth_all]] else oth_all[vapply(oth_all, function(ctx) isTRUE(.eval_taxon_geo_plausibility_ctx(i, ctx, bg_ctx, is_intra)$plausible), logical(1))]
-    if (length(plaus_c) == 0L) next
-    s04_tx <- if (!is.null(mv$cda_sym_tx_dv) && !is.na(mv$cda_sym_tx_dv[i]) && nzchar(trimws(mv$cda_sym_tx_dv[i]))) trimws(mv$cda_sym_tx_dv[i]) else NA_character_
-    s04_ok <- !is.na(s04_tx) && (s04_tx %in% plaus_c) && is.finite(mv$cda_sym_bf_dv[i]) && is.finite(mv$cong_gold_d2_dv[i])
-    df_s04 <- if (is.finite(mv$self_df_raw[i]) && mv$self_df_raw[i] >= 1.0) as.integer(round(mv$self_df_raw[i])) else pd_m
-    if (s04_ok) {
-      sym_tx[i] <- s04_tx; sym_bf[i] <- mv$cda_sym_bf_dv[i]; sym_pp[i] <- mv$cda_sym_p_dv[i]; sym_d2[i] <- mv$cong_gold_d2_dv[i]; sym_df[i] <- df_s04
-    } else if (has_mx && (g_sp %in% rownames(bg_ctx$morph_centroids)) && all(is.finite(bg_ctx$morph_X[i, ]))) {
-      xi <- bg_ctx$morph_X[i, ]; mu_g <- bg_ctx$morph_centroids[g_sp, ]; n_g <- ref_n_map[[g_sp]]
-      if (isTRUE(mv$anchor_all[i]) && n_g >= 3.0) { mu_g <- (n_g * mu_g - xi) / max(1.0, n_g - 1.0); n_g <- max(1.0, n_g - 1.0) }
-      dv_g <- xi - mu_g; d2_g <- max(0.0, as.numeric(t(dv_g) %*% bg_ctx$morph_S_inv %*% dv_g)) / (1.0 + 1.0 / max(1.0, n_g))
-      valid_pl <- intersect(plaus_c, rownames(bg_ctx$morph_centroids))
-      if (length(valid_pl) > 0L) {
-        d2_pl <- vapply(valid_pl, function(ctx) { dvc <- xi - bg_ctx$morph_centroids[ctx, ]; max(0.0, as.numeric(t(dvc) %*% bg_ctx$morph_S_inv %*% dvc)) / (1.0 + 1.0 / max(1.0, ref_n_map[[ctx]])) }, numeric(1))
-        bi <- which.min(d2_pl); mx_tx <- valid_pl[bi]; mx_d2 <- d2_pl[bi]; mx_bf <- exp(max(-12.0, min(9.21034, 0.5 * (d2_g - mx_d2))))
-        if (!is.na(mv$cda_pred_dv[i]) && mv$cda_pred_dv[i] == g_sp) mx_bf <- min(mx_bf, 1.0)
-        if (is.finite(mv$cda_given_p_dv[i]) && mv$cda_given_p_dv[i] > 0.0) mx_bf <- min(mx_bf, (1.0 - mv$cda_given_p_dv[i]) / max(mv$cda_given_p_dv[i], 1e-6))
-        sym_tx[i] <- mx_tx; sym_bf[i] <- round(mx_bf, 3); sym_pp[i] <- round(mx_bf / (1.0 + mx_bf), 4); sym_d2[i] <- round(mx_d2, 4); sym_df[i] <- pd_m
-      }
-    }
-    if (!is.na(sym_tx[i]) && is.finite(sym_d2[i]) && is.finite(sym_df[i])) sym_in95[i] <- sym_d2[i] <= stats::qchisq(0.95, df = max(1L, sym_df[i]))
-  }
-  list(sym_best_tx = sym_tx, sym_bf_vec = sym_bf, sym_pair_p = sym_pp, sym_gold_d2 = sym_d2, sym_gold_df = sym_df, sym_in_gold_95 = sym_in95)
 }
 
 .build_step07_cluster_cohesion_context <- function(df, bg_ctx, mv, gmm_two_delta_bic, is_intra) {
@@ -386,64 +358,14 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     if (is.finite(f_st) && f_st > 0.0) stats::pf(f_st, df1 = pm, df2 = df2, lower.tail = FALSE) else 1.0
   }
 
-  .morph_contrast_pass <- function(idx_a, idx_b) {
-    if (exists("evaluate_step07_contrast_morph_diagnosability", mode = "function")) isTRUE(evaluate_step07_contrast_morph_diagnosability(df, bg_ctx, idx_a, idx_b, spatial_deme_vec)$pass) else (.hotelling_p(idx_a, idx_b) < 0.05)
-  }
-
-  sec_eco_cohesion_map <- list(); sec_eco_basionym_map <- list(); disjunct_sector_pass_map <- list()
-  ungeoref_morph_regime_aff <- rep(NA_character_, n); ungeoref_morph_regime_prob <- rep(NA_real_, n)
   has_cc_g <- any(!is.na(rec_by_v) & nzchar(trimws(rec_by_v))) || any(nzchar(exs_clean))
-  for (sp_k in unique(sp_clean_vec[sp_clean_vec != "Unknown"])) {
-    er_rows <- which(sp_clean_vec == sp_k & grepl("^Ecotype_[0-9]+_", mv$eco_reg_dv))
-    if (length(unique(mv$eco_reg_dv[er_rows])) >= 2L) {
-      ss_rows <- er_rows[!mv$is_sec_eco_regime_dv[er_rows] & t1_pure_all[er_rows] & !mv$open_hyb_dv[er_rows]]
-      gcl_ss <- mv$geno_gcl_dv[ss_rows]; gcl_ss <- gcl_ss[grepl("^Geno_Cluster_", gcl_ss)]
-      mod_g_ss <- if (length(gcl_ss) > 0L) names(sort(table(gcl_ss), decreasing = TRUE))[1L] else ""
-      for (rg_nm in unique(mv$eco_reg_dv[er_rows[mv$is_sec_eco_regime_dv[er_rows]]])) {
-        rk <- paste(sp_k, rg_nm, sep = "||")
-        idx_rg <- er_rows[mv$eco_reg_dv[er_rows] == rg_nm & t1_pure_all[er_rows] & !mv$open_hyb_dv[er_rows]]
-        if (length(idx_rg) == 0L) { sec_eco_cohesion_map[[rk]] <- FALSE; next }
-        ev_ok <- if (n < 50L) length(idx_rg) >= 3L else (length(unique(gathering_event_key_all[idx_rg])) >= 5L && length(unique(spatial_deme_vec[idx_rg])) >= min(3L, max(1L, length(unique(spatial_deme_vec[er_rows])))))
-        d_m <- stats::median(d_edaph_all[idx_rg], na.rm = TRUE); sz_m <- stats::median(ifelse(is.finite(mv$ss_edaph_z_dv[idx_rg]), mv$ss_edaph_z_dv[idx_rg], edaph_z_all[idx_rg]), na.rm = TRUE)
-        cv_v <- mv$srf_cv_acc_dv[idx_rg]; cv_ok <- !any(is.finite(cv_v)) || (stats::median(cv_v[is.finite(cv_v)], na.rm = TRUE) >= 0.70)
-        sig_eco <- cv_ok && ((is.finite(d_m) && d_m < 0.35) || (is.finite(sz_m) && sz_m > 2.0))
-        het_tp_rg <- er_rows[mv$eco_reg_dv[er_rows] == rg_nm & mv$is_type_dv[er_rows] & (mv$is_het_audit_dv[er_rows] | (!is.na(mv$conc_syn_dv[er_rows]) & mv$conc_syn_dv[er_rows] == "Heterotypic_Synonym"))]
-        if (length(het_tp_rg) > 0L) {
-          tb_rg <- trimws(ifelse(is.na(mv$typ_bas_dv[het_tp_rg]), "", mv$typ_bas_dv[het_tp_rg])); tb_rg <- tb_rg[nzchar(tb_rg)]
-          if (length(tb_rg) > 0L) sec_eco_basionym_map[[rk]] <- names(sort(table(tb_rg), decreasing = TRUE))[1L]
-        }
-        sig_m <- .morph_contrast_pass(ss_rows, idx_rg) || (length(het_tp_rg) > 0L)
-        gcl_rg <- mv$geno_gcl_dv[idx_rg]; gcl_rg <- gcl_rg[grepl("^Geno_Cluster_", gcl_rg)]
-        mod_g_rg <- if (length(gcl_rg) > 0L) names(sort(table(gcl_rg), decreasing = TRUE))[1L] else ""
-        anth_rg <- idx_rg[mv$is_anth_dv[idx_rg] & is.finite(ddoy_all[idx_rg])]
-        sig_gp <- (nzchar(mod_g_ss) && nzchar(mod_g_rg) && mod_g_ss != mod_g_rg) || (length(anth_rg) >= 3L && stats::median(abs(ddoy_all[anth_rg]), na.rm = TRUE) >= stats::median(mv$tau_ecotype_vec[anth_rg], na.rm = TRUE))
-        sec_eco_cohesion_map[[rk]] <- isTRUE(ev_ok && sig_eco && (sig_m || sig_gp))
-      }
-      Xm_u <- bg_ctx$morph_X; ug_rows <- which(sp_clean_vec == sp_k & !nzchar(mv$eco_reg_dv) & !nzchar(mv$bio_sec_dv))
-      if (!is.null(Xm_u) && ncol(Xm_u) >= 1L && length(ug_rows) > 0L && length(ss_rows) >= 4L) {
-        rg_u <- sort(unique(mv$eco_reg_dv[er_rows])); c_ok <- er_rows[stats::complete.cases(Xm_u[er_rows, , drop = FALSE])]
-        if (length(c_ok) >= 8L && length(rg_u) >= 2L) {
-          pm_u <- min(ncol(Xm_u), 8L); Xtr <- Xm_u[c_ok, seq_len(pm_u), drop = FALSE]; mus_u <- lapply(rg_u, function(rn) colMeans(Xtr[mv$eco_reg_dv[c_ok] == rn, , drop = FALSE]))
-          Sw_u <- stats::cov(Xtr); Sr_u <- 0.80 * Sw_u + 0.20 * diag(max(mean(diag(as.matrix(Sw_u))), 1e-4), pm_u, pm_u); Si_u <- tryCatch(solve(Sr_u), error = function(e) diag(1.0, pm_u, pm_u))
-          for (ui in ug_rows[stats::complete.cases(Xm_u[ug_rows, seq_len(pm_u), drop = FALSE])]) {
-            d2_u <- vapply(seq_along(rg_u), function(ki) { dv <- Xm_u[ui, seq_len(pm_u)] - mus_u[[ki]]; max(0.0, sum(dv * as.numeric(Si_u %*% dv))) }, numeric(1))
-            pr_u <- exp(-0.5 * (d2_u - min(d2_u))); pr_u <- pr_u / max(sum(pr_u), 1e-12); bk <- which.max(pr_u)[1L]
-            ungeoref_morph_regime_aff[ui] <- rg_u[bk]; ungeoref_morph_regime_prob[ui] <- round(pr_u[bk], 4)
-          }
-        }
-      }
-    }
-    for (sn in unique(mv$bio_sec_dv[sp_clean_vec == sp_k & (mv$bio_sec_dv %in% c("Trans_Mississippi_Disjunct", "Allopatric_Disjunct_Sector"))])) {
-      dk <- paste(sp_k, sn, sep = "||"); idx_dj <- which(sp_clean_vec == sp_k & mv$bio_sec_dv == sn & t1_pure_all & !mv$open_hyb_dv)
-      idx_mn <- which(sp_clean_vec == sp_k & mv$bio_sec_dv != sn & is.finite(lat_v_cl) & t1_pure_all & !mv$open_hyb_dv)
-      if (length(idx_dj) == 0L || length(idx_mn) == 0L) { disjunct_sector_pass_map[[dk]] <- FALSE; next }
-      gap_ok <- any(is.finite(mv$disj_gap_dv[idx_dj]) & mv$disj_gap_dv[idx_dj] >= 250.0)
-      ev_dj <- if (n < 50L && !has_cc_g) length(idx_dj) >= 3L else (length(unique(gathering_event_key_all[idx_dj])) >= 5L && length(unique(spatial_deme_vec[idx_dj])) >= min(3L, max(1L, length(unique(spatial_deme_vec[c(idx_dj, idx_mn)])))))
-      g_dj <- mv$geno_gcl_dv[idx_dj]; g_dj <- g_dj[grepl("^Geno_Cluster_", g_dj)]; g_mn <- mv$geno_gcl_dv[idx_mn]; g_mn <- g_mn[grepl("^Geno_Cluster_", g_mn)]
-      sig_gd <- (length(g_dj) > 0L && length(g_mn) > 0L && length(intersect(unique(g_dj), unique(g_mn))) == 0L); cz_dj <- mv$clim_z_dv[idx_dj]
-      disjunct_sector_pass_map[[dk]] <- isTRUE(gap_ok && ev_dj && (sig_gd || .morph_contrast_pass(idx_mn, idx_dj) || (any(is.finite(cz_dj)) && stats::median(cz_dj[is.finite(cz_dj)], na.rm = TRUE) > 1.5)))
-    }
-  }
+  ct_res <- .eval_step07_ecotype_and_disjunct_contrasts_parallel(
+    df, bg_ctx, mv, sp_clean_vec, t1_pure_all, edaph_z_all, d_edaph_all, ddoy_all,
+    spatial_deme_vec, gathering_event_key_all, lat_v_cl, has_cc_g, .hotelling_p
+  )
+  sec_eco_cohesion_map <- ct_res$sec_eco_cohesion_map; sec_eco_basionym_map <- ct_res$sec_eco_basionym_map
+  disjunct_sector_pass_map <- ct_res$disjunct_sector_pass_map
+  ungeoref_morph_regime_aff <- ct_res$ungeoref_morph_regime_aff; ungeoref_morph_regime_prob <- ct_res$ungeoref_morph_regime_prob
   sym_bf_ctx <- .compute_step07_sympatric_gold_bf_ctx(df, bg_ctx, mv, is_intra, sp_clean_vec)
   list(sp_clean_vec = sp_clean_vec, g_cl_all = g_cl_all, t1_pure_all = t1_pure_all, edaph_z_all = edaph_z_all, ed_sp_all = ed_sp_all, d_edaph_all = d_edaph_all,
        ddoy_all = ddoy_all, bf_all = bf_all, spatial_deme_vec = spatial_deme_vec, coll_surname_all = coll_surname_all, exs_clean_all = exs_clean, clean_peer_df = clean_peer_df,

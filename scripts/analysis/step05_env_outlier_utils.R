@@ -161,11 +161,13 @@ screen_within_taxon_env_mcd_outliers <- function(df, X_env_mat, group_vec, activ
   act_m <- if (is.null(active_anchor_mask)) rep(TRUE, n) else .coerce_bool_flag_vec(active_anchor_mask, n)
   grp_chr <- as.character(group_vec); act_rows <- which(act_m & !is.na(grp_chr) & nzchar(trimws(grp_chr)))
 
-  for (g in unique(grp_chr[act_rows])) {
-    idx_g <- act_rows[grp_chr[act_rows] == g]; n_g <- length(idx_g); if (n_g < as.integer(min_n_group)) next
+  u_grps <- unique(grp_chr[act_rows])
+  eval_grp <- function(gi) {
+    set.seed(as.integer(seed) + as.integer(gi) * 37L)
+    g <- u_grps[gi]; idx_g <- act_rows[grp_chr[act_rows] == g]; n_g <- length(idx_g); if (n_g < as.integer(min_n_group)) return(NULL)
     Xg <- X_mat[idx_g, , drop = FALSE]
     keep_j <- vapply(seq_len(ncol(Xg)), function(j) { vj <- Xg[, j]; fin <- is.finite(vj); sum(fin) >= 2L && length(unique(vj[fin])) >= 2L && is.finite(stats::sd(vj[fin])) && stats::sd(vj[fin]) > 1e-12 }, logical(1))
-    if (!any(keep_j)) next
+    if (!any(keep_j)) return(NULL)
     Xg <- .filter_point_mass_mat_cols(Xg[, keep_j, drop = FALSE], max_tie_frac = 0.25)
     Zg <- matrix(0.0, nrow = n_g, ncol = ncol(Xg)); colnames(Zg) <- colnames(Xg)
     for (j in seq_len(ncol(Xg))) {
@@ -173,9 +175,9 @@ screen_within_taxon_env_mcd_outliers <- function(df, X_env_mat, group_vec, activ
       Zg[, j] <- (vj - mj) / max(1.4826 * stats::mad(vj, constant = 1, na.rm = TRUE), 0.15 * stats::sd(vj), 1e-6)
     }
     pr <- tryCatch(stats::prcomp(Zg, center = TRUE, scale. = FALSE), error = function(e) NULL)
-    if (is.null(pr) || is.null(pr$x) || ncol(pr$x) == 0L) next
+    if (is.null(pr) || is.null(pr$x) || ncol(pr$x) == 0L) return(NULL)
     eig_v <- pr$sdev^2; tot_v <- sum(eig_v[is.finite(eig_v)]); n_av <- sum(is.finite(pr$sdev) & (pr$sdev > 1e-6))
-    if (!is.finite(tot_v) || tot_v <= 1e-12 || n_av == 0L) next
+    if (!is.finite(tot_v) || tot_v <= 1e-12 || n_av == 0L) return(NULL)
     k_85 <- which((cumsum(eig_v) / tot_v) >= 0.85)[1L]; if (is.na(k_85)) k_85 <- length(eig_v)
     k_pc <- min(max(2L, min(4L, as.integer(floor((n_g - 4L) / 2L)))), n_av, k_85)
     if (ncol(pr$x) >= 2L && n_av >= 2L && k_pc < 2L) k_pc <- 2L
@@ -218,10 +220,11 @@ screen_within_taxon_env_mcd_outliers <- function(df, X_env_mat, group_vec, activ
         if (length(ns) > 0L && min(apply(abs(sweep(Zg[ns, , drop = FALSE], 2L, Zg[ci, ], "-")), 1L, max)) <= 2.5) immune_g[ci] <- TRUE
       }
     }
-    env_mahal_d2[idx_g] <- round(d2_env, 4); raw_mcd_exceed_flag[idx_g] <- cand
-    env_outlier_rescued_azonal[idx_g] <- cand & (!is_t[idx_g]) & immune_g
-    env_mcd_outlier_flag[idx_g] <- cand & (!immune_g)
+    list(idx = idx_g, d2 = round(d2_env, 4), raw = cand, res = cand & (!is_t[idx_g]) & immune_g, out = cand & (!immune_g))
   }
+  nw_mcd <- if (length(u_grps) >= 2L && n >= 200L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(u_grps)) else 1L
+  g_res <- if (nw_mcd > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(seq_along(u_grps), eval_grp, mc.cores = nw_mcd, mc.preschedule = FALSE) else lapply(seq_along(u_grps), eval_grp)
+  for (gr in g_res) if (!is.null(gr)) { env_mahal_d2[gr$idx] <- gr$d2; raw_mcd_exceed_flag[gr$idx] <- gr$raw; env_outlier_rescued_azonal[gr$idx] <- gr$res; env_mcd_outlier_flag[gr$idx] <- gr$out }
   list(env_mahal_d2 = env_mahal_d2, env_mcd_outlier_flag = env_mcd_outlier_flag, env_outlier_rescued_azonal = env_outlier_rescued_azonal,
        raw_mcd_exceed_flag = raw_mcd_exceed_flag, is_type_specimen = is_t, is_azonal_corroborated = azonal_vec)
 }

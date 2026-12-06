@@ -33,7 +33,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core.config import resolve_canonical_run_id
+from scripts.core.config import resolve_canonical_run_id, resolve_max_workers
 from scripts.core.db import get_db_connection
 from scripts.core.io_utils import open_sqlite_readonly
 from scripts.core.step01_novel_entity_utils import (
@@ -260,6 +260,8 @@ def _ensure_per_entity_gdi_table(
     env["PLANTMATICS_MAX_WORKERS"] = str(max(1, int(threads)))
     env["PACKERA_MAX_WORKERS"] = str(max(1, int(threads)))
     env["PLANTMATICS_SKIP_BPP"] = "1"
+    for _bk in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS"):
+        env[_bk] = "1"
     cmd = [
         sys.executable,
         str(workspace_root / "scripts" / "analysis" / "step06_coalescent_delimitation.py"),
@@ -360,9 +362,10 @@ def run_novel_taxa_evaluation(
     out_dir: Optional[Path] = None,
     db_path: Optional[Path] = None,
     workspace_root: Path = PROJECT_ROOT,
-    threads: int = 58,
+    threads: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Execute independent 5-stream evaluation for all putative novel entities."""
+    eff_threads = int(threads) if (threads is not None and int(threads) >= 1) else resolve_max_workers()
     ws = Path(workspace_root).resolve()
     src_dir = _resolve_source_run_dir(source_run, ws)
     eff_db = Path(db_path).resolve() if db_path else (ws / "data" / "plantmatics.sqlite")
@@ -382,7 +385,7 @@ def run_novel_taxa_evaluation(
     loaded["cyto_sum_df"].to_csv(cyto_csv, index=False)
     loaded["geno_samp_df"].to_csv(geno_csv, index=False)
 
-    gdi_csv = _ensure_per_entity_gdi_table(src_dir, out_dir, ws, loaded["geno_samp_df"], threads=threads)
+    gdi_csv = _ensure_per_entity_gdi_table(src_dir, out_dir, ws, loaded["geno_samp_df"], threads=eff_threads)
     summary_csv = out_dir / "Novel_Taxa_Consensus_Summary.csv"
     voucher_csv = out_dir / "Novel_Taxa_Voucher_Details.csv"
     plate_png = out_dir / "Figure_Novel_Taxa_Consensus_Evaluation.png"
@@ -412,8 +415,10 @@ def run_novel_taxa_evaluation(
     )
 
     env = os.environ.copy()
-    env["PLANTMATICS_MAX_WORKERS"] = str(max(1, int(threads)))
-    env["PACKERA_MAX_WORKERS"] = str(max(1, int(threads)))
+    env["PLANTMATICS_MAX_WORKERS"] = str(eff_threads)
+    env["PACKERA_MAX_WORKERS"] = str(eff_threads)
+    for _bk in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS"):
+        env[_bk] = "1"
     proc = subprocess.run(["Rscript", str(r_driver)], cwd=str(ws), env=env, capture_output=True, text=True)
     if proc.returncode != 0:
         raise RuntimeError(f"R novel taxa evaluation failed (rc={proc.returncode}):\n{proc.stdout}\n{proc.stderr}")
@@ -441,7 +446,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--source-run", type=str, default=None, help="Purified genus-wide reference run path or ID under runs/.")
     parser.add_argument("--out-dir", type=Path, default=None, help="Output directory (default: runs/novel_taxa_YYYYMMDD_HHMMSS/).")
     parser.add_argument("--db", type=Path, default=None, help="Path to SQLite WAL database (default: data/plantmatics.sqlite).")
-    parser.add_argument("--threads", "-j", type=int, default=58, help="Worker thread count.")
+    parser.add_argument("--threads", "-j", type=int, default=None, help="Worker thread count (default: auto).")
     args = parser.parse_args(list(argv) if argv is not None else None)
     res = run_novel_taxa_evaluation(source_run=args.source_run, out_dir=args.out_dir, db_path=args.db, threads=args.threads)
     print(json.dumps(res, indent=2))

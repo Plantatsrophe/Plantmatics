@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import logging
 from pathlib import Path
 import re
@@ -12,7 +13,7 @@ try:
 except ImportError:
     pd = None  # type: ignore[assignment]
 
-from scripts.core.config import DEFAULT_HOME_HERBARIUM
+from scripts.core.config import DEFAULT_HOME_HERBARIUM, resolve_max_workers
 from scripts.core.step01_determiner_surnames import classify_nomenclatural_type_rank, classify_nomenclatural_type_subrank
 from scripts.core.step01_exsiccatae_fingerprint import (
     _as_bool_flag, _is_extralimital_status, _resolve_row_standardized_packera,
@@ -303,6 +304,14 @@ def stratify_duplicates(
         for v in pre_gold_col
     ]
 
+    dup_paths = sorted({str(p) for p, dc in zip(df["image_path"], df["duplicate_count"]) if int(dc) > 1 and p is not None and not pd.isna(p) and str(p)})
+    def _score_dup_img(p: str) -> float:
+        return get_image_resolution_score(str(resolve_voucher_image_path(p, workspace_dir=workspace_dir)), workspace_dir=workspace_dir)
+    w_img = min(resolve_max_workers(default=16, cap=16), len(dup_paths)) if len(dup_paths) > 1 else 1
+    if w_img > 1:
+        with ThreadPoolExecutor(max_workers=w_img) as img_pool: img_res_map = dict(zip(dup_paths, img_pool.map(_score_dup_img, dup_paths)))
+    else: img_res_map = {p: _score_dup_img(p) for p in dup_paths}
+
     for key, group_df in grouped:
         indices = list(group_df.index)
         if len(indices) == 1:
@@ -341,10 +350,9 @@ def stratify_duplicates(
             tier = str(row.get("determiner_tier", "") if not pd.isna(row.get("determiner_tier", "")) else "").strip()
             tier_score = 3 if tier == "Tier_1_Gold" else (2 if tier == "Tier_2_Silver" else 1)
 
-            # Priority 4: Highest specimen image resolution
+            # Priority 4: Highest specimen image resolution (pre-read concurrently across duplicate paths)
             img_path = str(row.get("image_path", "") if not pd.isna(row.get("image_path", "")) else "")
-            resolved_img = resolve_voucher_image_path(img_path, workspace_dir=workspace_dir) if img_path else Path("")
-            res_score = get_image_resolution_score(str(resolved_img) if img_path else "", workspace_dir=workspace_dir)
+            res_score = img_res_map.get(img_path, 0.0) if img_path else 0.0
 
             cat_tiebreak = str(row.get("catalogNumber", idx))
 

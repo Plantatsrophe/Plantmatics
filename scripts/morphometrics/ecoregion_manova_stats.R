@@ -261,7 +261,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   }
   n_pw_cores <- if (n_pairs >= 4L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, n_pairs) else 1L
   raw_pairs <- if (n_pw_cores > 1L && exists("packera_mclapply", mode = "function")) {
-    packera_mclapply(seq_len(n_pairs), eval_one_pair, mc.cores = n_pw_cores)
+    packera_mclapply(seq_len(n_pairs), eval_one_pair, mc.cores = n_pw_cores, mc.preschedule = FALSE)
   } else {
     lapply(seq_len(n_pairs), eval_one_pair)
   }

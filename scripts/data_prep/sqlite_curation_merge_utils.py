@@ -11,6 +11,7 @@ import re
 import sqlite3
 from typing import Any, Dict, List, Tuple
 
+from scripts.core.config import resolve_max_workers
 from scripts.core.step01_catalog_dedup_utils import (
     canonicalize_voucher_catalog_number,
     compute_file_sha256,
@@ -158,7 +159,7 @@ def run_catalog_and_scan_deduplication(
     conn.commit()
 
     cats_to_hash = sorted(webp_paths_by_cat.keys())
-    with ThreadPoolExecutor(max_workers=16) as pool:
+    with ThreadPoolExecutor(max_workers=max(1, min(resolve_max_workers(default=16, cap=32), len(cats_to_hash)))) as pool:
         digests = list(pool.map(lambda c: (c, compute_file_sha256(webp_paths_by_cat[c])), cats_to_hash))
     sha_map = {c: h for c, h in digests if h}
     conn.executemany(

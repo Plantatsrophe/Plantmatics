@@ -74,18 +74,21 @@ compute_spatial_balance_weights <- function(df, bandwidth_km = 25.0, regional_ba
       inv_idx <- match(coord_key, u_keys); first_idx <- match(u_keys, coord_key)
       counts_u <- as.numeric(tabulate(inv_idx, nbins = length(u_keys)))
       u_lat <- lats[geo_rows][first_idx]; u_lon <- lons[geo_rows][first_idx]; n_u <- length(u_keys)
-      if (n_u <= 2000L) {
+      if (n_u <= 2000L && !(length(u_sp) == 1L && n_u >= 1200L)) {
         dist_km <- packera_haversine_km(u_lat, u_lon, pairwise = TRUE, earth_radius_km = 6371.0088)
         kern_u <- matrix(exp(-(dist_km^2) / (2.0 * (bandwidth_km^2))) + 0.35 * exp(-(dist_km^2) / (2.0 * (regional_bandwidth_km^2))), nrow = n_u, ncol = n_u)
         diag(kern_u) <- 1.35; d_u <- as.numeric(kern_u %*% counts_u)
       } else {
-        d_u <- numeric(n_u)
-        for (b0 in seq.int(1L, n_u, by = 1000L)) {
-          bi <- b0:min(n_u, b0 + 999L)
+        n_wb <- if (length(u_sp) == 1L && n_u >= 1200L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, ceiling(n_u / 500L)) else 1L
+        b_list <- if (n_wb > 1L) parallel::splitIndices(n_u, min(n_u, n_wb)) else split(seq_len(n_u), ceiling(seq_len(n_u) / 1000L))
+        eval_hb <- function(bi) {
           dk_b <- packera_haversine_km(u_lat[bi], u_lon[bi], u_lat, u_lon, pairwise = TRUE, earth_radius_km = 6371.0088)
           kb <- exp(-(dk_b^2) / (2.0 * (bandwidth_km^2))) + 0.35 * exp(-(dk_b^2) / (2.0 * (regional_bandwidth_km^2)))
-          kb[cbind(seq_along(bi), bi)] <- 1.35; d_u[bi] <- as.numeric(kb %*% counts_u)
+          kb[cbind(seq_along(bi), bi)] <- 1.35
+          as.numeric(kb %*% counts_u)
         }
+        hb_res <- if (n_wb > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(b_list, eval_hb, mc.cores = n_wb, mc.preschedule = FALSE) else lapply(b_list, eval_hb)
+        d_u <- unlist(hb_res, use.names = FALSE)
       }
       d_local <- (d_u - 0.35)[inv_idx]
       w_sp <- pmin(3.0, pmax(0.20, 1.0 / sqrt(pmax(d_local, 1e-8))))
@@ -93,7 +96,7 @@ compute_spatial_balance_weights <- function(df, bandwidth_km = 25.0, regional_ba
       list(pos = geo_pos, w = round(w_sp, 6))
     }
     n_wk <- if (length(cohort_idx) >= 200L && length(u_sp) >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(u_sp)) else 1L
-    sp_res <- if (n_wk > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(u_sp, eval_sp_k, mc.cores = n_wk) else lapply(u_sp, eval_sp_k)
+    sp_res <- if (n_wk > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(u_sp, eval_sp_k, mc.cores = n_wk, mc.preschedule = FALSE) else lapply(u_sp, eval_sp_k)
     for (rk in sp_res) if (!is.null(rk)) w_c[rk$pos] <- rk$w
     w_c
   }
@@ -314,8 +317,9 @@ generate_step04_pub_figures <- function(
     )
     jobs_04[[length(jobs_04) + 1L]] <- fn_04c
   }
-  if (length(jobs_04) >= 2L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function") && resolve_packera_workers(length(jobs_04), length(jobs_04)) >= 2L) {
-    packera_mclapply(jobs_04, function(fn) fn(), mc.cores = min(3L, length(jobs_04)))
+  n_w_04 <- if (length(jobs_04) >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(3L, length(jobs_04)) else 1L
+  if (n_w_04 >= 2L && exists("packera_mclapply", mode = "function")) {
+    packera_mclapply(jobs_04, function(fn) fn(), mc.cores = n_w_04, mc.preschedule = FALSE)
   } else {
     lapply(jobs_04, function(fn) fn())
   }

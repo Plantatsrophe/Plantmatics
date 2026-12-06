@@ -22,7 +22,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import numpy as np
 import pandas as pd
 
-from scripts.analysis.step06_coalescent_models import _resolve_max_workers, select_nucleotide_substitution_model
+from scripts.analysis.step06_coalescent_models import _blas_thread_ctx, _resolve_max_workers, select_nucleotide_substitution_model
 from scripts.core.io_utils import get_env_dual, open_sqlite_readonly
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -238,7 +238,7 @@ def compute_svdquartets_support(
 
     nw_q = min(_resolve_max_workers(), len(q_jobs)) if len(q_jobs) >= 4 else 1
     if nw_q > 1:
-        with ThreadPoolExecutor(max_workers=nw_q) as pool:
+        with _blas_thread_ctx(), ThreadPoolExecutor(max_workers=nw_q) as pool:
             rows = list(pool.map(_eval_quartet_svd, q_jobs))
     else:
         rows = [_eval_quartet_svd(j) for j in q_jobs]

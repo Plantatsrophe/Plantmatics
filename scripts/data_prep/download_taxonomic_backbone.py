@@ -25,6 +25,7 @@ from scripts.core.db import (
 from scripts.core.epa_ecoregions import _CANADIAN_PROV_ABBR_TO_FULL, _US_STATE_ABBR_TO_FULL, _normalize_us_state_name
 from scripts.core.io_utils import atomic_write_csv_rows, atomic_write_text, default_http_get, to_text
 from scripts.core.step01_concept_authority_utils import CURATED_LOCUS_CLASSICUS_BY_TAXON
+from scripts.data_prep.step01_backbone_parallel_utils import parallel_fetch_items, parallel_fetch_with_probe
 
 PROFILE_CSV_NAME = "public_taxon_backbone_profiles.csv"
 RANGE_CSV_NAME = "public_natureserve_subnational_ranges.csv"
@@ -49,15 +50,12 @@ _CA_FULL_TO_ABBR: Dict[str, str] = {
 }
 
 
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+def _now_iso() -> str: return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
 def _validate_flat_taxonomy_dir(tax_dir: Path) -> None:
-    if tax_dir.exists() and not tax_dir.is_dir():
-        raise ValueError(f"Taxonomy path is not a directory: {tax_dir}")
-    subdirs = [p.name for p in tax_dir.iterdir() if p.is_dir()] if tax_dir.exists() else []
-    if subdirs:
+    if tax_dir.exists() and not tax_dir.is_dir(): raise ValueError(f"Taxonomy path is not a directory: {tax_dir}")
+    if tax_dir.exists() and (subdirs := [p.name for p in tax_dir.iterdir() if p.is_dir()]):
         raise ValueError(f"Flat staging invariant violated under {tax_dir}; found subdirs: {subdirs}")
     tax_dir.mkdir(parents=True, exist_ok=True)
 
@@ -100,17 +98,13 @@ def _parse_species_name(raw_name: Any, target_genus: str) -> Tuple[Optional[str]
 
 
 def _year_from_text(val: Any) -> Optional[int]:
-    if isinstance(val, int) and 1700 <= val <= 2100:
-        return val
-    m = re.search(r"\b(1[789]\d{2}|20\d{2})\b", str(val or ""))
-    return int(m.group(1)) if m else None
+    if isinstance(val, int) and 1700 <= val <= 2100: return val
+    return int(m.group(1)) if (m := re.search(r"\b(1[789]\d{2}|20\d{2})\b", str(val or ""))) else None
 
 
 def _syn_label(syn: Any) -> str:
-    if not isinstance(syn, Mapping):
-        return str(syn or "").strip()
-    if syn.get("label"):
-        return str(syn["label"]).strip()
+    if not isinstance(syn, Mapping): return str(syn or "").strip()
+    if syn.get("label"): return str(syn["label"]).strip()
     nm = syn.get("name")
     n_str = nm.get("scientificName") if isinstance(nm, Mapping) else nm
     auth = syn.get("author") or syn.get("authorship") or (nm.get("authorship") if isinstance(nm, Mapping) else "")
@@ -148,10 +142,11 @@ def _apply_basionym(prof: Dict[str, Any], bas: Any, fallback_auth: Any = None) -
         prof["basionym_authorship"] = str(fallback_auth).strip() or None
 
 
-def _parse_col_entries(entries: Sequence[Mapping[str, Any]], target_genus: str, http_get_fn: Optional[Callable[[str], Any]] = None) -> Dict[str, Dict[str, Any]]:
+def _parse_col_entries(entries: Sequence[Mapping[str, Any]], target_genus: str, http_get_fn: Optional[Callable[[str], Any]] = None, max_workers: Optional[int] = None) -> Dict[str, Dict[str, Any]]:
     profiles: Dict[str, Dict[str, Any]] = {}
     syn_queue: List[Tuple[str, str, bool]] = []
-    probe_info = True
+    info_targets: List[Tuple[str, str]] = []
+    seen_info_sp: Set[str] = set()
     for item in entries:
         usage = item.get("usage") if isinstance(item.get("usage"), Mapping) else item
         name_obj = usage.get("name") if isinstance(usage.get("name"), Mapping) else usage
@@ -188,45 +183,42 @@ def _parse_col_entries(entries: Sequence[Mapping[str, Any]], target_genus: str, 
         for bucket, key in (("_homotypic", "homotypicSynonyms"), ("_heterotypic", "heterotypicSynonyms")):
             prof[bucket].update(lbl for lbl in (_syn_label(s) for s in item.get(key) or []) if lbl)
         _ingest_distributions(prof, item.get("distributions"))
-        if probe_info and (uid := usage.get("id")) and not prof["_homotypic"] and not prof["_heterotypic"]:
-            info = _http_request_json(f"https://api.checklistbank.org/dataset/{COL_WCVP_DATASET_ID}/taxon/{_uparse.quote(str(uid))}/info", http_get_fn=http_get_fn)
-            if not isinstance(info, Mapping) or "result" in info:
-                probe_info = False
-            else:
-                syns = info.get("synonyms") or {}
-                if isinstance(syns, Mapping):
-                    for bucket, key in (("_homotypic", "homotypic"), ("_heterotypic", "heterotypic")):
-                        prof[bucket].update(lbl for lbl in (_syn_label(s) for s in syns.get(key) or []) if lbl)
-                _ingest_distributions(prof, info.get("distributions"))
+        if (uid := usage.get("id")) and not prof["_homotypic"] and not prof["_heterotypic"] and sp_std not in seen_info_sp:
+            seen_info_sp.add(sp_std); info_targets.append((sp_std, str(uid)))
+    for (sp_std, _uid), info in parallel_fetch_with_probe(
+        info_targets, lambda t: _http_request_json(f"https://api.checklistbank.org/dataset/{COL_WCVP_DATASET_ID}/taxon/{_uparse.quote(t[1])}/info", http_get_fn=http_get_fn),
+        lambda r: isinstance(r, Mapping) and "result" not in r, http_get_fn=http_get_fn, max_workers=max_workers,
+    ):
+        if isinstance(info, Mapping) and "result" not in info:
+            if isinstance((syns := info.get("synonyms") or {}), Mapping):
+                for bucket, key in (("_homotypic", "homotypic"), ("_heterotypic", "heterotypic")):
+                    profiles[sp_std][bucket].update(lbl for lbl in (_syn_label(s) for s in syns.get(key) or []) if lbl)
+            _ingest_distributions(profiles[sp_std], info.get("distributions"))
     for acc_std, syn_lbl, is_hom in syn_queue:
-        if acc_std in profiles:
-            profiles[acc_std]["_homotypic" if is_hom else "_heterotypic"].add(syn_lbl)
+        if acc_std in profiles: profiles[acc_std]["_homotypic" if is_hom else "_heterotypic"].add(syn_lbl)
     return profiles
 
 
-def _fetch_powo_fallback(target_genus: str, http_get_fn: Optional[Callable[[str], Any]] = None) -> Dict[str, Dict[str, Any]]:
+def _fetch_powo_fallback(target_genus: str, http_get_fn: Optional[Callable[[str], Any]] = None, max_workers: Optional[int] = None) -> Dict[str, Dict[str, Any]]:
     payload = _http_request_json(f"https://powo.science.kew.org/api/2/search?{_uparse.urlencode({'q': f'genus:{target_genus}'})}", http_get_fn=http_get_fn)
-    if not isinstance(payload, Mapping):
-        return {}
-    profiles: Dict[str, Dict[str, Any]] = {}
-    probe_detail = True
+    if not isinstance(payload, Mapping): return {}
+    profiles, parsed_items, detail_targets = {}, [], []
     for item in payload.get("results") or []:
-        if not isinstance(item, Mapping) or item.get("accepted") is False:
-            continue
+        if not isinstance(item, Mapping) or item.get("accepted") is False: continue
         sp_std, disp_name, is_hyb = _parse_species_name(item.get("name"), target_genus)
-        if not sp_std:
-            continue
+        if not sp_std: continue
         prof = profiles.setdefault(sp_std, _new_profile(sp_std, target_genus, "Kew_POWO_v2"))
-        prof["accepted_scientific_name"] = disp_name
-        prof["accepted_authorship"] = str(item.get("author") or "").strip() or None
-        prof["is_hybrid_taxon"] = 1 if (is_hyb or item.get("hybrid")) else 0
-        detail = item
-        if probe_detail and item.get("fqId") and "synonyms" not in item and "distribution" not in item:
-            resp = _http_request_json(f"https://powo.science.kew.org/api/2/taxon/{_uparse.quote(str(item['fqId']))}", http_get_fn=http_get_fn)
-            if isinstance(resp, Mapping) and "results" not in resp:
-                detail = resp
-            else:
-                probe_detail = False
+        prof["accepted_scientific_name"], prof["accepted_authorship"], prof["is_hybrid_taxon"] = disp_name, (str(item.get("author") or "").strip() or None), (1 if (is_hyb or item.get("hybrid")) else 0)
+        idx_p = len(parsed_items); parsed_items.append((sp_std, disp_name, item))
+        if item.get("fqId") and "synonyms" not in item and "distribution" not in item: detail_targets.append((idx_p, str(item["fqId"])))
+    detail_by_idx = {
+        idx_p: resp for (idx_p, _fq), resp in parallel_fetch_with_probe(
+            detail_targets, lambda t: _http_request_json(f"https://powo.science.kew.org/api/2/taxon/{_uparse.quote(t[1])}", http_get_fn=http_get_fn),
+            lambda r: isinstance(r, Mapping) and "results" not in r, http_get_fn=http_get_fn, max_workers=max_workers,
+        ) if isinstance(resp, Mapping) and "results" not in resp
+    }
+    for idx_p, (sp_std, disp_name, item) in enumerate(parsed_items):
+        prof, detail = profiles[sp_std], detail_by_idx.get(idx_p, item)
         _apply_basionym(prof, detail.get("basionym"))
         prof["publication_citation"] = str(detail.get("reference") or "").strip() or prof["publication_citation"]
         prof["publication_year"] = _year_from_text(detail.get("publicationYear") or prof["publication_citation"])
@@ -238,7 +230,7 @@ def _fetch_powo_fallback(target_genus: str, http_get_fn: Optional[Callable[[str]
     return profiles
 
 
-def fetch_col_powo_backbone(target_genus: str, http_get_fn: Optional[Callable[[str], Any]] = None) -> Dict[str, Dict[str, Any]]:
+def fetch_col_powo_backbone(target_genus: str, http_get_fn: Optional[Callable[[str], Any]] = None, max_workers: Optional[int] = None) -> Dict[str, Dict[str, Any]]:
     """Query CoL WCVP dataset 2232 with Kew POWO v2 fallback for accepted species, basionyms, synonyms, and TDWG codes."""
     all_entries: List[Mapping[str, Any]] = []
     for page in range(5):
@@ -250,7 +242,7 @@ def fetch_col_powo_backbone(target_genus: str, http_get_fn: Optional[Callable[[s
         all_entries.extend(batch)
         if payload.get("last", True) or len(batch) < 1000:
             break
-    raw_profiles = (_parse_col_entries(all_entries, target_genus, http_get_fn=http_get_fn) if all_entries else {}) or _fetch_powo_fallback(target_genus, http_get_fn=http_get_fn)
+    raw_profiles = (_parse_col_entries(all_entries, target_genus, http_get_fn=http_get_fn, max_workers=max_workers) if all_entries else {}) or _fetch_powo_fallback(target_genus, http_get_fn=http_get_fn, max_workers=max_workers)
     return {
         sp: {
             **{k: v for k, v in rec.items() if not k.startswith("_")},
@@ -263,18 +255,20 @@ def fetch_col_powo_backbone(target_genus: str, http_get_fn: Optional[Callable[[s
     }
 
 
-def enrich_bhl_protologues(profiles: Dict[str, Dict[str, Any]], bhl_api_key: Optional[str] = None, http_get_fn: Optional[Callable[[str], Any]] = None) -> None:
+def enrich_bhl_protologues(profiles: Dict[str, Dict[str, Any]], bhl_api_key: Optional[str] = None, http_get_fn: Optional[Callable[[str], Any]] = None, max_workers: Optional[int] = None) -> None:
     """Enrich taxon profiles with Biodiversity Heritage Library protologue URLs and locus/year metadata."""
     load_dotenv_defaults()
     eff_key = (bhl_api_key if bhl_api_key is not None else os.environ.get("BHL_API_KEY", "")).strip()
     if not eff_key:
         print("[INFO] BHL_API_KEY not configured; skipping BHL protologue URL enrichment.")
         return
-    for sp, prof in profiles.items():
-        if prof.get("protologue_url") or not (q_name := str(prof.get("basionym_name") or prof.get("accepted_scientific_name") or sp).strip()):
-            continue
-        url = "https://www.biodiversitylibrary.org/api3?" + _uparse.urlencode({"op": "NameGetDetail", "name": q_name, "apikey": eff_key, "format": "json"})
-        payload = _http_request_json(url, http_get_fn=http_get_fn)
+    targets = [(sp, q_name) for sp, prof in profiles.items() if not prof.get("protologue_url") and (q_name := str(prof.get("basionym_name") or prof.get("accepted_scientific_name") or sp).strip())]
+    for (sp, _q), payload in parallel_fetch_items(
+        targets,
+        lambda t: _http_request_json("https://www.biodiversitylibrary.org/api3?" + _uparse.urlencode({"op": "NameGetDetail", "name": t[1], "apikey": eff_key, "format": "json"}), http_get_fn=http_get_fn),
+        http_get_fn=http_get_fn, max_workers=max_workers,
+    ):
+        prof = profiles[sp]
         if not isinstance(payload, Mapping) or str(payload.get("Status") or "").lower() == "error":
             continue
         res = payload.get("Result")
@@ -312,7 +306,7 @@ def _normalize_subnation(country_raw: Any, sub_raw: Any) -> Tuple[Optional[str],
     return ("CA", s_up) if (c_code == "CA" and s_up in _CA_FULL_TO_ABBR.values()) else (None, None)
 
 
-def fetch_natureserve_ranges(species_list: Sequence[str], target_genus: str, http_get_fn: Optional[Callable[[str], Any]] = None) -> Tuple[Dict[str, Dict[str, str]], List[Dict[str, Any]]]:
+def fetch_natureserve_ranges(species_list: Sequence[str], target_genus: str, http_get_fn: Optional[Callable[[str], Any]] = None, max_workers: Optional[int] = None) -> Tuple[Dict[str, Dict[str, str]], List[Dict[str, Any]]]:
     """Query NatureServe Explorer API for global G-ranks and US/CA subnational distributions."""
     ranks_by_taxon: Dict[str, Dict[str, str]] = {}
     range_map: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
@@ -332,21 +326,26 @@ def fetch_natureserve_ranges(species_list: Sequence[str], target_genus: str, htt
             total_pages = int(((page_payload.get("resultsSummary") or {}).get("totalPages")) or 1)
             if page + 1 >= total_pages or len(page_items) < 100:
                 break
-    probe_taxon = True
+    matched_items: List[Tuple[str, str, str, Mapping[str, Any]]] = []
+    detail_targets: List[Tuple[int, str]] = []
     for item in search_results:
-        if not isinstance(item, Mapping):
-            continue
+        if not isinstance(item, Mapping): continue
         sp_std, _, _ = _parse_species_name(item.get("scientificName") or item.get("primaryCommonName") or "", target_genus)
-        if not sp_std or (target_set and sp_std not in target_set):
-            continue
+        if not sp_std or (target_set and sp_std not in target_set): continue
         uid, g_rank = str(item.get("uniqueId") or item.get("elementGlobalId") or "").strip(), str(item.get("roundedGRank") or item.get("gRank") or "").strip()
-        detail = item
-        if probe_taxon and uid and "nations" not in item:
-            resp = _http_request_json(f"https://explorer.natureserve.org/api/data/taxon/{_uparse.quote(uid)}", http_get_fn=http_get_fn)
-            if isinstance(resp, Mapping) and ("nations" in resp or "roundedGRank" in resp or "gRank" in resp):
-                detail, g_rank = resp, str(resp.get("roundedGRank") or resp.get("gRank") or g_rank).strip()
-            else:
-                probe_taxon = False
+        idx_m = len(matched_items); matched_items.append((sp_std, uid, g_rank, item))
+        if uid and "nations" not in item: detail_targets.append((idx_m, uid))
+    detail_by_idx = {
+        idx_m: resp for (idx_m, _uid), resp in parallel_fetch_with_probe(
+            detail_targets,
+            lambda t: _http_request_json(f"https://explorer.natureserve.org/api/data/taxon/{_uparse.quote(t[1])}", http_get_fn=http_get_fn),
+            lambda r: isinstance(r, Mapping) and ("nations" in r or "roundedGRank" in r or "gRank" in r),
+            http_get_fn=http_get_fn, max_workers=max_workers,
+        ) if isinstance(resp, Mapping) and ("nations" in resp or "roundedGRank" in resp or "gRank" in resp)
+    }
+    for idx_m, (sp_std, uid, g_rank, item) in enumerate(matched_items):
+        detail = detail_by_idx.get(idx_m, item)
+        g_rank = str(detail.get("roundedGRank") or detail.get("gRank") or g_rank).strip()
         if uid or g_rank:
             ranks_by_taxon[sp_std] = {"natureserve_element_id": uid, "natureserve_global_rank": g_rank}
         for nat in (n for n in (detail.get("nations") or []) if isinstance(n, Mapping)):
@@ -394,7 +393,7 @@ def sync_backbone_csvs_to_db(taxonomy_dir: Path, db_path: Union[str, Path], demo
 
 def download_taxonomic_backbone(
     taxonomy_dir: Union[str, Path] = PROJECT_ROOT / "data" / "taxonomy", target_genus: Optional[str] = None, db_path: Optional[Union[str, Path]] = None,
-    *, sync_only: bool = False, force: bool = False, bhl_api_key: Optional[str] = None,
+    *, sync_only: bool = False, force: bool = False, bhl_api_key: Optional[str] = None, max_workers: Optional[int] = None,
     col_http_fn: Optional[Callable[[str], Any]] = None, bhl_http_fn: Optional[Callable[[str], Any]] = None, natureserve_http_fn: Optional[Callable[[str], Any]] = None,
 ) -> Dict[str, Any]:
     """Download or reload CoL/POWO/BHL/NatureServe taxonomy caches and sync them to SQLite."""
@@ -407,11 +406,11 @@ def download_taxonomic_backbone(
     need_ns = need_full or not _read_csv_safe(range_csv)
     if not sync_only and (need_full or need_ns):
         if need_full:
-            profiles = fetch_col_powo_backbone(eff_genus, http_get_fn=col_http_fn)
-            enrich_bhl_protologues(profiles, bhl_api_key=bhl_api_key, http_get_fn=bhl_http_fn)
+            profiles = fetch_col_powo_backbone(eff_genus, http_get_fn=col_http_fn, max_workers=max_workers)
+            enrich_bhl_protologues(profiles, bhl_api_key=bhl_api_key, http_get_fn=bhl_http_fn, max_workers=max_workers)
         else:
             profiles = {r["species_standardized"]: dict(r) for r in prof_rows_existing if r.get("species_standardized")}
-        ranks, ns_rows = fetch_natureserve_ranges(sorted(profiles), eff_genus, http_get_fn=natureserve_http_fn)
+        ranks, ns_rows = fetch_natureserve_ranges(sorted(profiles), eff_genus, http_get_fn=natureserve_http_fn, max_workers=max_workers)
         prof_list = [{**profiles[sp], **{k: v for k, v in ranks.get(sp, {}).items() if v}} for sp in sorted(profiles)]
         atomic_write_csv_rows(prof_csv, PROFILE_FIELDS, prof_list)
         atomic_write_csv_rows(range_csv, RANGE_FIELDS, ns_rows)
@@ -430,8 +429,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--db", type=Path, default=None)
     parser.add_argument("--sync-only", action="store_true")
     parser.add_argument("--force", action="store_true")
+    parser.add_argument("-j", "--workers", type=int, default=None, help="Maximum concurrent HTTP worker threads (default: auto, capped at 8).")
     args = parser.parse_args(argv)
-    print(json.dumps(download_taxonomic_backbone(taxonomy_dir=args.taxonomy_dir, target_genus=args.genus, db_path=args.db, sync_only=args.sync_only, force=args.force), indent=2))
+    print(json.dumps(download_taxonomic_backbone(taxonomy_dir=args.taxonomy_dir, target_genus=args.genus, db_path=args.db, sync_only=args.sync_only, force=args.force, max_workers=args.workers), indent=2))
     return 0
 
 

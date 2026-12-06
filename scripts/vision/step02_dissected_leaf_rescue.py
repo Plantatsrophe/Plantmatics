@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""
-Targeted 64-worker Step 02 dissected basal leaf rescue (`step02_dissected_leaf_rescue.py`)
-for vouchers in SQLite `vouchers` with `0` rows in `extracted_leaves` (`FAILED_QC` /
-`no_leaves_detected`, e.g., `VAL2` and bipinnatisect *Packera millefolium* sheets).
-"""
+"""Targeted 64-worker Step 02 dissected basal leaf rescue for zero-leaf `FAILED_QC` vouchers."""
 
 from __future__ import annotations
 
@@ -38,26 +34,20 @@ _SKIP_DB_NAMES = frozenset({"plantmatics.sqlite", "packera_pipeline.sqlite", "de
 def _index_lm3_zero_leaf_caches(data_dir: Path, target_cats: set[str]) -> Dict[str, Dict[str, Any]]:
     """Index cached LeafMachine3 SQLite detections and `specimen_mask` paths for `target_cats`."""
     out: Dict[str, Dict[str, Any]] = {}
-    if not target_cats:
-        return out
+    if not target_cats: return out
     cand_dbs = [p for root in (data_dir / "lm3_project", data_dir) if root.is_dir() for p in sorted(root.rglob("*.sqlite")) if p.name not in _SKIP_DB_NAMES]
     seen, cal_set = set(), {s.lower() for s in _CALIBRATED_SCALE_SOURCES}
     for db_p in cand_dbs:
-        if (rp := db_p.resolve()) in seen:
-            continue
+        if (rp := db_p.resolve()) in seen: continue
         seen.add(rp)
-        try:
-            c_lm = open_sqlite_readonly(rp, timeout=4.0, row_factory=sqlite3.Row)
-        except Exception:
-            continue
+        try: c_lm = open_sqlite_readonly(rp, timeout=4.0, row_factory=sqlite3.Row)
+        except Exception: continue
         try:
             tbls = {str(r[0]) for r in c_lm.execute("SELECT name FROM sqlite_master WHERE type='table';").fetchall()}
-            if "specimen" not in tbls:
-                continue
+            if "specimen" not in tbls: continue
             for sr in c_lm.execute("SELECT * FROM specimen;").fetchall():
                 cat = str(sr["image_stem"] or "").split("__")[0].strip()
-                if cat not in target_cats or cat in out:
-                    continue
+                if cat not in target_cats or cat in out: continue
                 sid, ws = int(sr["specimen_id"]), float(sr["work_scale"] or 1.0)
                 ws = ws if (math.isfinite(ws) and ws > 0.0) else 1.0
                 oh, ow = int(sr["original_height"] or sr["height"] or 0), int(sr["original_width"] or sr["width"] or 0)
@@ -252,6 +242,12 @@ def _rescue_single_voucher_worker(task: Tuple[str, Any, Any, Any, int, bool, Dic
     return cat, has_pi, tuple(pi_map[c] for c in _CANONICAL_PLANT_INDIVIDUALS_COLS), leaf_tuples
 
 
+def _init_rescue_worker() -> None:
+    cv2.setNumThreads(1)
+    for _k in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "PLANTMATICS_IN_FORK_WORKER"):
+        os.environ[_k] = "1"
+
+
 def rescue_dissected_leaves_in_sqlite(conn: sqlite3.Connection, data_dir: Path, workers: Optional[int] = None) -> Tuple[int, int]:
     """Rescue up to 4 basal dissected leaves per `0`-leaf `FAILED_QC` voucher across up to `64` workers."""
     z_rows = conn.execute(
@@ -260,25 +256,24 @@ def rescue_dissected_leaves_in_sqlite(conn: sqlite3.Connection, data_dir: Path, 
         "AND (v.qc_status = 'FAILED_QC' OR COALESCE(v.failure_reason, '') = 'no_leaves_detected') "
         "AND COALESCE(v.failure_reason, '') NOT IN ('CORRUPT_IMAGE', 'NON_HERBARIUM_FIELD_PHOTO') ORDER BY v.catalogNumber;"
     ).fetchall()
-    if not z_rows:
-        return 0, 0
+    if not z_rows: return 0, 0
     lm3_idx = _index_lm3_zero_leaf_caches(data_dir, {str(r[0]).strip() for r in z_rows})
-    for sub_d in ("masks", "ect", "contours"):
-        (data_dir / sub_d).mkdir(parents=True, exist_ok=True)
+    for sub_d in ("masks", "ect", "contours"): (data_dir / sub_d).mkdir(parents=True, exist_ok=True)
     pi_existing = {str(r[0]).strip(): int(r[1]) for r in conn.execute("SELECT catalogNumber, MIN(plant_individual_id) FROM plant_individuals GROUP BY catalogNumber;").fetchall()}
     tasks = [(str(c).strip(), ip, vp, vc, pi_existing.get(str(c).strip(), 1), str(c).strip() in pi_existing, lm3_idx.get(str(c).strip(), {}), str(data_dir)) for c, ip, vp, vc in z_rows]
     n_w = min(len(tasks), max(1, int(workers) if workers is not None else resolve_max_workers(default=os.cpu_count() or 8, cap=64)))
-    results = list(ProcessPoolExecutor(max_workers=n_w).map(_rescue_single_voucher_worker, tasks, chunksize=max(1, len(tasks) // (n_w * 4)))) if n_w > 1 and len(tasks) >= 4 else [_rescue_single_voucher_worker(t) for t in tasks]
+    if n_w > 1 and len(tasks) >= 4:
+        with ProcessPoolExecutor(max_workers=n_w, initializer=_init_rescue_worker) as pool:
+            results = list(pool.map(_rescue_single_voucher_worker, tasks, chunksize=max(1, len(tasks) // (n_w * 4))))
+    else:
+        results = [_rescue_single_voucher_worker(t) for t in tasks]
     valid = [r for r in results if r is not None]
-    if not valid:
-        return 0, 0
+    if not valid: return 0, 0
     pi_sql = f"INSERT OR IGNORE INTO plant_individuals ({', '.join(_CANONICAL_PLANT_INDIVIDUALS_COLS)}) VALUES ({', '.join(['?'] * len(_CANONICAL_PLANT_INDIVIDUALS_COLS))});"
     el_sql = f"INSERT OR REPLACE INTO extracted_leaves ({', '.join(_CANONICAL_EXTRACTED_LEAVES_COLS)}) VALUES ({', '.join(['?'] * len(_CANONICAL_EXTRACTED_LEAVES_COLS))});"
-    all_pi = [pi_t for _, has_pi, pi_t, _ in valid if not has_pi]
-    all_el = [lt for _, _, _, lts in valid for lt in lts]
+    all_pi, all_el = [pi_t for _, has_pi, pi_t, _ in valid if not has_pi], [lt for _, _, _, lts in valid for lt in lts]
     with conn:
-        if all_pi:
-            conn.executemany(pi_sql, all_pi)
+        if all_pi: conn.executemany(pi_sql, all_pi)
         conn.executemany(el_sql, all_el)
         conn.executemany("UPDATE vouchers SET qc_status = 'PASS', failure_reason = NULL, failure_details = NULL WHERE catalogNumber = ?;", [(c,) for c, _, _, _ in valid])
     logger.info("Rescued %d basal dissected leaves across %d previously zero-leaf vouchers (%d workers).", len(all_el), len(valid), n_w)

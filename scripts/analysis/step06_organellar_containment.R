@@ -127,7 +127,7 @@ if (!exists("screen_public_fasta_outliers", mode = "function") || !exists(".empt
       if (file.exists(c_rds)) qc_fa <- tryCatch(readRDS(c_rds), error = function(e) NULL)
     } else c_rds <- ""
     if (is.null(qc_fa) || !is.list(qc_fa) || is.null(qc_fa$clean_kmers)) {
-      nw_r <- if (use_par && nrow(refs) >= 32L) resolve_packera_workers(58L, nrow(refs)) else 1L
+      nw_r <- if (use_par && nrow(refs) >= 32L) resolve_packera_workers(64L, nrow(refs)) else 1L
       r_km <- if (nw_r > 1L) packera_mclapply(refs$seq, .kmers_11, mc.cores = nw_r) else lapply(refs$seq, .kmers_11)
       qc_fa <- screen_public_fasta_outliers(refs, sp$locus, kmers_list = r_km)
       if (nzchar(c_rds)) tryCatch({ tp <- paste0(c_rds, ".", Sys.getpid(), ".tmp"); saveRDS(qc_fa, tp, compress = FALSE); file.rename(tp, c_rds) }, error = function(e) NULL)
@@ -169,7 +169,7 @@ if (!exists("screen_public_fasta_outliers", mode = "function") || !exists(".empt
                  n_shared_11mers = as.integer(best$sh), kmer_containment = round(best$cont, 4),
                  kmer_jaccard = round(best$jac, 4), containment_gate_pass = gate_pass, stringsAsFactors = FALSE)
     }
-    nw_q <- if (use_par && nrow(qdf) >= 8L) resolve_packera_workers(58L, nrow(qdf)) else 1L
+    nw_q <- if (use_par && nrow(qdf) >= 8L) resolve_packera_workers(64L, nrow(qdf)) else 1L
     q_res <- Filter(Negate(is.null), if (nw_q > 1L) packera_mclapply(seq_len(nrow(qdf)), eval_q, mc.cores = nw_q) else lapply(seq_len(nrow(qdf)), eval_q))
     if (length(q_res) > 0L) rows <- c(rows, q_res)
   }

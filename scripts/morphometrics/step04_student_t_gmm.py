@@ -1,22 +1,20 @@
 #!/usr/bin/env python3
-"""
-Multivariate Student-t Mixture Model via exact ECM (Peel & McLachlan 2000).
-Used by Step 04 (`step04_hgb_student_t_bridge.py student_t`) for heavy-tail-robust
-unsupervised GMM consensus on allometry/phenophase-residualized MFA space.
-"""
+"""Multivariate Student-t Mixture Model via exact ECM (Peel & McLachlan 2000) for Step 04 GMM consensus."""
 
 from __future__ import annotations
 
-import json
-import math
+from concurrent.futures import ProcessPoolExecutor
+import json, math
 from pathlib import Path
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
 import pandas as pd
 from scipy.optimize import brentq
 from scipy.special import digamma, gammaln, logsumexp
 from sklearn.cluster import KMeans
+
+from scripts.morphometrics.step04_hgb_parallel_utils import _init_step04_py_worker, _single_thread_ctx, resolve_step04_workers
 
 
 def _mvt_logpdf(X: np.ndarray, mu: np.ndarray, cov: np.ndarray, nu: float) -> Tuple[np.ndarray, np.ndarray]:
@@ -114,18 +112,20 @@ def _fit_student_t_ecm_k(X: np.ndarray, k: int, cov_mode: str, seed: int, max_it
             )
             nus[j] = _solve_nu_ecm(rhs)
 
-    if cov_mode == "diag":
-        cov_params = k * p
-    elif cov_mode == "vve":
-        cov_params = (p * (p - 1) // 2) + k * p
-    else:
-        cov_params = k * (p * (p + 1) // 2)
+    cov_params = (k * p) if cov_mode == "diag" else (((p * (p - 1) // 2) + k * p) if cov_mode == "vve" else (k * (p * (p + 1) // 2)))
     n_params = (k - 1) + k * p + cov_params + k
     bic = 2.0 * prev_ll - float(n_params) * math.log(max(n, 2))
     return {"k": int(k), "bic": float(bic), "loglik": float(prev_ll), "nus": [round(float(v), 2) for v in nus]}
 
 
-def run_student_t_ecm_file(input_csv: str, output_json: str, max_k: int = 6, seed: int = 42) -> Dict[str, Any]:
+def _fit_student_t_ecm_task(task: Tuple[np.ndarray, int, str, int]) -> Dict[str, Any]:
+    """Top-level picklable Student-t ECM worker pinned to 1 BLAS/OpenMP thread."""
+    Xs, k, cov_mode, seed = task
+    with _single_thread_ctx():
+        return _fit_student_t_ecm_k(Xs, k, cov_mode=cov_mode, seed=seed)
+
+
+def run_student_t_ecm_file(input_csv: str, output_json: str, max_k: int = 6, seed: int = 42, threads: Optional[int] = None) -> Dict[str, Any]:
     """Fit K=1..max_k Multivariate Student-t ECM models and serialize consensus summary."""
     X = pd.read_csv(input_csv).apply(pd.to_numeric, errors="coerce").to_numpy(dtype=np.float64)
     X = X[np.all(np.isfinite(X), axis=1)]
@@ -144,7 +144,13 @@ def run_student_t_ecm_file(input_csv: str, output_json: str, max_k: int = 6, see
     Xs = (X - mu_x) / sd_x
     np_ratio = float(n) / float(max(p, 1))
     cov_mode = "diag" if np_ratio < 5.0 else ("vve" if (n <= 250 or np_ratio < 15.0) else "full")
-    fits = [_fit_student_t_ecm_k(Xs, k, cov_mode=cov_mode, seed=int(seed)) for k in range(1, eff_max_k + 1)]
+    tasks = [(Xs, k, cov_mode, int(seed)) for k in range(1, eff_max_k + 1)]
+    n_w = resolve_step04_workers(cli_threads=threads, n_tasks=eff_max_k)
+    if n >= 200 and eff_max_k >= 2 and n_w > 1:
+        with ProcessPoolExecutor(max_workers=n_w, initializer=_init_step04_py_worker) as pool:
+            fits = list(pool.map(_fit_student_t_ecm_task, tasks))
+    else:
+        fits = [_fit_student_t_ecm_task(t) for t in tasks]
     bic_1 = fits[0]["bic"]
     nu1 = float(fits[0]["nus"][0]) if fits[0]["nus"] else 60.0
     delta_prev_map = {"1": 0.0}
@@ -157,15 +163,10 @@ def run_student_t_ecm_file(input_csv: str, output_json: str, max_k: int = 6, see
     delta_bic_prev = float(best_fit["bic"] - prev_bic)
     best_k = int(best_fit["k"]) if delta_bic_vs_1 >= 10.0 else 1
     out = {
-        "student_t_gmm_k": int(best_k),
-        "student_t_2dbic": round(delta_bic_vs_1, 3),
-        "delta_bic_vs_1": round(delta_bic_vs_1, 3),
-        "delta_bic_prev": round(delta_bic_prev, 3),
-        "delta_bic_prev_by_k": delta_prev_map,
-        "cov_mode": cov_mode,
-        "nu1": round(nu1, 2),
-        "bic_by_k": {str(f["k"]): round(f["bic"], 3) for f in fits},
-        "nu_best": best_fit["nus"],
+        "student_t_gmm_k": int(best_k), "student_t_2dbic": round(delta_bic_vs_1, 3),
+        "delta_bic_vs_1": round(delta_bic_vs_1, 3), "delta_bic_prev": round(delta_bic_prev, 3),
+        "delta_bic_prev_by_k": delta_prev_map, "cov_mode": cov_mode, "nu1": round(nu1, 2),
+        "bic_by_k": {str(f["k"]): round(f["bic"], 3) for f in fits}, "nu_best": best_fit["nus"],
     }
     Path(output_json).write_text(json.dumps(out, indent=2), encoding="utf-8")
     return out

@@ -91,7 +91,7 @@ from scripts.core.config import (
     DEFAULT_MIN_SHARPNESS_LAPLACIAN, DEFAULT_OUTPUT_CSV, DEFAULT_RAW_DIR,
     DEFAULT_TARGET_TAXA, DEFAULT_USDA_COUNTY_BUFFER_KM, DEFAULT_USDA_COUNTY_FILTER,
     DEFAULT_USDA_EXEMPT_GOLD, DEFAULT_WORKSPACE, WESTERN_LONGITUDE_THRESHOLD,
-    _DEFAULT_CONFIG, resolve_target_genus,
+    _DEFAULT_CONFIG, resolve_max_workers, resolve_target_genus,
 )
 from scripts.core.coord_hygiene_utils import evaluate_coordinate_centroid_quarantine
 from scripts.core.db import (
@@ -258,7 +258,7 @@ class VoucherHarvester:
             if len(base_taxa) > 1 and not _is_gbif_species_mocked() and not _GBIF_NETWORK_UNAVAILABLE:
                 uncached_taxa = [tx for tx in base_taxa if tx.strip().lower() not in _GBIF_SYNONYM_CACHE]
                 if uncached_taxa:
-                    with concurrent.futures.ThreadPoolExecutor(max_workers=min(12, len(uncached_taxa))) as syn_pool:
+                    with concurrent.futures.ThreadPoolExecutor(max_workers=min(resolve_max_workers(default=12, cap=12), len(uncached_taxa))) as syn_pool:
                         list(syn_pool.map(_query_gbif_backbone_and_synonyms, uncached_taxa))
             if not self.is_genus_wide:
                 # Protect explicitly co-requested ACCEPTED Packera species while allowing unaccepted

@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime
+import inspect
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
-from typing import Optional
+from typing import Dict, Optional, Tuple
 
-from scripts.core.config import PipelineConfig, write_run_metadata
+from scripts.core.config import PipelineConfig, resolve_max_workers, write_run_metadata
 from scripts.pipeline.cli_run_context import (
     PROJECT_ROOT,
     _db_has_extracted_contours,
@@ -211,6 +212,18 @@ def run_morphometrics(args: argparse.Namespace, cfg: PipelineConfig) -> None:
     _logger.info("Phase 3 completed successfully.")
 
 
+def _resolve_stage_workers(args: argparse.Namespace) -> Tuple[int, Dict[str, str]]:
+    """Resolve CLI/env worker count and build subprocess env with BLAS/OMP pinning."""
+    raw_t = getattr(args, "threads", None)
+    eff_w = int(raw_t) if (raw_t is not None and int(raw_t) >= 1) else resolve_max_workers()
+    env = os.environ.copy()
+    env["PLANTMATICS_MAX_WORKERS"] = str(eff_w)
+    env["PACKERA_MAX_WORKERS"] = str(eff_w)
+    for _bk in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS"):
+        env.setdefault(_bk, "1")
+    return eff_w, env
+
+
 def _maybe_ensure_environmental_layers(
     args: argparse.Namespace,
     env_dir: Path,
@@ -231,6 +244,7 @@ def _maybe_ensure_environmental_layers(
         or getattr(_subprocess.run, "__module__", "") != "subprocess"
     ):
         return
+    eff_w, _ = _resolve_stage_workers(args)
     try:
         from scripts.data_prep.download_environmental_layers import ensure_environmental_layers
         ensure_environmental_layers(
@@ -239,11 +253,13 @@ def _maybe_ensure_environmental_layers(
             workspace_root=_proj_root,
             db_path=getattr(args, "db", None),
             force=bool(getattr(args, "force_env_download", False)),
+            max_workers=eff_w,
         )
     except Exception as exc:
         _logger.warning(f"Environmental layer preflight check could not complete: {exc}")
     try:
         from scripts.data_prep.download_geochem_wetland_layers import download_geochem_wetland_layers
+        geo_kw = {"max_workers": eff_w} if "max_workers" in inspect.signature(download_geochem_wetland_layers).parameters else {}
         download_geochem_wetland_layers(
             env_dir=env_dir,
             vouchers_csv=vouchers_csv,
@@ -255,6 +271,7 @@ def _maybe_ensure_environmental_layers(
                 or os.environ.get("PACKERA_SKIP_NWI_NETWORK") == "1"
             ),
             force=bool(getattr(args, "force_env_download", False)),
+            **geo_kw,
         )
     except Exception as exc:
         _logger.warning(f"Geochemistry/wetland layer preflight check could not complete: {exc}")
@@ -285,6 +302,8 @@ def _maybe_ensure_cytology_records(args: argparse.Namespace) -> None:
             or os.environ.get("PACKERA_CYTOLOGY_DIR")
             or (_proj_root / "data" / "cytology")
         )
+        eff_w, sub_env = _resolve_stage_workers(args)
+        script_txt = dl_script.read_text(encoding="utf-8", errors="ignore")
         rec_csv = cyto_dir / "public_packera_cytology_records.csv"
         force_dl = bool(getattr(args, "force_cytology_download", False))
         cmd = [sys.executable, str(dl_script), "--cytology-dir", str(cyto_dir)]
@@ -294,7 +313,11 @@ def _maybe_ensure_cytology_records(args: argparse.Namespace) -> None:
             cmd.append("--force")
         elif rec_csv.is_file() and rec_csv.stat().st_size > 0:
             cmd.append("--sync-db-only")
-        _subprocess.run(cmd, check=False)
+        if "--workers" in script_txt:
+            cmd.extend(["--workers", str(eff_w)])
+        elif "--threads" in script_txt:
+            cmd.extend(["--threads", str(eff_w)])
+        _subprocess.run(cmd, env=sub_env, check=False)
     except Exception as exc:
         _logger.warning(f"Cytology preflight check could not complete: {exc}")
 
@@ -324,6 +347,7 @@ def _maybe_ensure_taxonomic_backbone(args: argparse.Namespace) -> None:
             or os.environ.get("PACKERA_TAXONOMY_DIR")
             or (_proj_root / "data" / "taxonomy")
         )
+        eff_w, sub_env = _resolve_stage_workers(args)
         script_txt = dl_script.read_text(encoding="utf-8", errors="ignore")
         force_dl = bool(getattr(args, "force_backbone_download", False))
         cmd = [sys.executable, str(dl_script)]
@@ -338,7 +362,11 @@ def _maybe_ensure_taxonomic_backbone(args: argparse.Namespace) -> None:
                 cmd.append("--sync-only")
             else:
                 return
-        _subprocess.run(cmd, check=False)
+        if "--workers" in script_txt:
+            cmd.extend(["--workers", str(eff_w)])
+        elif "--threads" in script_txt:
+            cmd.extend(["--threads", str(eff_w)])
+        _subprocess.run(cmd, env=sub_env, check=False)
     except Exception as exc:
         _logger.warning(f"Taxonomic backbone preflight check could not complete: {exc}")
 
@@ -349,6 +377,7 @@ def run_download_env(args: argparse.Namespace, cfg: Optional[PipelineConfig] = N
     _proj_root = _main_attr("PROJECT_ROOT", PROJECT_ROOT)
     _ = cfg
     from scripts.data_prep.download_environmental_layers import ensure_environmental_layers
+    eff_w, _ = _resolve_stage_workers(args)
     env_dir = Path(getattr(args, "env_dir", None) or (_proj_root / "data" / "environmental"))
     vouchers_csv = getattr(args, "vouchers", None)
     ensure_environmental_layers(
@@ -358,10 +387,12 @@ def run_download_env(args: argparse.Namespace, cfg: Optional[PipelineConfig] = N
         db_path=getattr(args, "db", None),
         force=bool(getattr(args, "force", False)),
         demo=bool(getattr(args, "demo", False)),
+        max_workers=eff_w,
     )
     if not getattr(args, "demo", False) and os.environ.get("PLANTMATICS_DEMO_MODE") != "1" and os.environ.get("PACKERA_DEMO_MODE") != "1":
         try:
             from scripts.data_prep.download_geochem_wetland_layers import download_geochem_wetland_layers
+            geo_kw = {"max_workers": eff_w} if "max_workers" in inspect.signature(download_geochem_wetland_layers).parameters else {}
             download_geochem_wetland_layers(
                 env_dir=env_dir,
                 vouchers_csv=vouchers_csv,
@@ -369,6 +400,7 @@ def run_download_env(args: argparse.Namespace, cfg: Optional[PipelineConfig] = N
                 genus=getattr(args, "genus", None),
                 skip_nwi_network=bool(getattr(args, "skip_nwi_network", False)),
                 force=bool(getattr(args, "force", False)),
+                **geo_kw,
             )
         except Exception as exc:
             _logger.warning(f"Geochemistry/wetland layer download could not complete: {exc}")
