@@ -1,0 +1,233 @@
+# Pure POSIX ERE bridge connecting Step 07 R revision and Stage 06B resurrection
+# workflows to the Weakley FSUS dichotomous key and taxon-account engine.
+
+.resolve_fsus_python_bin <- function() {
+  cands <- c(
+    file.path(getwd(), ".venv", "bin", "python"),
+    Sys.which("python3"),
+    Sys.which("python")
+  )
+  for (p in cands) {
+    if (!is.na(p) && nzchar(p) && file.exists(p)) return(p)
+  }
+  ""
+}
+
+.fmt_fsus_r_interval <- function(vals, digits = 0L, unit_str = "") {
+  v <- vals[is.finite(vals) & vals >= 0]
+  if (length(v) == 0L) return("")
+  fmt1 <- function(x) if (digits <= 0L) as.character(as.integer(round(x))) else sprintf("%.*f", digits, x)
+  u_sfx <- if (nzchar(unit_str) && !(unit_str %in% c("x", "%"))) paste0(" ", unit_str) else unit_str
+  if (length(v) <= 2L) {
+    lo_s <- fmt1(min(v)); hi_s <- fmt1(max(v))
+    return(paste0(if (lo_s == hi_s) lo_s else paste0(lo_s, "-", hi_s), u_sfx))
+  }
+  qs <- stats::quantile(v, probs = c(0.10, 0.25, 0.75, 0.90), na.rm = TRUE, names = FALSE)
+  s10 <- fmt1(qs[1L]); s25 <- fmt1(qs[2L]); s75 <- fmt1(qs[3L]); s90 <- fmt1(qs[4L])
+  core <- if (s25 == s75) s25 else paste0(s25, "-", s75)
+  if (length(v) >= 8L) {
+    pre <- if (s10 != s25 && qs[1L] < qs[2L]) paste0("(", s10, "-)") else ""
+    suf <- if (s90 != s75 && qs[4L] > qs[3L]) paste0("(-", s90, ")") else ""
+    return(paste0(pre, core, suf, u_sfx))
+  }
+  paste0(core, u_sfx)
+}
+
+.format_fsus_r_terminal <- function(tx_name, audit_df = NULL) {
+  clean <- gsub("[[:space:]]+", " ", trimws(as.character(tx_name)))
+  toks <- strsplit(clean, " ")[[1L]]
+  if (length(toks) >= 4L && toks[3L] %in% c("var.", "subsp.")) {
+    sp_bin <- paste(toks[1L], toks[2L])
+    rk <- toks[3L]
+    v_ep <- toks[4L]
+    tr_auth <- if (length(toks) >= 5L) paste(toks[5L:length(toks)], collapse = " ") else ""
+    if (v_ep == toks[2L]) {
+      return(sprintf("***%s*** %s ***%s***", sp_bin, rk, v_ep))
+    }
+    if (nzchar(tr_auth)) {
+      return(sprintf("***%s*** %s ***%s*** %s", sp_bin, rk, v_ep, tr_auth))
+    }
+    stat_sfx <- "comb. nov. ined."
+    if (!is.null(audit_df) && nrow(audit_df) > 0L && "nomenclatural_action_needed" %in% names(audit_df)) {
+      m_idx <- which(as.character(audit_df$recommended_packera_var_name) == clean | as.character(audit_df$canonical_concept) == clean)
+      if (length(m_idx) > 0L && grepl("Stat_Nov", as.character(audit_df$nomenclatural_action_needed[m_idx[1L]]))) {
+        stat_sfx <- "comb. et stat. nov. ined."
+      }
+    }
+    return(sprintf("***%s*** %s ***%s*** %s", sp_bin, rk, v_ep, stat_sfx))
+  }
+  sprintf("***%s***", clean)
+}
+
+.fallback_fsus_varietal_key_r <- function(df, grp_vec, taxa_ord, audit_df, focal_taxon) {
+  field_specs <- list(
+    list(col = "blade_length_mm", lbl = "basal leaf blades", unit = "mm long", dig = 0L, min_v = 1.0),
+    list(col = "blade_width_mm", lbl = "basal blade width", unit = "mm", dig = 0L, min_v = 1.0),
+    list(col = "aspect_ratio", lbl = "basal blades", unit = "x as long as wide", dig = 1L, min_v = 0.2),
+    list(col = "petiole_length_mm", lbl = "basal petioles", unit = "mm long", dig = 0L, min_v = 1.0),
+    list(col = "plant_height_cm", lbl = "flowering stems", unit = "cm tall", dig = 0L, min_v = 4.0),
+    list(col = "capitula_count", lbl = "heads", unit = "per corymb", dig = 0L, min_v = 1.0),
+    list(col = "involucre_height_mm", lbl = "involucres", unit = "mm high", dig = 1L, min_v = 1.5)
+  )
+  cal_ok <- if ("is_calibrated_mm" %in% names(df)) {
+    tolower(trimws(as.character(df$is_calibrated_mm))) %in% c("1", "true", "t", "yes")
+  } else rep(TRUE, nrow(df))
+
+  desc_tx <- function(tx) {
+    m <- !is.na(grp_vec) & grp_vec == tx
+    clauses <- character(0)
+    for (sp in field_specs) {
+      if (!(sp$col %in% names(df))) next
+      vv <- suppressWarnings(as.numeric(df[[sp$col]]))
+      use_m <- if (grepl("_(mm|cm)$", sp$col)) (m & cal_ok) else m
+      vv <- vv[use_m & is.finite(vv) & vv >= sp$min_v]
+      if (length(vv) >= 2L) {
+        iv <- .fmt_fsus_r_interval(vv, digits = sp$dig, unit_str = "")
+        if (nzchar(iv)) clauses <- c(clauses, sprintf("%s %s %s", sp$lbl, iv, sp$unit))
+      }
+      if (length(clauses) >= 4L) break
+    }
+    if (length(clauses) == 0L) clauses <- "Plants differing in foliar and floral dimensions"
+    st_v <- if ("stateProvince" %in% names(df)) unique(trimws(as.character(df$stateProvince[m]))) else character(0)
+    st_v <- st_v[!is.na(st_v) & nzchar(st_v) & !(toupper(st_v) %in% c("NA", "UNKNOWN"))]
+    br <- if (length(st_v) > 0L) paste(utils::head(sort(st_v), 12L), collapse = ", ") else "North America"
+    lead <- paste(clauses, collapse = "; ")
+    substr(lead, 1L, 1L) <- toupper(substr(lead, 1L, 1L))
+    sprintf("%s [%s] ... %s  ", lead, br, .format_fsus_r_terminal(tx, audit_df))
+  }
+
+  lines <- c(sprintf("### Dichotomous Key to Infraspecific Taxa in *%s* (FSUS Format)", focal_taxon), "")
+  emit_rec <- function(rem, depth, k_env) {
+    k_env$k <- k_env$k + 1L
+    k_cur <- k_env$k
+    ind <- paste(rep("  ", depth), collapse = "")
+    t1 <- rem[1L]
+    rest <- rem[-1L]
+    lines <<- c(lines, paste0(ind, k_cur, "  ", desc_tx(t1)))
+    if (length(rest) == 1L) {
+      lines <<- c(lines, paste0(ind, k_cur, "  ", desc_tx(rest[1L])))
+    } else {
+      lines <<- c(lines, paste0(ind, k_cur, "  Plants with contrasting combination of foliar and floral traits.  "))
+      emit_rec(rest, depth + 1L, k_env)
+    }
+  }
+  k_box <- new.env(parent = emptyenv()); k_box$k <- 0L
+  emit_rec(taxa_ord, 0L, k_box)
+  paste(lines, collapse = "\n")
+}
+
+build_validated_varietal_dichotomous_key_md_fsus <- function(df, audit_df, res_list, focal_taxon, det_df = NULL) {
+  if (is.null(audit_df) || nrow(audit_df) == 0L) return("")
+  val_idx <- which(audit_df$taxonomic_verdict %in% c("Resurrect_as_Distinct_Species", "Recognize_Valid_Variety"))
+  if (length(val_idx) == 0L) return("")
+
+  p_parts <- strsplit(trimws(focal_taxon), "[[:space:]]+")[[1L]]
+  p_ep <- if (length(p_parts) >= 2L) p_parts[2L] else "typica"
+  aut_lbl <- sprintf("%s var. %s", focal_taxon, p_ep)
+  grp_vec <- rep(NA_character_, nrow(df))
+  cand_rows_acc <- list()
+  for (bi in val_idx) {
+    cid_b <- as.character(audit_df$concept_id[bi])
+    pd_b <- res_list[[cid_b]]$plot_data
+    c_lbl <- as.character(audit_df$canonical_concept[bi])
+    if (!nzchar(c_lbl)) c_lbl <- as.character(audit_df$recommended_packera_var_name[bi])
+    if (!is.null(pd_b)) {
+      if (any(is.na(grp_vec[pd_b$idx_ss]))) grp_vec[pd_b$idx_ss[is.na(grp_vec[pd_b$idx_ss])]] <- aut_lbl
+      grp_vec[pd_b$idx_cand] <- as.character(audit_df$recommended_packera_var_name[bi])
+      if (length(pd_b$idx_cand) > 0L && "catalogNumber" %in% names(df)) {
+        pid_c <- if ("plant_individual_id" %in% names(df)) as.character(df$plant_individual_id[pd_b$idx_cand]) else rep("0", length(pd_b$idx_cand))
+        cand_rows_acc[[length(cand_rows_acc) + 1L]] <- data.frame(
+          catalogNumber = as.character(df$catalogNumber[pd_b$idx_cand]),
+          plant_individual_id = pid_c,
+          recommended_infraspecific_taxon = c_lbl,
+          stringsAsFactors = FALSE
+        )
+      }
+    }
+  }
+  taxa_ord <- c(aut_lbl, unique(as.character(audit_df$recommended_packera_var_name[val_idx])))
+  taxa_ord <- taxa_ord[taxa_ord %in% unique(stats::na.omit(grp_vec))]
+  if (length(taxa_ord) < 2L) return("")
+
+  py_bin <- .resolve_fsus_python_bin()
+  if (nzchar(py_bin) && file.exists("scripts/analysis/fsus_key_formatter.py")) {
+    td <- tempfile("fsus_s6b_"); dir.create(td, recursive = TRUE, showWarnings = FALSE)
+    on.exit(unlink(td, recursive = TRUE), add = TRUE)
+    in_csv <- file.path(td, "input.csv"); au_csv <- file.path(td, "audit.csv")
+    dt_csv <- file.path(td, "det.csv"); out_md <- file.path(td, "key.md")
+    df_sub <- df
+    if (!("species_standardized" %in% names(df_sub))) df_sub$species_standardized <- focal_taxon
+    utils::write.csv(df_sub, in_csv, row.names = FALSE, na = "")
+    utils::write.csv(audit_df, au_csv, row.names = FALSE, na = "")
+    det_merged <- if (length(cand_rows_acc) > 0L) do.call(rbind, cand_rows_acc) else data.frame()
+    if (!is.null(det_df) && nrow(det_df) > 0L && all(c("catalogNumber", "recommended_infraspecific_taxon") %in% names(det_df))) {
+      pid_d <- if ("plant_individual_id" %in% names(det_df)) as.character(det_df$plant_individual_id) else rep("0", nrow(det_df))
+      det_merged <- rbind(det_merged, data.frame(
+        catalogNumber = as.character(det_df$catalogNumber),
+        plant_individual_id = pid_d,
+        recommended_infraspecific_taxon = as.character(det_df$recommended_infraspecific_taxon),
+        stringsAsFactors = FALSE
+      ))
+    }
+    if (nrow(det_merged) > 0L) utils::write.csv(det_merged, dt_csv, row.names = FALSE, na = "")
+    nw <- if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(4L, 4L) else 1L
+    args_py <- c("-m", "scripts.analysis.fsus_key_formatter", "--mode", "stage6b",
+                 "--input-csv", in_csv, "--audit-csv", au_csv, "--out-md", out_md,
+                 "--focal-taxon", focal_taxon, "-j", as.character(nw))
+    if (file.exists(dt_csv)) args_py <- c(args_py, "--det-csv", dt_csv)
+    rc <- tryCatch(system2(py_bin, args = args_py, stdout = FALSE, stderr = FALSE), error = function(e) 1L)
+    if (identical(as.integer(rc), 0L) && file.exists(out_md)) {
+      md_lines <- readLines(out_md, warn = FALSE, encoding = "UTF-8")
+      md_txt <- trimws(paste(md_lines, collapse = "\n"))
+      if (nzchar(md_txt)) return(md_txt)
+    }
+  }
+  .fallback_fsus_varietal_key_r(df, grp_vec, taxa_ord, audit_df, focal_taxon)
+}
+
+maybe_write_stage6a_fsus_key_r <- function(tq_df, diag_df, focal_taxon, out_reports) {
+  key_p <- file.path(out_reports, "varietal_dichotomous_key.md")
+  if (file.exists(key_p) && file.info(key_p)$size > 10L) return(invisible(key_p))
+  if (is.null(diag_df) || nrow(diag_df) < 2L) return(invisible(""))
+  keep <- diag_df$recommended_rank %in% c("Formal_Subspecies_or_Variety", "Candidate_Cryptic_Species") |
+    toupper(as.character(diag_df$passes_75_rule)) == "TRUE"
+  if (sum(keep, na.rm = TRUE) < 2L) return(invisible(""))
+  py_bin <- .resolve_fsus_python_bin()
+  if (!nzchar(py_bin) || !file.exists("scripts/analysis/fsus_key_formatter.py")) return(invisible(""))
+  td <- tempfile("fsus_s6a_"); dir.create(td, recursive = TRUE, showWarnings = FALSE)
+  on.exit(unlink(td, recursive = TRUE), add = TRUE)
+  in_csv <- file.path(td, "tq.csv"); dg_csv <- file.path(td, "diag.csv")
+  utils::write.csv(tq_df, in_csv, row.names = FALSE, na = "")
+  utils::write.csv(diag_df, dg_csv, row.names = FALSE, na = "")
+  dir.create(out_reports, recursive = TRUE, showWarnings = FALSE)
+  tryCatch(system2(py_bin, args = c(
+    "-m", "scripts.analysis.fsus_key_formatter", "--mode", "stage6b",
+    "--input-csv", in_csv, "--diag-csv", dg_csv, "--out-md", key_p, "--focal-taxon", focal_taxon, "-j", "1"
+  ), stdout = FALSE, stderr = FALSE), error = function(e) NULL)
+  invisible(key_p)
+}
+
+build_step07_revision_fsus_key_lines <- function(df, opts = NULL) {
+  if (is.null(df) || nrow(df) < 2L || !("species_standardized" %in% names(df))) return(character(0))
+  sp_v <- trimws(as.character(df$species_standardized))
+  sp_u <- unique(sp_v[!is.na(sp_v) & nzchar(sp_v) & grepl("^Packera", sp_v) & !grepl("sp\\. nov\\.", sp_v, ignore.case = TRUE)])
+  if (length(sp_u) < 2L) return(character(0))
+  py_bin <- .resolve_fsus_python_bin()
+  if (!nzchar(py_bin) || !file.exists("scripts/analysis/fsus_key_formatter.py")) return(character(0))
+  td <- tempfile("fsus_s07_"); dir.create(td, recursive = TRUE, showWarnings = FALSE)
+  on.exit(unlink(td, recursive = TRUE), add = TRUE)
+  in_csv <- file.path(td, "tq.csv"); out_md <- file.path(td, "fsus_key.md")
+  utils::write.csv(df, in_csv, row.names = FALSE, na = "")
+  nw <- if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(4L, length(sp_u)) else 1L
+  rc <- tryCatch(system2(py_bin, args = c(
+    "-m", "scripts.analysis.fsus_key_formatter", "--mode", "step07",
+    "--input-csv", in_csv, "--out-md", out_md, "-j", as.character(nw)
+  ), stdout = FALSE, stderr = FALSE), error = function(e) 1L)
+  if (!identical(as.integer(rc), 0L) || !file.exists(out_md)) return(character(0))
+  lines <- readLines(out_md, warn = FALSE, encoding = "UTF-8")
+  if (length(lines) > 0L && !is.null(opts) && !is.null(opts$output_report) && nzchar(opts$output_report)) {
+    standalone_p <- file.path(dirname(opts$output_report), "FSUS_Dichotomous_Key.md")
+    tryCatch(file.copy(out_md, standalone_p, overwrite = TRUE), error = function(e) NULL)
+  }
+  lines
+}

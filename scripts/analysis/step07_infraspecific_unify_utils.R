@@ -145,92 +145,14 @@ audit_sporadic_formae_r <- function(df, concepts_df, vhc_df, focal_taxon) {
   do.call(rbind, rows_f)
 }
 
-build_validated_varietal_dichotomous_key_md <- function(df, audit_df, res_list, focal_taxon) {
-  val_idx <- which(audit_df$taxonomic_verdict %in% c("Resurrect_as_Distinct_Species", "Recognize_Valid_Variety"))
-  if (length(val_idx) == 0L) return("")
-
-  p_parts <- strsplit(trimws(focal_taxon), "[[:space:]]+")[[1L]]
-  p_ep <- if (length(p_parts) >= 2L) p_parts[2L] else "typica"
-  aut_lbl <- sprintf("%s var. %s", focal_taxon, p_ep)
-
-  # Assign each voucher to its strongest validated concept or sensu stricto baseline
-  grp_vec <- rep(NA_character_, nrow(df))
-  for (bi in val_idx) {
-    cid_b <- audit_df$concept_id[bi]
-    pd_b <- res_list[[cid_b]]$plot_data
-    if (!is.null(pd_b)) {
-      if (any(is.na(grp_vec[pd_b$idx_ss]))) grp_vec[pd_b$idx_ss[is.na(grp_vec[pd_b$idx_ss])]] <- aut_lbl
-      grp_vec[pd_b$idx_cand] <- audit_df$recommended_packera_var_name[bi]
-    }
+build_validated_varietal_dichotomous_key_md <- function(df, audit_df, res_list, focal_taxon, det_df = NULL) {
+  if (!exists("build_validated_varietal_dichotomous_key_md_fsus", mode = "function")) {
+    if (file.exists("scripts/analysis/step07_fsus_key_bridge.R")) source("scripts/analysis/step07_fsus_key_bridge.R")
   }
-  taxa_ord <- c(aut_lbl, unique(audit_df$recommended_packera_var_name[val_idx]))
-  taxa_ord <- taxa_ord[taxa_ord %in% unique(stats::na.omit(grp_vec))]
-  if (length(taxa_ord) < 2L) return("")
-
-  k_tbl <- if (exists("build_dichotomous_key_table", mode = "function")) build_dichotomous_key_table(df, grp_vec) else data.frame()
-  if (nrow(k_tbl) == 0L) return("")
-
-  pretty_tr <- function(tn) {
-    if (exists(".pretty_s06_axis_label", mode = "function")) return(.pretty_s06_axis_label(tn))
-    gsub("_+", " ", tn)
+  if (exists("build_validated_varietal_dichotomous_key_md_fsus", mode = "function")) {
+    return(build_validated_varietal_dichotomous_key_md_fsus(df, audit_df, res_list, focal_taxon, det_df = det_df))
   }
-
-  lines <- c(sprintf("### Calibrated Indented Key to Validated Taxa in *%s*", focal_taxon), "")
-  rem_taxa <- taxa_ord
-  step_num <- 1L
-  while (length(rem_taxa) >= 2L) {
-    # Split off the taxon with the most extreme median on the top separating character among `rem_taxa`
-    sub_mask <- !is.na(grp_vec) & (grp_vec %in% rem_taxa)
-    best_tr <- as.character(k_tbl$trait_name[1L])
-    best_gap <- -Inf; best_tx <- rem_taxa[length(rem_taxa)]; best_dir_hi <- TRUE; cut_val <- 0.0
-    for (tr in utils::head(as.character(k_tbl$trait_name), 8L)) {
-      vv <- suppressWarnings(as.numeric(df[[tr]]))
-      meds <- vapply(rem_taxa, function(tx) { x <- vv[sub_mask & grp_vec == tx]; x <- x[is.finite(x)]; if (length(x) >= 2L) stats::median(x) else NA_real_ }, numeric(1L))
-      if (sum(is.finite(meds)) < 2L) next
-      s_all <- stats::sd(vv[sub_mask & is.finite(vv)])
-      if (!is.finite(s_all) || s_all < 1e-6) next
-      ord_m <- order(meds)
-      g_lo <- (meds[ord_m[2L]] - meds[ord_m[1L]]) / s_all
-      g_hi <- (meds[ord_m[length(ord_m)]] - meds[ord_m[length(ord_m) - 1L]]) / s_all
-      if (g_hi >= g_lo && g_hi > best_gap) {
-        best_gap <- g_hi; best_tr <- tr; best_tx <- rem_taxa[ord_m[length(ord_m)]]
-        best_dir_hi <- TRUE; cut_val <- 0.5 * (meds[ord_m[length(ord_m)]] + meds[ord_m[length(ord_m) - 1L]])
-      } else if (g_lo > best_gap) {
-        best_gap <- g_lo; best_tr <- tr; best_tx <- rem_taxa[ord_m[1L]]
-        best_dir_hi <- FALSE; cut_val <- 0.5 * (meds[ord_m[2L]] + meds[ord_m[1L]])
-      }
-    }
-    vv_b <- suppressWarnings(as.numeric(df[[best_tr]]))
-    vx <- vv_b[!is.na(grp_vec) & grp_vec == best_tx & is.finite(vv_b)]
-    vo <- vv_b[!is.na(grp_vec) & (grp_vec %in% setdiff(rem_taxa, best_tx)) & is.finite(vv_b)]
-    qx <- stats::quantile(vx, c(0.25, 0.50, 0.75), na.rm = TRUE)
-    qo <- stats::quantile(vo, c(0.25, 0.50, 0.75), na.rm = TRUE)
-    indent <- paste(rep("  ", step_num - 1L), collapse = "")
-    op_a <- if (best_dir_hi) ">=" else "<="
-    op_b <- if (best_dir_hi) "<" else ">"
-    tr_lbl <- pretty_tr(best_tr)
-    lines <- c(
-      lines,
-      sprintf("%s%d. %s typically %s %.2f (median %.2f, IQR %.2f to %.2f) ... **%s**",
-              indent, step_num, tr_lbl, op_a, cut_val, qx[2L], qx[1L], qx[3L], best_tx)
-    )
-    rem_taxa <- setdiff(rem_taxa, best_tx)
-    if (length(rem_taxa) == 1L) {
-      lines <- c(
-        lines,
-        sprintf("%s%d'. %s typically %s %.2f (median %.2f, IQR %.2f to %.2f) ... **%s**",
-                indent, step_num, tr_lbl, op_b, cut_val, qo[2L], qo[1L], qo[3L], rem_taxa[1L])
-      )
-    } else {
-      lines <- c(
-        lines,
-        sprintf("%s%d'. %s typically %s %.2f (IQR %.2f to %.2f) ... go to %d",
-                indent, step_num, tr_lbl, op_b, cut_val, qo[1L], qo[3L], step_num + 1L)
-      )
-    }
-    step_num <- step_num + 1L
-  }
-  paste(lines, collapse = "\n")
+  ""
 }
 
 run_stage06b_historical_resurrection <- function(df, lin_res_6a, diag_6a_df, focal_taxon, out_reports, out_figs, db_path = NULL) {
@@ -282,7 +204,7 @@ run_stage06b_historical_resurrection <- function(df, lin_res_6a, diag_6a_df, foc
     }
   }
   key_all <- if (length(key_rows) > 0L) do.call(rbind, key_rows) else data.frame()
-  key_md <- build_validated_varietal_dichotomous_key_md(df_eval, audit_df, res_list, focal_taxon)
+  key_md <- build_validated_varietal_dichotomous_key_md(df_eval, audit_df, res_list, focal_taxon, det_df = det_all)
 
   .write_csv_atomic_s06d(audit_df, file.path(out_reports, "historical_infraspecific_audit.csv"))
   if (nrow(key_all) > 0L) .write_csv_atomic_s06d(key_all, file.path(out_reports, "historical_infraspecific_key_traits.csv"))

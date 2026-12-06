@@ -48,6 +48,7 @@ suppressPackageStartupMessages({
 .source_step07_dep("scripts/analysis/step07_morph_diagnosability_utils.R", "step07_morph_diagnosability_utils.R", "evaluate_step07_contrast_morph_diagnosability")
 .source_step07_dep("scripts/analysis/step07_cluster_cohesion_utils.R", "step07_cluster_cohesion_utils.R", ".build_step07_cluster_cohesion_context")
 .source_step07_dep("scripts/analysis/step07_decision_stages_utils.R", "step07_decision_stages_utils.R", ".evaluate_step07_specimen_stages")
+.source_step07_dep("scripts/analysis/step07_fsus_key_bridge.R", "step07_fsus_key_bridge.R", "build_step07_revision_fsus_key_lines")
 .source_step07_dep("scripts/analysis/step07_novel_query_utils.R", "step07_novel_query_utils.R", "evaluate_step07_novel_query_vouchers")
 .source_step07_dep("scripts/analysis/step07_spatial_outlier_utils.R", "step07_spatial_outlier_utils.R", "adjudicate_spatial_outlier_consensus")
 .source_step07_dep("scripts/analysis/step07_postprocess_guards_utils.R", "step07_postprocess_guards_utils.R", ".apply_step07_postprocess_and_guards")

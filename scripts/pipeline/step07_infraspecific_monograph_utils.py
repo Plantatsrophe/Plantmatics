@@ -8,6 +8,11 @@ from pathlib import Path
 import subprocess
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from scripts.analysis.fsus_key_formatter import (
+    build_focal_sympatric_complex_fsus_key_md,
+    build_monograph_genus_fsus_key_section,
+    build_stage6_infraspecific_fsus_key_md,
+)
 from scripts.core.config import resolve_max_workers
 from scripts.pipeline.step07_focal_cohort_utils import NA_TOKENS, _read_csv_rows
 
@@ -110,6 +115,18 @@ def build_focal_stage6b_markdown_section(
     forma_rows = _read_csv_rows(forma_p) if forma_p.is_file() else []
     key_md_p = s6_rep_dir / "varietal_dichotomous_key.md"
     key_md = key_md_p.read_text(encoding="utf-8").strip() if key_md_p.is_file() else ""
+    s6_tq = s6_rep_dir.parents[1] / "data" / "tables" / "triage_queue.csv"
+    if s6_tq.is_file() and ("Calibrated Indented Key" in key_md or (not key_md and audit_rows)):
+        fresh_md = build_stage6_infraspecific_fsus_key_md(
+            s6_tq,
+            audit_p if audit_p.is_file() else None,
+            s6_rep_dir / "curatorial_infraspecific_determinations.csv",
+            s6_rep_dir / "candidate_lineage_diagnosability.csv",
+            focal_std,
+        ).strip()
+        if fresh_md:
+            key_md = fresh_md
+            key_md_p.write_text(fresh_md + "\n", encoding="utf-8")
 
     if not audit_rows and not forma_rows:
         return [], []
@@ -134,7 +151,7 @@ def build_focal_stage6b_markdown_section(
             lines.append(
                 f"| *{r.get('canonical_concept', '')}* | *{r.get('recommended_packera_var_name', '')}* | "
                 f"`{r.get('nomenclatural_action_needed', 'N/A')}` | `{r.get('anchor_mode', '')}` "
-                f"({r.get('n_physical_otus', 0)} / {r.get('n_cand_anchors', 0)} / {r.get('n_ss_anchors', 0)}) | "
+                f"({r.get('n_physical_sheets') or r.get('n_physical_otus') or 0} / {r.get('n_cand_anchors', 0)} / {r.get('n_ss_anchors', 0)}) | "
                 f"{r.get('min_group_oof_recall') or 'N/A'} | {r.get('d_edaph') or 'N/A'} | "
                 f"`{r.get('taxonomic_verdict', '')}`{pend}{mrg} |"
             )
@@ -149,6 +166,40 @@ def build_focal_stage6b_markdown_section(
                 f"`{fr.get('polymorphism_disposition', '')}`."
             )
     return lines, audit_rows
+
+
+def build_focal_sympatric_complex_section(
+    *,
+    focal_std: str,
+    runs_root: Path,
+    s2: Mapping[str, Any],
+    s6_rep_dir: Optional[Path],
+    priority_pulls: Sequence[Mapping[str, Any]],
+) -> List[str]:
+    """Build focused FSUS key separating `focal_std` (and validated varieties) from Stage 2 sympatric peers."""
+    s2_rid = _nz_im(s2.get("run_id"))
+    if not s2_rid:
+        return []
+    s2_tq = runs_root / s2_rid / "data" / "tables" / "triage_queue.csv"
+    if not s2_tq.is_file():
+        return []
+    peers: List[str] = []
+    for pr in priority_pulls:
+        for col in ("recommended_determination", "species_standardized"):
+            tx = _nz_im(pr.get(col))
+            if tx.startswith("Packera ") and tx != focal_std and tx not in peers:
+                peers.append(tx)
+    for nb in str(s2.get("complex_neighbors") or "").split(";"):
+        nb_c = nb.strip()
+        if nb_c.startswith("Packera ") and nb_c != focal_std and nb_c not in peers:
+            peers.append(nb_c)
+    aud_p = (s6_rep_dir / "historical_infraspecific_audit.csv") if s6_rep_dir else None
+    det_p = (s6_rep_dir / "curatorial_infraspecific_determinations.csv") if s6_rep_dir else None
+    comp_md = build_focal_sympatric_complex_fsus_key_md(
+        focal_std, s2_tq, aud_p if (aud_p and aud_p.is_file()) else None,
+        det_p if (det_p and det_p.is_file()) else None, peers,
+    ).strip()
+    return ["", comp_md] if comp_md else []
 
 
 def compile_monograph_infraspecific_synthesis(
@@ -224,6 +275,11 @@ def compile_monograph_infraspecific_synthesis(
                 f"{r.get('min_group_oof_recall') or 'N/A'} | {r.get('d_edaph') or 'N/A'} | "
                 f"`{r.get('taxonomic_verdict', '')}`{pend} |"
             )
+    genus_key_md = build_monograph_genus_fsus_key_section(
+        parent_dir, [{"species": sp, "subdir": sl} for sp, sl in species_slugs], all_audit
+    )
+    if genus_key_md:
+        md.extend(["", genus_key_md.rstrip()])
     return all_audit, all_det, "\n".join(md) + "\n"
 
 

@@ -280,35 +280,40 @@ def _ensure_per_entity_gdi_table(
 
 
 def _write_novel_taxa_markdown_report(
-    ent_df: pd.DataFrame,
-    out_md: Path,
-    source_dir: Path,
+    ent_df: pd.DataFrame, out_md: Path, source_dir: Path, voucher_csv: Optional[Path] = None, threads: Optional[int] = None,
 ) -> Path:
-    """Write plain-language empirical evaluation dossier (Writing DNA v5.2 compliant)."""
+    """Write plain-language empirical evaluation dossier and provisional FSUS diagnostic key."""
+    from scripts.analysis.fsus_key_formatter import build_novel_taxa_fsus_key_section, read_csv_dicts
     lines: List[str] = [
-        "# Independent Evaluation of Putative Novel *Packera* Taxa (*Packera sp. nov.*)",
-        "",
+        "# Independent Evaluation of Putative Novel *Packera* Taxa (*Packera sp. nov.*)", "",
         f"I evaluated **{len(ent_df)}** putative novel candidate entities spanning **{int(ent_df['n_vouchers'].sum())}** herbarium vouchers independently against the purified Eastern North America reference library in `{source_dir.name}`.",
         "Every voucher remains explicitly designated as a non-type (`is_type_specimen = FALSE`) in tables and figures; catalog numbers below are listed strictly as candidate potential type vouchers pending formal publication.",
         "No voucher was dropped for missing evidence. Dynamic-denominator scoring divides divergent stream counts strictly by evaluable streams (`n_divergent / n_evaluable`), and ungrouped sympatric sheets stay individual per-voucher evaluations (labeled by herbarium catalogNumber) with zero geographic auto-merging.",
-        "",
-        "## Executive Consensus Summary",
-        "",
+        "", "## Executive Consensus Summary", "",
         "| Entity ID | Vouchers | Geography | Morph | Eco | Pheno | Geno | Cyto | Consensus | Recommended Rank | Target Sister or Parent |",
         "| :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- | :--- |",
     ]
     for _, r in ent_df.iterrows():
         lines.append(
-            f"| `{r['novel_entity_id']}` | {int(r['n_vouchers'])} | {r['states_counties']} | "
-            f"{r['stream_morphology']} | {r['stream_ecology']} | {r['stream_phenology']} | "
-            f"{r['stream_phylogenomics']} | {r['stream_cytology']} | `{r['consensus_fraction']}` | "
-            f"**{r['recommended_rank']}** | {r['target_parent_or_sister']} |"
+            f"| `{r['novel_entity_id']}` | {int(r['n_vouchers'])} | {r['states_counties']} | {r['stream_morphology']} | "
+            f"{r['stream_ecology']} | {r['stream_phenology']} | {r['stream_phylogenomics']} | {r['stream_cytology']} | "
+            f"`{r['consensus_fraction']}` | **{r['recommended_rank']}** | {r['target_parent_or_sister']} |"
         )
+
     def _fv(val: Any, default: str = "NA") -> str:
         if val is None or (isinstance(val, float) and pd.isna(val)):
             return default
         s = str(val).strip()
         return default if (not s or s.lower() in ("nan", "none", "null")) else s
+
+    ref_tq = source_dir / "data" / "tables" / "triage_queue.csv"
+    v_rows = read_csv_dicts(voucher_csv) if voucher_csv else []
+    fsus_key_md = build_novel_taxa_fsus_key_section(
+        ent_df.to_dict(orient="records"), v_rows, ref_tq,
+        out_md=out_md.parent / "Novel_Taxa_FSUS_Key.md", threads=threads,
+    ).strip() if ref_tq.is_file() else ""
+    if fsus_key_md:
+        lines.extend(["", fsus_key_md])
 
     lines.extend(["", "## Per-Entity Taxonomic Dossiers", ""])
     for _, r in ent_df.iterrows():
@@ -316,41 +321,17 @@ def _write_novel_taxa_markdown_report(
         v_rec = _fv(r.get("voucher_record_numbers"), "")
         rec_sfx = f" | Field / Project Voucher No.: `{v_rec}`" if v_rec else ""
         lines.append(f"* **Candidate Potential Type Vouchers (Not Published Types):** `{r['catalog_numbers']}`{rec_sfx} ({r['states_counties']})")
-        g_cav = _fv(r.get("geno_sampling_caveat"), "")
-        if g_cav:
+        if g_cav := _fv(r.get("geno_sampling_caveat"), ""):
             lines.append(f"* **Genomic Reference Library Note:** {g_cav}.")
         lines.append(f"* **Consensus Score:** `{r['consensus_fraction']}` divergent streams across {int(r['n_evaluable_streams'])}/5 evaluable streams (missing: `{_fv(r.get('missing_streams_list'), 'None')}`).")
         sz_sfx = f", basal blade = `{_fv(r.get('basal_blade_length_mm_med'))} mm`, size Z vs. sister = `{_fv(r.get('size_z_vs_sister'))}`" if _fv(r.get("basal_blade_length_mm_med"), "") else ""
-        lines.append(
-            f"* **Morphology ({r['stream_morphology']}):** nearest congener = `{_fv(r.get('morph_nearest_taxon'))}`, "
-            f"conformal prediction set = `{_fv(r.get('conformal_prediction_set'))}`, OSR p = `{_fv(r.get('open_set_novelty_p'))}`, "
-            f"pairwise sister D = `{_fv(r.get('morph_D_vs_sister'))}`{sz_sfx}."
-        )
-        lines.append(
-            f"* **Ecology & Substrate ({r['stream_ecology']}):** `edaphic_z_vs_sister = {_fv(r.get('edaphic_z_vs_sister'))}`, "
-            f"`min_congener_edaphic_z = {_fv(r.get('min_congener_edaphic_z'))}` (nearest eco: `{_fv(r.get('nearest_eco_congener'))}`), "
-            f"`clim_z_vs_sister = {_fv(r.get('clim_z_vs_sister'))}`, substrate note: `{_fv(r.get('substrate_contrast_note'))}`."
-        )
+        lines.append(f"* **Morphology ({r['stream_morphology']}):** nearest congener = `{_fv(r.get('morph_nearest_taxon'))}`, conformal prediction set = `{_fv(r.get('conformal_prediction_set'))}`, OSR p = `{_fv(r.get('open_set_novelty_p'))}`, pairwise sister D = `{_fv(r.get('morph_D_vs_sister'))}`{sz_sfx}.")
+        lines.append(f"* **Ecology & Substrate ({r['stream_ecology']}):** `edaphic_z_vs_sister = {_fv(r.get('edaphic_z_vs_sister'))}`, `min_congener_edaphic_z = {_fv(r.get('min_congener_edaphic_z'))}` (nearest eco: `{_fv(r.get('nearest_eco_congener'))}`), `clim_z_vs_sister = {_fv(r.get('clim_z_vs_sister'))}`, substrate note: `{_fv(r.get('substrate_contrast_note'))}`.")
         lines.append(f"* **Phenology ({r['stream_phenology']}):** circular Hopkins offset vs. sister = `{_fv(r.get('delta_doy_vs_sister'))}` days.")
-        lines.append(
-            f"* **Phylogenomics ({r['stream_phylogenomics']}):** sister = `{_fv(r.get('geno_sister_taxon'))}`, "
-            f"`d_xy = {_fv(r.get('geno_d_xy'))}`, `coalescent_gdi = {_fv(r.get('coalescent_gdi'))}`, "
-            f"`sister_theta_gdi_proxy = {_fv(r.get('sister_theta_gdi_proxy'))}`, "
-            f"`dxy / theta_sister = {_fv(r.get('dxy_to_sister_theta_ratio'))}`, `Q12 = {_fv(r.get('interspecific_ancestry_q12'))}`, "
-            f"coancestry cluster = `{_fv(r.get('coancestry_cluster'))}` (exclusive = `{r['coancestry_exclusive']}`)."
-        )
-        lines.append(
-            f"* **Cytology ({r['stream_cytology']}):** empirical voucher count = `{_fv(r.get('entity_cytotype'), 'uncounted (NA)')}`; "
-            f"target species *sensu stricto* literature reference = `{_fv(r.get('sister_cytotype'))}`."
-        )
+        lines.append(f"* **Phylogenomics ({r['stream_phylogenomics']}):** sister = `{_fv(r.get('geno_sister_taxon'))}`, `d_xy = {_fv(r.get('geno_d_xy'))}`, `coalescent_gdi = {_fv(r.get('coalescent_gdi'))}`, `sister_theta_gdi_proxy = {_fv(r.get('sister_theta_gdi_proxy'))}`, `dxy / theta_sister = {_fv(r.get('dxy_to_sister_theta_ratio'))}`, `Q12 = {_fv(r.get('interspecific_ancestry_q12'))}`, coancestry cluster = `{_fv(r.get('coancestry_cluster'))}` (exclusive = `{r['coancestry_exclusive']}`).")
+        lines.append(f"* **Cytology ({r['stream_cytology']}):** empirical voucher count = `{_fv(r.get('entity_cytotype'), 'uncounted (NA)')}`; target species *sensu stricto* literature reference = `{_fv(r.get('sister_cytotype'))}`.")
         if bool(r.get("sympatric_context_flag")):
-            sc_txt = _fv(r.get("sympatric_congeners"), "None")
-            sn_txt = _fv(r.get("sympatric_novel_entities"), "None")
-            lines.append(
-                f"* **Sympatric Contact / Convergence Alert:** Co-occurs within 5 km of congeners (`{sc_txt}`) "
-                f"and other candidate entities (`{sn_txt}`). "
-                f"Morphospace intermediacy flag = `{r['sympatric_morph_intermediate']}`."
-            )
+            lines.append(f"* **Sympatric Contact / Convergence Alert:** Co-occurs within 5 km of congeners (`{_fv(r.get('sympatric_congeners'), 'None')}`) and other candidate entities (`{_fv(r.get('sympatric_novel_entities'), 'None')}`). Morphospace intermediacy flag = `{r['sympatric_morph_intermediate']}`.")
         lines.append(f"* **Required Follow-Up Checklist:** {_fv(r.get('follow_up_checklist'), 'Ready for formal taxonomic manuscript preparation.')}")
         lines.append("")
     out_md.write_text("\n".join(lines), encoding="utf-8")
@@ -425,7 +406,7 @@ def run_novel_taxa_evaluation(
 
     ent_df = pd.read_csv(summary_csv) if summary_csv.is_file() and summary_csv.stat().st_size > 0 else pd.DataFrame()
     if not ent_df.empty:
-        _write_novel_taxa_markdown_report(ent_df, report_md, src_dir)
+        _write_novel_taxa_markdown_report(ent_df, report_md, src_dir, voucher_csv=voucher_csv, threads=eff_threads)
     manifest = {
         "source_run": str(src_dir),
         "out_dir": str(out_dir),

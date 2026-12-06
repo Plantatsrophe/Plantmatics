@@ -21,6 +21,7 @@ suppressPackageStartupMessages(for (pkg in c("MASS", "ggplot2", "optparse")) if 
 .src_s06d("figures/step07_diagnosability_single_fig.R", "render_single_lineage_diagnosability_png")
 .src_s06d("analysis/step07_infraspecific_pu_utils.R", "build_concept_pu_partition")
 .src_s06d("analysis/step07_historical_infraspecific_audit.R", "evaluate_single_historical_concept_r")
+.src_s06d("analysis/step07_fsus_key_bridge.R", "build_validated_varietal_dichotomous_key_md_fsus")
 .src_s06d("analysis/step07_infraspecific_unify_utils.R", "run_stage06b_historical_resurrection")
 .src_s06d("figures/step07_infraspecific_figures.R", "render_infraspecific_resurrection_png")
 
@@ -277,6 +278,9 @@ main_stage06_diagnosability <- function() {
   .write_csv_atomic_s06d(key_df, file.path(out_reports, "dichotomous_key_character_table.csv"))
   .write_csv_atomic_s06d(diag_df[, c("candidate_lineage", "n_plants", "available_basionym", "recommended_rank"), drop = FALSE],
                          file.path(out_reports, "candidate_lineage_basionym_audit.csv"))
+  if (exists("maybe_write_stage6a_fsus_key_r", mode = "function") && !isTRUE(opts$demo)) {
+    maybe_write_stage6a_fsus_key_r(tq_out, diag_df, opts$focal_taxon, out_reports)
+  }
 
   # Mirror Stage 3 summary tables and record Stage 6 pairwise D_edaph + OOF morph accuracy for cross-stage table
   for (fn_cp in c("gmm_bayes_factors_summary.csv", "gmm_bic_model_selection.csv")) {

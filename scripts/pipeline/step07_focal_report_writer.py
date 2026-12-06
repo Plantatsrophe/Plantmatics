@@ -13,9 +13,11 @@ import os
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Sequence
 
+from scripts.analysis.fsus_botanical_priors import FIELD_READABLE_TRAIT_NAMES
 from scripts.pipeline.step07_focal_cohort_utils import NA_TOKENS, _read_csv_rows
 from scripts.pipeline.step07_infraspecific_monograph_utils import (
     build_focal_stage6b_markdown_section,
+    build_focal_sympatric_complex_section,
     compute_stage6_aligned_verdict_text,
 )
 
@@ -248,8 +250,10 @@ def render_complex_resolution_markdown(
         if s6_key_rows:
             md_lines.extend(["", "**Top Ranked Herbarium Characters Across Candidate Lineages:**", ""])
             for kr in s6_key_rows[:5]:
+                raw_tr = str(kr.get("trait_name") or "")
+                lbl_tr = FIELD_READABLE_TRAIT_NAMES.get(raw_tr, raw_tr.replace("_", " "))
                 md_lines.append(
-                    f"* `{kr.get('trait_name', '')}` (effect size eta_sq = {kr.get('eta_sq', 'N/A')}, "
+                    f"* **{lbl_tr}** (`{raw_tr}`; effect size eta_sq = {kr.get('eta_sq', 'N/A')}, "
                     f"BH q = {kr.get('kw_q_value', 'N/A')}, non-overlapping IQR = {kr.get('has_non_overlapping_iqr', 'FALSE')}): "
                     f"{kr.get('lineage_iqr_summary', '')}"
                 )
@@ -265,6 +269,11 @@ def render_complex_resolution_markdown(
                 break
     if s6b_sec_lines:
         md_lines.extend(s6b_sec_lines)
+    comp_key_lines = build_focal_sympatric_complex_section(
+        focal_std=focal_std, runs_root=runs_root, s2=s2, s6_rep_dir=s6_rep_dir, priority_pulls=priority_pulls
+    )
+    if comp_key_lines:
+        md_lines.extend(comp_key_lines)
     sec_type_num = 3 + (1 if s6_diag_rows else 0) + (1 if s6b_sec_lines else 0)
     sec_pull_num = sec_type_num + 1
     md_lines.extend(["", f"## {sec_type_num}. Type Specimens and Naming Anchors", ""])

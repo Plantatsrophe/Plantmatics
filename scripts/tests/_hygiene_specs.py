@@ -336,6 +336,11 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/data_prep/step06_star_msa_parallel_utils.py", 160), ("scripts/vision/step02_rescore_zone_parallel.py", 220),
     ("scripts/morphometrics/step04_hgb_parallel_utils.py", 240), ("scripts/analysis/step07_cohesion_parallel_utils.R", 180),
     ("scripts/tests/test_parallel_pipeline_upgrades.py", 380), ("scripts/tests/test_basal_vs_cauline_homology_contracts.py", 420),
+    # Weakley FSUS dichotomous key, botanical priors, and ICN taxon-account modules
+    ("scripts/analysis/fsus_nomenclature_geo.py", 430), ("scripts/analysis/fsus_botanical_priors.py", 430),
+    ("scripts/analysis/fsus_taxon_profiler.py", 430), ("scripts/analysis/fsus_dichotomous_key_engine.py", 360),
+    ("scripts/analysis/fsus_complex_novel_keys.py", 260), ("scripts/analysis/fsus_key_formatter.py", 455),
+    ("scripts/analysis/step07_fsus_key_bridge.R", 250), ("scripts/tests/test_fsus_dichotomous_keys.py", 380),
 )
 
 EXTRA_500_LINE_BOUNDED_MODULES: Tuple[str, ...] = (
