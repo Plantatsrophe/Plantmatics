@@ -324,6 +324,8 @@ generate_interactive_triage_html <- function(df, html_path, focal_taxon = "", op
   ov_cands_abs <- unique(c(
     file.path(html_dir_abs, "..", "figures", "lm3_sheet_overlays"),
     file.path(html_dir_abs, "..", "..", "02_complex_triage", "outputs", "figures", "lm3_sheet_overlays"),
+    file.path(html_dir_abs, "..", "..", "..", "00_genus_wide", "02_purified_genus", "outputs", "figures", "lm3_sheet_overlays"),
+    file.path(html_dir_abs, "..", "..", "..", "00_genus_wide", "01_raw_discovery", "outputs", "figures", "lm3_sheet_overlays"),
     file.path(html_dir_abs, "..", "..", "..", "..", "genus_wide_stages", "outputs", "figures", "lm3_sheet_overlays"),
     file.path(ws_abs, "outputs", "figures", "lm3_sheet_overlays")
   ))

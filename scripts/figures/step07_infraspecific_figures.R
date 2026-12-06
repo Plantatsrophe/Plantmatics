@@ -102,10 +102,10 @@ render_infraspecific_resurrection_png <- function(df, audit_df, res_list, key_al
       if (exists("add_projected_scale_north_gg", mode = "function")) p2 <- add_projected_scale_north_gg(p2, bb_m)
       p2 <- p2 + ggplot2::coord_sf(crs = sf::st_crs(5070L), xlim = xl_5070, ylim = yl_5070, expand = FALSE) +
         theme_packera_pub(base_size = 10.6) + ggplot2::theme(panel.background = ggplot2::element_rect(fill = "#EEF4F8", color = NA)) +
-        ggplot2::labs(title = "B. Geographic Cohesion & High-Posterior PU Demes", subtitle = "EPSG:5070 Albers (US + Canada + Great Lakes; double-ring = Type)", x = NULL, y = NULL)
+        ggplot2::labs(title = "B. Geographic Cohesion & PU Demes", subtitle = "EPSG:5070 Albers (US + Canada + Great Lakes)\nDouble-ring = Type vouchers", x = NULL, y = NULL)
     }
   }
-  if (is.null(p2)) p2 <- empty_packera_panel_gg("B. Geographic Cohesion & High-Posterior PU Demes", "Insufficient non-centroid coordinates for Albers projection.", base_size = 10.6)
+  if (is.null(p2)) p2 <- empty_packera_panel_gg("B. Geographic Cohesion & PU Demes", "Insufficient non-centroid coordinates for Albers projection.", base_size = 10.6)
 
   # Panel C: Multi-Organ Standardized Effect Sizes on Lead Concept
   p3 <- NULL
@@ -163,7 +163,7 @@ render_infraspecific_resurrection_png <- function(df, audit_df, res_list, key_al
     ggplot2::geom_tile(color = "#FFFFFF", linewidth = 0.6) +
     ggplot2::geom_text(ggplot2::aes(label = .data$txt), size = 3.05, color = "#111111") +
     ggplot2::scale_fill_gradient2(low = "#D9E6F2", mid = "#E69F00", high = "#009E73", midpoint = 0.60, limits = c(0.0, 1.0), na.value = "#EEEEEE", name = "Support") +
-    ggplot2::labs(title = t_d_expr, subtitle = "75% morph gate + ecological/biogeographic cohesion + reproductive isolation", x = NULL, y = NULL) +
+    ggplot2::labs(title = t_d_expr, subtitle = "75% morph gate + eco/biogeo cohesion + reproductive isolation", x = NULL, y = NULL) +
     theme_packera_pub(base_size = 10.4) + ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 20, hjust = 1))
 
   if (requireNamespace("patchwork", quietly = TRUE)) {

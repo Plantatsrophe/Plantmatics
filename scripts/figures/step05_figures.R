@@ -89,7 +89,7 @@ render_step05a_ecological_niche_png <- function(
     imp_df <- imp_df[order(imp_df$imp, decreasing = TRUE), , drop = FALSE]
     imp_top <- utils::head(imp_df, 14L); imp_top$domain <- .classify_env_domain(imp_top$var)
     pretty_lbl <- if (exists("format_predictor_labels", mode = "function")) format_predictor_labels(imp_top$var) else gsub("_", " ", imp_top$var)
-    wrapped_lbl <- wrap_no_orphan_units_r(pretty_lbl, width = 34L)
+    wrapped_lbl <- wrap_no_orphan_units_r(pretty_lbl, width = 38L)
     imp_top$lbl <- factor(wrapped_lbl, levels = rev(unique(wrapped_lbl)))
     cv_acc <- if ("spatial_block_cv_acc" %in% names(vdf) && any(is.finite(suppressWarnings(as.numeric(vdf$spatial_block_cv_acc))))) stats::median(suppressWarnings(as.numeric(vdf$spatial_block_cv_acc)), na.rm = TRUE) else NA_real_
     end_acc <- if (is.list(srf_res) && !is.null(srf_res$Endemic_WithinRange_CV_Acc) && is.finite(suppressWarnings(as.numeric(srf_res$Endemic_WithinRange_CV_Acc[1L])))) as.numeric(srf_res$Endemic_WithinRange_CV_Acc[1L]) else NA_real_
@@ -100,8 +100,8 @@ render_step05a_ecological_niche_png <- function(
         values = c("Climatic (CHELSA / WorldClim)" = "#56B4E9", "Fine-Scale Edaphic & Lithic" = "#D55E00", "Hydro-Edaphic (NWI/TWI)" = "#0072B2", "Topographic (3DEP)" = "#009E73"),
         name = NULL
       ) +
-      theme_packera_pub(base_size = 11.0) +
-      ggplot2::theme(legend.position = "bottom", axis.text.y = ggplot2::element_text(size = 9.4, lineheight = 0.88)) +
+      theme_packera_pub(base_size = 10.8) +
+      ggplot2::theme(legend.position = "bottom", axis.text.y = ggplot2::element_text(size = 8.6, lineheight = 0.84), legend.text = ggplot2::element_text(size = 8.8), legend.margin = ggplot2::margin(0, 0, 2, 0)) +
       ggplot2::guides(fill = ggplot2::guide_legend(nrow = 2L)) +
       ggplot2::labs(title = "A. Spatial Block-CV Random Forest Importance", subtitle = sub_imp, x = "Permutation / Impurity Variable Importance", y = NULL)
   } else ggplot2::ggplot() + theme_packera_pub(base_size = 11.0) + ggplot2::labs(title = "A. Spatial RF Predictor Importance")
@@ -189,10 +189,11 @@ render_step05a_ecological_niche_png <- function(
   leg_05a <- if (exists("build_shared_taxon_legend_gg", mode = "function")) {
     build_shared_taxon_legend_gg(active_groups, pal_map, shp_map = shp_map, counts_map = table(vdf$plot_group), title = "Taxon / Group (Shared: Panels B & C)", direction = "horizontal")
   } else NULL
-  mid_05a <- if (!is.null(leg_05a) && !is.null(ord_key_05a)) (leg_05a / ord_key_05a) + patchwork::plot_layout(heights = c(1.0, 0.36)) else leg_05a
-  dyn_h_05a <- max(11.6, 7.4 + 0.26 * length(active_groups))
+  mid_05a <- if (!is.null(leg_05a) && !is.null(ord_key_05a)) (leg_05a / ord_key_05a) + patchwork::plot_layout(heights = c(1.0, 0.30)) else leg_05a
+  leg_h_05a <- 0.26 + 0.055 * ceiling(length(active_groups) / 4.0)
+  dyn_h_05a <- max(13.0, 8.2 + 0.32 * length(active_groups))
   plate_05a <- if (!is.null(mid_05a)) {
-    ((p_imp | p_niche) / mid_05a / (p_edaph | p_schoener)) + patchwork::plot_layout(heights = c(1.05, 0.34, 1.02)) +
+    ((p_imp | p_niche) / mid_05a / (p_edaph | p_schoener)) + patchwork::plot_layout(heights = c(1.04, leg_h_05a, 1.02)) +
       patchwork::plot_annotation(title = "Step 05: Spatial Block-CV Niche Modeling, Rhizosphere Pedology & Niche Overlap", theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 13.4)))
   } else {
     ((p_imp | p_niche) / (p_edaph | p_schoener)) +

@@ -310,7 +310,7 @@ render_fig06b_reticulation_gdi_png <- function(out_png, tri_df, fbranch_df, gdi_
   gdi_lab <- function(vals) {
     vc <- gsub("^Packera_sp_nov_", "P. sp. nov. (", as.character(vals))
     vc <- ifelse(grepl("^P\\. sp\\. nov\\. \\(", vc), paste0(vc, ")"), abbreviate_icn_taxon(vc, abbreviate_genus = TRUE))
-    as.expression(lapply(vc, function(s) format_icn_title_expr("", s, "", bold_all = FALSE)[[1L]]))
+    as.expression(lapply(vc, function(s) format_icn_title_expr("", s, "", bold_all = FALSE)))
   }
   p_gdi <- if (!is.null(gdi_df) && nrow(gdi_df) > 0L && any(is.finite(gdi_df$coalescent_gdi))) {
     gd <- gdi_df[is.finite(gdi_df$coalescent_gdi), , drop = FALSE]

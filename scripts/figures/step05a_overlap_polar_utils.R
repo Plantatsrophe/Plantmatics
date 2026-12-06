@@ -78,7 +78,7 @@ build_split_niche_overlap_matrix_05a <- function(nsum, active_groups, t1_col, t2
     icn_discrete_labeller(abbreviate_genus = TRUE)
   }
   txt_sz <- if (nt > 13L) 2.55 else if (nt > 9L) 2.85 else 3.20
-  d_title <- if (has_5d) "D. Split Niche Overlap: 2D Schoener's D (Upper) & 5D Hypervolume BC (Lower)" else "D. Pairwise PCA-env Niche Overlap (Schoener's D)"
+  d_title <- if (has_5d) "D. Split Niche Overlap: 2D Schoener's D & 5D Hypervolume BC" else "D. Pairwise PCA-env Niche Overlap (Schoener's D)"
   d_sub <- if (has_5d) {
     if (is.finite(v2_pct) && is.finite(vnd_pct)) sprintf("Upper-right: 2D PCA-env D (%.0f%% var; * P < 0.05) | Lower-left: 5D FAMD BC (%.0f%% var)", v2_pct, vnd_pct)
     else "Upper-right: 2D PCA-env Schoener's D (* = P < 0.05) | Lower-left: 5D Hypervolume BC"
@@ -135,11 +135,11 @@ build_true_polar_anthesis_clock_05b <- function(
 
   ring_vals <- unique(pmax(1L, round(c(0.50, 1.00) * max_h_all)))
   ring_lbl_df <- data.frame(doy = rep(18.0, length(ring_vals)), y = ring_vals, lbl = sprintf("n=%d", ring_vals), stringsAsFactors = FALSE)
-  p_met <- c(if (is.finite(w_circ_mean_doy)) sprintf("Mean DOY %.1f", w_circ_mean_doy) else NULL,
-             if (is.finite(r_emp)) sprintf("Cohort R\u0304 = %.2f", r_emp) else NULL,
-             if (is.finite(delta_bic)) sprintf("\u0394BIC = %+.1f", delta_bic) else NULL,
-             if (is.finite(ashman_d)) sprintf("Ashman D = %.2f", ashman_d) else NULL)
-  polar_sub <- paste(c("Vector angle = mean DOY; length = Rayleigh R\u0304 \u2208 [0, 1] (\u00d7 peak count)", if (length(p_met) > 0L) paste(p_met, collapse = " | ") else NULL), collapse = "\n")
+  p_met <- c(if (is.finite(w_circ_mean_doy)) sprintf("DOY %.1f", w_circ_mean_doy) else NULL,
+             if (is.finite(r_emp)) sprintf("R\u0304=%.2f", r_emp) else NULL,
+             if (is.finite(delta_bic)) sprintf("\u0394BIC=%+.1f", delta_bic) else NULL,
+             if (is.finite(ashman_d)) sprintf("D=%.2f", ashman_d) else NULL)
+  polar_sub <- paste(c("Angle = mean DOY; length = Rayleigh R\u0304 \u2208 [0, 1]", if (length(p_met) > 0L) paste(p_met, collapse = " | ") else NULL), collapse = "\n")
 
   p_polar <- ggplot2::ggplot(sub_polar, ggplot2::aes(x = .data$hop_clean)) +
     ggplot2::geom_hline(yintercept = ring_vals, linetype = "dotted", color = "#94A3B8", linewidth = 0.42) +
@@ -164,6 +164,7 @@ build_true_polar_anthesis_clock_05b <- function(
       axis.title.y = ggplot2::element_blank(),
       panel.grid.major.x = ggplot2::element_line(color = "#E2E8F0", linewidth = 0.35),
       plot.title.position = "plot",
+      plot.subtitle = ggplot2::element_text(size = 8.8, color = "#475569"),
       plot.margin = ggplot2::margin(6, 12, 6, 8, unit = "pt")
     ) +
     ggplot2::labs(title = "B. Circular Anthesis Clock (Hopkins-Adjusted)", subtitle = polar_sub, x = NULL, y = NULL)

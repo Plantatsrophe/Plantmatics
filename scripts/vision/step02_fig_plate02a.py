@@ -362,7 +362,7 @@ def render_plate02a_and_ect_cache(ctx: Dict[str, Any], out_dir: Path, save_fig_f
                 continue
             ar_v, sol_v = pd.to_numeric(row_sel.get("ar_clean", np.nan), errors="coerce"), pd.to_numeric(row_sel.get("solidity_clean", np.nan), errors="coerce")
             stat_s = f"L/W={float(ar_v):.2f}, Sol={float(sol_v):.2f}" if (pd.notna(ar_v) and pd.notna(sol_v)) else f"L{lid_lbl}"
-            sub_s = f"{cat_lbl} ({stat_s})"
+            sub_s = f"{cat_lbl}\n({stat_s})"
             px_mm = pd.to_numeric(row_sel.get("pixels_per_mm", np.nan), errors="coerce")
             is_cal = _parse_bool_val(row_sel.get("is_calibrated_mm", False)) and str(row_sel.get("scale_source", "")).strip().lower() not in {"mp_estimated", "predicted_from_megapixels", "uncalibrated", "tick_lattice_unboxed"}
             is_type_row = _parse_bool_val(row_sel.get("is_type_specimen", False)) or (str(row_sel.get("type_status", "")).strip().lower() not in {"", "none", "nan", "na", "not a type"})

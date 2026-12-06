@@ -303,7 +303,7 @@ render_step03_figures_suite <- function(
             ggplot2::coord_fixed(xlim = c(0, 1), ylim = c(0, 1), expand = FALSE) +
             ggplot2::theme_void() +
             ggplot2::labs(title = t_expr) +
-            ggplot2::theme(plot.title = ggplot2::element_text(size = 8.4, hjust = 0.5, margin = ggplot2::margin(b = 1)), plot.margin = ggplot2::margin(2, 4, 2, 4))
+            ggplot2::theme(plot.title = ggplot2::element_text(size = 7.3, hjust = 0.5, margin = ggplot2::margin(b = 1)), plot.margin = ggplot2::margin(2, 6, 2, 6))
         }
       }
     }
@@ -350,10 +350,11 @@ render_step03_figures_suite <- function(
       build_shared_taxon_legend_gg(active_groups, pal_map, shp_map = shp_map, counts_map = cnt_map, title = "Taxon / Group (Shared: Panels A, C & D)", direction = "horizontal")
     } else NULL
     ord_key_03b <- if (exists("build_ordination_symbol_key_gg", mode = "function")) build_ordination_symbol_key_gg(ect_sub, is_high_n = ad_ect$is_high_n) else NULL
-    mid_leg_03b <- if (!is.null(leg_03b) && !is.null(ord_key_03b)) (leg_03b / ord_key_03b) + patchwork::plot_layout(heights = c(1.0, 0.36)) else leg_03b
-    dyn_h_03b <- max(11.2, 6.8 + 0.28 * length(active_groups))
+    mid_leg_03b <- if (!is.null(leg_03b) && !is.null(ord_key_03b)) (leg_03b / ord_key_03b) + patchwork::plot_layout(heights = c(1.0, 0.30)) else leg_03b
+    leg_h_03b <- 0.26 + 0.055 * ceiling(length(active_groups) / 4.0)
+    dyn_h_03b <- max(12.8, 8.0 + 0.32 * length(active_groups))
     plate_03b <- if (!is.null(mid_leg_03b)) {
-      ((p03b_ord | p03b_gal) / mid_leg_03b / (p03b_lobe | p03b_disp)) + patchwork::plot_layout(heights = c(1.10, 0.34, 1.0)) +
+      ((p03b_ord | p03b_gal) / mid_leg_03b / (p03b_lobe | p03b_disp)) + patchwork::plot_layout(heights = c(1.04, leg_h_03b, 1.0)) +
         patchwork::plot_annotation(title = "Step 03: Topological Euler Characteristic Transform (ECT) & Within-Rosette Variation",
                                    theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 13.4)))
     } else {

@@ -100,7 +100,9 @@ render_step07c_curation_type_audit_png <- function(
     tp_df$.norm_d2 <- ifelse(is.finite(d2_v), d2_v / pmax(chi95, 1e-6), NA_real_)
     tp_ok <- tp_df[is.finite(tp_df$.norm_d2), , drop = FALSE]
     if (nrow(tp_ok) > 0L) {
-      tp_ok <- utils::head(tp_ok[order(tp_ok$.norm_d2, decreasing = TRUE), , drop = FALSE], 22L)
+      tp_ok <- tp_ok[order(tp_ok$.norm_d2, decreasing = TRUE), , drop = FALSE]
+      dedup_k <- paste0(if ("species_standardized" %in% names(tp_ok)) tp_ok$species_standardized else "", "::", if ("catalogNumber" %in% names(tp_ok)) tp_ok$catalogNumber else seq_len(nrow(tp_ok)), "::", if ("plant_individual_id" %in% names(tp_ok)) tp_ok$plant_individual_id else 1L)
+      tp_ok <- utils::head(tp_ok[!duplicated(dedup_k), , drop = FALSE], 22L)
       cat_s <- if ("catalogNumber" %in% names(tp_ok)) as.character(tp_ok$catalogNumber) else paste0("Type_", seq_len(nrow(tp_ok)))
       sp_s <- if ("species_standardized" %in% names(tp_ok)) as.character(tp_ok$species_standardized) else rep("Packera", nrow(tp_ok))
       pid_s <- if ("plant_individual_id" %in% names(tp_ok)) tp_ok$plant_individual_id else NULL
@@ -117,7 +119,7 @@ render_step07c_curation_type_audit_png <- function(
         theme_packera_pub(base_size = 10.6) + ggplot2::theme(legend.position = "bottom", axis.text.y = ggplot2::element_text(size = 8.8)) +
         ggplot2::labs(
           title = sprintf("B. Nomenclatural Type Concordance Profile (n = %d Types)", sum(is_tp)),
-          subtitle = "Ratio = D\u00b2 / \u03c7\u00b2(0.95) (\u2264 1.0 falls inside species 95% envelope; > 1.0 flags divergence)",
+          subtitle = "Ratio = D\u00b2 / \u03c7\u00b2(0.95) (\u2264 1.0 inside 95% envelope; > 1.0 divergent)",
           x = expression("Normalized Type Distance (" * D^2 / chi[0.95]^2 * ")"), y = NULL
         )
     } else ggplot2::ggplot() + theme_packera_pub(base_size = 10.8) + ggplot2::labs(title = "B. Nomenclatural Type Concordance", subtitle = sprintf("%d types present; morphometric D\u00b2 uncomputed", sum(is_tp)))

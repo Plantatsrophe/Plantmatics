@@ -142,7 +142,7 @@ for (.src_f in c(
       pf <- as.numeric(graphics::hist(p_ens, breaks = brks, plot = FALSE)$counts) / length(p_ens)
       ef <- as.numeric(graphics::hist(bg_v, breaks = brks, plot = FALSE)$counts) / length(bg_v)
       keep_b <- ef > 0.005
-      if (sum(keep_b) >= 4L) out$boyce_df <- data.frame(suitability_mid = mids[keep_b], pe_ratio = pf[keep_b] / ef[keep_b], stringsAsFactors = FALSE)
+      if (sum(keep_b) >= 4L) out$boyce_df <- data.frame(suitability = mids[keep_b], pe_ratio = pf[keep_b] / ef[keep_b], stringsAsFactors = FALSE)
     }
     v_all <- vdf[ok, , drop = FALSE]
     p_ex_all <- suppressWarnings(as.numeric(terra::extract(ens_r, pts_5070)[, 2L]))
@@ -159,7 +159,7 @@ for (.src_f in c(
         lo_f <- tryCatch(stats::loess(y ~ x, data = data.frame(x = xv[ok_x], y = p_ex_all[ok_x]), span = 0.75), error = function(e) NULL)
         yh <- if (!is.null(lo_f)) pmin(1.0, pmax(0.0, as.numeric(stats::predict(lo_f, newdata = data.frame(x = xg))))) else rep(mean(p_ex_all[ok_x]), length(xg))
         yh[!is.finite(yh)] <- mean(p_ex_all[ok_x])
-        data.frame(variable = cand_v[vi], var_label = lbls[vi], x_val = xg, suitability = yh, model = "Ensemble", stringsAsFactors = FALSE)
+        data.frame(predictor = cand_v[vi], var_label = lbls[vi], x_val = xg, suitability = yh, model = "Ensemble", stringsAsFactors = FALSE)
       })
       rr <- Filter(Negate(is.null), rr)
       if (length(rr) > 0L) out$resp_df <- do.call(rbind, rr)
@@ -242,7 +242,7 @@ for (.src_f in c(
   tm <- if (file.exists(tm_json) && requireNamespace("jsonlite", quietly = TRUE)) tryCatch(jsonlite::fromJSON(tm_json, simplifyVector = TRUE), error = function(e) NULL) else NULL
   if (!is.null(tm) && !is.null(tm$active_genomic_tier) && tm$active_genomic_tier %in% c("Tier_2_Public_HybSeq", "Tier_3_Public_MultiLocus", "Tier_4_Cytology_Gap")) {
     if (!exists("run_step06_dynamic_public_tier", mode = "function") && file.exists("scripts/analysis/step06_dynamic_tier_engine.R")) source("scripts/analysis/step06_dynamic_tier_engine.R")
-    opts6 <- list("raw-genomics-dir" = "data/genomics", "genomics-dir" = "data/genomics", "parsed-dir" = rep_dir, "out-dir" = geno_dir, "tables-dir" = tables_dir, "output-figures" = fig_dir, "figure-a" = fig_a, "figure-b" = fig_b, "figure-c" = fig_c, "vouchers" = file.path(tables_dir, "curated_vouchers.csv"), "focal-taxon" = focal_taxon, "intraspecific-mode" = is_intra, "run-id" = run_id, "db" = db_path, demo = TRUE)
+    opts6 <- list("raw-genomics-dir" = "data/genomics", "genomics-dir" = "data/genomics", "parsed-dir" = rep_dir, "out-dir" = geno_dir, "tables-dir" = tables_dir, "output-figures" = fig_dir, "figure-a" = fig_a, "figure-b" = fig_b, "figure-c" = fig_c, "vouchers" = file.path(tables_dir, "curated_vouchers.csv"), "focal-taxon" = focal_taxon, "intraspecific-mode" = is_intra, "run-id" = run_id, "db" = db_path, demo = TRUE, figures_only = TRUE)
     run_step06_dynamic_public_tier(tm, opts6, "data/genomics", rep_dir, geno_dir, "", fig_dir, db_path)
     return(invisible(TRUE))
   }
@@ -258,18 +258,32 @@ for (.src_f in c(
   pass_df <- pass_df[match(common_ids, as.character(pass_df$genetic_sample_id)), , drop = FALSE]
   dos_mat <- as.matrix(dos_df[match(common_ids, as.character(dos_df$genetic_sample_id)), setdiff(names(dos_df), "genetic_sample_id"), drop = FALSE]); storage.mode(dos_mat) <- "double"; rownames(dos_mat) <- common_ids
   ma <- match(as.character(pass_df$genetic_sample_id), as.character(assign_df$genetic_sample_id))
-  for (cl in intersect(c("PCoA1", "PCoA2", "pam_cluster", "coancestry_cluster", "geno_predicted_taxon", "geno_posterior_prob"), names(assign_df))) pass_df[[cl]] <- assign_df[[cl]][ma]
-  d_mat <- .compute_allele_sharing_distance(dos_mat)
+  for (cl in intersect(c("pam_cluster", "coancestry_cluster", "geno_predicted_taxon", "geno_posterior_prob"), names(assign_df))) pass_df[[cl]] <- assign_df[[cl]][ma]
+  d_res <- .compute_allele_sharing_distance(dos_mat); d_mat <- if (is.list(d_res)) d_res$dist else d_res
   pco <- stats::cmdscale(stats::as.dist(d_mat), k = min(4L, nrow(pass_df) - 1L), eig = TRUE)
   pos_e <- pmax(0, pco$eig); eig_pct <- if (sum(pos_e) > 0) 100.0 * pos_e / sum(pos_e) else c(0, 0)
-  if (!("PCoA1" %in% names(pass_df)) || !any(is.finite(as.numeric(pass_df$PCoA1)))) { pass_df$PCoA1 <- pco$points[, 1L]; pass_df$PCoA2 <- if (ncol(pco$points) >= 2L) pco$points[, 2L] else 0.0 }
-  phylo_res <- .build_distance_tree_and_cohesion(d_mat, pass_df, n_boot = 100L)
-  adm_cols <- grep("^admix_q", names(assign_df), value = TRUE)
-  q_mat <- if (length(adm_cols) >= 2L) as.matrix(assign_df[ma, adm_cols, drop = FALSE]) else {
-    ce <- select_admixture_k_cross_entropy(dos_mat, pco$points[, seq_len(min(3L, ncol(pco$points))), drop = FALSE], max_k = min(6L, nrow(pass_df) - 1L))
-    ce$best_q_mat
+  pass_df$PCo1 <- pco$points[, 1L]; pass_df$PCo2 <- if (ncol(pco$points) >= 2L) pco$points[, 2L] else 0.0
+  mf_p <- file.path(rep_dir, "genomic_manifest.json")
+  mf_o <- if (file.exists(mf_p) && requireNamespace("jsonlite", quietly = TRUE)) tryCatch(jsonlite::fromJSON(mf_p), error = function(e) list()) else list()
+  tree_files <- as.character(unlist(mf_o$tree_files))
+  if (length(tree_files) == 0L && dir.exists("data/genomics/snpsaurus_nextrad")) {
+    cand_tf <- sort(list.files("data/genomics/snpsaurus_nextrad", full.names = TRUE, recursive = FALSE))
+    tree_files <- cand_tf[grepl("^RAxML_bestTree|\\.(treefile|tre|nwk|tree)$", basename(cand_tf), ignore.case = TRUE)]
   }
+  tr_ml <- if (exists(".extract_phylo_metrics", mode = "function")) .extract_phylo_metrics(tree_files, pass_df)$tree else NULL
+  if (is.null(tr_ml)) tr_ml <- tryCatch(ape::bionj(stats::as.dist(d_mat)), error = function(e) NULL)
+  q_mat <- NULL
+  if ("q_admixture_json" %in% names(assign_df) && requireNamespace("jsonlite", quietly = TRUE)) {
+    pq <- lapply(as.character(assign_df$q_admixture_json[ma]), function(js) tryCatch(unlist(jsonlite::fromJSON(js)), error = function(e) numeric(0)))
+    ak <- unique(unlist(lapply(pq, names)))
+    if (length(ak) >= 1L) {
+      q_mat <- matrix(0.0, nrow = nrow(pass_df), ncol = max(2L, length(ak)), dimnames = list(common_ids, if (length(ak) >= 2L) ak else c(ak, "Ancestry_K2")))
+      for (ri in seq_along(pq)) if (length(pq[[ri]]) > 0L) q_mat[ri, names(pq[[ri]])] <- as.numeric(pq[[ri]])
+    }
+  }
+  if (is.null(q_mat)) q_mat <- matrix(c(rep(1.0, nrow(pass_df)), rep(0.0, nrow(pass_df))), ncol = 2L, dimnames = list(common_ids, c("Cluster_1", "Cluster_2")))
   congr_df <- .read_csv_opt(file.path(geno_dir, "genomic_multimodal_congruence_summary.csv"))
+  if (is.null(congr_df)) congr_df <- data.frame(comparison = character(0), mantel_r = numeric(0), mantel_p = numeric(0))
   tri_df <- .read_csv_opt(file.path(geno_dir, "hybrid_index_q12_triangle.csv"))
   fb_df <- .read_csv_opt(file.path(geno_dir, "introgressive_fbranch_summary.csv"))
   gdi_df <- .read_csv_opt(file.path(geno_dir, "coalescent_gdi_delimitation.csv"))
@@ -278,7 +292,7 @@ for (.src_f in c(
   coanc_df <- .read_csv_opt(file.path(geno_dir, "coancestry_matrix_finerad.csv"))
   pub_conc <- .read_csv_opt(file.path(geno_dir, "public_backbone_concordance.csv"))
   pub_plac <- .read_csv_opt(file.path(geno_dir, "public_organellar_placement.csv"))
-  render_fig06a_genomic_pcoa_tree_png(fig_a, pass_df, assign_df[ma, , drop = FALSE], q_mat, eig_pct, phylo_res$tree, congr_df, db_path, run_id, focal_taxon = focal_taxon, intraspecific_mode = is_intra)
+  render_fig06a_genomic_pcoa_tree_png(fig_a, pass_df, assign_df[ma, , drop = FALSE], q_mat, eig_pct, tr_ml, congr_df, db_path, run_id, focal_taxon = focal_taxon, intraspecific_mode = is_intra)
   render_fig06b_reticulation_gdi_png(fig_b, tri_df, fb_df, gdi_df, feems_df, land_df, organellar_placement_df = pub_plac, focal_taxon = focal_taxon, intraspecific_mode = is_intra, coanc_df = coanc_df)
   render_fig06c_cytonuclear_paralog_cytotype_png(fig_c, rep_dir, geno_dir, assign_df, pub_concordance_df = pub_conc, organellar_placement_df = pub_plac, db_path = db_path)
   invisible(TRUE)

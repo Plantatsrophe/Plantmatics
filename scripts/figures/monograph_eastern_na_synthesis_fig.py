@@ -69,7 +69,7 @@ def _load_g2_triage_and_morph(parent_dir: Path, g2_run_id: Optional[str] = None)
     if tdir is None:
         return pd.DataFrame()
     base = pd.DataFrame()
-    for fn in ("triage_queue.csv", "morphometric_flags.csv", "environmental_niche_matrix.csv"):
+    for fn in ("triage_queue.csv", "morphometric_flags.csv", "multimodal_conflict_flags.csv", "environmental_niche_matrix.csv"):
         fp = tdir / fn
         if not fp.is_file() or fp.stat().st_size == 0:
             continue
@@ -292,7 +292,7 @@ def render_monograph_eastern_na_synthesis_png(
     sp_ord, c_breaks = _draw_panel_b_scorecard(fig.add_subplot(gs[0, 1]), master_df)
     _draw_panel_c_visual_field_key(fig.add_subplot(gs[1, :]), g2_df, sp_ord, c_breaks)
 
-    fig.suptitle(f"Eastern North American Packera Monograph: Integrative Delimitation, Richness & Multi-Organ Field Key ({n_sp} Species)", fontsize=13.2, fontweight="bold")
+    fig.suptitle(f"Eastern North American $\\it{{Packera}}$ Monograph: Integrative Delimitation, Richness & Multi-Organ Field Key ({n_sp} Species)", fontsize=13.2, fontweight="bold")
     saved = _atomic_save_matplotlib_fig(fig, target_png, dpi=int(dpi))
     plt.close(fig)
     return saved

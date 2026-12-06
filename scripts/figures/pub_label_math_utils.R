@@ -197,16 +197,17 @@ build_ordination_symbol_key_gg <- function(
   p0 <- ggplot2::ggplot(dk, ggplot2::aes(x = .data$x, y = .data$y, color = .data$item, shape = .data$item, linetype = .data$item)) +
     ggplot2::geom_line(linewidth = 0.9) +
     ggplot2::geom_point(size = 3.1, stroke = 1.05, fill = NA) +
-    ggplot2::scale_color_manual(values = cols, name = "Symbol & Nomenclatural Key:") +
-    ggplot2::scale_shape_manual(values = shps, name = "Symbol & Nomenclatural Key:") +
-    ggplot2::scale_linetype_manual(values = ltys, name = "Symbol & Nomenclatural Key:") +
+    ggplot2::scale_color_manual(values = cols, name = "Symbol Key:") +
+    ggplot2::scale_shape_manual(values = shps, name = "Symbol Key:") +
+    ggplot2::scale_linetype_manual(values = ltys, name = "Symbol Key:") +
     ggplot2::guides(color = ggplot2::guide_legend(nrow = 1L, byrow = TRUE, override.aes = list(linewidth = lws, shape = shps, size = 3.1, stroke = 1.05, fill = NA))) +
-    theme_packera_pub(base_size = 11.2) +
+    theme_packera_pub(base_size = 11.0) +
     ggplot2::theme(
       legend.position = "bottom",
-      legend.title = ggplot2::element_text(face = "bold", size = 10.4),
-      legend.text = ggplot2::element_text(size = 10.0, margin = ggplot2::margin(r = 8)),
-      legend.margin = ggplot2::margin(2, 6, 2, 6)
+      legend.title = ggplot2::element_text(face = "bold", size = 10.0, margin = ggplot2::margin(r = 12)),
+      legend.text = ggplot2::element_text(size = 9.8, margin = ggplot2::margin(r = 10)),
+      legend.key.spacing.x = grid::unit(8, "pt"),
+      legend.margin = ggplot2::margin(2, 8, 2, 8)
     )
   extract_shared_legend_gg(p0, position = "bottom")
 }

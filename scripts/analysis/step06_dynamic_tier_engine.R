@@ -186,8 +186,9 @@ if (!exists("compute_genetree_quartet_concordance", mode = "function")) {
 run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, parsed_dir, out_dir, tables_dir, fig_dir, eff_db_ro) {
   dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
   dir.create(fig_dir, recursive = TRUE, showWarnings = FALSE)
+  fig_only <- isTRUE(opts$figures_only)
   tm_src <- file.path(parsed_dir, "genomic_tier_manifest.json")
-  if (file.exists(tm_src)) file.copy(tm_src, file.path(out_dir, "genomic_tier_manifest.json"), overwrite = TRUE)
+  if (!fig_only && file.exists(tm_src)) file.copy(tm_src, file.path(out_dir, "genomic_tier_manifest.json"), overwrite = TRUE)
 
   active_tier <- as.character(tier_manifest$active_genomic_tier)[1L]
   focal_std <- if (!is.null(tier_manifest$focal_taxon)) trimws(as.character(tier_manifest$focal_taxon)[1L]) else ""
@@ -198,7 +199,14 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
   samples_csv <- file.path(parsed_dir, "parsed_genomic_samples.csv")
   samples_df <- if (file.exists(samples_csv) && file.info(samples_csv)$size > 2L) tryCatch(utils::read.csv(samples_csv, stringsAsFactors = FALSE), error = function(e) data.frame()) else data.frame()
   sql_ctx <- .query_cytology_and_morph_sqlite(eff_db_ro, opts[["run-id"]])
-  pub_eval <- evaluate_public_backbone_and_organellar(samples_df, raw_geno_dir, out_dir, extra_taxa = active_taxa)
+  pub_eval <- if (fig_only && file.exists(file.path(out_dir, "public_backbone_concordance.csv"))) {
+    list(
+      backbone = load_public_packera_backbone(raw_geno_dir),
+      concordance_df = utils::read.csv(file.path(out_dir, "public_backbone_concordance.csv"), stringsAsFactors = FALSE),
+      placement_df = if (file.exists(file.path(out_dir, "public_organellar_placement.csv"))) utils::read.csv(file.path(out_dir, "public_organellar_placement.csv"), stringsAsFactors = FALSE) else data.frame(),
+      rogue_audit_df = if (file.exists(file.path(out_dir, "public_genbank_rogue_audit.csv"))) utils::read.csv(file.path(out_dir, "public_genbank_rogue_audit.csv"), stringsAsFactors = FALSE) else data.frame()
+    )
+  } else evaluate_public_backbone_and_organellar(samples_df, raw_geno_dir, out_dir, extra_taxa = active_taxa)
   bb <- pub_eval$backbone
 
   fig_a <- .resolve_first_nonempty(opts[["figure-a"]], file.path(fig_dir, "fig06a_genomic_pcoa_tree_concordance.png"))
@@ -245,7 +253,7 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
   if (identical(active_tier, "Tier_2_Public_HybSeq")) {
     sm_fa <- if (!is.null(tier_manifest$locus_alignments$hybseq_supermatrix)) as.character(tier_manifest$locus_alignments$hybseq_supermatrix) else file.path(parsed_dir, "hybseq_scoped_supermatrix.fasta")
     has_real_sm <- exists("is_genuine_dna_fasta_r", mode = "function") && is_genuine_dna_fasta_r(sm_fa)
-    if (has_real_sm && nzchar(py_bin) && file.exists(coal_py)) {
+    if (!fig_only && has_real_sm && nzchar(py_bin) && file.exists(coal_py)) {
       tryCatch(system2(py_bin, c(shQuote(coal_py), "--genomics-dir", shQuote(raw_geno_dir), "--out-dir", shQuote(out_dir), "--parsed-samples", shQuote(samples_csv), "--alignment-file", shQuote(sm_fa), "--gdi-source", "hybseq_supermatrix_msc", "--n-boot", "100"), stdout = TRUE, stderr = TRUE), error = function(e) NULL)
     }
     if (has_real_sm && file.exists(file.path(out_dir, "coalescent_gdi_delimitation.csv"))) {
@@ -257,18 +265,25 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
     }
     if (has_real_sm && file.exists(file.path(out_dir, "svdquartets_support.csv"))) svdq_df <- utils::read.csv(file.path(out_dir, "svdquartets_support.csv"), stringsAsFactors = FALSE)
     dna_o <- if (has_real_sm) .dna_dist_and_pcoa(sm_fa) else list(pco = data.frame(), dmat = NULL, comp = data.frame())
-    gt_info <- if (exists("load_dryad_gene_trees", mode = "function")) load_dryad_gene_trees(raw_geno_dir) else list(trees = list(), n_trees = 0L)
     tr_ap3 <- NULL
-    if (gt_info$n_trees >= 3L && exists("compute_genetree_quartet_concordance", mode = "function")) {
-      qcf_res <- compute_genetree_quartet_concordance(gt_info$trees, active_taxa)
-      if (nrow(qcf_res$qcf_df) > 0L) {
-        readr::write_csv(qcf_res$qcf_df, file.path(out_dir, "quartet_concordance_factors_hybseq.csv"), na = "")
-        if (nrow(svdq_df) == 0L) svdq_df <- qcf_res$qcf_df
+    qcf_cached <- file.path(out_dir, "quartet_concordance_factors_hybseq.csv")
+    if (fig_only && file.exists(qcf_cached)) {
+      qcf_df_ro <- utils::read.csv(qcf_cached, stringsAsFactors = FALSE)
+      payload$hybseq_qcf_df <- qcf_df_ro
+      if (nrow(svdq_df) == 0L) svdq_df <- qcf_df_ro
+    } else {
+      gt_info <- if (exists("load_dryad_gene_trees", mode = "function")) load_dryad_gene_trees(raw_geno_dir) else list(trees = list(), n_trees = 0L)
+      if (gt_info$n_trees >= 3L && exists("compute_genetree_quartet_concordance", mode = "function")) {
+        qcf_res <- compute_genetree_quartet_concordance(gt_info$trees, active_taxa)
+        if (nrow(qcf_res$qcf_df) > 0L) {
+          if (!fig_only) readr::write_csv(qcf_res$qcf_df, qcf_cached, na = "")
+          if (nrow(svdq_df) == 0L) svdq_df <- qcf_res$qcf_df
+        }
+        payload$norm_quartet_score <- qcf_res$norm_quartet_score
+        payload$hybseq_qcf_df <- qcf_res$qcf_df
+        if (exists("infer_astral_pro3_species_tree", mode = "function")) tr_ap3 <- infer_astral_pro3_species_tree(gt_info$trees, active_taxa)
+        payload$astral_pro3_tree <- tr_ap3
       }
-      payload$norm_quartet_score <- qcf_res$norm_quartet_score
-      payload$hybseq_qcf_df <- qcf_res$qcf_df
-      if (exists("infer_astral_pro3_species_tree", mode = "function")) tr_ap3 <- infer_astral_pro3_species_tree(gt_info$trees, active_taxa)
-      payload$astral_pro3_tree <- tr_ap3
     }
     tr_nuc <- .prune_tree_to_taxa(tr_ap3 %||% bb$trees$MO %||% bb$trees$ASTRALPro %||% bb$trees$wASTRAL, active_taxa)
     tr_pl <- .prune_tree_to_taxa(bb$trees$plastome111, active_taxa)
@@ -331,7 +346,7 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
     its_n <- sum(assign_df$species_standardized == focal_std & !is.na(assign_df$public_its_match), na.rm = TRUE)
     wx_n <- sum(assign_df$species_standardized == focal_std & !is.na(assign_df$waxy_lineage_match), na.rm = TRUE)
     if (its_n >= 2L && wx_n >= 2L && nzchar(py_bin) && file.exists(coal_py) && length(loc_files) >= 1L) {
-      tryCatch(system2(py_bin, c(shQuote(coal_py), "--genomics-dir", shQuote(raw_geno_dir), "--out-dir", shQuote(out_dir), "--parsed-samples", shQuote(samples_csv), "--alignment-file", shQuote(loc_files[1L]), "--gdi-source", "sanger_multilocus_approx", "--n-boot", "50"), stdout = TRUE, stderr = TRUE), error = function(e) NULL)
+      if (!fig_only) tryCatch(system2(py_bin, c(shQuote(coal_py), "--genomics-dir", shQuote(raw_geno_dir), "--out-dir", shQuote(out_dir), "--parsed-samples", shQuote(samples_csv), "--alignment-file", shQuote(loc_files[1L]), "--gdi-source", "sanger_multilocus_approx", "--n-boot", "50"), stdout = TRUE, stderr = TRUE), error = function(e) NULL)
       if (file.exists(file.path(out_dir, "coalescent_gdi_delimitation.csv"))) {
       gdi_df <- utils::read.csv(file.path(out_dir, "coalescent_gdi_delimitation.csv"), stringsAsFactors = FALSE)
       if (nrow(gdi_df) > 0L && exists(".normalize_public_packera_taxon", mode = "function")) {
@@ -357,7 +372,7 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
           containment_gate_pass = 1L, stringsAsFactors = FALSE
         )
         pub_eval$placement_df <- unique(rbind(pub_eval$placement_df, pl_new))
-        readr::write_csv(pub_eval$placement_df, file.path(out_dir, "public_organellar_placement.csv"), na = "")
+        if (!fig_only) readr::write_csv(pub_eval$placement_df, file.path(out_dir, "public_organellar_placement.csv"), na = "")
       }
       g1_keep <- assign_df[assign_df$linkage_tier %in% c("G1_Direct_Voucher", "G1_Exsiccatae_Isoduplicate", "G2_Population_Voucher_Proxy"), , drop = FALSE]
       persist_fn3 <- if (exists("persist_step06_to_sqlite", mode = "function")) persist_step06_to_sqlite else if (exists("persist_step06_genomics_to_sqlite", mode = "function")) persist_step06_genomics_to_sqlite else NULL
@@ -405,7 +420,7 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
         gap_recs <- gap_recs[order(-gap_recs$priority_score), , drop = FALSE]
       }
     }
-    readr::write_csv(gap_recs, file.path(out_dir, "genomic_sampling_gap_recommendations.csv"), na = "")
+    if (!fig_only) readr::write_csv(gap_recs, file.path(out_dir, "genomic_sampling_gap_recommendations.csv"), na = "")
     payload$gap_recs_df <- gap_recs
     payload$tree_primary <- .prune_tree_to_taxa(bb$trees$MO %||% bb$trees$ASTRALPro, active_taxa)
     payload$tree_secondary <- .prune_tree_to_taxa(bb$trees$plastome111, active_taxa)
@@ -428,7 +443,7 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
   n_foc <- if (nzchar(focal_std) && nrow(assign_df) > 0L) sum(tolower(assign_df$species_standardized) == tolower(focal_std), na.rm = TRUE) else nrow(assign_df)
   metrics_df <- .align_metrics_df_tier(active_tier, focal_std, nrow(samples_df), sum(assign_df$geno_quality_pass == 1L, na.rm = TRUE), sum(assign_df$geno_quality_pass == 1L, na.rm = TRUE), 0L, 0L, n_foc, gap_ratio, mono_status, gap_flag)
   clade_df <- data.frame(species_standardized = character(0), n_tips = integer(0), mean_intra_patristic = numeric(0), min_inter_patristic = numeric(0), nearest_sister_taxon = character(0), is_monophyletic = logical(0), stringsAsFactors = FALSE)
-  .sync_tier_outputs(out_dir, tables_dir, list(
+  if (!fig_only) .sync_tier_outputs(out_dir, tables_dir, list(
     "genomic_assignments.csv" = assign_df, "genomic_model_metrics.csv" = metrics_df, "coalescent_gdi_delimitation.csv" = gdi_df,
     "genomic_clade_cohesion_summary.csv" = clade_df, "public_backbone_concordance.csv" = pub_eval$concordance_df,
     "public_organellar_placement.csv" = pub_eval$placement_df, "public_genbank_rogue_audit.csv" = pub_eval$rogue_audit_df

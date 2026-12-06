@@ -214,7 +214,7 @@ build_cytonuclear_tanglegram_06c <- function(sids, nuc, cp, its, waxy, disc, tit
     ggplot2::geom_tile(data = its_df, ggplot2::aes(x = .data$x, y = .data$y, fill = .data$status), width = 0.11, height = 0.78, color = "white", linewidth = 0.3, inherit.aes = FALSE) +
     ggplot2::geom_tile(data = wx_df, ggplot2::aes(x = .data$x, y = .data$y, fill = .data$status), width = 0.11, height = 0.78, color = "white", linewidth = 0.3, inherit.aes = FALSE) +
     ggplot2::geom_text(data = hdr_df, ggplot2::aes(x = .data$x, y = .data$y, label = .data$lbl, hjust = .data$hj), fontface = "bold", size = 2.95, color = "#1E293B", inherit.aes = FALSE) +
-    ggplot2::scale_color_manual(values = c("Concordant" = "#009E73", "Plastid / Locus Capture" = "#D55E00", "Unplaced" = "#CBD5E1"), name = "Cytonuclear Status") +
+    ggplot2::scale_color_manual(values = c("Concordant" = "#009E73", "Plastid / Locus Capture" = "#D55E00", "Unplaced" = "#CBD5E1"), guide = "none") +
     ggplot2::scale_fill_manual(values = c("Concordant" = "#009E73", "Plastid / Locus Capture" = "#D55E00", "Unplaced" = "#E2E8F0"), name = "Cytonuclear Status") +
     ggplot2::scale_linewidth_manual(values = c("Concordant" = 0.65, "Plastid / Locus Capture" = 1.15, "Unplaced" = 0.40), guide = "none") +
     ggplot2::scale_alpha_manual(values = c("Concordant" = 0.55, "Plastid / Locus Capture" = 0.94, "Unplaced" = 0.35), guide = "none") +

@@ -57,7 +57,7 @@ build_step07a_shared_call_legend_gg <- function(call_levels, show_type_note = TR
       shape = ggplot2::guide_legend(nrow = nr, byrow = TRUE, title.position = "top", title.hjust = 0.5)
     ) +
     theme_packera_pub(base_size = 10.2) +
-    ggplot2::theme(legend.position = "bottom", legend.title = ggplot2::element_text(face = "bold", size = 9.8), legend.text = ggplot2::element_text(size = 9.4))
+    ggplot2::theme(legend.position = "bottom", legend.title = ggplot2::element_text(face = "bold", size = 9.6), legend.text = ggplot2::element_text(size = 9.0, margin = ggplot2::margin(r = 10)), legend.key.spacing.x = grid::unit(8, "pt"))
   extract_shared_legend_gg(p0, position = "bottom")
 }
 
@@ -126,7 +126,7 @@ build_step07a_morph_montage_gg <- function(sub_m, active_taxa, x_lbl, y_lbl, nco
   ncol_use <- min(as.integer(ncol_max), max(3L, ceiling(sqrt(length(keep_tx)))))
   n_rows <- as.integer(ceiling(length(keep_tx) / ncol_use))
   bg_genus <- data.frame(mx = dm$mx, my = dm$my)
-  if (nrow(bg_genus) > 4000L) bg_genus <- bg_genus[unique(round(seq(1L, nrow(bg_genus), length.out = 4000L))), , drop = FALSE]
+  if (nrow(bg_genus) > 2200L) bg_genus <- bg_genus[unique(round(seq(1L, nrow(bg_genus), length.out = 2200L))), , drop = FALSE]
   is_conf <- as.character(dm$treatment_call) == "Confirmed_Species"
   dm_conf <- do.call(rbind, lapply(split(dm[is_conf, , drop = FALSE], dm$taxon_strip[is_conf]), function(dd) {
     if (nrow(dd) > 450L) dd[unique(round(seq(1L, nrow(dd), length.out = 450L))), , drop = FALSE] else dd

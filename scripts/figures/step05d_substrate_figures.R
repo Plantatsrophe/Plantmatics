@@ -150,10 +150,10 @@ render_step05d_substrate_niche_png <- function(df, figures_dir = "outputs/figure
       y_lab_fn <- function(vals) {
         vc <- as.character(vals)
         if (!isTRUE(grp_info$is_focal) && any(grepl("^Packera[[:space:]]", vc))) {
-          as.expression(lapply(vc, function(x) format_icn_title_expr("", abbreviate_icn_taxon(x, abbreviate_genus = TRUE), sprintf(" (%s)", cnt_map_us[[x]]), bold_all = FALSE)[[1L]]))
+          as.expression(lapply(vc, function(x) format_icn_title_expr("", abbreviate_icn_taxon(x, abbreviate_genus = TRUE), sprintf(" (%s)", cnt_map_us[[x]]), bold_all = FALSE)))
         } else paste0(gsub("_", " ", vc), " (", unname(cnt_map_us[vc]), ")")
       }
-      omit_note <- if (length(omit_g) > 0L) sprintf(" | <3 US-mapped omitted: %s", paste(abbreviate_icn_taxon(utils::head(omit_g, 4L), abbreviate_genus = TRUE), collapse = ", ")) else ""
+      omit_note <- if (length(omit_g) > 0L) sprintf(" | <3 US: %s", paste(abbreviate_icn_taxon(utils::head(omit_g, 3L), abbreviate_genus = TRUE), collapse = ", ")) else ""
       ggplot2::ggplot(ltab, ggplot2::aes(x = .data$Lith, y = .data$Group, fill = .data$Pct)) +
         ggplot2::geom_tile(color = "white", linewidth = 0.45) +
         ggplot2::geom_text(ggplot2::aes(label = .data$lbl), size = 2.95, color = ifelse(ltab$Pct > 45.0, "white", "#111827")) +
@@ -162,7 +162,7 @@ render_step05d_substrate_niche_png <- function(df, figures_dir = "outputs/figure
         theme_packera_pub(base_size = 10.8) +
         ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 32, hjust = 1, size = 9.0), axis.text.y = ggplot2::element_text(size = 9.2)) +
         ggplot2::labs(title = "B. USGS SGMC Bedrock Lithology Fidelity (US-Mapped Share)",
-                      subtitle = sprintf("Row %% over mapped US sheets (n_US / n_total shown; \u2265 8%% labeled%s)", omit_note), x = NULL, y = NULL)
+                      subtitle = sprintf("Row %% over US sheets (n_US/n_tot; \u22658%% shown%s)", omit_note), x = NULL, y = NULL)
     } else ggplot2::ggplot() + theme_packera_pub(base_size = 11.0) + ggplot2::labs(title = "B. USGS SGMC Bedrock Lithology Fidelity", subtitle = "Insufficient mapped US lithology assignments (\u2265 3 sheets required)")
   } else empty_packera_panel_gg("B. Bedrock Lithology Fidelity", "SGMC bedrock lithology\nnot populated in cohort", base_size = 11.0, text_size = 3.6)
 

@@ -190,7 +190,7 @@ render_step04_ecoregion_batch_png <- function(audit_df, eco_cda_res = NULL, gmm_
         ggplot2::scale_color_manual(values = c("Clean (< Threshold)" = "#0072B2", "Quarantined / Flagged" = "#D55E00"), name = NULL) +
         theme_packera_pub(base_size = 11.0) + ggplot2::theme(legend.position = "bottom") +
         ggplot2::labs(title = "A. Institutional Herbarium Batch Quarantine Audit",
-                      subtitle = "Taxon + ecoregion ANCOVA partial R\u00b2 (dotted = 3% visual, dashed = 5% physical)",
+                      subtitle = "Taxon + ecoregion ANCOVA partial R\u00b2 (3% visual, 5% physical gates)",
                       x = "Institutional Partial R\u00b2", y = NULL)
     } else ggplot2::ggplot() + theme_packera_pub(base_size = 11.0) + ggplot2::labs(title = "A. Institutional Batch Audit")
   } else {

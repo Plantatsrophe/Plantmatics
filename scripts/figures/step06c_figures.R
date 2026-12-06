@@ -96,17 +96,29 @@ for (.p6c in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R")) {
 }
 
 .find_cytonuclear_csv_06c <- function(parsed_dir, out_dir) {
-  cands <- c(file.path(parsed_dir, "cytonuclear_discordance.csv"), file.path(out_dir, "cytonuclear_discordance.csv"))
-  hit0 <- cands[!is.na(cands) & nzchar(cands) & file.exists(cands)]
-  if (length(hit0) > 0L) return(hit0[1L])
+  env_g <- trimws(Sys.getenv("PLANTMATICS_GENOMICS_DIR", unset = Sys.getenv("PACKERA_GENOMICS_DIR", unset = "data/genomics")))
+  cands <- c(
+    file.path(parsed_dir, "cytonuclear_discordance.csv"),
+    file.path(out_dir, "cytonuclear_discordance.csv"),
+    file.path(env_g, "public_organellar_and_loci", "cytonuclear_discordance.csv"),
+    file.path(env_g, "cytonuclear_discordance.csv")
+  )
   mf_path <- if (!is.null(parsed_dir) && nzchar(parsed_dir)) file.path(parsed_dir, "genomic_manifest.json") else ""
   if (nzchar(mf_path) && file.exists(mf_path) && requireNamespace("jsonlite", quietly = TRUE)) {
     mf <- tryCatch(jsonlite::fromJSON(mf_path), error = function(e) list())
-    if (!is.null(mf$genomics_dir) && nzchar(as.character(mf$genomics_dir))) cands <- c(cands, list.files(as.character(mf$genomics_dir), pattern = "^cytonuclear_discordance\\.csv$", recursive = TRUE, full.names = TRUE))
+    org_f <- as.character(unlist(mf$organellar_files))
+    cands <- c(cands, org_f[basename(org_f) == "cytonuclear_discordance.csv"])
+    if (!is.null(mf$genomics_dir) && nzchar(as.character(mf$genomics_dir))) {
+      gd <- as.character(mf$genomics_dir)
+      cands <- c(cands, file.path(gd, "public_organellar_and_loci", "cytonuclear_discordance.csv"), file.path(gd, "cytonuclear_discordance.csv"))
+    }
   }
-  env_g <- trimws(Sys.getenv("PLANTMATICS_GENOMICS_DIR", unset = Sys.getenv("PACKERA_GENOMICS_DIR", unset = "data/genomics")))
-  if (nzchar(env_g) && dir.exists(env_g)) cands <- c(cands, list.files(env_g, pattern = "^cytonuclear_discordance\\.csv$", recursive = TRUE, full.names = TRUE))
-  for (p in unique(cands)) if (!is.na(p) && nzchar(p) && file.exists(p)) return(p)
+  hit0 <- cands[!is.na(cands) & nzchar(cands) & file.exists(cands)]
+  if (length(hit0) > 0L) return(hit0[1L])
+  if (nzchar(env_g) && dir.exists(env_g)) {
+    sub_hit <- list.files(env_g, pattern = "^cytonuclear_discordance\\.csv$", recursive = TRUE, full.names = TRUE)
+    if (length(sub_hit) > 0L) return(sub_hit[1L])
+  }
   ""
 }
 

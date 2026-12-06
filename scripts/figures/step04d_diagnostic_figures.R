@@ -144,7 +144,7 @@ render_step04d_diagnostic_png <- function(
       ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 38, hjust = 1, size = 9.2), axis.text.y = ggplot2::element_text(size = 9.2)) +
       ggplot2::labs(
         title = "A. Sibling-Complex Ordered OOF Confusion Matrix",
-        subtitle = sprintf("%s | Overall = %.1f%%, Balanced = %.1f%% (n = %d; cells \u2265 4%% shown)", mode_lbl, ov_acc, bal_acc, sum(cm_cnt)),
+        subtitle = sprintf("%s | Overall = %.1f%%, Bal. = %.1f%% (n = %d; \u2265 4%% shown)", mode_lbl, ov_acc, bal_acc, sum(cm_cnt)),
         x = "Predicted Taxon / Group", y = "Curated Taxon / Group"
       )
   } else {

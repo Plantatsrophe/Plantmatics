@@ -153,7 +153,7 @@ if (!exists("theme_packera_pub", mode = "function") || !exists("save_packera_png
     ggplot2::geom_point(data = e_proj, ggplot2::aes(x = .data$map_x, y = .data$map_y, fill = .data$rank_short), shape = 23L, size = 3.8, stroke = 0.90, color = "#111827", inherit.aes = FALSE, show.legend = FALSE) +
     ggplot2::scale_fill_manual(values = .NOVEL_RANK_PALETTE)
   pm <- add_centroid_repel_labels_gg(pm, e_proj, "map_x", "map_y", "map_lbl", size = 2.95)
-  p_out <- pm + ggplot2::labs(title = "B. Regional Candidate Localities & Sister Ranges", subtitle = "EPSG:5070 Albers | Grey = sister congeners | * syntopic \u2264 5 km")
+  p_out <- pm + ggplot2::labs(title = "B. Candidate Localities & Sister Ranges", subtitle = "EPSG:5070 Albers | Grey = sisters | * syntopic \u2264 5 km")
   if (isTRUE(m_ctx$projected) && !is.null(m_ctx$bbox_proj) && exists("attach_continental_locator_inset_gg", mode = "function")) {
     p_out <- attach_continental_locator_inset_gg(p_out, m_ctx$bbox_proj)
   }
@@ -249,13 +249,13 @@ if (!exists("theme_packera_pub", mode = "function") || !exists("save_packera_png
       ggplot2::geom_text(data = fin_d, ggplot2::aes(x = .data$plot_gdi + 0.025, label = .data$anno), hjust = 0, size = 2.75, color = "#111827")
   }
   if (nrow(pend_d) > 0L) {
-    p <- p + ggplot2::geom_label(data = pend_d, ggplot2::aes(x = 0.02, label = .data$anno, fill = .data$gdi_kind), hjust = 0, size = 2.65, color = "#111827", alpha = 0.22, label.size = 0.35)
+    p <- p + ggplot2::geom_label(data = pend_d, ggplot2::aes(x = 0.02, label = .data$anno, fill = .data$gdi_kind), hjust = 0, size = 2.65, color = "#111827", alpha = 0.22, label.size = 0.35, key_glyph = "rect")
   }
   p + ggplot2::scale_x_continuous(limits = c(0, 1.82), breaks = c(0, 0.20, 0.50, 0.70, 1.0)) +
     ggplot2::scale_fill_manual(values = c("BPP / MSC gdi (n \u2265 2)" = "#6D28D9", "Sister-\u03b8 proxy (n = 1)" = "#0D9488", "Sequenced (n = 1; pending n \u2265 2)" = "#F59E0B", "Unsequenced" = "#CBD5E1"), name = "Divergence Metric") +
     theme_packera_pub(base_size = 10.6) +
     ggplot2::theme(legend.position = "bottom", legend.title = ggplot2::element_text(size = 9.2, face = "bold"), legend.text = ggplot2::element_text(size = 8.8)) +
-    ggplot2::labs(title = "D. Phylogenomic Divergence (gdi) & Cytotype Contrast", subtitle = "Shaded zones: < 0.20 Conspecific | 0.20 to 0.70 Ambiguous | > 0.70 Distinct Lineage", x = "Genealogical Divergence Index (gdi or Sister-\u03b8 Proxy)", y = NULL)
+    ggplot2::labs(title = "D. Phylogenomic Divergence (gdi) & Cytotype Contrast", subtitle = "Zones: < 0.20 Conspecific | 0.20 to 0.70 Ambiguous | > 0.70 Distinct", x = "Genealogical Divergence Index (gdi or Sister-\u03b8 Proxy)", y = NULL)
 }
 
 render_novel_taxa_consensus_plate_png <- function(ref_df, nov_v_df, ent_df, out_png = "Figure_Novel_Taxa_Consensus_Evaluation.png") {

@@ -306,3 +306,13 @@ def generate_step01_cohort_audit_figure(
 
 
 __all__ = ["DEFAULT_FIG01_PNG", "generate_step01_cohort_audit_figure", "_project_epsg5070_km"]
+
+if __name__ == "__main__":
+    import argparse
+    ap = argparse.ArgumentParser(description="Render Step 01 300-DPI PNG cohort biogeography and authority plate.")
+    ap.add_argument("--vouchers", "--input-csv", dest="vouchers", required=True)
+    ap.add_argument("--output-plot", default=DEFAULT_FIG01_PNG)
+    ap.add_argument("-j", "--threads", "--workers", dest="threads", type=int, default=None)
+    ns = ap.parse_args()
+    generate_step01_cohort_audit_figure(ns.vouchers, ns.output_plot)
+
