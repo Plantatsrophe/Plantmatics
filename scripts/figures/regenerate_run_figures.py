@@ -127,37 +127,27 @@ def _prewarm_shared_caches(ws: Path, threads: int, run_fn: Callable[..., Any]) -
 
 
 def _regenerate_single_stage(
-    stage_dir: Path,
-    ws: Path,
-    db_path: Path,
-    child_threads: int,
-    run_fn: Callable[..., Any],
+    stage_dir: Path, ws: Path, db_path: Path, child_threads: int, run_fn: Callable[..., Any], r_only: bool = False,
 ) -> Dict[str, Any]:
     rel_id, focal_tx, is_intra = _parse_stage_metadata(stage_dir, ws)
     env = {
-        **os.environ,
-        **NATIVE_THREAD_ENV,
-        "PLANTMATICS_MAX_WORKERS": str(max(1, child_threads)),
-        "PACKERA_MAX_WORKERS": str(max(1, child_threads)),
-        "PLANTMATICS_RUN_DIR": str(stage_dir),
-        "PACKERA_RUN_DIR": str(stage_dir),
-        "PLANTMATICS_DB_PATH": str(db_path),
+        **os.environ, **NATIVE_THREAD_ENV,
+        "PLANTMATICS_MAX_WORKERS": str(max(1, child_threads)), "PACKERA_MAX_WORKERS": str(max(1, child_threads)),
+        "PLANTMATICS_RUN_DIR": str(stage_dir), "PACKERA_RUN_DIR": str(stage_dir), "PLANTMATICS_DB_PATH": str(db_path),
     }
     py_bin = str(ws / ".venv" / "bin" / "python") if (ws / ".venv" / "bin" / "python").is_file() else sys.executable
     v_csv = stage_dir / "data" / "tables" / "curated_vouchers.csv"
     f_dir = stage_dir / "outputs" / "figures"
     f_dir.mkdir(parents=True, exist_ok=True)
-
     rc_list: List[int] = []
-    if v_csv.is_file() and v_csv.stat().st_size > 4:
+    if not r_only and v_csv.is_file() and v_csv.stat().st_size > 4:
         p1 = run_fn(
             [py_bin, str(ws / "scripts" / "vision" / "step01_figures.py"), "--vouchers", str(v_csv), "--output-plot", str(f_dir / "fig01_cohort_biogeography_and_authority.png"), "-j", str(max(1, child_threads))],
             cwd=str(ws), env=env, check=False, capture_output=True, text=True,
         )
         rc_list.append(int(getattr(p1, "returncode", 0)))
-
     man_csv = stage_dir / "data" / "tables" / "extracted_leaf_manifest.csv"
-    if man_csv.is_file() and man_csv.stat().st_size > 4:
+    if not r_only and man_csv.is_file() and man_csv.stat().st_size > 4:
         cmd02 = [py_bin, str(ws / "scripts" / "vision" / "step02_figures.py"), "--regenerate-figures-only", "--output-dir", str(stage_dir / "data"), "-j", str(max(1, child_threads))]
         if v_csv.is_file():
             cmd02.extend(["--vouchers-csv", str(v_csv)])
@@ -200,14 +190,9 @@ def _regenerate_stage06_diag(s6_dir: Path, ws: Path, child_threads: int, run_fn:
 
 
 def regenerate_all_figures(
-    *,
-    run_dir: Optional[Path] = None,
-    parent_dir: Optional[Path] = None,
-    db_path: Optional[Path] = None,
-    threads: Optional[int] = None,
-    stage_jobs: Optional[int] = None,
-    workspace_root: Path = PROJECT_ROOT,
-    subprocess_fn: Callable[..., Any] = subprocess.run,
+    *, run_dir: Optional[Path] = None, parent_dir: Optional[Path] = None, db_path: Optional[Path] = None,
+    threads: Optional[int] = None, stage_jobs: Optional[int] = None, r_only: bool = False,
+    workspace_root: Path = PROJECT_ROOT, subprocess_fn: Callable[..., Any] = subprocess.run,
 ) -> Dict[str, Any]:
     """Regenerate all PNG plates and interactive HTML dashboards deterministically across 1..N workers."""
     ws = Path(workspace_root).resolve()
@@ -228,9 +213,9 @@ def regenerate_all_figures(
     t_per_stage = max(1, eff_threads // n_st_jobs)
     if n_st_jobs > 1 and len(stage_list) > 1:
         with ThreadPoolExecutor(max_workers=n_st_jobs) as pool:
-            stage_results = list(pool.map(lambda sd: _regenerate_single_stage(sd, ws, eff_db, t_per_stage, subprocess_fn), stage_list))
+            stage_results = list(pool.map(lambda sd: _regenerate_single_stage(sd, ws, eff_db, t_per_stage, subprocess_fn, r_only), stage_list))
     else:
-        stage_results = [_regenerate_single_stage(sd, ws, eff_db, t_per_stage, subprocess_fn) for sd in stage_list]
+        stage_results = [_regenerate_single_stage(sd, ws, eff_db, t_per_stage, subprocess_fn, r_only) for sd in stage_list]
 
     s6_list = targets["stage06_diag"]
     n_s6_jobs = max(1, min(max_conc, max(1, len(s6_list))))
@@ -280,6 +265,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--db", type=Path, default=None, help="Read-only SQLite WAL database path.")
     p.add_argument("-j", "--threads", "--workers", dest="threads", type=int, default=None, help="Total CPU worker budget.")
     p.add_argument("--stage-jobs", type=int, default=None, help="Concurrent stage subprocesses (default: auto <= 8).")
+    p.add_argument("--r-only", action="store_true", help="Skip Python Step 01/02 plates and refresh R/Monograph views only.")
     return p
 
 
@@ -289,7 +275,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         raise SystemExit("Provide --run-dir and/or --parent-dir.")
     summary = regenerate_all_figures(
         run_dir=args.run_dir, parent_dir=args.parent_dir, db_path=args.db,
-        threads=args.threads, stage_jobs=args.stage_jobs,
+        threads=args.threads, stage_jobs=args.stage_jobs, r_only=bool(args.r_only),
     )
     print(json.dumps({k: summary[k] for k in ("n_stages", "n_stage06_diag", "n_novel_taxa", "n_monograph")}, indent=2))
     return 0

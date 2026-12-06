@@ -289,6 +289,11 @@ render_fig06b_reticulation_gdi_png <- function(out_png, tri_df, fbranch_df, gdi_
     }
   }
 
+  gdi_lab <- function(vals) {
+    vc <- gsub("^(Packera_sp_nov_|Packera[[:space:]]+sp\\.[[:space:]]*nov\\._)", "P. sp. nov. (", as.character(vals))
+    vc <- ifelse(grepl("^P\\. sp\\. nov\\. \\(", vc), paste0(vc, ")"), abbreviate_icn_taxon(vc, abbreviate_genus = TRUE))
+    as.expression(lapply(vc, function(s) format_icn_title_expr("", s, "", bold_all = FALSE)))
+  }
   pol_vals <- if (!is.null(fbranch_df) && "polarization_source" %in% names(fbranch_df)) { v <- gsub("_", " ", as.character(fbranch_df$polarization_source)); unique(v[!is.na(v) & nzchar(v)]) } else character(0)
   fb_sub <- if (length(pol_vals) > 0L) sprintf("Polarization: %s (* = Z \u2265 3 or P < 0.01)", pol_vals[1L]) else "Dsuite excess allele sharing (* = Z \u2265 3 or P < 0.01)"
   p_fb <- if (!is.null(fbranch_df) && nrow(fbranch_df) > 0L) {
@@ -297,21 +302,14 @@ render_fig06b_reticulation_gdi_png <- function(out_png, tri_df, fbranch_df, gdi_
     pv <- if ("p_value" %in% names(fb_d)) suppressWarnings(as.numeric(fb_d$p_value)) else if ("f_branch_p" %in% names(fb_d)) suppressWarnings(as.numeric(fb_d$f_branch_p)) else rep(NA_real_, nrow(fb_d))
     is_sig_fb <- (is.finite(zv) & zv >= 3.0) | (is.finite(pv) & pv < 0.01)
     fb_d$sig_lbl <- ifelse(is_sig_fb, "*", "")
-    ax_fb <- icn_discrete_labeller(abbreviate_genus = TRUE)
     ggplot2::ggplot(fb_d, ggplot2::aes(x = .data$donor_taxon, y = .data$recipient_taxon, fill = .data$f_branch_fb)) +
       ggplot2::geom_tile(color = "white", linewidth = 0.35) +
       ggplot2::geom_text(ggplot2::aes(label = .data$sig_lbl), size = 4.2, fontface = "bold", color = ifelse(fb_d$f_branch_fb > 0.45, "white", "#111827")) +
       ggplot2::scale_fill_gradient(low = "#F8FAFC", high = "#B91C1C", limits = c(0, 1), name = expression(italic(f)[b])) +
-      ggplot2::scale_x_discrete(labels = ax_fb) + ggplot2::scale_y_discrete(labels = ax_fb) +
+      ggplot2::scale_x_discrete(labels = gdi_lab) + ggplot2::scale_y_discrete(labels = gdi_lab) +
       ggplot2::labs(title = "B. Tree-Guided Introgression (Dsuite f-branch)", subtitle = fb_sub, x = "Candidate Donor (P3)", y = "Recipient Branch") +
-      theme_packera_pub(base_size = 10.6) + ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 35, hjust = 1, size = 9.0), axis.text.y = ggplot2::element_text(size = 9.0))
+      theme_packera_pub(base_size = 10.6) + ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 35, hjust = 1, size = 8.6), axis.text.y = ggplot2::element_text(size = 8.6))
   } else empty_packera_panel_gg("B. Tree-Guided Introgression (f-branch)", "Fewer than 4 lineages for f-branch ABBA/BABA", void_theme = TRUE, text_size = 3.6, text_color = "#111827")
-
-  gdi_lab <- function(vals) {
-    vc <- gsub("^Packera_sp_nov_", "P. sp. nov. (", as.character(vals))
-    vc <- ifelse(grepl("^P\\. sp\\. nov\\. \\(", vc), paste0(vc, ")"), abbreviate_icn_taxon(vc, abbreviate_genus = TRUE))
-    as.expression(lapply(vc, function(s) format_icn_title_expr("", s, "", bold_all = FALSE)))
-  }
   p_gdi <- if (!is.null(gdi_df) && nrow(gdi_df) > 0L && any(is.finite(gdi_df$coalescent_gdi))) {
     gd <- gdi_df[is.finite(gdi_df$coalescent_gdi), , drop = FALSE]
     gd$taxon <- factor(gd$taxon, levels = gd$taxon[order(gd$coalescent_gdi)])

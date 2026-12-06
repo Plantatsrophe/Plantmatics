@@ -282,7 +282,7 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
         }
         payload$norm_quartet_score <- qcf_res$norm_quartet_score
         payload$hybseq_qcf_df <- qcf_res$qcf_df
-        if (exists("infer_astral_pro3_species_tree", mode = "function")) tr_ap3 <- infer_astral_pro3_species_tree(gt_info$trees, active_taxa)
+        if (!fig_only && exists("infer_astral_pro3_species_tree", mode = "function")) tr_ap3 <- infer_astral_pro3_species_tree(gt_info$trees, active_taxa)
         payload$astral_pro3_tree <- tr_ap3
       }
     }

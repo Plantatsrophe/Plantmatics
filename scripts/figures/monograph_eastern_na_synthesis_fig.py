@@ -127,10 +127,10 @@ def _draw_panel_a_richness_map(ax: Any, g2_df: pd.DataFrame) -> None:
     if len(hyb) > 0:
         ax.scatter(hyb["_x"], hyb["_y"], s=44, marker="D", facecolors="none", edgecolors="#D97706", linewidths=1.3, alpha=0.92, zorder=6, label=f"Hybrid Introgressants (n={len(hyb)})")
         ax.legend(loc="lower left", fontsize=8.8, frameon=True, facecolor="white", framealpha=0.92, edgecolor="#CBD5E1")
-        ttl_a = f"A. Eastern NA Species Richness & Hybrid Hotspots (n = {len(sub_e):,} sheets)"
+        ttl_a = f"A. Eastern NA Species Richness & Hybrid Hotspots\n(n = {len(sub_e):,} georeferenced sheets)"
     else:
-        ttl_a = f"A. Eastern NA Species Richness (n = {len(sub_e):,} georeferenced sheets)"
-    ax.set_title(ttl_a, fontsize=11.4, fontweight="bold", loc="left")
+        ttl_a = f"A. Eastern NA Species Richness\n(n = {len(sub_e):,} georeferenced sheets)"
+    ax.set_title(ttl_a, fontsize=10.8, fontweight="bold", loc="left")
 
 
 def _draw_panel_b_scorecard(ax: Any, master_df: pd.DataFrame) -> Tuple[List[str], List[int]]:
@@ -147,20 +147,20 @@ def _draw_panel_b_scorecard(ax: Any, master_df: pd.DataFrame) -> Tuple[List[str]
     cids = list(mdf["_cid"])
     breaks = [i for i in range(1, len(cids)) if cids[i] != cids[i - 1]]
 
-    ax.set_xlim(0.0, 10.4)
+    ax.set_xlim(0.0, 13.9)
     ax.set_ylim(-0.65, len(mdf) + 0.85)
     ax.invert_yaxis()
     ax.axis("off")
     cols_x = [
-        (0.05, "Species (Complex)", "left"), (2.80, "Clean", "right"), (3.70, "Misid%", "right"),
-        (4.35, "Hyb", "right"), (5.18, "K* (Full\u2192Thin)", "center"), (6.15, "gdi", "right"),
-        (6.80, "2n / Ploidy", "left"), (8.25, "Monograph Verdict", "left"),
+        (0.05, "Species [Complex]", "left"), (3.70, "Clean", "right"), (4.70, "Misid%", "right"),
+        (5.45, "Hyb", "right"), (6.50, "K* (Full\u2192Thin)", "center"), (7.95, "gdi", "right"),
+        (8.40, "2n / Ploidy", "left"), (10.55, "Monograph Verdict", "left"),
     ]
     for cx, hdr, ha in cols_x:
-        ax.text(cx, -0.35, hdr, fontsize=9.0, fontweight="bold", color="#0F172A", ha=ha, va="center")
-    ax.plot([0.0, 10.4], [-0.02, -0.02], color="#334155", lw=1.1)
+        ax.text(cx, -0.35, hdr, fontsize=8.9, fontweight="bold", color="#0F172A", ha=ha, va="center")
+    ax.plot([0.0, 13.9], [-0.02, -0.02], color="#334155", lw=1.1)
     for bi in breaks:
-        ax.plot([0.0, 10.4], [float(bi) - 0.05, float(bi) - 0.05], color="#94A3B8", lw=0.75, ls="--")
+        ax.plot([0.0, 13.9], [float(bi) - 0.05, float(bi) - 0.05], color="#94A3B8", lw=0.75, ls="--")
 
     def _clean_cell(val: Any, fallback: str = "-") -> str:
         s = "" if (val is None or pd.isna(val)) else str(val).strip()
@@ -191,13 +191,13 @@ def _draw_panel_b_scorecard(ax: Any, master_df: pd.DataFrame) -> Tuple[List[str]
             .replace("Genus baseline only (intraspecific sweep skipped)", "Baseline Only")
         )
         ax.text(0.05, y, sp_lbl, fontsize=8.8, ha="left", va="center", color="#0F172A")
-        ax.text(2.80, y, f"{n_cln:,}", fontsize=8.6, ha="right", va="center", color="#1E293B")
-        ax.text(3.70, y, f"{float(mis_p):.1f}%" if mis_p.replace(".", "", 1).isdigit() else mis_p, fontsize=8.6, ha="right", va="center", color="#B45309" if (mis_p.replace(".", "", 1).isdigit() and float(mis_p) >= 10.0) else "#334155")
-        ax.text(4.35, y, str(hyb_n), fontsize=8.6, ha="right", va="center", color="#1E293B")
-        ax.text(5.18, y, k_disp, fontsize=8.6, fontweight="bold", ha="center", va="center", color="#CC79A7" if k_persists else ("#B45309" if "\u2192" in k_disp else "#334155"))
-        ax.text(6.15, y, gdi_s[:5], fontsize=8.5, ha="right", va="center", color="#1E293B")
-        ax.text(6.80, y, cyto_s, fontsize=8.2, ha="left", va="center", color="#475569")
-        ax.text(8.25, y, v_short, fontsize=8.3, fontweight="bold", ha="left", va="center", color="white", bbox=dict(boxstyle="round,pad=0.18", fc=v_col, ec="none", alpha=0.92))
+        ax.text(3.70, y, f"{n_cln:,}", fontsize=8.6, ha="right", va="center", color="#1E293B")
+        ax.text(4.70, y, f"{float(mis_p):.1f}%" if mis_p.replace(".", "", 1).isdigit() else mis_p, fontsize=8.6, ha="right", va="center", color="#B45309" if (mis_p.replace(".", "", 1).isdigit() and float(mis_p) >= 10.0) else "#334155")
+        ax.text(5.45, y, str(hyb_n), fontsize=8.6, ha="right", va="center", color="#1E293B")
+        ax.text(6.50, y, k_disp, fontsize=8.6, fontweight="bold", ha="center", va="center", color="#CC79A7" if k_persists else ("#B45309" if "\u2192" in k_disp else "#334155"))
+        ax.text(7.95, y, gdi_s[:5], fontsize=8.5, ha="right", va="center", color="#1E293B")
+        ax.text(8.40, y, cyto_s, fontsize=8.2, ha="left", va="center", color="#475569")
+        ax.text(10.55, y, v_short, fontsize=8.3, fontweight="bold", ha="left", va="center", color="white", bbox=dict(boxstyle="round,pad=0.18", fc=v_col, ec="none", alpha=0.92))
     ax.text(0.05, float(len(mdf)) + 0.45, "Note: K* shows Full Cohort \u2192 15 km Spatially Thinned morphotype count (e.g. 2\u21921 resolves as sampling/plasticity within a cohesive species).", fontsize=8.2, color="#475569", ha="left", va="center")
     ax.set_title(f"B. Integrative Monograph Delimitation Scorecard ({len(mdf)} Qualifying Species)", fontsize=11.4, fontweight="bold", loc="left")
     return sp_order, breaks
@@ -255,7 +255,7 @@ def _draw_panel_c_visual_field_key(ax: Any, g2_df: pd.DataFrame, sp_order: Seque
             ax.axhline(float(bi) - 0.5, color="#1E293B", lw=1.5, zorder=5)
 
     ax.set_xticks(np.arange(len(avail_specs)))
-    ax.set_xticklabels([s[1] for s in avail_specs], fontsize=8.8, fontweight="bold")
+    ax.set_xticklabels([s[1] for s in avail_specs], fontsize=8.2, fontweight="bold")
     ax.set_yticks(np.arange(len(taxa_all)))
     ax.set_yticklabels([format_icn_taxon_mathtext(s, abbreviate_genus=True) for s in taxa_all], fontsize=9.4)
     ax.set_xticks(np.arange(-0.5, len(avail_specs), 1), minor=True)
@@ -286,8 +286,8 @@ def render_monograph_eastern_na_synthesis_png(
         return None
 
     n_sp = len(master_df) if len(master_df) > 0 else (int(g2_df["species_standardized"].nunique()) if "species_standardized" in g2_df.columns else 1)
-    fig = plt.figure(figsize=(14.4, max(11.4, 8.0 + 0.28 * n_sp)), dpi=int(dpi), layout="constrained")
-    gs = GridSpec(2, 2, figure=fig, height_ratios=[1.12, 1.05], width_ratios=[1.0, 1.32])
+    fig = plt.figure(figsize=(16.6, max(11.6, 8.2 + 0.30 * n_sp)), dpi=int(dpi), layout="constrained")
+    gs = GridSpec(2, 2, figure=fig, height_ratios=[1.12, 1.05], width_ratios=[0.90, 1.52])
     _draw_panel_a_richness_map(fig.add_subplot(gs[0, 0]), g2_df)
     sp_ord, c_breaks = _draw_panel_b_scorecard(fig.add_subplot(gs[0, 1]), master_df)
     _draw_panel_c_visual_field_key(fig.add_subplot(gs[1, :]), g2_df, sp_ord, c_breaks)
