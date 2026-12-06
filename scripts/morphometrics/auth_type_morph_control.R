@@ -346,12 +346,22 @@ compute_type_specimen_morph_control <- function(
     if (!is.null(bb_osr)) osr_res <- bb_osr
   }
 
+  if (any(!is_t1_pure)) {
+    nb_t <- !is_t1_pure; type_morph_mahal_d2[nb_t] <- NA_real_; nearest_type_morph_taxon[nb_t] <- NA_character_
+    nearest_type_basionym[nb_t] <- NA_character_; nearest_type_basionym_d2[nb_t] <- NA_real_
+    type_morph_concordance[nb_t] <- NA_real_; is_typical_morphotype[nb_t] <- NA
+  }
   if (!is.null(flags) && !is.null(triage) && !is.null(reasons) && any(is_type_specimen)) {
     grp_vec <- if (!is.null(cda_res) && !is.null(cda_res$grouping_col)) as.character(cda_res$grouping_col) else taxa_vec
     pred_vec <- if (!is.null(cda_res) && !is.null(cda_res$predicted_taxon)) as.character(cda_res$predicted_taxon) else taxa_vec
     post_vec <- if (!is.null(cda_res) && !is.null(cda_res$posterior_prob)) suppressWarnings(as.numeric(cda_res$posterior_prob)) else rep(1.0, n)
     for (i in which(is_type_specimen)) {
       flags[i] <- FALSE
+      if (!isTRUE(is_t1_pure[i])) {
+        type_morph_mahal_d2[i] <- NA_real_; nearest_type_morph_taxon[i] <- NA_character_; nearest_type_basionym[i] <- NA_character_
+        nearest_type_basionym_d2[i] <- NA_real_; type_morph_concordance[i] <- NA_real_; is_typical_morphotype[i] <- NA
+        triage[i] <- "CLEAN"; reasons[i] <- "Verified_Tier1_Gold_Anchor"; next
+      }
       r_sp <- if (!is.na(grp_vec[i]) && nzchar(grp_vec[i])) grp_vec[i] else taxa_vec[i]
       p_sp <- if (!is.na(pred_vec[i]) && nzchar(pred_vec[i])) pred_vec[i] else r_sp
       pp <- post_vec[i]

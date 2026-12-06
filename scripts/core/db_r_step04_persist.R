@@ -205,17 +205,8 @@ fetch_step04_morphometrics_from_db <- function(
               names(hm_raw)
             )
             for (rc in raw_s03_cols) {
-              fill_pos <- if (rc %in% names(restored_map)) {
-                ok_m[!restored_map[[rc]][ok_m]]
-              } else {
-                ok_m
-              }
-              if (length(fill_pos) > 0L) {
-                if (!(rc %in% names(df))) {
-                  df[[rc]] <- hm_raw[[rc]][rep(NA_integer_, nrow(df))]
-                }
-                df[[rc]][fill_pos] <- hm_raw[[rc]][m_idx[fill_pos]]
-              }
+              if (!(rc %in% names(df))) df[[rc]] <- hm_raw[[rc]][rep(NA_integer_, nrow(df))]
+              df[[rc]][ok_m] <- hm_raw[[rc]][m_idx[ok_m]]
             }
             df <- coerce_sqlite_logical_cols(df)
           }

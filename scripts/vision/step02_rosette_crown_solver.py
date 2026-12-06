@@ -81,61 +81,51 @@ def _estimate_single_plant_crown(
             near_roots = list(root_pts)
 
     has_petiole_tip_anchor = len(petiole_tips) > 0
-    pet_tip_anchor = (
-        np.array(
-            [np.median([p[0] for p in petiole_tips]), np.median([p[1] for p in petiole_tips])],
-            dtype=np.float64,
-        )
-        if has_petiole_tip_anchor
-        else None
-    )
+    pet_tip_anchor = np.array([np.median([p[0] for p in petiole_tips]), np.median([p[1] for p in petiole_tips])], dtype=np.float64) if has_petiole_tip_anchor else None
 
     # Determine innermost p_base / petiole_6 / root coordinate anchor
     if near_roots:
-        root_anchor = np.array(
-            [np.median([p[0] for p in near_roots]), np.median([p[1] for p in near_roots])],
-            dtype=np.float64,
-        )
+        root_anchor = np.array([np.median([p[0] for p in near_roots]), np.median([p[1] for p in near_roots])], dtype=np.float64)
         dists_to_root = np.hypot(bases[:, 0] - root_anchor[0], bases[:, 1] - root_anchor[1])
         inner_idx = int(np.argmin(dists_to_root))
         innermost_base = bases[inner_idx]
-        if pet_tip_anchor is not None:
-            p_anchor = 0.50 * pet_tip_anchor + 0.35 * root_anchor + 0.15 * innermost_base
-        else:
-            p_anchor = 0.70 * root_anchor + 0.30 * innermost_base
+        p_anchor = (0.50 * pet_tip_anchor + 0.35 * root_anchor + 0.15 * innermost_base) if pet_tip_anchor is not None else (0.70 * root_anchor + 0.30 * innermost_base)
         has_root_anchor = True
+        low_m = np.ones(len(bases), dtype=bool)
     elif pet_tip_anchor is not None:
         has_root_anchor = True
         innermost_base = pet_tip_anchor.copy()
         p_anchor = pet_tip_anchor.copy()
+        low_m = np.ones(len(bases), dtype=bool)
     else:
         has_root_anchor = False
-        if np.any(valid_mask):
-            unit_dirs = vecs[valid_mask] / lengths[valid_mask, None]
+        low_m = (bases[:, 1] >= float(np.median(bases[:, 1]))) if (len(bases) >= 3 and float(np.ptp(bases[:, 1])) > 3.5 * max(mean_len, 40.0)) else np.ones(len(bases), dtype=bool)
+        c_bases, c_mask = bases[low_m], valid_mask[low_m]
+        c_med = np.median(c_bases, axis=0)
+        if np.any(c_mask):
+            unit_dirs = vecs[low_m][c_mask] / lengths[low_m][c_mask, None]
             mean_dir = np.sum(unit_dirs, axis=0)
             norm_dir = float(np.linalg.norm(mean_dir))
-            if norm_dir > 0.25 and len(bases) >= 2:
+            if norm_dir > 0.25 and len(c_bases) >= 2:
                 mean_dir = mean_dir / norm_dir
-                proj_inward = (bases - mean_base) @ mean_dir
+                proj_inward = (c_bases - c_med) @ mean_dir
                 lat_vec = np.array([-mean_dir[1], mean_dir[0]], dtype=np.float64)
-                lat_dist = np.abs((bases - mean_base) @ lat_vec)
-                scores = proj_inward - 0.35 * lat_dist
-                k_inner = max(1, int(math.ceil(0.5 * len(bases))))
-                top_idx = np.argsort(scores)[-k_inner:]
-                innermost_base = np.median(bases[top_idx], axis=0)
+                scores = proj_inward - 0.35 * np.abs((c_bases - c_med) @ lat_vec)
+                top_idx = np.argsort(scores)[-max(1, int(math.ceil(0.5 * len(c_bases)))):]
+                innermost_base = np.median(c_bases[top_idx], axis=0)
             else:
-                dists_center = np.hypot(bases[:, 0] - mean_base[0], bases[:, 1] - mean_base[1])
-                innermost_base = bases[int(np.argmin(dists_center))]
+                innermost_base = c_bases[int(np.argmin(np.hypot(c_bases[:, 0] - c_med[0], c_bases[:, 1] - c_med[1])))]
         else:
-            innermost_base = mean_base
+            innermost_base = c_med
         p_anchor = innermost_base.copy()
 
-    if int(np.sum(valid_mask)) < 2:
+    ray_mask = (valid_mask & low_m) if (not has_root_anchor and np.any(valid_mask & low_m)) else valid_mask
+    if int(np.sum(ray_mask)) < 2:
         if has_root_anchor:
             if has_petiole_tip_anchor:
                 return float(p_anchor[0]), float(p_anchor[1])
-            if int(np.sum(valid_mask)) == 1:
-                idx0 = int(np.where(valid_mask)[0][0])
+            if int(np.sum(ray_mask)) == 1:
+                idx0 = int(np.where(ray_mask)[0][0])
                 u0 = vecs[idx0] / lengths[idx0]
                 b0 = ray_origins[idx0]
                 t_root = float(np.dot(p_anchor - b0, u0))
@@ -150,7 +140,7 @@ def _estimate_single_plant_crown(
     # Each line i has normal projector P_i = w_i * (I - u_i u_i^T) passing through ray_origins[i].
     A_mat = np.zeros((2, 2), dtype=np.float64)
     b_vec = np.zeros(2, dtype=np.float64)
-    valid_indices = np.where(valid_mask)[0]
+    valid_indices = np.where(ray_mask)[0]
     unit_list = []
     for idx_i in valid_indices:
         u_i = vecs[idx_i] / lengths[idx_i]

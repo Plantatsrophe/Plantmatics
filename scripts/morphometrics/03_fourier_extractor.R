@@ -469,16 +469,18 @@ run_fourier_extraction <- function(opts) {
     }
   }
   efa_df$efd_harmonic_opt <- specimen_df$efd_harmonic_opt <- as.integer(h_opt); efa_df$efd_k95_pcs <- specimen_df$efd_k95_pcs <- as.integer(k_95)
-  specimen_df <- .propagate_step03_unboxed_otu(specimen_df, efa_df)
-  for (anm in intersect(c("ect_sym_vecs", "ect_basal_var_exp", "ect_sym_dim"), names(ect_attrs))) attr(efa_df, anm) <- ect_attrs[[anm]]
+  specimen_df <- .propagate_step03_unboxed_otu(specimen_df, efa_df); for (anm in intersect(c("ect_sym_vecs", "ect_basal_var_exp", "ect_sym_dim"), names(ect_attrs))) attr(efa_df, anm) <- ect_attrs[[anm]]
   if (exists("compute_separate_cauline_otu_track", mode = "function")) {
     specimen_df <- compute_separate_cauline_otu_track(efa_df, specimen_df, sym_names)
-    if (exists("fit_apply_step03_ontogenetic_reaction_norms", mode = "function")) { rn_post <- fit_apply_step03_ontogenetic_reaction_norms(build_clf(efa_df), specimen_df, sym_names); for (oc in intersect(c("ontogeny_ect_slope_pc1", "ontogeny_blup_r2", paste0("ECT_PC", seq_len(8L)), "solidity", "aspect_ratio", "dissection_index"), names(rn_post))) specimen_df[[oc]] <- rn_post[[oc]] }
+    if (exists("fit_apply_step03_ontogenetic_reaction_norms", mode = "function")) {
+      rn_post <- fit_apply_step03_ontogenetic_reaction_norms(build_clf(efa_df), specimen_df, sym_names)
+      for (oc in intersect(c("ontogeny_s_min", "ontogeny_s_span", "ontogeny_blup_r2", "ontogeny_efa_slope_pc1", "ontogeny_ect_slope_pc1", "ontogeny_solidity_slope", "ontogeny_ar_slope", "ontogeny_mid_curvature", sym_cols_spec, paste0("ECT_PC", seq_len(8L)), "solidity", "aspect_ratio", "dissection_index", "morph_tier_source"), names(rn_post))) specimen_df[[oc]] <- rn_post[[oc]]
+      if (!is.null(pca_fit) && length(otu_cols) >= 1L && all(otu_cols %in% names(specimen_df)) && length(vi_s <- which(stats::complete.cases(specimen_df[, otu_cols, drop = FALSE]))) > 0L) { sm_s <- sweep(as.matrix(specimen_df[vi_s, otu_cols, drop = FALSE]), 2L, pca_fit$center, "-") %*% pca_fit$rotation; for (p in seq_len(k_export)) specimen_df[vi_s, paste0("PC", p)] <- if (p <= ncol(sm_s)) round(sm_s[, p], 6) else 0.0 }
+    }
   }
   if (!exists("augment_step03_multiorgan_otu_traits", mode = "function") && exists("packera_source_once", mode = "function")) packera_source_once("scripts/morphometrics/step03_multiorgan_export_utils.R", "augment_step03_multiorgan_otu_traits", self_dirs = .s03_dir)
   if (exists("augment_step03_multiorgan_otu_traits", mode = "function")) { specimen_df <- augment_step03_multiorgan_otu_traits(specimen_df, efa_df); efa_df$log_centsize_mm <- compute_clean_physical_log_centsize_mm(efa_df) }
-  # 6. Export CSVs, SQLite Persistence & Step 03 Figures
-  exp_pcs <- paste0("PC", seq_len(k_export))
+  if (exists("quarantine_cauline_only_basal_cols_r", mode = "function")) specimen_df <- quarantine_cauline_only_basal_cols_r(specimen_df); exp_pcs <- paste0("PC", seq_len(k_export))
   lead_cols <- intersect(c("catalogNumber", "plant_individual_id", "leaf_id", "mask_is_upright", "leaf_zone", "leaf_zone_confidence", "dist_from_crown_norm", "cy_rel_plant_bbox", "pixels_per_mm", "is_calibrated_mm", "scale_source", "allometry_scale_tier", "species_standardized", "scientificName", "species_raw", "identifiedBy", "determiner_tier", "type_status", "is_type_specimen", "is_promoted_bronze", "anchor_tier_source", "authority_weight", "is_passive", "spatial_balance_weight", "efd_harmonic_opt", "efd_k95_pcs", exp_pcs, paste0("ECT_PC", seq_len(8L)), "ect_lobe_complexity", "ect_lobe_symmetry", "aspect_ratio", "circularity", "solidity", "dissection_index", "archetype_score", "petiole_length_mm", "petiole_width_mm", "blade_length_mm", "blade_width_mm", "petiole_to_blade_ratio", "lamina_trace_length_mm", "base_angle_deg", "apex_angle_deg", "lamina_curvature", "basal_cordate_index", "margin_serration_index", "margin_tooth_acuteness", "terminal_lobe_area_frac", .s03_phot_cols(efa_df), "is_abaxial_pressed_leaf", "is_dissected", "harmonic_roughness", "is_contour_outlier", "leaf_quality_weight", "area_mm2", "area_px", "centroid_size_px", "centroid_size", "log_centsize", "log_centsize_mm", "log_centsize_unboxed", "mask_source"), names(efa_df))
   efa_df <- efa_df[, c(lead_cols, setdiff(names(efa_df), lead_cols))]; for (anm in intersect(c("ect_sym_mats", "ect_sym_vecs", "ect_coo_list", "ect_basal_var_exp", "ect_sym_dim"), names(ect_attrs))) attr(efa_df, anm) <- ect_attrs[[anm]]
   spec_attrs <- attributes(specimen_df)[c("ect_basal_var_exp", "ect_cauline_var_exp")]

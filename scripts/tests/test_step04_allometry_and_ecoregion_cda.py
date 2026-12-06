@@ -165,8 +165,16 @@ class TestStep04AllometryAndEcoregionCDA(unittest.TestCase):
             self.assertTrue(allom_pdf.exists() and allom_pdf.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n")
             flags_df = pd.read_csv(flags_csv)
             self.assertEqual(len(flags_df), 40, "All 40 vouchers (including Cauline_Only_Fallback and partial AR_inv) must be retained")
-            self.assertFalse(flags_df["gmm_cluster"].isna().any(), "No voucher should have NA gmm_cluster when AR_inv is partially missing")
-            self.assertFalse(flags_df["cda_predicted_taxon"].isna().any(), "No voucher should have NA cda_predicted_taxon")
+            bas_rows = flags_df[flags_df["morph_tier_source"] != "Cauline_Only_Fallback"]
+            caul_rows = flags_df[flags_df["morph_tier_source"] == "Cauline_Only_Fallback"]
+            self.assertEqual(len(bas_rows), 37)
+            self.assertEqual(len(caul_rows), 3)
+            self.assertFalse(bas_rows["gmm_cluster"].isna().any(), "No Basal_Rosette voucher should have NA gmm_cluster when AR_inv is partially missing")
+            self.assertFalse(bas_rows["cda_predicted_taxon"].isna().any(), "No Basal_Rosette voucher should have NA cda_predicted_taxon")
+            for q_col in ("gmm_cluster", "cda_predicted_taxon", "ecoregion_cda_predicted", "ecoregion_can1", "PC1", "ECT_PC1", "solidity"):
+                if q_col in caul_rows.columns:
+                    self.assertTrue(caul_rows[q_col].isna().all(), f"Cauline_Only_Fallback must abstain (NA) on basal column {q_col}")
+            self.assertFalse(caul_rows["morphometric_outlier_flag"].astype(bool).any())
 
             # 1. Track 1: Unsupervised GMM BIC table evaluates G = 1:eff_k with Two_Delta_BIC vs G = 1
             self.assertTrue(bic_csv.exists())
@@ -180,7 +188,7 @@ class TestStep04AllometryAndEcoregionCDA(unittest.TestCase):
             )
 
             # 2. Track 1: cda_predicted_taxon is strictly Morphotype_K1..Kn (never regional_group)
-            pred_morphs = set(flags_df["cda_predicted_taxon"].dropna().astype(str))
+            pred_morphs = set(bas_rows["cda_predicted_taxon"].dropna().astype(str))
             self.assertGreaterEqual(len(pred_morphs), 2)
             for m_lbl in pred_morphs:
                 self.assertRegex(m_lbl, r"^Morphotype_K[0-9]+$")
@@ -188,7 +196,7 @@ class TestStep04AllometryAndEcoregionCDA(unittest.TestCase):
             # 3. Track 2: Supervised EPA Level III Ecoregion CDA columns in morphometric_flags.csv
             for req_col in ("ecoregion_cda_predicted", "ecoregion_cda_posterior_prob", "ecoregion_can1", "ecoregion_can2"):
                 self.assertIn(req_col, flags_df.columns)
-                self.assertFalse(flags_df[req_col].isna().any(), f"{req_col} must be populated for active + NA-projected rows")
+                self.assertFalse(bas_rows[req_col].isna().any(), f"{req_col} must be populated for Basal_Rosette active + NA-projected rows")
             pred_ecos = set(flags_df["ecoregion_cda_predicted"].dropna().astype(str))
             self.assertEqual(pred_ecos, {"Piedmont", "Middle_Atlantic_Coastal_Plain", "South_Central_Plains"})
             na_rows = flags_df[flags_df["catalogNumber"].str.startswith("DUAL_NA_")]

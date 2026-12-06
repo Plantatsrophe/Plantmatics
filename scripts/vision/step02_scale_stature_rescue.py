@@ -259,6 +259,7 @@ def sync_plant_individuals_scale_and_stature(
         return 0
     cal_by_cat: Dict[str, Tuple[int, Optional[float], str]] = {}
     basal_pids_by_cat: Dict[str, set[int]] = {}
+    bas_pet_bld_p75: Dict[Tuple[str, int], Tuple[Optional[float], Optional[float]]] = {}
     for cat_k, grp in el_df.groupby("catalogNumber", sort=False):
         cat_s = str(cat_k).strip()
         is_c = int(pd.to_numeric(grp["is_calibrated_mm"], errors="coerce").fillna(0).max() > 0)
@@ -266,9 +267,19 @@ def sync_plant_individuals_scale_and_stature(
         px_v = float(px_s.iloc[0]) if len(px_s) > 0 and float(px_s.iloc[0]) > 0.0 else None
         ss_v = str(grp["scale_source"].dropna().iloc[0] if grp["scale_source"].notna().any() else "").strip()
         cal_by_cat[cat_s] = (is_c, px_v, ss_v)
-        bas_p = set(grp.loc[grp["leaf_zone"].fillna("basal").astype(str).str.lower() == "basal", "plant_individual_id"].dropna().astype(int).tolist())
+        sub_b = grp[grp["leaf_zone"].fillna("basal").astype(str).str.lower() == "basal"]
+        bas_p = set(sub_b["plant_individual_id"].dropna().astype(int).tolist())
         if bas_p:
             basal_pids_by_cat[cat_s] = bas_p
+            for pid_b, p_sub in sub_b.groupby(sub_b["plant_individual_id"].astype(int), sort=False):
+                pv = pd.to_numeric(p_sub["petiole_length_px"], errors="coerce").dropna() if "petiole_length_px" in p_sub.columns else pd.Series(dtype=float)
+                pv = pv[pv > 0.0]
+                bv = pd.to_numeric(p_sub["blade_length_px"], errors="coerce").dropna() if "blade_length_px" in p_sub.columns else pd.Series(dtype=float)
+                bv = bv[bv > 1.0]
+                bas_pet_bld_p75[(cat_s, int(pid_b))] = (
+                    float(np.percentile(pv, 75)) if len(pv) > 0 else None,
+                    float(np.percentile(bv, 75)) if len(bv) > 0 else None,
+                )
 
     pi_df = pd.read_sql_query(
         "SELECT catalogNumber, plant_individual_id, crown_x, crown_y, rosette_centroid_x, rosette_centroid_y, "
@@ -293,42 +304,29 @@ def sync_plant_individuals_scale_and_stature(
 
         if cat_k in rescued_map and not any(pd.notna(r.get("plant_height_px")) and float(r["plant_height_px"]) > 20.0 for r in rows_c):
             for rcx, rcy, arc_px in rescued_map[cat_k]:
-                best_i = min(
-                    range(len(rows_c)),
-                    key=lambda idx: math.hypot(
-                        float(rows_c[idx].get("crown_x") or rows_c[idx].get("rosette_centroid_x") or rcx) - rcx,
-                        float(rows_c[idx].get("crown_y") or rows_c[idx].get("rosette_centroid_y") or rcy) - rcy,
-                    ),
-                )
+                best_i = min(range(len(rows_c)), key=lambda idx: math.hypot(
+                    float(rows_c[idx].get("crown_x") or rows_c[idx].get("rosette_centroid_x") or rcx) - rcx,
+                    float(rows_c[idx].get("crown_y") or rows_c[idx].get("rosette_centroid_y") or rcy) - rcy,
+                ))
                 rows_c[best_i]["plant_height_px"] = arc_px
-
         ver_heights = [float(r["plant_height_px"]) for r in rows_c if pd.notna(r.get("plant_height_px")) and float(r["plant_height_px"]) > 20.0]
         sheet_h_px = float(np.median(ver_heights)) if ver_heights else None
         bas_set = basal_pids_by_cat.get(cat_k, set())
-
         for r in rows_c:
             pid_i = int(r["plant_individual_id"])
-            h_px = float(r["plant_height_px"]) if pd.notna(r.get("plant_height_px")) and float(r["plant_height_px"]) > 20.0 else None
-            if h_px is None and sheet_h_px is not None and pid_i in bas_set:
-                h_px = sheet_h_px
-
+            h_px = float(r["plant_height_px"]) if pd.notna(r.get("plant_height_px")) and float(r["plant_height_px"]) > 20.0 else (sheet_h_px if pid_i in bas_set else None)
             def _conv(val_raw: Any, div: float, dec: int, allow_zero: bool = False) -> Optional[float]:
                 if not use_cal or val_raw is None or pd.isna(val_raw):
                     return None
                 fv = float(val_raw)
-                if not math.isfinite(fv) or (fv < 0.0 if allow_zero else fv <= 0.0):
-                    return None
-                return round(fv / div, dec)
-
+                return round(fv / div, dec) if (math.isfinite(fv) and (fv >= 0.0 if allow_zero else fv > 0.0)) else None
             h_mm = _conv(h_px, float(px_v or 1.0), 2)
             h_cm = round(h_mm / 10.0, 3) if h_mm is not None else None
-            pet_mm = _conv(r.get("petiole_length_px"), float(px_v or 1.0), 3, allow_zero=True)
-            pw_mm = _conv(r.get("petiole_width_px"), float(px_v or 1.0), 4)
-            bl_mm = _conv(r.get("blade_length_px"), float(px_v or 1.0), 3)
-            bl_px = float(r["blade_length_px"]) if pd.notna(r.get("blade_length_px")) and float(r["blade_length_px"]) > 1.0 else None
-            s_rat = round(h_px / bl_px, 4) if (h_px is not None and bl_px is not None) else (
-                float(r["scape_to_basal_leaf_ratio"]) if pd.notna(r.get("scape_to_basal_leaf_ratio")) else None
-            )
+            pet_mm, pw_mm, bl_mm = _conv(r.get("petiole_length_px"), float(px_v or 1.0), 3, allow_zero=True), _conv(r.get("petiole_width_px"), float(px_v or 1.0), 4), _conv(r.get("blade_length_px"), float(px_v or 1.0), 3)
+            fb_pet, fb_bld = bas_pet_bld_p75.get((cat_k, pid_i), (None, None))
+            pet_px = float(r["petiole_length_px"]) if (pid_i in bas_set and pd.notna(r.get("petiole_length_px")) and float(r["petiole_length_px"]) > 0.0) else fb_pet
+            bl_px = float(r["blade_length_px"]) if (pid_i in bas_set and pd.notna(r.get("blade_length_px")) and float(r["blade_length_px"]) > 1.0) else fb_bld
+            s_rat = round(h_px / (pet_px + bl_px), 4) if (pid_i in bas_set and h_px is not None and pet_px is not None and pet_px > 0.0 and bl_px is not None and bl_px > 1.0) else None
             updates.append((h_px, h_mm, h_cm, pet_mm, pw_mm, bl_mm, s_rat, cat_k, pid_i))
 
     if updates:
@@ -361,8 +359,8 @@ def sync_plant_individuals_scale_and_stature(
                         u_row = upd_map[rk]
                         if "plant_height_cm" in r_df.columns:
                             r_df.at[idx_r, "plant_height_cm"] = u_row[2] if u_row[2] is not None else np.nan
-                        if "scape_to_basal_leaf_ratio" in r_df.columns and u_row[6] is not None:
-                            r_df.at[idx_r, "scape_to_basal_leaf_ratio"] = u_row[6]
+                        if "scape_to_basal_leaf_ratio" in r_df.columns:
+                            r_df.at[idx_r, "scape_to_basal_leaf_ratio"] = u_row[6] if u_row[6] is not None else np.nan
                 extra_rows = []
                 for (ck, pk), u_row in upd_map.items():
                     if (ck, pk) not in seen_keys and u_row[2] is not None:

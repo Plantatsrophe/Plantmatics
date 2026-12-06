@@ -68,7 +68,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     morph_is_taxon <- .is_valid_packera_taxon_step07(morph_sp, bg_ctx$active_taxa); edaph_is_taxon <- .is_valid_packera_taxon_step07(edaph_sp, bg_ctx$active_taxa)
     rf_is_taxon <- .is_valid_packera_taxon_step07(rf_sp, bg_ctx$active_taxa); sec_is_taxon <- .is_valid_packera_taxon_step07(cda_sec_taxon, bg_ctx$active_taxa)
     m_tier_src <- mv$m_tier_src_dv[i]; n_t1_i <- mv$n_t1_dv[i]
-    is_tier1_pure_morph <- (is.na(m_tier_src) || !nzchar(m_tier_src) || m_tier_src == "Basal_Rosette") && (is.na(n_t1_i) || n_t1_i >= 1L); is_tier1_pure_i <- is_tier1_pure_morph
+    is_tier1_pure_morph <- (is.na(m_tier_src) || !nzchar(m_tier_src) || m_tier_src == "Basal_Rosette") && (is.na(n_t1_i) || n_t1_i >= 1L); is_tier1_pure_i <- is_tier1_pure_morph; ok_bas_m_i <- is_tier1_pure_i || isTRUE(mv$has_observed_or_sheet_morph[i])
 
     is_type_specimen_i <- isTRUE(mv$is_type_dv[i])
     type_stat_i <- if (!is.na(mv$type_stat_dv[i]) && nzchar(trimws(mv$type_stat_dv[i])) && tolower(trimws(mv$type_stat_dv[i])) != "none") trimws(mv$type_stat_dv[i]) else "TYPE"
@@ -106,10 +106,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
     edaph_strong_support <- has_obs_edaph_i && ((is.finite(rf_prob) && rf_prob >= 0.55) || (!is.finite(rf_prob) && ((is.finite(d_edaph) && d_edaph < 0.35) || (is.finite(edaph_z) && edaph_z > 2.0))))
     eff_cda_prob <- if (is.finite(mv$cda_oof_p_dv[i]) && is.finite(cda_prob)) min(cda_prob, mv$cda_oof_p_dv[i]) else if (is.finite(mv$cda_oof_p_dv[i])) mv$cda_oof_p_dv[i] else cda_prob
-    morph_edaph_alt_agree <- (!is.null(morph_sp) && morph_is_taxon && morph_sp != given_sp && ((edaph_is_taxon && edaph_sp == morph_sp && edaph_strong_support) || (!is.na(nt_e_i) && nt_e_i == morph_sp && is.finite(te_z_i) && te_z_i > 2.0)) && (is.na(eff_cda_prob) || eff_cda_prob >= 0.55))
-    type_morph_alt_agree <- (!is.null(morph_sp) && morph_is_taxon && morph_sp != given_sp && !is.na(nt_m_i) && nt_m_i == morph_sp && (!is.na(eff_cda_prob) && eff_cda_prob >= 0.85))
+    morph_edaph_alt_agree <- ok_bas_m_i && (!is.null(morph_sp) && morph_is_taxon && morph_sp != given_sp && ((edaph_is_taxon && edaph_sp == morph_sp && edaph_strong_support) || (!is.na(nt_e_i) && nt_e_i == morph_sp && is.finite(te_z_i) && te_z_i > 2.0)) && (is.na(eff_cda_prob) || eff_cda_prob >= 0.55))
+    type_morph_alt_agree <- ok_bas_m_i && (!is.null(morph_sp) && morph_is_taxon && morph_sp != given_sp && !is.na(nt_m_i) && nt_m_i == morph_sp && (!is.na(eff_cda_prob) && eff_cda_prob >= 0.85))
     both_alt_agree <- morph_edaph_alt_agree || type_morph_alt_agree
-    type_synonymy_agree <- (!is.null(morph_sp) && morph_is_taxon && morph_sp != given_sp && is.finite(cda_prob) && cda_prob >= 0.80 && ((edaph_is_taxon && edaph_sp == morph_sp && edaph_strong_support) || (!is.na(nt_e_i) && nt_e_i == morph_sp) || (!is.na(nt_m_i) && nt_m_i == morph_sp && cda_prob >= 0.85)))
+    type_synonymy_agree <- ok_bas_m_i && (!is.null(morph_sp) && morph_is_taxon && morph_sp != given_sp && is.finite(cda_prob) && cda_prob >= 0.80 && ((edaph_is_taxon && edaph_sp == morph_sp && edaph_strong_support) || (!is.na(nt_e_i) && nt_e_i == morph_sp) || (!is.na(nt_m_i) && nt_m_i == morph_sp && cda_prob >= 0.85)))
 
     if (is_type_specimen_i) {
       alt_cands <- stats::na.omit(c(if (morph_is_taxon && morph_sp != given_sp) morph_sp else NA_character_, if (edaph_is_taxon && edaph_sp != given_sp && edaph_strong_support) edaph_sp else NA_character_, if (!is.na(nt_m_i) && nt_m_i != given_sp) nt_m_i else NA_character_, if (!is.na(nt_e_i) && nt_e_i != given_sp) nt_e_i else NA_character_))
@@ -178,12 +178,12 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       if (nt_e_vote == rf_vote) nt_e_vote else if (is.finite(te_z_i) && te_z_i > 2.5 && (!is.finite(rf_prob) || rf_prob < 0.70)) nt_e_vote else if (is.finite(rf_prob) && rf_prob >= 0.70) rf_vote else NA_character_
     } else if (!is.na(nt_e_vote)) nt_e_vote else rf_vote
     deviates_from_given_type <- (is.finite(tm_d2_i) && tm_d2_i > tm_chisq95_i) || (is.finite(mv$tm_conc_dv[i]) && mv$tm_conc_dv[i] < 0.25) || (is.finite(te_z_i) && te_z_i > 2.0)
-    severe_dual_excl <- !is_intra && (n_known_taxa >= 6L) && !is_type_specimen_i && !morph_concordant_self &&
+    severe_dual_excl <- ok_bas_m_i && !is_intra && (n_known_taxa >= 6L) && !is_type_specimen_i && !morph_concordant_self &&
       is.finite(self_d2_eff) && (self_d2_eff > stats::qchisq(0.995, df = self_df_i)) &&
       is.finite(edaph_z_i) && (edaph_z_i > 2.5) && is.finite(te_z_i) && (te_z_i > 4.0) &&
       !is.na(vote_morph) && (vote_morph != given_sp) && !is.na(vote_edaph) && (vote_edaph != given_sp) && deviates_from_given_type
     gold_pk_infra <- (det_t == "Tier_1_Gold") && !is.na(mv$conc_syn_dv[i]) && (trimws(mv$conc_syn_dv[i]) == "Infraspecific_Taxon") && grepl("^packera[[:space:]]+[a-z-]+[[:space:]]+(var|subsp|ssp)[.]?[[:space:]]+[a-z-]+", tolower(raw_sp))
-    type_control_reassign <- !gold_pk_infra && ((!is_type_specimen_i && !morph_concordant_self && outside_self_morph_95 && (!isTRUE(typ_m_i) || (is.finite(tm_d2_i) && tm_d2_i > tm_chisq95_i)) &&
+    type_control_reassign <- ok_bas_m_i && !gold_pk_infra && ((!is_type_specimen_i && !morph_concordant_self && outside_self_morph_95 && (!isTRUE(typ_m_i) || (is.finite(tm_d2_i) && tm_d2_i > tm_chisq95_i)) &&
       !is.na(vote_morph) && !is.na(vote_edaph) && (vote_morph == vote_edaph) && (vote_morph != given_sp) && deviates_from_given_type) || severe_dual_excl)
     type_control_target_sp <- if (severe_dual_excl && (vote_morph != vote_edaph)) {
       rk_sd <- .rank_sympatric_congeners_ctx(i, given_sp, morph_sp, cda_prob, cda_sec_taxon, cda_sec, edaph_sp, edaph_is_taxon, rf_sp, rf_is_taxon, rf_prob, min_cong_tx_i, nt_m_i, nt_e_i, te_z_i, FALSE, NA_character_, NA_real_, cl_ctx, bg_ctx, mv, FALSE)
@@ -275,7 +275,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     edaph_contradicts_morph <- has_obs_edaph_i && is_single_ramet_sheet && edaph_is_taxon && (edaph_sp == given_sp) && (rf_sp == given_sp) &&
       ((is.finite(rf_prob) && rf_prob >= 0.80) || (!is.finite(rf_prob) && is.finite(d_edaph) && d_edaph >= 0.70)) && (is.na(eff_cda_prob) || eff_cda_prob < 0.88) && (!is.finite(sym_bf_i) || sym_bf_i < 25.0) &&
       (!is.finite(d_edaph) || d_edaph >= 0.65) && !sec_organ_supports_alt && !exs_supports_alt
-    gold_bf_reassign <- !is_intra && !is_type_specimen_i && sym_in_95_i && !exs_supports_given && !geno_supports_given && !osr_gold_eco_lock && (
+    gold_bf_reassign <- ok_bas_m_i && !is_intra && !is_type_specimen_i && sym_in_95_i && !exs_supports_given && !geno_supports_given && !osr_gold_eco_lock && (
       if (det_t == "Tier_1_Gold") (outside_self_morph_95 && !vestiture_supports_given && is.finite(sym_bf_i) && sym_bf_i >= 40.0 && any_non_outline_supports_alt && !eco_supports_given)
       else if (det_t == "Tier_2_Silver") ((is_tier1_pure_i && is.finite(sym_bf_i) && sym_bf_i >= 25.0 && is.finite(sym_pp_i) && sym_pp_i >= 0.85 && !edaph_contradicts_morph && !eco_supports_given) || (is.finite(sym_bf_i) && sym_bf_i >= 12.0 && is.finite(sym_pp_i) && sym_pp_i >= 0.75 && any_non_outline_supports_alt))
       else ((is_tier1_pure_i && is.finite(sym_bf_i) && sym_bf_i >= 15.0 && is.finite(sym_pp_i) && sym_pp_i >= 0.80 && !edaph_contradicts_morph) || (is.finite(sym_bf_i) && sym_bf_i >= 7.5 && is.finite(sym_pp_i) && sym_pp_i >= 0.65 && any_non_outline_supports_alt)))
@@ -287,9 +287,9 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
     hyb_lbl_i <- paste(stats::na.omit(c(raw_sp, mv$verb_conc_dv[i])), collapse = " | ")
     has_hyb_formula_i <- grepl("[A-Z][a-z]*\\.?[[:space:]]+[a-z][a-z-]+([[:space:]]*×[[:space:]]*|[[:space:]]+[xX][[:space:]]+)([A-Z][a-z]*\\.?[[:space:]]+)?[a-z][a-z-]+", hyb_lbl_i) || (!is.na(mv$conc_syn_dv[i]) && trimws(mv$conc_syn_dv[i]) == "Hybrid_Formula")
-    single_morph_reassign <- !is_intra && morph_is_taxon && (morph_sp != given_sp) && !is.na(eff_cda_prob) && (eff_cda_prob >= if (is_tier1_pure_i) cda_cut else max(0.85, cda_cut)) && !edaph_contradicts_morph && tier_authority_gate_ok
+    single_morph_reassign <- ok_bas_m_i && !is_intra && morph_is_taxon && (morph_sp != given_sp) && !is.na(eff_cda_prob) && (eff_cda_prob >= if (is_tier1_pure_i) cda_cut else max(0.85, cda_cut)) && !edaph_contradicts_morph && tier_authority_gate_ok
     eff_triple_conflict <- !is_intra && (triage_cat == "Severe_Triple_Stream_Conflict") && outside_self_morph_95 && (both_alt_agree || morph_edaph_alt_agree || single_morph_reassign || congener_osr_reassign) && tier_authority_gate_ok
-    morph_corrupt_cand <- !is_intra && is_mo_flag && morph_is_taxon && (morph_sp != given_sp) && (!is.na(eff_cda_prob) && eff_cda_prob >= (if (is_tier1_pure_i) max(0.68, cda_cut) else 0.85)) && !edaph_contradicts_morph && tier_authority_gate_ok
+    morph_corrupt_cand <- ok_bas_m_i && !is_intra && is_mo_flag && morph_is_taxon && (morph_sp != given_sp) && (!is.na(eff_cda_prob) && eff_cda_prob >= (if (is_tier1_pure_i) max(0.68, cda_cut) else 0.85)) && !edaph_contradicts_morph && tier_authority_gate_ok
     geno_uncontradicted_reassign <- !is_type_specimen_i && !is_sensu_stricto_locked_i && geno_unilat_tier_ok && geno_strong_i && (geno_sp_i != given_sp) && (geno_prob_i >= if (geno_g1_direct) 0.85 else 0.92) && !(morph_concordant_self && eco_supports_given)
     defer_hyb_formula_to_stage2 <- !is_intra && bg_ctx$can_evaluate_hybrids && has_hyb_formula_i && !exs_conflict_reassign && !geno_uncontradicted_reassign && (!is.finite(cda_prob) || cda_prob < 0.80)
     has_caul_sec_i <- !is_tier1_pure_i && !is.null(bg_ctx$sec_organ_mat) && any(is.finite(bg_ctx$sec_organ_mat[i, ]))

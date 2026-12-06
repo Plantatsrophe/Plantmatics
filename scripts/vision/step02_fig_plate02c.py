@@ -451,34 +451,27 @@ def render_plate02c_multiorgan_anatomy(
                   fontsize=7.2, frameon=True, facecolor="#FAFAF8", edgecolor="#CBD5E1", title="Taxon / Group & Interval Key (Shared Across Panels A, B, C & D)", title_fontsize=7.8)
 
     # Panel C: Plant Stature & Petiole Architecture (Geodesic Plant Height + Native LM3 Petiole Length)
+    bas_leaf_df = leaf_df[leaf_df["zone_clean"] == "basal"] if ("zone_clean" in leaf_df.columns and (leaf_df["zone_clean"] == "basal").any()) else leaf_df
     gs_c = gs[2, 0].subgridspec(1, 2, wspace=0.10)
     ax_c1 = fig.add_subplot(gs_c[0, 0])
     has_pht = len(plant_df) > 0 and "plant_height_cm" in plant_df.columns and pd.to_numeric(plant_df["plant_height_cm"], errors="coerce").notna().sum() >= 3
     if has_pht:
-        ord_c = _draw_1d_intervals_py(
-            ax_c1, plant_df, "_grp", "plant_height_cm", groups, style_map, is_focal,
-            "C1. Geodesic Plant Height", "Height (cm)",
-        )
-        pet_src = plant_df if ("petiole_length_mm" in plant_df.columns and pd.to_numeric(plant_df["petiole_length_mm"], errors="coerce").notna().sum() >= 3) else leaf_df
+        ord_c = _draw_1d_intervals_py(ax_c1, plant_df, "_grp", "plant_height_cm", groups, style_map, is_focal, "C1. Geodesic Plant Height", "Height (cm)")
+        pet_src = plant_df if ("petiole_length_mm" in plant_df.columns and pd.to_numeric(plant_df["petiole_length_mm"], errors="coerce").notna().sum() >= 3) else bas_leaf_df
         _draw_1d_intervals_py(
             fig.add_subplot(gs_c[0, 1], sharey=ax_c1), pet_src, "_grp", "petiole_length_mm", groups, style_map, is_focal,
-            "C2. Basal Petiole Length", "Petiole (mm)",
-            fixed_order=(ord_c if ord_c else None), hide_yticklabels=bool(ord_c),
+            "C2. Basal Petiole Length", "Petiole (mm)", fixed_order=(ord_c if ord_c else None), hide_yticklabels=bool(ord_c),
         )
     else:
-        ord_c = _draw_1d_intervals_py(
-            ax_c1, repro_h, "_grp", "involucre_height_mm", groups, style_map, is_focal,
-            "C1. Involucre Height", "Height (mm)",
-        )
+        ord_c = _draw_1d_intervals_py(ax_c1, repro_h, "_grp", "involucre_height_mm", groups, style_map, is_focal, "C1. Involucre Height", "Height (mm)")
         _draw_1d_intervals_py(
             fig.add_subplot(gs_c[0, 1], sharey=ax_c1), repro_h, "_grp", "corymb_peduncle_spacing_mm", groups, style_map, is_focal,
-            "C2. Corymb Spacing", "Peduncle Spacing (mm)",
-            fixed_order=(ord_c if ord_c else None), hide_yticklabels=bool(ord_c),
+            "C2. Corymb Spacing", "Peduncle Spacing (mm)", fixed_order=(ord_c if ord_c else None), hide_yticklabels=bool(ord_c),
         )
 
     # Panel D: Margin & Dissection Architecture (Sinus Indentation vs. Lateral Lobe Count)
     _draw_2d_iqr_centroids_py(
-        fig.add_subplot(gs[2, 1]), leaf_df, "_grp",
+        fig.add_subplot(gs[2, 1]), bas_leaf_df, "_grp",
         "sinus_indentation_ratio", "lateral_lobe_count", groups, style_map, is_focal,
         "D. Leaf Margin & Sinus Dissection (Medians ± IQR)",
         "Sinus Indentation Ratio (0=Entire, 1=Deeply Pinnatifid)", "Lateral Lobe Count",

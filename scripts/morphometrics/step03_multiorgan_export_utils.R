@@ -146,28 +146,36 @@ augment_step03_multiorgan_otu_traits <- function(specimen_df, leaf_df) {
       ko <- !(out_l[idx] & !typ_l[idx]); if (any(ko)) idx <- idx[ko]
       bas_idx <- idx[is.na(lz_l[idx]) | lz_l[idx] == "basal"]
       cau_idx <- idx[!is.na(lz_l[idx]) & lz_l[idx] == "cauline"]
-      use_idx <- if (length(bas_idx) > 0L) bas_idx else idx
-      if (!is.null(c1_v)) mat[k, "abs_C1_med"] <- .s03_safe_med(abs(c1_v[use_idx]), 6L)
-      if (!is.null(b2_v)) mat[k, "abs_B2_med"] <- .s03_safe_med(abs(b2_v[use_idx]), 6L)
-      if (!is.null(bw_v)) { mat[k, "bas_blade_wid_q75"] <- .s03_safe_q75(bw_v[use_idx]); mat[k, "bas_blade_wid_iqr"] <- .s03_safe_iqr(bw_v[use_idx]) }
-      if (length(bas_idx) > 0L && (is.na(mts_s[i]) || mts_s[i] != "Cauline_Only_Fallback") && !is.null(bl_v)) {
-        pet_add <- if (!is.null(pl_v)) ifelse(is.finite(pl_v[bas_idx]) & pl_v[bas_idx] > 0, pl_v[bas_idx], 0.0) else 0.0
-        tb_i <- .s03_safe_q75(bl_v[bas_idx] + pet_add); mat[k, "total_basal_leaf_length_mm"] <- tb_i
-        if (is.finite(tb_i)) {
-          rs_i <- NA_real_
-          if (length(bas_idx) >= 2L && !is.null(bx1_v) && !is.null(bx2_v) && !is.null(by1_v) && !is.null(by2_v) && !is.null(ppm_v)) {
-            ok_b <- is.finite(bx1_v[bas_idx]) & is.finite(bx2_v[bas_idx]) & is.finite(by1_v[bas_idx]) & is.finite(by2_v[bas_idx]) & is.finite(ppm_v[bas_idx])
-            if (sum(ok_b) >= 2L) {
-              bi <- bas_idx[ok_b]; raw_sp <- sqrt((max(bx2_v[bi]) - min(bx1_v[bi]))^2 + (max(by2_v[bi]) - min(by1_v[bi]))^2) / stats::median(ppm_v[bi])
-              rs_i <- round(min(max(raw_sp, tb_i), 2.5 * tb_i), 3)
+      has_bas <- (length(bas_idx) > 0L) && (is.na(mts_s[i]) || mts_s[i] != "Cauline_Only_Fallback")
+      if (has_bas) {
+        if (!is.null(c1_v)) mat[k, "abs_C1_med"] <- .s03_safe_med(abs(c1_v[bas_idx]), 6L)
+        if (!is.null(b2_v)) mat[k, "abs_B2_med"] <- .s03_safe_med(abs(b2_v[bas_idx]), 6L)
+        if (!is.null(bw_v)) { mat[k, "bas_blade_wid_q75"] <- .s03_safe_q75(bw_v[bas_idx]); mat[k, "bas_blade_wid_iqr"] <- .s03_safe_iqr(bw_v[bas_idx]) }
+        if (!is.null(bl_v)) {
+          pet_add <- if (!is.null(pl_v)) ifelse(is.finite(pl_v[bas_idx]) & pl_v[bas_idx] > 0, pl_v[bas_idx], 0.0) else 0.0
+          tb_i <- .s03_safe_q75(bl_v[bas_idx] + pet_add); mat[k, "total_basal_leaf_length_mm"] <- tb_i
+          if (is.finite(tb_i)) {
+            rs_i <- NA_real_
+            if (length(bas_idx) >= 2L && !is.null(bx1_v) && !is.null(bx2_v) && !is.null(by1_v) && !is.null(by2_v) && !is.null(ppm_v)) {
+              ok_b <- is.finite(bx1_v[bas_idx]) & is.finite(bx2_v[bas_idx]) & is.finite(by1_v[bas_idx]) & is.finite(by2_v[bas_idx]) & is.finite(ppm_v[bas_idx])
+              if (sum(ok_b) >= 2L) {
+                bi <- bas_idx[ok_b]; raw_sp <- sqrt((max(bx2_v[bi]) - min(bx1_v[bi]))^2 + (max(by2_v[bi]) - min(by1_v[bi]))^2) / stats::median(ppm_v[bi])
+                rs_i <- round(min(max(raw_sp, tb_i), 2.5 * tb_i), 3)
+              }
             }
+            mat[k, "rosette_span_mm"] <- if (is.finite(rs_i)) rs_i else round(1.65 * tb_i, 3)
           }
-          mat[k, "rosette_span_mm"] <- if (is.finite(rs_i)) rs_i else round(1.65 * tb_i, 3)
+        }
+        if (!is.null(bci_v)) { bf <- bci_v[bas_idx]; bf <- bf[is.finite(bf)]; if (length(bf) > 0L) mat[k, "bas_bci_max"] <- round(max(bf), 4) }
+        if (!is.null(ect1_v)) mat[k, "rosette_ECT1_iqr"] <- .s03_safe_iqr(ect1_v[bas_idx])
+      }
+      for (vc in vm_present) {
+        if (identical(vc, "auriculate_clasping_score")) {
+          if (length(cau_idx) > 0L) mat[k, vc] <- .s03_safe_med(vm_vecs[[vc]][cau_idx], 4L)
+        } else if (has_bas) {
+          mat[k, vc] <- .s03_safe_med(vm_vecs[[vc]][bas_idx], 4L)
         }
       }
-      if (!is.null(bci_v)) { bf <- bci_v[use_idx]; bf <- bf[is.finite(bf)]; if (length(bf) > 0L) mat[k, "bas_bci_max"] <- round(max(bf), 4) }
-      if (!is.null(ect1_v)) mat[k, "rosette_ECT1_iqr"] <- .s03_safe_iqr(ect1_v[use_idx])
-      for (vc in vm_present) { t_idx <- if (identical(vc, "auriculate_clasping_score") && length(cau_idx) > 0L) cau_idx else use_idx; mat[k, vc] <- .s03_safe_med(vm_vecs[[vc]][t_idx], 4L) }
     }
     mat
   }

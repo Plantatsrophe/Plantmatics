@@ -80,10 +80,9 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   corymb_peduncle_spacing_mm = "Corymb Peduncle Spacing (mm)", corymb_span_mm = "Corymb Span (mm)", phyllary_tip_melanism_l = "Phyllary Tip Melanism (L*)"
 )
 
-.pretty_s06_axis_label <- function(col_name) {
-  if (col_name %in% names(.S06_AXIS_LABELS)) return(unname(.S06_AXIS_LABELS[[col_name]]))
-  gsub("_+", " ", col_name)
-}
+.S06_NON_BASAL_TRAITS <- c("involucre_height_mm", "corymb_peduncle_spacing_mm", "corymb_span_mm", "plant_height_cm", "auriculate_clasping_score", "heteroblasty_ect_distance", "capitula_count", "log1p_capitulum_count", "phyllary_tip_melanism_l", "root_spread_ar", "stolon_bridge_score")
+.s06_basal_mask <- function(df) if ("morph_tier_source" %in% names(df)) is.na(df$morph_tier_source) | !(trimws(as.character(df$morph_tier_source)) %in% c("Cauline_Only_Fallback", "Transitional_Passive")) else rep(TRUE, nrow(df))
+.pretty_s06_axis_label <- function(col_name) if (col_name %in% names(.S06_AXIS_LABELS)) unname(.S06_AXIS_LABELS[[col_name]]) else gsub("_+", " ", col_name)
 
 select_stage06_separating_eco_axes <- function(df, lineage_vec, key_df = NULL, max_axes = 2L, max_cor = 0.70) {
   valid_lin <- sort(unique(stats::na.omit(lineage_vec)))
@@ -104,8 +103,7 @@ select_stage06_separating_eco_axes <- function(df, lineage_vec, key_df = NULL, m
 
   ed_ok <- if ("is_edaphic_eligible_coord" %in% names(df)) (!is.na(df$is_edaphic_eligible_coord) & as.logical(df$is_edaphic_eligible_coord)) else rep(TRUE, nrow(df))
   anth_ok <- if ("is_active_anthesis" %in% names(df)) (!is.na(df$is_active_anthesis) & as.logical(df$is_active_anthesis)) else rep(TRUE, nrow(df))
-  ed_pat <- "soil|bedrock|lithic|wetland|ilr_|topo_|elev|ultramafic|carbonate"
-  ph_pat <- "doy"
+  ed_pat <- "soil|bedrock|lithic|wetland|ilr_|topo_|elev|ultramafic|carbonate"; ph_pat <- "doy"; bas_ok <- .s06_basal_mask(df)
 
   eval_pool <- function(cols, domain_tag) {
     rows <- list()
@@ -113,7 +111,7 @@ select_stage06_separating_eco_axes <- function(df, lineage_vec, key_df = NULL, m
       v <- suppressWarnings(as.numeric(df[[cl]]))
       mask_dom <- if (domain_tag == "ecological" && grepl(ed_pat, cl, ignore.case = TRUE)) ed_ok
         else if (domain_tag == "ecological" && grepl(ph_pat, cl, ignore.case = TRUE)) anth_ok
-        else rep(TRUE, nrow(df))
+        else if (domain_tag == "morphological" && !(cl %in% .S06_NON_BASAL_TRAITS)) bas_ok else rep(TRUE, nrow(df))
       ok <- !is.na(lineage_vec) & mask_dom & is.finite(v)
       cnts <- table(factor(lineage_vec[ok], levels = valid_lin))
       if (any(cnts < 4L) || stats::sd(v[ok]) <= 1e-6) next
@@ -326,7 +324,7 @@ render_lineage_diagnosability_png <- function(
   g_leg <- ggplot2::guide_legend(nrow = if (G >= 4L) 2L else 1L, byrow = TRUE)
 
   # Panel A: 1D CV1 density + hollow specimen strip when G == 2; 2D CV1 vs CV2 when G >= 3
-  ok_a1 <- !is.na(lineage_vec) & is.finite(oof_res$cv1)
+  bas_m_fig <- .s06_basal_mask(df); ok_a1 <- !is.na(lineage_vec) & bas_m_fig & is.finite(oof_res$cv1)
   if (G == 2L) {
     df_a <- data.frame(cv1 = oof_res$cv1[ok_a1], lineage = factor(lineage_vec[ok_a1], levels = valid_lin))
     p1 <- ggplot2::ggplot(df_a, ggplot2::aes(x = .data$cv1, color = .data$lineage, fill = .data$lineage)) +
@@ -361,11 +359,11 @@ render_lineage_diagnosability_png <- function(
   ax <- sep_axes_res$axes
   p2 <- NULL
   if (length(ax) >= 2L && all(ax[1:2] %in% names(df))) {
-    xv <- suppressWarnings(as.numeric(df[[ax[1L]]]))
-    yv <- suppressWarnings(as.numeric(df[[ax[2L]]]))
+    st_b <- sep_axes_res$stats_df; m_ax <- if (is.data.frame(st_b) && "domain" %in% names(st_b)) st_b$axis[st_b$domain == "morphological"] else character(0)
+    xv <- suppressWarnings(as.numeric(df[[ax[1L]]])); if ((ax[1L] %in% m_ax) && !(ax[1L] %in% .S06_NON_BASAL_TRAITS)) xv[!bas_m_fig] <- NA_real_
+    yv <- suppressWarnings(as.numeric(df[[ax[2L]]])); if ((ax[2L] %in% m_ax) && !(ax[2L] %in% .S06_NON_BASAL_TRAITS)) yv[!bas_m_fig] <- NA_real_
     ok_b <- !is.na(lineage_vec) & is.finite(xv) & is.finite(yv)
     if (sum(ok_b) >= 8L) {
-      st_b <- sep_axes_res$stats_df
       r1 <- st_b[st_b$axis == ax[1L], , drop = FALSE]; r2 <- st_b[st_b$axis == ax[2L], , drop = FALSE]
       e1 <- if (nrow(r1) >= 1L) sprintf("eta2=%.2f", r1$eta2_h[1L]) else ""
       e2 <- if (nrow(r2) >= 1L) sprintf("eta2=%.2f", r2$eta2_h[1L]) else ""
@@ -400,8 +398,8 @@ render_lineage_diagnosability_png <- function(
     if (nrow(top_k) >= 1L) {
       c_rows <- list()
       for (ri in seq_len(nrow(top_k))) {
-        tr <- as.character(top_k$trait_name[ri])
-        vv <- suppressWarnings(as.numeric(df[[tr]]))
+        tr <- as.character(top_k$trait_name[ri]); vv <- suppressWarnings(as.numeric(df[[tr]]))
+        if (!(tr %in% .S06_NON_BASAL_TRAITS)) vv[!bas_m_fig] <- NA_real_
         ok_t <- !is.na(lineage_vec) & is.finite(vv)
         if (sum(ok_t) < 6L || stats::sd(vv[ok_t]) <= 1e-6) next
         zv <- (vv - stats::median(vv[ok_t])) / max(1.4826 * stats::mad(vv[ok_t], constant = 1.0), stats::sd(vv[ok_t]), 1e-6)

@@ -97,9 +97,7 @@ screen_regime_stratified_mcd_outliers <- function(
   if (!is.null(zone_vec) && length(zone_vec) == n) {
     zn_norm <- tolower(trimws(as.character(zone_vec)))
     is_caul_z <- !is.na(zn_norm) & (zn_norm == "cauline")
-    if (sum(is_caul_z) >= 25L && sum(!is_caul_z) >= 25L) {
-      regimes <- paste0(ifelse(is_caul_z, "Cauline_", "Basal_"), regimes)
-    }
+    if (any(is_caul_z)) regimes <- paste0(ifelse(is_caul_z, "Cauline_", "Basal_"), regimes)
   }
 
   old_seed <- if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) {

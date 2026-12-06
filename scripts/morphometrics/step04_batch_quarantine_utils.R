@@ -17,8 +17,7 @@ STEP04_RETIRED_VESTITURE_REGEX <- "^(vest_|axil_wool_|phyllary_glcm_contrast|bla
 STEP04_TIER2_LEAF_RAW <- c(
   "ECT_PC4", "ECT_PC5", "ECT_PC6", "ECT_PC7", "ECT_PC8",
   "abs_C1_med", "abs_B2_med", "bas_blade_wid_q75", "bas_blade_wid_iqr",
-  "bas_bci_max", "rosette_ECT1_iqr", "auriculate_clasping_score",
-  "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm"
+  "bas_bci_max", "rosette_ECT1_iqr", "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm"
 )
 
 STEP04_TIER2_ORGAN_RAW <- c(
@@ -105,7 +104,7 @@ add_step04_log_size_and_tier2_cols <- function(closed_df, ref_idx) {
   if (length(vis_t2) > 0L && exists("apply_eb_institution_batch_centering", mode = "function")) {
     closed_df <- apply_eb_institution_batch_centering(closed_df, target_cols = vis_t2, min_inst_n = 10L)
   }
-  std_targets <- unique(intersect(c(STEP04_LOG_SIZE_RAW, STEP04_TIER2_LEAF_RAW, STEP04_TIER2_ORGAN_RAW), names(closed_df)))
+  std_targets <- unique(intersect(c(STEP04_LOG_SIZE_RAW, STEP04_TIER2_LEAF_RAW, STEP04_TIER2_ORGAN_RAW, "auriculate_clasping_score"), names(closed_df)))
   for (col_nm in std_targets) {
     vv <- suppressWarnings(as.numeric(closed_df[[col_nm]])); closed_df[[col_nm]] <- vv
     vf <- which(is.finite(vv)); if (length(vf) < 5L) next
@@ -200,16 +199,17 @@ evaluate_step04_batch_quarantine <- function(df, cand_cols, ref_mask = NULL, phy
   list(kept_cols = kept_all, quarantined_cols = quar_all, audit_df = aud)
 }
 
-build_step04_mfa_blocks <- function(closed_df, pc_cols, kept_std_cols, ref_idx, min_cov = 0.70) {
-  has_c <- function(cl) (cl %in% names(closed_df)) && (mean(is.finite(suppressWarnings(as.numeric(closed_df[[cl]][ref_idx])))) >= min_cov) && isTRUE(stats::sd(suppressWarnings(as.numeric(closed_df[[cl]][ref_idx])), na.rm = TRUE) > 1e-6)
+build_step04_mfa_blocks <- function(closed_df, pc_cols, kept_std_cols, ref_idx, min_cov = 0.70, min_ontogeny_cov = 0.90) {
+  has_c <- function(cl, mc = min_cov) (cl %in% names(closed_df)) && (mean(is.finite(suppressWarnings(as.numeric(closed_df[[cl]][ref_idx])))) >= mc) && isTRUE(stats::sd(suppressWarnings(as.numeric(closed_df[[cl]][ref_idx])), na.rm = TRUE) > 1e-6)
   pool <- kept_std_cols[vapply(kept_std_cols, has_c, logical(1L))]
+  ont_pool <- pool[vapply(pool, function(cl) has_c(cl, min_ontogeny_cov), logical(1L))]
   sz_raw_use <- if ("log_centsize_mm_std" %in% pool) setdiff(STEP04_LOG_SIZE_RAW, "log_area_mm2") else STEP04_LOG_SIZE_RAW
   blocks <- list(
     Outline = intersect(pc_cols, names(closed_df)),
     ECT = intersect(c(paste0("ECT_PC", seq_len(8L), "_std"), "ect_lobe_complexity_std", "rosette_ECT1_iqr_std"), pool),
     Size = intersect(c(paste0(sz_raw_use, "_std"), "bas_blade_wid_q75_std", "bas_blade_wid_iqr_std"), pool),
     MarginBase = intersect(c("basal_cordate_index_std", "bas_bci_max_std", "solidity_std", "q25_solidity_std", "dissection_index_std", "margin_serration_index_std", "margin_tooth_acuteness_std", "base_angle_deg_std", "apex_angle_deg_std", "lamina_curvature_std", "aspect_ratio_std", "petiole_to_blade_ratio_std", "sinus_indentation_ratio_std", "lateral_lobe_count_std", "tooth_freq_per_cm_std", "abs_C1_med_std", "abs_B2_med_std", "within_rosette_efa_dispersion_std"), pool),
-    Ontogeny = intersect(c("ontogeny_efa_slope_pc1_std", "ontogeny_ect_slope_pc1_std", "ontogeny_solidity_slope_std", "ontogeny_ar_slope_std", "ontogeny_mid_curvature_std", "heteroblasty_efa_distance_std", "heteroblasty_ect_distance_std", "basal_vs_cauline_solidity_delta_std", "cauline_solidity_med_std", "cauline_dissection_index_med_std"), pool),
+    Ontogeny = intersect(c("ontogeny_efa_slope_pc1_std", "ontogeny_ect_slope_pc1_std", "ontogeny_solidity_slope_std", "ontogeny_ar_slope_std", "ontogeny_mid_curvature_std", "heteroblasty_efa_distance_std", "heteroblasty_ect_distance_std", "basal_vs_cauline_solidity_delta_std", "cauline_solidity_med_std", "cauline_dissection_index_med_std", "auriculate_clasping_score_std"), ont_pool),
     Reproductive = intersect(c("log1p_capitulum_count_std", "involucre_height_mm_std", "phyllary_tip_melanism_l_std", "phyllary_tip_melanism_a_std", "corymb_span_mm_std", "corymb_flatness_ratio_std", "corymb_peduncle_spacing_mm_std"), pool),
     RootHabit = intersect(c("root_spread_ar_std", "stolon_bridge_score_std", "root_crown_width_mm_std", "root_branching_density_std"), pool)
   )
@@ -374,11 +374,9 @@ apply_step04_hgb_multiorgan_companion <- function(df, cda_res, hgb_cols, core_co
   if (exists(".recompute_unified_oof_audit_metrics", mode = "function")) cda_res <- .recompute_unified_oof_audit_metrics(df, cda_res, P_ens, P_oof_ens = P_oof_ens)
   unproj <- if (!is.null(cda_res$shared_subspace) && !is.null(cda_res$shared_subspace$no_efa_idx) && !is.null(cda_res$shared_subspace$obs_counts)) intersect(cda_res$shared_subspace$no_efa_idx, which(cda_res$shared_subspace$obs_counts < 2L)) else integer(0)
   if (length(unproj) > 0L) { cda_res$predicted_taxon[unproj] <- NA_character_; cda_res$posterior_prob[unproj] <- NA_real_; cda_res$second_taxon[unproj] <- NA_character_; cda_res$second_posterior_prob[unproj] <- NA_real_; cda_res$posterior_margin[unproj] <- NA_real_; cda_res$oof_posterior_prob[unproj] <- NA_real_ }
-  cda_res$hgb_predicted_taxon <- as.character(out_h$hgb_predicted_taxon)
-  cda_res$hgb_posterior_prob <- as.numeric(out_h$hgb_posterior_prob)
-  cda_res$complex_local_taxon <- as.character(out_h$complex_local_taxon)
-  cda_res$rare_taxon_lr_alert <- as.integer(out_h$rare_taxon_lr_alert)
-  cda_res$rare_taxon_lr_score <- as.numeric(out_h$rare_taxon_lr_score)
+  cda_res$hgb_predicted_taxon <- as.character(out_h$hgb_predicted_taxon); cda_res$hgb_posterior_prob <- as.numeric(out_h$hgb_posterior_prob)
+  cda_res$complex_local_taxon <- as.character(out_h$complex_local_taxon); cda_res$rare_taxon_lr_alert <- as.integer(out_h$rare_taxon_lr_alert); cda_res$rare_taxon_lr_score <- as.numeric(out_h$rare_taxon_lr_score)
+  if (length(unproj) > 0L) { cda_res$linear_cda_predicted_taxon[unproj] <- NA_character_; cda_res$linear_cda_posterior_prob[unproj] <- NA_real_; cda_res$hgb_predicted_taxon[unproj] <- NA_character_; cda_res$hgb_posterior_prob[unproj] <- NA_real_; cda_res$complex_local_taxon[unproj] <- NA_character_; cda_res$rare_taxon_lr_alert[unproj] <- NA_integer_; cda_res$rare_taxon_lr_score[unproj] <- NA_real_ }
   cda_res$morph_spatial_cv_acc <- if (!is.null(sum_h$morph_spatial_cv_acc)) as.numeric(sum_h$morph_spatial_cv_acc) else NA_real_
   cda_res$morph_loio_cv_acc <- if (!is.null(sum_h$morph_loio_cv_acc)) as.numeric(sum_h$morph_loio_cv_acc) else NA_real_
   message(sprintf("[Step 04 Hybrid HGB+RDA Companion] Spatial-Block CV Acc = %.4f (Bal=%.4f, MacroF1=%.4f) | LOIO CV Acc = %s | Rare-Taxon LR Alerts = %d",

@@ -234,9 +234,6 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     tx_k <- active_taxa[k]
     tx_rows <- which(taxa_vec == tx_k)
     type_rows_k <- tx_rows[is_type_specimen[tx_rows] & is_t1_pure[tx_rows]]
-    if (length(type_rows_k) == 0L) {
-      type_rows_k <- tx_rows[is_type_specimen[tx_rows]]
-    }
     ss_type_rows_k <- integer(0)
     resolve_nontype_ss_mu <- function(nt_pool) {
       gs_nt <- nt_pool[(det_tier[nt_pool] %in% c("Tier_1_Gold", "Tier_2_Silver")) & is_t1_pure[nt_pool] & !is_noise_vec[nt_pool]]

@@ -78,16 +78,20 @@ render_step03_figures_suite <- function(
   active_groups <- sort(unique(spec_df$plot_group[!is.na(spec_df$plot_group) & nzchar(spec_df$plot_group) & spec_df$plot_group != "Unknown"]))
   if (length(active_groups) == 0L) active_groups <- unique(spec_df$plot_group)
   spec_df <- spec_df[spec_df$plot_group %in% active_groups, , drop = FALSE]
+  bas_m03 <- if ("morph_tier_source" %in% names(spec_df)) is.na(spec_df$morph_tier_source) | !(trimws(as.character(spec_df$morph_tier_source)) %in% c("Cauline_Only_Fallback", "Transitional_Passive")) else rep(TRUE, nrow(spec_df))
+  bas_spec_df <- if (any(bas_m03)) spec_df[bas_m03, , drop = FALSE] else spec_df
+  bas_efa_df <- if (is.data.frame(efa_df) && "leaf_zone" %in% names(efa_df)) efa_df[is.na(efa_df$leaf_zone) | tolower(trimws(as.character(efa_df$leaf_zone))) == "basal", , drop = FALSE] else efa_df
 
   pal_map <- get_combinatorial_palette_r(active_groups); shp_map <- get_combinatorial_hollow_shapes_r(active_groups)
-  cnt_map <- table(spec_df$plot_group)
+  cnt_map <- table(bas_spec_df$plot_group)
   lbl_exprs <- format_icn_label_vec(active_groups, abbreviate_genus = (length(active_groups) > 5L), counts_map = cnt_map)
   names(lbl_exprs) <- active_groups
-  spec_df$pc1_num <- if ("PC1" %in% names(spec_df)) suppressWarnings(as.numeric(spec_df$PC1)) else rep(0.0, nrow(spec_df))
-  spec_df$pc2_num <- if ("PC2" %in% names(spec_df)) suppressWarnings(as.numeric(spec_df$PC2)) else rep(0.0, nrow(spec_df))
+  bas_spec_df$pc1_num <- if ("PC1" %in% names(bas_spec_df)) suppressWarnings(as.numeric(bas_spec_df$PC1)) else rep(0.0, nrow(bas_spec_df))
+  bas_spec_df$pc2_num <- if ("PC2" %in% names(bas_spec_df)) suppressWarnings(as.numeric(bas_spec_df$PC2)) else rep(0.0, nrow(bas_spec_df))
 
   # Plate 03A: fig03a_efa_morphospace_and_harmonics.png
   fn_03a <- function() {
+    spec_df <- bas_spec_df; efa_df <- bas_efa_df
     hp_prof <- attr(specimen_df, "harmonic_power_profile")
     harm_cols <- grep("^[ABCD][0-9]+$", names(spec_df), value = TRUE)
     max_h <- if (!is.null(hp_prof) && !is.null(hp_prof$power_by_h) && length(hp_prof$power_by_h) >= 6L) {
@@ -214,6 +218,7 @@ render_step03_figures_suite <- function(
 
   # Plate 03B: fig03b_topological_ect_and_heteroblasty.png (ECT space, sole radial ECT gallery, lobe complexity & within-rosette dispersion)
   fn_03b <- function() {
+    spec_df <- bas_spec_df; efa_df <- bas_efa_df
     spec_df$ect1 <- if ("ECT_PC1" %in% names(spec_df)) suppressWarnings(as.numeric(spec_df$ECT_PC1)) else spec_df$pc1_num
     spec_df$ect2 <- if ("ECT_PC2" %in% names(spec_df)) suppressWarnings(as.numeric(spec_df$ECT_PC2)) else spec_df$pc2_num
     ect_sub <- spec_df[is.finite(spec_df$ect1) & is.finite(spec_df$ect2), , drop = FALSE]

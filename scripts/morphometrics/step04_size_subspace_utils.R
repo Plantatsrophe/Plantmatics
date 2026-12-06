@@ -220,6 +220,7 @@ compute_block_balanced_osr_metrics_r <- function(df, active_taxa, taxa_vec, det_
   ))
   if (length(blks) < 2L) return(NULL)
   Z_all <- do.call(cbind, blks); d_tot <- ncol(Z_all)
+  if (any(!is_bas)) Z_all[!is_bas, ] <- NA_real_
   sz_cols_z <- if ("Size" %in% names(blks)) seq(d_tot - ncol(blks$Size) + 1L, d_tot) else integer(0)
 
   # Pooled Ledoit-Wolf within-species covariance across active reference anchors

@@ -156,8 +156,38 @@ def consolidate_false_multi_plant_splits_db(conn: sqlite3.Connection) -> Dict[st
                     """,
                     (cat, dst_pid),
                 )
+                dst_bas_rows = conn.execute(
+                    """
+                    SELECT bbox_y1, bbox_y2, area_px
+                    FROM extracted_leaves
+                    WHERE catalogNumber = ? AND plant_individual_id = ?
+                      AND LOWER(TRIM(COALESCE(leaf_zone, 'basal'))) != 'cauline';
+                    """,
+                    (cat, dst_pid),
+                ).fetchall()
+                dst_cy = [
+                    0.5 * (float(r[0]) + float(r[1]))
+                    for r in dst_bas_rows
+                    if r[0] is not None and r[1] is not None
+                ]
+                dst_hs = [
+                    abs(float(r[1]) - float(r[0]))
+                    for r in dst_bas_rows
+                    if r[0] is not None and r[1] is not None and abs(float(r[1]) - float(r[0])) > 0.0
+                ]
+                dst_areas = sorted(float(r[2]) for r in dst_bas_rows if r[2] is not None and float(r[2]) > 0.0)
+                dst_y_min = min(dst_cy) if dst_cy else None
+                dst_med_h = dst_hs[len(dst_hs) // 2] if dst_hs else 80.0
+                dst_med_area = dst_areas[len(dst_areas) // 2] if dst_areas else None
+
                 src_leaves = conn.execute(
-                    "SELECT leaf_id, shape_id FROM extracted_leaves WHERE catalogNumber = ? AND plant_individual_id = ?;",
+                    """
+                    SELECT leaf_id, shape_id, bbox_y1, bbox_y2, area_px,
+                           petiole_to_blade_ratio, auriculate_clasping_score,
+                           leaf_zone, leaf_zone_confidence
+                    FROM extracted_leaves
+                    WHERE catalogNumber = ? AND plant_individual_id = ?;
+                    """,
                     (cat, src_pid),
                 ).fetchall()
                 max_lid_row = conn.execute(
@@ -172,7 +202,7 @@ def consolidate_false_multi_plant_splits_db(conn: sqlite3.Connection) -> Dict[st
                         (cat, dst_pid),
                     ).fetchall()
                 }
-                for raw_lid, raw_sid in src_leaves:
+                for raw_lid, _raw_sid, by1, by2, area_s, pbr_s, clasp_s, lz_s, lzc_s in src_leaves:
                     lid_cur = int(raw_lid)
                     new_lid = lid_cur
                     if new_lid in existing_dst_lids:
@@ -190,13 +220,36 @@ def consolidate_false_multi_plant_splits_db(conn: sqlite3.Connection) -> Dict[st
                     ).fetchone()
                     if sid_taken:
                         new_sid = f"{cat}_p{dst_pid}_leaf{new_lid}_m{src_pid}"
+                    eff_lz = str(lz_s) if lz_s is not None else None
+                    eff_lzc = float(lzc_s) if lzc_s is not None else None
+                    if (
+                        (eff_lz is None or eff_lz.strip().lower() != "cauline")
+                        and dst_y_min is not None
+                        and by1 is not None
+                        and by2 is not None
+                    ):
+                        cy_s = 0.5 * (float(by1) + float(by2))
+                        above_crown = cy_s < (dst_y_min - max(20.0, 0.50 * dst_med_h))
+                        no_basal_pet = (
+                            (pbr_s is None or float(pbr_s) < 0.18)
+                            or (clasp_s is not None and float(clasp_s) > 0.25)
+                            or (
+                                area_s is not None
+                                and dst_med_area is not None
+                                and float(area_s) < 0.50 * dst_med_area
+                            )
+                        )
+                        if above_crown and no_basal_pet:
+                            eff_lz = "cauline"
+                            eff_lzc = round(max(eff_lzc if eff_lzc is not None else 0.80, 0.80), 4)
                     conn.execute(
                         """
                         UPDATE extracted_leaves
-                        SET plant_individual_id = ?, leaf_id = ?, shape_id = ?
+                        SET plant_individual_id = ?, leaf_id = ?, shape_id = ?,
+                            leaf_zone = ?, leaf_zone_confidence = ?
                         WHERE catalogNumber = ? AND plant_individual_id = ? AND leaf_id = ?;
                         """,
-                        (dst_pid, new_lid, new_sid, cat, src_pid, lid_cur),
+                        (dst_pid, new_lid, new_sid, eff_lz, eff_lzc, cat, src_pid, lid_cur),
                     )
 
                 # Coalesce reproductive/phenological counts onto dst_pid before removing src_pid

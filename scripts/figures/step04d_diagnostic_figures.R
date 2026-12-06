@@ -14,10 +14,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 .STEP04D_ORGAN_BLOCKS <- list(
   "EFA Outline" = c("PC1", "PC2", "PC3", "PC4", "PC5", "PC6", "solidity", "aspect_ratio", "circularity", "dissection_index"),
-  "ECT Topology" = c("ECT_PC1", "ECT_PC2", "ECT_PC3", "ECT_PC4", "ECT_PC5", "ECT_PC6", "ect_lobe_complexity", "heteroblasty_ect_distance"),
+  "ECT Topology" = c("ECT_PC1", "ECT_PC2", "ECT_PC3", "ECT_PC4", "ECT_PC5", "ECT_PC6", "ect_lobe_complexity"),
   "Physical Size" = c("log_centsize_mm", "log_blade_width_mm", "log_blade_length_mm", "log_area_mm2", "log_petiole_length_mm", "log_petiole_width_mm", "log_plant_height_cm", "blade_width_mm", "blade_length_mm"),
-  "Margin & Base" = c("basal_cordate_index", "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm", "margin_serration_index", "terminal_lobe_area_frac", "petiole_to_blade_ratio", "auriculate_clasping_score"),
-  "Ontogeny & Heteroblasty" = c("ontogeny_efa_slope_pc1", "ontogeny_ect_slope_pc1", "ontogeny_solidity_slope", "ontogeny_ar_slope", "ontogeny_mid_curvature", "heteroblasty_efa_distance", "heteroblasty_ect_distance", "within_rosette_efa_dispersion", "basal_vs_cauline_solidity_delta", "cauline_solidity_med"),
+  "Margin & Base" = c("basal_cordate_index", "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm", "margin_serration_index", "terminal_lobe_area_frac", "petiole_to_blade_ratio"),
+  "Ontogeny & Heteroblasty" = c("ontogeny_efa_slope_pc1", "ontogeny_ect_slope_pc1", "ontogeny_solidity_slope", "ontogeny_ar_slope", "ontogeny_mid_curvature", "heteroblasty_efa_distance", "heteroblasty_ect_distance", "within_rosette_efa_dispersion", "basal_vs_cauline_solidity_delta", "cauline_solidity_med", "auriculate_clasping_score"),
   "Capitulum & Corymb" = c("involucre_height_mm", "corymb_peduncle_spacing_mm", "corymb_span_mm", "log1p_capitulum_count", "phyllary_tip_melanism_l"),
   "Underground Habit" = c("root_spread_ar", "stolon_bridge_score", "root_crown_width_mm", "root_branching_density")
 )
@@ -102,7 +102,9 @@ render_step04d_diagnostic_png <- function(
   }
 
   # Restrict confusion audit to active anchors when available (prevents Bronze noise inflation)
-  eval_mask <- !is.na(df$.true_grp) & nzchar(df$.true_grp) & df$.true_grp != "Unknown" &
+  is_bas_04d <- if ("morph_tier_source" %in% names(df)) is.na(df$morph_tier_source) | !(trimws(as.character(df$morph_tier_source)) %in% c("Cauline_Only_Fallback", "Transitional_Passive")) else rep(TRUE, nrow(df))
+  eval_mask <- (if (any(is_bas_04d)) is_bas_04d else rep(TRUE, nrow(df))) &
+    !is.na(df$.true_grp) & nzchar(df$.true_grp) & df$.true_grp != "Unknown" &
     !is.na(df$.pred_grp) & nzchar(df$.pred_grp) & df$.pred_grp != "Unknown"
   if ("is_passive" %in% names(df)) {
     act_m <- eval_mask & (!as.logical(df$is_passive) | is.na(df$is_passive))
@@ -158,11 +160,14 @@ render_step04d_diagnostic_png <- function(
   }
 
   # Panel B: Multi-Organ Anatomical Block Discriminatory Contribution (Mean & Max Kruskal-Wallis eta2)
-  blk_rows <- list()
+  blk_rows <- list(); bas_blks_04d <- c("EFA Outline", "ECT Topology", "Physical Size", "Margin & Base")
   for (bnm in names(.STEP04D_ORGAN_BLOCKS)) {
     bcols <- intersect(.STEP04D_ORGAN_BLOCKS[[bnm]], names(df))
     if (length(bcols) == 0L) next
-    e2s <- vapply(bcols, function(cc) .kw_eta2_safe_04d(suppressWarnings(as.numeric(df[[cc]])), df$.true_grp), numeric(1))
+    e2s <- vapply(bcols, function(cc) {
+      vv <- suppressWarnings(as.numeric(df[[cc]])); if ((bnm %in% bas_blks_04d) && !identical(cc, "log_plant_height_cm")) vv[!is_bas_04d] <- NA_real_
+      .kw_eta2_safe_04d(vv, df$.true_grp)
+    }, numeric(1))
     e2s <- e2s[is.finite(e2s)]
     if (length(e2s) == 0L) next
     blk_rows[[length(blk_rows) + 1L]] <- data.frame(

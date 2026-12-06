@@ -246,17 +246,115 @@ filter_basal_lamina_contours <- function(
   )
 }
 
+.step03_ect_valid_leaf_mask <- function(df) {
+  n_l <- if (is.null(df)) 0L else nrow(df)
+  if (n_l == 0L) return(logical(0))
+  ect_ok <- if ("ect_qc_pass" %in% names(df)) {
+    !(tolower(trimws(as.character(df$ect_qc_pass))) %in% c("0", "0.0", "false", "f", "no", ""))
+  } else rep(FALSE, n_l)
+  if ("n_lamina_components" %in% names(df)) {
+    nlc <- suppressWarnings(as.integer(df$n_lamina_components))
+    ect_ok <- ect_ok | (!is.na(nlc) & nlc > 1L)
+  }
+  if ("qc_flag_reason" %in% names(df)) {
+    qfr <- toupper(trimws(as.character(df$qc_flag_reason)))
+    ect_ok <- ect_ok | (!is.na(qfr) & grepl("ENCLOSED_INTERLOBE_VOID|MULTI_COMPONENT_PINNAE", qfr))
+  }
+  ect_ok
+}
+
+quarantine_cauline_only_basal_cols_r <- function(df) {
+  if (is.null(df) || nrow(df) == 0L) return(df)
+  n_r <- nrow(df)
+  is_cfb <- rep(FALSE, n_r)
+  if ("morph_tier_source" %in% names(df)) {
+    mts <- trimws(as.character(df$morph_tier_source))
+    is_cfb <- is_cfb | (!is.na(mts) & mts == "Cauline_Only_Fallback")
+  }
+  if ("basal_leaf_count" %in% names(df)) {
+    blc <- suppressWarnings(as.integer(df$basal_leaf_count))
+    is_cfb <- is_cfb | (!is.na(blc) & blc == 0L)
+  }
+  if (!any(is_cfb)) return(df)
+  if ("morph_tier_source" %in% names(df)) df$morph_tier_source[is_cfb] <- "Cauline_Only_Fallback"
+  bas_pat_cols <- grep("^[ABCD][0-9]+$|^PC[0-9]+$|^allom_resid_PC[0-9]+$|^vest_", names(df), value = TRUE)
+  bas_named <- c(
+    paste0("ECT_PC", seq_len(8L)), "ect_lobe_complexity", "ect_lobe_symmetry", "rosette_ECT1_iqr",
+    "solidity", "q25_solidity", "dissection_index", "dissected_leaf_fraction", "aspect_ratio",
+    "circularity", "extent", "archetype_score", "centroid_size", "centroid_size_px",
+    "log_centsize", "log_centsize_mm", "log_centsize_unboxed", "area_px", "area_mm2",
+    "blade_length_px", "blade_length_mm", "blade_width_px", "blade_width_mm",
+    "petiole_length_px", "petiole_length_mm", "petiole_width_px", "petiole_width_mm",
+    "petiole_to_blade_ratio", "total_basal_leaf_length_mm", "rosette_span_mm",
+    "bas_blade_wid_q75", "bas_blade_wid_iqr", "bas_bci_max", "abs_C1_med", "abs_B2_med",
+    "base_angle_deg", "apex_angle_deg", "lamina_curvature", "lamina_trace_length_px",
+    "lamina_trace_length_mm", "basal_cordate_index", "margin_serration_index",
+    "margin_tooth_acuteness", "terminal_lobe_area_frac", "sinus_indentation_ratio",
+    "lateral_lobe_count", "tooth_freq_per_cm", "sym_var", "asym_var", "pct_asymmetry",
+    "harmonic_roughness", "foliar_variance", "within_rosette_efa_dispersion",
+    "leaf_quality_weight", "is_dissected", "basal_vs_cauline_length_ratio",
+    "basal_vs_cauline_solidity_delta", "basal_to_cauline_wool_delta",
+    "heteroblasty_efa_distance", "heteroblasty_ect_distance", "blade_cie_l_norm",
+    "blade_cie_l_sd", "blade_cie_l_sheet_delta", "blade_cie_l_q85_sheet_delta",
+    "basal_zone_cie_l_delta", "blade_cie_a_delta", "blade_cie_b_delta", "abaxial_cie_l_sheet_delta"
+  )
+  mask_cols <- intersect(unique(c(bas_pat_cols, bas_named)), names(df))
+  idx_cfb <- which(is_cfb)
+  for (cn in mask_cols) {
+    v <- df[[cn]]
+    df[[cn]][idx_cfb] <- if (is.logical(v)) NA else if (is.integer(v)) NA_integer_ else if (is.character(v)) NA_character_ else NA_real_
+  }
+  df
+}
+
+quarantine_step04_cauline_only_outputs_r <- function(df) {
+  if (is.null(df) || nrow(df) == 0L) return(df)
+  df <- quarantine_cauline_only_basal_cols_r(df)
+  n_r <- nrow(df)
+  is_cfb <- rep(FALSE, n_r)
+  if ("morph_tier_source" %in% names(df)) is_cfb <- is_cfb | (!is.na(df$morph_tier_source) & trimws(as.character(df$morph_tier_source)) == "Cauline_Only_Fallback")
+  if ("basal_leaf_count" %in% names(df)) is_cfb <- is_cfb | (!is.na(df$basal_leaf_count) & suppressWarnings(as.integer(df$basal_leaf_count)) == 0L)
+  if (!any(is_cfb)) return(df)
+  idx <- which(is_cfb)
+  na_s04 <- intersect(c(
+    "gmm_cluster", "gmm_uncertainty", "cda_predicted_taxon", "cda_posterior_prob", "cda_oof_posterior_prob",
+    "cda_given_taxon_prob", "cda_sympatric_best_taxon", "cda_sympatric_posterior_prob", "cda_sympatric_bf_vs_given",
+    "cda_second_taxon", "cda_second_posterior_prob", "cda_posterior_margin", "linear_cda_predicted_taxon",
+    "linear_cda_posterior_prob", "hgb_predicted_taxon", "hgb_posterior_prob", "complex_local_taxon",
+    "rare_taxon_lr_alert", "rare_taxon_lr_score", "can1", "can2", "can3", "ecoregion_cda_predicted",
+    "ecoregion_cda_posterior_prob", "ecoregion_can1", "ecoregion_can2", "self_morph_mahal_d2", "self_morph_df",
+    "self_morph_z", "target_congener_gold_d2", "cl_target_threshold", "type_morph_mahal_d2", "type_morph_df",
+    "type_morph_z", "nearest_type_morph_taxon", "nearest_type_basionym", "nearest_type_basionym_d2",
+    "type_morph_concordance", "is_typical_morphotype", "min_congener_mahal_d2", "min_congener_taxon",
+    "min_congener_z", "open_set_novelty_p", "open_set_df", "conformal_prediction_set"
+  ), names(df))
+  for (cn in na_s04) {
+    v <- df[[cn]]
+    df[[cn]][idx] <- if (is.logical(v)) NA else if (is.integer(v)) NA_integer_ else if (is.character(v)) NA_character_ else NA_real_
+  }
+  for (fc in intersect(c("morphometric_outlier_flag", "misidentification_flag", "is_confident_label_noise"), names(df))) df[[fc]][idx] <- FALSE
+  if ("is_passive" %in% names(df)) df$is_passive[idx] <- TRUE
+  if ("triage_priority" %in% names(df)) df$triage_priority[idx] <- "CLEAN"
+  if ("discordance_reason" %in% names(df)) {
+    typ_i <- if ("is_type_specimen" %in% names(df)) (!is.na(df$is_type_specimen[idx]) & as.logical(df$is_type_specimen[idx])) else rep(FALSE, length(idx))
+    df$discordance_reason[idx] <- ifelse(typ_i, "Verified_Tier1_Gold_Anchor", "Cauline_Only_Basal_Abstain")
+  }
+  df
+}
+
 apply_otu_confidence_routing_tier <- function(specimen_df, closed_leaf_df) {
   if (is.null(specimen_df) || nrow(specimen_df) == 0L || is.null(closed_leaf_df) || nrow(closed_leaf_df) == 0L) return(specimen_df)
-  if (!("morph_tier_source" %in% names(specimen_df))) return(specimen_df)
+  if (!("morph_tier_source" %in% names(specimen_df))) specimen_df$morph_tier_source <- rep("Basal_Rosette", nrow(specimen_df))
   if (exists("resolve_continuous_shoot_index_r", mode = "function")) {
     n_l <- nrow(closed_leaf_df)
     s_dev <- resolve_continuous_shoot_index_r(closed_leaf_df)
     out_l <- if ("is_contour_outlier" %in% names(closed_leaf_df)) (!is.na(closed_leaf_df$is_contour_outlier) & as.logical(closed_leaf_df$is_contour_outlier)) else rep(FALSE, n_l)
     typ_l <- if ("is_type_specimen" %in% names(closed_leaf_df)) (!is.na(closed_leaf_df$is_type_specimen) & as.logical(closed_leaf_df$is_type_specimen)) else rep(FALSE, n_l)
     eqc_l <- if ("efa_qc_pass" %in% names(closed_leaf_df)) !(tolower(trimws(as.character(closed_leaf_df$efa_qc_pass))) %in% c("0", "0.0", "false", "f", "no")) else rep(TRUE, n_l)
+    ect_l <- .step03_ect_valid_leaf_mask(closed_leaf_df)
+    any_qc_l <- eqc_l | ect_l
     lz_l <- if ("leaf_zone" %in% names(closed_leaf_df)) tolower(trimws(as.character(closed_leaf_df$leaf_zone))) else rep("basal", n_l)
-    keep_l <- eqc_l & ((!out_l) | typ_l)
+    keep_l <- any_qc_l & ((!out_l) | typ_l)
     s_keys <- paste0(trimws(as.character(specimen_df$catalogNumber)), "__", ifelse(is.na(specimen_df$plant_individual_id), 0L, as.integer(specimen_df$plant_individual_id)))
     l_keys <- paste0(trimws(as.character(closed_leaf_df$catalogNumber)), "__", ifelse(is.na(closed_leaf_df$plant_individual_id), 0L, as.integer(closed_leaf_df$plant_individual_id)))
     grp_l <- split(seq_len(n_l), l_keys)
@@ -266,7 +364,7 @@ apply_otu_confidence_routing_tier <- function(specimen_df, closed_leaf_df) {
     for (i in seq_len(nrow(specimen_df))) {
       idx_raw <- grp_l[[s_keys[i]]]
       if (is.null(idx_raw) || length(idx_raw) == 0L) next
-      idx_l <- idx_raw[keep_l[idx_raw]]; if (length(idx_l) == 0L) idx_l <- idx_raw[eqc_l[idx_raw]]; if (length(idx_l) == 0L) idx_l <- idx_raw
+      idx_l <- idx_raw[keep_l[idx_raw]]; if (length(idx_l) == 0L) idx_l <- idx_raw[any_qc_l[idx_raw]]; if (length(idx_l) == 0L) idx_l <- idx_raw
       s_min_i <- min(s_dev[idx_l], na.rm = TRUE)
       all_caul <- all(!is.na(lz_l[idx_l]) & lz_l[idx_l] == "cauline") || (!is.na(blc_s[i]) && blc_s[i] == 0L)
       if (isTRUE(all_caul) || (is.finite(s_min_i) && s_min_i > 0.65)) {

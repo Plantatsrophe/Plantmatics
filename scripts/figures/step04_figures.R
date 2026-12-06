@@ -25,6 +25,7 @@ render_step04_allometry_png <- function(sub_df, r2_size = 0.0, p_size = 1.0, r2_
   dir.create(fdir, recursive = TRUE, showWarnings = FALSE)
 
   df <- as.data.frame(sub_df, stringsAsFactors = FALSE)
+  if ("morph_tier_source" %in% names(df)) { bm04a <- is.na(df$morph_tier_source) | !(trimws(as.character(df$morph_tier_source)) %in% c("Cauline_Only_Fallback", "Transitional_Passive")); if (any(bm04a)) df <- df[bm04a, , drop = FALSE] }
   if (nrow(df) == 0L) return(invisible(""))
   df$plot_group <- resolve_plot_group_labels(df)
   active_groups <- sort(unique(df$plot_group[!is.na(df$plot_group) & nzchar(df$plot_group) & df$plot_group != "Unknown"]))
@@ -152,6 +153,7 @@ render_step04_gmm_cda_png <- function(audit_df, cda_res = NULL, gmm_res = NULL,
   dir.create(fdir, recursive = TRUE, showWarnings = FALSE)
 
   df <- as.data.frame(audit_df, stringsAsFactors = FALSE)
+  if ("morph_tier_source" %in% names(df)) { bm04b <- is.na(df$morph_tier_source) | !(trimws(as.character(df$morph_tier_source)) %in% c("Cauline_Only_Fallback", "Transitional_Passive")); if (any(bm04b)) df <- df[bm04b, , drop = FALSE] }
   if (nrow(df) == 0L) return(invisible(""))
   df$plot_group <- resolve_plot_group_labels(df, cda_res = cda_res, gmm_res = gmm_res)
   active_groups <- sort(unique(df$plot_group[!is.na(df$plot_group) & nzchar(df$plot_group) & df$plot_group != "Unknown"]))
@@ -297,6 +299,7 @@ render_step04_ecoregion_batch_png <- function(audit_df, eco_cda_res = NULL, gmm_
   if (!requireNamespace("ggplot2", quietly = TRUE) || !requireNamespace("patchwork", quietly = TRUE)) return(invisible(""))
   fdir <- as.character(figures_dir); dir.create(fdir, recursive = TRUE, showWarnings = FALSE)
   df <- as.data.frame(audit_df, stringsAsFactors = FALSE)
+  if ("morph_tier_source" %in% names(df)) { bm04b <- is.na(df$morph_tier_source) | !(trimws(as.character(df$morph_tier_source)) %in% c("Cauline_Only_Fallback", "Transitional_Passive")); if (any(bm04b)) df <- df[bm04b, , drop = FALSE] }
   if (nrow(df) == 0L) return(invisible(""))
 
   sp_u <- sort(unique(df$species_standardized[!is.na(df$species_standardized) & nzchar(trimws(as.character(df$species_standardized))) & df$species_standardized != "Unknown"]))
@@ -344,10 +347,12 @@ render_step04_ecoregion_batch_png <- function(audit_df, eco_cda_res = NULL, gmm_
 
   # Panel B: Top 4 Non-Duplicated Physical Size / Base / Petiole Trait Intervals (Genus) OR Clean Top-8 Ecoregion Centroids (Focal)
   p_rhs <- if (is_focal) {
-    eco_v <- if ("regional_group" %in% names(df)) gsub("_", " ", trimws(as.character(df$regional_group))) else rep("Unassigned", nrow(df))
+    bm04c <- if ("morph_tier_source" %in% names(df)) is.na(df$morph_tier_source) | !(trimws(as.character(df$morph_tier_source)) %in% c("Cauline_Only_Fallback", "Transitional_Passive")) else rep(TRUE, nrow(df))
+    df_e <- if (any(bm04c)) df[bm04c, , drop = FALSE] else df
+    eco_v <- if ("regional_group" %in% names(df_e)) gsub("_", " ", trimws(as.character(df_e$regional_group))) else rep("Unassigned", nrow(df_e))
     eco_v[is.na(eco_v) | !nzchar(eco_v) | eco_v == "NA"] <- "Unassigned"
-    df$eco_group <- eco_v
-    eco_sub <- df[df$eco_group != "Unassigned", , drop = FALSE]
+    df_e$eco_group <- eco_v
+    eco_sub <- df_e[df_e$eco_group != "Unassigned", , drop = FALSE]
     top_er <- names(utils::head(sort(table(eco_sub$eco_group), decreasing = TRUE), 8L))
     eco_sub <- eco_sub[eco_sub$eco_group %in% top_er, , drop = FALSE]
     eco_sub$ec1 <- if ("ecoregion_can1" %in% names(eco_sub) && any(is.finite(suppressWarnings(as.numeric(eco_sub$ecoregion_can1))))) suppressWarnings(as.numeric(eco_sub$ecoregion_can1)) else suppressWarnings(as.numeric(eco_sub$PC1))
@@ -364,13 +369,15 @@ render_step04_ecoregion_batch_png <- function(audit_df, eco_cda_res = NULL, gmm_
   } else {
     df$plot_group <- resolve_plot_group_labels(df)
     df <- df[!is.na(df$plot_group) & nzchar(df$plot_group) & df$plot_group != "Unknown", , drop = FALSE]
-    pal_sp <- get_combinatorial_palette_r(sort(unique(df$plot_group))); shp_sp <- get_combinatorial_hollow_shapes_r(sort(unique(df$plot_group)))
+    bm04c <- if ("morph_tier_source" %in% names(df)) is.na(df$morph_tier_source) | !(trimws(as.character(df$morph_tier_source)) %in% c("Cauline_Only_Fallback", "Transitional_Passive")) else rep(TRUE, nrow(df))
+    df_nd <- df; for (bc_nd in intersect(c("blade_width_mm", "basal_cordate_index", "petiole_to_blade_ratio", "blade_length_mm", "terminal_lobe_area_frac", "margin_serration_index"), names(df_nd))) df_nd[[bc_nd]][!bm04c] <- NA_real_
+    pal_sp <- get_combinatorial_palette_r(sort(unique(df_nd$plot_group))); shp_sp <- get_combinatorial_hollow_shapes_r(sort(unique(df_nd$plot_group)))
     nondup_cands <- c("blade_width_mm", "basal_cordate_index", "petiole_to_blade_ratio", "plant_height_cm", "blade_length_mm", "terminal_lobe_area_frac", "margin_serration_index", "log1p_capitulum_count")
-    avail_nd <- nondup_cands[vapply(nondup_cands, function(cc) cc %in% names(df) && sum(is.finite(suppressWarnings(as.numeric(df[[cc]])))) >= 5L, logical(1))]
+    avail_nd <- nondup_cands[vapply(nondup_cands, function(cc) cc %in% names(df_nd) && sum(is.finite(suppressWarnings(as.numeric(df_nd[[cc]])))) >= 5L, logical(1))]
     show_nd <- utils::head(avail_nd, 4L)
     lbl_nd <- if (exists("format_morph_trait_labels", mode = "function")) format_morph_trait_labels(show_nd) else gsub("_", " ", show_nd)
     p_nd_core <- build_clean_multifacet_1d_intervals_gg(
-      df, var_cols = show_nd, var_labels = lbl_nd, group_col = "plot_group", pal_map = pal_sp, shp_map = shp_sp,
+      df_nd, var_cols = show_nd, var_labels = lbl_nd, group_col = "plot_group", pal_map = pal_sp, shp_map = shp_sp,
       title = "B. Non-Duplicated Physical Size, Base & Petiole Traits",
       subtitle = "Calibrated median, IQR & 10-90% interval (outline/ECT/vestiture on fig02c/03b)",
       x_lbl = "Trait Value", ncol = 2L

@@ -100,9 +100,9 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
           tasks[[length(tasks) + 1L]] <- list(kind = "eco", key = rk, idx_a = ss_rows, idx_b = idx_rg)
         }
       }
-      Xm_u <- bg_ctx$morph_X; ug_rows <- which(sp_clean_vec == sp_k & !nzchar(mv$eco_reg_dv) & !nzchar(mv$bio_sec_dv))
+      Xm_u <- bg_ctx$morph_X; ug_rows <- which(sp_clean_vec == sp_k & t1_pure_all & !nzchar(mv$eco_reg_dv) & !nzchar(mv$bio_sec_dv)); er_bas <- er_rows[t1_pure_all[er_rows]]
       if (!is.null(Xm_u) && ncol(Xm_u) >= 1L && length(ug_rows) > 0L && length(ss_rows) >= 4L) {
-        rg_u <- sort(unique(mv$eco_reg_dv[er_rows])); c_ok <- er_rows[stats::complete.cases(Xm_u[er_rows, , drop = FALSE])]
+        rg_u <- sort(unique(mv$eco_reg_dv[er_bas])); c_ok <- er_bas[stats::complete.cases(Xm_u[er_bas, , drop = FALSE])]
         if (length(c_ok) >= 8L && length(rg_u) >= 2L) {
           pm_u <- min(ncol(Xm_u), 8L); Xtr <- Xm_u[c_ok, seq_len(pm_u), drop = FALSE]; mus_u <- lapply(rg_u, function(rn) colMeans(Xtr[mv$eco_reg_dv[c_ok] == rn, , drop = FALSE]))
           Sw_u <- stats::cov(Xtr); Sr_u <- 0.80 * Sw_u + 0.20 * diag(max(mean(diag(as.matrix(Sw_u))), 1e-4), pm_u, pm_u); Si_u <- tryCatch(solve(Sr_u), error = function(e) diag(1.0, pm_u, pm_u))

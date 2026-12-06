@@ -109,11 +109,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       idx <- idx[!eff_out]
     }
     lz_i <- l_lz[idx]
-    is_basal_primary <- !is.na(lz_i) & (lz_i == "basal")
-    if (any(is_basal_primary)) {
-      idx <- idx[is_basal_primary]
-    }
-    prim_idx[[i]] <- idx
+    is_basal_primary <- is.na(lz_i) | (lz_i != "cauline")
+    prim_idx[[i]] <- if (any(is_basal_primary)) idx[is_basal_primary] else integer(0)
   }
   if (!any(matched_rows)) {
     return(empty_res)

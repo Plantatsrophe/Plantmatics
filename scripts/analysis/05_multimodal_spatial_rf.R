@@ -339,7 +339,7 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   vdf$ecotype_regime <- as.character(vdf$analysis_group)
   # Attach Step 04 morphometric PCs before Step 05 IBE/MMRR (strictly excluded from RF/SDM predictors, used only by Foliar_Morphology_IBE)
   if (!is.null(pm_df) && nrow(pm_df) > 0L) {
-    ibe_mcols <- intersect(names(pm_df), c("catalogNumber", "plant_individual_id", "PC1", "PC2", "PC3", "ECT_PC1", "ECT_PC2", "cda_predicted_taxon", "cda_posterior_prob", "cda_posterior_margin", "morphometric_outlier_flag"))
+    ibe_mcols <- intersect(names(pm_df), c("catalogNumber", "plant_individual_id", "morph_tier_source", "PC1", "PC2", "PC3", "ECT_PC1", "ECT_PC2", "cda_predicted_taxon", "cda_posterior_prob", "cda_posterior_margin", "morphometric_outlier_flag"))
     if (length(ibe_mcols) >= 2L) vdf <- left_join_by_voucher_individual(vdf, pm_df, ibe_mcols)
   }
 

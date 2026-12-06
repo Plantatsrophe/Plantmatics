@@ -408,11 +408,11 @@ compute_isolation_by_environment <- function(df, edaph_vars = character(0), clim
                           Pure_Space_MEM_AdjR2 = numeric(0), Total_Explained_AdjR2 = numeric(0), Partial_RDA_F = numeric(0),
                           Partial_RDA_p = numeric(0), IBE_Inference = character(0), stringsAsFactors = FALSE)
   if (is.null(df) || n < 8L) return(empty_ibe)
-  clean_blk <- function(cols) {
-    if (length(cols) == 0L) return(NULL)
-    M <- matrix(0.0, nrow = n, ncol = length(cols), dimnames = list(NULL, cols)); keep <- logical(length(cols))
+  clean_blk <- function(cols, r_idx = seq_len(n)) {
+    if (length(cols) == 0L || length(r_idx) < 5L) return(NULL)
+    M <- matrix(0.0, nrow = length(r_idx), ncol = length(cols), dimnames = list(NULL, cols)); keep <- logical(length(cols))
     for (j in seq_along(cols)) {
-      v <- suppressWarnings(as.numeric(df[[cols[j]]])); fin <- is.finite(v)
+      v <- suppressWarnings(as.numeric(df[[cols[j]]][r_idx])); fin <- is.finite(v)
       if (sum(fin) >= 5L && stats::sd(v[fin]) > 1e-8) { v[!fin] <- stats::median(v[fin], na.rm = TRUE); M[, j] <- as.numeric(scale(v)); keep[j] <- TRUE }
     }
     if (!any(keep)) NULL else M[, keep, drop = FALSE]
@@ -428,21 +428,22 @@ compute_isolation_by_environment <- function(df, edaph_vars = character(0), clim
     } else mem_mat <- matrix(0.0, nrow = n, ncol = 1L, dimnames = list(NULL, "MEM1"))
   } else { mem_mat <- scale(as.matrix(mem_mat)); mem_mat[!is.finite(mem_mat)] <- 0.0 }
 
-  eval_blk <- function(Y_raw, mod_name) {
-    if (is.null(Y_raw) || ncol(Y_raw) == 0L) return(NULL)
-    Y <- scale(as.matrix(Y_raw)); Y[!is.finite(Y)] <- 0.0; X_env <- cbind(X_ed, X_cl)
+  eval_blk <- function(Y_raw, mod_name, r_idx = seq_len(n)) {
+    ns <- length(r_idx); if (is.null(Y_raw) || ncol(Y_raw) == 0L || ns < 8L) return(NULL)
+    X_ed_s <- if (!is.null(X_ed)) X_ed[r_idx, , drop = FALSE] else NULL; X_cl_s <- if (!is.null(X_cl)) X_cl[r_idx, , drop = FALSE] else NULL
+    mem_s <- mem_mat[r_idx, , drop = FALSE]; Y <- scale(as.matrix(Y_raw)); Y[!is.finite(Y)] <- 0.0; X_env <- cbind(X_ed_s, X_cl_s)
     adj_r2 <- function(Xm) {
       if (is.null(Xm) || ncol(Xm) == 0L) return(0.0)
-      qr_x <- qr(cbind(1.0, Xm)); p_k <- qr_x$rank - 1L; if (p_k < 1L || (n - qr_x$rank) < 2L) return(0.0)
+      qr_x <- qr(cbind(1.0, Xm)); p_k <- qr_x$rank - 1L; if (p_k < 1L || (ns - qr_x$rank) < 2L) return(0.0)
       tss <- sum(sweep(Y, 2L, colMeans(Y), "-")^2); if (tss <= 1e-10) return(0.0)
-      1.0 - (1.0 - max(0.0, 1.0 - sum(qr.resid(qr_x, Y)^2) / tss)) * ((n - 1.0) / max(1.0, n - p_k - 1.0))
+      1.0 - (1.0 - max(0.0, 1.0 - sum(qr.resid(qr_x, Y)^2) / tss)) * ((ns - 1.0) / max(1.0, ns - p_k - 1.0))
     }
-    r2_all <- adj_r2(cbind(X_ed, X_cl, mem_mat))
-    pure_ed <- max(0.0, r2_all - adj_r2(cbind(X_cl, mem_mat))); pure_cl <- max(0.0, r2_all - adj_r2(cbind(X_ed, mem_mat)))
-    pure_sp <- max(0.0, r2_all - adj_r2(cbind(X_ed, X_cl)))
+    r2_all <- adj_r2(cbind(X_ed_s, X_cl_s, mem_s))
+    pure_ed <- max(0.0, r2_all - adj_r2(cbind(X_cl_s, mem_s))); pure_cl <- max(0.0, r2_all - adj_r2(cbind(X_ed_s, mem_s)))
+    pure_sp <- max(0.0, r2_all - adj_r2(cbind(X_ed_s, X_cl_s)))
     nw_ibe <- if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L) else 1L
     f_obs <- NA_real_; p_perm <- NA_real_
-    if (requireNamespace("vegan", quietly = TRUE) && ncol(X_env) >= 1L && (n - ncol(X_env) - ncol(mem_mat)) >= 4L) {
+    if (requireNamespace("vegan", quietly = TRUE) && ncol(X_env) >= 1L && (ns - ncol(X_env) - ncol(mem_s)) >= 4L) {
       rr <- local({
         if (nw_ibe > 1L) {
           g_vars <- c("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "PLANTMATICS_IN_FORK_WORKER")
@@ -450,29 +451,30 @@ compute_isolation_by_environment <- function(df, edaph_vars = character(0), clim
           on.exit({ for (k in seq_along(g_vars)) if (is.na(old_ev[[k]])) Sys.unsetenv(g_vars[[k]]) else do.call(Sys.setenv, stats::setNames(list(old_ev[[k]]), g_vars[[k]])) }, add = TRUE)
           Sys.setenv(OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1", MKL_NUM_THREADS = "1", VECLIB_MAXIMUM_THREADS = "1", PLANTMATICS_IN_FORK_WORKER = "1")
         }
-        tryCatch({ an <- suppressMessages(suppressWarnings(vegan::anova.cca(vegan::rda(Y ~ X_env + Condition(mem_mat)), permutations = as.integer(max(19L, n_perm)), parallel = nw_ibe))); list(F_val = as.numeric(an$F[1L]), p_val = as.numeric(an$`Pr(>F)`[1L])) }, error = function(e) NULL)
+        tryCatch({ an <- suppressMessages(suppressWarnings(vegan::anova.cca(vegan::rda(Y ~ X_env + Condition(mem_s)), permutations = as.integer(max(19L, n_perm)), parallel = nw_ibe))); list(F_val = as.numeric(an$F[1L]), p_val = as.numeric(an$`Pr(>F)`[1L])) }, error = function(e) NULL)
       })
       if (!is.null(rr)) { f_obs <- rr$F_val; p_perm <- rr$p_val }
     }
     if (!is.finite(p_perm)) {
-      q0 <- qr(cbind(1.0, mem_mat)); q1 <- qr(cbind(1.0, mem_mat, X_env))
+      q0 <- qr(cbind(1.0, mem_s)); q1 <- qr(cbind(1.0, mem_s, X_env))
       rss0 <- sum(qr.resid(q0, Y)^2); rss1 <- sum(qr.resid(q1, Y)^2)
-      df1 <- max(1L, q1$rank - q0$rank); df2 <- max(1L, n - q1$rank); f_obs <- ((rss0 - rss1) / df1) / max(rss1 / df2, 1e-8)
-      Y_r0 <- qr.resid(q0, Y); perms_i <- replicate(n_perm, sample.int(n), simplify = FALSE)
+      df1 <- max(1L, q1$rank - q0$rank); df2 <- max(1L, ns - q1$rank); f_obs <- ((rss0 - rss1) / df1) / max(rss1 / df2, 1e-8)
+      Y_r0 <- qr.resid(q0, Y); perms_i <- replicate(n_perm, sample.int(ns), simplify = FALSE)
       ev_p <- function(b) { Yp <- Y_r0[perms_i[[b]], , drop = FALSE]; ((sum(qr.resid(q0, Yp)^2) - sum(qr.resid(q1, Yp)^2)) / df1) / max(sum(qr.resid(q1, Yp)^2) / df2, 1e-8) }
       f_null <- if (n_perm >= 99L && nw_ibe > 1L && exists("packera_mclapply", mode = "function")) unlist(packera_mclapply(seq_len(n_perm), ev_p, mc.cores = min(nw_ibe, n_perm)), use.names = FALSE) else vapply(seq_len(n_perm), ev_p, numeric(1))
       p_perm <- (sum(f_null >= f_obs) + 1.0) / (n_perm + 1.0)
     }
     inf_lbl <- if (is.finite(p_perm) && p_perm < 0.01 && (pure_ed + pure_cl) >= 0.05) "Significant Isolation by Environment (Adaptive Divergence Candidate)"
       else if (is.finite(p_perm) && p_perm < 0.05) "Weak Environmental Cline (Plasticity / Gradual Ecotone)" else "Null IBE (Panmictic / Facultative Niche Breadth)"
-    data.frame(Modality = mod_name, N_Specimens = as.integer(n), Pure_Edaphic_AdjR2 = round(pure_ed, 4), Pure_Climate_AdjR2 = round(pure_cl, 4),
+    data.frame(Modality = mod_name, N_Specimens = as.integer(ns), Pure_Edaphic_AdjR2 = round(pure_ed, 4), Pure_Climate_AdjR2 = round(pure_cl, 4),
                Pure_Space_MEM_AdjR2 = round(pure_sp, 4), Total_Explained_AdjR2 = round(max(0.0, r2_all), 4),
                Partial_RDA_F = round(f_obs, 4), Partial_RDA_p = round(p_perm, 4), IBE_Inference = inf_lbl, stringsAsFactors = FALSE)
   }
 
   rows_out <- list()
-  Ym <- clean_blk(unique(c(grep("^(PC|ECT_PC)[1-4]$", names(df), value = TRUE), intersect(c("aspect_ratio", "petiole_to_blade_ratio", "solidity", "dissection_index"), names(df)))))
-  if (!is.null(Ym)) rows_out[[length(rows_out) + 1L]] <- eval_blk(Ym, "Foliar_Morphology_IBE")
+  bas_ibe <- if ("morph_tier_source" %in% names(df)) which(is.na(df$morph_tier_source) | !(trimws(as.character(df$morph_tier_source)) %in% c("Cauline_Only_Fallback", "Transitional_Passive"))) else seq_len(n)
+  Ym <- clean_blk(unique(c(grep("^(PC|ECT_PC)[1-4]$", names(df), value = TRUE), intersect(c("aspect_ratio", "petiole_to_blade_ratio", "solidity", "dissection_index"), names(df)))), bas_ibe)
+  if (!is.null(Ym)) rows_out[[length(rows_out) + 1L]] <- eval_blk(Ym, "Foliar_Morphology_IBE", bas_ibe)
   Yp <- clean_blk(intersect("delta_doy", names(df)))
   if (!is.null(Yp)) rows_out[[length(rows_out) + 1L]] <- eval_blk(Yp, "Anthesis_Phenology_IBE")
   if (length(rows_out) == 0L) empty_ibe else do.call(rbind, rows_out)

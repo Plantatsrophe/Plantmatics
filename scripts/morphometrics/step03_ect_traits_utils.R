@@ -211,7 +211,7 @@ fit_and_project_otu_ect_pca <- function(leaf_ect_mat, leaf_df, specimen_df, acti
       i <- s_idx[k]; idx_all <- grp_l[[s_keys[i]]]; if (is.null(idx_all) || length(idx_all) == 0L) next
       idx_val <- idx_all[leaf_valid[idx_all]]; if (length(idx_val) == 0L) next
       if (any(clean_l[idx_val])) idx_val <- idx_val[clean_l[idx_val]]
-      use_idx <- if (is_basal_otu[i] && has_lz_col) { bas_v <- idx_val[lz_l[idx_val] == "basal"]; if (length(bas_v) >= 1L) bas_v else idx_val } else idx_val
+      if (has_lz_col) { bas_v <- idx_val[lz_l[idx_val] == "basal"]; if (length(bas_v) == 0L) next; use_idx <- bas_v } else { if (!is_basal_otu[i]) next; use_idx <- idx_val }
       med_v <- .col_medians_fast(ect_m[use_idx, , drop = FALSE]); if (!any(is.finite(med_v))) next
       med_v[!is.finite(med_v)] <- 0.0; em_s[k, ] <- med_v; ov_s[k] <- TRUE
       mc_v <- .med_scalar_fast(leaf_comp[use_idx]); ml_v <- .med_scalar_fast(leaf_lsym[use_idx])

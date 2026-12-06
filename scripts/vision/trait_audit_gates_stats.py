@@ -222,24 +222,31 @@ def _map_trait_specs(fn: Callable[[Any], Optional[Dict[str, Any]]], specs: Seque
     return [r for r in res if r is not None]
 
 
+_NON_BASAL_TRAITS = {
+    "pixels_per_mm", "cauline_blade_length_mm", "plant_height_cm", "involucre_height_mm", "auriculate_clasping_score",
+    "cauline_cie_l_q85_sheet_delta", "basal_to_cauline_wool_delta", "stolon_bridge_score", "root_branching_density", "root_spread_ar", "root_crown_width_mm",
+}
+
+
+def _src_for_trait(df: pd.DataFrame, tr: str, fam: str) -> pd.DataFrame:
+    if fam in ("4_Heteroblasty", "6_Reproductive") or tr in _NON_BASAL_TRAITS or "morph_tier_source" not in df.columns:
+        return df
+    return df[df["morph_tier_source"].fillna("Basal_Rosette").astype(str) == "Basal_Rosette"]
+
+
 def run_gate1_repeatability(df: pd.DataFrame) -> pd.DataFrame:
-    # Sheet-level aggregation for cross-herbarium duplicate sets across >= 2 distinct institutionCodes
-    valid_iso = df[df["_iso_key"] != ""]
-    iso_inst_cnt = valid_iso.groupby("_iso_key")["institutionCode"].nunique()
-    cross_keys = set(iso_inst_cnt[iso_inst_cnt >= 2].index)
-    sub_cross = df[df["_iso_key"].isin(cross_keys)]
-
-    multi_ramet_cats = set(df.groupby("catalogNumber")["plant_individual_id"].nunique().loc[lambda s: s >= 2].index)
-    sub_ramet = df[df["catalogNumber"].isin(multi_ramet_cats)]
-
     def _one(spec: Tuple[Any, ...]) -> Optional[Dict[str, Any]]:
         tr, fam = spec[0], spec[1]
         if tr not in df.columns:
             return None
-        s_med = sub_cross.groupby(["_iso_key", "catalogNumber"])[tr].median().reset_index()
+        d_use = _src_for_trait(df, tr, fam)
+        valid_iso = d_use[d_use["_iso_key"] != ""]
+        cross_keys = set(valid_iso.groupby("_iso_key")["institutionCode"].nunique().loc[lambda s: s >= 2].index)
+        s_med = d_use[d_use["_iso_key"].isin(cross_keys)].groupby(["_iso_key", "catalogNumber"])[tr].median().reset_index()
         cross_groups = [g[tr].to_numpy(dtype=float) for _, g in s_med.groupby("_iso_key")]
         icc_cross, p_cross, n_cross = _oneway_icc(cross_groups)
-        ramet_groups = [g[tr].to_numpy(dtype=float) for _, g in sub_ramet.groupby("catalogNumber")]
+        multi_cats = set(d_use.groupby("catalogNumber")["plant_individual_id"].nunique().loc[lambda s: s >= 2].index)
+        ramet_groups = [g[tr].to_numpy(dtype=float) for _, g in d_use[d_use["catalogNumber"].isin(multi_cats)].groupby("catalogNumber")]
         icc_ramet, p_ramet, n_ramet = _oneway_icc(ramet_groups)
         return {
             "trait_name": tr, "family": fam,
@@ -280,7 +287,7 @@ def run_gate2_nuisance_variance(df: pd.DataFrame) -> pd.DataFrame:
         tr, fam = spec[0], spec[1]
         if tr not in gs.columns:
             return None
-        sub = gs[[tr, "species_standardized", "inst_grp", "pheno_grp", "log_ppm", "yr_num"]].dropna()
+        sub = _src_for_trait(gs, tr, fam)[[tr, "species_standardized", "inst_grp", "pheno_grp", "log_ppm", "yr_num"]].dropna()
         sp_cnts = sub["species_standardized"].value_counts()
         sub = sub[sub["species_standardized"].isin(sp_cnts[sp_cnts >= 8].index)]
         if len(sub) < 80 or sub["species_standardized"].nunique() < 4:
@@ -319,7 +326,7 @@ def run_gate4_fna_positive_controls(df: pd.DataFrame) -> pd.DataFrame:
         tr, fam, _, fna_lbl, hi_taxa, lo_taxa, exp_sign = spec
         if tr not in gs.columns:
             return None
-        sub = gs[["species_standardized", tr]].dropna()
+        sub = _src_for_trait(gs, tr, fam)[["species_standardized", tr]].dropna()
         sp_vc = sub["species_standardized"].value_counts()
         keep_sp = sp_vc[sp_vc >= 8].index
         sub_kw = sub[sub["species_standardized"].isin(keep_sp)]

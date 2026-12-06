@@ -173,12 +173,13 @@ select_stage06_morph_features <- function(df, lineage_vec = NULL) {
   ect_cols <- intersect(c("ECT_PC1", "ECT_PC2", "ECT_PC3", "ect_lobe_complexity"), names(df))
   sparse_organ_cols <- c("log1p_capitulum_count", "phyllary_tip_melanism_l", "corymb_peduncle_spacing_mm", "root_spread_ar", "stolon_bridge_score")
   arch_cols <- intersect(c("aspect_ratio", "solidity", "dissection_index", "basal_cordate_index", "terminal_lobe_area_frac", "margin_serration_index", "margin_tooth_acuteness", "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm", "auriculate_clasping_score", "heteroblasty_ect_distance", "base_angle_deg", "apex_angle_deg", "lamina_curvature", "petiole_to_blade_ratio", sparse_organ_cols), names(df))
-  cand <- unique(c(pc_cols, ect_cols, arch_cols))
+  cand <- unique(c(pc_cols, ect_cols, arch_cols)); hi_cov_cols <- c("auriculate_clasping_score", "heteroblasty_ect_distance")
   use_mask <- if (!is.null(lineage_vec) && sum(!is.na(lineage_vec)) >= 12L) !is.na(lineage_vec) else rep(TRUE, nrow(df))
   denom <- max(1L, sum(use_mask)); keep <- character(0)
   for (cl in cand) {
     fin <- suppressWarnings(as.numeric(df[[cl]][use_mask])); fin <- fin[is.finite(fin)]
-    if (length(fin) >= 12L && stats::sd(fin) > 1e-6 && (length(fin) / denom) >= (if (cl %in% sparse_organ_cols) 0.25 else 0.55)) keep <- c(keep, cl)
+    req_cov <- if (cl %in% hi_cov_cols) 0.90 else if (cl %in% sparse_organ_cols) 0.25 else 0.55
+    if (length(fin) >= 12L && stats::sd(fin) > 1e-6 && (length(fin) / denom) >= req_cov) keep <- c(keep, cl)
   }
   keep
 }
@@ -298,15 +299,14 @@ run_candidate_lineage_oof_cda <- function(df, lineage_vec, morph_cols = NULL, se
   pr_all <- .predict_shrinkage_lda(mdl_full, X_all_s)
   oof_pred_full <- pr_all$pred; oof_prob_full <- pr_all$max_prob
   oof_pred_full[tr_idx] <- oof_pred_tr; oof_prob_full[tr_idx] <- oof_prob_tr
+  oof_pred_full[!is_basal_v] <- NA_character_; oof_prob_full[!is_basal_v] <- NA_real_
 
   # Canonical variates CV1, CV2 from between-group scatter in whitened space
-  B_cov <- stats::cov(mdl_full$mu)
-  eig_c <- tryCatch(eigen(mdl_full$Sigma_inv %*% B_cov), error = function(e) NULL)
+  B_cov <- stats::cov(mdl_full$mu); eig_c <- tryCatch(eigen(mdl_full$Sigma_inv %*% B_cov), error = function(e) NULL)
   cv1 <- rep(NA_real_, n); cv2 <- rep(NA_real_, n)
   if (!is.null(eig_c)) {
-    V_re <- Re(eig_c$vectors)
-    cv1 <- as.numeric(X_all_s %*% V_re[, 1L])
-    cv2 <- if (ncol(V_re) >= 2L && G >= 3L) as.numeric(X_all_s %*% V_re[, 2L]) else as.numeric(X_all_s[, 1L])
+    V_re <- Re(eig_c$vectors); cv1 <- as.numeric(X_all_s %*% V_re[, 1L]); cv1[!is_basal_v] <- NA_real_
+    cv2 <- if (ncol(V_re) >= 2L && G >= 3L) as.numeric(X_all_s %*% V_re[, 2L]) else as.numeric(X_all_s[, 1L]); cv2[!is_basal_v] <- NA_real_
   }
 
   # Pairwise Mahalanobis D, Patten-Unitt IQR separation, and pairwise OOF accuracy
@@ -424,11 +424,13 @@ build_dichotomous_key_table <- function(df, lineage_vec) {
   valid_lin <- sort(unique(stats::na.omit(lineage_vec))); if (length(valid_lin) < 2L) return(data.frame())
   if (!("capitula_count" %in% names(df)) && ("total_capitula" %in% names(df))) df$capitula_count <- df$total_capitula
   is_cal <- if ("is_calibrated_mm" %in% names(df)) (!is.na(df$is_calibrated_mm) & as.logical(df$is_calibrated_mm)) else rep(FALSE, nrow(df))
+  is_bas_k <- if ("morph_tier_source" %in% names(df)) !(.nz_s06d(df$morph_tier_source) %in% c("Cauline_Only_Fallback", "Transitional_Passive")) else rep(TRUE, nrow(df))
+  non_bas_tr <- c("involucre_height_mm", "corymb_peduncle_spacing_mm", "corymb_span_mm", "plant_height_cm", "auriculate_clasping_score", "heteroblasty_ect_distance", "capitula_count", "phyllary_tip_melanism_l", "root_spread_ar", "stolon_bridge_score")
   mm_traits <- c("blade_length_mm", "blade_width_mm", "petiole_length_mm", "involucre_height_mm", "corymb_peduncle_spacing_mm", "corymb_span_mm", "plant_height_cm")
   ratio_traits <- c("aspect_ratio", "petiole_to_blade_ratio", "solidity", "dissection_index", "basal_cordate_index", "terminal_lobe_area_frac", "base_angle_deg", "apex_angle_deg", "margin_serration_index", "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm", "auriculate_clasping_score", "heteroblasty_ect_distance", "capitula_count", "phyllary_tip_melanism_l", "root_spread_ar", "stolon_bridge_score")
   cand_t <- intersect(c(mm_traits, ratio_traits), names(df)); rows_k <- list()
   for (tr in cand_t) {
-    v <- suppressWarnings(as.numeric(df[[tr]]))
+    v <- suppressWarnings(as.numeric(df[[tr]])); if (!(tr %in% non_bas_tr)) v[!is_bas_k] <- NA_real_
     if (tr %in% mm_traits) v[!is_cal] <- NA_real_
     if (identical(tr, "capitula_count")) v[!is.finite(v) | v < 1.0] <- NA_real_
     ok <- !is.na(lineage_vec) & is.finite(v)

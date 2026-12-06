@@ -128,7 +128,10 @@ fit_apply_step03_ontogenetic_reaction_norms <- function(closed_leaf_df, specimen
   out_l <- if ("is_contour_outlier" %in% names(closed_leaf_df)) (!is.na(closed_leaf_df$is_contour_outlier) & as.logical(closed_leaf_df$is_contour_outlier)) else rep(FALSE, n_leaf)
   typ_l <- if ("is_type_specimen" %in% names(closed_leaf_df)) (!is.na(closed_leaf_df$is_type_specimen) & as.logical(closed_leaf_df$is_type_specimen)) else rep(FALSE, n_leaf)
   eqc_ok <- if ("efa_qc_pass" %in% names(closed_leaf_df)) !(tolower(trimws(as.character(closed_leaf_df$efa_qc_pass))) %in% c("0", "0.0", "false", "f", "no")) else rep(TRUE, n_leaf)
-  keep_l <- eqc_ok & ((!out_l) | typ_l)
+  ect_ok <- if (exists(".step03_ect_valid_leaf_mask", mode = "function")) .step03_ect_valid_leaf_mask(closed_leaf_df) else rep(FALSE, n_leaf)
+  any_qc_ok <- eqc_ok | ect_ok
+  keep_l <- any_qc_ok & ((!out_l) | typ_l)
+  keep_efa_l <- eqc_ok & ((!out_l) | typ_l)
   s_dev <- resolve_continuous_shoot_index_r(closed_leaf_df)
   grp_l <- split(seq_len(n_leaf), l_keys)
 
@@ -145,7 +148,7 @@ fit_apply_step03_ontogenetic_reaction_norms <- function(closed_leaf_df, specimen
   efa_pc1_l <- rep(NA_real_, n_leaf); H_mat <- NULL; has_harm <- rep(FALSE, n_leaf)
   if (length(sym_cols) >= 1L) {
     H_mat <- as.matrix(closed_leaf_df[, sym_cols, drop = FALSE]); storage.mode(H_mat) <- "double"
-    has_harm <- stats::complete.cases(H_mat) & keep_l
+    has_harm <- stats::complete.cases(H_mat) & keep_efa_l
     if (sum(has_harm) >= 3L) {
       H_ok <- H_mat[has_harm, , drop = FALSE]; Hc <- sweep(H_ok, 2L, colMeans(H_ok), "-")
       sv_h <- tryCatch(svd(Hc, nu = 0L, nv = 1L), error = function(e) NULL)
@@ -173,9 +176,9 @@ fit_apply_step03_ontogenetic_reaction_norms <- function(closed_leaf_df, specimen
   Y_sc <- cbind(solidity = sol_clean, log_ar = log_ar_l, di = di_clean)
 
   det_l <- if ("determiner_tier" %in% names(closed_leaf_df)) tolower(trimws(as.character(closed_leaf_df$determiner_tier))) else rep("", n_leaf)
-  non_brz <- eqc_ok & (!out_l) & (det_l != "tier_3_bronze")
+  non_brz <- any_qc_ok & (!out_l) & (det_l != "tier_3_bronze")
   fit_m <- if (sum(non_brz) >= 6L) non_brz else keep_l
-  if (sum(fit_m) < 3L) fit_m <- if (sum(eqc_ok) >= 3L) eqc_ok else rep(TRUE, n_leaf)
+  if (sum(fit_m) < 3L) fit_m <- if (sum(any_qc_ok) >= 3L) any_qc_ok else rep(TRUE, n_leaf)
 
   phi2_all <- 4.0 * s_dev * (1.0 - s_dev)
   Z_all <- cbind(1.0, s_dev, phi2_all)
@@ -235,7 +238,7 @@ fit_apply_step03_ontogenetic_reaction_norms <- function(closed_leaf_df, specimen
     for (k in seq_len(ms)) {
       i <- s_idx[k]; idx_raw <- grp_l[[s_keys[i]]]
       if (is.null(idx_raw) || length(idx_raw) == 0L) next
-      idx <- idx_raw[keep_l[idx_raw]]; if (length(idx) == 0L) idx <- idx_raw[eqc_ok[idx_raw]]
+      idx <- idx_raw[keep_l[idx_raw]]; if (length(idx) == 0L) idx <- idx_raw[any_qc_ok[idx_raw]]
       if (length(idx) == 0L) next
       tx_i <- if (nzchar(sp_spec[i])) sp_spec[i] else sp_leaf[idx[1L]]
 
@@ -279,9 +282,12 @@ fit_apply_step03_ontogenetic_reaction_norms <- function(closed_leaf_df, specimen
         sols_v[k] <- round(b_sc[1L], 5); ars_v[k] <- round(b_sc[2L], 5); midc_v[k] <- round(g_sc[1L], 5)
       }
 
-      if (isTRUE(has_span_i) && is.finite(s_min_i) && s_min_i > 0.35 && s_min_i <= 0.65) {
+      bas_idx_i <- idx[is.na(lz_l[idx]) | lz_l[idx] != "cauline"]
+      all_caul_i <- length(bas_idx_i) == 0L
+      s_min_bas <- if (!all_caul_i) min(s_dev[bas_idx_i], na.rm = TRUE) else NA_real_
+      if (!all_caul_i && isTRUE(has_span_i) && is.finite(s_min_bas) && s_min_bas > 0.35 && s_min_bas <= 0.50) {
         rec_geom <- NULL
-        if (!is.null(a_h) && !is.null(H_sub) && length(idx_h) >= 2L) {
+        if (!is.null(a_h) && !is.null(H_sub) && length(idx_h) >= 2L && any(has_harm[bas_idx_i])) {
           h_pred <- round(a_h[seq_len(n_h_cols)], 6)
           H_sub[k, ] <- h_pred
           rec_geom <- .reconstruct_basal_contour_scalars_s03(h_pred, sym_cols)
@@ -295,21 +301,10 @@ fit_apply_step03_ontogenetic_reaction_norms <- function(closed_leaf_df, specimen
           if (has_ar_c) ar_u[k] <- round(min(25.0, max(0.35, exp(a_sc[2L]))), 4)
           if (has_di_c) di_u[k] <- round(max(1.0, a_sc[3L]), 4)
         }
-        if (!is.null(a_e) && !is.null(E_sub) && length(idx_e) >= 2L) {
+        if (!is.null(a_e) && !is.null(E_sub) && length(idx_e) >= 2L && any(has_ect_row[bas_idx_i])) {
           E_sub[k, ] <- round(a_e[match(ect_spec_cols, ect_cols)], 6)
         }
-      } else if (length(idx) >= 2L && any(si > 0.35 & si <= 0.65) && any(si <= 0.35)) {
-        if (!is.null(b_h) && !is.null(H_sub) && length(idx_h) >= 2L && any(s_dev[idx_h] <= 0.35)) {
-          sh <- s_dev[idx_h]; s_ref <- stats::median(sh[sh <= 0.35]); phi_ref <- 4.0 * s_ref * (1.0 - s_ref)
-          w0 <- exp(-((pmax(0.0, sh - s_ref) / 0.36)^4)); w0[sh > 0.65] <- 0.0
-          if (sum(w0) > 1e-8) {
-            w0 <- w0 / sum(w0); ds <- sh - s_ref; dphi <- phi2_all[idx_h] - phi_ref
-            Y_tr_h <- Y_harm[idx_h, seq_len(n_h_cols), drop = FALSE] - tcrossprod(ds, b_h[seq_len(n_h_cols)]) - tcrossprod(dphi, g_h[seq_len(n_h_cols)])
-            H_sub[k, ] <- round(as.numeric(crossprod(w0, Y_tr_h)), 6)
-          }
-        }
       }
-      all_caul_i <- all(!is.na(lz_l[idx]) & lz_l[idx] == "cauline")
       if (has_mts_c) mts_u[k] <- if (isTRUE(all_caul_i) || (is.finite(s_min_i) && s_min_i > 0.65)) "Cauline_Only_Fallback" else "Basal_Rosette"
     }
     list(smin = smin_v, sspan = sspan_v, r2 = r2_v, efas = efas_v, ects = ects_v, sols = sols_v,

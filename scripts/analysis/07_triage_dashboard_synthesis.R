@@ -153,8 +153,12 @@ apply_taxonomic_decision_matrix <- function(df, intraspecific_mode = FALSE, gmm_
     "cda_posterior_margin", "cda_runner_up_taxon", "cda_second_taxon", "cda_second_predicted_taxon", "cda_second_posterior_prob", "cda_mahal_d2", "type_morph_mahal_d2",
     "nearest_type_morph_taxon", "nearest_type_basionym", "nearest_type_basionym_d2", "type_morph_concordance", "is_typical_morphotype", "min_congener_mahal_d2",
     "min_congener_taxon", "open_set_novelty_p", "open_set_p_value", "open_set_df", "gmm_cluster", "gmm_uncertainty", "is_morph_outlier", "morphometric_outlier_flag", "misidentification_flag"), names(df))
-  mts_init_v <- .chr_col(df, "morph_tier_source", n, "Basal_Rosette"); is_caul_init <- !is.na(mts_init_v) & (mts_init_v == "Cauline_Only_Fallback")
+  mts_init_v <- .chr_col(df, "morph_tier_source", n, "Basal_Rosette"); is_caul_init <- !is.na(mts_init_v) & (mts_init_v %in% c("Cauline_Only_Fallback", "Transitional_Passive"))
   is_basal_obs <- orig_has_obs_morph_v & !is_caul_init
+  if (any(is_caul_init)) {
+    for (mc in prop_morph_cols) df[[mc]][is_caul_init] <- if (is.logical(df[[mc]])) FALSE else df[[mc]][NA_integer_]
+    orig_has_obs_morph_v[is_caul_init] <- FALSE; has_observed_or_sheet_morph[is_caul_init] <- FALSE
+  }
   for (s_idx in sheet_idx_list) {
     if (length(s_idx) < 2L) next
     hb <- any(is_basal_obs[s_idx]); obs_s <- if (hb) s_idx[is_basal_obs[s_idx]] else s_idx[orig_has_obs_morph_v[s_idx]]
@@ -167,6 +171,7 @@ apply_taxonomic_decision_matrix <- function(df, intraspecific_mode = FALSE, gmm_
       has_observed_or_sheet_morph[miss_s] <- TRUE
     }
   }
+  if (any(unresc_caul <- is_caul_init & !has_observed_or_sheet_morph)) for (pc in grep("^(PC|ECT_PC|can)[0-9]+$", names(df), value = TRUE)) df[[pc]][unresc_caul] <- NA_real_
   df$has_observed_or_sheet_morph <- has_observed_or_sheet_morph
   df <- compute_hopkins_adjusted_phenology(df); df <- compute_probabilistic_consensus_scores(df)
 

@@ -277,6 +277,7 @@ run_supervised_ecoregion_cda <- function(
   } else if (length(active_ecos) == 1L) {
     pred_eco <- rep(active_ecos[1], n)
   }
+  if (any(!is_t1)) { pred_eco[!is_t1] <- NA_character_; post_max[!is_t1] <- NA_real_; can1_out[!is_t1] <- NA_real_; can2_out[!is_t1] <- NA_real_ }
 
   all_present_ecos <- sort(unique(rg[!is.na(rg)]))
   n_na_total <- sum(is.na(rg))

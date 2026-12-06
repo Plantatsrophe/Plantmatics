@@ -264,7 +264,6 @@ build_concept_pu_partition <- function(df, concept_row, vhc_df, focal_taxon, mor
   # 3. Clean Sensu Stricto Reference Pool (P_ss) & Sympatric Unlabeled Holdout (U_sym)
   lc_parent <- if (exists(".resolve_locus_classicus_mask_s06d", mode = "function")) .resolve_locus_classicus_mask_s06d(df)$mask else rep(FALSE, n)
   is_west_tr <- if ("._is_western_trans_anchor" %in% names(df)) (!is.na(df$._is_western_trans_anchor) & as.logical(df$._is_western_trans_anchor)) else rep(FALSE, n)
-  explicit_ss <- ((cat_v %in% c(aut_cats, hom_type_cats)) | lc_parent | is_west_tr) & !(cat_v %in% c(cat_v[idx_cand], rival_cats)) & is_basal_v
 
   # Candidate sympatric ecoregions & 85 km spatial buffer (normalized across space/underscore conventions)
   reg_k <- .norm_reg_infra(reg_v)
@@ -287,14 +286,26 @@ build_concept_pu_partition <- function(df, concept_row, vhc_df, focal_taxon, mor
   }
   in_sym_zone <- (nzchar(reg_k) & (reg_k %in% sym_regs)) | near_cand_geo
 
-  unlabeled_binomial <- !(cat_v %in% c(cat_v[idx_cand], rival_cats, aut_cats, hom_type_cats)) & !lc_parent & !is_west_tr & is_basal_v
+  pub_yr_c <- suppressWarnings(as.integer(concept_row$publication_year[1L]))
+  aut_only <- aut_vhc[.nz_infra(aut_vhc$assignment_role) == "Autonym_Control", , drop = FALSE]
+  post_pub_aut_cats <- if (nrow(aut_only) > 0L) {
+    ay <- suppressWarnings(as.integer(aut_only$annotation_year))
+    at <- .nz_infra(aut_only$authority_tier)
+    ok_sym_aut <- (at %in% c("Tier_0_Type", "Tier_1_Gold", "Tier_1b_Author_Hypothesis", "Tier_2_Silver")) &
+      (!is.finite(pub_yr_c) | (is.finite(ay) & ay >= pub_yr_c))
+    unique(.nz_infra(aut_only$catalogNumber[ok_sym_aut]))
+  } else character(0)
+  valid_aut_mask <- ((cat_v %in% aut_cats) & !in_sym_zone) | (cat_v %in% post_pub_aut_cats)
+  explicit_ss <- (valid_aut_mask | (cat_v %in% hom_type_cats) | lc_parent | is_west_tr) & !(cat_v %in% c(cat_v[idx_cand], rival_cats)) & is_basal_v
+
+  unlabeled_binomial <- !(cat_v %in% c(cat_v[idx_cand], rival_cats, hom_type_cats)) & !valid_aut_mask & !lc_parent & !is_west_tr & is_basal_v
   eco_v <- if ("ecotype_regime" %in% names(df)) .nz_infra(df$ecotype_regime) else rep("", n)
   ss_eco_v <- if ("sensu_stricto_ecotype_regime" %in% names(df)) .nz_infra(df$sensu_stricto_ecotype_regime) else rep("", n)
   ss_eco_tok <- if (any(nzchar(ss_eco_v))) names(sort(table(ss_eco_v[nzchar(ss_eco_v)]), decreasing = TRUE))[1L] else ""
   in_ss_eco <- if (nzchar(ss_eco_tok) && any(eco_v == ss_eco_tok)) (!nzchar(eco_v) | (eco_v == ss_eco_tok)) else rep(TRUE, n)
 
-  # Identify parent sensu stricto home ecoregions from homotypic types, autonyms, or parent locus classicus
-  ss_seed_idx <- which(explicit_ss & nzchar(reg_k))
+  # Seed parent sensu stricto home ecoregions strictly from homotypic types or parent locus classicus
+  ss_seed_idx <- which(((cat_v %in% hom_type_cats) | lc_parent) & !(cat_v %in% c(cat_v[idx_cand], rival_cats)) & nzchar(reg_k))
   ss_home_regs <- if (length(ss_seed_idx) > 0L) unique(reg_k[ss_seed_idx]) else character(0)
   cand_in_ss_home <- length(intersect(sym_regs, ss_home_regs)) > 0L
 

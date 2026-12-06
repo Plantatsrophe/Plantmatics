@@ -386,7 +386,7 @@ def assemble_packera_voucher_readout(pipe: Any, sheet_parcel: Dict[str, Any]) ->
             "involucre_height_mm": p_rep["involucre_height_mm"], "involucre_width_mm": p_rep["involucre_width_mm"],
             "AR_inv": p_rep["AR_inv"],
             "leaf_zone": "cauline" if (is_calibrated_mm and np.isfinite(bl_mm) and 0.0 < float(bl_mm) < 6.0) else str(lz_info.get("leaf_zone", "basal") or "basal"),
-            "leaf_zone_confidence": round(float(lz_info["leaf_zone_confidence"]), 4) if lz_info.get("leaf_zone_confidence") is not None and np.isfinite(lz_info["leaf_zone_confidence"]) else np.nan,
+            "leaf_zone_confidence": round(max(float(lz_info["leaf_zone_confidence"]), 0.85), 4) if (is_calibrated_mm and np.isfinite(bl_mm) and 0.0 < float(bl_mm) < 6.0 and lz_info.get("leaf_zone_confidence") is not None and np.isfinite(lz_info["leaf_zone_confidence"])) else (0.85 if (is_calibrated_mm and np.isfinite(bl_mm) and 0.0 < float(bl_mm) < 6.0) else (round(float(lz_info["leaf_zone_confidence"]), 4) if lz_info.get("leaf_zone_confidence") is not None and np.isfinite(lz_info["leaf_zone_confidence"]) else np.nan)),
             "dist_from_crown_norm": round(float(lz_info["dist_from_crown_norm"]), 4) if lz_info.get("dist_from_crown_norm") is not None and np.isfinite(lz_info["dist_from_crown_norm"]) else np.nan,
             "cy_rel_plant_bbox": round(float(rel_y_map.get(inst.leaf_id, np.nan)), 4),
             "rosette_bbox_fallback_used": False,

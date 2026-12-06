@@ -26,7 +26,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 .select_morphometric_subspace_core <- function(X, group_vec = NULL, min_p = 2L, max_p = NULL, aux_df = NULL, allow_supervised_f = FALSE) {
   X <- as.matrix(X)
   M <- ncol(X); N <- nrow(X)
-  if (is.null(colnames(X))) colnames(X) <- paste0("V", seq_len(M))
+  if (M == 0L) return(character(0)); if (is.null(colnames(X))) colnames(X) <- paste0("V", seq_len(M))
   if (M <= min_p) return(colnames(X))
   valid_g <- if (!is.null(group_vec)) stats::na.omit(as.character(group_vec)) else character(0)
   valid_g <- valid_g[nzchar(valid_g) & !(valid_g %in% c("Unassigned_Packera", "Unknown"))]
