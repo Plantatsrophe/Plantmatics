@@ -161,11 +161,16 @@ supplement_transcontinental_ss_anchors_r <- function(df, focal_taxon, db_path = 
   X <- X[, keep_c, drop = FALSE]
   hi_mask <- w_raw >= 0.80
   ref_rows <- if (sum(hi_mask) >= 4L) which(hi_mask) else seq_len(nrow(X))
-  meds <- apply(X[ref_rows, , drop = FALSE], 2L, function(v) stats::median(v[is.finite(v)]))
-  mads <- apply(X[ref_rows, , drop = FALSE], 2L, function(v) max(1.4826 * stats::mad(v[is.finite(v)], constant = 1.0), stats::sd(v[is.finite(v)]), 1e-4))
+  meds <- apply(X[ref_rows, , drop = FALSE], 2L, function(v) { ok <- is.finite(v); if (any(ok)) stats::median(v[ok]) else 0.0 })
+  mads <- apply(X[ref_rows, , drop = FALSE], 2L, function(v) {
+    ok <- is.finite(v)
+    if (sum(ok) < 2L) return(1.0)
+    s <- max(1.4826 * stats::mad(v[ok], constant = 1.0), stats::sd(v[ok]), 1e-4)
+    if (is.finite(s) && s > 1e-4) s else 1.0
+  })
   for (j in seq_len(ncol(X))) X[!is.finite(X[, j]), j] <- meds[j]
   Z <- sweep(sweep(X, 2L, meds, "-"), 2L, mads, "/")
-  d2 <- rowSums(Z^2)
+  d2 <- rowSums(Z^2); d2[!is.finite(d2)] <- 0.0
   p_dim <- ncol(Z)
   br_mask <- w_raw < 0.70
   if (any(br_mask)) {
@@ -225,7 +230,7 @@ build_concept_pu_partition <- function(df, concept_row, vhc_df, focal_taxon, mor
   lc_ctys <- lc_ctys[nzchar(lc_ctys)]
   lc_sub <- tolower(.nz_infra(concept_row$protologue_substrate[1L]))
 
-  if (n_phys_otus < 8L && is.finite(lc_lat) && is.finite(lc_lon)) {
+  if (n_phys_sheets < 8L && is.finite(lc_lat) && is.finite(lc_lon)) {
     d_lc <- ifelse(geo_ok, .haversine_vec_km_infra(lat_v, lon_v, lc_lat, lc_lon), Inf)
     cty_ok <- if (length(lc_ctys) > 0L) (cty_v %in% lc_ctys | d_lc <= pmin(lc_rad, 25.0)) else (d_lc <= lc_rad)
     sub_ok <- rep(TRUE, n)
@@ -241,13 +246,14 @@ build_concept_pu_partition <- function(df, concept_row, vhc_df, focal_taxon, mor
   }
 
   idx_cand <- c(idx_phys, idx_topo)
+  n_cand_sheets <- length(unique(cat_v[idx_cand]))
   w_cand <- c(w_phys, rep(0.65, length(idx_topo)))
   w_cand <- .shrink_bronze_anchor_weights_student_t(df, idx_cand, w_cand, morph_cols)
-  anchor_mode <- if (n_phys_otus >= 8L) "Physical_Types_and_Slips"
-    else if (length(idx_topo) > 0L && (n_phys_otus + length(idx_topo)) >= 8L) "Topotype_Supplemented"
-    else if (n_phys_otus > 0L) "Physical_Under_8"
+  anchor_mode <- if (n_phys_sheets >= 8L) "Physical_Types_and_Slips"
+    else if (length(idx_topo) > 0L && n_cand_sheets >= 8L) "Topotype_Supplemented"
+    else if (n_phys_sheets > 0L) "Physical_Under_8"
     else "Unanchored"
-  phys_status <- if (n_phys_otus >= 8L) "Adequate_Physical_Anchors" else sprintf("Data_Deficient_Physical_N_%d", n_phys_otus)
+  phys_status <- if (n_phys_sheets >= 8L) "Adequate_Physical_Anchors" else sprintf("Data_Deficient_Physical_N_%d", n_phys_sheets)
 
   # 3. Clean Sensu Stricto Reference Pool (P_ss) & Sympatric Unlabeled Holdout (U_sym)
   lc_parent <- if (exists(".resolve_locus_classicus_mask_s06d", mode = "function")) .resolve_locus_classicus_mask_s06d(df)$mask else rep(FALSE, n)

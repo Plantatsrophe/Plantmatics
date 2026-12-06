@@ -34,6 +34,15 @@ CURATED_HISTORICAL_CONCEPT_SPECS: Dict[Tuple[str, str], Dict[str, Any]] = {
         "protologue_ecoregions": "Northern Rockies", "protologue_substrate": "Alluvial_Meadow",
         "diagnostic_organs_note": "Yellowish-green glabrous herbage and subentire to dentate basal blades",
     },
+    ("Packera paupercula", "praelonga"): {
+        "basionym_name": "Senecio balsamitae var. praelongus Greenm.", "original_rank": "var.", "publication_year": 1901,
+        "recommended_packera_var_name": "Packera paupercula var. praelonga",
+        "nomenclatural_action_needed": "Requires_Packera_Comb_Nov",
+        "locus_classicus_state": "MA", "locus_classicus_counties": "Norfolk;Middlesex",
+        "locus_classicus_lat": 42.215, "locus_classicus_lon": -71.110, "locus_classicus_radius_km": 40.0,
+        "protologue_ecoregions": "Northeastern Coastal Zone;Northeastern Highlands", "protologue_substrate": "Granitic_or_Traprock_Ledge",
+        "diagnostic_organs_note": "Elongate narrow oblanceolate-petiolate rosette blades on rocky Southern New England ledges",
+    },
     ("Packera paupercula", "pseudotomentosa"): {
         "basionym_name": "Senecio pseudotomentosus Mack. & Bush", "original_rank": "var.", "publication_year": 1902,
         "recommended_packera_var_name": "Packera paupercula var. pseudotomentosa (Mack. & Bush) R.R.Kowal",

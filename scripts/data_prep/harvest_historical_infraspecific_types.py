@@ -110,6 +110,14 @@ def _build_query_plan(
     for sp in _EASTERN_MONOGRAPH_PARENTS:
         seen_q.add((sp, sp, True))
         queries.append((sp, sp, True))
+    n_west_ps = int(conn.execute(
+        "SELECT COUNT(*) FROM vouchers WHERE species_standardized='Packera pseudaurea' "
+        "AND decimalLongitude < -98.0 AND COALESCE(infraspecific_taxon, '') NOT LIKE '%flavul%' "
+        "AND COALESCE(infraspecific_taxon, '') NOT LIKE '%semicord%';"
+    ).fetchone()[0])
+    if n_west_ps < 15:
+        for q_auto in ("Packera pseudaurea var. pseudaurea", "Senecio pseudaureus var. pseudaureus", "Packera pseudaurea subsp. pseudaurea"):
+            queries.append(("Packera pseudaurea", q_auto, False))
 
     for row in c_rows:
         parent = str(row["parent_species"])

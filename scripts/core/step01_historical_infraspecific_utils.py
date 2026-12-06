@@ -51,6 +51,7 @@ EXCLUDED_CORE_SYNONYMS_BY_PARENT: Dict[str, Set[str]] = {
     "Packera aurea": {
         "senecio aureus", "cacalia aurea", "tephroseris aurea", "jacobaea aurea",
         "cineraria balsamita", "senecio aureus var. semicordatus",
+        "senecio semicordatus", "packera aurea var. semicordata",
     },
     "Packera paupercula": {"senecio pauperculus", "senecio balsamitae var. pauperculus"},
     "Packera obovata": {"senecio obovatus", "senecio aureus var. obovatus"},
@@ -299,12 +300,13 @@ def extract_voucher_historical_concept_links(
         if inf_f:
             primary_probes.append((f"{parent} {inf_f}", "Infraspecific_Column"))
 
+        max_hist_yr = max((e[0] for e in events), default=1989)
         for raw_p, src_lbl in primary_probes:
             hit = _match_text_to_concept_or_autonym(raw_p, parent, compiled)
             if hit is not None:
                 cid, canon, role = hit
                 tier_p, wt_p = score_determiner_snippet_tier(v_det, fallback_tier=v_tier)
-                yr_eff = v_yr or 1950
+                yr_eff = v_yr or (max_hist_yr + 1)
                 events.append((yr_eff, cid, canon, wt_p, tier_p, raw_p, src_lbl, role))
 
         if not events:

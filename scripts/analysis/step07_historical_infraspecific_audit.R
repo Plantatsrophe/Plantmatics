@@ -71,10 +71,11 @@ select_stage06b_multiorgan_features <- function(df, idx_tr) {
     Z[, j] <- (Z[, j] - meds[j]) / sds[j]
   }
   i0 <- which(y_tr == 0L); i1 <- which(y_tr == 1L)
-  w0 <- pmax(0.05, w_tr[i0]); w0 <- w0 / sum(w0)
-  w1 <- pmax(0.05, w_tr[i1]); w1 <- w1 / sum(w1)
-  m0 <- as.numeric(crossprod(w0, Z[i0, , drop = FALSE]))
-  m1 <- as.numeric(crossprod(w1, Z[i1, , drop = FALSE]))
+  w_clean <- ifelse(is.finite(w_tr) & w_tr > 0, w_tr, 0.50)
+  w0 <- pmax(0.05, w_clean[i0]); w0 <- w0 / max(1e-8, sum(w0))
+  w1 <- pmax(0.05, w_clean[i1]); w1 <- w1 / max(1e-8, sum(w1))
+  m0 <- as.numeric(crossprod(w0, Z[i0, , drop = FALSE])); m0[!is.finite(m0)] <- 0.0
+  m1 <- as.numeric(crossprod(w1, Z[i1, , drop = FALSE])); m1[!is.finite(m1)] <- 0.0
 
   Z0c <- sweep(Z[i0, , drop = FALSE], 2L, m0, "-")
   Z1c <- sweep(Z[i1, , drop = FALSE], 2L, m1, "-")
@@ -102,9 +103,10 @@ select_stage06b_multiorgan_features <- function(df, idx_tr) {
   stump_cuts <- numeric(length(top_j)); stump_dirs <- numeric(length(top_j)); stump_wts <- numeric(length(top_j))
   for (ki in seq_along(top_j)) {
     jj <- top_j[ki]
-    stump_cuts[ki] <- 0.5 * (stats::median(Z[i0, jj]) + stats::median(Z[i1, jj]))
-    stump_dirs[ki] <- if (m1[jj] >= m0[jj]) 1.0 else -1.0
-    stump_wts[ki] <- 0.35 * sep_str[jj]
+    sc_k <- 0.5 * (stats::median(Z[i0, jj], na.rm = TRUE) + stats::median(Z[i1, jj], na.rm = TRUE))
+    stump_cuts[ki] <- if (is.finite(sc_k)) sc_k else 0.0
+    stump_dirs[ki] <- if (isTRUE(m1[jj] >= m0[jj])) 1.0 else -1.0
+    stump_wts[ki] <- if (is.finite(sep_str[jj])) 0.35 * sep_str[jj] else 0.0
   }
   list(
     meds = meds, sds = sds, m0 = m0, m1 = m1, mid = 0.5 * (m0 + m1),
@@ -134,7 +136,7 @@ select_stage06b_multiorgan_features <- function(df, idx_tr) {
 
 .test_sympatric_bimodality_r <- function(scores_sym) {
   s <- scores_sym[is.finite(scores_sym)]
-  if (length(s) < 14L || stats::sd(s) < 1e-4) {
+  if (length(s) < 14L || !isTRUE(stats::sd(s) >= 1e-4)) {
     return(list(bimodal_isolated = FALSE, delta_bic = NA_real_, intermed_frac = NA_real_))
   }
   probs_sym <- 1.0 / (1.0 + exp(-pmax(-20.0, pmin(20.0, s))))
@@ -196,7 +198,9 @@ evaluate_single_historical_concept_r <- function(df, concept_row, pu_part, focal
     )
   }
 
-  if (nc < 8L || ns < 10L) {
+  n_cand_sheets <- length(unique(.nz_infra(df$catalogNumber[idx_c])))
+  n_ss_sheets <- length(unique(.nz_infra(df$catalogNumber[idx_s])))
+  if (n_cand_sheets < 8L || n_ss_sheets < 10L) {
     return(list(
       audit_row = base_out("Data_Deficient_Needs_Types_or_Topotypes"),
       key_df = data.frame(), det_df = data.frame(), plot_data = NULL
@@ -276,7 +280,7 @@ evaluate_single_historical_concept_r <- function(df, concept_row, pu_part, focal
 
   s0 <- oof_sc[y_tr == 0L & is.finite(oof_sc)]; s1 <- oof_sc[y_tr == 1L & is.finite(oof_sc)]
   pu_d <- if (length(s0) >= 5L && length(s1) >= 5L) {
-    if (mean(s1) < mean(s0)) { tmp <- s1; s1 <- -s0; s0 <- -tmp }
+    if (isTRUE(mean(s1) < mean(s0))) { tmp <- s1; s1 <- -s0; s0 <- -tmp }
     (mean(s1) - stats::qt(0.75, df = max(2L, length(s1) - 1L)) * stats::sd(s1)) -
       (mean(s0) + stats::qt(0.90, df = max(2L, length(s0) - 1L)) * stats::sd(s0))
   } else NA_real_

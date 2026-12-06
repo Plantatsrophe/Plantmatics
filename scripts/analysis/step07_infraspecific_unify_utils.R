@@ -56,8 +56,10 @@ merge_overlapping_sister_varieties_by_priority <- function(df, audit_df, res_lis
       pw_s <- data.frame(lineage_a = "Elder_Concept", lineage_b = "Younger_Concept", stringsAsFactors = FALSE)
       pw_e <- if (exists("augment_pairwise_niche_and_pheno", mode = "function")) augment_pairwise_niche_and_pheno(df, lin_sis, pw_s) else pw_s
       mut_de <- if ("d_edaph" %in% names(pw_e)) as.numeric(pw_e$d_edaph[1L]) else NA_real_
+      mut_gap <- if ("min_interlineage_gap_km" %in% names(pw_e)) as.numeric(pw_e$min_interlineage_gap_km[1L]) else NA_real_
 
-      if ((!is.finite(mut_rec) || mut_rec < 0.75) && (!is.finite(mut_de) || mut_de >= 0.50)) {
+      if (isTRUE(oof_sis$available) && is.finite(mut_rec) && (mut_rec < 0.75) &&
+          (!is.finite(mut_de) || mut_de >= 0.50) && (!is.finite(mut_gap) || mut_gap < 150.0)) {
         dropped[i_young] <- TRUE
         audit_df$taxonomic_verdict[i_young] <- "Retain_in_Synonymy"
         audit_df$merged_into_priority_concept[i_young] <- audit_df$recommended_packera_var_name[i_elder]
