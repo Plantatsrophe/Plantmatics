@@ -41,6 +41,40 @@ resolve_replicate_taxon_06a <- function(plot_df) {
   if (is.na(hit)) "" else hit
 }
 
+.load_or_build_phylip_block_cache_06a <- function(phy_p, n_blk = 200L) {
+  cache_p <- file.path(dirname(phy_p), "packera_raxml_boot200_cache.rds")
+  phy_mt <- as.numeric(file.info(phy_p)$mtime)
+  if (file.exists(cache_p)) {
+    cached <- tryCatch(readRDS(cache_p), error = function(e) NULL)
+    if (is.list(cached) && !is.null(cached$block_D) && !is.null(cached$block_C) &&
+        isTRUE(abs(as.numeric(cached$mtime) - phy_mt) < 1.0)) return(cached)
+  }
+  dna <- tryCatch(ape::read.dna(phy_p, format = "sequential"), error = function(e) tryCatch(ape::read.dna(phy_p, format = "interleaved"), error = function(e2) NULL))
+  if (is.null(dna) || !is.matrix(dna) || ncol(dna) < 40L) return(NULL)
+  tips <- gsub("_sorted$", "", trimws(rownames(dna)))
+  raw_i <- matrix(as.integer(dna), nrow = nrow(dna), ncol = ncol(dna))
+  nb <- min(as.integer(n_blk), max(20L, floor(ncol(raw_i) / 20L)))
+  blks <- split(seq_len(ncol(raw_i)), cut(seq_len(ncol(raw_i)), breaks = nb, labels = FALSE))
+  # DNAbin unambiguous bases: A=136, G=72, C=40, T=24
+  comp_blk <- function(cols) {
+    mb <- raw_i[, cols, drop = FALSE]
+    m_a <- matrix(as.numeric(mb == 136L), nrow = nrow(mb)); m_g <- matrix(as.numeric(mb == 72L), nrow = nrow(mb))
+    m_c <- matrix(as.numeric(mb == 40L), nrow = nrow(mb)); m_t <- matrix(as.numeric(mb == 24L), nrow = nrow(mb))
+    m_ok <- m_a + m_g + m_c + m_t
+    cb <- tcrossprod(m_ok)
+    sb <- tcrossprod(m_a) + tcrossprod(m_g) + tcrossprod(m_c) + tcrossprod(m_t)
+    list(D = pmax(0.0, cb - sb), C = cb)
+  }
+  nw <- if (exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(16L, length(blks)) else 1L
+  res_b <- if (nw >= 2L) packera_mclapply(blks, comp_blk, mc.cores = nw) else lapply(blks, comp_blk)
+  nt <- nrow(raw_i)
+  arr_d <- array(0.0, dim = c(nt, nt, length(res_b))); arr_c <- array(0.0, dim = c(nt, nt, length(res_b)))
+  for (bi in seq_along(res_b)) { arr_d[, , bi] <- res_b[[bi]]$D; arr_c[, , bi] <- res_b[[bi]]$C }
+  out <- list(mtime = phy_mt, tips = tips, n_blk = length(res_b), block_D = arr_d, block_C = arr_c)
+  tryCatch(saveRDS(out, cache_p), error = function(e) NULL)
+  out
+}
+
 ensure_phylip_bootstrap_support_06a <- function(tr, n_boot = 200L) {
   if (is.null(tr) || !inherits(tr, "phylo") || length(tr$tip.label) < 4L || !requireNamespace("ape", quietly = TRUE)) return(tr)
   if (!is.null(tr$node.label) && length(tr$node.label) > 0L) {
@@ -50,24 +84,12 @@ ensure_phylip_bootstrap_support_06a <- function(tr, n_boot = 200L) {
   phy_p <- .find_nextrad_phylip_06a()
   if (!nzchar(phy_p)) return(tr)
   tr_tips <- gsub("_sorted$", "", trimws(tr$tip.label))
-  cache_p <- file.path(dirname(phy_p), "packera_raxml_boot200_cache.rds")
-  phy_mt <- as.numeric(file.info(phy_p)$mtime)
-  tip_sig <- paste(sort(tr_tips), collapse = "|")
-  if (file.exists(cache_p)) {
-    cached <- tryCatch(readRDS(cache_p), error = function(e) NULL)
-    if (is.list(cached) && identical(cached$tip_sig, tip_sig) && isTRUE(abs(as.numeric(cached$mtime) - phy_mt) < 1.0) &&
-        length(cached$node_label) == tr$Nnode) {
-      tr$node.label <- as.character(cached$node_label)
-      return(tr)
-    }
-  }
-  dna <- tryCatch(ape::read.dna(phy_p, format = "sequential"), error = function(e) tryCatch(ape::read.dna(phy_p, format = "interleaved"), error = function(e2) NULL))
-  if (is.null(dna) || !is.matrix(dna)) return(tr)
-  rownames(dna) <- gsub("_sorted$", "", trimws(rownames(dna)))
-  if (!all(tr_tips %in% rownames(dna))) return(tr)
-  dna_sub <- dna[tr_tips, , drop = FALSE]
-  n_sites <- ncol(dna_sub)
-  if (n_sites < 20L) return(tr)
+  blk_cache <- .load_or_build_phylip_block_cache_06a(phy_p, n_blk = 200L)
+  if (is.null(blk_cache) || !all(tr_tips %in% blk_cache$tips)) return(tr)
+  ti <- match(tr_tips, blk_cache$tips)
+  nt <- length(ti); nb <- as.integer(blk_cache$n_blk)
+  mat_d <- matrix(blk_cache$block_D[ti, ti, , drop = FALSE], nrow = nt * nt, ncol = nb)
+  mat_c <- matrix(blk_cache$block_C[ti, ti, , drop = FALSE], nrow = nt * nt, ncol = nb)
 
   had_seed <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
   old_seed <- if (had_seed) get(".Random.seed", envir = .GlobalEnv, inherits = FALSE) else NULL
@@ -77,25 +99,22 @@ ensure_phylip_bootstrap_support_06a <- function(tr, n_boot = 200L) {
   }, add = TRUE)
 
   tr_clean <- tr; tr_clean$tip.label <- tr_tips
-  nw <- if (exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(16L, as.integer(n_boot)) else 1L
   boot_fn <- function(b_i) {
     set.seed(42000L + as.integer(b_i))
-    cols_b <- sample.int(n_sites, size = n_sites, replace = TRUE)
-    d_b <- tryCatch(ape::dist.dna(dna_sub[, cols_b, drop = FALSE], model = "raw", pairwise.deletion = TRUE), error = function(e) NULL)
-    if (is.null(d_b) || any(!is.finite(d_b))) {
-      if (!is.null(d_b)) d_b[!is.finite(d_b)] <- max(c(as.numeric(d_b[is.finite(d_b)]), 0.05))
-    }
-    if (is.null(d_b)) return(NULL)
-    tryCatch(ape::bionj(d_b), error = function(e) NULL)
+    w <- as.numeric(tabulate(sample.int(nb, size = nb, replace = TRUE), nbins = nb))
+    num_v <- as.numeric(mat_d %*% w); den_v <- as.numeric(mat_c %*% w)
+    dm <- matrix(ifelse(den_v > 0.0, num_v / den_v, NA_real_), nrow = nt, ncol = nt, dimnames = list(tr_tips, tr_tips))
+    diag(dm) <- 0.0
+    if (any(!is.finite(dm))) dm[!is.finite(dm)] <- max(c(dm[is.finite(dm)], 0.05))
+    tryCatch(ape::bionj(stats::as.dist(dm)), error = function(e) NULL)
   }
+  nw <- if (exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(8L, as.integer(n_boot)) else 1L
   boot_trees <- if (nw >= 2L) packera_mclapply(seq_len(as.integer(n_boot)), boot_fn, mc.cores = nw) else lapply(seq_len(as.integer(n_boot)), boot_fn)
   boot_trees <- boot_trees[!vapply(boot_trees, is.null, logical(1))]
   if (length(boot_trees) < 20L) return(tr)
   cl_cnt <- tryCatch(ape::prop.clades(tr_clean, boot_trees, rooted = ape::is.rooted(tr_clean)), error = function(e) NULL)
   if (is.null(cl_cnt) || length(cl_cnt) != tr$Nnode) return(tr)
-  pct_lbl <- sprintf("%.0f", pmin(100.0, 100.0 * as.numeric(cl_cnt) / length(boot_trees)))
-  tr$node.label <- pct_lbl
-  tryCatch(saveRDS(list(tip_sig = tip_sig, mtime = phy_mt, node_label = pct_lbl), cache_p), error = function(e) NULL)
+  tr$node.label <- sprintf("%.0f", pmin(100.0, 100.0 * as.numeric(cl_cnt) / length(boot_trees)))
   tr
 }
 

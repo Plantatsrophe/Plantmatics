@@ -109,21 +109,19 @@ def discover_regeneration_targets(
 def _prewarm_shared_caches(ws: Path, threads: int, run_fn: Callable[..., Any]) -> None:
     if run_fn is not subprocess.run:
         return
+    bm_ok = (ws / "data" / "environmental" / "basemap" / "na_basemap_5070.rds").is_file()
+    phy_p = ws / "data" / "genomics" / "snpsaurus_nextrad" / "packera.phylip"
+    boot_ok = not phy_p.is_file() or (phy_p.parent / "packera_raxml_boot200_cache.rds").is_file()
+    if bm_ok and boot_ok:
+        return
     env = {**os.environ, **NATIVE_THREAD_ENV, "PLANTMATICS_MAX_WORKERS": str(threads), "PACKERA_MAX_WORKERS": str(threads)}
     r_code = (
         "if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL); "
         "source('scripts/core/db_utils.R'); source('scripts/figures/theme_packera_pub.R'); "
         "source('scripts/figures/step06_tree_tanglegram_utils.R'); "
         "tryCatch(get_canonical_na_basemap_5070(), error = function(e) NULL); "
-        "if (file.exists('data/genomics/snpsaurus_nextrad/packera.phylip') && requireNamespace('ape', quietly = TRUE)) { "
-        "  al <- readLines('data/genomics/snpsaurus_nextrad/packera.phylip', warn = FALSE); "
-        "  al <- trimws(al[-1L]); al <- al[nzchar(al)]; "
-        "  ids <- sub('[[:space:]]+.*$', '', al); "
-        "  if (length(ids) >= 4L) { "
-        "    tr0 <- ape::nj(stats::dist(matrix(seq_along(ids), ncol = 1L))); tr0$tip.label <- ids; "
-        "    tryCatch(ensure_phylip_bootstrap_support_06a(tr0), error = function(e) NULL) "
-        "  } "
-        "}"
+        "pp <- .find_nextrad_phylip_06a(); "
+        "if (nzchar(pp)) tryCatch(.load_or_build_phylip_block_cache_06a(pp, n_blk = 200L), error = function(e) NULL)"
     )
     run_fn(["Rscript", "-e", r_code], cwd=str(ws), env=env, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -177,7 +175,12 @@ def _regenerate_single_stage(
         cmd_r.append("--intraspecific-mode")
     pr = run_fn(cmd_r, cwd=str(ws), env=env, check=False, capture_output=True, text=True)
     rc_list.append(int(getattr(pr, "returncode", 0)))
-    return {"stage": rel_id, "status": "ok" if all(c == 0 for c in rc_list) else "warn", "returncodes": rc_list}
+    st = "ok" if all(c == 0 for c in rc_list) else "warn"
+    if run_fn is subprocess.run:
+        print(f"[Regen Stage] {rel_id} -> {st} (rcs={rc_list})", flush=True)
+        if st != "ok" and getattr(pr, "stderr", ""):
+            print(pr.stderr[-600:], file=sys.stderr, flush=True)
+    return {"stage": rel_id, "status": st, "returncodes": rc_list}
 
 
 def _regenerate_stage06_diag(s6_dir: Path, ws: Path, child_threads: int, run_fn: Callable[..., Any]) -> Dict[str, Any]:
