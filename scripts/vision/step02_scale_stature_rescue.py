@@ -2,8 +2,7 @@
 """
 Step 02 audited landmark scale overrides (`curated_scale_overrides.csv`),
 detached vertical cauline shoot zoning, missed terminal-corymb reproductive
-height rescue, and sheet-level scape height propagation across co-mounted
-basal rosettes.
+height rescue, and single-rosette detached-stem scape height pairing.
 """
 
 from __future__ import annotations
@@ -309,12 +308,17 @@ def sync_plant_individuals_scale_and_stature(
                     float(rows_c[idx].get("crown_y") or rows_c[idx].get("rosette_centroid_y") or rcy) - rcy,
                 ))
                 rows_c[best_i]["plant_height_px"] = arc_px
-        ver_heights = [float(r["plant_height_px"]) for r in rows_c if pd.notna(r.get("plant_height_px")) and float(r["plant_height_px"]) > 20.0]
-        sheet_h_px = float(np.median(ver_heights)) if ver_heights else None
         bas_set = basal_pids_by_cat.get(cat_k, set())
+        detached_h = [
+            float(r["plant_height_px"]) for r in rows_c
+            if int(r["plant_individual_id"]) not in bas_set
+            and pd.notna(r.get("plant_height_px")) and float(r["plant_height_px"]) > 20.0
+        ]
+        detached_h_px = float(np.median(detached_h)) if (len(bas_set) == 1 and detached_h) else None
         for r in rows_c:
             pid_i = int(r["plant_individual_id"])
-            h_px = float(r["plant_height_px"]) if pd.notna(r.get("plant_height_px")) and float(r["plant_height_px"]) > 20.0 else (sheet_h_px if pid_i in bas_set else None)
+            own_h = float(r["plant_height_px"]) if (pd.notna(r.get("plant_height_px")) and float(r["plant_height_px"]) > 20.0) else None
+            h_px = own_h if own_h is not None else (detached_h_px if (pid_i in bas_set and len(bas_set) == 1) else None)
             def _conv(val_raw: Any, div: float, dec: int, allow_zero: bool = False) -> Optional[float]:
                 if not use_cal or val_raw is None or pd.isna(val_raw):
                     return None

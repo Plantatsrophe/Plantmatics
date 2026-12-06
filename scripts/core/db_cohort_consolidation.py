@@ -4,10 +4,45 @@ Non-destructive SQLite healing of phantom pid=0 stubs and false multi-plant DBSC
 
 from __future__ import annotations
 
+import math
+from pathlib import Path
 import sqlite3
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from scripts.core.db_conn_pragmas import _ensure_dynamic_table_migrated
+
+
+def _resolve_rosette_x_merge_px(
+    is_cal: Any, ppm: Any, image_path: Any, max_x2: Any
+) -> float:
+    """Resolve rosette X-merge distance: calibrated 45 mm, else 0.08 * sheet width (bounded [120, 480] px when width unknown)."""
+    try:
+        ppm_f = float(ppm) if ppm is not None else math.nan
+    except (TypeError, ValueError):
+        ppm_f = math.nan
+    if int(is_cal or 0) == 1 and math.isfinite(ppm_f) and ppm_f > 0.0:
+        return 45.0 * ppm_f
+    sheet_w: Optional[float] = None
+    if image_path:
+        try:
+            p = Path(str(image_path))
+            if p.is_file():
+                from PIL import Image
+
+                with Image.open(p) as im:
+                    w_px = float(im.size[0])
+                    if math.isfinite(w_px) and w_px > 0.0:
+                        sheet_w = w_px
+        except Exception:
+            sheet_w = None
+    if sheet_w is not None:
+        return 0.08 * sheet_w
+    try:
+        x2_f = float(max_x2) if max_x2 is not None else math.nan
+    except (TypeError, ValueError):
+        x2_f = math.nan
+    est_px = 0.08 * x2_f if (math.isfinite(x2_f) and x2_f > 0.0) else 256.0
+    return min(480.0, max(120.0, est_px))
 
 def consolidate_false_multi_plant_splits_db(conn: sqlite3.Connection) -> Dict[str, int]:
     """
@@ -29,32 +64,13 @@ def consolidate_false_multi_plant_splits_db(conn: sqlite3.Connection) -> Dict[st
             """
             DELETE FROM plant_individuals
             WHERE plant_individual_id = 0
-              AND rosette_centroid_x IS NULL
-              AND crown_x IS NULL
-              AND petiole_length_px IS NULL
-              AND petiole_length_mm IS NULL
-              AND blade_length_px IS NULL
-              AND blade_length_mm IS NULL
-              AND EXISTS (
-                  SELECT 1 FROM plant_individuals pi2
-                  WHERE pi2.catalogNumber = plant_individuals.catalogNumber
-                    AND pi2.plant_individual_id != 0
-              )
-              AND NOT EXISTS (
-                  SELECT 1 FROM extracted_leaves el
-                  WHERE el.catalogNumber = plant_individuals.catalogNumber
-                    AND el.plant_individual_id = 0
-              )
-              AND NOT EXISTS (
-                  SELECT 1 FROM voucher_reproductive_phenology vrp
-                  WHERE vrp.catalogNumber = plant_individuals.catalogNumber
-                    AND vrp.plant_individual_id = 0
-              )
-              AND NOT EXISTS (
-                  SELECT 1 FROM otu_morphometrics om
-                  WHERE om.catalogNumber = plant_individuals.catalogNumber
-                    AND om.plant_individual_id = 0
-              );
+              AND rosette_centroid_x IS NULL AND crown_x IS NULL
+              AND petiole_length_px IS NULL AND petiole_length_mm IS NULL
+              AND blade_length_px IS NULL AND blade_length_mm IS NULL
+              AND EXISTS (SELECT 1 FROM plant_individuals pi2 WHERE pi2.catalogNumber = plant_individuals.catalogNumber AND pi2.plant_individual_id != 0)
+              AND NOT EXISTS (SELECT 1 FROM extracted_leaves el WHERE el.catalogNumber = plant_individuals.catalogNumber AND el.plant_individual_id = 0)
+              AND NOT EXISTS (SELECT 1 FROM voucher_reproductive_phenology vrp WHERE vrp.catalogNumber = plant_individuals.catalogNumber AND vrp.plant_individual_id = 0)
+              AND NOT EXISTS (SELECT 1 FROM otu_morphometrics om WHERE om.catalogNumber = plant_individuals.catalogNumber AND om.plant_individual_id = 0);
             """
         )
         stats["phantom_zero_stubs_removed"] = int(max(0, cur_stub.rowcount or 0))
@@ -66,11 +82,17 @@ def consolidate_false_multi_plant_splits_db(conn: sqlite3.Connection) -> Dict[st
                 el.plant_individual_id,
                 COUNT(*) AS total_leaves,
                 SUM(CASE WHEN LOWER(TRIM(COALESCE(el.leaf_zone, 'basal'))) != 'cauline' THEN 1 ELSE 0 END) AS basal_leaves,
-                COALESCE(pi.crown_x, pi.rosette_centroid_x) AS anchor_x
+                COALESCE(pi.crown_x, pi.rosette_centroid_x) AS anchor_x,
+                COALESCE(v.is_calibrated_mm, MAX(el.is_calibrated_mm), 0) AS is_cal,
+                COALESCE(v.pixels_per_mm, MAX(el.pixels_per_mm)) AS ppm,
+                v.image_path AS image_path,
+                MAX(el.bbox_x2) AS max_x2
             FROM extracted_leaves el
             LEFT JOIN plant_individuals pi
               ON pi.catalogNumber = el.catalogNumber
              AND pi.plant_individual_id = el.plant_individual_id
+            LEFT JOIN vouchers v
+              ON v.catalogNumber = el.catalogNumber
             WHERE el.catalogNumber IN (
                 SELECT catalogNumber
                 FROM extracted_leaves
@@ -83,8 +105,10 @@ def consolidate_false_multi_plant_splits_db(conn: sqlite3.Connection) -> Dict[st
         ).fetchall()
 
         by_cat: Dict[str, List[Dict[str, Any]]] = {}
+        cat_meta: Dict[str, Tuple[Any, Any, Any, Optional[float]]] = {}
         for r in multi_Rows:
-            by_cat.setdefault(str(r[0]), []).append(
+            c_key = str(r[0])
+            by_cat.setdefault(c_key, []).append(
                 {
                     "pid": int(r[1]),
                     "total": int(r[2] or 0),
@@ -92,6 +116,14 @@ def consolidate_false_multi_plant_splits_db(conn: sqlite3.Connection) -> Dict[st
                     "x": float(r[4]) if r[4] is not None else None,
                 }
             )
+            prev = cat_meta.get(c_key)
+            x2_v = float(r[8]) if r[8] is not None else None
+            if prev is None:
+                cat_meta[c_key] = (r[5], r[6], r[7], x2_v)
+            else:
+                p_x2 = prev[3]
+                best_x2 = max(p_x2, x2_v) if (p_x2 is not None and x2_v is not None) else (x2_v if x2_v is not None else p_x2)
+                cat_meta[c_key] = (prev[0] or r[5], prev[1] if prev[1] is not None else r[6], prev[2] or r[7], best_x2)
 
         for cat, clusters in by_cat.items():
             if len(clusters) < 2:
@@ -101,14 +133,16 @@ def consolidate_false_multi_plant_splits_db(conn: sqlite3.Connection) -> Dict[st
             if not rosette_hubs:
                 rosette_hubs = [max(clusters, key=lambda c: (c["basal"], c["total"], -c["pid"]))]
 
-            # Merge vertically stacked rosette clusters sitting in the same narrow shoot column (<= 320 px)
+            # Merge vertically stacked rosette clusters sitting in the same calibrated shoot column
+            m_is_cal, m_ppm, m_img, m_x2 = cat_meta.get(cat, (0, None, None, None))
+            x_merge_px = _resolve_rosette_x_merge_px(m_is_cal, m_ppm, m_img, m_x2)
             kept_hubs: List[Dict[str, Any]] = []
             merge_map: Dict[int, int] = {}
             for hub in sorted(rosette_hubs, key=lambda c: (-c["basal"], -c["total"], c["pid"])):
                 merged_to: Optional[int] = None
                 if hub["x"] is not None:
                     for kh in kept_hubs:
-                        if kh["x"] is not None and abs(hub["x"] - kh["x"]) <= 320.0:
+                        if kh["x"] is not None and abs(hub["x"] - kh["x"]) <= x_merge_px:
                             merged_to = kh["pid"]
                             break
                 if merged_to is not None:
@@ -334,25 +368,11 @@ def consolidate_false_multi_plant_splits_db(conn: sqlite3.Connection) -> Dict[st
                             WHERE catalogNumber = ? AND plant_individual_id = ?;
                             """,
                             (
-                                _sum_opt(vrp_dst[0], vrp_src[0]),
-                                vrp_src[1],
-                                vrp_src[2],
-                                vrp_src[3],
-                                vrp_src[4],
-                                vrp_src[5],
-                                _sum_opt(vrp_dst[6], vrp_src[6]),
-                                s_anth,
-                                _sum_opt(vrp_dst[8], vrp_src[8]),
-                                _sum_opt(vrp_dst[9], vrp_src[9]),
-                                _sum_opt(vrp_dst[10], vrp_src[10]),
-                                merged_state,
-                                merged_ver,
-                                vrp_src[13],
-                                vrp_src[14],
-                                _sum_opt(vrp_dst[15], vrp_src[15]) or 0,
-                                vrp_src[16],
-                                cat,
-                                dst_pid,
+                                _sum_opt(vrp_dst[0], vrp_src[0]), vrp_src[1], vrp_src[2], vrp_src[3], vrp_src[4], vrp_src[5],
+                                _sum_opt(vrp_dst[6], vrp_src[6]), s_anth, _sum_opt(vrp_dst[8], vrp_src[8]),
+                                _sum_opt(vrp_dst[9], vrp_src[9]), _sum_opt(vrp_dst[10], vrp_src[10]),
+                                merged_state, merged_ver, vrp_src[13], vrp_src[14],
+                                _sum_opt(vrp_dst[15], vrp_src[15]) or 0, vrp_src[16], cat, dst_pid,
                             ),
                         )
                         conn.execute(

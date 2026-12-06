@@ -219,7 +219,8 @@ compute_quartet_concordance_snps2cf <- function(pass_df, dos_mat, max_quartets =
     ll_0 <- const_ll + sum(s[pos0] * log(p0[pos0])); ll_1 <- const_ll + sum(s[pos1] * log(p1_m[pos1]))
     g_test_p <- stats::pchisq(max(0.0, 2.0 * (ll_1 - ll_0)), df = 1.0, lower.tail = FALSE)
     delta_aicc_ret <- (-2.0 * ll_0 + 2.0 + 4.0 / max(1.0, n_inf - 2.0)) - (-2.0 * ll_1 + 4.0 + 12.0 / max(1.0, n_inf - 3.0))
-    gamma_minor <- if (is.finite(delta_aicc_ret) && delta_aicc_ret >= 2.0 && is.finite(g_test_p) && g_test_p < 0.01) round(s[2L] / max(1e-9, s[1L] + s[2L]), 4) else 0.0
+    denom_g <- s[1L] + s[2L] - 2.0 * s[3L]
+    gamma_minor <- if (is.finite(delta_aicc_ret) && delta_aicc_ret >= 2.0 && is.finite(g_test_p) && g_test_p < 0.01 && denom_g > 1e-9) round(max(0.0, min(0.5, (s[2L] - s[3L]) / denom_g)), 4) else 0.0
     list(t4 = t4, gm = gamma_minor, row = data.frame(
       quartet = paste(t4, collapse = ";"), major_topology = top_n, cf_12_34 = round(cf_vec[1L], 4), cf_13_24 = round(cf_vec[2L], 4), cf_14_23 = round(cf_vec[3L], 4),
       n_inform_loci = round(n_inf, 2), snaq_gamma_minor = gamma_minor, g_test_p = g_test_p, delta_aicc_reticulation = round(delta_aicc_ret, 4), stringsAsFactors = FALSE

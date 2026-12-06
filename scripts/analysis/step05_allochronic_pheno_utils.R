@@ -5,17 +5,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 extract_doy_robust <- function(df) {
   doy_vec <- if ("doy" %in% names(df)) suppressWarnings(as.numeric(df$doy)) else rep(NA_real_, nrow(df))
-  if ("eventDate" %in% names(df)) {
-    ni <- which(is.na(doy_vec) & !is.na(df$eventDate))
-    if (length(ni) > 0L) doy_vec[ni] <- as.integer(format(as.Date(df$eventDate[ni], format = "%Y-%m-%d"), "%j"))
-  }
-  if (any(is.na(doy_vec)) && all(c("year", "month", "day") %in% names(df))) {
-    ni <- which(is.na(doy_vec) & !is.na(df$year) & !is.na(df$month) & !is.na(df$day))
-    if (length(ni) > 0L) doy_vec[ni] <- as.integer(format(as.Date(paste(as.character(as.integer(df$year[ni])), sprintf("%02d", as.integer(df$month[ni])), sprintf("%02d", as.integer(df$day[ni])), sep = "-"), format = "%Y-%m-%d"), "%j"))
-  }
+  if ("eventDate" %in% names(df)) { ni <- which(is.na(doy_vec) & !is.na(df$eventDate)); if (length(ni) > 0L) doy_vec[ni] <- as.integer(format(as.Date(df$eventDate[ni], format = "%Y-%m-%d"), "%j")) }
+  if (any(is.na(doy_vec)) && all(c("year", "month", "day") %in% names(df))) { ni <- which(is.na(doy_vec) & !is.na(df$year) & !is.na(df$month) & !is.na(df$day)); if (length(ni) > 0L) doy_vec[ni] <- as.integer(format(as.Date(paste(as.character(as.integer(df$year[ni])), sprintf("%02d", as.integer(df$month[ni])), sprintf("%02d", as.integer(df$day[ni])), sep = "-"), format = "%Y-%m-%d"), "%j")) }
   doy_vec
 }
-
 read_config_phenology_bounds <- function(config_path = "config/config.yaml") {
   min_doy <- 30.0; max_doy <- 220.0
   if (exists("load_step05_macroecology_config", mode = "function")) {
@@ -30,10 +23,7 @@ read_config_phenology_bounds <- function(config_path = "config/config.yaml") {
     lines <- tryCatch(readLines(config_path, warn = FALSE), error = function(e) character(0))
     for (pr in list(c("min_flowering_doy", "min"), c("max_flowering_doy", "max"))) {
       ml <- grep(paste0("^[[:space:]]*", pr[1L], "[[:space:]]*:"), lines, value = TRUE)
-      if (length(ml) > 0L) {
-        val <- suppressWarnings(as.numeric(sub("#.*$", "", sub("^[^:]+:[[:space:]]*", "", ml[1L]))))
-        if (is.finite(val) && val >= 1.0 && val <= 366.0) { if (pr[2L] == "min") min_doy <- val else max_doy <- val }
-      }
+      if (length(ml) > 0L) { val <- suppressWarnings(as.numeric(sub("#.*$", "", sub("^[^:]+:[[:space:]]*", "", ml[1L])))); if (is.finite(val) && val >= 1.0 && val <= 366.0) { if (pr[2L] == "min") min_doy <- val else max_doy <- val } }
     }
   }
   list(min_flowering_doy = min_doy, max_flowering_doy = max_doy)
@@ -83,18 +73,7 @@ model_latitudinal_spring_baseline <- function(flowering_df, circ_mean_doy = NULL
   min_lat <- if (n_v > 0L) min(valid$decimalLatitude, na.rm = TRUE) else NA_real_
 
   mk_base <- function(int_v, slp_v, s_yr, p_ml, h_exp, r2_v, pv, mod_obj, st_lbl, unif_fl) {
-    list(
-      intercept = int_v, slope = slp_v, slope_lat = slp_v, slope_year = s_yr,
-      b_lon = cf$b_lon, ref_lon = cf$lon_ref, b_year = s_yr, ref_year = cf$year_ref,
-      b_elev = cf$b_elev, ref_elev = cf$elev_ref, b_mat = cf$b_mat, ref_mat = cf$mat_ref,
-      b_vernal = cf$b_vernal, vernal_ref = cf$vernal_ref, vernal_col = cf$vernal_col,
-      min_lat = min_lat, pred_min_lat = p_ml, circ_mean_doy = ref_circ_doy, hopkins_expected = h_exp,
-      r_squared = r2_v, p_value = pv, n = as.integer(n_v), n_eff = cf$n_eff, model = mod_obj, df = valid,
-      r2 = r2_v, p_val = pv, status = st_lbl, selected_model = cf$selected_model,
-      model_selection_table = cf$model_selection_table, aicc_weight = cf$aicc_weight,
-      delta_aicc_vs_hopkins1918 = cf$delta_aicc_vs_hopkins1918, rayleigh_z = cf$rayleigh_z,
-      rayleigh_p = cf$rayleigh_p, r_bar = cf$r_bar, is_uniform_null = unif_fl, predict_doy_rad = cf$predict_doy_rad
-    )
+    list(intercept = int_v, slope = slp_v, slope_lat = slp_v, slope_year = s_yr, b_lon = cf$b_lon, ref_lon = cf$lon_ref, b_year = s_yr, ref_year = cf$year_ref, b_elev = cf$b_elev, ref_elev = cf$elev_ref, b_mat = cf$b_mat, ref_mat = cf$mat_ref, b_vernal = cf$b_vernal, vernal_ref = cf$vernal_ref, vernal_col = cf$vernal_col, min_lat = min_lat, pred_min_lat = p_ml, circ_mean_doy = ref_circ_doy, hopkins_expected = h_exp, r_squared = r2_v, p_value = pv, n = as.integer(n_v), n_eff = cf$n_eff, model = mod_obj, df = valid, r2 = r2_v, p_val = pv, status = st_lbl, selected_model = cf$selected_model, model_selection_table = cf$model_selection_table, aicc_weight = cf$aicc_weight, delta_aicc_vs_hopkins1918 = cf$delta_aicc_vs_hopkins1918, rayleigh_z = cf$rayleigh_z, rayleigh_p = cf$rayleigh_p, r_bar = cf$r_bar, is_uniform_null = unif_fl, predict_doy_rad = cf$predict_doy_rad)
   }
 
   if (n_v == 0L) {
@@ -134,73 +113,98 @@ model_latitudinal_spring_baseline <- function(flowering_df, circ_mean_doy = NULL
   mk_base(lin_intercept, b_lat, b_yr, pred_min_lat, hopkins_expected, r2_val, p_val, cf, if (isTRUE(cf$is_uniform_null)) "uniform_null" else "ok", cf$is_uniform_null)
 }
 
-test_allochronic_bimodality_von_mises <- function(resid_days, weights = NULL) {
-  d_raw <- suppressWarnings(as.numeric(resid_days)); ok <- is.finite(d_raw)
-  if (!is.null(weights) && length(weights) == length(d_raw)) {
-    w_raw <- suppressWarnings(as.numeric(weights)); ok <- ok & is.finite(w_raw) & (w_raw > 0.0); w <- w_raw[ok]
-  } else w <- rep(1.0, sum(ok))
-  d <- d_raw[ok]; n <- length(d)
-  na_out <- list(allochronic_bimodality_delta_bic = NA_real_, ashman_d = NA_real_, mu1_days = NA_real_, mu2_days = NA_real_, pi1 = NA_real_, n = as.integer(n))
-  if (n < 8L || sum(w) <= 1e-12) return(na_out)
+.rvm_bf79 <- function(n_s, mu, kap) {
+  if (!is.finite(kap) || kap <= 1e-6) return(stats::runif(n_s, -pi, pi))
+  a <- 1.0 + sqrt(1.0 + 4.0 * kap^2); b <- (a - sqrt(2.0 * a)) / (2.0 * kap); r <- (1.0 + b^2) / (2.0 * b)
+  out <- numeric(0)
+  while (length(out) < n_s) {
+    m <- max(16L, 2L * (n_s - length(out))); z <- cos(pi * stats::runif(m)); f <- (1.0 + r * z) / (r + z); c0 <- kap * (r - f); u2 <- stats::runif(m)
+    acc <- (c0 * (2.0 - c0) - u2 > 0.0) | (log(pmax(c0 / pmax(u2, 1e-15), 1e-15)) + 1.0 - c0 >= 0.0)
+    if (any(acc)) out <- c(out, wrap_rad(mu + ifelse(stats::runif(sum(acc)) > 0.5, 1.0, -1.0) * acos(pmin(1.0, pmax(-1.0, f[acc])))))
+  }
+  out[seq_len(n_s)]
+}
 
+test_allochronic_bimodality_von_mises <- function(resid_days, weights = NULL, B_boot = 99L, seed = 42L) {
+  d_raw <- suppressWarnings(as.numeric(resid_days)); ok <- is.finite(d_raw)
+  if (!is.null(weights) && length(weights) == length(d_raw)) { w_raw <- suppressWarnings(as.numeric(weights)); ok <- ok & is.finite(w_raw) & (w_raw > 0.0); w <- w_raw[ok] } else w <- rep(1.0, sum(ok))
+  d <- d_raw[ok]; n <- length(d)
+  na_out <- list(allochronic_bimodality_delta_bic = NA_real_, ashman_d = NA_real_, tau_saddle = NA_real_, boot_lrt_p = NA_real_, lrt_stat = NA_real_, mu1_days = NA_real_, mu2_days = NA_real_, pi1 = NA_real_, n = as.integer(n))
+  if (n < 8L || sum(w) <= 1e-12) return(na_out)
   day_per_rad <- 365.25 / (2.0 * pi); th <- wrap_rad(2.0 * pi * (d / 365.25))
   w_sum <- sum(w); w_norm <- w / w_sum; n_eff <- (w_sum^2) / sum(w^2); w_eff <- w_norm * n_eff
   if (n_eff < 6.0) return(na_out)
-
   log_dvm <- function(th_v, mu_v, kap_v) {
     if (!is.finite(kap_v) || kap_v <= 1e-8) return(rep(-log(2.0 * pi), length(th_v)))
     kap_v * cos(th_v - mu_v) - log(2.0 * pi) - (log(max(1e-300, besselI(kap_v, nu = 0.0, expon.scaled = TRUE))) + kap_v)
   }
-  c0 <- sum(w_norm * cos(th)); s0 <- sum(w_norm * sin(th))
-  mu_k1 <- atan2(s0, c0); r_k1 <- min(1.0 - 1e-5, sqrt(c0^2 + s0^2))
-  kap_k1 <- estimate_von_mises_kappa(r_k1, n_eff)
-  bic_k1 <- -2.0 * sum(w_eff * log_dvm(th, mu_k1, kap_k1)) + 2.0 * log(n_eff)
-  u <- wrap_rad(th - mu_k1)
-  unim_out <- list(allochronic_bimodality_delta_bic = round(-3.0 * log(n_eff), 4), ashman_d = 0.0,
+  fit_k1 <- function(th_v, wn_v, we_v, ne_v) {
+    c0 <- sum(wn_v * cos(th_v)); s0 <- sum(wn_v * sin(th_v)); mu0 <- atan2(s0, c0); r0 <- min(1.0 - 1e-5, sqrt(c0^2 + s0^2))
+    k0 <- estimate_von_mises_kappa(r0, ne_v); list(mu = mu0, r = r0, kap = k0, ll = sum(we_v * log_dvm(th_v, mu0, k0)))
+  }
+  k1_obs <- fit_k1(th, w_norm, w_eff, n_eff); mu_k1 <- k1_obs$mu; r_k1 <- k1_obs$r; kap_k1 <- k1_obs$kap
+  bic_k1 <- -2.0 * k1_obs$ll + 2.0 * log(n_eff); u <- wrap_rad(th - mu_k1)
+  unim_out <- list(allochronic_bimodality_delta_bic = round(-3.0 * log(n_eff), 4), ashman_d = 0.0, tau_saddle = 1.0, boot_lrt_p = 1.0, lrt_stat = 0.0,
                    mu1_days = round(mu_k1 * day_per_rad, 3), mu2_days = round(mu_k1 * day_per_rad, 3), pi1 = 1.0, n = as.integer(n))
   if (stats::sd(u) <= 1e-6) return(unim_out)
-
   min_nw <- max(if (n_eff >= 16.0) 3.0 else 2.0, 0.08 * n_eff)
-  run_em <- function(mu1, mu2, pi1, kap_i) {
-    pi1 <- min(0.92, max(0.08, pi1)); k1 <- kap_i; k2 <- kap_i; ll_prev <- -Inf; r1 <- r_k1; r2 <- r_k1
-    for (it in seq_len(80L)) {
-      lp1 <- log(pi1) + log_dvm(th, mu1, k1); lp2 <- log(1.0 - pi1) + log_dvm(th, mu2, k2)
-      lmx <- pmax(lp1, lp2); lse <- lmx + log(exp(lp1 - lmx) + exp(lp2 - lmx)); ll_cur <- sum(w_eff * lse)
-      g1 <- exp(lp1 - lse); w1 <- w_eff * g1; w2 <- w_eff * (1.0 - g1); n1 <- sum(w1); n2 <- sum(w2)
+  run_em_on <- function(th_v, we_v, ne_v, mu1, mu2, pi1, kap_i, max_it = 80L) {
+    pi1 <- min(0.92, max(0.08, pi1)); k1 <- kap_i; k2 <- kap_i; ll_prev <- -Inf; r1 <- 0.5; r2 <- 0.5
+    for (it in seq_len(max_it)) {
+      lp1 <- log(pi1) + log_dvm(th_v, mu1, k1); lp2 <- log(1.0 - pi1) + log_dvm(th_v, mu2, k2)
+      lmx <- pmax(lp1, lp2); lse <- lmx + log(exp(lp1 - lmx) + exp(lp2 - lmx)); ll_cur <- sum(we_v * lse)
+      g1 <- exp(lp1 - lse); w1 <- we_v * g1; w2 <- we_v * (1.0 - g1); n1 <- sum(w1); n2 <- sum(w2)
       if (!is.finite(n1) || !is.finite(n2) || n1 < min_nw || n2 < min_nw) return(NULL)
-      pi1 <- n1 / n_eff
-      c1 <- sum(w1 * cos(th)) / n1; s1 <- sum(w1 * sin(th)) / n1; c2 <- sum(w2 * cos(th)) / n2; s2 <- sum(w2 * sin(th)) / n2
-      mu1 <- atan2(s1, c1); mu2 <- atan2(s2, c2)
-      r1 <- min(1.0 - 1e-4, max(1e-6, sqrt(c1^2 + s1^2))); r2 <- min(1.0 - 1e-4, max(1e-6, sqrt(c2^2 + s2^2)))
+      pi1 <- n1 / ne_v; c1 <- sum(w1 * cos(th_v)) / n1; s1 <- sum(w1 * sin(th_v)) / n1; c2 <- sum(w2 * cos(th_v)) / n2; s2 <- sum(w2 * sin(th_v)) / n2
+      mu1 <- atan2(s1, c1); mu2 <- atan2(s2, c2); r1 <- min(1.0 - 1e-4, max(1e-6, sqrt(c1^2 + s1^2))); r2 <- min(1.0 - 1e-4, max(1e-6, sqrt(c2^2 + s2^2)))
       k1 <- min(400.0, estimate_von_mises_kappa(r1, n1)); k2 <- min(400.0, estimate_von_mises_kappa(r2, n2))
-      if (is.finite(ll_cur) && abs(ll_cur - ll_prev) < 1e-7) break
-      ll_prev <- ll_cur
+      if (is.finite(ll_cur) && abs(ll_cur - ll_prev) < 1e-7) break; ll_prev <- ll_cur
     }
-    lp1 <- log(pi1) + log_dvm(th, mu1, k1); lp2 <- log(1.0 - pi1) + log_dvm(th, mu2, k2); lmx <- pmax(lp1, lp2)
-    list(ll = sum(w_eff * (lmx + log(exp(lp1 - lmx) + exp(lp2 - lmx)))), pi1 = pi1, mu1 = mu1, mu2 = mu2, r1 = r1, r2 = r2)
+    lp1 <- log(pi1) + log_dvm(th_v, mu1, k1); lp2 <- log(1.0 - pi1) + log_dvm(th_v, mu2, k2); lmx <- pmax(lp1, lp2)
+    list(ll = sum(we_v * (lmx + log(exp(lp1 - lmx) + exp(lp2 - lmx)))), pi1 = pi1, mu1 = mu1, mu2 = mu2, k1 = k1, k2 = k2, r1 = r1, r2 = r2)
   }
-
-  qs <- stats::quantile(u, probs = c(0.15, 0.25, 0.30, 0.70, 0.75, 0.85), na.rm = TRUE, names = FALSE)
-  c_a <- qs[1L]; c_b <- qs[6L]
+  qs <- stats::quantile(u, probs = c(0.15, 0.25, 0.30, 0.70, 0.75, 0.85), na.rm = TRUE, names = FALSE); c_a <- qs[1L]; c_b <- qs[6L]
   for (si in seq_len(6L)) { cl <- abs(u - c_a) <= abs(u - c_b); if (sum(cl) >= 2L && sum(!cl) >= 2L) { c_a <- mean(u[cl]); c_b <- mean(u[!cl]) } }
   k_st <- max(2.0, min(80.0, kap_k1 * 1.5))
-  starts <- list(list(m1 = qs[2L], m2 = qs[5L], p1 = 0.50), list(m1 = c_a, m2 = c_b, p1 = 0.50),
-                 list(m1 = qs[1L], m2 = qs[4L], p1 = 0.30), list(m1 = qs[3L], m2 = qs[6L], p1 = 0.70),
-                 list(m1 = 0.0, m2 = pi, p1 = 0.75), list(m1 = -0.35, m2 = 2.40, p1 = 0.70))
+  starts <- list(list(m1 = qs[2L], m2 = qs[5L], p1 = 0.50), list(m1 = c_a, m2 = c_b, p1 = 0.50), list(m1 = qs[1L], m2 = qs[4L], p1 = 0.30), list(m1 = qs[3L], m2 = qs[6L], p1 = 0.70), list(m1 = 0.0, m2 = pi, p1 = 0.75), list(m1 = -0.35, m2 = 2.40, p1 = 0.70))
   best <- NULL
-  for (st in starts) {
-    fit <- run_em(wrap_rad(mu_k1 + st$m1), wrap_rad(mu_k1 + st$m2), st$p1, k_st)
-    if (!is.null(fit) && is.finite(fit$ll) && (is.null(best) || fit$ll > best$ll)) best <- fit
-  }
+  for (st in starts) { fit <- run_em_on(th, w_eff, n_eff, wrap_rad(mu_k1 + st$m1), wrap_rad(mu_k1 + st$m2), st$p1, k_st); if (!is.null(fit) && is.finite(fit$ll) && (is.null(best) || fit$ll > best$ll)) best <- fit }
   if (is.null(best)) return(unim_out)
 
+  # Circular von Mises ridgeline saddle-to-peak valley ratio tau_saddle (strictly circular; replaces Gaussian Ashman's D)
+  g_th <- seq(0.0, 2.0 * pi, length.out = 361L)[-361L]
+  f_g <- best$pi1 * exp(log_dvm(g_th, best$mu1, best$k1)) + (1.0 - best$pi1) * exp(log_dvm(g_th, best$mu2, best$k2))
+  prv <- c(360L, seq_len(359L)); nxt <- c(2L:360L, 1L); pks <- which((f_g > f_g[prv]) & (f_g >= f_g[nxt]))
+  tau_saddle <- 1.0
+  if (length(pks) >= 2L) {
+    tp <- pks[order(f_g[pks], decreasing = TRUE)][1:2]; lo_i <- min(tp); hi_i <- max(tp)
+    saddle <- max(min(f_g[lo_i:hi_i]), min(f_g[c(hi_i:360L, 1L:lo_i)]))
+    tau_saddle <- min(1.0, max(0.0, saddle / max(min(f_g[lo_i], f_g[hi_i]), 1e-300)))
+  }
+  lrt_obs <- max(0.0, 2.0 * (best$ll - k1_obs$ll))
+  B_n <- max(0L, as.integer(B_boot)); boot_p <- NA_real_
+  if (B_n >= 19L) {
+    had_s <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE); old_s <- if (had_s) get(".Random.seed", envir = .GlobalEnv, inherits = FALSE) else NULL
+    set.seed(as.integer(seed)); boot_th <- lapply(seq_len(B_n), function(b) .rvm_bf79(n, mu_k1, kap_k1))
+    if (had_s) assign(".Random.seed", old_s, envir = .GlobalEnv) else if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) rm(".Random.seed", envir = .GlobalEnv)
+    ev_b <- function(b) {
+      tb <- boot_th[[b]]; k1b <- fit_k1(tb, w_norm, w_eff, n_eff); ub <- wrap_rad(tb - k1b$mu); qb <- stats::quantile(ub, c(0.25, 0.75), names = FALSE)
+      kb <- max(2.0, min(80.0, k1b$kap * 1.5))
+      f_a <- run_em_on(tb, w_eff, n_eff, wrap_rad(k1b$mu + qb[1L]), wrap_rad(k1b$mu + qb[2L]), 0.50, kb, 40L)
+      f_b <- run_em_on(tb, w_eff, n_eff, k1b$mu, wrap_rad(k1b$mu + pi), 0.70, kb, 40L)
+      ll2 <- max(c(-Inf, if (!is.null(f_a)) f_a$ll else -Inf, if (!is.null(f_b)) f_b$ll else -Inf))
+      if (is.finite(ll2)) max(0.0, 2.0 * (ll2 - k1b$ll)) else 0.0
+    }
+    nw_b <- if (n >= 24L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, B_n) else 1L
+    lrt_null <- if (nw_b > 1L && exists("packera_mclapply", mode = "function")) unlist(packera_mclapply(seq_len(B_n), ev_b, mc.cores = nw_b), use.names = FALSE) else vapply(seq_len(B_n), ev_b, numeric(1))
+    boot_p <- (sum(lrt_null >= lrt_obs - 1e-9, na.rm = TRUE) + 1.0) / (sum(is.finite(lrt_null)) + 1.0)
+  }
   delta_bic <- bic_k1 - (-2.0 * best$ll + 5.0 * log(n_eff))
-  sd1 <- sqrt(max(1e-8, -2.0 * log(max(1e-8, min(1.0 - 1e-6, best$r1)))))
-  sd2 <- sqrt(max(1e-8, -2.0 * log(max(1e-8, min(1.0 - 1e-6, best$r2)))))
+  sd1 <- sqrt(max(1e-8, -2.0 * log(max(1e-8, min(1.0 - 1e-6, best$r1))))); sd2 <- sqrt(max(1e-8, -2.0 * log(max(1e-8, min(1.0 - 1e-6, best$r2)))))
   ash_d <- sqrt(2.0) * abs(wrap_rad(best$mu1 - best$mu2)) / sqrt(sd1^2 + sd2^2)
   m1_d <- wrap_rad(best$mu1) * day_per_rad; m2_d <- wrap_rad(best$mu2) * day_per_rad; p1_out <- best$pi1
   if (m1_d > m2_d) { tmp <- m1_d; m1_d <- m2_d; m2_d <- tmp; p1_out <- 1.0 - p1_out }
-  list(allochronic_bimodality_delta_bic = round(delta_bic, 4), ashman_d = round(ash_d, 4),
+  list(allochronic_bimodality_delta_bic = round(delta_bic, 4), ashman_d = round(ash_d, 4), tau_saddle = round(tau_saddle, 4), boot_lrt_p = round(boot_p, 4), lrt_stat = round(lrt_obs, 4),
        mu1_days = round(m1_d, 3), mu2_days = round(m2_d, 3), pi1 = round(p1_out, 4), n = as.integer(n))
 }
 
@@ -264,15 +268,13 @@ compute_phenological_anomalies <- function(df, output_csv = NULL, summary_csv = 
     res_365 <- circular_signed_doy_offset(doy_adj_365, c0_365)
     w_365 <- ifelse(has_head_phase[idx_365], pmax(0.20, w_anth_raw[idx_365]), 1.0)
     bimod_pre_365 <- test_allochronic_bimodality_von_mises(res_365, weights = w_365)
-    if (is.finite(bimod_pre_365$allochronic_bimodality_delta_bic) && bimod_pre_365$allochronic_bimodality_delta_bic >= 10.0 &&
-        is.finite(bimod_pre_365$ashman_d) && bimod_pre_365$ashman_d >= 2.0) has_genuine_bimodality <- TRUE
+    is_bimod_ok <- function(bt) is.finite(bt$tau_saddle) && bt$tau_saddle < 0.80 && is.finite(bt$boot_lrt_p) && bt$boot_lrt_p < 0.05
+    if (is_bimod_ok(bimod_pre_365)) has_genuine_bimodality <- TRUE
     if (!has_genuine_bimodality && "species_standardized" %in% names(df)) {
       sp_365 <- as.character(df$species_standardized[idx_365]); tb_365 <- table(sp_365[!is.na(sp_365) & nzchar(sp_365)])
       for (tx_p in names(tb_365[tb_365 >= 8L])) {
         ii_p <- which(sp_365 == tx_p)
-        bt_p <- test_allochronic_bimodality_von_mises(res_365[ii_p], weights = w_365[ii_p])
-        if (is.finite(bt_p$allochronic_bimodality_delta_bic) && bt_p$allochronic_bimodality_delta_bic >= 10.0 &&
-            is.finite(bt_p$ashman_d) && bt_p$ashman_d >= 2.0) { has_genuine_bimodality <- TRUE; break }
+        if (is_bimod_ok(test_allochronic_bimodality_von_mises(res_365[ii_p], weights = w_365[ii_p]))) { has_genuine_bimodality <- TRUE; break }
       }
     }
   }
@@ -416,23 +418,23 @@ compute_phenological_anomalies <- function(df, output_csv = NULL, summary_csv = 
   }
   circ_th <- if (nrow(target_flowering) > 0L && any(is.finite(target_flowering$hopkins_adjusted_doy))) doy_to_rad(target_flowering$hopkins_adjusted_doy)
     else if (nrow(target_flowering) > 0L) wrap_rad(doy_to_rad(target_flowering$delta_doy)) else numeric(0)
-  circ_pt <- run_circular_multigroup_phase_test(circ_th, target_flowering$species_standardized, B = 999L, seed = 42L)
+  circ_coords <- if (nrow(target_flowering) > 0L && all(c("decimalLongitude", "decimalLatitude") %in% names(target_flowering))) cbind(target_flowering$decimalLongitude, target_flowering$decimalLatitude) else if (nrow(target_flowering) > 0L && all(c("longitude", "latitude") %in% names(target_flowering))) cbind(target_flowering$longitude, target_flowering$latitude) else NULL
+  circ_pt <- run_circular_multigroup_phase_test(circ_th, target_flowering$species_standardized, B = 999L, seed = 42L, coords = circ_coords)
   mk_srow <- function(sec, cmp, n_s, md = NA_real_, med = NA_real_, s1 = NA_real_, s2 = NA_real_, eff = NA_real_, pv = "", intp = "") {
-    data.frame(Analysis_Section = sec, Taxon_or_Comparison = cmp, Sample_Size = as.integer(n_s), Mean_Delta_DOY = md, SD_Delta_DOY = NA_real_,
-               Median_Delta_DOY = med, IQR_Delta_DOY = NA_real_, CI_Lower_95 = NA_real_, CI_Upper_95 = NA_real_,
-               Statistic_Primary = s1, Statistic_Secondary = s2, Effect_or_R2 = eff, P_Value = pv, Interpretation = intp, stringsAsFactors = FALSE)
+    data.frame(Analysis_Section = sec, Taxon_or_Comparison = cmp, Sample_Size = as.integer(n_s), Mean_Delta_DOY = md, SD_Delta_DOY = NA_real_, Median_Delta_DOY = med, IQR_Delta_DOY = NA_real_, CI_Lower_95 = NA_real_, CI_Upper_95 = NA_real_, Statistic_Primary = s1, Statistic_Secondary = s2, Effect_or_R2 = eff, P_Value = pv, Interpretation = intp, stringsAsFactors = FALSE)
   }
   base_row <- mk_srow("Baseline_Regression", "DOY ~ decimalLatitude (Verified Anthesis)", baseline$n, s1 = round(baseline$slope, 3), s2 = round(baseline$intercept, 3), eff = round(baseline$r_squared, 4),
                       pv = if (!is.na(baseline$p_value)) sprintf("%.4e", baseline$p_value) else "NA",
                       intp = if (is_unif) sprintf("Uniform circular phase null retained (Rayleigh p=%.3e, R_bar=%.3f; selected %s)", baseline$rayleigh_p, baseline$r_bar, baseline$selected_model)
                         else sprintf("Circular AICc selected [%s] slope = %+.2f d/deg N (Hopkins circular)", baseline$selected_model, baseline$slope))
+  bimod_sig <- is.finite(bimod_cohort$tau_saddle) && bimod_cohort$tau_saddle < 0.80 && is.finite(bimod_cohort$boot_lrt_p) && bimod_cohort$boot_lrt_p < 0.05
   ab_int <- if (!is.finite(bimod_cohort$allochronic_bimodality_delta_bic)) "Insufficient active verified-anthesis sample size for K=1 vs K=2 von Mises mixture"
-    else if (bimod_cohort$allochronic_bimodality_delta_bic >= 6.0 && is.finite(bimod_cohort$ashman_d) && bimod_cohort$ashman_d >= 2.0)
-      sprintf("Strong bimodal allochronic isolation signal (Delta_BIC=%+.2f, Ashman_D=%.2f, modes %.1f vs %.1f d)", bimod_cohort$allochronic_bimodality_delta_bic, bimod_cohort$ashman_d, bimod_cohort$mu1_days, bimod_cohort$mu2_days)
-    else sprintf("Unimodal / continuous phenological variation retained (Delta_BIC=%+.2f, Ashman_D=%.2f)", bimod_cohort$allochronic_bimodality_delta_bic, ifelse(is.finite(bimod_cohort$ashman_d), bimod_cohort$ashman_d, 0.0))
+    else if (bimod_sig) sprintf("Strong bimodal allochronic isolation signal (tau_saddle=%.3f, boot_LRT_p=%.4f, Delta_BIC=%+.2f, modes %.1f vs %.1f d)", bimod_cohort$tau_saddle, bimod_cohort$boot_lrt_p, bimod_cohort$allochronic_bimodality_delta_bic, bimod_cohort$mu1_days, bimod_cohort$mu2_days)
+    else sprintf("Unimodal / continuous phenological variation retained (tau_saddle=%.3f, boot_LRT_p=%s, Delta_BIC=%+.2f)", ifelse(is.finite(bimod_cohort$tau_saddle), bimod_cohort$tau_saddle, 1.0), ifelse(is.finite(bimod_cohort$boot_lrt_p), sprintf("%.4f", bimod_cohort$boot_lrt_p), "NA"), bimod_cohort$allochronic_bimodality_delta_bic)
   bimod_row <- mk_srow("Allochronic_Bimodality_Test", "Cohort Verified Anthesis (K=1 vs K=2 von Mises)", bimod_cohort$n, md = bimod_cohort$mu1_days, med = bimod_cohort$mu2_days,
-                       s1 = bimod_cohort$allochronic_bimodality_delta_bic, s2 = bimod_cohort$ashman_d,
-                       eff = if (is.finite(bimod_cohort$mu1_days) && is.finite(bimod_cohort$mu2_days)) round(abs(bimod_cohort$mu2_days - bimod_cohort$mu1_days), 2) else NA_real_, intp = ab_int)
+                       s1 = bimod_cohort$allochronic_bimodality_delta_bic, s2 = bimod_cohort$tau_saddle,
+                       eff = if (is.finite(bimod_cohort$mu1_days) && is.finite(bimod_cohort$mu2_days)) round(abs(bimod_cohort$mu2_days - bimod_cohort$mu1_days), 2) else NA_real_,
+                       pv = if (is.finite(bimod_cohort$boot_lrt_p)) sprintf("%.4f", bimod_cohort$boot_lrt_p) else "NA", intp = ab_int)
   c_rows <- summarize_weighted_circular_phenology(target_flowering, active_tx, circ_pt, is_unif = is_unif, B = 999L, seed = 42L)
   sr <- if (is.data.frame(c_rows) && nrow(c_rows) > 0L) rbind(base_row, c_rows, bimod_row) else rbind(base_row, bimod_row)
   sr$Selected_Hopkins_Model <- as.character(baseline$selected_model)
@@ -442,6 +444,7 @@ compute_phenological_anomalies <- function(df, output_csv = NULL, summary_csv = 
   sr$Circ_Watson_F <- if (!is.null(circ_pt$watson_f) && is.finite(circ_pt$watson_f)) round(as.numeric(circ_pt$watson_f), 4) else NA_real_
   sr$Circ_Perm_P <- if (!is.null(circ_pt$perm_p) && is.finite(circ_pt$perm_p)) as.numeric(circ_pt$perm_p) else NA_real_
   sr$Allochronic_Bimodality_Delta_BIC <- bimod_cohort$allochronic_bimodality_delta_bic; sr$Allochronic_Ashman_D <- bimod_cohort$ashman_d
+  sr$Allochronic_Tau_Saddle <- bimod_cohort$tau_saddle; sr$Allochronic_Boot_LRT_P <- bimod_cohort$boot_lrt_p
   if (!is.null(summary_csv) && nzchar(trimws(as.character(summary_csv)))) {
     .w_csv(sr, summary_csv)
     if (!is.null(baseline$model_selection_table) && is.data.frame(baseline$model_selection_table) && nrow(baseline$model_selection_table) > 0L) .w_csv(baseline$model_selection_table, file.path(dirname(summary_csv), "hopkins_circular_model_selection.csv"))

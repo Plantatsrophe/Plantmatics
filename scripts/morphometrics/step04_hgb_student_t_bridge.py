@@ -216,8 +216,11 @@ def _calibrate_oof_and_all(
     return P_oof_c, P_all_c
 
 
-def _build_group_splits(y_int: np.ndarray, groups: np.ndarray, n_splits: int = 5, seed: int = 42) -> List[Tuple[np.ndarray, np.ndarray]]:
-    """Build decoupled k=5 block splits: multi-block species keep whole-block holdouts; single-block endemics split within-block."""
+def _build_group_splits(
+    y_int: np.ndarray, groups: np.ndarray, n_splits: int = 5, seed: int = 42,
+    gathering_groups: Optional[np.ndarray] = None,
+) -> List[Tuple[np.ndarray, np.ndarray]]:
+    """Build decoupled k=5 block splits: multi-block species keep whole-block holdouts; single-block endemics split by gathering."""
     n_obs = len(y_int)
     u_grp = np.unique(groups)
     k_eff = min(int(n_splits), max(2, len(u_grp)))
@@ -240,16 +243,20 @@ def _build_group_splits(y_int: np.ndarray, groups: np.ndarray, n_splits: int = 5
     for c in np.unique(y_int):
         c_idx = np.where(y_int == c)[0]
         if len(c_idx) >= 2 and len(np.unique(fold_id[c_idx])) < 2:
-            perm = rng.permutation(c_idx)
-            k_c = min(k_eff, len(perm))
+            if gathering_groups is not None:
+                g_c = gathering_groups[c_idx]; u_gc = np.unique(g_c)
+                if len(u_gc) >= 2:
+                    perm_g = rng.permutation(u_gc); k_c = min(k_eff, len(perm_g))
+                    for j, g_key in enumerate(perm_g):
+                        fold_id[c_idx[g_c == g_key]] = j % k_c
+                    continue
+            perm = rng.permutation(c_idx); k_c = min(k_eff, len(perm))
             for j, r_i in enumerate(perm):
                 fold_id[r_i] = j % k_c
-    splits = [(np.where(fold_id != fi)[0], np.where(fold_id == fi)[0]) for fi in range(k_eff)]
-    splits = [(tr, te) for tr, te in splits if len(tr) > 0 and len(te) > 0]
+    splits = [(tr, te) for fi in range(k_eff) for tr, te in [(np.where(fold_id != fi)[0], np.where(fold_id == fi)[0])] if len(tr) > 0 and len(te) > 0]
     if len(splits) >= 2:
         return splits
-    skf = StratifiedKFold(n_splits=max(2, min(int(n_splits), int(np.max(np.bincount(y_int))))), shuffle=True, random_state=seed)
-    return list(skf.split(np.zeros_like(y_int), y_int))
+    return list(StratifiedKFold(n_splits=max(2, min(int(n_splits), int(np.max(np.bincount(y_int))))), shuffle=True, random_state=seed).split(np.zeros_like(y_int), y_int))
 
 
 def run_classify_mode(args: argparse.Namespace) -> None:
@@ -278,6 +285,12 @@ def run_classify_mode(args: argparse.Namespace) -> None:
     inst_all = df["institutionCode"].fillna("").astype(str).str.strip().to_numpy()
     grp_spatial = df["spatial_block_id"].fillna("UNK").astype(str).to_numpy()
     eco_all = df["regional_group"].fillna("").astype(str).str.strip().to_numpy() if "regional_group" in df.columns else None
+    grp_gathering: Optional[np.ndarray] = None
+    if "exsiccatae_key" in df.columns or "catalogNumber" in df.columns:
+        ex_s = df["exsiccatae_key"].fillna("").astype(str).str.strip() if "exsiccatae_key" in df.columns else pd.Series("", index=df.index)
+        cat_s = df["catalogNumber"].fillna("").astype(str).str.strip() if "catalogNumber" in df.columns else pd.Series("", index=df.index)
+        bad_ex = ex_s.str.lower().isin({"", "na", "nan", "none", "null", "unknown"})
+        grp_gathering = np.where(~bad_ex, "EXS__" + ex_s.to_numpy(), np.where(cat_s != "", "CAT__" + cat_s.to_numpy(), np.array([f"ROW__{i}" for i in range(n_all)]))).astype(object)
 
     X_full = df[feat_cols].apply(pd.to_numeric, errors="coerce").to_numpy(dtype=np.float64)
     X_core = df[core_cols].apply(pd.to_numeric, errors="coerce").to_numpy(dtype=np.float64) if core_cols else X_full
@@ -296,7 +309,7 @@ def run_classify_mode(args: argparse.Namespace) -> None:
         if len(cand_sp) >= 2:
             sp_splits = cand_sp
     if not sp_splits:
-        sp_splits = _build_group_splits(y_act, grp_spatial[act_idx], n_splits=5, seed=seed)
+        sp_splits = _build_group_splits(y_act, grp_spatial[act_idx], n_splits=5, seed=seed, gathering_groups=grp_gathering[act_idx] if grp_gathering is not None else None)
     P_hgb_oof = np.full((len(act_idx), g_cnt), 1.0 / g_cnt, dtype=np.float64)
     P_rda_oof = np.full((len(act_idx), g_cnt), 1.0 / g_cnt, dtype=np.float64)
     tasks: List[Tuple[Any, ...]] = []
@@ -316,7 +329,7 @@ def run_classify_mode(args: argparse.Namespace) -> None:
     P_loio: Optional[np.ndarray] = None
     if len(np.unique(inst_all[act_idx[inst_ok]])) >= 5 and int(np.sum(inst_ok)) >= 40:
         sub_i = np.where(inst_ok)[0]
-        loio_splits = _build_group_splits(y_act[sub_i], inst_all[act_idx[sub_i]], n_splits=5, seed=seed + 101)
+        loio_splits = _build_group_splits(y_act[sub_i], inst_all[act_idx[sub_i]], n_splits=5, seed=seed + 101, gathering_groups=grp_gathering[act_idx[sub_i]] if grp_gathering is not None else None)
         loio_k = len(loio_splits)
         P_loio = np.full((len(sub_i), g_cnt), 1.0 / g_cnt, dtype=np.float64)
         for fi, (tr_s, te_s) in enumerate(loio_splits):

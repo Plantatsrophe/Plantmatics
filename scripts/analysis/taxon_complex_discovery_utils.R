@@ -264,7 +264,7 @@ partition_taxon_complexes <- function(W, taxa, n_vouchers_vec, n_gs_vec, leiden_
   dist_obj <- stats::as.dist(D_mat)
   W_adj <- W; W_adj[W_adj < 0.15] <- 0.0
   k_cap <- min(max(as.integer(max_complexes), as.integer(ceiling(n_taxa / 2L))), max(1L, n_taxa - 1L))
-  leiden_comm <- .with_preserved_rng_seed(42L, function() {
+  leiden_res <- .with_preserved_rng_seed(42L, function() {
     comm <- seq_len(n_taxa); best_mod <- -Inf
     if (requireNamespace("igraph", quietly = TRUE) && sum(W_adj > 0) > 0) {
       g <- igraph::graph_from_adjacency_matrix(W_adj, mode = "undirected", weighted = TRUE, diag = FALSE)
@@ -281,10 +281,12 @@ partition_taxon_complexes <- function(W, taxa, n_vouchers_vec, n_gs_vec, leiden_
       }
       if (length(unique(comm)) < 2L) {
         lv_try <- tryCatch(igraph::cluster_louvain(g, weights = igraph::E(g)$weight), error = function(e) NULL)
-        if (!is.null(lv_try)) comm <- as.integer(igraph::membership(lv_try))
+        if (!is.null(lv_try)) { comm <- as.integer(igraph::membership(lv_try)); q_lv <- tryCatch(igraph::modularity(g, comm, weights = igraph::E(g)$weight), error = function(e) -Inf); if (is.finite(q_lv) && q_lv > best_mod) best_mod <- q_lv }
       }
     }
-    relabel_clusters_sequential(comm, taxa)})
+    list(comm = relabel_clusters_sequential(comm, taxa), best_mod = best_mod)
+  })
+  leiden_comm <- leiden_res$comm; leiden_best_mod <- leiden_res$best_mod
   hc <- stats::hclust(dist_obj, method = "ward.D2"); ward_cluster <- rep(1L, n_taxa); best_sil_mean <- -Inf; best_sil_vec <- rep(0.0, n_taxa)
   if (n_taxa >= 3L && k_cap >= 2L && requireNamespace("cluster", quietly = TRUE)) {
     k_candidates <- 2L:k_cap
@@ -298,7 +300,8 @@ partition_taxon_complexes <- function(W, taxa, n_vouchers_vec, n_gs_vec, leiden_
     l_sil <- cluster::silhouette(leiden_comm, dist_obj)
     leiden_sil_mean <- mean(l_sil[, "sil_width"], na.rm = TRUE); leiden_sil_vec <- as.numeric(l_sil[, "sil_width"])
   }
-  if (leiden_sil_mean > best_sil_mean + 0.02) { consensus_id <- leiden_comm; sil_width_vec <- leiden_sil_vec }
+  if (n_taxa >= 3L && (!is.finite(leiden_best_mod) || leiden_best_mod <= 0.0) && (!is.finite(best_sil_mean) || best_sil_mean < 0.15) && (!is.finite(leiden_sil_mean) || leiden_sil_mean < 0.15)) { consensus_id <- rep(1L, n_taxa); sil_width_vec <- rep(0.0, n_taxa) }
+  else if (leiden_sil_mean > best_sil_mean + 0.02) { consensus_id <- leiden_comm; sil_width_vec <- leiden_sil_vec }
   else { consensus_id <- ward_cluster; sil_width_vec <- best_sil_vec }
   consensus_id <- relabel_clusters_sequential(consensus_id, taxa); complex_labels <- character(n_taxa); deg_vec <- rowSums(W)
   for (cid in sort(unique(consensus_id))) {

@@ -3,7 +3,7 @@
 # Project: Plantmatics | Affiliation: UNC-Chapel Hill Herbarium (NCU)
 # 300-DPI PNG-only publication figure suite for Standalone Step 06 Phylogenomics:
 #   - fig06a_genomic_pcoa_tree_concordance.png (PCoA + ML Tree + Admixture + Congruence)
-#   - fig06b_reticulation_gdi_landscape.png ((h, Q12) + f-branch + gdi + FEEMS/MMRR)
+#   - fig06b_reticulation_gdi_landscape.png ((h, Q12) + f-branch + gdi + MLPE/MSR)
 # ==============================================================================
 
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
@@ -335,16 +335,18 @@ render_fig06b_reticulation_gdi_png <- function(out_png, tri_df, fbranch_df, gdi_
 
   mm_sub <- if (!is.null(mmrr_summary_df) && nrow(mmrr_summary_df) > 0L && is.finite(mmrr_summary_df$mmrr_beta_ibd[1L])) {
     if (is.finite(mmrr_summary_df$mmrr_beta_ibe[1L])) {
-      sprintf("MMRR: \u03b2_IBD = %.2f (%s), \u03b2_IBE = %.2f (%s)", mmrr_summary_df$mmrr_beta_ibd[1L], format_pub_pvalue_r(mmrr_summary_df$mmrr_p_ibd[1L]), mmrr_summary_df$mmrr_beta_ibe[1L], format_pub_pvalue_r(mmrr_summary_df$mmrr_p_ibe[1L]))
-    } else sprintf("MMRR (IBD-only): \u03b2_IBD = %.2f (%s)", mmrr_summary_df$mmrr_beta_ibd[1L], format_pub_pvalue_r(mmrr_summary_df$mmrr_p_ibd[1L]))
-  } else "Insufficient georeferenced samples for MMRR / FEEMS"
+      sprintf("MLPE/MSR: \u03b2_IBD = %.2f (%s), \u03b2_IBE = %.2f (%s)", mmrr_summary_df$mmrr_beta_ibd[1L], format_pub_pvalue_r(mmrr_summary_df$mmrr_p_ibd[1L]), mmrr_summary_df$mmrr_beta_ibe[1L], format_pub_pvalue_r(mmrr_summary_df$mmrr_p_ibe[1L]))
+    } else sprintf("MLPE (IBD-only): \u03b2_IBD = %.2f (%s)", mmrr_summary_df$mmrr_beta_ibd[1L], format_pub_pvalue_r(mmrr_summary_df$mmrr_p_ibd[1L]))
+  } else "Insufficient georeferenced samples for MLPE / MSR"
   fe_use <- feems_edges_df
   if (!is.null(fe_use) && nrow(fe_use) > 0L && exists("filter_map_occurrences_r", mode = "function")) {
     fe_a <- filter_map_occurrences_r(fe_use, lon_col = "lon_a", lat_col = "lat_a")$clean_df
     fe_use <- if (nrow(fe_a) > 0L) filter_map_occurrences_r(fe_a, lon_col = "lon_b", lat_col = "lat_b")$clean_df else fe_a
   }
-  p_feems <- if (!is.null(fe_use) && nrow(fe_use) > 0L) {
+  mig_col <- if (!is.null(fe_use) && "laplacian_ibd_resid_migration" %in% names(fe_use)) "laplacian_ibd_resid_migration" else ""
+  p_feems <- if (!is.null(fe_use) && nrow(fe_use) > 0L && nzchar(mig_col)) {
     pts <- unique(rbind(data.frame(lon = fe_use$lon_a, lat = fe_use$lat_a), data.frame(lon = fe_use$lon_b, lat = fe_use$lat_b)))
+    fe_use$mig_plot_val <- suppressWarnings(as.numeric(fe_use[[mig_col]]))
     feems_plot <- NULL
     if (exists("build_na_projected_basemap_gg", mode = "function") && exists("project_lonlat_points_r", mode = "function")) {
       map_ctx <- build_na_projected_basemap_gg(pts$lon, pts$lat, target_crs = 5070L)
@@ -352,24 +354,24 @@ render_fig06b_reticulation_gdi_png <- function(out_png, tri_df, fbranch_df, gdi_
       ea_p <- project_lonlat_points_r(fe_use, map_ctx, lon_col = "lon_a", lat_col = "lat_a")
       eb_p <- project_lonlat_points_r(fe_use, map_ctx, lon_col = "lon_b", lat_col = "lat_b")
       if (nrow(ea_p) == nrow(fe_use) && nrow(eb_p) == nrow(fe_use)) {
-        seg_p <- data.frame(x = ea_p$map_x, y = ea_p$map_y, xend = eb_p$map_x, yend = eb_p$map_y, feems_log_migration = fe_use$feems_log_migration)
+        seg_p <- data.frame(x = ea_p$map_x, y = ea_p$map_y, xend = eb_p$map_x, yend = eb_p$map_y, mig_plot_val = fe_use$mig_plot_val)
         feems_plot <- map_ctx$plot +
-          ggplot2::geom_segment(data = seg_p, ggplot2::aes(x = .data$x, y = .data$y, xend = .data$xend, yend = .data$yend, color = .data$feems_log_migration), linewidth = 1.1, inherit.aes = FALSE) +
+          ggplot2::geom_segment(data = seg_p, ggplot2::aes(x = .data$x, y = .data$y, xend = .data$xend, yend = .data$yend, color = .data$mig_plot_val), linewidth = 1.1, inherit.aes = FALSE) +
           ggplot2::geom_point(data = pts_p, ggplot2::aes(x = .data$map_x, y = .data$map_y), shape = 1L, size = 3.0, stroke = 1.15, fill = NA, color = "#111827", inherit.aes = FALSE) +
-          ggplot2::scale_color_gradient2(low = "#B91C1C", mid = "#E5E7EB", high = "#1D4ED8", midpoint = 0.0, name = "log(m)") +
-          ggplot2::labs(title = "D. Effective Migration Surface (FEEMS) & MMRR", subtitle = mm_sub) +
+          ggplot2::scale_color_gradient2(low = "#B91C1C", mid = "#E5E7EB", high = "#1D4ED8", midpoint = 0.0, name = "IBD Resid.") +
+          ggplot2::labs(title = "D. Laplacian IBD-Residual Migration & MLPE/MSR", subtitle = mm_sub) +
           theme_packera_pub(base_size = 10.6) + ggplot2::theme(panel.background = ggplot2::element_rect(fill = "#EEF4F8", color = NA))
       }
     }
     if (is.null(feems_plot)) {
       feems_plot <- ggplot2::ggplot() +
-        ggplot2::geom_segment(data = fe_use, ggplot2::aes(x = .data$lon_a, y = .data$lat_a, xend = .data$lon_b, yend = .data$lat_b, color = .data$feems_log_migration), linewidth = 1.1) +
+        ggplot2::geom_segment(data = fe_use, ggplot2::aes(x = .data$lon_a, y = .data$lat_a, xend = .data$lon_b, yend = .data$lat_b, color = .data$mig_plot_val), linewidth = 1.1) +
         ggplot2::geom_point(data = pts, ggplot2::aes(x = .data$lon, y = .data$lat), shape = 1L, size = 2.8, stroke = 1.1, fill = NA, color = "#111827") +
-        ggplot2::scale_color_gradient2(low = "#B91C1C", mid = "#E5E7EB", high = "#1D4ED8", midpoint = 0.0, name = "log(m)") +
-        ggplot2::labs(title = "D. Effective Migration Surface (FEEMS) & MMRR", subtitle = mm_sub, x = "Longitude (\u00b0E)", y = "Latitude (\u00b0N)") + theme_packera_pub(base_size = 10.6)
+        ggplot2::scale_color_gradient2(low = "#B91C1C", mid = "#E5E7EB", high = "#1D4ED8", midpoint = 0.0, name = "IBD Resid.") +
+        ggplot2::labs(title = "D. Laplacian IBD-Residual Migration & MLPE/MSR", subtitle = mm_sub, x = "Longitude (\u00b0E)", y = "Latitude (\u00b0N)") + theme_packera_pub(base_size = 10.6)
     }
     feems_plot
-  } else empty_packera_panel_gg("D. Landscape Genomics (FEEMS / MMRR)", mm_sub, void_theme = TRUE, text_size = 3.6, text_color = "#111827")
+  } else empty_packera_panel_gg("D. Landscape Genomics (MLPE / MSR)", mm_sub, void_theme = TRUE, text_size = 3.6, text_color = "#111827")
 
   ann_sub <- if (!is.null(organellar_placement_df) && nrow(organellar_placement_df) > 0L && ("locus" %in% names(organellar_placement_df))) {
     ltab <- table(as.character(organellar_placement_df$locus))

@@ -5,8 +5,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 #   1. Regularized Per-Species Shrinkage Precision Matrices (Friedman 1989) for
 #      heteroscedastic `outside_self_morph_95` tolerance ellipsoids.
 #   2. Multi-Organ Contrast Matrix Builder & Spatial-Block CV Diagnosability Gate
-#      (Hotelling/RRPP p < 0.01 + spatial-block CV AUC >= 0.72 + block-level
-#       199-rep permutation p < 0.01 + Zapata-Jimenez / Patten-Unitt 75% gap +
+#      (spatial-block CV AUC >= 0.72 + block-level 199-rep permutation p < 0.01 +
+#       OOF Mondrian conformal / Zapata-Jimenez (beta, gamma) tolerance separation +
 #       n_min >= 15 spatial demes) for `sec_eco_cohesion_map` and
 #      `disjunct_sector_pass_map`.
 # Pure POSIX ERE compliant.
@@ -174,8 +174,8 @@ evaluate_step07_contrast_morph_diagnosability <- function(
   if (nrow(df) < 50L) {
     return(list(pass = is.finite(hot_p) && (hot_p < 0.05), hotelling_p = hot_p, cv_auc = NA_real_, perm_p = NA_real_, zj_diag_frac = NA_real_, mahalanobis_d = round(fit_full$d_mah, 4), n_demes_a = n_dm_a, n_demes_b = n_dm_b))
   }
-  if (n_dm_a < as.integer(min_demes) || n_dm_b < as.integer(min_demes) || !is.finite(hot_p) || hot_p >= 0.01) {
-    return(list(pass = FALSE, hotelling_p = hot_p, cv_auc = 0.5, perm_p = 1.0, zj_diag_frac = 0.0, mahalanobis_d = round(fit_full$d_mah, 4), n_demes_a = n_dm_a, n_demes_b = n_dm_b))
+  if (n_dm_a < as.integer(min_demes) || n_dm_b < as.integer(min_demes)) {
+    return(list(pass = FALSE, hotelling_p = hot_p, cv_auc = 0.5, perm_p = 1.0, zj_diag_frac = 0.0, conformal_singleton_sep_rate = 0.0, mahalanobis_d = round(fit_full$d_mah, 4), n_demes_a = n_dm_a, n_demes_b = n_dm_b))
   }
 
   # 5-fold Spatial-Deme-Blocked CV (zero deme leakage)
@@ -195,13 +195,16 @@ evaluate_step07_contrast_morph_diagnosability <- function(
   }
   cv_auc <- .wilcox_auc_fast(oof_sc, y_all)
 
-  # Zapata-Jimenez / Patten-Unitt 75% distributional diagnosability on OOF canonical scores
-  s0 <- oof_sc[y_all == 0L & is.finite(oof_sc)]; s1 <- oof_sc[y_all == 1L & is.finite(oof_sc)]
-  zj_frac <- if (length(s0) >= 5L && length(s1) >= 5L) {
-    m0_s <- stats::median(s0); m1_s <- stats::median(s1)
-    if (m1_s >= m0_s) min(mean(s1 > stats::quantile(s0, 0.75, names = FALSE)), mean(s0 < stats::quantile(s1, 0.25, names = FALSE)))
-    else min(mean(s0 > stats::quantile(s1, 0.75, names = FALSE)), mean(s1 < stats::quantile(s0, 0.25, names = FALSE)))
-  } else 0.0
+  # OOF Mondrian conformal singleton separation + Zapata-Jimenez (0.75, 0.95) tolerance non-overlap
+  if (!exists("compute_mondrian_conformal_separation_r", mode = "function") && file.exists("scripts/analysis/step07_conformal_cline_utils.R")) {
+    source("scripts/analysis/step07_conformal_cline_utils.R")
+  }
+  pl_c <- if (exists("calibrate_oof_platt_probs_r", mode = "function")) calibrate_oof_platt_probs_r(oof_sc, y_all) else list(probs_oof = 1.0 / (1.0 + exp(-pmax(-18.0, pmin(18.0, oof_sc)))))
+  y_lbl_c <- ifelse(y_all == 1L, "B", "A")
+  cf_c <- if (exists("compute_mondrian_conformal_separation_r", mode = "function")) compute_mondrian_conformal_separation_r(cbind(A = 1.0 - pl_c$probs_oof, B = pl_c$probs_oof), y_lbl_c, classes = c("A", "B"), alpha = 0.10) else list(min_singleton_rate = NA_real_, global_singleton_rate = NA_real_)
+  conf_sing <- if (is.finite(cf_c$min_singleton_rate)) cf_c$min_singleton_rate else cf_c$global_singleton_rate
+  zj_c <- if (exists("compute_zapata_jimenez_multivar_tolerance_r", mode = "function")) compute_zapata_jimenez_multivar_tolerance_r(oof_sc, y_lbl_c, "A", "B", beta = 0.75, gamma = 0.95) else list(tol_sep_margin = NA_real_, disjoint = FALSE)
+  zj_frac <- if (is.finite(conf_sing)) conf_sing else 0.0
 
   # Block-level permutation null preserving spatial deme autocorrelation
   u_dm_all <- unique(dm_all)
@@ -225,8 +228,10 @@ evaluate_step07_contrast_morph_diagnosability <- function(
   ge_vec <- if (nw_pm > 1L && exists("packera_mclapply", mode = "function")) unlist(packera_mclapply(seq_len(n_p), eval_perm, mc.cores = nw_pm), use.names = FALSE) else vapply(seq_len(n_p), eval_perm, integer(1L))
   ge_cnt <- sum(ge_vec)
   perm_p <- (1.0 + as.numeric(ge_cnt)) / (as.numeric(n_perm) + 1.0)
-  pass_all <- isTRUE(is.finite(hot_p) && (hot_p < 0.01) && is.finite(cv_auc) && (cv_auc >= as.numeric(min_cv_auc)) &&
-                     is.finite(perm_p) && (perm_p < 0.01) && (zj_frac >= 0.65 || fit_full$d_mah >= 1.35))
+  pass_all <- isTRUE(is.finite(cv_auc) && (cv_auc >= as.numeric(min_cv_auc)) &&
+                     is.finite(perm_p) && (perm_p < 0.01) &&
+                     ((is.finite(conf_sing) && conf_sing >= 0.70) || (isTRUE(zj_c$disjoint) && is.finite(conf_sing) && conf_sing >= 0.60)))
   list(pass = pass_all, hotelling_p = round(hot_p, 6), cv_auc = round(cv_auc, 4), perm_p = round(perm_p, 4),
-       zj_diag_frac = round(zj_frac, 4), mahalanobis_d = round(fit_full$d_mah, 4), n_demes_a = n_dm_a, n_demes_b = n_dm_b)
+       zj_diag_frac = round(zj_frac, 4), conformal_singleton_sep_rate = round(conf_sing, 4),
+       zj_multivar_tol_sep = zj_c$tol_sep_margin, mahalanobis_d = round(fit_full$d_mah, 4), n_demes_a = n_dm_a, n_demes_b = n_dm_b)
 }

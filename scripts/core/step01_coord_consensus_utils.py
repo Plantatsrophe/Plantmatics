@@ -118,10 +118,18 @@ def evaluate_polygon_admin_mismatch(
                 if idx >= 0 and geoms[idx].covers(pt):
                     hits.append(cks[idx])
             if not hits and norm_state in _CONUS_FULL_STATES:
-                pt_buf = pt.buffer(0.03)
-                for h_it in tree.query(pt_buf):
+                from scripts.core.step01_county_spatial_graph import _to_epsg5070
+
+                pt_5070 = _to_epsg5070(pt)
+                use_5070 = pt_5070 is not None
+                pt_buf_q = pt.buffer(0.06 if use_5070 else 0.03)
+                pt_buf_m = pt_5070.buffer(3000.0) if use_5070 else pt_buf_q
+                for h_it in tree.query(pt_buf_q):
                     idx = int(h_it) if isinstance(h_it, (int, np.integer)) else gid.get(id(h_it), -1)
-                    if idx >= 0 and geoms[idx].intersects(pt_buf):
+                    if idx < 0:
+                        continue
+                    g_cmp = _to_epsg5070(geoms[idx]) if use_5070 else geoms[idx]
+                    if g_cmp is not None and g_cmp.intersects(pt_buf_m):
                         hits.append(cks[idx])
         except Exception:
             hits = []
@@ -270,10 +278,16 @@ def reconcile_exsiccatae_duplicate_coordinates(
             if len(members) > len(best_cluster):
                 best_cluster = members
 
+        medoid = min(
+            best_cluster,
+            key=lambda m: (sum(haversine_distance_km(m[1], m[2], q[1], q[2]) for q in best_cluster), m[0]),
+        )
+        medoid_lat, medoid_lon = medoid[1], medoid[2]
+        cluster_ids = {m[0] for m in best_cluster}
         outside_valid = [
             p for p in valid_pts
-            if all(p[0] != m[0] for m in best_cluster)
-            and haversine_distance_km(best_cluster[0][1], best_cluster[0][2], p[1], p[2]) > consensus_radius_km
+            if p[0] not in cluster_ids
+            and haversine_distance_km(medoid_lat, medoid_lon, p[1], p[2]) > consensus_radius_km
         ]
         if len(best_cluster) < 2 or len(best_cluster) <= len(outside_valid):
             if outside_valid:
@@ -286,7 +300,7 @@ def reconcile_exsiccatae_duplicate_coordinates(
 
         med_lat = round(float(median([m[1] for m in best_cluster])), 6)
         med_lon = round(float(median([m[2] for m in best_cluster])), 6)
-        ref_row = rows[best_cluster[0][0]]
+        ref_row = rows[medoid[0]]
         for i in idxs:
             lat = _parse_optional_finite_float(rows[i].get("decimalLatitude"))
             lon = _parse_optional_finite_float(rows[i].get("decimalLongitude"))

@@ -45,20 +45,23 @@ merge_overlapping_sister_varieties_by_priority <- function(df, audit_df, res_lis
         next
       }
 
-      # Mutual OOF CDA recall + edaphic overlap between sister varieties
+      # Mutual OOF Mondrian conformal & Zapata-Jimenez tolerance + edaphic overlap between sister varieties
       lin_sis <- rep(NA_character_, nrow(df))
       lin_sis[ia] <- "Elder_Concept"; lin_sis[ib] <- "Younger_Concept"
       oof_sis <- if (exists("run_candidate_lineage_oof_cda", mode = "function")) {
         run_candidate_lineage_oof_cda(df, lin_sis, morph_cols = unique(c(pd_e$feat_cols, pd_y$feat_cols)), seed = seed)
       } else list(available = FALSE, recall_by_lin = c(Elder_Concept = NA_real_, Younger_Concept = NA_real_))
       mut_rec <- if (isTRUE(oof_sis$available) && all(is.finite(oof_sis$recall_by_lin))) min(oof_sis$recall_by_lin) else 0.0
+      mut_sing <- if (isTRUE(oof_sis$available) && !is.null(oof_sis$conformal_singleton_by_lin) && all(is.finite(oof_sis$conformal_singleton_by_lin))) min(oof_sis$conformal_singleton_by_lin) else mut_rec
+      mut_zj <- if (isTRUE(oof_sis$available) && is.data.frame(oof_sis$pair_df) && nrow(oof_sis$pair_df) >= 1L && "zj_multivar_tol_sep" %in% names(oof_sis$pair_df)) as.numeric(oof_sis$pair_df$zj_multivar_tol_sep[1L]) else NA_real_
+      sis_dist <- (is.finite(mut_sing) && mut_sing >= 0.70) || (is.finite(mut_zj) && mut_zj > 0.0 && is.finite(mut_sing) && mut_sing >= 0.60)
 
       pw_s <- data.frame(lineage_a = "Elder_Concept", lineage_b = "Younger_Concept", stringsAsFactors = FALSE)
       pw_e <- if (exists("augment_pairwise_niche_and_pheno", mode = "function")) augment_pairwise_niche_and_pheno(df, lin_sis, pw_s) else pw_s
       mut_de <- if ("d_edaph" %in% names(pw_e)) as.numeric(pw_e$d_edaph[1L]) else NA_real_
       mut_gap <- if ("min_interlineage_gap_km" %in% names(pw_e)) as.numeric(pw_e$min_interlineage_gap_km[1L]) else NA_real_
 
-      if (isTRUE(oof_sis$available) && is.finite(mut_rec) && (mut_rec < 0.75) &&
+      if (isTRUE(oof_sis$available) && !sis_dist &&
           (!is.finite(mut_de) || mut_de >= 0.50) && (!is.finite(mut_gap) || mut_gap < 150.0)) {
         dropped[i_young] <- TRUE
         audit_df$taxonomic_verdict[i_young] <- "Retain_in_Synonymy"

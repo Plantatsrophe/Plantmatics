@@ -199,7 +199,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     is_cluster_prop_gdi_only_i <- mv$is_cluster_prop_gdi_only[i]; tier0_abstain_i <- mv$tier0_abstain_dv[i]
     geno_h_i <- if (has_geno_i) mv$geno_h_dv[i] else NA_real_; geno_q12_i <- if (has_geno_i) mv$geno_q12_dv[i] else NA_real_
     geno_divergent_nonhybrid_i <- mv$geno_divergent_nonhybrid_v[i]; geno_contemp_hybrid_i <- mv$geno_contemp_hybrid_v[i]; geno_ancient_introg_i <- mv$geno_ancient_introg_v[i]
-    geno_gdi_oversplit_i <- mv$geno_gdi_oversplit_v[i]; geno_gdi_cryptic_support_i <- mv$geno_gdi_cryptic_support_v[i]
+    geno_gdi_oversplit_i <- mv$geno_gdi_oversplit_v[i]; geno_gdi_cryptic_support_i <- mv$geno_gdi_cryptic_support_v[i]; geno_gdi_budding_i <- !is.null(mv$geno_gdi_budding_v) && isTRUE(mv$geno_gdi_budding_v[i])
     geno_strong_i <- geno_is_taxon && !mv$geno_adm_dv[i] && !mv$geno_qry_dv[i] && is.finite(geno_prob_i) && (geno_prob_i >= 0.85) && (geno_marg_i >= 0.40)
 
     morph_plaus_i <- !is.null(morph_sp) && morph_is_taxon && (morph_sp != given_sp) && isTRUE(.eval_taxon_geo_plausibility_ctx(i, morph_sp, bg_ctx, is_intra)$plausible)
@@ -266,7 +266,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     has_eco_pheno_barrier_ms <- has_allochronic_barrier || has_edaphic_barrier || geno_gdi_cryptic_support_i
     cyto_barrier_valid_ms <- has_cytotype_barrier_i && (has_eco_pheno_barrier_ms || (morph_exceeds_chisq95_i && outside_self_morph_95 && osr_cryptic_ok_i && cryptic_cluster_cohesion_pass[k]))
     mod_morph <- is_tier1_pure_i && ((has_morph_or_gmm_outlier && (!has_cytotype_barrier_i || (outside_self_morph_95 && morph_exceeds_chisq95_i))) || (has_cytotype_barrier_i && morph_exceeds_chisq95_i && outside_self_morph_95 && (is_mo_flag || (g_cl > 1L && bf_val >= 6.0) || is.finite(self_d2_eff))))
-    n_cryptic_mod <- as.integer(mod_morph) + as.integer(non_assigned_known) + as.integer(has_allochronic_barrier) + as.integer(has_edaphic_barrier) + as.integer(geno_gdi_cryptic_support_i) + as.integer(cyto_barrier_valid_ms)
+    budding_corrob_ms <- geno_gdi_budding_i && cryptic_non_clinal_pass[k] && (has_edaphic_barrier || raw_pheno_shift_i || has_cytotype_barrier_i); n_cryptic_mod <- as.integer(mod_morph) + as.integer(non_assigned_known) + as.integer(has_allochronic_barrier) + as.integer(has_edaphic_barrier) + as.integer(geno_gdi_cryptic_support_i || budding_corrob_ms) + as.integer(cyto_barrier_valid_ms)
     raw_is_crypt_pre_gdi <- !is_sensu_stricto_locked_i && !is_taphonomic_plasticity && (cryptic_cluster_cohesion_pass[k] || geno_gdi_cryptic_support_i) &&
       (osr_cryptic_ok_i || (geno_gdi_cryptic_support_i && !is.finite(mv$min_cong_d2_dv[i]))) && (!has_cytotype_barrier_i || (outside_self_morph_95 && morph_exceeds_chisq95_i)) &&
       is_tier1_pure_i && (mod_morph || (geno_gdi_cryptic_support_i && (mv$geno_qry_dv[i] || outside_self_morph_95))) && (non_assigned_known || geno_gdi_cryptic_support_i) && (has_eco_pheno_barrier_ms || cyto_barrier_valid_ms) && (n_cryptic_mod >= 2L)
@@ -391,7 +391,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       has_ep_in <- has_allochronic_barrier || has_edaphic_barrier || geno_gdi_cryptic_support_i
       cyto_v_in <- has_cytotype_barrier_i && (has_ep_in || (outside_self_morph_95 && morph_exceeds_chisq95_i && osr_cryptic_ok_i && cryptic_cluster_cohesion_pass[k]))
       in_m_ok <- is_tier1_pure_morph && ((is_mo_flag && (!has_cytotype_barrier_i || (outside_self_morph_95 && morph_exceeds_chisq95_i))) || ((g_cl > 1L && bf_val >= 6.0) && (!has_cytotype_barrier_i || (outside_self_morph_95 && morph_exceeds_chisq95_i))) || (geno_gdi_cryptic_support_i && outside_self_morph_95) || (cyto_v_in && outside_self_morph_95 && morph_exceeds_chisq95_i))
-      n_in_m <- as.integer(in_m_ok) + as.integer(has_allochronic_barrier) + as.integer(has_edaphic_barrier) + as.integer(geno_gdi_cryptic_support_i) + as.integer(cyto_v_in)
+      n_in_m <- as.integer(in_m_ok) + as.integer(has_allochronic_barrier) + as.integer(has_edaphic_barrier) + as.integer(geno_gdi_cryptic_support_i || budding_corrob_ms) + as.integer(cyto_v_in)
       raw_in_c <- !is_sensu_stricto_locked_i && !is_taphonomic_plasticity && (cryptic_cluster_cohesion_pass[k] || geno_gdi_cryptic_support_i) && (osr_cryptic_ok_i || (geno_gdi_cryptic_support_i && !is.finite(mv$min_cong_d2_dv[i]))) && (!has_cytotype_barrier_i || (outside_self_morph_95 && morph_exceeds_chisq95_i)) && in_m_ok && (is.na(cda_prob) || cda_prob < 0.70 || geno_gdi_cryptic_support_i) && (has_ep_in || cyto_v_in) && (n_in_m >= 2L)
       is_cry_in <- raw_in_c && !geno_gdi_oversplit_i && !tier0_abstain_i
       has_ep_div <- (is_anth && abs(ddoy) >= tau_ecotype_i) || (d_edaph < 0.45) || (is.finite(edaph_z) && edaph_z > 2.0 && (n < 50L || cryptic_cluster_cohesion_pass[k])) || (!cryptic_non_clinal_pass[k] && is.finite(clinal_r2_i) && clinal_r2_i >= 0.60)

@@ -1,23 +1,14 @@
 #!/usr/bin/env python3
-"""
-Gates 1, 2, and 4 statistical morphological trait audit against `data/plantmatics.sqlite`:
-  - Gate 1A/1B: Cross-herbarium collector isoduplicate & within-sheet sister-ramet ICC(1,1).
-  - Gate 2: Type-II marginal partial eta-squared variance decomposition (Taxon vs. Institution, DPI, Year, Phenophase).
-  - Gate 4: 15-species Kruskal-Wallis & Flora of North America (Barkley 2006) positive-control contrasts.
-"""
+"""Gates 1, 2, and 4 statistical morphological trait audit against `data/plantmatics.sqlite`."""
 
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-import re
-import sqlite3
+import re, sqlite3
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
-
-import numpy as np
-import pandas as pd
+import numpy as np, pandas as pd
 from scipy import stats
-
 from scripts.core.config import resolve_max_workers
 
 TRAIT_SPECS: Tuple[Tuple[str, str, bool, str, Tuple[str, ...], Tuple[str, ...], int], ...] = (
@@ -110,102 +101,111 @@ def load_canonical_trait_audit_dataframe(db_path: Path, discovery_run_id: Option
         conn.close()
         return pd.DataFrame()
     df = pd.read_sql_query(
-        """
-        SELECT om.*,
-               v.institutionCode, v.recordedBy, v.recordNumber, v.year AS collection_year,
-               v.determiner_tier AS voucher_tier, v.type_status AS voucher_type_status,
-               pi.plant_height_cm, pi.scape_to_basal_leaf_ratio, pi.is_bent_stem,
-               vrp.capitula_count, vrp.corymb_head_count_est, vrp.involucre_height_mm,
-               vrp.involucre_width_mm, vrp.AR_inv AS vrp_ar_inv, vrp.radiate_head_fraction,
-               vrp.voucher_phenological_state
-        FROM otu_morphometrics om
-        JOIN vouchers v ON v.catalogNumber = om.catalogNumber
-        LEFT JOIN plant_individuals pi ON pi.catalogNumber = om.catalogNumber AND pi.plant_individual_id = om.plant_individual_id
-        LEFT JOIN voucher_reproductive_phenology vrp ON vrp.catalogNumber = om.catalogNumber AND vrp.plant_individual_id = om.plant_individual_id
-        WHERE om.run_id = ? AND v.qc_status = 'PASS'
-        """,
-        conn,
-        params=(eff_run_id,),
+        "SELECT om.*, v.institutionCode, v.recordedBy, v.recordNumber, v.year AS collection_year, "
+        "v.determiner_tier AS voucher_tier, v.type_status AS voucher_type_status, pi.plant_height_cm, pi.scape_to_basal_leaf_ratio, pi.is_bent_stem, "
+        "vrp.capitula_count, vrp.corymb_head_count_est, vrp.involucre_height_mm, vrp.involucre_width_mm, vrp.AR_inv AS vrp_ar_inv, vrp.radiate_head_fraction, vrp.voucher_phenological_state "
+        "FROM otu_morphometrics om JOIN vouchers v ON v.catalogNumber = om.catalogNumber "
+        "LEFT JOIN plant_individuals pi ON pi.catalogNumber = om.catalogNumber AND pi.plant_individual_id = om.plant_individual_id "
+        "LEFT JOIN voucher_reproductive_phenology vrp ON vrp.catalogNumber = om.catalogNumber AND vrp.plant_individual_id = om.plant_individual_id "
+        "WHERE om.run_id = ? AND v.qc_status = 'PASS'", conn, params=(eff_run_id,),
     )
     df = df.loc[:, ~df.columns.duplicated()].copy()
     el = pd.read_sql_query(
-        """
-        SELECT catalogNumber, plant_individual_id, leaf_zone, blade_cie_l_q85_sheet_delta
-        FROM extracted_leaves
-        WHERE efa_qc_pass = 1 AND COALESCE(is_abaxial_pressed_leaf, 0) = 0
-              AND blade_cie_l_q85_sheet_delta IS NOT NULL
-        """,
-        conn,
+        "SELECT catalogNumber, plant_individual_id, leaf_zone, blade_cie_l_q85_sheet_delta FROM extracted_leaves "
+        "WHERE efa_qc_pass = 1 AND COALESCE(is_abaxial_pressed_leaf, 0) = 0 AND blade_cie_l_q85_sheet_delta IS NOT NULL", conn,
     )
     conn.close()
-
     if not el.empty:
         el["lz"] = el["leaf_zone"].astype(str).str.strip().str.lower()
         b_med = el[el["lz"] == "basal"].groupby(["catalogNumber", "plant_individual_id"])["blade_cie_l_q85_sheet_delta"].median()
         c_med = el[el["lz"] == "cauline"].groupby(["catalogNumber", "plant_individual_id"])["blade_cie_l_q85_sheet_delta"].median()
         idx_tups = list(zip(df["catalogNumber"], df["plant_individual_id"]))
-        c_vals = np.array([c_med.get(k, np.nan) for k in idx_tups], dtype=float)
-        b_vals = np.array([b_med.get(k, np.nan) for k in idx_tups], dtype=float)
+        c_vals, b_vals = np.array([c_med.get(k, np.nan) for k in idx_tups], dtype=float), np.array([b_med.get(k, np.nan) for k in idx_tups], dtype=float)
         df["cauline_cie_l_q85_sheet_delta"] = c_vals
         df["basal_to_cauline_wool_delta"] = np.where(np.isfinite(c_vals) & np.isfinite(b_vals), c_vals - b_vals, np.nan)
-
     df["AR_inv"] = pd.to_numeric(df["AR_inv"], errors="coerce").combine_first(pd.to_numeric(df["vrp_ar_inv"], errors="coerce"))
     cc = pd.to_numeric(df["capitula_count"], errors="coerce")
-    df["capitula_count"] = np.where(cc >= 1.0, cc, np.nan)
-    df["log1p_capitulum_count"] = np.where(cc >= 1.0, np.log1p(cc), np.nan)
-    ce = pd.to_numeric(df["corymb_head_count_est"], errors="coerce")
-    df["corymb_head_count_est"] = np.where(cc >= 1.0, ce, np.nan)
-
-    cal_str = df["is_calibrated_mm"].astype(str).str.strip().str.lower()
-    cal_mask = cal_str.isin(["1", "1.0", "true", "t", "yes"]) & (
+    df["capitula_count"], df["log1p_capitulum_count"] = np.where(cc >= 1.0, cc, np.nan), np.where(cc >= 1.0, np.log1p(cc), np.nan)
+    df["corymb_head_count_est"] = np.where(cc >= 1.0, pd.to_numeric(df["corymb_head_count_est"], errors="coerce"), np.nan)
+    cal_mask = df["is_calibrated_mm"].astype(str).str.strip().str.lower().isin(["1", "1.0", "true", "t", "yes"]) & (
         ~df["scale_source"].astype(str).str.lower().isin(["uncalibrated_px", "uncalibrated", "default_dpi_prior", "none", ""])
     )
     df["_is_strict_mm"] = cal_mask
     for tr, _, req_mm, *_ in TRAIT_SPECS:
         if tr in df.columns:
             vals = pd.to_numeric(df[tr], errors="coerce")
-            if req_mm:
-                vals = vals.where(cal_mask, np.nan)
-            df[tr] = vals
-
-    # Retain raw uncentered CIELAB sheet-delta wool traits so Gate 2 measures honest raw eta2_institution
-    # Build collector+number+year cross-herbarium isoduplicate key
+            df[tr] = vals.where(cal_mask, np.nan) if req_mm else vals
     iso_keys: List[str] = []
     stop_w = {"and", "with", "jr", "sr", "iii", "dr", "prof", "collector", "unknown", "et", "al"}
     for sp, rb, rn, yr in zip(df["species_standardized"], df["recordedBy"], df["recordNumber"], df["collection_year"]):
         if not rb or not rn or pd.isna(yr):
-            iso_keys.append("")
-            continue
+            iso_keys.append(""); continue
         m = re.search(r"[1-9][0-9]{2,6}", str(rn))
         words = [w.lower() for w in re.findall(r"[A-Za-z]{3,}", str(rb)) if w.lower() not in stop_w]
-        if not m or not words:
-            iso_keys.append("")
-            continue
-        surname = words[0] if "," in str(rb) else words[-1]
-        iso_keys.append(f"{sp}||{surname}||{m.group(0)}||{int(yr)}")
+        iso_keys.append(f"{sp}||{words[0] if ',' in str(rb) else words[-1]}||{m.group(0)}||{int(yr)}" if (m and words) else "")
     df["_iso_key"] = iso_keys
     return df
 
 
-def _oneway_icc(groups: List[np.ndarray]) -> Tuple[float, float, int]:
+def _oneway_icc_wolak(
+    groups: List[np.ndarray], df_b: Optional[float] = None, k0_override: Optional[float] = None, zero_mean: bool = False,
+) -> Tuple[float, float, float, float, int]:
+    """One-way random-effects ICC(1,1) with Wolak et al. (2012) exact 90% F confidence interval."""
     valid = [g[np.isfinite(g)] for g in groups if np.sum(np.isfinite(g)) >= 2]
-    if len(valid) < 5:
-        return np.nan, np.nan, len(valid)
     k_grp = len(valid)
-    ns = np.array([len(g) for g in valid], dtype=float)
-    n_tot = float(np.sum(ns))
-    all_v = np.concatenate(valid)
-    grand_m = float(np.mean(all_v))
+    if k_grp < 5:
+        return np.nan, np.nan, np.nan, np.nan, k_grp
+    ns = np.array([len(g) for g in valid], dtype=float); n_tot = float(np.sum(ns))
+    eff_dfb = float(df_b) if df_b is not None else float(k_grp - 1.0); eff_dfw = float(n_tot - k_grp)
+    if eff_dfb < 1.0 or eff_dfw < 1.0:
+        return np.nan, np.nan, np.nan, np.nan, k_grp
+    grand_m = 0.0 if zero_mean else float(np.mean(np.concatenate(valid)))
     ss_b = float(np.sum([len(g) * (float(np.mean(g)) - grand_m) ** 2 for g in valid]))
     ss_w = float(np.sum([np.sum((g - float(np.mean(g))) ** 2) for g in valid]))
-    ms_b = ss_b / max(1.0, k_grp - 1.0)
-    ms_w = ss_w / max(1.0, n_tot - k_grp)
-    k0 = (n_tot - float(np.sum(ns ** 2)) / n_tot) / max(1.0, k_grp - 1.0)
+    ms_b, ms_w = ss_b / eff_dfb, ss_w / eff_dfw
+    k0 = float(k0_override) if k0_override is not None else (n_tot - float(np.sum(ns ** 2)) / n_tot) / eff_dfb
     denom = ms_b + (k0 - 1.0) * ms_w
     icc = (ms_b - ms_w) / denom if denom > 1e-12 else np.nan
     f_stat = ms_b / ms_w if ms_w > 1e-12 else np.nan
-    p_val = float(1.0 - stats.f.cdf(f_stat, k_grp - 1.0, n_tot - k_grp)) if np.isfinite(f_stat) else np.nan
-    return round(float(icc), 4), signif_f(p_val), k_grp
+    if np.isfinite(f_stat) and f_stat > 0.0:
+        p_val = float(1.0 - stats.f.cdf(f_stat, eff_dfb, eff_dfw))
+        f_l, f_u = f_stat / float(stats.f.ppf(0.95, eff_dfb, eff_dfw)), f_stat * float(stats.f.ppf(0.95, eff_dfw, eff_dfb))
+        ci_lo, ci_hi = round(float((f_l - 1.0) / max(1e-12, f_l + k0 - 1.0)), 4), round(float((f_u - 1.0) / max(1e-12, f_u + k0 - 1.0)), 4)
+    else:
+        p_val, ci_lo, ci_hi = np.nan, np.nan, np.nan
+    return (round(float(icc), 4) if np.isfinite(icc) else np.nan), ci_lo, ci_hi, signif_f(p_val), k_grp
+
+
+def _oneway_icc(groups: List[np.ndarray]) -> Tuple[float, float, int]:
+    icc, _lo, _hi, p_val, k_grp = _oneway_icc_wolak(groups)
+    return icc, p_val, k_grp
+
+
+def _taxon_adjusted_icc(
+    sub_df: pd.DataFrame, grp_col: str, tr: str, exclude_zero_spread: bool = False,
+) -> Tuple[float, float, float, float, int]:
+    """Taxon-residualized ICC (y* = y - y_bar_taxon) within multi-group species with df_B = k - G_taxa."""
+    if sub_df.empty or "species_standardized" not in sub_df.columns:
+        return np.nan, np.nan, np.nan, np.nan, 0
+    resid_groups: List[np.ndarray] = []
+    n_taxa, k0_num = 0, 0.0
+    for _sp, sp_df in sub_df.groupby("species_standardized", sort=False):
+        sp_grps = [
+            arr for _gk, g_df in sp_df.groupby(grp_col, sort=False)
+            for arr in [g_df[tr].to_numpy(dtype=float)[np.isfinite(g_df[tr].to_numpy(dtype=float))]]
+            if len(arr) >= 2 and not (exclude_zero_spread and float(np.ptp(arr)) <= 1e-9)
+        ]
+        if len(sp_grps) < 2:
+            continue
+        n_taxa += 1
+        sp_mean = float(np.mean(np.concatenate(sp_grps)))
+        ns_t = np.array([len(a) for a in sp_grps], dtype=float); nt_sum = float(np.sum(ns_t))
+        k0_num += nt_sum - float(np.sum(ns_t ** 2)) / nt_sum
+        resid_groups.extend([a - sp_mean for a in sp_grps])
+    k_tot = len(resid_groups); df_b = float(k_tot - n_taxa)
+    if k_tot < 5 or n_taxa < 1 or df_b < 1.0:
+        return np.nan, np.nan, np.nan, np.nan, k_tot
+    return _oneway_icc_wolak(resid_groups, df_b=df_b, k0_override=k0_num / df_b, zero_mean=True)
 
 
 def signif_f(val: float) -> float:
@@ -226,6 +226,7 @@ _NON_BASAL_TRAITS = {
     "pixels_per_mm", "cauline_blade_length_mm", "plant_height_cm", "involucre_height_mm", "auriculate_clasping_score",
     "cauline_cie_l_q85_sheet_delta", "basal_to_cauline_wool_delta", "stolon_bridge_score", "root_branching_density", "root_spread_ar", "root_crown_width_mm",
 }
+_CLONED_HEIGHT_TRAITS = {"plant_height_cm", "scape_to_basal_leaf_ratio"}
 
 
 def _src_for_trait(df: pd.DataFrame, tr: str, fam: str) -> pd.DataFrame:
@@ -242,41 +243,59 @@ def run_gate1_repeatability(df: pd.DataFrame) -> pd.DataFrame:
         d_use = _src_for_trait(df, tr, fam)
         valid_iso = d_use[d_use["_iso_key"] != ""]
         cross_keys = set(valid_iso.groupby("_iso_key")["institutionCode"].nunique().loc[lambda s: s >= 2].index)
-        s_med = d_use[d_use["_iso_key"].isin(cross_keys)].groupby(["_iso_key", "catalogNumber"])[tr].median().reset_index()
-        cross_groups = [g[tr].to_numpy(dtype=float) for _, g in s_med.groupby("_iso_key")]
-        icc_cross, p_cross, n_cross = _oneway_icc(cross_groups)
+        s_med = d_use[d_use["_iso_key"].isin(cross_keys)].groupby(["_iso_key", "catalogNumber", "species_standardized"])[tr].median().reset_index()
+        icc_pool, p_pool, n_pool = _oneway_icc([g[tr].to_numpy(dtype=float) for _, g in s_med.groupby("_iso_key")])
+        icc_adj, ci_lo, ci_hi, p_adj, n_adj = _taxon_adjusted_icc(s_med, "_iso_key", tr, exclude_zero_spread=False)
+        excl_cloned = tr in _CLONED_HEIGHT_TRAITS
         multi_cats = set(d_use.groupby("catalogNumber")["plant_individual_id"].nunique().loc[lambda s: s >= 2].index)
-        ramet_groups = [g[tr].to_numpy(dtype=float) for _, g in d_use[d_use["catalogNumber"].isin(multi_cats)].groupby("catalogNumber")]
-        icc_ramet, p_ramet, n_ramet = _oneway_icc(ramet_groups)
+        ram_df = d_use[d_use["catalogNumber"].isin(multi_cats)]
+        ramet_groups = [
+            arr for _, g in ram_df.groupby("catalogNumber") for arr in [g[tr].to_numpy(dtype=float)]
+            if np.sum(np.isfinite(arr)) >= 2 and not (excl_cloned and float(np.ptp(arr[np.isfinite(arr)])) <= 1e-9)
+        ]
+        icc_r_pool, _p_rp, n_r_pool = _oneway_icc(ramet_groups)
+        icc_r_adj, r_lo, r_hi, p_r_adj, n_r_adj = _taxon_adjusted_icc(ram_df, "catalogNumber", tr, exclude_zero_spread=excl_cloned)
         return {
-            "trait_name": tr, "family": fam,
-            "n_cross_herbarium_sets": n_cross, "icc_cross_herbarium": icc_cross, "p_cross_herbarium": p_cross,
-            "n_sister_ramet_sheets": n_ramet, "icc_sister_ramets": icc_ramet, "p_sister_ramets": p_ramet,
+            "trait_name": tr, "family": fam, "n_cross_herbarium_sets": n_adj if n_adj >= 5 else n_pool,
+            "icc_cross_herbarium": icc_adj, "p_cross_herbarium": p_adj,
+            "icc_within_taxon_adj": icc_adj, "icc_within_taxon_ci90_lo": ci_lo, "icc_within_taxon_ci90_hi": ci_hi,
+            "icc_genus_pooled": icc_pool, "p_genus_pooled": p_pool,
+            "n_sister_ramet_sheets": n_r_adj if n_r_adj >= 5 else n_r_pool,
+            "icc_sister_ramets": icc_r_adj, "p_sister_ramets": p_r_adj,
+            "icc_ramet_within_taxon_adj": icc_r_adj, "icc_ramet_ci90_lo": r_lo, "icc_ramet_ci90_hi": r_hi,
+            "icc_ramet_genus_pooled": icc_r_pool, "gate1_pass": bool(np.isfinite(icc_adj) and icc_adj >= 0.40),
         }
-
     return pd.DataFrame(_map_trait_specs(_one, TRAIT_SPECS))
 
 
 def _type2_partial_eta2(y: np.ndarray, blocks: Dict[str, np.ndarray]) -> Dict[str, float]:
     X_full = np.column_stack([np.ones(len(y))] + list(blocks.values()))
-    beta, *_ = np.linalg.lstsq(X_full, y, rcond=None)
-    sse_full = float(np.sum((y - X_full @ beta) ** 2))
+    sse_full = float(np.sum((y - X_full @ np.linalg.lstsq(X_full, y, rcond=None)[0]) ** 2))
     out: Dict[str, float] = {}
     for k_drop in blocks:
-        kept = [np.ones(len(y))] + [v for k, v in blocks.items() if k != k_drop]
-        X_red = np.column_stack(kept)
-        b_r, *_ = np.linalg.lstsq(X_red, y, rcond=None)
-        sse_red = float(np.sum((y - X_red @ b_r) ** 2))
-        ssr_drop = max(0.0, sse_red - sse_full)
+        X_red = np.column_stack([np.ones(len(y))] + [v for k, v in blocks.items() if k != k_drop])
+        ssr_drop = max(0.0, float(np.sum((y - X_red @ np.linalg.lstsq(X_red, y, rcond=None)[0]) ** 2)) - sse_full)
         out[k_drop] = round(ssr_drop / max(1e-12, ssr_drop + sse_full), 4)
     return out
 
 
+def _joint_tech_partial_eps2(y: np.ndarray, blocks: Dict[str, np.ndarray]) -> float:
+    """Joint-block unbiased partial epsilon^2_p for (inst + dpi + year) given taxon."""
+    X_tax = np.column_stack([np.ones(len(y)), blocks["taxon"]])
+    tech_mats = [blocks[k] for k in ("institution", "dpi", "year") if k in blocks]
+    if not tech_mats:
+        return 0.0
+    X_full = np.column_stack([X_tax] + tech_mats)
+    ss_res_tax = float(np.sum((y - X_tax @ np.linalg.lstsq(X_tax, y, rcond=None)[0]) ** 2))
+    ss_res = float(np.sum((y - X_full @ np.linalg.lstsq(X_full, y, rcond=None)[0]) ** 2))
+    rk_tax, rk_full = int(np.linalg.matrix_rank(X_tax)), int(np.linalg.matrix_rank(X_full))
+    df_tech, ms_res = max(1, rk_full - rk_tax), ss_res / float(max(1, len(y) - rk_full))
+    ss_tech = max(0.0, ss_res_tax - ss_res)
+    return round(max(0.0, (ss_tech - float(df_tech) * ms_res) / max(1e-12, ss_tech + ss_res)), 4)
+
+
 def run_gate2_nuisance_variance(df: pd.DataFrame) -> pd.DataFrame:
-    gs = df[
-        df["voucher_tier"].isin(["Tier_0_Type_Anchor", "Tier_0_Type", "Tier_1_Gold", "Tier_2_Silver"])
-        | (df["voucher_type_status"].fillna("").astype(str).str.strip() != "")
-    ].copy()
+    gs = df[df["voucher_tier"].isin(["Tier_0_Type_Anchor", "Tier_0_Type", "Tier_1_Gold", "Tier_2_Silver"]) | (df["voucher_type_status"].fillna("").astype(str).str.strip() != "")].copy()
     top_inst = set(gs["institutionCode"].value_counts().head(20).index)
     gs["inst_grp"] = np.where(gs["institutionCode"].isin(top_inst), gs["institutionCode"].astype(str), "OTHER")
     gs["pheno_grp"] = gs["voucher_phenological_state"].fillna("unknown").astype(str)
@@ -306,29 +325,23 @@ def run_gate2_nuisance_variance(df: pd.DataFrame) -> pd.DataFrame:
             blocks["dpi"] = ((sub["log_ppm"] - sub["log_ppm"].mean()) / max(1e-6, sub["log_ppm"].std())).to_numpy(dtype=float)[:, None]
         etas = _type2_partial_eta2(yz, blocks)
         e_tax, e_dpi, e_inst, e_yr, e_phe = etas.get("taxon", 0.0), etas.get("dpi", 0.0), etas.get("institution", 0.0), etas.get("year", 0.0), etas.get("phenophase", 0.0)
-        tech_sum = round(e_dpi + e_inst + e_yr, 4)
+        eps2_p = _joint_tech_partial_eps2(yz, blocks)
         return {
-            "trait_name": tr, "family": fam, "n_gold_silver": len(sub),
-            "eta2_taxon": e_tax, "eta2_institution": e_inst, "eta2_dpi": e_dpi,
-            "eta2_year": e_yr, "eta2_phenophase": e_phe,
-            "eta2_tech_total": tech_sum, "signal_to_tech_ratio": round(e_tax / max(0.002, tech_sum), 2),
+            "trait_name": tr, "family": fam, "n_gold_silver": len(sub), "eta2_taxon": e_tax, "eta2_institution": e_inst,
+            "eta2_dpi": e_dpi, "eta2_year": e_yr, "eta2_phenophase": e_phe, "eps2_tech_joint": eps2_p,
+            "eta2_tech_total": eps2_p, "signal_to_tech_ratio": round(e_tax / max(0.002, eps2_p), 2),
         }
-
     return pd.DataFrame(_map_trait_specs(_one, TRAIT_SPECS))
 
 
 def run_gate4_fna_positive_controls(df: pd.DataFrame) -> pd.DataFrame:
-    gs = df[
-        df["voucher_tier"].isin(["Tier_0_Type_Anchor", "Tier_0_Type", "Tier_1_Gold", "Tier_2_Silver"])
-        | (df["voucher_type_status"].fillna("").astype(str).str.strip() != "")
-    ].copy()
+    gs = df[df["voucher_tier"].isin(["Tier_0_Type_Anchor", "Tier_0_Type", "Tier_1_Gold", "Tier_2_Silver"]) | (df["voucher_type_status"].fillna("").astype(str).str.strip() != "")].copy()
     def _one(spec: Tuple[Any, ...]) -> Optional[Dict[str, Any]]:
         tr, fam, _, fna_lbl, hi_taxa, lo_taxa, exp_sign = spec
         if tr not in gs.columns:
             return None
         sub = _src_for_trait(gs, tr, fam)[["species_standardized", tr]].dropna()
-        sp_vc = sub["species_standardized"].value_counts()
-        keep_sp = sp_vc[sp_vc >= 8].index
+        sp_vc = sub["species_standardized"].value_counts(); keep_sp = sp_vc[sp_vc >= 8].index
         sub_kw = sub[sub["species_standardized"].isin(keep_sp)]
         if len(keep_sp) >= 3:
             grp_arrays = [g[tr].to_numpy(dtype=float) for _, g in sub_kw.groupby("species_standardized")]
@@ -336,8 +349,7 @@ def run_gate4_fna_positive_controls(df: pd.DataFrame) -> pd.DataFrame:
             kw_eta2 = max(0.0, (float(kw_h) - len(grp_arrays) + 1.0) / max(1.0, len(sub_kw) - len(grp_arrays)))
         else:
             kw_h, kw_p, kw_eta2 = np.nan, np.nan, np.nan
-        hi_v = sub[sub["species_standardized"].isin(hi_taxa)][tr].to_numpy(dtype=float)
-        lo_v = sub[sub["species_standardized"].isin(lo_taxa)][tr].to_numpy(dtype=float)
+        hi_v, lo_v = sub[sub["species_standardized"].isin(hi_taxa)][tr].to_numpy(dtype=float), sub[sub["species_standardized"].isin(lo_taxa)][tr].to_numpy(dtype=float)
         if len(hi_v) >= 5 and len(lo_v) >= 5:
             u_stat, mw_p = stats.mannwhitneyu(hi_v, lo_v, alternative="two-sided")
             r_rb = (2.0 * float(u_stat)) / (len(hi_v) * len(lo_v)) - 1.0
@@ -349,25 +361,16 @@ def run_gate4_fna_positive_controls(df: pd.DataFrame) -> pd.DataFrame:
             "trait_name": tr, "family": fam, "fna_hypothesis": fna_lbl, "fna_expected_sign": int(exp_sign),
             "n_measured_gs": len(sub), "kw_h_15sp": round(float(kw_h), 2) if np.isfinite(kw_h) else np.nan,
             "kw_p_15sp": signif_f(kw_p), "kw_eta2_15sp": round(float(kw_eta2), 4) if np.isfinite(kw_eta2) else np.nan,
-            "fna_high_med": round(med_hi, 3) if np.isfinite(med_hi) else np.nan,
-            "fna_low_med": round(med_lo, 3) if np.isfinite(med_lo) else np.nan,
-            "fna_rank_biserial_r": round(float(r_rb), 3) if np.isfinite(r_rb) else np.nan,
-            "fna_mw_p": signif_f(mw_p), "fna_direction_matches": bool(dir_ok),
+            "fna_high_med": round(med_hi, 3) if np.isfinite(med_hi) else np.nan, "fna_low_med": round(med_lo, 3) if np.isfinite(med_lo) else np.nan,
+            "fna_rank_biserial_r": round(float(r_rb), 3) if np.isfinite(r_rb) else np.nan, "fna_mw_p": signif_f(mw_p), "fna_direction_matches": bool(dir_ok),
         }
-
     out = pd.DataFrame(_map_trait_specs(_one, TRAIT_SPECS))
     if not out.empty:
         valid_p = out["fna_mw_p"].fillna(1.0).to_numpy(dtype=float)
-        # Benjamini-Hochberg FDR
-        n_m = len(valid_p)
-        order = np.argsort(valid_p)
-        q_vals = np.empty(n_m, dtype=float)
-        prev = 1.0
+        n_m = len(valid_p); order = np.argsort(valid_p); q_vals = np.empty(n_m, dtype=float); prev = 1.0
         for rank_idx in range(n_m - 1, -1, -1):
-            orig_i = order[rank_idx]
-            q_i = min(prev, valid_p[orig_i] * n_m / float(rank_idx + 1))
-            q_vals[orig_i] = signif_f(q_i)
-            prev = q_i
+            orig_i = order[rank_idx]; q_i = min(prev, valid_p[orig_i] * n_m / float(rank_idx + 1))
+            q_vals[orig_i] = signif_f(q_i); prev = q_i
         out["fna_bh_q"] = q_vals
     return out
 

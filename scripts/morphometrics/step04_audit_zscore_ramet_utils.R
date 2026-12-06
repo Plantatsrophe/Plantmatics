@@ -141,24 +141,37 @@ enforce_multiramet_sheet_consistency_r <- function(df, cda_res, gmm_res = NULL) 
   pp[!is.finite(pp)] <- 0.5
   rel_score <- ifelse(is_typ, 100.0, 0.0) + ifelse(is_act, 10.0, 0.0) + (aw + 0.25) * pp
 
-  pair_within_95 <- function(i, j) {
+  sp_act <- if ("species_standardized" %in% names(df)) as.character(df$species_standardized[is_act]) else character(0)
+  n_grp_act <- max(1L, length(unique(sp_act[!is.na(sp_act) & nzchar(sp_act)])))
+  ne_sr_raw <- if (!is.null(Sr)) suppressWarnings(as.numeric(attr(Sr, "n_eff"))) else NA_real_
+  ne_sr <- if (length(ne_sr_raw) == 1L && is.finite(ne_sr_raw)) ne_sr_raw else NA_real_
+  nu_W <- max(2.0, (if (is.finite(ne_sr) && ne_sr >= 4.0) ne_sr else as.numeric(max(sum(is_act), n))) - as.numeric(n_grp_act))
+
+  # Cov(X_i - X_j) = 2 * Sigma_W -> test 0.5 * d2 against finite-sample Hotelling T^2 under complete linkage
+  pair_ratio_95 <- function(i, j) {
     if (!is.null(Xp) && !is.null(S_inv)) {
       ok_c <- which(is.finite(Xp[i, ]) & is.finite(Xp[j, ]))
       if (length(ok_c) >= 2L) {
+        p_d <- as.numeric(length(ok_c))
         dv <- Xp[i, ok_c] - Xp[j, ok_c]
         Si_sub <- if (length(ok_c) == ncol(Xp)) S_inv else tryCatch(solve(Sr[ok_c, ok_c, drop = FALSE]), error = function(e) diag(1.0 / pmax(diag(Sr)[ok_c], 1e-5), length(ok_c)))
         d2 <- max(0.0, sum(as.numeric(dv %*% Si_sub) * dv))
-        return(is.finite(d2) && (d2 <= stats::qchisq(0.95, df = length(ok_c))))
+        nu_den <- max(1.0, nu_W - p_d + 1.0)
+        t2_cut <- p_d * (nu_W / nu_den) * stats::qf(0.95, df1 = p_d, df2 = nu_den)
+        return(if (is.finite(d2) && is.finite(t2_cut) && t2_cut > 0.0) (0.5 * d2) / t2_cut else Inf)
       }
     }
     if (!is.null(sh) && is.matrix(sh$X_sh) && is.matrix(sh$S_inv_sh) && nrow(sh$X_sh) == n) {
       dv_s <- sh$X_sh[i, ] - sh$X_sh[j, ]
       if (all(is.finite(dv_s)) && length(dv_s) >= 2L) {
+        p_s <- as.numeric(length(dv_s))
         d2_s <- max(0.0, sum(as.numeric(dv_s %*% sh$S_inv_sh) * dv_s))
-        return(is.finite(d2_s) && (d2_s <= stats::qchisq(0.95, df = length(dv_s))))
+        nu_ds <- max(1.0, nu_W - p_s + 1.0)
+        t2_s <- p_s * (nu_W / nu_ds) * stats::qf(0.95, df1 = p_s, df2 = nu_ds)
+        return(if (is.finite(d2_s) && is.finite(t2_s) && t2_s > 0.0) (0.5 * d2_s) / t2_s else Inf)
       }
     }
-    FALSE
+    Inf
   }
 
   df$multiramet_sheet_consistent <- rep(NA, n)
@@ -166,15 +179,18 @@ enforce_multiramet_sheet_consistency_r <- function(df, cda_res, gmm_res = NULL) 
     rows_c <- which(cats == ct)
     if (length(rows_c) < 2L || length(unique(pids[rows_c])) < 2L) next
     m <- length(rows_c)
-    adj <- diag(TRUE, m)
+    d_mat <- matrix(0.0, nrow = m, ncol = m)
     for (a in seq_len(m - 1L)) for (b in (a + 1L):m) {
-      if (pair_within_95(rows_c[a], rows_c[b])) adj[a, b] <- adj[b, a] <- TRUE
+      rv <- pair_ratio_95(rows_c[a], rows_c[b])
+      d_mat[a, b] <- d_mat[b, a] <- if (is.finite(rv)) min(rv, 1e6) else 1e6
     }
-    for (k in seq_len(m)) for (a in seq_len(m)) for (b in seq_len(m)) if (adj[a, k] && adj[k, b]) adj[a, b] <- TRUE
-    seen <- logical(m)
-    for (a in seq_len(m)) {
-      if (seen[a]) next
-      comp <- which(adj[a, ]); seen[comp] <- TRUE
+    cl_id <- if (m == 2L) {
+      if (d_mat[1L, 2L] <= 1.0) c(1L, 1L) else c(1L, 2L)
+    } else {
+      stats::cutree(stats::hclust(stats::as.dist(d_mat), method = "complete"), h = 1.0)
+    }
+    for (cid in unique(cl_id)) {
+      comp <- which(cl_id == cid)
       g_idx <- rows_c[comp]
       df$multiramet_sheet_consistent[g_idx] <- (length(g_idx) >= 2L)
       if (length(g_idx) < 2L) next

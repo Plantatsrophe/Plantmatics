@@ -168,7 +168,7 @@ checks = [
     ("07 validates contracts & coalesces non-georeferenced vouchers", "validate_upstream_contracts" in s07 and "taxonomic_treatment_broad" in s07 and "is_completed_voucher" in s07),
     ("07 enforces cross-modal precision weighting & spatial outlier quarantine", "Confirmed_Type_Control" in s07 and ("prec_morph" in s07 or "lookup_prec" in s07) and "detect_species_adaptive_spatial_outliers" in s07),
     ("07 enforces type control Rules A through C", "Confirmed_Type_Control" in s07 and "Type_Synonymy_Candidate" in s07 and "is_sensu_stricto_locked_i" in s07),
-    ("07 Stage 06 lineage diagnosability centers photometry, tests 75% rule & tags Ecotype_Pending_Genomics", "center_stage06_photometry_by_institution" in s07 and "build_dichotomous_key_table" in s07 and "Ecotype_Pending_Genomics" in s07),
+    ("07 Stage 06 lineage diagnosability centers photometry, runs conformal & non-clinal step tests & tags Ecotype_Pending_Genomics", "center_stage06_photometry_by_institution" in s07 and "build_dichotomous_key_table" in s07 and "Ecotype_Pending_Genomics" in s07),
     ("07 complex discovery enforces type-anchored complex delimitation", "select_taxon_anchors" in s_comp and "is_type_spec" in s_comp and "gamma_k" in s_comp),
 ]
 

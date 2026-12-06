@@ -46,12 +46,7 @@ mask_uncalibrated_step04_mm_cols <- function(df) {
   if (!any(c("is_calibrated_mm", "scale_source") %in% names(df))) return(df)
   cal_ok <- if (exists("is_step04_calibrated_mm", mode = "function")) is_step04_calibrated_mm(df) else rep(TRUE, nrow(df))
   if (length(cal_ok) != nrow(df) || all(cal_ok)) return(df)
-  mm_cols <- c("log_centsize", "log_centsize_mm", "centroid_size", "area_mm2", "petiole_length_mm", "petiole_width_mm",
-               "blade_length_mm", "blade_width_mm", "total_basal_leaf_length_mm", "rosette_span_mm", "lamina_trace_length_mm", "cauline_blade_length_mm",
-               "involucre_height_mm", "involucre_width_mm", "plant_height_mm", "plant_height_cm",
-               "log_area_mm2", "log_blade_width_mm", "log_blade_length_mm", "log_total_basal_leaf_length_mm", "log_rosette_span_mm",
-               "log_petiole_length_mm", "log_petiole_width_mm", "log_plant_height_cm", "bas_blade_wid_q75", "bas_blade_wid_iqr",
-               "root_crown_width_mm", "corymb_span_mm", "corymb_peduncle_spacing_mm", "tooth_freq_per_cm")
+  mm_cols <- c("log_centsize", "log_centsize_mm", "centroid_size", "area_mm2", "petiole_length_mm", "petiole_width_mm", "blade_length_mm", "blade_width_mm", "total_basal_leaf_length_mm", "rosette_span_mm", "lamina_trace_length_mm", "cauline_blade_length_mm", "involucre_height_mm", "involucre_width_mm", "plant_height_mm", "plant_height_cm", "log_area_mm2", "log_blade_width_mm", "log_blade_length_mm", "log_total_basal_leaf_length_mm", "log_rosette_span_mm", "log_petiole_length_mm", "log_petiole_width_mm", "log_plant_height_cm", "bas_blade_wid_q75", "bas_blade_wid_iqr", "root_crown_width_mm", "corymb_span_mm", "corymb_peduncle_spacing_mm", "tooth_freq_per_cm")
   for (mc in intersect(mm_cols, names(df))) { v <- suppressWarnings(as.numeric(df[[mc]])); v[!cal_ok] <- NA_real_; df[[mc]] <- v }
   df
 }
@@ -72,16 +67,16 @@ prepare_step04_standardized_features <- function(closed_df, pca_cols, outline_on
   aw_vec <- if ("authority_weight" %in% names(closed_df)) suppressWarnings(as.numeric(closed_df$authority_weight)) else rep(1.0, n)
   aw_vec[!is.finite(aw_vec)] <- 0.0; ref_mask <- aw_vec > 0.0; ref_idx <- which(ref_mask)
   if (length(ref_idx) < 3L) { ref_mask <- rep(TRUE, n); ref_idx <- seq_len(n) }
-
-  caul_het_raw <- c("basal_vs_cauline_solidity_delta", "auriculate_clasping_score",
-                    "heteroblasty_efa_distance", "heteroblasty_ect_distance",
-                    "cauline_dissection_index_med", "cauline_solidity_med", "cauline_ect_lobe_complexity", "Cauline_PC1", "Cauline_ECT_PC1",
-                    "ontogeny_efa_slope_pc1", "ontogeny_ect_slope_pc1", "ontogeny_solidity_slope", "ontogeny_ar_slope", "ontogeny_mid_curvature")
+  caul_het_raw <- c("basal_vs_cauline_solidity_delta", "auriculate_clasping_score", "heteroblasty_efa_distance", "heteroblasty_ect_distance", "cauline_dissection_index_med", "cauline_solidity_med", "cauline_ect_lobe_complexity", "Cauline_PC1", "Cauline_ECT_PC1", "ontogeny_efa_slope_pc1", "ontogeny_ect_slope_pc1", "ontogeny_solidity_slope", "ontogeny_ar_slope", "ontogeny_mid_curvature")
   diag_phys_raw <- c("log_centsize", "petiole_length_mm", "lamina_trace_length_mm", "plant_height_cm")
   repro_arch_raw <- c("log1p_capitulum_count", "petiole_to_blade_ratio", "scape_to_basal_leaf_ratio")
-  topo_arch_raw <- c(paste0("ECT_PC", seq_len(8L)), "ect_lobe_complexity", "basal_cordate_index", "solidity", "q25_solidity", "dissection_index",
-                     "terminal_lobe_area_frac", "margin_serration_index", "margin_tooth_acuteness", "base_angle_deg", "apex_angle_deg",
-                     "lamina_curvature", "within_rosette_efa_dispersion", "aspect_ratio")
+  topo_arch_raw <- c(paste0("ECT_PC", seq_len(8L)), "ect_lobe_complexity", "basal_cordate_index", "solidity", "q25_solidity", "dissection_index", "terminal_lobe_area_frac", "margin_serration_index", "margin_tooth_acuteness", "base_angle_deg", "apex_angle_deg", "lamina_curvature", "within_rosette_efa_dispersion", "aspect_ratio")
+  raw_pc_vars <- numeric(0)
+  for (pc_n in unique(c(grep("^PC[0-9]+$", c(pca_cols, names(closed_df)), value = TRUE), intersect(paste0("ECT_PC", seq_len(8L)), names(closed_df))))) {
+    vp <- suppressWarnings(as.numeric(closed_df[[pc_n]])); vrp <- intersect(which(is.finite(vp)), ref_idx); if (length(vrp) < 3L) vrp <- which(is.finite(vp))
+    if (length(vrp) >= 3L) { vv_p <- stats::var(vp[vrp]); if (is.finite(vv_p) && vv_p >= 0.0) { raw_pc_vars[[pc_n]] <- vv_p; if (grepl("^ECT_PC", pc_n)) raw_pc_vars[[paste0(pc_n, "_std")]] <- vv_p } }
+  }
+  attr(closed_df, "raw_pc_variances") <- raw_pc_vars
   for (col_nm in unique(intersect(c(repro_arch_raw, topo_arch_raw, caul_het_raw, diag_phys_raw), names(closed_df)))) {
     vv <- suppressWarnings(as.numeric(closed_df[[col_nm]])); closed_df[[col_nm]] <- vv
     vf <- which(is.finite(vv)); if (length(vf) < 5L) next

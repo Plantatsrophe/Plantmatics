@@ -16,6 +16,7 @@ suppressPackageStartupMessages(for (pkg in c("MASS", "ggplot2", "optparse")) if 
 .src_s06d("core/db_utils.R", "packera_mclapply")
 .src_s06d("figures/theme_packera_pub.R", "save_packera_png_300")
 .src_s06d("analysis/step05_habitat_text_utils.R", "classify_habitat_text_class_vec")
+.src_s06d("analysis/step07_conformal_cline_utils.R", "compute_mondrian_conformal_separation_r")
 .src_s06d("analysis/step07_diagnosability_key_utils.R", "build_stage06_diagnosability_keys")
 .src_s06d("figures/step07_diagnosability_figures.R", "render_lineage_diagnosability_png")
 .src_s06d("figures/step07_diagnosability_single_fig.R", "render_single_lineage_diagnosability_png")
@@ -59,7 +60,10 @@ adjudicate_lineage_ranks <- function(df, lin_res, oof_res, pair_df, key_df, foca
       candidate_lineage = if (length(valid_lin) == 1L) valid_lin[1L] else gsub("[[:space:]]+", "_", focal_taxon),
       n_plants = nrow(df), n_gold_silver = nrow(df),
       global_oof_morph_accuracy = NA_real_, oof_morph_recall = NA_real_,
-      reproductive_oof_morph_accuracy = NA_real_, reproductive_oof_recall = NA_real_, passes_75_rule = FALSE,
+      reproductive_oof_morph_accuracy = NA_real_, reproductive_oof_recall = NA_real_,
+      conformal_singleton_sep_rate = NA_real_, zj_multivar_tol_sep = NA_real_,
+      morph_deme_perm_p = NA_real_, non_clinal_step_p = NA_real_, partial_lineage_eta2 = NA_real_,
+      passes_conformal_diagnosability = FALSE,
       has_non_overlapping_key_trait = FALSE, median_soil_sand_pct = NA_real_, median_soil_ph = NA_real_,
       median_lithic_outcrop_index = NA_real_, top_sep_axis1_name = ax1, top_sep_axis1_median = NA_real_,
       top_sep_axis2_name = ax2, top_sep_axis2_median = NA_real_, min_d_edaph_vs_others = 1.0, min_gap_km_vs_others = 0.0,
@@ -135,44 +139,45 @@ adjudicate_lineage_ranks <- function(df, lin_res, oof_res, pair_df, key_df, foca
   for (g in valid_lin) {
     idx <- which(!is.na(lin_res$lineage) & lin_res$lineage == g)
     n_gs <- sum(tier_v[idx] %in% c("Tier_0_Type", "Tier_1_Gold", "Tier_2_Silver") | is_type_v[idx])
-    rec_g <- if (g %in% names(oof_res$recall_by_lin)) as.numeric(oof_res$recall_by_lin[g]) else NA_real_
     rep_rec_g <- if (!is.null(oof_res$repro_recall_by_lin) && (g %in% names(oof_res$repro_recall_by_lin))) as.numeric(oof_res$repro_recall_by_lin[g]) else NA_real_
     rep_acc_all <- if (!is.null(oof_res$repro_oof_acc)) as.numeric(oof_res$repro_oof_acc) else NA_real_
-    pass_75 <- (is.finite(rec_g) && (rec_g >= 0.75) && above_chance_morph) || (is.finite(rep_rec_g) && (rep_rec_g >= 0.75) && is.finite(rep_acc_all) && (rep_acc_all >= 0.70))
     has_iqr_g <- if (!has_pair_col) any_iqr_key else if (g == ss_lin) any(vapply(iqr_pair_toks, function(tk) g %in% strsplit(tk, "||", fixed = TRUE)[[1L]], logical(1L))) else (nzchar(ss_lin) && any(c(paste0(g, "||", ss_lin), paste0(ss_lin, "||", g)) %in% iqr_pair_toks))
-
     pw_sub <- if (nrow(pair_df) > 0L) pair_df[pair_df$lineage_a == g | pair_df$lineage_b == g, , drop = FALSE] else data.frame()
-    min_de <- if (nrow(pw_sub) > 0L && any(is.finite(pw_sub$d_edaph))) min(pw_sub$d_edaph, na.rm = TRUE) else NA_real_
+    cg <- extract_lineage_conformal_gate_metrics_r(g, ss_lin, oof_res, pw_sub, above_chance_morph)
+    rec_g <- cg$rec_g; min_de <- if (nrow(pw_sub) > 0L && any(is.finite(pw_sub$d_edaph))) min(pw_sub$d_edaph, na.rm = TRUE) else NA_real_
     min_gap <- if (nrow(pw_sub) > 0L && any(is.finite(pw_sub$min_interlineage_gap_km))) min(pw_sub$min_interlineage_gap_km, na.rm = TRUE) else 0.0
-    has_pheno_bar <- nrow(pw_sub) > 0L && all(c("abs_delta_doy", "pheno_p") %in% names(pw_sub)) && any(is.finite(pw_sub$abs_delta_doy) & pw_sub$abs_delta_doy >= 12.0 & is.finite(pw_sub$pheno_p) & pw_sub$pheno_p < 0.01)
+    has_pheno_bar <- nrow(pw_sub) > 0L && all(c("delta_hopkins_doy_days", "pheno_deme_perm_p") %in% names(pw_sub)) && any(is.finite(pw_sub$delta_hopkins_doy_days) & pw_sub$delta_hopkins_doy_days >= 12.0 & is.finite(pw_sub$pheno_deme_perm_p) & pw_sub$pheno_deme_perm_p < 0.05)
     med_gdi <- if (any(is.finite(gdi_v[idx]))) stats::median(gdi_v[idx], na.rm = TRUE) else NA_real_
+    gdi_cls_g <- if ("gdi_classification" %in% names(df)) .nz_s06d(df$gdi_classification[idx]) else character(0)
+    is_bud_g <- length(gdi_cls_g) > 0L && any(grepl("Budding_or_Bottleneck", gdi_cls_g))
     bas_lbl <- bas_by_lin[[g]]
     ht_g <- ht_v[idx]; ht_rec <- ht_g[nzchar(ht_g) & !(ht_g %in% c("Unrecorded", "Unclassified"))]
     dom_ht <- if (length(ht_rec) > 0L) names(sort(table(ht_rec), decreasing = TRUE))[1L] else "Unclassified"
     ht_pct <- if (length(ht_rec) > 0L) round(100.0 * sum(ht_rec == dom_ht) / length(ht_rec), 1) else NA_real_
     has_contrast_ht <- (dom_ht %in% spec_ht_set) && (dom_ht != ss_dom_ht) && (length(ht_rec) >= 5L) && is.finite(ht_pct) && (ht_pct >= 50.0)
     is_morph_fb <- grepl("^Morphotype_K[0-9]+", g)
-    has_non_morph_bar <- (is.finite(min_de) && min_de < 0.45) || (is.finite(min_gap) && min_gap >= 200.0) || has_pheno_bar || (is.finite(med_gdi) && med_gdi >= 0.20)
+    has_non_morph_bar <- (is.finite(min_de) && min_de < 0.45) || (is.finite(min_gap) && min_gap >= 150.0) || has_pheno_bar || (is.finite(med_gdi) && med_gdi >= 0.20) || has_contrast_ht
     has_eco_corrob <- (mod_morph_ok && is.finite(rec_g) && rec_g >= 0.50) || has_pheno_bar || (is.finite(med_gdi) && med_gdi >= 0.20) || has_contrast_ht
+    eco_geo_ok <- has_non_morph_bar || (!is_morph_fb && !is.finite(min_de) && min_gap == 0.0)
+    sp_gdi_ok <- (is.finite(med_gdi) && med_gdi >= 0.50 && !is_bud_g) || (is_bud_g && has_non_morph_bar)
 
-    rank_call <- if (g == ss_lin) "Sensu_Stricto_Typical_Lineage" else if (is.finite(med_gdi) && med_gdi >= 0.70 && pass_75) "Distinct_Species_Candidate" else if ((!is_morph_fb || has_non_morph_bar) && (pass_75 || (has_iqr_g && above_chance_morph && is.finite(rec_g) && rec_g >= 0.50))) "Formal_Subspecies_or_Variety" else if (is.finite(min_gap) && min_gap >= 200.0) "Allopatric_Disjunct_Lineage (Morphologically_Overlapping)" else if (is.finite(min_de) && min_de < 0.45 && has_eco_corrob) "Ecotype_Pending_Genomics" else "Continuous_Intraspecific_Variant"
+    rank_call <- if (g == ss_lin) "Sensu_Stricto_Typical_Lineage" else if (sp_gdi_ok && cg$pass_sp) "Distinct_Species_Candidate" else if ((!is_morph_fb || has_non_morph_bar) && cg$pass_var && eco_geo_ok) "Formal_Subspecies_or_Variety" else if (is.finite(min_gap) && min_gap >= 200.0) "Allopatric_Disjunct_Lineage (Morphologically_Overlapping)" else if (is.finite(min_de) && min_de < 0.45 && has_eco_corrob) "Ecotype_Pending_Genomics" else "Continuous_Intraspecific_Variant"
 
     rows_out[[length(rows_out) + 1L]] <- data.frame(
-      candidate_lineage = g, n_plants = length(idx), n_gold_silver = n_gs,
-      global_oof_morph_accuracy = round(oof_res$global_oof_acc, 4), oof_morph_recall = round(rec_g, 4),
-      reproductive_oof_morph_accuracy = if (is.finite(rep_acc_all)) round(rep_acc_all, 4) else NA_real_,
+      candidate_lineage = g, n_plants = length(idx), n_gold_silver = n_gs, global_oof_morph_accuracy = round(oof_res$global_oof_acc, 4),
+      oof_morph_recall = round(rec_g, 4), reproductive_oof_morph_accuracy = if (is.finite(rep_acc_all)) round(rep_acc_all, 4) else NA_real_,
       reproductive_oof_recall = if (is.finite(rep_rec_g)) round(rep_rec_g, 4) else NA_real_,
-      passes_75_rule = pass_75, has_non_overlapping_key_trait = has_iqr_g,
-      median_soil_sand_pct = if (any(is.finite(sand_v[idx]))) round(stats::median(sand_v[idx], na.rm = TRUE), 1) else NA_real_,
+      conformal_singleton_sep_rate = if (is.finite(cg$sing_g)) round(cg$sing_g, 4) else NA_real_, zj_multivar_tol_sep = if (is.finite(cg$zj75)) round(cg$zj75, 4) else NA_real_,
+      morph_deme_perm_p = if (is.finite(cg$dm_p)) round(cg$dm_p, 4) else NA_real_, non_clinal_step_p = if (is.finite(cg$cl_p)) round(cg$cl_p, 4) else NA_real_,
+      partial_lineage_eta2 = if (is.finite(cg$cl_e)) round(cg$cl_e, 4) else NA_real_, passes_conformal_diagnosability = cg$pass_var,
+      has_non_overlapping_key_trait = has_iqr_g, median_soil_sand_pct = if (any(is.finite(sand_v[idx]))) round(stats::median(sand_v[idx], na.rm = TRUE), 1) else NA_real_,
       median_soil_ph = if (any(is.finite(ph_v[idx]))) round(stats::median(ph_v[idx], na.rm = TRUE), 2) else NA_real_,
       median_lithic_outcrop_index = if (any(is.finite(lith_v[idx]))) round(stats::median(lith_v[idx], na.rm = TRUE), 4) else NA_real_,
       top_sep_axis1_name = ax1, top_sep_axis1_median = if (any(is.finite(ax1_v[idx]))) round(stats::median(ax1_v[idx], na.rm = TRUE), 3) else NA_real_,
       top_sep_axis2_name = ax2, top_sep_axis2_median = if (any(is.finite(ax2_v[idx]))) round(stats::median(ax2_v[idx], na.rm = TRUE), 3) else NA_real_,
-      min_d_edaph_vs_others = if (is.finite(min_de)) round(min_de, 3) else NA_real_,
-      min_gap_km_vs_others = if (is.finite(min_gap)) round(min_gap, 1) else 0.0,
-      median_coalescent_gdi = if (is.finite(med_gdi)) round(med_gdi, 4) else NA_real_,
-      dominant_habitat_text_class = dom_ht, habitat_text_corroboration_pct = ht_pct,
-      available_basionym = bas_lbl, recommended_rank = rank_call, stringsAsFactors = FALSE
+      min_d_edaph_vs_others = if (is.finite(min_de)) round(min_de, 3) else NA_real_, min_gap_km_vs_others = if (is.finite(min_gap)) round(min_gap, 1) else 0.0,
+      median_coalescent_gdi = if (is.finite(med_gdi)) round(med_gdi, 4) else NA_real_, dominant_habitat_text_class = dom_ht,
+      habitat_text_corroboration_pct = ht_pct, available_basionym = bas_lbl, recommended_rank = rank_call, stringsAsFactors = FALSE
     )
   }
   do.call(rbind, rows_out)

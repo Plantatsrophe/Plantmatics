@@ -27,6 +27,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 .source_step05_mod("scripts/analysis/step05_config_geo_utils.R", "step05_config_geo_utils.R", c("load_step05_macroecology_config", "compute_haversine_dist_km_matrix"))
 .source_step05_mod("scripts/analysis/step05_layer_hygiene_utils.R", "step05_layer_hygiene_utils.R", c("assemble_mem_decoupled_importance_df", "is_fine_edaphic_type_or_anchor_eligible"))
 .source_step05_mod("scripts/analysis/step05_env_outlier_utils.R", "step05_env_outlier_utils.R", c("screen_within_taxon_env_mcd_outliers", "detect_r_centroid_or_inst_quarantine"))
+.source_step05_mod("scripts/analysis/step05_background_null_utils.R", "step05_background_null_utils.R", c("assign_contiguous_spatial_kmeans_blocks", "run_accessible_m_clustering_null"))
 .source_step05_mod("scripts/analysis/step07_spatial_outlier_utils.R", "step07_spatial_outlier_utils.R", c("detect_species_adaptive_spatial_outliers"), optional = TRUE)
 .source_step05_mod("scripts/analysis/edaphic_geochem_wetland_utils.R", "edaphic_geochem_wetland_utils.R", c("enrich_geochem_wetland_predictors"), optional = TRUE)
 .source_step05_mod("scripts/analysis/edaphic_fine_grain_utils.R", "edaphic_fine_grain_utils.R", c("flag_coordinate_uncertainty", "extract_uncertainty_buffered_predictors", "compute_derived_habitat_predictors"))
@@ -168,7 +169,8 @@ write_csv_atomic <- function(df, target_path, demo = FALSE) {
 }
 
 synthesize_multiscale_edaphics <- function(df, ssurgo_out = "data/tables/ssurgo_edaphic_validation.csv",
-                                           contingency_out = "outputs/reports/micro_edaphic_outcrop_contingency.csv", demo = FALSE) {
+                                           contingency_out = "outputs/reports/micro_edaphic_outcrop_contingency.csv",
+                                           env_dir = "data/environmental", demo = FALSE) {
   message("Executing Multi-Scale Edaphic Synthesis & Fisher's Exact Outcrop Fidelity Test...")
   val_cols <- c(
     "catalogNumber", "plant_individual_id", "lat_lon_key", "latitude", "longitude", "species_standardized", "regional_group",
@@ -196,7 +198,7 @@ synthesize_multiscale_edaphics <- function(df, ssurgo_out = "data/tables/ssurgo_
   }
   if (!("is_rock_outcrop" %in% names(df))) df$is_rock_outcrop <- if ("ssurgo_rock_outcrop_pct" %in% names(df)) !is.na(df$ssurgo_rock_outcrop_pct) & as.numeric(df$ssurgo_rock_outcrop_pct) >= 15.0 else rep(FALSE, nrow(df))
   df$is_rock_outcrop[is.na(df$is_rock_outcrop)] <- FALSE
-  mc <- evaluate_multiclass_substrate_contingency(df, active_groups = grp_lvls, group_col = grp_col)
+  mc <- evaluate_multiclass_substrate_contingency(df, active_groups = grp_lvls, group_col = grp_col, env_dir = env_dir, demo = demo)
   if (nrow(mc$summary_table) > 0L) write_csv_atomic(mc$summary_table, contingency_out, demo = demo)
   list(validation = val_df, contingency = mc$summary_table, multiclass_contingency = mc$multiclass_details, fisher = mc$omnibus_test)
 }
@@ -335,7 +337,7 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   cand_eco <- discover_candidate_eco_predictors(vdf, include_pheno = FALSE, min_finite = 3L)
   for (ev in cand_eco) if (ev %in% names(vdf)) vdf[[ev]] <- suppressWarnings(as.numeric(vdf[[ev]]))
   is_intra <- isTRUE(opts$intraspecific_mode) || (length(unique(stats::na.omit(vdf$species_standardized))) < 2L)
-  if (is_intra) vdf <- resolve_analysis_group(vdf, intraspecific_mode = TRUE) else vdf$analysis_group <- vdf$species_standardized
+  if (is_intra) vdf <- resolve_analysis_group(vdf, intraspecific_mode = TRUE, env_dir = opts$env_dir) else vdf$analysis_group <- vdf$species_standardized
   vdf$ecotype_regime <- as.character(vdf$analysis_group)
   # Attach Step 04 morphometric PCs before Step 05 IBE/MMRR (strictly excluded from RF/SDM predictors, used only by Foliar_Morphology_IBE)
   if (!is.null(pm_df) && nrow(pm_df) > 0L) {
@@ -349,7 +351,7 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
     vdf$analysis_group <- rep(if (length(sb) > 0L && nzchar(sb[1L])) sb[1L] else "Intraspecific_Lineage", nrow(vdf))
     vdf$ecotype_regime <- vdf$analysis_group; attr(vdf, "is_post_selection_ecotype") <- FALSE
   }
-  synthesize_multiscale_edaphics(vdf, ssurgo_out = opts$ssurgo_table, contingency_out = opts$contingency_table, demo = dm)
+  synthesize_multiscale_edaphics(vdf, ssurgo_out = opts$ssurgo_table, contingency_out = opts$contingency_table, env_dir = opts$env_dir, demo = dm)
   vif_res <- if (is.list(srf$collinearity_screening)) srf$collinearity_screening else NULL
   kept_rf <- if (!is.null(vif_res) && length(vif_res$kept_vars) > 0L) vif_res$kept_vars else cand_eco
   vdf$spatial_block_cv_acc <- round(srf$Spatial_Block_CV_Accuracy, 4); vdf$spatial_autocorr_range_km <- srf$spatial_autocorr_range_km
@@ -399,12 +401,21 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   }
   disj_res <- if (exists("compute_geographic_disjunction_audit", mode = "function")) compute_geographic_disjunction_audit(vdf) else list(sector_vec = rep(NA_character_, nrow(vdf)), gap_km_vec = rep(NA_real_, nrow(vdf)), summary_df = data.frame())
   vdf$biogeographic_sector <- disj_res$sector_vec; vdf$disjunction_gap_km <- disj_res$gap_km_vec
-  # Zero-leakage independent herbarium habitat-text corroboration across georeferenced and ungeoreferenced vouchers
+  # Blind post-hoc corroboration against herbarium habitat text and SGMC lithology (never used in ecotype clustering)
+  corrob_grp <- if (is_intra) "ecotype_regime" else "species_standardized"
   if (exists("parse_herbarium_habitat_text", mode = "function")) {
     vdf$habitat_text_class <- parse_herbarium_habitat_text(vdf)
     if (exists("summarize_habitat_text_corroboration", mode = "function")) {
       hab_out <- file.path(dirname(opts$output_summary), "habitat_text_corroboration_summary.csv")
-      tryCatch(summarize_habitat_text_corroboration(vdf, group_col = if (is_intra) "ecotype_regime" else "species_standardized", output_csv = hab_out, demo = dm), error = function(e) NULL)
+      tryCatch(summarize_habitat_text_corroboration(vdf, group_col = corrob_grp, output_csv = hab_out, demo = dm), error = function(e) NULL)
+    }
+  }
+  if (exists("summarize_sgmc_corroboration", mode = "function")) {
+    sg_c <- tryCatch(summarize_sgmc_corroboration(vdf, group_col = corrob_grp), error = function(e) NULL)
+    if (is.list(sg_c) && isTRUE(sg_c$n_mapped >= 6L)) {
+      message(sprintf("[Blind SGMC Corroboration] N=%d mapped vouchers across %d groups: Fisher p=%.4f, Cramers V=%.4f.", sg_c$n_mapped, sg_c$n_groups, ifelse(is.finite(sg_c$fisher_p), sg_c$fisher_p, NA_real_), ifelse(is.finite(sg_c$cramers_v), sg_c$cramers_v, NA_real_)))
+      sg_out_df <- data.frame(Group_Col = corrob_grp, N_Mapped = sg_c$n_mapped, N_Groups = sg_c$n_groups, Fisher_P = sg_c$fisher_p, Cramers_V = sg_c$cramers_v, stringsAsFactors = FALSE)
+      write_csv_atomic(sg_out_df, file.path(dirname(opts$output_summary), "sgmc_corroboration_summary.csv"), demo = dm)
     }
   }
   for (nc in c("hopkins_adjusted_doy", "hopkins_adjusted_doy_resid", "anthesis_dominance_weight", "allochronic_bimodality_delta_bic", "nearest_type_basionym_edaphic_z", "sensu_stricto_edaphic_z", "edaphic_schoener_d", "niche_bc_5d", "niche_sorensen_hv", "disjunction_gap_km", "lithic_outcrop_index", "summer_moisture_deficit_idx", "maritime_continentality_idx")) if (!(nc %in% names(vdf))) vdf[[nc]] <- rep(NA_real_, nrow(vdf))

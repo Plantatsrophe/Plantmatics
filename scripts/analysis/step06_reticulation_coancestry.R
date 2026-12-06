@@ -6,8 +6,9 @@
 # Description:
 #   Modular Phase 2 Phylogenomics Helpers for Step 06:
 #     1. `122 bp` RAD Microhaplotype Co-ancestry (`RADpainter` auto-detect + native R NN)
-#     2. Continuous-dosage (h, Q12) Triangle Hybrid Classifier (guarding divergent
-#        non-hybrid lineages from false F1 calls via AICc + BH-LRT)
+#     2. Continuous-dosage (h, Q12) Triangle Hybrid Classifier (6-class discrete
+#        multinomial AIC / Bayesian posterior model weights, guarding divergent
+#        non-hybrid lineages from false F1 calls)
 #     3. Sources `step06_fbranch_quartets.R` for tree-guided f-branch and SNPs2CF/SNaQ
 # ==============================================================================
 
@@ -158,28 +159,6 @@ compute_microhaplotype_coancestry <- function(pass_ids, dos_mat, raw_genomics_di
     n11 * log(p_err[1L]) + n12 * log(p_err[2L]) + n22 * log(p_err[3L])
 }
 
-.fit_advanced_introgressant_mle <- function(n11, n12, n22, h_val, q12_val, eps = 0.015) {
-  best_ll <- -Inf; best_h <- 0.5; best_q <- 0.5
-  for (hc in seq(0.02, 0.98, by = 0.04)) {
-    q_max <- 2.0 * min(hc, 1.0 - hc)
-    for (qc in (if (q_max >= 0.04) seq(0.0, q_max, by = 0.04) else 0.0)) {
-      ll <- .eval_hybrid_multinomial_ll(n11, n12, n22, hc, qc, eps = eps)
-      if (ll > best_ll) { best_ll <- ll; best_h <- hc; best_q <- qc }
-    }
-  }
-  n_tot <- max(1.0, n11 + n12 + n22); h_cnt <- (n22 + 0.5 * n12) / n_tot; q_cnt <- n12 / n_tot
-  h_cands <- sort(unique(unlist(lapply(unique(pmin(0.99, pmax(0.01, c(best_h, h_val, h_cnt)))), function(ch) seq(max(0.01, ch - 0.05), min(0.99, ch + 0.05), by = 0.01)))))
-  for (hf in h_cands) {
-    qf_max <- 2.0 * min(hf, 1.0 - hf)
-    q_cands <- sort(unique(c(0.0, qf_max, unlist(lapply(unique(pmin(qf_max, pmax(0.0, c(best_q, q12_val, q_cnt)))), function(cq) seq(max(0.0, cq - 0.05), min(qf_max, cq + 0.05), by = 0.01))))))
-    for (qf in q_cands) {
-      ll <- .eval_hybrid_multinomial_ll(n11, n12, n22, hf, qf, eps = eps)
-      if (ll > best_ll) { best_ll <- ll; best_h <- hf; best_q <- qf }
-    }
-  }
-  list(ll = best_ll, h = best_h, q12 = best_q)
-}
-
 compute_hybrid_index_q12 <- function(pass_df, dos_mat, q_mat = NULL, p1_vec = NULL, p2_vec = NULL, d_mat = NULL, assign_df = NULL, locus_weights = NULL) {
   if (is.matrix(pass_df) && is.data.frame(dos_mat)) { tmp_m <- pass_df; pass_df <- dos_mat; dos_mat <- tmp_m }
   if (is.null(assign_df) && is.data.frame(q_mat)) { assign_df <- q_mat; q_mat <- NULL }
@@ -195,7 +174,8 @@ compute_hybrid_index_q12 <- function(pass_df, dos_mat, q_mat = NULL, p1_vec = NU
       genetic_sample_id = sids, species_standardized = species_vec, parent_1 = rep(p1_val, n), parent_2 = rep(p2_val, n),
       parent_1_taxon = rep(p1_val, n), parent_2_taxon = rep(p2_val, n), n_diagnostic_loci = integer(n),
       hybrid_index_h = rep(NA_real_, n), interspecific_ancestry_q12 = rep(NA_real_, n), hybrid_generation_class = rep(cls_val, n),
-      best_model_aicc = rep(NA_real_, n), akaike_weight = rep(NA_real_, n), delta_aicc_vs_pure = rep(NA_real_, n), lrt_q_bh = rep(NA_real_, n), stringsAsFactors = FALSE
+      best_model_aicc = rep(NA_real_, n), akaike_weight = rep(NA_real_, n), delta_aicc_vs_pure = rep(NA_real_, n),
+      hybrid_posterior_weight = rep(NA_real_, n), pure_posterior_weight = rep(NA_real_, n), stringsAsFactors = FALSE
     )
     list(triangle_df = tri_df, hybrid_index_h = tri_df$hybrid_index_h, q12 = tri_df$interspecific_ancestry_q12, hybrid_class = tri_df$hybrid_generation_class)
   }
@@ -284,11 +264,11 @@ compute_hybrid_index_q12 <- function(pass_df, dos_mat, q_mat = NULL, p1_vec = NU
     div_dist_cut <- med_ref_d + 2.5 * mad_ref_d
   }
 
-  model_names <- c("Pure_Parent_1", "Pure_Parent_2", "F1_Hybrid", "F2_Hybrid", "BC1_Parent_1", "BC1_Parent_2", "Advanced_Introgressant")
-  k_vec <- c(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0)
+  model_names <- c("Pure_Parent_1", "Pure_Parent_2", "F1_Hybrid", "F2_Hybrid", "BC1_Parent_1", "BC1_Parent_2")
   h_out <- rep(NA_real_, n); q12_out <- rep(NA_real_, n); cls_out <- rep("Undetermined", n); n_diag_out <- integer(n)
   parent_a <- character(n); parent_b <- character(n); best_aicc_out <- rep(NA_real_, n); best_weight_out <- rep(NA_real_, n)
-  delta_aicc_out <- rep(NA_real_, n); raw_p_out <- rep(NA_real_, n); cand_best_idx <- integer(n); pure_best_idx <- integer(n); is_div_vec <- logical(n)
+  delta_aicc_out <- rep(NA_real_, n); hyb_w_out <- rep(NA_real_, n); pure_w_out <- rep(NA_real_, n)
+  cand_best_idx <- integer(n); pure_best_idx <- integer(n); is_div_vec <- logical(n)
 
   eval_hi_i <- function(i) {
     y <- dos_mat[i, ]
@@ -308,11 +288,11 @@ compute_hybrid_index_q12 <- function(pass_df, dos_mat, q_mat = NULL, p1_vec = NU
     pb_pool <- setdiff(cand_taxa, pa)
     pb <- if (!is.na(p2_vec[i]) && nzchar(p2_vec[i]) && p2_vec[i] %in% ref_taxa && p2_vec[i] != pa) p2_vec[i] else if (length(pb_pool) >= 1L) pb_pool[1L] else pa
     fa <- taxa_freq[[pa]]; fb <- taxa_freq[[pb]]
-    if (is.null(fa) || is.null(fb) || identical(pa, pb)) return(list(pa = pa, pb = pb, n_diag = 0L, h = NA_real_, q12 = NA_real_, cls = "Undetermined", is_div = FALSE, cand_idx = 0L, pure_idx = 0L, aicc = NA_real_, wt = NA_real_, delta = NA_real_, raw_p = NA_real_))
+    if (is.null(fa) || is.null(fb) || identical(pa, pb)) return(list(pa = pa, pb = pb, n_diag = 0L, h = NA_real_, q12 = NA_real_, cls = "Undetermined", is_div = FALSE, cand_idx = 0L, pure_idx = 0L, aicc = NA_real_, wt = NA_real_, delta = NA_real_, hyb_w = NA_real_, pure_w = NA_real_))
     ok <- is.finite(y) & is.finite(fa) & is.finite(fb); delta_p <- abs(fb - fa)
     diag_m <- if (exists("select_diagnostic_locus_mask_r", mode = "function")) select_diagnostic_locus_mask_r(ok, delta_p, min_loci = 10L)$mask else (ok & (delta_p >= 0.45))
     n_diag <- sum(diag_m)
-    if (n_diag == 0L) return(list(pa = pa, pb = pb, n_diag = 0L, h = NA_real_, q12 = NA_real_, cls = "Undetermined", is_div = FALSE, cand_idx = 0L, pure_idx = 0L, aicc = NA_real_, wt = NA_real_, delta = NA_real_, raw_p = NA_real_))
+    if (n_diag == 0L) return(list(pa = pa, pb = pb, n_diag = 0L, h = NA_real_, q12 = NA_real_, cls = "Undetermined", is_div = FALSE, cand_idx = 0L, pure_idx = 0L, aicc = NA_real_, wt = NA_real_, delta = NA_real_, hyb_w = NA_real_, pure_w = NA_real_))
 
     conserved_m <- ok & (delta_p <= 0.15)
     priv_div <- if (sum(conserved_m) >= 10L) {
@@ -330,8 +310,8 @@ compute_hybrid_index_q12 <- function(pass_df, dos_mat, q_mat = NULL, p1_vec = NU
     is_div_dist <- !is.null(d_mat) && ((is_nonref[i] && is.finite(nearest_ref_d) && nearest_ref_d > div_dist_cut && q12_val < 0.72) || (priv_div >= 0.14 && q12_val < 0.65) || (n_diag < 8L && is.finite(nearest_ref_d) && nearest_ref_d > med_ref_d + 1.5 * mad_ref_d))
     is_div_i <- is_div_assign || is_div_dist
     if (n_diag < 6L) {
-      c_low <- if (is_div_i) "Divergent_NonHybrid_Lineage" else if (h_val <= 0.10 && q12_val < 0.20) "Pure_Parent_1" else if (h_val >= 0.90 && q12_val < 0.20) "Pure_Parent_2" else if (h_val >= 0.35 && h_val <= 0.65 && q12_val >= 0.70) "F1_Hybrid" else if (h_val >= 0.30 && h_val <= 0.70 && q12_val >= 0.35) "F2_Hybrid" else if (h_val < 0.35 && q12_val >= 0.25) "BC1_Parent_1" else if (h_val > 0.65 && q12_val >= 0.25) "BC1_Parent_2" else if (q12_val >= 0.12 && q12_val < 0.25 && h_val >= 0.10 && h_val <= 0.90) "Advanced_Introgressant" else if (h_val <= 0.50) "Pure_Parent_1" else "Pure_Parent_2"
-      return(list(pa = pa, pb = pb, n_diag = n_diag, h = round(h_val, 4), q12 = round(q12_val, 4), cls = c_low, is_div = is_div_i, cand_idx = 0L, pure_idx = 0L, aicc = NA_real_, wt = NA_real_, delta = NA_real_, raw_p = NA_real_))
+      c_low <- if (is_div_i) "Divergent_NonHybrid_Lineage" else if (h_val <= 0.10 && q12_val < 0.20) "Pure_Parent_1" else if (h_val >= 0.90 && q12_val < 0.20) "Pure_Parent_2" else if (h_val >= 0.35 && h_val <= 0.65 && q12_val >= 0.70) "F1_Hybrid" else if (h_val >= 0.30 && h_val <= 0.70 && q12_val >= 0.35) "F2_Hybrid" else if (h_val < 0.35 && q12_val >= 0.25) "BC1_Parent_1" else if (h_val > 0.65 && q12_val >= 0.25) "BC1_Parent_2" else if (h_val <= 0.50) "Pure_Parent_1" else "Pure_Parent_2"
+      return(list(pa = pa, pb = pb, n_diag = n_diag, h = round(h_val, 4), q12 = round(q12_val, 4), cls = c_low, is_div = is_div_i, cand_idx = 0L, pure_idx = 0L, aicc = NA_real_, wt = NA_real_, delta = NA_real_, hyb_w = NA_real_, pure_w = NA_real_))
     }
     sw2_d <- sum(w_diag^2)
     n_eff <- if (sw_d > 0.0 && sw2_d > 0.0) (sw_d^2) / sw2_d else as.numeric(n_diag)
@@ -349,14 +329,21 @@ compute_hybrid_index_q12 <- function(pass_df, dos_mat, q_mat = NULL, p1_vec = NU
     h_b1 <- 0.75 * h_p1 + 0.25 * h_p2; q_b1 <- wm_fn(fa_pol * (1.0 - fm_pol) + (1.0 - fa_pol) * fm_pol)
     h_b2 <- 0.25 * h_p1 + 0.75 * h_p2; q_b2 <- wm_fn(fb_pol * (1.0 - fm_pol) + (1.0 - fb_pol) * fm_pol)
     eps_eff <- if (exists("compute_beta_binom_parent_eps_r", mode = "function")) compute_beta_binom_parent_eps_r(pass_df, pa, pb, is_nonref, base_eps = 0.015) else 0.015
-    adv_fit <- .fit_advanced_introgressant_mle(n11, n12, n22, h_val, q12_val, eps = eps_eff)
-    ll_vec <- c(.eval_hybrid_multinomial_ll(n11, n12, n22, h_p1, q_p1, eps = eps_eff), .eval_hybrid_multinomial_ll(n11, n12, n22, h_p2, q_p2, eps = eps_eff), .eval_hybrid_multinomial_ll(n11, n12, n22, h_f1, q_f1, eps = eps_eff), .eval_hybrid_multinomial_ll(n11, n12, n22, h_f1, q_f2, eps = eps_eff), .eval_hybrid_multinomial_ll(n11, n12, n22, h_b1, q_b1, eps = eps_eff), .eval_hybrid_multinomial_ll(n11, n12, n22, h_b2, q_b2, eps = eps_eff), adv_fit$ll)
-    aicc_vec <- vapply(seq_along(ll_vec), function(m) -2.0 * ll_vec[m] + 2.0 * k_vec[m] + (2.0 * k_vec[m] * (k_vec[m] + 1.0)) / max(1.0, n_eff - k_vec[m] - 1.0), numeric(1))
-    w_vec <- exp(-0.5 * (aicc_vec - min(aicc_vec))); w_vec <- w_vec / sum(w_vec); best_idx <- which.min(aicc_vec)
+    ll_vec <- c(
+      .eval_hybrid_multinomial_ll(n11, n12, n22, h_p1, q_p1, eps = eps_eff),
+      .eval_hybrid_multinomial_ll(n11, n12, n22, h_p2, q_p2, eps = eps_eff),
+      .eval_hybrid_multinomial_ll(n11, n12, n22, h_f1, q_f1, eps = eps_eff),
+      .eval_hybrid_multinomial_ll(n11, n12, n22, h_f1, q_f2, eps = eps_eff),
+      .eval_hybrid_multinomial_ll(n11, n12, n22, h_b1, q_b1, eps = eps_eff),
+      .eval_hybrid_multinomial_ll(n11, n12, n22, h_b2, q_b2, eps = eps_eff)
+    )
+    # 6 discrete 0-parameter genotype classes: AIC = -2 * ll; normalized AIC weights = exact uniform-prior Bayesian posterior weights
+    aic_vec <- -2.0 * ll_vec
+    w_vec <- exp(-0.5 * (aic_vec - min(aic_vec))); w_vec <- w_vec / sum(w_vec); best_idx <- which.min(aic_vec)
     list(pa = pa, pb = pb, n_diag = n_diag, h = round(h_val, 4), q12 = round(q12_val, 4), cls = "Pending", is_div = is_div_i,
-         cand_idx = best_idx, pure_idx = if (aicc_vec[1L] <= aicc_vec[2L]) 1L else 2L,
-         aicc = aicc_vec[best_idx], wt = w_vec[best_idx], delta = min(aicc_vec[1:2]) - min(aicc_vec[3:7]),
-         raw_p = stats::pchisq(2.0 * max(0.0, max(ll_vec[3:7]) - max(ll_vec[1:2])), df = 2.0, lower.tail = FALSE))
+         cand_idx = best_idx, pure_idx = if (aic_vec[1L] <= aic_vec[2L]) 1L else 2L,
+         aicc = aic_vec[best_idx], wt = w_vec[best_idx], delta = min(aic_vec[1:2]) - min(aic_vec[3:6]),
+         hyb_w = sum(w_vec[3:6]), pure_w = sum(w_vec[1:2]))
   }
   nw_hi <- if (n >= 8L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, n) else 1L
   hi_res <- if (nw_hi > 1L) packera_mclapply(seq_len(n), eval_hi_i, mc.cores = nw_hi) else lapply(seq_len(n), eval_hi_i)
@@ -364,22 +351,20 @@ compute_hybrid_index_q12 <- function(pass_df, dos_mat, q_mat = NULL, p1_vec = NU
     hr <- hi_res[[i]]
     parent_a[i] <- hr$pa; parent_b[i] <- hr$pb; n_diag_out[i] <- hr$n_diag; h_out[i] <- hr$h; q12_out[i] <- hr$q12
     cls_out[i] <- hr$cls; is_div_vec[i] <- hr$is_div; cand_best_idx[i] <- hr$cand_idx; pure_best_idx[i] <- hr$pure_idx
-    best_aicc_out[i] <- hr$aicc; best_weight_out[i] <- hr$wt; delta_aicc_out[i] <- hr$delta; raw_p_out[i] <- hr$raw_p
+    best_aicc_out[i] <- hr$aicc; best_weight_out[i] <- hr$wt; delta_aicc_out[i] <- hr$delta; hyb_w_out[i] <- hr$hyb_w; pure_w_out[i] <- hr$pure_w
   }
 
-  lrt_q_bh <- rep(NA_real_, n); fin_p <- which(is.finite(raw_p_out))
-  if (length(fin_p) > 0L) lrt_q_bh[fin_p] <- stats::p.adjust(raw_p_out[fin_p], method = "BH")
   for (i in seq_len(n)) {
     if (cand_best_idx[i] == 0L) next
-    adv_ok <- (cand_best_idx[i] != 7L) || (is.finite(lrt_q_bh[i]) && lrt_q_bh[i] < 0.01 && is.finite(h_out[i]) && h_out[i] >= 0.10 && h_out[i] <= 0.90 && is.finite(q12_out[i]) && q12_out[i] >= 0.12)
-    cls_out[i] <- if (is_div_vec[i]) "Divergent_NonHybrid_Lineage" else if (cand_best_idx[i] >= 3L && adv_ok && is.finite(delta_aicc_out[i]) && delta_aicc_out[i] >= 2.0 && is.finite(lrt_q_bh[i]) && lrt_q_bh[i] < 0.05) model_names[cand_best_idx[i]] else model_names[pure_best_idx[i]]
+    cls_out[i] <- if (is_div_vec[i]) "Divergent_NonHybrid_Lineage" else if (cand_best_idx[i] >= 3L && is.finite(hyb_w_out[i]) && hyb_w_out[i] >= 0.90 && is.finite(delta_aicc_out[i]) && delta_aicc_out[i] >= 4.0) model_names[cand_best_idx[i]] else model_names[pure_best_idx[i]]
   }
 
   tri_df <- data.frame(
     genetic_sample_id = sids, species_standardized = species_vec, parent_1 = parent_a, parent_2 = parent_b,
     parent_1_taxon = parent_a, parent_2_taxon = parent_b, n_diagnostic_loci = n_diag_out, hybrid_index_h = h_out,
     interspecific_ancestry_q12 = q12_out, hybrid_generation_class = cls_out, best_model_aicc = round(best_aicc_out, 4),
-    akaike_weight = round(best_weight_out, 4), delta_aicc_vs_pure = round(delta_aicc_out, 4), lrt_q_bh = lrt_q_bh, stringsAsFactors = FALSE
+    akaike_weight = round(best_weight_out, 4), delta_aicc_vs_pure = round(delta_aicc_out, 4),
+    hybrid_posterior_weight = round(hyb_w_out, 4), pure_posterior_weight = round(pure_w_out, 4), stringsAsFactors = FALSE
   )
   list(triangle_df = tri_df, hybrid_index_h = h_out, q12 = q12_out, hybrid_class = cls_out)
 }

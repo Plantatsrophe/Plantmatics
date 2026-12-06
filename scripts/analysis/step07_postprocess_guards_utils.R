@@ -230,7 +230,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   }
   if (exists("adjudicate_spatial_outlier_consensus", mode = "function")) {
     is_intra_s7 <- isTRUE(opts$intraspecific_mode) || (length(unique(stats::na.omit(as.character(df$species_standardized)))) < 2L)
-    so_adj <- tryCatch(adjudicate_spatial_outlier_consensus(df, is_intra = is_intra_s7), error = function(e) NULL)
+    so_adj <- tryCatch(adjudicate_spatial_outlier_consensus(df, sp_out_res = mv$so_pre_res, is_intra = is_intra_s7), error = function(e) NULL)
     if (is.data.frame(so_adj) && nrow(so_adj) == n) {
       df$spatial_outlier_flag <- as.logical(so_adj$spatial_outlier_flag)
       df$spatial_outlier_method <- as.character(so_adj$spatial_outlier_method)

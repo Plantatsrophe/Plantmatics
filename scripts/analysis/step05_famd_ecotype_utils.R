@@ -2,8 +2,15 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
 # Module: scripts/analysis/step05_famd_ecotype_utils.R
-# Substrate-focused FactoMineR::FAMD + mclust GMM ecotype discovery (NCU)
+# Continuous pedo-geochemical mclust GMM ecotype discovery with Ray-Lindsay
+# ridgeline merging, accessible-M spatial nulls, and blind corroboration (NCU)
 # ==============================================================================
+
+if (!exists("assign_contiguous_spatial_kmeans_blocks", mode = "function")) {
+  for (.bn_p in c("scripts/analysis/step05_background_null_utils.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step05_background_null_utils.R"))) {
+    if (!is.na(.bn_p) && nzchar(.bn_p) && file.exists(.bn_p)) { source(.bn_p); break }
+  }
+}
 
 generate_descriptive_ecotype_label <- function(df_sub, k_idx = 1L) {
   med_num <- function(cn) { if (!(cn %in% names(df_sub))) return(NA_real_); v <- suppressWarnings(as.numeric(df_sub[[cn]])); v <- v[is.finite(v)]; if (length(v) == 0L) NA_real_ else stats::median(v) }
@@ -33,28 +40,10 @@ generate_descriptive_ecotype_label <- function(df_sub, k_idx = 1L) {
 .spatial_block_oof_ecotype_bal_acc <- function(X_df, coords_mat, cl_vec, n_folds = 5L, seed = 42L) {
   cl_f <- factor(cl_vec); lvls <- levels(cl_f); K <- length(lvls)
   if (K < 2L || nrow(X_df) < 16L || !requireNamespace("ranger", quietly = TRUE)) return(NA_real_)
-  lon <- as.numeric(coords_mat[, 1L]); lat <- as.numeric(coords_mat[, 2L])
-  span <- max(diff(range(lon, na.rm = TRUE)), diff(range(lat, na.rm = TRUE)), 0.5)
-  bdeg <- max(0.25, min(1.0, span / 8.0))
-  blk <- paste0(floor((lon - min(lon, na.rm = TRUE)) / bdeg), "_", floor((lat - min(lat, na.rm = TRUE)) / bdeg))
-  rng_exec <- function(s, ex) if (exists("with_preserved_rng_seed_r", mode = "function")) with_preserved_rng_seed_r(s, ex) else { set.seed(as.integer(s)); force(ex) }
-  folds <- rng_exec(seed, {
-    u_blk <- unique(blk)
-    blk_dom <- vapply(u_blk, function(b) names(sort(table(cl_vec[blk == b]), decreasing = TRUE))[1L], character(1))
-    blk_fold <- stats::setNames(integer(length(u_blk)), u_blk)
-    for (lv in unique(blk_dom)) { bl <- sample(u_blk[blk_dom == lv]); blk_fold[bl] <- ((seq_along(bl) - 1L) %% as.integer(n_folds)) + 1L }
-    f_out <- as.integer(blk_fold[blk])
-    # Within-range spatial sub-blocking when a narrow azonal/coastal cluster sits inside < 2 macro-blocks
-    for (lv in lvls) {
-      ii <- which(as.character(cl_f) == lv)
-      if (length(ii) >= 2L && length(unique(f_out[ii])) < 2L) {
-        sb <- paste0(floor(lon[ii] / 0.10), "_", floor(lat[ii] / 0.10)); u_sb <- sample(unique(sb))
-        if (length(u_sb) >= 2L) f_out[ii] <- ((match(sb, u_sb) - 1L) %% as.integer(n_folds)) + 1L
-        else f_out[ii] <- ((seq_along(ii) - 1L) %% as.integer(n_folds)) + 1L
-      }
-    }
-    f_out
-  })
+  folds <- if (exists("assign_contiguous_spatial_kmeans_blocks", mode = "function")) {
+    assign_contiguous_spatial_kmeans_blocks(coords_mat, k = as.integer(n_folds), group_vec = cl_vec, deme_tol_km = 1.0, seed = seed)
+  } else rep(1L, nrow(X_df))
+  if (length(unique(folds)) < 2L) return(NA_real_)
   preds <- factor(rep(NA_character_, nrow(X_df)), levels = lvls)
   n_th <- if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, 64L) else 1L
   dat <- X_df; dat$.eco_y <- cl_f
@@ -76,11 +65,10 @@ generate_descriptive_ecotype_label <- function(df_sub, k_idx = 1L) {
   n <- nrow(df_sub); if (n == 0L) return(0.0)
   flag <- rep(FALSE, n)
   if ("is_rock_outcrop" %in% names(df_sub)) flag <- flag | (!is.na(df_sub$is_rock_outcrop) & toupper(as.character(df_sub$is_rock_outcrop)) %in% c("TRUE", "T", "1", "1.0"))
-  if ("is_azonal_lithology" %in% names(df_sub)) flag <- flag | (!is.na(df_sub$is_azonal_lithology) & toupper(as.character(df_sub$is_azonal_lithology)) %in% c("TRUE", "T", "1", "1.0"))
   if ("ssurgo_rock_outcrop_pct" %in% names(df_sub)) { v <- suppressWarnings(as.numeric(df_sub$ssurgo_rock_outcrop_pct)); flag <- flag | (is.finite(v) & v >= 15.0) }
   if ("fine_bedrock_depth_cm" %in% names(df_sub)) { v <- suppressWarnings(as.numeric(df_sub$fine_bedrock_depth_cm)); flag <- flag | (is.finite(v) & v <= 50.0) }
   if ("lithic_outcrop_index" %in% names(df_sub)) { v <- suppressWarnings(as.numeric(df_sub$lithic_outcrop_index)); flag <- flag | (is.finite(v) & v >= 0.55) }
-  if ("sgmc_lithology_class" %in% names(df_sub)) flag <- flag | (as.character(df_sub$sgmc_lithology_class) %in% c("Ultramafic_Serpentine", "Mafic_Igneous_Metamorphic", "Carbonate_Calcareous", "Felsic_Granitic_Gneiss"))
+  if ("soil_ultramafic_ni_cr_index" %in% names(df_sub)) { v <- suppressWarnings(as.numeric(df_sub$soil_ultramafic_ni_cr_index)); flag <- flag | (is.finite(v) & v >= 1.50) }
   mean(flag)
 }
 
@@ -105,15 +93,18 @@ generate_descriptive_ecotype_label <- function(df_sub, k_idx = 1L) {
 }
 
 discover_famd_gmm_ecotypes <- function(
-  df, num_cols = NULL, cat_cols = c("sgmc_lithology_class", "outcrop_class", "habitat_text_class"),
+  df, num_cols = NULL, cat_cols = character(0),
   max_k = 6L, min_n_default = 12L, min_n_azonal = 8L, bc_merge_thresh = 0.25,
-  min_permanova_r2 = 0.12, min_oof_bal_acc = 0.70, seed = 42L
+  ridgeline_merge_thresh = 0.85, min_oof_bal_acc = 0.70, env_dir = NULL, seed = 42L
 ) {
   n <- nrow(df)
   fail_ret <- function(reason) list(accepted = FALSE, k_opt = 1L, labels = rep(NA_character_, n), assignment_tier = rep(NA_character_, n), reason = reason, metrics = list())
   if (n < 28L || !requireNamespace("mclust", quietly = TRUE)) return(fail_ret("Insufficient_N_or_mclust"))
-  if (!("habitat_text_class" %in% names(df)) && any(c("habitat", "locality", "occurrenceRemarks") %in% names(df)) && exists("parse_herbarium_habitat_text", mode = "function")) {
-    df$habitat_text_class <- tryCatch(parse_herbarium_habitat_text(df), error = function(e) rep(NA_character_, n))
+  # LOCKED DECISION 5: Blind corroboration reserves habitat_text_class, sgmc_lithology_class, and outcrop_class strictly outside clustering
+  cat_cols <- setdiff(as.character(cat_cols), c("habitat_text_class", "sgmc_lithology_class", "outcrop_class"))
+  if ("soil_ca_mg_molar_ratio" %in% names(df) && !("log_ca_mg_molar" %in% names(df))) {
+    v_cm <- suppressWarnings(as.numeric(df$soil_ca_mg_molar_ratio))
+    df$log_ca_mg_molar <- ifelse(is.finite(v_cm) & v_cm > 0.0, log(pmax(1e-3, v_cm)), NA_real_)
   }
 
   lat_v <- if ("latitude" %in% names(df)) suppressWarnings(as.numeric(df$latitude)) else if ("decimalLatitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLatitude)) else rep(NA_real_, n)
@@ -132,10 +123,11 @@ discover_famd_gmm_ecotypes <- function(
   deme_10k <- paste0(floor(lat_v[idx_geo] / 0.08983), "_", floor(lon_v[idx_geo] / (0.08983 / pmax(0.25, cos(lat_v[idx_geo] * pi / 180.0)))))
   if (length(unique(deme_10k)) < 2L) return(fail_ret("Single_10km_Spatial_Deme"))
 
-  # Strictly substrate, soil-chemistry, hydro-topographic, and habitat_text_class features (zero CHELSA bio1..bio19)
+  # Strictly continuous pedo-geochemical & hydro-topographic substrate features (zero CHELSA bio1..bio19, zero categorical SGMC/outcrop/habitat_text)
   sub_core <- c("fine_soil_ph", "ilr_texture_1", "ilr_texture_2", "fine_soil_cec", "fine_cfvo_pct",
                 "fine_bedrock_depth_cm", "lithic_outcrop_index", "wetland_seepage_index", "topo_tri_500m",
-                "topo_slope_deg", "topo_twi_30m", "ssurgo_rock_outcrop_pct", "ssurgo_aws_0_50cm")
+                "topo_slope_deg", "topo_twi_30m", "ssurgo_rock_outcrop_pct", "ssurgo_aws_0_50cm",
+                "log_ca_mg_molar", "soil_ultramafic_ni_cr_index", "soil_ca_pct", "soil_mg_pct")
   tex_fb <- if (!any(c("ilr_texture_1", "ilr_texture_2") %in% names(df))) c("fine_soil_sand", "fine_soil_clay", "soil_silt_pct") else character(0)
   allow_sub <- c(sub_core, tex_fb)
   in_sub <- if (is.null(num_cols) || length(num_cols) == 0L) allow_sub else intersect(unique(c(num_cols, allow_sub)), allow_sub)
@@ -156,7 +148,7 @@ discover_famd_gmm_ecotypes <- function(
     if (length(unique(fc)) >= 2L && sum(table(fc) >= 4L) >= 2L) { cat_list[[cc]] <- factor(fc); keep_cat <- c(keep_cat, cc) }
   }
   strata_g <- if (length(keep_cat) >= 1L) do.call(paste, c(lapply(cat_list, as.character), sep = "__")) else NULL
-  soil_chem_set <- c("fine_soil_ph", "ilr_texture_1", "ilr_texture_2", "fine_soil_cec", "fine_cfvo_pct", "fine_soil_sand", "fine_soil_clay", "soil_silt_pct")
+  soil_chem_set <- c("fine_soil_ph", "ilr_texture_1", "ilr_texture_2", "fine_soil_cec", "fine_cfvo_pct", "fine_soil_sand", "fine_soil_clay", "soil_silt_pct", "log_ca_mg_molar", "soil_ultramafic_ni_cr_index", "soil_ca_pct", "soil_mg_pct")
   X_mix <- data.frame(row.names = seq_len(nrow(sub_g)))
   for (cc in keep_num) {
     v <- suppressWarnings(as.numeric(sub_g[[cc]])); med <- stats::median(v[is.finite(v)], na.rm = TRUE)
@@ -214,16 +206,23 @@ discover_famd_gmm_ecotypes <- function(
     if (length(too_small) > 0L) {
       sm_c <- u_cl[too_small[which.min(cnts[too_small])]]; others <- setdiff(u_cl, sm_c)
       cl_cur[cl_cur == sm_c] <- others[which.min(vapply(others, function(oc) mean(gd_mat[cl_cur == sm_c, cl_cur == oc, drop = FALSE]), numeric(1)))]; merged_any <- TRUE
-    } else if (exists("compute_nd_hypervolume_overlap", mode = "function")) {
-      worst_bc <- -1.0; merge_pair <- NULL
+    } else {
+      worst_ov <- -1.0; merge_pair <- NULL; has_hv <- exists("compute_nd_hypervolume_overlap", mode = "function")
+      has_rl <- exists("compute_gaussian_ridgeline_ratio", mode = "function")
       for (a in seq_len(length(u_cl) - 1L)) for (b in seq(a + 1L, length(u_cl))) {
         i1 <- which(cl_cur == u_cl[a]); i2 <- which(cl_cur == u_cl[b])
-        bc_ab <- compute_nd_hypervolume_overlap(ord_coords[i1, , drop = FALSE], ord_coords[i2, , drop = FALSE], n_mc = 400L, seed = seed, allow_mixture = FALSE)$BC_nd
+        X1 <- ord_coords[i1, , drop = FALSE]; X2 <- ord_coords[i2, , drop = FALSE]
+        rl_ab <- if (has_rl && nrow(X1) >= 3L && nrow(X2) >= 3L) compute_gaussian_ridgeline_ratio(nrow(X1) / nrow(ord_coords), colMeans(X1), stats::cov(X1), nrow(X2) / nrow(ord_coords), colMeans(X2), stats::cov(X2)) else 0.0
+        bc_ab <- if (has_hv) compute_nd_hypervolume_overlap(X1, X2, n_mc = 400L, seed = seed, allow_mixture = FALSE)$BC_nd else NA_real_
         gd_ab <- mean(gd_mat[i1, i2, drop = FALSE]); geo_ab <- mean(d_geo_km[i1, i2, drop = FALSE])
-        if ((is.finite(bc_ab) && bc_ab > as.numeric(bc_merge_thresh) && bc_ab > worst_bc) || (is.finite(gd_ab) && gd_ab < 0.16 && is.finite(geo_ab) && geo_ab < 15.0)) { worst_bc <- max(worst_bc, ifelse(is.finite(bc_ab), bc_ab, 1.0)); merge_pair <- c(u_cl[a], u_cl[b]) }
+        ov_sc <- max(c(if (is.finite(rl_ab)) rl_ab else 0.0, if (is.finite(bc_ab)) bc_ab else 0.0))
+        hit_rl <- is.finite(rl_ab) && rl_ab >= as.numeric(ridgeline_merge_thresh)
+        hit_bc <- is.finite(bc_ab) && bc_ab > as.numeric(bc_merge_thresh)
+        hit_gd <- is.finite(gd_ab) && gd_ab < 0.16 && is.finite(geo_ab) && geo_ab < 15.0
+        if ((hit_rl || hit_bc || hit_gd) && ov_sc > worst_ov) { worst_ov <- ov_sc; merge_pair <- c(u_cl[a], u_cl[b]) }
       }
       if (is.null(merge_pair) && length(u_cl) >= 2L) {
-        sufs <- vapply(u_cl, function(c0) sub("^Ecotype_[0-9]+_", "", generate_descriptive_ecotype_label(sub_g[cl_cur == c0, , drop = FALSE], 1L)), character(1)); best_gd <- 0.28
+        sufs <- vapply(u_cl, function(c0) sub("^Ecotype_[0-9]+_[^_]+_", "", generate_descriptive_ecotype_label(sub_g[cl_cur == c0, , drop = FALSE], 1L)), character(1)); best_gd <- 0.28
         for (a in seq_len(length(u_cl) - 1L)) for (b in seq(a + 1L, length(u_cl))) if (sufs[a] == sufs[b]) { gd_ab <- mean(gd_mat[cl_cur == u_cl[a], cl_cur == u_cl[b], drop = FALSE]); if (is.finite(gd_ab) && gd_ab < best_gd) { best_gd <- gd_ab; merge_pair <- c(u_cl[a], u_cl[b]) } }
       }
       if (!is.null(merge_pair)) { cl_cur[cl_cur == merge_pair[2L]] <- merge_pair[1L]; merged_any <- TRUE }
@@ -232,21 +231,11 @@ discover_famd_gmm_ecotypes <- function(
   }
 
   u_fin <- sort(unique(cl_cur)); if (length(u_fin) < 2L) return(fail_ret("Collapsed_After_Overlap_Merge"))
-  cl_clean <- match(cl_cur, u_fin); K_fin <- length(u_fin); perm_r2 <- NA_real_; perm_p <- NA_real_
-  if (requireNamespace("vegan", quietly = TRUE)) {
-    nw_ad <- if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L) else 1L
-    ad <- rng_exec(seed, local({
-      if (nw_ad > 1L) {
-        g_vars <- c("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "PLANTMATICS_IN_FORK_WORKER")
-        old_ev <- Sys.getenv(g_vars, unset = NA_character_)
-        on.exit({ for (k in seq_along(g_vars)) if (is.na(old_ev[[k]])) Sys.unsetenv(g_vars[[k]]) else do.call(Sys.setenv, stats::setNames(list(old_ev[[k]]), g_vars[[k]])) }, add = TRUE)
-        Sys.setenv(OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1", MKL_NUM_THREADS = "1", VECLIB_MAXIMUM_THREADS = "1", PLANTMATICS_IN_FORK_WORKER = "1")
-      }
-      tryCatch(vegan::adonis2(stats::as.dist(gd_mat) ~ factor(cl_clean), permutations = 499L, parallel = nw_ad), error = function(e) NULL)
-    }))
-    if (!is.null(ad)) { perm_r2 <- as.numeric(ad$R2[1L]); perm_p <- as.numeric(ad$`Pr(>F)`[1L]) }
-  }
-  if (!is.finite(perm_r2) || perm_r2 < as.numeric(min_permanova_r2) || !is.finite(perm_p) || perm_p > 0.01) return(fail_ret(sprintf("Failed_Gower_PERMANOVA_R2=%.3f_p=%.4f", ifelse(is.finite(perm_r2), perm_r2, 0), ifelse(is.finite(perm_p), perm_p, 1))))
+  cl_clean <- match(cl_cur, u_fin); K_fin <- length(u_fin); obs_delta_icl <- icls[g_sel] - icls[1L]
+  null_res <- if (exists("run_accessible_m_clustering_null", mode = "function")) {
+    run_accessible_m_clustering_null(ord_coords, cbind(lon_v[idx_geo], lat_v[idx_geo]), g_sel = K_fin, obs_delta_icl = obs_delta_icl, env_dir = env_dir, num_cols = keep_num, B = 39L, seed = seed)
+  } else list(delta_icl_obs = obs_delta_icl, delta_icl_q95 = 10.0, null_p = NA_real_, null_source = "Fallback_Threshold", passes = is.finite(obs_delta_icl) && obs_delta_icl > 10.0)
+  if (!isTRUE(null_res$passes)) return(fail_ret(sprintf("Failed_Accessible_M_Null_DeltaICL=%.2f_Q95=%.2f", obs_delta_icl, ifelse(is.finite(null_res$delta_icl_q95), null_res$delta_icl_q95, NA_real_))))
   oof_bal <- .spatial_block_oof_ecotype_bal_acc(X_mix, cbind(lon_v[idx_geo], lat_v[idx_geo]), cl_clean, n_folds = 5L, seed = seed)
   if (!is.finite(oof_bal) || oof_bal < as.numeric(min_oof_bal_acc)) return(fail_ret(sprintf("Failed_Spatial_OOF_BalAcc=%s", ifelse(is.finite(oof_bal), sprintf("%.3f", oof_bal), "NA"))))
 
@@ -273,44 +262,13 @@ discover_famd_gmm_ecotypes <- function(
     }
   }
 
-  # Propagate fitted ecotype_regime onto (1000, 5000] m coarse sheets with valid SGMC lithology or habitat-text concordance
-  u_all <- if ("coordinateUncertaintyInMeters" %in% names(df)) suppressWarnings(as.numeric(df$coordinateUncertaintyInMeters)) else if ("coordinateUncertainty" %in% names(df)) suppressWarnings(as.numeric(df$coordinateUncertainty)) else rep(NA_real_, n)
-  coarse_idx <- which(is.na(out_lbls) & !is_nov_famd & !quar_v & is.finite(lat_v) & is.finite(lon_v) & is.finite(u_all) & (u_all > 1000.0) & (u_all <= 5000.0))
-  if (length(coarse_idx) > 0L) {
-    sg_g <- if ("sgmc_lithology_class" %in% names(sub_g)) trimws(as.character(sub_g$sgmc_lithology_class)) else rep("", nrow(sub_g))
-    hb_g <- if ("habitat_text_class" %in% names(sub_g)) trimws(as.character(sub_g$habitat_text_class)) else rep("", nrow(sub_g))
-    oc_g <- if ("outcrop_class" %in% names(sub_g)) trimws(as.character(sub_g$outcrop_class)) else rep("", nrow(sub_g))
-    cl_cent <- cbind(vapply(seq_len(K_fin), function(k) stats::median(lon_v[idx_geo[cl_clean == k]]), numeric(1)), vapply(seq_len(K_fin), function(k) stats::median(lat_v[idx_geo[cl_clean == k]]), numeric(1)))
-    for (ri in coarse_idx) {
-      sg_i <- if ("sgmc_lithology_class" %in% names(df)) trimws(as.character(df$sgmc_lithology_class[ri])) else ""
-      hb_i <- if ("habitat_text_class" %in% names(df)) trimws(as.character(df$habitat_text_class[ri])) else ""
-      oc_i <- if ("outcrop_class" %in% names(df)) trimws(as.character(df$outcrop_class[ri])) else ""
-      has_sg <- !is.na(sg_i) && nzchar(sg_i) && !(tolower(sg_i) %in% c("na", "unknown", "unknown_lithology"))
-      has_hb <- !is.na(hb_i) && nzchar(hb_i) && !(tolower(hb_i) %in% c("na", "unknown", "general_terrestrial"))
-      has_oc <- !is.na(oc_i) && nzchar(oc_i) && !(tolower(oc_i) %in% c("na", "unknown", "non-outcrop matrix", "non-outcrop"))
-      if (!has_sg && !has_hb && !has_oc) next
-      sc_k <- vapply(seq_len(K_fin), function(k) {
-        mk <- cl_clean == k; s <- 0.0
-        if (has_sg) s <- s + 1.5 * mean(sg_g[mk] == sg_i, na.rm = TRUE)
-        if (has_hb) s <- s + 2.0 * max(mean(hb_g[mk] == hb_i, na.rm = TRUE), as.numeric((grepl("Flatrock|Outcrop|Glade|Serpentine|Barren", hb_i) && grepl("Lithic|Ultramafic|Calcareous|Felsic", raw_lbls[k])) || (grepl("Sand", hb_i) && grepl("Sand", raw_lbls[k])) || (grepl("Prairie", hb_i) && grepl("Prairie|Plains", raw_lbls[k])) || (grepl("Wetland|Fen", hb_i) && grepl("Wetland|Basin", raw_lbls[k]))) * 0.75)
-        if (has_oc) s <- s + 1.5 * mean(oc_g[mk] == oc_i, na.rm = TRUE)
-        s
-      }, numeric(1))
-      cand_k <- which(sc_k >= 0.35)
-      if (length(cand_k) > 0L) {
-        dk <- sqrt((lon_v[ri] - cl_cent[cand_k, 1L])^2 + (lat_v[ri] - cl_cent[cand_k, 2L])^2)
-        best_k <- cand_k[order(-round(sc_k[cand_k], 2), dk)[1L]]
-        out_lbls[ri] <- raw_lbls[best_k]; assign_tier[ri] <- "Coarse_Projected"
-      }
-    }
-  }
-
+  # Coarse sheets (> 1000 m) remain unassigned NA (SGMC, outcrop_class, and habitat_text_class are strictly reserved for blind post-hoc corroboration)
   list(
     accepted = TRUE, k_opt = K_fin, labels = out_lbls, assignment_tier = assign_tier,
-    reason = "Accepted_FAMD_GMM_PERMANOVA_SpatialOOF", famd_coords = ord_coords, famd_idx = idx_geo,
+    reason = "Accepted_FAMD_GMM_AccessibleMNull_SpatialOOF", famd_coords = ord_coords, famd_idx = idx_geo,
     metrics = list(
-      n_dims = n_dims, var_nd_pct = var_nd, delta_bic = round(bics[g_sel] - bics[1L], 2), delta_icl = round(icls[g_sel] - icls[1L], 2),
-      permanova_r2 = round(perm_r2, 4), permanova_p = round(perm_p, 4),
+      n_dims = n_dims, var_nd_pct = var_nd, delta_bic = round(bics[g_sel] - bics[1L], 2), delta_icl = round(obs_delta_icl, 2),
+      delta_icl_null_q95 = null_res$delta_icl_q95, delta_icl_null_p = null_res$null_p, null_source = null_res$null_source,
       spatial_oof_bal_acc = round(if (is.finite(oof_bal)) oof_bal else NA_real_, 4),
       cat_predictors = keep_cat, num_predictors = keep_num
     )

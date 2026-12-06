@@ -100,16 +100,8 @@ test_and_correct_allometry <- function(morpho_df, correct_mode = "auto", permuta
   if (!is.null(output_report) && nzchar(output_report)) { .write_atomic_csv_s04(anova_df, output_report); message("Allometry significance audit report exported -> ", output_report) }
   message(sprintf("Klingenberg (2016) Homogeneity of Allometric Slopes (%s): R2_int = %.4f, p_int = %.4f (homogeneous = %s)", ifelse(used_pc1_fb, "PC1 ~ log_centsize * taxon fallback", "Y ~ log_centsize * taxon"), r2_int, p_int, slopes_homogeneous))
   fit_within <- if (nlevels(gold_df$scientificName) >= 2L) stats::lm(Y ~ log_centsize + scientificName, data = gold_df, weights = eff_weight) else stats::lm(Y ~ log_centsize, data = gold_df, weights = eff_weight)
-  if (nlevels(gold_df$scientificName) >= 2L) {
-    fit_tx <- stats::lm(Y ~ scientificName, data = gold_df, weights = eff_weight)
-    res_f <- as.matrix(stats::residuals(fit_within)); res_r <- as.matrix(stats::residuals(fit_tx))
-    ss_f <- sum(eff_weight * rowSums(res_f^2)); ss_r <- sum(eff_weight * rowSums(res_r^2)); ss_sz_w <- max(0.0, ss_r - ss_f)
-    df_sz_w <- as.integer(fit_within$rank - fit_tx$rank); df_res_w <- as.integer(nrow(gold_df) - fit_within$rank)
-    if (df_sz_w >= 1L && df_res_w >= 1L && ss_r > 1e-12) {
-      r2_within <- ss_sz_w / ss_r; f_w <- if (ss_f > 1e-12) (ss_sz_w / df_sz_w) / (ss_f / df_res_w) else Inf
-      p_within <- if (is.finite(f_w)) stats::pf(f_w, df_sz_w, df_res_w, lower.tail = FALSE) else 0.0
-    } else { r2_within <- 0.0; p_within <- 1.0 }
-  } else { r2_within <- r2_size; p_within <- p_size }
+  w_al <- if (exists(".compute_within_allom_deme_rrpp_r", mode = "function")) .compute_within_allom_deme_rrpp_r(Y, gold_df, eff_weight, fit_within, permutations = permutations, seed = seed) else list(r2_within = r2_size, p_within = p_size)
+  r2_within <- w_al$r2_within; p_within <- w_al$p_within
   should_correct <- (correct_flag %in% c("true", "1", "yes", "force")) || (correct_flag == "auto" && identical(scale_tier, "verified_ruler") && is.finite(r2_within) && r2_within >= r2_threshold && is.finite(p_within) && p_within < 0.05 && (nlevels(gold_df$scientificName) < 2L || isTRUE(slopes_homogeneous)))
   beta_within <- stats::coef(fit_within)["log_centsize", ]; beta_within[is.na(beta_within)] <- 0.0; ref_mean_cs <- stats::weighted.mean(gold_df$log_centsize, w = eff_weight, na.rm = TRUE)
   Y_ref_adj <- Y - outer(gold_df$log_centsize - ref_mean_cs, beta_within); active_cols <- which(apply(Y_ref_adj, 2, stats::var, na.rm = TRUE) > 1e-8); if (length(active_cols) == 0L) active_cols <- seq_len(ncol(Y_ref_adj))
@@ -156,7 +148,8 @@ run_gmm_cluster_analysis <- function(df, feature_cols, max_k = 8, use_clustvarse
   X <- as.matrix(sub_v[, feature_cols, drop = FALSE]); storage.mode(X) <- "double"
   if (exists("impute_matrix_iterative_pca_r", mode = "function")) X <- impute_matrix_iterative_pca_r(X, ref_mask = ref_cand) else for (j in seq_len(ncol(X))) if (any(is.na(X[, j]))) X[is.na(X[, j]), j] <- if (any(!is.na(X[ref_cand, j]))) stats::median(X[ref_cand, j], na.rm = TRUE) else 0.0
   if (exists("screen_gmm_point_mass_columns", mode = "function")) X <- X[, screen_gmm_point_mass_columns(X, ref_cand), drop = FALSE]
-  selected_cols <- select_morphometric_subspace(X[ref_cand, , drop = FALSE], aux_df = sub_v[ref_cand, , drop = FALSE])
+  X_g_sel <- X[ref_cand, , drop = FALSE]; if (!is.null(attr(df, "raw_pc_variances"))) attr(X_g_sel, "raw_pc_variances") <- attr(df, "raw_pc_variances")
+  selected_cols <- select_morphometric_subspace(X_g_sel, aux_df = sub_v[ref_cand, , drop = FALSE])
   if (any(!has_pc_g[valid_rows])) { ect_in_x <- grep("^ECT_PC[0-9]+(_std)?$", colnames(X), value = TRUE); if (length(ect_in_x) > 0L) selected_cols <- unique(c(selected_cols, ect_in_x[seq_len(min(3L, length(ect_in_x)))])) }
   X <- X[, selected_cols, drop = FALSE]
   seed_i <- as.integer(if (!is.null(seed) && is.finite(seed)) seed else 42L); set.seed(seed_i); best_k <- 1; best_name <- "Full_Covariance_EM"; bic_table <- NULL; bic_raw_mat <- NULL; pure_res <- NULL; cls_sub <- NULL; unc_sub <- NULL; did_merge <- FALSE; did_icl_collapse <- FALSE
@@ -242,7 +235,9 @@ run_canonical_discriminant_analysis <- function(df, feature_cols, target_taxa, g
   X_raw_cand <- as.matrix(df[, feature_cols, drop = FALSE]); storage.mode(X_raw_cand) <- "double"
   X_full <- if (exists("impute_step04_zero_size_fabrication_r", mode = "function")) impute_step04_zero_size_fabrication_r(X_raw_cand, df, ref_mask = is_train_cand, group_vec = df$grouping_col) else if (exists("impute_matrix_iterative_pca_r", mode = "function")) impute_matrix_iterative_pca_r(X_raw_cand, ref_mask = is_train_cand) else X_raw_cand
   for (j in seq_len(ncol(X_full))) { na_tr <- is_train_cand & is.na(X_full[, j]); if (any(na_tr)) X_full[na_tr, j] <- if (any(!is.na(X_full[is_train_cand, j]))) stats::median(X_full[is_train_cand, j], na.rm = TRUE) else 0.0 }
-  feature_cols <- select_morphometric_subspace(X_full[is_train_cand, , drop = FALSE], group_vec = df$grouping_col[is_train_cand], aux_df = df[is_train_cand, , drop = FALSE], allow_supervised_f = !is_intra)
+  if (!is.null(attr(df, "raw_pc_variances"))) attr(X_full, "raw_pc_variances") <- attr(df, "raw_pc_variances")
+  X_c_sel <- X_full[is_train_cand, , drop = FALSE]; if (!is.null(attr(df, "raw_pc_variances"))) attr(X_c_sel, "raw_pc_variances") <- attr(df, "raw_pc_variances")
+  feature_cols <- select_morphometric_subspace(X_c_sel, group_vec = df$grouping_col[is_train_cand], aux_df = df[is_train_cand, , drop = FALSE], allow_supervised_f = !is_intra)
   if (any(!has_pcs_only[has_pcs])) { ect_cda <- grep("^ECT_PC[0-9]+(_std)?$", colnames(X_full), value = TRUE); if (length(ect_cda) > 0L) feature_cols <- unique(c(feature_cols, ect_cda[seq_len(min(3L, length(ect_cda)))])) }
   X <- X_full[, feature_cols, drop = FALSE]; p <- ncol(X)
   if (!screened_by_adaptive_anchors) {
@@ -319,12 +314,12 @@ run_canonical_discriminant_analysis <- function(df, feature_cols, target_taxa, g
   colnames(Z_all) <- paste0("Can", seq_len(ncol(Z_all)))
   if (ncol(canonical_centroids) < ncol(Z_all)) for (ec in (ncol(canonical_centroids) + 1L):ncol(Z_all)) canonical_centroids <- cbind(canonical_centroids, sapply(g_levels, function(grp) mean(Z_all[active_idx[y_a == grp], ec], na.rm = TRUE)))
   colnames(canonical_centroids) <- colnames(Z_all); rownames(canonical_centroids) <- g_levels
-  oof_self <- if (exists(".compute_oof_cda_and_self_ellipsoid", mode = "function")) .compute_oof_cda_and_self_ellipsoid(X_proj = X_proj, active_idx = active_idx, y_a = y_a, w_a = w_a, g_levels = g_levels, group_means = group_means, S_reg = S_reg, grouping_col_all = df$grouping_col, predicted_taxon_all = g_levels[pred_idx], posterior_prob_all = posterior_prob, coords_df = df, intraspecific_mode = is_intra, Z_all_full = Z_all_full, centroids_full = centroids_full, post_probs = post_probs) else list(self_morph_mahal_d2 = rep(NA_real_, nrow(df)), self_morph_df = rep(as.integer(p), nrow(df)), oof_posterior_prob = posterior_prob, cl_target_threshold = rep(NA_real_, nrow(df)), cl_class_map = NULL)
+  oof_self <- if (exists(".compute_oof_cda_and_self_ellipsoid", mode = "function")) .compute_oof_cda_and_self_ellipsoid(X_proj = X_proj, active_idx = active_idx, y_a = y_a, w_a = w_a, g_levels = g_levels, group_means = group_means, S_reg = S_reg, grouping_col_all = df$grouping_col, predicted_taxon_all = g_levels[pred_idx], posterior_prob_all = posterior_prob, coords_df = df, intraspecific_mode = is_intra, Z_all_full = Z_all_full, centroids_full = centroids_full, post_probs = post_probs, X_cand = X_full, allow_supervised_f = !is_intra) else list(self_morph_mahal_d2 = rep(NA_real_, nrow(df)), self_morph_df = rep(as.integer(p), nrow(df)), self_morph_neff = rep(NA_real_, nrow(df)), neff_g = NULL, oof_posterior_prob = posterior_prob, cl_target_threshold = rep(NA_real_, nrow(df)), cl_class_map = NULL)
   list(eigenvalues = eig_vals, variance_pct = var_pct, canonical_scores = Z_all, centroids = canonical_centroids, canonical_scores_full = Z_all_full, centroids_full = centroids_full, num_canonical_axes = k_full,
        shrinkage_lambda = attr(S_reg, "shrinkage_lambda"), selected_features = feature_cols, predicted_taxon = g_levels[pred_idx], posterior_prob = posterior_prob, second_taxon = second_taxon,
        second_posterior_prob = second_posterior_prob, post_probs = post_probs, posterior_margin = posterior_margin, is_active = is_active, is_promoted_bronze = df$is_promoted_bronze, is_confident_label_noise = df$is_confident_label_noise,
        anchor_tier_source = df$anchor_tier_source, authority_weight = df$authority_weight, anchor_student_t_weight = st_w_all, structure_loadings = struct_corr, loocv_accuracy = loocv_accuracy, grouping_col = df$grouping_col, X_proj = X_proj, S_reg = S_reg,
-       self_morph_mahal_d2 = oof_self$self_morph_mahal_d2, self_morph_df = oof_self$self_morph_df, oof_fold_id = oof_self$oof_fold_id, oof_post_probs = oof_self$oof_post_probs, oof_posterior_prob = oof_self$oof_posterior_prob, cl_target_threshold = oof_self$cl_target_threshold, cl_class_map = oof_self$cl_class_map,
+       self_morph_mahal_d2 = oof_self$self_morph_mahal_d2, self_morph_df = oof_self$self_morph_df, self_morph_neff = oof_self$self_morph_neff, neff_g = oof_self$neff_g, oof_fold_id = oof_self$oof_fold_id, oof_post_probs = oof_self$oof_post_probs, oof_posterior_prob = oof_self$oof_posterior_prob, cl_target_threshold = oof_self$cl_target_threshold, cl_class_map = oof_self$cl_class_map,
        given_taxon_prob = oof_self$given_taxon_prob, sympatric_best_taxon = oof_self$sympatric_best_taxon, sympatric_posterior_prob = oof_self$sympatric_posterior_prob, sympatric_bf_vs_given = oof_self$sympatric_bf_vs_given, target_congener_gold_d2 = oof_self$target_congener_gold_d2, target_congener_can_d2 = oof_self$target_congener_can_d2, D2_gold_mat = oof_self$D2_gold_mat, D2_can_mat = oof_self$D2_can_mat, is_intraspecific_mode = is_intra)
 }
 

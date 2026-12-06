@@ -10,8 +10,7 @@ resolve_continuous_shoot_index_r <- function(df) {
   n <- nrow(df)
   lz <- if ("leaf_zone" %in% names(df)) tolower(trimws(as.character(df$leaf_zone))) else rep(NA_character_, n)
   zc <- if ("leaf_zone_confidence" %in% names(df)) suppressWarnings(as.numeric(df$leaf_zone_confidence)) else rep(NA_real_, n)
-  pbr <- if ("petiole_to_blade_ratio" %in% names(df)) suppressWarnings(as.numeric(df$petiole_to_blade_ratio)) else rep(NA_real_, n)
-  bci <- if ("basal_cordate_index" %in% names(df)) suppressWarnings(as.numeric(df$basal_cordate_index)) else rep(0.0, n)
+  vp <- if ("vertical_pos_norm" %in% names(df)) suppressWarnings(as.numeric(df$vertical_pos_norm)) else rep(NA_real_, n)
   dc <- if ("dist_from_crown_norm" %in% names(df)) suppressWarnings(as.numeric(df$dist_from_crown_norm)) else rep(NA_real_, n)
   cy_p <- if ("cy_rel_plant_bbox" %in% names(df)) suppressWarnings(as.numeric(df$cy_rel_plant_bbox)) else rep(NA_real_, n)
 
@@ -24,22 +23,25 @@ resolve_continuous_shoot_index_r <- function(df) {
 
   miss <- which(!is.finite(s_out))
   if (length(miss) > 0L) {
-    pr_m <- ifelse(is.finite(pbr[miss]) & (pbr[miss] >= 0.12), pmin(pbr[miss], 3.5), 0.0)
-    bc_m <- ifelse(is.finite(bci[miss]) & (bci[miss] > 0.0), pmin(bci[miss], 0.35), 0.0)
-    aur_m <- pmax(0.0, pmin(1.0, (0.22 - pr_m) / 0.22)) * bc_m * 2.5
-    eta_m <- -0.35 + 2.35 * log1p(pr_m) - 2.10 * aur_m
-    dc_ok <- is.finite(dc[miss]); cy_ok <- is.finite(cy_p[miss]); has_pos <- dc_ok | cy_ok
+    vp_ok <- is.finite(vp[miss]); dc_ok <- is.finite(dc[miss]); cy_ok <- is.finite(cy_p[miss])
+    vp_c <- pmin(1.0, pmax(0.0, ifelse(vp_ok, vp[miss], 0.0)))
     dc_c <- pmin(1.0, pmax(0.0, ifelse(dc_ok, dc[miss], 0.0)))
     cy_c <- 1.0 - pmin(1.0, pmax(0.0, ifelse(cy_ok, cy_p[miss], 0.0)))
-    s_pos <- ifelse(dc_ok & cy_ok, 0.45 * dc_c + 0.55 * cy_c, ifelse(dc_ok, dc_c, cy_c))
-    lzm <- lz[miss]; is_caul <- !is.na(lzm) & (lzm == "cauline"); is_bas <- !is.na(lzm) & (lzm == "basal")
-    eta_m <- ifelse(has_pos, eta_m + 0.85 * pmax(-1.2, pmin(1.0, (0.32 - s_pos) / 0.32)),
-      ifelse(is_caul, pmin(-1.80, eta_m - 1.80), pmax(1.80, eta_m + 1.80)))
-    eta_m[is_caul & (eta_m > -0.10)] <- -1.60
-    eta_m[is_bas & (eta_m < 0.10)] <- 1.60
-    s_out[miss] <- 1.0 - (1.0 / (1.0 + exp(-pmax(-12.0, pmin(12.0, eta_m)))))
+    w_pos <- ifelse(vp_ok, 0.50, 0.0) + ifelse(dc_ok, 0.25, 0.0) + ifelse(cy_ok, 0.25, 0.0)
+    has_pos <- w_pos > 0.0
+    if (any(has_pos)) {
+      s_pos <- (ifelse(vp_ok, 0.50 * vp_c, 0.0) + ifelse(dc_ok, 0.25 * dc_c, 0.0) + ifelse(cy_ok, 0.25 * cy_c, 0.0)) / pmax(w_pos, 1e-9)
+      s_out[miss[has_pos]] <- s_pos[has_pos]
+    }
+    rem <- miss[!has_pos]
+    if (length(rem) > 0L) {
+      is_tr_zc <- !is.na(lz[rem]) & (lz[rem] == "transitional") & is.finite(zc[rem]) & (zc[rem] >= 0.0) & (zc[rem] <= 1.0)
+      if (any(is_tr_zc)) s_out[rem[is_tr_zc]] <- 0.50
+    }
   }
-  round(pmin(0.98, pmax(0.02, s_out)), 5)
+  ok_s <- is.finite(s_out)
+  s_out[ok_s] <- round(pmin(0.98, pmax(0.02, s_out[ok_s])), 5)
+  s_out
 }
 
 .reconstruct_basal_contour_scalars_s03 <- function(h_vec, sym_cols, nb_pts = 120L) {
@@ -77,7 +79,7 @@ resolve_continuous_shoot_index_r <- function(df) {
 }
 
 .fit_taxon_stratified_b_pop_s03 <- function(Z_all, Y_mat, s_dev, fit_mask, sp_vec, grp_l, sw_all, shrink_n0 = 15.0) {
-  q <- ncol(Y_mat); idx_g <- which(fit_mask)
+  q <- ncol(Y_mat); idx_g <- which(fit_mask & is.finite(s_dev))
   if (length(idx_g) < 3L || q == 0L) {
     B0 <- if (length(idx_g) >= 1L && q >= 1L) rbind(colMeans(Y_mat[idx_g, , drop = FALSE], na.rm = TRUE), matrix(0.0, 2L, q)) else matrix(0.0, 3L, q)
     return(list(B_global = B0, by_taxon = list()))
@@ -176,9 +178,10 @@ fit_apply_step03_ontogenetic_reaction_norms <- function(closed_leaf_df, specimen
   Y_sc <- cbind(solidity = sol_clean, log_ar = log_ar_l, di = di_clean)
 
   det_l <- if ("determiner_tier" %in% names(closed_leaf_df)) tolower(trimws(as.character(closed_leaf_df$determiner_tier))) else rep("", n_leaf)
-  non_brz <- any_qc_ok & (!out_l) & (det_l != "tier_3_bronze")
-  fit_m <- if (sum(non_brz) >= 6L) non_brz else keep_l
-  if (sum(fit_m) < 3L) fit_m <- if (sum(any_qc_ok) >= 3L) any_qc_ok else rep(TRUE, n_leaf)
+  has_s <- is.finite(s_dev)
+  non_brz <- any_qc_ok & (!out_l) & (det_l != "tier_3_bronze") & has_s
+  fit_m <- if (sum(non_brz) >= 6L) non_brz else (keep_l & has_s)
+  if (sum(fit_m) < 3L) fit_m <- if (sum(any_qc_ok & has_s) >= 3L) (any_qc_ok & has_s) else has_s
 
   phi2_all <- 4.0 * s_dev * (1.0 - s_dev)
   Z_all <- cbind(1.0, s_dev, phi2_all)
@@ -192,11 +195,11 @@ fit_apply_step03_ontogenetic_reaction_norms <- function(closed_leaf_df, specimen
 
   # Empirical-variance (MoM/REML) shrinkage ratios Lambda = diag(lam0, lam1, lam2) from multi-leaf shoots
   lam0 <- 0.55; lam1 <- 1.50; lam2 <- 3.50
-  sc_sd <- apply(Y_sc[fit_m, c(1L, 2L), drop = FALSE], 2L, stats::sd, na.rm = TRUE)
+  sc_sd <- apply(Y_sc[if (any(fit_m)) fit_m else keep_l, c(1L, 2L), drop = FALSE], 2L, stats::sd, na.rm = TRUE)
   sc_sd[!is.finite(sc_sd) | sc_sd < 1e-6] <- 1.0
   b_ols_l <- list(); sig2_v <- numeric(0); inv_diag_l <- list()
   for (g_i in grp_l) {
-    gi <- g_i[keep_l[g_i]]; if (length(gi) < 3L) next
+    gi <- g_i[keep_l[g_i] & has_s[g_i]]; if (length(gi) < 3L) next
     sp_g <- max(s_dev[gi], na.rm = TRUE) - min(s_dev[gi], na.rm = TRUE); if (!is.finite(sp_g) || sp_g < 0.30) next
     B_sc_g <- get_b(pop_sc, sp_leaf[gi[1L]])
     Zg <- Z_all[gi, , drop = FALSE]
@@ -241,36 +244,43 @@ fit_apply_step03_ontogenetic_reaction_norms <- function(closed_leaf_df, specimen
       idx <- idx_raw[keep_l[idx_raw]]; if (length(idx) == 0L) idx <- idx_raw[any_qc_ok[idx_raw]]
       if (length(idx) == 0L) next
       tx_i <- if (nzchar(sp_spec[i])) sp_spec[i] else sp_leaf[idx[1L]]
+      bas_idx_i <- idx[is.na(lz_l[idx]) | lz_l[idx] != "cauline"]
+      all_caul_i <- length(bas_idx_i) == 0L
+      idx_s <- idx[has_s[idx]]
+      if (length(idx_s) == 0L) {
+        if (has_mts_c) mts_u[k] <- if (isTRUE(all_caul_i)) "Cauline_Only_Fallback" else "Basal_Rosette"
+        next
+      }
 
-      si <- s_dev[idx]; s_min_i <- min(si, na.rm = TRUE); s_span_i <- max(si, na.rm = TRUE) - s_min_i
-      Zi <- Z_all[idx, , drop = FALSE]; B_sc_i <- get_b(pop_sc, tx_i)
+      si <- s_dev[idx_s]; s_min_i <- min(si, na.rm = TRUE); s_span_i <- max(si, na.rm = TRUE) - s_min_i
+      Zi <- Z_all[idx_s, , drop = FALSE]; B_sc_i <- get_b(pop_sc, tx_i)
       Vi_sc <- solve(crossprod(Zi) + Lambda)
-      Ui_sc <- Vi_sc %*% crossprod(Zi, Y_sc[idx, , drop = FALSE] - Zi %*% B_sc_i)
+      Ui_sc <- Vi_sc %*% crossprod(Zi, Y_sc[idx_s, , drop = FALSE] - Zi %*% B_sc_i)
       a_sc <- as.numeric(B_sc_i[1L, ] + Ui_sc[1L, ]); b_sc <- as.numeric(B_sc_i[2L, ] + Ui_sc[2L, ]); g_sc <- as.numeric(B_sc_i[3L, ] + Ui_sc[3L, ])
 
-      idx_h <- idx[has_harm[idx]]; a_h <- b_h <- g_h <- NULL
+      idx_h <- idx_s[has_harm[idx_s]]; a_h <- b_h <- g_h <- NULL
       if (!is.null(pop_h) && length(idx_h) >= 1L) {
         Zh <- Z_all[idx_h, , drop = FALSE]; B_h_i <- get_b(pop_h, tx_i)
         Uh <- solve(crossprod(Zh) + Lambda) %*% crossprod(Zh, Y_harm[idx_h, , drop = FALSE] - Zh %*% B_h_i)
         a_h <- as.numeric(B_h_i[1L, ] + Uh[1L, ]); b_h <- as.numeric(B_h_i[2L, ] + Uh[2L, ]); g_h <- as.numeric(B_h_i[3L, ] + Uh[3L, ])
       }
-      idx_e <- idx[has_ect_row[idx]]; a_e <- b_e <- g_e <- NULL
+      idx_e <- idx_s[has_ect_row[idx_s]]; a_e <- b_e <- g_e <- NULL
       if (!is.null(pop_e) && length(idx_e) >= 1L) {
         Ze <- Z_all[idx_e, , drop = FALSE]; B_e_i <- get_b(pop_e, tx_i)
         Ue <- solve(crossprod(Ze) + Lambda) %*% crossprod(Ze, E_mat[idx_e, , drop = FALSE] - Ze %*% B_e_i)
         a_e <- as.numeric(B_e_i[1L, ] + Ue[1L, ]); b_e <- as.numeric(B_e_i[2L, ] + Ue[2L, ]); g_e <- as.numeric(B_e_i[3L, ] + Ue[3L, ])
       }
 
-      has_span_i <- (length(idx) >= 3L) && is.finite(s_span_i) && (s_span_i >= 0.30)
+      has_span_i <- (length(idx_s) >= 3L) && is.finite(s_span_i) && (s_span_i >= 0.30)
       smin_v[k] <- round(s_min_i, 4); sspan_v[k] <- round(s_span_i, 4)
       if (isTRUE(has_span_i)) {
-        Y_sc_i <- sweep(Y_sc[idx, c(1L, 2L), drop = FALSE], 2L, sc_sd, "/")
+        Y_sc_i <- sweep(Y_sc[idx_s, c(1L, 2L), drop = FALSE], 2L, sc_sd, "/")
         Y_hat_i <- sweep(Zi %*% (B_sc_i[, c(1L, 2L), drop = FALSE] + Ui_sc[, c(1L, 2L), drop = FALSE]), 2L, sc_sd, "/")
-        if (!is.null(b_h) && length(idx_h) == length(idx)) {
+        if (!is.null(b_h) && length(idx_h) == length(idx_s)) {
           sd_ef <- max(stats::sd(Y_harm[fit_m & has_harm, n_h_cols + 1L], na.rm = TRUE), 1e-6)
           Y_sc_i <- cbind(Y_harm[idx_h, n_h_cols + 1L] / sd_ef, Y_sc_i)
           Y_hat_i <- cbind(as.numeric(Z_all[idx_h, , drop = FALSE] %*% c(a_h[n_h_cols + 1L], b_h[n_h_cols + 1L], g_h[n_h_cols + 1L])) / sd_ef, Y_hat_i)
-        } else if (!is.null(b_e) && has_ect1 && length(idx_e) == length(idx)) {
+        } else if (!is.null(b_e) && has_ect1 && length(idx_e) == length(idx_s)) {
           e1_pos <- match("ECT_PC1", ect_cols); sd_e1 <- max(stats::sd(E_mat[fit_m & has_ect_row, e1_pos], na.rm = TRUE), 1e-6)
           Y_sc_i <- cbind(E_mat[idx_e, e1_pos] / sd_e1, Y_sc_i)
           Y_hat_i <- cbind(as.numeric(Z_all[idx_e, , drop = FALSE] %*% c(a_e[e1_pos], b_e[e1_pos], g_e[e1_pos])) / sd_e1, Y_hat_i)
@@ -282,9 +292,8 @@ fit_apply_step03_ontogenetic_reaction_norms <- function(closed_leaf_df, specimen
         sols_v[k] <- round(b_sc[1L], 5); ars_v[k] <- round(b_sc[2L], 5); midc_v[k] <- round(g_sc[1L], 5)
       }
 
-      bas_idx_i <- idx[is.na(lz_l[idx]) | lz_l[idx] != "cauline"]
-      all_caul_i <- length(bas_idx_i) == 0L
-      s_min_bas <- if (!all_caul_i) min(s_dev[bas_idx_i], na.rm = TRUE) else NA_real_
+      bas_s_i <- bas_idx_i[has_s[bas_idx_i]]
+      s_min_bas <- if (length(bas_s_i) > 0L) min(s_dev[bas_s_i], na.rm = TRUE) else NA_real_
       if (!all_caul_i && isTRUE(has_span_i) && is.finite(s_min_bas) && s_min_bas > 0.35 && s_min_bas <= 0.50) {
         rec_geom <- NULL
         if (!is.null(a_h) && !is.null(H_sub) && length(idx_h) >= 2L && any(has_harm[bas_idx_i])) {

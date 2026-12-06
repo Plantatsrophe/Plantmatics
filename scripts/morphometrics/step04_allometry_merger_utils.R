@@ -50,22 +50,14 @@ is_step04_calibrated_mm <- function(df) {
 
 .parse_step04_cli_fallback <- function(raw_args, defaults) {
   opts <- defaults; if (length(raw_args) == 0L) return(opts)
-  expanded <- unlist(lapply(as.character(raw_args), function(tok) {
-    if (grepl("^--[A-Za-z0-9_-]+=", tok)) { eq <- regexpr("=", tok, fixed = TRUE)[1L]; c(substr(tok, 1L, eq - 1L), substr(tok, eq + 1L, nchar(tok))) } else tok
-  }), use.names = FALSE)
-  str_map <- c("-v"="vouchers", "--vouchers"="vouchers", "-e"="harmonics", "--harmonics"="harmonics", "-m"="reproductive", "--reproductive"="reproductive",
-               "--correct-allometry"="correct_allometry", "--allometry-report"="allometry_report", "--allometry-pairwise"="allometry_pairwise",
-               "--allometry-plot"="allometry_plot", "-f"="output_flags", "--output-flags"="output_flags", "-p"="output_plot", "--output-plot"="output_plot",
-               "-r"="output_report", "--output-report"="output_report", "-b"="output_batch_audit", "--output-batch-audit"="output_batch_audit", "--focal-taxon"="focal_taxon")
+  expanded <- unlist(lapply(as.character(raw_args), function(tok) if (grepl("^--[A-Za-z0-9_-]+=", tok)) { eq <- regexpr("=", tok, fixed = TRUE)[1L]; c(substr(tok, 1L, eq - 1L), substr(tok, eq + 1L, nchar(tok))) } else tok), use.names = FALSE)
+  str_map <- c("-v"="vouchers", "--vouchers"="vouchers", "-e"="harmonics", "--harmonics"="harmonics", "-m"="reproductive", "--reproductive"="reproductive", "--correct-allometry"="correct_allometry", "--allometry-report"="allometry_report", "--allometry-pairwise"="allometry_pairwise", "--allometry-plot"="allometry_plot", "-f"="output_flags", "--output-flags"="output_flags", "-p"="output_plot", "--output-plot"="output_plot", "-r"="output_report", "--output-report"="output_report", "-b"="output_batch_audit", "--output-batch-audit"="output_batch_audit", "--focal-taxon"="focal_taxon")
   int_map <- c("-k"="max_k", "--max-k"="max_k", "-d"="num_pcs", "--num-pcs"="num_pcs", "--permutations"="permutations", "--seed"="seed")
   bool_map <- c("--outline-only"="outline_only", "--use-clustvarsel"="use_clustvarsel", "--intraspecific-mode"="intraspecific_mode")
   i <- 1L; n <- length(expanded)
   while (i <= n) {
     a <- expanded[i]; nxt <- if (i < n) expanded[i + 1L] else ""
-    if (a %in% names(bool_map)) { opts[[bool_map[[a]]]] <- TRUE; i <- i + 1L }
-    else if (a %in% names(str_map) && i < n) { opts[[str_map[[a]]]] <- nxt; i <- i + 2L }
-    else if (a %in% names(int_map) && i < n) { opts[[int_map[[a]]]] <- as.integer(nxt); i <- i + 2L }
-    else i <- i + 1L
+    if (a %in% names(bool_map)) { opts[[bool_map[[a]]]] <- TRUE; i <- i + 1L } else if (a %in% names(str_map) && i < n) { opts[[str_map[[a]]]] <- nxt; i <- i + 2L } else if (a %in% names(int_map) && i < n) { opts[[int_map[[a]]]] <- as.integer(nxt); i <- i + 2L } else i <- i + 1L
   }
   opts
 }
@@ -203,15 +195,9 @@ merge_manifest_petiole_traits_by_individual <- function(agg_df, man_cand) {
     if ("abaxial_cie_l_sheet_delta" %in% p_cols) {
       va <- if ("abaxial_cie_l_sheet_delta" %in% names(man_df)) man_df$abaxial_cie_l_sheet_delta else NULL
       vb <- if ("blade_cie_l_sheet_delta" %in% names(man_df)) man_df$blade_cie_l_sheet_delta else NULL
-      out$abaxial_cie_l_sheet_delta <- vapply(sp_l, function(ii) {
-        u_ab <- if (has_abax_flag) ii[abax_mask[ii]] else ii; if (length(u_ab) == 0L) return(NA_real_)
-        r1 <- if (!is.null(va)) med_fn(va[u_ab]) else NA_real_; if (is.finite(r1)) r1 else if (!is.null(vb) && has_abax_flag) med_fn(vb[u_ab]) else NA_real_
-      }, numeric(1))
+      out$abaxial_cie_l_sheet_delta <- vapply(sp_l, function(ii) { u_ab <- if (has_abax_flag) ii[abax_mask[ii]] else ii; if (length(u_ab) == 0L) return(NA_real_); r1 <- if (!is.null(va)) med_fn(va[u_ab]) else NA_real_; if (is.finite(r1)) r1 else if (!is.null(vb) && has_abax_flag) med_fn(vb[u_ab]) else NA_real_ }, numeric(1))
     }
-    if ("abaxial_leaf_fraction" %in% p_cols) {
-      vf_ab <- if ("abaxial_leaf_fraction" %in% names(man_df)) man_df$abaxial_leaf_fraction else NULL
-      out$abaxial_leaf_fraction <- vapply(sp_l, function(ii) { r1 <- if (!is.null(vf_ab)) med_fn(vf_ab[ii]) else NA_real_; if (is.finite(r1)) r1 else if (has_abax_flag) round(mean(abax_mask[ii]), 4) else NA_real_ }, numeric(1))
-    }
+    if ("abaxial_leaf_fraction" %in% p_cols) { vf_ab <- if ("abaxial_leaf_fraction" %in% names(man_df)) man_df$abaxial_leaf_fraction else NULL; out$abaxial_leaf_fraction <- vapply(sp_l, function(ii) { r1 <- if (!is.null(vf_ab)) med_fn(vf_ab[ii]) else NA_real_; if (is.finite(r1)) r1 else if (has_abax_flag) round(mean(abax_mask[ii]), 4) else NA_real_ }, numeric(1)) }
     out
   }
   agg_cat <- agg_by_key(as.character(man_df$catalogNumber), include_pid = FALSE)
@@ -237,10 +223,7 @@ merge_reproductive_traits_by_individual <- function(agg_df, repro_path) {
     l1_eff <- ifelse(is.finite(cc_eff) & cc_eff >= 1, round(log1p(cc_eff), 5), NA_real_)
     if (!("log1p_capitulum_count" %in% names(repro_df))) repro_df$log1p_capitulum_count <- l1_eff else { cur_l1 <- suppressWarnings(as.numeric(repro_df$log1p_capitulum_count)); cur_l1[is.finite(cc_eff)] <- l1_eff[is.finite(cc_eff)]; repro_df$log1p_capitulum_count <- cur_l1 }
   }
-  cand_r <- c("AR_inv", "radiate_head_fraction", "capitula_count", "corymb_head_count_est", "anthesis_head_count", "fruiting_head_count", "Flower_MANY", "Seed_Fruit_MANY",
-              "log1p_capitulum_count", "involucre_height_px", "involucre_width_px", "involucre_height_mm", "involucre_width_mm",
-              "phyllary_tip_melanism_l", "phyllary_tip_melanism_a", "corymb_span_mm", "corymb_flatness_ratio", "corymb_peduncle_spacing_mm",
-              "plant_height_mm", "plant_height_cm", "scape_to_basal_leaf_ratio", "is_bent_stem")
+  cand_r <- c("AR_inv", "radiate_head_fraction", "capitula_count", "corymb_head_count_est", "anthesis_head_count", "fruiting_head_count", "Flower_MANY", "Seed_Fruit_MANY", "log1p_capitulum_count", "involucre_height_px", "involucre_width_px", "involucre_height_mm", "involucre_width_mm", "phyllary_tip_melanism_l", "phyllary_tip_melanism_a", "corymb_span_mm", "corymb_flatness_ratio", "corymb_peduncle_spacing_mm", "plant_height_mm", "plant_height_cm", "scape_to_basal_leaf_ratio", "is_bent_stem")
   r_val_cols <- intersect(names(repro_df), cand_r)
   r_val_cols <- r_val_cols[vapply(r_val_cols, function(cl) !(cl %in% names(agg_df)) || any(is.na(agg_df[[cl]])), logical(1))]
   if (length(r_val_cols) == 0L) return(agg_df)
@@ -308,6 +291,31 @@ audit_institutional_batch_effects <- function(morpho_df, output_csv = "outputs/r
   }
   if (!is.null(output_csv) && nzchar(output_csv)) { dir.create(dirname(output_csv), recursive = TRUE, showWarnings = FALSE); tmp_ba <- paste0(output_csv, ".", Sys.getpid(), ".tmp"); write.csv(anova_df, file = tmp_ba, row.names = FALSE); file.rename(tmp_ba, output_csv) }
   invisible(list(lm_pc1 = fits[["PC1"]], lm_pc2 = fits[["PC2"]], models = fits, anova_table = anova_df))
+}
+
+.compute_within_allom_deme_rrpp_r <- function(Y, gold_df, eff_weight, fit_within, permutations = 999L, seed = 42L) {
+  n_g <- nrow(gold_df); w_pos <- pmax(1e-6, as.numeric(eff_weight)); sw <- sqrt(w_pos)
+  has_sp <- ("scientificName" %in% names(gold_df)) && (nlevels(droplevels(factor(gold_df$scientificName))) >= 2L)
+  fit_tx <- if (has_sp) stats::lm(Y ~ scientificName, data = gold_df, weights = w_pos) else stats::lm(Y ~ 1, data = gold_df, weights = w_pos)
+  E0 <- as.matrix(stats::residuals(fit_tx)); Ew0 <- E0 * sw; ss_r <- sum(Ew0^2)
+  x_lm <- if (has_sp) stats::lm(log_centsize ~ scientificName, data = gold_df, weights = w_pos) else stats::lm(log_centsize ~ 1, data = gold_df, weights = w_pos)
+  u_v <- as.numeric(stats::residuals(x_lm)) * sw; u_n2 <- sum(u_v^2)
+  if (!is.finite(ss_r) || ss_r <= 1e-12 || !is.finite(u_n2) || u_n2 <= 1e-12 || (n_g - fit_within$rank) < 1L) return(list(r2_within = 0.0, p_within = 1.0))
+  u_hat <- u_v / sqrt(u_n2); r2_obs <- min(1.0, max(0.0, sum(as.numeric(crossprod(u_hat, Ew0))^2) / ss_r))
+  deme_b <- if (exists("build_taxon_blind_gathering_deme_folds", mode = "function")) tryCatch(build_taxon_blind_gathering_deme_folds(gold_df, n_obs = n_g, deme_radius_km = 10.0), error = function(e) seq_len(n_g)) else seq_len(n_g)
+  sp_blks <- lapply(split(seq_len(n_g), if (has_sp) as.character(gold_df$scientificName) else rep("ALL", n_g)), function(ig) list(idx = ig, blks = unname(split(ig, deme_b[ig]))))
+  had_s <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE); old_s <- if (had_s) get(".Random.seed", envir = .GlobalEnv, inherits = FALSE) else NULL
+  on.exit({ if (had_s) assign(".Random.seed", old_s, envir = .GlobalEnv) else if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) rm(".Random.seed", envir = .GlobalEnv) }, add = TRUE)
+  set.seed(as.integer(if (!is.null(seed) && is.finite(seed)) seed else 42L)); B_n <- max(19L, min(999L, as.integer(permutations)))
+  Q0 <- qr.Q(qr(sw * (if (has_sp) stats::model.matrix(~ scientificName, data = gold_df) else matrix(1.0, n_g, 1L)))); ge_cnt <- 0L
+  for (b in seq_len(B_n)) {
+    p_idx <- integer(n_g)
+    for (sb in sp_blks) p_idx[sb$idx] <- if (length(sb$blks) >= 2L) unlist(sb$blks[sample.int(length(sb$blks))], use.names = FALSE) else sb$idx[sample.int(length(sb$idx))]
+    Ep <- E0[p_idx, , drop = FALSE] * sw; Ep_r <- Ep - Q0 %*% crossprod(Q0, Ep); sr_b <- sum(Ep_r^2)
+    r2_b <- if (is.finite(sr_b) && sr_b > 1e-12) sum(as.numeric(crossprod(u_hat, Ep_r))^2) / sr_b else 0.0
+    if (is.finite(r2_b) && r2_b >= (r2_obs - 1e-12)) ge_cnt <- ge_cnt + 1L
+  }
+  list(r2_within = r2_obs, p_within = (1.0 + ge_cnt) / (B_n + 1.0))
 }
 
 .resolve_step04_allometry_cohort <- function(morpho_df, sym_names) {

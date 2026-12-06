@@ -152,12 +152,13 @@ def render_complex_resolution_markdown(
     if s6_diag_rows:
         oof_acc = _nz(s6.get("oof_lineage_morph_acc")) or _nz(s6_diag_rows[0].get("global_oof_morph_accuracy")) or "N/A"
         lin_calls = "; ".join(
-            f"`{r.get('candidate_lineage', '')}` -> `{r.get('recommended_rank', '')}` (held-out morph recall = {r.get('oof_morph_recall', 'N/A')})"
+            f"`{r.get('candidate_lineage', '')}` -> `{r.get('recommended_rank', '')}` "
+            f"(conformal sep = {r.get('conformal_singleton_sep_rate') or r.get('oof_morph_recall', 'N/A')}, held-out recall = {r.get('oof_morph_recall', 'N/A')})"
             for r in s6_diag_rows
             if _nz(r.get("candidate_lineage"))
         )
         s6_bullet = (
-            f"* **Candidate Lineage Diagnosability (Stage 6, 75% Rule Check):** "
+            f"* **Candidate Lineage Diagnosability (Stage 6, Conformal & Non-Clinal Gate):** "
             f"Global spatially blocked morphological accuracy = {oof_acc}. {lin_calls}."
         )
 
@@ -226,15 +227,18 @@ def render_complex_resolution_markdown(
             "",
             "## 3. Stage 6 Candidate Lineage Diagnosability and Key Characters",
             "",
-            f"| Candidate Lineage | Plants (Gold+Silver) | Morph Recall (75% Gate) | {h_ax1} | {h_ax2} | Available Basionym | Recommended Rank |",
+            f"| Candidate Lineage | Plants (Gold+Silver) | Conformal Sep. (OOF Recall) | {h_ax1} | {h_ax2} | Available Basionym | Recommended Rank |",
             "| :--- | ---: | ---: | ---: | ---: | :--- | :--- |",
         ])
         for dr in s6_diag_rows:
             v1 = _nz(dr.get("top_sep_axis1_median")) if has_dyn_ax else _nz(dr.get("median_soil_sand_pct"))
             v2 = _nz(dr.get("top_sep_axis2_median")) if has_dyn_ax else _nz(dr.get("median_soil_ph"))
+            conf_s = _nz(dr.get("conformal_singleton_sep_rate"))
+            rec_s = _nz(dr.get("oof_morph_recall")) or "N/A"
+            morph_cell = f"{conf_s} ({rec_s})" if conf_s else rec_s
             md_lines.append(
                 f"| `{dr.get('candidate_lineage', '')}` | {dr.get('n_plants', 0)} ({dr.get('n_gold_silver', 0)}) | "
-                f"{dr.get('oof_morph_recall', 'N/A')} | {v1 or 'N/A'} | {v2 or 'N/A'} | "
+                f"{morph_cell} | {v1 or 'N/A'} | {v2 or 'N/A'} | "
                 f"{dr.get('available_basionym', 'Unassigned')} | `{dr.get('recommended_rank', '')}` |"
             )
         if s6_pair_rows:
@@ -243,7 +247,8 @@ def render_complex_resolution_markdown(
                 md_lines.append(
                     f"* `{pr_w.get('lineage_a', '')}` vs. `{pr_w.get('lineage_b', '')}`: "
                     f"held-out morph accuracy = {pr_w.get('pairwise_oof_acc', 'N/A')} "
-                    f"(Mahalanobis D = {pr_w.get('mahalanobis_d', 'N/A')}, IQR separated = {pr_w.get('patten_unitt_iqr_sep', 'FALSE')}); "
+                    f"(Mahalanobis D = {pr_w.get('mahalanobis_d', 'N/A')}, ZJ tol sep = {pr_w.get('zj_multivar_tol_sep', 'FALSE')}, "
+                    f"non-clinal step p = {pr_w.get('non_clinal_step_p', 'N/A')}, IQR separated = {pr_w.get('iqr_non_overlap', 'FALSE')}); "
                     f"soil overlap D_edaph = {pr_w.get('d_edaph', 'N/A')}; climate overlap D_clim = {pr_w.get('d_clim', 'N/A')}; "
                     f"flowering shift = {pr_w.get('delta_hopkins_doy_days', 'N/A')} days."
                 )

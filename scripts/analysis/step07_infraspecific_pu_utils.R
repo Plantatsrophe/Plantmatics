@@ -341,6 +341,7 @@ build_concept_pu_partition <- function(df, concept_row, vhc_df, focal_taxon, mor
     n_phys_sheets = n_phys_sheets,
     n_phys_otus = n_phys_otus,
     n_topo_otus = length(idx_topo),
-    sym_ecoregions = sym_regs
+    sym_ecoregions = sym_regs,
+    in_sym_zone = in_sym_zone
   )
 }

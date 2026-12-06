@@ -14,24 +14,12 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 .barve_m_epa_cache <- new.env(hash = TRUE, parent = emptyenv())
 
 .load_epa_l3_sf_cached <- function(env_dir = "data/environmental") {
-  key <- normalizePath(env_dir, winslash = "/", mustWork = FALSE)
-  hit <- get0(key, envir = .barve_m_epa_cache, inherits = FALSE)
-  if (!is.null(hit)) return(hit)
-  if (!requireNamespace("sf", quietly = TRUE)) return(NULL)
-  cands <- c(
-    file.path(env_dir, "epa_ecoregions_l3", "us_eco_l3.gpkg"),
-    file.path(env_dir, "epa_ecoregions_l3", "us_eco_l3.geojson"),
-    "data/environmental/epa_ecoregions_l3/us_eco_l3.gpkg"
-  )
-  hit_p <- cands[file.exists(cands)][1L]
-  if (is.na(hit_p) || !nzchar(hit_p)) return(NULL)
-  res <- tryCatch({
-    old_s2 <- sf::sf_use_s2(FALSE); on.exit(sf::sf_use_s2(old_s2), add = TRUE)
-    s <- sf::st_read(hit_p, quiet = TRUE)
-    sf::st_transform(sf::st_make_valid(s), 4326L)
-  }, error = function(e) NULL)
-  if (!is.null(res)) assign(key, res, envir = .barve_m_epa_cache)
-  res
+  key <- normalizePath(env_dir, winslash = "/", mustWork = FALSE); hit <- get0(key, envir = .barve_m_epa_cache, inherits = FALSE)
+  if (!is.null(hit)) return(hit); if (!requireNamespace("sf", quietly = TRUE)) return(NULL)
+  cands <- c(file.path(env_dir, "epa_ecoregions_l3", "us_eco_l3.gpkg"), file.path(env_dir, "epa_ecoregions_l3", "us_eco_l3.geojson"), "data/environmental/epa_ecoregions_l3/us_eco_l3.gpkg")
+  hit_p <- cands[file.exists(cands)][1L]; if (is.na(hit_p) || !nzchar(hit_p)) return(NULL)
+  res <- tryCatch({ old_s2 <- sf::sf_use_s2(FALSE); on.exit(sf::sf_use_s2(old_s2), add = TRUE); sf::st_transform(sf::st_make_valid(sf::st_read(hit_p, quiet = TRUE)), 4326L) }, error = function(e) NULL)
+  if (!is.null(res)) assign(key, res, envir = .barve_m_epa_cache); res
 }
 
 .sample_barve_m_coords <- function(coords_pres, n_bg = 600L, buffer_km = 150.0, env_dir = "data/environmental", seed = 42L) {
@@ -114,35 +102,15 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   # 2. SOLUS100 100 m soil & bedrock layers
   sol_d <- file.path(env_dir, "solus_100m")
   if (dir.exists(sol_d)) {
-    sf_t <- list.files(sol_d, pattern = "\\.(tif|tiff)$", full.names = TRUE, ignore.case = TRUE)
-    bn_s <- basename(sf_t)
-    sol_map <- list(
-      fine_soil_ph = list(pat = "^ph1to1h2o_5_cm", sc = 100.0),
-      fine_soil_sand = list(pat = "^sandtotal_5_cm", sc = 1.0),
-      fine_soil_clay = list(pat = "^claytotal_5_cm", sc = 1.0),
-      soil_silt_pct = list(pat = "^silttotal_5_cm", sc = 1.0),
-      fine_soil_cec = list(pat = "^cec7_5_cm", sc = 10.0),
-      fine_cfvo_pct = list(pat = "^fragvol_5_cm", sc = 1.0),
-      fine_bedrock_depth_cm = list(pat = "anylithicdpt", sc = 1.0)
-    )
+    sf_t <- list.files(sol_d, pattern = "\\.(tif|tiff)$", full.names = TRUE, ignore.case = TRUE); bn_s <- basename(sf_t)
+    sol_map <- list(fine_soil_ph = list(pat = "^ph1to1h2o_5_cm", sc = 100.0), fine_soil_sand = list(pat = "^sandtotal_5_cm", sc = 1.0), fine_soil_clay = list(pat = "^claytotal_5_cm", sc = 1.0), soil_silt_pct = list(pat = "^silttotal_5_cm", sc = 1.0), fine_soil_cec = list(pat = "^cec7_5_cm", sc = 10.0), fine_cfvo_pct = list(pat = "^fragvol_5_cm", sc = 1.0), fine_bedrock_depth_cm = list(pat = "anylithicdpt", sc = 1.0))
     for (nm in intersect(names(sol_map), pred_cols)) {
       hit <- sf_t[grepl(sol_map[[nm]]$pat, bn_s, ignore.case = TRUE)]
-      if (length(hit) > 0L) {
-        vv <- ext_one(hit[1L])
-        if (sol_map[[nm]]$sc > 1.0) {
-          fin <- vv[is.finite(vv)]
-          if (length(fin) > 0L && stats::median(fin) > (if (nm == "fine_soil_ph") 14.5 else 90.0)) vv <- vv / sol_map[[nm]]$sc
-        }
-        out[[nm]] <- vv
-      }
+      if (length(hit) > 0L) { vv <- ext_one(hit[1L]); if (sol_map[[nm]]$sc > 1.0) { fin <- vv[is.finite(vv)]; if (length(fin) > 0L && stats::median(fin) > (if (nm == "fine_soil_ph") 14.5 else 90.0)) vv <- vv / sol_map[[nm]]$sc }; out[[nm]] <- vv }
     }
     if (any(c("ilr_texture_1", "ilr_texture_2") %in% pred_cols) && exists("compute_soil_texture_log_ratios", mode = "function")) {
       sa_h <- sf_t[grepl("^sandtotal_5_cm", bn_s, ignore.case = TRUE)]; cl_h <- sf_t[grepl("^claytotal_5_cm", bn_s, ignore.case = TRUE)]; si_h <- sf_t[grepl("^silttotal_5_cm", bn_s, ignore.case = TRUE)]
-      if (length(sa_h) > 0L && length(cl_h) > 0L) {
-        ilr <- compute_soil_texture_log_ratios(ext_one(sa_h[1L]), ext_one(cl_h[1L]), silt_pct = if (length(si_h) > 0L) ext_one(si_h[1L]) else NULL)
-        if ("ilr_texture_1" %in% pred_cols) out$ilr_texture_1 <- ilr$ilr_texture_1
-        if ("ilr_texture_2" %in% pred_cols) out$ilr_texture_2 <- ilr$ilr_texture_2
-      }
+      if (length(sa_h) > 0L && length(cl_h) > 0L) { ilr <- compute_soil_texture_log_ratios(ext_one(sa_h[1L]), ext_one(cl_h[1L]), silt_pct = if (length(si_h) > 0L) ext_one(si_h[1L]) else NULL); if ("ilr_texture_1" %in% pred_cols) out$ilr_texture_1 <- ilr$ilr_texture_1; if ("ilr_texture_2" %in% pred_cols) out$ilr_texture_2 <- ilr$ilr_texture_2 }
     }
     if ("lithic_outcrop_index" %in% pred_cols && ("fine_bedrock_depth_cm" %in% names(out) || length(sf_t[grepl("anylithicdpt", bn_s, ignore.case = TRUE)]) > 0L)) {
       bd_v <- if ("fine_bedrock_depth_cm" %in% names(out) && any(is.finite(out$fine_bedrock_depth_cm))) out$fine_bedrock_depth_cm else ext_one(sf_t[grepl("anylithicdpt", bn_s, ignore.case = TRUE)][1L])
@@ -175,65 +143,54 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   out
 }
 
-sample_barve_accessible_background_m <- function(
-  coords_pres,
-  pred_cols,
-  env_dir = "data/environmental",
-  n_bg = 600L,
-  buffer_km = 150.0,
-  seed = 42L,
-  target_group_coords = NULL,
-  demo = FALSE
-) {
+sample_barve_accessible_background_m <- function(coords_pres, pred_cols, env_dir = "data/environmental", n_bg = 600L, buffer_km = 150.0, seed = 42L, target_group_coords = NULL, demo = FALSE) {
   if (isTRUE(demo)) return(NULL)
   bg_coords <- if (!is.null(target_group_coords) && is.matrix(target_group_coords) && nrow(target_group_coords) >= 40L) {
     rng_fn <- function(s, ex) if (exists("with_preserved_rng_seed_r", mode = "function")) with_preserved_rng_seed_r(s, ex) else { set.seed(as.integer(s)); force(ex) }
-    rng_fn(seed, {
-      nr <- nrow(target_group_coords)
-      target_group_coords[sample.int(nr, min(nr, as.integer(n_bg))), , drop = FALSE]
-    })
-  } else {
-    .sample_barve_m_coords(coords_pres, n_bg = n_bg, buffer_km = buffer_km, env_dir = env_dir, seed = seed)
-  }
+    rng_fn(seed, { nr <- nrow(target_group_coords); target_group_coords[sample.int(nr, min(nr, as.integer(n_bg))), , drop = FALSE] })
+  } else .sample_barve_m_coords(coords_pres, n_bg = n_bg, buffer_km = buffer_km, env_dir = env_dir, seed = seed)
   if (nrow(bg_coords) < 15L) return(NULL)
-  X_bg_df <- .extract_real_raster_env_at_coords(bg_coords, pred_cols, env_dir = env_dir)
+  X_bg_df <- if (exists("extract_derived_background_m_predictors", mode = "function")) { ext_d <- tryCatch(extract_derived_background_m_predictors(bg_coords, pred_cols, env_dir = env_dir), error = function(e) NULL); if (is.list(ext_d)) ext_d$X_bg_df else NULL } else .extract_real_raster_env_at_coords(bg_coords, pred_cols, env_dir = env_dir)
   if (is.null(X_bg_df)) return(NULL)
   avail <- pred_cols[vapply(pred_cols, function(cc) sum(is.finite(X_bg_df[[cc]])) >= max(15L, as.integer(0.35 * nrow(X_bg_df))), logical(1))]
   if (length(avail) == 0L) return(NULL)
-  for (cc in avail) {
-    v <- X_bg_df[[cc]]; m <- stats::median(v[is.finite(v)], na.rm = TRUE)
-    if (is.finite(m)) X_bg_df[[cc]][!is.finite(v)] <- m
-  }
-  X_mat <- as.matrix(X_bg_df[, avail, drop = FALSE]); storage.mode(X_mat) <- "double"
-  ok_r <- rowSums(!is.finite(X_mat)) == 0L
+  for (cc in avail) { v <- X_bg_df[[cc]]; m <- stats::median(v[is.finite(v)], na.rm = TRUE); if (is.finite(m)) X_bg_df[[cc]][!is.finite(v)] <- m }
+  X_mat <- as.matrix(X_bg_df[, avail, drop = FALSE]); storage.mode(X_mat) <- "double"; ok_r <- rowSums(!is.finite(X_mat)) == 0L
   if (sum(ok_r) < 15L) return(NULL)
   list(coords = bg_coords[ok_r, , drop = FALSE], X_bg = X_mat[ok_r, , drop = FALSE], avail_cols = avail, background_source = "Barve_M_Real_Rasters")
 }
 
-.regularized_cov_nd <- function(X) {
+.regularized_cov_nd <- function(X, w = NULL) {
   X <- as.matrix(X); storage.mode(X) <- "double"; d <- ncol(X)
-  S <- if (nrow(X) >= 3L) stats::cov(X) else diag(1.0, d)
-  S[!is.finite(S)] <- 0.0
-  dg <- pmax(diag(S), 1e-4)
+  S <- if (nrow(X) >= 3L) {
+    if (!is.null(w) && length(w) == nrow(X) && sum(w, na.rm = TRUE) > 1e-8) {
+      wn <- as.numeric(w); wn[!is.finite(wn) | wn <= 0.0] <- 0.0; wn <- wn / sum(wn)
+      Xc <- sweep(X, 2L, colSums(X * wn), "-"); den <- max(1e-6, 1.0 - sum(wn^2)); crossprod(Xc * sqrt(wn)) / den
+    } else stats::cov(X)
+  } else diag(1.0, d)
+  S[!is.finite(S)] <- 0.0; dg <- pmax(diag(S), 1e-4)
   0.90 * S + 0.10 * diag(dg, d, d) + diag(1e-4, d, d)
 }
 
-.fit_hv_gmm_comps <- function(X, allow_mix = TRUE, G_cand = 1:2) {
-  d <- ncol(X); mk1 <- function(Xm) { S <- .regularized_cov_nd(Xm); iS <- tryCatch(solve(S), error = function(e) solve(S + diag(1e-3, d))); list(list(pi = 1.0, mu = colMeans(Xm), S = S, invS = iS, ldet = as.numeric(determinant(S, logarithm = TRUE)$modulus))) }
-  if (!isTRUE(allow_mix) || max(G_cand) < 2L || nrow(X) < max(16L, 3L * d) || !requireNamespace("mclust", quietly = TRUE)) return(mk1(X))
+.fit_hv_gmm_comps <- function(X, allow_mix = FALSE, G_cand = 1:2, w = NULL) {
+  d <- ncol(X)
+  w_mu <- function(Xm, wm) if (!is.null(wm) && length(wm) == nrow(Xm) && sum(wm) > 1e-8) colSums(Xm * (wm / sum(wm))) else colMeans(Xm)
+  mk1 <- function(Xm, wm = NULL) { S <- .regularized_cov_nd(Xm, wm); iS <- tryCatch(solve(S), error = function(e) solve(S + diag(1e-3, d))); list(list(pi = 1.0, mu = w_mu(Xm, wm), S = S, invS = iS, ldet = as.numeric(determinant(S, logarithm = TRUE)$modulus))) }
+  if (!isTRUE(allow_mix) || max(G_cand) < 2L || nrow(X) < max(16L, 3L * d) || !requireNamespace("mclust", quietly = TRUE)) return(mk1(X, w))
   f1 <- tryCatch(mclust::Mclust(X, G = 1L, verbose = FALSE), error = function(e) NULL)
   f2 <- tryCatch(mclust::Mclust(X, G = 2L, verbose = FALSE), error = function(e) NULL)
-  if (is.null(f1) || is.null(f2) || !is.finite(f1$bic) || !is.finite(f2$bic) || (f2$bic - f1$bic) < 10.0) return(mk1(X))
+  if (is.null(f1) || is.null(f2) || !is.finite(f1$bic) || !is.finite(f2$bic) || (f2$bic - f1$bic) < 10.0) return(mk1(X, w))
   cl <- as.integer(f2$classification); tb <- table(cl)
-  if (length(tb) < 2L || min(tb) < max(4L, d + 1L)) return(mk1(X))
-  lapply(1:2, function(g) { Xg <- X[cl == g, , drop = FALSE]; S <- .regularized_cov_nd(Xg); iS <- tryCatch(solve(S), error = function(e) solve(S + diag(1e-3, d))); list(pi = nrow(Xg) / nrow(X), mu = colMeans(Xg), S = S, invS = iS, ldet = as.numeric(determinant(S, logarithm = TRUE)$modulus)) })
+  if (length(tb) < 2L || min(tb) < max(4L, d + 1L)) return(mk1(X, w))
+  lapply(1:2, function(g) { ig <- which(cl == g); Xg <- X[ig, , drop = FALSE]; wg <- if (!is.null(w)) w[ig] else NULL; S <- .regularized_cov_nd(Xg, wg); iS <- tryCatch(solve(S), error = function(e) solve(S + diag(1e-3, d))); list(pi = nrow(Xg) / nrow(X), mu = w_mu(Xg, wg), S = S, invS = iS, ldet = as.numeric(determinant(S, logarithm = TRUE)$modulus)) })
 }
 
-compute_nd_hypervolume_overlap <- function(X1, X2, n_mc = 4000L, seed = 42L, allow_mixture = TRUE, G = 1:2) {
+compute_nd_hypervolume_overlap <- function(X1, X2, n_mc = 4000L, seed = 42L, allow_mixture = FALSE, G = 1:2, w1 = NULL, w2 = NULL) {
   X1 <- as.matrix(X1); X2 <- as.matrix(X2); storage.mode(X1) <- "double"; storage.mode(X2) <- "double"; d <- ncol(X1)
   if (nrow(X1) < 3L || nrow(X2) < 3L || d < 1L) return(list(BC_nd = NA_real_, Mahal_D_nd = NA_real_, Sorensen_HV = NA_real_, Jaccard_HV = NA_real_, HV_Beta_Total = NA_real_, HV_Beta_Repl = NA_real_, HV_Beta_Rich = NA_real_))
-  m1 <- colMeans(X1); m2 <- colMeans(X2); dm <- m1 - m2
-  S1 <- .regularized_cov_nd(X1); S2 <- .regularized_cov_nd(X2); S <- 0.5 * (S1 + S2)
+  m1 <- if (!is.null(w1) && length(w1) == nrow(X1) && sum(w1) > 1e-8) colSums(X1 * (w1 / sum(w1))) else colMeans(X1)
+  m2 <- if (!is.null(w2) && length(w2) == nrow(X2) && sum(w2) > 1e-8) colSums(X2 * (w2 / sum(w2))) else colMeans(X2)
+  dm <- m1 - m2; S1 <- .regularized_cov_nd(X1, w1); S2 <- .regularized_cov_nd(X2, w2); S <- 0.5 * (S1 + S2)
   invS <- tryCatch(solve(S), error = function(e) solve(S + diag(1e-3, d))); q_form <- max(0.0, as.numeric(t(dm) %*% invS %*% dm))
   detS <- as.numeric(determinant(S, logarithm = TRUE)$modulus); det1 <- as.numeric(determinant(S1, logarithm = TRUE)$modulus); det2 <- as.numeric(determinant(S2, logarithm = TRUE)$modulus)
   bc_val <- max(0.0, min(1.0, exp(-(0.125 * q_form + 0.5 * (detS - 0.5 * det1 - 0.5 * det2))))); mahal_d <- sqrt(q_form)
@@ -241,7 +198,7 @@ compute_nd_hypervolume_overlap <- function(X1, X2, n_mc = 4000L, seed = 42L, all
   os <- if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) get(".Random.seed", envir = .GlobalEnv) else NULL
   set.seed(as.integer(seed)); on.exit({ if (!is.null(os)) assign(".Random.seed", os, envir = .GlobalEnv) }, add = TRUE)
   chi_cut <- stats::qchisq(0.95, df = d); n_half <- max(500L, as.integer(round(n_mc / 2L)))
-  c1 <- .fit_hv_gmm_comps(X1, allow_mixture, G); c2 <- .fit_hv_gmm_comps(X2, allow_mixture, G)
+  c1 <- .fit_hv_gmm_comps(X1, allow_mixture, G, w1); c2 <- .fit_hv_gmm_comps(X2, allow_mixture, G, w2)
   sample_ell <- function(mu, Sm, n_s) {
     eg <- eigen(Sm, symmetric = TRUE); L <- eg$vectors %*% diag(sqrt(pmax(eg$values, 1e-6)), d, d)
     Z <- matrix(stats::rnorm(n_s * d), nrow = n_s, ncol = d); r_u <- (stats::runif(n_s)^(1.0 / d)) * sqrt(chi_cut)
@@ -327,20 +284,52 @@ run_nd_hypervolume_niche_tests <- function(
     }
   }
 
+  # Accessible-M inverse-availability density weighting & gathering/spatial-deme permutation blocks
+  w_inv <- rep(1.0, nrow(sub_d))
+  lon_s <- if ("longitude" %in% names(sub_d)) suppressWarnings(as.numeric(sub_d$longitude)) else if ("decimalLongitude" %in% names(sub_d)) suppressWarnings(as.numeric(sub_d$decimalLongitude)) else rep(NA_real_, nrow(sub_d))
+  lat_s <- if ("latitude" %in% names(sub_d)) suppressWarnings(as.numeric(sub_d$latitude)) else if ("decimalLatitude" %in% names(sub_d)) suppressWarnings(as.numeric(sub_d$decimalLatitude)) else rep(NA_real_, nrow(sub_d))
+  has_geo_s <- is.finite(lon_s) & is.finite(lat_s)
+  if (!isTRUE(demo) && !is.null(env_dir) && nzchar(env_dir) && dir.exists(env_dir) && sum(has_geo_s) >= 8L) {
+    bm_hv <- tryCatch(sample_barve_accessible_background_m(cbind(lon_s[has_geo_s], lat_s[has_geo_s]), nc_ok, env_dir = env_dir, n_bg = 600L, seed = seed, demo = FALSE), error = function(e) NULL)
+    if (!is.null(bm_hv) && is.matrix(bm_hv$X_bg) && nrow(bm_hv$X_bg) >= 30L) {
+      sh_m <- intersect(nc_ok, colnames(bm_hv$X_bg))
+      if (length(sh_m) >= 2L) {
+        Xo <- as.matrix(X_df[, sh_m, drop = FALSE]); Xm <- bm_hv$X_bg[, sh_m, drop = FALSE]
+        mu_m <- colMeans(Xm); sd_m <- pmax(apply(Xm, 2L, stats::sd), 1e-6)
+        Zo <- sweep(sweep(Xo, 2L, mu_m, "-"), 2L, sd_m, "/"); Zm <- sweep(sweep(Xm, 2L, mu_m, "-"), 2L, sd_m, "/")
+        h_bw <- nrow(Zm)^(-1.0 / (ncol(Zm) + 4.0))
+        f_m <- vapply(seq_len(nrow(Zo)), function(r) mean(exp(-0.5 * rowSums(sweep(Zm, 2L, Zo[r, ], "-")^2) / max(h_bw^2, 1e-4))), numeric(1))
+        q05 <- max(1e-12, as.numeric(stats::quantile(f_m, 0.05, na.rm = TRUE)))
+        w_raw <- 1.0 / pmax(f_m, q05); w_inv <- pmin(4.0, pmax(0.25, w_raw / max(mean(w_raw), 1e-8)))
+      }
+    }
+  }
+  blk_s <- ifelse(has_geo_s, paste0(floor(lat_s / 0.08983), "_", floor(lon_s / (0.08983 / pmax(0.25, cos(lat_s * pi / 180.0))))), paste0("r_", seq_len(nrow(sub_d))))
+  if ("exsiccatae_key" %in% names(sub_d)) { ek <- trimws(as.character(sub_d$exsiccatae_key)); has_ek <- !is.na(ek) & nzchar(ek); blk_s[has_ek] <- paste0("ex_", ek[has_ek]) }
+
   pairs_list <- list()
   for (i in seq_len(length(valid_g) - 1L)) for (j in seq(i + 1L, length(valid_g))) pairs_list[[length(pairs_list) + 1L]] <- c(valid_g[i], valid_g[j])
   rng_fn <- function(s, ex) if (exists("with_preserved_rng_seed_r", mode = "function")) with_preserved_rng_seed_r(s, ex) else { set.seed(as.integer(s)); force(ex) }
+  allow_mix_sym <- FALSE
   eval_pair <- function(pr_idx) {
     t1 <- pairs_list[[pr_idx]][1L]; t2 <- pairs_list[[pr_idx]][2L]
     i1 <- which(g_sub == t1); i2 <- which(g_sub == t2)
-    X1 <- ord_coords[i1, , drop = FALSE]; X2 <- ord_coords[i2, , drop = FALSE]
-    obs <- compute_nd_hypervolume_overlap(X1, X2, n_mc = 3000L, seed = seed + pr_idx)
+    X1 <- ord_coords[i1, , drop = FALSE]; X2 <- ord_coords[i2, , drop = FALSE]; w1 <- w_inv[i1]; w2 <- w_inv[i2]
+    obs <- compute_nd_hypervolume_overlap(X1, X2, n_mc = 3000L, seed = seed + pr_idx, allow_mixture = allow_mix_sym, w1 = w1, w2 = w2)
     p_eq <- if (as.integer(n_perm) <= 0L) NA_real_ else {
-      n_p <- max(19L, as.integer(n_perm)); X_pool <- rbind(X1, X2); n1 <- nrow(X1); n_tot <- nrow(X_pool)
-      s1_list <- rng_fn(as.integer(seed + pr_idx * 31L), lapply(seq_len(n_p), function(b) sample.int(n_tot, n1)))
+      n_p <- max(19L, as.integer(n_perm)); X_pool <- rbind(X1, X2); w_pool <- c(w1, w2); n1 <- nrow(X1); n_tot <- nrow(X_pool)
+      pb_vec <- c(blk_s[i1], blk_s[i2]); u_pb <- unique(pb_vec); blk_idx <- split(seq_len(n_tot), pb_vec)
+      s1_list <- rng_fn(as.integer(seed + pr_idx * 31L), lapply(seq_len(n_p), function(b) {
+        if (length(u_pb) >= 4L) {
+          ord_b <- sample(u_pb); s1 <- integer(0)
+          for (bk in ord_b) { cand <- c(s1, blk_idx[[bk]]); if (length(s1) >= 3L && abs(length(cand) - n1) > abs(length(s1) - n1)) break; s1 <- cand; if (length(s1) >= (n_tot - 3L)) break }
+          if (length(s1) >= 3L && (n_tot - length(s1)) >= 3L) return(s1)
+        }
+        sample.int(n_tot, n1)
+      }))
       ev_perm <- function(b) {
         s1 <- s1_list[[b]]; s2 <- setdiff(seq_len(n_tot), s1)
-        compute_nd_hypervolume_overlap(X_pool[s1, , drop = FALSE], X_pool[s2, , drop = FALSE], n_mc = 400L, seed = seed + b, allow_mixture = FALSE)$BC_nd
+        compute_nd_hypervolume_overlap(X_pool[s1, , drop = FALSE], X_pool[s2, , drop = FALSE], n_mc = 400L, seed = seed + b, allow_mixture = allow_mix_sym, w1 = w_pool[s1], w2 = w_pool[s2])$BC_nd
       }
       nw_p <- if (n_p >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, n_p) else 1L
       perm_bc <- if (nw_p > 1L && exists("packera_mclapply", mode = "function")) unlist(packera_mclapply(seq_len(n_p), ev_perm, mc.cores = nw_p), use.names = FALSE) else vapply(seq_len(n_p), ev_perm, numeric(1))

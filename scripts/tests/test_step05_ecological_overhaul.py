@@ -137,13 +137,14 @@ Z_hv <- rbind(
 )
 hv_res <- compute_nd_hypervolume_overlap(Z_hv[1:n_h, ], Z_hv[(n_h + 1L):(2L * n_h), ], n_mc = 4000L, seed = 42L)
 
-# 6. Zero silent synthetic Gaussian noise in non-demo background generator
+# 6. Zero presence-to-background copying or synthetic noise in non-demo background generator
 bg_nodemo <- .generate_accessible_background_env(
   coords_pres = as.matrix(df_az[, c("longitude", "latitude")]),
   X_pres = as.matrix(df_az[, c("bio1_temp_mean", "fine_bedrock_depth_cm")]),
   n_bg = 60L, seed = 42L, env_dir = empty_env_dir, demo = FALSE
 )
-bg_all_empirical <- all(bg_nodemo$X_bg[, 1L] %in% df_az$bio1_temp_mean) && all(bg_nodemo$X_bg[, 2L] %in% df_az$fine_bedrock_depth_cm)
+bg_no_leak_empty <- (ncol(bg_nodemo$X_bg) == 0L) && identical(as.character(bg_nodemo$background_source), "No_Rasters_Unavailable")
+famd_cat_stripped <- length(famd_az$metrics$cat_predictors) == 0L
 
 # 7. Narrow-endemic within-range spatial CV & Foliar IBE in K >= 2 mode
 set.seed(99L)
@@ -222,7 +223,8 @@ jsonlite::write_json(list(
   hv_beta_tot = as.numeric(hv_res$HV_Beta_Total),
   hv_beta_repl = as.numeric(hv_res$HV_Beta_Repl),
   hv_beta_rich = as.numeric(hv_res$HV_Beta_Rich),
-  bg_all_empirical = isTRUE(bg_all_empirical),
+  bg_no_leak_empty = isTRUE(bg_no_leak_empty),
+  famd_cat_stripped = isTRUE(famd_cat_stripped),
   cv_endemic_acc = as.numeric(srf_cv$Endemic_WithinRange_CV_Acc),
   cv_endemic_taxa = as.character(srf_cv$narrow_endemic_taxa),
   cv_has_foliar_ibe = is.data.frame(srf_cv$ibe_summary) && ("Foliar_Morphology_IBE" %in% srf_cv$ibe_summary$Modality),
@@ -303,8 +305,9 @@ class TestStep05EcologicalOverhaul(unittest.TestCase):
         )
         self.assertGreater(float(data["hv_beta_repl"]), 0.50)
 
-        # 6. Zero silent synthetic noise in non-demo background
-        self.assertTrue(bool(data["bg_all_empirical"]))
+        # 6. Zero presence-copy leakage in non-demo background & categorical stripping in continuous FAMD ecotypes
+        self.assertTrue(bool(data["bg_no_leak_empty"]))
+        self.assertTrue(bool(data["famd_cat_stripped"]))
 
         # 7. Narrow-endemic within-range spatial CV & Foliar IBE in K >= 2
         end_taxa = data["cv_endemic_taxa"]

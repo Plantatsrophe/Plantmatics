@@ -1,8 +1,8 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # Module: scripts/analysis/step07_diagnosability_key_utils.R
 # Pure POSIX ERE statistical helpers for Stage 6 Candidate Lineage Diagnosability,
-# 75%-Rule Spatially Blocked Shrinkage CDA, Pairwise Niche Equivalence,
-# Dichotomous Key Character Ranking, and 300-DPI PNG Visualization.
+# Mondrian Conformal Spatially Blocked Shrinkage CDA, Pairwise Niche Equivalence,
+# Non-Clinal Step-Shift Testing, Dichotomous Key Ranking, and 300-DPI PNG Plates.
 
 .nz_s06d <- function(x) {
   if (is.null(x)) return(character(0))
@@ -309,38 +309,17 @@ run_candidate_lineage_oof_cda <- function(df, lineage_vec, morph_cols = NULL, se
     cv2 <- if (ncol(V_re) >= 2L && G >= 3L) as.numeric(X_all_s %*% V_re[, 2L]) else as.numeric(X_all_s[, 1L]); cv2[!is_basal_v] <- NA_real_
   }
 
-  # Pairwise Mahalanobis D, Patten-Unitt IQR separation, and pairwise OOF accuracy
-  pair_rows <- list()
-  pairs <- utils::combn(valid_lin, 2L, simplify = FALSE)
-  for (pr in pairs) {
-    ga <- pr[1L]; gb <- pr[2L]
-    ia <- tr_idx[lineage_vec[tr_idx] == ga]; ib <- tr_idx[lineage_vec[tr_idx] == gb]
-    diff_mu <- mdl_full$mu[ga, ] - mdl_full$mu[gb, ]
-    d2_raw <- max(0.0, as.numeric(t(diff_mu) %*% mdl_full$Sigma_inv %*% diff_mu))
-    p_dim <- ncol(X_all_s)
-    d2_bc <- max(0.0, d2_raw - p_dim * (1.0 / max(2L, length(ia)) + 1.0 / max(2L, length(ib))))
-    w_dir <- as.numeric(mdl_full$Sigma_inv %*% diff_mu)
-    z_a <- as.numeric(X_all_s[ia, , drop = FALSE] %*% w_dir)
-    z_b <- as.numeric(X_all_s[ib, , drop = FALSE] %*% w_dir)
-    if (stats::median(z_a) < stats::median(z_b)) { tmp_z <- z_a; z_a <- z_b; z_b <- tmp_z }
-    iqr_sep <- as.numeric(stats::quantile(z_a, 0.25, na.rm = TRUE)) > as.numeric(stats::quantile(z_b, 0.75, na.rm = TRUE))
-    pu_d75_90 <- (mean(z_a) - stats::qt(0.75, df = max(2L, length(z_a) - 1L)) * stats::sd(z_a)) -
-      (mean(z_b) + stats::qt(0.90, df = max(2L, length(z_b) - 1L)) * stats::sd(z_b))
-    loc_a <- which(lineage_vec[tr_idx] == ga); loc_b <- which(lineage_vec[tr_idx] == gb)
-    pa_vs_b <- mean(oof_mat_tr[loc_a, ga] >= oof_mat_tr[loc_a, gb], na.rm = TRUE)
-    pb_vs_a <- mean(oof_mat_tr[loc_b, gb] > oof_mat_tr[loc_b, ga], na.rm = TRUE)
-    pw_oof <- 0.5 * (pa_vs_b + pb_vs_a)
-    pair_rows[[length(pair_rows) + 1L]] <- data.frame(
-      lineage_a = ga, lineage_b = gb, n_a = length(ia), n_b = length(ib),
-      mahalanobis_d = round(sqrt(d2_bc), 3), pairwise_oof_acc = round(pw_oof, 4),
-      patten_unitt_iqr_sep = isTRUE(iqr_sep), patten_unitt_d75_90 = round(pu_d75_90, 3),
-      stringsAsFactors = FALSE
-    )
+  # Out-of-fold Mondrian conformal singleton separation & regime-aware pairwise tests
+  if (!exists("evaluate_stage06_pairwise_conformal_cline_r", mode = "function") && file.exists("scripts/analysis/step07_conformal_cline_utils.R")) {
+    source("scripts/analysis/step07_conformal_cline_utils.R")
   }
+  pw_bundle <- evaluate_stage06_pairwise_conformal_cline_r(df, tr_idx, lineage_vec, valid_lin, oof_mat_tr, mdl_full, X_all_s, lat_v, lon_v, blk_v, seed = seed)
   list(available = TRUE, global_oof_acc = global_oof_acc, recall_by_lin = recall_by_lin,
+       global_conformal_singleton_rate = pw_bundle$conf_res$global_singleton_rate,
+       conformal_singleton_by_lin = pw_bundle$conf_res$singleton_by_class,
        repro_oof_acc = repro_oof_acc, repro_recall_by_lin = repro_recall,
        oof_pred = oof_pred_full, oof_prob = oof_prob_full, cv1 = cv1, cv2 = cv2,
-       pair_df = do.call(rbind, pair_rows))
+       pair_df = pw_bundle$pair_df)
 }
 evaluate_stage06_oof_cda <- run_candidate_lineage_oof_cda
 
@@ -381,7 +360,7 @@ evaluate_stage06_oof_cda <- run_candidate_lineage_oof_cda
 augment_pairwise_niche_and_pheno <- function(df, lineage_vec, pair_df) {
   if (nrow(pair_df) == 0L) return(pair_df)
   clim_cols <- grep("^bio[0-9]+($|_)", names(df), value = TRUE)
-  edaph_cols <- intersect(c("lithic_outcrop_index", "fine_bedrock_depth_cm", "ssurgo_rock_outcrop_pct", "min_bedrock_depth_buffer_cm", "topo_tri_500m", "fine_soil_sand", "fine_soil_ph", "ilr_texture_1", "ilr_texture_2", "topo_slope_deg", "wetland_seepage_index"), names(df))
+  edaph_cols <- intersect(c("lithic_outcrop_index", "fine_bedrock_depth_cm", "topo_tri_500m", "fine_soil_sand", "fine_soil_ph", "ilr_texture_1", "ilr_texture_2", "topo_slope_deg", "wetland_seepage_index", "soil_ca_mg_molar_ratio", "soil_ultramafic_ni_cr_index"), names(df))
   M_clim <- if (length(clim_cols) >= 2L) as.matrix(sapply(clim_cols, function(cl) suppressWarnings(as.numeric(df[[cl]])))) else NULL
   M_edaph <- if (length(edaph_cols) >= 2L) as.matrix(sapply(edaph_cols, function(cl) suppressWarnings(as.numeric(df[[cl]])))) else NULL
   ed_ok <- if ("is_edaphic_eligible_coord" %in% names(df)) (!is.na(df$is_edaphic_eligible_coord) & as.logical(df$is_edaphic_eligible_coord)) else rep(TRUE, nrow(df))
@@ -389,18 +368,23 @@ augment_pairwise_niche_and_pheno <- function(df, lineage_vec, pair_df) {
   anth_v <- if ("is_active_anthesis" %in% names(df)) (!is.na(df$is_active_anthesis) & as.logical(df$is_active_anthesis)) else rep(TRUE, nrow(df))
   lat_v <- if ("decimalLatitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLatitude)) else rep(NA_real_, nrow(df))
   lon_v <- if ("decimalLongitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLongitude)) else rep(NA_real_, nrow(df))
+  dm_all <- if (exists("build_15km_deme_ids_s07", mode = "function")) build_15km_deme_ids_s07(df) else paste0("R_", seq_len(nrow(df)))
 
   lin_ed <- ifelse(ed_ok, lineage_vec, NA_character_)
   eval_p <- function(i) {
     ga <- pair_df$lineage_a[i]; gb <- pair_df$lineage_b[i]
     dc <- if (!is.null(M_clim)) .schoener_d_2d(M_clim, lineage_vec, ga, gb) else NA_real_
     de <- if (!is.null(M_edaph)) .schoener_d_2d(M_edaph, lin_ed, ga, gb) else NA_real_
-    ha <- hop_v[!is.na(lineage_vec) & lineage_vec == ga & anth_v & is.finite(hop_v)]
-    hb <- hop_v[!is.na(lineage_vec) & lineage_vec == gb & anth_v & is.finite(hop_v)]
+    iha <- which(!is.na(lineage_vec) & lineage_vec == ga & anth_v & is.finite(hop_v))
+    ihb <- which(!is.na(lineage_vec) & lineage_vec == gb & anth_v & is.finite(hop_v))
+    ha <- hop_v[iha]; hb <- hop_v[ihb]
     dd <- if (length(ha) >= 3L && length(hb) >= 3L) {
       tha <- atan2(mean(sin(2 * pi * ha / 365.25)), mean(cos(2 * pi * ha / 365.25)))
       thb <- atan2(mean(sin(2 * pi * hb / 365.25)), mean(cos(2 * pi * hb / 365.25)))
       round(abs(atan2(sin(tha - thb), cos(tha - thb))) * 365.25 / (2 * pi), 1)
+    } else NA_real_
+    pp <- if (length(ha) >= 3L && length(hb) >= 3L && exists("deme_blocked_perm_test_2group_r", mode = "function")) {
+      deme_blocked_perm_test_2group_r(c(ha, hb), c(rep(0L, length(ha)), rep(1L, length(hb))), dm_all[c(iha, ihb)], is_circular = TRUE, n_perm = 199L, seed = 42L + i)
     } else NA_real_
     ia <- which(!is.na(lineage_vec) & lineage_vec == ga & is.finite(lat_v) & is.finite(lon_v))
     ib <- which(!is.na(lineage_vec) & lineage_vec == gb & is.finite(lat_v) & is.finite(lon_v))
@@ -412,11 +396,12 @@ augment_pairwise_niche_and_pheno <- function(df, lineage_vec, pair_df) {
       }
       gk <- round(min_d, 1); bt <- if (min_d >= 200.0) "Allopatric_Geographic_Barrier" else "Parapatric_or_Mosaic_Contact"
     }
-    list(dc = dc, de = de, dd = dd, gk = gk, bt = bt)
+    list(dc = dc, de = de, dd = dd, pp = pp, gk = gk, bt = bt)
   }
   nw_p <- if (nrow(pair_df) >= 2L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, nrow(pair_df)) else 1L
   pr_l <- if (nw_p > 1L) packera_mclapply(seq_len(nrow(pair_df)), eval_p, mc.cores = nw_p) else lapply(seq_len(nrow(pair_df)), eval_p)
-  pair_df$d_clim <- vapply(pr_l, `[[`, numeric(1L), "dc"); pair_df$d_edaph <- vapply(pr_l, `[[`, numeric(1L), "de"); pair_df$delta_hopkins_doy_days <- vapply(pr_l, `[[`, numeric(1L), "dd")
+  pair_df$d_clim <- vapply(pr_l, `[[`, numeric(1L), "dc"); pair_df$d_edaph <- vapply(pr_l, `[[`, numeric(1L), "de")
+  pair_df$delta_hopkins_doy_days <- vapply(pr_l, `[[`, numeric(1L), "dd"); pair_df$pheno_deme_perm_p <- round(vapply(pr_l, `[[`, numeric(1L), "pp"), 4)
   pair_df$min_interlineage_gap_km <- vapply(pr_l, `[[`, numeric(1L), "gk"); pair_df$contact_or_barrier_mode <- vapply(pr_l, `[[`, character(1L), "bt"); pair_df
 }
 

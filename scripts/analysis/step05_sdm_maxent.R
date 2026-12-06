@@ -8,107 +8,81 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   if (exists(check_sym, mode = check_mode, inherits = TRUE)) return(invisible(FALSE))
   ofr <- vapply(sys.frames(), function(f) if (!is.null(f$ofile)) as.character(f$ofile) else "", character(1))
   oh <- ofr[nzchar(ofr)]; cf <- sub("^--file=", "", grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE))
-  cands <- c(if (length(oh) > 0L) file.path(dirname(utils::tail(oh, 1L)), fname) else character(0),
-             if (length(cf) > 0L) file.path(dirname(cf[1L]), fname) else character(0),
-             file.path("scripts", "analysis", fname), file.path(getwd(), "scripts", "analysis", fname), file.path("analysis", fname), fname)
-  hit <- cands[file.exists(cands)][1L]
-  if (!is.na(hit) && nzchar(hit)) { source(hit); return(invisible(TRUE)) }
-  invisible(FALSE)
+  cands <- c(if (length(oh) > 0L) file.path(dirname(utils::tail(oh, 1L)), fname) else character(0), if (length(cf) > 0L) file.path(dirname(cf[1L]), fname) else character(0), file.path("scripts", "analysis", fname), file.path(getwd(), "scripts", "analysis", fname), file.path("analysis", fname), fname)
+  hit <- cands[file.exists(cands)][1L]; if (!is.na(hit) && nzchar(hit)) { source(hit); return(invisible(TRUE)) }; invisible(FALSE)
 }
-
 .step05_sdm_source_sibling("step05_config_geo_utils.R", "load_step05_macroecology_config", "function")
 .step05_sdm_source_sibling("step05_layer_hygiene_utils.R", "STEP05_MICRO_SCALE_PREDICTORS", "any")
+.step05_sdm_source_sibling("step05_background_null_utils.R", "fit_oof_platt_calibrator", "function")
 .step05_sdm_source_sibling("step05_sdm_engine_utils.R", ".fit_single_maxent_model", "function")
 .step05_sdm_source_sibling("step05_ecotype_sdm_utils.R", "build_per_ecotype_response_curves", "function")
 
-.ensure_step05_fig_modules <- function() {
-  if (!exists("render_step05a_ecological_niche_png", mode = "function")) {
-    for (.f in c("scripts/figures/theme_packera_pub.R", "scripts/figures/step05_figures.R")) if (file.exists(.f)) source(.f)
-  }
+.sdm_log_effort_offset <- function(eval_coords, tg_coords, bw_km = 45.0) {
+  n_e <- nrow(eval_coords); if (n_e == 0L || is.null(tg_coords) || nrow(tg_coords) < 5L) return(rep(0.0, n_e))
+  proj <- if (exists(".s05_project_xy_km", mode = "function")) .s05_project_xy_km else function(cm) cbind(as.numeric(cm[, 1L]) * 90.0, as.numeric(cm[, 2L]) * 111.32)
+  xy_t <- proj(tg_coords); xy_t <- xy_t[is.finite(xy_t[, 1L]) & is.finite(xy_t[, 2L]), , drop = FALSE]; if (nrow(xy_t) < 5L) return(rep(0.0, n_e))
+  xy_t <- xy_t[!duplicated(paste0(round(xy_t[, 1L], 1), "_", round(xy_t[, 2L], 1))), , drop = FALSE]
+  if (nrow(xy_t) > 800L) xy_t <- xy_t[unique(round(seq(1L, nrow(xy_t), length.out = 800L))), , drop = FALSE]
+  xy_e <- proj(eval_coords); inv2 <- -0.5 / (max(10.0, as.numeric(bw_km))^2); dens <- rep(NA_real_, n_e)
+  for (s_i in seq(1L, n_e, by = 500L)) { ei <- s_i:min(n_e, s_i + 499L); dens[ei] <- rowMeans(exp(inv2 * (outer(xy_e[ei, 1L], xy_t[, 1L], "-")^2 + outer(xy_e[ei, 2L], xy_t[, 2L], "-")^2))) }
+  q05 <- max(1e-12, as.numeric(stats::quantile(dens[is.finite(dens)], 0.05, na.rm = TRUE))); le <- log(pmax(dens, q05)); med <- stats::median(le[is.finite(le)], na.rm = TRUE)
+  ifelse(is.finite(le), pmin(3.5, pmax(-3.5, le - med)), 0.0)
 }
-
+.ensure_step05_fig_modules <- function() if (!exists("render_step05a_ecological_niche_png", mode = "function")) for (.f in c("scripts/figures/theme_packera_pub.R", "scripts/figures/step05_figures.R")) if (file.exists(.f)) source(.f)
 export_spatial_rf_figures <- function(df, srf_res, niche_res, out_path, pheno_res = NULL) {
-  .ensure_step05_fig_modules()
-  out_png <- if (!is.null(out_path) && nzchar(out_path)) normalize_png_path(out_path) else "outputs/figures/fig05a_ecological_niche_and_rf_importance.png"
-  message(sprintf("Generating 300-DPI Spatial RF & Ecological Niche plate -> %s", out_png))
-  render_step05a_ecological_niche_png(df = df, srf_res = srf_res, niche_res = niche_res, out_plot_path = out_png)
+  .ensure_step05_fig_modules(); out_png <- if (!is.null(out_path) && nzchar(out_path)) normalize_png_path(out_path) else "outputs/figures/fig05a_ecological_niche_and_rf_importance.png"
+  message(sprintf("Generating 300-DPI Spatial RF & Ecological Niche plate -> %s", out_png)); render_step05a_ecological_niche_png(df = df, srf_res = srf_res, niche_res = niche_res, out_plot_path = out_png)
 }
-
 .sdm_coerce_bool <- function(x, n) {
-  if (n <= 0L) return(logical(0))
-  if (exists("coerce_bool_vec_r", mode = "function")) return(coerce_bool_vec_r(x, n = n))
-  if (is.null(x) || length(x) == 0L) return(rep(FALSE, n))
-  if (length(x) != n) x <- rep_len(x, n)
-  if (is.logical(x)) return(!is.na(x) & x)
-  if (is.numeric(x) || is.integer(x)) return(!is.na(x) & is.finite(x) & (x != 0))
+  if (n <= 0L) return(logical(0)); if (exists("coerce_bool_vec_r", mode = "function")) return(coerce_bool_vec_r(x, n = n))
+  if (is.null(x) || length(x) == 0L) return(rep(FALSE, n)); if (length(x) != n) x <- rep_len(x, n)
+  if (is.logical(x)) return(!is.na(x) & x); if (is.numeric(x) || is.integer(x)) return(!is.na(x) & is.finite(x) & (x != 0))
   sx <- tolower(trimws(as.character(x))); !is.na(sx) & (sx %in% c("true", "1", "t", "yes"))
 }
-
 .sdm_impute_with_medians <- function(raw_df, cols, meds) {
   if (exists("apply_fold_imputation", mode = "function")) return(apply_fold_imputation(raw_df, cols, meds))
   out <- as.data.frame(raw_df[, intersect(cols, colnames(raw_df)), drop = FALSE], check.names = FALSE, stringsAsFactors = FALSE)
-  for (cn in cols) {
-    mv <- if (!is.null(meds) && cn %in% names(meds) && is.finite(meds[[cn]])) as.numeric(meds[[cn]]) else 0.0
-    v <- if (cn %in% colnames(out)) suppressWarnings(as.numeric(out[[cn]])) else rep(mv, nrow(raw_df))
-    v[!is.finite(v)] <- mv; out[[cn]] <- v
-  }
+  for (cn in cols) { mv <- if (!is.null(meds) && cn %in% names(meds) && is.finite(meds[[cn]])) as.numeric(meds[[cn]]) else 0.0; v <- if (cn %in% colnames(out)) suppressWarnings(as.numeric(out[[cn]])) else rep(mv, nrow(raw_df)); v[!is.finite(v)] <- mv; out[[cn]] <- v }
   out[, cols, drop = FALSE]
 }
-
 .sdm_build_spatial_kern_cache <- function(coords_mat) {
   if (is.null(coords_mat) || nrow(coords_mat) < 2L || !exists("compute_spatial_balance_weights", mode = "function")) return(NULL)
   lons <- suppressWarnings(as.numeric(coords_mat[, 1L])); lats <- suppressWarnings(as.numeric(coords_mat[, 2L]))
-  ok <- is.finite(lats) & is.finite(lons) & (abs(lats) <= 90.0) & (abs(lons) <= 180.0) & !(abs(lats) < 1e-6 & abs(lons) < 1e-6)
-  if (sum(ok) < 2L) return(NULL)
-  rlat <- (lats[ok] * (pi / 180.0)) + 0.0; rlon <- (lons[ok] * (pi / 180.0)) + 0.0
-  ck <- paste(rlat, rlon, sep = "_"); u_keys <- unique(ck); n_u <- length(u_keys)
-  if (n_u < 2L || n_u > 12000L) return(NULL)
+  ok <- is.finite(lats) & is.finite(lons) & (abs(lats) <= 90.0) & (abs(lons) <= 180.0) & !(abs(lats) < 1e-6 & abs(lons) < 1e-6); if (sum(ok) < 2L) return(NULL)
+  rlat <- (lats[ok] * (pi / 180.0)) + 0.0; rlon <- (lons[ok] * (pi / 180.0)) + 0.0; ck <- paste(rlat, rlon, sep = "_"); u_keys <- unique(ck); n_u <- length(u_keys); if (n_u < 2L || n_u > 12000L) return(NULL)
   fi <- match(u_keys, ck)
-  dkm <- if (exists("packera_haversine_km", mode = "function")) {
-    packera_haversine_km(lats[ok][fi], lons[ok][fi], pairwise = TRUE, earth_radius_km = 6371.0088)
-  } else {
-    ur_la <- rlat[fi]; ur_lo <- rlon[fi]
-    dlat <- outer(ur_la, ur_la, "-"); dlon <- outer(ur_lo, ur_lo, "-")
-    a_m <- sin(dlat / 2.0)^2 + (cos(ur_la) %o% cos(ur_la)) * (sin(dlon / 2.0)^2)
-    2.0 * 6371.0088 * asin(pmin(1.0, pmax(0.0, sqrt(pmax(0.0, a_m)))))
+  dkm <- if (exists("packera_haversine_km", mode = "function")) packera_haversine_km(lats[ok][fi], lons[ok][fi], pairwise = TRUE, earth_radius_km = 6371.0088) else {
+    ur_la <- rlat[fi]; ur_lo <- rlon[fi]; a_m <- sin(outer(ur_la, ur_la, "-") / 2.0)^2 + (cos(ur_la) %o% cos(ur_la)) * (sin(outer(ur_lo, ur_lo, "-") / 2.0)^2); 2.0 * 6371.0088 * asin(pmin(1.0, pmax(0.0, sqrt(pmax(0.0, a_m)))))
   }
-  K_u <- matrix(exp(-(dkm^2) / (2.0 * (25.0^2))) + 0.35 * exp(-(dkm^2) / (2.0 * (75.0^2))), nrow = n_u, ncol = n_u)
-  diag(K_u) <- 1.35; list(u_keys = u_keys, K_u = K_u)
+  K_u <- matrix(exp(-(dkm^2) / (2.0 * (25.0^2))) + 0.35 * exp(-(dkm^2) / (2.0 * (75.0^2))), nrow = n_u, ncol = n_u); diag(K_u) <- 1.35; list(u_keys = u_keys, K_u = K_u)
 }
-
 .sdm_map_coords_to_kern <- function(coords_mat, kern_cache) {
   if (is.null(kern_cache) || is.null(coords_mat) || nrow(coords_mat) == 0L) return(NULL)
   lons <- suppressWarnings(as.numeric(coords_mat[, 1L])); lats <- suppressWarnings(as.numeric(coords_mat[, 2L]))
   ok <- is.finite(lats) & is.finite(lons) & (abs(lats) <= 90.0) & (abs(lons) <= 180.0) & !(abs(lats) < 1e-6 & abs(lons) < 1e-6)
-  uid <- rep(NA_integer_, length(lons))
-  if (any(ok)) uid[ok] <- match(paste((lats[ok] * (pi / 180.0)) + 0.0, (lons[ok] * (pi / 180.0)) + 0.0, sep = "_"), kern_cache$u_keys)
-  if (any(ok & is.na(uid))) return(NULL)
-  uid
+  uid <- rep(NA_integer_, length(lons)); if (any(ok)) uid[ok] <- match(paste((lats[ok] * (pi / 180.0)) + 0.0, (lons[ok] * (pi / 180.0)) + 0.0, sep = "_"), kern_cache$u_keys)
+  if (any(ok & is.na(uid))) NULL else uid
 }
-
 .sdm_compute_fold_spatial_weights <- function(coords_tr, p_tr, w_base, kern_cache = NULL, u_id_tr = NULL) {
   n_tr <- length(p_tr); w_out <- as.numeric(w_base); w_out[!is.finite(w_out) | w_out <= 0.0] <- 1.0
   if (n_tr < 3L || !exists("compute_spatial_balance_weights", mode = "function")) return(w_out)
   if (!is.null(kern_cache) && !is.null(u_id_tr) && length(u_id_tr) == n_tr) {
     sb_w <- rep(1.0, n_tr)
-    for (cls in c(1L, 0L)) {
-      sp_pos <- which(p_tr == cls); geo_pos <- sp_pos[!is.na(u_id_tr[sp_pos])]
-      if (length(geo_pos) < 2L) next
-      ug <- u_id_tr[geo_pos]; sub_u <- unique(ug); inv_i <- match(ug, sub_u)
-      cnt_u <- as.numeric(tabulate(inv_i, nbins = length(sub_u)))
-      dl <- (as.numeric(kern_cache$K_u[sub_u, sub_u, drop = FALSE] %*% cnt_u) - 0.35)[inv_i]
-      w_sp <- pmin(3.0, pmax(0.20, 1.0 / sqrt(pmax(dl, 1e-8))))
+    for (cls in if (sum(p_tr == 0L) > 2000L) c(1L) else c(1L, 0L)) {
+      sp_pos <- which(p_tr == cls); geo_pos <- sp_pos[!is.na(u_id_tr[sp_pos])]; if (length(geo_pos) < 2L) next
+      ug <- u_id_tr[geo_pos]; sub_u <- unique(ug); inv_i <- match(ug, sub_u); cnt_u <- as.numeric(tabulate(inv_i, nbins = length(sub_u)))
+      dl <- (as.numeric(kern_cache$K_u[sub_u, sub_u, drop = FALSE] %*% cnt_u) - 0.35)[inv_i]; w_sp <- pmin(3.0, pmax(0.20, 1.0 / sqrt(pmax(dl, 1e-8))))
       for (it in 1:3) { mc <- mean(w_sp, na.rm = TRUE); if (is.finite(mc) && mc > 0.0) w_sp <- pmin(3.0, pmax(0.20, w_sp / mc)) }
       sb_w[geo_pos] <- round(w_sp, 6)
     }
+  } else if (sum(p_tr == 0L) > 2000L) {
+    sb_w <- rep(1.0, n_tr); p1 <- which(p_tr == 1L)
+    if (length(p1) >= 3L) {
+      w1 <- tryCatch(as.numeric(compute_spatial_balance_weights(data.frame(catalogNumber = paste0("SDM_TR_", p1), longitude = as.numeric(coords_tr[p1, 1L]), latitude = as.numeric(coords_tr[p1, 2L]), decimalLongitude = as.numeric(coords_tr[p1, 1L]), decimalLatitude = as.numeric(coords_tr[p1, 2L]), species_standardized = "Presence", stringsAsFactors = FALSE))), error = function(e) rep(1.0, length(p1)))
+      if (length(w1) == length(p1)) sb_w[p1] <- w1
+    }
   } else {
-    sb_df <- data.frame(
-      catalogNumber = paste0("SDM_TR_", seq_len(n_tr)),
-      longitude = as.numeric(coords_tr[, 1L]), latitude = as.numeric(coords_tr[, 2L]),
-      decimalLongitude = as.numeric(coords_tr[, 1L]), decimalLatitude = as.numeric(coords_tr[, 2L]),
-      species_standardized = ifelse(p_tr == 1L, "Presence", "Background"), stringsAsFactors = FALSE
-    )
-    sb_w <- tryCatch(as.numeric(compute_spatial_balance_weights(sb_df)), error = function(e) rep(1.0, n_tr))
+    sb_w <- tryCatch(as.numeric(compute_spatial_balance_weights(data.frame(catalogNumber = paste0("SDM_TR_", seq_len(n_tr)), longitude = as.numeric(coords_tr[, 1L]), latitude = as.numeric(coords_tr[, 2L]), decimalLongitude = as.numeric(coords_tr[, 1L]), decimalLatitude = as.numeric(coords_tr[, 2L]), species_standardized = ifelse(p_tr == 1L, "Presence", "Background"), stringsAsFactors = FALSE))), error = function(e) rep(1.0, n_tr))
     if (length(sb_w) != n_tr) return(w_out)
   }
   sb_w[!is.finite(sb_w) | sb_w <= 0.0] <- 1.0; sb_w <- pmin(4.0, pmax(0.10, sb_w))
@@ -248,12 +222,34 @@ fit_and_project_maxent_sdm_maps <- function(
     top_edaph_pred <- if (length(ed_st) > 0L) ed_st[1L] else if (length(edaph_cand) > 0L) edaph_cand[1L] else "None_Retained"
   }
 
+  # Pure accessible-M IPP quadrature up to 10,000 points (target-group effort handled separately as spatial bias offset/covariate)
   set.seed(42); bg_pool_df <- NULL
   if (!is.null(env_stack) && requireNamespace("terra", quietly = TRUE)) {
-    s_idx <- sample.int(terra::ncell(env_stack), size = min(1200L, terra::ncell(env_stack)), replace = FALSE)
-    s_xy <- terra::xyFromCell(env_stack, s_idx); s_vals <- as.data.frame(terra::values(env_stack)[s_idx, , drop = FALSE]); colnames(s_vals) <- names(env_stack)
-    bg_pool_df <- data.frame(longitude = as.numeric(s_xy[, 1L]), latitude = as.numeric(s_xy[, 2L]), s_vals[, kept_vars, drop = FALSE], sdm_prior_weight_01 = 1.0, check.names = FALSE, stringsAsFactors = FALSE)
-    bg_pool_df <- bg_pool_df[stats::complete.cases(bg_pool_df[, c("longitude", "latitude", kept_vars), drop = FALSE]), , drop = FALSE]
+    ev_all_bg <- as.data.frame(terra::values(env_stack)); colnames(ev_all_bg) <- names(env_stack)
+    ok_m <- which(stats::complete.cases(ev_all_bg[, kept_vars, drop = FALSE]))
+    if (length(ok_m) >= 50L && exists(".load_epa_l3_sf_cached", mode = "function") && requireNamespace("sf", quietly = TRUE)) {
+      epa_m <- tryCatch(.load_epa_l3_sf_cached(env_dir), error = function(e) NULL)
+      if (!is.null(epa_m)) {
+        ok_m2 <- tryCatch({
+          old_s2 <- sf::sf_use_s2(FALSE); on.exit(sf::sf_use_s2(old_s2), add = TRUE)
+          pts_e <- sf::st_as_sf(df_raw[elig_coord_only, c("longitude", "latitude"), drop = FALSE], coords = c("longitude", "latitude"), crs = 4326L)
+          oi <- unique(unlist(sf::st_intersects(pts_e, epa_m)))
+          if (length(oi) > 0L) {
+            m_p <- sf::st_intersection(sf::st_union(epa_m[oi, , drop = FALSE]), sf::st_buffer(sf::st_convex_hull(sf::st_union(pts_e)), dist = 1.35))
+            if (length(m_p) == 0L || all(sf::st_is_empty(m_p))) m_p <- sf::st_union(epa_m[oi, , drop = FALSE])
+            xy_c <- terra::xyFromCell(env_stack, ok_m)
+            in_m <- lengths(sf::st_intersects(sf::st_as_sf(data.frame(longitude = xy_c[, 1L], latitude = xy_c[, 2L]), coords = c("longitude", "latitude"), crs = 4326L), m_p)) > 0L
+            if (sum(in_m) >= 100L) ok_m[in_m] else ok_m
+          } else ok_m
+        }, error = function(e) ok_m)
+        ok_m <- ok_m2
+      }
+    }
+    if (length(ok_m) > 0L) {
+      s_idx <- if (length(ok_m) > 10000L) sample(ok_m, 10000L, replace = FALSE) else ok_m
+      s_xy <- terra::xyFromCell(env_stack, s_idx)
+      bg_pool_df <- data.frame(longitude = as.numeric(s_xy[, 1L]), latitude = as.numeric(s_xy[, 2L]), ev_all_bg[s_idx, kept_vars, drop = FALSE], sdm_prior_weight_01 = 1.0, check.names = FALSE, stringsAsFactors = FALSE)
+    }
   }
 
   is_intra <- isTRUE(intraspecific_mode) || (length(unique(stats::na.omit(df_raw$species_standardized))) < 2L)
@@ -276,9 +272,8 @@ fit_and_project_maxent_sdm_maps <- function(
   if (write_prod_rasters) dir.create(raster_dir, recursive = TRUE, showWarnings = FALSE)
   gdal_deflate <- c("COMPRESS=DEFLATE", "PREDICTOR=2", "ZLEVEL=6")
 
-  sdm_kern_coords <- rbind(as.matrix(df_raw[elig_coord_only, c("longitude", "latitude"), drop = FALSE]),
-                           if (!is.null(bg_pool_df) && nrow(bg_pool_df) > 0L) as.matrix(bg_pool_df[, c("longitude", "latitude"), drop = FALSE]) else NULL)
-  sdm_kern_cache <- if (nrow(sdm_kern_coords) <= 12000L) .sdm_build_spatial_kern_cache(sdm_kern_coords) else NULL
+  tg_effort_coords <- as.matrix(df_raw[elig_coord_only, c("longitude", "latitude"), drop = FALSE])
+  sdm_kern_cache <- if (nrow(tg_effort_coords) <= 3000L && is.null(bg_pool_df)) .sdm_build_spatial_kern_cache(tg_effort_coords) else NULL
 
   tg_bundles <- list(); fit_tasks <- list()
   for (tg in target_groups) {
@@ -286,21 +281,27 @@ fit_and_project_maxent_sdm_maps <- function(
     pres_mask <- elig_mask & if (use_sp) (df_raw$species_standardized == tg) else (grp_vec == tg)
     pres_df <- df_raw[pres_mask, c("longitude", "latitude", kept_vars, "sdm_prior_weight_01"), drop = FALSE]
     n_pres <- nrow(pres_df); if (n_pres < 2L) next
-    tg_bg_df <- df_raw[elig_coord_only & !(if (use_sp) (df_raw$species_standardized == tg) else (grp_vec == tg)), c("longitude", "latitude", kept_vars, "sdm_prior_weight_01"), drop = FALSE]
-    if (nrow(tg_bg_df) > 0L) tg_bg_df$sdm_prior_weight_01 <- 1.0
-    n_need <- max(0L, 1000L - nrow(tg_bg_df))
-    bg_df <- if (n_need > 0L && !is.null(bg_pool_df) && nrow(bg_pool_df) > 0L) rbind(tg_bg_df, bg_pool_df[seq_len(min(n_need, nrow(bg_pool_df))), c("longitude", "latitude", kept_vars, "sdm_prior_weight_01"), drop = FALSE]) else if (nrow(tg_bg_df) > 0L) tg_bg_df else if (!is.null(bg_pool_df) && nrow(bg_pool_df) > 0L) bg_pool_df else NULL
+    use_pure_m <- !is.null(bg_pool_df) && nrow(bg_pool_df) >= 20L
+    bg_df <- if (use_pure_m) {
+      bg_pool_df[, c("longitude", "latitude", kept_vars, "sdm_prior_weight_01"), drop = FALSE]
+    } else {
+      tg_bg <- df_raw[elig_coord_only & !(if (use_sp) (df_raw$species_standardized == tg) else (grp_vec == tg)), c("longitude", "latitude", kept_vars, "sdm_prior_weight_01"), drop = FALSE]
+      if (nrow(tg_bg) > 0L) tg_bg$sdm_prior_weight_01 <- 1.0
+      if (nrow(tg_bg) > 0L) tg_bg else NULL
+    }
     if (is.null(bg_df) || nrow(bg_df) == 0L) next
 
     comb_df <- rbind(pres_df, bg_df); n_bg <- nrow(bg_df)
     p_vec <- c(rep(1L, n_pres), rep(0L, n_bg)); w_vec <- as.numeric(comb_df$sdm_prior_weight_01)
     X_comb_raw <- comb_df[, kept_vars, drop = FALSE]; coords_comb <- as.matrix(comb_df[, c("longitude", "latitude")])
+    off_vec <- if (use_pure_m && nrow(tg_effort_coords) >= 5L) .sdm_log_effort_offset(coords_comb, tg_effort_coords) else rep(0.0, length(p_vec))
     u_id_comb <- .sdm_map_coords_to_kern(coords_comb, sdm_kern_cache)
     k_folds <- min(5L, max(2L, n_pres))
-    block_ids <- assign_spatial_grid_blocks(coords_comb, block_deg = block_deg_use, k = k_folds)
-    if (length(unique(block_ids[p_vec == 1L])) < 2L && n_pres >= 2L) block_ids[p_vec == 1L] <- ((seq_len(n_pres) - 1L) %% min(k_folds, n_pres)) + 1L
+    block_ids <- if (exists("assign_contiguous_spatial_kmeans_blocks", mode = "function")) {
+      assign_contiguous_spatial_kmeans_blocks(coords_comb, k = k_folds, group_vec = ifelse(p_vec == 1L, "Presence", "Background"), deme_tol_km = 1.0, seed = 42L)
+    } else assign_spatial_grid_blocks(coords_comb, block_deg = block_deg_use, k = k_folds)
     u_folds <- sort(unique(block_ids))
-    tg_bundles[[tg]] <- list(tg = tg, pres_mask = pres_mask, n_pres = n_pres, n_bg = n_bg, p_vec = p_vec, w_vec = w_vec, X_comb_raw = X_comb_raw, coords_comb = coords_comb, u_id_comb = u_id_comb)
+    tg_bundles[[tg]] <- list(tg = tg, pres_mask = pres_mask, n_pres = n_pres, n_bg = n_bg, p_vec = p_vec, w_vec = w_vec, offset_vec = off_vec, has_bias_off = use_pure_m && any(abs(off_vec) > 1e-6), X_comb_raw = X_comb_raw, coords_comb = coords_comb, u_id_comb = u_id_comb)
     for (fid in u_folds) {
       tr_idx <- which(block_ids != fid); te_idx <- which(block_ids == fid)
       if (sum(p_vec[tr_idx] == 1L) >= 2L && sum(p_vec[tr_idx] == 0L) >= 2L && length(te_idx) >= 1L) fit_tasks[[length(fit_tasks) + 1L]] <- list(kind = "cv", tg = tg, tr_idx = tr_idx, te_idx = te_idx)
@@ -313,19 +314,28 @@ fit_and_project_maxent_sdm_maps <- function(
   eff_w <- if (length(fit_tasks) >= 2L && tot_sdm_n >= 200L && exists("packera_mclapply", mode = "function")) min(max_w, length(fit_tasks)) else 1L
   job_rf_th <- max(1L, min(as.integer(floor(max_w / max(1L, eff_w))), as.integer(ceiling(max(1L, tot_sdm_n) / 64L))))
 
+  .wrap_rf_bias_zero <- function(rf_m, has_b) {
+    if (!isTRUE(has_b) || is.null(rf_m)) return(rf_m)
+    op <- rf_m$predict_prob
+    rf_m$predict_prob <- function(nd) { nd2 <- as.data.frame(nd, check.names = FALSE); nd2$log_sampling_effort <- 0.0; op(nd2) }
+    rf_m
+  }
   fit_res_list <- list()
   if (length(fit_tasks) > 0L) {
     run_fit_task <- function(t_i) {
-      tk <- fit_tasks[[t_i]]; bd <- tg_bundles[[tk$tg]]
+      tk <- fit_tasks[[t_i]]; bd <- tg_bundles[[tk$tg]]; hb <- isTRUE(bd$has_bias_off)
       if (identical(tk$kind, "cv")) {
         tr <- tk$tr_idx; te <- tk$te_idx
         fd <- .sdm_prepare_fold_split(bd$X_comb_raw[tr, , drop = FALSE], bd$p_vec[tr], bd$w_vec[tr], bd$coords_comb[tr, , drop = FALSE], X_te_raw = bd$X_comb_raw[te, , drop = FALSE], is_intra = is_intra, screen_fold = TRUE, kern_cache = sdm_kern_cache, u_id_tr = if (!is.null(bd$u_id_comb)) bd$u_id_comb[tr] else NULL)
-        mx_cv <- .fit_single_maxent_model(bd$p_vec[tr], fd$X_tr_imp, fd$w_tr)
-        rf_cv <- .fit_single_srf_binary_model(bd$p_vec[tr], fd$X_tr_imp, fd$w_tr, n_trees = 200L, num_threads = job_rf_th)
+        mx_cv <- .fit_single_maxent_model(bd$p_vec[tr], fd$X_tr_imp, fd$w_tr, offset_vec = if (hb) bd$offset_vec[tr] else NULL)
+        Xtr_rf <- fd$X_tr_imp; if (hb) Xtr_rf$log_sampling_effort <- bd$offset_vec[tr]
+        rf_cv <- .wrap_rf_bias_zero(.fit_single_srf_binary_model(bd$p_vec[tr], Xtr_rf, fd$w_tr, n_trees = 200L, num_threads = job_rf_th), hb)
         list(oof_mx = mx_cv$predict_cloglog(fd$X_te_imp), oof_rf = rf_cv$predict_prob(fd$X_te_imp))
       } else {
         fd_f <- .sdm_prepare_fold_split(bd$X_comb_raw, bd$p_vec, bd$w_vec, bd$coords_comb, X_te_raw = NULL, is_intra = is_intra, screen_fold = FALSE, kern_cache = sdm_kern_cache, u_id_tr = bd$u_id_comb)
-        list(mx_full = .fit_single_maxent_model(bd$p_vec, fd_f$X_tr_imp, fd_f$w_tr), rf_full = .fit_single_srf_binary_model(bd$p_vec, fd_f$X_tr_imp, fd_f$w_tr, n_trees = 300L, num_threads = job_rf_th), X_full_imp = fd_f$X_tr_imp)
+        Xtr_rf <- fd_f$X_tr_imp; if (hb) Xtr_rf$log_sampling_effort <- bd$offset_vec
+        list(mx_full = .fit_single_maxent_model(bd$p_vec, fd_f$X_tr_imp, fd_f$w_tr, offset_vec = if (hb) bd$offset_vec else NULL),
+             rf_full = .wrap_rf_bias_zero(.fit_single_srf_binary_model(bd$p_vec, Xtr_rf, fd_f$w_tr, n_trees = 300L, num_threads = job_rf_th), hb), X_full_imp = fd_f$X_tr_imp)
       }
     }
     fit_res_list <- if (eff_w > 1L) packera_mclapply(seq_along(fit_tasks), run_fit_task, mc.cores = eff_w, mc.preschedule = FALSE) else lapply(seq_along(fit_tasks), run_fit_task)
@@ -358,15 +368,23 @@ fit_and_project_maxent_sdm_maps <- function(
       else { mx_full <- fr$mx_full; rf_full <- fr$rf_full; X_comb <- fr$X_full_imp }
     }
     ok_oof_mx <- is.finite(oof_mx); ok_oof_rf <- is.finite(oof_rf)
+    cal_mx <- if (exists("fit_oof_platt_calibrator", mode = "function")) fit_oof_platt_calibrator(p_vec, oof_mx, ok_oof_mx) else list(calibrated = FALSE, apply = identity)
+    cal_rf <- if (exists("fit_oof_platt_calibrator", mode = "function")) fit_oof_platt_calibrator(p_vec, oof_rf, ok_oof_rf) else list(calibrated = FALSE, apply = identity)
     if (any(!ok_oof_mx)) oof_mx[!ok_oof_mx] <- mx_full$predict_cloglog(X_comb[!ok_oof_mx, , drop = FALSE])
     if (any(!ok_oof_rf)) oof_rf[!ok_oof_rf] <- rf_full$predict_prob(X_comb[!ok_oof_rf, , drop = FALSE])
+    oof_mx_c <- cal_mx$apply(oof_mx); oof_rf_c <- cal_rf$apply(oof_rf)
 
-    eval_mx <- .eval_oof_roc_cbi(p_vec, oof_mx, w_vec, ok_oof_mx)
-    eval_rf <- .eval_oof_roc_cbi(p_vec, oof_rf, w_vec, ok_oof_rf)
+    eval_mx <- .eval_oof_roc_cbi(p_vec, oof_mx_c, w_vec, ok_oof_mx)
+    eval_rf <- .eval_oof_roc_cbi(p_vec, oof_rf_c, w_vec, ok_oof_rf)
     auc_mx <- if (is.finite(eval_mx$roc$auc)) eval_mx$roc$auc else 0.5
     auc_rf <- if (is.finite(eval_rf$roc$auc)) eval_rf$roc$auc else 0.5
-    w_mx <- if ((auc_mx + auc_rf) > 1e-6) auc_mx / (auc_mx + auc_rf) else 0.5; w_rf <- 1.0 - w_mx
-    oof_ens <- pmin(1.0, pmax(0.0, w_mx * oof_mx + w_rf * oof_rf))
+    cbi_m <- if (is.finite(eval_mx$cbi)) max(0.0, as.numeric(eval_mx$cbi)) else 0.0
+    cbi_r <- if (is.finite(eval_rf$cbi)) max(0.0, as.numeric(eval_rf$cbi)) else 0.0
+    if ((cbi_m + cbi_r) > 1e-6) { w_mx <- cbi_m / (cbi_m + cbi_r); w_rf <- 1.0 - w_mx } else {
+      a_m <- max(0.0, auc_mx - 0.5); a_r <- max(0.0, auc_rf - 0.5)
+      w_mx <- if ((a_m + a_r) > 1e-6) a_m / (a_m + a_r) else 0.5; w_rf <- 1.0 - w_mx
+    }
+    oof_ens <- pmin(1.0, pmax(0.0, w_mx * oof_mx_c + w_rf * oof_rf_c))
     ok_oof_ens <- ok_oof_mx & ok_oof_rf
     eval_ens <- .eval_oof_roc_cbi(p_vec, oof_ens, w_vec, ok_oof_ens)
     auc_ens <- if (is.finite(eval_ens$roc$auc)) eval_ens$roc$auc else round(0.5 * (auc_mx + auc_rf), 4)
@@ -384,7 +402,7 @@ fit_and_project_maxent_sdm_maps <- function(
       AUC_Block_Ensemble = round(auc_ens, 4), CBI_Ensemble = round(as.numeric(eval_ens$cbi), 4),
       Top_Climatic_Predictor = as.character(tg_clim), Top_Edaphic_Predictor = as.character(tg_edaph), stringsAsFactors = FALSE
     )
-    tg_models[[tg]] <- list(taxon = tg, pres_mask = bd$pres_mask, mx_full = mx_full, rf_full = rf_full, w_ens_mx = w_mx, w_ens_rf = w_rf, roc_mx = eval_mx$roc, roc_rf = eval_rf$roc, roc_ens = eval_ens$roc, cbi_mx = eval_mx$cbi, cbi_rf = eval_rf$cbi, cbi_ens = eval_ens$cbi, top_clim_pred = tg_clim, top_edaph_pred = tg_edaph, X_comb = X_comb, p_vec = p_vec)
+    tg_models[[tg]] <- list(taxon = tg, pres_mask = bd$pres_mask, mx_full = mx_full, rf_full = rf_full, cal_mx = cal_mx, cal_rf = cal_rf, w_ens_mx = w_mx, w_ens_rf = w_rf, roc_mx = eval_mx$roc, roc_rf = eval_rf$roc, roc_ens = eval_ens$roc, cbi_mx = eval_mx$cbi, cbi_rf = eval_rf$cbi, cbi_ens = eval_ens$cbi, top_clim_pred = tg_clim, top_edaph_pred = tg_edaph, X_comb = X_comb, p_vec = p_vec)
   }
 
   rast_preds <- list()
@@ -396,7 +414,7 @@ fit_and_project_maxent_sdm_maps <- function(
       nch <- max(1L, min(as.integer(ceiling(n_ok / 250L)), as.integer(ceiling(max_w / length(tg_models)))))
       rchunks <- if (nch > 1L) split(seq_len(n_ok), cut(seq_len(n_ok), breaks = nch, labels = FALSE)) else list(seq_len(n_ok))
       ptasks <- unlist(lapply(names(tg_models), function(tg) lapply(rchunks, function(rc) list(tg = tg, idx = rc))), recursive = FALSE)
-      pfn <- function(pt) { nd <- eok[pt$idx, , drop = FALSE]; tm <- tg_models[[pt$tg]]; list(mx = as.numeric(tm$mx_full$predict_cloglog(nd)), rf = as.numeric(tm$rf_full$predict_prob(nd))) }
+      pfn <- function(pt) { nd <- eok[pt$idx, , drop = FALSE]; tm <- tg_models[[pt$tg]]; list(mx = as.numeric(tm$cal_mx$apply(tm$mx_full$predict_cloglog(nd))), rf = as.numeric(tm$cal_rf$apply(tm$rf_full$predict_prob(nd)))) }
       pres <- if (length(ptasks) >= 2L && max_w > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(ptasks, pfn, mc.cores = min(max_w, length(ptasks)), mc.preschedule = FALSE) else lapply(ptasks, pfn)
       for (tg in names(tg_models)) {
         mx_ok <- numeric(n_ok); rf_ok <- numeric(n_ok)

@@ -383,7 +383,7 @@ def _extract_stage_metrics(
     geno_cyto = _collect_genomics_and_cytology(eval_rows, run_dir, focal_std)
     diag_rows = _read_csv_rows(run_dir / "outputs" / "reports" / "candidate_lineage_diagnosability.csv")
     oof_lin_acc = _safe_float(diag_rows[0].get("global_oof_morph_accuracy")) if diag_rows else None
-    diag_pass_cnt = sum(1 for dr in diag_rows if _is_truthy(dr.get("passes_75_rule")))
+    diag_pass_cnt = sum(1 for dr in diag_rows if _is_truthy(dr.get("passes_conformal_diagnosability")))
     rank_calls = "; ".join(
         f"{dr.get('candidate_lineage', '')}:{dr.get('recommended_rank', '')}"
         for dr in diag_rows if str(dr.get("candidate_lineage") or "").strip()
@@ -408,7 +408,7 @@ def _extract_stage_metrics(
         "spatial_block_cv_acc": _fmt(spatial_block_cv_acc, ".4f"),
         "oof_lineage_morph_acc": _fmt(oof_lin_acc, ".4f"),
         "n_candidate_lineages": len(diag_rows) if diag_rows else "",
-        "n_lineages_75_pass": diag_pass_cnt if diag_rows else "",
+        "n_lineages_conformal_pass": diag_pass_cnt if diag_rows else "",
         "lineage_rank_calls": rank_calls,
         "n_confirmed_species": _count_sub("Confirmed_Species"),
         "n_confirmed_type_control": _count_sub("Confirmed_Type_Control", pool=focal_rows if focal_rows else eval_rows),

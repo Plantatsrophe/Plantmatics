@@ -12,42 +12,38 @@ Description:
 
 from __future__ import annotations
 
-import argparse, importlib, math, multiprocessing as mp, os, re, shutil, sys, threading
+import argparse, importlib, multiprocessing as mp, os, sys, threading
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
-
-import numpy as np
-import pandas as pd
+import numpy as np, pandas as pd
 
 _GDI_FORK_CTX: Dict[str, Any] = {}
-
-
 def _init_gdi_fork() -> None:
     for k in ("PLANTMATICS_IN_FORK_WORKER", "OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS"): os.environ[k] = "1"
     _GDI_FORK_CTX["_tl"] = _blas_thread_ctx()
-
-def _gdi_fork_worker(tx: str) -> Any:
-    return _GDI_FORK_CTX["fn"](tx)
+def _gdi_fork_worker(tx: str) -> Any: return _GDI_FORK_CTX["fn"](tx)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+if str(PROJECT_ROOT) not in sys.path: sys.path.insert(0, str(PROJECT_ROOT))
 
 from scripts.analysis.step06_coalescent_alignment_utils import (
-    _collapse_alignment_replicates, _collapse_dosage_replicates,
-    _encode_haplotype_alleles, _expand_gdi_samples, _infer_taxon,
-    _load_sample_metadata, _select_models_for_skimmed_fastas,
-    compute_svdquartets_support, export_bpp_msci_files, parse_invariant_alignment,
-    run_bpp_a00_summary_if_available,
+    _collapse_alignment_replicates, _collapse_dosage_replicates, _encode_haplotype_alleles, _expand_gdi_samples,
+    _infer_taxon, _load_sample_metadata, _select_models_for_skimmed_fastas, compute_svdquartets_support,
+    export_bpp_msci_files, parse_invariant_alignment, run_bpp_a00_summary_if_available,
 )
-from scripts.core.io_utils import resolve_bio_binary
+from scripts.analysis.step06_bidirectional_gdi_utils import (
+    augment_query_taxa_and_clusters, build_determined_gdi_records, build_sample_gdi_rows, build_undetermined_gdi_records,
+    classify_budding_aware_gdi, compute_bidirectional_gdi, compute_bidirectional_gdi_from_tau,
+    compute_bidirectional_gdi_vectorized, extract_bpp_converged_override,
+)
 from scripts.analysis.step06_coalescent_models import (
     _apply_evo_distance, _blas_thread_ctx, _resolve_max_workers, compute_coalescent_introgression_bf,
     compute_model_corrected_divergence_blocks, select_nucleotide_substitution_model,
 )
 from scripts.core.config import resolve_genomics_config
+from scripts.core.io_utils import resolve_bio_binary
 from scripts.core.logger import setup_logging
 from scripts.core.step01_novel_entity_utils import resolve_novel_population_override
 from scripts.core.step01_novel_query_utils import load_user_query_vouchers
@@ -64,15 +60,11 @@ def _calc_lineage_theta_and_dxy(
     sub_d, sub_c, sub_wh, sub_wc = diff_blk[bi], call_blk[bi], within_het[bi], within_call[bi]
 
     def _within_pi(idxs: Sequence[int]) -> float:
-        num = den = 0.0
         if len(idxs) == 1:
             num, den = float(np.sum(sub_wh[:, idxs[0]])), float(np.sum(sub_wc[:, idxs[0]]))
         else:
-            for p_i in range(len(idxs)):
-                for p_j in range(p_i + 1, len(idxs)):
-                    ia, ib = idxs[p_i], idxs[p_j]
-                    num += float(np.sum(sub_d[:, ia, ib]))
-                    den += float(np.sum(sub_c[:, ia, ib]))
+            num = sum(float(np.sum(sub_d[:, idxs[p_i], idxs[p_j]])) for p_i in range(len(idxs)) for p_j in range(p_i + 1, len(idxs)))
+            den = sum(float(np.sum(sub_c[:, idxs[p_i], idxs[p_j]])) for p_i in range(len(idxs)) for p_j in range(p_i + 1, len(idxs)))
         return max(1e-4, num / den) if den > 0 else 1e-4
 
     theta_a, theta_b = _within_pi(idx_a), _within_pi(idx_b)
@@ -85,25 +77,17 @@ def _build_shared_pair_block_stats(
     idx_a: Sequence[int], idx_b: Sequence[int], diff_blk: np.ndarray, call_blk: np.ndarray, shared_ctx: Optional[Dict[str, Any]],
 ) -> Optional[Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]]:
     """Evaluate per-block `(na, da, nb, db, nxy, dxy)` strictly over sites callable in both lineages."""
-    if not shared_ctx:
-        return None
+    if not shared_ctx: return None
     n_blk = diff_blk.shape[0]
     ix_r, ix_c = np.ix_(idx_a, idx_b)
-    nxy = np.sum(diff_blk[:, ix_r, ix_c], axis=(1, 2))
-    dxy = np.sum(call_blk[:, ix_r, ix_c], axis=(1, 2))
-    na, da = np.zeros(n_blk, dtype=np.float64), np.zeros(n_blk, dtype=np.float64)
-    nb, db = np.zeros(n_blk, dtype=np.float64), np.zeros(n_blk, dtype=np.float64)
-
+    nxy, dxy = np.sum(diff_blk[:, ix_r, ix_c], axis=(1, 2)), np.sum(call_blk[:, ix_r, ix_c], axis=(1, 2))
+    na, da, nb, db = (np.zeros(n_blk, dtype=np.float64) for _ in range(4))
     if shared_ctx.get("mode") == "alignment":
-        a1, a2 = shared_ctx["a1"], shared_ctx["a2"]
-        ok_all, slices, mspec = shared_ctx["ok_all"], shared_ctx["block_slices"], shared_ctx.get("model_spec")
+        a1, a2, ok_all, slices, mspec = shared_ctx["a1"], shared_ctx["a2"], shared_ctx["ok_all"], shared_ctx["block_slices"], shared_ctx.get("model_spec")
         joint_ab = np.any(ok_all[idx_a], axis=0) & np.any(ok_all[idx_b], axis=0)
-
         def _aln_within(idxs: Sequence[int], out_n: np.ndarray, out_d: np.ndarray) -> None:
             for bi, (st, en) in enumerate(slices):
-                jm = joint_ab[st:en]
-                if not np.any(jm):
-                    continue
+                if not np.any(jm := joint_ab[st:en]): continue
                 x1, x2 = a1[:, st:en], a2[:, st:en]
                 ok = ok_all[:, st:en] & jm[None, :]
                 if len(idxs) == 1:
@@ -171,8 +155,9 @@ def compute_coalescent_gdi_delimitation(
     substitution_model: str = "JC69", bpp_out_path: Optional[Path] = None,
     shared_ctx: Optional[Dict[str, Any]] = None, min_bio_samples: int = 2,
     query_taxa: Optional[Set[str]] = None, bpp_a00: Optional[Dict[str, Any]] = None,
+    n_independent_loci: Optional[int] = None, unphased_polyploid_taxa: Optional[Set[str]] = None,
 ) -> Tuple[pd.DataFrame, pd.DataFrame]:
-    """Compute per-taxon and per-sample `gdi = 1 - exp(-2*tau/theta)` with locus-bootstrap 95% CIs."""
+    """Compute bottleneck-safe reciprocal `gdi` per taxon/sample with locus-bootstrap 95% CIs."""
     by_taxon: Dict[str, List[int]] = defaultdict(list)
     for i, tx in enumerate(taxa_labels):
         by_taxon[tx].append(i)
@@ -180,6 +165,8 @@ def compute_coalescent_gdi_delimitation(
     n_blk = diff_blk.shape[0]
     rng = np.random.default_rng(seed)
     q_excl = set(query_taxa or ())
+    poly_excl = set(unphased_polyploid_taxa or ())
+    eff_n_loci = int(n_independent_loci) if n_independent_loci is not None else int(n_blk)
 
     pair_dxy: Dict[Tuple[str, str], float] = {}
     multi_thetas: List[float] = []
@@ -206,13 +193,15 @@ def compute_coalescent_gdi_delimitation(
             return None
         sister = min(others, key=lambda o: pair_dxy.get((tx, o), 1.0))
         idx_a, idx_b = by_taxon[tx], by_taxon[sister]
-        if len(idx_a) < max(1, int(min_bio_samples)):
+        is_single = len(idx_a) < max(1, int(min_bio_samples))
+        is_poly = tx in poly_excl
+        is_low_loci = eff_n_loci < 3 or n_blk < 3
+        if is_single or is_poly or is_low_loci:
             _, th_b_s, dxy_s = _calc_lineage_theta_and_dxy(diff_blk, call_blk, within_het, within_call, idx_a, idx_b)
-            th_s_ok = th_b_s if len(idx_b) >= max(2, int(min_bio_samples)) else np.nan
-            s_proxy = round(float(1.0 - math.exp(-2.0 * max(0.0, 0.5 * (dxy_s - th_s_ok)) / max(1e-4, th_s_ok))), 4) if (np.isfinite(th_s_ok) and dxy_s > 0.0) else np.nan
-            s_ratio = round(float(dxy_s / max(1e-4, th_s_ok)), 4) if (np.isfinite(th_s_ok) and dxy_s > 0.0) else np.nan
-            rec_u = {"taxon": tx, "nearest_sister_taxon": sister, "n_samples": len(idx_a), "n_loci_blocks": n_blk, "theta_lineage": np.nan, "theta_sister": round(th_s_ok, 6) if np.isfinite(th_s_ok) else None, "d_xy": round(dxy_s, 6), "tau_net": np.nan, "coalescent_gdi": np.nan, "gdi_ci_low": np.nan, "gdi_ci_high": np.nan, "dosage_amova_phi_st": np.nan, "sister_theta_gdi_proxy": s_proxy, "dxy_to_sister_theta_ratio": s_ratio, "gdi_classification": "Undetermined_Single_Individual", "bpp_introgression_bf": 1.0, "substitution_model": substitution_model, "bf_method": "insufficient_individuals", "_gdi_src_override": ""}
-            ad_u = {"taxon": tx, "nearest_sister_taxon": sister, "substitution_model": substitution_model, "bf_method": "insufficient_individuals", "bic_m0": np.nan, "bic_m1": np.nan, "log_bf_10": 0.0, "bf_10": 1.0, "w_introgr": np.nan, "tau_introgr": np.nan, "tau_sp": np.nan, "coalescent_gdi": np.nan, "gdi_classification": "Undetermined_Single_Individual"}
+            th_s_ok = th_b_s if len(idx_b) >= max(2, int(min_bio_samples)) else None
+            cls_u = "Undetermined_Single_Individual" if is_single else ("Undetermined_Unphased_Polyploid" if is_poly else "Undetermined_Insufficient_Loci")
+            bf_m = "insufficient_individuals" if is_single else ("unphased_polyploid_blocked" if is_poly else "insufficient_independent_loci")
+            rec_u, ad_u = build_undetermined_gdi_records(tx, sister, len(idx_a), n_blk, th_s_ok, dxy_s, cls_u, substitution_model, bf_m)
             return tx, rec_u, ad_u
         sh_vecs = _build_shared_pair_block_stats(idx_a, idx_b, diff_blk, call_blk, shared_ctx)
         sis_single = len(idx_b) < max(2, int(min_bio_samples))
@@ -222,45 +211,31 @@ def compute_coalescent_gdi_delimitation(
             th_a = max(1e-4, float(np.sum(na_v) / np.sum(da_v))) if float(np.sum(da_v)) > 0.0 else 1e-4
             th_b_eff = cohort_med_theta if sis_single else max(1e-4, float(np.sum(nb_v) / np.sum(db_v)))
             dxy = float(np.sum(nxy_v) / np.sum(dxy_v)) if float(np.sum(dxy_v)) > 0.0 else 0.0
-            tau_net = max(0.0, 0.5 * (dxy - 0.5 * (th_a + th_b_eff)))
-            gdi_obs = float(1.0 - math.exp(-2.0 * tau_net / max(1e-4, th_a)))
             b_ta = np.where(np.sum(da_v[boot_draws], axis=1) > 0.0, np.maximum(1e-4, np.sum(na_v[boot_draws], axis=1) / np.maximum(1e-12, np.sum(da_v[boot_draws], axis=1))), 1e-4)
             b_tb = np.full(boot_draws.shape[0], cohort_med_theta) if sis_single else np.where(np.sum(db_v[boot_draws], axis=1) > 0.0, np.maximum(1e-4, np.sum(nb_v[boot_draws], axis=1) / np.maximum(1e-12, np.sum(db_v[boot_draws], axis=1))), 1e-4)
             b_dxy = np.where(np.sum(dxy_v[boot_draws], axis=1) > 0.0, np.sum(nxy_v[boot_draws], axis=1) / np.maximum(1e-12, np.sum(dxy_v[boot_draws], axis=1)), 0.0)
-            boot_vals = 1.0 - np.exp(-2.0 * np.maximum(0.0, 0.5 * (b_dxy - 0.5 * (b_ta + b_tb))) / np.maximum(1e-4, b_ta))
         else:
             th_a, th_b_raw, dxy = _calc_lineage_theta_and_dxy(diff_blk, call_blk, within_het, within_call, idx_a, idx_b)
             th_b_eff = cohort_med_theta if sis_single else th_b_raw
-            tau_net = max(0.0, 0.5 * (dxy - 0.5 * (th_a + th_b_eff)))
-            gdi_obs = float(1.0 - math.exp(-2.0 * tau_net / max(1e-4, th_a)))
-            boot_vals = [1.0 - math.exp(-2.0 * max(0.0, 0.5 * (b_dxy - 0.5 * (b_ta + (cohort_med_theta if sis_single else b_tb)))) / max(1e-4, b_ta)) for b_row in boot_draws for b_ta, b_tb, b_dxy in (_calc_lineage_theta_and_dxy(diff_blk, call_blk, within_het, within_call, idx_a, idx_b, blk_indices=b_row),)]
+            b_trip = [_calc_lineage_theta_and_dxy(diff_blk, call_blk, within_het, within_call, idx_a, idx_b, blk_indices=b_row) for b_row in boot_draws]
+            b_ta = np.asarray([t[0] for t in b_trip], dtype=np.float64)
+            b_tb = np.full(len(b_trip), cohort_med_theta, dtype=np.float64) if sis_single else np.asarray([t[1] for t in b_trip], dtype=np.float64)
+            b_dxy = np.asarray([t[2] for t in b_trip], dtype=np.float64)
+        gdi_res = compute_bidirectional_gdi(dxy, th_a, th_b_eff)
+        _, _, boot_vals = compute_bidirectional_gdi_vectorized(b_dxy, b_ta, b_tb)
         src_ovr = "nextrad_msc_sister_theta_proxy" if sis_single else ""
-        if bpp_a00 and bpp_a00.get("thetas") and bpp_a00.get("taus"):
-            ta_k, tb_k = re.sub(r"[^A-Za-z0-9_]+", "_", tx.strip()).strip("_") or "Taxon", re.sub(r"[^A-Za-z0-9_]+", "_", sister.strip()).strip("_") or "Taxon"
-            if (th_bpp := bpp_a00["thetas"].get(ta_k)) and th_bpp > 0.0 and (ct := [tv for nk, tv in bpp_a00["taus"].items() if ta_k in nk and tb_k in nk and tv >= 0.0]):
-                th_a, tau_net = float(th_bpp), float(min(ct)); gdi_obs = float(1.0 - math.exp(-2.0 * tau_net / max(1e-5, th_a)))
+        if bpp_ovr := extract_bpp_converged_override(bpp_a00, tx, sister):
+            th_a = bpp_ovr["theta_a"]
+            gdi_res = compute_bidirectional_gdi_from_tau(bpp_ovr["tau_net"], th_a, bpp_ovr.get("theta_b", th_b_eff))
+        gdi_cls = classify_budding_aware_gdi(
+            gdi_res["gdi_taxon"], gdi_res["gdi_sister"], gdi_res["theta_ratio_min"],
+            n_samples=len(idx_a), min_bio_samples=min_bio_samples, n_independent_loci=eff_n_loci,
+        )
         ci_low, ci_high = float(np.percentile(boot_vals, 2.5)), float(np.percentile(boot_vals, 97.5))
         ix_r, ix_c = np.ix_(idx_a, idx_b)
         call_mean_vec, diff_mean_vec = np.mean(call_blk[:, ix_r, ix_c], axis=(1, 2)), np.mean(diff_blk[:, ix_r, ix_c], axis=(1, 2))
         bf_info = compute_coalescent_introgression_bf(np.divide(diff_mean_vec, np.maximum(1.0, call_mean_vec)), call_mean_vec, bpp_out_path=bpp_out_path)
-        bpp_bf, phi_st = float(bf_info["bf_10"]), (max(0.0, min(1.0, (dxy - 0.5 * (th_a + th_b_eff)) / max(1e-6, dxy))) if dxy > 0.0 else 0.0)
-        gdi_cls = "Single_Lineage_Oversplit" if gdi_obs < 0.20 else ("Distinct_Coalescent_Lineage" if gdi_obs > 0.70 else "Ambiguous_Incomplete_Sorting")
-
-        th_sis_out = None if sis_single else round(th_b_eff, 6)
-        s_proxy_m = round(float(1.0 - math.exp(-2.0 * max(0.0, 0.5 * (dxy - th_b_eff)) / max(1e-4, th_b_eff))), 4) if (not sis_single and np.isfinite(th_b_eff) and dxy > 0.0) else np.nan
-        rec = {
-            "taxon": tx, "nearest_sister_taxon": sister, "n_samples": len(idx_a), "n_loci_blocks": n_blk,
-            "theta_lineage": round(th_a, 6), "theta_sister": th_sis_out, "d_xy": round(dxy, 6), "tau_net": round(tau_net, 6),
-            "coalescent_gdi": round(gdi_obs, 4), "gdi_ci_low": round(ci_low, 4), "gdi_ci_high": round(ci_high, 4), "dosage_amova_phi_st": round(phi_st, 4),
-            "sister_theta_gdi_proxy": s_proxy_m, "dxy_to_sister_theta_ratio": round(float(dxy / max(1e-4, th_b_eff)), 4) if (not sis_single and np.isfinite(th_b_eff) and dxy > 0.0) else np.nan,
-            "gdi_classification": gdi_cls, "bpp_introgression_bf": bpp_bf, "substitution_model": substitution_model, "bf_method": bf_info["bf_method"], "_gdi_src_override": src_ovr,
-        }
-        ad_row = {
-            "taxon": tx, "nearest_sister_taxon": sister, "substitution_model": substitution_model, "bf_method": bf_info["bf_method"],
-            "bic_m0": bf_info["bic_m0"], "bic_m1": bf_info["bic_m1"], "log_bf_10": bf_info["log_bf_10"], "bf_10": bf_info["bf_10"],
-            "w_introgr": bf_info["w_introgr"], "tau_introgr": bf_info["tau_introgr"], "tau_sp": bf_info["tau_sp"],
-            "coalescent_gdi": rec["coalescent_gdi"], "gdi_classification": gdi_cls,
-        }
+        rec, ad_row = build_determined_gdi_records(tx, sister, len(idx_a), n_blk, th_a, th_b_eff, sis_single, dxy, gdi_res, ci_low, ci_high, gdi_cls, bf_info, substitution_model, src_ovr)
         return tx, rec, ad_row
 
     nw_tx = min(_resolve_max_workers(), len(taxa)) if len(taxa) >= 2 else 1
@@ -282,27 +257,16 @@ def compute_coalescent_gdi_delimitation(
             tx, rec, ad_row = item
             taxon_rows.append(rec); taxon_gdi_map[tx] = rec; adequacy_rows.append(ad_row)
 
-    sample_rows = [
-        {
-            "genetic_sample_id": sid, "lineage_taxon": tx, "nearest_sister_taxon": info.get("nearest_sister_taxon"),
-            "coalescent_gdi": info.get("coalescent_gdi"), "gdi_ci_low": info.get("gdi_ci_low"),
-            "gdi_ci_high": info.get("gdi_ci_high"), "sister_theta_gdi_proxy": info.get("sister_theta_gdi_proxy"),
-            "dxy_to_sister_theta_ratio": info.get("dxy_to_sister_theta_ratio"), "gdi_classification": info.get("gdi_classification"),
-            "bpp_introgression_bf": info.get("bpp_introgression_bf"), "_gdi_src_override": info.get("_gdi_src_override", ""),
-        }
-        for sid, tx in zip(sample_ids, taxa_labels)
-        for info in (taxon_gdi_map.get(tx, {}),)
-    ]
     taxon_df = pd.DataFrame(taxon_rows)
     taxon_df.attrs["adequacy_df"] = pd.DataFrame(adequacy_rows)
-    return taxon_df, pd.DataFrame(sample_rows)
+    return taxon_df, pd.DataFrame(build_sample_gdi_rows(sample_ids, taxa_labels, taxon_gdi_map))
 
 
 def run_coalescent_delimitation(
     genomics_dir: Path, out_dir: Path, parsed_samples_csv: Optional[Path] = None, dosage_tsv: Optional[Path] = None,
     block_len: Optional[int] = None, n_boot: Optional[int] = None, focal_taxon: Optional[str] = None,
     intraspecific_mode: bool = False, cluster_csv: Optional[Path] = None, gdi_source: str = "nextrad_msc",
-    alignment_file: Optional[Path] = None,
+    alignment_file: Optional[Path] = None, n_independent_loci: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Execute invariant-site SVDquartets, BPP export, and gdi delimitation into `out_dir`."""
     gcfg = resolve_genomics_config()
@@ -318,41 +282,12 @@ def run_coalescent_delimitation(
         return {"status": "skipped_empty", "n_samples": 0}
 
     pass_set, sample_taxon_map, rep_pair_map, hq_reads_map, miss_rate_map = _load_sample_metadata(genomics_dir, parsed_samples_csv)
-    query_taxa: Set[str] = {tx for tx in sample_taxon_map.values() if tx.startswith("Packera sp. nov.")}
-    if parsed_samples_csv and parsed_samples_csv.is_file():
-        uq_map = load_user_query_vouchers(PROJECT_ROOT)
-        ps_df = pd.read_csv(parsed_samples_csv, dtype=str, keep_default_na=False)
-        pop_pref: Dict[str, Set[str]] = defaultdict(set)
-        for _, r_q in ps_df.iterrows():
-            sid_q, sp_q = str(r_q.get("genetic_sample_id") or "").strip(), str(r_q.get("species_standardized") or r_q.get("taxon_raw") or "").strip()
-            is_q = str(r_q.get("is_putative_novel_or_hybrid_query", "0")).strip().lower() in ("1", "true", "t", "yes") or sp_q.lower() == "packera sp. nov."
-            if is_q and (pop_q := str(r_q.get("population_id") or "").strip()):
-                m_p = re.match(r"^(PAC[A-Z]{3}[A-Z0-9]+?)[MP]?$", sid_q.upper())
-                pop_pref[pop_q].add(m_p.group(1) if m_p else (str(r_q.get("catalogNumber") or "").strip() or pop_q))
-        for _, r_q in ps_df.iterrows():
-            sid_q, sp_q = str(r_q.get("genetic_sample_id") or "").strip(), str(r_q.get("species_standardized") or r_q.get("taxon_raw") or "").strip()
-            is_q = str(r_q.get("is_putative_novel_or_hybrid_query", "0")).strip().lower() in ("1", "true", "t", "yes") or sp_q.lower() == "packera sp. nov."
-            if not sid_q or not is_q: continue
-            pop_q = str(r_q.get("population_id") or "").strip()
-            ent_ovr = str(r_q.get("novel_entity_id") or "").strip() or resolve_novel_population_override(r_q.get("catalogNumber"), uq_map)
-            if not ent_ovr and pop_q and len(pop_pref.get(pop_q, ())) > 1:
-                m_p = re.match(r"^(PAC[A-Z]{3}[A-Z0-9]+?)[MP]?$", sid_q.upper())
-                ent_ovr = m_p.group(1) if m_p else (str(r_q.get("replicate_pair_id") or "").strip() or pop_q)
-            eff_pop = ent_ovr or pop_q
-            tx_q = f"{sp_q}_{eff_pop}" if (sp_q and eff_pop) else (sp_q or sid_q)
-            sample_taxon_map[sid_q] = tx_q; query_taxa.add(tx_q)
+    query_taxa, cluster_map = augment_query_taxa_and_clusters(parsed_samples_csv, cluster_csv, sample_taxon_map, PROJECT_ROOT, load_user_query_vouchers, resolve_novel_population_override)
     def _finalize_gdi_src(df_t: pd.DataFrame, df_s: pd.DataFrame, dflt_src: str) -> Tuple[pd.DataFrame, pd.DataFrame]:
         for d in (df_t, df_s):
             ovr = d.pop("_gdi_src_override") if "_gdi_src_override" in d.columns else pd.Series("", index=d.index)
             d["gdi_source"] = [str(v) if (str(v).strip() and dflt_src == "nextrad_msc") else dflt_src for v in ovr]
         return df_t, df_s
-    cluster_map: Dict[str, str] = {}
-    cl_src = cluster_csv if (cluster_csv and cluster_csv.is_file()) else parsed_samples_csv
-    if cl_src and cl_src.is_file():
-        cdf = pd.read_csv(cl_src, dtype=str, keep_default_na=False)
-        for _, r in cdf.iterrows():
-            if (sid_c := str(r.get("genetic_sample_id") or "").strip()) and (gc := str(r.get("genetic_cluster") or "").strip()):
-                cluster_map[sid_c] = gc
     out_dir.mkdir(parents=True, exist_ok=True)
     gdi_csv, gdi_samp_csv = out_dir / "coalescent_gdi_delimitation.csv", out_dir / "coalescent_gdi_samples.csv"
     svdq_csv, model_sel_csv, adequacy_csv = out_dir / "svdquartets_support.csv", out_dir / "substitution_model_selection.csv", out_dir / "coalescent_model_adequacy.csv"
@@ -361,33 +296,39 @@ def run_coalescent_delimitation(
         gdi_df: pd.DataFrame, gdi_s_df: pd.DataFrame, adeq_df: pd.DataFrame,
         sids_in: Sequence[str], taxa_in: Sequence[str], diff_blk: np.ndarray, call_blk: np.ndarray,
         within_het: np.ndarray, within_call: np.ndarray, nb: int, smod: str, bpp_p: Optional[Path],
-        sh_ctx: Optional[Dict[str, Any]] = None,
+        sh_ctx: Optional[Dict[str, Any]] = None, n_indep: Optional[int] = None,
     ) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
         if not intraspecific_mode or not focal_taxon or not cluster_map:
             return gdi_df, gdi_s_df, adeq_df
         f_low = focal_taxon.strip().lower()
         deme_lbls = [cluster_map.get(sid, tx) if tx.strip().lower() == f_low else tx for sid, tx in zip(sids_in, taxa_in)]
-        focal_demes = {lbl for lbl, tx in zip(deme_lbls, taxa_in) if tx.strip().lower() == f_low and lbl.startswith("Geno_Cluster_")}
-        if len(focal_demes) < 2:
-            return gdi_df, gdi_s_df, adeq_df
-        d_df, d_s_df = compute_coalescent_gdi_delimitation(sids_in, deme_lbls, diff_blk, call_blk, within_het, within_call, n_boot=nb, substitution_model=smod, bpp_out_path=bpp_p, shared_ctx=sh_ctx)
+        focal_lbls = [lbl for lbl, tx in zip(deme_lbls, taxa_in) if tx.strip().lower() == f_low]
+        circ_demes = sorted({lbl for lbl in focal_lbls if lbl.startswith("Geno_Cluster_")})
+        ext_demes = sorted({lbl for lbl in focal_lbls if not lbl.startswith("Geno_Cluster_") and lbl not in ("Polarizing_Sister", "Outgroup") and lbl.strip().lower() != f_low})
+        out_gdi, out_adeq, out_s = gdi_df.copy(), adeq_df.copy(), gdi_s_df.copy()
+        out_gdi.attrs.clear(); out_adeq.attrs.clear(); out_s.attrs.clear()
+        if len(circ_demes) >= 2:
+            c_rows, c_adeq = [], []
+            for cd in circ_demes:
+                sis_c = next((o for o in circ_demes if o != cd), focal_taxon)
+                rc, ac = build_undetermined_gdi_records(cd, sis_c, sum(1 for x in focal_lbls if x == cd), diff_blk.shape[0], None, np.nan, "Undetermined_Circular_Unsupervised_Cluster", smod, "circular_unsupervised_cluster_blocked")
+                c_rows.append(rc); c_adeq.append(ac)
+            out_gdi = pd.concat([out_gdi, pd.DataFrame(c_rows)], ignore_index=True)
+            out_adeq = pd.concat([out_adeq, pd.DataFrame(c_adeq)], ignore_index=True)
+        if len(ext_demes) < 2:
+            return out_gdi, out_s, out_adeq
+        d_df, d_s_df = compute_coalescent_gdi_delimitation(sids_in, deme_lbls, diff_blk, call_blk, within_het, within_call, n_boot=nb, substitution_model=smod, bpp_out_path=bpp_p, shared_ctx=sh_ctx, n_independent_loci=n_indep)
         d_adeq = d_df.attrs.pop("adequacy_df", pd.DataFrame())
-        base_clean = gdi_df.copy(); base_clean.attrs.clear()
-        d_sub = d_df[d_df["taxon"].isin(focal_demes)].copy() if not d_df.empty else pd.DataFrame()
-        d_sub.attrs.clear()
-        out_gdi = pd.concat([base_clean, d_sub], ignore_index=True) if not d_sub.empty else base_clean
-        ad_clean = adeq_df.copy(); ad_clean.attrs.clear()
-        ad_sub = d_adeq[d_adeq["taxon"].isin(focal_demes)].copy() if not d_adeq.empty else pd.DataFrame()
-        ad_sub.attrs.clear()
-        out_adeq = pd.concat([ad_clean, ad_sub], ignore_index=True) if not ad_sub.empty else ad_clean
-        out_s = gdi_s_df.copy(); out_s.attrs.clear()
+        d_sub = d_df[d_df["taxon"].isin(ext_demes)].copy() if not d_df.empty else pd.DataFrame(); d_sub.attrs.clear()
+        ad_sub = d_adeq[d_adeq["taxon"].isin(ext_demes)].copy() if not d_adeq.empty else pd.DataFrame(); ad_sub.attrs.clear()
+        if not d_sub.empty: out_gdi = pd.concat([out_gdi, d_sub], ignore_index=True)
+        if not ad_sub.empty: out_adeq = pd.concat([out_adeq, ad_sub], ignore_index=True)
         if not d_s_df.empty and not out_s.empty:
-            d_s_map = {str(r["genetic_sample_id"]): r for _, r in d_s_df.iterrows() if str(r.get("lineage_taxon") or "") in focal_demes}
+            d_s_map = {str(r["genetic_sample_id"]): r for _, r in d_s_df.iterrows() if str(r.get("lineage_taxon") or "") in ext_demes}
             for r_i, s_id in enumerate(out_s["genetic_sample_id"].astype(str).tolist()):
                 if (dr := d_s_map.get(s_id)) is not None:
-                    for col_s in ("lineage_taxon", "nearest_sister_taxon", "coalescent_gdi", "gdi_ci_low", "gdi_ci_high", "gdi_classification", "bpp_introgression_bf"):
-                        if col_s in out_s.columns and col_s in dr:
-                            out_s.at[r_i, col_s] = dr[col_s]
+                    for col_s in ("lineage_taxon", "nearest_sister_taxon", "coalescent_gdi", "gdi_taxon", "gdi_sister", "gdi_min", "theta_ratio_min", "gdi_ci_low", "gdi_ci_high", "gdi_classification", "bpp_introgression_bf"):
+                        if col_s in out_s.columns and col_s in dr: out_s.at[r_i, col_s] = dr[col_s]
         return out_gdi, out_s, out_adeq
 
     if align_cands:
@@ -399,8 +340,11 @@ def run_coalescent_delimitation(
         taxa_labels = [_infer_taxon(sid, sample_taxon_map) for sid in sids]
         sids, seqs, taxa_labels, group_members = _collapse_alignment_replicates(sids, seqs, taxa_labels, rep_pair_map, hq_reads_map, miss_rate_map)
         n_sites = min(len(s) for s in seqs) if seqs else 0
-        eff_blk = eff_block_len if n_sites >= eff_block_len * 2 else max(20, n_sites // 4 or n_sites)
-        block_slices = [(st, min(n_sites, st + eff_blk)) for st in range(0, n_sites, eff_blk) if (min(n_sites, st + eff_blk) - st) >= 15]
+        if n_independent_loci is not None and int(n_independent_loci) < 3:
+            block_slices = [(0, n_sites)] if n_sites >= 15 else []
+        else:
+            eff_blk = eff_block_len if n_sites >= eff_block_len * 2 else max(20, n_sites // 4 or n_sites)
+            block_slices = [(st, min(n_sites, st + eff_blk)) for st in range(0, n_sites, eff_blk) if (min(n_sites, st + eff_blk) - st) >= 15]
 
         if paup_bin := resolve_bio_binary("paup"):
             logger.info("Detected external PAUP* binary (%s); running SVDquartets check alongside Python engine.", paup_bin)
@@ -427,13 +371,14 @@ def run_coalescent_delimitation(
             for _, r_p in pd.read_csv(parsed_samples_csv, dtype=str, keep_default_na=False).iterrows():
                 tx_p = str(r_p.get("species_standardized") or "").strip(); cy_p = str(r_p.get("ploidy_level") or "").strip().lower().rstrip("x")
                 if tx_p and cy_p.isdigit() and int(cy_p) in (2, 3, 4, 6, 8): ploidy_by_taxon.setdefault(tx_p, int(cy_p))
+        unphased_poly = {tx_p for tx_p, pl_v in ploidy_by_taxon.items() if pl_v >= 4}
         loci_phy, ctl_path = export_bpp_msci_files(sids, taxa_labels, seqs, block_slices, out_dir, substitution_model=best_model, ploidy_by_taxon=ploidy_by_taxon or None)
         bpp_a00 = run_bpp_a00_summary_if_available(out_dir, loci_phy, ctl_path, len(set(taxa_labels)), len(block_slices))
         if bpp_a00: logger.info("BPP A00 summary converged (%d thetas, %d taus -> %s).", len(bpp_a00.get("thetas", {})), len(bpp_a00.get("taus", {})), bpp_a00.get("out_path"))
         bpp_bf_p = (out_dir / "bpp_msci_out.txt") if (out_dir / "bpp_msci_out.txt").is_file() else (Path(bpp_a00["out_path"]) if bpp_a00 and bpp_a00.get("out_path") else (out_dir / "bpp_msci_out.txt"))
-        gdi_df, gdi_s_df = compute_coalescent_gdi_delimitation(sids, taxa_labels, diff_blk, call_blk, within_het, within_call, n_boot=eff_n_boot, substitution_model=best_model, bpp_out_path=bpp_bf_p, shared_ctx=aln_sh_ctx, query_taxa=query_taxa, bpp_a00=bpp_a00)
+        gdi_df, gdi_s_df = compute_coalescent_gdi_delimitation(sids, taxa_labels, diff_blk, call_blk, within_het, within_call, n_boot=eff_n_boot, substitution_model=best_model, bpp_out_path=bpp_bf_p, shared_ctx=aln_sh_ctx, query_taxa=query_taxa, bpp_a00=bpp_a00, n_independent_loci=n_independent_loci, unphased_polyploid_taxa=unphased_poly or None)
         adequacy_df = gdi_df.attrs.pop("adequacy_df", pd.DataFrame())
-        gdi_df, gdi_s_df, adequacy_df = _apply_intraspecific_demes(gdi_df, gdi_s_df, adequacy_df, sids, taxa_labels, diff_blk, call_blk, within_het, within_call, eff_n_boot, best_model, bpp_bf_p, sh_ctx=aln_sh_ctx)
+        gdi_df, gdi_s_df, adequacy_df = _apply_intraspecific_demes(gdi_df, gdi_s_df, adequacy_df, sids, taxa_labels, diff_blk, call_blk, within_het, within_call, eff_n_boot, best_model, bpp_bf_p, sh_ctx=aln_sh_ctx, n_indep=n_independent_loci)
         gdi_s_df = _expand_gdi_samples(gdi_s_df, group_members, orig_sids)
         gdi_df, gdi_s_df = _finalize_gdi_src(gdi_df, gdi_s_df, gdi_source)
         svdq_df.to_csv(svdq_csv, index=False); gdi_df.to_csv(gdi_csv, index=False); gdi_s_df.to_csv(gdi_samp_csv, index=False); adequacy_df.to_csv(adequacy_csv, index=False)
@@ -445,11 +390,9 @@ def run_coalescent_delimitation(
 
     if dosage_tsv and dosage_tsv.exists():
         ddf = pd.read_csv(dosage_tsv, sep="\t")
-        sids = [str(x) for x in ddf["genetic_sample_id"].tolist()]
+        orig_sids = [str(x) for x in ddf["genetic_sample_id"].tolist()]
         mat = ddf.drop(columns=["genetic_sample_id"]).to_numpy(dtype=np.float64)
-        orig_sids = list(sids)
-        taxa_labels = [_infer_taxon(sid, sample_taxon_map) for sid in sids]
-        sids, mat, taxa_labels, group_members = _collapse_dosage_replicates(sids, mat, taxa_labels, rep_pair_map, hq_reads_map, miss_rate_map)
+        sids, mat, taxa_labels, group_members = _collapse_dosage_replicates(orig_sids, mat, [_infer_taxon(sid, sample_taxon_map) for sid in orig_sids], rep_pair_map, hq_reads_map, miss_rate_map)
         n_s, n_l = mat.shape
         n_blk = min(32, max(4, n_l // 4)) if n_l >= 16 else (min(16, n_l) if n_l >= 4 else max(1, n_l))
         blk_cols = [cols for cols in np.array_split(np.arange(n_l), n_blk) if cols.size > 0] if n_l > 0 else [np.arange(0)]
@@ -464,30 +407,26 @@ def run_coalescent_delimitation(
             call_blk[bi], diff_blk[bi] = (ok_f @ ok_f.T) * site_scale, xs @ omx.T + omx @ xs.T
             w_call[bi], w_het[bi] = np.sum(ok_f, axis=1) * site_scale, np.sum(2.0 * xs * omx, axis=1)
         dos_sh_ctx = {"mode": "dosage", "mat": mat, "ok_all": np.isfinite(mat), "blk_cols": blk_cols, "site_scale": site_scale}
-        gdi_df, gdi_s_df = compute_coalescent_gdi_delimitation(sids, taxa_labels, diff_blk, call_blk, w_het, w_call, n_boot=eff_n_boot, shared_ctx=dos_sh_ctx, query_taxa=query_taxa)
+        gdi_df, gdi_s_df = compute_coalescent_gdi_delimitation(sids, taxa_labels, diff_blk, call_blk, w_het, w_call, n_boot=eff_n_boot, shared_ctx=dos_sh_ctx, query_taxa=query_taxa, n_independent_loci=n_independent_loci)
         adequacy_df = gdi_df.attrs.pop("adequacy_df", pd.DataFrame())
-        gdi_df, gdi_s_df, adequacy_df = _apply_intraspecific_demes(gdi_df, gdi_s_df, adequacy_df, sids, taxa_labels, diff_blk, call_blk, w_het, w_call, eff_n_boot, "JC69", None, sh_ctx=dos_sh_ctx)
-        gdi_s_df = _expand_gdi_samples(gdi_s_df, group_members, orig_sids)
-        gdi_df, gdi_s_df = _finalize_gdi_src(gdi_df, gdi_s_df, gdi_source)
+        gdi_df, gdi_s_df, adequacy_df = _apply_intraspecific_demes(gdi_df, gdi_s_df, adequacy_df, sids, taxa_labels, diff_blk, call_blk, w_het, w_call, eff_n_boot, "JC69", None, sh_ctx=dos_sh_ctx, n_indep=n_independent_loci)
+        gdi_df, gdi_s_df = _finalize_gdi_src(gdi_df, _expand_gdi_samples(gdi_s_df, group_members, orig_sids), gdi_source)
         gdi_df.to_csv(gdi_csv, index=False); gdi_s_df.to_csv(gdi_samp_csv, index=False); adequacy_df.to_csv(adequacy_csv, index=False)
         pd.DataFrame(columns=["quartet_id", "best_split", "svd_score_best", "svd_score_second", "quartet_support", "quartet_boot_support", "quartet_p_value", "n_sites_used"]).to_csv(svdq_csv, index=False)
         return {"status": "completed_dosage_fallback", "n_samples": n_s, "n_blocks": n_blk, "gdi_csv": str(gdi_csv)}
-
     return {"status": "skipped_empty", "n_samples": 0}
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     gcfg = resolve_genomics_config()
-    parser = argparse.ArgumentParser(description="Invariant-site coalescent delimitation (SVDquartets, BPP, gdi).")
+    p = argparse.ArgumentParser(description="Invariant-site coalescent delimitation (SVDquartets, BPP, gdi).")
     for f, req in (("--genomics-dir", True), ("--out-dir", True), ("--parsed-samples", False), ("--dosage-tsv", False), ("--alignment-file", False), ("--cluster-csv", False)):
-        parser.add_argument(f, type=Path, required=req, default=None)
-    parser.add_argument("--focal-taxon", type=str, default=None)
-    parser.add_argument("--intraspecific-mode", action="store_true", default=False)
-    parser.add_argument("--gdi-source", type=str, default="nextrad_msc")
-    parser.add_argument("--block-len", type=int, default=int(gcfg["coalescent_block_len"]))
-    parser.add_argument("--n-boot", type=int, default=int(gcfg["coalescent_n_boot"]))
-    args = parser.parse_args(list(argv) if argv is not None else None)
-    run_coalescent_delimitation(args.genomics_dir, args.out_dir, parsed_samples_csv=args.parsed_samples, dosage_tsv=args.dosage_tsv, block_len=args.block_len, n_boot=args.n_boot, focal_taxon=args.focal_taxon, intraspecific_mode=bool(args.intraspecific_mode), cluster_csv=args.cluster_csv, gdi_source=args.gdi_source, alignment_file=args.alignment_file)
+        p.add_argument(f, type=Path, required=req, default=None)
+    p.add_argument("--focal-taxon", type=str, default=None); p.add_argument("--intraspecific-mode", action="store_true", default=False)
+    p.add_argument("--gdi-source", type=str, default="nextrad_msc"); p.add_argument("--block-len", type=int, default=int(gcfg["coalescent_block_len"]))
+    p.add_argument("--n-boot", type=int, default=int(gcfg["coalescent_n_boot"])); p.add_argument("--n-independent-loci", type=int, default=None)
+    a = p.parse_args(list(argv) if argv is not None else None)
+    run_coalescent_delimitation(a.genomics_dir, a.out_dir, parsed_samples_csv=a.parsed_samples, dosage_tsv=a.dosage_tsv, block_len=a.block_len, n_boot=a.n_boot, focal_taxon=a.focal_taxon, intraspecific_mode=bool(a.intraspecific_mode), cluster_csv=a.cluster_csv, gdi_source=a.gdi_source, alignment_file=a.alignment_file, n_independent_loci=a.n_independent_loci)
     return 0
 
 

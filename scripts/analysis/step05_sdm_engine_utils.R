@@ -65,16 +65,18 @@ compute_continuous_boyce_index <- function(suitability_all, suitability_pres, n_
   co_v[!is.finite(co_v)] <- 0.0; stats::setNames(co_v, col_nms)
 }
 
-.score_ipp_betas <- function(mm, betas, p_ipp, w_bg, n_pres, compute_aicc = TRUE) {
-  eta_all <- as.numeric(mm %*% betas); eta_pres <- eta_all[p_ipp == 1L]; eta_bg <- eta_all[p_ipp == 0L]
+.score_ipp_betas <- function(mm, betas, p_ipp, w_bg, n_pres, compute_aicc = TRUE, offset_ipp = NULL) {
+  eta_env <- as.numeric(mm %*% betas)
+  eta_all <- if (!is.null(offset_ipp) && length(offset_ipp) == length(eta_env)) eta_env + offset_ipp else eta_env
+  eta_pres <- eta_all[p_ipp == 1L]; eta_bg_fit <- eta_all[p_ipp == 0L]; eta_bg <- eta_env[p_ipp == 0L]
   eta_shift <- max(eta_all[is.finite(eta_all)]); if (!is.finite(eta_shift)) eta_shift <- 0.0
-  logL_ipp <- sum(log(pmax(exp(eta_pres - eta_shift) / max(1e-300, sum(w_bg * exp(eta_bg - eta_shift))), 1e-300)))
+  logL_ipp <- sum(log(pmax(exp(eta_pres - eta_shift) / max(1e-300, sum(w_bg * exp(eta_bg_fit - eta_shift))), 1e-300)))
   k_nz <- as.integer(sum(abs(betas) > 1e-8))
   aicc_val <- if (isTRUE(compute_aicc) && n_pres > 5L && k_nz >= 1L && k_nz < (n_pres - 1L)) -2.0 * logL_ipp + 2.0 * k_nz + (2.0 * k_nz * (k_nz + 1.0)) / (n_pres - k_nz - 1.0) else if (isTRUE(compute_aicc)) Inf else NA_real_
   list(eta_bg = eta_bg, loglik_ipp = logL_ipp, k_nz = k_nz, aicc = aicc_val)
 }
 
-.fit_single_maxent_model <- function(p_vec, X_df, w_vec = NULL, rm_grid = c(0.5, 1.0, 2.0, 3.0, 4.0)) {
+.fit_single_maxent_model <- function(p_vec, X_df, w_vec = NULL, rm_grid = c(0.5, 1.0, 2.0, 3.0, 4.0), offset_vec = NULL) {
   if (requireNamespace("glmnet", quietly = TRUE)) {
     tryCatch(glmnet::glmnet.control(factory = TRUE), error = function(e) NULL)
     on.exit(tryCatch(glmnet::glmnet.control(factory = TRUE), error = function(e) NULL), add = TRUE)
@@ -92,10 +94,13 @@ compute_continuous_boyce_index <- function(suitability_all, suitability_pres, n_
   w_use[!is.finite(w_use) | w_use <= 0] <- 1.0; n_pres <- sum(p_num == 1L)
   has_nonunif_w <- (length(w_use[p_num == 1L]) >= 2L) && (stats::sd(w_use[p_num == 1L], na.rm = TRUE) > 1e-4)
 
-  # IPP quadrature augmentation (Phillips et al. 2017, addsamplestobackground = TRUE)
+  # IPP quadrature augmentation (Phillips et al. 2017, addsamplestobackground = TRUE) + optional log-effort spatial bias offset
   pres_idx <- which(p_num == 1L); bg_idx <- which(p_num == 0L)
   X_pres <- X_mat[pres_idx, , drop = FALSE]; X_bg <- X_mat[bg_idx, , drop = FALSE]
   w_pres_norm <- w_use[pres_idx] / max(mean(w_use[pres_idx], na.rm = TRUE), 1e-6)
+  has_off <- !is.null(offset_vec) && length(offset_vec) == n_rows && any(is.finite(offset_vec) & abs(offset_vec) > 1e-8)
+  off_use <- if (has_off) { ov <- suppressWarnings(as.numeric(offset_vec)); ov[!is.finite(ov)] <- 0.0; ov } else NULL
+  miss_bg <- rep(FALSE, nrow(X_pres))
   X_bg_aug <- if (nrow(X_pres) > 0L) {
     bg_k <- if (nrow(X_bg) > 0L) do.call(paste, c(lapply(X_bg, function(z) round(as.numeric(z), 6)), sep = "\r")) else character(0)
     pr_k <- do.call(paste, c(lapply(X_pres, function(z) round(as.numeric(z), 6)), sep = "\r"))
@@ -103,6 +108,7 @@ compute_continuous_boyce_index <- function(suitability_all, suitability_pres, n_
   } else X_bg
   X_ipp <- rbind(X_pres, X_bg_aug); n_bg_ipp <- nrow(X_bg_aug)
   p_ipp <- c(rep(1L, nrow(X_pres)), rep(0L, n_bg_ipp)); w_ipp <- c(w_pres_norm, rep(100.0, n_bg_ipp))
+  off_ipp <- if (has_off) c(off_use[pres_idx], off_use[bg_idx], if (any(miss_bg)) off_use[pres_idx[miss_bg]] else numeric(0)) else NULL
 
   .align_nd <- function(new_df) {
     nd <- as.data.frame(new_df, check.names = FALSE, stringsAsFactors = FALSE); if (nrow(nd) == 0L) return(nd); cn <- colnames(nd)
@@ -160,10 +166,10 @@ compute_continuous_boyce_index <- function(suitability_all, suitability_pres, n_
         if (cl_mode == "L") l_cache <- list(mm = mm, mm_fit = mm_fit, pf_base = pf_base, pf_fit = pf_fit, b_mu = b_mu, b_sd = b_sd)
         lam_grid <- rm_vals * mean(pf_base) * (sum_p_eff / max(1e-12, w_tot))
         lam_seq <- sort(unique(c(exp(seq(log(max(max(lam_grid) * 20.0, 1e-10)), log(max(min(lam_grid) * 0.99, 1e-12)), length.out = 50L)), lam_grid)), decreasing = TRUE)
-        fit_gl <- suppressWarnings(glmnet::glmnet(x = mm_fit, y = as.factor(p_ipp), family = "binomial", alpha = 1.0, standardize = FALSE, penalty.factor = pf_fit, lambda = lam_seq, weights = w_ipp, thresh = 1e-5, maxit = 1500L))
+        fit_gl <- suppressWarnings(glmnet::glmnet(x = mm_fit, y = as.factor(p_ipp), family = "binomial", alpha = 1.0, standardize = FALSE, penalty.factor = pf_fit, lambda = lam_seq, weights = w_ipp, offset = off_ipp, thresh = 1e-5, maxit = 1500L))
         if (is.null(fit_gl$beta) || ncol(fit_gl$beta) < 1L) stop("empty path")
         for (idx_rm in seq_along(rm_vals)) {
-          bc <- .extract_glmnet_betas(fit_gl, lam_grid[idx_rm], colnames(mm)); sc <- .score_ipp_betas(mm, bc, p_ipp, w_bg, n_pres, compute_aicc = TRUE)
+          bc <- .extract_glmnet_betas(fit_gl, lam_grid[idx_rm], colnames(mm)); sc <- .score_ipp_betas(mm, bc, p_ipp, w_bg, n_pres, compute_aicc = TRUE, offset_ipp = off_ipp)
           cand_list[[length(cand_list) + 1L]] <- list(cl_mode = cl_mode, rm = rm_vals[idx_rm], betas_all = bc, b_mu = b_mu, b_sd = b_sd, k_nz = sc$k_nz, loglik_ipp = sc$loglik_ipp, aicc = sc$aicc, eta_bg = sc$eta_bg, is_ridge = FALSE)
         }
       }, error = function(e) NULL)
@@ -188,9 +194,9 @@ compute_continuous_boyce_index <- function(suitability_all, suitability_pres, n_
       tryCatch({
         lam_r1 <- mean(l_cache$pf_base) * (sum_p_eff / max(1e-12, w_tot))
         lam_rs <- sort(unique(c(exp(seq(log(max(lam_r1 * 20.0, 1e-10)), log(max(lam_r1 * 0.99, 1e-12)), length.out = 25L)), lam_r1)), decreasing = TRUE)
-        fit_r <- suppressWarnings(glmnet::glmnet(x = l_cache$mm_fit, y = as.factor(p_ipp), family = "binomial", alpha = 0.0, standardize = FALSE, penalty.factor = l_cache$pf_fit, lambda = lam_rs, weights = w_ipp, thresh = 1e-5, maxit = 1500L))
+        fit_r <- suppressWarnings(glmnet::glmnet(x = l_cache$mm_fit, y = as.factor(p_ipp), family = "binomial", alpha = 0.0, standardize = FALSE, penalty.factor = l_cache$pf_fit, lambda = lam_rs, weights = w_ipp, offset = off_ipp, thresh = 1e-5, maxit = 1500L))
         if (!is.null(fit_r$beta) && ncol(fit_r$beta) >= 1L) {
-          br <- .extract_glmnet_betas(fit_r, lam_r1, colnames(l_cache$mm)); sc_r <- .score_ipp_betas(l_cache$mm, br, p_ipp, w_bg, n_pres, compute_aicc = FALSE)
+          br <- .extract_glmnet_betas(fit_r, lam_r1, colnames(l_cache$mm)); sc_r <- .score_ipp_betas(l_cache$mm, br, p_ipp, w_bg, n_pres, compute_aicc = FALSE, offset_ipp = off_ipp)
           best <- list(cl_mode = "L", rm = 1.0, betas_all = br, b_mu = l_cache$b_mu, b_sd = l_cache$b_sd, k_nz = sc_r$k_nz, loglik_ipp = sc_r$loglik_ipp, aicc = NA_real_, eta_bg = sc_r$eta_bg, is_ridge = TRUE)
         }
       }, error = function(e) NULL)
@@ -223,17 +229,18 @@ compute_continuous_boyce_index <- function(suitability_all, suitability_pres, n_
     glmnet::glmnet.control(factory = TRUE); lam_fb <- (10^seq(3.0, 0.0, length.out = 40L)) * (sum(w_ipp[p_ipp == 1L]) / sum(w_ipp))
     nf_fb <- min(5L, max(3L, as.integer(floor(min(n_pres, n_bg_ipp) / 2L)))); fid <- integer(length(p_ipp))
     fid[p_ipp == 1L] <- rep_len(seq_len(nf_fb), sum(p_ipp == 1L)); fid[p_ipp == 0L] <- rep_len(seq_len(nf_fb), sum(p_ipp == 0L))
-    cv_fit <- tryCatch(suppressWarnings(glmnet::cv.glmnet(x = Phi, y = as.factor(p_ipp), family = "binomial", standardize = TRUE, weights = w_ipp, alpha = 0.85, lambda = lam_fb, foldid = fid, thresh = 1e-5, maxit = 1000L)), error = function(e) NULL)
+    cv_fit <- tryCatch(suppressWarnings(glmnet::cv.glmnet(x = Phi, y = as.factor(p_ipp), family = "binomial", standardize = TRUE, weights = w_ipp, offset = off_ipp, alpha = 0.85, lambda = lam_fb, foldid = fid, thresh = 1e-5, maxit = 1000L)), error = function(e) NULL)
     if (!is.null(cv_fit)) {
       s_u <- if (is.finite(cv_fit$lambda.1se)) cv_fit$lambda.1se else cv_fit$lambda.min
-      m_ep <- stats::median(as.numeric(stats::predict(cv_fit, newx = Phi, s = s_u, type = "link"))[p_ipp == 1L], na.rm = TRUE)
+      pr_tr <- if (has_off) stats::predict(cv_fit, newx = Phi, newoffset = rep(0.0, nrow(Phi)), s = s_u, type = "link") else stats::predict(cv_fit, newx = Phi, s = s_u, type = "link")
+      m_ep <- stats::median(as.numeric(pr_tr)[p_ipp == 1L], na.rm = TRUE)
       c_ent <- -if (is.finite(m_ep)) m_ep else 0.0; co_fb <- as.numeric(stats::coef(cv_fit, s = s_u))[-1L]
       return(list(
         engine = sprintf("glmnet_maxent (%s/cloglog)", cl_fb), model = cv_fit, selected_feature_class = cl_fb, selected_reg_multiplier = 1.0, maxent_aicc = NA_real_, maxent_loglik_ipp = NA_real_,
         n_nonzero_betas = as.integer(sum(is.finite(co_fb) & abs(co_fb) > 1e-8)),
         predict_cloglog = function(new_df) {
           nd <- .align_nd(new_df); if (nrow(nd) == 0L) return(numeric(0)); Bn <- .build_basis(nd, cl_mode = cl_fb)
-          eta <- tryCatch(as.numeric(stats::predict(cv_fit, newx = Bn, s = s_u, type = "link")) + c_ent, error = function(e) rep(0.0, nrow(Bn)))
+          eta <- tryCatch(as.numeric(if (has_off) stats::predict(cv_fit, newx = Bn, newoffset = rep(0.0, nrow(Bn)), s = s_u, type = "link") else stats::predict(cv_fit, newx = Bn, s = s_u, type = "link")) + c_ent, error = function(e) rep(0.0, nrow(Bn)))
           pr <- 1.0 - exp(-exp(pmin(10.0, pmax(-15.0, eta)))); pr[!is.finite(pr)] <- 1e-6; pmin(1.0 - 1e-6, pmax(1e-6, pr))
         }
       ))

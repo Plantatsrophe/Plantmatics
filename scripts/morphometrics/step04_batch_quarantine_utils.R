@@ -331,7 +331,9 @@ apply_step04_hgb_multiorgan_companion <- function(df, cda_res, hgb_cols, core_co
   rg_pay <- if ("regional_group" %in% names(df)) ifelse(is.na(df$regional_group), "", trimws(as.character(df$regional_group))) else rep("", n)
   rg_pay[is_c] <- ""
   fid_pay <- if (!is.null(cda_res$oof_fold_id) && length(cda_res$oof_fold_id) == n) as.integer(cda_res$oof_fold_id) else rep(-1L, n)
-  pay <- data.frame(is_active = as.logical(cda_res$is_active), species_standardized = as.character(df$species_standardized), eff_weight = eff_w, institutionCode = inst_v, regional_group = rg_pay, spatial_block_id = sb_id, fold_id = fid_pay, stringsAsFactors = FALSE)
+  exs_pay <- if ("exsiccatae_key" %in% names(df)) ifelse(is.na(df$exsiccatae_key), "", trimws(as.character(df$exsiccatae_key))) else rep("", n)
+  cat_pay <- if ("catalogNumber" %in% names(df)) ifelse(is.na(df$catalogNumber), "", trimws(as.character(df$catalogNumber))) else rep("", n)
+  pay <- data.frame(is_active = as.logical(cda_res$is_active), species_standardized = as.character(df$species_standardized), eff_weight = eff_w, institutionCode = inst_v, regional_group = rg_pay, spatial_block_id = sb_id, fold_id = fid_pay, exsiccatae_key = exs_pay, catalogNumber = cat_pay, stringsAsFactors = FALSE)
   raw_vis <- attr(df, "raw_pre_eb_visual_std"); use_fold_eb <- FALSE
   for (cl in unique(c(hgb_use, core_use))) {
     if (is.list(raw_vis) && (cl %in% names(raw_vis)) && length(raw_vis[[cl]]) == n) { pay[[cl]] <- as.numeric(raw_vis[[cl]]); use_fold_eb <- TRUE }

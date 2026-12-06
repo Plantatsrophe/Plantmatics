@@ -1,53 +1,27 @@
 #!/usr/bin/env Rscript
 # ==============================================================================
 # Script: scripts/analysis/06_genomic_phylogenomics.R
-# Project: Plantmatics
-# Affiliation: University of North Carolina at Chapel Hill Herbarium (NCU)
-#
-# Description:
-#   Standalone Step 06 Nuclear & Organellar Phylogenomics Stream.
-#   1. Executes as a clean zero-overhead no-op when `data/genomics/` holds no payloads.
-#   2. Computes pairwise allele-sharing distances, M/P replicate concordance,
-#      PCoA, PAM clustering, LORO-CV shrinkage DAPC, convex admixture simplex,
-#      122 bp microhaplotype co-ancestry, (h, Q12) hybrid classifier, tree-guided
-#      f-branch, SNPs2CF/SNaQ quartets, and invariant-site SVDquartets/BPP/gdi.
-#   3. Persists Tier B SQLite `genetic_lineage_assignments` (`20261127`) BEFORE
-#      running post-hoc MMRR/FEEMS/Mantel cross-modal congruence.
-#   4. Reconciles empirical cytonuclear discordance and renders 300-DPI PNG plates.
+# Project: Plantmatics | Affiliation: UNC-Chapel Hill Herbarium (NCU)
+# Standalone Step 06 Nuclear & Organellar Phylogenomics Stream: allele-sharing
+# distances, M/P concordance, PCoA, PAM, fold-internal LORO-CV shrinkage DAPC
+# (Thia 2023 K-1 cap + OOF temperature + orthogonal-subspace OSR), (h, Q12)
+# AIC posterior hybrid weights, f-branch, Solis-Lemus & Ane quartets, reciprocal
+# gdi, SQLite persistence (`20261127`), post-hoc MLPE/MSR/Mantel, & 300-DPI PNG.
 # ==============================================================================
 
 suppressPackageStartupMessages({
-  if (requireNamespace("ape", quietly = TRUE)) library(ape)
-  if (requireNamespace("cluster", quietly = TRUE)) library(cluster)
-  if (requireNamespace("ggplot2", quietly = TRUE)) library(ggplot2)
-  if (requireNamespace("ggrepel", quietly = TRUE)) library(ggrepel)
-  if (requireNamespace("patchwork", quietly = TRUE)) library(patchwork)
-  if (requireNamespace("dplyr", quietly = TRUE)) library(dplyr)
-  if (requireNamespace("readr", quietly = TRUE)) library(readr)
-  if (requireNamespace("optparse", quietly = TRUE)) library(optparse)
+  for (.pkg in c("ape", "cluster", "ggplot2", "ggrepel", "patchwork", "dplyr", "readr", "optparse")) {
+    if (requireNamespace(.pkg, quietly = TRUE)) library(.pkg, character.only = TRUE)
+  }
 })
-
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 .src_step06_rel <- function(rel_path) {
-  if (exists("packera_source_once", mode = "function")) {
-    return(packera_source_once(rel_path, optional = TRUE))
-  }
-  f_cmd <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
-  f_frm <- as.character(unlist(lapply(sys.frames(), function(fr) fr$ofile)))
-  dirs <- unique(dirname(c(f_cmd, f_frm)))
+  if (exists("packera_source_once", mode = "function")) return(packera_source_once(rel_path, optional = TRUE))
+  dirs <- unique(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), as.character(unlist(lapply(sys.frames(), function(fr) fr$ofile))))))
   dirs <- dirs[!is.na(dirs) & nzchar(dirs)]
-  cands <- unique(c(
-    rel_path,
-    if (length(dirs) > 0L) file.path(dirs, basename(rel_path)) else character(0),
-    if (length(dirs) > 0L) file.path(dirs, "..", "..", rel_path) else character(0)
-  ))
-  for (p in cands) {
-    if (!is.na(p) && nzchar(p) && file.exists(p)) {
-      source(p)
-      return(invisible(TRUE))
-    }
-  }
+  cands <- unique(c(rel_path, if (length(dirs) > 0L) c(file.path(dirs, basename(rel_path)), file.path(dirs, "..", "..", rel_path)) else character(0)))
+  for (p in cands) if (!is.na(p) && nzchar(p) && file.exists(p)) { source(p); return(invisible(TRUE)) }
   invisible(FALSE)
 }
 
@@ -194,52 +168,65 @@ run_step06_genomic_phylogenomics <- function(opts) {
   ref_idx <- which(is_ref_anchor); ref_tbl <- table(pass_df$species_standardized[ref_idx]); keep_taxa <- names(ref_tbl[ref_tbl >= 1L])
   if (length(keep_taxa) >= 2L) ref_idx <- ref_idx[pass_df$species_standardized[ref_idx] %in% keep_taxa] else keep_taxa <- names(ref_tbl)
 
-  m_dapc <- min(5L, ncol(pco_coords), max(2L, length(ref_idx) - length(keep_taxa)))
   y_ref <- pass_df$species_standardized[ref_idx]
+  K_ref <- length(unique(y_ref[!is.na(y_ref) & nzchar(y_ref)]))
+  m_dapc <- min(max(1L, K_ref - 1L), 5L, ncol(pco_coords), max(1L, length(ref_idx) - K_ref))
   non_ref_idx <- setdiff(seq_len(nrow(pass_df)), ref_idx)
   if (length(ref_idx) >= 3L) {
-    oos_full <- .project_pcoa_gower_oos(d_mat[ref_idx, ref_idx, drop = FALSE], d_mat[non_ref_idx, ref_idx, drop = FALSE], k_max = m_dapc)
+    p_req <- min(max(m_dapc + 4L, 8L), max(1L, length(ref_idx) - 1L))
+    oos_full <- .project_pcoa_gower_oos(d_mat[ref_idx, ref_idx, drop = FALSE], d_mat[non_ref_idx, ref_idx, drop = FALSE], k_max = p_req)
     k_f <- ncol(oos_full$X_train)
-    X_dapc <- matrix(0.0, nrow = nrow(pass_df), ncol = k_f, dimnames = list(common_ids, paste0("PCo", seq_len(k_f))))
-    X_dapc[ref_idx, ] <- oos_full$X_train
-    if (length(non_ref_idx) > 0L) X_dapc[non_ref_idx, ] <- oos_full$X_test
+    X_full <- matrix(0.0, nrow = nrow(pass_df), ncol = k_f, dimnames = list(common_ids, paste0("PCo", seq_len(k_f))))
+    X_full[ref_idx, ] <- oos_full$X_train
+    if (length(non_ref_idx) > 0L) X_full[non_ref_idx, ] <- oos_full$X_test
+    X_dapc <- X_full[, seq_len(min(m_dapc, k_f)), drop = FALSE]
   } else {
-    X_dapc <- pco_coords[, seq_len(min(ncol(pco_coords), max(1L, m_dapc))), drop = FALSE]
-  }
-  full_model <- .fit_shrinkage_dapc(X_dapc[ref_idx, , drop = FALSE], y_ref, X_dapc)
-  pred_taxon <- full_model$pred; post_prob <- full_model$max_p; margin_vec <- full_model$margin; probs_mat <- full_model$probs
-  if (is_intra_pol) {
-    pol_i <- which(pass_df$role_in_run == "polarizing_sister")
-    pred_taxon[pol_i] <- pass_df$species_standardized[pol_i]; post_prob[pol_i] <- 1.0; margin_vec[pol_i] <- 1.0
+    X_full <- pco_coords
+    X_dapc <- X_full[, seq_len(min(ncol(X_full), max(1L, m_dapc))), drop = FALSE]
   }
   oof_pred <- rep(NA_character_, length(ref_idx)); oof_logloss <- rep(NA_real_, length(ref_idx))
-  is_single_sp_intra <- isTRUE(opts[["intraspecific-mode"]]) && (length(unique(y_ref[!is.na(y_ref) & nzchar(y_ref)])) < 2L)
+  is_single_sp_intra <- isTRUE(opts[["intraspecific-mode"]]) && (K_ref < 2L)
   y_loro <- if (is_single_sp_intra && best_k >= 2L) gen_cluster[ref_idx] else y_ref
   eval_loro_ri <- function(ri) {
     i_global <- ref_idx[ri]; rep_i <- rep_ids[i_global]
     hold_mask <- if (!is.na(rep_i) && nzchar(rep_i)) (rep_ids[ref_idx] == rep_i) else (seq_along(ref_idx) == ri)
-    tr_sub <- which(!hold_mask)
-    if (length(tr_sub) < 3L || sum(y_loro[tr_sub] == y_loro[ri], na.rm = TRUE) < 1L || length(unique(y_loro[tr_sub])) < 2L) return(NULL)
-    tr_idx <- match(ref_idx[tr_sub], ord_idx); te_idx <- match(i_global, ord_idx)
-    if (any(is.na(tr_idx)) || is.na(te_idx)) return(NULL)
-    k_fold <- min(5L, max(2L, length(tr_idx) - length(unique(y_loro[tr_sub]))), max(1L, length(tr_idx) - 1L))
+    tr_sub <- which(!hold_mask); tr_idx <- match(ref_idx[tr_sub], ord_idx); te_idx <- match(i_global, ord_idx)
+    if (length(tr_sub) < 3L || any(is.na(tr_idx)) || is.na(te_idx)) return(NULL)
+    y_tr_fold <- if (is_single_sp_intra && best_k >= 2L) .refit_fold_pam_labels_r(d_ord[tr_idx, tr_idx, drop = FALSE], y_loro[tr_sub], best_k) else y_loro[tr_sub]
+    k_tr_cls <- length(unique(y_tr_fold[!is.na(y_tr_fold) & nzchar(y_tr_fold)]))
+    if (k_tr_cls < 2L || sum(y_tr_fold == y_loro[ri], na.rm = TRUE) < 1L) return(NULL)
+    k_fold <- min(max(1L, k_tr_cls - 1L), 5L, max(1L, length(tr_idx) - k_tr_cls), max(1L, length(tr_idx) - 1L))
     oos_cv <- .project_pcoa_gower_oos(d_ord[tr_idx, tr_idx, drop = FALSE], d_ord[te_idx, tr_idx, drop = FALSE], k_max = k_fold)
     if (ncol(oos_cv$X_train) < 1L) return(NULL)
-    cv_fit <- .fit_shrinkage_dapc(oos_cv$X_train, y_loro[tr_sub], oos_cv$X_test)
-    p_true <- if (as.character(y_loro[ri]) %in% colnames(cv_fit$probs)) as.numeric(cv_fit$probs[1L, as.character(y_loro[ri])]) else 1e-6
-    list(ri = ri, ig = i_global, pred = cv_fit$pred[1L], max_p = cv_fit$max_p[1L], margin = cv_fit$margin[1L],
-         probs = cv_fit$probs, ll = -log(min(1.0 - 1e-6, max(1e-6, p_true))))
+    cv_fit <- .fit_shrinkage_dapc(oos_cv$X_train, y_tr_fold, oos_cv$X_test, temperature = 1.0)
+    list(ri = ri, ig = i_global, pred = cv_fit$pred[1L], raw_logits = cv_fit$raw_logits[1L, ])
   }
   nw_lr <- if (length(ref_idx) >= 8L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(ref_idx)) else 1L
   loro_res <- if (nw_lr > 1L) packera_mclapply(seq_along(ref_idx), eval_loro_ri, mc.cores = nw_lr) else lapply(seq_along(ref_idx), eval_loro_ri)
+  oof_logits <- vector("list", length(ref_idx))
+  for (lr in loro_res) if (!is.null(lr)) { oof_pred[lr$ri] <- lr$pred; oof_logits[[lr$ri]] <- lr$raw_logits }
+  oof_temp <- .calibrate_oof_temperature_r(oof_logits, y_loro, t_bounds = c(0.5, 5.0))
+  full_model <- .fit_shrinkage_dapc(X_dapc[ref_idx, , drop = FALSE], y_ref, X_dapc, temperature = oof_temp)
+  pred_taxon <- full_model$pred; post_prob <- full_model$max_p; margin_vec <- full_model$margin; probs_mat <- full_model$probs
   for (lr in loro_res) {
     if (is.null(lr)) next
-    oof_pred[lr$ri] <- lr$pred; oof_logloss[lr$ri] <- lr$ll
+    rep_i <- rep_ids[lr$ig]
+    h_m <- if (!is.na(rep_i) && nzchar(rep_i)) (rep_ids[ref_idx] == rep_i) else (seq_along(ref_idx) == lr$ri)
+    oth <- which(!h_m & !vapply(oof_logits, is.null, logical(1L)))
+    t_i <- if (length(oth) >= 3L) .calibrate_oof_temperature_r(oof_logits[oth], y_loro[oth], t_bounds = c(0.5, 5.0)) else oof_temp
+    p_row <- .softmax_temp_rows_r(matrix(lr$raw_logits, nrow = 1L, dimnames = list(NULL, names(lr$raw_logits))), t_i)
+    p_v <- p_row[1L, ]; p_true <- if (as.character(y_loro[lr$ri]) %in% names(p_v)) as.numeric(p_v[[as.character(y_loro[lr$ri])]]) else 1e-6
+    oof_logloss[lr$ri] <- -log(min(1.0 - 1e-6, max(1e-6, p_true)))
     if (!is_single_sp_intra) {
-      pred_taxon[lr$ig] <- lr$pred; post_prob[lr$ig] <- lr$max_p; margin_vec[lr$ig] <- lr$margin
-      probs_mat[lr$ig, ] <- 0.0; common_cols <- intersect(colnames(probs_mat), colnames(lr$probs))
-      if (length(common_cols) > 0L) probs_mat[lr$ig, common_cols] <- lr$probs[1L, common_cols]
+      mx_p <- max(p_v); sc_p <- sort(p_v, decreasing = TRUE)[min(2L, length(p_v))]
+      pred_taxon[lr$ig] <- lr$pred; post_prob[lr$ig] <- mx_p; margin_vec[lr$ig] <- if (length(p_v) >= 2L) (mx_p - sc_p) else mx_p
+      probs_mat[lr$ig, ] <- 0.0; common_cols <- intersect(colnames(probs_mat), names(p_v))
+      if (length(common_cols) > 0L) probs_mat[lr$ig, common_cols] <- p_v[common_cols]
     }
+  }
+  if (is_intra_pol) {
+    pol_i <- which(pass_df$role_in_run == "polarizing_sister")
+    pred_taxon[pol_i] <- pass_df$species_standardized[pol_i]; post_prob[pol_i] <- 1.0; margin_vec[pol_i] <- 1.0
   }
   valid_oof <- !is.na(oof_pred)
   if (exists("format_loro_eval_audit_r", mode = "function")) message(format_loro_eval_audit_r(y_loro, oof_pred)$summary_msg)
@@ -324,19 +311,16 @@ run_step06_genomic_phylogenomics <- function(opts) {
     rn_fin <- geno_near_ref_d[ref_idx]; rn_fin <- rn_fin[is.finite(rn_fin)]
     if (length(rn_fin) >= 2L) ref_nn_cut <- stats::median(rn_fin) + 2.5 * max(0.02, stats::mad(rn_fin))
   }
+  osr_sub <- .compute_open_set_mahal_subspace_r(X_full, ref_idx, m_dapc, full_model)
   geno_open_rej <- as.integer(
     (is_novel_q | is_holdout) & !is_pol_row & (is_admixed == 0L) & (
-      (geno_coanc_excl == 1L) |
-      (!is.na(tri_res$hybrid_class) & tri_res$hybrid_class == "Divergent_NonHybrid_Lineage") |
-      (is.finite(geno_near_ref_d) & is.finite(ref_nn_cut) & (geno_near_ref_d > ref_nn_cut))
+      (geno_coanc_excl == 1L) | (!is.na(tri_res$hybrid_class) & tri_res$hybrid_class == "Divergent_NonHybrid_Lineage") |
+      (is.finite(geno_near_ref_d) & is.finite(ref_nn_cut) & (geno_near_ref_d > ref_nn_cut)) |
+      (is.finite(osr_sub$d2_comb) & is.finite(osr_sub$d2_cut) & (osr_sub$d2_comb > osr_sub$d2_cut))
     )
   )
   open_rej_nov <- is_novel_q & (geno_open_rej == 1L)
-  if (any(open_rej_nov)) {
-    pred_taxon[open_rej_nov] <- "Open_Set_Novel_Lineage"
-    post_prob[open_rej_nov] <- NA_real_
-    margin_vec[open_rej_nov] <- NA_real_
-  }
+  if (any(open_rej_nov)) { pred_taxon[open_rej_nov] <- "Open_Set_Novel_Lineage"; post_prob[open_rej_nov] <- NA_real_; margin_vec[open_rej_nov] <- NA_real_ }
 
   cl_tmp <- file.path(out_dir, "parsed_genomic_clusters_tmp.csv"); ld_dos_tmp <- file.path(out_dir, "ld_thinned_dosage_tmp.tsv")
   utils::write.csv(data.frame(genetic_sample_id = pass_df$genetic_sample_id, genetic_cluster = gen_cluster, stringsAsFactors = FALSE), cl_tmp, row.names = FALSE)
@@ -396,9 +380,14 @@ run_step06_genomic_phylogenomics <- function(opts) {
     tryCatch(persist_fn(assign_df, run_id = opts[["run-id"]], db_path = if (nzchar(eff_db_in)) eff_db_in else NULL, demo = FALSE),
              error = function(e) warning("[Step 06] SQLite persistence warning: ", e$message))
   }
+  pass_land <- pass_ord; d_land <- d_ord
+  if (exists("collapse_bio_replicates_step06", mode = "function")) {
+    col_l <- collapse_bio_replicates_step06(pass_ord, d_mat = d_ord)
+    if (col_l$n_collapsed > 0L) { pass_land <- col_l$pass_df; d_land <- col_l$d_mat }
+  }
   land_res <- if ("out_dir" %in% names(formals(run_step06_landscape_genomics))) {
-    run_step06_landscape_genomics(pass_ord, d_ord, db_path = eff_db_ro, run_id = opts[["run-id"]], demo = opts$demo, out_dir = out_dir)
-  } else run_step06_landscape_genomics(pass_ord, d_ord, db_path = eff_db_ro, run_id = opts[["run-id"]], demo = opts$demo)
+    run_step06_landscape_genomics(pass_land, d_land, db_path = eff_db_ro, run_id = opts[["run-id"]], demo = opts$demo, out_dir = out_dir)
+  } else run_step06_landscape_genomics(pass_land, d_land, db_path = eff_db_ro, run_id = opts[["run-id"]], demo = opts$demo)
   if (nrow(land_res$summary_df) > 0L) {
     assign_df$mmrr_beta_ibd <- land_res$summary_df$mmrr_beta_ibd[1L]; assign_df$mmrr_beta_ibe <- land_res$summary_df$mmrr_beta_ibe[1L]; assign_df$mmrr_p_ibe <- land_res$summary_df$mmrr_p_ibe[1L]
   }
@@ -434,35 +423,28 @@ run_step06_genomic_phylogenomics <- function(opts) {
     optimal_k_pam = best_k, pam_silhouette = if (is.finite(best_sil)) round(best_sil, 4) else NA_real_,
     selected_k_cross_entropy = if (length(ce_res$selected_k_cross_entropy) > 0L && is.finite(ce_res$selected_k_cross_entropy)) round(as.numeric(ce_res$selected_k_cross_entropy), 6) else NA_real_,
     selected_shrinkage_lambda = round(as.numeric(full_model$lambda_shrink), 4),
+    selected_oof_temperature = round(as.numeric(oof_temp), 4),
     loro_cv_accuracy = round(loro_acc, 4), loro_cv_kappa = round(loro_kappa, 4), loro_cv_logloss = round(loro_logloss, 4),
     mean_replicate_concordance = round(mean(rep_conc, na.rm = TRUE), 4),
     active_genomic_tier = "Tier_1_NextRAD_PopGen", focal_taxon_scoped = foc_sc, n_focal_samples = as.integer(n_foc_s),
     barcode_gap_ratio = NA_real_, focal_monophyly_status = NA_character_, sampling_gap_flag = 0L, stringsAsFactors = FALSE
   )
 
-  readr::write_csv(full_audit, file.path(out_dir, "genomic_assignments.csv"), na = "")
-  readr::write_csv(phylo_res$clade_summary, file.path(out_dir, "genomic_clade_cohesion_summary.csv"), na = "")
-  readr::write_csv(metrics_df, file.path(out_dir, "genomic_model_metrics.csv"), na = "")
-  readr::write_csv(ce_res$table_df, file.path(out_dir, "admixture_k_model_selection.csv"), na = "")
-  readr::write_csv(congr_df, file.path(out_dir, "genomic_multimodal_congruence_summary.csv"), na = "")
-  readr::write_csv(coanc_res$coanc_df, file.path(out_dir, "coancestry_matrix_finerad.csv"), na = "")
-  readr::write_csv(tri_res$triangle_df, file.path(out_dir, "hybrid_index_q12_triangle.csv"), na = "")
-  readr::write_csv(fb_res$fbranch_df, file.path(out_dir, "introgressive_fbranch_summary.csv"), na = "")
-  readr::write_csv(cf_res$cf_df, file.path(out_dir, "quartet_concordance_factors_snps2cf.csv"), na = "")
-  readr::write_csv(land_res$summary_df, file.path(out_dir, "landscape_mmrr_feems_summary.csv"), na = "")
+  out_csvs <- list(
+    "genomic_assignments.csv" = full_audit, "genomic_clade_cohesion_summary.csv" = phylo_res$clade_summary,
+    "genomic_model_metrics.csv" = metrics_df, "admixture_k_model_selection.csv" = ce_res$table_df,
+    "genomic_multimodal_congruence_summary.csv" = congr_df, "coancestry_matrix_finerad.csv" = coanc_res$coanc_df,
+    "hybrid_index_q12_triangle.csv" = tri_res$triangle_df, "introgressive_fbranch_summary.csv" = fb_res$fbranch_df,
+    "quartet_concordance_factors_snps2cf.csv" = cf_res$cf_df, "landscape_mmrr_feems_summary.csv" = land_res$summary_df
+  )
+  for (fn in names(out_csvs)) readr::write_csv(out_csvs[[fn]], file.path(out_dir, fn), na = "")
   mmrr_sel_p <- file.path(out_dir, "mmrr_model_selection.csv")
   if (!is.null(land_res$mmrr_models_df) && is.data.frame(land_res$mmrr_models_df) && nrow(land_res$mmrr_models_df) > 0L && !file.exists(mmrr_sel_p)) readr::write_csv(land_res$mmrr_models_df, mmrr_sel_p, na = "")
   if (nrow(land_res$feems_edges_df) > 0L) readr::write_csv(land_res$feems_edges_df, file.path(out_dir, "feems_migration_edges.csv"), na = "")
-
   if (nzchar(tables_dir) && normalizePath(tables_dir, mustWork = FALSE) != normalizePath(out_dir, mustWork = FALSE)) {
     dir.create(tables_dir, recursive = TRUE, showWarnings = FALSE)
-    readr::write_csv(full_audit, file.path(tables_dir, "genomic_assignments.csv"), na = "")
-    readr::write_csv(phylo_res$clade_summary, file.path(tables_dir, "genomic_clade_cohesion_summary.csv"), na = "")
-    readr::write_csv(metrics_df, file.path(tables_dir, "genomic_model_metrics.csv"), na = "")
-    readr::write_csv(ce_res$table_df, file.path(tables_dir, "admixture_k_model_selection.csv"), na = "")
-    readr::write_csv(congr_df, file.path(tables_dir, "genomic_multimodal_congruence_summary.csv"), na = "")
-    readr::write_csv(pub_eval$concordance_df, file.path(tables_dir, "public_backbone_concordance.csv"), na = "")
-    readr::write_csv(pub_eval$placement_df, file.path(tables_dir, "public_organellar_placement.csv"), na = "")
+    tbl_csvs <- c(out_csvs[1:5], list("public_backbone_concordance.csv" = pub_eval$concordance_df, "public_organellar_placement.csv" = pub_eval$placement_df))
+    for (fn in names(tbl_csvs)) readr::write_csv(tbl_csvs[[fn]], file.path(tables_dir, fn), na = "")
   }
 
   dir.create(fig_dir, recursive = TRUE, showWarnings = FALSE)

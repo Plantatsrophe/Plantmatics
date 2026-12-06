@@ -152,15 +152,23 @@ compute_mondrian_conformal_osr_p_r <- function(
     return(out_fb)
   }
 
-  # Scale calibration distances by df_i / p_dim when row i was evaluated on a reduced topological subspace
-  scale_row <- if (!is.null(df_vec) && length(df_vec) == n_ev) pmax(1.0, as.numeric(df_vec)) / as.numeric(p_dim) else rep(1.0, n_ev)
+  # Exact probability-integral transform mapping partial-subspace D^2_df_i onto full dimension p_dim
+  df_row <- if (!is.null(df_vec) && length(df_vec) == n_ev) pmax(1L, as.integer(df_vec)) else rep(as.integer(p_dim), n_ev)
   p_mat <- matrix(NA_real_, nrow = n_ev, ncol = G)
   for (si in seq_len(G)) {
     cal_s <- sort(if (length(cal_by_sp[[si]]) >= as.integer(min_cal_n)) cal_by_sp[[si]] else cal_pool)
     n_cs <- length(cal_s); d_col <- d2_eval[, si]; ok_v <- is.finite(d_col)
     if (any(ok_v)) {
-      d_norm <- d_col[ok_v] / scale_row[ok_v]
-      p_mat[ok_v, si] <- (1.0 + (n_cs - findInterval(d_norm, cal_s, left.open = TRUE))) / (n_cs + 1.0)
+      d_raw <- pmax(0.0, d_col[ok_v]); df_ok <- df_row[ok_v]; d_eq <- d_raw
+      need_map <- df_ok != as.integer(p_dim)
+      if (any(need_map)) {
+        lp_t <- stats::pchisq(d_raw[need_map], df = df_ok[need_map], lower.tail = FALSE, log.p = TRUE)
+        eq_m <- stats::qchisq(lp_t, df = as.integer(p_dim), lower.tail = FALSE, log.p = TRUE)
+        bad_m <- !is.finite(eq_m)
+        if (any(bad_m)) eq_m[bad_m] <- d_raw[need_map][bad_m] * (as.numeric(p_dim) / as.numeric(df_ok[need_map][bad_m]))
+        d_eq[need_map] <- pmax(0.0, eq_m)
+      }
+      p_mat[ok_v, si] <- (1.0 + (n_cs - findInterval(d_eq, cal_s, left.open = TRUE))) / (n_cs + 1.0)
     }
   }
   p_out <- vapply(seq_len(n_ev), function(i) {

@@ -253,14 +253,27 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
           }
         }
         ord_br <- order(d2_br, na.last = NA)
-        q80_thr <- stats::qchisq(mahal_q_bronze_promo, df = p_eff)
+        ne_pool_raw <- if (!is.null(S_pool)) suppressWarnings(as.numeric(attr(S_pool, "n_eff"))) else NA_real_
+        ne_pool <- if (length(ne_pool_raw) == 1L && is.finite(ne_pool_raw)) ne_pool_raw else NA_real_
+        ne_cov <- if (n_gs >= (p_eff + 3L)) as.numeric(nrow(X_ref)) else if (is.finite(ne_pool) && ne_pool > (p_eff + 2.0)) max(as.numeric(nrow(X_ref)), ne_pool) else as.numeric(nrow(X_ref))
+        # Chew (1966) / Hotelling T^2 finite-sample prediction ellipsoid (pred_scale = (n_m + 1)/n_m already applied in cov_tx)
+        chew_scaled_thr <- function(q_v) {
+          ne_u <- if (is.finite(ne_cov) && ne_cov > (p_eff + 2.0)) ne_cov else (p_eff + 2.0)
+          nu_d <- max(1.0, ne_u - p_eff)
+          if (exists(".chew_hotelling_pred_d2_cutoff_r", mode = "function")) {
+            .chew_hotelling_pred_d2_cutoff_r(q_v, p_eff, ne_u) / ((ne_u + 1.0) / ne_u)
+          } else {
+            ((ne_u - 1.0) * p_eff / nu_d) * stats::qf(q_v, df1 = p_eff, df2 = nu_d)
+          }
+        }
+        q80_thr <- chew_scaled_thr(mahal_q_bronze_promo)
         elig_ord <- ord_br[d2_br[ord_br] <= q80_thr]
         promo_ids <- idx_br[elig_ord[seq_len(min(length(elig_ord), n_needed))]]
 
-        # Minimum-viability safeguard for 0/1-anchor rare taxa: allow up to 2 total anchors if within chi-sq_0.95
+        # Minimum-viability safeguard for 0/1-anchor rare taxa: allow up to 2 total anchors within Chew/Hotelling 95% ellipsoid
         min_viable <- min(2L, eff_min_anc)
         if ((n_gs + length(promo_ids)) < min_viable && length(ord_br) > length(promo_ids)) {
-          q95_thr <- stats::qchisq(0.95, df = p_eff)
+          q95_thr <- chew_scaled_thr(0.95)
           rem_ord <- setdiff(ord_br[d2_br[ord_br] <= q95_thr], elig_ord)
           if (length(rem_ord) > 0L) {
             n_extra <- min(length(rem_ord), min_viable - (n_gs + length(promo_ids)))

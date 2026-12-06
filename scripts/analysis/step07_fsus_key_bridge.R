@@ -189,8 +189,8 @@ maybe_write_stage6a_fsus_key_r <- function(tq_df, diag_df, focal_taxon, out_repo
   key_p <- file.path(out_reports, "varietal_dichotomous_key.md")
   if (file.exists(key_p) && file.info(key_p)$size > 10L) return(invisible(key_p))
   if (is.null(diag_df) || nrow(diag_df) < 2L) return(invisible(""))
-  keep <- diag_df$recommended_rank %in% c("Formal_Subspecies_or_Variety", "Candidate_Cryptic_Species") |
-    toupper(as.character(diag_df$passes_75_rule)) == "TRUE"
+  keep <- diag_df$recommended_rank %in% c("Formal_Subspecies_or_Variety", "Distinct_Species_Candidate") |
+    (("passes_conformal_diagnosability" %in% names(diag_df)) & toupper(as.character(diag_df$passes_conformal_diagnosability)) == "TRUE")
   if (sum(keep, na.rm = TRUE) < 2L) return(invisible(""))
   py_bin <- .resolve_fsus_python_bin()
   if (!nzchar(py_bin) || !file.exists("scripts/analysis/fsus_key_formatter.py")) return(invisible(""))

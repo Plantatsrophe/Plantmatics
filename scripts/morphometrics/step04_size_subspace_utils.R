@@ -241,7 +241,7 @@ compute_block_balanced_osr_metrics_r <- function(df, active_taxa, taxa_vec, det_
   R_p <- do.call(rbind, res_l)
   S_pool <- if (!is.null(R_p) && nrow(R_p) >= 10L) compute_ledoit_wolf_cov(stats::cov(R_p) + diag(1e-5, d_tot), X_centered = R_p, n_obs = nrow(R_p)) else diag(1.0, d_tot)
 
-  # Evaluate exact observed-block Mahalanobis D2 per row (handling EFA-missing & uncalibrated rows without imputation)
+  # Evaluate exact observed-block Mahalanobis D2 mapped onto common d_tot scale via exact probability-integral transform
   pat_str <- apply(is.finite(Z_all), 1L, function(r) paste(which(r), collapse = ","))
   d2_joint <- matrix(NA_real_, nrow = n, ncol = G, dimnames = list(NULL, sp_taxa))
   df_vec <- rep(as.integer(d_tot), n)
@@ -255,13 +255,22 @@ compute_block_balanced_osr_metrics_r <- function(df, active_taxa, taxa_vec, det_
     Z_ri <- Z_all[ri, oc, drop = FALSE]
     for (k in seq_len(G)) {
       dv <- sweep(Z_ri, 2L, cent_z[k, oc], "-")
-      d2_joint[ri, k] <- pmax(0.0, rowSums((dv %*% S_inv_u) * dv) * (d_tot / length(oc)))
+      d2_raw <- pmax(0.0, rowSums((dv %*% S_inv_u) * dv))
+      if (length(oc) == d_tot) {
+        d2_joint[ri, k] <- d2_raw
+      } else {
+        lp_t <- stats::pchisq(d2_raw, df = length(oc), lower.tail = FALSE, log.p = TRUE)
+        d2_eq <- stats::qchisq(lp_t, df = d_tot, lower.tail = FALSE, log.p = TRUE)
+        bad_eq <- !is.finite(d2_eq)
+        if (any(bad_eq)) d2_eq[bad_eq] <- d2_raw[bad_eq] * (d_tot / length(oc))
+        d2_joint[ri, k] <- pmax(0.0, d2_eq)
+      }
     }
   }
 
   # Unified max-standardized joint + Size-envelope Mondrian conformal nonconformity score (Vovk et al. 2005)
-  q95_j <- stats::qchisq(0.95, df = pmax(1L, df_vec))
-  s_mat <- sweep(d2_joint, 1L, q95_j, "/")
+  q95_tot <- stats::qchisq(0.95, df = max(1L, d_tot))
+  s_mat <- d2_joint / q95_tot
   if (length(sz_cols_z) >= 1L) {
     S_sz <- S_pool[sz_cols_z, sz_cols_z, drop = FALSE]
     S_sz_inv <- tryCatch(solve(S_sz), error = function(e) diag(1.0 / pmax(diag(S_sz), 1e-4), length(sz_cols_z)))
@@ -282,11 +291,9 @@ compute_block_balanced_osr_metrics_r <- function(df, active_taxa, taxa_vec, det_
     ik <- which(ref_m & (is_type_specimen | det_tier == "Tier_1_Gold") & taxa_vec == sp_taxa[k] & is.finite(s_mat[, k]))
     if (length(ik) < 8L) ik <- which(ref_m & taxa_vec == sp_taxa[k] & is.finite(s_mat[, k]))
     if (length(ik) >= 3L) {
+      # Preserve exact Vovk et al. (2005) exchangeability without upper-tail truncation
       loo_f <- (length(ik) / max(1.0, length(ik) - 1.0))^2
-      sv_k <- s_mat[ik, k] * loo_f
-      # Guard conformal calibration set against unflagged misidentifications (> 99.5% chi-sq tail)
-      if (length(sv_k) >= 20L) sv_k <- sv_k[sv_k <= (stats::qchisq(0.995, df = d_tot) / stats::qchisq(0.95, df = d_tot))]
-      cal_by_k[[k]] <- sv_k
+      cal_by_k[[k]] <- s_mat[ik, k] * loo_f
     }
   }
   s_pool <- unlist(cal_by_k, use.names = FALSE); s_pool <- s_pool[is.finite(s_pool)]
@@ -311,5 +318,5 @@ compute_block_balanced_osr_metrics_r <- function(df, active_taxa, taxa_vec, det_
   min_d2[ok_o] <- round(as.numeric(best_d[ok_o]), 4); min_tx[ok_o] <- sp_taxa[best_o[ok_o]]
   osr_p <- vapply(seq_len(n), function(i) { v <- p_eff[i, ]; v <- v[is.finite(v)]; if (length(v) == 0L) NA_real_ else round(max(v), 6) }, numeric(1L))
   cps <- format_conformal_prediction_sets_r(p_eff, sp_taxa, alpha = 0.05)
-  list(min_congener_mahal_d2 = min_d2, min_congener_taxon = min_tx, open_set_novelty_p = osr_p, open_set_df = df_vec, conformal_prediction_set = cps)
+  list(min_congener_mahal_d2 = min_d2, min_congener_taxon = min_tx, open_set_novelty_p = osr_p, open_set_df = rep(as.integer(d_tot), n), conformal_prediction_set = cps)
 }

@@ -107,6 +107,8 @@ FORBIDDEN_OBSOLETE_SAM2_AND_PRUNED_HELPER_TOKENS: Tuple[str, ...] = (
     "build_four_stage_commands", "render_cda_biplot_4panel_png", "resample_normalized_contour",
     "crop_leaf_bbox_with_padding", "reproject_crop_mask_to_sheet", "_ORIG_REPEL_MEDOID",
     "resolve_sdm_target_groups_with_ecotypes", "_write_tree_derived_supermatrix",
+    # Retired Step 07 obsolete 75%-rule & Patten-Unitt tokens (Statistical Modernization)
+    "patten_unitt", "passes_75_rule",
     # LeafMachine2 tokens
     *FORBIDDEN_LEGACY_LM2_TOKENS,
 )
@@ -215,6 +217,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/analysis/step05_sdm_maxent.R", 500), ("scripts/analysis/step05_sdm_engine_utils.R", 500),
     ("scripts/analysis/step05_ecotype_sdm_utils.R", 100), ("scripts/analysis/step05_famd_ecotype_utils.R", 340),
     ("scripts/analysis/step05_habitat_text_utils.R", 180), ("scripts/analysis/step05_hypervolume_niche_utils.R", 380),
+    ("scripts/analysis/step05_background_null_utils.R", 260),
     ("scripts/data_prep/env_climate_soil_utils.py", 360), ("scripts/data_prep/repair_environmental_cache.py", 495),
     ("scripts/figures/step05_ecotype_sdm_fig_utils.R", 110), ("scripts/figures/step05d_substrate_figures.R", 280),
     ("scripts/data_prep/download_environmental_layers.py", 480), ("scripts/data_prep/env_sgmc_3dep_utils.py", 480),
@@ -240,6 +243,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/analysis/step06_reticulation_coancestry.R", 500), ("scripts/analysis/step06_fbranch_quartets.R", 380),
     ("scripts/analysis/step06_coalescent_models.py", 420), ("scripts/analysis/step06_coalescent_alignment_utils.py", 480),
     ("scripts/analysis/step06_coalescent_delimitation.py", 500), ("scripts/analysis/step06_spatial_landscape_genomics.R", 380),
+    ("scripts/analysis/step06_bidirectional_gdi_utils.py", 240), ("scripts/analysis/step06_msr_mlpe_utils.R", 240),
     ("scripts/figures/step06_figures.R", 480), ("scripts/figures/step06_tier_figures.R", 480),
     ("scripts/data_prep/remap_nextrad_and_organellar.py", 440),
     ("scripts/analysis/step06_quartet_backbone_utils.R", 300), ("scripts/analysis/step06_ld_and_triangulaR_utils.R", 340),
@@ -253,7 +257,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/analysis/07_triage_dashboard_synthesis.R", 500), ("scripts/analysis/step07_hopkins_consensus_utils.R", 320),
     ("scripts/analysis/step07_consensus_weights_utils.R", 300), ("scripts/analysis/step07_ancova_merge_utils.R", 490),
     ("scripts/analysis/step07_reports_html_utils.R", 490), ("scripts/analysis/step07_biogeo_hybrid_utils.R", 490),
-    ("scripts/analysis/step07_cluster_cohesion_utils.R", 460), ("scripts/analysis/step07_decision_stages_utils.R", 490), ("scripts/analysis/step07_novel_query_utils.R", 180), ("scripts/analysis/step07_spatial_outlier_utils.R", 360),
+    ("scripts/analysis/step07_cluster_cohesion_utils.R", 460), ("scripts/analysis/step07_conformal_cline_utils.R", 450), ("scripts/analysis/step07_decision_stages_utils.R", 490), ("scripts/analysis/step07_novel_query_utils.R", 180), ("scripts/analysis/step07_spatial_outlier_utils.R", 360),
     ("scripts/analysis/step07_postprocess_guards_utils.R", 460), ("scripts/analysis/step07_cytology_integration.R", 380),
     ("scripts/analysis/step07_deme_propagation_utils.R", 260), ("scripts/analysis/step07_genomic_propagation.R", 400),
     ("scripts/analysis/step07_organellar_triage_utils.R", 300), ("scripts/analysis/genomic_triage_utils.R", 320),

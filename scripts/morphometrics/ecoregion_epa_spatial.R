@@ -171,6 +171,14 @@ standardize_epa_l3_label_r <- function(raw_vec) {
   list(eco_sf = eco_sf, cnty_sf = cnty_sf, use_live_county_intersection = TRUE)
 }
 
+.project_to_epsg5070_r <- function(sf_obj) {
+  if (is.null(sf_obj) || nrow(sf_obj) == 0L) return(sf_obj)
+  tryCatch(
+    suppressWarnings(sf::st_make_valid(sf::st_transform(sf_obj, 5070L))),
+    error = function(e) sf_obj
+  )
+}
+
 load_epa_level3_spatial_r <- function(ecoregion_path = NULL, county_path = NULL) {
   if (!requireNamespace("sf", quietly = TRUE)) stop("Package 'sf' is required for EPA Level III Ecoregion lookup.")
   custom_paths <- !is.null(ecoregion_path) || !is.null(county_path)
@@ -238,7 +246,8 @@ load_epa_level3_spatial_r <- function(ecoregion_path = NULL, county_path = NULL)
       if ("ecoregion_label" %in% names(eco_sf)) eco_sf$ecoregion_label else if ("NA_L3NAME" %in% names(eco_sf)) eco_sf$NA_L3NAME else eco_sf$US_L3NAME
     )
     m_ca <- .merge_ca_cec_r(eco_sf, cnty_sf)
-    bundle <- list(eco_sf = m_ca$eco_sf, cnty_sf = m_ca$cnty_sf, use_live_county_intersection = FALSE)
+    eco_5070 <- .project_to_epsg5070_r(m_ca$eco_sf[, "ecoregion_label", drop = FALSE])
+    bundle <- list(eco_sf = m_ca$eco_sf, eco_sf_5070 = eco_5070, cnty_sf = m_ca$cnty_sf, use_live_county_intersection = FALSE)
     assign(cache_id, bundle, envir = .epa_l3_r_cache)
     return(bundle)
   }
@@ -249,12 +258,15 @@ load_epa_level3_spatial_r <- function(ecoregion_path = NULL, county_path = NULL)
     eco_sf$ecoregion_label <- standardize_epa_l3_label_r(raw_lbl)
     cnty_sf <- if (file.exists(cnty_json_p)) tryCatch(sf::st_read(cnty_json_p, quiet = TRUE), error = function(e) NULL) else NULL
     m_ca <- .merge_ca_cec_r(eco_sf, cnty_sf)
-    bundle <- list(eco_sf = m_ca$eco_sf, cnty_sf = m_ca$cnty_sf, use_live_county_intersection = custom_paths || identical(eco_json_p, na_eco_p))
+    eco_5070 <- .project_to_epsg5070_r(m_ca$eco_sf[, "ecoregion_label", drop = FALSE])
+    bundle <- list(eco_sf = m_ca$eco_sf, eco_sf_5070 = eco_5070, cnty_sf = m_ca$cnty_sf, use_live_county_intersection = custom_paths || identical(eco_json_p, na_eco_p))
     assign(cache_id, bundle, envir = .epa_l3_r_cache)
     return(bundle)
   }
 
-  .build_offline_epa_l3_sf_r()
+  off_b <- .build_offline_epa_l3_sf_r()
+  off_b$eco_sf_5070 <- .project_to_epsg5070_r(off_b$eco_sf[, "ecoregion_label", drop = FALSE])
+  off_b
 }
 
 infer_epa_level3_ecoregion <- function(
@@ -319,16 +331,17 @@ infer_epa_level3_ecoregion <- function(
     }
     u_m <- unique(stats::na.omit(m_vec))
     if (length(u_m) > 0L) {
-      eco_sub <- eco_sf[, "ecoregion_label", drop = FALSE]
+      eco_sub_5070 <- if (!is.null(bundle$eco_sf_5070)) bundle$eco_sf_5070 else .project_to_epsg5070_r(eco_sf[, "ecoregion_label", drop = FALSE])
       eco_by_u <- rep(NA_character_, length(u_m))
       for (ui in seq_along(u_m)) {
         m_idx <- u_m[ui]; c_row <- cnty_sf[m_idx, ]
+        c_row_5070 <- .project_to_epsg5070_r(c_row)
         use_live <- isTRUE(bundle$use_live_county_intersection) || !("top_area_share" %in% names(c_row)) || is.na(c_row$top_area_share[1])
         if (use_live) {
-          ix <- tryCatch(suppressWarnings(sf::st_intersection(c_row, eco_sub)), error = function(e) NULL)
+          ix <- tryCatch(suppressWarnings(sf::st_intersection(c_row_5070, eco_sub_5070)), error = function(e) NULL)
           if (is.null(ix) || nrow(ix) == 0L) next
           a_by_eco <- tapply(as.numeric(sf::st_area(ix)), ix$ecoregion_label, sum, na.rm = TRUE)
-          tot_a <- sum(a_by_eco, na.rm = TRUE); c_tot_a <- as.numeric(sf::st_area(c_row))[1]
+          tot_a <- sum(a_by_eco, na.rm = TRUE); c_tot_a <- as.numeric(sf::st_area(c_row_5070))[1]
           if (!is.finite(tot_a) || tot_a <= 0 || (is.finite(c_tot_a) && c_tot_a > 0 && (tot_a / c_tot_a) < 0.50)) next
           top_idx <- which.max(a_by_eco); top_eco <- names(a_by_eco)[top_idx]
           top_share <- as.numeric(a_by_eco[top_idx]) / tot_a; n_eco <- sum((a_by_eco / tot_a) >= 0.001)
@@ -341,12 +354,12 @@ infer_epa_level3_ecoregion <- function(
         c_lon <- if ("centroid_lon" %in% names(c_row)) suppressWarnings(as.numeric(c_row$centroid_lon[1])) else NA_real_
         c_lat <- if ("centroid_lat" %in% names(c_row)) suppressWarnings(as.numeric(c_row$centroid_lat[1])) else NA_real_
         if (!is.finite(c_lon) || !is.finite(c_lat)) {
-          pos_pt <- suppressWarnings(sf::st_coordinates(sf::st_point_on_surface(c_row)))
-          c_lon <- pos_pt[1, 1]; c_lat <- pos_pt[1, 2]
+          c_pt_5070 <- suppressWarnings(sf::st_point_on_surface(c_row_5070))
+        } else {
+          c_pt_5070 <- .project_to_epsg5070_r(sf::st_as_sf(data.frame(lon = c_lon, lat = c_lat), coords = c("lon", "lat"), crs = 4326))
         }
-        c_pt_sf <- sf::st_as_sf(data.frame(lon = c_lon, lat = c_lat), coords = c("lon", "lat"), crs = 4326)
-        c_hit <- suppressWarnings(sf::st_intersects(c_pt_sf, eco_sf))[[1]]
-        hit_lbl <- if (length(c_hit) >= 1L) as.character(eco_sf$ecoregion_label[c_hit[1]]) else NA_character_
+        c_hit <- suppressWarnings(sf::st_intersects(c_pt_5070, eco_sub_5070))[[1]]
+        hit_lbl <- if (length(c_hit) >= 1L) as.character(eco_sub_5070$ecoregion_label[c_hit[1]]) else NA_character_
         if (!is.na(hit_lbl) && hit_lbl == top_eco) eco_by_u[ui] <- hit_lbl else if (is.na(hit_lbl)) eco_by_u[ui] <- top_eco
       }
       hit_q <- which(!is.na(m_vec))

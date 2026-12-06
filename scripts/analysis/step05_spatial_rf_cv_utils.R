@@ -5,6 +5,11 @@
 #          small-n EB calibration, and MEM-decoupled Spatial Block-CV RF.
 # ==============================================================================
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
+if (!exists("assign_contiguous_spatial_kmeans_blocks", mode = "function")) {
+  for (.bn_p in c("scripts/analysis/step05_background_null_utils.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step05_background_null_utils.R"))) {
+    if (!is.na(.bn_p) && nzchar(.bn_p) && file.exists(.bn_p)) { source(.bn_p); break }
+  }
+}
 compute_inverse_class_frequency_weights <- function(y_vec) {
   y_chr <- as.character(y_vec); tbl <- table(y_chr)
   w_map <- length(y_chr) / (max(length(tbl), 1L) * pmax(as.numeric(tbl), 1.0)); names(w_map) <- names(tbl)
@@ -38,11 +43,11 @@ estimate_spatial_autocorrelation_block_size <- function(coords, X_env, default_k
   list(range_km = round(r_km, 2), range_m = round(r_km * 1000.0, 0), range_deg = round(r_km / 111.32, 4))
 }
 
-assign_spatial_grid_blocks <- function(coords, block_deg = 0.50, k = 5L) {
-  lon <- as.numeric(coords[, 1L]); lat <- as.numeric(coords[, 2L]); bd <- if (is.finite(block_deg) && block_deg > 0.05) block_deg else 0.50
-  cids <- paste0(floor((lon - min(lon, na.rm = TRUE)) / bd), "_", floor((lat - min(lat, na.rm = TRUE)) / bd)); uc <- unique(cids)
-  if (length(uc) < 2L) return(rep(seq_len(k), length.out = length(lon)))
-  cf <- ((seq_along(uc) - 1L) %% k) + 1L; names(cf) <- uc; as.integer(cf[cids])
+assign_spatial_grid_blocks <- function(coords, block_deg = 0.50, k = 5L, group_vec = NULL) {
+  if (exists("assign_contiguous_spatial_kmeans_blocks", mode = "function")) return(assign_contiguous_spatial_kmeans_blocks(coords, k = as.integer(k), group_vec = group_vec, deme_tol_km = 1.0, seed = 42L))
+  lon <- as.numeric(coords[, 1L]); lat <- as.numeric(coords[, 2L]); n <- length(lon); if (n < 2L) return(rep(1L, n))
+  km <- tryCatch(stats::kmeans(cbind(lon, lat), centers = min(as.integer(k), nrow(unique(cbind(lon, lat)))), nstart = 10L), error = function(e) NULL)
+  if (!is.null(km)) as.integer(km$cluster) else rep(1L, n)
 }
 
 .is_na_terrestrial_coord <- function(lon, lat) {
@@ -72,33 +77,20 @@ assign_spatial_grid_blocks <- function(coords, block_deg = 0.50, k = 5L) {
     if (!is.null(env_dir) && nzchar(env_dir) && dir.exists(env_dir)) {
       if (exists("sample_barve_accessible_background_m", mode = "function")) {
         bm <- tryCatch(sample_barve_accessible_background_m(cbind(lon_p, lat_p), pred_nms, env_dir = env_dir, n_bg = n_bg, buffer_km = max_km, seed = seed, demo = FALSE), error = function(e) NULL)
-        if (!is.null(bm) && nrow(bm$X_bg) >= 20L && ncol(bm$X_bg) >= 1L) {
-          if (all(pred_nms %in% colnames(bm$X_bg))) return(list(coords = bm$coords, X_bg = bm$X_bg[, pred_nms, drop = FALSE], background_source = bm$background_source))
-          Xf <- matrix(NA_real_, nrow = nrow(bm$X_bg), ncol = p_c, dimnames = list(NULL, pred_nms))
-          sh <- intersect(pred_nms, colnames(bm$X_bg)); Xf[, sh] <- bm$X_bg[, sh, drop = FALSE]
-          for (mc in setdiff(pred_nms, sh)) Xf[, mc] <- sample(X_pres[, mc], nrow(Xf), replace = TRUE)
-          return(list(coords = bm$coords, X_bg = Xf, background_source = "Barve_M_Hybrid_Real"))
-        }
+        if (!is.null(bm) && nrow(bm$X_bg) >= 20L && ncol(bm$X_bg) >= 1L) { sh <- intersect(pred_nms, colnames(bm$X_bg)); if (length(sh) >= 1L) return(list(coords = bm$coords, X_bg = bm$X_bg[, sh, drop = FALSE], avail_cols = sh, background_source = bm$background_source)) }
       }
       if (exists(".build_regional_sdm_raster_stack", mode = "function") && requireNamespace("terra", quietly = TRUE)) {
         bs <- tryCatch(.build_regional_sdm_raster_stack(data.frame(longitude = lon_p, latitude = lat_p), env_dir = env_dir, kept_vars = pred_nms, demo = FALSE), error = function(e) NULL)
-        if (!is.null(bs) && all(pred_nms %in% names(bs))) {
+        sh_b <- if (!is.null(bs)) intersect(pred_nms, names(bs)) else character(0)
+        if (length(sh_b) >= 1L) {
           pb <- tryCatch(terra::vect(as.data.frame(bg_pool), geom = c("longitude", "latitude"), crs = "EPSG:4326"), error = function(e) NULL)
-          eb <- if (!is.null(pb)) tryCatch(terra::extract(bs[[pred_nms]], pb), error = function(e) NULL) else NULL
-          if (!is.null(eb)) {
-            Xr <- as.matrix(eb[, pred_nms, drop = FALSE]); ok <- which(rowSums(!is.finite(Xr)) == 0L)
-            if (length(ok) >= 20L) {
-              if (length(ok) > as.integer(n_bg)) ok <- sample(ok, as.integer(n_bg))
-              return(list(coords = bg_pool[ok, , drop = FALSE], X_bg = Xr[ok, , drop = FALSE], background_source = "Regional_SDM_Rasters"))
-            }
-          }
+          eb <- if (!is.null(pb)) tryCatch(terra::extract(bs[[sh_b]], pb), error = function(e) NULL) else NULL
+          if (!is.null(eb)) { Xr <- as.matrix(eb[, sh_b, drop = FALSE]); ok <- which(rowSums(!is.finite(Xr)) == 0L); if (length(ok) >= 20L) { if (length(ok) > as.integer(n_bg)) ok <- sample(ok, as.integer(n_bg)); return(list(coords = bg_pool[ok, , drop = FALSE], X_bg = Xr[ok, , drop = FALSE], avail_cols = sh_b, background_source = "Regional_SDM_Rasters")) } }
         }
       }
     }
     bg_c <- if (nrow(bg_pool) > as.integer(n_bg)) bg_pool[sample.int(nrow(bg_pool), as.integer(n_bg)), , drop = FALSE] else bg_pool
-    X_emp <- if (p_c > 0L && nrow(X_pres) > 0L) X_pres[sample.int(nrow(X_pres), nrow(bg_c), replace = TRUE), , drop = FALSE] else matrix(numeric(0), nrow = nrow(bg_c), ncol = 0L)
-    if (p_c > 0L) colnames(X_emp) <- pred_nms
-    return(list(coords = bg_c, X_bg = X_emp, background_source = "Empirical_Marginal_Fallback"))
+    return(list(coords = bg_c, X_bg = matrix(numeric(0), nrow = nrow(bg_c), ncol = 0L), avail_cols = character(0), background_source = "No_Rasters_Unavailable"))
   }
   # Explicit --demo mode ONLY synthetic background generator
   bg_c <- if (nrow(bg_pool) > as.integer(n_bg)) bg_pool[sample.int(nrow(bg_pool), as.integer(n_bg)), , drop = FALSE] else bg_pool
@@ -118,109 +110,68 @@ assign_spatial_grid_blocks <- function(coords, block_deg = 0.50, k = 5L) {
 
 .compute_fast_mems <- function(coords_m, max_mems = 5L, try_adespatial = TRUE) {
   n_m <- nrow(coords_m); ok_r <- is.finite(coords_m[, 1L]) & is.finite(coords_m[, 2L])
-  if (!all(ok_r)) {
-    for (jj in 1:2) { mj <- stats::median(coords_m[ok_r, jj], na.rm = TRUE); coords_m[!ok_r, jj] <- if (is.finite(mj)) mj else 0.0 }
-  }
+  if (!all(ok_r)) for (jj in 1:2) { mj <- stats::median(coords_m[ok_r, jj], na.rm = TRUE); coords_m[!ok_r, jj] <- if (is.finite(mj)) mj else 0.0 }
   if (isTRUE(try_adespatial) && n_m <= 900L && all(ok_r) && requireNamespace("adespatial", quietly = TRUE)) {
     ma <- tryCatch({ mm <- as.matrix(adespatial::dbmem(coords_m, MEM.autocor = "positive")); if (ncol(mm) >= 1L) { k <- min(ncol(mm), as.integer(max_mems)); o <- mm[, seq_len(k), drop = FALSE]; colnames(o) <- paste0("MEM", seq_len(k)); o } else NULL }, error = function(e) NULL)
     if (!is.null(ma)) return(ma)
   }
   D <- .haversine_km_safe(coords_m); knn <- min(8L, n_m); th <- max(apply(D, 1L, function(r) sort(r, partial = knn)[knn]))
-  W <- exp(-D / (th + 1e-5)) * (D <= th); diag(W) <- 0.0; rw <- rowMeans(W)
-  M <- sweep(sweep(W, 1L, rw, "-"), 2L, rw, "-") + mean(rw)
+  W <- exp(-D / (th + 1e-5)) * (D <= th); diag(W) <- 0.0; rw <- rowMeans(W); M <- sweep(sweep(W, 1L, rw, "-"), 2L, rw, "-") + mean(rw)
   eg <- if (n_m >= 20L && requireNamespace("RSpectra", quietly = TRUE)) tryCatch(RSpectra::eigs_sym(M, k = min(max(6L, as.integer(max_mems) + 2L), n_m - 1L), which = "LA"), error = function(e) eigen(M, symmetric = TRUE)) else eigen(M, symmetric = TRUE)
   pos <- which(eg$values > 1e-4); if (length(pos) == 0L) pos <- 1L
   k <- min(length(pos), as.integer(max_mems)); o <- eg$vectors[, pos[seq_len(k)], drop = FALSE]; if (!all(ok_r)) o[!ok_r, ] <- 0.0; colnames(o) <- paste0("MEM", seq_len(k)); o
 }
-
 .calibrate_small_n_rf_probs <- function(prob_mat, y_train, min_n_calib = 10L) {
   if (is.null(prob_mat) || !is.matrix(prob_mat) || nrow(prob_mat) == 0L || ncol(prob_mat) < 2L) return(prob_mat)
   cn <- colnames(prob_mat); tbl <- table(as.character(y_train))
-  nk <- vapply(cn, function(cl) if (cl %in% names(tbl)) as.numeric(tbl[[cl]]) else 0.0, numeric(1))
-  if (all(nk >= as.numeric(min_n_calib))) return(prob_mat)
-  pr <- (nk + 0.5) / (max(1.0, sum(nk)) + 0.5 * length(cn))
-  ak <- ifelse(nk < as.numeric(min_n_calib), 2.0 * (as.numeric(min_n_calib) - nk) / as.numeric(min_n_calib), 0.0)
-  out <- prob_mat
-  for (j in seq_along(cn)) if (ak[j] > 0.0) out[, j] <- (nk[j] * prob_mat[, j] + ak[j] * pr[j]) / max(nk[j] + ak[j], 1e-8)
-  rs <- rowSums(out, na.rm = TRUE); ok <- is.finite(rs) & rs > 1e-12
-  if (any(ok)) out[ok, ] <- sweep(out[ok, , drop = FALSE], 1L, rs[ok], "/")
-  out
+  nk <- vapply(cn, function(cl) if (cl %in% names(tbl)) as.numeric(tbl[[cl]]) else 0.0, numeric(1)); if (all(nk >= as.numeric(min_n_calib))) return(prob_mat)
+  pr <- (nk + 0.5) / (max(1.0, sum(nk)) + 0.5 * length(cn)); ak <- ifelse(nk < as.numeric(min_n_calib), 2.0 * (as.numeric(min_n_calib) - nk) / as.numeric(min_n_calib), 0.0)
+  out <- prob_mat; for (j in seq_along(cn)) if (ak[j] > 0.0) out[, j] <- (nk[j] * prob_mat[, j] + ak[j] * pr[j]) / max(nk[j] + ak[j], 1e-8)
+  rs <- rowSums(out, na.rm = TRUE); ok <- is.finite(rs) & rs > 1e-12; if (any(ok)) out[ok, ] <- sweep(out[ok, , drop = FALSE], 1L, rs[ok], "/"); out
 }
-
 .fold_spatial_balance_wts <- function(df_all, active_bool) {
-  n_a <- nrow(df_all); out <- rep(1.0, n_a)
-  if (!exists("compute_spatial_balance_weights", mode = "function")) return(out)
+  n_a <- nrow(df_all); out <- rep(1.0, n_a); if (!exists("compute_spatial_balance_weights", mode = "function")) return(out)
   fam <- !is.na(active_bool) & as.logical(active_bool); if (!any(fam)) return(out)
   d_sb <- df_all[fam, , drop = FALSE]; d_sb$authority_weight <- NULL; fm <- names(formals(compute_spatial_balance_weights))
-  out[fam] <- if (all(c("active_mask", "recompute") %in% fm)) compute_spatial_balance_weights(d_sb, active_mask = rep(TRUE, nrow(d_sb)), recompute = TRUE) else if ("recompute" %in% fm) compute_spatial_balance_weights(d_sb, recompute = TRUE) else compute_spatial_balance_weights(d_sb)
-  out
+  out[fam] <- if (all(c("active_mask", "recompute") %in% fm)) compute_spatial_balance_weights(d_sb, active_mask = rep(TRUE, nrow(d_sb)), recompute = TRUE) else if ("recompute" %in% fm) compute_spatial_balance_weights(d_sb, recompute = TRUE) else compute_spatial_balance_weights(d_sb); out
 }
-
 .fit_rf_trio <- function(X_e, X_a, y_f, w_f, n_trees, mns, max_d, sf, threads) {
   if (requireNamespace("ranger", quietly = TRUE)) {
     de <- data.frame(y = y_f, as.data.frame(X_e), check.names = FALSE); da <- data.frame(y = y_f, as.data.frame(X_a), check.names = FALSE)
     r1 <- ranger::ranger(y ~ ., data = de, num.trees = n_trees, importance = "permutation", probability = FALSE, min.node.size = mns, max.depth = max_d, sample.fraction = sf, case.weights = w_f, num.threads = threads, seed = 42L)
     r2 <- ranger::ranger(y ~ ., data = da, num.trees = n_trees, importance = "permutation", probability = FALSE, min.node.size = mns, max.depth = max_d, sample.fraction = sf, case.weights = w_f, num.threads = threads, seed = 42L)
     r3 <- ranger::ranger(y ~ ., data = de, num.trees = n_trees, probability = TRUE, min.node.size = mns, max.depth = max_d, sample.fraction = sf, case.weights = w_f, num.threads = threads, seed = 42L)
-    list(rf_nonspatial = r1, rf_spatial = r2, rf_prob_anchor = r3, oob_ns = 1.0 - r1$prediction.error, oob_sp = 1.0 - r2$prediction.error)
-  } else if (requireNamespace("randomForest", quietly = TRUE)) {
-    r1 <- randomForest::randomForest(x = X_e, y = y_f, ntree = n_trees, importance = TRUE)
-    r2 <- randomForest::randomForest(x = X_a, y = y_f, ntree = n_trees, importance = TRUE)
-    list(rf_nonspatial = r1, rf_spatial = r2, rf_prob_anchor = r1, oob_ns = 1.0 - r1$err.rate[n_trees, "OOB"], oob_sp = 1.0 - r2$err.rate[n_trees, "OOB"])
-  } else {
-    stop("Step 05 RF requires either 'ranger' or 'randomForest' R package installed.")
+    return(list(rf_nonspatial = r1, rf_spatial = r2, rf_prob_anchor = r3, oob_ns = 1.0 - r1$prediction.error, oob_sp = 1.0 - r2$prediction.error))
   }
+  if (!requireNamespace("randomForest", quietly = TRUE)) stop("Step 05 RF requires either 'ranger' or 'randomForest' R package installed.")
+  r1 <- randomForest::randomForest(x = X_e, y = y_f, ntree = n_trees, importance = TRUE); r2 <- randomForest::randomForest(x = X_a, y = y_f, ntree = n_trees, importance = TRUE)
+  list(rf_nonspatial = r1, rf_spatial = r2, rf_prob_anchor = r1, oob_ns = 1.0 - r1$err.rate[n_trees, "OOB"], oob_sp = 1.0 - r2$err.rate[n_trees, "OOB"])
 }
-
 .fit_predict_fold_rf <- function(X_tr_df, y_tr, X_te_df, w_tr, n_trees, mns, max_d, sf, threads, seed) {
   if (requireNamespace("ranger", quietly = TRUE)) {
     fit <- ranger::ranger(y ~ ., data = data.frame(y = y_tr, X_tr_df, check.names = FALSE), num.trees = max(100L, floor(n_trees / 2L)), probability = TRUE, min.node.size = mns, max.depth = max_d, sample.fraction = sf, case.weights = w_tr, num.threads = threads, seed = seed)
-    pr <- stats::predict(fit, data = X_te_df, num.threads = threads)$predictions
-    if (!is.matrix(pr)) pr <- matrix(pr, nrow = nrow(X_te_df), dimnames = list(NULL, names(pr)))
-    return(pr)
+    pr <- stats::predict(fit, data = X_te_df, num.threads = threads)$predictions; if (!is.matrix(pr)) pr <- matrix(pr, nrow = nrow(X_te_df), dimnames = list(NULL, names(pr))); return(pr)
   }
   if (!requireNamespace("randomForest", quietly = TRUE)) stop("Step 05 fold RF requires either 'ranger' or 'randomForest'.")
-  set.seed(seed); fit <- randomForest::randomForest(x = X_tr_df, y = y_tr, ntree = max(100L, floor(n_trees / 2L)))
-  stats::predict(fit, newdata = X_te_df, type = "prob")
+  set.seed(seed); fit <- randomForest::randomForest(x = X_tr_df, y = y_tr, ntree = max(100L, floor(n_trees / 2L))); stats::predict(fit, newdata = X_te_df, type = "prob")
 }
-
 .resolve_rf_source_tags <- function(n, anchor_idx, heldout_anc, elig_coord, is_open_hyb, is_het_type, is_q_type, has_geo) {
-  src <- rep("Passive_Projection_Bronze", n); src[!elig_coord] <- "Passive_Projection_High_Uncertainty"
-  src[is_q_type] <- "Passive_Type_Uncertain_Coord"; src[is_het_type] <- "Passive_Heterotypic_Type_Audit"
-  src[is_open_hyb] <- "Passive_Open_or_Hybrid_Concept"; src[!has_geo] <- "Passive_Ungeoreferenced"
-  if (length(anchor_idx) > 0L) { src[anchor_idx] <- "Spatial_Block_OOF_Anchor"; fb <- anchor_idx[!heldout_anc]; if (length(fb) > 0L) src[fb] <- "Fallback_OOB_Anchor" }
-  src
+  src <- rep("Passive_Projection_Bronze", n); src[!elig_coord] <- "Passive_Projection_High_Uncertainty"; src[is_q_type] <- "Passive_Type_Uncertain_Coord"
+  src[is_het_type] <- "Passive_Heterotypic_Type_Audit"; src[is_open_hyb] <- "Passive_Open_or_Hybrid_Concept"; src[!has_geo] <- "Passive_Ungeoreferenced"
+  if (length(anchor_idx) > 0L) { src[anchor_idx] <- "Spatial_Block_OOF_Anchor"; fb <- anchor_idx[!heldout_anc]; if (length(fb) > 0L) src[fb] <- "Fallback_OOB_Anchor" }; src
 }
-
 .build_varpart_df <- function(imp_df, varpart_obj = NULL, include_adj_r2 = TRUE) {
   gn <- c("[A] Fine-Grain Edaphic & Outcrop Lithology", "[B] Macro-Climate", "[C] Spatial MEMs")
-  gs <- vapply(gn, function(g) sum(imp_df$PositiveImportance[imp_df$Group == g], na.rm = TRUE), numeric(1))
-  ar2 <- rep(NA_real_, 3L)
+  gs <- vapply(gn, function(g) sum(imp_df$PositiveImportance[imp_df$Group == g], na.rm = TRUE), numeric(1)); ar2 <- rep(NA_real_, 3L)
   if (!is.null(varpart_obj) && !is.null(varpart_obj$part$indfract)) {
     ac <- intersect(c("Adj.R.square", "Adj.R.sq"), colnames(varpart_obj$part$indfract))[1L]
     if (!is.na(ac)) { ar2 <- round(as.numeric(varpart_obj$part$indfract[1:3, ac]), 4); vp <- pmax(0.0, as.numeric(varpart_obj$part$indfract[1:3, ac])); if (sum(vp, na.rm = TRUE) > 0.0) { gs <- vp; names(gs) <- gn } }
   }
-  tp <- sum(gs, na.rm = TRUE)
-  vpct <- if (tp <= 0.0) round(rep(100.0 / 3.0, 3L), 2) else { v <- round((as.numeric(gs) / tp) * 100.0, 2); v[which.max(v)] <- round(v[which.max(v)] + (100.0 - sum(v)), 2); v }
-  if (isTRUE(include_adj_r2)) {
-    data.frame(Component = gn, Variance_Pct = vpct, Adj_R2 = ar2, MEM_Dominance_Flag = (gn == "[C] Spatial MEMs") & (vpct > 50.0), stringsAsFactors = FALSE)
-  } else data.frame(Component = gn, Variance_Pct = vpct, stringsAsFactors = FALSE)
+  tp <- sum(gs, na.rm = TRUE); vpct <- if (tp <= 0.0) round(rep(100.0 / 3.0, 3L), 2) else { v <- round((as.numeric(gs) / tp) * 100.0, 2); v[which.max(v)] <- round(v[which.max(v)] + (100.0 - sum(v)), 2); v }
+  if (isTRUE(include_adj_r2)) data.frame(Component = gn, Variance_Pct = vpct, Adj_R2 = ar2, MEM_Dominance_Flag = (gn == "[C] Spatial MEMs") & (vpct > 50.0), stringsAsFactors = FALSE) else data.frame(Component = gn, Variance_Pct = vpct, stringsAsFactors = FALSE)
 }
-
 .assemble_srf_return <- function(trio, imp_df, vp_df, vp_obj, MEMs, sb_cv, ac_km, preds, p_prob, g_prob, src, fmat, fblk, cscr, cv_st, mi, mp, mcd, post_sel, anc_i, pas_i, extra = list()) {
-  c(list(
-    rf_spatial = trio$rf_spatial, rf_nonspatial = trio$rf_nonspatial, rf_prob_anchor = trio$rf_prob_anchor,
-    importance = imp_df, variance_partition = vp_df, varpart_model = vp_obj, mems = MEMs,
-    OOB_Accuracy = trio$oob_ns, OOB_Error = 1.0 - trio$oob_ns, NonSpatial_OOB_Accuracy = trio$oob_ns,
-    Spatial_MEM_OOB_Accuracy = trio$oob_sp, Spatial_Block_CV_Accuracy = sb_cv, spatial_autocorr_range_km = ac_km,
-    rf_predicted_taxon = preds, rf_predicted_prob = round(p_prob, 4), rf_given_taxon_prob = round(g_prob, 4),
-    rf_prediction_source = src, oof_prob_matrix = fmat, full_prob_mat = fmat, block_cv_acc = sb_cv,
-    predicted_taxon = preds, predicted_prob = round(p_prob, 4), spatial_block_id = fblk,
-    collinearity_screening = cscr, cv_mean_fold_predictors = round(cv_st$mean_p, 2), cv_fold_predictor_jaccard = round(cv_st$jaccard, 4),
-    residual_moran_i = round(mi, 4), residual_moran_p = round(mp, 4), env_mahal_d2 = mcd$env_mahal_d2,
-    env_mcd_outlier_flag = mcd$env_mcd_outlier_flag, env_outlier_rescued_azonal = mcd$env_outlier_rescued_azonal,
-    env_outlier_screen = mcd, is_post_selection_ecotype = post_sel, anchor_idx = anc_i, passive_idx = pas_i
-  ), extra)
+  c(list(rf_spatial = trio$rf_spatial, rf_nonspatial = trio$rf_nonspatial, rf_prob_anchor = trio$rf_prob_anchor, importance = imp_df, variance_partition = vp_df, varpart_model = vp_obj, mems = MEMs, OOB_Accuracy = trio$oob_ns, OOB_Error = 1.0 - trio$oob_ns, NonSpatial_OOB_Accuracy = trio$oob_ns, Spatial_MEM_OOB_Accuracy = trio$oob_sp, Spatial_Block_CV_Accuracy = sb_cv, spatial_autocorr_range_km = ac_km, rf_predicted_taxon = preds, rf_predicted_prob = round(p_prob, 4), rf_given_taxon_prob = round(g_prob, 4), rf_prediction_source = src, oof_prob_matrix = fmat, full_prob_mat = fmat, block_cv_acc = sb_cv, predicted_taxon = preds, predicted_prob = round(p_prob, 4), spatial_block_id = fblk, collinearity_screening = cscr, cv_mean_fold_predictors = round(cv_st$mean_p, 2), cv_fold_predictor_jaccard = round(cv_st$jaccard, 4), residual_moran_i = round(mi, 4), residual_moran_p = round(mp, 4), env_mahal_d2 = mcd$env_mahal_d2, env_mcd_outlier_flag = mcd$env_mcd_outlier_flag, env_outlier_rescued_azonal = mcd$env_outlier_rescued_azonal, env_outlier_screen = mcd, is_post_selection_ecotype = post_sel, anchor_idx = anc_i, passive_idx = pas_i), extra)
 }
 
 compute_spatial_rf_mems <- function(df, env_vars, n_trees = 500, intraspecific_mode = FALSE, vif_res = NULL, env_dir = NULL, demo = FALSE) {
@@ -296,15 +247,7 @@ compute_spatial_rf_mems <- function(df, env_vars, n_trees = 500, intraspecific_m
     list(clim_vars = cl_c, topo_vars = tp_c, edaph_vars = setdiff(cv_cand, unique(c(cl_c, tp_c))))
   }
   ag_vif <- resolve_active_anchor_groups(df, intraspecific_mode = intraspecific_mode)
-  cscr <- if (is.list(vif_res) && (!is.null(vif_res$kept_vars) || !is.null(vif_res$selected_variables))) {
-    vif_res
-  } else if (exists("screen_collinear_predictors_by_block", mode = "function")) {
-    screen_collinear_predictors_by_block(X_env_raw[anc_i, , drop = FALSE], cor.threshold = cfg$cor_threshold, vif.threshold = cfg$vif_threshold, anchor_groups = ag_vif[anc_i])
-  } else if (exists("screen_collinear_predictors", mode = "function")) {
-    screen_collinear_predictors(X_env_raw[anc_i, , drop = FALSE], cor.threshold = cfg$cor_threshold, vif.threshold = cfg$vif_threshold, anchor_groups = ag_vif[anc_i])
-  } else {
-    list(selected_variables = colnames(X_env_raw), kept_vars = colnames(X_env_raw), pruned_variables = character(0))
-  }
+  cscr <- if (is.list(vif_res) && (!is.null(vif_res$kept_vars) || !is.null(vif_res$selected_variables))) vif_res else if (exists("screen_collinear_predictors_by_block", mode = "function")) screen_collinear_predictors_by_block(X_env_raw[anc_i, , drop = FALSE], cor.threshold = cfg$cor_threshold, vif.threshold = cfg$vif_threshold, anchor_groups = ag_vif[anc_i]) else if (exists("screen_collinear_predictors", mode = "function")) screen_collinear_predictors(X_env_raw[anc_i, , drop = FALSE], cor.threshold = cfg$cor_threshold, vif.threshold = cfg$vif_threshold, anchor_groups = ag_vif[anc_i]) else list(selected_variables = colnames(X_env_raw), kept_vars = colnames(X_env_raw), pruned_variables = character(0))
   kv <- if (!is.null(cscr$kept_vars)) cscr$kept_vars else cscr$selected_variables
   if (length(intersect(colnames(X_env_raw), kv)) >= 1L) { env_vars <- intersect(colnames(X_env_raw), unique(kv)); X_env_raw <- X_env_raw[, env_vars, drop = FALSE] }
   epv <- enforce_epv_predictor_budget(df = X_env_raw[anc_i, , drop = FALSE], selected_vars = env_vars, n_anchors = length(anc_i), anchor_groups = ag_vif[anc_i], n_mems_planned = 0L, intraspecific_mode = intraspecific_mode, quiet = FALSE)
@@ -358,18 +301,24 @@ compute_spatial_rf_mems <- function(df, env_vars, n_trees = 500, intraspecific_m
     }
     aci <- estimate_spatial_autocorrelation_block_size(coords[anc_i, , drop = FALSE], X_env[anc_i, , drop = FALSE])
     bg <- .generate_accessible_background_env(coords[anc_i, , drop = FALSE], X_env[anc_i, , drop = FALSE], min(600L, max(120L, 2L * length(anc_i))), 42L, env_dir, demo, aci$range_km)
-    cpb <- rbind(coords[anc_i, , drop = FALSE], bg$coords); Xepb <- rbind(X_env[anc_i, , drop = FALSE], bg$X_bg)
+    bg_cols <- if (!is.null(bg) && is.matrix(bg$X_bg) && nrow(bg$X_bg) >= 15L) intersect(env_vars, colnames(bg$X_bg)) else character(0)
+    if (length(bg_cols) == 0L) {
+      imp0 <- data.frame(Variable = character(0), Group = character(0), NonSpatialImportance = numeric(0), SpatialImportance = numeric(0), PositiveImportance = numeric(0), RelativeImportancePct = numeric(0), stringsAsFactors = FALSE)
+      ibe_df <- if (exists("compute_isolation_by_environment", mode = "function")) tryCatch(compute_isolation_by_environment(df[anc_i, , drop = FALSE], fine_ed_v, mac_cl_v, MEMs[anc_i, , drop = FALSE]), error = function(e) NULL) else NULL
+      return(.assemble_srf_return(list(rf_spatial = NULL, rf_nonspatial = NULL, rf_prob_anchor = NULL, oob_ns = NA_real_, oob_sp = NA_real_), imp0, .build_varpart_df(imp0, NULL, FALSE), NULL, MEMs, NA_real_, aci$range_km, rep(stx, n), rep(0.75, n), rep(0.75, n), .resolve_rf_source_tags(n, anc_i, logical(length(anc_i)), elig_coord, is_oh, is_ht, is_qt, has_geo), matrix(0.75, nrow = n, ncol = 1L, dimnames = list(NULL, stx)), rep(NA_character_, n), cscr, list(mean_p = as.numeric(length(env_vars)), jaccard = 1.0), 0.0, 1.0, mcd, FALSE, anc_i, pas_i, list(single_lineage_mode = TRUE, ibe_summary = ibe_df, accessible_background = bg)))
+    }
+    cpb <- rbind(coords[anc_i, , drop = FALSE], bg$coords); Xepb <- rbind(X_env[anc_i, bg_cols, drop = FALSE], bg$X_bg[, bg_cols, drop = FALSE])
     ypb <- factor(c(rep("Presence", length(anc_i)), rep("Background", nrow(bg$X_bg))), levels = c("Presence", "Background"))
     Xapb <- cbind(Xepb, .compute_fast_mems(cpb, max_mems = ncol(MEMs), try_adespatial = FALSE))
     wp <- auth_wts[anc_i] * (if ("edaphic_coord_weight" %in% names(df)) pmax(0.25, as.numeric(df$edaphic_coord_weight[anc_i])) else rep(1.0, length(anc_i)))
     wp <- wp / max(mean(wp, na.rm = TRUE), 1e-8); wpb <- c(wp, rep(sum(wp) / max(1L, nrow(bg$X_bg)), nrow(bg$X_bg)))
     tpb <- .fit_rf_trio(Xepb, Xapb, ypb, wpb, n_trees, .cmns(nrow(Xepb)), md_cfg, .csf(nrow(Xepb)), rf_th)
-    fpb <- assign_spatial_grid_blocks(cpb, block_deg = aci$range_deg, k = 5L); oof_p <- rep(NA_real_, length(fpb)); pbo <- as.character(ypb)
-    Xpb_c <- rbind(X_cov_ok[anc_i, env_vars, drop = FALSE], bg$X_bg[, env_vars, drop = FALSE]); upf <- sort(unique(fpb))
+    fpb <- assign_spatial_grid_blocks(cpb, block_deg = aci$range_deg, k = 5L, group_vec = ypb); oof_p <- rep(NA_real_, length(fpb)); pbo <- as.character(ypb)
+    Xpb_c <- rbind(X_cov_ok[anc_i, bg_cols, drop = FALSE], bg$X_bg[, bg_cols, drop = FALSE]); upf <- sort(unique(fpb))
     cw <- if (length(upf) >= 2L && nrow(Xpb_c) >= 120L && rf_th > 1L && exists("packera_mclapply", mode = "function")) min(rf_th, length(upf)) else 1L; pft <- max(1L, as.integer(floor(rf_th / cw)))
     ev_pb <- function(kf) {
       ti <- which(fpb != kf); te <- which(fpb == kf); if (!(length(ti) >= 8L && length(te) >= 1L && length(unique(pbo[ti])) == 2L)) return(NULL)
-      fs <- screen_predictors_within_cv_fold(as.data.frame(Xpb_c[ti, , drop = FALSE], check.names = FALSE), env_vars, intersect(dom_sp$clim_vars, env_vars), intersect(dom_sp$edaph_vars, env_vars), intersect(dom_sp$topo_vars, env_vars), factor(pbo[ti]), cfg$cor_threshold, cfg$vif_threshold, intraspecific_mode)
+      fs <- screen_predictors_within_cv_fold(as.data.frame(Xpb_c[ti, , drop = FALSE], check.names = FALSE), bg_cols, intersect(dom_sp$clim_vars, bg_cols), intersect(dom_sp$edaph_vars, bg_cols), intersect(dom_sp$topo_vars, bg_cols), factor(pbo[ti]), cfg$cor_threshold, cfg$vif_threshold, intraspecific_mode)
       pr <- .fit_predict_fold_rf(fs$X_tr_imp, droplevels(ypb[ti]), apply_fold_imputation(as.data.frame(Xpb_c[te, , drop = FALSE], check.names = FALSE), fs$selected_vars, fs$train_medians), wpb[ti], n_trees, .cmns(length(ti)), md_cfg, .csf(length(ti)), pft, 42L + as.integer(kf))
       list(key = paste0("pb_", kf), selected_vars = fs$selected_vars, te_i = te, pres_p = if (is.matrix(pr) && "Presence" %in% colnames(pr)) pr[, "Presence"] else rep(NA_real_, length(te)))
     }
@@ -380,13 +329,13 @@ compute_spatial_rf_mems <- function(df, env_vars, n_trees = 500, intraspecific_m
     ok_p <- which(ho_pb); sb_cv <- if (length(ok_p) > 0L) sum(wpb[ok_p] * (ifelse(oof_p[ok_p] >= 0.50, "Presence", "Background") == pbo[ok_p]), na.rm = TRUE) / sum(wpb[ok_p]) else tpb$oob_ns
     if (!is.finite(sb_cv)) sb_cv <- tpb$oob_ns
     suit <- rep(NA_real_, n); suit[anc_i] <- oof_p[seq_along(anc_i)]
-    if (length(pas_i) > 0L) { pp <- stats::predict(tpb$rf_prob_anchor, data = as.data.frame(X_env[pas_i, , drop = FALSE]), num.threads = rf_th)$predictions; suit[pas_i] <- if (is.matrix(pp) && "Presence" %in% colnames(pp)) pp[, "Presence"] else 0.75 }
+    if (length(pas_i) > 0L) { pp <- stats::predict(tpb$rf_prob_anchor, data = as.data.frame(X_env[pas_i, bg_cols, drop = FALSE]), num.threads = rf_th)$predictions; suit[pas_i] <- if (is.matrix(pp) && "Presence" %in% colnames(pp)) pp[, "Presence"] else 0.75 }
     suit[!is.finite(suit)] <- 0.75; fmat <- matrix(round(suit, 4), nrow = n, ncol = 1L, dimnames = list(NULL, stx))
     fblk <- rep(NA_character_, n); fblk[anc_i] <- as.character(fpb[seq_along(anc_i)])
-    imp_df <- assemble_mem_decoupled_importance_df(tpb$rf_nonspatial, tpb$rf_spatial, env_vars)
+    imp_df <- assemble_mem_decoupled_importance_df(tpb$rf_nonspatial, tpb$rf_spatial, bg_cols)
     ibe_df <- if (exists("compute_isolation_by_environment", mode = "function")) tryCatch(compute_isolation_by_environment(df[anc_i, , drop = FALSE], fine_ed_v, mac_cl_v, MEMs[anc_i, , drop = FALSE]), error = function(e) NULL) else NULL
     return(.assemble_srf_return(tpb, imp_df, .build_varpart_df(imp_df, NULL, FALSE), NULL, MEMs, sb_cv, aci$range_km, rep(stx, n), suit, suit,
-      .resolve_rf_source_tags(n, anc_i, ho_pb[seq_along(anc_i)], elig_coord, is_oh, is_ht, is_qt, has_geo), fmat, fblk, cscr, .cv_st(fsets, length(env_vars)), 0.0, 1.0, mcd, FALSE, anc_i, pas_i,
+      .resolve_rf_source_tags(n, anc_i, ho_pb[seq_along(anc_i)], elig_coord, is_oh, is_ht, is_qt, has_geo), fmat, fblk, cscr, .cv_st(fsets, length(bg_cols)), 0.0, 1.0, mcd, FALSE, anc_i, pas_i,
       list(single_lineage_mode = TRUE, ibe_summary = ibe_df, accessible_background = bg)))
   }
 
@@ -406,27 +355,22 @@ compute_spatial_rf_mems <- function(df, env_vars, n_trees = 500, intraspecific_m
                error = function(e) suppressMessages(suppressWarnings(blockCV::cv_spatial(x = psf, column = "y", k = 5, selection = "random", iteration = 10, extend = 0.5, seed = 42L, progress = FALSE, report = FALSE, plot = FALSE)))$folds_ids)
     }, error = function(e) NULL)
   }
-  if (is.null(fids) || length(unique(stats::na.omit(fids))) < 2L) fids <- assign_spatial_grid_blocks(coords[anc_i, , drop = FALSE], aci$range_deg, min(5L, max(2L, floor(n_anc / 2L))))
-  ctab <- table(y_anc); mcls <- names(ctab[ctab >= 2L]); narrow_endemics <- character(0)
+  if (is.null(fids) || length(unique(stats::na.omit(fids))) < 2L) fids <- assign_spatial_grid_blocks(coords[anc_i, , drop = FALSE], aci$range_deg, min(5L, max(2L, floor(n_anc / 2L))), group_vec = y_anc)
+  ctab <- table(y_anc); mcls <- names(ctab[ctab >= 2L]); narrow_endemics <- as.character(attr(fids, "narrow_endemics"))
   if (length(mcls) >= 2L) {
     uf <- sort(unique(stats::na.omit(fids)))
-    # Taxon-stratified adaptive within-range spatial sub-blocks strictly for single-block narrow endemics
+    # Contiguous within-range spatial k-means sub-blocks strictly for single-block narrow endemics (atomic demes never split)
     for (tx_m in mcls) {
-      ic <- which(as.character(y_anc) == tx_m)
-      tx_f <- unique(stats::na.omit(fids[ic]))
-      if (length(tx_f) < 2L && length(ic) >= 2L) {
-        narrow_endemics <- c(narrow_endemics, tx_m)
-        kst_t <- min(max(2L, length(uf)), 5L, length(ic))
-        so <- order(coords[anc_i[ic], 1L] + 0.618034 * coords[anc_i[ic], 2L])
-        fids[ic[so]] <- ((ceiling(seq_along(so) * kst_t / length(so)) - 1L) %% kst_t) + 1L
-      }
+      ic <- which(as.character(y_anc) == tx_m); if (length(unique(stats::na.omit(fids[ic]))) >= 2L || length(ic) < 2L) next
+      sub_f <- assign_contiguous_spatial_kmeans_blocks(coords[anc_i[ic], , drop = FALSE], k = min(max(2L, length(uf)), 5L), deme_tol_km = 1.0, seed = 42L + match(tx_m, mcls) * 17L)
+      if (length(unique(sub_f)) >= 2L) { narrow_endemics <- unique(c(narrow_endemics, tx_m)); fids[ic] <- if (length(uf) >= max(sub_f)) uf[sub_f] else sub_f }
     }
     uf <- sort(unique(stats::na.omit(fids)))
     if (length(uf) < 2L || any(vapply(uf, function(fid) !all(mcls %in% as.character(y_anc[fids != fid])), logical(1)))) {
-      kst <- min(5L, max(2L, min(as.integer(ctab[mcls])))); fids <- integer(n_anc)
+      kst <- min(5L, max(2L, min(as.integer(ctab[mcls])))); fids <- rep(1L, n_anc)
       for (ci in seq_along(levels(y_anc))) {
         ic <- which(as.character(y_anc) == levels(y_anc)[ci])
-        if (length(ic) == 1L) fids[ic] <- ((ci - 1L) %% kst) + 1L else if (length(ic) > 1L) { so <- order(coords[anc_i[ic], 1L] + 0.618034 * coords[anc_i[ic], 2L]); fids[ic[so]] <- ((ceiling(seq_along(so) * kst / length(so)) + ci - 2L) %% kst) + 1L }
+        if (length(ic) > 1L) fids[ic] <- assign_contiguous_spatial_kmeans_blocks(coords[anc_i[ic], , drop = FALSE], k = kst, deme_tol_km = 1.0, seed = 42L + ci * 13L)
       }
     }
   }
@@ -478,7 +422,7 @@ compute_spatial_rf_mems <- function(df, env_vars, n_trees = 500, intraspecific_m
   rv <- as.numeric(osp != as.character(y_anc)) - mean(osp != as.character(y_anc), na.rm = TRUE); rv[!is.finite(rv)] <- 0.0; mi <- 0.0; mp <- 1.0
   if (n_anc >= 5L && sum(rv^2) > 1e-10) {
     W <- 1.0 / (.haversine_km_safe(coords[anc_i, , drop = FALSE]) + 5.0); diag(W) <- 0.0
-    if (sum(W) > 1e-8) { mi <- as.numeric((n_anc / sum(W)) * (t(rv) %*% W %*% rv) / sum(rv^2)); mp <- 2.0 * stats::pnorm(-abs((mi + 1.0 / (n_anc - 1.0)) / max(sqrt(2.0 / max(n_anc, 4L)), 1e-6))) }
+    if (sum(W) > 1e-8) { cm_res <- if (exists("compute_cliff_ord_moran_i", mode = "function")) compute_cliff_ord_moran_i(rv, W, n_perm = 199L, seed = 42L) else list(moran_i = 0.0, p_value = 1.0); mi <- cm_res$moran_i; mp <- cm_res$p_value }
   }
   cv_st <- .cv_st(fsets, length(env_vars))
   clj <- if (length(okc) > 0L) mean(vapply(unique(c(as.character(oof_r[okc]), as.character(y_anc[okc]))), function(cl) { u <- sum(y_anc[okc] == cl | oof_r[okc] == cl); if (u > 0L) sum(y_anc[okc] == cl & oof_r[okc] == cl) / u else 0.0 }, numeric(1)), na.rm = TRUE) else 0.0

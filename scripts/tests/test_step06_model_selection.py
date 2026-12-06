@@ -258,7 +258,7 @@ lam_small <- estimate_ledoit_wolf_lambda(X_small)
 lam_large <- estimate_ledoit_wolf_lambda(X_large)
 stopifnot(is.finite(lam_small), is.finite(lam_large), lam_small >= 0.01, lam_large >= 0.01, lam_small > lam_large)
 
-# 3. 7-model multinomial AICc + BH-LRT on hybrid triangle
+# 3. 6-class Bayesian multinomial AICc on hybrid triangle (no non-nested LRT)
 m_hyb <- 40L
 p1_ref <- matrix(rep(c(rep(0.0, 30L), rep(0.5, 10L)), each = 4L), nrow = 4L, ncol = m_hyb)
 p2_ref <- matrix(rep(c(rep(1.0, 30L), rep(0.5, 10L)), each = 4L), nrow = 4L, ncol = m_hyb)
@@ -285,12 +285,12 @@ assign_hyb <- data.frame(
 )
 hyb_res <- compute_hybrid_index_q12(dos_hyb, pass_hyb, assign_hyb)
 tri <- hyb_res$triangle_df
-stopifnot(all(c("best_model_aicc", "akaike_weight", "delta_aicc_vs_pure", "lrt_q_bh") %in% names(tri)))
+stopifnot(all(c("best_model_aicc", "akaike_weight", "delta_aicc_vs_pure", "hybrid_posterior_weight", "pure_posterior_weight") %in% names(tri)))
 r_noisy <- tri[tri$genetic_sample_id == "QRY_NOISY_P1", , drop = FALSE]
 r_f1 <- tri[tri$genetic_sample_id == "QRY_F1", , drop = FALSE]
 r_div <- tri[tri$genetic_sample_id == "QRY_DIV", , drop = FALSE]
-stopifnot(r_noisy$hybrid_generation_class == "Pure_Parent_1", r_noisy$lrt_q_bh >= 0.05)
-stopifnot(r_f1$hybrid_generation_class == "F1_Hybrid", r_f1$lrt_q_bh < 0.05, r_f1$delta_aicc_vs_pure >= 2.0)
+stopifnot(r_noisy$hybrid_generation_class == "Pure_Parent_1", r_noisy$hybrid_posterior_weight < 0.90)
+stopifnot(r_f1$hybrid_generation_class == "F1_Hybrid", r_f1$hybrid_posterior_weight >= 0.90, r_f1$delta_aicc_vs_pure >= 4.0)
 stopifnot(r_div$hybrid_generation_class == "Divergent_NonHybrid_Lineage")
 
 # 4. Symmetric ILS quartet concordance zeroes snaq_gamma_minor
@@ -336,9 +336,9 @@ mmrr_no_csv <- file.path(ls_out_no, "mmrr_model_selection.csv")
 stopifnot(file.exists(mmrr_no_csv))
 mmrr_no_df <- utils::read.csv(mmrr_no_csv, stringsAsFactors = FALSE)
 stopifnot("IBD_only" %in% mmrr_no_df$model_name, !("IBD_plus_IBE" %in% mmrr_no_df$model_name))
-stopifnot(is.na(ls_res_no$summary_df$mmrr_beta_ibe[1L]), is.finite(ls_res_no$summary_df$feems_cv_lambda[1L]))
+stopifnot(is.na(ls_res_no$summary_df$mmrr_beta_ibe[1L]), is.finite(ls_res_no$summary_df$laplacian_ibd_resid_cv_lambda[1L]), is.finite(ls_res_no$summary_df$mlpe_rho[1L]))
 
-# 5b. 5-decimal environmental_cache lookup (%.5f_%.5f) enables IBD_plus_IBE with finite mmrr_beta_ibe
+# 5b. 5-decimal environmental_cache lookup (%.5f_%.5f) enables IBD_plus_IBE with finite mmrr_beta_ibe & MSR partial RDA
 ls_out_ec <- "{tmp_posix}/landscape_env_cache"
 ls_res_ec <- run_step06_landscape_genomics(
   pass_df = ls_pass, d_geno_mat = d_geno_ls,
@@ -347,7 +347,7 @@ ls_res_ec <- run_step06_landscape_genomics(
 )
 mmrr_ec_df <- utils::read.csv(file.path(ls_out_ec, "mmrr_model_selection.csv"), stringsAsFactors = FALSE)
 stopifnot(nrow(mmrr_ec_df) >= 4L, "IBD_only" %in% mmrr_ec_df$model_name, "IBD_plus_IBE" %in% mmrr_ec_df$model_name)
-stopifnot(is.finite(ls_res_ec$summary_df$mmrr_beta_ibe[1L]), is.finite(ls_res_ec$summary_df$feems_cv_lambda[1L]))
+stopifnot(is.finite(ls_res_ec$summary_df$mmrr_beta_ibe[1L]), is.finite(ls_res_ec$summary_df$laplacian_ibd_resid_cv_lambda[1L]), is.finite(ls_res_ec$summary_df$dbmem_rda_r2_spatial[1L]))
 
 # 5c. Smooth lithic_outcrop_index and wetland_seepage_index covariates enable IBD_plus_IBE
 ls_pass_sm <- ls_pass
@@ -361,7 +361,8 @@ ls_res_sm <- run_step06_landscape_genomics(
 )
 mmrr_sm_df <- utils::read.csv(file.path(ls_out_sm, "mmrr_model_selection.csv"), stringsAsFactors = FALSE)
 stopifnot(nrow(mmrr_sm_df) >= 4L, "IBD_only" %in% mmrr_sm_df$model_name, "IBD_plus_IBE" %in% mmrr_sm_df$model_name)
-stopifnot(is.finite(ls_res_sm$summary_df$mmrr_beta_ibe[1L]), "feems_cv_lambda" %in% names(ls_res_sm$summary_df), is.finite(ls_res_sm$summary_df$feems_cv_lambda[1L]))
+stopifnot(is.finite(ls_res_sm$summary_df$mmrr_beta_ibe[1L]), "laplacian_ibd_resid_cv_lambda" %in% names(ls_res_sm$summary_df), is.finite(ls_res_sm$summary_df$laplacian_ibd_resid_cv_lambda[1L]))
+stopifnot(!("feems_cv_lambda" %in% names(ls_res_sm$summary_df)), !("construct_r2_spatial" %in% names(ls_res_sm$summary_df)))
 cat("ALL_STEP06_MS_R_CHECKS_OK\\n")
 """
             proc = run_warm_r_cmd(

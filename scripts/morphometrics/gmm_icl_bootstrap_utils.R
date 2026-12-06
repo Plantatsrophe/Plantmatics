@@ -220,25 +220,19 @@ apply_gmm_icl_bootstrap_gate <- function(X_core, X_pcs, bic_table, best_k, best_
     bic_table$Boot_LRT_Stat_K1_vs_K2[c(idx_1, idx_2)] <- c(0.0, b12$lrt_stat); bic_table$Boot_LRT_P_K1_vs_K2[c(idx_1, idx_2)] <- c(1.0, boot_p)
     bic_table$Boot_LRT_Stat_prev[idx_2] <- b12$lrt_stat; bic_table$Boot_LRT_P_prev[idx_2] <- boot_p
   }
+  nu1_v <- if (has_st && !is.null(student_t_res$nu1) && is.finite(student_t_res$nu1)) as.numeric(student_t_res$nu1) else 60.0
+  st_veto_k1 <- has_st && (st_k <= 1L) && (nu1_v < 20.0)
+  # Unified parity across intraspecific and interspecific modes: enforce (Delta_ICL > 0 & bp < 0.05) and Student-t unimodal veto
   fails_k12_gate <- function(delta_icl, bp) {
-    if (isTRUE(is_intra_gmm)) {
-      if (!(is.finite(bp) && bp < 0.05)) return(TRUE)
-      if (has_st) {
-        nu1_v <- if (!is.null(student_t_res$nu1) && is.finite(student_t_res$nu1)) as.numeric(student_t_res$nu1) else 60.0
-        return(!(((st_k >= 2L) && (st_bic >= 10.0)) || (is.finite(delta_icl) && (delta_icl > 0.0) && !((st_k <= 1L) && (nu1_v < 20.0)))))
-      }
-      return(!(is.finite(delta_icl) && delta_icl > 0.0))
-    }
-    is.finite(delta_icl) && delta_icl <= 0.0 && is.finite(bp) && bp >= 0.05
+    if (!(is.finite(bp) && bp < 0.05) || isTRUE(st_veto_k1)) return(TRUE)
+    if (has_st && (st_k >= 2L) && (st_bic >= 10.0)) return(FALSE)
+    !(is.finite(delta_icl) && (delta_icl > 0.0))
   }
   fails_step_gate <- function(delta_icl, bp, k_seq) {
-    if (isTRUE(is_intra_gmm)) {
-      if (!(is.finite(bp) && bp < 0.05)) return(TRUE)
-      if (is.finite(delta_icl) && delta_icl > 0.0) return(FALSE)
-      st_step <- if (!is.null(st_prev_map) && (as.character(k_seq) %in% names(st_prev_map))) suppressWarnings(as.numeric(st_prev_map[[as.character(k_seq)]])) else if (has_st && !is.null(student_t_res$delta_bic_prev) && identical(st_k, as.integer(k_seq))) suppressWarnings(as.numeric(student_t_res$delta_bic_prev)) else NA_real_
-      return(!(has_st && (st_k >= as.integer(k_seq)) && is.finite(st_step) && (st_step >= 6.0)))
-    }
-    is.finite(delta_icl) && delta_icl <= 0.0 && is.finite(bp) && bp >= 0.05
+    if (!(is.finite(bp) && bp < 0.05) || isTRUE(st_veto_k1)) return(TRUE)
+    if (is.finite(delta_icl) && (delta_icl > 0.0)) return(FALSE)
+    st_step <- if (!is.null(st_prev_map) && (as.character(k_seq) %in% names(st_prev_map))) suppressWarnings(as.numeric(st_prev_map[[as.character(k_seq)]])) else if (has_st && !is.null(student_t_res$delta_bic_prev) && identical(st_k, as.integer(k_seq))) suppressWarnings(as.numeric(student_t_res$delta_bic_prev)) else NA_real_
+    !(has_st && (st_k >= as.integer(k_seq)) && is.finite(st_step) && (st_step >= 6.0))
   }
   if (best_k >= 2L) {
     k_ge2 <- which(bic_table$K >= 2L & is.finite(bic_table$Delta_ICL_vs_Null))

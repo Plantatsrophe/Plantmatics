@@ -277,7 +277,7 @@ def build_stage6_infraspecific_fsus_key_md(
     eastern_scope: bool = True,
     threads: Optional[int] = None,
 ) -> str:
-    """Build Stage 6 FSUS key to validated infraspecific varieties or >= 75%-diagnosable candidate lineages."""
+    """Build Stage 6 FSUS key to validated infraspecific varieties or conformally diagnosable candidate lineages."""
     rows = read_csv_dicts(triage_csv)
     if not rows:
         return ""
@@ -300,8 +300,8 @@ def build_stage6_infraspecific_fsus_key_md(
         diag_rows = read_csv_dicts(diag_csv)
         formal = [
             d for d in diag_rows
-            if str(d.get("recommended_rank") or "") in {"Formal_Subspecies_or_Variety", "Candidate_Cryptic_Species"}
-            or str(d.get("passes_75_rule") or "").upper() == "TRUE"
+            if str(d.get("recommended_rank") or "") in {"Formal_Subspecies_or_Variety", "Distinct_Species_Candidate"}
+            or str(d.get("passes_conformal_diagnosability") or "").upper() == "TRUE"
         ]
         if len(formal) >= 2:
             grouped, meta = {}, {}

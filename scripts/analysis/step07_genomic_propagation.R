@@ -282,7 +282,7 @@ propagate_cluster_gdi_governance <- function(df, gdi_df = NULL, morph_X = NULL, 
   mcl_col <- ifelse(is.finite(gmm_v) & nzchar(sp) & sp != "Unknown", paste(sp, as.integer(gmm_v), eco_v, sep = "||"), "")
   g12_tiers <- c("G1_Direct_Voucher", "G1_Exsiccatae_Isoduplicate", "G2_Population_Voucher_Proxy")
   gdi_cls_v <- .pick_chr_prop(df, "gdi_classification", "")
-  src_ok <- (tier %in% g12_tiers) & qc & !adm & is.finite(g_col) & !grepl("Undetermined", gdi_cls_v, ignore.case = TRUE) & nzchar(pred) & (pred != "Unknown")
+  src_ok <- (tier %in% g12_tiers) & qc & !adm & is.finite(g_col) & !grepl("Undetermined|Budding|Bottleneck", gdi_cls_v, ignore.case = TRUE) & nzchar(pred) & (pred != "Unknown")
   for (i in which(src_ok)) {
     tx_gdi[[pred[i]]] <- c(tx_gdi[[pred[i]]], g_col[i]); if (nzchar(cl_col[i])) cl_gdi[[cl_col[i]]] <- c(cl_gdi[[cl_col[i]]], g_col[i])
     if (nzchar(gcl_col[i])) gcl_gdi[[gcl_col[i]]] <- c(gcl_gdi[[gcl_col[i]]], g_col[i])
@@ -294,7 +294,7 @@ propagate_cluster_gdi_governance <- function(df, gdi_df = NULL, morph_X = NULL, 
     gt <- trimws(.pick_chr_prop(gdi_df, c("taxon", "species_standardized", "lineage"), "")); gv <- .pick_num_prop(gdi_df, c("coalescent_gdi", "gdi"))
     gc_t <- .pick_chr_prop(gdi_df, "gdi_classification", "")
     gcl <- trimws(.pick_chr_prop(gdi_df, c("coancestry_cluster"), "")); ggc <- trimws(.pick_chr_prop(gdi_df, c("genetic_cluster"), ""))
-    for (r in which(is.finite(gv) & !grepl("Undetermined", gc_t, ignore.case = TRUE))) {
+    for (r in which(is.finite(gv) & !grepl("Undetermined|Budding|Bottleneck", gc_t, ignore.case = TRUE))) {
       if (grepl("^Geno_Cluster_", gt[r])) { if (!isTRUE(gcl_conflict[[gt[r]]])) gcl_gdi[[gt[r]]] <- c(gcl_gdi[[gt[r]]], gv[r]) }
       else if (nzchar(gt[r])) tx_gdi[[gt[r]]] <- c(tx_gdi[[gt[r]]], gv[r])
       if (nzchar(gcl[r]) && !isTRUE(cl_conflict[[gcl[r]]])) cl_gdi[[gcl[r]]] <- c(cl_gdi[[gcl[r]]], gv[r])

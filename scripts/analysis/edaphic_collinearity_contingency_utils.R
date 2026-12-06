@@ -9,26 +9,14 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 #   multi-class SGMC/SSURGO/NWI-hydroperiod substrate contingency testing.
 # ==============================================================================
 
-AZONAL_POINT_MASS_EXEMPT_COLS <- c(
-  "fine_bedrock_depth_cm", "lithic_outcrop_index", "ssurgo_rock_outcrop_pct",
-  "ssurgo_bedrock_depth_cm", "min_bedrock_depth_buffer_cm", "fine_cfvo_pct",
-  "max_cfvo_buffer_pct", "nwi_wetland_dist_m", "wetland_seepage_index", "is_rock_outcrop"
-)
+AZONAL_POINT_MASS_EXEMPT_COLS <- c("fine_bedrock_depth_cm", "lithic_outcrop_index", "ssurgo_rock_outcrop_pct", "ssurgo_bedrock_depth_cm", "min_bedrock_depth_buffer_cm", "fine_cfvo_pct", "max_cfvo_buffer_pct", "nwi_wetland_dist_m", "wetland_seepage_index", "is_rock_outcrop")
 
 screen_edaphic_point_mass_columns <- function(X_mat, ref_mask = NULL, max_tie_frac = 0.25, exempt_azonal = TRUE) {
-  X_d <- as.data.frame(X_mat, check.names = FALSE); cols <- colnames(X_d)
-  if (length(cols) == 0L) return(character(0))
-  n_r <- nrow(X_d)
-  ref_idx <- if (is.null(ref_mask)) seq_len(n_r) else if (is.logical(ref_mask)) which(!is.na(ref_mask) & ref_mask) else { iv <- suppressWarnings(as.integer(ref_mask)); iv[is.finite(iv) & iv >= 1L & iv <= n_r] }
+  X_d <- as.data.frame(X_mat, check.names = FALSE); cols <- colnames(X_d); if (length(cols) == 0L) return(character(0))
+  n_r <- nrow(X_d); ref_idx <- if (is.null(ref_mask)) seq_len(n_r) else if (is.logical(ref_mask)) which(!is.na(ref_mask) & ref_mask) else { iv <- suppressWarnings(as.integer(ref_mask)); iv[is.finite(iv) & iv >= 1L & iv <= n_r] }
   if (length(ref_idx) < 16L) return(cols)
-  tie_f <- vapply(cols, function(cl) {
-    v <- suppressWarnings(as.numeric(X_d[[cl]][ref_idx])); vf <- v[is.finite(v)]
-    if (length(vf) == 0L) 1.0 else max(as.numeric(table(round(vf, 4L)))) / length(vf)
-  }, numeric(1))
-  sd_v <- vapply(cols, function(cl) {
-    v <- suppressWarnings(as.numeric(X_d[[cl]][ref_idx])); vf <- v[is.finite(v)]
-    if (length(vf) < 3L) 0.0 else stats::sd(vf)
-  }, numeric(1))
+  tie_f <- vapply(cols, function(cl) { v <- suppressWarnings(as.numeric(X_d[[cl]][ref_idx])); vf <- v[is.finite(v)]; if (length(vf) == 0L) 1.0 else max(as.numeric(table(round(vf, 4L)))) / length(vf) }, numeric(1))
+  sd_v <- vapply(cols, function(cl) { v <- suppressWarnings(as.numeric(X_d[[cl]][ref_idx])); vf <- v[is.finite(v)]; if (length(vf) < 3L) 0.0 else stats::sd(vf) }, numeric(1))
   names(tie_f) <- cols; names(sd_v) <- cols
   az_ex <- if (isTRUE(exempt_azonal)) (cols %in% AZONAL_POINT_MASS_EXEMPT_COLS) & is.finite(sd_v) & (sd_v > 1e-8) & (tie_f <= 0.96) else rep(FALSE, length(cols))
   kept <- cols[(is.finite(tie_f) & tie_f <= as.numeric(max_tie_frac)) | az_ex]
@@ -284,7 +272,7 @@ compute_fisher_2x2_safe <- function(a, b, c0, d) {
   tolower(trimws(as.character(x))) %in% c("true", "1", "t", "yes")
 }
 
-evaluate_multiclass_substrate_contingency <- function(df, active_groups = NULL, group_col = "species_standardized") {
+evaluate_multiclass_substrate_contingency <- function(df, active_groups = NULL, group_col = "species_standardized", env_dir = "data/environmental", demo = FALSE) {
   d <- as.data.frame(df, stringsAsFactors = FALSE); n_d <- nrow(d)
   if (!(group_col %in% names(d))) stop(sprintf("Column '%s' not found in dataframe for substrate contingency analysis.", group_col))
   grp_all <- as.character(d[[group_col]])
@@ -347,12 +335,33 @@ evaluate_multiclass_substrate_contingency <- function(df, active_groups = NULL, 
   hydro_v <- ifelse(is_sat, "Saturated_Seep_Fen_Pocosin", ifelse(is_wet_a | (has_wet & grepl("aquult|aquept|aquoll|aqualf|aquent|fluvent", sg_txt, ignore.case = TRUE)), "Seasonally_Flooded_Bottomland", "Upland_Xeric_Mesic"))
   p_hydro <- c("Saturated_Seep_Fen_Pocosin", "Seasonally_Flooded_Bottomland", "Upland_Xeric_Mesic")
 
-  n_bg <- max(120L, 2L * n_tot); single_g <- length(active_groups) < 2L
+  single_g <- length(active_groups) < 2L
   bg_map <- list(
     SGMC_Lithology = c(Ultramafic_Serpentine = 0.02, Mafic_Igneous_Metamorphic = 0.05, Carbonate_Calcareous = 0.18, Felsic_Granitic_Gneiss = 0.11, Siliciclastic_Consolidated = 0.36, Unconsolidated_Sedimentary = 0.28),
     SSURGO_Outcrop = c("Granitic flatrock" = 0.03, "Limestone glade" = 0.03, "Sandstone/Siliceous" = 0.02, Serpentine = 0.005, "Diabase/Mafic glade" = 0.015, "Non-outcrop matrix" = 0.90),
     NWI_Hydroperiod_Regime = c(Saturated_Seep_Fen_Pocosin = 0.03, Seasonally_Flooded_Bottomland = 0.08, Upland_Xeric_Mesic = 0.89)
   )
+  # Empirical accessible-M baseline for K = 1 (bounded <= 500; fallback prior capped at min(120, max(30, n_tot)))
+  n_bg <- min(120L, max(30L, as.integer(n_tot))); bg_oa_rate <- 0.08
+  comp_src <- if (!single_g) "Congeneric_Cohort" else "Fallback_Regional_Prior"
+  if (single_g && !isTRUE(demo) && !is.null(env_dir) && nzchar(env_dir) && dir.exists(env_dir) && exists(".sample_barve_m_coords", mode = "function")) {
+    lon_t <- if ("longitude" %in% names(tdf)) suppressWarnings(as.numeric(tdf$longitude)) else if ("decimalLongitude" %in% names(tdf)) suppressWarnings(as.numeric(tdf$decimalLongitude)) else rep(NA_real_, n_tot)
+    lat_t <- if ("latitude" %in% names(tdf)) suppressWarnings(as.numeric(tdf$latitude)) else if ("decimalLatitude" %in% names(tdf)) suppressWarnings(as.numeric(tdf$decimalLatitude)) else rep(NA_real_, n_tot)
+    ok_c <- is.finite(lon_t) & is.finite(lat_t)
+    if (sum(ok_c) >= 5L) {
+      bg_xy <- tryCatch(.sample_barve_m_coords(cbind(lon_t[ok_c], lat_t[ok_c]), n_bg = 500L, buffer_km = 150.0, env_dir = env_dir, seed = 42L), error = function(e) NULL)
+      if (is.matrix(bg_xy) && nrow(bg_xy) >= 30L) {
+        ext_m <- if (exists("extract_derived_background_m_predictors", mode = "function")) tryCatch(extract_derived_background_m_predictors(bg_xy, c("fine_bedrock_depth_cm"), env_dir = env_dir), error = function(e) NULL) else NULL
+        sg_m <- if (is.list(ext_m)) ext_m$sgmc_lithology_class else rep(NA_character_, nrow(bg_xy)); ok_sg <- !is.na(sg_m) & nzchar(trimws(sg_m)) & !(tolower(trimws(sg_m)) %in% c("na", "unknown", "unknown_lithology"))
+        if (sum(ok_sg) >= 30L) {
+          tb_m <- table(sg_m[ok_sg]); bg_map$SGMC_Lithology <- stats::setNames(as.numeric(tb_m) / sum(tb_m), names(tb_m)); n_bg <- min(as.integer(sum(ok_sg)), 500L); comp_src <- "Empirical_Accessible_M"
+          az_m <- sg_m[ok_sg] %in% c("Ultramafic_Serpentine", "Mafic_Igneous_Metamorphic", "Carbonate_Calcareous", "Felsic_Granitic_Gneiss")
+          bd_m <- if (is.list(ext_m) && is.data.frame(ext_m$X_bg_df) && "fine_bedrock_depth_cm" %in% names(ext_m$X_bg_df)) suppressWarnings(as.numeric(ext_m$X_bg_df$fine_bedrock_depth_cm[ok_sg])) else rep(NA_real_, sum(ok_sg))
+          bg_oa_rate <- min(0.95, max(0.01, mean(az_m | (is.finite(bd_m) & bd_m <= 50.0))))
+        }
+      }
+    }
+  }
 
   detail_rows <- list()
   eval_dom <- function(tx, in_tx, vv, clss, dom, def_bg, req_a = FALSE, s_req_a = FALSE) {
@@ -365,9 +374,7 @@ evaluate_multiclass_substrate_contingency <- function(df, active_groups = NULL, 
       d0 <- if (!single_g && any(vo)) sum(vo & vv != cls) else max(1L, n_bg - c0)
       if ((a + c0) > 0L && (!req_a || a > 0L) && (!s_req_a || !single_g || a > 0L)) {
         ft <- compute_fisher_2x2_safe(a, b, c0, d0)
-        detail_rows[[length(detail_rows) + 1L]] <<- data.frame(Taxon = tx, Substrate_Domain = dom, Substrate_Class = cls, In_Class_Count = a, Out_Class_Count = b,
-                                                               Comparator_In_Count = c0, Comparator_Out_Count = d0, Class_Frequency_Pct = round(100.0 * a / max(1L, a + b), 2),
-                                                               Odds_Ratio = round(ft$odds_ratio, 3), CI_Lower = round(ft$ci_lower, 3), CI_Upper = round(ft$ci_upper, 3), P_Value = ft$p_value, stringsAsFactors = FALSE)
+        detail_rows[[length(detail_rows) + 1L]] <<- data.frame(Taxon = tx, Substrate_Domain = dom, Substrate_Class = cls, In_Class_Count = a, Out_Class_Count = b, Comparator_In_Count = c0, Comparator_Out_Count = d0, Comparator_Source = comp_src, Class_Frequency_Pct = round(100.0 * a / max(1L, a + b), 2), Odds_Ratio = round(ft$odds_ratio, 3), CI_Lower = round(ft$ci_lower, 3), CI_Upper = round(ft$ci_upper, 3), P_Value = ft$p_value, stringsAsFactors = FALSE)
       }
     }
   }
@@ -379,7 +386,7 @@ evaluate_multiclass_substrate_contingency <- function(df, active_groups = NULL, 
     if (has_wet) eval_dom(tx, in_tx, hydro_v, p_hydro, "NWI_Hydroperiod_Regime", 0.05, s_req_a = TRUE)
   }
 
-  mc_df <- if (length(detail_rows) > 0L) do.call(rbind, detail_rows) else data.frame(Taxon = character(0), Substrate_Domain = character(0), Substrate_Class = character(0), In_Class_Count = integer(0), Out_Class_Count = integer(0), Comparator_In_Count = integer(0), Comparator_Out_Count = integer(0), Class_Frequency_Pct = numeric(0), Odds_Ratio = numeric(0), CI_Lower = numeric(0), CI_Upper = numeric(0), P_Value = numeric(0), P_Value_BH = numeric(0), stringsAsFactors = FALSE)
+  mc_df <- if (length(detail_rows) > 0L) do.call(rbind, detail_rows) else data.frame(Taxon = character(0), Substrate_Domain = character(0), Substrate_Class = character(0), In_Class_Count = integer(0), Out_Class_Count = integer(0), Comparator_In_Count = integer(0), Comparator_Out_Count = integer(0), Comparator_Source = character(0), Class_Frequency_Pct = numeric(0), Odds_Ratio = numeric(0), CI_Lower = numeric(0), CI_Upper = numeric(0), P_Value = numeric(0), P_Value_BH = numeric(0), stringsAsFactors = FALSE)
   if (nrow(mc_df) > 0L) {
     if (isTRUE(post_sel)) {
       mc_df$P_Value_BH <- rep(NA_real_, nrow(mc_df)); no <- mc_df$Substrate_Domain != "SSURGO_Outcrop"
@@ -392,7 +399,7 @@ evaluate_multiclass_substrate_contingency <- function(df, active_groups = NULL, 
   sp_rows <- list(); raw_bp <- stats::setNames(numeric(length(active_groups)), active_groups)
   for (tx in active_groups) {
     in_tx <- grp_v == tx; sub_t <- tdf[in_tx, , drop = FALSE]; so <- sum(in_tx & is_oa); sm <- sum(in_tx & !is_oa)
-    oo <- if (!single_g && any(!in_tx)) sum((!in_tx) & is_oa) else max(1L, as.integer(round(n_bg * 0.08)))
+    oo <- if (!single_g && any(!in_tx)) sum((!in_tx) & is_oa) else max(1L, as.integer(round(n_bg * bg_oa_rate)))
     om <- if (!single_g && any(!in_tx)) sum((!in_tx) & !is_oa) else max(1L, n_bg - oo)
     ft_b <- compute_fisher_2x2_safe(so, sm, oo, om); raw_bp[[tx]] <- ft_b$p_value
 
@@ -416,15 +423,7 @@ evaluate_multiclass_substrate_contingency <- function(df, active_groups = NULL, 
       dom_s <- as.character(pm$Substrate_Class[bi]); top_or <- round(as.numeric(pm$Odds_Ratio[bi]), 3); best_q <- as.numeric(pm$P_Value_BH[bi])
     }
     pv_o <- if (isTRUE(post_sel)) NA_real_ else signif(ft_b$p_value, 5)
-    sp_rows[[tx]] <- data.frame(
-      Taxon = tx, Outcrop_Count = so, Matrix_Count = sm, Total_Vouchers = so + sm, Outcrop_Affinity_Pct = round(100.0 * so / max(1L, so + sm), 2),
-      Odds_Ratio = round(ft_b$odds_ratio, 3), CI_Lower = round(ft_b$ci_lower, 3), CI_Upper = round(ft_b$ci_upper, 3),
-      P_Value = pv_o, P_Value_BH = pv_o, Outcrop_Fisher_P = pv_o, Top_Substrate_P_Value_BH = signif(ifelse(is.finite(best_q), best_q, 1.0), 5),
-      Dominant_Lithology_Class = dom_l, Dominant_Substrate_Class = dom_s, Top_Enriched_Lithology = top_l, Top_Substrate_Odds_Ratio = top_or,
-      Mean_Rock_Outcrop_Pct = smean(sub_t, "ssurgo_rock_outcrop_pct"), Mean_Bedrock_Depth_cm = smean(sub_t, "fine_bedrock_depth_cm"),
-      Mean_Fine_Sand_Pct = smean(sub_t, "fine_soil_sand"), Mean_Fine_pH = smean(sub_t, "fine_soil_ph"), Mean_AWS_0_50cm = smean(sub_t, "ssurgo_aws_0_50cm"),
-      Mean_Topo_TPI_30m = smean(sub_t, "topo_tpi_30m"), Mean_Topo_TWI_30m = smean(sub_t, "topo_twi_30m"), stringsAsFactors = FALSE
-    )
+    sp_rows[[tx]] <- data.frame(Taxon = tx, Outcrop_Count = so, Matrix_Count = sm, Total_Vouchers = so + sm, Outcrop_Affinity_Pct = round(100.0 * so / max(1L, so + sm), 2), Odds_Ratio = round(ft_b$odds_ratio, 3), CI_Lower = round(ft_b$ci_lower, 3), CI_Upper = round(ft_b$ci_upper, 3), P_Value = pv_o, P_Value_BH = pv_o, Outcrop_Fisher_P = pv_o, Top_Substrate_P_Value_BH = signif(ifelse(is.finite(best_q), best_q, 1.0), 5), Comparator_Source = comp_src, Dominant_Lithology_Class = dom_l, Dominant_Substrate_Class = dom_s, Top_Enriched_Lithology = top_l, Top_Substrate_Odds_Ratio = top_or, Mean_Rock_Outcrop_Pct = smean(sub_t, "ssurgo_rock_outcrop_pct"), Mean_Bedrock_Depth_cm = smean(sub_t, "fine_bedrock_depth_cm"), Mean_Fine_Sand_Pct = smean(sub_t, "fine_soil_sand"), Mean_Fine_pH = smean(sub_t, "fine_soil_ph"), Mean_AWS_0_50cm = smean(sub_t, "ssurgo_aws_0_50cm"), Mean_Topo_TPI_30m = smean(sub_t, "topo_tpi_30m"), Mean_Topo_TWI_30m = smean(sub_t, "topo_twi_30m"), stringsAsFactors = FALSE)
   }
 
   sp_df <- do.call(rbind, sp_rows); rownames(sp_df) <- NULL
@@ -459,7 +458,7 @@ evaluate_multiclass_substrate_contingency <- function(df, active_groups = NULL, 
     CI_Upper = round(max(sp_df$CI_Upper[bi], o_or, na.rm = TRUE), 3), P_Value = if (is.finite(omni_p)) signif(omni_p, 5) else NA_real_,
     P_Value_BH = if (length(qp) > 0L) signif(min(qp), 5) else NA_real_, Outcrop_Fisher_P = if (isTRUE(post_sel)) NA_real_ else signif(if (is.finite(p_bin_o)) p_bin_o else omni_p, 5),
     Top_Substrate_P_Value_BH = signif(if (any(is.finite(sp_df$Top_Substrate_P_Value_BH))) as.numeric(sp_df$Top_Substrate_P_Value_BH[ti]) else 1.0, 5),
-    Dominant_Lithology_Class = sp_df$Dominant_Lithology_Class[ti], Dominant_Substrate_Class = sp_df$Dominant_Substrate_Class[ti],
+    Comparator_Source = comp_src, Dominant_Lithology_Class = sp_df$Dominant_Lithology_Class[ti], Dominant_Substrate_Class = sp_df$Dominant_Substrate_Class[ti],
     Top_Enriched_Lithology = sp_df$Top_Enriched_Lithology[ti], Top_Substrate_Odds_Ratio = sp_df$Top_Substrate_Odds_Ratio[ti],
     Mean_Rock_Outcrop_Pct = smean(tdf, "ssurgo_rock_outcrop_pct"), Mean_Bedrock_Depth_cm = smean(tdf, "fine_bedrock_depth_cm"),
     Mean_Fine_Sand_Pct = smean(tdf, "fine_soil_sand"), Mean_Fine_pH = smean(tdf, "fine_soil_ph"), Mean_AWS_0_50cm = smean(tdf, "ssurgo_aws_0_50cm"),

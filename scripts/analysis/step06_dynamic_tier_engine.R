@@ -18,12 +18,15 @@ if (!exists("compute_genetree_quartet_concordance", mode = "function")) {
 if (!exists(".resolve_first_nonempty", mode = "function")) .resolve_first_nonempty <- function(a, b) if (!is.null(a) && length(a) > 0L && !is.na(a[1L]) && nzchar(trimws(as.character(a[1L])))) as.character(a[1L]) else as.character(b[1L])
 
 .empty_gdi_df_tier <- function(gdi_src = "nextrad_msc") {
-  data.frame(
+  df <- data.frame(
     taxon = character(0), nearest_sister_taxon = character(0), n_samples = integer(0), n_loci_blocks = integer(0),
     theta_lineage = numeric(0), theta_sister = numeric(0), d_xy = numeric(0), tau_net = numeric(0),
-    coalescent_gdi = numeric(0), gdi_ci_low = numeric(0), gdi_ci_high = numeric(0), gdi_classification = character(0),
+    coalescent_gdi = numeric(0), gdi_taxon = numeric(0), gdi_sister = numeric(0), gdi_min = numeric(0),
+    theta_ratio_min = numeric(0), gdi_ci_low = numeric(0), gdi_ci_high = numeric(0), gdi_classification = character(0),
     bpp_introgression_bf = numeric(0), substitution_model = character(0), bf_method = character(0), gdi_source = character(0), stringsAsFactors = FALSE
   )
+  attr(df, "gdi_source_reason") <- as.character(gdi_src)
+  df
 }
 
 .align_metrics_df_tier <- function(active_tier, focal_tx, n_tot, n_pass, n_ref, n_qry, n_loci, n_focal, gap_ratio, mono_status, gap_flag) {
@@ -331,7 +334,7 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
         }
         for (a in ut) for (b in ut) if (a <= b) dl[[length(dl) + 1L]] <- data.frame(taxon_a = a, taxon_b = b, mean_dxy = mean(dm[txs == a, txs == b], na.rm = TRUE), locus = loc_nm, stringsAsFactors = FALSE)
       }
-      list(loc_nm = loc_nm, tr = tr_b, pco = dna_o$pco, b = bl, d = dl, m = ml, ms = ms)
+      list(loc_nm = loc_nm, tr = tr_b, pco = dna_o$pco, b = bl, d = dl, m = ml, ms = ms, has_dna = !is.null(dna_o$dmat) && is.matrix(dna_o$dmat) && nrow(dna_o$dmat) >= 3L)
     }
     nw_l <- if (length(loc_files) > 6L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(loc_files)) else 1L
     loc_outs <- if (nw_l > 1L) packera_mclapply(seq_along(loc_files), eval_loc, mc.cores = nw_l) else lapply(seq_along(loc_files), eval_loc)
@@ -344,18 +347,19 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
       fb <- barcode_df[tolower(barcode_df$taxon) == tolower(focal_std), , drop = FALSE]
       gap_ratio <- round(stats::median(fb$barcode_gap_ratio, na.rm = TRUE), 4)
     }
+    valid_loc_files <- loc_files[vapply(loc_outs, function(lo) isTRUE(lo$has_dna), logical(1L))]
     its_n <- sum(assign_df$species_standardized == focal_std & !is.na(assign_df$public_its_match), na.rm = TRUE)
     wx_n <- sum(assign_df$species_standardized == focal_std & !is.na(assign_df$waxy_lineage_match), na.rm = TRUE)
-    if (its_n >= 2L && wx_n >= 2L && nzchar(py_bin) && file.exists(coal_py) && length(loc_files) >= 1L) {
-      if (!fig_only) tryCatch(system2(py_bin, c(shQuote(coal_py), "--genomics-dir", shQuote(raw_geno_dir), "--out-dir", shQuote(out_dir), "--parsed-samples", shQuote(samples_csv), "--alignment-file", shQuote(loc_files[1L]), "--gdi-source", "sanger_multilocus_approx", "--n-boot", "50"), stdout = TRUE, stderr = TRUE), error = function(e) NULL)
+    if (length(valid_loc_files) >= 3L && its_n >= 2L && wx_n >= 2L && nzchar(py_bin) && file.exists(coal_py)) {
+      if (!fig_only) tryCatch(system2(py_bin, c(shQuote(coal_py), "--genomics-dir", shQuote(raw_geno_dir), "--out-dir", shQuote(out_dir), "--parsed-samples", shQuote(samples_csv), "--alignment-file", shQuote(valid_loc_files[1L]), "--n-independent-loci", as.character(length(valid_loc_files)), "--gdi-source", "sanger_multilocus_approx", "--n-boot", "50"), stdout = TRUE, stderr = TRUE), error = function(e) NULL)
       if (file.exists(file.path(out_dir, "coalescent_gdi_delimitation.csv"))) {
-      gdi_df <- utils::read.csv(file.path(out_dir, "coalescent_gdi_delimitation.csv"), stringsAsFactors = FALSE)
-      if (nrow(gdi_df) > 0L && exists(".normalize_public_packera_taxon", mode = "function")) {
-        gdi_df$taxon <- .normalize_public_packera_taxon(gdi_df$taxon)
-        if ("nearest_sister_taxon" %in% names(gdi_df)) gdi_df$nearest_sister_taxon <- .normalize_public_packera_taxon(gdi_df$nearest_sister_taxon)
+        gdi_df <- utils::read.csv(file.path(out_dir, "coalescent_gdi_delimitation.csv"), stringsAsFactors = FALSE)
+        if (nrow(gdi_df) > 0L && exists(".normalize_public_packera_taxon", mode = "function")) {
+          gdi_df$taxon <- .normalize_public_packera_taxon(gdi_df$taxon)
+          if ("nearest_sister_taxon" %in% names(gdi_df)) gdi_df$nearest_sister_taxon <- .normalize_public_packera_taxon(gdi_df$nearest_sister_taxon)
+        }
       }
-    }
-    } else gdi_df <- .empty_gdi_df_tier("sanger_multilocus_approx")
+    } else gdi_df <- .empty_gdi_df_tier("insufficient_unlinked_loci_tier3")
     if (nrow(assign_df) > 0L) {
       sb_i <- which(assign_df$marker_platform == "Sanger_Barcode")
       if (length(sb_i) > 0L) {

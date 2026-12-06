@@ -17,16 +17,15 @@ from scripts.core.config import resolve_max_workers
 from scripts.pipeline.step07_focal_cohort_utils import NA_TOKENS, _read_csv_rows
 
 MONOGRAPH_INFRASPECIFIC_AUDIT_COLS: Tuple[str, ...] = (
-    "parent_species", "concept_id", "canonical_concept", "recommended_packera_var_name",
-    "nomenclatural_action_needed", "publication_year", "anchor_mode", "physical_only_status",
-    "n_physical_sheets", "n_cand_anchors", "n_ss_anchors", "n_sympatric_unlabeled",
-    "n_type_vouchers", "cand_oof_recall", "ss_oof_recall", "min_group_oof_recall",
-    "fertile_min_oof_recall", "mahalanobis_d", "patten_unitt_d75_90",
-    "n_non_overlapping_iqr_traits", "top_diagnostic_traits", "d_edaph", "d_clim",
-    "edaphic_perm_q", "ecoregion_sorting_purity", "min_gap_km", "abs_delta_hopkins_doy",
-    "has_cytotype_barrier", "median_coalescent_gdi", "sympatric_bimodal_isolated",
-    "candidate_species_pending_dna", "merged_into_priority_concept",
-    "merged_heterotypic_synonyms", "matched_stage6a_ecotype", "taxonomic_verdict",
+    "parent_species", "concept_id", "canonical_concept", "recommended_packera_var_name", "nomenclatural_action_needed",
+    "publication_year", "anchor_mode", "physical_only_status", "n_physical_sheets", "n_physical_otus", "n_topotype_otus",
+    "n_cand_anchors", "n_ss_anchors", "n_sympatric_unlabeled", "n_type_vouchers", "cand_oof_recall", "ss_oof_recall",
+    "min_group_oof_recall", "fertile_min_oof_recall", "mahalanobis_d", "conformal_singleton_sep_rate", "zj_multivar_tol_sep",
+    "morph_deme_perm_p", "non_clinal_step_p", "partial_lineage_eta2", "n_non_overlapping_iqr_traits", "top_diagnostic_traits",
+    "d_edaph", "d_clim", "edaphic_deme_perm_q", "pheno_deme_perm_q", "ecoregion_sorting_purity", "min_gap_km",
+    "abs_delta_hopkins_doy", "has_cytotype_barrier", "median_coalescent_gdi", "gdi_classification",
+    "sympatric_ridgeline_bimodal", "sympatric_bimodal_isolated", "candidate_species_pending_dna",
+    "merged_into_priority_concept", "merged_heterotypic_synonyms", "matched_stage6a_ecotype", "taxonomic_verdict",
 )
 
 MONOGRAPH_ANNOTATION_LEDGER_COLS: Tuple[str, ...] = (
@@ -70,7 +69,7 @@ def compute_stage6_aligned_verdict_text(
         joined = "; ".join(f"*{x}*" for x in res_sp)
         return (
             f"I found empirical support to resurrect {len(res_sp)} distinct species from *{focal_std}* "
-            f"({joined}), supported by out-of-fold multi-organ diagnosability above 85% and reproductive isolation."
+            f"({joined}), supported by spatially blocked Mondrian conformal diagnosability and reproductive isolation."
         )
     if int(s3.get("n_cohesive_cryptic_otus") or 0) > 0:
         return (
@@ -81,7 +80,7 @@ def compute_stage6_aligned_verdict_text(
         joined_v = "; ".join(f"*{x}*" for x in val_vars)
         return (
             f"*{focal_std}* holds together as one species while supporting {len(val_vars)} validated historical "
-            f"{'variety' if len(val_vars) == 1 else 'varieties'} ({joined_v}) under the 75% multi-organ rule and niche cohesion."
+            f"{'variety' if len(val_vars) == 1 else 'varieties'} ({joined_v}) under spatially blocked Mondrian conformal and non-clinal diagnosability with niche cohesion."
         )
     if has_s6a_sub:
         return (
@@ -252,7 +251,7 @@ def compile_monograph_infraspecific_synthesis(
         "## 4. Genus-Wide Historical Infraspecific and Basionym Resurrection Audit",
         "",
         f"I evaluated {len(all_audit)} historical varieties and heterotypic basionyms across the qualifying Eastern North American species: "
-        f"{n_res} qualified for full species resurrection, {n_var} validated as distinct varieties under the 75% multi-organ rule, "
+        f"{n_res} qualified for full species resurrection, {n_var} validated as distinct varieties under spatially blocked Mondrian conformal and non-clinal diagnosability, "
         f"{n_syn} were retained in synonymy, and {n_def} remained data-deficient pending physical type loans "
         f"(high-confidence curatorial PU determinations generated = {len(all_det)}).",
         "",

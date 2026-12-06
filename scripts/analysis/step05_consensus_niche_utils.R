@@ -64,7 +64,10 @@ if (!exists(".s05_resolve_anchor_flags", mode = "function")) {
   bg_ex <- NULL; bg_ec <- NULL
   if (has_c && n_occ >= 8L && exists(".generate_accessible_background_env", mode = "function")) {
     bg_g <- tryCatch(.generate_accessible_background_env(coords_occ, bg_sub, n_bg = min(500L, max(150L, 3L * n_occ)), seed = 108L, env_dir = env_dir, demo = demo), error = function(e) NULL)
-    if (!is.null(bg_g) && nrow(bg_g$X_bg) >= 20L) { bg_ex <- bg_g$X_bg; bg_ec <- bg_g$coords }
+    if (!is.null(bg_g) && is.matrix(bg_g$X_bg) && nrow(bg_g$X_bg) >= 20L && ncol(bg_g$X_bg) >= 1L) {
+      sh_c <- intersect(colnames(bg_sub), colnames(bg_g$X_bg))
+      if (length(sh_c) >= min(2L, ncol(bg_sub))) { bg_sub <- bg_sub[, sh_c, drop = FALSE]; bg_ex <- bg_g$X_bg[, sh_c, drop = FALSE]; bg_ec <- bg_g$coords }
+    }
   }
   comb_X <- if (!is.null(bg_ex)) rbind(bg_sub, bg_ex) else bg_sub
   pca_c <- tryCatch(if (ncol(comb_X) >= 2L) stats::prcomp(comb_X, center = TRUE, scale. = TRUE) else NULL, error = function(e) NULL)
@@ -107,35 +110,53 @@ if (!exists(".s05_resolve_anchor_flags", mode = "function")) {
   list(R = R, ext = ext, dx = dx, dy = dy, g_seq = gs, g_rev = gr, sp = spm, z = z, z.uncor = zu, z.cor = zc, p_cor = pc, Z = Z, env_mask = em,
        cent_rc = which(zu == max(zu), arr.ind = TRUE)[1L, , drop = TRUE], cand_rc = crc, cand_w = if (nrow(crc) > 0L) Z[crc] / max(Z) else numeric(0))
 }
-.run_fast_pca_env_pair_overlap <- function(g1, g2, n_perm) {
-  p1 <- g1$p_cor; p2 <- g2$p_cor; sq1 <- sqrt(p1); De <- 1.0 - 0.5 * sum(abs(p1 - p2)); Ie <- 1.0 - 0.5 * sum((sq1 - sqrt(p2))^2)
+.s05_str_seed <- function(base_s, tag) {
+  b <- if (is.null(base_s) || !is.finite(base_s)) 42L else as.integer(base_s)
+  h <- sum(as.numeric(utf8ToInt(as.character(tag))) * seq_len(nchar(as.character(tag))))
+  as.integer((abs(as.numeric(b)) + h) %% 2147483000) + 1L
+}
+.run_fast_pca_env_pair_overlap <- function(g1, g2, n_perm, sp1 = "A", sp2 = "B", base_seed = 42L) {
+  p1 <- g1$p_cor; p2 <- g2$p_cor; sq1 <- sqrt(p1); sq2 <- sqrt(p2)
+  De <- 1.0 - 0.5 * sum(abs(p1 - p2)); Ie <- 1.0 - 0.5 * sum((sq1 - sq2)^2)
   if (!is.finite(De) || !is.finite(Ie)) return(list(ok = FALSE))
-  if (n_perm <= 0L) return(list(D_emp = De, I_emp = Ie, p_equiv_D = NA_real_, p_equiv_I = NA_real_, p_bg_D = NA_real_, p_bg_I = NA_real_, D_null = numeric(0), I_null = numeric(0), ok = TRUE))
-  op <- rbind(g1$sp, g2$sp); n1 <- nrow(g1$sp); nt <- nrow(op)
-  Z1i <- ifelse(g1$env_mask & (g1$Z > 0.0), 1.0 / g1$Z, 0.0); Z2i <- ifelse(g2$env_mask & (g2$Z > 0.0), 1.0 / g2$Z, 0.0)
+  if (n_perm <= 0L) return(list(D_emp = De, I_emp = Ie, p_equiv_D = NA_real_, p_equiv_I = NA_real_, p_bg_D = NA_real_, p_bg_I = NA_real_, p_bg_D_1to2 = NA_real_, p_bg_D_2to1 = NA_real_, p_bg_I_1to2 = NA_real_, p_bg_I_2to1 = NA_real_, D_null = numeric(0), I_null = numeric(0), ok = TRUE))
+  # Order-invariant canonical pooling for equivalence test so swapping (Taxon1, Taxon2) yields identical results
+  sw <- as.character(sp1) > as.character(sp2)
+  ga <- if (sw) g2 else g1; gb <- if (sw) g1 else g2; sa <- if (sw) sp2 else sp1; sb <- if (sw) sp1 else sp2
+  op <- rbind(ga$sp, gb$sp); na <- nrow(ga$sp); nt <- nrow(op)
+  Za_i <- ifelse(ga$env_mask & (ga$Z > 0.0), 1.0 / ga$Z, 0.0); Zb_i <- ifelse(gb$env_mask & (gb$Z > 0.0), 1.0 / gb$Z, 0.0)
   Dn <- rep(NA_real_, n_perm); In <- rep(NA_real_, n_perm)
+  set.seed(.s05_str_seed(base_seed, paste0("eq::", sa, "::", sb)))
   for (b in seq_len(n_perm)) {
-    ip <- sample.int(nt, n1); d1 <- .eval_bivnorm_kde_grid(op[ip, , drop = FALSE], g1$ext, g1$dx, g1$dy, g1$R, g1$g_seq, g1$g_rev, g1$env_mask)
-    d2 <- .eval_bivnorm_kde_grid(op[-ip, , drop = FALSE], g2$ext, g2$dx, g2$dy, g2$R, g2$g_seq, g2$g_rev, g2$env_mask); if (is.null(d1) || is.null(d2)) next
-    z1 <- d1 * Z1i; z2 <- d2 * Z2i; s1 <- sum(z1); s2 <- sum(z2); if (!is.finite(s1) || s1 <= 0.0 || !is.finite(s2) || s2 <= 0.0) next
+    ip <- sample.int(nt, na); d1 <- .eval_bivnorm_kde_grid(op[ip, , drop = FALSE], ga$ext, ga$dx, ga$dy, ga$R, ga$g_seq, ga$g_rev, ga$env_mask)
+    d2 <- .eval_bivnorm_kde_grid(op[-ip, , drop = FALSE], gb$ext, gb$dx, gb$dy, gb$R, gb$g_seq, gb$g_rev, gb$env_mask); if (is.null(d1) || is.null(d2)) next
+    z1 <- d1 * Za_i; z2 <- d2 * Zb_i; s1 <- sum(z1); s2 <- sum(z2); if (!is.finite(s1) || s1 <= 0.0 || !is.finite(s2) || s2 <= 0.0) next
     p1s <- z1 / s1; p2s <- z2 / s2; Dn[b] <- 1.0 - 0.5 * sum(abs(p1s - p2s)); In[b] <- 1.0 - 0.5 * sum((sqrt(p1s) - sqrt(p2s))^2)
   }
-  dfe <- Dn[is.finite(Dn)]; ife <- In[is.finite(In)]; pbD <- NA_real_; pbI <- NA_real_
-  if (nrow(g2$cand_rc) > 0L && length(g2$cent_rc) == 2L) {
-    R <- g2$R; cr <- as.integer(g2$cent_rc[1L]); cc <- as.integer(g2$cent_rc[2L])
-    pks <- sample.int(nrow(g2$cand_rc), size = n_perm, replace = TRUE, prob = g2$cand_w); Db <- rep(NA_real_, n_perm); Ib <- rep(NA_real_, n_perm)
+  dfe <- Dn[is.finite(Dn)]; ife <- In[is.finite(In)]
+  shift_dir <- function(g_fix, g_mov, s_tag) {
+    if (nrow(g_mov$cand_rc) == 0L || length(g_mov$cent_rc) != 2L) return(list(pD = NA_real_, pI = NA_real_))
+    set.seed(.s05_str_seed(base_seed, s_tag))
+    R <- g_mov$R; cr <- as.integer(g_mov$cent_rc[1L]); cc <- as.integer(g_mov$cent_rc[2L])
+    Zm_i <- ifelse(g_mov$env_mask & (g_mov$Z > 0.0), 1.0 / g_mov$Z, 0.0); pf <- g_fix$p_cor; sqf <- sqrt(pf)
+    pks <- sample.int(nrow(g_mov$cand_rc), size = n_perm, replace = TRUE, prob = g_mov$cand_w); Db <- rep(NA_real_, n_perm); Ib <- rep(NA_real_, n_perm)
     for (b in seq_len(n_perm)) {
-      dr <- as.integer(g2$cand_rc[pks[b], 1L]) - cr; dc <- as.integer(g2$cand_rc[pks[b], 2L]) - cc
+      dr <- as.integer(g_mov$cand_rc[pks[b], 1L]) - cr; dc <- as.integer(g_mov$cand_rc[pks[b], 2L]) - cc
       rs1 <- max(1L, 1L - dr); rs2 <- min(R, R - dr); cs1 <- max(1L, 1L - dc); cs2 <- min(R, R - dc); if (rs1 > rs2 || cs1 > cs2) next
-      zs <- matrix(0.0, R, R); zs[(rs1 + dr):(rs2 + dr), (cs1 + dc):(cs2 + dc)] <- g2$z[rs1:rs2, cs1:cs2, drop = FALSE]
-      zcs <- zs * Z2i; sb <- sum(zcs); if (!is.finite(sb) || sb <= 0.0) next
-      p2b <- zcs / sb; Db[b] <- 1.0 - 0.5 * sum(abs(p1 - p2b)); Ib[b] <- 1.0 - 0.5 * sum((sq1 - sqrt(p2b))^2)
+      zs <- matrix(0.0, R, R); zs[(rs1 + dr):(rs2 + dr), (cs1 + dc):(cs2 + dc)] <- g_mov$z[rs1:rs2, cs1:cs2, drop = FALSE]
+      zcs <- zs * Zm_i; sbm <- sum(zcs); if (!is.finite(sbm) || sbm <= 0.0) next
+      pmb <- zcs / sbm; Db[b] <- 1.0 - 0.5 * sum(abs(pf - pmb)); Ib[b] <- 1.0 - 0.5 * sum((sqf - sqrt(pmb))^2)
     }
     dfb <- Db[is.finite(Db)]; ifb <- Ib[is.finite(Ib)]
-    pbD <- if (length(dfb) > 0L) (sum(dfb <= De) + 1.0) / (length(dfb) + 1.0) else NA_real_; pbI <- if (length(ifb) > 0L) (sum(ifb <= Ie) + 1.0) / (length(ifb) + 1.0) else NA_real_
+    list(pD = if (length(dfb) > 0L) (sum(dfb <= De) + 1.0) / (length(dfb) + 1.0) else NA_real_,
+         pI = if (length(ifb) > 0L) (sum(ifb <= Ie) + 1.0) / (length(ifb) + 1.0) else NA_real_)
   }
+  d12 <- shift_dir(g1, g2, paste0("bg::", sp1, "->", sp2)); d21 <- shift_dir(g2, g1, paste0("bg::", sp2, "->", sp1))
+  comb_p <- function(pa, pb) { v <- c(pa, pb); v <- v[is.finite(v)]; if (length(v) == 0L) NA_real_ else max(v) }
   list(D_emp = De, I_emp = Ie, p_equiv_D = if (length(dfe) > 0L) (sum(dfe <= De) + 1.0) / (length(dfe) + 1.0) else NA_real_,
-       p_equiv_I = if (length(ife) > 0L) (sum(ife <= Ie) + 1.0) / (length(ife) + 1.0) else NA_real_, p_bg_D = pbD, p_bg_I = pbI, D_null = Dn, I_null = In, ok = TRUE)
+       p_equiv_I = if (length(ife) > 0L) (sum(ife <= Ie) + 1.0) / (length(ife) + 1.0) else NA_real_,
+       p_bg_D = comb_p(d12$pD, d21$pD), p_bg_I = comb_p(d12$pI, d21$pI),
+       p_bg_D_1to2 = d12$pD, p_bg_D_2to1 = d21$pD, p_bg_I_1to2 = d12$pI, p_bg_I_2to1 = d21$pI, D_null = Dn, I_null = In, ok = TRUE)
 }
 .evaluate_partition_jobs_parallel <- function(job_specs, grp_col, n_perm) {
   nj <- length(job_specs); if (nj == 0L) return(list())
@@ -164,24 +185,30 @@ compute_pca_env_partition_overlap <- function(bg_mat, grp_col, sp1, sp2, n_perm 
   }
   np <- if (is.null(n_perm) || length(n_perm) == 0L || is.na(n_perm[1L])) 0L else as.integer(n_perm[1L])
   prep <- if (!is.null(precomputed_prep)) precomputed_prep else .prepare_partition_scores_glob(bg_mat, rf_var_weights)
-  if (is.null(prep)) return(list(D_emp = NA_real_, I_emp = NA_real_, p_equiv_D = NA_real_, p_equiv_I = NA_real_, p_bg_D = NA_real_, p_bg_I = NA_real_, D_null = rep(NA_real_, max(0L, np)), I_null = rep(NA_real_, max(0L, np))))
+  if (is.null(prep)) return(list(D_emp = NA_real_, I_emp = NA_real_, p_equiv_D = NA_real_, p_equiv_I = NA_real_, p_bg_D = NA_real_, p_bg_I = NA_real_, p_bg_D_1to2 = NA_real_, p_bg_D_2to1 = NA_real_, p_bg_I_1to2 = NA_real_, p_bg_I_2to1 = NA_real_, D_null = rep(NA_real_, max(0L, np)), I_null = rep(NA_real_, max(0L, np))))
   i1 <- which(grp_col == sp1); i2 <- which(grp_col == sp2); n1 <- length(i1); n2 <- length(i2)
+  b_sd <- if (!is.null(job_seed) && length(job_seed) >= 1L && is.finite(job_seed[1L])) as.integer(job_seed[1L]) else 42L
   if (!is.null(prep$scores_glob) && n1 >= 5L && n2 >= 5L) {
     g1 <- if (!is.null(precomputed_g1)) precomputed_g1 else .build_fast_pca_env_taxon_grid(prep, i1, 100L)
     g2 <- if (!is.null(precomputed_g2)) precomputed_g2 else .build_fast_pca_env_taxon_grid(prep, i2, 100L)
-    if (!is.null(g1) && !is.null(g2)) { ff <- tryCatch(.run_fast_pca_env_pair_overlap(g1, g2, np), error = function(e) list(ok = FALSE)); if (isTRUE(ff$ok) && (np <= 0L || (is.finite(ff$p_equiv_D) && is.finite(ff$p_bg_D)))) return(ff[c("D_emp", "I_emp", "p_equiv_D", "p_equiv_I", "p_bg_D", "p_bg_I", "D_null", "I_null")]) }
+    if (!is.null(g1) && !is.null(g2)) { ff <- tryCatch(.run_fast_pca_env_pair_overlap(g1, g2, np, sp1 = sp1, sp2 = sp2, base_seed = b_sd), error = function(e) list(ok = FALSE)); if (isTRUE(ff$ok) && (np <= 0L || (is.finite(ff$p_equiv_D) && is.finite(ff$p_bg_D)))) return(ff[c("D_emp", "I_emp", "p_equiv_D", "p_equiv_I", "p_bg_D", "p_bg_I", "p_bg_D_1to2", "p_bg_D_2to1", "p_bg_I_1to2", "p_bg_I_2to1", "D_null", "I_null")]) }
   }
   obg <- if (!is.null(prep$scores_glob)) as.matrix(prep$scores_glob) else as.matrix(prep$bg_sub)
   gp <- function(sm) { m <- colMeans(sm); s <- apply(sm, 2L, stats::sd) + 1e-4; p <- exp(-0.5 * rowSums(t((t(obg) - m) / s)^2)); p / max(sum(p), 1e-12) }
   p1 <- gp(obg[i1, , drop = FALSE]); p2 <- gp(obg[i2, , drop = FALSE]); De <- 1.0 - 0.5 * sum(abs(p1 - p2)); Ie <- 1.0 - 0.5 * sqrt(sum((sqrt(p1) - sqrt(p2))^2))
-  if (np <= 0L) return(list(D_emp = De, I_emp = Ie, p_equiv_D = NA_real_, p_equiv_I = NA_real_, p_bg_D = NA_real_, p_bg_I = NA_real_, D_null = numeric(0), I_null = numeric(0)))
-  pl <- rbind(obg[i1, , drop = FALSE], obg[i2, , drop = FALSE]); Dn <- numeric(np); In <- numeric(np); Db <- numeric(np); Ib <- numeric(np)
-  for (k in seq_len(np)) {
-    ip <- sample.int(n1 + n2, n1); pp1 <- gp(pl[ip, , drop = FALSE]); pp2 <- gp(pl[-ip, , drop = FALSE])
-    Dn[k] <- 1.0 - 0.5 * sum(abs(pp1 - pp2)); In[k] <- 1.0 - 0.5 * sqrt(sum((sqrt(pp1) - sqrt(pp2))^2))
-    bp2 <- gp(obg[sample.int(nrow(obg), min(n2, nrow(obg)), replace = TRUE), , drop = FALSE]); Db[k] <- 1.0 - 0.5 * sum(abs(p1 - bp2)); Ib[k] <- 1.0 - 0.5 * sqrt(sum((sqrt(p1) - sqrt(bp2))^2))
+  if (np <= 0L) return(list(D_emp = De, I_emp = Ie, p_equiv_D = NA_real_, p_equiv_I = NA_real_, p_bg_D = NA_real_, p_bg_I = NA_real_, p_bg_D_1to2 = NA_real_, p_bg_D_2to1 = NA_real_, p_bg_I_1to2 = NA_real_, p_bg_I_2to1 = NA_real_, D_null = numeric(0), I_null = numeric(0)))
+  sw_f <- as.character(sp1) > as.character(sp2); ia <- if (sw_f) i2 else i1; ib <- if (sw_f) i1 else i2; na_f <- length(ia)
+  pl <- rbind(obg[ia, , drop = FALSE], obg[ib, , drop = FALSE]); Dn <- numeric(np); In <- numeric(np)
+  s_a <- as.character(sp1); s_b <- as.character(sp2)
+  set.seed(.s05_str_seed(b_sd, paste0("fb_eq::", if (sw_f) s_b else s_a, "::", if (sw_f) s_a else s_b)))
+  for (k in seq_len(np)) { ip <- sample.int(n1 + n2, na_f); pp1 <- gp(pl[ip, , drop = FALSE]); pp2 <- gp(pl[-ip, , drop = FALSE]); Dn[k] <- 1.0 - 0.5 * sum(abs(pp1 - pp2)); In[k] <- 1.0 - 0.5 * sqrt(sum((sqrt(pp1) - sqrt(pp2))^2)) }
+  fb_bg <- function(p_fix, n_m, tag) {
+    set.seed(.s05_str_seed(b_sd, tag)); Db <- numeric(np); Ib <- numeric(np)
+    for (k in seq_len(np)) { bpm <- gp(obg[sample.int(nrow(obg), min(n_m, nrow(obg)), replace = TRUE), , drop = FALSE]); Db[k] <- 1.0 - 0.5 * sum(abs(p_fix - bpm)); Ib[k] <- 1.0 - 0.5 * sqrt(sum((sqrt(p_fix) - sqrt(bpm))^2)) }
+    list(pD = (sum(Db <= De) + 1.0) / (np + 1.0), pI = (sum(Ib <= Ie) + 1.0) / (np + 1.0))
   }
-  list(D_emp = De, I_emp = Ie, p_equiv_D = (sum(Dn <= De) + 1.0) / (np + 1.0), p_equiv_I = (sum(In <= Ie) + 1.0) / (np + 1.0), p_bg_D = (sum(Db <= De) + 1.0) / (np + 1.0), p_bg_I = (sum(Ib <= Ie) + 1.0) / (np + 1.0), D_null = Dn, I_null = In)
+  f12 <- fb_bg(p1, n2, paste0("fb_bg::", sp1, "->", sp2)); f21 <- fb_bg(p2, n1, paste0("fb_bg::", sp2, "->", sp1))
+  list(D_emp = De, I_emp = Ie, p_equiv_D = (sum(Dn <= De) + 1.0) / (np + 1.0), p_equiv_I = (sum(In <= Ie) + 1.0) / (np + 1.0), p_bg_D = max(f12$pD, f21$pD), p_bg_I = max(f12$pI, f21$pI), p_bg_D_1to2 = f12$pD, p_bg_D_2to1 = f21$pD, p_bg_I_1to2 = f12$pI, p_bg_I_2to1 = f21$pI, D_null = Dn, I_null = In)
 }
 .prepare_niche_calib_df <- function(df, intraspecific_mode, primary_vars = NULL) {
   if (!("analysis_group" %in% names(df)) || all(is.na(df$analysis_group) | !nzchar(trimws(as.character(df$analysis_group))))) df <- resolve_analysis_group(df, intraspecific_mode = intraspecific_mode, primary_env_vars = primary_vars, rf_var_weights = NULL)
@@ -231,10 +258,10 @@ run_warren_niche_identity_tests <- function(df, env_vars = NULL, n_perm = 100, i
   ccal <- if (all(c("longitude", "latitude") %in% names(dc))) as.matrix(dc[, c("longitude", "latitude"), drop = FALSE]) else NULL
   Xcl <- if (length(cv) > 0L) Xr[, cv, drop = FALSE] else Xr; Xed <- if (length(ev) > 0L) Xr[, ev, drop = FALSE] else Xr; Xjt <- Xr[, jv, drop = FALSE]
   pcl <- .prepare_partition_scores_glob(Xcl, NULL, ccal, env_dir = env_dir, demo = demo); ped <- .prepare_partition_scores_glob(Xed, NULL, ccal, env_dir = env_dir, demo = demo); pjt <- .prepare_partition_scores_glob(Xjt, NULL, ccal, env_dir = env_dir, demo = demo)
-  mk_row <- function(pn, s1, s2, n1, n2, dc_, ic_, de_, ie_, dj_, ij_, ps_, dax_, outc_) data.frame(Pair = pn, Taxon1 = s1, Taxon2 = s2, N1 = as.integer(n1), N2 = as.integer(n2), D_clim = dc_, I_clim = ic_, p_equiv_D_clim = ps_[1L], p_bg_D_clim = ps_[2L], D_edaph = de_, I_edaph = ie_, p_equiv_D_edaph = ps_[3L], p_bg_D_edaph = ps_[4L], D_joint = dj_, I_joint = ij_, Schoener_D = dj_, Warren_D = dj_, Warren_I = ij_, p_value_D = ps_[5L], p_value_I = ps_[6L], p_bg_D_joint = ps_[7L], p_bg_I_joint = ps_[8L], Niche_Divergence_Axis = dax_, Taxonomic_Inference = outc_, stringsAsFactors = FALSE)
+  mk_row <- function(pn, s1, s2, n1, n2, dc_, ic_, de_, ie_, dj_, ij_, ps_, dax_, outc_) data.frame(Pair = pn, Taxon1 = s1, Taxon2 = s2, N1 = as.integer(n1), N2 = as.integer(n2), D_clim = dc_, I_clim = ic_, p_equiv_D_clim = ps_[1L], p_bg_D_clim = ps_[2L], D_edaph = de_, I_edaph = ie_, p_equiv_D_edaph = ps_[3L], p_bg_D_edaph = ps_[4L], D_joint = dj_, I_joint = ij_, Schoener_D = dj_, Warren_D = dj_, Warren_I = ij_, p_value_D = ps_[5L], p_value_I = ps_[6L], p_bg_D_joint = ps_[7L], p_bg_I_joint = ps_[8L], p_bg_D_1to2_joint = ps_[9L], p_bg_D_2to1_joint = ps_[10L], Niche_Divergence_Axis = dax_, Taxonomic_Inference = outc_, stringsAsFactors = FALSE)
   if (length(pairs) == 0L && length(cg) == 1L) {
     tx1 <- cg[1L]; n1 <- sum(gc == tx1, na.rm = TRUE)
-    return(list(summary = mk_row(sprintf("%s (Single Lineage K=1)", gsub("Packera ", "P.", tx1)), tx1, tx1, n1, n1, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, rep(1.0, 8L), "Unimodal_Niche_Breadth", "Single Unimodal Species (Facultative Niche Breadth; K=1)"), permutations = data.frame(), collinearity_blocks = bscr))
+    return(list(summary = mk_row(sprintf("%s (Single Lineage K=1)", gsub("Packera ", "P.", tx1)), tx1, tx1, n1, n1, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, rep(1.0, 10L), "Unimodal_Niche_Breadth", "Single Unimodal Species (Facultative Niche Breadth; K=1)"), permutations = data.frame(), collinearity_blocks = bscr))
   }
   vm <- list(); pj <- list()
   for (pr in pairs) {
@@ -246,16 +273,18 @@ run_warren_niche_identity_tests <- function(df, env_vars = NULL, n_perm = 100, i
   for (pi in seq_along(vm)) {
     md <- vm[[pi]]; cr <- po[[(pi - 1L) * 3L + 1L]]; er <- po[[(pi - 1L) * 3L + 2L]]; jr <- po[[(pi - 1L) * 3L + 3L]]
     dax <- ifelse(!is.na(er$D_emp) && !is.na(cr$D_emp) && (er$D_emp + 0.08 < cr$D_emp), "Edaphic_Lithological_Divergence", ifelse(!is.na(cr$D_emp) && !is.na(er$D_emp) && (cr$D_emp + 0.08 < er$D_emp), "Macroclimatic_Divergence", "Joint_Climato_Edaphic"))
-    if (isTRUE(psw)) { outc <- "Post-Clustering Ecological Regime Description (p-values suppressed)"; ps <- rep(NA_real_, 8L) } else {
-      mbg <- suppressWarnings(min(c(jr$p_bg_D, er$p_bg_D, cr$p_bg_D), na.rm = TRUE)); meq <- suppressWarnings(min(c(jr$p_equiv_D, er$p_equiv_D, cr$p_equiv_D), na.rm = TRUE)); if (!is.finite(mbg)) mbg <- meq
+    if (isTRUE(psw)) { outc <- "Post-Clustering Ecological Regime Description (p-values suppressed)"; ps <- rep(NA_real_, 10L) } else {
+      pbg_h <- stats::p.adjust(c(jr$p_bg_D, er$p_bg_D, cr$p_bg_D), method = "holm")
+      peq_h <- stats::p.adjust(c(jr$p_equiv_D, er$p_equiv_D, cr$p_equiv_D), method = "holm")
+      mbg <- suppressWarnings(min(pbg_h, na.rm = TRUE)); meq <- suppressWarnings(min(peq_h, na.rm = TRUE)); if (!is.finite(mbg)) mbg <- meq
       mde <- suppressWarnings(min(c(jr$D_emp, er$D_emp, cr$D_emp), na.rm = TRUE))
-      outc <- ifelse(is.finite(mbg) && mbg < 0.01 && is.finite(mde) && mde < 0.30, "Distinct Ecological Niche (Background Similarity Divergence Confirmed)", ifelse((is.finite(mbg) && mbg < 0.05 && is.finite(mde) && mde < 0.50) || (is.finite(jr$p_equiv_D) && jr$p_equiv_D < 0.05 && is.finite(jr$D_emp) && jr$D_emp < 0.55) || (is.finite(meq) && meq < 0.05 && is.finite(mde) && mde < 0.45), "Significant Divergence (Subspecific Ecological Race)", "Conserved / Overlapping Niche (Shared Regional Background)"))
-      ps <- round(c(cr$p_equiv_D, cr$p_bg_D, er$p_equiv_D, er$p_bg_D, jr$p_equiv_D, jr$p_equiv_I, jr$p_bg_D, jr$p_bg_I), 4)
+      outc <- ifelse(is.finite(mbg) && mbg < 0.01 && is.finite(mde) && mde < 0.30, "Distinct Ecological Niche (Background Similarity Divergence Confirmed)", ifelse((is.finite(mbg) && mbg < 0.05 && is.finite(mde) && mde < 0.50) || (is.finite(peq_h[1L]) && peq_h[1L] < 0.05 && is.finite(jr$D_emp) && jr$D_emp < 0.55) || (is.finite(meq) && meq < 0.05 && is.finite(mde) && mde < 0.45), "Significant Divergence (Subspecific Ecological Race)", "Conserved / Overlapping Niche (Shared Regional Background)"))
+      ps <- round(c(cr$p_equiv_D, cr$p_bg_D, er$p_equiv_D, er$p_bg_D, jr$p_equiv_D, jr$p_equiv_I, jr$p_bg_D, jr$p_bg_I, jr$p_bg_D_1to2, jr$p_bg_D_2to1), 4)
     }
     rl[[md$pn]] <- mk_row(md$pn, md$sp1, md$sp2, md$n1, md$n2, round(cr$D_emp, 4), round(cr$I_emp, 4), round(er$D_emp, 4), round(er$I_emp, 4), round(jr$D_emp, 4), round(jr$I_emp, 4), ps, dax, outc)
     if (length(jr$D_null) > 0L) pl[[md$pn]] <- data.frame(Pair = md$pn, D_null = jr$D_null, I_null = jr$I_null, D_clim_null = cr$D_null, D_edaph_null = er$D_null)
   }
-  sdf <- if (length(rl) > 0L) do.call(rbind, rl) else mk_row("", "", "", 0L, 0L, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rep(NA_real_, 8L), "", "")[0L, , drop = FALSE]
+  sdf <- if (length(rl) > 0L) do.call(rbind, rl) else mk_row("", "", "", 0L, 0L, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rep(NA_real_, 10L), "", "")[0L, , drop = FALSE]
   if (nrow(sdf) > 0L) sdf$PC1_PC2_Var_Pct <- rep(if (!is.null(pjt) && is.finite(pjt$var_2d_pct)) pjt$var_2d_pct else NA_real_, nrow(sdf))
   if (nrow(sdf) > 0L && exists("run_nd_hypervolume_niche_tests", mode = "function")) {
     cat_hv <- if (exists("discover_categorical_eco_predictors", mode = "function")) discover_categorical_eco_predictors(dc, min_finite = 6L, min_coverage_frac = 0.40) else character(0)

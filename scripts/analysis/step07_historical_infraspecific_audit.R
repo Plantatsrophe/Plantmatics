@@ -1,11 +1,12 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
 # Module: scripts/analysis/step07_historical_infraspecific_audit.R
-# Stage 6B Multi-Organ 75%-Rule & Integrative Wettstein Resurrection Engine.
+# Stage 6B Multi-Organ Mondrian Conformal & Integrative Wettstein Resurrection Engine.
 # Evaluates each historical variety, subspecies, and lumped heterotypic basionym
-# via gathering-blocked weighted OOF Shrinkage CDA + Hybrid Margin Boosting,
-# Mondrian conformal OSR projection on sympatric unlabeled queries (U_sym),
-# sympatric bimodality testing, and locked 4-tier taxonomic verdicts.
+# via fold-internal gathering-blocked OOF Shrinkage CDA + Platt Calibration,
+# Mondrian conformal singleton separation + Zapata-Jimenez (beta, gamma) tolerance,
+# regime-aware non-clinal step-shift testing, OOF ridgeline sympatric multimodality,
+# and locked 4-tier taxonomic verdicts.
 # Pure POSIX ERE compliant (zero Perl escapes).
 # ==============================================================================
 
@@ -134,29 +135,11 @@ select_stage06b_multiorgan_features <- function(df, idx_tr) {
   list(prob_cand = prob1, score = tot_logit, pred = as.integer(prob1 >= 0.50), d2_ss = d2_0, d2_cand = d2_1)
 }
 
-.test_sympatric_bimodality_r <- function(scores_sym) {
-  s <- scores_sym[is.finite(scores_sym)]
-  if (length(s) < 14L || !isTRUE(stats::sd(s) >= 1e-4)) {
-    return(list(bimodal_isolated = FALSE, delta_bic = NA_real_, intermed_frac = NA_real_))
+.test_sympatric_bimodality_r <- function(scores_sym, n_boot = 99L, seed = 42L) {
+  if (!exists("test_oof_ridgeline_multimodality_r", mode = "function") && file.exists("scripts/analysis/step07_conformal_cline_utils.R")) {
+    source("scripts/analysis/step07_conformal_cline_utils.R")
   }
-  probs_sym <- 1.0 / (1.0 + exp(-pmax(-20.0, pmin(20.0, s))))
-  intermed_f <- mean(probs_sym > 0.30 & probs_sym < 0.70)
-  delta_bic <- NA_real_
-  ashman_d <- 0.0
-  if (requireNamespace("mclust", quietly = TRUE)) {
-    mc1 <- tryCatch(mclust::Mclust(s, G = 1L, verbose = FALSE), error = function(e) NULL)
-    mc2 <- tryCatch(mclust::Mclust(s, G = 2L, modelNames = "E", verbose = FALSE), error = function(e) NULL)
-    if (!is.null(mc1) && !is.null(mc2) && is.finite(mc1$bic) && is.finite(mc2$bic)) {
-      delta_bic <- as.numeric(mc2$bic - mc1$bic)
-      mus <- as.numeric(mc2$parameters$mean)
-      sd_pool <- sqrt(as.numeric(mc2$parameters$variance$sigmasq[1L]))
-      if (length(mus) == 2L && is.finite(sd_pool) && sd_pool > 1e-5) {
-        ashman_d <- abs(mus[2L] - mus[1L]) / sd_pool
-      }
-    }
-  }
-  bimod_ok <- is.finite(delta_bic) && (delta_bic >= 6.0) && (ashman_d >= 2.0) && (intermed_f <= 0.18)
-  list(bimodal_isolated = bimod_ok, delta_bic = round(delta_bic, 2), intermed_frac = round(intermed_f, 4))
+  test_oof_ridgeline_multimodality_r(scores_sym, n_boot = n_boot, seed = seed)
 }
 
 evaluate_single_historical_concept_r <- function(df, concept_row, pu_part, focal_taxon, seed = 42L) {
@@ -171,7 +154,8 @@ evaluate_single_historical_concept_r <- function(df, concept_row, pu_part, focal
   nc <- length(idx_c); ns <- length(idx_s)
 
   base_out <- function(verdict_lbl, cand_sp_pend = FALSE, oof_c = NA_real_, oof_s = NA_real_,
-                       rep_min = NA_real_, dm = NA_real_, pu_d = NA_real_, n_iqr = 0L, top_tr = "",
+                       rep_min = NA_real_, dm = NA_real_, conf_s = NA_real_, zj_tol = NA_real_,
+                       dm_p = NA_real_, cl_p = NA_real_, cl_eta = NA_real_, n_iqr = 0L, top_tr = "",
                        de = NA_real_, dc = NA_real_, eq_q = NA_real_, eco_pur = NA_real_, gap_k = NA_real_,
                        ddoy = NA_real_, ph_q = NA_real_, cyto_b = FALSE, gdi_m = NA_real_, sym_bi = FALSE) {
     data.frame(
@@ -185,11 +169,13 @@ evaluate_single_historical_concept_r <- function(df, concept_row, pu_part, focal
       cand_oof_recall = round(oof_c, 4), ss_oof_recall = round(oof_s, 4),
       min_group_oof_recall = round(min(oof_c, oof_s), 4),
       fertile_min_oof_recall = round(rep_min, 4), mahalanobis_d = round(dm, 3),
-      patten_unitt_d75_90 = round(pu_d, 3), n_non_overlapping_iqr_traits = as.integer(n_iqr),
+      conformal_singleton_sep_rate = round(conf_s, 4), zj_multivar_tol_sep = round(zj_tol, 4),
+      morph_deme_perm_p = round(dm_p, 4), non_clinal_step_p = round(cl_p, 4),
+      partial_lineage_eta2 = round(cl_eta, 4), n_non_overlapping_iqr_traits = as.integer(n_iqr),
       top_diagnostic_traits = top_tr, d_edaph = round(de, 3), d_clim = round(dc, 3),
-      edaphic_perm_q = signif(eq_q, 4), ecoregion_sorting_purity = round(eco_pur, 3),
+      edaphic_deme_perm_q = signif(eq_q, 4), ecoregion_sorting_purity = round(eco_pur, 3),
       min_gap_km = round(gap_k, 1), abs_delta_hopkins_doy = round(ddoy, 1),
-      pheno_wilcox_q = signif(ph_q, 4), has_cytotype_barrier = isTRUE(cyto_b),
+      pheno_deme_perm_q = signif(ph_q, 4), has_cytotype_barrier = isTRUE(cyto_b),
       median_coalescent_gdi = round(gdi_m, 4), sympatric_bimodal_isolated = isTRUE(sym_bi),
       candidate_species_pending_dna = isTRUE(cand_sp_pend),
       merged_into_priority_concept = "", merged_heterotypic_synonyms = "",
@@ -207,9 +193,13 @@ evaluate_single_historical_concept_r <- function(df, concept_row, pu_part, focal
     ))
   }
 
+  if (!exists("compute_mondrian_conformal_separation_r", mode = "function") && file.exists("scripts/analysis/step07_conformal_cline_utils.R")) {
+    source("scripts/analysis/step07_conformal_cline_utils.R")
+  }
   idx_tr <- c(idx_s, idx_c)
   y_tr <- c(rep(0L, ns), rep(1L, nc))
   w_tr <- c(pu_part$w_ss, pu_part$w_cand)
+  all_org_cols <- intersect(unique(unlist(STAGE06B_ORGAN_BLOCKS, use.names = FALSE)), names(df))
   feat_cols <- select_stage06b_multiorgan_features(df, idx_tr)
   if (length(feat_cols) < 2L) {
     return(list(
@@ -218,16 +208,11 @@ evaluate_single_historical_concept_r <- function(df, concept_row, pu_part, focal
     ))
   }
 
-  # Gathering + spatial-deme blocked 5-fold CV
-  eks_v <- if ("exsiccatae_key" %in% names(df)) .nz_infra(df$exsiccatae_key[idx_tr]) else rep("", length(idx_tr))
-  lat_tr <- if ("decimalLatitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLatitude[idx_tr])) else rep(NA_real_, length(idx_tr))
-  lon_tr <- if ("decimalLongitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLongitude[idx_tr])) else rep(NA_real_, length(idx_tr))
-  cat_tr <- .nz_infra(df$catalogNumber[idx_tr])
-  blk_tr <- ifelse(
-    is.finite(lat_tr) & is.finite(lon_tr),
-    paste0("G_", round(lat_tr / 0.25), "_", round(lon_tr / 0.25)),
-    ifelse(nzchar(eks_v), paste0("E_", eks_v), paste0("C_", cat_tr))
-  )
+  # Gathering + 15 km spatial-deme blocked 5-fold CV (fold-internal feature selection & weighting)
+  dm_all <- build_15km_deme_ids_s07(df)
+  blk_tr <- dm_all[idx_tr]
+  lat_all <- if ("decimalLatitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLatitude)) else rep(NA_real_, nrow(df))
+  lon_all <- if ("decimalLongitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLongitude)) else rep(NA_real_, nrow(df))
 
   set.seed(as.integer(seed))
   fold_id <- integer(length(idx_tr))
@@ -243,26 +228,29 @@ evaluate_single_historical_concept_r <- function(df, concept_row, pu_part, focal
   }
 
   is_cal_all <- if ("is_calibrated_mm" %in% names(df)) (!is.na(df$is_calibrated_mm) & as.logical(df$is_calibrated_mm)) else rep(FALSE, nrow(df))
-  mm_f <- grep("_(mm|cm)$", feat_cols, value = TRUE)
-  X_all <- as.matrix(sapply(feat_cols, function(cl) {
+  mm_all <- grep("_(mm|cm)$", all_org_cols, value = TRUE)
+  X_pool <- as.matrix(sapply(all_org_cols, function(cl) {
     vv <- suppressWarnings(as.numeric(df[[cl]]))
-    if (cl %in% mm_f) vv[!is_cal_all] <- NA_real_
+    if (cl %in% mm_all) vv[!is_cal_all] <- NA_real_
     vv
   }))
-  if (is.null(dim(X_all))) X_all <- matrix(X_all, nrow = nrow(df))
-  colnames(X_all) <- feat_cols
+  if (is.null(dim(X_pool))) X_pool <- matrix(X_pool, nrow = nrow(df))
+  colnames(X_pool) <- all_org_cols
 
-  X_tr <- X_all[idx_tr, , drop = FALSE]
-  oof_prob <- rep(NA_real_, length(idx_tr)); oof_sc <- rep(NA_real_, length(idx_tr)); oof_d2 <- rep(NA_real_, length(idx_tr))
+  oof_sc <- rep(NA_real_, length(idx_tr)); oof_d2 <- rep(NA_real_, length(idx_tr))
   for (f in sort(unique(fold_id))) {
     te <- which(fold_id == f); tr <- which(fold_id != f)
     if (sum(y_tr[tr] == 0L) < 3L || sum(y_tr[tr] == 1L) < 3L) next
-    mf <- .fit_weighted_binary_cda_boost(X_tr[tr, , drop = FALSE], y_tr[tr], w_tr[tr])
-    pf <- .predict_weighted_binary_cda_boost(mf, X_tr[te, , drop = FALSE])
-    oof_prob[te] <- pf$prob_cand; oof_sc[te] <- pf$score
+    f_cols <- select_stage06b_multiorgan_features(df, idx_tr[tr])
+    if (length(f_cols) < 2L) f_cols <- feat_cols
+    mf <- .fit_weighted_binary_cda_boost(X_pool[idx_tr[tr], f_cols, drop = FALSE], y_tr[tr], w_tr[tr])
+    pf <- .predict_weighted_binary_cda_boost(mf, X_pool[idx_tr[te], f_cols, drop = FALSE])
+    oof_sc[te] <- pf$score
     oof_d2[te] <- ifelse(y_tr[te] == 1L, pf$d2_cand, pf$d2_ss)
   }
 
+  platt <- calibrate_oof_platt_probs_r(oof_sc, y_tr)
+  oof_prob <- platt$probs_oof
   cand_rec <- mean(oof_prob[y_tr == 1L] >= 0.50, na.rm = TRUE)
   ss_rec <- mean(oof_prob[y_tr == 0L] < 0.50, na.rm = TRUE)
   min_rec <- min(cand_rec, ss_rec)
@@ -273,19 +261,27 @@ evaluate_single_historical_concept_r <- function(df, concept_row, pu_part, focal
     min(mean(oof_prob[fert_m & y_tr == 1L] >= 0.50), mean(oof_prob[fert_m & y_tr == 0L] < 0.50))
   } else NA_real_
 
+  X_tr <- X_pool[idx_tr, feat_cols, drop = FALSE]
   mdl_full <- .fit_weighted_binary_cda_boost(X_tr, y_tr, w_tr)
-  pr_all <- .predict_weighted_binary_cda_boost(mdl_full, X_all)
+  pr_all <- .predict_weighted_binary_cda_boost(mdl_full, X_pool[, feat_cols, drop = FALSE])
+  pr_all$prob_cand <- platt$predict_fn(pr_all$score)
   d2_bc <- max(0.0, mdl_full$d2_raw - ncol(X_tr) * (1.0 / max(2L, ns) + 1.0 / max(2L, nc)))
   d_mah <- sqrt(d2_bc)
 
-  s0 <- oof_sc[y_tr == 0L & is.finite(oof_sc)]; s1 <- oof_sc[y_tr == 1L & is.finite(oof_sc)]
-  pu_d <- if (length(s0) >= 5L && length(s1) >= 5L) {
-    if (isTRUE(mean(s1) < mean(s0))) { tmp <- s1; s1 <- -s0; s0 <- -tmp }
-    (mean(s1) - stats::qt(0.75, df = max(2L, length(s1) - 1L)) * stats::sd(s1)) -
-      (mean(s0) + stats::qt(0.90, df = max(2L, length(s0) - 1L)) * stats::sd(s0))
-  } else NA_real_
+  # Out-of-fold Mondrian conformal singleton separation + Zapata-Jimenez (beta, gamma) tolerance + non-clinal step test
+  p_mat_oof <- cbind(ss = 1.0 - oof_prob, cand = oof_prob)
+  y_lbl_oof <- ifelse(y_tr == 1L, "cand", "ss")
+  conf_6b <- compute_mondrian_conformal_separation_r(p_mat_oof, y_lbl_oof, classes = c("ss", "cand"), alpha = 0.10)
+  conf_sing <- if (is.finite(conf_6b$min_singleton_rate)) conf_6b$min_singleton_rate else conf_6b$global_singleton_rate
+  zj75 <- compute_zapata_jimenez_multivar_tolerance_r(oof_sc, y_lbl_oof, "ss", "cand", beta = 0.75, gamma = 0.95)
+  zj85 <- compute_zapata_jimenez_multivar_tolerance_r(oof_sc, y_lbl_oof, "ss", "cand", beta = 0.85, gamma = 0.95)
+  morph_dm_p <- deme_blocked_perm_test_2group_r(oof_sc, y_tr, blk_tr, is_circular = FALSE, n_perm = 199L, seed = seed)
+  el_v <- if ("elevation_m" %in% names(df)) suppressWarnings(as.numeric(df$elevation_m[idx_tr])) else NULL
+  b1_v <- if ("bio1_temp_mean" %in% names(df)) suppressWarnings(as.numeric(df$bio1_temp_mean[idx_tr])) else if ("bio1" %in% names(df)) suppressWarnings(as.numeric(df$bio1[idx_tr])) else NULL
+  b12_v <- if ("bio12_precip_annual" %in% names(df)) suppressWarnings(as.numeric(df$bio12_precip_annual[idx_tr])) else if ("bio12" %in% names(df)) suppressWarnings(as.numeric(df$bio12[idx_tr])) else NULL
+  cline_6b <- test_regime_aware_non_clinal_step_r(oof_sc, y_tr, lat_all[idx_tr], lon_all[idx_tr], elev = el_v, bio1 = b1_v, bio12 = b12_v, deme_ids = blk_tr, n_perm = 199L, seed = seed)
 
-  # Key traits & IQR non-overlap
+  # Key traits & IQR non-overlap (strictly descriptive Herbarium Key Utility)
   lin_lbl <- rep(NA_character_, nrow(df))
   lin_lbl[idx_s] <- paste0(focal_taxon, " (s.s.)")
   lin_lbl[idx_c] <- rec_var
@@ -294,7 +290,7 @@ evaluate_single_historical_concept_r <- function(df, concept_row, pu_part, focal
   n_iqr <- if (nrow(key_sub) > 0L && "has_non_overlapping_iqr" %in% names(key_sub)) sum(key_sub$has_non_overlapping_iqr %in% TRUE) else 0L
   top_tr <- if (nrow(key_sub) > 0L) paste(utils::head(key_sub$trait_name, 3L), collapse = ";") else ""
 
-  # Ecological, biogeographic, phenological, cytological, & genomic streams
+  # Ecological, biogeographic, active-anthesis phenological, cytological, & budding-aware genomic streams
   pw_seed <- data.frame(lineage_a = paste0(focal_taxon, " (s.s.)"), lineage_b = rec_var, stringsAsFactors = FALSE)
   pw_eco <- if (exists("augment_pairwise_niche_and_pheno", mode = "function")) augment_pairwise_niche_and_pheno(df, lin_lbl, pw_seed) else pw_seed
   de <- if ("d_edaph" %in% names(pw_eco)) as.numeric(pw_eco$d_edaph[1L]) else NA_real_
@@ -302,19 +298,19 @@ evaluate_single_historical_concept_r <- function(df, concept_row, pu_part, focal
   gap_k <- if ("min_interlineage_gap_km" %in% names(pw_eco)) as.numeric(pw_eco$min_interlineage_gap_km[1L]) else NA_real_
   ddoy <- if ("delta_hopkins_doy_days" %in% names(pw_eco)) as.numeric(pw_eco$delta_hopkins_doy_days[1L]) else NA_real_
 
+  ed_ok_all <- if ("is_edaphic_eligible_coord" %in% names(df)) (!is.na(df$is_edaphic_eligible_coord) & as.logical(df$is_edaphic_eligible_coord)) else rep(TRUE, nrow(df))
   ed_cols <- intersect(c("lithic_outcrop_index", "soil_ca_mg_molar_ratio", "fine_soil_ph", "fine_soil_sand", "wetland_seepage_index", "fine_bedrock_depth_cm"), names(df))
   ed_ps <- vapply(ed_cols, function(cl) {
-    va <- suppressWarnings(as.numeric(df[[cl]][idx_s])); vb <- suppressWarnings(as.numeric(df[[cl]][idx_c]))
-    va <- va[is.finite(va)]; vb <- vb[is.finite(vb)]
-    if (length(va) < 5L || length(vb) < 5L) return(NA_real_)
-    tryCatch(stats::wilcox.test(va, vb)$p.value, error = function(e) NA_real_)
+    vv <- suppressWarnings(as.numeric(df[[cl]][idx_tr]))
+    vv[!ed_ok_all[idx_tr]] <- NA_real_
+    deme_blocked_perm_test_2group_r(vv, y_tr, blk_tr, is_circular = FALSE, n_perm = 199L, seed = seed)
   }, numeric(1L))
   eq_q <- if (any(is.finite(ed_ps))) min(stats::p.adjust(ed_ps[is.finite(ed_ps)], method = "BH")) else NA_real_
 
   hop_v <- if ("hopkins_adjusted_doy" %in% names(df)) suppressWarnings(as.numeric(df$hopkins_adjusted_doy)) else rep(NA_real_, nrow(df))
-  ph_q <- if (sum(is.finite(hop_v[idx_s])) >= 5L && sum(is.finite(hop_v[idx_c])) >= 5L) {
-    tryCatch(stats::wilcox.test(hop_v[idx_s], hop_v[idx_c])$p.value, error = function(e) NA_real_)
-  } else NA_real_
+  anth_v <- if ("is_active_anthesis" %in% names(df)) (!is.na(df$is_active_anthesis) & as.logical(df$is_active_anthesis)) else rep(TRUE, nrow(df))
+  hop_tr <- ifelse(anth_v[idx_tr], hop_v[idx_tr], NA_real_)
+  ph_q <- deme_blocked_perm_test_2group_r(hop_tr, y_tr, blk_tr, is_circular = TRUE, n_perm = 199L, seed = seed)
 
   reg_v <- if ("regional_group" %in% names(df)) .nz_infra(df$regional_group) else rep("", nrow(df))
   rc_ok <- reg_v[idx_c][nzchar(reg_v[idx_c]) & reg_v[idx_c] != "Unassigned"]
@@ -330,31 +326,38 @@ evaluate_single_historical_concept_r <- function(df, concept_row, pu_part, focal
 
   gdi_v <- if ("coalescent_gdi" %in% names(df)) suppressWarnings(as.numeric(df$coalescent_gdi)) else rep(NA_real_, nrow(df))
   gdi_m <- if (sum(is.finite(gdi_v[idx_c])) >= 2L) stats::median(gdi_v[idx_c], na.rm = TRUE) else NA_real_
+  gdi_cls_v <- if ("gdi_classification" %in% names(df)) .nz_infra(df$gdi_classification[idx_c]) else character(0)
+  is_bud_gdi <- length(gdi_cls_v) > 0L && any(grepl("Budding_or_Bottleneck", gdi_cls_v))
 
-  # Sympatric bimodality on sympatric anchors + held-out U_sym
-  sym_idx <- unique(c(idx_c, idx_u))
-  sym_test <- .test_sympatric_bimodality_r(pr_all$score[sym_idx])
+  # Zero-leakage OOF sympatric bimodality strictly inside physical contact zone (in_sym_zone)
+  in_sym_v <- if (!is.null(pu_part$in_sym_zone) && length(pu_part$in_sym_zone) == nrow(df)) as.logical(pu_part$in_sym_zone) else rep(FALSE, nrow(df))
+  sym_tr_loc <- which(in_sym_v[idx_tr] & is.finite(oof_sc))
+  sym_u_idx <- idx_u[in_sym_v[idx_u]]
+  sym_scores <- c(oof_sc[sym_tr_loc], pr_all$score[sym_u_idx])
+  sym_test <- .test_sympatric_bimodality_r(sym_scores, n_boot = 99L, seed = seed)
 
-  # Locked Four-Tier Decision Rules (Decisions 5 & 9)
-  pass_85 <- is.finite(min_rec) && (min_rec >= 0.85) && (n_iqr >= 1L)
-  pass_75 <- (is.finite(min_rec) && (min_rec >= 0.75)) ||
-    (is.finite(fert_min) && (fert_min >= 0.78)) ||
-    (is.finite(pu_d) && (pu_d >= 0.0))
-  has_repro_iso <- (is.finite(gdi_m) && gdi_m >= 0.70) || isTRUE(cyto_b) || isTRUE(sym_test$bimodal_isolated)
+  # Locked Decision 2, 3, & 4 Four-Tier Integrative Verdicts
+  dm_p_ok <- !is.finite(morph_dm_p) || (morph_dm_p < 0.05)
+  cline_ok <- isTRUE(cline_6b$non_clinal_pass)
+  pass_var_morph <- dm_p_ok && cline_ok && ((is.finite(conf_sing) && conf_sing >= 0.70) || (isTRUE(zj75$disjoint) && is.finite(conf_sing) && conf_sing >= 0.60))
+  pass_sp_morph <- dm_p_ok && cline_ok && ((is.finite(conf_sing) && conf_sing >= 0.85) || (isTRUE(zj85$disjoint) && is.finite(conf_sing) && conf_sing >= 0.70))
   has_eco_geo <- (is.finite(de) && de < 0.50) || (is.finite(eq_q) && eq_q < 0.05) ||
     (is.finite(eco_pur) && eco_pur >= 0.70) || (is.finite(gap_k) && gap_k >= 100.0) ||
     (is.finite(ddoy) && ddoy >= 14.0 && is.finite(ph_q) && ph_q < 0.05)
+  sym_gdi_ok <- is.finite(gdi_m) && (gdi_m >= 0.50) && !is_bud_gdi
+  bud_gdi_ok <- is_bud_gdi && pass_sp_morph && has_eco_geo
+  has_repro_iso <- sym_gdi_ok || bud_gdi_ok || isTRUE(cyto_b) || isTRUE(sym_test$bimodal_isolated)
 
-  verdict <- if (pass_85 && has_repro_iso && pu_part$anchor_mode == "Physical_Types_and_Slips") {
+  verdict <- if (pass_sp_morph && has_repro_iso && pu_part$anchor_mode == "Physical_Types_and_Slips") {
     "Resurrect_as_Distinct_Species"
-  } else if (pass_75 && has_eco_geo) {
+  } else if (pass_var_morph && has_eco_geo) {
     "Recognize_Valid_Variety"
   } else {
     "Retain_in_Synonymy"
   }
-  cand_sp_pend <- (verdict == "Recognize_Valid_Variety") && pass_85 && !is.finite(gdi_m)
+  cand_sp_pend <- (verdict == "Recognize_Valid_Variety") && pass_sp_morph && !is.finite(gdi_m)
 
-  # Mondrian conformal inlier & curatorial determination ledger (posterior >= 0.90, no Tier-A mutation)
+  # Mondrian conformal inlier & curatorial determination ledger (calibrated posterior >= 0.90)
   q90_d2_cand <- stats::quantile(oof_d2[y_tr == 1L & is.finite(oof_d2)], probs = 0.90, na.rm = TRUE, names = FALSE)
   if (!is.finite(q90_d2_cand)) q90_d2_cand <- stats::qchisq(0.90, df = ncol(X_tr))
   det_df <- data.frame()
@@ -383,8 +386,9 @@ evaluate_single_historical_concept_r <- function(df, concept_row, pu_part, focal
   list(
     audit_row = base_out(
       verdict, cand_sp_pend = cand_sp_pend, oof_c = cand_rec, oof_s = ss_rec,
-      rep_min = fert_min, dm = d_mah, pu_d = pu_d, n_iqr = n_iqr, top_tr = top_tr,
-      de = de, dc = dc, eq_q = eq_q, eco_pur = eco_pur, gap_k = gap_k,
+      rep_min = fert_min, dm = d_mah, conf_s = conf_sing, zj_tol = zj75$tol_sep_margin,
+      dm_p = morph_dm_p, cl_p = cline_6b$non_clinal_step_p, cl_eta = cline_6b$partial_lineage_eta2,
+      n_iqr = n_iqr, top_tr = top_tr, de = de, dc = dc, eq_q = eq_q, eco_pur = eco_pur, gap_k = gap_k,
       ddoy = ddoy, ph_q = ph_q, cyto_b = cyto_b, gdi_m = gdi_m, sym_bi = sym_test$bimodal_isolated
     ),
     key_df = key_sub,

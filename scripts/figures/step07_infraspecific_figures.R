@@ -47,6 +47,8 @@ render_infraspecific_resurrection_png <- function(df, audit_df, res_list, key_al
     ok_a <- is.finite(sc_plot)
     if (sum(ok_a) >= 8L) {
       dfa <- data.frame(score = pmax(-8.0, pmin(8.0, sc_plot[ok_a])), group = factor(grp_plot[ok_a], levels = names(pal_grp)), is_type = is_typ_p[ok_a], stringsAsFactors = FALSE)
+      lead_conf <- if ("conformal_singleton_sep_rate" %in% names(audit_df)) suppressWarnings(as.numeric(audit_df$conformal_singleton_sep_rate[lead_i])) else NA_real_
+      sub_a_txt <- if (is.finite(lead_conf)) sprintf("Lead concept: %s\nConformal Sep = %.1f%% | OOF Recall = %.1f%% (%s)", lead_short, 100.0 * lead_conf, 100.0 * audit_df$min_group_oof_recall[lead_i], gsub("_", " ", audit_df$taxonomic_verdict[lead_i])) else sprintf("Lead concept: %s\nMin OOF Recall = %.1f%% (%s)", lead_short, 100.0 * audit_df$min_group_oof_recall[lead_i], gsub("_", " ", audit_df$taxonomic_verdict[lead_i]))
       p1 <- ggplot2::ggplot(dfa, ggplot2::aes(x = .data$score, color = .data$group, fill = .data$group)) +
         ggplot2::geom_vline(xintercept = 0.0, linetype = "dashed", color = "#555555", linewidth = 0.55) +
         ggplot2::geom_density(data = dfa[dfa$group != "Sympatric PU Query", , drop = FALSE], alpha = 0.16, linewidth = 0.95) +
@@ -56,7 +58,7 @@ render_infraspecific_resurrection_png <- function(df, audit_df, res_list, key_al
         ggplot2::scale_shape_manual(values = shp_grp, name = "Cohort Pool") +
         ggplot2::labs(
           title = "A. Out-of-Fold PU Discriminant Density",
-          subtitle = sprintf("Lead concept: %s\nMin OOF Recall = %.1f%% (%s)", lead_short, 100.0 * audit_df$min_group_oof_recall[lead_i], gsub("_", " ", audit_df$taxonomic_verdict[lead_i])),
+          subtitle = sub_a_txt,
           x = "Out-of-Fold Multi-Organ Log-Odds Score (0 = Equal-Prior Boundary)", y = "Kernel Density"
         ) +
         theme_packera_pub(base_size = 10.6)
@@ -149,8 +151,9 @@ render_infraspecific_resurrection_png <- function(df, audit_df, res_list, key_al
     bg_sup <- if (is.finite(sub_a$ecoregion_sorting_purity[ri])) sub_a$ecoregion_sorting_purity[ri] else NA_real_
     ph_sup <- if (is.finite(sub_a$abs_delta_hopkins_doy[ri])) min(1.0, sub_a$abs_delta_hopkins_doy[ri] / 21.0) else NA_real_
     gn_sup <- if (isTRUE(sub_a$has_cytotype_barrier[ri])) 1.0 else if (is.finite(sub_a$median_coalescent_gdi[ri])) sub_a$median_coalescent_gdi[ri] else NA_real_
-    vals <- c(sub_a$min_group_oof_recall[ri], ed_sup, bg_sup, ph_sup, gn_sup)
-    st_nms <- c("1. Morph OOF", "2. Niche 1-D", "3. Biogeo Sort", "4. Phenology", "5. Cyto / gdi")
+    m_sup <- if ("conformal_singleton_sep_rate" %in% names(sub_a) && is.finite(suppressWarnings(as.numeric(sub_a$conformal_singleton_sep_rate[ri])))) suppressWarnings(as.numeric(sub_a$conformal_singleton_sep_rate[ri])) else sub_a$min_group_oof_recall[ri]
+    vals <- c(m_sup, ed_sup, bg_sup, ph_sup, gn_sup)
+    st_nms <- c("1. Conformal", "2. Niche 1-D", "3. Biogeo Sort", "4. Phenology", "5. Cyto / gdi")
     for (si in seq_along(st_nms)) sc_rows[[length(sc_rows) + 1L]] <- data.frame(concept = y_lbl, stream = factor(st_nms[si], levels = st_nms), val = vals[si], txt = if (is.finite(vals[si])) sprintf("%.0f%%", 100.0 * vals[si]) else "N/A", stringsAsFactors = FALSE)
   }
   dfd <- do.call(rbind, sc_rows); dfd$concept <- factor(dfd$concept, levels = rev(unique(dfd$concept)))
@@ -158,7 +161,7 @@ render_infraspecific_resurrection_png <- function(df, audit_df, res_list, key_al
     ggplot2::geom_tile(color = "#FFFFFF", linewidth = 0.6) +
     ggplot2::geom_text(ggplot2::aes(label = .data$txt), size = 3.05, color = "#111111") +
     ggplot2::scale_fill_gradient2(low = "#D9E6F2", mid = "#E69F00", high = "#009E73", midpoint = 0.60, limits = c(0.0, 1.0), na.value = "#EEEEEE", name = "Support") +
-    ggplot2::labs(title = "D. Historical Resurrection Scorecard", subtitle = "75% morph gate + eco/biogeo cohesion\n+ reproductive isolation", x = NULL, y = NULL) +
+    ggplot2::labs(title = "D. Historical Resurrection Scorecard", subtitle = "Conformal & non-clinal morph gate +\neco/biogeo cohesion + RI", x = NULL, y = NULL) +
     theme_packera_pub(base_size = 10.4) + ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 20, hjust = 1), axis.text.y = ggplot2::element_text(size = 8.9))
 
   if (requireNamespace("patchwork", quietly = TRUE)) {

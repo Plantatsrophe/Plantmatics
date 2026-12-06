@@ -199,15 +199,17 @@ apply_taxonomic_decision_matrix <- function(df, intraspecific_mode = FALSE, gmm_
     med_d <- ((mu_th * (365.25 / (2.0 * pi)) - 1.0) %% 365.25) + 1.0
     list(mu_theta = mu_th, q75_arc = q75_a, q75_doy = ((med_d + q75_a - 1.0) %% 365.25) + 1.0, med_doy = med_d)
   }
-  glob_hop_pool <- hop_doy_all[valid_doy_all & anth_all & anchor_all & !mo_all & !noise_all & !open_hyb_dv]
-  if (length(glob_hop_pool) == 0L) glob_hop_pool <- hop_doy_all[valid_doy_all & anth_all & !noise_all & !open_hyb_dv]
+  so_pre_res <- if (exists("detect_species_adaptive_spatial_outliers", mode = "function")) tryCatch(detect_species_adaptive_spatial_outliers(df), error = function(e) NULL) else NULL
+  so_anc_quar_all <- if (!is.null(so_pre_res) && length(so_pre_res$spatial_outlier_anchor_quarantine) == n) { q <- as.logical(so_pre_res$spatial_outlier_anchor_quarantine); q[is.na(q)] <- FALSE; q } else rep(FALSE, n)
+  glob_hop_pool <- hop_doy_all[valid_doy_all & anth_all & anchor_all & !mo_all & !noise_all & !open_hyb_dv & !so_anc_quar_all]
+  if (length(glob_hop_pool) == 0L) glob_hop_pool <- hop_doy_all[valid_doy_all & anth_all & !noise_all & !open_hyb_dv & !so_anc_quar_all]
   if (length(glob_hop_pool) == 0L) glob_hop_pool <- hop_doy_all[valid_doy_all]
   glob_circ <- .circ_hop_stats(glob_hop_pool)
   mu_theta_hop <- stats::setNames(rep(glob_circ$mu_theta, length(active_taxa)), active_taxa); q75_arc_hop <- stats::setNames(rep(glob_circ$q75_arc, length(active_taxa)), active_taxa)
   q75_doy <- stats::setNames(rep(glob_circ$q75_doy, length(active_taxa)), active_taxa); med_doy <- stats::setNames(rep(glob_circ$med_doy, length(active_taxa)), active_taxa)
   active_geno_ref <- any(.has_step07_geno_row_mask(df))
   t0_info <- if (active_geno_ref) { if (exists("get_tier0_rectified_species_and_evictions", mode = "function")) get_tier0_rectified_species_and_evictions(df) else if (exists("resolve_tier0_anchor_overrides", mode = "function")) resolve_tier0_anchor_overrides(df) else NULL } else NULL
-  ext_non_type_all <- .is_step07_extralimital_non_type(df); ref_idx_by_taxon <- list()
+  ext_non_type_all <- .is_step07_extralimital_non_type(df) | so_anc_quar_all; ref_idx_by_taxon <- list()
   for (tx in active_taxa) {
     idx_t <- which(sp_all_vec == tx)
     if (!is.null(t0_info)) {
@@ -230,8 +232,8 @@ apply_taxonomic_decision_matrix <- function(df, intraspecific_mode = FALSE, gmm_
       if (length(dr) > 0L) { tc <- .circ_hop_stats(dr); mu_theta_hop[[tx]] <- tc$mu_theta; q75_arc_hop[[tx]] <- tc$q75_arc; q75_doy[[tx]] <- tc$q75_doy; med_doy[[tx]] <- tc$med_doy }
     }
   }
-  edaph_z_vec <- .compute_dynamic_edaphic_z_scores(df, sp_all_vec, active_taxa, ref_idx_by_taxon, clean_coh_mask = (anchor_all & !mo_all & !noise_all & !open_hyb_dv))
-  pheno_taus <- .compute_taxon_pheno_thresholds(df); bg_ctx <- .build_step07_biogeo_and_morph_context(df, opts, sp_all_vec, cat_sheet_vec, ref_idx_by_taxon, active_taxa, is_intra, active_geno_ref, t0_info, valid_doy_all, anth_all, hop_doy_all, anchor_all & !open_hyb_dv, mo_all, noise_all)
+  edaph_z_vec <- .compute_dynamic_edaphic_z_scores(df, sp_all_vec, active_taxa, ref_idx_by_taxon, clean_coh_mask = (anchor_all & !mo_all & !noise_all & !open_hyb_dv & !so_anc_quar_all))
+  pheno_taus <- .compute_taxon_pheno_thresholds(df); bg_ctx <- .build_step07_biogeo_and_morph_context(df, opts, sp_all_vec, cat_sheet_vec, ref_idx_by_taxon, active_taxa, is_intra, active_geno_ref, t0_info, valid_doy_all, anth_all, hop_doy_all, anchor_all & !open_hyb_dv & !so_anc_quar_all, mo_all, noise_all)
   can_evaluate_hybrids <- bg_ctx$can_evaluate_hybrids
 
   .eval_five_gate_hybrid_pair <- function(row_i, p1_tx, p2_tx, morph_sp_i, cda_prob_i, cda_sec_tx_i, cda_sec_p_i, cda_marg_i, gmm_unc_i, edaph_sp_i, d_edaph_i, edaph_z_i, asym_i) {
@@ -243,14 +245,28 @@ apply_taxonomic_decision_matrix <- function(df, intraspecific_mode = FALSE, gmm_
   geno_tier_tmp <- if ("geno_linkage_tier" %in% names(df)) as.character(df$geno_linkage_tier) else .chr_col(df, "linkage_tier", n, NA_character_)
   is_g2_hull_dv <- !is.na(geno_tier_tmp) & (geno_tier_tmp == "G2_Conditional_Deme_Hull")
   geno_gdi_dv <- .num_col(df, "coalescent_gdi", n); gdi_att <- attr(df, "genomic_gdi_delimitation")
+  gdi_min_dv <- .num_col(df, "gdi_min", n); gdi_tx_dv <- .num_col(df, "gdi_taxon", n); gdi_si_dv <- .num_col(df, "gdi_sister", n)
+  gdi_max_dv <- ifelse(is.finite(.num_col(df, "gdi_max", n)), .num_col(df, "gdi_max", n), pmax(gdi_tx_dv, gdi_si_dv, na.rm = TRUE))
+  gdi_max_dv[!is.finite(gdi_max_dv)] <- NA_real_
+  theta_asym_dv <- ifelse(is.finite(.num_col(df, "theta_ratio_min", n)), .num_col(df, "theta_ratio_min", n), .num_col(df, "theta_asymmetry_ratio", n))
+  gdi_cls_dv <- .chr_col(df, "gdi_classification", n, "")
   if (!is.null(gdi_att) && is.data.frame(gdi_att) && nrow(gdi_att) > 0L && all(c("taxon", "coalescent_gdi") %in% names(gdi_att))) {
-    mgd <- has_geno_dv & !is_g2_hull_dv & !is.finite(geno_gdi_dv)
+    mgd <- has_geno_dv & !is_g2_hull_dv & (!is.finite(geno_gdi_dv) | !nzchar(gdi_cls_dv))
     if (any(mgd)) {
       idx_m <- which(mgd)
       m_gc <- if (is_intra) match(geno_gcl_dv[idx_m], as.character(gdi_att$taxon)) else rep(NA_integer_, length(idx_m))
       gtk <- ifelse(!is.na(geno_pred_dv) & nzchar(geno_pred_dv), geno_pred_dv, sp_all_vec)
       m_g <- ifelse(!is.na(m_gc), m_gc, match(gtk[idx_m], as.character(gdi_att$taxon)))
-      ok_g <- !is.na(m_g); if (any(ok_g)) geno_gdi_dv[idx_m[ok_g]] <- suppressWarnings(as.numeric(gdi_att$coalescent_gdi[m_g[ok_g]]))
+      ok_g <- !is.na(m_g)
+      if (any(ok_g)) {
+        ti_m <- idx_m[ok_g]; gi_m <- m_g[ok_g]
+        miss_g <- !is.finite(geno_gdi_dv[ti_m]); if (any(miss_g)) geno_gdi_dv[ti_m[miss_g]] <- suppressWarnings(as.numeric(gdi_att$coalescent_gdi[gi_m[miss_g]]))
+        if ("gdi_min" %in% names(gdi_att)) { mm <- !is.finite(gdi_min_dv[ti_m]); if (any(mm)) gdi_min_dv[ti_m[mm]] <- suppressWarnings(as.numeric(gdi_att$gdi_min[gi_m[mm]])) }
+        if (all(c("gdi_taxon", "gdi_sister") %in% names(gdi_att))) { mx <- !is.finite(gdi_max_dv[ti_m]); if (any(mx)) gdi_max_dv[ti_m[mx]] <- pmax(suppressWarnings(as.numeric(gdi_att$gdi_taxon[gi_m[mx]])), suppressWarnings(as.numeric(gdi_att$gdi_sister[gi_m[mx]])), na.rm = TRUE) }
+        tr_col <- intersect(c("theta_ratio_min", "theta_asymmetry_ratio"), names(gdi_att))[1L]
+        if (!is.na(tr_col)) { mt <- !is.finite(theta_asym_dv[ti_m]); if (any(mt)) theta_asym_dv[ti_m[mt]] <- suppressWarnings(as.numeric(gdi_att[[tr_col]][gi_m[mt]])) }
+        if ("gdi_classification" %in% names(gdi_att)) { mc <- !nzchar(gdi_cls_dv[ti_m]); if (any(mc)) gdi_cls_dv[ti_m[mc]] <- as.character(gdi_att$gdi_classification[gi_m[mc]]) }
+      }
     }
   }
   if (exists("hydrate_step07_organellar_placement_metrics", mode = "function")) df <- hydrate_step07_organellar_placement_metrics(df, opts)
@@ -259,7 +275,10 @@ apply_taxonomic_decision_matrix <- function(df, intraspecific_mode = FALSE, gmm_
   geno_qry_dv <- if ("is_putative_novel_or_hybrid_query" %in% names(df)) .step07_safe_bool(df$is_putative_novel_or_hybrid_query) else rep(FALSE, n)
   geno_hyb_cls_dv <- .chr_col(df, "hybrid_generation_class", n, NA_character_); geno_q12_dv <- .num_col(df, "interspecific_ancestry_q12", n); geno_fb_max_dv <- .num_col(df, "f_branch_max", n)
   geno_cytonuc_dv <- (if ("cytonuclear_discordant" %in% names(df)) .step07_safe_bool(df$cytonuclear_discordant) else rep(FALSE, n)) | (if (!is.null(org_sig)) org_sig$ref_cytonuc_capture else FALSE)
-  geno_divergent_nonhybrid_v <- has_geno_dv & ((!is.na(geno_hyb_cls_dv) & geno_hyb_cls_dv == "Divergent_NonHybrid_Lineage") | (is.finite(geno_gdi_dv) & geno_gdi_dv > 0.70 & (!is.finite(geno_q12_dv) | geno_q12_dv < 0.15)))
+  is_gdi_und_dv <- grepl("Undetermined", gdi_cls_dv, ignore.case = TRUE)
+  is_gdi_bud_dv <- !is_gdi_und_dv & (grepl("Budding|Bottleneck", gdi_cls_dv, ignore.case = TRUE) | (is.finite(gdi_max_dv) & is.finite(gdi_min_dv) & gdi_max_dv >= 0.70 & gdi_min_dv < 0.30) | (is.finite(theta_asym_dv) & theta_asym_dv < 0.25))
+  gdi_sym_pass_dv <- !is_gdi_und_dv & !is_gdi_bud_dv & ((grepl("Distinct_Coalescent|Symmetric_Distinct", gdi_cls_dv, ignore.case = TRUE) & ((is.finite(gdi_min_dv) & gdi_min_dv >= 0.50) | (is.finite(geno_gdi_dv) & geno_gdi_dv >= 0.50))) | (is.finite(gdi_min_dv) & gdi_min_dv >= 0.50) | (!is.finite(gdi_min_dv) & is.finite(geno_gdi_dv) & geno_gdi_dv > 0.70))
+  geno_divergent_nonhybrid_v <- has_geno_dv & !is_gdi_und_dv & ((!is.na(geno_hyb_cls_dv) & geno_hyb_cls_dv == "Divergent_NonHybrid_Lineage") | (gdi_sym_pass_dv & (!is.finite(geno_q12_dv) | geno_q12_dv < 0.15)))
   geno_contemp_hybrid_v <- has_geno_dv & !geno_divergent_nonhybrid_v & ((is.finite(geno_q12_dv) & geno_q12_dv >= 0.35) | (!is.na(geno_hyb_cls_dv) & (geno_hyb_cls_dv %in% c("F1_Hybrid", "F2_Hybrid", "BC1_Parent_1", "BC1_Parent_2", "F2_Backcross", "Recent_Admixed"))) | (geno_adm_dv & (!is.finite(geno_q12_dv) | geno_q12_dv >= 0.15)))
   geno_ancient_introg_v <- has_geno_dv & !geno_contemp_hybrid_v & !geno_divergent_nonhybrid_v & (!is.finite(geno_q12_dv) | geno_q12_dv < 0.15) & ((is.finite(geno_fb_max_dv) & geno_fb_max_dv >= 0.05) | geno_cytonuc_dv | (!is.na(geno_hyb_cls_dv) & (geno_hyb_cls_dv %in% c("Advanced_Introgressant", "Ancient_Introgressant"))))
   cluster_prop_gdi_dv <- .num_col(df, "cluster_propagated_gdi", n); tier0_abstain_dv <- if ("tier0_abstention_flag" %in% names(df)) (!is.na(df$tier0_abstention_flag) & suppressWarnings(as.integer(df$tier0_abstention_flag)) == 1L) else rep(FALSE, n)
@@ -345,8 +364,10 @@ apply_taxonomic_decision_matrix <- function(df, intraspecific_mode = FALSE, gmm_
     tier0_abstain_dv = tier0_abstain_dv, geno_h_dv = .num_col(df, "hybrid_index_h", n), geno_q12_dv = geno_q12_dv, geno_hyb_cls_dv = geno_hyb_cls_dv,
     geno_fb_max_dv = geno_fb_max_dv, geno_cytonuc_dv = geno_cytonuc_dv, geno_cyt_dv = .chr_col(df, "inferred_cytotype", n, NA_character_),
     geno_divergent_nonhybrid_v = geno_divergent_nonhybrid_v, geno_contemp_hybrid_v = geno_contemp_hybrid_v, geno_ancient_introg_v = geno_ancient_introg_v,
-    geno_gdi_oversplit_v = is.finite(eff_gdi_dv) & (eff_gdi_dv < 0.20) & !grepl("Undetermined", .chr_col(df, "gdi_classification", n, ""), ignore.case = TRUE),
-    geno_gdi_cryptic_support_v = (has_geno_dv & ((is.finite(geno_gdi_dv) & geno_gdi_dv > 0.70) | (!is.na(geno_hyb_cls_dv) & geno_hyb_cls_dv == "Divergent_NonHybrid_Lineage"))) | (is_cluster_prop_gdi_only & (cluster_prop_gdi_dv > 0.70) & !tier0_abstain_dv),
+    geno_gdi_oversplit_v = is.finite(eff_gdi_dv) & (eff_gdi_dv < 0.20) & !is_gdi_und_dv,
+    geno_gdi_budding_v = has_geno_dv & is_gdi_bud_dv,
+    geno_gdi_cryptic_support_v = (has_geno_dv & (gdi_sym_pass_dv | (!is.na(geno_hyb_cls_dv) & geno_hyb_cls_dv == "Divergent_NonHybrid_Lineage"))) | (is_cluster_prop_gdi_only & !is_gdi_bud_dv & (cluster_prop_gdi_dv > 0.70) & !tier0_abstain_dv),
+    so_pre_res = so_pre_res,
     cyto_barrier_pass_v = !is.na(cyto_b_int) & (cyto_b_int == 1L), voucher_ploidy_v = if ("voucher_ploidy_level" %in% names(df)) suppressWarnings(as.integer(df$voucher_ploidy_level)) else rep(NA_integer_, n),
     taxon_cyto_str_v = .chr_col(df, "taxon_reported_cytotypes", n, NA_character_), pid_cyto_dv = if ("plant_individual_id" %in% names(df)) suppressWarnings(as.integer(df$plant_individual_id)) else rep(0L, n),
     is_type_dv = is_type_dv, type_stat_dv = if ("type_status" %in% names(df)) as.character(df$type_status) else type_info_d$type_status_clean,

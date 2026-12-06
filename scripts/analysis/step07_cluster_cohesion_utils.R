@@ -307,7 +307,7 @@ if (!exists(".eval_step07_ecotype_and_disjunct_contrasts_parallel", mode = "func
       bm_anth_cl <- mv$allo_bimod_dbic_dv[anth_cl]
       bm_anth_ok <- if (any(is.finite(bm_anth_cl))) (stats::median(bm_anth_cl[is.finite(bm_anth_cl)], na.rm = TRUE) > 2.0) else TRUE
       allo_j <- bm_anth_ok && (length(anth_cl) >= 3L) && (stats::median(abs(ddoy_all[anth_cl]), na.rm = TRUE) >= stats::median(mv$tau_cryptic_vec[anth_cl], na.rm = TRUE))
-      if (!parap && !allo_j && !(mean(azonal_flag_all[idx_cl], na.rm = TRUE) >= 0.50) && length(ll_cl) >= 4L && length(ll_co) >= 4L) {
+      if (!allo_j && !(mean(azonal_flag_all[idx_cl], na.rm = TRUE) >= 0.50) && length(ll_cl) >= 4L && length(ll_co) >= 4L) {
         comb <- c(ll_co, ll_cl)
         Xc <- if (!is.null(bg_ctx$morph_X)) bg_ctx$morph_X[comb, , drop = FALSE] else if (length(bg_ctx$morph_coord_cols) >= 1L) as.matrix(df[comb, bg_ctx$morph_coord_cols, drop = FALSE]) else NULL
         if (!is.null(Xc) && ncol(Xc) >= 1L && sum(ccm <- stats::complete.cases(Xc)) >= 8L) {
@@ -316,10 +316,13 @@ if (!exists(".eval_step07_ecotype_and_disjunct_contrasts_parallel", mode = "func
             mu0 <- colMeans(Xo[!is_ok, , drop = FALSE]); dv <- colMeans(Xo[is_ok, , drop = FALSE]) - mu0; Sc <- stats::cov(Xo) + diag(1e-3, ncol(Xo))
             Sic <- tryCatch(solve(Sc), error = function(e) diag(1.0 / pmax(diag(Sc), 1e-3), ncol(Xo))); proj_c <- as.numeric(sweep(Xo, 2L, mu0, "-") %*% as.numeric(Sic %*% dv))
             if (stats::sd(proj_c) > 1e-8) {
-              fit_cl <- tryCatch(stats::lm(proj_c ~ as.numeric(scale(lat_v_cl[ro])) + as.numeric(scale(lon_v_cl[ro]))), error = function(e) NULL)
-              r2_cl <- if (!is.null(fit_cl)) summary(fit_cl)$r.squared else NA_real_
-              has_gap <- as.numeric(stats::quantile(proj_c[is_ok], 0.10, names = FALSE)) > (as.numeric(stats::quantile(proj_c[!is_ok], 0.90, names = FALSE)) + 0.50 * stats::sd(proj_c[!is_ok]))
-              if (is.finite(r2_cl) && ((r2_cl >= 0.60 && !has_gap) || r2_cl >= 0.72)) non_clinal_ok <- FALSE
+              if (!exists("test_regime_aware_non_clinal_step_r", mode = "function") && file.exists("scripts/analysis/step07_conformal_cline_utils.R")) source("scripts/analysis/step07_conformal_cline_utils.R")
+              el_ro <- if ("elevation_m" %in% names(df)) suppressWarnings(as.numeric(df$elevation_m[ro])) else NULL
+              b1_ro <- if ("bio1_temp_mean" %in% names(df)) suppressWarnings(as.numeric(df$bio1_temp_mean[ro])) else NULL
+              b12_ro <- if ("bio12_precip_annual" %in% names(df)) suppressWarnings(as.numeric(df$bio12_precip_annual[ro])) else NULL
+              cl_step <- test_regime_aware_non_clinal_step_r(proj_c, as.integer(is_ok), lat_v_cl[ro], lon_v_cl[ro], elev = el_ro, bio1 = b1_ro, bio12 = b12_ro, deme_ids = spatial_deme_vec[ro], gap_km = min_km, n_perm = 199L, seed = 42L)
+              r2_cl <- if (is.finite(cl_step$partial_lineage_eta2)) round(1.0 - cl_step$partial_lineage_eta2, 4) else NA_real_
+              if (!isTRUE(cl_step$non_clinal_pass)) non_clinal_ok <- FALSE
             }
           }
         }

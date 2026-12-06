@@ -11,17 +11,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   if (length(.step05_cfile) > 0L) cands <- c(file.path(dirname(.step05_cfile[1L]), fname), cands)
   cands
 }
-for (.m in list(
-  c("step05_circular_hopkins_models.R", "select_circular_hopkins_baseline_model"),
-  c("step05_config_geo_utils.R",        "load_step05_macroecology_config"),
-  c("step05_allochronic_pheno_utils.R", "test_allochronic_bimodality_von_mises"),
-  c("step05_type_niche_utils.R",        "compute_type_locality_ecological_control"),
-  c("step05_mst_disjunction_utils.R",   "compute_geographic_disjunction_audit")
-)) {
-  if (!exists(.m[2L], mode = "function")) {
-    .hit <- .step05_resolve_cands(.m[1L])[file.exists(.step05_resolve_cands(.m[1L]))][1L]
-    if (!is.na(.hit) && nzchar(.hit)) source(.hit)
-  }
+for (.m in list(c("step05_background_null_utils.R", "assign_contiguous_spatial_kmeans_blocks"), c("step05_circular_hopkins_models.R", "select_circular_hopkins_baseline_model"), c("step05_config_geo_utils.R", "load_step05_macroecology_config"), c("step05_allochronic_pheno_utils.R", "test_allochronic_bimodality_von_mises"), c("step05_type_niche_utils.R", "compute_type_locality_ecological_control"), c("step05_mst_disjunction_utils.R", "compute_geographic_disjunction_audit"))) {
+  if (!exists(.m[2L], mode = "function")) { .hit <- .step05_resolve_cands(.m[1L])[file.exists(.step05_resolve_cands(.m[1L]))][1L]; if (!is.na(.hit) && nzchar(.hit)) source(.hit) }
 }
 if (!exists(".to_bool_s05", mode = "function")) .to_bool_s05 <- function(x) if (is.logical(x)) (!is.na(x) & x) else if (is.numeric(x) || is.integer(x)) (!is.na(x) & is.finite(x) & x != 0) else tolower(trimws(as.character(x))) %in% c("true", "1", "t", "yes")
 
@@ -66,7 +57,7 @@ if (!exists(".to_bool_s05", mode = "function")) .to_bool_s05 <- function(x) if (
   list(elig = elig, det_t = det_t, is_t = is_t, is_prom = is_prom, cl_noise = cl_noise, quar = quar, open_h = open_h)
 }
 
-resolve_analysis_group <- function(df, intraspecific_mode = FALSE, primary_env_vars = NULL, rf_var_weights = NULL, allow_unimodal_null = NULL) {
+resolve_analysis_group <- function(df, intraspecific_mode = FALSE, primary_env_vars = NULL, rf_var_weights = NULL, allow_unimodal_null = NULL, env_dir = NULL) {
   if (exists("compute_derived_habitat_predictors", mode = "function")) df <- compute_derived_habitat_predictors(df)
   is_intra <- isTRUE(intraspecific_mode) || (length(unique(stats::na.omit(df$species_standardized))) < 2L)
   n_rows <- nrow(df); df$is_missing_gmm_cluster <- rep(FALSE, n_rows)
@@ -87,32 +78,15 @@ resolve_analysis_group <- function(df, intraspecific_mode = FALSE, primary_env_v
     attr(df, "is_post_selection_ecotype") <- FALSE; df
   }
 
-  exclude_cols <- c(
-    "catalogNumber", "plant_individual_id", "latitude", "longitude", "decimalLatitude", "decimalLongitude",
-    "coordinateUncertaintyInMeters", "coordinateUncertainty", "buffer_radius_m", "year", "month", "day", "doy",
-    "hopkins_adjusted_doy", "hopkins_expected_doy", "hopkins_adjusted_doy_resid", "delta_doy", "delta_doy_resid",
-    "pheno_theta", "anthesis_dominance_weight", "allochronic_bimodality_delta_bic", "authority_weight",
-    "edaphic_coord_weight", "spatial_balance_weight", "Combined_Prior_Weight", "case_wts", "gmm_cluster",
-    "gmm_uncertainty", "mahalanobis_d2", "mahalanobis_pval", "cda_posterior_prob", "cda_posterior_margin",
-    "loocv_accuracy", "spatial_block_cv_acc", "spatial_autocorr_range_km", "rf_predicted_prob",
-    "rf_given_taxon_prob", "multimodal_concordance", "edaphic_z_score", "climatic_z_score",
-    "type_edaphic_z_score", "type_morph_mahal_d2", "self_morph_mahal_d2", "min_congener_mahal_d2",
-    "open_set_novelty_p", "n_observed_modalities", "total_capitula", "n_anthesis", "n_fruiting", "n_bud",
-    "n_senescent", "reproductive_stage_confidence", "dominant_pappus_ratio", "radiate_head_fraction",
-    "pixels_per_mm", "duplicate_count",
-    "soil_ca_mg_molar_ratio", "soil_ultramafic_ni_cr_index", "soil_carbonate_c_pct",
-    "ultramafic_calcareous_gradient", "polaris_ph_30m", "polaris_sand_30m", "polaris_clay_30m",
-    "polaris_om_30m", "polaris_bd_30m", "polaris_ksat_30m",
-    "nwpl_indicator_code", "nwpl_wetland_score"
-  )
+  exclude_cols <- c("catalogNumber", "plant_individual_id", "latitude", "longitude", "decimalLatitude", "decimalLongitude", "coordinateUncertaintyInMeters", "coordinateUncertainty", "buffer_radius_m", "year", "month", "day", "doy", "hopkins_adjusted_doy", "hopkins_expected_doy", "hopkins_adjusted_doy_resid", "delta_doy", "delta_doy_resid", "pheno_theta", "anthesis_dominance_weight", "allochronic_bimodality_delta_bic", "authority_weight", "edaphic_coord_weight", "spatial_balance_weight", "Combined_Prior_Weight", "case_wts", "gmm_cluster", "gmm_uncertainty", "mahalanobis_d2", "mahalanobis_pval", "cda_posterior_prob", "cda_posterior_margin", "loocv_accuracy", "spatial_block_cv_acc", "spatial_autocorr_range_km", "rf_predicted_prob", "rf_given_taxon_prob", "multimodal_concordance", "edaphic_z_score", "climatic_z_score", "type_edaphic_z_score", "type_morph_mahal_d2", "self_morph_mahal_d2", "min_congener_mahal_d2", "open_set_novelty_p", "n_observed_modalities", "total_capitula", "n_anthesis", "n_fruiting", "n_bud", "n_senescent", "reproductive_stage_confidence", "dominant_pappus_ratio", "radiate_head_fraction", "pixels_per_mm", "duplicate_count", "soil_ca_mg_molar_ratio", "soil_ultramafic_ni_cr_index", "soil_carbonate_c_pct", "ultramafic_calcareous_gradient", "polaris_ph_30m", "polaris_sand_30m", "polaris_clay_30m", "polaris_om_30m", "polaris_bd_30m", "polaris_ksat_30m", "nwpl_indicator_code", "nwpl_wetland_score")
 
   df_rag <- df
   if (exists("mask_micro_scale_predictors_by_uncertainty", mode = "function")) df_rag <- mask_micro_scale_predictors_by_uncertainty(df_rag, max_uncertainty_m = 1000.0)
   if (exists("sanitize_disabled_polaris_columns", mode = "function")) df_rag <- sanitize_disabled_polaris_columns(df_rag)
 
-  # Primary modern mixed-data ecotype discovery: FactoMineR::FAMD + ellipsoidal mclust GMM + Gower PERMANOVA + Spatial-Block OOF
+  # Primary modern pedo-geochemical ecotype discovery: continuous mclust GMM + ridgeline merge + accessible-M null + Spatial-Block OOF
   if (exists("discover_famd_gmm_ecotypes", mode = "function") && n_rows >= 28L) {
-    famd_res <- tryCatch(discover_famd_gmm_ecotypes(df_rag, num_cols = primary_env_vars), error = function(e) NULL)
+    famd_res <- tryCatch(discover_famd_gmm_ecotypes(df_rag, num_cols = primary_env_vars, env_dir = env_dir), error = function(e) NULL)
     if (!is.null(famd_res) && isTRUE(famd_res$accepted) && famd_res$k_opt >= 2L) {
       lbls <- as.character(famd_res$labels); lbls[!nzchar(trimws(lbls))] <- NA_character_
       df$analysis_group <- lbls; df$ecotype_regime <- lbls
@@ -120,16 +94,11 @@ resolve_analysis_group <- function(df, intraspecific_mode = FALSE, primary_env_v
       attr(df, "is_post_selection_ecotype") <- TRUE
       attr(df, "ecotype_engine") <- "FAMD_GMM"
       attr(df, "famd_ecotype_metrics") <- famd_res$metrics
-      message(sprintf(
-        "[Mixed FAMD+GMM Ecotype Discovery] Resolved K=%d ecological regimes for '%s' (DeltaBIC=%.1f, DeltaICL=%.1f, Gower PERMANOVA R2=%.3f p=%.4f, Spatial-Block OOF BalAcc=%.3f).",
-        famd_res$k_opt, base_taxon, famd_res$metrics$delta_bic, famd_res$metrics$delta_icl,
-        famd_res$metrics$permanova_r2, famd_res$metrics$permanova_p,
-        ifelse(is.finite(famd_res$metrics$spatial_oof_bal_acc), famd_res$metrics$spatial_oof_bal_acc, NA_real_)
-      ))
+      message(sprintf("[Pedo-Geochemical GMM Ecotype Discovery] Resolved K=%d ecological regimes for '%s' (DeltaBIC=%.1f, DeltaICL=%.1f > NullQ95=%.1f [p=%.4f], Spatial-Block OOF BalAcc=%.3f).", famd_res$k_opt, base_taxon, famd_res$metrics$delta_bic, famd_res$metrics$delta_icl, ifelse(is.finite(famd_res$metrics$delta_icl_null_q95), famd_res$metrics$delta_icl_null_q95, NA_real_), ifelse(is.finite(famd_res$metrics$delta_icl_null_p), famd_res$metrics$delta_icl_null_p, NA_real_), ifelse(is.finite(famd_res$metrics$spatial_oof_bal_acc), famd_res$metrics$spatial_oof_bal_acc, NA_real_)))
       return(df)
     }
     if (!is.null(famd_res) && isTRUE(allow_k1)) {
-      message(sprintf("[Mixed FAMD+GMM Ecotype Discovery] Retaining K=1 unimodal envelope for '%s' (%s).", base_taxon, famd_res$reason))
+      message(sprintf("[Pedo-Geochemical GMM Ecotype Discovery] Retaining K=1 unimodal envelope for '%s' (%s).", base_taxon, famd_res$reason))
       return(ret_k1(FALSE))
     }
   }
@@ -332,10 +301,6 @@ resolve_analysis_group <- function(df, intraspecific_mode = FALSE, primary_env_v
       if (best_ab_d < pair_min_best_d) pair_min_best_d <- best_ab_d
     }
 
-    kw_q <- stats::p.adjust(vapply(seq_along(cand_env), function(j) {
-      vj <- Z_std[anc_idx, j]; if (stats::sd(vj) <= 1e-6) return(1.0)
-      tryCatch(suppressWarnings(as.numeric(stats::kruskal.test(vj ~ factor(km$cluster))$p.value)), error = function(e) 1.0)
-    }, numeric(1)), method = "BH")
     eta2_vec <- numeric(length(cand_env)); f_stats <- numeric(length(cand_env))
     for (j in seq_along(cand_env)) {
       vj <- Z_std[anc_idx, j]; if (stats::sd(vj) <= 1e-6) next
@@ -345,11 +310,16 @@ resolve_analysis_group <- function(df, intraspecific_mode = FALSE, primary_env_v
     f_stats[!is.finite(f_stats)] <- 0.0
     min_p_cl <- min(as.numeric(table(km$cluster))) / max(as.numeric(n_anc), 1.0)
     eta2_thr_k <- max(0.10, min(0.20, 0.20 * (4.0 * min_p_cl * (1.0 - min_p_cl)) / 0.75))
-    sig_mask_k <- is.finite(kw_q) & (kw_q < 0.005) & (eta2_vec >= eta2_thr_k) & (var_max_pair_d >= 1.60)
+    sig_mask_k <- is.finite(eta2_vec) & (eta2_vec >= eta2_thr_k) & (var_max_pair_d >= 1.60)
     n_sig_doms <- length(unique(dom_vec[sig_mask_k]))
+    oof_k_ok <- TRUE
+    if (exists(".spatial_block_oof_ecotype_bal_acc", mode = "function") && all(c("longitude", "latitude") %in% names(df_rag)) && n_anc >= 16L) {
+      co_a <- cbind(suppressWarnings(as.numeric(df_rag$longitude[anc_idx])), suppressWarnings(as.numeric(df_rag$latitude[anc_idx])))
+      if (all(is.finite(co_a))) { ob_k <- .spatial_block_oof_ecotype_bal_acc(as.data.frame(Z_std[anc_idx, , drop = FALSE]), co_a, km$cluster, n_folds = 5L, seed = 42L); if (is.finite(ob_k)) oof_k_ok <- (ob_k >= 0.70) }
+    }
     pass_eco <- is.finite(sil_k) && sil_k >= eco_min_sil && is.finite(fold_jacc_k) && fold_jacc_k >= eco_min_jacc &&
       is.finite(var_red_k) && var_red_k >= (0.30 + 0.05 * (k_try - 2L)) && is.finite(pair_min_mahal_d) && pair_min_mahal_d >= 2.05 &&
-      is.finite(pair_min_best_d) && pair_min_best_d >= 1.60 && (sil_k + 0.35 * var_red_k) > null_q95_combo &&
+      is.finite(pair_min_best_d) && pair_min_best_d >= 1.60 && (sil_k + 0.35 * var_red_k) > null_q95_combo && oof_k_ok &&
       sum(sig_mask_k) >= (if (length(cand_env) >= 4L) 2L else 1L) && n_sig_doms >= min(2L, length(active_doms))
     score_k <- sil_k + 0.35 * var_red_k + 0.05 * min(n_sig_doms, 4L) + 0.02 * min(pair_min_mahal_d, 6.0) - 0.02 * (k_try - 2L)
     cand_fits[[as.character(k_try)]] <- list(k = k_try, km = km, sil = sil_k, var_red = var_red_k, f_stats = stats::setNames(f_stats, cand_env), n_sig_doms = n_sig_doms, pass = pass_eco, score = score_k)
@@ -420,30 +390,60 @@ compute_isolation_by_environment <- function(df, edaph_vars = character(0), clim
   X_ed <- clean_blk(intersect(as.character(edaph_vars), names(df)))
   X_cl <- clean_blk(intersect(setdiff(as.character(clim_vars), "delta_doy"), names(df)))
   if (is.null(X_ed) && is.null(X_cl)) return(empty_ibe)
-  if (is.null(mem_mat) || nrow(as.matrix(mem_mat)) != n) {
-    if (all(c("longitude", "latitude") %in% names(df))) {
-      lo <- suppressWarnings(as.numeric(df$longitude)); la <- suppressWarnings(as.numeric(df$latitude))
-      lo[!is.finite(lo)] <- stats::median(lo, na.rm = TRUE); la[!is.finite(la)] <- stats::median(la, na.rm = TRUE)
-      mem_mat <- scale(cbind(MEM_Lon = lo, MEM_Lat = la))
-    } else mem_mat <- matrix(0.0, nrow = n, ncol = 1L, dimnames = list(NULL, "MEM1"))
-  } else { mem_mat <- scale(as.matrix(mem_mat)); mem_mat[!is.finite(mem_mat)] <- 0.0 }
+  # Positive-Moran dbMEM bank (no MEM1..5 cap; forward-selected per modality with Condition(species_standardized))
+  mem_cand <- NULL
+  if (all(c("longitude", "latitude") %in% names(df))) {
+    lo <- suppressWarnings(as.numeric(df$longitude)); la <- suppressWarnings(as.numeric(df$latitude)); ok_c <- is.finite(lo) & is.finite(la)
+    if (sum(ok_c) >= 8L) {
+      lo[!ok_c] <- stats::median(lo[ok_c], na.rm = TRUE); la[!ok_c] <- stats::median(la[ok_c], na.rm = TRUE); cm_ibe <- cbind(lo, la)
+      if (n <= 900L && all(ok_c) && requireNamespace("adespatial", quietly = TRUE)) mem_cand <- tryCatch({ mm <- as.matrix(adespatial::dbmem(cm_ibe, MEM.autocor = "positive")); if (ncol(mm) >= 1L) mm else NULL }, error = function(e) NULL)
+      if (is.null(mem_cand)) {
+        xy_ibe <- if (exists(".s05_project_xy_km", mode = "function")) .s05_project_xy_km(cm_ibe) else cbind(lo * 111.32 * cos(mean(la) * pi / 180.0), la * 111.32)
+        D_i <- as.matrix(stats::dist(xy_ibe)); knn_i <- min(8L, n); th_i <- max(apply(D_i, 1L, function(r) sort(r, partial = knn_i)[knn_i]))
+        W_i <- exp(-D_i / (th_i + 1e-5)) * (D_i <= th_i); diag(W_i) <- 0.0; rw_i <- rowMeans(W_i); M_i <- sweep(sweep(W_i, 1L, rw_i, "-"), 2L, rw_i, "-") + mean(rw_i)
+        k_max_m <- min(25L, max(5L, as.integer(floor(n / 3L))), n - 2L)
+        eg_i <- if (n >= 20L && requireNamespace("RSpectra", quietly = TRUE)) tryCatch(RSpectra::eigs_sym(M_i, k = k_max_m, which = "LA"), error = function(e) eigen(M_i, symmetric = TRUE)) else eigen(M_i, symmetric = TRUE)
+        pos_i <- which(eg_i$values > 1e-4); if (length(pos_i) == 0L) pos_i <- 1L; mem_cand <- eg_i$vectors[, pos_i[seq_len(min(length(pos_i), k_max_m))], drop = FALSE]
+      }
+      colnames(mem_cand) <- paste0("MEM", seq_len(ncol(mem_cand)))
+    }
+  }
+  if (is.null(mem_cand)) mem_cand <- if (!is.null(mem_mat) && nrow(as.matrix(mem_mat)) == n) as.matrix(mem_mat) else matrix(0.0, nrow = n, ncol = 1L, dimnames = list(NULL, "MEM1"))
+  mem_cand <- scale(as.matrix(mem_cand)); mem_cand[!is.finite(mem_cand)] <- 0.0
 
   eval_blk <- function(Y_raw, mod_name, r_idx = seq_len(n)) {
     ns <- length(r_idx); if (is.null(Y_raw) || ncol(Y_raw) == 0L || ns < 8L) return(NULL)
     X_ed_s <- if (!is.null(X_ed)) X_ed[r_idx, , drop = FALSE] else NULL; X_cl_s <- if (!is.null(X_cl)) X_cl[r_idx, , drop = FALSE] else NULL
-    mem_s <- mem_mat[r_idx, , drop = FALSE]; Y <- scale(as.matrix(Y_raw)); Y[!is.finite(Y)] <- 0.0; X_env <- cbind(X_ed_s, X_cl_s)
+    Y <- scale(as.matrix(Y_raw)); Y[!is.finite(Y)] <- 0.0; X_env <- cbind(X_ed_s, X_cl_s)
     adj_r2 <- function(Xm) {
       if (is.null(Xm) || ncol(Xm) == 0L) return(0.0)
       qr_x <- qr(cbind(1.0, Xm)); p_k <- qr_x$rank - 1L; if (p_k < 1L || (ns - qr_x$rank) < 2L) return(0.0)
       tss <- sum(sweep(Y, 2L, colMeans(Y), "-")^2); if (tss <= 1e-10) return(0.0)
       1.0 - (1.0 - max(0.0, 1.0 - sum(qr.resid(qr_x, Y)^2) / tss)) * ((ns - 1.0) / max(1.0, ns - p_k - 1.0))
     }
-    r2_all <- adj_r2(cbind(X_ed_s, X_cl_s, mem_s))
-    pure_ed <- max(0.0, r2_all - adj_r2(cbind(X_cl_s, mem_s))); pure_cl <- max(0.0, r2_all - adj_r2(cbind(X_ed_s, mem_s)))
-    pure_sp <- max(0.0, r2_all - adj_r2(cbind(X_ed_s, X_cl_s)))
+    mc_s <- mem_cand[r_idx, , drop = FALSE]; keep_m <- which(apply(mc_s, 2L, stats::sd, na.rm = TRUE) > 1e-8)
+    mem_s <- if (length(keep_m) <= 1L) mc_s[, seq_len(max(1L, min(1L, ncol(mc_s)))), drop = FALSE] else {
+      mc_v <- mc_s[, keep_m, drop = FALSE]; cap_m <- max(1L, min(ncol(mc_v), as.integer(floor(ns / 5L))))
+      r2_glob <- adj_r2(mc_v[, seq_len(min(ncol(mc_v), max(1L, ns - 3L))), drop = FALSE]); sel_m <- integer(0); cur_r2 <- 0.0
+      for (st in seq_len(cap_m)) {
+        rem_m <- setdiff(seq_len(ncol(mc_v)), sel_m); if (length(rem_m) == 0L) break
+        cand_r2 <- vapply(rem_m, function(j) adj_r2(mc_v[, c(sel_m, j), drop = FALSE]), numeric(1)); bi <- which.max(cand_r2)
+        if (!is.finite(cand_r2[bi]) || (cand_r2[bi] - cur_r2) < 0.005 || (st > 1L && r2_glob > 0.0 && cand_r2[bi] > r2_glob + 1e-4)) break
+        sel_m <- c(sel_m, rem_m[bi]); cur_r2 <- cand_r2[bi]
+      }
+      if (length(sel_m) == 0L) sel_m <- 1L; mc_v[, sel_m, drop = FALSE]
+    }
+    Z_sp <- NULL
+    if ("species_standardized" %in% names(df)) {
+      sp_r <- trimws(as.character(df$species_standardized[r_idx])); sp_r[is.na(sp_r) | !nzchar(sp_r)] <- "Unknown"
+      if (sum(table(sp_r) >= 2L) >= 2L) Z_sp <- stats::model.matrix(~ factor(sp_r))[, -1L, drop = FALSE]
+    }
+    Z_cond <- if (!is.null(Z_sp) && (ncol(mem_s) + ncol(Z_sp)) <= (ns - ncol(X_env) - 4L)) cbind(mem_s, Z_sp) else mem_s
+    r2_all <- adj_r2(cbind(X_ed_s, X_cl_s, Z_cond)); pure_ed <- max(0.0, r2_all - adj_r2(cbind(X_cl_s, Z_cond)))
+    pure_cl <- max(0.0, r2_all - adj_r2(cbind(X_ed_s, Z_cond))); pure_sp <- max(0.0, r2_all - adj_r2(cbind(X_ed_s, X_cl_s, Z_sp)))
     nw_ibe <- if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L) else 1L
     f_obs <- NA_real_; p_perm <- NA_real_
-    if (requireNamespace("vegan", quietly = TRUE) && ncol(X_env) >= 1L && (ns - ncol(X_env) - ncol(mem_s)) >= 4L) {
+    if (requireNamespace("vegan", quietly = TRUE) && ncol(X_env) >= 1L && (ns - ncol(X_env) - ncol(Z_cond)) >= 4L) {
       rr <- local({
         if (nw_ibe > 1L) {
           g_vars <- c("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "PLANTMATICS_IN_FORK_WORKER")
@@ -451,12 +451,12 @@ compute_isolation_by_environment <- function(df, edaph_vars = character(0), clim
           on.exit({ for (k in seq_along(g_vars)) if (is.na(old_ev[[k]])) Sys.unsetenv(g_vars[[k]]) else do.call(Sys.setenv, stats::setNames(list(old_ev[[k]]), g_vars[[k]])) }, add = TRUE)
           Sys.setenv(OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1", MKL_NUM_THREADS = "1", VECLIB_MAXIMUM_THREADS = "1", PLANTMATICS_IN_FORK_WORKER = "1")
         }
-        tryCatch({ an <- suppressMessages(suppressWarnings(vegan::anova.cca(vegan::rda(Y ~ X_env + Condition(mem_s)), permutations = as.integer(max(19L, n_perm)), parallel = nw_ibe))); list(F_val = as.numeric(an$F[1L]), p_val = as.numeric(an$`Pr(>F)`[1L])) }, error = function(e) NULL)
+        tryCatch({ an <- suppressMessages(suppressWarnings(vegan::anova.cca(vegan::rda(Y ~ X_env + Condition(Z_cond)), permutations = as.integer(max(19L, n_perm)), parallel = nw_ibe))); list(F_val = as.numeric(an$F[1L]), p_val = as.numeric(an$`Pr(>F)`[1L])) }, error = function(e) NULL)
       })
       if (!is.null(rr)) { f_obs <- rr$F_val; p_perm <- rr$p_val }
     }
     if (!is.finite(p_perm)) {
-      q0 <- qr(cbind(1.0, mem_s)); q1 <- qr(cbind(1.0, mem_s, X_env))
+      q0 <- qr(cbind(1.0, Z_cond)); q1 <- qr(cbind(1.0, Z_cond, X_env))
       rss0 <- sum(qr.resid(q0, Y)^2); rss1 <- sum(qr.resid(q1, Y)^2)
       df1 <- max(1L, q1$rank - q0$rank); df2 <- max(1L, ns - q1$rank); f_obs <- ((rss0 - rss1) / df1) / max(rss1 / df2, 1e-8)
       Y_r0 <- qr.resid(q0, Y); perms_i <- replicate(n_perm, sample.int(ns), simplify = FALSE)

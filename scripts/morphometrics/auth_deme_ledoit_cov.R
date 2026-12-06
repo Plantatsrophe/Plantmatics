@@ -206,6 +206,16 @@ assign_spatial_gathering_demes <- function(df, deme_radius_km = 10.0) {
   df
 }
 
+.chew_hotelling_pred_d2_cutoff_r <- function(q, p, n_eff) {
+  p_v <- pmax(1.0, as.numeric(p))
+  ne_raw <- suppressWarnings(as.numeric(n_eff))
+  n_len <- max(length(p_v), length(ne_raw), 1L)
+  p_v <- rep_len(p_v, n_len); ne_raw <- rep_len(ne_raw, n_len)
+  ne <- ifelse(is.finite(ne_raw) & (ne_raw > (p_v + 2.0)), ne_raw, p_v + 2.0)
+  nu_d <- pmax(1.0, ne - p_v)
+  ((ne + 1.0) * (ne - 1.0) * p_v / (ne * nu_d)) * stats::qf(as.numeric(q), df1 = p_v, df2 = nu_d)
+}
+
 .compute_fold_outlier_keep_mask <- function(X_mat, y_fac, is_type_vec = NULL) {
   n_r <- nrow(X_mat)
   p_m <- ncol(X_mat)
@@ -260,7 +270,7 @@ assign_spatial_gathering_demes <- function(df, deme_radius_km = 10.0) {
     }
   }
 
-  q95_thr <- stats::qchisq(0.95, df = p_d)
+  n_pool_f <- if (length(core_resid_list) > 0L) nrow(do.call(rbind, core_resid_list)) else 0L
   for (k in seq_len(K_n)) {
     ik_tr <- which(as.integer(y_fac) == k)
     if (length(ik_tr) >= 5L) {
@@ -281,8 +291,10 @@ assign_spatial_gathering_demes <- function(df, deme_radius_km = 10.0) {
       if (!is.null(S_pool_f)) {
         w_self <- if (nrow(sub_k_core) >= (p_d + 3L)) 0.75 else 0.50
         cov_blend <- w_self * cov_k + (1.0 - w_self) * S_pool_f
+        n_eff_k <- max(as.numeric(length(ik_tr)), w_self * as.numeric(nrow(sub_k_core)) + (1.0 - w_self) * as.numeric(n_pool_f))
       } else {
         cov_blend <- cov_k
+        n_eff_k <- as.numeric(length(ik_tr))
       }
       reg_k <- max(1e-4, 0.05 * max(mean(diag(cov_blend), na.rm = TRUE), 1e-4))
       S_k <- 0.5 * (cov_blend + t(cov_blend)) + diag(reg_k, nrow = p_d, ncol = p_d)
@@ -290,6 +302,7 @@ assign_spatial_gathering_demes <- function(df, deme_radius_km = 10.0) {
         stats::mahalanobis(sub_k, center = mu_k, cov = S_k),
         error = function(e) rep(0.0, length(ik_tr))
       )
+      q95_thr <- .chew_hotelling_pred_d2_cutoff_r(0.95, p_d, n_eff_k)
       drop_k <- is.finite(d2_k) & (d2_k > q95_thr) & !is_type_vec[ik_tr]
       if (any(drop_k) && sum(!drop_k) >= 2L) {
         keep[ik_tr[drop_k]] <- FALSE

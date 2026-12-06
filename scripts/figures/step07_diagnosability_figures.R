@@ -173,8 +173,10 @@ select_stage06_separating_eco_axes <- function(df, lineage_vec, key_df = NULL, m
       format_icn_title_expr("", sh, cnt_s, bold_all = FALSE)
     }), as.character(gd$key))
     gd$is_det <- is.finite(gd$gdi_num) & !grepl("Undetermined", gd$cls, ignore.case = TRUE)
-    gd$status_tag <- ifelse(!gd$is_det, "Pending n \u2265 2", ifelse(gd$gdi_num > 0.70, "Distinct (> 0.70)", ifelse(gd$gdi_num < 0.20, "Conspecific (< 0.20)", "Ambiguous (0.20 to 0.70)")))
-    st_pal <- c("Distinct (> 0.70)" = "#009E73", "Ambiguous (0.20 to 0.70)" = "#E69F00", "Conspecific (< 0.20)" = "#D55E00", "Pending n \u2265 2" = "#64748B")
+    is_bud_d <- gd$is_det & grepl("Budding|Bottleneck", gd$cls, ignore.case = TRUE)
+    is_sym_d <- gd$is_det & !is_bud_d & (grepl("Distinct_Coalescent|Symmetric_Distinct", gd$cls, ignore.case = TRUE) | gd$gdi_num > 0.70)
+    gd$status_tag <- ifelse(!gd$is_det, "Pending n \u2265 2", ifelse(is_bud_d, "Budding / Bottleneck", ifelse(is_sym_d, "Symmetric Distinct", ifelse(gd$gdi_num < 0.20, "Conspecific (< 0.20)", "Ambiguous (0.20 to 0.70)"))))
+    st_pal <- c("Symmetric Distinct" = "#009E73", "Budding / Bottleneck" = "#0072B2", "Ambiguous (0.20 to 0.70)" = "#E69F00", "Conspecific (< 0.20)" = "#D55E00", "Pending n \u2265 2" = "#64748B")
     det_df <- gd[gd$is_det, , drop = FALSE]; und_df <- gd[!gd$is_det, , drop = FALSE]
     p_d <- ggplot2::ggplot(gd, ggplot2::aes(y = .data$key)) +
       ggplot2::annotate("rect", xmin = 0.0, xmax = 0.20, ymin = -Inf, ymax = Inf, fill = "#FEE2E2", alpha = 0.34) +
@@ -255,7 +257,7 @@ render_lineage_diagnosability_png <- function(
       ggplot2::scale_color_manual(values = pal_cols, labels = lin_clean_fn, name = "Candidate Lineage") +
       ggplot2::scale_shape_manual(values = shp_vals, labels = lin_clean_fn, name = "Candidate Lineage") +
       ggplot2::guides(color = g_leg, shape = g_leg) +
-      ggplot2::labs(title = t_a_expr, subtitle = sprintf("Spatially blocked OOF accuracy = %.1f%% (dashed = 75%% ellipse)", 100.0 * oof_res$global_oof_acc), x = "Canonical Variate 1 (CV1)", y = "Canonical Variate 2 (CV2)") +
+      ggplot2::labs(title = t_a_expr, subtitle = sprintf("Spatially blocked OOF accuracy = %.1f%% (dashed = 75%% core contour)", 100.0 * oof_res$global_oof_acc), x = "Canonical Variate 1 (CV1)", y = "Canonical Variate 2 (CV2)") +
       theme_packera_pub(base_size = 10.6)
   }
 

@@ -62,17 +62,39 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   non_pc_idx <- setdiff(seq_len(M), pc_idx)
   kept_pc_cols <- pc_idx
   if (length(pc_idx) >= 3L) {
+    pc_nms <- colnames(X)[pc_idx]; raw_v_attr <- attr(X, "raw_pc_variances")
     v_obs <- apply(X[, pc_idx, drop = FALSE], 2, stats::var, na.rm = TRUE)
+    if (!is.null(raw_v_attr) && length(raw_v_attr) > 0L) {
+      hit_rv <- intersect(pc_nms, names(raw_v_attr))
+      if (length(hit_rv) > 0L) {
+        rv_m <- suppressWarnings(as.numeric(raw_v_attr[hit_rv])); ok_rv <- is.finite(rv_m) & (rv_m >= 0.0)
+        if (any(ok_rv)) v_obs[match(hit_rv[ok_rv], pc_nms)] <- rv_m[ok_rv]
+      }
+    }
     v_obs[!is.finite(v_obs) | v_obs < 0.0] <- 0.0
-    ord_v <- order(v_obs, decreasing = TRUE)
-    v_prop <- v_obs / max(sum(v_obs), 1e-12)
-    v_prop_ranked <- v_prop[ord_v]
-    k_m <- length(pc_idx)
-    bs_prop <- vapply(seq_len(k_m), function(j) sum(1 / (j:k_m)) / k_m, numeric(1))
-    horn_thr <- (1 + sqrt(k_m / max(N, k_m + 1)))^2 / k_m
-    keep_rank <- which(is.finite(v_prop_ranked) & (v_prop_ranked >= pmin(bs_prop * 0.55, horn_thr * 0.55)))
-    keep_pc <- sort(ord_v[keep_rank])
-    if (length(keep_pc) < min_p) keep_pc <- sort(unique(c(ord_v[seq_len(min(min_p, k_m))], keep_pc)))
+    ord_v <- order(v_obs, decreasing = TRUE); k_m <- length(pc_idx)
+    v_prop <- v_obs / max(sum(v_obs), 1e-12); v_prop_ranked <- v_prop[ord_v]
+    # Finite-sample Horn (1965) + Dobriban & Owen (2019) deflated permutation Parallel Analysis (Q_95, B=49)
+    pa_res <- local({
+      had_s <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE); old_s <- if (had_s) get(".Random.seed", envir = .GlobalEnv, inherits = FALSE) else NULL
+      on.exit({ if (had_s) assign(".Random.seed", old_s, envir = .GlobalEnv) else if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) rm(".Random.seed", envir = .GlobalEnv) }, add = TRUE)
+      Z_pc <- X[, pc_idx, drop = FALSE]; storage.mode(Z_pc) <- "double"
+      for (jj in seq_len(k_m)) { vj <- Z_pc[, jj]; fj <- is.finite(vj); mj <- if (any(fj)) mean(vj[fj]) else 0.0; vj[!fj] <- mj; sj <- stats::sd(vj); Z_pc[, jj] <- if (is.finite(sj) && sj > 1e-10) (vj - mj) / sj else 0.0 }
+      set.seed(42L); B_pa <- 49L; n_pa <- nrow(Z_pc); ev_m <- matrix(0.0, nrow = k_m, ncol = B_pa); df_m <- matrix(1.0, nrow = k_m - 1L, ncol = B_pa)
+      for (b in seq_len(B_pa)) {
+        Zp <- Z_pc; for (jj in seq_len(k_m)) Zp[, jj] <- Z_pc[sample.int(n_pa), jj]
+        cb <- crossprod(Zp) / max(1.0, as.numeric(n_pa - 1L)); cb <- 0.5 * (cb + t(cb))
+        ev_b <- pmax(0.0, eigen(cb, symmetric = TRUE, only.values = TRUE)$values); ev_m[, b] <- ev_b / max(sum(ev_b), 1e-12)
+        for (rr in seq_len(k_m - 1L)) df_m[rr, b] <- ev_b[rr] / max(sum(ev_b[rr:k_m]), 1e-12)
+      }
+      q_d <- min(0.99, 1.0 - 0.05 / max(1.0, as.numeric(k_m - 1L)))
+      list(q95 = apply(ev_m, 1L, stats::quantile, probs = 0.95, names = FALSE, na.rm = TRUE), dq = apply(df_m, 1L, stats::quantile, probs = q_d, names = FALSE, na.rm = TRUE))
+    })
+    v_ord <- v_obs[ord_v]; tail_r <- vapply(seq_len(k_m - 1L), function(rr) v_ord[rr] / max(sum(v_ord[rr:k_m]), 1e-12), numeric(1L))
+    hi_df <- which(is.finite(tail_r) & (tail_r >= pa_res$dq) & (v_prop_ranked[-k_m] >= 0.01))
+    hi_pa <- which(is.finite(v_prop_ranked[-k_m]) & (v_prop_ranked[-k_m] >= pa_res$q95[-k_m]) & (v_prop_ranked[-k_m] >= (0.80 / k_m)))
+    k_sel <- max(min(min_p, k_m), if (length(hi_df) > 0L) max(hi_df) else 0L, if (length(hi_pa) > 0L) max(hi_pa) else 0L)
+    keep_pc <- sort(ord_v[seq_len(min(k_sel, k_m))])
     rem_pc <- setdiff(which(is.finite(v_prop) & v_prop >= 0.004), keep_pc)
     if (length(rem_pc) > 0L) {
       rescued <- integer(0)
@@ -226,62 +248,40 @@ select_morphometric_subspace <- function(X, group_vec = NULL, min_p = 2L, max_p 
 }
 
 .fit_fast_mcd_cov <- function(X_mat, q_used = NULL, seed = 42L, allow_parallel = TRUE) {
-  X_mat <- as.matrix(X_mat)
-  n_m <- nrow(X_mat)
-  p_m <- ncol(X_mat)
+  X_mat <- as.matrix(X_mat); n_m <- nrow(X_mat); p_m <- ncol(X_mat)
   if (n_m < max(12L, p_m + 2L) || !requireNamespace("MASS", quietly = TRUE)) return(NULL)
-  if (is.null(q_used)) {
-    q_used <- min(n_m - 1L, max(floor(0.80 * n_m), floor((n_m + p_m + 1L) / 2L)))
-  }
+  if (is.null(q_used)) q_used <- min(n_m - 1L, max(floor(0.80 * n_m), floor((n_m + p_m + 1L) / 2L)))
   had_seed <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
   old_seed <- if (had_seed) get(".Random.seed", envir = .GlobalEnv, inherits = FALSE) else NULL
   on.exit({ if (had_seed) assign(".Random.seed", old_seed, envir = .GlobalEnv) else if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) rm(".Random.seed", envir = .GlobalEnv) }, add = TRUE)
   set.seed(as.integer(seed))
-  if (n_m <= 250L) {
-    return(tryCatch(MASS::cov.rob(X_mat, method = "mcd", quantile.used = q_used), error = function(e) NULL))
-  }
+  if (n_m <= 250L) return(tryCatch(MASS::cov.rob(X_mat, method = "mcd", quantile.used = q_used), error = function(e) NULL))
   # Partitioned parallel FastMCD (Rousseeuw & Van Driessen 1999) + 2 full-sample C-steps across all n_m rows
-  q_frac <- min(0.95, max(0.50, q_used / n_m))
-  n_blk <- min(32L, max(2L, as.integer(ceiling(n_m / 120L))))
-  blk_cap <- min(n_m, n_blk * 350L)
-  pool_idx <- if (blk_cap < n_m) round(seq(1L, n_m, length.out = blk_cap)) else seq_len(n_m)
-  perm_idx <- pool_idx[sample.int(length(pool_idx))]
-  blocks <- split(perm_idx, rep_len(seq_len(n_blk), length(perm_idx)))
+  q_frac <- min(0.95, max(0.50, q_used / n_m)); n_blk <- min(32L, max(2L, as.integer(ceiling(n_m / 120L))))
+  blk_cap <- min(n_m, n_blk * 350L); pool_idx <- if (blk_cap < n_m) round(seq(1L, n_m, length.out = blk_cap)) else seq_len(n_m)
+  blocks <- split(pool_idx[sample.int(length(pool_idx))], rep_len(seq_len(n_blk), length(pool_idx)))
   fit_block <- function(bi) {
-    set.seed(as.integer(seed) + as.integer(bi) * 1009L)
-    Xb <- X_mat[blocks[[bi]], , drop = FALSE]
-    nb <- nrow(Xb)
+    set.seed(as.integer(seed) + as.integer(bi) * 1009L); Xb <- X_mat[blocks[[bi]], , drop = FALSE]; nb <- nrow(Xb)
     qb <- min(nb - 1L, max(floor(q_frac * nb), floor((nb + p_m + 1L) / 2L)))
     tryCatch(MASS::cov.rob(Xb, method = "mcd", quantile.used = qb), error = function(e) NULL)
   }
   cand_fits <- if (isTRUE(allow_parallel) && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) {
     packera_mclapply(seq_along(blocks), fit_block, mc.cores = resolve_packera_workers(64L, n_blk), mc.preschedule = FALSE)
-  } else {
-    lapply(seq_along(blocks), fit_block)
-  }
+  } else lapply(seq_along(blocks), fit_block)
   cand_fits <- Filter(function(f) !is.null(f) && !is.null(f$cov) && !is.null(f$center), cand_fits)
   if (length(cand_fits) == 0L) return(NULL)
-  jit_diag <- diag(1e-6, nrow = p_m, ncol = p_m)
-  best_ld <- Inf; best_res <- NULL
+  jit_diag <- diag(1e-6, nrow = p_m, ncol = p_m); best_ld <- Inf; best_res <- NULL
   for (cf in cand_fits) {
-    c_cur <- as.numeric(cf$center)
-    s_cur <- as.matrix(cf$cov) + jit_diag
-    ok_c <- TRUE
+    c_cur <- as.numeric(cf$center); s_cur <- as.matrix(cf$cov) + jit_diag; ok_c <- TRUE
     for (c_step in 1:2) {
       d2 <- tryCatch(stats::mahalanobis(X_mat, center = c_cur, cov = s_cur), error = function(e) NULL)
       if (is.null(d2) || sum(is.finite(d2)) < q_used) { ok_c <- FALSE; break }
-      inl <- order(d2, na.last = TRUE)[seq_len(q_used)]
-      X_inl <- X_mat[inl, , drop = FALSE]
-      c_cur <- colMeans(X_inl)
-      s_raw <- stats::cov(X_inl)
-      s_cur <- s_raw + jit_diag
+      X_inl <- X_mat[order(d2, na.last = TRUE)[seq_len(q_used)], , drop = FALSE]
+      c_cur <- colMeans(X_inl); s_raw <- stats::cov(X_inl); s_cur <- s_raw + jit_diag
     }
     if (!ok_c) next
     ld <- tryCatch(as.numeric(determinant(s_cur, logarithm = TRUE)$modulus), error = function(e) Inf)
-    if (is.finite(ld) && ld < best_ld) {
-      best_ld <- ld
-      best_res <- list(center = c_cur, cov = s_raw)
-    }
+    if (is.finite(ld) && ld < best_ld) { best_ld <- ld; best_res <- list(center = c_cur, cov = s_raw) }
   }
   if (!is.null(best_res)) best_res else cand_fits[[1L]]
 }

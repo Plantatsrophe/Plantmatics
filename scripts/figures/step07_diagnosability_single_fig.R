@@ -96,7 +96,7 @@ render_single_lineage_cohesion_png <- function(df, focal_taxon, out_png, src_dir
         ggplot2::geom_point(data = pts_a, ggplot2::aes(color = .data$auth, shape = .data$auth), size = if (is_hi) 1.65 else 2.2, stroke = if (is_hi) 0.65 else 0.85, alpha = if (is_hi) 0.45 else 0.88) +
         ggplot2::scale_color_manual(values = auth_pal, name = "Voucher Authority") +
         ggplot2::scale_shape_manual(values = auth_shp, name = "Voucher Authority") +
-        ggplot2::labs(title = t_a_expr, subtitle = sprintf("Uniform single species (G = 1; n = %d OTUs, %d types) | 75%% cohesion ellipse", n_tot, n_types), x = .axis_lbl_with_var_s06(df, mp[1L]), y = .axis_lbl_with_var_s06(df, mp[2L])) +
+        ggplot2::labs(title = t_a_expr, subtitle = sprintf("Uniform single species (G = 1; n = %d OTUs, %d types) | 75%% core contour", n_tot, n_types), x = .axis_lbl_with_var_s06(df, mp[1L]), y = .axis_lbl_with_var_s06(df, mp[2L])) +
         theme_packera_pub(base_size = 10.6)
       if (nrow(df_a) >= 8L) p1 <- p1 + ggplot2::stat_ellipse(color = "#0072B2", level = 0.75, linewidth = 0.85, linetype = "dashed")
       if (exists("add_nomenclatural_type_layer_gg", mode = "function")) p1 <- add_nomenclatural_type_layer_gg(p1, df_a, "mx", "my")

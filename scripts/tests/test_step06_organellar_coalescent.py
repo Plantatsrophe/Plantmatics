@@ -321,7 +321,7 @@ class TestStep06OrganellarCoalescent(unittest.TestCase):
             self.assertTrue(all(str(m) == "bic_coalescent_mixture" for m in adeq_df["bf_method"]))
             self.assertTrue(any(math.isfinite(float(v)) and abs(float(v)) > 1e-6 for v in adeq_df["bic_m0"]))
 
-            # Intraspecific deme gdi (.attrs-safe pd.concat + coalescent_gdi_samples.csv deme hydration)
+            # Intraspecific deme gdi: unsupervised Geno_Cluster_* labels from the same SNP matrix trigger anti-circularity guard
             out_intra, cl_csv = root / "dos_intra_out", root / "clusters.csv"
             out_intra.mkdir()
             mat_i = np.vstack([
@@ -340,8 +340,31 @@ class TestStep06OrganellarCoalescent(unittest.TestCase):
             samp_in = pd.read_csv(out_intra / "coalescent_gdi_samples.csv").set_index("genetic_sample_id")
             self.assertTrue({"Geno_Cluster_1", "Geno_Cluster_2"}.issubset(set(gdi_in["taxon"])))
             self.assertTrue({"Geno_Cluster_1", "Geno_Cluster_2"}.issubset(set(adeq_in["taxon"])))
-            self.assertEqual((samp_in.loc["PACTOM1M", "lineage_taxon"], samp_in.loc["PACTOM3M", "lineage_taxon"]), ("Geno_Cluster_1", "Geno_Cluster_2"))
-            self.assertGreater(float(samp_in.loc["PACTOM3M", "coalescent_gdi"]), 0.50)
+            gdi_in_idx = gdi_in.set_index("taxon")
+            self.assertEqual(str(gdi_in_idx.loc["Geno_Cluster_1", "gdi_classification"]), "Undetermined_Circular_Unsupervised_Cluster")
+            self.assertEqual(str(gdi_in_idx.loc["Geno_Cluster_2", "gdi_classification"]), "Undetermined_Circular_Unsupervised_Cluster")
+            self.assertTrue(pd.isna(gdi_in_idx.loc["Geno_Cluster_2", "coalescent_gdi"]))
+            self.assertEqual(str(samp_in.loc["PACTOM1M", "lineage_taxon"]), "Packera dubia")
+
+            # External non-genetic deme hypotheses evaluate bottleneck-safe reciprocal gdi cleanly
+            out_ext, ext_csv, ext_dos = root / "dos_ext_out", root / "ext_demes.csv", root / "ext_dosage.tsv"
+            out_ext.mkdir()
+            mat_ext = np.vstack([rng_d.choice([0.0, 0.0, 0.0, 0.5], size=(2, n_loc)), rng_d.choice([1.0, 1.0, 1.0, 0.5], size=(2, n_loc)), np.tile(np.array([0.0, 1.0] * (n_loc // 2), dtype=np.float64), (2, 1))])
+            pd.DataFrame(mat_ext, columns=[f"L{i}" for i in range(n_loc)]).assign(genetic_sample_id=s6_i)[["genetic_sample_id", *[f"L{i}" for i in range(n_loc)]]].to_csv(ext_dos, sep="\t", index=False)
+            pd.DataFrame([{"genetic_sample_id": s, "genetic_cluster": ("Granitic_Outcrop" if s in {"PACTOM1M", "PACTOM2M"} else ("Coastal_Plain" if s in {"PACTOM3M", "PACTOM4M"} else "Polarizing_Sister"))} for s in s6_i]).to_csv(ext_csv, index=False)
+            res_ext = coal_mod.run_coalescent_delimitation(genomics_dir=geno_e, out_dir=out_ext, parsed_samples_csv=parsed_csv, dosage_tsv=ext_dos, focal_taxon="Packera dubia", intraspecific_mode=True, cluster_csv=ext_csv, n_boot=40)
+            self.assertEqual(res_ext["status"], "completed_dosage_fallback")
+            samp_ext = pd.read_csv(out_ext / "coalescent_gdi_samples.csv").set_index("genetic_sample_id")
+            self.assertEqual((samp_ext.loc["PACTOM1M", "lineage_taxon"], samp_ext.loc["PACTOM3M", "lineage_taxon"]), ("Granitic_Outcrop", "Coastal_Plain"))
+            self.assertGreater(float(samp_ext.loc["PACTOM3M", "coalescent_gdi"]), 0.50)
+
+            from scripts.analysis import step06_bidirectional_gdi_utils as bgdi
+            r_bn = bgdi.compute_bidirectional_gdi(d_xy=0.010, theta_a=0.001, theta_b=0.010)
+            self.assertEqual((r_bn["tau_net"], r_bn["gdi_min"]), (0.0, 0.0))
+            r_bud = bgdi.compute_bidirectional_gdi(d_xy=0.013, theta_a=0.001, theta_b=0.010)
+            self.assertEqual(bgdi.classify_budding_aware_gdi(r_bud["gdi_taxon"], r_bud["gdi_sister"], r_bud["theta_ratio_min"]), "Budding_or_Bottleneck_Isolate")
+            r_sym = bgdi.compute_bidirectional_gdi(d_xy=0.030, theta_a=0.010, theta_b=0.010)
+            self.assertEqual(bgdi.classify_budding_aware_gdi(r_sym["gdi_taxon"], r_sym["gdi_sister"], r_sym["theta_ratio_min"]), "Distinct_Coalescent_Lineage")
 
     def test_organellar_containment_gate_and_discordance_preservation(self) -> None:
         """Verify >=0.80 containment AND >=80 shared 11-mers gate rejects noisy cont=0.25 hits and preserves discordance."""
@@ -401,37 +424,21 @@ class TestStep06OrganellarCoalescent(unittest.TestCase):
 
     def test_shared_site_gdi_eliminates_asymmetric_missingness_bias(self) -> None:
         """Verify shared-site gdi evaluates theta_A, theta_B, and d_XY on identical jointly callable loci."""
-        # A0, B0, B1 come from one panmictic population: loci 0..39 are invariant (0.0) where A0 dropped out (NaN),
-        # while loci 40..79 are polymorphic (0.5) across all 3 samples. Without shared-site masking, theta_B is
-        # diluted by 2x across loci 0..79 while d_XY is evaluated only on loci 40..79, inflating gdi > 0.20.
-        mat = np.zeros((3, 80), dtype=np.float64)
-        mat[:, 40:] = 0.5
-        mat[0, :40] = np.nan
-        blk_cols = [cols for cols in np.array_split(np.arange(80), 8)]
-        n_blk = len(blk_cols)
-        diff_blk = np.zeros((n_blk, 3, 3), dtype=np.float64)
-        call_blk = np.zeros((n_blk, 3, 3), dtype=np.float64)
-        w_het = np.zeros((n_blk, 3), dtype=np.float64)
-        w_call = np.zeros((n_blk, 3), dtype=np.float64)
+        mat = np.zeros((3, 80), dtype=np.float64); mat[:, 40:] = 0.5; mat[0, :40] = np.nan
+        blk_cols = list(np.array_split(np.arange(80), 8)); n_blk = len(blk_cols)
+        diff_blk, call_blk = np.zeros((n_blk, 3, 3)), np.zeros((n_blk, 3, 3))
+        w_het, w_call = np.zeros((n_blk, 3)), np.zeros((n_blk, 3))
         for bi, cols in enumerate(blk_cols):
-            sub = mat[:, cols]
-            ok = np.isfinite(sub)
-            ok_f = ok.astype(np.float64)
+            sub = mat[:, cols]; ok = np.isfinite(sub); ok_f = ok.astype(np.float64)
             xs, omx = np.where(ok, sub, 0.0), np.where(ok, 1.0 - sub, 0.0)
-            call_blk[bi] = (ok_f @ ok_f.T) * 50.0
-            diff_blk[bi] = xs @ omx.T + omx @ xs.T
-            w_call[bi] = np.sum(ok_f, axis=1) * 50.0
-            w_het[bi] = np.sum(2.0 * xs * omx, axis=1)
-        biased_df, _ = coal_mod.compute_coalescent_gdi_delimitation(
-            ["A0", "B0", "B1"], ["Deme_A", "Deme_B", "Deme_B"], diff_blk, call_blk, w_het, w_call, n_boot=50, min_bio_samples=1
-        )
+            call_blk[bi], diff_blk[bi] = (ok_f @ ok_f.T) * 50.0, xs @ omx.T + omx @ xs.T
+            w_call[bi], w_het[bi] = np.sum(ok_f, axis=1) * 50.0, np.sum(2.0 * xs * omx, axis=1)
+        biased_df, _ = coal_mod.compute_coalescent_gdi_delimitation(["A0", "B0", "B1"], ["Deme_A", "Deme_B", "Deme_B"], diff_blk, call_blk, w_het, w_call, n_boot=50, min_bio_samples=1)
         sh_ctx = {"mode": "dosage", "mat": mat, "ok_all": np.isfinite(mat), "blk_cols": blk_cols, "site_scale": 50.0}
-        gdi_df, _ = coal_mod.compute_coalescent_gdi_delimitation(
-            ["A0", "B0", "B1"], ["Deme_A", "Deme_B", "Deme_B"], diff_blk, call_blk, w_het, w_call, n_boot=50, shared_ctx=sh_ctx, min_bio_samples=1
-        )
-        self.assertGreater(float(biased_df[biased_df["taxon"] == "Deme_A"].iloc[0]["coalescent_gdi"]), 0.20)
-        row_a = gdi_df[gdi_df["taxon"] == "Deme_A"].iloc[0]
-        self.assertEqual(float(row_a["coalescent_gdi"]), 0.0)
+        gdi_df, _ = coal_mod.compute_coalescent_gdi_delimitation(["A0", "B0", "B1"], ["Deme_A", "Deme_B", "Deme_B"], diff_blk, call_blk, w_het, w_call, n_boot=50, shared_ctx=sh_ctx, min_bio_samples=1)
+        row_b, row_a = biased_df[biased_df["taxon"] == "Deme_A"].iloc[0], gdi_df[gdi_df["taxon"] == "Deme_A"].iloc[0]
+        self.assertGreater(float(row_b["theta_lineage"]), 1.5 * float(row_b["theta_sister"]))
+        self.assertEqual((float(row_b["coalescent_gdi"]), float(row_a["coalescent_gdi"])), (0.0, 0.0))
         self.assertAlmostEqual(float(row_a["theta_lineage"]), float(row_a["theta_sister"]), places=6)
 
 
