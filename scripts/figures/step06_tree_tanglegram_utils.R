@@ -31,12 +31,12 @@ resolve_replicate_taxon_06a <- function(plot_df) {
 }
 
 .find_nextrad_phylip_06a <- function() {
-  env_g <- trimws(Sys.getenv("PLANTMATICS_GENOMICS_DIR", unset = Sys.getenv("PACKERA_GENOMICS_DIR", unset = "data/genomics")))
-  cands <- c(
-    file.path(env_g, "snpsaurus_nextrad", "packera.phylip"),
-    file.path(env_g, "packera.phylip"),
-    "data/genomics/snpsaurus_nextrad/packera.phylip"
-  )
+  raw_env <- trimws(Sys.getenv("PLANTMATICS_GENOMICS_DIR", unset = Sys.getenv("PACKERA_GENOMICS_DIR", unset = "")))
+  cands <- if (nzchar(raw_env)) {
+    c(file.path(raw_env, "snpsaurus_nextrad", "packera.phylip"), file.path(raw_env, "packera.phylip"))
+  } else {
+    c("data/genomics/snpsaurus_nextrad/packera.phylip", "data/genomics/packera.phylip")
+  }
   hit <- cands[file.exists(cands)][1L]
   if (is.na(hit)) "" else hit
 }
@@ -108,7 +108,7 @@ ensure_phylip_bootstrap_support_06a <- function(tr, n_boot = 200L) {
     if (any(!is.finite(dm))) dm[!is.finite(dm)] <- max(c(dm[is.finite(dm)], 0.05))
     tryCatch(ape::bionj(stats::as.dist(dm)), error = function(e) NULL)
   }
-  nw <- if (exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(8L, as.integer(n_boot)) else 1L
+  nw <- if (sink.number() == 0L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(8L, as.integer(n_boot)) else 1L
   boot_trees <- if (nw >= 2L) packera_mclapply(seq_len(as.integer(n_boot)), boot_fn, mc.cores = nw) else lapply(seq_len(as.integer(n_boot)), boot_fn)
   boot_trees <- boot_trees[!vapply(boot_trees, is.null, logical(1))]
   if (length(boot_trees) < 20L) return(tr)

@@ -177,10 +177,10 @@ for (.p6t in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R")) {
   p
 }
 
+# Graphics devices (ragg/Cairo/grid) are non-fork-safe (.agents/rules/multithreading.md Section 2); render plates serially.
 .run_tier_plate_jobs <- function(jobs) {
   if (exists("load_canonical_na_sf", mode = "function")) tryCatch(load_canonical_na_sf(5070L), error = function(e) NULL)
-  nw <- if (exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(length(jobs), length(jobs)) else 1L
-  if (nw >= 2L) packera_mclapply(jobs, function(fn) fn(), mc.cores = nw) else lapply(jobs, function(fn) fn())
+  lapply(jobs, function(fn) fn())
 }
 
 .render_tier2_plates <- function(fig_a, fig_b, fig_c, p, db_path, run_id) {
