@@ -167,5 +167,5 @@ build_true_polar_anthesis_clock_05b <- function(
       plot.subtitle = ggplot2::element_text(size = 8.8, color = "#475569"),
       plot.margin = ggplot2::margin(6, 12, 6, 8, unit = "pt")
     ) +
-    ggplot2::labs(title = "B. Circular Anthesis Clock (Hopkins-Adjusted)", subtitle = polar_sub, x = NULL, y = NULL)
+    ggplot2::labs(title = "B. Circular Anthesis Clock", subtitle = polar_sub, x = NULL, y = NULL)
 }

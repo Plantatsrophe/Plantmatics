@@ -126,7 +126,7 @@ render_step05c_sdm_suitability_png <- function(
   na_sf <- .load_na_sf_5070()
   adm_sf <- if (!is.null(na_sf$admin1)) na_sf$admin1 else na_sf$states
   water_bg <- ggplot2::theme(panel.background = ggplot2::element_rect(fill = "#EEF4F8", color = NA))
-  .app_q <- function(s, nq) if (is.finite(nq) && nq > 0L) paste0(s, sprintf(" | %d centroid/inst. non-types excluded", as.integer(nq))) else s
+  .app_q <- function(s, nq) if (is.finite(nq) && nq > 0L) paste0(s, sprintf("\n%d centroid/inst. non-types excluded", as.integer(nq))) else s
 
   build_suitability_panel <- function(r_info, pts_sub, title_expr, sub_txt = "", add_locator = FALSE) {
     r_df <- if (is.list(r_info) && is.data.frame(r_info$df)) r_info$df else data.frame()

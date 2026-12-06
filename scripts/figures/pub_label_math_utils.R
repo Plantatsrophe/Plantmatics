@@ -132,8 +132,16 @@ format_icn_repel_plotmath_vec <- function(lbl_vec, bold_all = FALSE, bold_latin 
       suf_txt <- substr(s_tr, m_suf, nchar(s_tr))
       s_tr <- trimws(substr(s_tr, 1L, m_suf - 1L))
     }
-    is_nonlatin <- grepl("^(Morphotype|Ecotype|Complex|Cluster|Deme|Unknown|Unassigned|Novel|Entity|Other|Outgroup|Sector|Lineage|Ancestral)", s_tr, ignore.case = TRUE) ||
-      !grepl("^[A-Z][a-z.]*[[:space:]]+", s_tr)
+    toks_s <- strsplit(s_tr, "[[:space:]]+")[[1L]]
+    tk2 <- if (length(toks_s) >= 2L) toks_s[2L] else ""
+    tk2_low <- tolower(tk2)
+    is_latin_2nd <- (length(toks_s) >= 2L) && (
+      (grepl("^[a-z][a-z-]+$", tk2) && !(tk2_low %in% c("and", "of", "the", "in", "or", "to", "vs", "vs."))) ||
+      (tk2_low %in% c("x", "\u00d7", "subsp.", "subsp", "ssp.", "ssp", "var.", "var", "f.", "forma", "sect.", "sect", "ser.", "ser", "subgen.", "subgen", "aff.", "aff", "cf.", "cf", "sp.", "sp")) ||
+      grepl("^\u00d7[a-z]", tk2)
+    )
+    is_nonlatin <- !is_latin_2nd || grepl("^(Morphotype|Ecotype|Complex|Cluster|Deme|Unknown|Unassigned|Novel|Entity|Other|Outgroup|Sector|Lineage|Ancestral)", s_tr, ignore.case = TRUE) ||
+      !grepl("^[A-Z][a-z]*\\.?$", toks_s[1L])
     esc_fn <- if (exists(".esc_plotmath_str", mode = "function")) .esc_plotmath_str else function(z) gsub('"', '\\"', z, fixed = TRUE)
     if (is_nonlatin || !exists(".icn_taxon_plotmath_str", mode = "function")) {
       plain_s <- paste0(gsub("_", " ", s_tr), suf_txt)

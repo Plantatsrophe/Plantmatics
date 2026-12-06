@@ -181,7 +181,8 @@ render_step04_ecoregion_batch_png <- function(audit_df, eco_cda_res = NULL, gmm_
     }
     if (nrow(bdf) > 0L) {
       bdf$sig <- ifelse(bdf$is_q | (!is.na(bdf$qval) & bdf$qval < 0.05 & bdf$r2 >= 0.05), "Quarantined / Flagged", "Clean (< Threshold)")
-      bdf$feat_lbl <- if (exists("format_morph_trait_labels", mode = "function")) format_morph_trait_labels(bdf$feat) else bdf$feat
+      raw_fl <- if (exists("format_morph_trait_labels", mode = "function")) format_morph_trait_labels(bdf$feat) else bdf$feat
+      bdf$feat_lbl <- if (exists("wrap_no_orphan_units_r", mode = "function")) wrap_no_orphan_units_r(raw_fl, width = 28L) else raw_fl
       bdf$feat_lbl <- factor(bdf$feat_lbl, levels = unique(bdf$feat_lbl[order(bdf$r2)]))
       ggplot2::ggplot(bdf, ggplot2::aes(x = .data$r2, y = .data$feat_lbl, color = .data$sig)) +
         ggplot2::geom_vline(xintercept = c(0.03, 0.05), linetype = c("dotted", "dashed"), color = c("#64748B", "#D55E00"), linewidth = 0.65) +
@@ -189,8 +190,8 @@ render_step04_ecoregion_batch_png <- function(audit_df, eco_cda_res = NULL, gmm_
         ggplot2::geom_point(shape = 21L, fill = "white", size = 2.8, stroke = 1.15) +
         ggplot2::scale_color_manual(values = c("Clean (< Threshold)" = "#0072B2", "Quarantined / Flagged" = "#D55E00"), name = NULL) +
         theme_packera_pub(base_size = 11.0) + ggplot2::theme(legend.position = "bottom") +
-        ggplot2::labs(title = "A. Institutional Herbarium Batch Quarantine Audit",
-                      subtitle = "Taxon + ecoregion ANCOVA partial R\u00b2 (3% visual, 5% physical gates)",
+        ggplot2::labs(title = "A. Herbarium Batch Quarantine Audit",
+                      subtitle = "Taxon + ecoregion ANCOVA partial R\u00b2\n(3% visual, 5% physical gates)",
                       x = "Institutional Partial R\u00b2", y = NULL)
     } else ggplot2::ggplot() + theme_packera_pub(base_size = 11.0) + ggplot2::labs(title = "A. Institutional Batch Audit")
   } else {
@@ -237,7 +238,8 @@ render_step04_ecoregion_batch_png <- function(audit_df, eco_cda_res = NULL, gmm_
     if (!is.null(ik_leg)) (p_nd_core / ik_leg) + patchwork::plot_layout(heights = c(1.0, 0.08)) else p_nd_core
   }
 
-  plate_04c <- (p_batch | p_rhs) + patchwork::plot_layout(widths = c(0.95, 1.25)) +
+  p_b_u <- if (exists("free", envir = asNamespace("patchwork"), mode = "function")) patchwork::free(p_batch, type = "label", side = "l") else p_batch
+  plate_04c <- (p_b_u | p_rhs) + patchwork::plot_layout(widths = c(0.95, 1.25)) +
     patchwork::plot_annotation(title = "Step 04: Institutional Batch Quarantine & Multi-Organ Diagnostic Intervals", theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 13.4)))
   save_packera_png_300(plate_04c, file.path(fdir, "fig04c_ecoregion_and_batch_audit.png"), width = 14.6, height = max(7.6, 4.8 + 0.25 * max(length(sp_u), nrow(bdf))), also_copy_to = output_path)
 }

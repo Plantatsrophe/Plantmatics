@@ -184,8 +184,9 @@ render_step05d_substrate_niche_png <- function(df, figures_dir = "outputs/figure
   has_pw_free <- exists("free", envir = asNamespace("patchwork"), mode = "function")
   p_left_top <- if (has_pw_free) patchwork::free(p_geochem, type = "label", side = "l") else p_geochem
   p_left_bot <- if (has_pw_free) patchwork::free(p_tern, type = "label", side = "l") else p_tern
-  dyn_h <- max(11.6, 7.8 + 0.24 * length(active_groups))
-  plate_05d <- if (!is.null(leg_05d)) ((p_left_top | p_lith) / leg_05d / (p_left_bot | p_hydro)) + patchwork::plot_layout(heights = c(1.05, 0.32, 1.02)) else ((p_left_top | p_lith) / (p_left_bot | p_hydro))
+  dyn_h <- max(11.6, 7.8 + 0.26 * length(active_groups))
+  leg_h_05d <- max(0.24, 0.14 + 0.055 * ceiling(length(active_groups) / 2.0))
+  plate_05d <- if (!is.null(leg_05d)) ((p_left_top | p_lith) / leg_05d / (p_left_bot | p_hydro)) + patchwork::plot_layout(heights = c(1.05, leg_h_05d, 1.02)) else ((p_left_top | p_lith) / (p_left_bot | p_hydro))
   plate_05d <- plate_05d + patchwork::plot_annotation(
     title = if (isTRUE(grp_info$is_focal)) sprintf("Step 05: Intraspecific Geochemistry, Bedrock Lithology & Substrate Niche (%s)", grp_info$mode_label) else "Step 05: Fine-Grain Geochemistry, Bedrock Lithology, Soil Texture & Wetland Specialization",
     theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 13.4))

@@ -245,7 +245,7 @@ render_step04d_diagnostic_png <- function(
       ggplot2::scale_y_discrete(labels = .format_group_axis_labels_r(as.character(rdf$group))) +
       ggplot2::scale_x_continuous(limits = c(-1, 118), breaks = c(0, 25, 50, 75, 100)) +
       theme_packera_pub(base_size = 11.0) +
-      ggplot2::theme(legend.position = "bottom") +
+      ggplot2::theme(legend.position = "bottom", legend.box = "vertical", legend.spacing.y = grid::unit(1, "pt")) +
       ggplot2::labs(title = "C. Per-Taxon Recall & Rare-Taxon LR Rescue", subtitle = if (nzchar(bench_sub)) bench_sub else "Out-of-fold taxonomic recall comparison", x = "Out-of-Fold Recall (%)", y = NULL)
   } else {
     ggplot2::ggplot() + theme_packera_pub(base_size = 11.0) + ggplot2::labs(title = "C. Per-Taxon Recall & Rare-Taxon LR Rescue", subtitle = "Requires \u2265 2 evaluated groups")

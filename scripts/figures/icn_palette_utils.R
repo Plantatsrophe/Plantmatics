@@ -95,8 +95,9 @@ abbreviate_icn_taxon <- function(label_vec, abbreviate_genus = FALSE) {
 format_icn_label_expr <- function(tx, abbreviate_genus = FALSE, count_n = NULL) {
   s <- abbreviate_icn_taxon(tx, abbreviate_genus = abbreviate_genus)
   suffix_n <- if (!is.null(count_n) && is.finite(count_n)) sprintf(" (n=%d)", as.integer(count_n)) else ""
-  if (grepl("^(Morphotype|Ecotype|Complex|Cluster|Deme|Unknown|Unassigned|Asteraceae)", s, ignore.case = TRUE) ||
-      !grepl("^[A-Z][a-z.]*[[:space:]]+", s)) {
+  tk <- strsplit(s, "[[:space:]]+")[[1L]]; tk2 <- if (length(tk) >= 2L) tk[2L] else ""
+  is_lat2 <- (length(tk) >= 2L) && ((grepl("^[a-z][a-z-]+$", tk2) && !(tolower(tk2) %in% c("and", "of", "the", "in", "or", "to"))) || (tolower(tk2) %in% PACKERA_ICN_ROMAN_TOKENS) || grepl("^\u00d7[a-z]", tk2))
+  if (!is_lat2 || grepl("^(Morphotype|Ecotype|Complex|Cluster|Deme|Unknown|Unassigned|Asteraceae)", s, ignore.case = TRUE) || !grepl("^[A-Z][a-z]*\\.?$", tk[1L])) {
     lbl_plain <- paste0(gsub("_", " ", s), suffix_n)
     return(bquote(.(lbl_plain)))
   }

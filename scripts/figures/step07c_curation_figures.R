@@ -118,7 +118,7 @@ render_step07c_curation_type_audit_png <- function(
         ggplot2::scale_y_discrete(labels = function(k) lbl_lkp[as.character(k)]) +
         theme_packera_pub(base_size = 10.6) + ggplot2::theme(legend.position = "bottom", axis.text.y = ggplot2::element_text(size = 8.8)) +
         ggplot2::labs(
-          title = sprintf("B. Nomenclatural Type Concordance Profile (n = %d Types)", sum(is_tp)),
+          title = sprintf("B. Nomenclatural Type Concordance Profile (n = %d %s)", nrow(tp_ok), ifelse(nrow(tp_ok) == 1L, "Type", "Types")),
           subtitle = "Ratio = D\u00b2 / \u03c7\u00b2(0.95) (\u2264 1.0 inside 95% envelope; > 1.0 divergent)",
           x = expression("Normalized Type Distance (" * D^2 / chi[0.95]^2 * ")"), y = NULL
         )

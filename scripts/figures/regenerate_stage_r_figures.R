@@ -157,7 +157,8 @@ for (.src_f in c(
         if (sum(ok_x) < 8L || stats::sd(xv[ok_x]) < 1e-6) return(NULL)
         xg <- seq(stats::quantile(xv[ok_x], 0.02), stats::quantile(xv[ok_x], 0.98), length.out = 60L)
         lo_f <- tryCatch(stats::loess(y ~ x, data = data.frame(x = xv[ok_x], y = p_ex_all[ok_x]), span = 0.75), error = function(e) NULL)
-        yh <- if (!is.null(lo_f)) pmin(1.0, pmax(0.0, as.numeric(stats::predict(lo_f, newdata = data.frame(x = xg))))) else rep(mean(p_ex_all[ok_x]), length(xg))
+        pred_lo <- if (!is.null(lo_f)) tryCatch(suppressWarnings(as.numeric(stats::predict(lo_f, newdata = data.frame(x = xg)))), error = function(e) NULL) else NULL
+        yh <- if (!is.null(pred_lo) && any(is.finite(pred_lo))) pmin(1.0, pmax(0.0, pred_lo)) else tryCatch(pmin(1.0, pmax(0.0, as.numeric(stats::approx(xv[ok_x], p_ex_all[ok_x], xout = xg, ties = mean, rule = 2)$y))), error = function(e) rep(mean(p_ex_all[ok_x]), length(xg)))
         yh[!is.finite(yh)] <- mean(p_ex_all[ok_x])
         data.frame(predictor = cand_v[vi], var_label = lbls[vi], x_val = xg, suitability = yh, model = "Ensemble", stringsAsFactors = FALSE)
       })
