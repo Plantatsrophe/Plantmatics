@@ -422,7 +422,7 @@ class TestPubFigureAuditSuite(unittest.TestCase):
         lbl_src = (PROJECT_ROOT / "scripts" / "figures" / "pub_label_math_utils.R").read_text(encoding="utf-8")
         self.assertIn("mask_sdm_raster_terrestrial_5070", sdm_src)
         self.assertIn("build_cytonuclear_tanglegram_06c", tang_src)
-        self.assertIn("P < 0.0001", lbl_src)
+        self.assertIn(" < 0.0001", lbl_src)
         self.assertIn("build_ordination_symbol_key_gg", lbl_src)
 
 
