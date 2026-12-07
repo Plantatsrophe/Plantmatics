@@ -365,9 +365,18 @@ compute_hopkins_phenological_affinity <- function(morph_df, taxa, anchor_mask = 
   list(S_pheno = S_pheno, has_pheno = sum(has_tx_pheno) >= 2L, delta_doy_resid = delta_doy_resid, pheno_fdr_p = numeric(0), alpha_eb = alpha_eb)
 }
 
+.canon_backbone_clade_r <- function(s) {
+  x <- trimws(as.character(s))
+  if (is.na(x) || !nzchar(x) || !grepl(":", x, fixed = TRUE) || !grepl("+", x, fixed = TRUE)) return(x)
+  pfx <- sub(":.*$", "", x); body <- sub("^[^:]+:", "", x)
+  parts <- sort(trimws(strsplit(body, "+", fixed = TRUE)[[1L]]))
+  paste0(pfx, ":", paste(parts, collapse = "+"))
+}
+
 compute_genomic_complex_affinity <- function(morph_df, taxa, anchor_mask = NULL) {
+  pat_mat <- attr(morph_df, "public_backbone_patristic_matrix")
   morph_df <- as.data.frame(morph_df, stringsAsFactors = FALSE); n <- nrow(morph_df); taxa <- as.character(taxa); n_taxa <- length(taxa)
-  if (n == 0L || n_taxa < 2L || !("species_standardized" %in% names(morph_df))) return(list(available = FALSE, mat = NULL, n_taxa = 0L))
+  if (n == 0L || n_taxa < 2L || !("species_standardized" %in% names(morph_df))) return(list(available = FALSE, mat = NULL, n_taxa = 0L, has_phylo_prior = FALSE))
   bfn <- function(v) if (is.logical(v)) !is.na(v) & v else if (is.numeric(v) || is.integer(v)) !is.na(v) & (v != 0) else tolower(trimws(as.character(v))) %in% c("1", "true", "t", "yes", "y")
   c_clean <- function(col_nm) {
     if (!(col_nm %in% names(morph_df))) return(rep("", n))
@@ -376,27 +385,36 @@ compute_genomic_complex_affinity <- function(morph_df, taxa, anchor_mask = NULL)
   sp <- trimws(as.character(morph_df$species_standardized)); sp[is.na(sp)] <- ""
   base_sp <- if ("base_species" %in% names(morph_df)) trimws(as.character(morph_df$base_species)) else sp; base_sp[is.na(base_sp)] <- ""
   qc <- if ("geno_quality_pass" %in% names(morph_df)) bfn(morph_df$geno_quality_pass) else rep(TRUE, n)
-  g_pred <- c_clean("geno_predicted_taxon"); coanc <- c_clean("coancestry_cluster"); clade <- c_clean("public_backbone_clade")
+  mp_lo <- tolower(c_clean("marker_platform"))
+  emp_ok <- !(mp_lo %in% c("hybseq_targetcapture", "sanger_barcode"))
+  g_pred <- ifelse(emp_ok, c_clean("geno_predicted_taxon"), ""); coanc <- ifelse(emp_ok, c_clean("coancestry_cluster"), ""); clade <- c_clean("public_backbone_clade")
   gdi <- if ("coalescent_gdi" %in% names(morph_df)) suppressWarnings(as.numeric(morph_df$coalescent_gdi)) else rep(NA_real_, n)
-  base_g <- (sp %in% taxa) & qc & (nzchar(g_pred) | nzchar(coanc) | nzchar(clade) | is.finite(gdi))
+  if ("gdi_source" %in% names(morph_df) && exists(".is_governing_gdi_source_r", mode = "function")) gdi[!.is_governing_gdi_source_r(morph_df$gdi_source)] <- NA_real_
+  has_pat <- is.matrix(pat_mat) && nrow(pat_mat) >= 2L && !is.null(rownames(pat_mat))
+  pat_dbar <- if (has_pat) { pv <- pat_mat[upper.tri(pat_mat)]; pv <- pv[is.finite(pv) & pv > 0.0]; if (length(pv) > 0L) mean(pv) else 1.0 } else NA_real_
+  pat_keys <- if (has_pat) stats::setNames(rownames(pat_mat), tolower(trimws(rownames(pat_mat)))) else character(0)
+  base_g <- (sp %in% taxa) & ((qc & (nzchar(g_pred) | nzchar(coanc) | is.finite(gdi))) | nzchar(clade) | (tolower(base_sp) %in% names(pat_keys)))
   use_g <- base_g
   if (is.logical(anchor_mask) && length(anchor_mask) == n) {
     anc_g <- base_g & !is.na(anchor_mask) & anchor_mask
     if (length(unique(sp[anc_g])) >= 2L) use_g <- anc_g
   }
   active_g_taxa <- intersect(taxa, unique(sp[use_g]))
-  if (length(active_g_taxa) < 2L) return(list(available = FALSE, mat = NULL, n_taxa = 0L))
+  if (length(active_g_taxa) < 2L) return(list(available = FALSE, mat = NULL, n_taxa = 0L, has_phylo_prior = FALSE))
   A_geno <- matrix(NA_real_, nrow = n_taxa, ncol = n_taxa, dimnames = list(taxa, taxa)); diag(A_geno) <- 1.0
+  used_phylo <- FALSE
   for (i in seq_len(n_taxa - 1L)) {
     ia <- which(use_g & sp == taxa[i]); if (length(ia) == 0L) next
     pa <- g_pred[ia]; pa <- pa[nzchar(pa)]; ca <- coanc[ia]; ca <- ca[nzchar(ca)]
     ba <- clade[ia]; ba <- ba[nzchar(ba)]; ga <- gdi[ia]; ga <- ga[is.finite(ga)]
     a_match <- unique(c(taxa[i], base_sp[ia[1L]])); a_match <- a_match[nzchar(a_match)]
+    a_pk <- unname(pat_keys[intersect(tolower(a_match), names(pat_keys))[1L]])
     for (j in (i + 1L):n_taxa) {
       ib <- which(use_g & sp == taxa[j]); if (length(ib) == 0L) next
       pb <- g_pred[ib]; pb <- pb[nzchar(pb)]; cb <- coanc[ib]; cb <- cb[nzchar(cb)]
       bb <- clade[ib]; bb <- bb[nzchar(bb)]; gb <- gdi[ib]; gb <- gb[is.finite(gb)]
       b_match <- unique(c(taxa[j], base_sp[ib[1L]])); b_match <- b_match[nzchar(b_match)]
+      b_pk <- unname(pat_keys[intersect(tolower(b_match), names(pat_keys))[1L]])
       comps <- numeric(0)
       if (length(pa) > 0L && length(pb) > 0L) comps <- c(comps, min(1.0, max(0.0, 0.5 * (mean(pa %in% b_match) + mean(pb %in% a_match)))))
       if (length(ca) > 0L && length(cb) > 0L) {
@@ -404,14 +422,17 @@ compute_genomic_complex_affinity <- function(morph_df, taxa, anchor_mask = NULL)
         fa <- vapply(u_cl, function(k) mean(ca == k), numeric(1)); fb <- vapply(u_cl, function(k) mean(cb == k), numeric(1))
         comps <- c(comps, min(1.0, max(0.0, sum(pmin(fa, fb)))))
       }
-      if (length(ba) > 0L && length(bb) > 0L) {
-        ma <- names(sort(table(ba), decreasing = TRUE))[1L]; mb <- names(sort(table(bb), decreasing = TRUE))[1L]
-        comps <- c(comps, if (identical(ma, mb)) 1.0 else 0.0)
+      if (has_pat && !is.na(a_pk) && !is.na(b_pk) && is.finite(pat_mat[a_pk, b_pk])) {
+        comps <- c(comps, min(1.0, max(0.0, exp(-pat_mat[a_pk, b_pk] / max(1e-6, pat_dbar))))); used_phylo <- TRUE
+      } else if (length(ba) > 0L && length(bb) > 0L) {
+        ma <- .canon_backbone_clade_r(names(sort(table(ba), decreasing = TRUE))[1L])
+        mb <- .canon_backbone_clade_r(names(sort(table(bb), decreasing = TRUE))[1L])
+        comps <- c(comps, if (identical(ma, mb)) 1.0 else 0.0); used_phylo <- TRUE
       }
       if (length(ga) > 0L && length(gb) > 0L) comps <- c(comps, min(1.0, max(0.0, 1.0 - 0.5 * (stats::median(ga) + stats::median(gb)))))
       if (length(comps) > 0L) { val <- round(min(1.0, max(0.0, mean(comps))), 6); A_geno[i, j] <- val; A_geno[j, i] <- val }
     }
   }
-  if (!any(is.finite(A_geno[upper.tri(A_geno)]))) return(list(available = FALSE, mat = NULL, n_taxa = 0L))
-  list(available = TRUE, mat = A_geno, n_taxa = length(active_g_taxa))
+  if (!any(is.finite(A_geno[upper.tri(A_geno)]))) return(list(available = FALSE, mat = NULL, n_taxa = 0L, has_phylo_prior = FALSE))
+  list(available = TRUE, mat = A_geno, n_taxa = length(active_g_taxa), has_phylo_prior = used_phylo)
 }

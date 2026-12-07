@@ -80,6 +80,23 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   .resolve_step07_genomic_tables_dir(opts)
 }
 
+.is_governing_gdi_source_r <- function(src_vec) {
+  if (is.null(src_vec) || length(src_vec) == 0L) return(logical(0))
+  s <- tolower(trimws(ifelse(is.na(src_vec), "", as.character(src_vec))))
+  (!nzchar(s)) | (s %in% c("nextrad_msc", "coassembled_nuclear_msc", "nextrad", "ddrad", "pacbio_hifi"))
+}
+
+.is_empirical_genomic_platform_r <- function(mp_vec, tier_act_vec = NULL) {
+  n <- max(length(mp_vec), length(tier_act_vec))
+  if (n == 0L) return(logical(0))
+  mp <- if (length(mp_vec) == n) tolower(trimws(ifelse(is.na(mp_vec), "", as.character(mp_vec)))) else rep("", n)
+  ta <- if (!is.null(tier_act_vec) && length(tier_act_vec) == n) tolower(trimws(ifelse(is.na(tier_act_vec), "", as.character(tier_act_vec)))) else rep("", n)
+  is_emp_mp <- mp %in% c("nextrad", "ddrad", "pacbio_hifi", "wgs")
+  is_pub_mp <- mp %in% c("hybseq_targetcapture", "sanger_barcode", "public_hybseq", "public_sanger")
+  is_pub_tier <- grepl("^tier_[234]_", ta)
+  (!is_pub_mp) & (!is_pub_tier | is_emp_mp)
+}
+
 has_active_genomic_row_mask <- function(df) {
   n <- nrow(df)
   if (n == 0L) return(logical(0))
@@ -91,9 +108,12 @@ has_active_genomic_row_mask <- function(df) {
     .coalesce_chr_cols_r(df, c("geno_linkage_tier", "linkage_tier"), default = "")
   } else rep("G1_Direct_Voucher", n)
   tier_ok <- tier_col %in% c("G1_Direct_Voucher", "G1_Exsiccatae_Isoduplicate", "G2_Population_Voucher_Proxy")
+  mp_v <- if ("marker_platform" %in% nms) df$marker_platform else rep("", n)
+  ta_v <- if ("genomic_tier_active" %in% nms) df$genomic_tier_active else rep("", n)
+  plat_ok <- .is_empirical_genomic_platform_r(mp_v, ta_v)
   qc_ok <- if ("geno_quality_pass" %in% nms) .safe_bool_vec_r(df$geno_quality_pass) else rep(TRUE, n)
   prob_ok <- if ("geno_posterior_prob" %in% nms) is.finite(suppressWarnings(as.numeric(df$geno_posterior_prob))) else rep(TRUE, n)
-  pred_ok & tier_ok & qc_ok & prob_ok
+  pred_ok & tier_ok & plat_ok & qc_ok & prob_ok
 }
 
 .align_packera_orthography <- function(vec, ref_taxa) {
@@ -145,9 +165,11 @@ load_step07_genomic_metrics <- function(opts, df) {
     ga_cat <- .coalesce_chr_cols_r(ga_df, c("catalogNumber", "linked_catalog_number"), default = NA_character_)
     ga_df$catalogNumber <- ga_cat
     lt_vec <- .coalesce_chr_cols_r(ga_df, c("geno_linkage_tier", "linkage_tier"), default = NA_character_)
+    mp_vec <- if ("marker_platform" %in% names(ga_df)) as.character(ga_df$marker_platform) else rep("", nrow(ga_df))
+    ta_vec <- if ("genomic_tier_active" %in% names(ga_df)) as.character(ga_df$genomic_tier_active) else rep("", nrow(ga_df))
     qc_vec <- if ("geno_quality_pass" %in% names(ga_df)) .safe_bool_vec_r(ga_df$geno_quality_pass) else rep(FALSE, nrow(ga_df))
     keep_tiers <- c("G1_Direct_Voucher", "G1_Exsiccatae_Isoduplicate", "G2_Population_Voucher_Proxy")
-    pass_mask <- !is.na(ga_cat) & nzchar(ga_cat) & qc_vec & (lt_vec %in% keep_tiers)
+    pass_mask <- !is.na(ga_cat) & nzchar(ga_cat) & qc_vec & (lt_vec %in% keep_tiers) & .is_empirical_genomic_platform_r(mp_vec, ta_vec)
     if (any(pass_mask)) {
       pass_ga <- ga_df[pass_mask, , drop = FALSE]
       lt_pass <- lt_vec[pass_mask]
@@ -215,6 +237,16 @@ load_step07_genomic_metrics <- function(opts, df) {
   attr(df, "genomic_gdi_delimitation") <- read_opt_csv("coalescent_gdi_delimitation.csv")
   attr(df, "genomic_fbranch_summary") <- read_opt_csv("introgressive_fbranch_summary.csv")
   attr(df, "genomic_landscape_summary") <- read_opt_csv("landscape_mmrr_feems_summary.csv")
+  pat_df <- read_opt_csv("public_backbone_patristic_matrix.csv")
+  if (!is.null(pat_df) && is.data.frame(pat_df) && nrow(pat_df) >= 2L && "taxon" %in% names(pat_df)) {
+    p_tx <- as.character(pat_df$taxon)
+    m_cols <- intersect(p_tx, setdiff(names(pat_df), "taxon"))
+    if (length(m_cols) >= 2L) {
+      pm <- as.matrix(pat_df[match(m_cols, p_tx), m_cols, drop = FALSE])
+      storage.mode(pm) <- "double"; dimnames(pm) <- list(m_cols, m_cols)
+      attr(df, "public_backbone_patristic_matrix") <- pm
+    }
+  }
   df
 }
 

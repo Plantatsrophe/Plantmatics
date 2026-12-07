@@ -247,6 +247,12 @@ apply_taxonomic_decision_matrix <- function(df, intraspecific_mode = FALSE, gmm_
   geno_tier_tmp <- if ("geno_linkage_tier" %in% names(df)) as.character(df$geno_linkage_tier) else .chr_col(df, "linkage_tier", n, NA_character_)
   is_g2_hull_dv <- !is.na(geno_tier_tmp) & (geno_tier_tmp == "G2_Conditional_Deme_Hull")
   geno_gdi_dv <- .num_col(df, "coalescent_gdi", n); gdi_att <- attr(df, "genomic_gdi_delimitation")
+  if ("gdi_source" %in% names(df) && exists(".is_governing_gdi_source_r", mode = "function")) {
+    geno_gdi_dv[!.is_governing_gdi_source_r(df$gdi_source)] <- NA_real_
+  }
+  if (!is.null(gdi_att) && is.data.frame(gdi_att) && nrow(gdi_att) > 0L && "gdi_source" %in% names(gdi_att) && exists(".is_governing_gdi_source_r", mode = "function")) {
+    gdi_att <- gdi_att[.is_governing_gdi_source_r(gdi_att$gdi_source), , drop = FALSE]
+  }
   gdi_min_dv <- .num_col(df, "gdi_min", n); gdi_tx_dv <- .num_col(df, "gdi_taxon", n); gdi_si_dv <- .num_col(df, "gdi_sister", n)
   gdi_max_dv <- ifelse(is.finite(.num_col(df, "gdi_max", n)), .num_col(df, "gdi_max", n), pmax(gdi_tx_dv, gdi_si_dv, na.rm = TRUE))
   gdi_max_dv[!is.finite(gdi_max_dv)] <- NA_real_

@@ -137,7 +137,7 @@ compute_modality_kappa_weights <- function(morph_df, anchor_mask = NULL, ...) {
   } else if (has_doy) { 0.20 } else NA_real_
   w_geno_raw <- NA_real_
   if ("geno_predicted_taxon" %in% names(anch_df)) {
-    g_qc <- if ("geno_quality_pass" %in% names(anch_df)) { v <- anch_df$geno_quality_pass; if (is.logical(v)) !is.na(v) & v else if (is.numeric(v) || is.integer(v)) !is.na(v) & (v != 0) else tolower(trimws(as.character(v))) %in% c("1", "true", "t", "yes", "y") } else rep(TRUE, nrow(anch_df))
+    g_qc <- if ("geno_quality_pass" %in% names(anch_df)) { v <- anch_df$geno_quality_pass; if (is.logical(v)) !is.na(v) & v else if (is.numeric(v) || is.integer(v)) !is.na(v) & (v != 0) else tolower(trimws(as.character(v))) %in% c("1", "true", "t", "yes", "y") } else rep(TRUE, nrow(anch_df)); if ("marker_platform" %in% names(anch_df)) g_qc <- g_qc & !(tolower(trimws(as.character(anch_df$marker_platform))) %in% c("hybseq_targetcapture", "sanger_barcode"))
     gp_k <- trimws(as.character(anch_df$geno_predicted_taxon))
     ok_g <- g_qc & !is.na(yt_morph) & nzchar(yt_morph) & (yt_morph != "Unknown") & !is.na(gp_k) & nzchar(gp_k) & !(tolower(gp_k) %in% c("unknown", "unresolved", "na", "nan", "null", "none"))
     if (sum(ok_g) >= 2L && length(unique(yt_morph[ok_g])) >= 2L && is.finite(kg <- compute_cohens_kappa_stat(yt_morph[ok_g], gp_k[ok_g]))) w_geno_raw <- max(0.05, min(0.99, kg))
@@ -156,7 +156,7 @@ compute_multimodal_complex_affinity <- function(morph_res, eco_res, pheno_res, k
   wm <- if (is.finite(kappa_wts$w_morph_raw)) kappa_wts$w_morph_raw else 0.75
   we <- if (isTRUE(eco_res$has_env) && is.finite(kappa_wts$w_edaphic_raw)) kappa_wts$w_edaphic_raw else 0.0
   wp <- if (isTRUE(pheno_res$has_pheno) && is.finite(kappa_wts$w_pheno_raw)) kappa_wts$w_pheno_raw else 0.0
-  wg_k <- if (!is.null(kappa_wts$w_geno_raw) && is.finite(kappa_wts$w_geno_raw)) kappa_wts$w_geno_raw else if (!is.null(kappa_wts$w_geno) && is.finite(kappa_wts$w_geno) && kappa_wts$w_geno > 0.0) kappa_wts$w_geno else 0.0
+  wg_k <- if (!is.null(kappa_wts$w_geno_raw) && is.finite(kappa_wts$w_geno_raw)) kappa_wts$w_geno_raw else if (!is.null(kappa_wts$w_geno) && is.finite(kappa_wts$w_geno) && kappa_wts$w_geno > 0.0) kappa_wts$w_geno else if (is.list(geno_res) && isTRUE(geno_res$has_phylo_prior)) 0.25 else 0.0
   wg <- if (!is.null(A_g) && wg_k > 0.0) wg_k else 0.0
   W <- matrix(0.0, nrow = n_taxa, ncol = n_taxa, dimnames = list(taxa, taxa))
   for (i in seq_len(n_taxa)) for (j in seq_len(n_taxa)) if (i != j) {
@@ -169,7 +169,7 @@ compute_multimodal_complex_affinity <- function(morph_res, eco_res, pheno_res, k
     W[i, j] <- if (den > 1e-12) num / den else sm_ij
   }
   W <- 0.5 * (W + t(W)); diag(W) <- 0.0; W <- round(W, 6)
-  attr(W, "A_geno") <- A_g; attr(W, "w_geno") <- if (!is.null(kappa_wts$w_geno) && is.finite(kappa_wts$w_geno)) kappa_wts$w_geno else 0.0; W
+  attr(W, "A_geno") <- A_g; attr(W, "w_geno") <- if (!is.null(kappa_wts$w_geno) && is.finite(kappa_wts$w_geno) && kappa_wts$w_geno > 0.0) kappa_wts$w_geno else if (wg > 0.0) round(wg / max(1e-12, wm + we + wp + wg), 6) else 0.0; W
 }
 # 5. Row-Wise Canonical Triage Subtype Resolution (Padial et al. 2010; Zero Fabricated Constants)
 evaluate_hierarchical_complex_delimitation <- function(morph_df, pheno_res = NULL, eco_res = NULL, geno_res = NULL, ...) {

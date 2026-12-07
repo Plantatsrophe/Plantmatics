@@ -338,6 +338,10 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/pipeline/step07_preflight_eviction_utils.py", 380), ("scripts/pipeline/step07_monograph_reassignment_utils.py", 380),
     ("scripts/tests/test_step07_misid_adjudication_and_ledger.py", 360),
     ("scripts/tests/_sqlite_test_fixtures.py", 120), ("scripts/tests/_audit_parallel_utils.py", 315),
+    # Public genomics evidentiary firewall, BioSample voucher, Dryad alignment archive, RAD-ParaLoss homology, & sampling roadmap helpers
+    ("scripts/data_prep/step06_biosample_voucher_utils.py", 240), ("scripts/data_prep/step06_dryad_alignment_bundle.py", 280),
+    ("scripts/data_prep/step06_rad_paraloss_homology.py", 410), ("scripts/analysis/step06_organellar_homology_utils.R", 260),
+    ("scripts/analysis/step06_sampling_gap_utils.R", 240), ("scripts/pipeline/step07_monograph_gap_roadmap.py", 200),
 )
 
 EXTRA_500_LINE_BOUNDED_MODULES: Tuple[str, ...] = (

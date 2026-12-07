@@ -221,7 +221,47 @@ select_backbone_guided_outgroup <- function(uniq_taxa, p_dist, backbone = NULL) 
   )
 }
 
-evaluate_public_backbone_and_organellar <- function(pass_df, raw_geno_dir, out_dir, extra_taxa = character(0)) {
+.canonical_backbone_pair_str <- function(prefix, tx_a, tx_b) {
+  if (is.na(tx_a) || !nzchar(trimws(tx_a)) || is.na(tx_b) || !nzchar(trimws(tx_b))) return(NA_character_)
+  pair <- sort(c(trimws(as.character(tx_a)), trimws(as.character(tx_b))))
+  sprintf("%s:%s+%s", prefix, pair[1L], pair[2L])
+}
+
+.build_patristic_matrix_df <- function(uniq_tx, ref_tr, coph_mat, placement_df = NULL) {
+  if (is.null(ref_tr) || is.null(coph_mat) || !is.matrix(coph_mat) || nrow(coph_mat) < 2L) return(data.frame())
+  all_tx <- unique(trimws(as.character(uniq_tx)))
+  all_tx <- all_tx[nzchar(all_tx)]
+  if (length(all_tx) < 2L) return(data.frame())
+  norm_map <- stats::setNames(.normalize_public_packera_taxon(all_tx), all_tx)
+  # Expand matrix with placed unrepresented taxa (additive branch from nearest sister)
+  c_ext <- coph_mat
+  if (is.data.frame(placement_df) && nrow(placement_df) > 0L && all(c("taxon_or_query", "nearest_backbone_sister") %in% names(placement_df))) {
+    for (ri in seq_len(nrow(placement_df))) {
+      tq <- .normalize_public_packera_taxon(placement_df$taxon_or_query[ri])
+      sis <- .normalize_public_packera_taxon(placement_df$nearest_backbone_sister[ri])
+      d_add <- suppressWarnings(as.numeric(placement_df$nearest_genetic_dist[ri]))
+      if (!is.finite(d_add) || d_add < 0.0) d_add <- 0.02
+      if (nzchar(tq) && nzchar(sis) && !(tq %in% rownames(c_ext)) && (sis %in% rownames(c_ext))) {
+        v_row <- c_ext[sis, ] + d_add
+        c_ext <- rbind(c_ext, v_row)
+        c_ext <- cbind(c_ext, c(v_row, 0.0))
+        rownames(c_ext)[nrow(c_ext)] <- tq
+        colnames(c_ext)[ncol(c_ext)] <- tq
+      }
+    }
+  }
+  keep_orig <- all_tx[norm_map[all_tx] %in% rownames(c_ext)]
+  if (length(keep_orig) < 2L) return(data.frame())
+  nk <- unname(norm_map[keep_orig])
+  sub_m <- c_ext[nk, nk, drop = FALSE]
+  dimnames(sub_m) <- list(keep_orig, keep_orig)
+  sub_m <- 0.5 * (sub_m + t(sub_m)); diag(sub_m) <- 0.0
+  out_df <- cbind(data.frame(taxon = keep_orig, stringsAsFactors = FALSE), as.data.frame(round(sub_m, 6), check.names = FALSE))
+  rownames(out_df) <- NULL
+  out_df
+}
+
+evaluate_public_backbone_and_organellar <- function(pass_df, raw_geno_dir, out_dir, extra_taxa = character(0), parsed_dir = "") {
   dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
   bb <- load_public_packera_backbone(raw_geno_dir)
   n <- nrow(pass_df)
@@ -229,6 +269,15 @@ evaluate_public_backbone_and_organellar <- function(pass_df, raw_geno_dir, out_d
   sp_raw <- if (n > 0L && !is.na(sp_col)) as.character(pass_df[[sp_col]]) else rep(NA_character_, n)
   ex_clean <- as.character(extra_taxa[!is.na(extra_taxa) & nzchar(trimws(as.character(extra_taxa)))])
   uniq_tx <- unique(c(sp_raw[!is.na(sp_raw) & nzchar(trimws(sp_raw))], ex_clean))
+
+  bb_place_df <- data.frame()
+  for (p_dir in unique(Filter(function(d) !is.null(d) && nzchar(d) && dir.exists(d), c(out_dir, parsed_dir, raw_geno_dir)))) {
+    p_cand <- file.path(p_dir, "public_backbone_placement.csv")
+    if (file.exists(p_cand)) {
+      bb_place_df <- tryCatch(utils::read.csv(p_cand, stringsAsFactors = FALSE), error = function(e) data.frame())
+      if (nrow(bb_place_df) > 0L) break
+    }
+  }
 
   mo_tr <- bb$trees$MO; ap_tr <- bb$trees$ASTRALPro
   has_ape <- requireNamespace("ape", quietly = TRUE)
@@ -255,14 +304,25 @@ evaluate_public_backbone_and_organellar <- function(pass_df, raw_geno_dir, out_d
     }
     pt <- .match_phytop_taxon_metrics(ntx, bb$phytop_tables)
     clade_str <- if (isTRUE(m_info$present) && !is.na(m_info$sister)) {
-      sprintf("MO:%s+%s", ntx, m_info$sister)
+      .canonical_backbone_pair_str("MO", ntx, m_info$sister)
     } else if (isTRUE(a_info$present) && !is.na(a_info$sister)) {
-      sprintf("ASTRALPro:%s+%s", ntx, a_info$sister)
+      .canonical_backbone_pair_str("ASTRALPro", ntx, a_info$sister)
     } else NA_character_
+    mo_sis_out <- m_info$sister
+    if (is.na(clade_str) && nrow(bb_place_df) > 0L && "taxon_or_query" %in% names(bb_place_df)) {
+      phit <- which(tolower(.normalize_public_packera_taxon(bb_place_df$taxon_or_query)) == tolower(ntx))
+      if (length(phit) > 0L) {
+        ps <- as.character(bb_place_df$nearest_backbone_sister[phit[1L]])
+        if (!is.na(ps) && nzchar(trimws(ps))) {
+          mo_sis_out <- ps
+          clade_str <- .canonical_backbone_pair_str("Placed", ntx, ps)
+        }
+      }
+    }
     data.frame(
       taxon = tx, normalized_taxon = ntx,
       in_mo_backbone = isTRUE(m_info$present), in_astralpro_backbone = isTRUE(a_info$present),
-      public_backbone_clade = clade_str, mo_nearest_sister = m_info$sister,
+      public_backbone_clade = clade_str, mo_nearest_sister = mo_sis_out,
       astralpro_nearest_sister = a_info$sister, mo_astralpro_jaccard = jacc,
       mo_astralpro_concordant = conc_flag,
       public_phytop_ils_index = pt$ils, public_phytop_ih_index = pt$ih,
@@ -278,6 +338,11 @@ evaluate_public_backbone_and_organellar <- function(pass_df, raw_geno_dir, out_d
     stringsAsFactors = FALSE
   )
   .write_csv_safe(conc_df, file.path(out_dir, "public_backbone_concordance.csv"))
+
+  ref_tr_pat <- if (!is.null(mo_tr)) mo_tr else if (!is.null(ap_tr)) ap_tr else bb$trees$wASTRAL
+  coph_pat <- if (!is.null(mo_tr)) coph_mo else if (!is.null(ap_tr)) coph_ap else if (has_ape && !is.null(ref_tr_pat)) ape::cophenetic.phylo(ref_tr_pat) else NULL
+  pat_df <- .build_patristic_matrix_df(uniq_tx, ref_tr_pat, coph_pat, placement_df = bb_place_df)
+  if (nrow(pat_df) >= 2L) .write_csv_safe(pat_df, file.path(out_dir, "public_backbone_patristic_matrix.csv"))
 
   org_res <- .match_skimmed_organellar_11mers(raw_geno_dir, pass_df, min_containment = 0.80, min_shared_11mers = 80L, out_dir = out_dir)
   place_df <- org_res$placement_df
@@ -296,6 +361,7 @@ evaluate_public_backbone_and_organellar <- function(pass_df, raw_geno_dir, out_d
     public_its_match = if (n > 0L) org_res$public_its_match else character(0),
     waxy_lineage_match = if (n > 0L) org_res$waxy_lineage_match else character(0),
     combined_its_waxy_concordant = if (n > 0L) org_res$combined_its_waxy_concordant else logical(0),
-    backbone = bb, concordance_df = conc_df, placement_df = place_df, rogue_audit_df = rogue_audit_df
+    backbone = bb, concordance_df = conc_df, patristic_matrix_df = pat_df,
+    backbone_placement_df = bb_place_df, placement_df = place_df, rogue_audit_df = rogue_audit_df
   )
 }

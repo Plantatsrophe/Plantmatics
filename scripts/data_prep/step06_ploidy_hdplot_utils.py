@@ -257,24 +257,24 @@ def _load_paraloss1272_catalog(genomics_dir: Optional[Path]) -> Dict[str, Tuple[
         return {}
     gdir, fname = Path(genomics_dir), "public_packera_paraloss1272_loci.csv"
     cat_path = next((p for p in (gdir / "public_catalogs" / fname, gdir / fname) if p.is_file() and p.stat().st_size > 0), next((p for p in sorted(gdir.rglob(fname)) if p.is_file() and p.stat().st_size > 0), None))
-    if cat_path is None:
-        return {}
     catalog: Dict[str, Tuple[int, float]] = {}
+    if cat_path is not None:
+        try:
+            with open(cat_path, encoding="utf-8", newline="") as fh:
+                for row in csv.DictReader(fh):
+                    if not (lid := str(row.get("locus_id") or "").strip()): continue
+                    p_cls, raw_w = str(row.get("paralogy_class") or "").strip().lower(), str(row.get("locus_paralogy_weight") or "").strip()
+                    fb_wt = 1.5 if "single" in p_cls else (0.5 if any(k in p_cls for k in ("multi", "paralog")) else 1.0)
+                    try: wt = float(raw_w) if raw_w else fb_wt
+                    except ValueError: wt = fb_wt
+                    catalog[lid] = catalog[lid.lower()] = (1 if ("single" in p_cls or wt > 1.05) else 0, wt)
+        except Exception as exc:
+            logger.warning("Could not parse ParaLoss-1272 catalog %s: %s", cat_path, exc)
     try:
-        with open(cat_path, encoding="utf-8", newline="") as fh:
-            for row in csv.DictReader(fh):
-                if not (lid := str(row.get("locus_id") or "").strip()):
-                    continue
-                p_cls, raw_w = str(row.get("paralogy_class") or "").strip().lower(), str(row.get("locus_paralogy_weight") or "").strip()
-                fb_wt = 1.5 if "single" in p_cls else (0.5 if any(k in p_cls for k in ("multi", "paralog")) else 1.0)
-                try:
-                    wt = float(raw_w) if raw_w else fb_wt
-                except ValueError:
-                    wt = fb_wt
-                is_sc = 1 if ("single" in p_cls or wt > 1.05) else 0
-                catalog[lid] = catalog[lid.lower()] = (is_sc, wt)
+        from scripts.data_prep.step06_rad_paraloss_homology import load_rad_paraloss_map_entries
+        catalog.update(load_rad_paraloss_map_entries(gdir))
     except Exception as exc:
-        logger.warning("Could not parse ParaLoss-1272 catalog %s: %s", cat_path, exc)
+        logger.warning("Could not load RAD-ParaLoss homology map: %s", exc)
     return catalog
 
 
@@ -285,8 +285,10 @@ def _lookup_paraloss1272_locus(locus_id: str, catalog: Mapping[str, Tuple[int, f
     cands: List[str] = [raw] + [raw.split(sep, 1)[0] for sep in (":", ".") if sep in raw]
     if (no_pos := re.split(r"(?i)_pos(?:[\d_:-].*)?$", raw, maxsplit=1)[0]) and no_pos != raw:
         cands.append(no_pos)
-    if base := re.split(r"(?i)(?::|_pos|\.)", raw, maxsplit=1)[0]:
-        cands.append(base)
+    if base := re.split(r"(?i)(?::|_pos|\.)", raw, maxsplit=1)[0]: cands.append(base)
+    if "_" in raw and (pu := raw.split("_"))[0]:
+        if len(pu) >= 3 and pu[-1].isdigit(): cands.append("_".join(pu[:-1]))
+        cands.append(pu[0])
     for cand in cands:
         if (hit := catalog.get(cand) or catalog.get(cand.lower())) is not None:
             return True, int(hit[0]), float(hit[1])

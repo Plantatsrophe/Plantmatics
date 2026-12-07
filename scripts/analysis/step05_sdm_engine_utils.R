@@ -166,7 +166,7 @@ compute_continuous_boyce_index <- function(suitability_all, suitability_pres, n_
         if (cl_mode == "L") l_cache <- list(mm = mm, mm_fit = mm_fit, pf_base = pf_base, pf_fit = pf_fit, b_mu = b_mu, b_sd = b_sd)
         lam_grid <- rm_vals * mean(pf_base) * (sum_p_eff / max(1e-12, w_tot))
         lam_seq <- sort(unique(c(exp(seq(log(max(max(lam_grid) * 20.0, 1e-10)), log(max(min(lam_grid) * 0.99, 1e-12)), length.out = 50L)), lam_grid)), decreasing = TRUE)
-        fit_gl <- suppressWarnings(glmnet::glmnet(x = mm_fit, y = as.factor(p_ipp), family = "binomial", alpha = 1.0, standardize = FALSE, penalty.factor = pf_fit, lambda = lam_seq, weights = w_ipp, offset = off_ipp, thresh = 1e-5, maxit = 1500L))
+        fit_gl <- suppressWarnings(glmnet::glmnet(x = mm_fit, y = as.factor(p_ipp), family = stats::binomial(), alpha = 1.0, standardize = FALSE, penalty.factor = pf_fit, lambda = lam_seq, weights = w_ipp, offset = off_ipp, thresh = 1e-6, maxit = 1500L))
         if (is.null(fit_gl$beta) || ncol(fit_gl$beta) < 1L) stop("empty path")
         for (idx_rm in seq_along(rm_vals)) {
           bc <- .extract_glmnet_betas(fit_gl, lam_grid[idx_rm], colnames(mm)); sc <- .score_ipp_betas(mm, bc, p_ipp, w_bg, n_pres, compute_aicc = TRUE, offset_ipp = off_ipp)
@@ -194,7 +194,7 @@ compute_continuous_boyce_index <- function(suitability_all, suitability_pres, n_
       tryCatch({
         lam_r1 <- mean(l_cache$pf_base) * (sum_p_eff / max(1e-12, w_tot))
         lam_rs <- sort(unique(c(exp(seq(log(max(lam_r1 * 20.0, 1e-10)), log(max(lam_r1 * 0.99, 1e-12)), length.out = 25L)), lam_r1)), decreasing = TRUE)
-        fit_r <- suppressWarnings(glmnet::glmnet(x = l_cache$mm_fit, y = as.factor(p_ipp), family = "binomial", alpha = 0.0, standardize = FALSE, penalty.factor = l_cache$pf_fit, lambda = lam_rs, weights = w_ipp, offset = off_ipp, thresh = 1e-5, maxit = 1500L))
+        fit_r <- suppressWarnings(glmnet::glmnet(x = l_cache$mm_fit, y = as.factor(p_ipp), family = stats::binomial(), alpha = 0.0, standardize = FALSE, penalty.factor = l_cache$pf_fit, lambda = lam_rs, weights = w_ipp, offset = off_ipp, thresh = 1e-6, maxit = 1500L))
         if (!is.null(fit_r$beta) && ncol(fit_r$beta) >= 1L) {
           br <- .extract_glmnet_betas(fit_r, lam_r1, colnames(l_cache$mm)); sc_r <- .score_ipp_betas(l_cache$mm, br, p_ipp, w_bg, n_pres, compute_aicc = FALSE, offset_ipp = off_ipp)
           best <- list(cl_mode = "L", rm = 1.0, betas_all = br, b_mu = l_cache$b_mu, b_sd = l_cache$b_sd, k_nz = sc_r$k_nz, loglik_ipp = sc_r$loglik_ipp, aicc = NA_real_, eta_bg = sc_r$eta_bg, is_ridge = TRUE)
@@ -229,7 +229,7 @@ compute_continuous_boyce_index <- function(suitability_all, suitability_pres, n_
     glmnet::glmnet.control(factory = TRUE); lam_fb <- (10^seq(3.0, 0.0, length.out = 40L)) * (sum(w_ipp[p_ipp == 1L]) / sum(w_ipp))
     nf_fb <- min(5L, max(3L, as.integer(floor(min(n_pres, n_bg_ipp) / 2L)))); fid <- integer(length(p_ipp))
     fid[p_ipp == 1L] <- rep_len(seq_len(nf_fb), sum(p_ipp == 1L)); fid[p_ipp == 0L] <- rep_len(seq_len(nf_fb), sum(p_ipp == 0L))
-    cv_fit <- tryCatch(suppressWarnings(glmnet::cv.glmnet(x = Phi, y = as.factor(p_ipp), family = "binomial", standardize = TRUE, weights = w_ipp, offset = off_ipp, alpha = 0.85, lambda = lam_fb, foldid = fid, thresh = 1e-5, maxit = 1000L)), error = function(e) NULL)
+    cv_fit <- tryCatch(suppressWarnings(glmnet::cv.glmnet(x = Phi, y = as.factor(p_ipp), family = stats::binomial(), standardize = TRUE, weights = w_ipp, offset = off_ipp, alpha = 0.85, lambda = lam_fb, foldid = fid, thresh = 1e-6, maxit = 1000L)), error = function(e) NULL)
     if (!is.null(cv_fit)) {
       s_u <- if (is.finite(cv_fit$lambda.1se)) cv_fit$lambda.1se else cv_fit$lambda.min
       pr_tr <- if (has_off) stats::predict(cv_fit, newx = Phi, newoffset = rep(0.0, nrow(Phi)), s = s_u, type = "link") else stats::predict(cv_fit, newx = Phi, s = s_u, type = "link")

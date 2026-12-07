@@ -169,16 +169,16 @@ def match_best_public_lineage_with_metrics(
     if not q_kmers:
         return "", 0.0, 0
     ref_list, df_cnt = _ensure_ref_kmer_cache(ref_seeds, use_k, cache)
-    complete_refs = [(sp, rk, rl, p_its) for sp, rk, rl, p_its in ref_list if rl >= 125000] if is_plastome_q else []
+    plastome_refs = [(sp, rk, rl, p_its) for sp, rk, rl, p_its in ref_list if rl >= 20000] if is_plastome_q else []
     pure_its_refs = [(sp, rk, rl, p_its) for sp, rk, rl, p_its in ref_list if p_its] if (not is_plastome_q and len(seq) <= 5000) else []
-    pools = ((complete_refs, 0.10), (ref_list, 0.10)) if complete_refs else (((pure_its_refs, 0.10), (ref_list, 0.10)) if pure_its_refs else ((ref_list, 0.10),))
+    pools = ((plastome_refs, 0.10), (ref_list, 0.10)) if plastome_refs else (((pure_its_refs, 0.10), (ref_list, 0.10)) if pure_its_refs else ((ref_list, 0.10),))
     diag_best: Tuple[str, float, int] = ("", 0.0, 0)
     for pool, min_cov in pools:
         best_sp, best_sc, best_cont, best_n = "", (0.0, 0.0, 0.0), 0.0, 0
         for sp, r_kmers, rl, _ in pool:
             if len(shared := (q_kmers & r_kmers)) < min_i:
                 continue
-            denom = float(len(q_kmers) if is_plastome_q else min(len(q_kmers), len(r_kmers)))
+            denom = float(min(len(q_kmers), len(r_kmers)))
             if (cov_base := len(shared) / denom) < min_cov:
                 continue
             cov_key = round(cov_base, 4) if is_plastome_q else cov_base

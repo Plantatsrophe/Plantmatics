@@ -25,6 +25,7 @@ suppressPackageStartupMessages(for (pkg in c("MASS", "ggplot2", "optparse")) if 
 .src_s06d("analysis/step07_fsus_key_bridge.R", "build_validated_varietal_dichotomous_key_md_fsus")
 .src_s06d("analysis/step07_infraspecific_unify_utils.R", "run_stage06b_historical_resurrection")
 .src_s06d("figures/step07_infraspecific_figures.R", "render_infraspecific_resurrection_png")
+.src_s06d("analysis/step06_sampling_gap_utils.R", "build_genomic_sampling_gap_recommendations")
 
 .write_csv_atomic_s06d <- function(df_obj, path_out) {
   if (exists("write_packera_csv_atomic", mode = "function")) return(write_packera_csv_atomic(df_obj, path_out, use_dt = FALSE, na = ""))
@@ -78,6 +79,7 @@ adjudicate_lineage_ranks <- function(df, lin_res, oof_res, pair_df, key_df, foca
   ax1_v <- if (nzchar(ax1) && (ax1 %in% names(df))) suppressWarnings(as.numeric(df[[ax1]])) else rep(NA_real_, nrow(df))
   ax2_v <- if (nzchar(ax2) && (ax2 %in% names(df))) suppressWarnings(as.numeric(df[[ax2]])) else rep(NA_real_, nrow(df))
   gdi_v <- if ("coalescent_gdi" %in% names(df)) suppressWarnings(as.numeric(df$coalescent_gdi)) else rep(NA_real_, nrow(df))
+  if ("gdi_source" %in% names(df)) { gs6 <- tolower(trimws(.nz_s06d(df$gdi_source))); gdi_v[nzchar(gs6) & !(gs6 %in% c("nextrad_msc", "coassembled_nuclear_msc"))] <- NA_real_ }
   is_type_v <- if ("is_type_specimen" %in% names(df)) (!is.na(df$is_type_specimen) & as.logical(df$is_type_specimen)) else rep(FALSE, nrow(df))
   typ_bas_v <- if ("typified_basionym" %in% names(df)) .nz_s06d(df$typified_basionym) else rep("", nrow(df))
   nt_bas_v <- if ("nearest_type_niche_basionym" %in% names(df)) .nz_s06d(df$nearest_type_niche_basionym) else rep("", nrow(df))
@@ -283,9 +285,8 @@ main_stage06_diagnosability <- function() {
   .write_csv_atomic_s06d(key_df, file.path(out_reports, "dichotomous_key_character_table.csv"))
   .write_csv_atomic_s06d(diag_df[, c("candidate_lineage", "n_plants", "available_basionym", "recommended_rank"), drop = FALSE],
                          file.path(out_reports, "candidate_lineage_basionym_audit.csv"))
-  if (exists("maybe_write_stage6a_fsus_key_r", mode = "function") && !isTRUE(opts$demo)) {
-    maybe_write_stage6a_fsus_key_r(tq_out, diag_df, opts$focal_taxon, out_reports)
-  }
+  if (exists("maybe_write_stage6a_fsus_key_r", mode = "function") && !isTRUE(opts$demo)) maybe_write_stage6a_fsus_key_r(tq_out, diag_df, opts$focal_taxon, out_reports)
+  if (exists("build_genomic_sampling_gap_recommendations", mode = "function")) { s6_gap <- build_genomic_sampling_gap_recommendations(merged, focal_std = opts$focal_taxon, lineage_vec = lin_res$lineage, diag_df = diag_df); if (nrow(s6_gap) > 0L) .write_csv_atomic_s06d(s6_gap, file.path(out_reports, "stage06_genomic_sampling_gap_recommendations.csv")) }
 
   # Mirror Stage 3 summary tables and record Stage 6 pairwise D_edaph + OOF morph accuracy for cross-stage table
   for (fn_cp in c("gmm_bayes_factors_summary.csv", "gmm_bic_model_selection.csv")) {

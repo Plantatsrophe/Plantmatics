@@ -18,12 +18,19 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from scripts.core.config import resolve_max_workers
 from scripts.core.io_utils import default_http_get, to_text
+from scripts.data_prep.step06_biosample_voucher_utils import (
+    BIOSAMPLE_EXTRA_COLS,
+    enrich_sra_rows_with_biosample_vouchers,
+)
 
 _UA = "Plantmatics/1.0 (https://github.com/plantmatics; mailto:plantmatics@users.noreply.github.com)"
 _DEFAULT_PACKERA_TAXID = "189364"
 _PARALOSS_DIRECT_URLS = ("https://figshare.com/ndownloader/files/42046956",)
 _PARALOSS_FIGSHARE_ARTICLES = ("https://api.figshare.com/v2/articles/23982312", "https://api.figshare.com/v2/articles/24043458")
-SRA_MANIFEST_COLS = ("bioproject", "run_accession", "sample_accession", "scientific_name", "library_name", "specimen_voucher", "fastq_ftp", "fastq_bytes")
+SRA_MANIFEST_COLS = (
+    "bioproject", "run_accession", "sample_accession", "scientific_name",
+    "library_name", "specimen_voucher", "fastq_ftp", "fastq_bytes", *BIOSAMPLE_EXTRA_COLS,
+)
 PARALOSS_COLS = ("locus_id", "gene_family", "paralogy_class", "target_length_bp", "locus_paralogy_weight")
 
 
@@ -182,6 +189,8 @@ def fetch_ena_tax_tree_sra_rows(
         bp_batches = [_query_one_bp(bp) for bp in bps]
     for bp_rows in bp_batches:
         _add(bp_rows)
+    if rows:
+        enrich_sra_rows_with_biosample_vouchers(rows, ncbi_get_fn=ncbi_get_fn, http_get_fn=getter, max_workers=max_workers)
     return rows
 
 

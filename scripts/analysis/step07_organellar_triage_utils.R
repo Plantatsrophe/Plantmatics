@@ -59,13 +59,14 @@ hydrate_step07_organellar_placement_metrics <- function(df, opts = list()) {
   n <- nrow(df)
   metric_cols <- list(
     plastid_kmer_containment = NA_real_, plastid_shared_11mers = NA_integer_,
+    plastid_focal_in_ref_panel = NA_integer_, plastid_delta_over_conspecific = NA_real_,
     its_kmer_containment = NA_real_, its_shared_11mers = NA_integer_,
     waxy_kmer_containment = NA_real_, waxy_shared_11mers = NA_integer_
   )
   for (cn in names(metric_cols)) {
     if (!(cn %in% names(df))) {
       df[[cn]] <- rep(metric_cols[[cn]], n)
-    } else if (grepl("11mers$", cn)) {
+    } else if (grepl("(11mers|panel)$", cn)) {
       df[[cn]] <- suppressWarnings(as.integer(df[[cn]]))
     } else {
       df[[cn]] <- suppressWarnings(as.numeric(df[[cn]]))
@@ -98,6 +99,8 @@ hydrate_step07_organellar_placement_metrics <- function(df, opts = list()) {
   pop_cont <- if ("kmer_containment" %in% names(pop_df)) suppressWarnings(as.numeric(pop_df$kmer_containment)) else rep(NA_real_, nrow(pop_df))
   pop_k11 <- if ("n_shared_11mers" %in% names(pop_df)) suppressWarnings(as.integer(pop_df$n_shared_11mers)) else rep(NA_integer_, nrow(pop_df))
   pop_tx <- if ("best_match_taxon" %in% names(pop_df)) trimws(as.character(pop_df$best_match_taxon)) else rep(NA_character_, nrow(pop_df))
+  pop_fp <- if ("focal_in_ref_panel" %in% names(pop_df)) suppressWarnings(as.integer(pop_df$focal_in_ref_panel)) else rep(NA_integer_, nrow(pop_df))
+  pop_dc <- if ("delta_over_conspecific" %in% names(pop_df)) suppressWarnings(as.numeric(pop_df$delta_over_conspecific)) else rep(NA_real_, nrow(pop_df))
 
   locus_map <- list(
     plastid = c("plastid_kmer_containment", "plastid_shared_11mers", "public_plastome_match"),
@@ -122,6 +125,12 @@ hydrate_step07_organellar_placement_metrics <- function(df, opts = list()) {
     cur_tx <- ifelse(is.na(df[[cols[3L]]]), "", trimws(as.character(df[[cols[3L]]])))
     fill_t <- hit & !nzchar(cur_tx) & !is.na(pop_tx[l_idx[m]]) & nzchar(pop_tx[l_idx[m]])
     if (any(fill_t)) df[[cols[3L]]][fill_t] <- pop_tx[l_idx[m[fill_t]]]
+    if (loc == "plastid") {
+      fill_fp <- hit & is.na(df$plastid_focal_in_ref_panel) & !is.na(pop_fp[l_idx[m]])
+      if (any(fill_fp)) df$plastid_focal_in_ref_panel[fill_fp] <- pop_fp[l_idx[m[fill_fp]]]
+      fill_dc <- hit & !is.finite(df$plastid_delta_over_conspecific) & is.finite(pop_dc[l_idx[m]])
+      if (any(fill_dc)) df$plastid_delta_over_conspecific[fill_dc] <- pop_dc[l_idx[m[fill_dc]]]
+    }
   }
   df
 }
@@ -191,9 +200,18 @@ evaluate_step07_organellar_and_oop_signals <- function(df) {
   pred_k <- .canon_packera_key_r(geno_pred)
   given_k <- .canon_packera_key_r(given_sp)
 
-  pure_nuc <- (!is.finite(q12_v) & !is_adm) | (is.finite(q12_v) & (q12_v < 0.15))
+  cp_foc_panel <- num_col(c("plastid_focal_in_ref_panel"))
+  cp_delta <- num_col(c("plastid_delta_over_conspecific"))
+  hyb_cls_v <- chr_col(c("hybrid_generation_class"))
+  contemp_hyb <- is_adm | (is.finite(q12_v) & (q12_v >= 0.35)) | (!is.na(hyb_cls_v) & (hyb_cls_v %in% c("F1_Hybrid", "F2_Hybrid", "BC1_Parent_1", "BC1_Parent_2", "F2_Backcross", "Recent_Admixed")))
+  pure_nuc <- !contemp_hyb & (!is.finite(q12_v) | (q12_v < 0.15))
+  foc_panel_ok <- !is.finite(cp_foc_panel) | (cp_foc_panel >= 1)
+  margin_ok <- !is.finite(cp_delta) | (cp_delta >= 0.003)
+  east_donors <- c("packera aurea", "packera anonyma", "packera dubia", "packera obovata", "packera paupercula", "packera plattensis", "packera schweinitziana", "packera glabella", "packera millefolium", "packera serpenticola", "packera indecora", "packera pseudaurea", "packera crawfordii", "packera antennariifolia", "packera x memmingeri", "packera sanguisorboides", "packera layneae")
+  cohort_keys <- unique(.canon_packera_key_r(ref_taxa[.is_valid_packera_name_r(ref_taxa)]))
+  donor_plausible <- (cp_k %in% unique(c(cohort_keys, east_donors)))
   nuc_matches_cp <- (its_hq & (its_k == cp_k)) | (waxy_hq & (wx_k == cp_k))
-  ref_cytonuc_capture <- active_tier & qc_ok & cp_hq & .is_valid_packera_name_r(geno_pred) &
+  ref_cytonuc_capture <- active_tier & qc_ok & cp_hq & foc_panel_ok & donor_plausible & margin_ok & .is_valid_packera_name_r(geno_pred) &
     is.finite(geno_prob) & (geno_prob >= 0.80) & pure_nuc & (cp_k != pred_k) & !nuc_matches_cp
   ref_cytonuc_note <- ifelse(ref_cytonuc_capture, sprintf("cpDNA=%s (cont=%.2f, 11mers=%d)", cp_tx, cp_cont, as.integer(round(cp_k11))), "")
 

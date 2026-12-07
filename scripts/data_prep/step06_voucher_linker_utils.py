@@ -393,11 +393,16 @@ def _link_sample_to_voucher(
             fpid, fsp_eq = strip_smart_quotes(field_row["project_id"]), _canonical_taxon_equiv_key(field_row.get("species_standardized"))
             if not (sp_eq_main and fsp_eq and sp_eq_main != fsp_eq): probe_ids.extend([fpid, re.sub(r"-\d{8}$", "", fpid)])
         by_strip_cat, rec_entries = v_ctx["by_strip_cat"], v_ctx["rec_entries"]
+        _sur_tok = lambda txt: re.sub(r"[^a-z]", "", (str(txt or "").split(",")[0].split()[-1].lower() if str(txt or "").split(",")[0].split() else ""))
+        meta_sur = _sur_tok((user_meta or {}).get("recordedBy") or (user_meta or {}).get("collector") or (field_row or {}).get("collector"))
+        has_struct_tx = bool((parsed.get("taxon_code") or "").strip())
         for pid in probe_ids:
             if not (pid_c := strip_smart_quotes(pid).upper()): continue
             if cat_hits := by_strip_cat.get(pid_c):
                 return _ret_g1(_upgrade(cat_hits[0]), eff_g1_tier)
-            rec_hits = [v for rec_c, vsp_eq, v in rec_entries if (pid_c == rec_c or pid_c.startswith(rec_c + "-")) and not (sp_eq_main and vsp_eq and sp_eq_main != vsp_eq)]
+            if re.fullmatch(r"\d+", pid_c) and not meta_sur: continue
+            if not has_struct_tx and not meta_sur and not re.match(r"^(?:PAC|ERE)[A-Z0-9]{3,}", pid_c): continue
+            rec_hits = [v for rec_c, vsp_eq, v in rec_entries if (pid_c == rec_c or pid_c.startswith(rec_c + "-")) and not (sp_eq_main and vsp_eq and sp_eq_main != vsp_eq) and (not re.fullmatch(r"\d+", pid_c) or not meta_sur or _sur_tok(v.get("recordedBy")) == meta_sur)]
             if rec_hits:
                 exp_v: List[Mapping[str, Any]] = []; seen_c: set = set()
                 for rv in rec_hits:

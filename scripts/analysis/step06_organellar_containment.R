@@ -18,6 +18,17 @@ if (!exists("screen_public_fasta_outliers", mode = "function") || !exists(".empt
   )
   for (.oc_p in .oc_srcs) if (!is.na(.oc_p) && nzchar(.oc_p) && file.exists(.oc_p)) { source(.oc_p); break }
 }
+if (!exists("score_organellar_homologous_pool_r", mode = "function")) {
+  .oh_srcs <- c(
+    "scripts/analysis/step06_organellar_homology_utils.R",
+    "step06_organellar_homology_utils.R",
+    file.path(dirname(as.character(c(
+      sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)),
+      unlist(lapply(sys.frames(), function(fr) fr$ofile))
+    ))), "step06_organellar_homology_utils.R")
+  )
+  for (.oh_p in .oh_srcs) if (!is.na(.oh_p) && nzchar(.oh_p) && file.exists(.oh_p)) { source(.oh_p); break }
+}
 
 .find_organellar_file <- function(dirs, fname) {
   if (exists(".find_geno_file", mode = "function")) return(.find_geno_file(dirs, fname))
@@ -67,6 +78,7 @@ if (!exists("screen_public_fasta_outliers", mode = "function") || !exists(".empt
 }
 
 .empty_organellar_placement_df <- function() {
+  if (exists(".empty_organellar_placement_df_v2", mode = "function")) return(.empty_organellar_placement_df_v2())
   data.frame(
     genetic_sample_id = character(0), locus = character(0), best_match_taxon = character(0),
     best_ref_header = character(0), ref_source_file = character(0), n_shared_11mers = integer(0),
@@ -87,6 +99,10 @@ if (!exists("screen_public_fasta_outliers", mode = "function") || !exists(".empt
   } else if (is.character(sample_df)) {
     as.character(sample_df)
   } else character(0)
+  sample_sp_map <- character(0)
+  if (is.data.frame(sample_df) && all(c("genetic_sample_id", "species_standardized") %in% names(sample_df)) && nrow(sample_df) > 0L) {
+    sample_sp_map <- stats::setNames(as.character(sample_df$species_standardized), as.character(sample_df$genetic_sample_id))
+  }
   n_s <- length(sample_ids)
   search_dirs <- unique(Filter(
     function(d) !is.null(d) && nzchar(d) && dir.exists(d),
@@ -102,8 +118,6 @@ if (!exists("screen_public_fasta_outliers", mode = "function") || !exists(".empt
   )
   rows <- list(); audit_list <- list()
   min_c <- as.numeric(min_containment); min_sh <- as.integer(min_shared_11mers)
-  has_fm <- requireNamespace("fastmatch", quietly = TRUE)
-  cnt_in <- if (has_fm) function(q, r) sum(fastmatch::fmatch(q, r, nomatch = 0L) > 0L) else function(q, r) sum(match(q, r, nomatch = 0L) > 0L)
   use_par <- exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")
   for (sp in locus_specs) {
     ref_list <- list(); ref_sig <- character(0)
@@ -139,38 +153,7 @@ if (!exists("screen_public_fasta_outliers", mode = "function") || !exists(".empt
     for (qf_cand in sp$qfiles) { qp <- .find_organellar_file(search_dirs, qf_cand); if (nzchar(qp)) break }
     qdf <- .read_fasta_named(qp)
     if (nrow(qdf) == 0L || nrow(refs) == 0L) next
-    r_len <- vapply(r_km, length, integer(1L)); valid_r <- which(r_len > 0L)
-    if (length(valid_r) == 0L) next
-    bal_pat <- "^(AC.{3}GT|GT.{3}AC|TG.{3}CA|CA.{3}TG)"
-    r_sk <- lapply(seq_along(r_km), function(ri) if (r_len[ri] > 6000L) r_km[[ri]][grepl(bal_pat, r_km[[ri]])] else r_km[[ri]])
-    r_sk_len <- vapply(r_sk, length, integer(1L))
-    if (has_fm) for (ri in valid_r) { if (r_len[ri] >= 3L) fastmatch::fmatch("", r_km[[ri]], nomatch = 0L); if (r_sk_len[ri] >= 3L) fastmatch::fmatch("", r_sk[[ri]], nomatch = 0L) }
-    eval_q <- function(qi) {
-      sid <- sub("\\|.*$", "", sub("[[:space:]].*$", "", qdf$header[qi]))
-      if (n_s > 0L && !(sid %in% sample_ids)) return(NULL)
-      qf <- .kmers_11(qdf$seq[qi]); qr <- .kmers_11(.revcomp_seq(qdf$seq[qi]))
-      q_len <- length(qf); if (q_len < 3L) return(NULL)
-      use_q_sk <- q_len > 6000L
-      qf_u <- if (use_q_sk) qf[grepl(bal_pat, qf)] else qf; qr_u <- if (use_q_sk) qr[grepl(bal_pat, qr)] else qr
-      q_eff <- length(qf_u); if (q_eff < 3L) { qf_u <- qf; qr_u <- qr; q_eff <- q_len; use_q_sk <- FALSE }
-      best <- list(score = -1, sh = 0L, cont = 0.0, jac = 0.0, ri = NA_integer_)
-      for (ri in valid_r) {
-        rk <- if (use_q_sk) r_sk[[ri]] else r_km[[ri]]; rl <- if (use_q_sk) r_sk_len[ri] else r_len[ri]
-        if (rl < 3L) next
-        sh <- max(cnt_in(qf_u, rk), cnt_in(qr_u, rk)); if (sh < 3L) next
-        cont <- sh / q_eff; if (cont < 0.05) next
-        jac <- sh / (q_eff + rl - sh); sc <- cont + 1e-4 * jac
-        if (sc > best$score) best <- list(score = sc, sh = as.integer(sh), cont = cont, jac = jac, ri = ri)
-      }
-      if (is.na(best$ri)) return(NULL)
-      gate_pass <- as.integer(is.finite(best$cont) && best$cont >= min_c && as.integer(best$sh) >= min_sh)
-      data.frame(genetic_sample_id = sid, locus = sp$locus, best_match_taxon = refs$taxon[best$ri],
-                 best_ref_header = refs$header[best$ri], ref_source_file = refs$ref_source[best$ri],
-                 n_shared_11mers = as.integer(best$sh), kmer_containment = round(best$cont, 4),
-                 kmer_jaccard = round(best$jac, 4), containment_gate_pass = gate_pass, stringsAsFactors = FALSE)
-    }
-    nw_q <- if (use_par && nrow(qdf) >= 8L) resolve_packera_workers(64L, nrow(qdf)) else 1L
-    q_res <- Filter(Negate(is.null), if (nw_q > 1L) packera_mclapply(seq_len(nrow(qdf)), eval_q, mc.cores = nw_q) else lapply(seq_len(nrow(qdf)), eval_q))
+    q_res <- score_organellar_homologous_pool_r(qdf, refs, r_km, sp$locus, sample_ids, sample_sp_map, min_c = min_c, min_sh = min_sh, use_par = use_par)
     if (length(q_res) > 0L) rows <- c(rows, q_res)
   }
   res_df <- if (length(rows) > 0L) do.call(rbind, rows) else .empty_organellar_placement_df()

@@ -23,6 +23,7 @@ from scripts.core.io_utils import (
     http_request_bytes,
     load_dotenv_defaults,
 )
+from scripts.data_prep.step06_dryad_alignment_bundle import package_dryad_nuclear_alignments
 
 _UA = "Plantmatics/1.0 (https://github.com/plantmatics; mailto:plantmatics@users.noreply.github.com)"
 _DRYAD_DOI = "doi%3A10.5061%2Fdryad.bg79cnppn"
@@ -193,10 +194,16 @@ def _fetch_dryad_packera_files(
         with ThreadPoolExecutor(max_workers=n_un) as pool: unpacked = list(pool.map(_verify_and_unpack, staged_zips))
     else: unpacked = [_verify_and_unpack(zp) for zp in staged_zips]
     n_extracted = 0
+    _gt_aliases = {"public_packera_MO_concat_best.fasta": "public_packera_MO_genetrees.tre", "public_packera_1to1_concat_best.fasta": "public_packera_1to1_genetrees.tre"}
     for zp, unpack_dir in unpacked:
         for fp in sorted(unpack_dir.rglob("*")):
             if fp.is_file() and (out_name := _route_dryad_file(fp, zp.name)):
                 atomic_save_fn(genomics_dir, out_name, fp, force=force); n_extracted += 1
+                if (alias := _gt_aliases.get(out_name)) and detect_dryad_file_kind(fp) == "multi_newick_genetrees":
+                    atomic_save_fn(genomics_dir, alias, fp, force=force); n_extracted += 1
+        if zp.name.lower() == "alignment_files.zip":
+            arc_res = package_dryad_nuclear_alignments(unpack_dir, genomics_dir, atomic_save_fn=atomic_save_fn, force=force)
+            n_extracted += int(arc_res.get("n_loci_bundled", 0) > 0) + int(arc_res.get("n_targets_written", 0) > 0)
     return status, n_extracted
 
 

@@ -73,6 +73,8 @@ _NCBI_LOCK = threading.Lock()
 _PUBLIC_NUCLEAR_BACKBONE_FILES = frozenset({
     "public_packera_MO_Astral_lpp.tre", "public_packera_ASTRALPro_Astral_lpp.tre",
     "public_packera_wASTRAL_Astral_lpp.tre", "public_packera_MO_concat_best.fasta", "public_packera_1to1_concat_best.fasta",
+    "public_packera_MO_genetrees.tre", "public_packera_1to1_genetrees.tre",
+    "public_packera_hybseq_loci.tar.gz", "public_packera_paralog_reference.fasta",
 })
 _PUBLIC_ORGANELLAR_LOCI_FILES = frozenset({
     "public_packera_111mapping_plastomes.fasta", "public_packera_111mapping_plastomes.tre",

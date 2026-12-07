@@ -246,7 +246,7 @@ def _global_vcf_cache_path(
         except OSError:
             return None
     v_sig = "|".join(f"{v.get('catalogNumber','')}:{v.get('species_standardized','')}:{v.get('is_centroid_or_inst_coord','')}:{v.get('coord_quarantine_reason','')}:{v.get('concept_synonymy_status','')}:{v.get('is_open_or_hybrid_concept','')}:{v.get('type_status','')}:{v.get('typified_basionym','')}:{v.get('coordinateUncertainty','')}" for v in vouchers[:200])
-    h.update(f"step06_v7|{min_hq_reads}|{max_missing_rate}|{paralog_ho_threshold}|{hdplot_d_threshold}|{len(vouchers)}|{len(db_priors.get('by_taxon', {}))}|{v_sig}".encode("utf-8"))
+    h.update(f"step06_v8|{min_hq_reads}|{max_missing_rate}|{paralog_ho_threshold}|{hdplot_d_threshold}|{len(vouchers)}|{len(db_priors.get('by_taxon', {}))}|{v_sig}".encode("utf-8"))
     return Path(tempfile.gettempdir()) / "plantmatics_step06_vcf_cache" / f"{h.hexdigest()[:24]}.pkl"
 
 
@@ -441,55 +441,49 @@ def run_genomic_ingestion(
 
     samples_csv = out_dir / "parsed_genomic_samples.csv"
     (pd.DataFrame(records) if records else pd.DataFrame(columns=list(_EMPTY_SAMPLE_COLS))).to_csv(samples_csv, index=False)
+    if assets.has_genetic_payload and records:
+        try:
+            from scripts.data_prep.step06_rad_paraloss_homology import place_unrepresented_nextrad_taxa_on_backbone
+            place_unrepresented_nextrad_taxa_on_backbone(genomics_dir, out_dir, parsed_samples_csv=samples_csv)
+        except Exception: pass
     manifest = {
         "genomics_dir": str(genomics_dir), "out_dir": str(out_dir), "parsed_samples_csv": str(samples_csv),
         "allele_dosage_tsv": str(dosage_out_path) if dosage_out_path.exists() else None,
         "hdplot_diagnostics_tsv": str(hdplot_out_path) if hdplot_out_path.exists() else None,
         "locus_weights_tsv": str(weights_out_path) if weights_out_path.exists() else None,
         "tier_manifest_json": str(tier_manifest_path) if tier_manifest_path and tier_manifest_path.exists() else None,
-        "active_genomic_tier": active_tier,
-        "tree_files": [str(p) for p in assets.tree_files], "alignment_files": [str(p) for p in assets.alignment_files],
-        "organellar_files": [str(p) for p in assets.organellar_files], "public_reference_files": [str(p) for p in assets.public_reference_files],
-        "admixture_q_files": [str(p) for p in assets.admixture_q_files],
+        "active_genomic_tier": active_tier, "tree_files": [str(p) for p in assets.tree_files],
+        "alignment_files": [str(p) for p in assets.alignment_files], "organellar_files": [str(p) for p in assets.organellar_files],
+        "public_reference_files": [str(p) for p in assets.public_reference_files], "admixture_q_files": [str(p) for p in assets.admixture_q_files],
         "n_samples_total": len(records), "n_samples_pass": int(sum(1 for r in records if r.get("geno_quality_pass") == 1)),
         "n_loci_raw": n_loci_raw, "n_loci_retained": n_loci_retained,
     }
     (out_dir / "genomic_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-
     if conn is not None:
         try:
             if not demo and records: upsert_genomic_samples(conn, records, preserve_existing_on_null=True)
-        finally:
-            conn.close()
-
+        finally: conn.close()
     logger.info("Ingested %d genomic samples (%d QC-passing, %d/%d singleton loci retained after HDplot H<=%.2f, |D|<=%.1f).", manifest["n_samples_total"], manifest["n_samples_pass"], n_loci_retained, n_loci_raw, paralog_ho_threshold, hdplot_d_threshold)
     return {"status": "ingested", **manifest}
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     gcfg = resolve_genomics_config()
-    parser = argparse.ArgumentParser(description="Ingest staged genomic data into Packera Tier A SQLite.")
-    parser.add_argument("--genomics-dir", type=Path, default=PROJECT_ROOT / "data" / "genomics")
-    parser.add_argument("--out-dir", type=Path, default=PROJECT_ROOT / "outputs" / "reports")
-    parser.add_argument("--db-path", "--db", dest="db_path", type=Path, default=None)
-    parser.add_argument("--vouchers", type=Path, default=None)
-    parser.add_argument("--focal-taxon", type=str, default=None)
-    parser.add_argument("--intraspecific-mode", action="store_true", default=False)
-    parser.add_argument("--genomic-tier", default="legacy", choices=("legacy", "auto", "tier1", "tier2", "tier3", "tier4"))
-    parser.add_argument("--min-hq-reads", type=int, default=int(gcfg["min_hq_reads"]))
-    parser.add_argument("--max-missing", type=float, default=float(gcfg["max_missing_rate"]))
-    parser.add_argument("--paralog-ho", type=float, default=float(gcfg["paralog_ho_threshold"]))
-    parser.add_argument("--hdplot-d", type=float, default=float(gcfg["hdplot_d_threshold"]))
-    parser.add_argument("--demo", action="store_true")
-    parser.add_argument("--check-only", action="store_true", help="Print HAS_GENOMIC_INPUTS=0/1 and exit 0 cleanly.")
-    parser.add_argument("--check-dynamic", action="store_true", help="Print HAS_DYNAMIC_GENOMIC_INPUTS=0/1 and exit 0 cleanly.")
-    args = parser.parse_args(list(argv) if argv is not None else None)
-    if args.check_only:
-        print(f"HAS_GENOMIC_INPUTS={1 if discover_genomic_inputs(args.genomics_dir).has_genetic_payload else 0}"); return 0
+    p = argparse.ArgumentParser(description="Ingest staged genomic data into Packera Tier A SQLite.")
+    p.add_argument("--genomics-dir", type=Path, default=PROJECT_ROOT / "data" / "genomics")
+    p.add_argument("--out-dir", type=Path, default=PROJECT_ROOT / "outputs" / "reports")
+    p.add_argument("--db-path", "--db", dest="db_path", type=Path, default=None)
+    p.add_argument("--vouchers", type=Path, default=None); p.add_argument("--focal-taxon", type=str, default=None)
+    p.add_argument("--intraspecific-mode", action="store_true", default=False)
+    p.add_argument("--genomic-tier", default="legacy", choices=("legacy", "auto", "tier1", "tier2", "tier3", "tier4"))
+    p.add_argument("--min-hq-reads", type=int, default=int(gcfg["min_hq_reads"])); p.add_argument("--max-missing", type=float, default=float(gcfg["max_missing_rate"]))
+    p.add_argument("--paralog-ho", type=float, default=float(gcfg["paralog_ho_threshold"])); p.add_argument("--hdplot-d", type=float, default=float(gcfg["hdplot_d_threshold"]))
+    p.add_argument("--demo", action="store_true"); p.add_argument("--check-only", action="store_true"); p.add_argument("--check-dynamic", action="store_true")
+    args = p.parse_args(list(argv) if argv is not None else None)
+    if args.check_only: print(f"HAS_GENOMIC_INPUTS={1 if discover_genomic_inputs(args.genomics_dir).has_genetic_payload else 0}"); return 0
     if args.check_dynamic:
         assets = discover_genomic_inputs(args.genomics_dir)
-        ok = assets.has_genetic_payload or has_valid_public_genomic_records(assets) or bool(args.focal_taxon) or bool(args.vouchers and Path(args.vouchers).is_file())
-        print(f"HAS_DYNAMIC_GENOMIC_INPUTS={1 if ok else 0}"); return 0
+        print(f"HAS_DYNAMIC_GENOMIC_INPUTS={1 if (assets.has_genetic_payload or has_valid_public_genomic_records(assets) or bool(args.focal_taxon) or bool(args.vouchers and Path(args.vouchers).is_file())) else 0}"); return 0
     run_genomic_ingestion(args.genomics_dir, args.out_dir, db_path=args.db_path, min_hq_reads=args.min_hq_reads, max_missing_rate=args.max_missing, paralog_ho_threshold=args.paralog_ho, hdplot_d_threshold=args.hdplot_d, demo=bool(args.demo), vouchers_csv=args.vouchers, focal_taxon=args.focal_taxon, intraspecific_mode=bool(args.intraspecific_mode), genomic_tier=args.genomic_tier)
     return 0
 

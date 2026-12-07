@@ -373,6 +373,30 @@ class TestParallelThreadScaling(unittest.TestCase):
             norm_j = lambda cmd: tuple("N" if i > 0 and cmd[i - 1] == "-j" else tok for i, tok in enumerate(cmd))
             self.assertEqual([norm_j(c) for c in calls_1], [norm_j(c) for c in calls_4])
 
+        # Verify 1-vs-4 parity for RAD-ParaLoss homology mapping + bare-integer collision block + BioSample enrichment
+        from scripts.data_prep.step06_biosample_voucher_utils import enrich_sra_rows_with_biosample_vouchers, is_verified_public_voucher_token
+        from scripts.data_prep.step06_rad_paraloss_homology import map_rad_contigs_to_paraloss
+        from scripts.data_prep.step06_voucher_linker_utils import _link_sample_to_voucher
+        self.assertFalse(is_verified_public_voucher_token("4625"))
+        self.assertTrue(is_verified_public_voucher_token("4625", collector="G. B. Ownbey"))
+        v_own = [{"catalogNumber": "MIN_628171", "recordNumber": "4625", "recordedBy": "Gerald B. Ownbey", "species_standardized": "Packera aurea", "determiner_tier": "Tier_1_Gold"}]
+        self.assertIsNone(_link_sample_to_voucher("4625", {"taxon_code": None, "species_standardized": "Packera aurea", "population_id": None}, None, None, v_own)["catalogNumber"])
+        self.assertEqual(_link_sample_to_voucher("4625", {"taxon_code": None, "species_standardized": "Packera aurea", "population_id": None}, {"recordedBy": "Ownbey"}, None, v_own)["catalogNumber"], "MIN_628171")
+        bs_rows = [{"sample_accession": f"SAMN00000{i}", "specimen_voucher": ""} for i in range(1, 5)]
+        bs_xml = lambda ep, prm: "<BioSampleSet>" + "".join(f'<BioSample accession="SAMN00000{u}"><Attributes><Attribute attribute_name="specimen_voucher">NCU:{u}</Attribute></Attributes></BioSample>' for u in str(prm["id"]).split(",")) + "</BioSampleSet>"
+        e1 = enrich_sra_rows_with_biosample_vouchers([dict(r) for r in bs_rows], ncbi_get_fn=bs_xml, max_workers=1, batch_size=1)
+        e4 = enrich_sra_rows_with_biosample_vouchers([dict(r) for r in bs_rows], ncbi_get_fn=bs_xml, max_workers=4, batch_size=1)
+        self.assertEqual(e1, e4); self.assertEqual(e1[0]["specimen_voucher"], "NCU:1")
+        with tempfile.TemporaryDirectory() as td_h:
+            gd = Path(td_h) / "g"; (gd / "snpsaurus_nextrad").mkdir(parents=True); (gd / "public_nuclear_backbone").mkdir(parents=True)
+            s_a, s_b = "ACGTTGCATGCA" * 8, "GGCCAATTAACC" * 8
+            (gd / "public_nuclear_backbone" / "public_packera_paralog_reference.fasta").write_text(f">LOC_A|paralogy_class=single_copy|weight=1.5\n{s_a}\n>LOC_B|paralogy_class=multi_copy|weight=0.5\n{s_b}\n", encoding="utf-8")
+            (gd / "snpsaurus_nextrad" / "ref_packera.fasta").write_text(f">RAD_1\n{s_a[:75]}\n>RAD_2\n{s_b[:75]}\n", encoding="utf-8")
+            m1 = map_rad_contigs_to_paraloss(gd, out_tsv=Path(td_h) / "m1.tsv", max_workers=1, force=True, use_fallback=True)
+            m4 = map_rad_contigs_to_paraloss(gd, out_tsv=Path(td_h) / "m4.tsv", max_workers=4, force=True, use_fallback=True)
+            self.assertEqual((m1["n_single_copy"], m1["n_multi_copy"]), (1, 1))
+            self.assertEqual((Path(td_h) / "m1.tsv").read_text(encoding="utf-8"), (Path(td_h) / "m4.tsv").read_text(encoding="utf-8"))
+
     @unittest.skipIf(SKIP_R_COND, SKIP_R_REASON)
     def test_r_worker_cap_fork_guard_and_all_stage_1_vs_n_parity(self) -> None:
         wk = self._r_res["workers"]

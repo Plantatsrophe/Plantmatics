@@ -97,6 +97,8 @@ def _run_warm_r_organellar_suite() -> Dict[str, Any]:
                 cap_hq$geno_predicted_taxon <- "Packera dubia"; cap_hq$geno_posterior_prob <- 0.94
                 cap_hq$interspecific_ancestry_q12 <- 0.04; cap_hq$public_plastome_match <- "Packera aurea"
                 cap_low <- cap_hq; cap_low$catalogNumber <- "CAP_LOW"; cap_low$genetic_sample_id <- "G_CAP_LOW"
+                cap_west <- cap_hq; cap_west$catalogNumber <- "CAP_WEST"; cap_west$genetic_sample_id <- "G_CAP_WEST"; cap_west$public_plastome_match <- "Packera werneriifolia"
+                cap_miss <- cap_hq; cap_miss$catalogNumber <- "CAP_MISS"; cap_miss$genetic_sample_id <- "G_CAP_MISS"
 
                 hyb_hq <- m_df[1L, ]; hyb_hq$catalogNumber <- "HYB_HQ"; hyb_hq$genetic_sample_id <- "G_HYB_HQ"
                 hyb_hq$species_raw <- "Packera dubia x Packera anonyma"; hyb_hq$PC1 <- 0.0; hyb_hq$PC2 <- 0.0
@@ -112,14 +114,15 @@ def _run_warm_r_organellar_suite() -> Dict[str, Any]:
                 hyb_dnr$cda_second_taxon <- "Packera aurea"; hyb_dnr$cda_second_posterior_prob <- 0.48
                 hyb_dnr$public_plastome_match <- "Packera dubia"; hyb_dnr$public_its_match <- "Packera anonyma"
 
-                full_m <- rbind(m_df, cap_hq, cap_low, hyb_hq, hyb_low, hyb_dnr)
+                full_m <- rbind(m_df, cap_hq, cap_low, cap_west, cap_miss, hyb_hq, hyb_low, hyb_dnr)
                 attr(full_m, "step07_cytology_executed") <- TRUE
                 pop_m <- data.frame(
-                  genetic_sample_id = c("G_CAP_HQ", "G_CAP_LOW", "G_HYB_HQ", "G_HYB_HQ", "G_HYB_LOWCP", "G_HYB_DONOR", "G_HYB_DONOR"),
-                  locus = c("plastid", "plastid", "plastid", "its", "plastid", "plastid", "its"),
-                  best_match_taxon = c("Packera aurea", "Packera aurea", "Packera anonyma", "Packera dubia", "Packera anonyma", "Packera dubia", "Packera anonyma"),
-                  n_shared_11mers = c(150L, 40L, 140L, 120L, 140L, 130L, 130L),
-                  kmer_containment = c(0.92, 0.55, 0.91, 0.89, 0.30, 0.90, 0.90), stringsAsFactors = FALSE
+                  genetic_sample_id = c("G_CAP_HQ", "G_CAP_LOW", "G_CAP_WEST", "G_CAP_MISS", "G_HYB_HQ", "G_HYB_HQ", "G_HYB_LOWCP", "G_HYB_DONOR", "G_HYB_DONOR"),
+                  locus = c("plastid", "plastid", "plastid", "plastid", "plastid", "its", "plastid", "plastid", "its"),
+                  best_match_taxon = c("Packera aurea", "Packera aurea", "Packera werneriifolia", "Packera aurea", "Packera anonyma", "Packera dubia", "Packera anonyma", "Packera dubia", "Packera anonyma"),
+                  n_shared_11mers = c(150L, 40L, 400L, 150L, 140L, 120L, 140L, 130L, 130L),
+                  kmer_containment = c(0.92, 0.55, 0.99, 0.92, 0.91, 0.89, 0.30, 0.90, 0.90),
+                  focal_in_ref_panel = c(1L, 1L, 1L, 0L, 1L, 1L, 1L, 1L, 1L), stringsAsFactors = FALSE
                 )
                 res_m <- apply_taxonomic_decision_matrix(full_m, opts = list(organellar_placement_df = pop_m))
                 pick_row <- function(d, cid) as.list(d[d$catalogNumber == cid, c("taxonomic_status_call", "recommended_determination", "taxonomic_treatment_subtype", "hybrid_parent_1", "hybrid_parent_2", "synthesis_rationale"), drop = FALSE][1L, ])
@@ -129,6 +132,7 @@ def _run_warm_r_organellar_suite() -> Dict[str, Any]:
                   s1_clean_sub = as.character(res_s1_clean$taxonomic_treatment_subtype), s1_conf_sub = as.character(res_s1_conf$taxonomic_treatment_subtype),
                   stg1_row = pick_row(res_s1_conf, "STG1_MISID"), oop_row = pick_row(res_s1_conf, "OOP_QRY"),
                   cap_hq = pick_row(res_m, "CAP_HQ"), cap_low = pick_row(res_m, "CAP_LOW"),
+                  cap_west = pick_row(res_m, "CAP_WEST"), cap_miss = pick_row(res_m, "CAP_MISS"),
                   hyb_hq = pick_row(res_m, "HYB_HQ"), hyb_low = pick_row(res_m, "HYB_LOWCP"), hyb_dnr = pick_row(res_m, "HYB_DONOR")
                 )
                 writeLines(jsonlite::toJSON(out_obj, auto_unbox = TRUE), "{out_json}")
@@ -209,6 +213,8 @@ class TestStep07OrganellarTriage(unittest.TestCase):
         self.assertIn("cpDNA=Packera aurea", cap_hq["synthesis_rationale"])
         self.assertNotIn("Ancient Introgression / Organellar Capture", cap_low["synthesis_rationale"])
         self.assertNotIn("cpDNA=Packera aurea", cap_low["synthesis_rationale"])
+        self.assertNotIn("Ancient Introgression / Organellar Capture", self.r_data["cap_west"]["synthesis_rationale"])
+        self.assertNotIn("Ancient Introgression / Organellar Capture", self.r_data["cap_miss"]["synthesis_rationale"])
         self.assertEqual(self.r_data["hyb_dnr"]["taxonomic_treatment_subtype"], "Hybrid_Introgressant")
         self.assertEqual(self.r_data["hyb_dnr"]["hybrid_parent_2"], "Packera anonyma")
 

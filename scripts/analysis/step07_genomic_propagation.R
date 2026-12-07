@@ -15,7 +15,8 @@ propagate_exsiccatae_isoduplicates <- function(df, ga_df = NULL) {
   g1_tiers <- c("G1_Direct_Voucher", "G1_Exsiccatae_Isoduplicate")
   if (!is.null(ga_df) && is.data.frame(ga_df) && nrow(ga_df) > 0L && "catalogNumber" %in% names(df) && any(c("catalogNumber", "linked_catalog_number") %in% names(ga_df))) {
     ga_tier <- .pick_chr_prop(ga_df, c("geno_linkage_tier", "linkage_tier"), ""); ga_cat <- trimws(.pick_chr_prop(ga_df, c("catalogNumber", "linked_catalog_number"), ""))
-    ga_keep <- (ga_tier %in% g1_tiers) & nzchar(ga_cat) & .pick_bool_prop(ga_df, c("geno_quality_pass", "qc_pass"), FALSE)
+    ga_mp <- tolower(trimws(.pick_chr_prop(ga_df, "marker_platform", "")))
+    ga_keep <- (ga_tier %in% g1_tiers) & !(ga_mp %in% c("hybseq_targetcapture", "sanger_barcode")) & nzchar(ga_cat) & .pick_bool_prop(ga_df, c("geno_quality_pass", "qc_pass"), FALSE)
     if (any(ga_keep)) {
       ga_sub <- ga_df[ga_keep, , drop = FALSE]; ga_sub_t <- ga_tier[ga_keep]; ga_sub_c <- ga_cat[ga_keep]
       ga_p <- .pick_num_prop(ga_sub, c("geno_posterior_prob", "posterior_prob")); ga_p[!is.finite(ga_p)] <- -Inf
@@ -70,9 +71,9 @@ resolve_tier0_anchor_overrides <- function(df) {
   pred <- trimws(.pick_chr_prop(df, "geno_predicted_taxon", "")); sp <- trimws(.pick_chr_prop(df, "species_standardized", ""))
   prob <- .pick_num_prop(df, "geno_posterior_prob"); q12 <- .pick_num_prop(df, "interspecific_ancestry_q12")
   margin <- if ("geno_margin" %in% names(df)) suppressWarnings(as.numeric(df$geno_margin)) else rep(NA_real_, n)
-  is_t0 <- !clean_type & !quar & (tier %in% c("G1_Direct_Voucher", "G1_Exsiccatae_Isoduplicate")) & qc & !adm & !nov &
+  is_t0 <- !clean_type & !quar & (tier %in% c("G1_Direct_Voucher", "G1_Exsiccatae_Isoduplicate")) & !(tolower(trimws(.pick_chr_prop(df, "marker_platform", ""))) %in% c("hybseq_targetcapture", "sanger_barcode")) & qc & !adm & !nov &
     is.finite(prob) & (prob >= 0.85) & (is.na(margin) | margin >= 0.40) & nzchar(pred) & (pred != "Unknown")
-  evict <- !clean_type & (tier %in% c("G1_Direct_Voucher", "G1_Exsiccatae_Isoduplicate")) & qc &
+  evict <- !clean_type & (tier %in% c("G1_Direct_Voucher", "G1_Exsiccatae_Isoduplicate")) & !(tolower(trimws(.pick_chr_prop(df, "marker_platform", ""))) %in% c("hybseq_targetcapture", "sanger_barcode")) & qc &
     ((nzchar(pred) & (pred != "Unknown") & (pred != sp) & is.finite(prob) & (prob >= 0.85)) | (is.finite(q12) & (q12 >= 0.35)) | (adm & !is.finite(q12)))
   list(is_tier0_dna_anchor = is_t0, evict_from_given_anchor = evict, rectified_taxon = ifelse(is_t0, pred, sp), tier0_weight = ifelse(is_t0, 4.0, NA_real_))
 }
@@ -281,8 +282,9 @@ propagate_cluster_gdi_governance <- function(df, gdi_df = NULL, morph_X = NULL, 
   eco_l3 <- trimws(.pick_chr_prop(df, c("ecoregion_l3_code", "epa_ecoregion_l3", "NA_L3CODE", "regional_group"), ""))
   mcl_col <- ifelse(is.finite(gmm_v) & nzchar(sp) & sp != "Unknown", paste(sp, as.integer(gmm_v), eco_v, sep = "||"), "")
   g12_tiers <- c("G1_Direct_Voucher", "G1_Exsiccatae_Isoduplicate", "G2_Population_Voucher_Proxy")
-  gdi_cls_v <- .pick_chr_prop(df, "gdi_classification", "")
-  src_ok <- (tier %in% g12_tiers) & qc & !adm & is.finite(g_col) & !grepl("Undetermined|Budding|Bottleneck", gdi_cls_v, ignore.case = TRUE) & nzchar(pred) & (pred != "Unknown")
+  gdi_cls_v <- .pick_chr_prop(df, "gdi_classification", ""); gdi_src_df <- tolower(trimws(.pick_chr_prop(df, "gdi_source", "")))
+  mp_df <- tolower(trimws(.pick_chr_prop(df, "marker_platform", "")))
+  src_ok <- (tier %in% g12_tiers) & !(mp_df %in% c("hybseq_targetcapture", "sanger_barcode")) & (!nzchar(gdi_src_df) | gdi_src_df %in% c("nextrad_msc", "coassembled_nuclear_msc")) & qc & !adm & is.finite(g_col) & !grepl("Undetermined|Budding|Bottleneck", gdi_cls_v, ignore.case = TRUE) & nzchar(pred) & (pred != "Unknown")
   for (i in which(src_ok)) {
     tx_gdi[[pred[i]]] <- c(tx_gdi[[pred[i]]], g_col[i]); if (nzchar(cl_col[i])) cl_gdi[[cl_col[i]]] <- c(cl_gdi[[cl_col[i]]], g_col[i])
     if (nzchar(gcl_col[i])) gcl_gdi[[gcl_col[i]]] <- c(gcl_gdi[[gcl_col[i]]], g_col[i])
@@ -292,9 +294,9 @@ propagate_cluster_gdi_governance <- function(df, gdi_df = NULL, morph_X = NULL, 
   for (gk in unique(gcl_col[nzchar(gcl_col)])) { pls <- unique(rec_ploidy[gcl_col == gk & !is.na(rec_ploidy)]); if (length(pls) == 1L) gcl_anchor_pl[[gk]] <- pls[1L] else if (length(pls) > 1L) { gcl_conflict[[gk]] <- TRUE; gcl_gdi[[gk]] <- NULL } }
   if (!is.null(gdi_df) && is.data.frame(gdi_df) && nrow(gdi_df) > 0L) {
     gt <- trimws(.pick_chr_prop(gdi_df, c("taxon", "species_standardized", "lineage"), "")); gv <- .pick_num_prop(gdi_df, c("coalescent_gdi", "gdi"))
-    gc_t <- .pick_chr_prop(gdi_df, "gdi_classification", "")
+    gc_t <- .pick_chr_prop(gdi_df, "gdi_classification", ""); gs_t <- tolower(trimws(.pick_chr_prop(gdi_df, "gdi_source", "")))
     gcl <- trimws(.pick_chr_prop(gdi_df, c("coancestry_cluster"), "")); ggc <- trimws(.pick_chr_prop(gdi_df, c("genetic_cluster"), ""))
-    for (r in which(is.finite(gv) & !grepl("Undetermined|Budding|Bottleneck", gc_t, ignore.case = TRUE))) {
+    for (r in which(is.finite(gv) & (!nzchar(gs_t) | gs_t %in% c("nextrad_msc", "coassembled_nuclear_msc")) & !grepl("Undetermined|Budding|Bottleneck", gc_t, ignore.case = TRUE))) {
       if (grepl("^Geno_Cluster_", gt[r])) { if (!isTRUE(gcl_conflict[[gt[r]]])) gcl_gdi[[gt[r]]] <- c(gcl_gdi[[gt[r]]], gv[r]) }
       else if (nzchar(gt[r])) tx_gdi[[gt[r]]] <- c(tx_gdi[[gt[r]]], gv[r])
       if (nzchar(gcl[r]) && !isTRUE(cl_conflict[[gcl[r]]])) cl_gdi[[gcl[r]]] <- c(cl_gdi[[gcl[r]]], gv[r])
@@ -367,8 +369,8 @@ run_step07_genomic_propagation <- function(df, opts = list()) {
   df <- .init_propagation_cols(df, reset = FALSE)
   ga_df <- .resolve_prop_csv(df, opts, "genomic_assignments_df", c("genomic_assignments_df", "ga_df"), "genomic_assignments.csv")
   gdi_df <- .resolve_prop_csv(df, opts, "genomic_gdi_delimitation", c("genomic_gdi_delimitation", "gdi_df"), "coalescent_gdi_delimitation.csv")
-  df_act <- if (nrow(df) > 0L) any(.pick_bool_prop(df, "geno_quality_pass", FALSE) & (.pick_chr_prop(df, c("geno_linkage_tier", "linkage_tier"), "") %in% c("G1_Direct_Voucher", "G2_Population_Voucher_Proxy", "G1_Exsiccatae_Isoduplicate", "G2_Conditional_Deme_Hull"))) else FALSE
-  ga_act <- (!is.null(ga_df) && is.data.frame(ga_df) && nrow(ga_df) > 0L) && any(.pick_bool_prop(ga_df, c("geno_quality_pass", "qc_pass"), FALSE) & (.pick_chr_prop(ga_df, c("geno_linkage_tier", "linkage_tier"), "") %in% c("G1_Direct_Voucher", "G2_Population_Voucher_Proxy", "G3_Georeferenced_Unvouchered", "G1_Exsiccatae_Isoduplicate", "G2_Conditional_Deme_Hull")))
+  df_act <- if (nrow(df) > 0L) any(.pick_bool_prop(df, "geno_quality_pass", FALSE) & !(tolower(trimws(.pick_chr_prop(df, "marker_platform", ""))) %in% c("hybseq_targetcapture", "sanger_barcode")) & (.pick_chr_prop(df, c("geno_linkage_tier", "linkage_tier"), "") %in% c("G1_Direct_Voucher", "G2_Population_Voucher_Proxy", "G1_Exsiccatae_Isoduplicate", "G2_Conditional_Deme_Hull"))) else FALSE
+  ga_act <- (!is.null(ga_df) && is.data.frame(ga_df) && nrow(ga_df) > 0L) && any(.pick_bool_prop(ga_df, c("geno_quality_pass", "qc_pass"), FALSE) & !(tolower(trimws(.pick_chr_prop(ga_df, "marker_platform", ""))) %in% c("hybseq_targetcapture", "sanger_barcode")) & (.pick_chr_prop(ga_df, c("geno_linkage_tier", "linkage_tier"), "") %in% c("G1_Direct_Voucher", "G2_Population_Voucher_Proxy", "G3_Georeferenced_Unvouchered", "G1_Exsiccatae_Isoduplicate", "G2_Conditional_Deme_Hull")))
   if (nrow(df) == 0L || (!df_act && !ga_act)) { attr(df, "genomic_propagation_summary") <- list(active = FALSE, n_g1_exsiccatae = 0L, n_g2_deme_hull = 0L, n_tier0_anchors = 0L, n_tier0_evicted = 0L, n_tier0_calibrated = 0L, n_tier0_abstained = 0L, n_cluster_gdi = 0L, lopo_cv_kappa = NA_real_, table = data.frame()); return(df) }
   df <- .init_propagation_cols(df, reset = TRUE); df <- propagate_exsiccatae_isoduplicates(df, ga_df = ga_df)
   pool <- .compute_morph_pool_prop(df); df <- propagate_conditional_deme_priors(df, ga_df = ga_df, morph_X = pool$X, morph_S_inv = pool$S_inv)

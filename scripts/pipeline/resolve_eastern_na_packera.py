@@ -467,12 +467,15 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
         master_rows = [_compile_sp_row(it) for it in qualifying]
 
     from scripts.pipeline.step07_infraspecific_monograph_utils import compile_monograph_infraspecific_synthesis
-    _, _, infra_md = compile_monograph_infraspecific_synthesis(parent_dir=parent_dir, species_slugs=[(sp, slugify_taxon(sp)) for sp, _ in qualifying])
+    from scripts.pipeline.step07_monograph_gap_roadmap import compile_monograph_sampling_gap_roadmap
+    sp_slugs = [(sp, slugify_taxon(sp)) for sp, _ in qualifying]
+    _, _, infra_md = compile_monograph_infraspecific_synthesis(parent_dir=parent_dir, species_slugs=sp_slugs)
+    _, roadmap_md = compile_monograph_sampling_gap_roadmap(parent_dir=parent_dir, species_slugs=sp_slugs, g2_dir=ws / "runs" / g2)
     artifacts = (parent_dir / "Eastern_NA_Packera_Master_Synthesis.csv", parent_dir / "Eastern_NA_Packera_Monograph_Report.md", parent_dir / "monograph_run_manifest.json")
     has_cyto = any(r.get("reported_cytotypes") or int(r.get("n_cytovouchers_linked") or 0) > 0 for r in master_rows)
     csv_cols = MASTER_SYNTHESIS_COLS + (("reported_cytotypes", "n_cytovouchers_linked") if has_cyto else ())
     _write_atomic_csv(artifacts[0], csv_cols, master_rows)
-    _write_atomic_text(artifacts[1], _render_monograph_report(parent_run_id, args, g1_eff, g2, g3, master_rows) + infra_md)
+    _write_atomic_text(artifacts[1], _render_monograph_report(parent_run_id, args, g1_eff, g2, g3, master_rows) + infra_md + roadmap_md)
     _write_atomic_text(artifacts[2], json.dumps({
         "parent_run_id": parent_run_id, "created_date": datetime.now().astimezone().isoformat(), "unique_id": unique_id,
         "git_commit_sha": _git_commit_sha(ws), "cli_arguments": raw_argv,

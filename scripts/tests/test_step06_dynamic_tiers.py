@@ -233,7 +233,19 @@ class TestStep06DynamicTiers(unittest.TestCase):
     def test_hybseq_g1_tier3_isoduplicate_plates_and_monograph_hydration(self) -> None:
         with open(self.tmp / "out_t2_hyb" / "genomic_assignments.csv", encoding="utf-8") as fh:
             obo_g1 = [r for r in csv.DictReader(fh) if r["catalogNumber"] == "OBO_VOUCH_1" and r["marker_platform"] == "HybSeq_TargetCapture"]
-        self.assertTrue(obo_g1 and obo_g1[0]["linkage_tier"] == "G1_Direct_Voucher" and obo_g1[0]["geno_predicted_taxon"] == "Packera obovata")
+        self.assertTrue(
+            obo_g1
+            and obo_g1[0]["linkage_tier"] == "G3_Public_HybSeq_NonMutating"
+            and obo_g1[0]["geno_predicted_taxon"] == ""
+            and obo_g1[0]["geno_posterior_prob"] == ""
+        )
+        self.assertTrue((self.tmp / "out_t2_hyb" / "public_backbone_patristic_matrix.csv").is_file())
+        self.assertTrue((self.tmp / "out_t2_hyb" / "genomic_sampling_gap_recommendations.csv").is_file())
+        with open(self.tmp / "out_t2_hyb" / "genomic_sampling_gap_recommendations.csv", encoding="utf-8") as fh:
+            gap_cats_t2 = {r["catalogNumber"] for r in csv.DictReader(fh)}
+        self.assertNotIn("OBO_VOUCH_1", gap_cats_t2)
+        with open(self.tmp / "out_t3_sanger" / "coalescent_gdi_delimitation.csv", encoding="utf-8") as fh:
+            self.assertEqual(list(csv.DictReader(fh)), [])
 
         self.assertEqual(self.r_summary["iso_tier"], "G1_Exsiccatae_Isoduplicate")
         with sqlite3.connect(str(self.paths["db"])) as conn_c:

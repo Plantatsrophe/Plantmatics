@@ -235,10 +235,10 @@ fit_and_project_maxent_sdm_maps <- function(
           pts_e <- sf::st_as_sf(df_raw[elig_coord_only, c("longitude", "latitude"), drop = FALSE], coords = c("longitude", "latitude"), crs = 4326L)
           oi <- unique(unlist(sf::st_intersects(pts_e, epa_m)))
           if (length(oi) > 0L) {
-            m_p <- sf::st_intersection(sf::st_union(epa_m[oi, , drop = FALSE]), sf::st_buffer(sf::st_convex_hull(sf::st_union(pts_e)), dist = 1.35))
-            if (length(m_p) == 0L || all(sf::st_is_empty(m_p))) m_p <- sf::st_union(epa_m[oi, , drop = FALSE])
-            xy_c <- terra::xyFromCell(env_stack, ok_m)
-            in_m <- lengths(sf::st_intersects(sf::st_as_sf(data.frame(longitude = xy_c[, 1L], latitude = xy_c[, 2L]), coords = c("longitude", "latitude"), crs = 4326L), m_p)) > 0L
+            hull_buf <- sf::st_buffer(sf::st_convex_hull(sf::st_union(pts_e)), dist = 1.35)
+            in_epa <- !is.na(terra::values(terra::rasterize(terra::vect(sf::st_geometry(epa_m[oi, , drop = FALSE])), env_stack[[1L]]))[ok_m, 1L])
+            in_hull <- !is.na(terra::values(terra::rasterize(terra::vect(hull_buf), env_stack[[1L]]))[ok_m, 1L])
+            in_m <- if (any(in_epa & in_hull)) (in_epa & in_hull) else in_epa
             if (sum(in_m) >= 100L) ok_m[in_m] else ok_m
           } else ok_m
         }, error = function(e) ok_m)

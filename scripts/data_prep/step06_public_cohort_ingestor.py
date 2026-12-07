@@ -13,6 +13,11 @@ import pandas as pd
 from scripts.core.coord_hygiene_utils import haversine_distance_km
 from scripts.core.io_utils import resolve_bio_binary  # noqa: F401
 
+from scripts.data_prep.step06_biosample_voucher_utils import (
+    is_verified_public_voucher_token,
+    parse_biosample_lat_lon,
+)
+from scripts.data_prep.step06_dryad_alignment_bundle import build_scoped_hybseq_supermatrix_from_bundle
 from scripts.data_prep.step06_public_tree_qc_utils import (
     _mad_screen_tips, _parse_newick_tips_and_dists,
 )
@@ -270,6 +275,8 @@ def resolve_and_stage_dynamic_genomic_cohort(
     outgroup_taxon = "Erechtites hieraciifolius" if any("erechtites" in str(t).lower() for t in (*hyb_all_taxa, *(r.get("species_standardized") or "" for r in nextrad_pass))) else next((t for t in sorted(hyb_all_taxa) if not t.startswith("Packera ")), "Erechtites hieraciifolius")
 
     scoped_records, scoped_dosage_df, locus_alignments = [], global_dosage_df, {}
+    biosample_linked_vouchers: List[str] = []
+    hybseq_sm_meta: Dict[str, Any] = {}
     run_voucher_cats_up = {str(v.get("catalogNumber") or "").strip().upper() for v in vouchers_aug if str(v.get("catalogNumber") or "").strip()}
     if active_tier == "Tier_1_NextRAD_PopGen":
         if not focal_std:
@@ -324,27 +331,54 @@ def resolve_and_stage_dynamic_genomic_cohort(
             for tx in hyb_tips:
                 sra_hits, hdr_cands = (sra_by_tx.get(_canon(tx)) or [{}]), hyb_raw_hdrs.get(tx, [])
                 for idx, sr in enumerate(sra_hits[:2]):
-                    v_tok, h_meta = ((sr.get("specimen_voucher") or sr.get("library_name") or "").strip(), None)
-                    if v_tok: _, h_meta = _extract_voucher_meta(f"voucher {v_tok}")
-                    elif idx < len(hdr_cands): v_tok, h_meta = _extract_voucher_meta(hdr_cands[idx])
+                    bs_col = str(sr.get("biosample_collector") or "").strip()
+                    raw_v = str(sr.get("specimen_voucher") or "").strip()
+                    v_tok, h_meta = (raw_v if is_verified_public_voucher_token(raw_v, bs_col) else "", None)
+                    if v_tok:
+                        _, h_meta = _extract_voucher_meta(f"voucher {v_tok}")
+                        h_meta = dict(h_meta or {"catalogNumber": v_tok})
+                    elif idx < len(hdr_cands):
+                        v_tok, h_meta = _extract_voucher_meta(hdr_cands[idx])
+                    if bs_col:
+                        h_meta = dict(h_meta or {}); h_meta.setdefault("recordedBy", bs_col)
+                    if bs_dt := str(sr.get("biosample_collection_date") or "").strip():
+                        h_meta = dict(h_meta or {}); h_meta.setdefault("eventDate", bs_dt)
+                    bs_lat, bs_lon = parse_biosample_lat_lon(str(sr.get("biosample_lat_lon") or ""))
+                    if bs_lat is not None and bs_lon is not None:
+                        h_meta = dict(h_meta or {}); h_meta["decimalLatitude"], h_meta["decimalLongitude"] = bs_lat, bs_lon
                     sid = (sr.get("run_accession") or f"HYB_{re.sub(r'[^A-Za-z0-9]+', '_', tx)}_{idx + 1}").strip()
                     lk = _link_sample_to_voucher(v_tok or sid, {"taxon_code": None, "species_standardized": tx, "population_id": None}, h_meta, None, vouchers_aug, exsiccatae_index=ex_idx)
                     cat, prob_h = lk.get("catalogNumber"), round(min(0.999, max(0.50, hyb_supp.get(tx, 0.90))), 4)
+                    if cat:
+                        biosample_linked_vouchers.append(str(cat))
+                    has_geo_h = (bs_lat is not None and bs_lon is not None) or bool(cat)
                     scoped_records.append({
                         "genetic_sample_id": sid, "catalogNumber": cat, "exsiccatae_key": lk.get("exsiccatae_key"), "species_standardized": tx, "taxon_raw": tx,
                         "is_putative_novel_or_hybrid_query": 0, "marker_platform": "HybSeq_TargetCapture", "geno_quality_pass": 1,
-                        "linkage_tier": "G1_Direct_Voucher" if cat else "G4_Ungeoreferenced_Tip", "geno_predicted_taxon": tx, "geno_posterior_prob": prob_h,
-                        "hybseq_support": prob_h, "role_in_run": "focal" if _canon(tx) == focal_c else ("polarizing_sister" if _canon(tx) == _canon(polarizing_sister) else "complex_neighbor"),
+                        "linkage_tier": "G3_Public_HybSeq_NonMutating" if has_geo_h else "G4_Ungeoreferenced_Tip",
+                        "geno_predicted_taxon": None, "geno_posterior_prob": None, "hybseq_support": prob_h,
+                        "decimalLatitude": bs_lat, "decimalLongitude": bs_lon,
+                        "role_in_run": "focal" if _canon(tx) == focal_c else ("polarizing_sister" if _canon(tx) == _canon(polarizing_sister) else "complex_neighbor"),
                     })
             fa_seqs, sm_path = next((v for v in hyb_fasta_seqs.values() if v), None), out_dir / "hybseq_scoped_supermatrix.fasta"
             sel = [(h.split()[0], sq) for h, sq in (fa_seqs or []) if _canon(_std_taxon(h)) in {_canon(t) for t in hyb_tips}]
+            arc_p = next((p for p in assets.public_reference_files if p.name.lower() == "public_packera_hybseq_loci.tar.gz"), None)
+            if arc_p is None and (cand_arc := genomics_dir / "public_nuclear_backbone" / "public_packera_hybseq_loci.tar.gz").is_file():
+                arc_p = cand_arc
             if len(sel) >= 4:
                 sm_path.write_text("".join(f">{h}\n{sq}\n" for h, sq in sel), encoding="utf-8")
                 locus_alignments["hybseq_supermatrix"] = str(sm_path)
-            else:
-                gt_files = [str(p) for p in assets.public_reference_files if p.name.lower() in ("public_packera_mo_concat_best.fasta", "public_packera_1to1_concat_best.fasta")]
-                if gt_files:
-                    locus_alignments["hybseq_genetrees"] = gt_files[0]
+                tx_c = defaultdict(int)
+                for h, _ in sel: tx_c[_std_taxon(h)] += 1
+                hybseq_sm_meta = {"n_loci": 1, "n_tips": len(sel), "taxon_indiv_counts": dict(tx_c), "min_indiv_per_taxon": min(tx_c.values()) if tx_c else 0}
+            elif arc_p is not None and arc_p.is_file():
+                sm_res = build_scoped_hybseq_supermatrix_from_bundle(arc_p, hyb_tips, sm_path, norm_fn=_std_taxon, canon_fn=_canon)
+                if sm_res.get("path"):
+                    locus_alignments["hybseq_supermatrix"] = sm_res["path"]
+                    hybseq_sm_meta = {k: v for k, v in sm_res.items() if k != "path"}
+            gt_files = [str(p) for p in assets.public_reference_files if p.name.lower() in ("public_packera_mo_genetrees.tre", "public_packera_1to1_genetrees.tre", "public_packera_mo_concat_best.fasta", "public_packera_1to1_concat_best.fasta")]
+            if gt_files:
+                locus_alignments["hybseq_genetrees"] = gt_files[0]
         elif active_tier == "Tier_3_Public_MultiLocus":
             act_c = {_canon(x) for x in active_set}
             for loc, recs in sanger_pool.items():
@@ -374,7 +408,9 @@ def resolve_and_stage_dynamic_genomic_cohort(
         "run_voucher_taxa": run_voucher_taxa, "complex_neighbors": complex_neighbors,
         "polarizing_sister_taxon": polarizing_sister, "outgroup_taxon": outgroup_taxon,
         "counts": {"n_focal_nextrad_pass": n_focal_nx, "n_cohort_nextrad_pass": n_cohort_nx, "n_focal_hybseq": n_focal_hyb, "n_focal_its": n_its, "n_focal_cpdna": n_cp, "n_focal_waxy": n_wx, "n_focal_bold": n_bold},
-        "staged_public_files": [p.name for p in assets.public_reference_files], "locus_alignments": locus_alignments, "fallback_reason": fb_reason,
+        "staged_public_files": [p.name for p in assets.public_reference_files], "locus_alignments": locus_alignments,
+        "hybseq_supermatrix_meta": hybseq_sm_meta, "biosample_linked_vouchers": sorted(set(biosample_linked_vouchers)),
+        "fallback_reason": fb_reason,
     }
     tmp_m = out_dir / ".genomic_tier_manifest.json.tmp"; tmp_m.write_text(json.dumps(manifest, indent=2), encoding="utf-8"); tmp_m.replace(out_dir / "genomic_tier_manifest.json")
     return {"manifest": manifest, "records": scoped_records, "dosage_df": scoped_dosage_df}

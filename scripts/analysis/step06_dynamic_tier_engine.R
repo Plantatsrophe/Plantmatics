@@ -13,6 +13,13 @@ if (!exists("compute_genetree_quartet_concordance", mode = "function")) {
     source("scripts/analysis/step06_quartet_backbone_utils.R")
   }
 }
+if (!exists("build_genomic_sampling_gap_recommendations", mode = "function")) {
+  if (exists("packera_source_once", mode = "function")) {
+    packera_source_once("scripts/analysis/step06_sampling_gap_utils.R", "build_genomic_sampling_gap_recommendations")
+  } else if (file.exists("scripts/analysis/step06_sampling_gap_utils.R")) {
+    source("scripts/analysis/step06_sampling_gap_utils.R")
+  }
+}
 
 `%||%` <- function(a, b) if (is.null(a) || length(a) == 0L || (length(a) == 1L && is.na(a))) b else a
 if (!exists(".resolve_first_nonempty", mode = "function")) .resolve_first_nonempty <- function(a, b) if (!is.null(a) && length(a) > 0L && !is.na(a[1L]) && nzchar(trimws(as.character(a[1L])))) as.character(a[1L]) else as.character(b[1L])
@@ -210,7 +217,7 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
       placement_df = if (file.exists(file.path(out_dir, "public_organellar_placement.csv"))) utils::read.csv(file.path(out_dir, "public_organellar_placement.csv"), stringsAsFactors = FALSE) else data.frame(),
       rogue_audit_df = if (file.exists(file.path(out_dir, "public_genbank_rogue_audit.csv"))) utils::read.csv(file.path(out_dir, "public_genbank_rogue_audit.csv"), stringsAsFactors = FALSE) else data.frame()
     )
-  } else evaluate_public_backbone_and_organellar(samples_df, raw_geno_dir, out_dir, extra_taxa = active_taxa)
+  } else evaluate_public_backbone_and_organellar(samples_df, raw_geno_dir, out_dir, extra_taxa = active_taxa, parsed_dir = parsed_dir)
   bb <- pub_eval$backbone
 
   fig_a <- .resolve_first_nonempty(opts[["figure-a"]], file.path(fig_dir, "fig06a_genomic_pcoa_tree_concordance.png"))
@@ -257,18 +264,27 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
   if (identical(active_tier, "Tier_2_Public_HybSeq")) {
     sm_fa <- if (!is.null(tier_manifest$locus_alignments$hybseq_supermatrix)) as.character(tier_manifest$locus_alignments$hybseq_supermatrix) else file.path(parsed_dir, "hybseq_scoped_supermatrix.fasta")
     has_real_sm <- exists("is_genuine_dna_fasta_r", mode = "function") && is_genuine_dna_fasta_r(sm_fa)
-    if (!fig_only && has_real_sm && nzchar(py_bin) && file.exists(coal_py)) {
+    sm_min_n <- 0L
+    if (has_real_sm) {
+      dna_chk <- .dna_dist_and_pcoa(sm_fa)
+      tx_cnts <- if (length(dna_chk$taxon) > 0L) table(dna_chk$taxon[nzchar(dna_chk$taxon)]) else integer(0)
+      sm_min_n <- if (sum(tx_cnts >= 3L) >= 2L) 3L else 0L
+    } else dna_chk <- list(pco = data.frame(), dmat = NULL, comp = data.frame())
+    if (!fig_only && has_real_sm && sm_min_n >= 3L && nzchar(py_bin) && file.exists(coal_py)) {
       tryCatch(system2(py_bin, c(shQuote(coal_py), "--genomics-dir", shQuote(raw_geno_dir), "--out-dir", shQuote(out_dir), "--parsed-samples", shQuote(samples_csv), "--alignment-file", shQuote(sm_fa), "--gdi-source", "hybseq_supermatrix_msc", "--n-boot", "100"), stdout = TRUE, stderr = TRUE), error = function(e) NULL)
     }
-    if (has_real_sm && file.exists(file.path(out_dir, "coalescent_gdi_delimitation.csv"))) {
+    if (has_real_sm && sm_min_n >= 3L && file.exists(file.path(out_dir, "coalescent_gdi_delimitation.csv"))) {
       gdi_df <- utils::read.csv(file.path(out_dir, "coalescent_gdi_delimitation.csv"), stringsAsFactors = FALSE)
       if (nrow(gdi_df) > 0L && exists(".normalize_public_packera_taxon", mode = "function")) {
         gdi_df$taxon <- .normalize_public_packera_taxon(gdi_df$taxon)
         if ("nearest_sister_taxon" %in% names(gdi_df)) gdi_df$nearest_sister_taxon <- .normalize_public_packera_taxon(gdi_df$nearest_sister_taxon)
       }
+      if (!("gdi_source" %in% names(gdi_df)) && nrow(gdi_df) > 0L) gdi_df$gdi_source <- "hybseq_supermatrix_msc"
+    } else {
+      gdi_df <- .empty_gdi_df_tier(if (has_real_sm) "hybseq_insufficient_replicates_lt3" else "hybseq_tree_only_no_dna_supermatrix")
     }
     if (has_real_sm && file.exists(file.path(out_dir, "svdquartets_support.csv"))) svdq_df <- utils::read.csv(file.path(out_dir, "svdquartets_support.csv"), stringsAsFactors = FALSE)
-    dna_o <- if (has_real_sm) .dna_dist_and_pcoa(sm_fa) else list(pco = data.frame(), dmat = NULL, comp = data.frame())
+    dna_o <- dna_chk
     tr_ap3 <- NULL
     qcf_cached <- file.path(out_dir, "quartet_concordance_factors_hybseq.csv")
     if (fig_only && file.exists(qcf_cached)) {
@@ -295,18 +311,16 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
     if (nrow(assign_df) > 0L) {
       hyb_i <- which(assign_df$marker_platform == "HybSeq_TargetCapture")
       if (length(hyb_i) > 0L) {
-        assign_df$geno_predicted_taxon[hyb_i] <- assign_df$species_standardized[hyb_i]
-        sup <- if ("hybseq_support" %in% names(assign_df)) suppressWarnings(as.numeric(assign_df$hybseq_support[hyb_i])) else rep(0.90, length(hyb_i))
-        assign_df$geno_posterior_prob[hyb_i] <- pmin(0.999, pmax(0.50, ifelse(is.finite(sup), sup, 0.90)))
+        assign_df$geno_predicted_taxon[hyb_i] <- NA_character_
+        assign_df$geno_posterior_prob[hyb_i] <- NA_real_
+        assign_df$linkage_tier[hyb_i] <- ifelse(is.na(assign_df$catalogNumber[hyb_i]) | !nzchar(trimws(assign_df$catalogNumber[hyb_i])), "G4_Ungeoreferenced_Tip", "G3_Public_HybSeq_NonMutating")
+        assign_df$geno_linkage_tier[hyb_i] <- assign_df$linkage_tier[hyb_i]
         assign_df$geno_quality_pass[hyb_i] <- 1L
       }
-      if (nrow(gdi_df) > 0L && "coalescent_gdi" %in% names(gdi_df)) {
-        mg <- match(assign_df$species_standardized, gdi_df$taxon)
-        assign_df$coalescent_gdi[!is.na(mg)] <- gdi_df$coalescent_gdi[mg[!is.na(mg)]]
-      }
+      g1_keep_t2 <- assign_df[assign_df$linkage_tier %in% c("G1_Direct_Voucher", "G1_Exsiccatae_Isoduplicate", "G2_Population_Voucher_Proxy") & !(assign_df$marker_platform %in% c("HybSeq_TargetCapture", "Sanger_Barcode")), , drop = FALSE]
       persist_fn <- if (exists("persist_step06_to_sqlite", mode = "function")) persist_step06_to_sqlite else if (exists("persist_step06_genomics_to_sqlite", mode = "function")) persist_step06_genomics_to_sqlite else NULL
-      if (!isTRUE(opts$demo) && !is.null(persist_fn)) {
-        tryCatch(persist_fn(assign_df, run_id = opts[["run-id"]], db_path = if (nzchar(eff_db_ro)) eff_db_ro else NULL, demo = FALSE), error = function(e) NULL)
+      if (!isTRUE(opts$demo) && nrow(g1_keep_t2) > 0L && !is.null(persist_fn)) {
+        tryCatch(persist_fn(g1_keep_t2, run_id = opts[["run-id"]], db_path = if (nzchar(eff_db_ro)) eff_db_ro else NULL, demo = FALSE), error = function(e) NULL)
       }
     }
     payload$tree_primary <- tr_nuc; payload$tree_secondary <- tr_pl; payload$reltime_tree <- tr_rt
@@ -347,19 +361,7 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
       fb <- barcode_df[tolower(barcode_df$taxon) == tolower(focal_std), , drop = FALSE]
       gap_ratio <- round(stats::median(fb$barcode_gap_ratio, na.rm = TRUE), 4)
     }
-    valid_loc_files <- loc_files[vapply(loc_outs, function(lo) isTRUE(lo$has_dna), logical(1L))]
-    its_n <- sum(assign_df$species_standardized == focal_std & !is.na(assign_df$public_its_match), na.rm = TRUE)
-    wx_n <- sum(assign_df$species_standardized == focal_std & !is.na(assign_df$waxy_lineage_match), na.rm = TRUE)
-    if (length(valid_loc_files) >= 3L && its_n >= 2L && wx_n >= 2L && nzchar(py_bin) && file.exists(coal_py)) {
-      if (!fig_only) tryCatch(system2(py_bin, c(shQuote(coal_py), "--genomics-dir", shQuote(raw_geno_dir), "--out-dir", shQuote(out_dir), "--parsed-samples", shQuote(samples_csv), "--alignment-file", shQuote(valid_loc_files[1L]), "--n-independent-loci", as.character(length(valid_loc_files)), "--gdi-source", "sanger_multilocus_approx", "--n-boot", "50"), stdout = TRUE, stderr = TRUE), error = function(e) NULL)
-      if (file.exists(file.path(out_dir, "coalescent_gdi_delimitation.csv"))) {
-        gdi_df <- utils::read.csv(file.path(out_dir, "coalescent_gdi_delimitation.csv"), stringsAsFactors = FALSE)
-        if (nrow(gdi_df) > 0L && exists(".normalize_public_packera_taxon", mode = "function")) {
-          gdi_df$taxon <- .normalize_public_packera_taxon(gdi_df$taxon)
-          if ("nearest_sister_taxon" %in% names(gdi_df)) gdi_df$nearest_sister_taxon <- .normalize_public_packera_taxon(gdi_df$nearest_sister_taxon)
-        }
-      }
-    } else gdi_df <- .empty_gdi_df_tier("insufficient_unlinked_loci_tier3")
+    gdi_df <- .empty_gdi_df_tier("retired_sanger_barcodes_tier3")
     if (nrow(assign_df) > 0L) {
       sb_i <- which(assign_df$marker_platform == "Sanger_Barcode")
       if (length(sb_i) > 0L) {
@@ -372,14 +374,18 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
         pl_new <- data.frame(
           genetic_sample_id = assign_df$genetic_sample_id[sb_i], locus = pl_loc,
           best_match_taxon = assign_df$species_standardized[sb_i], best_ref_header = assign_df$genetic_sample_id[sb_i],
-          ref_source_file = "public_sanger_direct_accession", n_shared_11mers = NA_integer_,
-          kmer_containment = NA_real_, kmer_jaccard = NA_real_,
+          ref_source_file = "public_sanger_direct_accession", ref_panel_tier = "sanger_direct",
+          n_shared_11mers = NA_integer_, kmer_containment = NA_real_, kmer_jaccard = NA_real_,
+          homologous_identity = NA_real_, homologous_overlap_bp = NA_integer_,
+          focal_in_ref_panel = 1L, delta_over_conspecific = NA_real_,
           containment_gate_pass = 1L, stringsAsFactors = FALSE
         )
-        pub_eval$placement_df <- unique(rbind(pub_eval$placement_df, pl_new))
+        for (mc_p in setdiff(names(pl_new), names(pub_eval$placement_df))) pub_eval$placement_df[[mc_p]] <- pl_new[[mc_p]][0L]
+        for (mc_p in setdiff(names(pub_eval$placement_df), names(pl_new))) pl_new[[mc_p]] <- pub_eval$placement_df[[mc_p]][0L]
+        pub_eval$placement_df <- unique(rbind(pub_eval$placement_df, pl_new[, names(pub_eval$placement_df), drop = FALSE]))
         if (!fig_only) readr::write_csv(pub_eval$placement_df, file.path(out_dir, "public_organellar_placement.csv"), na = "")
       }
-      g1_keep <- assign_df[assign_df$linkage_tier %in% c("G1_Direct_Voucher", "G1_Exsiccatae_Isoduplicate", "G2_Population_Voucher_Proxy"), , drop = FALSE]
+      g1_keep <- assign_df[assign_df$linkage_tier %in% c("G1_Direct_Voucher", "G1_Exsiccatae_Isoduplicate", "G2_Population_Voucher_Proxy") & !(assign_df$marker_platform %in% c("HybSeq_TargetCapture", "Sanger_Barcode")), , drop = FALSE]
       persist_fn3 <- if (exists("persist_step06_to_sqlite", mode = "function")) persist_step06_to_sqlite else if (exists("persist_step06_genomics_to_sqlite", mode = "function")) persist_step06_genomics_to_sqlite else NULL
       if (!isTRUE(opts$demo) && nrow(g1_keep) > 0L && !is.null(persist_fn3)) {
         tryCatch(persist_fn3(g1_keep, run_id = opts[["run-id"]], db_path = if (nzchar(eff_db_ro)) eff_db_ro else NULL, demo = FALSE), error = function(e) NULL)
@@ -396,37 +402,6 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
   } else {
     gap_flag <- 1L
     v_df <- if (!is.null(opts$vouchers) && nzchar(opts$vouchers) && file.exists(opts$vouchers)) tryCatch(utils::read.csv(opts$vouchers, stringsAsFactors = FALSE), error = function(e) data.frame()) else data.frame()
-    gap_recs <- data.frame(catalogNumber = character(0), species_standardized = character(0), determiner_tier = character(0), year = integer(0), institutionCode = character(0), decimalLatitude = numeric(0), decimalLongitude = numeric(0), priority_score = numeric(0), stringsAsFactors = FALSE)
-    if (nrow(v_df) > 0L) {
-      yr <- if ("year" %in% names(v_df)) suppressWarnings(as.integer(v_df$year)) else rep(2000L, nrow(v_df))
-      det <- if ("determiner_tier" %in% names(v_df)) as.character(v_df$determiner_tier) else rep("Tier_2_Silver", nrow(v_df))
-      sp_v <- if ("species_standardized" %in% names(v_df)) as.character(v_df$species_standardized) else rep(focal_std, nrow(v_df))
-      is_cent <- if ("is_centroid_or_inst_coord" %in% names(v_df)) {
-        if (exists("coerce_bool_vec_r", mode = "function")) coerce_bool_vec_r(v_df$is_centroid_or_inst_coord) else { cf <- v_df$is_centroid_or_inst_coord; if (is.logical(cf)) !is.na(cf) & cf else tolower(trimws(as.character(cf))) %in% c("1", "true", "t", "yes") }
-      } else rep(FALSE, nrow(v_df))
-      is_open <- if ("is_open_or_hybrid_concept" %in% names(v_df)) {
-        if (exists("coerce_bool_vec_r", mode = "function")) coerce_bool_vec_r(v_df$is_open_or_hybrid_concept) else { of <- v_df$is_open_or_hybrid_concept; if (is.logical(of)) !is.na(of) & of else tolower(trimws(as.character(of))) %in% c("1", "true", "t", "yes") }
-      } else rep(FALSE, nrow(v_df))
-      unc_v <- if ("coordinateUncertainty" %in% names(v_df)) suppressWarnings(as.numeric(v_df$coordinateUncertainty)) else if ("coordinateUncertaintyInMeters" %in% names(v_df)) suppressWarnings(as.numeric(v_df$coordinateUncertaintyInMeters)) else rep(NA_real_, nrow(v_df))
-      ok_unc <- is.na(unc_v) | !is.finite(unc_v) | unc_v <= 10000.0
-      ok_v <- (det %in% c("Tier_1_Gold", "Tier_2_Silver")) & (is.na(yr) | yr >= 1995L) & (!nzchar(focal_std) | tolower(sp_v) == tolower(focal_std)) & !is_cent & ok_unc & !is_open
-      if (any(ok_v)) {
-        sub <- v_df[ok_v, , drop = FALSE]
-        b_del <- if (nrow(sql_ctx$morph) > 0L && "catalogNumber" %in% names(sub)) sql_ctx$morph$blade_cie_a_delta[match(sub$catalogNumber, sql_ctx$morph$catalogNumber)] else rep(0.0, nrow(sub))
-        b_del[!is.finite(b_del)] <- 0.0
-        sc <- ifelse(det[ok_v] == "Tier_1_Gold", 10.0, 4.0) + pmax(0, ifelse(is.na(yr[ok_v]), 2000L, yr[ok_v]) - 1995L) - 0.5 * abs(b_del)
-        gap_recs <- data.frame(
-          catalogNumber = as.character(sub$catalogNumber), species_standardized = sp_v[ok_v], determiner_tier = det[ok_v],
-          year = yr[ok_v], institutionCode = if ("institutionCode" %in% names(sub)) as.character(sub$institutionCode) else "NCU",
-          decimalLatitude = if ("decimalLatitude" %in% names(sub)) suppressWarnings(as.numeric(sub$decimalLatitude)) else NA_real_,
-          decimalLongitude = if ("decimalLongitude" %in% names(sub)) suppressWarnings(as.numeric(sub$decimalLongitude)) else NA_real_,
-          priority_score = round(sc, 2), stringsAsFactors = FALSE
-        )
-        gap_recs <- gap_recs[order(-gap_recs$priority_score), , drop = FALSE]
-      }
-    }
-    if (!fig_only) readr::write_csv(gap_recs, file.path(out_dir, "genomic_sampling_gap_recommendations.csv"), na = "")
-    payload$gap_recs_df <- gap_recs
     payload$tree_primary <- .prune_tree_to_taxa(bb$trees$MO %||% bb$trees$ASTRALPro, active_taxa)
     payload$tree_secondary <- .prune_tree_to_taxa(bb$trees$plastome111, active_taxa)
     payload$coverage_matrix_df <- expand.grid(taxon = active_taxa, modality = c("Morph", "Eco_RF", "Cytology_2n", "Public_DNA", "NextRAD"), stringsAsFactors = FALSE)
@@ -445,14 +420,24 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
     }, payload$coverage_matrix_df$taxon, payload$coverage_matrix_df$modality)
   }
 
+  v_gap_df <- if (!is.null(opts$vouchers) && nzchar(opts$vouchers) && file.exists(opts$vouchers)) tryCatch(utils::read.csv(opts$vouchers, stringsAsFactors = FALSE), error = function(e) data.frame()) else data.frame()
+  bs_cats <- if (!is.null(tier_manifest$biosample_linked_vouchers)) as.character(unlist(tier_manifest$biosample_linked_vouchers)) else character(0)
+  gap_recs <- if (exists("build_genomic_sampling_gap_recommendations", mode = "function")) {
+    build_genomic_sampling_gap_recommendations(v_gap_df, assign_df = assign_df, sql_morph_df = sql_ctx$morph, focal_std = focal_std, active_taxa = active_taxa, biosample_cats = bs_cats)
+  } else data.frame()
+  payload$gap_recs_df <- gap_recs
+
   n_foc <- if (nzchar(focal_std) && nrow(assign_df) > 0L) sum(tolower(assign_df$species_standardized) == tolower(focal_std), na.rm = TRUE) else nrow(assign_df)
   metrics_df <- .align_metrics_df_tier(active_tier, focal_std, nrow(samples_df), sum(assign_df$geno_quality_pass == 1L, na.rm = TRUE), sum(assign_df$geno_quality_pass == 1L, na.rm = TRUE), 0L, 0L, n_foc, gap_ratio, mono_status, gap_flag)
   clade_df <- data.frame(species_standardized = character(0), n_tips = integer(0), mean_intra_patristic = numeric(0), min_inter_patristic = numeric(0), nearest_sister_taxon = character(0), is_monophyletic = logical(0), stringsAsFactors = FALSE)
-  if (!fig_only) .sync_tier_outputs(out_dir, tables_dir, list(
+  sync_map <- list(
     "genomic_assignments.csv" = assign_df, "genomic_model_metrics.csv" = metrics_df, "coalescent_gdi_delimitation.csv" = gdi_df,
     "genomic_clade_cohesion_summary.csv" = clade_df, "public_backbone_concordance.csv" = pub_eval$concordance_df,
-    "public_organellar_placement.csv" = pub_eval$placement_df, "public_genbank_rogue_audit.csv" = pub_eval$rogue_audit_df
-  ))
+    "public_organellar_placement.csv" = pub_eval$placement_df, "public_genbank_rogue_audit.csv" = pub_eval$rogue_audit_df,
+    "genomic_sampling_gap_recommendations.csv" = gap_recs
+  )
+  if (is.data.frame(pub_eval$patristic_matrix_df) && nrow(pub_eval$patristic_matrix_df) >= 2L) sync_map[["public_backbone_patristic_matrix.csv"]] <- pub_eval$patristic_matrix_df
+  if (!fig_only) .sync_tier_outputs(out_dir, tables_dir, sync_map)
   skip_f6t <- if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else identical(trimws(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""))), "1")
   if (!skip_f6t && exists("render_step06_tier_plates_png", mode = "function")) {
     render_step06_tier_plates_png(active_tier, fig_a, fig_b, fig_c, payload, db_path = eff_db_ro, run_id = opts[["run-id"]])

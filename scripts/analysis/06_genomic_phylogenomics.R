@@ -290,7 +290,9 @@ run_step06_genomic_phylogenomics <- function(opts) {
   tri_res <- compute_hybrid_index_q12(pass_df, dos_mat, q_mat, p1, p2, d_mat, locus_weights = locus_w)
   fb_res <- compute_tree_guided_fbranch(pass_df, dos_mat, raw_geno_dir, backbone = pub_bb, all_samples_df = samples_df)
   cf_res <- compute_quartet_concordance_snps2cf(pass_df, dos_mat, locus_weights = locus_w)
-  pub_eval <- evaluate_public_backbone_and_organellar(pass_df, raw_geno_dir, out_dir)
+  v_df_s6 <- if (!is.null(opts$vouchers) && nzchar(opts$vouchers) && file.exists(opts$vouchers)) tryCatch(utils::read.csv(opts$vouchers, stringsAsFactors = FALSE), error = function(e) data.frame()) else data.frame()
+  run_v_taxa <- if (nrow(v_df_s6) > 0L && "species_standardized" %in% names(v_df_s6)) unique(trimws(as.character(v_df_s6$species_standardized[!is.na(v_df_s6$species_standardized) & nzchar(trimws(as.character(v_df_s6$species_standardized)))]))) else character(0)
+  pub_eval <- evaluate_public_backbone_and_organellar(pass_df, raw_geno_dir, out_dir, extra_taxa = run_v_taxa, parsed_dir = parsed_dir)
   is_admixed[tri_res$hybrid_class == "Divergent_NonHybrid_Lineage"] <- 0L
 
   # Open-set genomic rejection gate (Malinsky et al. 2018 fineRADstructure exclusivity + Leys et al. 2013 MAD distance)
@@ -443,9 +445,14 @@ run_step06_genomic_phylogenomics <- function(opts) {
   mmrr_sel_p <- file.path(out_dir, "mmrr_model_selection.csv")
   if (!is.null(land_res$mmrr_models_df) && is.data.frame(land_res$mmrr_models_df) && nrow(land_res$mmrr_models_df) > 0L && !file.exists(mmrr_sel_p)) readr::write_csv(land_res$mmrr_models_df, mmrr_sel_p, na = "")
   if (nrow(land_res$feems_edges_df) > 0L) readr::write_csv(land_res$feems_edges_df, file.path(out_dir, "feems_migration_edges.csv"), na = "")
+  gap_t1 <- if (nrow(v_df_s6) > 0L && exists("build_genomic_sampling_gap_recommendations", mode = "function")) build_genomic_sampling_gap_recommendations(v_df_s6, assign_df = full_audit, focal_std = foc_sc, active_taxa = run_v_taxa) else data.frame()
+  if (nrow(gap_t1) > 0L) readr::write_csv(gap_t1, file.path(out_dir, "genomic_sampling_gap_recommendations.csv"), na = "")
   if (nzchar(tables_dir) && normalizePath(tables_dir, mustWork = FALSE) != normalizePath(out_dir, mustWork = FALSE)) {
     dir.create(tables_dir, recursive = TRUE, showWarnings = FALSE)
     tbl_csvs <- c(out_csvs[1:5], list("public_backbone_concordance.csv" = pub_eval$concordance_df, "public_organellar_placement.csv" = pub_eval$placement_df))
+    if (is.data.frame(pub_eval$patristic_matrix_df) && nrow(pub_eval$patristic_matrix_df) >= 2L) tbl_csvs[["public_backbone_patristic_matrix.csv"]] <- pub_eval$patristic_matrix_df
+    if (is.data.frame(pub_eval$backbone_placement_df) && nrow(pub_eval$backbone_placement_df) > 0L) tbl_csvs[["public_backbone_placement.csv"]] <- pub_eval$backbone_placement_df
+    if (nrow(gap_t1) > 0L) tbl_csvs[["genomic_sampling_gap_recommendations.csv"]] <- gap_t1
     for (fn in names(tbl_csvs)) readr::write_csv(tbl_csvs[[fn]], file.path(tables_dir, fn), na = "")
   }
 

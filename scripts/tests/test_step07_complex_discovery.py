@@ -123,6 +123,15 @@ kw4 <- compute_modality_kappa_weights(df_4g, anc4$anchor_mask)
 gr_yes <- compute_genomic_complex_affinity(df_4g, t4, anc4$anchor_mask)
 W_4_yes <- compute_multimodal_complex_affinity(mr4, er4, pr4, kw4, t4, geno_res = gr_yes)
 
+# 4b. Continuous patristic affinity matrix (no nextRAD geno_predicted_taxon) + symmetric clade canonicalization
+df_pat <- df_4s
+pat_m <- matrix(c(0.0, 0.04, 0.30, 0.60, 0.04, 0.0, 0.32, 0.62, 0.30, 0.32, 0.0, 0.55, 0.60, 0.62, 0.55, 0.0), nrow = 4L, dimnames = list(t4, t4))
+attr(df_pat, "public_backbone_patristic_matrix") <- pat_m
+gr_pat <- compute_genomic_complex_affinity(df_pat, t4, anc4$anchor_mask)
+W_pat <- compute_multimodal_complex_affinity(mr4, er4, pr4, kw3, t4, geno_res = gr_pat)
+df_asym <- df_4s; df_asym$public_backbone_clade <- ifelse(df_asym$species_standardized == "Packera dubia", "MO:Packera dubia+Packera anonyma", ifelse(df_asym$species_standardized == "Packera anonyma", "MO:Packera anonyma+Packera dubia", "MO:Packera aurea+Packera paupercula"))
+gr_asym <- compute_genomic_complex_affinity(df_asym, t4, anc4$anchor_mask)
+
 # 5. Banned cartographic/buffer exclusion + smooth index inclusion in resolve_step07_complex_eco_predictors()
 df_eco_hyg <- df_4s
 n_eh <- nrow(df_eco_hyg); ph_idx <- seq_len(n_eh)
@@ -225,6 +234,11 @@ write_json(list(
   w4_sisters = as.numeric(W_4_yes["Packera dubia", "Packera anonyma"]),
   w4_distant = as.numeric(W_4_yes["Packera dubia", "Packera paupercula"]),
   w4_w_geno = as.numeric(attr(W_4_yes, "w_geno")),
+  pat_avail = isTRUE(gr_pat$available), pat_phylo_prior = isTRUE(gr_pat$has_phylo_prior),
+  pat_sisters = as.numeric(gr_pat$mat["Packera dubia", "Packera anonyma"]),
+  pat_distant = as.numeric(gr_pat$mat["Packera dubia", "Packera paupercula"]),
+  pat_w_geno = as.numeric(attr(W_pat, "w_geno")),
+  asym_sisters = as.numeric(gr_asym$mat["Packera dubia", "Packera anonyma"]),
   eco_hyg_cols = eco_hyg_cols,
   n_pdfs = length(pdf_files),
   ug_sub_active = isTRUE(sub_ug$subcluster_mode),
@@ -333,6 +347,10 @@ class TestStep07ComplexDiscovery(unittest.TestCase):
         self.assertGreater(float(r["geno_aff_sisters"]), float(r["geno_aff_distant"]))
         self.assertGreater(float(r["w4_sisters"]), float(r["w4_distant"]))
         self.assertGreater(float(r["w4_w_geno"]), 0.0)
+        self.assertTrue(bool(r["pat_avail"]) and bool(r["pat_phylo_prior"]))
+        self.assertGreater(float(r["pat_sisters"]), float(r["pat_distant"]))
+        self.assertGreater(float(r["pat_w_geno"]), 0.0)
+        self.assertAlmostEqual(float(r["asym_sisters"]), 1.0, places=6)
         banned = {
             "ssurgo_rock_outcrop_pct",
             "ssurgo_aws_0_50cm",

@@ -285,6 +285,10 @@ mk_tier_df <- function(cat_id, sp_id, gdir) {
   list(mask = isTRUE(mk[1L]), sub = as.character(dc$taxonomic_treatment_subtype[1L]), pred = as.character(dh$geno_predicted_taxon[1L]))
 }
 r_t2m <- mk_tier_df("OBO_V1", "Packera obovata", gt_d2); r_t3m <- mk_tier_df("CRAW_V1", "Packera dubia", gt_d3)
+df_hyb_gdi <- df_p7; df_hyb_gdi$coalescent_gdi <- NA_real_
+gdi_hyb_only <- data.frame(taxon = "Packera dubia", coalescent_gdi = 0.85, gdi_classification = "Distinct_Coalescent_Lineage", gdi_source = "hybseq_supermatrix_msc", stringsAsFactors = FALSE)
+p7_hyb_blk <- propagate_cluster_gdi_governance(df_hyb_gdi, gdi_df = gdi_hyb_only, morph_X = as.matrix(df_hyb_gdi[, c("PC1", "PC2")]), morph_S_inv = diag(2L))
+gdi_src_blk_ok <- all(is.na(p7_hyb_blk$cluster_propagated_gdi))
 
 # 3-stream vs 4-stream unsequenced invariance + NCU_F1_HYB -> Hybrid_Introgressant + genomic_field_triage.csv
 df_34 <- rbind(bg, data.frame(
@@ -328,8 +332,9 @@ write_json(list(
   guards = list(
     cent_ok = !identical(gpc_t[["U_CENT"]], "G2_Conditional_Deme_Hull") && !identical(gpc_t[["U_DON_C"]], "G2_Conditional_Deme_Hull") && identical(gpc_t[["U_CLEAN"]], "G2_Conditional_Deme_Hull"),
     p7_gdi_ok = is.finite(p7_out$cluster_propagated_gdi[2L]) && is.na(p7_out$cluster_propagated_gdi[3L]) && is.na(p7_out$cluster_propagated_gdi[4L]),
-    t2_hyb_ok = r_t2m$mask && identical(r_t2m$pred, "Packera obovata"),
+    t2_hyb_ok = !r_t2m$mask && !identical(r_t2m$sub, "Misidentification_Reassign"),
     t3_san_ok = !r_t3m$mask && !identical(r_t3m$sub, "Misidentification_Reassign"),
+    gdi_src_blk_ok = gdi_src_blk_ok,
     inv34_ok = inv34_ok
   )
 ), out_json, auto_unbox = TRUE, null = "null")

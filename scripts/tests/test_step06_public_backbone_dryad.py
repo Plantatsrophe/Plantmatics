@@ -69,7 +69,10 @@ class TestStep06PublicBackboneDryad(unittest.TestCase):
             "nested/sub/trees/ASTRALPro_Astral_lpp.tre": "((Packera_dubia:0.06,Packera_schweinitziana:0.06):0.10,Packera_aurea:0.20);\n",
         })
         phytop_zip = _zip_bytes({"nested/phytop/MO_PhyTop.tsv": "taxon\tils\tih\nPackera dubia\t0.18\t0.06\nPackera schweinitziana\t0.14\t0.04\n"})
-        align_zip = _zip_bytes({"nested/plastomes/18complete_Packera_plastomes.fasta": ">MK001|Packera_dubia\n" + ("ATGCTAGCTGATCGATCGTA" * 7) + "\n"})
+        align_zip = _zip_bytes({
+            "nested/plastomes/18complete_Packera_plastomes.fasta": ">MK001|Packera_dubia\n" + ("ATGCTAGCTGATCGATCGTA" * 7) + "\n",
+            "nested/loci/LOC101.fasta": ">Packera_dubia\n" + ("ATGCTAGCTGATCGATCGTA" * 6) + "\n>Packera_aurea\n" + ("ATGCTAGCTGATCGATCGTG" * 6) + "\n>Packera_obovata\n" + ("ATGCTAGCTGATCGATCGTT" * 6) + "\n",
+        })
         zip_payloads = {"101": ("speciestree_files.zip", tree_zip), "102": ("PhyTop_results.zip", phytop_zip), "103": ("alignment_files.zip", align_zip)}
 
         versions_json = json.dumps({"_embedded": {"stash:versions": [{"versionNumber": 1, "_links": {"self": {"href": "/api/v2/versions/999"}}}]}}).encode("utf-8")
@@ -82,8 +85,14 @@ class TestStep06PublicBackboneDryad(unittest.TestCase):
             ">MT_0002 Packera aurea internal transcribed spacer 1\n" + ("TGCATGCATGCATAGC" * 8) + "\n"
             ">JX_0003 Senecio tomentosus granule-bound starch synthase (waxy) gene\n" + ("GGCCAATTAAGGCCTT" * 8) + "\n"
         ).encode("utf-8")
-        ena_tsv = "run_accession\tsample_accession\tscientific_name\tlibrary_name\tfastq_ftp\tfastq_bytes\nSRR22900001\tSAMN01\tPackera dubia\tLIB1\tftp.sra.ebi.ac.uk/vol1/fastq/SRR229/001.fastq.gz\t1024000\n".encode("utf-8")
-        sra_runinfo_csv = "Run,BioProject,Sample,ScientificName,LibraryName,download_path,size_MB\nSRR22900002,PRJNA978568,SAMN02,Packera schweinitziana,LIB2,sra-pub-run-odp.s3.amazonaws.com/SRR22900002,12\n".encode("utf-8")
+        ena_tsv = "run_accession\tsample_accession\tscientific_name\tlibrary_name\tfastq_ftp\tfastq_bytes\nSRR22900001\tSAMN00000001\tPackera dubia\t4625\tftp.sra.ebi.ac.uk/vol1/fastq/SRR229/001.fastq.gz\t1024000\n".encode("utf-8")
+        sra_runinfo_csv = "Run,BioProject,Sample,ScientificName,LibraryName,download_path,size_MB\nSRR22900002,PRJNA978568,SAMN00000002,Packera schweinitziana,4626,sra-pub-run-odp.s3.amazonaws.com/SRR22900002,12\n".encode("utf-8")
+        biosample_xml = (
+            '<BioSampleSet><BioSample accession="SAMN00000001"><Attributes>'
+            '<Attribute attribute_name="specimen_voucher">NCU:001234</Attribute>'
+            '<Attribute attribute_name="collected_by">A. Weakley</Attribute>'
+            '</Attributes></BioSample></BioSampleSet>'
+        ).encode("utf-8")
         bold_fasta = ">BOLD_01|Packera schweinitziana|ITS2\n" + ("ACGTGCATGCAT" * 11) + "\n"
 
         def _mock_open_url(req_or_url: object, data: object = None, timeout: object = 60) -> _MockHTTPResponse:
@@ -106,6 +115,8 @@ class TestStep06PublicBackboneDryad(unittest.TestCase):
                 return _MockHTTPResponse(json.dumps({"esearchresult": {"idlist": ["502"] if "PRJNA978568" in url else []}}).encode("utf-8"))
             if "efetch.fcgi" in url and "db=sra" in url:
                 return _MockHTTPResponse(sra_runinfo_csv)
+            if "efetch.fcgi" in url and "db=biosample" in url:
+                return _MockHTTPResponse(biosample_xml)
             if "portal.boldsystems.org/api/query" in url:
                 return _MockHTTPResponse(bold_fasta.encode("utf-8"))
             raise AssertionError(f"Unexpected unmocked network URL in offline test: {url}")
@@ -128,6 +139,7 @@ class TestStep06PublicBackboneDryad(unittest.TestCase):
             self.assertEqual([p for p in geno_dir.iterdir() if p.is_file()], [])
             expected_rel = {
                 "public_nuclear_backbone/public_packera_MO_Astral_lpp.tre", "public_nuclear_backbone/public_packera_ASTRALPro_Astral_lpp.tre",
+                "public_nuclear_backbone/public_packera_hybseq_loci.tar.gz", "public_nuclear_backbone/public_packera_paralog_reference.fasta",
                 "public_phytop_conflict/public_packera_PhyTop_MO.tsv", "public_organellar_and_loci/public_packera_18complete_plastomes.fasta",
                 "public_organellar_and_loci/public_packera_plastomes_and_cpdna.fasta", "public_organellar_and_loci/public_packera_its_ets.fasta",
                 "public_organellar_and_loci/public_packera_waxy_nuclear.fasta", "public_organellar_and_loci/public_packera_bold_barcodes.fasta",
@@ -138,7 +150,7 @@ class TestStep06PublicBackboneDryad(unittest.TestCase):
             self.assertIn("Packera_dubia", (geno_dir / "public_organellar_and_loci" / "public_packera_plastomes_and_cpdna.fasta").read_text(encoding="utf-8"))
             self.assertIn("Packera_dubia", (geno_dir / "public_organellar_and_loci" / "public_packera_waxy_nuclear.fasta").read_text(encoding="utf-8"))
             sra_txt = (geno_dir / "public_catalogs" / "public_packera_sra_runs.csv").read_text(encoding="utf-8")
-            self.assertTrue("SRR22900001" in sra_txt and "SRR22900002" in sra_txt)
+            self.assertTrue("SRR22900001" in sra_txt and "SRR22900002" in sra_txt and "NCU:001234" in sra_txt and "A. Weakley" in sra_txt)
 
     def test_public_reference_files_only_stay_noop_no_payload(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -254,6 +266,8 @@ df <- data.frame(genetic_sample_id = c("S1", "S2", "S3", "S4"), species_standard
 res <- evaluate_public_backbone_and_organellar(df, {json.dumps(str(geno_dir))}, {json.dumps(str(out_dir))})
 cdf <- res$concordance_df
 stopifnot(all(cdf$in_mo_backbone), cdf$normalized_taxon[cdf$taxon == "Senecio vulgaris"] == "Senecio vulgaris")
+stopifnot(identical(cdf$public_backbone_clade[cdf$taxon == "Packera aurea"], "MO:Packera aurea+Packera obovata"), identical(cdf$public_backbone_clade[cdf$taxon == "Packera obovata"], "MO:Packera aurea+Packera obovata"))
+stopifnot(file.exists(file.path({json.dumps(str(out_dir))}, "public_backbone_patristic_matrix.csv")))
 stopifnot(abs(cdf$public_phytop_ils_index[cdf$taxon == "Packera aurea"] - 0.92) < 1e-4, abs(cdf$public_phytop_ih_index[cdf$taxon == "Packera aurea"] - 0.04) < 1e-4, abs(cdf$public_phytop_ils_index[cdf$taxon == "Packera dubia"] - 0.85) < 1e-4, abs(cdf$public_phytop_ih_index[cdf$taxon == "Packera dubia"] - 0.11) < 1e-4)
 
 # MAD rogue-tip screening (Erechtites + Jacobaea outgroups preserved; rogue ingroups pruned)
