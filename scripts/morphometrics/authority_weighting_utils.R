@@ -45,26 +45,30 @@ if (!exists("detect_species_adaptive_spatial_outliers", mode = "function")) {
   }
 }
 
-for (.auth_mod in c(
-  "auth_concept_type_masks.R",
-  "step04_student_t_weights_utils.R",
-  "step04_conformal_osr_utils.R",
-  "step04_size_subspace_utils.R",
-  "auth_subspace_mcd_cov.R",
-  "auth_anchor_pool_helpers.R",
-  "auth_adaptive_anchors.R",
-  "auth_deme_ledoit_cov.R",
-  "auth_shrinkage_cda.R",
-  "auth_eb_likelihoods.R",
-  "auth_eb_weights_helpers.R",
-  "auth_eb_weights.R",
-  "auth_gmm_mclust_fit.R",
-  "auth_type_basionym_utils.R",
-  "auth_type_shared_subspace.R",
-  "auth_type_morph_control.R",
-  "auth_osr_metrics.R",
-  "auth_misid_capture_utils.R",
-  "auth_oof_cda_audit.R"
-)) {
-  source(file.path(.auth_dir, .auth_mod), local = .load_env)
+if (!exists(".__PLANTMATICS_AUTH_WEIGHTING_LOADED__", envir = .load_env, inherits = FALSE) ||
+    !exists(".compute_oof_cda_and_self_ellipsoid", envir = .load_env, mode = "function")) {
+  for (.auth_mod in c(
+    "auth_concept_type_masks.R",
+    "step04_student_t_weights_utils.R",
+    "step04_conformal_osr_utils.R",
+    "step04_size_subspace_utils.R",
+    "auth_subspace_mcd_cov.R",
+    "auth_anchor_pool_helpers.R",
+    "auth_adaptive_anchors.R",
+    "auth_deme_ledoit_cov.R",
+    "auth_shrinkage_cda.R",
+    "auth_eb_likelihoods.R",
+    "auth_eb_weights_helpers.R",
+    "auth_eb_weights.R",
+    "auth_gmm_mclust_fit.R",
+    "auth_type_basionym_utils.R",
+    "auth_type_shared_subspace.R",
+    "auth_type_morph_control.R",
+    "auth_osr_metrics.R",
+    "auth_misid_capture_utils.R",
+    "auth_oof_cda_audit.R"
+  )) {
+    source(file.path(.auth_dir, .auth_mod), local = .load_env)
+  }
+  assign(".__PLANTMATICS_AUTH_WEIGHTING_LOADED__", TRUE, envir = .load_env)
 }

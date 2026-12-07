@@ -25,12 +25,16 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from scripts.core.db import (
     consolidate_false_multi_plant_splits_db,
+    ensure_pipeline_run,
     get_db_connection,
     populate_run_active_cohort,
     purge_segments_and_runs,
     record_voucher_segmentation_transaction,
+    upsert_environmental_cache_records,
+    upsert_rows_generic,
     upsert_vouchers_records,
 )
+from scripts.tests._sqlite_test_fixtures import open_cloned_test_db
 
 
 class TestSQLConsolidationAndMigration(unittest.TestCase):
@@ -305,7 +309,7 @@ class TestSQLConsolidationAndMigration(unittest.TestCase):
                 ws_r = Path(td_r)
                 legacy_r, target_r = _seed_legacy_wal_workspace(ws_r, wal_catalog="NCU_R_WAL_02", base_catalog="NCU_R_LEGACY_01")
                 r_code = f"""
-source({json.dumps(str(PROJECT_ROOT / "scripts" / "core" / "db_utils.R"))})
+if (!exists("resolve_packera_db_path", mode = "function")) source({json.dumps(str(PROJECT_ROOT / "scripts" / "core" / "db_utils.R"))})
 local({{
   resolved_p <- resolve_packera_db_path()
   cat("RESOLVED_DB=", resolved_p, "\\n", sep = "")
@@ -336,12 +340,84 @@ local({{
   stopifnot(all(c("NCU_R_LEGACY_01", "NCU_R_WAL_02") %in% vs))
 }})
 """
-                proc = run_warm_r_cmd(["Rscript", "-e", r_code], stage_key="step03", cwd=ws_r, env={"PYTHONPATH": str(PROJECT_ROOT)})
+                proc = run_warm_r_cmd(["Rscript", "-e", r_code], stage_key="step07", cwd=ws_r, env={"PYTHONPATH": str(PROJECT_ROOT)})
                 self.assertEqual(proc.returncode, 0, f"R legacy DB migration failed:\n{proc.stdout}\n{proc.stderr}")
                 self.assertFalse(legacy_r.exists())
                 self.assertFalse(Path(f"{legacy_r}-wal").exists())
                 self.assertFalse(Path(f"{legacy_r}-shm").exists())
                 self.assertTrue(target_r.is_file())
+
+    def test_multi_plant_and_non_georeferenced_retention_step05_to_step07_sqlite_handoff(self) -> None:
+        """Verify multi-plant (catalogNumber, pid) & non-georeferenced retention across Step 05 -> SQLite-only Step 07."""
+        if not rscript_available():
+            self.skipTest("Rscript not installed or fast mode enabled.")
+        import csv
+        def _mv(cat, inst, sp, tier, lat, lon, unc, yr, mo, dy, doy, st, reg):
+            return {"catalogNumber": cat, "institutionCode": inst, "scientificName": sp, "species_raw": sp, "species_standardized": sp, "determiner_tier": tier, "decimalLatitude": lat, "latitude": lat, "decimalLongitude": lon, "longitude": lon, "coordinateUncertainty": unc, "year": yr, "month": mo, "day": dy, "eventDate": f"{yr:04d}-{mo:02d}-{dy:02d}", "doy": doy, "stateProvince": st, "regional_group": reg}
+
+        with tempfile.TemporaryDirectory() as tmp_d:
+            ws = Path(tmp_d) / "ws_master"
+            t_dir, e_dir, r_dir, f_dir = ws / "data" / "tables", ws / "data" / "environmental", ws / "outputs" / "reports", ws / "outputs" / "figures"
+            for d in (t_dir, e_dir, r_dir, f_dir):
+                d.mkdir(parents=True, exist_ok=True)
+            db_path, run_id = ws / "data" / "plantmatics.sqlite", "test_master_multi_nogeo"
+            v_specs = [
+                _mv("MULTI-001", "NCU", "Packera aurea", "Tier_2_Silver", 35.91, -79.05, 200.0, 2020, 4, 20, 111, "North Carolina", "Piedmont"),
+                _mv("HIST-NOGEO-99", "NY", "Packera obovata", "Tier_3_Bronze", None, None, None, 1898, 5, 4, 124, "Virginia", ""),
+            ]
+            for i in range(1, 6):
+                v_specs.append(_mv(f"ANC-AUR-{i}", "NCU" if i % 2 == 0 else "DUKE", "Packera aurea", "Tier_1_Gold", round(35.60 + 0.08 * i, 5), round(-79.40 + 0.08 * i, 5), 150.0, 2018, 4, 15 + i, 105 + i, "North Carolina", "Piedmont"))
+                v_specs.append(_mv(f"ANC-OBO-{i}", "US" if i % 2 == 0 else "MO", "Packera obovata", "Tier_1_Gold", round(37.20 + 0.08 * i, 5), round(-80.40 + 0.08 * i, 5), 150.0, 2018, 4, 22 + i, 112 + i, "Virginia", "Ridge and Valley"))
+            v_csv = t_dir / "curated_vouchers.csv"
+            with open(v_csv, "w", encoding="utf-8", newline="") as vf:
+                vw = csv.DictWriter(vf, fieldnames=list(v_specs[0].keys())); vw.writeheader()
+                for row in v_specs:
+                    vw.writerow({k: ("" if v is None else v) for k, v in row.items()})
+            otu_specs = [("MULTI-001", 0, "Packera aurea", "Packera aurea"), ("MULTI-001", 1, "Packera aurea", "Packera obovata"), ("HIST-NOGEO-99", 0, "Packera obovata", "Packera obovata")] + [(f"ANC-AUR-{i}", 0, "Packera aurea", "Packera aurea") for i in range(1, 6)] + [(f"ANC-OBO-{i}", 0, "Packera obovata", "Packera obovata") for i in range(1, 6)]
+            conn = open_cloned_test_db(db_path)
+            try:
+                upsert_vouchers_records(conn, v_specs)
+                with conn:
+                    for cat, pid, _, _ in otu_specs:
+                        conn.execute("INSERT INTO plant_individuals (catalogNumber, plant_individual_id, petiole_length_mm, blade_length_mm, petiole_to_blade_ratio, plant_height_mm) VALUES (?, ?, ?, ?, ?, ?);", (cat, pid, 30.0 if pid == 0 else 11.0, 34.0 if pid == 0 else 42.0, round((30.0 / 34.0) if pid == 0 else (11.0 / 42.0), 4), 360.0 + 25.0 * pid))
+                        conn.execute("INSERT INTO voucher_reproductive_phenology (catalogNumber, plant_individual_id, capitula_count, n_anthesis, n_bud, n_fruiting, voucher_phenological_state) VALUES (?, ?, 12, 8, 2, 2, 'anthesis');", (cat, pid))
+                ensure_pipeline_run(conn, run_id=run_id, run_dir=ws)
+                self.assertEqual(populate_run_active_cohort(conn, run_id=run_id, voucher_rows=v_specs, clear_existing=True), 13)
+                v_by = {r["catalogNumber"]: r for r in v_specs}; otu_rows, env_rows = [], []
+                for idx_o, (cat, pid, g_sp, t_sp) in enumerate(otu_specs):
+                    ia = t_sp == "Packera aurea"; s2 = "Packera obovata" if ia else "Packera aurea"
+                    otu_rows.append({"run_id": run_id, "catalogNumber": cat, "plant_individual_id": pid, "morph_tier_source": "Basal_Rosette", "basal_leaf_count": 3, "PC1": (-1.6 + 0.05 * idx_o) if ia else (1.7 + 0.05 * idx_o), "PC2": 0.12 * ((idx_o % 3) - 1), "PC3": 0.05 * ((idx_o % 2) - 0.5), "can1": (-2.4 + 0.06 * idx_o) if ia else (2.5 + 0.06 * idx_o), "can2": 0.15 * ((idx_o % 3) - 1), "can3": 0.05, "gmm_cluster": 1 if ia else 2, "gmm_uncertainty": 0.04, "cda_predicted_taxon": t_sp, "cda_posterior_prob": 0.94, "cda_second_taxon": s2, "cda_second_posterior_prob": 0.06, "cda_posterior_margin": 0.88, "loocv_accuracy": 0.95, "mahalanobis_d2": 1.4 if g_sp == t_sp else 14.2, "morphometric_outlier_flag": 0 if g_sp == t_sp else 1, "misidentification_flag": 0 if g_sp == t_sp else 1})
+                    vr = v_by[cat]
+                    if vr["latitude"] is not None and pid == 0:
+                        env_rows.append({"catalogNumber": cat, "latitude": vr["latitude"], "longitude": vr["longitude"], "lat_lon_key": f"{vr['latitude']:.5f}_{vr['longitude']:.5f}", "fine_soil_ph": 5.4 + (0.05 * idx_o if ia else 1.4 + 0.04 * idx_o), "fine_soil_sand": 42.0 + (1.2 * idx_o if ia else 18.0 + 0.9 * idx_o), "fine_soil_clay": 24.0 - 0.5 * idx_o, "fine_bedrock_depth_cm": 135.0 if ia else 48.0, "ssurgo_rock_outcrop_pct": 2.0 if ia else 22.0, "ssurgo_ph": 5.4 if ia else 6.8, "ssurgo_sand_pct": 42.0 if ia else 60.0, "ssurgo_clay_pct": 24.0 if ia else 16.0, "ssurgo_cec": 11.5 if ia else 22.0, "ssurgo_bedrock_depth_cm": 135.0 if ia else 48.0, "ssurgo_aws_0_50cm": 7.5 if ia else 2.8, "elevation_m": 180.0 + 5.0 * idx_o if ia else 460.0 + 8.0 * idx_o, "topo_slope_deg": 4.5 if ia else 16.0, "topo_tpi_30m": -0.8 if ia else 2.4, "topo_hli_30m": 0.72 if ia else 0.94, "topo_twi_30m": 9.8 if ia else 5.2, "sgmc_lithology_class": "Felsic_Crystalline" if ia else "Carbonate", "musym": "WkB" if ia else "GlC", "muname": "Wake-Wateree complex" if ia else "Gladeville-Rock outcrop", "outcrop_class": "Granitic flatrock" if ia else "Limestone glade", "is_rock_outcrop": not ia, "soil_ph": 5.4 + (0.05 * idx_o if ia else 1.4 + 0.04 * idx_o), "soil_cec": 11.5 if ia else 22.0, "soil_sand": 42.0 + (1.2 * idx_o if ia else 18.0 + 0.9 * idx_o), "soil_bulk_density": 1.35 if ia else 1.28, "bio1_temp_mean": 14.8 if ia else 11.6, "bio4_temp_seasonality": 740.0 + 5.0 * idx_o, "bio12_precip_annual": 1180.0 if ia else 980.0, "bio15_precip_seasonality": 14.0 + 0.3 * idx_o, "bio18_precip_warmest_qtr": 345.0 if ia else 290.0, "bio19_precip_coldest_qtr": 265.0 if ia else 215.0, "is_training_eligible_coord": True})
+                upsert_rows_generic(conn, "otu_morphometrics", otu_rows, ("run_id", "catalogNumber", "plant_individual_id"))
+                upsert_environmental_cache_records(conn, env_rows, demo=False)
+                with open(t_dir / "morphometric_flags.csv", "w", encoding="utf-8", newline="") as mf:
+                    mw = csv.DictWriter(mf, fieldnames=list(otu_rows[0].keys())); mw.writeheader(); mw.writerows(otu_rows)
+                pre = {(str(r[0]), int(r[1])): dict(r) for r in conn.execute("SELECT catalogNumber, plant_individual_id, cda_predicted_taxon, fine_soil_ph FROM v_integrative_triage_master WHERE run_id = ?;", (run_id,)).fetchall()}
+                self.assertEqual((len(pre), pre[("MULTI-001", 0)]["cda_predicted_taxon"], pre[("MULTI-001", 1)]["cda_predicted_taxon"], pre[("HIST-NOGEO-99", 0)]["fine_soil_ph"]), (13, "Packera aurea", "Packera obovata", None))
+            finally:
+                conn.close()
+
+            env = {**os.environ, "PLANTMATICS_DB_PATH": str(db_path), "RUN_ID": run_id, "PLANTMATICS_RUN_DIR": str(ws)}
+            c_csv, s_csv, q_csv = t_dir / "multimodal_conflict_flags.csv", r_dir / "multimodal_spatial_rf_summary.csv", t_dir / "triage_queue.csv"
+            p05 = run_warm_r_cmd(["Rscript", str(PROJECT_ROOT / "scripts/analysis/05_multimodal_spatial_rf.R"), "--vouchers", str(v_csv), "--morphometrics", str(t_dir / "morphometric_flags.csv"), "--env-dir", str(e_dir), "--ssurgo-cache", str(e_dir / "ssurgo"), "--ssurgo-table", str(t_dir / "ssurgo.csv"), "--contingency-table", str(r_dir / "cont.csv"), "--pheno-anomalies", str(t_dir / "pheno.csv"), "--pheno-summary", str(r_dir / "pheno_s.csv"), "--pheno-plot", str(f_dir / "fig05b.png"), "--output-flags", str(c_csv), "--output-summary", str(s_csv), "--output-plot", str(f_dir / "fig05a.png"), "--permutations", "9", "--n-trees", "50"], stage_key="step05", cwd=PROJECT_ROOT, env=env, skip_figures=True)
+            self.assertEqual(p05.returncode, 0, p05.stdout + p05.stderr)
+            (t_dir / "morphometric_flags.csv").unlink(); c_csv.unlink()
+            p07 = run_warm_r_cmd(["Rscript", str(PROJECT_ROOT / "scripts/analysis/07_triage_dashboard_synthesis.R"), "--vouchers", str(v_csv), "--morphometrics", str(t_dir / "morphometric_flags.csv"), "--multimodal-flags", str(c_csv), "--niche-summary", str(s_csv), "--output-queue", str(q_csv), "--output-plot", str(f_dir / "fig07a.png"), "--output-report", str(r_dir / "rev.md"), "--output-html", str(r_dir / "dash.html")], stage_key="step07", cwd=PROJECT_ROOT, env=env, skip_figures=True)
+            self.assertEqual(p07.returncode, 0, p07.stdout + p07.stderr)
+            self.assertIn("v_integrative_triage_master", p07.stdout + p07.stderr)
+            with open(q_csv, "r", encoding="utf-8", newline="") as tf:
+                by_k = {(r["catalogNumber"], int(float(r["plant_individual_id"]))): r for r in csv.DictReader(tf)}
+            self.assertEqual((len(by_k), by_k[("MULTI-001", 0)]["recommended_determination"], by_k[("MULTI-001", 1)]["recommended_determination"], by_k[("MULTI-001", 1)]["taxonomic_treatment_subtype"]), (13, "Packera aurea", "Packera obovata", "Misidentification_Reassign"))
+            self.assertIn(str(by_k[("HIST-NOGEO-99", 0)]["is_completed_voucher"]).strip().upper(), {"TRUE", "1"})
+            conn_p = get_db_connection(db_path=db_path, read_only=True)
+            try:
+                self.assertEqual(int(conn_p.execute("SELECT COUNT(*) FROM curation_triage WHERE run_id = ?;", (run_id,)).fetchone()[0]), 13)
+                ng = conn_p.execute("SELECT recommended_determination, is_completed_voucher FROM v_integrative_triage_master WHERE run_id = ? AND catalogNumber = 'HIST-NOGEO-99' AND plant_individual_id = 0;", (run_id,)).fetchone()
+                self.assertTrue(str(ng[0]).startswith("Packera obovata") and int(ng[1]) == 1)
+            finally:
+                conn_p.close()
 
 
 if __name__ == "__main__":

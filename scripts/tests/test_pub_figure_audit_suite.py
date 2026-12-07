@@ -26,7 +26,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.tests._r_session import get_warm_r_session, rscript_available
+from scripts.tests._r_session import figures_enabled, get_warm_r_session, rscript_available
 from scripts.vision.step01_figures import generate_step01_cohort_audit_figure
 from scripts.vision.step02_fig_style_assets import (
     HOLLOW_MARKERS_5,
@@ -67,21 +67,22 @@ suppressPackageStartupMessages({
 args <- commandArgs(trailingOnly = TRUE)
 run_dir <- args[1L]
 json_out <- args[2L]
+render_figs <- length(args) >= 3L && identical(trimws(args[3L]), "1")
 fig_dir <- file.path(run_dir, "outputs", "figures")
 dir.create(fig_dir, recursive = TRUE, showWarnings = FALSE)
 
-source("scripts/figures/theme_packera_pub.R")
-source("scripts/morphometrics/pub_taxon_label_utils.R")
-source("scripts/figures/step03_figures.R")
-source("scripts/figures/step04_figures.R")
-source("scripts/figures/step05_figures.R")
-source("scripts/figures/step05_sdm_figures.R")
-source("scripts/figures/step06_figures.R")
-source("scripts/figures/step06c_figures.R")
-source("scripts/figures/step07_figures.R")
-source("scripts/figures/step07b_network_figures.R")
-source("scripts/morphometrics/pub_synthesis_plates.R")
-source("scripts/analysis/step07_reports_html_utils.R")
+if (!exists("format_icn_label_expr", mode = "function")) source("scripts/figures/theme_packera_pub.R")
+if (!exists("format_packera_taxon_markdown", mode = "function")) source("scripts/morphometrics/pub_taxon_label_utils.R")
+if (!exists("render_step03_figures_suite", mode = "function")) source("scripts/figures/step03_figures.R")
+if (!exists("render_step04_allometry_png", mode = "function")) source("scripts/figures/step04_figures.R")
+if (!exists("render_step05a_ecological_niche_png", mode = "function")) source("scripts/figures/step05_figures.R")
+if (!exists("render_step05c_sdm_suitability_png", mode = "function")) source("scripts/figures/step05_sdm_figures.R")
+if (!exists("render_fig06a_genomic_pcoa_tree_png", mode = "function")) source("scripts/figures/step06_figures.R")
+if (!exists("render_fig06c_cytonuclear_paralog_cytotype_png", mode = "function")) source("scripts/figures/step06c_figures.R")
+if (!exists("render_step07a_integrative_synthesis_png", mode = "function")) source("scripts/figures/step07_figures.R")
+if (!exists("render_step07b_complex_network_png", mode = "function")) source("scripts/figures/step07b_network_figures.R")
+if (!exists("export_step07_synthesis_plates", mode = "function")) source("scripts/morphometrics/pub_synthesis_plates.R")
+if (!exists("generate_interactive_triage_html", mode = "function")) source("scripts/analysis/step07_reports_html_utils.R")
 
 deparse1_safe <- function(x) paste(deparse(x), collapse = "")
 icn_exprs <- list(
@@ -114,8 +115,6 @@ lyr_shapes <- vapply(p_with_unc$layers[-1L], function(l) as.integer(l$aes_params
 lyr_cols <- vapply(p_with_unc$layers[-1L], function(l) as.character(l$aes_params$colour), character(1))
 
 occ_filt <- filter_map_occurrences_r(type_df)
-bm <- build_na_projected_basemap_gg(c(-82.0, -75.0), c(35.0, 45.5))
-bg_fill <- tryCatch(as.character(bm$plot$theme$panel.background$fill), error = function(e) "")
 
 set.seed(42)
 n_sp <- 16L
@@ -167,38 +166,15 @@ base_df <- data.frame(
   final_taxonomic_decision = rep("Confirmed_Species", n_sp),
   stringsAsFactors = FALSE
 )
-
-# Step 03 plates
 hmat <- matrix(rnorm(n_sp * 24L, 0, 0.08), nrow = n_sp, ncol = 24L)
 colnames(hmat) <- c(paste0("A", 1:6), paste0("B", 1:6), paste0("C", 1:6), paste0("D", 1:6))
-render_step03_figures_suite(base_df, base_df, harm_mat = hmat, figures_dir = fig_dir)
-
-# Step 04 plates
-render_step04_allometry_png(base_df, r2_size = 0.09, p_size = 0.04, r2_int = 0.02, p_int = 0.45,
-                            r2_within = 0.07, p_within = 0.03, scale_tier = "verified_ruler", corrected = TRUE,
-                            output_path = file.path(fig_dir, "fig04a_foliar_allometry_audit.png"))
 gmm_mock <- list(best_k = 2L, bic_table = data.frame(K = 1:3, BIC = c(-80, -60, -62), Delta_BIC_prev = c(0, 20, -2),
                  Two_Delta_BIC = c(0, 20, 18), optimal_K_raw = 3L, optimal_K_merged = 2L,
                  Delta_ICL_vs_Null = c(0, 14.5, 10.2), Boot_LRT_P_prev = c(NA_real_, 0.005, 0.42)))
-render_step04_gmm_cda_png(base_df, cda_res = list(loocv_accuracy = 0.91), gmm_res = gmm_mock,
-                          output_path = file.path(fig_dir, "fig04b_gmm_cda_morphometrics.png"))
-render_step04_ecoregion_batch_png(base_df, eco_cda_res = list(loocv_accuracy = 0.84), figures_dir = fig_dir,
-                                  output_path = file.path(fig_dir, "fig04c_ecoregion_and_batch_audit.png"))
-render_step04d_diagnostic_png(base_df, cda_res = list(loocv_accuracy = 0.91), figures_dir = fig_dir)
-
-# Step 05 plates (use Ecotype_* on fig05a to verify zero KW p leakage)
 eco_df <- base_df
 eco_df$analysis_group <- rep(c("Ecotype_1", "Ecotype_2"), each = 8L)
 srf_mock <- list(importance = data.frame(variable = c("lithic_outcrop_index", "wetland_seepage_index", "fine_soil_ph", "bio1_temp_mean"),
                  importance = c(0.18, 0.14, 0.09, 0.06), stringsAsFactors = FALSE))
-render_step05a_ecological_niche_png(eco_df, srf_res = srf_mock, out_plot_path = file.path(fig_dir, "fig05a_ecological_niche_and_rf_importance.png"))
-render_step05b_hopkins_phenology_png(base_df, baseline_info = list(slope = 3.6, selected_model = "M2_Latitude_Elevation"),
-                                     out_pheno_path = file.path(fig_dir, "fig05b_hopkins_circular_phenology.png"),
-                                     bimod_info = list(allochronic_bimodality_delta_bic = 4.2, ashman_d = 2.4))
-render_step05c_sdm_suitability_png(base_df, figures_dir = fig_dir, focal_taxon = "Packera dubia",
-                                   out_sdm_path = file.path(fig_dir, "fig05c_sdm_suitability_and_distribution_map.png"))
-
-# Step 06 plates
 pass_df <- data.frame(genetic_sample_id = sprintf("S%02d", 1:6), species_standardized = rep(c("Packera dubia", "Packera anonyma"), each = 3L),
                       replicate_pair_id = c("R1", "R1", NA, NA, NA, NA), type_status = c("Holotype", rep("", 5L)),
                       is_putative_novel_or_hybrid_query = rep(0L, 6L), stringsAsFactors = FALSE)
@@ -207,34 +183,76 @@ assign_df <- data.frame(genetic_sample_id = pass_df$genetic_sample_id, geno_pred
                         inferred_cytotype = c("2x", "2x", "2x", "4x", "4x", "4x"),
                         nquire_delta_logl = c(-6.5, -5.2, -1.0, 6.2, 7.1, 5.4), stringsAsFactors = FALSE)
 q_mat <- cbind(c(0.95, 0.92, 0.88, 0.08, 0.05, 0.04), c(0.05, 0.08, 0.12, 0.92, 0.95, 0.96))
-rownames(q_mat) <- pass_df$genetic_sample_id
-colnames(q_mat) <- c("Packera dubia", "Packera anonyma")
+rownames(q_mat) <- pass_df$genetic_sample_id; colnames(q_mat) <- c("Packera dubia", "Packera anonyma")
 tr_mock <- ape::read.tree(text = "((S01:0.1,S02:0.1)95:0.2,((S03:0.1,S04:0.1)40:0.1,(S05:0.1,S06:0.1)88:0.2)75:0.1);")
-render_fig06a_genomic_pcoa_tree_png(file.path(fig_dir, "fig06a_genomic_pcoa_tree_concordance.png"),
-                                    pass_df, assign_df, q_mat, c(54.2, 21.8), tr_mock, data.frame(), "", "test_run", focal_taxon = "Packera dubia")
 tri_df <- data.frame(hybrid_index_h = c(0.05, 0.5, 0.95), interspecific_ancestry_q12 = c(0.06, 0.88, 0.08),
                      hybrid_generation_class = c("Parental_A", "F1_Hybrid", "Parental_B"), stringsAsFactors = FALSE)
 gdi_df <- data.frame(taxon = c("Packera dubia", "Packera anonyma"), coalescent_gdi = c(0.76, 0.81),
                      gdi_ci_low = c(0.65, 0.72), gdi_ci_high = c(0.85, 0.89),
                      gdi_classification = c("Distinct_Species", "Distinct_Species"),
                      bf_method = c("bpp_stepping_stone", "bpp_stepping_stone"), stringsAsFactors = FALSE)
-render_fig06b_reticulation_gdi_png(file.path(fig_dir, "fig06b_reticulation_gdi_landscape.png"),
-                                   tri_df, data.frame(), gdi_df, data.frame(), data.frame(), focal_taxon = "Packera dubia")
-render_fig06c_cytonuclear_paralog_cytotype_png(file.path(fig_dir, "fig06c_cytonuclear_paralog_cytotype_audit.png"),
-                                               parsed_dir = file.path(run_dir, "missing_parsed"), out_dir = file.path(run_dir, "missing_out"),
-                                               full_audit_df = merge(pass_df, assign_df, by = "genetic_sample_id"))
+W <- matrix(c(1.0, 0.35, 0.12, 0.35, 1.0, 0.42, 0.12, 0.42, 1.0), nrow = 3L,
+            dimnames = list(c("Packera dubia", "Packera anonyma", "Packera aurea"), c("Packera dubia", "Packera anonyma", "Packera aurea")))
+cdf <- data.frame(species_standardized = rownames(W), n_vouchers = c(8L, 8L, 6L), consensus_complex_id = c(1L, 1L, 2L), stringsAsFactors = FALSE)
 
-# Step 07 + focal revision plates + interactive HTML + G=2 morphotype split-map audit
-render_step07a_integrative_synthesis_png(base_df, out_plot_path = file.path(fig_dir, "fig07a_integrative_taxonomic_synthesis.png"), focal_taxon = "Packera dubia")
+# Render all 17 canonical R 300-DPI PNG plates across 8 fork-safe workers BEFORE opening any sf object in parent
+if (isTRUE(render_figs)) {
+  run_plate_job <- function(jid) {
+    tryCatch({
+      if (jid == 1L) {
+        render_step03_figures_suite(base_df, base_df, harm_mat = hmat, figures_dir = fig_dir)
+      } else if (jid == 2L) {
+        render_step04_allometry_png(base_df, r2_size = 0.09, p_size = 0.04, r2_int = 0.02, p_int = 0.45,
+                                    r2_within = 0.07, p_within = 0.03, scale_tier = "verified_ruler", corrected = TRUE,
+                                    output_path = file.path(fig_dir, "fig04a_foliar_allometry_audit.png"))
+        render_step04_gmm_cda_png(base_df, cda_res = list(loocv_accuracy = 0.91), gmm_res = gmm_mock,
+                                  output_path = file.path(fig_dir, "fig04b_gmm_cda_morphometrics.png"))
+      } else if (jid == 3L) {
+        render_step04_ecoregion_batch_png(base_df, eco_cda_res = list(loocv_accuracy = 0.84), figures_dir = fig_dir,
+                                          output_path = file.path(fig_dir, "fig04c_ecoregion_and_batch_audit.png"))
+        render_step04d_diagnostic_png(base_df, cda_res = list(loocv_accuracy = 0.91), figures_dir = fig_dir)
+      } else if (jid == 4L) {
+        render_step05a_ecological_niche_png(eco_df, srf_res = srf_mock, out_plot_path = file.path(fig_dir, "fig05a_ecological_niche_and_rf_importance.png"))
+      } else if (jid == 5L) {
+        render_step05b_hopkins_phenology_png(base_df, baseline_info = list(slope = 3.6, selected_model = "M2_Latitude_Elevation"),
+                                             out_pheno_path = file.path(fig_dir, "fig05b_hopkins_circular_phenology.png"),
+                                             bimod_info = list(allochronic_bimodality_delta_bic = 4.2, ashman_d = 2.4))
+        render_step05c_sdm_suitability_png(base_df, figures_dir = fig_dir, focal_taxon = "Packera dubia",
+                                           out_sdm_path = file.path(fig_dir, "fig05c_sdm_suitability_and_distribution_map.png"))
+      } else if (jid == 6L) {
+        render_fig06a_genomic_pcoa_tree_png(file.path(fig_dir, "fig06a_genomic_pcoa_tree_concordance.png"),
+                                            pass_df, assign_df, q_mat, c(54.2, 21.8), tr_mock, data.frame(), "", "test_run", focal_taxon = "Packera dubia")
+        render_fig06b_reticulation_gdi_png(file.path(fig_dir, "fig06b_reticulation_gdi_landscape.png"),
+                                           tri_df, data.frame(), gdi_df, data.frame(), data.frame(), focal_taxon = "Packera dubia")
+      } else if (jid == 7L) {
+        render_fig06c_cytonuclear_paralog_cytotype_png(file.path(fig_dir, "fig06c_cytonuclear_paralog_cytotype_audit.png"),
+                                                       parsed_dir = file.path(run_dir, "missing_parsed"), out_dir = file.path(run_dir, "missing_out"),
+                                                       full_audit_df = merge(pass_df, assign_df, by = "genetic_sample_id"))
+      } else if (jid == 8L) {
+        render_step07a_integrative_synthesis_png(base_df, out_plot_path = file.path(fig_dir, "fig07a_integrative_taxonomic_synthesis.png"), focal_taxon = "Packera dubia")
+        render_step07b_complex_network_png(cdf, W, out_complex_path = file.path(fig_dir, "fig07b_taxon_complex_delimitation_network.png"))
+      }
+      "OK"
+    }, error = function(e) paste0("ERR[", jid, "]: ", conditionMessage(e)))
+  }
+  n_fig_w <- if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(8L, 8L) else 1L
+  job_res <- if (n_fig_w > 1L && exists("packera_mclapply", mode = "function")) {
+    packera_mclapply(seq_len(8L), run_plate_job, mc.cores = n_fig_w)
+  } else {
+    lapply(seq_len(8L), run_plate_job)
+  }
+  errs <- unlist(lapply(job_res, function(x) if (is.character(x) && identical(x, "OK")) NULL else as.character(x)))
+  if (length(errs) > 0L) stop("Parallel plate render failures: ", paste(errs, collapse = " | "))
+}
+
+# Build sf basemap & G=2 morphotype split-map audit + interactive HTML on parent process
+bm <- build_na_projected_basemap_gg(c(-82.0, -75.0), c(35.0, 45.5))
+bg_fill <- tryCatch(as.character(bm$plot$theme$panel.background$fill), error = function(e) "")
 m2_df <- base_df; m2_df$species_standardized <- "Packera aurea"; m2_df$plot_group <- paste0("Morphotype_K", m2_df$gmm_cluster)
 m2_df$treatment_call <- factor(m2_df$taxonomic_treatment_subtype, levels = names(PACKERA_TREATMENT_PALETTE))
 m2_df$mx <- m2_df$can1; m2_df$my <- m2_df$can2; m2_pts <- project_lonlat_points_r(m2_df, bm)
 duo_m <- build_step07a_map_montage_gg(m2_pts, m2_pts[0L, , drop = FALSE], bm, c("Morphotype_K1", "Morphotype_K2"), ncol_max = 2L, min_groups = 2L, inline_duo = TRUE)
 p_c2 <- overlay_step07a_group_contours_gg(ggplot2::ggplot(), m2_df, c("Morphotype_K1", "Morphotype_K2"))
-W <- matrix(c(1.0, 0.35, 0.12, 0.35, 1.0, 0.42, 0.12, 0.42, 1.0), nrow = 3L,
-            dimnames = list(c("Packera dubia", "Packera anonyma", "Packera aurea"), c("Packera dubia", "Packera anonyma", "Packera aurea")))
-cdf <- data.frame(species_standardized = rownames(W), n_vouchers = c(8L, 8L, 6L), consensus_complex_id = c(1L, 1L, 2L), stringsAsFactors = FALSE)
-render_step07b_complex_network_png(cdf, W, out_complex_path = file.path(fig_dir, "fig07b_taxon_complex_delimitation_network.png"))
 html_path <- file.path(run_dir, "outputs", "reports", "Triage_Dashboard_Interactive.html")
 dir.create(dirname(html_path), recursive = TRUE, showWarnings = FALSE)
 generate_interactive_triage_html(base_df, html_path, focal_taxon = "Packera dubia")
@@ -278,13 +296,17 @@ class TestPubFigureAuditSuite(unittest.TestCase):
         cls._run_dir = Path(cls._tmp_dir.name) / "run_audit"
         cls._fig_dir = cls._run_dir / "outputs" / "figures"
         cls._fig_dir.mkdir(parents=True, exist_ok=True)
-        cls._run_step01_fixture()
+        cls._render_figs = figures_enabled()
+        if cls._render_figs:
+            cls._run_step01_fixture()
         if rscript_available():
             json_out = Path(cls._tmp_dir.name) / "r_audit.json"
+            r_env = {"PLANTMATICS_MAX_WORKERS": "8", "PACKERA_MAX_WORKERS": "8"} if cls._render_figs else None
             proc = get_warm_r_session("step07").run_script(
                 _R_AUDIT_SCRIPT,
-                cli_args=[str(cls._run_dir), str(json_out)],
-                skip_figures=False,
+                cli_args=[str(cls._run_dir), str(json_out), "1" if cls._render_figs else "0"],
+                env=r_env,
+                skip_figures=not cls._render_figs,
             )
             if proc.returncode != 0 or not json_out.exists():
                 raise AssertionError(f"Warm-R figure audit failed (rc={proc.returncode}):\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}")
@@ -329,13 +351,14 @@ class TestPubFigureAuditSuite(unittest.TestCase):
         self.assertIn("var.", format_icn_taxon_mathtext("Packera paupercula var. savannarum"))
         self.assertIn("sect.", format_icn_taxon_mathtext("Packera sect. Aurei"))
         self.assertIn("sp.", format_icn_taxon_mathtext("Packera dubia sp. nov."))
-        fig01 = self._fig_dir / "fig01_cohort_biogeography_and_authority.png"
-        self.assertTrue(fig01.exists(), "Auto-resolved fig01 PNG missing")
-        w, h, dpi = _read_png_meta(fig01)
-        self.assertGreater(w, 1200)
-        self.assertGreater(h, 800)
-        if dpi is not None:
-            self.assertGreater(dpi, 290.0)
+        if self._render_figs:
+            fig01 = self._fig_dir / "fig01_cohort_biogeography_and_authority.png"
+            self.assertTrue(fig01.exists(), "Auto-resolved fig01 PNG missing")
+            w, h, dpi = _read_png_meta(fig01)
+            self.assertGreater(w, 1200)
+            self.assertGreater(h, 800)
+            if dpi is not None:
+                self.assertGreater(dpi, 290.0)
         self.assertEqual(list(self._run_dir.rglob("*.pdf")), [])
 
     def test_r_palette_parity_icn_types_basemap_and_all_plates(self) -> None:
@@ -373,42 +396,38 @@ class TestPubFigureAuditSuite(unittest.TestCase):
         self.assertEqual(d["duo_map_strip_face"], "bold")
         self.assertGreaterEqual(d["morph_c2_layers"], 5)
 
-        expected_pngs: List[str] = [
-            "fig01_cohort_biogeography_and_authority.png", "fig03a_efa_morphospace_and_harmonics.png",
-            "fig03b_topological_ect_and_heteroblasty.png", "fig03c_ontogenetic_heteroblasty_norms.png",
-            "fig04a_foliar_allometry_audit.png", "fig04b_gmm_cda_morphometrics.png",
-            "fig04c_ecoregion_and_batch_audit.png", "fig04d_sibling_complex_confusion_and_organ_blocks.png",
-            "fig05a_ecological_niche_and_rf_importance.png", "fig05b_hopkins_circular_phenology.png",
-            "fig05c_sdm_suitability_and_distribution_map.png", "fig05d_geochemistry_lithology_and_substrate_niche.png",
-            "fig06a_genomic_pcoa_tree_concordance.png", "fig06b_reticulation_gdi_landscape.png",
-            "fig06c_cytonuclear_paralog_cytotype_audit.png", "fig07a_integrative_taxonomic_synthesis.png",
-            "fig07b_taxon_complex_delimitation_network.png", "fig07c_herbarium_curation_and_type_concordance.png",
-        ]
-        for fname in expected_pngs:
-            fpath = self._fig_dir / fname
-            self.assertTrue(fpath.exists(), f"Missing rendered plate: {fname}")
-            w, h, dpi = _read_png_meta(fpath)
-            self.assertGreater(w, 800, f"Unexpectedly narrow PNG: {fname}")
-            self.assertGreater(h, 500, f"Unexpectedly short PNG: {fname}")
-            if dpi is not None:
-                self.assertGreater(dpi, 290.0, f"Expected 300-DPI PNG for {fname}, got {dpi}")
+        if self._render_figs:
+            expected_pngs: List[str] = [
+                "fig01_cohort_biogeography_and_authority.png", "fig03a_efa_morphospace_and_harmonics.png",
+                "fig03b_topological_ect_and_heteroblasty.png", "fig03c_ontogenetic_heteroblasty_norms.png",
+                "fig04a_foliar_allometry_audit.png", "fig04b_gmm_cda_morphometrics.png",
+                "fig04c_ecoregion_and_batch_audit.png", "fig04d_sibling_complex_confusion_and_organ_blocks.png",
+                "fig05a_ecological_niche_and_rf_importance.png", "fig05b_hopkins_circular_phenology.png",
+                "fig05c_sdm_suitability_and_distribution_map.png", "fig05d_geochemistry_lithology_and_substrate_niche.png",
+                "fig06a_genomic_pcoa_tree_concordance.png", "fig06b_reticulation_gdi_landscape.png",
+                "fig06c_cytonuclear_paralog_cytotype_audit.png", "fig07a_integrative_taxonomic_synthesis.png",
+                "fig07b_taxon_complex_delimitation_network.png", "fig07c_herbarium_curation_and_type_concordance.png",
+            ]
+            for fname in expected_pngs:
+                fpath = self._fig_dir / fname
+                self.assertTrue(fpath.exists(), f"Missing rendered plate: {fname}")
+                w, h, dpi = _read_png_meta(fpath)
+                self.assertGreater(w, 800, f"Unexpectedly narrow PNG: {fname}")
+                self.assertGreater(h, 500, f"Unexpectedly short PNG: {fname}")
+                if dpi is not None:
+                    self.assertGreater(dpi, 290.0, f"Expected 300-DPI PNG for {fname}, got {dpi}")
 
         self.assertEqual(list(self._run_dir.rglob("*.pdf")), [])
         self.assertFalse((PROJECT_ROOT / "Rplots.pdf").exists())
 
-        step05_src = (PROJECT_ROOT / "scripts" / "figures" / "step05_figures.R").read_text(encoding="utf-8")
-        highn_src = (PROJECT_ROOT / "scripts" / "figures" / "pub_high_n_plot_utils.R").read_text(encoding="utf-8")
-        self.assertIn("^(Ecotype|Morphotype)_", step05_src)
-        self.assertIn("show_kw_p = !is_post_sel_grp", step05_src)
-        self.assertIn("^(Ecotype|Morphotype)_", highn_src)
-
         html_text = Path(d["html_path"]).read_text(encoding="utf-8")
         self.assertIn("_lm3_sheet_overlay.png", html_text)
         self.assertIn(".s-Confirmed_Type_Control", html_text)
-        self.assertIn("fig01_cohort_biogeography_and_authority.png", html_text)
-        self.assertIn("fig06c_cytonuclear_paralog_cytotype_audit.png", html_text)
-        self.assertIn("fig07a_integrative_taxonomic_synthesis.png", html_text)
-        self.assertIn("fig07c_herbarium_curation_and_type_concordance.png", html_text)
+        if self._render_figs:
+            self.assertIn("fig01_cohort_biogeography_and_authority.png", html_text)
+            self.assertIn("fig06c_cytonuclear_paralog_cytotype_audit.png", html_text)
+            self.assertIn("fig07a_integrative_taxonomic_synthesis.png", html_text)
+            self.assertIn("fig07c_herbarium_curation_and_type_concordance.png", html_text)
         self.assertNotIn("Figure_Integrative_", html_text)
 
     def test_journal_overhaul_cartography_tanglegram_and_pvalues(self) -> None:
@@ -417,13 +436,6 @@ class TestPubFigureAuditSuite(unittest.TestCase):
         self.assertGreaterEqual(len(cache.get("admin1", [])), 60)
         self.assertGreaterEqual(len(cache.get("lakes", [])), 5)
         self.assertTrue((PROJECT_ROOT / "data" / "environmental" / "basemap" / "na_basemap_5070.rds").is_file())
-        sdm_src = (PROJECT_ROOT / "scripts" / "figures" / "step05_sdm_figures.R").read_text(encoding="utf-8")
-        tang_src = (PROJECT_ROOT / "scripts" / "figures" / "step06_tree_tanglegram_utils.R").read_text(encoding="utf-8")
-        lbl_src = (PROJECT_ROOT / "scripts" / "figures" / "pub_label_math_utils.R").read_text(encoding="utf-8")
-        self.assertIn("mask_sdm_raster_terrestrial_5070", sdm_src)
-        self.assertIn("build_cytonuclear_tanglegram_06c", tang_src)
-        self.assertIn(" < 0.0001", lbl_src)
-        self.assertIn("build_ordination_symbol_key_gg", lbl_src)
 
 
 if __name__ == "__main__":

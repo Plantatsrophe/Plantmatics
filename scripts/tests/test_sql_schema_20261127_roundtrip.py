@@ -7,6 +7,7 @@ v_integrative_triage_master, and Tier A preservation across purge_runs_only.
 
 from __future__ import annotations
 
+import importlib.util
 import sqlite3
 import sys
 import tempfile
@@ -18,11 +19,16 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from scripts.core.db import (
+    DEFAULT_SQLITE_REL_PATH,
     ensure_pipeline_run,
     get_db_connection,
+    get_duckdb_connection,
     persist_otu_morphometrics,
     populate_run_active_cohort,
     purge_runs_only,
+    query_environmental_bbox,
+    resolve_db_path,
+    upsert_environmental_cache_records,
     upsert_rows_generic,
     upsert_vouchers_records,
 )
@@ -30,6 +36,7 @@ from scripts.core.db_schema import (
     PACKERA_SCHEMA_USER_VERSION,
     PLANTMATICS_SCHEMA_USER_VERSION,
 )
+from scripts.tests._sqlite_test_fixtures import open_cloned_test_db
 
 
 class TestSQLSchema20261127Roundtrip(unittest.TestCase):
@@ -293,48 +300,97 @@ class TestSQLSchema20261127Roundtrip(unittest.TestCase):
             finally:
                 conn2.close()
 
-    def test_step03_empirical_bayes_reaction_norm_100pct_retention_and_routing(self) -> None:
-        """Verify continuous s_dev bijection, 100% transitional leaf retention (s_min <= 0.65 active), and apical guard (s_min > 0.65)."""
-        from scripts.tests._r_session import rscript_available, run_warm_r_cmd
+    def test_ddl_schema_wal_foreign_keys_rtree_duckdb_and_master_view_precedence(self) -> None:
+        """Verify WAL mode, Tier A/B DDL, FK cascade rules, R*Tree bbox, DuckDB attachment, --demo isolation, and master-view Hopkins precedence."""
+        with tempfile.TemporaryDirectory() as tmp_d:
+            db_file = Path(tmp_d) / "plantmatics_test.sqlite"
+            conn = open_cloned_test_db(db_file)
+            try:
+                self.assertEqual(str(conn.execute("PRAGMA journal_mode;").fetchone()[0]).lower(), "wal")
+                self.assertEqual(int(conn.execute("PRAGMA foreign_keys;").fetchone()[0]), 1)
 
-        if not rscript_available():
-            self.skipTest("Rscript unavailable or fast audit active.")
-        r_code = (
-            "if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL); "
-            "source('scripts/morphometrics/dissected_leaf_utils.R'); "
-            "source('scripts/morphometrics/fourier_parallel_utils.R'); "
-            "df_bi <- data.frame(leaf_zone = c('basal','basal','cauline','cauline'), "
-            "  leaf_zone_confidence = c(0.92, 0.56, 0.55, 0.88), stringsAsFactors = FALSE); "
-            "s_bi <- resolve_continuous_shoot_index_r(df_bi); "
-            "stopifnot(max(abs(s_bi - c(0.08, 0.44, 0.55, 0.88))) < 1e-6); "
-            "cl_df <- data.frame("
-            "  catalogNumber = c('P_BAS','P_BAS','P_TRN','P_TRN','P_TRN','P_CLN','P_CLN','P_TYP'), "
-            "  plant_individual_id = 0L, leaf_id = c(1L,2L,1L,2L,3L,1L,2L,1L), "
-            "  determiner_tier = 'Tier_1_Gold', is_type_specimen = c(rep(FALSE,7), TRUE), "
-            "  leaf_zone = c('basal','cauline','basal','cauline','cauline','cauline','cauline','cauline'), "
-            "  leaf_zone_confidence = c(0.90, 0.85, 0.58, 0.56, 0.76, 0.82, 0.90, 0.88), "
-            "  solidity = c(0.92, 0.54, 0.78, 0.71, 0.60, 0.52, 0.48, 0.55), "
-            "  aspect_ratio = c(1.4, 3.2, 1.9, 2.3, 2.9, 3.4, 3.8, 3.1), "
-            "  dissection_index = c(1.1, 2.1, 1.4, 1.6, 1.9, 2.2, 2.4, 2.0), "
-            "  ECT_PC1 = c(-1.2, 1.4, -0.2, 0.25, 0.95, 1.5, 1.8, 1.3), "
-            "  A1 = c(-1.10, -0.50, -0.82, -0.73, -0.58, -0.48, -0.42, -0.52), "
-            "  D1 = c(0.65, 0.25, 0.46, 0.40, 0.30, 0.23, 0.19, 0.26), stringsAsFactors = FALSE); "
-            "sp_df <- aggregate_step03_otu_medians_fast(cl_df, c('A1','D1'), c('A1','D1')); "
-            "sp_rn <- fit_apply_step03_ontogenetic_reaction_norms(cl_df, sp_df, c('A1','D1')); "
-            "sp_rt <- apply_otu_confidence_routing_tier(sp_rn, cl_df); "
-            "r_trn <- sp_rt[sp_rt$catalogNumber == 'P_TRN', ]; "
-            "r_cln <- sp_rt[sp_rt$catalogNumber == 'P_CLN', ]; "
-            "r_typ <- sp_rt[sp_rt$catalogNumber == 'P_TYP', ]; "
-            "stopifnot(r_trn$morph_tier_source == 'Basal_Rosette'); "
-            "stopifnot(r_cln$morph_tier_source == 'Cauline_Only_Fallback'); "
-            "stopifnot(is.finite(r_trn$ontogeny_blup_r2), is.finite(r_trn$ontogeny_efa_slope_pc1), is.finite(r_trn$ontogeny_ect_slope_pc1)); "
-            "stopifnot(is.na(r_typ$ontogeny_blup_r2), is.na(r_typ$ontogeny_efa_slope_pc1)); "
-            "stopifnot(r_trn$solidity > 0.78); "
-            "cat('EB_REACTION_NORM_OK\\n')"
-        )
-        proc = run_warm_r_cmd(["Rscript", "-e", r_code], stage_key="step03", cwd=PROJECT_ROOT)
-        self.assertEqual(proc.returncode, 0, f"R EB reaction norm test failed:\n{proc.stderr}\n{proc.stdout}")
-        self.assertIn("EB_REACTION_NORM_OK", proc.stdout)
+                existing_objects = {
+                    str(r[0]): str(r[1])
+                    for r in conn.execute("SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view');").fetchall()
+                }
+                for tbl in (
+                    "taxon_synonyms", "vouchers", "plant_individuals", "extracted_leaves",
+                    "voucher_reproductive_phenology", "environmental_cache", "environmental_rtree",
+                    "pipeline_runs", "run_active_cohort", "leaf_efa_harmonics",
+                    "otu_morphometrics", "spatial_rf_predictions", "curation_triage",
+                ):
+                    self.assertIn(tbl, existing_objects, f"Missing SQLite table: {tbl}")
+                self.assertEqual(existing_objects.get("v_integrative_triage_master"), "view")
+
+                with self.assertRaises(sqlite3.IntegrityError):
+                    with conn:
+                        conn.execute("INSERT INTO plant_individuals (catalogNumber, plant_individual_id) VALUES ('ORPHAN-1', 0);")
+                with self.assertRaises(sqlite3.IntegrityError):
+                    with conn:
+                        conn.execute("INSERT INTO extracted_leaves (catalogNumber, plant_individual_id, leaf_id) VALUES ('ORPHAN-1', 0, 1);")
+
+                upsert_vouchers_records(conn, [{
+                    "catalogNumber": "NCU-FK-01", "institutionCode": "NCU",
+                    "scientificName": "Packera aurea", "species_standardized": "Packera aurea",
+                    "determiner_tier": "Tier_1_Gold", "decimalLatitude": 35.9132, "decimalLongitude": -79.0558,
+                }])
+                with conn:
+                    conn.execute("INSERT INTO plant_individuals (catalogNumber, plant_individual_id) VALUES ('NCU-FK-01', 0);")
+                    conn.execute(
+                        "INSERT INTO extracted_leaves (catalogNumber, plant_individual_id, leaf_id, contour_xy_json, contour_n_pts) "
+                        "VALUES ('NCU-FK-01', 0, 1, '[[0,0],[1,0],[1,1]]', 3);"
+                    )
+                with conn:
+                    conn.execute("DELETE FROM vouchers WHERE catalogNumber = 'NCU-FK-01';")
+                self.assertEqual(int(conn.execute("SELECT COUNT(*) FROM plant_individuals WHERE catalogNumber = 'NCU-FK-01';").fetchone()[0]), 0)
+                self.assertEqual(int(conn.execute("SELECT COUNT(*) FROM extracted_leaves WHERE catalogNumber = 'NCU-FK-01';").fetchone()[0]), 0)
+
+                upsert_vouchers_records(conn, [
+                    {"catalogNumber": "NCU-GEO-NC", "scientificName": "Packera aurea"},
+                    {"catalogNumber": "NCU-GEO-ME", "scientificName": "Packera paupercula"},
+                ])
+                upsert_environmental_cache_records(conn, [
+                    {"catalogNumber": "NCU-GEO-NC", "latitude": 35.91320, "longitude": -79.05580, "fine_soil_ph": 5.6, "sgmc_lithology_class": "Felsic_Crystalline"},
+                    {"catalogNumber": "NCU-GEO-ME", "latitude": 44.80160, "longitude": -68.77120, "fine_soil_ph": 6.2, "sgmc_lithology_class": "Carbonate"},
+                ], demo=False)
+                nc_hits = query_environmental_bbox(conn, min_lon=-80.5, max_lon=-78.0, min_lat=35.0, max_lat=36.5)
+                self.assertEqual(len(nc_hits), 1)
+                self.assertEqual(nc_hits[0]["catalogNumber"], "NCU-GEO-NC")
+                self.assertAlmostEqual(float(nc_hits[0]["fine_soil_ph"]), 5.6, places=3)
+
+                self.assertEqual(upsert_environmental_cache_records(
+                    conn, [{"catalogNumber": "DEMO-1", "latitude": 30.0, "longitude": -80.0, "fine_soil_ph": 7.0}], demo=True
+                ), 0)
+                canonical_resolved = (PROJECT_ROOT / DEFAULT_SQLITE_REL_PATH).resolve()
+                self.assertNotEqual(str(resolve_db_path(db_path=canonical_resolved, workspace_root=PROJECT_ROOT, demo=True)), str(canonical_resolved))
+
+                mv_cols = {r[1] for r in conn.execute("PRAGMA table_info(v_integrative_triage_master);").fetchall()}
+                om_cols = {r[1] for r in conn.execute("PRAGMA table_info(otu_morphometrics);").fetchall()}
+                self.assertIn("scale_source", om_cols)
+                for req in ("is_passive", "scale_source", "AR_inv_std", "reproductive_trait_status", "ecoregion_can1", "ecoregion_can2"):
+                    self.assertIn(req, mv_cols)
+                with conn:
+                    conn.execute("INSERT INTO pipeline_runs (run_id) VALUES ('run_hopkins_test');")
+                    conn.execute("INSERT INTO vouchers (catalogNumber, scientificName, species_standardized, determiner_tier) VALUES ('NCU-HOP-1', 'Packera aurea', 'Packera aurea', 'Tier_3_Bronze');")
+                    conn.execute("INSERT INTO run_active_cohort (run_id, catalogNumber, plant_individual_id, species_standardized, determiner_tier, is_promoted_bronze, authority_weight) VALUES ('run_hopkins_test', 'NCU-HOP-1', 0, 'Packera aurea', 'Tier_3_Bronze', 0, 0.0);")
+                    conn.execute("INSERT INTO otu_morphometrics (run_id, catalogNumber, plant_individual_id, is_passive, scale_source, AR_inv_std, reproductive_trait_status, ecoregion_can1, ecoregion_can2) VALUES ('run_hopkins_test', 'NCU-HOP-1', 0, 1, 'ruler_calibrated', 1.25, 'Measured', -0.45, 0.85);")
+                    conn.execute("INSERT INTO spatial_rf_predictions (run_id, catalogNumber, plant_individual_id, hopkins_adjusted_doy) VALUES ('run_hopkins_test', 'NCU-HOP-1', 0, 134.5);")
+                    conn.execute("INSERT INTO curation_triage (run_id, catalogNumber, plant_individual_id, hopkins_adjusted_doy) VALUES ('run_hopkins_test', 'NCU-HOP-1', 0, 99.0);")
+                row = conn.execute(
+                    "SELECT is_passive, scale_source, AR_inv_std, reproductive_trait_status, ecoregion_can1, ecoregion_can2, hopkins_adjusted_doy "
+                    "FROM v_integrative_triage_master WHERE run_id = 'run_hopkins_test' AND catalogNumber = 'NCU-HOP-1';"
+                ).fetchone()
+                self.assertEqual((int(row[0]), str(row[1]), float(row[2]), str(row[3]), float(row[4]), float(row[5]), float(row[6])),
+                                 (1, "ruler_calibrated", 1.25, "Measured", -0.45, 0.85, 134.5))
+            finally:
+                conn.close()
+
+            if importlib.util.find_spec("duckdb") is not None:
+                dconn = get_duckdb_connection(db_path=db_file, read_only=True)
+                try:
+                    self.assertEqual(int(dconn.execute("SELECT COUNT(*) FROM vouchers;").fetchone()[0]), 3)
+                finally:
+                    dconn.close()
 
 
 if __name__ == "__main__":

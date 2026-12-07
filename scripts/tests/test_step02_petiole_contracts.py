@@ -3,11 +3,14 @@
 
 from __future__ import annotations
 
+import importlib
+import json
 import sqlite3
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import cv2
 import numpy as np
@@ -17,11 +20,16 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core.db import ensure_pipeline_run, get_db_connection, populate_run_active_cohort, upsert_rows_generic, upsert_vouchers_records
-from scripts.tests._lm3_native_test_helpers import seed_lm3_sqlite_and_assets
-from scripts.tests._r_session import rscript_available, run_warm_r_cmd
+step02 = importlib.import_module("scripts.pipeline.02_segment_and_extract")
+from scripts.core.db import ensure_pipeline_run, populate_run_active_cohort, upsert_rows_generic, upsert_vouchers_records
+from scripts.tests._lm3_native_test_helpers import make_mock_machine3_executor, seed_lm3_sqlite_and_assets
+from scripts.tests._sqlite_test_fixtures import open_cloned_test_db
+from scripts.vision.leaf_geometry_utils import compute_lm3_shape_metrics
+from scripts.vision.organ_crown_metrics import _parse_basal_leaf_pose, estimate_rosette_crown_point
 from scripts.vision.rescore_step02_qc_and_zones import rescore_tier_a_leaves
+from scripts.vision.step02_geodesic_plant_height import apply_geodesic_heights_to_ramets, compute_geodesic_plant_heights_on_sheet
 from scripts.vision.step02_lm3_db_parceler import parcel_lm3_specimen_sheet
+from scripts.vision.step02_lm3_petiole_reconcile import measure_petiole_polygon_arc_px, reconcile_lm3_native_petiole_and_blade
 from scripts.vision.step02_petiole_scape_metrics import approximate_petiole_and_scape_metrics
 from scripts.vision.step02_rosette_crown_pose import _apply_keypoints_31_pose
 
@@ -213,7 +221,7 @@ class TestStep02To07PetioleContracts(unittest.TestCase):
             m_p = masks_dir / "FLIP_1_leaf1.png"
             cv2.imwrite(str(m_p), m1)
 
-            conn = get_db_connection(db_path=db_file, init_schema=True)
+            conn = open_cloned_test_db(db_file)
             try:
                 with conn:
                     conn.execute(
@@ -282,7 +290,7 @@ class TestStep02To07PetioleContracts(unittest.TestCase):
         """v_integrative_triage_master must expose om.* directly without coalescing stale plant_individuals petiole columns."""
         with tempfile.TemporaryDirectory() as tmp_d:
             db_path = Path(tmp_d) / "view_test.sqlite"
-            conn = get_db_connection(db_path=db_path, init_schema=True)
+            conn = open_cloned_test_db(db_path)
             try:
                 v_rows = [{"catalogNumber": "MV_1", "scientificName": "Packera aurea", "species_raw": "Packera aurea", "species_standardized": "Packera aurea", "determiner_tier": "Tier_1_Gold"}]
                 upsert_vouchers_records(conn, v_rows)
@@ -307,77 +315,76 @@ class TestStep02To07PetioleContracts(unittest.TestCase):
             finally:
                 conn.close()
 
-    def test_r_step03_step04_step07_petiole_and_terminal_lobe_guards(self) -> None:
-        """Warm-R verification of Step 03 zero-exclusion and Cauline_Only_Fallback isolation, Step 04 QC manifest gating, and Step 07 terminal_lobe_area_frac."""
-        if not rscript_available():
-            self.skipTest("Rscript not available or fast mode enabled.")
-        r_code = r"""
-        source("scripts/morphometrics/fourier_parallel_utils.R")
-        source("scripts/morphometrics/step04_allometry_merger_utils.R")
-        source("scripts/analysis/step07_diagnosability_key_utils.R")
+    def test_petiole_reconciliation_geodesic_height_crown_pose_and_cordate_mm(self) -> None:
+        """Verify LM3 petiole polygon recovery, V-folded geodesic height, 6-pt crown pose, local-mask pose alignment, and cordate blade_length_mm."""
+        poly_px = measure_petiole_polygon_arc_px([json.dumps([[50, 100], [56, 100], [58, 180], [90, 250], [84, 254], [50, 182]])], work_scale=0.5)
+        self.assertGreater(poly_px, 280.0)
+        res = reconcile_lm3_native_petiole_and_blade(lp_len_work=20.0, lp_touches_leaf=1, lm_pet_trace_work=19.5, lm_blade_len_work=210.0, pet_poly_px_native=poly_px, leaf_mask_span_px_native=140.0, work_scale=0.5)
+        self.assertTrue(res["slipped_base_recovered"] and res["petiole_source"] == "lm3_petiole_poly_reconciled")
+        self.assertAlmostEqual(res["petiole_length_px"], poly_px, delta=1.0)
+        self.assertAlmostEqual(res["blade_length_px"], 140.0, delta=0.5)
+        r_sw = reconcile_lm3_native_petiole_and_blade(lp_len_work=None, lm_pet_trace_work=90.0, lm_blade_len_work=140.0, pet_poly_px_native=0.0, leaf_mask_span_px_native=260.0, det_bbox_work=(10.0, 10.0, 180.0, 300.0), pet_tip_work=(95.0, 260.0), work_scale=1.0)
+        self.assertAlmostEqual(r_sw["blade_length_px"], 140.0, delta=0.5)
+        r_clip = reconcile_lm3_native_petiole_and_blade(lp_len_work=None, lm_pet_trace_work=12.0, lm_blade_len_work=160.0, pet_poly_px_native=0.0, leaf_mask_span_px_native=165.0, det_bbox_work=(50.0, 50.0, 200.0, 240.0), pet_tip_work=(52.0, 238.0), work_scale=1.0, is_cauline=False)
+        r_caul = reconcile_lm3_native_petiole_and_blade(lp_len_work=None, lm_pet_trace_work=12.0, lm_blade_len_work=160.0, pet_poly_px_native=0.0, leaf_mask_span_px_native=165.0, det_bbox_work=(50.0, 50.0, 200.0, 240.0), pet_tip_work=(52.0, 238.0), work_scale=1.0, is_cauline=True)
+        self.assertTrue(r_clip["is_petiole_border_clipped"] and r_clip["petiole_length_px"] is None and not r_caul["is_petiole_border_clipped"])
 
-        df_l <- data.frame(
-          catalogNumber = c("B1", "B1", "C1", "C1"),
-          plant_individual_id = c(0L, 0L, 0L, 0L),
-          leaf_zone = c("basal", "basal", "cauline", "cauline"),
-          is_calibrated_mm = c(TRUE, TRUE, TRUE, TRUE),
-          scale_source = c("ruler_calibrated", "ruler_calibrated", "ruler_calibrated", "ruler_calibrated"),
-          solidity = c(0.90, 0.88, 0.70, 0.72),
-          dissection_index = c(1.1, 1.1, 1.4, 1.3),
-          aspect_ratio = c(1.5, 1.6, 2.2, 2.1),
-          circularity = c(0.7, 0.7, 0.5, 0.5),
-          archetype_score = c(0.9, 0.9, 0.8, 0.8),
-          area_px = c(1000, 1100, 800, 750),
-          centroid_size = c(30, 32, 20, 21),
-          sym_var = c(0.95, 0.95, 0.90, 0.90),
-          asym_var = c(0.05, 0.05, 0.10, 0.10),
-          pct_asymmetry = c(0.05, 0.05, 0.10, 0.10),
-          harmonic_roughness = c(0.1, 0.1, 0.2, 0.2),
-          leaf_quality_weight = c(1.0, 1.0, 1.0, 1.0),
-          petiole_length_mm = c(0.0, 24.0, 0.0, 0.0),
-          petiole_width_mm = c(0.0, 1.5, 0.0, 0.0),
-          blade_length_mm = c(30.0, 30.0, 25.0, 25.0),
-          petiole_to_blade_ratio = c(0.0, 0.80, 0.0, 0.0),
-          A1 = c(1.0, 1.0, 1.0, 1.0), D1 = c(0.5, 0.5, 0.4, 0.4),
-          stringsAsFactors = FALSE
-        )
-        sp <- aggregate_step03_otu_medians_fast(df_l, c("A1", "D1"), c("A1", "D1"))
-        b1 <- sp[sp$catalogNumber == "B1", ]
-        c1 <- sp[sp$catalogNumber == "C1", ]
-        stopifnot(abs(b1$petiole_length_mm - 24.0) < 1e-4)
-        stopifnot(abs(b1$petiole_to_blade_ratio - 0.80) < 1e-4)
-        stopifnot(is.na(c1$petiole_length_mm), is.na(c1$petiole_to_blade_ratio))
+        mask = np.zeros((800, 600), dtype=np.uint8)
+        cv2.line(mask, (150, 700), (150, 140), 255, thickness=12); cv2.line(mask, (150, 140), (250, 540), 255, thickness=12)
+        mask[398:404, 140:162] = 0; cv2.line(mask, (480, 680), (480, 420), 255, thickness=12)
+        stems = compute_geodesic_plant_heights_on_sheet(mask, [((650, 100, 760, 200), 0.90), ((200, 135, 240, 165), 0.55), ((640, 450, 720, 510), 0.85)], [(515, 225, 565, 275), (395, 455, 445, 505)], pixels_per_mm=2.0, is_calibrated_mm=True, boxes_are_yxyx=True)
+        hts = sorted(float(s["plant_height_cm"]) for s in stems)
+        self.assertTrue(len(stems) == 2 and abs(hts[0] - 13.0) < 2.2 and 37.0 < hts[1] < 53.0)
+        tall, short = max(stems, key=lambda d: d["plant_height_cm"]), min(stems, key=lambda d: d["plant_height_cm"])
+        self.assertTrue(tall["is_bent_stem"] and not short["is_bent_stem"])
+        by_p, repro = {0: {"petiole_length_px": 100.0, "blade_length_px": 100.0}, 1: {"petiole_length_px": 60.0, "blade_length_px": 80.0}}, {}
+        apply_geodesic_heights_to_ramets(stems, by_p, {0: (150.0, 680.0), 1: (480.0, 660.0)}, repro)
+        self.assertAlmostEqual(by_p[0]["plant_height_cm"], tall["plant_height_cm"], places=2)
+        self.assertAlmostEqual(repro["plant_height_cm"], tall["plant_height_cm"], places=2)
 
-        tf <- tempfile(fileext = ".csv")
-        on.exit(unlink(tf), add = TRUE)
-        write.csv(data.frame(
-          catalogNumber = c("B1", "B1", "C1"),
-          plant_individual_id = c(0L, 0L, 0L),
-          efa_qc_pass = c(0L, 1L, 1L),
-          leaf_zone = c("basal", "basal", "cauline"),
-          is_calibrated_mm = c(TRUE, TRUE, TRUE),
-          scale_source = c("ruler_calibrated", "ruler_calibrated", "ruler_calibrated"),
-          petiole_length_mm = c(99.0, 20.0, 0.0),
-          blade_length_mm = c(30.0, 30.0, 25.0),
-          petiole_to_blade_ratio = c(3.30, 0.6667, 0.0)
-        ), tf, row.names = FALSE)
-        agg0 <- data.frame(catalogNumber = c("B1", "C1"), plant_individual_id = c(0L, 0L), stringsAsFactors = FALSE)
-        agg1 <- merge_manifest_petiole_traits_by_individual(agg0, tf)
-        stopifnot(abs(agg1$petiole_length_mm[agg1$catalogNumber == "B1"] - 20.0) < 1e-4)
-        stopifnot(is.na(agg1$petiole_to_blade_ratio[agg1$catalogNumber == "C1"]))
+        crown_xy = estimate_rosette_crown_point([
+            {"leaf_id": 1, "plant_individual_id": 0, "p_apex": (120.0, 190.0), "p_base": (160.0, 270.0)},
+            {"leaf_id": 2, "plant_individual_id": 0, "p_apex": (200.0, 170.0), "p_base": (200.0, 260.0)},
+            {"leaf_id": 3, "plant_individual_id": 0, "p_apex": (280.0, 190.0), "p_base": (240.0, 270.0)},
+        ])
+        self.assertTrue(abs(crown_xy[0] - 200.0) <= 1.5 and abs(crown_xy[1] - 350.0) <= 1.5)
+        l_loc1 = {"leaf_id": 1, "plant_individual_id": 0, "p_base": (1950.0, 3600.0), "p_apex": (1820.0, 3420.0), "p_base_sheet": (1950.0, 3600.0), "p_apex_sheet": (1820.0, 3420.0), "mask_origin": (0.0, 0.0), "local_mask_origin": (1750.0, 3350.0), "blade_length_px": 222.0, "petiole_width_px": 14.0, "keypoints_31": {"lamina_tip": (70.0, 70.0, 0.95), "lamina_base": (200.0, 250.0, 0.95), "petiole_1": (210.0, 275.0, 0.92), "petiole_6": (245.0, 345.0, 0.90)}}
+        l_loc2 = {"leaf_id": 2, "plant_individual_id": 0, "p_base": (2060.0, 3590.0), "p_apex": (2200.0, 3410.0), "p_base_sheet": (2060.0, 3590.0), "p_apex_sheet": (2200.0, 3410.0), "mask_origin": (0.0, 0.0), "local_mask_origin": (1960.0, 3340.0), "blade_length_px": 228.0, "petiole_width_px": 16.0, "keypoints_31": {"lamina_tip": (240.0, 70.0, 0.95), "lamina_base": (100.0, 250.0, 0.95), "petiole_1": (85.0, 280.0, 0.92), "petiole_6": (45.0, 360.0, 0.90)}}
+        p_l1 = _parse_basal_leaf_pose(l_loc1)
+        self.assertTrue(abs(p_l1["p_base"][0] - 1950.0) < 0.01 and abs(p_l1["p_petiole_tip"][0] - 1995.0) < 0.01 and abs(p_l1["p_petiole_tip"][1] - 3695.0) < 0.01)
+        cr_loc = estimate_rosette_crown_point([l_loc1, l_loc2], root_boxes=[(3680, 1960, 3820, 2040)])
+        sc_loc = approximate_petiole_and_scape_metrics(basal_leaves=[l_loc1, l_loc2], p_crown={0: cr_loc}, px_per_cm=100.0, root_boxes=[(3680, 1960, 3820, 2040)], capitula_detections=[(700, 1980, 760, 2020)])
+        self.assertTrue(28.0 <= float(sc_loc["plant_height_cm"]) <= 31.5 and abs(float(sc_loc["petiole_width_mm"]) - 1.55) <= 0.15)
 
-        k_df <- data.frame(
-          is_calibrated_mm = rep(TRUE, 12),
-          terminal_lobe_area_frac = c(rep(0.92, 6), rep(0.45, 6)),
-          petiole_to_blade_ratio = c(rep(1.4, 6), rep(0.5, 6))
-        )
-        kt <- build_dichotomous_key_table(k_df, c(rep("L1", 6), rep("L2", 6)))
-        stopifnot("terminal_lobe_area_frac" %in% kt$trait_name)
-        cat("R_PETIOLE_CONTRACTS_OK\n")
-        """
-        proc = run_warm_r_cmd(["Rscript", "-e", r_code], stage_key="step03", cwd=PROJECT_ROOT, skip_figures=True)
-        self.assertEqual(proc.returncode, 0, f"Warm-R petiole contracts failed:\n{proc.stderr}\n{proc.stdout}")
-        self.assertIn("R_PETIOLE_CONTRACTS_OK", proc.stdout)
+        l_st = [{"leaf_id": 1, "plant_individual_id": 0, "p_base": (200.0, 740.0), "p_apex": (200.0, 620.0), "geodesic_petiole_skeleton_px": 35.0}, {"leaf_id": 2, "plant_individual_id": 0, "p_base": (200.0, 760.0), "p_apex": (200.0, 660.0), "geodesic_petiole_skeleton_px": 90.0}]
+        r_st = approximate_petiole_and_scape_metrics(basal_leaves=l_st, p_crown=(200.0, 800.0), px_per_cm=100.0, p_corymb=(200.0, 200.0))
+        r_bt = approximate_petiole_and_scape_metrics(basal_leaves=l_st, p_crown=(200.0, 800.0), px_per_cm=100.0, p_corymb=(500.0, 500.0), upper_cauline_detections=[(200.0, 100.0)])
+        r_fb = approximate_petiole_and_scape_metrics(basal_leaves=[{"leaf_id": 1, "plant_individual_id": 0, "p_base": (200.0, 740.0), "p_apex": (200.0, 620.0), "geodesic_petiole_skeleton_px": None}], p_crown=(200.0, 800.0), px_per_cm=100.0, p_corymb=(200.0, 200.0), root_boxes=[])
+        self.assertTrue((not r_st["is_bent_stem"]) and abs(r_st["plant_height_cm"] - 6.0) < 1e-3 and r_bt["is_bent_stem"] and abs(r_bt["plant_height_cm"] - 12.0) < 0.05 and np.isnan(r_fb["plant_height_cm"]))
+
+        pet_kps = {"lamina_tip": (500.0, 1480.0, 0.95), "lamina_base": (500.0, 1600.0, 0.95), **{f"petiole_{j}": (500.0, 1600.0 + float(j * 10), 0.92) for j in range(1, 7)}}
+        pet_r = approximate_petiole_and_scape_metrics(basal_leaves=[{"leaf_id": 1, "plant_individual_id": 0, "blade_length_px": 120.0, "keypoints_31": pet_kps}], p_crown=(500.0, 1780.0), pixels_per_mm=10.0)
+        self.assertTrue(abs(float(pet_r["petiole_length_px"]) - 60.0) <= 1.5 and abs(float(pet_r["petiole_length_mm"]) - 6.0) <= 0.15)
+        m_rot = np.zeros((400, 400), dtype=np.uint8); cv2.ellipse(m_rot, (200, 200), (36, 130), 45, 0, 360, 255, -1)
+        bx, by, bw, bh = cv2.boundingRect(m_rot)
+        self.assertTrue(compute_lm3_shape_metrics(m_rot, bbox=(by, bx, by + bh, bx + bw))["extent"] >= 0.72 and compute_lm3_shape_metrics(m_rot, bbox=(0, 0, 400, 400))["extent"] < 0.35)
+
+        cord_m = np.zeros((220, 180), dtype=np.uint8)
+        cv2.ellipse(cord_m, (90, 92), (52, 70), 0, 0, 360, 255, -1)
+        for dx in (-26, 26):
+            cv2.circle(cord_m, (90 + dx, 166), 28, 255, -1)
+        cv2.fillPoly(cord_m, [np.array([[90, 152], [72, 219], [108, 219]], dtype=np.int32)], 0)
+        with tempfile.TemporaryDirectory() as td:
+            tp = Path(td); img_p, v_csv = tp / "CORD_1.png", tp / "v.csv"
+            cv2.imwrite(str(img_p), np.full((800, 600, 3), 235, dtype=np.uint8))
+            pd.DataFrame([{"catalogNumber": "CORD_1", "image_path": str(img_p)}]).to_csv(v_csv, index=False)
+            pipe = step02.SegmentAndExtractPipeline(vouchers_csv=v_csv, model_weights=Path("models/dummy.pth"), output_dir=tp / "data", device="cpu", force=True, save_debug_crops=False)
+            try:
+                with patch.object(step02, "execute_native_machine3", side_effect=make_mock_machine3_executor(lambda _i, sm: [{"image_stem": next(iter(sm)), "orig_h": 800, "orig_w": 600, "work_scale": 1.0, "cf_px_per_cm": 100.0, "cf_source": "measured_from_ruler", "leaves": [{"crop_bbox_sheet": (200, 200, 420, 380), "lamina_mask": cord_m, "oriented_mask": cord_m, "ori_base_xy": (90.0, 152.0), "ori_tip_xy": (90.0, 22.0), "landmark_meas": {"blade_length_px": 130.0, "blade_width_px": 104.0}}]}])):
+                    bnd = pipe.process_voucher("CORD_1", img_p, _return_bundle=True)
+            finally:
+                pipe.shutdown()
+            self.assertAlmostEqual(float(bnd.extracted_records[0]["blade_length_mm"]), 17.2, delta=0.8)
 
 
 if __name__ == "__main__":

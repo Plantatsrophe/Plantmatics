@@ -209,6 +209,7 @@ compute_genetree_quartet_concordance <- function(tree_list, active_taxa, max_qua
 }
 
 infer_astral_pro3_species_tree <- function(tree_list, active_taxa) {
+  if (identical(trimws(Sys.getenv("PLANTMATICS_SKIP_ASTRAL", unset = "")), "1")) return(NULL)
   if (length(tree_list) < 10L || !requireNamespace("ape", quietly = TRUE)) return(NULL)
   bin_p <- if (exists("resolve_bio_binary_r", mode = "function")) {
     resolve_bio_binary_r("astral-pro3", c("astral-pro", "wastral", "astral"))

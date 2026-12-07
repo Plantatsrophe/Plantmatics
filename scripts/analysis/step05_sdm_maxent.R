@@ -458,7 +458,8 @@ fit_and_project_maxent_sdm_maps <- function(
   if (write_csv_atomic(perf_df, perf_csv_out, demo = demo)) message(sprintf("Saved SDM performance metrics (%d modeled taxa/morphotypes) to %s.", nrow(perf_df), perf_csv_out))
 
   fig_dir <- file.path(out_dir, "figures")
-  if (!(isTRUE(demo) && is_canonical_prod_path(fig_dir))) {
+  skip_figs_sdm <- tolower(trimws(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = Sys.getenv("PACKERA_SKIP_FIGURES", unset = "")))) %in% c("1", "true", "yes")
+  if (!skip_figs_sdm && !(isTRUE(demo) && is_canonical_prod_path(fig_dir))) {
     .ensure_step05_fig_modules(); dir.create(fig_dir, recursive = TRUE, showWarnings = FALSE)
     if (!is.null(focal_artifacts) && !is.null(focal_artifacts$rast_mx) && !is.null(focal_artifacts$rast_ens)) {
       rv <- intersect(unique(c(focal_artifacts$top_clim_pred, focal_artifacts$top_edaph_pred, clim_cand, edaph_cand, kept_vars)), colnames(focal_artifacts$X_comb))

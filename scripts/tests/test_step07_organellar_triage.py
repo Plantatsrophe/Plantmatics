@@ -37,10 +37,7 @@ def _run_warm_r_organellar_suite() -> Dict[str, Any]:
                 f"""
                 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
                 suppressPackageStartupMessages({{
-                  source("scripts/analysis/genomic_triage_utils.R")
-                  if (file.exists("scripts/analysis/step07_genomic_report_utils.R")) source("scripts/analysis/step07_genomic_report_utils.R")
-                  source("scripts/analysis/step07_organellar_triage_utils.R")
-                  source("scripts/analysis/07_triage_dashboard_synthesis.R")
+                  if (!exists("reconcile_organellar_and_nuclear_triage", mode = "function")) source("scripts/analysis/step07_organellar_triage_utils.R")
                 }})
                 mk_base <- function() {{
                   n_dub <- 6L; n_ano <- 6L; n_aur <- 4L; nt <- n_dub + n_ano + n_aur

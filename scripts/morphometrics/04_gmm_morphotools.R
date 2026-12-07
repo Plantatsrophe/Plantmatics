@@ -69,10 +69,11 @@ test_and_correct_allometry <- function(morpho_df, correct_mode = "auto", permuta
   message("=== Foliar Allometry Assessment (Multivariate Size vs. Shape Covariation) ===")
   sym_names <- c(discover_sorted_morph_cols(morpho_df, "^A[0-9]+$"), discover_sorted_morph_cols(morpho_df, "^D[0-9]+$"))
   coh_res <- .resolve_step04_allometry_cohort(morpho_df, sym_names); valid_idx <- coh_res$valid_idx; scale_tier <- coh_res$scale_tier
+  skip_figs_04a <- identical(tolower(trimws(Sys.getenv("PLANTMATICS_SKIP_FIGURES", ""))), "1")
   if (length(valid_idx) < 10L) {
-    if (!exists("render_allometry_diagnostic_png", mode = "function")) .src_s04("morphometrics/pub_figures_utils.R")
-    plot_fn_s04 <- if (exists("render_allometry_diagnostic_png", mode = "function")) function(...) render_allometry_diagnostic_png(..., scale_tier = scale_tier, corrected = FALSE) else NULL
-    anova_df <- .emit_insufficient_allometry_audit(coh_res$plot_df, output_report, output_plot, .write_atomic_csv_s04, plot_fn_s04)
+    if (!skip_figs_04a && !exists("render_allometry_diagnostic_png", mode = "function")) .src_s04("morphometrics/pub_figures_utils.R")
+    plot_fn_s04 <- if (!skip_figs_04a && exists("render_allometry_diagnostic_png", mode = "function")) function(...) render_allometry_diagnostic_png(..., scale_tier = scale_tier, corrected = FALSE) else NULL
+    anova_df <- .emit_insufficient_allometry_audit(coh_res$plot_df, output_report, if (skip_figs_04a) "" else output_plot, .write_atomic_csv_s04, plot_fn_s04)
     return(list(morpho_matrix = NULL, corrected = FALSE, anova_table = anova_df, df = morpho_df))
   }
   sub_df <- morpho_df[valid_idx, , drop = FALSE]; sub_df$log_centsize <- coh_res$log_centsize_vec[valid_idx]; sub_df$scientificName <- factor(standardize_packera_taxon(as.character(if ("species_standardized" %in% names(sub_df)) sub_df$species_standardized else sub_df$scientificName)))
@@ -123,7 +124,7 @@ test_and_correct_allometry <- function(morpho_df, correct_mode = "auto", permuta
   if (exists("store_step04_within_taxon_allometry_residuals", mode = "function")) morpho_df <- store_step04_within_taxon_allometry_residuals(morpho_df, sub_df, gold_df, valid_idx, sym_names, active_cols, beta_within, pca_resids, eff_weight, should_correct, output_report)
   message(sprintf("[INFO] Foliar allometry (%s; R2_within = %.2f, p_within = %.4f, scale_tier = %s): primary shape PCs preserved.", ifelse(should_correct, "within-taxon allom_resid_* stored", "unadjusted"), r2_within, p_within, scale_tier))
   morpho_matrix_for_gmm <- Y_all
-  if (!is.null(output_plot) && nzchar(output_plot)) {
+  if (!skip_figs_04a && !is.null(output_plot) && nzchar(output_plot)) {
     if (!exists("render_allometry_diagnostic_png", mode = "function")) .src_s04("morphometrics/pub_figures_utils.R")
     if (exists("render_allometry_diagnostic_png", mode = "function")) { render_allometry_diagnostic_png(sub_df, r2_size, p_size, r2_int, output_plot, p_int = p_int, r2_within = r2_within, p_within = p_within, scale_tier = scale_tier, corrected = should_correct); message("Shape allometry regression plot saved -> ", output_plot) }
   }

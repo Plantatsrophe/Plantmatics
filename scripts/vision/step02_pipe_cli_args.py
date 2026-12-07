@@ -308,7 +308,7 @@ def run_segment_pipeline(
     extracted_df, failed_df, repro_df, pheno_df = pipe._flush_manifests(
         all_extracted_records, all_failed_records, manifest_path, failed_qc_path, repro_manifest_path, pheno_manifest_path,
     )
-    if len(extracted_df) > 0:
+    if len(extracted_df) > 0 and os.environ.get("PLANTMATICS_SKIP_FIGURES", "").strip() != "1" and os.environ.get("PACKERA_SKIP_FIGURES", "").strip() != "1":
         try:
             env_run_dir = os.environ.get("PLANTMATICS_RUN_DIR", "").strip() or os.environ.get("PACKERA_RUN_DIR", "").strip()
             figures_dir = (

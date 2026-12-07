@@ -664,7 +664,7 @@ Plantmatics/
     │   ├── taxon_complex_discovery_utils.R          # Step 07 POSIX-clean LOO phenology kappa and 3- or 4-stream Leiden/Ward.D2 species-complex delimitation (<480 lines)
     │   ├── step07_lineage_diagnosability.R          # Stage 06 focal lineage diagnosability orchestrator (<300 lines) with >= 85% Sector x Ecotype dedup & Ecotype_Pending_Genomics
     │   └── step07_diagnosability_key_utils.R        # Stage 06 center_stage06_photometry_by_institution(), feature exclusion, pairwise gap tests & dichotomous key builder (<470 lines)
-    └── tests/                                       # Automated QA suite (92 <500-line test_*.py modules covering 465 tests including test_step03_phase_ect_ontogeny_overhaul.py, test_step04_zero_leakage_osr_overhaul.py, test_step06_genomic_integrity_overhaul.py, test_step02_capitulum_phenology.py, test_step04_hgb_student_t_mfa.py, test_step05_ecological_overhaul.py, test_step07_spatial_outlier_consensus.py, and test_pub_figure_audit_suite.py; universal <500-line and pure POSIX R hygiene via _hygiene_specs.py plus _r_session.py/_r_session_preload.py and run_audit.py)
+    └── tests/                                       # Parallel stage-aware QA suite (62 <500-line stage-aligned test_*.py modules covering Steps 01 to 07, SQLite, CLI, FSUS keys, parallel 1-vs-N parity, and 300-DPI PNG figure contracts; orchestrated by run_audit.py with _audit_parallel_utils.py, _sqlite_test_fixtures.py, _r_session.py/_r_session_preload.py, and centralized AST/POSIX/domain hygiene via test_code_hygiene.py and _hygiene_specs.py)
 ```
 
 ## Verification, Reproducibility, and Troubleshooting
@@ -674,11 +674,18 @@ Developer workflow conventions, R script line-count budgets, and pre-commit QA r
 ### Running the Automated Audit Suite
 
 ```bash
-# Run the centralized Python + warm-R integration and code-hygiene runner
+# Run the full parallel hermetic Python + warm-R suite including canonical 300-DPI PNG plates
 .venv/bin/python scripts/tests/run_audit.py
 
-# Run rapid Python-only preflight checks (~25s, skips Rscript workers cleanly)
+# Run all Python, SQLite, and warm-R statistical checks while skipping 300-DPI PNG rendering
+.venv/bin/python scripts/tests/run_audit.py --skip-figures
+
+# Run rapid Python-only preflight checks (skips Rscript workers cleanly)
 .venv/bin/python scripts/tests/run_audit.py --fast
+
+# Run only hygiene + stage suites impacted by current git changes, or opt into live DB / deep calibration
+.venv/bin/python scripts/tests/run_audit.py --changed
+.venv/bin/python scripts/tests/run_audit.py --live-data --deep-statistical
 
 # Or run a targeted test module via unittest
 .venv/bin/python -m unittest scripts/tests/test_code_hygiene.py

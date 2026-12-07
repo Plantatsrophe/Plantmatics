@@ -339,10 +339,10 @@ def execute_gbif_harvest_loop(harvester_self: Any) -> pd.DataFrame:
             df = df.drop(columns=raw_audit_cols)
 
         default_usda_cache = Path(harvester_self.workspace_dir) / "data" / "environmental" / "usda_plants"
-        has_local_usda_cache = (
-            harvester_self.usda_cache_dir is not None
-            or (default_usda_cache / "plantlst.txt").is_file()
-            or (default_usda_cache / "distributions").is_dir()
+        explicit_usda_or_db = harvester_self.usda_cache_dir is not None or harvester_self.db_path is not None
+        has_local_usda_cache = explicit_usda_or_db or (
+            not is_gbif_mocked
+            and ((default_usda_cache / "plantlst.txt").is_file() or (default_usda_cache / "distributions").is_dir())
         )
         usda_stats: Optional[Dict[str, Any]] = None
         if (not is_gbif_mocked) or has_local_usda_cache:

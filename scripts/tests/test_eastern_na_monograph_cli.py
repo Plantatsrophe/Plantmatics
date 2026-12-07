@@ -29,9 +29,9 @@ def _write_csv(path: Path, headers: Sequence[str], rows: Sequence[Mapping[str, o
 
 
 def _seed_voucher_db(db_path: Path, species_counts: Mapping[str, int]) -> Path:
-    from scripts.core.db import get_db_connection
+    from scripts.tests._sqlite_test_fixtures import open_cloned_test_db
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = get_db_connection(db_path=db_path, init_schema=True)
+    conn = open_cloned_test_db(db_path)
     try:
         with conn:
             for taxon, count in species_counts.items():
@@ -55,7 +55,7 @@ def _seed_stage_outputs(ws: Path, db_path: Path, run_id: str, triage_rows: Seque
     _write_csv(rdir / "multimodal_spatial_rf_summary.csv", ["D_edaph"], [{"D_edaph": 0.24}])
     if neighbors:
         (rdir / "focal_auto_neighbors.txt").write_text("\n".join(neighbors) + "\n", encoding="utf-8")
-    conn = get_db_connection(db_path=db_path, init_schema=True)
+    conn = get_db_connection(db_path=db_path, init_schema=False)
     try:
         ensure_pipeline_run(conn, run_id=run_id, run_dir=str(run_dir))
         with conn:
@@ -112,7 +112,8 @@ class TestEasternNAMonographCLI(unittest.TestCase):
             triage_id = "eastern_na_20261114_a7f3c2/Packera_dubia/02_complex_triage"; triage_dir = ws / "runs" / triage_id
             for tok in (triage_id, f"runs/{triage_id}", f"{triage_id}/data/tables/triage_queue.csv", f"runs/{triage_id}/data/tables/triage_queue.csv", str(triage_dir), str(triage_dir / "data" / "tables" / "triage_queue.csv")):
                 self.assertEqual(normalize_run_id_token(tok, workspace_root=ws), triage_id)
-            with contextlib.closing(get_db_connection(db_path=ws / "data" / "plantmatics.sqlite", init_schema=True)) as conn:
+            from scripts.tests._sqlite_test_fixtures import open_cloned_test_db
+            with contextlib.closing(open_cloned_test_db(ws / "data" / "plantmatics.sqlite")) as conn:
                 dub_run, aur_run = "eastern_na_20261114_a7f3c2/Packera_dubia/02_complex_triage", "eastern_na_20261114_a7f3c2/Packera_aurea/02_complex_triage"
                 ensure_pipeline_run(conn, run_id=dub_run, run_dir=str(ws / "runs" / dub_run)); ensure_pipeline_run(conn, run_id=aur_run, run_dir=str(ws / "runs" / aur_run))
                 with conn:
@@ -242,7 +243,8 @@ class TestEasternNAMonographCLI(unittest.TestCase):
             run_dir = runs_root / "paupercula_02_complex_triage"; (tables_dir := run_dir / "data" / "tables").mkdir(parents=True, exist_ok=True); (root_data / "cropped_patches" / "capitula").mkdir(parents=True, exist_ok=True)
             recs = [{"catalogNumber": c, "scientificName": sp, "species_standardized": sp, "stateProvince": st, "decimalLatitude": lat, "decimalLongitude": lon, "type_status": ts, "determiner_tier": "Tier_1_Gold", "is_primary_duplicate": 1, "duplicate_count": 1, "image_path": f"data/raw_vouchers/{c}.webp"}
                     for c, sp, st, lat, lon, ts in (("PAUP_NC1", "Packera paupercula", "NC", 35.9, -79.0, ""), ("PAUP_NC2", "Packera paupercula", "NC", 35.8, -79.1, ""), ("PAUP_TYPE", "Packera paupercula", "MT", 46.8, -110.0, "HOLOTYPE"), ("PAUP_MT", "Packera paupercula", "MT", 46.8, -110.0, ""), ("PAUP_CO", "Packera paupercula", "CO", 39.7, -105.0, ""), ("PAUP_ND", "Packera paupercula", "ND", 46.9, -102.8, ""), ("ANON_NC1", "Packera anonyma", "NC", 35.9, -79.0, ""), ("OBOV_NC1", "Packera obovata", "NC", 35.9, -79.0, ""))]
-            with contextlib.closing(get_db_connection(db_path=root_data / "plantmatics.sqlite", init_schema=True)) as conn:
+            from scripts.tests._sqlite_test_fixtures import open_cloned_test_db
+            with contextlib.closing(open_cloned_test_db(root_data / "plantmatics.sqlite")) as conn:
                 upsert_vouchers_records(conn, recs)
             pd.DataFrame([r for r in recs if r["catalogNumber"] not in {"PAUP_MT", "PAUP_CO", "PAUP_ND"}]).to_csv(tables_dir / "curated_vouchers.csv", index=False)
             for rid, neigh in (("run_A", "Packera anonyma"), ("decoy_west", "Packera obovata")):
@@ -370,7 +372,8 @@ class TestEasternNAMonographCLI(unittest.TestCase):
             tables_dir.mkdir(parents=True, exist_ok=True)
 
             cats = ["SCH_OK", "SCH_MISID", "SIB_LEAK"]
-            conn = get_db_connection(db_path=root_data / "plantmatics.sqlite", init_schema=True)
+            from scripts.tests._sqlite_test_fixtures import open_cloned_test_db
+            conn = open_cloned_test_db(root_data / "plantmatics.sqlite")
             try:
                 upsert_vouchers_records(conn, [
                     {"catalogNumber": c, "scientificName": "Packera schweinitziana", "species_standardized": "Packera schweinitziana", "determiner_tier": "Tier_2_Silver"}

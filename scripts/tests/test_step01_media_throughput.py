@@ -12,15 +12,17 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import numpy as np
 import pandas as pd
-from PIL import Image
+from PIL import Image, ImageFilter
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 import scripts.core.harvester as _harv
-from scripts.core.harvester import VoucherHarvester, download_all_voucher_images, download_single_image
+from scripts.core.config import PipelineConfig
+from scripts.core.harvester import VoucherHarvester, download_all_voucher_images, download_single_image, validate_image_quality
 from scripts.core.step01_media_qc_cache import (
     audit_voucher_images_parallel,
     encode_and_write_image_bytes,
@@ -28,7 +30,7 @@ from scripts.core.step01_media_qc_cache import (
 )
 
 
-def _make_jpeg_bytes(width: int = 3200, height: int = 3000) -> bytes:
+def _make_jpeg_bytes(width: int = 400, height: int = 300) -> bytes:
     buf = io.BytesIO()
     Image.new("RGB", (width, height), color=(115, 130, 108)).save(buf, format="JPEG", quality=92)
     return buf.getvalue()
@@ -151,14 +153,14 @@ class TestStep01MediaThroughputOptimizations(unittest.TestCase):
             tmp_p = Path(tmp_d)
             raw_dir = tmp_p / "data" / "raw_vouchers"
             raw_dir.mkdir(parents=True, exist_ok=True)
-            good_bytes = _make_jpeg_bytes(3200, 3000)
+            good_bytes = _make_jpeg_bytes(400, 300)
 
             harv = VoucherHarvester(
                 taxa=["Packera anonyma"],
                 workspace_dir=tmp_p,
                 raw_dir=raw_dir,
-                min_megapixels=4.0,
-                min_file_size_kb=5.0,
+                min_megapixels=0.08,
+                min_file_size_kb=0.2,
                 check_sharpness=False,
                 concurrency=16,
                 expand_synonyms=False,
@@ -240,29 +242,29 @@ class TestStep01MediaThroughputOptimizations(unittest.TestCase):
             paths = []
             for idx in range(6):
                 p = img_dir / f"V_{idx}.webp"
-                encode_and_write_image_bytes(_make_jpeg_bytes(3200, 3000), p, webp_quality=90, image_mod=Image)
+                encode_and_write_image_bytes(_make_jpeg_bytes(400, 300), p, webp_quality=90, image_mod=Image)
                 paths.append(p)
 
             res_cold = audit_voucher_images_parallel(
-                paths, min_megapixels=8.0, min_file_size_kb=5.0, check_sharpness=False,
+                paths, min_megapixels=0.08, min_file_size_kb=0.1, check_sharpness=False,
                 max_workers=4, cache_path=cache_p,
             )
             self.assertTrue(all(ok for ok, _ in res_cold))
             self.assertTrue(cache_p.is_file())
 
-            # Warm run with stricter MP threshold (15.0 > 9.6 MP) uses cache and rejects cleanly without PIL open
+            # Warm run with stricter MP threshold (0.20 > 0.12 MP) uses cache and rejects cleanly without PIL open
             res_warm_strict = audit_voucher_images_parallel(
-                paths, min_megapixels=15.0, min_file_size_kb=5.0, check_sharpness=False,
+                paths, min_megapixels=0.20, min_file_size_kb=0.1, check_sharpness=False,
                 max_workers=4, cache_path=cache_p,
             )
             self.assertTrue(all((not ok and m["reason"] == "low_resolution") for ok, m in res_warm_strict))
 
             # Modify file #0 to low-res (change size/mtime) -> cache invalidates and detects new size
-            encode_and_write_image_bytes(_make_jpeg_bytes(400, 400), paths[0], webp_quality=90, image_mod=Image)
+            encode_and_write_image_bytes(_make_jpeg_bytes(160, 120), paths[0], webp_quality=90, image_mod=Image)
             st0 = paths[0].stat()
             os.utime(paths[0], ns=(st0.st_atime_ns, st0.st_mtime_ns + 5_000_000))
             res_after_mod = audit_voucher_images_parallel(
-                paths, min_megapixels=8.0, min_file_size_kb=1.0, check_sharpness=False,
+                paths, min_megapixels=0.08, min_file_size_kb=0.05, check_sharpness=False,
                 max_workers=4, cache_path=cache_p,
             )
             self.assertFalse(res_after_mod[0][0])
@@ -341,6 +343,58 @@ class TestStep01MediaThroughputOptimizations(unittest.TestCase):
         syn_ungeo_calls = [c for c in syn_calls if c.get("hasCoordinate") is False]
         self.assertEqual(syn_us_offsets, [0], "Duplicate speciesKey synonym must stop at offset=0 without re-paginating")
         self.assertEqual(syn_ungeo_calls, [], "Duplicate speciesKey synonym must skip redundant hasCoordinate=False pass")
+
+
+    def test_still_image_two_pass_quota_and_indumentum_tile_p90_sharpness(self) -> None:
+        """Verify mediaType='StillImage', fair US/CA Pass-1 allocation + rollover, and tile-p90 sharpness gate."""
+        def _mk(k: int, cat: str, inst: str, st: str, lat: float, lon: float) -> dict:
+            return {
+                "key": k, "scientificName": "Packera dubia", "stateProvince": st, "decimalLatitude": lat,
+                "decimalLongitude": lon, "coordinateUncertaintyInMeters": 50.0, "year": 2020, "month": 5, "day": 10,
+                "recordedBy": f"Collector {k}", "recordNumber": str(k), "identifiedBy": "T.M. Barkley",
+                "media": [{"identifier": f"https://example.org/{cat}.jpg", "type": "StillImage", "format": "image/jpeg"}],
+                "catalogNumber": cat, "institutionCode": inst,
+            }
+
+        us_l = [_mk(1000 + i, f"US_{i:02d}", "NCU", "North Carolina", 35.9, -79.0 - i * 0.01) for i in range(12)]
+        ca_l = [_mk(2000 + i, f"CA_{i:02d}", "TRT", "Ontario", 44.0, -79.5 - i * 0.01) for i in range(12)]
+        seen_calls: list[dict] = []
+
+        def _occ(ca_pool):
+            def _fn(**kw):
+                seen_calls.append(dict(kw))
+                if "typeStatus" in kw:
+                    return {"results": [], "count": 0}
+                pool = us_l if kw.get("country") == "US" else ca_pool
+                off, lim = int(kw.get("offset", 0)), int(kw.get("limit", 300))
+                return {"results": pool[off:off + lim], "count": len(pool)}
+            return _fn
+
+        with patch("scripts.core.harvester.occ.search", side_effect=_occ(ca_l)):
+            df_bal = VoucherHarvester(taxa=["Packera dubia"], max_records_per_taxon=10, expand_synonyms=False).harvest()
+        main_calls = [c for c in seen_calls if "typeStatus" not in c]
+        self.assertTrue(main_calls and all(c.get("mediaType") == "StillImage" for c in main_calls))
+        self.assertEqual((len(df_bal), int(df_bal["catalogNumber"].str.startswith("US_").sum()), int(df_bal["catalogNumber"].str.startswith("CA_").sum())), (10, 5, 5))
+
+        with patch("scripts.core.harvester.occ.search", side_effect=_occ(ca_l[:2])):
+            df_roll = VoucherHarvester(taxa=["Packera dubia"], max_records_per_taxon=10, expand_synonyms=False).harvest()
+        self.assertEqual((len(df_roll), int(df_roll["catalogNumber"].str.startswith("US_").sum()), int(df_roll["catalogNumber"].str.startswith("CA_").sum())), (10, 8, 2))
+
+        self.assertTrue(PipelineConfig.from_yaml().harvesting.check_sharpness)
+        with tempfile.TemporaryDirectory() as tmp_d:
+            tmp_p = Path(tmp_d)
+            arr = np.full((600, 800, 3), 145, dtype=np.uint8)
+            block = np.zeros((150, 190, 3), dtype=np.uint8)
+            block[::4, ::4] = 255
+            arr[280:430, 360:550] = block
+            tom_p, blur_p = tmp_p / "tomentose_crisp.png", tmp_p / "blurred.png"
+            Image.fromarray(arr, mode="RGB").save(tom_p, format="PNG")
+            ok_tom, m_tom = validate_image_quality(tom_p, min_megapixels=0.25, min_file_size_kb=0.5, check_sharpness=True, min_sharpness=80.0)
+            self.assertTrue(ok_tom and float(m_tom["sharpness"]) >= 80.0, f"Expected crisp scan to pass: {m_tom}")
+            Image.fromarray(arr, mode="RGB").filter(ImageFilter.GaussianBlur(radius=6.0)).save(blur_p, format="PNG")
+            ok_blur, m_blur = validate_image_quality(blur_p, min_megapixels=0.25, min_file_size_kb=0.5, check_sharpness=True, min_sharpness=80.0)
+            self.assertFalse(ok_blur)
+            self.assertEqual(m_blur["reason"], "blurry_or_upscaled")
 
 
 if __name__ == "__main__":

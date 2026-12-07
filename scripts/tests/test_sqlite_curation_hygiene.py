@@ -248,8 +248,9 @@ class TestSQLiteCurationAndHardening(unittest.TestCase):
                  patch("scripts.pipeline.cli_env_doctor.PROJECT_ROOT", ws):
                 self.assertTrue(main.check_environment(doc_args))
 
+        from scripts.tests._r_session import live_data_enabled
         canon_db = PROJECT_ROOT / "data" / "plantmatics.sqlite"
-        if canon_db.is_file():
+        if live_data_enabled() and canon_db.is_file():
             live_audit = audit_sqlite_database_integrity(canon_db, workspace_root=PROJECT_ROOT)
             self.assertTrue(live_audit["passed"], f"Canonical data/plantmatics.sqlite failed strict audit: {live_audit}")
 

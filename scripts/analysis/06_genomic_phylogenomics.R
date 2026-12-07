@@ -332,7 +332,9 @@ run_step06_genomic_phylogenomics <- function(opts) {
   py_bin <- if (file.exists(".venv/bin/python")) ".venv/bin/python" else Sys.which("python3")
   coal_script <- "scripts/analysis/step06_coalescent_delimitation.py"
   if (nzchar(py_bin) && file.exists(coal_script)) {
-    c_args <- c(shQuote(coal_script), "--genomics-dir", shQuote(raw_geno_dir), "--out-dir", shQuote(out_dir), "--parsed-samples", shQuote(samples_csv), "--dosage-tsv", shQuote(dos_for_coal), "--cluster-csv", shQuote(cl_tmp), "--gdi-source", "nextrad_msc", "--n-boot", "250")
+    cb_env <- suppressWarnings(as.integer(Sys.getenv("PLANTMATICS_COALESCENT_BOOT_CAP", unset = "")))
+    cb_str <- if (is.finite(cb_env) && cb_env >= 5L) as.character(cb_env) else "250"
+    c_args <- c(shQuote(coal_script), "--genomics-dir", shQuote(raw_geno_dir), "--out-dir", shQuote(out_dir), "--parsed-samples", shQuote(samples_csv), "--dosage-tsv", shQuote(dos_for_coal), "--cluster-csv", shQuote(cl_tmp), "--gdi-source", "nextrad_msc", "--n-boot", cb_str)
     if (nzchar(trimws(as.character(opts[["focal-taxon"]])))) c_args <- c(c_args, "--focal-taxon", shQuote(trimws(as.character(opts[["focal-taxon"]]))))
     if (isTRUE(opts[["intraspecific-mode"]])) c_args <- c(c_args, "--intraspecific-mode")
     tryCatch(system2(py_bin, args = c_args, stdout = TRUE, stderr = TRUE), error = function(e) warning("[Step 06 Coalescent] ", e$message))
@@ -460,7 +462,7 @@ run_step06_genomic_phylogenomics <- function(opts) {
       else render_fig06c_cytonuclear_paralog_cytotype_png(fig_c, parsed_dir, out_dir, full_audit, pub_concordance_df = pub_eval$concordance_df, organellar_placement_df = pub_eval$placement_df, db_path = eff_db_ro)
     }
     f6_unmocked <- identical(render_fig06a_genomic_pcoa_tree_png, .S06_ORIG_FA) && identical(render_fig06b_reticulation_gdi_png, .S06_ORIG_FB) && identical(render_fig06c_cytonuclear_paralog_cytotype_png, .S06_ORIG_FC)
-    nw_f6 <- if (sink.number() == 0L && f6_unmocked && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(3L, 3L) else 1L
+    nw_f6 <- if ((sink.number() == 0L || identical(trimws(Sys.getenv("PLANTMATICS_ALLOW_SINK_PARALLEL", unset = "")), "1")) && f6_unmocked && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(3L, 3L) else 1L
     if (nw_f6 > 1L) packera_mclapply(1:3, run_f6, mc.cores = nw_f6) else lapply(1:3, run_f6)
   }
 

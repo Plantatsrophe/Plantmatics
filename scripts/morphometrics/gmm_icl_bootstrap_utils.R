@@ -213,10 +213,12 @@ apply_gmm_icl_bootstrap_gate <- function(X_core, X_pcs, bic_table, best_k, best_
   st_bic <- if (has_st) as.numeric(student_t_res$student_t_2dbic) else NA_real_
   st_prev_map <- if (has_st && !is.null(student_t_res$delta_bic_prev_by_k)) student_t_res$delta_bic_prev_by_k else NULL
   if (has_st) { bic_table$student_t_gmm_k <- st_k; bic_table$student_t_2dbic <- round(st_bic, 3) }
+  boot_b_env <- suppressWarnings(as.integer(Sys.getenv("PLANTMATICS_GMM_BOOT_B", unset = "")))
+  boot_b_eff <- if (is.finite(boot_b_env) && boot_b_env >= 9L) as.integer(boot_b_env) else 199L
   boot_p <- NA_real_; did_icl_collapse <- FALSE
   idx_1 <- match(1L, bic_table$K); idx_2 <- match(2L, bic_table$K)
   if (!is.na(idx_1) && !is.na(idx_2) && is.finite(bic_table$BIC[idx_1]) && is.finite(bic_table$BIC[idx_2])) {
-    b12 <- run_gmm_pair_bootstrap_lrt(X_core, g_null = 1L, g_alt = 2L, modelNames = modelNames, B = 199L, seed = seed); boot_p <- b12$p_value
+    b12 <- run_gmm_pair_bootstrap_lrt(X_core, g_null = 1L, g_alt = 2L, modelNames = modelNames, B = boot_b_eff, seed = seed); boot_p <- b12$p_value
     bic_table$Boot_LRT_Stat_K1_vs_K2[c(idx_1, idx_2)] <- c(0.0, b12$lrt_stat); bic_table$Boot_LRT_P_K1_vs_K2[c(idx_1, idx_2)] <- c(1.0, boot_p)
     bic_table$Boot_LRT_Stat_prev[idx_2] <- b12$lrt_stat; bic_table$Boot_LRT_P_prev[idx_2] <- boot_p
   }
@@ -239,7 +241,7 @@ apply_gmm_icl_bootstrap_gate <- function(X_core, X_pcs, bic_table, best_k, best_
     delta_icl_peak <- if (length(k_ge2) > 0L) max(as.numeric(bic_table$Delta_ICL_vs_Null[k_ge2]), na.rm = TRUE) else NA_real_
     bp_eff <- boot_p
     if (best_k >= 3L && is.finite(delta_icl_peak) && delta_icl_peak > 0.0 && (!is.finite(bp_eff) || bp_eff >= 0.05)) {
-      b1k <- run_gmm_pair_bootstrap_lrt(X_core, g_null = 1L, g_alt = best_k, modelNames = modelNames, B = 199L, seed = seed)
+      b1k <- run_gmm_pair_bootstrap_lrt(X_core, g_null = 1L, g_alt = best_k, modelNames = modelNames, B = boot_b_eff, seed = seed)
       if (is.finite(b1k$p_value)) bp_eff <- min(bp_eff, b1k$p_value, na.rm = TRUE)
     }
     if (fails_k12_gate(delta_icl_peak, bp_eff)) {
@@ -255,7 +257,7 @@ apply_gmm_icl_bootstrap_gate <- function(X_core, X_pcs, bic_table, best_k, best_
     for (k_seq in seq.int(3L, k_orig)) {
       rk <- match(k_seq, bic_table$K); rp <- match(k_seq - 1L, bic_table$K)
       if (is.na(rk) || is.na(rp) || !is.finite(bic_table$BIC[rk]) || !is.finite(bic_table$BIC[rp])) { chain_ok <- FALSE; next }
-      b_seq <- run_gmm_pair_bootstrap_lrt(X_core, g_null = k_seq - 1L, g_alt = k_seq, modelNames = modelNames, B = 199L, seed = seed)
+      b_seq <- run_gmm_pair_bootstrap_lrt(X_core, g_null = k_seq - 1L, g_alt = k_seq, modelNames = modelNames, B = boot_b_eff, seed = seed)
       bic_table$Boot_LRT_Stat_prev[rk] <- b_seq$lrt_stat; bic_table$Boot_LRT_P_prev[rk] <- b_seq$p_value
       delta_icl_prev <- as.numeric(bic_table$ICL[rk]) - as.numeric(bic_table$ICL[rp])
       if (chain_ok && !fails_step_gate(delta_icl_prev, b_seq$p_value, k_seq)) k_sup <- k_seq else { chain_ok <- FALSE; break }

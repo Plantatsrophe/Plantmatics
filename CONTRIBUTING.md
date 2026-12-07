@@ -63,20 +63,27 @@ All Markdown documentation (`README.md`, `AGENTS.md`, `CONTRIBUTING.md`, `CHANGE
 
 ## 6. Running the Pre-Commit Verification Suite
 
-Before opening a pull request or generating a patch, run the full verification gate from the repository root:
+Before opening a pull request or generating a patch, follow the test lifecycle standards in [`.agents/rules/unit-test-hygiene.md`](.agents/rules/unit-test-hygiene.md) so lasting contracts fold into stage-aligned suites while one-off tests are deleted after use, and run the verification gate from the repository root:
 
 ```bash
-# 1a. Run the complete Python, SQLite handshake, warm-R statistical, figure, and hygiene suite
+# 1a. Run the full parallel hermetic Python, SQLite, warm-R, figure, and hygiene suite
 .venv/bin/python scripts/tests/run_audit.py
 
-# 1b. Optional rapid Python-only pre-check during active iteration (~25s)
+# 1b. Run all statistical and SQLite checks without 300-DPI PNG rendering
+.venv/bin/python scripts/tests/run_audit.py --skip-figures
+
+# 1c. Optional rapid Python-only preflight during active iteration
 .venv/bin/python scripts/tests/run_audit.py --fast
+
+# 1d. Run git-diff-scoped stage checks, or opt into live DB and deep calibration audits
+.venv/bin/python scripts/tests/run_audit.py --changed
+.venv/bin/python scripts/tests/run_audit.py --live-data --deep-statistical
 
 # 2. Verify shell syntax across all orchestrator and setup scripts
 bash -n run_pipeline.sh scripts/pipeline/sh/*.sh setup_leafmachine3.sh resolve_packera_dubia_complex.sh resolve_eastern_na_packera.sh
 
-# 3. Verify zero em/en dashes across all Markdown files alongside skill and citation files
-grep -rnP "[\x{2013}\x{2014}]" README.md AGENTS.md CONTRIBUTING.md CHANGELOG.md CITATION.cff .agents/skills/pipeline-contract-audit/SKILL.md docs/*.md && exit 1 || echo "PASS: Zero em/en dashes"
+# 3. Verify zero em/en dashes across all Markdown files alongside workspace rules plus skill and citation files
+grep -rnP "[\x{2013}\x{2014}]" README.md AGENTS.md CONTRIBUTING.md CHANGELOG.md CITATION.cff .agents/rules/*.md .agents/skills/pipeline-contract-audit/SKILL.md docs/*.md && exit 1 || echo "PASS: Zero em/en dashes"
 
 # 4. Verify universal <500-line ceiling and pure POSIX R hygiene explicitly
 .venv/bin/python -m unittest scripts/tests/test_code_hygiene.py -v

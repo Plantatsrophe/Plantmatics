@@ -453,7 +453,8 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
     "genomic_clade_cohesion_summary.csv" = clade_df, "public_backbone_concordance.csv" = pub_eval$concordance_df,
     "public_organellar_placement.csv" = pub_eval$placement_df, "public_genbank_rogue_audit.csv" = pub_eval$rogue_audit_df
   ))
-  if (exists("render_step06_tier_plates_png", mode = "function")) {
+  skip_f6t <- if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else identical(trimws(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""))), "1")
+  if (!skip_f6t && exists("render_step06_tier_plates_png", mode = "function")) {
     render_step06_tier_plates_png(active_tier, fig_a, fig_b, fig_c, payload, db_path = eff_db_ro, run_id = opts[["run-id"]])
   }
   invisible(assign_df)

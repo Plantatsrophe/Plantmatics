@@ -29,7 +29,6 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 args <- commandArgs(trailingOnly = TRUE)
 out_json <- args[1L]; work_dir <- args[2L]
 suppressPackageStartupMessages({ library(jsonlite) })
-source("scripts/analysis/07_triage_dashboard_synthesis.R")
 
 # 1. resolve_gmm_bic_stats() anti-inflation (optimal_K_merged = 1 and Boot_LRT_P_K1_vs_K2 >= 0.05)
 g1_p <- file.path(work_dir, "gmm_merged1.csv")
@@ -227,6 +226,37 @@ df_gcl_p <- data.frame(
 )
 res_gcl_p <- run_step07_genomic_propagation(df_gcl_p)
 
+# 8. Mondrian conformal separation, Zapata-Jimenez tolerance, regime-aware non-clinal step tests, gigas calibration gate, & coalescent oversplit/cryptic routing
+set.seed(202612L); n_cf <- 40L
+p_sep <- rbind(cbind(runif(20L, 0.85, 0.99), runif(20L, 0.01, 0.15)), cbind(runif(20L, 0.01, 0.15), runif(20L, 0.85, 0.99)))
+p_sep <- p_sep / rowSums(p_sep); colnames(p_sep) <- c("LinA", "LinB")
+p_ovl <- pmax(matrix(0.5, nrow = n_cf, ncol = 2L, dimnames = list(NULL, c("LinA", "LinB"))) + matrix(rnorm(2L * n_cf, 0, 0.05), nrow = n_cf), 0.01)
+p_ovl <- p_ovl / rowSums(p_ovl); y_ab <- c(rep("LinA", 20L), rep("LinB", 20L))
+cf_sep <- compute_mondrian_conformal_separation_r(p_sep, y_ab, classes = c("LinA", "LinB"), alpha = 0.10)
+cf_ovl <- compute_mondrian_conformal_separation_r(p_ovl, y_ab, classes = c("LinA", "LinB"), alpha = 0.10)
+zj_sep <- compute_zapata_jimenez_multivar_tolerance_r(c(rnorm(20L, -4.0, 0.6), rnorm(20L, 4.0, 0.6)), y_ab, "LinA", "LinB", beta = 0.75, gamma = 0.95)
+zj_ovl <- compute_zapata_jimenez_multivar_tolerance_r(c(rnorm(20L, -0.2, 1.0), rnorm(20L, 0.2, 1.0)), y_ab, "LinA", "LinB", beta = 0.75, gamma = 0.95)
+lat_allo <- c(seq(33, 35, length.out = 10L), seq(38, 41, length.out = 10L)); lon_allo <- c(seq(-82, -81, length.out = 10L), seq(-78, -76, length.out = 10L))
+g_allo <- c(rep(0L, 10L), rep(1L, 10L)); dm_allo <- sprintf("DM_%02d", 1:20); y_step <- c(rnorm(10L, -3, 0.15), rnorm(10L, 3, 0.15))
+cl_ac <- test_regime_aware_non_clinal_step_r(seq(-3, 4.5, length.out = 20L), g_allo, lat_allo, lon_allo, deme_ids = dm_allo, n_perm = 49L, seed = 42L)
+cl_as <- test_regime_aware_non_clinal_step_r(y_step, g_allo, lat_allo, lon_allo, deme_ids = dm_allo, n_perm = 49L, seed = 42L)
+lat_pa <- c(seq(35.0, 35.4, length.out = 10L), seq(35.5, 35.9, length.out = 10L)); lon_pa <- rep(-80.0, 20L) + rnorm(20L, 0, 0.05)
+cl_ps <- test_regime_aware_non_clinal_step_r(y_step, g_allo, lat_pa, lon_pa, deme_ids = dm_allo, n_perm = 49L, seed = 42L)
+cl_pc <- test_regime_aware_non_clinal_step_r(seq(-2, 2, length.out = 20L) + rnorm(20L, 0, 0.02), g_allo, lat_pa, lon_pa, deme_ids = dm_allo, n_perm = 49L, seed = 42L)
+
+df_gig <- data.frame(species_standardized = "Packera dubia", area_mm2 = c(100, 110, 105, 115, 250, 260, 255, 270), petiole_width_mm = c(1, 1.1, 1, 1.2, 2.2, 2.3, 2.4, 2.5), log1p_capitulum_count = c(1.5, 1.6, 1.5, 1.7, 2.3, 2.4, 2.5, 2.6), scale_source = "tick_lattice_unboxed", is_calibrated_mm = FALSE, stringsAsFactors = FALSE)
+g_unc <- .compute_gigas_audit(df_gig, c(2L, 2L, 2L, 2L, 4L, 4L, 4L, 4L), df_gig$species_standardized)
+df_gig$scale_source <- "ruler_calibrated"; df_gig$is_calibrated_mm <- TRUE
+g_cal <- .compute_gigas_audit(df_gig, c(2L, 2L, 2L, 2L, 4L, 4L, 4L, 4L), df_gig$species_standardized)
+
+mk_ic <- function(pfx, gdi_v, h_cls, q12_v) {
+  d2 <- data.frame(catalogNumber = paste0(pfx, "_", 1:5), plant_individual_id = 0L, species_standardized = "Packera dubia", species_raw = "Packera dubia", recordedBy = c("Fuller", "Weakley", "Sorrie", "Poindexter", "Krings"), institutionCode = c("NCU", "DUKE", "US", "NY", "GH"), determiner_tier = "Tier_1_Gold", decimalLatitude = c(35.1, 35.45, 35.8, 36.15, 36.5), decimalLongitude = c(-79.1, -79.55, -80.05, -80.55, -81.05), stateProvince = "NC", county = c("Moore", "Chatham", "Orange", "Ashe", "Watauga"), eventDate = paste0(2020:2024, "-04-15"), leaf_zone = "Basal_Rosette", basal_leaf_count = 6L, is_basal_morph = TRUE, is_passive = FALSE, morph_tier_source = "Basal_Rosette", is_morph_outlier = TRUE, gmm_cluster = 2L, gmm_bayes_factor = 12.0, cda_predicted_taxon = "Packera dubia", cda_posterior_prob = 0.45, edaphic_best_fit_taxon = "Packera dubia", edaphic_prob = 0.20, type_edaphic_z_score = 3.2, hopkins_adjusted_doy = 155.0, delta_doy = 35.0, reproductive_trait_status = "Measured", is_anthesis = TRUE, open_set_novelty_p = 0.01, open_set_df = 5L, min_congener_mahal_d2 = 28.0, cryptic_cluster_cohesion_pass = TRUE, PC1 = c(2.4, 2.5, 2.3, 2.6, 2.4), PC2 = c(-1.1, -1.0, -1.2, -1.1, -0.9), PC3 = c(0.4, 0.3, 0.5, 0.4, 0.4), geno_predicted_taxon = "Packera dubia", geno_linkage_tier = "G1_Direct_Voucher", geno_quality_pass = TRUE, geno_posterior_prob = 0.96, coalescent_gdi = gdi_v, hybrid_generation_class = h_cls, interspecific_ancestry_q12 = q12_v, is_geno_admixed = FALSE, stringsAsFactors = FALSE)
+  d1 <- d2[1:3, , drop = FALSE]; d1$catalogNumber <- paste0(pfx, "_B_", 1:3); d1$recordedBy <- c("Radford", "Bozeman", "Leonard"); d1$decimalLatitude <- c(35.05, 35.12, 35.18); d1$decimalLongitude <- c(-79.05, -79.12, -79.18); d1$is_morph_outlier <- FALSE; d1$gmm_cluster <- 1L; d1$gmm_bayes_factor <- 0.2; d1$cda_posterior_prob <- 0.92; d1$edaphic_prob <- 0.88; d1$type_edaphic_z_score <- 0.4; d1$hopkins_adjusted_doy <- 115.0; d1$delta_doy <- 0.0; d1$open_set_novelty_p <- 0.85; d1$min_congener_mahal_d2 <- 16.0; d1$cryptic_cluster_cohesion_pass <- FALSE; d1$PC1 <- c(-0.5, -0.4, -0.6); d1$PC2 <- c(0.1, 0.0, 0.2); d1$PC3 <- c(0.0, 0.1, -0.1); d1$hybrid_generation_class <- "Pure_Parent_1"; d1$interspecific_ancestry_q12 <- 0.02
+  rbind(d2, d1)
+}
+i_over <- apply_taxonomic_decision_matrix(mk_ic("OV", 0.12, "Pure_Parent_1", 0.02), intraspecific_mode = TRUE, gmm_two_delta_bic = 18.0)
+i_cryp <- apply_taxonomic_decision_matrix(mk_ic("CR", 0.88, "Divergent_NonHybrid_Lineage", 0.04), intraspecific_mode = TRUE, gmm_two_delta_bic = 18.0)
+
 write_json(list(
   gs_merged1 = gs_merged1, gs_lrt_fail = gs_lrt_fail, gs_valid2 = gs_valid2,
   bimod_k2_call = as.character(res_bimod$taxonomic_status_call[7L]),
@@ -256,7 +286,16 @@ write_json(list(
   eco_r_rat = as.character(res_eco_r$synthesis_rationale[10L]),
   gcl_p_tier = as.character(res_gcl_p$genomic_propagation_tier[7L]),
   gcl_p_cl = as.character(res_gcl_p$genetic_cluster[7L]),
-  gcl_p_gdi = as.numeric(res_gcl_p$cluster_propagated_gdi[7L])
+  gcl_p_gdi = as.numeric(res_gcl_p$cluster_propagated_gdi[7L]),
+  mod = list(
+    cf_sep = as.numeric(cf_sep$global_singleton_rate), cf_ovl = as.numeric(cf_ovl$global_singleton_rate),
+    zj_sep = isTRUE(zj_sep$disjoint), zj_ovl = isTRUE(zj_ovl$disjoint),
+    ac = isTRUE(cl_ac$non_clinal_pass), as_p = isTRUE(cl_as$non_clinal_pass), as_pv = as.numeric(cl_as$non_clinal_step_p),
+    ps = isTRUE(cl_ps$non_clinal_pass), pc = isTRUE(cl_pc$non_clinal_pass),
+    g_unc = I(as.character(g_unc$trait)), g_cal = I(as.character(g_cal$trait)),
+    ov_rat = as.character(i_over$synthesis_rationale[1L]), ov_sub = as.character(i_over$taxonomic_treatment_subtype[1L]),
+    cr_sub = as.character(i_cryp$taxonomic_treatment_subtype[1L])
+  )
 ), out_json, auto_unbox = TRUE, na = "null")
 """
 
@@ -319,6 +358,13 @@ class TestStep07CrypticAndCohesion(unittest.TestCase):
         self.assertIn("Step 05 Ecological Regime: Ecotype_2_lithic_outcrop_index_High", r["eco_r_rat"])
         self.assertEqual((r["gcl_p_tier"], r["gcl_p_cl"]), ("G2_Conditional_Deme_Hull", "Geno_Cluster_2"))
         self.assertAlmostEqual(float(r["gcl_p_gdi"]), 0.82, places=3)
+        m = r["mod"]
+        self.assertTrue(float(m["cf_sep"]) >= 0.85 and float(m["cf_ovl"]) < 0.50 and bool(m["zj_sep"]) and not bool(m["zj_ovl"]))
+        self.assertTrue(not bool(m["ac"]) and bool(m["as_p"]) and float(m["as_pv"]) < 0.05 and bool(m["ps"]) and not bool(m["pc"]))
+        self.assertEqual((m["g_unc"], sorted(m["g_cal"])), (["log1p_capitulum_count"], ["area_mm2", "log1p_capitulum_count", "petiole_width_mm"]))
+        self.assertIn("Coalescent Oversplit Block", m["ov_rat"])
+        self.assertIn(m["ov_sub"], ("Ecophenotypic_Plasticity", "Confirmed_Species"))
+        self.assertEqual(m["cr_sub"], "Putative_Cryptic_Species")
 
 
 if __name__ == "__main__":

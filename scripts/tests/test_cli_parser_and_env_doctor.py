@@ -412,6 +412,12 @@ class TestCLIParserAndEnvDoctor(unittest.TestCase):
             self.assertEqual(args.subcommand, "download-weights")
             self.assertTrue(args.force)
 
+    def test_main_cli_global_threads_not_overwritten_by_subparser(self):
+        parser = main.build_parser()
+        self.assertEqual(parser.parse_args(["-j", "16", "segment"]).threads, 16)
+        self.assertEqual(parser.parse_args(["-j", "12", "download-public-cytology"]).threads, 12)
+        self.assertEqual(parser.parse_args(["download-taxonomic-backbone", "-j", "6"]).threads, 6)
+
 
 if __name__ == "__main__":
     unittest.main()

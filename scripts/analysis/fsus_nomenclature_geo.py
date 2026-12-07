@@ -6,6 +6,7 @@ and ICN nomenclatural authorship resolver for North American Packera keys.
 from __future__ import annotations
 
 import csv
+import functools
 import json
 from pathlib import Path
 import re
@@ -358,9 +359,9 @@ def sort_subnations_floristically(codes: Iterable[str], eastern_scope_only: bool
     return (east if east else ordered), (west if east else [])
 
 
-def load_taxonomy_registries(workspace_root: Path = PROJECT_ROOT) -> Dict[str, Any]:
-    """Load flat `data/taxonomy/` backbone profiles, NatureServe ranges, and historical concept registries."""
-    ws = Path(workspace_root).resolve()
+@functools.lru_cache(maxsize=8)
+def _load_taxonomy_registries_cached(ws_str: str) -> Dict[str, Any]:
+    ws = Path(ws_str)
     tax_dir = ws / "data" / "taxonomy"
     backbone: Dict[str, Dict[str, Any]] = {}
     ns_ranges: Dict[str, Set[str]] = {}
@@ -420,3 +421,8 @@ def load_taxonomy_registries(workspace_root: Path = PROJECT_ROOT) -> Dict[str, A
         "concepts_by_id": concepts_by_id,
         "concepts_by_parent": concepts_by_parent,
     }
+
+
+def load_taxonomy_registries(workspace_root: Path = PROJECT_ROOT) -> Dict[str, Any]:
+    """Load flat `data/taxonomy/` backbone profiles, NatureServe ranges, and historical concept registries."""
+    return _load_taxonomy_registries_cached(str(Path(workspace_root).resolve()))

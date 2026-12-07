@@ -51,7 +51,10 @@ _KNOWN_HOMOTYPIC_PAIRS: FrozenSet[Tuple[str, str]] = frozenset({("senecio toment
 
 def _load_curated_locus_classicus() -> Dict[str, str]:
     p = Path(__file__).resolve().parents[2] / "data" / "taxonomy" / "curated_locus_classicus.csv"
-    return {} if not p.is_file() else {str(r.get("species_standardized") or "").strip(): str(r.get("locus_classicus_text") or "").strip() for r in csv.DictReader(p.open(encoding="utf-8", newline="")) if str(r.get("species_standardized") or "").strip() and str(r.get("locus_classicus_text") or "").strip()}
+    if not p.is_file():
+        return {}
+    with p.open(encoding="utf-8", newline="") as fh:
+        return {str(r.get("species_standardized") or "").strip(): str(r.get("locus_classicus_text") or "").strip() for r in csv.DictReader(fh) if str(r.get("species_standardized") or "").strip() and str(r.get("locus_classicus_text") or "").strip()}
 
 CURATED_LOCUS_CLASSICUS_BY_TAXON: Dict[str, str] = _load_curated_locus_classicus()
 _FALLBACK_POST1980_SEGREGATES: Dict[str, Tuple[int, Set[str], Set[str]]] = {"Packera serpenticola": (2014, {"NC"}, {"clay"}), "Packera insulae-regalis": (2011, {"MI"}, {"keweenaw"})}

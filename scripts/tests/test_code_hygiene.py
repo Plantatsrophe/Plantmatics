@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
-Static AST and text/grep hygiene test suite verifying archive isolation,
-zero retired segmentation/helper tokens, and strict per-module line ceilings.
+Centralized static AST and regex hygiene suite verifying archive isolation,
+zero retired segmentation/helper tokens, strict per-module line ceilings,
+pure POSIX ERE in R, multithreading pool hygiene, and test-suite guardrails.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ import re
 import sys
 import unittest
 from pathlib import Path
-from typing import List
+from typing import Dict, List, Tuple
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
@@ -28,6 +29,7 @@ from scripts.tests._hygiene_specs import (
 
 SELF_PATH = Path(__file__).resolve()
 HYGIENE_SPECS_PATH = Path(_hygiene_specs.__file__).resolve()
+_LEGACY_WORKSTATION_PATH = "/" + "home/brandon/" + "Packera_dubia_morphometrics"
 
 
 def iter_active_source_files(include_shell: bool = False) -> List[Path]:
@@ -51,17 +53,45 @@ def iter_active_source_files(include_shell: bool = False) -> List[Path]:
     return files
 
 
+_BOUNDARY_FORBIDDEN_TOKENS = ("x_norm", "y_norm", "ingest_genetic_data")
+_SIMPLE_FORBIDDEN_TOKENS: Tuple[str, ...] = tuple(
+    t for t in FORBIDDEN_OBSOLETE_SAM2_AND_PRUNED_HELPER_TOKENS
+    if t not in (*_BOUNDARY_FORBIDDEN_TOKENS, "fig06c_")
+) + (_LEGACY_WORKSTATION_PATH,)
+_SPECIAL_FORBIDDEN_RE = re.compile(
+    "|".join(
+        [rf"(?<![A-Za-z0-9_]){re.escape(t)}(?![A-Za-z0-9_])" for t in _BOUNDARY_FORBIDDEN_TOKENS]
+        + [r"fig06c_(?!cytonuclear_paralog_cytotype)"]
+    )
+)
+_SPECIAL_GUARD_SUBSTRS = (*_BOUNDARY_FORBIDDEN_TOKENS, "fig06c_")
+
+
 class TestCodeHygiene(unittest.TestCase):
-    """Static AST and grep hygiene checks for archive isolation, ceilings, and retired token bans."""
+    """Cached AST and regex hygiene checks across active source and test modules."""
+
+    _all_files: List[Path] = []
+    _texts: Dict[Path, str] = {}
+    _lines: Dict[Path, List[str]] = {}
+    _py_asts: Dict[Path, ast.AST] = {}
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._all_files = iter_active_source_files(include_shell=True)
+        cls._texts = {p: p.read_text(encoding="utf-8", errors="ignore") for p in cls._all_files}
+        cls._lines = {p: txt.splitlines() for p, txt in cls._texts.items()}
+        cls._py_asts = {p: ast.parse(cls._texts[p], filename=str(p)) for p in cls._all_files if p.suffix == ".py"}
 
     def test_no_active_files_reference_legacy_folders_via_grep(self):
         """Scan all active .py, .R, and .sh files and fail if any references the archive folder."""
         violations: List[str] = []
-        for src_path in iter_active_source_files(include_shell=True):
-            content = src_path.read_text(encoding="utf-8", errors="ignore")
-            for lineno, line in enumerate(content.splitlines(), start=1):
+        for src_path in self._all_files:
+            if ARCHIVE_MARKER not in self._texts[src_path]:
+                continue
+            rel = src_path.relative_to(PROJECT_ROOT)
+            for lineno, line in enumerate(self._lines[src_path], start=1):
                 if ARCHIVE_MARKER in line:
-                    violations.append(f"{src_path.relative_to(PROJECT_ROOT)}:{lineno}: {line.strip()}")
+                    violations.append(f"{rel}:{lineno}: {line.strip()}")
         self.assertEqual(violations, [], f"Active source files must not reference '{ARCHIVE_MARKER}':\n" + "\n".join(violations))
 
     def test_no_files_or_folders_named_lm2_or_leafmachine2(self):
@@ -81,114 +111,107 @@ class TestCodeHygiene(unittest.TestCase):
         self.assertEqual(bad_paths, [], "No files or folders may use 'lm2' or 'leafmachine2':\n" + "\n".join(bad_paths))
 
     def test_no_active_files_reference_obsolete_sam2_lm2_or_pruned_helpers(self):
-        """Scan active .py, .R, and .sh files (excluding hygiene spec/test files) and assert zero forbidden tokens."""
+        """Fast C-substring + boundary-regex scan for retired tokens and hardcoded workstation paths."""
         violations: List[str] = []
         skip_paths = {SELF_PATH, HYGIENE_SPECS_PATH}
-        for src_path in iter_active_source_files(include_shell=True):
+        for src_path in self._all_files:
             if src_path in skip_paths:
                 continue
-            content = src_path.read_text(encoding="utf-8", errors="ignore")
+            txt = self._texts[src_path]
+            hit_simple = [t for t in _SIMPLE_FORBIDDEN_TOKENS if t in txt]
+            check_special = any(s in txt for s in _SPECIAL_GUARD_SUBSTRS)
+            if not hit_simple and not check_special:
+                continue
             rel = src_path.relative_to(PROJECT_ROOT)
-            for lineno, line in enumerate(content.splitlines(), start=1):
-                for token in FORBIDDEN_OBSOLETE_SAM2_AND_PRUNED_HELPER_TOKENS:
-                    if token in ("x_norm", "y_norm", "ingest_genetic_data"):
-                        hit = bool(re.search(rf"(?<![A-Za-z0-9_]){re.escape(token)}(?![A-Za-z0-9_])", line))
-                    elif token == "fig06c_":
-                        hit = bool(re.search(r"fig06c_(?!cytonuclear_paralog_cytotype)", line))
-                    else:
-                        hit = token in line
-                    if hit:
-                        violations.append(f"{rel}:{lineno} [{token}]: {line.strip()}")
+            for lineno, line in enumerate(self._lines[src_path], start=1):
+                for tok in hit_simple:
+                    if tok in line:
+                        violations.append(f"{rel}:{lineno} [{tok}]: {line.strip()}")
+                if check_special:
+                    m = _SPECIAL_FORBIDDEN_RE.search(line)
+                    if m:
+                        violations.append(f"{rel}:{lineno} [{m.group(0)}]: {line.strip()}")
         self.assertEqual(violations, [], "Active source files contain forbidden retired tokens:\n" + "\n".join(violations))
 
     def test_new_public_genomics_modules_respect_500_line_ceiling(self):
         """Enforce universal <500-line ceiling on 100% of active .py/.R/.sh files plus stricter registered ceilings."""
-        strict_ceilings = {PROJECT_ROOT / rel: lim for rel, lim in RAW_STRICT_LINE_CEILINGS}
-        bounded_paths = (*strict_ceilings.keys(), *(PROJECT_ROOT / rel for rel in EXTRA_500_LINE_BOUNDED_MODULES))
+        strict_ceilings = { (PROJECT_ROOT / rel).resolve(): lim for rel, lim in RAW_STRICT_LINE_CEILINGS }
+        bounded_paths = (*strict_ceilings.keys(), *((PROJECT_ROOT / rel).resolve() for rel in EXTRA_500_LINE_BOUNDED_MODULES))
         for mod_path in bounded_paths:
             self.assertTrue(mod_path.exists(), f"Missing expected bounded module: {mod_path}")
-            line_count = len(mod_path.read_text(encoding="utf-8").splitlines())
+            line_count = len(self._lines.get(mod_path) or mod_path.read_text(encoding="utf-8").splitlines())
             self.assertLess(line_count, 500, f"{mod_path.relative_to(PROJECT_ROOT)} exceeds 500-line ceiling ({line_count} lines)")
             if mod_path in strict_ceilings:
                 ceiling = strict_ceilings[mod_path]
                 self.assertLess(line_count, ceiling, f"{mod_path.relative_to(PROJECT_ROOT)} exceeds {ceiling}-line ceiling ({line_count} lines)")
-        oversized: List[str] = []
-        for src_path in iter_active_source_files(include_shell=True):
-            line_count = len(src_path.read_text(encoding="utf-8", errors="ignore").splitlines())
-            if line_count >= 500:
-                oversized.append(f"{src_path.relative_to(PROJECT_ROOT)} ({line_count} lines)")
+        oversized = [
+            f"{p.relative_to(PROJECT_ROOT)} ({len(self._lines[p])} lines)"
+            for p in self._all_files
+            if len(self._lines[p]) >= 500
+        ]
         self.assertEqual(oversized, [], "Universal <500-line ceiling violated by active source files:\n" + "\n".join(oversized))
 
     def test_step01_and_step06_split_posix_and_mmrr_hygiene(self):
-        """Assert all 8 legacy test monoliths are deleted, 100% of active R files use pure POSIX ERE, and zero abs(lat) IBE forgery."""
+        """Assert legacy monoliths stay deleted, 100% of active R files use pure POSIX ERE, and zero abs(lat) IBE forgery."""
         retired_monoliths = (
-            "test_voucher_harvester.py",
-            "test_segment_and_extract.py",
-            "test_fourier_extractor.py",
-            "test_gmm_morphotools.py",
-            "test_genomic_integration.py",
-            "test_triage_dashboard_synthesis.py",
-            "test_main_pipeline_cli.py",
-            "test_sql_pipeline_handshake.py",
-            "test_p0_monograph_regressions.py",
-            "test_p1_linkage_and_overrides.py",
-            "test_p5_gdi_and_mst_disjunction.py",
-            "test_morphometrics_tier1_tier2_upgrades.py",
-            "test_configure_leafmachine3.py",
-            "test_geometry_edge_cases.py",
-            "test_step02_petiole_and_geodesic_height.py",
-            "test_capitulum_phenology.py",
-            "test_floral_model_b_and_phyllary.py",
+            "test_voucher_harvester.py", "test_segment_and_extract.py", "test_fourier_extractor.py",
+            "test_gmm_morphotools.py", "test_genomic_integration.py", "test_triage_dashboard_synthesis.py",
+            "test_main_pipeline_cli.py", "test_sql_pipeline_handshake.py", "test_p0_monograph_regressions.py",
+            "test_p1_linkage_and_overrides.py", "test_p5_gdi_and_mst_disjunction.py",
+            "test_morphometrics_tier1_tier2_upgrades.py", "test_configure_leafmachine3.py",
+            "test_geometry_edge_cases.py", "test_step02_petiole_and_geodesic_height.py",
+            "test_capitulum_phenology.py", "test_floral_model_b_and_phyllary.py",
             "test_packera_lm3_annotation_pipeline.py",
         )
         for fname in retired_monoliths:
-            self.assertFalse(
-                (PROJECT_ROOT / "scripts" / "tests" / fname).exists(),
-                f"Legacy test monolith scripts/tests/{fname} must remain deleted",
-            )
+            self.assertFalse((PROJECT_ROOT / "scripts" / "tests" / fname).exists(), f"Legacy monolith must remain deleted: {fname}")
         perl_re = re.compile(r"\\\\[sdwb]|\(\?:")
-        active_r_files = [p for p in iter_active_source_files() if p.suffix == ".R"]
+        active_r_files = [p for p in self._all_files if p.suffix == ".R"]
         self.assertTrue(active_r_files, "Expected active R source files to audit")
         perl_hits: List[str] = []
         for r_path in active_r_files:
+            if not perl_re.search(self._texts[r_path]):
+                continue
             rel = r_path.relative_to(PROJECT_ROOT)
-            for lineno, line in enumerate(r_path.read_text(encoding="utf-8").splitlines(), start=1):
-                if line.lstrip().startswith("#"):
-                    continue
-                if perl_re.search(line):
+            for lineno, line in enumerate(self._lines[r_path], start=1):
+                if not line.lstrip().startswith("#") and perl_re.search(line):
                     perl_hits.append(f"{rel}:{lineno}: {line.strip()}")
         self.assertEqual(perl_hits, [], "All active R files must use pure POSIX ERE instead of Perl escapes:\n" + "\n".join(perl_hits))
-        mmrr_text = (PROJECT_ROOT / "scripts" / "analysis" / "step06_spatial_landscape_genomics.R").read_text(encoding="utf-8")
-        self.assertNotIn("abs(lat", mmrr_text, "step06_spatial_landscape_genomics.R must never substitute abs(lat into eco_mat")
+        mmrr_p = (PROJECT_ROOT / "scripts" / "analysis" / "step06_spatial_landscape_genomics.R").resolve()
+        self.assertNotIn("abs(lat", self._texts[mmrr_p], "step06_spatial_landscape_genomics.R must never substitute abs(lat into eco_mat")
 
-    def test_data_cytology_directory_stays_flat(self):
-        """Verify `data/cytology/` exists and contains zero nested subdirectories."""
+    def test_data_flat_directories_symlinks_and_pdf_hygiene(self):
+        """Verify flat data/cytology and data/taxonomy dirs, zero broken symlinks, and zero PDF figure artifacts."""
         cytology_dir = PROJECT_ROOT / "data" / "cytology"
         self.assertTrue(cytology_dir.is_dir(), f"Missing expected cytology directory: {cytology_dir}")
-        subdirs = [p.name for p in cytology_dir.iterdir() if p.is_dir()]
-        self.assertEqual(subdirs, [], f"data/cytology/ must remain flat with zero subdirectories: {subdirs}")
-
-    def test_data_taxonomy_directory_stays_flat(self):
-        """Verify `data/taxonomy/` contains zero nested subdirectories when present."""
+        self.assertEqual([p.name for p in cytology_dir.iterdir() if p.is_dir()], [])
         taxonomy_dir = PROJECT_ROOT / "data" / "taxonomy"
         if taxonomy_dir.exists():
-            self.assertTrue(taxonomy_dir.is_dir(), f"Expected directory at {taxonomy_dir}")
-            subdirs = [p.name for p in taxonomy_dir.iterdir() if p.is_dir()]
-            self.assertEqual(subdirs, [], f"data/taxonomy/ must remain flat with zero subdirectories: {subdirs}")
-
-    def test_no_hardcoded_workstation_legacy_repo_path(self):
-        """Scan all active .py, .R, and .sh files and assert zero hardcoded workstation legacy repo paths."""
-        legacy_abs_path = "/" + "home/brandon/" + "Packera_dubia_morphometrics"
-        violations: List[str] = []
-        for src_path in iter_active_source_files(include_shell=True):
-            if src_path == SELF_PATH:
-                continue
-            content = src_path.read_text(encoding="utf-8", errors="ignore")
-            rel = src_path.relative_to(PROJECT_ROOT)
-            for lineno, line in enumerate(content.splitlines(), start=1):
-                if legacy_abs_path in line:
-                    violations.append(f"{rel}:{lineno}: {line.strip()}")
-        self.assertEqual(violations, [], "Active source files hardcode the legacy workstation repo path:\n" + "\n".join(violations))
+            self.assertTrue(taxonomy_dir.is_dir())
+            self.assertEqual([p.name for p in taxonomy_dir.iterdir() if p.is_dir()], [])
+        broken: List[str] = []
+        for root_dir in (PROJECT_ROOT / "models", PROJECT_ROOT / "scripts"):
+            if root_dir.exists():
+                for entry in root_dir.rglob("*"):
+                    if "__pycache__" not in entry.parts and entry.is_symlink() and not entry.exists():
+                        broken.append(str(entry.relative_to(PROJECT_ROOT)))
+        runs_dir = PROJECT_ROOT / "runs"
+        if runs_dir.exists():
+            for entry in runs_dir.glob("latest*"):
+                if entry.is_symlink() and not entry.exists():
+                    broken.append(str(entry.relative_to(PROJECT_ROOT)))
+        self.assertEqual(broken, [], f"Broken symlinks detected: {broken}")
+        found_pdfs: List[str] = []
+        if (PROJECT_ROOT / "Rplots.pdf").exists() or (PROJECT_ROOT / "Rplots.pdf").is_symlink():
+            found_pdfs.append("Rplots.pdf")
+        out_figs = PROJECT_ROOT / "outputs" / "figures"
+        if out_figs.exists():
+            found_pdfs.extend(str(p.relative_to(PROJECT_ROOT)) for p in out_figs.rglob("*.pdf"))
+        if runs_dir.exists():
+            for fig_dir in runs_dir.glob("*/outputs/figures"):
+                if not fig_dir.is_symlink():
+                    found_pdfs.extend(str(p.relative_to(PROJECT_ROOT)) for p in fig_dir.rglob("*.pdf"))
+        self.assertEqual(found_pdfs, [], f"Unexpected PDF figure artifacts found: {sorted(found_pdfs)}")
 
     def test_no_duplicate_python_defs_in_same_scope(self):
         """Assert zero shadowed or duplicate def/async def/class definitions within any module or class body."""
@@ -199,7 +222,7 @@ class TestCodeHygiene(unittest.TestCase):
             )
 
         def _check_body(body: List[ast.stmt], scope_label: str, dupes: List[str]) -> None:
-            seen: dict[str, int] = {}
+            seen: Dict[str, int] = {}
             for stmt in body:
                 if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                     if _is_overload(stmt):
@@ -212,45 +235,10 @@ class TestCodeHygiene(unittest.TestCase):
                         _check_body(stmt.body, f"{scope_label}.{stmt.name}", dupes)
 
         dupes: List[str] = []
-        py_files = [PROJECT_ROOT / "main.py"] + sorted(
-            p for p in (PROJECT_ROOT / "scripts").rglob("*.py") if ARCHIVE_MARKER not in p.parts
-        )
-        for py_path in py_files:
-            if py_path.exists():
-                tree = ast.parse(py_path.read_text(encoding="utf-8"), filename=str(py_path))
+        for py_path, tree in self._py_asts.items():
+            if isinstance(tree, ast.Module):
                 _check_body(tree.body, str(py_path.relative_to(PROJECT_ROOT)), dupes)
         self.assertEqual(dupes, [], "Duplicate Python definitions found in same scope:\n" + "\n".join(dupes))
-
-    def test_no_broken_symlinks(self):
-        """Assert zero broken symlinks across models/, scripts/, and runs/latest*."""
-        broken: List[str] = []
-        for root_dir in (PROJECT_ROOT / "models", PROJECT_ROOT / "scripts"):
-            if root_dir.exists():
-                for entry in root_dir.rglob("*"):
-                    if "__pycache__" not in entry.parts and entry.is_symlink() and not entry.exists():
-                        broken.append(str(entry.relative_to(PROJECT_ROOT)))
-        runs_dir = PROJECT_ROOT / "runs"
-        if runs_dir.exists():
-            for entry in runs_dir.glob("latest*"):
-                if entry.is_symlink() and not entry.exists():
-                    broken.append(str(entry.relative_to(PROJECT_ROOT)))
-        self.assertEqual(broken, [], "Broken symlinks detected:\n" + "\n".join(broken))
-
-    def test_no_pdf_figure_artifacts(self):
-        """Assert zero Rplots.pdf or figure .pdf artifacts at repo root or figure directories."""
-        found_pdfs: List[str] = []
-        rplots = PROJECT_ROOT / "Rplots.pdf"
-        if rplots.exists() or rplots.is_symlink():
-            found_pdfs.append("Rplots.pdf")
-        out_figs = PROJECT_ROOT / "outputs" / "figures"
-        if out_figs.exists():
-            found_pdfs.extend(str(p.relative_to(PROJECT_ROOT)) for p in out_figs.rglob("*.pdf"))
-        runs_dir = PROJECT_ROOT / "runs"
-        if runs_dir.exists():
-            for fig_dir in runs_dir.glob("*/outputs/figures"):
-                if not fig_dir.is_symlink():
-                    found_pdfs.extend(str(p.relative_to(PROJECT_ROOT)) for p in fig_dir.rglob("*.pdf"))
-        self.assertEqual(found_pdfs, [], "Unexpected PDF figure artifacts found:\n" + "\n".join(sorted(found_pdfs)))
 
     def test_multithreading_workspace_rule_and_pool_hygiene(self):
         """Verify multithreading workspace rule, with-managed executors, and packera_mclapply routing."""
@@ -260,16 +248,127 @@ class TestCodeHygiene(unittest.TestCase):
         self.assertIn("trigger: always_on", r_txt)
         self.assertTrue("\u2013" not in r_txt and "\u2014" not in r_txt)
         self.assertIn(".agents/rules/multithreading.md", (PROJECT_ROOT / "AGENTS.md").read_text(encoding="utf-8"))
-        bad_r = [f"{p.relative_to(PROJECT_ROOT)}:{i}" for p in iter_active_source_files() if p.suffix == ".R" and p.name != "db_r_env_parallel.R" for i, ln in enumerate(p.read_text(encoding="utf-8").splitlines(), 1) if not ln.lstrip().startswith("#") and "parallel::mclapply(" in ln]
+        bad_r = [
+            f"{p.relative_to(PROJECT_ROOT)}:{i}"
+            for p in self._all_files
+            if p.suffix == ".R" and p.name != "db_r_env_parallel.R"
+            for i, ln in enumerate(self._lines[p], 1)
+            if not ln.lstrip().startswith("#") and "parallel::mclapply(" in ln
+        ]
         self.assertEqual(bad_r, [], f"Active .R files must route through packera_mclapply(): {bad_r}")
-        bad_py = []
-        for p in iter_active_source_files():
-            if p.suffix != ".py" or "tests" in p.relative_to(PROJECT_ROOT).parts:
+        bad_py: List[str] = []
+        for p, tree in self._py_asts.items():
+            if "tests" in p.relative_to(PROJECT_ROOT).parts or "PoolExecutor" not in self._texts[p]:
                 continue
-            tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
             wc = {id(it.context_expr) for n in ast.walk(tree) if isinstance(n, ast.With) for it in n.items}
-            bad_py.extend(f"{p.relative_to(PROJECT_ROOT)}:{n.lineno}" for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", getattr(n.func, "attr", "")) in {"ThreadPoolExecutor", "ProcessPoolExecutor"} and id(n) not in wc)
+            bad_py.extend(
+                f"{p.relative_to(PROJECT_ROOT)}:{n.lineno}"
+                for n in ast.walk(tree)
+                if isinstance(n, ast.Call)
+                and getattr(n.func, "id", getattr(n.func, "attr", "")) in {"ThreadPoolExecutor", "ProcessPoolExecutor"}
+                and id(n) not in wc
+            )
         self.assertEqual(bad_py, [], f"Executors must use a 'with' context manager: {bad_py}")
+
+    def test_unit_test_suite_anti_regression_guardrails(self):
+        """Ban bare cold Rscript calls, unguarded R tests in --fast, ungated live DB/CSV scans, and one-off wave names."""
+        cold_r_re = re.compile(r"""subprocess\.(?:run|Popen|check_output|check_call)\s*\(\s*\[\s*['"]Rscript['"]""")
+        r_call_re = re.compile(r"\b(?:run_warm_r_cmd|get_warm_r_session)\s*\(")
+        fast_guard_re = re.compile(r"\b(?:rscript_available|PLANTMATICS_FAST_AUDIT|PACKERA_FAST_AUDIT)\b")
+        live_db_re = re.compile(
+            r"""PROJECT_ROOT\s*/\s*['"]data['"]\s*/\s*(?:['"]plantmatics\.sqlite['"]|['"]tables['"]\s*/\s*['"]curated_vouchers\.csv['"])"""
+        )
+        oneoff_re = re.compile(r"(?:_overhaul|_audit_hygiene|_vision_hygiene|_rereview|_oneoff|_tmp)[A-Za-z0-9_]*\.py$")
+        bad_cold, bad_fast, bad_live, bad_names = [], [], [], []
+        for p in self._all_files:
+            rel = p.relative_to(PROJECT_ROOT)
+            if rel.parts[:2] != ("scripts", "tests") or not p.name.startswith("test_") or p == SELF_PATH:
+                continue
+            if oneoff_re.search(p.name):
+                bad_names.append(str(rel))
+            txt = self._texts[p]
+            if cold_r_re.search(txt):
+                bad_cold.append(str(rel))
+            if r_call_re.search(txt) and not fast_guard_re.search(txt):
+                bad_fast.append(str(rel))
+            if live_db_re.search(txt) and "live_data_enabled" not in txt:
+                bad_live.append(str(rel))
+        self.assertEqual(bad_names, [], f"One-off/wave test filenames must be promoted and deleted: {bad_names}")
+        self.assertEqual(bad_cold, [], f"Tests must route R via WarmRSession (no cold Rscript subprocess): {bad_cold}")
+        self.assertEqual(bad_fast, [], f"Warm-R tests must guard against --fast: {bad_fast}")
+        self.assertEqual(bad_live, [], f"Live plantmatics.sqlite / curated_vouchers.csv reads must gate on live_data_enabled(): {bad_live}")
+        uth_rule = PROJECT_ROOT / ".agents" / "rules" / "unit-test-hygiene.md"
+        self.assertTrue(uth_rule.is_file(), "Missing workspace rule .agents/rules/unit-test-hygiene.md")
+        uth_txt = uth_rule.read_text(encoding="utf-8")
+        self.assertIn("trigger: always_on", uth_txt)
+        self.assertTrue("\u2013" not in uth_txt and "\u2014" not in uth_txt)
+        self.assertIn(".agents/rules/unit-test-hygiene.md", (PROJECT_ROOT / "AGENTS.md").read_text(encoding="utf-8"))
+
+    def test_domain_statistical_and_figure_contract_guardrails(self):
+        """Enforce centralized Steps 04 to 07 statistical, retired-token, dubia-hardcoding, and figure contract invariants."""
+        lda_re = re.compile(r"\bMASS::lda\b|\blda\s*\(")
+        r_str_re = re.compile(r'"([^"\\]|\\.)*"|\'([^\'\\]|\\.)*\'', re.DOTALL)
+        bad_lda = [
+            f"{p.relative_to(PROJECT_ROOT)}:{i}"
+            for p in self._all_files
+            if p.suffix == ".R" and p.relative_to(PROJECT_ROOT).parts[:2] == ("scripts", "morphometrics")
+            for i, ln in enumerate(self._lines[p], 1)
+            if not ln.lstrip().startswith("#") and lda_re.search(ln)
+        ]
+        self.assertEqual(bad_lda, [], f"Step 04 morphometrics must use shrinkage CDA instead of unregularized MASS::lda: {bad_lda}")
+        self.assertNotIn("TukeyHSD", self._texts[(PROJECT_ROOT / "scripts/analysis/step05_phenology_ecotypes.R").resolve()])
+        self.assertNotIn("X_dapc[ref_idx[tr_sub]", self._texts[(PROJECT_ROOT / "scripts/analysis/06_genomic_phylogenomics.R").resolve()])
+
+        for rel, toks in (
+            ("scripts/data_prep/06_ingest_genetic_data.py", ("KNOWN_NOVEL_OR_HYBRID_POPS", "POPULATION_ALIAS_MAP")),
+            ("scripts/data_prep/step06_sample_metadata_utils.py", ("KNOWN_NOVEL_OR_HYBRID_POPS", "POPULATION_ALIAS_MAP")),
+            ("scripts/data_prep/step06_synonym_utils.py", ("kf584255", "42947")),
+            ("scripts/data_prep/organellar_cytonuclear_utils.py", ("kf584255", "42947")),
+            ("scripts/data_prep/skim_offtarget_organellar.py", ("_IUPAC_PAIR", "get_organelle_from_reads.py")),
+        ):
+            txt = self._texts[(PROJECT_ROOT / rel).resolve()]
+            for tok in toks:
+                self.assertNotIn(tok, txt, f"{rel} contains forbidden Step 06 token: {tok}")
+
+        s07_retired = ("chisq99_" + "type_morph", "non_" + "anth_cnt", "geno_sNMF_" + "entropy", "bisse_net_" + "div_rate")
+        legacy_pol, legacy_q12 = "pol" + "aris_", "interclass_" + "het_Q12"
+        for p in self._all_files:
+            rel = p.relative_to(PROJECT_ROOT)
+            if p.suffix != ".R" or not (
+                rel.parts[:2] == ("scripts", "analysis") and (p.name.startswith("step07_") or p.name in {"07_triage_dashboard_synthesis.R", "taxon_complex_discovery_utils.R", "genomic_triage_utils.R"})
+                or rel.parts[:2] == ("scripts", "figures") and p.name.startswith("step07")
+            ):
+                continue
+            txt = self._texts[p]
+            for tok in s07_retired:
+                self.assertNotIn(tok, txt, f"Retired Step 07 token {tok} found in {rel}")
+            if p.name != "step07_organellar_triage_utils.R":
+                self.assertNotIn(legacy_q12, txt, f"Retired token {legacy_q12} found in {rel}")
+            for m in r_str_re.finditer(txt):
+                self.assertNotIn(legacy_pol, m.group(0)[1:-1], f"Legacy soil token {legacy_pol} in {rel}")
+        for fig_rel in ("scripts/figures/step07_figures.R", "scripts/figures/step07b_network_figures.R"):
+            self.assertNotIn("rnorm(", self._texts[(PROJECT_ROOT / fig_rel).resolve()], f"Random jitter rnorm( banned in {fig_rel}")
+
+        dubia_hardcoded = ("Coastal_Plain_Sand_Matrix", "Piedmont_Upland_Outcrop", "Forty Acre Rock", 'default = "Packera dubia"')
+        for rel in (
+            "scripts/analysis/step07_diagnosability_key_utils.R", "scripts/analysis/step07_lineage_diagnosability.R",
+            "scripts/figures/step07_diagnosability_figures.R", "scripts/figures/step07_diagnosability_single_fig.R",
+            "scripts/pipeline/step07_focal_report_writer.py", "scripts/analysis/step05_type_niche_utils.R",
+        ):
+            txt = self._texts[(PROJECT_ROOT / rel).resolve()]
+            for tok in dubia_hardcoded:
+                self.assertNotIn(tok, txt, f"Hardcoded focal-species label {tok} banned in {rel}")
+
+        for rel, req_toks in (
+            ("scripts/figures/step05_figures.R", ("^(Ecotype|Morphotype)_", "show_kw_p = !is_post_sel_grp")),
+            ("scripts/figures/pub_high_n_plot_utils.R", ("^(Ecotype|Morphotype)_",)),
+            ("scripts/figures/step05_sdm_figures.R", ("mask_sdm_raster_terrestrial_5070",)),
+            ("scripts/figures/step06_tree_tanglegram_utils.R", ("build_cytonuclear_tanglegram_06c",)),
+            ("scripts/figures/pub_label_math_utils.R", (" < 0.0001", "build_ordination_symbol_key_gg")),
+        ):
+            txt = self._texts[(PROJECT_ROOT / rel).resolve()]
+            for tok in req_toks:
+                self.assertIn(tok, txt, f"Missing required figure contract token {tok!r} in {rel}")
 
 
 if __name__ == "__main__":

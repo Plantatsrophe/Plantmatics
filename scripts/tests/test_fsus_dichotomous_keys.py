@@ -378,7 +378,7 @@ class TestFSUSDichotomousKeyEngine(unittest.TestCase):
         r_code = r"""
 args <- commandArgs(trailingOnly = TRUE)
 out_json <- args[1L]
-source("scripts/analysis/step07_fsus_key_bridge.R")
+if (!exists("build_validated_varietal_dichotomous_key_md_fsus", mode = "function")) source("scripts/analysis/step07_fsus_key_bridge.R")
 df <- data.frame(
   catalogNumber = sprintf("C%02d", 1:24),
   plant_individual_id = 0L,
@@ -414,7 +414,7 @@ jsonlite::write_json(list(md_py = md_py, md_fb = md_fb), out_json, auto_unbox = 
             tmp = Path(td)
             rp, oj = tmp / "bridge.R", tmp / "out.json"
             rp.write_text(r_code, encoding="utf-8")
-            proc = run_warm_r_cmd(["Rscript", str(rp), str(oj)], stage_key="step07", cwd=PROJECT_ROOT, skip_figures=True)
+            proc = run_warm_r_cmd(["Rscript", str(rp), str(oj)], stage_key="step07", cwd=PROJECT_ROOT, env={"PLANTMATICS_SKIP_FSUS_SUBPROCESS": "0"}, skip_figures=True)
             self.assertEqual(proc.returncode, 0, f"R bridge failed:\n{proc.stdout}\n{proc.stderr}")
             data = json.loads(oj.read_text(encoding="utf-8"))
             for key in ("md_py", "md_fb"):

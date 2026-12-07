@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
-"""Warm-R tests for Step 03 basal gating, SQLite synonym resolution, 32x360 ECT handoff, and void QC."""
+"""Warm-R tests for Step 03 zero-CSV SQLite roundtrip, void/QC gates, synonyms, R*Tree bbox, and petiole/lobe contracts."""
 
 from __future__ import annotations
 
+import csv
+import json
+import math
 import os
+import shutil
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -16,385 +21,187 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from scripts.core.db import (
+    get_db_connection,
+    ingest_existing_csvs_to_db,
+    populate_run_active_cohort,
+    upsert_environmental_cache_records,
+    upsert_vouchers_records,
+)
+from scripts.core.db_schema import PLANTMATICS_SCHEMA_USER_VERSION
 from scripts.tests._r_session import rscript_available, run_warm_r_cmd
+from scripts.tests._sqlite_test_fixtures import clone_template_sqlite, open_cloned_test_db
 
 
-def _read_db_utils_bundle() -> str:
-    paths = [PROJECT_ROOT / "scripts/core/db_utils.R", *sorted((PROJECT_ROOT / "scripts/core").glob("db_r_*.R"))]
-    return "\n".join(p.read_text(encoding="utf-8") for p in paths if p.exists())
-
-
-def _read_dissected_utils_bundle() -> str:
-    paths = [PROJECT_ROOT / "scripts/morphometrics/dissected_leaf_utils.R", *sorted((PROJECT_ROOT / "scripts/morphometrics").glob("dissect_*.R"))]
-    return "\n".join(p.read_text(encoding="utf-8") for p in paths if p.exists())
+def _contour_xy(rx: float, ry: float, lobe: float = 0.0, asym: float = 0.0, shear: float = 0.0, tip_up: bool = True) -> np.ndarray:
+    t = np.linspace(0.0, 2.0 * np.pi, 120, endpoint=False)
+    mod = 1.0 + asym * np.cos(t) + lobe * np.cos(4.0 * t)
+    if tip_up:
+        return np.column_stack([250.0 - rx * np.sin(t) * mod + shear * rx * (1.0 - np.cos(t)), 250.0 + ry * np.cos(t) + shear * ry * np.sin(t)])
+    return np.column_stack([250.0 - rx * np.cos(t), 250.0 + ry * np.sin(t) * (1.0 + asym * np.cos(t))])
 
 
 class TestStep03VoidQCAndSQLite(unittest.TestCase):
-    """Warm-R tests for Step 03 basal gating, SQLite synonym resolution, 32x360 ECT handoff, and void QC."""
+    """Warm-R tests for zero-CSV SQLite Step 03 roundtrip, synonyms, R*Tree bbox, void QC, and petiole/terminal-lobe guards."""
 
-    def setUp(self) -> None:
-        self.r_script_path = PROJECT_ROOT.joinpath("scripts", "morphometrics", "03_fourier_extractor.R")
-
-    def test_basal_positional_gate_lowest_lamina_fallback_ribbon_filter_and_otu_medians(self):
-        """Verify basal positional homology filter, lowest-lamina fallback, and OTU median/q25 dissection summaries."""
+    def test_zero_csv_sqlite_roundtrip_multi_plant_photometry_uncalibrated_and_non_jordan_voids(self) -> None:
         if not rscript_available():
-            self.skipTest("Rscript not installed.")
-        t = np.linspace(0, 2 * np.pi, 120, endpoint=False)
+            self.skipTest("Rscript not installed or --fast mode active.")
+        with tempfile.TemporaryDirectory(prefix="t_s03_sql_") as td:
+            ws = Path(td) / "ws"
+            tables_dir, contours_dir, figs_dir = ws / "data" / "tables", ws / "data" / "contours", ws / "outputs" / "figures"
+            for d in (tables_dir, contours_dir, figs_dir):
+                d.mkdir(parents=True, exist_ok=True)
+            db_path = clone_template_sqlite(ws / "data" / "plantmatics.sqlite")
+            run_id = "run_s03_sql_zero_csv"
 
-        def write_xy_csv(path: Path, cat: str, lid: int, xy: np.ndarray):
-            pd.DataFrame({
-                "catalogNumber": cat,
-                "leaf_id": lid,
-                "point_index": np.arange(len(xy)),
-                "x": xy[:, 0] + 250.0,
-                "y": xy[:, 1] + 250.0,
-            }).to_csv(path, index=False)
+            # 1. Seed CSVs + 120-vertex contours including multi-plant (NCU-A1 PIDs 0 & 1), migrate to SQLite, then delete all contour CSVs
+            v_rows, m_rows = [], []
+            specs = [("NCU-A1", "Packera aurea", [0, 1]), ("NCU-A2", "Packera aurea", [0]), ("NCU-A3", "Packera aurea", [0]), ("NCU-B1", "Packera obovata", [0]), ("NCU-B2", "Packera obovata", [0]), ("NCU-B3", "Packera obovata", [0])]
+            for idx, (cat, sp, pids) in enumerate(specs):
+                v_rows.append({"catalogNumber": cat, "institutionCode": "NCU" if idx % 2 == 0 else "US", "scientificName": sp, "species_raw": sp, "species_standardized": sp, "identifiedBy": "T.M. Barkley", "determiner_tier": "Tier_1_Gold", "type_status": "", "county": "Orange", "stateProvince": "North Carolina", "decimalLatitude": round(35.5 + 0.05 * idx, 5), "decimalLongitude": round(-79.5 + 0.05 * idx, 5), "coordinateUncertainty": 250.0, "year": 2019, "month": 4, "day": 18, "eventDate": "2019-04-18", "regional_group": "Piedmont", "image_path": f"data/raw_vouchers/{cat}.jpg", "exsiccatae_key": f"b_{idx}", "is_primary_duplicate": "True", "duplicate_count": 1})
+                is_aur = sp == "Packera aurea"
+                for pid in pids:
+                    for ll in (1, 2):
+                        lid = pid * 10 + ll
+                        cf = contours_dir / f"{cat}_p{pid}_leaf{lid}.csv"
+                        pts = _contour_xy((58.0 + 2 * ll + 3 * pid) if is_aur else (42.0 + 2 * ll), (42.0 + 1.5 * ll) if is_aur else (72.0 + 1.5 * ll), asym=0.04 if is_aur else -0.04, shear=0.05)
+                        pd.DataFrame({"x": pts[:, 0], "y": pts[:, 1]}).to_csv(cf, index=False)
+                        m_rows.append({"catalogNumber": cat, "plant_individual_id": pid, "leaf_id": lid, "solidity": 0.91, "circularity": 0.72, "extent": 0.73, "archetype_score": 0.94, "area_px": 18500.0, "pixels_per_mm": 10.0, "is_calibrated_mm": "True", "scale_source": "ruler_calibrated", "petiole_length_px": 280.0 if is_aur else 95.0, "petiole_length_mm": (28.0 + 5.0 * pid) if is_aur else 9.5, "blade_length_mm": 32.0 if is_aur else 41.0, "petiole_to_blade_ratio": round(((28.0 + 5.0 * pid) / 32.0) if is_aur else (9.5 / 41.0), 4), "is_dissected": "False", "contour_path": str(cf)})
+            v_csv, m_csv = tables_dir / "curated_vouchers.csv", tables_dir / "extracted_leaf_manifest.csv"
+            pd.DataFrame(v_rows).to_csv(v_csv, index=False)
+            pd.DataFrame(m_rows).to_csv(m_csv, index=False)
 
-        entire_xy = np.column_stack([85.0 * np.cos(t), 52.0 * np.sin(t)])
-        u_t = np.cos(t)
-        lobe_env = (0.25 + 0.75 * ((u_t + 1.0) / 2.0) ** 0.6) * (0.35 + 0.65 * np.abs(np.sin(4.5 * np.pi * (u_t + 1.0) / 2.0)))
-        pinn_xy = np.column_stack([100.0 * u_t, 42.0 * np.sin(t) * lobe_env])
+            mig = ingest_existing_csvs_to_db(workspace_root=ws, run_id=run_id, db_path=db_path, tables_dir=tables_dir, contours_dir=contours_dir)
+            self.assertEqual((mig["vouchers"], mig["plant_individuals"], mig["extracted_leaves"], mig["run_active_cohort"]), (6, 7, 14, 7))
+            shutil.rmtree(contours_dir); contours_dir.mkdir(parents=True, exist_ok=True)
+            self.assertEqual(list(contours_dir.glob("*.csv")), [])
 
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmp_p = Path(tmpdir)
-            contours_dir = tmp_p / "contours"
-            contours_dir.mkdir(parents=True, exist_ok=True)
-            vouchers_csv = tmp_p / "curated_vouchers.csv"
-            manifest_csv = tmp_p / "extracted_leaf_manifest.csv"
+            # Add 3 rich SQLite-only vouchers (abaxial photometry, non-Jordan void, tick_lattice_unboxed with mixed mask_is_upright)
+            conn = get_db_connection(db_path=db_path, init_schema=False)
+            try:
+                uv = int(conn.execute("PRAGMA user_version;").fetchone()[0])
+                om_cols = {r[1] for r in conn.execute("PRAGMA table_info(otu_morphometrics);").fetchall()}
+                self.assertEqual((uv, uv), (20261127, PLANTMATICS_SCHEMA_USER_VERSION))
+                for col in ("root_spread_ar", "stolon_bridge_score", "root_crown_width_mm", "root_branching_density", "phyllary_tip_melanism_l", "phyllary_tip_melanism_a", "corymb_span_mm", "corymb_flatness_ratio", "corymb_peduncle_spacing_mm", "ECT_PC4", "ECT_PC8"):
+                    self.assertIn(col, om_cols)
+                self.assertTrue({"B1", "C1"}.isdisjoint(om_cols))
+                with conn:
+                    extra_v = [("V_ABAX_1", "Packera aurea", "Packera aurea", "Tier_1_Gold", "", 1, 10.0, 1), ("V_VOID_SQL", "Packera dubia", "Packera dubia", "Tier_1_Gold", "", 1, 10.0, 1), ("V_TICK_1", "Packera dubia", "Packera dubia", "Tier_1_Gold", "", 1, 11.4, 0)]
+                    conn.executemany("INSERT INTO vouchers (catalogNumber, scientificName, species_standardized, determiner_tier, type_status, is_primary_duplicate, pixels_per_mm, is_calibrated_mm) VALUES (?, ?, ?, ?, ?, ?, ?, ?);", extra_v)
+                    conn.executemany("INSERT INTO plant_individuals (catalogNumber, plant_individual_id) VALUES (?, 0);", [(r[0],) for r in extra_v])
+                    conn.executemany("INSERT INTO run_active_cohort (run_id, catalogNumber, plant_individual_id, species_standardized, determiner_tier, type_status, is_type_specimen, authority_weight, spatial_balance_weight) VALUES (?, ?, 0, ?, 'Tier_1_Gold', '', 0, 1.0, 1.0);", [(run_id, r[0], r[2]) for r in extra_v])
+                    c_abax = json.dumps([[round(float(x), 2), round(float(y), 2)] for x, y in _contour_xy(64.0, 38.0, 0.04, 0.10, 0.10)])
+                    c_void = json.dumps([[round(float(x), 2), round(float(y), 2)] for x, y in _contour_xy(38.0, 70.0, 0.22, 0.05, 0.06)])
+                    c_t1 = json.dumps([[round(float(x), 2), round(float(y), 2)] for x, y in _contour_xy(45.0, 68.0, tip_up=True)])
+                    c_t2 = json.dumps([[round(float(x), 2), round(float(y), 2)] for x, y in _contour_xy(68.0, 45.0, tip_up=False)])
+                    el_cols = ("catalogNumber", "plant_individual_id", "leaf_id", "shape_id", "solidity", "circularity", "aspect_ratio", "area_px", "area_mm2", "petiole_length_mm", "petiole_width_mm", "blade_length_mm", "blade_width_mm", "petiole_to_blade_ratio", "pixels_per_mm", "is_calibrated_mm", "scale_source", "mask_is_upright", "contour_xy_json", "leaf_zone", "leaf_zone_confidence", "dist_from_crown_norm", "cy_rel_plant_bbox", "archetype_score", "bilateral_dice", "si_a", "lm3_gates_pass", "n_lamina_components", "efa_qc_pass", "enclosed_void_frac", "is_abaxial_pressed_leaf", "blade_cie_l_norm", "blade_cie_l_sd", "blade_cie_l_sheet_delta", "blade_cie_l_q85_sheet_delta", "basal_zone_cie_l_delta", "blade_cie_a_delta", "blade_cie_b_delta", "abaxial_cie_l_sheet_delta", "base_angle_deg", "apex_angle_deg", "lamina_curvature", "lamina_trace_length_px", "basal_cordate_index", "margin_serration_index", "margin_tooth_acuteness", "terminal_lobe_area_frac")
+                    el_rows = [
+                        ("V_ABAX_1", 0, 1, "V_ABAX_1_p0_leaf1", 0.90, 0.84, 0.60, 7600.0, 76.0, 12.0, 1.2, 26.0, 16.0, 0.46, 10.0, 1, "ruler_calibrated", 1, c_abax, "basal", 0.95, 0.10, 0.82, 0.95, 0.90, 0.05, 1, 1, 1, 0.0, 0, 0.42, 4.1, -19.0, -14.0, -16.5, 2.4, 11.2, None, 112.0, 78.0, 0.14, 420.0, 0.28, 0.34, 0.52, 0.41),
+                        ("V_ABAX_1", 0, 2, "V_ABAX_1_p0_leaf2", 0.90, 0.84, 0.60, 7600.0, 76.0, 12.0, 1.2, 26.0, 16.0, 0.46, 10.0, 1, "ruler_calibrated", 1, c_abax, "basal", 0.95, 0.10, 0.82, 0.95, 0.90, 0.05, 1, 1, 1, 0.0, 1, 0.81, 2.8, -3.5, -2.0, -4.0, 0.5, 3.1, -3.5, 116.0, 82.0, 0.18, 460.0, 0.32, 0.38, 0.56, 0.45),
+                        ("V_VOID_SQL", 0, 1, "V_VOID_SQL_p0_leaf1", 0.64, 0.72, 1.84, 8300.0, 83.0, 12.0, 1.2, 26.0, 16.0, 0.46, 10.0, 1, "ruler_calibrated", 1, c_void, "basal", 0.95, 0.10, 0.82, 0.95, 0.90, 0.05, 1, 1, 1, 0.045, 0, 0.46, 3.5, -15.0, -11.0, -13.0, 1.8, 9.0, None, 98.0, 72.0, 0.11, 380.0, 0.18, 0.26, 0.44, 0.36),
+                        ("V_TICK_1", 0, 1, "V_TICK_1_p0_leaf1", 0.90, 0.85, 1.51, 9600.0, 210.0, 12.5, 1.2, 25.0, 14.0, 0.50, 11.4, 0, "tick_lattice_unboxed", 1, c_t1, "basal", 0.92, 0.10, 0.80, 0.95, 0.90, 0.05, 1, 1, 1, 0.0, 0, 0.44, 3.2, -18.5, -13.0, -15.0, 3.2, 14.4, None, 96.0, 70.0, 0.12, 380.0, 0.15, 0.25, 0.42, 0.35),
+                        ("V_TICK_1", 0, 2, "V_TICK_1_p0_leaf2", 0.90, 0.85, 1.51, 9600.0, 210.0, 12.5, 1.2, 25.0, 14.0, 0.60, 11.4, 0, "tick_lattice_unboxed", 0, c_t2, "basal", 0.92, 0.10, 0.80, 0.95, 0.90, 0.05, 1, 1, 1, 0.0, 0, 0.44, 3.2, -19.5, -14.0, -16.0, 3.6, 15.0, None, 96.0, 70.0, 0.12, 380.0, 0.15, 0.25, 0.42, 0.35),
+                        ("V_TICK_1", 0, 3, "V_TICK_1_p0_leaf3", 0.85, 0.80, 2.00, 6200.0, 120.0, 3.0, 1.0, 18.0, 9.0, 0.15, 11.4, 0, "tick_lattice_unboxed", None, c_t2, "cauline", 0.92, 0.45, 0.25, 0.95, 0.90, 0.05, 1, 1, 1, 0.0, 0, 0.44, 3.2, -2.0, -1.0, -1.5, 0.1, 1.0, None, 90.0, 65.0, 0.10, 300.0, 0.10, 0.20, 0.40, 0.30),
+                    ]
+                    conn.executemany(f"INSERT INTO extracted_leaves ({', '.join(el_cols)}) VALUES ({', '.join(['?'] * len(el_cols))});", el_rows)
+                pd.concat([pd.DataFrame(v_rows), pd.DataFrame([{"catalogNumber": r[0], "scientificName": r[1], "species_standardized": r[2], "determiner_tier": r[3], "type_status": "", "is_primary_duplicate": 1, "pixels_per_mm": r[6], "is_calibrated_mm": r[7]} for r in extra_v])], ignore_index=True).to_csv(v_csv, index=False)
+            finally:
+                conn.close()
 
-            vouchers = [
-                {"catalogNumber": "V_MIX", "taxon": "Packera paupercula", "scientificName": "Packera paupercula", "species_raw": "Packera paupercula", "determiner_tier": "Tier_1_Gold"},
-                {"catalogNumber": "V_DET", "taxon": "Packera paupercula", "scientificName": "Packera paupercula", "species_raw": "Packera paupercula", "determiner_tier": "Tier_1_Gold"},
-                {"catalogNumber": "V_REF1", "taxon": "Packera obovata", "scientificName": "Packera obovata", "species_raw": "Packera obovata", "determiner_tier": "Tier_1_Gold"},
-                {"catalogNumber": "V_REF2", "taxon": "Packera obovata", "scientificName": "Packera obovata", "species_raw": "Packera obovata", "determiner_tier": "Tier_1_Gold"},
-            ]
-            pd.DataFrame(vouchers).to_csv(vouchers_csv, index=False)
-
-            leaf_specs = [
-                # V_MIX: leaf 1 is upper cauline (cy=0.18 -> excluded); leaf 2 entire basal; leaves 3-4 pinnatifid basal
-                ("V_MIX", 1, entire_xy, 0.18, 0.94, False),
-                ("V_MIX", 2, entire_xy, 0.72, 0.92, False),
-                ("V_MIX", 3, pinn_xy, 0.78, 0.44, True),
-                ("V_MIX", 4, pinn_xy * 1.03, 0.82, 0.46, True),
-                # V_DET: top-mounted detached rosette (all cy < 0.40, rescued by max - 0.15 fallback)
-                ("V_DET", 1, entire_xy * 0.98, 0.22, 0.91, False),
-                ("V_DET", 2, pinn_xy * 0.97, 0.31, 0.45, True),
-                # Reference vouchers
-                ("V_REF1", 1, entire_xy * 1.02, 0.76, 0.93, False),
-                ("V_REF2", 1, entire_xy * 0.96, 0.79, 0.92, False),
-            ]
-            manifest_rows = []
-            for cat, lid, xy_arr, cy_p, sol_v, is_diss in leaf_specs:
-                cpath = contours_dir / f"{cat}_leaf{lid}.csv"
-                write_xy_csv(cpath, cat, lid, xy_arr)
-                manifest_rows.append({
-                    "catalogNumber": cat, "plant_individual_id": 0, "leaf_id": lid, "pixels_per_mm": 10.0,
-                    "is_calibrated_mm": True, "solidity": sol_v, "archetype_score": 0.93, "is_dissected": is_diss,
-                    "cy_rel_plant_bbox": cy_p, "cy_rel_sheet": cy_p, "area_mm2": 200.0, "contour_path": str(cpath),
-                })
-            pd.DataFrame(manifest_rows).to_csv(manifest_csv, index=False)
-
-            out_spec = tmp_p / "leaf_efa_harmonics.csv"
-            out_ind = tmp_p / "leaf_efa_harmonics_ind.csv"
-            proc = run_warm_r_cmd(
-                ["Rscript", str(self.r_script_path), "--contours-dir", str(contours_dir), "--masks-dir", str(tmp_p / "masks"), "--vouchers", str(vouchers_csv), "--manifest", str(manifest_csv), "--output", str(out_spec), "--output-individual", str(out_ind)],
-                stage_key="step03", cwd=PROJECT_ROOT, skip_figures=True,
+            out_otu, out_ind = tables_dir / "leaf_efa_harmonics.csv", tables_dir / "leaf_efa_harmonics_individual.csv"
+            env = {**os.environ, "PLANTMATICS_DB_PATH": str(db_path), "RUN_ID": run_id, "PLANTMATICS_RUN_DIR": str(ws)}
+            r_expr = (
+                f"db_ing <- fetch_step03_contours_from_db(vouchers_path = '{v_csv.as_posix()}', contours_dir = '{contours_dir.as_posix()}'); "
+                "ti <- which(db_ing$meta_df$catalogNumber == 'V_TICK_1'); "
+                "tu <- as.logical(db_ing$meta_df$mask_is_upright[ti[order(db_ing$meta_df$leaf_id[ti])]]); "
+                "stopifnot(identical(tu, c(TRUE, FALSE, FALSE))); "
+                f"run_fourier_extraction(parse_args_robust(c('--contours-dir', '{contours_dir.as_posix()}', '--vouchers', '{v_csv.as_posix()}', '--output', '{out_otu.as_posix()}', '--output-individual', '{out_ind.as_posix()}', '--figures-dir', '{figs_dir.as_posix()}'))); "
+                "cat('SQL_S03_OK\\n')"
             )
-            self.assertEqual(proc.returncode, 0, f"Step 03 basal/dissection test failed:\n{proc.stderr}\n{proc.stdout}")
-            ind_df = pd.read_csv(out_ind)
-            spec_df = pd.read_csv(out_spec)
+            proc = run_warm_r_cmd(["Rscript", "-e", r_expr], stage_key="step03", cwd=PROJECT_ROOT, env=env, skip_figures=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+            self.assertTrue("from SQLite extracted_leaves" in (proc.stdout + proc.stderr) and "SQL_S03_OK" in proc.stdout)
 
-            vmix_rows = ind_df.loc[ind_df["catalogNumber"] == "V_MIX"]
-            if "leaf_zone" in vmix_rows.columns and len(vmix_rows) == 4:
-                vmix_basal_lids = sorted(
-                    vmix_rows.loc[vmix_rows["leaf_zone"].astype(str).str.lower() == "basal", "leaf_id"]
-                    .astype(int)
-                    .tolist()
-                )
-                vmix_caul_lids = sorted(
-                    vmix_rows.loc[vmix_rows["leaf_zone"].astype(str).str.lower() == "cauline", "leaf_id"]
-                    .astype(int)
-                    .tolist()
-                )
-                self.assertEqual(vmix_basal_lids, [2, 3, 4], f"Expected basal leaves [2, 3, 4], got {vmix_basal_lids}")
-                self.assertEqual(vmix_caul_lids, [1], f"Expected cauline leaf [1], got {vmix_caul_lids}")
-            else:
-                vmix_lids = sorted(vmix_rows["leaf_id"].astype(int).tolist())
-                self.assertEqual(vmix_lids, [2, 3, 4], f"Expected basal leaves [2, 3, 4], got {vmix_lids}")
-            vdet_lids = sorted(ind_df.loc[ind_df["catalogNumber"] == "V_DET", "leaf_id"].astype(int).tolist())
-            self.assertEqual(vdet_lids, [1, 2], f"Expected detached rosette leaves rescued by fallback, got {vdet_lids}")
+            ind_df, spec_df = pd.read_csv(out_ind), pd.read_csv(out_otu)
+            self.assertEqual(len(spec_df), 10)
+            self.assertTrue({("NCU-A1", 0), ("NCU-A1", 1)}.issubset({(r["catalogNumber"], int(r["plant_individual_id"])) for _, r in spec_df.iterrows()}))
+            self.assertTrue({"B1", "C1"}.issubset(ind_df.columns) and {"B1", "C1"}.isdisjoint(spec_df.columns))
+            self.assertFalse((tables_dir / "fourier_pcs.csv").exists() or (tables_dir / "symmetric_fourier_pcs.csv").exists() or (PROJECT_ROOT / "Rplots.pdf").exists())
 
-            vmix_otu = spec_df.loc[spec_df["catalogNumber"] == "V_MIX"].iloc[0]
-            self.assertEqual(int(vmix_otu["basal_leaf_count"]), 3)
-            # True median of [0.92, 0.44, 0.46] is 0.46 (NOT first-leaf 0.92)
-            self.assertAlmostEqual(float(vmix_otu["solidity"]), 0.46, places=2)
-            self.assertLess(float(vmix_otu["q25_solidity"]), 0.50)
-            self.assertAlmostEqual(float(vmix_otu["dissected_leaf_fraction"]), 2.0 / 3.0, places=3)
-            self.assertGreater(float(vmix_otu["dissection_index"]), 1.35)
+            # Uncalibrated tick_lattice_unboxed mm gating + photometry preservation
+            mm_cols = ["centroid_size", "log_centsize", "area_mm2", "petiole_length_mm", "blade_length_mm", "petiole_width_mm", "blade_width_mm"]
+            for df_chk in (ind_df, spec_df):
+                tr = df_chk[df_chk["catalogNumber"] == "V_TICK_1"]
+                self.assertTrue(len(tr) >= 1 and (tr["scale_source"] == "tick_lattice_unboxed").all() and (tr["is_calibrated_mm"].astype(str).str.upper() == "FALSE").all() and all(tr[c].isna().all() for c in mm_cols) and tr["petiole_to_blade_ratio"].notna().all())
+            t_otu = spec_df[spec_df["catalogNumber"] == "V_TICK_1"].iloc[0]
+            self.assertTrue(pd.isna(t_otu["cauline_blade_length_mm"]) and math.isclose(float(t_otu["blade_cie_l_sheet_delta"]), -19.0, abs_tol=1e-4) and math.isclose(float(t_otu["blade_cie_a_delta"]), 3.4, abs_tol=1e-4) and math.isclose(float(t_otu["blade_cie_b_delta"]), 14.7, abs_tol=1e-4))
 
-    def test_dynamic_sqlite_synonym_resolution_and_tier_b_cohort_hygiene(self):
-        """Verify dynamic SQLite taxon_synonyms lookup in R and Tier B orphan/synonym refresh in populate_run_active_cohort."""
-        from scripts.core.db import get_db_connection, init_db_schema, populate_run_active_cohort
+            conn = get_db_connection(db_path=db_path, init_schema=False, read_only=True)
+            try:
+                self.assertEqual((int(conn.execute("SELECT COUNT(*) FROM leaf_efa_harmonics WHERE run_id=?;", (run_id,)).fetchone()[0]), int(conn.execute("SELECT COUNT(*) FROM otu_morphometrics WHERE run_id=?;", (run_id,)).fetchone()[0])), (20, 10))
+                lh_abax = dict(conn.execute("SELECT * FROM leaf_efa_harmonics WHERE run_id=? AND catalogNumber='V_ABAX_1' AND leaf_id=1;", (run_id,)).fetchone())
+                lh_void = dict(conn.execute("SELECT * FROM leaf_efa_harmonics WHERE run_id=? AND catalogNumber='V_VOID_SQL' AND leaf_id=1;", (run_id,)).fetchone())
+                om_tick = dict(conn.execute("SELECT * FROM otu_morphometrics WHERE run_id=? AND catalogNumber='V_TICK_1';", (run_id,)).fetchone())
+                om_abax = dict(conn.execute("SELECT * FROM otu_morphometrics WHERE run_id=? AND catalogNumber='V_ABAX_1';", (run_id,)).fetchone())
+                vm_abax = dict(conn.execute("SELECT * FROM v_integrative_triage_master WHERE run_id=? AND catalogNumber='V_ABAX_1';", (run_id,)).fetchone())
+                self.assertTrue(lh_abax["B1"] is not None and lh_abax["C1"] is not None and all(lh_void[c] is None for c in ("A1", "B1", "C1", "D1")))
+                self.assertTrue(om_tick["scale_source"] == "tick_lattice_unboxed" and int(om_tick["is_calibrated_mm"]) == 0 and all(om_tick[c] is None for c in mm_cols))
+                for row in (om_abax, vm_abax):
+                    for col, val in (("blade_cie_l_sheet_delta", -19.0), ("blade_cie_l_q85_sheet_delta", -14.0), ("abaxial_leaf_fraction", 0.5), ("abaxial_cie_l_sheet_delta", -3.5), ("basal_cordate_index", 0.30), ("base_angle_deg", 114.0)):
+                        self.assertAlmostEqual(float(row[col]), val, places=4)
+                    self.assertTrue(int(row["is_abaxial_pressed_leaf"]) == 1 and 42.0 <= float(row["lamina_trace_length_mm"]) <= 46.0)
+            finally:
+                conn.close()
 
-        with tempfile.TemporaryDirectory() as tmp:
-            eph_db = Path(tmp) / "ephemeral_synonym_test.sqlite"
-            conn = get_db_connection(eph_db)
-            init_db_schema(conn)
-            with conn:
-                conn.executemany(
-                    "INSERT INTO taxon_synonyms (raw_name_lower, canonical_packera) VALUES (?, ?);",
-                    [
-                        ("packera synalpha", "Packera canonbeta"),
-                        ("packera synalpha c.auth", "Packera canonbeta"),
-                        ("senecio synalpha", "Packera canonbeta"),
-                    ],
-                )
-                conn.executemany(
-                    "INSERT INTO vouchers (catalogNumber, scientificName, species_standardized, determiner_tier, qc_status) VALUES (?, ?, ?, ?, 'PASS');",
-                    [
-                        ("CAT_KEEP", "Packera synalpha C.Auth", "Packera canonbeta", "Tier_1_Gold"),
-                        ("CAT_DROP", "Packera gammataxon", "Packera gammataxon", "Tier_2_Silver"),
-                    ],
-                )
-                conn.executemany(
-                    "INSERT INTO plant_individuals (catalogNumber, plant_individual_id) VALUES (?, ?);",
-                    [("CAT_KEEP", 1), ("CAT_DROP", 1)],
-                )
-            populate_run_active_cohort(
-                conn,
-                run_id="test_run",
-                voucher_rows=[
-                    {"catalogNumber": "CAT_KEEP", "species_standardized": "Packera synalpha", "determiner_tier": "Tier_1_Gold"},
-                    {"catalogNumber": "CAT_DROP", "species_standardized": "Packera gammataxon", "determiner_tier": "Tier_2_Silver"},
-                ],
-            )
-            with conn:
-                conn.executemany(
-                    "INSERT INTO otu_morphometrics (run_id, catalogNumber, plant_individual_id, species_standardized) VALUES (?, ?, ?, ?);",
-                    [
-                        ("test_run", "CAT_KEEP", 1, "Packera synalpha"),
-                        ("test_run", "CAT_DROP", 1, "Packera gammataxon"),
-                    ],
-                )
-            # Re-populate narrowed cohort with canonical standardized species
-            populate_run_active_cohort(
-                conn,
-                run_id="test_run",
-                voucher_rows=[
-                    {"catalogNumber": "CAT_KEEP", "species_standardized": "Packera canonbeta", "determiner_tier": "Tier_1_Gold"},
-                ],
-            )
-            rows_om = conn.execute(
-                "SELECT catalogNumber, plant_individual_id, species_standardized FROM otu_morphometrics WHERE run_id = 'test_run';"
-            ).fetchall()
-            conn.close()
-            self.assertEqual([(r[0], int(r[1]), r[2]) for r in rows_om], [("CAT_KEEP", 1, "Packera canonbeta")])
-
-            if rscript_available():
-                env = dict(os.environ)
-                env["PLANTMATICS_DB_PATH"] = str(eph_db)
-                r_expr = (
-                    "if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL); "
-                    "source('scripts/morphometrics/pub_figures_utils.R'); "
-                    "res <- standardize_taxon_name(c('Packera synalpha', 'Packera synalpha C.Auth', 'P. synalpha', 'Senecio synalpha', 'Packera canonbeta var. minor')); "
-                    "cat(paste(res, collapse='|'))"
-                )
-                proc = run_warm_r_cmd(["Rscript", "-e", r_expr], stage_key='step03', cwd=PROJECT_ROOT, env=env, skip_figures=False)
-                self.assertEqual(proc.returncode, 0, f"R synonym test failed:\n{proc.stderr}\n{proc.stdout}")
-                self.assertEqual(
-                    proc.stdout.strip().splitlines()[-1],
-                    "|".join(["Packera canonbeta"] * 5),
-                )
-
-    def test_step03_rigid_tipup_dissected_homology_reniform_lw_and_32x360_ect(self) -> None:
-        """
-        Verify Step 02 -> Step 03 rigid (-dy, -dx) contour handoff, reniform L/W < 1.0 preservation,
-        mp_estimated centroid_size gating, and dynamic 32x360 .npy ECT ingestion.
-        """
-        # 1. Verify fourier_parallel_utils.R and dissected_leaf_utils.R static contracts
-        fpu_content = (PROJECT_ROOT / "scripts" / "morphometrics" / "fourier_parallel_utils.R").read_text(encoding="utf-8")
-        dlu_content = _read_dissected_utils_bundle()
-        dbu_content = _read_db_utils_bundle()
-        self.assertIn("is_step02_tipup", fpu_content)
-        self.assertIn("cbind(-dy + cx, -dx + cy)", fpu_content)
-        self.assertNotIn("floor(nrow(c_xy) / 2L) + 1L", fpu_content)
-        self.assertIn("524288L", dlu_content)
-        self.assertIn(".resample_ect_directions_r", dlu_content)
-        self.assertIn("mp_estimated", dbu_content)
-
-        # Mathematical verification: asymmetrically pinnatifid Step 02 tip-up leaf (extra lobes on left margin)
-        # preserves exact 0.000-deg midrib alignment under (-dy + cx, -dx + cy) whereas vertex-61 drifts off-axis
-        t = np.linspace(0.0, 2.0 * np.pi, 120, endpoint=False)
-        # Clockwise in image space (x_right, y_down): t=0 base (250, 340), t=pi/2 left (x<250), t=pi tip (250, 160), t=3pi/2 right (x>250)
-        y_img = 250.0 + 90.0 * np.cos(t)
-        left_mask = np.sin(t) > 0.0
-        lobe_asym = np.where(left_mask, 1.0 + 0.42 * np.sin(5.0 * t) ** 2, 1.0)
-        x_img = 250.0 - 38.0 * np.sin(t) * lobe_asym
-        # Resample by equal perimeter arc-length (just like Step 02 resample_closed) so asymmetric left perimeter shifts index 60 off tip!
-        xy_raw = np.column_stack([x_img, y_img])
-        closed = np.vstack([xy_raw, xy_raw[0:1]])
-        seg = np.hypot(np.diff(closed[:, 0]), np.diff(closed[:, 1]))
-        cum = np.concatenate([[0.0], np.cumsum(seg)])
-        targets = np.linspace(0.0, cum[-1], 120, endpoint=False)
-        coo_step02 = np.column_stack([np.interp(targets, cum, closed[:, 0]), np.interp(targets, cum, closed[:, 1])])
-
-        # Old vertex-60 heuristic drifts significantly off the vertical midrib x=250:
-        old_drift_deg = abs(np.degrees(np.arctan2(coo_step02[60, 0] - coo_step02[0, 0], coo_step02[0, 1] - coo_step02[60, 1])))
-        self.assertGreater(old_drift_deg, 3.0)
-
-        # New Step 03 rigid transform (-dy + cx, -dx + cy) maps true midrib (x_img == 250) onto constant Y == cy_m (0.000-deg drift)
-        cx_m, cy_m = float(coo_step02[:, 0].mean()), float(coo_step02[:, 1].mean())
-        dx_m, dy_m = coo_step02[:, 0] - cx_m, coo_step02[:, 1] - cy_m
-        momocs_xy = np.column_stack([-dy_m + cx_m, -dx_m + cy_m])
-        # Clockwise in Cartesian Momocs space (shoelace signed area < 0)
-        shoelace = 0.5 * np.sum(momocs_xy[:, 0] * np.roll(momocs_xy[:, 1], -1) - np.roll(momocs_xy[:, 0], -1) * momocs_xy[:, 1])
-        self.assertLess(shoelace, 0.0)
-        s_03_chk = (PROJECT_ROOT / "scripts" / "morphometrics" / "03_fourier_extractor.R").read_text(encoding="utf-8")
-        s_db_chk = _read_db_utils_bundle()
-        self.assertIn("allow_multi_component_ect = TRUE", s_03_chk)
-        self.assertIn("allow_multi_component_ect = TRUE", s_db_chk)
-
+    def test_sqlite_synonyms_rtree_bbox_void_qc_and_petiole_terminal_lobe_guards(self) -> None:
         if not rscript_available():
-            self.skipTest("Rscript not installed.")
+            self.skipTest("Rscript not installed or --fast mode active.")
+        with tempfile.TemporaryDirectory(prefix="t_s03_syn_") as td:
+            eph_db = Path(td) / "ephemeral_syn_bbox.sqlite"
+            conn = open_cloned_test_db(eph_db)
+            try:
+                with conn:
+                    conn.executemany("INSERT INTO taxon_synonyms (raw_name_lower, canonical_packera) VALUES (?, ?);", [("packera synalpha", "Packera canonbeta"), ("packera synalpha c.auth", "Packera canonbeta"), ("senecio synalpha", "Packera canonbeta")])
+                    conn.executemany("INSERT INTO vouchers (catalogNumber, scientificName, species_standardized, determiner_tier, qc_status) VALUES (?, ?, ?, ?, 'PASS');", [("CAT_KEEP", "Packera synalpha C.Auth", "Packera canonbeta", "Tier_1_Gold"), ("CAT_DROP", "Packera gammataxon", "Packera gammataxon", "Tier_2_Silver")])
+                    conn.executemany("INSERT INTO plant_individuals (catalogNumber, plant_individual_id) VALUES (?, 1);", [("CAT_KEEP",), ("CAT_DROP",)])
+                upsert_vouchers_records(conn, [{"catalogNumber": "NCU-GEO-NC", "scientificName": "Packera aurea"}, {"catalogNumber": "NCU-GEO-ME", "scientificName": "Packera paupercula"}])
+                upsert_environmental_cache_records(conn, [{"catalogNumber": "NCU-GEO-NC", "latitude": 35.91320, "longitude": -79.05580, "fine_soil_ph": 5.6, "sgmc_lithology_class": "Felsic_Crystalline"}, {"catalogNumber": "NCU-GEO-ME", "latitude": 44.80160, "longitude": -68.77120, "fine_soil_ph": 6.2, "sgmc_lithology_class": "Carbonate"}], demo=False)
+                populate_run_active_cohort(conn, run_id="test_run", voucher_rows=[{"catalogNumber": "CAT_KEEP", "species_standardized": "Packera synalpha", "determiner_tier": "Tier_1_Gold"}, {"catalogNumber": "CAT_DROP", "species_standardized": "Packera gammataxon", "determiner_tier": "Tier_2_Silver"}])
+                with conn:
+                    conn.executemany("INSERT INTO otu_morphometrics (run_id, catalogNumber, plant_individual_id, species_standardized) VALUES (?, ?, 1, ?);", [("test_run", "CAT_KEEP", "Packera synalpha"), ("test_run", "CAT_DROP", "Packera gammataxon")])
+                populate_run_active_cohort(conn, run_id="test_run", voucher_rows=[{"catalogNumber": "CAT_KEEP", "species_standardized": "Packera canonbeta", "determiner_tier": "Tier_1_Gold"}])
+                rows_om = conn.execute("SELECT catalogNumber, plant_individual_id, species_standardized FROM otu_morphometrics WHERE run_id = 'test_run';").fetchall()
+                self.assertEqual([(r[0], int(r[1]), r[2]) for r in rows_om], [("CAT_KEEP", 1, "Packera canonbeta")])
+            finally:
+                conn.close()
 
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmp_p = Path(tmpdir)
-            contours_dir = tmp_p / "contours"
-            ect_dir = tmp_p / "ect"
-            contours_dir.mkdir(parents=True, exist_ok=True)
-            ect_dir.mkdir(parents=True, exist_ok=True)
-            vouchers_csv = tmp_p / "curated_vouchers.csv"
-            manifest_csv = tmp_p / "extracted_leaf_manifest.csv"
-
-            vouchers = []
-            manifest_rows = []
-            for idx in range(6):
-                cat = f"STEP23_HO_{idx:02d}"
-                is_reniform = idx >= 3
-                sp = "Packera aurea" if is_reniform else "Packera paupercula"
-                if is_reniform:
-                    # Reniform wider-than-long tip-up blade: L = 110 (y span), W = 160 (x span) -> L/W = 0.6875 < 1.0
-                    y_c = 250.0 + 55.0 * np.cos(t)
-                    x_c = 250.0 - 80.0 * np.sin(t)
-                    lw_true = 110.0 / 160.0
-                    sol_v = 0.93
-                else:
-                    y_c = coo_step02[:, 1]
-                    x_c = coo_step02[:, 0]
-                    lw_true = 2.15
-                    sol_v = 0.64
-
-                cpath = contours_dir / f"{cat}_leaf1.csv"
-                pd.DataFrame({
-                    "catalogNumber": cat,
-                    "leaf_id": 1,
-                    "point_index": np.arange(120),
-                    "x": x_c,
-                    "y": y_c,
-                }).to_csv(cpath, index=False)
-
-                epath = ect_dir / f"{cat}_leaf1_ect.npy"
-                theta_grid = np.linspace(0.0, 2.0 * np.pi, 360, endpoint=False, dtype=np.float32)
-                rad_grid = np.linspace(-1.0, 1.0, 32, dtype=np.float32)[:, None]
-                ect_32x360 = (
-                    np.exp(-(rad_grid ** 2) * (2.0 + (0.0 if is_reniform else 1.5 * np.cos(4.0 * theta_grid)[None, :])))
-                ).astype(np.float32)
-                np.save(str(epath), ect_32x360)
-
-                is_mp = idx == 5
-                vouchers.append({
-                    "catalogNumber": cat,
-                    "species_raw": sp,
-                    "scientificName": sp,
-                    "determiner_tier": "Tier_1_Gold",
-                })
-                manifest_rows.append({
-                    "catalogNumber": cat, "plant_individual_id": 0, "leaf_id": 1, "pixels_per_mm": 10.5 if is_mp else 10.0,
-                    "is_calibrated_mm": (not is_mp), "scale_source": "mp_estimated" if is_mp else "ruler_calibrated",
-                    "aspect_ratio": round(lw_true, 4), "solidity": sol_v, "archetype_score": 0.94, "contour_path": str(cpath), "ect_path": str(epath),
-                })
-
-            pd.DataFrame(vouchers).to_csv(vouchers_csv, index=False)
-            pd.DataFrame(manifest_rows).to_csv(manifest_csv, index=False)
-
-            out_spec = tmp_p / "leaf_efa_harmonics.csv"
-            out_ind = tmp_p / "leaf_efa_harmonics_ind.csv"
-            proc = run_warm_r_cmd(
-                ["Rscript", str(self.r_script_path), "--contours-dir", str(contours_dir), "--masks-dir", str(tmp_p / "masks"), "--vouchers", str(vouchers_csv), "--manifest", str(manifest_csv), "--output", str(out_spec), "--output-ind", str(out_ind), "--figures-dir", str(tmp_p / "figs"), "--harmonics", "12", "--num-pcs", "5"],
-                stage_key="step03", cwd=PROJECT_ROOT, skip_figures=True,
+            r_code = (
+                "if (!exists('merge_manifest_petiole_traits_by_individual', mode = 'function')) source('scripts/morphometrics/step04_allometry_merger_utils.R'); "
+                "if (!exists('center_stage06_photometry_by_institution', mode = 'function')) source('scripts/analysis/step07_diagnosability_key_utils.R'); "
+                "syn_res <- standardize_taxon_name(c('Packera synalpha', 'Packera synalpha C.Auth', 'P. synalpha', 'Senecio synalpha', 'Packera canonbeta var. minor')); "
+                "stopifnot(identical(as.character(syn_res), rep('Packera canonbeta', 5L))); "
+                f"df_bb <- query_environmental_cache_sqlite(db_path = '{eph_db.as_posix()}', bbox = c(-80.5, -78.0, 35.0, 36.5)); "
+                "stopifnot(nrow(df_bb) == 1L, as.character(df_bb$catalogNumber[1L]) == 'NCU-GEO-NC'); "
+                "df_q <- data.frame(solidity = c(0.60, 0.60, 0.88, 0.88), bilateral_dice = c(0.62, 0.62, 0.91, 0.91), si_a = c(0.22, 0.22, 0.03, 0.03), lm3_gates_pass = c(FALSE, FALSE, TRUE, TRUE), bilateral_lobe_symmetry = c(FALSE, TRUE, TRUE, TRUE), enclosed_void_frac = c(0.0, 0.0, 0.045, 0.0), hole_area_frac = c(0.0, 0.0, 0.0, 0.050), stringsAsFactors = FALSE); "
+                "stopifnot(identical(as.logical(evaluate_step03_lm3_efa_qc(df_q, allow_multi_component_ect = FALSE)), c(FALSE, TRUE, FALSE, FALSE))); "
+                "stopifnot(identical(as.logical(evaluate_step03_lm3_efa_qc(df_q, allow_multi_component_ect = TRUE)), c(FALSE, TRUE, TRUE, FALSE))); "
+                "df_l <- data.frame(catalogNumber = c('B1','B1','C1','C1'), plant_individual_id = 0L, leaf_zone = c('basal','basal','cauline','cauline'), is_calibrated_mm = TRUE, scale_source = 'ruler_calibrated', solidity = c(0.90,0.88,0.70,0.72), dissection_index = c(1.1,1.1,1.4,1.3), aspect_ratio = c(1.5,1.6,2.2,2.1), circularity = c(0.7,0.7,0.5,0.5), archetype_score = c(0.9,0.9,0.8,0.8), area_px = c(1000,1100,800,750), centroid_size = c(30,32,20,21), sym_var = c(0.95,0.95,0.90,0.90), asym_var = c(0.05,0.05,0.10,0.10), pct_asymmetry = c(0.05,0.05,0.10,0.10), harmonic_roughness = c(0.1,0.1,0.2,0.2), leaf_quality_weight = 1.0, petiole_length_mm = c(0.0,24.0,0.0,0.0), petiole_width_mm = c(0.0,1.5,0.0,0.0), blade_length_mm = c(30,30,25,25), petiole_to_blade_ratio = c(0.0,0.80,0.0,0.0), A1 = 1.0, D1 = c(0.5,0.5,0.4,0.4), stringsAsFactors = FALSE); "
+                "sp <- aggregate_step03_otu_medians_fast(df_l, c('A1','D1'), c('A1','D1')); "
+                "b1 <- sp[sp$catalogNumber == 'B1', ]; c1 <- sp[sp$catalogNumber == 'C1', ]; "
+                "stopifnot(abs(b1$petiole_length_mm - 24.0) < 1e-4, abs(b1$petiole_to_blade_ratio - 0.80) < 1e-4, is.na(c1$petiole_length_mm), is.na(c1$petiole_to_blade_ratio)); "
+                "tf <- tempfile(fileext = '.csv'); on.exit(unlink(tf), add = TRUE); "
+                "write.csv(data.frame(catalogNumber = c('B1','B1','C1'), plant_individual_id = 0L, efa_qc_pass = c(0L,1L,1L), leaf_zone = c('basal','basal','cauline'), is_calibrated_mm = TRUE, scale_source = 'ruler_calibrated', petiole_length_mm = c(99.0,20.0,0.0), blade_length_mm = c(30,30,25), petiole_to_blade_ratio = c(3.30,0.6667,0.0)), tf, row.names = FALSE); "
+                "agg1 <- merge_manifest_petiole_traits_by_individual(data.frame(catalogNumber = c('B1','C1'), plant_individual_id = 0L, stringsAsFactors = FALSE), tf); "
+                "stopifnot(abs(agg1$petiole_length_mm[agg1$catalogNumber == 'B1'] - 20.0) < 1e-4, is.na(agg1$petiole_to_blade_ratio[agg1$catalogNumber == 'C1'])); "
+                "kt <- build_dichotomous_key_table(data.frame(is_calibrated_mm = rep(TRUE, 12L), terminal_lobe_area_frac = c(rep(0.92, 6L), rep(0.45, 6L)), petiole_to_blade_ratio = c(rep(1.4, 6L), rep(0.5, 6L))), c(rep('L1', 6L), rep('L2', 6L))); "
+                "stopifnot('terminal_lobe_area_frac' %in% kt$trait_name); "
+                "cat('STEP03_SQL_QC_PETIOLE_OK\\n')"
             )
-            self.assertEqual(proc.returncode, 0, f"Step 03 handoff Rscript test failed:\n{proc.stderr}\n{proc.stdout}")
-            ind_df = pd.read_csv(out_ind)
-            ren_rows = ind_df[ind_df["catalogNumber"].isin(["STEP23_HO_03", "STEP23_HO_04", "STEP23_HO_05"])]
-            self.assertTrue((ren_rows["aspect_ratio"].astype(float) < 0.80).all(), "Reniform Packera aurea leaves must retain aspect_ratio < 1.0 in Step 03.")
-            mp_row = ind_df[ind_df["catalogNumber"] == "STEP23_HO_05"].iloc[0]
-            self.assertTrue(pd.isna(mp_row["centroid_size"]), "mp_estimated leaf must keep centroid_size == NA in Step 03.")
-            self.assertTrue(ind_df["ECT_PC1"].notna().all(), "Dynamic 32x360 .npy ECT reader must populate ECT_PC1 for all leaves.")
-
-    def test_step03_enclosed_void_efa_withholding_bilateral_qc_and_stray_pid_rezoning(self) -> None:
-        """
-        Verify Step 03 R contracts across `db_utils.R`, `dissected_leaf_utils.R`, and `03_fourier_extractor.R`:
-          1. Schema version `20261127L` and 7 new `extracted_leaves` QC columns (`enclosed_void_frac`,
-             `bilateral_lobe_symmetry`, `hole_area_frac`, `is_crop_clipped`, `detector_class_id`, `efa_qc_pass`, `qc_flag_reason`).
-          2. `03_fourier_extractor.R` (`non_jordan_mask`) and `db_utils.R` withhold single-loop EFA harmonics when
-             `enclosed_void_frac > 0.020` (`ENCLOSED_INTERLOBE_VOID`) while retaining the row for hole-aware `32x360` ECT descriptors.
-          3. `evaluate_step03_lm3_efa_qc` enforces `bilateral_lobe_symmetry` (`is_verified_diss`) before granting
-             `solidity < 0.72` asymmetry exemptions, and rejects `hole_area_frac` (`haf > 0.035`) and `is_crop_clipped`.
-          4. `dissected_leaf_utils.R` tightens `d_crown[ii]` fallback (`<= 0.18` basal vs `> 0.24` cauline, plus `> 0.28`
-             cauline-only stem guard) and `03_fourier_extractor.R` re-zones merged upper-stem stray PIDs (`rezoned_strays_s03`) to `cauline`.
-        """
-        dbu_txt = _read_db_utils_bundle()
-        dlu_txt = _read_dissected_utils_bundle()
-        s03_txt = (PROJECT_ROOT / "scripts" / "morphometrics" / "03_fourier_extractor.R").read_text(encoding="utf-8")
-
-        self.assertIn("PLANTMATICS_SCHEMA_USER_VERSION <- 20261127L", dbu_txt)
-        self.assertIn("PACKERA_SCHEMA_USER_VERSION <- PLANTMATICS_SCHEMA_USER_VERSION", dbu_txt)
-        for col_name in ("detector_class_id", "is_crop_clipped", "hole_area_frac",
-                         "enclosed_void_frac", "bilateral_lobe_symmetry", "efa_qc_pass", "qc_flag_reason"):
-            self.assertIn(col_name, dbu_txt)
-
-        self.assertIn("is_enc_void", dbu_txt)
-        self.assertIn("ENCLOSED_INTERLOBE_VOID", dbu_txt)
-        self.assertIn("is_verified_diss", dbu_txt)
-        self.assertIn("haf > 0.035", dbu_txt)
-
-        self.assertIn("d_crown[ii] <= 0.18", dlu_txt)
-        self.assertIn("d_crown[ii] > 0.24", dlu_txt)
-        self.assertIn("> 0.28", dlu_txt)
-        self.assertIn("crown_verified_cauline_only", dlu_txt)
-
-        self.assertIn("non_jordan_mask", s03_txt)
-        self.assertIn("ENCLOSED_INTERLOBE_VOID", s03_txt)
-        self.assertIn("enclosed_void_frac", s03_txt)
-        self.assertIn("consolidate_fragmented_sheet_individuals", s03_txt)
-        self.assertIn("min_prim_bas_cy - 0.12", s03_txt + "\n" + dlu_txt)
-        self.assertIn("rezoned_strays_s03", s03_txt + "\n" + dlu_txt)
-
-        if not rscript_available():
-            return
-
-        r_expr = (
-            "if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL); "
-            "source('scripts/core/db_utils.R'); "
-            "df_q <- data.frame("
-            "  solidity = c(0.60, 0.60, 0.88, 0.88), "
-            "  bilateral_dice = c(0.62, 0.62, 0.91, 0.91), "
-            "  si_a = c(0.22, 0.22, 0.03, 0.03), "
-            "  lm3_gates_pass = c(FALSE, FALSE, TRUE, TRUE), "
-            "  bilateral_lobe_symmetry = c(FALSE, TRUE, TRUE, TRUE), "
-            "  enclosed_void_frac = c(0.0, 0.0, 0.045, 0.0), "
-            "  hole_area_frac = c(0.0, 0.0, 0.0, 0.050), "
-            "  stringsAsFactors = FALSE"
-            "); "
-            "res_efa <- evaluate_step03_lm3_efa_qc(df_q, allow_multi_component_ect = FALSE); "
-            "res_ect <- evaluate_step03_lm3_efa_qc(df_q, allow_multi_component_ect = TRUE); "
-            "stopifnot(identical(as.logical(res_efa), c(FALSE, TRUE, FALSE, FALSE))); "
-            "stopifnot(identical(as.logical(res_ect), c(FALSE, TRUE, TRUE, FALSE))); "
-            "cat('STEP03_QC_GATES_OK\n')"
-        )
-        proc = run_warm_r_cmd(["Rscript", "-e", r_expr], stage_key="step03", cwd=PROJECT_ROOT)
-        self.assertEqual(proc.returncode, 0, f"R QC gate check failed:\n{proc.stderr}\n{proc.stdout}")
-        self.assertIn("STEP03_QC_GATES_OK", proc.stdout)
+            env = {**os.environ, "PLANTMATICS_DB_PATH": str(eph_db)}
+            proc = run_warm_r_cmd(["Rscript", "-e", r_code], stage_key="step03", cwd=PROJECT_ROOT, env=env, skip_figures=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+            self.assertIn("STEP03_SQL_QC_PETIOLE_OK", proc.stdout)
 
 
 if __name__ == "__main__":

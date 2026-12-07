@@ -19,13 +19,13 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from scripts.core.db import (
     ensure_pipeline_run,
-    get_db_connection,
     persist_otu_morphometrics,
     persist_spatial_rf_predictions,
     populate_run_active_cohort,
     upsert_vouchers_records,
 )
 from scripts.tests._r_session import run_warm_r_cmd
+from scripts.tests._sqlite_test_fixtures import open_cloned_test_db
 
 SKIP_R_COND = (
     os.environ.get("PLANTMATICS_FAST_AUDIT") == "1"
@@ -36,7 +36,7 @@ SKIP_R_COND = (
 
 def _seed_sqlite_cohort(db_path: Path, run_id: str) -> None:
     """Seed minimal Tier A + Tier B rows to verify SQLite queue coalescing in Step 07."""
-    with contextlib.closing(get_db_connection(db_path=db_path, init_schema=True)) as conn:
+    with contextlib.closing(open_cloned_test_db(db_path)) as conn:
         v_rows = [
             {
                 "catalogNumber": "SQL_DUB_01", "institutionCode": "NCU", "scientificName": "Packera dubia",
@@ -96,7 +96,6 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 args <- commandArgs(trailingOnly = TRUE)
 out_json <- args[1L]; work_dir <- args[2L]; db_path <- args[3L]; sql_run_id <- args[4L]
 suppressPackageStartupMessages({ library(jsonlite) })
-source("scripts/analysis/07_triage_dashboard_synthesis.R")
 
 # 1. CLI alias & CSV queue coalescing (historic ungeoreferenced, multi-plant, open_set_p_value alias, new cols, focal full export)
 t_dir <- file.path(work_dir, "csv_case", "data", "tables")
@@ -235,6 +234,28 @@ mk_anc <- function(us_shift) {
 anc_clean <- audit_institutional_batch_effects_ancova(mk_anc(0.0), min_obs = 4L)
 anc_shift <- audit_institutional_batch_effects_ancova(mk_anc(5.5), min_obs = 4L)
 
+# 3b. Marginal drop1 Cauline_Only_Fallback exclusion & formula-order invariance
+set.seed(11L)
+df_anc_o <- data.frame(
+  catalogNumber = sprintf("AO_%02d", 1:27),
+  species_standardized = c(rep("Packera aurea", 8L), rep("Packera dubia", 8L), rep("Packera anonyma", 8L), rep("Packera aurea", 3L)),
+  institutionCode = c(rep("NCU", 6L), rep("DUKE", 2L), rep("DUKE", 6L), rep("US", 2L), rep("US", 6L), rep("NCU", 2L), rep("NCU", 3L)),
+  regional_group = rep(c("Piedmont", "Mountains", "Coastal"), length.out = 27L),
+  morph_tier_source = c(rep("Basal_Rosette", 24L), rep("Cauline_Only_Fallback", 3L)),
+  selected_morph_features = rep("PC1;PC2;blade_cie_l_norm", 27L),
+  PC1 = c(seq(-2, 2, length.out = 24L) + c(rep(0, 8L), rep(1.5, 8L), rep(3.0, 8L)), rep(500.0, 3L)),
+  PC2 = rnorm(27L, 0, 0.4), blade_cie_l_norm = runif(27L, 40, 80),
+  authority_weight = c(rep(2.0, 24L), rep(1.0, 3L)), spatial_balance_weight = rep(1.0, 27L), stringsAsFactors = FALSE
+)
+anc_o1 <- audit_institutional_batch_effects_ancova(df_anc_o, min_obs = 4L)
+df_anc_o2 <- df_anc_o; df_anc_o2$PC1[df_anc_o2$morph_tier_source == "Cauline_Only_Fallback"] <- -9999.0
+anc_o2 <- audit_institutional_batch_effects_ancova(df_anc_o2, min_obs = 4L)
+sub_c <- df_anc_o[1:24, ]; sub_c$w <- sub_c$authority_weight * sub_c$spatial_balance_weight
+d1_f <- stats::drop1(stats::lm(PC1 ~ species_standardized + regional_group + institutionCode, data = sub_c, weights = w), scope = "institutionCode", test = "F")
+d1_s <- stats::drop1(stats::lm(PC1 ~ institutionCode + species_standardized + regional_group, data = sub_c, weights = w), scope = "institutionCode", test = "F")
+eta_f <- as.numeric(d1_f["institutionCode", "Sum of Sq"] / (d1_f["institutionCode", "Sum of Sq"] + d1_f["<none>", "RSS"]))
+eta_s <- as.numeric(d1_s["institutionCode", "Sum of Sq"] / (d1_s["institutionCode", "Sum of Sq"] + d1_s["<none>", "RSS"]))
+
 # 4. Non-dubia taxon-agnostic 5-stage precedence & self-reassignment guard
 nd_df <- data.frame(
   catalogNumber = c(paste0("AUR_", 1:5), paste0("OBO_", 1:5), "ND_MISID", "ND_ECOTYPE", "ND_PLASTIC", "ND_SELF_GUARD"),
@@ -310,6 +331,9 @@ write_json(list(
   anc_shift_eta = as.numeric(anc_shift$partial_eta_sq[anc_shift$Response == "PC1"][1L]),
   anc_shift_qbh = as.numeric(anc_shift$p_adj_bh[anc_shift$Response == "PC1"][1L]),
   anc_responses = as.character(anc_shift$Response),
+  anc_o_id_cauline = isTRUE(all.equal(anc_o1, anc_o2, tolerance = 1e-8)),
+  anc_o_eta = as.numeric(anc_o1$partial_eta_sq[anc_o1$Response == "PC1"][1L]),
+  eta_f = eta_f, eta_s = eta_s,
   nd_misid = pick_sub(res_nd, "ND_MISID"),
   nd_ecotype = pick_sub(res_nd, "ND_ECOTYPE"),
   nd_plastic = pick_sub(res_nd, "ND_PLASTIC"),
@@ -385,6 +409,9 @@ class TestStep07QueueAndAncova(unittest.TestCase):
         self.assertGreater(float(r["anc_shift_eta"]), 0.50)
         self.assertLess(float(r["anc_shift_qbh"]), 0.05)
         self.assertNotIn("blade_cie_l_norm", r["anc_responses"])
+        self.assertTrue(bool(r["anc_o_id_cauline"]))
+        self.assertAlmostEqual(float(r["eta_f"]), float(r["eta_s"]), places=8)
+        self.assertAlmostEqual(float(r["anc_o_eta"]), float(r["eta_f"]), places=3)
         self.assertEqual(r["nd_misid"]["sub"], "Misidentification_Reassign")
         self.assertEqual(r["nd_misid"]["rec"], "Packera obovata")
         self.assertEqual(r["nd_ecotype"]["sub"], "Subspecies_Ecotype")

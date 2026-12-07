@@ -217,7 +217,8 @@ run_stage06b_historical_resurrection <- function(df, lin_res_6a, diag_6a_df, foc
     writeLines(key_md, con = file.path(out_reports, "varietal_dichotomous_key.md"))
   } else unlink(file.path(out_reports, "varietal_dichotomous_key.md"))
 
-  if (exists("render_infraspecific_resurrection_png", mode = "function")) {
+  skip_figs_6b <- identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", ""), "1") || identical(Sys.getenv("PACKERA_SKIP_FIGURES", ""), "1")
+  if (!skip_figs_6b && exists("render_infraspecific_resurrection_png", mode = "function")) {
     slug <- gsub("[^A-Za-z0-9]+", "_", trimws(focal_taxon))
     tryCatch(
       render_infraspecific_resurrection_png(

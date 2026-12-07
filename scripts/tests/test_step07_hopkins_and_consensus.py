@@ -29,7 +29,6 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 args <- commandArgs(trailingOnly = TRUE)
 out_json <- args[1L]
 suppressPackageStartupMessages({ library(jsonlite) })
-source("scripts/analysis/07_triage_dashboard_synthesis.R")
 
 # 1. Anthesis-dominance + spatial_balance weighted Empirical Bayes Hopkins shrinkage & residual coalescing
 mk_hop_df <- function(low_wt_doy, full_wt_doy) {
@@ -172,6 +171,63 @@ get_sx <- function(cid) {
   c(m = dec_sx$w_morph_simplex[k], e = dec_sx$w_edaphic_simplex[k], p = dec_sx$w_pheno_simplex[k], g = dec_sx$w_geno_simplex[k])
 }
 
+# 6. LOO circular phenology kappa, weighted Hopkins Gold vs Bronze sensitivity, Stage 3 centroid quarantine, & K=1 morph+ecotype decision matrix
+df_ph_mix <- data.frame(
+  species_standardized = c(rep("Packera A", 5L), rep("Packera B", 5L), "Packera C", rep("Packera A", 4L), rep("Packera B", 4L)),
+  phenological_state = c(rep("anthesis", 11L), rep("fruit", 8L)),
+  doy = c(105, 107, 109, 111, 113, 210, 212, 214, 216, 218, 160, rep(300, 8L)),
+  cda_predicted_taxon = c(rep("Packera A", 5L), rep("Packera B", 5L), "Packera C", rep("Packera A", 4L), rep("Packera B", 4L)),
+  PC1 = c(rep(-1.0, 5L), rep(1.0, 5L), 0.0, rep(-1.0, 4L), rep(1.0, 4L)), stringsAsFactors = FALSE
+)
+kw_mix <- compute_modality_kappa_weights(df_ph_mix)
+df_ph_frt <- data.frame(
+  species_standardized = c(rep("Packera A", 4L), rep("Packera B", 4L)), phenological_state = rep("fruit", 8L),
+  doy = c(90, 92, 94, 96, 240, 242, 244, 246), cda_predicted_taxon = c(rep("Packera A", 4L), rep("Packera B", 4L)),
+  PC1 = c(rep(-1.0, 4L), rep(1.0, 4L)), stringsAsFactors = FALSE
+)
+kw_frt <- compute_modality_kappa_weights(df_ph_frt)
+
+mk_hop_gb <- function(b_doy, g_doy) {
+  data.frame(
+    catalogNumber = sprintf("H_%02d", 1:16), species_standardized = "Packera dubia",
+    determiner_tier = c(rep("Tier_1_Gold", 12L), rep("Tier_3_Bronze", 4L)), authority_weight = c(rep(2.0, 12L), rep(0.05, 4L)),
+    decimalLatitude = c(seq(32.0, 38.0, length.out = 12L), rep(42.0, 4L)), elevation_m = 150.0, bio1_temp_mean = 14.5,
+    phenological_state = "anthesis", doy = c(100 + 4 * (seq(32.0, 38.0, length.out = 11L) - 35.0), g_doy, rep(b_doy, 4L)), stringsAsFactors = FALSE
+  )
+}
+h_gb0 <- compute_hopkins_adjusted_phenology(mk_hop_gb(128, 112))
+diff_bronze <- max(abs(h_gb0$hopkins_adjusted_doy[1:11] - compute_hopkins_adjusted_phenology(mk_hop_gb(240, 112))$hopkins_adjusted_doy[1:11]))
+diff_gold <- max(abs(h_gb0$hopkins_adjusted_doy[1:11] - compute_hopkins_adjusted_phenology(mk_hop_gb(128, 224))$hopkins_adjusted_doy[1:11]))
+
+mk_cline_c <- function(shift_cent) {
+  lat_b <- c(35.0, 35.2, 35.4, 35.1, 35.3, 35.0, 35.2, 35.4, 35.1, 35.3)
+  lon_b <- c(-80.0, -80.2, -80.4, -80.1, -80.3, -80.5, -80.6, -80.7, -80.8, -80.9)
+  lat_c <- if (shift_cent) c(44.0, 45.0, 46.0, 47.0, 48.0, 49.0) else c(35.1, 35.2, 35.3, 35.4, 35.5, 35.6)
+  lon_c <- if (shift_cent) c(-72.0, -71.0, -70.0, -69.0, -68.0, -67.0) else rep(-80.2, 6L)
+  data.frame(
+    catalogNumber = sprintf("CL_%02d", 1:16), species_standardized = "Packera dubia", determiner_tier = "Tier_1_Gold",
+    is_centroid_or_inst_coord = c(rep(FALSE, 10L), rep(TRUE, 6L)), decimalLatitude = c(lat_b, lat_c), decimalLongitude = c(lon_b, lon_c),
+    recordedBy = paste0("Collector", 1:16), recordNumber = as.character(1:16), institutionCode = rep(c("NCU", "DUKE", "US"), length.out = 16L),
+    phenological_state = "anthesis", doy = c(rep(115, 5L), rep(160, 5L), rep(120, 6L)), bio1_temp_mean = c(rep(15.0, 10L), seq(5.0, 15.0, length.out = 6L)),
+    can1 = c(rep(0.0, 5L) + c(-0.1, 0.1, 0, -0.05, 0.05), rep(5.0, 5L) + c(-0.1, 0.1, 0, -0.05, 0.05), seq(0.0, 5.0, length.out = 6L)),
+    can2 = 0.0, gmm_cluster = c(rep(1L, 5L), rep(2L, 5L), rep(2L, 3L), rep(1L, 3L)), morph_tier_source = "Basal_Rosette", basal_leaf_count = 3L, stringsAsFactors = FALSE
+  )
+}
+cl1 <- apply_taxonomic_decision_matrix(mk_cline_c(FALSE), intraspecific_mode = TRUE, opts = list(demo = TRUE))
+cl2 <- apply_taxonomic_decision_matrix(mk_cline_c(TRUE), intraspecific_mode = TRUE, opts = list(demo = TRUE))
+
+set.seed(42L); n_k1 <- 24L
+df_k1_ec <- data.frame(
+  catalogNumber = sprintf("K1E_%02d", 1:n_k1), species_standardized = "Packera dubia", analysis_group = rep(c("Ecotype_1_Low", "Ecotype_2_High"), each = 12L),
+  determiner_tier = "Tier_1_Gold", decimalLatitude = c(seq(34.0, 35.0, length.out = 12L), seq(35.2, 36.2, length.out = 12L)),
+  decimalLongitude = c(seq(-81.0, -80.0, length.out = 12L), seq(-79.8, -78.8, length.out = 12L)),
+  gmm_cluster = 1L, morph_tier_source = "Basal_Rosette", basal_leaf_count = 3L,
+  PC1 = rnorm(n_k1, 0, 0.3), PC2 = rnorm(n_k1, 0, 0.3), cda_predicted_taxon = "Morphotype_K1", cda_posterior_prob = 0.92,
+  rf_predicted_taxon = rep(c("Ecotype_1_Low", "Ecotype_2_High"), each = 12L), rf_predicted_prob = runif(n_k1, 0.85, 0.96),
+  edaphic_best_fit_taxon = rep(c("Ecotype_1_Low", "Ecotype_2_High"), each = 12L), edaphic_z_score = runif(n_k1, 0.3, 1.4), stringsAsFactors = FALSE
+)
+tri_k1 <- apply_taxonomic_decision_matrix(df_k1_ec, intraspecific_mode = TRUE, gmm_two_delta_bic = 0.0, opts = list(demo = TRUE))
+
 write_json(list(
   shift_low_wt = shift_low_wt, shift_full_wt = shift_full_wt,
   coal_ddoy = as.numeric(h_coal$delta_doy_resid),
@@ -192,7 +248,14 @@ write_json(list(
   sx_no_pg = as.list(get_sx("SX_NO_PHENO_GENO")),
   sx_morph_only = as.list(get_sx("SX_MORPH_ONLY")),
   sx_g2_no_ed = as.list(get_sx("SX_G2_NO_EDAPH")),
-  gold_noncontra_sub = as.character(dec_sx$taxonomic_treatment_subtype[dec_sx$catalogNumber == "GOLD_NONCONTRA"][1L])
+  gold_noncontra_sub = as.character(dec_sx$taxonomic_treatment_subtype[dec_sx$catalogNumber == "GOLD_NONCONTRA"][1L]),
+  kw_mix_pheno = kw_mix$w_pheno_raw, kw_frt_pheno = kw_frt$w_pheno_raw,
+  diff_bronze = diff_bronze, diff_gold = diff_gold,
+  cl1_pass = cl1$cryptic_non_clinal_pass[6:10], cl2_pass = cl2$cryptic_non_clinal_pass[6:10],
+  cl_hop_diff = max(abs(cl1$hopkins_adjusted_doy[1:10] - cl2$hopkins_adjusted_doy[1:10])),
+  k1_conf_rate = mean(tri_k1$taxonomic_treatment_subtype == "Confirmed_Species"),
+  k1_wm = as.numeric(tri_k1$w_morph_kappa[1L]), k1_we = as.numeric(tri_k1$w_edaphic_kappa[1L]),
+  k1_mean_score = mean(tri_k1$probabilistic_consensus_score)
 ), out_json, auto_unbox = TRUE, na = "null", digits = NA)
 """
 
@@ -222,6 +285,12 @@ class TestStep07HopkinsAndConsensus(unittest.TestCase):
         self.assertAlmostEqual(float(r["coal_ddoy"][2]), 5.4, places=3)
         self.assertEqual(r["anth_mask"], [True, False, False, False, False, True, False])
         self.assertEqual(r["gate_ddoy_na"], [False, True, True, True, True, False, True])
+        self.assertIsNotNone(r["kw_mix_pheno"])
+        self.assertGreaterEqual(float(r["kw_mix_pheno"]), 0.85)
+        self.assertIsNone(r["kw_frt_pheno"])
+        self.assertLess(float(r["diff_bronze"]), float(r["diff_gold"]))
+        self.assertEqual(r["cl1_pass"], r["cl2_pass"])
+        self.assertAlmostEqual(float(r["cl_hop_diff"]), 0.0, places=5)
 
     def test_smooth_edaphic_predictor_hygiene_and_taxon_scaled_pheno_taus(self) -> None:
         r = self.res
@@ -266,6 +335,10 @@ class TestStep07HopkinsAndConsensus(unittest.TestCase):
                 self.assertAlmostEqual(float(sx[k]), 0.0, places=6)
             for k in pos_cols:
                 self.assertGreater(float(sx[k]), 0.0)
+        self.assertGreaterEqual(float(r["k1_conf_rate"]), 0.90)
+        self.assertGreaterEqual(float(r["k1_wm"]), 0.30)
+        self.assertLess(float(r["k1_we"]), 0.90)
+        self.assertGreaterEqual(float(r["k1_mean_score"]), 0.70)
 
 
 if __name__ == "__main__":

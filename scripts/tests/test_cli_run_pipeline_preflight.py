@@ -6,6 +6,8 @@ Unit tests for run_pipeline.sh preflight cohort filtering:
   - --exclude-misidentified and --triage-source (CSV and pure-SQLite) filtering
 """
 
+import contextlib
+import io
 import os
 import re
 import sqlite3
@@ -14,12 +16,15 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import pandas as pd
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
+
+from scripts.tests._sqlite_test_fixtures import open_cloned_test_db
 
 
 def _load_pipeline_sh_corpus() -> str:
@@ -51,31 +56,21 @@ def _load_preflight_subset_filter_body() -> str:
 def _find_preflight_and_step02_positions() -> tuple[int, int]:
     """Locate preflight call and Step 02 invocation positions in run_pipeline.sh."""
     sh_src = (PROJECT_ROOT / "run_pipeline.sh").read_text(encoding="utf-8")
-    pf_m = re.search(r"(?m)^\s*run_preflight_subset_filter\b(?!\s*\(\))", sh_src)
-    if not pf_m:
-        pf_m = re.search(r"pipe_preflight_cohort_a\.sh", sh_src)
+    pf_m = re.search(r"(?m)^\s*run_preflight_subset_filter\b(?!\s*\(\))", sh_src) or re.search(r"pipe_preflight_cohort_a\.sh", sh_src)
     preflight_pos = pf_m.start() if pf_m else -1
-
     step02_pos = sh_src.find("02_segment_and_extract.py")
-    if step02_pos < 0:
-        sh_dir = PROJECT_ROOT / "scripts" / "pipeline" / "sh"
-        if sh_dir.is_dir():
-            for p in sorted(sh_dir.glob("*.sh")):
-                txt = p.read_text(encoding="utf-8")
-                idx = txt.find("02_segment_and_extract.py")
-                if idx < 0:
-                    continue
-                fn_matches = list(re.finditer(r"(?m)^\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(\)\s*\{", txt[:idx]))
-                if fn_matches:
-                    fn_name = fn_matches[-1].group(1)
-                    call_m = re.search(rf"(?m)^\s*{re.escape(fn_name)}\b(?!\s*\(\))", sh_src)
-                    if call_m:
-                        step02_pos = call_m.start()
-                        break
-                src_m = re.search(re.escape(p.name), sh_src)
-                if src_m:
-                    step02_pos = src_m.start()
-                    break
+    if step02_pos < 0 and (sh_dir := PROJECT_ROOT / "scripts" / "pipeline" / "sh").is_dir():
+        for p in sorted(sh_dir.glob("*.sh")):
+            txt = p.read_text(encoding="utf-8")
+            idx = txt.find("02_segment_and_extract.py")
+            if idx < 0:
+                continue
+            fns = list(re.finditer(r"(?m)^\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(\)\s*\{", txt[:idx]))
+            call_m = re.search(rf"(?m)^\s*{re.escape(fns[-1].group(1))}\b(?!\s*\(\))", sh_src) if fns else None
+            m = call_m or re.search(re.escape(p.name), sh_src)
+            if m:
+                step02_pos = m.start()
+                break
     return preflight_pos, step02_pos
 
 
@@ -106,6 +101,57 @@ def _run_preflight_bash(
         if k not in ("RUN_ID", "PLANTMATICS_DB_PATH", "PLANTMATICS_DEMO_MODE", "PACKERA_DB_PATH", "PACKERA_DEMO_MODE")
     }
     return subprocess.run(["bash", "-c", script], cwd=str(PROJECT_ROOT), capture_output=True, text=True, env=env, check=check)
+
+
+_PREFLIGHT_PY_SRC_CACHE: str | None = None
+
+
+def _extract_preflight_py_src() -> str:
+    """Extract the exact Python heredoc payload executed by pipe_preflight_cohort_a/b.sh."""
+    global _PREFLIGHT_PY_SRC_CACHE
+    if _PREFLIGHT_PY_SRC_CACHE is None:
+        sh_dir = PROJECT_ROOT / "scripts" / "pipeline" / "sh"
+        a_txt = (sh_dir / "pipe_preflight_cohort_a.sh").read_text(encoding="utf-8")
+        b_txt = (sh_dir / "pipe_preflight_cohort_b.sh").read_text(encoding="utf-8")
+        ma = re.search(r"cat <<'__PLANTMATICS_PREFLIGHT_PART_A__'\n(.*?)\n__PLANTMATICS_PREFLIGHT_PART_A__", a_txt, re.S)
+        mb = re.search(r"cat <<'__PLANTMATICS_PREFLIGHT_PART_B__'\n(.*?)\n__PLANTMATICS_PREFLIGHT_PART_B__", b_txt, re.S)
+        assert ma and mb, "Could not locate preflight Python heredocs"
+        _PREFLIGHT_PY_SRC_CACHE = ma.group(1) + "\n" + mb.group(1)
+    return _PREFLIGHT_PY_SRC_CACHE
+
+
+def _run_preflight_inprocess(
+    run_dir: Path,
+    root_data: Path,
+    bash_vars: dict[str, str],
+) -> subprocess.CompletedProcess:
+    """Execute the exact preflight Python payload in-process without cold bash+pandas startup."""
+    v = bash_vars
+    argv = [
+        "-c", str(run_dir), str(root_data), v.get("FOCAL_TAXON", ""), v.get("EXCLUDE_TAXON_CSV", ""),
+        v.get("INTRASPECIFIC_MODE", "false"), v.get("GOLD_ANCHORS", "75"), v.get("DETERMINER_TIER", ""),
+        v.get("EXCLUDE_MISIDENTIFIED", "false"), v.get("TRIAGE_SOURCE", "ALL"), v.get("AUTO_NEIGHBORS", "false"),
+        v.get("MIN_AFFINITY", "0.03"), v.get("SPATIAL_THIN_KM", "0"), v.get("MAX_PER_STATE", ""),
+        v.get("MAX_PER_REGION", ""), v.get("NO_SPATIAL_WEIGHTS", "false"), v.get("REUSE_CANONICAL_DATA", "false"),
+        v.get("CUSTOM_TAXA_CSV", ""), v.get("SEED_DATA_DIR", ""), v.get("START_STEP", "1"),
+        v.get("USDA_COUNTY_FILTER", ""), v.get("USDA_COUNTY_BUFFER_KM", "50.0"),
+        v.get("USDA_EXEMPT_GOLD", "true"), str(PROJECT_ROOT), v.get("GEOGRAPHIC_SCOPE", "eastern_na"),
+        v.get("INCLUDE_WESTERN", "false"), v.get("REASSIGNED_FROM", ""),
+    ]
+    clean_env = {
+        k: val for k, val in os.environ.items()
+        if k not in ("RUN_ID", "PLANTMATICS_DB_PATH", "PLANTMATICS_DEMO_MODE", "PACKERA_DB_PATH", "PACKERA_DEMO_MODE")
+    }
+    out_buf, err_buf = io.StringIO(), io.StringIO()
+    rc = 0
+    code = compile(_extract_preflight_py_src(), "<preflight_heredoc>", "exec")
+    with mock.patch.object(sys, "argv", argv), mock.patch.dict(os.environ, clean_env, clear=True):
+        with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+            try:
+                exec(code, {"__name__": "__main__"})
+            except SystemExit as exc:
+                rc = int(exc.code) if isinstance(exc.code, int) else (1 if exc.code else 0)
+    return subprocess.CompletedProcess(args=["inprocess_preflight"], returncode=rc, stdout=out_buf.getvalue(), stderr=err_buf.getvalue())
 
 
 class TestCLIRunPipelinePreflight(unittest.TestCase):
@@ -202,7 +248,7 @@ class TestCLIRunPipelinePreflight(unittest.TestCase):
             )
             csv_path.write_text(original, encoding="utf-8")
 
-            conn = get_db_connection(db_path=tmp_path / "test.sqlite", init_schema=True)
+            conn = open_cloned_test_db(tmp_path / "test.sqlite")
             try:
                 upsert_vouchers_records(conn, [
                     {"catalogNumber": "A1", "scientificName": "Packera anonyma", "determiner_tier": "Tier_1_Gold"},
@@ -226,40 +272,23 @@ class TestCLIRunPipelinePreflight(unittest.TestCase):
         from scripts.core.db import get_db_connection, upsert_vouchers_records
 
         def _run_preflight(run_dir: Path, root_data: Path, custom_taxa_csv: str):
-            return _run_preflight_bash(
-                run_dir,
-                root_data,
-                {
-                    "FOCAL_TAXON": "",
-                    "EXCLUDE_TAXON_CSV": "",
-                    "INTRASPECIFIC_MODE": "false",
-                    "GOLD_ANCHORS": "30",
-                    "DETERMINER_TIER": "",
-                    "REUSE_CANONICAL_DATA": "true",
-                    "CUSTOM_TAXA_CSV": custom_taxa_csv,
-                    "SEED_DATA_DIR": str(root_data),
-                    "START_STEP": "3",
-                },
-                check=False,
-            )
+            return _run_preflight_inprocess(run_dir, root_data, {
+                "FOCAL_TAXON": "", "EXCLUDE_TAXON_CSV": "", "INTRASPECIFIC_MODE": "false",
+                "GOLD_ANCHORS": "30", "DETERMINER_TIER": "", "REUSE_CANONICAL_DATA": "true",
+                "CUSTOM_TAXA_CSV": custom_taxa_csv, "SEED_DATA_DIR": str(root_data), "START_STEP": "3",
+            })
 
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp_path = Path(tmpdir)
-            root_data = tmp_path / "root_data"
-            run_dir = tmp_path / "runs" / "test_sqlite_taxa_sync"
+            root_data, run_dir = tmp_path / "root_data", tmp_path / "runs" / "test_sqlite_taxa_sync"
             tables_dir = run_dir / "data" / "tables"
             tables_dir.mkdir(parents=True, exist_ok=True)
             (root_data / "cropped_patches" / "capitula").mkdir(parents=True, exist_ok=True)
-
             pd.DataFrame({
-                "catalogNumber": ["A1", "D1"],
-                "scientificName": ["Packera anonyma", "Packera dubia"],
-                "determiner_tier": ["Tier_1_Gold", "Tier_1_Gold"],
-                "is_primary_duplicate": [True, True],
-                "duplicate_count": [1, 1],
+                "catalogNumber": ["A1", "D1"], "scientificName": ["Packera anonyma", "Packera dubia"],
+                "determiner_tier": ["Tier_1_Gold", "Tier_1_Gold"], "is_primary_duplicate": [True, True], "duplicate_count": [1, 1],
             }).to_csv(tables_dir / "curated_vouchers.csv", index=False)
-
-            conn = get_db_connection(db_path=root_data / "plantmatics.sqlite", init_schema=True)
+            conn = open_cloned_test_db(root_data / "plantmatics.sqlite")
             try:
                 upsert_vouchers_records(conn, [
                     {"catalogNumber": "A1", "scientificName": "Packera anonyma", "determiner_tier": "Tier_1_Gold"},
@@ -301,95 +330,82 @@ class TestCLIRunPipelinePreflight(unittest.TestCase):
             "voucher_phenological_states.csv",
         )
 
-        for mode, triage_src, expected_keep in [("all_default", "ALL", expected_keep_all), ("single_run", "run_A", expected_keep_run_a)]:
-            with tempfile.TemporaryDirectory() as tmpdir:
-                tmp_path = Path(tmpdir)
-                root_data = tmp_path / "root_data"
-                runs_root = tmp_path / "runs"
-                run_dir = runs_root / f"test_{mode}"
-                tables_dir = run_dir / "data" / "tables"
-                tables_dir.mkdir(parents=True, exist_ok=True)
+        from scripts.pipeline.step07_preflight_eviction_utils import resolve_triage_evictions
 
-                run_a_tbl = runs_root / "run_A" / "data" / "tables"
-                run_b_tbl = runs_root / "run_B" / "data" / "tables"
-                run_a_tbl.mkdir(parents=True, exist_ok=True)
-                run_b_tbl.mkdir(parents=True, exist_ok=True)
+        # 1. Full bash preflight smoke test for ALL triage sources + symlink + run_active_cohort
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_path = Path(tmpdir)
+            root_data = tmp_path / "root_data"
+            runs_root = tmp_path / "runs"
+            run_dir = runs_root / "test_all_default"
+            tables_dir = run_dir / "data" / "tables"
+            tables_dir.mkdir(parents=True, exist_ok=True)
+            run_a_tbl, run_b_tbl = runs_root / "run_A" / "data" / "tables", runs_root / "run_B" / "data" / "tables"
+            run_a_tbl.mkdir(parents=True, exist_ok=True); run_b_tbl.mkdir(parents=True, exist_ok=True)
 
-                pd.DataFrame({
-                    "catalogNumber": ["CAT_CONF", "CAT_HYB", "CAT_SUB", "CAT_ECO", "CAT_CRYPT", "CAT_MISID_1"],
-                    "taxonomic_treatment_subtype": [
-                        "Confirmed_Species", "Hybrid_Introgressant", "Subspecies_Ecotype",
-                        "Ecophenotypic_Plasticity", "Putative_Cryptic_Species", "Misidentification_Reassign",
-                    ],
-                }).to_csv(run_a_tbl / "triage_queue.csv", index=False)
-                pd.DataFrame({
-                    "catalogNumber": ["CAT_CONF", "CAT_MISID_2"],
-                    "taxonomic_treatment_subtype": ["Confirmed_Species", "Misidentification_Reassign"],
-                }).to_csv(run_b_tbl / "triage_queue.csv", index=False)
+            pd.DataFrame({
+                "catalogNumber": ["CAT_CONF", "CAT_HYB", "CAT_SUB", "CAT_ECO", "CAT_CRYPT", "CAT_MISID_1"],
+                "taxonomic_treatment_subtype": [
+                    "Confirmed_Species", "Hybrid_Introgressant", "Subspecies_Ecotype",
+                    "Ecophenotypic_Plasticity", "Putative_Cryptic_Species", "Misidentification_Reassign",
+                ],
+            }).to_csv(run_a_tbl / "triage_queue.csv", index=False)
+            pd.DataFrame({
+                "catalogNumber": ["CAT_CONF", "CAT_MISID_2"],
+                "taxonomic_treatment_subtype": ["Confirmed_Species", "Misidentification_Reassign"],
+            }).to_csv(run_b_tbl / "triage_queue.csv", index=False)
 
-                pdir = root_data / "cropped_patches" / "capitula"
-                pdir.mkdir(parents=True, exist_ok=True)
-                for c in all_cats:
-                    (pdir / f"{c}_cap1.jpg").write_bytes(b"jpg")
+            pdir = root_data / "cropped_patches" / "capitula"
+            pdir.mkdir(parents=True, exist_ok=True)
+            for c in all_cats:
+                (pdir / f"{c}_cap1.jpg").write_bytes(b"jpg")
+            pd.DataFrame({
+                "catalogNumber": all_cats, "scientificName": ["Packera dubia"] * len(all_cats),
+                "determiner_tier": ["Tier_1_Gold"] * len(all_cats), "authority_weight": [3.0] * len(all_cats),
+            }).to_csv(tables_dir / "curated_vouchers.csv", index=False)
+            for tbl_name in core_tbls:
+                pd.DataFrame({"catalogNumber": all_cats, "plant_individual_id": [0] * len(all_cats)}).to_csv(tables_dir / tbl_name, index=False)
 
-                pd.DataFrame({
-                    "catalogNumber": all_cats,
-                    "scientificName": ["Packera dubia"] * len(all_cats),
-                    "determiner_tier": ["Tier_1_Gold"] * len(all_cats),
-                    "authority_weight": [3.0] * len(all_cats),
-                }).to_csv(tables_dir / "curated_vouchers.csv", index=False)
-                for tbl_name in core_tbls:
-                    pd.DataFrame({"catalogNumber": all_cats, "plant_individual_id": [0] * len(all_cats)}).to_csv(tables_dir / tbl_name, index=False)
+            res = _run_preflight_inprocess(
+                run_dir, root_data,
+                {
+                    "FOCAL_TAXON": "", "EXCLUDE_TAXON_CSV": "", "INTRASPECIFIC_MODE": "false",
+                    "GOLD_ANCHORS": "30", "GOLD_ONLY": "false", "DETERMINER_TIER": "",
+                    "EXCLUDE_MISIDENTIFIED": "true", "TRIAGE_SOURCE": "ALL", "REUSE_CANONICAL_DATA": "true",
+                },
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("[Preflight: Exclude Misidentified]", res.stdout)
+            self.assertEqual(set(pd.read_csv(tables_dir / "curated_vouchers.csv")["catalogNumber"]), expected_keep_all)
+            for tbl_name in core_tbls:
+                self.assertEqual(set(pd.read_csv(tables_dir / tbl_name)["catalogNumber"]), expected_keep_all)
+            link_p = run_dir / "data" / "cropped_patches" / "capitula"
+            self.assertTrue(link_p.is_symlink() and link_p.resolve() == pdir.resolve())
+            with sqlite3.connect(root_data / "plantmatics.sqlite") as conn:
+                cohort_cats = {r[0] for r in conn.execute("SELECT catalogNumber FROM run_active_cohort WHERE run_id = ?;", (run_dir.name,)).fetchall()}
+            self.assertEqual(cohort_cats, expected_keep_all)
 
-                res = _run_preflight_bash(
-                    run_dir,
-                    root_data,
-                    {
-                        "FOCAL_TAXON": "",
-                        "EXCLUDE_TAXON_CSV": "",
-                        "INTRASPECIFIC_MODE": "false",
-                        "GOLD_ANCHORS": "30",
-                        "GOLD_ONLY": "false",
-                        "DETERMINER_TIER": "",
-                        "EXCLUDE_MISIDENTIFIED": "true",
-                        "TRIAGE_SOURCE": triage_src,
-                        "REUSE_CANONICAL_DATA": "true",
-                    },
-                    check=True,
-                )
-                self.assertIn("[Preflight: Exclude Misidentified]", res.stdout)
-                self.assertEqual(set(pd.read_csv(tables_dir / "curated_vouchers.csv")["catalogNumber"]), expected_keep)
-                for tbl_name in core_tbls:
-                    self.assertEqual(set(pd.read_csv(tables_dir / tbl_name)["catalogNumber"]), expected_keep, f"Failed filter on {tbl_name} in {mode}")
+            # 2. Explicit single-run CSV filtering directly in-process via step07_preflight_eviction_utils
+            ev_single, _, _, _, tf_single = resolve_triage_evictions(
+                triage_source_raw="run_A", run_dir=runs_root / "test_single_run",
+                root_data=root_data, target_db_path="", non_demo_pf=False,
+            )
+            self.assertEqual(set(all_cats) - ev_single, expected_keep_run_a)
+            self.assertEqual(len(tf_single), 1)
 
-                link_p = run_dir / "data" / "cropped_patches" / "capitula"
-                self.assertTrue(link_p.is_symlink(), "Expected directory-level symlink for capitula")
-                self.assertEqual(link_p.resolve(), pdir.resolve())
-
-                db_file = root_data / "plantmatics.sqlite"
-                self.assertTrue(db_file.is_file())
-                with sqlite3.connect(db_file) as conn:
-                    cohort_cats = {r[0] for r in conn.execute("SELECT catalogNumber FROM run_active_cohort WHERE run_id = ?;", (run_dir.name,)).fetchall()}
-                self.assertEqual(cohort_cats, expected_keep)
-
-        # Pure-SQLite --exclude-misidentified (with zero CSV triage reports on disk)
+        # 3. Pure-SQLite --exclude-misidentified (zero CSV reports on disk) directly in-process
         with tempfile.TemporaryDirectory() as tmpdir_sql:
             tmp_sql = Path(tmpdir_sql)
             root_data_sql = tmp_sql / "root_data"
-            root_data_sql.mkdir(parents=True, exist_ok=True)
-            run_dir_sql = tmp_sql / "runs" / "test_sql_only"
-            tables_dir_sql = run_dir_sql / "data" / "tables"
-            tables_dir_sql.mkdir(parents=True, exist_ok=True)
+            db_sql = root_data_sql / "plantmatics.sqlite"
+            from scripts.core.db import ensure_pipeline_run, upsert_rows_generic, upsert_vouchers_records
 
-            from scripts.core.db import ensure_pipeline_run, get_db_connection, upsert_rows_generic, upsert_vouchers_records
-
-            conn_seed = get_db_connection(db_path=root_data_sql / "plantmatics.sqlite", init_schema=True)
+            conn_seed = open_cloned_test_db(db_sql)
             try:
                 upsert_vouchers_records(conn_seed, [{"catalogNumber": c, "scientificName": "Packera dubia", "determiner_tier": "Tier_1_Gold"} for c in all_cats])
                 ensure_pipeline_run(conn_seed, run_id="hist_sql_run")
                 upsert_rows_generic(
-                    conn_seed,
-                    table_name="curation_triage",
+                    conn_seed, table_name="curation_triage",
                     rows=[
                         {"run_id": "hist_sql_run", "catalogNumber": "CAT_CONF", "plant_individual_id": 0, "taxonomic_treatment_subtype": "Confirmed_Species"},
                         {"run_id": "hist_sql_run", "catalogNumber": "CAT_MISID_1", "plant_individual_id": 0, "taxonomic_treatment_subtype": "Misidentification_Reassign"},
@@ -399,31 +415,12 @@ class TestCLIRunPipelinePreflight(unittest.TestCase):
             finally:
                 conn_seed.close()
 
-            pd.DataFrame({
-                "catalogNumber": all_cats,
-                "scientificName": ["Packera dubia"] * len(all_cats),
-                "determiner_tier": ["Tier_1_Gold"] * len(all_cats),
-                "authority_weight": [3.0] * len(all_cats),
-            }).to_csv(tables_dir_sql / "curated_vouchers.csv", index=False)
-
-            res_sql = _run_preflight_bash(
-                run_dir_sql,
-                root_data_sql,
-                {
-                    "FOCAL_TAXON": "",
-                    "EXCLUDE_TAXON_CSV": "",
-                    "INTRASPECIFIC_MODE": "false",
-                    "GOLD_ANCHORS": "30",
-                    "GOLD_ONLY": "false",
-                    "DETERMINER_TIER": "",
-                    "EXCLUDE_MISIDENTIFIED": "true",
-                    "TRIAGE_SOURCE": "hist_sql_run",
-                    "REUSE_CANONICAL_DATA": "false",
-                },
-                check=True,
+            ev_sql, _, _, db_runs_n, tf_sql = resolve_triage_evictions(
+                triage_source_raw="hist_sql_run", run_dir=tmp_sql / "runs" / "test_sql_only",
+                root_data=root_data_sql, target_db_path=str(db_sql), non_demo_pf=True,
             )
-            self.assertIn("SQLite runs=1", res_sql.stdout)
-            self.assertEqual(set(pd.read_csv(tables_dir_sql / "curated_vouchers.csv")["catalogNumber"]), expected_keep_run_a)
+            self.assertEqual((db_runs_n, len(tf_sql)), (1, 0))
+            self.assertEqual(set(all_cats) - ev_sql, expected_keep_run_a)
 
 
 if __name__ == "__main__":

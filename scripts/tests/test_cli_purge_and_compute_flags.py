@@ -25,7 +25,8 @@ import main
 
 _HEAVY_MOD_NAMES = (
     "pandas", "numpy", "cv2", "PIL", "PIL.Image", "scipy",
-    "scipy.ndimage", "scipy.spatial", "scipy.spatial.distance",
+    "scipy.ndimage", "scipy.sparse", "scipy.sparse.csgraph",
+    "scipy.spatial", "scipy.spatial.distance",
     "sklearn", "sklearn.cluster", "sklearn.linear_model",
     "sklearn.calibration", "sklearn.model_selection", "sklearn.metrics",
     "sklearn.preprocessing", "matplotlib", "matplotlib.pyplot",

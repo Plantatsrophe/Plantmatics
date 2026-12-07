@@ -317,7 +317,8 @@ generate_step04_pub_figures <- function(
     )
     jobs_04[[length(jobs_04) + 1L]] <- fn_04c
   }
-  n_w_04 <- if (sink.number() == 0L && length(jobs_04) >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(3L, length(jobs_04)) else 1L
+  allow_sink_par <- identical(trimws(Sys.getenv("PLANTMATICS_ALLOW_SINK_PARALLEL", unset = "")), "1")
+  n_w_04 <- if ((sink.number() == 0L || allow_sink_par) && length(jobs_04) >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(3L, length(jobs_04)) else 1L
   if (n_w_04 >= 2L && exists("packera_mclapply", mode = "function")) {
     packera_mclapply(jobs_04, function(fn) fn(), mc.cores = n_w_04, mc.preschedule = FALSE)
   } else {

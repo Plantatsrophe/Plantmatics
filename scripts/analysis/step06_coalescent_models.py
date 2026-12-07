@@ -271,7 +271,7 @@ def select_nucleotide_substitution_model(
         return {"alignment_name": alignment_name, "model_name": base + ("+G4" if use_g else "") + ("+ASC" if asc_applied else ""), "base_model": base, "has_gamma": use_g, "asc_applied": asc_applied, "k_params": k_tot, "logL": round(logl, 4), "AICc": round(aicc, 4), "BIC": round(bic, 4), "ti_tv_kappa": round(0.5 * (kr + ky), 4), "_kr": kr, "_ky": ky, "gamma_alpha": round(alp, 4) if alp is not None else None, "prop_invariant": round(prop_inv, 4), "n_sites": n_sites, "n_var_sites": n_var}
 
     nw_m = min(_resolve_max_workers(), len(model_specs))
-    can_fork = nw_m > 1 and os.name == "posix" and os.environ.get("PLANTMATICS_IN_FORK_WORKER") != "1" and threading.active_count() == 1 and "fork" in mp.get_all_start_methods() and not hasattr(_eval_tree_logl, "assert_called")
+    can_fork = nw_m > 1 and n_sites >= 1000 and os.name == "posix" and os.environ.get("PLANTMATICS_IN_FORK_WORKER") != "1" and threading.active_count() == 1 and "fork" in mp.get_all_start_methods() and not hasattr(_eval_tree_logl, "assert_called")
     if can_fork:
         _CTMC_FORK_CTX["fn"] = _fit_spec_i
         try:

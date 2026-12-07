@@ -153,17 +153,13 @@ class TestBasalVsCaulineHomologyContracts(unittest.TestCase):
             out_json = Path(td) / "homology_res.json"
             r_code = f"""
             suppressPackageStartupMessages({{
-              source("scripts/core/db_utils.R")
-              source("scripts/morphometrics/dissected_leaf_utils.R")
-              source("scripts/morphometrics/step03_ect_traits_utils.R")
-              source("scripts/morphometrics/step03_multiorgan_export_utils.R")
-              source("scripts/morphometrics/step04_batch_quarantine_utils.R")
-              source("scripts/morphometrics/step04_trait_projection_utils.R")
-              source("scripts/morphometrics/step04_size_subspace_utils.R")
-              source("scripts/morphometrics/authority_weighting_utils.R")
-              source("scripts/analysis/step05_phenology_ecotypes.R")
-              source("scripts/analysis/07_triage_dashboard_synthesis.R")
-              source("scripts/analysis/step07_diagnosability_key_utils.R")
+              if (!exists("apply_otu_confidence_routing_tier", mode = "function")) source("scripts/morphometrics/dissected_leaf_utils.R")
+              if (!exists("fit_and_project_otu_ect_pca", mode = "function")) source("scripts/morphometrics/step03_ect_traits_utils.R")
+              if (!exists("augment_step03_multiorgan_otu_traits", mode = "function")) source("scripts/morphometrics/step03_multiorgan_export_utils.R")
+              if (!exists("build_step04_mfa_blocks", mode = "function")) source("scripts/morphometrics/step04_batch_quarantine_utils.R")
+              if (!exists("quarantine_cauline_only_basal_cols_r", mode = "function")) source("scripts/morphometrics/step04_size_subspace_utils.R")
+              if (!exists("compute_type_specimen_morph_control", mode = "function")) source("scripts/morphometrics/authority_weighting_utils.R")
+              if (!exists("compute_isolation_by_environment", mode = "function")) source("scripts/analysis/step05_phenology_ecotypes.R")
             }})
 
             # 1. F1: Multi-island basal leaf (efa_qc_pass=FALSE, ect_qc_pass=TRUE) stays Basal_Rosette; cauline never enters ECT_PC1..8

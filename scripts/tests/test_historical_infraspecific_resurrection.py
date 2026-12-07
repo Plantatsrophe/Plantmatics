@@ -32,7 +32,8 @@ from scripts.core.step01_exsiccatae_fingerprint import resolve_gold_exsiccatae_c
 from scripts.core.step01_historical_infraspecific_utils import extract_voucher_historical_concept_links
 from scripts.core.taxonomy_authority import stratify_duplicates
 from scripts.data_prep.build_historical_infraspecific_registry import build_genus_historical_registry_from_db
-from scripts.tests._r_session import run_warm_r_cmd
+from scripts.tests._r_session import figures_enabled, run_warm_r_cmd
+from scripts.tests._sqlite_test_fixtures import open_cloned_test_db
 
 SKIP_R_COND = (
     os.environ.get("PLANTMATICS_FAST_AUDIT") == "1"
@@ -49,7 +50,7 @@ class TestHistoricalInfraspecificRegistryAndParser(unittest.TestCase):
     def test_sqlite_invariance_and_prelumping_slip_recovery(self) -> None:
         with tempfile.TemporaryDirectory(prefix="hist_infra_db_") as td:
             db_p = Path(td) / "test_plantmatics.sqlite"
-            conn = get_db_connection(db_p, init_schema=True)
+            conn = open_cloned_test_db(db_p)
             try:
                 v_cols = [r[1] for r in conn.execute("PRAGMA table_info(vouchers);").fetchall()]
                 self.assertEqual(tuple(v_cols), tuple(_CANONICAL_VOUCHERS_COLS))
@@ -184,8 +185,6 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 args <- commandArgs(trailingOnly = TRUE)
 out_json <- args[1L]; work_dir <- args[2L]
 suppressPackageStartupMessages({ library(jsonlite); library(DBI); library(RSQLite) })
-source("scripts/analysis/07_triage_dashboard_synthesis.R")
-source("scripts/analysis/step07_lineage_diagnosability.R")
 
 # A. Verify Stage 3 retired blind `has_infra` noise when GMM K=1 and niche/phenology are uniform
 df_k1_noise <- data.frame(
@@ -364,7 +363,7 @@ class TestWarmRStage06BResurrectionEngine(unittest.TestCase):
             tmp = Path(td)
             r_p, out_j = tmp / "probe_s6b.R", tmp / "out.json"
             r_p.write_text(_WARM_R_STAGE6B_CODE, encoding="utf-8")
-            proc = run_warm_r_cmd(["Rscript", str(r_p), str(out_j), str(tmp)], stage_key="step07", cwd=PROJECT_ROOT, skip_figures=False)
+            proc = run_warm_r_cmd(["Rscript", str(r_p), str(out_j), str(tmp)], stage_key="step07", cwd=PROJECT_ROOT, skip_figures=not figures_enabled())
             if proc.returncode != 0:
                 raise AssertionError(f"Warm R Stage 6B probe failed ({proc.returncode}):\n{proc.stdout}\n{proc.stderr}")
             cls.res = json.loads(out_j.read_text(encoding="utf-8"))
@@ -389,7 +388,8 @@ class TestWarmRStage06BResurrectionEngine(unittest.TestCase):
         self.assertTrue(nz := bool(self.res["matched_6a"]["packera_testtaxon__beta"]))
         self.assertTrue(nz)
         self.assertTrue(self.res["has_key_md"])
-        self.assertTrue(self.res["png_exists"])
+        if figures_enabled():
+            self.assertTrue(self.res["png_exists"])
         self.assertGreaterEqual(int(self.res["det_count"]), 5)
         self.assertTrue(self.res["forma_exists"])
 

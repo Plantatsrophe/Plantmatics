@@ -5,40 +5,44 @@ from __future__ import annotations
 from typing import Dict
 
 _MANAGED_ENV_KEYS = (
-    "PLANTMATICS_DB_PATH",
-    "PLANTMATICS_RUN_DIR",
-    "PLANTMATICS_GENOMICS_DIR",
-    "PLANTMATICS_SKIP_FIGURES",
-    "PLANTMATICS_DEMO_MODE",
-    "PLANTMATICS_MAX_WORKERS",
-    "PLANTMATICS_IN_FORK_WORKER",
-    "PLANTMATICS_CYTOLOGY_DIR",
-    "PACKERA_DB_PATH",
-    "PACKERA_RUN_DIR",
-    "PACKERA_GENOMICS_DIR",
-    "PACKERA_SKIP_FIGURES",
-    "PACKERA_DEMO_MODE",
-    "PACKERA_MAX_WORKERS",
-    "PACKERA_CYTOLOGY_DIR",
-    "PACKERA_SQLITE_DB",
-    "RUN_ID",
+    "PLANTMATICS_DB_PATH", "PLANTMATICS_RUN_DIR", "PLANTMATICS_GENOMICS_DIR",
+    "PLANTMATICS_SKIP_FIGURES", "PLANTMATICS_FORCE_SKIP_FIGURES", "PLANTMATICS_ALLOW_SINK_PARALLEL",
+    "PLANTMATICS_DEMO_MODE", "PLANTMATICS_MAX_WORKERS", "PLANTMATICS_IN_FORK_WORKER",
+    "PLANTMATICS_CYTOLOGY_DIR", "PLANTMATICS_STAGE2_UNIFORM_PRIOR",
+    "PLANTMATICS_GMM_BOOT_B", "PLANTMATICS_COALESCENT_BOOT_CAP", "PLANTMATICS_M_NULL_B",
+    "PLANTMATICS_SKIP_IQTREE2", "PLANTMATICS_SKIP_BPP", "PLANTMATICS_SKIP_DSUITE",
+    "PLANTMATICS_SKIP_ASTRAL", "PLANTMATICS_SKIP_FSUS_SUBPROCESS", "PLANTMATICS_SKIP_STEP04_PY_BRIDGE",
+    "PLANTMATICS_LIVE_DATA_AUDIT", "PLANTMATICS_DEEP_STATISTICAL_AUDIT",
+    "PACKERA_DB_PATH", "PACKERA_RUN_DIR", "PACKERA_GENOMICS_DIR", "PACKERA_SKIP_FIGURES",
+    "PACKERA_DEMO_MODE", "PACKERA_MAX_WORKERS", "PACKERA_CYTOLOGY_DIR", "PACKERA_SQLITE_DB", "RUN_ID",
 )
+
+_AUDIT_INHERITED_ENV_KEYS = frozenset({
+    "PLANTMATICS_GMM_BOOT_B", "PLANTMATICS_COALESCENT_BOOT_CAP", "PLANTMATICS_M_NULL_B",
+    "PLANTMATICS_SKIP_IQTREE2", "PLANTMATICS_SKIP_BPP", "PLANTMATICS_SKIP_DSUITE",
+    "PLANTMATICS_SKIP_ASTRAL", "PLANTMATICS_SKIP_FSUS_SUBPROCESS", "PLANTMATICS_SKIP_STEP04_PY_BRIDGE",
+    "PLANTMATICS_FORCE_SKIP_FIGURES", "PLANTMATICS_LIVE_DATA_AUDIT", "PLANTMATICS_DEEP_STATISTICAL_AUDIT",
+})
 
 _WORKER_R_CODE = r"""
 local({
   options(rgl.useNULL = TRUE)
   boot_wd <- getwd()
   preload_script <- Sys.getenv("PACKERA_PRELOAD_R_SCRIPT", unset = "")
+  extra_preloads <- Sys.getenv("PACKERA_EXTRA_PRELOAD_R_SCRIPTS", unset = "")
   Sys.unsetenv("PACKERA_PRELOAD_R_SCRIPT")
+  Sys.unsetenv("PACKERA_EXTRA_PRELOAD_R_SCRIPTS")
 
-  if (nzchar(preload_script)) {
+  preload_vec <- c(preload_script, if (nzchar(extra_preloads)) strsplit(extra_preloads, ";", fixed = TRUE)[[1L]] else character(0))
+  preload_vec <- preload_vec[nzchar(trimws(preload_vec))]
+  for (ps_i in preload_vec) {
     boot_err <- NULL
     tryCatch(
-      suppressMessages(source(preload_script, local = .GlobalEnv)),
+      suppressMessages(source(ps_i, local = .GlobalEnv)),
       error = function(e) { boot_err <<- conditionMessage(e) }
     )
     if (!is.null(boot_err)) {
-      cat("<<<PACKERA_BOOT_ERROR>>>:", boot_err, "\n", sep = "")
+      cat("<<<PACKERA_BOOT_ERROR>>>:", ps_i, ": ", boot_err, "\n", sep = "")
       flush(stdout())
       quit(save = "no", status = 2L)
     }
@@ -220,6 +224,15 @@ _STAGE_CONFIG: Dict[str, tuple[str, str]] = {
     "step07": ("scripts/analysis/07_triage_dashboard_synthesis.R", "main"),
 }
 
+_STAGE_EXTRA_PRELOADS: Dict[str, tuple[str, ...]] = {
+    "step05": ("scripts/analysis/step05_sdm_maxent.R",),
+    "step06": ("scripts/figures/step06_tier_figures.R",),
+    "step07": (
+        "scripts/analysis/step07_lineage_diagnosability.R",
+        "scripts/analysis/step07_novel_entity_consensus.R",
+    ),
+}
+
 _SCRIPT_TO_STAGE: Dict[str, str] = {
     "03_fourier_extractor.R": "step03",
     "04_gmm_morphotools.R": "step04",
@@ -228,4 +241,7 @@ _SCRIPT_TO_STAGE: Dict[str, str] = {
     "07_triage_dashboard_synthesis.R": "step07",
 }
 
-__all__ = ["_MANAGED_ENV_KEYS", "_WORKER_R_CODE", "_STAGE_CONFIG", "_SCRIPT_TO_STAGE"]
+__all__ = [
+    "_MANAGED_ENV_KEYS", "_AUDIT_INHERITED_ENV_KEYS", "_WORKER_R_CODE",
+    "_STAGE_CONFIG", "_STAGE_EXTRA_PRELOADS", "_SCRIPT_TO_STAGE",
+]

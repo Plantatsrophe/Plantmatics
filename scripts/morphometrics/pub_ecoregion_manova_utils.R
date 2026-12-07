@@ -18,12 +18,16 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 }
 
 .load_env <- environment()
-.eco_manova_dir <- .resolve_self_dir("scripts/morphometrics", "ecoregion_epa_spatial.R")
-for (.em_mod in c(
-  "ecoregion_epa_spatial.R",
-  "ecoregion_supervised_cda.R",
-  "ecoregion_manova_stats.R",
-  "ecoregion_manova_plot.R"
-)) {
-  source(file.path(.eco_manova_dir, .em_mod), local = .load_env)
+if (!exists(".__PLANTMATICS_ECO_MANOVA_LOADED__", envir = .load_env, inherits = FALSE) ||
+    !exists("run_multivariate_manova_audit", envir = .load_env, mode = "function")) {
+  .eco_manova_dir <- .resolve_self_dir("scripts/morphometrics", "ecoregion_epa_spatial.R")
+  for (.em_mod in c(
+    "ecoregion_epa_spatial.R",
+    "ecoregion_supervised_cda.R",
+    "ecoregion_manova_stats.R",
+    "ecoregion_manova_plot.R"
+  )) {
+    source(file.path(.eco_manova_dir, .em_mod), local = .load_env)
+  }
+  assign(".__PLANTMATICS_ECO_MANOVA_LOADED__", TRUE, envir = .load_env)
 }

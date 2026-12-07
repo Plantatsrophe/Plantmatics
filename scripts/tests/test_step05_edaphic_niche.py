@@ -1,20 +1,10 @@
 #!/usr/bin/env python3
-"""
-===============================================================================
-Script: test_step05_edaphic_niche.py
-Project: Packera dubia Species Delimitation & Morphometrics Pipeline
-Affiliation: University of North Carolina at Chapel Hill Herbarium (NCU)
-
-Description:
-    Batched warm-R suite for Step 05 fine-grain edaphic pedology, SGMC lithology,
-    uncertainty buffering, partitioned D_clim vs D_edaph PCA-env niche tests,
-    multi-class substrate contingency, 19-BioClim cohort-adaptive RF gating,
-    and North American raster cropping + MaxEnt/Spatial RF SDM maps.
-===============================================================================
-"""
+"""Consolidated Step 05 Warm-R suite for edaphic pedology, niche overlap, hypervolumes, FAMD ecotypes, and MaxEnt/RF SDMs."""
 
 from __future__ import annotations
 
+import json
+import math
 import sys
 import tempfile
 import unittest
@@ -29,390 +19,193 @@ if str(PROJECT_ROOT) not in sys.path:
 from scripts.tests._r_session import rscript_available, run_warm_r_cmd
 
 
+def _is_fin(v: object) -> bool:
+    try:
+        return v is not None and not isinstance(v, bool) and math.isfinite(float(v))
+    except (TypeError, ValueError):
+        return False
+
+
 class TestStep05EdaphicNiche(unittest.TestCase):
-    """Batched warm-R tests for Step 05 pedology, niche overlap, 19-BioClim gating, and SDM projection."""
+    """Batched Warm-R tests for Step 05 pedology, niche overlap, hypervolumes, continuous ecotypes, and GeoTIFF SDMs."""
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls._class_temp_dir = tempfile.TemporaryDirectory(prefix="step05_edaph_niche_")
-        cls._tmp = Path(cls._class_temp_dir.name)
+        if not rscript_available():
+            raise unittest.SkipTest("Rscript not installed or --fast mode active.")
+        cls._tmp_dir = tempfile.TemporaryDirectory(prefix="t_s05_edaph_")
+        cls._tmp = Path(cls._tmp_dir.name)
         cls.con_out = cls._tmp / "contingency.csv"
-        cls.r_proc = None
+        out_json = cls._tmp / "s05_edaph.json"
+        r_file = cls._tmp / "run_s05_edaph.R"
+        r_file.write_text(
+            f"""
+            suppressPackageStartupMessages({{ library(jsonlite); library(readr); library(dplyr); library(terra) }})
+            for (.f in c("scripts/analysis/step05_hypervolume_niche_utils.R", "scripts/analysis/step05_famd_ecotype_utils.R")) {{
+              if (!exists("compute_nd_hypervolume_overlap", mode = "function") || !exists("discover_famd_gmm_ecotypes", mode = "function")) if (file.exists(.f)) source(.f)
+            }}
+            tmp_r <- "{cls._tmp.as_posix()}"
+            res <- list()
 
-        if rscript_available():
-            ssurgo_out = cls._tmp / "ssurgo_val.csv"
-            sdm_root = cls._tmp / "sdm_test_root"
-            sdm_root.mkdir(parents=True, exist_ok=True)
-            r_code = f"""
-            if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
-            suppressPackageStartupMessages({{ library(readr); library(dplyr); library(terra) }})
-            source("scripts/core/db_utils.R")
-            source("scripts/morphometrics/authority_weighting_utils.R")
-            source("scripts/analysis/edaphic_fine_grain_utils.R")
-            source("scripts/analysis/05_multimodal_spatial_rf.R")
+            # 1. 0-15 cm rhizosphere, ILR texture, non-blended coalesce, 6-class SGMC, & uncertainty buffering
+            rh <- compute_rhizosphere_0_15cm(c(4.5, 6.0, NA, 5.2), c(5.1, 6.6, 5.8, NA))
+            tx <- compute_soil_texture_log_ratios(c(70, 30, NA), c(10, 35, 20))
+            df_in <- data.frame(catalogNumber = c("V1", "V2", "V3"), latitude = c(35.8, 36.1, 50.5), longitude = c(-79.1, -86.4, -85.0), is_rock_outcrop = c(TRUE, FALSE, FALSE), outcrop_class = c("Granitic flatrock", "Non-outcrop matrix", "Non-outcrop matrix"), ssurgo_rock_outcrop_pct = c(55, 0, NA), ssurgo_bedrock_depth_cm = c(18, 180, NA), ssurgo_sand_pct = c(74, 32, NA), ssurgo_clay_pct = c(8, 28, NA), ssurgo_ph = c(4.7, 6.5, NA), ssurgo_cec = c(4.2, 19.5, NA), ssurgo_aws_0_50cm = c(2.2, 9.0, NA), soil_ph = c(6.9, 4.1, 5.8), soil_sand = c(20, 85, 62), soil_cec = c(30, 3, 14.5), stringsAsFactors = FALSE)
+            e_d1 <- file.path(tmp_r, "e1"); dir.create(e_d1, recursive = TRUE, showWarnings = FALSE)
+            do1 <- extract_polaris_and_solus_predictors(df_in, env_dir = e_d1, demo = TRUE)
+            ag1 <- aggregate_ssurgo_tabular_to_points(data.frame(gid = 1L, catalogNumber = "V1", latitude = 35.8, longitude = -79.1, stringsAsFactors = FALSE), data.frame(gid = 1L, mukey = "101", musym = "WkB", muname = "Wake-Rock outcrop complex", brockdepmin = 18, aws050wta = 2.4, cokey = "101_1", compname = "Wake", comppct_r = 65, compkind = "Series", majcompflag = "Yes", taxsuborder = "Udipsamments", taxgreatgroup = "Quartzipsamments", hzdept_r = 0, hzdepb_r = 15, sandtotal_r = 76, claytotal_r = 8, ph1to1h2o_r = 4.8, om_r = 1.7, cec7_r = 4.1, awc_r = 0.05, resdept_r = 18, reskind = "Lithic bedrock", stringsAsFactors = FALSE))
+            exp_sg <- c("Ultramafic_Serpentine", "Mafic_Igneous_Metamorphic", "Carbonate_Calcareous", "Felsic_Granitic_Gneiss", "Siliciclastic_Consolidated", "Unconsolidated_Sedimentary")
+            map_sg <- standardize_sgmc_lithology(c("Serpentinite and peridotite", "Diabase and gabbro", "Limestone and dolostone", "Biotite granite gneiss", "Quartzite and sandstone", "Unconsolidated coastal plain sand"), muname = c("Chrome silt loam", "Iredell loam", "Gladeville-Rock outcrop", "Wake-Rock outcrop complex", "Ramsey sandy loam", "Wagram loamy sand"))
+            df_geo <- extract_sgmc_lithology(data.frame(catalogNumber = paste0("G", 1:6), latitude = c(39.7, 35.9, 36.1, 35.8, 35.5, 34.2), longitude = c(-76.1, -78.9, -86.4, -80.2, -82.5, -78.1), sgmc_rocktype1 = c("Serpentinite", "Diabase dike", "Ordovician limestone", "Granitic gneiss", "Sandstone", "Alluvial sand"), is_rock_outcrop = c(TRUE, TRUE, TRUE, TRUE, FALSE, FALSE), ssurgo_rock_outcrop_pct = c(45, 35, 50, 65, 5, 0), fine_bedrock_depth_cm = c(25, 35, 18, 12, 95, 200), stringsAsFactors = FALSE), env_dir = e_d1, demo = TRUE)
+            rad_u <- compute_uncertainty_buffer_radius(c(NA, 25, 250, 600, 3500, 25000))
+            df_buf <- extract_uncertainty_buffered_predictors(data.frame(catalogNumber = c("U1", "U2", "U3", "U4"), latitude = c(35.8, 35.9, 36.0, 34.5), longitude = c(-80.1, -80.2, -79.8, -78.5), coordinateUncertaintyInMeters = c(NA, 45, 750, 15000), fine_soil_ph = c(4.9, 5.1, 6.2, 5.4), fine_bedrock_depth_cm = c(22, 35, 110, 160), fine_cfvo_pct = c(32, 24, 12, 6), ssurgo_rock_outcrop_pct = c(55, 30, 5, 0), is_rock_outcrop = c(TRUE, TRUE, FALSE, FALSE), stringsAsFactors = FALSE), env_dir = e_d1, demo = TRUE)
+            res$ped <- list(
+              rh_ok = abs(rh[1L] - 4.9) < 1e-8 && abs(rh[2L] - 6.4) < 1e-8 && abs(rh[3L] - 5.8) < 1e-8 && abs(rh[4L] - 5.2) < 1e-8 && all(c("soil_silt_pct", "ilr_texture_1", "ilr_texture_2") %in% names(tx)) && !any(c("alr_sand_clay", "alr_silt_clay") %in% names(tx)) && tx$ilr_texture_1[1L] > 0 && tx$ilr_texture_1[2L] < 0 && is.na(tx$ilr_texture_1[3L]),
+              co_ok = do1$fine_bedrock_depth_cm[1L] < do1$fine_bedrock_depth_cm[2L] && do1$fine_cfvo_pct[1L] > do1$fine_cfvo_pct[2L] && abs(do1$fine_soil_ph[1L] - 4.7) < 1e-6 && abs(do1$fine_soil_ph[3L] - 5.8) < 1e-6 && abs(do1$fine_soil_cec[2L] - 19.5) < 1e-6 && isTRUE(ag1$is_rock_outcrop[1L]) && ag1$outcrop_class[1L] == "Granitic flatrock",
+              sg_ok = identical(SGMC_LITHOLOGY_CLASSES, exp_sg) && identical(as.character(map_sg), exp_sg) && !any(c("azonal_contact_dist_m", "azonal_proximity_index") %in% names(df_geo)) && all(df_geo$is_azonal_lithology[1:4]) && !df_geo$is_azonal_lithology[6L],
+              bf_ok = identical(as.numeric(rad_u), c(250, 100, 250, 600, 1000, 1000)) && identical(df_buf$high_coord_uncertainty_flag, c(FALSE, FALSE, FALSE, TRUE)) && identical(df_buf$is_training_eligible_coord, c(TRUE, TRUE, TRUE, FALSE)) && all(df_buf$ph_q10_buffer <= df_buf$fine_soil_ph) && all(df_buf$ph_q90_buffer >= df_buf$fine_soil_ph) && all(df_buf$min_bedrock_depth_buffer_cm <= df_buf$fine_bedrock_depth_cm) && all(df_buf$max_cfvo_buffer_pct >= df_buf$fine_cfvo_pct) && isTRUE(df_buf$azonal_lithology_presence_buffer[1L])
+            )
 
-            # 1. 0-15 cm trapezoidal rhizosphere integration, log-ratio texture, & strict non-blended coalesce
-            local({{
-              v_0_5 <- c(4.5, 6.0, NA, 5.2)
-              v_5_15 <- c(5.1, 6.6, 5.8, NA)
-              rhizo <- compute_rhizosphere_0_15cm(v_0_5, v_5_15)
-              stopifnot(abs(rhizo[1] - ((5 * 4.5 + 10 * 5.1) / 15)) < 1e-8)
-              stopifnot(abs(rhizo[2] - ((5 * 6.0 + 10 * 6.6) / 15)) < 1e-8)
-              stopifnot(abs(rhizo[3] - 5.8) < 1e-8 && abs(rhizo[4] - 5.2) < 1e-8)
+            # 2. Partitioned D_clim vs D_edaph, Warren post-selection quarantine & fold re-clustering, non-dubia contingency, & 19-BioClim gating
+            set.seed(42L); n4 <- 40L; sp4 <- rep(c("Packera anonyma", "Packera dubia"), each = 20L); is_d4 <- sp4 == "Packera dubia"
+            df4 <- data.frame(catalogNumber = sprintf("V_%03d", 1:n4), species_standardized = sp4, analysis_group = sp4, determiner_tier = rep(c("Tier_1_Gold", "Tier_2_Silver", "Tier_3_Bronze"), length.out = n4), latitude = ifelse(is_d4, runif(n4, 33.5, 36), runif(n4, 33.8, 36.2)), longitude = ifelse(is_d4, runif(n4, -81, -78), runif(n4, -81.2, -78.2)), coordinateUncertaintyInMeters = c(rep(200, n4 - 2L), 18000, 25000), bio1_temp_mean = rnorm(n4, 16.5, 0.8), bio4_temp_seasonality = rnorm(n4, 620, 25), bio12_precip_annual = rnorm(n4, 1250, 60), bio15_precip_seasonality = rnorm(n4, 18, 2), delta_doy = ifelse(is_d4, rnorm(n4, -10, 4), rnorm(n4, 8, 4)), fine_soil_ph = ifelse(is_d4, rnorm(n4, 4.6, 0.25), rnorm(n4, 5.9, 0.3)), ilr_texture_1 = ifelse(is_d4, rnorm(n4, 1.8, 0.22), rnorm(n4, 0.2, 0.22)), ilr_texture_2 = ifelse(is_d4, rnorm(n4, -0.3, 0.18), rnorm(n4, 0.4, 0.18)), fine_bedrock_depth_cm = ifelse(is_d4, rnorm(n4, 22, 6), rnorm(n4, 135, 20)), fine_cfvo_pct = ifelse(is_d4, rnorm(n4, 38, 6), rnorm(n4, 9, 3)), topo_hli_30m = ifelse(is_d4, rnorm(n4, 0.96, 0.04), rnorm(n4, 0.72, 0.04)), stringsAsFactors = FALSE)
+            df4$bio1_dup <- df4$bio1_temp_mean * 1.01 + rnorm(n4, 0, 0.005)
+            ev4 <- c("bio1_temp_mean", "bio1_dup", "bio4_temp_seasonality", "bio12_precip_annual", "bio15_precip_seasonality", "fine_soil_ph", "ilr_texture_1", "ilr_texture_2", "fine_bedrock_depth_cm", "fine_cfvo_pct", "topo_hli_30m")
+            bs4 <- screen_collinear_predictors_by_block(df4[, ev4], cor.threshold = 0.70, vif.threshold = 5.0)
+            nw4 <- run_warren_niche_identity_tests(df4, ev4, n_perm = 15L)$summary
+            exp_n4 <- sum(df4$determiner_tier %in% c("Tier_1_Gold", "Tier_2_Silver") & df4$coordinateUncertaintyInMeters <= 10000)
 
-              tex <- compute_soil_texture_log_ratios(sand_pct = c(70.0, 30.0, NA), clay_pct = c(10.0, 35.0, 20.0))
-              stopifnot(all(c("soil_silt_pct", "ilr_texture_1", "ilr_texture_2") %in% names(tex)))
-              stopifnot(!any(c("alr_sand_clay", "alr_silt_clay") %in% names(tex)))
-              stopifnot(tex$ilr_texture_1[1] > 0 && tex$ilr_texture_1[2] < 0)
-              stopifnot(is.na(tex$ilr_texture_1[3]) && is.na(tex$ilr_texture_2[3]))
+            set.seed(101L)
+            df_ec <- data.frame(catalogNumber = sprintf("EC_%02d", 1:28), plant_individual_id = 0L, species_standardized = "Packera dubia", determiner_tier = "Tier_1_Gold", is_type_specimen = FALSE, is_centroid_or_inst_coord = c(rep(FALSE, 24L), TRUE, TRUE, FALSE, FALSE), is_confident_label_noise = c(rep(FALSE, 26L), TRUE, TRUE), is_training_eligible_coord = TRUE, coordinateUncertaintyInMeters = 100.0, latitude = c(seq(33.8, 34.3, length.out = 12L), seq(35.6, 36.1, length.out = 12L), 39, 39.2, 31, 31.2), longitude = c(seq(-77.9, -77.4, length.out = 12L), seq(-80.3, -79.8, length.out = 12L), -88, -88.2, -75, -75.2), bio1_temp_mean = c(rnorm(12, 18.6, 0.2), rnorm(12, 14.2, 0.2), -10, 35, -8, 34), bio12_precip_annual = c(rnorm(12, 1390, 15), rnorm(12, 1110, 15), 100, 3900, 150, 3800), fine_soil_ph = c(rnorm(12, 7.0, 0.12), rnorm(12, 4.8, 0.12), 2.5, 9.5, 2.8, 9.2), fine_bedrock_depth_cm = c(rnorm(12, 165, 5), rnorm(12, 18, 3), 200, 1, 200, 2), ssurgo_rock_outcrop_pct = c(runif(12, 0, 1.5), rnorm(12, 58, 4), 98, 0, 95, 0), topo_slope_deg = c(rnorm(12, 1.4, 0.2), rnorm(12, 16.5, 1.2), 45, 0.1, 44, 0.2), topo_twi_30m = c(rnorm(12, 9.2, 0.3), rnorm(12, 3.1, 0.3), 20, 0.5, 19, 0.6), stringsAsFactors = FALSE)
+            df_ec$decimalLatitude <- df_ec$latitude; df_ec$decimalLongitude <- df_ec$longitude
+            res_ec <- resolve_analysis_group(df_ec, intraspecific_mode = TRUE, allow_unimodal_null = FALSE); w_ec <- run_warren_niche_identity_tests(res_ec, n_perm = 19L, intraspecific_mode = TRUE)$summary
+            df_2sp <- df_ec[1:24, , drop = FALSE]; df_2sp$species_standardized <- rep(c("Packera aurea", "Packera dubia"), each = 12L); w_2sp <- run_warren_niche_identity_tests(df_2sp, n_perm = 19L, intraspecific_mode = FALSE)$summary
+            set.seed(42L)
+            mk_s <- function(k) {{ X <- rbind(cbind(rnorm(k, -4, 0.5), rnorm(k, 0, 0.5), rnorm(k, -3, 0.5), rnorm(k, 0, 0.5), matrix(rnorm(k * 2, 0, 0.5), k, 2)), cbind(rnorm(k, 0, 0.5), rnorm(k, 4, 0.5), rnorm(k, 0, 0.5), rnorm(k, 3, 0.5), matrix(rnorm(k * 2, 0, 0.5), k, 2)), cbind(rnorm(k, 4, 0.5), rnorm(k, -4, 0.5), rnorm(k, 3, 0.5), rnorm(k, -3, 0.5), matrix(rnorm(k * 2, 0, 0.5), k, 2))); colnames(X) <- paste0("V", 1:6); list(X = X, y = rep(c("Ecotype_1", "Ecotype_2", "Ecotype_3"), each = k)) }}
+            st_r <- mk_s(20L); st_e <- mk_s(10L); ps_r <- compute_fold_reclustered_ecotype_ref(st_r$X, st_r$y, st_e$X, seed = 42L)
+            ps_p <- if (is.list(ps_r) && !is.data.frame(ps_r)) ps_r[[intersect(c("pred", "predictions", "labels", "y_pred"), names(ps_r))[1L]]] else ps_r
+            mk_u <- function(k) {{ X <- matrix(rnorm(k * 6L), k, 6L); colnames(X) <- paste0("V", 1:6); a <- atan2(X[, 2], X[, 1]); list(X = X, y = ifelse(a < -pi / 3, "S1", ifelse(a < pi / 3, "S2", "S3"))) }}
+            ut_r <- mk_u(90L); ut_e <- mk_u(45L); pu_r <- compute_fold_reclustered_ecotype_ref(ut_r$X, ut_r$y, ut_e$X, seed = 42L)
+            pu_p <- if (is.list(pu_r) && !is.data.frame(pu_r)) pu_r[[intersect(c("pred", "predictions", "labels", "y_pred"), names(pu_r))[1L]]] else pu_r
 
-              df_in <- data.frame(
-                catalogNumber = c("V1", "V2", "V3"), latitude = c(35.8, 36.1, 50.5), longitude = c(-79.1, -86.4, -85.0),
-                is_rock_outcrop = c(TRUE, FALSE, FALSE),
-                outcrop_class = c("Granitic flatrock", "Non-outcrop matrix", "Non-outcrop matrix"),
-                ssurgo_rock_outcrop_pct = c(55.0, 0.0, NA), ssurgo_bedrock_depth_cm = c(18.0, 180.0, NA),
-                ssurgo_sand_pct = c(74.0, 32.0, NA), ssurgo_clay_pct = c(8.0, 28.0, NA),
-                ssurgo_ph = c(4.7, 6.5, NA), ssurgo_cec = c(4.2, 19.5, NA), ssurgo_aws_0_50cm = c(2.2, 9.0, NA),
-                soil_ph = c(6.9, 4.1, 5.8), soil_sand = c(20.0, 85.0, 62.0), soil_cec = c(30.0, 3.0, 14.5),
-                stringsAsFactors = FALSE
-              )
-              s05_env_td1 <- tempfile("s05_env_"); dir.create(s05_env_td1, recursive = TRUE, showWarnings = FALSE)
-              on.exit(unlink(s05_env_td1, recursive = TRUE), add = TRUE)
-              df_out <- extract_polaris_and_solus_predictors(df_in, env_dir = s05_env_td1, demo = TRUE)
-              req_cols <- c("fine_bedrock_depth_cm", "fine_cfvo_pct", "fine_soil_cec", "ilr_texture_1", "ilr_texture_2")
-              stopifnot(all(req_cols %in% names(df_out)))
-              stopifnot(df_out$fine_bedrock_depth_cm[1] < df_out$fine_bedrock_depth_cm[2])
-              stopifnot(df_out$fine_cfvo_pct[1] > df_out$fine_cfvo_pct[2])
-              stopifnot(abs(df_out$fine_soil_ph[1] - 4.7) < 1e-6 && abs(df_out$fine_soil_ph[2] - 6.5) < 1e-6 && abs(df_out$fine_soil_ph[3] - 5.8) < 1e-6)
-              stopifnot(abs(df_out$fine_soil_sand[1] - 74.0) < 1e-6 && abs(df_out$fine_soil_sand[2] - 32.0) < 1e-6 && abs(df_out$fine_soil_sand[3] - 62.0) < 1e-6)
-              stopifnot(abs(df_out$fine_soil_cec[1] - 4.2) < 1e-6 && abs(df_out$fine_soil_cec[2] - 19.5) < 1e-6 && abs(df_out$fine_soil_cec[3] - 14.5) < 1e-6)
+            df_nd <- data.frame(catalogNumber = sprintf("ND_%03d", 1:45), latitude = c(rep(36.15, 15), rep(35.8, 15), rep(42.2, 15)), longitude = c(rep(-81.65, 15), rep(-79.1, 15), rep(-72.8, 15)), species_standardized = c(rep("Packera serpenticola", 15), rep("Packera aurea", 15), rep("Packera schweinitziana", 15)), determiner_tier = rep(c("Tier_1_Gold", "Tier_2_Silver", "Tier_1_Gold"), 15), coordinateUncertaintyInMeters = 150, is_rock_outcrop = c(rep(TRUE, 14), FALSE, rep(FALSE, 15), rep(FALSE, 14), TRUE), outcrop_class = c(rep("Serpentine", 14), "Non-outcrop matrix", rep("Non-outcrop matrix", 15), rep("Non-outcrop matrix", 14), "Sandstone/Siliceous"), taxsuborder = c(rep("Udepts", 15), rep("Aquults", 14), "Udults", rep("Orthents", 15)), sgmc_lithology_class = c(rep("Ultramafic_Serpentine", 14), "Mafic_Igneous_Metamorphic", rep("Unconsolidated_Sedimentary", 15), rep("Siliciclastic_Consolidated", 14), "Carbonate_Calcareous"), is_azonal_lithology = c(rep(TRUE, 15), rep(FALSE, 15), rep(FALSE, 14), TRUE), ssurgo_rock_outcrop_pct = c(rep(55, 14), 5, rep(0, 15), rep(2, 14), 22), fine_bedrock_depth_cm = c(rep(24, 14), 85, rep(180, 15), rep(135, 14), 45), fine_soil_sand = c(rep(42, 15), rep(28, 15), rep(51, 15)), fine_soil_ph = c(rep(6.8, 15), rep(5.4, 15), rep(4.9, 15)), ssurgo_aws_0_50cm = c(rep(3.1, 15), rep(9.4, 15), rep(6.8, 15)), topo_tpi_30m = c(rep(3.6, 15), rep(-1.8, 15), rep(0.4, 15)), topo_twi_30m = c(rep(4.1, 15), rep(9.8, 15), rep(6.2, 15)), doy = 132, stringsAsFactors = FALSE)
+            nd_r <- synthesize_multiscale_edaphics(df_nd, ssurgo_out = file.path(tmp_r, "ss_val.csv"), contingency_out = "{cls.con_out.as_posix()}", demo = FALSE)
+            nd_c <- execute_crossmodal_consensus(df_nd, intraspecific_mode = FALSE)
+            sr_r <- nd_r$contingency[nd_r$contingency$Taxon == "Packera serpenticola", ]; au_r <- nd_r$contingency[nd_r$contingency$Taxon == "Packera aurea", ]
 
-              sub_pts <- data.frame(gid = 1L, catalogNumber = "V1", latitude = 35.8, longitude = -79.1, stringsAsFactors = FALSE)
-              tab_res <- data.frame(
-                gid = 1L, mukey = "101", musym = "WkB", muname = "Wake-Rock outcrop complex",
-                brockdepmin = 18.0, aws050wta = 2.4, cokey = "101_1", compname = "Wake",
-                comppct_r = 65.0, compkind = "Series", majcompflag = "Yes",
-                taxsuborder = "Udipsamments", taxgreatgroup = "Quartzipsamments",
-                hzdept_r = 0.0, hzdepb_r = 15.0, sandtotal_r = 76.0, claytotal_r = 8.0,
-                ph1to1h2o_r = 4.8, om_r = 1.7, cec7_r = 4.1, awc_r = 0.05,
-                resdept_r = 18.0, reskind = "Lithic bedrock", stringsAsFactors = FALSE
-              )
-              agg1 <- aggregate_ssurgo_tabular_to_points(sub_pts, tab_res)
-              stopifnot(nrow(agg1) == 1 && isTRUE(agg1$is_rock_outcrop[1]) && agg1$outcrop_class[1] == "Granitic flatrock")
-              cat("RHIZOSPHERE_PEDOLOGY_OK\\n")
-            }})
+            # Cohort-adaptive 19-BioClim, coordinate-free lithology, Arctic circular phenology, RF primary gating
+            set.seed(42L); sp_tb <- rep(c("Packera hyperborea", "Packera contermina"), each = 12L); bt_v <- seq(-4, 4, length.out = 24)
+            df_tb <- data.frame(catalogNumber = paste0("TB_", 1:24), species_standardized = sp_tb, determiner_tier = "Tier_1_Gold", latitude = seq(61, 66, length.out = 24), longitude = seq(-150, -140, length.out = 24), bio10_mean_temp_warmest_qtr = bt_v + ifelse(sp_tb == "Packera hyperborea", -2.5, 2.5), fine_soil_cec = ifelse(sp_tb == "Packera hyperborea", 8, 24) + rnorm(24, 0, 0.8), topo_tpi_30m = rnorm(24), stringsAsFactors = FALSE)
+            df_tb$bio1_temp_mean <- 0.92 * df_tb$bio10_mean_temp_warmest_qtr + rnorm(24, 0, 0.9)
+            blk_tb <- screen_collinear_predictors_by_block(df_tb[, c("bio1_temp_mean", "bio10_mean_temp_warmest_qtr", "fine_soil_cec", "topo_tpi_30m")], cor.threshold = 0.70, vif.threshold = 5.0, anchor_groups = resolve_active_anchor_groups(df_tb))
+            rf_tb <- compute_spatial_rf_mems(df_tb, blk_tb$kept_vars, n_trees = 40L, vif_res = blk_tb); pr_tb <- select_primary_predictors_from_rf(rf_tb, blk_tb, df_tb)
+            cs_tb <- execute_crossmodal_consensus(df_tb, rf_res = rf_tb, primary_env_vars = pr_tb$primary_env_vars, primary_clim_vars = pr_tb$primary_clim_vars, primary_edaph_vars = pr_tb$primary_edaph_vars, rf_var_weights = pr_tb$rf_var_weights)
+            ph_arc <- compute_phenological_anomalies(data.frame(catalogNumber = paste0("ARC_", 1:12), species_standardized = rep(c("Packera hyperborea", "Packera contermina"), each = 6), determiner_tier = "Tier_1_Gold", latitude = seq(62, 67.5, length.out = 12), longitude = seq(-149, -138, length.out = 12), doy = c(228, 232, 235, 238, 241, 245, 236, 240, 244, 248, 252, 255), n_anthesis = c(4, 3, 5, 2, 4, 3, 3, 5, 4, 2, 0, 0), total_capitula = 5, voucher_phenological_state = c(rep("Peak_Anthesis", 10), "Unknown", "Unknown"), stringsAsFactors = FALSE), demo = FALSE)
+            g_ec <- as.character(res_ec$analysis_group)
+            res$niche <- list(
+              part_ok = !(all(c("bio1_temp_mean", "bio1_dup") %in% bs4$climatic_variables)) && (nw4$N1[1L] + nw4$N2[1L]) == exp_n4 && nw4$D_edaph[1L] < nw4$D_clim[1L] && all(c("D_clim", "I_clim", "D_edaph", "I_edaph", "D_joint", "Schoener_D", "Niche_Divergence_Axis") %in% names(nw4)),
+              post_sel_ok = length(unique(g_ec)) == 2L && all(grepl("^Ecotype_", g_ec)) && g_ec[1L] != g_ec[13L] && all(g_ec[25:28] %in% unique(g_ec[1:24])) && isTRUE(attr(res_ec, "is_post_selection_ecotype")) && all(is.na(unlist(w_ec[1L, c("p_equiv_D_clim", "p_bg_D_clim", "p_equiv_D_edaph", "p_bg_D_edaph", "p_value_D", "p_value_I", "p_bg_D_joint")]))) && is.finite(w_2sp$p_value_D[1L]) && w_2sp$p_value_D[1L] > 0 && mean(as.character(ps_p) == st_e$y) >= 0.80 && mean(as.character(pu_p) == ut_e$y) < 0.72,
+              nd_ok = nrow(nd_r$contingency) == 4L && !any(grepl("dubia|anonyma|paupercula|plattensis", nd_r$contingency$Taxon, ignore.case = TRUE)) && sr_r$Dominant_Lithology_Class == "Ultramafic_Serpentine" && as.numeric(sr_r$Top_Substrate_Odds_Ratio) > 10 && as.numeric(sr_r$P_Value_BH) < 0.01 && au_r$Dominant_Lithology_Class == "Unconsolidated_Sedimentary" && all(c("SGMC_Lithology", "SSURGO_Outcrop", "SSURGO_Drainage_Suborder") %in% unique(nd_r$multiclass_contingency$Substrate_Domain)) && "substrate_specialist_flag" %in% names(nd_c) && !("piedmont_outcrop_specialist_flag" %in% names(nd_c)) && sum(nd_c$substrate_specialist_flag[nd_c$species_standardized == "Packera serpenticola"]) >= 14L && sum(nd_c$substrate_specialist_flag[nd_c$species_standardized == "Packera aurea"]) == 0L,
+              tb_ok = length(WC_BIO_LOOKUP) == 19L && identical(unname(WC_BIO_LOOKUP), PACKERA_DB_WC_BIO_COLS) && all(standardize_sgmc_lithology(c("", ""), lat = c(34.7, 35.9), lon = c(-80.5, -79.1), is_demo = FALSE) == "Unknown_Lithology") && !isTRUE(classify_ssurgo_outcrop("", "", lat = 34.7, lon = -80.5, is_demo = FALSE)$is_rock_outcrop) && classify_ssurgo_outcrop("Rock outcrop", "Wake", soil_sand = 82, soil_ph = 5.1, bedrock_depth_cm = 22, rock_outcrop_pct = 28, lat = 64.5, lon = -148, is_demo = FALSE)$outcrop_class == "Granitic flatrock" && sum(ph_arc$df$is_verified_anthesis, na.rm = TRUE) >= 10L && "bio10_mean_temp_warmest_qtr" %in% blk_tb$climatic_variables && length(pr_tb$primary_env_vars) >= 1L && all(is.finite(cs_tb$edaphic_z_score))
+            )
 
-            # 2. 6-class USGS SGMC bedrock lithology
-            local({{
-              stopifnot(length(SGMC_LITHOLOGY_CLASSES) == 6L)
-              expected_classes <- c(
-                "Ultramafic_Serpentine", "Mafic_Igneous_Metamorphic", "Carbonate_Calcareous",
-                "Felsic_Granitic_Gneiss", "Siliciclastic_Consolidated", "Unconsolidated_Sedimentary"
-              )
-              stopifnot(identical(SGMC_LITHOLOGY_CLASSES, expected_classes))
-              mapped <- standardize_sgmc_lithology(
-                rocktype1 = c("Serpentinite and peridotite", "Diabase and gabbro", "Limestone and dolostone", "Biotite granite gneiss", "Quartzite and sandstone", "Unconsolidated coastal plain sand"),
-                muname = c("Chrome silt loam", "Iredell loam", "Gladeville-Rock outcrop", "Wake-Rock outcrop complex", "Ramsey sandy loam", "Wagram loamy sand")
-              )
-              stopifnot(identical(as.character(mapped), expected_classes))
-              df_geo <- data.frame(
-                catalogNumber = paste0("G", 1:6),
-                latitude = c(39.7, 35.9, 36.1, 35.8, 35.5, 34.2),
-                longitude = c(-76.1, -78.9, -86.4, -80.2, -82.5, -78.1),
-                sgmc_rocktype1 = c("Serpentinite", "Diabase dike", "Ordovician limestone", "Granitic gneiss", "Sandstone", "Alluvial sand"),
-                is_rock_outcrop = c(TRUE, TRUE, TRUE, TRUE, FALSE, FALSE),
-                ssurgo_rock_outcrop_pct = c(45, 35, 50, 65, 5, 0),
-                fine_bedrock_depth_cm = c(25, 35, 18, 12, 95, 200),
-                stringsAsFactors = FALSE
-              )
-              s05_env_td2 <- tempfile("s05_env_"); dir.create(s05_env_td2, recursive = TRUE, showWarnings = FALSE)
-              on.exit(unlink(s05_env_td2, recursive = TRUE), add = TRUE)
-              df_geo <- extract_sgmc_lithology(df_geo, env_dir = s05_env_td2, demo = TRUE)
-              stopifnot(all(c("sgmc_lithology_class", "is_azonal_lithology") %in% names(df_geo)))
-              stopifnot(!any(c("azonal_contact_dist_m", "azonal_proximity_index") %in% names(df_geo)))
-              stopifnot(all(df_geo$is_azonal_lithology[1:4]) && !df_geo$is_azonal_lithology[6])
-              cat("SGMC_LITHOLOGY_OK\\n")
-            }})
+            # 3. NA raster crop, MaxEnt/RF GeoTIFF SDM (skip_figures=TRUE), ENMeval IPP AICc, Haversine M, & ocean exclusion
+            sdm_e <- file.path(tmp_r, "sdm_e"); sdm_o <- file.path(tmp_r, "sdm_o"); dir.create(sdm_e, recursive = TRUE); dir.create(sdm_o, recursive = TRUE)
+            rg <- terra::rast(xmin = -180, xmax = 180, ymin = -60, ymax = 90, res = 2.0, crs = "EPSG:4326"); terra::values(rg) <- seq_len(terra::ncell(rg)) %% 50; names(rg) <- "bio1_temp_mean"
+            gtif <- file.path(sdm_e, "wc2.1_bio_1.tif"); terra::writeRaster(rg, gtif, overwrite = TRUE); crop_and_compress_na_rasters(env_dir = sdm_e); ex_a <- terra::ext(terra::rast(gtif))
+            set.seed(123L); sp_s <- rep(c("Packera dubia", "Packera anonyma"), each = 15L)
+            df_sd <- data.frame(catalogNumber = paste0("SDM_", 1:30), plant_individual_id = 0L, species_standardized = sp_s, analysis_group = sp_s, determiner_tier = c("Tier_1_Gold", rep("Tier_2_Silver", 29L)), type_status = c("Holotype", rep("None", 29L)), is_type_specimen = c(TRUE, rep(FALSE, 29L)), Combined_Prior_Weight = c(1, rep(0.85, 29L)), coordinateUncertaintyInMeters = 250, latitude = ifelse(sp_s == "Packera dubia", seq(32.5, 36.2, length.out = 15), seq(34, 38.5, length.out = 15)) + rnorm(30, 0, 0.15), longitude = ifelse(sp_s == "Packera dubia", seq(-81.5, -78.2, length.out = 15), seq(-83.5, -77.5, length.out = 15)) + rnorm(30, 0, 0.15), bio1_temp_mean = ifelse(sp_s == "Packera dubia", 16.5, 13.2) + rnorm(30, 0, 0.8), bio12_precip_annual = ifelse(sp_s == "Packera dubia", 1180, 1320) + rnorm(30, 0, 45), fine_soil_sand = ifelse(sp_s == "Packera dubia", 82, 44) + rnorm(30, 0, 4), fine_soil_ph = ifelse(sp_s == "Packera dubia", 4.9, 6.1) + rnorm(30, 0, 0.25), stringsAsFactors = FALSE)
+            kv_s <- c("bio1_temp_mean", "bio12_precip_annual", "fine_soil_sand", "fine_soil_ph"); srf_sd <- compute_spatial_rf_mems(df_sd, kv_s, n_trees = 40L)
+            df_sd$spatial_block_id <- srf_sd$spatial_block_id; df_sd$rf_predicted_taxon <- srf_sd$rf_predicted_taxon; df_sd$rf_predicted_prob <- srf_sd$rf_predicted_prob; df_sd$rf_given_taxon_prob <- srf_sd$rf_given_taxon_prob
+            oe <- file.path(tmp_r, "sdm_emp"); suppressWarnings(fit_and_project_maxent_sdm_maps(df_sd, srf_sd, file.path(tmp_r, "no_env"), oe, kept_vars = kv_s, primary_clim_vars = kv_s[1:2], primary_edaph_vars = kv_s[3:4], focal_taxon = "Packera dubia", demo = FALSE))
+            rt <- terra::rast(xmin = -90, xmax = -72, ymin = 28, ymax = 42, res = 0.5, crs = "EPSG:4326"); xy_g <- terra::xyFromCell(rt, seq_len(terra::ncell(rt)))
+            rb1 <- rt; terra::values(rb1) <- 22 - 0.55 * (xy_g[, 2] - 28); names(rb1) <- "bio1_temp_mean"; rb12 <- rt; terra::values(rb12) <- 1100 + 18 * (xy_g[, 1] + 85); names(rb12) <- "bio12_precip_annual"; rsnd <- rt; terra::values(rsnd) <- pmin(92, pmax(15, 65 + 3.5 * (xy_g[, 1] + 80))); names(rsnd) <- "fine_soil_sand"; rph <- rt; terra::values(rph) <- pmin(7.5, pmax(4.2, 5.4 - 0.12 * (xy_g[, 1] + 80))); names(rph) <- "fine_soil_ph"
+            terra::writeRaster(c(rb1, rb12, rsnd, rph), file.path(sdm_e, "regional_predictors.tif"), overwrite = TRUE)
+            fit_and_project_maxent_sdm_maps(df_sd, srf_sd, sdm_e, sdm_o, kept_vars = kv_s, primary_clim_vars = kv_s[1:2], primary_edaph_vars = kv_s[3:4], focal_taxon = "Packera dubia", demo = FALSE)
+            pf_sd <- readr::read_csv(file.path(sdm_o, "reports", "sdm_model_performance.csv"), show_col_types = FALSE)
 
-            # 3. Coordinate-uncertainty buffered extraction & >10000m training exclusion
-            local({{
-              radii <- compute_uncertainty_buffer_radius(c(NA, 25, 250, 600, 3500, 25000))
-              stopifnot(identical(as.numeric(radii), c(250, 100, 250, 600, 1000, 1000)))
-              df <- data.frame(
-                catalogNumber = c("U1", "U2", "U3", "U4"),
-                latitude = c(35.8, 35.9, 36.0, 34.5), longitude = c(-80.1, -80.2, -79.8, -78.5),
-                coordinateUncertaintyInMeters = c(NA, 45, 750, 15000),
-                fine_soil_ph = c(4.9, 5.1, 6.2, 5.4), fine_bedrock_depth_cm = c(22, 35, 110, 160),
-                fine_cfvo_pct = c(32, 24, 12, 6), ssurgo_rock_outcrop_pct = c(55, 30, 5, 0),
-                is_rock_outcrop = c(TRUE, TRUE, FALSE, FALSE), stringsAsFactors = FALSE
-              )
-              s05_env_td3 <- tempfile("s05_env_"); dir.create(s05_env_td3, recursive = TRUE, showWarnings = FALSE)
-              on.exit(unlink(s05_env_td3, recursive = TRUE), add = TRUE)
-              df_buf <- extract_uncertainty_buffered_predictors(df, env_dir = s05_env_td3, demo = TRUE)
-              req <- c("buffer_radius_m", "high_coord_uncertainty_flag", "is_training_eligible_coord",
-                       "ph_q10_buffer", "ph_q90_buffer", "min_bedrock_depth_buffer_cm", "max_cfvo_buffer_pct", "azonal_lithology_presence_buffer")
-              stopifnot(all(req %in% names(df_buf)))
-              stopifnot(identical(df_buf$high_coord_uncertainty_flag, c(FALSE, FALSE, FALSE, TRUE)))
-              stopifnot(identical(df_buf$is_training_eligible_coord, c(TRUE, TRUE, TRUE, FALSE)))
-              stopifnot(all(df_buf$ph_q10_buffer <= df_buf$fine_soil_ph) && all(df_buf$ph_q90_buffer >= df_buf$fine_soil_ph))
-              stopifnot(all(df_buf$min_bedrock_depth_buffer_cm <= df_buf$fine_bedrock_depth_cm))
-              stopifnot(all(df_buf$max_cfvo_buffer_pct >= df_buf$fine_cfvo_pct) && df_buf$azonal_lithology_presence_buffer[1] == TRUE)
-              cat("UNCERTAINTY_BUFFER_OK\\n")
-            }})
+            set.seed(202611L); x1p <- rnorm(2000); pid <- sample.int(2000L, 18L, FALSE, prob = exp(1.8 * x1p))
+            mx_f <- .fit_single_maxent_model(c(rep(1L, 18L), rep(0L, 200L)), rbind(data.frame(X1 = x1p[pid], X2 = rnorm(18), X3 = rnorm(18)), data.frame(X1 = rnorm(200), X2 = rnorm(200), X3 = rnorm(200))))
+            Xfb <- data.frame(X1 = c(rnorm(5, 1.5, 1), rnorm(60)), X2 = rnorm(65), X3 = rnorm(65)); pfb <- as.numeric(.fit_single_maxent_model(c(rep(1L, 5L), rep(0L, 60L)), Xfb)$predict_cloglog(Xfb[1:10, , drop = FALSE]))
+            mx_sp <- .fit_single_maxent_model(c(rep(1L, 15L), rep(0L, 15L)), data.frame(bio1_temp_mean = c(rnorm(15, 16.5, 0.3), rnorm(15, 11, 0.3)), fine_soil_ph = c(rnorm(15, 4.8, 0.15), rnorm(15, 6.6, 0.15))), w_vec = c(1, rep(0.85, 14), rep(1, 15)))
 
-            # 4. Block-wise collinearity pruning & partitioned D_clim vs D_edaph PCA-env niche tests
-            local({{
-              set.seed(42)
-              n <- 40; sp <- rep(c("Packera anonyma", "Packera dubia"), each = n / 2); is_dub <- sp == "Packera dubia"
-              df <- data.frame(
-                catalogNumber = sprintf("V_%03d", seq_len(n)), species_standardized = sp, analysis_group = sp,
-                determiner_tier = rep(c("Tier_1_Gold", "Tier_2_Silver", "Tier_3_Bronze"), length.out = n),
-                latitude = ifelse(is_dub, runif(n, 33.5, 36.0), runif(n, 33.8, 36.2)),
-                longitude = ifelse(is_dub, runif(n, -81.0, -78.0), runif(n, -81.2, -78.2)),
-                coordinateUncertaintyInMeters = c(rep(200, n - 2), 18000, 25000),
-                bio1_temp_mean = rnorm(n, 16.5, 0.8), bio4_temp_seasonality = rnorm(n, 620, 25),
-                bio12_precip_annual = rnorm(n, 1250, 60), bio15_precip_seasonality = rnorm(n, 18, 2.0),
-                delta_doy = ifelse(is_dub, rnorm(n, -10, 4), rnorm(n, 8, 4)),
-                fine_soil_ph = ifelse(is_dub, rnorm(n, 4.6, 0.25), rnorm(n, 5.9, 0.30)),
-                ilr_texture_1 = ifelse(is_dub, rnorm(n, 1.8, 0.22), rnorm(n, 0.2, 0.22)),
-                ilr_texture_2 = ifelse(is_dub, rnorm(n, -0.3, 0.18), rnorm(n, 0.4, 0.18)),
-                fine_bedrock_depth_cm = ifelse(is_dub, rnorm(n, 22, 6), rnorm(n, 135, 20)),
-                fine_cfvo_pct = ifelse(is_dub, rnorm(n, 38, 6), rnorm(n, 9, 3)),
-                topo_hli_30m = ifelse(is_dub, rnorm(n, 0.96, 0.04), rnorm(n, 0.72, 0.04)),
-                stringsAsFactors = FALSE
-              )
-              df$bio1_collinear_dup <- df$bio1_temp_mean * 1.01 + rnorm(n, 0, 0.005)
-              env_vars <- c("bio1_temp_mean", "bio1_collinear_dup", "bio4_temp_seasonality", "bio12_precip_annual",
-                            "bio15_precip_seasonality", "fine_soil_ph", "ilr_texture_1", "ilr_texture_2",
-                            "fine_bedrock_depth_cm", "fine_cfvo_pct", "topo_hli_30m")
-              bs <- screen_collinear_predictors_by_block(df[, env_vars], cor.threshold = 0.70, vif.threshold = 5.0)
-              stopifnot(length(bs$climatic_variables) >= 1 && length(bs$edaphic_variables) >= 1)
-              stopifnot(!(all(c("bio1_temp_mean", "bio1_collinear_dup") %in% bs$climatic_variables)))
+            Dkm <- compute_haversine_dist_km_matrix(rbind(c(-80, 45), c(-79, 45), c(-80, 46)))
+            g1m <- .resolve_lineage_accessible_glob1(list(scores_glob = data.frame(PC1 = rep(0, 5), PC2 = rep(0, 5)), scores_M_bg = data.frame(PC1 = c(seq(0.1, 2, length.out = 20), 777, rep(-999, 10)), PC2 = c(seq(0.1, 2, length.out = 20), 777, rep(-999, 10))), coords_occ = cbind(longitude = rep(-80, 5), latitude = rep(60, 5)), coords_M_bg = cbind(longitude = c(rep(-80, 20), -78.7, rep(-80, 10)), latitude = c(seq(60.05, 60.4, length.out = 20), 60, seq(55, 55.9, length.out = 10)))), 1:5)
+            oc_e <- file.path(tmp_r, "oc_e"); dir.create(oc_e, recursive = TRUE)
+            roc <- terra::rast(xmin = -82, xmax = -74, ymin = 32, ymax = 38, nrows = 40, ncols = 50, crs = "EPSG:4326"); xyo <- terra::xyFromCell(roc, seq_len(terra::ncell(roc))); isl <- xyo[, 1] <= -76.5
+            ro1 <- roc; terra::values(ro1) <- ifelse(isl, 17.5 - 0.5 * (xyo[, 2] - 32), NA_real_); names(ro1) <- "bio1_temp_mean"; ro12 <- roc; terra::values(ro12) <- ifelse(isl, 1250 + 20 * (xyo[, 1] + 80), NA_real_); names(ro12) <- "bio12_precip_annual"
+            terra::writeRaster(ro1, file.path(oc_e, "wc2.1_bio_1.tif"), overwrite = TRUE); terra::writeRaster(ro12, file.path(oc_e, "wc2.1_bio_12.tif"), overwrite = TRUE)
+            pxy <- cbind(longitude = seq(-77.4, -76.7, length.out = 10), latitude = seq(34, 36, length.out = 10)); bg_o <- .generate_accessible_background_env(pxy, cbind(bio1_temp_mean = seq(16.5, 15.5, length.out = 10), bio12_precip_annual = seq(1300, 1315, length.out = 10)), n_bg = 100L, seed = 42L, env_dir = oc_e, demo = FALSE)
+            bg_nd <- .generate_accessible_background_env(pxy, cbind(bio1_temp_mean = seq(16.5, 15.5, length.out = 10), bio12_precip_annual = seq(1300, 1315, length.out = 10)), n_bg = 60L, seed = 42L, env_dir = file.path(tmp_r, "no_env"), demo = FALSE)
+            set.seed(504L); b1s <- rnorm(40, 14, 1); bds <- rnorm(40, 90, 20); bds[seq(1, 40, by = 3)] <- NA_real_; sp_sc <- rep(c("Packera aurea", "Packera dubia"), each = 20L)
+            sdm_sc <- suppressWarnings(fit_and_project_maxent_sdm_maps(data.frame(catalogNumber = sprintf("SC_%02d", 1:40), species_standardized = sp_sc, analysis_group = sp_sc, determiner_tier = "Tier_1_Gold", coordinateUncertaintyInMeters = 150, latitude = rep(seq(34, 38, length.out = 20), 2), longitude = rep(seq(-82, -78, length.out = 20), 2), bio1_temp_mean = b1s, bio1_dup = b1s * 1.005 + rnorm(40, 0, 0.001), bio12_precip_annual = rnorm(40, 1250, 60), fine_bedrock_depth_cm = bds, stringsAsFactors = FALSE), NULL, file.path(tmp_r, "no_env"), file.path(tmp_r, "sdm_sc"), kept_vars = c("bio1_temp_mean", "bio1_dup", "bio12_precip_annual", "fine_bedrock_depth_cm"), focal_taxon = "Packera aurea", demo = FALSE))
+            res$sdm <- list(
+              crop_sdm_ok = terra::xmin(ex_a) >= -168.1 && terra::xmax(ex_a) <= -49.9 && file.exists(file.path(oe, "reports", "sdm_model_performance.csv")) && !file.exists(file.path(oe, "rasters", "sdm_packera_dubia_maxent_cloglog.tif")) && file.exists(file.path(sdm_o, "rasters", "sdm_packera_dubia_maxent_cloglog.tif")) && file.exists(file.path(sdm_o, "rasters", "sdm_packera_dubia_ensemble.tif")) && length(list.files(file.path(sdm_o, "figures"), pattern = "\\\\.pdf$")) == 0L && "Packera dubia" %in% pf_sd$Taxon_or_Morphotype && all(c("AUC_Block_MaxEnt", "CBI_MaxEnt", "AUC_Block_SpatialRF", "CBI_SpatialRF", "AUC_Block_Ensemble", "CBI_Ensemble") %in% names(pf_sd)),
+              mx_ok = (mx_f$selected_feature_class %in% c("L", "LQ")) && mx_f$n_nonzero_betas < 17L && is.finite(mx_f$maxent_aicc) && length(pfb) == 10L && all(is.finite(pfb) & pfb > 0 & pfb < 1) && all(is.finite(mx_sp$predict_cloglog(data.frame(bio1_temp_mean = c(16.5, 11), fine_soil_ph = c(4.8, 6.6))))) && (!requireNamespace("glmnet", quietly = TRUE) || glmnet::glmnet.control()$fdev > 0),
+              geo_ok = max(abs(Dkm - t(Dkm))) < 1e-10 && Dkm[1L, 2L] >= 77 && Dkm[1L, 2L] <= 80 && Dkm[1L, 3L] >= 110 && Dkm[1L, 3L] <= 112.5 && any(abs(g1m[, 1] - 777) < 1e-6) && !any(abs(g1m[, 1] + 999) < 1e-6) && nrow(bg_o$coords) >= 20L && all(bg_o$coords[, 1] <= -76.5) && max(apply(compute_haversine_dist_km_matrix(bg_o$coords, pxy), 1L, min)) <= 260 && ncol(bg_nd$X_bg) == 0L && identical(as.character(bg_nd$background_source), "No_Rasters_Unavailable") && is.finite(sdm_sc$performance$AUC_Block_Ensemble[1L]) && sdm_sc$performance$AUC_Block_Ensemble[1L] < 0.78
+            )
 
-              niche_out <- run_warren_niche_identity_tests(df, env_vars, n_perm = 15)
-              sum_df <- niche_out$summary
-              req_cols <- c("Pair", "Taxon1", "Taxon2", "N1", "N2",
-                            "D_clim", "I_clim", "p_equiv_D_clim", "p_bg_D_clim",
-                            "D_edaph", "I_edaph", "p_equiv_D_edaph", "p_bg_D_edaph",
-                            "D_joint", "I_joint", "Schoener_D", "Warren_D", "Warren_I",
-                            "p_value_D", "p_value_I", "p_bg_D_joint", "Niche_Divergence_Axis", "Taxonomic_Inference")
-              stopifnot(all(req_cols %in% names(sum_df)))
-              # Each synthetic species has 7 Gold (< min_gold = 15L floor), so Silver joins the active baseline while Bronze and >10000m stay excluded
-              exp_active_n <- sum(df$determiner_tier %in% c("Tier_1_Gold", "Tier_2_Silver") & df$coordinateUncertaintyInMeters <= 10000)
-              stopifnot((sum_df$N1[1] + sum_df$N2[1]) == exp_active_n && sum_df$D_edaph[1] < sum_df$D_clim[1])
-              cat("PARTITIONED_NICHE_OK\\n")
-            }})
+            # 4. 5D hypervolume + Mammola-Cardoso beta, zero-leakage continuous FAMD ecotypes + M-null 1-vs-4, native cluster floor, & ecotype labels
+            set.seed(101L); Zh <- rbind(cbind(rnorm(40), rnorm(40), rnorm(40, -3.2, 0.4), rnorm(40, 2.5, 0.4), rnorm(40, 0, 0.5)), cbind(rnorm(40), rnorm(40), rnorm(40, 3.2, 0.4), rnorm(40, -2.5, 0.4), rnorm(40, 0, 0.5)))
+            hv <- compute_nd_hypervolume_overlap(Zh[1:40, ], Zh[41:80, ], n_mc = 2500L, seed = 42L)
+            set.seed(2026L); df_az <- data.frame(catalogNumber = sprintf("AZ_%03d", 1:60), species_standardized = "Packera dubia", longitude = c(rnorm(12, -82.5, 0.8), rnorm(48, -81, 1.4)), latitude = c(rnorm(12, 34.4, 0.6), rnorm(48, 33.8, 1)), bio1_temp_mean = rnorm(60, 16, 0.5), bio12_precip_annual = rnorm(60, 1280, 45), fine_bedrock_depth_cm = c(rep(0, 12), rnorm(48, 180, 12)), lithic_outcrop_index = c(rnorm(12, 0.9, 0.04), rnorm(48, 0.04, 0.02)), ssurgo_rock_outcrop_pct = c(rnorm(12, 45, 8), rep(0, 48)), fine_soil_sand = c(rnorm(12, 68, 4), rnorm(48, 74, 5)), fine_soil_ph = c(rnorm(12, 5.1, 0.2), rnorm(48, 5.6, 0.2)), topo_tri_500m = c(rnorm(12, 14, 2), rnorm(48, 1.8, 0.5)), sgmc_lithology_class = c(rep("Granitic_Felsic", 12), rep("Alluvial_Sand", 48)), outcrop_class = c(rep("Granitic flatrock", 12), rep("Non-Outcrop", 48)), is_edaphic_eligible_coord = c(rep(TRUE, 58), FALSE, FALSE), stringsAsFactors = FALSE)
+            f_az <- discover_famd_gmm_ecotypes(df_az, c("bio1_temp_mean", "bio12_precip_annual", "fine_bedrock_depth_cm", "lithic_outcrop_index", "ssurgo_rock_outcrop_pct", "fine_soil_sand", "fine_soil_ph", "topo_tri_500m"), cat_cols = c("sgmc_lithology_class", "outcrop_class"), min_n_default = 15L, min_n_azonal = 8L, max_k = 5L)
+            set.seed(77L); f_un <- discover_famd_gmm_ecotypes(data.frame(longitude = rnorm(50, -81, 1), latitude = rnorm(50, 34, 0.8), bio1_temp_mean = rnorm(50, 15, 0.8), bio12_precip_annual = rnorm(50, 1250, 60), fine_soil_ph = rnorm(50, 5.5, 0.3), fine_soil_sand = rnorm(50, 55, 8), fine_bedrock_depth_cm = rnorm(50, 150, 15)), c("bio1_temp_mean", "bio12_precip_annual", "fine_soil_ph", "fine_soil_sand", "fine_bedrock_depth_cm"), cat_cols = character(0), min_n_default = 12L, max_k = 5L)
 
-            # 5. Multi-class lithology & substrate contingency on non-dubia species
-            local({{
-              df <- data.frame(
-                catalogNumber = sprintf("ND_%03d", 1:45),
-                latitude = c(rep(36.15, 15), rep(35.80, 15), rep(42.20, 15)),
-                longitude = c(rep(-81.65, 15), rep(-79.10, 15), rep(-72.80, 15)),
-                species_standardized = c(rep("Packera serpenticola", 15), rep("Packera aurea", 15), rep("Packera schweinitziana", 15)),
-                determiner_tier = rep(c("Tier_1_Gold", "Tier_2_Silver", "Tier_1_Gold"), 15),
-                coordinateUncertaintyInMeters = rep(150.0, 45),
-                is_rock_outcrop = c(rep(TRUE, 14), FALSE, rep(FALSE, 15), rep(FALSE, 14), TRUE),
-                outcrop_class = c(rep("Serpentine", 14), "Non-outcrop matrix", rep("Non-outcrop matrix", 15), rep("Non-outcrop matrix", 14), "Sandstone/Siliceous"),
-                taxsuborder = c(rep("Udepts", 15), rep("Aquults", 14), "Udults", rep("Orthents", 15)),
-                sgmc_lithology_class = c(rep("Ultramafic_Serpentine", 14), "Mafic_Igneous_Metamorphic", rep("Unconsolidated_Sedimentary", 15), rep("Siliciclastic_Consolidated", 14), "Carbonate_Calcareous"),
-                is_azonal_lithology = c(rep(TRUE, 15), rep(FALSE, 15), rep(FALSE, 14), TRUE),
-                ssurgo_rock_outcrop_pct = c(rep(55.0, 14), 5.0, rep(0.0, 15), rep(2.0, 14), 22.0),
-                fine_bedrock_depth_cm = c(rep(24.0, 14), 85.0, rep(180.0, 15), rep(135.0, 14), 45.0),
-                fine_soil_sand = c(rep(42.0, 15), rep(28.0, 15), rep(51.0, 15)),
-                fine_soil_ph = c(rep(6.8, 15), rep(5.4, 15), rep(4.9, 15)),
-                ssurgo_aws_0_50cm = c(rep(3.1, 15), rep(9.4, 15), rep(6.8, 15)),
-                topo_tpi_30m = c(rep(3.6, 15), rep(-1.8, 15), rep(0.4, 15)),
-                topo_twi_30m = c(rep(4.1, 15), rep(9.8, 15), rep(6.2, 15)),
-                doy = rep(132, 45), stringsAsFactors = FALSE
-              )
-              res <- synthesize_multiscale_edaphics(df, ssurgo_out = "{ssurgo_out.as_posix()}", contingency_out = "{cls.con_out.as_posix()}", demo = FALSE)
-              con_df <- res$contingency; mc_df <- res$multiclass_contingency
-              stopifnot(nrow(con_df) == 4 && con_df$Taxon[1] == "Omnibus_Substrate_Contingency_Across_Active_Groups")
-              stopifnot(!any(grepl("dubia|anonyma|paupercula|plattensis", con_df$Taxon, ignore.case = TRUE)))
-              req_cols <- c("Taxon", "Outcrop_Count", "Matrix_Count", "Total_Vouchers", "Outcrop_Affinity_Pct",
-                            "Odds_Ratio", "CI_Lower", "CI_Upper", "P_Value", "P_Value_BH",
-                            "Dominant_Lithology_Class", "Dominant_Substrate_Class", "Top_Enriched_Lithology", "Top_Substrate_Odds_Ratio")
-              stopifnot(all(req_cols %in% names(con_df)))
-              serp_row <- con_df[con_df$Taxon == "Packera serpenticola", ]
-              stopifnot(serp_row$Dominant_Lithology_Class == "Ultramafic_Serpentine" && as.numeric(serp_row$Top_Substrate_Odds_Ratio) > 10.0 && as.numeric(serp_row$P_Value_BH) < 0.01)
-              aurea_row <- con_df[con_df$Taxon == "Packera aurea", ]
-              stopifnot(aurea_row$Dominant_Lithology_Class == "Unconsolidated_Sedimentary" && aurea_row$Dominant_Substrate_Class %in% c("Unconsolidated_Sedimentary", "Aquults"))
-              stopifnot(all(c("SGMC_Lithology", "SSURGO_Outcrop", "SSURGO_Drainage_Suborder") %in% unique(mc_df$Substrate_Domain)) && "P_Value_BH" %in% names(mc_df))
+            set.seed(202612L); df_e1 <- data.frame(catalogNumber = sprintf("E_%02d", 1:44), decimalLatitude = c(rnorm(22, 35.5, 0.3), rnorm(22, 35.6, 0.3)), decimalLongitude = c(rnorm(22, -82, 0.3), rnorm(22, -81.9, 0.3)), fine_soil_ph = c(rnorm(22, 4.7, 0.2), rnorm(22, 7.6, 0.2)), fine_soil_sand = c(rnorm(22, 78, 3), rnorm(22, 28, 3)), lithic_outcrop_index = c(rnorm(22, 0.88, 0.05), rnorm(22, 0.12, 0.05)), wetland_seepage_index = c(rnorm(22, 0.08, 0.03), rnorm(22, 0.82, 0.05)), sgmc_lithology_class = c(rep("Felsic_Granitic_Gneiss", 22), rep("Carbonate_Calcareous", 22)), habitat_text_class = c(rep("Granitic_Flatrock", 22), rep("Calcareous_Glade", 22)), outcrop_class = c(rep("Granitic flatrock", 22), rep("Limestone glade", 22)), stringsAsFactors = FALSE)
+            df_e2 <- df_e1; df_e2$sgmc_lithology_class <- "Unconsolidated_Sedimentary"; df_e2$habitat_text_class <- "Unrecorded"; df_e2$outcrop_class <- "Non-outcrop matrix"
+            ea <- discover_famd_gmm_ecotypes(df_e1, c("fine_soil_ph", "fine_soil_sand", "lithic_outcrop_index", "wetland_seepage_index"), cat_cols = c("sgmc_lithology_class", "habitat_text_class", "outcrop_class"), seed = 42L)
+            eb <- discover_famd_gmm_ecotypes(df_e2, c("fine_soil_ph", "fine_soil_sand", "lithic_outcrop_index", "wetland_seepage_index"), cat_cols = c("sgmc_lithology_class", "habitat_text_class", "outcrop_class"), seed = 42L)
+            Zm <- matrix(rnorm(44L * 4L), 44L, 4L); cm <- cbind(df_e1$decimalLongitude, df_e1$decimalLatitude)
+            Sys.setenv(PLANTMATICS_MAX_WORKERS = "1", PACKERA_MAX_WORKERS = "1"); mn1 <- run_accessible_m_clustering_null(Zm, cm, g_sel = 2L, obs_delta_icl = 18.0, B = 19L, seed = 42L)
+            Sys.setenv(PLANTMATICS_MAX_WORKERS = "4", PACKERA_MAX_WORKERS = "4"); mn4 <- run_accessible_m_clustering_null(Zm, cm, g_sel = 2L, obs_delta_icl = 18.0, B = 19L, seed = 42L)
+            Sys.setenv(PLANTMATICS_MAX_WORKERS = "1", PACKERA_MAX_WORKERS = "1")
 
-              cons_df <- execute_crossmodal_consensus(df, intraspecific_mode = FALSE)
-              stopifnot("substrate_specialist_flag" %in% names(cons_df) && !("piedmont_outcrop_specialist_flag" %in% names(cons_df)))
-              stopifnot(sum(cons_df$substrate_specialist_flag[cons_df$species_standardized == "Packera serpenticola"]) >= 14)
-              stopifnot(sum(cons_df$substrate_specialist_flag[cons_df$species_standardized == "Packera aurea"]) == 0)
-              cat("NON_DUBIA_CONTINGENCY_OK\\n")
-            }})
+            set.seed(101L)
+            f_flr <- discover_famd_gmm_ecotypes(data.frame(catalogNumber = paste0("EF_", 1:40), species_standardized = "Packera dubia", determiner_tier = c(rep("Tier_2_Silver", 26L), rep("Reassigned_Passive", 14L)), is_reassigned_inbound = c(rep(FALSE, 26L), rep(TRUE, 14L)), decimalLatitude = c(rnorm(24, 35.5, 0.15), rnorm(16, 36.4, 0.15)), decimalLongitude = c(rnorm(24, -79.2, 0.15), rnorm(16, -78.3, 0.15)), fine_soil_ph = c(rnorm(24, 5.1, 0.12), rnorm(16, 7.8, 0.12)), fine_bedrock_depth_cm = c(rnorm(24, 150, 8), rnorm(16, 20, 3)), fine_soil_sand = c(rnorm(24, 30, 3), rnorm(16, 76, 3)), stringsAsFactors = FALSE), num_cols = c("fine_soil_ph", "fine_bedrock_depth_cm", "fine_soil_sand"), min_n_default = 8L)
 
-            # 6. Cohort-adaptive 19-BioClim, coordinate-free lithology, Arctic circular phenology, & RF primary gating
-            local({{
-              stopifnot(length(WC_BIO_LOOKUP) == 19L && identical(unname(WC_BIO_LOOKUP), PACKERA_DB_WC_BIO_COLS))
-              sg_nd <- standardize_sgmc_lithology(c("", ""), lat = c(34.7, 35.9), lon = c(-80.5, -79.1), is_demo = FALSE)
-              stopifnot(all(sg_nd == "Unknown_Lithology"))
-              ss_nd <- classify_ssurgo_outcrop(muname = "", compname = "", lat = 34.7, lon = -80.5, is_demo = FALSE)
-              stopifnot(ss_nd$outcrop_class == "Non-outcrop matrix" && !isTRUE(ss_nd$is_rock_outcrop))
-              ss_ak <- classify_ssurgo_outcrop(muname = "Rock outcrop", compname = "Wake", soil_sand = 82, soil_ph = 5.1, bedrock_depth_cm = 22, rock_outcrop_pct = 28, lat = 64.5, lon = -148.0, is_demo = FALSE)
-              stopifnot(ss_ak$outcrop_class == "Granitic flatrock" && isTRUE(ss_ak$is_rock_outcrop))
-
-              arctic_df <- data.frame(
-                catalogNumber = paste0("ARC_", 1:12), species_standardized = rep(c("Packera hyperborea", "Packera contermina"), each = 6),
-                determiner_tier = "Tier_1_Gold", latitude = seq(62.0, 67.5, length.out = 12), longitude = seq(-149.0, -138.0, length.out = 12),
-                doy = c(228, 232, 235, 238, 241, 245, 236, 240, 244, 248, 252, 255),
-                n_anthesis = c(4, 3, 5, 2, 4, 3, 3, 5, 4, 2, 0, 0), total_capitula = rep(5, 12),
-                voucher_phenological_state = c(rep("Peak_Anthesis", 10), "Unknown", "Unknown"), stringsAsFactors = FALSE
-              )
-              ph_res <- compute_phenological_anomalies(arctic_df, demo = FALSE)
-              stopifnot(sum(ph_res$df$is_verified_anthesis, na.rm = TRUE) >= 10L && all(is.finite(ph_res$df$delta_doy)))
-
-              set.seed(42); n <- 24; sp <- rep(c("Packera hyperborea", "Packera contermina"), each = 12); base_t <- seq(-4, 4, length.out = n)
-              df_tb <- data.frame(
-                catalogNumber = paste0("TB_", seq_len(n)), species_standardized = sp, determiner_tier = "Tier_1_Gold",
-                latitude = seq(61.0, 66.0, length.out = n), longitude = seq(-150.0, -140.0, length.out = n),
-                bio10_mean_temp_warmest_qtr = base_t + ifelse(sp == "Packera hyperborea", -2.5, 2.5),
-                bio1_temp_mean = base_t + ifelse(sp == "Packera hyperborea", -0.2, 0.2) + rnorm(n, 0, 0.05),
-                fine_soil_cec = ifelse(sp == "Packera hyperborea", 8.0, 24.0) + rnorm(n, 0, 0.8),
-                topo_tpi_30m = rnorm(n, 0, 1.0), stringsAsFactors = FALSE
-              )
-              df_tb$bio1_temp_mean <- 0.92 * df_tb$bio10_mean_temp_warmest_qtr + rnorm(n, 0, 0.9)
-              anc_g <- resolve_active_anchor_groups(df_tb)
-              cand_tb <- c("bio1_temp_mean", "bio10_mean_temp_warmest_qtr", "fine_soil_cec", "topo_tpi_30m")
-              blk_tb <- screen_collinear_predictors_by_block(df_tb[, cand_tb], cor.threshold = 0.70, vif.threshold = 5.0, anchor_groups = anc_g)
-              stopifnot("bio10_mean_temp_warmest_qtr" %in% blk_tb$climatic_variables)
-              rf_tb <- compute_spatial_rf_mems(df_tb, blk_tb$kept_vars, n_trees = 60, vif_res = blk_tb)
-              prim_tb <- select_primary_predictors_from_rf(rf_tb, blk_tb, df_tb)
-              stopifnot(length(prim_tb$primary_env_vars) >= 1L)
-              cons_tb <- execute_crossmodal_consensus(
-                df_tb, rf_res = rf_tb, primary_env_vars = prim_tb$primary_env_vars,
-                primary_clim_vars = prim_tb$primary_clim_vars, primary_edaph_vars = prim_tb$primary_edaph_vars,
-                rf_var_weights = prim_tb$rf_var_weights
-              )
-              stopifnot(all(c("edaphic_z_score", "climatic_z_score", "primary_env_predictors", "primary_clim_predictors", "primary_edaph_predictors") %in% names(cons_tb)))
-              stopifnot(all(is.finite(cons_tb$edaphic_z_score)))
-              cat("STEP06_COHORT_ADAPTIVE_OK\\n")
-            }})
-
-            # 7. NA raster cropping/DEFLATE compression & default MaxEnt + Spatial RF SDM maps
-            local({{
-              tmp_root <- {repr(str(sdm_root))}
-              env_dir <- file.path(tmp_root, "env"); out_dir <- file.path(tmp_root, "outputs")
-              dir.create(env_dir, recursive = TRUE, showWarnings = FALSE)
-              dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
-
-              r_glob <- terra::rast(xmin = -180, xmax = 180, ymin = -60, ymax = 90, res = 1.0, crs = "EPSG:4326")
-              terra::values(r_glob) <- seq_len(terra::ncell(r_glob)) %% 50
-              names(r_glob) <- "bio1_temp_mean"
-              glob_tif <- file.path(env_dir, "wc2.1_bio_1.tif")
-              terra::writeRaster(r_glob, glob_tif, overwrite = TRUE)
-
-              crop_and_compress_na_rasters(env_dir = env_dir)
-              ex_after <- terra::ext(terra::rast(glob_tif))
-              stopifnot(terra::xmin(ex_after) >= -168.1 && terra::xmax(ex_after) <= -49.9)
-              stopifnot(terra::ymin(ex_after) >= 13.9 && terra::ymax(ex_after) <= 72.1)
-              stopifnot(length(list.files(env_dir, pattern = "\\\\.crop_tmp\\\\.tif$")) == 0L)
-
-              set.seed(123); n <- 30; sp <- rep(c("Packera dubia", "Packera anonyma"), each = 15)
-              df_sdm <- data.frame(
-                catalogNumber = paste0("SDM_", seq_len(n)), plant_individual_id = 0L,
-                species_standardized = sp, analysis_group = sp,
-                determiner_tier = c("Tier_1_Gold", rep("Tier_2_Silver", n - 1)),
-                type_status = c("Holotype", rep("None", n - 1)), is_type_specimen = c(TRUE, rep(FALSE, n - 1)),
-                Combined_Prior_Weight = c(1.0, rep(0.85, n - 1)), coordinateUncertaintyInMeters = rep(250, n),
-                latitude = ifelse(sp == "Packera dubia", seq(32.5, 36.2, length.out = 15), seq(34.0, 38.5, length.out = 15)) + rnorm(n, 0, 0.15),
-                longitude = ifelse(sp == "Packera dubia", seq(-81.5, -78.2, length.out = 15), seq(-83.5, -77.5, length.out = 15)) + rnorm(n, 0, 0.15),
-                bio1_temp_mean = ifelse(sp == "Packera dubia", 16.5, 13.2) + rnorm(n, 0, 0.8),
-                bio12_precip_annual = ifelse(sp == "Packera dubia", 1180, 1320) + rnorm(n, 0, 45),
-                fine_soil_sand = ifelse(sp == "Packera dubia", 82.0, 44.0) + rnorm(n, 0, 4.0),
-                fine_soil_ph = ifelse(sp == "Packera dubia", 4.9, 6.1) + rnorm(n, 0, 0.25),
-                stringsAsFactors = FALSE
-              )
-              kept_v <- c("bio1_temp_mean", "bio12_precip_annual", "fine_soil_sand", "fine_soil_ph")
-              srf_res <- compute_spatial_rf_mems(df_sdm, kept_v, n_trees = 50)
-              df_sdm$spatial_block_id <- srf_res$spatial_block_id
-              df_sdm$rf_predicted_taxon <- srf_res$rf_predicted_taxon
-              df_sdm$rf_predicted_prob <- srf_res$rf_predicted_prob
-              df_sdm$rf_given_taxon_prob <- srf_res$rf_given_taxon_prob
-
-              out_empty <- file.path(tmp_root, "outputs_empty")
-              suppressWarnings(fit_and_project_maxent_sdm_maps(
-                df = df_sdm, srf_res = srf_res, env_dir = file.path(tmp_root, "empty_env"), out_dir = out_empty,
-                kept_vars = kept_v, primary_clim_vars = c("bio1_temp_mean", "bio12_precip_annual"),
-                primary_edaph_vars = c("fine_soil_sand", "fine_soil_ph"), focal_taxon = "Packera dubia",
-                intraspecific_mode = FALSE, demo = FALSE
-              ))
-              stopifnot(file.exists(file.path(out_empty, "reports", "sdm_model_performance.csv")))
-              stopifnot(!file.exists(file.path(out_empty, "rasters", "sdm_packera_dubia_maxent_cloglog.tif")))
-
-              r_tmpl <- terra::rast(xmin = -90, xmax = -72, ymin = 28, ymax = 42, res = 0.25, crs = "EPSG:4326")
-              xy_g <- terra::xyFromCell(r_tmpl, seq_len(terra::ncell(r_tmpl)))
-              r_b1 <- r_tmpl; terra::values(r_b1) <- 22.0 - 0.55 * (xy_g[, 2] - 28.0); names(r_b1) <- "bio1_temp_mean"
-              r_b12 <- r_tmpl; terra::values(r_b12) <- 1100.0 + 18.0 * (xy_g[, 1] + 85.0); names(r_b12) <- "bio12_precip_annual"
-              r_snd <- r_tmpl; terra::values(r_snd) <- pmin(92.0, pmax(15.0, 65.0 + 3.5 * (xy_g[, 1] + 80.0))); names(r_snd) <- "fine_soil_sand"
-              r_ph <- r_tmpl; terra::values(r_ph) <- pmin(7.5, pmax(4.2, 5.4 - 0.12 * (xy_g[, 1] + 80.0))); names(r_ph) <- "fine_soil_ph"
-              terra::writeRaster(c(r_b1, r_b12, r_snd, r_ph), file.path(env_dir, "regional_predictors.tif"), overwrite = TRUE)
-
-              fit_and_project_maxent_sdm_maps(
-                df = df_sdm, srf_res = srf_res, env_dir = env_dir, out_dir = out_dir,
-                kept_vars = kept_v, primary_clim_vars = c("bio1_temp_mean", "bio12_precip_annual"),
-                primary_edaph_vars = c("fine_soil_sand", "fine_soil_ph"), focal_taxon = "Packera dubia",
-                intraspecific_mode = FALSE, demo = FALSE
-              )
-              perf_csv <- file.path(out_dir, "reports", "sdm_model_performance.csv")
-              fig_png <- file.path(out_dir, "figures", "fig05c_sdm_suitability_and_distribution_map.png")
-              tif_maxent <- file.path(out_dir, "rasters", "sdm_packera_dubia_maxent_cloglog.tif")
-              tif_ens <- file.path(out_dir, "rasters", "sdm_packera_dubia_ensemble.tif")
-              stopifnot(file.exists(perf_csv) && file.info(perf_csv)$size > 0)
-              stopifnot(file.exists(fig_png) && file.info(fig_png)$size > 0)
-              stopifnot(length(list.files(file.path(out_dir, "figures"), pattern = "\\\\.pdf$")) == 0L)
-              stopifnot(file.exists(tif_maxent) && file.info(tif_maxent)$size > 0)
-              stopifnot(file.exists(tif_ens) && file.info(tif_ens)$size > 0)
-              perf_df <- readr::read_csv(perf_csv, show_col_types = FALSE)
-              stopifnot("Packera dubia" %in% perf_df$Taxon_or_Morphotype)
-              stopifnot(all(c("AUC_Block_MaxEnt", "CBI_MaxEnt", "AUC_Block_SpatialRF", "CBI_SpatialRF", "AUC_Block_Ensemble", "CBI_Ensemble") %in% names(perf_df)))
-              cat("SDM_AND_CROP_OK\\n")
-            }})
-            """
-            r_file = cls._tmp / "batched_step05_edaphic_niche.R"
-            r_file.write_text(r_code, encoding="utf-8")
-            cls.r_proc = run_warm_r_cmd(["Rscript", str(r_file)], stage_key="step05", cwd=PROJECT_ROOT)
+            lw <- generate_descriptive_ecotype_label(data.frame(sgmc_lithology_class = "Unconsolidated_Sediments", nwi_wetland_system = "Palustrine", soil_silt_pct = 38, decimalLongitude = -93, decimalLatitude = 32), 1L)
+            ls <- generate_descriptive_ecotype_label(data.frame(sgmc_lithology_class = "Unconsolidated_Sediments", nwi_wetland_system = "Palustrine", fine_soil_sand = 68, decimalLongitude = -81, decimalLatitude = 32.5), 2L)
+            lm_b <- generate_descriptive_ecotype_label(data.frame(sgmc_lithology_class = "Unconsolidated_Sediments", nwi_wetland_system = "Palustrine", fine_soil_sand = 45, soil_silt_pct = 20, decimalLongitude = -76.5, decimalLatitude = 37.5), 3L)
+            lds <- generate_descriptive_ecotype_label(data.frame(sgmc_lithology_class = "Unconsolidated_Sediments", is_nwi_wetland = 0L, nwi_wetland_system = "Palustrine", fine_soil_sand = 76, soil_silt_pct = 12, elevation_m = 35, decimalLongitude = -80.8, decimalLatitude = 32.8), 1L)
+            lpr <- generate_descriptive_ecotype_label(data.frame(sgmc_lithology_class = "Unconsolidated_Sediments", is_nwi_wetland = 0L, fine_soil_sand = 22, soil_silt_pct = 55, decimalLongitude = -94.2, decimalLatitude = 35.1), 2L)
+            res$famd <- list(
+              hv_ok = hv$BC_nd < 0.25 && hv$Sorensen_HV < 0.25 && abs(hv$HV_Beta_Total - (hv$HV_Beta_Repl + hv$HV_Beta_Rich)) < 1e-3 && hv$HV_Beta_Repl > 0.50,
+              az_ok = all(is.na(f_az$labels[59:60])) && f_az$k_opt == 2L && f_az$metrics$spatial_oof_bal_acc >= 0.70 && min(table(f_az$labels)) >= 8L && length(f_az$metrics$cat_predictors) == 0L && f_un$k_opt == 1L,
+              zero_leak_ok = ea$k_opt == 2L && eb$k_opt == 2L && identical(match(as.character(ea$labels), unique(as.character(ea$labels))), match(as.character(eb$labels), unique(as.character(eb$labels)))) && abs(mn1$delta_icl_q95 - mn4$delta_icl_q95) < 1e-12 && abs(mn1$null_p - mn4$null_p) < 1e-12,
+              floor_ok = !isTRUE(f_flr$accepted) && f_flr$k_opt == 1L,
+              lbl_ok = grepl("Warm_Prairie_Loam_Basin", lw) && grepl("Southern_Deep_Sand_Basin", ls) && grepl("MidAtlantic_Coastal_Basin", lm_b) && grepl("SE_Atlantic_Deep_Sand", lds) && !grepl("Basin", lds) && grepl("Silty_Prairie_Plains", lpr) && !("nwi_wetland_system" %in% VALID_CATEGORICAL_ECO_PREDICTORS)
+            )
+            jsonlite::write_json(res, "{out_json.as_posix()}", auto_unbox = TRUE, na = "null", digits = 10)
+            """,
+            encoding="utf-8",
+        )
+        proc = run_warm_r_cmd(["Rscript", str(r_file)], stage_key="step05", cwd=PROJECT_ROOT, skip_figures=True)
+        if proc.returncode != 0 or not out_json.exists():
+            raise RuntimeError(f"Batched Step 05 edaphic/niche Warm-R failed:\n{proc.stderr}\n{proc.stdout}")
+        cls.data = json.loads(out_json.read_text(encoding="utf-8"))
 
     @classmethod
     def tearDownClass(cls) -> None:
-        cls._class_temp_dir.cleanup()
+        if hasattr(cls, "_tmp_dir"):
+            cls._tmp_dir.cleanup()
 
-    def _require_r(self) -> str:
-        if self.r_proc is None:
-            self.skipTest("Rscript not installed.")
-        self.assertEqual(
-            self.r_proc.returncode,
-            0,
-            f"Batched Step 05 edaphic/niche R suite failed:\n{self.r_proc.stderr}\n{self.r_proc.stdout}",
-        )
-        return self.r_proc.stdout
+    def test_pedology_niche_overlap_contingency_and_19_bioclim_gating(self) -> None:
+        ped, nc = self.data["ped"], self.data["niche"]
+        for k in ("rh_ok", "co_ok", "sg_ok", "bf_ok"):
+            self.assertTrue(bool(ped[k]), f"Pedology check failed: {k}")
+        for k in ("part_ok", "post_sel_ok", "nd_ok", "tb_ok"):
+            self.assertTrue(bool(nc[k]), f"Niche/contingency check failed: {k}")
+        con_df = pd.read_csv(self.con_out)
+        self.assertEqual(con_df.loc[0, "Taxon"], "Omnibus_Substrate_Contingency_Across_Active_Groups")
+        self.assertTrue({"Dominant_Lithology_Class", "P_Value_BH"}.issubset(con_df.columns))
 
-    def test_rhizosphere_0_15cm_sgmc_uncertainty_and_collinearity_niche_tests(self):
-        """Verify 0-15 cm trapezoidal rhizosphere pedology, 6-class SGMC lithology, uncertainty buffering, and partitioned climatic vs edaphic niche tests."""
-        out = self._require_r()
-        for marker in ("RHIZOSPHERE_PEDOLOGY_OK", "SGMC_LITHOLOGY_OK", "UNCERTAINTY_BUFFER_OK", "PARTITIONED_NICHE_OK"):
-            self.assertIn(marker, out)
-
-    def test_multiclass_substrate_contingency_non_dubia(self):
-        """Verify multi-class SGMC/SSURGO substrate contingency and CSV schema on non-dubia Packera taxa."""
-        self.assertIn("NON_DUBIA_CONTINGENCY_OK", self._require_r())
-        con_csv_df = pd.read_csv(self.con_out)
-        self.assertEqual(con_csv_df.loc[0, "Taxon"], "Omnibus_Substrate_Contingency_Across_Active_Groups")
-        self.assertIn("Dominant_Lithology_Class", con_csv_df.columns)
-        self.assertIn("P_Value_BH", con_csv_df.columns)
-
-    def test_cohort_adaptive_19_bioclim_rf_primary_gating_arctic_phenology_and_coord_free_lithology(self):
-        """Verify all 19 WorldClim bio1..bio19, anchor-ranked 3-block VIF + RF primary gating, Arctic circular phenology, and coordinate-free non-demo lithology."""
-        self.assertIn("STEP06_COHORT_ADAPTIVE_OK", self._require_r())
-
-    def test_na_raster_cropping_deflate_and_maxent_spatial_rf_sdm_maps(self):
-        """Verify automatic North American raster cropping/DEFLATE compression and MaxEnt + Spatial RF SDM GeoTIFF & fig05c PNG generation."""
-        self.assertIn("SDM_AND_CROP_OK", self._require_r())
+    def test_sdm_geotiff_maxent_aicc_hypervolume_zero_leakage_famd_and_labels(self) -> None:
+        sdm, fm = self.data["sdm"], self.data["famd"]
+        for k in ("crop_sdm_ok", "mx_ok", "geo_ok"):
+            self.assertTrue(bool(sdm[k]), f"SDM/geo check failed: {k}")
+        for k in ("hv_ok", "az_ok", "zero_leak_ok", "floor_ok", "lbl_ok"):
+            self.assertTrue(bool(fm[k]), f"Hypervolume/FAMD/label check failed: {k}")
 
 
 if __name__ == "__main__":

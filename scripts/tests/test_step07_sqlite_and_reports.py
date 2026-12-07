@@ -29,7 +29,8 @@ from scripts.core.db import (
     upsert_vouchers_records,
 )
 from scripts.core.db_schema import PLANTMATICS_SCHEMA_USER_VERSION
-from scripts.tests._r_session import run_warm_r_cmd
+from scripts.tests._r_session import figures_enabled, run_warm_r_cmd
+from scripts.tests._sqlite_test_fixtures import open_cloned_test_db
 
 SKIP_R_COND = (
     os.environ.get("PLANTMATICS_FAST_AUDIT") == "1"
@@ -65,7 +66,7 @@ def _seed_roundtrip_db(db_path: Path, py_run: str, r_run: str, ect_run: str, emp
          "decimalLatitude": 35.20, "decimalLongitude": -82.50, "stateProvince": "NC", "county": "Transylvania",
          "usda_county_status": "in_range", "qc_status": "PASS"},
     ]
-    with contextlib.closing(get_db_connection(db_path=db_path, init_schema=True)) as conn:
+    with contextlib.closing(open_cloned_test_db(db_path)) as conn:
         upsert_vouchers_records(conn, v_rows)
         with conn:
             for r in v_rows:
@@ -148,9 +149,7 @@ args <- commandArgs(trailingOnly = TRUE)
 out_json <- args[1L]; work_dir <- args[2L]; db_path <- args[3L]
 py_run <- args[4L]; r_run <- args[5L]; ect_run <- args[6L]; empty_run <- args[7L]
 suppressPackageStartupMessages({ library(jsonlite) })
-source("scripts/morphometrics/pub_figures_utils.R")
-source("scripts/analysis/07_triage_dashboard_synthesis.R")
-source("scripts/figures/step07_figures.R")
+if (!exists("render_step07a_integrative_synthesis_png", mode = "function")) source("scripts/figures/step07_figures.R")
 
 old_db <- Sys.getenv("PLANTMATICS_DB_PATH", unset = NA_character_)
 old_pdb <- Sys.getenv("PACKERA_DB_PATH", unset = NA_character_)
@@ -268,7 +267,9 @@ opts_rep <- list(output_report = md_out, output_queue = file.path(gen_dir, "tria
                  output_plot = png_out, genomic_dir = gen_dir, focal_taxon = "", gmm_bic = "", gmm_summary = "")
 generate_interactive_triage_html(df_rep, html_out, focal_taxon = "", opts = opts_rep)
 generate_taxonomic_revision_report(df_rep, opts_rep)
-render_step07a_integrative_synthesis_png(df_rep, out_plot_path = png_out)
+if (!identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", ""), "1")) {
+  render_step07a_integrative_synthesis_png(df_rep, out_plot_path = png_out)
+}
 
 pick_mv <- function(d, cid) {
   k <- which(d$catalogNumber == cid)[1L]
@@ -331,14 +332,15 @@ class TestStep07SqliteAndReports(unittest.TestCase):
             r_p.write_text(_WARM_R_CODE, encoding="utf-8")
             proc = run_warm_r_cmd(
                 ["Rscript", str(r_p), str(out_j), str(tmp), str(db_path), py_run, r_run, ect_run, empty_run],
-                stage_key="step07", cwd=PROJECT_ROOT, skip_figures=False,
+                stage_key="step07", cwd=PROJECT_ROOT, skip_figures=not figures_enabled(),
             )
             if proc.returncode != 0:
                 raise AssertionError(f"Warm R probe failed ({proc.returncode}):\n{proc.stdout}\n{proc.stderr}")
             cls.res = json.loads(out_j.read_text(encoding="utf-8"))
             cls.html_text = Path(cls.res["html_path"]).read_text(encoding="utf-8")
             cls.md_text = Path(cls.res["md_path"]).read_text(encoding="utf-8")
-            cls.png_bytes = Path(cls.res["png_path"]).read_bytes()
+            png_p = Path(cls.res["png_path"])
+            cls.png_bytes = png_p.read_bytes() if png_p.is_file() else b""
 
     def test_python_sqlite_schema_version_and_eight_triage_columns_roundtrip(self) -> None:
         self.assertEqual(PLANTMATICS_SCHEMA_USER_VERSION, 20261127)
@@ -399,8 +401,9 @@ class TestStep07SqliteAndReports(unittest.TestCase):
         self.assertIn("Rule A (Heterotypic Type Synonymy Candidates)", self.md_text)
         self.assertIn("Independent Step 06 Genomic & Phylogenomic Evidence Stream", self.md_text)
         self.assertIn("2 voucher-linked (`G1`/`G2`)", self.md_text)
-        self.assertTrue(self.png_bytes.startswith(b"\x89PNG\r\n\x1a\n"))
-        self.assertGreater(len(self.png_bytes), 10000)
+        if figures_enabled():
+            self.assertTrue(self.png_bytes.startswith(b"\x89PNG\r\n\x1a\n"))
+            self.assertGreater(len(self.png_bytes), 10000)
         self.assertEqual(int(self.res["n_pdfs"]), 0)
 
     def test_resolve_focal_species_complex_three_module_reexports(self) -> None:

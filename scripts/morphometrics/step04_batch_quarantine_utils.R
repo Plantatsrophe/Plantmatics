@@ -294,6 +294,7 @@ project_multiblock_mfa_gmm_space <- function(df, mfa_blocks, ref_mask, n_pcs = 6
 
 run_step04_student_t_consensus <- function(X_core, max_k = 6L, seed = 42L) {
   fb <- list(ok = FALSE, student_t_gmm_k = NA_integer_, student_t_2dbic = NA_real_, delta_bic_prev = NA_real_, delta_bic_prev_by_k = NULL, nu1 = 60.0)
+  if (identical(trimws(Sys.getenv("PLANTMATICS_SKIP_STEP04_PY_BRIDGE", unset = "")), "1")) return(fb)
   py_bin <- .resolve_step04_python_bin(); br_py <- "scripts/morphometrics/step04_hgb_student_t_bridge.py"
   min_n_st <- max(45L, 8L * as.integer(ncol(X_core)))
   if (!nzchar(py_bin) || !file.exists(br_py) || nrow(X_core) < min_n_st || !requireNamespace("jsonlite", quietly = TRUE)) return(fb)
@@ -309,6 +310,7 @@ run_step04_student_t_consensus <- function(X_core, max_k = 6L, seed = 42L) {
 }
 
 apply_step04_hgb_multiorgan_companion <- function(df, cda_res, hgb_cols, core_cols, target_taxa, rep_dir = "outputs/reports", seed = 42L, cfg_v2 = load_step04_v2_config()) {
+  if (identical(trimws(Sys.getenv("PLANTMATICS_SKIP_STEP04_PY_BRIDGE", unset = "")), "1")) return(cda_res)
   if (!isTRUE(cfg_v2$enable_hgb_multiorgan_bridge) || isTRUE(cda_res$is_intraspecific_mode)) return(cda_res)
   g_lvls <- if (!is.null(cda_res$post_probs) && !is.null(colnames(cda_res$post_probs))) colnames(cda_res$post_probs) else as.character(target_taxa)
   if (length(g_lvls) < 2L || sum(as.logical(cda_res$is_active), na.rm = TRUE) < 40L) return(cda_res)

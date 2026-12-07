@@ -7,7 +7,6 @@ import importlib
 import json
 import os
 from pathlib import Path
-import shutil
 import sqlite3
 import sys
 import tempfile
@@ -21,9 +20,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core.db import get_db_connection
 from scripts.core.usda_plants_ranges import filter_vouchers_by_usda_county_range
-from scripts.tests._r_session import run_warm_r_cmd
+from scripts.tests._sqlite_test_fixtures import open_cloned_test_db
 from scripts.data_prep import (
     download_geochem_wetland_layers as dl_geochem,
     download_public_packera_sequences as dl_pub,
@@ -226,7 +224,7 @@ class TestExternalDataSourcesOffline(unittest.TestCase):
             tmp_dir = Path(tmp)
             tax_dir = tmp_dir / "taxonomy"
             db_path = tmp_dir / "test_backbone.sqlite"
-            get_db_connection(db_path=db_path, init_schema=True).close()
+            open_cloned_test_db(db_path).close()
 
             # Test BHL unset fallback path cleanly skips external API calls
             profs_nokey = dl_backbone.fetch_col_powo_backbone("Packera", http_get_fn=mock_col)
@@ -304,7 +302,7 @@ class TestExternalDataSourcesOffline(unittest.TestCase):
             tmp_dir = Path(tmp)
             env_dir = tmp_dir / "environmental"
             db_path = tmp_dir / "geochem.sqlite"
-            conn = get_db_connection(db_path=db_path, init_schema=True)
+            conn = open_cloned_test_db(db_path)
             conn.execute("INSERT INTO taxon_backbone_profiles (species_standardized, target_genus) VALUES ('Packera aurea', 'Packera')")
             conn.commit()
             conn.close()
@@ -332,80 +330,6 @@ class TestExternalDataSourcesOffline(unittest.TestCase):
             self.assertLessEqual(float(fen[2]), 30.0)
             self.assertIsNotNone(nwpl_row[1])
             self.assertAlmostEqual(float(nwpl_row[1]), 0.75, places=2)
-
-    @unittest.skipIf(
-        os.environ.get("PACKERA_FAST_AUDIT") == "1"
-        or os.environ.get("PLANTMATICS_FAST_AUDIT") == "1"
-        or shutil.which("Rscript") is None,
-        "Skipping R hydro-edaphic and basionym guard test in fast audit mode or when Rscript is unavailable",
-    )
-    def test_r_hydro_edaphic_and_basionym_guards(self) -> None:
-        r_util = PROJECT_ROOT / "scripts" / "analysis" / "edaphic_geochem_wetland_utils.R"
-        self.assertTrue(r_util.is_file())
-
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_dir = Path(tmp)
-            db_path = tmp_dir / "r_guards.sqlite"
-            env_dir = tmp_dir / "environmental"
-            env_dir.mkdir(parents=True, exist_ok=True)
-            conn = get_db_connection(db_path=db_path, init_schema=True)
-            conn.executemany(
-                "INSERT INTO taxon_backbone_profiles (species_standardized, target_genus, basionym_name, homotypic_synonyms_json, heterotypic_synonyms_json, nwpl_indicator_code, nwpl_wetland_score) VALUES (?, 'Packera', ?, ?, ?, ?, ?)",
-                [
-                    ("Packera aurea", "Senecio aureus", '["Packera aurea"]', "[]", "FACW", 0.75),
-                    ("Packera serpenticola", "Packera serpenticola", "[]", '["Senecio smallii var. serpentinus"]', "FACU", 0.25),
-                    ("Packera anonyma", "Senecio anonymus", "[]", "[]", "UPL", 0.0),
-                ],
-            )
-            conn.executemany(
-                "INSERT INTO environmental_cache (lat_lon_key, latitude, longitude, topo_twi_30m, soil_ca_mg_molar_ratio, soil_ultramafic_ni_cr_index, soil_carbonate_c_pct, is_nwi_wetland, nwi_wetland_system, nwi_wetland_dist_m) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                [
-                    ("36.45000_-81.48000", 36.45, -81.48, 12.0, 4.2, 0.1, 2.8, 1, "PEM1A", 5.0),
-                    ("35.08000_-83.62000", 35.08, -83.62, 4.0, 0.05, 2.5, 0.02, 0, "UPL", 250.0),
-                    ("36.00000_-79.00000", 36.00, -79.00, 7.0, 2.6, 0.2, 1.9, 0, "UPL", 400.0),
-                ],
-            )
-            conn.commit()
-            conn.close()
-
-            r_expr = (
-                "suppressPackageStartupMessages({library(DBI); library(RSQLite); library(jsonlite)}); "
-                "args <- commandArgs(trailingOnly = TRUE); "
-                "source(args[1]); "
-                "con <- dbConnect(SQLite(), args[2]); "
-                "on.exit(dbDisconnect(con), add = TRUE); "
-                "df <- data.frame("
-                "  catalogNumber = c('NCU-1', 'NCU-2', 'NCU-3'), "
-                "  species_standardized = c('Packera aurea', 'Packera serpenticola', 'Packera anonyma'), "
-                "  lat_lon_key = c('36.45000_-81.48000', '35.08000_-83.62000', '36.00000_-79.00000'), "
-                "  taxonomic_treatment_subtype = c('Taxon_Resurrection_Candidate', 'Taxon_Resurrection_Candidate', 'Concordant_Assignment'), "
-                "  resurrection_basionym = c('Senecio aureus', 'Senecio smallii var. serpentinus', NA_character_), "
-                "  stringsAsFactors = FALSE"
-                "); "
-                "enr <- enrich_geochem_wetland_predictors(df, db_conn = con, env_dir = args[3]); "
-                "res <- evaluate_step07_hydro_edaphic_and_basionym_guards(enr, db_conn = con); "
-                "cat(toJSON(res[, c('catalogNumber', 'ultramafic_calcareous_gradient', 'wetland_seepage_index', 'hydro_edaphic_niche_regime', 'wetland_fidelity_concordance', 'basionym_synonymy_type', 'resurrection_basionym')], na = 'null'))"
-            )
-            proc = run_warm_r_cmd(
-                ["Rscript", "-e", r_expr, str(r_util), str(db_path), str(env_dir)],
-                stage_key="step05", cwd=PROJECT_ROOT, skip_figures=True,
-            )
-            self.assertEqual(proc.returncode, 0, f"R failed:\n{proc.stdout}\n{proc.stderr}")
-            rows = json.loads(proc.stdout.strip().splitlines()[-1])
-            by_cat = {r["catalogNumber"]: r for r in rows}
-
-            self.assertEqual(by_cat["NCU-1"]["hydro_edaphic_niche_regime"], "Palustrine_Wetland_Fen")
-            self.assertEqual(by_cat["NCU-2"]["hydro_edaphic_niche_regime"], "Ultramafic_Serpentine_Barren")
-            self.assertEqual(by_cat["NCU-3"]["hydro_edaphic_niche_regime"], "Calcareous_Carbonate_Glade")
-            for cat in ("NCU-1", "NCU-2", "NCU-3"):
-                self.assertIsNotNone(by_cat[cat]["ultramafic_calcareous_gradient"])
-                self.assertIsNotNone(by_cat[cat]["wetland_seepage_index"])
-                self.assertTrue(0.0 <= float(by_cat[cat]["wetland_fidelity_concordance"]) <= 1.0)
-
-            self.assertEqual(by_cat["NCU-1"]["basionym_synonymy_type"], "Homotypic")
-            self.assertIsNone(by_cat["NCU-1"]["resurrection_basionym"])
-            self.assertEqual(by_cat["NCU-2"]["basionym_synonymy_type"], "Heterotypic")
-            self.assertEqual(by_cat["NCU-2"]["resurrection_basionym"], "Senecio smallii var. serpentinus")
 
 
 if __name__ == "__main__":

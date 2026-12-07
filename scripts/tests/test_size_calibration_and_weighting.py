@@ -65,12 +65,9 @@ class TestSizeCalibrationAndWeighting(unittest.TestCase):
               if (.had_rs) assign(".Random.seed", .old_rs, envir = .GlobalEnv)
               else if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) rm(".Random.seed", envir = .GlobalEnv)
             }}, add = TRUE)
-            source("scripts/morphometrics/step03_config_scale_utils.R")
-            source("scripts/morphometrics/step03_multiorgan_export_utils.R")
-            source("scripts/morphometrics/step04_allometry_merger_utils.R")
-            source("scripts/morphometrics/step04_batch_quarantine_utils.R")
-            source("scripts/morphometrics/authority_weighting_utils.R")
-            source("scripts/analysis/step07_novel_entity_consensus.R")
+            if (!exists("resolve_step03_calibration_provenance", mode = "function")) source("scripts/morphometrics/step03_config_scale_utils.R")
+            if (!exists("augment_step03_multiorgan_otu_traits", mode = "function")) source("scripts/morphometrics/step03_multiorgan_export_utils.R")
+            if (!exists("evaluate_novel_entity_consensus", mode = "function")) source("scripts/analysis/step07_novel_entity_consensus.R")
 
             # 1. Verify manual_landmark_calibrated provenance & Step 03 rosette span + paired cauline backfill
             prov <- resolve_step03_calibration_provenance(c(9.93, 10.62), c(1, 0), c("manual_landmark_calibrated", "mp_estimated"))

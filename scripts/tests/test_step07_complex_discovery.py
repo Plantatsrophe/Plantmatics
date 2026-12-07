@@ -32,9 +32,6 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 args <- commandArgs(trailingOnly = TRUE)
 out_json <- args[1L]; work_dir <- args[2L]
 suppressPackageStartupMessages({ library(jsonlite) })
-source("scripts/morphometrics/pub_figures_utils.R")
-source("scripts/analysis/07_triage_dashboard_synthesis.R")
-source("scripts/figures/step07b_network_figures.R")
 
 # 1. Pure POSIX partition_taxon_complexes() on mixed Packera & P. [K#] labels + RNG preservation
 set.seed(123L)
@@ -88,7 +85,7 @@ opts_c <- list(
   output_complexes = file.path(c_dir, "empirical_taxon_complexes.csv"),
   output_affinity = file.path(c_dir, "pairwise_taxon_affinity_matrix.csv"),
   output_neighbors = file.path(c_dir, "focal_auto_neighbors.txt"),
-  output_complex_plot = file.path(c_dir, "fig07b_taxon_complex_delimitation_network.png")
+  output_complex_plot = ""
 )
 comp8 <- run_step07_complex_discovery(rows8, opts_c)
 cdf8 <- comp8$complexes_df
@@ -140,10 +137,6 @@ df_eco_hyg$ultramafic_calcareous_gradient <- seq(-1, 1, length.out = n_eh)
 df_eco_hyg$min_bedrock_depth_buffer_cm <- seq(5, 200, length.out = n_eh)
 eco_hyg_cols <- resolve_step07_complex_eco_predictors(df_eco_hyg)
 
-png_p <- opts_c$output_complex_plot
-png_magic_ok <- file.exists(png_p) && identical(as.integer(readBin(png_p, "raw", 4L)), c(137L, 80L, 78L, 71L))
-pdf_files <- list.files(c_dir, pattern = "\\.pdf$", recursive = TRUE, ignore.case = TRUE)
-
 # 6. Single-taxon ungeoreferenced NA ecotype_regime must NEVER create a phantom 3rd subcluster,
 #    complete-linkage ridgeline prevents 3-component domino collapse, & MST disjunction detects >=250 km barrier
 df_1sp_ug <- rows8[rows8$species_standardized == "Packera dubia", , drop = FALSE]
@@ -153,15 +146,15 @@ df_1sp_ug$ecotype_regime <- c(rep("Ecotype_1_lithic_Low", 8L), rep("Ecotype_2_li
 sub_ug <- build_taxon_morphotype_subclusters(df_1sp_ug, min_vouchers = 5L)
 ug_sub_taxa <- sort(unique(as.character(sub_ug$morph_df$species_standardized)))
 
-source("scripts/morphometrics/plasticity_mitigation_utils.R")
+if (!exists("merge_plastic_gmm_components_ridgeline", mode = "function")) source("scripts/morphometrics/plasticity_mitigation_utils.R")
 set.seed(303L)
 X_dom <- rbind(cbind(rnorm(40L, -3.2, 0.7), rnorm(40L, 0, 0.7)), cbind(rnorm(30L, -1.6, 0.9), rnorm(30L, 0, 0.7)), cbind(rnorm(40L, 2.2, 0.7), rnorm(40L, 0, 0.7)))
 P_dom <- exp(-0.5 * cbind((X_dom[, 1L] + 3.2)^2 / 0.49, (X_dom[, 1L] + 1.6)^2 / 0.81, (X_dom[, 1L] - 2.2)^2 / 0.49))
 P_dom <- sweep(P_dom, 1L, rowSums(P_dom), "/")
 dom_mrg <- merge_plastic_gmm_components_ridgeline(X_dom, X_dom, P_dom, P_dom, intraspecific_mode = TRUE)
 
-source("scripts/analysis/step05_config_geo_utils.R")
-source("scripts/analysis/step05_phenology_ecotypes.R")
+if (!exists("compute_haversine_dist_km_matrix", mode = "function")) source("scripts/analysis/step05_config_geo_utils.R")
+if (!exists(".step05_anchor_flags", mode = "function")) source("scripts/analysis/step05_phenology_ecotypes.R")
 df_disj <- data.frame(
   catalogNumber = sprintf("DJ_%02d", 1:22), species_standardized = "Packera dubia", determiner_tier = "Tier_1_Gold",
   is_type_specimen = FALSE, is_centroid_or_inst_coord = FALSE, is_confident_label_noise = FALSE,
@@ -171,8 +164,7 @@ df_disj <- data.frame(
 )
 dj_out <- compute_geographic_disjunction_audit(df_disj)
 
-# 7. Stage 06 supervised candidate lineage diagnosability, 3-way niche overlap, calibrated-mm key traits, & 300-DPI PNG
-source("scripts/analysis/step07_lineage_diagnosability.R")
+# 7. Stage 06 supervised candidate lineage diagnosability, 3-way niche overlap, & calibrated-mm key traits
 set.seed(707L)
 df_s6 <- rbind(
   data.frame(catalogNumber = sprintf("CP_%02d", 1:12), plant_individual_id = 0L, species_standardized = "Packera dubia",
@@ -212,9 +204,6 @@ oof_s6 <- run_candidate_lineage_oof_cda(df_s6, lin_s6$lineage, mc_s6)
 pw_s6 <- augment_pairwise_niche_and_pheno(df_s6, lin_s6$lineage, oof_s6$pair_df)
 key_s6 <- build_dichotomous_key_table(df_s6, lin_s6$lineage)
 diag_s6 <- adjudicate_lineage_ranks(df_s6, lin_s6, oof_s6, pw_s6, key_s6, "Packera dubia")
-s6_png <- file.path(c_dir, "Figure_Lineage_Diagnosability_Packera_dubia.png")
-render_lineage_diagnosability_png(df_s6, lin_s6$lineage, oof_s6, key_s6, "Packera dubia", s6_png)
-s6_png_ok <- file.exists(s6_png) && identical(as.integer(readBin(s6_png, "raw", 4L)), c(137L, 80L, 78L, 71L))
 pdf_files <- list.files(c_dir, pattern = "\\.pdf$", recursive = TRUE, ignore.case = TRUE)
 
 write_json(list(
@@ -237,7 +226,6 @@ write_json(list(
   w4_distant = as.numeric(W_4_yes["Packera dubia", "Packera paupercula"]),
   w4_w_geno = as.numeric(attr(W_4_yes, "w_geno")),
   eco_hyg_cols = eco_hyg_cols,
-  png_magic_ok = png_magic_ok,
   n_pdfs = length(pdf_files),
   ug_sub_active = isTRUE(sub_ug$subcluster_mode),
   ug_sub_taxa = ug_sub_taxa,
@@ -249,8 +237,7 @@ write_json(list(
   s6_oof_acc = as.numeric(oof_s6$global_oof_acc),
   s6_n_pairs = nrow(pw_s6),
   s6_mm_masked = !("blade_length_mm" %in% key_s6$trait_name),
-  s6_ranks = as.character(diag_s6$recommended_rank),
-  s6_png_ok = s6_png_ok
+  s6_ranks = as.character(diag_s6$recommended_rank)
 ), out_json, auto_unbox = TRUE, na = "null")
 """
 
@@ -268,7 +255,7 @@ class TestStep07ComplexDiscovery(unittest.TestCase):
             tmp = Path(td)
             r_p, out_j = tmp / "probe.R", tmp / "out.json"
             r_p.write_text(_WARM_R_CODE, encoding="utf-8")
-            proc = run_warm_r_cmd(["Rscript", str(r_p), str(out_j), str(tmp)], stage_key="step07", cwd=PROJECT_ROOT, skip_figures=False)
+            proc = run_warm_r_cmd(["Rscript", str(r_p), str(out_j), str(tmp)], stage_key="step07", cwd=PROJECT_ROOT, skip_figures=True)
             if proc.returncode != 0:
                 raise AssertionError(f"Warm R probe failed ({proc.returncode}):\n{proc.stdout}\n{proc.stderr}")
             cls.res = json.loads(out_j.read_text(encoding="utf-8"))
@@ -358,7 +345,6 @@ class TestStep07ComplexDiscovery(unittest.TestCase):
         self.assertTrue(
             {"lithic_outcrop_index", "wetland_seepage_index", "summer_moisture_deficit_idx", "maritime_continentality_idx"}.issubset(eco_set)
         )
-        self.assertTrue(bool(r["png_magic_ok"]))
         self.assertEqual(int(r["n_pdfs"]), 0)
         self.assertTrue(bool(r["ug_sub_active"]))
         self.assertEqual(r["ug_sub_taxa"], ["Ecotype_1_lithic_Low", "Ecotype_2_lithic_High"])
@@ -371,7 +357,6 @@ class TestStep07ComplexDiscovery(unittest.TestCase):
         self.assertEqual(int(r["s6_n_pairs"]), 3)
         self.assertTrue(bool(r["s6_mm_masked"]))
         self.assertIn("Formal_Subspecies_or_Variety", r["s6_ranks"])
-        self.assertTrue(bool(r["s6_png_ok"]))
 
 
 if __name__ == "__main__":

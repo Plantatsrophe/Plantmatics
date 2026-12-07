@@ -246,9 +246,11 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
   is_post_sel_gmm <- identical(spec$name, "gmm_cluster")
   w_act_n <- pmax(1e-6, suppressWarnings(as.numeric(w_act))); w_act_n[!is.finite(w_act_n)] <- 1.0; w_act_n <- w_act_n / max(mean(w_act_n), 1e-12)
+  man_b_env <- suppressWarnings(as.integer(Sys.getenv("PLANTMATICS_GMM_BOOT_B", unset = "")))
+  man_b_eff <- if (is.finite(man_b_env) && man_b_env >= 9L) as.integer(man_b_env) else 199L
   perm_p_v <- if (is_post_sel_gmm) NA_real_ else .compute_deme_block_manova_perm_p_r(
     Y_act[, omni$active_features, drop = FALSE], g_act, w_act_n, coords_sub = df[act_idx, , drop = FALSE],
-    cov_fac = omni$cov_fac_used, obs_pillai = omni$pillai_trace, B = 199L, seed = 42L, deme_radius_km = 15.0
+    cov_fac = omni$cov_fac_used, obs_pillai = omni$pillai_trace, B = man_b_eff, seed = 42L, deme_radius_km = 15.0
   )
   grp_row <- data.frame(
     grouping_factor = spec$name,

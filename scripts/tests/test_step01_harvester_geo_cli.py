@@ -316,24 +316,20 @@ class TestImageQualityAndUrlOptimization(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp_path = Path(tmpdir)
 
-            # 1. Low-res image (800 x 1000 = 0.8 MP)
+            # 1. Low-res image (200 x 250 = 0.05 MP < 0.20 MP threshold)
             low_res_img = tmp_path / "low_res.jpg"
-            img_small = Image.new("RGB", (800, 1000), color=(128, 128, 128))
-            img_small.save(low_res_img, "JPEG")
-
-            is_valid, metrics = validate_image_quality(low_res_img, min_megapixels=8.0, min_file_size_kb=1.0)
+            Image.new("RGB", (200, 250), color=(128, 128, 128)).save(low_res_img, "JPEG")
+            is_valid, metrics = validate_image_quality(low_res_img, min_megapixels=0.20, min_file_size_kb=0.5)
             self.assertFalse(is_valid)
             self.assertEqual(metrics["reason"], "low_resolution")
-            self.assertLess(metrics["megapixels"], 8.0)
+            self.assertLess(metrics["megapixels"], 0.20)
 
-            # 2. High-res image (3000 x 4000 = 12.0 MP)
+            # 2. High-res image (600 x 500 = 0.30 MP >= 0.20 MP threshold)
             high_res_img = tmp_path / "high_res.jpg"
-            img_large = Image.new("RGB", (3000, 4000), color=(128, 128, 128))
-            img_large.save(high_res_img, "JPEG")
-
-            is_valid_high, metrics_high = validate_image_quality(high_res_img, min_megapixels=8.0, min_file_size_kb=1.0)
+            Image.new("RGB", (600, 500), color=(128, 128, 128)).save(high_res_img, "JPEG")
+            is_valid_high, metrics_high = validate_image_quality(high_res_img, min_megapixels=0.20, min_file_size_kb=0.5)
             self.assertTrue(is_valid_high)
-            self.assertEqual(metrics_high["megapixels"], 12.0)
+            self.assertAlmostEqual(metrics_high["megapixels"], 0.30, places=3)
 
 
 class TestAtomicTableExport(unittest.TestCase):

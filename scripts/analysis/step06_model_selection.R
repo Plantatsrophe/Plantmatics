@@ -294,14 +294,16 @@ estimate_ledoit_wolf_lambda <- function(X_centered) {
       nw_m4 <- if (identical(.Platform$OS.type, "unix") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(4L, 4L) else 1L
       fits <- stats::setNames(if (nw_m4 > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(1:4, m_fn, mc.cores = nw_m4) else lapply(1:4, m_fn), c("JC", "K80", "HKY", "GTR+G"))
       bics <- vapply(fits, function(f) { ll <- stats::logLik(f); dk <- attr(ll, "df"); if (is.null(dk)) dk <- f$df; -2 * as.numeric(ll) + as.numeric(dk) * log(max(1, ncol(dna_mat))) }, numeric(1L))
-      bm <- names(which.min(bics)); w0 <- as.numeric(attr(pd, "weight")); wm <- stats::rmultinom(100L, sum(w0), w0 / sum(w0)); nt <- length(tr_sub$tip.label)
-      nw_bs <- if (identical(.Platform$OS.type, "unix") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, 100L) else 1L
+      bs_env <- suppressWarnings(as.integer(Sys.getenv("PLANTMATICS_COALESCENT_BOOT_CAP", unset = "")))
+      n_bs <- if (is.finite(bs_env) && bs_env >= 10L) min(100L, as.integer(bs_env)) else 100L
+      bm <- names(which.min(bics)); w0 <- as.numeric(attr(pd, "weight")); wm <- stats::rmultinom(n_bs, sum(w0), w0 / sum(w0)); nt <- length(tr_sub$tip.label)
+      nw_bs <- if (identical(.Platform$OS.type, "unix") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, n_bs) else 1L
       eb <- function(b) {
         db <- pd; attr(db, "weight") <- as.numeric(wm[, b])
         tb <- if (nt >= 4L) suppressWarnings(tryCatch(phangorn::optim.pml(stats::update(fits[[bm]], data = db), optNni = TRUE, control = ctrl)$tree, error = function(e) NULL)) else NULL
         if (inherits(tb, "phylo")) tb else suppressWarnings(tryCatch(ape::njs(phangorn::dist.ml(db)), error = function(e) NULL))
       }
-      bs <- if (nw_bs > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(seq_len(100L), eb, mc.cores = nw_bs) else lapply(seq_len(100L), eb)
+      bs <- if (nw_bs > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(seq_len(n_bs), eb, mc.cores = nw_bs) else lapply(seq_len(n_bs), eb)
       bs_ok <- Filter(function(x) inherits(x, "phylo"), bs)
       list(model = bm, boot = if (length(bs_ok) >= 10L) round(mean(as.numeric(ape::prop.clades(tr_sub, lapply(bs_ok, ape::unroot))), na.rm = TRUE), 2) else NA_real_)
     }, error = function(e) NULL)
@@ -321,7 +323,9 @@ estimate_ledoit_wolf_lambda <- function(X_centered) {
     if (any(!is.finite(dm))) { fv <- dm[is.finite(dm) & dm > 0]; dm[!is.finite(dm)] <- if (length(fv) > 0L) max(fv) else 0.05; diag(dm) <- 0 }
     ape::nj(dm)
   }
-  bp <- tryCatch(ape::boot.phylo(tr_sub, dna_mat, FUN = bfn, B = 100L, quiet = TRUE), error = function(e) numeric(0))
+  bs_fb_env <- suppressWarnings(as.integer(Sys.getenv("PLANTMATICS_COALESCENT_BOOT_CAP", unset = "")))
+  n_bs_fb <- if (is.finite(bs_fb_env) && bs_fb_env >= 10L) min(100L, as.integer(bs_fb_env)) else 100L
+  bp <- tryCatch(ape::boot.phylo(tr_sub, dna_mat, FUN = bfn, B = n_bs_fb, quiet = TRUE), error = function(e) numeric(0))
   list(model = bm, boot = if (any(is.finite(bp))) round(mean(as.numeric(bp), na.rm = TRUE), 2) else NA_real_)
 }
 

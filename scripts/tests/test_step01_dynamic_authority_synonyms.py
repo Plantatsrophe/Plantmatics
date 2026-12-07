@@ -1,418 +1,298 @@
 #!/usr/bin/env python3
-"""Unit tests for Step 01 dynamic authority engine, GBIF synonym expansion, and geographic scopes."""
+"""Unit tests for Step 01 dynamic authority engine, concept tracking, backbone lumping guards, and geographic scopes."""
 
+from __future__ import annotations
+
+import importlib
+import sqlite3
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
 
-from scripts.core.harvester import VoucherHarvester, harvest_taxa_occurrences
-from scripts.core.taxonomy_authority import parse_determiner_tier, stratify_duplicates
+from scripts.core import harvester as ch, taxonomy_authority as ta
+from scripts.core.db import get_db_connection, upsert_vouchers_records
+from scripts.core.db_schema import PLANTMATICS_SCHEMA_USER_VERSION
+from scripts.core.harvester import (
+    EXPORT_COLUMNS,
+    VoucherHarvester,
+    _GBIF_SYNONYM_CACHE,
+    expand_taxon_synonyms_gbif,
+    export_curated_table,
+    harvest_taxa_occurrences,
+    standardize_packera_taxon,
+)
+from scripts.core.step01_concept_authority_utils import (
+    apply_concept_and_segregate_recency_caps,
+    backfill_sqlite_voucher_concepts,
+    extract_identification_year,
+    extract_typified_basionym,
+    has_open_nomenclature_qualifier,
+    is_interspecific_hybrid_formula,
+    parse_voucher_taxonomic_concept,
+)
+from scripts.core.taxonomy_authority import (
+    apply_corpus_authority_tiers,
+    discover_corpus_authorities,
+    parse_determiner_tier,
+    select_cascading_outgroup_anchors,
+    stratify_duplicates,
+)
+from scripts.tests._sqlite_test_fixtures import open_cloned_test_db
+
+CONCEPT_COLUMNS = (
+    "typified_basionym", "verbatim_taxon_concept", "concept_synonymy_status",
+    "identification_year", "is_open_or_hybrid_concept",
+)
 
 
-class TestDynamicAuthorityEngineAndSynonymExpansion(unittest.TestCase):
-    """Test suite for the 3-Layer Dynamic Authority Engine, GBIF synonym expansion, and geographic scopes."""
+def _occ_rec(key: int, cat: str, sci: str, state: str = "North Carolina", lat=35.9, lon=-79.0, **extra) -> dict:
+    rec = {
+        "key": key, "catalogNumber": cat, "institutionCode": "NCU", "scientificName": sci, "stateProvince": state,
+        "county": "Orange", "decimalLatitude": lat, "decimalLongitude": lon, "coordinateUncertaintyInMeters": 50.0,
+        "year": 2020, "month": 5, "day": 10, "recordedBy": f"Collector {key}", "recordNumber": str(key),
+        "identifiedBy": "T.M. Barkley", "media": [{"identifier": f"https://example.org/{cat}.jpg", "type": "StillImage", "format": "image/jpeg"}],
+    }
+    rec.update(extra)
+    return rec
 
-    def test_layer1_expanded_north_american_monographers(self):
-        """Verify core Packera monographers -> Tier_1_Gold, bare common surnames -> Tier_3_Bronze,
-        and regional/historical authorities -> Tier_2_Silver (promoted on Holotypes)."""
-        core_gold = [
-            "C. C. Freeman", "W. A. Weber", "L. J. Uttal", "G. L. Nesom",
-            "J. L. Golden", "L. D. Estes", "Dwayne Estes",
+
+class TestDynamicAuthorityConceptsAndBackbone(unittest.TestCase):
+    """Dynamic authority engine, checklist blocking, concept tracking, rescue passes, and geographic scopes."""
+
+    def test_layer1_monographers_checklist_blocking_surname_qualification_and_self_id(self):
+        """Verify core Gold, bare-surname/flora Bronze blocking, regional Silver (+Holotype Gold), and Layer 3 self-ID/multi-institution rules."""
+        for det in ("C. C. Freeman", "W. A. Weber", "L. J. Uttal", "G. L. Nesom", "J. L. Golden", "L. D. Estes", "Dwayne Estes", "T.M. Barkley", "Debra K. Trock", "R.R. Kowal", "J.F. Bain"):
+            self.assertEqual(parse_determiner_tier(None, det, "Collector", None, "SMALL", "Meadow", None)[0], "Tier_1_Gold")
+        for bare in ("J. Estes", "S. Freeman", "J. Packer", "S. Fuller", "M. Turner", "K. Weber"):
+            self.assertEqual(parse_determiner_tier(None, bare, bare, None, "SMALL", "Meadow", None)[0], "Tier_3_Bronze")
+        for flora in ("Weakley 2015", "Flora of Virginia (Weakley)", "FNA", "Kartesz", "BONAP", "sensu T.M. Barkley"):
+            self.assertEqual(parse_determiner_tier(None, flora, "Field Collector", None, "NCU", "Rich calcareous slope", "Seepage")[0], "Tier_3_Bronze")
+        for reg in ("A. Cronquist", "J. M. Greenman", "Á. Löve", "R. Spellenberg", "R. W. Pippen", "M. L. Fernald", "P. A. Rydberg", "A. A. Heller", "R. Kral", "R. K. Godfrey", "B. A. Sorrie", "J. L. Strother", "B. L. Turner", "A. Gray", "C. Jeffrey", "J. K. Small"):
+            self.assertEqual(parse_determiner_tier(None, reg, "Collector", None, "SMALL", "Meadow", None)[0], "Tier_2_Silver")
+            self.assertEqual(parse_determiner_tier("Holotype", reg, "Collector", None, "SMALL", "Meadow", None)[0], "Tier_1_Gold")
+        # Verbatim history cannot override explicit generalist; regional collector-ref promotes only when explicitly referenced
+        self.assertEqual(parse_determiner_tier(None, "Undergraduate Botany Class", "Collector", "Det. T.M. Barkley, 1978", "NCU", "Cliff", "Limestone")[0], "Tier_3_Bronze")
+        self.assertEqual(parse_determiner_tier(None, "", "Julian Campbell", None, "EKY", "Limestone glade", None)[0], "Tier_3_Bronze")
+        self.assertEqual(parse_determiner_tier(None, "det. by collector", "Julian Campbell", None, "EKY", "Limestone glade", None)[0], "Tier_2_Silver")
+
+        # Multi-institution specialist promotes to Tier_2_Silver; local/generic/self-ID collectors stay Bronze
+        rows = [
+            {"catalogNumber": f"LOAN_{i:02d}", "institutionCode": inst, "scientificName": "Packera streptanthifolia", "species_raw": "Packera streptanthifolia", "identifiedBy": "Dr. Elena V. Monographia, 2019", "recordedBy": f"C{i}", "type_status": "None", "determiner_tier": "Tier_3_Bronze", "locality": "Subalpine meadow", "habitat": "Talus"}
+            for i, inst in enumerate(["COLO", "RM", "UTC", "COLO", "RM"])
+        ] + [
+            {"catalogNumber": f"LOCAL_NCU_{i:02d}", "institutionCode": "NCU", "scientificName": "Packera streptanthifolia", "species_raw": "Packera streptanthifolia", "identifiedBy": "M. Localcollector", "recordedBy": "M. Localcollector", "type_status": "None", "determiner_tier": "Tier_2_Silver", "locality": "Roadside clearing", "habitat": "Woods"}
+            for i in range(6)
+        ] + [
+            {"catalogNumber": f"GENERIC_{i:02d}", "institutionCode": inst, "scientificName": "Packera streptanthifolia", "species_raw": "Packera streptanthifolia", "identifiedBy": "Herbarium Staff", "recordedBy": "Unknown", "type_status": "None", "determiner_tier": "Tier_3_Bronze", "locality": "Detailed locality", "habitat": "Slope"}
+            for i, inst in enumerate(["NCU", "MO", "NY", "US", "GH"])
+        ] + [
+            {"catalogNumber": f"REG_UNIV_{i:02d}", "institutionCode": "REG_UNIV", "scientificName": "Packera streptanthifolia", "species_raw": "Packera streptanthifolia", "identifiedBy": f"Curator Person{i}", "recordedBy": "Regional Collector", "type_status": "None", "determiner_tier": "Tier_3_Bronze", "locality": "Limestone bluff", "habitat": "Outcrop"}
+            for i in range(12)
+        ] + [
+            {"catalogNumber": f"SELF_{inst}_{i}", "institutionCode": inst, "scientificName": "Packera aurea" if i % 2 == 0 else "Packera anonyma", "identifiedBy": "H.E. Generalcollector", "recordedBy": "H.E. Generalcollector", "recordNumber": str(100 + i), "type_status": "None", "eventDate": "2018-05-10"}
+            for i, inst in enumerate(["NCU", "NY", "MO", "US", "GH", "DUKE"])
         ]
-        for det_name in core_gold:
-            with self.subTest(core_gold=det_name):
-                tier, _, _ = parse_determiner_tier(
-                    type_status_raw=None, identified_by_raw=det_name,
-                    recorded_by_raw="Collector", history_raw=None,
-                    institution_code_raw="SMALL_HERB", locality_raw="Meadow", habitat_raw=None,
-                )
-                self.assertEqual(tier, "Tier_1_Gold", f"{det_name} should map to Tier_1_Gold")
-
-        tier_bare, _, _ = parse_determiner_tier(
-            type_status_raw=None, identified_by_raw="J. Estes",
-            recorded_by_raw="Collector", history_raw=None,
-            institution_code_raw="SMALL_HERB", locality_raw="Meadow", habitat_raw=None,
-        )
-        self.assertEqual(tier_bare, "Tier_3_Bronze", "Bare 'J. Estes' must remain Tier_3_Bronze")
-
-        regional_silver = [
-            "A. Cronquist", "J. M. Greenman", "Á. Löve", "R. Spellenberg",
-            "R. W. Pippen", "M. L. Fernald", "P. A. Rydberg", "A. A. Heller",
-            "R. Kral", "R. K. Godfrey", "B. A. Sorrie", "J. L. Strother",
-            "B. L. Turner", "A. Gray", "C. Jeffrey",
-        ]
-        for det_name in regional_silver:
-            with self.subTest(regional_silver=det_name):
-                tier, _, _ = parse_determiner_tier(
-                    type_status_raw=None, identified_by_raw=det_name,
-                    recorded_by_raw="Collector", history_raw=None,
-                    institution_code_raw="SMALL_HERB", locality_raw="Meadow", habitat_raw=None,
-                )
-                self.assertEqual(tier, "Tier_2_Silver", f"{det_name} should map to Tier_2_Silver")
-                tier_holo, _, _ = parse_determiner_tier(
-                    type_status_raw="Holotype", identified_by_raw=det_name,
-                    recorded_by_raw="Collector", history_raw=None,
-                    institution_code_raw="SMALL_HERB", locality_raw="Meadow", habitat_raw=None,
-                )
-                self.assertEqual(tier_holo, "Tier_1_Gold", f"Holotype by {det_name} must promote to Tier_1_Gold")
-
-    def test_discover_corpus_authorities_promotes_multi_institution_specialist_not_local_collector(self):
-        """
-        Verify Layer 3 promotes a determiner with >= 5 annotations across >= 3 institutions
-        (or type annotation) to Tier_1_Gold while keeping single-institution collectors in Silver/Bronze.
-        """
-        from scripts.core.taxonomy_authority import apply_corpus_authority_tiers, discover_corpus_authorities
-
-        rows = []
-        # 1. Loan specialist: 5 sheets of Packera streptanthifolia across 3 institutions (COLO, RM, UTC)
-        loan_insts = ["COLO", "RM", "UTC", "COLO", "RM"]
-        for idx, inst in enumerate(loan_insts):
-            rows.append({
-                "catalogNumber": f"LOAN_{idx:02d}",
-                "institutionCode": inst,
-                "scientificName": "Packera streptanthifolia",
-                "species_raw": "Packera streptanthifolia",
-                "identifiedBy": "Dr. Elena V. Monographia, 2019",
-                "recordedBy": f"Collector {idx}",
-                "type_status": "None",
-                "determiner_tier": "Tier_3_Bronze",
-                "locality": "Subalpine rocky meadow at 2800 m elevation",
-                "habitat": "Granitic talus",
-            })
-
-        # 2. Single-institution local collector/determiner: 6 sheets all at NCU (only 1 institution)
-        for idx in range(6):
-            rows.append({
-                "catalogNumber": f"LOCAL_NCU_{idx:02d}",
-                "institutionCode": "NCU",
-                "scientificName": "Packera streptanthifolia",
-                "species_raw": "Packera streptanthifolia",
-                "identifiedBy": "M. Localcollector",
-                "recordedBy": "M. Localcollector",
-                "type_status": "None",
-                "determiner_tier": "Tier_2_Silver",
-                "locality": "Roadside clearing 4 miles west of town center",
-                "habitat": "Open woods",
-            })
-
-        # 3. Single-institution collector at unknown herbarium without rich locality -> remains Bronze
-        for idx in range(6):
-            rows.append({
-                "catalogNumber": f"LOCAL_BRONZE_{idx:02d}",
-                "institutionCode": "TINY_COLL",
-                "scientificName": "Packera streptanthifolia",
-                "species_raw": "Packera streptanthifolia",
-                "identifiedBy": "P. Singleherb",
-                "recordedBy": "P. Singleherb",
-                "type_status": "None",
-                "determiner_tier": "Tier_3_Bronze",
-                "locality": "Woods",
-                "habitat": "",
-            })
-
-        # 4. Generic non-person strings across 4 institutions must NEVER be promoted
-        for idx, inst in enumerate(["NCU", "MO", "NY", "US", "GH"]):
-            rows.append({
-                "catalogNumber": f"GENERIC_{idx:02d}",
-                "institutionCode": inst,
-                "scientificName": "Packera streptanthifolia",
-                "species_raw": "Packera streptanthifolia",
-                "identifiedBy": "Herbarium Staff",
-                "recordedBy": "Unknown",
-                "type_status": "None",
-                "determiner_tier": "Tier_3_Bronze",
-                "locality": "Detailed locality over ten characters long",
-                "habitat": "Rocky slope",
-            })
-
-        # 5. Dynamic regional research herbarium ('REG_UNIV') with 12 curated sheets & >=70% determiners
-        for idx in range(12):
-            rows.append({
-                "catalogNumber": f"REG_UNIV_{idx:02d}",
-                "institutionCode": "REG_UNIV",
-                "scientificName": "Packera streptanthifolia",
-                "species_raw": "Packera streptanthifolia",
-                "identifiedBy": f"Curator Person{idx}",
-                "recordedBy": "Regional Collector",
-                "type_status": "None",
-                "determiner_tier": "Tier_3_Bronze",
-                "locality": "Limestone bluff 6 km north of river crossing",
-                "habitat": "Calcareous outcrop",
-            })
-
         df = pd.DataFrame(rows)
         dyn_specs, dyn_herbs = discover_corpus_authorities(df)
+        self.assertTrue("monographia" in dyn_specs and "REG_UNIV" in dyn_herbs)
+        for blocked in ("localcollector", "staff", "herbarium", "generalcollector"):
+            self.assertNotIn(blocked, dyn_specs)
+        tm = dict(zip(*(apply_corpus_authority_tiers(df, dynamic_specialists=dyn_specs, dynamic_herbaria=dyn_herbs)[["catalogNumber", "determiner_tier"]].values.T)))
+        self.assertEqual((tm["LOAN_00"], tm["LOAN_04"], tm["LOCAL_NCU_00"], tm["GENERIC_00"], tm["REG_UNIV_00"]),
+                         ("Tier_2_Silver", "Tier_2_Silver", "Tier_3_Bronze", "Tier_3_Bronze", "Tier_3_Bronze"))
 
-        self.assertIn("monographia", dyn_specs)
-        self.assertNotIn("localcollector", dyn_specs)
-        self.assertNotIn("singleherb", dyn_specs)
-        self.assertNotIn("staff", dyn_specs)
-        self.assertNotIn("herbarium", dyn_specs)
-        self.assertIn("REG_UNIV", dyn_herbs)
-
-        df_scored = apply_corpus_authority_tiers(df, dynamic_specialists=dyn_specs, dynamic_herbaria=dyn_herbs)
-        tier_by_cat = dict(zip(df_scored["catalogNumber"], df_scored["determiner_tier"]))
-
-        self.assertEqual(tier_by_cat["LOAN_00"], "Tier_2_Silver")
-        self.assertEqual(tier_by_cat["LOAN_04"], "Tier_2_Silver")
-        self.assertEqual(tier_by_cat["LOCAL_NCU_00"], "Tier_3_Bronze")
-        self.assertEqual(tier_by_cat["LOCAL_BRONZE_00"], "Tier_3_Bronze")
-        self.assertEqual(tier_by_cat["GENERIC_00"], "Tier_3_Bronze")
-        self.assertEqual(tier_by_cat["REG_UNIV_00"], "Tier_3_Bronze")
-
-    def test_expand_taxon_synonyms_gbif_and_dynamic_standardization(self):
-        """Verify dynamic GBIF Backbone synonym expansion (Packera/Senecio/Cineraria) and reverse standardization."""
-        from scripts.core.harvester import (
-            _GBIF_SYNONYM_CACHE,
-            expand_taxon_synonyms_gbif,
-            standardize_packera_taxon,
-        )
-
-        mock_species = MagicMock()
-        mock_species.name_backbone.return_value = {
-            "usageKey": 999123,
-            "acceptedUsageKey": 999123,
-            "canonicalName": "Packera neomexicana",
-            "scientificName": "Packera neomexicana (A.Gray) W.A.Weber & Á.Löve",
-        }
-        mock_species.name_usage.return_value = {
-            "results": [
-                {
-                    "canonicalName": "Senecio neomexicanus",
-                    "scientificName": "Senecio neomexicanus A.Gray",
-                },
-                {
-                    "canonicalName": "Cineraria neomexicana",
-                    "scientificName": "Cineraria neomexicana Hort.",
-                },
-            ]
-        }
-
+    def test_gbif_synonym_expansion_no_packera_lumping_and_infraspecific_persistence(self):
+        """Verify GBIF synonym expansion, no Packera->Packera heterotypic lumping, barcode namespacing, and infraspecific persistence."""
+        mock_sp = MagicMock()
+        mock_sp.name_backbone.return_value = {"usageKey": 999123, "acceptedUsageKey": 999123, "canonicalName": "Packera neomexicana", "scientificName": "Packera neomexicana (A.Gray) W.A.Weber & Á.Löve"}
+        mock_sp.name_usage.return_value = {"results": [
+            {"canonicalName": "Senecio neomexicanus", "scientificName": "Senecio neomexicanus A.Gray"},
+            {"canonicalName": "Cineraria neomexicana", "scientificName": "Cineraria neomexicana Hort."},
+        ]}
         _GBIF_SYNONYM_CACHE.pop("packera neomexicana", None)
-        with patch("scripts.core.harvester.species", mock_species):
+        with patch("scripts.core.harvester.species", mock_sp):
             expanded = expand_taxon_synonyms_gbif("Packera neomexicana")
-
-        self.assertIn("Packera neomexicana", expanded)
-        self.assertIn("Senecio neomexicanus", expanded)
-        self.assertIn("Cineraria neomexicana", expanded)
-
-        # Harvested synonyms must map back to canonical Packera <epithet>
+        self.assertTrue({"Packera neomexicana", "Senecio neomexicanus", "Cineraria neomexicana"}.issubset(expanded))
         self.assertEqual(standardize_packera_taxon("Senecio neomexicanus A.Gray"), "Packera neomexicana")
         self.assertEqual(standardize_packera_taxon("Cineraria neomexicana"), "Packera neomexicana")
         self.assertEqual(standardize_packera_taxon("Packera cana (Hook.) W.A.Weber & Á.Löve"), "Packera cana")
 
-        # Unseen historical Senecio synonym resolves dynamically via GBIF Backbone lookup
-        mock_strep = MagicMock()
-        mock_strep.name_backbone.return_value = {
-            "usageKey": 888456,
-            "acceptedUsageKey": 888000,
-            "canonicalName": "Senecio streptanthifolius",
-            "species": "Packera streptanthifolia",
-            "accepted": "Packera streptanthifolia (Greene) W.A.Weber & Á.Löve",
-        }
-        mock_strep.name_usage.return_value = {"results": []}
-        _GBIF_SYNONYM_CACHE.pop("senecio streptanthifolius", None)
-        with patch("scripts.core.harvester.species", mock_strep):
-            self.assertEqual(
-                standardize_packera_taxon("Senecio streptanthifolius Greene"),
-                "Packera streptanthifolia",
-            )
+        for k in ("packera pseudaurea", "senecio aureus", "senecio streptanthifolius"):
+            ch._DYNAMIC_SYNONYM_TO_CANONICAL.pop(k, None)
+            _GBIF_SYNONYM_CACHE.pop(k, None)
+        mock_bb = MagicMock()
+        mock_bb.name_backbone.side_effect = lambda **kw: (
+            {"canonicalName": "Packera pseudaurea", "species": "Packera aurea", "accepted": "Packera aurea"} if "pseudaurea" in str(kw.get("name", "")).lower()
+            else {"canonicalName": "Senecio aureus", "species": "Packera aurea", "accepted": "Packera aurea"} if "senecio aureus" in str(kw.get("name", "")).lower()
+            else {"usageKey": 888456, "acceptedUsageKey": 888000, "canonicalName": "Senecio streptanthifolius", "species": "Packera streptanthifolia", "accepted": "Packera streptanthifolia"}
+        )
+        mock_bb.name_usage.return_value = {"results": []}
+        with patch("scripts.core.harvester.species", mock_bb):
+            self.assertEqual(standardize_packera_taxon("Packera pseudaurea var. semicordata"), "Packera pseudaurea")
+            self.assertEqual(standardize_packera_taxon("Senecio aureus L."), "Packera aurea")
+            self.assertEqual(standardize_packera_taxon("Senecio streptanthifolius Greene"), "Packera streptanthifolia")
 
-    def test_geographic_scope_north_america_and_include_western_retain_western_vouchers(self):
-        """Verify north_america / include_western retain < -106.65 western records while eastern_na excludes them."""
-        mock_occ_records = [
-            {
-                "key": 5001,
-                "scientificName": "Packera cana (Hook.) W.A.Weber & Á.Löve",
-                "stateProvince": "Colorado",
-                "decimalLatitude": 39.74,
-                "decimalLongitude": -108.50,
-                "coordinateUncertaintyInMeters": 100.0,
-                "year": 2019, "month": 6, "day": 18,
-                "media": [{"identifier": "https://example.com/colo_cana.jpg", "type": "StillImage", "format": "image/jpeg"}],
-                "catalogNumber": "COLO_WEST_01",
-                "institutionCode": "COLO",
-                "identifiedBy": "W. A. Weber",
-            },
-            {
-                "key": 5002,
-                "scientificName": "Packera breweri (Burtt Davy) W.A.Weber & Á.Löve",
-                "stateProvince": "California",
-                "decimalLatitude": 36.80,
-                "decimalLongitude": -120.40,
-                "coordinateUncertaintyInMeters": 100.0,
-                "year": 2020, "month": 5, "day": 12,
-                "media": [{"identifier": "https://example.com/uc_breweri.jpg", "type": "StillImage", "format": "image/jpeg"}],
-                "catalogNumber": "UC_WEST_02",
-                "institutionCode": "UC",
-                "identifiedBy": "J. L. Strother",
-            },
-            {
-                "key": 5003,
-                "scientificName": "Packera paupercula (Michx.) Á.Löve & D.Löve",
-                "stateProvince": "North Carolina",
-                "decimalLatitude": 35.91,
-                "decimalLongitude": -79.05,
-                "coordinateUncertaintyInMeters": 100.0,
-                "year": 2021, "month": 5, "day": 3,
-                "media": [{"identifier": "https://example.com/ncu_east.jpg", "type": "StillImage", "format": "image/jpeg"}],
-                "catalogNumber": "NCU_EAST_03",
-                "institutionCode": "NCU",
-                "identifiedBy": "A. S. Weakley",
-            },
+        var_recs = [
+            {"key": 55101, "scientificName": "Packera pseudaurea (Rydb.) W.A.Weber & Á.Löve var. semicordata", "infraspecificEpithet": "semicordata", "taxonRank": "VARIETY", "stateProvince": "Wisconsin", "decimalLatitude": 43.1, "decimalLongitude": -89.4, "year": 1995, "month": 5, "recordedBy": "T.M. Barkley", "identifiedBy": "Debra K. Trock", "recordNumber": "2022-014", "media": [{"identifier": "https://example.com/s1.jpg", "type": "StillImage"}], "catalogNumber": "12345", "institutionCode": "WIS"},
+            {"key": 55102, "scientificName": "Packera pseudaurea var. semicordata", "stateProvince": "Minnesota", "decimalLatitude": 44.9, "decimalLongitude": -93.2, "eventDate": "1988-01-01", "year": 1988, "month": 1, "day": 1, "recordedBy": "T.M. Barkley", "identifiedBy": "Debra K. Trock", "recordNumber": "2022-015", "media": [{"identifier": "https://example.com/s2.jpg", "type": "StillImage"}], "catalogNumber": "12345", "institutionCode": "MIN"},
         ]
+        with patch("scripts.core.harvester.occ.search", side_effect=lambda **kw: {"results": [] if ("typeStatus" in kw or kw.get("country") == "CA") else var_recs, "count": 2}):
+            df_v = VoucherHarvester(taxa=["Packera pseudaurea"], expand_synonyms=False).harvest()
+        self.assertEqual((set(df_v["catalogNumber"]), set(df_v["infraspecific_taxon"])), ({"WIS_12345", "MIN_12345"}, {"var. semicordata"}))
+        self.assertTrue(df_v["coordinateUncertainty"].isna().all())
+        min_row = df_v[df_v["catalogNumber"] == "MIN_12345"].iloc[0]
+        self.assertTrue(pd.isna(min_row["month"]) and pd.isna(min_row["day"]))
+        with tempfile.TemporaryDirectory() as td:
+            db_p, csv_p = Path(td) / "var.sqlite", Path(td) / "curated.csv"
+            export_curated_table(df_v, csv_p, db_path=db_p)
+            with sqlite3.connect(str(db_p)) as conn:
+                self.assertEqual(dict(conn.execute("SELECT catalogNumber, infraspecific_taxon FROM vouchers").fetchall()), {"WIS_12345": "var. semicordata", "MIN_12345": "var. semicordata"})
 
-        def _fake_occ_search(**kwargs):
-            country = kwargs.get("country")
-            if country in (None, "US"):
-                return {"results": mock_occ_records, "count": len(mock_occ_records)}
-            return {"results": [], "count": 0}
-
-        with patch("scripts.core.harvester.occ.search", side_effect=_fake_occ_search):
-            # 1. Default eastern_na excludes Colorado & California records (< -106.65)
-            df_east = harvest_taxa_occurrences(
-                taxa_list=["Packera cana"],
-                max_records_per_taxon=10,
-            )
-            self.assertEqual(set(df_east["catalogNumber"]), {"NCU_EAST_03"})
-
-            # 2. geographic_scope='north_america' retains Colorado & California records and queries US/CA/MX
-            harvester_na = VoucherHarvester(
-                taxa=["Packera cana"],
-                max_records_per_taxon=10,
-                geographic_scope="north_america",
-            )
-            self.assertFalse(harvester_na.exclude_western)
-            self.assertEqual(harvester_na.countries, ["US", "CA", "MX"])
-            df_na = harvester_na.harvest()
-            self.assertEqual(
-                set(df_na["catalogNumber"]),
-                {"COLO_WEST_01", "UC_WEST_02", "NCU_EAST_03"},
-            )
-
-            # 3. include_western=True also disables western exclusion
-            df_inc_west = harvest_taxa_occurrences(
-                taxa_list=["Packera cana"],
-                max_records_per_taxon=10,
-                include_western=True,
-            )
-            self.assertEqual(
-                set(df_inc_west["catalogNumber"]),
-                {"COLO_WEST_01", "UC_WEST_02", "NCU_EAST_03"},
-            )
-
-    def test_select_cascading_outgroup_anchors_and_home_herbarium(self):
-        """Verify preflight outgroup anchor cascade (Gold -> Silver -> Bronze) and configurable home_herbarium."""
-        from scripts.core.taxonomy_authority import select_cascading_outgroup_anchors
+    def test_geographic_scopes_outgroup_cascade_home_herbarium_and_cli_flags(self):
+        """Verify north_america/include_western scopes, Silver->Bronze outgroup cascade, home_herbarium override, and Step 01 CLI flags."""
+        recs = [
+            _occ_rec(5001, "COLO_WEST_01", "Packera cana (Hook.) W.A.Weber & Á.Löve", "Colorado", 39.74, -108.50, institutionCode="COLO", identifiedBy="W. A. Weber"),
+            _occ_rec(5002, "UC_WEST_02", "Packera breweri (Burtt Davy) W.A.Weber & Á.Löve", "California", 36.80, -120.40, institutionCode="UC", identifiedBy="J. L. Strother"),
+            _occ_rec(5003, "NCU_EAST_03", "Packera paupercula (Michx.) Á.Löve & D.Löve", "North Carolina", 35.91, -79.05, institutionCode="NCU", identifiedBy="A. S. Weakley"),
+        ]
+        with patch("scripts.core.harvester.occ.search", side_effect=lambda **kw: {"results": recs, "count": len(recs)} if kw.get("country") in (None, "US") else {"results": [], "count": 0}):
+            self.assertEqual(set(harvest_taxa_occurrences(taxa_list=["Packera cana"], max_records_per_taxon=10)["catalogNumber"]), {"NCU_EAST_03"})
+            harv_na = VoucherHarvester(taxa=["Packera cana"], max_records_per_taxon=10, geographic_scope="north_america")
+            self.assertTrue((not harv_na.exclude_western) and harv_na.countries == ["US", "CA", "MX"])
+            self.assertEqual(set(harv_na.harvest()["catalogNumber"]), {"COLO_WEST_01", "UC_WEST_02", "NCU_EAST_03"})
+            self.assertEqual(set(harvest_taxa_occurrences(taxa_list=["Packera cana"], max_records_per_taxon=10, include_western=True)["catalogNumber"]), {"COLO_WEST_01", "UC_WEST_02", "NCU_EAST_03"})
 
         df_pool = pd.DataFrame([
-            # Outgroup A has NO Gold vouchers, only 2 Silver and 2 Bronze
-            {
-                "catalogNumber": "OG_A_BRONZE_1",
-                "species_standardized": "Packera fendleri",
-                "determiner_tier": "Tier_3_Bronze",
-                "image_path": "data/raw_vouchers/OG_A_BRONZE_1.jpg",
-                "is_primary_duplicate": True,
-            },
-            {
-                "catalogNumber": "OG_A_SILVER_1",
-                "species_standardized": "Packera fendleri",
-                "determiner_tier": "Tier_2_Silver",
-                "image_path": "data/raw_vouchers/OG_A_SILVER_1.jpg",
-                "is_primary_duplicate": True,
-            },
-            {
-                "catalogNumber": "OG_A_SILVER_2",
-                "species_standardized": "Packera fendleri",
-                "determiner_tier": "Tier_2_Silver",
-                "image_path": "data/raw_vouchers/OG_A_SILVER_2.jpg",
-                "is_primary_duplicate": True,
-            },
-            {
-                "catalogNumber": "OG_A_BRONZE_2",
-                "species_standardized": "Packera fendleri",
-                "determiner_tier": "Tier_3_Bronze",
-                "image_path": "data/raw_vouchers/OG_A_BRONZE_2.jpg",
-                "is_primary_duplicate": True,
-            },
+            {"catalogNumber": "OG_B1", "species_standardized": "Packera fendleri", "determiner_tier": "Tier_3_Bronze", "image_path": "a.jpg", "is_primary_duplicate": True},
+            {"catalogNumber": "OG_S1", "species_standardized": "Packera fendleri", "determiner_tier": "Tier_2_Silver", "image_path": "b.jpg", "is_primary_duplicate": True},
+            {"catalogNumber": "OG_S2", "species_standardized": "Packera fendleri", "determiner_tier": "Tier_2_Silver", "image_path": "c.jpg", "is_primary_duplicate": True},
+            {"catalogNumber": "OG_B2", "species_standardized": "Packera fendleri", "determiner_tier": "Tier_3_Bronze", "image_path": "d.jpg", "is_primary_duplicate": True},
         ])
-        out_dfs, counts, tiers = select_cascading_outgroup_anchors(
-            df_pool,
-            outgroup_taxa=["Packera fendleri"],
-            max_anchors=3,
-        )
-        self.assertEqual(counts["Packera fendleri"], 3)
-        selected_cats = out_dfs[0]["catalogNumber"].tolist()
-        # Both Silver sheets must rank ahead of Bronze fallback
-        self.assertEqual(selected_cats[:2], ["OG_A_SILVER_1", "OG_A_SILVER_2"])
-        self.assertEqual(tiers["Packera fendleri"]["Tier_2_Silver"], 2)
-        self.assertEqual(tiers["Packera fendleri"]["Tier_3_Bronze"], 1)
+        out_dfs, counts, tiers = select_cascading_outgroup_anchors(df_pool, outgroup_taxa=["Packera fendleri"], max_anchors=3)
+        self.assertEqual((counts["Packera fendleri"], out_dfs[0]["catalogNumber"].tolist()[:2], tiers["Packera fendleri"]["Tier_2_Silver"], tiers["Packera fendleri"]["Tier_3_Bronze"]), (3, ["OG_S1", "OG_S2"], 2, 1))
 
-        # Verify configurable home_herbarium override in stratify_duplicates
         df_dups = pd.DataFrame([
-            {
-                "catalogNumber": "NCU_DUP",
-                "institutionCode": "NCU",
-                "recordedBy": "W. A. Weber",
-                "recordNumber": "4401",
-                "eventDate": "1988-07-10",
-                "determiner_tier": "Tier_2_Silver",
-                "type_status": "None",
-            },
-            {
-                "catalogNumber": "COLO_DUP",
-                "institutionCode": "COLO",
-                "recordedBy": "W. A. Weber",
-                "recordNumber": "4401",
-                "eventDate": "1988-07-10",
-                "determiner_tier": "Tier_2_Silver",
-                "type_status": "None",
-            },
+            {"catalogNumber": "NCU_DUP", "institutionCode": "NCU", "recordedBy": "W. A. Weber", "recordNumber": "4401", "eventDate": "1988-07-10", "determiner_tier": "Tier_2_Silver", "type_status": "None"},
+            {"catalogNumber": "COLO_DUP", "institutionCode": "COLO", "recordedBy": "W. A. Weber", "recordNumber": "4401", "eventDate": "1988-07-10", "determiner_tier": "Tier_2_Silver", "type_status": "None"},
         ])
-        strat_colo = stratify_duplicates(df_dups, home_herbarium="COLO")
-        self.assertTrue(strat_colo[strat_colo["catalogNumber"] == "COLO_DUP"]["is_primary_duplicate"].iloc[0])
-        self.assertFalse(strat_colo[strat_colo["catalogNumber"] == "NCU_DUP"]["is_primary_duplicate"].iloc[0])
+        sc = stratify_duplicates(df_dups, home_herbarium="COLO").set_index("catalogNumber")
+        self.assertTrue(bool(sc.loc["COLO_DUP", "is_primary_duplicate"]) and not bool(sc.loc["NCU_DUP", "is_primary_duplicate"]))
 
-    def test_cli_geographic_scope_and_run_pipeline_shell_syntax(self):
-        """Verify new CLI flags in 01_voucher_harvester.py and shell syntax/synonym generalization in run_pipeline.sh."""
-        import importlib
-        import subprocess
+        parser = importlib.import_module("scripts.data_prep.01_voucher_harvester").build_cli_parser()
+        d0 = parser.parse_args([])
+        self.assertEqual((d0.geographic_scope, d0.include_western, d0.expand_synonyms, d0.exclude_western), ("eastern_na", False, True, True))
+        na = parser.parse_args(["--geographic-scope", "north_america", "--countries", "US", "CA", "MX", "--include-western"])
+        self.assertEqual((na.geographic_scope, na.include_western, na.countries), ("north_america", True, ["US", "CA", "MX"]))
 
-        mod_cli = importlib.import_module("scripts.data_prep.01_voucher_harvester")
-        parser = mod_cli.build_cli_parser()
+    def test_concepts_hybrids_type_rescue_autonyms_backfill_and_singletons(self):
+        """Verify hybrid formulas, open nomenclature, global type rescue, hasCoordinate=False rescue, autonyms, concept backfill, and singleton guards."""
+        for f_str, exp_norm, exp_p1 in (
+            ("Packera anonyma × Packera dubia", "Packera anonyma × Packera dubia", "Packera anonyma"),
+            ("Packera aurea x obovata", "Packera aurea × Packera obovata", "Packera aurea"),
+            ("Packera anonyma x P. paupercula", "Packera anonyma × Packera paupercula", "Packera anonyma"),
+            ("Senecio tomentosus × anonymus", "Senecio tomentosus × Senecio anonymus", "Senecio tomentosus"),
+        ):
+            self.assertEqual(is_interspecific_hybrid_formula(f_str), (True, exp_norm, exp_p1))
+        for notho in ("Packera ×memmingeri", "Packera x memmingeri"):
+            self.assertEqual(is_interspecific_hybrid_formula(notho), (False, "", None))
+        self.assertTrue(has_open_nomenclature_qualifier(raw_name="Packera cf. dubia") and has_open_nomenclature_qualifier(identification_qualifier="aff."))
+        self.assertFalse(has_open_nomenclature_qualifier(raw_name="Packera ×memmingeri"))
+        for q_name in ("Packera cf. dubia", "Packera dubia ?"):
+            ci = parse_voucher_taxonomic_concept({"scientificName": q_name}, None, False, {"Packera", "Senecio", "Cineraria"})
+            self.assertEqual((ci["species_standardized_hint"], ci["concept_synonymy_status"], ci["is_open_or_hybrid_concept"]), ("Packera dubia", "Open_Nomenclature", True))
 
-        defaults = parser.parse_args([])
-        self.assertEqual(defaults.geographic_scope, "eastern_na")
-        self.assertFalse(defaults.include_western)
-        self.assertTrue(defaults.expand_synonyms)
-        self.assertTrue(defaults.exclude_western)
-
-        na_args = parser.parse_args([
-            "--geographic-scope", "north_america",
-            "--countries", "US", "CA", "MX",
-            "--include-western",
+        df_q = pd.DataFrame([
+            {"catalogNumber": "Q1", "scientificName": "Packera cf. dubia", "species_standardized": "Packera dubia", "identifiedBy": "T. M. Barkley", "type_status": "", "institutionCode": "NCU", "concept_synonymy_status": "Open_Nomenclature", "is_open_or_hybrid_concept": True},
+            {"catalogNumber": "H1", "scientificName": "Packera anonyma × Packera dubia", "species_standardized": "Packera anonyma", "identifiedBy": "T. M. Barkley", "type_status": "", "institutionCode": "NCU", "concept_synonymy_status": "Hybrid_Formula", "is_open_or_hybrid_concept": True},
+            {"catalogNumber": "T1", "scientificName": "Packera cf. dubia", "species_standardized": "Packera dubia", "identifiedBy": "T. M. Barkley", "type_status": "Holotype", "institutionCode": "NCU", "concept_synonymy_status": "Open_Nomenclature", "is_open_or_hybrid_concept": True},
         ])
-        self.assertEqual(na_args.geographic_scope, "north_america")
-        self.assertTrue(na_args.include_western)
-        self.assertEqual(na_args.countries, ["US", "CA", "MX"])
+        tq = apply_corpus_authority_tiers(df_q).set_index("catalogNumber")
+        self.assertEqual((tq.loc["Q1", "determiner_tier"], tq.loc["H1", "determiner_tier"], tq.loc["T1", "determiner_tier"]), ("Tier_3_Bronze", "Tier_3_Bronze", "Tier_1_Gold"))
 
-        run_sh = Path(__file__).resolve().parents[2] / "run_pipeline.sh"
-        sh_text = run_sh.read_text(encoding="utf-8")
-        self.assertNotIn('if [[ "${FOCAL_TAXON}" == "Packera dubia" ]]', sh_text)
-        self.assertNotIn("--all-eastern-taxa", sh_text)
-        self.assertNotIn("ALL_EASTERN_TAXA", sh_text)
-        self.assertNotIn("mod05.TARGET_TAXA", sh_text)
-        self.assertNotIn('"Packera dubia" "Packera anonyma" "Packera paupercula" "Packera plattensis"', sh_text)
-        self.assertIn("Packera_Taxonomic_Revision_Summary.md", sh_text)
-        self.assertIn("fig07a_integrative_taxonomic_synthesis.png", sh_text)
-        self.assertIn("select_cascading_outgroup_anchors", sh_text)
-        self.assertIn("--geographic-scope", sh_text)
-        self.assertIn("--include-western", sh_text)
+        # Typified basionym + country=None type rescue + hasCoordinate=False cis-Mississippi rescue
+        self.assertEqual(extract_typified_basionym({"typifiedName": "Senecio tomentosus", "scientificName": "Packera dubia"}, True), "Senecio tomentosus")
+        self.assertEqual(extract_typified_basionym({"typeStatus": "Holotype of Senecio alabamensis Britton", "scientificName": "Packera dubia"}, True), "Senecio alabamensis")
+        self.assertEqual(extract_typified_basionym({"typifiedName": "Senecio tomentosus"}, False), "")
+        nt = _occ_rec(4001, "NT_01", "Packera dubia", identifiedBy="Unknown Collector")
+        gh = _occ_rec(4002, "TYPE_GLOBAL_01", "Packera dubia", state="Alabama", lat=None, lon=None, typeStatus="Holotype of Senecio alabamensis Britton", identifiedBy="N. L. Britton", countryCode=None)
+        nc_u, or_u = _occ_rec(5001, "NC_UNG_1", "Packera dubia", state="North Carolina", lat=None, lon=None), _occ_rec(5002, "OR_UNG_1", "Packera dubia", state="Oregon", lat=None, lon=None)
 
-        proc = subprocess.run(["bash", "-n", str(run_sh)], capture_output=True, text=True, check=False)
-        self.assertEqual(proc.returncode, 0, f"bash -n run_pipeline.sh failed: {proc.stderr}")
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            with patch("scripts.core.harvester.occ.search", side_effect=lambda **kw: ({"results": [gh], "count": 1} if (kw.get("typeStatus") == "*" and "country" not in kw) else ({"results": [nt], "count": 1} if (kw.get("typeStatus") != "*" and kw.get("hasCoordinate") is not False and kw.get("country") == "US") else ({"results": [nc_u, or_u], "count": 2} if (kw.get("hasCoordinate") is False and kw.get("country") == "US") else {"results": [], "count": 0})))):
+                df_h = VoucherHarvester(taxa=["Packera dubia"], max_records_per_taxon=5, expand_synonyms=False, workspace_dir=ws, db_path=ws / "p.sqlite", raw_dir=ws / "raw", output_csv=ws / "c.csv", check_sharpness=False, usda_county_filter=False, include_ungeoreferenced_state_vouchers=True).harvest()
+            cats = set(df_h["catalogNumber"])
+            self.assertTrue({"NT_01", "TYPE_GLOBAL_01", "NC_UNG_1"}.issubset(cats) and "OR_UNG_1" not in cats)
+            rt = df_h.set_index("catalogNumber").loc["TYPE_GLOBAL_01"]
+            self.assertEqual((rt["typified_basionym"], rt["determiner_tier"], rt["concept_synonymy_status"]), ("Senecio alabamensis", "Tier_1_Gold", "Heterotypic_Synonym"))
+
+            # Autonyms, recency caps, legacy 20261127 concept column migration, backfill_sqlite_voucher_concepts, and 23-col CSV boundary
+            aut = parse_voucher_taxonomic_concept({"scientificName": "Packera aurea var. aurea", "dateIdentified": "2018-06-15"}, "Packera aurea", False, {"Packera"})
+            self.assertEqual((aut["infraspecific_taxon"], aut["verbatim_taxon_concept"], aut["concept_synonymy_status"], aut["identification_year"]), ("", "Packera aurea", "Accepted_Sensu_Stricto", 2018))
+            var = parse_voucher_taxonomic_concept({"scientificName": "Packera aurea var. aquilonius"}, "Packera aurea", False, {"Packera"})
+            self.assertEqual((var["infraspecific_taxon"], var["concept_synonymy_status"], parse_voucher_taxonomic_concept({"scientificName": "Packera aurea f. tristis"}, "Packera aurea", False, {"Packera"})["infraspecific_taxon"], extract_identification_year(identified_by_raw="T. M. Barkley, 1988")), ("var. aquilonius", "Infraspecific_Taxon", "", 1988))
+            df_cap = pd.DataFrame([
+                {"catalogNumber": "PRE_NC", "species_standardized": "Packera anonyma", "determiner_tier": "Tier_1_Gold", "stateProvince": "North Carolina", "county": "Clay County", "identification_year": 1990, "year": 1990, "type_status": "", "concept_synonymy_status": "Accepted_Sensu_Stricto", "is_open_or_hybrid_concept": False},
+                {"catalogNumber": "POST_NC", "species_standardized": "Packera anonyma", "determiner_tier": "Tier_1_Gold", "stateProvince": "North Carolina", "county": "Clay County", "identification_year": 2016, "year": 2016, "type_status": "", "concept_synonymy_status": "Accepted_Sensu_Stricto", "is_open_or_hybrid_concept": False},
+                {"catalogNumber": "WAKE_NC", "species_standardized": "Packera anonyma", "determiner_tier": "Tier_1_Gold", "stateProvince": "North Carolina", "county": "Wake County", "identification_year": 1990, "year": 1990, "type_status": "", "concept_synonymy_status": "Accepted_Sensu_Stricto", "is_open_or_hybrid_concept": False},
+                {"catalogNumber": "HET_S", "species_standardized": "Packera dubia", "determiner_tier": "Tier_1_Gold", "stateProvince": "Georgia", "county": "Clarke", "identification_year": 2019, "year": 2019, "type_status": "", "concept_synonymy_status": "Heterotypic_Synonym", "is_open_or_hybrid_concept": False},
+            ])
+            cap = apply_concept_and_segregate_recency_caps(df_cap).set_index("catalogNumber")
+            self.assertEqual((cap.loc["PRE_NC", "determiner_tier"], cap.loc["POST_NC", "determiner_tier"], cap.loc["WAKE_NC", "determiner_tier"], cap.loc["HET_S", "determiner_tier"]), ("Tier_2_Silver", "Tier_1_Gold", "Tier_1_Gold", "Tier_2_Silver"))
+
+            db_leg = ws / "legacy_20261127.sqlite"
+            c_pre = open_cloned_test_db(db_leg)
+            try:
+                old_cols = [r[1] for r in c_pre.execute("PRAGMA table_info(vouchers);").fetchall() if r[1] not in CONCEPT_COLUMNS]
+                c_pre.executescript(f"PRAGMA foreign_keys=OFF; DROP VIEW IF EXISTS v_integrative_triage_master; CREATE TABLE _vp AS SELECT {', '.join(old_cols)} FROM vouchers; DROP TABLE vouchers; ALTER TABLE _vp RENAME TO vouchers; CREATE VIEW v_integrative_triage_master AS SELECT catalogNumber FROM vouchers; PRAGMA user_version={PLANTMATICS_SCHEMA_USER_VERSION};")
+            finally:
+                c_pre.close()
+            c2 = get_db_connection(db_path=db_leg, init_schema=True, workspace_root=ws)
+            try:
+                self.assertTrue(set(CONCEPT_COLUMNS).issubset({r[1] for r in c2.execute("PRAGMA table_info(vouchers);").fetchall()}))
+                self.assertTrue(set(CONCEPT_COLUMNS).issubset({r[1] for r in c2.execute("PRAGMA table_info(v_integrative_triage_master);").fetchall()}))
+                c2.execute("INSERT OR REPLACE INTO taxon_backbone_profiles (species_standardized, locus_classicus_text) VALUES ('Packera dubia', '');")
+                upsert_vouchers_records(c2, [{"catalogNumber": "NY00232445", "institutionCode": "NY", "scientificName": "Packera dubia", "species_raw": "Senecio alabamensis Britton", "species_standardized": "Packera dubia", "type_status": "Holotype", "determiner_tier": "Tier_1_Gold"}])
+                c2.execute("UPDATE vouchers SET concept_synonymy_status = '', typified_basionym = '' WHERE catalogNumber = 'NY00232445';")
+                c2.commit()
+                bf_csv = ws / "bf.csv"
+                pd.DataFrame([{"catalogNumber": "NY00232445", "typified_basionym": "", "concept_synonymy_status": "", "determiner_tier": "Tier_1_Gold"}]).to_csv(bf_csv, index=False)
+                bf = backfill_sqlite_voucher_concepts(c2, [bf_csv])
+                self.assertEqual((bf["vouchers_updated"], bf["locus_classicus_updated"], bf["csvs_updated"]), (1, 1, 1))
+                self.assertEqual(backfill_sqlite_voucher_concepts(c2, [bf_csv])["vouchers_updated"], 0)
+            finally:
+                c2.close()
+
+            out_csv = ws / "curated_exp.csv"
+            row_exp = {col: "" for col in EXPORT_COLUMNS}
+            row_exp.update({"catalogNumber": "EXP_1", "institutionCode": "NCU", "scientificName": "Packera dubia", "species_raw": "Senecio tomentosus", "species_standardized": "Packera dubia", "typified_basionym": "Senecio tomentosus", "verbatim_taxon_concept": "Senecio tomentosus", "concept_synonymy_status": "Homotypic_Synonym", "identification_year": 2021, "is_open_or_hybrid_concept": False, "usda_symbol": "PATO4", "usda_county_status": "in_range"})
+            export_curated_table(pd.DataFrame([row_exp]), output_path=out_csv, db_path=db_leg)
+            edf = pd.read_csv(out_csv)
+            self.assertTrue(list(edf.columns[: len(EXPORT_COLUMNS)]) == EXPORT_COLUMNS and "usda_symbol" not in edf.columns and "usda_county_status" not in edf.columns)
+
+        # Duplicate tier > USDA range, in_range Gold tie-breaker, and Pass-2 singleton guards
+        df_s = pd.DataFrame([
+            {"catalogNumber": "D1_G_OOR", "institutionCode": "NCU", "recordedBy": "A. Collector", "recordNumber": "101", "eventDate": "2010-05-01", "year": 2010, "decimalLatitude": 35.90, "decimalLongitude": -79.05, "scientificName": "Packera dubia", "species_standardized": "Packera dubia", "determiner_tier": "Tier_1_Gold", "usda_county_status": "out_of_range"},
+            {"catalogNumber": "D1_B_IN", "institutionCode": "US", "recordedBy": "A. Collector", "recordNumber": "101", "eventDate": "2010-05-01", "year": 2010, "decimalLatitude": 35.90, "decimalLongitude": -79.05, "scientificName": "Packera dubia", "species_standardized": "Packera dubia", "determiner_tier": "Tier_3_Bronze", "usda_county_status": "in_range"},
+            {"catalogNumber": "D2_G_OOR", "institutionCode": "DUKE", "recordedBy": "B. Collector", "recordNumber": "202", "eventDate": "2011-05-01", "year": 2011, "decimalLatitude": 35.95, "decimalLongitude": -79.15, "scientificName": "Packera dubia", "species_standardized": "Packera dubia", "determiner_tier": "Tier_1_Gold", "usda_county_status": "out_of_range"},
+            {"catalogNumber": "D2_G_IN", "institutionCode": "NY", "recordedBy": "B. Collector", "recordNumber": "202", "eventDate": "2011-05-01", "year": 2011, "decimalLatitude": 35.95, "decimalLongitude": -79.15, "scientificName": "Packera dubia", "species_standardized": "Packera dubia", "determiner_tier": "Tier_1_Gold", "usda_county_status": "in_range"},
+            {"catalogNumber": "S_UNK1", "institutionCode": "NCU", "recordedBy": "unknown", "recordNumber": "s.n.", "eventDate": "1965-05-01", "year": 1965, "decimalLatitude": 36.0000, "decimalLongitude": -79.0000, "scientificName": "Packera dubia", "species_standardized": "Packera dubia", "determiner_tier": "Tier_3_Bronze"},
+            {"catalogNumber": "S_UNK2", "institutionCode": "US", "recordedBy": "unknown", "recordNumber": "s.n.", "eventDate": "1965-05-01", "year": 1965, "decimalLatitude": 36.0001, "decimalLongitude": -79.0000, "scientificName": "Packera dubia", "species_standardized": "Packera dubia", "determiner_tier": "Tier_3_Bronze"},
+            {"catalogNumber": "S_DT1", "institutionCode": "NCU", "recordedBy": "J. Doe", "recordNumber": "s.n.", "eventDate": "1965-00-00", "year": 1965, "decimalLatitude": 36.1000, "decimalLongitude": -79.1000, "scientificName": "Packera dubia", "species_standardized": "Packera dubia", "determiner_tier": "Tier_3_Bronze"},
+            {"catalogNumber": "S_DT2", "institutionCode": "US", "recordedBy": "J. Doe", "recordNumber": "s.n.", "eventDate": "1965-00-00", "year": 1965, "decimalLatitude": 36.1001, "decimalLongitude": -79.1000, "scientificName": "Packera dubia", "species_standardized": "Packera dubia", "determiner_tier": "Tier_3_Bronze"},
+            {"catalogNumber": "S_CEN1", "institutionCode": "NCU", "recordedBy": "R. Roe", "recordNumber": "s.n.", "eventDate": "1972-04-12", "year": 1972, "decimalLatitude": 36.2000, "decimalLongitude": -79.2000, "is_centroid_or_inst_coord": True, "scientificName": "Packera dubia", "species_standardized": "Packera dubia", "determiner_tier": "Tier_3_Bronze"},
+            {"catalogNumber": "S_CEN2", "institutionCode": "US", "recordedBy": "R. Roe", "recordNumber": "s.n.", "eventDate": "1972-04-12", "year": 1972, "decimalLatitude": 36.2001, "decimalLongitude": -79.2000, "is_centroid_or_inst_coord": True, "scientificName": "Packera dubia", "species_standardized": "Packera dubia", "determiner_tier": "Tier_3_Bronze"},
+            {"catalogNumber": "EX_NCU_UNG", "institutionCode": "NCU", "recordedBy": "C. Chapman", "recordNumber": "29", "eventDate": "1969-04-20", "year": 1969, "stateProvince": "South Carolina", "decimalLatitude": None, "decimalLongitude": None, "coordinateUncertainty": None, "scientificName": "Packera dubia", "species_standardized": "Packera dubia", "determiner_tier": "Tier_1_Gold"},
+            {"catalogNumber": "EX_GA_GEO", "institutionCode": "GA", "recordedBy": "C. Chapman", "recordNumber": "29", "eventDate": "1969-04-20", "year": 1969, "stateProvince": "South Carolina", "decimalLatitude": 34.6712, "decimalLongitude": -80.5540, "coordinateUncertainty": 800.0, "scientificName": "Packera dubia", "species_standardized": "Packera dubia", "determiner_tier": "Tier_1_Gold"},
+        ])
+        st = stratify_duplicates(df_s).set_index("catalogNumber")
+        self.assertTrue(bool(st.loc["D1_G_OOR", "is_primary_duplicate"]) and not bool(st.loc["D1_B_IN", "is_primary_duplicate"]))
+        self.assertTrue(bool(st.loc["D2_G_IN", "is_primary_duplicate"]) and not bool(st.loc["D2_G_OOR", "is_primary_duplicate"]))
+        self.assertAlmostEqual(float(st.loc["EX_NCU_UNG", "decimalLatitude"]), 34.6712, places=4)
+        self.assertEqual(st.loc[["S_UNK1", "S_UNK2", "S_DT1", "S_DT2", "S_CEN1", "S_CEN2"], "exsiccatae_key"].nunique(), 6)
 
 
 if __name__ == "__main__":

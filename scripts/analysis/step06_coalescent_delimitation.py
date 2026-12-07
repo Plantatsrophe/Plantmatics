@@ -348,7 +348,7 @@ def run_coalescent_delimitation(
 
         if paup_bin := resolve_bio_binary("paup"):
             logger.info("Detected external PAUP* binary (%s); running SVDquartets check alongside Python engine.", paup_bin)
-        if bpp_bin := resolve_bio_binary("bpp"):
+        if os.environ.get("PLANTMATICS_SKIP_BPP") != "1" and (bpp_bin := resolve_bio_binary("bpp")):
             logger.info("Detected external BPP binary (%s); executing MSC control & A00 validation.", bpp_bin)
 
         primary_spec = select_nucleotide_substitution_model(dict(zip(sids, seqs)), sids, alignment_name=primary_path.name)
@@ -365,7 +365,9 @@ def run_coalescent_delimitation(
         if len(set(svdq_lbls)) < 4 and intraspecific_mode and focal_taxon and cluster_map:
             cand_q = [cluster_map.get(sid, tx) if tx.strip().lower() == focal_taxon.strip().lower() else tx for sid, tx in zip(sids, taxa_labels)]
             if len(set(cand_q)) >= 4: svdq_lbls = cand_q
-        svdq_df = compute_svdquartets_support(a1, a2, svdq_lbls, sids, n_boot=200, seed=202611)
+        svdq_boot_cap = os.environ.get("PLANTMATICS_COALESCENT_BOOT_CAP", "").strip()
+        svdq_boot = min(200, max(10, int(svdq_boot_cap))) if svdq_boot_cap.isdigit() else 200
+        svdq_df = compute_svdquartets_support(a1, a2, svdq_lbls, sids, n_boot=svdq_boot, seed=202611)
         ploidy_by_taxon: Dict[str, int] = {}
         if parsed_samples_csv and parsed_samples_csv.is_file():
             for _, r_p in pd.read_csv(parsed_samples_csv, dtype=str, keep_default_na=False).iterrows():
