@@ -13,7 +13,7 @@ import os
 import sqlite3
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
@@ -28,6 +28,7 @@ from scripts.pipeline.step07_focal_cohort_utils import (
 )
 from scripts.pipeline.step07_focal_parent_run import _six_stage_run_ids
 from scripts.pipeline.step07_focal_report_writer import render_complex_resolution_markdown
+from scripts.pipeline.step07_monograph_reassignment_utils import EVICTED_QUARANTINE_SUBTYPES
 
 
 def _common_stage_tail(db_path: Optional[Path], threads: Optional[int]) -> List[str]:
@@ -46,7 +47,7 @@ def build_six_stage_commands(
     prefix: str,
     discovery_run_id: Optional[str] = None,
     geographic_scope: str = "eastern_na",
-    gold_anchors: int = 30,
+    gold_anchors: int = 75,
     spatial_thin_km: float = 15.0,
     threads: Optional[int] = None,
     gpu_batch_size: Optional[int] = None,
@@ -54,10 +55,13 @@ def build_six_stage_commands(
     skip_discovery: bool = False,
     skip_harvest: bool = False,
     gold_only: bool = False,
+    reassigned_from: Optional[str] = None,
+    extra_triage_sources: Sequence[str] = (),
 ) -> List[Tuple[str, str, List[str]]]:
     """Return ordered `(stage_label, run_id, argv)` tuples for the six-stage resolution funnel."""
     common_tail = _common_stage_tail(db_path, threads)
     gold_flag = ["--gold-only"] if gold_only else []
+    reass_flag = ["--reassigned-from", str(reassigned_from)] if (reassigned_from and str(reassigned_from).strip()) else []
     skip_all_dl = ["--skip-env-download", "--skip-cytology-download", "--skip-nwi-network", "--skip-backbone-download"]
     s2_dl_flags = (
         skip_all_dl
@@ -65,6 +69,7 @@ def build_six_stage_commands(
         else ["--skip-backbone-download"]
     )
     r1, r2, r3, r4, r5, r6 = _six_stage_run_ids(prefix, discovery_run_id=discovery_run_id)
+    cum_triage_src = ",".join(dict.fromkeys(str(s).strip() for s in (*extra_triage_sources, r1, r2) if str(s).strip()))
 
     stages: List[Tuple[str, str, List[str]]] = []
     if not skip_discovery:
@@ -98,6 +103,7 @@ def build_six_stage_commands(
         r1,
         "--gold-anchors",
         str(gold_anchors),
+        *reass_flag,
         *gold_flag,
         *s2_dl_flags,
         *common_tail,
@@ -117,7 +123,8 @@ def build_six_stage_commands(
         "--intraspecific-mode",
         "--exclude-misidentified",
         "--triage-source",
-        r2,
+        cum_triage_src,
+        *reass_flag,
         *gold_flag,
         *skip_all_dl,
         *common_tail,
@@ -138,7 +145,7 @@ def build_six_stage_commands(
         "--intraspecific-mode",
         "--exclude-misidentified",
         "--triage-source",
-        r2,
+        cum_triage_src,
         "--spatial-thin-km",
         f"{spatial_thin_km:g}",
         *(["--gold-only"] if gold_only else ["--determiner-tier", "gold_silver"]),
@@ -161,7 +168,7 @@ def build_six_stage_commands(
         "--intraspecific-mode",
         "--exclude-misidentified",
         "--triage-source",
-        r2,
+        cum_triage_src,
         "--spatial-thin-km",
         f"{spatial_thin_km:g}",
         "--gold-only",
@@ -274,7 +281,7 @@ def compile_complex_resolution_summary(
         r for r in s2_eval_rows
         if standardize_packera_taxon(str(r.get("species_standardized") or r.get("scientificName") or "")) == focal_std
     ] or s2_eval_rows
-    misid_calls = {"Misidentification_Reassign", "Misidentification_Severe"}
+    misid_calls = set(EVICTED_QUARANTINE_SUBTYPES)
     s2_misid_keys = {
         _row_otu_key(r)
         for r in s2_focal_rows

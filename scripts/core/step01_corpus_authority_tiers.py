@@ -65,7 +65,7 @@ def parse_determiner_tier(
       - Tier_1_Gold: Primary/secondary nomenclatural types or core Packera monographers.
       - Tier_1b_Author_Hypothesis: Study-author (J. Brandon Fuller) explicit determinations.
       - Tier_2_Silver: Regional/historical Senecioneae specialists, corpus-verified multi-herbarium
-        specialists, or major/dynamic research herbaria with rich locality and attributed determiner.
+        specialists, or Gold-corroborated exsiccatae duplicates.
       - Tier_3_Bronze: Unverified candidate collections, blank-identifiedBy sheets, or open/hybrid concepts.
     """
     type_status = "" if (type_status_raw is None or (isinstance(type_status_raw, float) and math.isnan(type_status_raw))) else str(type_status_raw).strip()
@@ -172,23 +172,10 @@ def parse_determiner_tier(
     if "[exsiccatae " in identified_by.lower():
         return "Tier_2_Silver", type_status_clean, identified_by_combined
 
-    dyn_herb_set = {str(h).strip().upper() for h in dynamic_herbaria if h} if dynamic_herbaria else set()
-    is_major_herbarium = (institution in MAJOR_HERBARIA_CODES) or (institution in dyn_herb_set)
-    has_rich_locality = len(locality) > 5 or len(habitat) > 3
-    eff_silver_det = "" if is_non_person_det else (recorded_by if (has_collector_ref and recorded_by) else identified_by)
-    silver_low = eff_silver_det.lower()
-    is_student_or_intern = bool(re.search(r"\b(?:student|undergrad(?:uate)?|intern|class|volunteer)\b", silver_low))
-    has_determiner = bool(
-        eff_silver_det
-        and not is_student_or_intern
-        and silver_low not in GENERIC_DETERMINER_TOKENS
-        and not _has_non_person_determination_token(eff_silver_det)
-        and len(normalize_determiner_surnames(eff_silver_det)) > 0
-    )
-
-    if is_major_herbarium and has_rich_locality and has_determiner:
-        return "Tier_2_Silver", type_status_clean, identified_by_combined
-
+    # Restrict Tier_2_Silver strictly to verified regional authorities, corpus-qualified
+    # multi-herbarium Packera determiners, and Gold-corroborated exsiccatae duplicates.
+    # General collector self-IDs and non-specialist institutional sheets route to Tier_3_Bronze.
+    _ = (institution, locality, habitat, dynamic_herbaria, is_non_person_det, has_collector_ref, recorded_by)
     return "Tier_3_Bronze", type_status_clean, identified_by_combined
 
 
@@ -300,10 +287,6 @@ def apply_corpus_authority_tiers(
     if not has_determiner_cols and "determiner_tier" in out.columns:
         return out
 
-    has_locality_cols = (
-        any(c in out.columns for c in ("_raw_locality", "locality", "verbatimLocality"))
-        and any(c in out.columns for c in ("_raw_habitat", "habitat"))
-    )
     has_date_id_cols = any(c in out.columns for c in ("_raw_date_identified", "dateIdentified", "date_identified_raw", "identification_year"))
 
     new_tiers: List[str] = []
@@ -345,17 +328,8 @@ def apply_corpus_authority_tiers(
             tier_eval = "Tier_3_Bronze"
         elif is_exsiccatae_transfer:
             tier_eval = "Tier_2_Silver"
-        elif prev_tier in {"Tier_1_Gold", "Tier_1b_Author_Hypothesis", "Tier_2_Silver"} and ex_gold and std_sp == ex_gold and tier_eval == "Tier_3_Bronze":
-            tier_eval = prev_tier
-        elif (
-            not has_locality_cols
-            and prev_tier == "Tier_2_Silver"
-            and tier_eval == "Tier_3_Bronze"
-            and not _is_missing_identified_by(id_raw)
-            and not _has_non_person_determination_token(id_raw)
-            and len(normalize_determiner_surnames(id_raw)) > 0
-        ):
-            tier_eval = "Tier_2_Silver"
+        elif ex_gold and std_sp == ex_gold and tier_eval == "Tier_3_Bronze":
+            tier_eval = prev_tier if prev_tier in {"Tier_1_Gold", "Tier_1b_Author_Hypothesis", "Tier_2_Silver"} else "Tier_2_Silver"
 
         if has_date_id_cols and tier_eval in {"Tier_1_Gold", "Tier_1b_Author_Hypothesis"} and not (ex_gold and std_sp == ex_gold) and t_rank_row == 0:
             inst_key = "" if (inst_raw is None or pd.isna(inst_raw)) else str(inst_raw).strip().upper()

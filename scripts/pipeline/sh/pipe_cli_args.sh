@@ -16,11 +16,12 @@ _pipe_init_defaults() {
   EXCLUDE_TAXA_RAW=()
   INTRASPECIFIC_MODE="false"
   INCLUDE_NOVEL_QUERIES=false
-  GOLD_ANCHORS=30
+  GOLD_ANCHORS=75
   GOLD_ONLY=false
   DETERMINER_TIER=""
   EXCLUDE_MISIDENTIFIED=false
   TRIAGE_SOURCE="ALL"
+  REASSIGNED_FROM=""
   GEOGRAPHIC_SCOPE=""
   INCLUDE_WESTERN=false
   COUNTRIES_RAW=()
@@ -98,9 +99,10 @@ Taxonomic Scope & Complex Discovery:
 Authority Tiering & Curation Filters:
   --gold-only                        Restrict active cohort to Nomenclatural Types and Tier_1_Gold vouchers
   --determiner-tier <TIER>           Restrict cohort to determiner authority tier (gold|silver|bronze or Tier_1_Gold)
-  --gold-anchors <N>                 Target Tier 1 Gold reference anchors per outgroup taxon (default: 30)
-  --exclude-misidentified            Prune vouchers flagged as Misidentification_Reassign in prior runs
+  --gold-anchors <N>                 Target Tier 1 Gold reference anchors per outgroup taxon (default: 75)
+  --exclude-misidentified            Prune vouchers flagged as Misidentification_Reassign or quarantined in prior runs
   --triage-source <SOURCE>           Source run ID(s) or ALL for --exclude-misidentified (default: ALL)
+  --reassigned-from <PATH|RUN_ID>    Inject verified inbound reassigned sheets from monograph ledger as Reassigned_Passive
 
 Geographic Scope & Spatial Sampling:
   --geographic-scope <SCOPE>         Geographic scope: eastern_na (default), north_america, or global
@@ -174,6 +176,8 @@ _pipe_consume_extra_arg() {
     --include-novel-queries) INCLUDE_NOVEL_QUERIES=true ;;
     --gold-anchors) GOLD_ANCHORS="$2"; _PIPE_SHIFT=2 ;;
     --gold-anchors=*) GOLD_ANCHORS="${1#*=}" ;;
+    --reassigned-from) REASSIGNED_FROM="$2"; _PIPE_SHIFT=2 ;;
+    --reassigned-from=*) REASSIGNED_FROM="${1#*=}" ;;
     --taxon|--taxa)
       _PIPE_SHIFT=1; shift
       while [[ $# -gt 0 && "$1" != -* ]]; do

@@ -66,7 +66,8 @@ compute_empirical_bayes_authority_weights <- function(
     }
   }
   is_open_hyb_non_type_ds <- .identify_open_or_hybrid_concept_mask(df) & !is_type_mask
-  act_mask[extralimital_ds | is_open_hyb_non_type_ds] <- FALSE
+  is_reass_ds <- .is_reassigned_passive_mask(df) & !is_type_mask
+  act_mask[extralimital_ds | is_open_hyb_non_type_ds | is_reass_ds] <- FALSE
   if (!has_explicit_active && mode == "active_passive") {
     gold_eb <- act_mask & (is_type_mask | (det_tier == "Tier_1_Gold"))
     for (tx_g in unique(taxa_vec[act_mask & !is.na(taxa_vec) & nzchar(taxa_vec)])) {
@@ -302,6 +303,6 @@ compute_empirical_bayes_authority_weights <- function(
     w_final[cap_cont$capped_mask] <- pmax(0.01, w_final[cap_cont$capped_mask])
     w_final[!cap_cont$capped_mask] <- pmax(0.5, pmin(3.0, w_final[!cap_cont$capped_mask]))
   }
-  w_final[extralimital_ds | is_open_hyb_non_type_ds] <- 0.0
+  w_final[extralimital_ds | is_open_hyb_non_type_ds | is_reass_ds] <- 0.0
   round(w_final, 6)
 }

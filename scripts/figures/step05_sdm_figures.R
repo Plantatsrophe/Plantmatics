@@ -126,12 +126,13 @@ render_step05c_sdm_suitability_png <- function(
   na_sf <- .load_na_sf_5070()
   adm_sf <- if (!is.null(na_sf$admin1)) na_sf$admin1 else na_sf$states
   water_bg <- ggplot2::theme(panel.background = ggplot2::element_rect(fill = "#EEF4F8", color = NA))
-  .app_q <- function(s, nq) if (is.finite(nq) && nq > 0L) paste0(s, sprintf("\n%d centroid/inst. non-types excluded", as.integer(nq))) else s
+  .app_q <- function(s, nq, ninb = 0L) { o <- if (is.finite(ninb) && ninb > 0L) paste0(s, sprintf(" [+%d inbound reassigned]", as.integer(ninb))) else s; if (is.finite(nq) && nq > 0L) paste0(o, sprintf("\n%d centroid/inst. non-types excluded", as.integer(nq))) else o }
+  .inb_mask_sdm <- function(d) if (!is.data.frame(d) || nrow(d) == 0L) logical(0) else ((if ("is_reassigned_inbound" %in% names(d)) tolower(trimws(as.character(d$is_reassigned_inbound))) %in% c("true", "1", "t", "yes") else rep(FALSE, nrow(d))) | (if ("determiner_tier" %in% names(d)) !is.na(d$determiner_tier) & trimws(as.character(d$determiner_tier)) == "Reassigned_Passive" else rep(FALSE, nrow(d))))
 
   build_suitability_panel <- function(r_info, pts_sub, title_expr, sub_txt = "", add_locator = FALSE) {
     r_df <- if (is.list(r_info) && is.data.frame(r_info$df)) r_info$df else data.frame()
     if (nrow(r_df) > 0L) r_df <- r_df[is.finite(r_df$x) & is.finite(r_df$y) & is.finite(r_df$suitability), , drop = FALSE]
-    occ_s <- .sdm_filter_occ(pts_sub); sub_u <- .app_q(sub_txt, occ_s$n_quarantined_non_type)
+    occ_s <- .sdm_filter_occ(pts_sub); sub_u <- .app_q(sub_txt, occ_s$n_quarantined_non_type, sum(.inb_mask_sdm(occ_s$clean_df)))
     is_proj <- is.list(r_info) && isTRUE(r_info$projected) && !is.null(adm_sf)
     if (nrow(r_df) > 0L) {
       clean_p <- .sdm_proj_xy(occ_s$clean_df, projected = is_proj)
@@ -148,6 +149,8 @@ render_step05c_sdm_suitability_png <- function(
         if (nrow(clean_p) > 0L) {
           cp_s <- if (nrow(clean_p) > 350L) clean_p[unique(round(seq(1L, nrow(clean_p), length.out = 350L))), , drop = FALSE] else clean_p
           p_m <- p_m + ggplot2::geom_point(data = cp_s, ggplot2::aes(x = .data$px, y = .data$py), shape = 1, size = if (nrow(clean_p) > 200L) 1.25 else 1.95, stroke = 0.60, color = "#FF6B00", alpha = if (nrow(clean_p) > 200L) 0.45 else 0.80, inherit.aes = FALSE)
+          inb_p <- clean_p[.inb_mask_sdm(clean_p), , drop = FALSE]
+          if (nrow(inb_p) > 0L) p_m <- p_m + ggplot2::geom_point(data = inb_p, ggplot2::aes(x = .data$px, y = .data$py), shape = 5L, fill = NA, size = 2.8, stroke = 0.85, color = "#0E7490", inherit.aes = FALSE)
         }
         p_m <- .sdm_overlay_types(p_m, clean_p, unc_p, "px", "py")
         bb_r <- c(xmin = vp$xlim[1L], xmax = vp$xlim[2L], ymin = vp$ylim[1L], ymax = vp$ylim[2L])

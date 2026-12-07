@@ -264,7 +264,7 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
     con <- tryCatch(connect_packera_db(read_only = TRUE, demo = FALSE), error = function(e) NULL)
     if (!is.null(con)) {
       rid <- resolve_packera_run_id()
-      rsel <- intersect(c("catalogNumber", "plant_individual_id", "species_standardized", "determiner_tier", "type_status", "is_type_specimen", "is_promoted_bronze", "spatial_balance_weight"), tryCatch(DBI::dbListFields(con, "run_active_cohort"), error = function(e) character(0)))
+      rsel <- intersect(c("catalogNumber", "plant_individual_id", "species_standardized", "determiner_tier", "type_status", "is_type_specimen", "is_promoted_bronze", "spatial_balance_weight", "original_portal_taxon", "reassignment_source_run_id", "reassignment_confidence", "is_reassigned_inbound"), tryCatch(DBI::dbListFields(con, "run_active_cohort"), error = function(e) character(0)))
       rrows <- if ("catalogNumber" %in% rsel) tryCatch(DBI::dbGetQuery(con, sprintf("SELECT %s FROM run_active_cohort WHERE run_id = $1 ORDER BY catalogNumber%s;", paste(rsel, collapse = ", "), if ("plant_individual_id" %in% rsel) ", plant_individual_id" else ""), params = list(rid)), error = function(e) NULL) else NULL
       vsel <- intersect(c("typified_basionym", "verbatim_taxon_concept", "concept_synonymy_status", "identification_year", "is_open_or_hybrid_concept", "is_centroid_or_inst_coord", "coord_quarantine_reason", "coordinateUncertainty"), tryCatch(DBI::dbListFields(con, "vouchers"), error = function(e) character(0)))
       vrows <- if (length(vsel) > 0L) tryCatch(DBI::dbGetQuery(con, sprintf("SELECT catalogNumber, %s FROM vouchers;", paste(vsel, collapse = ", "))), error = function(e) NULL) else NULL

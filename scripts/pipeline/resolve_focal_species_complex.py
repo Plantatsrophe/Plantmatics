@@ -107,7 +107,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--parent-run-id", default=None, help="Explicit parent run directory under runs/<PARENT_RUN_ID>/ (or monograph parent).")
     parser.add_argument("--discovery-run-id", default=None, help="Optional existing Stage 1 discovery run ID to reuse as Stage 2 triage source.")
     parser.add_argument("--geographic-scope", default="eastern_na", choices=("eastern_na", "north_america", "global"), help="Geographic scope (default: eastern_na).")
-    parser.add_argument("--gold-anchors", type=int, default=30, help="Target Tier 1 Gold / Silver anchors per neighbor taxon in Stage 2 (default: 30).")
+    parser.add_argument("--gold-anchors", type=int, default=75, help="Target Tier 1 Gold / Silver anchors per neighbor taxon in Stage 2 (default: 75).")
+    parser.add_argument("--reassigned-from", default=None, help="Optional monograph reassignment ledger CSV or run ID for passive inbound vouchers.")
+    parser.add_argument("--triage-source", default=None, help="Optional extra upstream triage run ID(s) comma-separated for Stage 3-5 cumulative eviction.")
     parser.add_argument("--spatial-thin-km", type=float, default=15.0, help="Spatial thinning distance in km for Stages 4 and 5 (default: 15.0).")
     parser.add_argument("-j", "--threads", type=int, default=None, help="CPU worker thread limit forwarded to run_pipeline.sh.")
     parser.add_argument("--gpu-batch-size", type=int, default=None, help="GPU inference batch size for Stage 1 LeafMachine3 segmentation.")
@@ -156,7 +158,8 @@ def _run_one_stage(
         statuses[rid] = "skipped_checkpoint"
         return 0
     print(f"\n=== Executing {st_label} ({rid}) ===", flush=True)
-    proc = subprocess.run(list(cmd), cwd=str(ws), check=False)
+    sub_env = {**os.environ, "PLANTMATICS_STAGE2_UNIFORM_PRIOR": "1"} if st_label == "Stage_2_Complex_Triage" else None
+    proc = subprocess.run(list(cmd), cwd=str(ws), check=False, **({"env": sub_env} if sub_env else {}))
     statuses[rid] = "completed" if proc.returncode == 0 else f"failed_{proc.returncode}"
     if proc.returncode != 0:
         print(f"[ERROR] {st_label} ({rid}) exited with non-zero status {proc.returncode}.", file=sys.stderr)
@@ -192,6 +195,8 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
         skip_discovery=args.skip_discovery,
         skip_harvest=args.skip_harvest,
         gold_only=args.gold_only,
+        reassigned_from=args.reassigned_from,
+        extra_triage_sources=tuple(t.strip() for t in (args.triage_source or "").split(",") if t.strip()),
     )
 
     if args.dry_run:

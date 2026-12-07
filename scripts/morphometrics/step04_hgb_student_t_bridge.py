@@ -9,13 +9,19 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import minimize_scalar
 from scipy.special import logsumexp
 from sklearn.covariance import OAS
 from sklearn.metrics import accuracy_score, balanced_accuracy_score, f1_score
 from sklearn.model_selection import StratifiedGroupKFold, StratifiedKFold
 
 from scripts.morphometrics.step04_hgb_parallel_utils import _fit_hgb_model, dispatch_step04_classify_tasks
+from scripts.morphometrics.step04_prior_free_bf_utils import (
+    _apply_temperature,
+    _calibrate_oof_and_all,
+    _fit_temperature,
+    build_prior_free_ensemble,
+    compute_rare_taxon_lr_alerts,
+)
 from scripts.morphometrics.step04_student_t_gmm import run_student_t_ecm_file
 
 
@@ -177,45 +183,6 @@ class FriedmanRDA:
         return np.exp(ll)
 
 
-def _fit_temperature(P: np.ndarray, y: np.ndarray) -> float:
-    """Fit scalar softmax temperature minimizing negative log-likelihood on training folds."""
-    if len(y) < 10:
-        return 1.0
-    lp = np.log(np.clip(P, 1e-12, 1.0))
-    idx = np.arange(len(y))
-    def _nll(t: float) -> float:
-        z = lp / t
-        z -= logsumexp(z, axis=1, keepdims=True)
-        return float(-np.mean(z[idx, y]))
-    res = minimize_scalar(_nll, bounds=(0.25, 4.0), method="bounded")
-    return float(res.x) if res.success and math.isfinite(res.x) else 1.0
-
-
-def _apply_temperature(P: np.ndarray, temp: float) -> np.ndarray:
-    """Apply positive temperature scaling to a probability matrix."""
-    z = np.log(np.clip(P, 1e-12, 1.0)) / max(float(temp), 1e-3)
-    z -= logsumexp(z, axis=1, keepdims=True)
-    return np.exp(z)
-
-
-def _calibrate_oof_and_all(
-    P_oof: np.ndarray, P_all: np.ndarray, act_idx: np.ndarray, y_act: np.ndarray,
-    splits: List[Tuple[np.ndarray, np.ndarray]], valid_mask: Optional[np.ndarray] = None,
-) -> Tuple[np.ndarray, np.ndarray]:
-    """Apply strictly leave-one-fold-out temperature scaling to active OOF and full scaling to passive rows."""
-    P_oof_c, P_all_c = P_oof.copy(), P_all.copy()
-    v_oof = np.all(np.isfinite(P_oof), axis=1) if valid_mask is None else valid_mask[act_idx]
-    v_all = np.all(np.isfinite(P_all), axis=1) if valid_mask is None else valid_mask
-    for tr, te in splits:
-        tr_v, te_v = tr[v_oof[tr]], te[v_oof[te]]
-        if len(te_v) > 0:
-            P_oof_c[te_v] = _apply_temperature(P_oof[te_v], _fit_temperature(P_oof[tr_v], y_act[tr_v]))
-    if np.any(v_all):
-        P_all_c[v_all] = _apply_temperature(P_all[v_all], _fit_temperature(P_oof[v_oof], y_act[v_oof]))
-    P_all_c[act_idx[v_oof]] = P_oof_c[v_oof]
-    return P_oof_c, P_all_c
-
-
 def _build_group_splits(
     y_int: np.ndarray, groups: np.ndarray, n_splits: int = 5, seed: int = 42,
     gathering_groups: Optional[np.ndarray] = None,
@@ -364,16 +331,21 @@ def run_classify_mode(args: argparse.Namespace) -> None:
         pred_loio = np.argmax(P_loio, axis=1)
         loio_acc, loio_bal = float(accuracy_score(y_act[sub_i], pred_loio)), float(balanced_accuracy_score(y_act[sub_i], pred_loio))
         loio_f1 = float(f1_score(y_act[sub_i], pred_loio, average="macro", zero_division=0))
+    P_hgb_oof_raw, P_hgb_all_raw = P_hgb_oof.copy(), P_hgb_all.copy()
     P_hgb_oof, P_hgb_all = _calibrate_oof_and_all(P_hgb_oof, P_hgb_all, act_idx, y_act, sp_splits)
     P_rda_oof, P_rda_all = _calibrate_oof_and_all(P_rda_oof, P_rda_all, act_idx, y_act, sp_splits)
 
     lda_cols = [f"lda_p_{k}" for k in range(g_cnt)]
+    P_lda_raw: Optional[np.ndarray] = None
+    P_lda: Optional[np.ndarray] = None
+    valid_lda: Optional[np.ndarray] = None
     if all(c in df.columns for c in lda_cols):
-        P_lda = df[lda_cols].apply(pd.to_numeric, errors="coerce").to_numpy(dtype=np.float64)
+        P_lda_raw = df[lda_cols].apply(pd.to_numeric, errors="coerce").to_numpy(dtype=np.float64)
+        P_lda = P_lda_raw.copy()
         valid_lda = np.all(np.isfinite(P_lda), axis=1) & (np.sum(P_lda, axis=1) > 0.5)
         if int(np.sum(valid_lda[act_idx])) >= 10:
             _, P_lda = _calibrate_oof_and_all(P_lda[act_idx], P_lda, act_idx, y_act, sp_splits, valid_mask=valid_lda)
-        P_ens = np.where(valid_lda[:, None], blend_w * P_hgb_all + (1.0 - blend_w) * P_lda, P_hgb_all)
+        P_ens = np.where(valid_lda[:, None], blend_w * P_hgb_all + (1.0 - blend_w) * np.nan_to_num(P_lda, nan=0.0), P_hgb_all)
     else:
         P_ens = P_hgb_all.copy()
     P_ens = np.clip(P_ens, 1e-12, 1.0)
@@ -381,34 +353,31 @@ def run_classify_mode(args: argparse.Namespace) -> None:
     is_oof_cal = np.zeros(n_all, dtype=np.int32)
     is_oof_cal[act_idx] = 1
 
-    # Calibrated OAS-Shrinkage Rare-Taxon Likelihood Ratio Alert (empirical OOF FPR <= 0.05)
+    lda_act_alpha = float(meta.get("lda_active_alpha", 0.0))
+    lda_pas_alpha = float(meta.get("lda_passive_alpha", alpha))
+    pf_res = build_prior_free_ensemble(
+        P_hgb_all_raw, P_lda_raw, valid_lda, act_idx, y_act, g_cnt,
+        hgb_alpha=alpha, lda_active_alpha=lda_act_alpha, lda_passive_alpha=lda_pas_alpha, blend_w=blend_w,
+        P_hgb_oof=P_hgb_oof_raw, splits=sp_splits,
+    )
+    P_pf_all, P_hgb_pf, P_lda_pf = pf_res["P_pf_all"], pf_res["P_hgb_pf"], pf_res["P_lda_pf"]
+
     ens_top = np.argmax(P_ens, axis=1)
     hgb_top = np.argmax(P_hgb_all, axis=1)
     rda_top = np.argmax(P_rda_all, axis=1)
-    rare_alert = np.zeros(n_all, dtype=np.int32)
-    rare_lr = np.ones(n_all, dtype=np.float64)
-    if rare_cls_idx:
-        r_mat = P_rda_all[:, rare_cls_idx]
-        best_r_loc = np.argmax(r_mat, axis=1)
-        best_r_cls = np.array([rare_cls_idx[j] for j in best_r_loc], dtype=np.int32)
-        p_r_all = r_mat[np.arange(n_all), best_r_loc]
-        p_prim_all = P_rda_all[np.arange(n_all), ens_top]
-        lr_raw = np.minimum(p_r_all / np.maximum(p_prim_all, 1e-6), 9999.0)
-        rare_lr = np.round(lr_raw, 4)
-        non_rare_a = ~np.isin(y_act, rare_cls_idx)
-        lr_thr, p_thr = 15.0, 0.80
-        if int(np.sum(non_rare_a)) >= 20:
-            nr_idx = act_idx[non_rare_a]
-            nr_cand = best_r_cls[nr_idx] != ens_top[nr_idx]
-            if float(np.mean(nr_cand & (p_r_all[nr_idx] >= p_thr) & (lr_raw[nr_idx] >= lr_thr))) > 0.05:
-                lr_thr = max(lr_thr, float(np.quantile(lr_raw[nr_idx], 0.96)))
-                p_thr = max(p_thr, float(np.quantile(p_r_all[nr_idx], 0.96)))
-        rare_alert = ((best_r_cls != ens_top) & (p_r_all >= p_thr) & (lr_raw >= lr_thr)).astype(np.int32)
+    pf_hgb_top = np.argmax(P_hgb_pf, axis=1)
+    ok_lda_pf = np.all(np.isfinite(P_lda_pf), axis=1)
+    pf_lda_top = np.where(ok_lda_pf, np.argmax(np.nan_to_num(P_lda_pf, nan=-1.0), axis=1), -1)
+    pf_lda_tx = [classes[i] if i >= 0 else "" for i in pf_lda_top]
+    pf_lda_pr = np.where(ok_lda_pf, P_lda_pf[np.arange(n_all), np.maximum(pf_lda_top, 0)], np.nan)
+    rare_alert, rare_lr = compute_rare_taxon_lr_alerts(P_rda_all, ens_top, y_act, act_idx, rare_cls_idx)
 
     P_ens_oof = np.full((n_all, g_cnt), np.nan, dtype=np.float64)
     P_ens_oof[act_idx] = P_ens[act_idx]
     out_dict: Dict[str, Any] = {
         "hgb_predicted_taxon": [classes[i] for i in hgb_top], "hgb_posterior_prob": np.round(P_hgb_all[np.arange(n_all), hgb_top], 5),
+        "pf_hgb_predicted_taxon": [classes[i] for i in pf_hgb_top], "pf_hgb_posterior_prob": np.round(P_hgb_pf[np.arange(n_all), pf_hgb_top], 5),
+        "pf_lda_predicted_taxon": pf_lda_tx, "pf_lda_posterior_prob": np.round(pf_lda_pr, 5),
         "ens_predicted_taxon": [classes[i] for i in ens_top], "ens_posterior_prob": np.round(P_ens[np.arange(n_all), ens_top], 5),
         "complex_local_taxon": [classes[i] for i in rda_top], "rare_taxon_lr_alert": rare_alert, "rare_taxon_lr_score": np.round(rare_lr, 4),
         "is_oof_calibrated": is_oof_cal,
@@ -416,6 +385,7 @@ def run_classify_mode(args: argparse.Namespace) -> None:
     for k in range(g_cnt):
         out_dict[f"ens_p_{k}"] = np.round(P_ens[:, k], 6)
         out_dict[f"oof_ens_p_{k}"] = np.round(P_ens_oof[:, k], 6)
+        out_dict[f"pf_p_{k}"] = np.round(P_pf_all[:, k], 6)
     pd.DataFrame(out_dict).to_csv(args.output_csv, index=False)
 
     summary = {

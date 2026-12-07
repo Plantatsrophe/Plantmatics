@@ -159,7 +159,7 @@ persist_step07_to_sqlite <- function(
   for (.bcol in intersect(c("cryptic_cluster_cohesion_pass", "cryptic_non_clinal_pass", "hybrid_zone_cohesion_pass", "is_completed_voucher"), names(ct_df))) {
     ct_df[[.bcol]] <- ifelse(is.na(ct_df[[.bcol]]), NA_integer_, as.integer(as.logical(ct_df[[.bcol]])))
   }
-  for (.fcol in intersect(c("tier0_abstention_flag", "is_multi_cytotype_taxon", "cytotype_reproductive_barrier_pass", "portal_metadata_lag_flag", "is_marginal_range_extension"), names(ct_df))) {
+  for (.fcol in intersect(c("tier0_abstention_flag", "is_multi_cytotype_taxon", "cytotype_reproductive_barrier_pass", "portal_metadata_lag_flag", "is_marginal_range_extension", "congener_core_capture"), names(ct_df))) {
     v_abs <- ct_df[[.fcol]]
     if (is.logical(v_abs)) {
       ct_df[[.fcol]] <- as.integer(v_abs)
@@ -186,7 +186,7 @@ persist_step07_to_sqlite <- function(
     out_i[ok_i] <- as.integer(round(v_num[ok_i]))
     ct_df[[.icol]] <- out_i
   }
-  for (.fcol in intersect(c("w_morph_simplex", "w_edaphic_simplex", "w_pheno_simplex", "w_geno_simplex", "geno_deme_weight_scale", "tier0_calibrated_prob", "deme_mahal_d2", "cluster_propagated_gdi", "wetland_fidelity_concordance"), names(ct_df))) {
+  for (.fcol in intersect(c("w_morph_simplex", "w_edaphic_simplex", "w_pheno_simplex", "w_geno_simplex", "geno_deme_weight_scale", "tier0_calibrated_prob", "deme_mahal_d2", "cluster_propagated_gdi", "wetland_fidelity_concordance", "bf_prior_free_vs_given", "p_prior_free_given"), names(ct_df))) {
     v_f <- ct_df[[.fcol]]
     v_num <- if (is.factor(v_f)) suppressWarnings(as.numeric(as.character(v_f))) else suppressWarnings(as.numeric(v_f))
     v_num[!is.finite(v_num)] <- NA_real_

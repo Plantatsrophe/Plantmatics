@@ -17,12 +17,22 @@ if (!exists("render_step07b_complex_network_png", mode = "function") || !exists(
 
 PACKERA_TREATMENT_PALETTE <- c(
   "Confirmed_Species" = "#0072B2", "Confirmed_Type_Control" = "#332288", "Subspecies_Ecotype" = "#009E73", "Ecophenotypic_Plasticity" = "#56B4E9", "Hybrid_Introgressant" = "#E69F00", "Putative_Cryptic_Species" = "#CC79A7",
-  "Type_Synonymy_Candidate" = "#882255", "Misidentification_Reassign" = "#D55E00", "Candidate_Novel_Species_CCS" = "#7C3AED", "Unconfirmed_Candidate_Species_UCS" = "#D97706", "Recommended_New_Species" = "#6D28D9", "Recommended_Infraspecific_Variety" = "#0D9488", "Conspecific_Morphological_Match" = "#475569"
+  "Type_Synonymy_Candidate" = "#882255", "Misidentification_Reassign" = "#D55E00", "Misidentification_Exclude_Ambiguous" = "#B91C1C", "Unsequenced_Intergrade_Quarantine" = "#C2410C", "Mixed_Herbarium_Mount_Quarantine" = "#64748B", "Inbound_Reassignment_Rejected" = "#991B1B",
+  "Candidate_Novel_Species_CCS" = "#7C3AED", "Unconfirmed_Candidate_Species_UCS" = "#D97706", "Recommended_New_Species" = "#6D28D9", "Recommended_Infraspecific_Variety" = "#0D9488", "Conspecific_Morphological_Match" = "#475569"
 )
 PACKERA_TREATMENT_HOLLOW_SHAPES <- c(
   "Confirmed_Species" = 1L, "Confirmed_Type_Control" = 5L, "Subspecies_Ecotype" = 2L, "Ecophenotypic_Plasticity" = 0L, "Hybrid_Introgressant" = 5L, "Putative_Cryptic_Species" = 6L,
-  "Type_Synonymy_Candidate" = 2L, "Misidentification_Reassign" = 6L, "Candidate_Novel_Species_CCS" = 8L, "Unconfirmed_Candidate_Species_UCS" = 0L, "Recommended_New_Species" = 8L, "Recommended_Infraspecific_Variety" = 2L, "Conspecific_Morphological_Match" = 1L
+  "Type_Synonymy_Candidate" = 2L, "Misidentification_Reassign" = 6L, "Misidentification_Exclude_Ambiguous" = 4L, "Unsequenced_Intergrade_Quarantine" = 9L, "Mixed_Herbarium_Mount_Quarantine" = 7L, "Inbound_Reassignment_Rejected" = 4L,
+  "Candidate_Novel_Species_CCS" = 8L, "Unconfirmed_Candidate_Species_UCS" = 0L, "Recommended_New_Species" = 8L, "Recommended_Infraspecific_Variety" = 2L, "Conspecific_Morphological_Match" = 1L
 )
+
+.is_inbound_reassigned_07 <- function(d) {
+  n_d <- if (is.data.frame(d)) nrow(d) else 0L
+  if (n_d == 0L) return(logical(0))
+  m1 <- if ("is_reassigned_inbound" %in% names(d)) tolower(trimws(as.character(d$is_reassigned_inbound))) %in% c("true", "1", "t", "yes") else rep(FALSE, n_d)
+  m2 <- if ("determiner_tier" %in% names(d)) trimws(as.character(d$determiner_tier)) == "Reassigned_Passive" else rep(FALSE, n_d)
+  (!is.na(m1) & m1) | (!is.na(m2) & m2)
+}
 
 .is_placeholder_taxon_07 <- function(x) { xv <- trimws(as.character(x)); is.na(xv) | !nzchar(xv) | grepl("^(Unknown|Packera[[:space:]]+sp\\.?([[:space:]]+nov\\.?)?)$", xv, ignore.case = TRUE) }
 
@@ -116,7 +126,11 @@ render_step07a_integrative_synthesis_png <- function(
     p_morph <- p_morph + ggplot2::scale_fill_manual(values = PACKERA_TREATMENT_PALETTE, drop = FALSE) + ggplot2::scale_shape_manual(values = fill_shp_07, drop = FALSE) +
       theme_packera_pub(base_size = 10.8) + ggplot2::theme(legend.position = "none") + ggplot2::labs(title = "A. Integrative Morphospace & Nomenclatural Type Baseline", subtitle = sub_a_sm, x = x_lbl, y = y_lbl)
   }
-  if (is.null(mont_a) && nrow(sub_m) > 0L && exists("add_nomenclatural_type_layer_gg", mode = "function")) p_morph <- add_nomenclatural_type_layer_gg(p_morph, sub_m, x_col = "mx", y_col = "my", show_uncertain_coord = FALSE)
+  if (is.null(mont_a) && nrow(sub_m) > 0L) {
+    inb_m <- sub_m[.is_inbound_reassigned_07(sub_m), , drop = FALSE]
+    if (nrow(inb_m) > 0L) p_morph <- p_morph + ggplot2::geom_point(data = inb_m, ggplot2::aes(x = .data$mx, y = .data$my), shape = 5L, fill = NA, size = 3.1, stroke = 0.85, color = "#0E7490", inherit.aes = FALSE, show.legend = FALSE)
+    if (exists("add_nomenclatural_type_layer_gg", mode = "function")) p_morph <- add_nomenclatural_type_layer_gg(p_morph, sub_m, x_col = "mx", y_col = "my", show_uncertain_coord = FALSE)
+  }
   if (has_multi_grp_a && exists("overlay_step07a_group_contours_gg", mode = "function")) p_morph <- overlay_step07a_group_contours_gg(p_morph, sub_m, active_taxa)
 
   lon_col <- if ("decimalLongitude" %in% names(tdf)) "decimalLongitude" else "longitude"
@@ -158,6 +172,8 @@ render_step07a_integrative_synthesis_png <- function(
         if (nrow(bg_g) > 2500L) bg_g <- bg_g[unique(round(seq(1L, nrow(bg_g), length.out = 2500L))), , drop = FALSE]
         if (nrow(bg_g) > 0L) pm <- pm + ggplot2::geom_point(data = bg_g, ggplot2::aes(x = .data$map_x, y = .data$map_y, fill = .data$treatment_call, shape = .data$treatment_call), size = if (nrow(pts_g) > PACKERA_HIGH_N_THRESHOLD) 1.4 else 2.1, stroke = 0.25, color = "#1E3A5F", alpha = if (nrow(pts_g) > PACKERA_HIGH_N_THRESHOLD) 0.28 else 0.45, inherit.aes = FALSE, show.legend = FALSE)
         if (nrow(fg_g) > 0L) pm <- pm + ggplot2::geom_point(data = fg_g, ggplot2::aes(x = .data$map_x, y = .data$map_y, fill = .data$treatment_call, shape = .data$treatment_call), size = 2.5, stroke = 0.45, alpha = 0.92, color = "#111827", inherit.aes = FALSE, show.legend = FALSE)
+        inb_g <- pts_g[.is_inbound_reassigned_07(pts_g), , drop = FALSE]
+        if (nrow(inb_g) > 0L) pm <- pm + ggplot2::geom_point(data = inb_g, ggplot2::aes(x = .data$map_x, y = .data$map_y), shape = 5L, fill = NA, size = 3.2, stroke = 0.85, color = "#0E7490", inherit.aes = FALSE, show.legend = FALSE)
         pm <- pm + ggplot2::scale_fill_manual(values = PACKERA_TREATMENT_PALETTE, drop = FALSE) + ggplot2::scale_shape_manual(values = fill_shp_07, drop = FALSE) + ggplot2::theme(legend.position = "none")
       }
       pts_type_all <- if (nrow(pts_g) > 0L && nrow(pts_unc) > 0L) rbind(pts_g, pts_unc) else if (nrow(pts_unc) > 0L) pts_unc else pts_g
@@ -283,6 +299,11 @@ render_step07a_integrative_synthesis_png <- function(
     bquote(bold("Step 07: Integrative Species Delimitation Across " ~ italic("Packera") ~ .(sprintf("Complexes (N = %d Taxa)", length(active_taxa)))))
   }
   cyto_sub_07a <- .build_cytology_fig_subtitle(df, exclude_placeholders = TRUE)
+  n_inb_07 <- sum(.is_inbound_reassigned_07(tdf))
+  if (n_inb_07 > 0L) {
+    inb_tag <- sprintf("[+%d inbound reassigned; hollow teal \u25c7]", n_inb_07)
+    cyto_sub_07a <- if (nzchar(cyto_sub_07a)) paste(cyto_sub_07a, inb_tag, sep = " | ") else inb_tag
+  }
   shared_leg_07 <- if (exists("build_step07a_shared_call_legend_gg", mode = "function")) build_step07a_shared_call_legend_gg(levels(tdf$treatment_call), show_type_note = TRUE) else NULL
   is_montage_lay <- !is.null(mont_a) && !is.null(mont_b); is_duo_map <- !is_montage_lay && !is.null(mont_b)
   ra <- if (!is.null(mont_a)) mont_a$n_rows else 2L; rb <- if (!is.null(mont_b)) mont_b$n_rows else 2L

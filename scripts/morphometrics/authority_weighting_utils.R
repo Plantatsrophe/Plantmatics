@@ -63,6 +63,7 @@ for (.auth_mod in c(
   "auth_type_shared_subspace.R",
   "auth_type_morph_control.R",
   "auth_osr_metrics.R",
+  "auth_misid_capture_utils.R",
   "auth_oof_cda_audit.R"
 )) {
   source(file.path(.auth_dir, .auth_mod), local = .load_env)

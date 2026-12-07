@@ -199,8 +199,8 @@ class TestEasternNAMonographCLI(unittest.TestCase):
             self.assertIn(parent_id, manifest_path.read_text(encoding="utf-8"))
             with open(master_csv, "r", encoding="utf-8", newline="") as fh:
                 reader = csv.DictReader(fh); fields = reader.fieldnames or []
-                self.assertEqual((len(fields), len(set(fields))), (25, 25))
-                for col in ("parent_run_id", "species_standardized", "median_coalescent_gdi", "public_backbone_clade", "n_tier0_abstained", "primary_verdict"):
+                self.assertEqual((len(fields), len(set(fields))), (29, 29))
+                for col in ("parent_run_id", "species_standardized", "n_phase_a_evicted", "n_stage2_evicted", "n_ambiguous_quarantined", "n_inbound_reassigned", "median_coalescent_gdi", "public_backbone_clade", "n_tier0_abstained", "primary_verdict"):
                     self.assertIn(col, fields)
                 self.assertGreaterEqual(len(list(reader)), 2)
             for md_file in parent_dir.rglob("*.md"):

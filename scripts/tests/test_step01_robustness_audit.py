@@ -132,7 +132,7 @@ class TestStep01RobustnessAudit(unittest.TestCase):
             tier_unk, _, _ = ta.parse_determiner_tier(
                 None, det_name, "Field Collector", None, "UNKNOWN_HERB", "Roadside", None
             )
-            self.assertEqual(tier_ncu, "Tier_2_Silver")
+            self.assertEqual(tier_ncu, "Tier_3_Bronze")
             self.assertEqual(tier_unk, "Tier_3_Bronze")
 
         for unspec_tok in ("non précisé", "non precise", "indéterminé", "sin determinar"):

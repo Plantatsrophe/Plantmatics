@@ -155,6 +155,23 @@ is_extralimital_or_conflicted_non_type <- function(df) {
   !is.na(cs) & (cs == "Heterotypic_Synonym")
 }
 
+.is_reassigned_passive_mask <- function(df) {
+  n <- if (is.null(df) || !is.data.frame(df)) 0L else nrow(df)
+  if (n == 0L) return(logical(0))
+  res <- rep(FALSE, n)
+  if ("determiner_tier" %in% names(df)) {
+    dt <- tolower(trimws(as.character(df$determiner_tier)))
+    res <- res | (!is.na(dt) & dt == "reassigned_passive")
+  }
+  if ("is_reassigned_inbound" %in% names(df)) {
+    ri <- df$is_reassigned_inbound
+    if (is.logical(ri)) res <- res | (!is.na(ri) & ri)
+    else if (is.numeric(ri) || is.integer(ri)) res <- res | (!is.na(ri) & ri != 0)
+    else res <- res | (tolower(trimws(as.character(ri))) %in% c("1", "1.0", "true", "t", "yes"))
+  }
+  res
+}
+
 .standardize_determiner_tier_vec <- function(df) {
   n <- nrow(df)
   if (n == 0L) return(character(0))
@@ -172,6 +189,10 @@ is_extralimital_or_conflicted_non_type <- function(df) {
   }
   if (any(t_info$is_type_specimen)) {
     out[t_info$is_type_specimen] <- "Tier_1_Gold"
+  }
+  is_reass <- .is_reassigned_passive_mask(df) & !t_info$is_type_specimen
+  if (any(is_reass)) {
+    out[is_reass] <- "Reassigned_Passive"
   }
   out
 }

@@ -37,8 +37,9 @@ def _add_curation_parity_args(subparser: argparse.ArgumentParser) -> None:
     """Attach run_pipeline.sh curation & complex-neighbor parity flags to a subparser."""
     subparser.add_argument("--gold-only", action="store_true", default=False, help="Restrict active cohort to Nomenclatural Types and Tier_1_Gold vouchers")
     subparser.add_argument("--determiner-tier", type=str, default=None, help="Restrict cohort to determiner authority tier (gold|silver|bronze or Tier_1_Gold)")
-    subparser.add_argument("--exclude-misidentified", action="store_true", default=False, help="Prune vouchers flagged as Misidentification_Reassign in prior runs")
+    subparser.add_argument("--exclude-misidentified", action="store_true", default=False, help="Prune vouchers flagged as Misidentification_Reassign or quarantined in prior runs")
     subparser.add_argument("--triage-source", dest="triage_source", action=_CommaAppendAction, default=None, help="Source run ID(s) or ALL for --exclude-misidentified")
+    subparser.add_argument("--reassigned-from", dest="reassigned_from", type=str, default=None, help="Path or run ID supplying verified inbound reassigned sheets as Reassigned_Passive")
     subparser.add_argument("--auto-neighbors", action="store_true", default=False, help="Append high-affinity neighbor taxa from Step 07 complex network output")
 
 

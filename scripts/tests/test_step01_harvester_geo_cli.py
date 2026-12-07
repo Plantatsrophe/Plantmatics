@@ -230,8 +230,8 @@ class TestDeterminerAuthorityStratification(unittest.TestCase):
         self.assertEqual(t_clean, "Holotype")
 
     def test_tier_2_major_herbarium_rich_locality(self):
-        """Major herbarium with rich locality and verified determiner maps to Tier_2_Silver."""
-        tier, t_clean, determiner = parse_determiner_tier(
+        """Non-specialist at a major herbarium maps to Tier_3_Bronze; regional flora authority maps to Tier_2_Silver."""
+        tier_gen, _, _ = parse_determiner_tier(
             type_status_raw=None,
             identified_by_raw="Botanist Jane",
             recorded_by_raw="Jane Collector",
@@ -240,7 +240,17 @@ class TestDeterminerAuthorityStratification(unittest.TestCase):
             locality_raw="Roadside embankment 5 miles north of Chapel Hill",
             habitat_raw="Granitic glade",
         )
-        self.assertEqual(tier, "Tier_2_Silver")
+        self.assertEqual(tier_gen, "Tier_3_Bronze")
+        tier_auth, _, _ = parse_determiner_tier(
+            type_status_raw=None,
+            identified_by_raw="Bruce A. Sorrie",
+            recorded_by_raw="Jane Collector",
+            history_raw=None,
+            institution_code_raw="NCU",
+            locality_raw="Roadside embankment 5 miles north of Chapel Hill",
+            habitat_raw="Granitic glade",
+        )
+        self.assertEqual(tier_auth, "Tier_2_Silver")
 
     def test_tier_3_bronze_unverified(self):
         """General collectors or unknown herbaria without rich ecology map to Tier_3_Bronze."""

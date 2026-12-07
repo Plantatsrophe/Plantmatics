@@ -50,6 +50,7 @@ _CANONICAL_CURATION_TRIAGE_COLS: Tuple[str, ...] = (
     "w_pheno_simplex", "w_geno_simplex", "geno_deme_weight_scale",
     "portal_metadata_lag_flag", "portal_lag_trigger_gate",
     "is_marginal_range_extension", "novel_entity_id",
+    "bf_prior_free_vs_given", "p_prior_free_given", "congener_core_capture",
 )
 
 _VOUCHERS_TMP_CREATE_SQL: str = """
@@ -239,6 +240,8 @@ def _rebuild_curation_triage_if_needed(
             w_pheno_simplex REAL, w_geno_simplex REAL, geno_deme_weight_scale REAL,
             portal_metadata_lag_flag INTEGER, portal_lag_trigger_gate TEXT,
             is_marginal_range_extension INTEGER, novel_entity_id TEXT,
+            bf_prior_free_vs_given REAL, p_prior_free_given REAL,
+            congener_core_capture INTEGER DEFAULT 0,
             PRIMARY KEY (run_id, catalogNumber, plant_individual_id),
             FOREIGN KEY (run_id) REFERENCES pipeline_runs(run_id) ON DELETE CASCADE
         );

@@ -38,6 +38,14 @@ for (.s05_hlp in c("step05a_overlap_polar_utils.R", "step05c_boyce_inset_utils.R
   grepl("^(lithic_outcrop_index|wetland_seepage_index|fine_soil_|fine_bedrock_|fine_cfvo|topo_)", as.character(vn)[1L])
 }
 
+.is_inbound_reassigned_05 <- function(d) {
+  n_d <- if (is.data.frame(d)) nrow(d) else 0L
+  if (n_d == 0L) return(logical(0))
+  m1 <- if ("is_reassigned_inbound" %in% names(d)) .step05_fig_bool01(d$is_reassigned_inbound, n_d) else rep(FALSE, n_d)
+  m2 <- if ("determiner_tier" %in% names(d)) !is.na(d$determiner_tier) & trimws(as.character(d$determiner_tier)) == "Reassigned_Passive" else rep(FALSE, n_d)
+  m1 | m2
+}
+
 render_step05a_ecological_niche_png <- function(
   df, srf_res = NULL, niche_res = NULL,
   out_plot_path = "outputs/figures/fig05a_ecological_niche_and_rf_importance.png",
@@ -128,10 +136,14 @@ render_step05a_ecological_niche_png <- function(
     xl_lbl <- if (exists("format_predictor_labels", mode = "function")) format_predictor_labels(vx_nm) else vx_nm
     yl_lbl <- if (exists("format_predictor_labels", mode = "function")) format_predictor_labels(vy_nm) else vy_nm
     ad_n <- add_adaptive_2d_layer_gg(ggplot2::ggplot(), sub_e, "ex", "ey", "plot_group", pal_map, shp_map, lbl_exprs, contour_level = 0.50, pad_frac = 0.10, overlay_types = TRUE, show_uncertain_coord = FALSE)
+    inb_e <- sub_e[.is_inbound_reassigned_05(sub_e), , drop = FALSE]
+    if (nrow(inb_e) > 0L) ad_n$plot <- ad_n$plot + ggplot2::geom_point(data = inb_e, ggplot2::aes(x = .data$ex, y = .data$ey), shape = 5L, fill = NA, size = 3.0, stroke = 0.80, color = "#0E7490", inherit.aes = FALSE, show.legend = FALSE)
     ord_key_05a <- if (exists("build_ordination_symbol_key_gg", mode = "function")) build_ordination_symbol_key_gg(sub_e, is_high_n = ad_n$is_high_n, show_uncertain_coord = FALSE) else NULL
+    sub_b_05a <- if (isTRUE(ad_n$is_high_n)) "Density backdrop + 50% core contours + species centroids + Types" else "Uncertainty-gated occurrences (hollow markers + 85% ellipses)"
+    if (nrow(inb_e) > 0L) sub_b_05a <- paste0(sub_b_05a, sprintf(" [+%d inbound reassigned]", nrow(inb_e)))
     ad_n$plot + theme_packera_pub(base_size = 11.2) +
       ggplot2::labs(title = "B. Realized Ecological Niche Space (Top-2 RF Predictors)",
-                    subtitle = if (isTRUE(ad_n$is_high_n)) "Density backdrop + 50% core contours + species centroids + Types" else "Uncertainty-gated occurrences (hollow markers + 85% ellipses)",
+                    subtitle = sub_b_05a,
                     x = xl_lbl, y = yl_lbl) + ggplot2::theme(legend.position = "none")
   } else ggplot2::ggplot() + theme_packera_pub(base_size = 11.0) + ggplot2::labs(title = "B. Ecological Niche Space")
 
@@ -192,12 +204,14 @@ render_step05a_ecological_niche_png <- function(
   mid_05a <- if (!is.null(leg_05a) && !is.null(ord_key_05a)) (leg_05a / ord_key_05a) + patchwork::plot_layout(heights = c(1.0, 0.30)) else leg_05a
   leg_h_05a <- 0.26 + 0.055 * ceiling(length(active_groups) / 4.0)
   dyn_h_05a <- max(13.0, 8.2 + 0.32 * length(active_groups))
+  n_inb_05a <- sum(.is_inbound_reassigned_05(vdf))
+  sub_05a_top <- if (n_inb_05a > 0L) sprintf("[+%d inbound reassigned; hollow teal \u25c7]", n_inb_05a) else NULL
   plate_05a <- if (!is.null(mid_05a)) {
     ((p_imp | p_niche) / mid_05a / (p_edaph | p_schoener)) + patchwork::plot_layout(heights = c(1.04, leg_h_05a, 1.02)) +
-      patchwork::plot_annotation(title = "Step 05: Spatial Block-CV Niche Modeling, Rhizosphere Pedology & Niche Overlap", theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 13.4)))
+      patchwork::plot_annotation(title = "Step 05: Spatial Block-CV Niche Modeling, Rhizosphere Pedology & Niche Overlap", subtitle = sub_05a_top, theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 13.4), plot.subtitle = ggplot2::element_text(size = 10.0, color = "#0E7490")))
   } else {
     ((p_imp | p_niche) / (p_edaph | p_schoener)) +
-      patchwork::plot_annotation(title = "Step 05: Spatial Block-CV Niche Modeling, Rhizosphere Pedology & Niche Overlap", theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 13.4)))
+      patchwork::plot_annotation(title = "Step 05: Spatial Block-CV Niche Modeling, Rhizosphere Pedology & Niche Overlap", subtitle = sub_05a_top, theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 13.4), plot.subtitle = ggplot2::element_text(size = 10.0, color = "#0E7490")))
   }
   res_05a <- save_packera_png_300(plate_05a, file.path(fdir, "fig05a_ecological_niche_and_rf_importance.png"), width = 14.6, height = dyn_h_05a, also_copy_to = out_plot_path)
   if (isTRUE(render_fig05d) && exists("render_step05d_substrate_niche_png", mode = "function")) {
@@ -256,7 +270,8 @@ render_step05b_hopkins_phenology_png <- function(
   b_lat <- .pick_scalar(baseline_info, c("slope", "slope_lat"))
   b_yr <- .pick_scalar(baseline_info, c("slope_year", "b_year"))
   sel_mod <- if (is.list(baseline_info) && !is.null(baseline_info$selected_model) && nzchar(trimws(as.character(baseline_info$selected_model)[1L]))) trimws(as.character(baseline_info$selected_model)[1L]) else ""
-  hop_sub <- paste(c(sprintf("Verified anthesis N = %d", nrow(sub_p)), if (nzchar(sel_mod)) gsub("_", " ", sel_mod) else NULL,
+  n_inb_05b <- sum(.is_inbound_reassigned_05(sub_p))
+  hop_sub <- paste(c(sprintf("Verified anthesis N = %d", nrow(sub_p)), if (n_inb_05b > 0L) sprintf("[+%d inbound reassigned]", n_inb_05b) else NULL, if (nzchar(sel_mod)) gsub("_", " ", sel_mod) else NULL,
                      if (is.finite(b_lat)) sprintf("Slope = %+.2f d/\u00b0N", b_lat) else NULL, if (is.finite(b_yr)) sprintf("Secular = %+.3f d/yr", b_yr) else NULL), collapse = " | ")
 
   p_lat <- if (nrow(sub_lat) >= 2L) {

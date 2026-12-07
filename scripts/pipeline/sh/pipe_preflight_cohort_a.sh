@@ -43,12 +43,11 @@ from scripts.core.step01_novel_query_utils import (
     NOVEL_CONCEPT_STATUS, NOVEL_SPECIES_LABEL, apply_curated_overrides_and_g1_rerouting, attach_routed_novel_queries,
 )
 from scripts.core.taxonomy_authority import select_cascading_outgroup_anchors, spatially_balance_and_thin_vouchers
-
-ALLOWED_TREATMENT_SUBTYPES = {
-    'Confirmed_Species', 'Confirmed_Type_Control', 'Type_Synonymy_Candidate',
-    'Hybrid_Introgressant', 'Subspecies_Ecotype', 'Ecophenotypic_Plasticity', 'Putative_Cryptic_Species',
-    'Candidate_Novel_Species_CCS', 'Unconfirmed_Candidate_Species_UCS', 'Conspecific_Morphological_Match',
-}
+from scripts.pipeline.step07_monograph_reassignment_utils import (
+    ALLOWED_TREATMENT_SUBTYPES,
+    inject_passive_reassigned_vouchers,
+    resolve_triage_evictions,
+)
 
 tier_map = {
     'tier_1_gold': 'Tier_1_Gold', 'gold': 'Tier_1_Gold', 'tier_1': 'Tier_1_Gold', 'tier1': 'Tier_1_Gold', '1': 'Tier_1_Gold',
@@ -166,6 +165,7 @@ df = apply_corpus_authority_tiers(df)
 
 eff_geo_scope = (sys.argv[24] if len(sys.argv) > 24 else 'eastern_na').strip().lower() or 'eastern_na'
 inc_west_pf = (sys.argv[25] if len(sys.argv) > 25 else 'false').strip().lower() == 'true'
+reassigned_from_raw = (sys.argv[26] if len(sys.argv) > 26 else '').strip()
 has_geo_cols = (
     ('stateProvince' in df.columns and df['stateProvince'].astype(str).str.strip().replace({'nan': '', 'None': ''}).ne('').any())
     or ('decimalLongitude' in df.columns and pd.to_numeric(df['decimalLongitude'], errors='coerce').notna().any())
@@ -250,158 +250,31 @@ if g1_dna_cats_up and 'exsiccatae_key' in df.columns and 'catalogNumber' in df.c
 
 misidentified_cats = set()
 flagged_ramets = set()
-triaged_pids_by_cat = {}
-misid_pids_by_cat = {}
+rejected_inbound_cats_up = set()
+triage_files = []
 if exclude_misidentified:
-    tokens = [t.strip() for t in (triage_source_raw or 'ALL').split(',') if t.strip()]
-    if not tokens:
-        tokens = ['ALL']
-
+    # Unified Step 07 quarantine eviction (Misidentification_Reassign, ambiguous, intergrade, mixed mount) without 0.85 gate
     self_run_id = resolve_canonical_run_id(run_dir=run_dir, explicit_run_id=os.environ.get('RUN_ID') or None, workspace_root=root_data.parent)
-    db_run_count = 0
-    if non_demo_pf and Path(target_db_path).is_file():
-        try:
-            conn_mis = get_db_connection(db_path=target_db_path, init_schema=True, workspace_root=root_data.parent)
-            try:
-                _db_tbls = {r[0] for r in conn_mis.execute('SELECT name FROM sqlite_master WHERE type=?', ('table',)).fetchall()}
-                if 'curation_triage' in _db_tbls:
-                    _tri_cols = {r[1] for r in conn_mis.execute('PRAGMA table_info(curation_triage)').fetchall()}
-                    if {'run_id', 'catalogNumber', 'taxonomic_treatment_subtype'}.issubset(_tri_cols):
-                        _all_rids = [
-                            str(r[0]).strip()
-                            for r in conn_mis.execute('SELECT DISTINCT run_id FROM curation_triage WHERE TRIM(COALESCE(run_id, ?)) != ?', ('', '')).fetchall()
-                            if r[0] is not None and str(r[0]).strip()
-                        ]
-                        _is_all_tok = any(t.upper() in ('ALL', '*') for t in tokens)
-                        _tok_cands = set()
-                        _single_seg_cands = set()
-                        if not _is_all_tok:
-                            for tok in tokens:
-                                _tp = Path(tok)
-                                _base_tok = str(_tp.parents[2]) if (_tp.name == 'triage_queue.csv' and len(_tp.parts) >= 4) else tok
-                                _tn = resolve_canonical_run_id(explicit_run_id=_base_tok, workspace_root=root_data.parent)
-                                if _tn:
-                                    _tok_cands.add(_tn)
-                                    if '/' not in _tn:
-                                        _single_seg_cands.add(_tn)
-                                else:
-                                    _t_raw = _base_tok.strip().rstrip('/')
-                                    _tok_cands.add(_t_raw)
-                                    if '/' not in _t_raw and '\\' not in _t_raw:
-                                        _single_seg_cands.add(_t_raw)
-                        _matched_rids = []
-                        for _rid in _all_rids:
-                            if self_run_id and (_rid == self_run_id or _rid.startswith(self_run_id + '/')):
-                                continue
-                            if _is_all_tok:
-                                _matched_rids.append(_rid)
-                            elif any(_rid == _tc or _rid.startswith(_tc + '/') for _tc in _tok_cands if _tc) or any(_rid == _sc or _rid.endswith('/' + _sc) for _sc in _single_seg_cands if _sc):
-                                _matched_rids.append(_rid)
-                        db_run_count = len(_matched_rids)
-                        if _matched_rids:
-                            _pid_expr = 'COALESCE(plant_individual_id, 0)' if 'plant_individual_id' in _tri_cols else '0'
-                            _cda_expr = 'cda_posterior_prob' if 'cda_posterior_prob' in _tri_cols else 'NULL'
-                            _rat_expr = 'COALESCE(synthesis_rationale, "")' if 'synthesis_rationale' in _tri_cols else '""'
-                            _ph_rids = ','.join('?' for _ in _matched_rids)
-                            for _cat_r, _pid_r, _sub_r, _cda_r, _rat_r in conn_mis.execute(
-                                f'SELECT catalogNumber, {_pid_expr}, taxonomic_treatment_subtype, {_cda_expr}, {_rat_expr} FROM curation_triage WHERE run_id IN ({_ph_rids})',
-                                tuple(_matched_rids),
-                            ).fetchall():
-                                _cs = '' if _cat_r is None else str(_cat_r).strip()
-                                if not _cs: continue
-                                _pi, _ss, _rt = _norm_pid(_pid_r), ('' if _sub_r is None else str(_sub_r).strip()), str(_rat_r or '')
-                                _cp = float(_cda_r) if (_cda_r is not None and str(_cda_r).strip() not in ('', 'None', 'NA', 'nan')) else None
-                                _hc_ok = (_cp is None or not math.isfinite(_cp) or _cp >= 0.85 or _cs.upper() in g1_dna_cats_up or any(k in _rt for k in ('Independent Genomic', 'Exsiccatae', 'Extralimital')))
-                                triaged_pids_by_cat.setdefault(_cs, set()).add(_pi)
-                                if (_ss == 'Misidentification_Reassign' and _hc_ok) or (_ss != '' and _ss != 'Misidentification_Reassign' and _ss not in ALLOWED_TREATMENT_SUBTYPES):
-                                    misid_pids_by_cat.setdefault(_cs, set()).add(_pi); flagged_ramets.add((_cs, _pi))
-            finally:
-                conn_mis.close()
-        except Exception:
-            db_run_count = 0
-
-    runs_candidates = [root_data.parent / 'runs', Path.cwd() / 'runs', run_dir.parent]
-    runs_base = next(
-        (rc for rc in runs_candidates if rc.is_dir() and any(rc.glob('**/data/tables/triage_queue.csv'))),
-        next((rc for rc in runs_candidates if rc.is_dir()), run_dir.parent),
-    )
-    triage_files = []
-    seen_resolved = set()
-    self_triage = (run_dir / 'data' / 'tables' / 'triage_queue.csv').resolve()
-
-    for tok in tokens:
-        if tok.upper() in ('ALL', '*'):
-            for p in sorted(runs_base.glob('**/data/tables/triage_queue.csv')):
-                rp = p.resolve()
-                if rp != self_triage and rp not in seen_resolved and p.is_file() and p.stat().st_size > 0:
-                    seen_resolved.add(rp)
-                    triage_files.append(p)
-        else:
-            tok_norm = resolve_canonical_run_id(explicit_run_id=tok, workspace_root=root_data.parent)
-            cand_paths = [Path(tok), Path(tok) / 'data' / 'tables' / 'triage_queue.csv', runs_base / tok / 'data' / 'tables' / 'triage_queue.csv', root_data.parent / 'runs' / tok / 'data' / 'tables' / 'triage_queue.csv', Path.cwd() / 'runs' / tok / 'data' / 'tables' / 'triage_queue.csv']
-            if tok_norm and tok_norm != tok:
-                cand_paths.extend([runs_base / tok_norm / 'data' / 'tables' / 'triage_queue.csv', root_data.parent / 'runs' / tok_norm / 'data' / 'tables' / 'triage_queue.csv', Path.cwd() / 'runs' / tok_norm / 'data' / 'tables' / 'triage_queue.csv'])
-            matched = next((cp for cp in cand_paths if cp.is_file() and cp.stat().st_size > 0), None)
-            if matched is None and db_run_count == 0:
-                print(
-                    f'[ERROR] --triage-source {tok!r} could not be resolved to a SQLite curation_triage run or triage_queue.csv file.',
-                    file=sys.stderr,
-                )
-                sys.exit(1)
-            if matched is not None:
-                rp = matched.resolve()
-                if rp not in seen_resolved:
-                    seen_resolved.add(rp)
-                    triage_files.append(matched)
-
-    if db_run_count == 0 and not triage_files:
-        print(
-            f'[ERROR] --exclude-misidentified requested (triage_source={triage_source_raw!r}), but no SQLite curation_triage rows or runs/*/data/tables/triage_queue.csv files were found.',
-            file=sys.stderr,
+    try:
+        misidentified_cats, flagged_ramets, rejected_inbound_cats_up, db_run_count, triage_files = resolve_triage_evictions(
+            triage_source_raw=triage_source_raw,
+            run_dir=run_dir,
+            root_data=root_data,
+            target_db_path=target_db_path,
+            non_demo_pf=non_demo_pf,
+            self_run_id=self_run_id,
         )
+    except (FileNotFoundError, ValueError) as exc_tri:
+        print(f'[ERROR] {exc_tri}', file=sys.stderr)
         sys.exit(1)
-
-    for tf in triage_files:
-        tdf_tri = pd.read_csv(tf, low_memory=False)
-        sub_col = 'taxonomic_treatment_subtype' if 'taxonomic_treatment_subtype' in tdf_tri.columns else None
-        if sub_col is None or 'catalogNumber' not in tdf_tri.columns:
-            print(
-                f'[ERROR] Triage report {tf} is missing required columns (catalogNumber, taxonomic_treatment_subtype).',
-                file=sys.stderr,
-            )
-            sys.exit(1)
-        sub_series = tdf_tri[sub_col].fillna('').astype(str).str.strip()
-        cat_series = tdf_tri['catalogNumber'].fillna('').astype(str).str.strip()
-        pid_series = (
-            tdf_tri['plant_individual_id'].map(_norm_pid)
-            if 'plant_individual_id' in tdf_tri.columns
-            else pd.Series(0, index=tdf_tri.index)
-        )
-        cda_s = pd.to_numeric(tdf_tri['cda_posterior_prob'], errors='coerce') if 'cda_posterior_prob' in tdf_tri.columns else pd.Series(float('nan'), index=tdf_tri.index)
-        rat_s = tdf_tri['synthesis_rationale'].fillna('').astype(str) if 'synthesis_rationale' in tdf_tri.columns else pd.Series('', index=tdf_tri.index)
-        hc_csv = cda_s.isna() | (cda_s >= 0.85) | cat_series.str.upper().isin(g1_dna_cats_up) | rat_s.str.contains('Independent Genomic|Exsiccatae|Extralimital', regex=True)
-        is_misid = ((sub_series == 'Misidentification_Reassign') & hc_csv) | (~sub_series.isin(ALLOWED_TREATMENT_SUBTYPES | {'Misidentification_Reassign'}) & (sub_series != ''))
-        for c_val, p_val, bad_flag in zip(cat_series, pid_series, is_misid):
-            if not c_val:
-                continue
-            triaged_pids_by_cat.setdefault(c_val, set()).add(int(p_val))
-            if bool(bad_flag):
-                misid_pids_by_cat.setdefault(c_val, set()).add(int(p_val))
-                flagged_ramets.add((c_val, int(p_val)))
-
-    # Evict a sheet from curated_vouchers.csv ONLY when 100% of its triaged ramets were misidentified
-    for c_val, flagged_pids in misid_pids_by_cat.items():
-        if flagged_pids and not (triaged_pids_by_cat.get(c_val, set()) - flagged_pids):
-            misidentified_cats.add(c_val)
 
     before_misid_n = len(df)
     _misid_up = {c.upper() for c in misidentified_cats} - rerouted_cats_up
     df = df[~df['catalogNumber'].astype(str).str.strip().str.upper().isin(_misid_up)].copy()
     print(
         f'[Preflight: Exclude Misidentified] Source={triage_source_raw!r} (SQLite runs={db_run_count}, CSV reports={len(triage_files)}): '
-        f'evicted {before_misid_n - len(df)} sheets where 100% of triaged ramets were flagged '
-        f'({len(misidentified_cats)} full sheets, {len(flagged_ramets)} flagged (catalogNumber, plant_individual_id) ramets; '
-        f'retaining mixed multi-ramet sheets and filtering only flagged ramets downstream): '
+        f'evicted {before_misid_n - len(df)} sheets where 100% of triaged ramets or whole-sheet mounts were flagged '
+        f'({len(misidentified_cats)} full sheets, {len(flagged_ramets)} flagged (catalogNumber, plant_individual_id) ramets): '
         f'retained {len(df)} / {before_misid_n} sheets.'
     )
 __PLANTMATICS_PREFLIGHT_PART_A__
@@ -417,13 +290,14 @@ _pipe_run_preflight_subset_filter() {
   _py_src="$(_pipe_preflight_py_part_a)"$'\n'"$(_pipe_preflight_py_part_b)"
   "${PYTHON_MAIN}" -c "${_py_src}" \
     "${RUN_DIR}" "${_root_data}" "${FOCAL_TAXON:-}" "${EXCLUDE_TAXON_CSV:-}" \
-    "${INTRASPECIFIC_MODE:-false}" "${GOLD_ANCHORS:-30}" "${DETERMINER_TIER:-}" \
+    "${INTRASPECIFIC_MODE:-false}" "${GOLD_ANCHORS:-75}" "${DETERMINER_TIER:-}" \
     "${EXCLUDE_MISIDENTIFIED:-false}" "${TRIAGE_SOURCE:-ALL}" "${AUTO_NEIGHBORS:-false}" \
     "${MIN_AFFINITY:-0.03}" "${SPATIAL_THIN_KM:-0}" "${MAX_PER_STATE:-}" "${MAX_PER_REGION:-}" \
     "${NO_SPATIAL_WEIGHTS:-false}" "${REUSE_CANONICAL_DATA:-false}" "${CUSTOM_TAXA_CSV:-}" \
     "${SEED_DATA_DIR:-}" "${START_STEP:-1}" "${USDA_COUNTY_FILTER:-}" \
     "${USDA_COUNTY_BUFFER_KM:-50.0}" "${USDA_EXEMPT_GOLD:-true}" \
-    "${PROJECT_ROOT}" "${GEOGRAPHIC_SCOPE:-eastern_na}" "${INCLUDE_WESTERN:-false}"
+    "${PROJECT_ROOT}" "${GEOGRAPHIC_SCOPE:-eastern_na}" "${INCLUDE_WESTERN:-false}" \
+    "${REASSIGNED_FROM:-}"
 }
 
 run_preflight_subset_filter() {

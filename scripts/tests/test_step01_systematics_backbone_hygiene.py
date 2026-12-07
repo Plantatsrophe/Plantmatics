@@ -68,7 +68,7 @@ class TestStep1SystematicsAndDownstreamAuthorityAudit(unittest.TestCase):
         )
         self.assertEqual(
             parse_determiner_tier(None, "T. O. Fuller", "Field Collector", None, "NCU", "Granite outcrop near Wake Forest", None)[0],
-            "Tier_2_Silver",
+            "Tier_3_Bronze",
         )
         self.assertEqual(
             parse_determiner_tier(None, "T. O. Fuller", "Field Collector", None, "UNKNOWN_HERB", "Roadside", None)[0],

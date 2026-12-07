@@ -157,10 +157,10 @@ class TestDynamicAuthorityEngineAndSynonymExpansion(unittest.TestCase):
 
         self.assertEqual(tier_by_cat["LOAN_00"], "Tier_2_Silver")
         self.assertEqual(tier_by_cat["LOAN_04"], "Tier_2_Silver")
-        self.assertEqual(tier_by_cat["LOCAL_NCU_00"], "Tier_2_Silver")
+        self.assertEqual(tier_by_cat["LOCAL_NCU_00"], "Tier_3_Bronze")
         self.assertEqual(tier_by_cat["LOCAL_BRONZE_00"], "Tier_3_Bronze")
         self.assertEqual(tier_by_cat["GENERIC_00"], "Tier_3_Bronze")
-        self.assertEqual(tier_by_cat["REG_UNIV_00"], "Tier_2_Silver")
+        self.assertEqual(tier_by_cat["REG_UNIV_00"], "Tier_3_Bronze")
 
     def test_expand_taxon_synonyms_gbif_and_dynamic_standardization(self):
         """Verify dynamic GBIF Backbone synonym expansion (Packera/Senecio/Cineraria) and reverse standardization."""

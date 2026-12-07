@@ -21,13 +21,17 @@ from scripts.pipeline.resolve_focal_species_complex import (
     _extract_stage_metrics, _fetch_complex_rows_for_run, _read_csv_rows, _six_stage_run_ids, _stage_run_ids,
     build_six_stage_commands, compile_complex_resolution_summary, slugify_taxon,
 )
+from scripts.pipeline.step07_monograph_reassignment_utils import (
+    build_monograph_reassignment_ledger, compute_monograph_eviction_and_inbound_stats, execute_two_wave_phase_b,
+)
 
 BINOMIAL_RE = re.compile(r"^Packera [a-z][a-z-]+$")
 HYBRID_RE = re.compile(r"(?:\s+[x×]\s+|\s*×\s*)")
 NA_TOKENS = {"", "NA", "NAN", "NONE", "NULL"}
 MASTER_SYNTHESIS_COLS: Tuple[str, ...] = (
     "parent_run_id", "species_standardized", "species_subdir", "leiden_complex_id", "complex_neighbors",
-    "n_raw_otus", "n_misid_purged", "pct_misid_purged", "n_hybrids_stage2", "hybrid_parent_pairs",
+    "n_raw_otus", "n_misid_purged", "pct_misid_purged", "n_phase_a_evicted", "n_stage2_evicted",
+    "n_ambiguous_quarantined", "n_inbound_reassigned", "n_hybrids_stage2", "hybrid_parent_pairs",
     "n_purified_intraspecific_otus", "intraspecific_optimal_k", "max_two_delta_bic", "n_subspecies_ecotype",
     "n_ecophenotypic_plasticity", "n_cohesive_cryptic_otus", "n_confirmed_type_control", "min_d_edaph",
     "max_abs_delta_doy_days", "median_coalescent_gdi", "public_backbone_clade", "n_tier0_abstained",
@@ -229,12 +233,16 @@ def _build_genus_commands(run_script: Path, g1_eff: str, g2: str, g3: str, args:
     cmds.append(("Genus_Stage_3_Gold_Thin", g3, ["bash", str(run_script), "--run-id", g3, "--start-step", "3", "--geographic-scope", args.geographic_scope, "--exclude-misidentified", "--triage-source", g1_eff, "--spatial-thin-km", f"{args.spatial_thin_km:g}", "--gold-only", *tail]))
     return cmds
 
-def _species_commands(run_script: Path, sp: str, sp_prefix: str, g1_eff: str, args: argparse.Namespace, threads_override: Optional[int] = None) -> List[Tuple[str, str, List[str]]]:
+def _species_commands(
+    run_script: Path, sp: str, sp_prefix: str, g1_eff: str, args: argparse.Namespace, threads_override: Optional[int] = None,
+    reassigned_from: Optional[str] = None, extra_triage_sources: Sequence[str] = (),
+) -> List[Tuple[str, str, List[str]]]:
     return build_six_stage_commands(
         run_script=run_script, focal_taxon=sp, prefix=sp_prefix, discovery_run_id=g1_eff, geographic_scope=args.geographic_scope,
         gold_anchors=args.gold_anchors, spatial_thin_km=args.spatial_thin_km,
         threads=(args.threads if threads_override is None else threads_override), gpu_batch_size=args.gpu_batch_size,
         db_path=args.db, skip_discovery=True, skip_harvest=True, gold_only=bool(getattr(args, "gold_only", False)),
+        reassigned_from=reassigned_from, extra_triage_sources=extra_triage_sources,
     )
 
 def _compile_genus_summary(ws: Path, genus_dir: Path, g1_eff: str, g2: str, g3: str, conn: Optional[sqlite3.Connection]) -> Tuple[Path, Path]:
@@ -278,7 +286,8 @@ def _build_master_row(
                       for st, rid in (("Stage_2_Complex_Triage", r2), ("Stage_3_Intraspecific_Clean", r3), ("Stage_4_Spatial_Thin_Field_Audit", r4_eff)))
         s6 = _extract_stage_metrics(stage_name="Stage_6_Lineage_Diagnosability", run_id=r6, focal_std=sp, runs_root=runs_root, conn=conn)[0] if (runs_root / r6).exists() else {}
     else:
-        r2, s2, s3, s4, s6 = g2, dict.fromkeys(s1, ""), dict.fromkeys(s1, ""), {"n_focal_otus": 0, "gmm_optimal_k": ""}, {}
+        r2, r3, s2, s3, s4, s6 = g2, "", dict.fromkeys(s1, ""), dict.fromkeys(s1, ""), {"n_focal_otus": 0, "gmm_optimal_k": ""}, {}
+    ev_inb = compute_monograph_eviction_and_inbound_stats(ws, parent_run_id, sp, g1_eff, g2, r2 if sweep_ran else "", r3 if sweep_ran else "")
     n_raw = max(int(s1["n_focal_otus"] or 0), int(s2.get("n_focal_otus") or 0), int(n_disc))
     n_misid = min(n_raw, max(0, int(s2.get("n_focal_misidentification_reassign") or 0)))
     gdi_pool = (s3.get("median_coalescent_gdi"), s2.get("median_coalescent_gdi")) if sweep_ran else (s1.get("median_coalescent_gdi"),)
@@ -300,6 +309,8 @@ def _build_master_row(
         "leiden_complex_id": _lookup_leiden_id(ws, conn, sp, (r2, g2, g1_eff)),
         "complex_neighbors": s2.get("complex_neighbors") or s1.get("complex_neighbors") or "",
         "n_raw_otus": n_raw, "n_misid_purged": n_misid, "pct_misid_purged": f"{(100.0 * n_misid / n_raw):.2f}" if n_raw > 0 else "",
+        "n_phase_a_evicted": ev_inb["n_phase_a_evicted"], "n_stage2_evicted": ev_inb["n_stage2_evicted"],
+        "n_ambiguous_quarantined": ev_inb["n_ambiguous_quarantined"], "n_inbound_reassigned": ev_inb["n_inbound_reassigned"],
         "n_hybrids_stage2": int(s2.get("n_hybrid_introgressant") or 0), "hybrid_parent_pairs": s2.get("hybrid_parent_pairs") or "",
         "n_purified_intraspecific_otus": int(s3.get("n_focal_otus") or 0), "intraspecific_optimal_k": s3.get("gmm_optimal_k", ""),
         "max_two_delta_bic": s3.get("max_two_delta_bic", ""), "n_subspecies_ecotype": int(s3.get("n_subspecies_ecotype") or 0),
@@ -346,7 +357,7 @@ def build_parser() -> argparse.ArgumentParser:
     for flag, dflt in (("--prefix", "eastern_na"), ("--parent-run-id", None), ("--discovery-run-id", None)):
         p.add_argument(flag, default=dflt)
     p.add_argument("--geographic-scope", default="eastern_na", choices=("eastern_na", "north_america", "global"))
-    for flag, typ, dflt in (("--min-vouchers", int, 15), ("--gold-anchors", int, 30), ("--spatial-thin-km", float, 15.0), ("--gpu-batch-size", int, None), ("--species-jobs", int, 1)):
+    for flag, typ, dflt in (("--min-vouchers", int, 15), ("--gold-anchors", int, 75), ("--spatial-thin-km", float, 15.0), ("--gpu-batch-size", int, None), ("--species-jobs", int, 1)):
         p.add_argument(flag, type=typ, default=dflt)
     p.add_argument("-j", "--threads", type=int, default=None)
     for flag in ("--db", "--output-dir"):
@@ -394,13 +405,13 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
     disc_kw = dict(db_path=args.db, g2_run_id=g2, g1_run_id=g1_eff, geographic_scope=args.geographic_scope,
                    min_vouchers=args.min_vouchers, only_taxa=args.only_taxa, exclude_taxa=args.exclude_taxon)
     if args.dry_run:
-        for lbl, rid, cmd in genus_cmds:
-            print(f"[Phase A / {lbl}] ({rid}): {' '.join(cmd)}")
+        for lbl, rid, cmd in genus_cmds: print(f"[Phase A / {lbl}] ({rid}): {' '.join(cmd)}")
         qualifying = discover_qualifying_eastern_species(ws, **disc_kw)
         if not args.skip_intraspecific_sweep:
+            dry_ledger = str(ws / "runs" / parent_run_id / "00_genus_wide" / "monograph_reassignment_ledger.csv")
             for sp, cnt in qualifying:
-                for lbl, rid, cmd in _species_commands(run_script, sp, f"{parent_run_id}/{slugify_taxon(sp)}/", g1_eff, args):
-                    print(f"[Phase B / {sp} ({cnt}) / {lbl}] ({rid}): {' '.join(cmd)}")
+                for lbl, rid, cmd in _species_commands(run_script, sp, f"{parent_run_id}/{slugify_taxon(sp)}/", g1_eff, args, reassigned_from=dry_ledger, extra_triage_sources=(g1_eff, g2)):
+                    print(f"[Phase B / {'Wave B1' if lbl == 'Stage_2_Complex_Triage' else 'Wave B2'} / {sp} ({cnt}) / {lbl}] ({rid}): {' '.join(cmd)}")
         print(f"[Dry-Run] Parent={parent_run_id} Qualifying={len(qualifying)} Sweep={not args.skip_intraspecific_sweep}")
         return 0
 
@@ -430,32 +441,20 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
             except Exception as exc_nt:
                 statuses[f"{parent_run_id}/01_novel_taxa_evaluation"] = f"warn_{type(exc_nt).__name__}"
                 print(f"[Novel Taxa Eval Note] Could not complete 01_novel_taxa_evaluation: {exc_nt}", file=sys.stderr)
-    sweep_ran = not args.skip_intraspecific_sweep
+    sweep_ran, ledger_csv = not args.skip_intraspecific_sweep, genus_dir / "monograph_reassignment_ledger.csv"
     if stage06_only and sweep_ran:
         from scripts.pipeline.step07_infraspecific_monograph_utils import rerun_stage06_for_monograph_species
         rerun_stage06_for_monograph_species(ws=ws, parent_run_id=parent_run_id, qualifying=qualifying, slugify_fn=slugify_taxon, threads=eff_threads, species_jobs=int(args.species_jobs or 4))
     elif sweep_ran:
-        sp_jobs = max(1, int(getattr(args, "species_jobs", 1) or 1))
-        def _run_sp(sp_name: str) -> Tuple[str, str, int, Dict[str, str]]:
-            slug = slugify_taxon(sp_name); sp_pref = f"{parent_run_id}/{slug}/"; st_m: Dict[str, str] = {}
-            is_par = sp_jobs > 1 and len(qualifying) > 1
-            t_sub = max(1, eff_threads // min(sp_jobs, len(qualifying))) if is_par else args.threads
-            env_x = {"PLANTMATICS_NO_LATEST_SYMLINK": "1", "PLANTMATICS_MAX_WORKERS": str(t_sub), "PACKERA_MAX_WORKERS": str(t_sub)} if is_par else None
-            return sp_name, slug, _run_stage_batch(ws, sp_name, _species_commands(run_script, sp_name, sp_pref, g1_eff, args, t_sub), args, st_m, env_x), st_m
-        if sp_jobs > 1 and len(qualifying) > 1:
-            with ThreadPoolExecutor(max_workers=min(sp_jobs, len(qualifying))) as ex:
-                sp_res = list(ex.map(_run_sp, [sp for sp, _ in qualifying]))
-        else:
-            sp_res = [_run_sp(sp) for sp, _ in qualifying]
-        for _sp_n, _sl, rc_sp, st_m in sp_res:
-            statuses.update(st_m)
-            if rc_sp != 0:
-                return rc_sp
+        disc_all_kw = {**disc_kw, "min_vouchers": 1}
+        rc_b, qualifying, ledger_csv = execute_two_wave_phase_b(ws=ws, run_script=run_script, parent_run_id=parent_run_id, g1_eff=g1_eff, g2=g2, qualifying=qualifying, args=args, ro_db_file=ro_db_file, eff_threads=eff_threads, statuses=statuses, slugify_fn=slugify_taxon, species_cmds_fn=_species_commands, run_batch_fn=_run_stage_batch, discover_all_fn=lambda: discover_qualifying_eastern_species(ws, **disc_all_kw))
+        if rc_b != 0: return rc_b
+    elif not args.summarize_only:
+        build_monograph_reassignment_ledger(ws=ws, source_runs=[g1_eff, g2], ledger_csv=ledger_csv, db_path=ro_db_file, wave_label="Phase_A", max_workers=eff_threads)
 
     def _compile_sp_row(item: Tuple[str, int]) -> Dict[str, Any]:
         sp_name, cnt = item; slug = slugify_taxon(sp_name)
-        if sweep_ran:
-            compile_complex_resolution_summary(focal_taxon=sp_name, prefix=f"{parent_run_id}/{slug}/", discovery_run_id=g1_eff, workspace_root=ws, db_path=args.db, output_dir=parent_dir / slug)
+        if sweep_ran: compile_complex_resolution_summary(focal_taxon=sp_name, prefix=f"{parent_run_id}/{slug}/", discovery_run_id=g1_eff, workspace_root=ws, db_path=args.db, output_dir=parent_dir / slug)
         th_conn = _open_ro_conn(ro_db_file)
         try: return _build_master_row(ws, th_conn, parent_run_id, sp_name, cnt, g1_eff, g2, sweep_ran)
         finally:
@@ -478,6 +477,7 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
         "parent_run_id": parent_run_id, "created_date": datetime.now().astimezone().isoformat(), "unique_id": unique_id,
         "git_commit_sha": _git_commit_sha(ws), "cli_arguments": raw_argv,
         "genus_stage_run_ids": {"stage_1_discovery": g1_eff, "stage_2_purified_genus": g2, "stage_3_gold_thin_audit": g3},
+        "reassignment_ledger_csv": str(ledger_csv.relative_to(parent_dir)) if ledger_csv.is_file() else "",
         "species_directories": {sp: slugify_taxon(sp) for sp, _ in qualifying}, "stage_completion_statuses": statuses,
     }, indent=2) + "\n")
     try:

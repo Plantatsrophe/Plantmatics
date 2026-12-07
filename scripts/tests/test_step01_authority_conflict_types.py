@@ -35,7 +35,7 @@ class TestPhase1AuthorityHygieneAndExsiccataeConflict(unittest.TestCase):
         self.assertEqual(tier_student_local, "Tier_3_Bronze")
         self.assertEqual(det_raw_1, "J. Undergrad Student")
 
-        # 2. Specialist collected, generalist determined at major research herbarium (NCU) -> Tier_2_Silver (NOT Tier_1_Gold)
+        # 2. Specialist collected, generalist determined at major research herbarium (NCU) -> Tier_3_Bronze (major herbarium alone no longer grants Silver)
         tier_generalist_ncu, _, _ = parse_determiner_tier(
             type_status_raw="",
             identified_by_raw="J. Generalist",
@@ -46,7 +46,7 @@ class TestPhase1AuthorityHygieneAndExsiccataeConflict(unittest.TestCase):
             habitat_raw="Granitic outcrop seepage margin",
             dynamic_specialists={"mahoney", "kowal"},
         )
-        self.assertEqual(tier_generalist_ncu, "Tier_2_Silver")
+        self.assertEqual(tier_generalist_ncu, "Tier_3_Bronze")
 
         # 3. Dynamic corpus specialist in recordedBy, student in identifiedBy -> NOT Tier_1_Gold
         tier_dyn_leak, _, _ = parse_determiner_tier(

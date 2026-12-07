@@ -37,9 +37,8 @@ def _build_tier_b_schema_ddl() -> str:
         determiner_tier TEXT,
         type_status TEXT,
         is_type_specimen INTEGER DEFAULT 0,
-        is_promoted_bronze INTEGER DEFAULT 0,
-        authority_weight REAL,
-        spatial_balance_weight REAL DEFAULT 1.0,
+        is_promoted_bronze INTEGER DEFAULT 0, authority_weight REAL, spatial_balance_weight REAL DEFAULT 1.0,
+        original_portal_taxon TEXT, reassignment_source_run_id TEXT, reassignment_confidence REAL, is_reassigned_inbound INTEGER DEFAULT 0,
         PRIMARY KEY (run_id, catalogNumber, plant_individual_id),
         FOREIGN KEY (run_id) REFERENCES pipeline_runs(run_id) ON DELETE CASCADE,
         FOREIGN KEY (catalogNumber) REFERENCES vouchers(catalogNumber) ON DELETE CASCADE
@@ -211,8 +210,7 @@ def _build_tier_b_schema_ddl() -> str:
         cda_posterior_prob REAL,
         cda_oof_posterior_prob REAL,
         cl_target_threshold REAL,
-        self_morph_mahal_d2 REAL,
-        self_morph_df INTEGER,
+        self_morph_mahal_d2 REAL, self_morph_df INTEGER, self_morph_neff REAL, bf_prior_free_vs_given REAL, p_prior_free_given REAL, congener_core_capture INTEGER DEFAULT 0, multiramet_sheet_consistent INTEGER, n_concordant_organ_blocks INTEGER, n_observed_organ_blocks INTEGER,
         cda_second_taxon TEXT,
         cda_second_posterior_prob REAL,
         cda_posterior_margin REAL,
@@ -355,7 +353,7 @@ def _build_tier_b_schema_ddl() -> str:
         geno_deme_weight_scale REAL,
         portal_metadata_lag_flag INTEGER,
         portal_lag_trigger_gate TEXT,
-        is_marginal_range_extension INTEGER, novel_entity_id TEXT,
+        is_marginal_range_extension INTEGER, novel_entity_id TEXT, bf_prior_free_vs_given REAL, p_prior_free_given REAL, congener_core_capture INTEGER DEFAULT 0,
         PRIMARY KEY (run_id, catalogNumber, plant_individual_id),
         FOREIGN KEY (run_id) REFERENCES pipeline_runs(run_id) ON DELETE CASCADE
     );

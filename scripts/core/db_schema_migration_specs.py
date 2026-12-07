@@ -103,8 +103,9 @@ _DYNAMIC_TABLE_MIGRATION_SPECS: Dict[str, Tuple[Tuple[str, str], ...]] = {
         ("corymb_flatness_ratio", "REAL"), ("corymb_peduncle_spacing_mm", "REAL"),
     ),
     "run_active_cohort": (
-        ("type_status", "TEXT"),
-        ("is_type_specimen", "INTEGER DEFAULT 0"),
+        ("type_status", "TEXT"), ("is_type_specimen", "INTEGER DEFAULT 0"),
+        ("original_portal_taxon", "TEXT"), ("reassignment_source_run_id", "TEXT"),
+        ("reassignment_confidence", "REAL"), ("is_reassigned_inbound", "INTEGER DEFAULT 0"),
     ),
     "leaf_efa_harmonics": tuple(
         [
@@ -206,8 +207,9 @@ _DYNAMIC_TABLE_MIGRATION_SPECS: Dict[str, Tuple[Tuple[str, str], ...]] = {
             ("is_typical_morphotype", "INTEGER"),
             ("cda_oof_posterior_prob", "REAL"),
             ("cl_target_threshold", "REAL"),
-            ("self_morph_mahal_d2", "REAL"),
-            ("self_morph_df", "INTEGER"),
+            ("self_morph_mahal_d2", "REAL"), ("self_morph_df", "INTEGER"), ("self_morph_neff", "REAL"),
+            ("bf_prior_free_vs_given", "REAL"), ("p_prior_free_given", "REAL"), ("congener_core_capture", "INTEGER DEFAULT 0"),
+            ("multiramet_sheet_consistent", "INTEGER"), ("n_concordant_organ_blocks", "INTEGER"), ("n_observed_organ_blocks", "INTEGER"),
             ("min_congener_mahal_d2", "REAL"),
             ("min_congener_taxon", "TEXT"),
             ("open_set_novelty_p", "REAL"),
@@ -310,8 +312,8 @@ _DYNAMIC_TABLE_MIGRATION_SPECS: Dict[str, Tuple[Tuple[str, str], ...]] = {
         ("geno_deme_weight_scale", "REAL"),
         ("portal_metadata_lag_flag", "INTEGER"),
         ("portal_lag_trigger_gate", "TEXT"),
-        ("is_marginal_range_extension", "INTEGER"),
-        ("novel_entity_id", "TEXT"),
+        ("is_marginal_range_extension", "INTEGER"), ("novel_entity_id", "TEXT"),
+        ("bf_prior_free_vs_given", "REAL"), ("p_prior_free_given", "REAL"), ("congener_core_capture", "INTEGER DEFAULT 0"),
     ),
     "taxon_backbone_profiles": (
         ("target_genus", "TEXT NOT NULL DEFAULT 'Packera'"),

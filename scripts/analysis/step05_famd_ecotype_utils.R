@@ -197,12 +197,24 @@ discover_famd_gmm_ecotypes <- function(
   cl_cur <- as.integer(fits[[g_sel]]$classification)
   gd_mat <- if (requireNamespace("cluster", quietly = TRUE)) as.matrix(cluster::daisy(X_mix, metric = "gower")) else as.matrix(stats::dist(ord_coords))
   min_sz_std <- max(as.integer(min_n_default), as.integer(floor(0.04 * nrow(sub_g))))
+  is_reass_g <- if (exists(".is_reassigned_passive_mask", mode = "function")) {
+    .is_reassigned_passive_mask(sub_g)
+  } else {
+    r_g <- rep(FALSE, nrow(sub_g))
+    if ("determiner_tier" %in% names(sub_g)) r_g <- r_g | (!is.na(sub_g$determiner_tier) & tolower(trimws(as.character(sub_g$determiner_tier))) == "reassigned_passive")
+    if ("is_reassigned_inbound" %in% names(sub_g)) r_g <- r_g | (!is.na(sub_g$is_reassigned_inbound) & tolower(trimws(as.character(sub_g$is_reassigned_inbound))) %in% c("1", "1.0", "true", "t", "yes"))
+    r_g
+  }
 
   repeat {
     u_cl <- sort(unique(cl_cur)); if (length(u_cl) < 2L) break; merged_any <- FALSE
     cnts <- vapply(u_cl, function(c0) sum(cl_cur == c0), integer(1)); n_dem <- vapply(u_cl, function(c0) length(unique(deme_10k[cl_cur == c0])), integer(1))
     az_f <- vapply(u_cl, function(c0) .azonal_fidelity_frac(sub_g[cl_cur == c0, , drop = FALSE]), numeric(1))
     too_small <- which((n_dem < 2L) | (cnts < as.integer(min_n_azonal)) | ((cnts < min_sz_std) & (az_f < 0.70)))
+    if (any(is_reass_g)) {
+      nat_c <- vapply(u_cl, function(c0) sum(cl_cur == c0 & !is_reass_g), integer(1L))
+      too_small <- sort(unique(c(too_small, which((nat_c < 4L) | ((nat_c / pmax(1.0, as.numeric(cnts))) < 0.50)))))
+    }
     if (length(too_small) > 0L) {
       sm_c <- u_cl[too_small[which.min(cnts[too_small])]]; others <- setdiff(u_cl, sm_c)
       cl_cur[cl_cur == sm_c] <- others[which.min(vapply(others, function(oc) mean(gd_mat[cl_cur == sm_c, cl_cur == oc, drop = FALSE]), numeric(1)))]; merged_any <- TRUE

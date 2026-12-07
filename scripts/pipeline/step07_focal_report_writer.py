@@ -46,7 +46,12 @@ def render_complex_resolution_markdown(
 
     clean_rows = stage_triage_map.get("Stage_3_Intraspecific_Clean", [])
     s2_eval_rows = stage_triage_map.get("Stage_2_Complex_Triage", [])
-    misid_calls = {"Misidentification_Reassign", "Misidentification_Severe"}
+    misid_calls = {
+        "Misidentification_Reassign", "Misidentification_Severe", "Misidentification_Exclude_Ambiguous",
+        "Unsequenced_Intergrade_Quarantine", "Mixed_Herbarium_Mount_Quarantine", "Inbound_Reassignment_Rejected",
+    }
+    n_inb_clean = sum(1 for r in clean_rows if _nz(r.get("is_reassigned_inbound")).upper() in {"1", "TRUE"} or _nz(r.get("determiner_tier")) == "Reassigned_Passive")
+    n_ambig_s2 = sum(1 for r in s2_eval_rows if _nz(r.get("taxonomic_treatment_subtype")) in {"Misidentification_Exclude_Ambiguous", "Unsequenced_Intergrade_Quarantine", "Mixed_Herbarium_Mount_Quarantine"})
     s3_all_keys = {_row_otu_key_rep(r) for r in clean_rows}
     type_controls = [
         r for r in clean_rows
@@ -178,9 +183,9 @@ def render_complex_resolution_markdown(
         f"* **Bottom-Line Call:** {verdict}",
         f"* **Compared Complex Neighbors (Stages 1 and 2):** {s2.get('complex_neighbors') or s1.get('complex_neighbors') or 'None above affinity threshold'}",
         (
-            f"* **Misidentified Sheets Removed Before Stage 3:** "
+            f"* **Misidentified and Quarantined Sheets Removed Before Stage 3:** "
             f"{n_purged_before_stage3_otus} plants across {n_purged_before_stage3_sheets} full herbarium sheets "
-            f"({n_s2_misid_otus} Stage 2 misidentifications flagged across {n_s2_misid_sheets} sheets)."
+            f"({n_s2_misid_otus} Stage 2 flags across {n_s2_misid_sheets} sheets; ambiguous/intergrade/mixed-mount quarantines = {n_ambig_s2}; verified inbound `Reassigned_Passive` sheets in Stage 3 = {n_inb_clean})."
         ),
         *([eco_line] if eco_line else []),
         *([so_line] if so_line else []),

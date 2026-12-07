@@ -231,10 +231,11 @@ build_triage_queue <- function(opts) {
       if (is.data.frame(mo_ex) && "catalogNumber" %in% names(mo_ex)) {
         mo_ex$catalogNumber <- as.character(mo_ex$catalogNumber)
         mo_diag_c <- if (exists("STEP07_MULTIORGAN_CONTRAST_COLS", inherits = TRUE)) STEP07_MULTIORGAN_CONTRAST_COLS else character(0)
-        mo_num_ex <- intersect(unique(c("cda_given_taxon_prob", "cda_sympatric_posterior_prob", "cda_sympatric_bf_vs_given", "target_congener_gold_d2", "ontogeny_s_min", "hgb_posterior_prob", "linear_cda_posterior_prob", "rare_taxon_lr_alert", "rare_taxon_lr_score", "morph_spatial_cv_acc", "morph_loio_cv_acc", "student_t_gmm_k", "student_t_2dbic", mo_diag_c)), names(mo_ex))
-        mo_chr_ex <- intersect(c("cda_sympatric_best_taxon", "hgb_predicted_taxon", "linear_cda_predicted_taxon", "complex_local_taxon"), names(mo_ex))
-        mo_keep <- unique(c("catalogNumber", intersect("plant_individual_id", names(mo_ex)), mo_num_ex, mo_chr_ex))
-        if (length(c(mo_num_ex, mo_chr_ex)) > 0L) vouchers <- safe_left_join_and_coalesce(vouchers, mo_ex[, mo_keep, drop = FALSE], numeric_coalesce_cols = mo_num_ex, chr_coalesce_cols = mo_chr_ex, append_missing = FALSE)
+        mo_num_ex <- intersect(unique(c("cda_given_taxon_prob", "cda_sympatric_posterior_prob", "cda_sympatric_bf_vs_given", "bf_prior_free_vs_given", "p_prior_free_given", "congener_core_capture", "self_morph_neff", "n_concordant_organ_blocks", "n_observed_organ_blocks", "target_congener_gold_d2", "ontogeny_s_min", "hgb_posterior_prob", "linear_cda_posterior_prob", "pf_hgb_posterior_prob", "pf_lda_posterior_prob", "rare_taxon_lr_alert", "rare_taxon_lr_score", "morph_spatial_cv_acc", "morph_loio_cv_acc", "student_t_gmm_k", "student_t_2dbic", mo_diag_c)), names(mo_ex))
+        mo_chr_ex <- intersect(c("cda_sympatric_best_taxon", "hgb_predicted_taxon", "linear_cda_predicted_taxon", "pf_hgb_predicted_taxon", "pf_lda_predicted_taxon", "complex_local_taxon", "conformal_prediction_set"), names(mo_ex))
+        mo_lgl_ex <- intersect(c("multiramet_sheet_consistent", "retains_given_non_foliar"), names(mo_ex))
+        mo_keep <- unique(c("catalogNumber", intersect("plant_individual_id", names(mo_ex)), mo_num_ex, mo_chr_ex, mo_lgl_ex))
+        if (length(c(mo_num_ex, mo_chr_ex, mo_lgl_ex)) > 0L) vouchers <- safe_left_join_and_coalesce(vouchers, mo_ex[, mo_keep, drop = FALSE], numeric_coalesce_cols = mo_num_ex, chr_coalesce_cols = mo_chr_ex, lgl_coalesce_cols = mo_lgl_ex, append_missing = FALSE)
       }
     }
     message(sprintf("Hydrated %d specimen rows from SQLite v_integrative_triage_master.", nrow(vouchers)))
@@ -320,8 +321,8 @@ build_triage_queue <- function(opts) {
       dyn_mo_num_cols <- character(0)
       if (length(rem_mo_cols) > 0L) {
         mo_key <- paste0(mo_df$catalogNumber, "__", mo_df$plant_individual_id); agg_key <- paste0(mo_agg$catalogNumber, "__", mo_agg$plant_individual_id)
-        lgl_known <- c("is_dissected", "is_contour_outlier", "is_confident_label_noise", "is_passive", "is_calibrated_mm", "cryptic_cluster_cohesion_pass", "cryptic_non_clinal_pass", step07_lgl_coalesce)
-        int_known <- c("efd_harmonic_opt", "efd_k95_pcs", "self_morph_df", "open_set_df", "voucher_sporophytic_2n", "voucher_ploidy_level", "is_multi_cytotype_taxon", "cytotype_reproductive_barrier_pass")
+        lgl_known <- c("is_dissected", "is_contour_outlier", "is_confident_label_noise", "is_passive", "is_calibrated_mm", "cryptic_cluster_cohesion_pass", "cryptic_non_clinal_pass", "multiramet_sheet_consistent", "retains_given_non_foliar", step07_lgl_coalesce)
+        int_known <- c("efd_harmonic_opt", "efd_k95_pcs", "self_morph_df", "open_set_df", "congener_core_capture", "n_concordant_organ_blocks", "n_observed_organ_blocks", "voucher_sporophytic_2n", "voucher_ploidy_level", "is_multi_cytotype_taxon", "cytotype_reproductive_barrier_pass")
         for (rmc in rem_mo_cols) {
           col_v <- mo_df[[rmc]]
           if (rmc %in% step07_chr_coalesce) mo_agg[[rmc]] <- as.character(tapply(col_v, mo_key, first_chr_or_na)[agg_key])

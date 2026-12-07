@@ -342,16 +342,17 @@ apply_step04_hgb_multiorgan_companion <- function(df, cda_res, hgb_cols, core_co
   lda_src <- cda_res$post_probs
   if (!is.null(cda_res$oof_post_probs) && is.matrix(cda_res$oof_post_probs) && identical(dim(cda_res$oof_post_probs), dim(lda_src))) {
     ai_m <- which(as.logical(cda_res$is_active))
-    if (length(ai_m) > 0L) lda_src[ai_m, ] <- cda_res$oof_post_probs[ai_m, , drop = FALSE]
+    ok_oof <- ai_m[apply(cda_res$oof_post_probs[ai_m, , drop = FALSE], 1L, function(r) all(is.finite(r)) && sum(r) > 0.5)]
+    if (length(ok_oof) > 0L) lda_src[ok_oof, ] <- cda_res$oof_post_probs[ok_oof, , drop = FALSE]
   }
-  if (!is.null(lda_src) && ncol(lda_src) == length(g_lvls)) {
-    for (k in seq_along(g_lvls)) pay[[paste0("lda_p_", k - 1L)]] <- round(as.numeric(lda_src[, k]), 6)
-  }
+  if (!is.null(lda_src) && ncol(lda_src) == length(g_lvls)) for (k in seq_along(g_lvls)) pay[[paste0("lda_p_", k - 1L)]] <- round(as.numeric(lda_src[, k]), 6)
   in_csv <- file.path(td, "hgb_in.csv"); meta_js <- file.path(td, "meta.json"); out_csv <- file.path(td, "hgb_out.csv"); sum_js <- file.path(td, "sum.json")
   bench_csv <- if (!is.null(rep_dir) && nzchar(rep_dir)) file.path(rep_dir, "morph_cv_loio_benchmark.csv") else ""
   if (nzchar(bench_csv)) dir.create(dirname(bench_csv), recursive = TRUE, showWarnings = FALSE)
   if (requireNamespace("data.table", quietly = TRUE)) data.table::fwrite(pay, in_csv, na = "") else utils::write.csv(pay, in_csv, row.names = FALSE, na = "")
-  meta_obj <- list(classes = I(as.character(g_lvls)), hgb_cols = I(as.character(hgb_use)), core_cols = I(as.character(if (length(core_use) >= 2L) core_use else hgb_use)), vis_cols = I(as.character(hgb_use[is_step04_visual_batch_trait(hgb_use)])), eb_already_applied = !use_fold_eb, prior_alpha = cfg_v2$cda_prior_tempering_alpha, seed = as.integer(seed), hgb_blend_weight = 0.65, rare_taxon_n_max = 100L)
+  eff_alpha <- if (identical(trimws(Sys.getenv("PLANTMATICS_STAGE2_UNIFORM_PRIOR", unset = "")), "1")) 0.0 else cfg_v2$cda_prior_tempering_alpha
+  lda_pas_alpha <- if (!is.null(cda_res$prior_alpha_passive) && is.finite(cda_res$prior_alpha_passive)) as.numeric(cda_res$prior_alpha_passive) else eff_alpha
+  meta_obj <- list(classes = I(as.character(g_lvls)), hgb_cols = I(as.character(hgb_use)), core_cols = I(as.character(if (length(core_use) >= 2L) core_use else hgb_use)), vis_cols = I(as.character(hgb_use[is_step04_visual_batch_trait(hgb_use)])), eb_already_applied = !use_fold_eb, prior_alpha = eff_alpha, lda_active_alpha = 0.0, lda_passive_alpha = lda_pas_alpha, seed = as.integer(seed), hgb_blend_weight = 0.65, rare_taxon_n_max = 100L)
   jsonlite::write_json(meta_obj, meta_js, auto_unbox = TRUE)
   cmd_args <- c("-m", "scripts.morphometrics.step04_hgb_student_t_bridge", "classify", "--input-csv", in_csv, "--meta-json", meta_js, "--output-csv", out_csv, "--summary-json", sum_js)
   if (nzchar(bench_csv)) cmd_args <- c(cmd_args, "--benchmark-csv", bench_csv)
@@ -361,8 +362,9 @@ apply_step04_hgb_multiorgan_companion <- function(df, cda_res, hgb_cols, core_co
   if (nrow(out_h) != n) return(cda_res)
   sum_h <- if (file.exists(sum_js)) tryCatch(jsonlite::fromJSON(sum_js), error = function(e) list()) else list()
   P_ens <- as.matrix(out_h[, paste0("ens_p_", seq_along(g_lvls) - 1L), drop = FALSE]); colnames(P_ens) <- g_lvls
-  oof_c_nms <- paste0("oof_ens_p_", seq_along(g_lvls) - 1L)
+  oof_c_nms <- paste0("oof_ens_p_", seq_along(g_lvls) - 1L); pf_c_nms <- paste0("pf_p_", seq_along(g_lvls) - 1L)
   P_oof_ens <- if (all(oof_c_nms %in% names(out_h))) { m_o <- as.matrix(out_h[, oof_c_nms, drop = FALSE]); colnames(m_o) <- g_lvls; m_o } else NULL
+  P_pf <- if (all(pf_c_nms %in% names(out_h))) { m_p <- as.matrix(out_h[, pf_c_nms, drop = FALSE]); colnames(m_p) <- g_lvls; m_p } else NULL
   top1 <- max.col(P_ens, ties.method = "first"); p1 <- P_ens[cbind(seq_len(n), top1)]
   P2 <- P_ens; P2[cbind(seq_len(n), top1)] <- -Inf; top2 <- max.col(P2, ties.method = "first"); p2 <- P_ens[cbind(seq_len(n), top2)]
   lin_pred <- as.character(cda_res$predicted_taxon); lin_prob <- as.numeric(cda_res$posterior_prob)
@@ -373,18 +375,15 @@ apply_step04_hgb_multiorgan_companion <- function(df, cda_res, hgb_cols, core_co
   cda_res$linear_cda_predicted_taxon <- lin_pred; cda_res$linear_cda_posterior_prob <- lin_prob
   cda_res$post_probs <- P_ens; cda_res$predicted_taxon <- g_lvls[top1]; cda_res$posterior_prob <- p1
   cda_res$second_taxon <- g_lvls[top2]; cda_res$second_posterior_prob <- p2; cda_res$posterior_margin <- p1 - p2
-  if (exists(".recompute_unified_oof_audit_metrics", mode = "function")) cda_res <- .recompute_unified_oof_audit_metrics(df, cda_res, P_ens, P_oof_ens = P_oof_ens)
+  if (exists(".recompute_unified_oof_audit_metrics", mode = "function")) cda_res <- .recompute_unified_oof_audit_metrics(df, cda_res, P_ens, P_oof_ens = P_oof_ens, P_pf = P_pf)
   unproj <- if (!is.null(cda_res$shared_subspace) && !is.null(cda_res$shared_subspace$no_efa_idx) && !is.null(cda_res$shared_subspace$obs_counts)) intersect(cda_res$shared_subspace$no_efa_idx, which(cda_res$shared_subspace$obs_counts < 2L)) else integer(0)
-  if (length(unproj) > 0L) { cda_res$predicted_taxon[unproj] <- NA_character_; cda_res$posterior_prob[unproj] <- NA_real_; cda_res$second_taxon[unproj] <- NA_character_; cda_res$second_posterior_prob[unproj] <- NA_real_; cda_res$posterior_margin[unproj] <- NA_real_; cda_res$oof_posterior_prob[unproj] <- NA_real_ }
   cda_res$hgb_predicted_taxon <- as.character(out_h$hgb_predicted_taxon); cda_res$hgb_posterior_prob <- as.numeric(out_h$hgb_posterior_prob)
+  if ("pf_hgb_predicted_taxon" %in% names(out_h)) { cda_res$pf_hgb_predicted_taxon <- as.character(out_h$pf_hgb_predicted_taxon); cda_res$pf_hgb_posterior_prob <- as.numeric(out_h$pf_hgb_posterior_prob) }
+  if ("pf_lda_predicted_taxon" %in% names(out_h)) { cda_res$pf_lda_predicted_taxon <- as.character(out_h$pf_lda_predicted_taxon); cda_res$pf_lda_posterior_prob <- as.numeric(out_h$pf_lda_posterior_prob) }
   cda_res$complex_local_taxon <- as.character(out_h$complex_local_taxon); cda_res$rare_taxon_lr_alert <- as.integer(out_h$rare_taxon_lr_alert); cda_res$rare_taxon_lr_score <- as.numeric(out_h$rare_taxon_lr_score)
-  if (length(unproj) > 0L) { cda_res$linear_cda_predicted_taxon[unproj] <- NA_character_; cda_res$linear_cda_posterior_prob[unproj] <- NA_real_; cda_res$hgb_predicted_taxon[unproj] <- NA_character_; cda_res$hgb_posterior_prob[unproj] <- NA_real_; cda_res$complex_local_taxon[unproj] <- NA_character_; cda_res$rare_taxon_lr_alert[unproj] <- NA_integer_; cda_res$rare_taxon_lr_score[unproj] <- NA_real_ }
-  cda_res$morph_spatial_cv_acc <- if (!is.null(sum_h$morph_spatial_cv_acc)) as.numeric(sum_h$morph_spatial_cv_acc) else NA_real_
-  cda_res$morph_loio_cv_acc <- if (!is.null(sum_h$morph_loio_cv_acc)) as.numeric(sum_h$morph_loio_cv_acc) else NA_real_
-  message(sprintf("[Step 04 Hybrid HGB+RDA Companion] Spatial-Block CV Acc = %.4f (Bal=%.4f, MacroF1=%.4f) | LOIO CV Acc = %s | Rare-Taxon LR Alerts = %d",
-                  as.numeric(sum_h$morph_spatial_cv_acc), as.numeric(sum_h$morph_spatial_bal_acc), as.numeric(sum_h$morph_spatial_macro_f1),
-                  if (!is.null(sum_h$morph_loio_cv_acc) && is.finite(as.numeric(sum_h$morph_loio_cv_acc))) sprintf("%.4f", as.numeric(sum_h$morph_loio_cv_acc)) else "NA",
-                  as.integer(sum_h$n_rare_alerts)))
+  if (length(unproj) > 0L) { for (cn_u in c("predicted_taxon", "second_taxon", "linear_cda_predicted_taxon", "hgb_predicted_taxon", "pf_hgb_predicted_taxon", "pf_lda_predicted_taxon", "complex_local_taxon")) if (!is.null(cda_res[[cn_u]])) cda_res[[cn_u]][unproj] <- NA_character_; for (nm_u in c("posterior_prob", "second_posterior_prob", "posterior_margin", "oof_posterior_prob", "linear_cda_posterior_prob", "hgb_posterior_prob", "pf_hgb_posterior_prob", "pf_lda_posterior_prob", "rare_taxon_lr_score")) if (!is.null(cda_res[[nm_u]])) cda_res[[nm_u]][unproj] <- NA_real_; cda_res$rare_taxon_lr_alert[unproj] <- NA_integer_ }
+  cda_res$morph_spatial_cv_acc <- if (!is.null(sum_h$morph_spatial_cv_acc)) as.numeric(sum_h$morph_spatial_cv_acc) else NA_real_; cda_res$morph_loio_cv_acc <- if (!is.null(sum_h$morph_loio_cv_acc)) as.numeric(sum_h$morph_loio_cv_acc) else NA_real_
+  message(sprintf("[Step 04 Hybrid HGB+RDA Companion] Spatial-Block CV Acc = %.4f (Bal=%.4f, MacroF1=%.4f) | LOIO CV Acc = %s | Rare-Taxon LR Alerts = %d", as.numeric(sum_h$morph_spatial_cv_acc), as.numeric(sum_h$morph_spatial_bal_acc), as.numeric(sum_h$morph_spatial_macro_f1), if (!is.null(sum_h$morph_loio_cv_acc) && is.finite(as.numeric(sum_h$morph_loio_cv_acc))) sprintf("%.4f", as.numeric(sum_h$morph_loio_cv_acc)) else "NA", as.integer(sum_h$n_rare_alerts)))
   cda_res
 }
 

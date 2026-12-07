@@ -47,6 +47,7 @@ suppressPackageStartupMessages({
 .source_step07_dep("scripts/analysis/step07_biogeo_hybrid_utils.R", "step07_biogeo_hybrid_utils.R", ".eval_five_gate_hybrid_pair_impl")
 .source_step07_dep("scripts/analysis/step07_morph_diagnosability_utils.R", "step07_morph_diagnosability_utils.R", "evaluate_step07_contrast_morph_diagnosability")
 .source_step07_dep("scripts/analysis/step07_cluster_cohesion_utils.R", "step07_cluster_cohesion_utils.R", ".build_step07_cluster_cohesion_context")
+.source_step07_dep("scripts/analysis/step07_misid_adjudication_utils.R", "step07_misid_adjudication_utils.R", "eval_step07_misid_adjudication_row")
 .source_step07_dep("scripts/analysis/step07_decision_stages_utils.R", "step07_decision_stages_utils.R", ".evaluate_step07_specimen_stages")
 .source_step07_dep("scripts/analysis/step07_fsus_key_bridge.R", "step07_fsus_key_bridge.R", "build_step07_revision_fsus_key_lines")
 .source_step07_dep("scripts/analysis/step07_novel_query_utils.R", "step07_novel_query_utils.R", "evaluate_step07_novel_query_vouchers")
@@ -149,8 +150,8 @@ apply_taxonomic_decision_matrix <- function(df, intraspecific_mode = FALSE, gmm_
   orig_has_obs_morph_v <- !is.na(cda_pred_init) & nzchar(trimws(cda_pred_init)) & is.finite(cda_prob_init)
   orig_n_leaves_v <- ifelse(!is.na(n_lvs_i), pmax(0L, n_lvs_i), ifelse(orig_has_obs_morph_v, 1L, 0L))
   has_observed_or_sheet_morph <- orig_has_obs_morph_v
-  prop_morph_cols <- intersect(c("cda_predicted_taxon", "cda_posterior_prob", "hgb_predicted_taxon", "hgb_posterior_prob", "complex_local_taxon", "rare_taxon_lr_alert", "rare_taxon_lr_score", "cda_oof_posterior_prob", "cda_given_taxon_prob", "cda_sympatric_best_taxon",
-    "cda_sympatric_posterior_prob", "cda_sympatric_bf_vs_given", "target_congener_gold_d2", "cl_target_threshold", "self_morph_mahal_d2", "self_morph_df",
+  prop_morph_cols <- intersect(c("cda_predicted_taxon", "cda_posterior_prob", "hgb_predicted_taxon", "hgb_posterior_prob", "pf_hgb_predicted_taxon", "pf_hgb_posterior_prob", "pf_lda_predicted_taxon", "pf_lda_posterior_prob", "linear_cda_predicted_taxon", "linear_cda_posterior_prob", "complex_local_taxon", "rare_taxon_lr_alert", "rare_taxon_lr_score", "cda_oof_posterior_prob", "cda_given_taxon_prob", "cda_sympatric_best_taxon",
+    "cda_sympatric_posterior_prob", "cda_sympatric_bf_vs_given", "bf_prior_free_vs_given", "p_prior_free_given", "congener_core_capture", "n_concordant_organ_blocks", "n_observed_organ_blocks", "retains_given_non_foliar", "target_congener_gold_d2", "cl_target_threshold", "self_morph_mahal_d2", "self_morph_df", "self_morph_neff", "conformal_prediction_set",
     "cda_posterior_margin", "cda_runner_up_taxon", "cda_second_taxon", "cda_second_predicted_taxon", "cda_second_posterior_prob", "cda_mahal_d2", "type_morph_mahal_d2",
     "nearest_type_morph_taxon", "nearest_type_basionym", "nearest_type_basionym_d2", "type_morph_concordance", "is_typical_morphotype", "min_congener_mahal_d2",
     "min_congener_taxon", "open_set_novelty_p", "open_set_p_value", "open_set_df", "gmm_cluster", "gmm_uncertainty", "is_morph_outlier", "morphometric_outlier_flag", "misidentification_flag"), names(df))
@@ -177,7 +178,8 @@ apply_taxonomic_decision_matrix <- function(df, intraspecific_mode = FALSE, gmm_
   df <- compute_hopkins_adjusted_phenology(df); df <- compute_probabilistic_consensus_scores(df)
 
   active_taxa <- sort(unique(sp_all_vec[!is.na(sp_all_vec) & nzchar(sp_all_vec) & sp_all_vec != "Unknown"]))
-  anchor_all <- .resolve_step07_anchor_mask(df); mo_all <- .lgl_col(df, "morphometric_outlier_flag", n); noise_all <- .lgl_col(df, "is_confident_label_noise", n)
+  is_reass_s07 <- if (exists(".is_reassigned_passive_mask", mode = "function")) .is_reassigned_passive_mask(df) else rep(FALSE, n)
+  anchor_all <- .resolve_step07_anchor_mask(df) & !is_reass_s07; mo_all <- .lgl_col(df, "morphometric_outlier_flag", n); noise_all <- .lgl_col(df, "is_confident_label_noise", n)
   open_hyb_raw <- .step07_safe_bool(if ("is_open_or_hybrid_concept" %in% names(df)) df$is_open_or_hybrid_concept else rep(FALSE, n))
   open_hyb_dv <- if (exists(".identify_open_or_hybrid_concept_mask", mode = "function")) open_hyb_raw | .step07_safe_bool(.identify_open_or_hybrid_concept_mask(df)) else open_hyb_raw
   doy_num_all <- .num_col(df, "doy", n); valid_raw_doy <- is.finite(doy_num_all) & doy_num_all >= 1.0 & doy_num_all <= 366.0
@@ -382,9 +384,22 @@ apply_taxonomic_decision_matrix <- function(df, intraspecific_mode = FALSE, gmm_
     is_het_audit_dv = .step07_safe_bool(if ("is_heterotypic_type_audit" %in% names(df)) df$is_heterotypic_type_audit else rep(FALSE, n)),
     open_hyb_dv = open_hyb_dv, verb_conc_dv = .chr_col(df, "verbatim_taxon_concept", n, NA_character_),
     allo_bimod_dbic_dv = .num_col(df, "allochronic_bimodality_delta_bic", n),
-    self_d2_dv = .num_col(df, "self_morph_mahal_d2", n), self_df_raw = .num_col(df, "self_morph_df", n), cda_oof_p_dv = .num_col(df, "cda_oof_posterior_prob", n),
+    self_d2_dv = .num_col(df, "self_morph_mahal_d2", n), self_df_raw = .num_col(df, "self_morph_df", n), self_neff_dv = .num_col(df, "self_morph_neff", n), cda_oof_p_dv = .num_col(df, "cda_oof_posterior_prob", n),
     cda_given_p_dv = .num_col(df, "cda_given_taxon_prob", n), cda_sym_tx_dv = .chr_col(df, "cda_sympatric_best_taxon", n, NA_character_),
     cda_sym_p_dv = .num_col(df, "cda_sympatric_posterior_prob", n), cda_sym_bf_dv = .num_col(df, "cda_sympatric_bf_vs_given", n),
+    bf_pf_dv = .num_col(df, "bf_prior_free_vs_given", n), p_pf_given_dv = .num_col(df, "p_prior_free_given", n),
+    core_cap_dv = if ("congener_core_capture" %in% names(df)) suppressWarnings(as.integer(df$congener_core_capture)) else rep(NA_integer_, n),
+    multiramet_consistent_dv = if ("multiramet_sheet_consistent" %in% names(df)) .coerce_step07_lgl_na(df$multiramet_sheet_consistent) else rep(NA, n),
+    n_conc_blk_dv = if ("n_concordant_organ_blocks" %in% names(df)) suppressWarnings(as.integer(df$n_concordant_organ_blocks)) else rep(NA_integer_, n),
+    n_obs_blk_dv = if ("n_observed_organ_blocks" %in% names(df)) suppressWarnings(as.integer(df$n_observed_organ_blocks)) else rep(NA_integer_, n),
+    retains_non_foliar_dv = if ("retains_given_non_foliar" %in% names(df)) .lgl_col(df, "retains_given_non_foliar", n) else rep(FALSE, n),
+    pf_hgb_tx_dv = .chr_col(df, "pf_hgb_predicted_taxon", n, NA_character_), pf_hgb_p_dv = .num_col(df, "pf_hgb_posterior_prob", n),
+    pf_lda_tx_dv = .chr_col(df, "pf_lda_predicted_taxon", n, NA_character_), pf_lda_p_dv = .num_col(df, "pf_lda_posterior_prob", n),
+    hgb_tx_dv = .chr_col(df, "hgb_predicted_taxon", n, NA_character_), hgb_p_dv = .num_col(df, "hgb_posterior_prob", n),
+    lin_cda_tx_dv = .chr_col(df, "linear_cda_predicted_taxon", n, NA_character_), lin_cda_p_dv = .num_col(df, "linear_cda_posterior_prob", n),
+    conformal_set_dv = .chr_col(df, "conformal_prediction_set", n, NA_character_),
+    is_reass_in_dv = is_reass_s07, orig_portal_tx_dv = .chr_col(df, "original_portal_taxon", n, NA_character_),
+    rec_by_dv = .chr_col(df, "recordedBy", n, NA_character_),
     cong_gold_d2_dv = .num_col(df, "target_congener_gold_d2", n), ont_s_min_dv = .num_col(df, "ontogeny_s_min", n),
     cl_thr_dv = .num_col(df, "cl_target_threshold", n), exs_gold_tx_dv = exs_gold_tx_dv,
     usda_stat_dv = tolower(trimws(ifelse(is.na(.chr_col(df, "usda_county_status", n, "")), "", .chr_col(df, "usda_county_status", n, "")))),

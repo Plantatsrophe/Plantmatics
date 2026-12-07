@@ -11,6 +11,8 @@ PACKERA_TREATMENT_FILLED_SHAPES <- c(
   "Confirmed_Species" = 21L, "Confirmed_Type_Control" = 23L, "Subspecies_Ecotype" = 24L,
   "Ecophenotypic_Plasticity" = 22L, "Hybrid_Introgressant" = 23L, "Putative_Cryptic_Species" = 25L,
   "Type_Synonymy_Candidate" = 24L, "Misidentification_Reassign" = 25L,
+  "Misidentification_Exclude_Ambiguous" = 25L, "Unsequenced_Intergrade_Quarantine" = 23L,
+  "Mixed_Herbarium_Mount_Quarantine" = 22L, "Inbound_Reassignment_Rejected" = 25L,
   "Candidate_Novel_Species_CCS" = 23L, "Unconfirmed_Candidate_Species_UCS" = 22L,
   "Recommended_New_Species" = 23L, "Recommended_Infraspecific_Variety" = 24L,
   "Conspecific_Morphological_Match" = 21L

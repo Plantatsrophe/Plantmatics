@@ -348,6 +348,10 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/analysis/fsus_taxon_profiler.py", 430), ("scripts/analysis/fsus_dichotomous_key_engine.py", 360),
     ("scripts/analysis/fsus_complex_novel_keys.py", 385), ("scripts/analysis/fsus_key_formatter.py", 470),
     ("scripts/analysis/step07_fsus_key_bridge.R", 250), ("scripts/tests/test_fsus_dichotomous_keys.py", 430),
+    # MisID calibration, prior-free BF, and two-wave monograph reassignment modules
+    ("scripts/morphometrics/step04_prior_free_bf_utils.py", 220), ("scripts/morphometrics/auth_misid_capture_utils.R", 420), ("scripts/analysis/step07_misid_adjudication_utils.R", 380),
+    ("scripts/pipeline/step07_preflight_eviction_utils.py", 380), ("scripts/pipeline/step07_monograph_reassignment_utils.py", 380),
+    ("scripts/tests/test_misid_calibration_and_reassignment.py", 450), ("scripts/tests/test_statistical_modernization_overhaul.py", 360),
 )
 
 EXTRA_500_LINE_BOUNDED_MODULES: Tuple[str, ...] = (

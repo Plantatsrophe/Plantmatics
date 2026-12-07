@@ -1,0 +1,324 @@
+#!/usr/bin/env python3
+"""
+scripts/pipeline/step07_monograph_reassignment_utils.py
+=====================================================
+Symbiota/SERNEC-ready monograph reassignment ledger compiler, two-wave
+barrier-synchronized Phase B monograph orchestrator, and per-species eviction
+plus inbound statistics (re-exporting preflight eviction and injection helpers).
+"""
+
+from __future__ import annotations
+
+import csv
+import sqlite3
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from scripts.core.config import resolve_max_workers
+from scripts.core.harvester import standardize_packera_taxon
+from scripts.core.io_utils import atomic_write_csv_rows, open_sqlite_readonly, safe_finite_float
+from scripts.pipeline.step07_preflight_eviction_utils import (
+    ALLOWED_TREATMENT_SUBTYPES,
+    EVICTED_QUARANTINE_SUBTYPES,
+    LEDGER_COLUMNS,
+    REJECTED_LEDGER_STATUSES,
+    WHOLE_SHEET_QUARANTINE_SUBTYPES,
+    _clean_str,
+    _fetch_voucher_meta_map,
+    _is_falsy,
+    _is_truthy,
+    inject_passive_reassigned_vouchers,
+    resolve_triage_evictions,
+)
+
+__all__ = [
+    "ALLOWED_TREATMENT_SUBTYPES",
+    "EVICTED_QUARANTINE_SUBTYPES",
+    "WHOLE_SHEET_QUARANTINE_SUBTYPES",
+    "REJECTED_LEDGER_STATUSES",
+    "LEDGER_COLUMNS",
+    "resolve_triage_evictions",
+    "inject_passive_reassigned_vouchers",
+    "build_monograph_reassignment_ledger",
+    "execute_two_wave_phase_b",
+    "compute_monograph_eviction_and_inbound_stats",
+]
+
+
+def _load_triage_rows_for_ledger(ws: Path, db_path: Optional[Path], run_id: str) -> Tuple[str, List[Dict[str, Any]]]:
+    """Load triage rows for one run ID (thread-safe with per-worker read-only SQLite)."""
+    run_dir = ws / "runs" / run_id
+    for fname in ("triage_queue_complex_full.csv", "triage_queue.csv"):
+        p = run_dir / "data" / "tables" / fname
+        if p.is_file() and p.stat().st_size > 0:
+            with open(p, "r", encoding="utf-8", newline="") as fh:
+                return run_id, list(csv.DictReader(fh))
+    if db_path is not None and Path(db_path).is_file():
+        try:
+            conn = open_sqlite_readonly(Path(db_path), row_factory=sqlite3.Row)
+            try:
+                for sql in (
+                    "SELECT * FROM v_integrative_triage_master WHERE run_id = ?;",
+                    "SELECT * FROM curation_triage WHERE run_id = ?;",
+                ):
+                    try:
+                        if rows := conn.execute(sql, (run_id,)).fetchall():
+                            return run_id, [dict(r) for r in rows]
+                    except sqlite3.Error:
+                        continue
+            finally:
+                conn.close()
+        except sqlite3.Error:
+            pass
+    return run_id, []
+
+
+def build_monograph_reassignment_ledger(
+    *,
+    ws: Path,
+    source_runs: Sequence[str],
+    ledger_csv: Path,
+    db_path: Optional[Path] = None,
+    wave_label: str = "Phase_A",
+    prior_ledger_csv: Optional[Path] = None,
+    max_workers: Optional[int] = None,
+) -> Tuple[Path, List[Dict[str, Any]]]:
+    """Compile concordant whole-sheet Misidentification_Reassign ledger with ping-pong and OSR-rejection blocking."""
+    clean_runs = list(dict.fromkeys(_clean_str(r) for r in source_runs if _clean_str(r)))
+    workers = resolve_max_workers(max_workers) if max_workers is not None else resolve_max_workers()
+    if len(clean_runs) > 1 and workers > 1:
+        with ThreadPoolExecutor(max_workers=min(workers, len(clean_runs))) as pool:
+            loaded = list(pool.map(lambda rid: _load_triage_rows_for_ledger(ws, db_path, rid), clean_runs))
+    else:
+        loaded = [_load_triage_rows_for_ledger(ws, db_path, rid) for rid in clean_runs]
+
+    entries: Dict[str, Dict[str, Any]] = {}
+    if prior_ledger_csv is not None and prior_ledger_csv.is_file() and prior_ledger_csv.stat().st_size > 0:
+        with open(prior_ledger_csv, "r", encoding="utf-8", newline="") as fh:
+            for row in csv.DictReader(fh):
+                if cat := _clean_str(row.get("catalogNumber")):
+                    entries[cat.upper()] = {col: _clean_str(row.get(col)) for col in LEDGER_COLUMNS}
+
+    blocked_cats: Set[str] = set()
+    verified_pairs: Set[Tuple[str, str]] = set()
+    proposed_targets_by_cat: Dict[str, Set[str]] = {}
+    for cu, ent in entries.items():
+        if ent.get("ledger_status") in REJECTED_LEDGER_STATUSES:
+            blocked_cats.add(cu)
+        elif rec_e := _clean_str(ent.get("recommended_determination")):
+            proposed_targets_by_cat.setdefault(cu, set()).add(rec_e)
+
+    quar_set = {"Mixed_Herbarium_Mount_Quarantine", "Misidentification_Exclude_Ambiguous", "Unsequenced_Intergrade_Quarantine", "Inbound_Reassignment_Rejected"}
+    for rid, rows in loaded:
+        if not rows:
+            continue
+        by_cat: Dict[str, List[Dict[str, Any]]] = {}
+        for r in rows:
+            if cat := _clean_str(r.get("catalogNumber")):
+                by_cat.setdefault(cat.upper(), []).append(r)
+        for cu in sorted(by_cat.keys()):
+            sheet_rows = by_cat[cu]
+            subs = [_clean_str(r.get("taxonomic_treatment_subtype")) for r in sheet_rows]
+            if any(_is_truthy(r.get("is_type_specimen")) or s in {"Confirmed_Type_Control", "Type_Synonymy_Candidate"} for r, s in zip(sheet_rows, subs)):
+                blocked_cats.add(cu)
+                continue
+            if any(s in quar_set or _is_falsy(r.get("multiramet_sheet_consistent")) for r, s in zip(sheet_rows, subs)):
+                blocked_cats.add(cu)
+                continue
+            if any(_is_truthy(r.get("is_reassigned_inbound")) or _clean_str(r.get("determiner_tier")) == "Reassigned_Passive" for r in sheet_rows):
+                active_sp = standardize_packera_taxon(_clean_str(sheet_rows[0].get("species_standardized"))) or _clean_str(sheet_rows[0].get("species_standardized"))
+                if all(s in ALLOWED_TREATMENT_SUBTYPES for s in subs if s) and active_sp:
+                    verified_pairs.add((cu, active_sp))
+                else:
+                    blocked_cats.add(cu)
+                continue
+            if not (subs and all(s == "Misidentification_Reassign" for s in subs)):
+                continue
+            recs = {standardize_packera_taxon(_clean_str(r.get("recommended_determination"))) or _clean_str(r.get("recommended_determination")) for r in sheet_rows} - {""}
+            if len(recs) != 1:
+                blocked_cats.add(cu)
+                continue
+            target_sp, r0 = next(iter(recs)), sheet_rows[0]
+            orig_sp = standardize_packera_taxon(_clean_str(r0.get("original_portal_taxon") or r0.get("species_standardized") or r0.get("scientificName"))) or _clean_str(r0.get("species_standardized"))
+            if not orig_sp or target_sp == orig_sp:
+                continue
+            proposed_targets_by_cat.setdefault(cu, set()).add(target_sp)
+            if len(proposed_targets_by_cat[cu]) > 1 or (cu in entries and _clean_str(entries[cu].get("original_portal_taxon")) == target_sp):
+                blocked_cats.add(cu)
+                continue
+            bf_v = safe_finite_float(r0.get("bf_prior_free_vs_given"))
+            p_v = safe_finite_float(r0.get("p_prior_free_target")) or safe_finite_float(r0.get("cda_posterior_prob"))
+            entries[cu] = {
+                "catalogNumber": _clean_str(r0.get("catalogNumber")),
+                "institutionCode": _clean_str(r0.get("institutionCode")),
+                "recordedBy": _clean_str(r0.get("recordedBy")),
+                "recordNumber": _clean_str(r0.get("recordNumber")),
+                "original_portal_taxon": orig_sp,
+                "recommended_determination": target_sp,
+                "determiner_tier_raw": _clean_str(r0.get("determiner_tier")),
+                "bf_prior_free_vs_given": f"{bf_v:.3f}" if bf_v is not None else "",
+                "p_prior_free_target": f"{p_v:.4f}" if p_v is not None else "",
+                "concordant_organ_blocks": _clean_str(r0.get("n_concordant_organ_blocks")),
+                "reassignment_source_run_id": rid,
+                "reassignment_wave": wave_label,
+                "local_osr_verified": "Pending",
+                "ledger_status": "Active_Reassigned",
+            }
+
+    meta_map = _fetch_voucher_meta_map(db_path, [e["catalogNumber"] for e in entries.values()])
+    final_rows: List[Dict[str, Any]] = []
+    for cu, ent in entries.items():
+        if cu in meta_map:
+            m = meta_map[cu]
+            for fld in ("institutionCode", "recordedBy", "recordNumber"):
+                if not ent.get(fld):
+                    ent[fld] = _clean_str(m.get(fld))
+            if not ent.get("determiner_tier_raw"):
+                ent["determiner_tier_raw"] = _clean_str(m.get("determiner_tier"))
+        if cu in blocked_cats:
+            ent["local_osr_verified"], ent["ledger_status"] = "FALSE", "Rejected_Cycle_or_OSR"
+        elif (cu, ent.get("recommended_determination", "")) in verified_pairs:
+            ent["local_osr_verified"], ent["ledger_status"] = "TRUE", "Verified_Inbound"
+        elif not ent.get("ledger_status"):
+            ent["ledger_status"] = "Active_Reassigned"
+        final_rows.append(ent)
+
+    final_rows.sort(key=lambda r: (r["recommended_determination"], r["original_portal_taxon"], r["catalogNumber"]))
+    atomic_write_csv_rows(ledger_csv, LEDGER_COLUMNS, final_rows)
+    return ledger_csv, final_rows
+
+
+def execute_two_wave_phase_b(
+    *,
+    ws: Path,
+    run_script: Path,
+    parent_run_id: str,
+    g1_eff: str,
+    g2: str,
+    qualifying: List[Tuple[str, int]],
+    args: Any,
+    ro_db_file: Path,
+    eff_threads: int,
+    statuses: Dict[str, str],
+    slugify_fn: Callable[[str], str],
+    species_cmds_fn: Callable[..., List[Tuple[str, str, List[str]]]],
+    run_batch_fn: Callable[..., int],
+    discover_all_fn: Callable[[], List[Tuple[str, int]]],
+) -> Tuple[int, List[Tuple[str, int]], Path]:
+    """Run Wave B1 (02_complex_triage) -> Barrier Ledger + Rare-Species Rescue -> Wave B2 (03..06)."""
+    ledger_csv = ws / "runs" / parent_run_id / "00_genus_wide" / "monograph_reassignment_ledger.csv"
+    if not args.summarize_only:
+        build_monograph_reassignment_ledger(
+            ws=ws, source_runs=[g1_eff, g2], ledger_csv=ledger_csv, db_path=ro_db_file,
+            wave_label="Phase_A", max_workers=eff_threads,
+        )
+    sp_jobs = max(1, int(getattr(args, "species_jobs", 1) or 1))
+
+    def _dispatch_wave(sp_list: Sequence[str], wave_sel: str, ledger_arg: Optional[str], extra_ts: Sequence[str], uniform_prior: bool) -> int:
+        is_par = sp_jobs > 1 and len(sp_list) > 1
+        t_sub = max(1, eff_threads // min(sp_jobs, len(sp_list))) if is_par else args.threads
+
+        def _one(sp_name: str) -> Tuple[int, Dict[str, str]]:
+            sp_pref = f"{parent_run_id}/{slugify_fn(sp_name)}/"
+            all_c = species_cmds_fn(run_script, sp_name, sp_pref, g1_eff, args, t_sub, reassigned_from=ledger_arg, extra_triage_sources=extra_ts)
+            sel = [c for c in all_c if (c[0] == "Stage_2_Complex_Triage") == (wave_sel == "B1")]
+            env_x: Dict[str, str] = {}
+            if is_par:
+                env_x.update({"PLANTMATICS_NO_LATEST_SYMLINK": "1", "PLANTMATICS_MAX_WORKERS": str(t_sub), "PACKERA_MAX_WORKERS": str(t_sub)})
+            if uniform_prior:
+                env_x["PLANTMATICS_STAGE2_UNIFORM_PRIOR"] = "1"
+            st_m: Dict[str, str] = {}
+            return run_batch_fn(ws, sp_name, sel, args, st_m, env_x or None), st_m
+
+        if is_par:
+            with ThreadPoolExecutor(max_workers=min(sp_jobs, len(sp_list))) as ex:
+                res_list = list(ex.map(_one, list(sp_list)))
+        else:
+            res_list = [_one(sp) for sp in sp_list]
+        for rc_w, st_m in res_list:
+            statuses.update(st_m)
+            if rc_w != 0:
+                return rc_w
+        return 0
+
+    l_arg_b1 = str(ledger_csv) if (ledger_csv.is_file() and ledger_csv.stat().st_size > 0) else None
+    rc_b1 = _dispatch_wave([sp for sp, _ in qualifying], "B1", l_arg_b1, (), uniform_prior=True)
+    if rc_b1 != 0:
+        return rc_b1, qualifying, ledger_csv
+
+    b1_runs = [f"{parent_run_id}/{slugify_fn(sp)}/02_complex_triage" for sp, _ in qualifying]
+    _, ledger_rows = build_monograph_reassignment_ledger(
+        ws=ws, source_runs=[g1_eff, g2, *b1_runs], ledger_csv=ledger_csv, db_path=ro_db_file,
+        wave_label="Wave_B1_Barrier", prior_ledger_csv=ledger_csv if ledger_csv.is_file() else None,
+        max_workers=eff_threads,
+    )
+
+    if not args.summarize_only:
+        in_counts: Dict[str, int] = {}
+        for lr in ledger_rows:
+            if lr.get("ledger_status") not in REJECTED_LEDGER_STATUSES and (tgt := _clean_str(lr.get("recommended_determination"))):
+                in_counts[tgt] = in_counts.get(tgt, 0) + 1
+        cur_set = {sp for sp, _ in qualifying}
+        rescued = [
+            (sp_cand, nat_n + in_counts.get(sp_cand, 0))
+            for sp_cand, nat_n in discover_all_fn()
+            if sp_cand not in cur_set and (nat_n + in_counts.get(sp_cand, 0)) >= int(args.min_vouchers)
+        ]
+        if rescued:
+            rc_res = _dispatch_wave([sp for sp, _ in rescued], "B1", str(ledger_csv), (), uniform_prior=True)
+            if rc_res != 0:
+                return rc_res, qualifying, ledger_csv
+            qualifying = sorted(list(qualifying) + rescued, key=lambda kv: kv[0])
+            b1_runs = [f"{parent_run_id}/{slugify_fn(sp)}/02_complex_triage" for sp, _ in qualifying]
+            build_monograph_reassignment_ledger(
+                ws=ws, source_runs=[g1_eff, g2, *b1_runs], ledger_csv=ledger_csv, db_path=ro_db_file,
+                wave_label="Wave_B1_Barrier_Rescued", prior_ledger_csv=ledger_csv, max_workers=eff_threads,
+            )
+
+    l_arg_b2 = str(ledger_csv) if (ledger_csv.is_file() and ledger_csv.stat().st_size > 0) else None
+    rc_b2 = _dispatch_wave([sp for sp, _ in qualifying], "B2", l_arg_b2, (g1_eff, g2), uniform_prior=False)
+    return rc_b2, qualifying, ledger_csv
+
+
+def compute_monograph_eviction_and_inbound_stats(
+    ws: Path, parent_run_id: str, sp: str, g1_eff: str, g2: str, r2: str, r3: str, db_path: Optional[Path] = None
+) -> Dict[str, int]:
+    """Compute Phase A evicted, Stage 2 evicted, ambiguous quarantined, and verified inbound counts for Master CSV."""
+    sp_std = standardize_packera_taxon(sp) or sp
+    ambig_subs = {"Misidentification_Exclude_Ambiguous", "Unsequenced_Intergrade_Quarantine", "Mixed_Herbarium_Mount_Quarantine"}
+    pa_cats: Set[str] = set()
+    s2_cats: Set[str] = set()
+    amb_cats: Set[str] = set()
+    inb_cats: Set[str] = set()
+    for rid, target_set in ((g1_eff, pa_cats), (g2, pa_cats), (r2, s2_cats)):
+        if not rid:
+            continue
+        _, rows = _load_triage_rows_for_ledger(ws, db_path, rid)
+        for r in rows:
+            if (standardize_packera_taxon(_clean_str(r.get("species_standardized") or r.get("scientificName"))) or "") != sp_std:
+                continue
+            sub, cat = _clean_str(r.get("taxonomic_treatment_subtype")), _clean_str(r.get("catalogNumber")).upper()
+            if not cat:
+                continue
+            if sub in EVICTED_QUARANTINE_SUBTYPES:
+                target_set.add(cat)
+            if sub in ambig_subs:
+                amb_cats.add(cat)
+    if r3:
+        _, rows3 = _load_triage_rows_for_ledger(ws, db_path, r3)
+        for r in rows3:
+            if _is_truthy(r.get("is_reassigned_inbound")) or _clean_str(r.get("determiner_tier")) == "Reassigned_Passive":
+                if cat := _clean_str(r.get("catalogNumber")).upper():
+                    inb_cats.add(cat)
+    return {
+        "n_phase_a_evicted": len(pa_cats),
+        "n_stage2_evicted": len(s2_cats),
+        "n_ambiguous_quarantined": len(amb_cats),
+        "n_inbound_reassigned": len(inb_cats),
+    }

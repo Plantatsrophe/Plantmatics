@@ -67,19 +67,36 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         status_calls[ci] <- st4_ci$status; rec_taxa[ci] <- st4_ci$rec; triage_prios[ci] <- st4_ci$prio
         triage_acts[ci] <- st4_ci$act; rationales[ci] <- st4_ci$rat; treat_broad[ci] <- st4_ci$broad; treat_sub[ci] <- st4_ci$sub
       } else {
-        if (!isTRUE(mv$mo_flag_dv[ci])) {
-          status_calls[ci] <- "Species_Confirmed"; rec_taxa[ci] <- st_res$hyb_cand_p1[ci]; triage_prios[ci] <- "LOW"
-          triage_acts[ci] <- "Accept_Current_Determination"; treat_broad[ci] <- "Confirmed Species"; treat_sub[ci] <- "Confirmed_Species"
+        t_ab_ci <- st_res$hyb_cand_t_ab[ci]
+        is_symm_inter <- is.finite(t_ab_ci) && (t_ab_ci >= 0.32) && (t_ab_ci <= 0.68)
+        already_evicted <- treat_sub[ci] %in% c("Misidentification_Reassign", "Misidentification_Exclude_Ambiguous", "Inbound_Reassignment_Rejected")
+        if (is_symm_inter && !already_evicted) {
+          status_calls[ci] <- "Unsequenced_Intergrade_Quarantine"
+          rec_taxa[ci] <- sprintf("%s x %s (Unsequenced Intergrade)", st_res$hyb_cand_p1[ci], st_res$hyb_cand_p2[ci])
+          triage_prios[ci] <- "MEDIUM"; triage_acts[ci] <- "Quarantine_Unsequenced_Intergrade"
+          treat_broad[ci] <- "Hybrid / Introgressant"; treat_sub[ci] <- "Unsequenced_Intergrade_Quarantine"
+          rationales[ci] <- sprintf(
+            "Stage 2 Unsequenced Intergrade Quarantine (%s x %s): Symmetric contact-zone intermediate (t_AB=%.2f in [0.32, 0.68], n_deme=%d; genetic corroboration required before hybrid call); evicted from clean cohorts and held out of reassignment",
+            st_res$hyb_cand_p1[ci], st_res$hyb_cand_p2[ci], t_ab_ci, n_dm_v
+          )
+        } else {
+          rationales[ci] <- paste0(rationales[ci], sprintf(" [Unsequenced sympatric intermediate toward %s (t_AB=%.2f, n_deme=%d); genetic corroboration required before hybrid call; retained under %s]",
+            st_res$hyb_cand_p2[ci], t_ab_ci, n_dm_v, treat_sub[ci]))
         }
-        rationales[ci] <- paste0(rationales[ci], sprintf(" [Unsequenced sympatric intermediate toward %s (t_AB=%.2f, n_deme=%d); genetic corroboration required before hybrid call; retained as %s]",
-          st_res$hyb_cand_p2[ci], st_res$hyb_cand_t_ab[ci], n_dm_v, st_res$hyb_cand_p1[ci]))
       }
     }
   }
 
+  if (exists("apply_step07_mixed_mount_whole_sheet_guard", mode = "function")) {
+    mm_q <- apply_step07_mixed_mount_whole_sheet_guard(df, mv, cl_ctx, status_calls, rec_taxa, triage_prios, triage_acts, rationales, treat_broad, treat_sub, hybrid_zone_cohesion_pass, hybrid_parent_1, hybrid_parent_2)
+    status_calls <- mm_q$status_calls; rec_taxa <- mm_q$rec_taxa; triage_prios <- mm_q$triage_prios; triage_acts <- mm_q$triage_acts
+    rationales <- mm_q$rationales; treat_broad <- mm_q$treat_broad; treat_sub <- mm_q$treat_sub
+    hybrid_zone_cohesion_pass <- mm_q$hybrid_zone_cohesion_pass; hybrid_parent_1 <- mm_q$hybrid_parent_1; hybrid_parent_2 <- mm_q$hybrid_parent_2
+  }
   aw_sheet_vec <- resolve_step07_ecological_authority_weights(df, allow_bronze_prior = TRUE)
+  quar_skip_sub <- c("Mixed_Herbarium_Mount_Quarantine", "Unsequenced_Intergrade_Quarantine", "Misidentification_Exclude_Ambiguous", "Inbound_Reassignment_Rejected")
   for (s_idx in mv$sheet_idx_list) {
-    if (length(s_idx) < 2L || any(mv$is_type_dv[s_idx]) || any(status_calls[s_idx] %in% c("Confirmed_Type_Control", "Type_Synonymy_Candidate"))) next
+    if (length(s_idx) < 2L || any(mv$is_type_dv[s_idx]) || any(status_calls[s_idx] %in% c("Confirmed_Type_Control", "Type_Synonymy_Candidate")) || any(treat_sub[s_idx] %in% quar_skip_sub)) next
     if (length(unique(treat_sub[s_idx])) <= 1L && length(unique(status_calls[s_idx])) <= 1L && length(unique(rec_taxa[s_idx])) <= 1L) next
     is_conf_s <- (treat_sub[s_idx] == "Confirmed_Species") | (status_calls[s_idx] == "Species_Confirmed")
     is_basal_s <- cl_ctx$t1_pure_all[s_idx] & mv$orig_has_obs_morph_v[s_idx] & (mv$orig_n_leaves_v[s_idx] >= 1L)
@@ -244,7 +261,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
           df$synthesis_rationale[si] <- paste0(cr, so_adj$spatial_outlier_rationale[si])
         }
         alt_ok_tok <- !is.na(alt) && nzchar(alt) && alt != gsp
-        is_protected_sub <- isTRUE(df$taxonomic_treatment_subtype[si] %in% c("Hybrid_Introgressant", "Confirmed_Type_Control", "Type_Synonymy_Candidate"))
+        is_protected_sub <- isTRUE(df$taxonomic_treatment_subtype[si] %in% c("Hybrid_Introgressant", "Confirmed_Type_Control", "Type_Synonymy_Candidate", "Mixed_Herbarium_Mount_Quarantine", "Inbound_Reassignment_Rejected"))
         exs_holds_given <- !is.na(mv$exs_gold_tx_dv[si]) && nzchar(mv$exs_gold_tx_dv[si]) && (mv$exs_gold_tx_dv[si] == gsp)
         dna_conf_alt <- alt_ok_tok && isTRUE(mv$has_geno_dv[si]) && !is.na(mv$geno_pred_dv[si]) && (mv$geno_pred_dv[si] == alt) &&
           (mv$geno_tier_dv[si] %in% c("G1_Direct_Voucher", "G1_Exsiccatae_Isoduplicate", "G2_Population_Voucher_Proxy"))

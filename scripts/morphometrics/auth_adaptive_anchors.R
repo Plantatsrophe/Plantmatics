@@ -59,7 +59,8 @@ select_adaptive_reference_anchors <- function(
   }
   is_open_hyb_non_type <- .identify_open_or_hybrid_concept_mask(df) & !(type_rank >= 1L)
   is_het_syn_non_type <- .is_heterotypic_synonym_mask(df) & !(type_rank >= 1L)
-  anchor_pool <- valid_pool & !extralimital_mask & !is_open_hyb_non_type
+  is_reass_passive <- .is_reassigned_passive_mask(df) & !(type_rank >= 1L)
+  anchor_pool <- valid_pool & !extralimital_mask & !is_open_hyb_non_type & !is_reass_passive
 
   is_type_valid <- (type_rank >= 1L) & valid_pool
   is_nb_type_valid <- as.logical(type_info$is_name_bearing_type) & valid_pool
@@ -272,30 +273,31 @@ select_adaptive_reference_anchors <- function(
     is_silver[extralimital_mask] <- FALSE
     is_promoted_bronze[extralimital_mask] <- FALSE
   }
-  if (any(is_open_hyb_non_type)) {
-    active_mask[is_open_hyb_non_type] <- FALSE
-    is_gold[is_open_hyb_non_type] <- FALSE
-    is_silver[is_open_hyb_non_type] <- FALSE
-    is_promoted_bronze[is_open_hyb_non_type] <- FALSE
+  if (any(is_open_hyb_non_type | is_reass_passive)) {
+    drop_pas <- is_open_hyb_non_type | is_reass_passive
+    active_mask[drop_pas] <- FALSE; is_gold[drop_pas] <- FALSE; is_silver[drop_pas] <- FALSE; is_promoted_bronze[drop_pas] <- FALSE
   }
 
   anchor_tier_source <- ifelse(
-    is_confident_label_noise, "Passive_Confident_Noise_Demoted",
+    is_reass_passive, "Reassigned_Passive",
     ifelse(
-      passive_het_type_mask, "Passive_Heterotypic_Type_Audit",
+      is_confident_label_noise, "Passive_Confident_Noise_Demoted",
       ifelse(
-        extralimital_mask, "Passive_Extralimital_Audit",
+        passive_het_type_mask, "Passive_Heterotypic_Type_Audit",
         ifelse(
-          is_open_hyb_non_type, "Passive_Open_or_Hybrid_Concept",
+          extralimital_mask, "Passive_Extralimital_Audit",
           ifelse(
-            is_type_valid & active_mask, "Tier_0_Type_Anchor",
+            is_open_hyb_non_type, "Passive_Open_or_Hybrid_Concept",
             ifelse(
-              is_gold, "Tier_1_Gold_Anchor",
+              is_type_valid & active_mask, "Tier_0_Type_Anchor",
               ifelse(
-                is_silver & (det_tier == "Tier_1b_Author_Hypothesis"), "Tier_1b_Author_Hypothesis_Anchor",
+                is_gold, "Tier_1_Gold_Anchor",
                 ifelse(
-                  is_silver, "Tier_2_Silver_Anchor",
-                  ifelse(is_promoted_bronze, "Tier_3_Bronze_Promoted", "Passive_Projected")
+                  is_silver & (det_tier == "Tier_1b_Author_Hypothesis"), "Tier_1b_Author_Hypothesis_Anchor",
+                  ifelse(
+                    is_silver, "Tier_2_Silver_Anchor",
+                    ifelse(is_promoted_bronze, "Tier_3_Bronze_Promoted", "Passive_Projected")
+                  )
                 )
               )
             )
@@ -305,7 +307,7 @@ select_adaptive_reference_anchors <- function(
     )
   )
 
-  clustering_active_mask <- as.logical(active_mask | (passive_het_type_mask & valid_pool & !extralimital_mask & !is_open_hyb_non_type))
+  clustering_active_mask <- as.logical(active_mask | (passive_het_type_mask & valid_pool & !extralimital_mask & !is_open_hyb_non_type & !is_reass_passive))
   list(
     active_mask = as.logical(active_mask),
     clustering_active_mask = clustering_active_mask,

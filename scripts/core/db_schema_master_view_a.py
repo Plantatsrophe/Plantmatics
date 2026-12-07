@@ -42,6 +42,7 @@ def _build_master_view_select_part_a() -> str:
         "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm", "hgb_predicted_taxon", "hgb_posterior_prob",
         "complex_local_taxon", "rare_taxon_lr_alert", "rare_taxon_lr_score", "student_t_gmm_k", "student_t_2dbic",
         "morph_loio_cv_acc", "morph_spatial_cv_acc", "conformal_prediction_set",
+        "self_morph_neff", "multiramet_sheet_consistent", "n_concordant_organ_blocks", "n_observed_organ_blocks",
     )
     om_v2_selects = ",\n        ".join(f"om.{c} AS {c}" for c in om_v2_cols)
 
@@ -100,6 +101,10 @@ def _build_master_view_select_part_a() -> str:
         v.is_open_or_hybrid_concept AS is_open_or_hybrid_concept,
         v.is_sensitive_locality AS is_sensitive_locality,
         COALESCE(rac.species_standardized, om.species_standardized, v.species_standardized) AS species_standardized,
+        rac.original_portal_taxon AS original_portal_taxon,
+        rac.reassignment_source_run_id AS reassignment_source_run_id,
+        rac.reassignment_confidence AS reassignment_confidence,
+        COALESCE(rac.is_reassigned_inbound, 0) AS is_reassigned_inbound,
         COALESCE(rac.is_promoted_bronze, om.is_promoted_bronze, 0) AS is_promoted_bronze,
         COALESCE(rac.authority_weight, om.authority_weight) AS authority_weight,
         om.is_passive AS is_passive,

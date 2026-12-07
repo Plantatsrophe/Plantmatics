@@ -155,9 +155,11 @@ assign_spatial_grid_blocks <- function(coords, block_deg = 0.50, k = 5L, group_v
   if (!requireNamespace("randomForest", quietly = TRUE)) stop("Step 05 fold RF requires either 'ranger' or 'randomForest'.")
   set.seed(seed); fit <- randomForest::randomForest(x = X_tr_df, y = y_tr, ntree = max(100L, floor(n_trees / 2L))); stats::predict(fit, newdata = X_te_df, type = "prob")
 }
-.resolve_rf_source_tags <- function(n, anchor_idx, heldout_anc, elig_coord, is_open_hyb, is_het_type, is_q_type, has_geo) {
+.resolve_rf_source_tags <- function(n, anchor_idx, heldout_anc, elig_coord, is_open_hyb, is_het_type, is_q_type, has_geo, is_reass = NULL) {
   src <- rep("Passive_Projection_Bronze", n); src[!elig_coord] <- "Passive_Projection_High_Uncertainty"; src[is_q_type] <- "Passive_Type_Uncertain_Coord"
-  src[is_het_type] <- "Passive_Heterotypic_Type_Audit"; src[is_open_hyb] <- "Passive_Open_or_Hybrid_Concept"; src[!has_geo] <- "Passive_Ungeoreferenced"
+  src[is_het_type] <- "Passive_Heterotypic_Type_Audit"; src[is_open_hyb] <- "Passive_Open_or_Hybrid_Concept"
+  if (!is.null(is_reass) && length(is_reass) == n) src[as.logical(is_reass)] <- "Passive_Reassigned_Inbound"
+  src[!has_geo] <- "Passive_Ungeoreferenced"
   if (length(anchor_idx) > 0L) { src[anchor_idx] <- "Spatial_Block_OOF_Anchor"; fb <- anchor_idx[!heldout_anc]; if (length(fb) > 0L) src[fb] <- "Fallback_OOB_Anchor" }; src
 }
 .build_varpart_df <- function(imp_df, varpart_obj = NULL, include_adj_r2 = TRUE) {
@@ -219,16 +221,21 @@ compute_spatial_rf_mems <- function(df, env_vars, n_trees = 500, intraspecific_m
   is_ht <- rep(FALSE, n)
   if ("is_heterotypic_type_audit" %in% names(df)) is_ht <- is_ht | (!is.na(df$is_heterotypic_type_audit) & as.logical(df$is_heterotypic_type_audit))
   if ("anchor_tier_source" %in% names(df)) is_ht <- is_ht | (!is.na(df$anchor_tier_source) & as.character(df$anchor_tier_source) == "Passive_Heterotypic_Type_Audit")
+  is_reass_s05 <- if (exists(".is_reassigned_passive_mask", mode = "function")) .is_reassigned_passive_mask(df) else (tolower(trimws(as.character(det_t))) == "reassigned_passive")
   is_tc <- t_inf$is_type_specimen & !is_qt & !is_ht
-  tier_ok_s05 <- if (exists(".s05_gold_priority_tier_mask", mode = "function")) .s05_gold_priority_tier_mask(det_t, y, is_tc, is_prom, elig_c & (!cl_n | is_tc) & !is_oh & !is_ht & !is_qt, df = df) else ((det_t %in% c("Tier_1_Gold", "Tier_2_Silver")) | is_prom | is_tc)
-  is_gs <- tier_ok_s05 & (!cl_n | is_tc) & !is_oh & !is_ht & !is_qt
+  tier_ok_s05 <- if (exists(".s05_gold_priority_tier_mask", mode = "function")) .s05_gold_priority_tier_mask(det_t, y, is_tc, is_prom, elig_c & (!cl_n | is_tc) & !is_oh & !is_ht & !is_qt & !is_reass_s05, df = df) else ((det_t %in% c("Tier_1_Gold", "Tier_2_Silver")) | is_prom | is_tc)
+  is_gs <- tier_ok_s05 & (!cl_n | is_tc) & !is_oh & !is_ht & !is_qt & !is_reass_s05
   if (exists(".is_step05_extralimital_non_type", mode = "function")) is_gs <- is_gs & !.is_step05_extralimital_non_type(df, y, is_gs & elig_c & !is.na(y), is_tc)
   elig_coord <- if (any(grepl("^(fine_bedrock_|topo_tpi_|topo_hli_|topo_twi_|ssurgo_|solus_|lithic_outcrop_|wetland_seepage_)", env_vars, ignore.case = TRUE))) (elig_c & elig_e) else elig_c
   miss_g <- if (isTRUE(intraspecific_mode) && "is_missing_gmm_cluster" %in% names(df)) { m <- as.logical(df$is_missing_gmm_cluster); m[is.na(m)] <- FALSE; m } else rep(FALSE, n)
   if (isTRUE(intraspecific_mode) && "ecotype_assignment_tier" %in% names(df)) miss_g <- miss_g | (!is.na(df$ecotype_assignment_tier) & df$ecotype_assignment_tier == "Coarse_Projected")
   anc_m <- is_gs & elig_coord & !is.na(y) & !miss_g
   if (!has_edaph_v && sum(anc_m) < 4L) anc_m <- is_gs & elig_c & !is.na(y) & !miss_g
-  if (!any(is_gs)) { cfb <- !cl_n & !is_oh & !is_ht & !is_qt & has_geo & !is.na(y); anc_m <- cfb & elig_coord & !miss_g; if (!has_edaph_v && sum(anc_m) == 0L) anc_m <- cfb & elig_c }
+  if (!any(is_gs)) {
+    cfb <- !cl_n & !is_oh & !is_ht & !is_qt & !is_reass_s05 & has_geo & !is.na(y)
+    if (!any(cfb)) cfb <- !cl_n & !is_oh & !is_ht & !is_qt & has_geo & !is.na(y)
+    anc_m <- cfb & elig_coord & !miss_g; if (!has_edaph_v && sum(anc_m) == 0L) anc_m <- cfb & elig_c
+  }
   anc_i <- which(anc_m); pas_i <- setdiff(seq_len(n), anc_i); y_anc <- droplevels(y[anc_i])
 
   .imp_m <- function(Mt, Mr) { for (jj in seq_len(ncol(Mt))) { nj <- !is.finite(Mt[, jj]); if (any(nj)) { mj <- stats::median(Mr[is.finite(Mr[, jj]), jj], na.rm = TRUE); if (!is.finite(mj)) mj <- stats::median(Mt[is.finite(Mt[, jj]), jj], na.rm = TRUE); Mt[nj, jj] <- if (is.finite(mj)) mj else 0.0 } }; Mt }
@@ -341,7 +348,9 @@ compute_spatial_rf_mems <- function(df, env_vars, n_trees = 500, intraspecific_m
 
   # K >= 2 Multi-Taxon / Ecotype Spatial Block-CV RF
   sb_full <- .fold_spatial_balance_wts(df, anc_m); inv_w <- rep(0.0, n); inv_w[anc_i] <- compute_inverse_class_frequency_weights(y_anc)
-  cwts <- auth_wts * inv_w * sb_full; cwts[anc_i] <- pmin(4.0, pmax(0.25, cwts[anc_i] / max(mean(cwts[anc_i], na.rm = TRUE), 1e-8)))
+  tbl_ya <- table(y_anc); stg2_par <- identical(trimws(Sys.getenv("PLANTMATICS_STAGE2_UNIFORM_PRIOR", unset = "")), "1") || (!isTRUE(intraspecific_mode) && length(tbl_ya) >= 2L && (max(tbl_ya) / max(min(tbl_ya), 1L)) > 3.0)
+  w_lo <- if (stg2_par) 0.10 else 0.25; w_hi <- if (stg2_par) 16.0 else 4.0
+  cwts <- auth_wts * inv_w * sb_full; cwts[anc_i] <- pmin(w_hi, pmax(w_lo, cwts[anc_i] / max(mean(cwts[anc_i], na.rm = TRUE), 1e-8)))
   cwts[anc_i] <- cwts[anc_i] / mean(cwts[anc_i], na.rm = TRUE); cwts[!anc_m] <- 0.0
   X_ea <- X_env[anc_i, , drop = FALSE]; X_aa <- X_all[anc_i, , drop = FALSE]; w_anc <- cwts[anc_i]
   X_ea_rf <- if (!is.null(cat_df)) cbind(as.data.frame(X_ea, check.names = FALSE), cat_df[anc_i, , drop = FALSE]) else X_ea
@@ -392,7 +401,7 @@ compute_spatial_rf_mems <- function(df, env_vars, n_trees = 500, intraspecific_m
     or_f <- if (isTRUE(psel)) compute_fold_reclustered_ecotype_ref(fs$X_tr_imp[, sub_fc, drop = FALSE], yt, Xte[, sub_fc, drop = FALSE], seed = 42L + as.integer(fid)) else as.character(y_anc[te])
     fam <- rep(FALSE, n); fam[anc_i[tr]] <- TRUE
     wtf <- auth_wts[anc_i[tr]] * .fold_spatial_balance_wts(df, fam)[anc_i[tr]] * compute_inverse_class_frequency_weights(yt)
-    wtf <- pmin(4.0, pmax(0.25, wtf / max(mean(wtf, na.rm = TRUE), 1e-8)))
+    wtf <- pmin(w_hi, pmax(w_lo, wtf / max(mean(wtf, na.rm = TRUE), 1e-8)))
     prm <- .calibrate_small_n_rf_probs(.fit_predict_fold_rf(Xtr_f, yt, Xte_f, wtf, n_trees, .cmns(length(tr)), md_cfg, .csf(length(tr)), fth, 42L + as.integer(fid)), yt, 10L)
     list(key = as.character(fid), selected_vars = fs$selected_vars, te = te, oof_ref = or_f, pr_mat = prm, preds = colnames(prm)[max.col(prm, ties.method = "first")])
   }
@@ -437,6 +446,6 @@ compute_spatial_rf_mems <- function(df, env_vars, n_trees = 500, intraspecific_m
   ne_acc <- if (length(ne_m) > 0L) round(mean(oof_p[ne_m] == oof_r[ne_m]), 4) else NA_real_
   ibe_df <- if (exists("compute_isolation_by_environment", mode = "function")) tryCatch(compute_isolation_by_environment(df[anc_i, , drop = FALSE], fine_ed_v, mac_cl_v, MEMs[anc_i, , drop = FALSE]), error = function(e) NULL) else NULL
   .assemble_srf_return(tm, imp_df, .build_varpart_df(imp_df, vp_obj, TRUE), vp_obj, MEMs, sb_cv, aci$range_km, fpred, p_pr, g_pr,
-    .resolve_rf_source_tags(n, anc_i, ho, elig_coord, is_oh, is_ht, is_qt, has_geo), fmat, fblk, cscr, cv_st, mi, mp, mcd, psel, anc_i, pas_i,
+    .resolve_rf_source_tags(n, anc_i, ho, elig_coord, is_oh, is_ht, is_qt, has_geo, is_reass = is_reass_s05), fmat, fblk, cscr, cv_st, mi, mp, mcd, psel, anc_i, pas_i,
     list(ibe_summary = ibe_df, narrow_endemic_taxa = narrow_endemics, Macro_Block_CV_Acc = ws_acc, Endemic_WithinRange_CV_Acc = ne_acc, cat_vars = cat_vars))
 }

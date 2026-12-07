@@ -56,7 +56,7 @@ render_step07c_curation_type_audit_png <- function(
 
   # Panel A: Directed Misidentification Flows (Label -> Reassigned Target)
   is_mis <- (sub_call == "Misidentification_Reassign") | .s07c_bool(tdf$misidentification_flag, n)
-  pred_c <- intersect(c("hgb_predicted_taxon", "cda_sympatric_best_taxon", "cda_predicted_taxon"), names(tdf))[1L]
+  pred_c <- intersect(c("recommended_determination", "hgb_predicted_taxon", "cda_sympatric_best_taxon", "cda_predicted_taxon"), names(tdf))[1L]
   src_sp <- if ("species_standardized" %in% names(tdf)) trimws(as.character(tdf$species_standardized)) else rep("Unknown", n)
   dst_sp <- if (!is.na(pred_c)) trimws(as.character(tdf[[pred_c]])) else rep("", n)
   ok_flow <- is_mis & !is.na(src_sp) & nzchar(src_sp) & !is.na(dst_sp) & nzchar(dst_sp) & (src_sp != dst_sp) & (src_sp != "Unknown") & (dst_sp != "Unknown")
@@ -151,9 +151,11 @@ render_step07c_curation_type_audit_png <- function(
     } else ggplot2::ggplot() + theme_packera_pub(base_size = 10.8) + ggplot2::labs(title = "C. Herbarium Curation Scorecard", subtitle = "Insufficient institutionCode metadata")
   } else ggplot2::ggplot() + theme_packera_pub(base_size = 10.8) + ggplot2::labs(title = "C. Herbarium Curation Scorecard", subtitle = "institutionCode column unavailable")
 
+  n_inb_c <- sum(.s07c_bool(tdf$is_reassigned_inbound, n) | (if ("determiner_tier" %in% names(tdf)) trimws(as.character(tdf$determiner_tier)) == "Reassigned_Passive" else rep(FALSE, n)))
+  sub_07c <- if (n_inb_c > 0L) sprintf("[+%d inbound reassigned]", n_inb_c) else NULL
   ft_c <- trimws(as.character(focal_taxon))
   hdr_07c <- if (nzchar(ft_c) && exists("format_icn_title_expr", mode = "function")) format_icn_title_expr("Step 07: Herbarium Curation, Misidentification Flows & Type Audit (", ft_c, ")", bold_all = TRUE) else if (nzchar(ft_c)) sprintf("Step 07: Herbarium Curation, Misidentification Flows & Type Audit (%s)", ft_c) else "Step 07: Herbarium Curation, Misidentification Flows & Nomenclatural Type Audit"
   plate_07c <- ((p_flow | p_types) / p_inst) + patchwork::plot_layout(heights = c(1.15, 0.95)) +
-    patchwork::plot_annotation(title = hdr_07c, theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 13.4)))
+    patchwork::plot_annotation(title = hdr_07c, subtitle = sub_07c, theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 13.4), plot.subtitle = ggplot2::element_text(size = 10.0, color = "#0E7490")))
   save_packera_png_300(plate_07c, out_png, width = 15.0, height = 11.0)
 }

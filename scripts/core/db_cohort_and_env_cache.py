@@ -54,7 +54,35 @@ def populate_run_active_cohort(
         return 0
 
     _ensure_dynamic_table_migrated(conn, "run_active_cohort")
-    upsert_vouchers_records(conn, voucher_rows)
+    # Protect canonical Tier-A `vouchers` from run-scoped inbound reassignments:
+    # never overwrite `vouchers.species_standardized` or `vouchers.determiner_tier`
+    # when a voucher enters a target species cohort as `is_reassigned_inbound = 1`.
+    existing_v_cats = {
+        str(r[0]).strip()
+        for r in conn.execute("SELECT catalogNumber FROM vouchers;").fetchall()
+        if r and r[0] is not None
+    }
+    tier_a_rows: List[Mapping[str, Any]] = []
+    for _vr in voucher_rows:
+        _cat_v = _to_str(_vr.get("catalogNumber"))
+        if not _cat_v:
+            continue
+        _is_inb = bool(_to_bool_int(_vr.get("is_reassigned_inbound"), default=0) or 0) or (
+            (_to_str(_vr.get("determiner_tier")) or "") == "Reassigned_Passive"
+        )
+        if _is_inb and _cat_v in existing_v_cats:
+            continue
+        if _is_inb:
+            _clean_vr = dict(_vr)
+            if _to_str(_vr.get("original_portal_taxon")):
+                _clean_vr["species_standardized"] = _to_str(_vr.get("original_portal_taxon"))
+            if (_to_str(_clean_vr.get("determiner_tier")) or "") == "Reassigned_Passive":
+                _clean_vr["determiner_tier"] = "Tier_3_Bronze"
+            tier_a_rows.append(_clean_vr)
+        else:
+            tier_a_rows.append(_vr)
+    if tier_a_rows:
+        upsert_vouchers_records(conn, tier_a_rows)
     consolidate_false_multi_plant_splits_db(conn)
 
     cats = [str(r.get("catalogNumber", "")).strip() for r in voucher_rows if str(r.get("catalogNumber", "")).strip()]
@@ -99,6 +127,14 @@ def populate_run_active_cohort(
         sp_wt = _to_float(r.get("spatial_balance_weight"))
         if sp_wt is None:
             sp_wt = 1.0
+        orig_tx = _to_str(r.get("original_portal_taxon"))
+        reas_src = _to_str(r.get("reassignment_source_run_id"))
+        reas_conf = _to_float(r.get("reassignment_confidence"))
+        is_inb = _to_bool_int(r.get("is_reassigned_inbound"), default=0) or 0
+        if (det_tier or "") == "Reassigned_Passive":
+            is_inb = 1
+            if auth_wt is None or auth_wt > 0.0:
+                auth_wt = 0.0
 
         explicit_pid = _to_int(r.get("plant_individual_id"))
         target_pids = [explicit_pid] if explicit_pid is not None else sorted(set(pids_by_cat.get(cat, [0])))
@@ -106,7 +142,10 @@ def populate_run_active_cohort(
             if (cat, pid) in seen_keys:
                 continue
             seen_keys.add((cat, pid))
-            cohort_payload.append((rid, cat, pid, sp_std, det_tier, type_stat, is_type_sp, is_prom, auth_wt, sp_wt))
+            cohort_payload.append((
+                rid, cat, pid, sp_std, det_tier, type_stat, is_type_sp, is_prom,
+                auth_wt, sp_wt, orig_tx, reas_src, reas_conf, is_inb,
+            ))
 
     with conn:
         if clear_existing:
@@ -117,8 +156,10 @@ def populate_run_active_cohort(
                 run_id, catalogNumber, plant_individual_id,
                 species_standardized, determiner_tier,
                 type_status, is_type_specimen,
-                is_promoted_bronze, authority_weight, spatial_balance_weight
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                is_promoted_bronze, authority_weight, spatial_balance_weight,
+                original_portal_taxon, reassignment_source_run_id,
+                reassignment_confidence, is_reassigned_inbound
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(run_id, catalogNumber, plant_individual_id) DO UPDATE SET
                 species_standardized = COALESCE(excluded.species_standardized, run_active_cohort.species_standardized),
                 determiner_tier = COALESCE(excluded.determiner_tier, run_active_cohort.determiner_tier),
@@ -126,7 +167,11 @@ def populate_run_active_cohort(
                 is_type_specimen = COALESCE(excluded.is_type_specimen, run_active_cohort.is_type_specimen),
                 is_promoted_bronze = COALESCE(excluded.is_promoted_bronze, run_active_cohort.is_promoted_bronze),
                 authority_weight = COALESCE(excluded.authority_weight, run_active_cohort.authority_weight),
-                spatial_balance_weight = COALESCE(excluded.spatial_balance_weight, run_active_cohort.spatial_balance_weight);
+                spatial_balance_weight = COALESCE(excluded.spatial_balance_weight, run_active_cohort.spatial_balance_weight),
+                original_portal_taxon = COALESCE(excluded.original_portal_taxon, run_active_cohort.original_portal_taxon),
+                reassignment_source_run_id = COALESCE(excluded.reassignment_source_run_id, run_active_cohort.reassignment_source_run_id),
+                reassignment_confidence = COALESCE(excluded.reassignment_confidence, run_active_cohort.reassignment_confidence),
+                is_reassigned_inbound = COALESCE(excluded.is_reassigned_inbound, run_active_cohort.is_reassigned_inbound);
             """,
             cohort_payload,
         )
@@ -263,13 +308,20 @@ def query_misidentified_vouchers_from_db(
         f"SELECT catalogNumber, taxonomic_treatment_subtype FROM curation_triage{where_sql};",
         params,
     )
+    evicted_subtypes = {
+        "Misidentification_Reassign",
+        "Misidentification_Exclude_Ambiguous",
+        "Unsequenced_Intergrade_Quarantine",
+        "Mixed_Herbarium_Mount_Quarantine",
+        "Inbound_Reassignment_Rejected",
+    }
     flagged: Set[str] = set()
     for row in cur.fetchall():
         cat = str(row[0] or "").strip()
         sub = str(row[1] or "").strip()
         if not cat or not sub:
             continue
-        if sub == "Misidentification_Reassign" or sub not in allowed:
+        if sub in evicted_subtypes or sub not in allowed:
             flagged.add(cat)
     return flagged, n_runs
 

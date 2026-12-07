@@ -27,6 +27,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     min_all[!is.finite(min_all) | min_all < 0.0] <- 0.0
     open_set_novelty_p <- if (exists("compute_mondrian_conformal_from_d2_r", mode = "function")) {
       act_m <- if (!is.null(df) && "is_passive" %in% names(df)) (is.na(df$is_passive) | !as.logical(df$is_passive)) else if (!is.null(df) && "authority_weight" %in% names(df)) (suppressWarnings(as.numeric(df$authority_weight)) > 0) else NULL
+      if (!is.null(act_m) && !is.null(df) && exists(".is_reassigned_passive_mask", mode = "function")) act_m <- act_m & !.is_reassigned_passive_mask(df)
       sm_sp <- if (!is.null(has_emp_map) && all(sp_taxa %in% names(has_emp_map))) !as.logical(has_emp_map[sp_taxa]) else FALSE
       compute_mondrian_conformal_from_d2_r(d2_sp, sp_taxa, sp_raw, active_mask = act_m, p_dim = p, centroid_is_sample_mean = sm_sp, type_anchor_rows_list = type_anchor_rows_list)
     } else round(1.0 - stats::pchisq(min_all, df = p), 6)

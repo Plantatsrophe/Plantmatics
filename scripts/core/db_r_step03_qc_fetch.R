@@ -282,16 +282,25 @@ evaluate_step03_lm3_efa_qc <- function(df, allow_multi_component_ect = FALSE) {
     collapse = ", "
   )
 
-  sel_v_extra <- paste(
-    c(
+  rac_fields <- if (has_cohort) tryCatch(DBI::dbListFields(conn, "run_active_cohort"), error = function(e) character(0)) else character(0)
+  sel_v_extra_fn <- function(use_rac = FALSE) {
+    sp_sel <- if (isTRUE(use_rac) && ("species_standardized" %in% rac_fields)) sel_coal2("species_standardized", "rac", rac_fields, "v", v_fields) else sel_opt("v", v_fields, "species_standardized")
+    dt_sel <- if (isTRUE(use_rac) && ("determiner_tier" %in% rac_fields)) sel_coal2("determiner_tier", "rac", rac_fields, "v", v_fields) else sel_opt("v", v_fields, "determiner_tier")
+    inb_sels <- if (isTRUE(use_rac)) c(
+      sel_opt("rac", rac_fields, "original_portal_taxon"),
+      sel_opt("rac", rac_fields, "reassignment_source_run_id"),
+      sel_opt("rac", rac_fields, "reassignment_confidence"),
+      sel_opt("rac", rac_fields, "is_reassigned_inbound", "0")
+    ) else character(0)
+    paste(c(
       sel_opt("v", v_fields, "institutionCode"),
       sel_opt("v", v_fields, "scientificName"),
       sel_opt("v", v_fields, "species_raw"),
-      sel_opt("v", v_fields, "species_standardized"),
+      sp_sel,
       sel_opt("v", v_fields, "recordedBy"),
       sel_opt("v", v_fields, "recordNumber"),
       sel_opt("v", v_fields, "identifiedBy"),
-      sel_opt("v", v_fields, "determiner_tier"),
+      dt_sel,
       sel_opt("v", v_fields, "type_status"),
       sel_opt("v", v_fields, "county"),
       sel_opt("v", v_fields, "stateProvince"),
@@ -322,10 +331,10 @@ evaluate_step03_lm3_efa_qc <- function(df, allow_multi_component_ect = FALSE) {
       sel_opt("v", v_fields, "exsiccatae_key"),
       sel_opt("v", v_fields, "exsiccatae_taxonomic_conflict", "0"),
       sel_opt("v", v_fields, "exsiccatae_gold_taxon"),
-      sel_opt("v", v_fields, "novel_entity_id")
-    ),
-    collapse = ", "
-  )
+      sel_opt("v", v_fields, "novel_entity_id"),
+      inb_sels
+    ), collapse = ", ")
+  }
 
   v_join_sql <- if (has_v_tbl) "LEFT JOIN vouchers v ON v.catalogNumber = el.catalogNumber " else ""
   pi_join_sql <- if (has_pi_tbl) "LEFT JOIN plant_individuals pi ON pi.catalogNumber = el.catalogNumber AND pi.plant_individual_id = el.plant_individual_id " else ""
@@ -336,7 +345,7 @@ evaluate_step03_lm3_efa_qc <- function(df, allow_multi_component_ect = FALSE) {
     )
   } else ""
 
-  base_sql <- paste0(
+  build_base_sql <- function(use_rac = FALSE) paste0(
     "SELECT ",
     "  el.catalogNumber, el.plant_individual_id, el.leaf_id, el.shape_id, ",
     "  el.solidity, el.aspect_ratio, el.area_px, ",
@@ -353,7 +362,7 @@ evaluate_step03_lm3_efa_qc <- function(df, allow_multi_component_ect = FALSE) {
     "  ", sel_opt("el", el_fields, "petiole_to_blade_ratio"), ", ",
     "  ", sel_pi_extra, ", ",
     "  ", sel_vrp_all, ", ",
-    "  ", sel_v_extra, ", ",
+    "  ", sel_v_extra_fn(use_rac), ", ",
     "  el.contour_xy_json ",
     "FROM extracted_leaves el ",
     v_join_sql,
@@ -375,27 +384,27 @@ evaluate_step03_lm3_efa_qc <- function(df, allow_multi_component_ect = FALSE) {
     } else character(0)
     if (has_cohort && length(rac_cats) > 0L && all(cats %in% rac_cats)) {
       sql <- paste0(
-        base_sql,
+        build_base_sql(TRUE),
         "INNER JOIN run_active_cohort rac ON rac.catalogNumber = el.catalogNumber AND rac.plant_individual_id = el.plant_individual_id ",
         sprintf("WHERE rac.run_id = $1 AND %s AND el.catalogNumber IN (%s) ORDER BY el.catalogNumber, el.plant_individual_id, el.leaf_id;", contour_pred, q_cats)
       )
       rows <- tryCatch(DBI::dbGetQuery(conn, sql, params = list(rid)), error = function(e) NULL)
     } else {
       sql <- paste0(
-        base_sql,
+        build_base_sql(FALSE),
         sprintf("WHERE %s AND el.catalogNumber IN (%s) ORDER BY el.catalogNumber, el.plant_individual_id, el.leaf_id;", contour_pred, q_cats)
       )
       rows <- tryCatch(DBI::dbGetQuery(conn, sql), error = function(e) NULL)
     }
   } else if (has_cohort) {
     sql <- paste0(
-      base_sql,
+      build_base_sql(TRUE),
       "INNER JOIN run_active_cohort rac ON rac.catalogNumber = el.catalogNumber AND rac.plant_individual_id = el.plant_individual_id ",
       "WHERE rac.run_id = $1 AND ", contour_pred, " ORDER BY el.catalogNumber, el.plant_individual_id, el.leaf_id;"
     )
     rows <- tryCatch(DBI::dbGetQuery(conn, sql, params = list(rid)), error = function(e) NULL)
   } else {
-    sql <- paste0(base_sql, "WHERE ", contour_pred, " ORDER BY el.catalogNumber, el.plant_individual_id, el.leaf_id;")
+    sql <- paste0(build_base_sql(FALSE), "WHERE ", contour_pred, " ORDER BY el.catalogNumber, el.plant_individual_id, el.leaf_id;")
     rows <- tryCatch(DBI::dbGetQuery(conn, sql), error = function(e) NULL)
   }
 

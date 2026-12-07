@@ -80,6 +80,8 @@ if non_demo_pf and Path(target_db_path).is_file() and not df.empty:
                 _set_expr = ', '.join(f'{c} = COALESCE(NULLIF(?, {_q2}), {c})' if c != 'exsiccatae_taxonomic_conflict' else f'{c} = MAX(COALESCE({c}, 0), ?)' for c in _sync_cols)
                 _upd_rows = []
                 for _, _ur in df.iterrows():
+                    if str(_ur.get('is_reassigned_inbound') or '').strip().lower() in ('1', 'true', 't', 'yes'):
+                        continue
                     _cat_u = str(_ur.get('catalogNumber') or '').strip()
                     if not _cat_u:
                         continue
@@ -103,6 +105,12 @@ if non_demo_pf and Path(target_db_path).is_file() and not df.empty:
             conn_rec_pf.close()
     except Exception:
         pass
+
+inbound_cats_up = set()
+if focal_raw and reassigned_from_raw and not target_tier:
+    df, _n_inb, inbound_cats_up = inject_passive_reassigned_vouchers(df, focal_taxon=focal_raw, reassigned_from=reassigned_from_raw, db_path=(Path(target_db_path) if non_demo_pf else None), workspace_root=root_data.parent, root_data=root_data, rejected_cats_up=rejected_inbound_cats_up)
+    if _n_inb:
+        print(f'[Preflight: Reassigned Passive Inbound] Injected {_n_inb} verified inbound sheet(s) into {focal_raw} with authority_weight=0.0.')
 
 if focal_raw:
     focal_taxon = standardize_packera_taxon(focal_raw)
@@ -239,8 +247,10 @@ if target_tier and 'determiner_tier' in subset_df.columns:
     else:
         subset_df = subset_df[(sub_tiers == target_tier) | is_nov_sub].copy()
 if exclude_misidentified and misidentified_cats:
-    _sub_misid_up = {c.upper() for c in misidentified_cats} - rerouted_cats_up
+    _sub_misid_up = {c.upper() for c in misidentified_cats} - rerouted_cats_up - inbound_cats_up
     subset_df = subset_df[~subset_df['catalogNumber'].astype(str).str.strip().str.upper().isin(_sub_misid_up)].copy()
+if inbound_cats_up and flagged_ramets:
+    flagged_ramets = {(c_f, p_f) for (c_f, p_f) in flagged_ramets if c_f.upper() not in inbound_cats_up}
 
 manifest_path = tables_dir / 'extracted_leaf_manifest.csv'
 manifest_df = pd.read_csv(manifest_path, low_memory=False) if manifest_path.exists() and manifest_path.stat().st_size > 0 else None

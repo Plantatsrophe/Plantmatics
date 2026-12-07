@@ -158,6 +158,7 @@ project_shared_subspace_step04 <- function(df, cda_res, gmm_res, pca_cols) {
   }
   if (is.null(cda_res$self_morph_mahal_d2)) cda_res$self_morph_mahal_d2 <- rep(NA_real_, n)
   if (is.null(cda_res$self_morph_df)) cda_res$self_morph_df <- rep(NA_integer_, n)
+  if (is.null(cda_res$self_morph_neff)) cda_res$self_morph_neff <- rep(NA_real_, n)
 
   base_topo <- c(paste0("ECT_PC", seq_len(8L)), "ect_lobe_complexity", "solidity", "q25_solidity", "dissection_index",
                  "basal_cordate_index", "terminal_lobe_area_frac", "margin_serration_index", "margin_tooth_acuteness",
@@ -253,7 +254,7 @@ project_shared_subspace_step04 <- function(df, cda_res, gmm_res, pca_cols) {
       if (!is.null(cda_res$cl_class_map) && (g_lvls[best_k] %in% names(cda_res$cl_class_map))) cda_res$cl_target_threshold[ri] <- unname(cda_res$cl_class_map[g_lvls[best_k]])
       yi_sh <- match(grp_all[ri], g_lvls)
       cda_res$self_morph_mahal_d2[ri] <- if (!is.na(yi_sh)) round(d2_sh_vec[yi_sh] / (1.0 + 1.0 / max(1.0, neff_g[yi_sh])), 4) else NA_real_
-      cda_res$self_morph_df[ri] <- as.integer(p_sh)
+      cda_res$self_morph_df[ri] <- as.integer(p_sh); cda_res$self_morph_neff[ri] <- if (!is.na(yi_sh)) round(neff_g[yi_sh], 3) else NA_real_
       if (!is.null(eig_sh) && !is.null(cda_res$canonical_scores)) {
         z_r <- as.numeric((X_sh[ri, ] - gm_sh) %*% eig_sh$vectors); n_fill <- min(length(z_r), ncol(cda_res$canonical_scores))
         cda_res$canonical_scores[ri, ] <- 0.0; cda_res$canonical_scores[ri, seq_len(n_fill)] <- z_r[seq_len(n_fill)]
@@ -280,7 +281,7 @@ project_shared_subspace_step04 <- function(df, cda_res, gmm_res, pca_cols) {
       cda_res$second_taxon[ri] <- NA_character_; cda_res$second_posterior_prob[ri] <- 0.0; cda_res$posterior_margin[ri] <- 1.0
       if (!is.null(cda_res$post_probs) && ncol(cda_res$post_probs) == 1L) cda_res$post_probs[ri, 1L] <- 1.0; if (!is.null(cda_res$oof_post_probs) && ncol(cda_res$oof_post_probs) == 1L) cda_res$oof_post_probs[ri, 1L] <- 1.0
       if (!is.null(cda_res$oof_posterior_prob)) cda_res$oof_posterior_prob[ri] <- 1.0
-      cda_res$self_morph_mahal_d2[ri] <- round(raw_d2 / (1.0 + 1.0 / neff_1), 4); cda_res$self_morph_df[ri] <- as.integer(p_sh)
+      cda_res$self_morph_mahal_d2[ri] <- round(raw_d2 / (1.0 + 1.0 / neff_1), 4); cda_res$self_morph_df[ri] <- as.integer(p_sh); cda_res$self_morph_neff[ri] <- round(neff_1, 3)
       if (!is.null(cda_res$canonical_scores)) {
         z_r <- as.numeric(dv %*% V_1); n_fill <- min(length(z_r), ncol(cda_res$canonical_scores))
         cda_res$canonical_scores[ri, ] <- 0.0; cda_res$canonical_scores[ri, seq_len(n_fill)] <- z_r[seq_len(n_fill)]

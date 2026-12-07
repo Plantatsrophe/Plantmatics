@@ -116,11 +116,15 @@ fetch_step04_morphometrics_from_db <- function(
   use_tbp <- all(c("species_standardized", "basionym_name", "locus_classicus_text") %in% tbp_cols)
   tbp_sql <- if (use_tbp) ", tbp.basionym_name AS backbone_basionym_name_tbp, tbp.locus_classicus_text AS locus_classicus_text_tbp" else ""
   tbp_join <- if (use_tbp) "LEFT JOIN taxon_backbone_profiles tbp ON tbp.species_standardized = om.species_standardized " else ""
+  rac_cols <- if (db_table_exists_safe(conn, "run_active_cohort")) tryCatch(DBI::dbListFields(conn, "run_active_cohort"), error = function(e) character(0)) else character(0)
+  rac_inb_cols <- intersect(c("original_portal_taxon", "reassignment_source_run_id", "reassignment_confidence", "is_reassigned_inbound"), rac_cols)
+  rac_sql <- if (length(rac_inb_cols) > 0L) paste0(", ", paste0("rac.", rac_inb_cols, " AS ", rac_inb_cols, "_rac_j", collapse = ", ")) else ""
+  rac_join <- if (length(rac_inb_cols) > 0L) "LEFT JOIN run_active_cohort rac ON rac.run_id = om.run_id AND rac.catalogNumber = om.catalogNumber AND rac.plant_individual_id = om.plant_individual_id " else ""
 
   sql <- paste0(
-    "SELECT om.*", dyn_sql_part, extra_v_sql, tbp_sql, " ",
+    "SELECT om.*", dyn_sql_part, extra_v_sql, tbp_sql, rac_sql, " ",
     "FROM otu_morphometrics om ",
-    pi_join, vrp_join, v_join, tbp_join,
+    pi_join, vrp_join, v_join, tbp_join, rac_join,
     "WHERE om.run_id = $1 ",
     "ORDER BY om.catalogNumber, om.plant_individual_id;"
   )
@@ -154,6 +158,10 @@ fetch_step04_morphometrics_from_db <- function(
   for (tc in c("backbone_basionym_name", "locus_classicus_text")) {
     tj <- paste0(tc, "_tbp")
     if (tj %in% names(df)) { df[[tc]] <- df[[tj]]; df[[tj]] <- NULL }
+  }
+  for (rc in rac_inb_cols) {
+    rj <- paste0(rc, "_rac_j")
+    if (rj %in% names(df)) { df[[rc]] <- df[[rj]]; df[[rj]] <- NULL }
   }
   df$run_id <- NULL
   df <- coerce_sqlite_logical_cols(df)
@@ -216,7 +224,8 @@ fetch_step04_morphometrics_from_db <- function(
     stale_s04_cols <- unique(c(
       "gmm_cluster", "gmm_uncertainty", "cda_predicted_taxon", "cda_posterior_prob",
       "cda_oof_posterior_prob", "cda_given_taxon_prob", "cda_sympatric_best_taxon", "cda_sympatric_posterior_prob",
-      "cda_sympatric_bf_vs_given", "target_congener_gold_d2", "cl_target_threshold", "self_morph_mahal_d2", "self_morph_df",
+      "cda_sympatric_bf_vs_given", "target_congener_gold_d2", "cl_target_threshold", "self_morph_mahal_d2", "self_morph_df", "self_morph_neff",
+      "bf_prior_free_vs_given", "p_prior_free_given", "congener_core_capture", "multiramet_sheet_consistent", "n_concordant_organ_blocks", "n_observed_organ_blocks",
       "cda_second_taxon", "cda_second_posterior_prob", "cda_posterior_margin",
       "loocv_accuracy", "can1", "can2", "can3", "ecoregion_cda_predicted", "ecoregion_cda_posterior_prob", "ecoregion_can1", "ecoregion_can2",
       "morphometric_outlier_flag", "misidentification_flag", "triage_priority", "discordance_reason",
@@ -256,7 +265,7 @@ persist_step04_to_sqlite <- function(
   df_db$plant_individual_id[is.na(df_db$plant_individual_id)] <- 0L
 
   .migrate_dynamic_sqlite_table_r(conn, "otu_morphometrics")
-  s04_clear <- intersect(c("gmm_cluster", "gmm_uncertainty", "cda_predicted_taxon", "cda_posterior_prob", "linear_cda_predicted_taxon", "linear_cda_posterior_prob", "cda_oof_posterior_prob", "cl_target_threshold", "self_morph_mahal_d2", "self_morph_df", "cda_second_taxon", "cda_second_posterior_prob", "cda_posterior_margin", "loocv_accuracy", "can1", "can2", "can3", "ecoregion_cda_predicted", "ecoregion_cda_posterior_prob", "ecoregion_can1", "ecoregion_can2", "morphometric_outlier_flag", "misidentification_flag", "triage_priority", "discordance_reason", "has_empirical_type_anchor", "type_morph_mahal_d2", "nearest_type_morph_taxon", "nearest_type_basionym", "nearest_type_basionym_d2", "type_morph_concordance", "is_typical_morphotype", "min_congener_mahal_d2", "min_congener_taxon", "open_set_novelty_p", "open_set_df", "is_confident_label_noise", "selected_morph_features", "hgb_predicted_taxon", "hgb_posterior_prob", "complex_local_taxon", "rare_taxon_lr_alert", "rare_taxon_lr_score", "student_t_gmm_k", "student_t_2dbic", "morph_loio_cv_acc", "morph_spatial_cv_acc"), DBI::dbListFields(conn, "otu_morphometrics"))
+  s04_clear <- intersect(c("gmm_cluster", "gmm_uncertainty", "cda_predicted_taxon", "cda_posterior_prob", "linear_cda_predicted_taxon", "linear_cda_posterior_prob", "cda_oof_posterior_prob", "cl_target_threshold", "self_morph_mahal_d2", "self_morph_df", "self_morph_neff", "bf_prior_free_vs_given", "p_prior_free_given", "congener_core_capture", "multiramet_sheet_consistent", "n_concordant_organ_blocks", "n_observed_organ_blocks", "cda_second_taxon", "cda_second_posterior_prob", "cda_posterior_margin", "loocv_accuracy", "can1", "can2", "can3", "ecoregion_cda_predicted", "ecoregion_cda_posterior_prob", "ecoregion_can1", "ecoregion_can2", "morphometric_outlier_flag", "misidentification_flag", "triage_priority", "discordance_reason", "has_empirical_type_anchor", "type_morph_mahal_d2", "nearest_type_morph_taxon", "nearest_type_basionym", "nearest_type_basionym_d2", "type_morph_concordance", "is_typical_morphotype", "min_congener_mahal_d2", "min_congener_taxon", "open_set_novelty_p", "open_set_df", "is_confident_label_noise", "selected_morph_features", "hgb_predicted_taxon", "hgb_posterior_prob", "complex_local_taxon", "rare_taxon_lr_alert", "rare_taxon_lr_score", "student_t_gmm_k", "student_t_2dbic", "morph_loio_cv_acc", "morph_spatial_cv_acc"), DBI::dbListFields(conn, "otu_morphometrics"))
   if (length(s04_clear) > 0L) tryCatch(DBI::dbExecute(conn, sprintf("UPDATE otu_morphometrics SET %s WHERE run_id = $1;", paste(sprintf("%s = NULL", s04_clear), collapse = ", ")), params = list(rid)), error = function(e) NULL)
   db_upsert_dataframe(
     conn,
