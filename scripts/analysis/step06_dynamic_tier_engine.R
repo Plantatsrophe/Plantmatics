@@ -108,6 +108,33 @@ if (!exists(".resolve_first_nonempty", mode = "function")) .resolve_first_nonemp
 
 .dna_dist_and_pcoa <- function(fa_path, tip_taxa_map = NULL) {
   if (!nzchar(fa_path) || !file.exists(fa_path) || !requireNamespace("ape", quietly = TRUE)) return(list(pco = data.frame(), dmat = NULL, comp = data.frame()))
+  dna_fast <- tryCatch(ape::read.dna(fa_path, format = "fasta", as.matrix = TRUE), error = function(e) NULL)
+  if (!is.null(dna_fast) && is.matrix(dna_fast) && nrow(dna_fast) >= 3L && ncol(dna_fast) >= 20L) {
+    hdrs <- rownames(dna_fast)
+    raw_m <- unclass(dna_fast)
+    acgt_b <- as.raw(c(0x88, 0x48, 0x28, 0x18))
+    is_acgt <- matrix(raw_m %in% acgt_b, nrow = nrow(raw_m), ncol = ncol(raw_m))
+    comp <- data.frame(
+      tip = hdrs, taxon = if (exists(".normalize_public_packera_taxon", mode = "function")) .normalize_public_packera_taxon(hdrs) else hdrs,
+      site_completeness = rowMeans(is_acgt),
+      informative_density = vapply(seq_len(nrow(raw_m)), function(ri) length(unique(raw_m[ri, ])) / 4.0, numeric(1L)),
+      stringsAsFactors = FALSE
+    )
+    d_mat <- tryCatch(as.matrix(ape::dist.dna(dna_fast, model = "K80", pairwise.deletion = TRUE)), error = function(e) NULL)
+    if (is.null(d_mat) || any(!is.finite(d_mat))) d_mat <- tryCatch(as.matrix(ape::dist.dna(dna_fast, model = "raw", pairwise.deletion = TRUE)), error = function(e) NULL)
+    if (!is.null(d_mat)) {
+      d_mat[!is.finite(d_mat)] <- 0.25; diag(d_mat) <- 0.0
+      pco_df <- data.frame()
+      if (nrow(d_mat) >= 3L && sum(d_mat > 0, na.rm = TRUE) > 0L) {
+        fit <- tryCatch(stats::cmdscale(stats::as.dist(d_mat), k = 2L, eig = TRUE), error = function(e) NULL)
+        if (!is.null(fit) && ncol(fit$points) >= 1L) {
+          ep <- pmax(0.0, fit$eig); pct <- if (sum(ep) > 0) 100.0 * ep / sum(ep) else c(50.0, 50.0)
+          pco_df <- data.frame(id = hdrs, taxon = comp$taxon, PCo1 = fit$points[, 1L], PCo2 = if (ncol(fit$points) >= 2L) fit$points[, 2L] else 0.0, eig1 = pct[1L], eig2 = pct[min(2L, length(pct))], stringsAsFactors = FALSE)
+        }
+      }
+      return(list(pco = pco_df, dmat = d_mat, comp = comp, dna_bin = dna_fast, taxon = comp$taxon))
+    }
+  }
   fdf <- .read_fasta_named(fa_path)
   if (nrow(fdf) < 3L) return(list(pco = data.frame(), dmat = NULL, comp = data.frame()))
   lens <- nchar(fdf$seq); w <- min(lens)
@@ -209,6 +236,15 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
 
   samples_csv <- file.path(parsed_dir, "parsed_genomic_samples.csv")
   samples_df <- if (file.exists(samples_csv) && file.info(samples_csv)$size > 2L) tryCatch(utils::read.csv(samples_csv, stringsAsFactors = FALSE), error = function(e) data.frame()) else data.frame()
+  skip_f6t_pre <- if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else identical(trimws(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""))), "1")
+  t_ckey <- if (!fig_only && !isTRUE(opts$demo) && exists("compute_step06_phylo_cache_key_r", mode = "function")) {
+    la_f <- unlist(tier_manifest$locus_alignments, use.names = FALSE)
+    compute_step06_phylo_cache_key_r(samples_df, parsed_dir = parsed_dir, raw_geno_dir = raw_geno_dir, active_tier = active_tier, focal_taxon = focal_std, intraspecific_mode = intra_mode, extra_taxa = active_taxa, extra_files = c(as.character(la_f), sort(list.files(parsed_dir, pattern = "^public_locus_alignment_.*\\.fasta$", full.names = TRUE))))
+  } else NULL
+  if (isTRUE(skip_f6t_pre) && !is.null(t_ckey) && exists("try_restore_step06_phylo_cache_r", mode = "function")) {
+    tc_hit <- try_restore_step06_phylo_cache_r(t_ckey, out_dir = out_dir, tables_dir = tables_dir, raw_geno_dir = raw_geno_dir, run_id = opts[["run-id"]], db_path = eff_db_ro, vouchers_csv = if (!is.null(opts$vouchers)) opts$vouchers else "", focal_taxon = focal_std, run_v_taxa = active_taxa, demo = isTRUE(opts$demo))
+    if (!is.null(tc_hit) && isTRUE(tc_hit$hit)) return(invisible(tc_hit$assign_df))
+  }
   sql_ctx <- .query_cytology_and_morph_sqlite(eff_db_ro, opts[["run-id"]])
   pub_eval <- if (fig_only && file.exists(file.path(out_dir, "public_backbone_concordance.csv"))) {
     list(
@@ -437,7 +473,13 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
     "genomic_sampling_gap_recommendations.csv" = gap_recs
   )
   if (is.data.frame(pub_eval$patristic_matrix_df) && nrow(pub_eval$patristic_matrix_df) >= 2L) sync_map[["public_backbone_patristic_matrix.csv"]] <- pub_eval$patristic_matrix_df
-  if (!fig_only) .sync_tier_outputs(out_dir, tables_dir, sync_map)
+  if (!fig_only) {
+    .sync_tier_outputs(out_dir, tables_dir, sync_map)
+    if (!is.null(t_ckey) && exists("save_step06_phylo_cache_r", mode = "function")) {
+      g1_persist_c <- if (nrow(assign_df) > 0L) assign_df[assign_df$linkage_tier %in% c("G1_Direct_Voucher", "G1_Exsiccatae_Isoduplicate", "G2_Population_Voucher_Proxy") & !(assign_df$marker_platform %in% c("HybSeq_TargetCapture", "Sanger_Barcode")), , drop = FALSE] else NULL
+      save_step06_phylo_cache_r(t_ckey, out_dir = out_dir, persist_df = g1_persist_c, raw_geno_dir = raw_geno_dir, demo = isTRUE(opts$demo))
+    }
+  }
   skip_f6t <- if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else identical(trimws(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""))), "1")
   if (!skip_f6t && exists("render_step06_tier_plates_png", mode = "function")) {
     render_step06_tier_plates_png(active_tier, fig_a, fig_b, fig_c, payload, db_path = eff_db_ro, run_id = opts[["run-id"]])

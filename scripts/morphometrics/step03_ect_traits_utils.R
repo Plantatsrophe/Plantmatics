@@ -47,6 +47,38 @@
   paste(trimws(as.character(df$catalogNumber)), pids, sep = "\r")
 }
 
+.fast_truncated_right_svd_r <- function(Z_mat, k_req = 8L) {
+  Z_mat <- as.matrix(Z_mat); storage.mode(Z_mat) <- "double"
+  nr <- nrow(Z_mat); nc <- ncol(Z_mat)
+  k <- min(as.integer(k_req), nr, nc)
+  if (k < 1L) return(NULL)
+  if (nr < min(300L, nc) && nc >= 500L) {
+    eg <- tryCatch(eigen(tcrossprod(Z_mat), symmetric = TRUE), error = function(e) NULL)
+    if (!is.null(eg) && length(eg$values) >= k) {
+      d_all <- sqrt(pmax(as.numeric(eg$values[seq_len(k)]), 0.0))
+      keep <- which(d_all > 1e-12)
+      if (length(keep) >= 1L) {
+        U_k <- eg$vectors[, keep, drop = FALSE]
+        V_k <- sweep(crossprod(Z_mat, U_k), 2L, d_all[keep], "/")
+        return(list(d = d_all[keep], v = V_k))
+      }
+    }
+  }
+  if (nr >= 200L && nc >= 200L && k <= min(nr, nc) - 2L && requireNamespace("RSpectra", quietly = TRUE)) {
+    sv_r <- tryCatch({
+      had_s <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+      old_s <- if (had_s) get(".Random.seed", envir = .GlobalEnv, inherits = FALSE) else NULL
+      on.exit({ if (had_s) assign(".Random.seed", old_s, envir = .GlobalEnv) else if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) rm(".Random.seed", envir = .GlobalEnv) }, add = TRUE)
+      set.seed(42L)
+      RSpectra::svds(Z_mat, k = k, nu = 0L, nv = k, opts = list(tol = 1e-12, maxitr = 1000L, ncv = min(nr, nc, max(2L * k + 10L, 24L))))
+    }, error = function(e) NULL)
+    if (!is.null(sv_r) && is.matrix(sv_r$v) && ncol(sv_r$v) >= 1L && all(is.finite(sv_r$d))) {
+      return(list(d = as.numeric(sv_r$d), v = sv_r$v))
+    }
+  }
+  tryCatch(svd(Z_mat, nu = 0L, nv = k), error = function(e) NULL)
+}
+
 ensure_clockwise_keep_start_r <- function(coo) {
   if (is.null(coo)) return(coo)
   attrs <- attributes(coo)
@@ -86,10 +118,20 @@ extract_step03_leaf_ect_vectors <- function(contours_list, fac_df, masks_dir = N
   chunks <- parallel::splitIndices(n_leaves, max(1L, min(n_leaves, n_w)))
   run_pl <- function(X, FUN) if (n_w > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(X, FUN, mc.cores = n_w, mc.preschedule = FALSE) else lapply(X, FUN)
 
+  has_coos <- !is.null(contours_list) && length(contours_list) > 0L
+  coo_nms <- if (has_coos) names(contours_list) else NULL; rn_df <- if (has_df) rownames(fac_df) else NULL
+  ncc_v <- if (has_df && "n_lamina_components" %in% names(fac_df)) suppressWarnings(as.integer(fac_df$n_lamina_components)) else rep(1L, n_leaves)
+  ev_v <- if (has_df && "enclosed_void_frac" %in% names(fac_df)) suppressWarnings(as.numeric(fac_df$enclosed_void_frac)) else rep(0.0, n_leaves)
+  qfr_v <- if (has_df && "qc_flag_reason" %in% names(fac_df)) toupper(trimws(as.character(fac_df$qc_flag_reason))) else rep("", n_leaves)
+  is_nj_v <- (!is.na(ncc_v) & ncc_v > 1L) | (is.finite(ev_v) & ev_v > 0.020) | (!is.na(qfr_v) & grepl("ENCLOSED_INTERLOBE_VOID|MULTI_COMPONENT_PINNAE", qfr_v))
+
+  # Only probe/read *_ect.npy files for non-Jordan or contourless leaves (skips ~98% redundant disk opens)
   cp_vec <- rep("", n_leaves); target_nr <- as.integer(num_thresh); target_nc <- as.integer(num_dirs)
-  if (length(ect_dirs) > 0L || any(nzchar(ep_v))) {
-    pr_res <- run_pl(chunks, function(idx_vec) {
-      m <- length(idx_vec); cp_o <- rep("", m); nr_o <- integer(m); nc_o <- integer(m)
+  need_npy_idx <- which(is_nj_v | rep(!has_coos, n_leaves))
+  if (length(need_npy_idx) > 0L && (length(ect_dirs) > 0L || any(nzchar(ep_v[need_npy_idx])))) {
+    npy_chunks <- parallel::splitIndices(length(need_npy_idx), max(1L, min(length(need_npy_idx), n_w)))
+    pr_res <- run_pl(npy_chunks, function(pos_vec) {
+      idx_vec <- need_npy_idx[pos_vec]; m <- length(idx_vec); cp_o <- rep("", m); nr_o <- integer(m); nc_o <- integer(m)
       for (k in seq_len(m)) {
         i <- idx_vec[k]; cands <- if (nzchar(ep_v[i])) ep_v[i] else character(0)
         for (ed in ect_dirs) {
@@ -103,21 +145,14 @@ extract_step03_leaf_ect_vectors <- function(contours_list, fac_df, masks_dir = N
           mt <- read_numpy_ect_r(cp); if (!is.null(mt)) { cp_o[k] <- cp; nr_o[k] <- nrow(mt); nc_o[k] <- ncol(mt); break }
         }
       }
-      list(cp = cp_o, nr = nr_o, nc = nc_o)
+      list(idx = idx_vec, cp = cp_o, nr = nr_o, nc = nc_o)
     })
-    cp_vec <- unlist(lapply(pr_res, `[[`, "cp"), use.names = FALSE)
+    for (pr in pr_res) if (length(pr$idx) > 0L) cp_vec[pr$idx] <- pr$cp
     nr_hit <- unlist(lapply(pr_res, `[[`, "nr"), use.names = FALSE); nc_hit <- unlist(lapply(pr_res, `[[`, "nc"), use.names = FALSE)
     ok_d <- nr_hit > 0L & nc_hit > 0L
     if (any(ok_d)) { target_nr <- as.integer(stats::median(nr_hit[ok_d])); target_nc <- as.integer(stats::median(nc_hit[ok_d])) }
   }
-
   m_dim <- as.integer(target_nr * (floor(target_nc / 2L) + 1L))
-  has_coos <- !is.null(contours_list) && length(contours_list) > 0L
-  coo_nms <- if (has_coos) names(contours_list) else NULL; rn_df <- if (has_df) rownames(fac_df) else NULL
-  ncc_v <- if (has_df && "n_lamina_components" %in% names(fac_df)) suppressWarnings(as.integer(fac_df$n_lamina_components)) else rep(1L, n_leaves)
-  ev_v <- if (has_df && "enclosed_void_frac" %in% names(fac_df)) suppressWarnings(as.numeric(fac_df$enclosed_void_frac)) else rep(0.0, n_leaves)
-  qfr_v <- if (has_df && "qc_flag_reason" %in% names(fac_df)) toupper(trimws(as.character(fac_df$qc_flag_reason))) else rep("", n_leaves)
-  is_nj_v <- (!is.na(ncc_v) & ncc_v > 1L) | (is.finite(ev_v) & ev_v > 0.020) | (!is.na(qfr_v) & grepl("ENCLOSED_INTERLOBE_VOID|MULTI_COMPONENT_PINNAE", qfr_v))
   wk_res <- run_pl(chunks, function(idx_vec) {
     m <- length(idx_vec); em_sub <- matrix(NA_real_, nrow = m, ncol = m_dim); sv_sub <- vector("list", m)
     comp_s <- rep(NA_real_, m); lsym_s <- rep(NA_real_, m); basym_s <- rep(NA_real_, m); val_s <- logical(m)
@@ -263,7 +298,7 @@ fit_and_project_otu_ect_pca <- function(leaf_ect_mat, leaf_df, specimen_df, acti
     if (length(act_c) >= 1L) {
       mu_act <- mu_full[act_c]
       Z_fit <- sweep(sweep(X_fit[, act_c, drop = FALSE], 2L, mu_act, "-"), 1L, sqrt(w_norm), "*")
-      svd_e <- tryCatch(svd(Z_fit, nu = 0L, nv = min(8L, nrow(Z_fit), ncol(Z_fit))), error = function(e) NULL)
+      svd_e <- .fast_truncated_right_svd_r(Z_fit, k_req = min(8L, nrow(Z_fit), ncol(Z_fit)))
       if (!is.null(svd_e) && !is.null(svd_e$v) && ncol(svd_e$v) >= 1L) {
         v_mat <- svd_e$v; otu_v_idx <- which(otu_valid)
         sc_otu <- sweep(otu_ect_mat[otu_v_idx, act_c, drop = FALSE], 2L, mu_act, "-") %*% v_mat

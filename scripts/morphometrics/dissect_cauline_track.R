@@ -382,7 +382,7 @@ compute_separate_cauline_otu_track <- function(efa_df, specimen_df, sym_names = 
           mu_ce <- as.numeric(crossprod(w_ce_n, M_ref_ce[, act_ce, drop = FALSE]))
           X_ce_ref <- sweep(M_ref_ce[, act_ce, drop = FALSE], 2L, mu_ce, "-")
           Z_ce_ref <- sweep(X_ce_ref, 1L, sqrt(w_ce_n), "*")
-          svd_ce <- tryCatch(svd(Z_ce_ref, nu = 0L, nv = min(2L, nrow(Z_ce_ref), ncol(Z_ce_ref))), error = function(e) NULL)
+          svd_ce <- if (exists(".fast_truncated_right_svd_r", mode = "function")) .fast_truncated_right_svd_r(Z_ce_ref, k_req = min(2L, nrow(Z_ce_ref), ncol(Z_ce_ref))) else tryCatch(svd(Z_ce_ref, nu = 0L, nv = min(2L, nrow(Z_ce_ref), ncol(Z_ce_ref))), error = function(e) NULL)
           if (!is.null(svd_ce) && !is.null(svd_ce$v) && ncol(svd_ce$v) >= 1L) {
             ce_scores <- sweep(M_cect[, act_ce, drop = FALSE], 2L, mu_ce, "-") %*% svd_ce$v
             denom_ce <- max(1e-8, 1.0 - sum(w_ce_n^2))

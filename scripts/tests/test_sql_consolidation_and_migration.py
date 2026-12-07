@@ -419,6 +419,30 @@ local({{
             finally:
                 conn_p.close()
 
+    def test_two_tier_pipeline_cache_purge_coupling(self) -> None:
+        """`--purge-runs-only` clears run-derived caches while preserving Tier-A caches; `include_tier_a=True` wipes all."""
+        from scripts.core.db import purge_pipeline_caches, resolve_pipeline_cache_root
+        from scripts.core.db_purge_maintenance import RUN_DERIVED_CACHE_SUBDIRS, TIER_A_CACHE_SUBDIRS
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ws = Path(tmpdir)
+            cache_root = resolve_pipeline_cache_root(workspace_root=ws)
+            for sub in (*RUN_DERIVED_CACHE_SUBDIRS, *TIER_A_CACHE_SUBDIRS):
+                d = cache_root / sub
+                d.mkdir(parents=True, exist_ok=True)
+                (d / "sentinel.bin").write_bytes(b"ok")
+
+            removed_tier_b = purge_pipeline_caches(workspace_root=ws, include_tier_a=False)
+            self.assertEqual(removed_tier_b, len(RUN_DERIVED_CACHE_SUBDIRS))
+            for sub in RUN_DERIVED_CACHE_SUBDIRS:
+                self.assertFalse((cache_root / sub).exists(), f"Run-derived cache {sub} should be purged")
+            for sub in TIER_A_CACHE_SUBDIRS:
+                self.assertTrue((cache_root / sub / "sentinel.bin").is_file(), f"Tier-A cache {sub} must survive --purge-runs-only")
+
+            removed_all = purge_pipeline_caches(workspace_root=ws, include_tier_a=True)
+            self.assertEqual(removed_all, len(TIER_A_CACHE_SUBDIRS))
+            self.assertFalse(cache_root.exists(), "Full purge must wipe data/.pipeline_cache/")
+
 
 if __name__ == "__main__":
     unittest.main()

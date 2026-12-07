@@ -191,6 +191,7 @@ crop_and_compress_na_rasters <- function(rast_obj = NULL, env_dir = NULL, na_bbo
   u_cf <- unique(cf[nzchar(cf) & file.exists(cf)])
   nw_cr <- if (length(u_cf) >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(u_cf)) else 1L
   if (nw_cr > 1L && exists("packera_mclapply", mode = "function")) {
+    gc(FALSE)
     invisible(packera_mclapply(u_cf, function(p) tryCatch(.crop_one(p), error = function(e) NULL), mc.cores = nw_cr, mc.preschedule = FALSE))
   } else {
     for (p in u_cf) tryCatch(.crop_one(p), error = function(e) NULL)
@@ -239,7 +240,6 @@ extract_environmental_layers <- function(df, env_dir, demo = FALSE) {
       c1 <- suppressWarnings(as.numeric(df[[pr_xy[1L]]])); c2 <- suppressWarnings(as.numeric(df[[pr_xy[2L]]])); df[[pr_xy[1L]]] <- ifelse(is.finite(c1), c1, c2)
     }
   }
-  if (!isTRUE(demo) && !is.null(env_dir) && nzchar(env_dir) && dir.exists(env_dir) && requireNamespace("terra", quietly = TRUE)) tryCatch(crop_and_compress_na_rasters(env_dir = env_dir), error = function(e) NULL)
   if (exists("flag_coordinate_uncertainty", mode = "function")) df <- flag_coordinate_uncertainty(df, max_uncertainty_m = 10000.0) else {
     if (!("coordinateUncertaintyInMeters" %in% names(df))) df$coordinateUncertaintyInMeters <- NA_real_
     u_m <- suppressWarnings(as.numeric(df$coordinateUncertaintyInMeters))
@@ -274,6 +274,7 @@ extract_environmental_layers <- function(df, env_dir, demo = FALSE) {
     if (!any(unc_m) && any(vll)) { message(sprintf("Hydrated all %d records from SQLite environmental_cache (0 uncached).", sum(vll))); return(df) }
     if (sum(unc_m) > 0L && sum(unc_m) < nrow(df)) { full_df_ref <- df; uncached_idx <- which(unc_m); df <- df[uncached_idx, , drop = FALSE] }
   }
+  if (!isTRUE(demo) && !is.null(env_dir) && nzchar(env_dir) && dir.exists(env_dir) && requireNamespace("terra", quietly = TRUE)) tryCatch(crop_and_compress_na_rasters(env_dir = env_dir), error = function(e) NULL)
   .fin_ext <- function(sub_d) {
     out <- if (!is.null(full_df_ref)) {
       o <- full_df_ref; for (cl in setdiff(names(sub_d), c("catalogNumber", "latitude", "longitude"))) { if (!(cl %in% names(o))) o[[cl]] <- rep(NA, nrow(o)); o[[cl]][uncached_idx] <- sub_d[[cl]] }; o

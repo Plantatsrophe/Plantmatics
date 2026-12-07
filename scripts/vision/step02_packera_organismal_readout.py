@@ -35,7 +35,7 @@ from scripts.vision.step02_leaf_traits_utils import (
     extract_packera_leaf_margin_and_base_traits, measure_enclosed_interlobe_void_frac,
 )
 from scripts.vision.step02_nested_sublobe_guard import flag_nested_sublobe_duplicates_on_sheet
-from scripts.vision.step02_photometry_corymb_utils import compute_calibrated_blade_photometry, estimate_sheet_paper_cie_l_ref
+from scripts.vision.step02_photometry_corymb_utils import compute_calibrated_blade_photometry, estimate_sheet_paper_cie_l_ref, estimate_sheet_paper_cie_l_ref_and_ab
 from scripts.vision.step02_pipe_repro_clustering import (
     compute_basal_stats_and_rel_y, partition_capitula_across_ramets, route_capitula_phenology, summarize_repro_subset,
 )
@@ -106,7 +106,8 @@ def assemble_packera_voucher_readout(pipe: Any, sheet_parcel: Dict[str, Any]) ->
     if spec_mask_sheet is not None and spec_mask_sheet.shape[:2] != (sheet_h, sheet_w):
         spec_mask_sheet = cv2.resize(spec_mask_sheet, (sheet_w, sheet_h), interpolation=cv2.INTER_NEAREST)
     sheet_has_plant_fg = bool(spec_mask_sheet is not None and int(np.count_nonzero(spec_mask_sheet)) >= 256)
-    paper_l_ref = estimate_sheet_paper_cie_l_ref(img_bgr)
+    paper_lab_ref = estimate_sheet_paper_cie_l_ref_and_ab(img_bgr)
+    paper_l_ref = float(paper_lab_ref[0])
 
     repro_ctx = route_capitula_phenology(
         pipe, cat, img_bgr, sheet_h, sheet_w, sheet_parcel["capitulum_detections"], pixels_per_mm, is_calibrated_mm
@@ -159,6 +160,7 @@ def assemble_packera_voucher_readout(pipe: Any, sheet_parcel: Dict[str, Any]) ->
                 img_bgr, inst.mask, mask_origin=inst.mask_origin, hole_mask=inst.hole_mask, petiole_mask=inst.petiole_mask,
                 paper_l_ref=paper_l_ref, pixels_per_mm=pixels_per_mm if is_calibrated_mm else None,
                 keypoints_31=inst.keypoints_31, specimen_mask=spec_mask_sheet,
+                paper_lab_ref=paper_lab_ref, sheet_has_plant_fg=sheet_has_plant_fg,
             )
         except Exception:
             phot = {}

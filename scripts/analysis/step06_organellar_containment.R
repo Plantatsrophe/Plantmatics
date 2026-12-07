@@ -119,40 +119,74 @@ if (!exists("score_organellar_homologous_pool_r", mode = "function")) {
   rows <- list(); audit_list <- list()
   min_c <- as.numeric(min_containment); min_sh <- as.integer(min_shared_11mers)
   use_par <- exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")
+  if (!exists(".org11_ref_mem_cache", envir = .GlobalEnv, inherits = FALSE)) {
+    assign(".org11_ref_mem_cache", new.env(hash = TRUE, parent = emptyenv()), envir = .GlobalEnv)
+  }
+  org_mc <- get(".org11_ref_mem_cache", envir = .GlobalEnv, inherits = FALSE)
+  c_dir_base <- if (exists(".step06_resolve_cache_subdir", mode = "function")) {
+    .step06_resolve_cache_subdir("genomics_supermatrix", raw_geno_dir = geno_dir, demo = FALSE)
+  } else NULL
+  if (is.null(c_dir_base)) c_dir_base <- file.path(dirname(tempdir()), "plantmatics_org11_cache")
   for (sp in locus_specs) {
-    ref_list <- list(); ref_sig <- character(0)
+    # Locate reference files + compute lightweight metadata signature BEFORE reading 20+ MB FASTAs
+    ref_paths <- character(0); ref_names <- character(0); ref_sig <- character(0)
     for (rf in sp$refs) {
       rp <- .find_organellar_file(search_dirs, rf)
-      if (nzchar(rp) && file.exists(rp)) { fi <- file.info(rp); ref_sig <- c(ref_sig, sprintf("%s:%s:%s", normalizePath(rp, mustWork = FALSE), fi$size, as.integer(fi$mtime))) }
-      rdf <- .read_fasta_named(rp)
-      if (nrow(rdf) > 0L) {
-        rdf$taxon <- .norm_organellar_taxon(rdf$header)
-        rdf <- rdf[!is.na(rdf$taxon) & nzchar(rdf$taxon), , drop = FALSE]
-        if (nrow(rdf) > 0L) { rdf$ref_source <- rf; ref_list[[length(ref_list) + 1L]] <- rdf }
+      if (nzchar(rp) && file.exists(rp)) {
+        fi <- file.info(rp)
+        ref_paths <- c(ref_paths, rp); ref_names <- c(ref_names, rf)
+        ref_sig <- c(ref_sig, sprintf("%s:%s:%s", normalizePath(rp, mustWork = FALSE), fi$size, as.integer(fi$mtime)))
       }
     }
-    if (length(ref_list) == 0L) next
-    refs <- do.call(rbind, ref_list)
-    if (length(unique(refs$taxon)) < as.integer(sp$min_ref_taxa)) next
-    qc_fa <- NULL
-    if (nrow(refs) >= 16L && requireNamespace("digest", quietly = TRUE)) {
-      c_dir <- file.path(dirname(tempdir()), "plantmatics_org11_cache"); dir.create(c_dir, recursive = TRUE, showWarnings = FALSE)
-      c_rds <- file.path(c_dir, sprintf("org11_%s_%s.rds", sp$locus, digest::digest(paste(ref_sig, collapse = "|"), algo = "md5")))
-      if (file.exists(c_rds)) qc_fa <- tryCatch(readRDS(c_rds), error = function(e) NULL)
-    } else c_rds <- ""
-    if (is.null(qc_fa) || !is.list(qc_fa) || is.null(qc_fa$clean_kmers)) {
-      nw_r <- if (use_par && nrow(refs) >= 32L) resolve_packera_workers(64L, nrow(refs)) else 1L
-      r_km <- if (nw_r > 1L) packera_mclapply(refs$seq, .kmers_11, mc.cores = nw_r) else lapply(refs$seq, .kmers_11)
-      qc_fa <- screen_public_fasta_outliers(refs, sp$locus, kmers_list = r_km)
-      if (nzchar(c_rds)) tryCatch({ tp <- paste0(c_rds, ".", Sys.getpid(), ".tmp"); saveRDS(qc_fa, tp, compress = FALSE); file.rename(tp, c_rds) }, error = function(e) NULL)
-    }
-    if (!is.null(qc_fa$audit_df) && nrow(qc_fa$audit_df) > 0L) audit_list[[length(audit_list) + 1L]] <- qc_fa$audit_df
-    refs <- qc_fa$clean_refs; r_km <- qc_fa$clean_kmers
-    if (length(unique(refs$taxon)) < as.integer(sp$min_ref_taxa)) next
+    if (length(ref_paths) == 0L) next
     qp <- ""
     for (qf_cand in sp$qfiles) { qp <- .find_organellar_file(search_dirs, qf_cand); if (nzchar(qp)) break }
     qdf <- .read_fasta_named(qp)
-    if (nrow(qdf) == 0L || nrow(refs) == 0L) next
+    q_sids <- if (nrow(qdf) > 0L) sub("\\|.*$", "", sub("[[:space:]].*$", "", qdf$header)) else character(0)
+    has_q_overlap <- (nrow(qdf) > 0L) && (n_s == 0L || any(q_sids %in% sample_ids))
+    r_hash <- if (requireNamespace("digest", quietly = TRUE)) digest::digest(paste(ref_sig, collapse = "|"), algo = "md5") else ""
+    c_rds <- if (nzchar(r_hash)) file.path(c_dir_base, sprintf("org11_%s_%s.rds", sp$locus, r_hash)) else ""
+    aud_rds <- if (nzchar(r_hash)) file.path(c_dir_base, sprintf("org11_%s_%s.audit.rds", sp$locus, r_hash)) else ""
+
+    # Short-circuit when zero queried samples overlap skimmed FASTAs and cached rogue audit already exists
+    if (!has_q_overlap && nzchar(aud_rds) && file.exists(aud_rds)) {
+      a_hit <- get0(aud_rds, envir = org_mc, inherits = FALSE)
+      if (is.null(a_hit)) { a_hit <- tryCatch(readRDS(aud_rds), error = function(e) NULL); if (!is.null(a_hit)) assign(aud_rds, a_hit, envir = org_mc) }
+      if (is.data.frame(a_hit) && nrow(a_hit) > 0L) audit_list[[length(audit_list) + 1L]] <- a_hit
+      next
+    }
+
+    qc_fa <- if (nzchar(c_rds)) get0(c_rds, envir = org_mc, inherits = FALSE) else NULL
+    if (is.null(qc_fa) && nzchar(c_rds) && file.exists(c_rds)) {
+      qc_fa <- tryCatch(readRDS(c_rds), error = function(e) NULL)
+      if (!is.null(qc_fa)) assign(c_rds, qc_fa, envir = org_mc)
+    }
+    if (is.null(qc_fa) || !is.list(qc_fa) || is.null(qc_fa$clean_kmers)) {
+      ref_list <- list()
+      for (ri_f in seq_along(ref_paths)) {
+        rdf <- .read_fasta_named(ref_paths[ri_f])
+        if (nrow(rdf) > 0L) {
+          rdf$taxon <- .norm_organellar_taxon(rdf$header)
+          rdf <- rdf[!is.na(rdf$taxon) & nzchar(rdf$taxon), , drop = FALSE]
+          if (nrow(rdf) > 0L) { rdf$ref_source <- ref_names[ri_f]; ref_list[[length(ref_list) + 1L]] <- rdf }
+        }
+      }
+      if (length(ref_list) == 0L) next
+      refs <- do.call(rbind, ref_list)
+      if (length(unique(refs$taxon)) < as.integer(sp$min_ref_taxa)) next
+      nw_r <- if (use_par && nrow(refs) >= 32L) resolve_packera_workers(64L, nrow(refs)) else 1L
+      r_km <- if (nw_r > 1L) packera_mclapply(refs$seq, .kmers_11, mc.cores = nw_r) else lapply(refs$seq, .kmers_11)
+      qc_fa <- screen_public_fasta_outliers(refs, sp$locus, kmers_list = r_km)
+      if (nzchar(c_rds) && nrow(refs) >= 16L) {
+        dir.create(c_dir_base, recursive = TRUE, showWarnings = FALSE)
+        tryCatch({ tp <- sprintf("%s.%d.tmp", c_rds, Sys.getpid()); saveRDS(qc_fa, tp, compress = FALSE); file.rename(tp, c_rds) }, error = function(e) NULL)
+        tryCatch({ ta <- sprintf("%s.%d.tmp", aud_rds, Sys.getpid()); saveRDS(if (is.data.frame(qc_fa$audit_df)) qc_fa$audit_df else .empty_rogue_audit_df(), ta, compress = FALSE); file.rename(ta, aud_rds) }, error = function(e) NULL)
+        assign(c_rds, qc_fa, envir = org_mc)
+      }
+    }
+    if (!is.null(qc_fa$audit_df) && nrow(qc_fa$audit_df) > 0L) audit_list[[length(audit_list) + 1L]] <- qc_fa$audit_df
+    refs <- qc_fa$clean_refs; r_km <- qc_fa$clean_kmers
+    if (!has_q_overlap || length(unique(refs$taxon)) < as.integer(sp$min_ref_taxa) || nrow(refs) == 0L) next
     q_res <- score_organellar_homologous_pool_r(qdf, refs, r_km, sp$locus, sample_ids, sample_sp_map, min_c = min_c, min_sh = min_sh, use_par = use_par)
     if (length(q_res) > 0L) rows <- c(rows, q_res)
   }

@@ -4,19 +4,63 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # Steps 06 and 07 master view queries (v_integrative_triage_master) and SQLite persistence.
 # ==============================================================================
 
+.run_scoped_master_sql_cache <- new.env(parent = emptyenv())
+
+build_run_scoped_master_view_sql <- function(conn) {
+  if (is.null(conn)) return(NULL)
+  db_key <- tryCatch(as.character(conn@dbname)[1L], error = function(e) "")
+  if (nzchar(db_key) && !identical(db_key, ":memory:") && exists(db_key, envir = .run_scoped_master_sql_cache, inherits = FALSE)) {
+    return(get(db_key, envir = .run_scoped_master_sql_cache, inherits = FALSE))
+  }
+  v_row <- tryCatch(
+    DBI::dbGetQuery(conn, "SELECT sql FROM sqlite_master WHERE type = 'view' AND name = 'v_integrative_triage_master';"),
+    error = function(e) NULL
+  )
+  if (is.null(v_row) || nrow(v_row) == 0L || !nzchar(as.character(v_row$sql[1L]))) return(NULL)
+  raw_sql <- as.character(v_row$sql[1L])
+  body_sql <- sub("^[[:space:]]*CREATE[[:space:]]+VIEW[[:space:]]+v_integrative_triage_master[[:space:]]+AS[[:space:]]*", "", raw_sql, ignore.case = TRUE)
+  body_sql <- sub(";[[:space:]]*$", "", body_sql)
+  if (!grepl("FROM[[:space:]]+genetic_lineage_assignments[[:space:]]+gla", body_sql, ignore.case = TRUE) ||
+      !grepl("WHERE[[:space:]]+COALESCE\\(gla\\.catalogNumber,[[:space:]]*gs\\.catalogNumber\\)[[:space:]]+IS[[:space:]]+NOT[[:space:]]+NULL", body_sql, ignore.case = TRUE)) {
+    return(NULL)
+  }
+  scoped_sql <- sub(
+    "WHERE[[:space:]]+COALESCE\\(gla\\.catalogNumber,[[:space:]]*gs\\.catalogNumber\\)[[:space:]]+IS[[:space:]]+NOT[[:space:]]+NULL",
+    "WHERE gla.run_id = $1 AND COALESCE(gla.catalogNumber, gs.catalogNumber) IS NOT NULL",
+    body_sql,
+    ignore.case = TRUE
+  )
+  scoped_sql <- paste0(scoped_sql, "\nWHERE rac.run_id = $1\nORDER BY rac.catalogNumber, rac.plant_individual_id;")
+  if (nzchar(db_key) && !identical(db_key, ":memory:")) {
+    assign(db_key, scoped_sql, envir = .run_scoped_master_sql_cache)
+  }
+  scoped_sql
+}
+
 fetch_run_master_view <- function(conn, run_id = resolve_packera_run_id()) {
   if (is.null(conn)) {
     return(NULL)
   }
   rid <- resolve_packera_run_id(run_id)
-  res <- tryCatch(
-    DBI::dbGetQuery(
-      conn,
-      "SELECT * FROM v_integrative_triage_master WHERE run_id = $1 ORDER BY catalogNumber, plant_individual_id;",
-      params = list(rid)
-    ),
-    error = function(e) NULL
-  )
+  scoped_sql <- build_run_scoped_master_view_sql(conn)
+  res <- if (!is.null(scoped_sql)) {
+    tryCatch(
+      DBI::dbGetQuery(conn, scoped_sql, params = list(rid)),
+      error = function(e) NULL
+    )
+  } else {
+    NULL
+  }
+  if (is.null(res)) {
+    res <- tryCatch(
+      DBI::dbGetQuery(
+        conn,
+        "SELECT * FROM v_integrative_triage_master WHERE run_id = $1 ORDER BY catalogNumber, plant_individual_id;",
+        params = list(rid)
+      ),
+      error = function(e) NULL
+    )
+  }
   if (is.null(res) || nrow(res) == 0L) {
     return(NULL)
   }

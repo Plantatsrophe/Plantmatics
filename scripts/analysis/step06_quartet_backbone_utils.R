@@ -60,6 +60,25 @@ load_dryad_gene_trees <- function(raw_geno_dir, max_trees = 803L) {
     }
   }
   if (!nzchar(chosen)) return(out)
+  fi_c <- file.info(chosen)
+  gt_sig <- sprintf("%s|%s|%s|%d", normalizePath(chosen, winslash = "/", mustWork = FALSE), fi_c$size, as.integer(fi_c$mtime), as.integer(max_trees))
+  if (!exists(".step06_dryad_trees_mem_cache", envir = .GlobalEnv, inherits = FALSE)) {
+    assign(".step06_dryad_trees_mem_cache", new.env(hash = TRUE, parent = emptyenv()), envir = .GlobalEnv)
+  }
+  gt_mc <- get(".step06_dryad_trees_mem_cache", envir = .GlobalEnv, inherits = FALSE)
+  gt_hit <- get0(gt_sig, envir = gt_mc, inherits = FALSE)
+  if (!is.null(gt_hit)) return(gt_hit)
+  gt_rds <- ""
+  if (requireNamespace("digest", quietly = TRUE) && exists(".step06_resolve_cache_subdir", mode = "function")) {
+    c_sub <- .step06_resolve_cache_subdir("genomics_supermatrix", raw_geno_dir = raw_geno_dir, demo = FALSE)
+    if (!is.null(c_sub)) {
+      gt_rds <- file.path(c_sub, paste0("dryad_genetrees_", substr(digest::digest(gt_sig, algo = "sha256", serialize = FALSE), 1L, 20L), ".rds"))
+      if (file.exists(gt_rds)) {
+        d_hit <- tryCatch(readRDS(gt_rds), error = function(e) NULL)
+        if (is.list(d_hit) && is.list(d_hit$trees)) { assign(gt_sig, d_hit, envir = gt_mc); return(d_hit) }
+      }
+    }
+  }
   lns <- tryCatch(readLines(chosen, warn = FALSE), error = function(e) character(0))
   lns <- trimws(lns[nzchar(trimws(lns))])
   lns <- lns[startsWith(lns, "(") & grepl(";", lns, fixed = TRUE)]
@@ -78,7 +97,14 @@ load_dryad_gene_trees <- function(raw_geno_dir, max_trees = 803L) {
     resolve_packera_workers(64L, length(lns))
   } else 1L
   tr_list <- Filter(Negate(is.null), if (nw > 1L) packera_mclapply(lns, parse_one, mc.cores = nw) else lapply(lns, parse_one))
-  list(trees = tr_list, source_file = basename(chosen), n_trees = length(tr_list))
+  res_gt <- list(trees = tr_list, source_file = basename(chosen), n_trees = length(tr_list))
+  assign(gt_sig, res_gt, envir = gt_mc)
+  if (nzchar(gt_rds) && length(tr_list) > 0L) {
+    dir.create(dirname(gt_rds), recursive = TRUE, showWarnings = FALSE)
+    tp <- sprintf("%s.%d.tmp", gt_rds, Sys.getpid())
+    tryCatch({ saveRDS(res_gt, tp, compress = FALSE); file.rename(tp, gt_rds) }, error = function(e) tryCatch(unlink(tp), error = function(e2) NULL))
+  }
+  res_gt
 }
 
 .eval_single_quartet_across_trees <- function(t4, tree_list) {

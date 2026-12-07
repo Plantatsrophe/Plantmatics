@@ -37,7 +37,7 @@ load_historical_concepts_and_links_r <- function(focal_taxon, db_path = NULL) {
       else if (nzchar(Sys.getenv("PACKERA_DB_PATH"))) Sys.getenv("PACKERA_DB_PATH")
       else "data/plantmatics.sqlite"
     if (file.exists(eff_db)) {
-      con <- tryCatch(DBI::dbConnect(RSQLite::SQLite(), dbname = eff_db, flags = RSQLite::SQLITE_RO), error = function(e) NULL)
+      con <- tryCatch(DBI::dbConnect(RSQLite::SQLite(), dbname = eff_db, flags = RSQLite::SQLITE_RO, synchronous = NULL), error = function(e) NULL)
       if (!is.null(con)) {
         on.exit(tryCatch(DBI::dbDisconnect(con), error = function(e) NULL), add = TRUE)
         tbls <- tryCatch(DBI::dbListTables(con), error = function(e) character(0))
@@ -85,7 +85,7 @@ supplement_transcontinental_ss_anchors_r <- function(df, focal_taxon, db_path = 
     else "data/plantmatics.sqlite"
   if (!file.exists(eff_db)) return(df)
 
-  con <- tryCatch(DBI::dbConnect(RSQLite::SQLite(), dbname = eff_db, flags = RSQLite::SQLITE_RO), error = function(e) NULL)
+  con <- tryCatch(DBI::dbConnect(RSQLite::SQLite(), dbname = eff_db, flags = RSQLite::SQLITE_RO, synchronous = NULL), error = function(e) NULL)
   if (is.null(con)) return(df)
   on.exit(tryCatch(DBI::dbDisconnect(con), error = function(e) NULL), add = TRUE)
 

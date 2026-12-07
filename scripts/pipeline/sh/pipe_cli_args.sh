@@ -9,6 +9,11 @@ _pipe_init_defaults() {
   RESEGMENT=false
   PURGE_SEGMENTS=false
   PURGE_RUNS_ONLY=false
+  PURGE_CACHES=false
+  DEFER_FIGURES="${PLANTMATICS_DEFER_FIGURES:-0}"
+  NO_WARM_R="${PLANTMATICS_NO_WARM_R:-0}"
+  KEEP_WARM_R=false
+  FORCE_STEP02_FIGURES=false
   START_STEP=1
   START_STEP_EXPLICIT=false
   FOCAL_TAXON=""
@@ -75,6 +80,11 @@ Run & Compute Controls:
   --resegment, --force-reprocess     Force Step 02 LeafMachine3 ONNX re-segmentation
   --purge-segments, --purge-old-data Purge all previous Step 02 to 07 segments, masks, contours, runs, and SQLite tables (preserves Step 01 vouchers & raw images)
   --purge-runs-only                  Purge only Step 03 to 07 run outputs and Tier B SQLite tables (preserves Step 01 & Step 02)
+  --purge-caches                     Purge all derived speed caches under data/.pipeline_cache/ (recomputed on next run)
+  --defer-figures                    Defer 300-DPI PNG figure rendering during compute steps (for batch post-wave rendering)
+  --force-step02-figures             Force post-Step-04 regeneration of Step 02 publication figures even when --start-step >= 3
+  --no-warm-r                        Disable run-scoped Warm-R Unix-socket worker pool and use cold Rscript invocations
+  --keep-warm-r                      Keep Warm-R daemon socket alive after run_pipeline.sh exits for interactive reuse
   -j, --threads, --workers <INT>     CPU worker thread limit across Python & R stages (exports PLANTMATICS_MAX_WORKERS)
   --gpu-batch-size, --batch-size <N> GPU inference batch size for Step 02 LeafMachine3 (YOLO26x / UNet++ v9 / ONNX Runtime)
   --wave-size <N>                    Cross-voucher GPU wave size in Step 02 (default: 16 or --gpu-batch-size)
@@ -166,6 +176,12 @@ _pipe_consume_extra_arg() {
     --force|--overwrite) FORCE_FLAG="--force" ;;
     --resegment|--force-segment|--force-reprocess) RESEGMENT=true ;;
     --purge-segments|--purge-old-data|--purge-runs) PURGE_SEGMENTS=true; RESEGMENT=true ;;
+    --purge-caches) PURGE_CACHES=true ;;
+    --defer-figures) DEFER_FIGURES="1" ;;
+    --no-defer-figures) DEFER_FIGURES="0" ;;
+    --force-step02-figures) FORCE_STEP02_FIGURES=true ;;
+    --no-warm-r) NO_WARM_R="1" ;;
+    --keep-warm-r) KEEP_WARM_R=true ;;
     --limit) LIMIT_ARG=("--limit" "$2"); _PIPE_SHIFT=2 ;;
     --demo) DEMO_FLAG=("--demo") ;;
     --focal-taxon) FOCAL_TAXON="$2"; _PIPE_SHIFT=2 ;;
@@ -299,5 +315,13 @@ _pipe_finalize_cli_args() {
     export PLANTMATICS_INCLUDE_NOVEL_QUERIES="1"
   else
     export PLANTMATICS_INCLUDE_NOVEL_QUERIES="${PLANTMATICS_INCLUDE_NOVEL_QUERIES:-0}"
+  fi
+  if [[ "${DEFER_FIGURES}" == "1" || "${DEFER_FIGURES}" == "true" ]]; then
+    export PLANTMATICS_DEFER_FIGURES="1"
+    export PLANTMATICS_SKIP_FIGURES="1"
+    export PACKERA_SKIP_FIGURES="1"
+  fi
+  if [[ "${NO_WARM_R}" == "1" || "${NO_WARM_R}" == "true" ]]; then
+    export PLANTMATICS_NO_WARM_R="1"
   fi
 }

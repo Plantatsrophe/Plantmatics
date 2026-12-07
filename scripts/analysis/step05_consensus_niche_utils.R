@@ -52,7 +52,7 @@ if (!exists(".s05_resolve_anchor_flags", mode = "function")) {
   }, numeric(1)), cols)
 }
 
-.prepare_partition_scores_glob <- function(bg_mat, rf_var_weights = NULL, coords_occ = NULL, env_dir = NULL, demo = FALSE) {
+.prepare_partition_scores_glob <- function(bg_mat, rf_var_weights = NULL, coords_occ = NULL, env_dir = NULL, demo = FALSE, precomputed_bg = NULL) {
   if (is.null(bg_mat) || ncol(bg_mat) == 0L || nrow(bg_mat) < 6L) return(NULL)
   n_occ <- nrow(bg_mat)
   for (j in seq_len(ncol(bg_mat))) { cv <- bg_mat[, j]; if (any(!is.finite(cv))) { mj <- stats::median(cv[is.finite(cv)], na.rm = TRUE); bg_mat[!is.finite(cv), j] <- if (is.finite(mj)) mj else 0.0 } }
@@ -63,7 +63,7 @@ if (!exists(".s05_resolve_anchor_flags", mode = "function")) {
   has_c <- !is.null(coords_occ) && nrow(coords_occ) == n_occ && all(is.finite(as.numeric(coords_occ[, 1L]))) && all(is.finite(as.numeric(coords_occ[, 2L])))
   bg_ex <- NULL; bg_ec <- NULL
   if (has_c && n_occ >= 8L && exists(".generate_accessible_background_env", mode = "function")) {
-    bg_g <- tryCatch(.generate_accessible_background_env(coords_occ, bg_sub, n_bg = min(500L, max(150L, 3L * n_occ)), seed = 108L, env_dir = env_dir, demo = demo), error = function(e) NULL)
+    bg_g <- if (!is.null(precomputed_bg) && is.matrix(precomputed_bg$X_bg) && nrow(precomputed_bg$X_bg) >= 20L) precomputed_bg else tryCatch(.generate_accessible_background_env(coords_occ, bg_sub, n_bg = min(500L, max(150L, 3L * n_occ)), seed = 108L, env_dir = env_dir, demo = demo), error = function(e) NULL)
     if (!is.null(bg_g) && is.matrix(bg_g$X_bg) && nrow(bg_g$X_bg) >= 20L && ncol(bg_g$X_bg) >= 1L) {
       sh_c <- intersect(colnames(bg_sub), colnames(bg_g$X_bg))
       if (length(sh_c) >= min(2L, ncol(bg_sub))) { bg_sub <- bg_sub[, sh_c, drop = FALSE]; bg_ex <- bg_g$X_bg[, sh_c, drop = FALSE]; bg_ec <- bg_g$coords }
@@ -171,6 +171,7 @@ if (!exists(".s05_resolve_anchor_flags", mode = "function")) {
     for (tx in c(jb$sp1, jb$sp2)) { gk <- paste0(pk, "::", tx); if (!(gk %in% names(gspecs))) gspecs[[gk]] <- list(part_key = pk, taxon = as.character(tx)) }
   }
   mw <- if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L) else 1L; up <- (mw > 1L) && exists("packera_mclapply", mode = "function")
+  if (up && (length(gspecs) >= 4L || nj >= 2L)) gc(FALSE)
   bgf <- function(gs) { ix <- which(grp_col == gs$taxon); if (length(ix) < 5L) NULL else .build_fast_pca_env_taxon_grid(pmap[[gs$part_key]], ix, 100L) }
   gl <- if (up && length(gspecs) >= 4L) packera_mclapply(gspecs, bgf, mc.cores = resolve_packera_workers(64L, length(gspecs))) else lapply(gspecs, bgf); names(gl) <- names(gspecs)
   ej <- function(ji) { jb <- job_specs[[ji]]; pk <- jpks[ji]; compute_pca_env_partition_overlap(jb$bg_mat, grp_col, jb$sp1, jb$sp2, np, jb$rf_var_weights, pmap[[pk]], gl[[paste0(pk, "::", jb$sp1)]], gl[[paste0(pk, "::", jb$sp2)]], jseeds[ji]) }
@@ -255,14 +256,19 @@ run_warren_niche_identity_tests <- function(df, env_vars = NULL, n_perm = 100, i
     cv <- intersect(bscr$climatic_variables, colnames(Xr)); if (length(cv) == 0L) cv <- intersect(grep("^(bio|delta_doy|doy)", colnames(Xr), value = TRUE, ignore.case = TRUE), colnames(Xr))
     ev <- intersect(unique(c(bscr$edaphic_variables, bscr$topo_variables)), colnames(Xr)); if (length(ev) == 0L) ev <- setdiff(colnames(Xr), cv); jv <- unique(c(cv, ev))
   }
-  ccal <- if (all(c("longitude", "latitude") %in% names(dc))) as.matrix(dc[, c("longitude", "latitude"), drop = FALSE]) else NULL
-  Xcl <- if (length(cv) > 0L) Xr[, cv, drop = FALSE] else Xr; Xed <- if (length(ev) > 0L) Xr[, ev, drop = FALSE] else Xr; Xjt <- Xr[, jv, drop = FALSE]
-  pcl <- .prepare_partition_scores_glob(Xcl, NULL, ccal, env_dir = env_dir, demo = demo); ped <- .prepare_partition_scores_glob(Xed, NULL, ccal, env_dir = env_dir, demo = demo); pjt <- .prepare_partition_scores_glob(Xjt, NULL, ccal, env_dir = env_dir, demo = demo)
   mk_row <- function(pn, s1, s2, n1, n2, dc_, ic_, de_, ie_, dj_, ij_, ps_, dax_, outc_) data.frame(Pair = pn, Taxon1 = s1, Taxon2 = s2, N1 = as.integer(n1), N2 = as.integer(n2), D_clim = dc_, I_clim = ic_, p_equiv_D_clim = ps_[1L], p_bg_D_clim = ps_[2L], D_edaph = de_, I_edaph = ie_, p_equiv_D_edaph = ps_[3L], p_bg_D_edaph = ps_[4L], D_joint = dj_, I_joint = ij_, Schoener_D = dj_, Warren_D = dj_, Warren_I = ij_, p_value_D = ps_[5L], p_value_I = ps_[6L], p_bg_D_joint = ps_[7L], p_bg_I_joint = ps_[8L], p_bg_D_1to2_joint = ps_[9L], p_bg_D_2to1_joint = ps_[10L], Niche_Divergence_Axis = dax_, Taxonomic_Inference = outc_, stringsAsFactors = FALSE)
   if (length(pairs) == 0L && length(cg) == 1L) {
     tx1 <- cg[1L]; n1 <- sum(gc == tx1, na.rm = TRUE)
     return(list(summary = mk_row(sprintf("%s (Single Lineage K=1)", gsub("Packera ", "P.", tx1)), tx1, tx1, n1, n1, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, rep(1.0, 10L), "Unimodal_Niche_Breadth", "Single Unimodal Species (Facultative Niche Breadth; K=1)"), permutations = data.frame(), collinearity_blocks = bscr))
   }
+  ccal <- if (all(c("longitude", "latitude") %in% names(dc))) as.matrix(dc[, c("longitude", "latitude"), drop = FALSE]) else NULL
+  Xcl <- if (length(cv) > 0L) Xr[, cv, drop = FALSE] else Xr; Xed <- if (length(ev) > 0L) Xr[, ev, drop = FALSE] else Xr; Xjt <- Xr[, jv, drop = FALSE]
+  shared_bg <- if (!is.null(ccal) && nrow(Xjt) >= 8L && all(is.finite(as.numeric(ccal[, 1L]))) && all(is.finite(as.numeric(ccal[, 2L]))) && exists(".generate_accessible_background_env", mode = "function")) {
+    X_sh <- Xr[, unique(c(colnames(Xjt), env_vars)), drop = FALSE]
+    for (jj in seq_len(ncol(X_sh))) { v_j <- X_sh[, jj]; if (any(!is.finite(v_j))) { mj <- stats::median(v_j[is.finite(v_j)], na.rm = TRUE); X_sh[!is.finite(v_j), jj] <- if (is.finite(mj)) mj else 0.0 } }
+    tryCatch(.generate_accessible_background_env(ccal, X_sh, n_bg = min(600L, max(150L, 3L * nrow(X_sh))), seed = 108L, env_dir = env_dir, demo = demo), error = function(e) NULL)
+  } else NULL
+  pcl <- .prepare_partition_scores_glob(Xcl, NULL, ccal, env_dir = env_dir, demo = demo, precomputed_bg = shared_bg); ped <- .prepare_partition_scores_glob(Xed, NULL, ccal, env_dir = env_dir, demo = demo, precomputed_bg = shared_bg); pjt <- .prepare_partition_scores_glob(Xjt, NULL, ccal, env_dir = env_dir, demo = demo, precomputed_bg = shared_bg)
   vm <- list(); pj <- list()
   for (pr in pairs) {
     n1 <- sum(gc == pr[1L], na.rm = TRUE); n2 <- sum(gc == pr[2L], na.rm = TRUE); if (n1 < 5L || n2 < 5L) next
@@ -288,7 +294,7 @@ run_warren_niche_identity_tests <- function(df, env_vars = NULL, n_perm = 100, i
   if (nrow(sdf) > 0L) sdf$PC1_PC2_Var_Pct <- rep(if (!is.null(pjt) && is.finite(pjt$var_2d_pct)) pjt$var_2d_pct else NA_real_, nrow(sdf))
   if (nrow(sdf) > 0L && exists("run_nd_hypervolume_niche_tests", mode = "function")) {
     cat_hv <- if (exists("discover_categorical_eco_predictors", mode = "function")) discover_categorical_eco_predictors(dc, min_finite = 6L, min_coverage_frac = 0.40) else character(0)
-    hv_df <- tryCatch(run_nd_hypervolume_niche_tests(dc, env_vars, cat_cols = cat_hv, group_col = if (cal$is_intra) "analysis_group" else "species_standardized", env_dir = env_dir, n_perm = if (isTRUE(psw)) 0L else min(199L, max(49L, as.integer(n_perm))), max_dims = 5L, demo = demo), error = function(e) NULL)
+    hv_df <- tryCatch(run_nd_hypervolume_niche_tests(dc, env_vars, cat_cols = cat_hv, group_col = if (cal$is_intra) "analysis_group" else "species_standardized", env_dir = env_dir, n_perm = if (isTRUE(psw)) 0L else min(199L, max(49L, as.integer(n_perm))), max_dims = 5L, demo = demo, precomputed_bg = shared_bg), error = function(e) NULL)
     if (is.data.frame(hv_df) && nrow(hv_df) > 0L) {
       k_s <- paste0(sdf$Taxon1, "__", sdf$Taxon2); mi <- match(k_s, paste0(hv_df$Taxon1, "__", hv_df$Taxon2)); mi2 <- match(k_s, paste0(hv_df$Taxon2, "__", hv_df$Taxon1)); mi[is.na(mi)] <- mi2[is.na(mi)]
       for (hc in c("HV_Dims", "Var_ND_Pct", "BC_5D", "Mahal_D_5D", "Sorensen_HV", "Jaccard_HV", "HV_Beta_Total", "HV_Beta_Repl", "HV_Beta_Rich", "p_equiv_5D")) sdf[[hc]] <- ifelse(!is.na(mi), hv_df[[hc]][mi], NA_real_)

@@ -40,6 +40,7 @@ if (!exists("render_fig06c_cytonuclear_paralog_cytotype_png", mode = "function")
 .S06_ORIG_FC <- if (exists("render_fig06c_cytonuclear_paralog_cytotype_png", mode = "function")) render_fig06c_cytonuclear_paralog_cytotype_png else NULL
 if (!exists("run_step06_dynamic_public_tier", mode = "function")) .src_step06_rel("scripts/analysis/step06_dynamic_tier_engine.R")
 if (!exists("render_step06_tier_plates_png", mode = "function")) .src_step06_rel("scripts/figures/step06_tier_figures.R")
+if (!exists("compute_step06_phylo_cache_key_r", mode = "function")) .src_step06_rel("scripts/analysis/step06_phylo_cache_utils.R")
 
 .resolve_step06_db_env <- function(default = "") {
   for (k in c("PLANTMATICS_DB_PATH", "PACKERA_SQLITE_DB", "PACKERA_DB_PATH")) {
@@ -108,8 +109,16 @@ run_step06_genomic_phylogenomics <- function(opts) {
     message("[Step 06/07] Fewer than 3 QC-passing genomic samples - skipping standalone Step 06")
     return(invisible(NULL))
   }
+  skip_f6_early <- if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else identical(trimws(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""))), "1")
+  v_df_s6_pre <- if (!is.null(opts$vouchers) && nzchar(opts$vouchers) && file.exists(opts$vouchers)) tryCatch(utils::read.csv(opts$vouchers, stringsAsFactors = FALSE), error = function(e) data.frame()) else data.frame()
+  run_v_taxa_pre <- if (nrow(v_df_s6_pre) > 0L && "species_standardized" %in% names(v_df_s6_pre)) unique(trimws(as.character(v_df_s6_pre$species_standardized[!is.na(v_df_s6_pre$species_standardized) & nzchar(trimws(as.character(v_df_s6_pre$species_standardized)))]))) else character(0)
+  s06_ckey <- if (!isTRUE(opts$demo) && exists("compute_step06_phylo_cache_key_r", mode = "function")) compute_step06_phylo_cache_key_r(pass_df, dosage_tsv = dosage_tsv, parsed_dir = parsed_dir, raw_geno_dir = raw_geno_dir, active_tier = "Tier_1_NextRAD_PopGen", focal_taxon = opts[["focal-taxon"]], intraspecific_mode = isTRUE(opts[["intraspecific-mode"]]), extra_taxa = run_v_taxa_pre, boot_cap = Sys.getenv("PLANTMATICS_COALESCENT_BOOT_CAP", unset = "")) else NULL
+  if (isTRUE(skip_f6_early) && !is.null(s06_ckey) && exists("try_restore_step06_phylo_cache_r", mode = "function")) {
+    c_hit <- try_restore_step06_phylo_cache_r(s06_ckey, out_dir = out_dir, tables_dir = tables_dir, raw_geno_dir = raw_geno_dir, run_id = opts[["run-id"]], db_path = eff_db_in, vouchers_csv = opts$vouchers, focal_taxon = trimws(as.character(opts[["focal-taxon"]])), run_v_taxa = run_v_taxa_pre, demo = isTRUE(opts$demo))
+    if (!is.null(c_hit) && isTRUE(c_hit$hit)) return(invisible(c_hit$assign_df))
+  }
 
-  dos_df <- readr::read_tsv(dosage_tsv, show_col_types = FALSE, progress = FALSE)
+  dos_df <- if (requireNamespace("data.table", quietly = TRUE)) as.data.frame(data.table::fread(dosage_tsv, sep = "\t", data.table = FALSE, showProgress = FALSE)) else readr::read_tsv(dosage_tsv, show_col_types = FALSE, progress = FALSE)
   dos_df$genetic_sample_id <- as.character(dos_df$genetic_sample_id)
   common_ids <- intersect(pass_df$genetic_sample_id, dos_df$genetic_sample_id)
   pass_df <- pass_df[match(common_ids, pass_df$genetic_sample_id), , drop = FALSE]
@@ -290,8 +299,7 @@ run_step06_genomic_phylogenomics <- function(opts) {
   tri_res <- compute_hybrid_index_q12(pass_df, dos_mat, q_mat, p1, p2, d_mat, locus_weights = locus_w)
   fb_res <- compute_tree_guided_fbranch(pass_df, dos_mat, raw_geno_dir, backbone = pub_bb, all_samples_df = samples_df)
   cf_res <- compute_quartet_concordance_snps2cf(pass_df, dos_mat, locus_weights = locus_w)
-  v_df_s6 <- if (!is.null(opts$vouchers) && nzchar(opts$vouchers) && file.exists(opts$vouchers)) tryCatch(utils::read.csv(opts$vouchers, stringsAsFactors = FALSE), error = function(e) data.frame()) else data.frame()
-  run_v_taxa <- if (nrow(v_df_s6) > 0L && "species_standardized" %in% names(v_df_s6)) unique(trimws(as.character(v_df_s6$species_standardized[!is.na(v_df_s6$species_standardized) & nzchar(trimws(as.character(v_df_s6$species_standardized)))]))) else character(0)
+  v_df_s6 <- v_df_s6_pre; run_v_taxa <- run_v_taxa_pre
   pub_eval <- evaluate_public_backbone_and_organellar(pass_df, raw_geno_dir, out_dir, extra_taxa = run_v_taxa, parsed_dir = parsed_dir)
   is_admixed[tri_res$hybrid_class == "Divergent_NonHybrid_Lineage"] <- 0L
 
@@ -455,6 +463,7 @@ run_step06_genomic_phylogenomics <- function(opts) {
     if (nrow(gap_t1) > 0L) tbl_csvs[["genomic_sampling_gap_recommendations.csv"]] <- gap_t1
     for (fn in names(tbl_csvs)) readr::write_csv(tbl_csvs[[fn]], file.path(tables_dir, fn), na = "")
   }
+  if (!is.null(s06_ckey) && exists("save_step06_phylo_cache_r", mode = "function")) save_step06_phylo_cache_r(s06_ckey, out_dir = out_dir, persist_df = persist_df, raw_geno_dir = raw_geno_dir, demo = isTRUE(opts$demo))
 
   dir.create(fig_dir, recursive = TRUE, showWarnings = FALSE)
   fig_a <- .resolve_first_nonempty(opts[["figure-a"]], file.path(fig_dir, "fig06a_genomic_pcoa_tree_concordance.png"))

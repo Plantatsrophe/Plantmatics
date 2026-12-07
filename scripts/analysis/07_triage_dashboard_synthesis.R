@@ -445,6 +445,27 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   opts_q <- opts; defer_cplot <- !skip_figs && !is.null(opts$output_complex_plot) && nzchar(opts$output_complex_plot)
   if (defer_cplot) opts_q$output_complex_plot <- ""
   triage_df <- build_triage_queue(opts_q)
+  # Backfill Foliar_Morphology_IBE when Step 05 ran concurrently with Steps 03-04 in 3-way modality DAG
+  if (!isTRUE(opts$demo) && is.data.frame(triage_df) && nrow(triage_df) >= 8L && any(c("PC1", "ECT_PC1", "aspect_ratio") %in% names(triage_df))) {
+    ibe_p <- file.path(dirname(opts$output_report), "isolation_by_environment_summary.csv")
+    ibe_ex <- if (file.exists(ibe_p)) tryCatch(readr::read_csv(ibe_p, show_col_types = FALSE), error = function(e) NULL) else NULL
+    if (is.null(ibe_ex) || !("Modality" %in% names(ibe_ex)) || !("Foliar_Morphology_IBE" %in% as.character(ibe_ex$Modality))) {
+      tryCatch({
+        .source_step07_dep("scripts/analysis/step05_phenology_ecotypes.R", "step05_phenology_ecotypes.R", "compute_isolation_by_environment")
+        if (exists("compute_isolation_by_environment", mode = "function")) {
+          split_p <- function(cn, rx) { v <- if (cn %in% names(triage_df)) unique(unlist(strsplit(stats::na.omit(as.character(triage_df[[cn]])), ";", fixed = TRUE))) else character(0); v <- intersect(trimws(v[nzchar(trimws(v))]), names(triage_df)); if (length(v) > 0L) v else grep(rx, names(triage_df), value = TRUE) }
+          ed_v <- split_p("primary_edaph_predictors", "^(fine_|ilr_texture_|topo_|lithic_outcrop_|wetland_seepage_|soil_ph|soil_sand|soil_clay|soil_cec)")
+          cl_v <- split_p("primary_clim_predictors", "^(bio[0-9]+_|summer_moisture_|maritime_continentality_)")
+          ibe_new <- compute_isolation_by_environment(triage_df, ed_v, cl_v, NULL, 99L)
+          if (is.data.frame(ibe_new) && "Foliar_Morphology_IBE" %in% as.character(ibe_new$Modality)) {
+            row_f <- ibe_new[ibe_new$Modality == "Foliar_Morphology_IBE", , drop = FALSE]
+            comb_i <- if (is.data.frame(ibe_ex) && nrow(ibe_ex) > 0L) dplyr::bind_rows(ibe_ex, row_f) else ibe_new
+            if (exists("write_packera_csv_atomic", mode = "function")) write_packera_csv_atomic(comb_i, ibe_p) else readr::write_csv(comb_i, ibe_p)
+          }
+        }
+      }, error = function(e) NULL)
+    }
+  }
   render_synthesis_figure_png(triage_df, opts$output_plot, cda_summary = opts$cda_summary, focal_taxon = opts$focal_taxon, output_complex_plot = opts$output_complex_plot, render_deferred_complex = defer_cplot)
   tryCatch({
     .source_step07_dep("scripts/morphometrics/pub_figures_utils.R", "../morphometrics/pub_figures_utils.R", "generate_step07_pub_figures")

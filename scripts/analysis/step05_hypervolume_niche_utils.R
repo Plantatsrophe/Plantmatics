@@ -145,12 +145,19 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 sample_barve_accessible_background_m <- function(coords_pres, pred_cols, env_dir = "data/environmental", n_bg = 600L, buffer_km = 150.0, seed = 42L, target_group_coords = NULL, demo = FALSE) {
   if (isTRUE(demo)) return(NULL)
+  if (is.null(target_group_coords) && exists("sample_barve_m_from_quadrature_cache_r", mode = "function")) {
+    q_hit <- tryCatch(sample_barve_m_from_quadrature_cache_r(coords_pres, pred_cols, env_dir = env_dir, n_bg = n_bg, buffer_km = buffer_km, seed = seed, demo = demo), error = function(e) NULL)
+    if (!is.null(q_hit) && is.matrix(q_hit$X_bg) && nrow(q_hit$X_bg) >= 15L && ncol(q_hit$X_bg) >= 1L) return(q_hit)
+  }
   bg_coords <- if (!is.null(target_group_coords) && is.matrix(target_group_coords) && nrow(target_group_coords) >= 40L) {
     rng_fn <- function(s, ex) if (exists("with_preserved_rng_seed_r", mode = "function")) with_preserved_rng_seed_r(s, ex) else { set.seed(as.integer(s)); force(ex) }
     rng_fn(seed, { nr <- nrow(target_group_coords); target_group_coords[sample.int(nr, min(nr, as.integer(n_bg))), , drop = FALSE] })
   } else .sample_barve_m_coords(coords_pres, n_bg = n_bg, buffer_km = buffer_km, env_dir = env_dir, seed = seed)
   if (nrow(bg_coords) < 15L) return(NULL)
-  X_bg_df <- if (exists("extract_derived_background_m_predictors", mode = "function")) { ext_d <- tryCatch(extract_derived_background_m_predictors(bg_coords, pred_cols, env_dir = env_dir), error = function(e) NULL); if (is.list(ext_d)) ext_d$X_bg_df else NULL } else .extract_real_raster_env_at_coords(bg_coords, pred_cols, env_dir = env_dir)
+  X_bg_df <- if (!is.null(target_group_coords) && exists("lookup_sqlite_env_for_coords_r", mode = "function")) {
+    tryCatch(lookup_sqlite_env_for_coords_r(bg_coords, pred_cols, env_dir = env_dir), error = function(e) NULL)
+  } else NULL
+  if (is.null(X_bg_df)) X_bg_df <- if (exists("extract_derived_background_m_predictors", mode = "function")) { ext_d <- tryCatch(extract_derived_background_m_predictors(bg_coords, pred_cols, env_dir = env_dir), error = function(e) NULL); if (is.list(ext_d)) ext_d$X_bg_df else NULL } else .extract_real_raster_env_at_coords(bg_coords, pred_cols, env_dir = env_dir)
   if (is.null(X_bg_df)) return(NULL)
   avail <- pred_cols[vapply(pred_cols, function(cc) sum(is.finite(X_bg_df[[cc]])) >= max(15L, as.integer(0.35 * nrow(X_bg_df))), logical(1))]
   if (length(avail) == 0L) return(NULL)
@@ -185,15 +192,22 @@ sample_barve_accessible_background_m <- function(coords_pres, pred_cols, env_dir
   lapply(1:2, function(g) { ig <- which(cl == g); Xg <- X[ig, , drop = FALSE]; wg <- if (!is.null(w)) w[ig] else NULL; S <- .regularized_cov_nd(Xg, wg); iS <- tryCatch(solve(S), error = function(e) solve(S + diag(1e-3, d))); list(pi = nrow(Xg) / nrow(X), mu = w_mu(Xg, wg), S = S, invS = iS, ldet = as.numeric(determinant(S, logarithm = TRUE)$modulus)) })
 }
 
-compute_nd_hypervolume_overlap <- function(X1, X2, n_mc = 4000L, seed = 42L, allow_mixture = FALSE, G = 1:2, w1 = NULL, w2 = NULL) {
+.compute_analytical_bc_nd <- function(X1, X2, w1 = NULL, w2 = NULL) {
   X1 <- as.matrix(X1); X2 <- as.matrix(X2); storage.mode(X1) <- "double"; storage.mode(X2) <- "double"; d <- ncol(X1)
-  if (nrow(X1) < 3L || nrow(X2) < 3L || d < 1L) return(list(BC_nd = NA_real_, Mahal_D_nd = NA_real_, Sorensen_HV = NA_real_, Jaccard_HV = NA_real_, HV_Beta_Total = NA_real_, HV_Beta_Repl = NA_real_, HV_Beta_Rich = NA_real_))
+  if (nrow(X1) < 3L || nrow(X2) < 3L || d < 1L) return(list(BC_nd = NA_real_, Mahal_D_nd = NA_real_))
   m1 <- if (!is.null(w1) && length(w1) == nrow(X1) && sum(w1) > 1e-8) colSums(X1 * (w1 / sum(w1))) else colMeans(X1)
   m2 <- if (!is.null(w2) && length(w2) == nrow(X2) && sum(w2) > 1e-8) colSums(X2 * (w2 / sum(w2))) else colMeans(X2)
   dm <- m1 - m2; S1 <- .regularized_cov_nd(X1, w1); S2 <- .regularized_cov_nd(X2, w2); S <- 0.5 * (S1 + S2)
   invS <- tryCatch(solve(S), error = function(e) solve(S + diag(1e-3, d))); q_form <- max(0.0, as.numeric(t(dm) %*% invS %*% dm))
   detS <- as.numeric(determinant(S, logarithm = TRUE)$modulus); det1 <- as.numeric(determinant(S1, logarithm = TRUE)$modulus); det2 <- as.numeric(determinant(S2, logarithm = TRUE)$modulus)
-  bc_val <- max(0.0, min(1.0, exp(-(0.125 * q_form + 0.5 * (detS - 0.5 * det1 - 0.5 * det2))))); mahal_d <- sqrt(q_form)
+  bc_val <- max(0.0, min(1.0, exp(-(0.125 * q_form + 0.5 * (detS - 0.5 * det1 - 0.5 * det2)))))
+  list(BC_nd = bc_val, Mahal_D_nd = sqrt(q_form))
+}
+
+compute_nd_hypervolume_overlap <- function(X1, X2, n_mc = 4000L, seed = 42L, allow_mixture = FALSE, G = 1:2, w1 = NULL, w2 = NULL) {
+  X1 <- as.matrix(X1); X2 <- as.matrix(X2); storage.mode(X1) <- "double"; storage.mode(X2) <- "double"; d <- ncol(X1)
+  if (nrow(X1) < 3L || nrow(X2) < 3L || d < 1L) return(list(BC_nd = NA_real_, Mahal_D_nd = NA_real_, Sorensen_HV = NA_real_, Jaccard_HV = NA_real_, HV_Beta_Total = NA_real_, HV_Beta_Repl = NA_real_, HV_Beta_Rich = NA_real_))
+  ab <- .compute_analytical_bc_nd(X1, X2, w1 = w1, w2 = w2); bc_val <- ab$BC_nd; mahal_d <- ab$Mahal_D_nd
 
   os <- if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) get(".Random.seed", envir = .GlobalEnv) else NULL
   set.seed(as.integer(seed)); on.exit({ if (!is.null(os)) assign(".Random.seed", os, envir = .GlobalEnv) }, add = TRUE)
@@ -239,7 +253,8 @@ run_nd_hypervolume_niche_tests <- function(
   n_perm = 199L,
   max_dims = 5L,
   seed = 42L,
-  demo = FALSE
+  demo = FALSE,
+  precomputed_bg = NULL
 ) {
   if (is.null(df) || !is.data.frame(df) || nrow(df) < 10L || !(group_col %in% names(df))) return(data.frame())
   grp <- trimws(as.character(df[[group_col]]))
@@ -290,7 +305,7 @@ run_nd_hypervolume_niche_tests <- function(
   lat_s <- if ("latitude" %in% names(sub_d)) suppressWarnings(as.numeric(sub_d$latitude)) else if ("decimalLatitude" %in% names(sub_d)) suppressWarnings(as.numeric(sub_d$decimalLatitude)) else rep(NA_real_, nrow(sub_d))
   has_geo_s <- is.finite(lon_s) & is.finite(lat_s)
   if (!isTRUE(demo) && !is.null(env_dir) && nzchar(env_dir) && dir.exists(env_dir) && sum(has_geo_s) >= 8L) {
-    bm_hv <- tryCatch(sample_barve_accessible_background_m(cbind(lon_s[has_geo_s], lat_s[has_geo_s]), nc_ok, env_dir = env_dir, n_bg = 600L, seed = seed, demo = FALSE), error = function(e) NULL)
+    bm_hv <- if (!is.null(precomputed_bg) && is.matrix(precomputed_bg$X_bg) && nrow(precomputed_bg$X_bg) >= 30L) precomputed_bg else tryCatch(sample_barve_accessible_background_m(cbind(lon_s[has_geo_s], lat_s[has_geo_s]), nc_ok, env_dir = env_dir, n_bg = 600L, seed = seed, demo = FALSE), error = function(e) NULL)
     if (!is.null(bm_hv) && is.matrix(bm_hv$X_bg) && nrow(bm_hv$X_bg) >= 30L) {
       sh_m <- intersect(nc_ok, colnames(bm_hv$X_bg))
       if (length(sh_m) >= 2L) {
@@ -329,6 +344,7 @@ run_nd_hypervolume_niche_tests <- function(
       }))
       ev_perm <- function(b) {
         s1 <- s1_list[[b]]; s2 <- setdiff(seq_len(n_tot), s1)
+        if (!isTRUE(allow_mix_sym)) return(round(.compute_analytical_bc_nd(X_pool[s1, , drop = FALSE], X_pool[s2, , drop = FALSE], w1 = w_pool[s1], w2 = w_pool[s2])$BC_nd, 4))
         compute_nd_hypervolume_overlap(X_pool[s1, , drop = FALSE], X_pool[s2, , drop = FALSE], n_mc = 400L, seed = seed + b, allow_mixture = allow_mix_sym, w1 = w_pool[s1], w2 = w_pool[s2])$BC_nd
       }
       nw_p <- if (n_p >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, n_p) else 1L
@@ -345,6 +361,7 @@ run_nd_hypervolume_niche_tests <- function(
     )
   }
   nw <- if (length(pairs_list) >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(pairs_list)) else 1L
+  if (nw > 1L) gc(FALSE)
   res_l <- if (nw > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(seq_along(pairs_list), eval_pair, mc.cores = nw) else lapply(seq_along(pairs_list), eval_pair)
   do.call(rbind, res_l)
 }

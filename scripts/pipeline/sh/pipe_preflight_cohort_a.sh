@@ -163,6 +163,9 @@ if _ovr_stats.get('curated_overrides') or _ovr_stats.get('g1_rerouted'):
 from scripts.core.taxonomy_authority import apply_corpus_authority_tiers, evaluate_eastern_na_cohort_filter
 df = apply_corpus_authority_tiers(df)
 
+if intraspecific_mode and focal_std_req and not custom_taxa:
+    df = df[df['species_standardized'] == focal_std_req].copy()
+
 eff_geo_scope = (sys.argv[24] if len(sys.argv) > 24 else 'eastern_na').strip().lower() or 'eastern_na'
 inc_west_pf = (sys.argv[25] if len(sys.argv) > 25 else 'false').strip().lower() == 'true'
 reassigned_from_raw = (sys.argv[26] if len(sys.argv) > 26 else '').strip()

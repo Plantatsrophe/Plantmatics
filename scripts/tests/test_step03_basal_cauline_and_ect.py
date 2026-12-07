@@ -189,6 +189,11 @@ class TestStep03BasalCaulineAndECT(unittest.TestCase):
             z_out <- classify_and_partition_leaf_zones(data.frame(catalogNumber = rep("Z_NARROW", 3L), plant_individual_id = 0L, leaf_id = 1:3, leaf_zone = NA_character_, petiole_to_blade_ratio = c(0.03,0.04,0.90), area_px = c(1200,1300,4500), dist_from_crown_norm = c(0.11,0.12,0.09), cy_rel_plant_bbox = c(0.80,0.78,0.85), stringsAsFactors = FALSE))
             sh_out <- consolidate_fragmented_sheet_individuals(data.frame(catalogNumber = c(rep("SH_CAL", 4L), rep("SH_UNCAL", 3L)), plant_individual_id = c(0L,0L,1L,2L,0L,0L,1L), leaf_id = c(1L,2L,3L,4L,1L,2L,3L), leaf_zone = "basal", dist_from_crown_norm = c(0.08,0.09,0.31,0.09,0.08,0.09,0.10), cy_rel_plant_bbox = c(0.80,0.82,0.35,0.80,0.80,0.82,0.80), petiole_to_blade_ratio = c(0.4,0.4,0.5,0.4,0.4,0.4,0.4), pixels_per_mm = c(rep(10.0, 4L), rep(NA_real_, 3L)), is_calibrated_mm = c(rep(TRUE, 4L), rep(FALSE, 3L)), scale_source = c(rep("ruler_calibrated", 4L), rep("tick_lattice_unboxed", 3L)), cx_px = c(500,520,680,1150,NA,NA,NA), cy_px = c(500,510,500,500,NA,NA,NA), cx_rel_sheet = c(NA,NA,NA,NA,0.50,0.52,0.82), cy_rel_sheet = c(NA,NA,NA,NA,0.50,0.51,0.50), stringsAsFactors = FALSE))
             cons_bb <- consolidate_fragmented_sheet_individuals(data.frame(catalogNumber = c(rep("SH_BBOX", 4L), rep("SH_NOCOORD", 3L)), plant_individual_id = c(0L,0L,1L,2L,0L,0L,1L), leaf_id = c(1L,2L,3L,4L,1L,2L,3L), leaf_zone = "basal", dist_from_crown_norm = c(0.08,0.09,0.10,0.09,0.08,0.09,0.10), cy_rel_plant_bbox = c(0.80,0.82,0.79,0.80,0.80,0.82,0.80), pixels_per_mm = 10.0, is_calibrated_mm = TRUE, scale_source = "ruler_calibrated", cx_px = NA_real_, cy_px = NA_real_, cx_rel_sheet = NA_real_, cy_rel_sheet = NA_real_, bbox_x1 = c(480,500,680,1100,NA,NA,NA), bbox_y1 = c(480,490,490,490,NA,NA,NA), bbox_x2 = c(520,540,720,1140,NA,NA,NA), bbox_y2 = c(520,530,530,530,NA,NA,NA), stringsAsFactors = FALSE))
+            # 6. Truncated right SVD parity vs full svd() on wide (24x600) and square-ish (40x60) matrices
+            set.seed(707L); Z_wide <- scale(matrix(rnorm(24L * 600L), 24L, 600L), center = TRUE, scale = FALSE); Z_med <- scale(matrix(rnorm(40L * 60L), 40L, 60L), center = TRUE, scale = FALSE)
+            sv_w_ref <- svd(Z_wide, nu = 0L, nv = 8L); sv_w_fast <- .fast_truncated_right_svd_r(Z_wide, k_req = 8L)
+            sv_m_ref <- svd(Z_med, nu = 0L, nv = 8L); sv_m_fast <- .fast_truncated_right_svd_r(Z_med, k_req = 8L)
+            trunc_svd_ok <- !is.null(sv_w_fast) && !is.null(sv_m_fast) && max(abs(sv_w_fast$d[1:8] - sv_w_ref$d[1:8])) < 1e-10 && min(abs(colSums(sv_w_fast$v[, 1:8] * sv_w_ref$v[, 1:8]))) > (1.0 - 1e-10) && max(abs(sv_m_fast$d[1:8] - sv_m_ref$d[1:8])) < 1e-10 && min(abs(colSums(sv_m_fast$v[, 1:8] * sv_m_ref$v[, 1:8]))) > (1.0 - 1e-10)
 
             res <- list(
               cord_tipup = isTRUE(attr(al_cord, "lm3_from_tipup")), cord_dy = abs(al_cord[1L, 2L] - al_cord[61L, 2L]),
@@ -210,7 +215,8 @@ class TestStep03BasalCaulineAndECT(unittest.TestCase):
               blup_nj_ok = is.na(ont_tx$A1[ont_tx$catalogNumber == "MIL_NJ"]) && is.na(ont_tx$ontogeny_efa_slope_pc1[ont_tx$catalogNumber == "MIL_NJ"]) && ont_tx$ontogeny_ect_slope_pc1[ont_tx$catalogNumber == "MIL_NJ"] > 1.0,
               route_ok = sp_r$morph_tier_source[2L] == "Cauline_Only_Fallback" && sp_r$authority_weight[2L] == 0.0 && isTRUE(sp_r$is_passive[2L]) && is.finite(sp_r$basal_vs_cauline_solidity_delta[1L]) && is.na(sp_r$basal_vs_cauline_solidity_delta[2L]),
               tier2_ok = is.finite(sp_aug$root_crown_width_mm[1L]) && is.na(sp_aug$root_crown_width_mm[2L]) && is.finite(sp_aug$corymb_span_mm[1L]) && is.na(sp_aug$corymb_span_mm[2L]) && is.finite(sp_aug$tooth_freq_per_cm[1L]) && is.na(sp_aug$tooth_freq_per_cm[2L]),
-              z_zones = z_out$leaf_zone, sh_pids = as.integer(sh_out$plant_individual_id), sh_zones = sh_out$leaf_zone, cons_bb_pids = as.integer(cons_bb$plant_individual_id)
+              z_zones = z_out$leaf_zone, sh_pids = as.integer(sh_out$plant_individual_id), sh_zones = sh_out$leaf_zone, cons_bb_pids = as.integer(cons_bb$plant_individual_id),
+              trunc_svd_ok = isTRUE(trunc_svd_ok)
             )
             writeLines(jsonlite::toJSON(res, auto_unbox = TRUE, na = "null"), "{cls.json_out}")
             """,
@@ -293,6 +299,7 @@ class TestStep03BasalCaulineAndECT(unittest.TestCase):
         self.assertTrue(float(d["blup_aur"]) > 0.80 and float(d["blup_obo"]) < 0.15 and bool(d["blup_nj_ok"]) and bool(d["route_ok"]) and bool(d["tier2_ok"]))
         self.assertEqual((d["z_zones"], d["sh_pids"][2], d["sh_zones"][2], d["sh_pids"][3], d["sh_pids"][6]), (["basal", "basal", "basal"], 0, "cauline", 2, 1))
         self.assertEqual(d["cons_bb_pids"], [0, 0, 0, 2, 0, 0, 1])
+        self.assertTrue(bool(d["trunc_svd_ok"]), "Truncated right SVD diverged from full svd()")
 
 
 if __name__ == "__main__":

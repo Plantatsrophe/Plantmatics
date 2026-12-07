@@ -540,4 +540,9 @@ data/local_private/
 data/local_private/**
 SymbOutput_*.zip
 
+# 18. Consolidated derived pipeline speed caches (SHA-256 keyed; rebuilt on demand)
+data/.pipeline_cache/
+data/.pipeline_cache/**
+
+
 

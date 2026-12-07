@@ -216,3 +216,11 @@ print("PASS: Docs clean and renumbered to Steps 01 to 07")
 .venv/bin/python scripts/tests/run_audit.py --skip-figures
 .venv/bin/python scripts/tests/run_audit.py --fast
 ```
+
+## Part 3: Stage Performance and SQLite Query-Plan Audit
+
+Every modification to stage scripts or multi-stage orchestrators must also verify the runtime performance contracts codified in `.agents/rules/pipeline-performance.md`:
+
+1. **SQLite `EXPLAIN QUERY PLAN` Verification:** Confirm `scripts/tests/test_code_hygiene.py` passes live `EXPLAIN QUERY PLAN` checks verifying `idx_otu_morphometrics_run_species` on `otu_morphometrics` lookups and `idx_gla_run_cat` inside `build_run_scoped_master_view_sql()`, alongside `synchronous = NULL` on every active `RSQLite::SQLite()` connection.
+2. **Per-Step Telemetry Inspection:** After any full or monograph run, inspect `step_timings` in `run_metadata.json` and `stage_timing_summary` in `monograph_run_manifest.json` to flag any stage duration regression before merging.
+3. **Warm-R Process and Cache Hygiene:** Confirm zero orphaned `r_stage_worker.R` processes remain after run termination (`pgrep -af r_stage_worker.R`) and verify derived speed caches stay isolated under gitignored `data/.pipeline_cache/` with two-tier purge coupling (`--purge-runs-only` versus `--purge-segments` or `--purge-caches`).

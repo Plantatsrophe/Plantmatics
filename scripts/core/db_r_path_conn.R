@@ -193,7 +193,7 @@ connect_packera_db <- function(
       return(NULL)
     }
     conn <- tryCatch(
-      DBI::dbConnect(RSQLite::SQLite(), dbname = eff_path, flags = RSQLite::SQLITE_RO),
+      DBI::dbConnect(RSQLite::SQLite(), dbname = eff_path, flags = RSQLite::SQLITE_RO, synchronous = NULL),
       error = function(e) NULL
     )
     if (is.null(conn)) {
@@ -212,7 +212,7 @@ connect_packera_db <- function(
   }
 
   conn <- tryCatch(
-    DBI::dbConnect(RSQLite::SQLite(), dbname = eff_path),
+    DBI::dbConnect(RSQLite::SQLite(), dbname = eff_path, synchronous = NULL),
     error = function(e) NULL
   )
   if (is.null(conn)) {
@@ -375,7 +375,7 @@ connect_packera_db <- function(
       disconnect_packera_db(conn)
       .run_python_db_init_schema(eff_path)
       conn <- tryCatch(
-        DBI::dbConnect(RSQLite::SQLite(), dbname = eff_path),
+        DBI::dbConnect(RSQLite::SQLite(), dbname = eff_path, synchronous = NULL),
         error = function(e) NULL
       )
       if (!is.null(conn)) {

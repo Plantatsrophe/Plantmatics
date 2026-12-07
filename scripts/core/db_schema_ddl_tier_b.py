@@ -250,6 +250,7 @@ def _build_tier_b_schema_ddl() -> str:
         PRIMARY KEY (run_id, catalogNumber, plant_individual_id),
         FOREIGN KEY (run_id) REFERENCES pipeline_runs(run_id) ON DELETE CASCADE
     );
+    CREATE INDEX IF NOT EXISTS idx_otu_morphometrics_run_species ON otu_morphometrics(run_id, species_standardized);
 
     CREATE TABLE IF NOT EXISTS spatial_rf_predictions (
         run_id TEXT NOT NULL,

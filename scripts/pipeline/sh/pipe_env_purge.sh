@@ -1,7 +1,47 @@
 #!/usr/bin/env bash
 # scripts/pipeline/sh/pipe_env_purge.sh - Early purge routines, run env/seed setup, and metadata finalization.
 
+_pipe_run_rscript() {
+  local _script="$1"; shift
+  local _sock="${PLANTMATICS_WARM_R_SOCK:-}"
+  if [[ -n "${_sock}" && -S "${_sock}" && "${PLANTMATICS_NO_WARM_R:-0}" != "1" && "${#DEMO_FLAG[@]}" -eq 0 && "${PLANTMATICS_DEMO_MODE:-0}" != "1" ]]; then
+    "${PYTHON_MAIN}" "${PROJECT_ROOT}/scripts/core/r_stage_daemon.py" exec \
+      --socket "${_sock}" --script "${_script}" --cwd "${PROJECT_ROOT}" -- "$@"
+    return $?
+  fi
+  Rscript "${_script}" "$@"
+}
+
+_pipe_now_sec() {
+  date +%s.%N 2>/dev/null || date +%s
+}
+
+_pipe_record_step_timing() {
+  local _key="$1" _t0="$2" _t1
+  _t1="$(_pipe_now_sec)"
+  local _dt
+  _dt="$(awk -v a="${_t0}" -v b="${_t1}" 'BEGIN { d = b - a; if (d < 0) d = 0; printf "%.3f", d }')"
+  STEP_TIMINGS_PAIRS="${STEP_TIMINGS_PAIRS:+${STEP_TIMINGS_PAIRS},}${_key}=${_dt}"
+}
+
 _pipe_handle_early_purges() {
+if [[ "${PURGE_CACHES:-false}" == "true" && "${PURGE_SEGMENTS}" != "true" && "${PURGE_RUNS_ONLY}" != "true" ]]; then
+  _PURGE_PY="$([[ -x "${PROJECT_ROOT}/.venv/bin/python" ]] && echo "${PROJECT_ROOT}/.venv/bin/python" || echo "python3")"
+  _PURGE_WS="${PLANTMATICS_WORKSPACE_ROOT:-${PACKERA_WORKSPACE_ROOT:-${PROJECT_ROOT}}}"
+  "${_PURGE_PY}" -c "
+import sys
+from pathlib import Path
+sys.path.insert(0, '${PROJECT_ROOT}')
+from scripts.core.db import purge_pipeline_caches
+n = purge_pipeline_caches(workspace_root=Path('${_PURGE_WS}'), include_tier_a=True)
+print(f'[Purge] Removed {n} derived cache entries under data/.pipeline_cache/.')
+"
+  _NON_CACHE_ARGS=0
+  for _arg in "${ORIG_ARGS[@]}"; do
+    [[ "${_arg}" == "--purge-caches" ]] || _NON_CACHE_ARGS=$((_NON_CACHE_ARGS + 1))
+  done
+  [[ "${_NON_CACHE_ARGS}" -eq 0 ]] && exit 0
+fi
 # Resolve Python interpreter early if --purge-runs-only was requested (preserves Step 01 & Step 02 segmentation)
 if [[ "${PURGE_RUNS_ONLY}" == "true" && "${PURGE_SEGMENTS}" != "true" ]]; then
   if [[ -x "${PROJECT_ROOT}/.venv/bin/python" ]]; then
@@ -171,6 +211,17 @@ else
 fi
 
 # Ensure bundled nvidia-* CUDA/cuDNN shared library directories from PYTHON_LM3 are on LD_LIBRARY_PATH for onnxruntime-gpu
+STEP_TIMINGS_PAIRS=""
+if [[ -n "${LINEAGE_DIAG_SOURCE}" ]]; then
+  "${PYTHON_MAIN}" -c "
+import sys
+from pathlib import Path
+from scripts.core.config import write_run_metadata
+write_run_metadata(run_dir=Path('${RUN_DIR}').resolve(), run_id='${RUN_ID}', start_time='${START_TIME}', cli_args=sys.argv[1:])
+" -- "${ORIG_ARGS[@]}"
+  return 0
+fi
+if [[ "${START_STEP}" -le 2 ]]; then
 LM3_NVIDIA_LD_DIRS="$("${PYTHON_LM3}" -c "
 from pathlib import Path
 try:
@@ -182,6 +233,7 @@ except Exception:
 " 2>/dev/null || true)"
 if [[ -n "${LM3_NVIDIA_LD_DIRS}" ]]; then
   export LD_LIBRARY_PATH="${LM3_NVIDIA_LD_DIRS}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+fi
 fi
 
 # Determine whether a non-default geographic scope or custom taxon harvest was requested
@@ -266,8 +318,12 @@ if [[ "${REUSE_CANONICAL_DATA}" == "true" ]]; then
         SRC_TBL="${PROJECT_ROOT}/data/tables/${tbl}"
       fi
       if [[ -n "${SRC_TBL}" ]]; then
-        cp -f "${SRC_TBL}" "${RUN_DIR}/data/tables/${tbl}.tmp"
-        mv -f "${RUN_DIR}/data/tables/${tbl}.tmp" "${RUN_DIR}/data/tables/${tbl}"
+        if [[ "${START_STEP}" -ge 3 && "${tbl}" == "extracted_leaf_manifest.csv" ]]; then
+          ln -sfnr "${SRC_TBL}" "${RUN_DIR}/data/tables/${tbl}"
+        else
+          cp -f "${SRC_TBL}" "${RUN_DIR}/data/tables/${tbl}.tmp"
+          mv -f "${RUN_DIR}/data/tables/${tbl}.tmp" "${RUN_DIR}/data/tables/${tbl}"
+        fi
       fi
     fi
   done
@@ -329,13 +385,21 @@ write_run_metadata(
 _pipe_finalize_run_metadata() {
 # Finalize run_metadata.json and SQLite pipeline_runs with end timestamp and table row counts
 END_TIME="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
-"${PYTHON_MAIN}" -c "
+PLANTMATICS_STEP_TIMINGS_RAW="${STEP_TIMINGS_PAIRS:-}" "${PYTHON_MAIN}" -c "
 import os
 import sys
 from pathlib import Path
 from scripts.core.config import write_run_metadata
 from scripts.core.db import ensure_pipeline_run, get_db_connection
 rdir = Path('${RUN_DIR}').resolve()
+step_timings = {}
+for tok in (os.environ.get('PLANTMATICS_STEP_TIMINGS_RAW') or '').split(','):
+    if '=' in tok:
+        k, v = tok.split('=', 1)
+        try:
+            step_timings[k.strip()] = round(float(v), 3)
+        except ValueError:
+            pass
 write_run_metadata(
     run_dir=rdir,
     run_id='${RUN_ID}',
@@ -344,6 +408,7 @@ write_run_metadata(
     cli_args=sys.argv[1:],
     status='completed',
     exit_code=0,
+    step_timings=step_timings or None,
 )
 if os.environ.get('PLANTMATICS_DEMO_MODE') != '1' and os.environ.get('PACKERA_DEMO_MODE') != '1':
     conn = get_db_connection(init_schema=True, workspace_root=Path('${PROJECT_ROOT}').resolve())

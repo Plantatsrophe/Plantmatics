@@ -86,6 +86,7 @@ fi
 
 _pipe_run_step02_segment() {
 if [[ "${START_STEP}" -le 2 && "${REUSE_CANONICAL_DATA}" == "false" ]]; then
+  local _t0_s2; _t0_s2="$(_pipe_now_sec)"
   echo "[Step 02/07] Running LeafMachine3 Segmentation & Organ Extraction..."
   find "${RUN_DIR}/data/cropped_patches" -type l -delete 2>/dev/null || true
   "${PYTHON_LM3}" scripts/pipeline/02_segment_and_extract.py \
@@ -144,13 +145,15 @@ for tbl in ('extracted_leaf_manifest.csv', 'failed_qc_vouchers.csv', 'voucher_re
 "
   fi
   run_preflight_subset_filter
+  _pipe_record_step_timing "step02_sec" "${_t0_s2}"
 fi
 }
 
 _pipe_run_step03_fourier() {
 if [[ "${START_STEP}" -le 3 ]]; then
+  local _t0_s3; _t0_s3="$(_pipe_now_sec)"
   echo "[Step 03/07] Running Elliptic Fourier Extractor..."
-  Rscript scripts/morphometrics/03_fourier_extractor.R \
+  _pipe_run_rscript scripts/morphometrics/03_fourier_extractor.R \
     --input "${RUN_DIR}/data/contours" \
     --contours-dir "${RUN_DIR}/data/contours" \
     --manifest "${RUN_DIR}/data/tables/extracted_leaf_manifest.csv" \
@@ -158,13 +161,15 @@ if [[ "${START_STEP}" -le 3 ]]; then
     --output "${RUN_DIR}/data/tables/leaf_efa_harmonics.csv" \
     --output-individual "${RUN_DIR}/data/tables/leaf_efa_harmonics_individual.csv" \
     --figures-dir "${RUN_DIR}/outputs/figures"
+  _pipe_record_step_timing "step03_sec" "${_t0_s3}"
 fi
 }
 
 _pipe_run_step04_gmm() {
 if [[ "${START_STEP}" -le 4 ]]; then
+  local _t0_s4; _t0_s4="$(_pipe_now_sec)"
   echo "[Step 04/07] Running GMM Clustering & Passive CDA..."
-  Rscript scripts/morphometrics/04_gmm_morphotools.R \
+  _pipe_run_rscript scripts/morphometrics/04_gmm_morphotools.R \
     --vouchers "${RUN_DIR}/data/tables/curated_vouchers.csv" \
     --harmonics "${RUN_DIR}/data/tables/leaf_efa_harmonics.csv" \
     --reproductive "${RUN_DIR}/data/tables/voucher_reproductive_metrics.csv" \
@@ -178,12 +183,34 @@ if [[ "${START_STEP}" -le 4 ]]; then
     --output-report "${RUN_DIR}/outputs/reports/gmm_bayes_factors_summary.csv" \
     "${FOCAL_ARGS[@]}" \
     "${INTRASPECIFIC_ARGS[@]}"
+  _pipe_record_step_timing "step04_sec" "${_t0_s4}"
 
-  echo "[Step 04/07] Regenerating post-QC Step 02 publication figures..."
-  "${PYTHON_MAIN}" scripts/pipeline/02_segment_and_extract.py \
-    --vouchers "${RUN_DIR}/data/tables/curated_vouchers.csv" \
-    --output-dir "${RUN_DIR}/data" \
-    --regenerate-figures-only \
-    "${COMPUTE_ARGS[@]}"
+  if [[ "${FORCE_STEP02_FIGURES:-false}" == "true" ]] || { [[ "${START_STEP}" -le 2 ]] && [[ "${PLANTMATICS_DEFER_FIGURES:-0}" != "1" ]] && [[ "${PLANTMATICS_SKIP_FIGURES:-0}" != "1" ]] && [[ "${PACKERA_SKIP_FIGURES:-0}" != "1" ]]; }; then
+    echo "[Step 04/07] Regenerating post-QC Step 02 publication figures..."
+    "${PYTHON_MAIN}" scripts/pipeline/02_segment_and_extract.py \
+      --vouchers "${RUN_DIR}/data/tables/curated_vouchers.csv" \
+      --output-dir "${RUN_DIR}/data" \
+      --regenerate-figures-only \
+      "${COMPUTE_ARGS[@]}"
+  fi
 fi
+}
+
+_pipe_write_branch_timing() {
+  local _key="$1" _t0="$2" _t1 _dt
+  _t1="$(_pipe_now_sec)"
+  _dt="$(awk -v a="${_t0}" -v b="${_t1}" 'BEGIN { d = b - a; if (d < 0) d = 0; printf "%.3f", d }')"
+  printf '%s=%s\n' "${_key}" "${_dt}" > "${RUN_DIR}/logs/.timing_${_key}.sec"
+}
+
+_pipe_collect_branch_timings() {
+  local _tf _line
+  for _tf in "${RUN_DIR}"/logs/.timing_*.sec; do
+    [[ -f "${_tf}" ]] || continue
+    _line="$(cat "${_tf}" 2>/dev/null || true)"
+    rm -f "${_tf}"
+    if [[ -n "${_line}" ]]; then
+      STEP_TIMINGS_PAIRS="${STEP_TIMINGS_PAIRS:+${STEP_TIMINGS_PAIRS},}${_line}"
+    fi
+  done
 }

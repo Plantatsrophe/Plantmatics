@@ -126,6 +126,13 @@ def _prewarm_shared_caches(ws: Path, threads: int, run_fn: Callable[..., Any]) -
     run_fn(["Rscript", "-e", r_code], cwd=str(ws), env=env, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def _build_r_cmd(ws: Path, py_bin: str, script_path: Path, script_args: Sequence[str], run_fn: Callable[..., Any]) -> List[str]:
+    sock = os.environ.get("PLANTMATICS_WARM_R_SOCK", "")
+    if run_fn is subprocess.run and sock and os.path.exists(sock) and os.environ.get("PLANTMATICS_NO_WARM_R") != "1":
+        return [py_bin, str(ws / "scripts" / "core" / "r_stage_daemon.py"), "exec", "--socket", sock, "--script", str(script_path), "--cwd", str(ws), "--", *script_args]
+    return ["Rscript", str(script_path), *script_args]
+
+
 def _regenerate_single_stage(
     stage_dir: Path, ws: Path, db_path: Path, child_threads: int, run_fn: Callable[..., Any], r_only: bool = False,
 ) -> Dict[str, Any]:
@@ -134,6 +141,7 @@ def _regenerate_single_stage(
         **os.environ, **NATIVE_THREAD_ENV,
         "PLANTMATICS_MAX_WORKERS": str(max(1, child_threads)), "PACKERA_MAX_WORKERS": str(max(1, child_threads)),
         "PLANTMATICS_RUN_DIR": str(stage_dir), "PACKERA_RUN_DIR": str(stage_dir), "PLANTMATICS_DB_PATH": str(db_path),
+        "PLANTMATICS_SKIP_FIGURES": "0", "PACKERA_SKIP_FIGURES": "0", "PLANTMATICS_DEFER_FIGURES": "0",
     }
     py_bin = str(ws / ".venv" / "bin" / "python") if (ws / ".venv" / "bin" / "python").is_file() else sys.executable
     v_csv = stage_dir / "data" / "tables" / "curated_vouchers.csv"
@@ -154,15 +162,12 @@ def _regenerate_single_stage(
         p2 = run_fn(cmd02, cwd=str(ws), env=env, check=False, capture_output=True, text=True)
         rc_list.append(int(getattr(p2, "returncode", 0)))
 
-    cmd_r = [
-        "Rscript", str(ws / "scripts" / "figures" / "regenerate_stage_r_figures.R"),
-        "--mode", "stage", "--stage-dir", str(stage_dir),
-        "--run-id", rel_id, "--db", str(db_path), "-j", str(max(1, child_threads)),
-    ]
+    r_args = ["--mode", "stage", "--stage-dir", str(stage_dir), "--run-id", rel_id, "--db", str(db_path), "-j", str(max(1, child_threads))]
     if focal_tx:
-        cmd_r.extend(["--focal-taxon", focal_tx])
+        r_args.extend(["--focal-taxon", focal_tx])
     if is_intra:
-        cmd_r.append("--intraspecific-mode")
+        r_args.append("--intraspecific-mode")
+    cmd_r = _build_r_cmd(ws, py_bin, ws / "scripts" / "figures" / "regenerate_stage_r_figures.R", r_args, run_fn)
     pr = run_fn(cmd_r, cwd=str(ws), env=env, check=False, capture_output=True, text=True)
     rc_list.append(int(getattr(pr, "returncode", 0)))
     st = "ok" if all(c == 0 for c in rc_list) else "warn"
@@ -178,13 +183,16 @@ def _regenerate_stage06_diag(s6_dir: Path, ws: Path, child_threads: int, run_fn:
     if not (s3_dir / "data" / "tables" / "triage_queue.csv").is_file():
         return {"stage": str(s6_dir), "status": "skipped_missing_s3"}
     rel_id, focal_tx, _ = _parse_stage_metadata(s6_dir, ws)
-    env = {**os.environ, **NATIVE_THREAD_ENV, "PLANTMATICS_MAX_WORKERS": str(max(1, child_threads)), "PACKERA_MAX_WORKERS": str(max(1, child_threads))}
-    cmd = [
-        "Rscript", str(ws / "scripts" / "analysis" / "step07_lineage_diagnosability.R"),
-        "--source-run", str(s3_dir), "--run-dir", str(s6_dir), "--run-id", rel_id,
-    ]
+    py_bin = str(ws / ".venv" / "bin" / "python") if (ws / ".venv" / "bin" / "python").is_file() else sys.executable
+    env = {
+        **os.environ, **NATIVE_THREAD_ENV,
+        "PLANTMATICS_MAX_WORKERS": str(max(1, child_threads)), "PACKERA_MAX_WORKERS": str(max(1, child_threads)),
+        "PLANTMATICS_SKIP_FIGURES": "0", "PACKERA_SKIP_FIGURES": "0", "PLANTMATICS_DEFER_FIGURES": "0",
+    }
+    r_args = ["--source-run", str(s3_dir), "--run-dir", str(s6_dir), "--run-id", rel_id]
     if focal_tx:
-        cmd.extend(["--focal-taxon", focal_tx])
+        r_args.extend(["--focal-taxon", focal_tx])
+    cmd = _build_r_cmd(ws, py_bin, ws / "scripts" / "analysis" / "step07_lineage_diagnosability.R", r_args, run_fn)
     pr = run_fn(cmd, cwd=str(ws), env=env, check=False, capture_output=True, text=True)
     return {"stage": rel_id, "status": "ok" if getattr(pr, "returncode", 0) == 0 else "warn"}
 
@@ -193,6 +201,7 @@ def regenerate_all_figures(
     *, run_dir: Optional[Path] = None, parent_dir: Optional[Path] = None, db_path: Optional[Path] = None,
     threads: Optional[int] = None, stage_jobs: Optional[int] = None, r_only: bool = False,
     workspace_root: Path = PROJECT_ROOT, subprocess_fn: Callable[..., Any] = subprocess.run,
+    allowed_stage_dirs: Optional[Sequence[Path]] = None, skip_monograph_plate: bool = False,
 ) -> Dict[str, Any]:
     """Regenerate all PNG plates and interactive HTML dashboards deterministically across 1..N workers."""
     ws = Path(workspace_root).resolve()
@@ -203,6 +212,9 @@ def regenerate_all_figures(
         os.environ[k] = v
 
     targets = discover_regeneration_targets(run_dir=run_dir, parent_dir=parent_dir)
+    if allowed_stage_dirs is not None:
+        allow_set = {Path(p).resolve() for p in allowed_stage_dirs}
+        targets["stages"] = [p for p in targets["stages"] if p.resolve() in allow_set]
     _prewarm_shared_caches(ws, eff_threads, subprocess_fn)
 
     is_mocked = subprocess_fn is not subprocess.run
@@ -227,16 +239,15 @@ def regenerate_all_figures(
         s6_results = [_regenerate_stage06_diag(sd, ws, t_per_s6, subprocess_fn) for sd in s6_list]
 
     nov_results: List[str] = []
+    py_bin_n = str(ws / ".venv" / "bin" / "python") if (ws / ".venv" / "bin" / "python").is_file() else sys.executable
     for nd in targets["novel_taxa"]:
-        env_n = {**os.environ, **NATIVE_THREAD_ENV, "PLANTMATICS_MAX_WORKERS": str(eff_threads), "PACKERA_MAX_WORKERS": str(eff_threads)}
-        pn = subprocess_fn(
-            ["Rscript", str(ws / "scripts" / "figures" / "regenerate_stage_r_figures.R"), "--mode", "novel_taxa", "--stage-dir", str(nd), "-j", str(eff_threads)],
-            cwd=str(ws), env=env_n, check=False, capture_output=True, text=True,
-        )
+        env_n = {**os.environ, **NATIVE_THREAD_ENV, "PLANTMATICS_MAX_WORKERS": str(eff_threads), "PACKERA_MAX_WORKERS": str(eff_threads), "PLANTMATICS_SKIP_FIGURES": "0", "PACKERA_SKIP_FIGURES": "0", "PLANTMATICS_DEFER_FIGURES": "0"}
+        cmd_n = _build_r_cmd(ws, py_bin_n, ws / "scripts" / "figures" / "regenerate_stage_r_figures.R", ["--mode", "novel_taxa", "--stage-dir", str(nd), "-j", str(eff_threads)], subprocess_fn)
+        pn = subprocess_fn(cmd_n, cwd=str(ws), env=env_n, check=False, capture_output=True, text=True)
         nov_results.append("ok" if getattr(pn, "returncode", 0) == 0 else "warn")
 
     mono_results: List[str] = []
-    if not is_mocked:
+    if not is_mocked and not skip_monograph_plate:
         from scripts.figures.monograph_eastern_na_synthesis_fig import render_monograph_eastern_na_synthesis_png
         for md in targets["monograph"]:
             ms_csv = md / "Eastern_NA_Packera_Master_Synthesis.csv"

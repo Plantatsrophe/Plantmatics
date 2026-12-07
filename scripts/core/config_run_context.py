@@ -197,7 +197,7 @@ def ensure_run_curated_vouchers_snapshot(
     shared_vouchers = workspace_root / "data" / "tables" / "curated_vouchers.csv"
     if shared_vouchers.exists() and shared_vouchers.stat().st_size > 0:
         run_vouchers.parent.mkdir(parents=True, exist_ok=True)
-        tmp_vouchers = run_vouchers.with_suffix(".csv.tmp")
+        tmp_vouchers = run_vouchers.parent / f"{run_vouchers.name}.{os.getpid()}.tmp"
         shutil.copy2(shared_vouchers, tmp_vouchers)
         tmp_vouchers.replace(run_vouchers)
 
@@ -226,6 +226,7 @@ def write_run_metadata(
     workspace_root: Path = PROJECT_ROOT,
     status: Optional[str] = None,
     exit_code: Optional[int] = None,
+    step_timings: Optional[Dict[str, float]] = None,
 ) -> Path:
     """
     Atomically write `${RUN_DIR}/outputs/reports/run_metadata.json` recording:
@@ -312,6 +313,20 @@ def write_run_metadata(
                 table_counts[rel_key] = _count_csv_rows(csv_file)
                 table_counts[csv_file.name] = table_counts[rel_key]
 
+    merged_timings: Dict[str, float] = {}
+    if isinstance(existing.get("step_timings"), dict):
+        for tk, tv in existing["step_timings"].items():
+            try:
+                merged_timings[str(tk)] = round(float(tv), 3)
+            except (TypeError, ValueError):
+                pass
+    if isinstance(step_timings, dict):
+        for tk, tv in step_timings.items():
+            try:
+                merged_timings[str(tk)] = round(float(tv), 3)
+            except (TypeError, ValueError):
+                pass
+
     payload = {
         "run_id": eff_run_id,
         "run_dir": str(run_dir),
@@ -322,9 +337,10 @@ def write_run_metadata(
         "git_commit_sha": git_sha,
         "cli_arguments": eff_cli,
         "table_row_counts": table_counts,
+        **({"step_timings": merged_timings} if merged_timings else {}),
     }
 
-    tmp_path = metadata_path.with_suffix(".json.tmp")
+    tmp_path = metadata_path.parent / f"{metadata_path.name}.{os.getpid()}.tmp"
     with open(tmp_path, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2, sort_keys=False)
         f.write("\n")

@@ -88,12 +88,13 @@ def build_six_stage_commands(
             cmd1.extend(["--gpu-batch-size", str(gpu_batch_size)])
         stages.append(("Stage_1_Discovery", r1, cmd1))
 
+    s2_start = ["--start-step", "3"] if (not skip_discovery or bool(discovery_run_id and str(discovery_run_id).strip())) else ["--skip-harvest"]
     cmd2 = [
         "bash",
         str(run_script),
         "--run-id",
         r2,
-        "--skip-harvest",
+        *s2_start,
         "--geographic-scope",
         geographic_scope,
         "--focal-taxon",
@@ -115,7 +116,8 @@ def build_six_stage_commands(
         str(run_script),
         "--run-id",
         r3,
-        "--skip-harvest",
+        "--start-step",
+        "3",
         "--geographic-scope",
         geographic_scope,
         "--focal-taxon",
@@ -190,7 +192,7 @@ def build_six_stage_commands(
         focal_taxon,
         "--lineage-diagnosability-source",
         r3,
-        "--skip-backbone-download",
+        *skip_all_dl,
         *common_tail,
     ]
     stages.append(("Stage_6_Lineage_Diagnosability", r6, cmd6))

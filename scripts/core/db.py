@@ -51,7 +51,9 @@ from scripts.core.db_morph_and_rf_persist import (
     _SRF_INT_COLS, _SRF_LIST_STR_COLS, _SRF_STR_COLS, persist_leaf_efa_harmonics,
     persist_otu_morphometrics, persist_spatial_rf_predictions,
 )
-from scripts.core.db_purge_maintenance import purge_runs_only, purge_segments_and_runs
+from scripts.core.db_purge_maintenance import (
+    purge_pipeline_caches, purge_runs_only, purge_segments_and_runs, resolve_pipeline_cache_root,
+)
 from scripts.core.db_run_tables_ingest import (
     _read_csv_dicts, ingest_existing_run_tables_into_db,
 )
@@ -102,7 +104,8 @@ __all__ = (
     "ingest_existing_run_tables_into_db", "upsert_genomic_samples", "upsert_cytological_records",
     "upsert_taxon_cytology_summary", "upsert_taxon_backbone_profiles",
     "upsert_natureserve_subnational_ranges", "persist_genetic_lineage_assignments",
-    "ingest_existing_csvs_to_db", "purge_segments_and_runs", "purge_runs_only", "HARMONIC_COLS",
+    "ingest_existing_csvs_to_db", "resolve_pipeline_cache_root", "purge_pipeline_caches",
+    "purge_segments_and_runs", "purge_runs_only", "HARMONIC_COLS",
     "SYM_HARMONIC_COLS", "PC_COLS", "WC_BIO_COLUMNS", "ENVIRONMENTAL_CACHE_COLUMNS",
     "ENVIRONMENTAL_TEXT_COLS", "ENVIRONMENTAL_BOOL_COLS", "_build_master_view_ddl",
     "_build_schema_ddl", "MASTER_VIEW_DDL", "SCHEMA_DDL", "_VOUCHERS_MIGRATION_COLUMNS",

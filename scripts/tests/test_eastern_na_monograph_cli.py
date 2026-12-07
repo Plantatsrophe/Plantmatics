@@ -425,6 +425,49 @@ class TestEasternNAMonographCLI(unittest.TestCase):
             kept = set(pd.read_csv(tables_dir / "curated_vouchers.csv")["catalogNumber"])
             self.assertEqual(kept, {"SCH_OK", "SIB_LEAK"})
 
+    def test_calibrated_neighbors_lpt_scheduler_and_warm_r_daemon_lifecycle(self) -> None:
+        """Verify calibrated `[Auto-Neighbors]` cap & sp. nov. exclusion, LPT order, primary-stage gating, and Warm-R ping/shutdown."""
+        from scripts.core.r_stage_daemon import WarmRStageDaemon, send_daemon_rpc
+        from scripts.core.step01_neighbor_calibration import select_calibrated_complex_neighbors
+        from scripts.pipeline.step07_monograph_wave_scheduler import is_primary_decision_stage, sort_species_lpt
+
+        with tempfile.TemporaryDirectory() as td:
+            tp = Path(td)
+            congeners = [f"Packera sp{i}" for i in range(1, 10)] + ["Packera sp. nov."]
+            aff_row = {"species_standardized": "Packera dubia", **{tx: 0.90 - 0.04 * i for i, tx in enumerate(congeners)}}
+            aff_p, comp_p = tp / "aff.csv", tp / "comp.csv"
+            pd.DataFrame([aff_row]).to_csv(aff_p, index=False)
+            pd.DataFrame({
+                "species_standardized": ["Packera dubia", "Packera sp. nov.", *congeners[:8]],
+                "consensus_complex_id": ["C1"] * 10,
+            }).to_csv(comp_p, index=False)
+            sel = select_calibrated_complex_neighbors(
+                "Packera dubia", aff_file=aff_p, comp_file=comp_p, max_auto_neighbors=5,
+                min_singleton_sisters=2, standardize_fn=lambda s: str(s).strip(),
+            )
+            self.assertEqual(len(sel), 5)
+            self.assertNotIn("Packera sp. nov.", sel)
+
+            low_aff_p = tp / "low_aff.csv"
+            pd.DataFrame([{"species_standardized": "Packera dubia", "Packera aurea": 0.24, "Packera anonyma": 0.20, "Packera obovata": 0.10}]).to_csv(low_aff_p, index=False)
+            sel_s = select_calibrated_complex_neighbors(
+                "Packera dubia", aff_file=low_aff_p, max_auto_neighbors=5,
+                min_singleton_sisters=2, standardize_fn=lambda s: str(s).strip(),
+            )
+            self.assertEqual(sel_s, ["Packera aurea", "Packera anonyma"])
+
+            ordered = sort_species_lpt([("Packera dubia", 80), ("Packera aurea", 420), ("Packera anonyma", 420)])
+            self.assertEqual(ordered, [("Packera anonyma", 420), ("Packera aurea", 420), ("Packera dubia", 80)])
+            self.assertTrue(all(is_primary_decision_stage(f"m/{s}") for s in ("02_purified_genus", "02_complex_triage", "03_intraspecific_clean", "06_lineage_diagnosability")))
+            self.assertFalse(any(is_primary_decision_stage(f"m/{s}") for s in ("01_raw_discovery", "04_spatial_thin_field_audit", "05_monographer_gold_audit")))
+
+            sock_p = str(tp / "warm_r_test.sock")
+            with WarmRStageDaemon(workspace_root=PROJECT_ROOT, max_slots=1, socket_path=sock_p) as daemon:
+                self.assertTrue(Path(daemon.socket_path).exists())
+                pong = send_daemon_rpc(daemon.socket_path, {"action": "ping"}, timeout=5.0)
+                self.assertEqual((pong["rc"], pong["status"]), (0, "ok"))
+            self.assertFalse(Path(sock_p).exists(), "Warm-R daemon must unlink its Unix socket on clean shutdown")
+
 
 if __name__ == "__main__":
     unittest.main()

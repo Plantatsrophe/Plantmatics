@@ -238,6 +238,7 @@ left_join_by_voucher_individual <- function(base_df, mod_df, keep_cols) {
 }
 
 .source_step05_mod("scripts/analysis/step05_habitat_text_utils.R", "step05_habitat_text_utils.R", c("parse_herbarium_habitat_text", "summarize_habitat_text_corroboration"), optional = TRUE)
+.source_step05_mod("scripts/analysis/step05_bg_quadrature_cache.R", "step05_bg_quadrature_cache.R", c("sample_barve_m_from_quadrature_cache_r", "lookup_sqlite_env_for_coords_r", "load_cached_sdm_stack_r"), optional = TRUE)
 .source_step05_mod("scripts/analysis/step05_hypervolume_niche_utils.R", "step05_hypervolume_niche_utils.R", c("sample_barve_accessible_background_m", "run_nd_hypervolume_niche_tests"), optional = TRUE)
 .source_step05_mod("scripts/analysis/step05_famd_ecotype_utils.R", "step05_famd_ecotype_utils.R", c("discover_famd_gmm_ecotypes"), optional = TRUE)
 .source_step05_mod("scripts/analysis/step05_env_raster_extract_utils.R", "step05_env_raster_extract_utils.R", c("discover_candidate_eco_predictors", "extract_environmental_layers"))

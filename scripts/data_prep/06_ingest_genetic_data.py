@@ -247,7 +247,7 @@ def _global_vcf_cache_path(
             return None
     v_sig = "|".join(f"{v.get('catalogNumber','')}:{v.get('species_standardized','')}:{v.get('is_centroid_or_inst_coord','')}:{v.get('coord_quarantine_reason','')}:{v.get('concept_synonymy_status','')}:{v.get('is_open_or_hybrid_concept','')}:{v.get('type_status','')}:{v.get('typified_basionym','')}:{v.get('coordinateUncertainty','')}" for v in vouchers[:200])
     h.update(f"step06_v8|{min_hq_reads}|{max_missing_rate}|{paralog_ho_threshold}|{hdplot_d_threshold}|{len(vouchers)}|{len(db_priors.get('by_taxon', {}))}|{v_sig}".encode("utf-8"))
-    return Path(tempfile.gettempdir()) / "plantmatics_step06_vcf_cache" / f"{h.hexdigest()[:24]}.pkl"
+    return ((PROJECT_ROOT / "data" / ".pipeline_cache" / "genomics_supermatrix") if str(sig_files[0].resolve()).startswith(str((PROJECT_ROOT / "data").resolve())) else (Path(tempfile.gettempdir()) / "plantmatics_step06_vcf_cache")) / f"vcf_{h.hexdigest()[:24]}.pkl"
 
 
 def run_genomic_ingestion(
@@ -479,14 +479,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p.add_argument("--min-hq-reads", type=int, default=int(gcfg["min_hq_reads"])); p.add_argument("--max-missing", type=float, default=float(gcfg["max_missing_rate"]))
     p.add_argument("--paralog-ho", type=float, default=float(gcfg["paralog_ho_threshold"])); p.add_argument("--hdplot-d", type=float, default=float(gcfg["hdplot_d_threshold"]))
     p.add_argument("--demo", action="store_true"); p.add_argument("--check-only", action="store_true"); p.add_argument("--check-dynamic", action="store_true")
+    p.add_argument("--auto-skip-if-empty", action="store_true"); p.add_argument("--emit-status-json", type=Path, default=None)
     args = p.parse_args(list(argv) if argv is not None else None)
     if args.check_only: print(f"HAS_GENOMIC_INPUTS={1 if discover_genomic_inputs(args.genomics_dir).has_genetic_payload else 0}"); return 0
     if args.check_dynamic:
         assets = discover_genomic_inputs(args.genomics_dir)
         print(f"HAS_DYNAMIC_GENOMIC_INPUTS={1 if (assets.has_genetic_payload or has_valid_public_genomic_records(assets) or bool(args.focal_taxon) or bool(args.vouchers and Path(args.vouchers).is_file())) else 0}"); return 0
-    run_genomic_ingestion(args.genomics_dir, args.out_dir, db_path=args.db_path, min_hq_reads=args.min_hq_reads, max_missing_rate=args.max_missing, paralog_ho_threshold=args.paralog_ho, hdplot_d_threshold=args.hdplot_d, demo=bool(args.demo), vouchers_csv=args.vouchers, focal_taxon=args.focal_taxon, intraspecific_mode=bool(args.intraspecific_mode), genomic_tier=args.genomic_tier)
+    if args.auto_skip_if_empty:
+        assets_c = discover_genomic_inputs(args.genomics_dir)
+        has_any = bool(assets_c.has_genetic_payload or has_valid_public_genomic_records(assets_c) or bool(args.focal_taxon) or bool(args.vouchers and Path(args.vouchers).is_file()))
+        if not has_any:
+            if args.emit_status_json: args.emit_status_json.parent.mkdir(parents=True, exist_ok=True); args.emit_status_json.write_text(json.dumps({"has_geno": False, "status": "skipped"}), encoding="utf-8")
+            return 0
+    res_ing = run_genomic_ingestion(args.genomics_dir, args.out_dir, db_path=args.db_path, min_hq_reads=args.min_hq_reads, max_missing_rate=args.max_missing, paralog_ho_threshold=args.paralog_ho, hdplot_d_threshold=args.hdplot_d, demo=bool(args.demo), vouchers_csv=args.vouchers, focal_taxon=args.focal_taxon, intraspecific_mode=bool(args.intraspecific_mode), genomic_tier=args.genomic_tier)
+    if args.emit_status_json:
+        args.emit_status_json.parent.mkdir(parents=True, exist_ok=True); args.emit_status_json.write_text(json.dumps({"has_geno": True, "status": str(res_ing.get("status", "ingested")), "active_genomic_tier": str(res_ing.get("active_genomic_tier", ""))}), encoding="utf-8")
     return 0
 
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+if __name__ == "__main__": raise SystemExit(main())

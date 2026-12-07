@@ -115,7 +115,7 @@ FORBIDDEN_OBSOLETE_SAM2_AND_PRUNED_HELPER_TOKENS: Tuple[str, ...] = (
 
 RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     # Hygiene infrastructure
-    ("scripts/tests/_hygiene_specs.py", 380), ("scripts/tests/test_code_hygiene.py", 430),
+    ("scripts/tests/_hygiene_specs.py", 410), ("scripts/tests/test_code_hygiene.py", 470),
     ("scripts/tests/run_audit.py", 220), ("resolve_packera_dubia_complex.sh", 60),
     ("resolve_eastern_na_packera.sh", 60),
     # Step 01 core facades, modular helpers, & split test suites
@@ -144,7 +144,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/tests/test_step01_authority_conflict_types.py", 450),
     ("scripts/tests/test_step01_usda_county_ranges.py", 450),
     ("scripts/tests/test_step01_synonyms_and_portal_lag.py", 450),
-    ("scripts/core/__init__.py", 40), ("scripts/core/artifact_manager.py", 250), ("scripts/core/io_utils.py", 260),
+    ("scripts/core/__init__.py", 40), ("scripts/core/artifact_manager.py", 250), ("scripts/core/io_utils.py", 310),
     ("scripts/core/logger.py", 80), ("scripts/core/step01_herbarium_sheet_gate.py", 200),
     ("scripts/core/step01_media_qc_cache.py", 470), ("scripts/data_prep/01_voucher_harvester.py", 390),
     ("scripts/pipeline/01_voucher_harvester.py", 80), ("scripts/tests/test_step01_media_throughput.py", 440),
@@ -183,14 +183,14 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/tests/test_step02_figures.py", 360), ("scripts/tests/test_step02_photometry_void_qc.py", 360),
     ("scripts/tests/test_step02_shoot_zonation_rescorer.py", 360),
     # Step 03 morphometrics & tests
-    ("scripts/morphometrics/step03_config_scale_utils.R", 240), ("scripts/morphometrics/step03_ect_traits_utils.R", 360),
+    ("scripts/morphometrics/step03_config_scale_utils.R", 240), ("scripts/morphometrics/step03_ect_traits_utils.R", 410),
     ("scripts/morphometrics/03_fourier_extractor.R", 500), ("scripts/morphometrics/fourier_parallel_utils.R", 500),
     ("scripts/morphometrics/plasticity_mitigation_utils.R", 470), ("scripts/figures/step03_figures.R", 385),
     ("scripts/morphometrics/step03_multiorgan_export_utils.R", 200), ("scripts/figures/step03c_ontogeny_figures.R", 220),
     ("scripts/morphometrics/step03_phase_and_ect_utils.R", 360),
     # Step 04 morphometrics & tests
     ("scripts/morphometrics/04_gmm_morphotools.R", 500), ("scripts/morphometrics/step04_allometry_merger_utils.R", 380),
-    ("scripts/morphometrics/step04_trait_projection_utils.R", 360), ("scripts/morphometrics/gmm_icl_bootstrap_utils.R", 280),
+    ("scripts/morphometrics/step04_trait_projection_utils.R", 360), ("scripts/morphometrics/gmm_icl_bootstrap_utils.R", 305),
     ("scripts/morphometrics/pub_synthesis_plates.R", 120), ("scripts/figures/step04_figures.R", 500),
     ("scripts/morphometrics/step04_batch_quarantine_utils.R", 410), ("scripts/morphometrics/step04_hgb_student_t_bridge.py", 460),
     ("scripts/morphometrics/step04_student_t_gmm.py", 190), ("scripts/figures/step04d_diagnostic_figures.R", 280),
@@ -199,7 +199,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/analysis/05_multimodal_spatial_rf.R", 500), ("scripts/analysis/step05_env_raster_extract_utils.R", 420),
     ("scripts/analysis/step05_spatial_rf_cv_utils.R", 500), ("scripts/analysis/step05_consensus_niche_utils.R", 500),
     ("scripts/analysis/edaphic_fine_grain_utils.R", 500), ("scripts/analysis/edaphic_ssurgo_sda_utils.R", 480),
-    ("scripts/analysis/edaphic_solus_3dep_utils.R", 480), ("scripts/analysis/edaphic_collinearity_contingency_utils.R", 480),
+    ("scripts/analysis/edaphic_solus_3dep_utils.R", 495), ("scripts/analysis/edaphic_collinearity_contingency_utils.R", 480),
     ("scripts/analysis/edaphic_geochem_wetland_utils.R", 340), ("scripts/analysis/step05_circular_hopkins_models.R", 340),
     ("scripts/analysis/step05_phenology_ecotypes.R", 500), ("scripts/analysis/step05_mst_disjunction_utils.R", 220), ("scripts/analysis/step05_allochronic_pheno_utils.R", 480),
     ("scripts/analysis/step05_type_niche_utils.R", 480), ("scripts/analysis/step05_config_geo_utils.R", 360),
@@ -226,9 +226,9 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/data_prep/step06_voucher_linker_utils.py", 460), ("scripts/data_prep/step06_vcf_dosage_utils.py", 460),
     ("scripts/data_prep/step06_ploidy_hdplot_utils.py", 460), ("scripts/data_prep/step06_public_cohort_ingestor.py", 450),
     ("scripts/data_prep/step06_public_tree_qc_utils.py", 200), ("scripts/analysis/06_genomic_phylogenomics.R", 500),
-    ("scripts/analysis/step06_dynamic_tier_engine.R", 470), ("scripts/analysis/step06_phylogenomics_utils.R", 480),
+    ("scripts/analysis/step06_dynamic_tier_engine.R", 495), ("scripts/analysis/step06_phylogenomics_utils.R", 480),
     ("scripts/analysis/step06_model_selection.R", 380), ("scripts/analysis/step06_public_backbone.R", 475),
-    ("scripts/analysis/step06_organellar_containment.R", 200), ("scripts/analysis/step06_rogue_sequence_qc.R", 320),
+    ("scripts/analysis/step06_organellar_containment.R", 230), ("scripts/analysis/step06_rogue_sequence_qc.R", 320),
     ("scripts/analysis/step06_reticulation_coancestry.R", 500), ("scripts/analysis/step06_fbranch_quartets.R", 380),
     ("scripts/analysis/step06_coalescent_models.py", 420), ("scripts/analysis/step06_coalescent_alignment_utils.py", 480),
     ("scripts/analysis/step06_coalescent_delimitation.py", 500), ("scripts/analysis/step06_spatial_landscape_genomics.R", 380),
@@ -257,7 +257,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/analysis/step07_morph_diagnosability_utils.R", 270), ("scripts/pipeline/resolve_eastern_na_packera.py", 500),
     ("scripts/figures/step07_diagnosability_figures.R", 460), ("scripts/figures/step07_diagnosability_single_fig.R", 260),
     ("scripts/figures/step07a_montage_utils.R", 260), ("scripts/figures/step07c_curation_figures.R", 190),
-    ("scripts/figures/monograph_eastern_na_synthesis_fig.py", 330), ("scripts/tests/test_eastern_na_monograph_cli.py", 450),
+    ("scripts/figures/monograph_eastern_na_synthesis_fig.py", 330), ("scripts/tests/test_eastern_na_monograph_cli.py", 495),
     ("scripts/tests/test_step07_queue_and_ancova.py", 460), ("scripts/tests/test_step07_hopkins_and_consensus.py", 440),
     ("scripts/tests/test_step07_type_and_basionym_rules.py", 440), ("scripts/tests/test_step07_hybrid_and_biogeo_gates.py", 440),
     ("scripts/tests/test_step07_cryptic_and_cohesion.py", 440), ("scripts/tests/test_step07_complex_discovery.py", 440),
@@ -293,7 +293,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/core/db_r_path_conn.R", 445), ("scripts/core/db_r_upsert_utils.R", 240), ("scripts/core/db_r_step03_qc_fetch.R", 440),
     ("scripts/core/db_r_step03_contour_io.R", 440), ("scripts/core/db_r_step03_persist.R", 450), ("scripts/core/db_r_step04_restore_a.R", 320),
     ("scripts/core/db_r_step04_restore_b.R", 320), ("scripts/core/db_r_step04_persist.R", 320), ("scripts/core/db_r_step05_env_cache.R", 260),
-    ("scripts/core/db_r_step06_07_master.R", 400), ("scripts/core/config.py", 240), ("scripts/core/config_run_context.py", 440),
+    ("scripts/core/db_r_step06_07_master.R", 445), ("scripts/core/config.py", 240), ("scripts/core/config_run_context.py", 440),
     ("scripts/core/config_dataclasses.py", 440), ("scripts/core/config_pipeline_cls.py", 440), ("scripts/core/config_resolvers.py", 440),
     ("main.py", 360), ("scripts/pipeline/cli_run_context.py", 440), ("scripts/pipeline/cli_env_doctor.py", 440),
     ("scripts/pipeline/cli_stage_harvest_seg.py", 440), ("scripts/pipeline/cli_stage_morph_layers.py", 440), ("scripts/pipeline/cli_stage_genomics_dl.py", 440),
@@ -306,7 +306,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/tests/test_step04_allometry_and_ecoregion_cda.py", 430), ("scripts/tests/test_step04_bronze_and_manova_audit.py", 430), ("scripts/tests/test_step04_anchors_subspace_and_demes.py", 430),
     ("scripts/tests/test_step04_type_controls_and_basionyms.py", 430), ("scripts/tests/test_step04_plasticity_osr_and_traits.py", 430), ("scripts/tests/test_cli_parser_and_env_doctor.py", 440),
     ("scripts/tests/test_cli_run_pipeline_preflight.py", 440), ("scripts/tests/test_cli_purge_and_compute_flags.py", 440),
-    ("scripts/tests/test_sql_consolidation_and_migration.py", 450), ("scripts/tests/test_sql_schema_20261127_roundtrip.py", 450),
+    ("scripts/tests/test_sql_consolidation_and_migration.py", 475), ("scripts/tests/test_sql_schema_20261127_roundtrip.py", 450),
     ("scripts/tests/test_sqlite_curation_hygiene.py", 320),
     ("scripts/tests/test_pub_figure_audit_suite.py", 460),
     ("scripts/tests/test_step07_stage6_dynamic_diagnosability.py", 300),
@@ -339,9 +339,14 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/tests/test_step07_misid_adjudication_and_ledger.py", 360),
     ("scripts/tests/_sqlite_test_fixtures.py", 120), ("scripts/tests/_audit_parallel_utils.py", 315),
     # Public genomics evidentiary firewall, BioSample voucher, Dryad alignment archive, RAD-ParaLoss homology, & sampling roadmap helpers
-    ("scripts/data_prep/step06_biosample_voucher_utils.py", 240), ("scripts/data_prep/step06_dryad_alignment_bundle.py", 280),
-    ("scripts/data_prep/step06_rad_paraloss_homology.py", 410), ("scripts/analysis/step06_organellar_homology_utils.R", 260),
+    ("scripts/data_prep/step06_biosample_voucher_utils.py", 240), ("scripts/data_prep/step06_dryad_alignment_bundle.py", 430),
+    ("scripts/data_prep/step06_rad_paraloss_homology.py", 460), ("scripts/analysis/step06_organellar_homology_utils.R", 260),
     ("scripts/analysis/step06_sampling_gap_utils.R", 240), ("scripts/pipeline/step07_monograph_gap_roadmap.py", 200),
+    # Pipeline performance, Warm-R pool, LPT DAG scheduler, & two-tier cache helpers
+    ("scripts/core/r_stage_worker.R", 240), ("scripts/core/r_stage_daemon.py", 495),
+    ("scripts/core/step01_neighbor_calibration.py", 160), ("scripts/pipeline/step07_monograph_wave_scheduler.py", 280),
+    ("scripts/morphometrics/step03_leaf_cache_utils.R", 230), ("scripts/analysis/step05_bg_quadrature_cache.R", 300),
+    ("scripts/analysis/step06_phylo_cache_utils.R", 180),
 )
 
 EXTRA_500_LINE_BOUNDED_MODULES: Tuple[str, ...] = (

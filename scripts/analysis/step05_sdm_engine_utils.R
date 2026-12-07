@@ -302,6 +302,10 @@ compute_continuous_boyce_index <- function(suitability_all, suitability_pres, n_
 
   if (is.null(ncols) || !is.finite(ncols)) ncols <- if (isTRUE(demo)) 110L else min(480L, max(180L, as.integer(ceiling((xmax - xmin) / 0.03))))
   if (is.null(nrows) || !is.finite(nrows)) nrows <- if (isTRUE(demo)) 90L else min(400L, max(150L, as.integer(ceiling((ymax - ymin) / 0.03))))
+  sdm_cache_key <- if (!isTRUE(demo) && exists("load_cached_sdm_stack_r", mode = "function")) {
+    .sc_hit <- load_cached_sdm_stack_r(env_dir, c(xmin, xmax, ymin, ymax), ncols, nrows, kept_vars)
+    if (!is.null(.sc_hit$stack)) return(.sc_hit$stack); .sc_hit$key
+  } else NULL
   study_ext <- terra::ext(xmin, xmax, ymin, ymax); tmpl_rast <- terra::rast(ext = study_ext, ncols = as.integer(ncols), nrows = as.integer(nrows), crs = "EPSG:4326")
   wc_lkp <- if (exists("WC_BIO_LOOKUP", inherits = TRUE)) get("WC_BIO_LOOKUP", inherits = TRUE) else .STEP05_SDM_WC_BIO_FALLBACK
 
@@ -451,7 +455,9 @@ compute_continuous_boyce_index <- function(suitability_all, suitability_pres, n_
     cov_counts <- vapply(loaded_layers, function(rl) sum(is.finite(terra::values(rl)[, 1L])), integer(1))
     loaded_layers <- loaded_layers[intersect(kept_vars, names(cov_counts)[cov_counts >= floor(0.70 * max(cov_counts, 1L))])]
     if (length(loaded_layers) < 2L) { warning(sprintf("Skipping Step 05 continuous SDM raster map projection: only %d raster layer(s) cover >=70%% of study domain in '%s' (demo == FALSE).", length(loaded_layers), env_dir)); return(NULL) }
-    return(terra::rast(loaded_layers))
+    out_st <- terra::rast(loaded_layers)
+    if (!is.null(sdm_cache_key) && exists("save_cached_sdm_stack_r", mode = "function")) save_cached_sdm_stack_r(out_st, env_dir, sdm_cache_key)
+    return(out_st)
   }
 
   land_mask_rast <- if (length(loaded_layers) > 0L) loaded_layers[[1L]] else NULL; miss_vars <- setdiff(kept_vars, names(loaded_layers))

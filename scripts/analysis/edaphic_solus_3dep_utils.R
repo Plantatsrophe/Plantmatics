@@ -78,6 +78,7 @@ extract_polaris_and_solus_predictors <- function(coords_df, env_dir = "data/envi
         r <- terra::rast(rp); as.numeric(terra::extract(r, .project_vect_to_rast(pts_w, r))[[2L]])
       }, error = function(e) rep(NA_real_, length(c_idx)))
       nw_s <- if (length(u_paths) >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(u_paths)) else 1L
+      if (nw_s > 1L) gc(FALSE)
       ext_vals <- if (nw_s > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(u_paths, ext_worker, mc.cores = nw_s, mc.preschedule = FALSE) else lapply(u_paths, ext_worker)
       ext_map <- stats::setNames(ext_vals, u_paths)
       comb_0_15 <- function(ps, tf = identity) {
@@ -207,6 +208,7 @@ extract_micro_topography_3dep <- function(coords_df, env_dir = "data/environment
         matched <- intersect(unique(pt_t), names(tmap))
         nw <- if (length(matched) >= 2L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(matched)) else 1L
         run_tid <- function(tid) { rs_t <- v_idx[pt_t == tid]; .extract_dem_tile_metrics(tryCatch(terra::rast(tmap[[tid]]), error = function(e) NULL), coords_xy[rs_t, , drop = FALSE], rs_t) }
+        if (nw > 1L) gc(FALSE)
         for (to in (if (nw > 1L) packera_mclapply(matched, run_tid, mc.cores = nw) else lapply(matched, run_tid))) apply_tile(to)
       }
       rem_idx <- v_idx[is.na(df$topo_tpi_30m[v_idx])]
@@ -301,7 +303,11 @@ extract_sgmc_lithology <- function(df, env_dir = "data/environmental", demo = FA
   if (!isTRUE(demo) && any(v_pts) && requireNamespace("sf", quietly = TRUE)) {
     sg_f <- unlist(lapply(unique(c(file.path(env_dir, "sgmc"), env_dir)), function(d) if (dir.exists(d)) list.files(d, pattern = "sgmc.*\\.(gpkg|shp|geojson)$", full.names = TRUE, ignore.case = TRUE) else character(0)))
     if (length(sg_f) > 0L) tryCatch({
-      sf_g <- sf::st_read(sg_f[1L], quiet = TRUE)
+      if (!exists(".sgmc_sf_cache", envir = .GlobalEnv, inherits = FALSE)) assign(".sgmc_sf_cache", new.env(hash = TRUE, parent = emptyenv()), envir = .GlobalEnv)
+      sg_ce <- get(".sgmc_sf_cache", envir = .GlobalEnv, inherits = FALSE)
+      sg_key <- normalizePath(sg_f[1L], winslash = "/", mustWork = FALSE)
+      sf_g <- get0(sg_key, envir = sg_ce, inherits = FALSE)
+      if (is.null(sf_g)) { sf_g <- sf::st_read(sg_f[1L], quiet = TRUE); assign(sg_key, sf_g, envir = sg_ce) }
       hits <- sf::st_intersects(sf::st_transform(sf::st_as_sf(df[v_pts, c("longitude", "latitude"), drop = FALSE], coords = c("longitude", "latitude"), crs = 4326), sf::st_crs(sf_g)), sf_g)
       vi <- which(v_pts); cu <- toupper(names(sf_g))
       pm <- function(cs) { for (cc in cs) { j <- match(cc, cu); if (!is.na(j)) return(names(sf_g)[j]) }; NA_character_ }
@@ -399,7 +405,8 @@ load_and_update_fine_grain_cache <- function(
 
     has_sgmc <- "sgmc_lithology_class" %in% names(df)
     sg_emp <- if (has_sgmc) is.na(df$sgmc_lithology_class) | !nzchar(trimws(as.character(df$sgmc_lithology_class))) | tolower(trimws(as.character(df$sgmc_lithology_class))) == "unknown_lithology" else rep(TRUE, n)
-    need_sgmc <- sg_emp & ((!was_in_cache) | (!has_sgmc & in_conus_c) | (in_conus_c & length(list.files(file.path(env_dir, "sgmc"), pattern = "sgmc.*\\.(gpkg|shp|geojson)$", ignore.case = TRUE)) > 0L))
+    sg_already_pop <- has_sgmc && any(!sg_emp[was_in_cache & in_conus_c])
+    need_sgmc <- sg_emp & ((!was_in_cache) | (!has_sgmc & in_conus_c) | (!sg_already_pop & in_conus_c & length(list.files(file.path(env_dir, "sgmc"), pattern = "sgmc.*\\.(gpkg|shp|geojson)$", ignore.case = TRUE)) > 0L))
     if (any(need_sgmc)) {
       g_sub <- extract_sgmc_lithology(df[need_sgmc, , drop = FALSE], env_dir = env_dir, demo = demo)
       for (col in c("sgmc_lithology_class", "is_azonal_lithology")) if (col %in% names(g_sub)) { if (!(col %in% names(df))) df[[col]] <- rep(NA, n); df[[col]][need_sgmc] <- g_sub[[col]] }
@@ -425,7 +432,8 @@ load_and_update_fine_grain_cache <- function(
 
     unc_c <- suppressWarnings(as.numeric(df$coordinateUncertaintyInMeters)); has_bc <- "min_bedrock_depth_buffer_cm" %in% names(df)
     b_el <- is.finite(lat_c) & is.finite(lon_c) & in_conus_c & (df$is_edaphic_eligible_coord | is.na(unc_c) | (is.finite(unc_c) & unc_c <= 5000.0))
-    miss_buf <- if (has_bc) (b_el & is.na(df$min_bedrock_depth_buffer_cm)) else b_el
+    buf_already_pop <- has_bc && any(!is.na(df$min_bedrock_depth_buffer_cm[was_in_cache & b_el]))
+    miss_buf <- if (has_bc) (b_el & is.na(df$min_bedrock_depth_buffer_cm) & (!was_in_cache | !buf_already_pop)) else b_el
     need_buf <- !isTRUE(demo) && has_sol && any(miss_buf)
     if (isTRUE(need_buf)) {
       bs <- extract_uncertainty_buffered_predictors(df[miss_buf, , drop = FALSE], env_dir = env_dir, demo = demo)
@@ -462,7 +470,7 @@ load_and_update_fine_grain_cache <- function(
       for (mc in setdiff(ec, names(base_csv))) base_csv[[mc]] <- NA
       cc <- intersect(ec, names(base_csv)); rb <- rbind(nc[, cc, drop = FALSE], base_csv[, cc, drop = FALSE]); rb[!duplicated(rb$catalogNumber), , drop = FALSE]
     } else nc[!duplicated(nc$catalogNumber), , drop = FALSE]
-    dir.create(dirname(cache_path), recursive = TRUE, showWarnings = FALSE); tc <- paste0(cache_path, ".tmp")
+    dir.create(dirname(cache_path), recursive = TRUE, showWarnings = FALSE); tc <- sprintf("%s.%d.tmp", cache_path, Sys.getpid())
     if (requireNamespace("data.table", quietly = TRUE)) data.table::fwrite(comb, file = tc, na = "", quote = "auto", logical01 = FALSE) else readr::write_csv(comb, tc)
     file.rename(tc, cache_path)
     if (exists("upsert_environmental_cache_sqlite", mode = "function")) tryCatch(upsert_environmental_cache_sqlite(comb, cache_path = cache_path, demo = demo), error = function(e) NULL)

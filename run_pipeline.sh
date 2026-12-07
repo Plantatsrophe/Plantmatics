@@ -52,17 +52,20 @@ _pipe_handle_early_purges
 _pipe_init_run_env_and_seed
 
 if [[ -n "${LINEAGE_DIAG_SOURCE}" ]]; then
+  _t0_s6d="$(_pipe_now_sec)"
   echo "[Stage 06/06] Running Supervised Candidate-Lineage Diagnosability & Key-Trait Resolution..."
-  Rscript scripts/analysis/step07_lineage_diagnosability.R \
+  _pipe_run_rscript scripts/analysis/step07_lineage_diagnosability.R \
     --source-run "${LINEAGE_DIAG_SOURCE}" \
     --run-dir "${RUN_DIR}" \
     --run-id "${RUN_ID}" \
     ${FOCAL_ARGS[@]+"${FOCAL_ARGS[@]}"} \
     ${DEMO_FLAG[@]+"${DEMO_FLAG[@]}"}
+  _pipe_record_step_timing "stage06_diag_sec" "${_t0_s6d}"
   _pipe_finalize_run_metadata
   exit 0
 fi
 
+_t0_pf="$(_pipe_now_sec)"
 _pipe_run_step01_harvest
 
 # Preflight subset filter: select_cascading_outgroup_anchors and Misidentification_Reassign pruning
@@ -194,109 +197,140 @@ run_preflight_taxonomic_backbone() {
 }
 
 run_preflight_taxonomic_backbone
+_pipe_record_step_timing "preflight_sec" "${_t0_pf}"
 
-# Steps 02 to 04: 02_segment_and_extract.py, 03_fourier_extractor.R, 04_gmm_morphotools.R
+# Steps 02 to 06: Step 02 serial; adaptive 3-way DAG (Branch M: 03->04 || Branch E: 05 || Branch G: 06) when outer concurrency <= 2
 _pipe_run_step02_segment
-_pipe_run_step03_fourier
-_pipe_run_step04_gmm
 
-# ------------------------------------------------------------------------------
-# Step 05: Multimodal Spatial Random Forests, SoilGrids/SSURGO & Hopkins Phenology
-# ------------------------------------------------------------------------------
-if [[ "${START_STEP}" -le 5 ]]; then
-  echo "[Step 05/07] Running Multimodal Spatial RF & Niche Identity Tests..."
-  Rscript scripts/analysis/05_multimodal_spatial_rf.R \
-    --vouchers "${RUN_DIR}/data/tables/curated_vouchers.csv" \
-    --pheno-states "${RUN_DIR}/data/tables/voucher_phenological_states.csv" \
-    --env-dir "data/environmental" \
-    --ssurgo-table "${RUN_DIR}/data/tables/ssurgo_edaphic_validation.csv" \
-    --contingency-table "${RUN_DIR}/outputs/reports/micro_edaphic_outcrop_contingency.csv" \
-    --pheno-anomalies "${RUN_DIR}/data/tables/phenological_anomalies.csv" \
-    --pheno-summary "${RUN_DIR}/outputs/reports/phenological_anomaly_summary.csv" \
-    --pheno-plot "${RUN_DIR}/outputs/figures/fig05b_hopkins_circular_phenology.png" \
-    --output-flags "${RUN_DIR}/data/tables/multimodal_conflict_flags.csv" \
-    --output-summary "${RUN_DIR}/outputs/reports/multimodal_spatial_rf_summary.csv" \
-    --output-plot "${RUN_DIR}/outputs/figures/fig05a_ecological_niche_and_rf_importance.png" \
-    --sdm-plot "${RUN_DIR}/outputs/figures/fig05c_sdm_suitability_and_distribution_map.png" \
-    "${FOCAL_ARGS[@]}" \
-    "${INTRASPECIFIC_ARGS[@]}" \
-    "${DEMO_FLAG[@]}"
+_pipe_run_step05_eco() {
+  if [[ "${START_STEP}" -le 5 ]]; then
+    local _t0_s5; _t0_s5="$(_pipe_now_sec)"
+    echo "[Step 05/07] Running Multimodal Spatial RF & Niche Identity Tests..."
+    _pipe_run_rscript scripts/analysis/05_multimodal_spatial_rf.R \
+      --vouchers "${RUN_DIR}/data/tables/curated_vouchers.csv" \
+      --pheno-states "${RUN_DIR}/data/tables/voucher_phenological_states.csv" \
+      --env-dir "data/environmental" \
+      --ssurgo-table "${RUN_DIR}/data/tables/ssurgo_edaphic_validation.csv" \
+      --contingency-table "${RUN_DIR}/outputs/reports/micro_edaphic_outcrop_contingency.csv" \
+      --pheno-anomalies "${RUN_DIR}/data/tables/phenological_anomalies.csv" \
+      --pheno-summary "${RUN_DIR}/outputs/reports/phenological_anomaly_summary.csv" \
+      --pheno-plot "${RUN_DIR}/outputs/figures/fig05b_hopkins_circular_phenology.png" \
+      --output-flags "${RUN_DIR}/data/tables/multimodal_conflict_flags.csv" \
+      --output-summary "${RUN_DIR}/outputs/reports/multimodal_spatial_rf_summary.csv" \
+      --output-plot "${RUN_DIR}/outputs/figures/fig05a_ecological_niche_and_rf_importance.png" \
+      --sdm-plot "${RUN_DIR}/outputs/figures/fig05c_sdm_suitability_and_distribution_map.png" \
+      "${FOCAL_ARGS[@]}" \
+      "${INTRASPECIFIC_ARGS[@]}" \
+      "${DEMO_FLAG[@]}"
+    _pipe_write_branch_timing "step05_sec" "${_t0_s5}"
+  fi
+}
+
+GENOMICS_DIR_EFF="${PLANTMATICS_GENOMICS_DIR:-${PACKERA_GENOMICS_DIR:-${PROJECT_ROOT}/data/genomics}}"
+_pipe_run_step06_genomics() {
+  if [[ "${START_STEP}" -le 6 ]]; then
+    local _t0_s6; _t0_s6="$(_pipe_now_sec)"
+    if [[ "${DOWNLOAD_PUBLIC_GENOMICS}" -eq 1 ]]; then
+      echo "[Step 06/07] Downloading public Packera sequences and phylogenomic trees into ${GENOMICS_DIR_EFF}..."
+      "${PYTHON_MAIN}" "${PROJECT_ROOT}/main.py" download-public-genomics --genomics-dir "${GENOMICS_DIR_EFF}" --threads "${EFF_THREADS:-${PLANTMATICS_MAX_WORKERS:-8}}"
+    fi
+    local _status_json="${RUN_DIR}/outputs/reports/.step06_ingest_status.json"
+    local _has_geno=0
+    if [[ -d "${GENOMICS_DIR_EFF}" || -n "${FOCAL_TAXON}" ]]; then
+      local _geno_in_db=() _geno_r_db=() _eff_db_p="${PLANTMATICS_DB_PATH:-${PACKERA_DB_PATH:-}}"
+      if [[ -n "${_eff_db_p}" ]]; then _geno_in_db=(--db-path "${_eff_db_p}"); _geno_r_db=(--db "${_eff_db_p}"); fi
+      "${PYTHON_MAIN}" scripts/data_prep/06_ingest_genetic_data.py \
+        --genomics-dir "${GENOMICS_DIR_EFF}" \
+        --out-dir "${RUN_DIR}/outputs/reports" \
+        --vouchers "${RUN_DIR}/data/tables/curated_vouchers.csv" \
+        --genomic-tier auto \
+        --auto-skip-if-empty \
+        --emit-status-json "${_status_json}" \
+        ${FOCAL_ARGS[@]+"${FOCAL_ARGS[@]}"} \
+        ${INTRASPECIFIC_ARGS[@]+"${INTRASPECIFIC_ARGS[@]}"} \
+        ${_geno_in_db[@]+"${_geno_in_db[@]}"} \
+        ${DEMO_FLAG[@]+"${DEMO_FLAG[@]}"}
+      if [[ -s "${_status_json}" ]] && grep -q '"has_geno": true' "${_status_json}"; then
+        _has_geno=1
+      fi
+      rm -f "${_status_json}"
+      if [[ "${_has_geno}" -eq 1 ]]; then
+        echo "[Step 06/07] Running Independent Genomic Phylogenomics & Coalescent Integration..."
+        _pipe_run_rscript scripts/analysis/06_genomic_phylogenomics.R \
+          --genomics-dir "${GENOMICS_DIR_EFF}" \
+          --parsed-dir "${RUN_DIR}/outputs/reports" \
+          --out-dir "${RUN_DIR}/outputs/genomics" \
+          --tables-dir "${RUN_DIR}/data/tables" \
+          --vouchers "${RUN_DIR}/data/tables/curated_vouchers.csv" \
+          --genomic-tier auto \
+          --figure-a "${RUN_DIR}/outputs/figures/fig06a_genomic_pcoa_tree_concordance.png" \
+          --figure-b "${RUN_DIR}/outputs/figures/fig06b_reticulation_gdi_landscape.png" \
+          --figure-c "${RUN_DIR}/outputs/figures/fig06c_cytonuclear_paralog_cytotype_audit.png" \
+          --run-id "${RUN_ID}" \
+          ${FOCAL_ARGS[@]+"${FOCAL_ARGS[@]}"} \
+          ${INTRASPECIFIC_ARGS[@]+"${INTRASPECIFIC_ARGS[@]}"} \
+          ${_geno_r_db[@]+"${_geno_r_db[@]}"} \
+          ${DEMO_FLAG[@]+"${DEMO_FLAG[@]}"}
+      else
+        echo "[Step 06/07] No genomic files staged in data/genomics/ - skipping standalone Step 06"
+      fi
+    else
+      echo "[Step 06/07] No genomic files staged in data/genomics/ - skipping standalone Step 06"
+    fi
+    _pipe_write_branch_timing "step06_sec" "${_t0_s6}"
+  fi
+}
+
+_USE_MODALITY_DAG=false
+if [[ "${START_STEP}" -le 4 && "${PLANTMATICS_OUTER_STAGE_JOBS:-1}" -le 2 && "${EFF_THREADS:-1}" -ge 6 && "${#DEMO_FLAG[@]}" -eq 0 && "${PLANTMATICS_DEMO_MODE:-0}" != "1" && "${PLANTMATICS_DISABLE_MODALITY_DAG:-0}" != "1" ]]; then
+  _USE_MODALITY_DAG=true
 fi
 
-# ------------------------------------------------------------------------------
-# Step 06: Independent Genomic Ingestion & Phase 2 Phylogenomics Stream
-# ------------------------------------------------------------------------------
+if [[ "${_USE_MODALITY_DAG}" == "true" ]]; then
+  _T_MORPH=$(( EFF_THREADS / 2 )); [[ "${_T_MORPH}" -lt 2 ]] && _T_MORPH=2
+  _T_ECO=$(( EFF_THREADS / 3 )); [[ "${_T_ECO}" -lt 2 ]] && _T_ECO=2
+  _T_GENO=$(( EFF_THREADS - _T_MORPH - _T_ECO )); [[ "${_T_GENO}" -lt 2 ]] && _T_GENO=2
+  echo "[DAG] Launching 3-way modality wave: Morph(03->04, t=${_T_MORPH}) || Eco(05, t=${_T_ECO}) || Geno(06, t=${_T_GENO})"
+  (
+    export PLANTMATICS_MAX_WORKERS="${_T_MORPH}" PACKERA_MAX_WORKERS="${_T_MORPH}"
+    _t0_m3="$(_pipe_now_sec)"; _pipe_run_step03_fourier; _pipe_write_branch_timing "step03_sec" "${_t0_m3}"
+    _t0_m4="$(_pipe_now_sec)"; _pipe_run_step04_gmm; _pipe_write_branch_timing "step04_sec" "${_t0_m4}"
+  ) & _PID_MORPH=$!
+  (
+    export PLANTMATICS_MAX_WORKERS="${_T_ECO}" PACKERA_MAX_WORKERS="${_T_ECO}"
+    _pipe_run_step05_eco
+  ) & _PID_ECO=$!
+  (
+    export PLANTMATICS_MAX_WORKERS="${_T_GENO}" PACKERA_MAX_WORKERS="${_T_GENO}"
+    _pipe_run_step06_genomics
+  ) & _PID_GENO=$!
+  _RC_DAG=0
+  wait "${_PID_MORPH}" || _RC_DAG=$?
+  wait "${_PID_ECO}" || _RC_DAG=$?
+  wait "${_PID_GENO}" || _RC_DAG=$?
+  _pipe_collect_branch_timings
+  if [[ "${_RC_DAG}" -ne 0 ]]; then
+    echo "[ERROR] Parallel modality wave failed with exit code ${_RC_DAG}." >&2
+    exit "${_RC_DAG}"
+  fi
+else
+  _pipe_run_step03_fourier
+  _pipe_run_step04_gmm
+  _pipe_run_step05_eco
+  _pipe_run_step06_genomics
+  _pipe_collect_branch_timings
+fi
+
 GENOMIC_STEP07_ARGS=()
 if [[ -s "${RUN_DIR}/outputs/genomics/genomic_assignments.csv" ]]; then
   GENOMIC_STEP07_ARGS=(--genomic-dir "${RUN_DIR}/outputs/genomics")
-fi
-GENOMICS_DIR_EFF="${PLANTMATICS_GENOMICS_DIR:-${PACKERA_GENOMICS_DIR:-${PROJECT_ROOT}/data/genomics}}"
-if [[ "${START_STEP}" -le 6 ]]; then
-  if [[ "${DOWNLOAD_PUBLIC_GENOMICS}" -eq 1 ]]; then
-    echo "[Step 06/07] Downloading public Packera sequences and phylogenomic trees into ${GENOMICS_DIR_EFF}..."
-    "${PYTHON_MAIN}" "${PROJECT_ROOT}/main.py" download-public-genomics --genomics-dir "${GENOMICS_DIR_EFF}" --threads "${EFF_THREADS:-${PLANTMATICS_MAX_WORKERS:-8}}"
-  fi
-  HAS_GENO=0
-  if [[ -d "${GENOMICS_DIR_EFF}" ]]; then
-    GENOMIC_CHECK_OUT="$("${PYTHON_MAIN}" scripts/data_prep/06_ingest_genetic_data.py --genomics-dir "${GENOMICS_DIR_EFF}" --check-only 2>/dev/null || true)"
-    if [[ "${GENOMIC_CHECK_OUT}" == *"HAS_GENOMIC_INPUTS=1"* ]]; then
-      HAS_GENO=1
-    else
-      DYN_V_ARGS=()
-      if [[ -s "${RUN_DIR}/data/tables/curated_vouchers.csv" ]]; then
-        DYN_V_ARGS=(--vouchers "${RUN_DIR}/data/tables/curated_vouchers.csv")
-      fi
-      GENOMIC_DYN_OUT="$("${PYTHON_MAIN}" scripts/data_prep/06_ingest_genetic_data.py --genomics-dir "${GENOMICS_DIR_EFF}" ${DYN_V_ARGS[@]+"${DYN_V_ARGS[@]}"} ${FOCAL_ARGS[@]+"${FOCAL_ARGS[@]}"} --check-dynamic 2>/dev/null || true)"
-      if [[ "${GENOMIC_DYN_OUT}" == *"HAS_DYNAMIC_GENOMIC_INPUTS=1"* ]]; then
-        HAS_GENO=1
-      fi
-    fi
-  elif [[ -n "${FOCAL_TAXON}" ]]; then
-    HAS_GENO=1
-  fi
-  if [[ "${HAS_GENO}" -eq 1 ]]; then
-    echo "[Step 06/07] Running Independent Genomic Ingestion & Phylogenomic Integration..."
-    GENO_IN_DB_ARGS=()
-    GENO_R_DB_ARGS=()
-    _eff_db_p="${PLANTMATICS_DB_PATH:-${PACKERA_DB_PATH:-}}"
-    if [[ -n "${_eff_db_p}" ]]; then
-      GENO_IN_DB_ARGS=(--db-path "${_eff_db_p}")
-      GENO_R_DB_ARGS=(--db "${_eff_db_p}")
-    fi
-    "${PYTHON_MAIN}" scripts/data_prep/06_ingest_genetic_data.py \
-      --genomics-dir "${GENOMICS_DIR_EFF}" \
-      --out-dir "${RUN_DIR}/outputs/reports" \
-      --vouchers "${RUN_DIR}/data/tables/curated_vouchers.csv" \
-      --genomic-tier auto \
-      ${FOCAL_ARGS[@]+"${FOCAL_ARGS[@]}"} \
-      ${INTRASPECIFIC_ARGS[@]+"${INTRASPECIFIC_ARGS[@]}"} \
-      ${GENO_IN_DB_ARGS[@]+"${GENO_IN_DB_ARGS[@]}"} \
-      ${DEMO_FLAG[@]+"${DEMO_FLAG[@]}"}
-    Rscript scripts/analysis/06_genomic_phylogenomics.R \
-      --genomics-dir "${GENOMICS_DIR_EFF}" \
-      --parsed-dir "${RUN_DIR}/outputs/reports" \
-      --out-dir "${RUN_DIR}/outputs/genomics" \
-      --tables-dir "${RUN_DIR}/data/tables" \
-      --vouchers "${RUN_DIR}/data/tables/curated_vouchers.csv" \
-      --genomic-tier auto \
-      --figure-a "${RUN_DIR}/outputs/figures/fig06a_genomic_pcoa_tree_concordance.png" \
-      --figure-b "${RUN_DIR}/outputs/figures/fig06b_reticulation_gdi_landscape.png" \
-      --figure-c "${RUN_DIR}/outputs/figures/fig06c_cytonuclear_paralog_cytotype_audit.png" \
-      --run-id "${RUN_ID}" \
-      ${FOCAL_ARGS[@]+"${FOCAL_ARGS[@]}"} \
-      ${INTRASPECIFIC_ARGS[@]+"${INTRASPECIFIC_ARGS[@]}"} \
-      ${GENO_R_DB_ARGS[@]+"${GENO_R_DB_ARGS[@]}"} \
-      ${DEMO_FLAG[@]+"${DEMO_FLAG[@]}"}
-    GENOMIC_STEP07_ARGS=(--genomic-dir "${RUN_DIR}/outputs/genomics")
-  else
-    echo "[Step 06/07] No genomic files staged in data/genomics/ - skipping standalone Step 06"
-  fi
 fi
 
 # ------------------------------------------------------------------------------
 # Step 07: Multi-Evidence Taxonomic Synthesis, Complex Delimitation & Dashboard
 # ------------------------------------------------------------------------------
 if [[ "${START_STEP}" -le 7 ]]; then
+  _t0_s7="$(_pipe_now_sec)"
   echo "[Step 07/07] Running Integrative Taxonomic Synthesis & Complex Delimitation..."
   if [[ -n "${FOCAL_TAXON}" ]]; then
     FOCAL_TAXON_SLUG="$(printf '%s' "${FOCAL_TAXON}" | sed -E 's/[^A-Za-z0-9]+/_/g; s/^_+|_+$//g')"
@@ -306,7 +340,7 @@ if [[ "${START_STEP}" -le 7 ]]; then
     STEP07_FIGURE="${RUN_DIR}/outputs/figures/fig07a_integrative_taxonomic_synthesis.png"
     STEP07_REPORT="${RUN_DIR}/outputs/reports/Packera_Taxonomic_Revision_Summary.md"
   fi
-  Rscript scripts/analysis/07_triage_dashboard_synthesis.R \
+  _pipe_run_rscript scripts/analysis/07_triage_dashboard_synthesis.R \
     --vouchers "${RUN_DIR}/data/tables/curated_vouchers.csv" \
     --harmonics "${RUN_DIR}/data/tables/leaf_efa_harmonics.csv" \
     --morphometrics "${RUN_DIR}/data/tables/morphometric_flags.csv" \
@@ -326,6 +360,7 @@ if [[ "${START_STEP}" -le 7 ]]; then
     "${FOCAL_ARGS[@]}" \
     "${INTRASPECIFIC_ARGS[@]}" \
     "${DEMO_FLAG[@]}"
+  _pipe_record_step_timing "step07_sec" "${_t0_s7}"
 fi
 
 _pipe_finalize_run_metadata

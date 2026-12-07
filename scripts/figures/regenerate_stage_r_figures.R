@@ -324,8 +324,8 @@ for (.src_f in c(
   invisible(TRUE)
 }
 
-main_regen <- function() {
-  opts <- .parse_regen_args()
+main_regen <- function(args = commandArgs(trailingOnly = TRUE)) {
+  opts <- .parse_regen_args(args)
   if (identical(opts$mode, "novel_taxa")) {
     source("scripts/figures/step07_novel_taxa_figures.R")
     nd <- opts$stage_dir
@@ -359,6 +359,9 @@ main_regen <- function() {
   errs <- Filter(function(x) is.character(x) && grepl("^ERR:", x), res)
   if (length(errs) > 0L) {
     for (er in errs) message("[Regen Stage Error] ", er)
+    if (identical(Sys.getenv("PLANTMATICS_WARM_R_WORKER", unset = ""), "1")) {
+      stop(paste(errs, collapse = "; "))
+    }
     quit(save = "no", status = 1L)
   }
   invisible(TRUE)

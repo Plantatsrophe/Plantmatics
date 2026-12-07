@@ -254,6 +254,16 @@ stopifnot(mlpe_f$rho > 0.10, identical(as.numeric(rda_1$msr_p_ibe), as.numeric(r
 stopifnot(exists("persist_step06_to_sqlite", mode = "function"), identical(persist_step06_to_sqlite, persist_step06_genomics_to_sqlite))
 p_df <- data.frame(genetic_sample_id = "NCU00445952", catalogNumber = "NCU00445952", geno_predicted_taxon = "Packera schweinitziana", geno_posterior_prob = 0.98, cytonuclear_discordant = 1L, public_plastome_match = "Packera dubia", public_its_match = "Packera schweinitziana", waxy_lineage_match = "Packera schweinitziana", exsiccatae_key = "fuller|101|2024-06-15", genbank_accession = "OQ123456", coordinateUncertainty = 250.0, is_centroid_or_inst_coord = 1L, coord_quarantine_reason = "county_centroid", typified_basionym = "Senecio robbinsii", concept_synonymy_status = "heterotypic_synonym", is_open_or_hybrid_concept = 1L, stringsAsFactors = FALSE)
 persist_step06_to_sqlite(p_df, run_id = "batch_persist", db_path = {json.dumps(str(db_path))}, demo = FALSE)
+# Step 06 content-addressed memoization cache roundtrip + active run_id SQLite relinking
+if (!exists("compute_step06_phylo_cache_key_r", mode = "function")) source("scripts/analysis/step06_phylo_cache_utils.R")
+Sys.setenv(PLANTMATICS_STEP06_CACHE_DIR = file.path(tmp_p, "s6_cache"))
+ck_s6 <- compute_step06_phylo_cache_key_r(p_df, active_tier = "Tier_1_NextRAD_PopGen", focal_taxon = "Packera schweinitziana")
+s6_src <- file.path(tmp_p, "s6_src"); s6_dst <- file.path(tmp_p, "s6_dst"); dir.create(s6_src, recursive = TRUE, showWarnings = FALSE)
+utils::write.csv(p_df, file.path(s6_src, "genomic_assignments.csv"), row.names = FALSE)
+stopifnot(isTRUE(save_step06_phylo_cache_r(ck_s6, s6_src, persist_df = p_df, demo = FALSE)))
+hit_s6 <- try_restore_step06_phylo_cache_r(ck_s6, s6_dst, run_id = "batch_cache_hit", db_path = {json.dumps(str(db_path))}, demo = FALSE)
+stopifnot(isTRUE(hit_s6$hit), file.exists(file.path(s6_dst, "genomic_assignments.csv")))
+Sys.unsetenv("PLANTMATICS_STEP06_CACHE_DIR")
 cat("STEP06_PIPELINE_ALL_OK\\n")
 """,
                 encoding="utf-8",
@@ -267,6 +277,8 @@ cat("STEP06_PIPELINE_ALL_OK\\n")
                 self.assertEqual(conn_chk.execute("PRAGMA user_version;").fetchone()[0], PLANTMATICS_SCHEMA_USER_VERSION)
                 gs_row = conn_chk.execute("SELECT cytonuclear_discordant, public_plastome_match, public_its_match, waxy_lineage_match, exsiccatae_key, genbank_accession, coordinateUncertainty, is_centroid_or_inst_coord, coord_quarantine_reason, typified_basionym, concept_synonymy_status, is_open_or_hybrid_concept FROM genomic_samples WHERE genetic_sample_id = 'NCU00445952';").fetchone()
                 self.assertEqual((gs_row[0], gs_row[1], gs_row[2], gs_row[3], gs_row[4], gs_row[5], float(gs_row[6]), gs_row[7], gs_row[8], gs_row[9], gs_row[10], gs_row[11]), (1, "Packera dubia", "Packera schweinitziana", "Packera schweinitziana", "fuller|101|2024-06-15", "OQ123456", 250.0, 1, "county_centroid", "Senecio robbinsii", "heterotypic_synonym", 1))
+                n_hit = int(conn_chk.execute("SELECT COUNT(*) FROM genetic_lineage_assignments WHERE run_id = 'batch_cache_hit';").fetchone()[0])
+                self.assertEqual(n_hit, 1)
 
 
 if __name__ == "__main__":

@@ -17,14 +17,16 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 .step05_sdm_source_sibling("step05_sdm_engine_utils.R", ".fit_single_maxent_model", "function")
 .step05_sdm_source_sibling("step05_ecotype_sdm_utils.R", "build_per_ecotype_response_curves", "function")
 
-.sdm_log_effort_offset <- function(eval_coords, tg_coords, bw_km = 45.0) {
-  n_e <- nrow(eval_coords); if (n_e == 0L || is.null(tg_coords) || nrow(tg_coords) < 5L) return(rep(0.0, n_e))
+.sdm_log_effort_offset <- function(eval_coords, tg_coords, bw_km = 45.0, raw_density = FALSE, precomputed_tail_dens = NULL) {
+  n_e <- nrow(eval_coords); if (n_e == 0L || is.null(tg_coords) || nrow(tg_coords) < 5L) return(rep(if (isTRUE(raw_density)) NA_real_ else 0.0, n_e))
   proj <- if (exists(".s05_project_xy_km", mode = "function")) .s05_project_xy_km else function(cm) cbind(as.numeric(cm[, 1L]) * 90.0, as.numeric(cm[, 2L]) * 111.32)
-  xy_t <- proj(tg_coords); xy_t <- xy_t[is.finite(xy_t[, 1L]) & is.finite(xy_t[, 2L]), , drop = FALSE]; if (nrow(xy_t) < 5L) return(rep(0.0, n_e))
+  xy_t <- proj(tg_coords); xy_t <- xy_t[is.finite(xy_t[, 1L]) & is.finite(xy_t[, 2L]), , drop = FALSE]; if (nrow(xy_t) < 5L) return(rep(if (isTRUE(raw_density)) NA_real_ else 0.0, n_e))
   xy_t <- xy_t[!duplicated(paste0(round(xy_t[, 1L], 1), "_", round(xy_t[, 2L], 1))), , drop = FALSE]
   if (nrow(xy_t) > 800L) xy_t <- xy_t[unique(round(seq(1L, nrow(xy_t), length.out = 800L))), , drop = FALSE]
   xy_e <- proj(eval_coords); inv2 <- -0.5 / (max(10.0, as.numeric(bw_km))^2); dens <- rep(NA_real_, n_e)
   for (s_i in seq(1L, n_e, by = 500L)) { ei <- s_i:min(n_e, s_i + 499L); dens[ei] <- rowMeans(exp(inv2 * (outer(xy_e[ei, 1L], xy_t[, 1L], "-")^2 + outer(xy_e[ei, 2L], xy_t[, 2L], "-")^2))) }
+  if (isTRUE(raw_density)) return(dens)
+  if (!is.null(precomputed_tail_dens)) dens <- c(dens, precomputed_tail_dens)
   q05 <- max(1e-12, as.numeric(stats::quantile(dens[is.finite(dens)], 0.05, na.rm = TRUE))); le <- log(pmax(dens, q05)); med <- stats::median(le[is.finite(le)], na.rm = TRUE)
   ifelse(is.finite(le), pmin(3.5, pmax(-3.5, le - med)), 0.0)
 }
@@ -214,6 +216,21 @@ fit_and_project_maxent_sdm_maps <- function(
     df_raw$sdm_prior_weight_01[elig_mask & df_raw$sdm_prior_weight_01 <= 0.0] <- 0.50
   }
 
+  is_intra <- isTRUE(intraspecific_mode) || (length(unique(stats::na.omit(df_raw$species_standardized))) < 2L)
+  grp_vec <- if (is_intra && "analysis_group" %in% names(df_raw)) as.character(df_raw$analysis_group) else as.character(df_raw$species_standardized)
+  grp_vec[is.na(grp_vec) | !nzchar(grp_vec)] <- "Unknown"
+  if (is_intra && "is_edaphic_eligible_coord" %in% names(df_raw)) {
+    ed_ok_sdm <- .sdm_coerce_bool(df_raw$is_edaphic_eligible_coord, n_df)
+    grp_vec[grepl("^Ecotype_[0-9]+_", grp_vec) & !ed_ok_sdm] <- "Unknown"
+  }
+  tbl_elig <- table(grp_vec[elig_mask & grp_vec != "Unknown"])
+  target_groups <- names(tbl_elig[tbl_elig >= 5L])
+  if (length(target_groups) == 0L) target_groups <- names(tbl_elig[tbl_elig >= 2L])
+  if (length(target_groups) == 0L && any(grp_vec != "Unknown")) target_groups <- unique(grp_vec[grp_vec != "Unknown"])
+  if (!is.null(focal_taxon) && nzchar(focal_taxon) && !(focal_taxon %in% target_groups) && sum(df_raw$species_standardized == focal_taxon & elig_mask, na.rm = TRUE) >= 3L) target_groups <- c(focal_taxon, target_groups)
+  if (!is.null(focal_taxon) && focal_taxon %in% target_groups) target_groups <- c(focal_taxon, setdiff(target_groups, focal_taxon))
+  if (length(target_groups) == 0L) return(invisible(NULL))
+
   env_stack <- .build_regional_sdm_raster_stack(df_raw[elig_coord_only, , drop = FALSE], env_dir = env_dir, kept_vars = kept_vars, demo = demo)
   if (!is.null(env_stack) && length(intersect(kept_vars, names(env_stack))) >= 2L) {
     kept_vars <- intersect(kept_vars, names(env_stack))
@@ -252,20 +269,6 @@ fit_and_project_maxent_sdm_maps <- function(
     }
   }
 
-  is_intra <- isTRUE(intraspecific_mode) || (length(unique(stats::na.omit(df_raw$species_standardized))) < 2L)
-  grp_vec <- if (is_intra && "analysis_group" %in% names(df_raw)) as.character(df_raw$analysis_group) else as.character(df_raw$species_standardized)
-  grp_vec[is.na(grp_vec) | !nzchar(grp_vec)] <- "Unknown"
-  if (is_intra && "is_edaphic_eligible_coord" %in% names(df_raw)) {
-    ed_ok_sdm <- .sdm_coerce_bool(df_raw$is_edaphic_eligible_coord, n_df)
-    grp_vec[grepl("^Ecotype_[0-9]+_", grp_vec) & !ed_ok_sdm] <- "Unknown"
-  }
-  tbl_elig <- table(grp_vec[elig_mask & grp_vec != "Unknown"])
-  target_groups <- names(tbl_elig[tbl_elig >= 5L])
-  if (length(target_groups) == 0L) target_groups <- names(tbl_elig[tbl_elig >= 2L])
-  if (length(target_groups) == 0L && any(grp_vec != "Unknown")) target_groups <- unique(grp_vec[grp_vec != "Unknown"])
-  if (!is.null(focal_taxon) && nzchar(focal_taxon) && !(focal_taxon %in% target_groups) && sum(df_raw$species_standardized == focal_taxon & elig_mask, na.rm = TRUE) >= 3L) target_groups <- c(focal_taxon, target_groups)
-  if (!is.null(focal_taxon) && focal_taxon %in% target_groups) target_groups <- c(focal_taxon, setdiff(target_groups, focal_taxon))
-
   block_deg_use <- if (!is.null(srf_res) && is.finite(srf_res$spatial_autocorr_range_km)) max(0.25, min(2.5, as.numeric(srf_res$spatial_autocorr_range_km) / 111.0)) else 0.50
   raster_dir <- file.path(out_dir, "rasters")
   write_prod_rasters <- !(isTRUE(demo) && is_canonical_prod_path(raster_dir))
@@ -273,6 +276,7 @@ fit_and_project_maxent_sdm_maps <- function(
   gdal_deflate <- c("COMPRESS=DEFLATE", "PREDICTOR=2", "ZLEVEL=6")
 
   tg_effort_coords <- as.matrix(df_raw[elig_coord_only, c("longitude", "latitude"), drop = FALSE])
+  bg_dens_shared <- if (!is.null(bg_pool_df) && nrow(bg_pool_df) >= 20L && nrow(tg_effort_coords) >= 5L) .sdm_log_effort_offset(as.matrix(bg_pool_df[, c("longitude", "latitude"), drop = FALSE]), tg_effort_coords, raw_density = TRUE) else NULL
   sdm_kern_cache <- if (nrow(tg_effort_coords) <= 3000L && is.null(bg_pool_df)) .sdm_build_spatial_kern_cache(tg_effort_coords) else NULL
 
   tg_bundles <- list(); fit_tasks <- list()
@@ -294,7 +298,7 @@ fit_and_project_maxent_sdm_maps <- function(
     comb_df <- rbind(pres_df, bg_df); n_bg <- nrow(bg_df)
     p_vec <- c(rep(1L, n_pres), rep(0L, n_bg)); w_vec <- as.numeric(comb_df$sdm_prior_weight_01)
     X_comb_raw <- comb_df[, kept_vars, drop = FALSE]; coords_comb <- as.matrix(comb_df[, c("longitude", "latitude")])
-    off_vec <- if (use_pure_m && nrow(tg_effort_coords) >= 5L) .sdm_log_effort_offset(coords_comb, tg_effort_coords) else rep(0.0, length(p_vec))
+    off_vec <- if (use_pure_m && nrow(tg_effort_coords) >= 5L) .sdm_log_effort_offset(as.matrix(pres_df[, c("longitude", "latitude"), drop = FALSE]), tg_effort_coords, precomputed_tail_dens = bg_dens_shared) else rep(0.0, length(p_vec))
     u_id_comb <- .sdm_map_coords_to_kern(coords_comb, sdm_kern_cache)
     k_folds <- min(5L, max(2L, n_pres))
     block_ids <- if (exists("assign_contiguous_spatial_kmeans_blocks", mode = "function")) {
@@ -338,7 +342,7 @@ fit_and_project_maxent_sdm_maps <- function(
              rf_full = .wrap_rf_bias_zero(.fit_single_srf_binary_model(bd$p_vec, Xtr_rf, fd_f$w_tr, n_trees = 300L, num_threads = job_rf_th), hb), X_full_imp = fd_f$X_tr_imp)
       }
     }
-    fit_res_list <- if (eff_w > 1L) packera_mclapply(seq_along(fit_tasks), run_fit_task, mc.cores = eff_w, mc.preschedule = FALSE) else lapply(seq_along(fit_tasks), run_fit_task)
+    if (eff_w > 1L) gc(FALSE); fit_res_list <- if (eff_w > 1L) packera_mclapply(seq_along(fit_tasks), run_fit_task, mc.cores = eff_w, mc.preschedule = FALSE) else lapply(seq_along(fit_tasks), run_fit_task)
   }
 
   .eval_oof_roc_cbi <- function(p_v, pred_v, w_v, ok_m) {
@@ -415,7 +419,7 @@ fit_and_project_maxent_sdm_maps <- function(
       rchunks <- if (nch > 1L) split(seq_len(n_ok), cut(seq_len(n_ok), breaks = nch, labels = FALSE)) else list(seq_len(n_ok))
       ptasks <- unlist(lapply(names(tg_models), function(tg) lapply(rchunks, function(rc) list(tg = tg, idx = rc))), recursive = FALSE)
       pfn <- function(pt) { nd <- eok[pt$idx, , drop = FALSE]; tm <- tg_models[[pt$tg]]; list(mx = as.numeric(tm$cal_mx$apply(tm$mx_full$predict_cloglog(nd))), rf = as.numeric(tm$cal_rf$apply(tm$rf_full$predict_prob(nd)))) }
-      pres <- if (length(ptasks) >= 2L && max_w > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(ptasks, pfn, mc.cores = min(max_w, length(ptasks)), mc.preschedule = FALSE) else lapply(ptasks, pfn)
+      if (length(ptasks) >= 2L && max_w > 1L) gc(FALSE); pres <- if (length(ptasks) >= 2L && max_w > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(ptasks, pfn, mc.cores = min(max_w, length(ptasks)), mc.preschedule = FALSE) else lapply(ptasks, pfn)
       for (tg in names(tg_models)) {
         mx_ok <- numeric(n_ok); rf_ok <- numeric(n_ok)
         for (pi in seq_along(ptasks)) if (identical(ptasks[[pi]]$tg, tg)) { mx_ok[ptasks[[pi]]$idx] <- pres[[pi]]$mx; rf_ok[ptasks[[pi]]$idx] <- pres[[pi]]$rf }
@@ -424,7 +428,7 @@ fit_and_project_maxent_sdm_maps <- function(
     }
     r_tpl <- terra::rast(env_stack[[1L]])
     .write_tif <- function(r_obj, p_out) {
-      tt <- paste0(p_out, ".tmp.tif"); dir.create(dirname(p_out), recursive = TRUE, showWarnings = FALSE)
+      tt <- sprintf("%s.%d.tmp.tif", p_out, Sys.getpid()); dir.create(dirname(p_out), recursive = TRUE, showWarnings = FALSE)
       tryCatch(terra::writeRaster(r_obj, filename = tt, overwrite = TRUE, gdal = gdal_deflate), error = function(e) terra::writeRaster(r_obj, filename = tt, overwrite = TRUE, gdal = c("COMPRESS=DEFLATE", "ZLEVEL=6")))
       if (file.exists(tt)) file.rename(tt, p_out)
     }

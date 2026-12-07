@@ -380,19 +380,21 @@ def execute_gbif_harvest_loop(harvester_self: Any) -> pd.DataFrame:
                 pass
 
         if usda_stats is not None and bool(harvester_self.usda_county_filter) and "usda_county_status" in df.columns:
+            st_vals = df["usda_county_status"].tolist()
+            ts_a = df["type_status"].tolist() if "type_status" in df.columns else [None] * len(df)
+            ts_b = df["typeStatus"].tolist() if "typeStatus" in df.columns else [None] * len(df)
+            dt_vals = df["determiner_tier"].tolist() if "determiner_tier" in df.columns else [None] * len(df)
+            ex_gold = bool(harvester_self.usda_exempt_gold)
             keep_post: List[bool] = []
-            for _, urow in df.iterrows():
-                st_u = str(urow.get("usda_county_status") or "").strip()
+            for st_raw, raw_ts_a, raw_ts_b, d_raw in zip(st_vals, ts_a, ts_b, dt_vals):
+                st_u = str(st_raw or "").strip() if not pd_mod.isna(st_raw) else ""
                 if st_u not in {"out_of_range", "natureserve_exotic_or_waif"}:
                     keep_post.append(True)
                     continue
-                raw_ts_u = urow.get("type_status")
-                if raw_ts_u is None or pd_mod.isna(raw_ts_u) or not str(raw_ts_u).strip():
-                    raw_ts_u = urow.get("typeStatus")
+                raw_ts_u = raw_ts_b if (raw_ts_a is None or pd_mod.isna(raw_ts_a) or not str(raw_ts_a).strip()) else raw_ts_a
                 t_rank_u, _ = _harv.classify_nomenclatural_type_rank(raw_ts_u)
-                d_tier_u = str(urow.get("determiner_tier") or "").strip()
-                is_ex_u = (t_rank_u >= 1) or (bool(harvester_self.usda_exempt_gold) and d_tier_u == "Tier_1_Gold")
-                if is_ex_u:
+                d_tier_u = str(d_raw or "").strip() if not pd_mod.isna(d_raw) else ""
+                if (t_rank_u >= 1) or (ex_gold and d_tier_u == "Tier_1_Gold"):
                     if st_u == "natureserve_exotic_or_waif":
                         usda_stats["exempt_retained"] = int(usda_stats.get("exempt_retained", 0)) + 1
                     keep_post.append(True)

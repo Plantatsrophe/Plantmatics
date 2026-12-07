@@ -322,13 +322,14 @@ compute_spatial_rf_mems <- function(df, env_vars, n_trees = 500, intraspecific_m
     tpb <- .fit_rf_trio(Xepb, Xapb, ypb, wpb, n_trees, .cmns(nrow(Xepb)), md_cfg, .csf(nrow(Xepb)), rf_th)
     fpb <- assign_spatial_grid_blocks(cpb, block_deg = aci$range_deg, k = 5L, group_vec = ypb); oof_p <- rep(NA_real_, length(fpb)); pbo <- as.character(ypb)
     Xpb_c <- rbind(X_cov_ok[anc_i, bg_cols, drop = FALSE], bg$X_bg[, bg_cols, drop = FALSE]); upf <- sort(unique(fpb))
-    cw <- if (length(upf) >= 2L && nrow(Xpb_c) >= 120L && rf_th > 1L && exists("packera_mclapply", mode = "function")) min(rf_th, length(upf)) else 1L; pft <- max(1L, as.integer(floor(rf_th / cw)))
+    cw <- if (length(upf) >= 2L && nrow(Xpb_c) >= 120L && rf_th > 1L && exists("packera_mclapply", mode = "function")) min(rf_th, length(upf)) else 1L; pft <- if (cw > 1L) 1L else rf_th
     ev_pb <- function(kf) {
       ti <- which(fpb != kf); te <- which(fpb == kf); if (!(length(ti) >= 8L && length(te) >= 1L && length(unique(pbo[ti])) == 2L)) return(NULL)
       fs <- screen_predictors_within_cv_fold(as.data.frame(Xpb_c[ti, , drop = FALSE], check.names = FALSE), bg_cols, intersect(dom_sp$clim_vars, bg_cols), intersect(dom_sp$edaph_vars, bg_cols), intersect(dom_sp$topo_vars, bg_cols), factor(pbo[ti]), cfg$cor_threshold, cfg$vif_threshold, intraspecific_mode)
       pr <- .fit_predict_fold_rf(fs$X_tr_imp, droplevels(ypb[ti]), apply_fold_imputation(as.data.frame(Xpb_c[te, , drop = FALSE], check.names = FALSE), fs$selected_vars, fs$train_medians), wpb[ti], n_trees, .cmns(length(ti)), md_cfg, .csf(length(ti)), pft, 42L + as.integer(kf))
       list(key = paste0("pb_", kf), selected_vars = fs$selected_vars, te_i = te, pres_p = if (is.matrix(pr) && "Presence" %in% colnames(pr)) pr[, "Presence"] else rep(NA_real_, length(te)))
     }
+    if (cw > 1L) gc(FALSE)
     pbr <- if (cw > 1L) packera_mclapply(upf, ev_pb, mc.cores = cw) else lapply(upf, ev_pb)
     for (fr in pbr) if (!is.null(fr)) { fsets[[fr$key]] <- fr$selected_vars; oof_p[fr$te_i] <- fr$pres_p }
     ho_pb <- is.finite(oof_p)
@@ -359,7 +360,7 @@ compute_spatial_rf_mems <- function(df, env_vars, n_trees = 500, intraspecific_m
   aci <- estimate_spatial_autocorrelation_block_size(coords[anc_i, , drop = FALSE], X_ea); n_anc <- length(anc_i); fids <- NULL
   if (requireNamespace("blockCV", quietly = TRUE) && requireNamespace("sf", quietly = TRUE) && n_anc >= 10L) {
     fids <- tryCatch({
-      psf <- sf::st_as_sf(data.frame(longitude = coords[anc_i, 1L], latitude = coords[anc_i, 2L], y = y_anc), coords = c("longitude", "latitude"), crs = 4326)
+      psf <- sf::st_transform(sf::st_as_sf(data.frame(longitude = coords[anc_i, 1L], latitude = coords[anc_i, 2L], y = y_anc), coords = c("longitude", "latitude"), crs = 4326L), 5070L)
       tryCatch(suppressMessages(suppressWarnings(blockCV::cv_spatial(x = psf, column = "y", size = aci$range_m, k = 5, selection = "random", iteration = 10, extend = 0.5, seed = 42L, progress = FALSE, report = FALSE, plot = FALSE)))$folds_ids,
                error = function(e) suppressMessages(suppressWarnings(blockCV::cv_spatial(x = psf, column = "y", k = 5, selection = "random", iteration = 10, extend = 0.5, seed = 42L, progress = FALSE, report = FALSE, plot = FALSE)))$folds_ids)
     }, error = function(e) NULL)
@@ -388,7 +389,7 @@ compute_spatial_rf_mems <- function(df, env_vars, n_trees = 500, intraspecific_m
   oof_p <- rep(NA_character_, n_anc); oof_r <- rep(NA_character_, n_anc); psel <- is_post_selection_ecotype_groups(y_anc, intraspecific_mode, df)
   is_famd_eco <- identical(attr(df_in, "ecotype_engine"), "FAMD_GMM")
   Xca <- as.data.frame(X_cov_ok[anc_i, cv_cand, drop = FALSE], stringsAsFactors = FALSE, check.names = FALSE); ufs <- sort(unique(stats::na.omit(fids)))
-  cvw <- if (length(ufs) >= 2L && n_anc >= 80L && rf_th > 1L && exists("packera_mclapply", mode = "function")) min(rf_th, length(ufs)) else 1L; fth <- max(1L, as.integer(floor(rf_th / cvw)))
+  cvw <- if (length(ufs) >= 2L && n_anc >= 80L && rf_th > 1L && exists("packera_mclapply", mode = "function")) min(rf_th, length(ufs)) else 1L; fth <- if (cvw > 1L) 1L else rf_th
   ev_f <- function(fid) {
     tr <- which(fids != fid); te <- which(fids == fid); if (!(length(tr) >= 4L && length(te) >= 1L && length(unique(y_anc[tr])) >= 2L)) return(NULL)
     yt <- droplevels(y_anc[tr])
@@ -405,6 +406,7 @@ compute_spatial_rf_mems <- function(df, env_vars, n_trees = 500, intraspecific_m
     prm <- .calibrate_small_n_rf_probs(.fit_predict_fold_rf(Xtr_f, yt, Xte_f, wtf, n_trees, .cmns(length(tr)), md_cfg, .csf(length(tr)), fth, 42L + as.integer(fid)), yt, 10L)
     list(key = as.character(fid), selected_vars = fs$selected_vars, te = te, oof_ref = or_f, pr_mat = prm, preds = colnames(prm)[max.col(prm, ties.method = "first")])
   }
+  if (cvw > 1L) gc(FALSE)
   fres <- if (cvw > 1L) packera_mclapply(ufs, ev_f, mc.cores = cvw) else lapply(ufs, ev_f)
   for (fr in fres) if (!is.null(fr)) { fsets[[fr$key]] <- fr$selected_vars; oof_r[fr$te] <- fr$oof_ref; oof_m[fr$te, ] <- 0.0; for (cl in intersect(colnames(fr$pr_mat), clv)) oof_m[fr$te, cl] <- fr$pr_mat[, cl]; oof_p[fr$te] <- fr$preds }
   ho <- !is.na(oof_p) & !is.na(oof_r); mo <- which(is.na(oof_p))

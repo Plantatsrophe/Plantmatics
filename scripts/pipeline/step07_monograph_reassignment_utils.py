@@ -23,6 +23,12 @@ if str(PROJECT_ROOT) not in sys.path:
 from scripts.core.config import resolve_max_workers
 from scripts.core.harvester import standardize_packera_taxon
 from scripts.core.io_utils import atomic_write_csv_rows, open_sqlite_readonly, safe_finite_float
+from scripts.pipeline.step07_monograph_wave_scheduler import (
+    execute_flattened_wave_b2,
+    is_real_subprocess_run,
+    resolve_auto_species_jobs,
+    sort_species_lpt,
+)
 from scripts.pipeline.step07_preflight_eviction_utils import (
     ALLOWED_TREATMENT_SUBTYPES,
     EVICTED_QUARANTINE_SUBTYPES,
@@ -210,35 +216,42 @@ def execute_two_wave_phase_b(
     species_cmds_fn: Callable[..., List[Tuple[str, str, List[str]]]],
     run_batch_fn: Callable[..., int],
     discover_all_fn: Callable[[], List[Tuple[str, int]]],
+    extra_env: Optional[Dict[str, str]] = None,
 ) -> Tuple[int, List[Tuple[str, int]], Path]:
-    """Run Wave B1 (02_complex_triage) -> Barrier Ledger + Rare-Species Rescue -> Wave B2 (03..06)."""
+    """Run LPT Wave B1 (02_complex_triage) -> Barrier Ledger + Rare-Species Rescue -> Flattened LPT Wave B2 (03..06)."""
     ledger_csv = ws / "runs" / parent_run_id / "00_genus_wide" / "monograph_reassignment_ledger.csv"
     if not args.summarize_only:
         build_monograph_reassignment_ledger(
             ws=ws, source_runs=[g1_eff, g2], ledger_csv=ledger_csv, db_path=ro_db_file,
             wave_label="Phase_A", max_workers=eff_threads,
         )
-    sp_jobs = max(1, int(getattr(args, "species_jobs", 1) or 1))
+    sp_jobs = resolve_auto_species_jobs(getattr(args, "species_jobs", 0), eff_threads, max(1, len(qualifying)))
+    real_proc = is_real_subprocess_run()
 
-    def _dispatch_wave(sp_list: Sequence[str], wave_sel: str, ledger_arg: Optional[str], extra_ts: Sequence[str], uniform_prior: bool) -> int:
-        is_par = sp_jobs > 1 and len(sp_list) > 1
-        t_sub = max(1, eff_threads // min(sp_jobs, len(sp_list))) if is_par else args.threads
+    def _dispatch_wave_b1(sp_items: Sequence[Tuple[str, int]], ledger_arg: Optional[str]) -> int:
+        sp_list = [sp for sp, _ in sort_species_lpt(sp_items)]
+        n_conc = min(sp_jobs, len(sp_list)) if (sp_jobs > 1 and len(sp_list) > 1) else 1
+        t_sub = max(1, eff_threads // n_conc) if n_conc > 1 else args.threads
 
         def _one(sp_name: str) -> Tuple[int, Dict[str, str]]:
             sp_pref = f"{parent_run_id}/{slugify_fn(sp_name)}/"
-            all_c = species_cmds_fn(run_script, sp_name, sp_pref, g1_eff, args, t_sub, reassigned_from=ledger_arg, extra_triage_sources=extra_ts)
-            sel = [c for c in all_c if (c[0] == "Stage_2_Complex_Triage") == (wave_sel == "B1")]
-            env_x: Dict[str, str] = {}
-            if is_par:
-                env_x.update({"PLANTMATICS_NO_LATEST_SYMLINK": "1", "PLANTMATICS_MAX_WORKERS": str(t_sub), "PACKERA_MAX_WORKERS": str(t_sub)})
-            if uniform_prior:
-                env_x["PLANTMATICS_STAGE2_UNIFORM_PRIOR"] = "1"
+            all_c = species_cmds_fn(run_script, sp_name, sp_pref, g1_eff, args, t_sub, reassigned_from=ledger_arg, extra_triage_sources=())
+            sel = [c for c in all_c if c[0] == "Stage_2_Complex_Triage"]
+            env_x: Dict[str, str] = dict(extra_env or {})
+            env_x["PLANTMATICS_STAGE2_UNIFORM_PRIOR"] = "1"
+            if n_conc > 1:
+                env_x.update({
+                    "PLANTMATICS_NO_LATEST_SYMLINK": "1",
+                    "PLANTMATICS_OUTER_STAGE_JOBS": str(n_conc),
+                    "PLANTMATICS_MAX_WORKERS": str(t_sub),
+                    "PACKERA_MAX_WORKERS": str(t_sub),
+                })
             st_m: Dict[str, str] = {}
             return run_batch_fn(ws, sp_name, sel, args, st_m, env_x or None), st_m
 
-        if is_par:
-            with ThreadPoolExecutor(max_workers=min(sp_jobs, len(sp_list))) as ex:
-                res_list = list(ex.map(_one, list(sp_list)))
+        if real_proc and n_conc > 1:
+            with ThreadPoolExecutor(max_workers=n_conc) as ex:
+                res_list = list(ex.map(_one, sp_list))
         else:
             res_list = [_one(sp) for sp in sp_list]
         for rc_w, st_m in res_list:
@@ -248,7 +261,7 @@ def execute_two_wave_phase_b(
         return 0
 
     l_arg_b1 = str(ledger_csv) if (ledger_csv.is_file() and ledger_csv.stat().st_size > 0) else None
-    rc_b1 = _dispatch_wave([sp for sp, _ in qualifying], "B1", l_arg_b1, (), uniform_prior=True)
+    rc_b1 = _dispatch_wave_b1(qualifying, l_arg_b1)
     if rc_b1 != 0:
         return rc_b1, qualifying, ledger_csv
 
@@ -271,7 +284,7 @@ def execute_two_wave_phase_b(
             if sp_cand not in cur_set and (nat_n + in_counts.get(sp_cand, 0)) >= int(args.min_vouchers)
         ]
         if rescued:
-            rc_res = _dispatch_wave([sp for sp, _ in rescued], "B1", str(ledger_csv), (), uniform_prior=True)
+            rc_res = _dispatch_wave_b1(rescued, str(ledger_csv))
             if rc_res != 0:
                 return rc_res, qualifying, ledger_csv
             qualifying = sorted(list(qualifying) + rescued, key=lambda kv: kv[0])
@@ -282,7 +295,12 @@ def execute_two_wave_phase_b(
             )
 
     l_arg_b2 = str(ledger_csv) if (ledger_csv.is_file() and ledger_csv.stat().st_size > 0) else None
-    rc_b2 = _dispatch_wave([sp for sp, _ in qualifying], "B2", l_arg_b2, (g1_eff, g2), uniform_prior=False)
+    rc_b2 = execute_flattened_wave_b2(
+        ws=ws, run_script=run_script, parent_run_id=parent_run_id, g1_eff=g1_eff, g2=g2,
+        qualifying=qualifying, args=args, eff_threads=eff_threads, sp_jobs=sp_jobs,
+        statuses=statuses, slugify_fn=slugify_fn, species_cmds_fn=species_cmds_fn,
+        run_batch_fn=run_batch_fn, ledger_arg=l_arg_b2, extra_env=extra_env,
+    )
     return rc_b2, qualifying, ledger_csv
 
 

@@ -121,6 +121,9 @@ def build_parser() -> argparse.ArgumentParser:
         ("--gold-only", "Propagate --gold-only across all stages."),
         ("--skip-harvest", "Reuse canonical Step 01 vouchers and Step 02 segments in Stage 1 without GBIF harvesting."),
         ("--skip-discovery", "Skip Stage 1 when an Eastern NA discovery baseline has already been segmented."),
+        ("--all-stage-figures", "Render 300-DPI PNG plates for all sensitivity stages in addition to primary decision stages."),
+        ("--no-warm-r", "Disable run-scoped ephemeral Warm-R daemon and use cold Rscript processes."),
+        ("--keep-warm-r", "Keep Warm-R daemon alive after completion for interactive reuse."),
         ("--summarize-only", "Skip pipeline execution and compile the cross-stage summary from existing stage folders."),
         ("--dry-run", "Print the six-stage run_pipeline.sh commands and parent directory without executing or writing files."),
     ):
@@ -151,14 +154,16 @@ def _restore_latest_run_symlink(ws: Path, run_id: str) -> None:
 
 
 def _run_one_stage(
-    ws: Path, st_label: str, rid: str, cmd: Sequence[str], force: bool, statuses: Dict[str, str]
+    ws: Path, st_label: str, rid: str, cmd: Sequence[str], force: bool, statuses: Dict[str, str], extra_env: Optional[Dict[str, str]] = None
 ) -> int:
     if not force and stage_is_complete_focal(ws, rid):
         print(f"[Checkpoint Skip] {st_label} ({rid}) already has triage_queue.csv.", flush=True)
         statuses[rid] = "skipped_checkpoint"
         return 0
     print(f"\n=== Executing {st_label} ({rid}) ===", flush=True)
-    sub_env = {**os.environ, "PLANTMATICS_STAGE2_UNIFORM_PRIOR": "1"} if st_label == "Stage_2_Complex_Triage" else None
+    sub_env = ({**os.environ, **(extra_env or {})} if extra_env else None)
+    if st_label == "Stage_2_Complex_Triage":
+        sub_env = {**(sub_env or os.environ), "PLANTMATICS_STAGE2_UNIFORM_PRIOR": "1"}
     proc = subprocess.run(list(cmd), cwd=str(ws), check=False, **({"env": sub_env} if sub_env else {}))
     statuses[rid] = "completed" if proc.returncode == 0 else f"failed_{proc.returncode}"
     if proc.returncode != 0:
@@ -217,55 +222,65 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
     if not args.summarize_only:
         eff_threads = int(args.threads) if (args.threads is not None and int(args.threads) > 0) else resolve_max_workers()
         is_real_subproc = getattr(subprocess.run, "__module__", "") == "subprocess" and not hasattr(subprocess.run, "assert_called")
+        warm_daemon, warm_sock = None, os.environ.get("PLANTMATICS_WARM_R_SOCK", "")
+        if is_real_subproc and not getattr(args, "no_warm_r", False) and not warm_sock and os.environ.get("PLANTMATICS_NO_WARM_R") != "1":
+            try:
+                from scripts.core.r_stage_daemon import WarmRStageDaemon
+                warm_daemon = WarmRStageDaemon(workspace_root=ws, max_workers=3)
+                warm_sock = warm_daemon.start()
+            except Exception:
+                warm_daemon, warm_sock = None, ""
+        base_env: Dict[str, str] = {"PLANTMATICS_DEFER_FIGURES": "1"} if is_real_subproc else {}
+        if warm_sock:
+            base_env["PLANTMATICS_WARM_R_SOCK"] = warm_sock
         mid_names = {"Stage_3_Intraspecific_Clean", "Stage_4_Spatial_Thin_Field_Audit", "Stage_5_Monographer_Gold_Audit"}
-        if eff_threads >= 6 and is_real_subproc:
-            pre_stages = [st for st in stages if st[0] in {"Stage_1_Discovery", "Stage_2_Complex_Triage"}]
-            mid_stages = [st for st in stages if st[0] in mid_names]
-            post_stages = [st for st in stages if st[0] == "Stage_6_Lineage_Diagnosability"]
-            for st_label, rid, cmd in pre_stages:
-                if (rc := _run_one_stage(ws, st_label, rid, cmd, bool(args.force), stage_statuses)) != 0:
-                    return rc
-            pending_mid: List[Tuple[str, str, List[str]]] = []
-            for st_label, rid, cmd in mid_stages:
-                if not args.force and stage_is_complete_focal(ws, rid):
-                    print(f"[Checkpoint Skip] {st_label} ({rid}) already has triage_queue.csv.", flush=True)
-                    stage_statuses[rid] = "skipped_checkpoint"
-                else:
-                    pending_mid.append((st_label, rid, cmd))
-            if len(pending_mid) >= 2:
-                t_per_stage = max(1, eff_threads // len(pending_mid))
-                sub_env = {
-                    **os.environ,
-                    "PLANTMATICS_NO_LATEST_SYMLINK": "1",
-                    "PLANTMATICS_MAX_WORKERS": str(t_per_stage),
-                    "PACKERA_MAX_WORKERS": str(t_per_stage),
-                }
-                for st_label, rid, _ in pending_mid:
-                    print(f"\n=== Executing {st_label} ({rid}) [parallel wave, threads={t_per_stage}] ===", flush=True)
-                with ThreadPoolExecutor(max_workers=min(3, len(pending_mid))) as pool:
-                    futs = [
-                        (st_label, rid, pool.submit(subprocess.run, _override_stage_threads(cmd, t_per_stage), cwd=str(ws), env=sub_env, check=False))
-                        for st_label, rid, cmd in pending_mid
-                    ]
-                    mid_res = [(st_label, rid, fut.result()) for st_label, rid, fut in futs]
-                for st_label, rid, proc in mid_res:
-                    stage_statuses[rid] = "completed" if proc.returncode == 0 else f"failed_{proc.returncode}"
-                for st_label, rid, proc in mid_res:
-                    if proc.returncode != 0:
-                        print(f"[ERROR] {st_label} ({rid}) exited with non-zero status {proc.returncode}.", file=sys.stderr)
-                        return proc.returncode
-            else:
-                for st_label, rid, cmd in pending_mid:
-                    if (rc := _run_one_stage(ws, st_label, rid, cmd, bool(args.force), stage_statuses)) != 0:
+        try:
+            if eff_threads >= 6 and is_real_subproc:
+                pre_stages = [st for st in stages if st[0] in {"Stage_1_Discovery", "Stage_2_Complex_Triage"}]
+                mid_stages = [st for st in stages if st[0] in mid_names]
+                post_stages = [st for st in stages if st[0] == "Stage_6_Lineage_Diagnosability"]
+                for st_label, rid, cmd in pre_stages:
+                    if (rc := _run_one_stage(ws, st_label, rid, cmd, bool(args.force), stage_statuses, base_env)) != 0:
                         return rc
-            for st_label, rid, cmd in post_stages:
-                if (rc := _run_one_stage(ws, st_label, rid, cmd, bool(args.force), stage_statuses)) != 0:
-                    return rc
-                _restore_latest_run_symlink(ws, rid)
-        else:
-            for st_label, rid, cmd in stages:
-                if (rc := _run_one_stage(ws, st_label, rid, cmd, bool(args.force), stage_statuses)) != 0:
-                    return rc
+                pending_mid: List[Tuple[str, str, List[str]]] = []
+                for st_label, rid, cmd in mid_stages:
+                    if not args.force and stage_is_complete_focal(ws, rid):
+                        print(f"[Checkpoint Skip] {st_label} ({rid}) already has triage_queue.csv.", flush=True)
+                        stage_statuses[rid] = "skipped_checkpoint"
+                    else:
+                        pending_mid.append((st_label, rid, cmd))
+                if len(pending_mid) >= 2:
+                    t_per_stage = max(1, eff_threads // len(pending_mid))
+                    sub_env = {**os.environ, **base_env, "PLANTMATICS_NO_LATEST_SYMLINK": "1", "PLANTMATICS_OUTER_STAGE_JOBS": str(len(pending_mid)), "PLANTMATICS_MAX_WORKERS": str(t_per_stage), "PACKERA_MAX_WORKERS": str(t_per_stage)}
+                    for st_label, rid, _ in pending_mid:
+                        print(f"\n=== Executing {st_label} ({rid}) [parallel wave, threads={t_per_stage}] ===", flush=True)
+                    with ThreadPoolExecutor(max_workers=min(3, len(pending_mid))) as pool:
+                        futs = [(st_label, rid, pool.submit(subprocess.run, _override_stage_threads(cmd, t_per_stage), cwd=str(ws), env=sub_env, check=False)) for st_label, rid, cmd in pending_mid]
+                        mid_res = [(st_label, rid, fut.result()) for st_label, rid, fut in futs]
+                    for st_label, rid, proc in mid_res:
+                        stage_statuses[rid] = "completed" if proc.returncode == 0 else f"failed_{proc.returncode}"
+                    for st_label, rid, proc in mid_res:
+                        if proc.returncode != 0:
+                            print(f"[ERROR] {st_label} ({rid}) exited with non-zero status {proc.returncode}.", file=sys.stderr)
+                            return proc.returncode
+                else:
+                    for st_label, rid, cmd in pending_mid:
+                        if (rc := _run_one_stage(ws, st_label, rid, cmd, bool(args.force), stage_statuses, base_env)) != 0:
+                            return rc
+                for st_label, rid, cmd in post_stages:
+                    if (rc := _run_one_stage(ws, st_label, rid, cmd, bool(args.force), stage_statuses, base_env)) != 0:
+                        return rc
+                    _restore_latest_run_symlink(ws, rid)
+            else:
+                for st_label, rid, cmd in stages:
+                    if (rc := _run_one_stage(ws, st_label, rid, cmd, bool(args.force), stage_statuses, base_env or None)) != 0:
+                        return rc
+            if is_real_subproc:
+                from scripts.pipeline.step07_monograph_wave_scheduler import render_primary_monograph_figures_batch
+                try: render_primary_monograph_figures_batch(ws=ws, parent_dir=parent_out_dir, db_path=args.db, eff_threads=eff_threads, all_stage_figures=bool(getattr(args, "all_stage_figures", False)), warm_sock=warm_sock)
+                except Exception as exc_f: print(f"[Focal Batch Figures Note] {exc_f}", file=sys.stderr)
+        finally:
+            if warm_daemon is not None and not getattr(args, "keep_warm_r", False): warm_daemon.stop()
     else:
         stage_statuses.update({rid: "summarize_only" for _, rid, _ in stages})
 

@@ -5,13 +5,10 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 suppressPackageStartupMessages({ for (.pkg in c("Momocs", "RRPP", "vegan", "ggplot2", "dplyr", "readr", "tibble", "optparse")) if (requireNamespace(.pkg, quietly = TRUE)) library(.pkg, character.only = TRUE) })
 .s03_dir <- dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile))))
-for (.sd in list(c("scripts/morphometrics/step03_config_scale_utils.R", "step03_config_scale_utils.R", "load_step03_fourier_config"),
-  c("scripts/morphometrics/pub_figures_utils.R", "pub_figures_utils.R", "generate_step03_pub_figures"),
-  c("scripts/morphometrics/authority_weighting_utils.R", "authority_weighting_utils.R", "compute_authority_precision_weights"),
-  c("scripts/morphometrics/dissected_leaf_utils.R", "dissected_leaf_utils.R", "compute_dissection_index_from_coo"),
-  c("scripts/core/db_utils.R", file.path("..", "core", "db_utils.R"), "persist_step03_to_sqlite"),
-  c("scripts/morphometrics/step03_ect_traits_utils.R", "step03_ect_traits_utils.R", "fit_and_project_otu_ect_pca"),
-  c("scripts/morphometrics/step03_phase_and_ect_utils.R", "step03_phase_and_ect_utils.R", "optimize_upright_efa_phase_r"),
+for (.sd in list(c("scripts/morphometrics/step03_config_scale_utils.R", "step03_config_scale_utils.R", "load_step03_fourier_config"), c("scripts/morphometrics/pub_figures_utils.R", "pub_figures_utils.R", "generate_step03_pub_figures"),
+  c("scripts/morphometrics/authority_weighting_utils.R", "authority_weighting_utils.R", "compute_authority_precision_weights"), c("scripts/morphometrics/dissected_leaf_utils.R", "dissected_leaf_utils.R", "compute_dissection_index_from_coo"),
+  c("scripts/core/db_utils.R", file.path("..", "core", "db_utils.R"), "persist_step03_to_sqlite"), c("scripts/morphometrics/step03_ect_traits_utils.R", "step03_ect_traits_utils.R", "fit_and_project_otu_ect_pca"),
+  c("scripts/morphometrics/step03_leaf_cache_utils.R", "step03_leaf_cache_utils.R", "step03_cached_ect_extract_r"), c("scripts/morphometrics/step03_phase_and_ect_utils.R", "step03_phase_and_ect_utils.R", "optimize_upright_efa_phase_r"),
   c("scripts/morphometrics/fourier_parallel_utils.R", "fourier_parallel_utils.R", "align_contour_horizontal_xax"))) {
   if (!exists(.sd[3L], mode = "function")) for (.p in c(.sd[1L], file.path(.s03_dir, .sd[2L]))) if (!is.na(.p) && nzchar(.p) && file.exists(.p)) { source(.p); break }
 }
@@ -287,11 +284,20 @@ run_fourier_extraction <- function(opts) {
   fac_df <- .populate_step03_unboxed_scale(fac_df, coo_list, centsize_fn = compute_centsize_robust)
   message(sprintf("Assembled %d valid QC-passing contours for Elliptic Fourier Analysis & ECT.", length(coo_list)))
 
-  # 3. Dynamic Harmonic Power Calibration & Homologized EFA
+  # 3. Dynamic Harmonic Power Calibration & Homologized EFA (with Tier-A Leaf Cache)
   eff_min_h <- if (isTRUE(f_cfg$cohort_adaptive_mode)) f_cfg$min_harmonics else f_cfg$harmonics; eff_max_h <- if (isTRUE(f_cfg$cohort_adaptive_mode)) f_cfg$max_harmonics else f_cfg$harmonics
   cal_fn <- function(o = NULL, harm_mat = NULL, nb_h = f_cfg$harmonics) verify_harmonic_power_calibration(o, harm_mat = harm_mat, nb_h = nb_h, min_h = eff_min_h, max_h = eff_max_h, target_power = f_cfg$target_harmonic_power)
+  non_jordan_mask <- rep(FALSE, nrow(fac_df))
+  if ("n_lamina_components" %in% names(fac_df)) non_jordan_mask <- non_jordan_mask | (!is.na(fac_df$n_lamina_components) & as.integer(fac_df$n_lamina_components) > 1L)
+  if ("enclosed_void_frac" %in% names(fac_df)) { ev <- suppressWarnings(as.numeric(fac_df$enclosed_void_frac)); non_jordan_mask <- non_jordan_mask | (!is.na(ev) & is.finite(ev) & ev > 0.020) }
+  if ("qc_flag_reason" %in% names(fac_df)) non_jordan_mask <- non_jordan_mask | (!is.na(fac_df$qc_flag_reason) & grepl("ENCLOSED_INTERLOBE_VOID|MULTI_COMPONENT_PINNAE", toupper(trimws(as.character(fac_df$qc_flag_reason)))))
   efa_ok <- FALSE; harm_mat <- out_obj <- ef_res <- h_prof <- NULL; h_opt <- max(eff_min_h, min(eff_max_h, as.integer(f_cfg$harmonics)))
-  if (requireNamespace("Momocs", quietly = TRUE)) {
+  if (!isTRUE(f_cfg$cohort_adaptive_mode) && exists("step03_run_cached_efa_r", mode = "function") && !is.null(.step03_resolve_leaf_cache_dir(opts$contours_dir))) {
+    harmonic_names <- as.vector(outer(c("A", "B", "C", "D"), seq_len(h_opt), function(x, y) paste0(x, y)))
+    harm_mat <- step03_run_cached_efa_r(coo_list, fac_df, h_opt, non_jordan_mask, opts$contours_dir, compute_efourier_coords_pure)
+    h_opt <- cal_fn(harm_mat = harm_mat, nb_h = h_opt); h_prof <- attr(h_opt, "harmonic_power_profile"); efa_ok <- TRUE
+  }
+  if (!efa_ok && requireNamespace("Momocs", quietly = TRUE)) {
     if (length(coo_list) >= 32L && exists("run_parallel_momocs_efa", mode = "function") && exists("resolve_packera_workers", mode = "function") && resolve_packera_workers(64L) > 1L) {
       p_efa <- tryCatch(run_parallel_momocs_efa(coo_list, fac_df, f_cfg$harmonics, cal_fn), error = function(e) NULL)
       if (!is.null(p_efa$harm_mat)) { out_obj <- p_efa$out_obj; fac_df <- p_efa$fac_df; h_opt <- p_efa$h_opt; h_prof <- attr(h_opt, "harmonic_power_profile"); ef_res <- p_efa$ef_res; harm_mat <- p_efa$harm_mat; efa_ok <- TRUE; harmonic_names <- as.vector(outer(c("A", "B", "C", "D"), seq_len(h_opt), function(x, y) paste0(x, y))) }
@@ -300,8 +306,7 @@ run_fourier_extraction <- function(opts) {
       cs_v <- tryCatch(Momocs::coo_centsize(out_obj), error = function(e) NULL)
       if (!is.null(cs_v) && length(cs_v) == nrow(fac_df)) {
         cal_ok <- if ("is_calibrated_mm" %in% names(fac_df)) (!is.na(fac_df$is_calibrated_mm) & as.logical(fac_df$is_calibrated_mm)) else rep(TRUE, nrow(fac_df))
-        fac_df$centroid_size <- ifelse(cal_ok, round(as.numeric(cs_v), 4), NA_real_)
-        fac_df$log_centsize <- ifelse(cal_ok & !is.na(fac_df$centroid_size) & fac_df$centroid_size > 0, round(log10(fac_df$centroid_size), 6), NA_real_)
+        fac_df$centroid_size <- ifelse(cal_ok, round(as.numeric(cs_v), 4), NA_real_); fac_df$log_centsize <- ifelse(cal_ok & !is.na(fac_df$centroid_size) & fac_df$centroid_size > 0, round(log10(fac_df$centroid_size), 6), NA_real_)
         fac_df <- .populate_step03_unboxed_scale(fac_df, cs_px_override = ifelse(!cal_ok, as.numeric(cs_v), NA_real_))
       }
       out_obj <- Momocs::coo_center(out_obj) %>% Momocs::coo_scale(); h_opt <- cal_fn(out_obj, nb_h = f_cfg$harmonics); h_prof <- attr(h_opt, "harmonic_power_profile"); harmonic_names <- as.vector(outer(c("A", "B", "C", "D"), seq_len(h_opt), function(x, y) paste0(x, y)))
@@ -315,13 +320,8 @@ run_fourier_extraction <- function(opts) {
     harm_mat <- do.call(rbind, h_l); colnames(harm_mat) <- harmonic_names
   }
   if (all(harmonic_names %in% colnames(harm_mat))) harm_mat <- harm_mat[, harmonic_names, drop = FALSE] else if (ncol(harm_mat) == length(harmonic_names)) colnames(harm_mat) <- harmonic_names
-
-  non_jordan_mask <- rep(FALSE, nrow(fac_df))
-  if ("n_lamina_components" %in% names(fac_df)) non_jordan_mask <- non_jordan_mask | (!is.na(fac_df$n_lamina_components) & as.integer(fac_df$n_lamina_components) > 1L)
-  if ("enclosed_void_frac" %in% names(fac_df)) { ev <- suppressWarnings(as.numeric(fac_df$enclosed_void_frac)); non_jordan_mask <- non_jordan_mask | (!is.na(ev) & is.finite(ev) & ev > 0.020) }
-  if ("qc_flag_reason" %in% names(fac_df)) non_jordan_mask <- non_jordan_mask | (!is.na(fac_df$qc_flag_reason) & grepl("ENCLOSED_INTERLOBE_VOID|MULTI_COMPONENT_PINNAE", toupper(trimws(as.character(fac_df$qc_flag_reason)))))
   if (any(non_jordan_mask)) harm_mat[which(non_jordan_mask), ] <- NA_real_
-  if (exists("optimize_upright_efa_phase_r", mode = "function")) harm_mat <- optimize_upright_efa_phase_r(harm_mat)$coe
+  if (!isTRUE(attr(harm_mat, "efa_phase_unwound")) && exists("optimize_upright_efa_phase_r", mode = "function")) harm_mat <- optimize_upright_efa_phase_r(harm_mat)$coe
   if (!is.null(ef_res$coe)) { ef_res$coe <- harm_mat; ef_res$fac <- fac_df }
 
   if (!is.null(vouchers_df) && "catalogNumber" %in% names(vouchers_df)) {
@@ -357,7 +357,7 @@ run_fourier_extraction <- function(opts) {
   } else leaf_harm_mat <- harm_mat
   efa_df <- cbind(fac_df, as.data.frame(leaf_harm_mat)); efa_df$efd_harmonic_opt <- as.integer(h_opt)
   for (scol in c("sym_var", "asym_var", "pct_asymmetry", "harmonic_roughness", "is_contour_outlier", "leaf_quality_weight")) if (scol %in% names(sym_res$df)) efa_df[[scol]] <- sym_res$df[[scol]]
-  ect_ext <- if (exists("extract_step03_leaf_ect_vectors", mode = "function")) extract_step03_leaf_ect_vectors(coo_list, efa_df, masks_dir = opts$masks_dir, num_thresh = 32L, num_dirs = 360L) else NULL; ect_attrs <- list()
+  ect_ext <- if (exists("step03_cached_ect_extract_r", mode = "function")) step03_cached_ect_extract_r(coo_list, efa_df, masks_dir = opts$masks_dir, contours_dir = opts$contours_dir, num_thresh = 32L, num_dirs = 360L) else if (exists("extract_step03_leaf_ect_vectors", mode = "function")) extract_step03_leaf_ect_vectors(coo_list, efa_df, masks_dir = opts$masks_dir, num_thresh = 32L, num_dirs = 360L) else NULL; ect_attrs <- list()
   if (!is.null(ect_ext) && is.matrix(ect_ext$ect_mat) && nrow(ect_ext$ect_mat) == nrow(efa_df)) {
     efa_df$ect_lobe_complexity <- ect_ext$complexity; efa_df$ect_lobe_symmetry <- ect_ext$lobe_sym; if (!is.null(ect_ext$bilateral_asym)) efa_df$ect_bilateral_asym <- ect_ext$bilateral_asym
     ect_attrs <- list(ect_sym_mats = ect_ext$ect_sym_mats, ect_sym_vecs = ect_ext$sym_vecs, ect_sym_dim = ect_ext$ect_sym_dim)
@@ -493,5 +493,4 @@ run_fourier_extraction <- function(opts) {
   tryCatch({ if (!exists("generate_step03_pub_figures", mode = "function") && exists("packera_source_once", mode = "function")) packera_source_once("scripts/morphometrics/pub_figures_utils.R", "generate_step03_pub_figures", self_dirs = .s03_dir); if (exists("generate_step03_pub_figures", mode = "function")) generate_step03_pub_figures(efa_df, specimen_df, harm_mat, pca_fit, opts$figures_dir, opts$output, pca_fit) }, error = function(e) warning("Step 03 publication figures warning: ", e$message))
   invisible(efa_df)
 }
-
 if (sys.nframe() == 0) run_fourier_extraction(parse_args_robust())

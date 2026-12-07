@@ -79,6 +79,29 @@ load_public_packera_backbone <- function(raw_geno_dir) {
     return(list(has_backbone = FALSE, trees = empty_trees, reltime_trees = list(),
                 phytop_tables = list(), tree_files_found = character(0), tree_rogue_audit_df = .empty_rogue_audit_df()))
   }
+  all_gf <- sort(list.files(raw_geno_dir, full.names = TRUE, recursive = TRUE))
+  pub_f <- all_gf[grepl("^public_packera_", basename(all_gf), ignore.case = TRUE)]
+  bb_sig <- if (length(pub_f) > 0L) {
+    fi <- file.info(pub_f)
+    paste(c(normalizePath(raw_geno_dir, winslash = "/", mustWork = FALSE), sprintf("%s:%s:%s", basename(pub_f), fi$size, as.integer(fi$mtime))), collapse = "|")
+  } else normalizePath(raw_geno_dir, winslash = "/", mustWork = FALSE)
+  if (!exists(".public_backbone_rds_cache", envir = .GlobalEnv, inherits = FALSE)) {
+    assign(".public_backbone_rds_cache", new.env(hash = TRUE, parent = emptyenv()), envir = .GlobalEnv)
+  }
+  bb_mc <- get(".public_backbone_rds_cache", envir = .GlobalEnv, inherits = FALSE)
+  bb_hit <- get0(bb_sig, envir = bb_mc, inherits = FALSE)
+  if (!is.null(bb_hit)) return(bb_hit)
+  bb_rds <- ""
+  if (length(pub_f) > 0L && requireNamespace("digest", quietly = TRUE) && exists(".step06_resolve_cache_subdir", mode = "function")) {
+    c_sub <- .step06_resolve_cache_subdir("genomics_supermatrix", raw_geno_dir = raw_geno_dir, demo = FALSE)
+    if (!is.null(c_sub)) {
+      bb_rds <- file.path(c_sub, paste0("public_backbone_", substr(digest::digest(bb_sig, algo = "sha256", serialize = FALSE), 1L, 20L), ".rds"))
+      if (file.exists(bb_rds)) {
+        disk_hit <- tryCatch(readRDS(bb_rds), error = function(e) NULL)
+        if (is.list(disk_hit) && !is.null(disk_hit$trees)) { assign(bb_sig, disk_hit, envir = bb_mc); return(disk_hit) }
+      }
+    }
+  }
   tree_map <- c(
     MO = "public_packera_MO_Astral_lpp.tre",
     ASTRALPro = "public_packera_ASTRALPro_Astral_lpp.tre",
@@ -94,7 +117,6 @@ load_public_packera_backbone <- function(raw_geno_dir) {
       trees[[nm]] <- .read_clean_public_tree(p)
     }
   }
-  all_gf <- sort(list.files(raw_geno_dir, full.names = TRUE, recursive = TRUE))
   pt_files <- all_gf[grepl("^public_packera_PhyTop_.*\\.(tsv|csv)$", basename(all_gf), ignore.case = TRUE)]
   phytop_tables <- list()
   for (pf in pt_files) {
@@ -112,8 +134,15 @@ load_public_packera_backbone <- function(raw_geno_dir) {
   }
   qc <- .screen_public_backbone_trees_bundle(trees, found_files, phytop_tables, all_gf, .read_clean_public_tree)
   has_bb <- any(vapply(qc$trees, function(x) !is.null(x), logical(1L)))
-  list(has_backbone = isTRUE(has_bb), trees = qc$trees, reltime_trees = qc$reltime_trees,
-       phytop_tables = qc$phytop_tables, tree_files_found = unname(found_files), tree_rogue_audit_df = qc$audit_df)
+  out_bb <- list(has_backbone = isTRUE(has_bb), trees = qc$trees, reltime_trees = qc$reltime_trees,
+                 phytop_tables = qc$phytop_tables, tree_files_found = unname(found_files), tree_rogue_audit_df = qc$audit_df)
+  assign(bb_sig, out_bb, envir = bb_mc)
+  if (nzchar(bb_rds) && isTRUE(has_bb)) {
+    dir.create(dirname(bb_rds), recursive = TRUE, showWarnings = FALSE)
+    tp <- sprintf("%s.%d.tmp", bb_rds, Sys.getpid())
+    tryCatch({ saveRDS(out_bb, tp, compress = FALSE); file.rename(tp, bb_rds) }, error = function(e) tryCatch(unlink(tp), error = function(e2) NULL))
+  }
+  out_bb
 }
 
 select_backbone_guided_outgroup <- function(uniq_taxa, p_dist, backbone = NULL) {

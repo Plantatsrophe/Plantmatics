@@ -270,6 +270,13 @@ def init_db_schema(conn: sqlite3.Connection) -> None:
                 or "voucher_historical_concepts" not in existing_objs
             ):
                 ensure_historical_concept_tables(conn)
+            has_om_idx = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_otu_morphometrics_run_species';"
+            ).fetchone()
+            if has_om_idx is None:
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_otu_morphometrics_run_species ON otu_morphometrics(run_id, species_standardized);"
+                )
             conn.execute("PRAGMA foreign_keys = ON;")
             return
 

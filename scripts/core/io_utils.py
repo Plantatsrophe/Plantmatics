@@ -10,12 +10,33 @@ import os
 import shutil
 import sqlite3
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional, Sequence, Union
+
+_ORIG_URLOPEN = urllib.request.urlopen
+_HTTP_TLS = threading.local()
+
+
+def _get_pooled_requests_session() -> Any:
+    """Return a thread-local persistent requests.Session with HTTP keep-alive pooling, or None."""
+    sess = getattr(_HTTP_TLS, "session", None)
+    if sess is not None:
+        return sess
+    try:
+        import requests
+        sess = requests.Session()
+        adapter = requests.adapters.HTTPAdapter(pool_connections=16, pool_maxsize=16)
+        sess.mount("http://", adapter)
+        sess.mount("https://", adapter)
+        _HTTP_TLS.session = sess
+        return sess
+    except Exception:
+        return None
 
 _NA_FLOAT_TOKENS = frozenset({"", "na", "nan", "none", "null"})
 
@@ -192,9 +213,28 @@ def http_request_bytes(
     req_headers: dict[str, str] = {"User-Agent": user_agent}
     if headers:
         req_headers.update({str(k): str(v) for k, v in headers.items()})
+    use_pooled = (
+        opener is None
+        and not strip_cross_host_auth
+        and urllib.request.urlopen is _ORIG_URLOPEN
+        and str(url).startswith(("http://", "https://"))
+    )
+    sess = _get_pooled_requests_session() if use_pooled else None
     last_err: Optional[Exception] = None
     for attempt in range(max(1, int(retries))):
         try:
+            if sess is not None:
+                with sess.request("POST" if data is not None else "GET", url, data=data, headers=req_headers, timeout=timeout, stream=(dest is not None)) as r_resp:
+                    if r_resp.status_code >= 400:
+                        raise urllib.error.HTTPError(url, r_resp.status_code, r_resp.reason or "", r_resp.headers, None)  # type: ignore[arg-type]
+                    if dest is not None:
+                        with open(dest, "wb") as out:
+                            for chunk in r_resp.iter_content(chunk_size=65536):
+                                if chunk:
+                                    out.write(chunk)
+                        return b""
+                    raw = r_resp.content
+                return gzip.decompress(raw) if (gunzip and raw[:2] == b"\x1f\x8b") else raw
             req = urllib.request.Request(url, data=data, headers=req_headers, method="POST" if data is not None else "GET")
             with open_fn(req, timeout=timeout) as resp:
                 if dest is not None:

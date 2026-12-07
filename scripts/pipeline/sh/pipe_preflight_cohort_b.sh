@@ -68,41 +68,62 @@ if (reuse_canonical or start_step_val >= 2) and (usda_filter_arg == 'true' or ha
 if non_demo_pf and Path(target_db_path).is_file() and not df.empty:
     try:
         from scripts.core.taxonomy_authority import reconcile_cross_taxon_exsiccatae_with_db
-        conn_rec_pf = get_db_connection(db_path=target_db_path, init_schema=False, workspace_root=root_data.parent)
+        conn_ro_pf = get_db_connection(db_path=target_db_path, init_schema=False, read_only=True, workspace_root=root_data.parent)
+        _upd_rows = []
+        _sync_cols = []
         try:
             if 'exsiccatae_key' in df.columns:
-                df = reconcile_cross_taxon_exsiccatae_with_db(df, conn_rec_pf, standardize_fn=standardize_packera_taxon)
-            # Persist refreshed USDA range and exsiccatae conflict fields back onto SQLite vouchers
-            _v_cols_upd = {r[1] for r in conn_rec_pf.execute('PRAGMA table_info(vouchers)').fetchall()}
+                df = reconcile_cross_taxon_exsiccatae_with_db(df, conn_ro_pf, standardize_fn=standardize_packera_taxon)
+            _v_cols_upd = {r[1] for r in conn_ro_pf.execute('PRAGMA table_info(vouchers)').fetchall()}
             _sync_cols = [c for c in ('usda_symbol', 'usda_county_status', 'exsiccatae_taxonomic_conflict', 'exsiccatae_gold_taxon') if c in _v_cols_upd and c in df.columns]
             if _sync_cols and 'catalogNumber' in df.columns:
-                _q2 = chr(39) * 2
-                _set_expr = ', '.join(f'{c} = COALESCE(NULLIF(?, {_q2}), {c})' if c != 'exsiccatae_taxonomic_conflict' else f'{c} = MAX(COALESCE({c}, 0), ?)' for c in _sync_cols)
-                _upd_rows = []
-                for _, _ur in df.iterrows():
-                    if str(_ur.get('is_reassigned_inbound') or '').strip().lower() in ('1', 'true', 't', 'yes'):
+                _cats_col = df['catalogNumber'].fillna('').astype(str).str.strip().tolist()
+                _inb_col = df['is_reassigned_inbound'].fillna('').astype(str).str.strip().str.lower().tolist() if 'is_reassigned_inbound' in df.columns else [''] * len(df)
+                _cand_cats = sorted({c for c, fl in zip(_cats_col, _inb_col) if c and fl not in ('1', 'true', 't', 'yes')})
+                _cur_db_map = {}
+                for _i0 in range(0, len(_cand_cats), 900):
+                    _ch = _cand_cats[_i0:_i0 + 900]
+                    _ph = ','.join('?' for _ in _ch)
+                    for _er in conn_ro_pf.execute(f"SELECT catalogNumber, {', '.join(_sync_cols)} FROM vouchers WHERE catalogNumber IN ({_ph})", _ch).fetchall():
+                        _cur_db_map[str(_er[0]).strip()] = tuple(_er[1:])
+                _col_lists = [df[_sc].tolist() for _sc in _sync_cols]
+                for _idx, (_cat_u, _inb_u) in enumerate(zip(_cats_col, _inb_col)):
+                    if not _cat_u or _inb_u in ('1', 'true', 't', 'yes'):
                         continue
-                    _cat_u = str(_ur.get('catalogNumber') or '').strip()
-                    if not _cat_u:
+                    _cur_t = _cur_db_map.get(_cat_u)
+                    if _cur_t is None:
                         continue
-                    _vals_u = []
-                    for _sc in _sync_cols:
-                        _v = _ur.get(_sc)
+                    _vals_u, _changed = [], False
+                    for _ci, _sc in enumerate(_sync_cols):
+                        _v = _col_lists[_ci][_idx]
+                        _old = _cur_t[_ci]
                         if _sc == 'exsiccatae_taxonomic_conflict':
-                            _vals_u.append(1 if (_v is True or str(_v).strip().lower() in ('true', '1', 't', 'yes')) else 0)
+                            _nv = 1 if (_v is True or str(_v).strip().lower() in ('true', '1', 't', 'yes')) else 0
+                            _ov = int(_old) if _old is not None else 0
+                            if max(_ov, _nv) != _ov:
+                                _changed = True
+                            _vals_u.append(_nv)
                         else:
                             _sv = '' if (_v is None or (isinstance(_v, float) and math.isnan(_v))) else str(_v).strip()
-                            _vals_u.append('' if _sv in ('None', 'nan') else _sv)
-                    _vals_u.append(_cat_u)
-                    _upd_rows.append(tuple(_vals_u))
-                if _upd_rows:
-                    conn_rec_pf.executemany(
-                        f'UPDATE vouchers SET {_set_expr} WHERE catalogNumber = ?',
-                        _upd_rows,
-                    )
-                    conn_rec_pf.commit()
+                            _sv = '' if _sv in ('None', 'nan') else _sv
+                            _osv = '' if _old is None else str(_old).strip()
+                            if _sv and _sv != _osv:
+                                _changed = True
+                            _vals_u.append(_sv)
+                    if _changed:
+                        _vals_u.append(_cat_u)
+                        _upd_rows.append(tuple(_vals_u))
         finally:
-            conn_rec_pf.close()
+            conn_ro_pf.close()
+        if _upd_rows and _sync_cols:
+            _q2 = chr(39) * 2
+            _set_expr = ', '.join(f'{c} = COALESCE(NULLIF(?, {_q2}), {c})' if c != 'exsiccatae_taxonomic_conflict' else f'{c} = MAX(COALESCE({c}, 0), ?)' for c in _sync_cols)
+            conn_rec_pf = get_db_connection(db_path=target_db_path, init_schema=False, workspace_root=root_data.parent)
+            try:
+                conn_rec_pf.executemany(f'UPDATE vouchers SET {_set_expr} WHERE catalogNumber = ?', _upd_rows)
+                conn_rec_pf.commit()
+            finally:
+                conn_rec_pf.close()
     except Exception:
         pass
 
@@ -175,46 +196,23 @@ if focal_raw:
 
             comp_file = next((p for p in comp_candidates if p.is_file() and p.stat().st_size > 0), None)
             aff_file = next((p for p in aff_candidates if p.is_file() and p.stat().st_size > 0), None)
-            aff_strong = set()
-            if aff_file is not None:
-                adf = pd.read_csv(aff_file, low_memory=False)
-                sp_a_col = 'species_standardized' if 'species_standardized' in adf.columns else ('taxon' if 'taxon' in adf.columns else None)
-                if sp_a_col is not None:
-                    adf['taxon_std'] = adf[sp_a_col].apply(standardize_packera_taxon)
-                    frow = adf[adf['taxon_std'] == focal_taxon]
-                    if not frow.empty:
-                        for col in adf.columns:
-                            if col in ('species_standardized', 'taxon', 'taxon_std'): continue
-                            col_std = standardize_packera_taxon(col)
-                            if isinstance(col_std, str) and col_std.startswith('Packera ') and col_std != focal_taxon:
-                                try:
-                                    if float(frow[col].iloc[0]) >= max(0.15, min_affinity_val): aff_strong.add(col_std); discovered_neighbors.append(col_std)
-                                except Exception: pass
-            if comp_file is not None:
-                cdf = pd.read_csv(comp_file, low_memory=False)
-                sp_c_col = 'species_standardized' if 'species_standardized' in cdf.columns else ('taxon' if 'taxon' in cdf.columns else None)
-                if sp_c_col is not None and 'consensus_complex_id' in cdf.columns:
-                    cdf['taxon_std'] = cdf[sp_c_col].apply(standardize_packera_taxon)
-                    focal_rows = cdf[cdf['taxon_std'] == focal_taxon]
-                    if not focal_rows.empty:
-                        f_cid = focal_rows['consensus_complex_id'].iloc[0]
-                        same_c = [col_std for col_std in cdf[(cdf['consensus_complex_id'] == f_cid) & (cdf['taxon_std'] != focal_taxon)]['taxon_std'].tolist() if isinstance(col_std, str) and col_std.startswith('Packera ') and col_std != focal_taxon and (aff_file is None or col_std in aff_strong)]
-                        discovered_neighbors.extend(same_c)
-            if not discovered_neighbors:
-                nf = next((p for p in neigh_candidates if p.is_file() and p.stat().st_size > 0), None)
-                if nf is not None:
-                    discovered_neighbors = [
-                        col_std
-                        for line in nf.read_text(encoding='utf-8').splitlines()
-                        if line.strip()
-                        for col_std in (standardize_packera_taxon(line.strip()),)
-                        if isinstance(col_std, str) and col_std.startswith('Packera ') and col_std != focal_taxon
-                    ]
+            neigh_file = next((p for p in neigh_candidates if p.is_file() and p.stat().st_size > 0), None)
+            from scripts.core.step01_neighbor_calibration import select_calibrated_complex_neighbors
+            max_auto_n = int(os.environ.get('PLANTMATICS_MAX_AUTO_NEIGHBORS', '5') or 5)
+            discovered_neighbors = select_calibrated_complex_neighbors(
+                focal_taxon,
+                aff_file=aff_file,
+                comp_file=comp_file,
+                neigh_file=neigh_file,
+                min_affinity_val=min_affinity_val,
+                exclude_taxa=exclude_taxa,
+                max_auto_neighbors=max_auto_n,
+                standardize_fn=standardize_packera_taxon,
+            )
             if discovered_neighbors:
-                disc_set = {t for t in discovered_neighbors if isinstance(t, str) and t.startswith('Packera ') and t != NOVEL_SPECIES_LABEL} - exclude_taxa - {focal_taxon}
-                if disc_set:
-                    outgroup_taxa = [t for t in outgroup_taxa if t in disc_set] or sorted(disc_set)
-                    print(f'[Auto-Neighbors] Empirical complex & affinity neighbors for {focal_taxon}: {outgroup_taxa}')
+                disc_set = set(discovered_neighbors)
+                outgroup_taxa = [t for t in discovered_neighbors if t in set(outgroup_taxa)] or list(discovered_neighbors)
+                print(f'[Auto-Neighbors] Empirical complex & affinity neighbors for {focal_taxon}: {outgroup_taxa}')
 
         outgroup_dfs, outgroup_counts, outgroup_tiers = select_cascading_outgroup_anchors(
             df,
@@ -270,17 +268,19 @@ if spatial_thin_km > 0.0 and 'catalogNumber' in subset_df.columns:
                 try:
                     _hdf = pd.read_csv(_cand_h, low_memory=False)
                     if 'catalogNumber' in _hdf.columns:
-                        for _, _hr in _hdf.iterrows():
-                            _hc = str(_hr.get('catalogNumber') or '').strip()
+                        _hc_l = _hdf['catalogNumber'].fillna('').astype(str).str.strip().tolist()
+                        _er_l = _hdf['ecotype_regime'].fillna('').astype(str).str.strip().tolist() if 'ecotype_regime' in _hdf.columns else [''] * len(_hdf)
+                        _ro_l = _hdf['is_rock_outcrop'].fillna('').astype(str).str.strip().str.lower().tolist() if 'is_rock_outcrop' in _hdf.columns else [''] * len(_hdf)
+                        _lo_l = _hdf['lithic_outcrop_index'].tolist() if 'lithic_outcrop_index' in _hdf.columns else [None] * len(_hdf)
+                        for _hc, _er, _ro, _lo in zip(_hc_l, _er_l, _ro_l, _lo_l):
                             if not _hc or _hc in _hab_map:
                                 continue
-                            _er = str(_hr.get('ecotype_regime') or '').strip()
                             if _er.startswith('Ecotype_'):
                                 _hab_map[_hc] = _er
-                            elif str(_hr.get('is_rock_outcrop') or '').strip().lower() in ('true', '1', 't', 'yes'):
+                            elif _ro in ('true', '1', 't', 'yes'):
                                 _hab_map[_hc] = 'azonal_outcrop'
-                            elif 'lithic_outcrop_index' in _hdf.columns and pd.notna(_hr.get('lithic_outcrop_index')):
-                                _hab_map[_hc] = 'azonal_outcrop' if float(_hr.get('lithic_outcrop_index')) >= 0.45 else 'zonal_matrix'
+                            elif _lo is not None and pd.notna(_lo):
+                                _hab_map[_hc] = 'azonal_outcrop' if float(_lo) >= 0.45 else 'zonal_matrix'
                 except Exception:
                     pass
     if _hab_map:
@@ -349,21 +349,25 @@ if has_subset_filter:
     )
     for tbl_name in (_core_tbls + _extra_tbls):
         tp = tables_dir / tbl_name
-        if tp.exists() and tp.stat().st_size > 0:
+        if tbl_name == 'extracted_leaf_manifest.csv' and manifest_df is not None:
+            tdf = manifest_df
+        elif tp.exists() and tp.stat().st_size > 0:
             tdf = pd.read_csv(tp, low_memory=False)
-            if 'catalogNumber' in tdf.columns:
-                _t_cats = tdf['catalogNumber'].fillna('').astype(str).str.strip()
-                keep_row_mask = _t_cats.isin(keep_cats)
-                if flagged_ramets and 'plant_individual_id' in tdf.columns:
-                    _t_pids = tdf['plant_individual_id'].map(_norm_pid)
-                    _ramet_keep = pd.Series(
-                        [((c_r, p_r) not in flagged_ramets) for c_r, p_r in zip(_t_cats, _t_pids)],
-                        index=tdf.index,
-                    )
-                    keep_row_mask = keep_row_mask & _ramet_keep
-                tdf_sub = tdf.loc[keep_row_mask].copy()
-                _write_atomic(tdf_sub, tp)
-                print(f'  Filtered {tbl_name}: {len(tdf_sub)} / {len(tdf)} rows')
+        else:
+            continue
+        if 'catalogNumber' in tdf.columns:
+            _t_cats = tdf['catalogNumber'].fillna('').astype(str).str.strip()
+            keep_row_mask = _t_cats.isin(keep_cats)
+            if flagged_ramets and 'plant_individual_id' in tdf.columns and tbl_name != 'extracted_leaf_manifest.csv':
+                _t_pids = tdf['plant_individual_id'].map(_norm_pid)
+                _ramet_keep = pd.Series(
+                    [((c_r, p_r) not in flagged_ramets) for c_r, p_r in zip(_t_cats, _t_pids)],
+                    index=tdf.index,
+                )
+                keep_row_mask = keep_row_mask & _ramet_keep
+            tdf_sub = tdf.loc[keep_row_mask].copy()
+            _write_atomic(tdf_sub, tp)
+            print(f'  Filtered {tbl_name}: {len(tdf_sub)} / {len(tdf)} rows')
 
 # Register pipeline_runs and populate run_active_cohort in SQLite (skipping canonical DB under --demo)
 if os.environ.get('PLANTMATICS_DEMO_MODE') != '1' and os.environ.get('PACKERA_DEMO_MODE') != '1':

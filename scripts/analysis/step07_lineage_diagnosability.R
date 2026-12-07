@@ -203,8 +203,8 @@ center_stage06_photometry_by_institution <- function(df, cols = c("phyllary_tip_
   df
 }
 
-main_stage06_diagnosability <- function() {
-  opts <- parse_stage06_diag_args()
+main_stage06_diagnosability <- function(args = commandArgs(trailingOnly = TRUE)) {
+  opts <- parse_stage06_diag_args(args)
   src_dir <- resolve_source_run_dir(opts$source_run)
   out_run_dir <- opts$run_dir
   if (!nzchar(out_run_dir)) stop("--run-dir is required")

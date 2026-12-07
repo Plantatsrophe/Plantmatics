@@ -370,6 +370,69 @@ class TestCodeHygiene(unittest.TestCase):
             for tok in req_toks:
                 self.assertIn(tok, txt, f"Missing required figure contract token {tok!r} in {rel}")
 
+    def test_pipeline_performance_rule_and_query_plan_guardrails(self):
+        """Enforce pipeline-performance rule, SQLite synchronous=NULL, zero hot iterrows(), and live EXPLAIN QUERY PLAN indexes."""
+        import tempfile
+        from scripts.tests._sqlite_test_fixtures import open_cloned_test_db
+
+        perf_rule = PROJECT_ROOT / ".agents" / "rules" / "pipeline-performance.md"
+        self.assertTrue(perf_rule.is_file(), "Missing workspace rule .agents/rules/pipeline-performance.md")
+        p_txt = perf_rule.read_text(encoding="utf-8")
+        self.assertIn("trigger: always_on", p_txt)
+        self.assertTrue("\u2013" not in p_txt and "\u2014" not in p_txt)
+        self.assertIn(".agents/rules/pipeline-performance.md", (PROJECT_ROOT / "AGENTS.md").read_text(encoding="utf-8"))
+        self.assertIn("Part 3: Stage Performance", (PROJECT_ROOT / ".agents" / "skills" / "pipeline-contract-audit" / "SKILL.md").read_text(encoding="utf-8"))
+
+        bad_sync = [
+            f"{p.relative_to(PROJECT_ROOT)}:{i}"
+            for p in self._all_files
+            if p.suffix == ".R"
+            for i, ln in enumerate(self._lines[p], 1)
+            if not ln.lstrip().startswith("#") and "RSQLite::SQLite(" in ln and "synchronous = NULL" not in ln
+        ]
+        self.assertEqual(bad_sync, [], f"All RSQLite::SQLite() connects must pass synchronous = NULL: {bad_sync}")
+
+        bad_view = [
+            f"{p.relative_to(PROJECT_ROOT)}:{i}"
+            for p in self._all_files
+            if p.suffix == ".R" and p.name != "db_r_step06_07_master.R"
+            for i, ln in enumerate(self._lines[p], 1)
+            if not ln.lstrip().startswith("#") and "SELECT * FROM v_integrative_triage_master WHERE run_id" in ln
+        ]
+        self.assertEqual(bad_view, [], f"Active .R files must route master-view reads via build_run_scoped_master_view_sql(): {bad_view}")
+        master_r_txt = self._texts[(PROJECT_ROOT / "scripts/core/db_r_step06_07_master.R").resolve()]
+        self.assertIn("build_run_scoped_master_view_sql", master_r_txt)
+        self.assertIn("WHERE gla.run_id = $1", master_r_txt)
+
+        for rel in (
+            "scripts/pipeline/sh/pipe_preflight_cohort_b.sh",
+            "scripts/data_prep/06_ingest_genetic_data.py",
+            "scripts/data_prep/step06_public_cohort_ingestor.py",
+            "scripts/core/step01_harvester_pagination.py",
+        ):
+            self.assertNotIn(".iterrows()", self._texts[(PROJECT_ROOT / rel).resolve()], f"Hot loop .iterrows() banned in {rel}")
+
+        with tempfile.TemporaryDirectory() as td:
+            conn = open_cloned_test_db(Path(td) / "eqp.sqlite")
+            try:
+                p_otu = " | ".join(
+                    str(r[3]) for r in conn.execute(
+                        "EXPLAIN QUERY PLAN SELECT catalogNumber FROM otu_morphometrics WHERE run_id = ? AND species_standardized = ?;",
+                        ("r1", "Packera aurea"),
+                    ).fetchall()
+                )
+                p_gla = " | ".join(
+                    str(r[3]) for r in conn.execute(
+                        "EXPLAIN QUERY PLAN SELECT * FROM (SELECT gla.*, ROW_NUMBER() OVER (PARTITION BY gla.catalogNumber ORDER BY gla.geno_posterior_prob DESC) AS rn FROM genetic_lineage_assignments gla WHERE gla.run_id = ?) WHERE rn = 1;",
+                        ("r1",),
+                    ).fetchall()
+                )
+            finally:
+                conn.close()
+        self.assertIn("idx_otu_morphometrics_run_species", p_otu, f"Expected covering index on otu_morphometrics, got: {p_otu}")
+        self.assertIn("SEARCH gla USING INDEX idx_gla_run_", p_gla, f"Expected indexed run_id pushdown on genetic_lineage_assignments, got: {p_gla}")
+        self.assertNotIn("SCAN gla", p_gla, f"Unexpected full table scan on genetic_lineage_assignments: {p_gla}")
+
 
 if __name__ == "__main__":
     unittest.main()

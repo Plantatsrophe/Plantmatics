@@ -2,7 +2,7 @@
 """Dynamic 4-tier Step 06 cohort resolution, MAD rogue QC, Hyb-Seq/Sanger staging, and manifest export."""
 from __future__ import annotations
 
-import csv, json, math, re
+import csv, json, math, os, re
 from collections import defaultdict
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
@@ -121,13 +121,14 @@ def _load_vouchers_augmented(vouchers: Sequence[Dict[str, Any]], vouchers_csv: O
     merged, seen_cats, run_taxa = list(vouchers), {str(v.get("catalogNumber") or "").strip() for v in vouchers if v.get("catalogNumber")}, set()
     if vouchers_csv and vouchers_csv.is_file():
         df = pd.read_csv(vouchers_csv, dtype=str, keep_default_na=False)
-        for _, row in df.iterrows():
+        keep_rec_cols = tuple(k for k in ("catalogNumber", "recordNumber", "recordedBy", "scientificName", "species_standardized", "decimalLatitude", "decimalLongitude", "stateProvince", "county", "eventDate", "determiner_tier", "type_status", "exsiccatae_key") if k in df.columns)
+        for row in df.to_dict("records"):
             sp = _std_taxon(row.get("species_standardized") or row.get("scientificName") or row.get("species_raw"))
             if _is_packera_binomial(sp): run_taxa.add(sp)
             cat = str(row.get("catalogNumber") or "").strip()
             if cat and cat not in seen_cats:
                 seen_cats.add(cat)
-                rec = {k: row.get(k) for k in ("catalogNumber", "recordNumber", "recordedBy", "scientificName", "species_standardized", "decimalLatitude", "decimalLongitude", "stateProvince", "county", "eventDate", "determiner_tier", "type_status", "exsiccatae_key") if k in df.columns}
+                rec = {k: row.get(k) for k in keep_rec_cols}
                 rec.setdefault("species_standardized", sp); merged.append(rec)
     if not run_taxa:
         run_taxa = {sp for v in merged if _is_packera_binomial(sp := _std_taxon(v.get("species_standardized") or v.get("scientificName")))}
@@ -156,7 +157,7 @@ def _write_star_msa(recs: Sequence[Dict[str, Any]], out_fasta: Path) -> Optional
             else: out_c.extend([*pend, "-" * (gap_after[pos] - len(pend)), cq]); pend = []; pos += 1
         out_c.extend([*pend, "-" * (gap_after[pos] - len(pend))])
         aligned.append((recs[i]["sid"], "".join(out_c)))
-    tmp = out_fasta.with_suffix(".fasta.tmp"); tmp.write_text("".join(f">{sid}\n{sq}\n" for sid, sq in aligned), encoding="utf-8"); tmp.replace(out_fasta)
+    tmp = out_fasta.with_name(f"{out_fasta.name}.{os.getpid()}.tmp"); tmp.write_text("".join(f">{sid}\n{sq}\n" for sid, sq in aligned), encoding="utf-8"); tmp.replace(out_fasta)
     return out_fasta
 
 
@@ -187,7 +188,11 @@ def _score_sparse_nextrad(pass_recs: Sequence[Dict[str, Any]], global_records: S
     for r in global_records:
         if r.get("geno_quality_pass") == 1 and int(r.get("is_putative_novel_or_hybrid_query") or 0) == 0 and r.get("genetic_sample_id") in sid_to_row:
             if sp := _std_taxon(r.get("species_standardized")): by_tx[sp].append(sid_to_row[r["genetic_sample_id"]])
-    centroids = {sp: np.nanmean(mat[rows, :], axis=0) for sp, rows in by_tx.items() if rows}
+    centroids = {}
+    for sp, rows in by_tx.items():
+        if not rows: continue
+        sub_m = mat[rows, :]; cnt_m = np.sum(np.isfinite(sub_m), axis=0)
+        centroids[sp] = np.divide(np.nansum(sub_m, axis=0), np.maximum(1, cnt_m), out=np.full(sub_m.shape[1], np.nan), where=(cnt_m > 0))
     if len(centroids) < 2: return
     tx_names = sorted(centroids.keys())
     for r in pass_recs:
@@ -412,5 +417,5 @@ def resolve_and_stage_dynamic_genomic_cohort(
         "hybseq_supermatrix_meta": hybseq_sm_meta, "biosample_linked_vouchers": sorted(set(biosample_linked_vouchers)),
         "fallback_reason": fb_reason,
     }
-    tmp_m = out_dir / ".genomic_tier_manifest.json.tmp"; tmp_m.write_text(json.dumps(manifest, indent=2), encoding="utf-8"); tmp_m.replace(out_dir / "genomic_tier_manifest.json")
+    tmp_m = out_dir / f".genomic_tier_manifest.{os.getpid()}.tmp"; tmp_m.write_text(json.dumps(manifest, indent=2), encoding="utf-8"); tmp_m.replace(out_dir / "genomic_tier_manifest.json")
     return {"manifest": manifest, "records": scoped_records, "dosage_df": scoped_dosage_df}

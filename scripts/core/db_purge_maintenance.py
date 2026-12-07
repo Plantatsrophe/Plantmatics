@@ -14,6 +14,48 @@ from scripts.core.db_column_constants import PROJECT_ROOT, logger
 from scripts.core.db_conn_pragmas import get_db_connection, get_table_columns, resolve_db_path
 from scripts.core.db_schema import init_db_schema
 
+PIPELINE_CACHE_DIRNAME = ".pipeline_cache"
+RUN_DERIVED_CACHE_SUBDIRS = ("step06_phylo", "sdm_region_stacks")
+TIER_A_CACHE_SUBDIRS = ("leaf_efa_ect", "env_bg_quadrature", "genomics_supermatrix")
+
+
+def resolve_pipeline_cache_root(
+    workspace_root: Optional[Union[str, Path]] = None,
+    output_dir: Optional[Union[str, Path]] = None,
+) -> Path:
+    """Return the consolidated gitignored `data/.pipeline_cache/` root directory."""
+    ws = Path(workspace_root).resolve() if workspace_root is not None else PROJECT_ROOT
+    data_root = Path(output_dir).resolve() if output_dir is not None else (ws / "data")
+    return data_root / PIPELINE_CACHE_DIRNAME
+
+
+def purge_pipeline_caches(
+    workspace_root: Optional[Union[str, Path]] = None,
+    output_dir: Optional[Union[str, Path]] = None,
+    include_tier_a: bool = False,
+) -> int:
+    """Clear run-derived caches (`include_tier_a=False`) or all `data/.pipeline_cache/` subdirs (`include_tier_a=True`)."""
+    import shutil as _shutil
+
+    cache_root = resolve_pipeline_cache_root(workspace_root=workspace_root, output_dir=output_dir)
+    if not cache_root.exists():
+        return 0
+    targets = [cache_root] if include_tier_a else [cache_root / sub for sub in RUN_DERIVED_CACHE_SUBDIRS]
+    removed = 0
+    for td in targets:
+        if td.exists() or td.is_symlink():
+            if td.is_symlink() or td.is_file():
+                try:
+                    td.unlink(missing_ok=True)
+                    removed += 1
+                except OSError:
+                    pass
+            else:
+                removed += sum(1 for p in td.rglob("*") if p.is_file() or p.is_symlink())
+                _shutil.rmtree(td, ignore_errors=True)
+    return removed
+
+
 def purge_segments_and_runs(
     workspace_root: Optional[Union[str, Path]] = None,
     db_path: Optional[Union[str, Path]] = None,
@@ -125,6 +167,7 @@ def purge_segments_and_runs(
         finally:
             conn.close()
 
+    removed_files += purge_pipeline_caches(workspace_root=ws, output_dir=data_root, include_tier_a=True)
     summary = {"removed_files": int(removed_files), "purged_db_rows": int(purged_rows)}
     logger.info("Purged Step 02-07 segments and run artifacts: %s", summary)
     return summary
@@ -209,7 +252,7 @@ def purge_runs_only(
                 if "min_bedrock_depth_buffer_cm" in fieldnames and rows_c:
                     for rc in rows_c:
                         rc["min_bedrock_depth_buffer_cm"] = ""
-                    tmp_c = env_cache_csv.with_suffix(".csv.tmp")
+                    tmp_c = env_cache_csv.parent / f"{env_cache_csv.name}.{os.getpid()}.tmp"
                     with open(tmp_c, "w", encoding="utf-8", newline="") as out_fh:
                         writer = csv.DictWriter(out_fh, fieldnames=fieldnames, lineterminator="\n")
                         writer.writeheader()
@@ -266,10 +309,13 @@ def purge_runs_only(
         finally:
             conn.close()
 
+    removed_files += purge_pipeline_caches(workspace_root=ws, output_dir=data_root, include_tier_a=False)
     summary = {"removed_files": int(removed_files), "purged_db_rows": int(purged_rows)}
     logger.info("Purged Step 03-07 run outputs only (Step 01 & Step 02 segmentation preserved): %s", summary)
     return summary
 
 __all__ = (
+    "PIPELINE_CACHE_DIRNAME", "RUN_DERIVED_CACHE_SUBDIRS", "TIER_A_CACHE_SUBDIRS",
+    "resolve_pipeline_cache_root", "purge_pipeline_caches",
     "purge_segments_and_runs", "purge_runs_only",
 )

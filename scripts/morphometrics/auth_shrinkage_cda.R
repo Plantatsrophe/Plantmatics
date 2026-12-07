@@ -61,6 +61,31 @@ compute_weighted_shrinkage_cda_loocv <- function(
     }
   }
   u_folds <- sort(unique(fold_vec))
+  # Hybrid deme-blocked CV: exact LODO when <= 30 active 10-km demes; stratified K=20 deme-blocked folds when > 30 demes
+  if (length(u_folds) > 30L) {
+    k_cv <- 20L
+    deme_rows <- split(seq_len(N_a), fold_vec)
+    d_keys <- names(deme_rows)
+    d_sz <- lengths(deme_rows)
+    d_dom <- vapply(deme_rows, function(ix) {
+      tb <- tabulate(as.integer(y_f[ix]), nbins = K); which.max(tb)
+    }, integer(1L))
+    ord_d <- order(d_dom, -d_sz, as.integer(d_keys))
+    fold_cls_n <- matrix(0L, nrow = k_cv, ncol = K)
+    fold_tot_n <- integer(k_cv)
+    new_fold <- integer(N_a)
+    for (di in ord_d) {
+      ix <- deme_rows[[di]]
+      cls_cnt <- tabulate(as.integer(y_f[ix]), nbins = K)
+      dom_k <- d_dom[di]
+      pick <- order(fold_cls_n[, dom_k], fold_tot_n, seq_len(k_cv))[1L]
+      new_fold[ix] <- pick
+      fold_cls_n[pick, ] <- fold_cls_n[pick, ] + cls_cnt
+      fold_tot_n[pick] <- fold_tot_n[pick] + length(ix)
+    }
+    fold_vec <- new_fold
+    u_folds <- sort(unique(fold_vec))
+  }
   priors <- rep(1.0 / K, K)
   pred_cv <- character(N_a)
   is_type_all <- if (isTRUE(trim_fold_outliers) && !is.null(coords_df) && is.data.frame(coords_df) &&

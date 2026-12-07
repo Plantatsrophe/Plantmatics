@@ -24,6 +24,9 @@ from scripts.pipeline.resolve_focal_species_complex import (
 from scripts.pipeline.step07_monograph_reassignment_utils import (
     build_monograph_reassignment_ledger, compute_monograph_eviction_and_inbound_stats, execute_two_wave_phase_b,
 )
+from scripts.pipeline.step07_monograph_wave_scheduler import (
+    is_real_subprocess_run, render_primary_monograph_figures_batch, resolve_auto_species_jobs, summarize_run_stage_timings,
+)
 
 BINOMIAL_RE = re.compile(r"^Packera [a-z][a-z-]+$")
 HYBRID_RE = re.compile(r"(?:\s+[x×]\s+|\s*×\s*)")
@@ -41,26 +44,18 @@ MASTER_SYNTHESIS_COLS: Tuple[str, ...] = (
 _write_atomic_text, _write_atomic_csv = atomic_write_text, atomic_write_csv_rows
 
 def _resolve_ro_db_path(ws: Path, db_path: Optional[Path]) -> Path:
-    if db_path is not None:
-        return Path(db_path)
+    if db_path is not None: return Path(db_path)
     for name in ("plantmatics.sqlite", "packera_pipeline.sqlite"):
-        if (cand := ws / "data" / name).is_file():
-            return cand
-    env_db = get_env_dual("DB_PATH")
-    if env_db and ws.resolve() == PROJECT_ROOT.resolve():
-        return Path(env_db)
+        if (cand := ws / "data" / name).is_file(): return cand
+    if (env_db := get_env_dual("DB_PATH")) and ws.resolve() == PROJECT_ROOT.resolve(): return Path(env_db)
     return ws / "data" / "plantmatics.sqlite"
 
 def _open_ro_conn(db_file: Path) -> Optional[sqlite3.Connection]:
-    if not db_file.is_file():
-        return None
-    try:
-        return open_sqlite_readonly(db_file, row_factory=sqlite3.Row)
-    except sqlite3.Error:
-        return None
+    if not db_file.is_file(): return None
+    try: return open_sqlite_readonly(db_file, row_factory=sqlite3.Row)
+    except sqlite3.Error: return None
 
-def _has_finite_float(val: Any) -> bool:
-    return safe_finite_float(val) is not None
+def _has_finite_float(val: Any) -> bool: return safe_finite_float(val) is not None
 
 _LAST_PARENT_TS_BY_PREFIX: Dict[str, int] = {}
 
@@ -71,8 +66,7 @@ def _extract_uid_hex6(run_id: str) -> str:
 def generate_parent_run_id(prefix: str = "eastern_na") -> str:
     """Return a timestamped monograph parent run ID matching '<prefix>_YYYYMMDD_HHMMSS'."""
     clean = (prefix or "eastern_na").strip().strip("/") or "eastern_na"
-    now_ep = int(datetime.now().timestamp())
-    chosen_ep = max(now_ep, _LAST_PARENT_TS_BY_PREFIX.get(clean, 0) + 1)
+    chosen_ep = max(int(datetime.now().timestamp()), _LAST_PARENT_TS_BY_PREFIX.get(clean, 0) + 1)
     _LAST_PARENT_TS_BY_PREFIX[clean] = chosen_ep
     return f"{clean}_{datetime.fromtimestamp(chosen_ep).strftime('%Y%m%d_%H%M%S')}"
 
@@ -82,14 +76,11 @@ def resolve_parent_run_id(
     """Resolve `(parent_run_id, unique_id_hex6)` from explicit ID, resume symlink, or fresh generation."""
     if parent_run_id is not None and str(parent_run_id).strip():
         clean = str(parent_run_id).strip().strip("/")
-        if clean.startswith("runs/"):
-            clean = clean[len("runs/"):].strip("/")
-        if not clean:
-            raise ValueError("Provided --parent-run-id resolved to an empty string.")
+        if clean.startswith("runs/"): clean = clean[len("runs/"):].strip("/")
+        if not clean: raise ValueError("Provided --parent-run-id resolved to an empty string.")
         return clean, _extract_uid_hex6(clean)
     if resume:
-        runs_root = (workspace_root / "runs").resolve()
-        latest_link = runs_root / "latest_eastern_na"
+        runs_root = (workspace_root / "runs").resolve(); latest_link = runs_root / "latest_eastern_na"
         if not (latest_link.is_symlink() or latest_link.exists()):
             raise ValueError(f"Cannot --resume without --parent-run-id: {latest_link} is missing.")
         raw_t = Path(os.readlink(latest_link)) if latest_link.is_symlink() else latest_link
@@ -226,11 +217,12 @@ def _build_genus_commands(run_script: Path, g1_eff: str, g2: str, g3: str, args:
     tail = [*(["--db", str(args.db)] if args.db is not None else []), *(["--threads", str(args.threads)] if args.threads and args.threads > 0 else [])]
     gpu = ["--gpu-batch-size", str(args.gpu_batch_size)] if args.gpu_batch_size and args.gpu_batch_size > 0 else []
     gold = ["--gold-only"] if bool(getattr(args, "gold_only", False)) else []
+    skip_dl = ["--skip-env-download", "--skip-cytology-download", "--skip-nwi-network", "--skip-backbone-download"]
     cmds: List[Tuple[str, str, List[str]]] = []
     if not args.skip_discovery:
         cmds.append(("Genus_Stage_1_Discovery", g1_eff, ["bash", str(run_script), "--run-id", g1_eff, *(["--skip-harvest"] if args.skip_harvest else []), "--geographic-scope", args.geographic_scope, *gold, *tail, *gpu]))
-    cmds.append(("Genus_Stage_2_Purified", g2, ["bash", str(run_script), "--run-id", g2, "--skip-harvest", "--geographic-scope", args.geographic_scope, "--exclude-misidentified", "--triage-source", g1_eff, "--gold-anchors", str(args.gold_anchors), *gold, *tail, *gpu]))
-    cmds.append(("Genus_Stage_3_Gold_Thin", g3, ["bash", str(run_script), "--run-id", g3, "--start-step", "3", "--geographic-scope", args.geographic_scope, "--exclude-misidentified", "--triage-source", g1_eff, "--spatial-thin-km", f"{args.spatial_thin_km:g}", "--gold-only", *tail]))
+    cmds.append(("Genus_Stage_2_Purified", g2, ["bash", str(run_script), "--run-id", g2, "--start-step", "3", "--geographic-scope", args.geographic_scope, "--exclude-misidentified", "--triage-source", g1_eff, "--gold-anchors", str(args.gold_anchors), *gold, *skip_dl, *tail, *gpu]))
+    cmds.append(("Genus_Stage_3_Gold_Thin", g3, ["bash", str(run_script), "--run-id", g3, "--start-step", "3", "--geographic-scope", args.geographic_scope, "--exclude-misidentified", "--triage-source", g1_eff, "--spatial-thin-km", f"{args.spatial_thin_km:g}", "--gold-only", *skip_dl, *tail]))
     return cmds
 
 def _species_commands(
@@ -357,14 +349,12 @@ def build_parser() -> argparse.ArgumentParser:
     for flag, dflt in (("--prefix", "eastern_na"), ("--parent-run-id", None), ("--discovery-run-id", None)):
         p.add_argument(flag, default=dflt)
     p.add_argument("--geographic-scope", default="eastern_na", choices=("eastern_na", "north_america", "global"))
-    for flag, typ, dflt in (("--min-vouchers", int, 15), ("--gold-anchors", int, 75), ("--spatial-thin-km", float, 15.0), ("--gpu-batch-size", int, None), ("--species-jobs", int, 1)):
+    for flag, typ, dflt in (("--min-vouchers", int, 15), ("--gold-anchors", int, 75), ("--spatial-thin-km", float, 15.0), ("--gpu-batch-size", int, None), ("--species-jobs", int, 0)):
         p.add_argument(flag, type=typ, default=dflt)
     p.add_argument("-j", "--threads", type=int, default=None)
-    for flag in ("--db", "--output-dir"):
-        p.add_argument(flag, type=Path, default=None)
-    p.add_argument("--only-taxa", action="append", nargs="+", default=[])
-    p.add_argument("--exclude-taxon", action="append", default=[])
-    for flag in ("--resume", "--gold-only", "--skip-harvest", "--skip-discovery", "--skip-intraspecific-sweep", "--stage06-and-synthesis-only", "--force", "--summarize-only", "--dry-run"):
+    for flag in ("--db", "--output-dir"): p.add_argument(flag, type=Path, default=None)
+    p.add_argument("--only-taxa", action="append", nargs="+", default=[]); p.add_argument("--exclude-taxon", action="append", default=[])
+    for flag in ("--resume", "--gold-only", "--skip-harvest", "--skip-discovery", "--skip-intraspecific-sweep", "--stage06-and-synthesis-only", "--all-stage-figures", "--no-warm-r", "--keep-warm-r", "--force", "--summarize-only", "--dry-run"):
         p.add_argument(flag, action="store_true", default=False)
     return p
 
@@ -416,82 +406,92 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
         return 0
 
     parent_dir, genus_dir = ws / "runs" / parent_run_id, ws / "runs" / parent_run_id / "00_genus_wide"
-    genus_dir.mkdir(parents=True, exist_ok=True)
-    _update_latest_eastern_na_symlink(ws, parent_run_id)
+    genus_dir.mkdir(parents=True, exist_ok=True); _update_latest_eastern_na_symlink(ws, parent_run_id)
     stage06_only = bool(getattr(args, "stage06_and_synthesis_only", False))
-    statuses: Dict[str, str] = {g1_eff: "skipped_discovery_flag"} if (args.skip_discovery or stage06_only) else {}
-    if not stage06_only and (rc := _run_stage_batch(ws, "", genus_cmds, args, statuses)) != 0:
-        return rc
-    ro_db_file = _resolve_ro_db_path(ws, args.db)
-    conn = _open_ro_conn(ro_db_file)
-    try:
-        if not stage06_only:
-            _compile_genus_summary(ws, genus_dir, g1_eff, g2, g3, conn)
-        qualifying = discover_qualifying_eastern_species(ws, **disc_kw)
-    finally:
-        if conn is not None: conn.close()
     eff_threads = int(args.threads) if (args.threads and int(args.threads) > 0) else resolve_max_workers()
-    if not args.summarize_only and not stage06_only and (ws / "data" / "taxonomy" / "user_query_vouchers.csv").is_file() and (ws / "runs" / g2).is_dir():
-        nov_dir = parent_dir / "01_novel_taxa_evaluation"
-        if args.force or not (nov_dir / "Novel_Taxa_Consensus_Summary.csv").is_file():
-            try:
-                from scripts.pipeline.evaluate_novel_taxa import run_novel_taxa_evaluation
-                run_novel_taxa_evaluation(source_run=str(ws / "runs" / g2), out_dir=nov_dir, db_path=ro_db_file, workspace_root=ws, threads=eff_threads)
-                statuses[f"{parent_run_id}/01_novel_taxa_evaluation"] = "completed"
-            except Exception as exc_nt:
-                statuses[f"{parent_run_id}/01_novel_taxa_evaluation"] = f"warn_{type(exc_nt).__name__}"
-                print(f"[Novel Taxa Eval Note] Could not complete 01_novel_taxa_evaluation: {exc_nt}", file=sys.stderr)
-    sweep_ran, ledger_csv = not args.skip_intraspecific_sweep, genus_dir / "monograph_reassignment_ledger.csv"
-    if stage06_only and sweep_ran:
-        from scripts.pipeline.step07_infraspecific_monograph_utils import rerun_stage06_for_monograph_species
-        rerun_stage06_for_monograph_species(ws=ws, parent_run_id=parent_run_id, qualifying=qualifying, slugify_fn=slugify_taxon, threads=eff_threads, species_jobs=int(args.species_jobs or 4))
-    elif sweep_ran:
-        disc_all_kw = {**disc_kw, "min_vouchers": 1}
-        rc_b, qualifying, ledger_csv = execute_two_wave_phase_b(ws=ws, run_script=run_script, parent_run_id=parent_run_id, g1_eff=g1_eff, g2=g2, qualifying=qualifying, args=args, ro_db_file=ro_db_file, eff_threads=eff_threads, statuses=statuses, slugify_fn=slugify_taxon, species_cmds_fn=_species_commands, run_batch_fn=_run_stage_batch, discover_all_fn=lambda: discover_qualifying_eastern_species(ws, **disc_all_kw))
-        if rc_b != 0: return rc_b
-    elif not args.summarize_only:
-        build_monograph_reassignment_ledger(ws=ws, source_runs=[g1_eff, g2], ledger_csv=ledger_csv, db_path=ro_db_file, wave_label="Phase_A", max_workers=eff_threads)
-
-    def _compile_sp_row(item: Tuple[str, int]) -> Dict[str, Any]:
-        sp_name, cnt = item; slug = slugify_taxon(sp_name)
-        if sweep_ran: compile_complex_resolution_summary(focal_taxon=sp_name, prefix=f"{parent_run_id}/{slug}/", discovery_run_id=g1_eff, workspace_root=ws, db_path=args.db, output_dir=parent_dir / slug)
-        th_conn = _open_ro_conn(ro_db_file)
-        try: return _build_master_row(ws, th_conn, parent_run_id, sp_name, cnt, g1_eff, g2, sweep_ran)
-        finally:
-            if th_conn is not None: th_conn.close()
-
-    if len(qualifying) >= 2:
-        with ThreadPoolExecutor(max_workers=min(len(qualifying), eff_threads, 32)) as ex_sum:
-            master_rows = list(ex_sum.map(_compile_sp_row, qualifying))
-    else:
-        master_rows = [_compile_sp_row(it) for it in qualifying]
-
-    from scripts.pipeline.step07_infraspecific_monograph_utils import compile_monograph_infraspecific_synthesis
-    from scripts.pipeline.step07_monograph_gap_roadmap import compile_monograph_sampling_gap_roadmap
-    sp_slugs = [(sp, slugify_taxon(sp)) for sp, _ in qualifying]
-    _, _, infra_md = compile_monograph_infraspecific_synthesis(parent_dir=parent_dir, species_slugs=sp_slugs)
-    _, roadmap_md = compile_monograph_sampling_gap_roadmap(parent_dir=parent_dir, species_slugs=sp_slugs, g2_dir=ws / "runs" / g2)
-    artifacts = (parent_dir / "Eastern_NA_Packera_Master_Synthesis.csv", parent_dir / "Eastern_NA_Packera_Monograph_Report.md", parent_dir / "monograph_run_manifest.json")
-    has_cyto = any(r.get("reported_cytotypes") or int(r.get("n_cytovouchers_linked") or 0) > 0 for r in master_rows)
-    csv_cols = MASTER_SYNTHESIS_COLS + (("reported_cytotypes", "n_cytovouchers_linked") if has_cyto else ())
-    _write_atomic_csv(artifacts[0], csv_cols, master_rows)
-    _write_atomic_text(artifacts[1], _render_monograph_report(parent_run_id, args, g1_eff, g2, g3, master_rows) + infra_md + roadmap_md)
-    _write_atomic_text(artifacts[2], json.dumps({
-        "parent_run_id": parent_run_id, "created_date": datetime.now().astimezone().isoformat(), "unique_id": unique_id,
-        "git_commit_sha": _git_commit_sha(ws), "cli_arguments": raw_argv,
-        "genus_stage_run_ids": {"stage_1_discovery": g1_eff, "stage_2_purified_genus": g2, "stage_3_gold_thin_audit": g3},
-        "reassignment_ledger_csv": str(ledger_csv.relative_to(parent_dir)) if ledger_csv.is_file() else "",
-        "species_directories": {sp: slugify_taxon(sp) for sp, _ in qualifying}, "stage_completion_statuses": statuses,
-    }, indent=2) + "\n")
+    real_proc = is_real_subprocess_run()
+    warm_daemon, warm_sock = None, os.environ.get("PLANTMATICS_WARM_R_SOCK", "")
+    if real_proc and not args.summarize_only and not getattr(args, "no_warm_r", False) and not warm_sock and os.environ.get("PLANTMATICS_NO_WARM_R") != "1":
+        try:
+            from scripts.core.r_stage_daemon import WarmRStageDaemon
+            n_warm = max(3, resolve_auto_species_jobs(args.species_jobs, eff_threads, 16))
+            warm_daemon = WarmRStageDaemon(workspace_root=ws, max_workers=n_warm)
+            warm_sock = warm_daemon.start()
+        except Exception as exc_wr:
+            print(f"[Warm-R Note] Falling back to cold Rscript: {exc_wr}", file=sys.stderr); warm_daemon, warm_sock = None, ""
+    phase_env: Dict[str, str] = {"PLANTMATICS_DEFER_FIGURES": "1", "PLANTMATICS_NO_LATEST_SYMLINK": "1"} if real_proc else {}
+    if warm_sock: phase_env["PLANTMATICS_WARM_R_SOCK"] = warm_sock
+    statuses: Dict[str, str] = {g1_eff: "skipped_discovery_flag"} if (args.skip_discovery or stage06_only) else {}
     try:
-        from scripts.figures.monograph_eastern_na_synthesis_fig import render_monograph_eastern_na_synthesis_png
-        if (mono_png := render_monograph_eastern_na_synthesis_png(parent_dir, master_rows, g2_run_id=g2)) is not None and mono_png.is_file():
-            artifacts = (*artifacts, mono_png)
-    except Exception as exc_mf:
-        print(f"[Monograph Figure Note] Could not render Figure_Monograph_Eastern_NA_Synthesis.png: {exc_mf}", file=sys.stderr)
-    if args.output_dir is not None and args.output_dir.resolve() != parent_dir.resolve():
-        args.output_dir.mkdir(parents=True, exist_ok=True)
-        for src in artifacts: shutil.copy2(src, args.output_dir / src.name)
+        if not stage06_only and (rc := _run_stage_batch(ws, "", genus_cmds, args, statuses, phase_env or None)) != 0: return rc
+        ro_db_file = _resolve_ro_db_path(ws, args.db); conn = _open_ro_conn(ro_db_file)
+        try:
+            if not stage06_only: _compile_genus_summary(ws, genus_dir, g1_eff, g2, g3, conn)
+            qualifying = discover_qualifying_eastern_species(ws, **disc_kw)
+        finally:
+            if conn is not None: conn.close()
+        if not args.summarize_only and not stage06_only and (ws / "data" / "taxonomy" / "user_query_vouchers.csv").is_file() and (ws / "runs" / g2).is_dir():
+            nov_dir = parent_dir / "01_novel_taxa_evaluation"
+            if args.force or not (nov_dir / "Novel_Taxa_Consensus_Summary.csv").is_file():
+                try:
+                    from scripts.pipeline.evaluate_novel_taxa import run_novel_taxa_evaluation
+                    run_novel_taxa_evaluation(source_run=str(ws / "runs" / g2), out_dir=nov_dir, db_path=ro_db_file, workspace_root=ws, threads=eff_threads)
+                    statuses[f"{parent_run_id}/01_novel_taxa_evaluation"] = "completed"
+                except Exception as exc_nt:
+                    statuses[f"{parent_run_id}/01_novel_taxa_evaluation"] = f"warn_{type(exc_nt).__name__}"
+                    print(f"[Novel Taxa Eval Note] Could not complete 01_novel_taxa_evaluation: {exc_nt}", file=sys.stderr)
+        sweep_ran, ledger_csv = not args.skip_intraspecific_sweep, genus_dir / "monograph_reassignment_ledger.csv"
+        if stage06_only and sweep_ran:
+            from scripts.pipeline.step07_infraspecific_monograph_utils import rerun_stage06_for_monograph_species
+            rerun_stage06_for_monograph_species(ws=ws, parent_run_id=parent_run_id, qualifying=qualifying, slugify_fn=slugify_taxon, threads=eff_threads, species_jobs=resolve_auto_species_jobs(args.species_jobs, eff_threads, len(qualifying)))
+        elif sweep_ran:
+            disc_all_kw = {**disc_kw, "min_vouchers": 1}
+            rc_b, qualifying, ledger_csv = execute_two_wave_phase_b(ws=ws, run_script=run_script, parent_run_id=parent_run_id, g1_eff=g1_eff, g2=g2, qualifying=qualifying, args=args, ro_db_file=ro_db_file, eff_threads=eff_threads, statuses=statuses, slugify_fn=slugify_taxon, species_cmds_fn=_species_commands, run_batch_fn=_run_stage_batch, discover_all_fn=lambda: discover_qualifying_eastern_species(ws, **disc_all_kw), extra_env=phase_env or None)
+            if rc_b != 0: return rc_b
+        elif not args.summarize_only:
+            build_monograph_reassignment_ledger(ws=ws, source_runs=[g1_eff, g2], ledger_csv=ledger_csv, db_path=ro_db_file, wave_label="Phase_A", max_workers=eff_threads)
+
+        def _compile_sp_row(item: Tuple[str, int]) -> Dict[str, Any]:
+            sp_name, cnt = item; slug = slugify_taxon(sp_name)
+            if sweep_ran: compile_complex_resolution_summary(focal_taxon=sp_name, prefix=f"{parent_run_id}/{slug}/", discovery_run_id=g1_eff, workspace_root=ws, db_path=args.db, output_dir=parent_dir / slug)
+            th_conn = _open_ro_conn(ro_db_file)
+            try: return _build_master_row(ws, th_conn, parent_run_id, sp_name, cnt, g1_eff, g2, sweep_ran)
+            finally:
+                if th_conn is not None: th_conn.close()
+
+        if len(qualifying) >= 2:
+            with ThreadPoolExecutor(max_workers=min(len(qualifying), eff_threads, 32)) as pool: master_rows = list(pool.map(_compile_sp_row, qualifying))
+        else: master_rows = [_compile_sp_row(it) for it in qualifying]
+        from scripts.pipeline.step07_infraspecific_monograph_utils import compile_monograph_infraspecific_synthesis
+        from scripts.pipeline.step07_monograph_gap_roadmap import compile_monograph_sampling_gap_roadmap
+        sp_slugs = [(sp, slugify_taxon(sp)) for sp, _ in qualifying]
+        _, _, infra_md = compile_monograph_infraspecific_synthesis(parent_dir=parent_dir, species_slugs=sp_slugs)
+        _, roadmap_md = compile_monograph_sampling_gap_roadmap(parent_dir=parent_dir, species_slugs=sp_slugs, g2_dir=ws / "runs" / g2)
+        artifacts = (parent_dir / "Eastern_NA_Packera_Master_Synthesis.csv", parent_dir / "Eastern_NA_Packera_Monograph_Report.md", parent_dir / "monograph_run_manifest.json")
+        has_cyto = any(r.get("reported_cytotypes") or int(r.get("n_cytovouchers_linked") or 0) > 0 for r in master_rows)
+        _write_atomic_csv(artifacts[0], MASTER_SYNTHESIS_COLS + (("reported_cytotypes", "n_cytovouchers_linked") if has_cyto else ()), master_rows)
+        _write_atomic_text(artifacts[1], _render_monograph_report(parent_run_id, args, g1_eff, g2, g3, master_rows) + infra_md + roadmap_md)
+        if real_proc and not args.summarize_only:
+            try: render_primary_monograph_figures_batch(ws=ws, parent_dir=parent_dir, db_path=ro_db_file, eff_threads=eff_threads, all_stage_figures=bool(getattr(args, "all_stage_figures", False)), warm_sock=warm_sock)
+            except Exception as exc_fb: print(f"[Monograph Batch Figures Note] {exc_fb}", file=sys.stderr)
+        _write_atomic_text(artifacts[2], json.dumps({
+            "parent_run_id": parent_run_id, "created_date": datetime.now().astimezone().isoformat(), "unique_id": unique_id,
+            "git_commit_sha": _git_commit_sha(ws), "cli_arguments": raw_argv,
+            "genus_stage_run_ids": {"stage_1_discovery": g1_eff, "stage_2_purified_genus": g2, "stage_3_gold_thin_audit": g3},
+            "reassignment_ledger_csv": str(ledger_csv.relative_to(parent_dir)) if ledger_csv.is_file() else "",
+            "species_directories": {sp: slugify_taxon(sp) for sp, _ in qualifying}, "stage_completion_statuses": statuses,
+            "stage_timing_summary": summarize_run_stage_timings(parent_dir),
+        }, indent=2) + "\n")
+        try:
+            from scripts.figures.monograph_eastern_na_synthesis_fig import render_monograph_eastern_na_synthesis_png
+            if (mono_png := render_monograph_eastern_na_synthesis_png(parent_dir, master_rows, g2_run_id=g2)) is not None and mono_png.is_file():
+                artifacts = (*artifacts, mono_png)
+        except Exception as exc_mf: print(f"[Monograph Figure Note] Could not render Figure_Monograph_Eastern_NA_Synthesis.png: {exc_mf}", file=sys.stderr)
+        if args.output_dir is not None and args.output_dir.resolve() != parent_dir.resolve():
+            args.output_dir.mkdir(parents=True, exist_ok=True)
+            for src in artifacts: shutil.copy2(src, args.output_dir / src.name)
+    finally:
+        if warm_daemon is not None and not getattr(args, "keep_warm_r", False): warm_daemon.stop()
     return 0
 
 if __name__ == "__main__":

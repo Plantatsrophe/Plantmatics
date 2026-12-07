@@ -240,6 +240,17 @@ class TestStep04PlasticityOSRAndTraits(unittest.TestCase):
                 zw <- chisq_wilson_hilferty_z_r(stats::qchisq(0.99, df = c(2, 8)), c(2, 8))
                 set.seed(202L); X_t5 <- matrix(rt(240L, 5), 80L, 3L); X_t5[80L, ] <- c(35, -30, 28)
                 st_f <- fit_student_t_loc_scatter_r(X_t5, 5); st_s <- fit_student_t_loc_scatter_r(X_t5[1:4, , drop = FALSE], 5); wt_f <- compute_student_t_anchor_weights_r(X_t5, st_f$center, st_f$scale_mat, 5, 0.001)
+                # 6. Besag-Clifford wave curtain decision parity + hybrid >30-deme deterministic K=20 shrinkage CDA CV
+                set.seed(811L); X_uni <- matrix(rnorm(180L), 60L, 3L)
+                lrt_bc_sep <- run_gmm_pair_bootstrap_lrt(X_lrt, 1L, 2L, "EII", B = 99L, seed = 42L)
+                lrt_bc_uni <- run_gmm_pair_bootstrap_lrt(X_uni, 1L, 2L, "EII", B = 99L, seed = 42L)
+                set.seed(812L); n_dm <- 36L
+                X_hyb <- rbind(matrix(rnorm(n_dm * 3L, -2.5, 0.6), n_dm, 3L), matrix(rnorm(n_dm * 3L, 2.5, 0.6), n_dm, 3L))
+                y_hyb <- c(rep("Packera aurea", n_dm), rep("Packera dubia", n_dm))
+                cdf_hyb <- data.frame(latitude = seq(33.0, 40.2, length.out = 2L * n_dm), longitude = rep(c(-83.0, -79.0), n_dm), stringsAsFactors = FALSE)
+                cv_hyb1 <- compute_weighted_shrinkage_cda_loocv(X_hyb, y_hyb, coords_df = cdf_hyb)
+                cv_hyb2 <- compute_weighted_shrinkage_cda_loocv(X_hyb, y_hyb, coords_df = cdf_hyb)
+                perf_s04_ok <- (lrt_bc_sep$p_value < 0.05) && (lrt_bc_uni$p_value >= 0.05) && (lrt_bc_uni$n_boot_valid < 99L) && is.finite(cv_hyb1) && (cv_hyb1 > 0.85) && identical(cv_hyb1, cv_hyb2)
 
                 res <- list(
                   het_cli_ok = abs(s_mx$solidity[1L] - 0.91) < 1e-6 && abs(s_mx$A1[1L] - 1.01) < 1e-6 && abs(s_co$solidity[1L] - 0.50) < 1e-6 && abs(s_co$A1[1L] - 0.42) < 1e-6 && p_cli$vouchers == "b.csv" && p_cli$max_k == 6L && isTRUE(p_cli$outline_only) && np_eii[2L] < np_vvi[2L] && np_vvi[2L] < np_vvv[2L] && abs(ap$AR_inv[2L] - 1.45) < 1e-6 && abs(ap$petiole_length_mm[2L] - 28.0) < 1e-6,
@@ -247,7 +258,8 @@ class TestStep04PlasticityOSRAndTraits(unittest.TestCase):
                   traits = list(const_rej = !("terminal_lobe_area_frac_std" %in% filter_biologically_variable_dissection_scalars(df_f3, "terminal_lobe_area_frac_std")), var_ret = "terminal_lobe_area_frac_std" %in% filter_biologically_variable_dissection_scalars(data.frame(terminal_lobe_area_frac = t_var, terminal_lobe_area_frac_std = as.numeric(scale(t_var))), "terminal_lobe_area_frac_std"), pr_ab = as.character(pr_ab), pr_ba = as.character(pr_ba), gmm_c = as.character(prep_f3$gmm_cols), cda_c = as.character(prep_f3$cda_cols), ol_c = as.character(prep_ol$cda_cols), in_gmm = as.character(prep_in$gmm_cols), ar_lbl = as.character(format_morph_trait_labels("AR_inv")[1L])),
                   gmm_ok = gmm_sym$best_k == 1L && all(cda_sym$predicted_taxon == "Morphotype_K1") && gmm_geo$best_k >= 2L && (rl_u$n_modes == 1L || rl_u$ridge_ratio >= 0.45) && rl_b$n_modes >= 2L && rl_b$ridge_ratio < 0.10 && gmm_unim$best_k == 1L && gmm_sep2$best_k == 2L && gmm_sep2$bic_table$Delta_ICL_vs_Null[gmm_sep2$bic_table$K == 2L] > 0 && gmm_sep2$bic_table$Boot_LRT_P_K1_vs_K2[gmm_sep2$bic_table$K == 2L] < 0.05 && gs_sep$best_k == 2L && gs_sad$best_k == 2L && isTRUE(mrg_sad$merged_any) && mrg_sad$best_k == 1L && mrg_nc$best_k == 2L && all(bf_h$BayesFactor_vs_Null[2:3] < bf_h$Two_Delta_BIC[2:3]) && max(abs(bf_f$BayesFactor_vs_Null[2:3] - bf_f$Two_Delta_BIC[2:3])) < 1e-4 && lrt_12$lrt_stat > 20 && lrt_12$p_value < 0.10 && (lrt_12$null_model %in% c(exp_m1, sub("^EE","XX",exp_m1), sub("^E","X",exp_m1))) && identical(lrt_23$null_model, lrt_23$alt_model) && lrt_23$lrt_stat >= 0,
                   mi_ok = is.list(sh_mi$cda_res$shared_subspace) && all(is.na(sh_mi$cda_res$X_proj[25:26, "PC1"])) && tc_mi$min_congener_mahal_d2[25L] > tc_mi$type_morph_mahal_d2[25L] && cda_g1$grouping_col[1L] == "Morphotype_K1" && is.na(cda_g1$loocv_accuracy) && all(is.finite(sh_g1$cda_res$self_morph_mahal_d2[17:18])) && !isTRUE(ar_k1$flag) && ar_k1$triage == "CLEAN" && nrow(out_sql) == 16L && all(is.finite(as.numeric(out_sql$can1))) && isTRUE(ok_p9),
-                  osr_ok = !any(c("ECT_PC1","ECT_PC2") %in% STEP04_OSR_NON_SVD_COLS) && identical(rid_hit, "dubia_test/01_eastern_discovery") && identical(rid_lat, "dubia_test/01_eastern_discovery") && all(osr_flip$min_congener_taxon == "Packera anonyma") && mean(p_conf[1:100] < 0.05) <= 0.10 && all(p_conf[101:110] < 0.05) && cf_m[10L] > cf_e[10L] && abs(zw[1L] - zw[2L]) < 0.08 && !is.null(st_f$scale_mat) && !is.null(st_s$scale_mat) && mean(!wt_f$is_extreme[1:79]) >= 0.90 && isTRUE(wt_f$is_extreme[80L]) && wt_f$weights[80L] < 0.05
+                  osr_ok = !any(c("ECT_PC1","ECT_PC2") %in% STEP04_OSR_NON_SVD_COLS) && identical(rid_hit, "dubia_test/01_eastern_discovery") && identical(rid_lat, "dubia_test/01_eastern_discovery") && all(osr_flip$min_congener_taxon == "Packera anonyma") && mean(p_conf[1:100] < 0.05) <= 0.10 && all(p_conf[101:110] < 0.05) && cf_m[10L] > cf_e[10L] && abs(zw[1L] - zw[2L]) < 0.08 && !is.null(st_f$scale_mat) && !is.null(st_s$scale_mat) && mean(!wt_f$is_extreme[1:79]) >= 0.90 && isTRUE(wt_f$is_extreme[80L]) && wt_f$weights[80L] < 0.05,
+                  perf_s04_ok = isTRUE(perf_s04_ok)
                 )
                 jsonlite::write_json(res, "{out_json.as_posix()}", auto_unbox = TRUE, na = "null", digits = 10)
                 """,
@@ -256,7 +268,7 @@ class TestStep04PlasticityOSRAndTraits(unittest.TestCase):
             proc = run_warm_r_cmd(["Rscript", str(r_script)], stage_key="step04", cwd=PROJECT_ROOT, skip_figures=True)
             self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
             d = json.loads(out_json.read_text(encoding="utf-8"))
-            for k in ("het_cli_ok", "uncal_ok", "gmm_ok", "mi_ok", "osr_ok"):
+            for k in ("het_cli_ok", "uncal_ok", "gmm_ok", "mi_ok", "osr_ok", "perf_s04_ok"):
                 self.assertTrue(bool(d[k]), f"Failed block {k}: {d}")
             tr = d["traits"]
             self.assertTrue(bool(tr["const_rej"]) and bool(tr["var_ret"]) and set(tr["pr_ab"]) == {"ECT_PC1_std", "basal_cordate_index_std"} and set(tr["pr_ba"]) == {"ECT_PC1_std", "basal_cordate_index_std"})

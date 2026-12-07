@@ -112,6 +112,8 @@ def compute_calibrated_blade_photometry(
     pixels_per_mm: Optional[float] = None,
     keypoints_31: Optional[Mapping[str, Any]] = None,
     specimen_mask: Optional[np.ndarray] = None,
+    paper_lab_ref: Optional[Tuple[float, float, float]] = None,
+    sheet_has_plant_fg: Optional[bool] = None,
 ) -> Dict[str, float]:
     """Compute calibrated lamina CIELAB photometry using native LM3 UNet++ plant-mask intersection."""
     nan_out: Dict[str, float] = {
@@ -154,7 +156,8 @@ def compute_calibrated_blade_photometry(
             sm_full = cv2.resize((specimen_mask > 0).astype(np.uint8), (sw, sh), interpolation=cv2.INTER_NEAREST)
             sm_sub = sm_full[y0:y1, x0:x1]
         sm_bool = (sm_sub[:, :, 0] > 0) if sm_sub.ndim == 3 else (sm_sub > 0)
-        if np.any(specimen_mask > 0):
+        has_fg_any = bool(sheet_has_plant_fg) if sheet_has_plant_fg is not None else bool(np.any(specimen_mask > 0))
+        if has_fg_any:
             has_native_spec_mask = True
             lam_spec = lam & sm_bool
             if int(np.count_nonzero(lam_spec)) < 9:
@@ -194,7 +197,10 @@ def compute_calibrated_blade_photometry(
             if int(np.count_nonzero(lat_interior)) >= 24:
                 interior = lat_interior
 
-    auto_l, paper_a, paper_b = estimate_sheet_paper_cie_l_ref_and_ab(sheet_bgr)
+    if paper_lab_ref is not None and len(paper_lab_ref) == 3:
+        auto_l, paper_a, paper_b = float(paper_lab_ref[0]), float(paper_lab_ref[1]), float(paper_lab_ref[2])
+    else:
+        auto_l, paper_a, paper_b = estimate_sheet_paper_cie_l_ref_and_ab(sheet_bgr)
     eff_paper_l = auto_l
     if paper_l_ref is not None:
         try:

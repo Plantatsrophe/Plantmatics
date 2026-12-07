@@ -8,6 +8,8 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 import csv
 import gzip
+import hashlib
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -240,7 +242,15 @@ def _backbone_tip_canons(genomics_dir: Path) -> Set[str]:
     return out
 
 
-def _score_sample_against_refs(args: Tuple[str, str, str, List[Tuple[str, str]], str]) -> Optional[Dict[str, Any]]:
+def _extract_13mers(seq: str, k: int = 13) -> frozenset[str]:
+    return frozenset(
+        seq[i : i + k]
+        for i in range(0, max(0, len(seq) - k + 1))
+        if "N" not in seq[i : i + k] and "-" not in seq[i : i + k]
+    )
+
+
+def _score_sample_against_refs(args: Tuple[str, str, str, Sequence[Tuple[Any, ...]], str]) -> Optional[Dict[str, Any]]:
     tx_lbl, sid, qseq, refs, source_lbl = args
     clean_q = re.sub(r"[^ACGT]", "", qseq.upper())
     if len(clean_q) < 120:
@@ -254,12 +264,16 @@ def _score_sample_against_refs(args: Tuple[str, str, str, List[Tuple[str, str]],
         q_km.update(rc[i : i + k] for i in range(len(rc) - k + 1))
     if len(q_km) < 40:
         return None
+    tx_canon = canonical_taxon_equiv_key(tx_lbl)
     by_taxon: Dict[str, Tuple[float, int]] = {}
-    for sp, rseq in refs:
-        if not sp or canonical_taxon_equiv_key(sp) == canonical_taxon_equiv_key(tx_lbl):
-            continue
-        r_km = {rseq[i : i + k] for i in range(0, max(0, len(rseq) - k + 1)) if "N" not in rseq[i : i + k] and "-" not in rseq[i : i + k]}
-        if len(r_km) < 40:
+    for ref_item in refs:
+        if len(ref_item) == 3:
+            sp, sp_canon, r_km = ref_item
+        else:
+            sp, rseq = ref_item[0], ref_item[1]
+            sp_canon = canonical_taxon_equiv_key(sp)
+            r_km = _extract_13mers(rseq, k) if isinstance(rseq, str) else rseq
+        if not sp or sp_canon == tx_canon or len(r_km) < 40:
             continue
         sh = len(q_km & r_km)
         denom = min(len(q_km), len(r_km))
@@ -283,6 +297,26 @@ def _score_sample_against_refs(args: Tuple[str, str, str, List[Tuple[str, str]],
         "second_genetic_dist": f"{d2:.5f}" if d2 == d2 else "",
         "placement_clade": f"Placed:{pair_s[0]}+{pair_s[1]}", "placement_source": source_lbl,
     }
+
+
+def _backbone_placement_cache_path(gdir: Path, ref_fa: Path, sk_fa: Path, targets: Sequence[Tuple[str, str]]) -> Optional[Path]:
+    if os.environ.get("PLANTMATICS_DISABLE_STEP06_CACHE", "").strip() == "1":
+        return None
+    ovr = os.environ.get("PLANTMATICS_GENOMICS_CACHE_DIR", "").strip()
+    if ovr:
+        cdir = Path(ovr)
+    else:
+        try:
+            gdir.resolve().relative_to((PROJECT_ROOT / "data").resolve())
+            cdir = PROJECT_ROOT / "data" / ".pipeline_cache" / "genomics_supermatrix"
+        except ValueError:
+            return None
+    try:
+        st_r, st_s = ref_fa.stat(), sk_fa.stat()
+    except OSError:
+        return None
+    sig = f"bbp_v1|{ref_fa.resolve()}:{st_r.st_size}:{st_r.st_mtime_ns}|{sk_fa.resolve()}:{st_s.st_size}:{st_s.st_mtime_ns}|" + "|".join(f"{a}={b}" for a, b in sorted(targets))
+    return cdir / f"backbone_placement_{hashlib.sha256(sig.encode('utf-8')).hexdigest()[:20]}.csv"
 
 
 def place_unrepresented_nextrad_taxa_on_backbone(
@@ -318,24 +352,46 @@ def place_unrepresented_nextrad_taxa_on_backbone(
     sk_fa = next((p for p in (gdir / "public_organellar_and_loci" / "skimmed_plastid_aligned.fasta", gdir / "public_organellar_and_loci" / "skimmed_plastid_consensus.fasta", gdir / "public_organellar_and_loci" / "skimmed_its_aligned.fasta") if p.is_file()), None)
     if ref_fa is None or sk_fa is None:
         return []
+    out_csv = odir / "public_backbone_placement.csv"
+    cache_csv = _backbone_placement_cache_path(gdir, ref_fa, sk_fa, targets)
+    if cache_csv is not None and cache_csv.is_file() and cache_csv.stat().st_size > 0:
+        try:
+            raw_b = cache_csv.read_bytes()
+            atomic_write_bytes(out_csv, raw_b)
+            with cache_csv.open("r", encoding="utf-8", errors="ignore", newline="") as fh:
+                return list(csv.DictReader(fh))
+        except OSError:
+            pass
     src_lbl = "shared_plastome_111map" if "plastome" in ref_fa.name.lower() else "shared_its_reference"
     sk_seqs = {k.split("|")[0].split()[0]: v for k, v in _read_fasta_dict(sk_fa).items()}
-    refs = [(sp, sq) for hdr, sq in sorted(_read_fasta_dict(ref_fa).items()) if (sp := extract_species_from_seed_key(hdr)) and sp.startswith("Packera ")]
+    raw_refs = [(sp, sq) for hdr, sq in sorted(_read_fasta_dict(ref_fa).items()) if (sp := extract_species_from_seed_key(hdr)) and sp.startswith("Packera ")]
+    n_w = resolve_max_workers(default=8, cap=16) if max_workers is None else max(1, min(16, int(max_workers)))
+    def _prep_ref(item: Tuple[str, str]) -> Tuple[str, str, frozenset[str]]:
+        return (item[0], canonical_taxon_equiv_key(item[0]), _extract_13mers(item[1], 13))
+    if n_w > 1 and len(raw_refs) >= 8:
+        with ThreadPoolExecutor(max_workers=min(n_w, len(raw_refs))) as pool:
+            refs = list(pool.map(_prep_ref, raw_refs))
+    else:
+        refs = [_prep_ref(it) for it in raw_refs]
     jobs = [(lbl, sid, sk_seqs[sid], refs, src_lbl) for lbl, sid in sorted(targets) if sid in sk_seqs]
     if not jobs:
         return []
-    n_w = resolve_max_workers(default=8, cap=16) if max_workers is None else max(1, min(16, int(max_workers)))
     if n_w > 1 and len(jobs) > 1:
         with ThreadPoolExecutor(max_workers=min(n_w, len(jobs))) as pool:
             raw_res = list(pool.map(_score_sample_against_refs, jobs))
     else:
         raw_res = [_score_sample_against_refs(j) for j in jobs]
     out_rows = [r for r in raw_res if r is not None]
-    out_csv = odir / "public_backbone_placement.csv"
     buf = [",".join(BACKBONE_PLACEMENT_COLS) + "\n"]
     for r in out_rows:
         buf.append(",".join(str(r[c]) for c in BACKBONE_PLACEMENT_COLS) + "\n")
-    atomic_write_bytes(out_csv, "".join(buf).encode("utf-8"))
+    payload_b = "".join(buf).encode("utf-8")
+    atomic_write_bytes(out_csv, payload_b)
+    if cache_csv is not None:
+        try:
+            atomic_write_bytes(cache_csv, payload_b)
+        except OSError:
+            pass
     return out_rows
 
 

@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Distribution-calibrated complex neighbor selection for Stage 2 `[Auto-Neighbors]`.
+
+Calibrates cross-taxon affinity thresholds dynamically above the genus-wide
+phylogenetic background floor (`max(0.35, row_median + 1.5 * row_mad)`),
+excludes open-query `Packera sp. nov.` placeholder rows from bridging unrelated
+complexes, and caps outgroup anchors to `max_auto_neighbors` (default 5) with a
+`min_singleton_sisters` (default 2) fallback for singleton complexes.
+"""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+import statistics
+from typing import Callable, Dict, Iterable, List, Optional, Sequence, Set
+
+import pandas as pd
+
+from scripts.core.harvester import standardize_packera_taxon
+from scripts.core.step01_novel_query_utils import NOVEL_SPECIES_LABEL
+
+
+def _is_valid_congener(taxon: object, focal_taxon: str, exclude_set: Set[str]) -> bool:
+    if not isinstance(taxon, str):
+        return False
+    t = taxon.strip()
+    return (
+        bool(t)
+        and t.startswith("Packera ")
+        and t != focal_taxon
+        and t != NOVEL_SPECIES_LABEL
+        and t not in exclude_set
+    )
+
+
+def select_calibrated_complex_neighbors(
+    focal_taxon: str,
+    *,
+    aff_file: Optional[Path] = None,
+    comp_file: Optional[Path] = None,
+    neigh_file: Optional[Path] = None,
+    min_affinity_val: float = 0.03,
+    exclude_taxa: Iterable[str] = (),
+    max_auto_neighbors: int = 5,
+    min_singleton_sisters: int = 2,
+    standardize_fn: Callable[[str], Optional[str]] = standardize_packera_taxon,
+) -> List[str]:
+    """Return bounded, distribution-calibrated sister/complex neighbors for `focal_taxon`."""
+    focal_std = standardize_fn(focal_taxon) or focal_taxon.strip()
+    excl: Set[str] = {standardize_fn(x) or str(x).strip() for x in exclude_taxa if str(x).strip()}
+    cap = max(1, int(max_auto_neighbors))
+    min_sis = max(1, min(cap, int(min_singleton_sisters)))
+
+    aff_scores: Dict[str, float] = {}
+    if aff_file is not None and aff_file.is_file() and aff_file.stat().st_size > 0:
+        try:
+            adf = pd.read_csv(aff_file, low_memory=False)
+            sp_col = "species_standardized" if "species_standardized" in adf.columns else ("taxon" if "taxon" in adf.columns else None)
+            if sp_col is not None:
+                adf["taxon_std"] = adf[sp_col].apply(lambda v: standardize_fn(str(v)) if pd.notna(v) else None)
+                frow = adf[adf["taxon_std"] == focal_std]
+                if not frow.empty:
+                    for col in adf.columns:
+                        if col in ("species_standardized", "taxon", "taxon_std"):
+                            continue
+                        col_std = standardize_fn(str(col))
+                        if not _is_valid_congener(col_std, focal_std, excl):
+                            continue
+                        try:
+                            val = float(frow[col].iloc[0])
+                        except (TypeError, ValueError):
+                            continue
+                        if math.isfinite(val):
+                            aff_scores[str(col_std)] = max(aff_scores.get(str(col_std), -1.0), val)
+        except Exception:
+            aff_scores = {}
+
+    row_med = statistics.median(aff_scores.values()) if aff_scores else 0.0
+    row_mad = statistics.median(abs(v - row_med) for v in aff_scores.values()) if len(aff_scores) >= 2 else 0.0
+    dyn_thresh = max(0.35, float(min_affinity_val), row_med + 1.5 * row_mad)
+    peer_floor = max(0.25, row_med)
+
+    complex_peers: List[str] = []
+    if comp_file is not None and comp_file.is_file() and comp_file.stat().st_size > 0:
+        try:
+            cdf = pd.read_csv(comp_file, low_memory=False)
+            sp_col = "species_standardized" if "species_standardized" in cdf.columns else ("taxon" if "taxon" in cdf.columns else None)
+            cid_col = "consensus_complex_id" if "consensus_complex_id" in cdf.columns else ("leiden_complex_id" if "leiden_complex_id" in cdf.columns else None)
+            if sp_col is not None and cid_col is not None:
+                cdf["taxon_std"] = cdf[sp_col].apply(lambda v: standardize_fn(str(v)) if pd.notna(v) else None)
+                cdf = cdf[cdf["taxon_std"] != NOVEL_SPECIES_LABEL]
+                frows = cdf[cdf["taxon_std"] == focal_std]
+                if not frows.empty and pd.notna(frows[cid_col].iloc[0]):
+                    fcid = frows[cid_col].iloc[0]
+                    peers = cdf[(cdf[cid_col] == fcid) & (cdf["taxon_std"] != focal_std)]["taxon_std"].tolist()
+                    for p_tx in peers:
+                        if _is_valid_congener(p_tx, focal_std, excl):
+                            if (not aff_scores) or (aff_scores.get(str(p_tx), 0.0) >= peer_floor):
+                                complex_peers.append(str(p_tx))
+        except Exception:
+            complex_peers = []
+
+    strong_aff = [tx for tx, sc in aff_scores.items() if sc >= dyn_thresh]
+    merged_set = set(complex_peers) | set(strong_aff)
+
+    if merged_set:
+        ranked = sorted(
+            merged_set,
+            key=lambda tx: (0 if tx in complex_peers else 1, -aff_scores.get(tx, 0.0), tx),
+        )
+        chosen = ranked[:cap]
+    else:
+        chosen = []
+
+    if len(chosen) < min_sis and aff_scores:
+        fallback_floor = max(0.15, float(min_affinity_val))
+        extras = [
+            tx for tx, sc in sorted(aff_scores.items(), key=lambda kv: (-kv[1], kv[0]))
+            if tx not in chosen and sc >= fallback_floor
+        ]
+        chosen.extend(extras[: max(0, min_sis - len(chosen))])
+
+    if not chosen and neigh_file is not None and neigh_file.is_file() and neigh_file.stat().st_size > 0:
+        for line in neigh_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+            tx = standardize_fn(line.strip()) if line.strip() else None
+            if _is_valid_congener(tx, focal_std, excl) and str(tx) not in chosen:
+                chosen.append(str(tx))
+                if len(chosen) >= cap:
+                    break
+
+    return chosen[:cap]
+
+
+__all__ = ("select_calibrated_complex_neighbors",)
