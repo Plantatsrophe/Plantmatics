@@ -338,10 +338,12 @@ class WarmRStageDaemon:
         max_rss_gb: float = 4.5,
         max_jobs: int = 15,
         socket_path: Optional[str] = None,
+        max_workers: Optional[int] = None,
     ) -> None:
         self.workspace_root = Path(workspace_root).resolve()
+        eff_slots = max_workers if max_workers is not None else max_slots
         self.socket_path = socket_path or f"/tmp/plantmatics_warm_r_{os.getpid()}_{int(time.time() * 1000) % 100000}.sock"
-        self.pool = WarmRWorkerPool(self.workspace_root, max_slots=max_slots, max_rss_gb=max_rss_gb, max_jobs=max_jobs)
+        self.pool = WarmRWorkerPool(self.workspace_root, max_slots=eff_slots, max_rss_gb=max_rss_gb, max_jobs=max_jobs)
         self._stop_event = threading.Event()
         self._server: Optional[_UnixWarmRServer] = None
         self._thread: Optional[threading.Thread] = None
@@ -424,9 +426,13 @@ def _cli_exec(args: argparse.Namespace) -> int:
     rest = list(args.cmd)
     if rest and rest[0] == "--":
         rest = rest[1:]
-    if not rest:
-        raise SystemExit("Usage: r_stage_daemon.py exec --socket <sock> -- <script.R> [args...]")
-    script_path, cli_args = rest[0], rest[1:]
+    if args.script:
+        script_path, cli_args = str(args.script), rest
+    else:
+        if not rest:
+            raise SystemExit("Usage: r_stage_daemon.py exec --socket <sock> [--script <script.R>] [--cwd <dir>] -- [args...]")
+        script_path, cli_args = rest[0], rest[1:]
+    cwd_eff = str(args.cwd) if args.cwd else os.getcwd()
     sock_p = args.socket or os.environ.get("PLANTMATICS_WARM_R_SOCK", "").strip()
     if sock_p and Path(sock_p).exists():
         env_subset = {k: os.environ[k] for k in MANAGED_ENV_KEYS if k in os.environ}
@@ -435,7 +441,7 @@ def _cli_exec(args: argparse.Namespace) -> int:
                 "action": "exec",
                 "script_path": script_path,
                 "cli_args": cli_args,
-                "cwd": os.getcwd(),
+                "cwd": cwd_eff,
                 "env": env_subset,
             })
             if resp.get("stdout"):
@@ -447,7 +453,7 @@ def _cli_exec(args: argparse.Namespace) -> int:
             return int(resp.get("rc", 1))
         except OSError:
             pass
-    proc = subprocess.run(["Rscript", script_path, *cli_args], check=False)
+    proc = subprocess.run(["Rscript", script_path, *cli_args], cwd=cwd_eff, check=False)
     return int(proc.returncode)
 
 
@@ -464,6 +470,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ps.add_argument("--keep-warm-r", action="store_true")
     pe = sub.add_parser("exec")
     pe.add_argument("--socket", default="")
+    pe.add_argument("--script", default="")
+    pe.add_argument("--cwd", default="")
     pe.add_argument("cmd", nargs=argparse.REMAINDER)
     px = sub.add_parser("stop")
     px.add_argument("--socket", required=True)

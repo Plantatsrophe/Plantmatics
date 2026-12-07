@@ -226,7 +226,7 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
         if is_real_subproc and not getattr(args, "no_warm_r", False) and not warm_sock and os.environ.get("PLANTMATICS_NO_WARM_R") != "1":
             try:
                 from scripts.core.r_stage_daemon import WarmRStageDaemon
-                warm_daemon = WarmRStageDaemon(workspace_root=ws, max_workers=3)
+                warm_daemon = WarmRStageDaemon(workspace_root=ws, max_slots=3)
                 warm_sock = warm_daemon.start()
             except Exception:
                 warm_daemon, warm_sock = None, ""

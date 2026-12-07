@@ -415,7 +415,7 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
         try:
             from scripts.core.r_stage_daemon import WarmRStageDaemon
             n_warm = max(3, resolve_auto_species_jobs(args.species_jobs, eff_threads, 16))
-            warm_daemon = WarmRStageDaemon(workspace_root=ws, max_workers=n_warm)
+            warm_daemon = WarmRStageDaemon(workspace_root=ws, max_slots=n_warm)
             warm_sock = warm_daemon.start()
         except Exception as exc_wr:
             print(f"[Warm-R Note] Falling back to cold Rscript: {exc_wr}", file=sys.stderr); warm_daemon, warm_sock = None, ""

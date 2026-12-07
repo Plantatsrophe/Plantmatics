@@ -462,10 +462,16 @@ class TestEasternNAMonographCLI(unittest.TestCase):
             self.assertFalse(any(is_primary_decision_stage(f"m/{s}") for s in ("01_raw_discovery", "04_spatial_thin_field_audit", "05_monographer_gold_audit")))
 
             sock_p = str(tp / "warm_r_test.sock")
+            from scripts.core import r_stage_daemon as _rsd
             with WarmRStageDaemon(workspace_root=PROJECT_ROOT, max_slots=1, socket_path=sock_p) as daemon:
                 self.assertTrue(Path(daemon.socket_path).exists())
                 pong = send_daemon_rpc(daemon.socket_path, {"action": "ping"}, timeout=5.0)
                 self.assertEqual((pong["rc"], pong["status"]), (0, "ok"))
+                with mock.patch.object(_rsd, "send_daemon_rpc", return_value={"rc": 0, "stdout": "ok\n", "stderr": ""}) as m_rpc:
+                    rc_ex = _rsd.main(["exec", "--socket", sock_p, "--script", "scripts/morphometrics/03_fourier_extractor.R", "--cwd", str(PROJECT_ROOT), "--", "--seed", "42"])
+                self.assertEqual(rc_ex, 0)
+                self.assertEqual(m_rpc.call_args[0][1]["script_path"], "scripts/morphometrics/03_fourier_extractor.R")
+                self.assertEqual(m_rpc.call_args[0][1]["cli_args"], ["--seed", "42"])
             self.assertFalse(Path(sock_p).exists(), "Warm-R daemon must unlink its Unix socket on clean shutdown")
 
 

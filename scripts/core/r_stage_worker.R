@@ -39,6 +39,9 @@ local({
     tryCatch(grDevices::dev.off(), error = function(e) break)
   }
   if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
+  if (requireNamespace("terra", quietly = TRUE)) {
+    tryCatch(terra::terraOptions(progress = 0), error = function(e) NULL)
+  }
 
   preserved_cache_envs <- c(
     ".barve_m_epa_cache",
@@ -154,7 +157,17 @@ local({
     }
 
     err_chunks <- character(0)
-    job_ok <- TRUE
+    job_rc <- 0L
+    .warm_r_quit <- function(save = "default", status = 0L, runLast = TRUE) {
+      cond <- structure(
+        list(message = paste0("quit(", status, ")"), status = suppressWarnings(as.integer(status))),
+        class = c("plantmatics_warm_r_quit", "condition")
+      )
+      signalCondition(cond)
+      stop(cond)
+    }
+    assign("q", .warm_r_quit, envir = .GlobalEnv)
+    assign("quit", .warm_r_quit, envir = .GlobalEnv)
     tryCatch(
       withCallingHandlers(
         utils::capture.output({
@@ -191,8 +204,12 @@ local({
           }
         }
       ),
+      plantmatics_warm_r_quit = function(e) {
+        st_v <- suppressWarnings(as.integer(e$status))
+        job_rc <<- if (length(st_v) == 1L && is.finite(st_v)) st_v else 0L
+      },
       error = function(e) {
-        job_ok <<- FALSE
+        job_rc <<- 1L
         err_chunks <<- c(err_chunks, paste0("Error: ", conditionMessage(e), "\n"))
       }
     )
@@ -208,7 +225,7 @@ local({
     restore_worker_state()
 
     writeLines(paste(err_chunks, collapse = ""), con = err_file, sep = "")
-    writeLines(if (job_ok) "0" else "1", con = status_file)
+    writeLines(as.character(as.integer(job_rc)), con = status_file)
     cat(done_token, "\n", sep = "")
     flush(stdout())
   }
