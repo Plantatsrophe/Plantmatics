@@ -12,16 +12,18 @@ STEP04_UNCONDITIONAL_QUARANTINE_COLS <- c(
   "involucre_width_mm", "involucre_width_mm_std"
 )
 
-STEP04_RETIRED_VESTITURE_REGEX <- "^(vest_|axil_wool_|phyllary_glcm_contrast|blade_cie_|basal_zone_cie_|abaxial_cie_|cauline_cie_|basal_to_cauline_wool_delta)"
+STEP04_RETIRED_VESTITURE_REGEX <- "^(vest_(gabor|glcm|lbp3|lap|chroma)|phyllary_glcm_contrast|blade_cie_|basal_zone_cie_|abaxial_cie_|cauline_cie_|basal_to_cauline_wool_delta)"
 
 STEP04_TIER2_LEAF_RAW <- c(
   "ECT_PC4", "ECT_PC5", "ECT_PC6", "ECT_PC7", "ECT_PC8",
   "abs_C1_med", "abs_B2_med", "bas_blade_wid_q75", "bas_blade_wid_iqr",
-  "bas_bci_max", "rosette_ECT1_iqr", "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm"
+  "bas_bci_max", "rosette_ECT1_iqr", "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm",
+  "vest_wool_whiteness_idx", "vest_white_wool_frac"
 )
 
 STEP04_TIER2_ORGAN_RAW <- c(
   "involucre_height_mm", "root_spread_ar", "stolon_bridge_score", "root_crown_width_mm", "root_branching_density",
+  "axil_wool_gabor_aniso", "axil_wool_glcm_contrast",
   "phyllary_tip_melanism_l", "phyllary_tip_melanism_a", "corymb_span_mm", "corymb_flatness_ratio", "corymb_peduncle_spacing_mm"
 )
 
@@ -91,7 +93,7 @@ add_step04_log_size_and_tier2_cols <- function(closed_df, ref_idx) {
     closed_df$log_centsize_mm <- lc
   }
   # Preserve raw pre-EB visual columns for strictly fold-internal EB inside HGB CV, then center for unsupervised tables
-  vis_t2 <- intersect(c("phyllary_tip_melanism_l", "phyllary_tip_melanism_a"), names(closed_df))
+  vis_t2 <- intersect(c("phyllary_tip_melanism_l", "phyllary_tip_melanism_a", "vest_wool_whiteness_idx", "vest_white_wool_frac", "axil_wool_gabor_aniso", "axil_wool_glcm_contrast"), names(closed_df))
   raw_vis_map <- list()
   for (vc in vis_t2) {
     vv <- suppressWarnings(as.numeric(closed_df[[vc]])); vf <- which(is.finite(vv))
@@ -211,7 +213,8 @@ build_step04_mfa_blocks <- function(closed_df, pc_cols, kept_std_cols, ref_idx, 
     MarginBase = intersect(c("basal_cordate_index_std", "bas_bci_max_std", "solidity_std", "q25_solidity_std", "dissection_index_std", "margin_serration_index_std", "margin_tooth_acuteness_std", "base_angle_deg_std", "apex_angle_deg_std", "lamina_curvature_std", "aspect_ratio_std", "petiole_to_blade_ratio_std", "sinus_indentation_ratio_std", "lateral_lobe_count_std", "tooth_freq_per_cm_std", "abs_C1_med_std", "abs_B2_med_std", "within_rosette_efa_dispersion_std"), pool),
     Ontogeny = intersect(c("ontogeny_efa_slope_pc1_std", "ontogeny_ect_slope_pc1_std", "ontogeny_solidity_slope_std", "ontogeny_ar_slope_std", "ontogeny_mid_curvature_std", "heteroblasty_efa_distance_std", "heteroblasty_ect_distance_std", "basal_vs_cauline_solidity_delta_std", "cauline_solidity_med_std", "cauline_dissection_index_med_std", "auriculate_clasping_score_std"), ont_pool),
     Reproductive = intersect(c("log1p_capitulum_count_std", "involucre_height_mm_std", "phyllary_tip_melanism_l_std", "phyllary_tip_melanism_a_std", "corymb_span_mm_std", "corymb_flatness_ratio_std", "corymb_peduncle_spacing_mm_std"), pool),
-    RootHabit = intersect(c("root_spread_ar_std", "stolon_bridge_score_std", "root_crown_width_mm_std", "root_branching_density_std"), pool)
+    RootHabit = intersect(c("root_spread_ar_std", "stolon_bridge_score_std", "root_crown_width_mm_std", "root_branching_density_std"), pool),
+    Vestiture = intersect(c("vest_wool_whiteness_idx_std", "vest_white_wool_frac_std", "axil_wool_gabor_aniso_std", "axil_wool_glcm_contrast_std"), pool)
   )
   blocks[lengths(blocks) >= 1L]
 }

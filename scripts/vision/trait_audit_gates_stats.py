@@ -72,6 +72,8 @@ TRAIT_SPECS: Tuple[Tuple[str, str, bool, str, Tuple[str, ...], Tuple[str, ...], 
     ("corymb_peduncle_spacing_mm", "6_Reproductive", True, "Corymb Peduncle Spacing (Lax P. crawfordii/pauciflora > congested P. anonyma)", ("Packera crawfordii", "Packera pauciflora"), ("Packera anonyma", "Packera glabella"), 1),
     ("phyllary_tip_melanism_a", "6_Reproductive", False, "Phyllary Tip Anthocyanin/Melanism CIE a* (Purplish P. pauciflora/indecora vs green)", ("Packera pauciflora", "Packera indecora"), ("Packera glabella", "Packera obovata"), 0),
     ("stolon_bridge_score", "3_Keypoint_Geom", False, "Stoloniferous Rhizome Bridge Score (Stoloniferous P. obovata/aurea > taprooted/fibrous P. glabella/dubia)", ("Packera obovata", "Packera aurea"), ("Packera glabella", "Packera dubia"), 1),
+    ("root_spread_ar", "3_Keypoint_Geom", False, "Model C Underground Clonality Index (Stolon/Rhizome P. obovata/aurea > Taproot P. glabella/tampicana)", ("Packera obovata", "Packera aurea"), ("Packera glabella", "Packera tampicana", "Packera dubia"), 1),
+    ("axil_wool_gabor_aniso", "5_Photometry_Wool", False, "Model D Basal-Axil Wool Score (Woolly-axil P. antennariifolia/dubia/plattensis/anonyma > glabrous P. glabella/aurea)", ("Packera antennariifolia", "Packera dubia", "Packera plattensis", "Packera anonyma"), ("Packera glabella", "Packera aurea"), 1),
     ("root_branching_density", "3_Keypoint_Geom", False, "Root/Rhizome Branching Density (Fibrous vs simple crown)", ("Packera aurea", "Packera obovata"), ("Packera glabella", "Packera dubia"), 0),
 )
 
@@ -224,7 +226,7 @@ def _map_trait_specs(fn: Callable[[Any], Optional[Dict[str, Any]]], specs: Seque
 
 _NON_BASAL_TRAITS = {
     "pixels_per_mm", "cauline_blade_length_mm", "plant_height_cm", "involucre_height_mm", "auriculate_clasping_score",
-    "cauline_cie_l_q85_sheet_delta", "basal_to_cauline_wool_delta", "stolon_bridge_score", "root_branching_density", "root_spread_ar", "root_crown_width_mm",
+    "cauline_cie_l_q85_sheet_delta", "basal_to_cauline_wool_delta", "stolon_bridge_score", "root_branching_density", "root_spread_ar", "root_crown_width_mm", "axil_wool_gabor_aniso",
 }
 _CLONED_HEIGHT_TRAITS = {"plant_height_cm", "scape_to_basal_leaf_ratio"}
 

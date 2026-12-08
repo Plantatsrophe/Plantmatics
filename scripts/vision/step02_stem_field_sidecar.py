@@ -270,6 +270,11 @@ def apply_stem_field_to_ramets_and_zones(
             p_sub["plant_height_mm"] = pick["plant_height_mm"]
             p_sub["plant_height_cm"] = pick["plant_height_cm"]
             p_sub["is_bent_stem"] = bool(pick["is_bent_stem"])
+            p_sub["_stem_base_xy"] = tuple(pick["base_xy"])
+            if pick.get("path_xy") is not None and len(pick["path_xy"]) >= 2:
+                _p0, _p1 = pick["path_xy"][0], pick["path_xy"][min(3, len(pick["path_xy"]) - 1)]
+                _dn = max(math.hypot(float(_p1[0] - _p0[0]), float(_p1[1] - _p0[1])), 1e-6)
+                p_sub["_stem_dir_xy"] = (float(_p1[0] - _p0[0]) / _dn, float(_p1[1] - _p0[1]) / _dn)
             pet_px, bld_px = p_sub.get("petiole_length_px"), p_sub.get("blade_length_px")
             if (
                 pet_px is not None and bld_px is not None
@@ -289,6 +294,7 @@ def apply_stem_field_to_ramets_and_zones(
             p_sub["plant_height_cm"] = float("nan")
             p_sub["scape_to_basal_leaf_ratio"] = float("nan")
             p_sub["is_bent_stem"] = bool(pick_c["is_bent_stem"])
+            p_sub["_stem_base_xy"] = tuple(pick_c["base_xy"])
 
     intact_all = [s for s in stems if not bool(s.get("is_cut_stem", False))]
     if intact_all:

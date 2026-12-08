@@ -173,9 +173,9 @@ build_validated_varietal_dichotomous_key_md_fsus <- function(df, audit_df, res_l
     if (nrow(det_merged) > 0L) utils::write.csv(det_merged, dt_csv, row.names = FALSE, na = "")
     nw <- if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(4L, 4L) else 1L
     args_py <- c("-m", "scripts.analysis.fsus_key_formatter", "--mode", "stage6b",
-                 "--input-csv", in_csv, "--audit-csv", au_csv, "--out-md", out_md,
-                 "--focal-taxon", focal_taxon, "-j", as.character(nw))
-    if (file.exists(dt_csv)) args_py <- c(args_py, "--det-csv", dt_csv)
+                 "--input-csv", shQuote(in_csv), "--audit-csv", shQuote(au_csv), "--out-md", shQuote(out_md),
+                 "--focal-taxon", shQuote(focal_taxon), "-j", as.character(nw))
+    if (file.exists(dt_csv)) args_py <- c(args_py, "--det-csv", shQuote(dt_csv))
     rc <- tryCatch(system2(py_bin, args = args_py, stdout = FALSE, stderr = FALSE), error = function(e) 1L)
     if (identical(as.integer(rc), 0L) && file.exists(out_md)) {
       md_lines <- readLines(out_md, warn = FALSE, encoding = "UTF-8")
@@ -204,7 +204,7 @@ maybe_write_stage6a_fsus_key_r <- function(tq_df, diag_df, focal_taxon, out_repo
   dir.create(out_reports, recursive = TRUE, showWarnings = FALSE)
   tryCatch(system2(py_bin, args = c(
     "-m", "scripts.analysis.fsus_key_formatter", "--mode", "stage6b",
-    "--input-csv", in_csv, "--diag-csv", dg_csv, "--out-md", key_p, "--focal-taxon", focal_taxon, "-j", "1"
+    "--input-csv", shQuote(in_csv), "--diag-csv", shQuote(dg_csv), "--out-md", shQuote(key_p), "--focal-taxon", shQuote(focal_taxon), "-j", "1"
   ), stdout = FALSE, stderr = FALSE), error = function(e) NULL)
   invisible(key_p)
 }

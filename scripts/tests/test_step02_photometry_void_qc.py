@@ -256,6 +256,55 @@ class TestStep02PhotometryTraitsAndVoidQc(unittest.TestCase):
             with ThreadPoolExecutor(max_workers=6) as pool:
                 self.assertEqual(list(pool.map(_read, range(18))), [42] * 18)
 
+    def test_step02_model_d_vestiture_sidecar_decoder_and_fallback(self) -> None:
+        from unittest.mock import patch
+        from scripts.vision.step02_vestiture_sidecar import (
+            apply_vestiture_sidecar_to_sheet,
+            decode_model_d_axil_logits,
+            decode_model_d_leaf_logits,
+        )
+        d_ab = decode_model_d_leaf_logits(np.array([-2.0, 3.0, -3.0, -4.0, 3.5, 2.5, 1.8], dtype=np.float32))
+        self.assertTrue(d_ab["is_abaxial_pressed_leaf"] and not d_ab["is_unusable"] and 2.5 < d_ab["vestiture_score"] <= 3.0 and d_ab["p_vest_ge2"] > 0.85)
+        d_un = decode_model_d_leaf_logits(np.array([-2.0, -1.0, -2.0, 4.0, 2.0, 2.0, 2.0], dtype=np.float32))
+        self.assertTrue(d_un["is_unusable"] and not d_un["is_abaxial_pressed_leaf"] and np.isnan(d_un["vestiture_score"]))
+        a_dn = decode_model_d_axil_logits(np.array([-3.0, 3.0, 2.2], dtype=np.float32))
+        a_un = decode_model_d_axil_logits(np.array([3.0, 2.0, 2.0], dtype=np.float32))
+        self.assertTrue((not a_dn["is_unusable"]) and 1.7 < a_dn["axil_wool_score"] <= 2.0 and a_un["is_unusable"] and np.isnan(a_un["axil_wool_score"]))
+        recs = [{"bbox_x1": 10, "bbox_y1": 10, "bbox_x2": 100, "bbox_y2": 100, "vest_wool_whiteness_idx": -1.0, "vest_white_wool_frac": 0.0, "is_abaxial_pressed_leaf": False, "abaxial_cie_l_sheet_delta": np.nan}]
+        by_p = {0: {"axil_wool_gabor_aniso": np.nan, "axil_wool_glcm_contrast": np.nan}}
+        self.assertEqual(apply_vestiture_sidecar_to_sheet(np.full((400, 300, 3), 230, dtype=np.uint8), recs, by_p, {0: (150.0, 300.0)}), "heuristic_fallback")
+        with patch("scripts.vision.step02_vestiture_sidecar.predict_leaf_vestiture_sidecar", return_value=[d_ab]), \
+             patch("scripts.vision.step02_vestiture_sidecar.predict_axil_wool_sidecar", return_value=[a_dn]):
+            mode = apply_vestiture_sidecar_to_sheet(np.full((400, 300, 3), 230, dtype=np.uint8), recs, by_p, {0: (150.0, 300.0)})
+        self.assertEqual(mode, "model_d_sidecar")
+        self.assertTrue(recs[0]["is_abaxial_pressed_leaf"] and recs[0]["vest_wool_whiteness_idx"] > 2.5 and by_p[0]["axil_wool_gabor_aniso"] > 1.7)
+
+    def test_step02_model_c_roots_habit_sidecar_decoder_and_cut_quarantine(self) -> None:
+        from unittest.mock import patch
+        from scripts.vision.step02_roots_habit_sidecar import (
+            apply_roots_habit_sidecar_to_sheet,
+            compute_underground_roi_xyxy,
+            decode_model_c_root_logits,
+        )
+        d_stol = decode_model_c_root_logits(np.array([3.5, 0.5, -1.0, -2.5, -3.0], dtype=np.float32))
+        d_tap = decode_model_c_root_logits(np.array([-2.5, -2.0, -0.5, 3.2, -3.0], dtype=np.float32))
+        d_cut = decode_model_c_root_logits(np.array([-1.5, -1.5, -1.0, -2.0, 3.5], dtype=np.float32))
+        self.assertTrue((not d_stol["is_cut_absent"]) and d_stol["habit_label"] == "stoloniferous" and d_stol["stolon_bridge_score"] > 0.85 and d_stol["underground_clonality_index"] > 1.5)
+        self.assertTrue((not d_tap["is_cut_absent"]) and d_tap["habit_label"] == "annual_taproot" and d_tap["stolon_bridge_score"] < 0.05 and d_tap["underground_clonality_index"] < -0.7)
+        self.assertTrue(d_cut["is_cut_absent"] and np.isnan(d_cut["stolon_bridge_score"]) and np.isnan(d_cut["underground_clonality_index"]))
+        x1, y1, x2, y2 = compute_underground_roi_xyxy(2400, 3600, 10.0, [(2600, 900, 3000, 1400)])
+        self.assertTrue(0 <= x1 < x2 <= 2400 and 0 <= y1 < y2 <= 3600 and (x2 - x1) >= 1000)
+        by_p = {
+            0: {"stolon_bridge_score": 0.1, "root_spread_ar": 1.0, "root_branching_density": 0.5, "root_crown_width_mm": 12.0},
+            1: {"stolon_bridge_score": 0.4, "root_spread_ar": 2.0, "root_branching_density": 0.7, "root_crown_width_mm": 15.0},
+        }
+        self.assertEqual(apply_roots_habit_sidecar_to_sheet(np.full((400, 300, 3), 230, dtype=np.uint8), [], by_p, {0: (100.0, 300.0), 1: (200.0, 300.0)}), "heuristic_fallback")
+        with patch("scripts.vision.step02_roots_habit_sidecar.predict_roots_habit_sidecar", return_value=[d_stol, d_cut]):
+            mode = apply_roots_habit_sidecar_to_sheet(np.full((400, 300, 3), 230, dtype=np.uint8), [], by_p, {0: (100.0, 300.0), 1: (200.0, 300.0)})
+        self.assertEqual(mode, "model_c_sidecar")
+        self.assertTrue(by_p[0]["stolon_bridge_score"] > 0.85 and by_p[0]["root_spread_ar"] > 1.5 and by_p[0]["root_branching_density"] == 0.5)
+        self.assertTrue(np.isnan(by_p[1]["stolon_bridge_score"]) and np.isnan(by_p[1]["root_spread_ar"]) and np.isnan(by_p[1]["root_branching_density"]) and np.isnan(by_p[1]["root_crown_width_mm"]))
+
 
 if __name__ == "__main__":
     unittest.main()

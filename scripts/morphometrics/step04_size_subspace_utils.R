@@ -87,8 +87,9 @@ scale_step04_cda_blocks_r <- function(X_in, active_idx) {
   is_ont <- grepl("^(ontogeny_|heteroblasty_|Cauline_|cauline_|basal_vs_cauline_)", cn)
   is_rep <- grepl("^(log1p_capitulum|involucre_|phyllary_|corymb_)", cn)
   is_rt <- grepl("^(root_|stolon_)", cn)
+  is_vs <- grepl("^(vest_|axil_wool_)", cn)
   blk <- ifelse(is_pc, "Outline", ifelse(is_ect, "ECT", ifelse(is_sz, "Size",
-         ifelse(is_ont, "Ontogeny", ifelse(is_rep, "Reproductive", ifelse(is_rt, "RootHabit", "MarginBase"))))))
+         ifelse(is_ont, "Ontogeny", ifelse(is_rep, "Reproductive", ifelse(is_rt, "RootHabit", ifelse(is_vs, "Vestiture", "MarginBase")))))))
   for (bnm in unique(blk)) {
     bi <- which(blk == bnm)
     Xb <- X_sc[active_idx, bi, drop = FALSE]
