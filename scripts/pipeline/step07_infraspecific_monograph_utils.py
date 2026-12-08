@@ -39,14 +39,16 @@ MONOGRAPH_ANNOTATION_LEDGER_COLS: Tuple[str, ...] = (
 
 _SPECIES_VERDICTS = frozenset({"Resurrect_as_Distinct_Species", "Elevate_to_Distinct_Species"})
 _VARIETY_VERDICTS = frozenset({"Retain_Recognized_Variety", "Resurrect_as_Valid_Variety", "Recognize_Valid_Variety"})
+_PENDING_RETAIN_VERDICTS = frozenset({"Retain_Recognized_Variety_Pending_Evidence"})
 _SYNONYM_VERDICTS = frozenset({"Retain_in_Synonymy", "Reduce_to_Synonymy"})
 _VERDICT_GLOSS: Dict[str, str] = {
     "Elevate_to_Distinct_Species": "promote recognized variety to species",
     "Resurrect_as_Distinct_Species": "restore historical name as species",
-    "Retain_Recognized_Variety": "keep current varietal rank",
+    "Retain_Recognized_Variety": "keep current varietal rank; confirmed",
+    "Retain_Recognized_Variety_Pending_Evidence": "keep current varietal rank; pending further evidence",
     "Resurrect_as_Valid_Variety": "restore historical name as variety",
     "Recognize_Valid_Variety": "recognize as valid variety",
-    "Reduce_to_Synonymy": "demote into synonymy of typical parent",
+    "Reduce_to_Synonymy": "demote into synonymy; equivalence confirmed",
     "Retain_in_Synonymy": "keep in synonymy",
     "Data_Deficient_Maintain_Current_Status": "keep current status; needs more vouchers",
     "Data_Deficient_Needs_Types_or_Topotypes": "needs types or topotypes",
@@ -129,6 +131,7 @@ def compute_stage6_aligned_verdict_text(
     elev_sp: List[str] = []
     res_sp: List[str] = []
     ret_vars: List[str] = []
+    ret_pend_vars: List[str] = []
     res_vars: List[str] = []
     red_vars: List[str] = []
     for r in sorted(s6b_audit_rows, key=_audit_sort_key):
@@ -141,6 +144,8 @@ def compute_stage6_aligned_verdict_text(
             res_sp.append(nm_fmt)
         elif v == "Retain_Recognized_Variety":
             ret_vars.append(nm_fmt)
+        elif v == "Retain_Recognized_Variety_Pending_Evidence":
+            ret_pend_vars.append(nm_fmt)
         elif v in {"Resurrect_as_Valid_Variety", "Recognize_Valid_Variety"}:
             res_vars.append(nm_fmt)
         elif v == "Reduce_to_Synonymy":
@@ -150,14 +155,23 @@ def compute_stage6_aligned_verdict_text(
     has_s6a_sub = bool(
         s6a_ranks & {"Distinct_Species_Candidate", "Formal_Subspecies_or_Variety", "Allopatric_Disjunct_Lineage"}
     )
+    pend_tail = ""
+    if ret_pend_vars:
+        pv_word = "variety" if len(ret_pend_vars) == 1 else "varieties"
+        p_pron = "it" if len(ret_pend_vars) == 1 else "them"
+        pend_tail = (
+            f" {len(ret_pend_vars)} currently recognized {pv_word} ({'; '.join(ret_pend_vars)}) showed partial divergence "
+            f"or lacked complete ecological and genomic data, so I retained {p_pron} at varietal rank pending targeted verification."
+        )
     red_tail = ""
     if red_vars:
         v_word = "variety" if len(red_vars) == 1 else "varieties"
         pron = "it" if len(red_vars) == 1 else "them"
         red_tail = (
-            f" {len(red_vars)} currently recognized {v_word} ({'; '.join(red_vars)}) failed the morphological "
-            f"diagnosability gate, so I recommend reducing {pron} to synonymy under typical *{focal_std}*."
+            f" {len(red_vars)} currently recognized {v_word} ({'; '.join(red_vars)}) met the affirmative morphological "
+            f"and ecological equivalence bar, so I recommend reducing {pron} to synonymy under typical *{focal_std}*."
         )
+    status_tail = f"{pend_tail}{red_tail}"
 
     if elev_sp or res_sp:
         sp_bits: List[str] = []
@@ -167,12 +181,12 @@ def compute_stage6_aligned_verdict_text(
             sp_bits.append(f"resurrect {len(res_sp)} distinct species from historical synonymy ({'; '.join(res_sp)})")
         return (
             f"I found empirical support to {' and '.join(sp_bits)} within *{focal_std}*, "
-            f"backed by spatially blocked Mondrian conformal diagnosability and reproductive isolation.{red_tail}"
+            f"backed by spatially blocked Mondrian conformal diagnosability and reproductive isolation.{status_tail}"
         )
     if int(s3.get("n_cohesive_cryptic_otus") or 0) > 0:
         return (
             f"I detected a candidate cryptic lineage inside *{focal_std}* ({s3['n_cohesive_cryptic_otus']} purified "
-            f"plants in shape K = {s3.get('gmm_optimal_k') or 'N/A'}) that separates cleanly from the type baseline.{red_tail}"
+            f"plants in shape K = {s3.get('gmm_optimal_k') or 'N/A'}) that separates cleanly from the type baseline.{status_tail}"
         )
     if ret_vars or res_vars:
         v_bits: List[str] = []
@@ -182,17 +196,22 @@ def compute_stage6_aligned_verdict_text(
             v_bits.append(f"supports resurrecting {len(res_vars)} historical {'variety' if len(res_vars) == 1 else 'varieties'} ({'; '.join(res_vars)})")
         return (
             f"*{focal_std}* holds together as one species and {' while it '.join(v_bits)} "
-            f"under spatially blocked Mondrian conformal and non-clinal diagnosability with niche cohesion.{red_tail}"
+            f"under spatially blocked Mondrian conformal and non-clinal diagnosability with niche cohesion.{status_tail}"
         )
     if has_s6a_sub:
         return (
             f"*{focal_std}* holds together as one species while partitioning internally into diagnosable habitat "
-            f"or geographic lineages in Stage 6 (shape K = {s3.get('gmm_optimal_k') or 1}).{red_tail}"
+            f"or geographic lineages in Stage 6 (shape K = {s3.get('gmm_optimal_k') or 1}).{status_tail}"
         )
     if not s6_diag_rows and int(s3.get("n_subspecies_ecotype") or 0) > 0:
         return (
             f"*{focal_std}* holds together as one species with candidate ecological substructure "
-            f"({s3['n_subspecies_ecotype']} Stage 3 ecotype plants; shape K = {s3.get('gmm_optimal_k') or 1}).{red_tail}"
+            f"({s3['n_subspecies_ecotype']} Stage 3 ecotype plants; shape K = {s3.get('gmm_optimal_k') or 1}).{status_tail}"
+        )
+    if ret_pend_vars:
+        return (
+            f"*{focal_std}* holds together as one species after I removed {n_purged_otus} misidentified plants "
+            f"({n_purged_sheets} full sheets) prior to Stage 3 (shape K = {s3.get('gmm_optimal_k') or 1}; cryptic species = 0).{status_tail}"
         )
     return (
         f"*{focal_std}* resolves as one cohesive species without empirically diagnosable varieties after I removed "
@@ -239,9 +258,9 @@ def build_focal_stage6b_markdown_section(
     ]
     if audit_rows:
         lines.extend([
-            "I tested both currently recognized varieties and historically synonymized names against the typical (*sensu stricto*) baseline under the same spatially blocked Mondrian conformal and non-clinal morphological gates. "
-            "For currently recognized varieties, `Retain_Recognized_Variety` confirms the existing varietal rank and `Elevate_to_Distinct_Species` promotes it to species rank, whereas `Reduce_to_Synonymy` recommends demoting the variety into synonymy under the typical parent and `Data_Deficient_Maintain_Current_Status` leaves current recognition unchanged until more vouchers are sampled. "
-            "For historical synonyms, `Resurrect_as_Valid_Variety` or `Resurrect_as_Distinct_Species` restores the name, whereas `Retain_in_Synonymy` keeps it lumped and `Data_Deficient_Needs_Types_or_Topotypes` flags concepts that need additional types or topotypes.",
+            "I applied symmetric evidentiary standards to rank promotion and rank demotion against the typical (*sensu stricto*) baseline under equal-prior spatially blocked multi-organ cross-validation. "
+            "For currently recognized varieties, `Retain_Recognized_Variety` affirmatively confirms varietal rank and `Elevate_to_Distinct_Species` promotes it to species rank, whereas `Reduce_to_Synonymy` requires affirmative multi-stream evidence of morphological and ecological equivalence across adequately sampled vouchers; recognized varieties with partial divergence or incomplete data receive `Retain_Recognized_Variety_Pending_Evidence` and keep varietal status pending targeted verification, while under-sampled ones receive `Data_Deficient_Maintain_Current_Status`. "
+            "For historical synonyms, `Resurrect_as_Valid_Variety` or `Resurrect_as_Distinct_Species` restores the name under the same high-bar divergence gates, whereas `Retain_in_Synonymy` keeps it lumped and `Data_Deficient_Needs_Types_or_Topotypes` flags concepts needing types or topotypes.",
             "",
             "| Evaluated Taxon | Current Status | Recommended *Packera* Combination | ICN Action | Anchor Mode (Phys / Cand / SS) | Min OOF Recall | Soil D_edaph | Empirical Verdict |",
             "| :--- | :--- | :--- | :--- | :--- | ---: | ---: | :--- |",
@@ -358,6 +377,7 @@ def compile_monograph_infraspecific_synthesis(
     hist_rows = [r for r in all_audit if not _resolve_status_and_verdict(r)[2]]
     n_elev = sum(1 for r in cur_rows if _resolve_status_and_verdict(r)[1] == "Elevate_to_Distinct_Species")
     n_ret_var = sum(1 for r in cur_rows if _resolve_status_and_verdict(r)[1] == "Retain_Recognized_Variety")
+    n_ret_pend = sum(1 for r in cur_rows if _resolve_status_and_verdict(r)[1] == "Retain_Recognized_Variety_Pending_Evidence")
     n_red_syn = sum(1 for r in cur_rows if _resolve_status_and_verdict(r)[1] == "Reduce_to_Synonymy")
     n_cur_dd = sum(1 for r in cur_rows if _resolve_status_and_verdict(r)[1] == "Data_Deficient_Maintain_Current_Status")
     n_res_sp = sum(1 for r in hist_rows if _resolve_status_and_verdict(r)[1] == "Resurrect_as_Distinct_Species")
@@ -369,15 +389,14 @@ def compile_monograph_infraspecific_synthesis(
         "",
         "## 4. Genus-Wide Infraspecific Taxon and Historical Basionym Audit",
         "",
-        f"I evaluated {len(cur_rows)} currently recognized varieties and {len(hist_rows)} historical synonyms across the qualifying Eastern North American species. "
-        f"Among currently recognized varieties, {n_elev} qualified for elevation to species rank and {n_ret_var} held varietal rank under spatially blocked Mondrian conformal and non-clinal diagnosability, "
-        f"whereas {n_red_syn} failed diagnosability (recommended to reduce to synonymy under the typical parent) and {n_cur_dd} lacked enough vouchers to test (maintain current status). "
+        f"I evaluated {len(cur_rows)} currently recognized varieties and {len(hist_rows)} historical synonyms across the qualifying Eastern North American species under symmetric promotion and demotion standards. "
+        f"Among currently recognized varieties, {n_elev} qualified for elevation to species rank and {n_ret_var} cleared affirmative varietal confirmation, whereas {n_ret_pend} kept current varietal rank pending genomic or ecological verification because they showed partial divergence without meeting the affirmative equivalence bar for synonymization; {n_red_syn} met the affirmative equivalence bar for reduction to synonymy and {n_cur_dd} lacked enough vouchers to test (maintain current status). "
         f"Among historical synonyms, {n_res_sp} qualified for species resurrection and {n_res_var} qualified for varietal resurrection, "
         f"whereas {n_ret_syn} remained in synonymy and {n_hist_dd} remained data-deficient until physical types or topotypes are sampled "
         f"(high-confidence curatorial PU determinations generated = {len(all_det)}).",
         "",
     ]
-    eval_verdicts = _SPECIES_VERDICTS | _VARIETY_VERDICTS | _SYNONYM_VERDICTS
+    eval_verdicts = _SPECIES_VERDICTS | _VARIETY_VERDICTS | _PENDING_RETAIN_VERDICTS | _SYNONYM_VERDICTS
     active_hits = sorted(
         [r for r in all_audit if _resolve_status_and_verdict(r)[2] or _resolve_status_and_verdict(r)[1] in eval_verdicts],
         key=lambda r: (_resolve_status_and_verdict(r)[2] is False, _nz_im(r.get("parent_species")).lower(), _audit_sort_key(r)),

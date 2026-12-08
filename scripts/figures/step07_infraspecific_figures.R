@@ -80,8 +80,10 @@ render_infraspecific_resurrection_png <- function(df, audit_df, res_list, key_al
 
   sp_vs <- c("Resurrect_as_Distinct_Species", "Elevate_to_Distinct_Species")
   var_vs <- c("Retain_Recognized_Variety", "Resurrect_as_Valid_Variety", "Recognize_Valid_Variety")
-  v_rk <- ifelse(audit_df$taxonomic_verdict[eval_idx] %in% sp_vs, 3L,
-                 ifelse(audit_df$taxonomic_verdict[eval_idx] %in% var_vs, 2L, 1L))
+  pend_vs <- c("Retain_Recognized_Variety_Pending_Evidence")
+  v_rk <- ifelse(audit_df$taxonomic_verdict[eval_idx] %in% sp_vs, 4L,
+                 ifelse(audit_df$taxonomic_verdict[eval_idx] %in% var_vs, 3L,
+                        ifelse(audit_df$taxonomic_verdict[eval_idx] %in% pend_vs, 2L, 1L)))
   m_tie <- if ("conformal_singleton_sep_rate" %in% names(audit_df)) {
     cv <- suppressWarnings(as.numeric(audit_df$conformal_singleton_sep_rate[eval_idx]))
     ifelse(is.finite(cv), cv, audit_df$min_group_oof_recall[eval_idx])
@@ -115,6 +117,7 @@ render_infraspecific_resurrection_png <- function(df, audit_df, res_list, key_al
         Elevate_to_Distinct_Species = "Elevate to Species",
         Resurrect_as_Distinct_Species = "Resurrect as Species",
         Retain_Recognized_Variety = "Retain Recognized Variety",
+        Retain_Recognized_Variety_Pending_Evidence = "Retain Variety (Pending Evidence)",
         Resurrect_as_Valid_Variety = "Resurrect as Variety",
         Recognize_Valid_Variety = "Valid Variety",
         Reduce_to_Synonymy = "Reduce to Synonymy",
@@ -247,12 +250,13 @@ render_infraspecific_resurrection_png <- function(df, audit_df, res_list, key_al
   sc_rows <- list(); y_keys <- character(nrow(sub_a)); y_pms <- character(nrow(sub_a))
   st_nms <- c("1. Conformal", "2. Niche 1-D", "3. Biogeo Sort", "4. Phenology", "5. Cyto / gdi")
   for (ri in seq_len(nrow(sub_a))) {
-    v_str <- as.character(sub_a$taxonomic_verdict[ri]); is_pass <- v_str %in% c(sp_vs, var_vs)
+    v_str <- as.character(sub_a$taxonomic_verdict[ri]); is_pass <- v_str %in% c(sp_vs, var_vs, pend_vs)
     v_short <- switch(
       v_str,
       Elevate_to_Distinct_Species = "[ELEVATE SP.]",
       Resurrect_as_Distinct_Species = "[RESURRECT SP.]",
       Retain_Recognized_Variety = "[RETAIN VAR.]",
+      Retain_Recognized_Variety_Pending_Evidence = "[RETAIN / PENDING]",
       Resurrect_as_Valid_Variety = "[RESURRECT VAR.]",
       Recognize_Valid_Variety = "[VALID VAR.]",
       Reduce_to_Synonymy = "[REDUCE TO SYN.]",

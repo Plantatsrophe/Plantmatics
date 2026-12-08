@@ -113,7 +113,7 @@ build_genomic_sampling_gap_recommendations <- function(
   foc_lo <- tolower(trimws(as.character(focal_std)))
   in_scope <- if (nzchar(foc_lo)) (sp_lo == foc_lo) else if (length(active_taxa) > 0L) (sp_lo %in% tolower(active_taxa)) else nzchar(sp_v)
   needs_dna <- (emp_n_row < as.integer(target_nextrad_n)) | abst_v |
-    (rank_v %in% c("Distinct_Species_Candidate", "Formal_Subspecies_or_Variety", "Ecotype_Pending_Genomics", "Allopatric_Disjunct_Lineage (Morphologically_Overlapping)", "Recognize_Valid_Variety", "Retain_Recognized_Variety", "Resurrect_as_Valid_Variety", "Elevate_to_Distinct_Species", "Resurrect_as_Distinct_Species"))
+    (rank_v %in% c("Distinct_Species_Candidate", "Formal_Subspecies_or_Variety", "Ecotype_Pending_Genomics", "Allopatric_Disjunct_Lineage (Morphologically_Overlapping)", "Recognize_Valid_Variety", "Retain_Recognized_Variety", "Retain_Recognized_Variety_Pending_Evidence", "Resurrect_as_Valid_Variety", "Elevate_to_Distinct_Species", "Resurrect_as_Distinct_Species"))
   ok_v <- in_scope & needs_dna & nzchar(cat_v) & !(toupper(cat_v) %in% seq_cats) &
     (det_v %in% c("Tier_1_Gold", "Tier_2_Silver")) & (is.na(yr_v) | yr_v >= 1995L) & !is_cent & ok_unc & !is_open
   if (!any(ok_v)) return(.empty_sampling_gap_df_r())
@@ -128,7 +128,7 @@ build_genomic_sampling_gap_recommendations <- function(
   b_pen <- ifelse(is.finite(b_del), 0.5 * abs(b_del), 0.0)
   inst_bonus <- ifelse(toupper(inst_v[idx_ok]) == "NCU", 2.0, ifelse(toupper(inst_v[idx_ok]) %in% c("DUKE", "NCU", "NCSC", "GA", "USCH", "CLEMS", "TENN", "VPI"), 1.0, 0.0))
   urg_bonus <- ifelse(rank_v[idx_ok] %in% c("Distinct_Species_Candidate", "Formal_Subspecies_or_Variety", "Recognize_Valid_Variety", "Retain_Recognized_Variety", "Resurrect_as_Valid_Variety", "Elevate_to_Distinct_Species", "Resurrect_as_Distinct_Species"), 6.0,
-                      ifelse(rank_v[idx_ok] %in% c("Ecotype_Pending_Genomics", "Allopatric_Disjunct_Lineage (Morphologically_Overlapping)"), 4.0,
+                      ifelse(rank_v[idx_ok] %in% c("Retain_Recognized_Variety_Pending_Evidence", "Ecotype_Pending_Genomics", "Allopatric_Disjunct_Lineage (Morphologically_Overlapping)"), 4.5,
                              ifelse(abst_v[idx_ok], 3.0, 0.0)))
   base_sc <- ifelse(det_v[idx_ok] == "Tier_1_Gold", 10.0, 4.0) + inst_bonus + urg_bonus + pmax(0.0, ifelse(is.na(yr_v[idx_ok]), 2000.0, as.numeric(yr_v[idx_ok])) - 1995.0) - b_pen
 

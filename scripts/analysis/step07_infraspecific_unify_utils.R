@@ -63,6 +63,7 @@ merge_overlapping_sister_varieties_by_priority <- function(df, audit_df, res_lis
       mut_rec <- if (isTRUE(oof_sis$available) && all(is.finite(oof_sis$recall_by_lin))) min(oof_sis$recall_by_lin) else 0.0
       mut_sing <- if (isTRUE(oof_sis$available) && !is.null(oof_sis$conformal_singleton_by_lin) && all(is.finite(oof_sis$conformal_singleton_by_lin))) min(oof_sis$conformal_singleton_by_lin) else mut_rec
       mut_zj <- if (isTRUE(oof_sis$available) && is.data.frame(oof_sis$pair_df) && nrow(oof_sis$pair_df) >= 1L && "zj_multivar_tol_sep" %in% names(oof_sis$pair_df)) as.numeric(oof_sis$pair_df$zj_multivar_tol_sep[1L]) else NA_real_
+      mut_dm_p <- if (isTRUE(oof_sis$available) && is.data.frame(oof_sis$pair_df) && nrow(oof_sis$pair_df) >= 1L && "morph_deme_perm_p" %in% names(oof_sis$pair_df)) as.numeric(oof_sis$pair_df$morph_deme_perm_p[1L]) else NA_real_
       sis_dist <- (is.finite(mut_sing) && mut_sing >= 0.70) || (is.finite(mut_zj) && mut_zj > 0.0 && is.finite(mut_sing) && mut_sing >= 0.60)
 
       pw_s <- data.frame(lineage_a = "Elder_Concept", lineage_b = "Younger_Concept", stringsAsFactors = FALSE)
@@ -70,8 +71,14 @@ merge_overlapping_sister_varieties_by_priority <- function(df, audit_df, res_lis
       mut_de <- if ("d_edaph" %in% names(pw_e)) as.numeric(pw_e$d_edaph[1L]) else NA_real_
       mut_gap <- if ("min_interlineage_gap_km" %in% names(pw_e)) as.numeric(pw_e$min_interlineage_gap_km[1L]) else NA_real_
 
-      if (isTRUE(oof_sis$available) && !sis_dist &&
-          (!is.finite(mut_de) || mut_de >= 0.50) && (!is.finite(mut_gap) || mut_gap < 150.0)) {
+      is_y_cur <- ("current_taxonomic_status" %in% names(audit_df)) && grepl("^Currently_Recognized", as.character(audit_df$current_taxonomic_status[i_young]))
+      can_merge <- if (is_y_cur) {
+        isTRUE(oof_sis$available) && is.finite(mut_sing) && (mut_sing < 0.25) && is.finite(mut_rec) && (mut_rec < 0.65) &&
+          (!is.finite(mut_dm_p) || mut_dm_p >= 0.05) && (!is.finite(mut_de) || mut_de >= 0.50) && (!is.finite(mut_gap) || mut_gap < 100.0)
+      } else {
+        isTRUE(oof_sis$available) && !sis_dist && (!is.finite(mut_de) || mut_de >= 0.50) && (!is.finite(mut_gap) || mut_gap < 150.0)
+      }
+      if (can_merge) {
         dropped[i_young] <- TRUE
         audit_df$taxonomic_verdict[i_young] <- .s06b_synonymize_verdict_for_row(audit_df, i_young)
         audit_df$merged_into_priority_concept[i_young] <- audit_df$recommended_packera_var_name[i_elder]

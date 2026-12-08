@@ -41,16 +41,23 @@ build_15km_deme_ids_s07 <- function(df, idx = NULL) {
   )
 }
 
-calibrate_oof_platt_probs_r <- function(scores, y_bin) {
+calibrate_oof_platt_probs_r <- function(scores, y_bin, equal_priors = TRUE) {
   ok <- is.finite(scores) & !is.na(y_bin)
   s_ok <- pmax(-18.0, pmin(18.0, as.numeric(scores[ok])))
   y_ok <- as.integer(y_bin[ok])
   a_fit <- 1.0; b_fit <- 0.0
   if (length(y_ok) >= 10L && sum(y_ok == 1L) >= 3L && sum(y_ok == 0L) >= 3L && isTRUE(stats::sd(s_ok) > 1e-6)) {
-    # Target smoothing per Platt (1999) prevents infinite slopes under complete separation
+    # Target smoothing per Platt (1999); equal-prior class weights prevent majority base-rate collapse on rare varieties
     n1 <- sum(y_ok == 1L); n0 <- sum(y_ok == 0L)
-    t_pl <- ifelse(y_ok == 1L, (n1 + 1.0) / (n1 + 2.0), 1.0 / (n0 + 2.0))
-    fit <- suppressWarnings(tryCatch(stats::glm(t_pl ~ s_ok, family = stats::quasibinomial()), error = function(e) NULL))
+    if (isTRUE(equal_priors)) {
+      n_eff <- min(n1, n0)
+      t_pl <- ifelse(y_ok == 1L, (n_eff + 1.0) / (n_eff + 2.0), 1.0 / (n_eff + 2.0))
+      w_pl <- ifelse(y_ok == 1L, 0.5 / n1, 0.5 / n0) * length(y_ok)
+      fit <- suppressWarnings(tryCatch(stats::glm(t_pl ~ s_ok, family = stats::quasibinomial(), weights = w_pl), error = function(e) NULL))
+    } else {
+      t_pl <- ifelse(y_ok == 1L, (n1 + 1.0) / (n1 + 2.0), 1.0 / (n0 + 2.0))
+      fit <- suppressWarnings(tryCatch(stats::glm(t_pl ~ s_ok, family = stats::quasibinomial()), error = function(e) NULL))
+    }
     if (!is.null(fit)) {
       cf <- stats::coef(fit)
       if (length(cf) == 2L && all(is.finite(cf)) && cf[2L] > 0.05) {
@@ -221,7 +228,9 @@ test_regime_aware_non_clinal_step_r <- function(
     y_hat0 <- as.numeric(qr.fitted(qr0, y)); e0 <- y - y_hat0
     rss0 <- sum(e0^2); rss1 <- sum(qr.resid(qr1, y)^2)
     ss_g <- max(0.0, rss0 - rss1)
-    eta2_p <- ss_g / max(1e-12, ss_g + rss1)
+    pi_g <- mean(g == 1L)
+    ss_g_bal <- ss_g * (0.25 / max(1e-6, pi_g * (1.0 - pi_g)))
+    eta2_p <- ss_g_bal / max(1e-12, ss_g_bal + rss1)
     f_obs <- ss_g / max(1e-12, rss1 / max(1.0, length(y) - qr1$rank))
     dm_e0 <- tapply(e0, dm, mean)
     dm_e_res <- e0 - as.numeric(dm_e0[dm])

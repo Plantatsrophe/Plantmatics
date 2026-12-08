@@ -137,7 +137,8 @@ def collect_species_and_variety_groups(
         valid_vars = [
             a for a in sp_audits
             if str(a.get("taxonomic_verdict") or "") in {
-                "Retain_Recognized_Variety", "Resurrect_as_Valid_Variety", "Recognize_Valid_Variety",
+                "Retain_Recognized_Variety", "Retain_Recognized_Variety_Pending_Evidence",
+                "Resurrect_as_Valid_Variety", "Recognize_Valid_Variety",
                 "Resurrect_as_Distinct_Species", "Elevate_to_Distinct_Species",
             }
         ]

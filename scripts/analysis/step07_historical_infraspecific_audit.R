@@ -12,51 +12,61 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 STAGE06B_ORGAN_BLOCKS <- list(
   Basal_Outline_Topology = c(
-    "PC1", "PC2", "PC3", "PC4", "PC5", "PC6",
-    "ECT_PC1", "ECT_PC2", "ECT_PC3", "ECT_PC4", "ECT_PC5", "ECT_PC6", "ECT_PC7", "ECT_PC8",
-    "solidity", "circularity", "aspect_ratio", "basal_cordate_index", "log_centsize_mm",
-    "petiole_to_blade_ratio", "margin_serration_index", "sinus_indentation_ratio", "lateral_lobe_count"
-  ),
-  Cauline_Ontogeny = c(
-    "ontogeny_solidity_slope", "ontogeny_ar_slope", "ontogeny_efa_slope_pc1",
-    "ontogeny_ect_slope_pc1", "heteroblasty_ect_distance", "auriculate_clasping_score", "dissection_index"
+    "PC1", "PC2", "PC3", "PC4", "ECT_PC1", "ECT_PC2", "ECT_PC3", "ECT_PC4",
+    "aspect_ratio", "basal_cordate_index", "solidity", "margin_serration_index",
+    "petiole_to_blade_ratio", "log_centsize_mm", "sinus_indentation_ratio", "lateral_lobe_count",
+    "circularity", "PC5", "PC6", "ECT_PC5", "ECT_PC6", "ECT_PC7", "ECT_PC8"
   ),
   Vestiture_Photometry = c(
-    "blade_cie_l_q85_sheet_delta", "cauline_cie_l_q85_sheet_delta", "basal_to_cauline_wool_delta",
-    "vest_white_wool_frac", "vest_wool_whiteness_idx", "vest_gabor_fine"
+    "blade_cie_l_q85_sheet_delta", "vest_white_wool_frac", "vest_wool_whiteness_idx",
+    "cauline_cie_l_q85_sheet_delta", "basal_to_cauline_wool_delta", "vest_gabor_fine"
   ),
   Vegetative_Habit = c(
-    "stolon_bridge_score", "root_spread_ar", "plant_height_mm", "plant_height_cm", "petiole_length_mm"
+    "stolon_bridge_score", "root_spread_ar", "plant_height_cm", "petiole_length_mm", "plant_height_mm"
   ),
   Capitulum_Corymb = c(
-    "log1p_capitulum_count", "corymb_span_mm", "corymb_flatness_ratio",
-    "corymb_peduncle_spacing_mm", "involucre_height_mm", "involucre_width_mm", "phyllary_tip_melanism_l"
+    "log1p_capitulum_count", "corymb_flatness_ratio", "involucre_height_mm",
+    "phyllary_tip_melanism_l", "corymb_span_mm", "corymb_peduncle_spacing_mm", "involucre_width_mm"
+  ),
+  Cauline_Ontogeny = c(
+    "dissection_index", "auriculate_clasping_score", "heteroblasty_ect_distance",
+    "ontogeny_solidity_slope", "ontogeny_ar_slope", "ontogeny_efa_slope_pc1", "ontogeny_ect_slope_pc1"
   )
 )
 
 select_stage06b_multiorgan_features <- function(df, idx_tr) {
   all_c <- intersect(unique(unlist(STAGE06B_ORGAN_BLOCKS, use.names = FALSE)), names(df))
+  if ("plant_height_cm" %in% all_c && "plant_height_mm" %in% all_c) all_c <- setdiff(all_c, "plant_height_mm")
   sparse_c <- c(STAGE06B_ORGAN_BLOCKS$Capitulum_Corymb, STAGE06B_ORGAN_BLOCKS$Vegetative_Habit, STAGE06B_ORGAN_BLOCKS$Cauline_Ontogeny)
   is_cal <- if ("is_calibrated_mm" %in% names(df)) (!is.na(df$is_calibrated_mm[idx_tr]) & as.logical(df$is_calibrated_mm[idx_tr])) else rep(FALSE, length(idx_tr))
   mm_c <- grep("_(mm|cm)$", all_c, value = TRUE)
   denom <- max(1L, length(idx_tr))
-  keep <- character(0)
+  cov_map <- numeric(0)
   for (cl in all_c) {
     v <- suppressWarnings(as.numeric(df[[cl]][idx_tr]))
     if (cl %in% mm_c) v[!is_cal] <- NA_real_
     fin <- v[is.finite(v)]
     min_cov <- if (cl %in% sparse_c) 0.25 else 0.50
     if (length(fin) >= 10L && (length(fin) / denom) >= min_cov && isTRUE(stats::sd(fin) > 1e-6)) {
-      keep <- c(keep, cl)
+      cov_map[cl] <- length(fin) / denom
     }
   }
   max_p <- max(3L, min(22L, floor(length(idx_tr) / 3L)))
-  if (length(keep) > max_p) {
-    # Prioritize balanced representation across organ blocks ranked by variance coverage
-    cov_r <- vapply(keep, function(cl) mean(is.finite(suppressWarnings(as.numeric(df[[cl]][idx_tr])))), numeric(1L))
-    keep <- keep[order(-cov_r)][seq_len(max_p)]
+  if (length(cov_map) <= max_p) return(names(cov_map))
+  # Enforce quota-balanced representation across all 5 organ blocks before filling residual slots by coverage
+  quotas <- c(Basal_Outline_Topology = 10L, Vestiture_Photometry = 3L, Vegetative_Habit = 3L, Capitulum_Corymb = 3L, Cauline_Ontogeny = 3L)
+  keep <- character(0)
+  for (bn in names(STAGE06B_ORGAN_BLOCKS)) {
+    cand_b <- intersect(STAGE06B_ORGAN_BLOCKS[[bn]], names(cov_map))
+    if (length(cand_b) == 0L) next
+    keep <- c(keep, cand_b[seq_len(min(length(cand_b), quotas[[bn]]))])
   }
-  keep
+  keep <- unique(keep)
+  if (length(keep) < max_p) {
+    rem <- setdiff(names(cov_map), keep)
+    if (length(rem) > 0L) keep <- c(keep, rem[order(-cov_map[rem])][seq_len(min(length(rem), max_p - length(keep)))])
+  }
+  utils::head(keep, max_p)
 }
 
 .fit_weighted_binary_cda_boost <- function(X_tr, y_tr, w_tr) {
@@ -373,12 +383,37 @@ evaluate_single_historical_concept_r <- function(df, concept_row, pu_part, focal
   bud_gdi_ok <- is_bud_gdi && pass_sp_morph && has_eco_geo
   has_repro_iso <- sym_gdi_ok || bud_gdi_ok || isTRUE(cyto_b) || isTRUE(sym_test$bimodal_isolated)
 
+  # Symmetric promotion vs. demotion adjudication:
+  # Promoting an unrecognized lineage/synonym requires strong affirmative divergence;
+  # demoting a currently recognized variety (`Reduce_to_Synonymy`) requires equally rigorous
+  # affirmative evidence of morphological, clinal, ecological, and reproductive equivalence.
+  bal_oof_acc <- 0.5 * (cand_rec + ss_rec)
+  n_dm_cand <- length(unique(blk_tr[y_tr == 1L]))
+  n_dm_ss <- length(unique(blk_tr[y_tr == 0L]))
+  n_blk_used <- sum(vapply(STAGE06B_ORGAN_BLOCKS, function(bc) any(bc %in% feat_cols), logical(1L)))
+  n_blk_avail <- sum(vapply(STAGE06B_ORGAN_BLOCKS, function(bc) any(bc %in% all_org_cols), logical(1L)))
+  demote_sample_ok <- (pu_part$anchor_mode == "Physical_Types_and_Slips") && (n_cand_sheets >= 12L) && (n_ss_sheets >= 15L) &&
+    (n_dm_cand >= 4L) && (n_dm_ss >= 4L) && (n_blk_used >= min(3L, max(1L, n_blk_avail)))
+  morph_null_or_cline <- (is.finite(morph_dm_p) && morph_dm_p >= 0.05) ||
+    (!cline_ok && is.finite(cline_6b$non_clinal_step_p) && cline_6b$non_clinal_step_p >= 0.05 &&
+       is.finite(cline_6b$partial_lineage_eta2) && cline_6b$partial_lineage_eta2 < 0.05)
+  demote_morph_equiv <- is.finite(conf_sing) && (conf_sing < 0.25) &&
+    is.finite(min_rec) && (min_rec < 0.60) && is.finite(bal_oof_acc) && (bal_oof_acc < 0.65) &&
+    (n_iqr == 0L) && morph_null_or_cline
+  demote_eco_equiv <- is.finite(de) && (de >= 0.50) && (!is.finite(eq_q) || eq_q >= 0.05) &&
+    (!is.finite(dc) || dc >= 0.35) && (!is.finite(gap_k) || gap_k < 100.0) &&
+    !(is.finite(ddoy) && ddoy >= 14.0 && is.finite(ph_q) && ph_q < 0.05)
+  demote_ri_equiv <- !isTRUE(cyto_b) && !isTRUE(sym_test$bimodal_isolated) && (!is.finite(gdi_m) || gdi_m < 0.20)
+  pass_demote_syn <- is_cur_rec && demote_sample_ok && demote_morph_equiv && demote_eco_equiv && demote_ri_equiv
+
   verdict <- if (pass_sp_morph && has_repro_iso && pu_part$anchor_mode == "Physical_Types_and_Slips") {
     if (is_cur_rec) "Elevate_to_Distinct_Species" else "Resurrect_as_Distinct_Species"
   } else if (pass_var_morph && has_eco_geo) {
     if (is_cur_rec) "Retain_Recognized_Variety" else "Resurrect_as_Valid_Variety"
+  } else if (is_cur_rec) {
+    if (pass_demote_syn) "Reduce_to_Synonymy" else "Retain_Recognized_Variety_Pending_Evidence"
   } else {
-    if (is_cur_rec) "Reduce_to_Synonymy" else "Retain_in_Synonymy"
+    "Retain_in_Synonymy"
   }
   sp_verdicts <- c("Resurrect_as_Distinct_Species", "Elevate_to_Distinct_Species")
   var_verdicts <- c("Retain_Recognized_Variety", "Resurrect_as_Valid_Variety", "Recognize_Valid_Variety")

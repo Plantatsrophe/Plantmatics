@@ -118,7 +118,7 @@
 
 build_validated_varietal_dichotomous_key_md_fsus <- function(df, audit_df, res_list, focal_taxon, det_df = NULL) {
   if (is.null(audit_df) || nrow(audit_df) == 0L) return("")
-  val_idx <- which(audit_df$taxonomic_verdict %in% c("Resurrect_as_Distinct_Species", "Elevate_to_Distinct_Species", "Retain_Recognized_Variety", "Resurrect_as_Valid_Variety", "Recognize_Valid_Variety"))
+  val_idx <- which(audit_df$taxonomic_verdict %in% c("Resurrect_as_Distinct_Species", "Elevate_to_Distinct_Species", "Retain_Recognized_Variety", "Retain_Recognized_Variety_Pending_Evidence", "Resurrect_as_Valid_Variety", "Recognize_Valid_Variety"))
   if (length(val_idx) == 0L) return("")
 
   p_parts <- strsplit(trimws(focal_taxon), "[[:space:]]+")[[1L]]

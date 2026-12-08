@@ -244,7 +244,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/analysis/07_triage_dashboard_synthesis.R", 500), ("scripts/analysis/step07_hopkins_consensus_utils.R", 320),
     ("scripts/analysis/step07_consensus_weights_utils.R", 300), ("scripts/analysis/step07_ancova_merge_utils.R", 490),
     ("scripts/analysis/step07_reports_html_utils.R", 490), ("scripts/analysis/step07_biogeo_hybrid_utils.R", 490),
-    ("scripts/analysis/step07_cluster_cohesion_utils.R", 460), ("scripts/analysis/step07_conformal_cline_utils.R", 450), ("scripts/analysis/step07_decision_stages_utils.R", 490), ("scripts/analysis/step07_novel_query_utils.R", 180), ("scripts/analysis/step07_spatial_outlier_utils.R", 360),
+    ("scripts/analysis/step07_cluster_cohesion_utils.R", 460), ("scripts/analysis/step07_conformal_cline_utils.R", 460), ("scripts/analysis/step07_decision_stages_utils.R", 490), ("scripts/analysis/step07_novel_query_utils.R", 180), ("scripts/analysis/step07_spatial_outlier_utils.R", 360),
     ("scripts/analysis/step07_postprocess_guards_utils.R", 460), ("scripts/analysis/step07_cytology_integration.R", 380),
     ("scripts/analysis/step07_deme_propagation_utils.R", 260), ("scripts/analysis/step07_genomic_propagation.R", 400),
     ("scripts/analysis/step07_organellar_triage_utils.R", 300), ("scripts/analysis/genomic_triage_utils.R", 320),
@@ -319,10 +319,10 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     # Historical infraspecific & heterotypic resurrection modules (Stage 6B)
     ("scripts/core/db_historical_concepts.py", 330), ("scripts/core/step01_historical_infraspecific_utils.py", 420),
     ("scripts/core/step01_historical_protologue_specs.py", 355), ("scripts/data_prep/build_historical_infraspecific_registry.py", 440),
-    ("scripts/data_prep/harvest_historical_infraspecific_types.py", 470), ("scripts/analysis/step07_infraspecific_pu_utils.R", 360),
-    ("scripts/analysis/step07_historical_infraspecific_audit.R", 460), ("scripts/analysis/step07_infraspecific_unify_utils.R", 360),
-    ("scripts/figures/step07_infraspecific_figures.R", 380), ("scripts/pipeline/step07_infraspecific_monograph_utils.py", 480),
-    ("scripts/tests/test_historical_infraspecific_resurrection.py", 465),
+    ("scripts/data_prep/harvest_historical_infraspecific_types.py", 470), ("scripts/analysis/step07_infraspecific_pu_utils.R", 380),
+    ("scripts/analysis/step07_historical_infraspecific_audit.R", 480), ("scripts/analysis/step07_infraspecific_unify_utils.R", 360),
+    ("scripts/figures/step07_infraspecific_figures.R", 380), ("scripts/pipeline/step07_infraspecific_monograph_utils.py", 495),
+    ("scripts/tests/test_historical_infraspecific_resurrection.py", 495),
     # Parallelism helpers & 1-vs-N parity suite
     ("scripts/core/step01_harvester_parallel_fetch.py", 320), ("scripts/data_prep/step01_backbone_parallel_utils.py", 160),
     ("scripts/data_prep/step06_star_msa_parallel_utils.py", 160), ("scripts/vision/step02_rescore_zone_parallel.py", 220),

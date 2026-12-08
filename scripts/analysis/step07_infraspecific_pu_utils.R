@@ -141,6 +141,24 @@ supplement_transcontinental_ss_anchors_r <- function(df, focal_taxon, db_path = 
     for (cl in setdiff(names(om_sub), names(west_v))) west_v[[cl]] <- om_sub[[cl]]
   }
   if (!has_morph_match) return(df)
+  if ("environmental_cache" %in% om_tbls) {
+    ec_q <- tryCatch(DBI::dbGetQuery(con, sprintf("SELECT * FROM environmental_cache WHERE catalogNumber IN (%s) ORDER BY rowid DESC;", cats_in)), error = function(e) data.frame())
+    if (nrow(ec_q) > 0L) {
+      ec_q <- ec_q[!duplicated(ec_q$catalogNumber), , drop = FALSE]
+      ec_m <- match(west_v$catalogNumber, ec_q$catalogNumber)
+      ec_keep <- intersect(c("bio1_temp_mean", "bio4_temp_seasonality", "bio12_precip_annual", "bio15_precip_seasonality", "elevation_m", "fine_soil_ph", "fine_soil_sand", "fine_soil_clay", "fine_bedrock_depth_cm", "fine_rock_outcrop_prob", "soil_ca_mg_molar_ratio", "soil_ultramafic_ni_cr_index", "is_nwi_wetland", "is_edaphic_eligible_coord", "is_clim_eligible_coord", "topo_tri_500m"), names(ec_q))
+      for (cl in ec_keep) {
+        if (!(cl %in% names(west_v))) west_v[[cl]] <- ec_q[[cl]][ec_m]
+      }
+      if (!("lithic_outcrop_index" %in% names(west_v)) && ("fine_rock_outcrop_prob" %in% names(west_v))) west_v$lithic_outcrop_index <- west_v$fine_rock_outcrop_prob
+    }
+  }
+  if (!("hopkins_adjusted_doy" %in% names(west_v)) && all(c("doy", "decimalLatitude", "decimalLongitude") %in% names(west_v))) {
+    dy <- suppressWarnings(as.numeric(west_v$doy)); la <- suppressWarnings(as.numeric(west_v$decimalLatitude)); lo <- suppressWarnings(as.numeric(west_v$decimalLongitude))
+    el <- if ("elevation_m" %in% names(west_v)) suppressWarnings(as.numeric(west_v$elevation_m)) else rep(0.0, nrow(west_v)); el[!is.finite(el)] <- 0.0
+    west_v$hopkins_adjusted_doy <- ifelse(is.finite(dy) & is.finite(la) & is.finite(lo), round(dy - 4.0 * (la - 35.0) + 0.8 * (lo - (-80.0)) - 0.0328 * el, 2), NA_real_)
+  }
+  if (!("is_active_anthesis" %in% names(west_v))) west_v$is_active_anthesis <- is.finite(suppressWarnings(as.numeric(west_v$doy)))
 
   west_v$._is_western_trans_anchor <- TRUE
   for (cl in setdiff(names(df), names(west_v))) west_v[[cl]] <- NA
