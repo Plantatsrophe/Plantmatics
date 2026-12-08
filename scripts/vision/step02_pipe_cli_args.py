@@ -58,6 +58,7 @@ def _commit_voucher_to_db(
                 rosette_centroids_by_pid=pipe.voucher_rosette_centroids_by_pid.get(cat_num),
                 by_plant_petiole=pipe.voucher_petiole_by_pid.get(cat_num),
                 contour_coords_by_leaf=pipe.voucher_contour_coords_by_leaf.get(cat_num),
+                partial_vestiture_records=getattr(pipe, "voucher_partial_vest_by_cat", {}).get(cat_num),
                 output_dir=pipe.output_dir, image_path=img_path_str, commit=commit,
             )
     except Exception as db_tx_exc:
@@ -67,6 +68,8 @@ def _commit_voucher_to_db(
         pipe.voucher_crowns_by_pid.pop(cat_num, None)
         pipe.voucher_rosette_centroids_by_pid.pop(cat_num, None)
         pipe.voucher_petiole_by_pid.pop(cat_num, None)
+        if hasattr(pipe, "voucher_partial_vest_by_cat"):
+            pipe.voucher_partial_vest_by_cat.pop(cat_num, None)
 
 
 def run_single_voucher_native_lm3(

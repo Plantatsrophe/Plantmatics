@@ -305,6 +305,35 @@ class TestStep02PhotometryTraitsAndVoidQc(unittest.TestCase):
         self.assertTrue(by_p[0]["stolon_bridge_score"] > 0.85 and by_p[0]["root_spread_ar"] > 1.5 and by_p[0]["root_branching_density"] == 0.5)
         self.assertTrue(np.isnan(by_p[1]["stolon_bridge_score"]) and np.isnan(by_p[1]["root_spread_ar"]) and np.isnan(by_p[1]["root_branching_density"]) and np.isnan(by_p[1]["root_crown_width_mm"]))
 
+    def test_step02_partial_leaf_vestiture_dedup_and_scoring(self) -> None:
+        from unittest.mock import patch
+        from scripts.vision.step02_vestiture_sidecar import (
+            decode_model_d_leaf_logits,
+            score_partial_leaves_for_sheet,
+            select_non_overlapping_partial_leaf_boxes,
+        )
+        partials = [
+            ((100, 100, 220, 220), 0.90),  # overlaps existing whole leaf -> dropped
+            ((300, 300, 460, 440), 0.85),  # clean basal partial leaf -> kept
+            ((310, 305, 455, 435), 0.70),  # duplicate NMS of above -> dropped
+            ((50, 50, 180, 180), 0.80),    # overlaps archival label -> dropped
+            ((600, 120, 740, 250), 0.75),  # clean partial leaf -> kept
+        ]
+        kept = select_non_overlapping_partial_leaf_boxes(
+            partials, existing_xyxy=[(102, 102, 218, 218)], archival_boxes=[((40, 40, 200, 200), "Label", 0.99)],
+        )
+        self.assertEqual(len(kept), 2)
+        d_ok = decode_model_d_leaf_logits(np.array([-2.0, 3.0, -3.0, -4.0, 3.5, 2.5, 1.8], dtype=np.float32))
+        d_un = decode_model_d_leaf_logits(np.array([-2.0, -1.0, -2.0, 4.0, 2.0, 2.0, 2.0], dtype=np.float32))
+        with patch("scripts.vision.step02_vestiture_sidecar.predict_leaf_vestiture_sidecar", return_value=[d_ok, d_un]):
+            out = score_partial_leaves_for_sheet(
+                "CAT1", np.zeros((1000, 800, 3), dtype=np.uint8), partials,
+                [{"bbox_x1": 102, "bbox_y1": 102, "bbox_x2": 218, "bbox_y2": 218}],
+                {0: {}}, {0: (350.0, 750.0)}, archival_boxes=[((40, 40, 200, 200), "Label", 0.99)],
+            )
+        self.assertEqual(len(out), 1)
+        self.assertTrue(out[0]["is_abaxial_pressed_leaf"] and out[0]["vest_wool_whiteness_idx"] > 2.5 and out[0]["partial_id"] == 1)
+
 
 if __name__ == "__main__":
     unittest.main()

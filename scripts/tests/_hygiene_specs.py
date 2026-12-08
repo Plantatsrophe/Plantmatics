@@ -168,7 +168,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/vision/configure_leafmachine3.py", 290), ("scripts/vision/step02_botanical_extractors.py", 460),
     ("scripts/vision/step02_conservative_quality_gate.py", 390), ("scripts/vision/step02_dissected_leaf_rescue.py", 290), ("scripts/vision/step02_fig_plate02c.py", 400), ("scripts/vision/step02_fig_plate02c_helpers.py", 335),
     ("scripts/vision/step02_geodesic_plant_height.py", 380), ("scripts/vision/step02_stem_field_decoder.py", 240), ("scripts/vision/step02_stem_field_sidecar.py", 375), ("scripts/vision/step02_lm3_petiole_reconcile.py", 250),
-    ("scripts/vision/step02_vestiture_resolution_gate.py", 460), ("scripts/vision/step02_vestiture_sidecar.py", 310),
+    ("scripts/vision/step02_vestiture_resolution_gate.py", 460), ("scripts/vision/step02_vestiture_sidecar.py", 415),
     ("scripts/vision/step02_roots_habit_sidecar.py", 270),
     ("scripts/tests/test_step02_capitulum_phenology.py", 360), ("scripts/tests/test_step02_petiole_contracts.py", 440),
     # Step 02B pipeline, rescorer, figure facades, submodules, & split test suites
@@ -187,7 +187,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/morphometrics/step03_config_scale_utils.R", 240), ("scripts/morphometrics/step03_ect_traits_utils.R", 410),
     ("scripts/morphometrics/03_fourier_extractor.R", 500), ("scripts/morphometrics/fourier_parallel_utils.R", 500),
     ("scripts/morphometrics/plasticity_mitigation_utils.R", 470), ("scripts/figures/step03_figures.R", 140), ("scripts/figures/step03a_efa_figures.R", 290), ("scripts/figures/step03b_ect_figures.R", 290),
-    ("scripts/morphometrics/step03_multiorgan_export_utils.R", 200), ("scripts/figures/step03c_ontogeny_figures.R", 280),
+    ("scripts/morphometrics/step03_multiorgan_export_utils.R", 200), ("scripts/morphometrics/step03_vestiture_pool_utils.R", 180), ("scripts/figures/step03c_ontogeny_figures.R", 280),
     ("scripts/morphometrics/step03_phase_and_ect_utils.R", 360),
     # Step 04 morphometrics & tests
     ("scripts/morphometrics/04_gmm_morphotools.R", 500), ("scripts/morphometrics/step04_allometry_merger_utils.R", 380),

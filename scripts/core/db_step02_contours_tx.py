@@ -86,6 +86,7 @@ def record_voucher_segmentation_transaction(
     rosette_centroids_by_pid: Optional[Mapping[int, Tuple[float, float]]] = None,
     by_plant_petiole: Optional[Mapping[int, Mapping[str, Any]]] = None,
     contour_coords_by_leaf: Optional[Mapping[int, Sequence[Sequence[float]]]] = None,
+    partial_vestiture_records: Optional[Sequence[Mapping[str, Any]]] = None,
     output_dir: Optional[Path] = None,
     image_path: Optional[str] = None,
     workspace_root: Path = PROJECT_ROOT,
@@ -160,6 +161,8 @@ def record_voucher_segmentation_transaction(
             (cat, eff_img_path, ppm_val, is_cal_val, qc_status, fail_reason, fail_details),
         )
         conn.execute("DELETE FROM extracted_leaves WHERE catalogNumber = ?;", (cat,))
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='leaf_partial_vestiture';").fetchone() is not None:
+            conn.execute("DELETE FROM leaf_partial_vestiture WHERE catalogNumber = ?;", (cat,))
         conn.execute("DELETE FROM voucher_reproductive_phenology WHERE catalogNumber = ?;", (cat,))
         conn.execute("DELETE FROM plant_individuals WHERE catalogNumber = ?;", (cat,))
 
@@ -211,6 +214,28 @@ def record_voucher_segmentation_transaction(
             conn.executemany(
                 f"INSERT INTO extracted_leaves ({', '.join(insert_cols)}) VALUES ({placeholders});",
                 rows_to_insert,
+            )
+        if partial_vestiture_records and conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='leaf_partial_vestiture';").fetchone() is not None:
+            pv_rows = [
+                (
+                    cat, int(r.get("plant_individual_id", 0)), int(r.get("partial_id", idx)),
+                    _to_float(r.get("bbox_x1")), _to_float(r.get("bbox_y1")), _to_float(r.get("bbox_x2")), _to_float(r.get("bbox_y2")),
+                    str(r.get("leaf_zone") or "basal"), _to_float(r.get("det_conf")),
+                    _to_float(r.get("vest_wool_whiteness_idx")), _to_float(r.get("vest_white_wool_frac")),
+                    1 if bool(r.get("is_abaxial_pressed_leaf", False)) else 0,
+                    _to_float(r.get("abaxial_cie_l_sheet_delta")),
+                )
+                for idx, r in enumerate(partial_vestiture_records, 1)
+            ]
+            conn.executemany(
+                """
+                INSERT OR REPLACE INTO leaf_partial_vestiture (
+                    catalogNumber, plant_individual_id, partial_id, bbox_x1, bbox_y1, bbox_x2, bbox_y2,
+                    leaf_zone, det_conf, vest_wool_whiteness_idx, vest_white_wool_frac,
+                    is_abaxial_pressed_leaf, abaxial_cie_l_sheet_delta
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                """,
+                pv_rows,
             )
 
     if commit:

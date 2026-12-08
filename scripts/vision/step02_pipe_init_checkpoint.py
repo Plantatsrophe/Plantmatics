@@ -177,6 +177,7 @@ def init_segment_pipeline_state(
     pipe.voucher_rosette_centroids_by_pid = {}
     pipe.voucher_petiole_by_pid = {}
     pipe.voucher_contour_coords_by_leaf = {}
+    pipe.voucher_partial_vest_by_cat = {}
     pipe.stage2_batch_size = max(1, int(pipe.gpu_batch_size))
 
     env_wave_size = _resolve_env_int("PLANTMATICS_WAVE_SIZE", "PACKERA_WAVE_SIZE")
@@ -226,6 +227,8 @@ def apply_finalize_bundle(pipe: Any, bundle: _VoucherFinalizeBundle) -> None:
         pipe.voucher_petiole_by_pid[cat] = bundle.by_plant_petiole
     if bundle.contour_coords_by_leaf:
         pipe.voucher_contour_coords_by_leaf[cat] = bundle.contour_coords_by_leaf
+    if getattr(bundle, "partial_vestiture_records", None):
+        pipe.voucher_partial_vest_by_cat[cat] = list(bundle.partial_vestiture_records)
 
 
 def index_completed_vouchers(pipe: Any) -> Set[str]:

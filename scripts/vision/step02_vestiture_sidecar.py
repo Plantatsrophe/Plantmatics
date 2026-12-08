@@ -286,7 +286,116 @@ def apply_vestiture_sidecar_to_sheet(
     return "model_d_sidecar" if applied else "heuristic_fallback"
 
 
+def _box_iou_xyxy(a: Tuple[float, float, float, float], b: Tuple[float, float, float, float]) -> float:
+    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    inter = ix * iy
+    if inter <= 0.0:
+        return 0.0
+    ua = max(0.0, (a[2] - a[0]) * (a[3] - a[1])) + max(0.0, (b[2] - b[0]) * (b[3] - b[1])) - inter
+    return inter / max(ua, 1e-6)
+
+
+def select_non_overlapping_partial_leaf_boxes(
+    partial_detections: Sequence[Tuple[Tuple[int, int, int, int], float]],
+    existing_xyxy: Sequence[Tuple[int, int, int, int]],
+    archival_boxes: Sequence[Tuple[Tuple[int, int, int, int], str, float]] = (),
+    *,
+    min_conf: float = 0.30,
+    max_iou_existing: float = 0.45,
+    max_partials: int = 16,
+) -> List[Tuple[Tuple[int, int, int, int], float]]:
+    """Filter `Leaf_PARTIAL` detections (y1,x1,y2,x2) to clean, non-overlapping xyxy candidates."""
+    arch_tags = [
+        (float(b[1]), float(b[0]), float(b[3]), float(b[2]))
+        for b, cls_n, _ in archival_boxes
+        if str(cls_n) in {"Label", "Barcode", "Colorcard", "Ruler"}
+    ]
+    cands: List[Tuple[float, Tuple[int, int, int, int], float]] = []
+    for (y1, x1, y2, x2), conf in partial_detections or ():
+        if float(conf) < min_conf:
+            continue
+        bw, bh = int(x2) - int(x1), int(y2) - int(y1)
+        if min(bw, bh) < 32:
+            continue
+        box = (int(x1), int(y1), int(x2), int(y2))
+        b_area = float(max(1, bw * bh))
+        if any(
+            (max(0.0, min(box[2], ab[2]) - max(box[0], ab[0])) * max(0.0, min(box[3], ab[3]) - max(box[1], ab[1]))) / b_area >= 0.40
+            for ab in arch_tags
+        ):
+            continue
+        if any(_box_iou_xyxy(box, ex) >= max_iou_existing for ex in existing_xyxy):
+            continue
+        cands.append((float(conf) * math.sqrt(b_area), box, float(conf)))
+    cands.sort(key=lambda t: -t[0])
+    kept: List[Tuple[Tuple[int, int, int, int], float]] = []
+    for _, box, conf in cands:
+        if any(_box_iou_xyxy(box, kb) >= 0.55 for kb, _ in kept):
+            continue
+        kept.append((box, conf))
+        if len(kept) >= max_partials:
+            break
+    return kept
+
+
+def score_partial_leaves_for_sheet(
+    catalog_number: str,
+    img_bgr: Optional[np.ndarray],
+    partial_detections: Sequence[Tuple[Tuple[int, int, int, int], float]],
+    extracted_records: Sequence[Mapping[str, Any]],
+    by_plant_pet: Mapping[int, Mapping[str, Any]],
+    crowns_by_pid: Mapping[int, Tuple[float, float]],
+    *,
+    archival_boxes: Sequence[Tuple[Tuple[int, int, int, int], str, float]] = (),
+    pixels_per_mm: Optional[float] = None,
+    model_dir: Path = DEFAULT_VESTITURE_DIR,
+    max_partials: int = 16,
+) -> List[Dict[str, Any]]:
+    """Run Model D on unsegmented `Leaf_PARTIAL` boxes for vestiture-only harvesting."""
+    if img_bgr is None or not partial_detections:
+        return []
+    ex_xyxy = [
+        (int(r.get("bbox_x1", 0)), int(r.get("bbox_y1", 0)), int(r.get("bbox_x2", 0)), int(r.get("bbox_y2", 0)))
+        for r in extracted_records
+    ]
+    kept = select_non_overlapping_partial_leaf_boxes(
+        partial_detections, ex_xyxy, archival_boxes=archival_boxes, max_partials=max_partials,
+    )
+    if not kept:
+        return []
+    preds = predict_leaf_vestiture_sidecar(
+        img_bgr, [b for b, _ in kept], pixels_per_mm=pixels_per_mm, model_dir=model_dir,
+    )
+    if preds is None:
+        return []
+    pids = sorted(by_plant_pet.keys()) or [0]
+    anchors = {pid: (by_plant_pet.get(pid, {}).get("_stem_base_xy") or crowns_by_pid.get(pid)) for pid in pids}
+    anchors = {k: v for k, v in anchors.items() if v is not None}
+    sh = img_bgr.shape[0]
+    out: List[Dict[str, Any]] = []
+    for idx, ((box, conf), pred) in enumerate(zip(kept, preds), 1):
+        vs = pred.get("vestiture_score", float("nan"))
+        if pred.get("is_unusable", True) or not math.isfinite(float(vs)):
+            continue
+        cx, cy = 0.5 * (box[0] + box[2]), 0.5 * (box[1] + box[3])
+        pid = min(anchors, key=lambda k: (cx - anchors[k][0]) ** 2 + (cy - anchors[k][1]) ** 2) if anchors else pids[0]
+        anc = anchors.get(pid)
+        lz = "cauline" if (anc is not None and cy < min(0.62 * float(anc[1]), 0.45 * sh)) else "basal"
+        is_ab = bool(pred.get("is_abaxial_pressed_leaf", False))
+        out.append({
+            "catalogNumber": str(catalog_number), "plant_individual_id": int(pid), "partial_id": int(idx),
+            "bbox_x1": int(box[0]), "bbox_y1": int(box[1]), "bbox_x2": int(box[2]), "bbox_y2": int(box[3]),
+            "leaf_zone": lz, "det_conf": round(float(conf), 4),
+            "vest_wool_whiteness_idx": float(vs), "vest_white_wool_frac": float(pred.get("p_vest_ge2", float("nan"))),
+            "is_abaxial_pressed_leaf": is_ab,
+            "abaxial_cie_l_sheet_delta": float(vs) if is_ab else float("nan"),
+        })
+    return out
+
+
 __all__ = [
     "DEFAULT_VESTITURE_DIR", "decode_model_d_leaf_logits", "decode_model_d_axil_logits",
     "predict_leaf_vestiture_sidecar", "predict_axil_wool_sidecar", "apply_vestiture_sidecar_to_sheet",
+    "select_non_overlapping_partial_leaf_boxes", "score_partial_leaves_for_sheet",
 ]

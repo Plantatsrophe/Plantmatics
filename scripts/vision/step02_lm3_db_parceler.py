@@ -126,6 +126,7 @@ def parcel_lm3_specimen_sheet(
     root_detections_conf: List[Tuple[Tuple[int, int, int, int], float]] = []
     capitulum_detections: List[Tuple[Tuple[int, int, int, int], Optional[np.ndarray], float, int]] = []
     upper_cauline_pts: List[Tuple[float, float]] = []
+    partial_leaf_detections: List[Tuple[Tuple[int, int, int, int], float]] = []
 
     for p_r in conn.execute(
         "SELECT detection_id, cls_id, cls_name, conf, x1, y1, x2, y2 FROM plant_detection WHERE specimen_id = ? AND suppressed = 0",
@@ -146,6 +147,7 @@ def parcel_lm3_specimen_sheet(
         elif cid in (2, 3, 4, 5, 6):
             capitulum_detections.append((b_sheet, None, conf_p, cid))
         elif cid == 1:
+            partial_leaf_detections.append((b_sheet, conf_p))
             cy_b = 0.5 * float(b_sheet[0] + b_sheet[2])
             if cy_b < 0.42 * float(orig_h):
                 upper_cauline_pts.append((0.5 * float(b_sheet[1] + b_sheet[3]), cy_b))
@@ -359,6 +361,7 @@ def parcel_lm3_specimen_sheet(
         "pixels_per_mm": pixels_per_mm, "is_calibrated_mm": is_calibrated_mm, "cf_source": cf_src,
         "archival_boxes": archival_boxes, "root_detections": root_detections, "root_detections_conf": root_detections_conf,
         "capitulum_detections": capitulum_detections, "upper_cauline_pts": upper_cauline_pts,
+        "partial_leaf_detections": partial_leaf_detections,
         "spec_mask_sheet": spec_mask_sheet, "parceled_leaves": parceled_leaves, "contours_by_leaf": contours_by_leaf,
     }
 

@@ -214,6 +214,24 @@ def _build_tier_a_schema_ddl() -> str:
 
     CREATE INDEX IF NOT EXISTS idx_extracted_leaves_cat ON extracted_leaves(catalogNumber);
 
+    CREATE TABLE IF NOT EXISTS leaf_partial_vestiture (
+        catalogNumber TEXT NOT NULL,
+        plant_individual_id INTEGER NOT NULL DEFAULT 0,
+        partial_id INTEGER NOT NULL,
+        bbox_x1 INTEGER, bbox_y1 INTEGER, bbox_x2 INTEGER, bbox_y2 INTEGER,
+        leaf_zone TEXT DEFAULT 'basal',
+        det_conf REAL,
+        vest_wool_whiteness_idx REAL,
+        vest_white_wool_frac REAL,
+        is_abaxial_pressed_leaf INTEGER DEFAULT 0,
+        abaxial_cie_l_sheet_delta REAL,
+        PRIMARY KEY (catalogNumber, plant_individual_id, partial_id),
+        FOREIGN KEY (catalogNumber, plant_individual_id)
+            REFERENCES plant_individuals(catalogNumber, plant_individual_id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_leaf_partial_vest_cat ON leaf_partial_vestiture(catalogNumber);
+
     CREATE TABLE IF NOT EXISTS voucher_reproductive_phenology (
         catalogNumber TEXT NOT NULL,
         plant_individual_id INTEGER NOT NULL DEFAULT 0,

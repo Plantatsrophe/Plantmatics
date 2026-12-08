@@ -30,7 +30,7 @@ from scripts.vision.step02_botanical_extractors import (
 from scripts.vision.step02_conservative_quality_gate import compute_sheet_sharpness_10ppm, evaluate_sheet_inst_hard_floor
 from scripts.vision.step02_stem_field_sidecar import resolve_sheet_stem_heights_and_zones
 from scripts.vision.step02_roots_habit_sidecar import apply_roots_habit_sidecar_to_sheet
-from scripts.vision.step02_vestiture_sidecar import apply_vestiture_sidecar_to_sheet
+from scripts.vision.step02_vestiture_sidecar import apply_vestiture_sidecar_to_sheet, score_partial_leaves_for_sheet
 from scripts.vision.step02_vestiture_resolution_gate import compute_sheet_optical_acuity
 from scripts.vision.step02_leaf_traits_utils import (
     evaluate_leaf_damage_and_fold_qc, evaluate_rosette_abaxial_leaf_flags,
@@ -399,13 +399,14 @@ def assemble_packera_voucher_readout(pipe: Any, sheet_parcel: Dict[str, Any]) ->
 
     crowns_out = {int(k): (float(v[0]), float(v[1])) for k, v in crowns_by_pid.items() if isinstance(v, (tuple, list)) and len(v) >= 2} if isinstance(crowns_by_pid, dict) else {}
     apply_vestiture_sidecar_to_sheet(img_bgr, extracted_records, by_plant_pet, crowns_out, pixels_per_mm=pixels_per_mm if is_calibrated_mm else None)
+    partial_vest_recs = score_partial_leaves_for_sheet(cat, img_bgr, sheet_parcel.get("partial_leaf_detections") or (), extracted_records, by_plant_pet, crowns_out, archival_boxes=sheet_parcel.get("archival_boxes") or (), pixels_per_mm=pixels_per_mm if is_calibrated_mm else None)
     apply_roots_habit_sidecar_to_sheet(img_bgr, sheet_parcel.get("root_detections") or (), by_plant_pet, crowns_out, pixels_per_mm=pixels_per_mm if is_calibrated_mm else None)
     centroids_out = {int(k): (float(v[0]), float(v[1])) for k, v in rosette_centroids.items() if v is not None}
     return _VoucherFinalizeBundle(
         catalog_number=cat, image_path=str(img_path), extracted_records=extracted_records, failure_record=None,
         repro_record=repro_summary, pheno_record=pheno_rec, repro_by_pid=repro_by_pid, pheno_by_pid=pheno_by_pid,
         crowns_by_pid=crowns_out, rosette_centroids_by_pid=centroids_out, by_plant_petiole=by_plant_pet,
-        contour_coords_by_leaf=sheet_parcel["contours_by_leaf"],
+        contour_coords_by_leaf=sheet_parcel["contours_by_leaf"], partial_vestiture_records=partial_vest_recs,
     )
 
 

@@ -115,6 +115,7 @@ class _VoucherFinalizeBundle:
     rosette_centroids_by_pid: Dict[int, Tuple[float, float]] = field(default_factory=dict)
     by_plant_petiole: Dict[int, Dict[str, Any]] = field(default_factory=dict)
     contour_coords_by_leaf: Dict[int, List[List[float]]] = field(default_factory=dict)
+    partial_vestiture_records: List[Dict[str, Any]] = field(default_factory=list)
 
 
 def _resolve_scale_source(
