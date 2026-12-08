@@ -7,13 +7,55 @@
 # ==============================================================================
 
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
-for (.s06_u in c("scripts/figures/step06_tree_tanglegram_utils.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step06_tree_tanglegram_utils.R"))) {
-  if (!is.na(.s06_u) && nzchar(.s06_u) && file.exists(.s06_u)) { source(.s06_u); break }
+for (.s06_f in c("step06_tree_tanglegram_utils.R", "step06_reticulation_figures.R")) {
+  for (.s06_u in c(file.path("scripts/figures", .s06_f), file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), .s06_f))) {
+    if (!is.na(.s06_u) && nzchar(.s06_u) && file.exists(.s06_u)) { source(.s06_u); break }
+  }
 }
 
 .s06f_env <- environment()
 if (!exists(".__PLANTMATICS_STEP06_FIGS_LOADED__", envir = .s06f_env, inherits = FALSE) ||
     !exists("render_fig06a_genomic_pcoa_tree_png", envir = .s06f_env, mode = "function", inherits = FALSE)) {
+
+.theme_open_06a <- function(base_size = 10.6) {
+  theme_packera_pub(base_size = base_size) + ggplot2::theme(
+    panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55),
+    panel.grid.major = ggplot2::element_line(color = "#E2E8F0", linetype = "dotted", linewidth = 0.45), panel.grid.minor = ggplot2::element_blank(),
+    plot.title = ggplot2::element_text(face = "bold", size = base_size + 0.5, color = "#0F172A", margin = ggplot2::margin(b = 2)),
+    plot.subtitle = ggplot2::element_text(size = base_size - 1.8, color = "#475569", lineheight = 1.14, margin = ggplot2::margin(b = 5))
+  )
+}
+
+.resolve_06a_pal_shp <- function(taxa_vec) {
+  tx_u <- sort(unique(as.character(taxa_vec[!is.na(taxa_vec) & nzchar(taxa_vec)])))
+  sp_only <- setdiff(tx_u, c("Other", "Unknown", "Unlinked", "Open-Set Novel Lineage", "Morphotype K1"))
+  pal <- if (length(sp_only) > 0L && exists("get_fixed_taxon_palette_r", mode = "function")) get_fixed_taxon_palette_r(sp_only) else get_combinatorial_palette_r(sp_only)
+  shp <- if (length(sp_only) > 0L && exists("get_fixed_taxon_shapes_r", mode = "function")) get_fixed_taxon_shapes_r(sp_only) else get_combinatorial_hollow_shapes_r(sp_only)
+  extras_p <- c("Open-Set Novel Lineage" = "#7C3AED", "Morphotype K1" = "#0E7490", "Unlinked" = "#E2E8F0", "Other" = "#64748B", "Unknown" = "#94A3B8")
+  extras_s <- c("Open-Set Novel Lineage" = 5L, "Morphotype K1" = 1L, "Unlinked" = 1L, "Other" = 1L, "Unknown" = 1L)
+  list(pal = c(pal, extras_p[setdiff(names(extras_p), names(pal))]), shp = c(shp, extras_s[setdiff(names(extras_s), names(shp))]))
+}
+
+.infer_outgroup_taxon_06a <- function(tip_id) {
+  s <- toupper(trimws(as.character(tip_id)))
+  if (grepl("^PACSER", s)) return("Packera serpenticola")
+  if (grepl("^PACAUR", s)) return("Packera aurea")
+  if (grepl("^PACTOM|^PACDUB", s)) return("Packera dubia")
+  if (grepl("^PACSCH", s)) return("Packera schweinitziana")
+  if (grepl("^PACANO", s)) return("Packera anonyma")
+  if (grepl("^PACOBO", s)) return("Packera obovata")
+  if (grepl("^PACPAU", s)) return("Packera paupercula")
+  if (grepl("^PACMIL", s)) return("Packera millefolium")
+  "Other"
+}
+
+.hex_is_dark_06a <- function(hex_vec) {
+  vapply(as.character(hex_vec), function(h) {
+    if (is.na(h) || !grepl("^#[0-9A-Fa-f]{6}$", h)) return(FALSE)
+    rgb_v <- grDevices::col2rgb(h)[, 1L] / 255.0
+    (0.2126 * rgb_v[1L] + 0.7152 * rgb_v[2L] + 0.0722 * rgb_v[3L]) < 0.54
+  }, logical(1), USE.NAMES = FALSE)
+}
 
 .format_tree_tip_expr <- function(sample_id, taxon_name) {
   tx <- ifelse(is.na(taxon_name) | !nzchar(taxon_name), "", as.character(taxon_name))
@@ -92,25 +134,30 @@ if (!exists(".__PLANTMATICS_STEP06_FIGS_LOADED__", envir = .s06f_env, inherits =
 
   sp_lkp <- stats::setNames(plot_df$display_taxon, plot_df$genetic_sample_id)
   stem_lkp <- stats::setNames(plot_df$display_taxon, sub("[MP]$", "", plot_df$genetic_sample_id))
+  in_cohort <- (tr_u$tip.label %in% names(sp_lkp)) | (sub("[MP]$", "", tr_u$tip.label) %in% names(stem_lkp))
   tip_tx <- ifelse(tr_u$tip.label %in% names(sp_lkp), sp_lkp[tr_u$tip.label],
-            ifelse(sub("[MP]$", "", tr_u$tip.label) %in% names(stem_lkp), stem_lkp[sub("[MP]$", "", tr_u$tip.label)], "Other"))
-  tip_df <- data.frame(tip = tr_u$tip.label, x = depth_x[seq_len(n_tips)], y = y_pos[seq_len(n_tips)], display_taxon = tip_tx, stringsAsFactors = FALSE)
+            ifelse(sub("[MP]$", "", tr_u$tip.label) %in% names(stem_lkp), stem_lkp[sub("[MP]$", "", tr_u$tip.label)],
+                   vapply(tr_u$tip.label, .infer_outgroup_taxon_06a, character(1))))
+  tip_df <- data.frame(tip = tr_u$tip.label, x = depth_x[seq_len(n_tips)], y = y_pos[seq_len(n_tips)], display_taxon = tip_tx, in_cohort = in_cohort, stringsAsFactors = FALSE)
   tip_df$expr_lbl <- vapply(seq_len(nrow(tip_df)), function(k) .format_tree_tip_expr(tip_df$tip[k], tip_df$display_taxon[k]), character(1))
+  tip_df$color_key <- ifelse(tip_df$in_cohort, tip_df$display_taxon, "Other")
+  st_all <- .resolve_06a_pal_shp(unique(c(names(pal_vec), tip_df$color_key)))
   max_x <- max(c(tip_df$x, 1e-4), na.rm = TRUE)
   tip_sz <- if (n_tips > 28L) 2.55 else 2.95
 
   p_phylo <- ggplot2::ggplot() +
     ggplot2::geom_segment(data = h_segs, ggplot2::aes(x = .data$x, xend = .data$xend, y = .data$y, yend = .data$yend), color = "#334155", linewidth = 0.50) +
     ggplot2::geom_segment(data = v_segs, ggplot2::aes(x = .data$x, xend = .data$xend, y = .data$y, yend = .data$yend), color = "#334155", linewidth = 0.50) +
-    ggplot2::geom_point(data = tip_df, ggplot2::aes(x = .data$x, y = .data$y, color = .data$display_taxon, shape = .data$display_taxon), size = 2.6, fill = NA, stroke = 0.95) +
-    ggplot2::geom_text(data = tip_df, ggplot2::aes(x = .data$x + 0.025 * max_x, y = .data$y, label = .data$expr_lbl), parse = TRUE, hjust = 0, size = tip_sz, color = "#0f172a") +
-    ggplot2::scale_color_manual(values = pal_vec) + ggplot2::scale_shape_manual(values = sh_vec) +
+    ggplot2::geom_point(data = tip_df, ggplot2::aes(x = .data$x, y = .data$y), shape = 16L, size = 3.2, color = "white", alpha = 0.90) +
+    ggplot2::geom_point(data = tip_df, ggplot2::aes(x = .data$x, y = .data$y, color = .data$color_key, shape = .data$color_key), size = 2.6, fill = NA, stroke = 1.05) +
+    ggplot2::geom_text(data = tip_df, ggplot2::aes(x = .data$x + 0.025 * max_x, y = .data$y, label = .data$expr_lbl), parse = TRUE, hjust = 0, size = tip_sz, color = ifelse(tip_df$in_cohort, "#0F172A", "#64748B")) +
+    ggplot2::scale_color_manual(values = st_all$pal) + ggplot2::scale_shape_manual(values = st_all$shp) +
     ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = c(0.03, 0.58))) +
     ggplot2::scale_y_continuous(limits = c(-0.2, n_tips + 0.6), expand = c(0.02, 0.02)) +
     ggplot2::coord_cartesian(clip = "off") +
     ggplot2::labs(title = "B. Maximum-Likelihood Phylogeny (Bootstrap Support & Scale Bar)",
-                  subtitle = "Filled black nodes \u2265 95% BS | Slate nodes 70 to 94% BS (B = 200)", x = NULL, y = NULL) +
-    theme_packera_pub(base_size = 10.8) + ggplot2::theme(legend.position = "none")
+                  subtitle = "Filled black nodes >= 95% BS | Slate nodes 70 to 94% BS (B = 200)", x = NULL, y = NULL) +
+    .theme_open_06a(base_size = 10.6) + ggplot2::theme(legend.position = "none")
   if (exists("add_phylo_support_and_scalebar_gg", mode = "function")) {
     p_phylo <- add_phylo_support_and_scalebar_gg(p_phylo, tr_u, depth_x, y_pos, n_tips, tot_n, max_x, show_support = TRUE, unit_lbl = "subst./site")
   }
@@ -147,28 +194,44 @@ if (!exists(".__PLANTMATICS_STEP06_FIGS_LOADED__", envir = .s06f_env, inherits =
   }
   tile_df <- dplyr::bind_rows(rows)
   tile_df$taxon <- ifelse(is.na(tile_df$taxon) | !nzchar(tile_df$taxon), "Unlinked", gsub("^Open_Set_Novel_Lineage$", "Open-Set Novel Lineage", tile_df$taxon))
-  t_levels <- sort(unique(tile_df$taxon))
-  t_pal <- c(get_combinatorial_palette_r(setdiff(t_levels, c("Unlinked", "Open-Set Novel Lineage"))), "Open-Set Novel Lineage" = "#7C3AED", "Unlinked" = "#E2E8F0")
+  ord_s <- plot_df$genetic_sample_id[order(plot_df$display_taxon, plot_df$genetic_sample_id)]
+  samp_lvls <- rev(unique(c(intersect(ord_s, unique(tile_df$sample)), setdiff(unique(tile_df$sample), ord_s))))
+  tile_df$sample <- factor(tile_df$sample, levels = samp_lvls)
+  st_d <- .resolve_06a_pal_shp(unique(tile_df$taxon))
+  t_pal <- st_d$pal
+  tile_df$cell_lbl <- vapply(tile_df$taxon, function(tx) {
+    if (identical(tx, "Unlinked")) return("\u2014")
+    if (identical(tx, "Open-Set Novel Lineage")) return("Novel")
+    if (identical(tx, "Morphotype K1")) return("Morph K1")
+    sh <- if (exists("abbreviate_icn_taxon", mode = "function")) abbreviate_icn_taxon(tx, abbreviate_genus = TRUE) else tx
+    if (nchar(sh) > 20L) paste0(substr(sh, 1L, 18L), ".") else sh
+  }, character(1))
+  tile_df$cell_expr <- ifelse(tile_df$cell_lbl == "\u2014", "'\u2014'",
+    if (exists("format_icn_repel_plotmath_vec", mode = "function")) format_icn_repel_plotmath_vec(tile_df$cell_lbl, bold_all = FALSE) else sprintf("'%s'", gsub("'", "", tile_df$cell_lbl)))
+  tile_df$txt_col <- ifelse(.hex_is_dark_06a(unname(t_pal[tile_df$taxon])), "white", "#0F172A")
   fin_conc <- concordance_df[is.finite(concordance_df$mantel_r), , drop = FALSE]
   mantel_sub <- if (nrow(fin_conc) > 0L) paste(vapply(seq_len(nrow(fin_conc)), function(i) sprintf("%s: r = %.2f (%s)", gsub("_", " ", fin_conc$comparison[i]), fin_conc$mantel_r[i], format_pub_pvalue_r(fin_conc$mantel_p[i])), character(1)), collapse = " | ") else "Strict upstream independence preserved"
   lab_fn <- if (exists("icn_discrete_labeller", mode = "function")) icn_discrete_labeller(abbreviate_genus = TRUE) else ggplot2::waiver()
 
   ggplot2::ggplot(tile_df, ggplot2::aes(x = .data$stream, y = .data$sample, fill = .data$taxon)) +
-    ggplot2::geom_tile(color = "#ffffff", linewidth = 0.45) +
-    ggplot2::scale_fill_manual(values = t_pal, labels = lab_fn, name = "Stream Call") +
-    ggplot2::labs(title = "D. Voucher Cross-Modal Agreement (Post-Hoc)", subtitle = mantel_sub, x = "Independent Modality", y = "Linked Sample") +
-    theme_packera_pub(base_size = 10.6) +
-    ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 20, hjust = 1), axis.text.y = ggplot2::element_text(size = 8.4))
+    ggplot2::geom_tile(color = "#FFFFFF", linewidth = 0.50) +
+    ggplot2::geom_text(ggplot2::aes(label = .data$cell_expr), parse = TRUE, color = tile_df$txt_col, size = 2.55) +
+    ggplot2::scale_fill_manual(values = t_pal, labels = lab_fn, name = "Stream Call (Fixed Key)") +
+    ggplot2::labs(title = "D. Voucher Cross-Modal Agreement (Post-Hoc)", subtitle = mantel_sub, x = "Independent Modality", y = "Linked Sample (Grouped by Taxon)") +
+    theme_packera_pub(base_size = 10.4) +
+    ggplot2::theme(panel.border = ggplot2::element_blank(), panel.grid.major = ggplot2::element_blank(), axis.line = ggplot2::element_blank(),
+                   axis.text.x = ggplot2::element_text(angle = 18, hjust = 1, size = 9.0), axis.text.y = ggplot2::element_text(size = 8.2),
+                   plot.title = ggplot2::element_text(face = "bold", size = 11.1, color = "#0F172A"), plot.subtitle = ggplot2::element_text(size = 8.6, color = "#475569"))
 }
 
 format_step06_tier1_annotation <- function(focal_taxon = "", intraspecific_mode = FALSE, n_focal = 0L, n_total = 0L) {
   ft <- trimws(as.character(focal_taxon))
   if (nzchar(ft) && isTRUE(intraspecific_mode)) {
-    list(title = "Step 06 [Tier 1 - NextRAD]: Intraspecific Lineage Structure", subtitle = sprintf("Focal taxon: %s (n_focal = %d / n_total = %d; polarizing sister excluded from ordination)", ft, as.integer(n_focal), as.integer(n_total)))
+    list(title = "[Tier 1 - NextRAD] Intraspecific Lineage Structure", subtitle = sprintf("Focal taxon: %s (n_focal = %d / n_total = %d; polarizing sister excluded from ordination)", ft, as.integer(n_focal), as.integer(n_total)))
   } else if (nzchar(ft)) {
-    list(title = "Step 06 [Tier 1 - NextRAD]: Complex Dosage Phylogenomics", subtitle = sprintf("Focal complex: %s (n_focal = %d / n_total = %d; strict upstream independence)", ft, as.integer(n_focal), as.integer(n_total)))
+    list(title = "[Tier 1 - NextRAD] Complex Dosage Phylogenomics", subtitle = sprintf("Focal complex: %s (n_focal = %d / n_total = %d; strict upstream independence)", ft, as.integer(n_focal), as.integer(n_total)))
   } else {
-    list(title = "Step 06: Independent Nuclear & Polyploid-Dosage Phylogenomics", subtitle = sprintf("QC-passing genomic cohort (n = %d; strict upstream independence preserved)", as.integer(n_total)))
+    list(title = "Independent Nuclear & Polyploid-Dosage Phylogenomics [Tier 1 - NextRAD]", subtitle = sprintf("QC-passing genomic cohort (n = %d; strict upstream independence preserved)", as.integer(n_total)))
   }
 }
 
@@ -182,13 +245,13 @@ render_fig06a_genomic_pcoa_tree_png <- function(out_png, pass_df, assign_df, q_m
     plot_df$display_taxon <- ifelse(!is.na(plot_df$species_standardized) & nzchar(plot_df$species_standardized), plot_df$species_standardized, "Unknown"); plot_df
   }
   tx_levels <- sort(unique(c(plot_df$display_taxon, "Other")))
-  pal_vec <- get_combinatorial_palette_r(tx_levels); sh_vec <- get_combinatorial_hollow_shapes_r(tx_levels)
+  st_06a <- .resolve_06a_pal_shp(tx_levels)
+  pal_vec <- st_06a$pal; sh_vec <- st_06a$shp
   lab_fn <- if (exists("icn_discrete_labeller", mode = "function")) icn_discrete_labeller(abbreviate_genus = TRUE) else ggplot2::waiver()
 
-  rep_segs <- plot_df %>%
-    dplyr::filter(!is.na(.data$replicate_pair_id), nzchar(.data$replicate_pair_id)) %>%
-    dplyr::group_by(.data$replicate_pair_id) %>% dplyr::filter(dplyr::n() == 2L) %>%
-    dplyr::summarise(x = .data$PCo1[1L], y = .data$PCo2[1L], xend = .data$PCo1[2L], yend = .data$PCo2[2L], .groups = "drop")
+  has_rep <- !is.na(plot_df$replicate_pair_id) & nzchar(trimws(as.character(plot_df$replicate_pair_id)))
+  rep_sp <- if (any(has_rep)) Filter(function(g) nrow(g) == 2L, split(plot_df[has_rep, , drop = FALSE], plot_df$replicate_pair_id[has_rep])) else list()
+  rep_segs <- if (length(rep_sp) > 0L) do.call(rbind, lapply(rep_sp, function(g) data.frame(x = g$PCo1[1L], y = g$PCo2[1L], xend = g$PCo1[2L], yend = g$PCo2[2L]))) else data.frame(x = numeric(0), y = numeric(0), xend = numeric(0), yend = numeric(0))
   pair_key <- ifelse(!is.na(plot_df$replicate_pair_id) & nzchar(plot_df$replicate_pair_id), plot_df$replicate_pair_id, plot_df$genetic_sample_id)
   plot_df$rep_label <- ifelse(!duplicated(pair_key), plot_df$genetic_sample_id, "")
 
@@ -198,27 +261,31 @@ render_fig06a_genomic_pcoa_tree_png <- function(out_png, pass_df, assign_df, q_m
   } else plot_df[0L, , drop = FALSE]
 
   p_a <- ggplot2::ggplot(plot_df, ggplot2::aes(x = .data$PCo1, y = .data$PCo2)) +
-    ggplot2::geom_segment(data = rep_segs, ggplot2::aes(x = .data$x, y = .data$y, xend = .data$xend, yend = .data$yend), linetype = "dashed", color = "#64748b", linewidth = 0.50, inherit.aes = FALSE) +
-    ggplot2::geom_point(ggplot2::aes(color = .data$display_taxon, shape = .data$display_taxon), size = 3.2, fill = NA, stroke = 1.1) +
-    ggplot2::scale_color_manual(values = pal_vec, labels = lab_fn, name = "Taxon", breaks = sort(unique(plot_df$display_taxon))) +
-    ggplot2::scale_shape_manual(values = sh_vec, labels = lab_fn, name = "Taxon", breaks = sort(unique(plot_df$display_taxon))) +
-    ggplot2::labs(title = "A. Polyploid-Dosage Genomic PCoA (M/P Pairs Dashed)", x = sprintf("PCo1 (%0.1f%%)", pco_eig_pct[1L]), y = sprintf("PCo2 (%0.1f%%)", pco_eig_pct[min(2L, length(pco_eig_pct))])) +
-    theme_packera_pub(base_size = 10.8) + ggplot2::theme(legend.position = "right")
+    ggplot2::geom_segment(data = rep_segs, ggplot2::aes(x = .data$x, y = .data$y, xend = .data$xend, yend = .data$yend), linetype = "dashed", color = "#64748B", linewidth = 0.55, inherit.aes = FALSE) +
+    ggplot2::geom_point(shape = 16L, size = 4.1, color = "white", alpha = 0.90) +
+    ggplot2::geom_point(ggplot2::aes(color = .data$display_taxon, shape = .data$display_taxon), size = 3.2, fill = NA, stroke = 1.25) +
+    ggplot2::scale_color_manual(values = pal_vec, labels = lab_fn, name = "Taxon (Fixed Key)", breaks = sort(unique(plot_df$display_taxon))) +
+    ggplot2::scale_shape_manual(values = sh_vec, labels = lab_fn, name = "Taxon (Fixed Key)", breaks = sort(unique(plot_df$display_taxon))) +
+    ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = c(0.14, 0.14))) +
+    ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0.14, 0.14))) +
+    ggplot2::labs(title = "A. Polyploid-Dosage Genomic PCoA (M/P Pairs Dashed)", subtitle = "Permanent monograph taxon shapes & colors", x = sprintf("PCo1 (%0.1f%%)", pco_eig_pct[1L]), y = sprintf("PCo2 (%0.1f%%)", pco_eig_pct[min(2L, length(pco_eig_pct))])) +
+    .theme_open_06a(base_size = 10.6) + ggplot2::theme(legend.position = "right")
 
   if (nrow(type_df) > 0L) {
     p_a <- p_a +
-      ggplot2::geom_point(data = type_df, ggplot2::aes(x = .data$PCo1, y = .data$PCo2), shape = 23L, size = 5.5, stroke = 1.2, color = "#0f172a", fill = NA, inherit.aes = FALSE, show.legend = FALSE) +
+      ggplot2::geom_point(data = type_df, ggplot2::aes(x = .data$PCo1, y = .data$PCo2), shape = 23L, size = 5.5, stroke = 1.2, color = "#0F172A", fill = NA, inherit.aes = FALSE, show.legend = FALSE) +
       ggplot2::geom_point(data = type_df, ggplot2::aes(x = .data$PCo1, y = .data$PCo2, color = .data$display_taxon), shape = 5L, size = 3.9, stroke = 1.1, fill = NA, inherit.aes = FALSE, show.legend = FALSE)
   }
   rep_df <- plot_df[nzchar(plot_df$rep_label), , drop = FALSE]
   if (nrow(rep_df) > 0L && requireNamespace("ggrepel", quietly = TRUE)) {
-    p_a <- p_a + ggrepel::geom_text_repel(data = rep_df, ggplot2::aes(label = .data$rep_label, color = .data$display_taxon), size = 2.85, box.padding = 0.36, point.padding = 0.24, min.segment.length = 0.15, force = 4.0, max.overlaps = if (nrow(rep_df) > 25L) 18L else Inf, seed = 42, show.legend = FALSE)
+    rep_df$seg_c <- as.character(pal_vec[rep_df$display_taxon]); rep_df$seg_c[is.na(rep_df$seg_c)] <- "#475569"
+    p_a <- p_a + ggrepel::geom_label_repel(data = rep_df, ggplot2::aes(x = .data$PCo1, y = .data$PCo2, label = .data$rep_label), color = "#0F172A", fill = grDevices::adjustcolor("white", alpha.f = 0.90), segment.color = rep_df$seg_c, segment.size = 0.45, size = 2.75, label.size = 0.22, label.padding = grid::unit(0.12, "lines"), box.padding = 0.48, point.padding = 0.34, min.segment.length = 0.08, force = 5.0, max.overlaps = Inf, seed = 42L, show.legend = FALSE, inherit.aes = FALSE)
   }
   if (exists("apply_high_richness_legend_gg", mode = "function")) p_a <- apply_high_richness_legend_gg(p_a, length(unique(plot_df$display_taxon)))
   p_b <- .build_phylo_panel_gg(tr, plot_df, pal_vec, sh_vec)
 
-  # Panel C: Unsupervised Ancestral Clusters K1..Kk with Taxon Group Dividers
   k_anc <- ncol(q_mat)
+  k_eff <- sum(apply(q_mat, 2L, function(v) max(c(0.0, suppressWarnings(as.numeric(v))), na.rm = TRUE)) > 0.01)
   anc_names <- sprintf("Ancestral Cluster K%d", seq_len(k_anc))
   q_df_long <- do.call(rbind, lapply(seq_len(nrow(q_mat)), function(i) {
     data.frame(genetic_sample_id = rownames(q_mat)[i], ancestry_cluster = factor(anc_names, levels = anc_names), q_prop = as.numeric(q_mat[i, ]), stringsAsFactors = FALSE)
@@ -230,162 +297,43 @@ render_fig06a_genomic_pcoa_tree_png <- function(out_png, pass_df, assign_df, q_m
   k_pal <- stats::setNames(c("#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9", "#332288", "#882255", "#44AA99", "#999933")[seq_len(min(10L, max(1L, k_anc)))], anc_names[seq_len(min(10L, max(1L, k_anc)))])
   if (k_anc > 10L) k_pal <- get_combinatorial_palette_r(anc_names)
   grp_rle <- rle(ord_df$display_taxon)
-  div_x <- utils::head(cumsum(grp_rle$lengths), -1L) + 0.5
+  ends_g <- cumsum(grp_rle$lengths); starts_g <- c(1L, utils::head(ends_g, -1L) + 1L)
+  div_x <- utils::head(ends_g, -1L) + 0.5
+  hdr_g <- data.frame(xmid = 0.5 * (starts_g + ends_g), n_g = grp_rle$lengths,
+                      lbl = if (exists("abbreviate_icn_taxon", mode = "function")) abbreviate_icn_taxon(grp_rle$values, abbreviate_genus = TRUE) else grp_rle$values, stringsAsFactors = FALSE)
+  hdr_g$y_txt <- ifelse(hdr_g$n_g <= 1L, 1.095, 1.028)
+  hdr_g$x_txt <- ifelse(hdr_g$n_g <= 1L & hdr_g$xmid <= 1.2, 1.35, hdr_g$xmid)
+  hdr_g$expr <- if (exists("format_icn_repel_plotmath_vec", mode = "function")) format_icn_repel_plotmath_vec(hdr_g$lbl, bold_all = FALSE) else sprintf("'%s'", gsub("'", "", hdr_g$lbl))
+  tick_g <- hdr_g[hdr_g$n_g <= 1L, , drop = FALSE]
   dense_x <- nrow(plot_df) > 40L
+  c_ttl <- if (k_eff < k_anc) sprintf("C. Unsupervised Genomic Ancestry (sNMF, K = %d; K_eff = %d unimodal)", k_anc, max(1L, k_eff)) else sprintf("C. Unsupervised Genomic Ancestry Proportions (sNMF, K = %d)", k_anc)
   p_c <- ggplot2::ggplot(q_df_long, ggplot2::aes(x = .data$genetic_sample_id, y = .data$q_prop, fill = .data$ancestry_cluster)) +
-    ggplot2::geom_col(color = "#ffffff", linewidth = 0.18, width = 0.92, na.rm = TRUE) +
+    ggplot2::geom_col(color = "#FFFFFF", linewidth = 0.20, width = 0.92, na.rm = TRUE) +
+    ggplot2::geom_text(data = hdr_g, ggplot2::aes(x = .data$x_txt, y = .data$y_txt, label = .data$expr), parse = TRUE, inherit.aes = FALSE, size = 2.75, color = "#0F172A", vjust = 0) +
     ggplot2::scale_fill_manual(values = k_pal, name = sprintf("sNMF (K = %d)", k_anc)) +
-    ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0.0, 0.03))) +
-    ggplot2::labs(title = sprintf("C. Unsupervised Genomic Ancestry Proportions (sNMF, K = %d)", k_anc),
-                  subtitle = "Samples grouped by curated taxon (vertical dividers mark species boundaries)",
-                  x = "QC-Passing Samples (Grouped by Taxon)", y = "Ancestry Proportion (q)") +
-    theme_packera_pub(base_size = 10.6) +
-    ggplot2::theme(axis.text.x = if (dense_x) ggplot2::element_blank() else ggplot2::element_text(angle = 55, hjust = 1, size = 8.2),
+    ggplot2::scale_y_continuous(breaks = seq(0, 1, by = 0.25), expand = ggplot2::expansion(mult = c(0.0, 0.16))) +
+    ggplot2::coord_cartesian(ylim = c(0, 1.16), clip = "off") +
+    ggplot2::labs(title = c_ttl, subtitle = "Samples grouped by curated taxon (vertical dividers mark species boundaries)", x = "QC-Passing Samples (Grouped by Taxon)", y = "Ancestry Proportion (q)") +
+    .theme_open_06a(base_size = 10.4) +
+    ggplot2::theme(axis.text.x = if (dense_x) ggplot2::element_blank() else ggplot2::element_text(angle = 55, hjust = 1, size = 8.0),
                    axis.ticks.x = if (dense_x) ggplot2::element_blank() else ggplot2::element_line(), legend.position = "right")
-  if (length(div_x) > 0L) p_c <- p_c + ggplot2::geom_vline(xintercept = div_x, color = "#0F172A", linewidth = 0.55)
+  if (length(div_x) > 0L) p_c <- p_c + ggplot2::geom_segment(data = data.frame(x = div_x), ggplot2::aes(x = .data$x, xend = .data$x, y = 0, yend = 1.015), inherit.aes = FALSE, color = "#0F172A", linewidth = 0.60)
+  if (nrow(tick_g) > 0L) p_c <- p_c + ggplot2::geom_segment(data = tick_g, ggplot2::aes(x = .data$xmid, xend = .data$xmid, y = 1.012, yend = 1.080), inherit.aes = FALSE, color = "#64748B", linewidth = 0.45)
   p_d <- .build_concordance_panel_gg(plot_df, concordance_df, db_path, run_id)
 
   ft_6a <- trimws(as.character(focal_taxon))
   n_foc <- if (nzchar(ft_6a)) sum(plot_df$display_taxon == ft_6a, na.rm = TRUE) else 0L
   ann_t1 <- format_step06_tier1_annotation(focal_taxon = ft_6a, intraspecific_mode = intraspecific_mode, n_focal = n_foc, n_total = nrow(plot_df))
   t6a_expr <- if (nzchar(ft_6a) && exists("format_icn_title_expr", mode = "function")) {
-    format_icn_title_expr("Step 06 [Tier 1 - NextRAD]: ", ft_6a, if (isTRUE(intraspecific_mode)) " Intraspecific Lineage Structure" else " Complex Dosage Phylogenomics", bold_all = TRUE)
+    format_icn_title_expr("[Tier 1 - NextRAD] ", ft_6a, if (isTRUE(intraspecific_mode)) ": Intraspecific Lineage Structure" else ": Complex Dosage Phylogenomics", bold_all = TRUE)
   } else ann_t1$title
   combo <- (p_a | p_b) / (p_c | p_d) +
     patchwork::plot_annotation(title = t6a_expr, subtitle = ann_t1$subtitle,
-                               theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 13.4), plot.subtitle = ggplot2::element_text(size = 10.4, color = "#475569")))
+                               theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 13.0, color = "#0F172A"), plot.subtitle = ggplot2::element_text(size = 10.0, color = "#475569")))
   dir.create(dirname(out_png), recursive = TRUE, showWarnings = FALSE)
   save_packera_png_300(combo, out_png, width = 15.2, height = 11.4, dpi = 300L)
   invisible(out_png)
 }
 
-render_fig06b_reticulation_gdi_png <- function(out_png, tri_df, fbranch_df, gdi_df, feems_edges_df, mmrr_summary_df, organellar_placement_df = NULL, focal_taxon = "", intraspecific_mode = FALSE, coanc_df = NULL) {
-  if (if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else (identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = ""), "1") || identical(Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""), "1"))) return(invisible(""))
-  if (!requireNamespace("ggplot2", quietly = TRUE) || !requireNamespace("patchwork", quietly = TRUE)) return(invisible(""))
-
-  tri_bound <- data.frame(h = c(0.0, 0.5, 1.0, 0.0), q12 = c(0.0, 1.0, 0.0, 0.0))
-  tri_ok <- tri_df[is.finite(tri_df$hybrid_index_h) & is.finite(tri_df$interspecific_ancestry_q12), , drop = FALSE]
-  use_coanc <- isTRUE(intraspecific_mode) && !is.null(coanc_df) && is.data.frame(coanc_df) && nrow(coanc_df) >= 2L && ncol(coanc_df) >= 4L
-  if (use_coanc) {
-    id_c <- as.character(coanc_df$genetic_sample_id); mat_c <- as.matrix(coanc_df[, -(1:2), drop = FALSE])
-    c_long <- expand.grid(s1 = id_c, s2 = colnames(mat_c), stringsAsFactors = FALSE); c_long$val <- as.numeric(mat_c)
-    p_tri <- ggplot2::ggplot(c_long, ggplot2::aes(x = .data$s2, y = .data$s1, fill = .data$val)) +
-      ggplot2::geom_tile(color = "#FFFFFF", linewidth = 0.25) +
-      ggplot2::scale_fill_gradient(low = "#F8FAFC", high = "#0072B2", name = "Co-ancestry") +
-      ggplot2::labs(title = "A. Intraspecific Deme Co-ancestry Matrix (RADpainter)", x = "Donor Sample", y = "Recipient Sample") +
-      theme_packera_pub(base_size = 10.6) + ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 55, hjust = 1, size = 8.0), axis.text.y = ggplot2::element_text(size = 8.0))
-  } else {
-    p_tri <- ggplot2::ggplot() +
-      ggplot2::geom_path(data = tri_bound, ggplot2::aes(x = .data$h, y = .data$q12), linetype = "dashed", color = "#4B5563", linewidth = 0.75) +
-      ggplot2::labs(title = "A. Interspecific Ancestry Triangle (h vs. Q12)", x = "Hybrid Index (h)", y = "Interspecific Ancestry (Q12)") +
-      ggplot2::coord_cartesian(xlim = c(-0.04, 1.04), ylim = c(-0.04, 1.05)) +
-      theme_packera_pub(base_size = 10.8) + ggplot2::theme(legend.title = ggplot2::element_blank())
-    if (nrow(tri_ok) > 0L) {
-      tri_ok$cls_clean <- gsub("_", " ", as.character(tri_ok$hybrid_generation_class))
-      cls_lev <- sort(unique(tri_ok$cls_clean))
-      p_tri <- p_tri +
-        ggplot2::geom_point(data = tri_ok, ggplot2::aes(x = .data$hybrid_index_h, y = .data$interspecific_ancestry_q12, color = .data$cls_clean, shape = .data$cls_clean), size = 3.1, stroke = 1.15, fill = NA) +
-        ggplot2::scale_color_manual(values = get_combinatorial_palette_r(cls_lev)) + ggplot2::scale_shape_manual(values = get_combinatorial_hollow_shapes_r(cls_lev))
-    }
-  }
-
-  gdi_lab <- function(vals) {
-    vc <- gsub("^(Packera_sp_nov_|Packera[[:space:]]+sp\\.[[:space:]]*nov\\._)", "P. sp. nov. (", as.character(vals))
-    vc <- ifelse(grepl("^P\\. sp\\. nov\\. \\(", vc), paste0(vc, ")"), abbreviate_icn_taxon(vc, abbreviate_genus = TRUE))
-    as.expression(lapply(vc, function(s) format_icn_title_expr("", s, "", bold_all = FALSE)))
-  }
-  pol_vals <- if (!is.null(fbranch_df) && "polarization_source" %in% names(fbranch_df)) { v <- gsub("_", " ", as.character(fbranch_df$polarization_source)); unique(v[!is.na(v) & nzchar(v)]) } else character(0)
-  fb_sub <- if (length(pol_vals) > 0L) sprintf("Polarization: %s (* = Z \u2265 3 or P < 0.01)", pol_vals[1L]) else "Dsuite excess allele sharing (* = Z \u2265 3 or P < 0.01)"
-  p_fb <- if (!is.null(fbranch_df) && nrow(fbranch_df) > 0L) {
-    fb_d <- fbranch_df
-    zv <- if ("z_score" %in% names(fb_d)) suppressWarnings(as.numeric(fb_d$z_score)) else if ("Z_score" %in% names(fb_d)) suppressWarnings(as.numeric(fb_d$Z_score)) else rep(NA_real_, nrow(fb_d))
-    pv <- if ("p_value" %in% names(fb_d)) suppressWarnings(as.numeric(fb_d$p_value)) else if ("f_branch_p" %in% names(fb_d)) suppressWarnings(as.numeric(fb_d$f_branch_p)) else rep(NA_real_, nrow(fb_d))
-    is_sig_fb <- (is.finite(zv) & zv >= 3.0) | (is.finite(pv) & pv < 0.01)
-    fb_d$sig_lbl <- ifelse(is_sig_fb, "*", "")
-    ggplot2::ggplot(fb_d, ggplot2::aes(x = .data$donor_taxon, y = .data$recipient_taxon, fill = .data$f_branch_fb)) +
-      ggplot2::geom_tile(color = "white", linewidth = 0.35) +
-      ggplot2::geom_text(ggplot2::aes(label = .data$sig_lbl), size = 4.2, fontface = "bold", color = ifelse(fb_d$f_branch_fb > 0.45, "white", "#111827")) +
-      ggplot2::scale_fill_gradient(low = "#F8FAFC", high = "#B91C1C", limits = c(0, 1), name = expression(italic(f)[b])) +
-      ggplot2::scale_x_discrete(labels = gdi_lab) + ggplot2::scale_y_discrete(labels = gdi_lab) +
-      ggplot2::labs(title = "B. Tree-Guided Introgression (Dsuite f-branch)", subtitle = fb_sub, x = "Candidate Donor (P3)", y = "Recipient Branch") +
-      theme_packera_pub(base_size = 10.6) + ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 35, hjust = 1, size = 8.6), axis.text.y = ggplot2::element_text(size = 8.6))
-  } else empty_packera_panel_gg("B. Tree-Guided Introgression (f-branch)", "Fewer than 4 lineages for f-branch ABBA/BABA", void_theme = TRUE, text_size = 3.6, text_color = "#111827")
-  p_gdi <- if (!is.null(gdi_df) && nrow(gdi_df) > 0L && any(is.finite(gdi_df$coalescent_gdi))) {
-    gd <- gdi_df[is.finite(gdi_df$coalescent_gdi), , drop = FALSE]
-    gd$taxon <- factor(gd$taxon, levels = gd$taxon[order(gd$coalescent_gdi)])
-    gd$cls_clean <- gsub("_", " ", as.character(gd$gdi_classification))
-    cls_gdi <- sort(unique(gd$cls_clean))
-    bf_v <- if ("bf_method" %in% names(gd)) gsub("_", " ", unique(stats::na.omit(trimws(as.character(gd$bf_method))))) else character(0)
-    bf_v <- bf_v[nzchar(bf_v)]
-    gdi_sub <- if (length(bf_v) > 0L) sprintf("Conspecific < 0.20 | Ambiguous 0.20 to 0.70 | Distinct > 0.70 (%s)", bf_v[1L]) else "Conspecific < 0.20 | Ambiguous 0.20 to 0.70 | Distinct Lineage > 0.70"
-    ggplot2::ggplot(gd, ggplot2::aes(x = .data$coalescent_gdi, y = .data$taxon, color = .data$cls_clean, shape = .data$cls_clean)) +
-      ggplot2::annotate("rect", xmin = 0.0, xmax = 0.20, ymin = -Inf, ymax = Inf, fill = "#FEE2E2", alpha = 0.36) +
-      ggplot2::annotate("rect", xmin = 0.20, xmax = 0.70, ymin = -Inf, ymax = Inf, fill = "#F1F5F9", alpha = 0.45) +
-      ggplot2::annotate("rect", xmin = 0.70, xmax = 1.02, ymin = -Inf, ymax = Inf, fill = "#DCFCE7", alpha = 0.36) +
-      ggplot2::geom_vline(xintercept = 0.20, linetype = "dashed", color = "#DC2626", linewidth = 0.65) +
-      ggplot2::geom_vline(xintercept = 0.70, linetype = "dashed", color = "#059669", linewidth = 0.65) +
-      ggplot2::geom_segment(ggplot2::aes(x = .data$gdi_ci_low, xend = .data$gdi_ci_high, y = .data$taxon, yend = .data$taxon), linewidth = 0.85) +
-      ggplot2::geom_point(size = 3.2, stroke = 1.15, fill = NA) +
-      ggplot2::scale_color_manual(values = get_combinatorial_palette_r(cls_gdi), name = "MSC Gate") +
-      ggplot2::scale_shape_manual(values = get_combinatorial_hollow_shapes_r(cls_gdi), name = "MSC Gate") +
-      ggplot2::scale_y_discrete(labels = gdi_lab) + ggplot2::scale_x_continuous(limits = c(0, 1.02), expand = c(0.01, 0.01)) +
-      ggplot2::labs(title = "C. Invariant-Site Coalescent Delimitation (gdi)", subtitle = gdi_sub, x = "Genealogical Divergence Index (gdi \u00b1 95% CI)", y = NULL) +
-      theme_packera_pub(base_size = 10.6) + ggplot2::theme(axis.text.y = ggplot2::element_text(size = 9.2))
-  } else empty_packera_panel_gg("C. Coalescent Delimitation (gdi)", "Coalescent gdi metrics unavailable", void_theme = TRUE, text_size = 3.6, text_color = "#111827")
-
-  mm_sub <- if (!is.null(mmrr_summary_df) && nrow(mmrr_summary_df) > 0L && is.finite(mmrr_summary_df$mmrr_beta_ibd[1L])) {
-    if (is.finite(mmrr_summary_df$mmrr_beta_ibe[1L])) {
-      sprintf("MLPE/MSR: \u03b2_IBD = %.2f (%s), \u03b2_IBE = %.2f (%s)", mmrr_summary_df$mmrr_beta_ibd[1L], format_pub_pvalue_r(mmrr_summary_df$mmrr_p_ibd[1L]), mmrr_summary_df$mmrr_beta_ibe[1L], format_pub_pvalue_r(mmrr_summary_df$mmrr_p_ibe[1L]))
-    } else sprintf("MLPE (IBD-only): \u03b2_IBD = %.2f (%s)", mmrr_summary_df$mmrr_beta_ibd[1L], format_pub_pvalue_r(mmrr_summary_df$mmrr_p_ibd[1L]))
-  } else "Insufficient georeferenced samples for MLPE / MSR"
-  fe_use <- feems_edges_df
-  if (!is.null(fe_use) && nrow(fe_use) > 0L && exists("filter_map_occurrences_r", mode = "function")) {
-    fe_a <- filter_map_occurrences_r(fe_use, lon_col = "lon_a", lat_col = "lat_a")$clean_df
-    fe_use <- if (nrow(fe_a) > 0L) filter_map_occurrences_r(fe_a, lon_col = "lon_b", lat_col = "lat_b")$clean_df else fe_a
-  }
-  mig_col <- if (!is.null(fe_use) && "laplacian_ibd_resid_migration" %in% names(fe_use)) "laplacian_ibd_resid_migration" else ""
-  p_feems <- if (!is.null(fe_use) && nrow(fe_use) > 0L && nzchar(mig_col)) {
-    pts <- unique(rbind(data.frame(lon = fe_use$lon_a, lat = fe_use$lat_a), data.frame(lon = fe_use$lon_b, lat = fe_use$lat_b)))
-    fe_use$mig_plot_val <- suppressWarnings(as.numeric(fe_use[[mig_col]]))
-    feems_plot <- NULL
-    if (exists("build_na_projected_basemap_gg", mode = "function") && exists("project_lonlat_points_r", mode = "function")) {
-      map_ctx <- build_na_projected_basemap_gg(pts$lon, pts$lat, target_crs = 5070L)
-      pts_p <- project_lonlat_points_r(pts, map_ctx, lon_col = "lon", lat_col = "lat")
-      ea_p <- project_lonlat_points_r(fe_use, map_ctx, lon_col = "lon_a", lat_col = "lat_a")
-      eb_p <- project_lonlat_points_r(fe_use, map_ctx, lon_col = "lon_b", lat_col = "lat_b")
-      if (nrow(ea_p) == nrow(fe_use) && nrow(eb_p) == nrow(fe_use)) {
-        seg_p <- data.frame(x = ea_p$map_x, y = ea_p$map_y, xend = eb_p$map_x, yend = eb_p$map_y, mig_plot_val = fe_use$mig_plot_val)
-        feems_plot <- map_ctx$plot +
-          ggplot2::geom_segment(data = seg_p, ggplot2::aes(x = .data$x, y = .data$y, xend = .data$xend, yend = .data$yend, color = .data$mig_plot_val), linewidth = 1.1, inherit.aes = FALSE) +
-          ggplot2::geom_point(data = pts_p, ggplot2::aes(x = .data$map_x, y = .data$map_y), shape = 1L, size = 3.0, stroke = 1.15, fill = NA, color = "#111827", inherit.aes = FALSE) +
-          ggplot2::scale_color_gradient2(low = "#B91C1C", mid = "#E5E7EB", high = "#1D4ED8", midpoint = 0.0, name = "IBD Resid.") +
-          ggplot2::labs(title = "D. Laplacian IBD-Residual Migration & MLPE/MSR", subtitle = mm_sub) +
-          theme_packera_pub(base_size = 10.6) + ggplot2::theme(panel.background = ggplot2::element_rect(fill = "#EEF4F8", color = NA))
-      }
-    }
-    if (is.null(feems_plot)) {
-      feems_plot <- ggplot2::ggplot() +
-        ggplot2::geom_segment(data = fe_use, ggplot2::aes(x = .data$lon_a, y = .data$lat_a, xend = .data$lon_b, yend = .data$lat_b, color = .data$mig_plot_val), linewidth = 1.1) +
-        ggplot2::geom_point(data = pts, ggplot2::aes(x = .data$lon, y = .data$lat), shape = 1L, size = 2.8, stroke = 1.1, fill = NA, color = "#111827") +
-        ggplot2::scale_color_gradient2(low = "#B91C1C", mid = "#E5E7EB", high = "#1D4ED8", midpoint = 0.0, name = "IBD Resid.") +
-        ggplot2::labs(title = "D. Laplacian IBD-Residual Migration & MLPE/MSR", subtitle = mm_sub, x = "Longitude (\u00b0E)", y = "Latitude (\u00b0N)") + theme_packera_pub(base_size = 10.6)
-    }
-    feems_plot
-  } else empty_packera_panel_gg("D. Landscape Genomics (MLPE / MSR)", mm_sub, void_theme = TRUE, text_size = 3.6, text_color = "#111827")
-
-  ann_sub <- if (!is.null(organellar_placement_df) && nrow(organellar_placement_df) > 0L && ("locus" %in% names(organellar_placement_df))) {
-    ltab <- table(as.character(organellar_placement_df$locus))
-    sprintf("GenBank/BOLD 11-mer locus placement: n = %d (%s)", nrow(organellar_placement_df), paste(sprintf("%s = %d", names(ltab), as.integer(ltab)), collapse = ", "))
-  } else NULL
-  ft_6b <- trimws(as.character(focal_taxon))
-  t6b_expr <- if (nzchar(ft_6b) && exists("format_icn_title_expr", mode = "function")) format_icn_title_expr("Step 06 [Tier 1 - NextRAD]: ", ft_6b, " Reticulation, gdi & Landscape Migration", bold_all = TRUE)
-    else if (nzchar(ft_6b)) paste0(format_step06_tier1_annotation(focal_taxon = ft_6b, intraspecific_mode = intraspecific_mode, n_total = nrow(tri_df))$title, " (Reticulation & gdi)")
-    else "Step 06: Reticulation Dynamics, Coalescent gdi & Landscape Migration"
-  combo <- (p_tri | p_fb) / (p_gdi | p_feems) +
-    patchwork::plot_annotation(title = t6b_expr, subtitle = ann_sub, theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 13.4), plot.subtitle = ggplot2::element_text(size = 10.2, color = "#475569")))
-  dir.create(dirname(out_png), recursive = TRUE, showWarnings = FALSE)
-  save_packera_png_300(combo, out_png, width = 15.2, height = 10.8, dpi = 300L)
-  invisible(out_png)
-}
 assign(".__PLANTMATICS_STEP06_FIGS_LOADED__", TRUE, envir = .s06f_env)
 }

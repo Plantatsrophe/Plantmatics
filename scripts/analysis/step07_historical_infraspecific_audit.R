@@ -142,9 +142,33 @@ select_stage06b_multiorgan_features <- function(df, idx_tr) {
   test_oof_ridgeline_multimodality_r(scores_sym, n_boot = n_boot, seed = seed)
 }
 
+.CURRENTLY_RECOGNIZED_STATUS_MAP_S06B <- c(
+  packera_paupercula__appalachiana = "Currently_Recognized_Variety",
+  packera_paupercula__savannarum = "Currently_Recognized_Variety",
+  packera_paupercula__pseudotomentosa = "Currently_Recognized_Variety",
+  packera_pseudaurea__semicordata = "Currently_Recognized_Variety",
+  packera_pseudaurea__flavula = "Currently_Recognized_Variety",
+  packera_bolanderi__harfordii = "Currently_Recognized_Variety",
+  packera_eurycephala__lewisrosei = "Currently_Recognized_Variety",
+  packera_neomexicana__metcalfei = "Currently_Recognized_Variety",
+  packera_neomexicana__mutabilis = "Currently_Recognized_Variety",
+  packera_neomexicana__toumeyi = "Currently_Recognized_Variety",
+  packera_hyperborealis__wrangelica = "Currently_Recognized_Subspecies"
+)
+
+.resolve_current_taxonomic_status_s06b <- function(concept_row, cid) {
+  raw_st <- if ("current_taxonomic_status" %in% names(concept_row)) .nz_infra(concept_row$current_taxonomic_status[1L]) else ""
+  if (nzchar(raw_st)) return(raw_st)
+  if (cid %in% names(.CURRENTLY_RECOGNIZED_STATUS_MAP_S06B)) return(unname(.CURRENTLY_RECOGNIZED_STATUS_MAP_S06B[[cid]]))
+  "Historical_Synonym"
+}
+
 evaluate_single_historical_concept_r <- function(df, concept_row, pu_part, focal_taxon, seed = 42L) {
   cid <- as.character(concept_row$concept_id[1L])
   canon <- as.character(concept_row$canonical_concept[1L])
+  cur_status <- .resolve_current_taxonomic_status_s06b(concept_row, cid)
+  is_cur_rec <- grepl("^Currently_Recognized", cur_status)
+  dd_verdict <- if (is_cur_rec) "Data_Deficient_Maintain_Current_Status" else "Data_Deficient_Needs_Types_or_Topotypes"
   rec_var <- .nz_infra(concept_row$recommended_packera_var_name[1L])
   if (!nzchar(rec_var)) rec_var <- canon
   nom_act <- .nz_infra(concept_row$nomenclatural_action_needed[1L])
@@ -160,6 +184,7 @@ evaluate_single_historical_concept_r <- function(df, concept_row, pu_part, focal
                        ddoy = NA_real_, ph_q = NA_real_, cyto_b = FALSE, gdi_m = NA_real_, sym_bi = FALSE) {
     data.frame(
       concept_id = cid, parent_species = focal_taxon, canonical_concept = canon,
+      current_taxonomic_status = cur_status,
       recommended_packera_var_name = rec_var, nomenclatural_action_needed = nom_act,
       publication_year = pub_yr, anchor_mode = pu_part$anchor_mode,
       physical_only_status = pu_part$physical_only_status,
@@ -188,7 +213,7 @@ evaluate_single_historical_concept_r <- function(df, concept_row, pu_part, focal
   n_ss_sheets <- length(unique(.nz_infra(df$catalogNumber[idx_s])))
   if (n_cand_sheets < 8L || n_ss_sheets < 10L) {
     return(list(
-      audit_row = base_out("Data_Deficient_Needs_Types_or_Topotypes"),
+      audit_row = base_out(dd_verdict),
       key_df = data.frame(), det_df = data.frame(), plot_data = NULL
     ))
   }
@@ -203,7 +228,7 @@ evaluate_single_historical_concept_r <- function(df, concept_row, pu_part, focal
   feat_cols <- select_stage06b_multiorgan_features(df, idx_tr)
   if (length(feat_cols) < 2L) {
     return(list(
-      audit_row = base_out("Data_Deficient_Needs_Types_or_Topotypes"),
+      audit_row = base_out(dd_verdict),
       key_df = data.frame(), det_df = data.frame(), plot_data = NULL
     ))
   }
@@ -349,19 +374,21 @@ evaluate_single_historical_concept_r <- function(df, concept_row, pu_part, focal
   has_repro_iso <- sym_gdi_ok || bud_gdi_ok || isTRUE(cyto_b) || isTRUE(sym_test$bimodal_isolated)
 
   verdict <- if (pass_sp_morph && has_repro_iso && pu_part$anchor_mode == "Physical_Types_and_Slips") {
-    "Resurrect_as_Distinct_Species"
+    if (is_cur_rec) "Elevate_to_Distinct_Species" else "Resurrect_as_Distinct_Species"
   } else if (pass_var_morph && has_eco_geo) {
-    "Recognize_Valid_Variety"
+    if (is_cur_rec) "Retain_Recognized_Variety" else "Resurrect_as_Valid_Variety"
   } else {
-    "Retain_in_Synonymy"
+    if (is_cur_rec) "Reduce_to_Synonymy" else "Retain_in_Synonymy"
   }
-  cand_sp_pend <- (verdict == "Recognize_Valid_Variety") && pass_sp_morph && !is.finite(gdi_m)
+  sp_verdicts <- c("Resurrect_as_Distinct_Species", "Elevate_to_Distinct_Species")
+  var_verdicts <- c("Retain_Recognized_Variety", "Resurrect_as_Valid_Variety", "Recognize_Valid_Variety")
+  cand_sp_pend <- (verdict %in% var_verdicts) && pass_sp_morph && !is.finite(gdi_m)
 
   # Mondrian conformal inlier & curatorial determination ledger (calibrated posterior >= 0.90)
   q90_d2_cand <- stats::quantile(oof_d2[y_tr == 1L & is.finite(oof_d2)], probs = 0.90, na.rm = TRUE, names = FALSE)
   if (!is.finite(q90_d2_cand)) q90_d2_cand <- stats::qchisq(0.90, df = ncol(X_tr))
   det_df <- data.frame()
-  if (verdict %in% c("Resurrect_as_Distinct_Species", "Recognize_Valid_Variety") && length(idx_u) > 0L) {
+  if (verdict %in% c(sp_verdicts, var_verdicts) && length(idx_u) > 0L) {
     hit_u <- idx_u[is.finite(pr_all$prob_cand[idx_u]) & (pr_all$prob_cand[idx_u] >= 0.90) & (pr_all$d2_cand[idx_u] <= q90_d2_cand)]
     if (length(hit_u) > 0L) {
       det_df <- data.frame(
@@ -369,7 +396,7 @@ evaluate_single_historical_concept_r <- function(df, concept_row, pu_part, focal
         plant_individual_id = if ("plant_individual_id" %in% names(df)) df$plant_individual_id[hit_u] else 0L,
         institutionCode = if ("institutionCode" %in% names(df)) .nz_infra(df$institutionCode[hit_u]) else "",
         parent_species = focal_taxon,
-        recommended_infraspecific_taxon = if (verdict == "Resurrect_as_Distinct_Species") as.character(concept_row$basionym_name[1L]) else rec_var,
+        recommended_infraspecific_taxon = if (verdict %in% sp_verdicts) as.character(concept_row$basionym_name[1L]) else rec_var,
         taxonomic_verdict = verdict,
         posterior_prob = round(pr_all$prob_cand[hit_u], 4),
         conformal_mahal_d2 = round(pr_all$d2_cand[hit_u], 3),

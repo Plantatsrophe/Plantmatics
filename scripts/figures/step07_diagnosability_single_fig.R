@@ -1,12 +1,14 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
 # Module: scripts/figures/step07_diagnosability_single_fig.R
-# Single-Lineage (Uniform_Single_Species, G = 1) 4-Panel 300-DPI PNG Stage 6
-# Cohesion & Species Profile Plate:
-#   Panel A: Intraspecific Morphospace Cohesion (adaptive high-N density + % PC var)
-#   Panel B: Characteristic Ecological & Edaphic Envelope (adaptive high-N density)
-#   Panel C: Core Herbarium Diagnostic Trait Profile (within-species robust CV% + physical units)
-#   Panel D: Adaptive Genomic & Cytological Support across Tiers 1 to 4
+# Single-Lineage (Uniform_Single_Species, G = 1) 5-Panel ((A | B | C) / (D | E))
+# 300-DPI PNG Stage 6 Cohesion & Species Profile Plate:
+#   Panel A: Projected EPSG:5070 Geographic Range & Type Localities
+#   Panel B: Intraspecific Morphospace Cohesion (adaptive high-N density + % PC var)
+#   Panel C: Characteristic Ecological & Edaphic Envelope (adaptive high-N density)
+#   Panel D: Core Herbarium Diagnostic Trait Dispersion (unclamped IQR/|Med| %)
+#   Panel E: Adaptive Genomic & Cytological Support across Tiers 1 to 4
+# Pure POSIX ERE; 300-DPI PNG-only.
 # ==============================================================================
 
 .select_single_lineage_eco_axes <- function(df) {
@@ -20,8 +22,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     v <- suppressWarnings(as.numeric(df[[cl]]))
     m <- if (grepl(ed_pat, cl, ignore.case = TRUE)) ed_ok else rep(TRUE, n_tot)
     vv <- v[m & is.finite(v)]
-    if (length(vv) < 5L) return(0L)
-    length(vv)
+    if (length(vv) < 5L) 0L else length(vv)
   }
 
   if (has_fin("soil_ca_mg_molar_ratio") >= 8L && has_fin("soil_ultramafic_ni_cr_index") >= 8L) {
@@ -77,9 +78,13 @@ render_single_lineage_cohesion_png <- function(df, focal_taxon, out_png, src_dir
   auth_lvls <- intersect(c("Type Control", "Tier 1 Gold", "Tier 2 Silver", "Tier 3 Bronze"), unique(auth_grp))
   auth_pal <- c("Type Control" = "#332288", "Tier 1 Gold" = "#0072B2", "Tier 2 Silver" = "#009E73", "Tier 3 Bronze" = "#64748B")[auth_lvls]
   auth_shp <- c("Type Control" = 5L, "Tier 1 Gold" = 0L, "Tier 2 Silver" = 2L, "Tier 3 Bronze" = 1L)[auth_lvls]
-  t_a_expr <- if (exists("format_icn_title_expr", mode = "function")) format_icn_title_expr("A. Intraspecific Morphospace Cohesion (", focal_taxon, ")", bold_all = TRUE) else sprintf("A. Intraspecific Morphospace Cohesion (%s)", focal_taxon)
+  open_th <- if (exists(".open_theme_s06", mode = "function")) .open_theme_s06(10.4) else theme_packera_pub(base_size = 10.4)
 
-  # Panel A: Intraspecific Morphospace Cohesion (adaptive high-N density + thinned scatter when N > 400)
+  p_map <- if (exists(".build_stage06_map_panel_gg", mode = "function")) {
+    .build_stage06_map_panel_gg(df, auth_grp, auth_lvls, auth_pal, auth_shp, title_txt = "A. Geographic Range & Type Localities")
+  } else empty_packera_panel_gg("A. Geographic Range & Type Localities", "Map helper unavailable.", base_size = 10.4, text_size = 3.4)
+
+  # Panel B: Intraspecific Morphospace Cohesion
   p1 <- NULL
   m_pairs <- list(c("PC1", "PC2"), c("ECT_PC1", "PC1"), c("blade_length_mm", "blade_width_mm"), c("aspect_ratio", "dissection_index"))
   for (mp in m_pairs) {
@@ -93,19 +98,19 @@ render_single_lineage_cohesion_png <- function(df, focal_taxon, out_png, src_dir
       p1 <- ggplot2::ggplot(df_a, ggplot2::aes(x = .data$mx, y = .data$my))
       if (is_hi) p1 <- p1 + ggplot2::stat_density_2d(color = "#CBD5E1", linewidth = 0.32, bins = 7L, alpha = 0.72)
       p1 <- p1 +
-        ggplot2::geom_point(data = pts_a, ggplot2::aes(color = .data$auth, shape = .data$auth), size = if (is_hi) 1.65 else 2.2, stroke = if (is_hi) 0.65 else 0.85, alpha = if (is_hi) 0.45 else 0.88) +
+        ggplot2::geom_point(data = pts_a, ggplot2::aes(color = .data$auth, shape = .data$auth), size = if (is_hi) 1.6 else 2.2, stroke = if (is_hi) 0.62 else 0.85, alpha = if (is_hi) 0.42 else 0.88) +
         ggplot2::scale_color_manual(values = auth_pal, name = "Voucher Authority") +
         ggplot2::scale_shape_manual(values = auth_shp, name = "Voucher Authority") +
-        ggplot2::labs(title = t_a_expr, subtitle = sprintf("Uniform single species (G = 1; n = %d OTUs, %d types) | 75%% core contour", n_tot, n_types), x = .axis_lbl_with_var_s06(df, mp[1L]), y = .axis_lbl_with_var_s06(df, mp[2L])) +
-        theme_packera_pub(base_size = 10.6)
+        ggplot2::labs(title = "B. Intraspecific Morphospace Cohesion", subtitle = sprintf("G = 1 (n = %d OTUs, %d %s) | Dashed = 75%% contour", n_tot, n_types, ifelse(n_types == 1L, "type", "types")), x = .axis_lbl_with_var_s06(df, mp[1L]), y = .axis_lbl_with_var_s06(df, mp[2L])) +
+        open_th
       if (nrow(df_a) >= 8L) p1 <- p1 + ggplot2::stat_ellipse(color = "#0072B2", level = 0.75, linewidth = 0.85, linetype = "dashed")
       if (exists("add_nomenclatural_type_layer_gg", mode = "function")) p1 <- add_nomenclatural_type_layer_gg(p1, df_a, "mx", "my")
       break
     }
   }
-  if (is.null(p1)) p1 <- empty_packera_panel_gg(t_a_expr, sprintf("Uniform Single Species (G = 1; n = %d OTUs)\nInsufficient bivariate morphometric coverage.", n_tot), base_size = 10.6, text_size = 3.5)
+  if (is.null(p1)) p1 <- empty_packera_panel_gg("B. Intraspecific Morphospace Cohesion", sprintf("Uniform Single Species (G = 1; n = %d OTUs)\nInsufficient bivariate morphometric coverage.", n_tot), base_size = 10.4, text_size = 3.4)
 
-  # Panel B: Characteristic Ecological & Edaphic Envelope
+  # Panel C: Characteristic Ecological & Edaphic Envelope
   p2 <- NULL; eco_ax <- .select_single_lineage_eco_axes(df)
   if (length(eco_ax) >= 2L) {
     ed_ok <- if ("is_edaphic_eligible_coord" %in% names(df)) (!is.na(df$is_edaphic_eligible_coord) & as.logical(df$is_edaphic_eligible_coord)) else rep(TRUE, n_tot)
@@ -119,22 +124,23 @@ render_single_lineage_cohesion_png <- function(df, focal_taxon, out_png, src_dir
       is_hi_b <- nrow(df_b) > 400L
       pts_b <- if (is_hi_b && nrow(df_b) > 700L) df_b[unique(c(which(df_b$auth == "Type Control"), round(seq(1L, nrow(df_b), length.out = 650L)))), , drop = FALSE] else df_b
       mx <- stats::median(df_b$ex); my <- stats::median(df_b$ey)
-      sub_b <- paste(strwrap(sprintf("Species niche envelope (n = %d): %s (med = %.2f) vs. %s (med = %.2f)", nrow(df_b), .pretty_s06_axis_label(eco_ax[1L]), mx, .pretty_s06_axis_label(eco_ax[2L]), my), width = 56L), collapse = "\n")
+      sub_b <- sprintf("X (n = %d): %s (med = %.2f)\nY: %s (med = %.2f)", nrow(df_b), .pretty_s06_axis_label(eco_ax[1L]), mx, .pretty_s06_axis_label(eco_ax[2L]), my)
       p2 <- ggplot2::ggplot(df_b, ggplot2::aes(x = .data$ex, y = .data$ey))
       if (is_hi_b) p2 <- p2 + ggplot2::stat_density_2d(color = "#CBD5E1", linewidth = 0.32, bins = 7L, alpha = 0.72)
       p2 <- p2 +
         ggplot2::geom_vline(xintercept = mx, linetype = "dotted", color = "#777777", linewidth = 0.5) +
         ggplot2::geom_hline(yintercept = my, linetype = "dotted", color = "#777777", linewidth = 0.5) +
-        ggplot2::geom_point(data = pts_b, ggplot2::aes(color = .data$auth, shape = .data$auth), size = if (is_hi_b) 1.65 else 2.2, stroke = if (is_hi_b) 0.65 else 0.85, alpha = if (is_hi_b) 0.45 else 0.88) +
+        ggplot2::geom_point(data = pts_b, ggplot2::aes(color = .data$auth, shape = .data$auth), size = if (is_hi_b) 1.6 else 2.25, stroke = if (is_hi_b) 0.62 else 0.88, alpha = if (is_hi_b) 0.42 else 0.88) +
         ggplot2::scale_color_manual(values = auth_pal, guide = "none") + ggplot2::scale_shape_manual(values = auth_shp, guide = "none") +
-        ggplot2::labs(title = "B. Characteristic Ecological & Edaphic Envelope", subtitle = sub_b, x = .pretty_s06_axis_label(eco_ax[1L]), y = .pretty_s06_axis_label(eco_ax[2L])) +
-        theme_packera_pub(base_size = 10.6)
+        ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = 0.08)) + ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = 0.08)) +
+        ggplot2::labs(title = "C. Ecological & Edaphic Niche Envelope", subtitle = sub_b, x = .pretty_s06_axis_label(eco_ax[1L]), y = .pretty_s06_axis_label(eco_ax[2L])) +
+        open_th
       if (exists("add_nomenclatural_type_layer_gg", mode = "function")) p2 <- add_nomenclatural_type_layer_gg(p2, df_b, "ex", "ey", show_uncertain_coord = FALSE)
     }
   }
-  if (is.null(p2)) p2 <- empty_packera_panel_gg("B. Characteristic Ecological & Edaphic Envelope", "Insufficient finite georeferenced ecological coverage\nfor bivariate niche envelope panel.", base_size = 10.6, text_size = 3.5)
+  if (is.null(p2)) p2 <- empty_packera_panel_gg("C. Ecological & Edaphic Niche Envelope", "Insufficient finite georeferenced ecological coverage\nfor bivariate niche envelope panel.", base_size = 10.4, text_size = 3.4)
 
-  # Panel C: Within-Species Robust Dispersion (IQR / |Median| %) + Physical Median [Q25 to Q75]
+  # Panel D: Within-Species Robust Dispersion (unclamped IQR / |Median| %) + Physical Median [Q25 to Q75]
   p3 <- NULL
   trait_pool <- intersect(c("blade_length_mm", "blade_width_mm", "aspect_ratio", "dissection_index", "petiole_to_blade_ratio", "margin_serration_index", "basal_cordate_index", "terminal_lobe_area_frac", "involucre_height_mm", "petiole_length_mm"), names(df))
   t_rows <- list()
@@ -142,7 +148,7 @@ render_single_lineage_cohesion_png <- function(df, focal_taxon, out_png, src_dir
     vv <- suppressWarnings(as.numeric(df[[tr]])); vv <- vv[is.finite(vv)]
     if (length(vv) < 4L || stats::sd(vv) <= 1e-6) next
     qs <- as.numeric(stats::quantile(vv, c(0.10, 0.25, 0.50, 0.75, 0.90), na.rm = TRUE))
-    rcvd <- min(100.0, 100.0 * (qs[4L] - qs[2L]) / max(abs(qs[3L]), stats::sd(vv), 1e-4))
+    rcvd <- 100.0 * (qs[4L] - qs[2L]) / max(abs(qs[3L]), stats::sd(vv), 1e-4)
     fmt_v <- function(x) if (abs(x) >= 10) sprintf("%.1f", x) else if (abs(x) >= 0.1) sprintf("%.2f", x) else sprintf("%.3f", x)
     lbl_val <- sprintf("Med %s [%s to %s]", fmt_v(qs[3L]), fmt_v(qs[2L]), fmt_v(qs[4L]))
     t_rows[[length(t_rows) + 1L]] <- data.frame(trait = .pretty_s06_axis_label(tr), rcv = rcvd, lbl = lbl_val, stringsAsFactors = FALSE)
@@ -150,21 +156,24 @@ render_single_lineage_cohesion_png <- function(df, focal_taxon, out_png, src_dir
   }
   if (length(t_rows) >= 1L) {
     df_c <- do.call(rbind, t_rows); df_c$trait <- factor(df_c$trait, levels = rev(df_c$trait))
-    xmax_c <- max(60.0, max(df_c$rcv) * 1.65)
+    xmax_c <- max(60.0, max(df_c$rcv) * 1.72)
     p3 <- ggplot2::ggplot(df_c, ggplot2::aes(y = .data$trait)) +
       ggplot2::geom_segment(ggplot2::aes(x = 0, xend = .data$rcv, yend = .data$trait), color = "#0072B2", linewidth = 2.6, alpha = 0.45, lineend = "round") +
       ggplot2::geom_point(ggplot2::aes(x = .data$rcv), shape = 21L, fill = "white", size = 2.8, stroke = 1.15, color = "#0072B2") +
-      ggplot2::geom_text(ggplot2::aes(x = .data$rcv + 0.028 * xmax_c, label = .data$lbl), hjust = 0, size = 2.95, color = "#1E293B") +
-      ggplot2::scale_x_continuous(limits = c(0, xmax_c), breaks = pretty(c(0, min(100, max(df_c$rcv) * 1.1)))) +
-      ggplot2::labs(title = "C. Core Herbarium Diagnostic Trait Dispersion", subtitle = "Bars = relative interquartile spread (100 \u00d7 IQR / |Median|); text = physical Median [Q25 to Q75]", x = "Relative Interquartile Dispersion (%)", y = NULL) +
-      theme_packera_pub(base_size = 10.6)
-  } else p3 <- empty_packera_panel_gg("C. Core Herbarium Diagnostic Trait Profile", "Insufficient herbarium trait measurements\nfor diagnostic profile panel.", base_size = 10.6, text_size = 3.5)
+      ggplot2::geom_text(ggplot2::aes(x = .data$rcv + 0.028 * xmax_c, label = .data$lbl), hjust = 0, size = 2.9, color = "#1E293B") +
+      ggplot2::scale_x_continuous(limits = c(0, xmax_c), breaks = pretty(c(0, max(df_c$rcv) * 1.05)), expand = c(0, 0)) +
+      ggplot2::labs(title = "D. Core Herbarium Trait Dispersion", subtitle = "Relative spread (100 \u00d7 IQR / |Med|); text = Median [Q25 to Q75]", x = "Relative Interquartile Dispersion (%)", y = NULL) +
+      open_th
+  } else p3 <- empty_packera_panel_gg("D. Core Herbarium Trait Dispersion", "Insufficient herbarium trait measurements\nfor diagnostic profile panel.", base_size = 10.4, text_size = 3.4)
 
-  p4 <- .build_panel_d_genomic_cytology(df, rep(focal_taxon, n_tot), c(focal_taxon), c("#0072B2"), focal_taxon, src_dir = src_dir)
+  p4 <- .build_panel_d_genomic_cytology(df, rep(focal_taxon, n_tot), c(focal_taxon), c("#0072B2"), focal_taxon, src_dir = src_dir, panel_pfx = "E.")
+  main_ttl <- if (exists("format_icn_title_expr", mode = "function")) format_icn_title_expr("Intraspecific Cohesion & Species Profile: ", focal_taxon, " (G = 1)", bold_all = TRUE) else sprintf("Intraspecific Cohesion & Species Profile: %s (G = 1)", focal_taxon)
   comb <- if (requireNamespace("patchwork", quietly = TRUE)) {
-    has_pw_free <- exists("free", envir = asNamespace("patchwork"), mode = "function")
-    p1_u <- if (has_pw_free) patchwork::free(p1, type = "label", side = "l") else p1
-    ((p1_u | p2) / (p3 | p4)) + patchwork::plot_layout(guides = "collect") & ggplot2::theme(legend.position = "bottom")
+    top_r <- (p_map | p1 | p2) + patchwork::plot_layout(widths = c(1.06, 1.0, 1.0))
+    bot_r <- (p3 | p4) + patchwork::plot_layout(widths = c(1.08, 1.0))
+    (top_r / bot_r) + patchwork::plot_layout(heights = c(1.06, 0.96), guides = "collect") +
+      patchwork::plot_annotation(title = main_ttl, theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 13.4, color = "#0F172A"))) &
+      ggplot2::theme(legend.position = "bottom", legend.text = ggplot2::element_text(size = 9.4, margin = ggplot2::margin(r = 8)))
   } else p1
-  save_packera_png_300(comb, out_png, width = 14.0, height = 10.4)
+  save_packera_png_300(comb, out_png, width = 16.0, height = 10.6, dpi = 300L)
 }

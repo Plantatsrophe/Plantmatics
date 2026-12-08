@@ -93,7 +93,7 @@ for (.src_f in c(
     if (!is.na(i_x)) { r2_in <- as.numeric(al_sig$R2[i_x]); p_in <- as.numeric(al_sig$p_value[i_x]) }
     if ("Scale_Tier" %in% names(al_sig) && nzchar(as.character(al_sig$Scale_Tier[1L]))) sc_tier <- as.character(al_sig$Scale_Tier[1L])
   }
-  render_step04_allometry_png(aud_df, r2_size = r2_sz, p_size = p_sz, r2_int = r2_in, output_path = file.path(fig_dir, "fig04a_foliar_allometry_audit.png"), p_int = p_in, pairwise_df = al_pw, scale_tier = sc_tier, corrected = ("PC1_raw_individual" %in% names(aud_df)))
+  render_step04_allometry_png(aud_df, r2_size = r2_sz, p_size = p_sz, r2_int = r2_in, output_path = file.path(fig_dir, "fig04a_foliar_allometry_audit.png"), p_int = p_in, pairwise_df = al_pw, scale_tier = sc_tier, corrected = any(grepl("^allom_resid_", names(aud_df))))
   bic_df <- .read_csv_opt(file.path(tables_dir, "gmm_bic_model_selection.csv"))
   best_k <- if (!is.null(bic_df) && "optimal_K_merged" %in% names(bic_df) && any(is.finite(as.numeric(bic_df$optimal_K_merged)))) as.integer(stats::na.omit(as.numeric(bic_df$optimal_K_merged))[1L])
     else if ("gmm_cluster" %in% names(aud_df)) max(1L, length(unique(stats::na.omit(aud_df$gmm_cluster)))) else 1L

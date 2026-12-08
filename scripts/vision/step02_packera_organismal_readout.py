@@ -28,7 +28,7 @@ from scripts.vision.step02_botanical_extractors import (
     attach_leaf_tier2_attrs, attach_ramet_tier2_organs, estimate_sheet_border_paper_lab, tier2_leaf_record_fields,
 )
 from scripts.vision.step02_conservative_quality_gate import compute_sheet_sharpness_10ppm, evaluate_sheet_inst_hard_floor
-from scripts.vision.step02_geodesic_plant_height import apply_geodesic_heights_to_ramets, compute_geodesic_plant_heights_on_sheet
+from scripts.vision.step02_stem_field_sidecar import resolve_sheet_stem_heights_and_zones
 from scripts.vision.step02_vestiture_resolution_gate import compute_sheet_optical_acuity
 from scripts.vision.step02_leaf_traits_utils import (
     evaluate_leaf_damage_and_fold_qc, evaluate_rosette_abaxial_leaf_flags,
@@ -277,12 +277,11 @@ def assemble_packera_voucher_readout(pipe: Any, sheet_parcel: Dict[str, Any]) ->
 
     by_plant_pet = {int(k): dict(v) for k, v in (pet_scape.get("by_plant") or {}).items() if isinstance(v, dict)}
     per_leaf_pet = {int(r["leaf_id"]): r for r in (pet_scape.get("leaf_metrics") or []) if isinstance(r, dict) and r.get("leaf_id") is not None}
-    if sheet_has_plant_fg and spec_mask_sheet is not None and cap_boxes_all and (sheet_parcel.get("root_detections_conf") or sheet_parcel["root_detections"]):
-        geo_stems = compute_geodesic_plant_heights_on_sheet(
-            spec_mask_sheet, sheet_parcel.get("root_detections_conf") or sheet_parcel["root_detections"], cap_boxes_all,
-            pixels_per_mm=pixels_per_mm, is_calibrated_mm=is_calibrated_mm, boxes_are_yxyx=True,
-        )
-        apply_geodesic_heights_to_ramets(geo_stems, by_plant_pet, crowns_by_pid if isinstance(crowns_by_pid, dict) else {}, repro_summary)
+    resolve_sheet_stem_heights_and_zones(
+        img_bgr, spec_mask_sheet, sheet_has_plant_fg, sheet_parcel.get("root_detections_conf") or sheet_parcel["root_detections"],
+        cap_boxes_all, by_plant_pet, crowns_by_pid if isinstance(crowns_by_pid, dict) else {}, repro_summary,
+        leaf_zones=leaf_zones, pose_inputs=pose_inputs, pixels_per_mm=pixels_per_mm, is_calibrated_mm=is_calibrated_mm,
+    )
 
     repro_by_pid: Dict[int, Dict[str, Any]] = {}
     pheno_by_pid: Dict[int, Dict[str, Any]] = {}

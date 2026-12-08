@@ -24,6 +24,26 @@ for (.p6c in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R")) {
 }
 
 .asinh_d_06c <- function(x) asinh(x / 4.0)
+.asinh_ll_06c <- function(x) asinh(x / 5.0)
+
+.theme_open_06c <- function(base_size = 10.6) {
+  theme_packera_pub(base_size = base_size) + ggplot2::theme(
+    panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55),
+    panel.grid.major = ggplot2::element_line(color = "#E2E8F0", linetype = "dotted", linewidth = 0.45), panel.grid.minor = ggplot2::element_blank(),
+    plot.title = ggplot2::element_text(face = "bold", size = base_size + 0.5, color = "#0F172A", margin = ggplot2::margin(b = 2)),
+    plot.subtitle = ggplot2::element_text(size = base_size - 1.8, color = "#475569", lineheight = 1.14, margin = ggplot2::margin(b = 5))
+  )
+}
+
+.fixed_styles_06c <- function(tx_vec) {
+  u <- sort(unique(as.character(tx_vec[!is.na(tx_vec) & nzchar(trimws(as.character(tx_vec)))])))
+  sp <- u[grepl("^Packera[[:space:]]", u)]; oth <- setdiff(u, sp)
+  pal_sp <- if (length(sp) > 0L && exists("get_fixed_taxon_palette_r", mode = "function")) get_fixed_taxon_palette_r(sp) else get_combinatorial_palette_r(sp)
+  shp_sp <- if (length(sp) > 0L && exists("get_fixed_taxon_shapes_r", mode = "function")) get_fixed_taxon_shapes_r(sp) else get_combinatorial_hollow_shapes_r(sp)
+  pal_o <- if (length(oth) > 0L) stats::setNames(rep("#475569", length(oth)), oth) else character(0)
+  shp_o <- if (length(oth) > 0L) stats::setNames(rep(1L, length(oth)), oth) else integer(0)
+  list(pal = c(pal_sp, pal_o), shp = c(shp_sp, shp_o))
+}
 
 .build_panel06c_hdplot_gg <- function(parsed_dir) {
   t_a <- "A. HDplot Paralog Screening & ParaLoss-1272 Locus Weights"
@@ -66,24 +86,29 @@ for (.p6c in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R")) {
     set.seed(42L)
     p_df <- p_df[sort(unique(c(which(p_df$locus_class == cls_lvls[1L]), sample(which(p_df$locus_class != cls_lvls[1L]), min(20000L, sum(p_df$locus_class != cls_lvls[1L])))))), , drop = FALSE]
   }
+  p_df <- p_df[order(match(as.character(p_df$locus_class), rev(cls_lvls))), , drop = FALSE]
   pal_hd <- stats::setNames(c("#0072B2", "#009E73", "#D55E00"), cls_lvls)
   shp_hd <- stats::setNames(c(1L, 2L, 6L), cls_lvls)
-  sub_hd <- sprintf("Retained = %d / %d (ParaLoss w=1.5: %d; Filtered: %d)%s", n_ret, sum(fin), n_pl, n_filt, if (use_asinh) " | Signed asinh(D/4) scale shows full tail" else "")
+  alp_hd <- stats::setNames(c(0.92, 0.48, 0.26), cls_lvls)
+  sz_hd <- stats::setNames(c(2.15, 1.55, 1.35), cls_lvls)
+  sub_hd <- sprintf("Retained = %d / %d (ParaLoss w=1.5: %d on top; Filtered: %d)%s", n_ret, sum(fin), n_pl, n_filt, if (use_asinh) " | Signed asinh(D/4) scale" else "")
   y_thr <- if (use_asinh) .asinh_d_06c(c(-4.0, 4.0)) else c(-4.0, 4.0)
   raw_brks <- c(-200, -50, -15, -4, 0, 4, 15, 50, 200)
-  p_hd <- ggplot2::ggplot(p_df, ggplot2::aes(x = .data$H_obs, y = .data$D_plot, color = .data$locus_class, shape = .data$locus_class)) +
+  p_hd <- ggplot2::ggplot(p_df, ggplot2::aes(x = .data$H_obs, y = .data$D_plot, color = .data$locus_class, shape = .data$locus_class, alpha = .data$locus_class, size = .data$locus_class)) +
     ggplot2::geom_vline(xintercept = 0.60, linetype = "dashed", color = "#475569", linewidth = 0.50) +
     ggplot2::geom_vline(xintercept = 0.65, linetype = "dotted", color = "#0072B2", linewidth = 0.60) +
     ggplot2::geom_hline(yintercept = y_thr, linetype = "dashed", color = "#475569", linewidth = 0.50) +
-    ggplot2::annotate("text", x = 0.585, y = Inf, label = "2x (0.60)", hjust = 1.05, vjust = 1.4, size = 2.8, color = "#475569") +
-    ggplot2::annotate("text", x = 0.665, y = Inf, label = "Polyploid (0.65)", hjust = -0.05, vjust = 1.4, size = 2.8, color = "#0072B2") +
-    ggplot2::geom_point(size = 1.95, stroke = 0.80, fill = NA, alpha = 0.72) +
+    ggplot2::annotate("text", x = 0.585, y = Inf, label = "2x (0.60)", hjust = 1.05, vjust = 1.25, size = 2.75, color = "#475569") +
+    ggplot2::annotate("text", x = 0.665, y = Inf, label = "Polyploid (0.65)", hjust = -0.05, vjust = 1.25, size = 2.75, color = "#0072B2") +
+    ggplot2::geom_point(stroke = 0.78, fill = NA) +
     ggplot2::scale_color_manual(values = pal_hd, name = "Locus Tier", drop = FALSE) +
     ggplot2::scale_shape_manual(values = shp_hd, name = "Locus Tier", drop = FALSE) +
+    ggplot2::scale_alpha_manual(values = alp_hd, guide = "none") +
+    ggplot2::scale_size_manual(values = sz_hd, guide = "none") +
     ggplot2::scale_x_continuous(limits = c(0, 1)) +
-    theme_packera_pub(base_size = 10.8) +
-    ggplot2::theme(legend.position = "bottom", legend.text = ggplot2::element_text(size = 9.0)) +
-    ggplot2::guides(color = ggplot2::guide_legend(nrow = 2L))
+    .theme_open_06c(base_size = 10.6) +
+    ggplot2::theme(legend.position = "bottom", legend.text = ggplot2::element_text(size = 8.8)) +
+    ggplot2::guides(color = ggplot2::guide_legend(nrow = 2L, override.aes = list(alpha = 0.95, size = 2.6)))
   if (use_asinh) {
     keep_b <- raw_brks[raw_brks >= min(d_fin) * 1.15 & raw_brks <= max(d_fin) * 1.15]
     keep_b <- sort(unique(c(-4, 0, 4, keep_b)))
@@ -192,16 +217,20 @@ for (.p6c in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R")) {
 
   pt_df <- stats::aggregate(cbind(ils, ih) ~ taxon, data = data.frame(taxon = tx_v[fin], ils = ils_v[fin], ih = ih_v[fin], stringsAsFactors = FALSE), FUN = mean)
   pt_df$lbl <- abbreviate_icn_taxon(pt_df$taxon, abbreviate_genus = TRUE)
-  p_c <- ggplot2::ggplot(pt_df, ggplot2::aes(x = .data$ils, y = .data$ih, color = .data$taxon, shape = .data$taxon)) +
-    ggplot2::geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "#94A3B8", linewidth = 0.50) +
-    ggplot2::geom_point(size = 3.2, stroke = 1.1, fill = NA) +
-    ggplot2::scale_color_manual(values = get_combinatorial_palette_r(pt_df$taxon)) +
-    ggplot2::scale_shape_manual(values = get_combinatorial_hollow_shapes_r(pt_df$taxon)) +
-    ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = c(0.14, 0.18))) +
-    ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0.12, 0.16))) +
-    ggplot2::labs(title = t_c, subtitle = sprintf("Moore-Pollard et al. (2026) backbone conflict across n = %d taxa", nrow(pt_df)), x = "PhyTop ILS Concordance Index", y = "PhyTop Introgression Index (IH)") +
-    theme_packera_pub(base_size = 10.8) + ggplot2::theme(legend.position = "none")
-  add_centroid_repel_labels_gg(p_c, pt_df, "ils", "ih", "lbl", color_col = "taxon", size = 3.05)
+  pt_df$expr <- if (exists("format_icn_repel_plotmath_vec", mode = "function")) format_icn_repel_plotmath_vec(pt_df$lbl, bold_all = FALSE) else sprintf("'%s'", gsub("'", "", pt_df$lbl))
+  st_c <- .fixed_styles_06c(pt_df$taxon)
+  p_c <- ggplot2::ggplot(pt_df, ggplot2::aes(x = .data$ils, y = .data$ih)) +
+    ggplot2::geom_point(shape = 16L, size = 4.5, color = "white", alpha = 0.90) +
+    ggplot2::geom_point(ggplot2::aes(color = .data$taxon, shape = .data$taxon), size = 3.5, stroke = 1.30, fill = NA) +
+    ggplot2::scale_color_manual(values = st_c$pal) + ggplot2::scale_shape_manual(values = st_c$shp) +
+    ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = c(0.16, 0.20))) +
+    ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0.14, 0.18))) +
+    ggplot2::labs(title = t_c, subtitle = sprintf("Moore-Pollard & Mandel (2024) backbone conflict across n = %d taxa", nrow(pt_df)), x = "PhyTop ILS Concordance Index", y = "PhyTop Introgression Index (IH)") +
+    .theme_open_06c(base_size = 10.6) + ggplot2::theme(legend.position = "none")
+  if (requireNamespace("ggrepel", quietly = TRUE)) {
+    p_c <- p_c + ggrepel::geom_label_repel(data = pt_df, ggplot2::aes(x = .data$ils, y = .data$ih, label = .data$expr), parse = TRUE, size = 2.95, color = "#0F172A", fill = grDevices::adjustcolor("white", alpha.f = 0.90), linewidth = 0.20, label.padding = grid::unit(0.12, "lines"), box.padding = 0.45, point.padding = 0.35, segment.color = "#64748B", segment.size = 0.40, max.overlaps = Inf, seed = 42L, show.legend = FALSE, inherit.aes = FALSE)
+  }
+  p_c
 }
 
 .build_panel06c_cytotype_gg <- function(full_audit_df, db_path) {
@@ -237,25 +266,40 @@ for (.p6c in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R")) {
   }
   cy_std <- c("2x", "3x", "4x", "5x", "6x", "8x")
   cy_lvls <- c(intersect(cy_std, unique(cy_raw[ok])), setdiff(sort(unique(cy_raw[ok])), cy_std))
-  c_df <- data.frame(taxon = tx_d[ok], cyto_f = factor(cy_raw[ok], levels = cy_lvls), y_val = y_v[ok], stringsAsFactors = FALSE)
+  c_df <- data.frame(taxon = tx_d[ok], cyto_f = factor(cy_raw[ok], levels = cy_lvls), y_raw = y_v[ok], stringsAsFactors = FALSE)
+  use_asinh_d <- use_dlogl && max(abs(c_df$y_raw), na.rm = TRUE) > 40.0
+  c_df$y_val <- if (use_asinh_d) .asinh_ll_06c(c_df$y_raw) else c_df$y_raw
+  n_by_cy <- table(c_df$cyto_f)
+  cy_x_labs <- setNames(sprintf("%s\n(n = %d)", names(n_by_cy), as.integer(n_by_cy)), names(n_by_cy))
   med_df <- stats::aggregate(y_val ~ cyto_f, data = c_df, FUN = stats::median); med_df$x_num <- as.numeric(med_df$cyto_f)
   lab_fn <- if (exists("icn_discrete_labeller", mode = "function")) icn_discrete_labeller(abbreviate_genus = TRUE) else ggplot2::waiver()
+  st_d <- .fixed_styles_06c(c_df$taxon)
 
   p_d <- ggplot2::ggplot(c_df, ggplot2::aes(x = .data$cyto_f, y = .data$y_val, color = .data$taxon, shape = .data$taxon))
   if (use_dlogl) {
+    yt_lo <- if (use_asinh_d) .asinh_ll_06c(-4.0) else -4.0
+    yt_hi <- if (use_asinh_d) .asinh_ll_06c(4.0) else 4.0
     p_d <- p_d +
-      ggplot2::annotate("rect", xmin = -Inf, xmax = Inf, ymin = -4.0, ymax = 4.0, alpha = 0.08, fill = "#64748B") +
-      ggplot2::geom_hline(yintercept = c(-4.0, 4.0), linetype = "dashed", color = "#4B5563", linewidth = 0.55) +
-      ggplot2::annotate("text", x = Inf, y = -4.0, label = "\u2264 -4 (2x barrier)", hjust = 1.05, vjust = 1.35, size = 2.75, color = "#4B5563") +
-      ggplot2::annotate("text", x = Inf, y = 4.0, label = "\u2265 +4 (3x+ barrier)", hjust = 1.05, vjust = -0.45, size = 2.75, color = "#4B5563")
+      ggplot2::annotate("rect", xmin = -Inf, xmax = Inf, ymin = yt_lo, ymax = yt_hi, alpha = 0.12, fill = "#94A3B8") +
+      ggplot2::geom_hline(yintercept = c(yt_lo, yt_hi), linetype = "dashed", color = "#475569", linewidth = 0.55) +
+      ggplot2::annotate("text", x = Inf, y = yt_lo, label = "\u2264 -4 (2x barrier)", hjust = 1.04, vjust = 1.35, size = 2.65, color = "#475569") +
+      ggplot2::annotate("text", x = Inf, y = yt_hi, label = "\u2265 +4 (3x+ barrier)", hjust = 1.04, vjust = -0.45, size = 2.65, color = "#475569")
   }
   p_d <- p_d +
-    ggplot2::geom_point(position = ggplot2::position_jitter(width = 0.14, height = 0, seed = 42L), size = 2.8, stroke = 1.0, fill = NA) +
-    ggplot2::geom_segment(data = med_df, ggplot2::aes(x = .data$x_num - 0.22, xend = .data$x_num + 0.22, y = .data$y_val, yend = .data$y_val), inherit.aes = FALSE, color = "#1E293B", linewidth = 0.85) +
-    ggplot2::scale_color_manual(values = get_combinatorial_palette_r(c_df$taxon), labels = lab_fn, name = "Taxon") +
-    ggplot2::scale_shape_manual(values = get_combinatorial_hollow_shapes_r(c_df$taxon), labels = lab_fn, name = "Taxon") +
-    ggplot2::labs(title = t_d, subtitle = prior_sub, x = "Inferred Cytotype", y = if (use_dlogl) "nQuire \u0394 Log-Likelihood" else "Observed Heterozygosity (H_obs)") +
-    theme_packera_pub(base_size = 10.8) + ggplot2::theme(legend.position = "right")
+    ggplot2::geom_segment(data = med_df, ggplot2::aes(x = .data$x_num - 0.24, xend = .data$x_num + 0.24, y = .data$y_val, yend = .data$y_val), inherit.aes = FALSE, color = "#1E293B", linewidth = 0.90) +
+    ggplot2::geom_point(position = ggplot2::position_jitter(width = 0.14, height = 0, seed = 42L), size = 3.2, stroke = 1.25, fill = NA) +
+    ggplot2::scale_color_manual(values = st_d$pal, labels = lab_fn, name = "Taxon (Fixed Key)") +
+    ggplot2::scale_shape_manual(values = st_d$shp, labels = lab_fn, name = "Taxon (Fixed Key)") +
+    ggplot2::scale_x_discrete(labels = cy_x_labs) +
+    .theme_open_06c(base_size = 10.6) + ggplot2::theme(legend.position = "right")
+  if (use_asinh_d) {
+    ll_brks <- sort(unique(c(-10, -4, 0, 4, 15, 50, 200)))
+    ll_brks <- ll_brks[ll_brks >= min(c_df$y_raw, -10) * 1.15 & ll_brks <= max(c_df$y_raw, 200) * 1.15]
+    p_d <- p_d + ggplot2::scale_y_continuous(breaks = .asinh_ll_06c(ll_brks), labels = as.character(ll_brks), expand = ggplot2::expansion(mult = c(0.10, 0.12))) +
+      ggplot2::labs(title = t_d, subtitle = paste0(prior_sub, " | Signed asinh(\u0394LogL/5) scale"), x = "Inferred Cytotype", y = "nQuire \u0394 Log-Likelihood (signed asinh)")
+  } else {
+    p_d <- p_d + ggplot2::labs(title = t_d, subtitle = prior_sub, x = "Inferred Cytotype", y = if (use_dlogl) "nQuire \u0394 Log-Likelihood" else "Observed Heterozygosity (H_obs)")
+  }
   if (exists("apply_high_richness_legend_gg", mode = "function")) p_d <- apply_high_richness_legend_gg(p_d, length(unique(c_df$taxon)))
   p_d
 }
@@ -271,9 +315,9 @@ render_fig06c_cytonuclear_paralog_cytotype_png <- function(
   bot_cd <- if (!is.null(leg_cd)) ((p_c + ggplot2::theme(legend.position = "none")) | leg_cd | (p_d + ggplot2::theme(legend.position = "none"))) + patchwork::plot_layout(widths = c(1.0, 0.34, 1.0)) else (p_c | p_d)
   combo <- (.build_panel06c_hdplot_gg(parsed_dir) | .build_panel06c_cytonuclear_gg(parsed_dir, out_dir, full_audit_df, organellar_placement_df)) / bot_cd +
     patchwork::plot_annotation(
-      title = "Step 06: Cytonuclear Tanglegram, Paralog Filtering & Cytotype Audit",
+      title = "[Tier 1 - NextRAD] Cytonuclear Tanglegram, Paralog Filtering & Cytotype Audit",
       subtitle = sprintf("Audit across n = %d genomic samples | HDplot / ParaLoss-1272, cpDNA/ITS/waxy tanglegram, PhyTop & nQuire/CCDB", if (is.data.frame(full_audit_df)) nrow(full_audit_df) else 0L),
-      theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 13.4), plot.subtitle = ggplot2::element_text(size = 10.2, color = "#475569"))
+      theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 13.0, color = "#0F172A"), plot.subtitle = ggplot2::element_text(size = 9.8, color = "#475569"))
     )
   dir.create(dirname(out_png), recursive = TRUE, showWarnings = FALSE)
   save_packera_png_300(combo, out_png, width = 15.4, height = 11.2, dpi = 300L)

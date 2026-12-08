@@ -136,11 +136,14 @@ def collect_species_and_variety_groups(
         sp_audits = audit_by_sp.get(sp, [])
         valid_vars = [
             a for a in sp_audits
-            if str(a.get("taxonomic_verdict") or "") in {"Recognize_Valid_Variety", "Resurrect_as_Distinct_Species"}
+            if str(a.get("taxonomic_verdict") or "") in {
+                "Retain_Recognized_Variety", "Resurrect_as_Valid_Variety", "Recognize_Valid_Variety",
+                "Resurrect_as_Distinct_Species", "Elevate_to_Distinct_Species",
+            }
         ]
         lumped_syns: List[str] = []
         for a in sp_audits:
-            if str(a.get("taxonomic_verdict") or "") == "Retain_in_Synonymy":
+            if str(a.get("taxonomic_verdict") or "") in {"Retain_in_Synonymy", "Reduce_to_Synonymy"}:
                 cid = str(a.get("concept_id") or "").strip()
                 crow = concepts_by_id.get(cid, {})
                 bas = str(crow.get("basionym_name") or a.get("canonical_concept") or "").strip()

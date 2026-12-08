@@ -90,20 +90,25 @@ build_split_niche_overlap_matrix_05a <- function(nsum, active_groups, t1_col, t2
     ggplot2::geom_tile(data = off_df, ggplot2::aes(x = .data$ColTx, y = .data$RowTx, fill = .data$val), color = "white", linewidth = 0.45) +
     ggplot2::geom_tile(data = diag_df, ggplot2::aes(x = .data$ColTx, y = .data$RowTx), fill = "#E2E8F0", color = "white", linewidth = 0.55) +
     ggplot2::geom_text(data = off_df, ggplot2::aes(x = .data$ColTx, y = .data$RowTx, label = .data$lbl),
-                       size = txt_sz, color = ifelse(is.finite(off_df$val) & off_df$val > 0.55, "#111827", "white")) +
+                       size = txt_sz, color = ifelse(is.finite(off_df$val) & off_df$val > 0.52, "#0F172A", "white")) +
     ggplot2::geom_text(data = diag_df, ggplot2::aes(x = .data$ColTx, y = .data$RowTx, label = .data$lbl),
                        size = txt_sz * 0.92, color = "#475569", fontface = "bold") +
     ggplot2::scale_fill_viridis_c(option = "viridis", limits = c(0, 1), na.value = "#F1F5F9", name = "Overlap\n(0 to 1)") +
     ggplot2::scale_x_discrete(labels = ax_fn) +
     ggplot2::scale_y_discrete(labels = ax_fn) +
-    theme_packera_pub(base_size = 11.0) +
-    ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 36, hjust = 1, size = 9.0), axis.text.y = ggplot2::element_text(size = 9.0)) +
+    theme_packera_pub(base_size = 10.8) +
+    ggplot2::theme(panel.border = ggplot2::element_blank(), panel.grid.major = ggplot2::element_blank(),
+                   axis.line = ggplot2::element_blank(),
+                   plot.title = ggplot2::element_text(face = "bold", size = 11.3, color = "#0F172A", margin = ggplot2::margin(b = 2)),
+                   plot.subtitle = ggplot2::element_text(size = 9.0, color = "#475569", margin = ggplot2::margin(b = 5)),
+                   axis.text.x = ggplot2::element_text(angle = 36, hjust = 1, size = 9.0), axis.text.y = ggplot2::element_text(size = 9.0)) +
     ggplot2::labs(title = d_title, subtitle = d_sub, x = NULL, y = NULL)
 }
 
 build_true_polar_anthesis_clock_05b <- function(
   sub_polar, active_groups, pal_map, shp_map,
-  w_circ_mean_doy = NA_real_, delta_bic = NA_real_, ashman_d = NA_real_
+  w_circ_mean_doy = NA_real_, delta_bic = NA_real_, ashman_d = NA_real_,
+  ref_lat = NA_real_, is_species = TRUE
 ) {
   month_breaks <- c(1, 32, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335)
   month_lbls <- c("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -116,47 +121,43 @@ build_true_polar_anthesis_clock_05b <- function(
   if (!is.finite(w_circ_mean_doy) && nrow(sub_polar) >= 1L && sqrt(s_w^2 + c_w^2) > 1e-8) {
     w_circ_mean_doy <- ((atan2(s_w, c_w) * (365.25 / (2.0 * pi)) - 1.0) %% 365.25) + 1.0
   }
-  .dvm_rad <- function(th, mu, kap) if (!is.finite(kap) || kap <= 1e-6) rep(1.0 / (2.0 * pi), length(th)) else exp(kap * (cos(th - mu) - 1.0)) / (2.0 * pi * max(1e-300, besselI(kap, 0.0, expon.scaled = TRUE)))
-  .est_kap <- function(r_b) { rc <- min(0.995, max(1e-4, as.numeric(r_b))); min(150.0, max(1.5, rc * (2.0 - rc^2) / max(1e-4, 1.0 - rc^2))) }
-  d_grid <- seq(1.0, 366.0, length.out = 360L); th_g <- 2.0 * pi * d_grid / 365.25
   r_emp <- sqrt(s_w^2 + c_w^2) / max(sum(w_anth), 1e-8)
-  d_vm <- if (is.finite(r_emp) && r_emp >= 0.15) .dvm_rad(th_g, atan2(s_w, c_w), .est_kap(r_emp)) else rep(1.0 / (2.0 * pi), length(th_g))
   bw_p <- 365.25 / 24.0
   max_h_all <- max(as.numeric(table(floor((sub_polar$hop_clean - 1.0) / bw_p))), 1.0)
-  vm_df <- data.frame(doy = d_grid, dens_y = 0.94 * max_h_all * (d_vm / max(d_vm, 1e-9)))
   sp_circ <- do.call(rbind, lapply(active_groups, function(g) {
     sg <- sub_polar[sub_polar$plot_group == g, , drop = FALSE]
     if (nrow(sg) < 2L) return(NULL)
     tg <- 2.0 * pi * sg$hop_clean / 365.25
     ms <- mean(sin(tg)); mc <- mean(cos(tg)); rv <- sqrt(ms^2 + mc^2)
     mdoy <- ((atan2(ms, mc) * (365.25 / (2.0 * pi)) - 1.0) %% 365.25) + 1.0
-    data.frame(group = g, doy = mdoy, r_len = rv * max_h_all * 0.92, r_bar = rv, stringsAsFactors = FALSE)
+    data.frame(group = g, doy = mdoy, r_len = rv * max_h_all * 0.94, r_bar = rv, stringsAsFactors = FALSE)
   }))
 
   ring_vals <- unique(pmax(1L, round(c(0.50, 1.00) * max_h_all)))
   ring_lbl_df <- data.frame(doy = rep(18.0, length(ring_vals)), y = ring_vals, lbl = sprintf("n=%d", ring_vals), stringsAsFactors = FALSE)
-  p_met <- c(if (is.finite(w_circ_mean_doy)) sprintf("DOY %.1f", w_circ_mean_doy) else NULL,
+  p_met <- c(if (is.finite(w_circ_mean_doy)) sprintf("Mean DOY %.1f", w_circ_mean_doy) else NULL,
              if (is.finite(r_emp)) sprintf("R\u0304=%.2f", r_emp) else NULL,
              if (is.finite(delta_bic)) sprintf("\u0394BIC=%+.1f", delta_bic) else NULL,
              if (is.finite(ashman_d)) sprintf("D=%.2f", ashman_d) else NULL)
-  polar_sub <- paste(c("Angle = mean DOY; length = Rayleigh R\u0304 \u2208 [0, 1]", if (length(p_met) > 0L) paste(p_met, collapse = " | ") else NULL), collapse = "\n")
+  clk_ttl <- if (is.finite(ref_lat)) sprintf("B. Hopkins-Adjusted Clock (Ref. %.1f\u00b0N)", ref_lat) else "B. Circular Anthesis Clock"
+  polar_sub <- paste(c("Angle = adjusted mean DOY; radius = Rayleigh R\u0304 \u2208 [0, 1]", if (length(p_met) > 0L) paste(p_met, collapse = " | ") else NULL), collapse = "\n")
 
   p_polar <- ggplot2::ggplot(sub_polar, ggplot2::aes(x = .data$hop_clean)) +
-    ggplot2::geom_hline(yintercept = ring_vals, linetype = "dotted", color = "#94A3B8", linewidth = 0.42) +
-    ggplot2::geom_histogram(binwidth = bw_p, boundary = 1, fill = "#CBD5E1", color = "#64748B", alpha = 0.58, linewidth = 0.35, na.rm = TRUE) +
-    ggplot2::geom_line(data = vm_df, ggplot2::aes(x = .data$doy, y = .data$dens_y), inherit.aes = FALSE, color = "#111827", linewidth = 0.95, na.rm = TRUE) +
-    ggplot2::geom_label(data = ring_lbl_df, ggplot2::aes(x = .data$doy, y = .data$y, label = .data$lbl), inherit.aes = FALSE, size = 2.65, color = "#475569", fill = grDevices::adjustcolor("white", alpha.f = 0.84), label.size = 0.15, label.padding = grid::unit(0.10, "lines"))
+    ggplot2::geom_hline(yintercept = ring_vals, linetype = "dotted", color = "#CBD5E1", linewidth = 0.45) +
+    ggplot2::geom_histogram(binwidth = bw_p, boundary = 1, fill = "#CBD5E1", color = "#64748B", alpha = 0.44, linewidth = 0.30, na.rm = TRUE) +
+    ggplot2::geom_label(data = ring_lbl_df, ggplot2::aes(x = .data$doy, y = .data$y, label = .data$lbl), inherit.aes = FALSE, size = 2.60, color = "#475569", fill = grDevices::adjustcolor("white", alpha.f = 0.88), linewidth = 0.15, label.padding = grid::unit(0.10, "lines"))
   if (!is.null(sp_circ) && nrow(sp_circ) > 0L) {
     p_polar <- p_polar +
-      ggplot2::geom_segment(data = sp_circ, ggplot2::aes(x = .data$doy, xend = .data$doy, y = 0, yend = .data$r_len, color = .data$group), linewidth = 0.95, alpha = 0.90, inherit.aes = FALSE, show.legend = FALSE) +
-      ggplot2::geom_point(data = sp_circ, ggplot2::aes(x = .data$doy, y = .data$r_len, color = .data$group, shape = .data$group), size = 2.7, stroke = 1.05, fill = NA, inherit.aes = FALSE, show.legend = FALSE) +
+      ggplot2::geom_point(data = sp_circ, ggplot2::aes(x = .data$doy, y = .data$r_len), shape = 16L, size = 3.5, color = "white", alpha = 0.90, inherit.aes = FALSE, show.legend = FALSE) +
+      ggplot2::geom_point(data = sp_circ, ggplot2::aes(x = .data$doy, y = .data$r_len, color = .data$group, shape = .data$group), size = 2.8, stroke = 1.20, fill = NA, inherit.aes = FALSE, show.legend = FALSE) +
       ggplot2::scale_color_manual(values = pal_map, guide = "none") + ggplot2::scale_shape_manual(values = shp_map, guide = "none")
   }
   p_polar + ggplot2::coord_polar(start = 0) +
     ggplot2::scale_x_continuous(limits = c(1, 366.25), breaks = month_breaks, labels = month_lbls) +
     ggplot2::scale_y_continuous(limits = c(0, max_h_all * 1.08), expand = c(0, 0)) +
-    theme_packera_pub(base_size = 11.0) +
+    theme_packera_pub(base_size = 10.8) +
     ggplot2::theme(
+      panel.border = ggplot2::element_blank(),
       axis.line.x = ggplot2::element_blank(),
       axis.line.y = ggplot2::element_blank(),
       axis.ticks.y = ggplot2::element_blank(),
@@ -164,8 +165,9 @@ build_true_polar_anthesis_clock_05b <- function(
       axis.title.y = ggplot2::element_blank(),
       panel.grid.major.x = ggplot2::element_line(color = "#E2E8F0", linewidth = 0.35),
       plot.title.position = "plot",
-      plot.subtitle = ggplot2::element_text(size = 8.8, color = "#475569"),
-      plot.margin = ggplot2::margin(6, 12, 6, 8, unit = "pt")
+      plot.title = ggplot2::element_text(face = "bold", size = 11.3, color = "#0F172A", margin = ggplot2::margin(b = 2)),
+      plot.subtitle = ggplot2::element_text(size = 8.6, color = "#475569", lineheight = 1.14),
+      plot.margin = ggplot2::margin(4, 10, 4, 6, unit = "pt")
     ) +
-    ggplot2::labs(title = "B. Circular Anthesis Clock", subtitle = polar_sub, x = NULL, y = NULL)
+    ggplot2::labs(title = clk_ttl, subtitle = polar_sub, x = NULL, y = NULL)
 }

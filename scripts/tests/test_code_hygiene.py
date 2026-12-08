@@ -360,7 +360,7 @@ class TestCodeHygiene(unittest.TestCase):
                 self.assertNotIn(tok, txt, f"Hardcoded focal-species label {tok} banned in {rel}")
 
         for rel, req_toks in (
-            ("scripts/figures/step05_figures.R", ("^(Ecotype|Morphotype)_", "show_kw_p = !is_post_sel_grp")),
+            ("scripts/figures/step05a_niche_figures.R", ("^(Ecotype|Morphotype)_", "show_kw_p = !is_post_sel_grp")),
             ("scripts/figures/pub_high_n_plot_utils.R", ("^(Ecotype|Morphotype)_",)),
             ("scripts/figures/step05_sdm_figures.R", ("mask_sdm_raster_terrestrial_5070",)),
             ("scripts/figures/step06_tree_tanglegram_utils.R", ("build_cytonuclear_tanglegram_06c",)),

@@ -234,7 +234,7 @@ def format_fsus_taxon_terminal(
     if "sp. nov." in clean or "var. nov." in clean or clean.startswith("Putative_Novel"):
         return clean, ""
 
-    if concept_row and str(concept_row.get("taxonomic_verdict") or "") == "Resurrect_as_Distinct_Species":
+    if concept_row and str(concept_row.get("taxonomic_verdict") or "") in {"Resurrect_as_Distinct_Species", "Elevate_to_Distinct_Species"}:
         bas_raw = str(concept_row.get("basionym_name") or "").strip()
         _, orig_auth = extract_basionym_author_citation(bas_raw)
         ep_r = str(concept_row.get("epithet_key") or clean.split()[-1]).strip()

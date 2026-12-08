@@ -445,7 +445,10 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
     geo_sp_ok <- if (nrow(v_df) > 0L && all(c("species_standardized", "decimalLatitude", "decimalLongitude") %in% names(v_df))) {
       unique(as.character(v_df$species_standardized[is.finite(suppressWarnings(as.numeric(v_df$decimalLatitude))) & is.finite(suppressWarnings(as.numeric(v_df$decimalLongitude)))]))
     } else character(0)
-    pub_sp_ok <- if (nrow(pub_eval$concordance_df) > 0L && "taxon" %in% names(pub_eval$concordance_df)) unique(as.character(pub_eval$concordance_df$taxon)) else character(0)
+    pub_sp_ok <- if (nrow(pub_eval$concordance_df) > 0L && "taxon" %in% names(pub_eval$concordance_df)) {
+      cdf_p <- pub_eval$concordance_df; in_m <- if ("in_mo_backbone" %in% names(cdf_p)) as.logical(cdf_p$in_mo_backbone) else rep(TRUE, nrow(cdf_p)); in_a <- if ("in_astralpro_backbone" %in% names(cdf_p)) as.logical(cdf_p$in_astralpro_backbone) else rep(FALSE, nrow(cdf_p))
+      unique(as.character(cdf_p$taxon[(!is.na(in_m) & in_m) | (!is.na(in_a) & in_a)]))
+    } else character(0)
     nx_sp_ok <- if (nrow(assign_df) > 0L && "marker_platform" %in% names(assign_df)) unique(as.character(assign_df$species_standardized[assign_df$marker_platform %in% c("nextRAD", "ddRAD", "PacBio_HiFi")])) else character(0)
     payload$coverage_matrix_df$present_frac <- mapply(function(tx, md) {
       if (md == "Cytology_2n") as.numeric(tx %in% sql_ctx$summary$species_standardized)
@@ -454,6 +457,8 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
       else if (md == "Public_DNA") as.numeric(tx %in% pub_sp_ok)
       else as.numeric(tx %in% nx_sp_ok)
     }, payload$coverage_matrix_df$taxon, payload$coverage_matrix_df$modality)
+    if (exists("build_tier4_morph_eco_affinity_df", mode = "function")) payload$morph_eco_dist_df <- build_tier4_morph_eco_affinity_df(.resolve_first_nonempty(opts[["tables-dir"]], if (nzchar(tables_dir)) tables_dir else if (!is.null(opts$vouchers) && nzchar(opts$vouchers)) dirname(opts$vouchers) else ""), focal_std, active_taxa)
+    if (exists("build_tier4_cyto_geo_df", mode = "function")) payload$cyto_geo_df <- build_tier4_cyto_geo_df(v_df, sql_ctx$summary, active_taxa)
   }
 
   v_gap_df <- if (!is.null(opts$vouchers) && nzchar(opts$vouchers) && file.exists(opts$vouchers)) tryCatch(utils::read.csv(opts$vouchers, stringsAsFactors = FALSE), error = function(e) data.frame()) else data.frame()

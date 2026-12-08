@@ -344,6 +344,7 @@ resolve_plot_group_column <- function(df, cda_res = NULL, gmm_res = NULL) {
   is_subcluster_vec <- function(vc) {
     if (!has_valid_multi(vc)) return(FALSE)
     vv <- unique(vc[!is.na(vc) & vc != "Unknown"])
+    if (any(grepl("Rejected[[:space:]]+inbound|Mixed[[:space:]]+(Herbarium[[:space:]]+)?Mount|Quarantine|Unsequenced|Ambiguous", vv, ignore.case = TRUE))) return(FALSE)
     any(grepl("Morphotype_K|\\[K[0-9]+\\]|Ecotype|Subcluster|Region_", vv, ignore.case = TRUE)) ||
       !all(grepl("^Packera[[:space:]]+", vv))
   }
@@ -372,7 +373,7 @@ resolve_plot_group_column <- function(df, cda_res = NULL, gmm_res = NULL) {
         return(ifelse(!is.na(cand), cand, def_lbl))
       }
     }
-    for (col_fb in c("cda_predicted_taxon", "edaphic_best_fit_taxon", "recommended_determination")) {
+    for (col_fb in c("cda_predicted_taxon", "edaphic_best_fit_taxon")) {
       if (col_fb %in% names(df)) {
         cf <- clean_cand(df[[col_fb]])
         if (is_subcluster_vec(cf)) {

@@ -265,9 +265,15 @@ def init_db_schema(conn: sqlite3.Connection) -> None:
                 or not req_mv_cols.issubset(mv_cols)
             ):
                 _migrate_dynamic_schema_columns(conn, recreate_view=True)
+            hic_cols = (
+                {str(r[1]) for r in conn.execute("PRAGMA table_info(historical_infraspecific_concepts);").fetchall()}
+                if "historical_infraspecific_concepts" in existing_objs
+                else set()
+            )
             if (
                 "historical_infraspecific_concepts" not in existing_objs
                 or "voucher_historical_concepts" not in existing_objs
+                or "current_taxonomic_status" not in hic_cols
             ):
                 ensure_historical_concept_tables(conn)
             has_om_idx = conn.execute(

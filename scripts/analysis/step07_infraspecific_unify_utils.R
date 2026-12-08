@@ -6,9 +6,18 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # Pure POSIX ERE compliant (zero Perl escapes).
 # ==============================================================================
 
+.S06B_SPECIES_VERDICTS <- c("Resurrect_as_Distinct_Species", "Elevate_to_Distinct_Species")
+.S06B_VARIETY_VERDICTS <- c("Retain_Recognized_Variety", "Resurrect_as_Valid_Variety", "Recognize_Valid_Variety")
+.S06B_PASS_VERDICTS <- c(.S06B_SPECIES_VERDICTS, .S06B_VARIETY_VERDICTS)
+
+.s06b_synonymize_verdict_for_row <- function(audit_df, idx) {
+  cur_st <- if ("current_taxonomic_status" %in% names(audit_df)) as.character(audit_df$current_taxonomic_status[idx]) else ""
+  if (grepl("^Currently_Recognized", cur_st)) "Reduce_to_Synonymy" else "Retain_in_Synonymy"
+}
+
 merge_overlapping_sister_varieties_by_priority <- function(df, audit_df, res_list, seed = 42L) {
   if (nrow(audit_df) < 2L) return(audit_df)
-  pass_idx <- which(audit_df$taxonomic_verdict %in% c("Resurrect_as_Distinct_Species", "Recognize_Valid_Variety"))
+  pass_idx <- which(audit_df$taxonomic_verdict %in% .S06B_PASS_VERDICTS)
   if (length(pass_idx) < 2L) return(audit_df)
 
   # Sort passing concepts by earliest ICN publication_year (tie-break by n_cand_anchors desc)
@@ -37,7 +46,7 @@ merge_overlapping_sister_varieties_by_priority <- function(df, audit_df, res_lis
         ov_f <- length(intersect(pd_e$idx_cand, pd_y$idx_cand)) / max(1L, min(length(pd_e$idx_cand), length(pd_y$idx_cand)))
         if (ov_f >= 0.50) {
           dropped[i_young] <- TRUE
-          audit_df$taxonomic_verdict[i_young] <- "Retain_in_Synonymy"
+          audit_df$taxonomic_verdict[i_young] <- .s06b_synonymize_verdict_for_row(audit_df, i_young)
           audit_df$merged_into_priority_concept[i_young] <- audit_df$recommended_packera_var_name[i_elder]
           prev_m <- audit_df$merged_heterotypic_synonyms[i_elder]
           audit_df$merged_heterotypic_synonyms[i_elder] <- if (nzchar(prev_m)) paste(prev_m, audit_df$canonical_concept[i_young], sep = "; ") else audit_df$canonical_concept[i_young]
@@ -64,7 +73,7 @@ merge_overlapping_sister_varieties_by_priority <- function(df, audit_df, res_lis
       if (isTRUE(oof_sis$available) && !sis_dist &&
           (!is.finite(mut_de) || mut_de >= 0.50) && (!is.finite(mut_gap) || mut_gap < 150.0)) {
         dropped[i_young] <- TRUE
-        audit_df$taxonomic_verdict[i_young] <- "Retain_in_Synonymy"
+        audit_df$taxonomic_verdict[i_young] <- .s06b_synonymize_verdict_for_row(audit_df, i_young)
         audit_df$merged_into_priority_concept[i_young] <- audit_df$recommended_packera_var_name[i_elder]
         prev_m <- audit_df$merged_heterotypic_synonyms[i_elder]
         audit_df$merged_heterotypic_synonyms[i_elder] <- if (nzchar(prev_m)) paste(prev_m, audit_df$canonical_concept[i_young], sep = "; ") else audit_df$canonical_concept[i_young]
@@ -78,7 +87,7 @@ unify_stage6a_and_stage6b_lineages <- function(df, lin_vec_6a, ss_lin_6a, diag_6
   if (nrow(diag_6a_df) == 0L || nrow(audit_6b_df) == 0L) {
     return(list(diag_6a = diag_6a_df, audit_6b = audit_6b_df))
   }
-  val_6b <- which(audit_6b_df$taxonomic_verdict %in% c("Resurrect_as_Distinct_Species", "Recognize_Valid_Variety"))
+  val_6b <- which(audit_6b_df$taxonomic_verdict %in% .S06B_PASS_VERDICTS)
   if (length(val_6b) == 0L) return(list(diag_6a = diag_6a_df, audit_6b = audit_6b_df))
 
   cat_v <- .nz_infra(df$catalogNumber)
@@ -111,7 +120,7 @@ unify_stage6a_and_stage6b_lineages <- function(df, lin_vec_6a, ss_lin_6a, diag_6
       rec_nm <- audit_6b_df$recommended_packera_var_name[best_j]
       v_call <- audit_6b_df$taxonomic_verdict[best_j]
       diag_6a_df$available_basionym[ri] <- rec_nm
-      diag_6a_df$recommended_rank[ri] <- if (v_call == "Resurrect_as_Distinct_Species") "Distinct_Species_Candidate" else "Formal_Subspecies_or_Variety"
+      diag_6a_df$recommended_rank[ri] <- if (v_call %in% .S06B_SPECIES_VERDICTS) "Distinct_Species_Candidate" else "Formal_Subspecies_or_Variety"
       audit_6b_df$matched_stage6a_ecotype[best_j] <- g6
     }
   }
@@ -196,8 +205,8 @@ run_stage06b_historical_resurrection <- function(df, lin_res_6a, diag_6a_df, foc
   diag_6a_df <- uni$diag_6a; audit_df <- uni$audit_6b
 
   # Filter curatorial determinations strictly to concepts surviving priority merger
-  surv_names <- c(audit_df$recommended_packera_var_name[audit_df$taxonomic_verdict == "Recognize_Valid_Variety"],
-                  full_c$basionym_name[match(audit_df$concept_id[audit_df$taxonomic_verdict == "Resurrect_as_Distinct_Species"], full_c$concept_id)])
+  surv_names <- c(audit_df$recommended_packera_var_name[audit_df$taxonomic_verdict %in% .S06B_VARIETY_VERDICTS],
+                  full_c$basionym_name[match(audit_df$concept_id[audit_df$taxonomic_verdict %in% .S06B_SPECIES_VERDICTS], full_c$concept_id)])
   det_all <- if (length(det_rows) > 0L) do.call(rbind, det_rows) else data.frame()
   if (nrow(det_all) > 0L) {
     det_all <- det_all[det_all$recommended_infraspecific_taxon %in% surv_names, , drop = FALSE]

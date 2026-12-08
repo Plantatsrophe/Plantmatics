@@ -113,7 +113,7 @@ build_genomic_sampling_gap_recommendations <- function(
   foc_lo <- tolower(trimws(as.character(focal_std)))
   in_scope <- if (nzchar(foc_lo)) (sp_lo == foc_lo) else if (length(active_taxa) > 0L) (sp_lo %in% tolower(active_taxa)) else nzchar(sp_v)
   needs_dna <- (emp_n_row < as.integer(target_nextrad_n)) | abst_v |
-    (rank_v %in% c("Distinct_Species_Candidate", "Formal_Subspecies_or_Variety", "Ecotype_Pending_Genomics", "Allopatric_Disjunct_Lineage (Morphologically_Overlapping)", "Recognize_Valid_Variety"))
+    (rank_v %in% c("Distinct_Species_Candidate", "Formal_Subspecies_or_Variety", "Ecotype_Pending_Genomics", "Allopatric_Disjunct_Lineage (Morphologically_Overlapping)", "Recognize_Valid_Variety", "Retain_Recognized_Variety", "Resurrect_as_Valid_Variety", "Elevate_to_Distinct_Species", "Resurrect_as_Distinct_Species"))
   ok_v <- in_scope & needs_dna & nzchar(cat_v) & !(toupper(cat_v) %in% seq_cats) &
     (det_v %in% c("Tier_1_Gold", "Tier_2_Silver")) & (is.na(yr_v) | yr_v >= 1995L) & !is_cent & ok_unc & !is_open
   if (!any(ok_v)) return(.empty_sampling_gap_df_r())
@@ -127,7 +127,7 @@ build_genomic_sampling_gap_recommendations <- function(
   }
   b_pen <- ifelse(is.finite(b_del), 0.5 * abs(b_del), 0.0)
   inst_bonus <- ifelse(toupper(inst_v[idx_ok]) == "NCU", 2.0, ifelse(toupper(inst_v[idx_ok]) %in% c("DUKE", "NCU", "NCSC", "GA", "USCH", "CLEMS", "TENN", "VPI"), 1.0, 0.0))
-  urg_bonus <- ifelse(rank_v[idx_ok] %in% c("Distinct_Species_Candidate", "Formal_Subspecies_or_Variety", "Recognize_Valid_Variety"), 6.0,
+  urg_bonus <- ifelse(rank_v[idx_ok] %in% c("Distinct_Species_Candidate", "Formal_Subspecies_or_Variety", "Recognize_Valid_Variety", "Retain_Recognized_Variety", "Resurrect_as_Valid_Variety", "Elevate_to_Distinct_Species", "Resurrect_as_Distinct_Species"), 6.0,
                       ifelse(rank_v[idx_ok] %in% c("Ecotype_Pending_Genomics", "Allopatric_Disjunct_Lineage (Morphologically_Overlapping)"), 4.0,
                              ifelse(abst_v[idx_ok], 3.0, 0.0)))
   base_sc <- ifelse(det_v[idx_ok] == "Tier_1_Gold", 10.0, 4.0) + inst_bonus + urg_bonus + pmax(0.0, ifelse(is.na(yr_v[idx_ok]), 2000.0, as.numeric(yr_v[idx_ok])) - 1995.0) - b_pen
@@ -161,4 +161,68 @@ build_genomic_sampling_gap_recommendations <- function(
   res <- do.call(rbind, out_list)
   rownames(res) <- NULL
   res[order(-res$priority_score, res$species_standardized, res$catalogNumber), , drop = FALSE]
+}
+
+build_tier4_morph_eco_affinity_df <- function(tables_dir, focal_std, active_taxa = character(0)) {
+  empty <- data.frame(taxon = character(0), morph_dist = numeric(0), eco_dist = numeric(0), n_morph = integer(0), n_eco = integer(0), stringsAsFactors = FALSE)
+  ft <- if (is.null(focal_std) || length(focal_std) == 0L || is.na(focal_std[1L])) "" else trimws(as.character(focal_std[1L]))
+  if (!nzchar(ft) || is.null(tables_dir) || !nzchar(tables_dir) || !dir.exists(tables_dir)) return(empty)
+  m_csv <- file.path(tables_dir, "morphometric_flags.csv")
+  e_csv <- file.path(tables_dir, "multimodal_conflict_flags.csv")
+  if (!file.exists(m_csv) || !file.exists(e_csv)) return(empty)
+  compute_cent_dist <- function(csv_p, cand_cols) {
+    df <- tryCatch(utils::read.csv(csv_p, stringsAsFactors = FALSE, check.names = FALSE), error = function(e) NULL)
+    if (is.null(df) || nrow(df) < 4L || !("species_standardized" %in% names(df))) return(NULL)
+    sp <- trimws(as.character(df$species_standardized))
+    ok_sp <- !is.na(sp) & nzchar(sp) & !(tolower(sp) %in% c("na", "unknown"))
+    if (length(active_taxa) > 0L) ok_sp <- ok_sp & (tolower(sp) %in% tolower(unique(c(ft, active_taxa))))
+    df <- df[ok_sp, , drop = FALSE]; sp <- sp[ok_sp]
+    if (!(tolower(ft) %in% tolower(sp))) return(NULL)
+    cols <- intersect(cand_cols, names(df))
+    if (length(cols) < 2L) return(NULL)
+    mat <- sapply(cols, function(cl) suppressWarnings(as.numeric(df[[cl]])))
+    if (!is.matrix(mat)) mat <- matrix(mat, ncol = length(cols))
+    keep_c <- apply(mat, 2L, function(v) sum(is.finite(v)) >= 5L && is.finite(stats::sd(v, na.rm = TRUE)) && stats::sd(v, na.rm = TRUE) > 1e-8)
+    if (sum(keep_c) < 2L) return(NULL)
+    mat <- scale(mat[, keep_c, drop = FALSE])
+    cent_by <- lapply(split(seq_len(nrow(mat)), sp), function(idx) colMeans(mat[idx, , drop = FALSE], na.rm = TRUE))
+    n_by <- vapply(split(seq_len(nrow(mat)), sp), length, integer(1))
+    foc_nm <- names(cent_by)[match(tolower(ft), tolower(names(cent_by)))]
+    c_foc <- cent_by[[foc_nm]]
+    if (all(!is.finite(c_foc))) return(NULL)
+    dists <- vapply(names(cent_by), function(nm) {
+      cv <- cent_by[[nm]]; ok <- is.finite(cv) & is.finite(c_foc)
+      if (sum(ok) < 2L) return(NA_real_)
+      sqrt(mean((cv[ok] - c_foc[ok])^2))
+    }, numeric(1))
+    list(dist = dists[setdiff(names(dists), foc_nm)], n = n_by[setdiff(names(n_by), foc_nm)])
+  }
+  m_cols <- c("PC1", "PC2", "PC3", "PC4", "PC5", "PC6", "ECT_PC1", "ECT_PC2", "ECT_PC3", "ECT_PC4", "log_centsize_mm", "solidity", "dissection_index", "basal_cordate_index")
+  e_cols <- c("bio1_temp_mean", "bio12_precip_annual", "bio4_temp_seasonality", "fine_soil_ph", "fine_soil_sand", "fine_soil_clay", "soil_ca_mg_molar_ratio", "soil_ultramafic_ni_cr_index", "lithic_outcrop_index", "wetland_seepage_index", "topo_tri_500m")
+  mr <- compute_cent_dist(m_csv, m_cols); er <- compute_cent_dist(e_csv, e_cols)
+  if (is.null(mr) || is.null(er)) return(empty)
+  sh <- sort(intersect(names(mr$dist), names(er$dist)))
+  if (length(sh) == 0L) return(empty)
+  out <- data.frame(taxon = sh, morph_dist = as.numeric(mr$dist[sh]), eco_dist = as.numeric(er$dist[sh]), n_morph = as.integer(mr$n[sh]), n_eco = as.integer(er$n[sh]), stringsAsFactors = FALSE)
+  out[is.finite(out$morph_dist) & is.finite(out$eco_dist), , drop = FALSE]
+}
+
+build_tier4_cyto_geo_df <- function(v_df, cyto_sum, active_taxa = character(0), max_per_taxon = 25L) {
+  empty <- data.frame(species_standardized = character(0), decimalLatitude = numeric(0), decimalLongitude = numeric(0), ploidy_level = character(0), stringsAsFactors = FALSE)
+  if (!is.data.frame(v_df) || nrow(v_df) == 0L || !all(c("species_standardized", "decimalLatitude", "decimalLongitude") %in% names(v_df))) return(empty)
+  if (!is.data.frame(cyto_sum) || nrow(cyto_sum) == 0L || !all(c("species_standardized", "modal_ploidy_level") %in% names(cyto_sum))) return(empty)
+  lat <- suppressWarnings(as.numeric(v_df$decimalLatitude)); lon <- suppressWarnings(as.numeric(v_df$decimalLongitude))
+  is_c <- if ("is_centroid_or_inst_coord" %in% names(v_df)) .gap_safe_bool_r(v_df$is_centroid_or_inst_coord, nrow(v_df)) else rep(FALSE, nrow(v_df))
+  sp <- trimws(as.character(v_df$species_standardized))
+  ok <- is.finite(lat) & is.finite(lon) & !is_c & nzchar(sp)
+  if (length(active_taxa) > 0L) ok <- ok & (tolower(sp) %in% tolower(active_taxa))
+  if (!any(ok)) return(empty)
+  pl_map <- stats::setNames(suppressWarnings(as.integer(cyto_sum$modal_ploidy_level)), trimws(as.character(cyto_sum$species_standardized)))
+  pl_v <- unname(pl_map[sp[ok]]); has_p <- is.finite(pl_v) & pl_v >= 2L
+  if (!any(has_p)) return(empty)
+  df <- data.frame(species_standardized = sp[ok][has_p], decimalLatitude = lat[ok][has_p], decimalLongitude = lon[ok][has_p], ploidy_level = paste0(pl_v[has_p], "x"), stringsAsFactors = FALSE)
+  do.call(rbind, lapply(split(df, df$species_standardized), function(g) {
+    g <- g[order(g$decimalLatitude, g$decimalLongitude), , drop = FALSE]
+    if (nrow(g) > max_per_taxon) g[unique(round(seq(1, nrow(g), length.out = max_per_taxon))), , drop = FALSE] else g
+  }))
 }

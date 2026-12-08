@@ -294,6 +294,7 @@ if (!exists(".__PLANTMATICS_THEME_PUB_LOADED__", envir = .load_env, inherits = F
   if (!exists("is_packera_skip_figures", mode = "function") && file.exists(.cmn_r)) source(.cmn_r, local = .load_env)
   if (file.exists(file.path(.fig_self_dir, "pub_label_math_utils.R"))) source(file.path(.fig_self_dir, "pub_label_math_utils.R"), local = .load_env)
   source(file.path(.fig_self_dir, "icn_palette_utils.R"), local = .load_env)
+  if (file.exists(file.path(.fig_self_dir, "taxon_palette_r.R"))) source(file.path(.fig_self_dir, "taxon_palette_r.R"), local = .load_env)
   if (file.exists(file.path(.fig_self_dir, "basemap_canonical_na.R"))) source(file.path(.fig_self_dir, "basemap_canonical_na.R"), local = .load_env)
   source(file.path(.resolve_self_dir("scripts/figures", "basemap_exemplar_utils.R"), "basemap_exemplar_utils.R"), local = .load_env)
   source(file.path(.resolve_self_dir("scripts/figures", "pub_high_n_plot_utils.R"), "pub_high_n_plot_utils.R"), local = .load_env)

@@ -14,6 +14,7 @@ HISTORICAL_CONCEPTS_COLUMNS: Tuple[str, ...] = (
     "epithet_key",
     "original_rank",
     "concept_eval_tier",
+    "current_taxonomic_status",
     "basionym_name",
     "publication_year",
     "recommended_packera_var_name",
@@ -58,6 +59,7 @@ HISTORICAL_CONCEPTS_DDL: str = """
         epithet_key TEXT NOT NULL,
         original_rank TEXT NOT NULL,
         concept_eval_tier TEXT NOT NULL DEFAULT 'Full_Resurrection_Test',
+        current_taxonomic_status TEXT NOT NULL DEFAULT 'Historical_Synonym',
         basionym_name TEXT,
         publication_year INTEGER,
         recommended_packera_var_name TEXT,
@@ -141,8 +143,14 @@ def _clean_opt_float(val: Any) -> Optional[float]:
 
 
 def ensure_historical_concept_tables(conn: sqlite3.Connection) -> None:
-    """Idempotently ensure Tier-A historical concept tables and indexes exist."""
+    """Idempotently ensure Tier-A historical concept tables, columns, and indexes exist."""
     conn.executescript(HISTORICAL_CONCEPTS_DDL)
+    hic_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(historical_infraspecific_concepts);").fetchall()}
+    if hic_cols and "current_taxonomic_status" not in hic_cols:
+        conn.execute(
+            "ALTER TABLE historical_infraspecific_concepts "
+            "ADD COLUMN current_taxonomic_status TEXT NOT NULL DEFAULT 'Historical_Synonym';"
+        )
 
 
 def upsert_historical_infraspecific_concepts(
@@ -173,6 +181,7 @@ def upsert_historical_infraspecific_concepts(
                 ep_key,
                 _clean_opt_str(r.get("original_rank")) or "var.",
                 _clean_opt_str(r.get("concept_eval_tier")) or "Full_Resurrection_Test",
+                _clean_opt_str(r.get("current_taxonomic_status")) or "Historical_Synonym",
                 _clean_opt_str(r.get("basionym_name")),
                 _clean_opt_int(r.get("publication_year")),
                 _clean_opt_str(r.get("recommended_packera_var_name")),

@@ -49,7 +49,7 @@ def _find_sheet_image_path(cat_id: str, hint_path: Any, out_dir: Path, resolve_f
 
 
 def _render_single_sheet_overlay_task(task: tuple) -> Optional[Path]:
-    cat_id, img_p_str, grp_records, has_bboxes, ph_txt, tier_txt, repro_txt, sheet_dir_str = task
+    cat_id, img_p_str, grp_records, has_bboxes, ph_txt, tier_txt, repro_txt, sp_override, is_type_sheet, sheet_dir_str = task
     bgr = cv2.imread(img_p_str, cv2.IMREAD_COLOR)
     if bgr is None or bgr.size == 0 or not grp_records:
         return None
@@ -95,11 +95,14 @@ def _render_single_sheet_overlay_task(task: tuple) -> Optional[Path]:
             cv2.putText(canvas, tag_txt, (rx1 + 6, by_top + th + 2), cv2.FONT_HERSHEY_DUPLEX, 0.50, (255, 255, 255), 1, cv2.LINE_AA)
 
     r0 = grp_records[0]
-    sp_lbl = _standardize_packera_species_py(r0.get("species_standardized", r0.get("scientificName", "")), r0.get("infraspecific_taxon", None)).replace("×", "x")
+    sp_raw_v = sp_override or r0.get("species_standardized", r0.get("scientificName", ""))
+    sp_lbl = _standardize_packera_species_py(sp_raw_v, r0.get("infraspecific_taxon", None)).replace("×", "x")
     px_mm = pd.to_numeric(r0.get("pixels_per_mm", np.nan), errors="coerce")
     sc_src = str(r0.get("scale_source", "tick_lattice_unboxed")).strip()
     is_cal_ok = _parse_bool_val(r0.get("is_calibrated_mm", False)) and pd.notna(px_mm) and float(px_mm) > 0
-    cal_txt = f"{float(px_mm):.2f} px/mm ({sc_src})" if is_cal_ok else "uncalibrated (tick_lattice_unboxed)"
+    sc_low = sc_src.lower()
+    sc_clean = "ruler" if "ruler" in sc_low else ("mp-est." if ("mp_" in sc_low or "megapixel" in sc_low) else sc_src.replace("_", " "))
+    cal_txt = f"{float(px_mm):.2f} px/mm ({sc_clean})" if is_cal_ok else "uncalibrated (tick_lattice_unboxed)"
     if is_cal_ok:
         bar_mm_s = 50 if (50.0 * float(px_mm) * disp_scale <= 0.42 * canvas.shape[1]) else 20
         bar_px_s = int(round(float(bar_mm_s) * float(px_mm) * disp_scale))
@@ -113,20 +116,39 @@ def _render_single_sheet_overlay_task(task: tuple) -> Optional[Path]:
             (sw_b, _), _ = cv2.getTextSize(s_lbl, cv2.FONT_HERSHEY_DUPLEX, 0.46, 1)
             cv2.putText(canvas, s_lbl, (max(4, bx0_s + (bar_px_s - sw_b) // 2), by_s - 7), cv2.FONT_HERSHEY_DUPLEX, 0.46, (20, 24, 28), 1, cv2.LINE_AA)
 
-    fscale = min(0.52, max(0.36, canvas.shape[1] / 1750.0))
+    fscale = min(0.50, max(0.36, canvas.shape[1] / 1820.0))
     (cw_ref, ch_ref), _ = cv2.getTextSize("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", cv2.FONT_HERSHEY_DUPLEX, fscale, 1)
-    max_chars = max(22, int((canvas.shape[1] - 28) / max(6.4, float(cw_ref) / 34.0)))
+    right_pad = 92 if is_type_sheet else 28
+    max_chars_1 = max(20, int((canvas.shape[1] - right_pad) / max(6.2, float(cw_ref) / 34.0)))
+    max_chars_2 = max(22, int((canvas.shape[1] - 28) / max(6.0, float(cw_ref) / 34.0)))
+    tier_clean = tier_txt.replace("_", " ").strip() or "Unscored"
+    ph_clean = ph_txt.replace("_", " ").strip().capitalize() if (ph_txt and ph_txt.lower() != "unscored") else "Unscored"
+    n_ram = max(1, len(ramet_boxes))
     repro_part = f" | {repro_txt}" if repro_txt else ""
-    line1 = f"{cat_id} | {sp_lbl} | Authority: {tier_txt}"
-    line2 = f"Leaves: {len(grp_records)} (DBSCAN Ramets: {max(1, len(ramet_boxes))}){repro_part} | Phenology: {ph_txt} | Scale: {cal_txt}"
-    w1 = textwrap.wrap(line1, width=max_chars, break_long_words=False, break_on_hyphens=False) or [line1]
-    w2 = textwrap.wrap(line2, width=max_chars, break_long_words=False, break_on_hyphens=False) or [line2]
-    b_lines = [(ln, fscale, (20, 24, 28)) for ln in w1] + [(ln, fscale * 0.94, (55, 65, 81)) for ln in w2]
-    line_step = max(20, int(round(ch_ref * 1.85)) + 6)
-    banner_h = 16 + line_step * len(b_lines)
+    line1 = f"{cat_id} | {sp_lbl} | Authority: {tier_clean}"
+    line2 = f"Leaves: {len(grp_records)} ({n_ram} {'Ramet' if n_ram == 1 else 'Ramets'}){repro_part} | {ph_clean} | Scale: {cal_txt}"
+    w1 = textwrap.wrap(line1, width=max_chars_1, break_long_words=False, break_on_hyphens=False) or [line1]
+    w2 = textwrap.wrap(line2, width=max_chars_2, break_long_words=False, break_on_hyphens=False) or [line2]
+    b_lines = [(ln, fscale, (15, 23, 42)) for ln in w1] + [(ln, fscale * 0.92, (55, 65, 81)) for ln in w2]
+    line_step = max(20, int(round(ch_ref * 1.80)) + 5)
+    key_h = 22 if canvas.shape[1] >= 420 else 0
+    banner_h = 16 + line_step * len(b_lines) + key_h
     banner_2x = np.full((banner_h * 2, canvas.shape[1] * 2, 3), 248, dtype=np.uint8)
     for li, (txt_ln, fs_ln, col_ln) in enumerate(b_lines):
-        cv2.putText(banner_2x, txt_ln, (28, 20 + (li + 1) * line_step * 2 - 10), cv2.FONT_HERSHEY_DUPLEX, fs_ln * 2.0, col_ln, 2, cv2.LINE_AA)
+        cv2.putText(banner_2x, txt_ln, (28, 18 + (li + 1) * line_step * 2 - 10), cv2.FONT_HERSHEY_DUPLEX, fs_ln * 2.0, col_ln, 2, cv2.LINE_AA)
+    if is_type_sheet and canvas.shape[1] >= 260:
+        bx1_t, bx0_t = canvas.shape[1] * 2 - 24, canvas.shape[1] * 2 - 134
+        cv2.rectangle(banner_2x, (bx0_t, 14), (bx1_t, 58), (136, 34, 51), -1)
+        cv2.putText(banner_2x, "TYPE", (bx0_t + 22, 46), cv2.FONT_HERSHEY_DUPLEX, 0.86, (255, 255, 255), 2, cv2.LINE_AA)
+    if key_h > 0:
+        ky = banner_h * 2 - 22
+        kx = 28
+        key_items = [((178, 114, 0), "Basal"), ((115, 158, 0), "Cauline"), ((110, 110, 110), "QC-Fail"), ((0, 94, 213), "Multi-Ramet")]
+        for kbgr, klbl in key_items:
+            cv2.rectangle(banner_2x, (kx, ky - 14), (kx + 18, ky + 4), kbgr, -1)
+            cv2.putText(banner_2x, klbl, (kx + 26, ky + 3), cv2.FONT_HERSHEY_DUPLEX, fscale * 1.70, (51, 65, 85), 2, cv2.LINE_AA)
+            (ktw, _), _ = cv2.getTextSize(klbl, cv2.FONT_HERSHEY_DUPLEX, fscale * 1.70, 2)
+            kx += 56 + ktw
     banner = cv2.resize(banner_2x, (canvas.shape[1], banner_h), interpolation=cv2.INTER_AREA)
     cv2.line(banner, (0, banner_h - 1), (canvas.shape[1], banner_h - 1), (190, 195, 202), 1)
     sheet_dir = Path(sheet_dir_str)
@@ -161,41 +183,46 @@ def export_lm3_sheet_diagnostic_overlays(
                 continue
             caps = int(pd.to_numeric(rg[cap_col], errors="coerce").fillna(0).sum()) if cap_col else len(rg)
             ih_m = pd.to_numeric(rg[ih_col], errors="coerce").dropna() if ih_col else pd.Series(dtype=float)
-            bits = ([f"Capitula: {caps}"] if caps > 0 else []) + ([f"InvH: {float(ih_m.median()):.1f}mm"] if len(ih_m) > 0 else [])
+            bits = ([f"Capitula: {caps}"] if caps > 0 else []) + ([f"Inv. H {float(ih_m.median()):.1f} mm"] if len(ih_m) > 0 else [])
             if bits:
                 repro_map[cat_r] = ", ".join(bits)
 
     df = extracted_df.copy()
     df["cat_clean"] = df["catalogNumber"].astype(str).str.strip()
-    v_map_img, v_map_tier, v_map_type = {}, {}, {}
+    v_map_img, v_map_tier, v_map_type, v_map_sp = {}, {}, {}, {}
     if vouchers_df is not None and len(vouchers_df) > 0 and "catalogNumber" in vouchers_df.columns:
-        for _, vr in vouchers_df.iterrows():
-            c_k = str(vr.get("catalogNumber", "")).strip()
-            if not c_k:
-                continue
-            if pd.notna(vr.get("image_path")):
-                v_map_img[c_k] = str(vr.get("image_path")).strip()
-            if pd.notna(vr.get("determiner_tier")):
-                v_map_tier[c_k] = str(vr.get("determiner_tier")).strip()
-            v_map_type[c_k] = _parse_bool_val(vr.get("is_type_specimen", False)) or (
-                str(vr.get("type_status", "")).strip().lower() not in {"", "none", "nan", "na", "not a type"}
-            )
+        v_sub = vouchers_df.copy()
+        v_sub["_ck"] = v_sub["catalogNumber"].fillna("").astype(str).str.strip()
+        v_sub = v_sub[v_sub["_ck"] != ""].drop_duplicates("_ck")
+        if "image_path" in v_sub.columns:
+            v_map_img = {k: str(v).strip() for k, v in zip(v_sub["_ck"], v_sub["image_path"]) if pd.notna(v)}
+        if "determiner_tier" in v_sub.columns:
+            v_map_tier = {k: str(v).strip() for k, v in zip(v_sub["_ck"], v_sub["determiner_tier"]) if pd.notna(v)}
+        sp_c = next((c for c in ("species_standardized", "scientificName") if c in v_sub.columns), None)
+        if sp_c is not None:
+            inf_s = v_sub["infraspecific_taxon"] if "infraspecific_taxon" in v_sub.columns else [None] * len(v_sub)
+            v_map_sp = {k: _standardize_packera_species_py(s, inf) for k, s, inf in zip(v_sub["_ck"], v_sub[sp_c], inf_s)}
+        t_bool = v_sub["is_type_specimen"].apply(_parse_bool_val) if "is_type_specimen" in v_sub.columns else pd.Series(False, index=v_sub.index)
+        if "type_status" in v_sub.columns:
+            t_bool |= ~v_sub["type_status"].fillna("").astype(str).str.strip().str.lower().isin({"", "none", "nan", "na", "not a type"})
+        v_map_type = dict(zip(v_sub["_ck"], t_bool.astype(bool)))
 
     pheno_map: Dict[str, str] = {}
     if pheno_df is not None and len(pheno_df) > 0 and "catalogNumber" in pheno_df.columns:
         st_col = next((c for c in ("voucher_phenological_state", "phenological_state", "pheno_state") if c in pheno_df.columns), None)
         if st_col is not None:
-            for _, pr in pheno_df.iterrows():
-                pheno_map[str(pr["catalogNumber"]).strip()] = str(pr.get(st_col, "")).strip()
+            pheno_map = dict(zip(pheno_df["catalogNumber"].fillna("").astype(str).str.strip(), pheno_df[st_col].fillna("").astype(str).str.strip()))
 
     # Score candidate sheets in memory first; resolve `_find_sheet_image_path` lazily after priority sorting
     grouped_by_cat: Dict[str, pd.DataFrame] = {}
+    is_type_by_cat: Dict[str, bool] = {}
     candidates: List[Tuple[int, str]] = []
     for cat_id, grp in df.groupby("cat_clean", sort=False):
         if not cat_id:
             continue
         grouped_by_cat[cat_id] = grp
         is_t = v_map_type.get(cat_id, False) or any(_parse_bool_val(x) for x in grp.get("is_type_specimen", pd.Series(dtype=object)))
+        is_type_by_cat[cat_id] = bool(is_t)
         pids = {int(x) for x in pd.to_numeric(grp.get("plant_individual_id", pd.Series([1])), errors="coerce").dropna() if int(x) > 0}
         zones = {str(z).strip().lower() for z in grp.get("leaf_zone", pd.Series(dtype=object)).dropna()}
         is_cal = any(_parse_bool_val(x) for x in grp.get("is_calibrated_mm", pd.Series(dtype=object)))
@@ -215,7 +242,7 @@ def export_lm3_sheet_diagnostic_overlays(
         tasks.append((
             cat_id, str(img_p), grp.to_dict(orient="records"), has_bboxes,
             pheno_map.get(cat_id, "unscored"), v_map_tier.get(cat_id, str(grp.iloc[0].get("determiner_tier", ""))),
-            repro_map.get(cat_id, ""), str(sheet_dir),
+            repro_map.get(cat_id, ""), v_map_sp.get(cat_id, ""), is_type_by_cat.get(cat_id, False), str(sheet_dir),
         ))
         if len(tasks) >= int(max_sheets):
             break

@@ -4,6 +4,22 @@ from __future__ import annotations
 
 from typing import Any, Dict, Tuple
 
+# Infraspecific taxa actively recognized in modern floras (FSUS, Mahoney & Kowal 2008, FNA, POWO/WCVP).
+# All other entries in the registry are historical synonyms or lumped heterotypic basionyms.
+CURRENTLY_RECOGNIZED_INFRASPECIFIC_STATUS: Dict[Tuple[str, str], str] = {
+    ("Packera paupercula", "appalachiana"): "Currently_Recognized_Variety",
+    ("Packera paupercula", "savannarum"): "Currently_Recognized_Variety",
+    ("Packera paupercula", "pseudotomentosa"): "Currently_Recognized_Variety",
+    ("Packera pseudaurea", "semicordata"): "Currently_Recognized_Variety",
+    ("Packera pseudaurea", "flavula"): "Currently_Recognized_Variety",
+    ("Packera bolanderi", "harfordii"): "Currently_Recognized_Variety",
+    ("Packera eurycephala", "lewisrosei"): "Currently_Recognized_Variety",
+    ("Packera neomexicana", "metcalfei"): "Currently_Recognized_Variety",
+    ("Packera neomexicana", "mutabilis"): "Currently_Recognized_Variety",
+    ("Packera neomexicana", "toumeyi"): "Currently_Recognized_Variety",
+    ("Packera hyperborealis", "wrangelica"): "Currently_Recognized_Subspecies",
+}
+
 # Keyed by `(parent_species, epithet_key)` -> curated protologue & ICN combination dictionary.
 CURATED_HISTORICAL_CONCEPT_SPECS: Dict[Tuple[str, str], Dict[str, Any]] = {
     # --- Packera paupercula ---
@@ -320,4 +336,4 @@ CURATED_HISTORICAL_CONCEPT_SPECS: Dict[Tuple[str, str], Dict[str, Any]] = {
     },
 }
 
-__all__ = ("CURATED_HISTORICAL_CONCEPT_SPECS",)
+__all__ = ("CURATED_HISTORICAL_CONCEPT_SPECS", "CURRENTLY_RECOGNIZED_INFRASPECIFIC_STATUS")

@@ -165,14 +165,14 @@ def draw_na_basemap_py(
     xlim_km = (float(bb_x.min()), float(bb_x.max()))
     ylim_km = (float(bb_y.min()), float(bb_y.max()))
 
-    ax.set_facecolor("#EEF4F8")
+    ax.set_facecolor("#EBF2F7")
     rings = _load_na_rings_projected_km()
     if rings["admin1"]:
         adm_verts = [np.column_stack((xk, yk)) for xk, yk in rings["admin1"]]
-        ax.add_collection(PolyCollection(adm_verts, facecolors="#FAFAFA", edgecolors="#CBD5E1", linewidths=0.55, zorder=1))
+        ax.add_collection(PolyCollection(adm_verts, facecolors="#F8FAFC", edgecolors="#CBD5E1", linewidths=0.55, zorder=1))
     if rings["lakes"]:
         lk_verts = [np.column_stack((xk, yk)) for xk, yk in rings["lakes"]]
-        ax.add_collection(PolyCollection(lk_verts, facecolors="#EEF4F8", edgecolors="#94A3B8", linewidths=0.45, zorder=1.4))
+        ax.add_collection(PolyCollection(lk_verts, facecolors="#EBF2F7", edgecolors="#94A3B8", linewidths=0.45, zorder=1.4))
 
     # Graticules + clean °W / °N axis tick labels
     step_lon = 5 if (ll_xmax - ll_xmin) <= 26 else 10
@@ -182,7 +182,7 @@ def draw_na_basemap_py(
     xt_pos, xt_lbl = [], []
     for m_lon in range(int(math.floor(ll_xmin / step_lon)) * step_lon, int(math.ceil(ll_xmax / step_lon) + 1) * step_lon, step_lon):
         gx, gy = project_albers_5070_km(np.full_like(lat_samp, float(m_lon)), lat_samp)
-        ax.plot(gx, gy, color="#CBD5E1", lw=0.45, ls=":", zorder=1.6)
+        ax.plot(gx, gy, color="#CBD5E1", lw=0.45, ls=":", alpha=0.80, zorder=1.6)
         bx_pt, _ = project_albers_5070_km(float(m_lon), ll_ymin + 0.12 * (ll_ymax - ll_ymin))
         if xlim_km[0] + 40.0 < float(bx_pt) < xlim_km[1] - 40.0:
             xt_pos.append(float(bx_pt))
@@ -190,7 +190,7 @@ def draw_na_basemap_py(
     yt_pos, yt_lbl = [], []
     for p_lat in range(int(math.floor(ll_ymin / step_lat)) * step_lat, int(math.ceil(ll_ymax / step_lat) + 1) * step_lat, step_lat):
         gx, gy = project_albers_5070_km(lon_samp, np.full_like(lon_samp, float(p_lat)))
-        ax.plot(gx, gy, color="#CBD5E1", lw=0.45, ls=":", zorder=1.6)
+        ax.plot(gx, gy, color="#CBD5E1", lw=0.45, ls=":", alpha=0.80, zorder=1.6)
         _, ly_pt = project_albers_5070_km(ll_xmin + 0.08 * (ll_xmax - ll_xmin), float(p_lat))
         if ylim_km[0] + 40.0 < float(ly_pt) < ylim_km[1] - 40.0:
             yt_pos.append(float(ly_pt))
@@ -200,9 +200,12 @@ def draw_na_basemap_py(
     ax.set_ylim(*ylim_km)
     ax.set_aspect("equal", adjustable="box")
     ax.set_xticks(xt_pos)
-    ax.set_xticklabels(xt_lbl, fontsize=9.5, color="#334155")
+    ax.set_xticklabels(xt_lbl, fontsize=9.2, color="#334155")
     ax.set_yticks(yt_pos)
-    ax.set_yticklabels(yt_lbl, fontsize=9.5, color="#334155")
+    ax.set_yticklabels(yt_lbl, fontsize=9.2, color="#334155")
+    for sp in ax.spines.values():
+        sp.set_edgecolor("#94A3B8")
+        sp.set_linewidth(0.8)
 
     # Metric scale bar + North arrow positioned over Atlantic bottom-right corner
     sx = xlim_km[1] - xlim_km[0]
@@ -214,29 +217,39 @@ def draw_na_basemap_py(
     by0 = ylim_km[0] + 0.065 * sy
     ax.plot([bx0, bx1], [by0, by0], color="white", lw=4.2, solid_capstyle="butt", zorder=6)
     ax.plot([bx0, bx1], [by0, by0], color="#1E293B", lw=2.0, solid_capstyle="butt", zorder=6.2)
-    ax.text(0.5 * (bx0 + bx1), by0 + 0.025 * sy, f"{bar_km} km", ha="center", va="bottom", fontsize=9.2, fontweight="bold", color="#1E293B",
-            bbox=dict(boxstyle="round,pad=0.16", fc="white", ec="none", alpha=0.84), zorder=6.3)
+    ax.text(0.5 * (bx0 + bx1), by0 + 0.025 * sy, f"{bar_km} km", ha="center", va="bottom", fontsize=9.0, fontweight="bold", color="#1E293B",
+            bbox=dict(boxstyle="round,pad=0.16", fc="white", ec="none", alpha=0.86), zorder=6.3)
     nx, ny0, ny1 = bx1 - 0.03 * sx, by0 + 0.085 * sy, by0 + 0.155 * sy
     ax.annotate("", xy=(nx, ny1), xytext=(nx, ny0), arrowprops=dict(arrowstyle="-|>", lw=1.4, color="#1E293B"), zorder=6.3)
-    ax.text(nx, ny1 + 0.012 * sy, "N", ha="center", va="bottom", fontsize=9.8, fontweight="bold", color="#1E293B",
-            bbox=dict(boxstyle="round,pad=0.12", fc="white", ec="none", alpha=0.84), zorder=6.3)
+    ax.text(nx, ny1 + 0.012 * sy, "N", ha="center", va="bottom", fontsize=9.5, fontweight="bold", color="#1E293B",
+            bbox=dict(boxstyle="round,pad=0.12", fc="white", ec="none", alpha=0.86), zorder=6.3)
 
-    if add_locator_inset and use_east and has_west and rings["admin1"]:
-        ax_in = ax.inset_axes([0.02, 0.72, 0.26, 0.26])
-        ax_in.set_facecolor("#EEF4F8")
-        ax_in.add_collection(PolyCollection([np.column_stack((xk, yk)) for xk, yk in rings["admin1"]], facecolors="#F8FAFC", edgecolors="#94A3B8", linewidths=0.25))
+    show_inset = add_locator_inset and rings["admin1"] and ((use_east and has_west) or (ll_xmax - ll_xmin) < 32.0)
+    if show_inset:
+        ax_in = ax.inset_axes([0.018, 0.72, 0.27, 0.26])
+        ax_in.set_facecolor("#EBF2F7")
+        ax_in.add_collection(PolyCollection([np.column_stack((xk, yk)) for xk, yk in rings["admin1"]], facecolors="#F8FAFC", edgecolors="#94A3B8", linewidths=0.28, zorder=1))
+        if rings["lakes"]:
+            ax_in.add_collection(PolyCollection([np.column_stack((xk, yk)) for xk, yk in rings["lakes"]], facecolors="#EBF2F7", edgecolors="#94A3B8", linewidths=0.20, zorder=1.3))
         px_all, py_all = project_albers_5070_km(lon_ok, lat_ok)
-        ax_in.scatter(px_all, py_all, s=3.5, c="#334155", alpha=0.65, linewidths=0)
+        step = max(1, int(math.ceil(px_all.size / 1000.0)))
+        ax_in.scatter(px_all[::step], py_all[::step], s=1.2, c="#475569", alpha=0.22, linewidths=0, zorder=2)
         rx = [xlim_km[0], xlim_km[1], xlim_km[1], xlim_km[0], xlim_km[0]]
         ry = [ylim_km[0], ylim_km[0], ylim_km[1], ylim_km[1], ylim_km[0]]
-        ax_in.plot(rx, ry, color="#D55E00", lw=1.1)
-        na_x, na_y = project_albers_5070_km([-162.0, -52.0, -52.0, -162.0], [22.0, 22.0, 68.0, 68.0])
+        ax_in.fill(rx, ry, facecolor="#D55E00", alpha=0.14, zorder=2.8)
+        ax_in.plot(rx, ry, color="#D55E00", lw=1.25, zorder=3.0)
+        lo_w, lo_e, la_s, la_n = (-154.0, -52.0, 20.0, 66.0) if has_west else (-106.0, -54.0, 22.0, 54.0)
+        na_lon = np.concatenate([np.linspace(lo_w, lo_e, 36), np.full(24, lo_e), np.linspace(lo_e, lo_w, 36), np.full(24, lo_w)])
+        na_lat = np.concatenate([np.full(36, la_s), np.linspace(la_s, la_n, 24), np.full(36, la_n), np.linspace(la_n, la_s, 24)])
+        na_x, na_y = project_albers_5070_km(na_lon, na_lat)
         ax_in.set_xlim(float(na_x.min()), float(na_x.max()))
         ax_in.set_ylim(float(na_y.min()), float(na_y.max()))
+        ax_in.set_aspect("equal", adjustable="box")
+        ax_in.set_anchor("NW")
         ax_in.set_xticks([])
         ax_in.set_yticks([])
         for sp in ax_in.spines.values():
-            sp.set_edgecolor("#64748B")
-            sp.set_linewidth(0.75)
+            sp.set_edgecolor("#475569")
+            sp.set_linewidth(0.85)
 
     return xlim_km, ylim_km

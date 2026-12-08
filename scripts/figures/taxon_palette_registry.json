@@ -1,0 +1,58 @@
+{
+  "schema_version": "2026-12-07-v1",
+  "description": "Canonical fixed colorblind-safe (Okabe-Ito + Paul Tol) species color and hollow-shape registry shared identically across Python and R publication figures. Sibling-complex species are separated across both CVD luminance/hue axes and marker geometry.",
+  "fallback_cvd_colors": [
+    "#0072B2",
+    "#D55E00",
+    "#009E73",
+    "#E69F00",
+    "#CC79A7",
+    "#56B4E9",
+    "#332288",
+    "#882255",
+    "#117733",
+    "#44AA99",
+    "#88CCEE",
+    "#AA4499",
+    "#999933",
+    "#661100",
+    "#364B9A",
+    "#EE3377",
+    "#525252",
+    "#DDCC77",
+    "#6699CC",
+    "#B75B2B"
+  ],
+  "hollow_shapes": [
+    {"py": "o", "r": 1, "name": "circle"},
+    {"py": "^", "r": 2, "name": "triangle_up"},
+    {"py": "D", "r": 5, "name": "diamond"},
+    {"py": "s", "r": 0, "name": "square"},
+    {"py": "v", "r": 6, "name": "triangle_down"}
+  ],
+  "aliases": {
+    "Packera memmingeri": "Packera ×memmingeri",
+    "Packera x memmingeri": "Packera ×memmingeri",
+    "Packera × memmingeri": "Packera ×memmingeri",
+    "Packera sp. nov": "Packera sp. nov."
+  },
+  "taxa": {
+    "Packera aurea": {"color": "#0072B2", "py_marker": "o", "r_shape": 1, "group": "eastern_na"},
+    "Packera anonyma": {"color": "#009E73", "py_marker": "^", "r_shape": 2, "group": "eastern_na"},
+    "Packera dubia": {"color": "#D55E00", "py_marker": "D", "r_shape": 5, "group": "eastern_na"},
+    "Packera obovata": {"color": "#E69F00", "py_marker": "s", "r_shape": 0, "group": "eastern_na"},
+    "Packera paupercula": {"color": "#CC79A7", "py_marker": "v", "r_shape": 6, "group": "eastern_na"},
+    "Packera glabella": {"color": "#56B4E9", "py_marker": "^", "r_shape": 2, "group": "eastern_na"},
+    "Packera plattensis": {"color": "#332288", "py_marker": "s", "r_shape": 0, "group": "eastern_na"},
+    "Packera schweinitziana": {"color": "#882255", "py_marker": "D", "r_shape": 5, "group": "eastern_na"},
+    "Packera pseudaurea": {"color": "#117733", "py_marker": "^", "r_shape": 2, "group": "eastern_na"},
+    "Packera pauciflora": {"color": "#44AA99", "py_marker": "o", "r_shape": 1, "group": "eastern_na"},
+    "Packera antennariifolia": {"color": "#88CCEE", "py_marker": "D", "r_shape": 5, "group": "eastern_na"},
+    "Packera crawfordii": {"color": "#AA4499", "py_marker": "^", "r_shape": 2, "group": "eastern_na"},
+    "Packera millefolium": {"color": "#999933", "py_marker": "o", "r_shape": 1, "group": "eastern_na"},
+    "Packera indecora": {"color": "#661100", "py_marker": "s", "r_shape": 0, "group": "eastern_na"},
+    "Packera serpenticola": {"color": "#364B9A", "py_marker": "D", "r_shape": 5, "group": "eastern_na"},
+    "Packera sp. nov.": {"color": "#EE3377", "py_marker": "D", "r_shape": 5, "group": "eastern_na"},
+    "Packera ×memmingeri": {"color": "#525252", "py_marker": "s", "r_shape": 0, "group": "eastern_na"}
+  }
+}

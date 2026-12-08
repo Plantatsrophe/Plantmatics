@@ -32,6 +32,12 @@ from scripts.vision.step02_lm3_db_parceler import parcel_lm3_specimen_sheet
 from scripts.vision.step02_lm3_petiole_reconcile import measure_petiole_polygon_arc_px, reconcile_lm3_native_petiole_and_blade
 from scripts.vision.step02_petiole_scape_metrics import approximate_petiole_and_scape_metrics
 from scripts.vision.step02_rosette_crown_pose import _apply_keypoints_31_pose
+from scripts.vision.step02_stem_field_sidecar import (
+    apply_stem_field_to_ramets_and_zones,
+    decode_stem_field_logits,
+    project_point_onto_polyline,
+    resolve_sheet_stem_heights_and_zones,
+)
 
 
 class TestStep02To07PetioleContracts(unittest.TestCase):
@@ -385,6 +391,48 @@ class TestStep02To07PetioleContracts(unittest.TestCase):
             finally:
                 pipe.shutdown()
             self.assertAlmostEqual(float(bnd.extracted_records[0]["blade_length_mm"]), 17.2, delta=0.8)
+
+    def test_stem_field_sidecar_multiramet_cut_quarantine_and_bent_zoning(self) -> None:
+        """Verify 7-ch stem decoder, multi-ramet separation, cut-stem NaN quarantine, bent cauline rescue, and fallback."""
+        lg = np.full((7, 120, 80), -6.0, dtype=np.float32)
+        lg[5:] = 0.0
+        for y in range(100, 19, -1):
+            lg[0, y, 22:25] = 4.0; lg[4, y, 22:25] = 4.0; lg[6, y, 22:25] = -1.0
+        for t in range(1, 31):
+            yy, xx = 20 + int(round(t * 1.4)), 23 + t
+            lg[0, yy - 1 : yy + 2, xx - 1 : xx + 2] = 4.0; lg[4, yy, xx] = 4.0; lg[5, yy, xx] = 0.6; lg[6, yy, xx] = 0.8
+        lg[1, 99:102, 22:25] = 5.0; lg[3, 61:64, 52:55] = 5.0
+        dec = decode_stem_field_logits(
+            lg, {"oh": 1200.0, "ow": 800.0, "nw": 80.0, "nh": 120.0, "pad_x": 0.0, "pad_y": 0.0, "in_w": 80.0, "in_h": 120.0},
+            pixels_per_mm=2.0, is_calibrated_mm=True, trace_stride=1,
+        )
+        self.assertTrue(len(dec) == 1 and dec[0]["is_bent_stem"] and not dec[0]["is_cut_stem"] and 55.0 < dec[0]["plant_height_cm"] < 80.0)
+
+        v_path = np.array([[150.0, 700.0], [150.0, 140.0], [250.0, 540.0]], dtype=np.float64)
+        s_top, d_top = project_point_onto_polyline((248.0, 500.0), v_path)
+        self.assertTrue(s_top > 0.85 and d_top < 15.0)
+        stems = [
+            {"path_xy": v_path, "base_xy": (150.0, 700.0), "apex_xy": (250.0, 540.0), "plant_height_px": 972.3, "plant_height_mm": 486.1, "plant_height_cm": 48.61, "is_bent_stem": True, "is_cut_stem": False},
+            {"path_xy": np.array([[480.0, 680.0], [480.0, 420.0]]), "base_xy": (480.0, 680.0), "apex_xy": (480.0, 420.0), "plant_height_px": 260.0, "plant_height_mm": 130.0, "plant_height_cm": 13.0, "is_bent_stem": False, "is_cut_stem": True},
+        ]
+        by_p = {0: {"petiole_length_px": 100.0, "blade_length_px": 100.0}, 1: {"plant_height_cm": 99.0}, 2: {"plant_height_cm": float("nan")}}
+        crowns = {0: (150.0, 700.0), 1: (480.0, 680.0), 2: (720.0, 700.0)}
+        repro: dict = {}
+        lz = {1: {"leaf_zone": "basal", "dist_from_crown_norm": 0.15, "leaf_zone_confidence": 0.6}, 2: {"leaf_zone": "basal", "dist_from_crown_norm": 0.05, "leaf_zone_confidence": 0.9}}
+        poses = [{"leaf_id": 1, "plant_individual_id": 0, "p_base_sheet": (246.0, 500.0), "has_petiole_mask": False}, {"leaf_id": 2, "plant_individual_id": 0, "p_base_sheet": (152.0, 690.0), "has_petiole_mask": True}]
+        apply_stem_field_to_ramets_and_zones(stems, by_p, crowns, repro, leaf_zones=lz, pose_inputs=poses, pixels_per_mm=2.0, is_calibrated_mm=True, sheet_hw=(800, 800))
+        self.assertAlmostEqual(by_p[0]["plant_height_cm"], 48.61, places=2)
+        self.assertTrue(np.isnan(by_p[1]["plant_height_cm"]) and np.isnan(by_p[2]["plant_height_cm"]))
+        self.assertTrue(abs(repro["plant_height_cm"] - 48.61) < 1e-3 and lz[1]["leaf_zone"] == "cauline" and lz[1]["dist_from_crown_norm"] > 0.80 and lz[2]["leaf_zone"] == "basal")
+        repro_cut: dict = {}
+        apply_stem_field_to_ramets_and_zones([stems[1]], {1: {"plant_height_cm": 13.0}}, {1: (480.0, 680.0)}, repro_cut, sheet_hw=(800, 800))
+        self.assertTrue(np.isnan(repro_cut["plant_height_cm"]))
+        mask = np.zeros((400, 300), dtype=np.uint8); cv2.line(mask, (150, 350), (150, 80), 255, thickness=10)
+        mode = resolve_sheet_stem_heights_and_zones(
+            np.full((400, 300, 3), 235, dtype=np.uint8), mask, True, [((330, 120, 380, 180), 0.9)], [(60, 125, 100, 175)],
+            {0: {}}, {0: (150.0, 350.0)}, {}, pixels_per_mm=2.0, is_calibrated_mm=True,
+        )
+        self.assertEqual(mode, "geodesic_fallback")
 
 
 if __name__ == "__main__":

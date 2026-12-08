@@ -36,7 +36,10 @@ from scripts.core.step01_historical_infraspecific_utils import (
     make_concept_id,
     normalize_concept_epithet,
 )
-from scripts.core.step01_historical_protologue_specs import CURATED_HISTORICAL_CONCEPT_SPECS
+from scripts.core.step01_historical_protologue_specs import (
+    CURATED_HISTORICAL_CONCEPT_SPECS,
+    CURRENTLY_RECOGNIZED_INFRASPECIFIC_STATUS,
+)
 from scripts.core.step01_sernec_dwca_intake import (
     _build_identification_history_maps,
     _read_dwca_member,
@@ -283,6 +286,10 @@ def build_genus_historical_registry_from_db(
         bas_nm = str(spec.get("basionym_name") or (syn_list[0] if syn_list else canon_label))
         ere = build_posix_ere_for_synonyms(b["epithet_variants"], b["basionym_binomials"])
 
+        cur_status = str(
+            spec.get("current_taxonomic_status")
+            or CURRENTLY_RECOGNIZED_INFRASPECIFIC_STATUS.get((parent, ep_key), "Historical_Synonym")
+        )
         row = {
             "concept_id": make_concept_id(parent, ep_key),
             "parent_species": parent,
@@ -290,6 +297,7 @@ def build_genus_historical_registry_from_db(
             "epithet_key": ep_key,
             "original_rank": best_rank,
             "concept_eval_tier": eval_tier,
+            "current_taxonomic_status": cur_status,
             "basionym_name": bas_nm,
             "publication_year": pub_yr,
             "recommended_packera_var_name": rec_name,

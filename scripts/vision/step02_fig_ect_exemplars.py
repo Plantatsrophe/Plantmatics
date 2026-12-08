@@ -27,6 +27,7 @@ from scripts.vision.step02_fig_parallel_utils import (
     batch_screen_smooth_closed_masks,
     render_ect_exemplar_tasks,
 )
+from scripts.figures.taxon_palette_py import get_fixed_taxon_palette_py
 from scripts.vision.step02_fig_style_assets import (
     _is_valid_smooth_closed_mask,
     _load_mask_or_contour_u8,
@@ -34,7 +35,6 @@ from scripts.vision.step02_fig_style_assets import (
     _resolve_asset_path,
     _resolve_facade_hook,
     _standardize_packera_species_py,
-    get_combinatorial_taxon_style,
 )
 
 logger = logging.getLogger("SegmentAndExtract")
@@ -59,10 +59,11 @@ def _render_lm3_silhouette_card(
     if h == 0 or w == 0 or int(np.count_nonzero(mask_u8)) == 0:
         return card
 
-    scale = float(int(card_size * 0.80)) / float(max(h, w, 1))
+    scale = float(int(card_size * 0.72)) / float(max(h, w, 1))
     nh, nw = max(4, int(round(h * scale))), max(4, int(round(w * scale)))
     m_res = cv2.resize(mask_u8, (nw, nh), interpolation=cv2.INTER_NEAREST)
-    ox, oy = (card_size - nw) // 2, (card_size - nh) // 2
+    ox = (card_size - nw) // 2
+    oy = max(10, (int(card_size * 0.84) - nh) // 2)
     acc_rgb = tuple(int(accent_hex.lstrip("#")[i : i + 2], 16) for i in (0, 2, 4))
     fg = m_res > 0
 
@@ -72,13 +73,13 @@ def _render_lm3_silhouette_card(
     else:
         patch_canvas[fg] = tuple(int(0.22 * c + 0.78 * 235) for c in acc_rgb)
 
-    # Crisp LeafMachine3 contour outline
+    # Crisp LeafMachine3 contour outline in locked species CVD-safe color
     cnts, _ = cv2.findContours((fg.astype(np.uint8) * 255), cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
     if cnts:
         shifted = [c + np.array([[[ox, oy]]], dtype=np.int32) for c in cnts]
         cv2.drawContours(card, shifted, -1, acc_rgb, thickness=2, lineType=cv2.LINE_AA)
 
-    # Tip-up midrib axis and basal lamina attachment point (p_base at bottom pole of upright mask)
+    # Tip-up principal axis and neutral high-contrast base/apex markers (zero hue clash)
     ys, xs = np.where(fg)
     if len(ys) >= 10:
         y_top, y_bot = int(ys.min()), int(ys.max())
@@ -88,34 +89,35 @@ def _render_lm3_silhouette_card(
         x_base = int(round(float(np.median(bot_band)))) + ox if len(bot_band) else (ox + nw // 2)
         y_tip, y_base = y_top + oy, y_bot + oy
 
-        # Draw dashed midrib line and hollow p_base / p_apex markers
         n_seg = 14
         for s_i in range(0, n_seg, 2):
             t0, t1 = s_i / n_seg, min(1.0, (s_i + 1) / n_seg)
             p0 = (int(round(x_base + t0 * (x_tip - x_base))), int(round(y_base + t0 * (y_tip - y_base))))
             p1 = (int(round(x_base + t1 * (x_tip - x_base))), int(round(y_base + t1 * (y_tip - y_base))))
-            cv2.line(card, p0, p1, (75, 85, 99), 1, cv2.LINE_AA)
-        cv2.circle(card, (x_base, y_base), 6, (255, 255, 255), -1, cv2.LINE_AA)
-        cv2.circle(card, (x_base, y_base), 6, (213, 94, 0), 2, cv2.LINE_AA)
-        cv2.circle(card, (x_tip, y_tip), 4, (255, 255, 255), -1, cv2.LINE_AA)
-        cv2.circle(card, (x_tip, y_tip), 4, acc_rgb, 1, cv2.LINE_AA)
+            cv2.line(card, p0, p1, (100, 116, 139), 1, cv2.LINE_AA)
+        cv2.circle(card, (x_base, y_base), 7, (255, 255, 255), -1, cv2.LINE_AA)
+        cv2.circle(card, (x_base, y_base), 5, (15, 23, 42), -1, cv2.LINE_AA)
+        cv2.circle(card, (x_tip, y_tip), 5, (255, 255, 255), -1, cv2.LINE_AA)
+        cv2.circle(card, (x_tip, y_tip), 5, (15, 23, 42), 2, cv2.LINE_AA)
 
-    # Physical 10 mm scale bar on ruler-calibrated specimens (standalone cache cards)
+    # Physical scale bar (20 / 10 / 5 / 2 mm) in clear bottom strip on ruler-calibrated standalone cards
     if draw_text_badges and is_calibrated and pixels_per_mm is not None and np.isfinite(pixels_per_mm) and float(pixels_per_mm) > 0:
-        bar_px, bar_mm = int(round(10.0 * float(pixels_per_mm) * scale)), 10
-        if bar_px > int(card_size * 0.45):
-            bar_px, bar_mm = int(round(5.0 * float(pixels_per_mm) * scale)), 5
-        if 12 <= bar_px <= int(card_size * 0.60):
-            bx0, bx1, by = card_size - bar_px - 14, card_size - 14, card_size - 12
-            cv2.line(card, (bx0, by), (bx1, by), (30, 30, 30), 2, cv2.LINE_AA)
-            cv2.line(card, (bx0, by - 3), (bx0, by + 3), (30, 30, 30), 1, cv2.LINE_AA)
-            cv2.line(card, (bx1, by - 3), (bx1, by + 3), (30, 30, 30), 1, cv2.LINE_AA)
+        bar_px, bar_mm = 0, 0
+        for cand_mm in (20, 10, 5, 2):
+            c_px = int(round(float(cand_mm) * float(pixels_per_mm) * scale))
+            if 18 <= c_px <= int(card_size * 0.55):
+                bar_px, bar_mm = c_px, cand_mm
+                break
+        if bar_px > 0:
+            bx0, bx1, by = card_size - bar_px - 14, card_size - 14, card_size - 14
+            cv2.line(card, (bx0, by), (bx1, by), (15, 23, 42), 2, cv2.LINE_AA)
+            cv2.line(card, (bx0, by - 3), (bx0, by + 3), (15, 23, 42), 1, cv2.LINE_AA)
+            cv2.line(card, (bx1, by - 3), (bx1, by + 3), (15, 23, 42), 1, cv2.LINE_AA)
             lbl_bar = f"{bar_mm} mm"
             (tw_b, th_b), _ = cv2.getTextSize(lbl_bar, cv2.FONT_HERSHEY_DUPLEX, 0.48, 1)
             tx_b = max(6, min(card_size - tw_b - 6, bx0 + (bar_px - tw_b) // 2))
             ty_b = by - 8
-            cv2.rectangle(card, (tx_b - 4, ty_b - th_b - 3), (tx_b + tw_b + 4, ty_b + 3), (255, 255, 255), -1)
-            cv2.putText(card, lbl_bar, (tx_b, ty_b), cv2.FONT_HERSHEY_DUPLEX, 0.48, (20, 20, 20), 1, cv2.LINE_AA)
+            cv2.putText(card, lbl_bar, (tx_b, ty_b), cv2.FONT_HERSHEY_DUPLEX, 0.48, (15, 23, 42), 1, cv2.LINE_AA)
 
     if draw_text_badges and is_type:
         tag = "TYPE"
@@ -149,7 +151,7 @@ _ORIG_RENDER_SIL, _ORIG_RENDER_ECT = _render_lm3_silhouette_card, _render_lm3_ec
 
 
 def filter_canonical_cauline_exemplar_pool(cauline_df: pd.DataFrame, basal_df: Optional[pd.DataFrame] = None) -> pd.DataFrame:
-    """Restrict visual cauline exemplar pools to confident, sessile/subsessile, elevated stem leaves (zero basal fallback)."""
+    """Restrict visual cauline exemplar pools to confident elevated stem leaves with tiered fallback (zero basal fallback)."""
     if cauline_df is None or cauline_df.empty:
         return cauline_df
     def _col_s(df_in: pd.DataFrame, k: str, fb: float = np.nan) -> pd.Series:
@@ -160,11 +162,15 @@ def filter_canonical_cauline_exemplar_pool(cauline_df: pd.DataFrame, basal_df: O
     pbr, dcr, cyr = _col_s(cauline_df, "petiole_to_blade_ratio"), _col_s(cauline_df, "dist_from_crown_norm"), _col_s(cauline_df, "cy_rel_plant_bbox")
     cap_c = "eff_capitula_count" if "eff_capitula_count" in cauline_df.columns else ("capitula_count" if "capitula_count" in cauline_df.columns else "")
     caps = _col_s(cauline_df, cap_c)
-    out = cauline_df[(conf >= 0.72) & (pbr.isna() | (pbr <= 0.20)) & (dcr.isna() | (dcr >= 0.24)) & (cyr.isna() | (cyr <= 0.70)) & (caps.isna() | (caps > 0)) & (~((med_b_ar < 1.65) & (ar_c < 1.65) & (sol_c > 0.88)))].copy()
-    for col_hi, thr_hi in (("leaf_zone_confidence", 0.78), ("archetype_score", 0.80)):
-        if len(out) >= 2 and col_hi in out.columns:
-            hi = out[_col_s(out, col_hi, 1.0) >= thr_hi]
-            out = hi if len(hi) >= 1 else out
+    not_cordate_basal = ~((med_b_ar < 1.65) & (ar_c < 1.65) & (sol_c > 0.88))
+    # Tier 1: strict canonical elevated sessile/subsessile cauline leaves (preserving pinnatifid stem blades)
+    out = cauline_df[(conf >= 0.72) & (pbr.isna() | (pbr <= 0.25)) & (dcr.isna() | (dcr >= 0.24)) & (cyr.isna() | (cyr <= 0.70)) & (caps.isna() | (caps > 0)) & not_cordate_basal].copy()
+    if len(out) == 0:
+        # Tier 2 fallback: confident elevated cauline leaves (handles subpetiolate stem leaves without basal fallback)
+        out = cauline_df[(conf >= 0.65) & (dcr.isna() | (dcr >= 0.20)) & (cyr.isna() | (cyr <= 0.75)) & not_cordate_basal].copy()
+    if len(out) >= 3 and "leaf_zone_confidence" in out.columns:
+        hi = out[_col_s(out, "leaf_zone_confidence", 1.0) >= 0.76]
+        out = hi if len(hi) >= 2 else out
     return out
 
 
@@ -321,7 +327,7 @@ def export_taxon_ect_exemplars(
     sp_counts = df_zone["species_clean"].value_counts()
     valid_sp = [s for s in sp_counts.index if s not in {"Unassigned_Packera", "Unknown", ""} and pd.notna(s)]
     target_sp = valid_sp[: int(max_taxa)] if (max_taxa is not None and int(max_taxa) > 0) else valid_sp
-    style_map = get_combinatorial_taxon_style(target_sp)
+    style_map = get_fixed_taxon_palette_py(target_sp)
 
     if not (hooks_unpatched and "_valid_closed_mask" in df_zone.columns):
         m_paths = df_zone["mask_path"].tolist() if "mask_path" in df_zone.columns else [""] * len(df_zone)
@@ -337,10 +343,15 @@ def export_taxon_ect_exemplars(
             sp_df = sp_df[eqc_f]
         if "qc_flag_reason" in sp_df.columns and bool((qfr_ok := sp_df["qc_flag_reason"].fillna("PASS").astype(str).str.strip().str.upper().isin({"", "PASS", "OK", "NONE", "NA", "NAN"})).any()):
             sp_df = sp_df[qfr_ok]
-        if "lm3_gates_pass" in sp_df.columns and any(gp_f := [_parse_bool_val(v, default=True) for v in sp_df["lm3_gates_pass"]]):
-            sp_df = sp_df[gp_f]
-        if "archetype_score" in sp_df.columns and len(sp_df) >= 2 and len(hi_arch := sp_df[pd.to_numeric(sp_df["archetype_score"], errors="coerce").fillna(0.85) >= 0.80]) >= 1:
-            sp_df = hi_arch
+        if "lm3_gates_pass" in sp_df.columns:
+            is_d = sp_df["bilateral_lobe_symmetry"].apply(_parse_bool_val) if "bilateral_lobe_symmetry" in sp_df.columns else pd.Series(False, index=sp_df.index)
+            gp_f = is_d | pd.Series([_parse_bool_val(v, default=True) for v in sp_df["lm3_gates_pass"]], index=sp_df.index, dtype=bool)
+            if bool(gp_f.any()):
+                sp_df = sp_df[gp_f]
+        if zone_clean != "cauline" and "archetype_score" in sp_df.columns and len(sp_df) >= 5:
+            hi_arch = sp_df[pd.to_numeric(sp_df["archetype_score"], errors="coerce").fillna(0.85) >= 0.78]
+            if len(hi_arch) >= 3:
+                sp_df = hi_arch
         vm_col = sp_df["_valid_closed_mask"].astype(bool)
         sp_clean_df = sp_df[vm_col] if bool(vm_col.any()) else sp_df
 

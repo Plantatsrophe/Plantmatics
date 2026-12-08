@@ -1,4 +1,4 @@
-""" Focal-species and Eastern NA monograph synthesis helpers for Stage 6B historical infraspecific resurrection."""
+""" Focal-species and Eastern NA monograph synthesis helpers for Stage 6B infraspecific taxon and basionym audits."""
 
 from __future__ import annotations
 
@@ -8,16 +8,19 @@ from pathlib import Path
 import subprocess
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from scripts.analysis.fsus_botanical_priors import format_icn_italic_binomial_or_trinomial_with_author
 from scripts.analysis.fsus_key_formatter import (
     build_focal_sympatric_complex_fsus_key_md,
     build_monograph_genus_fsus_key_section,
     build_stage6_infraspecific_fsus_key_md,
 )
 from scripts.core.config import resolve_max_workers
+from scripts.core.step01_historical_protologue_specs import CURRENTLY_RECOGNIZED_INFRASPECIFIC_STATUS
 from scripts.pipeline.step07_focal_cohort_utils import NA_TOKENS, _read_csv_rows
 
 MONOGRAPH_INFRASPECIFIC_AUDIT_COLS: Tuple[str, ...] = (
-    "parent_species", "concept_id", "canonical_concept", "recommended_packera_var_name", "nomenclatural_action_needed",
+    "parent_species", "concept_id", "canonical_concept", "current_taxonomic_status",
+    "recommended_packera_var_name", "nomenclatural_action_needed",
     "publication_year", "anchor_mode", "physical_only_status", "n_physical_sheets", "n_physical_otus", "n_topotype_otus",
     "n_cand_anchors", "n_ss_anchors", "n_sympatric_unlabeled", "n_type_vouchers", "cand_oof_recall", "ss_oof_recall",
     "min_group_oof_recall", "fertile_min_oof_recall", "mahalanobis_d", "conformal_singleton_sep_rate", "zj_multivar_tol_sep",
@@ -34,10 +37,83 @@ MONOGRAPH_ANNOTATION_LEDGER_COLS: Tuple[str, ...] = (
     "conformal_mahal_d2", "conformal_threshold_90", "stateProvince", "county",
 )
 
+_SPECIES_VERDICTS = frozenset({"Resurrect_as_Distinct_Species", "Elevate_to_Distinct_Species"})
+_VARIETY_VERDICTS = frozenset({"Retain_Recognized_Variety", "Resurrect_as_Valid_Variety", "Recognize_Valid_Variety"})
+_SYNONYM_VERDICTS = frozenset({"Retain_in_Synonymy", "Reduce_to_Synonymy"})
+_VERDICT_GLOSS: Dict[str, str] = {
+    "Elevate_to_Distinct_Species": "promote recognized variety to species",
+    "Resurrect_as_Distinct_Species": "restore historical name as species",
+    "Retain_Recognized_Variety": "keep current varietal rank",
+    "Resurrect_as_Valid_Variety": "restore historical name as variety",
+    "Recognize_Valid_Variety": "recognize as valid variety",
+    "Reduce_to_Synonymy": "demote into synonymy of typical parent",
+    "Retain_in_Synonymy": "keep in synonymy",
+    "Data_Deficient_Maintain_Current_Status": "keep current status; needs more vouchers",
+    "Data_Deficient_Needs_Types_or_Topotypes": "needs types or topotypes",
+}
+
 
 def _nz_im(val: Any) -> str:
     s = str(val or "").strip()
     return "" if s.upper() in NA_TOKENS else s
+
+
+def _resolve_status_and_verdict(row: Mapping[str, Any]) -> Tuple[str, str, bool]:
+    """Return `(current_taxonomic_status, normalized_verdict, is_currently_recognized)`."""
+    cur_st = _nz_im(row.get("current_taxonomic_status"))
+    if not cur_st:
+        par = _nz_im(row.get("parent_species"))
+        cid = _nz_im(row.get("concept_id"))
+        ep = cid.split("__", 1)[1].strip().lower() if "__" in cid else ""
+        if not ep:
+            can_toks = _nz_im(row.get("canonical_concept")).split()
+            ep = can_toks[-1].lower() if can_toks else ""
+        cur_st = CURRENTLY_RECOGNIZED_INFRASPECIFIC_STATUS.get((par, ep), "Historical_Synonym")
+    is_cur = cur_st.startswith("Currently_Recognized")
+    v = _nz_im(row.get("taxonomic_verdict"))
+    if is_cur:
+        v = {
+            "Resurrect_as_Distinct_Species": "Elevate_to_Distinct_Species",
+            "Recognize_Valid_Variety": "Retain_Recognized_Variety",
+            "Resurrect_as_Valid_Variety": "Retain_Recognized_Variety",
+            "Retain_in_Synonymy": "Reduce_to_Synonymy",
+            "Data_Deficient_Needs_Types_or_Topotypes": "Data_Deficient_Maintain_Current_Status",
+        }.get(v, v)
+    elif v == "Recognize_Valid_Variety":
+        v = "Resurrect_as_Valid_Variety"
+    return cur_st, v, is_cur
+
+
+def _format_current_status_md(cur_st: str) -> str:
+    if cur_st == "Currently_Recognized_Subspecies":
+        return "Currently Recognized Subspecies"
+    if cur_st.startswith("Currently_Recognized"):
+        return "Currently Recognized Variety"
+    return "Historical Synonym"
+
+
+def _format_verdict_md(verdict: str, merged_into: str = "", pending_dna: bool = False, short_pending: bool = False) -> str:
+    mrg_clean = _nz_im(merged_into)
+    if mrg_clean and verdict in _SYNONYM_VERDICTS:
+        mrg_fmt = format_icn_italic_binomial_or_trinomial_with_author(mrg_clean)
+        action = f"merge into {mrg_fmt}" if verdict == "Reduce_to_Synonymy" else f"merged into {mrg_fmt}"
+        txt = f"`{verdict}` ({action})"
+    else:
+        gloss = _VERDICT_GLOSS.get(verdict, "")
+        txt = f"`{verdict}` ({gloss})" if gloss else f"`{verdict}`"
+    if pending_dna:
+        txt += " [Pending DNA]" if short_pending else " [Pending DNA for Species]"
+    return txt
+
+
+def _audit_sort_key(row: Mapping[str, Any]) -> Tuple[int, int, str]:
+    _, _, is_cur = _resolve_status_and_verdict(row)
+    yr_raw = _nz_im(row.get("publication_year"))
+    try:
+        yr = int(float(yr_raw)) if yr_raw else 9999
+    except ValueError:
+        yr = 9999
+    return (0 if is_cur else 1, yr, _nz_im(row.get("canonical_concept")).lower())
 
 
 def compute_stage6_aligned_verdict_text(
@@ -50,52 +126,78 @@ def compute_stage6_aligned_verdict_text(
     n_purged_sheets: int,
 ) -> str:
     """Build a Stage 6A + Stage 6B consistent `Bottom-Line Call` sentence in first-person empirical prose."""
-    res_sp = [
-        _nz_im(r.get("recommended_packera_var_name")) or _nz_im(r.get("canonical_concept"))
-        for r in s6b_audit_rows
-        if _nz_im(r.get("taxonomic_verdict")) == "Resurrect_as_Distinct_Species"
-    ]
-    val_vars = [
-        _nz_im(r.get("recommended_packera_var_name")) or _nz_im(r.get("canonical_concept"))
-        for r in s6b_audit_rows
-        if _nz_im(r.get("taxonomic_verdict")) == "Recognize_Valid_Variety"
-    ]
+    elev_sp: List[str] = []
+    res_sp: List[str] = []
+    ret_vars: List[str] = []
+    res_vars: List[str] = []
+    red_vars: List[str] = []
+    for r in sorted(s6b_audit_rows, key=_audit_sort_key):
+        _, v, _ = _resolve_status_and_verdict(r)
+        nm_raw = _nz_im(r.get("canonical_concept")) or _nz_im(r.get("recommended_packera_var_name"))
+        nm_fmt = format_icn_italic_binomial_or_trinomial_with_author(nm_raw)
+        if v == "Elevate_to_Distinct_Species":
+            elev_sp.append(nm_fmt)
+        elif v == "Resurrect_as_Distinct_Species":
+            res_sp.append(nm_fmt)
+        elif v == "Retain_Recognized_Variety":
+            ret_vars.append(nm_fmt)
+        elif v in {"Resurrect_as_Valid_Variety", "Recognize_Valid_Variety"}:
+            res_vars.append(nm_fmt)
+        elif v == "Reduce_to_Synonymy":
+            red_vars.append(nm_fmt)
+
     s6a_ranks = {_nz_im(r.get("recommended_rank")) for r in s6_diag_rows}
     has_s6a_sub = bool(
         s6a_ranks & {"Distinct_Species_Candidate", "Formal_Subspecies_or_Variety", "Allopatric_Disjunct_Lineage"}
     )
+    red_tail = ""
+    if red_vars:
+        v_word = "variety" if len(red_vars) == 1 else "varieties"
+        pron = "it" if len(red_vars) == 1 else "them"
+        red_tail = (
+            f" {len(red_vars)} currently recognized {v_word} ({'; '.join(red_vars)}) failed the morphological "
+            f"diagnosability gate, so I recommend reducing {pron} to synonymy under typical *{focal_std}*."
+        )
 
-    if res_sp:
-        joined = "; ".join(f"*{x}*" for x in res_sp)
+    if elev_sp or res_sp:
+        sp_bits: List[str] = []
+        if elev_sp:
+            sp_bits.append(f"elevate {len(elev_sp)} currently recognized {'variety' if len(elev_sp) == 1 else 'varieties'} to species rank ({'; '.join(elev_sp)})")
+        if res_sp:
+            sp_bits.append(f"resurrect {len(res_sp)} distinct species from historical synonymy ({'; '.join(res_sp)})")
         return (
-            f"I found empirical support to resurrect {len(res_sp)} distinct species from *{focal_std}* "
-            f"({joined}), supported by spatially blocked Mondrian conformal diagnosability and reproductive isolation."
+            f"I found empirical support to {' and '.join(sp_bits)} within *{focal_std}*, "
+            f"backed by spatially blocked Mondrian conformal diagnosability and reproductive isolation.{red_tail}"
         )
     if int(s3.get("n_cohesive_cryptic_otus") or 0) > 0:
         return (
             f"I detected a candidate cryptic lineage inside *{focal_std}* ({s3['n_cohesive_cryptic_otus']} purified "
-            f"plants in shape K = {s3.get('gmm_optimal_k') or 'N/A'}) that separates cleanly from the type baseline."
+            f"plants in shape K = {s3.get('gmm_optimal_k') or 'N/A'}) that separates cleanly from the type baseline.{red_tail}"
         )
-    if val_vars:
-        joined_v = "; ".join(f"*{x}*" for x in val_vars)
+    if ret_vars or res_vars:
+        v_bits: List[str] = []
+        if ret_vars:
+            v_bits.append(f"confirms {len(ret_vars)} currently recognized {'variety' if len(ret_vars) == 1 else 'varieties'} ({'; '.join(ret_vars)})")
+        if res_vars:
+            v_bits.append(f"supports resurrecting {len(res_vars)} historical {'variety' if len(res_vars) == 1 else 'varieties'} ({'; '.join(res_vars)})")
         return (
-            f"*{focal_std}* holds together as one species while supporting {len(val_vars)} validated historical "
-            f"{'variety' if len(val_vars) == 1 else 'varieties'} ({joined_v}) under spatially blocked Mondrian conformal and non-clinal diagnosability with niche cohesion."
+            f"*{focal_std}* holds together as one species and {' while it '.join(v_bits)} "
+            f"under spatially blocked Mondrian conformal and non-clinal diagnosability with niche cohesion.{red_tail}"
         )
     if has_s6a_sub:
         return (
             f"*{focal_std}* holds together as one species while partitioning internally into diagnosable habitat "
-            f"or geographic lineages in Stage 6 (shape K = {s3.get('gmm_optimal_k') or 1})."
+            f"or geographic lineages in Stage 6 (shape K = {s3.get('gmm_optimal_k') or 1}).{red_tail}"
         )
     if not s6_diag_rows and int(s3.get("n_subspecies_ecotype") or 0) > 0:
         return (
             f"*{focal_std}* holds together as one species with candidate ecological substructure "
-            f"({s3['n_subspecies_ecotype']} Stage 3 ecotype plants; shape K = {s3.get('gmm_optimal_k') or 1})."
+            f"({s3['n_subspecies_ecotype']} Stage 3 ecotype plants; shape K = {s3.get('gmm_optimal_k') or 1}).{red_tail}"
         )
     return (
-        f"*{focal_std}* resolves as one cohesive species without diagnosable varieties after I removed "
+        f"*{focal_std}* resolves as one cohesive species without empirically diagnosable varieties after I removed "
         f"{n_purged_otus} misidentified plants ({n_purged_sheets} full sheets) prior to Stage 3 "
-        f"(shape K = {s3.get('gmm_optimal_k') or 1}; cryptic species = 0)."
+        f"(shape K = {s3.get('gmm_optimal_k') or 1}; cryptic species = 0).{red_tail}"
     )
 
 
@@ -105,7 +207,7 @@ def build_focal_stage6b_markdown_section(
     s6_rep_dir: Optional[Path],
     section_num: int,
 ) -> Tuple[List[str], List[Dict[str, str]]]:
-    """Render per-species Stage 6B historical resurrection audit table, varietal key, and forma summary."""
+    """Render per-species Stage 6B infraspecific taxon and historical basionym audit table, key, and forma summary."""
     if s6_rep_dir is None or not s6_rep_dir.is_dir():
         return [], []
     audit_p = s6_rep_dir / "historical_infraspecific_audit.csv"
@@ -132,35 +234,42 @@ def build_focal_stage6b_markdown_section(
 
     lines: List[str] = [
         "",
-        f"## {section_num}. Historical Infraspecific and Basionym Resurrection Audit",
+        f"## {section_num}. Infraspecific Taxon and Historical Basionym Audit",
         "",
     ]
     if audit_rows:
         lines.extend([
-            "| Historical Concept | Recommended *Packera* Combination | ICN Action | Anchor Mode (Phys / Cand / SS) | Min OOF Recall | Soil D_edaph | Taxonomic Verdict |",
-            "| :--- | :--- | :--- | :--- | ---: | ---: | :--- |",
+            "I tested both currently recognized varieties and historically synonymized names against the typical (*sensu stricto*) baseline under the same spatially blocked Mondrian conformal and non-clinal morphological gates. "
+            "For currently recognized varieties, `Retain_Recognized_Variety` confirms the existing varietal rank and `Elevate_to_Distinct_Species` promotes it to species rank, whereas `Reduce_to_Synonymy` recommends demoting the variety into synonymy under the typical parent and `Data_Deficient_Maintain_Current_Status` leaves current recognition unchanged until more vouchers are sampled. "
+            "For historical synonyms, `Resurrect_as_Valid_Variety` or `Resurrect_as_Distinct_Species` restores the name, whereas `Retain_in_Synonymy` keeps it lumped and `Data_Deficient_Needs_Types_or_Topotypes` flags concepts that need additional types or topotypes.",
+            "",
+            "| Evaluated Taxon | Current Status | Recommended *Packera* Combination | ICN Action | Anchor Mode (Phys / Cand / SS) | Min OOF Recall | Soil D_edaph | Empirical Verdict |",
+            "| :--- | :--- | :--- | :--- | :--- | ---: | ---: | :--- |",
         ])
-        for r in audit_rows:
-            pend = " [Pending DNA for Species]" if _nz_im(r.get("candidate_species_pending_dna")).upper() == "TRUE" else ""
-            mrg = (
-                f" (merged into {r['merged_into_priority_concept']})"
-                if _nz_im(r.get("merged_into_priority_concept"))
-                else ""
+        for r in sorted(audit_rows, key=_audit_sort_key):
+            cur_st, verdict, _ = _resolve_status_and_verdict(r)
+            can_fmt = format_icn_italic_binomial_or_trinomial_with_author(r.get("canonical_concept", ""))
+            rec_fmt = format_icn_italic_binomial_or_trinomial_with_author(r.get("recommended_packera_var_name", ""))
+            v_cell = _format_verdict_md(
+                verdict,
+                merged_into=str(r.get("merged_into_priority_concept") or ""),
+                pending_dna=(_nz_im(r.get("candidate_species_pending_dna")).upper() == "TRUE"),
             )
             lines.append(
-                f"| *{r.get('canonical_concept', '')}* | *{r.get('recommended_packera_var_name', '')}* | "
+                f"| {can_fmt} | {_format_current_status_md(cur_st)} | {rec_fmt} | "
                 f"`{r.get('nomenclatural_action_needed', 'N/A')}` | `{r.get('anchor_mode', '')}` "
                 f"({r.get('n_physical_sheets') or r.get('n_physical_otus') or 0} / {r.get('n_cand_anchors', 0)} / {r.get('n_ss_anchors', 0)}) | "
-                f"{r.get('min_group_oof_recall') or 'N/A'} | {r.get('d_edaph') or 'N/A'} | "
-                f"`{r.get('taxonomic_verdict', '')}`{pend}{mrg} |"
+                f"{r.get('min_group_oof_recall') or 'N/A'} | {r.get('d_edaph') or 'N/A'} | {v_cell} |"
             )
     if key_md:
         lines.extend(["", key_md])
     if forma_rows:
         lines.extend(["", "**Sporadic Botanical Formae Audited Separately:**", ""])
         for fr in forma_rows:
+            f_fmt = format_icn_italic_binomial_or_trinomial_with_author(fr.get("forma_name", ""))
+            b_fmt = format_icn_italic_binomial_or_trinomial_with_author(fr.get("basionym_name") or "recorded")
             lines.append(
-                f"* *{fr.get('forma_name', '')}* (basionym: *{fr.get('basionym_name') or 'recorded'}*; "
+                f"* {f_fmt} (basionym: {b_fmt}; "
                 f"cohort sheets = {fr.get('n_vouchers_in_cohort', 0)}, types = {fr.get('n_type_vouchers', 0)}): "
                 f"`{fr.get('polymorphism_disposition', '')}`."
             )
@@ -219,6 +328,10 @@ def compile_monograph_infraspecific_synthesis(
             all_det.extend(_read_csv_rows(d_csv))
 
     if all_audit:
+        for r in all_audit:
+            cur_st, norm_v, _ = _resolve_status_and_verdict(r)
+            r["current_taxonomic_status"] = cur_st
+            r["taxonomic_verdict"] = norm_v
         out_a = parent_dir / "Eastern_NA_Historical_Infraspecific_Audit.csv"
         tmp_a = out_a.with_suffix(".csv.tmp")
         with tmp_a.open("w", encoding="utf-8", newline="") as fh:
@@ -241,38 +354,53 @@ def compile_monograph_infraspecific_synthesis(
     if not all_audit:
         return [], [], ""
 
-    n_res = sum(1 for r in all_audit if _nz_im(r.get("taxonomic_verdict")) == "Resurrect_as_Distinct_Species")
-    n_var = sum(1 for r in all_audit if _nz_im(r.get("taxonomic_verdict")) == "Recognize_Valid_Variety")
-    n_syn = sum(1 for r in all_audit if _nz_im(r.get("taxonomic_verdict")) == "Retain_in_Synonymy")
-    n_def = sum(1 for r in all_audit if _nz_im(r.get("taxonomic_verdict")) == "Data_Deficient_Needs_Types_or_Topotypes")
+    cur_rows = [r for r in all_audit if _resolve_status_and_verdict(r)[2]]
+    hist_rows = [r for r in all_audit if not _resolve_status_and_verdict(r)[2]]
+    n_elev = sum(1 for r in cur_rows if _resolve_status_and_verdict(r)[1] == "Elevate_to_Distinct_Species")
+    n_ret_var = sum(1 for r in cur_rows if _resolve_status_and_verdict(r)[1] == "Retain_Recognized_Variety")
+    n_red_syn = sum(1 for r in cur_rows if _resolve_status_and_verdict(r)[1] == "Reduce_to_Synonymy")
+    n_cur_dd = sum(1 for r in cur_rows if _resolve_status_and_verdict(r)[1] == "Data_Deficient_Maintain_Current_Status")
+    n_res_sp = sum(1 for r in hist_rows if _resolve_status_and_verdict(r)[1] == "Resurrect_as_Distinct_Species")
+    n_res_var = sum(1 for r in hist_rows if _resolve_status_and_verdict(r)[1] == "Resurrect_as_Valid_Variety")
+    n_ret_syn = sum(1 for r in hist_rows if _resolve_status_and_verdict(r)[1] == "Retain_in_Synonymy")
+    n_hist_dd = sum(1 for r in hist_rows if _resolve_status_and_verdict(r)[1] == "Data_Deficient_Needs_Types_or_Topotypes")
 
     md = [
         "",
-        "## 4. Genus-Wide Historical Infraspecific and Basionym Resurrection Audit",
+        "## 4. Genus-Wide Infraspecific Taxon and Historical Basionym Audit",
         "",
-        f"I evaluated {len(all_audit)} historical varieties and heterotypic basionyms across the qualifying Eastern North American species: "
-        f"{n_res} qualified for full species resurrection, {n_var} validated as distinct varieties under spatially blocked Mondrian conformal and non-clinal diagnosability, "
-        f"{n_syn} were retained in synonymy, and {n_def} remained data-deficient pending physical type loans "
+        f"I evaluated {len(cur_rows)} currently recognized varieties and {len(hist_rows)} historical synonyms across the qualifying Eastern North American species. "
+        f"Among currently recognized varieties, {n_elev} qualified for elevation to species rank and {n_ret_var} held varietal rank under spatially blocked Mondrian conformal and non-clinal diagnosability, "
+        f"whereas {n_red_syn} failed diagnosability (recommended to reduce to synonymy under the typical parent) and {n_cur_dd} lacked enough vouchers to test (maintain current status). "
+        f"Among historical synonyms, {n_res_sp} qualified for species resurrection and {n_res_var} qualified for varietal resurrection, "
+        f"whereas {n_ret_syn} remained in synonymy and {n_hist_dd} remained data-deficient until physical types or topotypes are sampled "
         f"(high-confidence curatorial PU determinations generated = {len(all_det)}).",
         "",
     ]
-    active_hits = [
-        r for r in all_audit
-        if _nz_im(r.get("taxonomic_verdict")) in {"Resurrect_as_Distinct_Species", "Recognize_Valid_Variety", "Retain_in_Synonymy"}
-    ]
+    eval_verdicts = _SPECIES_VERDICTS | _VARIETY_VERDICTS | _SYNONYM_VERDICTS
+    active_hits = sorted(
+        [r for r in all_audit if _resolve_status_and_verdict(r)[2] or _resolve_status_and_verdict(r)[1] in eval_verdicts],
+        key=lambda r: (_resolve_status_and_verdict(r)[2] is False, _nz_im(r.get("parent_species")).lower(), _audit_sort_key(r)),
+    )
     if active_hits:
         md.extend([
-            "| Parent Species | Recommended *Packera* Taxon | ICN Status | Anchor Mode (Cand / SS) | Min OOF Recall | Soil D_edaph | Taxonomic Verdict |",
-            "| :--- | :--- | :--- | :--- | ---: | ---: | :--- |",
+            "| Parent Species | Current Status | Recommended *Packera* Taxon | ICN Status | Anchor Mode (Cand / SS) | Min OOF Recall | Soil D_edaph | Empirical Verdict |",
+            "| :--- | :--- | :--- | :--- | :--- | ---: | ---: | :--- |",
         ])
         for r in active_hits:
-            pend = " [Pending DNA]" if _nz_im(r.get("candidate_species_pending_dna")).upper() == "TRUE" else ""
+            cur_st, verdict, _ = _resolve_status_and_verdict(r)
+            rec_fmt = format_icn_italic_binomial_or_trinomial_with_author(r.get("recommended_packera_var_name", ""))
+            v_cell = _format_verdict_md(
+                verdict,
+                merged_into=str(r.get("merged_into_priority_concept") or ""),
+                pending_dna=(_nz_im(r.get("candidate_species_pending_dna")).upper() == "TRUE"),
+                short_pending=True,
+            )
             md.append(
-                f"| *{r.get('parent_species', '')}* | *{r.get('recommended_packera_var_name', '')}* | "
+                f"| *{r.get('parent_species', '')}* | {_format_current_status_md(cur_st)} | {rec_fmt} | "
                 f"`{r.get('nomenclatural_action_needed', '')}` | `{r.get('anchor_mode', '')}` "
                 f"({r.get('n_cand_anchors', 0)} / {r.get('n_ss_anchors', 0)}) | "
-                f"{r.get('min_group_oof_recall') or 'N/A'} | {r.get('d_edaph') or 'N/A'} | "
-                f"`{r.get('taxonomic_verdict', '')}`{pend} |"
+                f"{r.get('min_group_oof_recall') or 'N/A'} | {r.get('d_edaph') or 'N/A'} | {v_cell} |"
             )
     genus_key_md = build_monograph_genus_fsus_key_section(
         parent_dir, [{"species": sp, "subdir": sl} for sp, sl in species_slugs], all_audit

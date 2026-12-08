@@ -34,14 +34,18 @@ PACKERA_TREATMENT_FILLED_SHAPES <- c(
 }
 
 .select_montage_taxa_07a <- function(df, active_taxa, min_n = 5L, max_taxa = 20L, min_groups = 3L) {
-  tx_c <- active_taxa[!(active_taxa %in% c("Unknown", "Unassigned", "Packera sp", "Packera sp.", "Packera sp. nov."))]
+  tx_c <- active_taxa[!(active_taxa %in% c("Unknown", "Unassigned", "Packera sp", "Packera sp."))]
   if (length(tx_c) == 0L) return(character(0))
   tab_t <- table(factor(df$plot_group[df$plot_group %in% tx_c], levels = tx_c))
   tab_t <- tab_t[tab_t > 0L]
   keep <- names(tab_t)[as.integer(tab_t) >= as.integer(min_n)]
   if (length(keep) < as.integer(min_groups)) keep <- names(tab_t)
   if (length(keep) > as.integer(max_taxa)) keep <- names(utils::head(sort(tab_t[keep], decreasing = TRUE), as.integer(max_taxa)))
-  sort(keep)
+  is_spn <- grepl("sp\\.[[:space:]]*nov", keep, ignore.case = TRUE)
+  c(sort(keep[!is_spn]), sort(keep[is_spn]))
+}
+.montage_ncol_07a <- function(n_tx, ncol_max = 5L) {
+  if (n_tx >= 11L && n_tx <= 15L) min(as.integer(ncol_max), 5L) else if (n_tx == 16L) 4L else min(as.integer(ncol_max), max(3L, ceiling(sqrt(n_tx))))
 }
 
 build_step07a_shared_call_legend_gg <- function(call_levels, show_type_note = TRUE) {
@@ -125,7 +129,7 @@ build_step07a_morph_montage_gg <- function(sub_m, active_taxa, x_lbl, y_lbl, nco
   cnt_m <- table(dm$plot_group)
   is_nonlatin <- any(grepl("^(Morphotype|Ecotype|Complex|Cluster|Deme)", keep_tx))
   dm$taxon_strip <- factor(.fmt_montage_taxon_strip_07a(dm$plot_group, cnt_m, as_plotmath = !is_nonlatin), levels = .fmt_montage_taxon_strip_07a(keep_tx, cnt_m, as_plotmath = !is_nonlatin))
-  ncol_use <- min(as.integer(ncol_max), max(3L, ceiling(sqrt(length(keep_tx)))))
+  ncol_use <- .montage_ncol_07a(length(keep_tx), ncol_max = ncol_max)
   n_rows <- as.integer(ceiling(length(keep_tx) / ncol_use))
   bg_genus <- data.frame(mx = dm$mx, my = dm$my)
   if (nrow(bg_genus) > 2200L) bg_genus <- bg_genus[unique(round(seq(1L, nrow(bg_genus), length.out = 2200L))), , drop = FALSE]
@@ -142,7 +146,7 @@ build_step07a_morph_montage_gg <- function(sub_m, active_taxa, x_lbl, y_lbl, nco
   }
   if (!is.null(dm_conf) && nrow(dm_conf) > 0L) p <- p + ggplot2::geom_point(data = dm_conf, ggplot2::aes(x = .data$mx, y = .data$my, fill = .data$treatment_call, shape = .data$treatment_call), size = 1.05, stroke = 0.22, alpha = 0.28, color = "#1E3A5F", inherit.aes = FALSE, show.legend = FALSE)
   if (nrow(dm_nonconf) > 0L) p <- p + ggplot2::geom_point(data = dm_nonconf, ggplot2::aes(x = .data$mx, y = .data$my, fill = .data$treatment_call, shape = .data$treatment_call), size = 1.65, stroke = 0.34, alpha = 0.90, color = "#111827", inherit.aes = FALSE, show.legend = FALSE)
-  p <- .overlay_faceted_types_07a(p, dm, "mx", "my", show_uncertain = FALSE)
+  p <- .overlay_faceted_types_07a(p, dm, "mx", "my", show_uncertain = FALSE, sz_scale = 0.72)
   xlims_m <- robust_quantile_limits_r(dm$mx, probs = c(0.01, 0.99), pad_frac = 0.08)
   ylims_m <- robust_quantile_limits_r(dm$my, probs = c(0.01, 0.99), pad_frac = 0.08)
   if (!is.null(xlims_m) && !is.null(ylims_m)) p <- p + ggplot2::coord_cartesian(xlim = xlims_m, ylim = ylims_m)
@@ -173,7 +177,7 @@ build_step07a_map_montage_gg <- function(pts_g, pts_unc, m_ctx, active_taxa, map
   strip_lvls <- .fmt_montage_taxon_strip_07a(keep_tx, cnt_g, as_plotmath = !is_nonlatin)
   if (nrow(pg) > 0L) pg$taxon_strip <- factor(.fmt_montage_taxon_strip_07a(pg$plot_group, cnt_g, as_plotmath = !is_nonlatin), levels = strip_lvls)
   if (nrow(pu) > 0L) pu$taxon_strip <- factor(.fmt_montage_taxon_strip_07a(pu$plot_group, cnt_g, as_plotmath = !is_nonlatin), levels = strip_lvls)
-  ncol_use <- if (isTRUE(inline_duo)) min(2L, length(keep_tx)) else min(as.integer(ncol_max), max(3L, ceiling(sqrt(length(keep_tx)))))
+  ncol_use <- if (isTRUE(inline_duo)) min(2L, length(keep_tx)) else .montage_ncol_07a(length(keep_tx), ncol_max = ncol_max)
   n_rows <- as.integer(ceiling(length(keep_tx) / ncol_use))
 
   sf_pair <- if (isTRUE(m_ctx$projected) && exists(".get_cached_na_sf", mode = "function")) .get_cached_na_sf(m_ctx$crs) else if (isTRUE(m_ctx$projected) && exists("load_canonical_na_sf", mode = "function")) load_canonical_na_sf(m_ctx$crs) else list(land = NULL, states = NULL)
@@ -185,7 +189,8 @@ build_step07a_map_montage_gg <- function(pts_g, pts_unc, m_ctx, active_taxa, map
       if (is.null(s) || is.null(m_ctx$bbox_proj)) return(s)
       px <- 0.12 * as.numeric(m_ctx$bbox_proj["xmax"] - m_ctx$bbox_proj["xmin"]); py <- 0.12 * as.numeric(m_ctx$bbox_proj["ymax"] - m_ctx$bbox_proj["ymin"])
       cbb <- c(xmin = as.numeric(m_ctx$bbox_proj["xmin"]) - px, ymin = as.numeric(m_ctx$bbox_proj["ymin"]) - py, xmax = as.numeric(m_ctx$bbox_proj["xmax"]) + px, ymax = as.numeric(m_ctx$bbox_proj["ymax"]) + py)
-      tryCatch(suppressWarnings(sf::st_crop(s, cbb)), error = function(e) s)
+      tol_m <- if (isTRUE(inline_duo)) 2500 else 6500
+      tryCatch({ g <- suppressWarnings(sf::st_simplify(sf::st_crop(s, cbb), preserveTopology = FALSE, dTolerance = tol_m)); g[!sf::st_is_empty(g), , drop = FALSE] }, error = function(e) tryCatch(suppressWarnings(sf::st_crop(s, cbb)), error = function(e2) s))
     }
     adm_c <- crp_m(adm_sf); lk_c <- crp_m(sf_pair$lakes); ld_c <- crp_m(sf_pair$land)
     if (!is.null(adm_c) && length(sf::st_geometry(adm_c)) > 0L) pm <- pm + ggplot2::geom_sf(data = adm_c, fill = "#FAFAF8", color = "#CBD5E1", linewidth = lw_b, inherit.aes = FALSE)
@@ -216,7 +221,7 @@ build_step07a_map_montage_gg <- function(pts_g, pts_unc, m_ctx, active_taxa, map
   }
   cm2 <- intersect(names(pg), names(pu))
   pt_t <- if (nrow(pg) > 0L && nrow(pu) > 0L) rbind(pg[, cm2, drop = FALSE], pu[, cm2, drop = FALSE]) else if (nrow(pu) > 0L) pu else pg
-  pm <- .overlay_faceted_types_07a(pm, pt_t, "map_x", "map_y", show_uncertain = TRUE, sz_scale = if (isTRUE(inline_duo)) 1.08 else 1.0)
+  pm <- .overlay_faceted_types_07a(pm, pt_t, "map_x", "map_y", show_uncertain = TRUE, sz_scale = if (isTRUE(inline_duo)) 0.96 else 0.72)
   if (isTRUE(m_ctx$projected) && !is.null(m_ctx$bbox_proj)) {
     bb <- m_ctx$bbox_proj; sx <- as.numeric(bb["xmax"] - bb["xmin"]); sy <- as.numeric(bb["ymax"] - bb["ymin"])
     if (is.finite(sx) && is.finite(sy) && sx > 0 && sy > 0) {

@@ -32,6 +32,10 @@ from scripts.core.step01_exsiccatae_fingerprint import resolve_gold_exsiccatae_c
 from scripts.core.step01_historical_infraspecific_utils import extract_voucher_historical_concept_links
 from scripts.core.taxonomy_authority import stratify_duplicates
 from scripts.data_prep.build_historical_infraspecific_registry import build_genus_historical_registry_from_db
+from scripts.pipeline.step07_infraspecific_monograph_utils import (
+    build_focal_stage6b_markdown_section,
+    compute_stage6_aligned_verdict_text,
+)
 from scripts.tests._r_session import figures_enabled, run_warm_r_cmd
 from scripts.tests._sqlite_test_fixtures import open_cloned_test_db
 
@@ -120,9 +124,13 @@ class TestHistoricalInfraspecificRegistryAndParser(unittest.TestCase):
                 replace_voucher_historical_concepts(conn, vhc)
 
                 c_by_id = {c["concept_id"]: c for c in concepts}
-                # Pure forma vs basionym-backed forma
+                # Pure forma vs basionym-backed forma + current vs historical status differentiation
                 self.assertEqual(c_by_id["packera_aurea__ecoronatus"]["concept_eval_tier"], "Sporadic_Forma_Polymorphism")
                 self.assertEqual(c_by_id["packera_dubia__alabamensis"]["concept_eval_tier"], "Full_Resurrection_Test")
+                self.assertEqual(c_by_id["packera_paupercula__savannarum"]["current_taxonomic_status"], "Currently_Recognized_Variety")
+                self.assertEqual(c_by_id["packera_paupercula__appalachiana"]["current_taxonomic_status"], "Currently_Recognized_Variety")
+                self.assertEqual(c_by_id["packera_paupercula__balsamitae"]["current_taxonomic_status"], "Historical_Synonym")
+                self.assertEqual(c_by_id["packera_dubia__alabamensis"]["current_taxonomic_status"], "Historical_Synonym")
                 # Replaced homotypic synonym Senecio tomentosus must NOT become a candidate segregate of Packera dubia
                 self.assertNotIn("packera_dubia__tomentosa", c_by_id)
                 self.assertNotIn("packera_dubia__tomentosus", c_by_id)
@@ -179,6 +187,59 @@ class TestHistoricalInfraspecificRegistryAndParser(unittest.TestCase):
         ])
         self.assertEqual((best_tx, multi_g), ("Packera paupercula", False))
 
+    def test_stage6b_markdown_differentiates_currently_recognized_vs_historical_varieties(self) -> None:
+        import csv
+
+        with tempfile.TemporaryDirectory(prefix="stage6b_md_") as td:
+            rep_dir = Path(td) / "06_lineage_diagnosability" / "outputs" / "reports"
+            rep_dir.mkdir(parents=True, exist_ok=True)
+            rows = [
+                {
+                    "parent_species": "Packera paupercula", "concept_id": "packera_paupercula__balsamitae",
+                    "canonical_concept": "Packera paupercula var. balsamitae", "current_taxonomic_status": "Historical_Synonym",
+                    "recommended_packera_var_name": "Packera paupercula var. balsamitae (Muhl. ex Willd.) Mohlenbr.",
+                    "nomenclatural_action_needed": "Existing_Packera_Comb_Available", "publication_year": "1803",
+                    "anchor_mode": "Physical_Types_and_Slips", "n_physical_sheets": "126", "n_cand_anchors": "172",
+                    "n_ss_anchors": "484", "min_group_oof_recall": "0", "d_edaph": "0.516",
+                    "taxonomic_verdict": "Retain_in_Synonymy",
+                },
+                {
+                    "parent_species": "Packera paupercula", "concept_id": "packera_paupercula__appalachiana",
+                    "canonical_concept": "Packera paupercula var. appalachiana", "current_taxonomic_status": "Currently_Recognized_Variety",
+                    "recommended_packera_var_name": "Packera paupercula var. appalachiana A.M.Mahoney",
+                    "nomenclatural_action_needed": "Existing_Packera_Comb_Available", "publication_year": "2008",
+                    "anchor_mode": "Physical_Types_and_Slips", "n_physical_sheets": "28", "n_cand_anchors": "36",
+                    "n_ss_anchors": "607", "min_group_oof_recall": "0.0556", "d_edaph": "",
+                    "taxonomic_verdict": "Reduce_to_Synonymy",
+                },
+                {
+                    "parent_species": "Packera paupercula", "concept_id": "packera_paupercula__flavovirens",
+                    "canonical_concept": "Packera paupercula var. flavovirens", "current_taxonomic_status": "Historical_Synonym",
+                    "recommended_packera_var_name": "Packera paupercula var. flavovirens",
+                    "nomenclatural_action_needed": "Requires_Packera_Comb_Nov", "publication_year": "1900",
+                    "anchor_mode": "Physical_Under_8", "n_physical_sheets": "1", "n_cand_anchors": "1",
+                    "n_ss_anchors": "623", "min_group_oof_recall": "", "d_edaph": "",
+                    "taxonomic_verdict": "Data_Deficient_Needs_Types_or_Topotypes",
+                },
+            ]
+            with (rep_dir / "historical_infraspecific_audit.csv").open("w", encoding="utf-8", newline="") as fh:
+                w = csv.DictWriter(fh, fieldnames=list(rows[0].keys()))
+                w.writeheader()
+                w.writerows(rows)
+            lines, parsed = build_focal_stage6b_markdown_section(focal_std="Packera paupercula", s6_rep_dir=rep_dir, section_num=4)
+            md_txt = "\n".join(lines)
+            self.assertIn("Currently Recognized Variety", md_txt)
+            self.assertIn("Historical Synonym", md_txt)
+            self.assertIn("`Reduce_to_Synonymy` (demote into synonymy of typical parent)", md_txt)
+            self.assertIn("`Retain_in_Synonymy` (keep in synonymy)", md_txt)
+            self.assertLess(md_txt.index("var. *appalachiana*"), md_txt.index("var. *balsamitae*"))
+            call_txt = compute_stage6_aligned_verdict_text(
+                focal_std="Packera paupercula", s3={"gmm_optimal_k": 1, "n_cohesive_cryptic_otus": 0, "n_subspecies_ecotype": 0},
+                s6_diag_rows=[], s6b_audit_rows=parsed, n_purged_otus=10, n_purged_sheets=5,
+            )
+            self.assertIn("1 currently recognized variety", call_txt)
+            self.assertIn("reducing it to synonymy", call_txt)
+
 
 _WARM_R_STAGE6B_CODE = r"""
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
@@ -215,7 +276,7 @@ con <- DBI::dbConnect(RSQLite::SQLite(), db_file)
 DBI::dbExecute(con, "CREATE TABLE vouchers (catalogNumber TEXT PRIMARY KEY, species_standardized TEXT, qc_status TEXT, type_status TEXT, decimalLongitude REAL, determiner_tier TEXT);")
 DBI::dbExecute(con, "CREATE TABLE historical_infraspecific_concepts (
   concept_id TEXT PRIMARY KEY, parent_species TEXT, canonical_concept TEXT, epithet_key TEXT,
-  original_rank TEXT, concept_eval_tier TEXT, basionym_name TEXT, publication_year INTEGER,
+  original_rank TEXT, concept_eval_tier TEXT, current_taxonomic_status TEXT, basionym_name TEXT, publication_year INTEGER,
   recommended_packera_var_name TEXT, nomenclatural_action_needed TEXT, synonyms_json TEXT,
   synonym_regex_posix TEXT, type_catalog_numbers TEXT, locus_classicus_state TEXT,
   locus_classicus_counties TEXT, locus_classicus_lat REAL, locus_classicus_lon REAL,
@@ -287,6 +348,7 @@ c_tbl <- data.frame(
   epithet_key = c("alpha", "beta", "beta_young", "gamma", "ecoronata"),
   original_rank = c("species_basionym", "var.", "var.", "var.", "f."),
   concept_eval_tier = c(rep("Full_Resurrection_Test", 4L), "Sporadic_Forma_Polymorphism"),
+  current_taxonomic_status = c("Historical_Synonym", "Currently_Recognized_Variety", "Currently_Recognized_Variety", "Historical_Synonym", "Historical_Synonym"),
   basionym_name = c("Senecio alpha", "Packera testtaxon var. beta", "Packera testtaxon var. beta_young", "Senecio gamma", "Senecio testtaxon f. ecoronata"),
   publication_year = c(1898L, 1902L, 2006L, 1930L, 1945L),
   recommended_packera_var_name = c("Packera testtaxon var. alpha", "Packera testtaxon var. beta", "Packera testtaxon var. beta_young", "Packera testtaxon var. gamma", "Packera testtaxon f. ecoronata"),
@@ -377,12 +439,12 @@ class TestWarmRStage06BResurrectionEngine(unittest.TestCase):
     def test_four_tier_verdicts_priority_merge_stage6a_unification_and_outputs(self) -> None:
         v = self.res["verdicts"]
         self.assertEqual(v["packera_testtaxon__alpha"], "Resurrect_as_Distinct_Species")
-        self.assertEqual(v["packera_testtaxon__beta"], "Recognize_Valid_Variety")
+        self.assertEqual(v["packera_testtaxon__beta"], "Retain_Recognized_Variety")
         self.assertTrue(self.res["pending_dna"]["packera_testtaxon__beta"])
-        # Younger sister variety (2006) merges into elder 1902 variety by ICN priority
-        self.assertEqual(v["packera_testtaxon__beta_young"], "Retain_in_Synonymy")
+        # Younger currently recognized sister variety (2006) merges into elder 1902 variety by ICN priority -> Reduce_to_Synonymy
+        self.assertEqual(v["packera_testtaxon__beta_young"], "Reduce_to_Synonymy")
         self.assertEqual(self.res["merged_into"]["packera_testtaxon__beta_young"], "Packera testtaxon var. beta")
-        # Plastic synonym fails 75% rule & niche shift
+        # Historical plastic synonym fails 75% rule & niche shift -> Retain_in_Synonymy
         self.assertEqual(v["packera_testtaxon__gamma"], "Retain_in_Synonymy")
         # Unsupervised Stage 6A ecotypes adopt validated Stage 6B ICN names
         self.assertTrue(nz := bool(self.res["matched_6a"]["packera_testtaxon__beta"]))

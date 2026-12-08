@@ -139,7 +139,16 @@ add_phylo_support_and_scalebar_gg <- function(p, tr_u, dx, yp, nt, tot, max_x, s
         if (nrow(lo_df) > 0L) p <- p + ggplot2::geom_point(data = lo_df, ggplot2::aes(x = .data$x, y = .data$y), shape = 21L, size = 1.9, fill = "#94A3B8", color = "#334155", stroke = 0.45, inherit.aes = FALSE, show.legend = FALSE)
         if (nrow(hi_df) > 0L) p <- p + ggplot2::geom_point(data = hi_df, ggplot2::aes(x = .data$x, y = .data$y), shape = 21L, size = 2.15, fill = "#0F172A", color = "white", stroke = 0.35, inherit.aes = FALSE, show.legend = FALSE)
         txt_df <- if (nrow(nd_df) > 18L) nd_df[nd_df$val >= hi_cut, , drop = FALSE] else nd_df
-        if (nrow(txt_df) > 0L) p <- p + ggplot2::geom_text(data = txt_df, ggplot2::aes(x = .data$x, y = .data$y, label = .data$lbl), hjust = 1.18, vjust = -0.40, size = 2.45, color = "#334155", inherit.aes = FALSE)
+        if (nrow(txt_df) > 1L) {
+          txt_df <- txt_df[order(-txt_df$val, -txt_df$y), , drop = FALSE]
+          keep_t <- logical(nrow(txt_df)); px_k <- numeric(0); py_k <- numeric(0)
+          for (ti in seq_len(nrow(txt_df))) {
+            cl_hit <- length(px_k) > 0L && any(abs(txt_df$x[ti] - px_k) < 0.09 * max_x & abs(txt_df$y[ti] - py_k) < 0.85)
+            if (!cl_hit) { keep_t[ti] <- TRUE; px_k <- c(px_k, txt_df$x[ti]); py_k <- c(py_k, txt_df$y[ti]) }
+          }
+          txt_df <- txt_df[keep_t, , drop = FALSE]
+        }
+        if (nrow(txt_df) > 0L) p <- p + ggplot2::geom_label(data = txt_df, ggplot2::aes(x = .data$x, y = .data$y, label = .data$lbl), hjust = 1.25, vjust = -0.35, size = 2.40, color = "#1E293B", fill = grDevices::adjustcolor("white", alpha.f = 0.86), linewidth = 0, label.padding = grid::unit(0.04, "lines"), inherit.aes = FALSE)
       }
     }
   }
@@ -185,17 +194,26 @@ build_cytonuclear_tanglegram_06c <- function(sids, nuc, cp, its, waxy, disc, tit
   d_l$y_r <- stats::setNames(rev(seq_len(nrow(d_l))), d_l$sid[ord_r])[d_l$sid]
 
   fmt_short <- function(v) abbreviate_icn_taxon(v, abbreviate_genus = TRUE)
-  d_l$lbl_l <- paste0(fmt_short(d_l$nuc), " [", d_l$sid, "]")
+  fmt_l_expr <- function(tx, sid) {
+    s_tx <- trimws(gsub("'", "", as.character(tx)))
+    if (exists("promote_display_nothospecies_r", mode = "function")) s_tx <- promote_display_nothospecies_r(s_tx)
+    sid_c <- gsub("'", "", as.character(sid))
+    if (grepl("sp\\.[[:space:]]*nov", s_tx, ignore.case = TRUE)) return(sprintf("paste(italic('P.'), ' %s [%s]')", trimws(sub("^(Packera|P\\.)[[:space:]]+", "", s_tx)), sid_c))
+    if (grepl("^(Packera|P\\.)[[:space:]]+\u00d7[[:space:]]*", s_tx)) return(sprintf("paste(italic('P.'), ' \u00d7', italic('%s'), ' [%s]')", sub("^(Packera|P\\.)[[:space:]]+\u00d7[[:space:]]*", "", s_tx), sid_c))
+    sprintf("paste(italic('%s'), ' [%s]')", sub("^Packera[[:space:]]+", "P. ", s_tx), sid_c)
+  }
+  d_l$expr_l <- mapply(fmt_l_expr, d_l$nuc, d_l$sid, USE.NAMES = FALSE)
   cp_grps <- do.call(rbind, lapply(split(d_l, d_l$cp), function(g) {
     data.frame(cp = g$cp[1L], ymin = min(g$y_r) - 0.32, ymax = max(g$y_r) + 0.32, ymid = mean(g$y_r),
                lbl = fmt_short(g$cp[1L]), stringsAsFactors = FALSE)
   }))
-  cp_grps$expr_lbl <- format_icn_repel_plotmath_vec(cp_grps$lbl, bold_latin = TRUE)
+  cp_grps$expr_lbl <- format_icn_repel_plotmath_vec(cp_grps$lbl, bold_all = FALSE)
 
-  chk_stat <- function(val, ref) ifelse(is.na(val), "Unplaced", ifelse(val == ref, "Concordant", "Plastid / Locus Capture"))
+  st_lvls <- c("Concordant", "Plastid / Locus Capture", "Unplaced")
+  chk_stat <- function(val, ref) factor(ifelse(is.na(val), "Unplaced", ifelse(val == ref, "Concordant", "Plastid / Locus Capture")), levels = st_lvls)
   its_df <- data.frame(x = 1.62, y = d_l$y_r, status = chk_stat(d_l$its, d_l$nuc), stringsAsFactors = FALSE)
   wx_df <- data.frame(x = 1.76, y = d_l$y_r, status = chk_stat(d_l$waxy, d_l$nuc), stringsAsFactors = FALSE)
-  d_l$link_status <- ifelse(d_l$cp == "Unplaced cpDNA", "Unplaced", ifelse(d_l$is_cap, "Plastid / Locus Capture", "Concordant"))
+  d_l$link_status <- factor(ifelse(d_l$cp == "Unplaced cpDNA", "Unplaced", ifelse(d_l$is_cap, "Plastid / Locus Capture", "Concordant")), levels = st_lvls)
 
   hdr_df <- data.frame(x = c(0.0, 1.0, 1.62, 1.76), y = nrow(d_l) + 1.15,
                        lbl = c("Nuclear Lineage", "Plastome (cpDNA)", "ITS", "waxy"),
@@ -208,16 +226,17 @@ build_cytonuclear_tanglegram_06c <- function(sids, nuc, cp, its, waxy, disc, tit
     ggplot2::geom_segment(ggplot2::aes(x = 0.03, xend = 0.97, y = .data$y_l, yend = .data$y_r, color = .data$link_status, linewidth = .data$link_status, alpha = .data$link_status)) +
     ggplot2::geom_point(ggplot2::aes(x = 0.03, y = .data$y_l, color = .data$link_status), shape = 21L, fill = "white", size = 2.1, stroke = 0.9) +
     ggplot2::geom_point(ggplot2::aes(x = 0.97, y = .data$y_r, color = .data$link_status), shape = 21L, fill = "white", size = 2.1, stroke = 0.9) +
-    ggplot2::geom_text(ggplot2::aes(x = -0.01, y = .data$y_l, label = .data$lbl_l), hjust = 1.0, size = txt_sz, color = "#0F172A") +
+    ggplot2::geom_text(ggplot2::aes(x = -0.01, y = .data$y_l, label = .data$expr_l), parse = TRUE, hjust = 1.0, size = txt_sz, color = "#0F172A") +
     ggplot2::geom_segment(data = cp_grps, ggplot2::aes(x = 1.02, xend = 1.02, y = .data$ymin, yend = .data$ymax), color = "#334155", linewidth = 1.1, inherit.aes = FALSE) +
     ggplot2::geom_text(data = cp_grps, ggplot2::aes(x = 1.05, y = .data$ymid, label = .data$expr_lbl), parse = TRUE, hjust = 0.0, size = txt_sz + 0.15, color = "#0F172A", inherit.aes = FALSE) +
-    ggplot2::geom_tile(data = its_df, ggplot2::aes(x = .data$x, y = .data$y, fill = .data$status), width = 0.11, height = 0.78, color = "white", linewidth = 0.3, inherit.aes = FALSE) +
-    ggplot2::geom_tile(data = wx_df, ggplot2::aes(x = .data$x, y = .data$y, fill = .data$status), width = 0.11, height = 0.78, color = "white", linewidth = 0.3, inherit.aes = FALSE) +
+    ggplot2::geom_tile(data = its_df, ggplot2::aes(x = .data$x, y = .data$y, fill = .data$status), width = 0.11, height = 0.78, color = "white", linewidth = 0.3, inherit.aes = FALSE, show.legend = TRUE) +
+    ggplot2::geom_tile(data = wx_df, ggplot2::aes(x = .data$x, y = .data$y, fill = .data$status), width = 0.11, height = 0.78, color = "white", linewidth = 0.3, inherit.aes = FALSE, show.legend = FALSE) +
     ggplot2::geom_text(data = hdr_df, ggplot2::aes(x = .data$x, y = .data$y, label = .data$lbl, hjust = .data$hj), fontface = "bold", size = 2.95, color = "#1E293B", inherit.aes = FALSE) +
-    ggplot2::scale_color_manual(values = c("Concordant" = "#009E73", "Plastid / Locus Capture" = "#D55E00", "Unplaced" = "#CBD5E1"), guide = "none") +
-    ggplot2::scale_fill_manual(values = c("Concordant" = "#009E73", "Plastid / Locus Capture" = "#D55E00", "Unplaced" = "#E2E8F0"), name = "Cytonuclear Status") +
-    ggplot2::scale_linewidth_manual(values = c("Concordant" = 0.65, "Plastid / Locus Capture" = 1.15, "Unplaced" = 0.40), guide = "none") +
-    ggplot2::scale_alpha_manual(values = c("Concordant" = 0.55, "Plastid / Locus Capture" = 0.94, "Unplaced" = 0.35), guide = "none") +
+    ggplot2::scale_color_manual(values = c("Concordant" = "#009E73", "Plastid / Locus Capture" = "#D55E00", "Unplaced" = "#CBD5E1"), drop = FALSE, guide = "none") +
+    ggplot2::scale_fill_manual(values = c("Concordant" = "#009E73", "Plastid / Locus Capture" = "#D55E00", "Unplaced" = "#E2E8F0"), drop = FALSE, name = "Cytonuclear Status") +
+    ggplot2::guides(fill = ggplot2::guide_legend(override.aes = list(fill = c("#009E73", "#D55E00", "#E2E8F0"), color = "#FFFFFF"))) +
+    ggplot2::scale_linewidth_manual(values = c("Concordant" = 0.65, "Plastid / Locus Capture" = 1.15, "Unplaced" = 0.40), drop = FALSE, guide = "none") +
+    ggplot2::scale_alpha_manual(values = c("Concordant" = 0.55, "Plastid / Locus Capture" = 0.94, "Unplaced" = 0.35), drop = FALSE, guide = "none") +
     ggplot2::coord_cartesian(xlim = c(-0.92, 1.88), ylim = c(0.3, nrow(d_l) + 1.65), clip = "off") +
     theme_packera_pub(base_size = 10.8) +
     ggplot2::theme(
