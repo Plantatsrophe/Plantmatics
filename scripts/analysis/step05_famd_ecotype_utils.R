@@ -14,15 +14,19 @@ if (!exists("assign_contiguous_spatial_kmeans_blocks", mode = "function")) {
 
 generate_descriptive_ecotype_label <- function(df_sub, k_idx = 1L) {
   med_num <- function(cn) { if (!(cn %in% names(df_sub))) return(NA_real_); v <- suppressWarnings(as.numeric(df_sub[[cn]])); v <- v[is.finite(v)]; if (length(v) == 0L) NA_real_ else stats::median(v) }
+  q25_num <- function(cn) { if (!(cn %in% names(df_sub))) return(NA_real_); v <- suppressWarnings(as.numeric(df_sub[[cn]])); v <- v[is.finite(v)]; if (length(v) == 0L) NA_real_ else as.numeric(stats::quantile(v, 0.25, names = FALSE)) }
+  q75_num <- function(cn) { if (!(cn %in% names(df_sub))) return(NA_real_); v <- suppressWarnings(as.numeric(df_sub[[cn]])); v <- v[is.finite(v)]; if (length(v) == 0L) NA_real_ else as.numeric(stats::quantile(v, 0.75, names = FALSE)) }
   mode_chr <- function(cn) { if (!(cn %in% names(df_sub))) return(""); v <- trimws(as.character(df_sub[[cn]])); v <- v[!is.na(v) & nzchar(v) & !(tolower(v) %in% c("unknown", "unknown_lithology", "na"))]; if (length(v) == 0L) "" else names(sort(table(v), decreasing = TRUE))[1L] }
   lith <- mode_chr("sgmc_lithology_class")
   lith_tok <- if (grepl("Ultramafic", lith)) "Ultramafic" else if (grepl("Mafic", lith)) "Mafic" else if (grepl("Carbonate", lith)) "Calcareous" else if (grepl("Felsic", lith)) "Felsic" else if (grepl("Siliciclastic", lith)) "Siliciclastic" else if (grepl("Unconsolidated", lith)) "Unconsolidated" else "Mixed"
-  bd <- med_num("fine_bedrock_depth_cm"); ro <- med_num("ssurgo_rock_outcrop_pct"); elev <- med_num("elevation_m"); sand <- med_num("fine_soil_sand"); silt <- med_num("soil_silt_pct")
+  bd <- med_num("fine_bedrock_depth_cm"); ro <- med_num("ssurgo_rock_outcrop_pct"); lith_idx <- med_num("lithic_outcrop_index"); q75_li <- q75_num("lithic_outcrop_index"); elev <- med_num("elevation_m"); q25_el <- q25_num("elevation_m"); sand <- med_num("fine_soil_sand"); silt <- med_num("soil_silt_pct")
   bio18 <- med_num("bio18_precip_warmest_qtr"); bio5 <- med_num("bio5_max_temp_warmest_month"); bio6 <- med_num("bio6_min_temp_coldest_month"); lat_m <- med_num("decimalLatitude"); lon_m <- med_num("decimalLongitude")
   is_wet <- if ("is_nwi_wetland" %in% names(df_sub)) mean(!is.na(df_sub$is_nwi_wetland) & toupper(as.character(df_sub$is_nwi_wetland)) %in% c("TRUE", "T", "1", "1.0")) >= 0.45 else grepl("Palustrine|Riverine|Lacustrine|Estuarine", mode_chr("nwi_wetland_system"))
   is_silt_prairie <- is.finite(silt) && silt >= 45.0 && (!is.finite(bd) || bd >= 55.0)
-  is_out <- !is_silt_prairie && ((is.finite(bd) && bd <= 60.0) || (is.finite(ro) && ro >= 15.0) || ("is_rock_outcrop" %in% names(df_sub) && mean(!is.na(df_sub$is_rock_outcrop) & toupper(as.character(df_sub$is_rock_outcrop)) %in% c("TRUE", "T", "1", "1.0")) >= 0.35))
-  sub_tok <- if (is_out && is.finite(elev) && elev >= 120.0) "Lithic_Upland" else if (is_out) "Lithic_Outcrop"
+  ro_frac <- if ("is_rock_outcrop" %in% names(df_sub)) mean(!is.na(df_sub$is_rock_outcrop) & toupper(as.character(df_sub$is_rock_outcrop)) %in% c("TRUE", "T", "1", "1.0")) else 0.0
+  up_el <- is.finite(elev) && elev >= 120.0 && (!is.finite(q25_el) || q25_el >= 60.0)
+  is_out <- !is_silt_prairie && ((is.finite(bd) && bd <= 100.0) || (is.finite(ro) && ro >= 15.0) || (is.finite(lith_idx) && lith_idx >= 0.25) || (ro_frac >= 0.50) || (up_el && is.finite(q75_li) && q75_li >= 0.55))
+  sub_tok <- if (is_out && up_el) "Lithic_Upland" else if (is_out) "Lithic_Outcrop"
     else if (is_silt_prairie) { if ((is.finite(lon_m) && lon_m <= -87.0) || (is.finite(bio5) && bio5 >= 32.5 && is.finite(bio18) && bio18 <= 345.0)) "Silty_Prairie_Plains" else "Silty_Loam_Upland" }
     else if (is_wet) {
       if ((is.finite(silt) && silt >= 35.0) || (is.finite(lon_m) && lon_m <= -87.0)) "Warm_Prairie_Loam_Basin"
@@ -33,7 +37,7 @@ generate_descriptive_ecotype_label <- function(df_sub, k_idx = 1L) {
       if ((is.finite(lat_m) && lat_m >= 34.5) || (is.finite(bio6) && bio6 <= 1.5)) "MidAtlantic_Coastal_Sand" else if (is.finite(lon_m) && lon_m <= -85.5) "Gulf_Coastal_Sand" else "SE_Atlantic_Deep_Sand"
     } else if (is.finite(silt) && silt >= 34.0 && (!is.finite(bio18) || bio18 <= 335.0)) "Subhumid_Silty_Plains"
     else if (is.finite(bio5) && bio5 >= 33.0 && is.finite(bio18) && bio18 <= 310.0) "Warm_Subhumid_Plains"
-    else if (is.finite(elev) && elev >= 220.0) "Montane_Upland" else if (is.finite(sand) && sand >= 60.0) "Deep_Sand" else "Mesic_Matrix"
+    else if (is.finite(elev) && elev >= 550.0) "Montane_Upland" else if (is.finite(elev) && elev >= 180.0) "Piedmont_Upland" else if (is.finite(sand) && sand >= 60.0) "Deep_Sand" else "Mesic_Matrix"
   sprintf("Ecotype_%d_%s_%s", as.integer(k_idx), lith_tok, sub_tok)
 }
 
@@ -118,7 +122,8 @@ discover_famd_gmm_ecotypes <- function(
 
   lat_v <- if ("latitude" %in% names(df)) suppressWarnings(as.numeric(df$latitude)) else if ("decimalLatitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLatitude)) else rep(NA_real_, n)
   lon_v <- if ("longitude" %in% names(df)) suppressWarnings(as.numeric(df$longitude)) else if ("decimalLongitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLongitude)) else rep(NA_real_, n)
-  elev_v <- if ("elevation_m" %in% names(df)) suppressWarnings(as.numeric(df$elevation_m)) else rep(NA_real_, n)
+  elev_v <- if ("elevation_m" %in% names(df)) suppressWarnings(as.numeric(df$elevation_m)) else if ("elevation" %in% names(df)) suppressWarnings(as.numeric(df$elevation)) else rep(NA_real_, n)
+  if (!("log_elevation_m" %in% names(df)) && any(is.finite(elev_v))) df$log_elevation_m <- ifelse(is.finite(elev_v), log1p(pmax(0.0, elev_v)), NA_real_)
   is_nov_famd <- rep(FALSE, n)
   if ("concept_synonymy_status" %in% names(df)) is_nov_famd <- is_nov_famd | (!is.na(df$concept_synonymy_status) & trimws(as.character(df$concept_synonymy_status)) == "Putative_Novel_Query")
   if ("species_standardized" %in% names(df)) is_nov_famd <- is_nov_famd | (!is.na(df$species_standardized) & grepl("^Packera[[:space:]]+sp\\.?[[:space:]]+nov\\.?$", trimws(as.character(df$species_standardized)), ignore.case = TRUE))
@@ -135,12 +140,12 @@ discover_famd_gmm_ecotypes <- function(
   # Strictly continuous pedo-geochemical & hydro-topographic substrate features (zero CHELSA bio1..bio19, zero categorical SGMC/outcrop/habitat_text)
   sub_core <- c("fine_soil_ph", "ilr_texture_1", "ilr_texture_2", "fine_soil_cec", "fine_cfvo_pct",
                 "fine_bedrock_depth_cm", "lithic_outcrop_index", "wetland_seepage_index", "log_soil_om", "topo_tri_500m",
-                "topo_elev_range_500m", "topo_slope_deg", "topo_twi_30m", "ssurgo_rock_outcrop_pct", "ssurgo_aws_0_50cm",
+                "topo_elev_range_500m", "log_elevation_m", "topo_slope_deg", "topo_twi_30m", "ssurgo_rock_outcrop_pct", "ssurgo_aws_0_50cm",
                 "log_ca_mg_molar", "soil_ultramafic_ni_cr_index", "soil_ca_pct", "soil_mg_pct")
   tex_fb <- if (!any(c("ilr_texture_1", "ilr_texture_2") %in% names(df))) c("fine_soil_sand", "fine_soil_clay", "soil_silt_pct") else character(0)
   allow_sub <- c(sub_core, tex_fb)
   in_sub <- if (is.null(num_cols) || length(num_cols) == 0L) allow_sub else intersect(unique(c(num_cols, allow_sub)), allow_sub)
-  cand_num <- intersect(in_sub[!grepl("^(bio[0-9]*|summer_moisture_|maritime_continentality_|elev|doy|delta_doy|hopkins_)", in_sub, ignore.case = TRUE)], names(df))
+  cand_num <- intersect(in_sub[!grepl("^(bio[0-9]*|summer_moisture_|maritime_continentality_|elevation($|_)|doy|delta_doy|hopkins_)", in_sub, ignore.case = TRUE)], names(df))
   sub_g <- df[idx_geo, , drop = FALSE]
   keep_num <- cand_num[vapply(cand_num, function(cc) {
     v <- suppressWarnings(as.numeric(sub_g[[cc]])); f <- is.finite(v)
@@ -159,13 +164,18 @@ discover_famd_gmm_ecotypes <- function(
   strata_g <- if (length(keep_cat) >= 1L) do.call(paste, c(lapply(cat_list, as.character), sep = "__")) else NULL
   prov_g <- if ("regional_group" %in% names(sub_g)) as.character(sub_g$regional_group) else NULL
   soil_chem_set <- c("fine_soil_ph", "ilr_texture_1", "ilr_texture_2", "fine_soil_cec", "fine_cfvo_pct", "fine_soil_sand", "fine_soil_clay", "soil_silt_pct", "log_soil_om", "log_ca_mg_molar", "soil_ultramafic_ni_cr_index", "soil_ca_pct", "soil_mg_pct")
-  X_mix <- data.frame(row.names = seq_len(nrow(sub_g)))
+  X_mix <- data.frame(row.names = seq_len(nrow(sub_g))); clamp_bounds <- list()
   for (cc in keep_num) {
     v <- suppressWarnings(as.numeric(sub_g[[cc]])); med <- stats::median(v[is.finite(v)], na.rm = TRUE)
     v[!is.finite(v)] <- if (is.finite(med)) med else 0.0
+    qs <- as.numeric(stats::quantile(v, c(0.025, 0.975), na.rm = TRUE, names = FALSE))
+    if (length(qs) == 2L && all(is.finite(qs)) && (qs[2L] - qs[1L]) > 1e-6) { v <- pmin(qs[2L], pmax(qs[1L], v)); clamp_bounds[[cc]] <- qs }
     if (cc %in% soil_chem_set) v <- .detrend_soil_chem_geo(v, lat_v[idx_geo], lon_v[idx_geo], elev_v[idx_geo], d_geo_km, strata_g, prov_g)
     X_mix[[cc]] <- v
   }
+  keep_num <- keep_num[vapply(keep_num, function(cc) is.finite(stats::sd(X_mix[[cc]])) && stats::sd(X_mix[[cc]]) > 1e-8, logical(1))]
+  if (length(keep_num) < 3L) return(fail_ret("Insufficient_Substrate_Predictors"))
+  X_mix <- X_mix[, keep_num, drop = FALSE]
   for (cc in keep_cat) X_mix[[cc]] <- cat_list[[cc]]
 
   m_res <- if (exists(".build_mixed_famd_or_pca_coords", mode = "function")) {
@@ -176,8 +186,9 @@ discover_famd_gmm_ecotypes <- function(
   }
   ord_coords <- m_res$coords; n_dims <- m_res$n_dims; var_nd <- m_res$var_nd
 
-  # Fit ellipsoidal mclust GMM over G = 1..max_k with parsimonious Delta-ICL elbow
+  # Fit Equal-Volume ellipsoidal mclust GMM over G = 1..max_k (prevents VEV/VVV outlier-halo sponge)
   suppressPackageStartupMessages(library(mclust))
+  eq_models <- c("EII", "EEI", "EEE", "EVI", "EVE", "EEV")
   k_cap <- min(as.integer(max_k), max(2L, as.integer(floor(nrow(sub_g) / 14L))))
   rng_exec <- function(s, ex) if (exists("with_preserved_rng_seed_r", mode = "function")) with_preserved_rng_seed_r(s, ex) else {
     had_s <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE); old_s <- if (had_s) get(".Random.seed", envir = .GlobalEnv, inherits = FALSE) else NULL
@@ -186,7 +197,8 @@ discover_famd_gmm_ecotypes <- function(
   }
   nw_gmm <- if (k_cap >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, k_cap) else 1L
   fit_g <- function(g) rng_exec(as.integer(seed) + as.integer(g), tryCatch({
-    bic_g <- mclust::mclustBIC(ord_coords, G = g, prior = mclust::priorControl(), verbose = FALSE)
+    bic_g <- tryCatch(mclust::mclustBIC(ord_coords, G = g, modelNames = eq_models, prior = mclust::priorControl(), verbose = FALSE), error = function(e) NULL)
+    if (is.null(bic_g) || !any(is.finite(bic_g))) bic_g <- mclust::mclustBIC(ord_coords, G = g, prior = mclust::priorControl(), verbose = FALSE)
     mclust::Mclust(ord_coords, x = bic_g, verbose = FALSE)
   }, error = function(e) NULL))
   fits <- if (nw_gmm > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(seq_len(k_cap), fit_g, mc.cores = nw_gmm, mc.preschedule = FALSE) else lapply(seq_len(k_cap), fit_g)
@@ -247,7 +259,7 @@ discover_famd_gmm_ecotypes <- function(
         .norm_suf <- function(c0) {
           s <- sub("^Ecotype_[0-9]+_[^_]+_", "", generate_descriptive_ecotype_label(sub_g[cl_cur == c0, , drop = FALSE], 1L))
           s <- sub("^(MidAtlantic|SE_Atlantic|Gulf|Southern|Warm)_", "", s)
-          s <- sub("^Coastal_Sand$", "Deep_Sand", s); sub("^(Coastal_Basin|Deep_Sand_Basin)$", "Wetland_Basin", s)
+          s <- sub("^(Montane|Piedmont)_Upland$", "Lithic_Upland", s); s <- sub("^Coastal_Sand$", "Deep_Sand", s); sub("^(Coastal_Basin|Deep_Sand_Basin)$", "Wetland_Basin", s)
         }
         sufs <- vapply(u_cl, .norm_suf, character(1)); best_gd <- 0.36
         for (a in seq_len(length(u_cl) - 1L)) for (b in seq(a + 1L, length(u_cl))) if (sufs[a] == sufs[b]) { gd_ab <- mean(gd_mat[cl_cur == u_cl[a], cl_cur == u_cl[b], drop = FALSE]); if (is.finite(gd_ab) && gd_ab < best_gd) { best_gd <- gd_ab; merge_pair <- c(u_cl[a], u_cl[b]) } }
@@ -266,9 +278,24 @@ discover_famd_gmm_ecotypes <- function(
   }
 
   u_fin <- sort(unique(cl_cur)); if (length(u_fin) < 2L) return(fail_ret("Collapsed_After_Overlap_Merge"))
-  cl_clean <- match(cl_cur, u_fin); K_fin <- length(u_fin); obs_delta_icl <- icls[g_sel] - icls[1L]
+  cl_clean <- match(cl_cur, u_fin); K_fin <- length(u_fin)
+  obs_delta_icl <- if (K_fin == g_sel) {
+    icls[g_sel] - icls[1L]
+  } else {
+    icl_m_k <- -Inf; z0_m <- mclust::unmap(cl_clean)
+    for (mn in eq_models) {
+      ms <- tryCatch(mclust::me(modelName = mn, data = ord_coords, z = z0_m), error = function(e) NULL)
+      es <- if (!is.null(ms) && !is.null(ms$parameters)) tryCatch(mclust::estep(modelName = mn, data = ord_coords, parameters = ms$parameters), error = function(e) NULL) else NULL
+      if (!is.null(es) && !is.null(es$loglik) && is.finite(es$loglik)) {
+        np_m <- mclust::nVarParams(mn, d = ncol(ord_coords), G = K_fin) + (K_fin - 1L) + K_fin * ncol(ord_coords)
+        im <- 2.0 * as.numeric(es$loglik) - as.numeric(np_m) * log(nrow(ord_coords)) + (if (!is.null(es$z) && is.matrix(es$z)) 2.0 * sum(es$z * log(pmax(es$z, 1e-300))) else 0.0)
+        if (is.finite(im) && im > icl_m_k) icl_m_k <- im
+      }
+    }
+    if (is.finite(icl_m_k)) icl_m_k - icls[1L] else icls[g_sel] - icls[1L]
+  }
   null_res <- if (exists("run_accessible_m_clustering_null", mode = "function")) {
-    run_accessible_m_clustering_null(ord_coords, cbind(lon_v[idx_geo], lat_v[idx_geo]), g_sel = K_fin, obs_delta_icl = obs_delta_icl, env_dir = env_dir, num_cols = keep_num, B = 39L, seed = seed)
+    run_accessible_m_clustering_null(ord_coords, cbind(lon_v[idx_geo], lat_v[idx_geo]), g_sel = K_fin, obs_delta_icl = obs_delta_icl, env_dir = env_dir, num_cols = keep_num, B = 39L, seed = seed, model_names = eq_models, clamp_bounds = clamp_bounds)
   } else list(delta_icl_obs = obs_delta_icl, delta_icl_q95 = 10.0, null_p = NA_real_, null_source = "Fallback_Threshold", passes = is.finite(obs_delta_icl) && obs_delta_icl > 10.0)
   if (!isTRUE(null_res$passes)) return(fail_ret(sprintf("Failed_Accessible_M_Null_DeltaICL=%.2f_Q95=%.2f", obs_delta_icl, ifelse(is.finite(null_res$delta_icl_q95), null_res$delta_icl_q95, NA_real_))))
   oof_bal <- .spatial_block_oof_ecotype_bal_acc(X_mix, cbind(lon_v[idx_geo], lat_v[idx_geo]), cl_clean, n_folds = 5L, seed = seed)

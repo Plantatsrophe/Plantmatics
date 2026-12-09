@@ -83,6 +83,7 @@ extract_derived_background_m_predictors <- function(bg_coords, pred_cols, env_di
   }
   req_cols <- unique(c(
     pred_cols,
+    if ("log_elevation_m" %in% pred_cols) c("elevation_m") else character(0),
     if ("summer_moisture_deficit_idx" %in% pred_cols) c("bio10_mean_temp_warmest_qtr", "bio14_precip_driest_month", "bio17_precip_driest_qtr") else character(0),
     if ("maritime_continentality_idx" %in% pred_cols) c("bio4_temp_seasonality", "bio6_min_temp_coldest_month", "bio2_mean_diurnal_range") else character(0),
     if ("wetland_seepage_index" %in% pred_cols) c("topo_twi_30m") else character(0)
@@ -121,12 +122,16 @@ extract_derived_background_m_predictors <- function(bg_coords, pred_cols, env_di
       rng <- range(tw[ok_t]); out_df$wetland_seepage_index[ok_t] <- round(pmin(1.0, pmax(0.0, 0.30 * (tw[ok_t] - rng[1L]) / max(rng[2L] - rng[1L], 1e-6))), 4)
     }
   }
+  if ("log_elevation_m" %in% pred_cols && "elevation_m" %in% names(out_df)) {
+    ev_b <- suppressWarnings(as.numeric(out_df$elevation_m))
+    out_df$log_elevation_m <- ifelse(is.finite(ev_b), log1p(pmax(0.0, ev_b)), NA_real_)
+  }
   keep_c <- intersect(pred_cols, names(out_df))
   avail <- keep_c[vapply(keep_c, function(cc) sum(is.finite(out_df[[cc]])) >= max(15L, as.integer(0.35 * n_b)), logical(1))]
   list(X_bg_df = out_df[, keep_c, drop = FALSE], sgmc_lithology_class = sgmc_vec, avail_cols = avail)
 }
 
-run_accessible_m_clustering_null <- function(ord_coords, coords_geo, g_sel, obs_delta_icl, env_dir = NULL, num_cols = character(0), B = 39L, seed = 42L) {
+run_accessible_m_clustering_null <- function(ord_coords, coords_geo, g_sel, obs_delta_icl, env_dir = NULL, num_cols = character(0), B = 39L, seed = 42L, model_names = NULL, clamp_bounds = NULL) {
   ord_coords <- as.matrix(ord_coords); n <- nrow(ord_coords); d <- ncol(ord_coords); g_sel <- max(2L, as.integer(g_sel))
   if (n < 16L || d < 1L || !requireNamespace("mclust", quietly = TRUE)) {
     return(list(delta_icl_obs = obs_delta_icl, delta_icl_q95 = NA_real_, null_p = NA_real_, null_source = "Unavailable", passes = FALSE))
@@ -138,9 +143,21 @@ run_accessible_m_clustering_null <- function(ord_coords, coords_geo, g_sel, obs_
   xy_obs <- .s05_project_xy_km(coords_geo); d_key <- paste0(floor(xy_obs[, 1L] / 10.0), "_", floor(xy_obs[, 2L] / 10.0))
   deme_sz <- as.integer(table(d_key)); u_dk <- unique(d_key); d_map <- match(d_key, u_dk)
   if (use_real_m) {
-    pca_m <- stats::prcomp(bm$X_bg, center = TRUE, scale. = TRUE); M_ord <- pca_m$x[, seq_len(min(d, ncol(pca_m$x))), drop = FALSE]
-    xy_m <- .s05_project_xy_km(bm$coords); null_src <- "Accessible_M_Spatial_Draws"
-  } else {
+    X_bg_c <- bm$X_bg
+    if (is.list(clamp_bounds) && length(clamp_bounds) > 0L && !is.null(colnames(X_bg_c))) {
+      for (cc in intersect(names(clamp_bounds), colnames(X_bg_c))) {
+        bd <- clamp_bounds[[cc]]
+        if (length(bd) >= 2L && all(is.finite(bd[1:2])) && bd[2L] > bd[1L]) X_bg_c[, cc] <- pmin(bd[2L], pmax(bd[1L], X_bg_c[, cc]))
+      }
+    }
+    keep_sd <- apply(X_bg_c, 2L, stats::sd) > 1e-8
+    X_bg_c <- X_bg_c[, keep_sd, drop = FALSE]
+    if (ncol(X_bg_c) >= 2L) {
+      pca_m <- stats::prcomp(X_bg_c, center = TRUE, scale. = TRUE); M_ord <- pca_m$x[, seq_len(min(d, ncol(pca_m$x))), drop = FALSE]
+      xy_m <- .s05_project_xy_km(bm$coords); null_src <- "Accessible_M_Spatial_Draws"
+    } else use_real_m <- FALSE
+  }
+  if (!use_real_m) {
     d_xy <- if (length(u_dk) <= 300L) cbind(as.numeric(tapply(xy_obs[, 1L], d_map, mean)), as.numeric(tapply(xy_obs[, 2L], d_map, mean))) else {
       dc <- .s05_kmeans_ordered(xy_obs, 250L, seed = seed); d_map <- dc; cbind(as.numeric(tapply(xy_obs[, 1L], d_map, mean)), as.numeric(tapply(xy_obs[, 2L], d_map, mean)))
     }
@@ -162,8 +179,8 @@ run_accessible_m_clustering_null <- function(ord_coords, coords_geo, g_sel, obs_
       t_sc <- sqrt(12.0 / pmax(stats::rchisq(n, df = 12.0), 1.0))
       sweep((sqrt(0.45) * Z_d + sqrt(0.55) * matrix(stats::rnorm(n * d), n, d)) %*% t(L_c), 1L, t_sc, "*")
     }
-    f1 <- tryCatch(mclust::Mclust(X_b, G = 1L, prior = mclust::priorControl(), verbose = FALSE), error = function(e) NULL)
-    fg <- tryCatch(mclust::Mclust(X_b, G = g_sel, prior = mclust::priorControl(), verbose = FALSE), error = function(e) NULL)
+    f1 <- tryCatch(mclust::Mclust(X_b, G = 1L, modelNames = model_names, prior = mclust::priorControl(), verbose = FALSE), error = function(e) NULL)
+    fg <- tryCatch(mclust::Mclust(X_b, G = g_sel, modelNames = model_names, prior = mclust::priorControl(), verbose = FALSE), error = function(e) NULL)
     if (is.null(f1) || is.null(fg)) return(0.0)
     i1 <- tryCatch(as.numeric(mclust::icl(f1))[1L], error = function(e) as.numeric(f1$bic))
     ig <- tryCatch(as.numeric(mclust::icl(fg))[1L], error = function(e) as.numeric(fg$bic))

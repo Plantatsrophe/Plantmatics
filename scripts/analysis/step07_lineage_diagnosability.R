@@ -67,9 +67,12 @@ adjudicate_lineage_ranks <- function(df, lin_res, oof_res, pair_df, key_df, foca
       morph_deme_perm_p = NA_real_, non_clinal_step_p = NA_real_, partial_lineage_eta2 = NA_real_,
       passes_conformal_diagnosability = FALSE,
       has_non_overlapping_key_trait = FALSE, median_soil_sand_pct = NA_real_, median_soil_ph = NA_real_,
-      median_lithic_outcrop_index = NA_real_, top_sep_axis1_name = ax1, top_sep_axis1_median = NA_real_,
+      median_lithic_outcrop_index = NA_real_, elevation_q10_q50_q90_m = NA_character_,
+      sgmc_dominant_lithology = NA_character_, sgmc_lithology_purity_pct = NA_real_,
+      top_sep_axis1_name = ax1, top_sep_axis1_median = NA_real_,
       top_sep_axis2_name = ax2, top_sep_axis2_median = NA_real_, min_d_edaph_vs_others = 1.0, min_gap_km_vs_others = 0.0,
-      median_coalescent_gdi = NA_real_, dominant_habitat_text_class = "Unrecorded", habitat_text_corroboration_pct = NA_real_,
+      median_coalescent_gdi = NA_real_, n_habitat_text_classified = 0L,
+      dominant_habitat_text_class = "Unrecorded", habitat_text_corroboration_pct = NA_real_,
       available_basionym = focal_taxon, recommended_rank = "Uniform_Single_Species", stringsAsFactors = FALSE
     ))
   }
@@ -77,6 +80,8 @@ adjudicate_lineage_ranks <- function(df, lin_res, oof_res, pair_df, key_df, foca
   sand_v <- if ("fine_soil_sand" %in% names(df)) suppressWarnings(as.numeric(df$fine_soil_sand)) else rep(NA_real_, nrow(df))
   ph_v <- if ("fine_soil_ph" %in% names(df)) suppressWarnings(as.numeric(df$fine_soil_ph)) else rep(NA_real_, nrow(df))
   lith_v <- if ("lithic_outcrop_index" %in% names(df)) suppressWarnings(as.numeric(df$lithic_outcrop_index)) else rep(NA_real_, nrow(df))
+  elev_v <- if ("elevation_m" %in% names(df)) suppressWarnings(as.numeric(df$elevation_m)) else if ("elevation" %in% names(df)) suppressWarnings(as.numeric(df$elevation)) else rep(NA_real_, nrow(df))
+  sgmc_v <- if ("sgmc_lithology_class" %in% names(df)) .nz_s06d(df$sgmc_lithology_class) else rep("", nrow(df))
   ax1_v <- if (nzchar(ax1) && (ax1 %in% names(df))) suppressWarnings(as.numeric(df[[ax1]])) else rep(NA_real_, nrow(df))
   ax2_v <- if (nzchar(ax2) && (ax2 %in% names(df))) suppressWarnings(as.numeric(df[[ax2]])) else rep(NA_real_, nrow(df))
   gdi_v <- if (exists("filter_intraspecific_gdi_vec_r", mode = "function")) filter_intraspecific_gdi_vec_r(df, lin_res$lineage, focal_taxon) else if ("coalescent_gdi" %in% names(df)) suppressWarnings(as.numeric(df$coalescent_gdi)) else rep(NA_real_, nrow(df))
@@ -167,6 +172,11 @@ adjudicate_lineage_ranks <- function(df, lin_res, oof_res, pair_df, key_df, foca
 
     rank_call <- if (g == ss_lin) "Sensu_Stricto_Typical_Lineage" else if (sp_gdi_ok && cg$pass_sp) "Distinct_Species_Candidate" else if ((!is_morph_fb || has_non_morph_bar) && cg$pass_var && eco_geo_ok) "Formal_Subspecies_or_Variety" else if (is.finite(min_gap) && min_gap >= 200.0) "Allopatric_Disjunct_Lineage (Morphologically_Overlapping)" else if (is.finite(min_de) && min_de < 0.45 && has_eco_corrob) "Ecotype_Pending_Genomics" else "Continuous_Intraspecific_Variant"
 
+    el_g <- elev_v[idx][is.finite(elev_v[idx])]
+    el_q_str <- if (length(el_g) > 0L) paste(round(as.numeric(stats::quantile(el_g, c(0.10, 0.50, 0.90), names = FALSE))), collapse = " / ") else NA_character_
+    sg_g <- sgmc_v[idx]; sg_g <- sg_g[nzchar(sg_g) & !(tolower(sg_g) %in% c("unknown", "unknown_lithology", "na"))]
+    dom_sg <- if (length(sg_g) > 0L) names(sort(table(sg_g), decreasing = TRUE))[1L] else NA_character_
+    sg_pur <- if (length(sg_g) > 0L) round(100.0 * sum(sg_g == dom_sg) / length(sg_g), 1) else NA_real_
     rows_out[[length(rows_out) + 1L]] <- data.frame(
       candidate_lineage = g, n_plants = length(idx), n_gold_silver = n_gs, global_oof_morph_accuracy = round(oof_res$global_oof_acc, 4),
       oof_morph_recall = round(rec_g, 4), reproductive_oof_morph_accuracy = if (is.finite(rep_acc_all)) round(rep_acc_all, 4) else NA_real_,
@@ -177,11 +187,12 @@ adjudicate_lineage_ranks <- function(df, lin_res, oof_res, pair_df, key_df, foca
       has_non_overlapping_key_trait = has_iqr_g, median_soil_sand_pct = if (any(is.finite(sand_v[idx]))) round(stats::median(sand_v[idx], na.rm = TRUE), 1) else NA_real_,
       median_soil_ph = if (any(is.finite(ph_v[idx]))) round(stats::median(ph_v[idx], na.rm = TRUE), 2) else NA_real_,
       median_lithic_outcrop_index = if (any(is.finite(lith_v[idx]))) round(stats::median(lith_v[idx], na.rm = TRUE), 4) else NA_real_,
+      elevation_q10_q50_q90_m = el_q_str, sgmc_dominant_lithology = dom_sg, sgmc_lithology_purity_pct = sg_pur,
       top_sep_axis1_name = ax1, top_sep_axis1_median = if (any(is.finite(ax1_v[idx]))) round(stats::median(ax1_v[idx], na.rm = TRUE), 3) else NA_real_,
       top_sep_axis2_name = ax2, top_sep_axis2_median = if (any(is.finite(ax2_v[idx]))) round(stats::median(ax2_v[idx], na.rm = TRUE), 3) else NA_real_,
       min_d_edaph_vs_others = if (is.finite(min_de)) round(min_de, 3) else NA_real_, min_gap_km_vs_others = if (is.finite(min_gap)) round(min_gap, 1) else 0.0,
-      median_coalescent_gdi = if (is.finite(med_gdi)) round(med_gdi, 4) else NA_real_, dominant_habitat_text_class = dom_ht,
-      habitat_text_corroboration_pct = ht_pct, available_basionym = bas_lbl, recommended_rank = rank_call, stringsAsFactors = FALSE
+      median_coalescent_gdi = if (is.finite(med_gdi)) round(med_gdi, 4) else NA_real_, n_habitat_text_classified = as.integer(length(ht_rec)),
+      dominant_habitat_text_class = dom_ht, habitat_text_corroboration_pct = ht_pct, available_basionym = bas_lbl, recommended_rank = rank_call, stringsAsFactors = FALSE
     )
   }
   do.call(rbind, rows_out)

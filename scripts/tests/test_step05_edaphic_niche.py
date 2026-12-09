@@ -173,9 +173,40 @@ class TestStep05EdaphicNiche(unittest.TestCase):
             urb_clean <- normalize_ssurgo_cols(data.frame(catalogNumber = c("DE1", "VA_W"), latitude = c(38.56, 36.77), longitude = c(-75.06, -76.16), musym = c("BuA", "W"), muname = c("Brockatonorton-Urban land complex, 0 to 2 percent slopes", "Water"), taxsuborder = c("", ""), taxgreatgroup = c("", ""), is_rock_outcrop = c(TRUE, FALSE), outcrop_class = c("Granitic flatrock", "Non-outcrop matrix"), ssurgo_rock_outcrop_pct = c(40, 0), ssurgo_lithic_series_pct = c(0, 0), ssurgo_bedrock_depth_cm = c(38, 200), ssurgo_sand_pct = c(75, 52), stringsAsFactors = FALSE))
             disj_lbl_w <- .resolve_dynamic_disjunct_sector_label(c(34.5, 35.0), c(-93.5, -94.0), c(35.0, 36.0), c(-79.0, -78.0), c("South_Central_Plains", "South_Central_Plains"), c("Piedmont", "Southeastern_Plains"))
             ens_max_v <- max(terra::values(terra::rast(file.path(sdm_o, "rasters", "sdm_packera_dubia_ensemble.tif"))), na.rm = TRUE)
+            set.seed(202613L)
+            df_halo <- data.frame(
+              catalogNumber = sprintf("HL_%03d", 1:84), species_standardized = "Packera dubia",
+              decimalLatitude = c(rnorm(18, 34.4, 0.4), rnorm(54, 35.2, 1.1), rnorm(12, 37.2, 0.5)),
+              decimalLongitude = c(rnorm(18, -82.2, 0.5), rnorm(54, -78.1, 0.8), rnorm(12, -76.2, 0.4)),
+              elevation_m = c(rnorm(18, 265, 35), rnorm(54, 12, 4), rnorm(12, 4, 2)),
+              topo_elev_range_500m = c(rnorm(18, 52, 10), rnorm(54, 5, 1.5), rnorm(12, 3, 1)),
+              topo_tri_500m = c(rnorm(18, 2.4, 0.3), rnorm(54, 0.28, 0.06), rnorm(12, 0.18, 0.05)),
+              topo_slope_deg = c(rnorm(18, 2.6, 0.4), rnorm(54, 0.38, 0.08), rnorm(12, 0.32, 0.08)),
+              fine_cfvo_pct = c(rnorm(18, 5.2, 0.8), rep(1.0, 66)),
+              fine_bedrock_depth_cm = c(rep(0, 12), rnorm(6, 170, 10), rep(200, 66)),
+              lithic_outcrop_index = c(rnorm(12, 0.86, 0.04), rnorm(6, 0.09, 0.02), rnorm(66, 0.02, 0.01)),
+              ssurgo_rock_outcrop_pct = c(rnorm(12, 85, 8), rep(0, 72)),
+              fine_soil_ph = c(rnorm(18, 5.4, 0.12), rnorm(54, 5.0, 0.10), rnorm(12, 4.9, 0.10)),
+              fine_soil_sand = c(rnorm(18, 55, 4), rnorm(54, 72, 4), rnorm(12, 60, 5)),
+              ilr_texture_1 = c(rnorm(18, 0.65, 0.15), rnorm(54, 1.45, 0.15), rnorm(12, 1.05, 0.18)),
+              fine_soil_cec = c(rnorm(18, 3.8, 0.6), rnorm(54, 7.2, 1.0), c(24, 28, 35, 22, 27, 38, 106, 25, 31, 23, 29, 26)),
+              log_soil_om = c(rnorm(18, 0.55, 0.15), rnorm(54, 1.02, 0.18), rnorm(12, 2.85, 0.25)),
+              sgmc_lithology_class = c(rep("Felsic_Granitic_Gneiss", 18), rep("Unconsolidated_Sedimentary", 66)),
+              is_edaphic_eligible_coord = TRUE, stringsAsFactors = FALSE
+            )
+            f_halo <- discover_famd_gmm_ecotypes(df_halo, seed = 42L)
+            df_2km <- data.frame(
+              catalogNumber = sprintf("BC_%02d", 1:26), species_standardized = "Packera serpenticola",
+              determiner_tier = "Tier_1_Gold", coordinateUncertaintyInMeters = 120.0,
+              latitude = 35.084 + rnorm(26, 0, 0.004), longitude = -83.616 + rnorm(26, 0, 0.004),
+              fine_soil_ph = c(rnorm(13, 4.8, 0.05), rnorm(13, 5.1, 0.05)),
+              topo_twi_30m = c(rnorm(13, 3.2, 0.2), rnorm(13, 10.8, 0.3)),
+              fine_bedrock_depth_cm = c(rnorm(13, 18, 3), rnorm(13, 65, 5)), stringsAsFactors = FALSE
+            )
+            r_2km <- resolve_analysis_group(df_2km, intraspecific_mode = TRUE, allow_unimodal_null = FALSE)
             res$famd <- list(
               hv_ok = hv$BC_nd < 0.25 && hv$Sorensen_HV < 0.25 && abs(hv$HV_Beta_Total - (hv$HV_Beta_Repl + hv$HV_Beta_Rich)) < 1e-3 && hv$HV_Beta_Repl > 0.50 && abs(round(ab_hv$BC_nd, 4) - hv$BC_nd) == 0.0 && abs(round(ab_hv$Mahal_D_nd, 3) - hv$Mahal_D_nd) == 0.0,
-              az_ok = all(is.na(f_az$labels[59:60])) && f_az$k_opt == 2L && f_az$metrics$spatial_oof_bal_acc >= 0.70 && min(table(f_az$labels)) >= 8L && length(f_az$metrics$cat_predictors) == 0L && f_un$k_opt == 1L && urb_clean$ssurgo_rock_outcrop_pct[1L] == 0.0 && is.na(urb_clean$ssurgo_bedrock_depth_cm[1L]) && !isTRUE(urb_clean$is_rock_outcrop[1L]) && is.na(urb_clean$ssurgo_sand_pct[2L]) && identical(disj_lbl_w, "Western_South_Central_Plains_Disjunct") && is.finite(ens_max_v) && ens_max_v > 0.15,
+              az_ok = all(is.na(f_az$labels[59:60])) && f_az$k_opt == 2L && f_az$metrics$spatial_oof_bal_acc >= 0.70 && min(table(f_az$labels)) >= 8L && length(f_az$metrics$cat_predictors) == 0L && f_un$k_opt == 1L && urb_clean$ssurgo_rock_outcrop_pct[1L] == 0.0 && is.na(urb_clean$ssurgo_bedrock_depth_cm[1L]) && !isTRUE(urb_clean$is_rock_outcrop[1L]) && is.na(urb_clean$ssurgo_sand_pct[2L]) && identical(disj_lbl_w, "Western_South_Central_Plains_Disjunct") && is.finite(ens_max_v) && ens_max_v > 0.15 && isTRUE(f_halo$accepted) && f_halo$k_opt == 2L && length(unique(f_halo$labels[1:18])) == 1L && !(unique(f_halo$labels[1:18]) %in% f_halo$labels[73:84]) && identical(unique(r_2km$analysis_group), "Packera serpenticola"),
               zero_leak_ok = ea$k_opt == 2L && eb$k_opt == 2L && identical(match(as.character(ea$labels), unique(as.character(ea$labels))), match(as.character(eb$labels), unique(as.character(eb$labels)))) && abs(mn1$delta_icl_q95 - mn4$delta_icl_q95) < 1e-12 && abs(mn1$null_p - mn4$null_p) < 1e-12,
               floor_ok = !isTRUE(f_flr$accepted) && f_flr$k_opt == 1L,
               lbl_ok = grepl("Warm_Prairie_Loam_Basin", lw) && grepl("Southern_Deep_Sand_Basin", ls) && grepl("MidAtlantic_Coastal_Basin", lm_b) && grepl("SE_Atlantic_Deep_Sand", lds) && !grepl("Basin", lds) && grepl("Silty_Prairie_Plains", lpr) && !("nwi_wetland_system" %in% VALID_CATEGORICAL_ECO_PREDICTORS)

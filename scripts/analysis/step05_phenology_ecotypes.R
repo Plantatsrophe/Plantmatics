@@ -114,6 +114,15 @@ resolve_analysis_group <- function(df, intraspecific_mode = FALSE, primary_env_v
   if (sum(anc_mask) < 6L) anc_mask <- fl$elig & !fl$quar & !fl$open_h
   if (sum(anc_mask) < 6L) return(ret_k1())
   anc_idx <- which(anc_mask)
+  lat_anc <- if ("latitude" %in% names(df_rag)) suppressWarnings(as.numeric(df_rag$latitude[anc_idx])) else if ("decimalLatitude" %in% names(df_rag)) suppressWarnings(as.numeric(df_rag$decimalLatitude[anc_idx])) else rep(NA_real_, length(anc_idx))
+  lon_anc <- if ("longitude" %in% names(df_rag)) suppressWarnings(as.numeric(df_rag$longitude[anc_idx])) else if ("decimalLongitude" %in% names(df_rag)) suppressWarnings(as.numeric(df_rag$decimalLongitude[anc_idx])) else rep(NA_real_, length(anc_idx))
+  ok_ll_a <- which(is.finite(lat_anc) & is.finite(lon_anc))
+  if (length(ok_ll_a) >= 2L) {
+    la_g <- lat_anc[ok_ll_a]; lo_g <- lon_anc[ok_ll_a]
+    dm_10 <- paste0(floor(la_g / 0.08983), "_", floor(lo_g / (0.08983 / pmax(0.25, cos(la_g * pi / 180.0)))))
+    d_km_a <- if (exists("compute_haversine_dist_km_matrix", mode = "function")) compute_haversine_dist_km_matrix(cbind(lo_g, la_g)) else 111.32 * as.matrix(stats::dist(cbind(lo_g * cos(mean(la_g) * pi / 180.0), la_g)))
+    if (length(unique(dm_10)) < 2L || max(d_km_a, na.rm = TRUE) < 20.0) return(ret_k1(FALSE))
+  }
 
   cand_env <- if (!is.null(primary_env_vars) && length(primary_env_vars) > 0L) setdiff(intersect(as.character(primary_env_vars), names(df_rag)), exclude_cols)
     else if (exists("discover_candidate_eco_predictors", mode = "function")) setdiff(discover_candidate_eco_predictors(df_rag, include_pheno = FALSE, min_finite = 3L), exclude_cols)

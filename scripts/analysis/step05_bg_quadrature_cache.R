@@ -184,6 +184,10 @@ sample_barve_m_from_quadrature_cache_r <- function(coords_pres, pred_cols, env_d
   qobj <- build_or_load_na_bg_quadrature_r(env_dir = env_dir, demo = demo)
   if (is.null(qobj) || !is.data.frame(qobj$df) || nrow(qobj$df) < 50L) return(NULL)
   qdf <- qobj$df
+  if ("log_elevation_m" %in% pred_cols && !("log_elevation_m" %in% names(qdf)) && "elevation_m" %in% names(qdf)) {
+    ev_q <- suppressWarnings(as.numeric(qdf$elevation_m))
+    qdf$log_elevation_m <- ifelse(is.finite(ev_q), log1p(pmax(0.0, ev_q)), NA_real_)
+  }
   sh_cols <- intersect(pred_cols, names(qdf))
   if (length(sh_cols) == 0L) return(NULL)
   lon_p <- suppressWarnings(as.numeric(coords_pres[, 1L])); lat_p <- suppressWarnings(as.numeric(coords_pres[, 2L]))

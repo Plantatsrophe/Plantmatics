@@ -117,6 +117,16 @@ compute_fold_reclustered_ecotype_ref <- function(X_tr_imp, y_tr, X_te_imp, seed 
   storage.mode(X_te_m) <- "double"
   if (ncol(X_tr_m) == 0L || ncol(X_te_m) != ncol(X_tr_m)) return(rep(lvls[1L], n_te))
 
+  for (j in seq_len(ncol(X_tr_m))) {
+    fv <- X_tr_m[is.finite(X_tr_m[, j]), j]
+    if (length(fv) >= 12L) {
+      qs <- as.numeric(stats::quantile(fv, probs = c(0.025, 0.975), na.rm = TRUE, names = FALSE))
+      if (all(is.finite(qs)) && (qs[2L] - qs[1L]) > 1e-6) {
+        X_tr_m[is.finite(X_tr_m[, j]), j] <- pmin(qs[2L], pmax(qs[1L], fv))
+        X_te_m[is.finite(X_te_m[, j]), j] <- pmin(qs[2L], pmax(qs[1L], X_te_m[is.finite(X_te_m[, j]), j]))
+      }
+    }
+  }
   col_mu <- apply(X_tr_m, 2L, function(v) { fv <- v[is.finite(v)]; if (length(fv) > 0L) mean(fv) else 0.0 })
   col_sd <- apply(X_tr_m, 2L, function(v) { fv <- v[is.finite(v)]; s <- if (length(fv) >= 2L) stats::sd(fv) else 1.0; if (is.finite(s)) max(s, 1e-6) else 1.0 })
   for (j in seq_len(ncol(X_tr_m))) {
@@ -136,7 +146,8 @@ compute_fold_reclustered_ecotype_ref <- function(X_tr_imp, y_tr, X_te_imp, seed 
     idx_s <- which(!is.na(y_fac) & as.integer(y_fac) == s_i)
     sup_c[s_i, ] <- if (length(idx_s) > 0L) colMeans(Z_tr[idx_s, , drop = FALSE]) else colMeans(Z_tr)
   }
-  mc_fit <- if (nrow(Z_tr) >= max(12L, 3L * k_lvls) && requireNamespace("mclust", quietly = TRUE)) tryCatch(mclust::Mclust(Z_tr, G = k_lvls, verbose = FALSE), error = function(e) NULL) else NULL
+  eq_m <- c("EII", "EEI", "EEE", "EVI", "EVE", "EEV")
+  mc_fit <- if (nrow(Z_tr) >= max(12L, 3L * k_lvls) && requireNamespace("mclust", quietly = TRUE)) tryCatch(mclust::Mclust(Z_tr, G = k_lvls, modelNames = eq_m, verbose = FALSE), error = function(e) NULL) else NULL
   unsup_c <- NULL; te_cl <- NULL
   if (!is.null(mc_fit) && !is.null(mc_fit$parameters$mean) && ncol(as.matrix(mc_fit$parameters$mean)) == k_lvls) {
     unsup_c <- t(as.matrix(mc_fit$parameters$mean))
