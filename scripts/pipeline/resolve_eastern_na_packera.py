@@ -290,11 +290,12 @@ def _build_master_row(
     n_clean, n_eco_s3 = int(s3.get("n_focal_otus") or 0), int(s3.get("n_subspecies_ecotype") or 0)
     s6_ranks = str(s6.get("lineage_rank_calls") or "")
     s6_has_sub = any(tok in s6_ranks for tok in ("Distinct_Species_Candidate", "Formal_Subspecies_or_Variety"))
-    s6_allop = ("Allopatric_Disjunct_Lineage" in s6_ranks) and not s6_has_sub
-    s6_pend_eco = ("Ecotype_Pending_Genomics" in s6_ranks) and not s6_has_sub and not s6_allop
+    s6_allop, s6_pend_eco = ("Allopatric_Disjunct_Lineage" in s6_ranks), ("Ecotype_Pending_Genomics" in s6_ranks)
     verdict = ("Genus baseline only (intraspecific sweep skipped)" if not sweep_ran else
                "Candidate cryptic lineage detected" if int(s3.get("n_cohesive_cryptic_otus") or 0) > 0 else
-               "Intraspecific ecotypic substructure detected" if (s6_has_sub or (not s6_ranks and n_eco_s3 >= max(5, int(0.05 * max(1, n_clean))))) else
+               ("Intraspecific ecotypic substructure + allopatric disjunction" if s6_allop else "Intraspecific ecotypic substructure detected")
+               if (s6_has_sub or (not s6_ranks and n_eco_s3 >= max(5, int(0.05 * max(1, n_clean))))) else
+               "Edaphic ecotypic substructure + allopatric disjunction (pending genomic test)" if (s6_allop and s6_pend_eco) else
                "Allopatric disjunction (morphologically undifferentiated)" if s6_allop else
                "Edaphic variation detected (pending genomic test)" if s6_pend_eco else "Single cohesive evolutionary lineage")
     return {
@@ -475,14 +476,7 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
         if real_proc and not args.summarize_only:
             try: render_primary_monograph_figures_batch(ws=ws, parent_dir=parent_dir, db_path=ro_db_file, eff_threads=eff_threads, all_stage_figures=bool(getattr(args, "all_stage_figures", False)), warm_sock=warm_sock)
             except Exception as exc_fb: print(f"[Monograph Batch Figures Note] {exc_fb}", file=sys.stderr)
-        _write_atomic_text(artifacts[2], json.dumps({
-            "parent_run_id": parent_run_id, "created_date": datetime.now().astimezone().isoformat(), "unique_id": unique_id,
-            "git_commit_sha": _git_commit_sha(ws), "cli_arguments": raw_argv,
-            "genus_stage_run_ids": {"stage_1_discovery": g1_eff, "stage_2_purified_genus": g2, "stage_3_gold_thin_audit": g3},
-            "reassignment_ledger_csv": str(ledger_csv.relative_to(parent_dir)) if ledger_csv.is_file() else "",
-            "species_directories": {sp: slugify_taxon(sp) for sp, _ in qualifying}, "stage_completion_statuses": statuses,
-            "stage_timing_summary": summarize_run_stage_timings(parent_dir),
-        }, indent=2) + "\n")
+        _write_atomic_text(artifacts[2], json.dumps({"parent_run_id": parent_run_id, "created_date": datetime.now().astimezone().isoformat(), "unique_id": unique_id, "git_commit_sha": _git_commit_sha(ws), "cli_arguments": raw_argv, "genus_stage_run_ids": {"stage_1_discovery": g1_eff, "stage_2_purified_genus": g2, "stage_3_gold_thin_audit": g3}, "reassignment_ledger_csv": str(ledger_csv.relative_to(parent_dir)) if ledger_csv.is_file() else "", "species_directories": {sp: slugify_taxon(sp) for sp, _ in qualifying}, "stage_completion_statuses": statuses, "stage_timing_summary": summarize_run_stage_timings(parent_dir)}, indent=2) + "\n")
         try:
             from scripts.figures.monograph_eastern_na_synthesis_fig import render_monograph_eastern_na_synthesis_png
             if (mono_png := render_monograph_eastern_na_synthesis_png(parent_dir, master_rows, g2_run_id=g2)) is not None and mono_png.is_file():

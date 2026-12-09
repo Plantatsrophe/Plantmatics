@@ -63,6 +63,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   lat_c <- if ("decimalLatitude" %in% names(df)) "decimalLatitude" else if ("latitude" %in% names(df)) "latitude" else ""
   if (!nzchar(lon_c) || !nzchar(lat_c)) return(empty_packera_panel_gg(title_txt, "No geographic coordinates staged.", base_size = 10.4, text_size = 3.4))
   dm <- df; dm$.grp_map <- as.character(grp_vec)
+  if ("ecotype_assignment_tier" %in% names(dm)) dm <- dm[is.na(dm$ecotype_assignment_tier) | dm$ecotype_assignment_tier != "Passive_Quarantined" | (if ("is_type_specimen" %in% names(dm)) (!is.na(dm$is_type_specimen) & as.logical(dm$is_type_specimen)) else FALSE), , drop = FALSE]
   dm <- dm[!is.na(dm$.grp_map) & nzchar(dm$.grp_map), , drop = FALSE]
   if (nrow(dm) == 0L) return(empty_packera_panel_gg(title_txt, "No georeferenced records assigned to groups.", base_size = 10.4, text_size = 3.4))
   mf <- if (exists("filter_map_occurrences_r", mode = "function")) filter_map_occurrences_r(dm, lon_col = lon_c, lat_col = lat_c) else list(clean_df = dm, uncertain_type_df = dm[0L, , drop = FALSE], n_quarantined_non_type = 0L)
@@ -160,6 +161,22 @@ select_stage06_separating_eco_axes <- function(df, lineage_vec, key_df = NULL, m
   }
 
   eco_df <- eval_pool(cand_eco, "ecological")
+  sig_eco <- if (nrow(eco_df) > 0L) eco_df[is.finite(eco_df$q_val) & eco_df$q_val < 0.05 & eco_df$eta2_h > 0.0, , drop = FALSE] else data.frame()
+  if (nrow(sig_eco) >= 2L) {
+    sub_sig <- sig_eco[grepl(ed_pat, sig_eco$axis, ignore.case = TRUE), , drop = FALSE]
+    clm_sig <- sig_eco[!grepl(ed_pat, sig_eco$axis, ignore.case = TRUE), , drop = FALSE]
+    if (nrow(sub_sig) >= 1L && nrow(clm_sig) >= 1L) {
+      top_s <- sub_sig$axis[1L]; vs <- suppressWarnings(as.numeric(df[[top_s]]))
+      for (ca in clm_sig$axis) {
+        vc <- suppressWarnings(as.numeric(df[[ca]])); ok_sc <- !is.na(lineage_vec) & is.finite(vs) & is.finite(vc)
+        rc <- if (sum(ok_sc) >= 6L) suppressWarnings(stats::cor(vs[ok_sc], vc[ok_sc], method = "spearman")) else 0.0
+        if (!is.finite(rc) || abs(rc) <= max_cor) {
+          pair_ax <- if (sub_sig$eta2_h[1L] >= clm_sig$eta2_h[clm_sig$axis == ca][1L]) c(top_s, ca) else c(ca, top_s)
+          return(list(axes = pair_ax, source = "ecological_significant", stats_df = eco_df))
+        }
+      }
+    }
+  }
   sel_eco <- pick_non_collinear(eco_df, sig_only = TRUE)
   if (length(sel_eco) >= 2L) return(list(axes = sel_eco, source = "ecological_significant", stats_df = eco_df))
 
@@ -213,6 +230,11 @@ select_stage06_separating_eco_axes <- function(df, lineage_vec, key_df = NULL, m
   tier_lbl <- gctx$tier
   cyto_note <- if (nzchar(gctx$reported_cytotypes)) paste0("Cytotypes: ", gctx$reported_cytotypes) else "Cytotypes: Unassigned"
   gd <- gctx$gdi_df
+  if (is.data.frame(gd) && nrow(gd) > 0L && "taxon" %in% names(gd) && nzchar(trimws(as.character(focal_taxon)))) {
+    foc_lo <- tolower(gsub("_+", " ", trimws(as.character(focal_taxon))))
+    tx_lo <- tolower(gsub("_+", " ", trimws(as.character(gd$taxon))))
+    gd <- gd[tx_lo == foc_lo | startsWith(tx_lo, paste0(foc_lo, " ")), , drop = FALSE]
+  }
   if (grepl("Tier_1", tier_lbl) && is.data.frame(gd) && nrow(gd) > 0L && "taxon" %in% names(gd) && "coalescent_gdi" %in% names(gd)) {
     gd$gdi_num <- suppressWarnings(as.numeric(gd$coalescent_gdi))
     gd$ci_lo <- if ("gdi_ci_low" %in% names(gd)) suppressWarnings(as.numeric(gd$gdi_ci_low)) else gd$gdi_num
@@ -250,10 +272,11 @@ select_stage06_separating_eco_axes <- function(df, lineage_vec, key_df = NULL, m
         ggplot2::geom_label(data = det_df, ggplot2::aes(x = pmax(.data$gdi_num, .data$ci_hi, na.rm = TRUE) + 0.03, label = sprintf("%.2f", .data$gdi_num)), hjust = 0, size = 2.65, fontface = "bold", color = "#0F172A", fill = grDevices::adjustcolor("white", alpha.f = 0.86), linewidth = 0, label.padding = grid::unit(0.06, "lines"), show.legend = FALSE)
     }
     if (nrow(und_df) > 0L) p_d <- p_d + ggplot2::geom_label(data = und_df, ggplot2::aes(x = 0.03, label = "Pending n \u2265 2"), hjust = 0, size = 2.55, color = "#475569", fill = "#F8FAFC", linewidth = 0.25)
+    s_note <- if (nrow(gd) == 1L && nzchar(gctx$polarizing_sister)) sprintf("Species-level gdi vs. %s (95%% CI) | %s", abbreviate_icn_taxon(gctx$polarizing_sister, abbreviate_genus = TRUE), cyto_note) else sprintf("Coalescent gdi (95%% CI) | %s", cyto_note)
     return(p_d + ggplot2::scale_color_manual(values = st_pal, guide = "none") +
       ggplot2::scale_y_discrete(limits = levels(gd$key), labels = function(k) unlist(lbl_map_d[as.character(k)]), expand = ggplot2::expansion(add = c(0.6, 1.0))) +
       ggplot2::scale_x_continuous(limits = c(0.0, 1.05), breaks = seq(0, 1, by = 0.2), expand = c(0, 0)) +
-      ggplot2::labs(title = sprintf("%s Genomic & Cytological Support (Tier 1 NextRAD)", panel_pfx), subtitle = sprintf("Coalescent gdi (95%% CI) | %s", cyto_note), x = "Genealogical Divergence Index (gdi)", y = NULL) +
+      ggplot2::labs(title = sprintf("%s Genomic & Cytological Support (Tier 1 NextRAD)", panel_pfx), subtitle = s_note, x = "Genealogical Divergence Index (gdi)", y = NULL) +
       .open_theme_s06(base_size = 10.4))
   }
 

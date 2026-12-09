@@ -57,7 +57,7 @@ if (!exists(".to_bool_s05", mode = "function")) .to_bool_s05 <- function(x) if (
   list(elig = elig, det_t = det_t, is_t = is_t, is_prom = is_prom, cl_noise = cl_noise, quar = quar, open_h = open_h)
 }
 
-resolve_analysis_group <- function(df, intraspecific_mode = FALSE, primary_env_vars = NULL, rf_var_weights = NULL, allow_unimodal_null = NULL, env_dir = NULL) {
+resolve_analysis_group <- function(df, intraspecific_mode = FALSE, primary_env_vars = NULL, rf_var_weights = NULL, allow_unimodal_null = NULL, env_dir = NULL, macro_df = NULL) {
   if (exists("compute_derived_habitat_predictors", mode = "function")) df <- compute_derived_habitat_predictors(df)
   is_intra <- isTRUE(intraspecific_mode) || (length(unique(stats::na.omit(df$species_standardized))) < 2L)
   n_rows <- nrow(df); df$is_missing_gmm_cluster <- rep(FALSE, n_rows)
@@ -84,13 +84,15 @@ resolve_analysis_group <- function(df, intraspecific_mode = FALSE, primary_env_v
   if (exists("mask_micro_scale_predictors_by_uncertainty", mode = "function")) df_rag <- mask_micro_scale_predictors_by_uncertainty(df_rag, max_uncertainty_m = 1000.0)
   if (exists("sanitize_disabled_polaris_columns", mode = "function")) df_rag <- sanitize_disabled_polaris_columns(df_rag)
 
-  # Primary modern pedo-geochemical ecotype discovery: continuous mclust GMM + ridgeline merge + accessible-M null + Spatial-Block OOF
+  # Primary modern pedo-geochemical ecotype discovery: sector-stratified mclust GMM + ridgeline merge + accessible-M null + Spatial-Block OOF
   if (exists("discover_famd_gmm_ecotypes", mode = "function") && n_rows >= 28L) {
-    famd_res <- tryCatch(discover_famd_gmm_ecotypes(df_rag, num_cols = primary_env_vars, env_dir = env_dir), error = function(e) NULL)
+    disc_fn <- if (exists("discover_sector_stratified_ecotypes", mode = "function")) discover_sector_stratified_ecotypes else function(d, macro_df = NULL, ...) discover_famd_gmm_ecotypes(d, ...)
+    famd_res <- tryCatch(disc_fn(df_rag, macro_df = if (!is.null(macro_df)) macro_df else df, num_cols = primary_env_vars, env_dir = env_dir), error = function(e) NULL)
     if (!is.null(famd_res) && isTRUE(famd_res$accepted) && famd_res$k_opt >= 2L) {
       lbls <- as.character(famd_res$labels); lbls[!nzchar(trimws(lbls))] <- NA_character_
       df$analysis_group <- lbls; df$ecotype_regime <- lbls
       df$ecotype_assignment_tier <- if (!is.null(famd_res$assignment_tier) && length(famd_res$assignment_tier) == n_rows) as.character(famd_res$assignment_tier) else ifelse(!is.na(lbls), "Fine_GPS_Core", NA_character_)
+      if (!("biogeographic_sector" %in% names(df)) && !is.null(famd_res$sector_vec) && length(famd_res$sector_vec) == n_rows) df$biogeographic_sector <- as.character(famd_res$sector_vec)
       attr(df, "is_post_selection_ecotype") <- TRUE
       attr(df, "ecotype_engine") <- "FAMD_GMM"
       attr(df, "famd_ecotype_metrics") <- famd_res$metrics

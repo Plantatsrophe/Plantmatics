@@ -55,7 +55,9 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     eco_tok <- gsub("_+", "_", gsub("[^A-Za-z0-9_]+", "_", dom_min))
     eco_tok <- sub("^_|_$", "", eco_tok)
     if (nchar(eco_tok) > 36L) eco_tok <- sub("_[^_]*$", "", substr(eco_tok, 1L, 36L))
-    if (grepl("^(North|South|East|West|Northeast|Northwest|Southeast|Southwest)(ern)?_", eco_tok, ignore.case = TRUE)) {
+    card_root <- sub("ern$", "", card_tok, ignore.case = TRUE)
+    has_dir_adj <- grepl("^((North|South|East|West)ern|(Northeast|Northwest|Southeast|Southwest)(ern)?)_", eco_tok, ignore.case = TRUE)
+    if (has_dir_adj || (nzchar(card_root) && grepl(sprintf("^%s(ern)?(_|$)", card_root), eco_tok, ignore.case = TRUE))) {
       return(sprintf("%s_Disjunct", eco_tok))
     }
     return(sprintf("%s_%s_Disjunct", card_tok, eco_tok))
@@ -159,8 +161,14 @@ compute_geographic_disjunction_audit <- function(
       sec_idx <- g_idx[min_c]
       min_st <- unique(st_v[g_idx[min_c]][nzchar(st_v[g_idx[min_c]])])
       maj_st <- unique(st_v[g_idx[maj_c]][nzchar(st_v[g_idx[maj_c]])])
+      rem_xy <- setdiff(sp_idx[has_xy[sp_idx]], g_idx)
+      if (length(rem_xy) > 0L) {
+        d_mn <- apply(compute_haversine_dist_km_matrix(cbind(lo[rem_xy], la[rem_xy]), cbind(lo[g_idx[min_c]], la[g_idx[min_c]])), 1L, min, na.rm = TRUE)
+        d_mj <- apply(compute_haversine_dist_km_matrix(cbind(lo[rem_xy], la[rem_xy]), cbind(lo[g_idx[maj_c]], la[g_idx[maj_c]])), 1L, min, na.rm = TRUE)
+        sec_idx <- unique(c(sec_idx, rem_xy[is.finite(d_mn) & is.finite(d_mj) & (d_mn < d_mj)]))
+      }
       ug_sp <- sp_idx[!has_xy[sp_idx] & nzchar(st_v[sp_idx]) & (st_v[sp_idx] %in% setdiff(min_st, maj_st))]
-      if (length(ug_sp) > 0L) sec_idx <- c(sec_idx, ug_sp)
+      if (length(ug_sp) > 0L) sec_idx <- unique(c(sec_idx, ug_sp))
     }
     list(
       sp_idx = sp_idx, g_km = round(g_km, 2), sec_idx = sec_idx, sec_lbl = sec_lbl,

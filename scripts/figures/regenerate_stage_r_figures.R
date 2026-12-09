@@ -114,8 +114,10 @@ for (.src_f in c(
 .build_fast_sdm_curves_regen <- function(vdf, ens_r, mx_r, perf_df) {
   out <- list(roc_df = NULL, boyce_df = NULL, resp_df = NULL)
   if (is.null(ens_r) || !requireNamespace("terra", quietly = TRUE)) return(out)
-  lon <- suppressWarnings(as.numeric(vdf$decimalLongitude)); lat <- suppressWarnings(as.numeric(vdf$decimalLatitude))
-  ok <- is.finite(lon) & is.finite(lat) & lon >= -170 & lon <= -45 & lat >= 15 & lat <= 75
+  lon <- suppressWarnings(as.numeric(if ("decimalLongitude" %in% names(vdf)) vdf$decimalLongitude else vdf$longitude))
+  lat <- suppressWarnings(as.numeric(if ("decimalLatitude" %in% names(vdf)) vdf$decimalLatitude else vdf$latitude))
+  quar <- if ("is_centroid_or_inst_coord" %in% names(vdf)) tolower(trimws(as.character(vdf$is_centroid_or_inst_coord))) %in% c("true", "1", "t", "yes") else rep(FALSE, nrow(vdf))
+  ok <- is.finite(lon) & is.finite(lat) & !quar & lon >= -170 & lon <= -45 & lat >= 15 & lat <= 75
   if (sum(ok) < 5L) return(out)
   pts_5070 <- tryCatch({
     sv <- terra::vect(cbind(lon[ok], lat[ok]), crs = "EPSG:4326")
@@ -176,10 +178,11 @@ for (.src_f in c(
   ibe_df <- .read_csv_opt(file.path(rep_dir, "isolation_by_environment_summary.csv"))
   vp_df <- .read_csv_opt(file.path(rep_dir, "variance_partitioning_summary.csv"))
   perf_df <- .read_csv_opt(file.path(rep_dir, "sdm_model_performance.csv"))
+  saved_imp <- .read_csv_opt(file.path(rep_dir, "srf_feature_importance.csv"))
   grp_v <- resolve_plot_group_labels(vdf)
   env_cols <- grep("^(lithic_outcrop_index|wetland_seepage_index|fine_soil_|fine_bedrock_|topo_|bio[0-9]+|soil_ca_mg)", names(vdf), value = TRUE)
   env_cols <- env_cols[!grepl("_buffer($|_)", env_cols)]
-  imp_df <- if (length(env_cols) > 0L) {
+  imp_df <- if (!is.null(saved_imp) && nrow(saved_imp) > 0L) saved_imp else if (length(env_cols) > 0L) {
     sc <- vapply(env_cols, function(cl) {
       xv <- suppressWarnings(as.numeric(vdf[[cl]])); ok <- is.finite(xv) & !is.na(grp_v)
       if (sum(ok) < 8L) return(0.0)
@@ -189,11 +192,14 @@ for (.src_f in c(
       }
       stats::IQR(xv[ok], na.rm = TRUE) / max(1e-6, abs(stats::median(xv[ok], na.rm = TRUE)) + stats::sd(xv[ok], na.rm = TRUE))
     }, numeric(1))
-    if (!is.null(perf_df) && nrow(perf_df) > 0L) {
-      top_p <- intersect(unique(c(as.character(perf_df$Top_Climatic_Predictor), as.character(perf_df$Top_Edaphic_Predictor))), names(sc))
-      if (length(top_p) > 0L) sc[top_p] <- sc[top_p] + max(0.05, 0.35 * max(sc, na.rm = TRUE))
+    ord_c <- env_cols[order(-sc)]; keep_c <- character(0)
+    for (cc in ord_c) {
+      if (length(keep_c) == 0L) { keep_c <- cc; next }
+      vn <- suppressWarnings(as.numeric(vdf[[cc]]))
+      ok_r <- all(vapply(keep_c, function(kc) { vo <- suppressWarnings(as.numeric(vdf[[kc]])); m <- is.finite(vn) & is.finite(vo); if (sum(m) < 8L) TRUE else abs(suppressWarnings(stats::cor(vn[m], vo[m], method = "spearman"))) <= 0.70 }, logical(1)))
+      if (isTRUE(ok_r)) keep_c <- c(keep_c, cc)
     }
-    data.frame(variable = env_cols, importance = sc, stringsAsFactors = FALSE)
+    data.frame(variable = keep_c, importance = sc[keep_c], stringsAsFactors = FALSE)
   } else NULL
   srf_res <- list(importance = imp_df, ibe_summary = ibe_df, variance_partition = vp_df)
   niche_res <- list(summary = niche_df)

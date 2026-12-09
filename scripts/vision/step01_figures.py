@@ -58,7 +58,6 @@ def _load_vouchers_input(vouchers_input: Union[pd.DataFrame, str, Path]) -> Opti
             conn.close()
     return pd.read_csv(p, low_memory=False)
 
-
 def _resolve_fig01_output_path(vouchers_input: Union[pd.DataFrame, str, Path], output_png: Union[str, Path]) -> Path:
     """Auto-resolve run-scoped fig01 path when vouchers live under <run_dir>/data/tables/."""
     if str(output_png) == DEFAULT_FIG01_PNG and not isinstance(vouchers_input, pd.DataFrame):
@@ -425,6 +424,9 @@ def generate_step01_cohort_audit_figure(
     import matplotlib.pyplot as plt
 
     df = _prepare_cohort_flags(df)
+    _nov = {"packera sp. nov.", "packera sp.", "packera sp", "packera sp. nov"}
+    if sum(bool(str(t).strip()) and str(t).strip().lower() not in _nov for t in df["_species"].unique()) >= 2:
+        df = df[~df["_species"].astype(str).str.strip().str.lower().isin(_nov)].copy()
     active_taxa = sorted(t for t in df["_species"].unique() if str(t).strip())
     fig = plt.figure(figsize=(14.8, 10.8), dpi=int(dpi), layout="constrained")
     fig.get_layout_engine().set(w_pad=0.14, h_pad=0.12, hspace=0.05, wspace=0.08)

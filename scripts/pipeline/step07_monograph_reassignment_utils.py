@@ -158,7 +158,8 @@ def build_monograph_reassignment_ledger(
             if len(proposed_targets_by_cat[cu]) > 1 or (cu in entries and _clean_str(entries[cu].get("original_portal_taxon")) == target_sp):
                 blocked_cats.add(cu)
                 continue
-            bf_v = safe_finite_float(r0.get("bf_prior_free_vs_given"))
+            bf_raw = _clean_str(r0.get("bf_prior_free_vs_given"))
+            bf_v = 999.0 if bf_raw.lower() in {"inf", "+inf", "infinity"} else safe_finite_float(bf_raw)
             p_v = safe_finite_float(r0.get("p_prior_free_target")) or safe_finite_float(r0.get("cda_posterior_prob"))
             det_raw = _clean_str(r0.get("determiner_tier"))
             geno_tier_r = _clean_str(r0.get("geno_linkage_tier") or r0.get("linkage_tier"))

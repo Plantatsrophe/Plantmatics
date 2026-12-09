@@ -51,6 +51,8 @@ def compile_monograph_sampling_gap_roadmap(
             sc = _to_float(row.get("priority_score"), 0.0)
             key = (sp.lower(), cat.upper())
             rec = {c: str(row.get(c, "")).strip() for c in ROADMAP_COLS if c != "source_stage"}
+            if rec.get("ecoregion_l3") == "Quebec" and _to_float(rec.get("decimalLatitude"), 0.0) >= 55.0:
+                rec["ecoregion_l3"] = "Subarctic_Ungava_Tundra (Quebec)"
             rec["source_stage"] = stage_lbl
             if not rec["candidate_lineage"]:
                 rec["candidate_lineage"] = sp

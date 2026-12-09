@@ -247,6 +247,9 @@ def render_plate02c_multiorgan_anatomy(
     saver = save_fig_fn if save_fig_fn is not None else _resolve_atomic_fig_saver()
     leaf_df, plant_df, repro_h = hydrate_tier2_tables_ro(ctx["df"], repro_df, out_dir)
     grp_s, groups_raw, style_map, is_focal = resolve_grouping_02c(leaf_df, ctx.get("vouchers_df"), ctx["active_taxa"])
+    named_02c = [g for g in groups_raw if not re.match(r"^Packera\s+sp\.?(\s+nov\.?)?$", str(g).strip(), re.I)]
+    if not is_focal and len(named_02c) >= 2:
+        groups_raw = named_02c
     leaf_df = leaf_df.assign(_grp=grp_s)
     cat_to_grp = dict(zip(leaf_df["cat_clean"], leaf_df["_grp"]))
     if len(plant_df) > 0:

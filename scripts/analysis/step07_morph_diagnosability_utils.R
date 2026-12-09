@@ -259,20 +259,27 @@ filter_intraspecific_gdi_vec_r <- function(df, lin_vec, focal_taxon) {
   gdi_v
 }
 
-assign_state_gated_projected_lineages_r <- function(df, lin_vec, oof_pred) {
+assign_state_gated_projected_lineages_r <- function(df, lin_vec, oof_pred, oof_prob_mat = NULL) {
   n <- length(lin_vec)
   eff <- rep("Unassigned", n)
   has_l <- !is.na(lin_vec) & nzchar(trimws(as.character(lin_vec)))
   eff[has_l] <- as.character(lin_vec[has_l])
   st_v <- if (is.data.frame(df) && "stateProvince" %in% names(df)) toupper(trimws(ifelse(is.na(df$stateProvince), "", as.character(df$stateProvince)))) else rep("", n)
-  lin_states <- list()
-  for (g in unique(eff[has_l])) {
-    sg <- unique(st_v[has_l & eff == g]); lin_states[[g]] <- sg[nzchar(sg)]
-  }
+  u_lins <- unique(eff[has_l]); lin_states <- list()
+  for (g in u_lins) { sg <- unique(st_v[has_l & eff == g]); lin_states[[g]] <- sg[nzchar(sg)] }
+  has_pm <- is.matrix(oof_prob_mat) && nrow(oof_prob_mat) == n && ncol(oof_prob_mat) >= 1L
   pr_idx <- which(!has_l & !is.na(oof_pred) & nzchar(trimws(as.character(oof_pred))))
   for (i in pr_idx) {
     p <- trimws(as.character(oof_pred[i])); ks <- lin_states[[p]]
-    if (!nzchar(st_v[i]) || length(ks) == 0L || (st_v[i] %in% ks)) eff[i] <- paste0("Projected_", p)
+    if (!nzchar(st_v[i]) || length(ks) == 0L || (st_v[i] %in% ks)) { eff[i] <- paste0("Projected_", p); next }
+    compat <- u_lins[vapply(u_lins, function(g) st_v[i] %in% lin_states[[g]], logical(1L))]
+    if (length(compat) == 1L) { eff[i] <- paste0("Projected_", compat[1L]); next }
+    if (length(compat) >= 2L && has_pm) {
+      cm_c <- intersect(compat, colnames(oof_prob_mat))
+      if (length(cm_c) >= 1L && any(is.finite(oof_prob_mat[i, cm_c]))) {
+        eff[i] <- paste0("Projected_", cm_c[which.max(oof_prob_mat[i, cm_c])[1L]])
+      }
+    }
   }
   eff
 }

@@ -52,8 +52,8 @@ build_sdm_response_curves_gg <- function(resp_df) {
         ggplot2::facet_wrap(~ pred_lbl, scales = "free_x", ncol = min(3L, length(unique(rdf$pred_lbl)))) +
         ggplot2::scale_color_manual(values = pal_ec, name = "Ecotype Regime") + ggplot2::scale_fill_manual(values = pal_ec, guide = "none") +
         ggplot2::scale_x_continuous(n.breaks = 4L) + ggplot2::scale_y_continuous(limits = c(0, y_hi)) +
-        theme_packera_pub(base_size = 10.6) + open_th + ggplot2::theme(legend.position = "bottom") +
-        ggplot2::guides(color = ggplot2::guide_legend(nrow = 2L)) +
+        theme_packera_pub(base_size = 10.6) + open_th + ggplot2::theme(legend.position = "bottom", legend.text = ggplot2::element_text(size = 8.4)) +
+        ggplot2::guides(color = ggplot2::guide_legend(nrow = 2L, title.position = "top")) +
         ggplot2::labs(title = "C. Ecotype-Specific Marginal MaxEnt (cloglog) Response Curves", subtitle = "Per-ecotype 5th to 95th percentile gradients holding co-predictors at median", x = "Environmental Predictor Gradient", y = "Predicted Suitability")
     )
   }

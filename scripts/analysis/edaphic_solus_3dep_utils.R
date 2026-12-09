@@ -379,11 +379,9 @@ load_and_update_fine_grain_cache <- function(
 
   if (!is.null(cached_df) && nrow(cached_df) > 0L && any(c("fine_soil_ph", "polaris_ph_30m", "solus_resdept_cm") %in% names(cached_df))) {
     avail_c <- intersect(setdiff(FINE_GRAIN_CACHE_COLS, c("catalogNumber", "lat_lon_key", "latitude", "longitude", "buffer_radius_m", "high_coord_uncertainty_flag", "is_training_eligible_coord", "is_clim_eligible_coord", "is_edaphic_eligible_coord", "edaphic_coord_weight")), names(cached_df))
-    c_cat <- cached_df[!duplicated(cached_df$catalogNumber), c("catalogNumber", avail_c), drop = FALSE]
-    m_i <- match(df$catalogNumber, c_cat$catalogNumber); was_in_cache <- !is.na(m_i); miss_c <- which(is.na(m_i) & !is.na(df$lat_lon_key))
+    c_cat <- cached_df[!duplicated(cached_df$catalogNumber), c("catalogNumber", avail_c), drop = FALSE]; m_i <- match(df$catalogNumber, c_cat$catalogNumber); was_in_cache <- !is.na(m_i); miss_c <- which(is.na(m_i) & !is.na(df$lat_lon_key))
     if (length(miss_c) > 0L) {
-      c_ll <- cached_df[!is.na(cached_df$lat_lon_key) & !duplicated(cached_df$lat_lon_key), c("lat_lon_key", avail_c), drop = FALSE]
-      ll_i <- match(df$lat_lon_key[miss_c], c_ll$lat_lon_key); was_in_cache[miss_c[!is.na(ll_i)]] <- TRUE
+      c_ll <- cached_df[!is.na(cached_df$lat_lon_key) & !duplicated(cached_df$lat_lon_key), c("lat_lon_key", avail_c), drop = FALSE]; ll_i <- match(df$lat_lon_key[miss_c], c_ll$lat_lon_key); was_in_cache[miss_c[!is.na(ll_i)]] <- TRUE
       for (col in avail_c) { df[[col]] <- c_cat[[col]][m_i]; if (any(!is.na(ll_i))) df[[col]][miss_c[!is.na(ll_i)]] <- c_ll[[col]][ll_i[!is.na(ll_i)]] }
     } else for (col in avail_c) df[[col]] <- c_cat[[col]][m_i]
     df <- mask_micro_scale_predictors_by_uncertainty(df, cols = c("topo_tpi_30m", "topo_hli_30m", "topo_twi_30m"), max_uncertainty_m = 1000.0)
@@ -441,12 +439,24 @@ load_and_update_fine_grain_cache <- function(
     }
     df$is_rock_outcrop <- if ("is_rock_outcrop" %in% names(df)) { if (exists(".safe_ssurgo_logical", mode = "function")) .safe_ssurgo_logical(df$is_rock_outcrop, n) else (!is.na(df$is_rock_outcrop) & toupper(as.character(df$is_rock_outcrop)) %in% c("TRUE", "T", "1", "1.0")) } else rep(FALSE, n)
     if (all(c("ssurgo_rock_outcrop_pct", "ssurgo_bedrock_depth_cm") %in% names(df))) {
+      mu_lc_u <- if ("muname" %in% names(df)) tolower(ifelse(is.na(df$muname), "", trimws(as.character(df$muname)))) else rep("", n)
+      is_w_u <- grepl("^(water|open[[:space:]]+water)($|[^[:alnum:]_])", mu_lc_u)
+      is_anthro_u <- grepl("(^|[^[:alnum:]_])(urban land|water|dumps|pits|quarries|udorthents|udarents|borrow|beaches)($|[^[:alnum:]_])", mu_lc_u) & !grepl("rock outcrop|rock land|flatrock|glade", mu_lc_u)
+      if (any(is_anthro_u)) {
+        df$ssurgo_rock_outcrop_pct[is_anthro_u] <- ifelse(is_w_u[is_anthro_u], NA_real_, 0.0)
+        ls_u <- if ("ssurgo_lithic_series_pct" %in% names(df)) suppressWarnings(as.numeric(df$ssurgo_lithic_series_pct)) else rep(0.0, n)
+        tg_u <- tolower(paste(mu_lc_u, if ("taxgreatgroup" %in% names(df)) ifelse(is.na(df$taxgreatgroup), "", as.character(df$taxgreatgroup)) else ""))
+        no_lith_u <- is_w_u | (is_anthro_u & !(is.finite(ls_u) & ls_u >= 25.0) & !grepl("(^|[^[:alnum:]_])(aledo|eddy|nassau|manlius|austin|lithic)($|[^[:alnum:]_])", tg_u))
+        if (any(no_lith_u)) {
+          df$ssurgo_bedrock_depth_cm[no_lith_u] <- NA_real_; sol_b_u <- if ("solus_resdept_cm" %in% names(df)) suppressWarnings(as.numeric(df$solus_resdept_cm)) else rep(NA_real_, n)
+          df$fine_bedrock_depth_cm[no_lith_u] <- ifelse(is.finite(sol_b_u[no_lith_u]), sol_b_u[no_lith_u], 200.0)
+        }
+        if (any(is_w_u)) df <- extract_polaris_and_solus_predictors(df, env_dir = env_dir, demo = FALSE)
+      }
       ro_v <- suppressWarnings(as.numeric(df$ssurgo_rock_outcrop_pct)); sb_v <- suppressWarnings(as.numeric(df$ssurgo_bedrock_depth_cm))
       sb_eff <- ifelse(is.finite(ro_v) & ro_v >= 15.0 & (!is.finite(sb_v) | sb_v > 50.0), 0.0, sb_v)
-      fix_b <- is.finite(sb_eff) & (!is.finite(suppressWarnings(as.numeric(df$fine_bedrock_depth_cm))) | suppressWarnings(as.numeric(df$fine_bedrock_depth_cm)) > (sb_eff + 5.0))
+      fix_b <- !is_anthro_u & is.finite(sb_eff) & (!is.finite(suppressWarnings(as.numeric(df$fine_bedrock_depth_cm))) | suppressWarnings(as.numeric(df$fine_bedrock_depth_cm)) > (sb_eff + 5.0))
       if (any(fix_b)) df$fine_bedrock_depth_cm[fix_b] <- round(pmin(200.0, pmax(0.0, sb_eff[fix_b])), 1)
-      mu_lc_u <- if ("muname" %in% names(df)) tolower(ifelse(is.na(df$muname), "", trimws(as.character(df$muname)))) else rep("", n)
-      is_anthro_u <- grepl("(^|[^[:alnum:]_])(urban land|water|dumps|pits|quarries|udorthents|borrow|beaches)($|[^[:alnum:]_])", mu_lc_u) & !grepl("rock outcrop|rock land|flatrock|glade", mu_lc_u)
       df$is_rock_outcrop <- (df$is_rock_outcrop | (is.finite(ro_v) & ro_v >= 15.0) | (is.finite(sb_eff) & sb_eff <= 50.0)) & !is_anthro_u
       if ("outcrop_class" %in% names(df) && any(is_anthro_u)) df$outcrop_class[is_anthro_u] <- "Non-outcrop matrix"
     }

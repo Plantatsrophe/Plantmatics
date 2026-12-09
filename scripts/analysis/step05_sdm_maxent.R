@@ -275,8 +275,10 @@ fit_and_project_maxent_sdm_maps <- function(
   if (write_prod_rasters) dir.create(raster_dir, recursive = TRUE, showWarnings = FALSE)
   gdal_deflate <- c("COMPRESS=DEFLATE", "PREDICTOR=2", "ZLEVEL=6")
 
+  n_species_sdm <- length(unique(trimws(stats::na.omit(as.character(df_raw$species_standardized[elig_coord_only])))))
+  allow_tg_effort <- !isTRUE(is_intra) && (n_species_sdm >= 2L)
   tg_effort_coords <- as.matrix(df_raw[elig_coord_only, c("longitude", "latitude"), drop = FALSE])
-  bg_dens_shared <- if (!is.null(bg_pool_df) && nrow(bg_pool_df) >= 20L && nrow(tg_effort_coords) >= 5L) .sdm_log_effort_offset(as.matrix(bg_pool_df[, c("longitude", "latitude"), drop = FALSE]), tg_effort_coords, raw_density = TRUE) else NULL
+  bg_dens_shared <- if (allow_tg_effort && !is.null(bg_pool_df) && nrow(bg_pool_df) >= 20L && nrow(tg_effort_coords) >= 50L) .sdm_log_effort_offset(as.matrix(bg_pool_df[, c("longitude", "latitude"), drop = FALSE]), tg_effort_coords, raw_density = TRUE) else NULL
   sdm_kern_cache <- if (nrow(tg_effort_coords) <= 3000L && is.null(bg_pool_df)) .sdm_build_spatial_kern_cache(tg_effort_coords) else NULL
 
   tg_bundles <- list(); fit_tasks <- list()
@@ -298,11 +300,15 @@ fit_and_project_maxent_sdm_maps <- function(
     comb_df <- rbind(pres_df, bg_df); n_bg <- nrow(bg_df)
     p_vec <- c(rep(1L, n_pres), rep(0L, n_bg)); w_vec <- as.numeric(comb_df$sdm_prior_weight_01)
     X_comb_raw <- comb_df[, kept_vars, drop = FALSE]; coords_comb <- as.matrix(comb_df[, c("longitude", "latitude")])
-    off_vec <- if (use_pure_m && nrow(tg_effort_coords) >= 5L) .sdm_log_effort_offset(as.matrix(pres_df[, c("longitude", "latitude"), drop = FALSE]), tg_effort_coords, precomputed_tail_dens = bg_dens_shared) else rep(0.0, length(p_vec))
+    n_other_occ <- if (allow_tg_effort) sum(elig_coord_only & !pres_mask, na.rm = TRUE) else 0L
+    use_tg_bias <- allow_tg_effort && use_pure_m && !is.null(bg_dens_shared) && (n_other_occ >= 30L)
+    off_vec <- if (use_tg_bias) .sdm_log_effort_offset(as.matrix(pres_df[, c("longitude", "latitude"), drop = FALSE]), tg_effort_coords, precomputed_tail_dens = bg_dens_shared) else rep(0.0, length(p_vec))
     u_id_comb <- .sdm_map_coords_to_kern(coords_comb, sdm_kern_cache)
     k_folds <- min(5L, max(2L, n_pres))
     block_ids <- if (exists("assign_contiguous_spatial_kmeans_blocks", mode = "function")) {
-      assign_contiguous_spatial_kmeans_blocks(coords_comb, k = k_folds, group_vec = ifelse(p_vec == 1L, "Presence", "Background"), deme_tol_km = 1.0, seed = 42L)
+      b0 <- assign_contiguous_spatial_kmeans_blocks(coords_comb, k = k_folds, group_vec = ifelse(p_vec == 1L, "Presence", "Background"), deme_tol_km = 1.0, seed = 42L)
+      if (n_pres >= 4L && length(unique(b0[seq_len(n_pres)])) < 2L) b0[seq_len(n_pres)] <- assign_contiguous_spatial_kmeans_blocks(coords_comb[seq_len(n_pres), , drop = FALSE], k = min(k_folds, max(2L, n_pres %/% 2L)), deme_tol_km = 0.10, seed = 42L)
+      b0
     } else assign_spatial_grid_blocks(coords_comb, block_deg = block_deg_use, k = k_folds)
     u_folds <- sort(unique(block_ids))
     tg_bundles[[tg]] <- list(tg = tg, pres_mask = pres_mask, n_pres = n_pres, n_bg = n_bg, p_vec = p_vec, w_vec = w_vec, offset_vec = off_vec, has_bias_off = use_pure_m && any(abs(off_vec) > 1e-6), X_comb_raw = X_comb_raw, coords_comb = coords_comb, u_id_comb = u_id_comb)
@@ -318,12 +324,6 @@ fit_and_project_maxent_sdm_maps <- function(
   eff_w <- if (length(fit_tasks) >= 2L && tot_sdm_n >= 200L && exists("packera_mclapply", mode = "function")) min(max_w, length(fit_tasks)) else 1L
   job_rf_th <- max(1L, min(as.integer(floor(max_w / max(1L, eff_w))), as.integer(ceiling(max(1L, tot_sdm_n) / 64L))))
 
-  .wrap_rf_bias_zero <- function(rf_m, has_b) {
-    if (!isTRUE(has_b) || is.null(rf_m)) return(rf_m)
-    op <- rf_m$predict_prob
-    rf_m$predict_prob <- function(nd) { nd2 <- as.data.frame(nd, check.names = FALSE); nd2$log_sampling_effort <- 0.0; op(nd2) }
-    rf_m
-  }
   fit_res_list <- list()
   if (length(fit_tasks) > 0L) {
     run_fit_task <- function(t_i) {
@@ -332,14 +332,12 @@ fit_and_project_maxent_sdm_maps <- function(
         tr <- tk$tr_idx; te <- tk$te_idx
         fd <- .sdm_prepare_fold_split(bd$X_comb_raw[tr, , drop = FALSE], bd$p_vec[tr], bd$w_vec[tr], bd$coords_comb[tr, , drop = FALSE], X_te_raw = bd$X_comb_raw[te, , drop = FALSE], is_intra = is_intra, screen_fold = TRUE, kern_cache = sdm_kern_cache, u_id_tr = if (!is.null(bd$u_id_comb)) bd$u_id_comb[tr] else NULL)
         mx_cv <- .fit_single_maxent_model(bd$p_vec[tr], fd$X_tr_imp, fd$w_tr, offset_vec = if (hb) bd$offset_vec[tr] else NULL)
-        Xtr_rf <- fd$X_tr_imp; if (hb) Xtr_rf$log_sampling_effort <- bd$offset_vec[tr]
-        rf_cv <- .wrap_rf_bias_zero(.fit_single_srf_binary_model(bd$p_vec[tr], Xtr_rf, fd$w_tr, n_trees = 200L, num_threads = job_rf_th), hb)
+        rf_cv <- .fit_single_srf_binary_model(bd$p_vec[tr], fd$X_tr_imp, fd$w_tr, n_trees = 200L, num_threads = job_rf_th)
         list(oof_mx = mx_cv$predict_cloglog(fd$X_te_imp), oof_rf = rf_cv$predict_prob(fd$X_te_imp))
       } else {
         fd_f <- .sdm_prepare_fold_split(bd$X_comb_raw, bd$p_vec, bd$w_vec, bd$coords_comb, X_te_raw = NULL, is_intra = is_intra, screen_fold = FALSE, kern_cache = sdm_kern_cache, u_id_tr = bd$u_id_comb)
-        Xtr_rf <- fd_f$X_tr_imp; if (hb) Xtr_rf$log_sampling_effort <- bd$offset_vec
         list(mx_full = .fit_single_maxent_model(bd$p_vec, fd_f$X_tr_imp, fd_f$w_tr, offset_vec = if (hb) bd$offset_vec else NULL),
-             rf_full = .wrap_rf_bias_zero(.fit_single_srf_binary_model(bd$p_vec, Xtr_rf, fd_f$w_tr, n_trees = 300L, num_threads = job_rf_th), hb), X_full_imp = fd_f$X_tr_imp)
+             rf_full = .fit_single_srf_binary_model(bd$p_vec, fd_f$X_tr_imp, fd_f$w_tr, n_trees = 300L, num_threads = job_rf_th), X_full_imp = fd_f$X_tr_imp)
       }
     }
     if (eff_w > 1L) gc(FALSE); fit_res_list <- if (eff_w > 1L) packera_mclapply(seq_along(fit_tasks), run_fit_task, mc.cores = eff_w, mc.preschedule = FALSE) else lapply(seq_along(fit_tasks), run_fit_task)
@@ -372,11 +370,10 @@ fit_and_project_maxent_sdm_maps <- function(
       else { mx_full <- fr$mx_full; rf_full <- fr$rf_full; X_comb <- fr$X_full_imp }
     }
     ok_oof_mx <- is.finite(oof_mx); ok_oof_rf <- is.finite(oof_rf)
-    cal_mx <- if (exists("fit_oof_platt_calibrator", mode = "function")) fit_oof_platt_calibrator(p_vec, oof_mx, ok_oof_mx) else list(calibrated = FALSE, apply = identity)
-    cal_rf <- if (exists("fit_oof_platt_calibrator", mode = "function")) fit_oof_platt_calibrator(p_vec, oof_rf, ok_oof_rf) else list(calibrated = FALSE, apply = identity)
+    cal_mx <- list(calibrated = FALSE, apply = identity); cal_rf <- list(calibrated = FALSE, apply = identity)
     if (any(!ok_oof_mx)) oof_mx[!ok_oof_mx] <- mx_full$predict_cloglog(X_comb[!ok_oof_mx, , drop = FALSE])
     if (any(!ok_oof_rf)) oof_rf[!ok_oof_rf] <- rf_full$predict_prob(X_comb[!ok_oof_rf, , drop = FALSE])
-    oof_mx_c <- cal_mx$apply(oof_mx); oof_rf_c <- cal_rf$apply(oof_rf)
+    oof_mx_c <- pmin(1.0, pmax(0.0, oof_mx)); oof_rf_c <- pmin(1.0, pmax(0.0, oof_rf))
 
     eval_mx <- .eval_oof_roc_cbi(p_vec, oof_mx_c, w_vec, ok_oof_mx)
     eval_rf <- .eval_oof_roc_cbi(p_vec, oof_rf_c, w_vec, ok_oof_rf)

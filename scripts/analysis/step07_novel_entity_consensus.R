@@ -216,7 +216,7 @@ evaluate_novel_entity_consensus <- function(
       rec_rank <- "Recommended_Infraspecific_Variety"; rec_label <- sprintf("Evaluate as %s var. nov. [%s]", target_parent, eid)
     } else if (n_div == 0L && (ref_absent_in_vcf || n_eval < 3L || (s1_morph == "MISSING" && s4_geno == "MISSING"))) {
       rec_rank <- "Indeterminate_Pending_Sampling"; rec_label <- sprintf("Indeterminate pending complete multi-stream/VCF sampling [%s; cf. %s]", eid, target_parent)
-    } else if (s4_geno == "NESTED" || (n_div == 0L && n_eval >= 3L && !ref_absent_in_vcf)) {
+    } else if (s4_geno == "NESTED" || (n_div == 0L && n_eval >= 3L && n_nest >= 1L && n_part <= 1L && !ref_absent_in_vcf)) {
       rec_rank <- "Conspecific_Synonym"; rec_label <- sprintf("Assign to %s [%s]", target_parent, eid)
     } else {
       rec_rank <- "Indeterminate_Pending_Sampling"; rec_label <- sprintf("Indeterminate pending corroborating stream [%s; cf. %s]", eid, target_parent)

@@ -135,12 +135,13 @@ assign_stage06_candidate_lineages <- function(df, min_n = 5L) {
   u_secs <- unique(sec_v[nzchar(sec_v) & (sec_v != "Continuous_Range")])
   for (sc in u_secs) {
     m_sc <- (sec_v == sc) & !prot_ss; n_sc <- sum(m_sc); if (n_sc < min_n) next
-    existing_lbls <- unique(stats::na.omit(lin[m_sc])); max_mut_ov <- 0.0
+    existing_lbls <- unique(stats::na.omit(lin[m_sc])); max_mut_ov <- 0.0; n_excl <- 0L
     for (el in existing_lbls) {
       n_el <- sum(!is.na(lin) & (lin == el)); n_int <- sum(m_sc & !is.na(lin) & (lin == el))
+      if (n_el >= min_n && (n_int / max(1L, n_el)) >= 0.90) n_excl <- n_excl + 1L
       ov_el <- n_int / max(1L, max(n_sc, n_el)); if (ov_el > max_mut_ov) max_mut_ov <- ov_el
     }
-    if (max_mut_ov < 0.85) lin[m_sc] <- sc
+    if (n_excl < 2L && max_mut_ov < 0.85) lin[m_sc] <- sc
   }
   m_cry <- (sub_v == "Putative_Cryptic_Species") & nzchar(gmm_v) & !lc_mask; lin[m_cry] <- paste0("Cryptic_Morphotype_K", gmm_v[m_cry])
   cs_v <- if ("concept_synonymy_status" %in% names(df)) .nz_s06d(df$concept_synonymy_status) else rep("", n)
@@ -298,6 +299,8 @@ run_candidate_lineage_oof_cda <- function(df, lineage_vec, morph_cols = NULL, se
   X_all_s <- scale(X_raw, center = m_all, scale = s_all)
   mdl_full <- .fit_shrinkage_lda_equal_prior(X_all_s[tr_idx, , drop = FALSE], lineage_vec[tr_idx])
   pr_all <- .predict_shrinkage_lda(mdl_full, X_all_s)
+  prob_mat_full <- pr_all$prob; prob_mat_full[tr_idx, colnames(oof_mat_tr)] <- ifelse(is.finite(oof_mat_tr), oof_mat_tr, prob_mat_full[tr_idx, colnames(oof_mat_tr)])
+  prob_mat_full[!is_basal_v, ] <- NA_real_
   oof_pred_full <- pr_all$pred; oof_prob_full <- pr_all$max_prob
   oof_pred_full[tr_idx] <- oof_pred_tr; oof_prob_full[tr_idx] <- oof_prob_tr
   oof_pred_full[!is_basal_v] <- NA_character_; oof_prob_full[!is_basal_v] <- NA_real_
@@ -319,7 +322,7 @@ run_candidate_lineage_oof_cda <- function(df, lineage_vec, morph_cols = NULL, se
        global_conformal_singleton_rate = pw_bundle$conf_res$global_singleton_rate,
        conformal_singleton_by_lin = pw_bundle$conf_res$singleton_by_class,
        repro_oof_acc = repro_oof_acc, repro_recall_by_lin = repro_recall,
-       oof_pred = oof_pred_full, oof_prob = oof_prob_full, cv1 = cv1, cv2 = cv2,
+       oof_pred = oof_pred_full, oof_prob = oof_prob_full, oof_prob_mat = prob_mat_full, cv1 = cv1, cv2 = cv2,
        pair_df = pw_bundle$pair_df)
 }
 evaluate_stage06_oof_cda <- run_candidate_lineage_oof_cda

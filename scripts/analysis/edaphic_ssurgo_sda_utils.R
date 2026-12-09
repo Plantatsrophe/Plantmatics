@@ -197,8 +197,9 @@ aggregate_ssurgo_tabular_to_points <- function(sub_pts, tab_res, classify_fn = N
     mu_lc_f <- tolower(trimws(ifelse(is.na(focal_comp$muname), "", as.character(focal_comp$muname))))
     mu_exp <- any(grepl("rock outcrop|rock land|flatrock|glade", mu_lc_f))
 
-    # Separate exposed rock outcrop miscellaneous areas from shallow/Lithic soil series
-    is_rock_c <- (ck_lc == "miscellaneous area" & grepl("rock|rubble|outcrop|boulder", cn_lc)) | grepl("(^|[^[:alnum:]_])(rock outcrop|rock land)($|[^[:alnum:]_])", cn_lc)
+    # Separate exposed rock outcrop miscellaneous areas from shallow/Lithic soil series (never anthropogenic urban/water/beaches)
+    is_anthro_c <- grepl("(^|[^[:alnum:]_])(urban land|water|dumps|pits|quarries|udorthents|udarents|borrow|beaches)($|[^[:alnum:]_])", cn_lc) & !grepl("rock|outcrop|boulder", cn_lc)
+    is_rock_c <- !is_anthro_c & ((ck_lc == "miscellaneous area" & grepl("rock|rubble|outcrop|boulder", cn_lc)) | grepl("(^|[^[:alnum:]_])(rock outcrop|rock land)($|[^[:alnum:]_])", cn_lc))
     tsg <- if ("taxsubgrp" %in% names(focal_comp)) as.character(focal_comp$taxsubgrp) else rep("", nrow(focal_comp))
     tgg <- if ("taxgreatgroup" %in% names(focal_comp)) as.character(focal_comp$taxgreatgroup) else rep("", nrow(focal_comp))
     comp_lith_r <- vapply(seq_len(nrow(focal_comp)), function(ci) {
@@ -224,7 +225,7 @@ aggregate_ssurgo_tabular_to_points <- function(sub_pts, tab_res, classify_fn = N
     res_c_all <- if ("resdept_r" %in% names(bed_rows)) suppressWarnings(as.numeric(bed_rows$resdept_r)) else numeric(0)
     rk_bed <- if ("reskind" %in% names(bed_rows)) tolower(ifelse(is.na(bed_rows$reskind), "", as.character(bed_rows$reskind))) else rep("", length(res_c_all))
     res_c <- res_c_all[is.finite(res_c_all) & res_c_all >= 0 & grepl("lithic|paralithic|bedrock", rk_bed)]
-    brk_m <- if ("brockdepmin" %in% names(bed_rows)) suppressWarnings(as.numeric(bed_rows$brockdepmin)) else numeric(0)
+    brk_m <- if (!mu_exp && any(is_anthro_c)) numeric(0) else if ("brockdepmin" %in% names(bed_rows)) suppressWarnings(as.numeric(bed_rows$brockdepmin)) else numeric(0)
     brk_m <- brk_m[is.finite(brk_m) & brk_m >= 0]
     res_d <- if (mu_exp || length(res_c) == 0L) c(res_c, brk_m) else res_c
     bed_cm <- if (length(res_d) > 0L) min(200.0, min(res_d)) else NA_real_
@@ -283,10 +284,23 @@ normalize_ssurgo_cols <- function(d) {
   ro_n <- if ("ssurgo_rock_outcrop_pct" %in% names(d)) suppressWarnings(as.numeric(d$ssurgo_rock_outcrop_pct)) else rep(NA_real_, nrow(d))
   bd_n <- if ("ssurgo_bedrock_depth_cm" %in% names(d)) suppressWarnings(as.numeric(d$ssurgo_bedrock_depth_cm)) else rep(NA_real_, nrow(d))
   mu_lc_n <- tolower(ifelse(is.na(d$muname), "", trimws(as.character(d$muname))))
-  is_anthro_n <- grepl("(^|[^[:alnum:]_])(urban land|water|dumps|pits|quarries|udorthents|borrow|beaches)($|[^[:alnum:]_])", mu_lc_n) &
+  is_w_n <- .is_ssurgo_open_water_mu(d$musym, d$muname, "")
+  if (any(is_w_n)) {
+    for (wc in intersect(c("ssurgo_rock_outcrop_pct", "ssurgo_lithic_series_pct", "ssurgo_bedrock_depth_cm", "ssurgo_sand_pct", "ssurgo_clay_pct", "ssurgo_ph", "ssurgo_om_pct", "ssurgo_cec", "ssurgo_aws_0_50cm"), names(d))) d[[wc]][is_w_n] <- NA_real_
+  }
+  is_anthro_n <- grepl("(^|[^[:alnum:]_])(urban land|water|dumps|pits|quarries|udorthents|udarents|borrow|beaches)($|[^[:alnum:]_])", mu_lc_n) &
                  !grepl("rock outcrop|rock land|flatrock|glade", mu_lc_n)
-  d$is_rock_outcrop <- (d$is_rock_outcrop | (is.finite(ro_n) & ro_n >= 15.0) | (is.finite(bd_n) & bd_n <= 50.0)) & !is_anthro_n
-  d$outcrop_class[is_anthro_n] <- "Non-outcrop matrix"
+  if (any(is_anthro_n)) {
+    if ("ssurgo_rock_outcrop_pct" %in% names(d)) d$ssurgo_rock_outcrop_pct[is_anthro_n & !is_w_n] <- 0.0
+    ls_n <- if ("ssurgo_lithic_series_pct" %in% names(d)) suppressWarnings(as.numeric(d$ssurgo_lithic_series_pct)) else rep(0.0, nrow(d))
+    tg_n <- tolower(paste(mu_lc_n, if ("taxgreatgroup" %in% names(d)) ifelse(is.na(d$taxgreatgroup), "", as.character(d$taxgreatgroup)) else ""))
+    no_lith_n <- is_anthro_n & !(is.finite(ls_n) & ls_n >= 25.0) & !grepl("(^|[^[:alnum:]_])(aledo|eddy|nassau|manlius|austin|lithic)($|[^[:alnum:]_])", tg_n)
+    if ("ssurgo_bedrock_depth_cm" %in% names(d) && any(no_lith_n)) d$ssurgo_bedrock_depth_cm[no_lith_n] <- NA_real_
+    ro_n <- if ("ssurgo_rock_outcrop_pct" %in% names(d)) suppressWarnings(as.numeric(d$ssurgo_rock_outcrop_pct)) else rep(NA_real_, nrow(d))
+    bd_n <- if ("ssurgo_bedrock_depth_cm" %in% names(d)) suppressWarnings(as.numeric(d$ssurgo_bedrock_depth_cm)) else rep(NA_real_, nrow(d))
+  }
+  d$is_rock_outcrop <- (d$is_rock_outcrop | (is.finite(ro_n) & ro_n >= 15.0) | (is.finite(bd_n) & bd_n <= 50.0)) & !is_anthro_n & !is_w_n
+  d$outcrop_class[is_anthro_n | is_w_n] <- "Non-outcrop matrix"
   d$outcrop_class[has_ss & (is.na(d$outcrop_class) | !nzchar(d$outcrop_class))] <- "Non-outcrop matrix"
   enrich_ssurgo_pedology_from_series(d)[, SSURGO_CANONICAL_COLS, drop = FALSE]
 }

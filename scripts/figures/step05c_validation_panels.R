@@ -151,7 +151,7 @@ build_sdm_focal_roc_boyce_05c <- function(roc_df, boyce_df, perf_df, f_tx) {
       legend.key.width = grid::unit(1.1, "lines"), legend.margin = ggplot2::margin(3, 5, 3, 5),
       plot.margin = ggplot2::margin(4, 8, 4, 8)
     ) +
-    ggplot2::labs(title = "D. Spatial-Block Cross-Validation & Boyce Calibration", subtitle = sub_d, x = "False Positive Rate", y = "True Positive Rate")
+    ggplot2::labs(title = "D. Spatial-Block ROC & Boyce Calibration", subtitle = sub_d, x = "False Positive Rate", y = "True Positive Rate")
   p_by_in <- if (exists("build_boyce_pe_inset_gg", mode = "function")) build_boyce_pe_inset_gg(boyce_df, boyce_r) else NULL
   if (!is.null(p_by_in)) p_roc + patchwork::inset_element(p_by_in, left = 0.44, bottom = 0.05, right = 0.98, top = 0.52, align_to = "panel") else p_roc
 }

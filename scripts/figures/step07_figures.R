@@ -82,6 +82,10 @@ render_step07a_integrative_synthesis_png <- function(
   if (nrow(tdf) == 0L) return(invisible(""))
   sp_u_06 <- unique(stats::na.omit(as.character(tdf$species_standardized)))
   sp_u_06 <- sp_u_06[!.is_placeholder_taxon_07(sp_u_06)]
+  if (length(sp_u_06) >= 2L && "species_standardized" %in% names(tdf)) {
+    keep_non_nov <- !.is_placeholder_taxon_07(tdf$species_standardized) & (if ("concept_synonymy_status" %in% names(tdf)) (is.na(tdf$concept_synonymy_status) | trimws(as.character(tdf$concept_synonymy_status)) != "Putative_Novel_Query") else TRUE)
+    if (any(keep_non_nov)) tdf <- tdf[keep_non_nov, , drop = FALSE]
+  }
   grp_col_06 <- if (length(sp_u_06) < 2L && "ecotype_regime" %in% names(tdf) && length(unique(stats::na.omit(tdf$ecotype_regime[grepl("^Ecotype_", as.character(tdf$ecotype_regime))]))) >= 2L) "ecotype_regime" else if (length(sp_u_06) >= 2L) "species_standardized" else NULL
   tdf$plot_group <- resolve_plot_group_labels(tdf, group_col = grp_col_06)
   active_taxa <- sort(unique(tdf$plot_group[!is.na(tdf$plot_group) & nzchar(tdf$plot_group) & tdf$plot_group != "Unknown"]))

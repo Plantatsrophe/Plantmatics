@@ -25,20 +25,23 @@ compute_continuous_boyce_index <- function(suitability_all, suitability_pres, n_
   if (length(s_pres) < 2L || length(s_all) < 4L) { res <- NA_real_; attr(res, "boyce_curve") <- empty_c; return(res) }
   s_min <- min(c(s_all, s_pres), na.rm = TRUE); s_max <- max(c(s_all, s_pres), na.rm = TRUE)
   if (!is.finite(s_min) || !is.finite(s_max) || (s_max - s_min) < 1e-8) { res <- 0.0; attr(res, "boyce_curve") <- empty_c; return(res) }
-  n_p <- length(s_pres); n_b <- if (n_p < 25L) min(max(6L, n_p), as.integer(n_bins)) else max(5L, as.integer(n_bins))
-  win_w <- max((s_max - s_min) / if (n_p < 25L) 4.0 else 10.0, 1e-4)
-  centers <- seq(s_min + 0.5 * win_w, s_max - 0.5 * win_w, length.out = n_b)
-  pe_ratio <- .boyce_pe_bins(s_all, s_pres, centers - 0.5 * win_w, centers + 0.5 * win_w)
-  ok <- is.finite(pe_ratio) & is.finite(centers)
-  if (sum(ok) < 5L || stats::sd(pe_ratio[ok]) < 1e-10) {
-    u_all <- unique(round(s_all, 6))
-    if (length(u_all) >= 6L) {
-      n_q <- min(12L, max(5L, length(u_all) %/% 4L))
-      q_e <- as.numeric(stats::quantile(s_all, probs = seq(0.0, 1.0, length.out = n_q + 2L), na.rm = TRUE))
-      q_lo <- q_e[seq_len(n_q)]; q_hi <- q_e[seq_len(n_q) + 2L]; q_ctr <- 0.5 * (q_lo + q_hi)
-      q_pe <- .boyce_pe_bins(s_all, s_pres, q_lo, q_hi); q_ok <- is.finite(q_pe) & is.finite(q_ctr)
-      if (sum(q_ok) >= 4L && stats::sd(q_pe[q_ok]) >= 1e-10) { centers <- q_ctr; pe_ratio <- q_pe; ok <- q_ok }
+  n_p <- length(s_pres); u_all <- unique(round(s_all, 6))
+  centers <- numeric(0); pe_ratio <- numeric(0); ok <- logical(0)
+  if (length(u_all) >= 6L) {
+    n_q <- min(as.integer(n_bins), max(6L, min(14L, length(u_all) %/% 3L)))
+    q_e <- unique(as.numeric(stats::quantile(c(s_all, s_pres), probs = seq(0.0, 1.0, length.out = n_q + 2L), na.rm = TRUE)))
+    if (length(q_e) >= 6L) {
+      q_lo <- q_e[seq_len(length(q_e) - 2L)]; q_hi <- q_e[seq_len(length(q_e) - 2L) + 2L]
+      centers <- 0.5 * (q_lo + q_hi); pe_ratio <- .boyce_pe_bins(s_all, s_pres, q_lo, q_hi)
+      ok <- is.finite(pe_ratio) & is.finite(centers)
     }
+  }
+  if (sum(ok) < 4L || stats::sd(pe_ratio[ok]) < 1e-10) {
+    n_b <- if (n_p < 25L) min(max(6L, n_p), as.integer(n_bins)) else max(5L, as.integer(n_bins))
+    win_w <- max((s_max - s_min) / if (n_p < 25L) 4.0 else 8.0, 1e-4)
+    centers <- seq(s_min + 0.5 * win_w, s_max - 0.5 * win_w, length.out = n_b)
+    pe_ratio <- .boyce_pe_bins(s_all, s_pres, centers - 0.5 * win_w, centers + 0.5 * win_w)
+    ok <- is.finite(pe_ratio) & is.finite(centers)
   }
   curve_df <- data.frame(suitability = centers[ok], pe_ratio = pe_ratio[ok], stringsAsFactors = FALSE)
   if (sum(ok) < 3L || stats::sd(pe_ratio[ok]) < 1e-10) { res <- 0.0; attr(res, "boyce_curve") <- curve_df; return(res) }
@@ -270,7 +273,8 @@ compute_continuous_boyce_index <- function(suitability_all, suitability_pres, n_
   y_fac <- factor(ifelse(p_num == 1L, "Presence", "Background"), levels = c("Background", "Presence"))
   if (requireNamespace("ranger", quietly = TRUE) && sum(p_num == 1L) >= 2L && sum(p_num == 0L) >= 2L) {
     rf_th <- if (!is.null(num_threads) && length(num_threads) == 1L && is.finite(num_threads)) max(1L, as.integer(num_threads)) else if (identical(Sys.getenv("PLANTMATICS_IN_FORK_WORKER", unset = ""), "1")) 1L else if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, max(2L, as.integer(ceiling(n_rows / 16L)))) else 1L
-    fit_rg <- tryCatch(ranger::ranger(y ~ ., data = data.frame(y = y_fac, X_mat, check.names = FALSE), num.trees = n_trees, probability = TRUE, case.weights = w_rf, num.threads = rf_th, seed = 42), error = function(e) NULL)
+    n_p1 <- sum(p_num == 1L); sf_b <- min(0.80, max(0.04, (2.0 * n_p1) / max(1.0, as.numeric(n_rows)))); mns_b <- max(4L, min(20L, as.integer(max(2L, n_p1 %/% 4L))))
+    fit_rg <- tryCatch(ranger::ranger(y ~ ., data = data.frame(y = y_fac, X_mat, check.names = FALSE), num.trees = n_trees, probability = TRUE, min.node.size = mns_b, sample.fraction = sf_b, case.weights = w_rf, num.threads = rf_th, seed = 42), error = function(e) NULL)
     if (!is.null(fit_rg)) return(list(model = fit_rg, predict_prob = function(new_df) {
       nd <- as.data.frame(new_df)[, pred_cols, drop = FALSE]; if (nrow(nd) == 0L) return(numeric(0))
       for (cn in pred_cols) { v <- suppressWarnings(as.numeric(nd[[cn]])); v[!is.finite(v)] <- stats::median(X_mat[[cn]], na.rm = TRUE); nd[[cn]] <- v }

@@ -143,7 +143,7 @@ render_step05c_sdm_suitability_png <- function(
   na_sf <- .load_na_sf_5070()
   adm_sf <- if (!is.null(na_sf$admin1)) na_sf$admin1 else na_sf$states
   water_bg <- ggplot2::theme(panel.background = ggplot2::element_rect(fill = "#EEF4F8", color = NA))
-  .app_q <- function(s, nq, ninb = 0L) { o <- if (is.finite(ninb) && ninb > 0L) paste0(s, sprintf(" [+%d inbound reassigned]", as.integer(ninb))) else s; if (is.finite(nq) && nq > 0L) paste0(o, sprintf("\n%d centroid/inst. non-types excluded", as.integer(nq))) else o }
+  .app_q <- function(s, nq, ninb = 0L) { l2 <- c(if (is.finite(nq) && nq > 0L) sprintf("%d centroid/inst. non-types excluded", as.integer(nq)) else NULL, if (is.finite(ninb) && ninb > 0L) sprintf("+%d inbound reassigned", as.integer(ninb)) else NULL); if (length(l2) > 0L) paste0(s, "\n", paste(l2, collapse = " | ")) else s }
   .inb_mask_sdm <- function(d) if (!is.data.frame(d) || nrow(d) == 0L) logical(0) else ((if ("is_reassigned_inbound" %in% names(d)) tolower(trimws(as.character(d$is_reassigned_inbound))) %in% c("true", "1", "t", "yes") else rep(FALSE, nrow(d))) | (if ("determiner_tier" %in% names(d)) !is.na(d$determiner_tier) & trimws(as.character(d$determiner_tier)) == "Reassigned_Passive" else rep(FALSE, nrow(d))))
 
   build_suitability_panel <- function(r_info, pts_sub, title_expr, sub_txt = "", add_locator = FALSE) {
@@ -271,8 +271,8 @@ render_step05c_sdm_suitability_png <- function(
 
   if (nrow(info_max$df) > 0L || nrow(info_ens$df) > 0L) {
     .mk_t <- function(pre) if (exists("format_icn_title_expr", mode = "function")) format_icn_title_expr(prefix = pre, taxon = f_tx) else paste0(pre, gsub("_", " ", f_tx))
-    p_a <- build_suitability_panel(if (nrow(info_max$df) > 0L) info_max else info_ens, pts_f, .mk_t("A. MaxEnt (cloglog) Suitability: "), "L1-regularized IPP presence-background (EPSG:5070) | Orange \u25cb: presence | Double \u25c7: Type", add_locator = TRUE)
-    p_b <- build_suitability_panel(if (nrow(info_ens$df) > 0L) info_ens else info_max, pts_f, .mk_t("B. Spatial RF + MaxEnt Ensemble: "), "AUC-weighted ensemble consensus (EPSG:5070) | Orange \u25cb: presence | Double \u25c7: Type", add_locator = FALSE)
+    p_a <- build_suitability_panel(if (nrow(info_max$df) > 0L) info_max else info_ens, pts_f, .mk_t("A. MaxEnt (cloglog) Suitability: "), "L1-regularized IPP cloglog (EPSG:5070) | Orange \u25cb: presence | \u25c7: Type", add_locator = TRUE)
+    p_b <- build_suitability_panel(if (nrow(info_ens$df) > 0L) info_ens else info_max, pts_f, .mk_t("B. Spatial RF + MaxEnt Ensemble: "), "CBI/AUC-weighted ensemble (EPSG:5070) | Orange \u25cb: presence | \u25c7: Type", add_locator = FALSE)
     p_c <- if (exists("build_sdm_response_curves_gg", mode = "function")) build_sdm_response_curves_gg(resp_df) else ggplot2::ggplot() + theme_packera_pub(base_size = 11.0) + ggplot2::labs(title = "C. Marginal Response Curves")
     p_d <- if (exists("build_sdm_focal_roc_boyce_05c", mode = "function")) build_sdm_focal_roc_boyce_05c(roc_df, boyce_df, perf_df, f_tx) else ggplot2::ggplot() + theme_packera_pub(base_size = 10.8) + ggplot2::labs(title = "D. Spatial Block-CV ROC & Boyce Calibration")
 

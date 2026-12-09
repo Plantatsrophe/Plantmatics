@@ -271,7 +271,7 @@ main_stage06_diagnosability <- function(args = commandArgs(trailingOnly = TRUE))
 
   rank_map <- stats::setNames(diag_df$recommended_rank, diag_df$candidate_lineage)
   bas_map <- stats::setNames(diag_df$available_basionym, diag_df$candidate_lineage)
-  eff_lin <- if (exists("assign_state_gated_projected_lineages_r", mode = "function")) assign_state_gated_projected_lineages_r(merged, lin_res$lineage, oof_res$oof_pred) else ifelse(!is.na(lin_res$lineage), lin_res$lineage, ifelse(!is.na(oof_res$oof_pred), paste0("Projected_", oof_res$oof_pred), "Unassigned"))
+  eff_lin <- if (exists("assign_state_gated_projected_lineages_r", mode = "function")) assign_state_gated_projected_lineages_r(merged, lin_res$lineage, oof_res$oof_pred, oof_res$oof_prob_mat) else ifelse(!is.na(lin_res$lineage), lin_res$lineage, ifelse(!is.na(oof_res$oof_pred), paste0("Projected_", oof_res$oof_pred), "Unassigned"))
   base_lin <- sub("^Projected_", "", eff_lin)
 
   tq_out <- tq_src

@@ -72,17 +72,26 @@ generate_descriptive_ecotype_label <- function(df_sub, k_idx = 1L) {
   mean(flag)
 }
 
-.detrend_soil_chem_geo <- function(v, lat_g, lon_g, elev_g, d_km, strata_vec = NULL) {
+.detrend_soil_chem_geo <- function(v, lat_g, lon_g, elev_g, d_km, strata_vec = NULL, prov_vec = NULL) {
   if (length(v) < 16L) return(v)
-  G_raw <- cbind(lat = lat_g, lon = lon_g, elev = ifelse(is.finite(elev_g), elev_g, stats::median(elev_g[is.finite(elev_g)], na.rm = TRUE)))
+  # Preserve cross-province physiographic elevation/substrate steps (e.g. Fall Line); detrend strictly intra-province lat/lon drift
+  G_raw <- cbind(lat = lat_g, lon = lon_g)
   keep_g <- vapply(seq_len(ncol(G_raw)), function(j) { f <- is.finite(G_raw[, j]); sum(f) >= 12L && is.finite(stats::sd(G_raw[f, j])) && stats::sd(G_raw[f, j]) > 1e-4 }, logical(1))
   if (!any(keep_g)) return(v)
   Gc <- scale(G_raw[, keep_g, drop = FALSE], center = TRUE, scale = FALSE)
-  if (!is.null(strata_vec) && length(unique(strata_vec)) >= 2L && sum(table(strata_vec) >= 4L) >= 2L) {
-    X_aux <- stats::model.matrix(~ factor(strata_vec) + Gc); b_hat <- tryCatch(qr.coef(qr(X_aux), v)[utils::tail(seq_len(ncol(X_aux)), ncol(Gc))], error = function(e) rep(0.0, ncol(Gc)))
+  pv <- if (!is.null(prov_vec) && length(prov_vec) == length(v)) {
+    p0 <- trimws(as.character(prov_vec))
+    p0[is.na(p0) | !nzchar(p0) | toupper(p0) %in% c("NA", "NAN", "NONE", "NULL", "UNKNOWN", "OTHER_US", "UNASSIGNED_NA")] <- ""
+    p0
+  } else rep("", length(v))
+  has_multi_prov <- length(unique(pv[nzchar(pv)])) >= 2L
+  eff_strata <- if (!is.null(strata_vec) && has_multi_prov) paste(strata_vec, ifelse(nzchar(pv), pv, "UNK"), sep = "__") else if (!is.null(strata_vec)) strata_vec else NULL
+  if (!is.null(eff_strata) && length(unique(eff_strata)) >= 2L && sum(table(eff_strata) >= 4L) >= 2L) {
+    X_aux <- stats::model.matrix(~ factor(eff_strata) + Gc); b_hat <- tryCatch(qr.coef(qr(X_aux), v)[utils::tail(seq_len(ncol(X_aux)), ncol(Gc))], error = function(e) rep(0.0, ncol(Gc)))
     b_hat[!is.finite(b_hat)] <- 0.0; return(as.numeric(v - Gc %*% b_hat))
   }
-  loc_p <- which(upper.tri(d_km) & is.finite(d_km) & (d_km > 2.0) & (d_km <= 250.0), arr.ind = TRUE)
+  same_p <- if (has_multi_prov) outer(pv, pv, function(a, b) nzchar(a) & (a == b)) else matrix(TRUE, length(v), length(v))
+  loc_p <- which(upper.tri(d_km) & same_p & is.finite(d_km) & (d_km > 2.0) & (d_km <= 250.0), arr.ind = TRUE)
   if (nrow(loc_p) < 25L) return(v)
   dv <- v[loc_p[, 1L]] - v[loc_p[, 2L]]; sm_ok <- abs(dv) <= (2.5 * max(1e-6, stats::mad(dv, center = 0.0, constant = 1.4826, na.rm = TRUE)))
   if (sum(sm_ok) < 20L) return(v)
@@ -125,8 +134,8 @@ discover_famd_gmm_ecotypes <- function(
 
   # Strictly continuous pedo-geochemical & hydro-topographic substrate features (zero CHELSA bio1..bio19, zero categorical SGMC/outcrop/habitat_text)
   sub_core <- c("fine_soil_ph", "ilr_texture_1", "ilr_texture_2", "fine_soil_cec", "fine_cfvo_pct",
-                "fine_bedrock_depth_cm", "lithic_outcrop_index", "wetland_seepage_index", "topo_tri_500m",
-                "topo_slope_deg", "topo_twi_30m", "ssurgo_rock_outcrop_pct", "ssurgo_aws_0_50cm",
+                "fine_bedrock_depth_cm", "lithic_outcrop_index", "wetland_seepage_index", "log_soil_om", "topo_tri_500m",
+                "topo_elev_range_500m", "topo_slope_deg", "topo_twi_30m", "ssurgo_rock_outcrop_pct", "ssurgo_aws_0_50cm",
                 "log_ca_mg_molar", "soil_ultramafic_ni_cr_index", "soil_ca_pct", "soil_mg_pct")
   tex_fb <- if (!any(c("ilr_texture_1", "ilr_texture_2") %in% names(df))) c("fine_soil_sand", "fine_soil_clay", "soil_silt_pct") else character(0)
   allow_sub <- c(sub_core, tex_fb)
@@ -148,12 +157,13 @@ discover_famd_gmm_ecotypes <- function(
     if (length(unique(fc)) >= 2L && sum(table(fc) >= 4L) >= 2L) { cat_list[[cc]] <- factor(fc); keep_cat <- c(keep_cat, cc) }
   }
   strata_g <- if (length(keep_cat) >= 1L) do.call(paste, c(lapply(cat_list, as.character), sep = "__")) else NULL
-  soil_chem_set <- c("fine_soil_ph", "ilr_texture_1", "ilr_texture_2", "fine_soil_cec", "fine_cfvo_pct", "fine_soil_sand", "fine_soil_clay", "soil_silt_pct", "log_ca_mg_molar", "soil_ultramafic_ni_cr_index", "soil_ca_pct", "soil_mg_pct")
+  prov_g <- if ("regional_group" %in% names(sub_g)) as.character(sub_g$regional_group) else NULL
+  soil_chem_set <- c("fine_soil_ph", "ilr_texture_1", "ilr_texture_2", "fine_soil_cec", "fine_cfvo_pct", "fine_soil_sand", "fine_soil_clay", "soil_silt_pct", "log_soil_om", "log_ca_mg_molar", "soil_ultramafic_ni_cr_index", "soil_ca_pct", "soil_mg_pct")
   X_mix <- data.frame(row.names = seq_len(nrow(sub_g)))
   for (cc in keep_num) {
     v <- suppressWarnings(as.numeric(sub_g[[cc]])); med <- stats::median(v[is.finite(v)], na.rm = TRUE)
     v[!is.finite(v)] <- if (is.finite(med)) med else 0.0
-    if (cc %in% soil_chem_set) v <- .detrend_soil_chem_geo(v, lat_v[idx_geo], lon_v[idx_geo], elev_v[idx_geo], d_geo_km, strata_g)
+    if (cc %in% soil_chem_set) v <- .detrend_soil_chem_geo(v, lat_v[idx_geo], lon_v[idx_geo], elev_v[idx_geo], d_geo_km, strata_g, prov_g)
     X_mix[[cc]] <- v
   }
   for (cc in keep_cat) X_mix[[cc]] <- cat_list[[cc]]
@@ -193,7 +203,7 @@ discover_famd_gmm_ecotypes <- function(
   }
 
   best_icl <- max(icls[-1L], na.rm = TRUE); tot_gain <- max(1e-6, best_icl - icls[1L]); g_sel <- which.max(icls[-1L]) + 1L
-  if (k_cap >= 3L) for (g in 2L:(k_cap - 1L)) { if (!is.finite(icls[g]) || (icls[g] - icls[1L]) < 10.0) next; if (((best_icl - icls[g]) / tot_gain) < 0.08 || (best_icl - icls[g]) < 15.0) { g_sel <- g; break } }
+  if (k_cap >= 3L) for (g in 2L:(k_cap - 1L)) { if (!is.finite(icls[g]) || (icls[g] - icls[1L]) < 10.0) next; if (((best_icl - icls[g]) / tot_gain) < 0.14 || (best_icl - icls[g]) < 22.0) { g_sel <- g; break } }
   cl_cur <- as.integer(fits[[g_sel]]$classification)
   gd_mat <- if (requireNamespace("cluster", quietly = TRUE)) as.matrix(cluster::daisy(X_mix, metric = "gower")) else as.matrix(stats::dist(ord_coords))
   min_sz_std <- max(as.integer(min_n_default), as.integer(floor(0.04 * nrow(sub_g))))
@@ -234,8 +244,21 @@ discover_famd_gmm_ecotypes <- function(
         if ((hit_rl || hit_bc || hit_gd) && ov_sc > worst_ov) { worst_ov <- ov_sc; merge_pair <- c(u_cl[a], u_cl[b]) }
       }
       if (is.null(merge_pair) && length(u_cl) >= 2L) {
-        sufs <- vapply(u_cl, function(c0) sub("^Ecotype_[0-9]+_[^_]+_", "", generate_descriptive_ecotype_label(sub_g[cl_cur == c0, , drop = FALSE], 1L)), character(1)); best_gd <- 0.28
+        .norm_suf <- function(c0) {
+          s <- sub("^Ecotype_[0-9]+_[^_]+_", "", generate_descriptive_ecotype_label(sub_g[cl_cur == c0, , drop = FALSE], 1L))
+          s <- sub("^(MidAtlantic|SE_Atlantic|Gulf|Southern|Warm)_", "", s)
+          s <- sub("^Coastal_Sand$", "Deep_Sand", s); sub("^(Coastal_Basin|Deep_Sand_Basin)$", "Wetland_Basin", s)
+        }
+        sufs <- vapply(u_cl, .norm_suf, character(1)); best_gd <- 0.36
         for (a in seq_len(length(u_cl) - 1L)) for (b in seq(a + 1L, length(u_cl))) if (sufs[a] == sufs[b]) { gd_ab <- mean(gd_mat[cl_cur == u_cl[a], cl_cur == u_cl[b], drop = FALSE]); if (is.finite(gd_ab) && gd_ab < best_gd) { best_gd <- gd_ab; merge_pair <- c(u_cl[a], u_cl[b]) } }
+      }
+      if (is.null(merge_pair) && length(u_cl) >= 3L) {
+        worst_p_oof <- as.numeric(min_oof_bal_acc)
+        for (a in seq_len(length(u_cl) - 1L)) for (b in seq(a + 1L, length(u_cl))) {
+          sub_ab <- which(cl_cur %in% c(u_cl[a], u_cl[b]))
+          p_oof <- .spatial_block_oof_ecotype_bal_acc(X_mix[sub_ab, , drop = FALSE], cbind(lon_v[idx_geo[sub_ab]], lat_v[idx_geo[sub_ab]]), cl_cur[sub_ab], n_folds = 5L, seed = seed)
+          if (is.finite(p_oof) && p_oof < worst_p_oof) { worst_p_oof <- p_oof; merge_pair <- c(u_cl[a], u_cl[b]) }
+        }
       }
       if (!is.null(merge_pair)) { cl_cur[cl_cur == merge_pair[2L]] <- merge_pair[1L]; merged_any <- TRUE }
     }
@@ -259,7 +282,8 @@ discover_famd_gmm_ecotypes <- function(
   out_lbls[idx_geo] <- raw_lbls[cl_clean]; assign_tier[idx_geo] <- "Fine_GPS_Core"
 
   # Project remaining fine-GPS (<= 1000 m) sheets (quarantined/noise sheets never entered fitting idx_geo)
-  rem_geo <- setdiff(which(is.finite(lat_v) & is.finite(lon_v) & !is_nov_famd & ed_elig), idx_geo)
+  fine_u <- if (exists("is_micro_scale_coord_eligible", mode = "function")) is_micro_scale_coord_eligible(df, 1000.0) else ed_elig
+  rem_geo <- setdiff(which(is.finite(lat_v) & is.finite(lon_v) & !is_nov_famd & (ed_elig | (quar_v & fine_u))), idx_geo)
   if (length(rem_geo) > 0L) {
     X_anc_num <- as.matrix(X_mix[, keep_num, drop = FALSE])
     mu_a <- colMeans(X_anc_num, na.rm = TRUE); sd_a <- pmax(apply(X_anc_num, 2L, stats::sd, na.rm = TRUE), 1e-8); sd_a[!is.finite(sd_a)] <- 1.0
@@ -274,7 +298,7 @@ discover_famd_gmm_ecotypes <- function(
     }
   }
 
-  # Coarse sheets (> 1000 m) remain unassigned NA (SGMC, outcrop_class, and habitat_text_class are strictly reserved for blind post-hoc corroboration)
+  # Coarse sheets (> 1000 m) remain unassigned NA inside discover_famd_gmm_ecotypes; 1000-5000 m Coarse_Env_Projected runs in discover_sector_stratified_ecotypes
   list(
     accepted = TRUE, k_opt = K_fin, labels = out_lbls, assignment_tier = assign_tier,
     reason = "Accepted_FAMD_GMM_AccessibleMNull_SpatialOOF", famd_coords = ord_coords, famd_idx = idx_geo,
@@ -285,4 +309,141 @@ discover_famd_gmm_ecotypes <- function(
       cat_predictors = keep_cat, num_predictors = keep_num
     )
   )
+}
+
+.build_macro_substrate_projection_matrix <- function(df_sub, macro_sub = NULL) {
+  src <- if (!is.null(macro_sub) && is.data.frame(macro_sub) && nrow(macro_sub) == nrow(df_sub)) macro_sub else df_sub
+  n <- nrow(df_sub); coal_num <- function(c1, c2 = "") {
+    v1 <- if (c1 %in% names(src)) suppressWarnings(as.numeric(src[[c1]])) else rep(NA_real_, n)
+    v1b <- if (c1 %in% names(df_sub)) suppressWarnings(as.numeric(df_sub[[c1]])) else rep(NA_real_, n)
+    v1 <- ifelse(is.finite(v1), v1, v1b)
+    if (nzchar(c2)) {
+      v2 <- if (c2 %in% names(src)) suppressWarnings(as.numeric(src[[c2]])) else if (c2 %in% names(df_sub)) suppressWarnings(as.numeric(df_sub[[c2]])) else rep(NA_real_, n)
+      v1 <- ifelse(is.finite(v1), v1, v2)
+    }
+    v1
+  }
+  snd <- coal_num("soil_sand", "fine_soil_sand"); cly <- coal_num("soil_clay", "fine_soil_clay"); slt <- coal_num("soil_silt", "soil_silt_pct")
+  ilr1 <- rep(NA_real_, n); ilr2 <- rep(NA_real_, n)
+  ok_t <- is.finite(snd) & is.finite(cly)
+  if (any(ok_t)) {
+    s <- pmin(99.0, pmax(0.5, snd[ok_t])); c <- pmin(99.0, pmax(0.5, cly[ok_t]))
+    ov <- (s + c) >= 99.5; if (any(ov)) { tot <- s[ov] + c[ov]; s[ov] <- 99.0 * s[ov] / tot; c[ov] <- 99.0 * c[ov] / tot }
+    sl <- ifelse(is.finite(slt[ok_t]) & slt[ok_t] > 0.5, slt[ok_t], pmax(0.5, 100.0 - s - c))
+    ilr1[ok_t] <- sqrt(2.0 / 3.0) * log(s / sqrt(sl * c)); ilr2[ok_t] <- sqrt(0.5) * log(sl / c)
+  }
+  ilr1 <- ifelse(is.finite(ilr1), ilr1, coal_num("ilr_texture_1")); ilr2 <- ifelse(is.finite(ilr2), ilr2, coal_num("ilr_texture_2"))
+  el_v <- coal_num("elevation_m", "elevation")
+  M <- cbind(
+    macro_ilr_1 = ilr1, macro_ilr_2 = ilr2, macro_ph = coal_num("soil_ph", "fine_soil_ph"),
+    macro_cec = coal_num("soil_cec", "fine_soil_cec"), macro_tri = coal_num("topo_tri_500m", "topo_slope_deg"),
+    macro_elev_rng = coal_num("topo_elev_range_500m"), macro_log_elev = ifelse(is.finite(el_v), log1p(pmax(0.0, el_v)), NA_real_)
+  )
+  keep <- vapply(seq_len(ncol(M)), function(j) { f <- is.finite(M[, j]); sum(f) >= 8L && is.finite(stats::sd(M[f, j])) && stats::sd(M[f, j]) > 1e-6 }, logical(1))
+  M[, keep, drop = FALSE]
+}
+
+.project_moderate_unc_macro_ecotypes <- function(df_sec, macro_sec, out_lbls, assign_tier) {
+  n_s <- nrow(df_sec); if (n_s < 12L || !any(c("coordinateUncertaintyInMeters", "coordinateUncertainty") %in% names(df_sec))) return(list(labels = out_lbls, tier = assign_tier))
+  u_v <- if ("coordinateUncertaintyInMeters" %in% names(df_sec)) suppressWarnings(as.numeric(df_sec$coordinateUncertaintyInMeters)) else rep(NA_real_, n_s)
+  if ("coordinateUncertainty" %in% names(df_sec)) { ua <- suppressWarnings(as.numeric(df_sec$coordinateUncertainty)); m <- !is.finite(u_v) & is.finite(ua); if (any(m)) u_v[m] <- ua[m] }
+  lat_s <- if ("latitude" %in% names(df_sec)) suppressWarnings(as.numeric(df_sec$latitude)) else if ("decimalLatitude" %in% names(df_sec)) suppressWarnings(as.numeric(df_sec$decimalLatitude)) else rep(NA_real_, n_s)
+  lon_s <- if ("longitude" %in% names(df_sec)) suppressWarnings(as.numeric(df_sec$longitude)) else if ("decimalLongitude" %in% names(df_sec)) suppressWarnings(as.numeric(df_sec$decimalLongitude)) else rep(NA_real_, n_s)
+  quar_s <- if ("is_centroid_or_inst_coord" %in% names(df_sec)) (!is.na(df_sec$is_centroid_or_inst_coord) & toupper(as.character(df_sec$is_centroid_or_inst_coord)) %in% c("TRUE", "T", "1", "1.0")) else rep(FALSE, n_s)
+  is_nov_s <- (if ("concept_synonymy_status" %in% names(df_sec)) (!is.na(df_sec$concept_synonymy_status) & trimws(as.character(df_sec$concept_synonymy_status)) == "Putative_Novel_Query") else rep(FALSE, n_s)) |
+              (if ("species_standardized" %in% names(df_sec)) (!is.na(df_sec$species_standardized) & grepl("^Packera[[:space:]]+sp\\.?[[:space:]]+nov\\.?$", trimws(as.character(df_sec$species_standardized)), ignore.case = TRUE)) else rep(FALSE, n_s))
+  anc_i <- which(!is.na(out_lbls) & (assign_tier == "Fine_GPS_Core") & !quar_s & !is_nov_s)
+  trg_i <- which(is.na(out_lbls) & is.finite(lat_s) & is.finite(lon_s) & !quar_s & !is_nov_s & is.finite(u_v) & (u_v > 1000.0) & (u_v <= 5000.0))
+  u_cls <- sort(unique(out_lbls[anc_i]))
+  if (length(anc_i) < 10L || length(trg_i) == 0L || length(u_cls) < 2L) return(list(labels = out_lbls, tier = assign_tier))
+  M <- .build_macro_substrate_projection_matrix(df_sec, macro_sec)
+  if (ncol(M) < 2L) return(list(labels = out_lbls, tier = assign_tier))
+  ok_col <- vapply(seq_len(ncol(M)), function(j) sum(is.finite(M[anc_i, j])) >= max(6L, as.integer(0.50 * length(anc_i))), logical(1))
+  M <- M[, ok_col, drop = FALSE]; if (ncol(M) < 2L) return(list(labels = out_lbls, tier = assign_tier))
+  med_a <- apply(M[anc_i, , drop = FALSE], 2L, stats::median, na.rm = TRUE); sd_a <- pmax(apply(M[anc_i, , drop = FALSE], 2L, stats::sd, na.rm = TRUE), 1e-6)
+  M_imp <- M; for (j in seq_len(ncol(M_imp))) { bad <- !is.finite(M_imp[, j]); if (any(bad)) M_imp[bad, j] <- med_a[j] }
+  Z <- scale(M_imp, center = med_a, scale = sd_a)
+  Sp <- stats::cov(Z[anc_i, , drop = FALSE]); Sp[!is.finite(Sp)] <- 0.0
+  Sr <- 0.70 * Sp + 0.30 * diag(max(mean(diag(Sp), na.rm = TRUE), 1e-3), ncol(Z), ncol(Z))
+  Si <- tryCatch(solve(Sr), error = function(e) diag(1.0, ncol(Z)))
+  mus <- lapply(u_cls, function(cl) colMeans(Z[anc_i[out_lbls[anc_i] == cl], , drop = FALSE]))
+  for (ti in trg_i) {
+    if (mean(is.finite(M[ti, ])) < 0.35) next
+    d2 <- vapply(mus, function(mu) { dv <- Z[ti, ] - mu; sum(dv * as.numeric(Si %*% dv)) }, numeric(1))
+    out_lbls[ti] <- u_cls[which.min(d2)]; assign_tier[ti] <- "Coarse_Env_Projected"
+  }
+  list(labels = out_lbls, tier = assign_tier)
+}
+
+discover_sector_stratified_ecotypes <- function(df, macro_df = NULL, num_cols = NULL, env_dir = NULL, seed = 42L) {
+  n <- nrow(df)
+  if (n < 28L) return(discover_famd_gmm_ecotypes(df, num_cols = num_cols, env_dir = env_dir, seed = seed))
+  sec_v <- if ("biogeographic_sector" %in% names(df)) trimws(ifelse(is.na(df$biogeographic_sector), "", as.character(df$biogeographic_sector))) else rep("", n)
+  if (!any(nzchar(sec_v) & sec_v != "Continuous_Range") && exists("compute_geographic_disjunction_audit", mode = "function")) {
+    da <- tryCatch(compute_geographic_disjunction_audit(df), error = function(e) NULL)
+    if (!is.null(da) && length(da$sector_vec) == n) sec_v <- trimws(ifelse(is.na(da$sector_vec), "", as.character(da$sector_vec)))
+  }
+  disj_secs <- sort(unique(sec_v[nzchar(sec_v) & sec_v != "Continuous_Range"]))
+  if (length(disj_secs) == 0L) {
+    res <- discover_famd_gmm_ecotypes(df, num_cols = num_cols, env_dir = env_dir, seed = seed)
+    if (isTRUE(res$accepted) && res$k_opt >= 2L) {
+      pr <- .project_moderate_unc_macro_ecotypes(df, macro_df, res$labels, res$assignment_tier)
+      res$labels <- pr$labels; res$assignment_tier <- pr$tier
+    }
+    return(res)
+  }
+  lat_v <- if ("latitude" %in% names(df)) suppressWarnings(as.numeric(df$latitude)) else if ("decimalLatitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLatitude)) else rep(NA_real_, n)
+  lon_v <- if ("longitude" %in% names(df)) suppressWarnings(as.numeric(df$longitude)) else if ("decimalLongitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLongitude)) else rep(NA_real_, n)
+  u_v <- if ("coordinateUncertaintyInMeters" %in% names(df)) suppressWarnings(as.numeric(df$coordinateUncertaintyInMeters)) else rep(NA_real_, n)
+  quar_v <- if ("is_centroid_or_inst_coord" %in% names(df)) (!is.na(df$is_centroid_or_inst_coord) & toupper(as.character(df$is_centroid_or_inst_coord)) %in% c("TRUE", "T", "1", "1.0")) else rep(FALSE, n)
+  is_nov_v <- (if ("concept_synonymy_status" %in% names(df)) (!is.na(df$concept_synonymy_status) & trimws(as.character(df$concept_synonymy_status)) == "Putative_Novel_Query") else rep(FALSE, n)) |
+              (if ("species_standardized" %in% names(df)) (!is.na(df$species_standardized) & grepl("^Packera[[:space:]]+sp\\.?[[:space:]]+nov\\.?$", trimws(as.character(df$species_standardized)), ignore.case = TRUE)) else rep(FALSE, n))
+  ed_elig <- if ("is_edaphic_eligible_coord" %in% names(df)) (!is.na(df$is_edaphic_eligible_coord) & toupper(as.character(df$is_edaphic_eligible_coord)) %in% c("TRUE", "T", "1", "1.0")) else if (exists("is_micro_scale_coord_eligible", mode = "function")) is_micro_scale_coord_eligible(df, 1000.0) else rep(TRUE, n)
+  sec_grp <- ifelse(sec_v %in% disj_secs, sec_v, "Primary_Contiguous_Sector")
+  all_secs <- c("Primary_Contiguous_Sector", disj_secs)
+  sec_fits <- list(); any_edaph_split <- FALSE
+  for (si in seq_along(all_secs)) {
+    sc <- all_secs[si]; idx_s <- which(sec_grp == sc)
+    mac_s <- if (!is.null(macro_df) && is.data.frame(macro_df) && nrow(macro_df) == n) macro_df[idx_s, , drop = FALSE] else NULL
+    fit_s <- if (length(idx_s) >= 28L) discover_famd_gmm_ecotypes(df[idx_s, , drop = FALSE], num_cols = num_cols, env_dir = env_dir, seed = as.integer(seed + (si - 1L) * 31L)) else list(accepted = FALSE, k_opt = 1L)
+    if (isTRUE(fit_s$accepted) && fit_s$k_opt >= 2L) {
+      any_edaph_split <- TRUE
+      pr_s <- .project_moderate_unc_macro_ecotypes(df[idx_s, , drop = FALSE], mac_s, fit_s$labels, fit_s$assignment_tier)
+      fit_s$labels <- pr_s$labels; fit_s$assignment_tier <- pr_s$tier
+    }
+    sec_fits[[sc]] <- list(idx = idx_s, fit = fit_s)
+  }
+  if (!any_edaph_split) {
+    res_pool <- discover_famd_gmm_ecotypes(df, num_cols = num_cols, env_dir = env_dir, seed = seed)
+    if (isTRUE(res_pool$accepted) && res_pool$k_opt >= 2L) {
+      pr_p <- .project_moderate_unc_macro_ecotypes(df, macro_df, res_pool$labels, res_pool$assignment_tier)
+      res_pool$labels <- pr_p$labels; res_pool$assignment_tier <- pr_p$tier; res_pool$sector_vec <- sec_v
+    }
+    return(res_pool)
+  }
+  out_lbls <- rep(NA_character_, n); out_tier <- rep(NA_character_, n); k_counter <- 0L; best_met <- NULL
+  for (sc in all_secs) {
+    idx_s <- sec_fits[[sc]]$idx; fit_s <- sec_fits[[sc]]$fit
+    if (isTRUE(fit_s$accepted) && fit_s$k_opt >= 2L) {
+      if (is.null(best_met)) best_met <- fit_s$metrics
+      u_raw <- unique(stats::na.omit(fit_s$labels))
+      for (rl in u_raw) {
+        k_counter <- k_counter + 1L
+        new_rl <- sub("^Ecotype_[0-9]+_", sprintf("Ecotype_%d_", k_counter), rl)
+        hit_r <- idx_s[!is.na(fit_s$labels) & fit_s$labels == rl]
+        out_lbls[hit_r] <- new_rl; out_tier[hit_r] <- fit_s$assignment_tier[!is.na(fit_s$labels) & fit_s$labels == rl]
+      }
+    } else {
+      k_counter <- k_counter + 1L
+      unim_tok <- if (sc == "Primary_Contiguous_Sector") sub("^Ecotype_[0-9]+_", "", generate_descriptive_ecotype_label(df[idx_s, , drop = FALSE], 1L)) else sc
+      unim_lbl <- sprintf("Ecotype_%d_%s", k_counter, unim_tok)
+      fine_s <- idx_s[is.finite(lat_v[idx_s]) & is.finite(lon_v[idx_s]) & !is_nov_v[idx_s] & ed_elig[idx_s]]
+      mod_s <- idx_s[is.finite(lat_v[idx_s]) & is.finite(lon_v[idx_s]) & !quar_v[idx_s] & !is_nov_v[idx_s] & !ed_elig[idx_s] & is.finite(u_v[idx_s]) & u_v[idx_s] > 1000.0 & u_v[idx_s] <= 5000.0]
+      if (length(fine_s) > 0L) { out_lbls[fine_s] <- unim_lbl; out_tier[fine_s] <- ifelse(quar_v[fine_s], "Passive_Quarantined", "Fine_GPS_Core") }
+      if (length(mod_s) > 0L) { out_lbls[mod_s] <- unim_lbl; out_tier[mod_s] <- "Coarse_Env_Projected" }
+    }
+  }
+  if (any(duplicated(u_chk <- unique(stats::na.omit(out_lbls))))) out_lbls <- out_lbls
+  list(accepted = TRUE, k_opt = length(unique(stats::na.omit(out_lbls))), labels = out_lbls, assignment_tier = out_tier, sector_vec = sec_v,
+       reason = "Accepted_Sector_Stratified_FAMD_GMM", metrics = if (!is.null(best_met)) best_met else list())
 }

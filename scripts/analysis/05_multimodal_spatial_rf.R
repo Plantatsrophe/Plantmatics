@@ -331,14 +331,18 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
     vdf <- compute_derived_habitat_predictors(vdf, db_conn = gwc, env_dir = opts$env_dir)
     if (!is.null(gwc) && exists("disconnect_packera_db", mode = "function")) tryCatch(disconnect_packera_db(gwc), error = function(e) NULL)
   }
+  macro_pre_mask_df <- vdf
   if (exists("mask_micro_scale_predictors_by_uncertainty", mode = "function")) vdf <- mask_micro_scale_predictors_by_uncertainty(vdf, max_uncertainty_m = 1000.0)
 
   pheno_res <- compute_phenological_anomalies(vdf, output_csv = opts$pheno_anomalies, summary_csv = opts$pheno_summary, demo = dm)
   vdf <- pheno_res$df; pheno_plot_df <- vdf
+  if (exists("compute_geographic_disjunction_audit", mode = "function")) {
+    disj_pre <- compute_geographic_disjunction_audit(vdf); vdf$biogeographic_sector <- disj_pre$sector_vec; vdf$disjunction_gap_km <- disj_pre$gap_km_vec
+  }
   cand_eco <- discover_candidate_eco_predictors(vdf, include_pheno = FALSE, min_finite = 3L)
   for (ev in cand_eco) if (ev %in% names(vdf)) vdf[[ev]] <- suppressWarnings(as.numeric(vdf[[ev]]))
   is_intra <- isTRUE(opts$intraspecific_mode) || (length(unique(stats::na.omit(vdf$species_standardized))) < 2L)
-  if (is_intra) vdf <- resolve_analysis_group(vdf, intraspecific_mode = TRUE, env_dir = opts$env_dir) else vdf$analysis_group <- vdf$species_standardized
+  if (is_intra) vdf <- resolve_analysis_group(vdf, intraspecific_mode = TRUE, env_dir = opts$env_dir, macro_df = macro_pre_mask_df) else vdf$analysis_group <- vdf$species_standardized
   vdf$ecotype_regime <- as.character(vdf$analysis_group)
   # Attach Step 04 morphometric PCs before Step 05 IBE/MMRR (strictly excluded from RF/SDM predictors, used only by Foliar_Morphology_IBE)
   if (!is.null(pm_df) && nrow(pm_df) > 0L) {
@@ -347,6 +351,7 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   }
 
   srf <- compute_spatial_rf_mems(vdf, cand_eco, n_trees = opts$n_trees, intraspecific_mode = is_intra, vif_res = NULL, env_dir = opts$env_dir, demo = dm)
+  if (is.data.frame(srf$importance) && nrow(srf$importance) > 0L) tryCatch(write_csv_atomic(srf$importance, file.path(dirname(opts$output_summary), "srf_feature_importance.csv"), demo = dm), error = function(e) NULL)
   if (is_intra && (isTRUE(srf$ecotype_collapsed_to_unimodal) || !isTRUE(srf$is_post_selection_ecotype))) {
     sb <- stats::na.omit(trimws(as.character(vdf$species_standardized)))
     vdf$analysis_group <- rep(if (length(sb) > 0L && nzchar(sb[1L])) sb[1L] else "Intraspecific_Lineage", nrow(vdf))

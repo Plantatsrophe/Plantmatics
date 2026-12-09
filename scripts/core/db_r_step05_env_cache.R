@@ -113,7 +113,8 @@ upsert_environmental_cache_sqlite <- function(
   }
   lat_num <- suppressWarnings(as.numeric(env_df$latitude))
   lon_num <- suppressWarnings(as.numeric(env_df$longitude))
-  valid_xy <- !is.na(lat_num) & !is.na(lon_num) & is.finite(lat_num) & is.finite(lon_num)
+  valid_xy <- !is.na(lat_num) & !is.na(lon_num) & is.finite(lat_num) & is.finite(lon_num) &
+    !(abs(lat_num) < 0.01 & abs(lon_num) < 0.01) & (lat_num >= 14.0) & (lat_num <= 85.0) & (lon_num <= -45.0) & (lon_num >= -180.0)
 
   if (!("lat_lon_key" %in% names(env_df))) {
     env_df$lat_lon_key <- NA_character_
@@ -123,7 +124,7 @@ upsert_environmental_cache_sqlite <- function(
   if (length(fill_idx) > 0L) {
     env_df$lat_lon_key[fill_idx] <- sprintf("%.5f_%.5f", lat_num[fill_idx], lon_num[fill_idx])
   }
-  env_df <- env_df[!is.na(env_df$lat_lon_key) & nzchar(trimws(as.character(env_df$lat_lon_key))), , drop = FALSE]
+  env_df <- env_df[valid_xy & !is.na(env_df$lat_lon_key) & nzchar(trimws(as.character(env_df$lat_lon_key))), , drop = FALSE]
   if (nrow(env_df) == 0L) {
     return(invisible(0L))
   }

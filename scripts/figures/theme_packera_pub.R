@@ -114,6 +114,8 @@ resolve_taxon_or_rank_vector <- function(df, group_col = NULL) {
   }
   base_v[is.na(base_v) | !nzchar(trimws(base_v))] <- "Unknown"
   base_v <- trimws(base_v)
+  is_spnov_b <- grepl("^Packera[[:space:]]+sp\\.?([[:space:]]+nov\\.?)?$", base_v, ignore.case = TRUE)
+  if (any(is_spnov_b) && length(unique(base_v[base_v != "Unknown" & !is_spnov_b])) >= 2L) base_v[is_spnov_b] <- "Unknown"
 
   # Append infraspecific rank (var. / subsp. / f.) ONLY when explicitly requested via group_col = "infraspecific_taxon"
   if ("infraspecific_taxon" %in% names(df) && identical(group_col, "infraspecific_taxon")) {
@@ -154,6 +156,8 @@ resolve_plot_group_labels <- function(df, cda_res = NULL, gmm_res = NULL, group_
     if (is.character(gv) && length(gv) == nrow(df)) {
       gv_clean <- trimws(gv)
       gv_clean[is.na(gv_clean) | !nzchar(gv_clean)] <- "Unknown"
+      is_spnov_g <- grepl("^Packera[[:space:]]+sp\\.?([[:space:]]+nov\\.?)?$", gv_clean, ignore.case = TRUE)
+      if (any(is_spnov_g) && length(unique(gv_clean[gv_clean != "Unknown" & !is_spnov_g])) >= 2L) gv_clean[is_spnov_g] <- "Unknown"
       non_unk <- gv_clean[gv_clean != "Unknown"]
       if (length(non_unk) > 0L && all(grepl("^Packera[[:space:]]+", non_unk)) && "infraspecific_taxon" %in% names(df)) {
         tmp_df <- df

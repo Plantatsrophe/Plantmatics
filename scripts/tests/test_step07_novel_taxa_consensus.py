@@ -161,6 +161,7 @@ nov_rows <- rbind(
   mk_nov("N_PROV", "ENT_PROV", 36.0, -79.5, FALSE, NA_real_, "", 8.2, 12, "Ultramafic_Serpentine", FALSE, NA_real_, FALSE, NA_real_, NA_real_, "", "", "Packera aurea"),
   mk_nov("N_3X", "ENT_3X_CLONE", 36.6, -83.1, FALSE, NA_real_, "", 6.8, 108, "Carbonate_Calcareous", FALSE, NA_real_, TRUE, NA_real_, 0.10, "CL_Packera_paupercula", "3x", "Packera paupercula", "", "", 3L),
   mk_nov("N_INDET", "ENT_INDET_0DIV", 35.7, -79.1, TRUE, 0.12, "Packera aurea", 5.3, 135, "Felsic_Granitic_Gneiss", FALSE, NA_real_, FALSE, NA_real_, NA_real_, "", "", "Packera aurea"),
+  mk_nov("N_3PART", "ENT_3PART_0NEST", 35.85, -79.05, TRUE, 0.09, "Packera aurea", 5.35, 136, "Unconsolidated_Sedimentary", FALSE, NA_real_, TRUE, 0.42, 0.05, "CL_Packera_aurea", "2x", "Packera aurea"),
   { u_r <- mk_nov("N_UNSEQ_INT", "ENT_UNSEQ_INT", 35.9, -79.0, TRUE, 0.50, "Packera aurea", 8.0, 15, "Felsic_Granitic_Gneiss", FALSE, NA_real_, FALSE, NA_real_, NA_real_, "", "", "Packera aurea"); u_r$PC1 <- 2.0; u_r$PC2 <- 1.5; u_r }
 )
 sym_pau <- ref_df[16L, , drop = FALSE]; sym_pau$catalogNumber <- "PAU_SYM_01"; sym_pau$decimalLatitude <- 35.901; sym_pau$decimalLongitude <- -79.001
@@ -298,7 +299,7 @@ class TestStep07NovelTaxaConsensus(unittest.TestCase):
             self.assertEqual((res["nq2_sub"]["Q_EXCL_UCS"], res["nq2_act"]["Q_EXCL_UCS"], res["nq2_sub"]["Q_EXCL_CCS"], res["nq2_sub"]["Q_SHARED_MATCH"]),
                              ("Unconfirmed_Candidate_Species_UCS", "Evaluate_OpenSet_Genomic_Divergent_UCS", "Candidate_Novel_Species_CCS", "Conspecific_Morphological_Match"))
             self.assertEqual((res["n_entities"], res["n_vouchers"], res["nov_types_any"], res["morph_hyb"], res["cyto_uncounted_missing"], res["eval_hyb"], res["eval_prov"]),
-                             (9, 9, False, "MISSING", True, 3, 1))
+                             (10, 10, False, "MISSING", True, 3, 1))
             self.assertGreater(res["ed_z_newsp"], 2.0)
             ranks = res["ranks"]
             for k, exp in (
@@ -306,6 +307,7 @@ class TestStep07NovelTaxaConsensus(unittest.TestCase):
                 ("ENT_HYB", "Recommended_Hybrid_or_Allopolyploid"), ("ENT_VAR", "Recommended_Infraspecific_Variety"),
                 ("ENT_CONSP", "Conspecific_Synonym"), ("ENT_PROV", "Provisional_Single_Stream_Pending_Evidence"),
                 ("ENT_3X_CLONE", "Putative_Triploid_Clone_or_Hybrid"), ("ENT_INDET_0DIV", "Indeterminate_Pending_Sampling"),
+                ("ENT_3PART_0NEST", "Indeterminate_Pending_Sampling"),
                 ("ENT_UNSEQ_INT", "Recommended_Infraspecific_Variety"),
             ):
                 self.assertEqual(ranks[k], exp, f"Unexpected rank for {k}")

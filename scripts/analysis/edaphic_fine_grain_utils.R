@@ -360,13 +360,25 @@ compute_derived_habitat_predictors <- function(df, db_conn = NULL, env_dir = "da
   n <- nrow(df); nms <- names(df)
   num_or_na <- function(col_nm) if (col_nm %in% nms) suppressWarnings(as.numeric(df[[col_nm]])) else rep(NA_real_, n)
 
-  # 1. Smooth continuous lithic outcrop index [0, 1] combining SSURGO-first bedrock, exposed outcrop %, and cfvo %
+  # 1. Smooth continuous lithic outcrop index [0, 1] combining SSURGO-first bedrock, exposed outcrop %, <=300m dome buffer, and cfvo %
   if (any(c("fine_bedrock_depth_cm", "ssurgo_bedrock_depth_cm", "ssurgo_rock_outcrop_pct") %in% nms)) {
-    ss_bd <- num_or_na("ssurgo_bedrock_depth_cm")
-    ro_pct <- num_or_na("ssurgo_rock_outcrop_pct")
+    mu_lc_h <- if ("muname" %in% nms) tolower(ifelse(is.na(df$muname), "", trimws(as.character(df$muname)))) else rep("", n)
+    is_anth_h <- grepl("(^|[^[:alnum:]_])(urban land|water|dumps|pits|quarries|udorthents|udarents|borrow|beaches)($|[^[:alnum:]_])", mu_lc_h) & !grepl("rock outcrop|rock land|flatrock|glade", mu_lc_h)
+    ls_h <- num_or_na("ssurgo_lithic_series_pct")
+    tg_h <- tolower(paste(mu_lc_h, if ("taxgreatgroup" %in% nms) ifelse(is.na(df$taxgreatgroup), "", as.character(df$taxgreatgroup)) else ""))
+    no_lith_h <- is_anth_h & !(is.finite(ls_h) & ls_h >= 25.0) & !grepl("(^|[^[:alnum:]_])(aledo|eddy|nassau|manlius|austin|lithic)($|[^[:alnum:]_])", tg_h)
+    ss_bd <- num_or_na("ssurgo_bedrock_depth_cm"); ss_bd[no_lith_h] <- NA_real_
+    ro_pct <- num_or_na("ssurgo_rock_outcrop_pct"); ro_pct[is_anth_h] <- 0.0
     fb_cm <- num_or_na("fine_bedrock_depth_cm")
+    if (any(no_lith_h)) {
+      sol_b_h <- num_or_na("solus_resdept_cm")
+      fb_cm[no_lith_h] <- ifelse(is.finite(sol_b_h[no_lith_h]), sol_b_h[no_lith_h], 200.0)
+    }
     ss_eff <- ifelse(is.finite(ro_pct) & ro_pct >= 15.0 & (!is.finite(ss_bd) | ss_bd > 50.0), 0.0, ss_bd)
     bd_cm <- ifelse(is.finite(ss_eff), pmin(200.0, pmax(0.0, ss_eff)), fb_cm)
+    min_buf_bd <- num_or_na("min_bedrock_depth_buffer_cm"); unc_h <- num_or_na("coordinateUncertaintyInMeters")
+    dome_hit <- !is_anth_h & is.finite(min_buf_bd) & (min_buf_bd <= 50.0) & is.finite(bd_cm) & (bd_cm > 80.0) & (!("coordinateUncertaintyInMeters" %in% nms) | (is.finite(unc_h) & unc_h > 0.0 & unc_h <= 500.0))
+    if (any(dome_hit)) bd_cm[dome_hit] <- 0.70 * min_buf_bd[dome_hit] + 0.30 * bd_cm[dome_hit]
     cfvo_pct <- num_or_na("fine_cfvo_pct")
     ok_bd <- is.finite(bd_cm) | is.finite(ro_pct)
     if (sum(ok_bd) >= 1L) {
@@ -382,6 +394,14 @@ compute_derived_habitat_predictors <- function(df, db_conn = NULL, env_dir = "da
       if (n <= 2L || (sum(is.finite(lith_idx)) >= 2L && is.finite(stats::sd(lith_idx, na.rm = TRUE)) && stats::sd(lith_idx, na.rm = TRUE) > 1e-6)) {
         df$lithic_outcrop_index <- lith_idx
       }
+    }
+  }
+  if (any(c("ssurgo_om_pct", "fine_soil_om") %in% nms)) {
+    mu_w_om <- if ("muname" %in% nms) grepl("^(water|open[[:space:]]+water)($|[^[:alnum:]_])", tolower(ifelse(is.na(df$muname), "", trimws(as.character(df$muname))))) else rep(FALSE, n)
+    om_v <- num_or_na("ssurgo_om_pct"); om_v[mu_w_om] <- NA_real_
+    om_fb <- num_or_na("fine_soil_om"); om_eff <- ifelse(is.finite(om_v), om_v, om_fb)
+    if (sum(is.finite(om_eff)) >= 3L && is.finite(stats::sd(om_eff, na.rm = TRUE)) && stats::sd(om_eff, na.rm = TRUE) > 1e-6) {
+      df$log_soil_om <- round(ifelse(is.finite(om_eff) & om_eff >= 0.0, log1p(pmin(100.0, om_eff)), NA_real_), 4)
     }
   }
 
@@ -425,8 +445,8 @@ compute_derived_habitat_predictors <- function(df, db_conn = NULL, env_dir = "da
       if ("wetland_seepage_index" %in% names(df)) df$wetland_seepage_index[riv_rock] <- 0.0
     }
   }
-  if ("lithic_outcrop_index" %in% names(df) && exists("mask_micro_scale_predictors_by_uncertainty", mode = "function")) {
-    df <- mask_micro_scale_predictors_by_uncertainty(df, cols = c("lithic_outcrop_index", "wetland_seepage_index"), max_uncertainty_m = 1000.0)
+  if (any(c("lithic_outcrop_index", "log_soil_om") %in% names(df)) && exists("mask_micro_scale_predictors_by_uncertainty", mode = "function")) {
+    df <- mask_micro_scale_predictors_by_uncertainty(df, cols = c("lithic_outcrop_index", "wetland_seepage_index", "log_soil_om"), max_uncertainty_m = 1000.0)
   }
   df
 }

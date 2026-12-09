@@ -231,7 +231,7 @@ compute_spatial_rf_mems <- function(df, env_vars, n_trees = 500, intraspecific_m
   if (exists(".is_step05_extralimital_non_type", mode = "function")) is_gs <- is_gs & !.is_step05_extralimital_non_type(df, y, is_gs & elig_clim_base & !is.na(y), is_tc)
   elig_coord <- if (any(grepl("^(fine_bedrock_|topo_tpi_|topo_hli_|topo_twi_|ssurgo_|solus_|lithic_outcrop_|wetland_seepage_)", env_vars, ignore.case = TRUE))) (elig_c & elig_e) else elig_c
   miss_g <- if (isTRUE(intraspecific_mode) && "is_missing_gmm_cluster" %in% names(df)) { m <- as.logical(df$is_missing_gmm_cluster); m[is.na(m)] <- FALSE; m } else rep(FALSE, n)
-  if (isTRUE(intraspecific_mode) && "ecotype_assignment_tier" %in% names(df)) miss_g <- miss_g | (!is.na(df$ecotype_assignment_tier) & df$ecotype_assignment_tier == "Coarse_Projected")
+  if (isTRUE(intraspecific_mode) && "ecotype_assignment_tier" %in% names(df)) miss_g <- miss_g | (!is.na(df$ecotype_assignment_tier) & df$ecotype_assignment_tier %in% c("Coarse_Projected", "Coarse_Env_Projected", "Passive_Quarantined"))
   anc_m <- is_gs & elig_coord & !is.na(y) & !miss_g
   if (!isTRUE(intraspecific_mode)) {
     y_chr_s <- as.character(y)
@@ -410,7 +410,21 @@ compute_spatial_rf_mems <- function(df, env_vars, n_trees = 500, intraspecific_m
     Xte_f <- if (!is.null(cat_df)) cbind(Xte, cat_df[anc_i[te], , drop = FALSE]) else Xte
     sub_fc <- if (isTRUE(is_famd_eco)) intersect(colnames(fs$X_tr_imp), c(dom_sp$edaph_vars, dom_sp$topo_vars)) else character(0)
     if (length(sub_fc) < 2L) sub_fc <- colnames(fs$X_tr_imp)
-    or_f <- if (isTRUE(psel)) compute_fold_reclustered_ecotype_ref(fs$X_tr_imp[, sub_fc, drop = FALSE], yt, Xte[, sub_fc, drop = FALSE], seed = 42L + as.integer(fid)) else as.character(y_anc[te])
+    or_f <- if (isTRUE(psel)) {
+      sec_anc <- if ("biogeographic_sector" %in% names(df)) trimws(ifelse(is.na(df$biogeographic_sector[anc_i]), "", as.character(df$biogeographic_sector[anc_i]))) else rep("", n_anc)
+      sec_anc[!nzchar(sec_anc) | sec_anc == "Continuous_Range"] <- "Primary_Sector"
+      if (length(unique(sec_anc)) >= 2L) {
+        out_r <- as.character(y_anc[te])
+        for (sc_u in unique(sec_anc[te])) {
+          tr_s <- which(sec_anc[tr] == sc_u); te_s <- which(sec_anc[te] == sc_u)
+          if (length(tr_s) >= 6L && length(unique(yt[tr_s])) >= 2L) {
+            rr_s <- compute_fold_reclustered_ecotype_ref(fs$X_tr_imp[tr_s, sub_fc, drop = FALSE], droplevels(yt[tr_s]), Xte[te_s, sub_fc, drop = FALSE], seed = 42L + as.integer(fid))
+            out_r[te_s] <- as.character(if (is.list(rr_s) && !is.data.frame(rr_s)) rr_s[[1L]] else rr_s)
+          }
+        }
+        out_r
+      } else compute_fold_reclustered_ecotype_ref(fs$X_tr_imp[, sub_fc, drop = FALSE], yt, Xte[, sub_fc, drop = FALSE], seed = 42L + as.integer(fid))
+    } else as.character(y_anc[te])
     fam <- rep(FALSE, n); fam[anc_i[tr]] <- TRUE
     wtf <- auth_wts[anc_i[tr]] * .fold_spatial_balance_wts(df, fam)[anc_i[tr]] * compute_inverse_class_frequency_weights(yt)
     wtf <- pmin(w_hi, pmax(w_lo, wtf / max(mean(wtf, na.rm = TRUE), 1e-8)))
