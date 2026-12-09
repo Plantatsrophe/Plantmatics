@@ -217,14 +217,12 @@ for (.src_f in c(
   if (length(ens_files) > 0L && requireNamespace("terra", quietly = TRUE)) {
     nm_from_f <- function(fp) {
       raw <- sub("^sdm_(.*)_ensemble\\.tif$", "\\1", basename(fp))
-      if (grepl("^ecotype_", raw, ignore.case = TRUE)) return(raw)
-      sp_guess <- gsub("_", " ", raw)
-      substr(sp_guess, 1L, 1L) <- toupper(substr(sp_guess, 1L, 1L))
       if (!is.null(perf_df) && "Taxon_or_Morphotype" %in% names(perf_df)) {
         hit <- perf_df$Taxon_or_Morphotype[tolower(gsub("[^A-Za-z0-9]+", "_", perf_df$Taxon_or_Morphotype)) == tolower(raw)]
         if (length(hit) > 0L) return(as.character(hit[1L]))
       }
-      sp_guess
+      if (grepl("^ecotype_", raw, ignore.case = TRUE)) return(sub("^ecotype_", "Ecotype_", raw, ignore.case = TRUE))
+      sp_guess <- gsub("_", " ", raw); substr(sp_guess, 1L, 1L) <- toupper(substr(sp_guess, 1L, 1L)); sp_guess
     }
     r_map <- stats::setNames(lapply(ens_files, terra::rast), vapply(ens_files, nm_from_f, character(1)))
     if (!nzchar(eff_ft)) eff_ft <- if (!is.null(perf_df) && nrow(perf_df) > 0L && (perf_df$Taxon_or_Morphotype[1L] %in% names(r_map))) as.character(perf_df$Taxon_or_Morphotype[1L]) else names(r_map)[1L]
@@ -233,7 +231,8 @@ for (.src_f in c(
     mx_f_path <- sub("_ensemble\\.tif$", "_maxent_cloglog.tif", ens_f_path)
     mx_r <- if (file.exists(mx_f_path)) terra::rast(mx_f_path) else r_map[[f_hit]]
     focal_r <- list(maxent = mx_r, ensemble = r_map[[f_hit]])
-    if (length(r_map) >= 2L) multi_r <- r_map
+    eco_m <- grepl("^Ecotype_", names(r_map))
+    if (length(r_map) >= 2L) multi_r <- if (sum(eco_m) >= 2L) r_map[eco_m] else r_map
     curves <- .build_fast_sdm_curves_regen(vdf, r_map[[f_hit]], mx_r, perf_df)
     eff_ft <- f_hit
   }

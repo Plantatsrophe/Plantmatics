@@ -54,8 +54,10 @@ _INVALID_LITH_SET = {"", "na", "nan", "none", "unknown", "unknown_lithology", "o
 _VERDICT_COLORS: Dict[str, str] = {
     "Candidate cryptic lineage detected": "#882255",
     "Intraspecific ecotypic substructure detected": "#009E73",
+    "Intraspecific ecotypic substructure + allopatric disjunction": "#009E73",
     "Allopatric disjunction (morphologically undifferentiated)": "#0284C7",
     "Edaphic variation detected (pending genomic test)": "#B45309",
+    "Edaphic ecotypic substructure + allopatric disjunction (pending genomic test)": "#B45309",
     "Single cohesive evolutionary lineage": "#0072B2",
     "Genus baseline only (intraspecific sweep skipped)": "#64748B",
 }
@@ -164,20 +166,20 @@ def _draw_panel_b_scorecard(ax: Any, master_df: pd.DataFrame) -> Tuple[List[str]
     has_hyb = bool((pd.to_numeric(mdf.get("n_hybrids_stage2", 0), errors="coerce").fillna(0) > 0).any())
     show_types = (not has_hyb) and ("n_confirmed_type_control" in mdf.columns)
 
-    ax.set_xlim(0.0, 13.55)
+    ax.set_xlim(0.0, 15.85)
     ax.set_ylim(-0.65, len(mdf) + 0.90)
     ax.invert_yaxis()
     ax.axis("off")
     cols_x = [
-        (0.06, "Species [Complex]", "left"), (3.55, "Clean", "right"), (4.65, "Misid%", "right"),
-        (5.58, "Types" if show_types else "Hyb", "right"), (6.92, "K* (Full\u2192Thin)", "center"),
-        (8.42, "gdi", "right"), (8.82, "2n / Ploidy", "left"), (10.95, "Monograph Verdict", "left"),
+        (0.06, "Species [Complex]", "left"), (4.20, "Clean", "right"), (5.45, "Misid%", "right"),
+        (6.45, "Types" if show_types else "Hyb", "right"), (7.90, "K* (Full\u2192Thin)", "center"),
+        (9.75, "gdi", "right"), (10.15, "2n / Ploidy", "left"), (12.00, "Monograph Verdict", "left"),
     ]
     for cx, hdr, ha in cols_x:
         ax.text(cx, -0.35, hdr, fontsize=8.8, fontweight="bold", color="#0F172A", ha=ha, va="center")
-    ax.plot([0.0, 13.55], [-0.02, -0.02], color="#334155", lw=1.1)
+    ax.plot([0.0, 15.85], [-0.02, -0.02], color="#334155", lw=1.1)
     for bi in breaks:
-        ax.plot([0.0, 13.55], [float(bi) - 0.05, float(bi) - 0.05], color="#94A3B8", lw=0.75, ls="--")
+        ax.plot([0.0, 15.85], [float(bi) - 0.05, float(bi) - 0.05], color="#94A3B8", lw=0.75, ls="--")
 
     def _clean_cell(val: Any, fallback: str = "\u00b7") -> str:
         s = "" if (val is None or pd.isna(val)) else str(val).strip()
@@ -206,20 +208,22 @@ def _draw_panel_b_scorecard(ax: Any, master_df: pd.DataFrame) -> Tuple[List[str]
         v_col = _VERDICT_COLORS.get(verd, "#334155")
         v_short = (
             verd.replace("Single cohesive evolutionary lineage", "Cohesive Species")
+            .replace("Intraspecific ecotypic substructure + allopatric disjunction", "Ecotypic + Disjunct")
             .replace("Intraspecific ecotypic substructure detected", "Ecotypic Substructure")
+            .replace("Edaphic ecotypic substructure + allopatric disjunction (pending genomic test)", "Edaphic + Disjunct (Pending DNA)")
             .replace("Allopatric disjunction (morphologically undifferentiated)", "Allopatric Disjunction")
             .replace("Edaphic variation detected (pending genomic test)", "Edaphic (Pending DNA)")
             .replace("Candidate cryptic lineage detected", "Cryptic Candidate")
             .replace("Genus baseline only (intraspecific sweep skipped)", "Baseline Only")
         )
         ax.text(0.42, y, sp_lbl, fontsize=8.8, ha="left", va="center", color="#0F172A")
-        ax.text(3.55, y, f"{n_cln:,}", fontsize=8.6, ha="right", va="center", color="#1E293B")
-        ax.text(4.65, y, f"{float(mis_p):.1f}%" if mis_p.replace(".", "", 1).isdigit() else mis_p, fontsize=8.6, ha="right", va="center", color="#B45309" if (mis_p.replace(".", "", 1).isdigit() and float(mis_p) >= 10.0) else "#334155")
-        ax.text(5.58, y, str(c4_v) if c4_v > 0 else "\u00b7", fontsize=8.6, fontweight="bold" if (show_types and c4_v > 0) else "normal", ha="right", va="center", color="#0F766E" if (show_types and c4_v > 0) else ("#94A3B8" if c4_v == 0 else "#1E293B"))
-        ax.text(6.92, y, k_disp, fontsize=8.6, fontweight="bold", ha="center", va="center", color="#882255" if k_persists else ("#B45309" if "\u2192" in k_disp else "#334155"))
-        ax.text(8.42, y, gdi_s, fontsize=8.5, ha="right", va="center", color="#1E293B" if gdi_s != "\u00b7" else "#94A3B8")
-        ax.text(8.82, y, cyto_s, fontsize=8.2, ha="left", va="center", color="#475569" if cyto_s != "\u00b7" else "#94A3B8")
-        ax.text(10.95, y, v_short, fontsize=8.2, fontweight="bold", ha="left", va="center", color="white", bbox=dict(boxstyle="round,pad=0.20", fc=v_col, ec="none", alpha=0.95))
+        ax.text(4.20, y, f"{n_cln:,}", fontsize=8.6, ha="right", va="center", color="#1E293B")
+        ax.text(5.45, y, f"{float(mis_p):.1f}%" if mis_p.replace(".", "", 1).isdigit() else mis_p, fontsize=8.6, ha="right", va="center", color="#B45309" if (mis_p.replace(".", "", 1).isdigit() and float(mis_p) >= 10.0) else "#334155")
+        ax.text(6.45, y, str(c4_v) if c4_v > 0 else "\u00b7", fontsize=8.6, fontweight="bold" if (show_types and c4_v > 0) else "normal", ha="right", va="center", color="#0F766E" if (show_types and c4_v > 0) else ("#94A3B8" if c4_v == 0 else "#1E293B"))
+        ax.text(7.90, y, k_disp, fontsize=8.6, fontweight="bold", ha="center", va="center", color="#882255" if k_persists else ("#B45309" if "\u2192" in k_disp else "#334155"))
+        ax.text(9.75, y, gdi_s, fontsize=8.5, ha="right", va="center", color="#1E293B" if gdi_s != "\u00b7" else "#94A3B8")
+        ax.text(10.15, y, cyto_s, fontsize=8.2, ha="left", va="center", color="#475569" if cyto_s != "\u00b7" else "#94A3B8")
+        ax.text(12.00, y, v_short, fontsize=8.1, fontweight="bold", ha="left", va="center", color="white", bbox=dict(boxstyle="round,pad=0.20", fc=v_col, ec="none", alpha=0.95))
     ax.text(0.06, float(len(mdf)) + 0.48, "Note: K* = Full \u2192 15 km thinned morphotypes (wine = K \u2265 2 persists; amber = resolves to K = 1); left markers match locked monograph taxon palette.", fontsize=8.1, color="#475569", ha="left", va="center")
     ax.set_title(f"B. Integrative Monograph Delimitation Scorecard ({len(mdf)} Qualifying Species)", fontsize=11.4, fontweight="bold", loc="left")
     return sp_order, breaks

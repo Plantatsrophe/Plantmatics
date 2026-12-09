@@ -226,7 +226,7 @@ render_step05c_sdm_suitability_png <- function(
       }
       if (nrow(cln_e) > 0L) { cln_e$taxon_lbl <- .fmt_sdm_strip(cln_e$plot_group); cln_e <- cln_e[cln_e$taxon_lbl %in% unique(grid_all$taxon_lbl), , drop = FALSE] }
       if (nrow(unc_e) > 0L) { unc_e$taxon_lbl <- .fmt_sdm_strip(unc_e$plot_group); unc_e <- unc_e[unc_e$taxon_lbl %in% unique(grid_all$taxon_lbl), , drop = FALSE] }
-      n_sp_m <- length(unique(grid_all$taxon_lbl)); ncol_m <- min(4L, max(2L, ceiling(sqrt(n_sp_m)))); n_rows_multi <- as.integer(ceiling(n_sp_m / ncol_m))
+      n_sp_m <- length(unique(grid_all$taxon_lbl)); ncol_m <- if (is_ecotype_m && n_sp_m <= 3L) n_sp_m else min(4L, max(2L, ceiling(sqrt(n_sp_m)))); n_rows_multi <- as.integer(ceiling(n_sp_m / ncol_m))
       vp_m <- if (proj_m && exists("resolve_sdm_viewport_5070", mode = "function")) resolve_sdm_viewport_5070(grid_all, cln_e, narrow_zoom = FALSE) else list(xlim = range(grid_all$x), ylim = range(grid_all$y))
       adm_g <- adm_sf; lk_g <- na_sf$lakes
       if (proj_m && requireNamespace("sf", quietly = TRUE)) {
@@ -271,8 +271,8 @@ render_step05c_sdm_suitability_png <- function(
 
   if (nrow(info_max$df) > 0L || nrow(info_ens$df) > 0L) {
     .mk_t <- function(pre) if (exists("format_icn_title_expr", mode = "function")) format_icn_title_expr(prefix = pre, taxon = f_tx) else paste0(pre, gsub("_", " ", f_tx))
-    p_a <- build_suitability_panel(if (nrow(info_max$df) > 0L) info_max else info_ens, pts_f, .mk_t("A. MaxEnt (cloglog) Suitability: "), "L1-regularized IPP cloglog (EPSG:5070) | Orange \u25cb: presence | \u25c7: Type", add_locator = TRUE)
-    p_b <- build_suitability_panel(if (nrow(info_ens$df) > 0L) info_ens else info_max, pts_f, .mk_t("B. Spatial RF + MaxEnt Ensemble: "), "CBI/AUC-weighted ensemble (EPSG:5070) | Orange \u25cb: presence | \u25c7: Type", add_locator = FALSE)
+    p_a <- build_suitability_panel(if (nrow(info_max$df) > 0L) info_max else info_ens, pts_f, .mk_t("A. MaxEnt (cloglog) Suitability: "), "L1 IPP cloglog (EPSG:5070) | Orange \u25cb: presence | \u25c7: Type", add_locator = TRUE)
+    p_b <- build_suitability_panel(if (nrow(info_ens$df) > 0L) info_ens else info_max, pts_f, .mk_t("B. Spatial RF + MaxEnt Ensemble: "), "CBI/AUC ensemble (EPSG:5070) | Orange \u25cb: presence | \u25c7: Type", add_locator = FALSE)
     p_c <- if (exists("build_sdm_response_curves_gg", mode = "function")) build_sdm_response_curves_gg(resp_df) else ggplot2::ggplot() + theme_packera_pub(base_size = 11.0) + ggplot2::labs(title = "C. Marginal Response Curves")
     p_d <- if (exists("build_sdm_focal_roc_boyce_05c", mode = "function")) build_sdm_focal_roc_boyce_05c(roc_df, boyce_df, perf_df, f_tx) else ggplot2::ggplot() + theme_packera_pub(base_size = 10.8) + ggplot2::labs(title = "D. Spatial Block-CV ROC & Boyce Calibration")
 
