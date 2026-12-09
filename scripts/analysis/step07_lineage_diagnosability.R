@@ -18,6 +18,7 @@ suppressPackageStartupMessages(for (pkg in c("MASS", "ggplot2", "optparse")) if 
 .src_s06d("analysis/step05_habitat_text_utils.R", "classify_habitat_text_class_vec")
 .src_s06d("analysis/step07_conformal_cline_utils.R", "compute_mondrian_conformal_separation_r")
 .src_s06d("analysis/step07_diagnosability_key_utils.R", "build_stage06_diagnosability_keys")
+.src_s06d("analysis/step07_dual_stream_gate_utils.R", "apply_stage06_dual_stream_lineage_gate_r")
 .src_s06d("analysis/step07_morph_diagnosability_utils.R", "filter_intraspecific_gdi_vec_r")
 .src_s06d("figures/step07_diagnosability_figures.R", "render_lineage_diagnosability_png")
 .src_s06d("figures/step07_diagnosability_single_fig.R", "render_single_lineage_diagnosability_png")
@@ -165,8 +166,9 @@ adjudicate_lineage_ranks <- function(df, lin_res, oof_res, pair_df, key_df, foca
     ht_pct <- if (dom_ht != "Unclassified" && dom_ht != "Insufficient_Habitat_Text") round(100.0 * n_dom_ht / length(ht_rec), 1) else NA_real_
     has_contrast_ht <- (dom_ht %in% spec_ht_set) && (dom_ht != ss_dom_ht) && (length(ht_rec) >= 5L) && is.finite(ht_pct) && (ht_pct >= 50.0)
     is_morph_fb <- grepl("^Morphotype_K[0-9]+", g)
-    has_non_morph_bar <- (is.finite(min_de) && min_de < 0.45) || (is.finite(min_gap) && min_gap >= 150.0) || has_pheno_bar || (is.finite(med_gdi) && med_gdi >= 0.20) || has_contrast_ht
-    has_eco_corrob <- (mod_morph_ok && is.finite(rec_g) && rec_g >= 0.50) || has_pheno_bar || (is.finite(med_gdi) && med_gdi >= 0.20) || has_contrast_ht
+    # Locked Decision 2: collector habitat_text_class NEVER promotes taxonomic rank; requires blind organismal barrier
+    has_non_morph_bar <- (is.finite(min_de) && min_de < 0.45) || (is.finite(min_gap) && min_gap >= 150.0) || has_pheno_bar || (is.finite(med_gdi) && med_gdi >= 0.20)
+    has_eco_corrob <- (mod_morph_ok && is.finite(rec_g) && rec_g >= 0.50) || has_pheno_bar || (is.finite(med_gdi) && med_gdi >= 0.20)
     eco_geo_ok <- has_non_morph_bar || (!is_morph_fb && !is.finite(min_de) && min_gap == 0.0)
     sp_gdi_ok <- (is.finite(med_gdi) && med_gdi >= 0.50 && !is_bud_g) || (is_bud_g && has_non_morph_bar)
 
@@ -265,6 +267,11 @@ main_stage06_diagnosability <- function(args = commandArgs(trailingOnly = TRUE))
     merged$log1p_capitulum_count <- ifelse(is.finite(cc_v) & cc_v >= 1, round(log1p(cc_v), 5), NA_real_)
   }
   lin_res <- assign_stage06_candidate_lineages(merged, min_n = 5L)
+  ds_gate <- if (exists("apply_stage06_dual_stream_lineage_gate_r", mode = "function")) {
+    apply_stage06_dual_stream_lineage_gate_r(merged, lin_res, min_n = 5L, seed = 42L)
+  } else list(lin_res = lin_res, gate_res = list(gate_status = "Unimodal_Single_Regime", corroborating_barriers = "None", stream_b_ecotype_k = 1L))
+  lin_res <- ds_gate$lin_res
+  merged$ecotype_biological_gate_status <- rep(ds_gate$gate_res$gate_status, nrow(merged))
   morph_cols <- select_stage06_morph_features(merged, lineage_vec = lin_res$lineage)
   oof_res <- run_candidate_lineage_oof_cda(merged, lin_res$lineage, morph_cols)
   merged <- center_stage06_photometry_by_institution(merged)
@@ -272,6 +279,9 @@ main_stage06_diagnosability <- function(args = commandArgs(trailingOnly = TRUE))
   key_df <- build_dichotomous_key_table(merged, lin_res$lineage)
   sep_axes_res <- select_stage06_separating_eco_axes(merged, lin_res$lineage, key_df = key_df)
   diag_df <- adjudicate_lineage_ranks(merged, lin_res, oof_res, pair_df, key_df, opts$focal_taxon, sep_axes_res = sep_axes_res)
+  if (exists("attach_stage06_dual_stream_columns_r", mode = "function")) {
+    diag_df <- attach_stage06_dual_stream_columns_r(diag_df, merged, ds_gate$gate_res)
+  }
   out_tables <- file.path(out_run_dir, "data", "tables")
   out_reports <- file.path(out_run_dir, "outputs", "reports")
   out_figs <- file.path(out_run_dir, "outputs", "figures")

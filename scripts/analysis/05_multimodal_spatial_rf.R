@@ -240,7 +240,7 @@ left_join_by_voucher_individual <- function(base_df, mod_df, keep_cols) {
 .source_step05_mod("scripts/analysis/step05_habitat_text_utils.R", "step05_habitat_text_utils.R", c("parse_herbarium_habitat_text", "summarize_habitat_text_corroboration"), optional = TRUE)
 .source_step05_mod("scripts/analysis/step05_bg_quadrature_cache.R", "step05_bg_quadrature_cache.R", c("sample_barve_m_from_quadrature_cache_r", "lookup_sqlite_env_for_coords_r", "load_cached_sdm_stack_r"), optional = TRUE)
 .source_step05_mod("scripts/analysis/step05_hypervolume_niche_utils.R", "step05_hypervolume_niche_utils.R", c("sample_barve_accessible_background_m", "run_nd_hypervolume_niche_tests"), optional = TRUE)
-.source_step05_mod("scripts/analysis/step05_famd_ecotype_utils.R", "step05_famd_ecotype_utils.R", c("discover_famd_gmm_ecotypes"), optional = TRUE)
+.source_step05_mod("scripts/analysis/step05_famd_ecotype_utils.R", "step05_famd_ecotype_utils.R", c("discover_famd_gmm_ecotypes"), optional = TRUE); .source_step05_mod("scripts/analysis/step05_dual_stream_orchestrator.R", "step05_dual_stream_orchestrator.R", c("run_step05_dual_stream_analysis"), optional = TRUE)
 .source_step05_mod("scripts/analysis/step05_env_raster_extract_utils.R", "step05_env_raster_extract_utils.R", c("discover_candidate_eco_predictors", "extract_environmental_layers"))
 .source_step05_mod("scripts/analysis/step05_spatial_rf_cv_utils.R", "step05_spatial_rf_cv_utils.R", c("compute_spatial_rf_mems", "estimate_spatial_autocorrelation_block_size"))
 .source_step05_mod("scripts/analysis/step05_consensus_niche_utils.R", "step05_consensus_niche_utils.R", c("execute_crossmodal_consensus", "run_warren_niche_identity_tests"))
@@ -342,7 +342,7 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   cand_eco <- discover_candidate_eco_predictors(vdf, include_pheno = FALSE, min_finite = 3L)
   for (ev in cand_eco) if (ev %in% names(vdf)) vdf[[ev]] <- suppressWarnings(as.numeric(vdf[[ev]]))
   is_intra <- isTRUE(opts$intraspecific_mode) || (length(unique(stats::na.omit(vdf$species_standardized))) < 2L)
-  if (is_intra) vdf <- resolve_analysis_group(vdf, intraspecific_mode = TRUE, env_dir = opts$env_dir, macro_df = macro_pre_mask_df) else vdf$analysis_group <- vdf$species_standardized
+  if (exists("run_step05_dual_stream_analysis", mode = "function")) vdf <- run_step05_dual_stream_analysis(vdf, macro_df = macro_pre_mask_df, env_dir = opts$env_dir, intraspecific_mode = is_intra, demo = dm) else if (is_intra) vdf <- resolve_analysis_group(vdf, intraspecific_mode = TRUE, env_dir = opts$env_dir, macro_df = macro_pre_mask_df) else vdf$analysis_group <- vdf$species_standardized
   vdf$ecotype_regime <- as.character(vdf$analysis_group)
   # Attach Step 04 morphometric PCs before Step 05 IBE/MMRR (strictly excluded from RF/SDM predictors, used only by Foliar_Morphology_IBE)
   if (!is.null(pm_df) && nrow(pm_df) > 0L) {
@@ -424,8 +424,8 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
       write_csv_atomic(sg_out_df, file.path(dirname(opts$output_summary), "sgmc_corroboration_summary.csv"), demo = dm)
     }
   }
-  for (nc in c("hopkins_adjusted_doy", "hopkins_adjusted_doy_resid", "anthesis_dominance_weight", "allochronic_bimodality_delta_bic", "nearest_type_basionym_edaphic_z", "sensu_stricto_edaphic_z", "edaphic_schoener_d", "niche_bc_5d", "niche_sorensen_hv", "disjunction_gap_km", "lithic_outcrop_index", "summer_moisture_deficit_idx", "maritime_continentality_idx")) if (!(nc %in% names(vdf))) vdf[[nc]] <- rep(NA_real_, nrow(vdf))
-  for (cc in c("nearest_type_niche_basionym", "ecotype_regime", "ecotype_assignment_tier", "sensu_stricto_ecotype_regime", "biogeographic_sector", "habitat_text_class")) if (!(cc %in% names(vdf))) vdf[[cc]] <- rep(NA_character_, nrow(vdf))
+  for (nc in c("hopkins_adjusted_doy", "hopkins_adjusted_doy_resid", "anthesis_dominance_weight", "allochronic_bimodality_delta_bic", "nearest_type_basionym_edaphic_z", "sensu_stricto_edaphic_z", "edaphic_schoener_d", "niche_bc_5d", "niche_sorensen_hv", "disjunction_gap_km", "lithic_outcrop_index", "summer_moisture_deficit_idx", "maritime_continentality_idx", "stream_a_nunes_p", "stream_b_potts_beta", "stream_b_nunes_p", "stream_ab_ari")) if (!(nc %in% names(vdf))) vdf[[nc]] <- rep(NA_real_, nrow(vdf))
+  for (cc in c("nearest_type_niche_basionym", "ecotype_regime", "ecotype_assignment_tier", "sensu_stricto_ecotype_regime", "biogeographic_sector", "habitat_text_class", "stream_a_bio_lineage", "stream_b_ecotype_regime", "stream_b_selected_vars", "ecotype_biological_gate_status")) if (!(cc %in% names(vdf))) vdf[[cc]] <- rep(NA_character_, nrow(vdf))
 
   exp_df <- if (all(c("decimalLatitude", "decimalLongitude") %in% names(vdf))) vdf[, setdiff(names(vdf), c("latitude", "longitude")), drop = FALSE] else vdf
   write_csv_atomic(exp_df, opts$output_flags, demo = dm)

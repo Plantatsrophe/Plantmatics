@@ -280,6 +280,7 @@ _DYNAMIC_TABLE_MIGRATION_SPECS: Dict[str, Tuple[Tuple[str, str], ...]] = {
             ("habitat_text_class", "TEXT"),
             ("niche_bc_5d", "REAL"),
             ("niche_sorensen_hv", "REAL"),
+            ("stream_a_bio_lineage", "TEXT"), ("stream_a_nunes_p", "REAL"), ("stream_b_ecotype_regime", "TEXT"), ("stream_b_selected_vars", "TEXT"), ("stream_b_potts_beta", "REAL"), ("stream_b_nunes_p", "REAL"), ("stream_ab_ari", "REAL"), ("ecotype_biological_gate_status", "TEXT"),
         ]
     ),
     "curation_triage": (

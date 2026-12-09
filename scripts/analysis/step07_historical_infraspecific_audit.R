@@ -190,7 +190,7 @@ evaluate_single_historical_concept_r <- function(df, concept_row, pu_part, focal
   base_out <- function(verdict_lbl, cand_sp_pend = FALSE, oof_c = NA_real_, oof_s = NA_real_,
                        rep_min = NA_real_, dm = NA_real_, conf_s = NA_real_, zj_tol = NA_real_,
                        dm_p = NA_real_, cl_p = NA_real_, cl_eta = NA_real_, n_iqr = 0L, top_tr = "",
-                       de = NA_real_, dc = NA_real_, eq_q = NA_real_, eco_pur = NA_real_, gap_k = NA_real_,
+                       de = NA_real_, dc = NA_real_, eq_q = NA_real_, np_p = NA_real_, eco_pur = NA_real_, gap_k = NA_real_,
                        ddoy = NA_real_, ph_q = NA_real_, cyto_b = FALSE, gdi_m = NA_real_, sym_bi = FALSE) {
     data.frame(
       concept_id = cid, parent_species = focal_taxon, canonical_concept = canon,
@@ -208,7 +208,8 @@ evaluate_single_historical_concept_r <- function(df, concept_row, pu_part, focal
       morph_deme_perm_p = round(dm_p, 4), non_clinal_step_p = round(cl_p, 4),
       partial_lineage_eta2 = round(cl_eta, 4), n_non_overlapping_iqr_traits = as.integer(n_iqr),
       top_diagnostic_traits = top_tr, d_edaph = round(de, 3), d_clim = round(dc, 3),
-      edaphic_deme_perm_q = signif(eq_q, 4), ecoregion_sorting_purity = round(eco_pur, 3),
+      edaphic_deme_perm_q = signif(eq_q, 4), nunes_pearson_p = if (is.finite(np_p)) round(np_p, 4) else NA_real_,
+      ecoregion_sorting_purity = round(eco_pur, 3),
       min_gap_km = round(gap_k, 1), abs_delta_hopkins_doy = round(ddoy, 1),
       pheno_deme_perm_q = signif(ph_q, 4), has_cytotype_barrier = isTRUE(cyto_b),
       median_coalescent_gdi = round(gdi_m, 4), sympatric_bimodal_isolated = isTRUE(sym_bi),
@@ -334,13 +335,26 @@ evaluate_single_historical_concept_r <- function(df, concept_row, pu_part, focal
   ddoy <- if ("delta_hopkins_doy_days" %in% names(pw_eco)) as.numeric(pw_eco$delta_hopkins_doy_days[1L]) else NA_real_
 
   ed_ok_all <- if ("is_edaphic_eligible_coord" %in% names(df)) (!is.na(df$is_edaphic_eligible_coord) & as.logical(df$is_edaphic_eligible_coord)) else rep(TRUE, nrow(df))
-  ed_cols <- intersect(c("lithic_outcrop_index", "soil_ca_mg_molar_ratio", "fine_soil_ph", "fine_soil_sand", "wetland_seepage_index", "fine_bedrock_depth_cm"), names(df))
+  ed_cols <- intersect(c("outcrop_ler_10km", "ssurgo_disk_outcrop_prob", "lithic_outcrop_index", "dtb_abs_cm_250m", "sedimentary_thickness_m", "soil_ca_mg_molar_ratio", "fine_soil_ph", "fine_soil_sand", "wetland_seepage_index", "fine_bedrock_depth_cm", "topo_tpi_100m", "topo_tpi_1000m"), names(df))
   ed_ps <- vapply(ed_cols, function(cl) {
     vv <- suppressWarnings(as.numeric(df[[cl]][idx_tr]))
     vv[!ed_ok_all[idx_tr]] <- NA_real_
     deme_blocked_perm_test_2group_r(vv, y_tr, blk_tr, is_circular = FALSE, n_perm = 199L, seed = seed)
   }, numeric(1L))
   eq_q <- if (any(is.finite(ed_ps))) min(stats::p.adjust(ed_ps[is.finite(ed_ps)], method = "BH")) else NA_real_
+  np_p <- NA_real_
+  if (!exists("run_nunes_pearson_biogeographic_null", mode = "function") && file.exists("scripts/analysis/step05_nunes_pearson_null.R")) source("scripts/analysis/step05_nunes_pearson_null.R")
+  if (exists("run_nunes_pearson_biogeographic_null", mode = "function") && length(ed_cols) >= 1L) {
+    X_np <- as.matrix(sapply(ed_cols, function(cl) suppressWarnings(as.numeric(df[[cl]][idx_tr]))))
+    if (is.null(dim(X_np))) X_np <- matrix(X_np, nrow = length(idx_tr), dimnames = list(NULL, ed_cols))
+    ok_c <- apply(X_np, 2L, function(v) sum(is.finite(v)) >= 8L && isTRUE(stats::sd(v[is.finite(v)]) > 1e-8))
+    if (any(ok_c)) {
+      X_np <- X_np[, ok_c, drop = FALSE]
+      for (j in seq_len(ncol(X_np))) { mj <- stats::median(X_np[is.finite(X_np[, j]), j]); X_np[!is.finite(X_np[, j]), j] <- if (is.finite(mj)) mj else 0.0 }
+      np_r <- tryCatch(run_nunes_pearson_biogeographic_null(X_np, cbind(lon_all[idx_tr], lat_all[idx_tr]), ifelse(y_tr == 1L, "cand", "ss"), pred_cols = colnames(X_np), mode = "confirmatory", B = 59L, seed = seed), error = function(e) NULL)
+      if (is.list(np_r) && is.finite(np_r$p_nunes)) np_p <- as.numeric(np_r$p_nunes)
+    }
+  }
 
   hop_v <- if ("hopkins_adjusted_doy" %in% names(df)) suppressWarnings(as.numeric(df$hopkins_adjusted_doy)) else rep(NA_real_, nrow(df))
   anth_v <- if ("is_active_anthesis" %in% names(df)) (!is.na(df$is_active_anthesis) & as.logical(df$is_active_anthesis)) else rep(TRUE, nrow(df))
@@ -450,7 +464,7 @@ evaluate_single_historical_concept_r <- function(df, concept_row, pu_part, focal
       verdict, cand_sp_pend = cand_sp_pend, oof_c = cand_rec, oof_s = ss_rec,
       rep_min = fert_min, dm = d_mah, conf_s = conf_sing, zj_tol = zj75$tol_sep_margin,
       dm_p = morph_dm_p, cl_p = cline_6b$non_clinal_step_p, cl_eta = cline_6b$partial_lineage_eta2,
-      n_iqr = n_iqr, top_tr = top_tr, de = de, dc = dc, eq_q = eq_q, eco_pur = eco_pur, gap_k = gap_k,
+      n_iqr = n_iqr, top_tr = top_tr, de = de, dc = dc, eq_q = eq_q, np_p = np_p, eco_pur = eco_pur, gap_k = gap_k,
       ddoy = ddoy, ph_q = ph_q, cyto_b = cyto_b, gdi_m = gdi_m, sym_bi = sym_test$bimodal_isolated
     ),
     key_df = key_sub,

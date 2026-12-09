@@ -55,6 +55,13 @@ from scripts.data_prep.env_climate_soil_utils import (
     inspect_chelsa_1km_cache,
     inspect_soilgrids_surface_cache,
 )
+from scripts.data_prep.env_north_america_substrate import (
+    ISRIC_REGOLITH_250M_SPECS,
+    ensure_na_substrate_layers,
+    inspect_epa_level4_cache,
+    inspect_regolith_250m_cache,
+    inspect_usgs_ds425_cache,
+)
 from scripts.data_prep.env_sgmc_3dep_utils import (
     MIN_VALID_FILE_BYTES,
     SGMC_SCIENCEBASE_CHILDREN_URL,
@@ -86,7 +93,8 @@ if not logger.handlers:
 # Official USDA-NRCS SOLUS100 public bucket (Nauman et al. 2024; doi:10.15482/USDA.ADC/25033856)
 SOLUS100_BASE_URL = "https://storage.googleapis.com/solus100pub"
 SOLUS100_REQUIRED_LAYERS: Tuple[Dict[str, Any], ...] = (
-    {"filename": "anylithicdpt_cm_p.tif", "property": "anylithicdpt", "scalar": 1, "units": "cm", "description": "Depth to lithic or paralithic bedrock contact"},
+    {"filename": "anylithicdpt_cm_p.tif", "property": "anylithicdpt", "scalar": 1, "units": "cm", "description": "Depth to lithic or paralithic bedrock contact (median prediction)"},
+    {"filename": "anylithicdpt_cm_l.tif", "property": "anylithicdpt_l", "scalar": 1, "units": "cm", "description": "Depth to lithic or paralithic bedrock contact (5th percentile lower bound)"},
     {"filename": "fragvol_0_cm_p.tif", "property": "fragvol", "scalar": 1, "units": "percent_volume", "description": "Coarse rock fragments (>2 mm) at 0 cm"},
     {"filename": "fragvol_5_cm_p.tif", "property": "fragvol", "scalar": 1, "units": "percent_volume", "description": "Coarse rock fragments (>2 mm) at 5 cm"},
     {"filename": "fragvol_15_cm_p.tif", "property": "fragvol", "scalar": 1, "units": "percent_volume", "description": "Coarse rock fragments (>2 mm) at 15 cm"},
@@ -258,8 +266,9 @@ def ensure_environmental_layers(
     max_workers: Optional[int] = None,
     rscript_bin: Optional[str] = None,
     include_climate_soil: bool = False,
+    include_na_substrate: bool = False,
 ) -> Dict[str, Any]:
-    """Verify SOLUS100, USGS SGMC, 30 m DEM, and optional CHELSA 1 km / SoilGrids caches."""
+    """Verify SOLUS100, USGS SGMC, 30 m DEM, and optional CHELSA / SoilGrids / NA substrate caches."""
     if (
         demo
         or skip
@@ -282,7 +291,11 @@ def ensure_environmental_layers(
         dem_ready, _ = inspect_dem_3dep_cache(env_path / "dem_3dep_30m", req_tiles)
         chelsa_ready, _ = inspect_chelsa_1km_cache(env_path / "climate_chelsa_1km") if include_climate_soil else (True, [])
         soil_ready, _ = inspect_soilgrids_surface_cache(env_path / "soil_world") if include_climate_soil else (True, [])
-        if solus_ready and sgmc_existing is not None and dem_ready and chelsa_ready and soil_ready:
+        na_sub_ready = (
+            (inspect_regolith_250m_cache(env_path / "regolith_na")[0] and inspect_usgs_ds425_cache(env_path) is not None and inspect_epa_level4_cache(env_path) is not None)
+            if include_na_substrate else True
+        )
+        if solus_ready and sgmc_existing is not None and dem_ready and chelsa_ready and soil_ready and na_sub_ready:
             logger.info(
                 f"Verified cached environmental layers in {env_path} "
                 f"( Cohort DEM tiles: {len(req_tiles)}; skipping download )."
@@ -295,6 +308,8 @@ def ensure_environmental_layers(
             if include_climate_soil:
                 layers_map["climate_chelsa_1km"] = {"status": "cached"}
                 layers_map["soil_world_0_15cm"] = {"status": "cached"}
+            if include_na_substrate:
+                layers_map["na_substrate"] = {"status": "cached"}
             return {"status": "cached", "layers": layers_map}
 
     env_path.mkdir(parents=True, exist_ok=True)
@@ -320,6 +335,10 @@ def ensure_environmental_layers(
             env_path, force=force, max_workers=min(8, eff_w), rscript_bin=rscript_bin
         )
         layers_out["soil_world_0_15cm"] = ensure_soilgrids_surface_layers(
+            env_path, force=force, max_workers=min(4, eff_w), rscript_bin=rscript_bin
+        )
+    if include_na_substrate:
+        layers_out["na_substrate"] = ensure_na_substrate_layers(
             env_path, force=force, max_workers=min(4, eff_w), rscript_bin=rscript_bin
         )
 
@@ -348,6 +367,7 @@ def build_cli_parser() -> argparse.ArgumentParser:
     parser.add_argument("--demo", action="store_true", default=False, help="Skip downloads in ephemeral --demo mode.")
     parser.add_argument("-j", "--workers", type=int, default=resolve_max_workers(default=8, cap=12), help="Concurrent download worker threads (default: auto, capped at 12).")
     parser.add_argument("--include-climate-soil", action="store_true", default=False, help="Also ensure CHELSA v2.1 1 km North America climate and SoilGrids 0-15 cm layers.")
+    parser.add_argument("--include-na-substrate", action="store_true", default=False, help="Also ensure ISRIC 250 m regolith, USGS DS-425 surficial geology, and US EPA Level IV ecoregions.")
     parser.add_argument("--strict", action="store_true", default=False, help="Exit with non-zero status if any missing environmental layer fails to download.")
     return parser
 
@@ -364,6 +384,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         demo=args.demo,
         max_workers=args.workers,
         include_climate_soil=args.include_climate_soil,
+        include_na_substrate=args.include_na_substrate,
     )
     if args.strict and summary["status"] not in ("cached", "ready", "skipped"):
         return 1

@@ -58,6 +58,7 @@ _VERDICT_COLORS: Dict[str, str] = {
     "Allopatric disjunction (morphologically undifferentiated)": "#0284C7",
     "Edaphic variation detected (pending genomic test)": "#B45309",
     "Edaphic ecotypic substructure + allopatric disjunction (pending genomic test)": "#B45309",
+    "Facultative edaphic breadth (organismally cohesive, K = 1)": "#475569",
     "Single cohesive evolutionary lineage": "#0072B2",
     "Genus baseline only (intraspecific sweep skipped)": "#64748B",
 }
@@ -213,6 +214,7 @@ def _draw_panel_b_scorecard(ax: Any, master_df: pd.DataFrame) -> Tuple[List[str]
             .replace("Edaphic ecotypic substructure + allopatric disjunction (pending genomic test)", "Edaphic + Disjunct (Pending DNA)")
             .replace("Allopatric disjunction (morphologically undifferentiated)", "Allopatric Disjunction")
             .replace("Edaphic variation detected (pending genomic test)", "Edaphic (Pending DNA)")
+            .replace("Facultative edaphic breadth (organismally cohesive, K = 1)", "Facultative Edaphic Breadth (K=1)")
             .replace("Candidate cryptic lineage detected", "Cryptic Candidate")
             .replace("Genus baseline only (intraspecific sweep skipped)", "Baseline Only")
         )

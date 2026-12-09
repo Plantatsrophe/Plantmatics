@@ -205,10 +205,12 @@ _SRF_STR_COLS: Tuple[str, ...] = (
     "ecotype_regime", "rf_predicted_taxon", "rf_prediction_source", "edaphic_best_fit_taxon",
     "nearest_type_niche_taxon", "nearest_type_niche_basionym", "spatial_block_id",
     "pheno_timing_category", "anthesis_filter_status", "multimodal_concordance", "triage_category",
-    "conflict_discordance_notes",
+    "conflict_discordance_notes", "habitat_text_class", "stream_a_bio_lineage",
+    "stream_b_ecotype_regime", "ecotype_biological_gate_status",
 )
 _SRF_LIST_STR_COLS: Tuple[str, ...] = (
     "primary_env_predictors", "primary_clim_predictors", "primary_edaph_predictors",
+    "stream_b_selected_vars",
 )
 _SRF_FLOAT_COLS: Tuple[str, ...] = (
     "lithic_outcrop_index", "summer_moisture_deficit_idx", "maritime_continentality_idx",
@@ -216,7 +218,8 @@ _SRF_FLOAT_COLS: Tuple[str, ...] = (
     "doy", "expected_doy", "hopkins_expected", "delta_doy", "hopkins_adjusted_doy",
     "hopkins_adjusted_doy_resid", "anthesis_dominance_weight", "allochronic_bimodality_delta_bic",
     "edaphic_z_score", "climatic_z_score", "type_edaphic_z_score",
-    "nearest_type_basionym_edaphic_z", "env_mahal_d2", *WC_BIO_COLUMNS,
+    "nearest_type_basionym_edaphic_z", "env_mahal_d2", "niche_bc_5d", "niche_sorensen_hv",
+    "stream_a_nunes_p", "stream_b_potts_beta", "stream_b_nunes_p", "stream_ab_ari", *WC_BIO_COLUMNS,
 )
 
 def persist_spatial_rf_predictions(

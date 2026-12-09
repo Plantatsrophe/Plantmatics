@@ -40,7 +40,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     shp <- if (exists("get_fixed_taxon_shapes_r", mode = "function")) get_fixed_taxon_shapes_r(sp_u) else get_combinatorial_hollow_shapes_r(sp_u)
     return(list(group_vec = sp_raw, active = sp_u, pal = pal, shp = shp, is_focal = FALSE, focal_sp = "", leg_title = "Taxon (Fixed Monograph Key)", is_sp_grp = TRUE))
   }
-  for (ecol in c("ecotype_regime", "analysis_group")) {
+  for (ecol in c("stream_b_ecotype_regime", "ecotype_regime", "analysis_group")) {
     if (ecol %in% names(sub)) {
       ev <- trimws(as.character(sub[[ecol]]))
       eu <- sort(unique(ev[!is.na(ev) & nzchar(ev) & grepl("^(Ecotype|Morphotype)_", ev)]))

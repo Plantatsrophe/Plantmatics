@@ -119,11 +119,16 @@ df_null <- data.frame(PC1 = rnorm(n_c), PC2 = rnorm(n_c), log_blade_width_mm = r
 d_pass <- evaluate_step07_contrast_morph_diagnosability(df_sep, list(morph_coord_cols = c("PC1", "PC2"), morph_X = as.matrix(df_sep[, 1:2])), ia, ib, spatial_deme_vec = dms, n_perm = 199L, seed = 42L)
 d_fail <- evaluate_step07_contrast_morph_diagnosability(df_null, list(morph_coord_cols = c("PC1", "PC2"), morph_X = as.matrix(df_null[, 1:2])), ia, ib, spatial_deme_vec = dms, n_perm = 199L, seed = 42L)
 
-# 4b. Intraspecific gdi outgroup filter, state-gated projection, & MST cardinal prefix dedup
+# 4b. Intraspecific gdi outgroup filter, state-gated projection, MST cardinal prefix dedup, & Locked Decision 2 Dual-Stream Organismal Gate
 gdi_f_out <- filter_intraspecific_gdi_vec_r(data.frame(coalescent_gdi = c(0.85, 0.85, 0.42), nearest_tree_sister_taxon = c("Packera anonyma", "Packera anonyma", "Packera dubia_sub1"), stringsAsFactors = FALSE), c("L1", "L2", "L2"), "Packera dubia")
 proj_st <- assign_state_gated_projected_lineages_r(data.frame(stateProvince = c("FL", "NC", "VA", "FL"), stringsAsFactors = FALSE), c("FL_Core", "NC_Core", NA_character_, NA_character_), c(NA, NA, "FL_Core", "FL_Core"))
 if (!exists(".resolve_dynamic_disjunct_sector_label", mode = "function")) source("scripts/analysis/step05_mst_disjunction_utils.R")
 mst_lbl_dedup <- .resolve_dynamic_disjunct_sector_label(43.0, -88.0, 35.0, -80.0, "Southeastern_Wisconsin_Till_Plains", "Piedmont")
+if (!exists("evaluate_stream_b_biological_corroboration_r", mode = "function")) source("scripts/analysis/step07_dual_stream_gate_utils.R")
+df_gt_null <- data.frame(catalogNumber = sprintf("GTN_%02d", 1:30), species_standardized = "Packera aurea", decimalLatitude = c(seq(34.0, 35.5, length.out = 15L), seq(36.0, 37.5, length.out = 15L)), decimalLongitude = c(seq(-82.0, -80.5, length.out = 15L), seq(-78.0, -76.5, length.out = 15L)), habitat_text_class = c(rep("Granitic_Flatrock", 15L), rep("Coastal_Plain_Sand", 15L)), PC1 = rnorm(30L), PC2 = rnorm(30L), stringsAsFactors = FALSE)
+gt_null <- evaluate_stream_b_biological_corroboration_r(df_gt_null, c(rep("Ecotype_1_Rock", 15L), rep("Ecotype_2_Sand", 15L)), min_n = 5L, seed = 42L)
+df_gt_pheno <- df_gt_null; df_gt_pheno$hopkins_adjusted_doy <- c(rnorm(15L, 95.0, 3.0), rnorm(15L, 128.0, 3.0)); df_gt_pheno$is_active_anthesis <- TRUE
+gt_pheno <- evaluate_stream_b_biological_corroboration_r(df_gt_pheno, c(rep("Ecotype_1_Rock", 15L), rep("Ecotype_2_Sand", 15L)), min_n = 5L, seed = 42L)
 
 jsonlite::write_json(list(
   ss_lineage = lin_ss$ss_lineage, dd_valid = as.character(lin_dd$valid_lineages),
@@ -142,7 +147,9 @@ jsonlite::write_json(list(
   g3_out_cv_na = isTRUE(g3_out_cv_na),
   gdi_outgroup_masked = is.na(gdi_f_out[1L]) && is.na(gdi_f_out[2L]) && abs(gdi_f_out[3L] - 0.42) < 1e-6,
   proj_state_gated = identical(proj_st, c("FL_Core", "NC_Core", "Unassigned", "Projected_FL_Core")),
-  mst_lbl_dedup = mst_lbl_dedup
+  mst_lbl_dedup = mst_lbl_dedup,
+  gt_null_ok = !isTRUE(gt_null$passes_organismal_gate) && identical(gt_null$gate_status, "Facultative_Edaphic_Breadth_or_Plasticity") && is.finite(gt_null$substrate_label_corroboration_p) && gt_null$substrate_label_corroboration_p < 0.01,
+  gt_pheno_ok = isTRUE(gt_pheno$passes_organismal_gate) && identical(gt_pheno$gate_status, "Corroborated_Organismal_Lineage") && grepl("Phenology", gt_pheno$corroborating_barriers)
 ), out_json, auto_unbox = TRUE)
 """
 
@@ -176,7 +183,8 @@ class TestStep07Stage6DynamicDiagnosability(unittest.TestCase):
             self.assertEqual((res["ex_south_bas"], res["ex_mid_bas"], bool(res["ex_mid_iqr"]), res["ex_mid_rank"], res["ex_south_rank"]),
                              ("Senecio alabamensis", "None_Matched (Untypified_Lineage)", False, "Continuous_Intraspecific_Variant", "Ecotype_Pending_Genomics"))
             self.assertEqual((res["nc_mfb_rank"], res["nc_noise_rank"], res["nc_corrob_rank"]),
-                             ("Continuous_Intraspecific_Variant", "Continuous_Intraspecific_Variant", "Ecotype_Pending_Genomics"))
+                             ("Continuous_Intraspecific_Variant", "Continuous_Intraspecific_Variant", "Continuous_Intraspecific_Variant"))
+            self.assertTrue(bool(res["gt_null_ok"]) and bool(res["gt_pheno_ok"]))
             self.assertTrue(np.isfinite(res["d2_tie"]) and 0.0 <= float(res["d2_tie"]) <= 1.0 and np.isfinite(res["d1_tie"]) and 0.0 <= float(res["d1_tie"]) <= 1.0)
             self.assertTrue(not bool(res["kt6_corymb"]) and bool(res["kt6_blade"]) and bool(res["het_ratio_ok"]) and bool(res["d_pass_ok"]) and bool(res["g3_out_cv_na"]))
             self.assertTrue(bool(res["gdi_outgroup_masked"]) and bool(res["proj_state_gated"]) and res["mst_lbl_dedup"] == "Southeastern_Wisconsin_Till_Plains_Disjunct")

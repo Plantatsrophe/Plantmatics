@@ -386,6 +386,9 @@ def _extract_stage_metrics(
     diag_gdi_vals = [v for dr in diag_rows if (v := _safe_float(dr.get("median_coalescent_gdi"))) is not None]
     eff_med_gdi = round(float(statistics.median(diag_gdi_vals)), 4) if diag_gdi_vals else (None if diag_rows else geno_cyto["median_coalescent_gdi"])
     diag_pass_cnt = sum(1 for dr in diag_rows if _is_truthy(dr.get("passes_conformal_diagnosability")))
+    ds_gate_status = str(diag_rows[0].get("ecotype_biological_gate_status") or "").strip() if diag_rows else ""
+    ds_stream_b_k = str(diag_rows[0].get("stream_b_ecotype_k") or "").strip() if diag_rows else ""
+    ds_stream_ab_ari = str(diag_rows[0].get("stream_ab_ari") or "").strip() if diag_rows else ""
     rank_calls = "; ".join(
         f"{dr.get('candidate_lineage', '')}:{dr.get('recommended_rank', '')}"
         for dr in diag_rows if str(dr.get("candidate_lineage") or "").strip()
@@ -411,6 +414,9 @@ def _extract_stage_metrics(
         "oof_lineage_morph_acc": _fmt(oof_lin_acc, ".4f"),
         "n_candidate_lineages": len(diag_rows) if diag_rows else "",
         "n_lineages_conformal_pass": diag_pass_cnt if diag_rows else "",
+        "ecotype_biological_gate_status": ds_gate_status,
+        "stream_b_ecotype_k": ds_stream_b_k,
+        "stream_ab_ari": ds_stream_ab_ari,
         "lineage_rank_calls": rank_calls,
         "n_confirmed_species": _count_sub("Confirmed_Species"),
         "n_confirmed_type_control": _count_sub("Confirmed_Type_Control", pool=focal_rows if focal_rows else eval_rows),

@@ -128,6 +128,20 @@ ENVIRONMENTAL_CACHE_COLUMNS: Tuple[str, ...] = (
     "is_nwi_wetland",
     "nwi_wetland_system",
     "nwi_wetland_dist_m",
+    "ssurgo_disk_outcrop_prob",
+    "ssurgo_disk_lithic_prob",
+    "ssurgo_disk_hydric_prob",
+    "outcrop_ler_10km",
+    "solus_lithicdpt_q05_cm",
+    "dtb_abs_cm_250m",
+    "r_horizon_prob_250m",
+    "sedimentary_thickness_m",
+    "surficial_material_class",
+    "macrostrat_lith_class",
+    "macrostrat_map_scale",
+    "topo_tpi_100m",
+    "topo_tpi_1000m",
+    "epa_l4_code",
 )
 
 ENVIRONMENTAL_TEXT_COLS: Set[str] = {
@@ -141,6 +155,10 @@ ENVIRONMENTAL_TEXT_COLS: Set[str] = {
     "sgmc_lithology_class",
     "nwi_wetland_system",
     "climate_source",
+    "surficial_material_class",
+    "macrostrat_lith_class",
+    "macrostrat_map_scale",
+    "epa_l4_code",
 }
 
 ENVIRONMENTAL_BOOL_COLS: Set[str] = {

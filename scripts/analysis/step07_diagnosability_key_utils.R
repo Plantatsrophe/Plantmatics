@@ -364,7 +364,7 @@ evaluate_stage06_oof_cda <- run_candidate_lineage_oof_cda
 augment_pairwise_niche_and_pheno <- function(df, lineage_vec, pair_df) {
   if (nrow(pair_df) == 0L) return(pair_df)
   clim_cols <- grep("^bio[0-9]+($|_)", names(df), value = TRUE)
-  edaph_cols <- intersect(c("lithic_outcrop_index", "fine_bedrock_depth_cm", "topo_tri_500m", "fine_soil_sand", "fine_soil_ph", "ilr_texture_1", "ilr_texture_2", "topo_slope_deg", "wetland_seepage_index", "soil_ca_mg_molar_ratio", "soil_ultramafic_ni_cr_index"), names(df))
+  edaph_cols <- intersect(c("outcrop_ler_10km", "ssurgo_disk_outcrop_prob", "lithic_outcrop_index", "dtb_abs_cm_250m", "sedimentary_thickness_m", "fine_bedrock_depth_cm", "topo_tpi_100m", "topo_tpi_1000m", "topo_tri_500m", "fine_soil_sand", "fine_soil_ph", "ilr_texture_1", "ilr_texture_2", "wetland_seepage_index", "soil_ca_mg_molar_ratio", "soil_ultramafic_ni_cr_index"), names(df))
   M_clim <- if (length(clim_cols) >= 2L) as.matrix(sapply(clim_cols, function(cl) suppressWarnings(as.numeric(df[[cl]])))) else NULL
   M_edaph <- if (length(edaph_cols) >= 2L) as.matrix(sapply(edaph_cols, function(cl) suppressWarnings(as.numeric(df[[cl]])))) else NULL
   ed_ok <- if ("is_edaphic_eligible_coord" %in% names(df)) (!is.na(df$is_edaphic_eligible_coord) & as.logical(df$is_edaphic_eligible_coord)) else rep(TRUE, nrow(df))

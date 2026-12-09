@@ -131,7 +131,7 @@ render_step05c_sdm_suitability_png <- function(
   cnt_sdm <- table(vdf$plot_group)
   .fmt_eco_05c <- function(v) {
     s <- gsub("_", " ", as.character(v))
-    for (pr in list(c("topo twi 30m", "TWI"), c("topo tpi 30m", "TPI"), c("topo hli 30m", "HLI"), c("topo slope deg", "Slope"), c("fine soil ph", "Soil pH"), c("soil ca mg molar ratio", "Ca:Mg"), c("fine bedrock depth cm", "Bedrock Depth"), c("lithic outcrop index", "Lithic Outcrop"), c("wetland seepage index", "Wetland Seepage"), c("elevation m", "Elevation"))) s <- gsub(pr[1L], pr[2L], s, ignore.case = TRUE)
+    for (pr in list(c("outcrop ler 10km", "Outcrop LER"), c("ssurgo disk outcrop prob", "Disk Outcrop Prob."), c("dtb abs cm 250m", "Bedrock Depth 250m"), c("sedimentary thickness m", "Regolith Thickness"), c("topo tpi 100m", "TPI 100m"), c("topo tpi 1000m", "TPI 1000m"), c("topo twi 30m", "TWI"), c("topo tpi 30m", "TPI"), c("topo hli 30m", "HLI"), c("topo slope deg", "Slope"), c("fine soil ph", "Soil pH"), c("soil ca mg molar ratio", "Ca:Mg"), c("fine bedrock depth cm", "Bedrock Depth"), c("lithic outcrop index", "Lithic Outcrop"), c("wetland seepage index", "Wetland Seepage"), c("elevation m", "Elevation"))) s <- gsub(pr[1L], pr[2L], s, ignore.case = TRUE)
     sub("^(Ecotype [0-9]+) (.+)$", "\\1 (\\2)", s)
   }
   lbl_exprs <- if (any(grepl("^Ecotype_", active_groups))) {
@@ -219,7 +219,12 @@ render_step05c_sdm_suitability_png <- function(
     grid_all <- do.call(rbind, lapply(grid_infos, `[[`, "df"))
     if (!is.null(grid_all) && nrow(grid_all) > 0L) grid_all <- grid_all[is.finite(grid_all$x) & is.finite(grid_all$y) & is.finite(grid_all$suitability), , drop = FALSE]
     if (!is.null(grid_all) && nrow(grid_all) > 0L) {
-      occ_all <- .sdm_filter_occ(vdf); sub_e_txt <- .app_q("Terrestrial-masked surfaces | Orange \u25cb: herbarium presence | Double \u25c7: Confirmed Type Control", occ_all$n_quarantined_non_type)
+      occ_all <- .sdm_filter_occ(vdf)
+      np_note <- if (is_ecotype_m && "stream_b_nunes_p" %in% names(vdf) && any(is.finite(suppressWarnings(as.numeric(vdf$stream_b_nunes_p))))) {
+        npv <- stats::na.omit(suppressWarnings(as.numeric(vdf$stream_b_nunes_p)))[1L]
+        sprintf("Stream B Potts-MRF substrate regimes (Nunes-Pearson p = %.4f) | ", npv)
+      } else ""
+      sub_e_txt <- .app_q(paste0(np_note, "Terrestrial-masked surfaces | Orange \u25cb: herbarium presence | Double \u25c7: Confirmed Type Control"), occ_all$n_quarantined_non_type)
       cln_e <- .sdm_proj_xy(occ_all$clean_df, projected = proj_m); unc_e <- .sdm_proj_xy(occ_all$uncertain_type_df, projected = proj_m)
       if (!is_ecotype_m && exists("build_zoomed_narrow_endemic_sdm_row_05c", mode = "function")) {
         p_zoom_endemic <- build_zoomed_narrow_endemic_sdm_row_05c(raw_infos, names(multi_rasters), cln_e, na_sf, span_thresh_km = 500.0, multi_rasters = multi_rasters, unc_e = unc_e)

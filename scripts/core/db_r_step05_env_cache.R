@@ -101,7 +101,7 @@ upsert_environmental_cache_sqlite <- function(
   }
 
   env_df <- as.data.frame(df, stringsAsFactors = FALSE)
-  for (bc in intersect(c("ssurgo_lithic_series_pct", "topo_tri_500m", "topo_elev_range_500m", PACKERA_DB_WC_BIO_COLS), names(env_df))) {
+  for (bc in intersect(c("ssurgo_lithic_series_pct", "topo_tri_500m", "topo_elev_range_500m", "ssurgo_disk_outcrop_prob", "ssurgo_disk_lithic_prob", "ssurgo_disk_hydric_prob", "outcrop_ler_10km", "solus_lithicdpt_q05_cm", "dtb_abs_cm_250m", "r_horizon_prob_250m", "sedimentary_thickness_m", "topo_tpi_100m", "topo_tpi_1000m", PACKERA_DB_WC_BIO_COLS), names(env_df))) {
     v_bc <- env_df[[bc]]
     env_df[[bc]] <- if (is.factor(v_bc)) suppressWarnings(as.numeric(as.character(v_bc))) else suppressWarnings(as.numeric(v_bc))
   }
@@ -169,10 +169,10 @@ persist_step05_to_sqlite <- function(
   srf_df$plant_individual_id <- suppressWarnings(as.integer(srf_df$plant_individual_id))
   srf_df$plant_individual_id[is.na(srf_df$plant_individual_id)] <- 0L
 
-  for (pc in intersect(c("primary_env_predictors", "primary_clim_predictors", "primary_edaph_predictors"), names(srf_df))) {
+  for (pc in intersect(c("primary_env_predictors", "primary_clim_predictors", "primary_edaph_predictors", "stream_b_selected_vars"), names(srf_df))) {
     srf_df[[pc]] <- .normalize_semicolon_col_r(srf_df[[pc]])
   }
-  for (sc in intersect(c("ecotype_regime", "nearest_type_niche_basionym", "habitat_text_class"), names(srf_df))) {
+  for (sc in intersect(c("ecotype_regime", "nearest_type_niche_basionym", "habitat_text_class", "stream_a_bio_lineage", "stream_b_ecotype_regime", "ecotype_biological_gate_status"), names(srf_df))) {
     srf_df[[sc]] <- as.character(srf_df[[sc]])
   }
   for (nc in intersect(c(
@@ -181,6 +181,7 @@ persist_step05_to_sqlite <- function(
     "hopkins_adjusted_doy", "hopkins_adjusted_doy_resid", "anthesis_dominance_weight",
     "allochronic_bimodality_delta_bic", "nearest_type_basionym_edaphic_z",
     "niche_bc_5d", "niche_sorensen_hv",
+    "stream_a_nunes_p", "stream_b_potts_beta", "stream_b_nunes_p", "stream_ab_ari",
     PACKERA_DB_WC_BIO_COLS
   ), names(srf_df))) {
     v_nc <- srf_df[[nc]]

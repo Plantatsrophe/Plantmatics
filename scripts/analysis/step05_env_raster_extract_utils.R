@@ -16,7 +16,7 @@ if (!exists("WC_BIO_LOOKUP", inherits = TRUE)) {
   )
 }
 VALID_CLIM_BIO_PREDICTORS <- c("bio1_temp_mean", "bio2_mean_diurnal_range", "bio4_temp_seasonality", "bio5_max_temp_warmest_month", "bio6_min_temp_coldest_month", "bio10_mean_temp_warmest_qtr", "bio11_mean_temp_coldest_qtr", "bio12_precip_annual", "bio13_precip_wettest_month", "bio14_precip_driest_month", "bio15_precip_seasonality", "bio16_precip_wettest_qtr", "bio17_precip_driest_qtr")
-VALID_TOPO_PREDICTORS <- c("topo_slope_deg", "topo_tri_500m", "topo_elev_range_500m", "topo_tpi_30m", "topo_hli_30m", "topo_twi_30m")
+VALID_TOPO_PREDICTORS <- c("topo_slope_deg", "topo_tri_500m", "topo_elev_range_500m", "topo_tpi_30m", "topo_tpi_100m", "topo_tpi_1000m", "topo_hli_30m", "topo_twi_30m")
 VALID_CATEGORICAL_ECO_PREDICTORS <- c("sgmc_lithology_class", "outcrop_class")
 NON_ENM_RAW_GEOCHEM_HYDRO_COLS <- c("soil_ca_mg_molar_ratio", "soil_ultramafic_ni_cr_index", "soil_carbonate_c_pct", "ultramafic_calcareous_gradient", "is_nwi_wetland", "nwi_wetland_system", "nwi_wetland_dist_m", "nwpl_indicator_code", "nwpl_wetland_score")
 
@@ -134,7 +134,7 @@ discover_candidate_eco_predictors <- function(df, include_pheno = FALSE, min_fin
     }
   }
   if (sum(geo_ok) > 0L && (((sum(out_c) / sum(geo_ok)) > 0.20) || (sum(out_c) >= 10L) || has_boreal_sp)) {
-    conus_cand <- unique(c("fine_bedrock_depth_cm", "lithic_outcrop_index", grep("^(ssurgo_|solus_)", nms, value = TRUE)))
+    conus_cand <- unique(c("fine_bedrock_depth_cm", "lithic_outcrop_index", "outcrop_ler_10km", grep("^(ssurgo_|solus_)", nms, value = TRUE)))
     for (cc in conus_cand) {
       if ((cc %in% nms) && !any(is.finite(suppressWarnings(as.numeric(df_g[[cc]][out_c]))))) drop_conus <- c(drop_conus, cc)
     }
@@ -147,7 +147,7 @@ discover_candidate_eco_predictors <- function(df, include_pheno = FALSE, min_fin
   }
   if (ok_c("fine_soil_cec")) ed <- c(ed, "fine_soil_cec") else if (ok_c("soil_cec")) ed <- c(ed, "soil_cec")
   if (ok_c("fine_cfvo_pct")) ed <- c(ed, "fine_cfvo_pct") else if (ok_c("soil_cfvo")) ed <- c(ed, "soil_cfvo")
-  for (ex in c("fine_bedrock_depth_cm", "lithic_outcrop_index", "wetland_seepage_index")) if (!(ex %in% drop_conus) && ok_c(ex)) ed <- c(ed, ex)
+  for (ex in c("fine_bedrock_depth_cm", "lithic_outcrop_index", "wetland_seepage_index", "outcrop_ler_10km", "ssurgo_disk_outcrop_prob", "ssurgo_disk_lithic_prob", "solus_lithicdpt_q05_cm", "dtb_abs_cm_250m", "r_horizon_prob_250m", "sedimentary_thickness_m")) if (!(ex %in% drop_conus) && ok_c(ex)) ed <- c(ed, ex)
   topo <- VALID_TOPO_PREDICTORS[vapply(VALID_TOPO_PREDICTORS, ok_c, logical(1))]
   clim <- c(VALID_CLIM_BIO_PREDICTORS, "summer_moisture_deficit_idx", "maritime_continentality_idx")
   clim <- clim[vapply(clim, ok_c, logical(1))]

@@ -14,12 +14,21 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   fine_soil_sand = "Fine Soil Sand (%)", fine_soil_clay = "Fine Soil Clay (%)", fine_soil_silt = "Fine Soil Silt (%)",
   fine_soil_ph = "Rhizosphere Soil pH", fine_soil_om = "Soil Organic Matter (%)", fine_soil_cec = "Soil CEC (cmol+/kg)",
   fine_soil_bd = "Soil Bulk Density (g/cm\u00b3)", fine_bedrock_depth_cm = "Depth to Bedrock (cm)",
+  outcrop_ler_10km = "Outcrop Enrichment Ratio (log10 LER, 10 km)",
+  ssurgo_disk_outcrop_prob = "Uncertainty-Disk Rock Outcrop Prob.",
+  ssurgo_disk_lithic_prob = "Uncertainty-Disk Lithic Soil Prob.",
+  ssurgo_disk_hydric_prob = "Uncertainty-Disk Hydric Soil Prob.",
+  solus_lithicdpt_q05_cm = "SOLUS100 Lithic Depth 5th Pct (cm)",
+  dtb_abs_cm_250m = "Absolute Depth to Bedrock (cm, 250 m)",
+  r_horizon_prob_250m = "Shallow R-Horizon Bedrock Prob. (%)",
+  sedimentary_thickness_m = "Regolith / Sedimentary Thickness (m)",
   lithic_outcrop_index = "Lithic Outcrop Index (0 to 1)", wetland_seepage_index = "Wetland / Seepage Index (0 to 1)",
   ilr_texture_1 = "Soil Texture ILR-1 (Sand vs. Fines)", ilr_texture_2 = "Soil Texture ILR-2 (Silt vs. Clay)",
   soil_ca_mg_molar_ratio = "Soil Ca:Mg Molar Ratio", soil_ultramafic_ni_cr_index = "Ultramafic Ni/Cr Index",
   soil_carbonate_c_pct = "Soil Carbonate Carbon (%)", ultramafic_calcareous_gradient = "Ultramafic to Calcareous Gradient",
   topo_slope_deg = "Topographic Slope (\u00b0)", topo_twi_30m = "Topographic Wetness Index (TWI)",
-  topo_tpi_30m = "Topographic Position Index (TPI)", topo_hli_30m = "Heat Load Index (HLI)",
+  topo_tpi_30m = "Topographic Position Index (30 m TPI)", topo_tpi_100m = "Local Micro-Relief TPI (100 m)",
+  topo_tpi_1000m = "Mesoscale Landform TPI (1000 m)", topo_hli_30m = "Heat Load Index (HLI)",
   elevation_m = "Elevation (m)", elevation = "Elevation (m)",
   bio1_temp_mean = "Mean Annual Temperature (\u00b0C)", bio2_temp_diurnal_range = "Mean Diurnal Temp. Range (\u00b0C)",
   bio3_isothermality = "Isothermality (BIO3, %)", bio4_temp_seasonality = "Temperature Seasonality (BIO4)",
@@ -110,17 +119,19 @@ select_stage06_separating_eco_axes <- function(df, lineage_vec, key_df = NULL, m
   if (length(valid_lin) < 2L || nrow(df) < 8L) return(empty_res)
 
   eco_fixed <- c(
+    "outcrop_ler_10km", "ssurgo_disk_outcrop_prob", "ssurgo_disk_lithic_prob", "ssurgo_disk_hydric_prob",
+    "solus_lithicdpt_q05_cm", "dtb_abs_cm_250m", "r_horizon_prob_250m", "sedimentary_thickness_m",
     "fine_soil_sand", "fine_soil_clay", "fine_soil_silt", "fine_soil_ph", "fine_soil_om",
     "fine_soil_cec", "fine_soil_bd", "fine_bedrock_depth_cm", "lithic_outcrop_index",
     "wetland_seepage_index", "ilr_texture_1", "ilr_texture_2", "soil_ca_mg_molar_ratio",
     "soil_ultramafic_ni_cr_index", "soil_carbonate_c_pct", "ultramafic_calcareous_gradient",
-    "topo_slope_deg", "topo_twi_30m", "topo_tpi_30m", "topo_hli_30m", "elevation_m", "elevation",
+    "topo_slope_deg", "topo_twi_30m", "topo_tpi_30m", "topo_tpi_100m", "topo_tpi_1000m", "topo_hli_30m", "elevation_m", "elevation",
     "summer_moisture_deficit_idx", "maritime_continentality_idx", "hopkins_adjusted_doy", "delta_doy_resid", "delta_doy"
   )
   cand_eco <- intersect(unique(c(eco_fixed, grep("^bio[0-9]+($|_)", names(df), value = TRUE))), names(df))
   ed_ok <- if ("is_edaphic_eligible_coord" %in% names(df)) (!is.na(df$is_edaphic_eligible_coord) & as.logical(df$is_edaphic_eligible_coord)) else rep(TRUE, nrow(df))
   anth_ok <- if ("is_active_anthesis" %in% names(df)) (!is.na(df$is_active_anthesis) & as.logical(df$is_active_anthesis)) else rep(TRUE, nrow(df))
-  ed_pat <- "soil|bedrock|lithic|wetland|ilr_|topo_|elev|ultramafic|carbonate"; ph_pat <- "doy"; bas_ok <- .s06_basal_mask(df)
+  ed_pat <- "soil|bedrock|lithic|outcrop|solus_|ssurgo_|dtb_|r_horizon|sedimentary|wetland|ilr_|topo_|elev|ultramafic|carbonate"; ph_pat <- "doy"; bas_ok <- .s06_basal_mask(df)
 
   eval_pool <- function(cols, domain_tag) {
     rows <- list()

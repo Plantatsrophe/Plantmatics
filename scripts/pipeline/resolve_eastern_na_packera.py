@@ -38,7 +38,8 @@ MASTER_SYNTHESIS_COLS: Tuple[str, ...] = (
     "n_purified_intraspecific_otus", "intraspecific_optimal_k", "max_two_delta_bic", "n_subspecies_ecotype",
     "n_ecophenotypic_plasticity", "n_cohesive_cryptic_otus", "n_confirmed_type_control", "min_d_edaph",
     "max_abs_delta_doy_days", "median_coalescent_gdi", "public_backbone_clade", "n_tier0_abstained",
-    "thinned_stage4_otus", "thinned_optimal_k", "primary_verdict",
+    "thinned_stage4_otus", "thinned_optimal_k", "stream_b_ecotype_k", "stream_ab_ari",
+    "ecotype_biological_gate_status", "primary_verdict",
 )
 
 _write_atomic_text, _write_atomic_csv = atomic_write_text, atomic_write_csv_rows
@@ -291,13 +292,16 @@ def _build_master_row(
     s6_ranks = str(s6.get("lineage_rank_calls") or "")
     s6_has_sub = any(tok in s6_ranks for tok in ("Distinct_Species_Candidate", "Formal_Subspecies_or_Variety"))
     s6_allop, s6_pend_eco = ("Allopatric_Disjunct_Lineage" in s6_ranks), ("Ecotype_Pending_Genomics" in s6_ranks)
+    s6_gate = str(s6.get("ecotype_biological_gate_status") or "").strip()
     verdict = ("Genus baseline only (intraspecific sweep skipped)" if not sweep_ran else
                "Candidate cryptic lineage detected" if int(s3.get("n_cohesive_cryptic_otus") or 0) > 0 else
                ("Intraspecific ecotypic substructure + allopatric disjunction" if s6_allop else "Intraspecific ecotypic substructure detected")
                if (s6_has_sub or (not s6_ranks and n_eco_s3 >= max(5, int(0.05 * max(1, n_clean))))) else
                "Edaphic ecotypic substructure + allopatric disjunction (pending genomic test)" if (s6_allop and s6_pend_eco) else
                "Allopatric disjunction (morphologically undifferentiated)" if s6_allop else
-               "Edaphic variation detected (pending genomic test)" if s6_pend_eco else "Single cohesive evolutionary lineage")
+               "Edaphic variation detected (pending genomic test)" if s6_pend_eco else
+               "Facultative edaphic breadth (organismally cohesive, K = 1)" if s6_gate == "Facultative_Edaphic_Breadth_or_Plasticity" else
+               "Single cohesive evolutionary lineage")
     return {
         "parent_run_id": parent_run_id, "species_standardized": sp, "species_subdir": slug,
         "leiden_complex_id": _lookup_leiden_id(ws, conn, sp, (g2, g1_eff, r2)),
@@ -314,7 +318,8 @@ def _build_master_row(
         "median_coalescent_gdi": f"{gdi:.4f}" if gdi is not None else "",
         "public_backbone_clade": s3.get("public_backbone_clade") or s2.get("public_backbone_clade") or s1.get("public_backbone_clade") or "",
         "n_tier0_abstained": int(s3.get("n_tier0_abstained") or 0), "thinned_stage4_otus": int(s4.get("n_focal_otus") or 0),
-        "thinned_optimal_k": s4.get("gmm_optimal_k", ""), "primary_verdict": verdict,
+        "thinned_optimal_k": s4.get("gmm_optimal_k", ""), "stream_b_ecotype_k": s6.get("stream_b_ecotype_k", ""),
+        "stream_ab_ari": s6.get("stream_ab_ari", ""), "ecotype_biological_gate_status": s6_gate, "primary_verdict": verdict,
         "reported_cytotypes": rep_cyto, "n_cytovouchers_linked": n_cyto, "active_genomic_tier": geno_tier,
     }
 

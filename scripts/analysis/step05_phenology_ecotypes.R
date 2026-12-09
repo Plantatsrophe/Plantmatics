@@ -92,9 +92,13 @@ resolve_analysis_group <- function(df, intraspecific_mode = FALSE, primary_env_v
       lbls <- as.character(famd_res$labels); lbls[!nzchar(trimws(lbls))] <- NA_character_
       df$analysis_group <- lbls; df$ecotype_regime <- lbls
       df$ecotype_assignment_tier <- if (!is.null(famd_res$assignment_tier) && length(famd_res$assignment_tier) == n_rows) as.character(famd_res$assignment_tier) else ifelse(!is.na(lbls), "Fine_GPS_Core", NA_character_)
+      df$stream_b_ecotype_regime <- lbls
+      df$stream_b_selected_vars <- rep(if (length(famd_res$selected_vars) > 0L) paste(famd_res$selected_vars, collapse = ";") else NA_character_, n_rows)
+      df$stream_b_potts_beta <- rep(if (!is.null(famd_res$potts_beta) && is.finite(famd_res$potts_beta)) as.numeric(famd_res$potts_beta) else NA_real_, n_rows)
+      df$stream_b_nunes_p <- rep(if (!is.null(famd_res$nunes_p) && is.finite(famd_res$nunes_p)) as.numeric(famd_res$nunes_p) else NA_real_, n_rows)
       if (!("biogeographic_sector" %in% names(df)) && !is.null(famd_res$sector_vec) && length(famd_res$sector_vec) == n_rows) df$biogeographic_sector <- as.character(famd_res$sector_vec)
       attr(df, "is_post_selection_ecotype") <- TRUE
-      attr(df, "ecotype_engine") <- "FAMD_GMM"
+      attr(df, "ecotype_engine") <- "Clustvarsel_PottsMRF"
       attr(df, "famd_ecotype_metrics") <- famd_res$metrics
       message(sprintf("[Pedo-Geochemical GMM Ecotype Discovery] Resolved K=%d ecological regimes for '%s' (DeltaBIC=%.1f, DeltaICL=%.1f > NullQ95=%.1f [p=%.4f], Spatial-Block OOF BalAcc=%.3f).", famd_res$k_opt, base_taxon, famd_res$metrics$delta_bic, famd_res$metrics$delta_icl, ifelse(is.finite(famd_res$metrics$delta_icl_null_q95), famd_res$metrics$delta_icl_null_q95, NA_real_), ifelse(is.finite(famd_res$metrics$delta_icl_null_p), famd_res$metrics$delta_icl_null_p, NA_real_), ifelse(is.finite(famd_res$metrics$spatial_oof_bal_acc), famd_res$metrics$spatial_oof_bal_acc, NA_real_)))
       return(df)

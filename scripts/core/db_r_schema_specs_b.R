@@ -78,7 +78,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         env_mcd_outlier_flag = "INTEGER",
         habitat_text_class = "TEXT",
         niche_bc_5d = "REAL",
-        niche_sorensen_hv = "REAL"
+        niche_sorensen_hv = "REAL",
+        stream_a_bio_lineage = "TEXT", stream_a_nunes_p = "REAL", stream_b_ecotype_regime = "TEXT",
+        stream_b_selected_vars = "TEXT", stream_b_potts_beta = "REAL", stream_b_nunes_p = "REAL",
+        stream_ab_ari = "REAL", ecotype_biological_gate_status = "TEXT"
       )
     ))
   }
@@ -113,7 +116,12 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         soil_carbonate_c_pct = "REAL",
         is_nwi_wetland = "INTEGER",
         nwi_wetland_system = "TEXT",
-        nwi_wetland_dist_m = "REAL"
+        nwi_wetland_dist_m = "REAL",
+        ssurgo_disk_outcrop_prob = "REAL", ssurgo_disk_lithic_prob = "REAL", ssurgo_disk_hydric_prob = "REAL",
+        outcrop_ler_10km = "REAL", solus_lithicdpt_q05_cm = "REAL", dtb_abs_cm_250m = "REAL",
+        r_horizon_prob_250m = "REAL", sedimentary_thickness_m = "REAL", surficial_material_class = "TEXT",
+        macrostrat_lith_class = "TEXT", macrostrat_map_scale = "TEXT",
+        topo_tpi_100m = "REAL", topo_tpi_1000m = "REAL", epa_l4_code = "TEXT"
       )
     ))
   }

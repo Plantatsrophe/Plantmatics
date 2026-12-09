@@ -37,7 +37,8 @@ lookup_sqlite_env_for_coords_r <- function(bg_coords, pred_cols, env_dir = "data
   n_b <- nrow(bg_coords)
   res <- data.frame(
     elevation_m = rep(NA_real_, n_b), topo_slope_deg = rep(NA_real_, n_b),
-    topo_tpi_30m = rep(NA_real_, n_b), topo_hli_30m = rep(NA_real_, n_b),
+    topo_tpi_30m = rep(NA_real_, n_b), topo_tpi_100m = rep(NA_real_, n_b),
+    topo_tpi_1000m = rep(NA_real_, n_b), topo_hli_30m = rep(NA_real_, n_b),
     topo_twi_30m = rep(NA_real_, n_b), topo_tri_500m = rep(NA_real_, n_b),
     topo_elev_range_500m = rep(NA_real_, n_b), stringsAsFactors = FALSE
   )
@@ -63,6 +64,8 @@ lookup_sqlite_env_for_coords_r <- function(bg_coords, pred_cols, env_dir = "data
       sl <- as.numeric(terra::extract(terra::terrain(rc, v = "slope", unit = "degrees"), pv)[[2L]])
       as_v <- as.numeric(terra::extract(terra::terrain(rc, v = "aspect", unit = "degrees"), pv)[[2L]])
       tp <- as.numeric(terra::extract(rc - terra::focal(rc, w = 5L, fun = mean, na.rm = TRUE), pv)[[2L]])
+      tp100 <- as.numeric(terra::extract(rc - terra::focal(rc, w = 3L, fun = mean, na.rm = TRUE), pv)[[2L]])
+      tp1000 <- as.numeric(terra::extract(rc - terra::focal(rc, w = 23L, fun = mean, na.rm = TRUE), pv)[[2L]])
       tri <- as.numeric(terra::extract(terra::terrain(rc, v = "TRI"), pv)[[2L]])
       rmin <- terra::focal(rc, w = 11L, fun = min, na.rm = TRUE)
       rmax <- terra::focal(rc, w = 11L, fun = max, na.rm = TRUE)
@@ -72,7 +75,7 @@ lookup_sqlite_env_for_coords_r <- function(bg_coords, pred_cols, env_dir = "data
       sl_c <- pmax(0.05, pmin(75.0, sl))
       hli <- if (exists(".compute_mccune_keon_hli", mode = "function")) .compute_mccune_keon_hli(lat_v[ri], sl_c, as_v) else rep(NA_real_, length(ri))
       twi <- ifelse(is.finite(fa) & is.finite(sl_c), round(pmin(25.0, pmax(0.5, log(pmax(1e-3, ((pmax(0.0, fa) + 1.0) * 90.0) / pmax(tan(pmax(sl_c, 0.10) * (pi / 180.0)), 1e-4))))), 2), NA_real_)
-      list(ri = ri, el = round(el, 1), sl = round(sl_c, 2), tp = round(tp, 2), hli = round(hli, 4), twi = twi, tri = round(tri, 3), rng = round(rng5, 2))
+      list(ri = ri, el = round(el, 1), sl = round(sl_c, 2), tp = round(tp, 2), tp100 = round(tp100, 2), tp1000 = round(tp1000, 2), hli = round(hli, 4), twi = twi, tri = round(tri, 3), rng = round(rng5, 2))
     }, error = function(e) NULL)
   }
   gc(FALSE)
@@ -80,6 +83,7 @@ lookup_sqlite_env_for_coords_r <- function(bg_coords, pred_cols, env_dir = "data
   outs <- if (nw > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(matched, one_tile, mc.cores = nw, mc.preschedule = FALSE) else lapply(matched, one_tile)
   for (o in outs) if (!is.null(o)) {
     res$elevation_m[o$ri] <- o$el; res$topo_slope_deg[o$ri] <- o$sl; res$topo_tpi_30m[o$ri] <- o$tp
+    res$topo_tpi_100m[o$ri] <- o$tp100; res$topo_tpi_1000m[o$ri] <- o$tp1000
     res$topo_hli_30m[o$ri] <- o$hli; res$topo_twi_30m[o$ri] <- o$twi
     res$topo_tri_500m[o$ri] <- o$tri; res$topo_elev_range_500m[o$ri] <- o$rng
   }
@@ -89,7 +93,7 @@ lookup_sqlite_env_for_coords_r <- function(bg_coords, pred_cols, env_dir = "data
 build_or_load_na_bg_quadrature_r <- function(env_dir = "data/environmental", n_grid = 20000L, demo = FALSE) {
   cdir <- .step05_resolve_bg_quadrature_dir(env_dir, demo = demo)
   if (is.null(cdir) || !requireNamespace("terra", quietly = TRUE)) return(NULL)
-  rds_p <- file.path(cdir, "na_bg_quadrature_v1.rds")
+  rds_p <- file.path(cdir, "na_bg_quadrature_v3.rds")
   mc <- get(".env_bg_quadrature_mem_cache", envir = .GlobalEnv, inherits = FALSE)
   if (file.exists(rds_p)) {
     sig <- paste0(as.character(file.info(rds_p)$mtime), "_", as.character(file.info(rds_p)$size))
@@ -139,6 +143,17 @@ build_or_load_na_bg_quadrature_r <- function(env_dir = "data/environmental", n_g
   if (is.null(ext_df) || nrow(ext_df) != nrow(bg_coords)) return(NULL)
   dem_df <- .extract_dem_coarse_bg_metrics(bg_coords, env_dir)
   for (dc in names(dem_df)) ext_df[[dc]] <- dem_df[[dc]]
+  if (exists("extract_transboundary_na_substrate_layers", mode = "function")) {
+    sub_in <- data.frame(longitude = as.numeric(bg_coords[, 1L]), latitude = as.numeric(bg_coords[, 2L]), stringsAsFactors = FALSE)
+    sub_out <- tryCatch(extract_transboundary_na_substrate_layers(sub_in, env_dir = env_dir, demo = FALSE), error = function(e) NULL)
+    if (is.data.frame(sub_out) && nrow(sub_out) == nrow(ext_df)) {
+      for (sc in c("solus_lithicdpt_q05_cm", "dtb_abs_cm_250m", "r_horizon_prob_250m", "sedimentary_thickness_m", "surficial_material_class", "epa_l4_code")) {
+        if (sc %in% names(sub_out)) ext_df[[sc]] <- sub_out[[sc]]
+      }
+      if ("dtb_abs_cm_250m" %in% names(ext_df)) ext_df$log_dtb_abs_cm <- ifelse(is.finite(suppressWarnings(as.numeric(ext_df$dtb_abs_cm_250m))), log1p(pmax(0.0, as.numeric(ext_df$dtb_abs_cm_250m))), NA_real_)
+      if ("sedimentary_thickness_m" %in% names(ext_df)) ext_df$log_sedimentary_thickness_m <- ifelse(is.finite(suppressWarnings(as.numeric(ext_df$sedimentary_thickness_m))), log1p(pmax(0.0, as.numeric(ext_df$sedimentary_thickness_m))), NA_real_)
+    }
+  }
 
   # Derived climatic & seepage predictors identical to extract_derived_background_m_predictors
   if (all(c("bio10_mean_temp_warmest_qtr", "bio14_precip_driest_month") %in% names(ext_df))) {
@@ -168,7 +183,7 @@ build_or_load_na_bg_quadrature_r <- function(env_dir = "data/environmental", n_g
   ok_clim <- is.finite(as.numeric(ext_df[[bio_cols[1L]]]))
   if (sum(ok_clim) < 200L) return(NULL)
   qdf <- cbind(data.frame(longitude = lon_c[ok_clim], latitude = lat_c[ok_clim], epa_l3_idx = epa_idx[ok_clim], stringsAsFactors = FALSE), ext_df[ok_clim, , drop = FALSE])
-  obj <- list(df = qdf, version = "v1", n_points = nrow(qdf))
+  obj <- list(df = qdf, version = "v3", n_points = nrow(qdf))
   dir.create(cdir, recursive = TRUE, showWarnings = FALSE)
   tmp_p <- sprintf("%s.%d.tmp", rds_p, Sys.getpid())
   tryCatch({ saveRDS(obj, tmp_p, compress = FALSE); file.rename(tmp_p, rds_p) }, error = function(e) tryCatch(unlink(tmp_p), error = function(e2) NULL))
@@ -187,6 +202,14 @@ sample_barve_m_from_quadrature_cache_r <- function(coords_pres, pred_cols, env_d
   if ("log_elevation_m" %in% pred_cols && !("log_elevation_m" %in% names(qdf)) && "elevation_m" %in% names(qdf)) {
     ev_q <- suppressWarnings(as.numeric(qdf$elevation_m))
     qdf$log_elevation_m <- ifelse(is.finite(ev_q), log1p(pmax(0.0, ev_q)), NA_real_)
+  }
+  if ("log_dtb_abs_cm" %in% pred_cols && !("log_dtb_abs_cm" %in% names(qdf)) && "dtb_abs_cm_250m" %in% names(qdf)) {
+    dt_q <- suppressWarnings(as.numeric(qdf$dtb_abs_cm_250m))
+    qdf$log_dtb_abs_cm <- ifelse(is.finite(dt_q), log1p(pmax(0.0, dt_q)), NA_real_)
+  }
+  if ("log_sedimentary_thickness_m" %in% pred_cols && !("log_sedimentary_thickness_m" %in% names(qdf)) && "sedimentary_thickness_m" %in% names(qdf)) {
+    sd_q <- suppressWarnings(as.numeric(qdf$sedimentary_thickness_m))
+    qdf$log_sedimentary_thickness_m <- ifelse(is.finite(sd_q), log1p(pmax(0.0, sd_q)), NA_real_)
   }
   sh_cols <- intersect(pred_cols, names(qdf))
   if (length(sh_cols) == 0L) return(NULL)

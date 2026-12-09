@@ -259,6 +259,31 @@ class TestDownloadEnvironmentalLayers(unittest.TestCase):
             self.assertEqual(res["status"], "cached")
             self.assertEqual(int(res["downloaded"]), 0)
 
+    def test_na_substrate_stack_classifiers_solus_q05_and_cached_skip(self) -> None:
+        from scripts.data_prep.env_north_america_substrate import (
+            classify_macrostrat_lithology, classify_surficial_material_text, ensure_na_substrate_layers,
+        )
+
+        sol_fnames = {str(s["filename"]) for s in env_dl.SOLUS100_REQUIRED_LAYERS}
+        self.assertIn("anylithicdpt_cm_l.tif", sol_fnames)
+        self.assertEqual(classify_surficial_material_text("Coastal plain marine sand sheet"), "Coastal_Marine_Sand")
+        self.assertEqual(classify_surficial_material_text("Thin colluvium and exposed bedrock"), "Exposed_Bedrock_Thin_Colluvium")
+        self.assertEqual(classify_macrostrat_lithology({"lith": "biotite granite and felsic gneiss"}), "Felsic_Granitic_Gneiss")
+        self.assertEqual(classify_macrostrat_lithology({"lith": "unconsolidated coastal sand"}), "Unconsolidated_Sedimentary")
+        with tempfile.TemporaryDirectory() as td:
+            e_dir = Path(td)
+            (e_dir / "regolith_na").mkdir(parents=True)
+            (e_dir / "surficial_ds425").mkdir(parents=True)
+            (e_dir / "epa_ecoregions_l4").mkdir(parents=True)
+            (e_dir / "regolith_na" / "BDTICM_M_250m_NA.tif").write_bytes(_fake_tiff_bytes(8192))
+            (e_dir / "regolith_na" / "BDRLOG_M_250m_NA.tif").write_bytes(_fake_tiff_bytes(8192))
+            (e_dir / "surficial_ds425" / "ds425_conus_surficial.gpkg").write_bytes(b"SQLite format 3\x00" + b"\x00" * 16384)
+            (e_dir / "epa_ecoregions_l4" / "us_eco_l4.gpkg").write_bytes(b"SQLite format 3\x00" + b"\x00" * 16384)
+            with patch.object(env_dl.urllib.request, "urlopen") as mock_http:
+                res = ensure_na_substrate_layers(e_dir, max_workers=2)
+                self.assertEqual(res["status"], "cached")
+                mock_http.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

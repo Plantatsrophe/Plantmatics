@@ -77,7 +77,12 @@ FINE_GRAIN_CACHE_COLS <- c(
   "ph_q10_buffer", "ph_q90_buffer", "min_bedrock_depth_buffer_cm",
   "max_cfvo_buffer_pct", "azonal_lithology_presence_buffer",
   "soil_ca_mg_molar_ratio", "soil_ultramafic_ni_cr_index", "soil_carbonate_c_pct",
-  "is_nwi_wetland", "nwi_wetland_system", "nwi_wetland_dist_m"
+  "is_nwi_wetland", "nwi_wetland_system", "nwi_wetland_dist_m",
+  "ssurgo_disk_outcrop_prob", "ssurgo_disk_lithic_prob", "ssurgo_disk_hydric_prob",
+  "outcrop_ler_10km", "solus_lithicdpt_q05_cm", "dtb_abs_cm_250m",
+  "r_horizon_prob_250m", "sedimentary_thickness_m", "surficial_material_class",
+  "macrostrat_lith_class", "macrostrat_map_scale",
+  "topo_tpi_100m", "topo_tpi_1000m", "epa_l4_code"
 )
 
 format_lat_lon_key <- function(lat, lon) {
@@ -457,3 +462,4 @@ compute_derived_habitat_predictors <- function(df, db_conn = NULL, env_dir = "da
 .source_edaphic_dep("query_ssurgo_sda", "scripts/analysis/edaphic_ssurgo_sda_utils.R", "edaphic_ssurgo_sda_utils.R")
 .source_edaphic_dep("extract_fine_grain_edaphic_metrics", "scripts/analysis/edaphic_solus_3dep_utils.R", "edaphic_solus_3dep_utils.R")
 .source_edaphic_dep("screen_edaphic_point_mass_columns", "scripts/analysis/edaphic_collinearity_contingency_utils.R", "edaphic_collinearity_contingency_utils.R")
+.source_edaphic_dep("extract_ssurgo_uncertainty_disk_probs", "scripts/analysis/edaphic_uncertainty_disk_utils.R", "edaphic_uncertainty_disk_utils.R")

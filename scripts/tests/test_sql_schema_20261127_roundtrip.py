@@ -71,6 +71,15 @@ class TestSQLSchema20261127Roundtrip(unittest.TestCase):
         expected_env_cols = (
             "soil_ca_mg_molar_ratio", "soil_ultramafic_ni_cr_index", "soil_carbonate_c_pct",
             "is_nwi_wetland", "nwi_wetland_system", "nwi_wetland_dist_m",
+            "ssurgo_disk_outcrop_prob", "ssurgo_disk_lithic_prob", "ssurgo_disk_hydric_prob",
+            "outcrop_ler_10km", "solus_lithicdpt_q05_cm", "dtb_abs_cm_250m",
+            "r_horizon_prob_250m", "sedimentary_thickness_m", "surficial_material_class",
+            "macrostrat_lith_class", "macrostrat_map_scale", "topo_tpi_100m", "topo_tpi_1000m", "epa_l4_code",
+        )
+        expected_rf_dual_cols = (
+            "stream_a_bio_lineage", "stream_a_nunes_p", "stream_b_ecotype_regime",
+            "stream_b_selected_vars", "stream_b_potts_beta", "stream_b_nunes_p",
+            "stream_ab_ari", "ecotype_biological_gate_status",
         )
         expected_ct_cols = (
             "hybrid_zone_cohesion_pass", "hybrid_parent_1", "hybrid_parent_2",
@@ -135,7 +144,7 @@ class TestSQLSchema20261127Roundtrip(unittest.TestCase):
                 self.assertEqual(len(expected_backbone_cols), 22)
                 self.assertTrue(expected_backbone_cols.issubset(tbp_cols), f"Missing backbone cols: {expected_backbone_cols - tbp_cols}")
                 self.assertTrue(expected_ns_cols.issubset(ns_cols), f"Missing natureserve cols: {expected_ns_cols - ns_cols}")
-                for col in (*expected_om_cols, *expected_env_cols, *expected_ct_cols, *expected_mv_aliases):
+                for col in (*expected_om_cols, *expected_env_cols, *expected_rf_dual_cols, *expected_ct_cols, *expected_mv_aliases):
                     self.assertIn(col, mv_cols, f"v_integrative_triage_master missing {col}")
                 for col in expected_om_cols:
                     self.assertIn(col, om_cols, f"otu_morphometrics missing {col}")

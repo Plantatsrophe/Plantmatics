@@ -301,6 +301,7 @@ def _build_tier_b_schema_ddl() -> str:
         habitat_text_class TEXT,
         niche_bc_5d REAL,
         niche_sorensen_hv REAL,
+        stream_a_bio_lineage TEXT, stream_a_nunes_p REAL, stream_b_ecotype_regime TEXT, stream_b_selected_vars TEXT, stream_b_potts_beta REAL, stream_b_nunes_p REAL, stream_ab_ari REAL, ecotype_biological_gate_status TEXT,
         PRIMARY KEY (run_id, catalogNumber, plant_individual_id),
         FOREIGN KEY (run_id) REFERENCES pipeline_runs(run_id) ON DELETE CASCADE
     );
