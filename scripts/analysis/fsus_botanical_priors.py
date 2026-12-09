@@ -310,7 +310,7 @@ CURATED_VARIETY_FIELD_PRIORS: Dict[Tuple[str, str], Dict[str, Any]] = {
         "stolon_group": "non_stoloniferous",
         "vestiture_group": "persistent_tomentose",
         "vestiture_phrase": "lower stems, petioles, and abaxial blades persistently white-floccose tomentose",
-        "habitat_phrase": "Ozarkian dolomite glades, cherty limestone bluffs, and dry rocky openings",
+        "habitat_phrase": "calcareous prairies, dolomite glades and alvar ledges, and dry rocky or sandy-gravelly openings",
     },
     ("Packera paupercula", "savannarum"): {
         "common_name": "Sand-savanna Ragwort",

@@ -390,7 +390,7 @@ build_taxon_morphotype_subclusters <- function(morph_df, min_vouchers = 5L) {
 run_step07_complex_discovery <- function(full_df, opts = list()) {
   if (is.null(full_df) || nrow(full_df) == 0L) return(NULL)
   full_df <- as.data.frame(full_df, stringsAsFactors = FALSE)
-  valid_sp <- !is.na(full_df$species_standardized) & nzchar(trimws(as.character(full_df$species_standardized))) & (as.character(full_df$species_standardized) != "Unknown")
+  valid_sp <- !is.na(full_df$species_standardized) & nzchar(trimws(as.character(full_df$species_standardized))) & (as.character(full_df$species_standardized) != "Unknown") & (tolower(trimws(as.character(full_df$species_standardized))) != "packera sp. nov.") & !(if ("concept_synonymy_status" %in% names(full_df)) trimws(as.character(full_df$concept_synonymy_status)) == "Putative_Novel_Query" else FALSE)
   work_df <- full_df[valid_sp, , drop = FALSE]
   if (nrow(work_df) < 2L) return(NULL)
   min_aff <- if (!is.null(opts$min_affinity) && is.finite(suppressWarnings(as.numeric(opts$min_affinity)))) as.numeric(opts$min_affinity) else 0.03

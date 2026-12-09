@@ -30,7 +30,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   bas_blade_wid_iqr = "Basal Blade Width IQR (mm)",
   bas_blade_wid_q75 = "Basal Blade Width Q75 (mm)",
   bas_bci_max = "Basal Cordate Sinus Max",
-  root_spread_ar = "Root Spread Aspect Ratio",
+  root_spread_ar = "Underground Clonality Index",
   rosette_ECT1_iqr = "Rosette ECT PC1 IQR",
   tooth_freq_per_cm = "Margin Tooth Density (teeth/cm)",
   involucre_height_mm = "Involucre Height (mm)",

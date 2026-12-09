@@ -236,7 +236,7 @@ def _backbone_tip_canons(genomics_dir: Path) -> Set[str]:
         return set()
     txt = mo_p.read_text(encoding="utf-8", errors="ignore")
     out: Set[str] = set()
-    for tok in re.findall(r"([A-Za-z][A-Za-z0-9_.-]+)\s*:", txt):
+    for tok in re.findall(r"[(,]\s*([A-Za-z][A-Za-z0-9_.-]+)\s*(?=[,:)])", txt):
         if sp := extract_species_from_seed_key(tok):
             out.add(canonical_taxon_equiv_key(sp))
     return out
@@ -265,7 +265,8 @@ def _score_sample_against_refs(args: Tuple[str, str, str, Sequence[Tuple[Any, ..
     if len(q_km) < 40:
         return None
     tx_canon = canonical_taxon_equiv_key(tx_lbl)
-    by_taxon: Dict[str, Tuple[float, int]] = {}
+    is_plastome_src = "plastome" in source_lbl.lower()
+    norm_refs: List[Tuple[str, str, Any]] = []
     for ref_item in refs:
         if len(ref_item) == 3:
             sp, sp_canon, r_km = ref_item
@@ -273,10 +274,14 @@ def _score_sample_against_refs(args: Tuple[str, str, str, Sequence[Tuple[Any, ..
             sp, rseq = ref_item[0], ref_item[1]
             sp_canon = canonical_taxon_equiv_key(sp)
             r_km = _extract_13mers(rseq, k) if isinstance(rseq, str) else rseq
-        if not sp or sp_canon == tx_canon or len(r_km) < 40:
-            continue
+        if sp and sp_canon != tx_canon and len(r_km) >= 40:
+            norm_refs.append((sp, sp_canon, r_km))
+    if is_plastome_src and any(len(r[2]) >= 80000 for r in norm_refs):
+        norm_refs = [r for r in norm_refs if len(r[2]) >= 50000]
+    by_taxon: Dict[str, Tuple[float, int]] = {}
+    for sp, _sp_canon, r_km in norm_refs:
         sh = len(q_km & r_km)
-        denom = min(len(q_km), len(r_km))
+        denom = len(q_km) if len(r_km) >= len(q_km) else min(len(q_km), len(r_km))
         if sh < 30 or denom <= 0:
             continue
         sim = sh / float(denom)
@@ -315,7 +320,7 @@ def _backbone_placement_cache_path(gdir: Path, ref_fa: Path, sk_fa: Path, target
         st_r, st_s = ref_fa.stat(), sk_fa.stat()
     except OSError:
         return None
-    sig = f"bbp_v1|{ref_fa.resolve()}:{st_r.st_size}:{st_r.st_mtime_ns}|{sk_fa.resolve()}:{st_s.st_size}:{st_s.st_mtime_ns}|" + "|".join(f"{a}={b}" for a, b in sorted(targets))
+    sig = f"bbp_v2|{ref_fa.resolve()}:{st_r.st_size}:{st_r.st_mtime_ns}|{sk_fa.resolve()}:{st_s.st_size}:{st_s.st_mtime_ns}|" + "|".join(f"{a}={b}" for a, b in sorted(targets))
     return cdir / f"backbone_placement_{hashlib.sha256(sig.encode('utf-8')).hexdigest()[:20]}.csv"
 
 

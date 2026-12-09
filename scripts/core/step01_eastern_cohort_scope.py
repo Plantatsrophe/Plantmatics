@@ -79,7 +79,7 @@ def is_excluded_western_region(
     if state_province is not None and not (isinstance(state_province, float) and math.isnan(state_province)):
         if pd is None or not pd.isna(state_province):
             raw_state = str(state_province).strip()
-            cleaned = re.sub(r"\((?:state|province|territory)\)", "", raw_state, flags=re.IGNORECASE).strip(" ._,-")
+            cleaned = re.sub(r"\((?:state|prov\.?|province|territory)\)|\bprovince$", "", raw_state, flags=re.IGNORECASE).strip(" ._,-")
             upper_state = cleaned.upper()
             if upper_state and upper_state not in {"NONE", "NAN", "NA", "N/A", "NULL", "UNKNOWN", "UNSPECIFIED", "UNRECORDED"}:
                 has_valid_state = True
@@ -111,17 +111,25 @@ def is_excluded_western_region(
     return False
 
 
-def _clean_upper_state_province(state_province: Optional[Any]) -> str:
+def normalize_state_province_label(state_province: Optional[Any]) -> Optional[str]:
+    """Strip portal parentheticals (`(State)`, `(Prov.)`, `Province`) and accents (`Québec` -> `Quebec`)."""
     if state_province is None or (isinstance(state_province, float) and math.isnan(state_province)):
-        return ""
+        return None
     if pd is not None and pd.isna(state_province):
-        return ""
-    raw_state = str(state_province).strip()
-    cleaned = re.sub(r"\((?:state|province|territory)\)", "", raw_state, flags=re.IGNORECASE).strip(" ._,-")
-    up = cleaned.upper()
-    if up in {"NONE", "NAN", "NA", "N/A", "NULL", "UNKNOWN", "UNSPECIFIED", "UNRECORDED"}:
-        return ""
-    return up
+        return None
+    raw = re.sub(r"\s+", " ", str(state_province).strip())
+    cleaned = re.sub(r"\s*\((?:state|prov\.?|province|territory)\)\s*$", "", raw, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s+province\s*$", "", cleaned, flags=re.IGNORECASE).strip(" ._,-")
+    if not cleaned or cleaned.upper() in {"NONE", "NAN", "NA", "N/A", "NULL", "UNKNOWN", "UNSPECIFIED", "UNRECORDED"}:
+        return None
+    if cleaned.lower() in {"québec", "quebec"}:
+        return "Quebec"
+    return cleaned
+
+
+def _clean_upper_state_province(state_province: Optional[Any]) -> str:
+    norm = normalize_state_province_label(state_province)
+    return norm.upper() if norm else ""
 
 
 def is_cis_mississippi_record(

@@ -45,7 +45,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   capitula_count = "Capitula Count", log1p_capitulum_count = "log(1 + Capitula Count)",
   auriculate_clasping_score = "Cauline Auriculate Clasping Score", heteroblasty_ect_distance = "Basal-to-Cauline Heteroblasty (ECT)",
   sinus_indentation_ratio = "Sinus Indentation Ratio (0 to 1)", lateral_lobe_count = "Lateral Lobe Count", tooth_freq_per_cm = "Margin Tooth Freq (/cm)",
-  root_spread_ar = "Root Spread Aspect Ratio", stolon_bridge_score = "Stolon Bridge Score",
+  root_spread_ar = "Underground Clonality Index", stolon_bridge_score = "Stolon Bridge Score",
+  vest_wool_whiteness_idx = "Leaf Wool Whiteness Index", vest_white_wool_frac = "Leaf White Wool Fraction",
+  axil_wool_gabor_aniso = "Axil Wool Gabor Anisotropy", axil_wool_glcm_contrast = "Axil Wool GLCM Contrast",
+  abaxial_cie_l_sheet_delta = "Abaxial Leaf Brightness (\u0394L*)",
   corymb_peduncle_spacing_mm = "Corymb Peduncle Spacing (mm)", corymb_span_mm = "Corymb Span (mm)", phyllary_tip_melanism_l = "Phyllary Tip Melanism (L*)"
 )
 
@@ -230,7 +233,7 @@ select_stage06_separating_eco_axes <- function(df, lineage_vec, key_df = NULL, m
       format_icn_title_expr("", abbreviate_icn_taxon(tx_i, abbreviate_genus = TRUE), cnt_s, bold_all = FALSE)
     }), as.character(gd$key))
     is_bud_d <- gd$is_det & grepl("Budding|Bottleneck", gd$cls, ignore.case = TRUE)
-    is_sym_d <- gd$is_det & !is_bud_d & (grepl("Distinct_Coalescent|Symmetric_Distinct", gd$cls, ignore.case = TRUE) | gd$gdi_num > 0.70)
+    is_sym_d <- gd$is_det & !is_bud_d & (gd$gdi_num >= 0.70)
     gd$status_tag <- ifelse(!gd$is_det, "Pending", ifelse(is_bud_d, "Budding", ifelse(is_sym_d, "Distinct", ifelse(gd$gdi_num < 0.20, "Conspecific", "Ambiguous"))))
     st_pal <- c("Distinct" = "#009E73", "Budding" = "#0072B2", "Ambiguous" = "#B45309", "Conspecific" = "#D55E00", "Pending" = "#64748B")
     det_df <- gd[gd$is_det, , drop = FALSE]; und_df <- gd[!gd$is_det, , drop = FALSE]
@@ -296,7 +299,9 @@ render_lineage_diagnosability_png <- function(
 
   p_map <- .build_stage06_map_panel_gg(df, lineage_vec, valid_lin, pal_cols, shp_vals, title_txt = "A. Geographic Range & Candidate Lineages")
 
-  bas_m_fig <- .s06_basal_mask(df); ok_a1 <- !is.na(lineage_vec) & bas_m_fig & is.finite(oof_res$cv1)
+  bas_m_fig <- .s06_basal_mask(df)
+  co_bad_fig <- if ("is_contour_outlier" %in% names(df)) (!is.na(df$is_contour_outlier) & as.logical(df$is_contour_outlier) & !(if ("is_type_specimen" %in% names(df)) (!is.na(df$is_type_specimen) & as.logical(df$is_type_specimen)) else rep(FALSE, nrow(df)))) else rep(FALSE, nrow(df))
+  ok_a1 <- !is.na(lineage_vec) & bas_m_fig & !co_bad_fig & is.finite(oof_res$cv1)
   if (G == 2L) {
     df_a <- data.frame(cv1 = oof_res$cv1[ok_a1], lineage = factor(lineage_vec[ok_a1], levels = valid_lin))
     med_a <- stats::aggregate(cv1 ~ lineage, data = df_a, FUN = stats::median)
@@ -322,13 +327,25 @@ render_lineage_diagnosability_png <- function(
   } else {
     ok_a2 <- ok_a1 & is.finite(oof_res$cv2)
     df_a <- data.frame(cv1 = oof_res$cv1[ok_a2], cv2 = oof_res$cv2[ok_a2], lineage = factor(lineage_vec[ok_a2], levels = valid_lin))
-    p1 <- ggplot2::ggplot(df_a, ggplot2::aes(x = .data$cv1, y = .data$cv2, color = .data$lineage, shape = .data$lineage)) +
+    .cv_in_bounds <- function(v, grp) {
+      med_g <- tapply(v, grp, stats::median, na.rm = TRUE)
+      iqr_v <- max(stats::IQR(v, na.rm = TRUE), 1.4826 * stats::mad(v, constant = 1.0, na.rm = TRUE), 0.5)
+      q_v <- as.numeric(stats::quantile(v, c(0.01, 0.99), na.rm = TRUE))
+      lo_v <- min(q_v[1L] - 1.5 * iqr_v, min(med_g, na.rm = TRUE) - 3.0 * iqr_v)
+      hi_v <- max(q_v[2L] + 1.5 * iqr_v, max(med_g, na.rm = TRUE) + 3.0 * iqr_v)
+      v >= lo_v & v <= hi_v
+    }
+    in_b2 <- if (nrow(df_a) >= 8L) (.cv_in_bounds(df_a$cv1, df_a$lineage) & .cv_in_bounds(df_a$cv2, df_a$lineage)) else rep(TRUE, nrow(df_a))
+    n_clip_cv <- sum(!in_b2)
+    df_a_plot <- if (n_clip_cv > 0L && sum(in_b2) >= 6L) df_a[in_b2, , drop = FALSE] else df_a
+    clip_sfx <- if (n_clip_cv > 0L && sum(in_b2) >= 6L) sprintf(" | %d outlier%s clipped", n_clip_cv, ifelse(n_clip_cv == 1L, "", "s")) else ""
+    p1 <- ggplot2::ggplot(df_a_plot, ggplot2::aes(x = .data$cv1, y = .data$cv2, color = .data$lineage, shape = .data$lineage)) +
       ggplot2::geom_point(size = 2.0, stroke = 0.8, alpha = 0.85) +
       ggplot2::stat_ellipse(level = 0.75, linewidth = 0.75, linetype = "dashed") +
       ggplot2::scale_color_manual(values = pal_cols, labels = lin_clean_fn, name = "Candidate Lineage") +
       ggplot2::scale_shape_manual(values = shp_vals, labels = lin_clean_fn, name = "Candidate Lineage") +
       ggplot2::guides(color = g_leg, shape = g_leg) +
-      ggplot2::labs(title = "B. Supervised Morphospace", subtitle = sprintf("Spatially blocked OOF = %.1f%% (dashed = 75%% contour)", 100.0 * oof_res$global_oof_acc), x = "Canonical Variate 1 (CV1)", y = "Canonical Variate 2 (CV2)") +
+      ggplot2::labs(title = "B. Supervised Morphospace", subtitle = sprintf("Spatially blocked OOF = %.1f%%\nDashed = 75%% contour%s", 100.0 * oof_res$global_oof_acc, clip_sfx), x = "Canonical Variate 1 (CV1)", y = "Canonical Variate 2 (CV2)") +
       .open_theme_s06(base_size = 10.4)
   }
 

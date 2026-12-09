@@ -338,7 +338,8 @@ audit_misidentifications <- function(df, cda_res, gmm_res = NULL, selected_featu
     for (jc in seq_len(ncol(Xm))) Xm[!is.finite(Xm[, jc]), jc] <- stats::median(Xm[act_m, jc], na.rm = TRUE)
     rob_f <- if (exists(".fit_fast_mcd_cov", mode = "function")) .fit_fast_mcd_cov(Xm[act_m, , drop = FALSE]) else NULL
     mu_m <- if (!is.null(rob_f)) rob_f$center else apply(Xm[act_m, , drop = FALSE], 2, stats::median, na.rm = TRUE); S_m <- if (!is.null(rob_f)) (rob_f$cov + diag(1e-5, ncol(Xm))) else (stats::cov(Xm[act_m, , drop = FALSE]) + diag(1e-5, ncol(Xm)))
-    d2 <- tryCatch(stats::mahalanobis(Xm, mu_m, S_m), error = function(e) rep(0, n)); out_m <- !is.na(d2) & (d2 > stats::qchisq(0.975, df = ncol(Xm))) & stats::complete.cases(df[, pc_c, drop = FALSE])
+    obs_fr <- rowMeans(is.finite(as.matrix(df[, pc_c, drop = FALSE])))
+    d2 <- tryCatch(stats::mahalanobis(Xm, mu_m, S_m), error = function(e) rep(0, n)); out_m <- !is.na(d2) & (((d2 > stats::qchisq(0.975, df = ncol(Xm))) & (obs_fr >= 1.0)) | ((d2 > stats::qchisq(0.999999, df = ncol(Xm))) & (obs_fr >= 0.50)))
     out_m[.identify_type_specimen_vec(df)$is_type_specimen] <- FALSE; out_m
   } else rep(FALSE, n)
   for (i in seq_len(n)) {
@@ -373,7 +374,9 @@ audit_misidentifications <- function(df, cda_res, gmm_res = NULL, selected_featu
     cda_res <- oh_ov$cda_res; flags <- oh_ov$flags; triage <- oh_ov$triage; reasons <- oh_ov$reasons; misid_flags <- oh_ov$misid_flags
   }
   mis_sync <- which(misid_flags & (triage %in% c("CLEAN", "LOW"))); if (length(mis_sync) > 0L) { triage[mis_sync] <- "HIGH"; reasons[mis_sync] <- ifelse(!is.na(df$min_congener_taxon[mis_sync]), sprintf("Intraspecific_Congener_OSR_Misidentification_to_%s", gsub(" ", "_", df$min_congener_taxon[mis_sync])), "Intraspecific_Congener_OSR_Misidentification") }
-  outlier_flags <- !is_type_audit & (is_osr_novel | mahal_out | (is.finite(z_type) & (z_type > z995_type) & !misid_flags))
+  is_co_out <- if ("is_contour_outlier" %in% names(df)) (!is.na(df$is_contour_outlier) & as.logical(df$is_contour_outlier)) else rep(FALSE, n)
+  is_gross_out <- (is_co_out & is.finite(z_self) & z_self > 6.0) | (!is.na(df$conformal_prediction_set) & toupper(trimws(as.character(df$conformal_prediction_set))) == "NONE" & is.finite(z_self) & z_self > 10.0)
+  outlier_flags <- !is_type_audit & (is_osr_novel | mahal_out | is_gross_out | (is.finite(z_type) & (z_type > z995_type) & !misid_flags))
   nov_idx <- which(outlier_flags & !misid_flags & (triage %in% c("CLEAN", "LOW"))); if (length(nov_idx) > 0L) { triage[nov_idx] <- "HIGH"; reasons[nov_idx] <- "Open_Set_Morphospace_Outlier_Novelty" }
   if (!is.null(cda_res$is_promoted_bronze)) df$is_promoted_bronze <- as.logical(cda_res$is_promoted_bronze)
   df$is_confident_label_noise <- if (!is.null(cda_res$is_confident_label_noise)) as.logical(cda_res$is_confident_label_noise) else rep(FALSE, n)

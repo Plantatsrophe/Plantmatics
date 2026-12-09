@@ -305,7 +305,8 @@ def extract_root_habit_and_corymb_geometry(
         out["root_spread_ar"] = round(rw_px / rh_px, 4)
         out["stolon_bridge_score"] = round(float(max(0, n_rosette_shoots - 1)) + float(len(root_boxes_yxyx) > 1) * (rw_px / max(rh_px, 1.0)) * 0.25, 4)
         if cal_ok:
-            out["root_crown_width_mm"] = round(rw_px / ppm, 3)
+            rcw_mm = round(rw_px / ppm, 3)
+            out["root_crown_width_mm"] = rcw_mm if 0.5 <= rcw_mm <= 250.0 else float("nan")
         if spec_mask is not None and spec_mask.size > 0:
             sh, sw = spec_mask.shape[:2]
             rc = spec_mask[max(0, ry1) : min(sh, ry2), max(0, rx1) : min(sw, rx2)]
@@ -347,14 +348,16 @@ def extract_root_habit_and_corymb_geometry(
         if x_span > 5.0:
             out["corymb_flatness_ratio"] = round(y_iqr / x_span, 4)
         if cal_ok:
-            out["corymb_span_mm"] = round(hull_span_px / ppm, 3)
+            cspan_mm = round(hull_span_px / ppm, 3)
+            out["corymb_span_mm"] = cspan_mm if 1.0 <= cspan_mm <= 300.0 else float("nan")
             # Mean nearest-neighbor peduncle spacing across heads in mm
             dmat = np.hypot(pts[:, 0:1] - pts[:, 0:1].T, pts[:, 1:2] - pts[:, 1:2].T)
             np.fill_diagonal(dmat, np.inf)
             nn_px = np.min(dmat, axis=1)
             fin_nn = nn_px[np.isfinite(nn_px)]
             if fin_nn.size > 0:
-                out["corymb_peduncle_spacing_mm"] = round(float(np.median(fin_nn)) / ppm, 3)
+                sp_mm = round(float(np.median(fin_nn)) / ppm, 3)
+                out["corymb_peduncle_spacing_mm"] = sp_mm if 0.2 <= sp_mm <= 180.0 else float("nan")
     return out
 
 

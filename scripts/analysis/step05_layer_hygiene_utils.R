@@ -129,6 +129,10 @@ mask_micro_scale_predictors_by_uncertainty <- function(df, cols = STEP05_MICRO_S
   elig_1000 <- is_micro_scale_coord_eligible(df, max_uncertainty_m = max_uncertainty_m)
   sg_cap <- max(2000.0, as.numeric(max_uncertainty_m))
   elig_2000 <- is_micro_scale_coord_eligible(df, max_uncertainty_m = sg_cap)
+  u_sg <- if ("coordinateUncertaintyInMeters" %in% nms) suppressWarnings(as.numeric(df$coordinateUncertaintyInMeters)) else rep(NA_real_, nrow(df))
+  if ("coordinateUncertainty" %in% nms) { u_a2 <- suppressWarnings(as.numeric(df$coordinateUncertainty)); m_a2 <- !is.finite(u_sg); if (any(m_a2)) u_sg[m_a2] <- u_a2[m_a2] }
+  is_q_sg <- if ("is_centroid_or_inst_coord" %in% nms) .lh_to_bool_vec(df$is_centroid_or_inst_coord, nrow(df)) else rep(FALSE, nrow(df))
+  elig_sg <- elig_2000 | (!is_q_sg & !is.finite(u_sg))
   dyn_ss_sol <- if (identical(as.character(cols), STEP05_MICRO_SCALE_PREDICTORS)) {
     cand_dyn <- grep("^(ssurgo_|solus_)", nms, value = TRUE)
     cand_dyn[vapply(cand_dyn, function(cn) is.numeric(df[[cn]]) || is.integer(df[[cn]]), logical(1))]
@@ -141,14 +145,14 @@ mask_micro_scale_predictors_by_uncertainty <- function(df, cols = STEP05_MICRO_S
   for (col_nm in pure_micro_cols) {
     v <- suppressWarnings(as.numeric(df[[col_nm]])); v[!elig_1000] <- NA_real_; df[[col_nm]] <- v
   }
-  mid_sg <- (!elig_1000) & elig_2000
+  mid_sg <- (!elig_1000) & elig_sg
   for (col_nm in intersect(names(STEP05_SOILGRIDS_FALLBACK_MAP), sg_fb_cols)) {
     v <- suppressWarnings(as.numeric(df[[col_nm]]))
     sg_src <- STEP05_SOILGRIDS_FALLBACK_MAP[[col_nm]]
     if (any(mid_sg)) {
       v[mid_sg] <- if (sg_src %in% nms) suppressWarnings(as.numeric(df[[sg_src]][mid_sg])) else NA_real_
     }
-    v[!elig_2000] <- NA_real_
+    v[!elig_sg] <- NA_real_
     df[[col_nm]] <- v
   }
   if (any(c("ilr_texture_1", "ilr_texture_2") %in% sg_fb_cols)) {
@@ -159,13 +163,13 @@ mask_micro_scale_predictors_by_uncertainty <- function(df, cols = STEP05_MICRO_S
     for (ic in intersect(c("ilr_texture_1", "ilr_texture_2"), sg_fb_cols)) {
       vi <- suppressWarnings(as.numeric(df[[ic]]))
       if (any(mid_sg)) vi[mid_sg] <- if (!is.null(ilr_sg)) as.numeric(ilr_sg[[ic]]) else NA_real_
-      vi[!elig_2000] <- NA_real_
+      vi[!elig_sg] <- NA_real_
       df[[ic]] <- vi
     }
   }
-  if (identical(as.character(cols), STEP05_MICRO_SCALE_PREDICTORS) && any(!elig_2000)) {
+  if (identical(as.character(cols), STEP05_MICRO_SCALE_PREDICTORS) && any(!elig_sg)) {
     for (sg_c in intersect(c(unname(STEP05_SOILGRIDS_FALLBACK_MAP), "soil_bulk_density"), nms)) {
-      vs <- suppressWarnings(as.numeric(df[[sg_c]])); vs[!elig_2000] <- NA_real_; df[[sg_c]] <- vs
+      vs <- suppressWarnings(as.numeric(df[[sg_c]])); vs[!elig_sg] <- NA_real_; df[[sg_c]] <- vs
     }
   }
   df

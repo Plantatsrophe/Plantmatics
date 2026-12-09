@@ -14,6 +14,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   "Margin & Base" = c("basal_cordate_index", "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm", "margin_serration_index", "terminal_lobe_area_frac", "petiole_to_blade_ratio"),
   "Ontogeny & Heteroblasty" = c("ontogeny_efa_slope_pc1", "ontogeny_ect_slope_pc1", "ontogeny_solidity_slope", "ontogeny_ar_slope", "ontogeny_mid_curvature", "heteroblasty_efa_distance", "heteroblasty_ect_distance", "within_rosette_efa_dispersion", "basal_vs_cauline_solidity_delta", "cauline_solidity_med", "auriculate_clasping_score"),
   "Capitulum & Corymb" = c("involucre_height_mm", "corymb_peduncle_spacing_mm", "corymb_span_mm", "log1p_capitulum_count", "phyllary_tip_melanism_l"),
+  "Vestiture & Indumentum" = c("vest_wool_whiteness_idx", "vest_white_wool_frac", "axil_wool_gabor_aniso", "axil_wool_glcm_contrast", "abaxial_cie_l_sheet_delta"),
   "Underground Habit" = c("root_spread_ar", "stolon_bridge_score", "root_crown_width_mm", "root_branching_density")
 )
 
@@ -35,7 +36,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   tooth_freq_per_cm = "tooth density", lateral_lobe_count = "lobe count",
   margin_serration_index = "margin serration", petiole_to_blade_ratio = "petiole:blade",
   stolon_bridge_score = "stolon bridge", root_crown_width_mm = "root crown width",
-  root_branching_density = "root branching", root_spread_ar = "root spread AR"
+  root_branching_density = "root branching", root_spread_ar = "underground clonality",
+  vest_wool_whiteness_idx = "wool whiteness", vest_white_wool_frac = "white wool frac",
+  axil_wool_gabor_aniso = "axil wool aniso", axil_wool_glcm_contrast = "axil wool contrast",
+  abaxial_cie_l_sheet_delta = "abaxial brightness"
 )
 
 .short_top_trait_04d <- function(nm) {
@@ -92,7 +96,8 @@ render_step04d_diagnostic_png <- function(audit_df, cda_res = NULL, figures_dir 
   if (nrow(df) == 0L) return(invisible(""))
 
   sp_raw <- if ("species_standardized" %in% names(df)) trimws(as.character(df$species_standardized)) else rep("Unknown", nrow(df))
-  sp_u <- sort(unique(sp_raw[!is.na(sp_raw) & nzchar(sp_raw) & sp_raw != "Unknown"]))
+  is_nov_04d <- (tolower(sp_raw) == "packera sp. nov.") | (if ("concept_synonymy_status" %in% names(df)) trimws(as.character(df$concept_synonymy_status)) == "Putative_Novel_Query" else rep(FALSE, nrow(df)))
+  sp_u <- sort(unique(sp_raw[!is.na(sp_raw) & nzchar(sp_raw) & sp_raw != "Unknown" & !is_nov_04d]))
   is_multi_sp <- length(sp_u) >= 2L
   focal_sp <- if (length(sp_u) == 1L) sp_u[1L] else ""
 
@@ -127,6 +132,7 @@ render_step04d_diagnostic_png <- function(audit_df, cda_res = NULL, figures_dir 
 
   is_bas_04d <- if ("morph_tier_source" %in% names(df)) is.na(df$morph_tier_source) | !(trimws(as.character(df$morph_tier_source)) %in% c("Cauline_Only_Fallback", "Transitional_Passive")) else rep(TRUE, nrow(df))
   eval_mask <- (if (any(is_bas_04d)) is_bas_04d else rep(TRUE, nrow(df))) &
+    (!is_nov_04d) &
     !is.na(df$.true_grp) & nzchar(df$.true_grp) & df$.true_grp != "Unknown" &
     !is.na(df$.pred_grp) & nzchar(df$.pred_grp) & df$.pred_grp != "Unknown"
   if ("is_passive" %in% names(df)) {
@@ -217,7 +223,8 @@ render_step04d_diagnostic_png <- function(audit_df, cda_res = NULL, figures_dir 
 
   # Panel C: Per-Group OOF Recall (zero-collision left/right labels strictly centered on row)
   bench_df <- .read_loio_benchmark_04d(fdir)
-  sp_cv <- if (is_multi_sp && "morph_spatial_cv_acc" %in% names(df) && any(is.finite(suppressWarnings(as.numeric(df$morph_spatial_cv_acc))))) stats::median(suppressWarnings(as.numeric(df$morph_spatial_cv_acc)), na.rm = TRUE) else NA_real_
+  ev_ov_acc <- if (nrow(ev_df) >= 1L) mean(ev_df$.true_grp == ev_df$.pred_grp, na.rm = TRUE) else NA_real_
+  sp_cv <- if (is_multi_sp && is.finite(ev_ov_acc)) ev_ov_acc else if (is_multi_sp && "morph_spatial_cv_acc" %in% names(df) && any(is.finite(suppressWarnings(as.numeric(df$morph_spatial_cv_acc))))) stats::median(suppressWarnings(as.numeric(df$morph_spatial_cv_acc)), na.rm = TRUE) else NA_real_
   loio_cv <- if (is_multi_sp && "morph_loio_cv_acc" %in% names(df) && any(is.finite(suppressWarnings(as.numeric(df$morph_loio_cv_acc))))) stats::median(suppressWarnings(as.numeric(df$morph_loio_cv_acc)), na.rm = TRUE) else NA_real_
   if (is_multi_sp && !is.finite(loio_cv) && !is.null(bench_df) && "cv_scheme" %in% names(bench_df)) {
     lr <- bench_df[grepl("Institution|LOIO", bench_df$cv_scheme, ignore.case = TRUE), , drop = FALSE]

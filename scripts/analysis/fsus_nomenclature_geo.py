@@ -73,9 +73,9 @@ FSUS_PROVINCE_KEYWORDS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     ("Cp", ("coastal plain", "southeastern plains", "south central plains", "mississippi alluvial", "loess plains", "pine barrens", "florida", "gulf coast")),
     ("Pd", ("piedmont",)),
     ("Mt", ("blue ridge", "ridge and valley", "central appalachians", "southwestern appalachians", "western allegheny", "allegheny", "cumberland")),
-    ("Ip", ("interior plateau", "interior river valleys", "erie drift", "bluegrass", "nashville basin")),
+    ("Ip", ("interior plateau", "interior river valleys", "bluegrass", "nashville basin")),
     ("Oz", ("ozark", "boston mountains", "ouachita", "arkansas valley")),
-    ("Gl", ("corn belt", "driftless", "drift plains", "lake plains", "northern lakes", "hardwood forests", "till plains", "great lakes", "mixed wood shield")),
+    ("Gl", ("corn belt", "driftless", "drift plains", "erie drift", "lake plains", "northern lakes", "hardwood forests", "till plains", "great lakes", "mixed wood shield")),
     ("Gp", ("great plains", "irregular plains", "cross timbers", "blackland prairies", "flint hills", "agassiz", "glaciated plains", "prairie")),
     ("Ne", ("northeastern highlands", "northeastern coastal", "acadian", "laurentian", "atlantic maritime", "northern appalachian", "st lawrence")),
     ("Bor", ("boreal", "taiga", "hudson", "subarctic")),
@@ -217,19 +217,21 @@ def format_fsus_taxon_terminal(
         cats_n = str(concept_row.get("catalog_numbers") or eid_n).replace(";", ", ").strip()
         syn_cand = f"[candidate voucher(s), not published types: {cats_n}]" if cats_n else ""
         tag_bits = [b for b in (loc_s, eid_n) if b]
+        n_u_raw = concept_row.get("n_unique_vouchers") or concept_row.get("n_vouchers")
+        prov_sfx = f" [Provisional; n={int(n_u_raw)}]" if (n_u_raw is not None and str(n_u_raw).strip().isdigit() and int(n_u_raw) > 0) else " [Provisional]"
         if rk_nov in {"Recommended_New_Species", "Candidate_New_Species_Pending_DNA"}:
             if parent_species and parent_species.startswith("Packera "):
                 tag_bits.append(f"aff. *{parent_species}*")
             if rk_nov == "Candidate_New_Species_Pending_DNA":
                 tag_bits.append("pending DNA")
-            return f"***Packera*** sp. {idx_n} [{'; '.join(tag_bits)}] ined.", syn_cand
+            return f"***Packera*** sp. {idx_n} [{'; '.join(tag_bits)}] ined.{prov_sfx}", syn_cand
         sp_bin = parent_species if parent_species.startswith("Packera ") else clean
         sp_auth = (
             CURATED_SPECIES_AUTHORSHIP.get(sp_bin)
             or normalize_author_spacing(str((bmap.get(sp_bin) or {}).get("accepted_authorship") or ""))
         )
         sp_fmt = f"***{sp_bin}*** {sp_auth}".strip() if sp_auth else f"***{sp_bin}***"
-        return f"{sp_fmt} var. {idx_n} [{'; '.join(tag_bits)}] ined.", syn_cand
+        return f"{sp_fmt} var. {idx_n} [{'; '.join(tag_bits)}] ined.{prov_sfx}", syn_cand
 
     if "sp. nov." in clean or "var. nov." in clean or clean.startswith("Putative_Novel"):
         return clean, ""

@@ -81,7 +81,7 @@ TRAIT_SPECS: Tuple[Tuple[str, str, bool, str, Tuple[str, ...], Tuple[str, ...], 
 def _resolve_latest_discovery_run_id(conn: sqlite3.Connection) -> Optional[str]:
     """Resolve the most recent Eastern discovery or Step 04 OTU run_id from SQLite."""
     for sql in (
-        "SELECT pr.run_id FROM pipeline_runs pr WHERE pr.run_id LIKE '%/01_eastern_discovery' AND EXISTS (SELECT 1 FROM otu_morphometrics om WHERE om.run_id = pr.run_id) ORDER BY pr.rowid DESC LIMIT 1",
+        "SELECT pr.run_id FROM pipeline_runs pr WHERE (pr.run_id LIKE '%/00_genus_wide/01_raw_discovery' OR pr.run_id LIKE '%/01_eastern_discovery') AND EXISTS (SELECT 1 FROM otu_morphometrics om WHERE om.run_id = pr.run_id) ORDER BY pr.rowid DESC LIMIT 1",
         "SELECT om.run_id FROM otu_morphometrics om ORDER BY om.rowid DESC LIMIT 1",
         "SELECT run_id FROM pipeline_runs ORDER BY rowid DESC LIMIT 1",
     ):

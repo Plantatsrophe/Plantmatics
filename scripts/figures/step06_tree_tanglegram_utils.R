@@ -187,7 +187,10 @@ build_cytonuclear_tanglegram_06c <- function(sids, nuc, cp, its, waxy, disc, tit
     disc = as.integer(disc[keep_idx]),
     stringsAsFactors = FALSE
   )
-  d$is_cap <- (d$disc == 1L) | (d$cp != "Unplaced cpDNA" & d$nuc != "Unassigned" & d$cp != d$nuc)
+  cp_lo <- tolower(trimws(d$cp)); nuc_lo <- tolower(trimws(d$nuc))
+  is_std_cp <- grepl("^packera[[:space:]]+", cp_lo) & !grepl("^cp[[:space:]_]*clade", cp_lo)
+  is_std_nuc <- grepl("^packera[[:space:]]+", nuc_lo)
+  d$is_cap <- (d$disc == 1L) | (is_std_cp & is_std_nuc & (cp_lo != nuc_lo))
   ord_l <- order(d$nuc, -d$is_cap, d$sid)
   d_l <- d[ord_l, , drop = FALSE]; d_l$y_l <- rev(seq_len(nrow(d_l)))
   ord_r <- order(d_l$cp, d_l$nuc, d_l$sid)

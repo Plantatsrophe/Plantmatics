@@ -24,8 +24,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     if (is.logical(v)) !is.na(v) & v else tolower(trimws(as.character(v))) %in% c("true", "1", "t", "yes")
   } else rep(FALSE, nrow(d))
   is_t <- if (exists("classify_type_plot_tier_r", mode = "function")) classify_type_plot_tier_r(d) != "None" else rep(FALSE, nrow(d))
-  out <- d[!(is_c & !is_t), , drop = FALSE]
-  if (nrow(out) >= 5L) out else d
+  is_nov <- (if ("species_standardized" %in% names(d)) tolower(trimws(as.character(d$species_standardized))) == "packera sp. nov." else rep(FALSE, nrow(d))) | (if ("concept_synonymy_status" %in% names(d)) trimws(as.character(d$concept_synonymy_status)) == "Putative_Novel_Query" else rep(FALSE, nrow(d)))
+  is_nov[is.na(is_nov)] <- FALSE
+  out <- d[!(is_c & !is_t) & !is_nov, , drop = FALSE]
+  if (nrow(out) >= 5L) out else d[!is_nov, , drop = FALSE]
 }
 
 .resolve_05d_groups_and_styles <- function(sub) {
@@ -180,9 +182,15 @@ render_step05d_substrate_niche_png <- function(df, figures_dir = "outputs/figure
   has_nicr <- "soil_ultramafic_ni_cr_index" %in% names(sub) && sum(is.finite(suppressWarnings(as.numeric(sub$soil_ultramafic_ni_cr_index)))) >= 8L
   if (has_camg && has_nicr) {
     cm_v <- suppressWarnings(as.numeric(sub$soil_ca_mg_molar_ratio))
-    sub$.gx <- ifelse(is.finite(cm_v) & cm_v > 0, log10(cm_v), NA_real_); sub$.gy <- suppressWarnings(as.numeric(sub$soil_ultramafic_ni_cr_index))
+    ni_v <- suppressWarnings(as.numeric(sub$soil_ultramafic_ni_cr_index))
+    lith_lo <- if ("sgmc_lithology_class" %in% names(sub)) tolower(trimws(as.character(sub$sgmc_lithology_class))) else rep("", nrow(sub))
+    disc_ds <- (grepl("ultramafic|serpentine", lith_lo) & is.finite(cm_v) & cm_v >= 1.0) | (grepl("carbonate|calcareous", lith_lo) & is.finite(cm_v) & cm_v < 0.5)
+    n_disc <- sum(disc_ds, na.rm = TRUE)
+    cm_v[disc_ds] <- NA_real_; ni_v[disc_ds] <- NA_real_
+    sub$.gx <- ifelse(is.finite(cm_v) & cm_v > 0, log10(cm_v), NA_real_); sub$.gy <- ni_v
     gx_lbl <- expression(log[10]("Soil Ca:Mg Molar Ratio [DS-801]")); gy_lbl <- "Ultramafic Ni/Cr Geochemical Index [DS-801]"
-    g_sub <- "Serpentine / ultramafic (low Ca:Mg, high Ni/Cr) vs. calcareous substrates"
+    n_red <- if ("is_sensitive_locality" %in% names(sub)) sum(tolower(trimws(as.character(sub$is_sensitive_locality))) %in% c("true", "1", "t", "yes")) else 0L
+    g_sub <- sprintf("Serpentine vs. calcareous (n=%d georef%s%s)", sum(is.finite(sub$.gx) & is.finite(sub$.gy)), if (n_disc > 0L) sprintf("; %d SGMC-discordant DS-801 masked", n_disc) else "", if (n_red > 0L) sprintf("; %d SERNEC redacted", n_red) else "")
   } else {
     ph_c <- intersect(c("fine_soil_ph", "soil_ph", "polaris_ph_30m"), names(sub))[1L]
     bd_c <- intersect(c("soil_carbonate_c_pct", "fine_bedrock_depth_cm", "fine_soil_cec"), names(sub))[1L]

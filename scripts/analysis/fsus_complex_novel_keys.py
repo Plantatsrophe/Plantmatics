@@ -100,11 +100,11 @@ def _novel_entity_habitat_and_foliar_priors(
             pass
     med_pbr = sorted(pbr_vals)[len(pbr_vals) // 2] if pbr_vals else 0.0
     if med_pbr >= 1.8:
-        base_p = f"narrowly elliptic to obovate-oblanceolate on slender elongate petioles (edaphic divergence vs. *{sis}*: Z = {cr.get('edaphic_z_vs_sister', 'NA')})"
+        base_p = "narrowly elliptic to obovate-oblanceolate on slender elongate petioles"
     elif 0.0 < med_pbr <= 1.1:
-        base_p = f"narrowly oblanceolate-elliptic on short petioles subequal to blade length (edaphic divergence vs. *{sis}*: Z = {cr.get('edaphic_z_vs_sister', 'NA')})"
+        base_p = "narrowly oblanceolate-elliptic on short petioles subequal to blade length"
     else:
-        base_p = f"allied in outline to *{sis}* (edaphic divergence Z = {cr.get('edaphic_z_vs_sister', 'NA')})"
+        base_p = f"allied in basal blade outline to *{sis}*, distinguished by substrate and range"
     return {"habitat_phrase": hab, "base_phrase": base_p}
 
 
@@ -164,11 +164,18 @@ def inject_qualifying_novel_entities_into_groups(
             t_key = f"Packera sp_nov_{n_idx}_{eid}"
 
         ent_vouchers = v_by_ent.get(eid) or [cr]
+        uniq_cats = {
+            str(v.get("catalogNumber") or "").strip().upper()
+            for v in ent_vouchers
+            if str(v.get("catalogNumber") or "").strip()
+        }
+        n_uniq_v = len(uniq_cats) or int(float(str(cr.get("n_vouchers") or len(ent_vouchers))))
         c_row = {
             "is_novel_entity": True,
             "recommended_rank": rk,
             "novel_entity_id": eid,
             "novel_index": n_idx,
+            "n_unique_vouchers": n_uniq_v,
             "short_loc": _short_loc_label(str(cr.get("states_counties") or "")),
             "catalog_numbers": str(cr.get("catalog_numbers") or eid),
         }

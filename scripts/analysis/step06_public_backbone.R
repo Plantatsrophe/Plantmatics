@@ -298,6 +298,7 @@ evaluate_public_backbone_and_organellar <- function(pass_df, raw_geno_dir, out_d
   sp_raw <- if (n > 0L && !is.na(sp_col)) as.character(pass_df[[sp_col]]) else rep(NA_character_, n)
   ex_clean <- as.character(extra_taxa[!is.na(extra_taxa) & nzchar(trimws(as.character(extra_taxa)))])
   uniq_tx <- unique(c(sp_raw[!is.na(sp_raw) & nzchar(trimws(sp_raw))], ex_clean))
+  uniq_tx <- uniq_tx[tolower(trimws(uniq_tx)) != "packera sp. nov."]
 
   bb_place_df <- data.frame()
   for (p_dir in unique(Filter(function(d) !is.null(d) && nzchar(d) && dir.exists(d), c(out_dir, parsed_dir, raw_geno_dir)))) {
@@ -308,11 +309,22 @@ evaluate_public_backbone_and_organellar <- function(pass_df, raw_geno_dir, out_d
     }
   }
 
-  mo_tr <- bb$trees$MO; ap_tr <- bb$trees$ASTRALPro
+  .floor_astral_tips <- function(tr) {
+    if (is.null(tr) || is.null(tr$edge.length) || is.null(tr$edge) || length(tr$tip.label) < 2L) return(tr)
+    is_tip_e <- tr$edge[, 2L] <= length(tr$tip.label)
+    z_tip <- is_tip_e & (!is.finite(tr$edge.length) | tr$edge.length <= 1e-8)
+    if (any(z_tip)) {
+      int_pos <- tr$edge.length[!is_tip_e & is.finite(tr$edge.length) & tr$edge.length > 1e-8]
+      fl <- if (length(int_pos) > 0L) max(0.05, 0.5 * stats::median(int_pos)) else 0.25
+      tr$edge.length[z_tip] <- fl
+    }
+    tr
+  }
+  mo_tr <- .floor_astral_tips(bb$trees$MO); ap_tr <- .floor_astral_tips(bb$trees$ASTRALPro)
   has_ape <- requireNamespace("ape", quietly = TRUE)
   shared_tips <- if (has_ape && !is.null(mo_tr) && !is.null(ap_tr)) intersect(mo_tr$tip.label, ap_tr$tip.label) else character(0)
-  mo_sh <- if (has_ape && length(shared_tips) >= 4L) ape::keep.tip(mo_tr, shared_tips) else NULL
-  ap_sh <- if (has_ape && length(shared_tips) >= 4L) ape::keep.tip(ap_tr, shared_tips) else NULL
+  mo_sh <- if (has_ape && length(shared_tips) >= 4L) .floor_astral_tips(ape::keep.tip(mo_tr, shared_tips)) else NULL
+  ap_sh <- if (has_ape && length(shared_tips) >= 4L) .floor_astral_tips(ape::keep.tip(ap_tr, shared_tips)) else NULL
   coph_mo <- if (has_ape && !is.null(mo_tr)) ape::cophenetic.phylo(mo_tr) else NULL
   coph_ap <- if (has_ape && !is.null(ap_tr)) ape::cophenetic.phylo(ap_tr) else NULL
   coph_ms <- if (has_ape && !is.null(mo_sh)) ape::cophenetic.phylo(mo_sh) else NULL

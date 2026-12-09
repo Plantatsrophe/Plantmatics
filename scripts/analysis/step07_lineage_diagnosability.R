@@ -18,6 +18,7 @@ suppressPackageStartupMessages(for (pkg in c("MASS", "ggplot2", "optparse")) if 
 .src_s06d("analysis/step05_habitat_text_utils.R", "classify_habitat_text_class_vec")
 .src_s06d("analysis/step07_conformal_cline_utils.R", "compute_mondrian_conformal_separation_r")
 .src_s06d("analysis/step07_diagnosability_key_utils.R", "build_stage06_diagnosability_keys")
+.src_s06d("analysis/step07_morph_diagnosability_utils.R", "filter_intraspecific_gdi_vec_r")
 .src_s06d("figures/step07_diagnosability_figures.R", "render_lineage_diagnosability_png")
 .src_s06d("figures/step07_diagnosability_single_fig.R", "render_single_lineage_diagnosability_png")
 .src_s06d("analysis/step07_infraspecific_pu_utils.R", "build_concept_pu_partition")
@@ -78,8 +79,7 @@ adjudicate_lineage_ranks <- function(df, lin_res, oof_res, pair_df, key_df, foca
   lith_v <- if ("lithic_outcrop_index" %in% names(df)) suppressWarnings(as.numeric(df$lithic_outcrop_index)) else rep(NA_real_, nrow(df))
   ax1_v <- if (nzchar(ax1) && (ax1 %in% names(df))) suppressWarnings(as.numeric(df[[ax1]])) else rep(NA_real_, nrow(df))
   ax2_v <- if (nzchar(ax2) && (ax2 %in% names(df))) suppressWarnings(as.numeric(df[[ax2]])) else rep(NA_real_, nrow(df))
-  gdi_v <- if ("coalescent_gdi" %in% names(df)) suppressWarnings(as.numeric(df$coalescent_gdi)) else rep(NA_real_, nrow(df))
-  if ("gdi_source" %in% names(df)) { gs6 <- tolower(trimws(.nz_s06d(df$gdi_source))); gdi_v[nzchar(gs6) & !(gs6 %in% c("nextrad_msc", "coassembled_nuclear_msc"))] <- NA_real_ }
+  gdi_v <- if (exists("filter_intraspecific_gdi_vec_r", mode = "function")) filter_intraspecific_gdi_vec_r(df, lin_res$lineage, focal_taxon) else if ("coalescent_gdi" %in% names(df)) suppressWarnings(as.numeric(df$coalescent_gdi)) else rep(NA_real_, nrow(df))
   is_type_v <- if ("is_type_specimen" %in% names(df)) (!is.na(df$is_type_specimen) & as.logical(df$is_type_specimen)) else rep(FALSE, nrow(df))
   typ_bas_v <- if ("typified_basionym" %in% names(df)) .nz_s06d(df$typified_basionym) else rep("", nrow(df))
   nt_bas_v <- if ("nearest_type_niche_basionym" %in% names(df)) .nz_s06d(df$nearest_type_niche_basionym) else rep("", nrow(df))
@@ -154,8 +154,10 @@ adjudicate_lineage_ranks <- function(df, lin_res, oof_res, pair_df, key_df, foca
     is_bud_g <- length(gdi_cls_g) > 0L && any(grepl("Budding_or_Bottleneck", gdi_cls_g))
     bas_lbl <- bas_by_lin[[g]]
     ht_g <- ht_v[idx]; ht_rec <- ht_g[nzchar(ht_g) & !(ht_g %in% c("Unrecorded", "Unclassified"))]
-    dom_ht <- if (length(ht_rec) > 0L) names(sort(table(ht_rec), decreasing = TRUE))[1L] else "Unclassified"
-    ht_pct <- if (length(ht_rec) > 0L) round(100.0 * sum(ht_rec == dom_ht) / length(ht_rec), 1) else NA_real_
+    dom_raw <- if (length(ht_rec) > 0L) names(sort(table(ht_rec), decreasing = TRUE))[1L] else "Unclassified"
+    n_dom_ht <- if (length(ht_rec) > 0L) sum(ht_rec == dom_raw) else 0L
+    dom_ht <- if (n_dom_ht >= 3L && (n_dom_ht / max(1L, length(idx))) >= 0.20) dom_raw else if (length(ht_rec) > 0L) "Insufficient_Habitat_Text" else "Unclassified"
+    ht_pct <- if (dom_ht != "Unclassified" && dom_ht != "Insufficient_Habitat_Text") round(100.0 * n_dom_ht / length(ht_rec), 1) else NA_real_
     has_contrast_ht <- (dom_ht %in% spec_ht_set) && (dom_ht != ss_dom_ht) && (length(ht_rec) >= 5L) && is.finite(ht_pct) && (ht_pct >= 50.0)
     is_morph_fb <- grepl("^Morphotype_K[0-9]+", g)
     has_non_morph_bar <- (is.finite(min_de) && min_de < 0.45) || (is.finite(min_gap) && min_gap >= 150.0) || has_pheno_bar || (is.finite(med_gdi) && med_gdi >= 0.20) || has_contrast_ht
@@ -269,8 +271,7 @@ main_stage06_diagnosability <- function(args = commandArgs(trailingOnly = TRUE))
 
   rank_map <- stats::setNames(diag_df$recommended_rank, diag_df$candidate_lineage)
   bas_map <- stats::setNames(diag_df$available_basionym, diag_df$candidate_lineage)
-  eff_lin <- ifelse(!is.na(lin_res$lineage), lin_res$lineage,
-                    ifelse(!is.na(oof_res$oof_pred), paste0("Projected_", oof_res$oof_pred), "Unassigned"))
+  eff_lin <- if (exists("assign_state_gated_projected_lineages_r", mode = "function")) assign_state_gated_projected_lineages_r(merged, lin_res$lineage, oof_res$oof_pred) else ifelse(!is.na(lin_res$lineage), lin_res$lineage, ifelse(!is.na(oof_res$oof_pred), paste0("Projected_", oof_res$oof_pred), "Unassigned"))
   base_lin <- sub("^Projected_", "", eff_lin)
 
   tq_out <- tq_src

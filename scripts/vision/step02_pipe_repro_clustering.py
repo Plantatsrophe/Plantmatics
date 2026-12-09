@@ -43,10 +43,12 @@ def summarize_repro_subset(
         vals = [float(c[key]) for c in valid_metrics_sub if c.get(key) is not None and np.isfinite(float(c[key]))]
         return float(np.median(vals)) if vals else np.nan
 
-    if valid_metrics_sub:
+    if valid_metrics_sub and int(c_cnt) >= 1:
         mh_px, mw_px = _med_key("involucre_height_px"), _med_key("involucre_width_px")
         mh_mm, mw_mm = _med_key("involucre_height_mm"), _med_key("involucre_width_mm")
         m_ar = _med_key("AR_inv")
+        if (not np.isnan(mh_mm) and not (2.0 <= mh_mm <= 16.0)) or (not np.isnan(mw_mm) and not (1.5 <= mw_mm <= 18.0)) or (not np.isnan(m_ar) and not (0.35 <= m_ar <= 3.5)):
+            mh_px = mw_px = mh_mm = mw_mm = m_ar = np.nan
     else:
         mh_px = mw_px = mh_mm = mw_mm = m_ar = np.nan
 

@@ -228,8 +228,12 @@ class TestStep02PhotometryTraitsAndVoidQc(unittest.TestCase):
             {"catalogNumber": "G", "leaf_id": 1, "bbox_x1": 100, "bbox_y1": 100, "bbox_x2": 220, "bbox_y2": 300, "area_px": 9500.0, "solidity": 0.52, "detector_class_id": 0, "efa_qc_pass": 1, "ect_qc_pass": 1, "qc_flag_reason": "PASS"},
             {"catalogNumber": "G", "leaf_id": 2, "bbox_x1": 125, "bbox_y1": 108, "bbox_x2": 195, "bbox_y2": 175, "area_px": 3600.0, "solidity": 0.88, "detector_class_id": 0, "efa_qc_pass": 1, "ect_qc_pass": 1, "qc_flag_reason": "PASS"},
             {"catalogNumber": "G", "leaf_id": 3, "bbox_x1": 350, "bbox_y1": 100, "bbox_x2": 430, "bbox_y2": 180, "area_px": 4500.0, "solidity": 0.86, "detector_class_id": 0, "efa_qc_pass": 1, "ect_qc_pass": 1, "qc_flag_reason": "PASS"},
+            {"catalogNumber": "CHIM", "leaf_id": 1, "bbox_x1": 100, "bbox_y1": 100, "bbox_x2": 220, "bbox_y2": 300, "area_px": 9500.0, "solidity": 0.62, "archetype_score": 0.0, "lateral_lobe_count": 0, "detector_class_id": 0, "efa_qc_pass": 1, "ect_qc_pass": 1, "qc_flag_reason": "PASS"},
+            {"catalogNumber": "CHIM", "leaf_id": 2, "bbox_x1": 125, "bbox_y1": 108, "bbox_x2": 195, "bbox_y2": 175, "area_px": 3600.0, "solidity": 0.93, "archetype_score": 0.88, "lateral_lobe_count": 0, "detector_class_id": 0, "efa_qc_pass": 1, "ect_qc_pass": 1, "qc_flag_reason": "PASS"},
         ])
-        self.assertEqual((flag_nested_sublobe_duplicates_in_df(df_sub), list(df_sub["efa_qc_pass"]), list(df_sub["ect_qc_pass"])), (1, [1, 0, 1], [1, 0, 1]))
+        self.assertEqual((flag_nested_sublobe_duplicates_in_df(df_sub), list(df_sub["efa_qc_pass"]), list(df_sub["ect_qc_pass"])), (1, [1, 0, 1, 1, 1], [1, 0, 1, 1, 1]))
+        from scripts.vision.step02_conservative_quality_gate import evaluate_conservative_leaf_hard_floor
+        self.assertIn("NON_ARCHETYPAL_BLADE", evaluate_conservative_leaf_hard_floor(has_lm3_bsym=True, lm3_gates_pass=True, archetype_score=0.0, bilateral_dice=0.62, si_a=0.26, solidity=0.62, lateral_lobe_count=0, sinus_indentation_ratio=0.005, bilateral_lobe_symmetry=True))
 
         with tempfile.TemporaryDirectory() as td:
             dd = Path(td) / "data"; (dd / "masks").mkdir(parents=True); (dd / "raw_vouchers").mkdir(parents=True)

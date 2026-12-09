@@ -115,6 +115,15 @@ format_conformal_prediction_sets_r <- function(p_mat, sp_levels, alpha = 0.05) {
   }, character(1L))
 }
 
+.resolve_cal_scores_r <- function(cal_s_raw, cal_pool, min_cal_n = 8L) {
+  n_raw <- length(cal_s_raw)
+  if (n_raw >= 50L || (n_raw >= as.integer(min_cal_n) && length(cal_pool) < 100L)) return(sort(cal_s_raw))
+  if (n_raw >= as.integer(min_cal_n) && length(cal_pool) >= 100L) {
+    m_s <- stats::median(cal_s_raw, na.rm = TRUE); m_p <- stats::median(cal_pool, na.rm = TRUE)
+    return(sort(cal_pool * (if (is.finite(m_s) && is.finite(m_p) && m_p > 1e-6) pmin(3.0, pmax(0.33, m_s / m_p)) else 1.0)))
+  }
+  sort(cal_pool)
+}
 compute_mondrian_conformal_osr_p_r <- function(
   d2_eval,
   X_ref,
@@ -156,7 +165,7 @@ compute_mondrian_conformal_osr_p_r <- function(
   df_row <- if (!is.null(df_vec) && length(df_vec) == n_ev) pmax(1L, as.integer(df_vec)) else rep(as.integer(p_dim), n_ev)
   p_mat <- matrix(NA_real_, nrow = n_ev, ncol = G)
   for (si in seq_len(G)) {
-    cal_s <- sort(if (length(cal_by_sp[[si]]) >= as.integer(min_cal_n)) cal_by_sp[[si]] else cal_pool)
+    cal_s <- .resolve_cal_scores_r(cal_by_sp[[si]], cal_pool, min_cal_n = min_cal_n)
     n_cs <- length(cal_s); d_col <- d2_eval[, si]; ok_v <- is.finite(d_col)
     if (any(ok_v)) {
       d_raw <- pmax(0.0, d_col[ok_v]); df_ok <- df_row[ok_v]; d_eq <- d_raw
@@ -216,7 +225,7 @@ compute_mondrian_conformal_from_d2_r <- function(
   }
   p_mat <- matrix(NA_real_, nrow = n, ncol = G)
   for (si in seq_len(G)) {
-    cal_s <- sort(if (length(cal_by_sp[[si]]) >= as.integer(min_cal_n)) cal_by_sp[[si]] else cal_pool)
+    cal_s <- .resolve_cal_scores_r(cal_by_sp[[si]], cal_pool, min_cal_n = min_cal_n)
     n_cs <- length(cal_s); d_col <- d2_sp[, si]; ok_v <- is.finite(d_col)
     if (any(ok_v)) p_mat[ok_v, si] <- (1.0 + (n_cs - findInterval(d_col[ok_v], cal_s, left.open = TRUE))) / (n_cs + 1.0)
   }

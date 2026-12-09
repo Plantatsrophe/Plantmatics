@@ -267,6 +267,12 @@ evaluate_novel_entity_consensus <- function(
   nw_ne <- if (length(uniq_eids) >= 2L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(uniq_eids)) else 1L
   ent_df <- do.call(rbind, if (nw_ne > 1L) packera_mclapply(uniq_eids, eval_eid, mc.cores = nw_ne) else lapply(uniq_eids, eval_eid))
   nov_v_df <- df[nov_idx, , drop = FALSE]
+  if ("catalogNumber" %in% names(nov_v_df) && nrow(nov_v_df) > 1L) {
+    pid_n <- if ("plant_individual_id" %in% names(nov_v_df)) suppressWarnings(as.integer(nov_v_df$plant_individual_id)) else rep(0L, nrow(nov_v_df))
+    has_osr <- if ("open_set_novelty_p" %in% names(nov_v_df)) is.finite(suppressWarnings(as.numeric(nov_v_df$open_set_novelty_p))) else rep(FALSE, nrow(nov_v_df))
+    nov_v_df <- nov_v_df[order(!has_osr, ifelse(is.na(pid_n), 9999L, pid_n)), , drop = FALSE]
+    nov_v_df <- nov_v_df[!duplicated(toupper(trimws(as.character(nov_v_df$catalogNumber)))), , drop = FALSE]
+  }
   m_idx <- match(nov_v_df$novel_entity_id, ent_df$novel_entity_id)
   nov_v_df$recommended_rank <- ent_df$recommended_rank[m_idx]
   nov_v_df$target_parent_or_sister <- ent_df$target_parent_or_sister[m_idx]

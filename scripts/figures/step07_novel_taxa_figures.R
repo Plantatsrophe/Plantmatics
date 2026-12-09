@@ -155,7 +155,6 @@ if (!exists("theme_packera_pub", mode = "function") || !exists("save_packera_png
   pm <- add_centroid_repel_labels_gg(pm, e_proj, "map_x", "map_y", "map_lbl", size = 2.85)
   p_out <- pm + theme_packera_pub(base_size = 10.4) + ggplot2::theme(panel.background = ggplot2::element_rect(fill = "#EEF4F8", color = NA)) +
     ggplot2::labs(title = "B. Candidate Localities & Sister Ranges", subtitle = "EPSG:5070 Albers | Grey = sisters | * syntopic \u2264 5 km", x = NULL, y = NULL)
-  if (isTRUE(m_ctx$projected) && !is.null(m_ctx$bbox_proj) && exists("attach_continental_locator_inset_gg", mode = "function")) p_out <- attach_continental_locator_inset_gg(p_out, m_ctx$bbox_proj)
   p_out
 }
 

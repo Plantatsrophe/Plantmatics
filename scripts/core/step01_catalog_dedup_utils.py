@@ -161,6 +161,18 @@ def strip_inst_prefix_digits(catalog_number: str, institution_code: str = "") ->
     return None
 
 
+def normalize_huh_harvard_barcode(catalog_number: Any, institution_code: Any = "") -> Optional[str]:
+    """Map HUH/Harvard `Harvard_00XXXXXX` and `barcode-00XXXXXX` aliases to one canonical key."""
+    cat = str(catalog_number or "").strip()
+    inst = str(institution_code or "").strip().upper()
+    m = re.fullmatch(r"(?:harvard|barcode)[_-](0*\d{5,9})", cat, flags=re.IGNORECASE)
+    if not m:
+        return None
+    if cat.lower().startswith("harvard") or inst in {"", "HARVARD", "GH", "NEBC", "A", "FH", "AMES", "HUH"}:
+        return f"HUH_{(m.group(1).lstrip('0') or '0').zfill(8)}"
+    return None
+
+
 def compute_file_sha256(path: Path) -> Optional[str]:
     """Compute hex SHA-256 digest of an image file on disk, or None if missing."""
     if not path.is_file():
@@ -184,7 +196,8 @@ def score_duplicate_voucher_row(
     cat = str(row.get("catalogNumber") or "").strip()
     has_alpha = 1 if bool(re.search(r"[A-Za-z]", cat)) else 0
     has_img = 1 if (has_webp_on_disk.get(cat, False) if has_webp_on_disk is not None else bool(row.get("image_path"))) else 0
-    not_bc_prefix = 0 if cat.lower().startswith("barcode-") else 1
+    inst_up = str(row.get("institutionCode") or "").strip().upper()
+    not_bc_prefix = 0 if (cat.lower().startswith("barcode-") and inst_up not in {"GH", "NEBC", "A", "FH", "AMES"}) else (0 if cat.lower().startswith("harvard_") else 1)
     n_leaves = int((leaf_counts or {}).get(cat, 0))
     qc_pass = 1 if str(row.get("qc_status") or "") == "PASS" else 0
     tier_rk = _TIER_PRIORITY.get(str(row.get("determiner_tier") or "").strip(), 0)
@@ -214,6 +227,6 @@ def select_canonical_duplicate_winner(
 __all__ = (
     "SYMBIOTA_BATCH_ZERO_DATE_RE", "is_symbiota_batch_zero_date",
     "collector_matches_determiner", "resolve_symbiota_prior_physical_determination",
-    "canonicalize_voucher_catalog_number", "strip_inst_prefix_digits",
+    "canonicalize_voucher_catalog_number", "strip_inst_prefix_digits", "normalize_huh_harvard_barcode",
     "compute_file_sha256", "score_duplicate_voucher_row", "select_canonical_duplicate_winner",
 )

@@ -326,7 +326,7 @@ def sync_plant_individuals_scale_and_stature(
                 return round(fv / div, dec) if (math.isfinite(fv) and (fv >= 0.0 if allow_zero else fv > 0.0)) else None
             h_mm = _conv(h_px, float(px_v or 1.0), 2)
             h_cm = round(h_mm / 10.0, 3) if h_mm is not None else None
-            pet_mm, pw_mm, bl_mm = _conv(r.get("petiole_length_px"), float(px_v or 1.0), 3, allow_zero=True), _conv(r.get("petiole_width_px"), float(px_v or 1.0), 4), _conv(r.get("blade_length_px"), float(px_v or 1.0), 3)
+            pet_mm, pw_mm, bl_mm = _conv(r.get("petiole_length_px"), float(px_v or 1.0), 3, allow_zero=False), _conv(r.get("petiole_width_px"), float(px_v or 1.0), 4), _conv(r.get("blade_length_px"), float(px_v or 1.0), 3)
             fb_pet, fb_bld = bas_pet_bld_p75.get((cat_k, pid_i), (None, None))
             pet_px = float(r["petiole_length_px"]) if (pid_i in bas_set and pd.notna(r.get("petiole_length_px")) and float(r["petiole_length_px"]) > 0.0) else fb_pet
             bl_px = float(r["blade_length_px"]) if (pid_i in bas_set and pd.notna(r.get("blade_length_px")) and float(r["blade_length_px"]) > 1.0) else fb_bld
@@ -351,13 +351,15 @@ def sync_plant_individuals_scale_and_stature(
                     rk = (str(rr["catalogNumber"]).strip(), int(pd.to_numeric(rr["plant_individual_id"], errors="coerce") or 0))
                     seen_keys.add(rk)
                     is_c, px_v, _ss = cal_by_cat.get(rk[0], (0, None, ""))
-                    if is_c == 1 and px_v and px_v > 0.0:
-                        for px_c, mm_c in (("involucre_height_px", "involucre_height_mm"), ("involucre_width_px", "involucre_width_mm")):
+                    cap_ok = int(pd.to_numeric(rr.get("capitula_count"), errors="coerce") or 0) > 0
+                    if is_c == 1 and px_v and px_v > 0.0 and cap_ok:
+                        for px_c, mm_c, lo_v, hi_v in (("involucre_height_px", "involucre_height_mm", 2.0, 16.0), ("involucre_width_px", "involucre_width_mm", 1.5, 18.0)):
                             if px_c in r_df.columns and mm_c in r_df.columns and pd.notna(rr.get(px_c)) and float(rr[px_c]) > 0.0:
-                                r_df.at[idx_r, mm_c] = round(float(rr[px_c]) / float(px_v), 3)
+                                val_m = round(float(rr[px_c]) / float(px_v), 3)
+                                r_df.at[idx_r, mm_c] = val_m if (lo_v <= val_m <= hi_v) else np.nan
                     else:
-                        for mm_c in ("involucre_height_mm", "involucre_width_mm", "plant_height_cm"):
-                            if mm_c in r_df.columns:
+                        for mm_c in ("involucre_height_mm", "involucre_width_mm", "AR_inv", "plant_height_cm"):
+                            if mm_c in r_df.columns and (mm_c != "plant_height_cm" or not (is_c == 1 and px_v and px_v > 0.0)):
                                 r_df.at[idx_r, mm_c] = np.nan
                     if rk in upd_map:
                         u_row = upd_map[rk]

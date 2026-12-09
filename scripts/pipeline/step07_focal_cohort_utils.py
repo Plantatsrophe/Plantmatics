@@ -383,6 +383,8 @@ def _extract_stage_metrics(
     geno_cyto = _collect_genomics_and_cytology(eval_rows, run_dir, focal_std)
     diag_rows = _read_csv_rows(run_dir / "outputs" / "reports" / "candidate_lineage_diagnosability.csv")
     oof_lin_acc = _safe_float(diag_rows[0].get("global_oof_morph_accuracy")) if diag_rows else None
+    diag_gdi_vals = [v for dr in diag_rows if (v := _safe_float(dr.get("median_coalescent_gdi"))) is not None]
+    eff_med_gdi = round(float(statistics.median(diag_gdi_vals)), 4) if diag_gdi_vals else (None if diag_rows else geno_cyto["median_coalescent_gdi"])
     diag_pass_cnt = sum(1 for dr in diag_rows if _is_truthy(dr.get("passes_conformal_diagnosability")))
     rank_calls = "; ".join(
         f"{dr.get('candidate_lineage', '')}:{dr.get('recommended_rank', '')}"
@@ -425,7 +427,7 @@ def _extract_stage_metrics(
         "min_d_edaph": _fmt(min_d_edaph, ".3f"),
         "max_abs_delta_doy_days": _fmt(max_abs_doy, ".1f"),
         "max_batch_partial_eta_sq": _fmt(max_eta, ".4f"),
-        "median_coalescent_gdi": geno_cyto["median_coalescent_gdi"],
+        "median_coalescent_gdi": eff_med_gdi,
         "public_backbone_clade": geno_cyto["public_backbone_clade"],
         "active_genomic_tier": geno_cyto["active_genomic_tier"],
         "n_tier0_abstained": geno_cyto["n_tier0_abstained"],

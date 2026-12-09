@@ -235,3 +235,44 @@ evaluate_step07_contrast_morph_diagnosability <- function(
        zj_diag_frac = round(zj_frac, 4), conformal_singleton_sep_rate = round(conf_sing, 4),
        zj_multivar_tol_sep = zj_c$tol_sep_margin, mahalanobis_d = round(fit_full$d_mah, 4), n_demes_a = n_dm_a, n_demes_b = n_dm_b)
 }
+
+filter_intraspecific_gdi_vec_r <- function(df, lin_vec, focal_taxon) {
+  n <- if (is.data.frame(df)) nrow(df) else 0L
+  if (n == 0L || !("coalescent_gdi" %in% names(df))) return(rep(NA_real_, n))
+  gdi_v <- suppressWarnings(as.numeric(df$coalescent_gdi))
+  if ("gdi_source" %in% names(df)) {
+    gs6 <- tolower(trimws(ifelse(is.na(df$gdi_source), "", as.character(df$gdi_source))))
+    gdi_v[nzchar(gs6) & !(gs6 %in% c("nextrad_msc", "coassembled_nuclear_msc"))] <- NA_real_
+  }
+  foc_lo <- tolower(trimws(as.character(focal_taxon)))
+  for (sc in intersect(c("gdi_sister_taxon", "nearest_tree_sister_taxon"), names(df))) {
+    sv <- tolower(trimws(ifelse(is.na(df[[sc]]), "", as.character(df[[sc]]))))
+    ext_m <- nzchar(sv) & nzchar(foc_lo) & (sv != foc_lo) & !startsWith(sv, paste0(foc_lo, "_")) & !startsWith(sv, paste0(foc_lo, " "))
+    gdi_v[ext_m] <- NA_real_
+  }
+  fin_g <- which(is.finite(gdi_v) & !is.na(lin_vec))
+  if (length(fin_g) >= 2L && length(unique(lin_vec[fin_g])) >= 2L && (max(gdi_v[fin_g]) - min(gdi_v[fin_g])) < 1e-6) {
+    co_v <- if ("coancestry_cluster" %in% names(df)) trimws(ifelse(is.na(df$coancestry_cluster), "", as.character(df$coancestry_cluster))) else rep("", n)
+    co_tb <- table(co_v[fin_g][nzchar(co_v[fin_g])])
+    if (sum(co_tb >= 2L) < 2L) gdi_v[fin_g] <- NA_real_
+  }
+  gdi_v
+}
+
+assign_state_gated_projected_lineages_r <- function(df, lin_vec, oof_pred) {
+  n <- length(lin_vec)
+  eff <- rep("Unassigned", n)
+  has_l <- !is.na(lin_vec) & nzchar(trimws(as.character(lin_vec)))
+  eff[has_l] <- as.character(lin_vec[has_l])
+  st_v <- if (is.data.frame(df) && "stateProvince" %in% names(df)) toupper(trimws(ifelse(is.na(df$stateProvince), "", as.character(df$stateProvince)))) else rep("", n)
+  lin_states <- list()
+  for (g in unique(eff[has_l])) {
+    sg <- unique(st_v[has_l & eff == g]); lin_states[[g]] <- sg[nzchar(sg)]
+  }
+  pr_idx <- which(!has_l & !is.na(oof_pred) & nzchar(trimws(as.character(oof_pred))))
+  for (i in pr_idx) {
+    p <- trimws(as.character(oof_pred[i])); ks <- lin_states[[p]]
+    if (!nzchar(st_v[i]) || length(ks) == 0L || (st_v[i] %in% ks)) eff[i] <- paste0("Projected_", p)
+  }
+  eff
+}

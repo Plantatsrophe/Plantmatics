@@ -52,6 +52,17 @@ optimize_upright_efa_phase_r <- function(harm_mat, max_phi = 0.45 * pi, n_grid =
 
   vi <- which(valid); nv <- length(vi)
   has_h1 <- (blk$h[1L] == 1L)
+  if (has_h1 && nv >= 2L) {
+    a1_m <- stats::median(A[vi, 1L], na.rm = TRUE); d1_m <- stats::median(D[vi, 1L], na.rm = TRUE)
+    if (is.finite(a1_m) && is.finite(d1_m) && abs(a1_m) > 0.15 && abs(d1_m) > 0.05) {
+      inv_pi <- vi[(A[vi, 1L] * a1_m < 0.0) & (D[vi, 1L] * d1_m < 0.0)]
+      if (length(inv_pi) > 0L) {
+        odd_k <- (as.integer(blk$h) %% 2L) == 1L
+        A[inv_pi, odd_k] <- -A[inv_pi, odd_k]; B[inv_pi, odd_k] <- -B[inv_pi, odd_k]
+        C[inv_pi, odd_k] <- -C[inv_pi, odd_k]; D[inv_pi, odd_k] <- -D[inv_pi, odd_k]
+      }
+    }
+  }
   grid_phi <- seq(-max_phi, max_phi, length.out = max(11L, as.integer(n_grid)))
   step_c <- if (length(grid_phi) >= 2L) (grid_phi[2L] - grid_phi[1L]) else (0.05 * pi)
   step_f <- step_c / 4.0

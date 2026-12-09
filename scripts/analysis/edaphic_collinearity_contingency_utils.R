@@ -105,25 +105,23 @@ screen_collinear_predictors <- function(X_env, cor.threshold = 0.70, vif.thresho
     } else if (ncol(X_ac) == 1L) sel_v <- colnames(X_ac)
   }
 
-  # Enforce pmax(|r_pearson|, |r_spearman|) <= cor.threshold and VIF <= vif.threshold
+  # Unconditionally enforce pmax(|r_pearson|, |r_spearman|) <= cor.threshold and VIF <= vif.threshold
   cmat <- .pairwise_max_abs_cor(X_imp)
-  need_a <- is.null(sel_v) || length(sel_v) == 0L || (length(sel_v) >= 2L && is.finite(max(cmat[sel_v, sel_v, drop = FALSE], na.rm = TRUE)) && max(cmat[sel_v, sel_v, drop = FALSE], na.rm = TRUE) > (cor.threshold + 1e-6))
-  if (need_a) {
-    cand <- ranked
-    while (length(cand) > 1L && max(cmat[cand, cand, drop = FALSE], na.rm = TRUE) > cor.threshold) {
-      sc_m <- cmat[cand, cand, drop = FALSE]; ij <- which(sc_m == max(sc_m, na.rm = TRUE), arr.ind = TRUE)[1L, ]
-      v1 <- cand[ij[1L]]; v2 <- cand[ij[2L]]; s1 <- sc_sub[[v1]]; s2 <- sc_sub[[v2]]
-      cand <- setdiff(cand, if (is.finite(s1) && is.finite(s2) && abs(s1 - s2) > 1e-9) (if (s1 < s2) v1 else v2) else (if (mean(sc_m[v1, ]) >= mean(sc_m[v2, ])) v1 else v2))
-    }
-    while (length(cand) > 2L) {
-      R_s <- suppressWarnings(stats::cor(X_imp[, cand, drop = FALSE], use = "pairwise.complete.obs")); R_s[!is.finite(R_s)] <- 0.0; diag(R_s) <- 1.0
-      vifs <- tryCatch(diag(solve(R_s + diag(1e-6, length(cand)))), error = function(e) rep(1.0, length(cand))); names(vifs) <- cand
-      mv <- max(vifs, na.rm = TRUE); if (!is.finite(mv) || mv <= vif.threshold) break
-      ov <- names(vifs[vifs >= (mv - 1e-9)])
-      cand <- setdiff(cand, if (length(ov) > 1L) ov[order(sc_sub[ov])][1L] else ov[1L])
-    }
-    sel_v <- cand
+  cand <- if (!is.null(sel_v) && length(sel_v) >= 1L) intersect(ranked, sel_v) else ranked
+  if (length(cand) == 0L) cand <- ranked
+  while (length(cand) > 1L && max(cmat[cand, cand, drop = FALSE], na.rm = TRUE) > cor.threshold) {
+    sc_m <- cmat[cand, cand, drop = FALSE]; ij <- which(sc_m == max(sc_m, na.rm = TRUE), arr.ind = TRUE)[1L, ]
+    v1 <- cand[ij[1L]]; v2 <- cand[ij[2L]]; s1 <- sc_sub[[v1]]; s2 <- sc_sub[[v2]]
+    cand <- setdiff(cand, if (is.finite(s1) && is.finite(s2) && abs(s1 - s2) > 1e-9) (if (s1 < s2) v1 else v2) else (if (mean(sc_m[v1, ]) >= mean(sc_m[v2, ])) v1 else v2))
   }
+  while (length(cand) >= 2L && is.finite(vif.threshold)) {
+    R_s <- suppressWarnings(stats::cor(X_imp[, cand, drop = FALSE], use = "pairwise.complete.obs")); R_s[!is.finite(R_s)] <- 0.0; diag(R_s) <- 1.0
+    vifs <- tryCatch(diag(solve(R_s + diag(1e-6, length(cand)))), error = function(e) rep(1.0, length(cand))); names(vifs) <- cand
+    mv <- max(vifs, na.rm = TRUE); if (!is.finite(mv) || mv <= vif.threshold) break
+    ov <- names(vifs[vifs >= (mv - 1e-9)])
+    cand <- setdiff(cand, if (length(ov) > 1L) ov[order(sc_sub[ov])][1L] else ov[1L])
+  }
+  sel_v <- cand
   if (!isTRUE(quiet)) message(sprintf("Collinearity Screening (Dormann et al. 2013; |r| <= %.2f, VIF <= %.1f): retained %d / %d predictors.", cor.threshold, vif.threshold, length(sel_v), ncol(X_df)))
   mk_ret(sel_v, sc_sub)
 }
@@ -132,7 +130,7 @@ screen_collinear_predictors_by_block <- function(X_env, clim_vars = NULL, edaph_
   X_df <- as.data.frame(X_env, check.names = FALSE); all_c <- colnames(X_df)
   if (length(all_c) == 0L) return(list(selected_variables = character(0), selected_vars = character(0), kept_vars = character(0), selected_edaphic = character(0), selected_climatic = character(0), selected_topo = character(0), edaphic_variables = character(0), climatic_variables = character(0), topo_variables = character(0), pruned_variables = character(0), anchor_scores = numeric(0)))
 
-  clim_vars <- if (is.null(clim_vars)) grep("^(bio[0-9]*_|summer_moisture_|maritime_continentality_|delta_doy|doy|hopkins_|sin_doy|cos_doy)", all_c, value = TRUE, ignore.case = TRUE) else intersect(clim_vars, all_c)
+  clim_vars <- if (is.null(clim_vars)) grep("^(bio[0-9]+($|_)|summer_moisture_|maritime_continentality_|delta_doy|doy|hopkins_|sin_doy|cos_doy)", all_c, value = TRUE, ignore.case = TRUE) else intersect(clim_vars, all_c)
   topo_vars <- if (is.null(topo_vars)) setdiff(grep("^(topo_|elevation($|_)|elev_)", all_c, value = TRUE, ignore.case = TRUE), unique(c(clim_vars, if (is.null(edaph_vars)) character(0) else edaph_vars))) else setdiff(intersect(topo_vars, all_c), clim_vars)
   edaph_vars <- if (is.null(edaph_vars)) setdiff(all_c, unique(c(clim_vars, topo_vars))) else setdiff(intersect(edaph_vars, all_c), unique(c(clim_vars, topo_vars)))
 
@@ -165,7 +163,8 @@ screen_collinear_predictors_by_block <- function(X_env, clim_vars = NULL, edaph_
         dropped <- FALSE
         for (pi in order(cmj[hp], decreasing = TRUE)) {
           v1 <- cand[hp[pi, 1L]]; v2 <- cand[hp[pi, 2L]]
-          if (!is.null(cmr) && (v1 %in% c(sel_c, sel_e)) && (v2 %in% c(sel_c, sel_e)) && is.finite(cmr[v1, v2]) && cmr[v1, v2] <= cor.threshold) next
+          is_cross_ce <- ((v1 %in% sel_c) && (v2 %in% sel_e)) || ((v1 %in% sel_e) && (v2 %in% sel_c))
+          if (!is.null(cmr) && is_cross_ce && is.finite(cmr[v1, v2]) && cmr[v1, v2] <= cor.threshold) next
           cand <- setdiff(cand, if (jpref[[v1]] < jpref[[v2]]) v1 else v2); dropped <- TRUE; break
         }
         if (!dropped) break
@@ -175,7 +174,7 @@ screen_collinear_predictors_by_block <- function(X_env, clim_vars = NULL, edaph_
         vifs <- tryCatch(diag(solve(Rs + diag(1e-6, length(cand)))), error = function(e) rep(1.0, length(cand))); names(vifs) <- cand
         ov <- names(vifs[is.finite(vifs) & vifs > vif.threshold]); if (length(ov) == 0L) break
         prot <- character(0)
-        if (isTRUE(has_mg) && !is.null(Xr)) {
+        if (isTRUE(has_mg) && !is.null(Xr) && any(cand %in% sel_c) && any(cand %in% sel_e)) {
           Rr <- suppressWarnings(stats::cor(Xr[, cand, drop = FALSE], use = "pairwise.complete.obs")); Rr[!is.finite(Rr)] <- 0.0; diag(Rr) <- 1.0
           rv <- tryCatch(diag(solve(Rr + diag(1e-6, length(cand)))), error = function(e) rep(Inf, length(cand))); names(rv) <- cand
           for (vv in ov) if ((vv %in% c(sel_c, sel_e)) && is.finite(rv[[vv]]) && rv[[vv]] <= vif.threshold) prot <- c(prot, vv)
@@ -209,7 +208,7 @@ enforce_epv_predictor_budget <- function(df, env_vars = NULL, selected_vars = NU
     pt <- intersect(env_c, c("wetland_seepage_index", "lithic_outcrop_index")); if (length(pt) > 0L) ss[pt] <- ss[pt] + 0.02
     kept <- names(sort(ss[env_c], decreasing = TRUE))[seq_len(env_cap)]
     if (env_cap >= 2L) {
-      ac <- grep("^(bio[0-9]*_|summer_moisture_|maritime_continentality_)", env_c, value = TRUE, ignore.case = TRUE)
+      ac <- grep("^(bio[0-9]+($|_)|summer_moisture_|maritime_continentality_)", env_c, value = TRUE, ignore.case = TRUE)
       ae <- setdiff(env_c, unique(c(ac, grep("^(topo_|elevation($|_)|elev_)", env_c, value = TRUE, ignore.case = TRUE))))
       pick_sw <- function(pv, prot = character(0)) {
         dp <- pv[order(ss[pv])]; bc <- c(c = sum(pv %in% ac), e = sum(pv %in% ae), t = sum(!(pv %in% c(ac, ae))))

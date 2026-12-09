@@ -260,8 +260,9 @@ render_fig06b_reticulation_gdi_png <- function(out_png, tri_df, fbranch_df, gdi_
     tri_bound <- data.frame(h = c(0.0, 0.5, 1.0, 0.0), q12 = c(0.0, 1.0, 0.0, 0.0))
     tri_ok <- if (is.data.frame(tri_df) && all(c("hybrid_index_h", "interspecific_ancestry_q12") %in% names(tri_df))) tri_df[is.finite(tri_df$hybrid_index_h) & is.finite(tri_df$interspecific_ancestry_q12), , drop = FALSE] else data.frame()
     lm_pts <- data.frame(h = c(0.5, 0.5, 0.25, 0.75), q12 = c(1.0, 0.5, 0.5, 0.5))
+    p2_lbl <- if (nrow(tri_ok) > 0L && sum(tri_ok$hybrid_index_h >= 0.85, na.rm = TRUE) == 0L) "Pure P2 (n = 0 seq.)" else "Pure P2"
     lm_txt <- data.frame(h = c(0.0, 1.0, 0.5, 0.5, 0.215, 0.785), q12 = c(-0.055, -0.055, 1.055, 0.552, 0.51, 0.51),
-                         lbl = c("Pure P1", "Pure P2", "F1 (0.5, 1.0)", "F2 (0.5, 0.5)", "BC1-P1", "BC1-P2"),
+                         lbl = c("Pure P1", p2_lbl, "F1 (0.5, 1.0)", "F2 (0.5, 0.5)", "BC1-P1", "BC1-P2"),
                          hj = c(0.15, 0.85, 0.5, 0.5, 1.0, 0.0), stringsAsFactors = FALSE)
     p_tri <- ggplot2::ggplot() +
       ggplot2::geom_path(data = tri_bound, ggplot2::aes(x = .data$h, y = .data$q12), linetype = "dashed", color = "#64748B", linewidth = 0.70) +

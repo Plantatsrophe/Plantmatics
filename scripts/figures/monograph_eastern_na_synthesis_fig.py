@@ -41,15 +41,20 @@ _FIELD_KEY_SPECS: Tuple[Tuple[str, str, str], ...] = (
     ("heteroblasty_ect_distance", "Heteroblasty\n(ECT Dist.)", "{:.2f}"),
     ("involucre_height_mm", "Involucre\nHeight (mm)", "{:.1f}"),
     ("corymb_peduncle_spacing_mm", "Corymb\nSpace (mm)", "{:.0f}"),
-    ("root_spread_ar", "Root Spread\n(W/D Ratio)", "{:.2f}"),
+    ("vest_wool_whiteness_idx", "Leaf Wool\nWhiteness", "{:.2f}"),
+    ("root_spread_ar", "Underground\nClonality", "{:.2f}"),
     ("fine_soil_ph", "Soil pH\n(H\u2082O)", "{:.1f}"),
-    ("soil_ca_mg_molar_ratio", "Soil Ca:Mg\n(Molar)", "{:.1f}"),
+    ("_sgmc_azonal_pct", "Azonal\nBedrock (%)", "{:.0f}%"),
     ("hopkins_adjusted_doy", "Anthesis\n(DOY)", "{:.0f}"),
 )
+
+_AZONAL_LITH_SET = {"ultramafic_serpentine", "carbonate_calcareous", "felsic_granitic_gneiss", "mafic_igneous_metamorphic"}
+_INVALID_LITH_SET = {"", "na", "nan", "none", "unknown", "unknown_lithology", "outside_us", "unassigned", "water"}
 
 _VERDICT_COLORS: Dict[str, str] = {
     "Candidate cryptic lineage detected": "#882255",
     "Intraspecific ecotypic substructure detected": "#009E73",
+    "Allopatric disjunction (morphologically undifferentiated)": "#0284C7",
     "Edaphic variation detected (pending genomic test)": "#B45309",
     "Single cohesive evolutionary lineage": "#0072B2",
     "Genus baseline only (intraspecific sweep skipped)": "#64748B",
@@ -102,7 +107,9 @@ def _draw_panel_a_richness_map(ax: Any, g2_df: pd.DataFrame) -> None:
     lat = pd.to_numeric(g2_df[lat_c], errors="coerce")
     lon = pd.to_numeric(g2_df[lon_c], errors="coerce")
     is_c = g2_df["is_centroid_or_inst_coord"].apply(_parse_bool_val) if "is_centroid_or_inst_coord" in g2_df.columns else pd.Series(False, index=g2_df.index)
-    ok = lat.notna() & lon.notna() & (lat >= 18.0) & (lat <= 70.0) & (lon >= -168.0) & (lon <= -52.0) & (~is_c)
+    sp_col_a = "species_standardized" if "species_standardized" in g2_df.columns else "scientificName"
+    not_nov = g2_df[sp_col_a].fillna("").astype(str).str.strip().str.lower() != "packera sp. nov." if sp_col_a in g2_df.columns else pd.Series(True, index=g2_df.index)
+    ok = lat.notna() & lon.notna() & (lat >= 18.0) & (lat <= 70.0) & (lon >= -168.0) & (lon <= -52.0) & (~is_c) & not_nov
     sub = g2_df.loc[ok].copy()
     if len(sub) < 5:
         ax.text(0.5, 0.5, "Insufficient clean occurrences", ha="center", va="center", transform=ax.transAxes, fontsize=10.2, color="#64748B")
@@ -200,6 +207,7 @@ def _draw_panel_b_scorecard(ax: Any, master_df: pd.DataFrame) -> Tuple[List[str]
         v_short = (
             verd.replace("Single cohesive evolutionary lineage", "Cohesive Species")
             .replace("Intraspecific ecotypic substructure detected", "Ecotypic Substructure")
+            .replace("Allopatric disjunction (morphologically undifferentiated)", "Allopatric Disjunction")
             .replace("Edaphic variation detected (pending genomic test)", "Edaphic (Pending DNA)")
             .replace("Candidate cryptic lineage detected", "Cryptic Candidate")
             .replace("Genus baseline only (intraspecific sweep skipped)", "Baseline Only")
@@ -227,22 +235,29 @@ def _draw_panel_c_visual_field_key(ax: Any, g2_df: pd.DataFrame, sp_order: Seque
         ax.set_title("C. Multi-Organ Diagnostic Character Matrix (Visual Field Key)", fontsize=11.4, fontweight="bold", loc="left")
         return
 
-    avail_specs = [sp for sp in _FIELD_KEY_SPECS if sp[0] in g2_df.columns and pd.to_numeric(g2_df[sp[0]], errors="coerce").notna().sum() >= 10]
+    g2_c = g2_df[g2_df[sp_col].fillna("").astype(str).str.strip().str.lower() != "packera sp. nov."].copy()
+    has_lith_c = "sgmc_lithology_class" in g2_c.columns
+    if has_lith_c:
+        l_norm = g2_c["sgmc_lithology_class"].fillna("").astype(str).str.strip().str.lower().str.replace(" ", "_", regex=False)
+        mapped_m = ~l_norm.isin(_INVALID_LITH_SET)
+        g2_c["_sgmc_azonal_pct"] = np.where(mapped_m, np.where(l_norm.isin(_AZONAL_LITH_SET), 100.0, 0.0), np.nan)
+    avail_specs = [sp for sp in _FIELD_KEY_SPECS if sp[0] in g2_c.columns and pd.to_numeric(g2_c[sp[0]], errors="coerce").notna().sum() >= 10]
     if not avail_specs:
         ax.text(0.5, 0.5, "No diagnostic multi-organ trait columns populated", ha="center", va="center", transform=ax.transAxes, fontsize=10.2, color="#64748B")
         ax.set_title("C. Multi-Organ Diagnostic Character Matrix", fontsize=11.4, fontweight="bold", loc="left")
         return
 
-    taxa_all = [s for s in sp_order if (g2_df[sp_col] == s).any()] or sorted(g2_df[sp_col].dropna().astype(str).unique())
+    taxa_all = [s for s in sp_order if (g2_c[sp_col] == s).any()] or sorted(g2_c[sp_col].dropna().astype(str).unique())
     raw_mat = np.full((len(taxa_all), len(avail_specs)), np.nan, dtype=float)
     z_mat = np.full_like(raw_mat, np.nan)
     for j, (col_nm, _, _) in enumerate(avail_specs):
-        v_all = pd.to_numeric(g2_df[col_nm], errors="coerce")
-        if col_nm == "soil_ca_mg_molar_ratio":
-            v_all = np.log10(v_all.where(v_all > 0))
+        v_all = pd.to_numeric(g2_c[col_nm], errors="coerce")
         for i, sp in enumerate(taxa_all):
-            vals = v_all[g2_df[sp_col] == sp].dropna().to_numpy(dtype=float)
-            if len(vals) >= 2:
+            vals = v_all[g2_c[sp_col] == sp].dropna().to_numpy(dtype=float)
+            if col_nm == "_sgmc_azonal_pct":
+                if len(vals) >= 3:
+                    raw_mat[i, j] = float(np.nanmean(vals))
+            elif len(vals) >= 2:
                 raw_mat[i, j] = float(np.nanmedian(vals))
         col_fin = raw_mat[:, j]
         if np.sum(np.isfinite(col_fin)) >= 2 and float(np.nanstd(col_fin)) > 1e-8:
@@ -257,8 +272,7 @@ def _draw_panel_c_visual_field_key(ax: Any, g2_df: pd.DataFrame, sp_order: Seque
         for j, (col_nm, _, fmt_s) in enumerate(avail_specs):
             rv, zv = raw_mat[i, j], z_mat[i, j]
             if np.isfinite(rv):
-                disp_v = (10.0**rv) if col_nm == "soil_ca_mg_molar_ratio" else rv
-                cell_txt = fmt_s.format(disp_v)
+                cell_txt = fmt_s.format(rv)
                 if cell_txt in {"-0.0", "-0.00"}:
                     cell_txt = cell_txt[1:]
                 txt_col = "white" if (np.isfinite(zv) and abs(zv) > 1.25) else "#0F172A"
@@ -281,7 +295,9 @@ def _draw_panel_c_visual_field_key(ax: Any, g2_df: pd.DataFrame, sp_order: Seque
     ax.tick_params(which="minor", bottom=False, left=False)
     for sp_edge in ax.spines.values():
         sp_edge.set_visible(False)
-    ax.set_title("C. Multi-Organ Diagnostic Character Matrix (Cell = Species Median, Fill = Z-Score, Hatched = N/A)", fontsize=11.4, fontweight="bold", loc="left")
+    n_red_s = int(g2_c["is_sensitive_locality"].apply(_parse_bool_val).sum()) if "is_sensitive_locality" in g2_c.columns else 0
+    red_note = f"; {n_red_s} SERNEC sensitive localities redacted" if n_red_s > 0 else ""
+    ax.set_title(f"C. Multi-Organ Diagnostic Character Matrix (Cell = Median / SGMC Azonal %, Fill = Z-Score, Hatched = N/A{red_note})", fontsize=11.0, fontweight="bold", loc="left")
 
 
 def render_monograph_eastern_na_synthesis_png(

@@ -89,23 +89,7 @@ resolve_continuous_shoot_index_r <- function(df) {
   pop_pen <- if (is.finite(s_sd) && s_sd >= 0.12) diag(c(0.0, 0.25, 1.00)) else diag(c(0.0, 25.0, 50.0))
   B_global <- tryCatch(solve(crossprod(Zf) + pop_pen, crossprod(Zf, Yf)),
     error = function(e) rbind(colMeans(Y_mat[idx_g, , drop = FALSE], na.rm = TRUE), matrix(0.0, 2L, q)))
-  by_tax <- list()
-  valid_sp <- !is.na(sp_vec) & nzchar(sp_vec) & !grepl("^(indet|sp\\.?|unknown|unassigned)$", sp_vec, ignore.case = TRUE)
-  u_sp <- unique(sp_vec[idx_g[valid_sp[idx_g]]])
-  if (length(u_sp) >= 1L) {
-    shoot_sp <- vapply(grp_l, function(gi) { g_ok <- gi[fit_mask[gi] & valid_sp[gi]]; if (length(g_ok) >= 2L) sp_vec[g_ok[1L]] else "" }, character(1L))
-    for (tx in u_sp) {
-      n_multi_k <- sum(shoot_sp == tx); ik <- idx_g[sp_vec[idx_g] == tx]
-      if (n_multi_k < 1L || length(ik) < 3L) next
-      sw_k <- sw_all[ik]; Zk <- Z_all[ik, , drop = FALSE] * sw_k; Yk <- Y_mat[ik, , drop = FALSE] * sw_k
-      sd_k <- stats::sd(s_dev[ik], na.rm = TRUE)
-      pen_k <- if (is.finite(sd_k) && sd_k >= 0.10) diag(c(0.0, 0.25, 1.00)) else diag(c(0.0, 25.0, 50.0))
-      B_k_hat <- tryCatch(solve(crossprod(Zk) + pen_k, crossprod(Zk, Yk) + pen_k %*% B_global), error = function(e) B_global)
-      w_k <- if (n_multi_k >= as.integer(shrink_n0)) 1.0 else as.numeric(n_multi_k) / (as.numeric(n_multi_k) + shrink_n0)
-      by_tax[[tx]] <- w_k * B_k_hat + (1.0 - w_k) * B_global
-    }
-  }
-  list(B_global = B_global, by_taxon = by_tax)
+  list(B_global = B_global, by_taxon = list())
 }
 
 fit_apply_step03_ontogenetic_reaction_norms <- function(closed_leaf_df, specimen_df, sym_names = NULL) {
@@ -191,7 +175,7 @@ fit_apply_step03_ontogenetic_reaction_norms <- function(closed_leaf_df, specimen
   pop_sc <- .fit_taxon_stratified_b_pop_s03(Z_all, Y_sc, s_dev, fit_m, sp_leaf, grp_l, sw_all, shrink_n0 = 15.0)
   pop_h <- if (n_h_cols >= 1L && sum(fit_m & has_harm) >= 3L) .fit_taxon_stratified_b_pop_s03(Z_all, Y_harm, s_dev, fit_m & has_harm, sp_leaf, grp_l, sw_all, shrink_n0 = 15.0) else NULL
   pop_e <- if (n_ect_cols >= 1L && sum(fit_m & has_ect_row) >= 3L) .fit_taxon_stratified_b_pop_s03(Z_all, E_mat, s_dev, fit_m & has_ect_row, sp_leaf, grp_l, sw_all, shrink_n0 = 15.0) else NULL
-  get_b <- function(pop_obj, tx) if (is.null(pop_obj)) NULL else if (nzchar(tx) && !is.null(pop_obj$by_taxon[[tx]])) pop_obj$by_taxon[[tx]] else pop_obj$B_global
+  get_b <- function(pop_obj, tx = "") if (is.null(pop_obj)) NULL else pop_obj$B_global
 
   # Empirical-variance (MoM/REML) shrinkage ratios Lambda = diag(lam0, lam1, lam2) from multi-leaf shoots
   lam0 <- 0.55; lam1 <- 1.50; lam2 <- 3.50
@@ -218,7 +202,7 @@ fit_apply_step03_ontogenetic_reaction_norms <- function(closed_leaf_df, specimen
       tau2 <- mean(apply(m_j, 2L, stats::var, na.rm = TRUE), na.rm = TRUE) - sig2_hat * inv_m[row_j]
       if (is.finite(tau2) && tau2 > 1e-4) pmin(hi, pmax(lo, sig2_hat / tau2)) else fb
     }
-    lam0 <- est_lam(1L, 0.25, 4.00, 0.55); lam1 <- est_lam(2L, 0.35, 6.00, 1.50); lam2 <- est_lam(3L, 0.75, 10.00, 3.50)
+    lam0 <- est_lam(1L, 0.02, 4.00, 0.55); lam1 <- est_lam(2L, 0.02, 6.00, 1.50); lam2 <- est_lam(3L, 0.05, 10.00, 3.50)
   }
   Lambda <- diag(c(lam0, lam1, lam2))
   lz_l <- if ("leaf_zone" %in% names(closed_leaf_df)) tolower(trimws(as.character(closed_leaf_df$leaf_zone))) else rep("basal", n_leaf)

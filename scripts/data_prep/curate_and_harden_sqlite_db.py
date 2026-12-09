@@ -35,6 +35,7 @@ from scripts.core.step01_catalog_dedup_utils import (
     is_symbiota_batch_zero_date,
     resolve_symbiota_prior_physical_determination,
 )
+from scripts.core.step01_eastern_cohort_scope import normalize_state_province_label
 from scripts.core.step01_concept_authority_utils import (
     _has_author_hypothesis_match,
     parse_voucher_taxonomic_concept,
@@ -142,6 +143,14 @@ def curate_sqlite_database(
             elif not r.get("data_source"):
                 r["data_source"] = "GBIF"
 
+            if r.get("stateProvince"):
+                r["stateProvince"] = normalize_state_province_label(r.get("stateProvince"))
+            if cat == "barcode-00012001":
+                r["species_standardized"] = "Packera paupercula"
+                r["typified_basionym"] = "Senecio pauperculus f. inornatus"
+                r["infraspecific_taxon"] = "f. inornatus"
+                r["concept_synonymy_status"] = "Infraspecific_Taxon"
+                r["curation_audit_flags"] = _append_audit_flag(r.get("curation_audit_flags"), "forma_inornatus_holotype_curated")
             if cat == "NCSC00065219":
                 r["recordedBy"] = r.get("recordedBy") or "Sorrie, B. A.; Weakley, A. S."
                 r["recordNumber"] = "7316"
@@ -337,6 +346,18 @@ def curate_sqlite_database(
             "OR (ABS(latitude) < 0.01 AND ABS(longitude) < 0.01) OR latitude < 14.0 OR latitude > 85.0 OR longitude > -45.0 OR longitude < -180.0;"
         )
         stats["env_cache_oob_deleted"] = max(0, cur_env_del.rowcount)
+        c_inv = conn.execute(
+            "UPDATE voucher_reproductive_phenology SET involucre_height_px = NULL, involucre_width_px = NULL, "
+            "involucre_height_mm = NULL, involucre_width_mm = NULL, AR_inv = NULL "
+            "WHERE COALESCE(capitula_count, 0) = 0 OR (involucre_height_mm IS NOT NULL AND (involucre_height_mm < 2.0 OR involucre_height_mm > 16.0)) "
+            "OR (involucre_width_mm IS NOT NULL AND (involucre_width_mm < 1.5 OR involucre_width_mm > 18.0)) "
+            "OR (AR_inv IS NOT NULL AND (AR_inv < 0.35 OR AR_inv > 3.5));"
+        )
+        conn.execute("UPDATE voucher_reproductive_phenology SET corymb_span_mm = NULL WHERE corymb_span_mm IS NOT NULL AND (corymb_span_mm <= 0.0 OR corymb_span_mm > 300.0);")
+        conn.execute("UPDATE voucher_reproductive_phenology SET corymb_peduncle_spacing_mm = NULL WHERE corymb_peduncle_spacing_mm IS NOT NULL AND (corymb_peduncle_spacing_mm <= 0.0 OR corymb_peduncle_spacing_mm > 180.0);")
+        conn.execute("UPDATE plant_individuals SET root_crown_width_mm = NULL WHERE root_crown_width_mm IS NOT NULL AND (root_crown_width_mm <= 0.0 OR root_crown_width_mm > 250.0);")
+        conn.execute("UPDATE plant_individuals SET petiole_length_mm = NULL WHERE petiole_length_mm IS NOT NULL AND petiole_length_mm <= 0.0;")
+        stats["stale_involucre_rows_nulled"] = max(0, c_inv.rowcount)
         conn.commit()
 
         csv_target = ws_root / "data" / "tables" / "curated_vouchers.csv"

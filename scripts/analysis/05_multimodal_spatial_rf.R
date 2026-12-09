@@ -162,7 +162,7 @@ write_csv_atomic <- function(df, target_path, demo = FALSE) {
 }
 
 .split_step05_cv_domain_vars <- function(cv_cand_vars) {
-  clim_cand_cv <- intersect(grep("^(bio[0-9]*_|summer_moisture_|maritime_continentality_|delta_doy|doy|hopkins_)", cv_cand_vars, value = TRUE, ignore.case = TRUE), cv_cand_vars)
+  clim_cand_cv <- intersect(grep("^(bio[0-9]+($|_)|summer_moisture_|maritime_continentality_|delta_doy|doy|hopkins_)", cv_cand_vars, value = TRUE, ignore.case = TRUE), cv_cand_vars)
   topo_cand_cv <- setdiff(intersect(grep("^(topo_|elevation($|_)|elev_)", cv_cand_vars, value = TRUE, ignore.case = TRUE), cv_cand_vars), clim_cand_cv)
   edaph_cand_cv <- setdiff(cv_cand_vars, unique(c(clim_cand_cv, topo_cand_cv)))
   list(clim_vars = clim_cand_cv, topo_vars = topo_cand_cv, edaph_vars = edaph_cand_cv)
@@ -430,7 +430,7 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   sp_mod_v <- stats::na.omit(trimws(as.character(geo_vdf$species_standardized)))
   sp_mod_v <- sp_mod_v[nzchar(sp_mod_v) & tolower(sp_mod_v) != "packera sp. nov."]
   ftx <- if (!is.null(opts$focal_taxon) && nzchar(trimws(opts$focal_taxon))) standardize_packera_taxon(opts$focal_taxon) else if (length(sp_mod_v) > 0L) names(sort(table(sp_mod_v), decreasing = TRUE))[1L] else "Packera_Focal_Taxon"
-  sdm_res <- if (!skip_f) tryCatch(fit_and_project_maxent_sdm_maps(geo_vdf, srf, opts$env_dir, sdm_dir, kept_rf, psel$primary_clim_vars, psel$primary_edaph_vars, ftx, is_intra, dm, out_sdm_plot = opts$sdm_plot), error = function(e) { warning("Step 05 SDM warning: ", e$message); NULL }) else NULL
+  sdm_res <- tryCatch(fit_and_project_maxent_sdm_maps(geo_vdf, srf, opts$env_dir, sdm_dir, kept_rf, psel$primary_clim_vars, psel$primary_edaph_vars, ftx, is_intra, dm, out_sdm_plot = opts$sdm_plot), error = function(e) { warning("Step 05 SDM warning: ", e$message); NULL })
 
   .pm <- function(pdf, cols) { if (!is.data.frame(pdf) || nrow(pdf) == 0L) return(NA_real_); for (cc in intersect(cols, names(pdf))) { v <- suppressWarnings(as.numeric(pdf[[cc]])); v <- v[is.finite(v)]; if (length(v) > 0L) return(round(mean(v), 4)) }; NA_real_ }
   oob_o <- if (!is.null(srf$OOB_Accuracy) && is.finite(srf$OOB_Accuracy)) round(as.numeric(srf$OOB_Accuracy), 4) else NA_real_

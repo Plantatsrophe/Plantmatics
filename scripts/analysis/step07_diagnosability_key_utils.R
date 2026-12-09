@@ -171,7 +171,7 @@ assign_stage06_candidate_lineages <- function(df, min_n = 5L) {
 select_stage06_morph_features <- function(df, lineage_vec = NULL) {
   pc_cols <- utils::head(grep("^PC[0-9]+$", names(df), value = TRUE), 6L)
   ect_cols <- intersect(c("ECT_PC1", "ECT_PC2", "ECT_PC3", "ect_lobe_complexity"), names(df))
-  sparse_organ_cols <- c("log1p_capitulum_count", "phyllary_tip_melanism_l", "corymb_peduncle_spacing_mm", "root_spread_ar", "stolon_bridge_score")
+  sparse_organ_cols <- c("log1p_capitulum_count", "phyllary_tip_melanism_l", "corymb_peduncle_spacing_mm", "root_spread_ar", "stolon_bridge_score", "vest_wool_whiteness_idx", "vest_white_wool_frac", "axil_wool_gabor_aniso", "axil_wool_glcm_contrast", "abaxial_cie_l_sheet_delta")
   arch_cols <- intersect(c("aspect_ratio", "solidity", "dissection_index", "basal_cordate_index", "terminal_lobe_area_frac", "margin_serration_index", "margin_tooth_acuteness", "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm", "auriculate_clasping_score", "heteroblasty_ect_distance", "base_angle_deg", "apex_angle_deg", "lamina_curvature", "petiole_to_blade_ratio", sparse_organ_cols), names(df))
   cand <- unique(c(pc_cols, ect_cols, arch_cols)); hi_cov_cols <- c("auriculate_clasping_score", "heteroblasty_ect_distance")
   use_mask <- if (!is.null(lineage_vec) && sum(!is.na(lineage_vec)) >= 12L) !is.na(lineage_vec) else rep(TRUE, nrow(df))
@@ -218,8 +218,9 @@ run_candidate_lineage_oof_cda <- function(df, lineage_vec, morph_cols = NULL, se
   tier_v <- if ("determiner_tier" %in% names(df)) .nz_s06d(df$determiner_tier) else rep("Tier_2_Silver", n)
   is_type_v <- if ("is_type_specimen" %in% names(df)) (!is.na(df$is_type_specimen) & as.logical(df$is_type_specimen)) else rep(FALSE, n)
   is_basal_v <- if ("morph_tier_source" %in% names(df)) !(.nz_s06d(df$morph_tier_source) %in% c("Cauline_Only_Fallback", "Transitional_Passive")) else rep(TRUE, n)
-  train_mask <- !is.na(lineage_vec) & is_basal_v & (tier_v %in% c("Tier_0_Type", "Tier_1_Gold", "Tier_2_Silver") | is_type_v)
-  for (g in valid_lin) if (sum(train_mask & lineage_vec == g, na.rm = TRUE) < 8L) train_mask[!is.na(lineage_vec) & lineage_vec == g & is_basal_v] <- TRUE
+  is_co_bad <- if ("is_contour_outlier" %in% names(df)) (!is.na(df$is_contour_outlier) & as.logical(df$is_contour_outlier) & !is_type_v) else rep(FALSE, n)
+  train_mask <- !is.na(lineage_vec) & is_basal_v & !is_co_bad & (tier_v %in% c("Tier_0_Type", "Tier_1_Gold", "Tier_2_Silver") | is_type_v)
+  for (g in valid_lin) if (sum(train_mask & lineage_vec == g, na.rm = TRUE) < 8L) train_mask[!is.na(lineage_vec) & lineage_vec == g & is_basal_v & !is_co_bad] <- TRUE
   lat_v <- if ("decimalLatitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLatitude)) else rep(NA_real_, n)
   lon_v <- if ("decimalLongitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLongitude)) else rep(NA_real_, n)
   st_v <- if ("stateProvince" %in% names(df)) .nz_s06d(df$stateProvince) else rep("UNK", n)
@@ -236,7 +237,7 @@ run_candidate_lineage_oof_cda <- function(df, lineage_vec, morph_cols = NULL, se
       single_deme_lin <- c(single_deme_lin, g); fold_assign[loc_g] <- 0L
     }
   }
-  phot_cols <- intersect(c("blade_cie_l_median", "blade_cie_a_median", "blade_cie_b_median", "phyllary_tip_melanism_l"), morph_cols)
+  phot_cols <- intersect(c("blade_cie_l_median", "blade_cie_a_median", "blade_cie_b_median", "phyllary_tip_melanism_l", "abaxial_cie_l_sheet_delta"), morph_cols)
   center_phot_fold <- function(X_tr_m, inst_tr, X_te_m, inst_te) {
     if (length(phot_cols) == 0L || !any(nzchar(inst_tr))) return(list(tr = X_tr_m, te = X_te_m))
     for (pc in intersect(phot_cols, colnames(X_tr_m))) {
@@ -305,8 +306,8 @@ run_candidate_lineage_oof_cda <- function(df, lineage_vec, morph_cols = NULL, se
   B_cov <- stats::cov(mdl_full$mu); eig_c <- tryCatch(eigen(mdl_full$Sigma_inv %*% B_cov), error = function(e) NULL)
   cv1 <- rep(NA_real_, n); cv2 <- rep(NA_real_, n)
   if (!is.null(eig_c)) {
-    V_re <- Re(eig_c$vectors); cv1 <- as.numeric(X_all_s %*% V_re[, 1L]); cv1[!is_basal_v] <- NA_real_
-    cv2 <- if (ncol(V_re) >= 2L && G >= 3L) as.numeric(X_all_s %*% V_re[, 2L]) else as.numeric(X_all_s[, 1L]); cv2[!is_basal_v] <- NA_real_
+    V_re <- Re(eig_c$vectors); cv1 <- as.numeric(X_all_s %*% V_re[, 1L]); cv1[!is_basal_v | is_co_bad] <- NA_real_
+    cv2 <- if (ncol(V_re) >= 2L && G >= 3L) as.numeric(X_all_s %*% V_re[, 2L]) else as.numeric(X_all_s[, 1L]); cv2[!is_basal_v | is_co_bad] <- NA_real_
   }
 
   # Out-of-fold Mondrian conformal singleton separation & regime-aware pairwise tests
@@ -412,7 +413,7 @@ build_dichotomous_key_table <- function(df, lineage_vec) {
   is_bas_k <- if ("morph_tier_source" %in% names(df)) !(.nz_s06d(df$morph_tier_source) %in% c("Cauline_Only_Fallback", "Transitional_Passive")) else rep(TRUE, nrow(df))
   non_bas_tr <- c("involucre_height_mm", "corymb_peduncle_spacing_mm", "corymb_span_mm", "plant_height_cm", "auriculate_clasping_score", "heteroblasty_ect_distance", "capitula_count", "phyllary_tip_melanism_l", "root_spread_ar", "stolon_bridge_score")
   mm_traits <- c("blade_length_mm", "blade_width_mm", "petiole_length_mm", "involucre_height_mm", "corymb_peduncle_spacing_mm", "corymb_span_mm", "plant_height_cm")
-  ratio_traits <- c("aspect_ratio", "petiole_to_blade_ratio", "solidity", "dissection_index", "basal_cordate_index", "terminal_lobe_area_frac", "base_angle_deg", "apex_angle_deg", "margin_serration_index", "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm", "auriculate_clasping_score", "heteroblasty_ect_distance", "capitula_count", "phyllary_tip_melanism_l", "root_spread_ar", "stolon_bridge_score")
+  ratio_traits <- c("aspect_ratio", "petiole_to_blade_ratio", "solidity", "dissection_index", "basal_cordate_index", "terminal_lobe_area_frac", "base_angle_deg", "apex_angle_deg", "margin_serration_index", "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm", "auriculate_clasping_score", "heteroblasty_ect_distance", "capitula_count", "phyllary_tip_melanism_l", "root_spread_ar", "stolon_bridge_score", "vest_wool_whiteness_idx", "vest_white_wool_frac", "axil_wool_gabor_aniso", "axil_wool_glcm_contrast", "abaxial_cie_l_sheet_delta")
   cand_t <- intersect(c(mm_traits, ratio_traits), names(df)); rows_k <- list()
   for (tr in cand_t) {
     v <- suppressWarnings(as.numeric(df[[tr]])); if (!(tr %in% non_bas_tr)) v[!is_bas_k] <- NA_real_

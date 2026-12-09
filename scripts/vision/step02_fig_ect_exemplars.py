@@ -167,7 +167,7 @@ def filter_canonical_cauline_exemplar_pool(cauline_df: pd.DataFrame, basal_df: O
     out = cauline_df[(conf >= 0.72) & (pbr.isna() | (pbr <= 0.25)) & (dcr.isna() | (dcr >= 0.24)) & (cyr.isna() | (cyr <= 0.70)) & (caps.isna() | (caps > 0)) & not_cordate_basal].copy()
     if len(out) == 0:
         # Tier 2 fallback: confident elevated cauline leaves (handles subpetiolate stem leaves without basal fallback)
-        out = cauline_df[(conf >= 0.65) & (dcr.isna() | (dcr >= 0.20)) & (cyr.isna() | (cyr <= 0.75)) & not_cordate_basal].copy()
+        out = cauline_df[(conf >= 0.65) & (pbr.isna() | (pbr <= 0.28)) & (dcr.isna() | (dcr >= 0.20)) & (cyr.isna() | (cyr <= 0.75)) & not_cordate_basal].copy()
     if len(out) >= 3 and "leaf_zone_confidence" in out.columns:
         hi = out[_col_s(out, "leaf_zone_confidence", 1.0) >= 0.76]
         out = hi if len(hi) >= 2 else out

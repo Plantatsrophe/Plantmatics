@@ -91,8 +91,8 @@ def _apply_eb_visual_offsets(X: np.ndarray, inst: np.ndarray, offsets: Dict[int,
     return X_out
 
 
-def _tempered_sample_weights(y_int: np.ndarray, base_w: np.ndarray, n_classes: int, alpha: float = 0.50) -> np.ndarray:
-    """Scale sample weights so class total mass follows n_k^alpha (alpha=0.50 sqrt tempering)."""
+def _tempered_sample_weights(y_int: np.ndarray, base_w: np.ndarray, n_classes: int, alpha: float = 0.25) -> np.ndarray:
+    """Scale sample weights so class total mass follows bounded n_k^alpha (max 5:1 class-mass ratio)."""
     w = np.where(np.isfinite(base_w) & (base_w > 0.0), base_w, 1.0).astype(np.float64)
     out = w.copy()
     counts = np.bincount(y_int, minlength=n_classes).astype(np.float64)
@@ -101,6 +101,8 @@ def _tempered_sample_weights(y_int: np.ndarray, base_w: np.ndarray, n_classes: i
     if int(np.sum(pos)) < 2:
         return out
     tgt = np.where(pos, np.power(np.maximum(counts, 1.0), float(alpha)), 0.0)
+    if float(alpha) > 0.0 and float(np.max(tgt)) > 0.0:
+        tgt = np.where(pos, np.maximum(tgt, float(np.max(tgt)) / 5.0), 0.0)
     tgt *= float(np.sum(w)) / max(float(np.sum(tgt)), 1e-12)
     for k in range(n_classes):
         if counts[k] > 0 and w_sums[k] > 1e-12:
@@ -241,7 +243,7 @@ def run_classify_mode(args: argparse.Namespace) -> None:
     eb_already_applied = bool(meta.get("eb_already_applied", False))
     vis_idx = [] if eb_already_applied else [i for i, c in enumerate(feat_cols) if c in vis_cols_set]
     core_vis_idx = [] if eb_already_applied else [i for i, c in enumerate(core_cols) if c in vis_cols_set]
-    alpha = float(meta.get("prior_alpha", 0.50))
+    alpha = min(float(meta.get("prior_alpha", 0.25)), 0.25)
     seed = int(meta.get("seed", 42))
     blend_w = float(meta.get("hgb_blend_weight", 0.65))
     rare_n_max = int(meta.get("rare_taxon_n_max", 100))

@@ -55,6 +55,9 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     eco_tok <- gsub("_+", "_", gsub("[^A-Za-z0-9_]+", "_", dom_min))
     eco_tok <- sub("^_|_$", "", eco_tok)
     if (nchar(eco_tok) > 36L) eco_tok <- sub("_[^_]*$", "", substr(eco_tok, 1L, 36L))
+    if (grepl("^(North|South|East|West|Northeast|Northwest|Southeast|Southwest)(ern)?_", eco_tok, ignore.case = TRUE)) {
+      return(sprintf("%s_Disjunct", eco_tok))
+    }
     return(sprintf("%s_%s_Disjunct", card_tok, eco_tok))
   }
   sprintf("%s_Disjunct_Sector", card_tok)

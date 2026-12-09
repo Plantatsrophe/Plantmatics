@@ -404,6 +404,26 @@ cat("BACKBONE_PHYTOP_CONTAINMENT_ROGUE_OK\\n")
                 self.assertEqual(mv_row[:4], ("Packera dubia", "Packera dubia", "Packera dubia", "MO:Packera dubia+Packera schweinitziana"))
                 self.assertAlmostEqual(float(mv_row[4]), 0.21, places=4); self.assertAlmostEqual(float(mv_row[5]), 0.08, places=4)
 
+    def test_backbone_colonless_astral_tips_and_partial_plastome_filter(self) -> None:
+        from scripts.data_prep.step06_rad_paraloss_homology import _backbone_tip_canons, _score_sample_against_refs
+        with tempfile.TemporaryDirectory() as td:
+            gd = Path(td)
+            (gd / "public_nuclear_backbone").mkdir()
+            (gd / "public_nuclear_backbone" / "public_packera_MO_Astral_lpp.tre").write_text("((Packera_dubia,Packera_aurea):1.5,Packera_obovata);\n", encoding="utf-8")
+            tips = _backbone_tip_canons(gd)
+            self.assertTrue({"packera dubia", "packera aurea", "packera obovata"}.issubset(tips))
+            rng = np.random.default_rng(77)
+            q_km = frozenset("".join(rng.choice(list("ACGT"), size=13).tolist()) for _ in range(120))
+            full_ref = q_km | frozenset("".join(rng.choice(list("ACGT"), size=13).tolist()) for _ in range(85000))
+            part_ref = frozenset(list(q_km)[:60]) | frozenset("".join(rng.choice(list("ACGT"), size=13).tolist()) for _ in range(500))
+            q_str = "NNNN".join("".join(rng.choice(list("ACGT"), size=50).tolist()) for _ in range(4))
+            # Verify partial <50k ref is excluded when >=80k complete plastome exists
+            q_seq = "".join(rng.choice(list("ACGT"), size=200).tolist())
+            km_q = frozenset(q_seq[i : i + 13] for i in range(len(q_seq) - 12))
+            res = _score_sample_against_refs(("Packera dubia", "S1", q_seq, [("Packera cymbalaria", "packera cymbalaria", km_q), ("Packera aurea", "packera aurea", km_q | full_ref)], "plastome_13mer"))
+            self.assertIsNotNone(res)
+            self.assertEqual(res["nearest_backbone_sister"], "Packera aurea")
+
 
 if __name__ == "__main__":
     unittest.main()

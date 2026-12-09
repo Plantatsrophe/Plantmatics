@@ -63,6 +63,14 @@ sep_w <- select_stage06_separating_eco_axes(df_wet, lin_w, key_df = key_w)
 oof_w <- run_candidate_lineage_oof_cda(df_wet, lin_w, c("PC1", "PC2", "aspect_ratio", "solidity"))
 if (!skip_figs) render_lineage_diagnosability_png(df_wet, lin_w, oof_w, key_w, "Packera crawfordii", out_png, sep_axes_res = sep_w)
 
+# 2b. Stage 6 contour-outlier suppression in passive CV1/CV2 & G=3 2D outlier clipping
+df_g3 <- rbind(df_wet, transform(df_wet[1:12, ], catalogNumber = sprintf("CR_C%02d", 1:12), PC1 = rnorm(12L, 0.0, 0.3), PC2 = rnorm(12L, 2.5, 0.3)))
+df_g3$is_contour_outlier <- c(TRUE, rep(FALSE, nrow(df_g3) - 1L))
+df_g3$PC1[1L] <- 99.0; df_g3$PC2[1L] <- -88.0
+lin_g3 <- c(lin_w, rep("Third_Lineage_C", 12L))
+oof_g3 <- run_candidate_lineage_oof_cda(df_g3, lin_g3, c("PC1", "PC2", "aspect_ratio", "solidity"))
+g3_out_cv_na <- is.na(oof_g3$cv1[1L]) && is.na(oof_g3$cv2[1L]) && all(is.finite(oof_g3$cv1[-1L]))
+
 lbl_clean <- .clean_regime_lbl(c("Ecotype_1_lithic_outcrop_index_Low", "Ecotype_2_lithic_outcrop_index_High"))
 
 df_serp <- data.frame(
@@ -111,6 +119,12 @@ df_null <- data.frame(PC1 = rnorm(n_c), PC2 = rnorm(n_c), log_blade_width_mm = r
 d_pass <- evaluate_step07_contrast_morph_diagnosability(df_sep, list(morph_coord_cols = c("PC1", "PC2"), morph_X = as.matrix(df_sep[, 1:2])), ia, ib, spatial_deme_vec = dms, n_perm = 199L, seed = 42L)
 d_fail <- evaluate_step07_contrast_morph_diagnosability(df_null, list(morph_coord_cols = c("PC1", "PC2"), morph_X = as.matrix(df_null[, 1:2])), ia, ib, spatial_deme_vec = dms, n_perm = 199L, seed = 42L)
 
+# 4b. Intraspecific gdi outgroup filter, state-gated projection, & MST cardinal prefix dedup
+gdi_f_out <- filter_intraspecific_gdi_vec_r(data.frame(coalescent_gdi = c(0.85, 0.85, 0.42), nearest_tree_sister_taxon = c("Packera anonyma", "Packera anonyma", "Packera dubia_sub1"), stringsAsFactors = FALSE), c("L1", "L2", "L2"), "Packera dubia")
+proj_st <- assign_state_gated_projected_lineages_r(data.frame(stateProvince = c("FL", "NC", "VA", "FL"), stringsAsFactors = FALSE), c("FL_Core", "NC_Core", NA_character_, NA_character_), c(NA, NA, "FL_Core", "FL_Core"))
+if (!exists(".resolve_dynamic_disjunct_sector_label", mode = "function")) source("scripts/analysis/step05_mst_disjunction_utils.R")
+mst_lbl_dedup <- .resolve_dynamic_disjunct_sector_label(43.0, -88.0, 35.0, -80.0, "Southeastern_Wisconsin_Till_Plains", "Piedmont")
+
 jsonlite::write_json(list(
   ss_lineage = lin_ss$ss_lineage, dd_valid = as.character(lin_dd$valid_lineages),
   sep_axes = sep_w$axes, sep_source = sep_w$source,
@@ -124,7 +138,11 @@ jsonlite::write_json(list(
   d2_tie = as.numeric(d2_tie), d1_tie = as.numeric(d1_tie),
   kt6_corymb = isTRUE(kt6$has_non_overlapping_iqr[kt6$trait_name == "corymb_span_mm"]), kt6_blade = isTRUE(kt6$has_non_overlapping_iqr[kt6$trait_name == "blade_width_mm"]),
   het_ratio_ok = mean(diag(s_map[["Packera serpenticola"]])) > 2.0 * mean(diag(s_map[["Packera paupercula"]])),
-  d_pass_ok = isTRUE(d_pass$pass) && d_pass$cv_auc >= 0.85 && d_pass$perm_p < 0.01 && !isTRUE(d_fail$pass)
+  d_pass_ok = isTRUE(d_pass$pass) && d_pass$cv_auc >= 0.85 && d_pass$perm_p < 0.01 && !isTRUE(d_fail$pass),
+  g3_out_cv_na = isTRUE(g3_out_cv_na),
+  gdi_outgroup_masked = is.na(gdi_f_out[1L]) && is.na(gdi_f_out[2L]) && abs(gdi_f_out[3L] - 0.42) < 1e-6,
+  proj_state_gated = identical(proj_st, c("FL_Core", "NC_Core", "Unassigned", "Projected_FL_Core")),
+  mst_lbl_dedup = mst_lbl_dedup
 ), out_json, auto_unbox = TRUE)
 """
 
@@ -160,7 +178,8 @@ class TestStep07Stage6DynamicDiagnosability(unittest.TestCase):
             self.assertEqual((res["nc_mfb_rank"], res["nc_noise_rank"], res["nc_corrob_rank"]),
                              ("Continuous_Intraspecific_Variant", "Continuous_Intraspecific_Variant", "Ecotype_Pending_Genomics"))
             self.assertTrue(np.isfinite(res["d2_tie"]) and 0.0 <= float(res["d2_tie"]) <= 1.0 and np.isfinite(res["d1_tie"]) and 0.0 <= float(res["d1_tie"]) <= 1.0)
-            self.assertTrue(not bool(res["kt6_corymb"]) and bool(res["kt6_blade"]) and bool(res["het_ratio_ok"]) and bool(res["d_pass_ok"]))
+            self.assertTrue(not bool(res["kt6_corymb"]) and bool(res["kt6_blade"]) and bool(res["het_ratio_ok"]) and bool(res["d_pass_ok"]) and bool(res["g3_out_cv_na"]))
+            self.assertTrue(bool(res["gdi_outgroup_masked"]) and bool(res["proj_state_gated"]) and res["mst_lbl_dedup"] == "Southeastern_Wisconsin_Till_Plains_Disjunct")
 
 
 if __name__ == "__main__":

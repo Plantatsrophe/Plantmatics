@@ -209,8 +209,9 @@ compute_spatial_rf_mems <- function(df, env_vars, n_trees = 500, intraspecific_m
 
   has_edaph_v <- any(grepl("^(fine_|topo_|ilr_|ssurgo_|solus_|lithic_outcrop_|wetland_seepage_|soil_)", env_vars, ignore.case = TRUE))
   fe <- if (exists("is_fine_edaphic_type_or_anchor_eligible", mode = "function")) is_fine_edaphic_type_or_anchor_eligible(df, 2000.0, 50000.0) else list(edaphic_ok = rep(TRUE, n), clim_ok = rep(TRUE, n), is_open_hyb = rep(FALSE, n), is_quarantined_type = rep(FALSE, n))
-  elig_c <- if ("is_training_eligible_coord" %in% names(df)) as.logical(df$is_training_eligible_coord) else rep(TRUE, n); elig_c[is.na(elig_c)] <- FALSE
-  elig_c <- elig_c & (if (has_edaph_v) fe$edaphic_ok else fe$clim_ok) & has_geo
+  elig_tr <- if ("is_training_eligible_coord" %in% names(df)) as.logical(df$is_training_eligible_coord) else rep(TRUE, n); elig_tr[is.na(elig_tr)] <- FALSE
+  elig_clim_base <- elig_tr & fe$clim_ok & has_geo
+  elig_c <- elig_tr & (if (has_edaph_v) fe$edaphic_ok else fe$clim_ok) & has_geo
   elig_e <- if ("is_edaphic_eligible_coord" %in% names(df)) as.logical(df$is_edaphic_eligible_coord) else if (exists("is_micro_scale_coord_eligible", mode = "function")) is_micro_scale_coord_eligible(df, 1000.0) else elig_c
   elig_e[is.na(elig_e)] <- FALSE; elig_e <- elig_e & fe$edaphic_ok
   det_t <- if (exists(".standardize_determiner_tier_vec", mode = "function")) .standardize_determiner_tier_vec(df) else if ("determiner_tier" %in% names(df)) as.character(df$determiner_tier) else rep("Tier_2_Silver", n)
@@ -218,23 +219,31 @@ compute_spatial_rf_mems <- function(df, env_vars, n_trees = 500, intraspecific_m
   is_prom <- if ("is_promoted_bronze" %in% names(df)) { b <- as.logical(df$is_promoted_bronze); b[is.na(b)] <- FALSE; b } else rep(FALSE, n)
   cl_n <- if ("is_confident_label_noise" %in% names(df)) { b <- as.logical(df$is_confident_label_noise); b[is.na(b)] <- FALSE; b } else rep(FALSE, n)
   is_oh <- as.logical(fe$is_open_hyb); is_qt <- as.logical(fe$is_quarantined_type)
+  is_nov_q <- (if ("species_standardized" %in% names(df)) tolower(trimws(as.character(df$species_standardized))) == "packera sp. nov." else rep(FALSE, n)) | (if ("concept_synonymy_status" %in% names(df)) trimws(as.character(df$concept_synonymy_status)) == "Putative_Novel_Query" else rep(FALSE, n))
+  is_nov_q[is.na(is_nov_q)] <- FALSE
   is_ht <- rep(FALSE, n)
   if ("is_heterotypic_type_audit" %in% names(df)) is_ht <- is_ht | (!is.na(df$is_heterotypic_type_audit) & as.logical(df$is_heterotypic_type_audit))
   if ("anchor_tier_source" %in% names(df)) is_ht <- is_ht | (!is.na(df$anchor_tier_source) & as.character(df$anchor_tier_source) == "Passive_Heterotypic_Type_Audit")
   is_reass_s05 <- if (exists(".is_reassigned_passive_mask", mode = "function")) .is_reassigned_passive_mask(df) else (tolower(trimws(as.character(det_t))) == "reassigned_passive")
-  is_tc <- t_inf$is_type_specimen & !is_qt & !is_ht
-  tier_ok_s05 <- if (exists(".s05_gold_priority_tier_mask", mode = "function")) .s05_gold_priority_tier_mask(det_t, y, is_tc, is_prom, elig_c & (!cl_n | is_tc) & !is_oh & !is_ht & !is_qt & !is_reass_s05, df = df) else ((det_t %in% c("Tier_1_Gold", "Tier_2_Silver")) | is_prom | is_tc)
-  is_gs <- tier_ok_s05 & (!cl_n | is_tc) & !is_oh & !is_ht & !is_qt & !is_reass_s05
-  if (exists(".is_step05_extralimital_non_type", mode = "function")) is_gs <- is_gs & !.is_step05_extralimital_non_type(df, y, is_gs & elig_c & !is.na(y), is_tc)
+  is_tc <- t_inf$is_type_specimen & !is_qt & !is_ht & !is_nov_q
+  tier_ok_s05 <- if (exists(".s05_gold_priority_tier_mask", mode = "function")) .s05_gold_priority_tier_mask(det_t, y, is_tc, is_prom, elig_clim_base & (!cl_n | is_tc) & !is_oh & !is_ht & !is_qt & !is_reass_s05 & !is_nov_q, df = df) else ((det_t %in% c("Tier_1_Gold", "Tier_2_Silver")) | is_prom | is_tc)
+  is_gs <- tier_ok_s05 & (!cl_n | is_tc) & !is_oh & !is_ht & !is_qt & !is_reass_s05 & !is_nov_q
+  if (exists(".is_step05_extralimital_non_type", mode = "function")) is_gs <- is_gs & !.is_step05_extralimital_non_type(df, y, is_gs & elig_clim_base & !is.na(y), is_tc)
   elig_coord <- if (any(grepl("^(fine_bedrock_|topo_tpi_|topo_hli_|topo_twi_|ssurgo_|solus_|lithic_outcrop_|wetland_seepage_)", env_vars, ignore.case = TRUE))) (elig_c & elig_e) else elig_c
   miss_g <- if (isTRUE(intraspecific_mode) && "is_missing_gmm_cluster" %in% names(df)) { m <- as.logical(df$is_missing_gmm_cluster); m[is.na(m)] <- FALSE; m } else rep(FALSE, n)
   if (isTRUE(intraspecific_mode) && "ecotype_assignment_tier" %in% names(df)) miss_g <- miss_g | (!is.na(df$ecotype_assignment_tier) & df$ecotype_assignment_tier == "Coarse_Projected")
   anc_m <- is_gs & elig_coord & !is.na(y) & !miss_g
-  if (!has_edaph_v && sum(anc_m) < 4L) anc_m <- is_gs & elig_c & !is.na(y) & !miss_g
+  if (!isTRUE(intraspecific_mode)) {
+    y_chr_s <- as.character(y)
+    for (tx_r in unique(stats::na.omit(y_chr_s[is_gs & !miss_g]))) {
+      if (sum(anc_m & !is.na(y_chr_s) & y_chr_s == tx_r) < 10L) anc_m <- anc_m | (is_gs & elig_clim_base & !is.na(y_chr_s) & !miss_g & y_chr_s == tx_r)
+    }
+  }
+  if (!has_edaph_v && sum(anc_m) < 4L) anc_m <- is_gs & elig_clim_base & !is.na(y) & !miss_g
   if (!any(is_gs)) {
-    cfb <- !cl_n & !is_oh & !is_ht & !is_qt & !is_reass_s05 & has_geo & !is.na(y)
-    if (!any(cfb)) cfb <- !cl_n & !is_oh & !is_ht & !is_qt & has_geo & !is.na(y)
-    anc_m <- cfb & elig_coord & !miss_g; if (!has_edaph_v && sum(anc_m) == 0L) anc_m <- cfb & elig_c
+    cfb <- !cl_n & !is_oh & !is_ht & !is_qt & !is_reass_s05 & !is_nov_q & has_geo & !is.na(y)
+    if (!any(cfb)) cfb <- !cl_n & !is_oh & !is_ht & !is_qt & !is_nov_q & has_geo & !is.na(y)
+    anc_m <- cfb & elig_coord & !miss_g; if (!has_edaph_v && sum(anc_m) == 0L) anc_m <- cfb & elig_clim_base
   }
   anc_i <- which(anc_m); pas_i <- setdiff(seq_len(n), anc_i); y_anc <- droplevels(y[anc_i])
 
@@ -249,7 +258,7 @@ compute_spatial_rf_mems <- function(df, env_vars, n_trees = 500, intraspecific_m
   }
   X_cov_ok <- X_env_raw; cv_cand <- colnames(X_cov_ok)
   dom_sp <- if (exists(".split_step05_cv_domain_vars", mode = "function")) .split_step05_cv_domain_vars(cv_cand) else {
-    cl_c <- intersect(grep("^(bio[0-9]*_|summer_moisture_|maritime_continentality_|delta_doy|doy|hopkins_)", cv_cand, value = TRUE, ignore.case = TRUE), cv_cand)
+    cl_c <- intersect(grep("^(bio[0-9]+($|_)|summer_moisture_|maritime_continentality_|delta_doy|doy|hopkins_)", cv_cand, value = TRUE, ignore.case = TRUE), cv_cand)
     tp_c <- setdiff(intersect(grep("^(topo_|elevation($|_)|elev_)", cv_cand, value = TRUE, ignore.case = TRUE), cv_cand), cl_c)
     list(clim_vars = cl_c, topo_vars = tp_c, edaph_vars = setdiff(cv_cand, unique(c(cl_c, tp_c))))
   }
@@ -349,8 +358,10 @@ compute_spatial_rf_mems <- function(df, env_vars, n_trees = 500, intraspecific_m
 
   # K >= 2 Multi-Taxon / Ecotype Spatial Block-CV RF
   sb_full <- .fold_spatial_balance_wts(df, anc_m); inv_w <- rep(0.0, n); inv_w[anc_i] <- compute_inverse_class_frequency_weights(y_anc)
-  tbl_ya <- table(y_anc); stg2_par <- identical(trimws(Sys.getenv("PLANTMATICS_STAGE2_UNIFORM_PRIOR", unset = "")), "1") || (!isTRUE(intraspecific_mode) && length(tbl_ya) >= 2L && (max(tbl_ya) / max(min(tbl_ya), 1L)) > 3.0)
-  w_lo <- if (stg2_par) 0.10 else 0.25; w_hi <- if (stg2_par) 16.0 else 4.0
+  tbl_ya <- table(y_anc); skew_ya <- if (length(tbl_ya) >= 2L) max(tbl_ya) / max(min(tbl_ya), 1L) else 1.0
+  stg2_par <- identical(trimws(Sys.getenv("PLANTMATICS_STAGE2_UNIFORM_PRIOR", unset = "")), "1") || (!isTRUE(intraspecific_mode) && skew_ya > 3.0)
+  w_lo <- if (!isTRUE(intraspecific_mode) && skew_ya > 10.0) 0.05 else if (stg2_par) 0.10 else 0.25
+  w_hi <- if (!isTRUE(intraspecific_mode) && skew_ya > 10.0) 32.0 else if (stg2_par) 16.0 else 4.0
   cwts <- auth_wts * inv_w * sb_full; cwts[anc_i] <- pmin(w_hi, pmax(w_lo, cwts[anc_i] / max(mean(cwts[anc_i], na.rm = TRUE), 1e-8)))
   cwts[anc_i] <- cwts[anc_i] / mean(cwts[anc_i], na.rm = TRUE); cwts[!anc_m] <- 0.0
   X_ea <- X_env[anc_i, , drop = FALSE]; X_aa <- X_all[anc_i, , drop = FALSE]; w_anc <- cwts[anc_i]

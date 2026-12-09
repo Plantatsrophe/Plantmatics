@@ -439,8 +439,9 @@ run_fourier_extraction <- function(opts) {
     list(specimen_df = s_df, leaf_df = l_df)
   }
 
+  otu_clean_efa1 <- otu_has_efa & (is.na(specimen_df$is_contour_outlier) | !as.logical(specimen_df$is_contour_outlier) | as.logical(specimen_df$is_type_specimen))
   otu_t1 <- which(otu_ref_mask & otu_has_efa); if (length(otu_t1) < 2L) otu_t1 <- which(otu_has_efa)
-  pr1 <- refit_otu_pca(specimen_df, efa_df, otu_has_efa, otu_t1, log_hdr = TRUE)
+  pr1 <- refit_otu_pca(specimen_df, efa_df, if (sum(otu_clean_efa1) >= 2L) otu_clean_efa1 else otu_has_efa, otu_t1, log_hdr = TRUE)
   specimen_df <- pr1$specimen_df; efa_df <- pr1$leaf_df; pca_fit <- pr1$pca_fit; otu_cols <- pr1$otu_cols; k_95 <- pr1$k_95; k_export <- pr1$k_export; c_idx <- pr1$c_idx
   er1 <- run_otu_ect_pca(specimen_df, efa_df, otu_has_efa); specimen_df <- er1$specimen_df; efa_df <- er1$leaf_df
 
@@ -462,8 +463,9 @@ run_fourier_extraction <- function(opts) {
       nb2 <- ((!is.na(specimen_df$morph_tier_source) & (specimen_df$morph_tier_source %in% c("Cauline_Only_Fallback", "Transitional_Passive"))) | (!is.na(specimen_df$is_contour_outlier) & as.logical(specimen_df$is_contour_outlier))) & !as.logical(specimen_df$is_type_specimen)
       if (any(nb2)) { specimen_df$authority_weight[nb2] <- 0.0; specimen_df$is_passive[nb2] <- TRUE }
       otu_has_efa2 <- if (length(sym_cols_spec) >= 1L) complete.cases(specimen_df[, sym_cols_spec, drop = FALSE]) else rep(FALSE, nrow(specimen_df))
+      otu_clean_efa2 <- otu_has_efa2 & (is.na(specimen_df$is_contour_outlier) | !as.logical(specimen_df$is_contour_outlier) | as.logical(specimen_df$is_type_specimen))
       otu_t1_2 <- which(otu_has_efa2 & is.finite(specimen_df$authority_weight) & specimen_df$authority_weight > 0.0); if (length(otu_t1_2) < 2L) otu_t1_2 <- which(otu_has_efa2)
-      pr2 <- refit_otu_pca(specimen_df, efa_df, otu_has_efa2, otu_t1_2, log_hdr = FALSE)
+      pr2 <- refit_otu_pca(specimen_df, efa_df, if (sum(otu_clean_efa2) >= 2L) otu_clean_efa2 else otu_has_efa2, otu_t1_2, log_hdr = FALSE)
       specimen_df <- pr2$specimen_df; efa_df <- pr2$leaf_df; pca_fit <- pr2$pca_fit; otu_cols <- pr2$otu_cols; k_95 <- pr2$k_95; k_export <- pr2$k_export
       er2 <- run_otu_ect_pca(specimen_df, efa_df, otu_has_efa2); specimen_df <- er2$specimen_df; efa_df <- er2$leaf_df
     }

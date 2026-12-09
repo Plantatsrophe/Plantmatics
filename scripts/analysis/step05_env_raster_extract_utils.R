@@ -124,8 +124,18 @@ discover_candidate_eco_predictors <- function(df, include_pheno = FALSE, min_fin
   for (lc in intersect(c("longitude", "decimalLongitude"), nms)) { vl <- suppressWarnings(as.numeric(df_g[[lc]])); m <- !is.finite(lon_g) & is.finite(vl); if (any(m)) lon_g[m] <- vl[m] }
   geo_ok <- is.finite(lat_g) & is.finite(lon_g) & (abs(lat_g) <= 90.0) & (abs(lon_g) <= 180.0)
   out_c <- geo_ok & ((lat_g > 49.5) | (lat_g < 24.5) | (lon_g < -125.0))
-  if (sum(geo_ok) > 0L && (sum(out_c) / sum(geo_ok)) > 0.20) {
-    for (cc in c("fine_bedrock_depth_cm", "lithic_outcrop_index")) {
+  has_boreal_sp <- FALSE
+  if ("species_standardized" %in% nms && any(out_c)) {
+    sp_o <- trimws(as.character(df_g$species_standardized))
+    u_sp <- unique(sp_o[geo_ok & !is.na(sp_o) & nzchar(sp_o) & tolower(sp_o) != "packera sp. nov."])
+    for (tx_o in u_sp) {
+      i_tx <- geo_ok & !is.na(sp_o) & (sp_o == tx_o)
+      if (sum(i_tx) >= 5L && (sum(out_c & i_tx) / sum(i_tx)) >= 0.50) { has_boreal_sp <- TRUE; break }
+    }
+  }
+  if (sum(geo_ok) > 0L && (((sum(out_c) / sum(geo_ok)) > 0.20) || (sum(out_c) >= 10L) || has_boreal_sp)) {
+    conus_cand <- unique(c("fine_bedrock_depth_cm", "lithic_outcrop_index", grep("^(ssurgo_|solus_)", nms, value = TRUE)))
+    for (cc in conus_cand) {
       if ((cc %in% nms) && !any(is.finite(suppressWarnings(as.numeric(df_g[[cc]][out_c]))))) drop_conus <- c(drop_conus, cc)
     }
   }

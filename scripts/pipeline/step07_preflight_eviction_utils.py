@@ -53,6 +53,8 @@ WHOLE_SHEET_QUARANTINE_SUBTYPES: Set[str] = {
 
 REJECTED_LEDGER_STATUSES: Set[str] = {
     "Rejected_Cycle_or_OSR",
+    "Rejected_Low_BF_or_Morph_Confirm",
+    "Audit_Only_Gold_Conflict",
     "Rejected",
     "Blocked",
     "Quarantined",

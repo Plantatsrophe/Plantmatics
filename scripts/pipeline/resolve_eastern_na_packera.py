@@ -282,23 +282,24 @@ def _build_master_row(
     ev_inb = compute_monograph_eviction_and_inbound_stats(ws, parent_run_id, sp, g1_eff, g2, r2 if sweep_ran else "", r3 if sweep_ran else "")
     n_raw = max(int(s1["n_focal_otus"] or 0), int(s2.get("n_focal_otus") or 0), int(n_disc))
     n_misid = min(n_raw, max(0, int(s2.get("n_focal_misidentification_reassign") or 0)))
-    gdi_pool = (s3.get("median_coalescent_gdi"), s2.get("median_coalescent_gdi")) if sweep_ran else (s1.get("median_coalescent_gdi"),)
+    gdi_pool = ((s6.get("median_coalescent_gdi"),) if s6 else (s3.get("median_coalescent_gdi"), s2.get("median_coalescent_gdi"))) if sweep_ran else (s1.get("median_coalescent_gdi"),)
     gdi = next((v for v in gdi_pool if v is not None), None)
     rep_cyto = next((s.get("reported_cytotypes") for s in (s3, s2, s1) if s.get("reported_cytotypes")), "")
     n_cyto = max((int(s.get("n_cytovouchers_linked") or 0) for s in (s3, s2, s1)), default=0)
     geno_tier = next((s.get("active_genomic_tier") for s in (s3, s2, s1) if s.get("active_genomic_tier")), "")
-    n_clean = int(s3.get("n_focal_otus") or 0)
-    n_eco_s3 = int(s3.get("n_subspecies_ecotype") or 0)
+    n_clean, n_eco_s3 = int(s3.get("n_focal_otus") or 0), int(s3.get("n_subspecies_ecotype") or 0)
     s6_ranks = str(s6.get("lineage_rank_calls") or "")
-    s6_has_sub = any(tok in s6_ranks for tok in ("Distinct_Species_Candidate", "Formal_Subspecies_or_Variety", "Allopatric_Disjunct_Lineage"))
-    s6_pend_eco = ("Ecotype_Pending_Genomics" in s6_ranks) and not s6_has_sub
+    s6_has_sub = any(tok in s6_ranks for tok in ("Distinct_Species_Candidate", "Formal_Subspecies_or_Variety"))
+    s6_allop = ("Allopatric_Disjunct_Lineage" in s6_ranks) and not s6_has_sub
+    s6_pend_eco = ("Ecotype_Pending_Genomics" in s6_ranks) and not s6_has_sub and not s6_allop
     verdict = ("Genus baseline only (intraspecific sweep skipped)" if not sweep_ran else
                "Candidate cryptic lineage detected" if int(s3.get("n_cohesive_cryptic_otus") or 0) > 0 else
                "Intraspecific ecotypic substructure detected" if (s6_has_sub or (not s6_ranks and n_eco_s3 >= max(5, int(0.05 * max(1, n_clean))))) else
+               "Allopatric disjunction (morphologically undifferentiated)" if s6_allop else
                "Edaphic variation detected (pending genomic test)" if s6_pend_eco else "Single cohesive evolutionary lineage")
     return {
         "parent_run_id": parent_run_id, "species_standardized": sp, "species_subdir": slug,
-        "leiden_complex_id": _lookup_leiden_id(ws, conn, sp, (r2, g2, g1_eff)),
+        "leiden_complex_id": _lookup_leiden_id(ws, conn, sp, (g2, g1_eff, r2)),
         "complex_neighbors": s2.get("complex_neighbors") or s1.get("complex_neighbors") or "",
         "n_raw_otus": n_raw, "n_misid_purged": n_misid, "pct_misid_purged": f"{(100.0 * n_misid / n_raw):.2f}" if n_raw > 0 else "",
         "n_phase_a_evicted": ev_inb["n_phase_a_evicted"], "n_stage2_evicted": ev_inb["n_stage2_evicted"],

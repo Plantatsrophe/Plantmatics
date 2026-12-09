@@ -15,6 +15,7 @@ HABITAT_TEXT_CLASSES <- c(
   "Calcareous_Glade",
   "Shale_Siliceous_Barren",
   "Coastal_Plain_Sand",
+  "Appalachian_Bald_Summit",
   "Prairie_Savanna",
   "Wetland_Seep",
   "Unclassified"
@@ -34,16 +35,18 @@ parse_herbarium_habitat_text <- function(df) {
   m_calc <- !m_serp & grepl("limeston|dolomit|dolostone|calcareous|cedar[[:space:]]+glade|alvar|chalk|marl|karst|marble", txt)
   m_shale <- !(m_serp | m_calc) & grepl("shale[[:space:]]+barren|shale[[:space:]]+slope|shale[[:space:]]+cliff|shale[[:space:]]+rock|sandstone|quartzit|chert|novaculit|talus|slate|rock[[:space:]]+cliff|bluff[[:space:]]+rock", txt)
   m_gran <- !(m_serp | m_calc | m_shale) & grepl("granit|flatrock|flat[[:space:]]+rock|gneiss|monadnock|exfoliat|forty[[:space:]]+acre[[:space:]]+rock|stone[[:space:]]+mtn|stone[[:space:]]+mountain|arabia[[:space:]]+mtn|rock[[:space:]]+outcrop|rocky[[:space:]]+outcrop|rock[[:space:]]+ledge", txt)
-  m_wet <- !(m_serp | m_calc | m_shale | m_gran) & grepl("seep|swamp|bog|fen|marsh|floodplain|bottomland|wet[[:space:]]+meadow|cypress|stream[[:space:]]+bank|creek[[:space:]]+bank|riparian|alluvial|pocosin|bayhead|wet[[:space:]]+ditch|swale", txt)
+  m_wet <- !(m_serp | m_calc | m_shale | m_gran) & grepl("seep|seepage[[:space:]]+meadow|swamp|bog|fen|marsh|floodplain|bottomland|wet[[:space:]]+meadow|cypress|stream[[:space:]]+bank|creek[[:space:]]+bank|riparian|alluvial|pocosin|bayhead|wet[[:space:]]+ditch|swale|springhead", txt)
   m_sand <- !(m_serp | m_calc | m_shale | m_gran | m_wet) & grepl("coastal[[:space:]]+plain|sandhill|sand[[:space:]]+hill|pine[[:space:]]+barren|sand[[:space:]]+barren|longleaf|flatwood|pineland|dune|sand[[:space:]]+ridge|sand[[:space:]]+road|sandy[[:space:]]+road|sandy[[:space:]]+soil|loamy[[:space:]]+sand|deep[[:space:]]+sand|sandy", txt)
+  m_bald <- !(m_serp | m_calc | m_shale | m_gran | m_wet | m_sand) & grepl("grassy[[:space:]]+bald|heath[[:space:]]+bald|mountain[[:space:]]+bald|high[[:space:]]+elevation[[:space:]]+bald|roan[[:space:]]+mtn|roan[[:space:]]+mountain|craggy[[:space:]]+gardens|subalpine[[:space:]]+meadow|alpine[[:space:]]+meadow|rocky[[:space:]]+summit|mountain[[:space:]]+summit|spruce[[:space:]-]+fir|high[[:space:]-]+elevation[[:space:]]+outcrop", txt)
   txt_prai <- gsub("savannah[[:space:]]*,?[[:space:]]*(ga|georgia|river|national|wildlife|refuge|ogeechee|coastal|port|harbor|area|county|airport|city|basin)", " ", txt)
-  m_prai <- !(m_serp | m_calc | m_shale | m_gran | m_wet | m_sand) & grepl("prairie|savanna|savannah|glade|barren|bluestem|post[[:space:]]+oak|cross[[:space:]]+timbers|blackland|open[[:space:]]+meadow|dry[[:space:]]+woods", txt_prai)
+  m_prai <- !(m_serp | m_calc | m_shale | m_gran | m_wet | m_sand | m_bald) & grepl("prairie|savanna|savannah|glade|barren|bluestem|post[[:space:]]+oak|cross[[:space:]]+timbers|blackland|open[[:space:]]+meadow|dry[[:space:]]+woods", txt_prai)
 
   out[m_serp] <- "Serpentine_Ultramafic"
   out[m_calc] <- "Calcareous_Glade"
   out[m_gran] <- "Granitic_Flatrock"
   out[m_shale] <- "Shale_Siliceous_Barren"
   out[m_wet] <- "Wetland_Seep"
+  out[m_bald] <- "Appalachian_Bald_Summit"
   out[m_prai] <- "Prairie_Savanna"
   out[m_sand] <- "Coastal_Plain_Sand"
   out

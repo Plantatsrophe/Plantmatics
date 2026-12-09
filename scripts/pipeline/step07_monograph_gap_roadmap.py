@@ -92,7 +92,7 @@ def compile_monograph_sampling_gap_roadmap(
     n_ncu = sum(1 for r in final_rows if r.get("institutionCode", "").upper() == "NCU")
     md: List[str] = [
         "",
-        "## 5. Monograph-Wide Genomic Sampling Gap Roadmap",
+        "## 6. Monograph-Wide Genomic Sampling Gap Roadmap",
         "",
         f"I compiled {len(final_rows)} prioritized herbarium voucher recommendations across {n_sp} Eastern North American species "
         f"that lack population-level nextRAD replication (target n >= 3 per lineage), and I excluded sheets already represented by "

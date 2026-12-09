@@ -251,6 +251,8 @@ def evaluate_conservative_leaf_hard_floor(
         min_l = floor.min_cauline_blade_length_mm if lz == "cauline" else floor.min_basal_blade_length_mm
         if blmm < min_l:
             reasons.append("MICRO_BRACT_OR_FRAGMENT")
+        elif blmm > 260.0:
+            reasons.append("DEGRADED_OR_TATTERED_BLADE")
     lnorm = _finite_float(blade_cie_l_norm)
     if lnorm is not None and lnorm < floor.min_blade_cie_l_norm:
         reasons.append("DARK_OXIDIZED_BLADE")
@@ -259,11 +261,12 @@ def evaluate_conservative_leaf_hard_floor(
     sol_v, ar_v = _finite_float(solidity), _finite_float(aspect_ratio)
     sir_v, evf_v = _finite_float(sinus_indentation_ratio), _finite_float(enclosed_void_frac)
     llc_v = int(lateral_lobe_count) if (lateral_lobe_count is not None and _finite_float(lateral_lobe_count) is not None) else None
-    is_linear_sliver = bool(ar_v is not None and ar_v > 6.5 and (llc_v is None or llc_v < 2) and not bilateral_lobe_symmetry)
+    is_linear_sliver = bool(ar_v is not None and (ar_v > 12.0 or (ar_v > 6.5 and (llc_v is None or llc_v < 2) and not bilateral_lobe_symmetry)))
     if is_linear_sliver:
         reasons.append("LINEAR_STEM_OR_TAPE_SLIVER")
+    no_lobe_sinus = bool(llc_v is not None and llc_v < 2 and (sir_v is None or sir_v < 0.25) and (evf_v is None or evf_v <= 0.005))
     has_dis_evidence = bool(
-        bilateral_lobe_symmetry
+        (bilateral_lobe_symmetry and not no_lobe_sinus)
         or (llc_v is not None and llc_v >= 4)
         or (sir_v is not None and sir_v >= 0.35 and (llc_v is None or llc_v >= 2))
         or (evf_v is not None and evf_v > 0.005)

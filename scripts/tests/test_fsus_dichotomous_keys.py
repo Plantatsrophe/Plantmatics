@@ -168,9 +168,9 @@ class TestFSUSDichotomousKeyEngine(unittest.TestCase):
         t_hyb, _ = format_fsus_taxon_terminal("Packera memmingeri", backbone_map=bmap)
         self.assertEqual(t_hyb, "***Packera*** ×***memmingeri*** (Britton ex Small) Weakley")
 
-        # Physiography and floristic state ordering
-        provs = map_ecoregions_to_fsus_provinces(["Blue_Ridge", "Piedmont", "Southeastern_Plains", "Ozark_Highlands"])
-        self.assertEqual(provs, ["Cp", "Pd", "Mt", "Oz"])
+        # Physiography (including Erie Drift -> Gl) and floristic state ordering
+        provs = map_ecoregions_to_fsus_provinces(["Blue_Ridge", "Piedmont", "Southeastern_Plains", "Ozark_Highlands", "Erie_Drift_Plain"])
+        self.assertEqual(provs, ["Cp", "Pd", "Mt", "Oz", "Gl"])
         east, west = sort_subnations_floristically(["TX", "NC", "ME", "ON", "NM"], eastern_scope_only=True)
         self.assertEqual(east, ["ON", "ME", "NC", "TX"])
         self.assertEqual(west, ["NM"])
@@ -367,9 +367,10 @@ class TestFSUSDichotomousKeyEngine(unittest.TestCase):
 
             from scripts.analysis.fsus_key_formatter import build_monograph_genus_fsus_key_section
             mono_md = build_monograph_genus_fsus_key_section(mono_root, [], [], threads=2)
-            self.assertIn("***Packera*** sp. 1 [GA: Catoosa Co.; NEW_SP_1; aff. *Packera dubia*] ined.", mono_md)
-            self.assertIn("***Packera anonyma*** (Alph. Wood) W.A. Weber & Á. Löve var. 1 [PA: Fayette Co.; PA_SAND_1] ined.", mono_md)
+            self.assertIn("***Packera*** sp. 1 [GA: Catoosa Co.; NEW_SP_1; aff. *Packera dubia*] ined. [Provisional; n=1]", mono_md)
+            self.assertIn("***Packera anonyma*** (Alph. Wood) W.A. Weber & Á. Löve var. 1 [PA: Fayette Co.; PA_SAND_1] ined. [Provisional; n=1]", mono_md)
             self.assertIn("***Packera anonyma*** (Alph. Wood) W.A. Weber & Á. Löve var. ***anonyma***", mono_md)
+            self.assertNotIn("Z = ", mono_md)
             self.assertNotIn("INDET_SKIP_1", mono_md)
             self.assertNotIn("FRAG_NO_MORPH", mono_md)
 

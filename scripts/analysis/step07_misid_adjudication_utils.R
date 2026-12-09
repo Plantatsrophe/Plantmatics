@@ -202,14 +202,21 @@ eval_step07_misid_adjudication_row <- function(
   marg_ok <- !is.finite(cda_marg) || (cda_marg >= 0.25) || (is.finite(bf_pf) && bf_pf >= 15.0)
   out_g75 <- core_cap || !is.finite(self_d2_eff) || (self_d2_eff > chew_self_75)
 
-  pf_reassign_pass <- FALSE; pf_reassign_reason <- ""
+  pf_reassign_pass <- FALSE; pf_reassign_reason <- ""; gold_audit_conflict <- FALSE
+  both_clf_self <- has_dual_clf && (pf_hgb_tx == given_sp) && (pf_lda_tx == given_sp)
+  is_g1_geno_contra <- isTRUE(mv$has_geno_dv[i]) && !is.na(mv$geno_pred_dv[i]) && nzchar(trimws(as.character(mv$geno_pred_dv[i]))) && (mv$geno_pred_dv[i] != given_sp) &&
+    !is.na(mv$geno_tier_dv[i]) && (mv$geno_tier_dv[i] %in% c("G1_Direct_Voucher", "G1_Exsiccatae_Isoduplicate")) &&
+    (is.null(mv$geno_prob_dv) || !is.finite(mv$geno_prob_dv[i]) || mv$geno_prob_dv[i] >= 0.90)
   can_pf <- ok_bas_m_i && !is_intra && !is_type_specimen_i && !open_set_novelty_locked && !deme_shield_active &&
-    !exs_supports_given && !geno_supports_given && !is.na(pf_target) && (pf_target != given_sp) && tgt_geo_ok && is.finite(bf_pf)
+    !exs_supports_given && !geno_supports_given && !both_clf_self && !is.na(pf_target) && (pf_target != given_sp) && tgt_geo_ok && is.finite(bf_pf)
   if (can_pf) {
     if (det_t == "Tier_1_Gold") {
-      if (bf_pf >= 40.0 && both_clf_90 && tgt_in_75 && (!is_single_blk || tgt_in_70)) {
+      if (is_g1_geno_contra) {
         pf_reassign_pass <- TRUE
-        pf_reassign_reason <- sprintf("Stage 1 Reassign (Non-Type Gold Prior-Free Concordance): %s strongly refuted by %s across independent HGB & CDA (BF_pf=%.1f >= 40, target inside 75%% Chew-Hotelling core); reassign to %s", given_sp, pf_target, bf_pf, pf_target)
+        pf_reassign_reason <- sprintf("Stage 1 Reassign (Gold Direct G1 Nuclear Contradiction): %s refuted by direct G1 nuclear genomics (%s, BF_pf=%.1f); reassign to %s", given_sp, mv$geno_pred_dv[i], bf_pf, mv$geno_pred_dv[i])
+      } else if (bf_pf >= 40.0 && both_clf_90 && tgt_in_75 && (!is_single_blk || tgt_in_70)) {
+        gold_audit_conflict <- TRUE
+        pf_reassign_reason <- sprintf("Audit_Only_Gold_Conflict (Gold Authority Lock): %s flagged against %s (BF_pf=%.1f >= 40) without direct G1 genomic contradiction; retained as %s for manual review", given_sp, pf_target, bf_pf, given_sp)
       }
     } else if (is_single_blk) {
       if (bf_pf >= 25.0 && tgt_in_70 && !eco_veto_misid) {
@@ -220,14 +227,14 @@ eval_step07_misid_adjudication_row <- function(
       blk_ok <- !has_blk_data || (!is.na(n_conc_blk) && n_conc_blk >= 2L)
       if (blk_ok && !eco_veto_misid && tgt_in_80 && (out_g75 || oor_relax)) {
         if (det_t == "Tier_2_Silver") {
-          bf_thr_s <- if (oor_relax || exs_supports_alt || (is.finite(lr_eco) && lr_eco >= 3.0)) 8.0 else 15.0
+          bf_thr_s <- if (oor_relax || exs_supports_alt || (is.finite(lr_eco) && lr_eco >= 3.0)) 10.0 else 15.0
           if (bf_pf >= bf_thr_s && (both_clf_agree || exs_supports_alt || oor_relax) && (is.na(p_pf_tgt_est) || p_pf_tgt_est >= 0.72 || p_pf_pair >= 0.88 || oor_relax) && (marg_ok || oor_relax)) {
             pf_reassign_pass <- TRUE
             pf_reassign_reason <- sprintf("Stage 1 Reassign (Gold-Baseline Sympatric Bayes Factor%s): %s refuted by sympatric %s (BF_pf=%.1f >= %.0f, p_pf_given=%.3f, concordant_blocks=%s); reassign to %s",
               if (oor_relax) " + Out-of-Range 0.5x" else "", given_sp, pf_target, bf_pf, bf_thr_s, ifelse(is.finite(p_pf_g), p_pf_g, NA_real_), ifelse(has_blk_data, sprintf("%d/%d", n_conc_blk, n_obs_blk), "NA"), pf_target)
           }
         } else {
-          bf_thr_b <- if (oor_relax) 4.0 else 8.0
+          bf_thr_b <- if (oor_relax) 5.0 else 10.0
           if (bf_pf >= bf_thr_b && (both_clf_agree || oor_relax) && (is.na(p_pf_tgt_est) || p_pf_tgt_est >= 0.72 || p_pf_pair >= 0.88 || oor_relax) && (marg_ok || oor_relax)) {
             pf_reassign_pass <- TRUE
             pf_reassign_reason <- sprintf("Stage 1 Reassign (Gold-Baseline Sympatric Bayes Factor%s): %s refuted by sympatric %s (BF_pf=%.1f >= %.0f, p_pf_given=%.3f, concordant_blocks=%s); reassign to %s",
@@ -239,9 +246,9 @@ eval_step07_misid_adjudication_row <- function(
   }
 
   # Ambiguous Multi-Congener Exclusion: given taxon strongly refuted (P_pf(G) <= 0.05 -> sum BF_sym >= 19 >= 15) inside sympatric 85% union without clean single target
-  p_amb_cut <- if (det_t == "Tier_1_Gold") 0.02 else 0.05
+  p_amb_cut <- 0.05
   closer_to_cong <- is.finite(tgt_d2_use) && is.finite(self_d2_eff) && (tgt_d2_use < self_d2_eff)
-  ambiguous_exclude_pass <- ok_bas_m_i && !pf_reassign_pass && !is_intra && !is_type_specimen_i &&
+  ambiguous_exclude_pass <- ok_bas_m_i && !pf_reassign_pass && !gold_audit_conflict && (det_t != "Tier_1_Gold") && !is_intra && !is_type_specimen_i &&
     !open_set_novelty_locked && !deme_shield_active && !exs_supports_given && !geno_supports_given && !is_sensu_stricto_locked_i &&
     is.finite(p_pf_g) && (p_pf_g <= p_amb_cut) && in_any_cong_85 && (outside_self_95 || out_g75 || is_single_blk || closer_to_cong)
 
@@ -258,7 +265,7 @@ eval_step07_misid_adjudication_row <- function(
     open_set_novelty_locked = open_set_novelty_locked, deme_shield_active = deme_shield_active,
     lr_eco = lr_eco, eco_veto_misid = eco_veto_misid, oor_relax = oor_relax,
     bf_pf = bf_pf, p_pf_g = p_pf_g, pf_target = pf_target,
-    pf_reassign_pass = pf_reassign_pass, pf_reassign_reason = pf_reassign_reason,
+    pf_reassign_pass = pf_reassign_pass, gold_audit_conflict = gold_audit_conflict, pf_reassign_reason = pf_reassign_reason,
     ambiguous_exclude_pass = ambiguous_exclude_pass, inbound_rejected = inbound_rejected,
     is_reass_in = is_reass_in, is_single_blk = is_single_blk, n_obs_blk = n_obs_blk, n_conc_blk = n_conc_blk
   )

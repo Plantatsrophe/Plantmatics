@@ -61,7 +61,7 @@ build_genomic_sampling_gap_recommendations <- function(
   det_v <- .gap_chr_col_r(v_df, c("determiner_tier"), default = "Tier_2_Silver")
   inst_v <- .gap_chr_col_r(v_df, c("institutionCode"), default = "NCU")
   st_v <- .gap_chr_col_r(v_df, c("stateProvince"), default = "")
-  eco_v <- .gap_chr_col_r(v_df, c("ecoregion_l3_code", "epa_ecoregion_l3", "NA_L3CODE", "stateProvince"), default = "Unmapped")
+  eco_v <- .gap_chr_col_r(v_df, c("regional_group", "ecoregion_l3_code", "epa_ecoregion_l3", "NA_L3CODE", "stateProvince"), default = "Unmapped")
   yr_v <- if ("year" %in% names(v_df)) suppressWarnings(as.integer(v_df$year)) else rep(NA_integer_, n)
   if ("eventDate" %in% names(v_df)) {
     ev_yr <- suppressWarnings(as.integer(substr(trimws(as.character(v_df$eventDate)), 1L, 4L)))
@@ -114,8 +114,13 @@ build_genomic_sampling_gap_recommendations <- function(
   in_scope <- if (nzchar(foc_lo)) (sp_lo == foc_lo) else if (length(active_taxa) > 0L) (sp_lo %in% tolower(active_taxa)) else nzchar(sp_v)
   needs_dna <- (emp_n_row < as.integer(target_nextrad_n)) | abst_v |
     (rank_v %in% c("Distinct_Species_Candidate", "Formal_Subspecies_or_Variety", "Ecotype_Pending_Genomics", "Allopatric_Disjunct_Lineage (Morphologically_Overlapping)", "Recognize_Valid_Variety", "Retain_Recognized_Variety", "Retain_Recognized_Variety_Pending_Evidence", "Resurrect_as_Valid_Variety", "Elevate_to_Distinct_Species", "Resurrect_as_Distinct_Species"))
+  has_yr_col <- ("year" %in% names(v_df)) || ("eventDate" %in% names(v_df))
+  has_geo_col <- ("decimalLatitude" %in% names(v_df)) && ("decimalLongitude" %in% names(v_df))
+  ok_yr <- if (has_yr_col) (!is.na(yr_v) & yr_v >= 1995L) else rep(TRUE, n)
+  med_lon <- if (has_geo_col && any(is.finite(lon_v))) stats::median(lon_v[is.finite(lon_v)], na.rm = TRUE) else NA_real_
+  ok_geo <- if (has_geo_col) (is.finite(lat_v) & is.finite(lon_v) & (if (is.finite(med_lon) && med_lon > -100.0) lon_v >= -105.0 else TRUE)) else rep(TRUE, n)
   ok_v <- in_scope & needs_dna & nzchar(cat_v) & !(toupper(cat_v) %in% seq_cats) &
-    (det_v %in% c("Tier_1_Gold", "Tier_2_Silver")) & (is.na(yr_v) | yr_v >= 1995L) & !is_cent & ok_unc & !is_open
+    (det_v %in% c("Tier_1_Gold", "Tier_2_Silver")) & ok_yr & ok_geo & !is_cent & ok_unc & !is_open
   if (!any(ok_v)) return(.empty_sampling_gap_df_r())
 
   idx_ok <- which(ok_v)

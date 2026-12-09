@@ -85,10 +85,20 @@ def flag_nested_sublobe_duplicates_on_sheet(
         for inst_b, area_b in valid:
             if inst_a.leaf_id == inst_b.leaf_id:
                 continue
+            if not bool(getattr(inst_b, "efa_qc_pass", True)):
+                continue
             qfr_b = str(getattr(inst_b, "qc_flag_reason", "") or "")
             if "NON_PLANT_ARCHIVAL_ARTIFACT" in qfr_b or "UNRESOLVED_CLUMP" in qfr_b:
                 continue
             if float(getattr(inst_b, "solidity", 1.0)) > 0.78:
+                continue
+            arch_b = getattr(inst_b, "archetype_score", None)
+            llc_b = getattr(inst_b, "lateral_lobe_count", None)
+            if (
+                float(getattr(inst_a, "solidity", 0.0)) >= 0.85
+                and arch_b is not None and np.isfinite(float(arch_b)) and float(arch_b) <= 0.05
+                and llc_b is not None and np.isfinite(float(llc_b)) and int(llc_b) < 2
+            ):
                 continue
             bb = tuple(float(v) for v in inst_b.bbox)
             bb_area = _bbox_area_yxyx(bb)
@@ -126,7 +136,9 @@ def flag_nested_sublobe_duplicates_in_df(el_df: pd.DataFrame) -> int:
     for _, grp in el_df.groupby("catalogNumber", sort=False):
         if len(grp) < 2:
             continue
-        rows: List[Tuple[Any, Tuple[float, float, float, float], float, float, float, str]] = []
+        has_arch = "archetype_score" in el_df.columns
+        has_llc = "lateral_lobe_count" in el_df.columns
+        rows: List[Tuple[Any, Tuple[float, float, float, float], float, float, float, str, int, float, float]] = []
         for idx, r in grp.iterrows():
             if has_dcid and pd.notna(r["detector_class_id"]) and int(r["detector_class_id"]) != 0:
                 continue
@@ -141,13 +153,18 @@ def flag_nested_sublobe_duplicates_in_df(el_df: pd.DataFrame) -> int:
                 continue
             apx = float(r["area_px"]) if (has_apx and pd.notna(r["area_px"]) and float(r["area_px"]) > 0.0) else ba
             sol = float(r["solidity"]) if pd.notna(r["solidity"]) else 1.0
-            rows.append((idx, b, ba, apx, sol, qfr))
+            epass = int(bool(r["efa_qc_pass"])) if pd.notna(r["efa_qc_pass"]) else 1
+            arch_v = float(r["archetype_score"]) if (has_arch and pd.notna(r["archetype_score"])) else float("nan")
+            llc_v = float(r["lateral_lobe_count"]) if (has_llc and pd.notna(r["lateral_lobe_count"])) else float("nan")
+            rows.append((idx, b, ba, apx, sol, qfr, epass, arch_v, llc_v))
         if len(rows) < 2:
             continue
-        for idx_a, ba_box, ba_area, apx_a, _, _ in rows:
+        for idx_a, ba_box, ba_area, apx_a, sol_a, _, _, _, _ in rows:
             is_dup = False
-            for idx_b, bb_box, bb_area, apx_b, sol_b, qfr_b in rows:
-                if idx_a == idx_b or sol_b > 0.76 or "UNRESOLVED_CLUMP" in qfr_b:
+            for idx_b, bb_box, bb_area, apx_b, sol_b, qfr_b, ep_b, arch_b, llc_b in rows:
+                if idx_a == idx_b or ep_b == 0 or sol_b > 0.76 or "UNRESOLVED_CLUMP" in qfr_b:
+                    continue
+                if sol_a >= 0.85 and np.isfinite(arch_b) and arch_b <= 0.05 and np.isfinite(llc_b) and llc_b < 2.0:
                     continue
                 if bb_area < 1.80 * ba_area or apx_b < 1.50 * max(apx_a, 1.0):
                     continue

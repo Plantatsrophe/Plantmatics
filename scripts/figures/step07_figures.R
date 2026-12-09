@@ -280,8 +280,20 @@ render_step07a_integrative_synthesis_png <- function(
     } else { e_ok <- !is.na(r_pred) & nzchar(r_pred); pct_eco <- if (any(e_ok)) 100.0 * mean(r_pred[e_ok] == sub_tx$species_standardized[e_ok], na.rm = TRUE) else NA_real_ }
 
     osr_p <- if ("open_set_novelty_p" %in% names(sub_tx)) suppressWarnings(as.numeric(sub_tx$open_set_novelty_p)) else rep(NA_real_, n_tx)
+    cset_v <- if ("conformal_prediction_set" %in% names(sub_tx)) as.character(sub_tx$conformal_prediction_set) else rep(NA_character_, n_tx)
+    sd2_o <- if ("self_morph_mahal_d2" %in% names(sub_tx)) suppressWarnings(as.numeric(sub_tx$self_morph_mahal_d2)) else rep(NA_real_, n_tx)
+    sdf_o <- if ("self_morph_df" %in% names(sub_tx)) suppressWarnings(as.numeric(sub_tx$self_morph_df)) else rep(6.0, n_tx); sdf_o[!is.finite(sdf_o) | sdf_o < 1.0] <- 6.0
     out_f <- if ("morphometric_outlier_flag" %in% names(sub_tx)) as.logical(sub_tx$morphometric_outlier_flag) else rep(NA, n_tx)
-    pct_ect_osr <- if (any(is.finite(osr_p))) 100.0 * mean(osr_p >= 0.05, na.rm = TRUE) else if (any(!is.na(out_f))) 100.0 * mean(!out_f, na.rm = TRUE) else pct_morph
+    sp_self_v <- trimws(as.character(sub_tx$species_standardized))
+    has_cset <- any(!is.na(cset_v) & nzchar(trimws(cset_v)))
+    pct_ect_osr <- if (!is_single_sp_06 && has_cset) {
+      in_self_cs <- vapply(seq_len(n_tx), function(ri) {
+        if (is.na(cset_v[ri]) || !nzchar(trimws(cset_v[ri]))) return(NA)
+        if (toupper(trimws(cset_v[ri])) == "NONE") return(FALSE)
+        sp_self_v[ri] %in% trimws(strsplit(cset_v[ri], ";", fixed = TRUE)[[1L]])
+      }, logical(1L))
+      if (any(!is.na(in_self_cs))) 100.0 * mean(in_self_cs, na.rm = TRUE) else NA_real_
+    } else if (any(is.finite(sd2_o))) 100.0 * mean(sd2_o[is.finite(sd2_o)] <= stats::qchisq(0.95, df = sdf_o[is.finite(sd2_o)]), na.rm = TRUE) else if (any(is.finite(osr_p))) 100.0 * mean(osr_p >= 0.05, na.rm = TRUE) else if (any(!is.na(out_f))) 100.0 * mean(!out_f, na.rm = TRUE) else pct_morph
 
     dd_r <- if ("delta_doy_resid" %in% names(sub_tx)) suppressWarnings(as.numeric(sub_tx$delta_doy_resid)) else if ("delta_doy" %in% names(sub_tx)) suppressWarnings(as.numeric(sub_tx$delta_doy)) else rep(NA_real_, n_tx)
     pct_pheno <- if (any(is.finite(dd_r))) 100.0 * mean(abs(dd_r) <= 21.0, na.rm = TRUE) else NA_real_

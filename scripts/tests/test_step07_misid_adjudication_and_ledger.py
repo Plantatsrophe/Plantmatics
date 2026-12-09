@@ -72,7 +72,7 @@ class TestStep07MisidAdjudicationAndLedger(unittest.TestCase):
               rec_by_dv = df$recordedBy, id_by_dv = rep("", n), ph_num_all = rep(6.0, n),
               retains_non_foliar_dv = c(rep(FALSE, 11L), rep(TRUE, 8L), rep(FALSE, 6L)),
               has_geno_dv = rep(FALSE, n), geno_pred_dv = rep(NA_character_, n), geno_tier_dv = rep(NA_character_, n),
-              bf_pf_dv = c(9.5, 10.0, 18.0, 12.0, 28.0, 35.0, 500.0, 48.0, 5.0, 0.4, 1.5, rep(14.0, 8L), rep(0.5, 6L)),
+              bf_pf_dv = c(10.5, 10.0, 18.0, 12.0, 28.0, 35.0, 500.0, 48.0, 5.0, 0.4, 1.5, rep(14.0, 8L), rep(0.5, 6L)),
               p_pf_given_dv = c(0.04, 0.08, 0.03, 0.03, 0.01, 0.02, 0.001, 0.01, 0.04, 0.72, 0.20, rep(0.04, 8L), rep(0.90, 6L)),
               cda_given_p_dv = rep(0.10, n),
               core_cap_dv = c(1L, 1L, 1L, 1L, 1L, 0L, 1L, 1L, 1L, 1L, 0L, rep(1L, 8L), rep(0L, 6L)),
@@ -108,15 +108,23 @@ class TestStep07MisidAdjudicationAndLedger(unittest.TestCase):
               )
               if (r$inbound_rejected) "Inbound_Reassignment_Rejected"
               else if (r$pf_reassign_pass) "Misidentification_Reassign"
+              else if (isTRUE(r$gold_audit_conflict)) "Audit_Only_Gold_Conflict"
               else if (r$ambiguous_exclude_pass) "Misidentification_Exclude_Ambiguous"
               else "Protected"
             }
+            mv_g1 <- mv; mv_g1$has_geno_dv[8L] <- TRUE; mv_g1$geno_pred_dv[8L] <- "Packera anonyma"; mv_g1$geno_tier_dv[8L] <- "G1_Direct_Voucher"; mv_g1$geno_prob_dv <- rep(0.95, n)
+            r_g1 <- eval_step07_misid_adjudication_row(i = 8L, mv = mv_g1, bg_ctx = bg_ctx, misid_ctx = mctx, is_intra = FALSE, given_sp = "Packera aurea", det_t = "Tier_1_Gold", morph_sp = "Packera anonyma", cda_prob = 0.90, eff_cda_prob = 0.90, cda_marg = 0.50, rf_sp = "Packera anonyma", rf_prob = 0.55, edaph_z = 1.0, has_obs_edaph_i = FALSE, min_cong_tx_i = "Packera anonyma", min_cong_d2_i = 3.0, osr_df_i = 6.0, sym_tx_i = "Packera anonyma", sym_bf_i = 48.0, sym_pp_i = 0.90, sym_d2_i = 3.0, sym_in_95_i = TRUE, self_d2_eff = 22.0, self_df_i = 6.0, is_type_specimen_i = FALSE, is_extralimital_st = FALSE, is_sensu_stricto_locked_i = FALSE, exs_supports_given = FALSE, exs_supports_alt = FALSE, geno_supports_given = FALSE, sec_organ_supports_given = FALSE, vestiture_supports_given = FALSE, any_non_outline_supports_alt = TRUE, ok_bas_m_i = TRUE)
+            mv_lo <- mv; mv_lo$bf_pf_dv[1L] <- 9.5
+            r_lo <- eval_step07_misid_adjudication_row(i = 1L, mv = mv_lo, bg_ctx = bg_ctx, misid_ctx = mctx, is_intra = FALSE, given_sp = "Packera aurea", det_t = "Tier_3_Bronze", morph_sp = "Packera anonyma", cda_prob = 0.90, eff_cda_prob = 0.90, cda_marg = 0.50, rf_sp = "Packera anonyma", rf_prob = 0.55, edaph_z = 1.0, has_obs_edaph_i = FALSE, min_cong_tx_i = "Packera anonyma", min_cong_d2_i = 3.0, osr_df_i = 6.0, sym_tx_i = "Packera anonyma", sym_bf_i = 9.5, sym_pp_i = 0.90, sym_d2_i = 3.0, sym_in_95_i = TRUE, self_d2_eff = 22.0, self_df_i = 6.0, is_type_specimen_i = FALSE, is_extralimital_st = FALSE, is_sensu_stricto_locked_i = FALSE, exs_supports_given = FALSE, exs_supports_alt = FALSE, geno_supports_given = FALSE, sec_organ_supports_given = FALSE, vestiture_supports_given = FALSE, any_non_outline_supports_alt = TRUE, ok_bas_m_i = TRUE)
             out <- list(
-              brz_multi = run_row(1L), slv_low = run_row(2L), slv_high = run_row(3L),
+              brz_multi = run_row(1L), brz_low_bf = if (r_lo$pf_reassign_pass) "Misidentification_Reassign" else "Protected",
+              slv_low = run_row(2L), slv_high = run_row(3L),
               inc_low = run_row(4L, sd2 = 12.0, sdf = 2.0, sym_d2 = 1.5),
               inc_high = run_row(5L, sd2 = 14.0, sdf = 2.0, sym_d2 = 1.2),
               open_novel = run_row(6L, sd2 = 35.0, sdf = 6.0, sym_d2 = 30.0, min_cd2 = 30.0),
-              type_lock = run_row(7L), gold_ovrd = run_row(8L), oor_brz = run_row(9L),
+              type_lock = run_row(7L), gold_ovrd = run_row(8L),
+              gold_g1_contra = if (r_g1$pf_reassign_pass) "Misidentification_Reassign" else "Protected",
+              oor_brz = run_row(9L),
               oor_match = run_row(10L, sd2 = 3.0),
               inb_rej = run_row(11L, sd2 = 30.0, sym_d2 = 25.0, min_cd2 = 25.0),
               deme_shield = run_row(12L), single_coll = run_row(16L)
@@ -136,9 +144,9 @@ class TestStep07MisidAdjudicationAndLedger(unittest.TestCase):
             stage_key="step07",
         )
         for k, exp in (
-            ("brz_multi", "Misidentification_Reassign"), ("slv_low", "Protected"), ("slv_high", "Misidentification_Reassign"),
+            ("brz_multi", "Misidentification_Reassign"), ("brz_low_bf", "Protected"), ("slv_low", "Protected"), ("slv_high", "Misidentification_Reassign"),
             ("inc_low", "Misidentification_Exclude_Ambiguous"), ("inc_high", "Misidentification_Reassign"), ("open_novel", "Protected"),
-            ("type_lock", "Protected"), ("gold_ovrd", "Misidentification_Reassign"), ("oor_brz", "Misidentification_Reassign"),
+            ("type_lock", "Protected"), ("gold_ovrd", "Audit_Only_Gold_Conflict"), ("gold_g1_contra", "Misidentification_Reassign"), ("oor_brz", "Misidentification_Reassign"),
             ("oor_match", "Protected"), ("inb_rej", "Inbound_Reassignment_Rejected"), ("deme_shield", "Protected"), ("single_coll", "Misidentification_Reassign"),
         ):
             self.assertEqual(res[k], exp, f"Mismatch on {k}")

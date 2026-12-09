@@ -13,9 +13,8 @@ from typing import Any, Dict, List, Tuple
 
 from scripts.core.config import resolve_max_workers
 from scripts.core.step01_catalog_dedup_utils import (
-    canonicalize_voucher_catalog_number,
-    compute_file_sha256,
-    select_canonical_duplicate_winner,
+    canonicalize_voucher_catalog_number, compute_file_sha256,
+    normalize_huh_harvard_barcode, select_canonical_duplicate_winner,
 )
 from scripts.core.step01_coord_consensus_utils import _append_audit_flag
 from scripts.core.step01_determiner_surnames import _INVALID_INSTITUTION_CODES
@@ -198,10 +197,13 @@ def run_catalog_and_scan_deduplication(
         m_num = re.search(r"(\d{4,})$", str(rd.get("catalogNumber") or "").strip())
         if ek and not ek.startswith("singleton_") and "_sn_" not in ek and m_num:
             by_ek_num.setdefault((ek, m_num.group(1).lstrip("0") or "0"), []).append(rd)
+        if (huh_k := normalize_huh_harvard_barcode(rd.get("catalogNumber"), rd.get("institutionCode"))):
+            by_ek_num.setdefault(("HUH_BARCODE", huh_k), []).append(rd)
     for grp in by_ek_num.values():
-        if len(grp) < 2:
+        live_grp = [g for g in grp if conn.execute("SELECT 1 FROM vouchers WHERE catalogNumber = ?;", (str(g["catalogNumber"]),)).fetchone()]
+        if len(live_grp) < 2:
             continue
-        win, losers = select_canonical_duplicate_winner(grp, leaf_counts=leaf_counts, has_webp_on_disk=has_webp_bool)
+        win, losers = select_canonical_duplicate_winner(live_grp, leaf_counts=leaf_counts, has_webp_on_disk=has_webp_bool)
         win_cat = str(win["catalogNumber"])
         for los in losers:
             merge_or_rename_catalog_id(conn, str(los["catalogNumber"]), win_cat, raw_dir, winner_exists=True, remap_pairs=remap_pairs)
@@ -224,6 +226,8 @@ def run_catalog_and_scan_deduplication(
         conn.execute("DROP TABLE _cat_remap;")
     for tb in (*TIER_B_CAT_TABLES, "voucher_historical_concepts"):
         conn.execute(f"DELETE FROM {tb} WHERE catalogNumber NOT IN (SELECT catalogNumber FROM vouchers);")
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='leaf_partial_vestiture';").fetchone():
+        conn.execute("DELETE FROM leaf_partial_vestiture WHERE NOT EXISTS (SELECT 1 FROM plant_individuals p WHERE p.catalogNumber = leaf_partial_vestiture.catalogNumber AND p.plant_individual_id = leaf_partial_vestiture.plant_individual_id);")
     conn.commit()
     conn.execute("PRAGMA foreign_keys = ON;")
     return {

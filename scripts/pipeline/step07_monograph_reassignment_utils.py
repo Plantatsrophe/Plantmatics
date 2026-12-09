@@ -160,6 +160,22 @@ def build_monograph_reassignment_ledger(
                 continue
             bf_v = safe_finite_float(r0.get("bf_prior_free_vs_given"))
             p_v = safe_finite_float(r0.get("p_prior_free_target")) or safe_finite_float(r0.get("cda_posterior_prob"))
+            det_raw = _clean_str(r0.get("determiner_tier"))
+            geno_tier_r = _clean_str(r0.get("geno_linkage_tier") or r0.get("linkage_tier"))
+            geno_pred_r = standardize_packera_taxon(_clean_str(r0.get("geno_predicted_taxon"))) or _clean_str(r0.get("geno_predicted_taxon"))
+            geno_prob_r = safe_finite_float(r0.get("geno_posterior_prob"))
+            g1_contra_gold = (geno_tier_r in {"G1_Direct_Voucher", "G1_Exsiccatae_Isoduplicate"} and geno_pred_r == target_sp and geno_prob_r is not None and geno_prob_r >= 0.90)
+            cda_r = standardize_packera_taxon(_clean_str(r0.get("cda_predicted_taxon"))) or _clean_str(r0.get("cda_predicted_taxon"))
+            hgb_r = standardize_packera_taxon(_clean_str(r0.get("hgb_predicted_taxon"))) or _clean_str(r0.get("hgb_predicted_taxon"))
+            both_morph_confirm_orig = (cda_r == orig_sp and (not hgb_r or hgb_r == orig_sp))
+            if det_raw == "Tier_1_Gold" and not g1_contra_gold:
+                status_i, ver_i = "Audit_Only_Gold_Conflict", "FALSE"
+            elif not g1_contra_gold and ((bf_v is not None and bf_v < 10.0) or both_morph_confirm_orig):
+                status_i, ver_i = "Rejected_Low_BF_or_Morph_Confirm", "FALSE"
+            else:
+                status_i, ver_i = "Active_Reassigned", "Pending"
+            if cu in entries and entries[cu].get("ledger_status") == "Verified_Inbound":
+                continue
             entries[cu] = {
                 "catalogNumber": _clean_str(r0.get("catalogNumber")),
                 "institutionCode": _clean_str(r0.get("institutionCode")),
@@ -167,14 +183,14 @@ def build_monograph_reassignment_ledger(
                 "recordNumber": _clean_str(r0.get("recordNumber")),
                 "original_portal_taxon": orig_sp,
                 "recommended_determination": target_sp,
-                "determiner_tier_raw": _clean_str(r0.get("determiner_tier")),
+                "determiner_tier_raw": det_raw,
                 "bf_prior_free_vs_given": f"{bf_v:.3f}" if bf_v is not None else "",
                 "p_prior_free_target": f"{p_v:.4f}" if p_v is not None else "",
                 "concordant_organ_blocks": _clean_str(r0.get("n_concordant_organ_blocks")),
                 "reassignment_source_run_id": rid,
                 "reassignment_wave": wave_label,
-                "local_osr_verified": "Pending",
-                "ledger_status": "Active_Reassigned",
+                "local_osr_verified": ver_i,
+                "ledger_status": status_i,
             }
 
     meta_map = _fetch_voucher_meta_map(db_path, [e["catalogNumber"] for e in entries.values()])
@@ -187,9 +203,11 @@ def build_monograph_reassignment_ledger(
                     ent[fld] = _clean_str(m.get(fld))
             if not ent.get("determiner_tier_raw"):
                 ent["determiner_tier_raw"] = _clean_str(m.get("determiner_tier"))
-        if cu in blocked_cats:
+        if ent.get("determiner_tier_raw") == "Tier_1_Gold" and ent.get("ledger_status") == "Active_Reassigned":
+            ent["local_osr_verified"], ent["ledger_status"] = "FALSE", "Audit_Only_Gold_Conflict"
+        if cu in blocked_cats and ent.get("ledger_status") not in {"Audit_Only_Gold_Conflict", "Rejected_Low_BF_or_Morph_Confirm"}:
             ent["local_osr_verified"], ent["ledger_status"] = "FALSE", "Rejected_Cycle_or_OSR"
-        elif (cu, ent.get("recommended_determination", "")) in verified_pairs:
+        elif (cu, ent.get("recommended_determination", "")) in verified_pairs and ent.get("ledger_status") not in REJECTED_LEDGER_STATUSES:
             ent["local_osr_verified"], ent["ledger_status"] = "TRUE", "Verified_Inbound"
         elif not ent.get("ledger_status"):
             ent["ledger_status"] = "Active_Reassigned"
@@ -301,6 +319,12 @@ def execute_two_wave_phase_b(
         statuses=statuses, slugify_fn=slugify_fn, species_cmds_fn=species_cmds_fn,
         run_batch_fn=run_batch_fn, ledger_arg=l_arg_b2, extra_env=extra_env,
     )
+    if rc_b2 == 0 and not args.summarize_only and ledger_csv.is_file():
+        b2_runs = [f"{parent_run_id}/{slugify_fn(sp)}/03_intraspecific_clean" for sp, _ in qualifying]
+        build_monograph_reassignment_ledger(
+            ws=ws, source_runs=b2_runs, ledger_csv=ledger_csv, db_path=ro_db_file,
+            wave_label="Wave_B2_Verified", prior_ledger_csv=ledger_csv, max_workers=eff_threads,
+        )
     return rc_b2, qualifying, ledger_csv
 
 

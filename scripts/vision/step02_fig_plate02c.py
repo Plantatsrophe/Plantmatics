@@ -170,7 +170,7 @@ def _draw_2d_ci_centroids_py(
         x_lo_ci, x_hi_ci = x_c - x_hw, x_c + x_hw
 
         if y_binary_prevalence:
-            y_c, y_lo_ci, y_hi_ci = _wilson_ci95_pct(int((y_arr > 0.0).sum()), len(y_arr))
+            y_c, y_lo_ci, y_hi_ci = _wilson_ci95_pct(int((y_arr >= 0.50).sum()), len(y_arr))
         elif use_mean_y:
             y_c = float(np.nanmean(y_arr))
             y_hw = 1.96 * float(np.nanstd(y_arr, ddof=1)) / np.sqrt(float(len(y_arr))) if len(y_arr) >= 3 else 0.0
@@ -288,7 +288,7 @@ def render_plate02c_multiorgan_anatomy(
         fig.add_subplot(gs[0, 1]), plant_df if len(plant_df) > 0 else leaf_df, "_grp",
         "root_spread_ar", "stolon_bridge_score", groups, style_map, is_focal,
         "B. Underground Habit & Clonality",
-        "Root Spread Aspect Ratio (Width / Depth)", "Clonal / Stolon Detection Rate (%)",
+        "Underground Clonality Index", "Clonal / Stolon Detection Rate (%)",
         y_binary_prevalence=True, subtitle_unit="plants",
     )
 

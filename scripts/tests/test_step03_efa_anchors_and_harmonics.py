@@ -189,6 +189,9 @@ class TestStep03EFAAnchorsAndHarmonics(unittest.TestCase):
             }}
             h_raw <- matrix(dft_efa(coo_sh, 12L), nrow = 1L, dimnames = list(NULL, names(dft_efa(coo_sh, 12L))))
             unw <- optimize_upright_efa_phase_r(h_raw)
+            coo_pi <- coo_sym[c(61:120, 1:60), , drop = FALSE]
+            h_coh <- rbind(dft_efa(coo_sym, 12L), dft_efa(coo_sym, 12L), dft_efa(coo_sym, 12L), dft_efa(coo_pi, 12L))
+            unw_pi <- optimize_upright_efa_phase_r(h_coh)
             coo_list <- lapply(1:6, function(i) cbind(-1.0 * cos(t_seq) + 0.06 * cos(2 * t_seq), (0.40 + 0.03 * i) * sin(t_seq) + 0.04 * sin(3 * t_seq)))
             cal_h <- calibrate_harmonic_power_direct_r(coo_list, max_h = 24L, target_power = 0.99)
             h_cord <- compute_efourier_coords_pure(cbind(-0.40 * cos(t_seq) + 0.18 * cos(2 * t_seq), 0.72 * sin(t_seq) + 0.18 * sin(2 * t_seq)), nb_h = 8L, norm = FALSE, start = FALSE)
@@ -248,6 +251,7 @@ class TestStep03EFAAnchorsAndHarmonics(unittest.TestCase):
 
             res <- list(
               unw_before = unw$asym_before[1L], unw_after = unw$asym_after[1L], unw_a1 = as.numeric(unw$coe[1L, "A1"]), unw_d1 = as.numeric(unw$coe[1L, "D1"]),
+              unw_pi_a1 = as.numeric(unw_pi$coe[4L, "A1"]), unw_pi_d1 = as.numeric(unw_pi$coe[4L, "D1"]),
               cal_h_opt = cal_h$h_opt, cal_len = length(cal_h$cum_tot_by_h), cal_mono = all(diff(cal_h$cum_tot_by_h) >= -1e-6), cal_end = cal_h$cum_tot_by_h[24L],
               cord_y_base = as.numeric(rec_cord[1L, 2L]), cord_y_tip = as.numeric(rec_cord[tip_idx, 2L]),
               cord_span_x = diff(range(rec_cord[, 1L], na.rm = TRUE)), cord_span_y = diff(range(rec_cord[, 2L], na.rm = TRUE)),
@@ -332,6 +336,7 @@ class TestStep03EFAAnchorsAndHarmonics(unittest.TestCase):
         d = self.data
         self.assertTrue(float(d["unw_before"]) > 0.25 and float(d["unw_after"]) < 0.005 * float(d["unw_before"]))
         self.assertTrue(float(d["unw_a1"]) < -0.80 and abs(float(d["unw_a1"])) > abs(float(d["unw_d1"])))
+        self.assertTrue(float(d["unw_pi_a1"]) < -0.80 and float(d["unw_pi_d1"]) > 0.30)
         self.assertTrue(2 <= int(d["cal_h_opt"]) <= 24 and int(d["cal_len"]) == 24 and bool(d["cal_mono"]) and float(d["cal_end"]) >= 99.9)
         self.assertTrue(float(d["cord_y_base"]) < 0.0 < float(d["cord_y_tip"]) and float(d["cord_span_x"]) > float(d["cord_span_y"]) and float(d["k1_pow_cord"]) > 0.0)
 

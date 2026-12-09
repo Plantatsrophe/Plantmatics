@@ -314,7 +314,7 @@ def _profile_single_taxon(task: Tuple[str, Mapping[str, Any], Sequence[Mapping[s
         for r in clean_rows
         if str(r.get("regional_group") or r.get("biogeographic_sector") or "").strip() not in {"", "NA", "Unknown"}
     )
-    min_eco = 2 if len(clean_rows) >= 30 else 1
+    min_eco = max(2, int(0.03 * len(clean_rows))) if len(clean_rows) >= 20 else 1
     vetted_ecos = [e for e, cnt in eco_counts.items() if cnt >= min_eco] or list(eco_counts.keys())
     provs = map_ecoregions_to_fsus_provinces(vetted_ecos)
 
@@ -346,7 +346,7 @@ def _profile_single_taxon(task: Tuple[str, Mapping[str, Any], Sequence[Mapping[s
         terminal_citation=term_cit,
         synonymy_bracket=syn_br,
         lumped_synonyms=lumped_syns,
-        n_total=len(rows),
+        n_total=len({str(r.get("catalogNumber") or "").strip().upper() for r in rows if str(r.get("catalogNumber") or "").strip()}) or len(rows),
         n_ref=len(ref_rows),
         common_name=str(priors.get("common_name") or ""),
         priors=priors,

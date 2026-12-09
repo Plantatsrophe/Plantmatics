@@ -72,9 +72,6 @@ def _build_empirical_trait_clauses(
             out.append(f"involucres {fmt_fsus_interval(qs, 1, 'mm')} high")
         elif col == "lateral_lobe_count" and qs.p75 >= 1.0:
             out.append(f"basal lateral lobes {fmt_fsus_interval(qs, 0, '')}")
-        elif col == "cauline_leaf_count" and qs.p75 >= 1.0:
-            cl_len = fmt_fsus_interval(_group_quant_union(branch, "cauline_blade_length_mm"), 0, "mm")
-            out.append(f"cauline leaves {fmt_fsus_interval(qs, 0, '')}" + (f", mid-cauline blades {cl_len} long" if cl_len else ""))
         elif col == "cauline_blade_length_mm":
             out.append(f"mid-cauline blades {fmt_fsus_interval(qs, 0, 'mm')} long")
         elif col == "basal_vs_cauline_length_ratio":
