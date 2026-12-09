@@ -148,19 +148,15 @@ compute_deme_weighted_mahal_sep_r <- function(X, grp, coords_geo, deme_km = 10.0
 
 .np_fit_unimodal_spatial_gp_null_params <- function(Xo, xy_km) {
   n <- nrow(Xo); d <- ncol(Xo)
-  G_lin <- cbind(1.0, scale(xy_km[, 1L], TRUE, TRUE), scale(xy_km[, 2L], TRUE, TRUE))
-  G_lin[!is.finite(G_lin)] <- 0.0
-  qr_g <- qr(G_lin)
-  mu_lin <- qr.fitted(qr_g, Xo)
-  R_res <- Xo - mu_lin
-  S_res <- stats::cov(R_res)
-  S_res[!is.finite(S_res)] <- 0.0
-  S_res <- 0.5 * (S_res + t(S_res))
-  S_res <- 0.90 * S_res + 0.10 * diag(pmax(diag(S_res), 1e-4), d, d)
-  eg_c <- eigen(S_res, symmetric = TRUE)
+  # Stationary zero-mean spatially autocorrelated unimodal GP calibrated to total covariance cov(Xo)
+  # (never fits X ~ lat + lon, which would memorize abrupt allopatric/Fall-Line step jumps into the null!)
+  S_tot <- stats::cov(Xo)
+  S_tot[!is.finite(S_tot)] <- 0.0
+  S_tot <- 0.5 * (S_tot + t(S_tot))
+  S_tot <- 0.90 * S_tot + 0.10 * diag(pmax(diag(S_tot), 1e-4), d, d)
+  eg_c <- eigen(S_tot, symmetric = TRUE)
   L_c <- eg_c$vectors %*% diag(sqrt(pmax(eg_c$values, 1e-6)), d, d)
 
-  # Build spatial correlation matrix on <= 200 spatial clusters to keep O(m^3) tiny
   dk <- paste0(floor(xy_km[, 1L] / 10.0), "_", floor(xy_km[, 2L] / 10.0))
   u_dk <- unique(dk); d_map <- match(dk, u_dk)
   if (length(u_dk) <= 200L) {
@@ -170,19 +166,19 @@ compute_deme_weighted_mahal_sep_r <- function(X, grp, coords_geo, deme_km = 10.0
     d_map <- as.integer(km_d$cluster); d_xy <- km_d$centers
   }
   m_d <- nrow(d_xy); D_km <- as.matrix(stats::dist(d_xy))
-  r_km <- max(15.0, min(250.0, 0.25 * stats::median(D_km[upper.tri(D_km)], na.rm = TRUE)))
-  if (!is.finite(r_km)) r_km <- 50.0
+  r_km <- max(20.0, min(350.0, 0.35 * stats::median(D_km[upper.tri(D_km)], na.rm = TRUE)))
+  if (!is.finite(r_km)) r_km <- 60.0
   C_sp <- 0.25 * diag(1.0, m_d) + 0.75 * exp(-D_km / r_km)
   eg_s <- eigen(C_sp, symmetric = TRUE)
   L_sp <- eg_s$vectors %*% diag(sqrt(pmax(eg_s$values, 1e-6)), m_d, m_d)
-  list(mu_lin = mu_lin, L_c = L_c, L_sp = L_sp, d_map = d_map, n = n, d = d)
+  list(L_c = L_c, L_sp = L_sp, d_map = d_map, n = n, d = d)
 }
 
 .np_draw_unimodal_gp_matrix <- function(gp) {
   Z_d <- (gp$L_sp %*% matrix(stats::rnorm(nrow(gp$L_sp) * gp$d), nrow(gp$L_sp), gp$d))[gp$d_map, , drop = FALSE]
   Z_n <- matrix(stats::rnorm(gp$n * gp$d), gp$n, gp$d)
   t_sc <- sqrt(12.0 / pmax(stats::rchisq(gp$n, df = 12.0), 1.0))
-  gp$mu_lin + sweep((sqrt(0.45) * Z_d + sqrt(0.55) * Z_n) %*% t(gp$L_c), 1L, t_sc, "*")
+  sweep((sqrt(0.65) * Z_d + sqrt(0.35) * Z_n) %*% t(gp$L_c), 1L, t_sc, "*")
 }
 
 .np_draw_rigid_body_m_matrix <- function(xy_km, xy_m, X_m_z) {
