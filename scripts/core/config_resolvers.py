@@ -273,6 +273,30 @@ def resolve_gpu_batch_size(
     return max(1, int(default_cuda) if use_cuda else int(default_cpu))
 
 
+_TAXA_YAML_CACHE: Dict[str, Tuple[int, int, Dict[str, Any]]] = {}
+
+
+def _load_taxa_yaml_cached(cfg_path: Path) -> Dict[str, Any]:
+    """Load `taxa` mapping from YAML with (mtime_ns, size) invalidation."""
+    try:
+        st = cfg_path.stat()
+    except OSError:
+        return {}
+    key = str(cfg_path)
+    hit = _TAXA_YAML_CACHE.get(key)
+    if hit is not None and hit[0] == st.st_mtime_ns and hit[1] == st.st_size:
+        return hit[2]
+    try:
+        with cfg_path.open("r", encoding="utf-8") as fh:
+            raw_cfg = yaml.safe_load(fh) or {}
+        taxa_map = raw_cfg.get("taxa") if isinstance(raw_cfg, dict) else {}
+        out = taxa_map if isinstance(taxa_map, dict) else {}
+        _TAXA_YAML_CACHE[key] = (st.st_mtime_ns, st.st_size, out)
+        return out
+    except (OSError, yaml.YAMLError):
+        return {}
+
+
 def _resolve_taxa_string(
     explicit: Optional[str],
     env_key: str,
@@ -294,14 +318,9 @@ def _resolve_taxa_string(
     _cfg_mod = sys.modules.get("scripts.core.config")
     _default_cfg_path = getattr(_cfg_mod, "DEFAULT_CONFIG_PATH", DEFAULT_CONFIG_PATH)
     if _default_cfg_path.is_file():
-        try:
-            with _default_cfg_path.open("r", encoding="utf-8") as fh:
-                raw_cfg = yaml.safe_load(fh) or {}
-            yaml_val = str(((raw_cfg.get("taxa") or {}).get(attr_name, "")) or "").strip()
-            if yaml_val:
-                return yaml_val
-        except (OSError, yaml.YAMLError):
-            pass
+        yaml_val = str((_load_taxa_yaml_cached(_default_cfg_path).get(attr_name, "")) or "").strip()
+        if yaml_val:
+            return yaml_val
     _def_cfg = getattr(_cfg_mod, "_DEFAULT_CONFIG", _DEFAULT_CONFIG)
     default_cfg_val = str(getattr(_def_cfg.taxa, attr_name, "") or "").strip()
     return default_cfg_val or default

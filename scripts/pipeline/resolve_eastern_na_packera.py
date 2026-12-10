@@ -175,7 +175,7 @@ def _query_sqlite_voucher_leaf_rows(conn: sqlite3.Connection) -> List[Dict[str, 
     if "catalogNumber" not in v_cols or "catalogNumber" not in el_cols:
         return []
     pid_expr = "COALESCE(el.plant_individual_id, 0) AS plant_individual_id" if "plant_individual_id" in el_cols else "0 AS plant_individual_id"
-    opt = [f"v.{c}" for c in ("species_standardized", "scientificName", "species_raw", "stateProvince", "country", "countryCode", "decimalLatitude", "decimalLongitude", "type_status") if c in v_cols]
+    opt = [f"v.{c}" for c in ("species_standardized", "scientificName", "species_raw", "stateProvince", "country", "countryCode", "decimalLatitude", "decimalLongitude", "regional_group", "determiner_tier", "type_status") if c in v_cols]
     try:
         return [dict(r) for r in conn.execute(f"SELECT DISTINCT {', '.join(['v.catalogNumber', pid_expr, *opt])} FROM vouchers v INNER JOIN extracted_leaves el ON el.catalogNumber = v.catalogNumber;").fetchall()]
     except sqlite3.Error:
