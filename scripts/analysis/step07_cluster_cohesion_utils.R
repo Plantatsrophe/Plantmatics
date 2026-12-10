@@ -285,9 +285,15 @@ if (!exists(".eval_step07_ecotype_and_disjunct_contrasts_parallel", mode = "func
       (length(unique(gathering_event_key_all[idx_cl])) >= 5L) && (length(unique(spatial_deme_vec[idx_cl])) >= req_dm) && (if ((length(u_co) > 0L) || (length(u_in) > 0L)) (length(u_co) >= 2L || length(u_in) >= 2L) else TRUE)
     }
     fin_c <- idx_cl[is.finite(mv$min_cong_d2_dv[idx_cl])]
-    pass_osr_d2 <- if (length(fin_c) > 0L) stats::median(mv$min_cong_d2_dv[fin_c] - mv$osr_chisq95_vec[fin_c], na.rm = TRUE) > 0.0 else (!is_intra || !nzchar(env_plantmatics_or_packera("PLANTMATICS_DB_PATH", "PACKERA_DB_PATH")))
-    fin_p <- idx_cl[is.finite(mv$osr_p_dv[idx_cl]) & is.finite(mv$min_cong_d2_dv[idx_cl])]
-    pass_osr <- isTRUE(pass_osr_d2 && (if (length(fin_p) > 0L) (stats::median(mv$osr_p_dv[fin_p], na.rm = TRUE) < 0.05) else TRUE))
+    if (is_intra) {
+      non_cap_d2 <- if (length(fin_c) > 0L) stats::median(mv$min_cong_d2_dv[fin_c] - mv$osr_chisq85_vec[fin_c], na.rm = TRUE) > 0.0 else TRUE
+      sym_cap_cl <- if (!is.null(mv$sym_in_95_dv) && !is.null(mv$sym_bf_dv)) mean((!is.na(mv$sym_in_95_dv[idx_cl]) & mv$sym_in_95_dv[idx_cl]) & (is.finite(mv$sym_bf_dv[idx_cl]) & mv$sym_bf_dv[idx_cl] >= 6.0), na.rm = TRUE) >= 0.50 else FALSE
+      pass_osr <- isTRUE(non_cap_d2 && !sym_cap_cl)
+    } else {
+      pass_osr_d2 <- if (length(fin_c) > 0L) stats::median(mv$min_cong_d2_dv[fin_c] - mv$osr_chisq95_vec[fin_c], na.rm = TRUE) > 0.0 else (!nzchar(env_plantmatics_or_packera("PLANTMATICS_DB_PATH", "PACKERA_DB_PATH")))
+      fin_p <- idx_cl[is.finite(mv$osr_p_dv[idx_cl]) & is.finite(mv$min_cong_d2_dv[idx_cl])]
+      pass_osr <- isTRUE(pass_osr_d2 && (if (length(fin_p) > 0L) (stats::median(mv$osr_p_dv[fin_p], na.rm = TRUE) < 0.05) else TRUE))
+    }
     cy_cl <- mv$cyto_barrier_pass_v[idx_cl]; gn_cl <- mv$geno_gdi_cryptic_support_v[idx_cl]
     ed_div_cl <- (is.finite(d_edaph_all[idx_cl]) & d_edaph_all[idx_cl] < 0.30) | (is.finite(edaph_z_all[idx_cl]) & edaph_z_all[idx_cl] > 2.5)
     bm_cl_v <- mv$allo_bimod_dbic_dv[idx_cl]; ph_bm_ok_cl <- !is.finite(bm_cl_v) | (bm_cl_v > 2.0)

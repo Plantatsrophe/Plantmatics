@@ -116,6 +116,7 @@ class TestStep07MisidAdjudicationAndLedger(unittest.TestCase):
             r_g1 <- eval_step07_misid_adjudication_row(i = 8L, mv = mv_g1, bg_ctx = bg_ctx, misid_ctx = mctx, is_intra = FALSE, given_sp = "Packera aurea", det_t = "Tier_1_Gold", morph_sp = "Packera anonyma", cda_prob = 0.90, eff_cda_prob = 0.90, cda_marg = 0.50, rf_sp = "Packera anonyma", rf_prob = 0.55, edaph_z = 1.0, has_obs_edaph_i = FALSE, min_cong_tx_i = "Packera anonyma", min_cong_d2_i = 3.0, osr_df_i = 6.0, sym_tx_i = "Packera anonyma", sym_bf_i = 48.0, sym_pp_i = 0.90, sym_d2_i = 3.0, sym_in_95_i = TRUE, self_d2_eff = 22.0, self_df_i = 6.0, is_type_specimen_i = FALSE, is_extralimital_st = FALSE, is_sensu_stricto_locked_i = FALSE, exs_supports_given = FALSE, exs_supports_alt = FALSE, geno_supports_given = FALSE, sec_organ_supports_given = FALSE, vestiture_supports_given = FALSE, any_non_outline_supports_alt = TRUE, ok_bas_m_i = TRUE)
             mv_lo <- mv; mv_lo$bf_pf_dv[1L] <- 9.5
             r_lo <- eval_step07_misid_adjudication_row(i = 1L, mv = mv_lo, bg_ctx = bg_ctx, misid_ctx = mctx, is_intra = FALSE, given_sp = "Packera aurea", det_t = "Tier_3_Bronze", morph_sp = "Packera anonyma", cda_prob = 0.90, eff_cda_prob = 0.90, cda_marg = 0.50, rf_sp = "Packera anonyma", rf_prob = 0.55, edaph_z = 1.0, has_obs_edaph_i = FALSE, min_cong_tx_i = "Packera anonyma", min_cong_d2_i = 3.0, osr_df_i = 6.0, sym_tx_i = "Packera anonyma", sym_bf_i = 9.5, sym_pp_i = 0.90, sym_d2_i = 3.0, sym_in_95_i = TRUE, self_d2_eff = 22.0, self_df_i = 6.0, is_type_specimen_i = FALSE, is_extralimital_st = FALSE, is_sensu_stricto_locked_i = FALSE, exs_supports_given = FALSE, exs_supports_alt = FALSE, geno_supports_given = FALSE, sec_organ_supports_given = FALSE, vestiture_supports_given = FALSE, any_non_outline_supports_alt = TRUE, ok_bas_m_i = TRUE)
+            r_inb_ok <- eval_step07_misid_adjudication_row(i = 11L, mv = mv, bg_ctx = bg_ctx, misid_ctx = mctx, is_intra = FALSE, given_sp = "Packera aurea", det_t = "Reassigned_Passive", morph_sp = "Packera aurea", cda_prob = 0.88, eff_cda_prob = 0.88, cda_marg = 0.50, rf_sp = "Packera aurea", rf_prob = 0.80, edaph_z = 0.5, has_obs_edaph_i = FALSE, min_cong_tx_i = "Packera anonyma", min_cong_d2_i = 25.0, osr_df_i = 6.0, sym_tx_i = "Packera anonyma", sym_bf_i = 0.3, sym_pp_i = 0.12, sym_d2_i = 25.0, sym_in_95_i = FALSE, self_d2_eff = 2.5, self_df_i = 6.0, is_type_specimen_i = FALSE, is_extralimital_st = FALSE, is_sensu_stricto_locked_i = FALSE, exs_supports_given = FALSE, exs_supports_alt = FALSE, geno_supports_given = FALSE, sec_organ_supports_given = FALSE, vestiture_supports_given = FALSE, any_non_outline_supports_alt = FALSE, ok_bas_m_i = TRUE)
             out <- list(
               brz_multi = run_row(1L), brz_low_bf = if (r_lo$pf_reassign_pass) "Misidentification_Reassign" else "Protected",
               slv_low = run_row(2L), slv_high = run_row(3L),
@@ -127,6 +128,7 @@ class TestStep07MisidAdjudicationAndLedger(unittest.TestCase):
               oor_brz = run_row(9L),
               oor_match = run_row(10L, sd2 = 3.0),
               inb_rej = run_row(11L, sd2 = 30.0, sym_d2 = 25.0, min_cd2 = 25.0),
+              inb_center_ok = !isTRUE(r_inb_ok$inbound_rejected) && !isTRUE(r_inb_ok$open_set_novelty_locked),
               deme_shield = run_row(12L), single_coll = run_row(16L)
             )
             st_c <- rep("Confirmed_Species", n); rc_t <- rep("Packera aurea", n)
@@ -138,7 +140,13 @@ class TestStep07MisidAdjudicationAndLedger(unittest.TestCase):
               df, mv, cl_ctx, st_c, rc_t, rep("LOW", n), rep("Confirm", n), rep("", n),
               tr_b, tr_s, rep(FALSE, n), rep(NA_character_, n), rep(NA_character_, n)
             )
-            out$mixed_sub <- mg$treat_sub[22:23]; out$conc_sub <- mg$treat_sub[24:25]
+            mv_mk <- mv; mv_mk$orig_cda_pred_v[22:23] <- c("Morphotype_K1", "Morphotype_K2")
+            tr_mk <- rep("Confirmed_Species", n); rc_mk <- rep("Packera aurea", n)
+            mg_mk <- apply_step07_mixed_mount_whole_sheet_guard(
+              df, mv_mk, cl_ctx, st_c, rc_mk, rep("LOW", n), rep("Confirm", n), rep("", n),
+              tr_b, tr_mk, rep(FALSE, n), rep(NA_character_, n), rep(NA_character_, n)
+            )
+            out$mixed_sub <- mg$treat_sub[22:23]; out$conc_sub <- mg$treat_sub[24:25]; out$morph_k_sub <- mg_mk$treat_sub[22:23]
             cat("RESULT_JSON:", toJSON(out, auto_unbox = TRUE), "\\n", sep = "")
             """,
             stage_key="step07",
@@ -150,8 +158,10 @@ class TestStep07MisidAdjudicationAndLedger(unittest.TestCase):
             ("oor_match", "Protected"), ("inb_rej", "Inbound_Reassignment_Rejected"), ("deme_shield", "Protected"), ("single_coll", "Misidentification_Reassign"),
         ):
             self.assertEqual(res[k], exp, f"Mismatch on {k}")
+        self.assertTrue(bool(res["inb_center_ok"]))
         self.assertEqual(res["mixed_sub"], ["Mixed_Herbarium_Mount_Quarantine", "Mixed_Herbarium_Mount_Quarantine"])
         self.assertEqual(res["conc_sub"], ["Misidentification_Reassign", "Misidentification_Reassign"])
+        self.assertEqual(res["morph_k_sub"], ["Confirmed_Species", "Confirmed_Species"])
 
     def test_two_wave_ledger_pingpong_eviction_tierA_protection_and_1vs4_parity(self) -> None:
         from scripts.pipeline.step07_focal_stage_runners import build_six_stage_commands

@@ -295,8 +295,12 @@ def run_preflight_cohort(argv: Sequence[str]) -> int:
                 if runs_search_root is None:
                     runs_search_root = next((p for p in run_dir.parents if p.name == "runs"), run_dir.parent)
                 if triage_source_raw and triage_source_raw.upper() not in ("ALL", "*"):
-                    ts_norm = resolve_canonical_run_id(explicit_run_id=triage_source_raw, workspace_root=root_data.parent)
-                    ts_reports = next((p for p in (runs_search_root / ts_norm / "outputs" / "reports", Path(triage_source_raw) / "outputs" / "reports", root_data.parent / "runs" / ts_norm / "outputs" / "reports") if p.is_dir()), None)
+                    ts_tokens = [tok.strip() for tok in triage_source_raw.split(",") if tok.strip()]
+                    for tok_ts in reversed(ts_tokens):
+                        ts_norm = resolve_canonical_run_id(explicit_run_id=tok_ts, workspace_root=root_data.parent)
+                        ts_reports = next((p for p in (runs_search_root / ts_norm / "outputs" / "reports", Path(tok_ts) / "outputs" / "reports", root_data.parent / "runs" / ts_norm / "outputs" / "reports") if p.is_dir()), None)
+                        if ts_reports is not None:
+                            break
                 if ts_reports is not None:
                     neigh_c = [run_dir / "outputs" / "reports" / "focal_auto_neighbors.txt", ts_reports / "focal_auto_neighbors.txt"]
                     comp_c = [run_dir / "outputs" / "reports" / "empirical_taxon_complexes.csv", ts_reports / "empirical_taxon_complexes.csv"]
@@ -305,13 +309,16 @@ def run_preflight_cohort(argv: Sequence[str]) -> int:
                     neigh_c = [run_dir / "outputs" / "reports" / "focal_auto_neighbors.txt", runs_search_root / "latest" / "outputs" / "reports" / "focal_auto_neighbors.txt"] + sorted(runs_search_root.glob("**/outputs/reports/focal_auto_neighbors.txt"), reverse=True)
                     comp_c = [run_dir / "outputs" / "reports" / "empirical_taxon_complexes.csv", runs_search_root / "latest" / "outputs" / "reports" / "empirical_taxon_complexes.csv"] + sorted(runs_search_root.glob("**/outputs/reports/empirical_taxon_complexes.csv"), reverse=True)
                     aff_c = [run_dir / "outputs" / "reports" / "pairwise_taxon_affinity_matrix.csv", runs_search_root / "latest" / "outputs" / "reports" / "pairwise_taxon_affinity_matrix.csv"] + sorted(runs_search_root.glob("**/outputs/reports/pairwise_taxon_affinity_matrix.csv"), reverse=True)
+                ledger_p = Path(reassigned_from_raw) if (reassigned_from_raw and Path(reassigned_from_raw).is_file()) else None
                 discovered = select_calibrated_complex_neighbors(
                     focal_taxon,
                     aff_file=next((p for p in aff_c if p.is_file() and p.stat().st_size > 0), None),
                     comp_file=next((p for p in comp_c if p.is_file() and p.stat().st_size > 0), None),
                     neigh_file=next((p for p in neigh_c if p.is_file() and p.stat().st_size > 0), None),
+                    reassignment_ledger=ledger_p,
+                    triage_files=triage_files,
                     min_affinity_val=min_affinity_val, exclude_taxa=exclude_taxa,
-                    max_auto_neighbors=int(os.environ.get("PLANTMATICS_MAX_AUTO_NEIGHBORS", "5") or 5),
+                    max_auto_neighbors=int(os.environ.get("PLANTMATICS_MAX_AUTO_NEIGHBORS", "6") or 6),
                     standardize_fn=standardize_packera_taxon,
                 )
                 if discovered:
@@ -344,14 +351,22 @@ def run_preflight_cohort(argv: Sequence[str]) -> int:
 
     pre_balance_n = len(subset_df)
     if spatial_thin_km > 0.0 and "catalogNumber" in subset_df.columns:
-        hab_map = build_habitat_stratum_map(triage_files if exclude_misidentified else ())
+        ro_hab = open_sqlite_readonly(Path(target_db_path)) if (non_demo_pf and Path(target_db_path).is_file()) else None
+        try:
+            hab_map = build_habitat_stratum_map(triage_files if exclude_misidentified else (), ro_conn=ro_hab, sibling_s3_dir=(run_dir.parent / "03_intraspecific_clean"))
+        finally:
+            if ro_hab is not None:
+                ro_hab.close()
         if hab_map:
             subset_df["_thin_substrate_stratum"] = subset_df["catalogNumber"].astype(str).str.strip().map(lambda c: hab_map.get(c, ""))
+    pres_gold_thin = not ((intraspecific_mode or target_tier in ("Tier_1_Gold", "Tier_1_2_Gold_Silver")) and spatial_thin_km > 0.0)
     subset_df = spatially_balance_and_thin_vouchers(
         subset_df, spatial_thin_km=spatial_thin_km, max_per_state=max_per_state, max_per_region=max_per_region,
-        primary_duplicates_only=True, preserve_all_gold=(not (target_tier in ("Tier_1_Gold", "Tier_1_2_Gold_Silver") and spatial_thin_km > 0.0)),
+        primary_duplicates_only=True, preserve_all_gold=pres_gold_thin,
         preserve_catalog_numbers=sorted({c for c in subset_df["catalogNumber"].astype(str).str.strip() if c.upper() in g1_dna_cats_up} | set(subset_df.loc[subset_df["species_standardized"].eq(NOVEL_SPECIES_LABEL), "catalogNumber"].astype(str).str.strip())) or None,
         manifest_df=manifest_df, workspace_dir=root_data.parent,
+        azonal_thin_km=(min(5.0, spatial_thin_km) if spatial_thin_km > 0.0 else None),
+        max_ungeoref_per_county=(2 if spatial_thin_km > 0.0 else None),
     )
     if "_thin_substrate_stratum" in subset_df.columns:
         subset_df = subset_df.drop(columns=["_thin_substrate_stratum"])

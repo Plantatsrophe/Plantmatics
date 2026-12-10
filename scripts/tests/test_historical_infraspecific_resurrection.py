@@ -393,7 +393,10 @@ DBI::dbDisconnect(con)
 anc_sim <- select_adaptive_reference_anchors(df_sim)
 acc_var_type_active <- (anc_sim$anchor_tier_source[37L] == "Tier_0_Type_Anchor") && (anc_sim$anchor_tier_source[21L] == "Passive_Heterotypic_Type_Audit")
 pu_beta <- build_concept_pu_partition(df_sim, c_tbl[c_tbl$concept_id == "packera_testtaxon__beta", , drop = FALSE], vhc_tbl, "Packera testtaxon")
-pu_no_leak <- acc_var_type_active && (length(intersect(pu_beta$idx_usym, pu_beta$idx_ss)) == 0L) && all(71:80 %in% pu_beta$idx_usym)
+df_lt <- df_sim[1:6, , drop = FALSE]; df_lt$catalogNumber <- paste0("LT_", 1:6); df_lt$decimalLatitude <- NA_real_; df_lt$decimalLongitude <- NA_real_; df_lt$stateProvince <- "MO"; df_lt$county <- "Taney"; df_lt$locality <- "dolomite limestone glade"; df_lt$habitat_text_class <- "Calcareous_Glade"
+c_lt <- c_tbl[c_tbl$concept_id == "packera_testtaxon__beta", , drop = FALSE]; c_lt$locus_classicus_counties <- "Taney"
+pu_lt <- build_concept_pu_partition(df_lt, c_lt, vhc_tbl[0L, , drop = FALSE], "Packera testtaxon")
+pu_no_leak <- acc_var_type_active && (length(intersect(pu_beta$idx_usym, pu_beta$idx_ss)) == 0L) && all(71:80 %in% pu_beta$idx_usym) && (length(pu_lt$idx_label_topo) == 6L) && all(abs(pu_lt$w_cand[match(pu_lt$idx_label_topo, pu_lt$idx_cand)] - 0.50) < 1e-6)
 
 lin6a <- assign_stage06_candidate_lineages(df_sim, min_n = 5L)
 mc6a <- select_stage06_morph_features(df_sim, lineage_vec = lin6a$lineage)

@@ -144,13 +144,14 @@ class TestEasternNAMonographCLI(unittest.TestCase):
                 rc = monograph_main(["--dry-run", "--skip-harvest", "-j", "16", "--db", str(db_path)], workspace_root=ws)
             self.assertEqual(rc, 0); self.assertFalse((ws / "runs").exists())
             stdout = buf.getvalue(); cmd_lines = [ln for ln in stdout.splitlines() if "run_pipeline.sh" in ln and "--run-id" in ln]
-            self.assertEqual(len(cmd_lines), 18); self.assertTrue(all("--geographic-scope eastern_na" in ln for ln in cmd_lines))
+            self.assertEqual(len(cmd_lines), 19); self.assertTrue(all("--geographic-scope eastern_na" in ln for ln in cmd_lines))
             for stage in ("00_genus_wide/01_raw_discovery", "00_genus_wide/02_purified_genus", "00_genus_wide/03_gold_thin_audit"):
                 self.assertIn(stage, stdout)
             for slug in ("Packera_anonyma", "Packera_aurea", "Packera_obovata"):
                 for st in ("02_complex_triage", "03_intraspecific_clean", "04_spatial_thin_field_audit", "05_monographer_gold_audit", "06_lineage_diagnosability"):
                     self.assertIn(f"{slug}/{st}", stdout)
-            self.assertNotIn("Packera_schweinitziana", stdout); self.assertRegex(stdout, r"--triage-source\s+\S*00_genus_wide/01_raw_discovery")
+            self.assertIn("Packera_schweinitziana/02_complex_triage", stdout); self.assertNotIn("Packera_schweinitziana/03_intraspecific_clean", stdout)
+            self.assertRegex(stdout, r"--triage-source\s+\S*00_genus_wide/01_raw_discovery,\S*00_genus_wide/02_purified_genus")
             self.assertTrue(any("--skip-discovery" in ln for ln in cmd_lines) or all("01_eastern_discovery" not in ln for ln in cmd_lines))
 
     def test_resume_force_and_summarize_only_synthesis(self) -> None:
@@ -175,7 +176,7 @@ class TestEasternNAMonographCLI(unittest.TestCase):
                 f"{parent_id}/{sp_s}/{st_s}"
                 for sp_s in ("Packera_dubia", "Packera_aurea")
                 for st_s in ("03_intraspecific_clean", "04_spatial_thin_field_audit", "05_monographer_gold_audit", "06_lineage_diagnosability")
-            }
+            } | {f"{parent_id}/Packera_schweinitziana/02_complex_triage"}
             self.assertEqual(set(_extract_pipeline_run_ids(m_resume, ws)), exp_inc)
             with mock.patch("subprocess.run", side_effect=_fake_run) as m_force:
                 self.assertEqual(monograph_main(["--parent-run-id", parent_id, "--force", "--skip-harvest", "--db", str(db_path)], workspace_root=ws), 0)
@@ -315,11 +316,13 @@ class TestEasternNAMonographCLI(unittest.TestCase):
             spatial_thin_km=12.5,
         )
         self.assertEqual(len(stages), 6)
+        _, s2_run_id, s2_cmd = stages[1]
+        _, s4_run_id, s4_cmd = stages[3]
         _, s5_run_id, s5_cmd = stages[4]
-        self.assertEqual(s5_run_id, "dubia_05_monographer_gold_audit")
-        self.assertIn("--gold-only", s5_cmd)
-        self.assertIn("--spatial-thin-km", s5_cmd)
-        self.assertIn("12.5", s5_cmd)
+        self.assertEqual((s2_run_id, s4_run_id, s5_run_id), ("dubia_02_complex_triage", "dubia_04_spatial_thin_field_audit", "dubia_05_monographer_gold_audit"))
+        self.assertIn("--exclude-misidentified", s2_cmd)
+        self.assertTrue("--spatial-thin-km" in s4_cmd and "12.5" in s4_cmd and "--determiner-tier" not in s4_cmd)
+        self.assertTrue("--gold-only" in s5_cmd and s5_cmd[s5_cmd.index("--spatial-thin-km") + 1] == "0")
         for _, _, cmd in stages:
             self.assertIn("--geographic-scope", cmd)
             self.assertEqual(cmd[cmd.index("--geographic-scope") + 1], "eastern_na")
@@ -436,18 +439,12 @@ class TestEasternNAMonographCLI(unittest.TestCase):
             tp = Path(td)
             congeners = [f"Packera sp{i}" for i in range(1, 10)] + ["Packera sp. nov."]
             aff_row = {"species_standardized": "Packera dubia", **{tx: 0.90 - 0.04 * i for i, tx in enumerate(congeners)}}
-            aff_p, comp_p = tp / "aff.csv", tp / "comp.csv"
+            aff_p, comp_p, led_p = tp / "aff.csv", tp / "comp.csv", tp / "reass.csv"
             pd.DataFrame([aff_row]).to_csv(aff_p, index=False)
-            pd.DataFrame({
-                "species_standardized": ["Packera dubia", "Packera sp. nov.", *congeners[:8]],
-                "consensus_complex_id": ["C1"] * 10,
-            }).to_csv(comp_p, index=False)
-            sel = select_calibrated_complex_neighbors(
-                "Packera dubia", aff_file=aff_p, comp_file=comp_p, max_auto_neighbors=5,
-                min_singleton_sisters=2, standardize_fn=lambda s: str(s).strip(),
-            )
-            self.assertEqual(len(sel), 5)
-            self.assertNotIn("Packera sp. nov.", sel)
+            pd.DataFrame({"species_standardized": ["Packera dubia", "Packera sp. nov.", *congeners[:8]], "consensus_complex_id": ["C1"] * 10, "silhouette_width": [0.4, 0.3, -0.2, *([0.4] * 7)]}).to_csv(comp_p, index=False)
+            pd.DataFrame([{"source_taxon": "Packera dubia", "target_taxon": "Packera sp9", "ledger_status": "Verified_Inbound"}] * 2).to_csv(led_p, index=False)
+            sel = select_calibrated_complex_neighbors("Packera dubia", aff_file=aff_p, comp_file=comp_p, max_auto_neighbors=6, min_singleton_sisters=2, reassignment_ledger=led_p, standardize_fn=lambda s: str(s).strip())
+            self.assertTrue(len(sel) == 6 and "Packera sp. nov." not in sel and "Packera sp9" in sel)
 
             low_aff_p = tp / "low_aff.csv"
             pd.DataFrame([{"species_standardized": "Packera dubia", "Packera aurea": 0.24, "Packera anonyma": 0.20, "Packera obovata": 0.10}]).to_csv(low_aff_p, index=False)
@@ -487,7 +484,8 @@ class TestEasternNAMonographCLI(unittest.TestCase):
             v_pend = reconcile_monograph_species_verdict(sweep_ran=True, s3={}, s6={"ecotype_biological_gate_status": "Facultative_Edaphic_Breadth_or_Plasticity"}, s6b={"n_stage6b_confirmed_varieties": 0, "n_stage6b_pending_varieties": 1}, n_clean=500, n_eco_s3=0)
             v_k1 = reconcile_monograph_species_verdict(sweep_ran=True, s3={}, s6={"ecotype_biological_gate_status": "Facultative_Edaphic_Breadth_or_Plasticity"}, s6b={"n_stage6b_confirmed_varieties": 0, "n_stage6b_pending_varieties": 0}, n_clean=500, n_eco_s3=0)
             v_disj = reconcile_monograph_species_verdict(sweep_ran=True, s3={}, s6={"lineage_rank_calls": "Western_South_Central_Plains_Disjunct:Formal_Subspecies_or_Variety", "has_verified_biological_allopatry": True}, s6b={"n_stage6b_confirmed_varieties": 0, "n_stage6b_pending_varieties": 0}, n_clean=274, n_eco_s3=0)
-            self.assertEqual((v_conf, v_pend, v_k1, v_disj), ("Confirmed infraspecific varieties (Stage 6B)", "Recognized varieties retained (pending additional evidence)", "Facultative edaphic breadth (organismally cohesive, K = 1)", "Intraspecific ecotypic substructure + allopatric disjunction"))
+            v_art = reconcile_monograph_species_verdict(sweep_ran=True, s3={}, s6={"lineage_rank_calls": "Eco2:Clinal_or_Sampling_Density_Artifact"}, s6b={"n_stage6b_confirmed_varieties": 0, "n_stage6b_pending_varieties": 0}, n_clean=274, n_eco_s3=0)
+            self.assertEqual((v_conf, v_pend, v_k1, v_disj, v_art), ("Confirmed infraspecific varieties (Stage 6B)", "Recognized varieties retained (pending additional evidence)", "Facultative edaphic breadth (organismally cohesive, K = 1)", "Intraspecific ecotypic substructure + allopatric disjunction", "Clinal or sampling-density variation (Stage 4 collapsed)"))
 
 
 if __name__ == "__main__":

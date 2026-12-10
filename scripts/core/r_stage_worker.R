@@ -175,7 +175,7 @@ local({
           if (nzchar(req_cwd)) setwd(req_cwd)
           if (identical(mode, "cli")) {
             fn_obj <- get(entry_fn, envir = .GlobalEnv, mode = "function")
-            if (entry_fn %in% c("main", "main_stage06_diagnosability", "main_regen")) {
+            if (entry_fn %in% c("main", "main_stage06_diagnosability", "main_regen", "main_orphan_swarm_discovery", "main_orphan_swarm_figures")) {
               fn_obj(cli_args)
             } else {
               opts_obj <- parse_args_robust(cli_args)

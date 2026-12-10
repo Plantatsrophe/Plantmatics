@@ -114,8 +114,13 @@ assign_stage06_candidate_lineages <- function(df, min_n = 5L) {
   sub_v <- if ("taxonomic_treatment_subtype" %in% names(df)) .nz_s06d(df$taxonomic_treatment_subtype) else rep("", n)
   sec_v <- if ("biogeographic_sector" %in% names(df)) .nz_s06d(df$biogeographic_sector) else rep("", n)
   eco_v <- if ("ecotype_regime" %in% names(df)) .nz_s06d(df$ecotype_regime) else rep("", n)
+  if (!any(grepl("^Ecotype_", eco_v)) && ("stream_b_ecotype_regime" %in% names(df))) {
+    sb_v <- .nz_s06d(df$stream_b_ecotype_regime)
+    if (any(grepl("^Ecotype_", sb_v))) eco_v <- sb_v
+  }
   ss_v <- if ("sensu_stricto_ecotype_regime" %in% names(df)) .nz_s06d(df$sensu_stricto_ecotype_regime) else rep("", n)
   gmm_v <- if ("gmm_cluster" %in% names(df)) .nz_s06d(df$gmm_cluster) else rep("", n)
+  coanc_v <- if ("coancestry_cluster" %in% names(df)) .nz_s06d(df$coancestry_cluster) else if ("genetic_cluster" %in% names(df)) .nz_s06d(df$genetic_cluster) else rep("", n)
   lat_v <- if ("decimalLatitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLatitude)) else rep(NA_real_, n)
   has_any_disj <- any(nzchar(sec_v) & sec_v != "Continuous_Range"); has_any_eco <- any(grepl("^Ecotype_", eco_v))
   lc_info <- .resolve_locus_classicus_mask_s06d(df); lc_mask <- lc_info$mask
@@ -127,6 +132,22 @@ assign_stage06_candidate_lineages <- function(df, min_n = 5L) {
   lin <- rep(NA_character_, n)
   if (has_any_disj && !has_any_eco) lin[is.finite(lat_v)] <- "Sensu_Stricto_Primary_Range_Core"
   if (any(m_eco <- grepl("^Ecotype_", eco_v))) lin[m_eco] <- .clean_regime_lbl(eco_v[m_eco], is_ss = nzchar(ss_tok) & (eco_v[m_eco] == ss_tok))
+  if (!has_any_eco) {
+    gmm_num <- suppressWarnings(as.integer(gmm_v))
+    gmm_tab <- table(gmm_num[is.finite(gmm_num) & gmm_num >= 1L])
+    gmm_bf <- if ("gmm_bayes_factor" %in% names(df)) suppressWarnings(max(as.numeric(df$gmm_bayes_factor), na.rm = TRUE)) else NA_real_
+    if (sum(gmm_tab >= min_n) >= 2L && (!is.finite(gmm_bf) || gmm_bf >= 6.0)) {
+      ok_g <- is.finite(gmm_num) & (gmm_num %in% as.integer(names(gmm_tab[gmm_tab >= min_n]))) & is.na(lin)
+      lin[ok_g] <- paste0("Morphotype_K", gmm_num[ok_g])
+    } else if (any(nzchar(coanc_v))) {
+      co_clean <- ifelse(grepl("^Geno_Cluster_", coanc_v), coanc_v, ifelse(grepl("^[0-9]+$", coanc_v), paste0("Geno_Cluster_", coanc_v), ""))
+      co_tab <- table(co_clean[nzchar(co_clean)])
+      if (sum(co_tab >= min_n) >= 2L) {
+        ok_c <- (co_clean %in% names(co_tab[co_tab >= min_n])) & is.na(lin)
+        lin[ok_c] <- co_clean[ok_c]
+      }
+    }
+  }
   prot_ss <- lc_mask | (has_any_eco & !is.na(lin) & grepl("^Sensu_Stricto_", lin) & (!nzchar(sec_v) | sec_v == "Continuous_Range"))
   u_secs <- unique(sec_v[nzchar(sec_v) & (sec_v != "Continuous_Range")])
   for (sc in u_secs) {

@@ -44,6 +44,10 @@ from scripts.core.step01_novel_query_utils import (
     NOVEL_SPECIES_LABEL,
     load_user_query_vouchers,
 )
+from scripts.pipeline.step07_phase_c_orchestrator import (
+    collect_stage6b_varieties_and_complexes as _collect_stage6b_varieties_and_complexes,
+    merge_promoted_orphan_demes as _merge_promoted_orphan_demes,
+)
 
 
 def _discover_latest_genus_reference_run(workspace_root: Path) -> Optional[Path]:
@@ -81,6 +85,7 @@ def _load_master_and_zero_drop_novel_vouchers(
     source_dir: Path,
     db_path: Path,
     workspace_root: Path,
+    orphan_vouchers_csv: Optional[Path] = None,
 ) -> Dict[str, pd.DataFrame]:
     """Load purified genus-wide reference data plus 100% of `Packera sp. nov.` sheets (zero-drop)."""
     run_id = resolve_canonical_run_id(run_dir=source_dir, workspace_root=workspace_root)
@@ -209,11 +214,12 @@ def _load_master_and_zero_drop_novel_vouchers(
 
     # Enforce authoritative VAL1 vs VAL2 population_id on genomic_samples in memory
     if not geno_samp_df.empty and "catalogNumber" in geno_samp_df.columns:
-        for gi, r in geno_samp_df.iterrows():
-            ov = resolve_novel_population_override(r.get("catalogNumber"), uq_map)
-            if ov:
-                geno_samp_df.at[gi, "population_id"] = ov
+        ov_s = geno_samp_df["catalogNumber"].map(lambda c: resolve_novel_population_override(c, uq_map))
+        has_ov = ov_s.notna() & (ov_s.astype(str).str.len() > 0)
+        if has_ov.any():
+            geno_samp_df.loc[has_ov, "population_id"] = ov_s[has_ov]
 
+    master_df = _merge_promoted_orphan_demes(master_df, orphan_vouchers_csv)
     master_df = assign_novel_entity_ids(master_df, workspace_root=workspace_root, user_q_map=uq_map)
     master_df = detect_sympatric_novel_context(master_df, max_km=5.0, genomic_samples=geno_samp_df.to_dict(orient="records") if not geno_samp_df.empty else None, workspace_root=workspace_root, user_q_map=uq_map)
     return {"master_df": master_df, "cyto_sum_df": cyto_sum_df, "geno_samp_df": geno_samp_df}
@@ -249,10 +255,10 @@ def _ensure_per_entity_gdi_table(
     uq_map = load_user_query_vouchers(workspace_root)
     ps_df = pd.read_csv(parsed_src, low_memory=False)
     if "catalogNumber" in ps_df.columns:
-        for idx, r in ps_df.iterrows():
-            ov = resolve_novel_population_override(r.get("catalogNumber"), uq_map)
-            if ov:
-                ps_df.at[idx, "population_id"] = ov
+        ov_ps = ps_df["catalogNumber"].map(lambda c: resolve_novel_population_override(c, uq_map))
+        has_ps = ov_ps.notna() & (ov_ps.astype(str).str.len() > 0)
+        if has_ps.any():
+            ps_df.loc[has_ps, "population_id"] = ov_ps[has_ps]
     refreshed_ps = coal_dir / "parsed_genomic_samples_entities.csv"
     ps_df.to_csv(refreshed_ps, index=False)
 
@@ -293,7 +299,8 @@ def _write_novel_taxa_markdown_report(
         "| Entity ID | Vouchers | Geography | Morph | Eco | Pheno | Geno | Cyto | Consensus | Recommended Rank | Target Sister or Parent |",
         "| :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- | :--- |",
     ]
-    for _, r in ent_df.iterrows():
+    ent_records = ent_df.to_dict(orient="records")
+    for r in ent_records:
         lines.append(
             f"| `{r['novel_entity_id']}` | {int(r['n_vouchers'])} | {r['states_counties']} | {r['stream_morphology']} | "
             f"{r['stream_ecology']} | {r['stream_phenology']} | {r['stream_phylogenomics']} | {r['stream_cytology']} | "
@@ -316,7 +323,7 @@ def _write_novel_taxa_markdown_report(
         lines.extend(["", fsus_key_md])
 
     lines.extend(["", "## Per-Entity Taxonomic Dossiers", ""])
-    for _, r in ent_df.iterrows():
+    for r in ent_records:
         lines.append(f"### `{r['novel_entity_id']}`: {r['recommended_label']}")
         v_rec = _fv(r.get("voucher_record_numbers"), "")
         rec_sfx = f" | Field / Project Voucher No.: `{v_rec}`" if v_rec else ""
@@ -325,7 +332,9 @@ def _write_novel_taxa_markdown_report(
             lines.append(f"* **Genomic Reference Library Note:** {g_cav}.")
         lines.append(f"* **Consensus Score:** `{r['consensus_fraction']}` divergent streams across {int(r['n_evaluable_streams'])}/5 evaluable streams (missing: `{_fv(r.get('missing_streams_list'), 'None')}`).")
         sz_sfx = f", basal blade = `{_fv(r.get('basal_blade_length_mm_med'))} mm`, size Z vs. sister = `{_fv(r.get('size_z_vs_sister'))}`" if _fv(r.get("basal_blade_length_mm_med"), "") else ""
-        lines.append(f"* **Morphology ({r['stream_morphology']}):** nearest congener = `{_fv(r.get('morph_nearest_taxon'))}`, conformal prediction set = `{_fv(r.get('conformal_prediction_set'))}`, OSR p = `{_fv(r.get('open_set_novelty_p'))}`, pairwise sister D = `{_fv(r.get('morph_D_vs_sister'))}`{sz_sfx}.")
+        mt_sfx = f" [tier: `{_fv(r.get('morph_evidence_tier'))}`]" if _fv(r.get("morph_evidence_tier"), "") else ""
+        mv_sfx = f"; matched Stage 6B variety = `{_fv(r.get('matched_confirmed_variety'))}`" if _fv(r.get("matched_confirmed_variety"), "") else ""
+        lines.append(f"* **Morphology ({r['stream_morphology']}{mt_sfx}):** nearest congener = `{_fv(r.get('morph_nearest_taxon'))}`, conformal prediction set = `{_fv(r.get('conformal_prediction_set'))}`, local complex set = `{_fv(r.get('local_complex_conformal_set'))}`, OSR p = `{_fv(r.get('open_set_novelty_p'))}`, pairwise sister D = `{_fv(r.get('morph_D_vs_sister'))}`{sz_sfx}{mv_sfx}.")
         lines.append(f"* **Ecology & Substrate ({r['stream_ecology']}):** `edaphic_z_vs_sister = {_fv(r.get('edaphic_z_vs_sister'))}`, `min_congener_edaphic_z = {_fv(r.get('min_congener_edaphic_z'))}` (nearest eco: `{_fv(r.get('nearest_eco_congener'))}`), `clim_z_vs_sister = {_fv(r.get('clim_z_vs_sister'))}`, substrate note: `{_fv(r.get('substrate_contrast_note'))}`.")
         lines.append(f"* **Phenology ({r['stream_phenology']}):** circular Hopkins offset vs. sister = `{_fv(r.get('delta_doy_vs_sister'))}` days.")
         lines.append(f"* **Phylogenomics ({r['stream_phylogenomics']}):** sister = `{_fv(r.get('geno_sister_taxon'))}`, `d_xy = {_fv(r.get('geno_d_xy'))}`, `coalescent_gdi = {_fv(r.get('coalescent_gdi'))}`, `sister_theta_gdi_proxy = {_fv(r.get('sister_theta_gdi_proxy'))}`, `dxy / theta_sister = {_fv(r.get('dxy_to_sister_theta_ratio'))}`, `Q12 = {_fv(r.get('interspecific_ancestry_q12'))}`, coancestry cluster = `{_fv(r.get('coancestry_cluster'))}` (exclusive = `{r['coancestry_exclusive']}`).")
@@ -344,6 +353,10 @@ def run_novel_taxa_evaluation(
     db_path: Optional[Path] = None,
     workspace_root: Path = PROJECT_ROOT,
     threads: Optional[int] = None,
+    parent_dir: Optional[Path] = None,
+    orphan_demes_csv: Optional[Path] = None,
+    orphan_vouchers_csv: Optional[Path] = None,
+    warm_sock: str = "",
 ) -> Dict[str, Any]:
     """Execute independent 5-stream evaluation for all putative novel entities."""
     eff_threads = int(threads) if (threads is not None and int(threads) >= 1) else resolve_max_workers()
@@ -358,20 +371,21 @@ def run_novel_taxa_evaluation(
     tmp_dir = out_dir / "_inputs"
     tmp_dir.mkdir(parents=True, exist_ok=True)
 
-    loaded = _load_master_and_zero_drop_novel_vouchers(src_dir, eff_db, ws)
-    master_csv = tmp_dir / "master_with_novel.csv"
-    cyto_csv = tmp_dir / "taxon_cytology_summary.csv"
-    geno_csv = tmp_dir / "genomic_samples.csv"
+    loaded = _load_master_and_zero_drop_novel_vouchers(src_dir, eff_db, ws, orphan_vouchers_csv=orphan_vouchers_csv)
+    s6b_df, comp_df = _collect_stage6b_varieties_and_complexes(parent_dir, src_dir)
+    master_csv, cyto_csv, geno_csv = tmp_dir / "master_with_novel.csv", tmp_dir / "taxon_cytology_summary.csv", tmp_dir / "genomic_samples.csv"
+    s6b_csv, comp_csv = tmp_dir / "stage6b_varieties.csv", tmp_dir / "complex_peers.csv"
     loaded["master_df"].to_csv(master_csv, index=False)
     loaded["cyto_sum_df"].to_csv(cyto_csv, index=False)
     loaded["geno_samp_df"].to_csv(geno_csv, index=False)
+    s6b_df.to_csv(s6b_csv, index=False)
+    comp_df.to_csv(comp_csv, index=False)
 
     gdi_csv = _ensure_per_entity_gdi_table(src_dir, out_dir, ws, loaded["geno_samp_df"], threads=eff_threads)
-    summary_csv = out_dir / "Novel_Taxa_Consensus_Summary.csv"
-    voucher_csv = out_dir / "Novel_Taxa_Voucher_Details.csv"
-    plate_png = out_dir / "Figure_Novel_Taxa_Consensus_Evaluation.png"
-    report_md = out_dir / "Novel_Taxa_Evaluation_Report.md"
+    summary_csv, voucher_csv = out_dir / "Novel_Taxa_Consensus_Summary.csv", out_dir / "Novel_Taxa_Voucher_Details.csv"
+    plate_png, report_md = out_dir / "Figure_Novel_Taxa_Consensus_Evaluation.png", out_dir / "Novel_Taxa_Evaluation_Report.md"
 
+    defer_figs = os.environ.get("PLANTMATICS_DEFER_FIGURES", "0") == "1" or os.environ.get("PLANTMATICS_SKIP_FIGURES", "0") == "1"
     r_driver = tmp_dir / "run_novel_eval.R"
     r_driver.write_text(
         "\n".join([
@@ -379,17 +393,16 @@ def run_novel_taxa_evaluation(
             'source("scripts/figures/theme_packera_pub.R")',
             'source("scripts/analysis/step07_novel_entity_consensus.R")',
             'source("scripts/figures/step07_novel_taxa_figures.R")',
+            '.rc <- function(p) if (nzchar(p) && file.exists(p) && file.info(p)$size > 5L) utils::read.csv(p, stringsAsFactors = FALSE) else NULL',
             f'master_df <- utils::read.csv({json.dumps(str(master_csv))}, stringsAsFactors = FALSE)',
-            f'cyto_df <- if (file.exists({json.dumps(str(cyto_csv))}) && file.info({json.dumps(str(cyto_csv))})$size > 5L) utils::read.csv({json.dumps(str(cyto_csv))}, stringsAsFactors = FALSE) else NULL',
-            f'geno_df <- if (file.exists({json.dumps(str(geno_csv))}) && file.info({json.dumps(str(geno_csv))})$size > 5L) utils::read.csv({json.dumps(str(geno_csv))}, stringsAsFactors = FALSE) else NULL',
-            f'gdi_p <- {json.dumps(str(gdi_csv) if gdi_csv else "")}',
-            'gdi_df <- if (nzchar(gdi_p) && file.exists(gdi_p) && file.info(gdi_p)$size > 5L) utils::read.csv(gdi_p, stringsAsFactors = FALSE) else NULL',
-            f'res <- evaluate_novel_entity_consensus(master_df, user_q_csv = {json.dumps(str(ws / "data" / "taxonomy" / "user_query_vouchers.csv"))}, cytology_summary_df = cyto_df, genomic_samples_df = geno_df, gdi_delim_df = gdi_df)',
+            f'cyto_df <- .rc({json.dumps(str(cyto_csv))}); geno_df <- .rc({json.dumps(str(geno_csv))})',
+            f'gdi_df <- .rc({json.dumps(str(gdi_csv) if gdi_csv else "")}); s6b_df <- .rc({json.dumps(str(s6b_csv))}); cmp_df <- .rc({json.dumps(str(comp_csv))})',
+            f'res <- evaluate_novel_entity_consensus(master_df, user_q_csv = {json.dumps(str(ws / "data" / "taxonomy" / "user_query_vouchers.csv"))}, cytology_summary_df = cyto_df, genomic_samples_df = geno_df, gdi_delim_df = gdi_df, stage6b_varieties_df = s6b_df, complex_peers_df = cmp_df)',
             f'utils::write.csv(res$entity_summary, {json.dumps(str(summary_csv))}, row.names = FALSE)',
             f'utils::write.csv(res$voucher_details, {json.dumps(str(voucher_csv))}, row.names = FALSE)',
             'nov_cats <- if (nrow(res$voucher_details) > 0L) unique(as.character(res$voucher_details$catalogNumber)) else character(0)',
             'ref_df <- master_df[!(as.character(master_df$catalogNumber) %in% nov_cats), , drop = FALSE]',
-            f'if (nrow(res$entity_summary) > 0L) render_novel_taxa_consensus_plate_png(ref_df, res$voucher_details, res$entity_summary, out_png = {json.dumps(str(plate_png))})',
+            f'if (!{ "TRUE" if defer_figs else "FALSE" } && nrow(res$entity_summary) > 0L) render_novel_taxa_consensus_plate_png(ref_df, res$voucher_details, res$entity_summary, out_png = {json.dumps(str(plate_png))})',
             'cat(sprintf("NOVEL_EVAL_DONE n_entities=%d n_vouchers=%d\\n", nrow(res$entity_summary), nrow(res$voucher_details)))',
         ]) + "\n",
         encoding="utf-8",
@@ -400,7 +413,13 @@ def run_novel_taxa_evaluation(
     env["PACKERA_MAX_WORKERS"] = str(eff_threads)
     for _bk in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS"):
         env[_bk] = "1"
-    proc = subprocess.run(["Rscript", str(r_driver)], cwd=str(ws), env=env, capture_output=True, text=True)
+    eff_sock = warm_sock or env.get("PLANTMATICS_WARM_R_SOCK", "")
+    if eff_sock and os.path.exists(eff_sock) and env.get("PLANTMATICS_NO_WARM_R") != "1":
+        py_bin = str(ws / ".venv" / "bin" / "python") if (ws / ".venv" / "bin" / "python").is_file() else sys.executable
+        r_cmd = [py_bin, str(ws / "scripts" / "core" / "r_stage_daemon.py"), "exec", "--socket", eff_sock, "--script", str(r_driver), "--cwd", str(ws)]
+    else:
+        r_cmd = ["Rscript", str(r_driver)]
+    proc = subprocess.run(r_cmd, cwd=str(ws), env=env, capture_output=True, text=True)
     if proc.returncode != 0:
         raise RuntimeError(f"R novel taxa evaluation failed (rc={proc.returncode}):\n{proc.stdout}\n{proc.stderr}")
 
@@ -417,6 +436,7 @@ def run_novel_taxa_evaluation(
         "report_md": str(report_md),
         "plate_png": str(plate_png) if plate_png.is_file() else None,
         "gdi_csv": str(gdi_csv) if gdi_csv else None,
+        "orphan_demes_csv": str(orphan_demes_csv) if orphan_demes_csv else None,
     }
     (out_dir / "novel_taxa_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return manifest
@@ -427,9 +447,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--source-run", type=str, default=None, help="Purified genus-wide reference run path or ID under runs/.")
     parser.add_argument("--out-dir", type=Path, default=None, help="Output directory (default: runs/novel_taxa_YYYYMMDD_HHMMSS/).")
     parser.add_argument("--db", type=Path, default=None, help="Path to SQLite WAL database (default: data/plantmatics.sqlite).")
+    parser.add_argument("--parent-dir", type=Path, default=None, help="Parent monograph dir for Stage 6B variety contrasts.")
+    parser.add_argument("--orphan-demes-csv", type=Path, default=None, help="Phase C1 orphan_and_swarm_demes.csv path.")
+    parser.add_argument("--orphan-vouchers-csv", type=Path, default=None, help="Phase C1 orphan_and_swarm_vouchers.csv path.")
     parser.add_argument("--threads", "-j", type=int, default=None, help="Worker thread count (default: auto).")
     args = parser.parse_args(list(argv) if argv is not None else None)
-    res = run_novel_taxa_evaluation(source_run=args.source_run, out_dir=args.out_dir, db_path=args.db, threads=args.threads)
+    res = run_novel_taxa_evaluation(
+        source_run=args.source_run, out_dir=args.out_dir, db_path=args.db, threads=args.threads,
+        parent_dir=args.parent_dir, orphan_demes_csv=args.orphan_demes_csv, orphan_vouchers_csv=args.orphan_vouchers_csv,
+    )
     print(json.dumps(res, indent=2))
     return 0
 

@@ -300,9 +300,10 @@ partition_taxon_complexes <- function(W, taxa, n_vouchers_vec, n_gs_vec, leiden_
     l_sil <- cluster::silhouette(leiden_comm, dist_obj)
     leiden_sil_mean <- mean(l_sil[, "sil_width"], na.rm = TRUE); leiden_sil_vec <- as.numeric(l_sil[, "sil_width"])
   }
-  if (n_taxa >= 3L && (!is.finite(leiden_best_mod) || leiden_best_mod <= 0.0) && (!is.finite(best_sil_mean) || best_sil_mean < 0.15) && (!is.finite(leiden_sil_mean) || leiden_sil_mean < 0.15)) { consensus_id <- rep(1L, n_taxa); sil_width_vec <- rep(0.0, n_taxa) }
-  else if (leiden_sil_mean > best_sil_mean + 0.02) { consensus_id <- leiden_comm; sil_width_vec <- leiden_sil_vec }
-  else { consensus_id <- ward_cluster; sil_width_vec <- best_sil_vec }
+  if (n_taxa >= 3L && (!is.finite(leiden_best_mod) || leiden_best_mod <= 0.0) && (!is.finite(best_sil_mean) || best_sil_mean < 0.15) && (!is.finite(leiden_sil_mean) || leiden_sil_mean < 0.15)) { consensus_id <- rep(1L, n_taxa); sil_width_vec <- rep(0.0, n_taxa) } else if (leiden_sil_mean > best_sil_mean + 0.02) { consensus_id <- leiden_comm; sil_width_vec <- leiden_sil_vec } else { consensus_id <- ward_cluster; sil_width_vec <- best_sil_vec }
+  for (ni in which(is.finite(sil_width_vec) & sil_width_vec < 0.0)) {
+    if (sum(consensus_id == consensus_id[ni]) > 1L) { consensus_id[ni] <- max(consensus_id, 0L) + 1L; sil_width_vec[ni] <- 0.0 }
+  }
   consensus_id <- relabel_clusters_sequential(consensus_id, taxa); complex_labels <- character(n_taxa); deg_vec <- rowSums(W)
   for (cid in sort(unique(consensus_id))) {
     m_idx <- which(consensus_id == cid); ord <- m_idx[order(-deg_vec[m_idx], -nv_map[m_idx], taxa[m_idx])]

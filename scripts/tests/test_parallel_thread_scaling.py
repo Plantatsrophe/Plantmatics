@@ -253,12 +253,17 @@ set.seed(73L); df_pm <- data.frame(
 )
 Sys.setenv(PLANTMATICS_MAX_WORKERS = "1", PACKERA_MAX_WORKERS = "1"); pm1 <- discover_spatial_edaphic_mixture(df_pm, env_dir = NULL, max_k = 3L, seed = 42L)
 Sys.setenv(PLANTMATICS_MAX_WORKERS = "4", PACKERA_MAX_WORKERS = "4"); pm4 <- discover_spatial_edaphic_mixture(df_pm, env_dir = NULL, max_k = 3L, seed = 42L)
+if (!exists("reconcile_post_join_stream_a_r", mode = "function")) source("scripts/analysis/step07_stream_a_reconcile_utils.R")
+df_sa_p <- df_pm; df_sa_p$gmm_cluster <- c(rep(1L, 30L), rep(2L, 30L)); df_sa_p$coancestry_cluster <- c(rep("G1", 30L), rep("G2", 30L)); df_sa_p$stream_b_ecotype_regime <- pm1$ecotype_regime
+Sys.setenv(PLANTMATICS_MAX_WORKERS = "1", PACKERA_MAX_WORKERS = "1"); sa1 <- reconcile_post_join_stream_a_r(df_sa_p, B = 19L, min_n = 5L, seed = 42L, force = TRUE)
+Sys.setenv(PLANTMATICS_MAX_WORKERS = "4", PACKERA_MAX_WORKERS = "4"); sa4 <- reconcile_post_join_stream_a_r(df_sa_p, B = 19L, min_n = 5L, seed = 42L, force = TRUE)
 res$morph_geno <- list(
   ont_identical = identical(ont1, ont4), n_demes = length(unique(dm_f)), cv_diff = abs(cv1 - cv4), boot_diff = boot_diff,
   fb_identical = identical(fb1, fb4), fb_rows = nrow(fb1$fbranch_df),
   so_identical = identical(so1, so4), md_p_diff = abs(md1$perm_p - md4$perm_p), md_auc_diff = abs(md1$cv_auc - md4$cv_auc),
   nv_dist_diff = abs(nv_raw$morph_D_vs_sister - nv_pre$morph_D_vs_sister),
-  potts_identical = identical(pm1$k_star, pm4$k_star) && identical(pm1$ecotype_regime, pm4$ecotype_regime)
+  potts_identical = identical(pm1$k_star, pm4$k_star) && identical(pm1$ecotype_regime, pm4$ecotype_regime),
+  stream_a_identical = identical(sa1$stream_a_nunes_p, sa4$stream_a_nunes_p) && identical(sa1$stream_ab_ari, sa4$stream_ab_ari)
 )
 jsonlite::write_json(res, out_json, auto_unbox = TRUE, digits = 12)
 """
@@ -407,6 +412,25 @@ class TestParallelThreadScaling(unittest.TestCase):
             self.assertEqual((m1["n_single_copy"], m1["n_multi_copy"]), (1, 1))
             self.assertEqual((Path(td_h) / "m1.tsv").read_text(encoding="utf-8"), (Path(td_h) / "m4.tsv").read_text(encoding="utf-8"))
 
+        # Verify 1-vs-4 bit-exact parity for patch-aware cKDTree spatial thinning + county cap
+        import pandas as pd
+        from scripts.core.taxonomy_authority import spatially_balance_and_thin_vouchers
+        rng_th = np.random.default_rng(13)
+        df_ck = pd.DataFrame({
+            "catalogNumber": [f"CK_{i:03d}" for i in range(48)],
+            "species_standardized": ["Packera dubia"] * 24 + ["Packera aurea"] * 24,
+            "decimalLatitude": [np.nan if i % 8 == 0 else float(34.5 + rng_th.uniform(0, 1.5)) for i in range(48)],
+            "decimalLongitude": [np.nan if i % 8 == 0 else float(-81.5 + rng_th.uniform(0, 1.5)) for i in range(48)],
+            "lithic_outcrop_index": [0.80 if i % 2 == 0 else 0.05 for i in range(48)],
+            "stateProvince": ["NC"] * 48, "county": ["Wake"] * 48,
+            "determiner_tier": ["Tier_2_Silver"] * 48, "recordedBy": [f"Coll_{i}" for i in range(48)], "recordNumber": [str(i) for i in range(48)],
+        })
+        with mock.patch.dict(os.environ, {"PLANTMATICS_MAX_WORKERS": "1", "PACKERA_MAX_WORKERS": "1"}):
+            ck1 = spatially_balance_and_thin_vouchers(df_ck.copy(), spatial_thin_km=15.0, azonal_thin_km=5.0, max_ungeoref_per_county=2, preserve_all_gold=False)
+        with mock.patch.dict(os.environ, {"PLANTMATICS_MAX_WORKERS": "4", "PACKERA_MAX_WORKERS": "4"}):
+            ck4 = spatially_balance_and_thin_vouchers(df_ck.copy(), spatial_thin_km=15.0, azonal_thin_km=5.0, max_ungeoref_per_county=2, preserve_all_gold=False)
+        pd.testing.assert_frame_equal(ck1.reset_index(drop=True), ck4.reset_index(drop=True))
+
         # Verify 1-vs-4 bit-exact PNG parity for build_readme_assets
         from PIL import Image
         from scripts.figures.build_readme_assets import build_readme_assets
@@ -441,7 +465,7 @@ class TestParallelThreadScaling(unittest.TestCase):
         self.assertTrue(float(wn["eco_d_diff"]) < 1e-3 and float(wn["eco_i_diff"]) < 1e-3 and bool(wn["sum_identical"]) and float(wn["perm_max_diff"]) == 0.0 and float(wn["elapsed_s"]) < 5.0 and bool(wn["hv_k2_identical"]))
         self.assertNotIn("pmlPar", self._r_stderr)
         mg = self._r_res["morph_geno"]
-        self.assertTrue(bool(mg["ont_identical"]) and int(mg["n_demes"]) == 24 and float(mg["cv_diff"]) <= 1e-12 and float(mg["boot_diff"]) <= 1e-12 and bool(mg["fb_identical"]) and int(mg["fb_rows"]) > 0 and bool(mg["so_identical"]) and float(mg["md_p_diff"]) <= 1e-12 and float(mg["md_auc_diff"]) <= 1e-12 and float(mg["nv_dist_diff"]) <= 1e-12 and bool(mg["potts_identical"]))
+        self.assertTrue(bool(mg["ont_identical"]) and int(mg["n_demes"]) == 24 and float(mg["cv_diff"]) <= 1e-12 and float(mg["boot_diff"]) <= 1e-12 and bool(mg["fb_identical"]) and int(mg["fb_rows"]) > 0 and bool(mg["so_identical"]) and float(mg["md_p_diff"]) <= 1e-12 and float(mg["md_auc_diff"]) <= 1e-12 and float(mg["nv_dist_diff"]) <= 1e-12 and bool(mg["potts_identical"]) and bool(mg["stream_a_identical"]))
 
 
 if __name__ == "__main__":

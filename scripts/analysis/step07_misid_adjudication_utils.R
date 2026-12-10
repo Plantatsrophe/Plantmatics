@@ -160,12 +160,14 @@ eval_step07_misid_adjudication_row <- function(
   tgt_in_80 <- core_cap || (is.finite(tgt_d2_use) && (tgt_d2_use <= .step07_chew_cut_r(0.80, tgt_df_use, neff_tgt, div_pred = is.finite(sym_d2_i))))
   tgt_in_85 <- tgt_in_80 || (is.finite(tgt_d2_use) && (tgt_d2_use <= .step07_chew_cut_r(0.85, tgt_df_use, neff_tgt, div_pred = is.finite(sym_d2_i))))
 
-  # Open-set novelty lock: specimen outside all known congener 85% Chew-Hotelling envelopes or conformal prediction set "NONE"
+  # Open-set novelty lock: specimen outside self envelope AND all known congener 85% Chew-Hotelling envelopes (or conformal "NONE" outside self)
   cps_i <- if (!is.null(mv$conformal_set_dv) && !is.na(mv$conformal_set_dv[i])) toupper(trimws(as.character(mv$conformal_set_dv[i]))) else ""
+  chew_self_85 <- .step07_chew_cut_r(0.85, self_df_i, neff_self, div_pred = TRUE)
+  outside_self_85 <- !is.finite(self_d2_eff) || (self_d2_eff > chew_self_85)
   neff_osr <- max(as.numeric(osr_df_i) + 4.0, neff_tgt)
   in_any_cong_85 <- tgt_in_85 || (is.finite(min_cong_d2_i) && (min_cong_d2_i <= .step07_chew_cut_r(0.85, osr_df_i, neff_osr, div_pred = FALSE)))
-  out_all_cong_85 <- is.finite(min_cong_d2_i) && !in_any_cong_85
-  open_set_novelty_locked <- identical(cps_i, "NONE") || out_all_cong_85
+  out_all_cong_85 <- is.finite(min_cong_d2_i) && !in_any_cong_85 && (if (is_intra || is_reass_in) outside_self_95 else outside_self_85)
+  open_set_novelty_locked <- (identical(cps_i, "NONE") && outside_self_95) || out_all_cong_85
 
   # Multi-collector local deme ecotype shield (retaining G non-foliar organs or local G1/G2 DNA on divergent cluster)
   deme_shield_active <- isTRUE(misid_ctx$deme_shield[i]) || (isTRUE(misid_ctx$n_deme_75km[i] >= 4L) && isTRUE(misid_ctx$n_coll_75km[i] >= 2L) && isTRUE(sec_organ_supports_given) && (!has_blk_data || is.na(n_conc_blk) || n_conc_blk < 2L))
@@ -294,6 +296,7 @@ apply_step07_mixed_mount_whole_sheet_guard <- function(
     eff_tx <- ifelse(treat_sub[s_idx] %in% c("Confirmed_Species", "Ecophenotypic_Plasticity", "Subspecies_Ecotype"), cl_ctx$sp_clean_vec[s_idx], rec_taxa[s_idx])
     bas_preds <- mv$orig_cda_pred_v[s_idx[cl_ctx$t1_pure_all[s_idx] & mv$orig_has_obs_morph_v[s_idx]]]
     bas_preds <- unique(stats::na.omit(bas_preds[nzchar(trimws(bas_preds))]))
+    bas_preds <- bas_preds[!grepl("^(Morphotype_K[0-9]+|Ecotype_)", bas_preds)]
     has_tax_disagree <- (length(unique(stats::na.omit(eff_tx))) >= 2L) || (length(bas_preds) >= 2L) ||
       (any(treat_sub[s_idx] %in% c("Misidentification_Reassign", "Misidentification_Exclude_Ambiguous")) && any(treat_sub[s_idx] == "Confirmed_Species"))
     if (!has_tax_disagree) next

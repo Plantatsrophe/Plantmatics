@@ -31,17 +31,24 @@ keywords:
   - "phylogenomics"
   - "nextRAD"
   - "coalescent species delimitation"
+  - "cryptic species discovery"
+  - "hybrid swarm detection"
+  - "patch-aware spatial thinning"
 abstract: >-
   Plantmatics is a seven-stage Python and R computational platform developed at
   the University of North Carolina at Chapel Hill Herbarium (NCU) for automated
   herbarium phenotyping, nomenclatural type anchoring, determiner authority
-  stratification, Dual-Stream morphometrics, Student-t Potts-MRF rhizosphere
-  niche modeling, scale-free biological allopatry testing, circular Hopkins
-  flowering phenology, standalone polyploid nextRAD and public backbone
-  phylogenomics, five-stage integrative species delimitation, historical
-  infraspecific resurrection, putative novel taxa consensus evaluation, and
-  automated Weakley FSUS dichotomous key generation across North American
-  Packera (Asteraceae: Senecioneae) and adaptable vascular plant genera.
+  stratification, patch-aware spatial thinning, Dual-Stream morphometrics with
+  peak-anthesis vestiture standardization, Student-t Potts-MRF rhizosphere niche
+  modeling, scale-free biological allopatry testing, circular Hopkins flowering
+  phenology, standalone polyploid nextRAD and public backbone phylogenomics,
+  five-stage integrative species delimitation, Stage 6A spatial-persistence and
+  cytogeographic screening, Stage 6B historical infraspecific resurrection,
+  Phase C1 orphaned-anomaly and contact-zone swarm discovery, Phase C2 putative
+  novel taxa consensus evaluation with secondary-organ fallback and two-tier
+  variety matching, and automated Weakley FSUS dichotomous key generation across
+  North American Packera (Asteraceae: Senecioneae) and adaptable vascular plant
+  genera.
 references:
   - type: software
     title: "LeafMachine3: Automated machine vision for herbarium trait phenotyping"

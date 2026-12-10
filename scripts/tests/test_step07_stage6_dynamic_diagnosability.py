@@ -140,6 +140,53 @@ cl_allo_na <- test_regime_aware_non_clinal_step_r(c(NA_real_, rnorm(20L, -2.0, 0
 cg_rank <- extract_lineage_conformal_gate_metrics_r("VarB", "SS", list(recall_by_lin = c(SS = 0.78, VarB = 0.76), conformal_singleton_by_lin = c(SS = 0.52, VarB = 0.52), conformal_singleton_by_lin_a20 = c(SS = 0.70, VarB = 0.68)), data.frame(lineage_a = "SS", lineage_b = "VarB", zj_tol_sep_50 = 0.05, zj_multivar_tol_sep = -0.25, zj_tol_sep_85 = -0.45, morph_deme_perm_p = 0.005, non_clinal_step_p = 0.005, partial_lineage_eta2 = 0.30, non_clinal_pass = TRUE, stringsAsFactors = FALSE), TRUE)
 rank_cal_ok <- isTRUE(cg_rank$pass_var) && !isTRUE(cg_rank$pass_sp) && isTRUE(cl_small_n$non_clinal_pass) && isTRUE(cl_allo_na$non_clinal_pass) && identical(cl_allo_na$cline_regime, "Allopatric_Within_Slope_Extrapolation") && all(c("conformal_singleton_sep_rate_a20", "zj_tol_sep_50") %in% names(oof_w$pair_df))
 
+# 5. stream_b_ecotype_regime + Morphotype_K* coalescing, Stage 4 persistence gate + Stage 5 badge, post-join Stream A, & Cytogeography Gigas screen
+df_sb <- data.frame(
+  catalogNumber = sprintf("SB_%02d", 1:20), species_standardized = "Packera dubia",
+  ecotype_regime = rep("Packera dubia", 20L),
+  stream_b_ecotype_regime = c(rep("Ecotype_1_Felsic_Outcrop", 10L), rep("Ecotype_2_Alluvial_Sand", 10L)),
+  sensu_stricto_ecotype_regime = rep("Ecotype_1_Felsic_Outcrop", 20L),
+  gmm_cluster = c(rep(1L, 10L), rep(2L, 10L)), two_delta_bic = rep(18.0, 20L),
+  PC1 = c(rnorm(10L, -2.0, 0.3), rnorm(10L, 2.0, 0.3)), PC2 = rnorm(20L, 0, 0.3),
+  fine_soil_ph = c(rnorm(10L, 4.9, 0.15), rnorm(10L, 7.2, 0.15)),
+  fine_bedrock_depth_cm = c(rnorm(10L, 18.0, 2.5), rnorm(10L, 185.0, 5.0)),
+  decimalLatitude = c(seq(34.0, 34.9, length.out = 10L), seq(35.5, 36.4, length.out = 10L)),
+  decimalLongitude = c(seq(-82.0, -81.1, length.out = 10L), seq(-80.0, -79.1, length.out = 10L)),
+  stringsAsFactors = FALSE
+)
+lin_sb <- assign_stage06_candidate_lineages(df_sb, min_n = 5L)
+df_mk_only <- df_sb; df_mk_only$stream_b_ecotype_regime <- rep("Packera dubia", 20L)
+lin_mk <- assign_stage06_candidate_lineages(df_mk_only, min_n = 5L)
+sp_tmp <- file.path(dirname(out_json), "sp_gate_tmp")
+for (sub_d in c("03_intraspecific_clean", "04_spatial_thin_field_audit", "05_monographer_gold_audit")) {
+  dir.create(file.path(sp_tmp, sub_d, "data", "tables"), recursive = TRUE, showWarnings = FALSE)
+  dir.create(file.path(sp_tmp, sub_d, "outputs", "reports"), recursive = TRUE, showWarnings = FALSE)
+}
+utils::write.csv(data.frame(catalogNumber = sprintf("S4_%02d", 1:35), stringsAsFactors = FALSE), file.path(sp_tmp, "04_spatial_thin_field_audit/data/tables/triage_queue.csv"), row.names = FALSE)
+utils::write.csv(data.frame(K = 1L, optimal_K = 1L, optimal_K_merged = 1L, Two_Delta_BIC = 0.0), file.path(sp_tmp, "04_spatial_thin_field_audit/outputs/reports/gmm_bayes_factors_summary.csv"), row.names = FALSE)
+utils::write.csv(data.frame(catalogNumber = sprintf("S5_%02d", 1:12), stringsAsFactors = FALSE), file.path(sp_tmp, "05_monographer_gold_audit/data/tables/triage_queue.csv"), row.names = FALSE)
+utils::write.csv(data.frame(K = 2L, optimal_K = 2L, optimal_K_merged = 2L, Two_Delta_BIC = 14.0), file.path(sp_tmp, "05_monographer_gold_audit/outputs/reports/gmm_bayes_factors_summary.csv"), row.names = FALSE)
+diag_g4 <- apply_stage4_persistence_and_stage5_badge_r(
+  data.frame(candidate_lineage = c("Ecotype_2_Alluvial_Sand", "Geno_Cluster_2"), recommended_rank = c("Formal_Subspecies_or_Variety", "Formal_Subspecies_or_Variety"), median_coalescent_gdi = c(NA_real_, 0.78), stringsAsFactors = FALSE),
+  df_sb, file.path(sp_tmp, "03_intraspecific_clean"), lin_vec = lin_sb$lineage
+)
+if (!exists("reconcile_post_join_stream_a_r", mode = "function")) source("scripts/analysis/step07_stream_a_reconcile_utils.R")
+sa_out <- reconcile_post_join_stream_a_r(df_sb, B = 19L, min_n = 5L, seed = 42L, force = TRUE)
+if (!exists("run_stage06_cytogeography_gigas_screen_r", mode = "function")) source("scripts/analysis/step07_cytogeography_gigas_utils.R")
+db_cg <- file.path(dirname(out_json), "cg_test.sqlite")
+con_cg <- DBI::dbConnect(RSQLite::SQLite(), db_cg, synchronous = NULL)
+DBI::dbExecute(con_cg, "CREATE TABLE cytological_records (species_standardized TEXT, ploidy_level INTEGER, decimalLatitude REAL, decimalLongitude REAL);")
+DBI::dbWriteTable(con_cg, "cytological_records", data.frame(species_standardized = "Packera dubia", ploidy_level = c(2L, 4L), decimalLatitude = c(34.2, 35.8), decimalLongitude = c(-81.8, -79.7)), append = TRUE)
+DBI::dbDisconnect(con_cg)
+df_cg <- df_sb; df_cg$is_calibrated_mm <- TRUE; df_cg$involucre_height_mm <- c(rnorm(10L, 6.0, 0.2), rnorm(10L, 9.5, 0.2)); df_cg$area_mm2 <- c(rnorm(10L, 120, 10), rnorm(10L, 340, 15)); df_cg$inferred_cytotype <- c(rep("2x", 10L), rep("4x", 10L))
+cg_out <- run_stage06_cytogeography_gigas_screen_r(df_cg, "Packera dubia", db_path = db_cg, out_reports = sp_tmp, max_km = 50.0, min_group_n = 5L)
+new_s6_ok <- (length(lin_sb$valid_lineages) >= 2L) && any(grepl("Morphotype_K2", lin_mk$valid_lineages)) &&
+  identical(diag_g4$recommended_rank[1L], "Clinal_or_Sampling_Density_Artifact") &&
+  identical(diag_g4$recommended_rank[2L], "Formal_Subspecies_or_Variety") &&
+  identical(diag_g4$stage5_gold_concordance_badge[1L], "Concordant_Gold_Multimodal") &&
+  is.finite(sa_out$stream_ab_ari[1L]) && sa_out$stream_ab_ari[1L] >= 0.95 &&
+  any(nzchar(cg_out$cytogeo_deme_id)) && file.exists(file.path(sp_tmp, "cytogeography_gigas_priority_targets.csv"))
+
 jsonlite::write_json(list(
   ss_lineage = lin_ss$ss_lineage, dd_valid = as.character(lin_dd$valid_lineages),
   sep_axes = sep_w$axes, sep_source = sep_w$source,
@@ -161,7 +208,8 @@ jsonlite::write_json(list(
   gt_null_ok = !isTRUE(gt_null$passes_organismal_gate) && identical(gt_null$gate_status, "Facultative_Edaphic_Breadth_or_Plasticity") && is.finite(gt_null$substrate_label_corroboration_p) && gt_null$substrate_label_corroboration_p < 0.01,
   gt_pheno_ok = isTRUE(gt_pheno$passes_organismal_gate) && identical(gt_pheno$gate_status, "Corroborated_Organismal_Lineage") && grepl("Phenology", gt_pheno$corroborating_barriers),
   gt_sym3_ok = !isTRUE(gt_m_null$passes_organismal_gate) && identical(gt_m_null$gate_status, "Polymorphic_or_Plastic_Morphotype") && !isTRUE(gt_g_null$passes_organismal_gate) && identical(gt_g_null$gate_status, "Neutral_Population_Structure_Pending_Phenotype") && isTRUE(gt_m_cor$passes_organismal_gate) && grepl("Ecology", gt_m_cor$corroborating_barriers) && isTRUE(pa_s6$is_ver) && identical(pa_s6$bt, "Verified_Biological_Allopatry") && pa_s6$tg_n >= 3L,
-  rank_cal_ok = isTRUE(rank_cal_ok)
+  rank_cal_ok = isTRUE(rank_cal_ok),
+  new_s6_ok = isTRUE(new_s6_ok)
 ), out_json, auto_unbox = TRUE)
 """
 
@@ -196,7 +244,7 @@ class TestStep07Stage6DynamicDiagnosability(unittest.TestCase):
                              ("Senecio alabamensis", "None_Matched (Untypified_Lineage)", False, "Continuous_Intraspecific_Variant", "Ecotype_Pending_Genomics"))
             self.assertEqual((res["nc_mfb_rank"], res["nc_noise_rank"], res["nc_corrob_rank"]),
                              ("Continuous_Intraspecific_Variant", "Continuous_Intraspecific_Variant", "Continuous_Intraspecific_Variant"))
-            self.assertTrue(bool(res["gt_null_ok"]) and bool(res["gt_pheno_ok"]) and bool(res["gt_sym3_ok"]) and bool(res["rank_cal_ok"]))
+            self.assertTrue(bool(res["gt_null_ok"]) and bool(res["gt_pheno_ok"]) and bool(res["gt_sym3_ok"]) and bool(res["rank_cal_ok"]) and bool(res["new_s6_ok"]))
             self.assertTrue(np.isfinite(res["d2_tie"]) and 0.0 <= float(res["d2_tie"]) <= 1.0 and np.isfinite(res["d1_tie"]) and 0.0 <= float(res["d1_tie"]) <= 1.0)
             self.assertTrue(not bool(res["kt6_corymb"]) and bool(res["kt6_blade"]) and bool(res["het_ratio_ok"]) and bool(res["d_pass_ok"]) and bool(res["g3_out_cv_na"]))
             self.assertTrue(bool(res["gdi_outgroup_masked"]) and bool(res["proj_state_gated"]) and res["mst_lbl_dedup"] == "Southeastern_Wisconsin_Till_Plains_Disjunct")

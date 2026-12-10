@@ -18,7 +18,7 @@ STEP04_TIER2_LEAF_RAW <- c(
   "ECT_PC4", "ECT_PC5", "ECT_PC6", "ECT_PC7", "ECT_PC8",
   "abs_C1_med", "abs_B2_med", "bas_blade_wid_q75", "bas_blade_wid_iqr",
   "bas_bci_max", "rosette_ECT1_iqr", "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm",
-  "vest_wool_whiteness_idx", "vest_white_wool_frac"
+  "vest_wool_whiteness_idx", "vest_white_wool_frac", "vest_peak_wool_frac", "vest_peak_whiteness_idx"
 )
 
 STEP04_TIER2_ORGAN_RAW <- c(

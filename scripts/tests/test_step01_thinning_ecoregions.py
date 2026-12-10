@@ -259,18 +259,32 @@ class TestEPALevel3EcoregionAssignment(unittest.TestCase):
             self.assertIn("South_Central_Plains", vals)
 
     def test_habitat_stratified_thinning_preserves_azonal_outcrop_islands(self):
-        """Verify 15 km thinning separates azonal granite outcrops from adjacent zonal sand matrix."""
+        """Verify patch-aware cKDTree thinning (5 km azonal vs 15 km matrix) and max_ungeoref_per_county=2 cap."""
         df_hab = pd.DataFrame([
             {"catalogNumber": "SAND_1", "species_standardized": "Packera dubia", "determiner_tier": "Tier_1_Gold",
+             "stateProvince": "SC", "county": "Lancaster", "recordedBy": "C1", "recordNumber": "1",
              "decimalLatitude": 34.6650, "decimalLongitude": -80.5200, "coordinateUncertainty": 50.0, "lithic_outcrop_index": 0.05},
+            {"catalogNumber": "SAND_7KM", "species_standardized": "Packera dubia", "determiner_tier": "Tier_2_Silver",
+             "stateProvince": "SC", "county": "Lancaster", "recordedBy": "C2", "recordNumber": "2",
+             "decimalLatitude": 34.7280, "decimalLongitude": -80.5200, "coordinateUncertainty": 80.0, "lithic_outcrop_index": 0.05},
             {"catalogNumber": "ROCK_1", "species_standardized": "Packera dubia", "determiner_tier": "Tier_1_Gold",
+             "stateProvince": "SC", "county": "Lancaster", "recordedBy": "C3", "recordNumber": "3",
              "decimalLatitude": 34.6690, "decimalLongitude": -80.5273, "coordinateUncertainty": 100.0, "lithic_outcrop_index": 0.82},
             {"catalogNumber": "ROCK_2", "species_standardized": "Packera dubia", "determiner_tier": "Tier_2_Silver",
+             "stateProvince": "SC", "county": "Lancaster", "recordedBy": "C4", "recordNumber": "4",
              "decimalLatitude": 34.6705, "decimalLongitude": -80.5280, "coordinateUncertainty": 200.0, "lithic_outcrop_index": 0.78},
+            {"catalogNumber": "ROCK_7KM", "species_standardized": "Packera dubia", "determiner_tier": "Tier_2_Silver",
+             "stateProvince": "SC", "county": "Lancaster", "recordedBy": "C5", "recordNumber": "5",
+             "decimalLatitude": 34.7320, "decimalLongitude": -80.5273, "coordinateUncertainty": 120.0, "lithic_outcrop_index": 0.85},
+            *[{"catalogNumber": f"NOGEO_{k}", "species_standardized": "Packera dubia", "determiner_tier": "Tier_1_Gold" if k == 0 else "Tier_3_Bronze",
+               "stateProvince": "SC", "county": "Lancaster", "recordedBy": f"PreGPS_{k}", "recordNumber": str(k),
+               "decimalLatitude": np.nan, "decimalLongitude": np.nan, "coordinateUncertainty": np.nan, "lithic_outcrop_index": np.nan} for k in range(5)],
         ])
-        res = spatially_balance_and_thin_vouchers(df_hab, spatial_thin_km=15.0, preserve_all_gold=False)
+        res = spatially_balance_and_thin_vouchers(df_hab, spatial_thin_km=15.0, azonal_thin_km=5.0, max_ungeoref_per_county=2, preserve_all_gold=False)
         kept = set(res["catalogNumber"].tolist())
-        self.assertEqual(kept, {"SAND_1", "ROCK_1"})
+        self.assertTrue({"SAND_1", "ROCK_1", "ROCK_7KM", "NOGEO_0"}.issubset(kept))
+        self.assertTrue("SAND_7KM" not in kept and "ROCK_2" not in kept)
+        self.assertEqual(len([c for c in kept if c.startswith("NOGEO_")]), 2)
 
     def test_ecoregion_transcontinental_gate_whitelist_and_lossless_weights(self):
         """Verify Boreal Shield retention vs Plains exclusion, SQLite resident whitelist, CLI removal, and active-anchor spatial weights."""

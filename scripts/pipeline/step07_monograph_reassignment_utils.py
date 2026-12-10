@@ -256,7 +256,11 @@ def execute_two_wave_phase_b(
 
         def _one(sp_name: str) -> Tuple[int, Dict[str, str]]:
             sp_pref = f"{parent_run_id}/{slugify_fn(sp_name)}/"
-            all_c = species_cmds_fn(run_script, sp_name, sp_pref, g1_eff, args, t_sub, reassigned_from=ledger_arg, extra_triage_sources=())
+            disc_eff = g2 or g1_eff
+            all_c = species_cmds_fn(
+                run_script, sp_name, sp_pref, disc_eff, args, t_sub,
+                reassigned_from=ledger_arg, extra_triage_sources=(g1_eff, g2),
+            )
             sel = [c for c in all_c if c[0] == "Stage_2_Complex_Triage"]
             env_x: Dict[str, str] = dict(extra_env or {})
             env_x["PLANTMATICS_STAGE2_UNIFORM_PRIOR"] = "1"
@@ -266,6 +270,11 @@ def execute_two_wave_phase_b(
                     "PLANTMATICS_OUTER_STAGE_JOBS": str(n_conc),
                     "PLANTMATICS_MAX_WORKERS": str(t_sub),
                     "PACKERA_MAX_WORKERS": str(t_sub),
+                    "OMP_NUM_THREADS": "1",
+                    "OPENBLAS_NUM_THREADS": "1",
+                    "MKL_NUM_THREADS": "1",
+                    "VECLIB_MAXIMUM_THREADS": "1",
+                    "RCPP_PARALLEL_NUM_THREADS": "1",
                 })
             st_m: Dict[str, str] = {}
             return run_batch_fn(ws, sp_name, sel, args, st_m, env_x or None), st_m

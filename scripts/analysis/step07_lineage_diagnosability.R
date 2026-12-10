@@ -266,6 +266,10 @@ main_stage06_diagnosability <- function(args = commandArgs(trailingOnly = TRUE))
 
   s4_sibling_mc <- file.path(dirname(src_dir), "04_spatial_thin_field_audit", "data", "tables", "multimodal_conflict_flags.csv")
   merged <- hydrate_ecotypes_from_stage4(merged, s4_sibling_mc)
+  if (!exists("run_stage06_cytogeography_gigas_screen_r", mode = "function") && file.exists("scripts/analysis/step07_cytogeography_gigas_utils.R")) source("scripts/analysis/step07_cytogeography_gigas_utils.R")
+  if (exists("run_stage06_cytogeography_gigas_screen_r", mode = "function") && !isTRUE(opts$demo)) merged <- tryCatch(run_stage06_cytogeography_gigas_screen_r(merged, opts$focal_taxon, out_reports = file.path(out_run_dir, "outputs", "reports")), error = function(e) merged)
+  if (!exists("reconcile_post_join_stream_a_r", mode = "function") && file.exists("scripts/analysis/step07_stream_a_reconcile_utils.R")) source("scripts/analysis/step07_stream_a_reconcile_utils.R")
+  if (exists("reconcile_post_join_stream_a_r", mode = "function")) merged <- tryCatch(reconcile_post_join_stream_a_r(merged, min_n = 5L, B = 59L, seed = 42L), error = function(e) merged)
   if (!("log1p_capitulum_count" %in% names(merged)) && any(c("capitula_count", "total_capitula") %in% names(merged))) {
     cc_v <- suppressWarnings(as.numeric(merged[[if ("capitula_count" %in% names(merged)) "capitula_count" else "total_capitula"]]))
     merged$log1p_capitulum_count <- ifelse(is.finite(cc_v) & cc_v >= 1, round(log1p(cc_v), 5), NA_real_)
@@ -286,6 +290,9 @@ main_stage06_diagnosability <- function(args = commandArgs(trailingOnly = TRUE))
   key_df <- build_dichotomous_key_table(merged, lin_res$lineage)
   sep_axes_res <- select_stage06_separating_eco_axes(merged, lin_res$lineage, key_df = key_df)
   diag_df <- adjudicate_lineage_ranks(merged, lin_res, oof_res, pair_df, key_df, opts$focal_taxon, sep_axes_res = sep_axes_res)
+  if (exists("apply_stage4_persistence_and_stage5_badge_r", mode = "function")) {
+    diag_df <- apply_stage4_persistence_and_stage5_badge_r(diag_df, merged, src_dir, lin_vec = lin_res$lineage)
+  }
   if (exists("attach_stage06_dual_stream_columns_r", mode = "function")) {
     diag_df <- attach_stage06_dual_stream_columns_r(diag_df, merged, ds_gate$gate_res, pair_df = pair_df)
   }

@@ -69,6 +69,14 @@ def build_six_stage_commands(
         else ["--skip-backbone-download"]
     )
     r1, r2, r3, r4, r5, r6 = _six_stage_run_ids(prefix, discovery_run_id=discovery_run_id)
+    s2_triage_sources = list(dict.fromkeys(str(s).strip() for s in (*extra_triage_sources, r1) if str(s).strip()))
+    s2_triage_src = ",".join(s2_triage_sources) if s2_triage_sources else r1
+    s2_exclude_misid = (
+        (not skip_discovery)
+        or bool(discovery_run_id and str(discovery_run_id).strip())
+        or bool(extra_triage_sources)
+        or bool(reassigned_from and str(reassigned_from).strip())
+    )
     cum_triage_src = ",".join(dict.fromkeys(str(s).strip() for s in (*extra_triage_sources, r1, r2) if str(s).strip()))
 
     stages: List[Tuple[str, str, List[str]]] = []
@@ -100,8 +108,9 @@ def build_six_stage_commands(
         "--focal-taxon",
         focal_taxon,
         "--discover-complexes",
+        *(["--exclude-misidentified"] if s2_exclude_misid else []),
         "--triage-source",
-        r1,
+        s2_triage_src,
         "--gold-anchors",
         str(gold_anchors),
         *reass_flag,
@@ -150,7 +159,8 @@ def build_six_stage_commands(
         cum_triage_src,
         "--spatial-thin-km",
         f"{spatial_thin_km:g}",
-        *(["--gold-only"] if gold_only else ["--determiner-tier", "gold_silver"]),
+        *reass_flag,
+        *gold_flag,
         *skip_all_dl,
         *common_tail,
     ]
@@ -172,7 +182,7 @@ def build_six_stage_commands(
         "--triage-source",
         cum_triage_src,
         "--spatial-thin-km",
-        f"{spatial_thin_km:g}",
+        "0",
         "--gold-only",
         *skip_all_dl,
         *common_tail,

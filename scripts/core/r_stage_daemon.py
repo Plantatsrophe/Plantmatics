@@ -36,6 +36,8 @@ STAGE_DISPATCH_MAP: Dict[str, Tuple[str, str, str]] = {
     "06_genomic_phylogenomics.R": ("step06", "scripts/analysis/06_genomic_phylogenomics.R", "main"),
     "07_triage_dashboard_synthesis.R": ("step07", "scripts/analysis/07_triage_dashboard_synthesis.R", "main"),
     "step07_lineage_diagnosability.R": ("stage06_diag", "scripts/analysis/step07_lineage_diagnosability.R", "main_stage06_diagnosability"),
+    "step07_orphan_swarm_discovery.R": ("orphan_swarm", "scripts/analysis/step07_orphan_swarm_discovery.R", "main_orphan_swarm_discovery"),
+    "step07_orphan_swarm_figures.R": ("orphan_swarm_figs", "scripts/figures/step07_orphan_swarm_figures.R", "main_orphan_swarm_figures"),
     "regenerate_stage_r_figures.R": ("regen_figs", "scripts/figures/regenerate_stage_r_figures.R", "main_regen"),
 }
 
@@ -46,7 +48,7 @@ MANAGED_ENV_KEYS: Tuple[str, ...] = (
     "PLANTMATICS_IN_FORK_WORKER", "PLANTMATICS_CYTOLOGY_DIR", "PLANTMATICS_STAGE2_UNIFORM_PRIOR",
     "PLANTMATICS_GMM_BOOT_B", "PLANTMATICS_COALESCENT_BOOT_CAP", "PLANTMATICS_M_NULL_B",
     "PLANTMATICS_SKIP_IQTREE2", "PLANTMATICS_SKIP_BPP", "PLANTMATICS_SKIP_DSUITE",
-    "PLANTMATICS_SKIP_ASTRAL", "PLANTMATICS_SKIP_FSUS_SUBPROCESS", "PLANTMATICS_SKIP_STEP04_PY_BRIDGE",
+    "PLANTMATICS_SKIP_ASTRAL", "PLANTMATICS_SKIP_FSUS_SUBPROCESS", "PLANTMATICS_SKIP_STEP04_PY_BRIDGE", "PLANTMATICS_SKIP_SDM_PROJECTION",
     "PLANTMATICS_CACHE_DIR", "PLANTMATICS_BIO_BIN_DIR", "PLANTMATICS_DISABLE_STEP06_CACHE",
     "PACKERA_DB_PATH", "PACKERA_RUN_DIR", "PACKERA_GENOMICS_DIR", "PACKERA_SKIP_FIGURES",
     "PACKERA_DEMO_MODE", "PACKERA_MAX_WORKERS", "PACKERA_CYTOLOGY_DIR", "PACKERA_SQLITE_DB",

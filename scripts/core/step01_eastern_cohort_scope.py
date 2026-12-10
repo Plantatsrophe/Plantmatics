@@ -184,6 +184,7 @@ def evaluate_eastern_na_cohort_filter(
     min_cis_records: int = 10,
     min_cis_fraction: float = DEFAULT_MIN_CIS_MISSISSIPPI_FRAC,
     strict_species_whitelist: bool = False,
+    western_ss_anchor_cap: int = 0,
 ) -> Tuple["pd.Series", Dict[str, Any]]:
     """
     Two-stage Cis-Mississippi Eastern North America + Ecoregion-Bounded cohort filter:
@@ -337,10 +338,38 @@ def evaluate_eastern_na_cohort_filter(
             "resident_accepted": sp in retained_species,
         }
 
+    western_ref_indices: Set[int] = set()
+    if int(western_ss_anchor_cap) > 0:
+        trans_ref_taxa = {"packera pseudaurea", "packera paupercula", "packera plattensis", "packera indecora", "packera pauciflora"}
+        cand_west_by_sp: Dict[str, List[Tuple[int, int, str, int]]] = {}
+        for idx_w, (rec_w, sp_w, is_t_w, west_e, tc_w) in enumerate(zip(records, sp_list, is_type_list, is_west_excl_list, is_transcont_west_list)):
+            if not sp_w or sp_w not in retained_species or is_t_w or not (west_e or tc_w):
+                continue
+            if _canonical_taxon_equiv_key(sp_w) not in trans_ref_taxa:
+                continue
+            tier_w = str(rec_w.get("determiner_tier") or "").strip()
+            if tier_w not in {"Tier_0_Type", "Tier_1_Gold", "Tier_1b_Author_Hypothesis", "Tier_2_Silver"}:
+                continue
+            lon_w = rec_w.get(lon_col) if lon_col else None
+            try:
+                lon_f = float(lon_w) if lon_w is not None else float("nan")
+            except (TypeError, ValueError):
+                lon_f = float("nan")
+            if math.isfinite(lon_f) and lon_f >= -98.0:
+                continue
+            t_rank = 3 if tier_w in {"Tier_0_Type", "Tier_1_Gold"} else 2
+            cat_w = str(rec_w.get("catalogNumber") or idx_w).strip()
+            cand_west_by_sp.setdefault(sp_w, []).append((-t_rank, 0 if math.isfinite(lon_f) else 1, cat_w, idx_w))
+        cap_w = int(western_ss_anchor_cap)
+        for sp_w, clist in cand_west_by_sp.items():
+            clist.sort()
+            for _, _, _, idx_w in clist[:cap_w]:
+                western_ref_indices.add(idx_w)
+
     bio_status_counts: Dict[str, int] = {}
-    for sp, is_t, is_cis, west_excl, tc_west, b_st in zip(
+    for row_idx, (sp, is_t, is_cis, west_excl, tc_west, b_st) in enumerate(zip(
         sp_list, is_type_list, is_cis_list, is_west_excl_list, is_transcont_west_list, bio_status_list
-    ):
+    )):
         if not sp or sp not in retained_species:
             keep_flags.append(False)
             bio_status_counts["excluded_non_resident_taxon"] = bio_status_counts.get("excluded_non_resident_taxon", 0) + 1
@@ -350,6 +379,11 @@ def evaluate_eastern_na_cohort_filter(
         if is_t:
             keep_flags.append(True)
             bio_status_counts["type_exempt"] = bio_status_counts.get("type_exempt", 0) + 1
+            species_breakdown[sp]["retained"] += 1
+            continue
+        if row_idx in western_ref_indices:
+            keep_flags.append(True)
+            bio_status_counts["western_ss_reference_anchor"] = bio_status_counts.get("western_ss_reference_anchor", 0) + 1
             species_breakdown[sp]["retained"] += 1
             continue
         if west_excl or tc_west:
@@ -373,5 +407,6 @@ def evaluate_eastern_na_cohort_filter(
         "dropped_species": dropped_species,
         "species_breakdown": species_breakdown,
         "biogeographic_boundary_status": bio_status_counts,
+        "western_ss_reference_anchors_retained": len(western_ref_indices),
     }
     return keep_series, stats

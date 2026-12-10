@@ -160,6 +160,14 @@ harvesting:
   usda_county_buffer_km: 50.0
   usda_exempt_gold: true
   include_ungeoreferenced_state_vouchers: true
+  # Patch-aware spatial thinning and Western sensu stricto Stage 6B reference pool defaults:
+  # - Azonal outcrops/fens thin at 5.0 km while continuous zonal matrix thins at 15.0 km.
+  # - Ungeoreferenced pre-GPS sheets cap at 2 per county during spatial thinning.
+  # - Prune retains up to 30 Western Gold/Silver anchors per transcontinental species (held out of Eastern Phase A/B).
+  azonal_thin_km: 5.0
+  matrix_thin_km: 15.0
+  max_ungeoref_per_county: 2
+  western_ss_anchor_cap: 30
 
 # Step 02: LeafMachine3 ONNX Segmentation & Morphological Extraction
 segmentation:
@@ -302,6 +310,13 @@ synthesis:
   min_subcluster_vouchers: 5
   leiden_resolutions: [0.6, 0.8, 1.0, 1.2]
   max_complexes: 8
+  # Calibrated complex neighbor cap (includes >= 2 Phase A MisID confusion partners; excludes negative-silhouette singletons)
+  max_neighbors: 6
+  # Phase C1 orphaned-anomaly and contact-zone swarm discovery defaults (`07_orphan_and_swarm_discovery`)
+  orphan_swarm_radius_km: 25.0
+  orphan_swarm_min_sheets: 3
+  orphan_swarm_min_gatherings: 2
+  orphan_swarm_max_dispersion_ratio: 1.25
 
 # Compute & Parallel Execution Controls
 # Governed by CLI flags (-j/--threads and --gpu-batch-size) or environment variables

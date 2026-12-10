@@ -229,13 +229,16 @@ class TestStep01SynonymsAndPortalLag(unittest.TestCase):
             conn.close()
 
             res = prune_workspace_cohort(workspace_root=ws, db_path=db_p, vacuum=False, dry_run=False)
-            expected = {"NCU_DUBIA_NC", "TEX_DUBIA_ETX", "BRIT_OBOVATA_TX", "NY_OBOVATA_TYPE", "NCU_PAUP_NC", "ISC_PAUP_IA"}
+            expected = {"NCU_DUBIA_NC", "TEX_DUBIA_ETX", "BRIT_OBOVATA_TX", "NY_OBOVATA_TYPE", "NCU_PAUP_NC", "ISC_PAUP_IA", "RM_PAUP_SD", "UBC_PAUP_BC"}
             self.assertEqual((res["keep_catalog_count"], "Packera cana" in res["dropped_species"]), (len(expected), True))
             with sqlite3.connect(str(db_p)) as chk:
                 self.assertEqual({r[0] for r in chk.execute("SELECT catalogNumber FROM vouchers;").fetchall()}, expected)
                 self.assertEqual({r[0] for r in chk.execute("SELECT catalogNumber FROM extracted_leaves;").fetchall()}, expected)
-            self.assertEqual(set(pd.read_csv(tables_dir / "curated_vouchers.csv")["catalogNumber"]), expected)
+            cur_df = pd.read_csv(tables_dir / "curated_vouchers.csv")
+            self.assertEqual(set(cur_df["catalogNumber"]), expected)
             self.assertEqual(set(pd.read_csv(tables_dir / "extracted_leaf_manifest.csv")["catalogNumber"]), expected)
+            res_strict = prune_workspace_cohort(workspace_root=ws, db_path=db_p, vacuum=False, dry_run=True, western_ss_anchor_cap=0)
+            self.assertEqual(res_strict["keep_catalog_count"], 6)
 
 
 if __name__ == "__main__":

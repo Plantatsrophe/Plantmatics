@@ -104,6 +104,8 @@ def reconcile_monograph_species_verdict(
         return "Edaphic variation detected (pending genomic test)"
     if n_pend > 0:
         return "Recognized varieties retained (pending additional evidence)"
+    if "Clinal_or_Sampling_Density_Artifact" in s6_ranks:
+        return "Clinal or sampling-density variation (Stage 4 collapsed)"
     if s6_gate == "Facultative_Edaphic_Breadth_or_Plasticity":
         return "Facultative edaphic breadth (organismally cohesive, K = 1)"
     return "Single cohesive evolutionary lineage"

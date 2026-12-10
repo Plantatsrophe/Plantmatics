@@ -31,6 +31,11 @@ from scripts.pipeline.step07_monograph_verdict_utils import (
 from scripts.pipeline.step07_monograph_wave_scheduler import (
     is_real_subprocess_run, render_primary_monograph_figures_batch, resolve_auto_species_jobs, summarize_run_stage_timings,
 )
+from scripts.pipeline.step07_phase_c_orchestrator import (
+    build_low_n_dossier_master_row, compile_genus_summary_report, discover_low_n_regional_taxa,
+    execute_low_n_endemic_dossiers, execute_phase_c_discovery_and_novel, join_phase_a3_background,
+    launch_phase_a3_background, render_monograph_synthesis_report,
+)
 
 BINOMIAL_RE = re.compile(rf"^{re.escape(resolve_target_genus())} [a-z][a-z-]+$")
 HYBRID_RE = re.compile(r"(?:\s+[x×]\s+|\s*×\s*)")
@@ -220,8 +225,8 @@ def _build_genus_commands(run_script: Path, g1_eff: str, g2: str, g3: str, args:
     cmds: List[Tuple[str, str, List[str]]] = []
     if not args.skip_discovery:
         cmds.append(("Genus_Stage_1_Discovery", g1_eff, ["bash", str(run_script), "--run-id", g1_eff, *(["--skip-harvest"] if args.skip_harvest else []), "--geographic-scope", args.geographic_scope, *gold, *tail, *gpu]))
-    cmds.append(("Genus_Stage_2_Purified", g2, ["bash", str(run_script), "--run-id", g2, "--start-step", "3", "--geographic-scope", args.geographic_scope, "--exclude-misidentified", "--triage-source", g1_eff, "--gold-anchors", str(args.gold_anchors), *gold, *skip_dl, *tail, *gpu]))
-    cmds.append(("Genus_Stage_3_Gold_Thin", g3, ["bash", str(run_script), "--run-id", g3, "--start-step", "3", "--geographic-scope", args.geographic_scope, "--exclude-misidentified", "--triage-source", g1_eff, "--spatial-thin-km", f"{args.spatial_thin_km:g}", "--gold-only", *skip_dl, *tail]))
+    cmds.append(("Genus_Stage_2_Purified", g2, ["bash", str(run_script), "--run-id", g2, "--start-step", "3", "--geographic-scope", args.geographic_scope, "--exclude-misidentified", "--triage-source", g1_eff, *gold, *skip_dl, *tail, *gpu]))
+    cmds.append(("Genus_Stage_3_Gold_Thin", g3, ["bash", str(run_script), "--run-id", g3, "--start-step", "3", "--geographic-scope", args.geographic_scope, "--exclude-misidentified", "--triage-source", f"{g1_eff},{g2}", "--spatial-thin-km", "0", "--gold-only", *skip_dl, *tail]))
     return cmds
 
 def _species_commands(
@@ -237,22 +242,7 @@ def _species_commands(
     )
 
 def _compile_genus_summary(ws: Path, genus_dir: Path, g1_eff: str, g2: str, g3: str, conn: Optional[sqlite3.Connection]) -> Tuple[Path, Path]:
-    runs_root = ws / "runs"
-    rows = [_extract_stage_metrics(stage_name=st, run_id=rid, focal_std="", runs_root=runs_root, conn=conn)[0]
-            for st, rid in (("Genus_Stage_1_Discovery", g1_eff), ("Genus_Stage_2_Purified", g2), ("Genus_Stage_3_Gold_Thin", g3))]
-    csv_out = genus_dir / "Eastern_NA_Packera_Genus_Three_Stage_Comparison.csv"
-    _write_atomic_csv(csv_out, list(rows[0].keys()), rows)
-    md_lines = [
-        "# Eastern North American *Packera* Genus Baseline Summary (Stages 01 to 03)", "",
-        "I ran three genus-wide stages across all qualifying regional sheets before launching per-species sweeps, so misidentified congeners drop out early.", "",
-        "| Stage | Run ID | Total OTUs | Taxa Present | Optimal K | Misid. Purged | Hybrids | Min D_edaph |",
-        "| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |",
-        *[f"| {r['stage']} | `{r['run_id']}` | {r['n_total_otus']} | {r['n_taxa_present']} | {r['gmm_optimal_k'] or 'N/A'} | "
-          f"{r['n_misidentification_reassign']} | {r['n_hybrid_introgressant']} | {r['min_d_edaph'] or 'N/A'} |" for r in rows],
-    ]
-    md_out = genus_dir / "Eastern_NA_Packera_Genus_Summary.md"
-    _write_atomic_text(md_out, "\n".join(md_lines) + "\n")
-    return csv_out, md_out
+    return compile_genus_summary_report(ws, genus_dir, g1_eff, g2, g3, conn, _extract_stage_metrics)
 
 def _lookup_leiden_id(ws: Path, conn: Optional[sqlite3.Connection], sp: str, run_ids: Sequence[str]) -> str:
     runs_root = ws / "runs"
@@ -317,31 +307,7 @@ def _build_master_row(
 def _render_monograph_report(
     parent_run_id: str, args: argparse.Namespace, g1_eff: str, g2: str, g3: str, master_rows: Sequence[Dict[str, Any]]
 ) -> str:
-    lines = [
-        "# Eastern North American *Packera* Monograph Synthesis Report", "",
-        f"I executed a hierarchical genus-to-species delimitation workflow under parent run `{parent_run_id}` across geographic scope `{args.geographic_scope}`. "
-        "Phase A purged interspecific misidentifications across the full genus baseline, whereas Phase B isolated each qualifying taxon inside its own dedicated subdirectory across Stages 02 to 04.", "",
-        "## 1. Run Configuration and Genus Stage Identifiers", "",
-        f"* **Parent Run ID:** `{parent_run_id}`", f"* **Minimum OTU Threshold:** {args.min_vouchers}",
-        f"* **Qualifying Species Evaluated:** {len(master_rows)}", f"* **Genus Stage 1 Discovery:** `{g1_eff}`",
-        f"* **Genus Stage 2 Purified:** `{g2}`", f"* **Genus Stage 3 Gold Thin Audit:** `{g3}`", "",
-        "## 2. Per-Species Delimitation Matrix", "",
-        "| Species | Subdir | Leiden Complex | Raw OTUs | Misid. Purged | Hybrids | Clean OTUs | Opt K | Cohesive Cryptic | Median gdi | Backbone Clade | Thinned OTUs | Verdict |",
-        "| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- | ---: | :--- |",
-        *[f"| *{r['species_standardized']}* | `{r['species_subdir']}` | {r['leiden_complex_id'] or 'N/A'} | {r['n_raw_otus']} | "
-          f"{r['n_misid_purged']} | {r['n_hybrids_stage2']} | {r['n_purified_intraspecific_otus']} | {r['intraspecific_optimal_k'] or 'N/A'} | "
-          f"{r['n_cohesive_cryptic_otus']} | {r['median_coalescent_gdi'] or 'N/A'} | {r['public_backbone_clade'] or 'N/A'} | "
-          f"{r['thinned_stage4_otus']} | {r['primary_verdict']} |" for r in master_rows],
-        "", "## 3. Lineage Adjudication Notes", "",
-    ] + ([f"* *{r['species_standardized']}*: {r['primary_verdict']} (neighbors: {r['complex_neighbors'] or 'None'}; "
-          f"confirmed type controls: {r['n_confirmed_type_control']}; Tier 0 abstentions: {r['n_tier0_abstained']}" +
-          (f"; confirmed varieties: {r['stage6b_confirmed_taxa']}" if r.get("stage6b_confirmed_taxa") else "") +
-          (f"; cytotypes: {r['reported_cytotypes'] or 'recorded'} ({r['n_cytovouchers_linked']} linked)"
-           if (r.get("reported_cytotypes") or int(r.get("n_cytovouchers_linked") or 0) > 0) else "") +
-          (f"; genomic tier: {r['active_genomic_tier']}" if r.get("active_genomic_tier") else "") + ")."
-          for r in master_rows]
-         if master_rows else ["* No *Packera* binomials exceeded the minimum voucher threshold in this run."])
-    return "\n".join(lines) + "\n"
+    return render_monograph_synthesis_report(parent_run_id, args, g1_eff, g2, g3, master_rows)
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="Hierarchical Eastern North American Packera monograph orchestrator.")
@@ -396,12 +362,18 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
     if args.dry_run:
         for lbl, rid, cmd in genus_cmds: print(f"[Phase A / {lbl}] ({rid}): {' '.join(cmd)}")
         qualifying = discover_qualifying_eastern_species(ws, **disc_kw)
+        all_reg = discover_qualifying_eastern_species(ws, **{**disc_kw, "min_vouchers": 1})
+        low_n_dry = discover_low_n_regional_taxa(all_reg, qualifying, args.min_vouchers)
         if not args.skip_intraspecific_sweep:
             dry_ledger = str(ws / "runs" / parent_run_id / "00_genus_wide" / "monograph_reassignment_ledger.csv")
             for sp, cnt in qualifying:
-                for lbl, rid, cmd in _species_commands(run_script, sp, f"{parent_run_id}/{slugify_taxon(sp)}/", g1_eff, args, reassigned_from=dry_ledger, extra_triage_sources=(g1_eff, g2)):
+                for lbl, rid, cmd in _species_commands(run_script, sp, f"{parent_run_id}/{slugify_taxon(sp)}/", g2, args, reassigned_from=dry_ledger, extra_triage_sources=(g1_eff, g2)):
                     print(f"[Phase B / {'Wave B1' if lbl == 'Stage_2_Complex_Triage' else 'Wave B2'} / {sp} ({cnt}) / {lbl}] ({rid}): {' '.join(cmd)}")
-        print(f"[Dry-Run] Parent={parent_run_id} Qualifying={len(qualifying)} Sweep={not args.skip_intraspecific_sweep}")
+            for sp, cnt in low_n_dry:
+                for lbl, rid, cmd in _species_commands(run_script, sp, f"{parent_run_id}/{slugify_taxon(sp)}/", g2, args, reassigned_from=dry_ledger, extra_triage_sources=(g1_eff, g2)):
+                    if lbl == "Stage_2_Complex_Triage":
+                        print(f"[Phase B / Low-N Dossier / {sp} ({cnt}) / {lbl}] ({rid}): {' '.join(cmd)}")
+        print(f"[Dry-Run] Parent={parent_run_id} Qualifying={len(qualifying)} LowNDossiers={len(low_n_dry)} Sweep={not args.skip_intraspecific_sweep}")
         return 0
 
     parent_dir, genus_dir = ws / "runs" / parent_run_id, ws / "runs" / parent_run_id / "00_genus_wide"
@@ -422,45 +394,64 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
     if warm_sock: phase_env["PLANTMATICS_WARM_R_SOCK"] = warm_sock
     statuses: Dict[str, str] = {g1_eff: "skipped_discovery_flag"} if (args.skip_discovery or stage06_only) else {}
     try:
-        if not stage06_only and (rc := _run_stage_batch(ws, "", genus_cmds, args, statuses, phase_env or None)) != 0: return rc
+        g_fg = [c for c in genus_cmds if c[0] != "Genus_Stage_3_Gold_Thin"]
+        g3_cmd = next((c for c in genus_cmds if c[0] == "Genus_Stage_3_Gold_Thin"), None)
+        if not stage06_only and (rc := _run_stage_batch(ws, "", g_fg, args, statuses, phase_env or None)) != 0: return rc
         ro_db_file = _resolve_ro_db_path(ws, args.db); conn = _open_ro_conn(ro_db_file)
         try:
-            if not stage06_only: _compile_genus_summary(ws, genus_dir, g1_eff, g2, g3, conn)
             qualifying = discover_qualifying_eastern_species(ws, **disc_kw)
         finally:
             if conn is not None: conn.close()
-        if not args.summarize_only and not stage06_only and (ws / "data" / "taxonomy" / "user_query_vouchers.csv").is_file() and (ws / "runs" / g2).is_dir():
-            nov_dir = parent_dir / "01_novel_taxa_evaluation"
-            if args.force or not (nov_dir / "Novel_Taxa_Consensus_Summary.csv").is_file():
-                try:
-                    from scripts.pipeline.evaluate_novel_taxa import run_novel_taxa_evaluation
-                    run_novel_taxa_evaluation(source_run=str(ws / "runs" / g2), out_dir=nov_dir, db_path=ro_db_file, workspace_root=ws, threads=eff_threads)
-                    statuses[f"{parent_run_id}/01_novel_taxa_evaluation"] = "completed"
-                except Exception as exc_nt:
-                    statuses[f"{parent_run_id}/01_novel_taxa_evaluation"] = f"warn_{type(exc_nt).__name__}"
-                    print(f"[Novel Taxa Eval Note] Could not complete 01_novel_taxa_evaluation: {exc_nt}", file=sys.stderr)
+        a3_handle = (None, None)
+        phase_b_threads = eff_threads
+        if not stage06_only and g3_cmd is not None:
+            a3_threads = max(1, min(8, eff_threads // 4)) if (is_real_subprocess_run() and not args.skip_intraspecific_sweep and len(qualifying) > 0) else eff_threads
+            phase_b_threads = max(1, eff_threads - a3_threads) if (is_real_subprocess_run() and eff_threads > a3_threads and not args.skip_intraspecific_sweep) else eff_threads
+            a3_handle = launch_phase_a3_background(ws=ws, g3_cmd=g3_cmd, args=args, statuses=statuses, run_batch_fn=_run_stage_batch, phase_env=phase_env, a3_threads=a3_threads)
         sweep_ran, ledger_csv = not args.skip_intraspecific_sweep, genus_dir / "monograph_reassignment_ledger.csv"
+        low_n_taxa: List[Tuple[str, int]] = []
+        disc_all_kw = {**disc_kw, "min_vouchers": 1}
         if stage06_only and sweep_ran:
             from scripts.pipeline.step07_infraspecific_monograph_utils import rerun_stage06_for_monograph_species
             rerun_stage06_for_monograph_species(ws=ws, parent_run_id=parent_run_id, qualifying=qualifying, slugify_fn=slugify_taxon, threads=eff_threads, species_jobs=resolve_auto_species_jobs(args.species_jobs, eff_threads, len(qualifying)), warm_sock=warm_sock)
         elif sweep_ran:
-            disc_all_kw = {**disc_kw, "min_vouchers": 1}
-            rc_b, qualifying, ledger_csv = execute_two_wave_phase_b(ws=ws, run_script=run_script, parent_run_id=parent_run_id, g1_eff=g1_eff, g2=g2, qualifying=qualifying, args=args, ro_db_file=ro_db_file, eff_threads=eff_threads, statuses=statuses, slugify_fn=slugify_taxon, species_cmds_fn=_species_commands, run_batch_fn=_run_stage_batch, discover_all_fn=lambda: discover_qualifying_eastern_species(ws, **disc_all_kw), extra_env=phase_env or None)
-            if rc_b != 0: return rc_b
+            rc_b, qualifying, ledger_csv = execute_two_wave_phase_b(ws=ws, run_script=run_script, parent_run_id=parent_run_id, g1_eff=g1_eff, g2=g2, qualifying=qualifying, args=args, ro_db_file=ro_db_file, eff_threads=phase_b_threads, statuses=statuses, slugify_fn=slugify_taxon, species_cmds_fn=_species_commands, run_batch_fn=_run_stage_batch, discover_all_fn=lambda: discover_qualifying_eastern_species(ws, **disc_all_kw), extra_env=phase_env or None)
+            if rc_b != 0:
+                join_phase_a3_background(a3_handle, statuses)
+                return rc_b
+            low_n_taxa = discover_low_n_regional_taxa(discover_qualifying_eastern_species(ws, **disc_all_kw), qualifying, args.min_vouchers)
+            if low_n_taxa:
+                rc_ln = execute_low_n_endemic_dossiers(ws=ws, run_script=run_script, parent_run_id=parent_run_id, g1_eff=g1_eff, g2=g2, low_n_taxa=low_n_taxa, args=args, eff_threads=phase_b_threads, statuses=statuses, slugify_fn=slugify_taxon, species_cmds_fn=_species_commands, run_batch_fn=_run_stage_batch, ledger_csv=ledger_csv, extra_env=phase_env or None)
+                if rc_ln != 0:
+                    join_phase_a3_background(a3_handle, statuses)
+                    return rc_ln
         elif not args.summarize_only:
             build_monograph_reassignment_ledger(ws=ws, source_runs=[g1_eff, g2], ledger_csv=ledger_csv, db_path=ro_db_file, wave_label="Phase_A", max_workers=eff_threads)
 
-        def _compile_sp_row(item: Tuple[str, int]) -> Dict[str, Any]:
-            sp_name, cnt = item; slug = slugify_taxon(sp_name)
-            if sweep_ran: compile_complex_resolution_summary(focal_taxon=sp_name, prefix=f"{parent_run_id}/{slug}/", discovery_run_id=g1_eff, workspace_root=ws, db_path=args.db, output_dir=parent_dir / slug)
+        rc_a3 = join_phase_a3_background(a3_handle, statuses)
+        if rc_a3 != 0: return rc_a3
+        if not stage06_only:
+            conn_s = _open_ro_conn(ro_db_file)
+            try: _compile_genus_summary(ws, genus_dir, g1_eff, g2, g3, conn_s)
+            finally:
+                if conn_s is not None: conn_s.close()
+
+        phase_c_ids = execute_phase_c_discovery_and_novel(ws=ws, parent_dir=parent_dir, parent_run_id=parent_run_id, g2=g2, ro_db_file=ro_db_file, eff_threads=eff_threads, args=args, statuses=statuses, warm_sock=warm_sock)
+
+        def _compile_sp_row(item: Tuple[str, int, bool]) -> Dict[str, Any]:
+            sp_name, cnt, is_low_n = item; slug = slugify_taxon(sp_name)
+            if sweep_ran and not is_low_n: compile_complex_resolution_summary(focal_taxon=sp_name, prefix=f"{parent_run_id}/{slug}/", discovery_run_id=g2, workspace_root=ws, db_path=args.db, output_dir=parent_dir / slug)
             th_conn = _open_ro_conn(ro_db_file)
-            try: return _build_master_row(ws, th_conn, parent_run_id, sp_name, cnt, g1_eff, g2, sweep_ran)
+            try:
+                base_r = _build_master_row(ws, th_conn, parent_run_id, sp_name, cnt, g1_eff, g2, sweep_ran and not is_low_n)
+                return build_low_n_dossier_master_row(base_r, sp_name) if is_low_n else base_r
             finally:
                 if th_conn is not None: th_conn.close()
 
-        if len(qualifying) >= 2:
-            with ThreadPoolExecutor(max_workers=min(len(qualifying), eff_threads, 32)) as pool: master_rows = list(pool.map(_compile_sp_row, qualifying))
-        else: master_rows = [_compile_sp_row(it) for it in qualifying]
+        compile_items = [(sp, cnt, False) for sp, cnt in qualifying] + [(sp, cnt, True) for sp, cnt in low_n_taxa]
+        if len(compile_items) >= 2:
+            with ThreadPoolExecutor(max_workers=min(len(compile_items), eff_threads, 32)) as pool: master_rows = list(pool.map(_compile_sp_row, compile_items))
+        else: master_rows = [_compile_sp_row(it) for it in compile_items]
         from scripts.pipeline.step07_infraspecific_monograph_utils import compile_monograph_infraspecific_synthesis
         from scripts.pipeline.step07_monograph_gap_roadmap import compile_monograph_sampling_gap_roadmap
         sp_slugs = [(sp, slugify_taxon(sp)) for sp, _ in qualifying]
@@ -473,7 +464,7 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
         if real_proc and not args.summarize_only:
             try: render_primary_monograph_figures_batch(ws=ws, parent_dir=parent_dir, db_path=ro_db_file, eff_threads=eff_threads, all_stage_figures=bool(getattr(args, "all_stage_figures", False)), warm_sock=warm_sock)
             except Exception as exc_fb: print(f"[Monograph Batch Figures Note] {exc_fb}", file=sys.stderr)
-        _write_atomic_text(artifacts[2], json.dumps({"parent_run_id": parent_run_id, "created_date": datetime.now().astimezone().isoformat(), "unique_id": unique_id, "git_commit_sha": _git_commit_sha(ws), "cli_arguments": raw_argv, "genus_stage_run_ids": {"stage_1_discovery": g1_eff, "stage_2_purified_genus": g2, "stage_3_gold_thin_audit": g3}, "reassignment_ledger_csv": str(ledger_csv.relative_to(parent_dir)) if ledger_csv.is_file() else "", "species_directories": {sp: slugify_taxon(sp) for sp, _ in qualifying}, "stage_completion_statuses": statuses, "stage_timing_summary": summarize_run_stage_timings(parent_dir)}, indent=2) + "\n")
+        _write_atomic_text(artifacts[2], json.dumps({"parent_run_id": parent_run_id, "created_date": datetime.now().astimezone().isoformat(), "unique_id": unique_id, "git_commit_sha": _git_commit_sha(ws), "cli_arguments": raw_argv, "genus_stage_run_ids": {"stage_1_discovery": g1_eff, "stage_2_purified_genus": g2, "stage_3_gold_thin_audit": g3}, "phase_c_run_ids": phase_c_ids, "reassignment_ledger_csv": str(ledger_csv.relative_to(parent_dir)) if ledger_csv.is_file() else "", "species_directories": {sp: slugify_taxon(sp) for sp, _ in qualifying}, "low_n_dossier_directories": {sp: slugify_taxon(sp) for sp, _ in low_n_taxa}, "stage_completion_statuses": statuses, "stage_timing_summary": summarize_run_stage_timings(parent_dir)}, indent=2) + "\n")
         try:
             from scripts.figures.monograph_eastern_na_synthesis_fig import render_monograph_eastern_na_synthesis_png
             if (mono_png := render_monograph_eastern_na_synthesis_png(parent_dir, master_rows, g2_run_id=g2)) is not None and mono_png.is_file():

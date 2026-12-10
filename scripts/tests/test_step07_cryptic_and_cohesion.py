@@ -256,6 +256,8 @@ mk_ic <- function(pfx, gdi_v, h_cls, q12_v) {
 }
 i_over <- apply_taxonomic_decision_matrix(mk_ic("OV", 0.12, "Pure_Parent_1", 0.02), intraspecific_mode = TRUE, gmm_two_delta_bic = 18.0)
 i_cryp <- apply_taxonomic_decision_matrix(mk_ic("CR", 0.88, "Divergent_NonHybrid_Lineage", 0.04), intraspecific_mode = TRUE, gmm_two_delta_bic = 18.0)
+df_mk2 <- mk_allo(5.8); df_mk2$cda_predicted_taxon <- c(rep("Morphotype_K1", 6L), rep("Morphotype_K2", 6L)); df_mk2$cda_posterior_prob <- c(rep(0.93, 6L), rep(0.91, 6L)); df_mk2$open_set_novelty_p <- rep(0.35, 12L); df_mk2$min_congener_mahal_d2 <- rep(18.0, 12L); df_mk2$open_set_df <- rep(5L, 12L)
+res_mk2_hi <- apply_taxonomic_decision_matrix(df_mk2, intraspecific_mode = TRUE, gmm_two_delta_bic = 16.0, opts = list(demo = TRUE))
 
 write_json(list(
   gs_merged1 = gs_merged1, gs_lrt_fail = gs_lrt_fail, gs_valid2 = gs_valid2,
@@ -294,7 +296,8 @@ write_json(list(
     ps = isTRUE(cl_ps$non_clinal_pass), pc = isTRUE(cl_pc$non_clinal_pass),
     g_unc = I(as.character(g_unc$trait)), g_cal = I(as.character(g_cal$trait)),
     ov_rat = as.character(i_over$synthesis_rationale[1L]), ov_sub = as.character(i_over$taxonomic_treatment_subtype[1L]),
-    cr_sub = as.character(i_cryp$taxonomic_treatment_subtype[1L])
+    cr_sub = as.character(i_cryp$taxonomic_treatment_subtype[1L]),
+    mk2_hi_sub = as.character(res_mk2_hi$taxonomic_treatment_subtype[7L])
   )
 ), out_json, auto_unbox = TRUE, na = "null")
 """
@@ -365,6 +368,7 @@ class TestStep07CrypticAndCohesion(unittest.TestCase):
         self.assertIn("Coalescent Oversplit Block", m["ov_rat"])
         self.assertIn(m["ov_sub"], ("Ecophenotypic_Plasticity", "Confirmed_Species"))
         self.assertEqual(m["cr_sub"], "Putative_Cryptic_Species")
+        self.assertEqual(m["mk2_hi_sub"], "Putative_Cryptic_Species")
 
 
 if __name__ == "__main__":

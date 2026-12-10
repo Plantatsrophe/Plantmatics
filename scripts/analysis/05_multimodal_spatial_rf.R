@@ -292,18 +292,11 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   }
 
   pm_df <- NULL
-  pm_cands <- unique(c(
-    if (!is.null(opts$morphometrics) && nzchar(trimws(opts$morphometrics))) opts$morphometrics else character(0),
-    file.path(dirname(opts$output_flags), "morphometric_flags.csv"),
-    "data/tables/morphometric_flags.csv"
-  ))
-  pm_hit <- pm_cands[file.exists(pm_cands)][1L]
+  pm_hit <- if (!is.null(opts$morphometrics) && nzchar(trimws(opts$morphometrics)) && file.exists(opts$morphometrics)) opts$morphometrics else NA_character_
   if (!is.na(pm_hit) && nzchar(pm_hit)) {
     pm_df <- tryCatch(readr::read_csv(pm_hit, show_col_types = FALSE), error = function(e) NULL)
     if (!is.null(pm_df) && "catalogNumber" %in% names(pm_df)) {
       pm_df$catalogNumber <- as.character(pm_df$catalogNumber)
-      if ("cda_predicted" %in% names(pm_df) && !("cda_predicted_taxon" %in% names(pm_df))) pm_df$cda_predicted_taxon <- pm_df$cda_predicted
-      if ("is_outlier" %in% names(pm_df) && !("morphometric_outlier_flag" %in% names(pm_df))) pm_df$morphometric_outlier_flag <- as.logical(pm_df$is_outlier)
       if ("plant_individual_id" %in% names(pm_df)) vdf <- left_join_by_voucher_individual(vdf, pm_df[, c("catalogNumber", "plant_individual_id"), drop = FALSE], c("catalogNumber", "plant_individual_id"))
     }
   }
@@ -436,7 +429,8 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   sp_mod_v <- stats::na.omit(trimws(as.character(geo_vdf$species_standardized)))
   sp_mod_v <- sp_mod_v[nzchar(sp_mod_v) & tolower(sp_mod_v) != "packera sp. nov."]
   ftx <- if (!is.null(opts$focal_taxon) && nzchar(trimws(opts$focal_taxon))) standardize_packera_taxon(opts$focal_taxon) else if (length(sp_mod_v) > 0L) names(sort(table(sp_mod_v), decreasing = TRUE))[1L] else "Packera_Focal_Taxon"
-  sdm_res <- tryCatch(fit_and_project_maxent_sdm_maps(geo_vdf, srf, opts$env_dir, sdm_dir, kept_rf, psel$primary_clim_vars, psel$primary_edaph_vars, ftx, is_intra, dm, out_sdm_plot = opts$sdm_plot), error = function(e) { warning("Step 05 SDM warning: ", e$message); NULL })
+  skip_sdm_proj <- tolower(trimws(Sys.getenv("PLANTMATICS_SKIP_SDM_PROJECTION", unset = ""))) %in% c("1", "true", "yes")
+  sdm_res <- if (skip_sdm_proj) { message("[Step 05 SDM] Skipped continuous raster projection (PLANTMATICS_SKIP_SDM_PROJECTION=1)."); NULL } else tryCatch(fit_and_project_maxent_sdm_maps(geo_vdf, srf, opts$env_dir, sdm_dir, kept_rf, psel$primary_clim_vars, psel$primary_edaph_vars, ftx, is_intra, dm, out_sdm_plot = opts$sdm_plot), error = function(e) { warning("Step 05 SDM warning: ", e$message); NULL })
 
   .pm <- function(pdf, cols) { if (!is.data.frame(pdf) || nrow(pdf) == 0L) return(NA_real_); for (cc in intersect(cols, names(pdf))) { v <- suppressWarnings(as.numeric(pdf[[cc]])); v <- v[is.finite(v)]; if (length(v) > 0L) return(round(mean(v), 4)) }; NA_real_ }
   oob_o <- if (!is.null(srf$OOB_Accuracy) && is.finite(srf$OOB_Accuracy)) round(as.numeric(srf$OOB_Accuracy), 4) else NA_real_

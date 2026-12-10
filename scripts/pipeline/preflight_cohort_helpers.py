@@ -229,33 +229,75 @@ def compute_voucher_sync_updates(
     return df, sync_cols, upd_rows
 
 
-def build_habitat_stratum_map(triage_files: Sequence[Path]) -> Dict[str, str]:
-    """Read upstream Step 05 ecotype/outcrop strata for substrate-aware spatial thinning."""
+def build_habitat_stratum_map(
+    triage_files: Sequence[Path],
+    *,
+    ro_conn: Optional[sqlite3.Connection] = None,
+    sibling_s3_dir: Optional[Path] = None,
+) -> Dict[str, str]:
+    """Read upstream Step 05 stream_b ecotypes and azonal outcrop/fen strata for patch-aware thinning."""
     hab_map: Dict[str, str] = {}
+    cand_paths: List[Path] = []
+    if sibling_s3_dir is not None:
+        s3_mc = Path(sibling_s3_dir) / "data" / "tables" / "multimodal_conflict_flags.csv"
+        if s3_mc.is_file() and s3_mc.stat().st_size > 0:
+            cand_paths.append(s3_mc)
     for tf_h in triage_files:
         for fn_h in ("multimodal_conflict_flags.csv", "ssurgo_edaphic_validation.csv"):
             cand_h = tf_h.parent / fn_h
-            if not (cand_h.is_file() and cand_h.stat().st_size > 0):
+            if cand_h.is_file() and cand_h.stat().st_size > 0 and cand_h not in cand_paths:
+                cand_paths.append(cand_h)
+    for cand_h in cand_paths:
+        try:
+            hdf = pd.read_csv(cand_h, low_memory=False)
+            if "catalogNumber" not in hdf.columns:
                 continue
-            try:
-                hdf = pd.read_csv(cand_h, low_memory=False)
-                if "catalogNumber" not in hdf.columns:
+            hc_l = hdf["catalogNumber"].fillna("").astype(str).str.strip().tolist()
+            sb_l = hdf["stream_b_ecotype_regime"].fillna("").astype(str).str.strip().tolist() if "stream_b_ecotype_regime" in hdf.columns else [""] * len(hdf)
+            er_l = hdf["ecotype_regime"].fillna("").astype(str).str.strip().tolist() if "ecotype_regime" in hdf.columns else [""] * len(hdf)
+            ro_l = hdf["is_rock_outcrop"].fillna("").astype(str).str.strip().str.lower().tolist() if "is_rock_outcrop" in hdf.columns else [""] * len(hdf)
+            nw_l = hdf["is_nwi_wetland"].fillna("").astype(str).str.strip().str.lower().tolist() if "is_nwi_wetland" in hdf.columns else [""] * len(hdf)
+            sg_l = hdf["sgmc_lithology_class"].fillna("").astype(str).str.strip().str.lower().tolist() if "sgmc_lithology_class" in hdf.columns else [""] * len(hdf)
+            lo_l = hdf["lithic_outcrop_index"].tolist() if "lithic_outcrop_index" in hdf.columns else [None] * len(hdf)
+            for hc, sb, er, ro, nw, sg, lo in zip(hc_l, sb_l, er_l, ro_l, nw_l, sg_l, lo_l):
+                if not hc or hc in hab_map:
                     continue
-                hc_l = hdf["catalogNumber"].fillna("").astype(str).str.strip().tolist()
-                er_l = hdf["ecotype_regime"].fillna("").astype(str).str.strip().tolist() if "ecotype_regime" in hdf.columns else [""] * len(hdf)
-                ro_l = hdf["is_rock_outcrop"].fillna("").astype(str).str.strip().str.lower().tolist() if "is_rock_outcrop" in hdf.columns else [""] * len(hdf)
-                lo_l = hdf["lithic_outcrop_index"].tolist() if "lithic_outcrop_index" in hdf.columns else [None] * len(hdf)
-                for hc, er, ro, lo in zip(hc_l, er_l, ro_l, lo_l):
+                if sb.startswith("Ecotype_"):
+                    hab_map[hc] = sb
+                elif er.startswith("Ecotype_"):
+                    hab_map[hc] = er
+                elif ro in ("true", "1", "t", "yes") or any(tok in sg for tok in ("ultramafic", "serpentine", "carbonate", "shale")):
+                    hab_map[hc] = "azonal_outcrop"
+                elif nw in ("true", "1", "t", "yes"):
+                    hab_map[hc] = "azonal_fen"
+                elif lo is not None and pd.notna(lo):
+                    hab_map[hc] = "azonal_outcrop" if float(lo) >= 0.45 else "zonal_matrix"
+        except Exception:
+            pass
+    if ro_conn is not None:
+        try:
+            ec_cols = {r[1] for r in ro_conn.execute("PRAGMA table_info(environmental_cache);").fetchall()}
+            sel_ec = [c for c in ("catalogNumber", "fine_rock_outcrop_prob", "is_nwi_wetland", "sgmc_lithology_class") if c in ec_cols]
+            if "catalogNumber" in sel_ec and len(sel_ec) > 1:
+                for row_ec in ro_conn.execute(f"SELECT {', '.join(sel_ec)} FROM environmental_cache;").fetchall():
+                    rd = dict(zip(sel_ec, row_ec))
+                    hc = str(rd.get("catalogNumber") or "").strip()
                     if not hc or hc in hab_map:
                         continue
-                    if er.startswith("Ecotype_"):
-                        hab_map[hc] = er
-                    elif ro in ("true", "1", "t", "yes"):
+                    sg = str(rd.get("sgmc_lithology_class") or "").lower()
+                    nw = str(rd.get("is_nwi_wetland") or "").strip().lower()
+                    rp = rd.get("fine_rock_outcrop_prob")
+                    if any(tok in sg for tok in ("ultramafic", "serpentine", "carbonate", "shale")):
                         hab_map[hc] = "azonal_outcrop"
-                    elif lo is not None and pd.notna(lo):
-                        hab_map[hc] = "azonal_outcrop" if float(lo) >= 0.45 else "zonal_matrix"
-            except Exception:
-                pass
+                    elif nw in ("true", "1", "t", "yes"):
+                        hab_map[hc] = "azonal_fen"
+                    elif rp is not None:
+                        try:
+                            hab_map[hc] = "azonal_outcrop" if float(rp) >= 0.45 else "zonal_matrix"
+                        except (TypeError, ValueError):
+                            pass
+        except Exception:
+            pass
     return hab_map
 
 

@@ -36,6 +36,8 @@ def spatially_balance_and_thin_vouchers(
     manifest_df: Optional[pd.DataFrame] = None,
     workspace_dir: Optional[Path] = None,
     preserve_catalog_numbers: Optional[Iterable[str]] = None,
+    azonal_thin_km: Optional[float] = None,
+    max_ungeoref_per_county: Optional[int] = None,
 ) -> pd.DataFrame:
     """
     Stratifies, deduplicates, spatially thins, and computes continuous inverse
@@ -153,7 +155,7 @@ def spatially_balance_and_thin_vouchers(
 
         # 2. determiner_tier
         tier_str = str(row.get("determiner_tier", "") if not pd.isna(row.get("determiner_tier", "")) else "").strip()
-        tier_score = 3 if (tier_str == "Tier_1_Gold" or has_type >= 1) else (2 if tier_str == "Tier_2_Silver" else 1)
+        tier_score = 3 if (tier_str == "Tier_1_Gold" or has_type >= 1) else (2 if tier_str in ("Tier_2_Silver", "Tier_1b_Author_Hypothesis") else 1)
         is_gold_flags.append(tier_str == "Tier_1_Gold" or has_type >= 1)
 
         # 3. Extracted leaf count
@@ -200,28 +202,36 @@ def spatially_balance_and_thin_vouchers(
 
     active_indices = list(range(n_rows))
 
-    # Step C: Greedy Priority-Ordered Pairwise Haversine Thinning (spatial_thin_km > 0)
+    # Step C: Parallel cKDTree Patch-Aware Thinning (spatial_thin_km > 0) + County Ungeoreferenced Cap
     if spatial_thin_km is not None and float(spatial_thin_km) > 0.0:
         thin_m = float(spatial_thin_km) * 1000.0
+        az_thin_m = min(thin_m, float(azonal_thin_km) * 1000.0) if (azonal_thin_km is not None and float(azonal_thin_km) > 0.0) else thin_m
         sp_geo_groups: Dict[str, List[int]] = {}
         non_geo_indices: List[int] = []
         has_hab_cols = any(
             c in out_df.columns
-            for c in ("_thin_substrate_stratum", "is_rock_outcrop", "lithic_outcrop_index", "ssurgo_rock_outcrop_pct", "ecotype_regime")
+            for c in ("_thin_substrate_stratum", "is_rock_outcrop", "lithic_outcrop_index", "ssurgo_rock_outcrop_pct", "stream_b_ecotype_regime", "ecotype_regime", "sgmc_lithology_class", "is_nwi_wetland")
         )
+        records_c = out_df.to_dict(orient="records")
 
         def _row_hab_stratum(r_idx: int) -> str:
             if not has_hab_cols:
                 return ""
-            r_sub = out_df.iloc[r_idx]
+            r_sub = records_c[r_idx]
             raw_s = str(r_sub.get("_thin_substrate_stratum", "") or "").strip()
             if raw_s and raw_s.lower() not in ("nan", "none", "na"):
                 return raw_s
-            er_s = str(r_sub.get("ecotype_regime", "") or "").strip()
-            if er_s and er_s.startswith("Ecotype_"):
-                return er_s
+            for ec_k in ("stream_b_ecotype_regime", "ecotype_regime"):
+                er_s = str(r_sub.get(ec_k, "") or "").strip()
+                if er_s and er_s.startswith("Ecotype_"):
+                    return er_s
             ro_v = r_sub.get("is_rock_outcrop")
             if ro_v is True or str(ro_v).strip().lower() in ("true", "1", "t", "yes"):
+                return "azonal_outcrop"
+            if _as_bool_flag(r_sub.get("is_nwi_wetland")):
+                return "azonal_fen"
+            sg_v = str(r_sub.get("sgmc_lithology_class", "") or "").lower()
+            if any(tok in sg_v for tok in ("ultramafic", "serpentine", "carbonate", "shale")):
                 return "azonal_outcrop"
             for nc_h, thr_h in (("lithic_outcrop_index", 0.45), ("ssurgo_rock_outcrop_pct", 15.0)):
                 if nc_h in out_df.columns:
@@ -234,9 +244,8 @@ def spatially_balance_and_thin_vouchers(
             return "zonal_matrix" if "is_rock_outcrop" in out_df.columns and str(ro_v).strip().lower() in ("false", "0", "f", "no") else ""
 
         for idx in active_indices:
-            lat_v = lats[idx]
-            lon_v = lons[idx]
-            sp_val = str(out_df.iloc[idx]["species_standardized"])
+            lat_v, lon_v = lats[idx], lons[idx]
+            sp_val = str(records_c[idx].get("species_standardized", "Unknown"))
             if lat_v is None or lon_v is None:
                 non_geo_indices.append(idx)
             else:
@@ -244,25 +253,74 @@ def spatially_balance_and_thin_vouchers(
                 grp_k = f"{sp_val}||{hab_k}" if hab_k else sp_val
                 sp_geo_groups.setdefault(grp_k, []).append(idx)
 
-        def _thin_group(sp_idxs: List[int]) -> List[int]:
+        def _thin_group(item: Tuple[str, List[int]]) -> List[int]:
+            grp_k, sp_idxs = item
+            hab_part = grp_k.split("||", 1)[1] if "||" in grp_k else ""
+            eff_m = az_thin_m if (hab_part.startswith("azonal_") or hab_part.startswith("Ecotype_")) else thin_m
             sp_sorted = sorted(sp_idxs, key=lambda i: priority_tuples[i], reverse=True)
-            kept_sp: List[int] = []
-            k_lat, k_lon, n_k = np.empty(len(sp_sorted), dtype=float), np.empty(len(sp_sorted), dtype=float), 0
-            for cand_i in sp_sorted:
-                c_lat, c_lon = float(lats[cand_i]), float(lons[cand_i])
-                exempt = is_type_flags[cand_i] or is_preserved_flags[cand_i] or (preserve_all_gold and is_gold_flags[cand_i])
-                if exempt or n_k == 0 or not bool(np.any(haversine_distances_meters_vec(c_lat, c_lon, k_lat[:n_k], k_lon[:n_k]) < thin_m)):
-                    kept_sp.append(cand_i); k_lat[n_k], k_lon[n_k] = c_lat, c_lon; n_k += 1
-            return kept_sp
+            n_g = len(sp_sorted)
+            if n_g <= 1:
+                return sp_sorted
+            try:
+                from scipy.spatial import cKDTree
+                rad_lat = np.radians(np.fromiter((float(lats[i]) for i in sp_sorted), dtype=float, count=n_g))
+                rad_lon = np.radians(np.fromiter((float(lons[i]) for i in sp_sorted), dtype=float, count=n_g))
+                cos_lat = np.cos(rad_lat)
+                xyz = np.column_stack((cos_lat * np.cos(rad_lon), cos_lat * np.sin(rad_lon), np.sin(rad_lat)))
+                nbs_list = cKDTree(xyz).query_ball_point(xyz, r=2.0 * math.sin(min(math.pi, eff_m / 6371008.8) * 0.5))
+                suppressed, kept_sp = [False] * n_g, []
+                for pos, cand_i in enumerate(sp_sorted):
+                    exempt = is_type_flags[cand_i] or is_preserved_flags[cand_i] or (preserve_all_gold and is_gold_flags[cand_i])
+                    if exempt or not suppressed[pos]:
+                        kept_sp.append(cand_i)
+                        for nb in nbs_list[pos]:
+                            if nb > pos: suppressed[nb] = True
+                return kept_sp
+            except Exception:
+                kept_fb, k_lat, k_lon, n_k = [], np.empty(n_g, dtype=float), np.empty(n_g, dtype=float), 0
+                for cand_i in sp_sorted:
+                    c_lat, c_lon = float(lats[cand_i]), float(lons[cand_i])
+                    exempt = is_type_flags[cand_i] or is_preserved_flags[cand_i] or (preserve_all_gold and is_gold_flags[cand_i])
+                    if exempt or n_k == 0 or not bool(np.any(haversine_distances_meters_vec(c_lat, c_lon, k_lat[:n_k], k_lon[:n_k]) < eff_m)):
+                        kept_fb.append(cand_i); k_lat[n_k], k_lon[n_k] = c_lat, c_lon; n_k += 1
+                return kept_fb
 
-        grp_vals = list(sp_geo_groups.values())
-        w_c = min(resolve_max_workers(cap=8), len(grp_vals)) if len(grp_vals) > 1 else 1
+        grp_items = sorted(sp_geo_groups.items(), key=lambda kv: kv[0])
+        w_c = min(resolve_max_workers(cap=16), len(grp_items)) if len(grp_items) > 1 else 1
         if w_c > 1:
-            with ThreadPoolExecutor(max_workers=w_c) as c_pool: thinned_chunks = list(c_pool.map(_thin_group, grp_vals))
-        else: thinned_chunks = [_thin_group(g) for g in grp_vals]
+            with ThreadPoolExecutor(max_workers=w_c) as c_pool: thinned_chunks = list(c_pool.map(_thin_group, grp_items))
+        else: thinned_chunks = [_thin_group(it) for it in grp_items]
         thinned_indices = [idx for ch in thinned_chunks for idx in ch]
 
-        thinned_indices.extend(non_geo_indices)
+        if max_ungeoref_per_county is not None and int(max_ungeoref_per_county) > 0 and non_geo_indices:
+            u_cap = int(max_ungeoref_per_county)
+            ng_buckets: Dict[Tuple[str, str, str], List[int]] = {}
+            for idx in non_geo_indices:
+                r_ng = records_c[idx]
+                sp_ng = str(r_ng.get("species_standardized", "Unknown"))
+                st_ng = str(r_ng.get("stateProvince", "") or "").strip().upper() or "UNK_STATE"
+                ct_ng = str(r_ng.get("county", "") or "").strip().upper() or "UNK_COUNTY"
+                ng_buckets.setdefault((sp_ng, st_ng, ct_ng), []).append(idx)
+            for b_key in sorted(ng_buckets.keys()):
+                cand_ng = sorted(ng_buckets[b_key], key=lambda i: priority_tuples[i], reverse=True)
+                non_ex_kept = 0
+                seen_gath: Set[str] = set()
+                deferred_ng: List[int] = []
+                for i_ng in cand_ng:
+                    if is_type_flags[i_ng] or is_preserved_flags[i_ng] or (preserve_all_gold and is_gold_flags[i_ng]):
+                        thinned_indices.append(i_ng); continue
+                    r_ng = records_c[i_ng]
+                    gk_ng = f"{str(r_ng.get('recordedBy', '') or '').strip().lower()}::{str(r_ng.get('recordNumber', '') or '').strip().lower()}"
+                    if gk_ng != "::" and gk_ng in seen_gath:
+                        deferred_ng.append(i_ng); continue
+                    if non_ex_kept < u_cap:
+                        thinned_indices.append(i_ng); non_ex_kept += 1
+                        if gk_ng != "::": seen_gath.add(gk_ng)
+                for i_ng in deferred_ng:
+                    if non_ex_kept < u_cap:
+                        thinned_indices.append(i_ng); non_ex_kept += 1
+        else:
+            thinned_indices.extend(non_geo_indices)
         active_indices = sorted(set(thinned_indices))
 
     def _select_spatially_spread_quota(
@@ -327,49 +385,31 @@ def spatially_balance_and_thin_vouchers(
         return sorted(selected)
 
     # Step D.1: Per-State Quota Balancing (max_per_state > 0)
+    recs_d = out_df.to_dict(orient="records")
     if max_per_state is not None and int(max_per_state) > 0:
-        state_quota = int(max_per_state)
-        state_groups: Dict[Tuple[str, str], List[int]] = {}
-        county_labels: Dict[int, str] = {}
+        state_quota, state_groups, county_labels = int(max_per_state), {}, {}
         for idx in active_indices:
-            row = out_df.iloc[idx]
+            row = recs_d[idx]
             sp_val = str(row["species_standardized"])
             st_raw = row.get("stateProvince", "")
             st_val = str(st_raw if not pd.isna(st_raw) else "").strip().upper() or "UNKNOWN_STATE"
             cnty_raw = row.get("county", "")
-            cnty_val = str(cnty_raw if not pd.isna(cnty_raw) else "").strip().upper()
-            if not cnty_val:
-                if lats[idx] is not None and lons[idx] is not None:
-                    cnty_val = f"GRID_{int(round(lats[idx] * 4.0))}_{int(round(lons[idx] * 4.0))}"
-                else:
-                    cnty_val = f"UNSPECIFIED_{idx}"
+            cnty_val = str(cnty_raw if not pd.isna(cnty_raw) else "").strip().upper() or (f"GRID_{int(round(lats[idx] * 4.0))}_{int(round(lons[idx] * 4.0))}" if (lats[idx] is not None and lons[idx] is not None) else f"UNSPECIFIED_{idx}")
             county_labels[idx] = cnty_val
             state_groups.setdefault((sp_val, st_val), []).append(idx)
-
-        state_balanced: List[int] = []
-        for _grp_key, grp_idxs in state_groups.items():
-            state_balanced.extend(_select_spatially_spread_quota(grp_idxs, state_quota, county_labels))
-        active_indices = sorted(set(state_balanced))
+        active_indices = sorted({i for g in state_groups.values() for i in _select_spatially_spread_quota(g, state_quota, county_labels)})
 
     # Step D.2: Per-Biogeographic-Region Quota Balancing (max_per_region > 0)
     if max_per_region is not None and int(max_per_region) > 0:
-        region_quota = int(max_per_region)
-        region_groups: Dict[Tuple[str, str], List[int]] = {}
-        state_labels: Dict[int, str] = {}
+        region_quota, region_groups, state_labels = int(max_per_region), {}, {}
         for idx in active_indices:
-            row = out_df.iloc[idx]
+            row = recs_d[idx]
             sp_val = str(row["species_standardized"])
-            reg_raw = row.get("regional_group", "")
+            reg_raw, st_raw = row.get("regional_group", ""), row.get("stateProvince", "")
             reg_val = str(reg_raw if not pd.isna(reg_raw) else "").strip() or "Unassigned_NA"
-            st_raw = row.get("stateProvince", "")
-            st_val = str(st_raw if not pd.isna(st_raw) else "").strip().upper() or "UNKNOWN_STATE"
-            state_labels[idx] = st_val
+            state_labels[idx] = str(st_raw if not pd.isna(st_raw) else "").strip().upper() or "UNKNOWN_STATE"
             region_groups.setdefault((sp_val, reg_val), []).append(idx)
-
-        region_balanced: List[int] = []
-        for _grp_key, grp_idxs in region_groups.items():
-            region_balanced.extend(_select_spatially_spread_quota(grp_idxs, region_quota, state_labels))
-        active_indices = sorted(set(region_balanced))
+        active_indices = sorted({i for g in region_groups.values() for i in _select_spatially_spread_quota(g, region_quota, state_labels)})
 
     out_df = out_df.iloc[active_indices].reset_index(drop=True)
     if out_df.empty:
@@ -377,32 +417,21 @@ def spatially_balance_and_thin_vouchers(
         return out_df
 
     # Step E: Compute Continuous `spatial_balance_weight` strictly over non-quarantined active anchors
-    ret_lats = np.array(
-        [lats[i] if lats[i] is not None else np.nan for i in active_indices],
-        dtype=float,
-    )
-    ret_lons = np.array(
-        [lons[i] if lons[i] is not None else np.nan for i in active_indices],
-        dtype=float,
-    )
+    ret_lats = np.array([lats[i] if lats[i] is not None else np.nan for i in active_indices], dtype=float)
+    ret_lons = np.array([lons[i] if lons[i] is not None else np.nan for i in active_indices], dtype=float)
     ret_taxa = out_df["species_standardized"].astype(str).tolist()
-    has_auth_wt = "authority_weight" in out_df.columns
-    eligible_anchor_mask = np.ones(len(out_df), dtype=bool)
-    for k in range(len(out_df)):
-        row_k = out_df.iloc[k]
+    has_auth_wt, eligible_anchor_mask = "authority_weight" in out_df.columns, np.ones(len(out_df), dtype=bool)
+    for k, row_k in enumerate(out_df.to_dict(orient="records")):
         if _as_bool_flag(row_k.get("is_centroid_or_inst_coord")):
-            eligible_anchor_mask[k] = False
-            continue
+            eligible_anchor_mask[k] = False; continue
         raw_ts_k = row_k.get("type_status") if not pd.isna(row_k.get("type_status", "")) else row_k.get("typeStatus")
         if classify_nomenclatural_type_rank(raw_ts_k)[0] >= 1:
             continue
         if has_auth_wt and not pd.isna(row_k.get("authority_weight")):
             try:
                 if float(row_k.get("authority_weight")) <= 0.0:
-                    eligible_anchor_mask[k] = False
-                    continue
-            except (ValueError, TypeError):
-                pass
+                    eligible_anchor_mask[k] = False; continue
+            except (ValueError, TypeError): pass
         tier_k = str(row_k.get("determiner_tier", "") if not pd.isna(row_k.get("determiner_tier", "")) else "").strip()
         if tier_k == "Tier_3_Bronze" and not _as_bool_flag(row_k.get("is_promoted_bronze")):
             eligible_anchor_mask[k] = False

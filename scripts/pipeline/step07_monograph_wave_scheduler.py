@@ -53,7 +53,7 @@ def _stage_weight_multiplier(stage_label: str) -> float:
     if stage_label == "Stage_4_Spatial_Thin_Field_Audit":
         return 0.65
     if stage_label == "Stage_5_Monographer_Gold_Audit":
-        return 0.45
+        return 0.25
     return 0.05
 
 
@@ -75,12 +75,13 @@ def execute_flattened_wave_b2(
     ledger_arg: Optional[str],
     extra_env: Optional[Mapping[str, str]] = None,
 ) -> int:
-    """Run all `(species, Stage 3..5)` tasks in a global LPT pool, launching Stage 6 once Stage 3 finishes."""
+    """Run all `(species, Stage 3..5)` tasks in a global LPT pool, launching Stage 6 after all mid-stages finish."""
     ordered_sp = sort_species_lpt(qualifying)
+    disc_eff = g2 or g1_eff
     if args.summarize_only:
         for sp_name, _ in ordered_sp:
             sp_pref = f"{parent_run_id}/{slugify_fn(sp_name)}/"
-            for lbl, rid, _ in species_cmds_fn(run_script, sp_name, sp_pref, g1_eff, args, None, reassigned_from=ledger_arg, extra_triage_sources=(g1_eff, g2)):
+            for lbl, rid, _ in species_cmds_fn(run_script, sp_name, sp_pref, disc_eff, args, None, reassigned_from=ledger_arg, extra_triage_sources=(g1_eff, g2)):
                 if lbl != "Stage_2_Complex_Triage":
                     statuses[rid] = "summarize_only"
         return 0
@@ -92,10 +93,11 @@ def execute_flattened_wave_b2(
 
     mid_tasks: List[Tuple[float, str, str, str, List[str]]] = []
     stage6_by_sp: Dict[str, Tuple[str, str, List[str]]] = {}
+    remaining_mid: Dict[str, set[str]] = {}
     for sp_name, n_otus in ordered_sp:
         sp_pref = f"{parent_run_id}/{slugify_fn(sp_name)}/"
         all_c = species_cmds_fn(
-            run_script, sp_name, sp_pref, g1_eff, args, t_sub,
+            run_script, sp_name, sp_pref, disc_eff, args, t_sub,
             reassigned_from=ledger_arg, extra_triage_sources=(g1_eff, g2),
         )
         for lbl, rid, cmd in all_c:
@@ -106,6 +108,7 @@ def execute_flattened_wave_b2(
             else:
                 prio = float(n_otus) * _stage_weight_multiplier(lbl)
                 mid_tasks.append((prio, sp_name, lbl, rid, cmd))
+                remaining_mid.setdefault(sp_name, set()).add(lbl)
 
     mid_tasks.sort(key=lambda item: (-item[0], item[1], item[2]))
     base_env: Dict[str, str] = dict(extra_env or {})
@@ -115,11 +118,19 @@ def execute_flattened_wave_b2(
             "PLANTMATICS_OUTER_STAGE_JOBS": str(n_conc),
             "PLANTMATICS_MAX_WORKERS": str(t_sub),
             "PACKERA_MAX_WORKERS": str(t_sub),
+            "OMP_NUM_THREADS": "1",
+            "OPENBLAS_NUM_THREADS": "1",
+            "MKL_NUM_THREADS": "1",
+            "VECLIB_MAXIMUM_THREADS": "1",
+            "RCPP_PARALLEL_NUM_THREADS": "1",
         })
 
     def _run_one(sp_name: str, lbl: str, rid: str, cmd: List[str]) -> Tuple[int, Dict[str, str], str, str]:
         st_m: Dict[str, str] = {}
-        rc_i = run_batch_fn(ws, sp_name, [(lbl, rid, cmd)], args, st_m, base_env or None)
+        env_i = dict(base_env)
+        if lbl == "Stage_5_Monographer_Gold_Audit":
+            env_i["PLANTMATICS_SKIP_SDM_PROJECTION"] = "1"
+        rc_i = run_batch_fn(ws, sp_name, [(lbl, rid, cmd)], args, st_m, env_i or None)
         return rc_i, st_m, sp_name, lbl
 
     if pool_workers <= 1:
@@ -128,13 +139,14 @@ def execute_flattened_wave_b2(
             statuses.update(st_m)
             if rc_i != 0:
                 return rc_i
-            if lbl == "Stage_3_Intraspecific_Clean" and sp_name in stage6_by_sp:
+            remaining_mid.get(sp_name, set()).discard(lbl)
+            if not remaining_mid.get(sp_name) and sp_name in stage6_by_sp:
                 s6_lbl, s6_rid, s6_cmd = stage6_by_sp.pop(sp_name)
                 rc6, st6, _, _ = _run_one(sp_name, s6_lbl, s6_rid, s6_cmd)
                 statuses.update(st6)
                 if rc6 != 0:
                     return rc6
-        for sp_name, (s6_lbl, s6_rid, s6_cmd) in stage6_by_sp.items():
+        for sp_name, (s6_lbl, s6_rid, s6_cmd) in list(stage6_by_sp.items()):
             rc6, st6, _, _ = _run_one(sp_name, s6_lbl, s6_rid, s6_cmd)
             statuses.update(st6)
             if rc6 != 0:
@@ -153,9 +165,11 @@ def execute_flattened_wave_b2(
                 statuses.update(st_m)
                 if rc_i != 0 and first_err == 0:
                     first_err = rc_i
-                elif rc_i == 0 and lbl == "Stage_3_Intraspecific_Clean" and sp_name in stage6_by_sp:
-                    s6_lbl, s6_rid, s6_cmd = stage6_by_sp.pop(sp_name)
-                    pending_futs.add(pool.submit(_run_one, sp_name, s6_lbl, s6_rid, s6_cmd))
+                elif rc_i == 0 and lbl != "Stage_6_Lineage_Diagnosability":
+                    remaining_mid.get(sp_name, set()).discard(lbl)
+                    if not remaining_mid.get(sp_name) and sp_name in stage6_by_sp:
+                        s6_lbl, s6_rid, s6_cmd = stage6_by_sp.pop(sp_name)
+                        pending_futs.add(pool.submit(_run_one, sp_name, s6_lbl, s6_rid, s6_cmd))
         return first_err
 
 

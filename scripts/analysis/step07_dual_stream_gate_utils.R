@@ -346,3 +346,73 @@ attach_stage06_dual_stream_columns_r <- function(diag_df, df, gate_res, pair_df 
   }
   diag_df
 }
+
+apply_stage4_persistence_and_stage5_badge_r <- function(diag_df, df, src_dir, lin_vec = NULL) {
+  if (!is.data.frame(diag_df) || nrow(diag_df) == 0L) return(diag_df)
+  nr <- nrow(diag_df)
+  diag_df$stage4_spatial_persistence <- rep("Stage4_Unavailable", nr)
+  diag_df$stage5_gold_concordance_badge <- rep("Stage5_Unavailable", nr)
+  if (!nzchar(src_dir)) return(diag_df)
+  sp_dir <- dirname(src_dir)
+  .read_gmm_stat <- function(st_name) {
+    s_dir <- file.path(sp_dir, st_name)
+    tq_p <- file.path(s_dir, "data", "tables", "triage_queue.csv")
+    bf_p <- file.path(s_dir, "outputs", "reports", "gmm_bayes_factors_summary.csv")
+    mc_p <- file.path(s_dir, "data", "tables", "multimodal_conflict_flags.csv")
+    n_ot <- if (file.exists(tq_p)) tryCatch(nrow(utils::read.csv(tq_p, stringsAsFactors = FALSE)), error = function(e) 0L) else 0L
+    k_opt <- NA_integer_; dbic <- NA_real_; eco_k <- 1L
+    if (file.exists(bf_p)) {
+      bdf <- tryCatch(utils::read.csv(bf_p, stringsAsFactors = FALSE), error = function(e) data.frame())
+      if (nrow(bdf) > 0L) {
+        if ("optimal_K_merged" %in% names(bdf)) k_opt <- suppressWarnings(as.integer(bdf$optimal_K_merged[1L]))
+        else if ("optimal_K" %in% names(bdf)) k_opt <- suppressWarnings(as.integer(bdf$optimal_K[1L]))
+        if ("Two_Delta_BIC" %in% names(bdf)) dbic <- suppressWarnings(max(as.numeric(bdf$Two_Delta_BIC), na.rm = TRUE))
+        else if ("two_delta_BIC" %in% names(bdf)) dbic <- suppressWarnings(max(as.numeric(bdf$two_delta_BIC), na.rm = TRUE))
+      }
+    }
+    if (file.exists(mc_p)) {
+      mdf <- tryCatch(utils::read.csv(mc_p, stringsAsFactors = FALSE), error = function(e) data.frame())
+      if (nrow(mdf) > 0L) {
+        ec_c <- if ("stream_b_ecotype_regime" %in% names(mdf)) .s06_ds_nz(mdf$stream_b_ecotype_regime) else if ("ecotype_regime" %in% names(mdf)) .s06_ds_nz(mdf$ecotype_regime) else character(0)
+        eco_k <- max(1L, length(unique(ec_c[grepl("^Ecotype_", ec_c)])))
+      }
+    }
+    list(avail = (n_ot > 0L || is.finite(k_opt)), n = n_ot, k = k_opt, dbic = dbic, eco_k = eco_k, tq_p = tq_p)
+  }
+  s4 <- .read_gmm_stat("04_spatial_thin_field_audit")
+  s5 <- .read_gmm_stat("05_monographer_gold_audit")
+  s4_cats <- if (s4$avail && file.exists(s4$tq_p)) tryCatch(toupper(.s06_ds_nz(utils::read.csv(s4$tq_p, stringsAsFactors = FALSE)$catalogNumber)), error = function(e) character(0)) else character(0)
+  s5_badge <- if (!s5$avail) "Stage5_Unavailable" else if ((is.finite(s5$k) && s5$k >= 2L) || s5$eco_k >= 2L) "Concordant_Gold_Multimodal" else "Gold_Unimodal_GPS_Field_Segregate"
+  diag_df$stage5_gold_concordance_badge <- rep(s5_badge, nr)
+  if (!s4$avail) return(diag_df)
+  pl_v <- if ("voucher_ploidy_level" %in% names(df)) suppressWarnings(as.integer(df$voucher_ploidy_level)) else rep(NA_integer_, nrow(df))
+  for (ri in seq_len(nr)) {
+    ln_g <- as.character(diag_df$candidate_lineage[ri])
+    rk_g <- as.character(diag_df$recommended_rank[ri])
+    is_expl <- grepl("^(Ecotype_|Morphotype_K[0-9]+)", ln_g)
+    gdi_g <- if ("median_coalescent_gdi" %in% names(diag_df)) suppressWarnings(as.numeric(diag_df$median_coalescent_gdi[ri])) else NA_real_
+    has_ri <- (is.finite(gdi_g) && gdi_g >= 0.50) || (!is.null(lin_vec) && length(unique(pl_v[!is.na(lin_vec) & lin_vec == ln_g & is.finite(pl_v)])) >= 1L && length(unique(pl_v[is.finite(pl_v)])) >= 2L)
+    if (!is_expl || has_ri || s4$n < 30L) {
+      diag_df$stage4_spatial_persistence[ri] <- if (!is_expl) "Named_or_Genomic_Lineage" else "Exempt_Small_N_or_RI_Barrier"
+      next
+    }
+    s4_perm_p <- NA_real_
+    if (!is.null(lin_vec) && length(s4_cats) >= 12L && "catalogNumber" %in% names(df) && exists("deme_blocked_perm_test_2group_r", mode = "function") && "PC1" %in% names(df)) {
+      in4 <- toupper(.s06_ds_nz(df$catalogNumber)) %in% s4_cats & !is.na(lin_vec)
+      if (sum(in4 & lin_vec == ln_g) >= 4L && sum(in4 & lin_vec != ln_g) >= 4L) {
+        dm4 <- if (exists("build_15km_deme_ids_s07", mode = "function")) build_15km_deme_ids_s07(df[in4, , drop = FALSE]) else paste0("D_", seq_len(sum(in4)))
+        s4_perm_p <- tryCatch(deme_blocked_perm_test_2group_r(as.numeric(df$PC1[in4]), as.integer(lin_vec[in4] == ln_g), dm4, n_perm = 99L, seed = 42L + ri), error = function(e) NA_real_)
+      }
+    }
+    persists <- (is.finite(s4$k) && s4$k >= 2L && (!is.finite(s4$dbic) || s4$dbic > 6.0)) || (s4$eco_k >= 2L) || (is.finite(s4_perm_p) && s4_perm_p < 0.05)
+    if (persists) {
+      diag_df$stage4_spatial_persistence[ri] <- "Passed_Spatial_Persistence"
+    } else {
+      diag_df$stage4_spatial_persistence[ri] <- "Failed_Spatial_Thinning_Collapse"
+      if (rk_g %in% c("Distinct_Species_Candidate", "Formal_Subspecies_or_Variety", "Ecotype_Pending_Genomics")) {
+        diag_df$recommended_rank[ri] <- "Clinal_or_Sampling_Density_Artifact"
+      }
+    }
+  }
+  diag_df
+}

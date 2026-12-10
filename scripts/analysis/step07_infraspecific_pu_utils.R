@@ -112,7 +112,7 @@ supplement_transcontinental_ss_anchors_r <- function(df, focal_taxon, db_path = 
   west_v <- west_v[!(.nz_infra(west_v$catalogNumber) %in% existing_cats), , drop = FALSE]
   if (nrow(west_v) == 0L) return(df)
 
-  # Hydrate latest OTU morphometrics and EFA harmonics for Western reference anchors in SQLite
+  # Hydrate Western reference anchors via aligned EFA/ECT projection when available, falling back to latest SQLite OTU metrics
   om_tbls <- tryCatch(DBI::dbListTables(con), error = function(e) character(0))
   cats_in <- paste(sprintf("'%s'", gsub("'", "''", unique(west_v$catalogNumber))), collapse = ",")
   has_morph_match <- FALSE
@@ -136,7 +136,21 @@ supplement_transcontinental_ss_anchors_r <- function(df, focal_taxon, db_path = 
     om_sub <- om_q[ok_m, , drop = FALSE]
     for (cl in setdiff(names(om_sub), names(west_v))) west_v[[cl]] <- om_sub[[cl]]
   }
+  if (!has_morph_match && "extracted_leaves" %in% om_tbls) {
+    el_q <- tryCatch(DBI::dbGetQuery(con, sprintf("SELECT catalogNumber, COALESCE(plant_individual_id, 0) AS plant_individual_id, aspect_ratio, solidity, circularity, basal_cordate_index, margin_serration_index, sinus_indentation_ratio, lateral_lobe_count, dissection_index, vest_white_wool_frac, vest_wool_whiteness_idx FROM extracted_leaves WHERE catalogNumber IN (%s) AND COALESCE(lm3_gates_pass, 1) = 1;", cats_in)), error = function(e) data.frame())
+    if (nrow(el_q) > 0L) {
+      el_agg <- stats::aggregate(. ~ catalogNumber + plant_individual_id, data = el_q, FUN = function(x) stats::median(as.numeric(x), na.rm = TRUE), na.action = stats::na.pass)
+      wk <- paste(west_v$catalogNumber, west_v$plant_individual_id, sep = "||")
+      ok_el <- match(wk, paste(el_agg$catalogNumber, el_agg$plant_individual_id, sep = "||"))
+      if (any(!is.na(ok_el))) {
+        west_v <- west_v[!is.na(ok_el), , drop = FALSE]; el_sub <- el_agg[ok_el[!is.na(ok_el)], , drop = FALSE]
+        for (cl in setdiff(names(el_sub), names(west_v))) west_v[[cl]] <- el_sub[[cl]]
+        has_morph_match <- TRUE
+      }
+    }
+  }
   if (!has_morph_match) return(df)
+  if (nrow(west_v) > 30L) west_v <- west_v[order(-(west_v$determiner_tier %in% c("Tier_0_Type", "Tier_1_Gold")), west_v$catalogNumber), , drop = FALSE][seq_len(30L), , drop = FALSE]
   if ("environmental_cache" %in% om_tbls) {
     ec_q <- tryCatch(DBI::dbGetQuery(con, sprintf("SELECT * FROM environmental_cache WHERE catalogNumber IN (%s) ORDER BY rowid DESC;", cats_in)), error = function(e) data.frame())
     if (nrow(ec_q) > 0L) {
@@ -241,7 +255,7 @@ build_concept_pu_partition <- function(df, concept_row, vhc_df, focal_taxon, mor
   n_phys_otus <- length(idx_phys)
 
   # 2. Topotype Supplementation strictly when `n_phys_otus < 8` (Decision 5)
-  idx_topo <- integer(0)
+  idx_topo <- integer(0); idx_label_topo <- integer(0)
   lc_lat <- suppressWarnings(as.numeric(concept_row$locus_classicus_lat[1L]))
   lc_lon <- suppressWarnings(as.numeric(concept_row$locus_classicus_lon[1L]))
   lc_rad <- suppressWarnings(as.numeric(concept_row$locus_classicus_radius_km[1L]))
@@ -264,13 +278,27 @@ build_concept_pu_partition <- function(df, concept_row, vhc_df, focal_taxon, mor
                          !(cat_v %in% c(names(cand_wt_map), rival_cats, aut_cats)))
     idx_topo <- elig_topo
   }
+  # Pre-GPS label-substrate topotype rescue (0.50 weight; habitat_text_class stays excluded from rank-promotion tests)
+  if (n_phys_sheets < 8L && length(lc_ctys) > 0L && nzchar(lc_sub)) {
+    loc_v <- tolower(if ("locality" %in% names(df)) .nz_infra(df$locality) else rep("", n))
+    ht_v <- tolower(if ("habitat_text_class" %in% names(df)) .nz_infra(df$habitat_text_class) else rep("", n))
+    txt_all <- paste(loc_v, ht_v)
+    sub_toks <- unique(regmatches(lc_sub, gregexpr("gypsum|serpentin|ultramafic|limestone|dolomite|calcareous|glade|shale|barren|flatrock|granit|cliff|ledge|fen|bog", lc_sub))[[1L]])
+    if (length(sub_toks) > 0L) {
+      sub_pat <- paste(sub_toks, collapse = "|")
+      cty_lbl_hit <- (cty_v %in% lc_ctys) | vapply(loc_v, function(s) any(vapply(lc_ctys, function(cc) grepl(cc, s, fixed = TRUE), logical(1L))), logical(1L))
+      sub_lbl_hit <- grepl(sub_pat, txt_all)
+      idx_label_topo <- which(!geo_ok & cty_lbl_hit & sub_lbl_hit & is_basal_v &
+                                !(seq_len(n) %in% idx_topo) & !(cat_v %in% c(names(cand_wt_map), rival_cats, aut_cats)))
+    }
+  }
 
-  idx_cand <- c(idx_phys, idx_topo)
+  idx_cand <- c(idx_phys, idx_topo, idx_label_topo)
   n_cand_sheets <- length(unique(cat_v[idx_cand]))
-  w_cand <- c(w_phys, rep(0.65, length(idx_topo)))
+  w_cand <- c(w_phys, rep(0.65, length(idx_topo)), rep(0.50, length(idx_label_topo)))
   w_cand <- .shrink_bronze_anchor_weights_student_t(df, idx_cand, w_cand, morph_cols)
   anchor_mode <- if (n_phys_sheets >= 8L) "Physical_Types_and_Slips"
-    else if (length(idx_topo) > 0L && n_cand_sheets >= 8L) "Topotype_Supplemented"
+    else if ((length(idx_topo) + length(idx_label_topo)) > 0L && n_cand_sheets >= 8L) "Topotype_Supplemented"
     else if (n_phys_sheets > 0L) "Physical_Under_8"
     else "Unanchored"
   phys_status <- if (n_phys_sheets >= 8L) "Adequate_Physical_Anchors" else sprintf("Data_Deficient_Physical_N_%d", n_phys_sheets)
@@ -345,6 +373,7 @@ build_concept_pu_partition <- function(df, concept_row, vhc_df, focal_taxon, mor
     w_cand = w_cand,
     idx_phys = idx_phys,
     idx_topo = idx_topo,
+    idx_label_topo = idx_label_topo,
     idx_ss = idx_ss,
     w_ss = w_ss,
     idx_usym = idx_usym,
@@ -355,6 +384,7 @@ build_concept_pu_partition <- function(df, concept_row, vhc_df, focal_taxon, mor
     n_phys_sheets = n_phys_sheets,
     n_phys_otus = n_phys_otus,
     n_topo_otus = length(idx_topo),
+    n_label_topo_otus = length(idx_label_topo),
     sym_ecoregions = sym_regs,
     in_sym_zone = in_sym_zone
   )

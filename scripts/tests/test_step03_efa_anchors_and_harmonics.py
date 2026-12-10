@@ -249,6 +249,23 @@ class TestStep03EFAAnchorsAndHarmonics(unittest.TestCase):
             df_fr <- data.frame(species_standardized = ifelse(is_a, "Packera aurea", "Packera dubia"), authority_weight = 1.0, spatial_balance_weight = 1.0, morph_tier_source = "Basal_Rosette", is_calibrated_mm = TRUE, total_capitula = 10L, n_fruiting = as.integer(round(fr_all * 10L)), n_senescent = 0L, log_centsize = rep(seq(1.2, 2.2, length.out = 16L), 2L), blade_cie_b_delta = ifelse(is_a, 5.0, 8.0) + 2.0 * fr_all + rnorm(32, 0, 0.02), dissection_index = 1.5 + ifelse(is_a, 2.5, 0.2) * fr_all + rnorm(32, 0, 0.02), AR_inv = ifelse(is_a, 1.2, 1.8) + 1.5 * fr_all + rnorm(32, 0, 0.02), radiate_head_fraction = ifelse(is_a, 0.2, 0.3) + 0.6 * fr_all + rnorm(32, 0, 0.015), stringsAsFactors = FALSE)
             out_fr <- residualize_ontogenetic_phenophase_plasticity(df_fr, target_cols = c("blade_cie_b_delta", "dissection_index", "AR_inv", "radiate_head_fraction"))
 
+            # 7. Taxon-blind closed-form peak-anthesis vestiture standardization
+            if (!exists("standardize_vestiture_to_peak_anthesis_r", mode = "function")) source("scripts/morphometrics/step03_vestiture_phenophase_utils.R")
+            set.seed(303L)
+            p_r <- rep(c(rep(0.0, 6L), rep(0.85, 6L)), 2L)
+            df_vp <- data.frame(
+              decimalLatitude = rep(c(35.1, 37.2), each = 12L), decimalLongitude = rep(c(-79.1, -81.2), each = 12L),
+              bud_fraction = rep(0.0, 24L), anthesis_dominance_weight = 1.0 - p_r, dominant_pappus_ratio = p_r,
+              vest_white_wool_frac = rep(c(0.70, 0.35), each = 12L) - 0.25 * p_r + rnorm(24L, 0, 0.008),
+              vest_wool_whiteness_idx = rep(c(0.60, 0.25), each = 12L) - 0.18 * p_r + rnorm(24L, 0, 0.008),
+              abaxial_cie_l_sheet_delta = rep(c(10.0, 4.0), each = 12L) - 3.5 * p_r + rnorm(24L, 0, 0.05),
+              stringsAsFactors = FALSE
+            )
+            out_vp <- standardize_vestiture_to_peak_anthesis_r(df_vp, ridge_lambda = 0.05, min_obs = 12L)
+            vp_raw_unchanged <- max(abs(out_vp$vest_white_wool_frac - df_vp$vest_white_wool_frac)) < 1e-12
+            vp_gap_after <- abs(mean(out_vp$vest_peak_wool_frac[1:6]) - mean(out_vp$vest_peak_wool_frac[7:12]))
+            vp_base_pres <- abs(mean(out_vp$vest_peak_wool_frac[1:12]) - mean(out_vp$vest_peak_wool_frac[13:24]) - 0.35) < 0.04
+
             res <- list(
               unw_before = unw$asym_before[1L], unw_after = unw$asym_after[1L], unw_a1 = as.numeric(unw$coe[1L, "A1"]), unw_d1 = as.numeric(unw$coe[1L, "D1"]),
               unw_pi_a1 = as.numeric(unw_pi$coe[4L, "A1"]), unw_pi_d1 = as.numeric(unw_pi$coe[4L, "D1"]),
@@ -269,7 +286,8 @@ class TestStep03EFAAnchorsAndHarmonics(unittest.TestCase):
               fr_sp_mean_shift = max(abs(mean(out_fr$blade_cie_b_delta[is_a]) - mean(df_fr$blade_cie_b_delta[is_a])), abs(mean(out_fr$blade_cie_b_delta[!is_a]) - mean(df_fr$blade_cie_b_delta[!is_a]))),
               fr_hom_fruit_shift = max(abs(out_fr$blade_cie_b_delta[fr_all > 0] - df_fr$blade_cie_b_delta[fr_all > 0])),
               fr_hom_gap_a = abs(mean(out_fr$blade_cie_b_delta[is_a & fr_all > 0]) - mean(out_fr$blade_cie_b_delta[is_a & fr_all == 0])),
-              fr_hom_gap_b = abs(mean(out_fr$blade_cie_b_delta[!is_a & fr_all > 0]) - mean(out_fr$blade_cie_b_delta[!is_a & fr_all == 0]))
+              fr_hom_gap_b = abs(mean(out_fr$blade_cie_b_delta[!is_a & fr_all > 0]) - mean(out_fr$blade_cie_b_delta[!is_a & fr_all == 0])),
+              vp_ok = isTRUE(vp_raw_unchanged) && isTRUE(vp_gap_after < 0.03) && isTRUE(vp_base_pres)
             )
             writeLines(jsonlite::toJSON(res, auto_unbox = TRUE, na = "null"), "{cls.json_out}")
             """,
@@ -352,6 +370,7 @@ class TestStep03EFAAnchorsAndHarmonics(unittest.TestCase):
         for k in ("nf_sol_diff", "fr_het_diff", "fr_ar_diff", "fr_rad_diff", "fr_sp_mean_shift"):
             self.assertLess(float(d[k]), 1e-12, msg=k)
         self.assertTrue(float(d["fr_hom_fruit_shift"]) > 0.5 and max(float(d["fr_hom_gap_a"]), float(d["fr_hom_gap_b"])) < 0.08)
+        self.assertTrue(bool(d["vp_ok"]))
 
 
 if __name__ == "__main__":

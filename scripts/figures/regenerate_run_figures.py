@@ -70,12 +70,14 @@ def discover_regeneration_targets(
     run_dir: Optional[Path] = None,
     parent_dir: Optional[Path] = None,
 ) -> Dict[str, List[Path]]:
-    """Discover deterministic ordered lists of stage, Stage 6, novel-taxa, and monograph dirs."""
-    out: Dict[str, List[Path]] = {"stages": [], "stage06_diag": [], "novel_taxa": [], "monograph": []}
+    """Discover deterministic ordered lists of stage, Stage 6, orphan-swarm, novel-taxa, and monograph dirs."""
+    out: Dict[str, List[Path]] = {"stages": [], "stage06_diag": [], "orphan_swarm": [], "novel_taxa": [], "monograph": []}
     if run_dir is not None:
         rd = Path(run_dir).resolve()
         if (rd / "Novel_Taxa_Consensus_Summary.csv").is_file():
             out["novel_taxa"].append(rd)
+        elif (rd / "orphan_and_swarm_demes.csv").is_file():
+            out["orphan_swarm"].append(rd)
         elif rd.name == "06_lineage_diagnosability" or (rd / "outputs" / "reports" / "candidate_lineage_diagnosability.csv").is_file():
             out["stage06_diag"].append(rd)
         elif (rd / "data" / "tables").is_dir():
@@ -84,9 +86,13 @@ def discover_regeneration_targets(
         pd_res = Path(parent_dir).resolve()
         if (pd_res / "Eastern_NA_Packera_Master_Synthesis.csv").is_file():
             out["monograph"].append(pd_res)
-        nov_d = pd_res / "01_novel_taxa_evaluation"
-        if (nov_d / "Novel_Taxa_Consensus_Summary.csv").is_file():
-            out["novel_taxa"].append(nov_d)
+        orp_d = pd_res / "07_orphan_and_swarm_discovery"
+        if (orp_d / "orphan_and_swarm_demes.csv").is_file():
+            out["orphan_swarm"].append(orp_d)
+        for nov_name in ("08_novel_taxa_evaluation", "01_novel_taxa_evaluation"):
+            nov_d = pd_res / nov_name
+            if (nov_d / "Novel_Taxa_Consensus_Summary.csv").is_file():
+                out["novel_taxa"].append(nov_d)
         for tq in sorted(pd_res.rglob("data/tables/triage_queue.csv")):
             s_dir = tq.parents[2]
             if any(pt.startswith("_") and pt != "_inputs" for pt in s_dir.relative_to(pd_res).parts):
@@ -239,11 +245,16 @@ def regenerate_all_figures(
         s6_results = [_regenerate_stage06_diag(sd, ws, t_per_s6, subprocess_fn) for sd in s6_list]
 
     nov_results: List[str] = []
+    orp_results: List[str] = []
     py_bin_n = str(ws / ".venv" / "bin" / "python") if (ws / ".venv" / "bin" / "python").is_file() else sys.executable
+    env_p = {**os.environ, **NATIVE_THREAD_ENV, "PLANTMATICS_MAX_WORKERS": str(eff_threads), "PACKERA_MAX_WORKERS": str(eff_threads), "PLANTMATICS_SKIP_FIGURES": "0", "PACKERA_SKIP_FIGURES": "0", "PLANTMATICS_DEFER_FIGURES": "0"}
+    for od in targets["orphan_swarm"]:
+        cmd_o = _build_r_cmd(ws, py_bin_n, ws / "scripts" / "figures" / "step07_orphan_swarm_figures.R", ["--stage-dir", str(od)], subprocess_fn)
+        po = subprocess_fn(cmd_o, cwd=str(ws), env=env_p, check=False, capture_output=True, text=True)
+        orp_results.append("ok" if getattr(po, "returncode", 0) == 0 else "warn")
     for nd in targets["novel_taxa"]:
-        env_n = {**os.environ, **NATIVE_THREAD_ENV, "PLANTMATICS_MAX_WORKERS": str(eff_threads), "PACKERA_MAX_WORKERS": str(eff_threads), "PLANTMATICS_SKIP_FIGURES": "0", "PACKERA_SKIP_FIGURES": "0", "PLANTMATICS_DEFER_FIGURES": "0"}
         cmd_n = _build_r_cmd(ws, py_bin_n, ws / "scripts" / "figures" / "regenerate_stage_r_figures.R", ["--mode", "novel_taxa", "--stage-dir", str(nd), "-j", str(eff_threads)], subprocess_fn)
-        pn = subprocess_fn(cmd_n, cwd=str(ws), env=env_n, check=False, capture_output=True, text=True)
+        pn = subprocess_fn(cmd_n, cwd=str(ws), env=env_p, check=False, capture_output=True, text=True)
         nov_results.append("ok" if getattr(pn, "returncode", 0) == 0 else "warn")
 
     mono_results: List[str] = []
@@ -260,10 +271,12 @@ def regenerate_all_figures(
     return {
         "n_stages": len(stage_results),
         "n_stage06_diag": len(s6_results),
+        "n_orphan_swarm": len(orp_results),
         "n_novel_taxa": len(nov_results),
         "n_monograph": len(mono_results),
         "stages": stage_results,
         "stage06_diag": s6_results,
+        "orphan_swarm": orp_results,
         "novel_taxa": nov_results,
         "monograph": mono_results,
     }
@@ -288,7 +301,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         run_dir=args.run_dir, parent_dir=args.parent_dir, db_path=args.db,
         threads=args.threads, stage_jobs=args.stage_jobs, r_only=bool(args.r_only),
     )
-    print(json.dumps({k: summary[k] for k in ("n_stages", "n_stage06_diag", "n_novel_taxa", "n_monograph")}, indent=2))
+    print(json.dumps({k: summary[k] for k in ("n_stages", "n_stage06_diag", "n_orphan_swarm", "n_novel_taxa", "n_monograph")}, indent=2))
     return 0
 
 

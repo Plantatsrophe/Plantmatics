@@ -103,7 +103,11 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     clinal_r2_i <- if (g_cl > 1L && (cl_key_i %in% names(cl_ctx$clinal_r2_map))) cl_ctx$clinal_r2_map[[cl_key_i]] else NA_real_
     cryptic_cluster_cohesion_pass[k] <- if (g_cl > 1L && (cl_key_i %in% names(cl_ctx$cryptic_cluster_pass_map))) isTRUE(cl_ctx$cryptic_cluster_pass_map[[cl_key_i]]) else FALSE
     osr_chisq95_i <- mv$osr_chisq95_vec[i]
-    osr_cryptic_ok_i <- if (is.finite(mv$min_cong_d2_dv[i])) ((mv$min_cong_d2_dv[i] > osr_chisq95_i) && (!is.finite(mv$osr_p_dv[i]) || mv$osr_p_dv[i] < 0.05)) else if (is.finite(mv$osr_p_dv[i])) (mv$osr_p_dv[i] < 0.05) else (!is_intra || !nzchar(env_db_path))
+    osr_cryptic_ok_i <- if (is_intra) {
+      !(is.finite(mv$min_cong_d2_dv[i]) && (mv$min_cong_d2_dv[i] <= mv$osr_chisq85_vec[i])) && !(isTRUE(sym_in_95_i) && is.finite(sym_bf_i) && sym_bf_i >= 6.0)
+    } else if (is.finite(mv$min_cong_d2_dv[i])) {
+      (mv$min_cong_d2_dv[i] > osr_chisq95_i) && (!is.finite(mv$osr_p_dv[i]) || mv$osr_p_dv[i] < 0.05)
+    } else if (is.finite(mv$osr_p_dv[i])) (mv$osr_p_dv[i] < 0.05) else !nzchar(env_db_path)
 
     edaph_strong_support <- has_obs_edaph_i && ((is.finite(rf_prob) && rf_prob >= 0.55) || (!is.finite(rf_prob) && ((is.finite(d_edaph) && d_edaph < 0.35) || (is.finite(edaph_z) && edaph_z > 2.0))))
     eff_cda_prob <- if (is.finite(mv$cda_oof_p_dv[i]) && is.finite(cda_prob)) min(cda_prob, mv$cda_oof_p_dv[i]) else if (is.finite(mv$cda_oof_p_dv[i])) mv$cda_oof_p_dv[i] else cda_prob
@@ -238,8 +242,9 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     is_late_foliar_wear <- has_obs_doy_i && is.finite(hop_arc_i) && is.finite(sp_q75_arc) && (hop_arc_i >= sp_q75_arc) && (g_cl == 1L) && single_borderline_div && !is_sym_dissected_i
     is_taphonomic_plasticity <- (triage_cat != "Severe_Triple_Stream_Conflict") && !both_alt_agree && !morph_edaph_alt_agree && !type_control_reassign && !congener_osr_reassign && !portal_lag_reassign && in_edaphic_envelope && is_late_foliar_wear
 
-    non_assigned_known <- (is.na(cda_prob) || cda_prob < 0.70) && !both_alt_agree && !morph_edaph_alt_agree && !type_control_reassign && !congener_osr_reassign
-    has_cytotype_barrier_i <- isTRUE(mv$cyto_barrier_pass_v[i]); has_morph_or_gmm_outlier <- is_mo_flag || (g_cl > max(2L, n_known_taxa) && bf_val >= 6.0)
+    is_intra_morph_k <- is_intra && ((!is.null(morph_sp) && grepl("^Morphotype_K([2-9]|[1-9][0-9]+)$", morph_sp)) || (g_cl >= 2L && is.finite(bf_val) && bf_val >= 6.0))
+    non_assigned_known <- (is_intra_morph_k || is.na(cda_prob) || cda_prob < 0.70) && !both_alt_agree && !morph_edaph_alt_agree && !type_control_reassign && !congener_osr_reassign
+    has_cytotype_barrier_i <- isTRUE(mv$cyto_barrier_pass_v[i]); has_morph_or_gmm_outlier <- is_mo_flag || ((if (is_intra) (g_cl >= 2L) else (g_cl > max(2L, n_known_taxa))) && bf_val >= 6.0)
     bimod_val_i <- mv$allo_bimod_dbic_dv[i]; pheno_bimod_ok_i <- !is.finite(bimod_val_i) || (bimod_val_i > 2.0)
     raw_pheno_shift_i <- is_anth && (abs(ddoy) >= tau_cryptic_i); has_edaphic_barrier <- (is.finite(d_edaph) && d_edaph < 0.30) || (is.finite(edaph_z) && edaph_z > 2.5)
     morph_exceeds_chisq95_i <- if (is.finite(self_d2_eff)) (self_d2_eff > chew_self_95_i) else if (is.finite(tm_d2_i)) (tm_d2_i > tm_chisq95_i) else if (is.finite(mv$min_cong_d2_dv[i])) (mv$min_cong_d2_dv[i] > osr_chisq95_i) else (is_mo_flag && outside_self_morph_95)
@@ -393,7 +398,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       cyto_v_in <- has_cytotype_barrier_i && (has_ep_in || (outside_self_morph_95 && morph_exceeds_chisq95_i && osr_cryptic_ok_i && cryptic_cluster_cohesion_pass[k]))
       in_m_ok <- is_tier1_pure_morph && ((is_mo_flag && (!has_cytotype_barrier_i || (outside_self_morph_95 && morph_exceeds_chisq95_i))) || ((g_cl > 1L && bf_val >= 6.0) && (!has_cytotype_barrier_i || (outside_self_morph_95 && morph_exceeds_chisq95_i))) || (geno_gdi_cryptic_support_i && outside_self_morph_95) || (cyto_v_in && outside_self_morph_95 && morph_exceeds_chisq95_i))
       n_in_m <- as.integer(in_m_ok) + as.integer(has_allochronic_barrier) + as.integer(has_edaphic_barrier) + as.integer(geno_gdi_cryptic_support_i || budding_corrob_ms) + as.integer(cyto_v_in)
-      raw_in_c <- !is_sensu_stricto_locked_i && !is_taphonomic_plasticity && (cryptic_cluster_cohesion_pass[k] || geno_gdi_cryptic_support_i) && (osr_cryptic_ok_i || (geno_gdi_cryptic_support_i && !is.finite(mv$min_cong_d2_dv[i]))) && (!has_cytotype_barrier_i || (outside_self_morph_95 && morph_exceeds_chisq95_i)) && in_m_ok && (is.na(cda_prob) || cda_prob < 0.70 || geno_gdi_cryptic_support_i) && (has_ep_in || cyto_v_in) && (n_in_m >= 2L)
+      raw_in_c <- !is_sensu_stricto_locked_i && !is_taphonomic_plasticity && (cryptic_cluster_cohesion_pass[k] || geno_gdi_cryptic_support_i) && (osr_cryptic_ok_i || (geno_gdi_cryptic_support_i && !is.finite(mv$min_cong_d2_dv[i]))) && (!has_cytotype_barrier_i || (outside_self_morph_95 && morph_exceeds_chisq95_i)) && in_m_ok && (is_intra_morph_k || is.na(cda_prob) || cda_prob < 0.70 || geno_gdi_cryptic_support_i) && (has_ep_in || cyto_v_in) && (n_in_m >= 2L)
       is_cry_in <- raw_in_c && !geno_gdi_oversplit_i && !tier0_abstain_i
       has_ep_div <- (is_anth && abs(ddoy) >= tau_ecotype_i) || (d_edaph < 0.45) || (is.finite(edaph_z) && edaph_z > 2.0 && (n < 50L || cryptic_cluster_cohesion_pass[k])) || (!cryptic_non_clinal_pass[k] && is.finite(clinal_r2_i) && clinal_r2_i >= 0.60)
       obs_self_out_95_i <- is.finite(self_d2_eff) && (self_d2_eff > stats::qchisq(0.95, df = self_df_i))

@@ -63,6 +63,7 @@ def compile_monograph_sampling_gap_roadmap(
     for _, slug in species_slugs:
         sp_dir = parent_dir / slug
         _ingest(sp_dir / "06_lineage_diagnosability" / "outputs" / "reports" / "stage06_genomic_sampling_gap_recommendations.csv", "Stage6_Diagnosability", 3)
+        _ingest(sp_dir / "06_lineage_diagnosability" / "outputs" / "reports" / "cytogeography_gigas_priority_targets.csv", "Stage6_Cytogeography_Gigas", 2)
         _ingest(sp_dir / "03_intraspecific_clean" / "outputs" / "genomics" / "genomic_sampling_gap_recommendations.csv", "Stage3_Intraspecific", 2)
         _ingest(sp_dir / "02_complex_triage" / "outputs" / "genomics" / "genomic_sampling_gap_recommendations.csv", "Stage2_Complex", 1)
     if g2_dir is not None:

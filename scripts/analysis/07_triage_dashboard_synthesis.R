@@ -301,10 +301,16 @@ apply_taxonomic_decision_matrix <- function(df, intraspecific_mode = FALSE, gmm_
   osr_p_1 <- .num_col(df, "open_set_novelty_p", n); osr_p_2 <- .num_col(df, "open_set_p_value", n); osr_p_dv <- ifelse(is.finite(osr_p_1), osr_p_1, osr_p_2)
   osr_chisq85_vec <- stats::qchisq(0.85, df = osr_df_vec); osr_chisq90_vec <- stats::qchisq(0.90, df = osr_df_vec); osr_chisq95_vec <- stats::qchisq(0.95, df = osr_df_vec)
   eco_reg_raw <- trimws(ifelse(is.na(.chr_col(df, "ecotype_regime", n, "")), "", .chr_col(df, "ecotype_regime", n, "")))
+  if (!any(grepl("^Ecotype_[0-9]+_", eco_reg_raw)) && ("stream_b_ecotype_regime" %in% names(df))) {
+    sb_r <- trimws(ifelse(is.na(df$stream_b_ecotype_regime), "", as.character(df$stream_b_ecotype_regime)))
+    if (any(grepl("^Ecotype_[0-9]+_", sb_r))) eco_reg_raw <- sb_r
+  }
   if (!any(grepl("^Ecotype_[0-9]+_", eco_reg_raw)) && ("analysis_group" %in% names(df))) {
     ag_r <- trimws(ifelse(is.na(df$analysis_group), "", as.character(df$analysis_group)))
     if (any(grepl("^Ecotype_[0-9]+_", ag_r))) eco_reg_raw <- ag_r
   }
+  if (!exists("reconcile_post_join_stream_a_r", mode = "function") && file.exists("scripts/analysis/step07_stream_a_reconcile_utils.R")) source("scripts/analysis/step07_stream_a_reconcile_utils.R")
+  if (is_intra && exists("reconcile_post_join_stream_a_r", mode = "function")) df <- tryCatch(reconcile_post_join_stream_a_r(df, min_n = 5L, B = 59L, seed = 42L), error = function(e) df)
   eco_reg_raw[eco_reg_raw %in% c("NA", "Unknown", "Unassigned_No_Coords")] <- ""
   is_sec_eco_regime_dv <- rep(FALSE, n)
   conc_syn_pre <- trimws(ifelse(is.na(.chr_col(df, "concept_synonymy_status", n, "")), "", .chr_col(df, "concept_synonymy_status", n, "")))

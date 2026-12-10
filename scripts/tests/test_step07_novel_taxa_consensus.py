@@ -131,6 +131,13 @@ ref_df <- rbind(
   mk_ref("Packera aurea", 15L, 35.9, -79.0, 5.2, 40, 140, 110, 0.0, 0.0, "Felsic_Granitic_Gneiss", "2x"),
   mk_ref("Packera paupercula", 15L, 37.0, -83.0, 6.8, 35, 110, 130, 4.0, 3.0, "Carbonate_Calcareous", "2x")
 )
+ref_df$cauline_dissection_index <- ifelse(ref_df$species_standardized == "Packera aurea", rnorm(nrow(ref_df), 1.3, 0.08), rnorm(nrow(ref_df), 1.9, 0.08))
+ref_df$vest_peak_wool_frac <- ifelse(ref_df$species_standardized == "Packera aurea", rnorm(nrow(ref_df), 0.12, 0.02), rnorm(nrow(ref_df), 0.18, 0.02))
+ref_df$involucre_height_mm <- ifelse(ref_df$species_standardized == "Packera aurea", rnorm(nrow(ref_df), 6.2, 0.25), rnorm(nrow(ref_df), 5.8, 0.25))
+ref_df$is_calibrated_mm <- TRUE
+ref_df$infraspecific_taxon <- ifelse(seq_len(nrow(ref_df)) %in% 24:30, "Packera paupercula var. appalachiana", "")
+ref_df$PC1[24:30] <- rnorm(7L, 5.8, 0.15); ref_df$PC2[24:30] <- rnorm(7L, 4.6, 0.15)
+ref_df$fine_soil_ph[24:30] <- rnorm(7L, 7.2, 0.10); ref_df$fine_bedrock_depth_cm[24:30] <- rnorm(7L, 35.0, 3.0)
 mk_nov <- function(cat, eid, lat, lon, has_m, osr_p, cps, ph, bd, lith, anth, doy, has_g, gdi, q12, coanc, cyto, sis, p1 = "", p2 = "", emp_pl = NA_integer_) {
   row <- ref_df[1L, , drop = FALSE]; row$catalogNumber <- cat; row$species_standardized <- "Packera sp. nov."
   row$concept_synonymy_status <- "Putative_Novel_Query"; row$novel_entity_id <- eid; row$decimalLatitude <- lat; row$decimalLongitude <- lon
@@ -150,7 +157,9 @@ mk_nov <- function(cat, eid, lat, lon, has_m, osr_p, cps, ph, bd, lith, anth, do
   row$geno_parent_1 <- p1; row$geno_parent_2 <- p2; row$coancestry_cluster <- if (has_g) coanc else ""
   row$geno_open_set_rejected <- has_g && is.finite(gdi) && gdi > 0.70; row$inferred_cytotype <- cyto
   row$voucher_ploidy_level <- as.integer(emp_pl); row$taxon_reported_cytotypes <- ""
-  row$cytology_linkage_tier <- if (!is.na(emp_pl)) "C1_Direct_Cytovoucher" else NA_character_; row
+  row$cytology_linkage_tier <- if (!is.na(emp_pl)) "C1_Direct_Cytovoucher" else NA_character_
+  row$cauline_dissection_index <- NA_real_; row$vest_peak_wool_frac <- NA_real_; row$involucre_height_mm <- NA_real_; row$infraspecific_taxon <- ""
+  row
 }
 nov_rows <- rbind(
   mk_nov("N_SP", "ENT_NEWSP", 30.5, -84.5, TRUE, 0.002, "NONE", 7.8, 12, "Carbonate_Calcareous", TRUE, 70, TRUE, 0.85, 0.04, "CL_EXCL_1", "4x", "Packera aurea"),
@@ -167,6 +176,18 @@ nov_rows <- rbind(
 sym_pau <- ref_df[16L, , drop = FALSE]; sym_pau$catalogNumber <- "PAU_SYM_01"; sym_pau$decimalLatitude <- 35.901; sym_pau$decimalLongitude <- -79.001
 res <- evaluate_novel_entity_consensus(rbind(ref_df, sym_pau, nov_rows), user_q_csv = "")
 es <- res$entity_summary
+
+# 5b. Secondary-organ fallback (unsequenced single-stream cap vs corroborated) & Two-tier Stage 6B variety matching
+sec_solo <- mk_nov("N_SEC_SOLO", "ENT_SEC_SOLO", NA_real_, NA_real_, FALSE, NA_real_, "", NA_real_, NA_real_, "", FALSE, NA_real_, FALSE, NA_real_, NA_real_, "", "", "Packera aurea")
+sec_solo$cauline_dissection_index <- 4.2; sec_solo$vest_peak_wool_frac <- 0.88; sec_solo$involucre_height_mm <- 11.5
+sec_corr <- mk_nov("N_SEC_CORR", "ENT_SEC_CORR", 35.2, -83.2, FALSE, NA_real_, "", 8.1, 10, "Ultramafic_Serpentine", FALSE, NA_real_, FALSE, NA_real_, NA_real_, "", "", "Packera aurea")
+sec_corr$cauline_dissection_index <- 4.3; sec_corr$vest_peak_wool_frac <- 0.90; sec_corr$involucre_height_mm <- 11.8
+var_cand <- mk_nov("N_VAR_APP", "ENT_VAR_APP", 37.05, -83.05, TRUE, 0.35, "Packera paupercula", 7.2, 35, "Carbonate_Calcareous", TRUE, 130, FALSE, NA_real_, NA_real_, "", "", "Packera paupercula")
+var_cand$PC1 <- 5.82; var_cand$PC2 <- 4.58; var_cand$solidity <- 0.85; var_cand$dissection_index <- 1.2
+s6b_df <- data.frame(parent_species = "Packera paupercula", historical_taxon = "Packera paupercula var. appalachiana", audit_verdict = "Retain_Recognized_Variety", catalogNumber = ref_df$catalogNumber[24:30], stringsAsFactors = FALSE)
+cmp_df <- data.frame(species_standardized = c("Packera aurea", "Packera paupercula"), consensus_complex_id = c(1L, 1L), silhouette_width = c(0.42, 0.48), stringsAsFactors = FALSE)
+res_c2 <- evaluate_novel_entity_consensus(rbind(ref_df, sec_solo, sec_corr, var_cand), user_q_csv = "", stage6b_varieties_df = s6b_df, complex_peers_df = cmp_df)
+es_c2 <- res_c2$entity_summary; rownames(es_c2) <- es_c2$novel_entity_id
 if (!identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", ""), "1")) {
   render_novel_taxa_consensus_plate_png(ref_df, res$voucher_details, es, out_png = out_png)
 }
@@ -191,7 +212,13 @@ jsonlite::write_json(list(
   ranks = as.list(ranks), ed_z_newsp = unname(ed_zs["ENT_NEWSP"]), morph_hyb = unname(morph_st["ENT_HYB"]),
   cyto_uncounted_missing = all(cyto_st[c("ENT_NEWSP", "ENT_VAR", "ENT_CONSP")] == "MISSING"),
   eval_hyb = unname(eval_cnt["ENT_HYB"]), eval_prov = unname(eval_cnt["ENT_PROV"]),
-  panel_c_x_labels = as.character(pc_x_lbls), png_exists = file.exists(out_png) && file.info(out_png)$size > 10000L
+  panel_c_x_labels = as.character(pc_x_lbls), png_exists = file.exists(out_png) && file.info(out_png)$size > 10000L,
+  sec_solo_tier = as.character(es_c2["ENT_SEC_SOLO", "morph_evidence_tier"]),
+  sec_solo_rank = as.character(es_c2["ENT_SEC_SOLO", "recommended_rank"]),
+  sec_corr_rank = as.character(es_c2["ENT_SEC_CORR", "recommended_rank"]),
+  var_match_rank = as.character(es_c2["ENT_VAR_APP", "recommended_rank"]),
+  var_match_name = as.character(es_c2["ENT_VAR_APP", "matched_confirmed_variety"]),
+  var_loc_set = as.character(es_c2["ENT_VAR_APP", "local_complex_conformal_set"])
 ), out_json, auto_unbox = TRUE)
 """
 
@@ -312,6 +339,9 @@ class TestStep07NovelTaxaConsensus(unittest.TestCase):
             ):
                 self.assertEqual(ranks[k], exp, f"Unexpected rank for {k}")
             self.assertEqual(res["panel_c_x_labels"], ["1. Morph", "2. Eco", "3. Pheno", "4. Geno", "5. Taxonomic Call & Parent/Sister"])
+            self.assertEqual((res["sec_solo_tier"], res["sec_solo_rank"], res["sec_corr_rank"]), ("SECONDARY_ORGAN_ONLY", "Provisional_Single_Stream_Pending_Evidence", "Candidate_New_Species_Pending_DNA"))
+            self.assertEqual((res["var_match_rank"], res["var_match_name"]), ("Matches_Confirmed_Variety", "Packera paupercula var. appalachiana"))
+            self.assertIn("Packera paupercula", str(res["var_loc_set"]))
             if figures_enabled():
                 self.assertTrue(res["png_exists"])
 

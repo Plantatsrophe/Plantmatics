@@ -10,6 +10,7 @@ complexes, and caps outgroup anchors to `max_auto_neighbors` (default 5) with a
 
 from __future__ import annotations
 
+import csv
 import math
 from pathlib import Path
 import statistics
@@ -34,15 +35,77 @@ def _is_valid_congener(taxon: object, focal_taxon: str, exclude_set: Set[str]) -
     )
 
 
+def _extract_confusion_partners(
+    focal_std: str,
+    excl: Set[str],
+    *,
+    reassignment_ledger: Optional[Path] = None,
+    triage_files: Sequence[Path] = (),
+    min_reassignments: int = 2,
+    standardize_fn: Callable[[str], Optional[str]] = standardize_packera_taxon,
+) -> Dict[str, int]:
+    """Count bidirectional Phase A misidentification pairs exchanging >= min_reassignments with focal_std."""
+    pair_counts: Dict[str, int] = {}
+    seen_cats: Set[str] = set()
+    if reassignment_ledger is not None and reassignment_ledger.is_file() and reassignment_ledger.stat().st_size > 0:
+        try:
+            with open(reassignment_ledger, "r", encoding="utf-8", newline="") as fh:
+                for row in csv.DictReader(fh):
+                    st = str(row.get("ledger_status") or "").strip()
+                    if st in {"Rejected_Cycle_or_OSR", "Rejected_Low_BF_or_Morph_Confirm"}:
+                        continue
+                    cat_u = str(row.get("catalogNumber") or "").strip().upper()
+                    orig = standardize_fn(str(row.get("original_portal_taxon") or row.get("source_taxon") or "").strip()) or ""
+                    rec = standardize_fn(str(row.get("recommended_determination") or row.get("target_taxon") or "").strip()) or ""
+                    if not orig or not rec or orig == rec:
+                        continue
+                    other = rec if orig == focal_std else (orig if rec == focal_std else "")
+                    if other and _is_valid_congener(other, focal_std, excl):
+                        if cat_u:
+                            if cat_u in seen_cats:
+                                continue
+                            seen_cats.add(cat_u)
+                        pair_counts[other] = pair_counts.get(other, 0) + 1
+        except Exception:
+            pass
+    for tf in triage_files:
+        if tf is None or not tf.is_file() or tf.stat().st_size == 0:
+            continue
+        try:
+            with open(tf, "r", encoding="utf-8", newline="") as fh:
+                for row in csv.DictReader(fh):
+                    if str(row.get("taxonomic_treatment_subtype") or "").strip() != "Misidentification_Reassign":
+                        continue
+                    cat_u = str(row.get("catalogNumber") or "").strip().upper()
+                    orig = standardize_fn(str(row.get("original_portal_taxon") or row.get("species_standardized") or "").strip()) or ""
+                    rec = standardize_fn(str(row.get("recommended_determination") or "").strip()) or ""
+                    if not orig or not rec or orig == rec:
+                        continue
+                    other = rec if orig == focal_std else (orig if rec == focal_std else "")
+                    if other and _is_valid_congener(other, focal_std, excl):
+                        if cat_u and cat_u in seen_cats:
+                            continue
+                        if cat_u:
+                            seen_cats.add(cat_u)
+                        pair_counts[other] = pair_counts.get(other, 0) + 1
+        except Exception:
+            pass
+    thr = max(1, int(min_reassignments))
+    return {tx: cnt for tx, cnt in pair_counts.items() if cnt >= thr}
+
+
 def select_calibrated_complex_neighbors(
     focal_taxon: str,
     *,
     aff_file: Optional[Path] = None,
     comp_file: Optional[Path] = None,
     neigh_file: Optional[Path] = None,
+    reassignment_ledger: Optional[Path] = None,
+    triage_files: Sequence[Path] = (),
+    min_confusion_reassignments: int = 2,
     min_affinity_val: float = 0.03,
     exclude_taxa: Iterable[str] = (),
-    max_auto_neighbors: int = 5,
+    max_auto_neighbors: int = 6,
     min_singleton_sisters: int = 2,
     standardize_fn: Callable[[str], Optional[str]] = standardize_packera_taxon,
 ) -> List[str]:
@@ -81,20 +144,39 @@ def select_calibrated_complex_neighbors(
     dyn_thresh = max(0.35, float(min_affinity_val), row_med + 1.5 * row_mad)
     peer_floor = max(0.25, row_med)
 
+    confusion_partners = _extract_confusion_partners(
+        focal_std,
+        excl,
+        reassignment_ledger=reassignment_ledger,
+        triage_files=triage_files,
+        min_reassignments=min_confusion_reassignments,
+        standardize_fn=standardize_fn,
+    )
+
     complex_peers: List[str] = []
     if comp_file is not None and comp_file.is_file() and comp_file.stat().st_size > 0:
         try:
             cdf = pd.read_csv(comp_file, low_memory=False)
             sp_col = "species_standardized" if "species_standardized" in cdf.columns else ("taxon" if "taxon" in cdf.columns else None)
             cid_col = "consensus_complex_id" if "consensus_complex_id" in cdf.columns else ("leiden_complex_id" if "leiden_complex_id" in cdf.columns else None)
+            has_sil = "silhouette_width" in cdf.columns
             if sp_col is not None and cid_col is not None:
                 cdf["taxon_std"] = cdf[sp_col].apply(lambda v: standardize_fn(str(v)) if pd.notna(v) else None)
                 cdf = cdf[cdf["taxon_std"] != NOVEL_SPECIES_LABEL]
                 frows = cdf[cdf["taxon_std"] == focal_std]
-                if not frows.empty and pd.notna(frows[cid_col].iloc[0]):
+                f_sil_ok = True
+                if has_sil and not frows.empty and pd.notna(frows["silhouette_width"].iloc[0]):
+                    try:
+                        f_sil_ok = float(frows["silhouette_width"].iloc[0]) >= 0.0
+                    except (TypeError, ValueError):
+                        f_sil_ok = True
+                if f_sil_ok and not frows.empty and pd.notna(frows[cid_col].iloc[0]):
                     fcid = frows[cid_col].iloc[0]
-                    peers = cdf[(cdf[cid_col] == fcid) & (cdf["taxon_std"] != focal_std)]["taxon_std"].tolist()
-                    for p_tx in peers:
+                    peer_df = cdf[(cdf[cid_col] == fcid) & (cdf["taxon_std"] != focal_std)]
+                    if has_sil:
+                        sil_num = pd.to_numeric(peer_df["silhouette_width"], errors="coerce")
+                        peer_df = peer_df[sil_num.isna() | (sil_num >= 0.0)]
+                    for p_tx in peer_df["taxon_std"].tolist():
                         if _is_valid_congener(p_tx, focal_std, excl):
                             if (not aff_scores) or (aff_scores.get(str(p_tx), 0.0) >= peer_floor):
                                 complex_peers.append(str(p_tx))
@@ -102,12 +184,17 @@ def select_calibrated_complex_neighbors(
             complex_peers = []
 
     strong_aff = [tx for tx, sc in aff_scores.items() if sc >= dyn_thresh]
-    merged_set = set(complex_peers) | set(strong_aff)
+    merged_set = set(confusion_partners.keys()) | set(complex_peers) | set(strong_aff)
 
     if merged_set:
         ranked = sorted(
             merged_set,
-            key=lambda tx: (0 if tx in complex_peers else 1, -aff_scores.get(tx, 0.0), tx),
+            key=lambda tx: (
+                0 if tx in confusion_partners else (1 if tx in complex_peers else 2),
+                -confusion_partners.get(tx, 0),
+                -aff_scores.get(tx, 0.0),
+                tx,
+            ),
         )
         chosen = ranked[:cap]
     else:

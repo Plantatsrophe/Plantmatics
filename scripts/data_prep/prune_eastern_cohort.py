@@ -111,6 +111,7 @@ def prune_workspace_cohort(
     quarantine_raw: bool = False,
     vacuum: bool = True,
     dry_run: bool = False,
+    western_ss_anchor_cap: int = 30,
 ) -> Dict[str, Any]:
     """Prune SQLite database, CSV manifests, and disk assets to Cis-Mississippi + ecoregion-gated scope."""
     if str(workspace_root) not in sys.path:
@@ -165,6 +166,7 @@ def prune_workspace_cohort(
         min_cis_records=min_cis_records,
         min_cis_fraction=min_cis_fraction,
         strict_species_whitelist=strict_whitelist,
+        western_ss_anchor_cap=western_ss_anchor_cap,
     )
 
     keep_cats: Set[str] = set(
