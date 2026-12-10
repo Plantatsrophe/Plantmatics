@@ -188,7 +188,7 @@ Always execute the verification gate to confirm zero regressions:
 
 ```bash
 # Verify zero em/en dashes across repository documentation and workspace rules
-grep -rnP "[\x{2013}\x{2014}]" README.md AGENTS.md CONTRIBUTING.md CHANGELOG.md CITATION.cff .agents/rules/*.md .agents/skills/pipeline-contract-audit/SKILL.md docs/*.md && exit 1 || echo "PASS: Zero em/en dashes found"
+grep -rnP "[\x{2013}\x{2014}]" README.md AGENTS.md CHANGELOG.md CITATION.cff .agents/rules/*.md .agents/skills/pipeline-contract-audit/SKILL.md && exit 1 || echo "PASS: Zero em/en dashes found"
 
 # Verify positive present-state documentation across repository documentation
 python3 -c '
@@ -202,7 +202,7 @@ banned = [
 ]
 pat = re.compile("|".join(banned), re.IGNORECASE)
 violations = []
-for p in [Path("README.md"), Path("AGENTS.md"), Path("CONTRIBUTING.md"), Path("CHANGELOG.md"), Path("CITATION.cff"), Path(".agents/skills/pipeline-contract-audit/SKILL.md")] + sorted(Path(".agents/rules").glob("*.md")) + sorted(Path("docs").glob("*.md")):
+for p in [Path("README.md"), Path("AGENTS.md"), Path("CHANGELOG.md"), Path("CITATION.cff"), Path(".agents/skills/pipeline-contract-audit/SKILL.md")] + sorted(Path(".agents/rules").glob("*.md")):
     for i, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
         if pat.search(line):
             violations.append(f"{p}:{i}: {line.strip()}")

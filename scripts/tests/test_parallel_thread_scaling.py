@@ -397,6 +397,18 @@ class TestParallelThreadScaling(unittest.TestCase):
             self.assertEqual((m1["n_single_copy"], m1["n_multi_copy"]), (1, 1))
             self.assertEqual((Path(td_h) / "m1.tsv").read_text(encoding="utf-8"), (Path(td_h) / "m4.tsv").read_text(encoding="utf-8"))
 
+        # Verify 1-vs-4 bit-exact PNG parity for build_readme_assets
+        from PIL import Image
+        from scripts.figures.build_readme_assets import build_readme_assets
+        with tempfile.TemporaryDirectory() as td_rm:
+            mr = Path(td_rm) / "run"; p_fig = mr / "00_genus_wide" / "02_purified_genus" / "outputs" / "figures"; p_fig.mkdir(parents=True)
+            Image.new("RGB", (1800, 900), (20, 60, 110)).save(p_fig / "fig01_cohort_biogeography_and_authority.png")
+            o1 = build_readme_assets(mr, Path(td_rm) / "out1", threads=1, render_dashboard=False)
+            o4 = build_readme_assets(mr, Path(td_rm) / "out4", threads=4, render_dashboard=False)
+            self.assertEqual(sorted(o1.keys()), sorted(o4.keys()))
+            for k in o1:
+                self.assertEqual(o1[k].read_bytes(), o4[k].read_bytes(), f"1-vs-4 README asset mismatch for {k}")
+
     @unittest.skipIf(SKIP_R_COND, SKIP_R_REASON)
     def test_r_worker_cap_fork_guard_and_all_stage_1_vs_n_parity(self) -> None:
         wk = self._r_res["workers"]

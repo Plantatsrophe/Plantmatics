@@ -287,6 +287,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/figures/basemap_canonical_na.R", 260), ("scripts/figures/pub_label_math_utils.R", 240), ("scripts/figures/pub_basemap_py.py", 280), ("scripts/figures/taxon_palette_py.py", 120), ("scripts/figures/taxon_palette_r.R", 150),
     ("scripts/figures/step04b_gmm_cda_panels.R", 295), ("scripts/figures/step05a_overlap_polar_utils.R", 210), ("scripts/figures/step05c_boyce_inset_utils.R", 180),
     ("scripts/figures/step06_tree_tanglegram_utils.R", 260), ("scripts/figures/regenerate_stage_r_figures.R", 380), ("scripts/figures/regenerate_run_figures.py", 300),
+    ("scripts/figures/build_readme_assets.py", 360),
     # Core SQLite Python/R bridges, config, CLI, shell, & Warm-R session (Buckets 3 & 4)
     ("scripts/core/db_schema.py", 240), ("scripts/core/db_schema_env_cols.py", 450), ("scripts/core/db_schema_master_view_a.py", 360),
     ("scripts/core/db_schema_master_view_b.py", 360), ("scripts/core/db_schema_ddl_tier_a.py", 440), ("scripts/core/db_schema_ddl_tier_b.py", 450),
