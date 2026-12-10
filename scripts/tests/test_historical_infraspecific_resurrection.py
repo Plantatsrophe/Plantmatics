@@ -316,12 +316,12 @@ reg_grp <- c(rep("Piedmont", 20L), rep("Southeastern_Plains", 16L), rep("Ozark_H
 lats <- c(runif(20L, 35.5, 36.3), runif(16L, 31.8, 32.5), runif(24L, 37.0, 37.6), runif(10L, 35.6, 36.2), runif(10L, 37.1, 37.5), runif(14L, 35.5, 36.3), runif(14L, 35.5, 36.3))
 lons <- c(runif(20L, -80.5, -79.5), runif(16L, -84.5, -83.8), runif(24L, -92.8, -91.8), runif(10L, -80.4, -79.6), runif(10L, -92.6, -92.0), runif(14L, -80.5, -79.5), runif(14L, -80.5, -79.5))
 
-pc1 <- c(rnorm(20L, -2.5, 0.30), rnorm(16L, 3.8, 0.28), rnorm(24L, 0.2, 0.30), rnorm(10L, -2.4, 0.35), rnorm(10L, 0.25, 0.25), rnorm(14L, -1.9, 0.55), rnorm(14L, -2.5, 0.30))
-pc2 <- c(rnorm(20L, -1.5, 0.30), rnorm(16L, -1.2, 0.30), rnorm(24L, 3.4, 0.28), rnorm(10L, -1.4, 0.35), rnorm(10L, 3.45, 0.22), rnorm(14L, -1.0, 0.55), rnorm(14L, -1.5, 0.30))
+pc1 <- c(rnorm(20L, -2.5, 0.30), rnorm(16L, 3.8, 0.28), rnorm(24L, 0.2, 0.30), rnorm(10L, -2.4, 0.35), rnorm(10L, 0.25, 0.25), rnorm(14L, -2.25, 0.45), rnorm(14L, -2.5, 0.30))
+pc2 <- c(rnorm(20L, -1.5, 0.30), rnorm(16L, -1.2, 0.30), rnorm(24L, 3.4, 0.28), rnorm(10L, -1.4, 0.35), rnorm(10L, 3.45, 0.22), rnorm(14L, -1.30, 0.45), rnorm(14L, -1.5, 0.30))
 ect1 <- pc1 * 0.9 + rnorm(N, 0, 0.15)
-stolon <- c(rnorm(20L, 0.85, 0.05), rnorm(16L, 0.05, 0.03), rnorm(24L, 0.12, 0.04), rnorm(10L, 0.83, 0.06), rnorm(10L, 0.11, 0.04), rnorm(14L, 0.78, 0.08), rnorm(14L, 0.85, 0.05))
-wool <- c(rnorm(20L, -2.0, 0.4), rnorm(16L, -1.8, 0.4), rnorm(24L, 6.5, 0.5), rnorm(10L, -1.9, 0.4), rnorm(10L, 6.6, 0.4), rnorm(14L, -1.2, 0.7), rnorm(14L, -2.0, 0.4))
-ph <- c(rnorm(20L, 5.2, 0.2), rnorm(16L, 4.5, 0.2), rnorm(24L, 7.5, 0.2), rnorm(10L, 5.3, 0.2), rnorm(10L, 7.5, 0.2), rnorm(14L, 5.8, 0.3), rnorm(14L, 5.2, 0.2))
+stolon <- c(rnorm(20L, 0.85, 0.05), rnorm(16L, 0.05, 0.03), rnorm(24L, 0.12, 0.04), rnorm(10L, 0.83, 0.06), rnorm(10L, 0.11, 0.04), rnorm(14L, 0.82, 0.07), rnorm(14L, 0.85, 0.05))
+wool <- c(rnorm(20L, -2.0, 0.4), rnorm(16L, -1.8, 0.4), rnorm(24L, 6.5, 0.5), rnorm(10L, -1.9, 0.4), rnorm(10L, 6.6, 0.4), rnorm(14L, -1.75, 0.55), rnorm(14L, -2.0, 0.4))
+ph <- c(rnorm(20L, 5.2, 0.2), rnorm(16L, 4.5, 0.2), rnorm(24L, 7.5, 0.2), rnorm(10L, 5.3, 0.2), rnorm(10L, 7.5, 0.2), rnorm(14L, 5.65, 0.25), rnorm(14L, 5.2, 0.2))
 sand <- c(rnorm(20L, 45, 5), rnorm(16L, 88, 3), rnorm(24L, 22, 4), rnorm(10L, 46, 5), rnorm(10L, 21, 4), rnorm(14L, 52, 6), rnorm(14L, 45, 5))
 ploidy <- c(rep(2L, 20L), rep(4L, 16L), rep(NA_integer_, 72L))
 gdi <- c(rep(0.10, 20L), rep(0.82, 16L), rep(NA_real_, 72L))
@@ -418,6 +418,7 @@ platt_bal_ok <- mean(pl_imb$probs_oof[151:160] >= 0.50) >= 0.70 && mean(pl_imb$p
 write_json(list(
   s3_k1_calls = unique(as.character(res_s3_k1$taxonomic_treatment_subtype)),
   pu_no_leak = pu_no_leak, platt_bal_ok = platt_bal_ok,
+  has_a20_cols = all(c("conformal_singleton_sep_rate_a20", "zj_tol_sep_50") %in% names(aud)),
   verdicts = stats::setNames(as.list(as.character(aud$taxonomic_verdict)), as.character(aud$concept_id)),
   pending_dna = stats::setNames(as.list(as.logical(aud$candidate_species_pending_dna)), as.character(aud$concept_id)),
   merged_into = stats::setNames(as.list(as.character(aud$merged_into_priority_concept)), as.character(aud$concept_id)),
@@ -455,6 +456,7 @@ class TestWarmRStage06BResurrectionEngine(unittest.TestCase):
         self.assertTrue(self.res["pu_no_leak"])
 
     def test_four_tier_verdicts_priority_merge_stage6a_unification_and_outputs(self) -> None:
+        self.assertTrue(self.res["has_a20_cols"])
         v = self.res["verdicts"]
         self.assertEqual(v["packera_testtaxon__alpha"], "Resurrect_as_Distinct_Species")
         self.assertEqual(v["packera_testtaxon__beta"], "Retain_Recognized_Variety")

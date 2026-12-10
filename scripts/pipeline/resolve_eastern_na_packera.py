@@ -24,6 +24,9 @@ from scripts.pipeline.resolve_focal_species_complex import (
 from scripts.pipeline.step07_monograph_reassignment_utils import (
     build_monograph_reassignment_ledger, compute_monograph_eviction_and_inbound_stats, execute_two_wave_phase_b,
 )
+from scripts.pipeline.step07_monograph_verdict_utils import (
+    reconcile_monograph_species_verdict, summarize_species_stage6b_varieties,
+)
 from scripts.pipeline.step07_monograph_wave_scheduler import (
     is_real_subprocess_run, render_primary_monograph_figures_batch, resolve_auto_species_jobs, summarize_run_stage_timings,
 )
@@ -39,7 +42,8 @@ MASTER_SYNTHESIS_COLS: Tuple[str, ...] = (
     "n_ecophenotypic_plasticity", "n_cohesive_cryptic_otus", "n_confirmed_type_control", "min_d_edaph",
     "max_abs_delta_doy_days", "median_coalescent_gdi", "public_backbone_clade", "n_tier0_abstained",
     "thinned_stage4_otus", "thinned_optimal_k", "stream_b_ecotype_k", "stream_ab_ari",
-    "ecotype_biological_gate_status", "primary_verdict",
+    "ecotype_biological_gate_status", "n_stage6b_confirmed_varieties", "stage6b_confirmed_taxa",
+    "n_stage6b_pending_varieties", "primary_verdict",
 )
 
 _write_atomic_text, _write_atomic_csv = atomic_write_text, atomic_write_csv_rows
@@ -289,19 +293,9 @@ def _build_master_row(
     n_cyto = max((int(s.get("n_cytovouchers_linked") or 0) for s in (s3, s2, s1)), default=0)
     geno_tier = next((s.get("active_genomic_tier") for s in (s3, s2, s1) if s.get("active_genomic_tier")), "")
     n_clean, n_eco_s3 = int(s3.get("n_focal_otus") or 0), int(s3.get("n_subspecies_ecotype") or 0)
-    s6_ranks = str(s6.get("lineage_rank_calls") or "")
-    s6_has_sub = any(tok in s6_ranks for tok in ("Distinct_Species_Candidate", "Formal_Subspecies_or_Variety"))
-    s6_allop, s6_pend_eco = ("Allopatric_Disjunct_Lineage" in s6_ranks), ("Ecotype_Pending_Genomics" in s6_ranks)
     s6_gate = str(s6.get("ecotype_biological_gate_status") or "").strip()
-    verdict = ("Genus baseline only (intraspecific sweep skipped)" if not sweep_ran else
-               "Candidate cryptic lineage detected" if int(s3.get("n_cohesive_cryptic_otus") or 0) > 0 else
-               ("Intraspecific ecotypic substructure + allopatric disjunction" if s6_allop else "Intraspecific ecotypic substructure detected")
-               if (s6_has_sub or (not s6_ranks and n_eco_s3 >= max(5, int(0.05 * max(1, n_clean))))) else
-               "Edaphic ecotypic substructure + allopatric disjunction (pending genomic test)" if (s6_allop and s6_pend_eco) else
-               "Allopatric disjunction (morphologically undifferentiated)" if s6_allop else
-               "Edaphic variation detected (pending genomic test)" if s6_pend_eco else
-               "Facultative edaphic breadth (organismally cohesive, K = 1)" if s6_gate == "Facultative_Edaphic_Breadth_or_Plasticity" else
-               "Single cohesive evolutionary lineage")
+    s6b = summarize_species_stage6b_varieties(runs_root / r6) if (sweep_ran and (runs_root / r6).exists()) else {"n_stage6b_species_elevations": 0, "stage6b_species_elevations": "", "n_stage6b_confirmed_varieties": 0, "stage6b_confirmed_taxa": "", "n_stage6b_pending_varieties": 0, "stage6b_pending_taxa": ""}
+    verdict = reconcile_monograph_species_verdict(sweep_ran=sweep_ran, s3=s3, s6=s6, s6b=s6b, n_clean=n_clean, n_eco_s3=n_eco_s3)
     return {
         "parent_run_id": parent_run_id, "species_standardized": sp, "species_subdir": slug,
         "leiden_complex_id": _lookup_leiden_id(ws, conn, sp, (g2, g1_eff, r2)),
@@ -319,7 +313,10 @@ def _build_master_row(
         "public_backbone_clade": s3.get("public_backbone_clade") or s2.get("public_backbone_clade") or s1.get("public_backbone_clade") or "",
         "n_tier0_abstained": int(s3.get("n_tier0_abstained") or 0), "thinned_stage4_otus": int(s4.get("n_focal_otus") or 0),
         "thinned_optimal_k": s4.get("gmm_optimal_k", ""), "stream_b_ecotype_k": s6.get("stream_b_ecotype_k", ""),
-        "stream_ab_ari": s6.get("stream_ab_ari", ""), "ecotype_biological_gate_status": s6_gate, "primary_verdict": verdict,
+        "stream_ab_ari": s6.get("stream_ab_ari", ""), "ecotype_biological_gate_status": s6_gate,
+        "n_stage6b_confirmed_varieties": int(s6b["n_stage6b_confirmed_varieties"]),
+        "stage6b_confirmed_taxa": s6b["stage6b_confirmed_taxa"],
+        "n_stage6b_pending_varieties": int(s6b["n_stage6b_pending_varieties"]), "primary_verdict": verdict,
         "reported_cytotypes": rep_cyto, "n_cytovouchers_linked": n_cyto, "active_genomic_tier": geno_tier,
     }
 
@@ -344,6 +341,7 @@ def _render_monograph_report(
         "", "## 3. Lineage Adjudication Notes", "",
     ] + ([f"* *{r['species_standardized']}*: {r['primary_verdict']} (neighbors: {r['complex_neighbors'] or 'None'}; "
           f"confirmed type controls: {r['n_confirmed_type_control']}; Tier 0 abstentions: {r['n_tier0_abstained']}" +
+          (f"; confirmed varieties: {r['stage6b_confirmed_taxa']}" if r.get("stage6b_confirmed_taxa") else "") +
           (f"; cytotypes: {r['reported_cytotypes'] or 'recorded'} ({r['n_cytovouchers_linked']} linked)"
            if (r.get("reported_cytotypes") or int(r.get("n_cytovouchers_linked") or 0) > 0) else "") +
           (f"; genomic tier: {r['active_genomic_tier']}" if r.get("active_genomic_tier") else "") + ")."

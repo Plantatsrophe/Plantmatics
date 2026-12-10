@@ -23,7 +23,7 @@ MONOGRAPH_INFRASPECIFIC_AUDIT_COLS: Tuple[str, ...] = (
     "recommended_packera_var_name", "nomenclatural_action_needed",
     "publication_year", "anchor_mode", "physical_only_status", "n_physical_sheets", "n_physical_otus", "n_topotype_otus",
     "n_cand_anchors", "n_ss_anchors", "n_sympatric_unlabeled", "n_type_vouchers", "cand_oof_recall", "ss_oof_recall",
-    "min_group_oof_recall", "fertile_min_oof_recall", "mahalanobis_d", "conformal_singleton_sep_rate", "zj_multivar_tol_sep",
+    "min_group_oof_recall", "fertile_min_oof_recall", "mahalanobis_d", "conformal_singleton_sep_rate", "conformal_singleton_sep_rate_a20", "zj_tol_sep_50", "zj_multivar_tol_sep",
     "morph_deme_perm_p", "non_clinal_step_p", "partial_lineage_eta2", "n_non_overlapping_iqr_traits", "top_diagnostic_traits",
     "d_edaph", "d_clim", "edaphic_deme_perm_q", "pheno_deme_perm_q", "ecoregion_sorting_purity", "min_gap_km",
     "abs_delta_hopkins_doy", "has_cytotype_barrier", "median_coalescent_gdi", "gdi_classification",

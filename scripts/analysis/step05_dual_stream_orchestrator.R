@@ -107,6 +107,17 @@ resolve_stream_a_bio_partitions <- function(df, env_dir = NULL, demo = FALSE, se
     vp <- .valid_part(gm)
     if (!is.null(vp)) { bio_vec <- paste0("Morph_K", vp); bio_vec[is.na(vp)] <- NA_character_; bio_src <- "Step04_Blind_Morphology" }
   }
+  # Priority 4: Recognized infraspecific taxa (n >= 10 per variety/subspecies, voucher-intrinsic)
+  if (identical(bio_src, "None_Single_Biological_Group") && "infraspecific_taxon" %in% names(df)) {
+    iv <- trimws(ifelse(is.na(df$infraspecific_taxon), "", as.character(df$infraspecific_taxon)))
+    iv[tolower(iv) %in% c("", "na", "nan", "none", "null", "unknown", "unassigned")] <- ""
+    tb_iv <- table(iv[nzchar(iv)])
+    ok_iv <- names(tb_iv[tb_iv >= max(10L, as.integer(min_group_n))])
+    if (length(ok_iv) >= 2L) {
+      bio_vec <- ifelse(iv %in% ok_iv, paste0("Infra_", gsub("[^A-Za-z0-9_]+", "_", iv)), NA_character_)
+      bio_src <- "Recognized_Infraspecific_Taxon"
+    }
+  }
   if (identical(bio_src, "None_Single_Biological_Group")) return(empty_a)
 
   lat_v <- if ("latitude" %in% names(df)) suppressWarnings(as.numeric(df$latitude)) else if ("decimalLatitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLatitude)) else rep(NA_real_, n)

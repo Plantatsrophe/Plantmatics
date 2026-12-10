@@ -265,9 +265,18 @@ class TestStep04PlasticityOSRAndTraits(unittest.TestCase):
                 Sys.setenv(PLANTMATICS_MAX_WORKERS = "4", PACKERA_MAX_WORKERS = "4")
                 msr_st4 <- run_spatial_msr_gmm_bootstrap_lrt_r(X_step_m, sub_ds, g_null = 1L, g_alt = 2L, modelNames = "EII", B = 49L, seed = 42L)
                 Sys.setenv(PLANTMATICS_MAX_WORKERS = "1", PACKERA_MAX_WORKERS = "1")
+                sub_ds$infraspecific_taxon <- c(rep("var. typical", 24L), rep("var. woolly", 24L))
                 sa_csv <- file.path(tp, "morph_stream_a_hypotheses.csv")
                 sa_res <- run_step04_stream_a_confirmatory_cda_r(sub_ds, c("t_diag", "t_diag2", "t_noise"), out_csv = sa_csv, n_perm = 49L, seed = 42L, demo = TRUE)
-                dual_s04_ok <- isTRUE(sb_sel$bypassed_mfa) && isTRUE(length(sb_sel$selected_cols) >= 1L) && ("t_diag" %in% sb_sel$selected_cols) && !is.null(msr_cl) && !is.null(msr_st1) && identical(msr_st1$boot_method, "spatial_msr_gaussian_field") && (msr_st1$p_value < 0.05) && (msr_cl$p_value > msr_st1$p_value) && identical(msr_st1$p_value, msr_st4$p_value) && file.exists(sa_csv) && nrow(sa_res) >= 1L && ("cytotype_c1_c2" %in% sa_res$hypothesis_family) && sa_res$stream_a_verdict[sa_res$hypothesis_family == "cytotype_c1_c2"][1L] == "Morphologically_Diagnosable"
+                # 7b. 1D Delta-BIC pre-filter retains 20%-minority zero-inflated wool over 18 flat noise cols & 16D Fisher ridgeline preserves bimodal clusters
+                set.seed(814L); n_bi <- 100L
+                X_18 <- matrix(runif(n_bi * 18L, -1, 1), nrow = n_bi, ncol = 18L, dimnames = list(NULL, paste0("noise_", 1:18)))
+                wool_v <- c(rep(0.0, 80L), rnorm(20L, 4.5, 0.3)); X_19 <- scale(cbind(X_18, vest_white_wool_frac_std = wool_v))
+                keep_bi <- .s04_select_bimodal_organ_pool(X_19, seq_len(n_bi), max_cols = 16L, seed = 42L)
+                X_16d <- rbind(cbind(rnorm(40L, -3.2, 0.45), matrix(rnorm(40L * 15L, 0, 0.5), 40L, 15L)), cbind(rnorm(40L, 3.2, 0.45), matrix(rnorm(40L * 15L, 0, 1.8), 40L, 15L)))
+                P_16d <- rbind(cbind(rep(0.99, 40L), rep(0.01, 40L)), cbind(rep(0.01, 40L), rep(0.99, 40L)))
+                mrg_16d <- merge_plastic_gmm_components_ridgeline(X_16d, X_16d, P_16d, P_16d, intraspecific_mode = TRUE)
+                dual_s04_ok <- isTRUE(sb_sel$bypassed_mfa) && isTRUE(length(sb_sel$selected_cols) >= 1L) && ("t_diag" %in% sb_sel$selected_cols) && !is.null(msr_cl) && !is.null(msr_st1) && identical(msr_st1$boot_method, "spatial_msr_gaussian_field") && (msr_st1$p_value < 0.05) && (msr_cl$p_value > msr_st1$p_value) && identical(msr_st1$p_value, msr_st4$p_value) && file.exists(sa_csv) && nrow(sa_res) >= 2L && all(c("cytotype_c1_c2", "recognized_infraspecific") %in% sa_res$hypothesis_family) && sa_res$stream_a_verdict[sa_res$hypothesis_family == "recognized_infraspecific"][1L] == "Morphologically_Diagnosable" && ("vest_white_wool_frac_std" %in% keep_bi) && (mrg_16d$best_k == 2L)
 
                 res <- list(
                   het_cli_ok = abs(s_mx$solidity[1L] - 0.91) < 1e-6 && abs(s_mx$A1[1L] - 1.01) < 1e-6 && abs(s_co$solidity[1L] - 0.50) < 1e-6 && abs(s_co$A1[1L] - 0.42) < 1e-6 && p_cli$vouchers == "b.csv" && p_cli$max_k == 6L && isTRUE(p_cli$outline_only) && np_eii[2L] < np_vvi[2L] && np_vvi[2L] < np_vvv[2L] && abs(ap$AR_inv[2L] - 1.45) < 1e-6 && abs(ap$petiole_length_mm[2L] - 28.0) < 1e-6,

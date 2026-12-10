@@ -186,7 +186,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     # Step 03 morphometrics & tests
     ("scripts/morphometrics/step03_config_scale_utils.R", 240), ("scripts/morphometrics/step03_ect_traits_utils.R", 410),
     ("scripts/morphometrics/03_fourier_extractor.R", 500), ("scripts/morphometrics/fourier_parallel_utils.R", 500),
-    ("scripts/morphometrics/plasticity_mitigation_utils.R", 470), ("scripts/figures/step03_figures.R", 140), ("scripts/figures/step03a_efa_figures.R", 290), ("scripts/figures/step03b_ect_figures.R", 290),
+    ("scripts/morphometrics/plasticity_mitigation_utils.R", 485), ("scripts/figures/step03_figures.R", 140), ("scripts/figures/step03a_efa_figures.R", 290), ("scripts/figures/step03b_ect_figures.R", 290),
     ("scripts/morphometrics/step03_multiorgan_export_utils.R", 200), ("scripts/morphometrics/step03_vestiture_pool_utils.R", 180), ("scripts/figures/step03c_ontogeny_figures.R", 280),
     ("scripts/morphometrics/step03_phase_and_ect_utils.R", 360),
     # Step 04 morphometrics & tests
@@ -196,7 +196,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/morphometrics/step04_batch_quarantine_utils.R", 410), ("scripts/morphometrics/step04_hgb_student_t_bridge.py", 460),
     ("scripts/morphometrics/step04_student_t_gmm.py", 190), ("scripts/figures/step04d_diagnostic_figures.R", 295),
     ("scripts/morphometrics/step04_conformal_osr_utils.R", 240), ("scripts/morphometrics/step04_student_t_weights_utils.R", 180), ("scripts/morphometrics/step04_audit_zscore_ramet_utils.R", 220),
-    ("scripts/morphometrics/step04_dual_stream_utils.R", 410),
+    ("scripts/morphometrics/step04_dual_stream_utils.R", 460),
     # Step 05 macroecology, data prep, & tests
     ("scripts/analysis/05_multimodal_spatial_rf.R", 500), ("scripts/analysis/step05_env_raster_extract_utils.R", 420),
     ("scripts/analysis/step05_spatial_rf_cv_utils.R", 500), ("scripts/analysis/step05_consensus_niche_utils.R", 500),
@@ -251,7 +251,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/analysis/07_triage_dashboard_synthesis.R", 500), ("scripts/analysis/step07_hopkins_consensus_utils.R", 320),
     ("scripts/analysis/step07_consensus_weights_utils.R", 300), ("scripts/analysis/step07_ancova_merge_utils.R", 490),
     ("scripts/analysis/step07_reports_html_utils.R", 490), ("scripts/analysis/step07_biogeo_hybrid_utils.R", 490),
-    ("scripts/analysis/step07_cluster_cohesion_utils.R", 460), ("scripts/analysis/step07_conformal_cline_utils.R", 460), ("scripts/analysis/step07_decision_stages_utils.R", 498), ("scripts/analysis/step07_novel_query_utils.R", 180), ("scripts/analysis/step07_spatial_outlier_utils.R", 360),
+    ("scripts/analysis/step07_cluster_cohesion_utils.R", 460), ("scripts/analysis/step07_conformal_cline_utils.R", 485), ("scripts/analysis/step07_decision_stages_utils.R", 498), ("scripts/analysis/step07_novel_query_utils.R", 180), ("scripts/analysis/step07_spatial_outlier_utils.R", 360),
     ("scripts/analysis/step07_postprocess_guards_utils.R", 460), ("scripts/analysis/step07_cytology_integration.R", 380),
     ("scripts/analysis/step07_deme_propagation_utils.R", 260), ("scripts/analysis/step07_genomic_propagation.R", 400),
     ("scripts/analysis/step07_organellar_triage_utils.R", 300), ("scripts/analysis/genomic_triage_utils.R", 320),
@@ -265,7 +265,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/analysis/step07_morph_diagnosability_utils.R", 290), ("scripts/pipeline/resolve_eastern_na_packera.py", 500),
     ("scripts/figures/step07_diagnosability_figures.R", 475), ("scripts/figures/step07_diagnosability_single_fig.R", 260),
     ("scripts/figures/step07a_montage_utils.R", 260), ("scripts/figures/step07c_curation_figures.R", 190),
-    ("scripts/figures/monograph_eastern_na_synthesis_fig.py", 360), ("scripts/tests/test_eastern_na_monograph_cli.py", 495),
+    ("scripts/figures/monograph_eastern_na_synthesis_fig.py", 375), ("scripts/pipeline/step07_monograph_verdict_utils.py", 140), ("scripts/tests/test_eastern_na_monograph_cli.py", 495),
     ("scripts/tests/test_step07_queue_and_ancova.py", 460), ("scripts/tests/test_step07_hopkins_and_consensus.py", 440),
     ("scripts/tests/test_step07_type_and_basionym_rules.py", 440), ("scripts/tests/test_step07_hybrid_and_biogeo_gates.py", 440),
     ("scripts/tests/test_step07_cryptic_and_cohesion.py", 440), ("scripts/tests/test_step07_complex_discovery.py", 440),

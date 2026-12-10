@@ -202,9 +202,12 @@ evaluate_step07_contrast_morph_diagnosability <- function(
   pl_c <- if (exists("calibrate_oof_platt_probs_r", mode = "function")) calibrate_oof_platt_probs_r(oof_sc, y_all) else list(probs_oof = 1.0 / (1.0 + exp(-pmax(-18.0, pmin(18.0, oof_sc)))))
   y_lbl_c <- ifelse(y_all == 1L, "B", "A")
   cf_c <- if (exists("compute_mondrian_conformal_separation_r", mode = "function")) compute_mondrian_conformal_separation_r(cbind(A = 1.0 - pl_c$probs_oof, B = pl_c$probs_oof), y_lbl_c, classes = c("A", "B"), alpha = 0.10) else list(min_singleton_rate = NA_real_, global_singleton_rate = NA_real_)
+  cf_a20 <- if (exists("compute_mondrian_conformal_separation_r", mode = "function")) compute_mondrian_conformal_separation_r(cbind(A = 1.0 - pl_c$probs_oof, B = pl_c$probs_oof), y_lbl_c, classes = c("A", "B"), alpha = 0.20) else list(min_singleton_rate = NA_real_, global_singleton_rate = NA_real_)
   conf_sing <- if (is.finite(cf_c$min_singleton_rate)) cf_c$min_singleton_rate else cf_c$global_singleton_rate
+  conf_a20 <- if (is.finite(cf_a20$min_singleton_rate)) cf_a20$min_singleton_rate else cf_a20$global_singleton_rate
+  zj_50 <- if (exists("compute_zapata_jimenez_multivar_tolerance_r", mode = "function")) compute_zapata_jimenez_multivar_tolerance_r(oof_sc, y_lbl_c, "A", "B", beta = 0.50, gamma = 0.95) else list(tol_sep_margin = NA_real_, disjoint = FALSE)
   zj_c <- if (exists("compute_zapata_jimenez_multivar_tolerance_r", mode = "function")) compute_zapata_jimenez_multivar_tolerance_r(oof_sc, y_lbl_c, "A", "B", beta = 0.75, gamma = 0.95) else list(tol_sep_margin = NA_real_, disjoint = FALSE)
-  zj_frac <- if (is.finite(conf_sing)) conf_sing else 0.0
+  zj_frac <- if (is.finite(conf_a20)) conf_a20 else if (is.finite(conf_sing)) conf_sing else 0.0
 
   # Block-level permutation null preserving spatial deme autocorrelation
   u_dm_all <- unique(dm_all)
@@ -230,9 +233,10 @@ evaluate_step07_contrast_morph_diagnosability <- function(
   perm_p <- (1.0 + as.numeric(ge_cnt)) / (as.numeric(n_perm) + 1.0)
   pass_all <- isTRUE(is.finite(cv_auc) && (cv_auc >= as.numeric(min_cv_auc)) &&
                      is.finite(perm_p) && (perm_p < 0.01) &&
-                     ((is.finite(conf_sing) && conf_sing >= 0.70) || (isTRUE(zj_c$disjoint) && is.finite(conf_sing) && conf_sing >= 0.60)))
+                     ((is.finite(conf_a20) && conf_a20 >= 0.60) || (isTRUE(zj_50$disjoint) && is.finite(conf_a20) && conf_a20 >= 0.50)))
   list(pass = pass_all, hotelling_p = round(hot_p, 6), cv_auc = round(cv_auc, 4), perm_p = round(perm_p, 4),
        zj_diag_frac = round(zj_frac, 4), conformal_singleton_sep_rate = round(conf_sing, 4),
+       conformal_singleton_sep_rate_a20 = round(conf_a20, 4), zj_tol_sep_50 = zj_50$tol_sep_margin,
        zj_multivar_tol_sep = zj_c$tol_sep_margin, mahalanobis_d = round(fit_full$d_mah, 4), n_demes_a = n_dm_a, n_demes_b = n_dm_b)
 }
 

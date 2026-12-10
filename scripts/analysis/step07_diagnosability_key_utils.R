@@ -321,6 +321,8 @@ run_candidate_lineage_oof_cda <- function(df, lineage_vec, morph_cols = NULL, se
   list(available = TRUE, global_oof_acc = global_oof_acc, recall_by_lin = recall_by_lin,
        global_conformal_singleton_rate = pw_bundle$conf_res$global_singleton_rate,
        conformal_singleton_by_lin = pw_bundle$conf_res$singleton_by_class,
+       global_conformal_singleton_rate_a20 = pw_bundle$conf_res_a20$global_singleton_rate,
+       conformal_singleton_by_lin_a20 = pw_bundle$conf_res_a20$singleton_by_class,
        repro_oof_acc = repro_oof_acc, repro_recall_by_lin = repro_recall,
        oof_pred = oof_pred_full, oof_prob = oof_prob_full, oof_prob_mat = prob_mat_full, cv1 = cv1, cv2 = cv2,
        pair_df = pw_bundle$pair_df)
@@ -367,7 +369,14 @@ augment_pairwise_niche_and_pheno <- function(df, lineage_vec, pair_df) {
   edaph_cols <- intersect(c("outcrop_ler_10km", "ssurgo_disk_outcrop_prob", "lithic_outcrop_index", "dtb_abs_cm_250m", "sedimentary_thickness_m", "fine_bedrock_depth_cm", "topo_tpi_100m", "topo_tpi_1000m", "topo_tri_500m", "fine_soil_sand", "fine_soil_ph", "ilr_texture_1", "ilr_texture_2", "wetland_seepage_index", "soil_ca_mg_molar_ratio", "soil_ultramafic_ni_cr_index"), names(df))
   M_clim <- if (length(clim_cols) >= 2L) as.matrix(sapply(clim_cols, function(cl) suppressWarnings(as.numeric(df[[cl]])))) else NULL
   M_edaph <- if (length(edaph_cols) >= 2L) as.matrix(sapply(edaph_cols, function(cl) suppressWarnings(as.numeric(df[[cl]])))) else NULL
-  ed_ok <- if ("is_edaphic_eligible_coord" %in% names(df)) (!is.na(df$is_edaphic_eligible_coord) & as.logical(df$is_edaphic_eligible_coord)) else rep(TRUE, nrow(df))
+  ed_flag <- if ("is_edaphic_eligible_coord" %in% names(df)) (!is.na(df$is_edaphic_eligible_coord) & as.logical(df$is_edaphic_eligible_coord)) else rep(TRUE, nrow(df))
+  cent_m <- if ("is_centroid_or_inst_coord" %in% names(df)) (!is.na(df$is_centroid_or_inst_coord) & toupper(trimws(as.character(df$is_centroid_or_inst_coord))) %in% c("1", "1.0", "TRUE", "T", "YES")) else rep(FALSE, nrow(df))
+  unc_col <- if ("coordinateUncertaintyInMeters" %in% names(df)) "coordinateUncertaintyInMeters" else if ("coordinateUncertainty" %in% names(df)) "coordinateUncertainty" else ""
+  ed_ok <- if (nzchar(unc_col)) {
+    uv <- suppressWarnings(as.numeric(df[[unc_col]]))
+    ok_d <- !cent_m & is.finite(uv) & (uv > 0.0) & (uv <= 2500.0)
+    if (any(ok_d)) ok_d | (ed_flag & !cent_m) else (ed_flag & !cent_m)
+  } else (ed_flag & !cent_m)
   hop_v <- if ("hopkins_adjusted_doy" %in% names(df)) suppressWarnings(as.numeric(df$hopkins_adjusted_doy)) else rep(NA_real_, nrow(df))
   anth_v <- if ("is_active_anthesis" %in% names(df)) (!is.na(df$is_active_anthesis) & as.logical(df$is_active_anthesis)) else rep(TRUE, nrow(df))
   lat_v <- if ("decimalLatitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLatitude)) else rep(NA_real_, nrow(df))

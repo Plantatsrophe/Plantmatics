@@ -56,6 +56,51 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   ok
 }
 
+.s04_score_1d_bimodality_dbic <- function(x_vec, seed = 42L) {
+  x <- as.numeric(x_vec[is.finite(x_vec)])
+  n <- length(x)
+  if (n < 16L || !isTRUE(stats::sd(x) > 1e-6)) return(-Inf)
+  min_comp <- max(4L, as.integer(floor(0.05 * n)))
+  if (requireNamespace("mclust", quietly = TRUE)) {
+    st_s <- .s04_ds_save_seed(); on.exit(.s04_ds_restore_seed(st_s), add = TRUE)
+    set.seed(as.integer(seed))
+    mu1 <- mean(x); v1 <- max(1e-12, mean((x - mu1)^2))
+    bic1 <- 2.0 * sum(stats::dnorm(x, mean = mu1, sd = sqrt(v1), log = TRUE)) - 2.0 * log(n)
+    m2 <- tryCatch(mclust::Mclust(x, G = 2L, modelNames = c("E", "V"), verbose = FALSE), error = function(e) NULL)
+    if (!is.null(m2) && is.finite(m2$bic) && !is.null(m2$classification)) {
+      tb <- table(m2$classification)
+      if (length(tb) == 2L && min(as.integer(tb)) >= min_comp) return(as.numeric(m2$bic - bic1))
+    }
+  }
+  xc <- (x - mean(x)) / stats::sd(x)
+  sk <- mean(xc^3); ku <- max(1.0, mean(xc^4))
+  (sk^2 + 1.0) / ku
+}
+
+.s04_select_bimodal_organ_pool <- function(X_cand, core_idx, max_cols = 16L, seed = 42L) {
+  cns <- colnames(X_cand)
+  if (length(cns) <= max_cols) return(cns)
+  # Serial pure-memory 1D mixture scan (~25 columns finishes in < 150 ms)
+  scores <- stats::setNames(vapply(seq_along(cns), function(j) {
+    .s04_score_1d_bimodality_dbic(X_cand[core_idx, cns[j]], seed = as.integer(seed) + j)
+  }, numeric(1L)), cns)
+  base_nm <- sub("_std$", "", cns)
+  organ_blocks <- list(
+    Vestiture = c("vest_white_wool_frac", "vest_wool_whiteness_idx", "blade_cie_l_q85_sheet_delta", "abaxial_cie_l_sheet_delta", "basal_to_cauline_wool_delta", "vest_gabor_fine"),
+    Habit = c("stolon_bridge_score", "root_spread_ar", "plant_height_cm", "petiole_length_mm"),
+    Capitulum = c("log1p_capitulum_count", "corymb_flatness_ratio", "involucre_height_mm", "phyllary_tip_melanism_l", "corymb_span_mm", "corymb_peduncle_spacing_mm"),
+    Cauline = c("auriculate_clasping_score", "heteroblasty_ect_distance", "ontogeny_solidity_slope", "ontogeny_ar_slope", "ontogeny_efa_slope_pc1", "ontogeny_ect_slope_pc1"),
+    Foliar = c("base_angle_deg", "basal_cordate_index", "aspect_ratio", "solidity", "margin_serration_index", "sinus_indentation_ratio", "lateral_lobe_count", "dissection_index", "petiole_to_blade_ratio")
+  )
+  prio <- unique(c(intersect(paste0("PC", 1:3), cns), intersect(paste0("ECT_PC", 1:2, "_std"), cns)))
+  for (blk in organ_blocks) {
+    hit <- cns[base_nm %in% blk]
+    if (length(hit) > 0L) prio <- unique(c(prio, hit[order(scores[hit], decreasing = TRUE)][1L]))
+  }
+  rem_c <- setdiff(cns, prio)
+  unique(c(prio, rem_c[order(scores[rem_c], decreasing = TRUE)]))[seq_len(min(max_cols, length(cns)))]
+}
+
 select_step04_stream_b_gmm_matrix_r <- function(
   X_full, sub_v, df_raw, ref_cand, pc_guard_cols, has_pc_g, valid_rows,
   mfa_blocks, is_intra_gmm, use_clustvarsel, max_k, seed_i
@@ -86,10 +131,7 @@ select_step04_stream_b_gmm_matrix_r <- function(
     if (sum(keep_v) >= 2L) {
       X_cand <- sweep(sweep(X_cand[, keep_v, drop = FALSE], 2L, mus_c[keep_v], "-"), 2L, sds_c[keep_v], "/")
       if (ncol(X_cand) > 16L) {
-        prio <- unique(c(intersect(paste0("PC", 1:4), colnames(X_cand)), intersect(paste0("ECT_PC", 1:3, "_std"), colnames(X_cand))))
-        rem_c <- setdiff(colnames(X_cand), prio)
-        iqrs <- vapply(rem_c, function(cn) stats::IQR(X_cand[core_idx, cn], na.rm = TRUE), numeric(1L))
-        keep_16 <- unique(c(prio, rem_c[order(iqrs, decreasing = TRUE)]))[seq_len(16L)]
+        keep_16 <- .s04_select_bimodal_organ_pool(X_cand, core_idx, max_cols = 16L, seed = seed_i)
         X_cand <- X_cand[, keep_16, drop = FALSE]
       }
       skip_cvs <- identical(trimws(Sys.getenv("PLANTMATICS_SKIP_CLUSTVARSEL", unset = "")), "1")
@@ -340,6 +382,12 @@ run_step04_stream_a_confirmatory_cda_r <- function(
     is_het <- if ("concept_synonymy_status" %in% names(sub_df)) !grepl("homotypic", tolower(as.character(sub_df$concept_synonymy_status))) else rep(TRUE, nrow(sub_df))
     bs[!is_het] <- ""
     if (sum(table(bs[nzchar(bs)]) >= 5L) >= 2L) hyp_list[["heterotypic_basionym"]] <- bs
+  }
+  # 4. Recognized infraspecific taxa (n >= 10 per variety/subspecies)
+  if ("infraspecific_taxon" %in% names(sub_df)) {
+    iv <- trimws(as.character(sub_df$infraspecific_taxon))
+    iv[is.na(iv) | toupper(iv) %in% c("", "NA", "NAN", "NONE", "NULL", "UNKNOWN")] <- ""
+    if (sum(table(iv[nzchar(iv)]) >= 10L) >= 2L) hyp_list[["recognized_infraspecific"]] <- iv
   }
   if (length(hyp_list) == 0L) {
     if (nzchar(out_csv)) { dir.create(dirname(out_csv), recursive = TRUE, showWarnings = FALSE); tp <- sprintf("%s.%d.tmp", out_csv, Sys.getpid()); utils::write.csv(empty, tp, row.names = FALSE); file.rename(tp, out_csv) }

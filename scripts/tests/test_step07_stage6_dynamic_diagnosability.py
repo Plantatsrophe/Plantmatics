@@ -134,6 +134,11 @@ gt_g_null <- evaluate_cross_modal_stream_b_gate_r(df_gt_null, c(rep("Geno_Cluste
 df_gt_eco_cor <- df_gt_null; df_gt_eco_cor$fine_soil_ph <- c(rnorm(15L, 4.6, 0.12), rnorm(15L, 7.6, 0.12)); df_gt_eco_cor$fine_bedrock_depth_cm <- c(rnorm(15L, 12.0, 2.0), rnorm(15L, 195.0, 4.0)); df_gt_eco_cor$is_edaphic_eligible_coord <- TRUE
 gt_m_cor <- evaluate_cross_modal_stream_b_gate_r(df_gt_eco_cor, c(rep("Morphotype_K1", 15L), rep("Morphotype_K2", 15L)), origin_modality = "morph", min_n = 5L, seed = 42L)
 pa_s6 <- evaluate_pair_allopatry_for_stage06_r(c(35.0, 35.02, 35.04, 34.98, 35.01), c(-82.5, -82.52, -82.48, -82.51, -82.49), c(35.0, 35.02, 35.04, 34.98, 35.01), c(-81.5, -81.52, -81.48, -81.51, -81.49), focal_taxon = "Packera testsp", tg_vouchers = rbind(data.frame(longitude = c(-82.5, -82.52, -82.48, -81.5, -81.52, -81.48), latitude = rep(35.0, 6L), species_standardized = "Packera testsp", stringsAsFactors = FALSE), data.frame(longitude = seq(-82.3, -81.7, length.out = 15L), latitude = seq(34.95, 35.05, length.out = 15L), species_standardized = "Packera aurea", stringsAsFactors = FALSE)))
+# 4c. Rank-stratified Mondrian alpha=0.20 vs 0.10, small-N linear ANCOVA cap, & Regime B NA-safe lat_v/lon_v
+cl_small_n <- test_regime_aware_non_clinal_step_r(c(rnorm(60L, -1.2, 0.5), rnorm(22L, 1.4, 0.5)), c(rep(0L, 60L), rep(1L, 22L)), c(seq(36.0, 44.0, length.out = 60L), seq(35.2, 36.2, length.out = 22L)), c(seq(-84.0, -76.0, length.out = 60L), seq(-82.5, -81.5, length.out = 22L)), elev = c(rnorm(60L, 350, 180), rnorm(22L, 650, 220)), deme_ids = paste0("DM_", c(rep(1:20, 3L), rep(21:26, length.out = 22L))), n_perm = 49L, seed = 42L)
+cl_allo_na <- test_regime_aware_non_clinal_step_r(c(NA_real_, rnorm(20L, -2.0, 0.5), rnorm(20L, 2.0, 0.5)), c(0L, rep(0L, 20L), rep(1L, 20L)), c(NA_real_, seq(34.0, 35.0, length.out = 20L), seq(34.0, 35.0, length.out = 20L)), c(NA_real_, seq(-82.0, -81.0, length.out = 20L), seq(-94.0, -93.0, length.out = 20L)), deme_ids = paste0("DA_", seq_len(41L)), is_allopatric_barrier = TRUE, n_perm = 49L, seed = 42L)
+cg_rank <- extract_lineage_conformal_gate_metrics_r("VarB", "SS", list(recall_by_lin = c(SS = 0.78, VarB = 0.76), conformal_singleton_by_lin = c(SS = 0.52, VarB = 0.52), conformal_singleton_by_lin_a20 = c(SS = 0.70, VarB = 0.68)), data.frame(lineage_a = "SS", lineage_b = "VarB", zj_tol_sep_50 = 0.05, zj_multivar_tol_sep = -0.25, zj_tol_sep_85 = -0.45, morph_deme_perm_p = 0.005, non_clinal_step_p = 0.005, partial_lineage_eta2 = 0.30, non_clinal_pass = TRUE, stringsAsFactors = FALSE), TRUE)
+rank_cal_ok <- isTRUE(cg_rank$pass_var) && !isTRUE(cg_rank$pass_sp) && isTRUE(cl_small_n$non_clinal_pass) && isTRUE(cl_allo_na$non_clinal_pass) && identical(cl_allo_na$cline_regime, "Allopatric_Within_Slope_Extrapolation") && all(c("conformal_singleton_sep_rate_a20", "zj_tol_sep_50") %in% names(oof_w$pair_df))
 
 jsonlite::write_json(list(
   ss_lineage = lin_ss$ss_lineage, dd_valid = as.character(lin_dd$valid_lineages),
@@ -155,7 +160,8 @@ jsonlite::write_json(list(
   mst_lbl_dedup = mst_lbl_dedup,
   gt_null_ok = !isTRUE(gt_null$passes_organismal_gate) && identical(gt_null$gate_status, "Facultative_Edaphic_Breadth_or_Plasticity") && is.finite(gt_null$substrate_label_corroboration_p) && gt_null$substrate_label_corroboration_p < 0.01,
   gt_pheno_ok = isTRUE(gt_pheno$passes_organismal_gate) && identical(gt_pheno$gate_status, "Corroborated_Organismal_Lineage") && grepl("Phenology", gt_pheno$corroborating_barriers),
-  gt_sym3_ok = !isTRUE(gt_m_null$passes_organismal_gate) && identical(gt_m_null$gate_status, "Polymorphic_or_Plastic_Morphotype") && !isTRUE(gt_g_null$passes_organismal_gate) && identical(gt_g_null$gate_status, "Neutral_Population_Structure_Pending_Phenotype") && isTRUE(gt_m_cor$passes_organismal_gate) && grepl("Ecology", gt_m_cor$corroborating_barriers) && isTRUE(pa_s6$is_ver) && identical(pa_s6$bt, "Verified_Biological_Allopatry") && pa_s6$tg_n >= 3L
+  gt_sym3_ok = !isTRUE(gt_m_null$passes_organismal_gate) && identical(gt_m_null$gate_status, "Polymorphic_or_Plastic_Morphotype") && !isTRUE(gt_g_null$passes_organismal_gate) && identical(gt_g_null$gate_status, "Neutral_Population_Structure_Pending_Phenotype") && isTRUE(gt_m_cor$passes_organismal_gate) && grepl("Ecology", gt_m_cor$corroborating_barriers) && isTRUE(pa_s6$is_ver) && identical(pa_s6$bt, "Verified_Biological_Allopatry") && pa_s6$tg_n >= 3L,
+  rank_cal_ok = isTRUE(rank_cal_ok)
 ), out_json, auto_unbox = TRUE)
 """
 
@@ -190,7 +196,7 @@ class TestStep07Stage6DynamicDiagnosability(unittest.TestCase):
                              ("Senecio alabamensis", "None_Matched (Untypified_Lineage)", False, "Continuous_Intraspecific_Variant", "Ecotype_Pending_Genomics"))
             self.assertEqual((res["nc_mfb_rank"], res["nc_noise_rank"], res["nc_corrob_rank"]),
                              ("Continuous_Intraspecific_Variant", "Continuous_Intraspecific_Variant", "Continuous_Intraspecific_Variant"))
-            self.assertTrue(bool(res["gt_null_ok"]) and bool(res["gt_pheno_ok"]) and bool(res["gt_sym3_ok"]))
+            self.assertTrue(bool(res["gt_null_ok"]) and bool(res["gt_pheno_ok"]) and bool(res["gt_sym3_ok"]) and bool(res["rank_cal_ok"]))
             self.assertTrue(np.isfinite(res["d2_tie"]) and 0.0 <= float(res["d2_tie"]) <= 1.0 and np.isfinite(res["d1_tie"]) and 0.0 <= float(res["d1_tie"]) <= 1.0)
             self.assertTrue(not bool(res["kt6_corymb"]) and bool(res["kt6_blade"]) and bool(res["het_ratio_ok"]) and bool(res["d_pass_ok"]) and bool(res["g3_out_cv_na"]))
             self.assertTrue(bool(res["gdi_outgroup_masked"]) and bool(res["proj_state_gated"]) and res["mst_lbl_dedup"] == "Southeastern_Wisconsin_Till_Plains_Disjunct")

@@ -48,11 +48,12 @@ discover_spatial_edaphic_mixture <- function(
 ) {
   df <- as.data.frame(df, stringsAsFactors = FALSE)
   n <- nrow(df)
+  dropped_geo_censored <- character(0)
   fail_ret <- function(reason, sel_v = character(0), beta_v = NA_real_, np_p = NA_real_) {
     list(
       accepted = FALSE, k_opt = 1L, labels = rep(NA_character_, n), assignment_tier = rep(NA_character_, n),
-      reason = reason, selected_vars = sel_v, potts_beta = beta_v, nunes_p = np_p,
-      metrics = list(selected_vars = sel_v, potts_beta = beta_v, nunes_p = np_p, cat_predictors = character(0))
+      reason = reason, selected_vars = sel_v, dropped_geo_censored = dropped_geo_censored, potts_beta = beta_v, nunes_p = np_p,
+      metrics = list(selected_vars = sel_v, dropped_geo_censored = dropped_geo_censored, potts_beta = beta_v, nunes_p = np_p, cat_predictors = character(0))
     )
   }
   if (n < 28L) return(fail_ret("Insufficient_N"))
@@ -103,12 +104,28 @@ discover_spatial_edaphic_mixture <- function(
     intersect(allow_sub, names(df))
   }
   sub_tr <- df[idx_tr, , drop = FALSE]
-  keep_num <- cand_cols[vapply(cand_cols, function(cc) {
+  tr_lat <- lat_v[idx_tr]; tr_lon <- lon_v[idx_tr]
+  .col_valid_sb <- function(cc, min_cov = 0.85, check_geo_bias = TRUE) {
     v <- suppressWarnings(as.numeric(sub_tr[[cc]])); f <- is.finite(v)
-    if (sum(f) < max(10L, as.integer(0.50 * nrow(sub_tr)))) return(FALSE)
+    if (isTRUE(check_geo_bias) && mean(!f) >= 0.05 && sum(!f) >= 3L && sum(f) >= 5L) {
+      p_la <- suppressWarnings(tryCatch(stats::wilcox.test(tr_lat[!f], tr_lat[f])$p.value, error = function(e) 1.0))
+      p_lo <- suppressWarnings(tryCatch(stats::wilcox.test(tr_lon[!f], tr_lon[f])$p.value, error = function(e) 1.0))
+      if ((is.finite(p_la) && p_la < 0.01) || (is.finite(p_lo) && p_lo < 0.01)) {
+        dropped_geo_censored <<- unique(c(dropped_geo_censored, cc))
+        return(FALSE)
+      }
+    }
+    if (sum(f) < max(10L, as.integer(ceiling(min_cov * nrow(sub_tr))))) return(FALSE)
     vf <- round(v[f], 4); tb <- table(vf)
     is.finite(stats::sd(v[f])) && stats::sd(v[f]) > 1e-8 && length(tb) >= 4L && (max(tb) / length(vf)) <= 0.70
-  }, logical(1))]
+  }
+  keep_num <- cand_cols[vapply(cand_cols, .col_valid_sb, logical(1), min_cov = 0.85, check_geo_bias = TRUE)]
+  if (length(keep_num) < 2L) {
+    keep_num <- cand_cols[vapply(cand_cols, .col_valid_sb, logical(1), min_cov = 0.50, check_geo_bias = FALSE)]
+  }
+  if (length(dropped_geo_censored) > 0L) {
+    message(sprintf("    [Step 05 Stream B] Dropped spatially censored partial-coverage predictors: %s", paste(dropped_geo_censored, collapse = ", ")))
+  }
   if (length(keep_num) < 2L) return(fail_ret("Insufficient_Substrate_Predictors"))
 
   X_tr_raw <- matrix(0.0, nrow = nrow(sub_tr), ncol = length(keep_num), dimnames = list(NULL, keep_num))
@@ -250,10 +267,10 @@ discover_spatial_edaphic_mixture <- function(
   list(
     accepted = TRUE, k_opt = K_fin, labels = out_lbls, assignment_tier = assign_tier,
     reason = "Accepted_Clustvarsel_PottsMRF_NunesPearson",
-    selected_vars = sel_vars, potts_beta = chosen$beta, nunes_p = chosen_np$p_nunes,
+    selected_vars = sel_vars, dropped_geo_censored = dropped_geo_censored, potts_beta = chosen$beta, nunes_p = chosen_np$p_nunes,
     famd_coords = X_sel, famd_idx = idx_tr,
     metrics = list(
-      n_dims = length(sel_vars), selected_vars = sel_vars, potts_beta = chosen$beta,
+      n_dims = length(sel_vars), selected_vars = sel_vars, dropped_geo_censored = dropped_geo_censored, potts_beta = chosen$beta,
       delta_bic = round(chosen$bic - fit1$bic, 2), delta_icl = round(chosen$icl - fit1$icl, 2),
       delta_icl_null_q95 = chosen_np$null_q95, delta_icl_null_p = chosen_np$p_nunes,
       nunes_p = chosen_np$p_nunes, null_source = chosen_np$null_regime,

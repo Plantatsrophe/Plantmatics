@@ -52,12 +52,16 @@ _AZONAL_LITH_SET = {"ultramafic_serpentine", "carbonate_calcareous", "felsic_gra
 _INVALID_LITH_SET = {"", "na", "nan", "none", "unknown", "unknown_lithology", "outside_us", "unassigned", "water"}
 
 _VERDICT_COLORS: Dict[str, str] = {
+    "Candidate species elevation/resurrection (Stage 6B)": "#882255",
     "Candidate cryptic lineage detected": "#882255",
+    "Confirmed infraspecific varieties + allopatric disjunction": "#0F766E",
+    "Confirmed infraspecific varieties (Stage 6B)": "#0F766E",
     "Intraspecific ecotypic substructure detected": "#009E73",
     "Intraspecific ecotypic substructure + allopatric disjunction": "#009E73",
     "Allopatric disjunction (morphologically undifferentiated)": "#0284C7",
     "Edaphic variation detected (pending genomic test)": "#B45309",
     "Edaphic ecotypic substructure + allopatric disjunction (pending genomic test)": "#B45309",
+    "Recognized varieties retained (pending additional evidence)": "#B45309",
     "Facultative edaphic breadth (organismally cohesive, K = 1)": "#475569",
     "Single cohesive evolutionary lineage": "#0072B2",
     "Genus baseline only (intraspecific sweep skipped)": "#64748B",
@@ -209,6 +213,10 @@ def _draw_panel_b_scorecard(ax: Any, master_df: pd.DataFrame) -> Tuple[List[str]
         v_col = _VERDICT_COLORS.get(verd, "#334155")
         v_short = (
             verd.replace("Single cohesive evolutionary lineage", "Cohesive Species")
+            .replace("Candidate species elevation/resurrection (Stage 6B)", "Species Elevation (6B)")
+            .replace("Confirmed infraspecific varieties + allopatric disjunction", "Confirmed Varieties + Disjunct")
+            .replace("Confirmed infraspecific varieties (Stage 6B)", "Confirmed Varieties (6B)")
+            .replace("Recognized varieties retained (pending additional evidence)", "Varieties Retained (Pending)")
             .replace("Intraspecific ecotypic substructure + allopatric disjunction", "Ecotypic + Disjunct")
             .replace("Intraspecific ecotypic substructure detected", "Ecotypic Substructure")
             .replace("Edaphic ecotypic substructure + allopatric disjunction (pending genomic test)", "Edaphic + Disjunct (Pending DNA)")

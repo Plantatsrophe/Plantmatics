@@ -231,12 +231,31 @@ class TestStep05EdaphicNiche(unittest.TestCase):
             al_pass <- evaluate_biological_allopatry_barrier_r(ca_al, cb_al, focal_taxon = "Packera testendemic", env_a = env_occ, env_b = env_occ, bg_coords = bg_c_t, bg_env = bg_e_trough, target_group_df = tg_real)
             al_hole <- evaluate_biological_allopatry_barrier_r(ca_al, cb_al, focal_taxon = "Packera testendemic", env_a = env_occ, env_b = env_occ, bg_coords = bg_c_t, bg_env = bg_e_trough, target_group_df = tg_hole)
             al_suit <- evaluate_biological_allopatry_barrier_r(ca_al, cb_al, focal_taxon = "Packera testendemic", env_a = env_occ, env_b = env_occ, bg_coords = bg_c_t, bg_env = bg_e_suit, target_group_df = tg_real)
+            # Transboundary spatial-missingness guard & Step 05 Stream A infraspecific_taxon priority
+            if (!exists("discover_spatial_edaphic_mixture", mode = "function")) source("scripts/analysis/step05_spatial_edaphic_mixture.R")
+            if (!exists("resolve_stream_a_bio_partitions", mode = "function")) source("scripts/analysis/step05_dual_stream_orchestrator.R")
+            set.seed(506L); n_tb <- 60L
+            df_tb <- data.frame(
+              catalogNumber = sprintf("TB_%02d", seq_len(n_tb)), species_standardized = "Packera paupercula",
+              infraspecific_taxon = c(rep("var. paupercula", 30L), rep("var. savannarum", 30L)),
+              decimalLatitude = seq(40.0, 52.0, length.out = n_tb),
+              decimalLongitude = seq(-88.0, -76.0, length.out = n_tb),
+              coordinateUncertaintyInMeters = rep(500.0, n_tb), is_edaphic_eligible_coord = TRUE,
+              fine_bedrock_depth_cm = ifelse(seq(40.0, 52.0, length.out = n_tb) <= 49.0, seq(20.0, 200.0, length.out = n_tb), NA_real_),
+              fine_soil_ph = c(rnorm(30L, 5.2, 0.2), rnorm(30L, 7.3, 0.2)),
+              ilr_texture_1 = c(rnorm(30L, -1.2, 0.2), rnorm(30L, 1.2, 0.2)),
+              ilr_texture_2 = rnorm(n_tb, 0.0, 0.3), stringsAsFactors = FALSE
+            )
+            f_tb <- discover_spatial_edaphic_mixture(df_tb, seed = 42L)
+            sa_tb <- resolve_stream_a_bio_partitions(df_tb, seed = 42L, demo = TRUE)
+            transb_ok <- ("fine_bedrock_depth_cm" %in% f_tb$dropped_geo_censored) && !("fine_bedrock_depth_cm" %in% f_tb$selected_vars) && identical(sa_tb$bio_source, "Recognized_Infraspecific_Taxon") && sa_tb$k_bio == 2L
             res$famd <- list(
               hv_ok = hv$BC_nd < 0.25 && hv$Sorensen_HV < 0.25 && abs(hv$HV_Beta_Total - (hv$HV_Beta_Repl + hv$HV_Beta_Rich)) < 1e-3 && hv$HV_Beta_Repl > 0.50 && abs(round(ab_hv$BC_nd, 4) - hv$BC_nd) == 0.0 && abs(round(ab_hv$Mahal_D_nd, 3) - hv$Mahal_D_nd) == 0.0,
               az_ok = all(is.na(f_az$labels[59:60])) && f_az$k_opt == 2L && f_az$metrics$spatial_oof_bal_acc >= 0.70 && min(table(f_az$labels)) >= 8L && length(f_az$metrics$cat_predictors) == 0L && f_un$k_opt == 1L && urb_clean$ssurgo_rock_outcrop_pct[1L] == 0.0 && is.na(urb_clean$ssurgo_bedrock_depth_cm[1L]) && !isTRUE(urb_clean$is_rock_outcrop[1L]) && is.na(urb_clean$ssurgo_sand_pct[2L]) && identical(disj_lbl_w, "Western_South_Central_Plains_Disjunct") && is.finite(ens_max_v) && ens_max_v > 0.15 && isTRUE(f_halo$accepted) && f_halo$k_opt == 2L && length(unique(f_halo$labels[1:18])) == 1L && !(unique(f_halo$labels[1:18]) %in% f_halo$labels[73:84]) && identical(unique(r_2km$analysis_group), "Packera serpenticola"),
               zero_leak_ok = ea$k_opt == 2L && eb$k_opt == 2L && identical(match(as.character(ea$labels), unique(as.character(ea$labels))), match(as.character(eb$labels), unique(as.character(eb$labels)))) && abs(mn1$delta_icl_q95 - mn4$delta_icl_q95) < 1e-12 && abs(mn1$null_p - mn4$null_p) < 1e-12 && abs(np1$p_nunes - np4$p_nunes) < 1e-12 && isTRUE(np1$passes) && identical(pw_zt$is_train_eligible, c(TRUE, TRUE, FALSE, FALSE, FALSE)) && identical(pw_zt$is_passive_eligible, c(FALSE, FALSE, TRUE, FALSE, FALSE)) && pw_zt$precision_weight[5L] == 0.0 && ler_chk[1L] > 1.5 && ler_chk[2L] < -1.0 && abs(ari_chk - 1.0) < 1e-9,
               floor_ok = !isTRUE(f_flr$accepted) && f_flr$k_opt == 1L,
               allopatry_ok = isTRUE(al_pass$is_verified_biological_allopatry) && identical(al_pass$status, "Verified_Biological_Allopatry") && is.finite(al_pass$gap_km) && al_pass$gap_km < 150.0 && isTRUE(al_pass$tg_ok) && isTRUE(al_pass$trough_ok) && !isTRUE(al_hole$is_verified_biological_allopatry) && identical(al_hole$status, "Uncorroborated_Sampling_Gap") && !isTRUE(al_suit$is_verified_biological_allopatry) && identical(al_suit$status, "Continuous_Suitable_Corridor"),
+              transb_ok = isTRUE(transb_ok),
               lbl_ok = grepl("Warm_Prairie_Loam_Basin", lw) && grepl("Southern_Deep_Sand_Basin", ls) && grepl("MidAtlantic_Coastal_Basin", lm_b) && grepl("SE_Atlantic_Deep_Sand", lds) && !grepl("Basin", lds) && grepl("Silty_Prairie_Plains", lpr) && !("nwi_wetland_system" %in% VALID_CATEGORICAL_ECO_PREDICTORS)
             )
             jsonlite::write_json(res, "{out_json.as_posix()}", auto_unbox = TRUE, na = "null", digits = 10)
@@ -267,7 +286,7 @@ class TestStep05EdaphicNiche(unittest.TestCase):
         sdm, fm = self.data["sdm"], self.data["famd"]
         for k in ("crop_sdm_ok", "mx_ok", "geo_ok"):
             self.assertTrue(bool(sdm[k]), f"SDM/geo check failed: {k}")
-        for k in ("hv_ok", "az_ok", "zero_leak_ok", "floor_ok", "allopatry_ok", "lbl_ok"):
+        for k in ("hv_ok", "az_ok", "zero_leak_ok", "floor_ok", "allopatry_ok", "transb_ok", "lbl_ok"):
             self.assertTrue(bool(fm[k]), f"Hypervolume/FAMD/label check failed: {k}")
 
 

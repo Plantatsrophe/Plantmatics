@@ -389,6 +389,7 @@ def _extract_stage_metrics(
     ds_gate_status = str(diag_rows[0].get("ecotype_biological_gate_status") or "").strip() if diag_rows else ""
     ds_stream_b_k = str(diag_rows[0].get("stream_b_ecotype_k") or "").strip() if diag_rows else ""
     ds_stream_ab_ari = str(diag_rows[0].get("stream_ab_ari") or "").strip() if diag_rows else ""
+    has_bio_allop = any(_is_truthy(dr.get("is_verified_biological_allopatry")) for dr in diag_rows)
     rank_calls = "; ".join(
         f"{dr.get('candidate_lineage', '')}:{dr.get('recommended_rank', '')}"
         for dr in diag_rows if str(dr.get("candidate_lineage") or "").strip()
@@ -417,6 +418,7 @@ def _extract_stage_metrics(
         "ecotype_biological_gate_status": ds_gate_status,
         "stream_b_ecotype_k": ds_stream_b_k,
         "stream_ab_ari": ds_stream_ab_ari,
+        "has_verified_biological_allopatry": has_bio_allop,
         "lineage_rank_calls": rank_calls,
         "n_confirmed_species": _count_sub("Confirmed_Species"),
         "n_confirmed_type_control": _count_sub("Confirmed_Type_Control", pool=focal_rows if focal_rows else eval_rows),

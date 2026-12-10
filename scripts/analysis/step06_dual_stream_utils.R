@@ -250,6 +250,14 @@ build_step06_stream_a_hypotheses_r <- function(
     add_family("heterotypic_basionym", bs_lbl)
   }
 
+  # 4. Recognized infraspecific taxa (>= 2 biological replicates per variety/subspecies)
+  if ("infraspecific_taxon" %in% names(sub_df)) {
+    iv <- trimws(as.character(sub_df$infraspecific_taxon))
+    iv[is.na(iv) | toupper(iv) %in% c("", "NA", "NAN", "NONE", "NULL", "UNKNOWN")] <- ""
+    iv_clean <- gsub("[^A-Za-z0-9_]+", "_", iv); iv_clean <- gsub("^_+|_+$", "", iv_clean)
+    add_family("recognized_infraspecific", ifelse(nzchar(iv_clean), paste0("Infra_", iv_clean), ""))
+  }
+
   if (length(rows_list) == 0L || !nzchar(out_csv)) return("")
   out_df <- do.call(rbind, rows_list)
   dir.create(dirname(out_csv), recursive = TRUE, showWarnings = FALSE)

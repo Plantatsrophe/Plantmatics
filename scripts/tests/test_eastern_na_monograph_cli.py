@@ -200,8 +200,8 @@ class TestEasternNAMonographCLI(unittest.TestCase):
             self.assertIn(parent_id, manifest_path.read_text(encoding="utf-8"))
             with open(master_csv, "r", encoding="utf-8", newline="") as fh:
                 reader = csv.DictReader(fh); fields = reader.fieldnames or []
-                self.assertEqual((len(fields), len(set(fields))), (32, 32))
-                for col in ("parent_run_id", "species_standardized", "n_phase_a_evicted", "n_stage2_evicted", "n_ambiguous_quarantined", "n_inbound_reassigned", "median_coalescent_gdi", "public_backbone_clade", "n_tier0_abstained", "stream_b_ecotype_k", "stream_ab_ari", "ecotype_biological_gate_status", "primary_verdict"):
+                self.assertEqual((len(fields), len(set(fields))), (35, 35))
+                for col in ("parent_run_id", "species_standardized", "n_phase_a_evicted", "n_stage2_evicted", "n_ambiguous_quarantined", "n_inbound_reassigned", "median_coalescent_gdi", "public_backbone_clade", "n_tier0_abstained", "stream_b_ecotype_k", "stream_ab_ari", "ecotype_biological_gate_status", "n_stage6b_confirmed_varieties", "stage6b_confirmed_taxa", "n_stage6b_pending_varieties", "primary_verdict"):
                     self.assertIn(col, fields)
                 self.assertGreaterEqual(len(list(reader)), 2)
             for md_file in parent_dir.rglob("*.md"):
@@ -473,6 +473,20 @@ class TestEasternNAMonographCLI(unittest.TestCase):
                 self.assertEqual(m_rpc.call_args[0][1]["script_path"], "scripts/morphometrics/03_fourier_extractor.R")
                 self.assertEqual(m_rpc.call_args[0][1]["cli_args"], ["--seed", "42"])
             self.assertFalse(Path(sock_p).exists(), "Warm-R daemon must unlink its Unix socket on clean shutdown")
+
+            from scripts.pipeline.step07_monograph_verdict_utils import reconcile_monograph_species_verdict, summarize_species_stage6b_varieties
+            s6d = tp / "s6_paupercula"; (s6d / "outputs" / "reports").mkdir(parents=True)
+            pd.DataFrame([
+                {"parent_species": "Packera paupercula", "concept_id": "p__sav", "canonical_concept": "Packera paupercula var. savannarum", "recommended_packera_var_name": "Packera paupercula var. savannarum", "current_taxonomic_status": "Currently_Recognized_Variety", "publication_year": 2006, "taxonomic_verdict": "Retain_Recognized_Variety"},
+                {"parent_species": "Packera paupercula", "concept_id": "p__app", "canonical_concept": "Packera paupercula var. appalachiana", "recommended_packera_var_name": "Packera paupercula var. appalachiana", "current_taxonomic_status": "Currently_Recognized_Variety", "publication_year": 2006, "taxonomic_verdict": "Retain_Recognized_Variety_Pending_Evidence"},
+            ]).to_csv(s6d / "outputs" / "reports" / "historical_infraspecific_audit.csv", index=False)
+            s6b_s = summarize_species_stage6b_varieties(s6d)
+            self.assertEqual((s6b_s["n_stage6b_confirmed_varieties"], s6b_s["n_stage6b_pending_varieties"]), (1, 1))
+            v_conf = reconcile_monograph_species_verdict(sweep_ran=True, s3={}, s6={"ecotype_biological_gate_status": "Facultative_Edaphic_Breadth_or_Plasticity"}, s6b=s6b_s, n_clean=500, n_eco_s3=0)
+            v_pend = reconcile_monograph_species_verdict(sweep_ran=True, s3={}, s6={"ecotype_biological_gate_status": "Facultative_Edaphic_Breadth_or_Plasticity"}, s6b={"n_stage6b_confirmed_varieties": 0, "n_stage6b_pending_varieties": 1}, n_clean=500, n_eco_s3=0)
+            v_k1 = reconcile_monograph_species_verdict(sweep_ran=True, s3={}, s6={"ecotype_biological_gate_status": "Facultative_Edaphic_Breadth_or_Plasticity"}, s6b={"n_stage6b_confirmed_varieties": 0, "n_stage6b_pending_varieties": 0}, n_clean=500, n_eco_s3=0)
+            v_disj = reconcile_monograph_species_verdict(sweep_ran=True, s3={}, s6={"lineage_rank_calls": "Western_South_Central_Plains_Disjunct:Formal_Subspecies_or_Variety", "has_verified_biological_allopatry": True}, s6b={"n_stage6b_confirmed_varieties": 0, "n_stage6b_pending_varieties": 0}, n_clean=274, n_eco_s3=0)
+            self.assertEqual((v_conf, v_pend, v_k1, v_disj), ("Confirmed infraspecific varieties (Stage 6B)", "Recognized varieties retained (pending additional evidence)", "Facultative edaphic breadth (organismally cohesive, K = 1)", "Intraspecific ecotypic substructure + allopatric disjunction"))
 
 
 if __name__ == "__main__":

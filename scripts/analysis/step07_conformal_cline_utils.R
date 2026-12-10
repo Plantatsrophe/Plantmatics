@@ -215,8 +215,10 @@ test_regime_aware_non_clinal_step_r <- function(
   use_allopatric_reg <- if (!is.null(is_allopatric_barrier) && !is.na(is_allopatric_barrier)) isTRUE(as.logical(is_allopatric_barrier)) else (is.finite(gap_km) && gap_km >= 150.0)
   if (!use_allopatric_reg) {
     # Regime A (Contiguous / Parapatric): Spatial polynomial + macroclimate partial ANCOVA with Freedman-Lane deme permutation
+    # Cap localized small-N minority endemics (< 40 sheets or < 15 demes) to linear covariates so a quadratic surface does not absorb genuine enclave signal
     Z_use <- Z_lin
-    if (!is.null(z_lat) && !is.null(z_lon) && length(u_dm) >= 15L) {
+    n_min_grp <- min(sum(g == 0L), sum(g == 1L)); n_min_dm <- min(n_dm_0, n_dm_1)
+    if (!is.null(z_lat) && !is.null(z_lon) && length(u_dm) >= 15L && n_min_grp >= 40L && n_min_dm >= 15L) {
       Z_q <- cbind(lat2 = z_lat^2 - mean(z_lat^2), lon2 = z_lon^2 - mean(z_lon^2), latlon = z_lat * z_lon)
       if (ncol(Z_lin) + ncol(Z_q) <= max(2L, floor(length(u_dm) / 2.5))) Z_use <- cbind(Z_lin, Z_q)
     }
@@ -259,10 +261,13 @@ test_regime_aware_non_clinal_step_r <- function(
   # Regime B (Wide Allopatric Disjunction >= 150 km; Cadena & Zapata 2021):
   # Project (lat, lon) onto the 1D inter-lineage centroid axis to prevent collinear (lat, lon) cancellation,
   # estimate ridge-stabilized pooled within-lineage gradient beta_within, and test same-direction excess step
-  cos_m <- cos(mean(lat) * pi / 180.0)
-  dx_c <- (mean(lon[g == 1L]) - mean(lon[g == 0L])) * cos_m; dy_c <- mean(lat[g == 1L]) - mean(lat[g == 0L])
+  cos_m <- cos(mean(lat_v) * pi / 180.0)
+  dx_c <- (mean(lon_v[g == 1L]) - mean(lon_v[g == 0L])) * cos_m; dy_c <- mean(lat_v[g == 1L]) - mean(lat_v[g == 0L])
   nrm_c <- sqrt(dx_c^2 + dy_c^2)
-  s_geo <- if (is.finite(nrm_c) && nrm_c > 1e-8) sc_safe(((lon - mean(lon)) * cos_m * dx_c + (lat - mean(lat)) * dy_c) / nrm_c) else NULL
+  s_geo <- if (is.finite(nrm_c) && nrm_c > 1e-8) {
+    v_sg <- ((lon_v - mean(lon_v)) * cos_m * dx_c + (lat_v - mean(lat_v)) * dy_c) / nrm_c
+    sd_sg <- stats::sd(v_sg); if (is.finite(sd_sg) && sd_sg > 1e-6) (v_sg - mean(v_sg)) / sd_sg else NULL
+  } else NULL
   Z_b <- do.call(cbind, Filter(Negate(is.null), list(s_geo = s_geo, elev = z_el, bio1 = z_b1, bio12 = z_b12)))
   if (is.null(Z_b) || ncol(Z_b) == 0L) Z_b <- Z_lin
   Z_w <- Z_b; y_w <- y
@@ -395,10 +400,15 @@ deme_blocked_perm_test_2group_r <- function(vals, grp_bin, deme_ids, is_circular
 evaluate_stage06_pairwise_conformal_cline_r <- function(df, tr_idx, lineage_vec, valid_lin, oof_mat_tr, mdl_full, X_all_s, lat_v, lon_v, blk_v, seed = 42L) {
   G <- length(valid_lin)
   conf_res <- compute_mondrian_conformal_separation_r(oof_mat_tr, lineage_vec[tr_idx], classes = valid_lin, alpha = 0.10)
+  conf_res_a20 <- compute_mondrian_conformal_separation_r(oof_mat_tr, lineage_vec[tr_idx], classes = valid_lin, alpha = 0.20)
   dm_tr <- build_15km_deme_ids_s07(df, tr_idx)
   el_tr <- if ("elevation_m" %in% names(df)) suppressWarnings(as.numeric(df$elevation_m[tr_idx])) else NULL
   b1_tr <- if ("bio1_temp_mean" %in% names(df)) suppressWarnings(as.numeric(df$bio1_temp_mean[tr_idx])) else if ("bio1" %in% names(df)) suppressWarnings(as.numeric(df$bio1[tr_idx])) else NULL
   b12_tr <- if ("bio12_precip_annual" %in% names(df)) suppressWarnings(as.numeric(df$bio12_precip_annual[tr_idx])) else if ("bio12" %in% names(df)) suppressWarnings(as.numeric(df$bio12[tr_idx])) else NULL
+  focal_sp_cl <- if ("species_standardized" %in% names(df)) {
+    sp_c <- trimws(as.character(df$species_standardized)); sp_c <- sp_c[!is.na(sp_c) & nzchar(sp_c)]
+    if (length(sp_c) > 0L) names(sort(table(sp_c), decreasing = TRUE))[1L] else ""
+  } else ""
   pair_rows <- list()
   for (pr in utils::combn(valid_lin, 2L, simplify = FALSE)) {
     ga <- pr[1L]; gb <- pr[2L]
@@ -416,38 +426,43 @@ evaluate_stage06_pairwise_conformal_cline_r <- function(df, tr_idx, lineage_vec,
       qa <- stats::quantile(z_a, c(0.25, 0.75), na.rm = TRUE); qb <- stats::quantile(z_b, c(0.25, 0.75), na.rm = TRUE)
       isTRUE(qa[1L] > qb[2L] || qb[1L] > qa[2L])
     } else FALSE
+    zj50 <- compute_zapata_jimenez_multivar_tolerance_r(z_ab, g_ab, ga, gb, beta = 0.50, gamma = 0.95)
     zj75 <- compute_zapata_jimenez_multivar_tolerance_r(z_ab, g_ab, ga, gb, beta = 0.75, gamma = 0.95)
     zj85 <- compute_zapata_jimenez_multivar_tolerance_r(z_ab, g_ab, ga, gb, beta = 0.85, gamma = 0.95)
     dm_p <- deme_blocked_perm_test_2group_r(z_ab, as.integer(g_ab == gb), dm_tr[loc_ab], is_circular = FALSE, n_perm = 199L, seed = seed)
-    allo_ab <- if (exists("evaluate_biological_allopatry_barrier_r", mode = "function")) tryCatch(evaluate_biological_allopatry_barrier_r(lat_v[ia], lon_v[ia], lat_v[ib], lon_v[ib]), error = function(e) NULL) else NULL
+    allo_ab <- if (exists("evaluate_biological_allopatry_barrier_r", mode = "function")) {
+      tryCatch(evaluate_biological_allopatry_barrier_r(cbind(lon_v[ia], lat_v[ia]), cbind(lon_v[ib], lat_v[ib]), focal_taxon = focal_sp_cl, env_a = df[ia, , drop = FALSE], env_b = df[ib, , drop = FALSE]), error = function(e) NULL)
+    } else NULL
     cl_r <- test_regime_aware_non_clinal_step_r(z_ab, as.integer(g_ab == gb), lat_v[tr_idx[loc_ab]], lon_v[tr_idx[loc_ab]], elev = if (!is.null(el_tr)) el_tr[loc_ab] else NULL, bio1 = if (!is.null(b1_tr)) b1_tr[loc_ab] else NULL, bio12 = if (!is.null(b12_tr)) b12_tr[loc_ab] else NULL, deme_ids = dm_tr[loc_ab], n_perm = 199L, seed = seed, is_allopatric_barrier = if (!is.null(allo_ab)) isTRUE(allo_ab$is_verified_biological_allopatry) else NULL)
     pw_conf <- if (ga %in% rownames(conf_res$pairwise_overlap) && gb %in% colnames(conf_res$pairwise_overlap) && is.finite(conf_res$pairwise_overlap[ga, gb])) round(1.0 - conf_res$pairwise_overlap[ga, gb], 4) else NA_real_
+    pw_conf_a20 <- if (ga %in% rownames(conf_res_a20$pairwise_overlap) && gb %in% colnames(conf_res_a20$pairwise_overlap) && is.finite(conf_res_a20$pairwise_overlap[ga, gb])) round(1.0 - conf_res_a20$pairwise_overlap[ga, gb], 4) else NA_real_
     pair_rows[[length(pair_rows) + 1L]] <- data.frame(
       lineage_a = ga, lineage_b = gb, n_a = length(ia), n_b = length(ib),
       mahalanobis_d = round(sqrt(d2_bc), 3), pairwise_oof_acc = round(pw_oof, 4),
-      conformal_singleton_sep_rate = pw_conf, iqr_non_overlap = isTRUE(iqr_sep),
-      zj_multivar_tol_sep = zj75$tol_sep_margin, zj_tol_sep_85 = zj85$tol_sep_margin,
+      conformal_singleton_sep_rate = pw_conf, conformal_singleton_sep_rate_a20 = pw_conf_a20, iqr_non_overlap = isTRUE(iqr_sep),
+      zj_tol_sep_50 = zj50$tol_sep_margin, zj_multivar_tol_sep = zj75$tol_sep_margin, zj_tol_sep_85 = zj85$tol_sep_margin,
       morph_deme_perm_p = if (is.finite(dm_p)) round(dm_p, 4) else NA_real_,
       non_clinal_step_p = cl_r$non_clinal_step_p, partial_lineage_eta2 = cl_r$partial_lineage_eta2,
       non_clinal_pass = isTRUE(cl_r$non_clinal_pass), cline_regime = cl_r$cline_regime,
       stringsAsFactors = FALSE
     )
   }
-  list(conf_res = conf_res, pair_df = do.call(rbind, pair_rows))
+  list(conf_res = conf_res, conf_res_a20 = conf_res_a20, pair_df = do.call(rbind, pair_rows))
 }
 
 extract_lineage_conformal_gate_metrics_r <- function(g, ss_lin, oof_res, pw_sub, above_chance_morph) {
   rec_g <- if (g %in% names(oof_res$recall_by_lin)) as.numeric(oof_res$recall_by_lin[g]) else NA_real_
   sing_g <- if (!is.null(oof_res$conformal_singleton_by_lin) && (g %in% names(oof_res$conformal_singleton_by_lin))) as.numeric(oof_res$conformal_singleton_by_lin[g]) else rec_g
+  sing_a20 <- if (!is.null(oof_res$conformal_singleton_by_lin_a20) && (g %in% names(oof_res$conformal_singleton_by_lin_a20))) as.numeric(oof_res$conformal_singleton_by_lin_a20[g]) else sing_g
   pw_vs_ss <- if (nrow(pw_sub) > 0L && nzchar(ss_lin) && g != ss_lin) pw_sub[pw_sub$lineage_a == ss_lin | pw_sub$lineage_b == ss_lin, , drop = FALSE] else pw_sub
   pw_use <- if (nrow(pw_vs_ss) > 0L) pw_vs_ss else pw_sub
   get_min <- function(col) if (nrow(pw_use) > 0L && col %in% names(pw_use) && any(is.finite(pw_use[[col]]))) min(pw_use[[col]], na.rm = TRUE) else NA_real_
   get_max <- function(col) if (nrow(pw_use) > 0L && col %in% names(pw_use) && any(is.finite(pw_use[[col]]))) max(pw_use[[col]], na.rm = TRUE) else NA_real_
-  zj75 <- get_min("zj_multivar_tol_sep"); zj85 <- get_min("zj_tol_sep_85")
+  zj50 <- get_min("zj_tol_sep_50"); zj75 <- get_min("zj_multivar_tol_sep"); zj85 <- get_min("zj_tol_sep_85")
   dm_p <- get_max("morph_deme_perm_p"); cl_p <- get_max("non_clinal_step_p"); cl_e <- get_min("partial_lineage_eta2")
   cl_ok <- if (nrow(pw_use) > 0L && "non_clinal_pass" %in% names(pw_use)) all(pw_use$non_clinal_pass %in% TRUE) else TRUE
   dm_ok <- !is.finite(dm_p) || (dm_p < 0.05)
-  p_var <- isTRUE(above_chance_morph && dm_ok && cl_ok && ((is.finite(sing_g) && sing_g >= 0.70) || (is.finite(zj75) && zj75 > 0.0 && is.finite(sing_g) && sing_g >= 0.60)))
-  p_sp <- isTRUE(above_chance_morph && dm_ok && cl_ok && ((is.finite(sing_g) && sing_g >= 0.85) || (is.finite(zj85) && zj85 > 0.0 && is.finite(sing_g) && sing_g >= 0.70)))
-  list(rec_g = rec_g, sing_g = sing_g, zj75 = zj75, zj85 = zj85, dm_p = dm_p, cl_p = cl_p, cl_e = cl_e, cl_ok = cl_ok, pass_var = p_var, pass_sp = p_sp)
+  p_var <- isTRUE(above_chance_morph && dm_ok && cl_ok && ((is.finite(sing_a20) && sing_a20 >= 0.60) || (is.finite(zj50) && zj50 > 0.0 && is.finite(sing_a20) && sing_a20 >= 0.50)))
+  p_sp <- isTRUE(above_chance_morph && dm_ok && cl_ok && ((is.finite(sing_g) && sing_g >= 0.85) || (is.finite(zj75) && zj75 > 0.0 && is.finite(sing_g) && sing_g >= 0.70)))
+  list(rec_g = rec_g, sing_g = sing_g, sing_a20 = sing_a20, zj50 = zj50, zj75 = zj75, zj85 = zj85, dm_p = dm_p, cl_p = cl_p, cl_e = cl_e, cl_ok = cl_ok, pass_var = p_var, pass_sp = p_sp)
 }

@@ -290,8 +290,27 @@ merge_plastic_gmm_components_ridgeline <- function(
       Sk + diag(0.02 * mean(diag(as.matrix(Sk))) + 1e-4, nrow = p, ncol = p)
     })
     best_pair <- NULL; best_ratio <- -1.0
+    use_fisher_1d <- (p > 4L) || (isTRUE(intraspecific_mode) && p >= 3L)
     for (a in seq_len(G_c - 1L)) for (b in (a + 1L):G_c) {
-      rl <- .compute_ridgeline_valley_ratio(pis_c[a], mus_c[[a]], Sigs_c[[a]], pis_c[b], mus_c[[b]], Sigs_c[[b]])
+      if (use_fisher_1d) {
+        w_pa <- pis_c[a] / max(pis_c[a] + pis_c[b], 1e-12); w_pb <- 1.0 - w_pa
+        S_pl <- w_pa * Sigs_c[[a]] + w_pb * Sigs_c[[b]]
+        S_pl <- S_pl + diag(0.05 * max(mean(diag(as.matrix(S_pl))), 1e-4), nrow = p, ncol = p)
+        d_mu <- mus_c[[b]] - mus_c[[a]]
+        w_dir <- tryCatch(as.numeric(solve(S_pl, d_mu)), error = function(e) d_mu)
+        w_nrm <- sqrt(sum(w_dir * w_dir))
+        if (is.finite(w_nrm) && w_nrm > 1e-10) {
+          w_dir <- w_dir / w_nrm
+          ma_1 <- sum(w_dir * mus_c[[a]]); mb_1 <- sum(w_dir * mus_c[[b]])
+          va_1 <- max(1e-6, as.numeric(t(w_dir) %*% Sigs_c[[a]] %*% w_dir))
+          vb_1 <- max(1e-6, as.numeric(t(w_dir) %*% Sigs_c[[b]] %*% w_dir))
+          rl <- .compute_ridgeline_valley_ratio(pis_c[a], ma_1, matrix(va_1, 1L, 1L), pis_c[b], mb_1, matrix(vb_1, 1L, 1L))
+        } else {
+          rl <- list(n_modes = 1L, ridge_ratio = 1.0)
+        }
+      } else {
+        rl <- .compute_ridgeline_valley_ratio(pis_c[a], mus_c[[a]], Sigs_c[[a]], pis_c[b], mus_c[[b]], Sigs_c[[b]])
+      }
       rr_ab <- as.numeric(rl$ridge_ratio)
       if (((as.integer(rl$n_modes) <= 1L) || (rr_ab >= ridge_thr)) && (rr_ab > best_ratio)) {
         best_ratio <- rr_ab; best_pair <- c(a, b)

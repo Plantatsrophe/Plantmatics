@@ -81,13 +81,18 @@ render_infraspecific_resurrection_png <- function(df, audit_df, res_list, key_al
   sp_vs <- c("Resurrect_as_Distinct_Species", "Elevate_to_Distinct_Species")
   var_vs <- c("Retain_Recognized_Variety", "Resurrect_as_Valid_Variety", "Recognize_Valid_Variety")
   pend_vs <- c("Retain_Recognized_Variety_Pending_Evidence")
+  .pick_conf_s06b <- function(tbl, idx, is_sp) {
+    c20 <- if (!is_sp && "conformal_singleton_sep_rate_a20" %in% names(tbl)) suppressWarnings(as.numeric(tbl$conformal_singleton_sep_rate_a20[idx])) else NA_real_
+    c10 <- if ("conformal_singleton_sep_rate" %in% names(tbl)) suppressWarnings(as.numeric(tbl$conformal_singleton_sep_rate[idx])) else NA_real_
+    if (is.finite(c20)) list(val = c20, alpha_lbl = "\u03b1=0.20") else if (is.finite(c10)) list(val = c10, alpha_lbl = "\u03b1=0.10") else list(val = NA_real_, alpha_lbl = "")
+  }
   v_rk <- ifelse(audit_df$taxonomic_verdict[eval_idx] %in% sp_vs, 4L,
                  ifelse(audit_df$taxonomic_verdict[eval_idx] %in% var_vs, 3L,
                         ifelse(audit_df$taxonomic_verdict[eval_idx] %in% pend_vs, 2L, 1L)))
-  m_tie <- if ("conformal_singleton_sep_rate" %in% names(audit_df)) {
-    cv <- suppressWarnings(as.numeric(audit_df$conformal_singleton_sep_rate[eval_idx]))
-    ifelse(is.finite(cv), cv, audit_df$min_group_oof_recall[eval_idx])
-  } else audit_df$min_group_oof_recall[eval_idx]
+  m_tie <- vapply(eval_idx, function(ii) {
+    pk <- .pick_conf_s06b(audit_df, ii, as.character(audit_df$taxonomic_verdict[ii]) %in% sp_vs)
+    if (is.finite(pk$val)) pk$val else as.numeric(audit_df$min_group_oof_recall[ii])
+  }, numeric(1))
   eval_ord <- eval_idx[order(-v_rk, -m_tie, -audit_df$min_group_oof_recall[eval_idx], -audit_df$n_cand_anchors[eval_idx])]
   sub_a <- utils::head(audit_df[eval_ord, , drop = FALSE], 8L)
 
@@ -111,7 +116,8 @@ render_infraspecific_resurrection_png <- function(df, audit_df, res_list, key_al
       dfa_dens <- dfa[dfa$group != pctx$unass_key, , drop = FALSE]
       med_ss <- stats::median(dfa_dens$score[dfa_dens$group == pctx$aut_key], na.rm = TRUE)
       med_cd <- stats::median(dfa_dens$score[dfa_dens$group == pctx$lead_key], na.rm = TRUE)
-      lead_conf <- if ("conformal_singleton_sep_rate" %in% names(audit_df)) suppressWarnings(as.numeric(audit_df$conformal_singleton_sep_rate[lead_i])) else NA_real_
+      lead_pk <- .pick_conf_s06b(audit_df, lead_i, as.character(audit_df$taxonomic_verdict[lead_i]) %in% sp_vs)
+      lead_conf <- lead_pk$val
       verd_short <- switch(
         as.character(audit_df$taxonomic_verdict[lead_i]),
         Elevate_to_Distinct_Species = "Elevate to Species",
@@ -125,7 +131,7 @@ render_infraspecific_resurrection_png <- function(df, audit_df, res_list, key_al
         Data_Deficient_Maintain_Current_Status = "Data Deficient (Maintain Status)",
         "Data Deficient"
       )
-      stat_sfx <- if (is.finite(lead_conf)) sprintf(" | Conformal = %.1f%% | OOF = %.1f%% (%s)", 100.0 * lead_conf, 100.0 * audit_df$min_group_oof_recall[lead_i], verd_short) else sprintf(" | Min OOF Recall = %.1f%% (%s)", 100.0 * audit_df$min_group_oof_recall[lead_i], verd_short)
+      stat_sfx <- if (is.finite(lead_conf)) sprintf(" | Conformal (%s) = %.1f%% | OOF = %.1f%% (%s)", lead_pk$alpha_lbl, 100.0 * lead_conf, 100.0 * audit_df$min_group_oof_recall[lead_i], verd_short) else sprintf(" | Min OOF Recall = %.1f%% (%s)", 100.0 * audit_df$min_group_oof_recall[lead_i], verd_short)
       sub_a_pm <- sprintf('paste("Lead: ", %s)', .infra_icn_plotmath_str_s06b(pctx$lead_key, suffix = stat_sfx, bold = FALSE))
       sub_a_expr <- tryCatch(parse(text = sub_a_pm)[[1L]], error = function(e) paste0("Lead: ", pctx$lead_key, stat_sfx))
 
@@ -270,7 +276,8 @@ render_infraspecific_resurrection_png <- function(df, audit_df, res_list, key_al
     bg_sup <- if (is.finite(sub_a$ecoregion_sorting_purity[ri])) sub_a$ecoregion_sorting_purity[ri] else NA_real_
     ph_sup <- if (is.finite(sub_a$abs_delta_hopkins_doy[ri])) min(1.0, sub_a$abs_delta_hopkins_doy[ri] / 21.0) else NA_real_
     gn_sup <- if (isTRUE(sub_a$has_cytotype_barrier[ri])) 1.0 else if (is.finite(sub_a$median_coalescent_gdi[ri])) sub_a$median_coalescent_gdi[ri] else NA_real_
-    m_sup <- if ("conformal_singleton_sep_rate" %in% names(sub_a) && is.finite(suppressWarnings(as.numeric(sub_a$conformal_singleton_sep_rate[ri])))) suppressWarnings(as.numeric(sub_a$conformal_singleton_sep_rate[ri])) else sub_a$min_group_oof_recall[ri]
+    pk_ri <- .pick_conf_s06b(sub_a, ri, v_str %in% sp_vs)
+    m_sup <- if (is.finite(pk_ri$val)) pk_ri$val else sub_a$min_group_oof_recall[ri]
     vals <- c(m_sup, ed_sup, bg_sup, ph_sup, gn_sup)
     for (si in seq_along(st_nms)) {
       vv_s <- vals[si]; t_col <- if (!is.finite(vv_s)) "#64748B" else if (vv_s <= 0.50) "#FFFFFF" else "#0F172A"
@@ -287,7 +294,7 @@ render_infraspecific_resurrection_png <- function(df, audit_df, res_list, key_al
     ggplot2::scale_color_identity() +
     ggplot2::scale_fill_viridis_c(option = "cividis", limits = c(0.0, 1.0), breaks = c(0.0, 0.5, 1.0), labels = c("0%", "50%", "100%"), na.value = "#F1F5F9", name = "Support", guide = ggplot2::guide_colorbar(title.position = "top", title.hjust = 0.5, barwidth = grid::unit(3.2, "cm"), barheight = grid::unit(0.32, "cm"))) +
     ggplot2::scale_y_discrete(labels = y_expr_map, expand = ggplot2::expansion(add = y_exp_pad)) + ggplot2::scale_x_discrete(expand = c(0.02, 0.02)) +
-    ggplot2::labs(title = "D. Infraspecific & Basionym Audit Scorecard", subtitle = "Conformal & non-clinal morph gate + eco/biogeo cohesion + RI", x = NULL, y = NULL) +
+    ggplot2::labs(title = "D. Infraspecific & Basionym Audit Scorecard", subtitle = "Rank-stratified conformal (\u03b1=0.20 var / 0.10 sp) & non-clinal morph + eco/RI", x = NULL, y = NULL) +
     theme_packera_pub(base_size = 10.4) +
     ggplot2::theme(panel.border = ggplot2::element_blank(), panel.grid = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank(), axis.text.x = ggplot2::element_text(angle = 18, hjust = 1, size = 9.1), axis.text.y = ggplot2::element_text(size = 9.0, color = "#0F172A"))
 
