@@ -99,6 +99,7 @@ scripts = [
     "scripts/morphometrics/04_gmm_morphotools.R", "scripts/morphometrics/authority_weighting_utils.R",
     "scripts/analysis/05_multimodal_spatial_rf.R", "scripts/analysis/06_genomic_phylogenomics.R",
     "scripts/analysis/07_triage_dashboard_synthesis.R", "scripts/analysis/taxon_complex_discovery_utils.R",
+    "scripts/pipeline/preflight_cohort.py", "scripts/pipeline/preflight_cohort_helpers.py", "install_r_packages.R",
 ]
 
 missing = [s for s in scripts if not Path(s).exists()]
@@ -138,10 +139,10 @@ s07 = read_globs("scripts/analysis/*07*.R", "scripts/analysis/genomic_triage_uti
 s_comp = read_globs("scripts/analysis/taxon_complex_discovery_utils.R", "scripts/analysis/step07_complex_affinity_utils.R")
 
 checks = [
-    ("db.py defines schema, WAL mode, tables, and master view", "v_integrative_triage_master" in s_db and "PRAGMA journal_mode = WAL" in s_db),
+    ("db.py defines schema, WAL mode, tables, master view & Python CTE pushdown", "v_integrative_triage_master" in s_db and "PRAGMA journal_mode = WAL" in s_db and "build_run_scoped_master_view_sql_py" in s_db),
     ("db_schema_step02_rebuild enforces canonical 26/83/27 Tier-A rebuild", "_rebuild_tier_a_step02_tables_if_needed" in s_db),
     ("db_schema_master_view_a projects direct om.* petiole columns", "om.petiole_length_mm" in s_db and "om.petiole_to_blade_ratio" in s_db),
-    ("db_utils.R exposes R connection and master view helpers", "v_integrative_triage_master" in s_db_r and "RSQLite::SQLite()" in s_db_r),
+    ("db_utils.R exposes R connection, dynamic genus & master view helpers", "v_integrative_triage_master" in s_db_r and "RSQLite::SQLite()" in s_db_r and "resolve_target_genus_r" in s_db_r),
     ("db_utils.R provides type edaphic z-score handling", "type_edaphic_z_score" in s_db_r),
     ("01 parses determiner tier with collector isolation & duplicate guard", "_should_fallback_to_collector" in s_harv and "exsiccatae_taxonomic_conflict" in s_harv),
     ("01 defines nomenclatural type hierarchy, subranks & cascading priority", "PRIMARY_TYPE_STATUSES" in s_harv and "classify_nomenclatural_type_rank" in s_harv and "_type_rank" in s_harv),
@@ -160,7 +161,7 @@ checks = [
     ("04 equalizes class weights & exports sympatric Gold Bayes factors", ".balance_cda_class_weights" in s_auth and "cda_sympatric_bf_vs_given" in s04),
     ("04 enforces type-medoid shrinkage & type morphological control", "compute_type_specimen_morph_control" in s04 and ".identify_type_specimen_vec" in s_auth),
     ("05 uses 0 to 15 cm depth weighting, VIF pruning & spatial_block_cv_acc", "auto_vif" in s05 and "spatial_block_cv_acc" in s05),
-    ("05 supports Dual-Stream Potts-MRF ecology, Biological Allopatry, 5D hypervolumes, habitat-text audit & azonal exemption", "run_step05_dual_stream_analysis" in s05 and "discover_spatial_edaphic_mixture" in s05 and "run_nunes_pearson_biogeographic_null" in s05 and "evaluate_biological_allopatry_barrier_r" in s05 and "run_nd_hypervolume_niche_tests" in s05 and "parse_herbarium_habitat_text" in s05 and "AZONAL_POINT_MASS_EXEMPT_COLS" in s05),
+    ("05 supports Dual-Stream Potts-MRF ecology, Biological Allopatry, FNN kd-tree null, 5D hypervolumes, habitat-text audit & azonal exemption", "run_step05_dual_stream_analysis" in s05 and "discover_spatial_edaphic_mixture" in s05 and "run_nunes_pearson_biogeographic_null" in s05 and "FNN::get.knnx" in s05 and "evaluate_biological_allopatry_barrier_r" in s05 and "run_nd_hypervolume_niche_tests" in s05 and "parse_herbarium_habitat_text" in s05 and "AZONAL_POINT_MASS_EXEMPT_COLS" in s05),
     ("05 pools Spatial Block-CV RF posteriors and computes edaphic_z_score", "spatial_block_cv_acc" in s05 and "edaphic_z_score" in s05),
     ("05 derives locus classicus reference set & type_edaphic_z_score", "compute_type_locality_ecological_control" in s05 and "type_edaphic_z_score" in s05),
     ("05 enforces authority weight resolution & passive Bronze projection", "Passive_Projection_Bronze" in s05 and "authority_weight" in s05),
@@ -221,6 +222,6 @@ print("PASS: Docs clean and renumbered to Steps 01 to 07")
 
 Every modification to stage scripts or multi-stage orchestrators must also verify the runtime performance contracts codified in `.agents/rules/pipeline-performance.md`:
 
-1. **SQLite `EXPLAIN QUERY PLAN` Verification:** Confirm `scripts/tests/test_code_hygiene.py` passes live `EXPLAIN QUERY PLAN` checks verifying `idx_otu_morphometrics_run_species` on `otu_morphometrics` lookups and `idx_gla_run_cat` inside `build_run_scoped_master_view_sql()`, alongside `synchronous = NULL` on every active `RSQLite::SQLite()` connection.
+1. **SQLite `EXPLAIN QUERY PLAN` Verification:** Confirm `scripts/tests/test_code_hygiene.py` and `scripts/tests/test_sql_consolidation_and_migration.py` pass live `EXPLAIN QUERY PLAN` checks verifying `idx_otu_morphometrics_run_species` on `otu_morphometrics` lookups and `idx_gla_run_cat` inside both R `build_run_scoped_master_view_sql()` and Python `build_run_scoped_master_view_sql_py()`, alongside `synchronous = NULL` on every active `RSQLite::SQLite()` connection.
 2. **Per-Step Telemetry Inspection:** After any full or monograph run, inspect `step_timings` in `run_metadata.json` and `stage_timing_summary` in `monograph_run_manifest.json` to flag any stage duration regression before merging.
 3. **Warm-R Process and Cache Hygiene:** Confirm zero orphaned `r_stage_worker.R` processes remain after run termination (`pgrep -af r_stage_worker.R`) and verify derived speed caches stay isolated under gitignored `data/.pipeline_cache/` with two-tier purge coupling (`--purge-runs-only` versus `--purge-segments` or `--purge-caches`).
