@@ -251,7 +251,7 @@ filter_intraspecific_gdi_vec_r <- function(df, lin_vec, focal_taxon) {
     gdi_v[ext_m] <- NA_real_
   }
   fin_g <- which(is.finite(gdi_v) & !is.na(lin_vec))
-  if (length(fin_g) >= 2L && length(unique(lin_vec[fin_g])) >= 2L && (max(gdi_v[fin_g]) - min(gdi_v[fin_g])) < 1e-6) {
+  if (length(fin_g) >= 2L && (max(gdi_v[fin_g]) - min(gdi_v[fin_g])) < 1e-6) {
     co_v <- if ("coancestry_cluster" %in% names(df)) trimws(ifelse(is.na(df$coancestry_cluster), "", as.character(df$coancestry_cluster))) else rep("", n)
     co_tb <- table(co_v[fin_g][nzchar(co_v[fin_g])])
     if (sum(co_tb >= 2L) < 2L) gdi_v[fin_g] <- NA_real_

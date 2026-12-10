@@ -425,7 +425,7 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
     }
   }
   for (nc in c("hopkins_adjusted_doy", "hopkins_adjusted_doy_resid", "anthesis_dominance_weight", "allochronic_bimodality_delta_bic", "nearest_type_basionym_edaphic_z", "sensu_stricto_edaphic_z", "edaphic_schoener_d", "niche_bc_5d", "niche_sorensen_hv", "disjunction_gap_km", "lithic_outcrop_index", "summer_moisture_deficit_idx", "maritime_continentality_idx", "stream_a_nunes_p", "stream_b_potts_beta", "stream_b_nunes_p", "stream_ab_ari")) if (!(nc %in% names(vdf))) vdf[[nc]] <- rep(NA_real_, nrow(vdf))
-  for (cc in c("nearest_type_niche_basionym", "ecotype_regime", "ecotype_assignment_tier", "sensu_stricto_ecotype_regime", "biogeographic_sector", "habitat_text_class", "stream_a_bio_lineage", "stream_b_ecotype_regime", "stream_b_selected_vars", "ecotype_biological_gate_status")) if (!(cc %in% names(vdf))) vdf[[cc]] <- rep(NA_character_, nrow(vdf))
+  for (cc in c("nearest_type_niche_basionym", "ecotype_regime", "ecotype_assignment_tier", "sensu_stricto_ecotype_regime", "biogeographic_sector", "habitat_text_class", "stream_a_bio_lineage", "stream_a_partition_source", "stream_b_ecotype_regime", "stream_b_selected_vars", "ecotype_biological_gate_status")) if (!(cc %in% names(vdf))) vdf[[cc]] <- rep(NA_character_, nrow(vdf))
 
   exp_df <- if (all(c("decimalLatitude", "decimalLongitude") %in% names(vdf))) vdf[, setdiff(names(vdf), c("latitude", "longitude")), drop = FALSE] else vdf
   write_csv_atomic(exp_df, opts$output_flags, demo = dm)

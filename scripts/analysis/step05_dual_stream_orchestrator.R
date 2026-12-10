@@ -87,11 +87,15 @@ resolve_stream_a_bio_partitions <- function(df, env_dir = NULL, demo = FALSE, se
     if (!is.null(vp)) { bio_vec <- paste0("Genomic_", vp); bio_vec[is.na(vp)] <- NA_character_; bio_src <- "Step06_Genomic_Clade"; break }
   }
   # Priority 2: >= 200 km allopatric geographic disjunction (non-environmental)
-  if (identical(bio_src, "None_Single_Biological_Group") && "biogeographic_sector" %in% names(df)) {
-    sv <- trimws(ifelse(is.na(df$biogeographic_sector), "", as.character(df$biogeographic_sector)))
+  if (identical(bio_src, "None_Single_Biological_Group")) {
+    sv <- if ("biogeographic_sector" %in% names(df)) trimws(ifelse(is.na(df$biogeographic_sector), "", as.character(df$biogeographic_sector))) else rep("", n)
+    if (!any(nzchar(sv) & sv != "Continuous_Range") && exists("compute_geographic_disjunction_audit", mode = "function")) {
+      da <- tryCatch(compute_geographic_disjunction_audit(df), error = function(e) NULL)
+      if (!is.null(da) && length(da$sector_vec) == n) sv <- trimws(ifelse(is.na(da$sector_vec), "", as.character(da$sector_vec)))
+    }
     disj <- unique(sv[nzchar(sv) & sv != "Continuous_Range"])
     if (length(disj) >= 1L) {
-      sv_grp <- ifelse(sv %in% disj, sv, ifelse(nzchar(sv), "Primary_Contiguous_Sector", NA_character_))
+      sv_grp <- ifelse(sv %in% disj, sv, "Primary_Contiguous_Sector")
       vp <- .valid_part(sv_grp)
       if (!is.null(vp)) { bio_vec <- vp; bio_src <- "Allopatric_Disjunction_200km" }
     }
@@ -155,6 +159,7 @@ run_step05_dual_stream_analysis <- function(
   # Stream A: Confirmatory Biogeographic Null on strictly non-environmental biological partitions
   sa <- resolve_stream_a_bio_partitions(work_df, env_dir = env_dir, demo = demo, seed = seed)
   df$stream_a_bio_lineage <- sa$bio_lineage
+  df$stream_a_partition_source <- rep(sa$bio_source, n)
   df$stream_a_nunes_p <- rep(sa$nunes_p, n)
 
   is_intra <- isTRUE(intraspecific_mode) || (length(unique(stats::na.omit(df$species_standardized))) < 2L)

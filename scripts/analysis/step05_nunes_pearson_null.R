@@ -185,25 +185,41 @@ compute_deme_weighted_mahal_sep_r <- function(X, grp, coords_geo, deme_km = 10.0
   n <- nrow(xy_km); nm <- nrow(xy_m)
   ctr_o <- colMeans(xy_km)
   xy_c <- sweep(xy_km, 2L, ctr_o, "-")
-  ang <- stats::runif(1L, 0.0, 2.0 * pi)
-  ca <- cos(ang); sa <- sin(ang)
-  xy_rot <- cbind(xy_c[, 1L] * ca - xy_c[, 2L] * sa, xy_c[, 1L] * sa + xy_c[, 2L] * ca)
-  anchor_m <- xy_m[sample.int(nm, 1L), ]
-  xy_sh <- sweep(xy_rot, 2L, anchor_m, "+")
-  idx_nn <- vapply(seq_len(n), function(i) {
-    which.min((xy_m[, 1L] - xy_sh[i, 1L])^2 + (xy_m[, 2L] - xy_sh[i, 2L])^2)
-  }, integer(1))
-  X_m_z[idx_nn, , drop = FALSE]
+  # Nunes & Pearson (2017) rejection-sampled rigid-body translation/rotation inside terrestrial M
+  # Prevents ocean-edge nearest-neighbor clamping from creating degenerate zero-variance copies
+  best_idx <- NULL; best_sc <- -1.0
+  for (tr in seq_len(24L)) {
+    ang <- stats::runif(1L, 0.0, 2.0 * pi)
+    ca <- cos(ang); sa <- sin(ang)
+    xy_rot <- cbind(xy_c[, 1L] * ca - xy_c[, 2L] * sa, xy_c[, 1L] * sa + xy_c[, 2L] * ca)
+    anchor_m <- xy_m[sample.int(nm, 1L), ]
+    xy_sh <- sweep(xy_rot, 2L, anchor_m, "+")
+    idx_nn <- integer(n); d2_min <- numeric(n)
+    for (i in seq_len(n)) {
+      dd <- (xy_m[, 1L] - xy_sh[i, 1L])^2 + (xy_m[, 2L] - xy_sh[i, 2L])^2
+      j <- which.min(dd); idx_nn[i] <- j; d2_min[i] <- dd[j]
+    }
+    in_b <- mean(d2_min <= 45.0^2)
+    u_fr <- length(unique(idx_nn)) / max(1.0, min(as.numeric(n), as.numeric(nm)))
+    if (in_b >= 0.85 && u_fr >= 0.45) return(X_m_z[idx_nn, , drop = FALSE])
+    sc <- in_b + u_fr
+    if (sc > best_sc) { best_sc <- sc; best_idx <- idx_nn }
+  }
+  if (best_sc < 1.15) return(NULL)
+  X_m_z[best_idx, , drop = FALSE]
 }
 
-.np_refit_exploratory_sep <- function(X_b, K, coords_geo, deme_km) {
-  # Refit K-component clustering on null realization X_b to eliminate post-selection inflation
-  n <- nrow(X_b)
-  km <- tryCatch(stats::kmeans(X_b, centers = K, nstart = 8L, iter.max = 30L), error = function(e) NULL)
+.np_refit_exploratory_sep <- function(X_b, K, coords_geo, deme_km, min_sz = 3L) {
+  # Refit K-component clustering on unit-standardized null realization X_b with symmetric size floor
+  sds <- apply(X_b, 2L, stats::sd)
+  if (any(!is.finite(sds) | sds <= 1e-8)) return(0.0)
+  Xb_z <- sweep(sweep(X_b, 2L, colMeans(X_b), "-"), 2L, sds, "/")
+  km <- tryCatch(stats::kmeans(Xb_z, centers = K, nstart = 8L, iter.max = 30L), error = function(e) NULL)
   if (is.null(km)) return(0.0)
   tb <- table(km$cluster)
-  if (length(tb) < K || any(tb < 2L)) return(0.0)
-  compute_deme_weighted_mahal_sep_r(X_b, paste0("G", km$cluster), coords_geo, deme_km = deme_km)
+  eff_min <- max(3L, min(as.integer(min_sz), as.integer(floor(0.20 * nrow(Xb_z)))))
+  if (length(tb) < K || any(tb < eff_min)) return(0.0)
+  compute_deme_weighted_mahal_sep_r(Xb_z, paste0("G", km$cluster), coords_geo, deme_km = deme_km)
 }
 
 run_nunes_pearson_biogeographic_null <- function(
@@ -252,12 +268,15 @@ run_nunes_pearson_biogeographic_null <- function(
   # Attempt real Accessible-M quadrature extraction when env_dir + named raster columns exist
   use_real_m <- FALSE; xy_m <- NULL; X_m_z <- NULL
   if (!isTRUE(demo) && !is.null(env_dir) && nzchar(env_dir) && dir.exists(env_dir) && length(pcols) >= 2L && exists("sample_barve_m_from_quadrature_cache_r", mode = "function")) {
-    bm <- tryCatch(sample_barve_m_from_quadrature_cache_r(co, pcols, env_dir = env_dir, n_bg = max(600L, 4L * nrow(co)), seed = seed, demo = FALSE), error = function(e) NULL)
+    bm <- tryCatch(sample_barve_m_from_quadrature_cache_r(co, pcols, env_dir = env_dir, n_bg = max(1500L, 6L * nrow(co)), buffer_km = 300.0, seed = seed, demo = FALSE), error = function(e) NULL)
     if (!is.null(bm) && is.matrix(bm$X_bg) && nrow(bm$X_bg) >= max(40L, nrow(co)) && length(intersect(pcols, colnames(bm$X_bg))) >= max(2L, ceiling(0.60 * length(pcols)))) {
       sh <- intersect(pcols, colnames(bm$X_bg))
       idx_sh <- match(sh, pcols)
       xm <- bm$X_bg[, sh, drop = FALSE]
-      xm_z <- sweep(sweep(xm, 2L, mu_x[idx_sh], "-"), 2L, sd_x[idx_sh], "/")
+      pre_z <- all(abs(mu_x[idx_sh]) < 1e-4) && all(abs(sd_x[idx_sh] - 1.0) < 1e-4) && any(abs(colMeans(xm, na.rm = TRUE)) > 2.0 | apply(xm, 2L, stats::sd, na.rm = TRUE) > 5.0)
+      xm_mu <- if (pre_z) colMeans(xm, na.rm = TRUE) else mu_x[idx_sh]
+      xm_sd <- if (pre_z) pmax(apply(xm, 2L, stats::sd, na.rm = TRUE), 1e-8) else sd_x[idx_sh]
+      xm_z <- sweep(sweep(xm, 2L, xm_mu, "-"), 2L, xm_sd, "/")
       if (all(is.finite(xm_z))) {
         use_real_m <- TRUE
         xy_m <- .np_project_xy_km(bm$coords)
@@ -273,6 +292,7 @@ run_nunes_pearson_biogeographic_null <- function(
   }
   if (!use_real_m) t_obs_m <- t_obs
   gp_null <- .np_fit_unimodal_spatial_gp_null_params(Xo, xy_km)
+  min_sz_obs <- min(as.integer(table(go)))
 
   env_b <- suppressWarnings(as.integer(Sys.getenv("PLANTMATICS_NUNES_NULL_B", unset = Sys.getenv("PLANTMATICS_M_NULL_B", unset = ""))))
   B_n <- if (is.finite(env_b) && env_b >= 19L) max(19L, min(as.integer(B), env_b)) else max(39L, as.integer(B))
@@ -285,9 +305,10 @@ run_nunes_pearson_biogeographic_null <- function(
         g_bis <- .np_random_spatial_bisection_labels(xy_km, props)
         tb_bis <- compute_deme_weighted_mahal_sep_r(Xo, g_bis, co, deme_km = deme_km)
       }
-      X_rig <- if (use_real_m) .np_draw_rigid_body_m_matrix(xy_km, xy_m, X_m_z) else .np_draw_unimodal_gp_matrix(gp_null)
+      X_rig <- if (use_real_m) .np_draw_rigid_body_m_matrix(xy_km, xy_m, X_m_z) else NULL
+      if (is.null(X_rig)) X_rig <- .np_draw_unimodal_gp_matrix(gp_null)
       tb_rig <- if (identical(mode, "exploratory")) {
-        .np_refit_exploratory_sep(X_rig, K, co, deme_km = deme_km)
+        .np_refit_exploratory_sep(X_rig, K, co, deme_km = deme_km, min_sz = min_sz_obs)
       } else {
         compute_deme_weighted_mahal_sep_r(X_rig, go, co, deme_km = deme_km)
       }

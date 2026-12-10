@@ -28,9 +28,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 STREAM_B_SUBSTRATE_WHITELIST <- c(
   "outcrop_ler_10km", "ssurgo_disk_outcrop_prob", "ssurgo_disk_lithic_prob", "ssurgo_disk_hydric_prob",
-  "lithic_outcrop_index", "ssurgo_rock_outcrop_pct",
-  "log_dtb_abs_cm", "r_horizon_prob_250m", "solus_lithicdpt_q05_cm", "fine_bedrock_depth_cm",
-  "log_sedimentary_thickness_m", "pm_surficial_unconsolidated", "pm_macrostrat_basement",
+  "lithic_outcrop_index", "solus_lithicdpt_q05_cm", "fine_bedrock_depth_cm",
+  "log_dtb_abs_cm", "r_horizon_prob_250m", "log_sedimentary_thickness_m",
   "fine_soil_ph", "ilr_texture_1", "ilr_texture_2", "fine_soil_sand", "fine_soil_clay", "soil_silt_pct",
   "fine_soil_cec", "fine_cfvo_pct", "wetland_seepage_index", "log_soil_om", "ssurgo_aws_0_50cm",
   "log_ca_mg_molar", "soil_ultramafic_ni_cr_index", "soil_ca_pct", "soil_mg_pct",
@@ -106,7 +105,9 @@ discover_spatial_edaphic_mixture <- function(
   sub_tr <- df[idx_tr, , drop = FALSE]
   keep_num <- cand_cols[vapply(cand_cols, function(cc) {
     v <- suppressWarnings(as.numeric(sub_tr[[cc]])); f <- is.finite(v)
-    sum(f) >= max(10L, as.integer(0.50 * nrow(sub_tr))) && is.finite(stats::sd(v[f])) && stats::sd(v[f]) > 1e-8
+    if (sum(f) < max(10L, as.integer(0.50 * nrow(sub_tr)))) return(FALSE)
+    vf <- round(v[f], 4); tb <- table(vf)
+    is.finite(stats::sd(v[f])) && stats::sd(v[f]) > 1e-8 && length(tb) >= 4L && (max(tb) / length(vf)) <= 0.70
   }, logical(1))]
   if (length(keep_num) < 2L) return(fail_ret("Insufficient_Substrate_Predictors"))
 
@@ -182,7 +183,7 @@ discover_spatial_edaphic_mixture <- function(
       last_reason <- "Failed_Native_Anchor_Floor"; next
     }
     np_res <- run_nunes_pearson_biogeographic_null(
-      X_mat = X_sel, coords_geo = coords_tr, group_vec = paste0("C", cls),
+      X_mat = X_tr_raw[, sel_vars, drop = FALSE], coords_geo = coords_tr, group_vec = paste0("C", cls),
       env_dir = env_dir, pred_cols = sel_vars, mode = "exploratory",
       B = 59L, seed = seed + kg, deme_km = 10.0
     )

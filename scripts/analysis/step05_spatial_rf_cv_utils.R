@@ -398,7 +398,7 @@ compute_spatial_rf_mems <- function(df, env_vars, n_trees = 500, intraspecific_m
 
   clv <- levels(y_anc); oof_m <- matrix(NA_real_, nrow = n_anc, ncol = length(clv), dimnames = list(NULL, clv))
   oof_p <- rep(NA_character_, n_anc); oof_r <- rep(NA_character_, n_anc); psel <- is_post_selection_ecotype_groups(y_anc, intraspecific_mode, df)
-  is_famd_eco <- identical(attr(df_in, "ecotype_engine"), "FAMD_GMM")
+  is_famd_eco <- isTRUE(attr(df_in, "ecotype_engine") %in% c("FAMD_GMM", "Clustvarsel_PottsMRF"))
   Xca <- as.data.frame(X_cov_ok[anc_i, cv_cand, drop = FALSE], stringsAsFactors = FALSE, check.names = FALSE); ufs <- sort(unique(stats::na.omit(fids)))
   cvw <- if (length(ufs) >= 2L && n_anc >= 80L && rf_th > 1L && exists("packera_mclapply", mode = "function")) min(rf_th, length(ufs)) else 1L; fth <- if (cvw > 1L) 1L else rf_th
   ev_f <- function(fid) {

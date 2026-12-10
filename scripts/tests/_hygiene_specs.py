@@ -209,7 +209,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/analysis/step05_ecotype_sdm_utils.R", 100), ("scripts/analysis/step05_famd_ecotype_utils.R", 180),
     ("scripts/analysis/step05_habitat_text_utils.R", 180), ("scripts/analysis/step05_hypervolume_niche_utils.R", 380),
     ("scripts/analysis/step05_background_null_utils.R", 265), ("scripts/analysis/step05_bg_quadrature_cache.R", 330),
-    ("scripts/analysis/edaphic_uncertainty_disk_utils.R", 440), ("scripts/analysis/step05_nunes_pearson_null.R", 350),
+    ("scripts/analysis/edaphic_uncertainty_disk_utils.R", 440), ("scripts/analysis/step05_nunes_pearson_null.R", 380),
     ("scripts/analysis/step05_potts_mrf_em_utils.R", 290),
     ("scripts/analysis/step05_spatial_edaphic_mixture.R", 290), ("scripts/analysis/step05_dual_stream_orchestrator.R", 260),
     ("scripts/core/step01_epa_level4_utils.py", 240), ("scripts/data_prep/env_north_america_substrate.py", 470),

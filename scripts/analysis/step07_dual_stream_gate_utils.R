@@ -109,20 +109,23 @@ evaluate_stream_b_biological_corroboration_r <- function(df, eco_vec, min_n = 5L
     if (pass_cyto) barriers <- c(barriers, "Cytotype")
   }
 
-  # (d) Blind genomic coalescent barrier: intraspecific gdi >= 0.20 (n >= 2 sequenced vouchers)
+  # (d) Blind genomic coalescent barrier: intraspecific gdi >= 0.20 across >= 2 sequenced groups (never species-level interspecific gdi)
   max_gdi <- NA_real_; pass_geno <- FALSE
   if ("coalescent_gdi" %in% names(df)) {
     focal_sp <- if ("species_standardized" %in% names(df)) { sp <- .s06_ds_nz(df$species_standardized); sp <- sp[nzchar(sp)]; if (length(sp) > 0L) names(sort(table(sp), decreasing = TRUE))[1L] else "" } else ""
     gv_gdi <- if (exists("filter_intraspecific_gdi_vec_r", mode = "function") && nzchar(focal_sp)) filter_intraspecific_gdi_vec_r(df, ev, focal_sp) else suppressWarnings(as.numeric(df$coalescent_gdi))
+    n_seq_grps <- 0L
     for (g in vg) {
       gg <- gv_gdi[!is.na(ev) & ev == g & is.finite(gv_gdi)]
       if (length(gg) >= 2L) {
+        n_seq_grps <- n_seq_grps + 1L
         mg <- stats::median(gg)
         if (!is.finite(max_gdi) || mg > max_gdi) max_gdi <- mg
-        if (mg >= 0.20) pass_geno <- TRUE
       }
     }
-    if (pass_geno) barriers <- c(barriers, "Genomics")
+    if (n_seq_grps >= 2L && is.finite(max_gdi) && max_gdi >= 0.20) {
+      pass_geno <- TRUE; barriers <- c(barriers, "Genomics")
+    }
   }
 
   passed <- pass_morph || pass_pheno || pass_cyto || pass_geno

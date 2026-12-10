@@ -105,7 +105,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   list(log_f = c0 - 0.5 * (nu + d) * log1p(d2 / nu), d2 = d2)
 }
 
-.sm_estimate_besag_beta <- function(R, W, pi_k, w_eff, beta_max = 2.5) {
+.sm_estimate_besag_beta <- function(R, W, pi_k, w_eff, beta_max = 1.5) {
   if (ncol(R) < 2L || sum(W) <= 1e-9) return(0.0)
   U <- W %*% R
   lpi <- log(pmax(pi_k, 1e-12))
@@ -113,11 +113,11 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     eta <- sweep(beta * U, 2L, lpi, "+")
     mx <- apply(eta, 1L, max)
     lse <- mx + log(rowSums(exp(eta - mx)))
-    sum(w_eff * (rowSums(R * eta) - lse))
+    sum(w_eff * (rowSums(R * eta) - lse)) - 0.5 * sum(w_eff) * 0.04 * (beta^2)
   }
   opt <- tryCatch(stats::optimize(obj, interval = c(0.0, as.numeric(beta_max)), maximum = TRUE), error = function(e) NULL)
   if (is.null(opt) || !is.finite(opt$maximum)) return(0.0)
-  if ((opt$objective - obj(0.0)) < 1.5) return(0.0)
+  if ((opt$objective - obj(0.0)) < 2.0) return(0.0)
   round(max(0.0, min(as.numeric(beta_max), opt$maximum)), 4)
 }
 
@@ -174,13 +174,15 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       S_raw[[k]] <- crossprod(Rk * sqrt(ak)) / max(1e-6, nk_v[k])
       S_pool <- S_pool + (nk_v[k] / w_sum) * S_raw[[k]]
     }
-    S_pool <- 0.5 * (S_pool + t(S_pool)) + diag(0.04 * tr_tot, d, d)
+    S_pool <- 0.5 * (S_pool + t(S_pool)) + diag(max(0.10, 0.08 * tr_tot), d, d)
     for (k in seq_len(K)) {
-      Sk <- 0.65 * S_raw[[k]] + 0.35 * S_pool
-      Sigmas[[k]] <- 0.5 * (Sk + t(Sk)) + diag(0.04 * tr_tot, d, d)
+      Sk <- 0.60 * S_raw[[k]] + 0.40 * S_pool
+      Sk <- 0.5 * (Sk + t(Sk)) + diag(max(0.10, 0.08 * tr_tot), d, d)
+      diag(Sk) <- pmax(diag(Sk), 0.12)
+      Sigmas[[k]] <- Sk
     }
     pi_k <- pmax(1e-3, nk_v / w_sum); pi_k <- pi_k / sum(pi_k)
-    beta <- .sm_estimate_besag_beta(R, W, pi_k, w_eff, beta_max = 2.5)
+    beta <- .sm_estimate_besag_beta(R, W, pi_k, w_eff, beta_max = 1.5)
 
     U_sp <- if (beta > 0.0) W %*% R else matrix(0.0, n, K)
     lpi <- log(pmax(pi_k, 1e-12))
@@ -230,10 +232,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   suppressPackageStartupMessages({ library(mclust); library(clustvarsel) })
   cv <- .np_rng_exec(seed, tryCatch(
     clustvarsel::clustvarsel(
-      data = X_nc, G = seq_len(min(4L, as.integer(k_cap))),
+      data = X_nc, G = seq_len(min(3L, as.integer(k_cap))),
       search = "greedy", direction = "forward",
-      emModels1 = c("E", "V"), emModels2 = c("EII", "EEI", "EEE", "EVI"),
-      BIC.diff = 4.0, parallel = FALSE, verbose = FALSE
+      emModels1 = "E", emModels2 = c("EII", "EEI", "EEE"),
+      BIC.diff = 10.0, parallel = FALSE, verbose = FALSE
     ),
     error = function(e) NULL
   ))
