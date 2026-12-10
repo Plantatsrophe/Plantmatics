@@ -6,9 +6,9 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # Description:
 #   Dual-Stream Integrative Ecological Modeling Orchestrator:
 #   - Stream A (Confirmatory): Tests strictly non-environmental biological
-#     partitions (Step 06 genomic clades, >= 200 km allopatric disjunctions,
-#     or blind Step 04 morphological mixtures) against the four-part North
-#     American substrate stack via Nunes & Pearson (2017) Biogeographic Nulls.
+#     partitions (Step 06 genomic clades, scale-free biological allopatry
+#     barriers, or blind Step 04 morphological mixtures) against the four-part
+#     North American substrate stack via Nunes & Pearson (2017) Nulls.
 #   - Stream B (Exploratory): Runs clustvarsel + Boundary-Aware Student-t
 #     Potts-MRF + Nunes & Pearson Null on uncertainty-disk physical substrate
 #     layers without climate, elevation, SGMC, or habitat-text leakage.
@@ -86,18 +86,18 @@ resolve_stream_a_bio_partitions <- function(df, env_dir = NULL, demo = FALSE, se
     vp <- .valid_part(df[[gc]])
     if (!is.null(vp)) { bio_vec <- paste0("Genomic_", vp); bio_vec[is.na(vp)] <- NA_character_; bio_src <- "Step06_Genomic_Clade"; break }
   }
-  # Priority 2: >= 200 km allopatric geographic disjunction (non-environmental)
+  # Priority 2: Scale-free verified biological allopatry barrier (non-environmental)
   if (identical(bio_src, "None_Single_Biological_Group")) {
     sv <- if ("biogeographic_sector" %in% names(df)) trimws(ifelse(is.na(df$biogeographic_sector), "", as.character(df$biogeographic_sector))) else rep("", n)
     if (!any(nzchar(sv) & sv != "Continuous_Range") && exists("compute_geographic_disjunction_audit", mode = "function")) {
-      da <- tryCatch(compute_geographic_disjunction_audit(df), error = function(e) NULL)
+      da <- tryCatch(compute_geographic_disjunction_audit(df, env_dir = env_dir, demo = demo), error = function(e) NULL)
       if (!is.null(da) && length(da$sector_vec) == n) sv <- trimws(ifelse(is.na(da$sector_vec), "", as.character(da$sector_vec)))
     }
     disj <- unique(sv[nzchar(sv) & sv != "Continuous_Range"])
     if (length(disj) >= 1L) {
       sv_grp <- ifelse(sv %in% disj, sv, "Primary_Contiguous_Sector")
       vp <- .valid_part(sv_grp)
-      if (!is.null(vp)) { bio_vec <- vp; bio_src <- "Allopatric_Disjunction_200km" }
+      if (!is.null(vp)) { bio_vec <- vp; bio_src <- "Biological_Allopatry_Barrier" }
     }
   }
   # Priority 3: Blind Step 04 morphological mixture (only when K >= 2 valid clusters exist)
@@ -118,6 +118,7 @@ resolve_stream_a_bio_partitions <- function(df, env_dir = NULL, demo = FALSE, se
       run_nunes_pearson_biogeographic_null(
         X_mat = X_sub, coords_geo = cbind(lon_v, lat_v), group_vec = bio_vec,
         env_dir = env_dir, pred_cols = colnames(X_sub), mode = "confirmatory",
+        is_allopatric_override = identical(bio_src, "Biological_Allopatry_Barrier"),
         B = 59L, seed = seed, deme_km = 10.0, allopatric_gap_km = 150.0, demo = demo
       ),
       error = function(e) NULL

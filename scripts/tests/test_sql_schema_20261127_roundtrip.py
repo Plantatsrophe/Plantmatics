@@ -233,7 +233,30 @@ class TestSQLSchema20261127Roundtrip(unittest.TestCase):
                         "min_congener_mahal_d2": 29.4, "min_congener_taxon": "Packera obovata",
                         "open_set_novelty_p": 0.65, "open_set_df": 14,
                         "nearest_type_basionym": "Packera serpenticola", "nearest_type_basionym_d2": 1.15,
+                        "morph_stream_b_selected_vars": "ECT_PC1;blade_width_mm", "morph_stream_b_msr_boot_p": 0.015,
                     }],
+                )
+                upsert_rows_generic(
+                    conn,
+                    table_name="genomic_samples",
+                    rows=[{
+                        "genetic_sample_id": "GS-BB-27", "catalogNumber": "NCU-BB-27",
+                        "species_standardized": "Packera serpenticola", "linkage_tier": "G1_Direct_Voucher",
+                        "geno_quality_pass": 1, "hq_reads": 500000,
+                    }],
+                    pk_cols=("genetic_sample_id",),
+                )
+                upsert_rows_generic(
+                    conn,
+                    table_name="genetic_lineage_assignments",
+                    rows=[{
+                        "run_id": "r_27", "genetic_sample_id": "GS-BB-27", "catalogNumber": "NCU-BB-27",
+                        "geno_predicted_taxon": "Packera serpenticola", "geno_posterior_prob": 0.99,
+                        "coalescent_gdi": 0.81, "geno_stream_a_gdi": 0.83,
+                        "geno_stream_b_contig_oof_gdi": 0.78, "geno_stream_b_ibd_p": 0.005,
+                        "geno_contig_split_ari": 0.91,
+                    }],
+                    pk_cols=("run_id", "genetic_sample_id"),
                 )
                 upsert_rows_generic(
                     conn,
@@ -277,7 +300,9 @@ class TestSQLSchema20261127Roundtrip(unittest.TestCase):
                            tier0_abstention_flag, deme_mahal_d2, cluster_propagated_gdi,
                            cytology_linkage_tier, voucher_sporophytic_2n, voucher_ploidy_level,
                            taxon_reported_cytotypes, is_multi_cytotype_taxon, cytotype_reproductive_barrier_pass,
-                           hydro_edaphic_niche_regime, wetland_fidelity_concordance, basionym_synonymy_type
+                           hydro_edaphic_niche_regime, wetland_fidelity_concordance, basionym_synonymy_type,
+                           morph_stream_b_selected_vars, morph_stream_b_msr_boot_p,
+                           geno_stream_a_gdi, geno_stream_b_contig_oof_gdi, geno_stream_b_ibd_p, geno_contig_split_ari
                     FROM v_integrative_triage_master
                     WHERE run_id = 'r_27' AND catalogNumber = 'NCU-BB-27';
                     """
@@ -291,6 +316,7 @@ class TestSQLSchema20261127Roundtrip(unittest.TestCase):
                         "Tier0_Projected_Calibrated", "Packera serpenticola", 0.94, 0, 1.85, 0.84,
                         "C1_Direct_Cytovoucher", 44, 2, "2x, 4x", 1, 1,
                         "Ultramafic_Serpentine_Barren", 1.0, "Heterotypic",
+                        "ECT_PC1;blade_width_mm", 0.015, 0.83, 0.78, 0.005, 0.91,
                     ),
                 )
             finally:

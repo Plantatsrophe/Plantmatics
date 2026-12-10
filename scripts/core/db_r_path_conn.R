@@ -226,18 +226,22 @@ connect_packera_db <- function(
   el_fields_chk <- if (db_table_exists_safe(conn, "extracted_leaves")) tryCatch(DBI::dbListFields(conn, "extracted_leaves"), error = function(e) character(0)) else c("leaf_zone", "ect_path", "bbox_x1", "basal_cordate_index", "blade_cie_l_q85_sheet_delta", "is_abaxial_pressed_leaf", "ect_qc_pass", "vest_gabor_aniso")
   vrp_fields_chk <- if (db_table_exists_safe(conn, "voucher_reproductive_phenology")) tryCatch(DBI::dbListFields(conn, "voucher_reproductive_phenology"), error = function(e) character(0)) else c("corymb_head_count_est", "radiate_head_fraction", "phyllary_tip_melanism_l", "corymb_span_mm")
   leh_fields_chk <- if (db_table_exists_safe(conn, "leaf_efa_harmonics")) tryCatch(DBI::dbListFields(conn, "leaf_efa_harmonics"), error = function(e) character(0)) else c("scale_source", "bbox_x1", "lamina_trace_length_mm", "basal_cordate_index", "blade_cie_l_q85_sheet_delta", "is_abaxial_pressed_leaf", "ECT_PC8", "ect_qc_pass")
-  om_fields_chk <- if (db_table_exists_safe(conn, "otu_morphometrics")) tryCatch(DBI::dbListFields(conn, "otu_morphometrics"), error = function(e) character(0)) else c("cauline_leaf_count", "ECT_PC1", "ECT_PC8", "scale_source", "basal_cordate_index", "blade_cie_l_q85_sheet_delta", "abaxial_leaf_fraction", "ontogeny_s_min", "ontogeny_mid_curvature", "hgb_predicted_taxon", "student_t_gmm_k")
-  ec_fields_chk <- if (db_table_exists_safe(conn, "environmental_cache")) tryCatch(DBI::dbListFields(conn, "environmental_cache"), error = function(e) character(0)) else c("ssurgo_lithic_series_pct", "topo_tri_500m", "topo_elev_range_500m", "climate_source")
+  om_fields_chk <- if (db_table_exists_safe(conn, "otu_morphometrics")) tryCatch(DBI::dbListFields(conn, "otu_morphometrics"), error = function(e) character(0)) else c("cauline_leaf_count", "ECT_PC1", "ECT_PC8", "scale_source", "basal_cordate_index", "blade_cie_l_q85_sheet_delta", "abaxial_leaf_fraction", "ontogeny_s_min", "ontogeny_mid_curvature", "hgb_predicted_taxon", "student_t_gmm_k", "morph_stream_b_selected_vars", "morph_stream_b_msr_boot_p")
+  ec_fields_chk <- if (db_table_exists_safe(conn, "environmental_cache")) tryCatch(DBI::dbListFields(conn, "environmental_cache"), error = function(e) character(0)) else c("ssurgo_lithic_series_pct", "topo_tri_500m", "topo_elev_range_500m", "climate_source", "outcrop_ler_10km", "dtb_abs_cm_250m")
   srf_fields_chk <- if (db_table_exists_safe(conn, "spatial_rf_predictions")) tryCatch(DBI::dbListFields(conn, "spatial_rf_predictions"), error = function(e) character(0)) else c(
     "ecotype_regime", "lithic_outcrop_index", "summer_moisture_deficit_idx", "maritime_continentality_idx",
     "hopkins_adjusted_doy", "hopkins_adjusted_doy_resid", "anthesis_dominance_weight",
     "allochronic_bimodality_delta_bic", "nearest_type_niche_basionym", "nearest_type_basionym_edaphic_z",
-    "env_mahal_d2", "env_mcd_outlier_flag", "habitat_text_class", "niche_bc_5d", "niche_sorensen_hv"
+    "env_mahal_d2", "env_mcd_outlier_flag", "habitat_text_class", "niche_bc_5d", "niche_sorensen_hv",
+    "stream_a_bio_lineage", "stream_b_ecotype_regime", "ecotype_biological_gate_status"
   )
   gs_fields_chk <- if (db_table_exists_safe(conn, "genomic_samples")) tryCatch(DBI::dbListFields(conn, "genomic_samples"), error = function(e) character(0)) else c(
     "exsiccatae_key", "genbank_accession", "coordinateUncertainty",
     "is_centroid_or_inst_coord", "coord_quarantine_reason",
     "typified_basionym", "concept_synonymy_status", "is_open_or_hybrid_concept"
+  )
+  gla_fields_chk <- if (db_table_exists_safe(conn, "genetic_lineage_assignments")) tryCatch(DBI::dbListFields(conn, "genetic_lineage_assignments"), error = function(e) character(0)) else c(
+    "geno_stream_a_gdi", "geno_stream_b_contig_oof_gdi", "geno_stream_b_ibd_p", "geno_contig_split_ari"
   )
   ct_fields_chk <- if (db_table_exists_safe(conn, "curation_triage")) tryCatch(DBI::dbListFields(conn, "curation_triage"), error = function(e) character(0)) else c(
     "w_morph_simplex", "w_edaphic_simplex", "w_pheno_simplex", "w_geno_simplex",
@@ -250,19 +254,21 @@ connect_packera_db <- function(
   el_has_zone <- all(c("leaf_zone", "ect_path", "bbox_x1", "basal_cordate_index", "blade_cie_l_q85_sheet_delta", "is_abaxial_pressed_leaf", "ect_qc_pass", "vest_gabor_aniso") %in% el_fields_chk)
   vrp_has_latest <- all(c("corymb_head_count_est", "radiate_head_fraction", "phyllary_tip_melanism_l", "corymb_span_mm") %in% vrp_fields_chk)
   leh_has_latest <- all(c("scale_source", "bbox_x1", "lamina_trace_length_mm", "basal_cordate_index", "blade_cie_l_q85_sheet_delta", "is_abaxial_pressed_leaf", "ECT_PC8", "ect_qc_pass") %in% leh_fields_chk)
-  om_has_cauline <- all(c("cauline_leaf_count", "ECT_PC1", "ECT_PC8", "scale_source", "basal_cordate_index", "blade_cie_l_q85_sheet_delta", "abaxial_leaf_fraction", "ontogeny_s_min", "ontogeny_mid_curvature", "hgb_predicted_taxon", "student_t_gmm_k") %in% om_fields_chk)
-  ec_has_latest <- all(c("ssurgo_lithic_series_pct", "topo_tri_500m", "topo_elev_range_500m", "climate_source") %in% ec_fields_chk)
+  om_has_cauline <- all(c("cauline_leaf_count", "ECT_PC1", "ECT_PC8", "scale_source", "basal_cordate_index", "blade_cie_l_q85_sheet_delta", "abaxial_leaf_fraction", "ontogeny_s_min", "ontogeny_mid_curvature", "hgb_predicted_taxon", "student_t_gmm_k", "morph_stream_b_selected_vars", "morph_stream_b_msr_boot_p") %in% om_fields_chk)
+  ec_has_latest <- all(c("ssurgo_lithic_series_pct", "topo_tri_500m", "topo_elev_range_500m", "climate_source", "outcrop_ler_10km", "dtb_abs_cm_250m") %in% ec_fields_chk)
   srf_has_latest <- all(c(
     "ecotype_regime", "lithic_outcrop_index", "summer_moisture_deficit_idx", "maritime_continentality_idx",
     "hopkins_adjusted_doy", "hopkins_adjusted_doy_resid", "anthesis_dominance_weight",
     "allochronic_bimodality_delta_bic", "nearest_type_niche_basionym", "nearest_type_basionym_edaphic_z",
-    "env_mahal_d2", "env_mcd_outlier_flag", "habitat_text_class", "niche_bc_5d", "niche_sorensen_hv"
+    "env_mahal_d2", "env_mcd_outlier_flag", "habitat_text_class", "niche_bc_5d", "niche_sorensen_hv",
+    "stream_a_bio_lineage", "stream_b_ecotype_regime", "ecotype_biological_gate_status"
   ) %in% srf_fields_chk)
   gs_has_latest <- all(c(
     "exsiccatae_key", "genbank_accession", "coordinateUncertainty",
     "is_centroid_or_inst_coord", "coord_quarantine_reason",
     "typified_basionym", "concept_synonymy_status", "is_open_or_hybrid_concept"
   ) %in% gs_fields_chk)
+  gla_has_latest <- all(c("geno_stream_a_gdi", "geno_stream_b_contig_oof_gdi", "geno_stream_b_ibd_p", "geno_contig_split_ari") %in% gla_fields_chk)
   ct_has_latest <- all(c(
     "w_morph_simplex", "w_edaphic_simplex", "w_pheno_simplex", "w_geno_simplex",
     "geno_deme_weight_scale", "portal_metadata_lag_flag", "portal_lag_trigger_gate",
@@ -297,11 +303,14 @@ connect_packera_db <- function(
     "hopkins_adjusted_doy", "hopkins_adjusted_doy_resid", "anthesis_dominance_weight",
     "allochronic_bimodality_delta_bic", "nearest_type_niche_basionym", "nearest_type_basionym_edaphic_z",
     "habitat_text_class", "niche_bc_5d", "niche_sorensen_hv",
-    "ECT_PC8", "hgb_predicted_taxon", "student_t_gmm_k", "root_spread_ar", "phyllary_tip_melanism_l"
+    "ECT_PC8", "hgb_predicted_taxon", "student_t_gmm_k", "root_spread_ar", "phyllary_tip_melanism_l",
+    "outcrop_ler_10km", "dtb_abs_cm_250m", "stream_a_bio_lineage", "stream_b_ecotype_regime", "ecotype_biological_gate_status",
+    "morph_stream_b_selected_vars", "morph_stream_b_msr_boot_p",
+    "geno_stream_a_gdi", "geno_stream_b_contig_oof_gdi", "geno_stream_b_ibd_p", "geno_contig_split_ari"
   ) %in% mv_fields_chk)
   if (cur_ver >= PLANTMATICS_SCHEMA_USER_VERSION &&
     v_has_concept && pi_has_latest && el_has_zone && vrp_has_latest && leh_has_latest && om_has_cauline &&
-    ec_has_latest && srf_has_latest && gs_has_latest && ct_has_latest && mv_has_latest &&
+    ec_has_latest && srf_has_latest && gs_has_latest && gla_has_latest && ct_has_latest && mv_has_latest &&
     (identical(eff_path, ":memory:") || (
       db_table_exists_safe(conn, "v_integrative_triage_master") &&
         db_table_exists_safe(conn, "genomic_samples") &&
@@ -365,7 +374,10 @@ connect_packera_db <- function(
         "ecotype_regime", "lithic_outcrop_index", "summer_moisture_deficit_idx", "maritime_continentality_idx",
         "hopkins_adjusted_doy", "hopkins_adjusted_doy_resid", "anthesis_dominance_weight",
         "allochronic_bimodality_delta_bic", "nearest_type_niche_basionym", "nearest_type_basionym_edaphic_z",
-        "total_basal_leaf_length_mm", "rosette_span_mm"
+        "total_basal_leaf_length_mm", "rosette_span_mm",
+        "outcrop_ler_10km", "dtb_abs_cm_250m", "stream_a_bio_lineage", "stream_b_ecotype_regime", "ecotype_biological_gate_status",
+        "morph_stream_b_selected_vars", "morph_stream_b_msr_boot_p",
+        "geno_stream_a_gdi", "geno_stream_b_contig_oof_gdi", "geno_stream_b_ibd_p", "geno_contig_split_ari"
       )
       if (length(v_cols) > 0L && !all(req_v_cols %in% v_cols)) {
         view_needs_refresh <- TRUE

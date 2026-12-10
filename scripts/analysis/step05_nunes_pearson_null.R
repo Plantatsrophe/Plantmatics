@@ -233,6 +233,7 @@ run_nunes_pearson_biogeographic_null <- function(
   seed = 42L,
   deme_km = 10.0,
   allopatric_gap_km = 150.0,
+  is_allopatric_override = NULL,
   demo = FALSE
 ) {
   mode <- match.arg(mode)
@@ -262,7 +263,14 @@ run_nunes_pearson_biogeographic_null <- function(
   xy_km <- .np_project_xy_km(co)
   props <- as.numeric(table(go)) / length(go)
   min_gap <- .np_min_intergroup_gap_km(xy_km, go)
-  is_allo <- is.finite(min_gap) && (min_gap >= as.numeric(allopatric_gap_km))
+  is_allo <- if (!is.null(is_allopatric_override) && length(is_allopatric_override) >= 1L && !is.na(is_allopatric_override[1L])) {
+    isTRUE(as.logical(is_allopatric_override[1L]))
+  } else if (identical(mode, "confirmatory") && K == 2L && !isTRUE(demo) && exists("evaluate_biological_allopatry_barrier_r", mode = "function")) {
+    al_c <- tryCatch(evaluate_biological_allopatry_barrier_r(co[go == ug[1L], , drop = FALSE], co[go == ug[2L], , drop = FALSE], env_dir = if (!is.null(env_dir)) env_dir else "data/environmental", demo = demo), error = function(e) NULL)
+    if (!is.null(al_c)) isTRUE(al_c$is_verified_biological_allopatry) else (is.finite(min_gap) && (min_gap >= as.numeric(allopatric_gap_km)))
+  } else {
+    is.finite(min_gap) && (min_gap >= as.numeric(allopatric_gap_km))
+  }
   t_obs <- compute_deme_weighted_mahal_sep_r(Xo, go, co, deme_km = deme_km)
 
   # Attempt real Accessible-M quadrature extraction when env_dir + named raster columns exist

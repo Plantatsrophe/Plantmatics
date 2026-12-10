@@ -124,7 +124,11 @@ compute_gmm_icl_profile <- function(X_core, bic_table, modelNames = NULL, pure_r
   list(fit_null = NULL, fit_alt = NULL, ok = FALSE)
 }
 
-run_gmm_pair_bootstrap_lrt <- function(X_core, g_null = 1L, g_alt = 2L, modelNames = NULL, B = 199L, seed = 42L, alpha = 0.05) {
+run_gmm_pair_bootstrap_lrt <- function(X_core, g_null = 1L, g_alt = 2L, modelNames = NULL, B = 199L, seed = 42L, alpha = 0.05, coords_df = NULL) {
+  if (as.integer(g_null) == 1L && !is.null(coords_df) && exists("run_spatial_msr_gmm_bootstrap_lrt_r", mode = "function")) {
+    msr_res <- run_spatial_msr_gmm_bootstrap_lrt_r(X_core, coords_df, g_null = 1L, g_alt = g_alt, modelNames = modelNames, B = B, seed = seed, alpha = alpha)
+    if (!is.null(msr_res)) return(msr_res)
+  }
   seed_state <- .save_random_seed(); on.exit(.restore_random_seed(seed_state), add = TRUE)
   X_core <- as.matrix(X_core); storage.mode(X_core) <- "double"; n_c <- nrow(X_core); p_c <- ncol(X_core); B <- max(1L, as.integer(B))
   g_null <- max(1L, as.integer(g_null)); g_alt <- max(g_null + 1L, as.integer(g_alt))
@@ -213,7 +217,7 @@ run_gmm_pair_bootstrap_lrt <- function(X_core, g_null = 1L, g_alt = 2L, modelNam
 apply_gmm_icl_bootstrap_gate <- function(X_core, X_pcs, bic_table, best_k, best_name, cls_sub, unc_sub,
                                          modelNames = NULL, pure_res = NULL, is_intra_gmm = FALSE, seed = 42L,
                                          z_eval_mat = NULL, k_entropies = attr(bic_table, "k_entropies"),
-                                         student_t_res = NULL) {
+                                         student_t_res = NULL, coords_df = NULL) {
   icl_prof <- compute_gmm_icl_profile(X_core, bic_table, modelNames = modelNames, pure_res = pure_res, seed = seed, k_entropies = k_entropies)
   bic_table$ICL <- icl_prof$ICL; bic_table$Delta_ICL_vs_Null <- icl_prof$Delta_ICL_vs_Null
   bic_table$Boot_LRT_Stat_K1_vs_K2 <- NA_real_; bic_table$Boot_LRT_P_K1_vs_K2 <- NA_real_
@@ -225,7 +229,7 @@ apply_gmm_icl_bootstrap_gate <- function(X_core, X_pcs, bic_table, best_k, best_
   if (has_st) { bic_table$student_t_gmm_k <- st_k; bic_table$student_t_2dbic <- round(st_bic, 3) }
   boot_b_env <- suppressWarnings(as.integer(Sys.getenv("PLANTMATICS_GMM_BOOT_B", unset = "")))
   boot_b_eff <- if (is.finite(boot_b_env) && boot_b_env >= 9L) as.integer(boot_b_env) else 199L
-  boot_p <- NA_real_; did_icl_collapse <- FALSE
+  boot_p <- NA_real_; msr_boot_p <- NA_real_; did_icl_collapse <- FALSE
   nu1_v <- if (has_st && !is.null(student_t_res$nu1) && is.finite(student_t_res$nu1)) as.numeric(student_t_res$nu1) else 60.0
   st_veto_k1 <- has_st && (st_k <= 1L) && (nu1_v < 20.0)
   k_ge2_pre <- which(bic_table$K >= 2L & is.finite(bic_table$Delta_ICL_vs_Null))
@@ -233,7 +237,8 @@ apply_gmm_icl_bootstrap_gate <- function(X_core, X_pcs, bic_table, best_k, best_
   can_pass_k12_alg <- (best_k >= 2L) && !isTRUE(st_veto_k1) && ((is.finite(delta_icl_peak_pre) && delta_icl_peak_pre > 0.0) || (has_st && (st_k >= 2L) && (st_bic >= 10.0)))
   idx_1 <- match(1L, bic_table$K); idx_2 <- match(2L, bic_table$K)
   if (isTRUE(can_pass_k12_alg) && !is.na(idx_1) && !is.na(idx_2) && is.finite(bic_table$BIC[idx_1]) && is.finite(bic_table$BIC[idx_2])) {
-    b12 <- run_gmm_pair_bootstrap_lrt(X_core, g_null = 1L, g_alt = 2L, modelNames = modelNames, B = boot_b_eff, seed = seed); boot_p <- b12$p_value
+    b12 <- run_gmm_pair_bootstrap_lrt(X_core, g_null = 1L, g_alt = 2L, modelNames = modelNames, B = boot_b_eff, seed = seed, coords_df = if (isTRUE(is_intra_gmm)) coords_df else NULL); boot_p <- b12$p_value
+    if (identical(b12$boot_method, "spatial_msr_gaussian_field")) msr_boot_p <- boot_p
     bic_table$Boot_LRT_Stat_K1_vs_K2[c(idx_1, idx_2)] <- c(0.0, b12$lrt_stat); bic_table$Boot_LRT_P_K1_vs_K2[c(idx_1, idx_2)] <- c(1.0, boot_p)
     bic_table$Boot_LRT_Stat_prev[idx_2] <- b12$lrt_stat; bic_table$Boot_LRT_P_prev[idx_2] <- boot_p
   }
@@ -252,8 +257,8 @@ apply_gmm_icl_bootstrap_gate <- function(X_core, X_pcs, bic_table, best_k, best_
   if (best_k >= 2L) {
     delta_icl_peak <- delta_icl_peak_pre; bp_eff <- boot_p
     if (isTRUE(can_pass_k12_alg) && best_k >= 3L && is.finite(delta_icl_peak) && delta_icl_peak > 0.0 && (!is.finite(bp_eff) || bp_eff >= 0.05)) {
-      b1k <- run_gmm_pair_bootstrap_lrt(X_core, g_null = 1L, g_alt = best_k, modelNames = modelNames, B = boot_b_eff, seed = seed)
-      if (is.finite(b1k$p_value)) bp_eff <- min(bp_eff, b1k$p_value, na.rm = TRUE)
+      b1k <- run_gmm_pair_bootstrap_lrt(X_core, g_null = 1L, g_alt = best_k, modelNames = modelNames, B = boot_b_eff, seed = seed, coords_df = if (isTRUE(is_intra_gmm)) coords_df else NULL)
+      if (is.finite(b1k$p_value)) { bp_eff <- min(bp_eff, b1k$p_value, na.rm = TRUE); if (identical(b1k$boot_method, "spatial_msr_gaussian_field")) msr_boot_p <- if (is.finite(msr_boot_p)) min(msr_boot_p, b1k$p_value) else b1k$p_value }
     }
     if (!isTRUE(can_pass_k12_alg) || fails_k12_gate(delta_icl_peak, bp_eff)) {
       message(sprintf("[Model Selection Gate] Collapsed GMM K=%d -> K=1 (Max_Delta_ICL_K>=2=%.2f, Boot_LRT_p=%.4f, StudentT_K=%s, 2dBIC_t=%s).",
@@ -280,5 +285,5 @@ apply_gmm_icl_bootstrap_gate <- function(X_core, X_pcs, bic_table, best_k, best_
       rf <- .refit_gmm_stepped(X_core, X_pcs, k_sup, modelNames, seed); cls_sub <- rf$cls; unc_sub <- rf$unc; z_eval_mat <- rf$z
     }
   }
-  list(bic_table = bic_table, best_k = best_k, best_name = best_name, cls_sub = cls_sub, unc_sub = unc_sub, did_icl_collapse = did_icl_collapse, z_eval_mat = z_eval_mat)
+  list(bic_table = bic_table, best_k = best_k, best_name = best_name, cls_sub = cls_sub, unc_sub = unc_sub, did_icl_collapse = did_icl_collapse, z_eval_mat = z_eval_mat, msr_boot_p = msr_boot_p)
 }

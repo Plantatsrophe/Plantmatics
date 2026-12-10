@@ -41,6 +41,7 @@ if (!exists("render_fig06c_cytonuclear_paralog_cytotype_png", mode = "function")
 if (!exists("run_step06_dynamic_public_tier", mode = "function")) .src_step06_rel("scripts/analysis/step06_dynamic_tier_engine.R")
 if (!exists("render_step06_tier_plates_png", mode = "function")) .src_step06_rel("scripts/figures/step06_tier_figures.R")
 if (!exists("compute_step06_phylo_cache_key_r", mode = "function")) .src_step06_rel("scripts/analysis/step06_phylo_cache_utils.R")
+if (!exists("gate_admixture_k_against_spatial_ibd_r", mode = "function")) .src_step06_rel("scripts/analysis/step06_dual_stream_utils.R")
 
 .resolve_step06_db_env <- function(default = "") {
   for (k in c("PLANTMATICS_DB_PATH", "PACKERA_SQLITE_DB", "PACKERA_DB_PATH")) {
@@ -163,10 +164,18 @@ run_step06_genomic_phylogenomics <- function(opts) {
   best_k <- as.integer(ce_res$best_k)
   sel_ce_row <- ce_res$table_df[ce_res$table_df$K == best_k, , drop = FALSE]
   best_sil <- if (nrow(sel_ce_row) > 0L && is.finite(sel_ce_row$pam_silhouette[1L])) as.numeric(sel_ce_row$pam_silhouette[1L]) else NA_real_
-  clus_ord <- rep(1L, nrow(pass_ord))
+  clus_ord <- rep(1L, nrow(pass_ord)); geno_ibd_p <- NA_real_
   if (best_k >= 2L && nrow(pass_ord) > best_k) {
     pam_fit <- if (requireNamespace("cluster", quietly = TRUE)) tryCatch(cluster::pam(stats::as.dist(d_ord), k = best_k, diss = TRUE), error = function(e) NULL) else NULL
     clus_ord <- if (!is.null(pam_fit)) pam_fit$clustering else max.col(ce_res$Q_opt, ties.method = "first")
+  }
+  if (isTRUE(opts[["intraspecific-mode"]]) && best_k >= 2L && exists("gate_admixture_k_against_spatial_ibd_r", mode = "function")) {
+    ibd_gate <- gate_admixture_k_against_spatial_ibd_r(pass_ord, d_ord, clus_ord, ce_res$Q_opt, best_k, db_path = eff_db_ro)
+    geno_ibd_p <- ibd_gate$msr_ibd_p
+    if (isTRUE(ibd_gate$collapsed_to_k1)) {
+      message(sprintf("[Step 06 Stream B IBD Gate] Collapsed K=%d -> K=1 (%s | delta_AICc=%.2f, MSR p=%.4f).", best_k, ibd_gate$status, ifelse(is.finite(ibd_gate$delta_aicc), ibd_gate$delta_aicc, NA_real_), ifelse(is.finite(geno_ibd_p), geno_ibd_p, NA_real_)))
+      best_k <- ibd_gate$best_k; clus_ord <- ibd_gate$clus_ord; ce_res$Q_opt <- ibd_gate$q_mat_ord; best_sil <- NA_real_
+    }
   }
   gen_cluster <- ifelse(is_out_row, "Outgroup", "Polarizing_Sister")
   gen_cluster[ord_idx] <- sprintf("Geno_Cluster_%d", as.integer(clus_ord))
@@ -332,33 +341,10 @@ run_step06_genomic_phylogenomics <- function(opts) {
   open_rej_nov <- is_novel_q & (geno_open_rej == 1L)
   if (any(open_rej_nov)) { pred_taxon[open_rej_nov] <- "Open_Set_Novel_Lineage"; post_prob[open_rej_nov] <- NA_real_; margin_vec[open_rej_nov] <- NA_real_ }
 
-  cl_tmp <- file.path(out_dir, "parsed_genomic_clusters_tmp.csv"); ld_dos_tmp <- file.path(out_dir, "ld_thinned_dosage_tmp.tsv")
-  utils::write.csv(data.frame(genetic_sample_id = pass_df$genetic_sample_id, genetic_cluster = gen_cluster, stringsAsFactors = FALSE), cl_tmp, row.names = FALSE)
-  dos_for_coal <- dosage_tsv
-  if (is.matrix(dos_mat) && nrow(dos_mat) > 0L && ncol(dos_mat) > 0L) {
-    readr::write_tsv(cbind(data.frame(genetic_sample_id = rownames(dos_mat), stringsAsFactors = FALSE), as.data.frame(dos_mat, check.names = FALSE)), ld_dos_tmp, na = "")
-    dos_for_coal <- ld_dos_tmp
-  }
-  py_bin <- if (file.exists(".venv/bin/python")) ".venv/bin/python" else Sys.which("python3")
-  coal_script <- "scripts/analysis/step06_coalescent_delimitation.py"
-  if (nzchar(py_bin) && file.exists(coal_script)) {
-    cb_env <- suppressWarnings(as.integer(Sys.getenv("PLANTMATICS_COALESCENT_BOOT_CAP", unset = "")))
-    cb_str <- if (is.finite(cb_env) && cb_env >= 5L) as.character(cb_env) else "250"
-    c_args <- c(shQuote(coal_script), "--genomics-dir", shQuote(raw_geno_dir), "--out-dir", shQuote(out_dir), "--parsed-samples", shQuote(samples_csv), "--dosage-tsv", shQuote(dos_for_coal), "--cluster-csv", shQuote(cl_tmp), "--gdi-source", "nextrad_msc", "--n-boot", cb_str)
-    if (nzchar(trimws(as.character(opts[["focal-taxon"]])))) c_args <- c(c_args, "--focal-taxon", shQuote(trimws(as.character(opts[["focal-taxon"]]))))
-    if (isTRUE(opts[["intraspecific-mode"]])) c_args <- c(c_args, "--intraspecific-mode")
-    tryCatch(system2(py_bin, args = c_args, stdout = TRUE, stderr = TRUE), error = function(e) warning("[Step 06 Coalescent] ", e$message))
-  }
-  unlink(c(cl_tmp, ld_dos_tmp))
-  gdi_samp_csv <- file.path(out_dir, "coalescent_gdi_samples.csv"); gdi_tax_csv <- file.path(out_dir, "coalescent_gdi_delimitation.csv")
-  gdi_df <- if (file.exists(gdi_tax_csv)) utils::read.csv(gdi_tax_csv, stringsAsFactors = FALSE) else data.frame()
-  gdi_s_df <- if (file.exists(gdi_samp_csv)) utils::read.csv(gdi_samp_csv, stringsAsFactors = FALSE) else data.frame()
-  gdi_vec <- rep(NA_real_, nrow(pass_df)); bf_vec <- rep(NA_real_, nrow(pass_df))
-  if (nrow(gdi_s_df) > 0L && "genetic_sample_id" %in% names(gdi_s_df)) {
-    gm <- match(pass_df$genetic_sample_id, gdi_s_df$genetic_sample_id)
-    if ("coalescent_gdi" %in% names(gdi_s_df)) gdi_vec <- suppressWarnings(as.numeric(gdi_s_df$coalescent_gdi[gm]))
-    if ("bpp_introgression_bf" %in% names(gdi_s_df)) bf_vec <- suppressWarnings(as.numeric(gdi_s_df$bpp_introgression_bf[gm]))
-  }
+  coal_res <- run_step06_dual_stream_coalescent_r(pass_df, dos_mat, gen_cluster, samples_csv, dosage_tsv, raw_geno_dir, out_dir, opts, db_path = eff_db_ro)
+  gdi_df <- coal_res$gdi_df; gdi_s_df <- coal_res$gdi_s_df
+  gdi_vec <- coal_res$gdi_vec; bf_vec <- coal_res$bf_vec
+  sa_gdi_vec <- coal_res$stream_a_gdi_vec; sb_oof_gdi_vec <- coal_res$stream_b_oof_gdi_vec; split_ari_vec <- coal_res$contig_split_ari_vec
 
   assign_df <- data.frame(
     genetic_sample_id = pass_df$genetic_sample_id,
@@ -374,6 +360,8 @@ run_step06_genomic_phylogenomics <- function(opts) {
     geno_nearest_ref_dist = round(geno_near_ref_d, 6), geno_open_set_rejected = geno_open_rej,
     f_branch_max = fb_res$f_branch_max, f_branch_donor_taxon = fb_res$f_branch_donor_taxon,
     snaq_gamma_minor = cf_res$sample_gamma, coalescent_gdi = gdi_vec, bpp_introgression_bf = bf_vec,
+    geno_stream_a_gdi = sa_gdi_vec, geno_stream_b_contig_oof_gdi = sb_oof_gdi_vec,
+    geno_stream_b_ibd_p = rep(geno_ibd_p, nrow(pass_df)), geno_contig_split_ari = split_ari_vec,
     mmrr_beta_ibd = NA_real_, mmrr_beta_ibe = NA_real_, mmrr_p_ibe = NA_real_,
     public_backbone_clade = pub_eval$public_backbone_clade, public_phytop_ils_index = pub_eval$public_phytop_ils_index,
     public_phytop_ih_index = pub_eval$public_phytop_ih_index, stringsAsFactors = FALSE

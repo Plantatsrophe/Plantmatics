@@ -171,7 +171,7 @@ df_disj <- data.frame(
   decimalLongitude = c(seq(-81.5, -78.5, length.out = 14L), seq(-95.2, -93.8, length.out = 6L), NA_real_, NA_real_),
   stateProvince = c(rep("SC", 14L), rep("TX", 6L), "TX", "SC"), stringsAsFactors = FALSE
 )
-dj_out <- compute_geographic_disjunction_audit(df_disj)
+dj_out <- compute_geographic_disjunction_audit(df_disj, demo = TRUE)
 
 # 7. Stage 06 supervised candidate lineage diagnosability, 3-way niche overlap, & calibrated-mm key traits
 set.seed(707L)

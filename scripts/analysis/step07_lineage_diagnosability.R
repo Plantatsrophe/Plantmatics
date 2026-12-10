@@ -166,13 +166,16 @@ adjudicate_lineage_ranks <- function(df, lin_res, oof_res, pair_df, key_df, foca
     ht_pct <- if (dom_ht != "Unclassified" && dom_ht != "Insufficient_Habitat_Text") round(100.0 * n_dom_ht / length(ht_rec), 1) else NA_real_
     has_contrast_ht <- (dom_ht %in% spec_ht_set) && (dom_ht != ss_dom_ht) && (length(ht_rec) >= 5L) && is.finite(ht_pct) && (ht_pct >= 50.0)
     is_morph_fb <- grepl("^Morphotype_K[0-9]+", g)
+    has_allo_col <- nrow(pw_sub) > 0L && ("is_verified_biological_allopatry" %in% names(pw_sub))
+    is_ver_allo <- if (has_allo_col) any(pw_sub$is_verified_biological_allopatry %in% TRUE) else (is.finite(min_gap) && min_gap >= 200.0)
+    has_geo_bar <- if (has_allo_col) is_ver_allo else (is.finite(min_gap) && min_gap >= 150.0)
     # Locked Decision 2: collector habitat_text_class NEVER promotes taxonomic rank; requires blind organismal barrier
-    has_non_morph_bar <- (is.finite(min_de) && min_de < 0.45) || (is.finite(min_gap) && min_gap >= 150.0) || has_pheno_bar || (is.finite(med_gdi) && med_gdi >= 0.20)
+    has_non_morph_bar <- (is.finite(min_de) && min_de < 0.45) || has_geo_bar || has_pheno_bar || (is.finite(med_gdi) && med_gdi >= 0.20)
     has_eco_corrob <- (mod_morph_ok && is.finite(rec_g) && rec_g >= 0.50) || has_pheno_bar || (is.finite(med_gdi) && med_gdi >= 0.20)
     eco_geo_ok <- has_non_morph_bar || (!is_morph_fb && !is.finite(min_de) && min_gap == 0.0)
     sp_gdi_ok <- (is.finite(med_gdi) && med_gdi >= 0.50 && !is_bud_g) || (is_bud_g && has_non_morph_bar)
 
-    rank_call <- if (g == ss_lin) "Sensu_Stricto_Typical_Lineage" else if (sp_gdi_ok && cg$pass_sp) "Distinct_Species_Candidate" else if ((!is_morph_fb || has_non_morph_bar) && cg$pass_var && eco_geo_ok) "Formal_Subspecies_or_Variety" else if (is.finite(min_gap) && min_gap >= 200.0) "Allopatric_Disjunct_Lineage (Morphologically_Overlapping)" else if (is.finite(min_de) && min_de < 0.45 && has_eco_corrob) "Ecotype_Pending_Genomics" else "Continuous_Intraspecific_Variant"
+    rank_call <- if (g == ss_lin) "Sensu_Stricto_Typical_Lineage" else if (sp_gdi_ok && cg$pass_sp) "Distinct_Species_Candidate" else if ((!is_morph_fb || has_non_morph_bar) && cg$pass_var && eco_geo_ok) "Formal_Subspecies_or_Variety" else if (is_ver_allo) "Allopatric_Disjunct_Lineage (Morphologically_Overlapping)" else if (is.finite(min_de) && min_de < 0.45 && has_eco_corrob) "Ecotype_Pending_Genomics" else "Continuous_Intraspecific_Variant"
 
     el_g <- elev_v[idx][is.finite(elev_v[idx])]
     el_q_str <- if (length(el_g) > 0L) paste(round(as.numeric(stats::quantile(el_g, c(0.10, 0.50, 0.90), names = FALSE))), collapse = " / ") else NA_character_
@@ -272,6 +275,9 @@ main_stage06_diagnosability <- function(args = commandArgs(trailingOnly = TRUE))
   } else list(lin_res = lin_res, gate_res = list(gate_status = "Unimodal_Single_Regime", corroborating_barriers = "None", stream_b_ecotype_k = 1L))
   lin_res <- ds_gate$lin_res
   merged$ecotype_biological_gate_status <- rep(ds_gate$gate_res$gate_status, nrow(merged))
+  if (exists("run_stage06_cross_modal_stream_a_gdi_r", mode = "function")) {
+    merged <- run_stage06_cross_modal_stream_a_gdi_r(merged, lin_res$lineage, opts$focal_taxon, src_dir, file.path(out_run_dir, "outputs", "reports"), demo = isTRUE(opts$demo))
+  }
   morph_cols <- select_stage06_morph_features(merged, lineage_vec = lin_res$lineage)
   oof_res <- run_candidate_lineage_oof_cda(merged, lin_res$lineage, morph_cols)
   merged <- center_stage06_photometry_by_institution(merged)
@@ -280,7 +286,7 @@ main_stage06_diagnosability <- function(args = commandArgs(trailingOnly = TRUE))
   sep_axes_res <- select_stage06_separating_eco_axes(merged, lin_res$lineage, key_df = key_df)
   diag_df <- adjudicate_lineage_ranks(merged, lin_res, oof_res, pair_df, key_df, opts$focal_taxon, sep_axes_res = sep_axes_res)
   if (exists("attach_stage06_dual_stream_columns_r", mode = "function")) {
-    diag_df <- attach_stage06_dual_stream_columns_r(diag_df, merged, ds_gate$gate_res)
+    diag_df <- attach_stage06_dual_stream_columns_r(diag_df, merged, ds_gate$gate_res, pair_df = pair_df)
   }
   out_tables <- file.path(out_run_dir, "data", "tables")
   out_reports <- file.path(out_run_dir, "outputs", "reports")

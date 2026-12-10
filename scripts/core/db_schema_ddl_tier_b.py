@@ -246,7 +246,8 @@ def _build_tier_b_schema_ddl() -> str:
         vest_glcm_dissim REAL, vest_glcm_contrast REAL, vest_glcm_homog REAL, vest_lbp3_entropy REAL, vest_lap_hf_energy REAL,
         vest_chroma_med REAL, vest_white_wool_frac REAL, vest_wool_whiteness_idx REAL, linear_cda_predicted_taxon TEXT, linear_cda_posterior_prob REAL, hgb_predicted_taxon TEXT, hgb_posterior_prob REAL,
         complex_local_taxon TEXT, rare_taxon_lr_alert INTEGER, rare_taxon_lr_score REAL, student_t_gmm_k INTEGER, student_t_2dbic REAL,
-        morph_loio_cv_acc REAL, morph_spatial_cv_acc REAL, conformal_prediction_set TEXT, {sheet_organ_ddl},
+        morph_loio_cv_acc REAL, morph_spatial_cv_acc REAL, conformal_prediction_set TEXT,
+        morph_stream_b_selected_vars TEXT, morph_stream_b_msr_boot_p REAL, {sheet_organ_ddl},
         PRIMARY KEY (run_id, catalogNumber, plant_individual_id),
         FOREIGN KEY (run_id) REFERENCES pipeline_runs(run_id) ON DELETE CASCADE
     );
@@ -387,6 +388,7 @@ def _build_tier_b_schema_ddl() -> str:
         snaq_gamma_minor REAL,
         coalescent_gdi REAL,
         bpp_introgression_bf REAL,
+        geno_stream_a_gdi REAL, geno_stream_b_contig_oof_gdi REAL, geno_stream_b_ibd_p REAL, geno_contig_split_ari REAL,
         mmrr_beta_ibd REAL,
         mmrr_beta_ibe REAL,
         mmrr_p_ibe REAL,

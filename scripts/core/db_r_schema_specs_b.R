@@ -157,6 +157,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       snaq_gamma_minor = "REAL",
       coalescent_gdi = "REAL",
       bpp_introgression_bf = "REAL",
+      geno_stream_a_gdi = "REAL", geno_stream_b_contig_oof_gdi = "REAL", geno_stream_b_ibd_p = "REAL", geno_contig_split_ari = "REAL",
       mmrr_beta_ibd = "REAL",
       mmrr_beta_ibe = "REAL",
       mmrr_p_ibe = "REAL",

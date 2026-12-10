@@ -167,7 +167,9 @@ try_fetch_master_view_for_cohort <- function(
       "primary_edaph_predictors", "substrate_specialist_flag", "n_observed_modalities",
       "multimodal_concordance", "multimodal_conflict_flag", "triage_category",
       "conflict_discordance_notes", "env_mahal_d2", "env_mcd_outlier_flag",
-      "habitat_text_class", "niche_bc_5d", "niche_sorensen_hv"
+      "habitat_text_class", "niche_bc_5d", "niche_sorensen_hv",
+      "stream_a_bio_lineage", "stream_a_nunes_p", "stream_b_ecotype_regime", "stream_b_selected_vars",
+      "stream_b_potts_beta", "stream_b_nunes_p", "stream_ab_ari", "ecotype_biological_gate_status"
     )
     master_df <- master_df[, setdiff(names(master_df), stale_srf_cols), drop = FALSE]
   }
@@ -327,9 +329,10 @@ persist_step06_genomics_to_sqlite <- function(
   if ("public_backbone_clade" %in% names(gla_df)) {
     gla_df$public_backbone_clade <- as.character(gla_df$public_backbone_clade)
   }
-  for (.ncol in intersect(c("public_phytop_ils_index", "public_phytop_ih_index"), names(gla_df))) {
+  for (.ncol in intersect(c("public_phytop_ils_index", "public_phytop_ih_index", "geno_stream_a_gdi", "geno_stream_b_contig_oof_gdi", "geno_stream_b_ibd_p", "geno_contig_split_ari"), names(gla_df))) {
     gla_df[[.ncol]] <- suppressWarnings(as.numeric(gla_df[[.ncol]]))
   }
+  .migrate_dynamic_sqlite_table_r(conn, "genetic_lineage_assignments")
 
   db_upsert_dataframe(
     conn,

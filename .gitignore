@@ -239,6 +239,10 @@ outputs/figures/*
 *.hdf5
 *.h5
 
+# Tracked README visual showcase assets (web-optimized PNGs built from accepted-species runs)
+!docs/readme_assets/
+!docs/readme_assets/*.png
+
 # Bulky columnar / database serialized formats & SQLite WAL/SHM sidecars
 *.parquet
 *.feather
@@ -544,5 +548,5 @@ SymbOutput_*.zip
 data/.pipeline_cache/
 data/.pipeline_cache/**
 
-
-
+# 19. External API terms receipts for citation audit plugins
+.licenses/

@@ -172,7 +172,7 @@ compute_zapata_jimenez_multivar_tolerance_r <- function(X_mat, g_vec, ga, gb, be
 
 test_regime_aware_non_clinal_step_r <- function(
   y_oof, group_bin, lat, lon, elev = NULL, bio1 = NULL, bio12 = NULL,
-  deme_ids = NULL, gap_km = NA_real_, n_perm = 199L, seed = 42L
+  deme_ids = NULL, gap_km = NA_real_, is_allopatric_barrier = NULL, n_perm = 199L, seed = 42L
 ) {
   y <- as.numeric(y_oof); g <- as.integer(group_bin)
   n <- length(y)
@@ -212,7 +212,8 @@ test_regime_aware_non_clinal_step_r <- function(
   raw_sign <- if (raw_diff >= 0.0) 1.0 else -1.0
   raw_step <- abs(raw_diff)
 
-  if (gap_km < 150.0) {
+  use_allopatric_reg <- if (!is.null(is_allopatric_barrier) && !is.na(is_allopatric_barrier)) isTRUE(as.logical(is_allopatric_barrier)) else (is.finite(gap_km) && gap_km >= 150.0)
+  if (!use_allopatric_reg) {
     # Regime A (Contiguous / Parapatric): Spatial polynomial + macroclimate partial ANCOVA with Freedman-Lane deme permutation
     Z_use <- Z_lin
     if (!is.null(z_lat) && !is.null(z_lon) && length(u_dm) >= 15L) {
@@ -418,7 +419,8 @@ evaluate_stage06_pairwise_conformal_cline_r <- function(df, tr_idx, lineage_vec,
     zj75 <- compute_zapata_jimenez_multivar_tolerance_r(z_ab, g_ab, ga, gb, beta = 0.75, gamma = 0.95)
     zj85 <- compute_zapata_jimenez_multivar_tolerance_r(z_ab, g_ab, ga, gb, beta = 0.85, gamma = 0.95)
     dm_p <- deme_blocked_perm_test_2group_r(z_ab, as.integer(g_ab == gb), dm_tr[loc_ab], is_circular = FALSE, n_perm = 199L, seed = seed)
-    cl_r <- test_regime_aware_non_clinal_step_r(z_ab, as.integer(g_ab == gb), lat_v[tr_idx[loc_ab]], lon_v[tr_idx[loc_ab]], elev = if (!is.null(el_tr)) el_tr[loc_ab] else NULL, bio1 = if (!is.null(b1_tr)) b1_tr[loc_ab] else NULL, bio12 = if (!is.null(b12_tr)) b12_tr[loc_ab] else NULL, deme_ids = dm_tr[loc_ab], n_perm = 199L, seed = seed)
+    allo_ab <- if (exists("evaluate_biological_allopatry_barrier_r", mode = "function")) tryCatch(evaluate_biological_allopatry_barrier_r(lat_v[ia], lon_v[ia], lat_v[ib], lon_v[ib]), error = function(e) NULL) else NULL
+    cl_r <- test_regime_aware_non_clinal_step_r(z_ab, as.integer(g_ab == gb), lat_v[tr_idx[loc_ab]], lon_v[tr_idx[loc_ab]], elev = if (!is.null(el_tr)) el_tr[loc_ab] else NULL, bio1 = if (!is.null(b1_tr)) b1_tr[loc_ab] else NULL, bio12 = if (!is.null(b12_tr)) b12_tr[loc_ab] else NULL, deme_ids = dm_tr[loc_ab], n_perm = 199L, seed = seed, is_allopatric_barrier = if (!is.null(allo_ab)) isTRUE(allo_ab$is_verified_biological_allopatry) else NULL)
     pw_conf <- if (ga %in% rownames(conf_res$pairwise_overlap) && gb %in% colnames(conf_res$pairwise_overlap) && is.finite(conf_res$pairwise_overlap[ga, gb])) round(1.0 - conf_res$pairwise_overlap[ga, gb], 4) else NA_real_
     pair_rows[[length(pair_rows) + 1L]] <- data.frame(
       lineage_a = ga, lineage_b = gb, n_a = length(ia), n_b = length(ib),

@@ -264,6 +264,26 @@ stopifnot(isTRUE(save_step06_phylo_cache_r(ck_s6, s6_src, persist_df = p_df, dem
 hit_s6 <- try_restore_step06_phylo_cache_r(ck_s6, s6_dst, run_id = "batch_cache_hit", db_path = {json.dumps(str(db_path))}, demo = FALSE)
 stopifnot(isTRUE(hit_s6$hit), file.exists(file.path(s6_dst, "genomic_assignments.csv")))
 Sys.unsetenv("PLANTMATICS_STEP06_CACHE_DIR")
+# Step 06 Dual-Stream Spatial IBD Null Gate (pure IBD cline collapses to K=1; discrete barrier passes; 1-vs-4 bit-exact)
+if (!exists("gate_admixture_k_against_spatial_ibd_r", mode = "function")) source("scripts/analysis/step06_dual_stream_utils.R")
+set.seed(202612L)
+m_ibd <- 16L
+lat_ibd <- seq(33.0, 40.5, length.out = m_ibd); lon_ibd <- seq(-83.0, -76.5, length.out = m_ibd)
+d_geo_ibd <- packera_haversine_km(lat_ibd, lon_ibd, pairwise = TRUE, earth_radius_km = 6371.0088); diag(d_geo_ibd) <- 0.0
+p_ibd_df <- data.frame(genetic_sample_id = sprintf("S%02d", seq_len(m_ibd)), replicate_pair_id = sprintf("S%02d", seq_len(m_ibd)), decimalLatitude = lat_ibd, decimalLongitude = lon_ibd, stringsAsFactors = FALSE)
+cl_ibd <- c(rep(1L, 8L), rep(2L, 8L))
+q_ibd <- cbind(Anc1 = ifelse(cl_ibd == 1L, 0.9, 0.1), Anc2 = ifelse(cl_ibd == 2L, 0.9, 0.1)); rownames(q_ibd) <- p_ibd_df$genetic_sample_id
+noise_m <- matrix(rnorm(m_ibd * m_ibd, 0, 0.01), m_ibd, m_ibd); noise_m <- 0.5 * (noise_m + t(noise_m)); diag(noise_m) <- 0.0
+d_cline <- pmax(0.05 * log1p(d_geo_ibd) + noise_m, 0.0); diag(d_cline) <- 0.0
+bar_m <- outer(cl_ibd, cl_ibd, "!=") * 1.0
+d_barrier <- pmax(0.02 * log1p(d_geo_ibd) + 0.45 * bar_m + noise_m, 0.0); diag(d_barrier) <- 0.0
+Sys.setenv(PLANTMATICS_MAX_WORKERS = "1", PACKERA_MAX_WORKERS = "1")
+g_cline <- gate_admixture_k_against_spatial_ibd_r(p_ibd_df, d_cline, cl_ibd, q_ibd, 2L, n_perm = 99L, seed = 42L)
+g_bar1 <- gate_admixture_k_against_spatial_ibd_r(p_ibd_df, d_barrier, cl_ibd, q_ibd, 2L, n_perm = 99L, seed = 42L)
+Sys.setenv(PLANTMATICS_MAX_WORKERS = "4", PACKERA_MAX_WORKERS = "4")
+g_bar4 <- gate_admixture_k_against_spatial_ibd_r(p_ibd_df, d_barrier, cl_ibd, q_ibd, 2L, n_perm = 99L, seed = 42L)
+Sys.setenv(PLANTMATICS_MAX_WORKERS = "1", PACKERA_MAX_WORKERS = "1")
+stopifnot(isTRUE(g_cline$collapsed_to_k1), g_cline$best_k == 1L, identical(g_cline$status, "Continuous_IBD_Cline"), !isTRUE(g_bar1$collapsed_to_k1), g_bar1$best_k == 2L, g_bar1$msr_ibd_p < 0.05, g_bar1$delta_aicc >= 2.0, identical(g_bar1$msr_ibd_p, g_bar4$msr_ibd_p), identical(g_bar1$delta_aicc, g_bar4$delta_aicc))
 cat("STEP06_PIPELINE_ALL_OK\\n")
 """,
                 encoding="utf-8",

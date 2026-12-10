@@ -7,7 +7,7 @@ identifiers:
   - type: other
     value: "UNC-BOT-SOP-2026-04-REV5"
     description: "University of North Carolina at Chapel Hill Herbarium (NCU) Standard Operating Procedure Revision 5 (SQLite Schema 20261127)"
-date-released: "2026-12-03"
+date-released: "2026-12-09"
 license: MIT
 repository-code: "https://github.com/Plantatsrophe/Plantmatics"
 authors:
@@ -63,10 +63,16 @@ references:
     issue: 5
     doi: "10.1002/aps3.11548"
   - type: article
-    title: "Topological shape descriptors and ECT in plant phenomics"
+    title: "The Euler Characteristic Transform Enables Classification of Complex Plant Shapes and Prediction of Leaf Venation from Blade Geometry"
     authors:
       - family-names: "Ayub"
-        given-names: "M. S."
+        given-names: "Y."
+      - family-names: "McGuire-Scullen"
+        given-names: "S."
+      - family-names: "Percival"
+        given-names: "S."
+      - family-names: "Weaver"
+        given-names: "William N."
     year: 2026
     journal: "bioRxiv"
     doi: "10.64898/2026.04.13.718293"
@@ -267,9 +273,13 @@ references:
       - family-names: "Wang"
         given-names: "Hsiao-Hsuan"
       - family-names: "Warren"
-        given-names: "Dan R."
+        given-names: "Dan L."
     year: 2019
     journal: "Trends in Ecology & Evolution"
+    volume: 34
+    issue: 3
+    start: 260
+    end: 273
     doi: "10.1016/j.tree.2018.10.012"
   - type: article
     title: "Incorporating intraspecific variation into species distribution models improves distribution predictions, but cannot predict species traits for a wide-spread plant species"
@@ -399,7 +409,7 @@ references:
     end: 595
     doi: "10.1111/1755-0998.13265"
   - type: article
-    title: "triangulaR: An R package for identifying AIMs and building triangle plots using SNP data from hybrid zones"
+    title: "That's Not a Hybrid: How to Distinguish Patterns of Admixture and Isolation By Distance"
     authors:
       - family-names: "Wiens"
         given-names: "Benjamin J."
@@ -408,8 +418,24 @@ references:
     year: 2025
     journal: "Molecular Ecology Resources"
     volume: 25
-    issue: 2
+    issue: 3
     doi: "10.1111/1755-0998.14039"
+  - type: article
+    title: "triangulaR: an R package for identifying AIMs and building triangle plots using SNP data from hybrid zones"
+    authors:
+      - family-names: "Wiens"
+        given-names: "Benjamin J."
+      - family-names: "DeCicco"
+        given-names: "Lucas H."
+      - family-names: "Colella"
+        given-names: "Jocelyn P."
+    year: 2025
+    journal: "Heredity"
+    volume: 134
+    issue: 5
+    start: 251
+    end: 262
+    doi: "10.1038/s41437-025-00760-2"
   - type: article
     title: "Species tree inference with BPP using genomic sequences and the multispecies coalescent"
     authors:
@@ -436,7 +462,7 @@ references:
       - family-names: "Jiao"
         given-names: "Xiyun"
       - family-names: "Ji"
-        given-names: "Jing"
+        given-names: "Jiayi"
       - family-names: "Flouri"
         given-names: "Tomáš"
       - family-names: "Yang"
@@ -446,7 +472,7 @@ references:
     volume: 73
     issue: 6
     start: 1015
-    end: 1031
+    end: 1037
     doi: "10.1093/sysbio/syae050"
   - type: article
     title: "ASTRAL-Pro 2: ultrafast species tree estimation from multi-copy gene family trees"
@@ -493,3 +519,271 @@ references:
     publisher:
       name: "Springer"
       city: "New York"
+    doi: "10.1007/b106715"
+  - type: article
+    title: "Phylogenomic Challenges in Polyploid-Rich Lineages: Insights from Paralog Processing and Reticulation Methods Using the Complex Genus Packera (Asteraceae: Senecioneae)"
+    authors:
+      - family-names: "Moore-Pollard"
+        given-names: "Erika R."
+      - family-names: "Ellestad"
+        given-names: "Paige A."
+      - family-names: "Mandel"
+        given-names: "Jennifer R."
+    year: 2026
+    journal: "Systematic Biology"
+    doi: "10.1093/sysbio/syag041"
+  - type: article
+    title: "A null biogeographical test for assessing ecological niche evolution"
+    authors:
+      - family-names: "Nunes"
+        given-names: "Luís A."
+      - family-names: "Pearson"
+        given-names: "Richard G."
+    year: 2017
+    journal: "Journal of Biogeography"
+    volume: 44
+    issue: 6
+    start: 1331
+    end: 1343
+    doi: "10.1111/jbi.12910"
+  - type: article
+    title: "Sample selection bias and presence-only distribution models: implications for background and pseudo-absence data"
+    authors:
+      - family-names: "Phillips"
+        given-names: "Steven J."
+      - family-names: "Dudík"
+        given-names: "Miroslav"
+      - family-names: "Elith"
+        given-names: "Jane"
+      - family-names: "Graham"
+        given-names: "Catherine H."
+      - family-names: "Lehmann"
+        given-names: "Anthony"
+      - family-names: "Leathwick"
+        given-names: "John"
+      - family-names: "Ferrier"
+        given-names: "Simon"
+    year: 2009
+    journal: "Ecological Applications"
+    volume: 19
+    issue: 1
+    start: 181
+    end: 197
+    doi: "10.1890/07-2153.1"
+  - type: article
+    title: "Geographical distributions of spiny pocket mice in South America: insights from predictive models"
+    authors:
+      - family-names: "Anderson"
+        given-names: "Robert P."
+      - family-names: "Gómez-Laverde"
+        given-names: "Marcela"
+      - family-names: "Peterson"
+        given-names: "A. Townsend"
+    year: 2002
+    journal: "Global Ecology and Biogeography"
+    volume: 11
+    issue: 2
+    start: 131
+    end: 141
+    doi: "10.1046/j.1466-822X.2002.00275.x"
+  - type: article
+    title: "On using principal components before separating a mixture of two multivariate normal distributions"
+    authors:
+      - family-names: "Chang"
+        given-names: "Wei-Chien"
+    year: 1983
+    journal: "Journal of the Royal Statistical Society Series C"
+    volume: 32
+    issue: 3
+    start: 267
+    end: 275
+    doi: "10.2307/2347949"
+  - type: article
+    title: "Spatial interaction and the statistical analysis of lattice systems"
+    authors:
+      - family-names: "Besag"
+        given-names: "Julian"
+    year: 1974
+    journal: "Journal of the Royal Statistical Society Series B"
+    volume: 36
+    issue: 2
+    start: 192
+    end: 225
+    doi: "10.1111/j.2517-6161.1974.tb00999.x"
+  - type: article
+    title: "Generating spatially constrained null models for irregularly spaced data using Moran spectral randomization methods"
+    authors:
+      - family-names: "Wagner"
+        given-names: "Helene H."
+      - family-names: "Dray"
+        given-names: "Stéphane"
+    year: 2015
+    journal: "Methods in Ecology and Evolution"
+    volume: 6
+    issue: 10
+    start: 1169
+    end: 1178
+    doi: "10.1111/2041-210X.12407"
+  - type: article
+    title: "Confidence limits for regression relationships between distance matrices: estimating gene flow with distance"
+    authors:
+      - family-names: "Clarke"
+        given-names: "Ralph T."
+      - family-names: "Rothery"
+        given-names: "Peter"
+      - family-names: "Raybould"
+        given-names: "Alan F."
+    year: 2002
+    journal: "Journal of Agricultural, Biological, and Environmental Statistics"
+    volume: 7
+    issue: 3
+    start: 361
+    end: 372
+    doi: "10.1198/108571102320"
+  - type: article
+    title: "Species delimitation with gene flow"
+    authors:
+      - family-names: "Jackson"
+        given-names: "Nathan D."
+      - family-names: "Carstens"
+        given-names: "Bryan C."
+      - family-names: "Morales"
+        given-names: "Ariana E."
+      - family-names: "O'Meara"
+        given-names: "Brian C."
+    year: 2017
+    journal: "Systematic Biology"
+    volume: 66
+    issue: 5
+    start: 799
+    end: 812
+    doi: "10.1093/sysbio/syw117"
+  - type: article
+    title: "Multispecies coalescent delimits structure, not species"
+    authors:
+      - family-names: "Sukumaran"
+        given-names: "Jeet"
+      - family-names: "Knowles"
+        given-names: "L. Lacey"
+    year: 2017
+    journal: "Proceedings of the National Academy of Sciences"
+    volume: 114
+    issue: 7
+    start: 1607
+    end: 1612
+    doi: "10.1073/pnas.1607921114"
+  - type: article
+    title: "Mapping the global depth to bedrock for land surface modeling"
+    authors:
+      - family-names: "Shangguan"
+        given-names: "Wei"
+      - family-names: "Hengl"
+        given-names: "Tomislav"
+      - family-names: "Mendes de Jesus"
+        given-names: "Jorge"
+      - family-names: "Yuan"
+        given-names: "Hua"
+      - family-names: "Dai"
+        given-names: "Yongjiu"
+    year: 2017
+    journal: "Journal of Advances in Modeling Earth Systems"
+    volume: 9
+    issue: 1
+    start: 65
+    end: 88
+    doi: "10.1002/2016MS000686"
+  - type: article
+    title: "SoilGrids 2.0: producing soil information for the globe with quantified spatial uncertainty"
+    authors:
+      - family-names: "Poggio"
+        given-names: "Laura"
+      - family-names: "de Sousa"
+        given-names: "Luis M."
+      - family-names: "Batjes"
+        given-names: "Niels H."
+      - family-names: "Heuvelink"
+        given-names: "Gerard B. M."
+      - family-names: "Kempen"
+        given-names: "Bas"
+      - family-names: "Ribeiro"
+        given-names: "Eloi"
+      - family-names: "Rossiter"
+        given-names: "David"
+    year: 2021
+    journal: "SOIL"
+    volume: 7
+    issue: 1
+    start: 217
+    end: 240
+    doi: "10.5194/soil-7-217-2021"
+  - type: article
+    title: "Macrostrat: a platform for geological data integration and deep-time Earth crust research"
+    authors:
+      - family-names: "Peters"
+        given-names: "Shanan E."
+      - family-names: "Husson"
+        given-names: "Jon M."
+      - family-names: "Czaplewski"
+        given-names: "John"
+    year: 2018
+    journal: "Geochemistry, Geophysics, Geosystems"
+    volume: 19
+    issue: 4
+    start: 1393
+    end: 1409
+    doi: "10.1029/2018GC007467"
+  - type: dataset
+    title: "Map database for surficial materials in the conterminous United States"
+    authors:
+      - family-names: "Soller"
+        given-names: "David R."
+      - family-names: "Reheis"
+        given-names: "Marith C."
+      - family-names: "Garrity"
+        given-names: "Christopher P."
+      - family-names: "Van Sistine"
+        given-names: "D. R."
+    year: 2009
+    publisher:
+      name: "U.S. Geological Survey Data Series 425"
+    doi: "10.3133/ds425"
+  - type: article
+    title: "clustvarsel: A package implementing variable selection for Gaussian model-based clustering in R"
+    authors:
+      - family-names: "Scrucca"
+        given-names: "Luca"
+      - family-names: "Raftery"
+        given-names: "Adrian E."
+    year: 2018
+    journal: "Journal of Statistical Software"
+    volume: 84
+    issue: 1
+    start: 1
+    end: 28
+    doi: "10.18637/jss.v084.i01"
+  - type: article
+    title: "Graph-theoretical methods for detecting and describing gestalt clusters"
+    authors:
+      - family-names: "Zahn"
+        given-names: "Charles T."
+    year: 1971
+    journal: "IEEE Transactions on Computers"
+    volume: "C-20"
+    issue: 1
+    start: 68
+    end: 86
+    doi: "10.1109/T-C.1971.223083"
+  - type: article
+    title: "Comparing partitions"
+    authors:
+      - family-names: "Hubert"
+        given-names: "Lawrence"
+      - family-names: "Arabie"
+        given-names: "Phipps"
+    year: 1985
+    journal: "Journal of Classification"
+    volume: 2
+    issue: 1
+    start: 193
+    end: 218
+    doi: "10.1007/BF01908075"

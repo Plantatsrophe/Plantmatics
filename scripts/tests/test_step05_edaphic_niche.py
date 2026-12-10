@@ -212,11 +212,31 @@ class TestStep05EdaphicNiche(unittest.TestCase):
               fine_bedrock_depth_cm = c(rnorm(13, 18, 3), rnorm(13, 65, 5)), stringsAsFactors = FALSE
             )
             r_2km <- resolve_analysis_group(df_2km, intraspecific_mode = TRUE, allow_unimodal_null = FALSE)
+            if (!exists("evaluate_biological_allopatry_barrier_r", mode = "function")) source("scripts/analysis/step05_allopatry_barrier_test.R")
+            set.seed(505L)
+            ca_al <- cbind(rnorm(12L, -82.5, 0.06), rnorm(12L, 35.0, 0.06))
+            cb_al <- cbind(rnorm(12L, -81.5, 0.06), rnorm(12L, 35.0, 0.06))
+            env_occ <- data.frame(bio1_temp_mean = rnorm(12L, 14.0, 0.3), bio12_precip_annual = rnorm(12L, 1200.0, 25.0), fine_soil_ph = rnorm(12L, 5.2, 0.15))
+            bg_c_t <- rbind(cbind(seq(-82.3, -81.7, length.out = 20L), rep(35.0, 20L)), cbind(rnorm(30L, -82.5, 0.1), rnorm(30L, 35.0, 0.1)))
+            bg_e_trough <- data.frame(bio1_temp_mean = c(rnorm(20L, 26.0, 0.4), rnorm(30L, 14.0, 0.3)), bio12_precip_annual = c(rnorm(20L, 420.0, 20.0), rnorm(30L, 1200.0, 25.0)), fine_soil_ph = c(rnorm(20L, 8.2, 0.15), rnorm(30L, 5.2, 0.15)))
+            bg_e_suit <- data.frame(bio1_temp_mean = rnorm(50L, 14.0, 0.3), bio12_precip_annual = rnorm(50L, 1200.0, 25.0), fine_soil_ph = rnorm(50L, 5.2, 0.15))
+            tg_real <- rbind(
+              data.frame(longitude = c(ca_al[, 1L], cb_al[, 1L]), latitude = c(ca_al[, 2L], cb_al[, 2L]), species_standardized = "Packera testendemic", stringsAsFactors = FALSE),
+              data.frame(longitude = seq(-82.32, -81.68, length.out = 12L), latitude = seq(34.92, 35.08, length.out = 12L), species_standardized = "Packera aurea", stringsAsFactors = FALSE)
+            )
+            tg_hole <- rbind(
+              data.frame(longitude = c(ca_al[, 1L], cb_al[, 1L]), latitude = c(ca_al[, 2L], cb_al[, 2L]), species_standardized = "Packera testendemic", stringsAsFactors = FALSE),
+              data.frame(longitude = c(rnorm(6L, -82.6, 0.05), rnorm(6L, -81.4, 0.05)), latitude = c(rnorm(6L, 35.15, 0.04), rnorm(6L, 34.85, 0.04)), species_standardized = "Packera aurea", stringsAsFactors = FALSE)
+            )
+            al_pass <- evaluate_biological_allopatry_barrier_r(ca_al, cb_al, focal_taxon = "Packera testendemic", env_a = env_occ, env_b = env_occ, bg_coords = bg_c_t, bg_env = bg_e_trough, target_group_df = tg_real)
+            al_hole <- evaluate_biological_allopatry_barrier_r(ca_al, cb_al, focal_taxon = "Packera testendemic", env_a = env_occ, env_b = env_occ, bg_coords = bg_c_t, bg_env = bg_e_trough, target_group_df = tg_hole)
+            al_suit <- evaluate_biological_allopatry_barrier_r(ca_al, cb_al, focal_taxon = "Packera testendemic", env_a = env_occ, env_b = env_occ, bg_coords = bg_c_t, bg_env = bg_e_suit, target_group_df = tg_real)
             res$famd <- list(
               hv_ok = hv$BC_nd < 0.25 && hv$Sorensen_HV < 0.25 && abs(hv$HV_Beta_Total - (hv$HV_Beta_Repl + hv$HV_Beta_Rich)) < 1e-3 && hv$HV_Beta_Repl > 0.50 && abs(round(ab_hv$BC_nd, 4) - hv$BC_nd) == 0.0 && abs(round(ab_hv$Mahal_D_nd, 3) - hv$Mahal_D_nd) == 0.0,
               az_ok = all(is.na(f_az$labels[59:60])) && f_az$k_opt == 2L && f_az$metrics$spatial_oof_bal_acc >= 0.70 && min(table(f_az$labels)) >= 8L && length(f_az$metrics$cat_predictors) == 0L && f_un$k_opt == 1L && urb_clean$ssurgo_rock_outcrop_pct[1L] == 0.0 && is.na(urb_clean$ssurgo_bedrock_depth_cm[1L]) && !isTRUE(urb_clean$is_rock_outcrop[1L]) && is.na(urb_clean$ssurgo_sand_pct[2L]) && identical(disj_lbl_w, "Western_South_Central_Plains_Disjunct") && is.finite(ens_max_v) && ens_max_v > 0.15 && isTRUE(f_halo$accepted) && f_halo$k_opt == 2L && length(unique(f_halo$labels[1:18])) == 1L && !(unique(f_halo$labels[1:18]) %in% f_halo$labels[73:84]) && identical(unique(r_2km$analysis_group), "Packera serpenticola"),
               zero_leak_ok = ea$k_opt == 2L && eb$k_opt == 2L && identical(match(as.character(ea$labels), unique(as.character(ea$labels))), match(as.character(eb$labels), unique(as.character(eb$labels)))) && abs(mn1$delta_icl_q95 - mn4$delta_icl_q95) < 1e-12 && abs(mn1$null_p - mn4$null_p) < 1e-12 && abs(np1$p_nunes - np4$p_nunes) < 1e-12 && isTRUE(np1$passes) && identical(pw_zt$is_train_eligible, c(TRUE, TRUE, FALSE, FALSE, FALSE)) && identical(pw_zt$is_passive_eligible, c(FALSE, FALSE, TRUE, FALSE, FALSE)) && pw_zt$precision_weight[5L] == 0.0 && ler_chk[1L] > 1.5 && ler_chk[2L] < -1.0 && abs(ari_chk - 1.0) < 1e-9,
               floor_ok = !isTRUE(f_flr$accepted) && f_flr$k_opt == 1L,
+              allopatry_ok = isTRUE(al_pass$is_verified_biological_allopatry) && identical(al_pass$status, "Verified_Biological_Allopatry") && is.finite(al_pass$gap_km) && al_pass$gap_km < 150.0 && isTRUE(al_pass$tg_ok) && isTRUE(al_pass$trough_ok) && !isTRUE(al_hole$is_verified_biological_allopatry) && identical(al_hole$status, "Uncorroborated_Sampling_Gap") && !isTRUE(al_suit$is_verified_biological_allopatry) && identical(al_suit$status, "Continuous_Suitable_Corridor"),
               lbl_ok = grepl("Warm_Prairie_Loam_Basin", lw) && grepl("Southern_Deep_Sand_Basin", ls) && grepl("MidAtlantic_Coastal_Basin", lm_b) && grepl("SE_Atlantic_Deep_Sand", lds) && !grepl("Basin", lds) && grepl("Silty_Prairie_Plains", lpr) && !("nwi_wetland_system" %in% VALID_CATEGORICAL_ECO_PREDICTORS)
             )
             jsonlite::write_json(res, "{out_json.as_posix()}", auto_unbox = TRUE, na = "null", digits = 10)
@@ -247,7 +267,7 @@ class TestStep05EdaphicNiche(unittest.TestCase):
         sdm, fm = self.data["sdm"], self.data["famd"]
         for k in ("crop_sdm_ok", "mx_ok", "geo_ok"):
             self.assertTrue(bool(sdm[k]), f"SDM/geo check failed: {k}")
-        for k in ("hv_ok", "az_ok", "zero_leak_ok", "floor_ok", "lbl_ok"):
+        for k in ("hv_ok", "az_ok", "zero_leak_ok", "floor_ok", "allopatry_ok", "lbl_ok"):
             self.assertTrue(bool(fm[k]), f"Hypervolume/FAMD/label check failed: {k}")
 
 

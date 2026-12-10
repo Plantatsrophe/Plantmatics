@@ -1,10 +1,26 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
 # Module: scripts/analysis/step05_mst_disjunction_utils.R
-# Zahn (1971) local depth-2 inconsistent-edge MST biogeographic disjunction
-# detector with dynamic cardinal + EPA Level III ecoregion sector labels and
-# log2-capped minimum disjunct component size.
+# Zahn (1971) scale-free depth-2 MST + Phillips et al. (2009) target-group
+# absence + Anderson et al. (2002) suitability-trough allopatry detector.
 # ==============================================================================
+
+if (!exists("evaluate_biological_allopatry_barrier_r", mode = "function")) {
+  for (.p_al in c("scripts/analysis/step05_allopatry_barrier_test.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step05_allopatry_barrier_test.R"))) {
+    if (!is.na(.p_al) && nzchar(.p_al) && file.exists(.p_al)) { source(.p_al); break }
+  }
+}
+
+.mst_haversine_mat <- function(coords_a, coords_b = NULL) {
+  if (exists("compute_haversine_dist_km_matrix", mode = "function")) {
+    return(compute_haversine_dist_km_matrix(coords_a, coords_b))
+  }
+  cb <- if (is.null(coords_b)) coords_a else coords_b
+  if (exists(".allo_haversine_km", mode = "function")) {
+    return(.allo_haversine_km(as.numeric(coords_a[, 1L]), as.numeric(coords_a[, 2L]), as.numeric(cb[, 1L]), as.numeric(cb[, 2L])))
+  }
+  packera_haversine_km(as.numeric(coords_a[, 2L]), as.numeric(coords_a[, 1L]), as.numeric(cb[, 2L]), as.numeric(cb[, 1L]), pairwise = TRUE)
+}
 
 .zahn_bfs_local_edges <- function(start_node, drop_e, mu, mv, mw, max_depth = 2L) {
   n_e <- length(mu)
@@ -67,29 +83,49 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 compute_geographic_disjunction_audit <- function(
   df,
-  min_gap_km = 250.0,
+  min_gap_km = NULL,
   min_gap_ratio = 2.5,
   zahn_k = 2.0,
-  zahn_depth = 2L
+  zahn_depth = 2L,
+  env_dir = "data/environmental",
+  db_path = "",
+  demo = FALSE,
+  target_group_df = NULL,
+  bg_coords = NULL,
+  bg_env = NULL
 ) {
   n <- if (is.data.frame(df)) nrow(df) else 0L
   empty_sum <- data.frame(
     Taxon = character(0), N_Georef_Clean = integer(0), Max_MST_Gap_km = numeric(0),
     Q90_MST_Edge_km = numeric(0), Gap_Ratio = numeric(0), Zahn_Local_Ratio = numeric(0),
     Zahn_Inconsistent = logical(0), N_Primary_Sector = integer(0), N_Disjunct_Sector = integer(0),
-    Disjunction_Sector = character(0), Has_Major_Disjunction = logical(0), stringsAsFactors = FALSE
+    Disjunction_Sector = character(0), Has_Major_Disjunction = logical(0),
+    Allopatry_TG_N = integer(0), Allopatry_TG_P = numeric(0), Allopatry_Trough_P = numeric(0),
+    Allopatry_Status = character(0), Is_Verified_Biological_Allopatry = logical(0), stringsAsFactors = FALSE
   )
-  if (n == 0L) return(list(sector_vec = character(0), gap_km_vec = numeric(0), summary_df = empty_sum))
+  if (n == 0L) return(list(sector_vec = character(0), gap_km_vec = numeric(0), summary_df = empty_sum, allopatry_audit = list()))
   la <- if ("decimalLatitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLatitude)) else if ("latitude" %in% names(df)) suppressWarnings(as.numeric(df$latitude)) else rep(NA_real_, n)
   lo <- if ("decimalLongitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLongitude)) else if ("longitude" %in% names(df)) suppressWarnings(as.numeric(df$longitude)) else rep(NA_real_, n)
   has_xy <- is.finite(la) & is.finite(lo) & !(abs(la) < 1e-4 & abs(lo) < 1e-4)
-  fl <- .step05_anchor_flags(df, min_edaph_n = 4L)
+  fl <- if (exists(".step05_anchor_flags", mode = "function")) .step05_anchor_flags(df, min_edaph_n = 4L) else list(quar = rep(FALSE, n), open_h = rep(FALSE, n), cl_noise = rep(FALSE, n))
   sp_v <- if ("species_standardized" %in% names(df)) as.character(df$species_standardized) else rep("Unknown", n)
   st_v <- if ("stateProvince" %in% names(df)) toupper(trimws(ifelse(is.na(df$stateProvince), "", as.character(df$stateProvince)))) else rep("", n)
   reg_v <- if ("regional_group" %in% names(df)) as.character(df$regional_group) else rep("", n)
   sec_vec <- rep(NA_character_, n)
   gap_vec <- rep(NA_real_, n)
-  sum_rows <- list()
+  sum_rows <- list(); allo_map <- list()
+
+  # Pre-load shared target-group vouchers & background quadrature ONCE on main process before fork()
+  tg_shared <- if (!is.null(target_group_df)) target_group_df else if (exists("load_congeneric_target_group_vouchers_r", mode = "function")) load_congeneric_target_group_vouchers_r(db_path = db_path, demo = demo) else NULL
+  bg_c_sh <- bg_coords; bg_e_sh <- bg_env
+  if ((is.null(bg_c_sh) || is.null(bg_e_sh)) && !isTRUE(demo) && exists("build_or_load_na_bg_quadrature_r", mode = "function")) {
+    q_sh <- tryCatch(build_or_load_na_bg_quadrature_r(env_dir = env_dir, demo = FALSE), error = function(e) NULL)
+    if (is.list(q_sh) && is.data.frame(q_sh$df)) {
+      bc_sh <- if (!is.null(q_sh$coords)) q_sh$coords else if (all(c("longitude", "latitude") %in% names(q_sh$df))) cbind(as.numeric(q_sh$df$longitude), as.numeric(q_sh$df$latitude)) else NULL
+      if (!is.null(bc_sh)) { bg_c_sh <- bc_sh; bg_e_sh <- q_sh$df }
+    }
+  }
+  eff_gap_floor <- if (!is.null(min_gap_km) && is.finite(as.numeric(min_gap_km))) max(15.0, as.numeric(min_gap_km)) else 15.0
 
   valid_taxa <- sort(unique(sp_v[!is.na(sp_v) & nzchar(sp_v) & sp_v != "Unknown"]))
   eval_tx <- function(tx) {
@@ -97,7 +133,7 @@ compute_geographic_disjunction_audit <- function(
     g_idx <- sp_idx[has_xy[sp_idx] & !fl$quar[sp_idx] & !fl$open_h[sp_idx] & !fl$cl_noise[sp_idx]]
     ng <- length(g_idx)
     if (ng < 12L) return(NULL)
-    D_km <- compute_haversine_dist_km_matrix(cbind(longitude = lo[g_idx], latitude = la[g_idx]))
+    D_km <- .mst_haversine_mat(cbind(longitude = lo[g_idx], latitude = la[g_idx]))
     diag(D_km) <- Inf
     in_t <- logical(ng); in_t[1L] <- TRUE
     mu <- integer(ng - 1L); mv <- integer(ng - 1L); mw <- numeric(ng - 1L)
@@ -147,9 +183,21 @@ compute_geographic_disjunction_audit <- function(
     if (!is.finite(sd_u)) sd_u <- 0.0
     if (!is.finite(sd_v)) sd_v <- 0.0
     zahn_ratio <- g_km / max(mu_u, mu_v, 10.0)
-    zahn_ok <- is.finite(g_km) && (g_km > mu_u + zahn_k * sd_u) && (g_km > mu_v + zahn_k * sd_v) && (zahn_ratio >= min_gap_ratio)
-
-    is_disj <- is.finite(g_km) && (g_km >= min_gap_km) && (g_rat >= min_gap_ratio) && zahn_ok
+    zahn_ok <- is.finite(g_km) && (g_km >= eff_gap_floor) && (g_km > mu_u + zahn_k * sd_u) && (g_km > mu_v + zahn_k * sd_v) && (zahn_ratio >= min_gap_ratio)
+    allo_res <- if (zahn_ok && (g_rat >= min_gap_ratio) && exists("evaluate_biological_allopatry_barrier_r", mode = "function")) {
+      evaluate_biological_allopatry_barrier_r(
+        coords_a = cbind(lo[g_idx[maj_c]], la[g_idx[maj_c]]),
+        coords_b = cbind(lo[g_idx[min_c]], la[g_idx[min_c]]),
+        focal_taxon = tx,
+        env_a = df[g_idx[maj_c], , drop = FALSE],
+        env_b = df[g_idx[min_c], , drop = FALSE],
+        bg_coords = bg_c_sh, bg_env = bg_e_sh,
+        target_group_df = tg_shared, db_path = db_path, env_dir = env_dir,
+        zahn_metrics = list(g_km = g_km, zahn_ratio = zahn_ratio, zahn_ok = zahn_ok),
+        demo = demo
+      )
+    } else list(is_verified_biological_allopatry = FALSE, status = "Continuous_Spatial_Graph", target_group_n = NA_integer_, target_group_p = NA_real_, suitability_trough_p = NA_real_)
+    is_disj <- isTRUE(allo_res$is_verified_biological_allopatry) && is.finite(g_km) && (g_km >= eff_gap_floor) && (g_rat >= min_gap_ratio) && zahn_ok
     sec_lbl <- if (is_disj) {
       .resolve_dynamic_disjunct_sector_label(
         la[g_idx[min_c]], lo[g_idx[min_c]], la[g_idx[maj_c]], lo[g_idx[maj_c]],
@@ -163,21 +211,26 @@ compute_geographic_disjunction_audit <- function(
       maj_st <- unique(st_v[g_idx[maj_c]][nzchar(st_v[g_idx[maj_c]])])
       rem_xy <- setdiff(sp_idx[has_xy[sp_idx]], g_idx)
       if (length(rem_xy) > 0L) {
-        d_mn <- apply(compute_haversine_dist_km_matrix(cbind(lo[rem_xy], la[rem_xy]), cbind(lo[g_idx[min_c]], la[g_idx[min_c]])), 1L, min, na.rm = TRUE)
-        d_mj <- apply(compute_haversine_dist_km_matrix(cbind(lo[rem_xy], la[rem_xy]), cbind(lo[g_idx[maj_c]], la[g_idx[maj_c]])), 1L, min, na.rm = TRUE)
+        d_mn <- apply(.mst_haversine_mat(cbind(lo[rem_xy], la[rem_xy]), cbind(lo[g_idx[min_c]], la[g_idx[min_c]])), 1L, min, na.rm = TRUE)
+        d_mj <- apply(.mst_haversine_mat(cbind(lo[rem_xy], la[rem_xy]), cbind(lo[g_idx[maj_c]], la[g_idx[maj_c]])), 1L, min, na.rm = TRUE)
         sec_idx <- unique(c(sec_idx, rem_xy[is.finite(d_mn) & is.finite(d_mj) & (d_mn < d_mj)]))
       }
       ug_sp <- sp_idx[!has_xy[sp_idx] & nzchar(st_v[sp_idx]) & (st_v[sp_idx] %in% setdiff(min_st, maj_st))]
       if (length(ug_sp) > 0L) sec_idx <- unique(c(sec_idx, ug_sp))
     }
     list(
-      sp_idx = sp_idx, g_km = round(g_km, 2), sec_idx = sec_idx, sec_lbl = sec_lbl,
+      tx = tx, sp_idx = sp_idx, g_km = round(g_km, 2), sec_idx = sec_idx, sec_lbl = sec_lbl, allo = allo_res,
       row = data.frame(
         Taxon = tx, N_Georef_Clean = ng, Max_MST_Gap_km = round(g_km, 2),
         Q90_MST_Edge_km = round(q90_w, 2), Gap_Ratio = round(g_rat, 3),
         Zahn_Local_Ratio = round(zahn_ratio, 3), Zahn_Inconsistent = isTRUE(zahn_ok),
         N_Primary_Sector = length(maj_c), N_Disjunct_Sector = length(min_c),
-        Disjunction_Sector = sec_lbl, Has_Major_Disjunction = is_disj, stringsAsFactors = FALSE
+        Disjunction_Sector = sec_lbl, Has_Major_Disjunction = is_disj,
+        Allopatry_TG_N = if (!is.null(allo_res$target_group_n)) as.integer(allo_res$target_group_n) else NA_integer_,
+        Allopatry_TG_P = if (!is.null(allo_res$target_group_p)) as.numeric(allo_res$target_group_p) else NA_real_,
+        Allopatry_Trough_P = if (!is.null(allo_res$suitability_trough_p)) as.numeric(allo_res$suitability_trough_p) else NA_real_,
+        Allopatry_Status = as.character(allo_res$status),
+        Is_Verified_Biological_Allopatry = isTRUE(is_disj), stringsAsFactors = FALSE
       )
     )
   }
@@ -187,11 +240,13 @@ compute_geographic_disjunction_audit <- function(
     if (is.null(tr)) next
     gap_vec[tr$sp_idx] <- tr$g_km
     if (length(tr$sec_idx) > 0L) sec_vec[tr$sec_idx] <- tr$sec_lbl
+    allo_map[[tr$tx]] <- tr$allo
     sum_rows[[length(sum_rows) + 1L]] <- tr$row
   }
   list(
     sector_vec = sec_vec,
     gap_km_vec = gap_vec,
-    summary_df = if (length(sum_rows) > 0L) do.call(rbind, sum_rows) else empty_sum
+    summary_df = if (length(sum_rows) > 0L) do.call(rbind, sum_rows) else empty_sum,
+    allopatry_audit = allo_map
   )
 }

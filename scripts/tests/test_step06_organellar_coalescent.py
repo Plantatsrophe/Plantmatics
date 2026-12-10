@@ -376,6 +376,66 @@ class TestStep06OrganellarCoalescent(unittest.TestCase):
             al4 = align_star_msa_pairs(ref_s, seqs_s, 0)
         self.assertEqual(al1, al4)
 
+    def test_dual_stream_contig_split_oof_gdi_and_stream_a_hypotheses(self) -> None:
+        import os
+        from unittest import mock
+        from scripts.analysis.step06_contig_split_gdi import compute_contig_split_oof_gdi
+
+        rng = np.random.default_rng(202612)
+        sids = [f"PACTOM{i}M" for i in range(1, 7)] + ["PACSCH1M", "PACSCH2M"]
+        taxa = ["Packera dubia"] * 6 + ["Packera schweinitziana"] * 2
+        cmap = {f"PACTOM{i}M": ("Geno_Cluster_1" if i <= 3 else "Geno_Cluster_2") for i in range(1, 7)}
+        n_loc = 192
+        mat_sep = np.vstack([
+            rng.choice([0.0, 0.0, 0.0, 0.0, 0.5], (3, n_loc)),
+            rng.choice([1.0, 1.0, 1.0, 1.0, 0.5], (3, n_loc)),
+            np.tile(np.array([0.0, 1.0] * (n_loc // 2)), (2, 1)),
+        ])
+
+        def _blk(m_in: np.ndarray) -> tuple:
+            bcs = list(np.array_split(np.arange(m_in.shape[1]), 24))
+            nb, ns = len(bcs), m_in.shape[0]
+            db, cb, wh, wc = np.zeros((nb, ns, ns)), np.zeros((nb, ns, ns)), np.zeros((nb, ns)), np.zeros((nb, ns))
+            for bi, cols in enumerate(bcs):
+                sub = m_in[:, cols]; ok = np.isfinite(sub).astype(np.float64)
+                xs, omx = np.where(ok > 0, sub, 0.0), np.where(ok > 0, 1.0 - sub, 0.0)
+                cb[bi], db[bi] = (ok @ ok.T) * 50.0, xs @ omx.T + omx @ xs.T
+                wc[bi], wh[bi] = np.sum(ok, axis=1) * 50.0, np.sum(2.0 * xs * omx, axis=1)
+            return db, cb, wh, wc, {"mode": "dosage", "mat": m_in, "ok_all": np.isfinite(m_in), "blk_cols": bcs, "site_scale": 50.0}
+
+        db1, cb1, wh1, wc1, sh1 = _blk(mat_sep)
+        with mock.patch.dict(os.environ, {"PLANTMATICS_MAX_WORKERS": "1", "PACKERA_MAX_WORKERS": "1"}):
+            oof_t1, oof_s1, m1 = compute_contig_split_oof_gdi(sids, taxa, cmap, "Packera dubia", db1, cb1, wh1, wc1, coal_mod.compute_coalescent_gdi_delimitation, n_boot=25, shared_ctx=sh1)
+        with mock.patch.dict(os.environ, {"PLANTMATICS_MAX_WORKERS": "4", "PACKERA_MAX_WORKERS": "4"}):
+            oof_t4, _, m4 = compute_contig_split_oof_gdi(sids, taxa, cmap, "Packera dubia", db1, cb1, wh1, wc1, coal_mod.compute_coalescent_gdi_delimitation, n_boot=25, shared_ctx=sh1)
+        self.assertGreaterEqual(float(m1), 0.60)
+        self.assertEqual(float(m1), float(m4))
+        self.assertTrue(np.allclose(oof_t1["coalescent_gdi"].to_numpy(dtype=float), oof_t4["coalescent_gdi"].to_numpy(dtype=float), equal_nan=True))
+        self.assertGreater(float(oof_s1.set_index("genetic_sample_id").loc["PACTOM1M", "geno_stream_b_contig_oof_gdi"]), 0.50)
+
+        sids_n = [f"PACTOM{i}M" for i in range(1, 11)] + ["PACSCH1M", "PACSCH2M"]
+        taxa_n = ["Packera dubia"] * 10 + ["Packera schweinitziana"] * 2
+        cmap_n = {f"PACTOM{i}M": ("Geno_Cluster_1" if i <= 5 else "Geno_Cluster_2") for i in range(1, 11)}
+        mat_noise = rng.choice([0.0, 0.5, 1.0], (12, n_loc))
+        dbn, cbn, whn, wcn, shn = _blk(mat_noise)
+        oof_tn, _, mn = compute_contig_split_oof_gdi(sids_n, taxa_n, cmap_n, "Packera dubia", dbn, cbn, whn, wcn, coal_mod.compute_coalescent_gdi_delimitation, n_boot=20, shared_ctx=shn)
+        self.assertLess(float(mn), 0.60)
+        self.assertTrue(all(str(x) == "Undetermined_Unstable_Contig_Split" for x in oof_tn["gdi_classification"].tolist()))
+
+        with tempfile.TemporaryDirectory() as td:
+            rt = Path(td); gd, od = rt / "g", rt / "o"; gd.mkdir(); od.mkdir()
+            p_csv, d_tsv, c_csv, sa_csv = rt / "p.csv", rt / "d.tsv", rt / "c.csv", rt / "sa.csv"
+            pd.DataFrame([{"genetic_sample_id": s, "species_standardized": tx, "replicate_pair_id": s, "geno_quality_pass": 1} for s, tx in zip(sids, taxa)]).to_csv(p_csv, index=False)
+            pd.DataFrame(mat_sep, columns=[f"L{i}" for i in range(n_loc)]).assign(genetic_sample_id=sids)[["genetic_sample_id", *[f"L{i}" for i in range(n_loc)]]].to_csv(d_tsv, sep="\t", index=False)
+            pd.DataFrame([{"genetic_sample_id": s, "genetic_cluster": cmap.get(s, "Polarizing_Sister")} for s in sids]).to_csv(c_csv, index=False)
+            pd.DataFrame([{"genetic_sample_id": s, "hypothesis_family": "cytotype_c1_c2", "hypothesis_group": ("Cytotype_2x" if i < 3 else "Cytotype_4x")} for i, s in enumerate(sids[:6])]).to_csv(sa_csv, index=False)
+            coal_mod.run_coalescent_delimitation(genomics_dir=gd, out_dir=od, parsed_samples_csv=p_csv, dosage_tsv=d_tsv, focal_taxon="Packera dubia", intraspecific_mode=True, cluster_csv=c_csv, stream_a_csv=sa_csv, n_boot=25)
+            sa_df = pd.read_csv(od / "coalescent_gdi_stream_a.csv")
+            s_out = pd.read_csv(od / "coalescent_gdi_samples.csv").set_index("genetic_sample_id")
+            self.assertTrue((od / "coalescent_gdi_stream_b_oof.csv").is_file() and len(sa_df) == 2)
+            self.assertGreater(float(s_out.loc["PACTOM1M", "geno_stream_a_gdi"]), 0.50)
+            self.assertGreater(float(s_out.loc["PACTOM1M", "geno_stream_b_contig_oof_gdi"]), 0.50)
+
 
 if __name__ == "__main__":
     unittest.main()

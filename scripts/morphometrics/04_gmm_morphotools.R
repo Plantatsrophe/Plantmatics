@@ -22,7 +22,7 @@ suppressPackageStartupMessages({
 .src_s04("morphometrics/gmm_icl_bootstrap_utils.R", "apply_gmm_icl_bootstrap_gate")
 .src_s04("core/db_utils.R", "fetch_step04_morphometrics_from_db")
 .src_s04("morphometrics/step04_allometry_merger_utils.R", "load_step04_morphometrics_config")
-.src_s04("morphometrics/step04_trait_projection_utils.R", "prepare_step04_standardized_features"); .src_s04("morphometrics/step04_batch_quarantine_utils.R", "is_step04_visual_batch_trait"); .src_s04("morphometrics/step04_audit_zscore_ramet_utils.R", "chisq_wilson_hilferty_z_r"); .src_s04("morphometrics/dissected_leaf_utils.R", "quarantine_cauline_only_basal_cols_r")
+.src_s04("morphometrics/step04_trait_projection_utils.R", "prepare_step04_standardized_features"); .src_s04("morphometrics/step04_batch_quarantine_utils.R", "is_step04_visual_batch_trait"); .src_s04("morphometrics/step04_audit_zscore_ramet_utils.R", "chisq_wilson_hilferty_z_r"); .src_s04("morphometrics/dissected_leaf_utils.R", "quarantine_cauline_only_basal_cols_r"); .src_s04("morphometrics/step04_dual_stream_utils.R", "select_step04_stream_b_gmm_matrix_r")
 
 .basal_primary_mask <- function(df) if ("morph_tier_source" %in% names(df)) is.na(df$morph_tier_source) | !(df$morph_tier_source %in% c("Cauline_Only_Fallback", "Transitional_Passive")) else rep(TRUE, nrow(df))
 .is_non_novel_s04 <- function(df) {
@@ -149,22 +149,10 @@ run_gmm_cluster_analysis <- function(df, feature_cols, max_k = 8, use_clustvarse
   X <- as.matrix(sub_v[, feature_cols, drop = FALSE]); storage.mode(X) <- "double"
   if (exists("impute_matrix_iterative_pca_r", mode = "function")) X <- impute_matrix_iterative_pca_r(X, ref_mask = ref_cand) else for (j in seq_len(ncol(X))) if (any(is.na(X[, j]))) X[is.na(X[, j]), j] <- if (any(!is.na(X[ref_cand, j]))) stats::median(X[ref_cand, j], na.rm = TRUE) else 0.0
   if (exists("screen_gmm_point_mass_columns", mode = "function")) X <- X[, screen_gmm_point_mass_columns(X, ref_cand), drop = FALSE]
-  X_g_sel <- X[ref_cand, , drop = FALSE]; if (!is.null(attr(df, "raw_pc_variances"))) attr(X_g_sel, "raw_pc_variances") <- attr(df, "raw_pc_variances")
-  selected_cols <- select_morphometric_subspace(X_g_sel, aux_df = sub_v[ref_cand, , drop = FALSE])
-  if (any(!has_pc_g[valid_rows])) { ect_in_x <- grep("^ECT_PC[0-9]+(_std)?$", colnames(X), value = TRUE); if (length(ect_in_x) > 0L) selected_cols <- unique(c(selected_cols, ect_in_x[seq_len(min(3L, length(ect_in_x)))])) }
-  X <- X[, selected_cols, drop = FALSE]
-  seed_i <- as.integer(if (!is.null(seed) && is.finite(seed)) seed else 42L); set.seed(seed_i); best_k <- 1; best_name <- "Full_Covariance_EM"; bic_table <- NULL; bic_raw_mat <- NULL; pure_res <- NULL; cls_sub <- NULL; unc_sub <- NULL; did_merge <- FALSE; did_icl_collapse <- FALSE
-  X_mah <- X[, if (length(intersect(pc_guard_cols, colnames(X))) > 0) intersect(pc_guard_cols, colnames(X)) else colnames(X), drop = FALSE]
-  mahal_outliers <- screen_regime_stratified_mcd_outliers(X_mah, fit_pos = which(ref_cand), solidity_vec = sub_v$solidity, is_dissected_vec = sub_v$is_dissected, k_mcd = ncol(X_mah), p_cutoff = 0.005, seed = seed_i, immune_mask = .identify_type_specimen_vec(sub_v)$is_type_specimen)
-  core_idx <- if (sum(ref_cand & !mahal_outliers, na.rm = TRUE) >= 6) which(ref_cand & !mahal_outliers) else which(ref_cand)
-  core_mask <- rep(FALSE, N_valid); core_mask[core_idx] <- TRUE
-  mfa_p <- if (!is.null(mfa_blocks) && length(mfa_blocks) >= 2L && exists("project_multiblock_mfa_gmm_space", mode = "function")) project_multiblock_mfa_gmm_space(sub_v, mfa_blocks, ref_mask = core_mask, n_pcs = 6L) else NULL
-  if (!is.null(mfa_p)) { X <- mfa_p$X_mfa; selected_cols <- unique(c(selected_cols, mfa_p$used_cols)) }
-  if (requireNamespace("clustvarsel", quietly = TRUE) && isTRUE(use_clustvarsel)) {
-    cvs <- if (exists("run_bounded_clustvarsel", mode = "function")) run_bounded_clustvarsel(X, core_idx, max_k = max_k, seed = seed_i) else tryCatch({ set.seed(seed_i); clustvarsel::clustvarsel(X[if (length(core_idx) > 350L) core_idx[seq_len(350L)] else core_idx, , drop = FALSE], G = seq_len(min(max_k, 5L)), itermax = 100, parallel = FALSE, verbose = FALSE) }, error = function(e) NULL)
-    if (!is.null(cvs) && length(cvs$subset) >= 2) { selected_cols <- colnames(X)[cvs$subset]; X <- X[, cvs$subset, drop = FALSE] }
-  }
+  seed_i <- as.integer(if (!is.null(seed) && is.finite(seed)) seed else 42L); set.seed(seed_i); best_k <- 1; best_name <- "Full_Covariance_EM"; bic_table <- NULL; bic_raw_mat <- NULL; pure_res <- NULL; cls_sub <- NULL; unc_sub <- NULL; did_merge <- FALSE; did_icl_collapse <- FALSE; msr_boot_p <- NA_real_
   is_intra_gmm <- isTRUE(intraspecific_mode) || (length(unique(stats::na.omit(df$species_standardized[.is_non_novel_s04(df)]))) < 2L); cfg_v2 <- if (exists("load_step04_v2_config", mode = "function")) load_step04_v2_config() else list(ridge_intraspecific_max = 0.75)
+  ds_sel <- select_step04_stream_b_gmm_matrix_r(X, sub_v, df, ref_cand, pc_guard_cols, has_pc_g, valid_rows, mfa_blocks, is_intra_gmm, use_clustvarsel, max_k, seed_i)
+  X <- ds_sel$X; selected_cols <- ds_sel$selected_cols; core_idx <- ds_sel$core_idx; core_mask <- ds_sel$core_mask; stream_b_vars <- ds_sel$stream_b_selected_vars
   X_pcs <- X; X_core <- X_pcs[core_idx, , drop = FALSE]; eff_k <- max(2L, min(as.integer(max_k), nrow(X_core) - 1L, if (is_intra_gmm) max(3L, as.integer(floor(nrow(X_core) / 12L))) else (nrow(X_core) - 1L)))
   modelNames <- if ((nrow(X_core) / ncol(X_pcs)) < 5.0) c("EII", "VII", "EEI", "VEI", "EVI", "VVI") else if (nrow(X_core) <= 250L || (nrow(X_core) / ncol(X_pcs)) < 15.0) c("EII", "VII", "EEI", "VEI", "EVI", "VVI", "EEE", "VVE") else NULL; z_eval_mat <- NULL
   if (requireNamespace("mclust", quietly = TRUE)) {
@@ -180,8 +168,8 @@ run_gmm_cluster_analysis <- function(df, feature_cols, max_k = 8, use_clustvarse
   if (is.null(bic_table)) { pure_res <- fit_gmm_em_pure(X_core, max_k = eff_k, X_eval = X_pcs, seed = seed_i); bic_table <- pure_res$bic_table; best_k <- pure_res$best$k; cls_sub <- pure_res$best$classification; unc_sub <- pure_res$best$uncertainty; z_eval_mat <- pure_res$best$z }
   raw_k <- as.integer(best_k); st_res <- if (exists("run_step04_student_t_consensus", mode = "function")) run_step04_student_t_consensus(X_core, max_k = eff_k, seed = seed_i) else NULL
   if (exists("apply_gmm_icl_bootstrap_gate", mode = "function") && !is.null(bic_table)) {
-    icl_g <- apply_gmm_icl_bootstrap_gate(X_core, X_pcs, bic_table, best_k, best_name, cls_sub, unc_sub, modelNames = modelNames, pure_res = pure_res, is_intra_gmm = is_intra_gmm, seed = seed_i, z_eval_mat = z_eval_mat, student_t_res = st_res)
-    bic_table <- icl_g$bic_table; best_k <- icl_g$best_k; best_name <- icl_g$best_name; cls_sub <- icl_g$cls_sub; unc_sub <- icl_g$unc_sub; did_icl_collapse <- isTRUE(icl_g$did_icl_collapse)
+    icl_g <- apply_gmm_icl_bootstrap_gate(X_core, X_pcs, bic_table, best_k, best_name, cls_sub, unc_sub, modelNames = modelNames, pure_res = pure_res, is_intra_gmm = is_intra_gmm, seed = seed_i, z_eval_mat = z_eval_mat, student_t_res = st_res, coords_df = sub_v[core_idx, , drop = FALSE])
+    bic_table <- icl_g$bic_table; best_k <- icl_g$best_k; best_name <- icl_g$best_name; cls_sub <- icl_g$cls_sub; unc_sub <- icl_g$unc_sub; did_icl_collapse <- isTRUE(icl_g$did_icl_collapse); msr_boot_p <- if (!is.null(icl_g$msr_boot_p)) as.numeric(icl_g$msr_boot_p) else NA_real_
     if (!is.null(icl_g$z_eval_mat)) z_eval_mat <- icl_g$z_eval_mat
   }
   if (!did_icl_collapse && best_k >= 2L && !is.null(z_eval_mat) && ncol(z_eval_mat) >= 2L && exists("merge_plastic_gmm_components_ridgeline", mode = "function")) {
@@ -198,7 +186,7 @@ run_gmm_cluster_analysis <- function(df, feature_cols, max_k = 8, use_clustvarse
   if (is.null(cls_sub)) { best_k <- 1L; best_name <- "Unimodal_G1_Null"; cls_sub <- rep(1L, nrow(X_pcs)); unc_sub <- rep(0.0, nrow(X_pcs)) }
   relab <- .canonical_relabel_gmm_clusters(sub_v, cls_sub, best_k, ref_cand, core_idx); cls_sub <- relab$cls_sub; cls <- rep(NA_integer_, nrow(df)); unc <- rep(NA_real_, nrow(df)); cls[valid_rows] <- cls_sub; unc[valid_rows] <- unc_sub
   bic_table <- .finalize_gmm_bic_table(bic_table, raw_k, best_k, best_name, nrow(X_core), relab$n_eff_ratio, ncol(X_pcs), bic_raw_mat, did_merge, did_icl_collapse)
-  list(classification = cls, uncertainty = unc, best_k = best_k, model_name = best_name, selected_features = selected_cols, bic_table = bic_table, student_t_gmm_k = if (!is.null(st_res)) st_res$student_t_gmm_k else NA_integer_, student_t_2dbic = if (!is.null(st_res)) st_res$student_t_2dbic else NA_real_)
+  list(classification = cls, uncertainty = unc, best_k = best_k, model_name = best_name, selected_features = selected_cols, bic_table = bic_table, student_t_gmm_k = if (!is.null(st_res)) st_res$student_t_gmm_k else NA_integer_, student_t_2dbic = if (!is.null(st_res)) st_res$student_t_2dbic else NA_real_, morph_stream_b_selected_vars = stream_b_vars, morph_stream_b_msr_boot_p = msr_boot_p)
 }
 
 # 4. Canonical Discriminant Analysis with Passive Sample Projection
@@ -478,6 +466,9 @@ run_gmm_morphotools_pipeline <- function(opts) {
   if (!is_intra_mode && is.null(cda_res$bf_prior_free_vs_given) && exists("compute_congener_core_capture_and_pf_bf_r", mode = "function")) cda_res <- compute_congener_core_capture_and_pf_bf_r(closed_df, cda_res)
   selected_features <- unique(c(cda_res$selected_features, gmm_res$selected_features)); if (length(selected_features) == 0L) selected_features <- cda_cols
   audited_df <- audit_misidentifications(closed_df, cda_res, gmm_res, selected_features = selected_features); if (exists("attach_step04_v2_audit_cols", mode = "function")) audited_df <- attach_step04_v2_audit_cols(audited_df, cda_res, gmm_res)
+  audited_df$morph_stream_b_selected_vars <- if (!is.null(gmm_res$morph_stream_b_selected_vars)) as.character(gmm_res$morph_stream_b_selected_vars) else NA_character_
+  audited_df$morph_stream_b_msr_boot_p <- if (!is.null(gmm_res$morph_stream_b_msr_boot_p) && is.finite(gmm_res$morph_stream_b_msr_boot_p)) round(as.numeric(gmm_res$morph_stream_b_msr_boot_p), 4) else NA_real_
+  if (is_intra_mode && exists("run_step04_stream_a_confirmatory_cda_r", mode = "function")) tryCatch(run_step04_stream_a_confirmatory_cda_r(audited_df, cda_cols, out_csv = file.path(dirname(opts$output_report), "morph_stream_a_hypotheses.csv"), seed = opts$seed), error = function(e) warning("Step 04 Stream A audit note: ", e$message))
   audit_institutional_batch_effects(audited_df, output_csv = opts$output_batch_audit, selected_features = selected_features, pre_quarantine_audit = attr(closed_df, "batch_quarantine_audit"))
   rep_dir <- dirname(opts$output_report); eco_cda_res <- if (exists("run_supervised_ecoregion_cda", mode = "function")) run_supervised_ecoregion_cda(audited_df, cda_cols, gmm_res = gmm_res, output_summary_csv = file.path(rep_dir, "ecoregion_supervised_cda_summary.csv"), permutations = opts$permutations, seed = opts$seed) else NULL
   if (!is.null(eco_cda_res)) { audited_df$regional_group <- eco_cda_res$ecoregion_vec; audited_df$ecoregion_cda_predicted <- eco_cda_res$ecoregion_cda_predicted; audited_df$ecoregion_cda_posterior_prob <- eco_cda_res$ecoregion_cda_posterior_prob; audited_df$ecoregion_can1 <- eco_cda_res$ecoregion_can1; audited_df$ecoregion_can2 <- eco_cda_res$ecoregion_can2; audited_df$ecoregion_loocv_accuracy <- eco_cda_res$loocv_accuracy }

@@ -249,7 +249,7 @@ _DYNAMIC_TABLE_MIGRATION_SPECS: Dict[str, Tuple[Tuple[str, str], ...]] = {
             ("linear_cda_predicted_taxon", "TEXT"), ("linear_cda_posterior_prob", "REAL"), ("hgb_predicted_taxon", "TEXT"),
             ("hgb_posterior_prob", "REAL"), ("complex_local_taxon", "TEXT"), ("rare_taxon_lr_alert", "INTEGER"), ("rare_taxon_lr_score", "REAL"),
             ("student_t_gmm_k", "INTEGER"), ("student_t_2dbic", "REAL"), ("morph_loio_cv_acc", "REAL"), ("morph_spatial_cv_acc", "REAL"),
-            ("conformal_prediction_set", "TEXT"),
+            ("conformal_prediction_set", "TEXT"), ("morph_stream_b_selected_vars", "TEXT"), ("morph_stream_b_msr_boot_p", "REAL"),
             *((col, "REAL") for col in TIER2_SHEET_ORGAN_COLS),
         ]
     ),
@@ -410,6 +410,7 @@ _DYNAMIC_TABLE_MIGRATION_SPECS: Dict[str, Tuple[Tuple[str, str], ...]] = {
         ("snaq_gamma_minor", "REAL"),
         ("coalescent_gdi", "REAL"),
         ("bpp_introgression_bf", "REAL"),
+        ("geno_stream_a_gdi", "REAL"), ("geno_stream_b_contig_oof_gdi", "REAL"), ("geno_stream_b_ibd_p", "REAL"), ("geno_contig_split_ari", "REAL"),
         ("mmrr_beta_ibd", "REAL"),
         ("mmrr_beta_ibe", "REAL"),
         ("mmrr_p_ibe", "REAL"),

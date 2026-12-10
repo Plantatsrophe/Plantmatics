@@ -373,6 +373,10 @@ augment_pairwise_niche_and_pheno <- function(df, lineage_vec, pair_df) {
   lat_v <- if ("decimalLatitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLatitude)) else rep(NA_real_, nrow(df))
   lon_v <- if ("decimalLongitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLongitude)) else rep(NA_real_, nrow(df))
   dm_all <- if (exists("build_15km_deme_ids_s07", mode = "function")) build_15km_deme_ids_s07(df) else paste0("R_", seq_len(nrow(df)))
+  focal_sp_p <- if ("species_standardized" %in% names(df)) { sp <- .nz_s06d(df$species_standardized); sp <- sp[nzchar(sp)]; if (length(sp) > 0L) names(sort(table(sp), decreasing = TRUE))[1L] else "" } else ""
+  tg_p <- if (exists("load_congeneric_target_group_vouchers_r", mode = "function")) tryCatch(load_congeneric_target_group_vouchers_r(), error = function(e) NULL) else NULL
+  bg_p_path <- file.path("data", ".pipeline_cache", "env_bg_quadrature", "na_bg_quadrature_v3.rds")
+  bg_p <- if (file.exists(bg_p_path)) tryCatch(readRDS(bg_p_path), error = function(e) NULL) else NULL
 
   lin_ed <- ifelse(ed_ok, lineage_vec, NA_character_)
   eval_p <- function(i) {
@@ -392,21 +396,18 @@ augment_pairwise_niche_and_pheno <- function(df, lineage_vec, pair_df) {
     } else NA_real_
     ia <- which(!is.na(lineage_vec) & lineage_vec == ga & is.finite(lat_v) & is.finite(lon_v))
     ib <- which(!is.na(lineage_vec) & lineage_vec == gb & is.finite(lat_v) & is.finite(lon_v))
-    gk <- NA_real_; bt <- "Unresolved_Contact"
-    if (length(ia) >= 1L && length(ib) >= 1L) {
-      min_d <- if (exists("packera_haversine_km", mode = "function")) min(packera_haversine_km(lat_v[ia], lon_v[ia], lat_v[ib], lon_v[ib], pairwise = TRUE, earth_radius_km = 6371.0)) else {
-        rad <- pi / 180.0; dlat <- outer(lat_v[ia] * rad, lat_v[ib] * rad, "-"); dlon <- outer(lon_v[ia] * rad, lon_v[ib] * rad, "-")
-        min(6371.0 * 2.0 * asin(pmin(1.0, sqrt(pmax(0.0, sin(dlat / 2)^2 + outer(cos(lat_v[ia] * rad), cos(lat_v[ib] * rad), "*") * sin(dlon / 2)^2)))))
-      }
-      gk <- round(min_d, 1); bt <- if (min_d >= 200.0) "Allopatric_Geographic_Barrier" else "Parapatric_or_Mosaic_Contact"
-    }
-    list(dc = dc, de = de, dd = dd, pp = pp, gk = gk, bt = bt)
+    al <- if (length(ia) >= 1L && length(ib) >= 1L && exists("evaluate_pair_allopatry_for_stage06_r", mode = "function")) {
+      evaluate_pair_allopatry_for_stage06_r(lat_v[ia], lon_v[ia], lat_v[ib], lon_v[ib], focal_taxon = focal_sp_p, tg_vouchers = tg_p, bg_quad = bg_p, env_a = df[ia, , drop = FALSE], env_b = df[ib, , drop = FALSE])
+    } else list(gk = NA_real_, bt = "Unresolved_Contact", tg_n = 0L, tg_p = NA_real_, tr_p = NA_real_, is_ver = FALSE)
+    list(dc = dc, de = de, dd = dd, pp = pp, gk = al$gk, bt = al$bt, tg_n = al$tg_n, tg_p = al$tg_p, tr_p = al$tr_p, is_ver = al$is_ver)
   }
   nw_p <- if (nrow(pair_df) >= 2L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, nrow(pair_df)) else 1L
   pr_l <- if (nw_p > 1L) packera_mclapply(seq_len(nrow(pair_df)), eval_p, mc.cores = nw_p) else lapply(seq_len(nrow(pair_df)), eval_p)
   pair_df$d_clim <- vapply(pr_l, `[[`, numeric(1L), "dc"); pair_df$d_edaph <- vapply(pr_l, `[[`, numeric(1L), "de")
   pair_df$delta_hopkins_doy_days <- vapply(pr_l, `[[`, numeric(1L), "dd"); pair_df$pheno_deme_perm_p <- round(vapply(pr_l, `[[`, numeric(1L), "pp"), 4)
-  pair_df$min_interlineage_gap_km <- vapply(pr_l, `[[`, numeric(1L), "gk"); pair_df$contact_or_barrier_mode <- vapply(pr_l, `[[`, character(1L), "bt"); pair_df
+  pair_df$min_interlineage_gap_km <- vapply(pr_l, `[[`, numeric(1L), "gk"); pair_df$contact_or_barrier_mode <- vapply(pr_l, `[[`, character(1L), "bt")
+  pair_df$allopatry_target_group_n <- vapply(pr_l, `[[`, integer(1L), "tg_n"); pair_df$allopatry_target_group_p <- vapply(pr_l, `[[`, numeric(1L), "tg_p")
+  pair_df$allopatry_suitability_trough_p <- vapply(pr_l, `[[`, numeric(1L), "tr_p"); pair_df$is_verified_biological_allopatry <- vapply(pr_l, `[[`, logical(1L), "is_ver"); pair_df
 }
 
 build_dichotomous_key_table <- function(df, lineage_vec) {

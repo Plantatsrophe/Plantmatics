@@ -319,6 +319,7 @@ def persist_genetic_lineage_assignments(
     if demo or not rows:
         return 0
     eff_run = str(run_id).strip() or "canonical"
+    _ensure_dynamic_table_migrated(conn, "genetic_lineage_assignments")
     ensure_pipeline_run(conn, run_id=eff_run)
 
     str_cols = (
@@ -332,6 +333,7 @@ def persist_genetic_lineage_assignments(
         "patristic_dist_to_dubia", "replicate_pair_concordance",
         "hybrid_index_h", "interspecific_ancestry_q12", "f_branch_max",
         "snaq_gamma_minor", "coalescent_gdi", "bpp_introgression_bf",
+        "geno_stream_a_gdi", "geno_stream_b_contig_oof_gdi", "geno_stream_b_ibd_p", "geno_contig_split_ari",
         "mmrr_beta_ibd", "mmrr_beta_ibe", "mmrr_p_ibe",
         "public_phytop_ils_index", "public_phytop_ih_index",
     )

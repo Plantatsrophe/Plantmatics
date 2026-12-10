@@ -110,6 +110,7 @@ _OTU_MORPH_STR_COLS: Tuple[str, ...] = (
     "reproductive_trait_status", "morph_tier_source", "gmm_cluster", "cda_predicted_taxon",
     "cda_second_taxon", "ecoregion_cda_predicted", "triage_priority", "discordance_reason",
     "nearest_type_morph_taxon", "nearest_type_basionym", "min_congener_taxon",
+    "morph_stream_b_selected_vars",
 )
 _OTU_MORPH_FLOAT_COLS: Tuple[str, ...] = (
     "authority_weight", "spatial_balance_weight", "pixels_per_mm", "area_mm2", "petiole_width_mm",
@@ -135,7 +136,7 @@ _OTU_MORPH_FLOAT_COLS: Tuple[str, ...] = (
     "self_morph_mahal_d2", "cda_second_posterior_prob", "cda_posterior_margin", "loocv_accuracy",
     "can1", "can2", "can3", "ecoregion_cda_posterior_prob", "ecoregion_can1", "ecoregion_can2",
     "type_morph_mahal_d2", "nearest_type_basionym_d2", "type_morph_concordance",
-    "min_congener_mahal_d2", "open_set_novelty_p",
+    "min_congener_mahal_d2", "open_set_novelty_p", "morph_stream_b_msr_boot_p",
 )
 
 def persist_otu_morphometrics(

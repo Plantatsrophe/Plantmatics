@@ -251,6 +251,23 @@ class TestStep04PlasticityOSRAndTraits(unittest.TestCase):
                 cv_hyb1 <- compute_weighted_shrinkage_cda_loocv(X_hyb, y_hyb, coords_df = cdf_hyb)
                 cv_hyb2 <- compute_weighted_shrinkage_cda_loocv(X_hyb, y_hyb, coords_df = cdf_hyb)
                 perf_s04_ok <- (lrt_bc_sep$p_value < 0.05) && (lrt_bc_uni$p_value >= 0.05) && (lrt_bc_uni$n_boot_valid < 99L) && is.finite(cv_hyb1) && (cv_hyb1 > 0.85) && identical(cv_hyb1, cv_hyb2)
+                # 7. Step 04 Dual-Stream: tandem-free clustvarsel, spatial MSR Gaussian-field bootstrap LRT (1-vs-4 parity), & Stream A confirmatory CDA
+                if (!exists("select_step04_stream_b_gmm_matrix_r", mode = "function")) source("scripts/morphometrics/step04_dual_stream_utils.R")
+                set.seed(813L); n_ds <- 48L
+                lat_ds <- seq(33.0, 41.0, length.out = n_ds); lon_ds <- seq(-84.0, -76.0, length.out = n_ds)
+                sub_ds <- data.frame(catalogNumber = sprintf("DS_%02d", seq_len(n_ds)), species_standardized = "Packera dubia", decimalLatitude = lat_ds, decimalLongitude = lon_ds, voucher_ploidy_level = c(rep("2x", 24L), rep("4x", 24L)), ploidy_confidence_tier = rep("C1", n_ds), t_diag = c(rnorm(24L, -3.0, 0.5), rnorm(24L, 3.0, 0.5)), t_diag2 = c(rnorm(24L, -2.5, 0.6), rnorm(24L, 2.5, 0.6)), t_noise = rnorm(n_ds, 0.0, 4.0), stringsAsFactors = FALSE)
+                sb_sel <- select_step04_stream_b_gmm_matrix_r(as.matrix(sub_ds[, c("t_diag", "t_diag2", "t_noise"), drop = FALSE]), sub_ds, sub_ds, rep(TRUE, n_ds), character(0), rep(FALSE, n_ds), seq_len(n_ds), NULL, TRUE, TRUE, 4L, 42L)
+                X_cline_m <- cbind(scale(lat_ds) * 2.5 + rnorm(n_ds, 0, 0.4), scale(lon_ds) * 2.2 + rnorm(n_ds, 0, 0.4))
+                X_step_m <- cbind(c(rnorm(24L, -3.5, 0.45), rnorm(24L, 3.5, 0.45)), c(rnorm(24L, -2.5, 0.45), rnorm(24L, 2.5, 0.45)))
+                Sys.setenv(PLANTMATICS_MAX_WORKERS = "1", PACKERA_MAX_WORKERS = "1")
+                msr_cl <- run_spatial_msr_gmm_bootstrap_lrt_r(X_cline_m, sub_ds, g_null = 1L, g_alt = 2L, modelNames = "EII", B = 49L, seed = 42L)
+                msr_st1 <- run_spatial_msr_gmm_bootstrap_lrt_r(X_step_m, sub_ds, g_null = 1L, g_alt = 2L, modelNames = "EII", B = 49L, seed = 42L)
+                Sys.setenv(PLANTMATICS_MAX_WORKERS = "4", PACKERA_MAX_WORKERS = "4")
+                msr_st4 <- run_spatial_msr_gmm_bootstrap_lrt_r(X_step_m, sub_ds, g_null = 1L, g_alt = 2L, modelNames = "EII", B = 49L, seed = 42L)
+                Sys.setenv(PLANTMATICS_MAX_WORKERS = "1", PACKERA_MAX_WORKERS = "1")
+                sa_csv <- file.path(tp, "morph_stream_a_hypotheses.csv")
+                sa_res <- run_step04_stream_a_confirmatory_cda_r(sub_ds, c("t_diag", "t_diag2", "t_noise"), out_csv = sa_csv, n_perm = 49L, seed = 42L, demo = TRUE)
+                dual_s04_ok <- isTRUE(sb_sel$bypassed_mfa) && isTRUE(length(sb_sel$selected_cols) >= 1L) && ("t_diag" %in% sb_sel$selected_cols) && !is.null(msr_cl) && !is.null(msr_st1) && identical(msr_st1$boot_method, "spatial_msr_gaussian_field") && (msr_st1$p_value < 0.05) && (msr_cl$p_value > msr_st1$p_value) && identical(msr_st1$p_value, msr_st4$p_value) && file.exists(sa_csv) && nrow(sa_res) >= 1L && ("cytotype_c1_c2" %in% sa_res$hypothesis_family) && sa_res$stream_a_verdict[sa_res$hypothesis_family == "cytotype_c1_c2"][1L] == "Morphologically_Diagnosable"
 
                 res <- list(
                   het_cli_ok = abs(s_mx$solidity[1L] - 0.91) < 1e-6 && abs(s_mx$A1[1L] - 1.01) < 1e-6 && abs(s_co$solidity[1L] - 0.50) < 1e-6 && abs(s_co$A1[1L] - 0.42) < 1e-6 && p_cli$vouchers == "b.csv" && p_cli$max_k == 6L && isTRUE(p_cli$outline_only) && np_eii[2L] < np_vvi[2L] && np_vvi[2L] < np_vvv[2L] && abs(ap$AR_inv[2L] - 1.45) < 1e-6 && abs(ap$petiole_length_mm[2L] - 28.0) < 1e-6,
@@ -259,7 +276,8 @@ class TestStep04PlasticityOSRAndTraits(unittest.TestCase):
                   gmm_ok = gmm_sym$best_k == 1L && all(cda_sym$predicted_taxon == "Morphotype_K1") && gmm_geo$best_k >= 2L && (rl_u$n_modes == 1L || rl_u$ridge_ratio >= 0.45) && rl_b$n_modes >= 2L && rl_b$ridge_ratio < 0.10 && gmm_unim$best_k == 1L && gmm_sep2$best_k == 2L && gmm_sep2$bic_table$Delta_ICL_vs_Null[gmm_sep2$bic_table$K == 2L] > 0 && gmm_sep2$bic_table$Boot_LRT_P_K1_vs_K2[gmm_sep2$bic_table$K == 2L] < 0.05 && gs_sep$best_k == 2L && gs_sad$best_k == 2L && isTRUE(mrg_sad$merged_any) && mrg_sad$best_k == 1L && mrg_nc$best_k == 2L && all(bf_h$BayesFactor_vs_Null[2:3] < bf_h$Two_Delta_BIC[2:3]) && max(abs(bf_f$BayesFactor_vs_Null[2:3] - bf_f$Two_Delta_BIC[2:3])) < 1e-4 && lrt_12$lrt_stat > 20 && lrt_12$p_value < 0.10 && (lrt_12$null_model %in% c(exp_m1, sub("^EE","XX",exp_m1), sub("^E","X",exp_m1))) && identical(lrt_23$null_model, lrt_23$alt_model) && lrt_23$lrt_stat >= 0,
                   mi_ok = is.list(sh_mi$cda_res$shared_subspace) && all(is.na(sh_mi$cda_res$X_proj[25:26, "PC1"])) && tc_mi$min_congener_mahal_d2[25L] > tc_mi$type_morph_mahal_d2[25L] && cda_g1$grouping_col[1L] == "Morphotype_K1" && is.na(cda_g1$loocv_accuracy) && all(is.finite(sh_g1$cda_res$self_morph_mahal_d2[17:18])) && !isTRUE(ar_k1$flag) && ar_k1$triage == "CLEAN" && nrow(out_sql) == 16L && all(is.finite(as.numeric(out_sql$can1))) && isTRUE(ok_p9),
                   osr_ok = !any(c("ECT_PC1","ECT_PC2") %in% STEP04_OSR_NON_SVD_COLS) && identical(rid_hit, "dubia_test/01_eastern_discovery") && identical(rid_lat, "dubia_test/01_eastern_discovery") && all(osr_flip$min_congener_taxon == "Packera anonyma") && mean(p_conf[1:100] < 0.05) <= 0.10 && all(p_conf[101:110] < 0.05) && cf_m[10L] > cf_e[10L] && abs(zw[1L] - zw[2L]) < 0.08 && !is.null(st_f$scale_mat) && !is.null(st_s$scale_mat) && mean(!wt_f$is_extreme[1:79]) >= 0.90 && isTRUE(wt_f$is_extreme[80L]) && wt_f$weights[80L] < 0.05,
-                  perf_s04_ok = isTRUE(perf_s04_ok)
+                  perf_s04_ok = isTRUE(perf_s04_ok),
+                  dual_s04_ok = isTRUE(dual_s04_ok)
                 )
                 jsonlite::write_json(res, "{out_json.as_posix()}", auto_unbox = TRUE, na = "null", digits = 10)
                 """,
@@ -268,7 +286,7 @@ class TestStep04PlasticityOSRAndTraits(unittest.TestCase):
             proc = run_warm_r_cmd(["Rscript", str(r_script)], stage_key="step04", cwd=PROJECT_ROOT, skip_figures=True)
             self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
             d = json.loads(out_json.read_text(encoding="utf-8"))
-            for k in ("het_cli_ok", "uncal_ok", "gmm_ok", "mi_ok", "osr_ok", "perf_s04_ok"):
+            for k in ("het_cli_ok", "uncal_ok", "gmm_ok", "mi_ok", "osr_ok", "perf_s04_ok", "dual_s04_ok"):
                 self.assertTrue(bool(d[k]), f"Failed block {k}: {d}")
             tr = d["traits"]
             self.assertTrue(bool(tr["const_rej"]) and bool(tr["var_ret"]) and set(tr["pr_ab"]) == {"ECT_PC1_std", "basal_cordate_index_std"} and set(tr["pr_ba"]) == {"ECT_PC1_std", "basal_cordate_index_std"})

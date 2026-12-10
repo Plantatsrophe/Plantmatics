@@ -129,6 +129,11 @@ df_gt_null <- data.frame(catalogNumber = sprintf("GTN_%02d", 1:30), species_stan
 gt_null <- evaluate_stream_b_biological_corroboration_r(df_gt_null, c(rep("Ecotype_1_Rock", 15L), rep("Ecotype_2_Sand", 15L)), min_n = 5L, seed = 42L)
 df_gt_pheno <- df_gt_null; df_gt_pheno$hopkins_adjusted_doy <- c(rnorm(15L, 95.0, 3.0), rnorm(15L, 128.0, 3.0)); df_gt_pheno$is_active_anthesis <- TRUE
 gt_pheno <- evaluate_stream_b_biological_corroboration_r(df_gt_pheno, c(rep("Ecotype_1_Rock", 15L), rep("Ecotype_2_Sand", 15L)), min_n = 5L, seed = 42L)
+gt_m_null <- evaluate_cross_modal_stream_b_gate_r(df_gt_null, c(rep("Morphotype_K1", 15L), rep("Morphotype_K2", 15L)), origin_modality = "morph", min_n = 5L, seed = 42L)
+gt_g_null <- evaluate_cross_modal_stream_b_gate_r(df_gt_null, c(rep("Geno_Cluster_1", 15L), rep("Geno_Cluster_2", 15L)), origin_modality = "geno", min_n = 5L, seed = 42L)
+df_gt_eco_cor <- df_gt_null; df_gt_eco_cor$fine_soil_ph <- c(rnorm(15L, 4.6, 0.12), rnorm(15L, 7.6, 0.12)); df_gt_eco_cor$fine_bedrock_depth_cm <- c(rnorm(15L, 12.0, 2.0), rnorm(15L, 195.0, 4.0)); df_gt_eco_cor$is_edaphic_eligible_coord <- TRUE
+gt_m_cor <- evaluate_cross_modal_stream_b_gate_r(df_gt_eco_cor, c(rep("Morphotype_K1", 15L), rep("Morphotype_K2", 15L)), origin_modality = "morph", min_n = 5L, seed = 42L)
+pa_s6 <- evaluate_pair_allopatry_for_stage06_r(c(35.0, 35.02, 35.04, 34.98, 35.01), c(-82.5, -82.52, -82.48, -82.51, -82.49), c(35.0, 35.02, 35.04, 34.98, 35.01), c(-81.5, -81.52, -81.48, -81.51, -81.49), focal_taxon = "Packera testsp", tg_vouchers = rbind(data.frame(longitude = c(-82.5, -82.52, -82.48, -81.5, -81.52, -81.48), latitude = rep(35.0, 6L), species_standardized = "Packera testsp", stringsAsFactors = FALSE), data.frame(longitude = seq(-82.3, -81.7, length.out = 15L), latitude = seq(34.95, 35.05, length.out = 15L), species_standardized = "Packera aurea", stringsAsFactors = FALSE)))
 
 jsonlite::write_json(list(
   ss_lineage = lin_ss$ss_lineage, dd_valid = as.character(lin_dd$valid_lineages),
@@ -149,7 +154,8 @@ jsonlite::write_json(list(
   proj_state_gated = identical(proj_st, c("FL_Core", "NC_Core", "Unassigned", "Projected_FL_Core")),
   mst_lbl_dedup = mst_lbl_dedup,
   gt_null_ok = !isTRUE(gt_null$passes_organismal_gate) && identical(gt_null$gate_status, "Facultative_Edaphic_Breadth_or_Plasticity") && is.finite(gt_null$substrate_label_corroboration_p) && gt_null$substrate_label_corroboration_p < 0.01,
-  gt_pheno_ok = isTRUE(gt_pheno$passes_organismal_gate) && identical(gt_pheno$gate_status, "Corroborated_Organismal_Lineage") && grepl("Phenology", gt_pheno$corroborating_barriers)
+  gt_pheno_ok = isTRUE(gt_pheno$passes_organismal_gate) && identical(gt_pheno$gate_status, "Corroborated_Organismal_Lineage") && grepl("Phenology", gt_pheno$corroborating_barriers),
+  gt_sym3_ok = !isTRUE(gt_m_null$passes_organismal_gate) && identical(gt_m_null$gate_status, "Polymorphic_or_Plastic_Morphotype") && !isTRUE(gt_g_null$passes_organismal_gate) && identical(gt_g_null$gate_status, "Neutral_Population_Structure_Pending_Phenotype") && isTRUE(gt_m_cor$passes_organismal_gate) && grepl("Ecology", gt_m_cor$corroborating_barriers) && isTRUE(pa_s6$is_ver) && identical(pa_s6$bt, "Verified_Biological_Allopatry") && pa_s6$tg_n >= 3L
 ), out_json, auto_unbox = TRUE)
 """
 
@@ -184,7 +190,7 @@ class TestStep07Stage6DynamicDiagnosability(unittest.TestCase):
                              ("Senecio alabamensis", "None_Matched (Untypified_Lineage)", False, "Continuous_Intraspecific_Variant", "Ecotype_Pending_Genomics"))
             self.assertEqual((res["nc_mfb_rank"], res["nc_noise_rank"], res["nc_corrob_rank"]),
                              ("Continuous_Intraspecific_Variant", "Continuous_Intraspecific_Variant", "Continuous_Intraspecific_Variant"))
-            self.assertTrue(bool(res["gt_null_ok"]) and bool(res["gt_pheno_ok"]))
+            self.assertTrue(bool(res["gt_null_ok"]) and bool(res["gt_pheno_ok"]) and bool(res["gt_sym3_ok"]))
             self.assertTrue(np.isfinite(res["d2_tie"]) and 0.0 <= float(res["d2_tie"]) <= 1.0 and np.isfinite(res["d1_tie"]) and 0.0 <= float(res["d1_tie"]) <= 1.0)
             self.assertTrue(not bool(res["kt6_corymb"]) and bool(res["kt6_blade"]) and bool(res["het_ratio_ok"]) and bool(res["d_pass_ok"]) and bool(res["g3_out_cv_na"]))
             self.assertTrue(bool(res["gdi_outgroup_masked"]) and bool(res["proj_state_gated"]) and res["mst_lbl_dedup"] == "Southeastern_Wisconsin_Till_Plains_Disjunct")

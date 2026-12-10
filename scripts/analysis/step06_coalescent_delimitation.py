@@ -42,6 +42,9 @@ from scripts.analysis.step06_coalescent_models import (
     _apply_evo_distance, _blas_thread_ctx, _resolve_max_workers, compute_coalescent_introgression_bf,
     compute_model_corrected_divergence_blocks, select_nucleotide_substitution_model,
 )
+from scripts.analysis.step06_contig_split_gdi import (
+    compute_contig_split_oof_gdi, evaluate_stream_a_external_demes,
+)
 from scripts.core.config import resolve_genomics_config
 from scripts.core.io_utils import resolve_bio_binary
 from scripts.core.logger import setup_logging
@@ -267,6 +270,7 @@ def run_coalescent_delimitation(
     block_len: Optional[int] = None, n_boot: Optional[int] = None, focal_taxon: Optional[str] = None,
     intraspecific_mode: bool = False, cluster_csv: Optional[Path] = None, gdi_source: str = "nextrad_msc",
     alignment_file: Optional[Path] = None, n_independent_loci: Optional[int] = None,
+    stream_a_csv: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Execute invariant-site SVDquartets, BPP export, and gdi delimitation into `out_dir`."""
     gcfg = resolve_genomics_config()
@@ -331,6 +335,30 @@ def run_coalescent_delimitation(
                         if col_s in out_s.columns and col_s in dr: out_s.at[r_i, col_s] = dr[col_s]
         return out_gdi, out_s, out_adeq
 
+    def _run_dual_stream_layers(
+        gdi_s_in: pd.DataFrame, sids_in: Sequence[str], taxa_in: Sequence[str], grp_mem: Dict[str, List[str]],
+        diff_blk: np.ndarray, call_blk: np.ndarray, within_het: np.ndarray, within_call: np.ndarray,
+        nb: int, smod: str, bpp_p: Optional[Path], sh_ctx: Optional[Dict[str, Any]], n_indep: Optional[int],
+    ) -> pd.DataFrame:
+        out_s = gdi_s_in.copy()
+        for c_init in ("geno_stream_a_gdi", "geno_stream_b_contig_oof_gdi", "geno_contig_split_ari"):
+            if c_init not in out_s.columns: out_s[c_init] = np.nan
+        if intraspecific_mode and focal_taxon and cluster_map:
+            oof_t, oof_s, _ = compute_contig_split_oof_gdi(sids_in, taxa_in, cluster_map, focal_taxon, diff_blk, call_blk, within_het, within_call, compute_coalescent_gdi_delimitation, n_boot=nb, substitution_model=smod, shared_ctx=sh_ctx)
+            if not oof_t.empty: oof_t.to_csv(out_dir / "coalescent_gdi_stream_b_oof.csv", index=False)
+            if not oof_s.empty and not out_s.empty:
+                m_oof = oof_s.set_index("genetic_sample_id")
+                for col_o in ("geno_stream_b_contig_oof_gdi", "geno_contig_split_ari", "stream_b_oof_classification"):
+                    if col_o in m_oof.columns: out_s[col_o] = out_s["genetic_sample_id"].map(m_oof[col_o])
+        if stream_a_csv and stream_a_csv.is_file():
+            sa_t, sa_s = evaluate_stream_a_external_demes(stream_a_csv, sids_in, taxa_in, grp_mem, diff_blk, call_blk, within_het, within_call, compute_coalescent_gdi_delimitation, n_boot=nb, substitution_model=smod, bpp_out_path=bpp_p, shared_ctx=sh_ctx, n_independent_loci=n_indep)
+            if not sa_t.empty: sa_t.to_csv(out_dir / "coalescent_gdi_stream_a.csv", index=False)
+            if not sa_s.empty and not out_s.empty:
+                m_sa = sa_s.set_index("genetic_sample_id")
+                for col_a in ("geno_stream_a_gdi", "stream_a_hypothesis_family", "stream_a_gdi_classification"):
+                    if col_a in m_sa.columns: out_s[col_a] = out_s["genetic_sample_id"].map(m_sa[col_a])
+        return out_s
+
     if align_cands:
         primary_path = align_cands[0]
         sids, seqs = parse_invariant_alignment(primary_path)
@@ -381,6 +409,7 @@ def run_coalescent_delimitation(
         gdi_df, gdi_s_df = compute_coalescent_gdi_delimitation(sids, taxa_labels, diff_blk, call_blk, within_het, within_call, n_boot=eff_n_boot, substitution_model=best_model, bpp_out_path=bpp_bf_p, shared_ctx=aln_sh_ctx, query_taxa=query_taxa, bpp_a00=bpp_a00, n_independent_loci=n_independent_loci, unphased_polyploid_taxa=unphased_poly or None)
         adequacy_df = gdi_df.attrs.pop("adequacy_df", pd.DataFrame())
         gdi_df, gdi_s_df, adequacy_df = _apply_intraspecific_demes(gdi_df, gdi_s_df, adequacy_df, sids, taxa_labels, diff_blk, call_blk, within_het, within_call, eff_n_boot, best_model, bpp_bf_p, sh_ctx=aln_sh_ctx, n_indep=n_independent_loci)
+        gdi_s_df = _run_dual_stream_layers(gdi_s_df, sids, taxa_labels, group_members, diff_blk, call_blk, within_het, within_call, eff_n_boot, best_model, bpp_bf_p, aln_sh_ctx, n_independent_loci)
         gdi_s_df = _expand_gdi_samples(gdi_s_df, group_members, orig_sids)
         gdi_df, gdi_s_df = _finalize_gdi_src(gdi_df, gdi_s_df, gdi_source)
         svdq_df.to_csv(svdq_csv, index=False); gdi_df.to_csv(gdi_csv, index=False); gdi_s_df.to_csv(gdi_samp_csv, index=False); adequacy_df.to_csv(adequacy_csv, index=False)
@@ -412,6 +441,7 @@ def run_coalescent_delimitation(
         gdi_df, gdi_s_df = compute_coalescent_gdi_delimitation(sids, taxa_labels, diff_blk, call_blk, w_het, w_call, n_boot=eff_n_boot, shared_ctx=dos_sh_ctx, query_taxa=query_taxa, n_independent_loci=n_independent_loci)
         adequacy_df = gdi_df.attrs.pop("adequacy_df", pd.DataFrame())
         gdi_df, gdi_s_df, adequacy_df = _apply_intraspecific_demes(gdi_df, gdi_s_df, adequacy_df, sids, taxa_labels, diff_blk, call_blk, w_het, w_call, eff_n_boot, "JC69", None, sh_ctx=dos_sh_ctx, n_indep=n_independent_loci)
+        gdi_s_df = _run_dual_stream_layers(gdi_s_df, sids, taxa_labels, group_members, diff_blk, call_blk, w_het, w_call, eff_n_boot, "JC69", None, dos_sh_ctx, n_independent_loci)
         gdi_df, gdi_s_df = _finalize_gdi_src(gdi_df, _expand_gdi_samples(gdi_s_df, group_members, orig_sids), gdi_source)
         gdi_df.to_csv(gdi_csv, index=False); gdi_s_df.to_csv(gdi_samp_csv, index=False); adequacy_df.to_csv(adequacy_csv, index=False)
         pd.DataFrame(columns=["quartet_id", "best_split", "svd_score_best", "svd_score_second", "quartet_support", "quartet_boot_support", "quartet_p_value", "n_sites_used"]).to_csv(svdq_csv, index=False)
@@ -422,13 +452,13 @@ def run_coalescent_delimitation(
 def main(argv: Optional[Sequence[str]] = None) -> int:
     gcfg = resolve_genomics_config()
     p = argparse.ArgumentParser(description="Invariant-site coalescent delimitation (SVDquartets, BPP, gdi).")
-    for f, req in (("--genomics-dir", True), ("--out-dir", True), ("--parsed-samples", False), ("--dosage-tsv", False), ("--alignment-file", False), ("--cluster-csv", False)):
+    for f, req in (("--genomics-dir", True), ("--out-dir", True), ("--parsed-samples", False), ("--dosage-tsv", False), ("--alignment-file", False), ("--cluster-csv", False), ("--stream-a-csv", False)):
         p.add_argument(f, type=Path, required=req, default=None)
     p.add_argument("--focal-taxon", type=str, default=None); p.add_argument("--intraspecific-mode", action="store_true", default=False)
     p.add_argument("--gdi-source", type=str, default="nextrad_msc"); p.add_argument("--block-len", type=int, default=int(gcfg["coalescent_block_len"]))
     p.add_argument("--n-boot", type=int, default=int(gcfg["coalescent_n_boot"])); p.add_argument("--n-independent-loci", type=int, default=None)
     a = p.parse_args(list(argv) if argv is not None else None)
-    run_coalescent_delimitation(a.genomics_dir, a.out_dir, parsed_samples_csv=a.parsed_samples, dosage_tsv=a.dosage_tsv, block_len=a.block_len, n_boot=a.n_boot, focal_taxon=a.focal_taxon, intraspecific_mode=bool(a.intraspecific_mode), cluster_csv=a.cluster_csv, gdi_source=a.gdi_source, alignment_file=a.alignment_file, n_independent_loci=a.n_independent_loci)
+    run_coalescent_delimitation(a.genomics_dir, a.out_dir, parsed_samples_csv=a.parsed_samples, dosage_tsv=a.dosage_tsv, block_len=a.block_len, n_boot=a.n_boot, focal_taxon=a.focal_taxon, intraspecific_mode=bool(a.intraspecific_mode), cluster_csv=a.cluster_csv, gdi_source=a.gdi_source, alignment_file=a.alignment_file, n_independent_loci=a.n_independent_loci, stream_a_csv=a.stream_a_csv)
     return 0
 
 
