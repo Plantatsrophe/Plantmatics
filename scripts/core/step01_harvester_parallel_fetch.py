@@ -21,7 +21,8 @@ def _has_finite_lon_in_results(results: Sequence[Dict[str, Any]]) -> bool:
     return False
 
 
-def _extract_p0_keys(results: Sequence[Dict[str, Any]]) -> Tuple[Set[int], List[str]]:
+def _extract_page_gbif_keys(results: Sequence[Dict[str, Any]]) -> Tuple[Set[int], List[str]]:
+    """Extract distinct speciesKey/acceptedTaxonKey ints and non-empty GBIF occurrence keys from a page."""
     sp_keys: Set[int] = set()
     occ_keys: List[str] = []
     for rec in results:
@@ -224,7 +225,7 @@ def prefetch_gbif_taxa_pages(
         sp_c: Dict[Optional[str], Set[int]] = {}
         for c_code in country_targets:
             p0_recs, _, _ = p0_map[tx][c_code]
-            sp_k, occ_k = _extract_p0_keys(p0_recs)
+            sp_k, occ_k = _extract_page_gbif_keys(p0_recs)
             sp_c[c_code] = sp_k
             is_dup = bool(
                 p0_recs and sp_k and occ_k

@@ -14,11 +14,9 @@ from sklearn.covariance import OAS
 from sklearn.metrics import accuracy_score, balanced_accuracy_score, f1_score
 from sklearn.model_selection import StratifiedGroupKFold, StratifiedKFold
 
-from scripts.morphometrics.step04_hgb_parallel_utils import _fit_hgb_model, dispatch_step04_classify_tasks
+from scripts.morphometrics.step04_hgb_parallel_utils import dispatch_step04_classify_tasks
 from scripts.morphometrics.step04_prior_free_bf_utils import (
-    _apply_temperature,
     _calibrate_oof_and_all,
-    _fit_temperature,
     build_prior_free_ensemble,
     compute_rare_taxon_lr_alerts,
 )

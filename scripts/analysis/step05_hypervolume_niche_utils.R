@@ -18,7 +18,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   if (!is.null(hit)) return(hit); if (!requireNamespace("sf", quietly = TRUE)) return(NULL)
   cands <- c(file.path(env_dir, "epa_ecoregions_l3", "us_eco_l3.gpkg"), file.path(env_dir, "epa_ecoregions_l3", "us_eco_l3.geojson"), "data/environmental/epa_ecoregions_l3/us_eco_l3.gpkg")
   hit_p <- cands[file.exists(cands)][1L]; if (is.na(hit_p) || !nzchar(hit_p)) return(NULL)
-  res <- tryCatch({ old_s2 <- sf::sf_use_s2(FALSE); on.exit(sf::sf_use_s2(old_s2), add = TRUE); sf::st_transform(sf::st_make_valid(sf::st_read(hit_p, quiet = TRUE)), 4326L) }, error = function(e) NULL)
+  res <- tryCatch({ old_s2 <- sf::sf_use_s2(FALSE); on.exit(sf::sf_use_s2(old_s2), add = TRUE); lyr1 <- tryCatch(sf::st_layers(hit_p)$name[1L], error = function(e) NA_character_); sf_raw <- if (!is.na(lyr1) && nzchar(lyr1)) sf::st_read(hit_p, layer = lyr1, quiet = TRUE) else sf::st_read(hit_p, quiet = TRUE); sf::st_transform(sf::st_make_valid(sf_raw), 4326L) }, error = function(e) NULL)
   if (!is.null(res)) assign(key, res, envir = .barve_m_epa_cache); res
 }
 
@@ -29,18 +29,18 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   ok_p <- is.finite(lon_p) & is.finite(lat_p)
   if (!any(ok_p)) return(matrix(numeric(0), ncol = 2L, dimnames = list(NULL, c("longitude", "latitude"))))
   lon_p <- lon_p[ok_p]; lat_p <- lat_p[ok_p]
-  buf_deg <- max(0.35, min(3.5, as.numeric(buffer_km) / 111.32))
+  buf_m <- max(35000.0, min(400000.0, as.numeric(buffer_km) * 1000.0))
 
   epa_sf <- .load_epa_l3_sf_cached(env_dir)
   if (!is.null(epa_sf) && requireNamespace("sf", quietly = TRUE)) {
     bg_sf_xy <- tryCatch({
       old_s2 <- sf::sf_use_s2(FALSE); on.exit(sf::sf_use_s2(old_s2), add = TRUE)
       pts_sf <- sf::st_as_sf(data.frame(longitude = lon_p, latitude = lat_p), coords = c("longitude", "latitude"), crs = 4326L)
-      occ_idx <- unique(unlist(sf::st_intersects(pts_sf, epa_sf)))
+      occ_idx <- unique(unlist(suppressMessages(sf::st_intersects(pts_sf, epa_sf))))
       if (length(occ_idx) == 0L) return(NULL)
-      epa_occ <- sf::st_union(epa_sf[occ_idx, , drop = FALSE])
-      hull_buf <- sf::st_buffer(sf::st_convex_hull(sf::st_union(pts_sf)), dist = buf_deg)
-      m_poly <- sf::st_intersection(epa_occ, hull_buf)
+      epa_occ <- suppressMessages(sf::st_union(epa_sf[occ_idx, , drop = FALSE]))
+      hull_buf <- sf::st_transform(sf::st_buffer(sf::st_convex_hull(sf::st_union(sf::st_transform(pts_sf, 5070L))), dist = buf_m), 4326L)
+      m_poly <- suppressMessages(sf::st_intersection(epa_occ, hull_buf))
       if (length(m_poly) == 0L || all(sf::st_is_empty(m_poly))) m_poly <- epa_occ
       samp <- sf::st_sample(m_poly, size = as.integer(max(n_bg * 2L, 300L)), type = "random")
       xy <- sf::st_coordinates(samp)
@@ -313,7 +313,8 @@ run_nd_hypervolume_niche_tests <- function(
         mu_m <- colMeans(Xm); sd_m <- pmax(apply(Xm, 2L, stats::sd), 1e-6)
         Zo <- sweep(sweep(Xo, 2L, mu_m, "-"), 2L, sd_m, "/"); Zm <- sweep(sweep(Xm, 2L, mu_m, "-"), 2L, sd_m, "/")
         h_bw <- nrow(Zm)^(-1.0 / (ncol(Zm) + 4.0))
-        f_m <- vapply(seq_len(nrow(Zo)), function(r) mean(exp(-0.5 * rowSums(sweep(Zm, 2L, Zo[r, ], "-")^2) / max(h_bw^2, 1e-4))), numeric(1))
+        d2_om <- pmax(0.0, outer(rowSums(Zo^2), rowSums(Zm^2), "+") - 2.0 * tcrossprod(Zo, Zm))
+        f_m <- rowMeans(exp(-0.5 * d2_om / max(h_bw^2, 1e-4)))
         q05 <- max(1e-12, as.numeric(stats::quantile(f_m, 0.05, na.rm = TRUE)))
         w_raw <- 1.0 / pmax(f_m, q05); w_inv <- pmin(4.0, pmax(0.25, w_raw / max(mean(w_raw), 1e-8)))
       }

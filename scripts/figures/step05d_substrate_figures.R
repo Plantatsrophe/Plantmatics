@@ -7,14 +7,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 #   D. Xeric Lithic Outcrop vs. Wetland Seepage Niche (bounded [0, 1])
 # Pure POSIX ERE; strictly 300-DPI PNG-only.
 
-.theme_open_05d <- function(base_size = 10.6) {
-  theme_packera_pub(base_size = base_size) + ggplot2::theme(
-    panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55),
-    panel.grid.major = ggplot2::element_line(color = "#E2E8F0", linetype = "dotted", linewidth = 0.45), panel.grid.minor = ggplot2::element_blank(),
-    plot.title = ggplot2::element_text(face = "bold", size = base_size + 0.5, color = "#0F172A", margin = ggplot2::margin(b = 2)),
-    plot.subtitle = ggplot2::element_text(size = base_size - 1.8, color = "#475569", lineheight = 1.14, margin = ggplot2::margin(b = 5))
-  )
-}
+.theme_open_05d <- function(base_size = 10.6) theme_packera_open(base_size = base_size)
 
 .s05d_clean_micro_df <- function(df) {
   d <- as.data.frame(df, stringsAsFactors = FALSE)
@@ -71,24 +64,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   list(group_vec = sp_raw, active = act_fb, pal = pal_fb, shp = shp_fb, is_focal = TRUE, focal_sp = focal_sp, leg_title = "Focal Taxon", is_sp_grp = TRUE)
 }
 
-.add_repel_05d <- function(p, cent_df, pal_map, is_species = TRUE, sz = 2.95) {
-  if (is.null(cent_df) || nrow(cent_df) < 2L) return(p)
-  use_pm <- isTRUE(is_species) && exists("format_icn_repel_plotmath_vec", mode = "function")
-  lbl_clean <- if (use_pm) format_icn_repel_plotmath_vec(cent_df$lbl, bold_all = FALSE) else gsub("_", " ", cent_df$lbl)
-  rep_df <- data.frame(rx = cent_df$cx, ry = cent_df$cy, rlbl = lbl_clean, rcol = as.character(pal_map[cent_df$group]), stringsAsFactors = FALSE)
-  rep_df$rcol[is.na(rep_df$rcol)] <- "#475569"
-  if (requireNamespace("ggrepel", quietly = TRUE)) {
-    return(p + ggrepel::geom_label_repel(
-      data = rep_df, mapping = ggplot2::aes(x = .data$rx, y = .data$ry, label = .data$rlbl),
-      color = "#0F172A", fill = grDevices::adjustcolor("white", alpha.f = 0.90),
-      segment.color = rep_df$rcol, segment.size = 0.45, size = sz, parse = use_pm,
-      label.size = 0.25, label.padding = grid::unit(0.13, "lines"),
-      box.padding = 0.40, point.padding = 0.26, force = 3.2, max.overlaps = Inf,
-      min.segment.length = 0.08, seed = 42L, show.legend = FALSE, inherit.aes = FALSE
-    ))
-  }
-  p
-}
+.add_repel_05d <- function(p, cent_df, pal_map, is_species = TRUE, sz = 2.95) add_packera_centroid_repel(p, cent_df, pal_map, is_species = is_species, sz = sz, label_size = 0.25, label_pad = 0.13, box_pad = 0.40, point_pad = 0.26, force = 3.2)
 
 .overlay_small_centroids_05d <- function(p, cent_df) {
   if (is.null(cent_df) || nrow(cent_df) < 2L) return(p)
@@ -283,5 +259,3 @@ render_step05d_substrate_niche_png <- function(df, figures_dir = "outputs/figure
     patchwork::plot_annotation(title = main_ttl, theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 13.0, color = "#0F172A")))
   save_packera_png_300(plate_05d, out_png, width = 14.8, height = dyn_h)
 }
-
-build_sdm_auc_cbi_scatter_gg <- function(perf_df) if (exists("build_sdm_auc_cbi_quadrant_05c", mode = "function")) build_sdm_auc_cbi_quadrant_05c(perf_df) else empty_packera_panel_gg("B. SDM Calibration", "Unavailable")

@@ -308,7 +308,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/pipeline/cli_stage_harvest_seg.py", 440), ("scripts/pipeline/cli_stage_morph_layers.py", 440), ("scripts/pipeline/cli_stage_genomics_dl.py", 440),
     ("scripts/pipeline/cli_stage_synthesis.py", 440), ("scripts/pipeline/cli_parser_subcommands_a.py", 360), ("scripts/pipeline/cli_parser_subcommands_b.py", 360),
     ("run_pipeline.sh", 460), ("scripts/pipeline/sh/pipe_cli_args.sh", 440), ("scripts/pipeline/sh/pipe_env_purge.sh", 440),
-    ("scripts/pipeline/sh/pipe_preflight_cohort_a.sh", 440), ("scripts/pipeline/sh/pipe_preflight_cohort_b.sh", 440), ("scripts/pipeline/sh/pipe_steps_01_04.sh", 440),
+    ("scripts/pipeline/sh/pipe_preflight_cohort_a.sh", 80), ("scripts/pipeline/preflight_cohort.py", 435), ("scripts/pipeline/preflight_cohort_helpers.py", 365), ("scripts/pipeline/sh/pipe_steps_01_04.sh", 440),
     ("scripts/tests/_r_session.py", 320), ("scripts/tests/_r_session_preload.py", 260),
     # Decomposed Step 03, Step 04, CLI, & SQLite test suites (Bucket 4)
     ("scripts/tests/test_step03_efa_anchors_and_harmonics.py", 430), ("scripts/tests/test_step03_basal_cauline_and_ect.py", 430), ("scripts/tests/test_step03_void_qc_and_sqlite.py", 430),
@@ -359,6 +359,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/core/step01_neighbor_calibration.py", 160), ("scripts/pipeline/step07_monograph_wave_scheduler.py", 280),
     ("scripts/morphometrics/step03_leaf_cache_utils.R", 230),
     ("scripts/analysis/step06_phylo_cache_utils.R", 180),
+    ("setup_leafmachine3.sh", 120), ("install_r_packages.R", 200),
 )
 
 EXTRA_500_LINE_BOUNDED_MODULES: Tuple[str, ...] = (

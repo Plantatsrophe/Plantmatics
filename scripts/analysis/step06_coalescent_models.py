@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import contextlib, math, multiprocessing as mp, os, re, shutil, subprocess, tempfile, threading
+import contextlib, math, multiprocessing as mp, os, re, subprocess, tempfile, threading
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple

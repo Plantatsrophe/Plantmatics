@@ -6,19 +6,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # or CVD-safe EPA Level III Ecoregion CDA ordination (focal single-species).
 # Pure POSIX ERE; strictly 300-DPI PNG-only.
 
-.theme_open_04c <- function(base_size = 10.8) {
-  theme_packera_pub(base_size = base_size) +
-    ggplot2::theme(
-      panel.border = ggplot2::element_blank(),
-      axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55),
-      panel.grid.major = ggplot2::element_line(color = "#E2E8F0", linetype = "dotted", linewidth = 0.45),
-      panel.grid.minor = ggplot2::element_blank(),
-      strip.background = ggplot2::element_rect(fill = "#F8FAFC", color = NA),
-      strip.text = ggplot2::element_text(size = base_size - 1.2, face = "bold", color = "#0F172A", lineheight = 0.96, margin = ggplot2::margin(3, 3, 3, 3, unit = "pt")),
-      plot.title = ggplot2::element_text(face = "bold", size = base_size + 0.5, color = "#0F172A", margin = ggplot2::margin(b = 2)),
-      plot.subtitle = ggplot2::element_text(size = base_size - 1.8, color = "#475569", lineheight = 1.14, margin = ggplot2::margin(b = 5))
-    )
-}
+.theme_open_04c <- function(base_size = 10.8) theme_packera_open(base_size = base_size, strip = TRUE)
 
 .BATCH_LABEL_MAP_04C <- c(
   phyllary_tip_melanism_a = "Phyllary Tip Melanism (CIE a*)",

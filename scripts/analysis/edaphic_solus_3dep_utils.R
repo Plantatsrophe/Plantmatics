@@ -308,7 +308,7 @@ extract_sgmc_lithology <- function(df, env_dir = "data/environmental", demo = FA
       sg_key <- normalizePath(sg_f[1L], winslash = "/", mustWork = FALSE)
       sf_g <- get0(sg_key, envir = sg_ce, inherits = FALSE)
       if (is.null(sf_g)) { sf_g <- sf::st_read(sg_f[1L], quiet = TRUE); assign(sg_key, sf_g, envir = sg_ce) }
-      hits <- sf::st_intersects(sf::st_transform(sf::st_as_sf(df[v_pts, c("longitude", "latitude"), drop = FALSE], coords = c("longitude", "latitude"), crs = 4326), sf::st_crs(sf_g)), sf_g)
+      hits <- suppressMessages(sf::st_intersects(sf::st_transform(sf::st_as_sf(df[v_pts, c("longitude", "latitude"), drop = FALSE], coords = c("longitude", "latitude"), crs = 4326), sf::st_crs(sf_g)), sf_g))
       vi <- which(v_pts); cu <- toupper(names(sf_g))
       pm <- function(cs) { for (cc in cs) { j <- match(cc, cu); if (!is.na(j)) return(names(sf_g)[j]) }; NA_character_ }
       c1 <- pm(c("ROCKTYPE1", "MAJOR1")); c2 <- pm(c("ROCKTYPE2", "MAJOR2", "MINOR1")); cm <- pm(c("MAJOR1", "ROCKTYPE1"))
@@ -438,6 +438,7 @@ load_and_update_fine_grain_cache <- function(
       for (bc in c("ph_q10_buffer", "ph_q90_buffer", "min_bedrock_depth_buffer_cm", "max_cfvo_buffer_pct", "azonal_lithology_presence_buffer")) if (bc %in% names(bs)) { if (!(bc %in% names(df))) df[[bc]] <- rep(NA, n); df[[bc]][miss_buf] <- bs[[bc]] }
     }
     df$is_rock_outcrop <- if ("is_rock_outcrop" %in% names(df)) { if (exists(".safe_ssurgo_logical", mode = "function")) .safe_ssurgo_logical(df$is_rock_outcrop, n) else (!is.na(df$is_rock_outcrop) & toupper(as.character(df$is_rock_outcrop)) %in% c("TRUE", "T", "1", "1.0")) } else rep(FALSE, n)
+    w_need <- rep(FALSE, n)
     if (all(c("ssurgo_rock_outcrop_pct", "ssurgo_bedrock_depth_cm") %in% names(df))) {
       mu_lc_u <- if ("muname" %in% names(df)) tolower(ifelse(is.na(df$muname), "", trimws(as.character(df$muname)))) else rep("", n)
       is_w_u <- grepl("^(water|open[[:space:]]+water)($|[^[:alnum:]_])", mu_lc_u)
@@ -451,7 +452,8 @@ load_and_update_fine_grain_cache <- function(
           df$ssurgo_bedrock_depth_cm[no_lith_u] <- NA_real_; sol_b_u <- if ("solus_resdept_cm" %in% names(df)) suppressWarnings(as.numeric(df$solus_resdept_cm)) else rep(NA_real_, n)
           df$fine_bedrock_depth_cm[no_lith_u] <- ifelse(is.finite(sol_b_u[no_lith_u]), sol_b_u[no_lith_u], 200.0)
         }
-        if (any(is_w_u)) df <- extract_polaris_and_solus_predictors(df, env_dir = env_dir, demo = FALSE)
+        w_need <- if ("fine_soil_ph" %in% names(df)) is_w_u & !is.finite(suppressWarnings(as.numeric(df$fine_soil_ph))) else is_w_u
+        if (any(w_need)) { ws <- extract_polaris_and_solus_predictors(df[w_need, , drop = FALSE], env_dir = env_dir, demo = FALSE); for (wc in setdiff(names(ws), c("catalogNumber", "lat_lon_key", "latitude", "longitude"))) { if (!(wc %in% names(df))) df[[wc]] <- rep(NA, n); df[[wc]][w_need] <- ws[[wc]] } }
       }
       ro_v <- suppressWarnings(as.numeric(df$ssurgo_rock_outcrop_pct)); sb_v <- suppressWarnings(as.numeric(df$ssurgo_bedrock_depth_cm))
       sb_eff <- ifelse(is.finite(ro_v) & ro_v >= 15.0 & (!is.finite(sb_v) | sb_v > 50.0), 0.0, sb_v)
@@ -460,15 +462,13 @@ load_and_update_fine_grain_cache <- function(
       df$is_rock_outcrop <- (df$is_rock_outcrop | (is.finite(ro_v) & ro_v >= 15.0) | (is.finite(sb_eff) & sb_eff <= 50.0)) & !is_anthro_u
       if ("outcrop_class" %in% names(df) && any(is_anthro_u)) df$outcrop_class[is_anthro_u] <- "Non-outcrop matrix"
     }
-    if (!san_st && n_unc == 0L && !any(need_sgmc) && !isTRUE(need_buf)) return(df)
+    if (!san_st && n_unc == 0L && !any(need_sgmc) && !isTRUE(need_buf) && !any(w_need)) return(df)
   } else {
     if (!is.null(query_ssurgo_fn)) df <- query_ssurgo_fn(df, cache_dir = ssurgo_cache_dir, batch_size = batch_size, demo = demo)
     df <- extract_uncertainty_buffered_predictors(extract_sgmc_lithology(extract_micro_topography_3dep(extract_polaris_and_solus_predictors(enrich_ssurgo_pedology_from_series(df, demo = demo), env_dir = env_dir, demo = demo), env_dir = env_dir, demo = demo), env_dir = env_dir, demo = demo), env_dir = env_dir, demo = demo)
   }
-
   if (!isTRUE(demo)) {
-    ec <- intersect(FINE_GRAIN_CACHE_COLS, names(df)); nc <- df[, ec, drop = FALSE]
-    base_csv <- cached_df
+    ec <- intersect(FINE_GRAIN_CACHE_COLS, names(df)); nc <- df[, ec, drop = FALSE]; base_csv <- cached_df
     if (isTRUE(sql_covers_geo) && file.exists(cache_path)) {
       prev_csv <- tryCatch(if (requireNamespace("data.table", quietly = TRUE)) as.data.frame(data.table::fread(cache_path, showProgress = FALSE, na.strings = c("", "NA")), stringsAsFactors = FALSE) else as.data.frame(readr::read_csv(cache_path, show_col_types = FALSE), stringsAsFactors = FALSE), error = function(e) NULL)
       if (!is.null(prev_csv) && nrow(prev_csv) > 0L) {
@@ -476,10 +476,7 @@ load_and_update_fine_grain_cache <- function(
         base_csv <- if (!is.null(base_csv) && nrow(base_csv) > 0L) { for (mc in setdiff(ec, names(prev_csv))) prev_csv[[mc]] <- NA; for (mc in setdiff(ec, names(base_csv))) base_csv[[mc]] <- NA; cc_u <- intersect(ec, intersect(names(base_csv), names(prev_csv))); rbind(base_csv[, cc_u, drop = FALSE], prev_csv[, cc_u, drop = FALSE]) } else prev_csv
       }
     }
-    comb <- if (!is.null(base_csv) && nrow(base_csv) > 0L) {
-      for (mc in setdiff(ec, names(base_csv))) base_csv[[mc]] <- NA
-      cc <- intersect(ec, names(base_csv)); rb <- rbind(nc[, cc, drop = FALSE], base_csv[, cc, drop = FALSE]); rb[!duplicated(rb$catalogNumber), , drop = FALSE]
-    } else nc[!duplicated(nc$catalogNumber), , drop = FALSE]
+    comb <- if (!is.null(base_csv) && nrow(base_csv) > 0L) { for (mc in setdiff(ec, names(base_csv))) base_csv[[mc]] <- NA; cc <- intersect(ec, names(base_csv)); rb <- rbind(nc[, cc, drop = FALSE], base_csv[, cc, drop = FALSE]); rb[!duplicated(rb$catalogNumber), , drop = FALSE] } else nc[!duplicated(nc$catalogNumber), , drop = FALSE]
     dir.create(dirname(cache_path), recursive = TRUE, showWarnings = FALSE); tc <- sprintf("%s.%d.tmp", cache_path, Sys.getpid())
     if (requireNamespace("data.table", quietly = TRUE)) data.table::fwrite(comb, file = tc, na = "", quote = "auto", logical01 = FALSE) else readr::write_csv(comb, tc)
     file.rename(tc, cache_path)
@@ -488,7 +485,4 @@ load_and_update_fine_grain_cache <- function(
   }
   df
 }
-
-extract_fine_grain_edaphic_metrics <- function(df, env_dir = "data/environmental", ssurgo_cache_dir = "data/environmental/ssurgo_cache", batch_size = 75, demo = FALSE, query_ssurgo_fn = NULL, cache_path = file.path(env_dir, "fine_grain_edaphic_cache.csv")) {
-  load_and_update_fine_grain_cache(df = df, env_dir = env_dir, ssurgo_cache_dir = ssurgo_cache_dir, batch_size = batch_size, demo = demo, query_ssurgo_fn = query_ssurgo_fn, cache_path = cache_path)
-}
+extract_fine_grain_edaphic_metrics <- function(df, env_dir = "data/environmental", ssurgo_cache_dir = "data/environmental/ssurgo_cache", batch_size = 75, demo = FALSE, query_ssurgo_fn = NULL, cache_path = file.path(env_dir, "fine_grain_edaphic_cache.csv")) load_and_update_fine_grain_cache(df = df, env_dir = env_dir, ssurgo_cache_dir = ssurgo_cache_dir, batch_size = batch_size, demo = demo, query_ssurgo_fn = query_ssurgo_fn, cache_path = cache_path)

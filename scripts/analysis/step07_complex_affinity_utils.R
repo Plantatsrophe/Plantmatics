@@ -63,22 +63,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 }
 
 if (!exists(".is_step07_centroid_coord", mode = "function")) {
-  .is_step07_centroid_coord <- function(df) {
-    n <- nrow(df); if (n == 0L) return(logical(0))
-    if (!("is_centroid_or_inst_coord" %in% names(df))) return(rep(FALSE, n))
-    raw_c <- df$is_centroid_or_inst_coord
-    c_flag <- if (is.logical(raw_c)) !is.na(raw_c) & raw_c
-    else if (is.numeric(raw_c) || is.integer(raw_c)) !is.na(raw_c) & (raw_c != 0)
-    else tolower(trimws(as.character(raw_c))) %in% c("1", "true", "t", "yes", "y")
-    is_t <- if ("is_type_specimen" %in% names(df)) (!is.na(df$is_type_specimen) & as.logical(df$is_type_specimen)) else rep(FALSE, n)
-    if (exists(".identify_type_specimen_vec", mode = "function")) {
-      ti <- .identify_type_specimen_vec(df)
-      if (!is.null(ti$is_type_specimen) && length(ti$is_type_specimen) == n) {
-        it2 <- as.logical(ti$is_type_specimen); it2[is.na(it2)] <- FALSE; is_t <- is_t | it2
-      }
-    }
-    c_flag & !is_t
-  }
+  if (!exists("packera_source_once", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
+  if (exists("packera_source_once", mode = "function")) packera_source_once("scripts/analysis/step07_hopkins_consensus_utils.R", ".is_step07_centroid_coord", optional = TRUE)
 }
 
 # 3. Dynamic Morphometric & Ecological Feature Discovery
@@ -225,7 +211,7 @@ compute_morphometric_affinity <- function(morph_df, anchor_df, taxa) {
     feat_cols <- fb_c[vapply(fb_c, function(cc) any(is.finite(suppressWarnings(as.numeric(anchor_df[[cc]])))), logical(1))]
     if (length(feat_cols) == 0L) feat_cols <- fb_c
   }
-  for (rc in setdiff(intersect(c("involucre_height_mm", "involucre_width_mm", "AR_inv_std", "W_inv_std"), names(anchor_df)), feat_cols)) {
+  for (rc in setdiff(intersect(c("involucre_height_mm"), names(anchor_df)), feat_cols)) {
     vals <- suppressWarnings(as.numeric(anchor_df[[rc]]))
     if (nrow(anchor_df) >= 2L && sum(is.finite(vals) & vals > 0) >= 0.5 * nrow(anchor_df) && isTRUE(stats::sd(vals, na.rm = TRUE) > 1e-6)) {
       col_nm <- paste0("log_", rc); anchor_df[[col_nm]] <- log10(pmax(suppressWarnings(as.numeric(anchor_df[[rc]])), 1e-3))

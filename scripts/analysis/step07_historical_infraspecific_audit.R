@@ -26,7 +26,7 @@ STAGE06B_ORGAN_BLOCKS <- list(
   ),
   Capitulum_Corymb = c(
     "log1p_capitulum_count", "corymb_flatness_ratio", "involucre_height_mm",
-    "phyllary_tip_melanism_l", "corymb_span_mm", "corymb_peduncle_spacing_mm", "involucre_width_mm"
+    "phyllary_tip_melanism_l", "corymb_span_mm", "corymb_peduncle_spacing_mm"
   ),
   Cauline_Ontogeny = c(
     "dissection_index", "auriculate_clasping_score", "heteroblasty_ect_distance",

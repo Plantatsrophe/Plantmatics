@@ -244,11 +244,21 @@ df_nv <- data.frame(
 pre_nv <- precompute_block_balanced_morph_ref_r(df_nv, seq_len(50L))
 nv_raw <- eval_block_balanced_novel_morph_r(df_nv, seq_len(50L), 51:55, "Packera aurea", c("Packera aurea", "Packera dubia"))
 nv_pre <- eval_block_balanced_novel_morph_r(df_nv, seq_len(50L), 51:55, "Packera aurea", c("Packera aurea", "Packera dubia"), ref_pre = pre_nv)
+if (!exists("discover_spatial_edaphic_mixture", mode = "function")) source("scripts/analysis/step05_spatial_edaphic_mixture.R")
+set.seed(73L); df_pm <- data.frame(
+  catalogNumber = sprintf("PM_%02d", 1:60), species_standardized = "Packera aurea", determiner_tier = "Tier_1_Gold",
+  decimalLatitude = rep(seq(34.5, 36.5, length.out = 10L), 6L), decimalLongitude = rep(seq(-82.5, -79.5, length.out = 10L), 6L),
+  coordinateUncertaintyInMeters = 100.0, fine_soil_ph = c(rnorm(30L, 5.0, 0.25), rnorm(30L, 7.6, 0.25)),
+  fine_soil_sand = c(rnorm(30L, 78, 4), rnorm(30L, 28, 4)), lithic_outcrop_index = c(rnorm(30L, 0.82, 0.06), rnorm(30L, 0.15, 0.06)), stringsAsFactors = FALSE
+)
+Sys.setenv(PLANTMATICS_MAX_WORKERS = "1", PACKERA_MAX_WORKERS = "1"); pm1 <- discover_spatial_edaphic_mixture(df_pm, env_dir = NULL, max_k = 3L, seed = 42L)
+Sys.setenv(PLANTMATICS_MAX_WORKERS = "4", PACKERA_MAX_WORKERS = "4"); pm4 <- discover_spatial_edaphic_mixture(df_pm, env_dir = NULL, max_k = 3L, seed = 42L)
 res$morph_geno <- list(
   ont_identical = identical(ont1, ont4), n_demes = length(unique(dm_f)), cv_diff = abs(cv1 - cv4), boot_diff = boot_diff,
   fb_identical = identical(fb1, fb4), fb_rows = nrow(fb1$fbranch_df),
   so_identical = identical(so1, so4), md_p_diff = abs(md1$perm_p - md4$perm_p), md_auc_diff = abs(md1$cv_auc - md4$cv_auc),
-  nv_dist_diff = abs(nv_raw$morph_D_vs_sister - nv_pre$morph_D_vs_sister)
+  nv_dist_diff = abs(nv_raw$morph_D_vs_sister - nv_pre$morph_D_vs_sister),
+  potts_identical = identical(pm1$k_star, pm4$k_star) && identical(pm1$ecotype_regime, pm4$ecotype_regime)
 )
 jsonlite::write_json(res, out_json, auto_unbox = TRUE, digits = 12)
 """
@@ -431,7 +441,7 @@ class TestParallelThreadScaling(unittest.TestCase):
         self.assertTrue(float(wn["eco_d_diff"]) < 1e-3 and float(wn["eco_i_diff"]) < 1e-3 and bool(wn["sum_identical"]) and float(wn["perm_max_diff"]) == 0.0 and float(wn["elapsed_s"]) < 5.0 and bool(wn["hv_k2_identical"]))
         self.assertNotIn("pmlPar", self._r_stderr)
         mg = self._r_res["morph_geno"]
-        self.assertTrue(bool(mg["ont_identical"]) and int(mg["n_demes"]) == 24 and float(mg["cv_diff"]) <= 1e-12 and float(mg["boot_diff"]) <= 1e-12 and bool(mg["fb_identical"]) and int(mg["fb_rows"]) > 0 and bool(mg["so_identical"]) and float(mg["md_p_diff"]) <= 1e-12 and float(mg["md_auc_diff"]) <= 1e-12 and float(mg["nv_dist_diff"]) <= 1e-12)
+        self.assertTrue(bool(mg["ont_identical"]) and int(mg["n_demes"]) == 24 and float(mg["cv_diff"]) <= 1e-12 and float(mg["boot_diff"]) <= 1e-12 and bool(mg["fb_identical"]) and int(mg["fb_rows"]) > 0 and bool(mg["so_identical"]) and float(mg["md_p_diff"]) <= 1e-12 and float(mg["md_auc_diff"]) <= 1e-12 and float(mg["nv_dist_diff"]) <= 1e-12 and bool(mg["potts_identical"]))
 
 
 if __name__ == "__main__":

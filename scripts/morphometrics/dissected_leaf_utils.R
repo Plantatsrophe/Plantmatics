@@ -6,19 +6,9 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # track aggregation, collinearity pruning, and O(N*P) trace Euclidean PERMANOVA.
 # ==============================================================================
 
-.resolve_self_dir <- function(default_rel, probe_file) {
-  f_frm <- as.character(unlist(lapply(sys.frames(), function(fr) fr$ofile)))
-  f_cmd <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
-  cand_d <- unique(c(rev(dirname(f_frm)), dirname(f_cmd), default_rel))
-  cand_d <- cand_d[!is.na(cand_d) & nzchar(cand_d)]
-  for (d in cand_d) {
-    if (file.exists(file.path(d, probe_file))) return(d)
-  }
-  default_rel
-}
-
 .load_env <- environment()
-.dissect_dir <- .resolve_self_dir("scripts/morphometrics", "dissect_zone_and_harmonics.R")
+if (!exists(".resolve_self_dir", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R", local = .load_env)
+.dissect_dir <- if (exists(".resolve_self_dir", mode = "function")) .resolve_self_dir("scripts/morphometrics", "dissect_zone_and_harmonics.R") else "scripts/morphometrics"
 .common_r <- normalizePath(file.path(.dissect_dir, "..", "core", "db_r_common_utils.R"), mustWork = FALSE)
 if (!exists("packera_source_once", mode = "function") && file.exists(.common_r)) {
   source(.common_r, local = .load_env)

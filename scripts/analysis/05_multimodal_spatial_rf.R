@@ -113,9 +113,10 @@ parse_args_robust <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
 }
 
 get_active_packera_taxa <- function(species_vec) {
-  u_sp <- sort(unique(as.character(stats::na.omit(species_vec))))
-  u_p <- u_sp[nzchar(u_sp) & u_sp != "Unknown" & grepl("^Packera[[:space:]]+", u_sp) & !grepl("^Packera[[:space:]]+sp\\.?[[:space:]]+nov\\.?$", u_sp, ignore.case = TRUE)]
-  if (length(u_p) > 0L) u_p else u_sp[nzchar(u_sp) & u_sp != "Unknown" & !grepl("^Packera[[:space:]]+sp\\.?[[:space:]]+nov\\.?$", u_sp, ignore.case = TRUE)]
+  u_sp <- sort(unique(as.character(stats::na.omit(species_vec)))); gen <- if (exists("resolve_target_genus_r", mode = "function")) resolve_target_genus_r() else "Packera"
+  rx_g <- paste0("^", gen, "[[:space:]]+"); rx_nov <- paste0("^", gen, "[[:space:]]+sp\\.?[[:space:]]+nov\\.?$")
+  u_p <- u_sp[nzchar(u_sp) & u_sp != "Unknown" & grepl(rx_g, u_sp) & !grepl(rx_nov, u_sp, ignore.case = TRUE)]
+  if (length(u_p) > 0L) u_p else u_sp[nzchar(u_sp) & u_sp != "Unknown" & !grepl(rx_nov, u_sp, ignore.case = TRUE)]
 }
 
 is_canonical_prod_path <- function(p) {

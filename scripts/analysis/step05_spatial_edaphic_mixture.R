@@ -15,16 +15,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 #   Pure POSIX ERE compliant (zero Perl escapes).
 # ==============================================================================
 
-.s05_sem_source_sib <- function(fname, sym) {
-  if (exists(sym, mode = "function")) return(invisible(TRUE))
-  for (p in c(file.path("scripts", "analysis", fname), file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), fname))) {
-    if (!is.na(p) && nzchar(p) && file.exists(p)) { source(p); return(invisible(TRUE)) }
-  }
-  invisible(FALSE)
-}
-.s05_sem_source_sib("step05_nunes_pearson_null.R", "run_nunes_pearson_biogeographic_null")
-.s05_sem_source_sib("edaphic_uncertainty_disk_utils.R", "compute_uncertainty_disk_precision_weights")
-.s05_sem_source_sib("step05_potts_mrf_em_utils.R", ".sm_fit_potts_student_t_em")
+if (!exists("packera_source_once", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
+packera_source_once("scripts/analysis/step05_nunes_pearson_null.R", "run_nunes_pearson_biogeographic_null", optional = TRUE)
+packera_source_once("scripts/analysis/edaphic_uncertainty_disk_utils.R", "compute_uncertainty_disk_precision_weights", optional = TRUE)
+packera_source_once("scripts/analysis/step05_potts_mrf_em_utils.R", ".sm_fit_potts_student_t_em", optional = TRUE)
 
 STREAM_B_SUBSTRATE_WHITELIST <- c(
   "outcrop_ler_10km", "ssurgo_disk_outcrop_prob", "ssurgo_disk_lithic_prob", "ssurgo_disk_hydric_prob",
@@ -168,17 +162,15 @@ discover_spatial_edaphic_mixture <- function(
   W_potts <- .sm_build_boundary_potts_graph(D_km, sub_tr, disj_gap_km = 200.0, cross_kappa = 0.15, max_knn = 15L)
 
   fit1 <- .sm_fit_potts_student_t_em(X_sel, W_potts, w_eff, K = 1L, nu = 8.0, seed = seed)
-  cand_fits <- list()
-  for (kg in seq.int(2L, k_cap)) {
-    fk <- .sm_fit_potts_student_t_em(X_sel, W_potts, w_eff, K = kg, nu = 8.0, seed = seed)
-    if (!is.null(fk) && is.finite(fk$bic) && is.finite(fk$icl)) cand_fits[[as.character(kg)]] <- fk
-  }
+  k_seq <- seq.int(2L, k_cap); nw_k <- if (length(k_seq) >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(length(k_seq), length(k_seq)) else 1L
+  if (nw_k > 1L) gc(FALSE)
+  raw_fits <- if (nw_k > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(k_seq, function(kg) .sm_fit_potts_student_t_em(X_sel, W_potts, w_eff, K = kg, nu = 8.0, seed = seed), mc.cores = nw_k) else lapply(k_seq, function(kg) .sm_fit_potts_student_t_em(X_sel, W_potts, w_eff, K = kg, nu = 8.0, seed = seed))
+  cand_fits <- list(); for (ii in seq_along(k_seq)) { fk <- raw_fits[[ii]]; if (!is.null(fk) && is.finite(fk$bic) && is.finite(fk$icl)) cand_fits[[as.character(k_seq[ii])]] <- fk }
   if (length(cand_fits) == 0L) return(fail_ret("Potts_MRF_Fit_Unavailable", sel_vars))
 
-  icls_k <- vapply(cand_fits, function(f) f$icl, numeric(1))
-  k_best <- as.integer(names(cand_fits)[which.max(icls_k)])
+  icls_k <- vapply(cand_fits, function(f) f$icl, numeric(1)); k_best <- as.integer(names(cand_fits)[which.max(icls_k)])
   min_sz_std <- max(as.integer(min_n_default), as.integer(floor(0.04 * nrow(sub_tr))))
-  chosen <- NULL; chosen_np <- NULL; chosen_oof <- NA_real_; last_reason <- "Unimodal_BIC_ICL_Gate"
+  chosen <- NULL; chosen_np <- NULL; chosen_oof <- NA_real_; shared_np_bg <- NULL; last_reason <- "Unimodal_BIC_ICL_Gate"
 
   for (kg in seq.int(k_best, 2L, by = -1L)) {
     fk <- cand_fits[[as.character(kg)]]
@@ -187,22 +179,18 @@ discover_spatial_edaphic_mixture <- function(
     if (!is.finite(d_bic) || d_bic < 10.0 || !is.finite(d_icl) || d_icl < 6.0) { last_reason <- "Unimodal_BIC_ICL_Gate"; next }
     cls <- fk$cls; u_cl <- sort(unique(cls))
     if (length(u_cl) < 2L) { last_reason <- "Collapsed_To_Single_Cluster"; next }
-    cnts <- vapply(u_cl, function(c0) sum(cls == c0), integer(1))
-    n_dem <- vapply(u_cl, function(c0) length(unique(deme_10k[cls == c0])), integer(1))
-    az_f <- vapply(u_cl, function(c0) {
-      if (exists(".azonal_fidelity_frac", mode = "function")) .azonal_fidelity_frac(sub_tr[cls == c0, , drop = FALSE]) else 0.0
-    }, numeric(1))
+    cnts <- vapply(u_cl, function(c0) sum(cls == c0), integer(1)); n_dem <- vapply(u_cl, function(c0) length(unique(deme_10k[cls == c0])), integer(1))
+    az_f <- vapply(u_cl, function(c0) if (exists(".azonal_fidelity_frac", mode = "function")) .azonal_fidelity_frac(sub_tr[cls == c0, , drop = FALSE]) else 0.0, numeric(1))
     nat_c <- vapply(u_cl, function(c0) sum(cls == c0 & !is_reass), integer(1))
-    if (any(n_dem < 2L) || any(cnts < as.integer(min_n_azonal)) || any((cnts < min_sz_std) & (az_f < 0.70))) {
-      last_reason <- "Failed_Min_Cluster_Or_Deme_Floor"; next
-    }
-    if (any(is_reass) && any((nat_c < 4L) | ((nat_c / pmax(1.0, as.numeric(cnts))) < 0.50))) {
-      last_reason <- "Failed_Native_Anchor_Floor"; next
+    if (any(n_dem < 2L) || any(cnts < as.integer(min_n_azonal)) || any((cnts < min_sz_std) & (az_f < 0.70))) { last_reason <- "Failed_Min_Cluster_Or_Deme_Floor"; next }
+    if (any(is_reass) && any((nat_c < 4L) | ((nat_c / pmax(1.0, as.numeric(cnts))) < 0.50))) { last_reason <- "Failed_Native_Anchor_Floor"; next }
+    if (is.null(shared_np_bg) && !is.null(env_dir) && nzchar(env_dir) && dir.exists(env_dir) && length(sel_vars) >= 2L && exists("sample_barve_m_from_quadrature_cache_r", mode = "function")) {
+      shared_np_bg <- tryCatch(sample_barve_m_from_quadrature_cache_r(coords_tr, sel_vars, env_dir = env_dir, n_bg = max(1500L, 6L * nrow(coords_tr)), buffer_km = 300.0, seed = seed, demo = FALSE), error = function(e) NULL)
     }
     np_res <- run_nunes_pearson_biogeographic_null(
       X_mat = X_tr_raw[, sel_vars, drop = FALSE], coords_geo = coords_tr, group_vec = paste0("C", cls),
       env_dir = env_dir, pred_cols = sel_vars, mode = "exploratory",
-      B = 59L, seed = seed + kg, deme_km = 10.0
+      B = 59L, seed = seed + kg, deme_km = 10.0, precomputed_bg = shared_np_bg
     )
     if (!isTRUE(np_res$passes)) {
       last_reason <- sprintf("Failed_NunesPearson_Null_p=%.4f", ifelse(is.finite(np_res$p_nunes), np_res$p_nunes, 1.0))
@@ -219,8 +207,9 @@ discover_spatial_edaphic_mixture <- function(
   }
   if (is.null(chosen)) return(fail_ret(last_reason, sel_vars, beta_v = cand_fits[[as.character(k_best)]]$beta))
 
-  cl_clean <- match(chosen$cls, sort(unique(chosen$cls)))
-  K_fin <- length(unique(cl_clean))
+  u_cl <- sort(unique(chosen$cls))
+  cl_clean <- match(chosen$cls, u_cl)
+  K_fin <- length(u_cl)
   raw_lbls <- vapply(seq_len(K_fin), function(k) {
     if (exists("generate_descriptive_ecotype_label", mode = "function")) {
       generate_descriptive_ecotype_label(sub_tr[cl_clean == k, , drop = FALSE], k)
@@ -247,15 +236,19 @@ discover_spatial_edaphic_mixture <- function(
         Xr[, j] <- (pmin(hi_c[[cc]], pmax(lo_c[[cc]], Xr[, j])) - mu_tr[[cc]]) / sd_tr[[cc]]
       }
       log_em_r <- matrix(0.0, nrow(Xr), K_fin)
-      for (k in seq_len(K_fin)) log_em_r[, k] <- .sm_log_dmvt_nu(Xr, chosen$mus[k, ], chosen$Sigmas[[k]], nu = 8.0)$log_f
-      log_pr_r <- matrix(rep(log(pmax(chosen$pi, 1e-12)), each = nrow(Xr)), nrow = nrow(Xr), ncol = K_fin)
+      for (k in seq_len(K_fin)) log_em_r[, k] <- .sm_log_dmvt_nu(Xr, chosen$mus[u_cl[k], ], chosen$Sigmas[[u_cl[k]]], nu = 8.0)$log_f
+      pi_fin <- pmax(chosen$pi[u_cl], 1e-12); pi_fin <- pi_fin / sum(pi_fin)
+      log_pr_r <- matrix(rep(log(pi_fin), each = nrow(Xr)), nrow = nrow(Xr), ncol = K_fin)
       if (is.finite(chosen$beta) && chosen$beta > 0.0) {
         c_rem <- cbind(lon_v[rem_idx[ok_r]], lat_v[rem_idx[ok_r]])
         D_rt <- if (exists("compute_haversine_dist_km_matrix", mode = "function")) compute_haversine_dist_km_matrix(c_rem, coords_tr) else as.matrix(stats::dist(rbind(.np_project_xy_km(c_rem), .np_project_xy_km(coords_tr))))[seq_len(nrow(c_rem)), nrow(c_rem) + seq_len(nrow(coords_tr)), drop = FALSE]
         W_rt <- exp(-D_rt / 40.0); W_rt[!is.finite(D_rt) | D_rt >= 200.0] <- 0.0
         rs_rt <- rowSums(W_rt); ok_w <- rs_rt > 1e-12
         if (any(ok_w)) W_rt[ok_w, ] <- sweep(W_rt[ok_w, , drop = FALSE], 1L, rs_rt[ok_w], "/")
-        log_pr_r <- log_pr_r + chosen$beta * (W_rt %*% chosen$R)
+        R_fin <- chosen$R[, u_cl, drop = FALSE]
+        rs_rf <- rowSums(R_fin); ok_rf <- rs_rf > 1e-12
+        if (any(ok_rf)) R_fin[ok_rf, ] <- sweep(R_fin[ok_rf, , drop = FALSE], 1L, rs_rf[ok_rf], "/")
+        log_pr_r <- log_pr_r + chosen$beta * (W_rt %*% R_fin)
       }
       pred_k <- max.col(log_em_r + log_pr_r, ties.method = "first")
       ri_ok <- rem_idx[ok_r]

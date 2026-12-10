@@ -69,15 +69,17 @@ def _load_triage_rows_for_ledger(ws: Path, db_path: Optional[Path], run_id: str)
         try:
             conn = open_sqlite_readonly(Path(db_path), row_factory=sqlite3.Row)
             try:
-                for sql in (
-                    "SELECT * FROM v_integrative_triage_master WHERE run_id = ?;",
-                    "SELECT * FROM curation_triage WHERE run_id = ?;",
-                ):
-                    try:
-                        if rows := conn.execute(sql, (run_id,)).fetchall():
-                            return run_id, [dict(r) for r in rows]
-                    except sqlite3.Error:
-                        continue
+                from scripts.core.db import fetch_run_scoped_master_view_rows
+                try:
+                    if rows := fetch_run_scoped_master_view_rows(conn, run_id):
+                        return run_id, rows
+                except sqlite3.Error:
+                    pass
+                try:
+                    if rows := conn.execute("SELECT * FROM curation_triage WHERE run_id = ?;", (run_id,)).fetchall():
+                        return run_id, [dict(r) for r in rows]
+                except sqlite3.Error:
+                    pass
             finally:
                 conn.close()
         except sqlite3.Error:

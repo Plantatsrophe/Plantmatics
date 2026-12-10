@@ -5,8 +5,9 @@ from __future__ import annotations
 import math
 import re
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from scripts.core.io_utils import clean_scalar_text as _clean_str, safe_finite_float as _safe_float
 from scripts.core.step01_novel_query_utils import (
     NOVEL_CONCEPT_STATUS,
     NOVEL_SPECIES_LABEL,
@@ -17,15 +18,6 @@ try:
     import pandas as pd
 except ImportError:
     pd = None  # type: ignore[assignment]
-
-
-def _clean_str(val: Any) -> str:
-    if val is None:
-        return ""
-    if isinstance(val, float) and math.isnan(val):
-        return ""
-    s = re.sub(r"\s+", " ", str(val).strip())
-    return "" if s.lower() in {"nan", "none", "null", "na", "n/a"} else s
 
 
 def _norm_cat(val: Any) -> str:
@@ -39,16 +31,6 @@ def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     dl = math.radians(lon2 - lon1)
     a = math.sin(dp * 0.5) ** 2 + math.cos(p1) * math.cos(p2) * (math.sin(dl * 0.5) ** 2)
     return 2.0 * r_km * math.asin(min(1.0, math.sqrt(max(0.0, a))))
-
-
-def _safe_float(val: Any) -> Optional[float]:
-    if val is None or isinstance(val, bool):
-        return None
-    try:
-        f = float(val)
-        return f if math.isfinite(f) else None
-    except (TypeError, ValueError):
-        return None
 
 
 def is_putative_novel_row(rec: Mapping[str, Any], user_q_map: Optional[Mapping[str, Mapping[str, str]]] = None) -> bool:

@@ -12,9 +12,8 @@ try:
 except ImportError:
     pd = None  # type: ignore[assignment]
 
-from scripts.core.config import MAJOR_HERBARIA_CODES
+from scripts.core.config import MAJOR_HERBARIA_CODES  # noqa: F401
 from scripts.core.step01_concept_authority_utils import (
-    AUTHOR_HYPOTHESIS_REGEXES,
     _has_author_hypothesis_match,
     apply_concept_and_segregate_recency_caps,
 )
@@ -217,11 +216,23 @@ def apply_corpus_authority_tiers(
     stamped_collectors: Dict[Tuple[str, str, str], Set[str]] = {}
     stamped_species: Dict[Tuple[str, str, str], Dict[str, int]] = {}
 
-    for _, row in out.iterrows():
+    cols_set = set(out.columns)
+    has_raw_id = "_raw_identified_by" in cols_set
+    has_raw_dt = "_raw_date_identified" in cols_set
+    has_date_id = "dateIdentified" in cols_set
+    has_id_yr = "identification_year" in cols_set
+    has_raw_ts = "_raw_type_status" in cols_set
+    has_raw_hist = "_raw_history" in cols_set
+    has_raw_loc = "_raw_locality" in cols_set
+    has_loc = "locality" in cols_set
+    has_raw_hab = "_raw_habitat" in cols_set
+    out_records = out.to_dict(orient="records")
+
+    for row in out_records:
         std_sp = standardize_packera_taxon(row.get("scientificName")) or standardize_packera_taxon(row.get("species_raw")) or _resolve_row_standardized_packera(row)
         inst_r = row.get("institutionCode")
         inst_key = "" if (inst_r is None or pd.isna(inst_r)) else str(inst_r).strip().upper()
-        id_r = row.get("_raw_identified_by") if "_raw_identified_by" in out.columns else row.get("identifiedBy")
+        id_r = row.get("_raw_identified_by") if has_raw_id else row.get("identifiedBy")
         id_str_clean = "" if (id_r is None or pd.isna(id_r)) else str(id_r).strip()
         id_key = re.sub(r"\s+", " ", id_str_clean.lower()) if id_str_clean else ""
         if not (
@@ -239,12 +250,12 @@ def apply_corpus_authority_tiers(
         sp_val = str(std_sp or "").strip().lower()
         dt_id_r = (
             row.get("_raw_date_identified")
-            if "_raw_date_identified" in out.columns
-            else (row.get("dateIdentified") if "dateIdentified" in out.columns else row.get("date_identified_raw"))
+            if has_raw_dt
+            else (row.get("dateIdentified") if has_date_id else row.get("date_identified_raw"))
         )
         dt_id_str = "" if (dt_id_r is None or pd.isna(dt_id_r)) else str(dt_id_r).strip()
         is_zero_stamp = bool(re.match(r"^\s*(?:1[89]\d{2}|20\d{2})-00-00\s*$", dt_id_str))
-        id_yr_r = row.get("identification_year") if "identification_year" in out.columns else None
+        id_yr_r = row.get("identification_year") if has_id_yr else None
         has_emb_yr = bool(re.search(r"\b(1[89]|20)\d{2}\b", id_str_clean))
         has_fld_yr = (not is_zero_stamp) and (
             bool(dt_id_str and re.search(r"\b(1[89]|20)\d{2}\b", dt_id_str))
@@ -293,14 +304,14 @@ def apply_corpus_authority_tiers(
     new_types: List[str] = []
     update_type_col = "type_status" in out.columns
 
-    for _, row in out.iterrows():
-        t_raw = row.get("_raw_type_status") if "_raw_type_status" in out.columns else row.get("type_status", row.get("typeStatus"))
-        id_raw = row.get("_raw_identified_by") if "_raw_identified_by" in out.columns else row.get("identifiedBy")
+    for row in out_records:
+        t_raw = row.get("_raw_type_status") if has_raw_ts else row.get("type_status", row.get("typeStatus"))
+        id_raw = row.get("_raw_identified_by") if has_raw_id else row.get("identifiedBy")
         rec_raw = row.get("recordedBy")
-        hist_raw = row.get("_raw_history") if "_raw_history" in out.columns else row.get("verbatimIdentificationHistory")
+        hist_raw = row.get("_raw_history") if has_raw_hist else row.get("verbatimIdentificationHistory")
         inst_raw = row.get("institutionCode")
-        loc_raw = row.get("_raw_locality") if "_raw_locality" in out.columns else (row.get("locality") if "locality" in out.columns else row.get("verbatimLocality"))
-        hab_raw = row.get("_raw_habitat") if "_raw_habitat" in out.columns else row.get("habitat")
+        loc_raw = row.get("_raw_locality") if has_raw_loc else (row.get("locality") if has_loc else row.get("verbatimLocality"))
+        hab_raw = row.get("_raw_habitat") if has_raw_hab else row.get("habitat")
 
         raw_sci = row.get("scientificName") or row.get("species_raw")
         std_sp = standardize_packera_taxon(raw_sci) or _resolve_row_standardized_packera(row)
@@ -338,12 +349,12 @@ def apply_corpus_authority_tiers(
             b_key = (inst_key, id_key)
             dt_id_r = (
                 row.get("_raw_date_identified")
-                if "_raw_date_identified" in out.columns
-                else (row.get("dateIdentified") if "dateIdentified" in out.columns else row.get("date_identified_raw"))
+                if has_raw_dt
+                else (row.get("dateIdentified") if has_date_id else row.get("date_identified_raw"))
             )
             dt_id_str = "" if (dt_id_r is None or pd.isna(dt_id_r)) else str(dt_id_r).strip()
             is_zero_stamp = bool(re.match(r"^\s*(?:1[89]\d{2}|20\d{2})-00-00\s*$", dt_id_str))
-            id_yr_r = row.get("identification_year") if "identification_year" in out.columns else None
+            id_yr_r = row.get("identification_year") if has_id_yr else None
             has_emb_yr = bool(id_str_row and re.search(r"\b(1[89]|20)\d{2}\b", id_str_row))
             has_fld_yr = (not is_zero_stamp) and (
                 bool(dt_id_str and re.search(r"\b(1[89]|20)\d{2}\b", dt_id_str))

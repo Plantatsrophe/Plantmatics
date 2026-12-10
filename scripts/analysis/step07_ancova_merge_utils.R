@@ -201,7 +201,8 @@ build_triage_queue <- function(opts) {
   if (is.data.frame(opts)) return(apply_taxonomic_decision_matrix(opts))
   message("Ingesting and joining evidence streams...")
   if (!file.exists(opts$vouchers)) stop("Missing vouchers: ", opts$vouchers)
-  vouchers <- readr::read_csv(opts$vouchers, show_col_types = FALSE); vouchers$catalogNumber <- as.character(vouchers$catalogNumber)
+  vouchers <- readr::read_csv(opts$vouchers, show_col_types = FALSE, guess_max = 100000L); vouchers$catalogNumber <- as.character(vouchers$catalogNumber)
+  if ("is_calibrated_mm" %in% names(vouchers)) vouchers$is_calibrated_mm <- .coerce_step07_lgl_na(vouchers$is_calibrated_mm)
   validate_upstream_contracts(vouchers_df = vouchers)
   sp_cand <- rep("Unknown", nrow(vouchers))
   for (sc in intersect(c("species_standardized", "scientificName", "species_raw"), names(vouchers))) {
@@ -216,7 +217,7 @@ build_triage_queue <- function(opts) {
     if ("plant_height_mm" %in% names(vouchers) && !("plant_height_cm" %in% names(vouchers))) vouchers$plant_height_cm <- round(suppressWarnings(as.numeric(vouchers$plant_height_mm)) / 10.0, 2)
     if (!("can3" %in% names(vouchers))) vouchers$can3 <- if ("PC3" %in% names(vouchers)) suppressWarnings(as.numeric(vouchers$PC3)) else NA_real_
     if (!is.null(opts$multimodal_flags) && nzchar(opts$multimodal_flags) && file.exists(opts$multimodal_flags)) {
-      mm_ex <- tryCatch(readr::read_csv(opts$multimodal_flags, show_col_types = FALSE), error = function(e) NULL)
+      mm_ex <- tryCatch(readr::read_csv(opts$multimodal_flags, show_col_types = FALSE, guess_max = 100000L), error = function(e) NULL)
       if (is.data.frame(mm_ex) && "catalogNumber" %in% names(mm_ex)) {
         mm_ex$catalogNumber <- as.character(mm_ex$catalogNumber)
         ex_num <- intersect(c("sensu_stricto_edaphic_z", "edaphic_schoener_d", "disjunction_gap_km"), names(mm_ex))
@@ -227,7 +228,7 @@ build_triage_queue <- function(opts) {
       }
     }
     if (!is.null(opts$morphometrics) && nzchar(opts$morphometrics) && file.exists(opts$morphometrics)) {
-      mo_ex <- tryCatch(readr::read_csv(opts$morphometrics, show_col_types = FALSE), error = function(e) NULL)
+      mo_ex <- tryCatch(readr::read_csv(opts$morphometrics, show_col_types = FALSE, guess_max = 100000L), error = function(e) NULL)
       if (is.data.frame(mo_ex) && "catalogNumber" %in% names(mo_ex)) {
         mo_ex$catalogNumber <- as.character(mo_ex$catalogNumber)
         mo_diag_c <- if (exists("STEP07_MULTIORGAN_CONTRAST_COLS", inherits = TRUE)) STEP07_MULTIORGAN_CONTRAST_COLS else character(0)
@@ -250,7 +251,7 @@ build_triage_queue <- function(opts) {
       "log1p_capitulum_count", .STEP07_MORPHO_NUM_COLS
     )
     step07_chr_coalesce <- c("ecotype_regime", "sensu_stricto_ecotype_regime", "biogeographic_sector", "anthesis_filter_status", "nearest_type_niche_basionym", "typified_basionym", "concept_synonymy_status", "anchor_tier_source")
-    step07_lgl_coalesce <- c("is_open_or_hybrid_concept", "is_heterotypic_type_audit")
+    step07_lgl_coalesce <- c("is_open_or_hybrid_concept", "is_heterotypic_type_audit", "is_calibrated_mm")
     run_dir_env <- env_plantmatics_or_packera("PLANTMATICS_RUN_DIR", "PACKERA_RUN_DIR")
     def_dt_dir <- normalizePath(if (nzchar(run_dir_env)) file.path(run_dir_env, "data/tables") else "data/tables", mustWork = FALSE)
     vouch_dir <- normalizePath(dirname(opts$vouchers), mustWork = FALSE); is_isolated_vouch_dir <- !identical(vouch_dir, def_dt_dir)
@@ -263,7 +264,7 @@ build_triage_queue <- function(opts) {
       }
     }
     if (!is.null(opts$multimodal_flags) && nzchar(opts$multimodal_flags) && file.exists(opts$multimodal_flags)) {
-      mm_df <- readr::read_csv(opts$multimodal_flags, show_col_types = FALSE); mm_df$catalogNumber <- as.character(mm_df$catalogNumber)
+      mm_df <- readr::read_csv(opts$multimodal_flags, show_col_types = FALSE, guess_max = 100000L); mm_df$catalogNumber <- as.character(mm_df$catalogNumber)
       if ("plant_height_mm" %in% names(mm_df) && !("plant_height_cm" %in% names(mm_df))) mm_df$plant_height_cm <- round(suppressWarnings(as.numeric(mm_df$plant_height_mm)) / 10.0, 2)
       dyn_mm_num <- grep("^(bio[0-9]+_|fine_|ilr_texture_|ssurgo_|solus_|topo_)", names(mm_df), value = TRUE)
       dyn_mm_num <- dyn_mm_num[vapply(dyn_mm_num, function(cc) !is.character(mm_df[[cc]]) && !is.logical(mm_df[[cc]]), logical(1))]
@@ -272,7 +273,7 @@ build_triage_queue <- function(opts) {
     }
     ph_cands <- file.path(dirname(opts$vouchers), "voucher_phenological_states.csv")
     if (file.exists(ph_cands)) {
-      ph_df <- tryCatch(readr::read_csv(ph_cands, show_col_types = FALSE), error = function(e) NULL)
+      ph_df <- tryCatch(readr::read_csv(ph_cands, show_col_types = FALSE, guess_max = 100000L), error = function(e) NULL)
       if (!is.null(ph_df) && "catalogNumber" %in% names(ph_df)) vouchers <- safe_left_join_and_coalesce(vouchers, ph_df, numeric_coalesce_cols = c("n_anthesis", "n_bud", "n_fruiting", "n_senescent", "reproductive_stage_confidence", "total_capitula"), append_missing = TRUE)
     }
     med_or_na <- function(x) { v <- suppressWarnings(as.numeric(x)); v <- v[is.finite(v)]; if (length(v) > 0L) stats::median(v) else NA_real_ }
@@ -284,7 +285,7 @@ build_triage_queue <- function(opts) {
       if (file.exists(sibling_morph)) opts$morphometrics <- sibling_morph else if (!is_isolated_vouch_dir && file.exists("data/tables/morphometric_flags.csv")) opts$morphometrics <- "data/tables/morphometric_flags.csv"
     }
     if (!is.null(opts$morphometrics) && nzchar(opts$morphometrics) && file.exists(opts$morphometrics)) {
-      mo_df <- readr::read_csv(opts$morphometrics, show_col_types = FALSE); mo_df$catalogNumber <- as.character(mo_df$catalogNumber)
+      mo_df <- readr::read_csv(opts$morphometrics, show_col_types = FALSE, guess_max = 100000L); mo_df$catalogNumber <- as.character(mo_df$catalogNumber)
       validate_upstream_contracts(morpho_df = mo_df)
       if ("cda_predicted" %in% names(mo_df) && !("cda_predicted_taxon" %in% names(mo_df))) mo_df$cda_predicted_taxon <- as.character(mo_df$cda_predicted)
       if ("plant_height_mm" %in% names(mo_df) && !("plant_height_cm" %in% names(mo_df))) mo_df$plant_height_cm <- round(suppressWarnings(as.numeric(mo_df$plant_height_mm)) / 10.0, 2)
@@ -335,7 +336,7 @@ build_triage_queue <- function(opts) {
       vouchers <- safe_left_join_and_coalesce(vouchers, mo_agg, numeric_coalesce_cols = unique(c(mo_num_all, "PC1", "PC2", "can3", dyn_mo_num_cols)), chr_coalesce_cols = step07_chr_coalesce, lgl_coalesce_cols = step07_lgl_coalesce)
     }
     for (aux_k in c("linear_traits", "harmonics")) if (!is.null(opts[[aux_k]]) && nzchar(opts[[aux_k]]) && file.exists(opts[[aux_k]])) {
-      aux_df <- tryCatch(readr::read_csv(opts[[aux_k]], show_col_types = FALSE), error = function(e) NULL)
+      aux_df <- tryCatch(readr::read_csv(opts[[aux_k]], show_col_types = FALSE, guess_max = 100000L), error = function(e) NULL)
       if (!is.null(aux_df) && "catalogNumber" %in% names(aux_df)) vouchers <- safe_left_join_and_coalesce(vouchers, aux_df, append_missing = FALSE)
     }
   }

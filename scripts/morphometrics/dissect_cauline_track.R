@@ -42,6 +42,7 @@ compute_separate_cauline_otu_track <- function(efa_df, specimen_df, sym_names = 
     n_leaf <- nrow(efa_df)
     if (is.null(sym_names) || length(sym_names) == 0L) sym_names <- grep("^[AD][0-9]+$", names(efa_df), value = TRUE)
     sym_names <- intersect(as.character(sym_names), names(efa_df))
+    ect_sym_mat_attr <- attr(efa_df, "ect_sym_mat")
     ect_sym_vecs <- attr(efa_df, "ect_sym_vecs")
     pids_leaf <- if ("plant_individual_id" %in% names(efa_df)) ifelse(is.na(efa_df$plant_individual_id), 0L, as.integer(efa_df$plant_individual_id)) else rep(0L, n_leaf)
     pids_spec <- if ("plant_individual_id" %in% names(specimen_df)) ifelse(is.na(specimen_df$plant_individual_id), 0L, as.integer(specimen_df$plant_individual_id)) else rep(0L, n_spec)
@@ -100,9 +101,13 @@ compute_separate_cauline_otu_track <- function(efa_df, specimen_df, sym_names = 
     sym_mat_all <- if (length(sym_names) >= 1L) { m <- as.matrix(efa_df[, sym_names, drop = FALSE]); storage.mode(m) <- "double"; m } else NULL
     sym_cc_all <- if (!is.null(sym_mat_all)) stats::complete.cases(sym_mat_all) else logical(n_leaf)
 
-    has_ect_vecs <- !is.null(ect_sym_vecs) && length(ect_sym_vecs) == n_leaf
+    has_ect_mat <- is.matrix(ect_sym_mat_attr) && nrow(ect_sym_mat_attr) == n_leaf && ncol(ect_sym_mat_attr) >= 1L
+    has_ect_vecs <- has_ect_mat || (!is.null(ect_sym_vecs) && length(ect_sym_vecs) == n_leaf)
     ect_mat_all <- NULL; ect_ok_row <- logical(n_leaf)
-    if (has_ect_vecs) {
+    if (has_ect_mat) {
+      ect_mat_all <- ect_sym_mat_attr
+      ect_ok_row <- rowSums(is.finite(ect_mat_all)) > 0L
+    } else if (has_ect_vecs) {
       nn_e <- which(!vapply(ect_sym_vecs, is.null, logical(1L)))
       if (length(nn_e) > 0L && length(unique(lengths(ect_sym_vecs[nn_e]))) == 1L) {
         ect_mat_all <- matrix(NA_real_, nrow = n_leaf, ncol = length(ect_sym_vecs[[nn_e[1L]]]))

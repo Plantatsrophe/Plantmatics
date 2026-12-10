@@ -42,13 +42,7 @@ _NON_SPECIES_EPITHETS: Set[str] = {
 }
 
 
-def _clean_txt(val: Any) -> str:
-    if val is None:
-        return ""
-    if isinstance(val, float) and math.isnan(val):
-        return ""
-    s = re.sub(r"\s+", " ", str(val).strip())
-    return "" if s.lower() in {"nan", "none", "null", "na", "n/a"} else s
+from scripts.core.io_utils import clean_scalar_text as _clean_txt
 
 
 def _norm_cat(val: Any) -> str:

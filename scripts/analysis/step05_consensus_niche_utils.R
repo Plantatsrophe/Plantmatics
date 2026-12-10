@@ -16,40 +16,8 @@ if (!exists(".s05_bcol", mode = "function")) {
   if (!is.null(out) && ncol(out) >= min(as.integer(min_keep), ncol(X_m)) && nrow(out) == nrow(X_m)) out else X_m
 }
 if (!exists(".s05_resolve_anchor_flags", mode = "function")) {
-  .s05_resolve_anchor_flags <- function(df, grp_vec, active_taxa, is_intra = FALSE) {
-    n <- nrow(df)
-    fe <- if (exists("is_fine_edaphic_type_or_anchor_eligible", mode = "function")) is_fine_edaphic_type_or_anchor_eligible(df, 2000.0, 50000.0) else list(edaphic_ok = rep(TRUE, n), clim_ok = rep(TRUE, n), is_open_hyb = rep(FALSE, n), is_quarantined_type = rep(FALSE, n))
-    elig <- .s05_bcol(df, "is_training_eligible_coord", TRUE) & fe$edaphic_ok
-    is_t <- if (exists(".identify_type_specimen_vec", mode = "function")) as.logical(.identify_type_specimen_vec(df)$is_type_specimen) else .s05_bcol(df, "is_type_specimen", FALSE)
-    is_p <- .s05_bcol(df, "is_promoted_bronze", FALSE); cl_n <- .s05_bcol(df, "is_confident_label_noise", FALSE)
-    det_t <- if ("determiner_tier" %in% names(df)) ifelse(is.na(df$determiner_tier) | !nzchar(trimws(as.character(df$determiner_tier))), "Tier_3_Bronze", as.character(df$determiner_tier)) else rep("Tier_1_Gold", n)
-    is_ht <- .s05_bcol(df, "is_heterotypic_type_audit", FALSE)
-    if ("anchor_tier_source" %in% names(df)) is_ht <- is_ht | (!is.na(df$anchor_tier_source) & as.character(df$anchor_tier_source) == "Passive_Heterotypic_Type_Audit")
-    is_tc <- is_t & !fe$is_quarantined_type & !is_ht
-    tier_m <- if (exists(".s05_gold_priority_tier_mask", mode = "function")) .s05_gold_priority_tier_mask(det_t, grp_vec, is_tc, is_p, elig & (!cl_n | is_tc) & !fe$is_open_hyb & !is_ht & !fe$is_quarantined_type, df = df) else (grepl("Tier_1|Gold|Tier_2|Silver", det_t, ignore.case = TRUE) | is_p | is_tc)
-    tok <- tier_m & (!cl_n | is_tc) & !fe$is_open_hyb & !is_ht & !fe$is_quarantined_type
-    if (exists(".is_step05_extralimital_non_type", mode = "function")) tok <- tok & !.is_step05_extralimital_non_type(df, grp_vec, tok & elig, is_tc)
-    mg <- if (isTRUE(is_intra)) .s05_bcol(df, "is_missing_gmm_cluster", FALSE) else rep(FALSE, n)
-    anc <- tok & elig & (grp_vec %in% active_taxa) & !mg
-    if (sum(anc) < min(4L, n)) anc <- tok & elig & (grp_vec %in% active_taxa)
-    if (!any(tok)) { anc <- !cl_n & !fe$is_open_hyb & !fe$is_quarantined_type & elig & (grp_vec %in% active_taxa); if (sum(anc) < min(2L, n)) anc <- !cl_n & elig & (grp_vec %in% active_taxa); if (sum(anc) == 0L) anc <- grp_vec %in% active_taxa }
-    list(is_anchor = anc, tier_ok = tok, elig_coord = elig, is_type = is_t, is_type_clean = is_tc, cl_noise = cl_n, fine_elig = fe)
-  }
-  .s05_w_mean <- function(x, w) { ok <- is.finite(x) & is.finite(w) & (w > 0.0); if (!any(ok)) mean(as.numeric(x), na.rm = TRUE) else sum(x[ok] * w[ok]) / sum(w[ok]) }
-  .s05_w_sd <- function(x, w, ms = 0.25) {
-    ok <- is.finite(x) & is.finite(w) & (w > 0.0); if (sum(ok) < 2L) return(max(stats::sd(as.numeric(x), na.rm = TRUE), ms, na.rm = TRUE))
-    wm <- sum(x[ok] * w[ok]) / sum(w[ok]); dn <- sum(w[ok]) - (sum(w[ok]^2) / sum(w[ok]))
-    max(sqrt(max(if (dn > 1e-6) sum(w[ok] * (x[ok] - wm)^2) / dn else stats::var(as.numeric(x), na.rm = TRUE), 0.0, na.rm = TRUE)), ms, na.rm = TRUE)
-  }
-  .s05_spatial_wts <- function(df, active_mask = NULL) {
-    if (!exists("compute_spatial_balance_weights", mode = "function")) return(rep(1.0, nrow(df)))
-    d_sb <- df; d_sb$authority_weight <- NULL; w <- if (!is.null(active_mask) && all(c("active_mask", "recompute") %in% names(formals(compute_spatial_balance_weights)))) compute_spatial_balance_weights(d_sb, active_mask = active_mask, recompute = TRUE) else compute_spatial_balance_weights(d_sb)
-    w[!is.finite(w) | w <= 0.0] <- 1.0; w
-  }
-  .s05_scale_floors <- function(df, cols, anc_mask) stats::setNames(vapply(cols, function(cl) {
-    va <- if (is.matrix(df)) df[, cl] else suppressWarnings(as.numeric(df[[cl]])); vf <- va[anc_mask]; vf <- vf[is.finite(vf)]; if (length(vf) < 2L) vf <- va[is.finite(va)]
-    if (length(vf) < 2L) return(1e-3); dg <- max(c(stats::sd(vf), stats::IQR(vf) / 1.349), na.rm = TRUE); if (!is.finite(dg) || dg <= 1e-8) 1e-3 else max(0.15 * dg, 1e-4)
-  }, numeric(1)), cols)
+  if (!exists("packera_source_once", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
+  if (exists("packera_source_once", mode = "function")) packera_source_once("scripts/analysis/step05_type_niche_utils.R", ".s05_resolve_anchor_flags", optional = TRUE)
 }
 
 .prepare_partition_scores_glob <- function(bg_mat, rf_var_weights = NULL, coords_occ = NULL, env_dir = NULL, demo = FALSE, precomputed_bg = NULL) {
@@ -229,9 +197,10 @@ compute_edaphic_schoener_d <- function(df, primary_edaph_vars = NULL, rf_var_wei
   emp <- data.frame(Pair = character(0), Taxon1 = character(0), Taxon2 = character(0), D_edaph = numeric(0), I_edaph = numeric(0), p_equiv_D_edaph = numeric(0), p_bg_D_edaph = numeric(0), stringsAsFactors = FALSE)
   if (length(ec) == 0L || length(cal$pairs) == 0L) return(emp)
   Xe <- as.matrix(cal$df_calib[, ec, drop = FALSE]); pe <- .prepare_partition_scores_glob(Xe, rf_var_weights); jobs <- list(); meta <- list()
+  .abbr_g <- function(x) { g <- if (exists("resolve_target_genus_r", mode = "function")) resolve_target_genus_r() else "Packera"; gsub(paste0(g, " "), paste0(substr(g, 1L, 1L), "."), x, fixed = TRUE) }
   for (pr in cal$pairs) if (sum(cal$grp_col == pr[1L], na.rm = TRUE) >= 5L && sum(cal$grp_col == pr[2L], na.rm = TRUE) >= 5L) {
     jobs[[length(jobs) + 1L]] <- list(part_id = "edaph", bg_mat = Xe, sp1 = pr[1L], sp2 = pr[2L], rf_var_weights = rf_var_weights, prep = pe)
-    meta[[length(meta) + 1L]] <- list(pn = paste0(gsub("Packera ", "P.", pr[1L]), " vs ", gsub("Packera ", "P.", pr[2L])), sp1 = pr[1L], sp2 = pr[2L])
+    meta[[length(meta) + 1L]] <- list(pn = paste0(.abbr_g(pr[1L]), " vs ", .abbr_g(pr[2L])), sp1 = pr[1L], sp2 = pr[2L])
   }
   if (length(jobs) == 0L) return(emp)
   outs <- .evaluate_partition_jobs_parallel(jobs, cal$grp_col, n_perm)
@@ -257,9 +226,10 @@ run_warren_niche_identity_tests <- function(df, env_vars = NULL, n_perm = 100, i
     ev <- intersect(unique(c(bscr$edaphic_variables, bscr$topo_variables)), colnames(Xr)); if (length(ev) == 0L) ev <- setdiff(colnames(Xr), cv); jv <- unique(c(cv, ev))
   }
   mk_row <- function(pn, s1, s2, n1, n2, dc_, ic_, de_, ie_, dj_, ij_, ps_, dax_, outc_) data.frame(Pair = pn, Taxon1 = s1, Taxon2 = s2, N1 = as.integer(n1), N2 = as.integer(n2), D_clim = dc_, I_clim = ic_, p_equiv_D_clim = ps_[1L], p_bg_D_clim = ps_[2L], D_edaph = de_, I_edaph = ie_, p_equiv_D_edaph = ps_[3L], p_bg_D_edaph = ps_[4L], D_joint = dj_, I_joint = ij_, Schoener_D = dj_, Warren_D = dj_, Warren_I = ij_, p_value_D = ps_[5L], p_value_I = ps_[6L], p_bg_D_joint = ps_[7L], p_bg_I_joint = ps_[8L], p_bg_D_1to2_joint = ps_[9L], p_bg_D_2to1_joint = ps_[10L], Niche_Divergence_Axis = dax_, Taxonomic_Inference = outc_, stringsAsFactors = FALSE)
+  .abbr_g <- function(x) { g <- if (exists("resolve_target_genus_r", mode = "function")) resolve_target_genus_r() else "Packera"; gsub(paste0(g, " "), paste0(substr(g, 1L, 1L), "."), x, fixed = TRUE) }
   if (length(pairs) == 0L && length(cg) == 1L) {
     tx1 <- cg[1L]; n1 <- sum(gc == tx1, na.rm = TRUE)
-    return(list(summary = mk_row(sprintf("%s (Single Lineage K=1)", gsub("Packera ", "P.", tx1)), tx1, tx1, n1, n1, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, rep(1.0, 10L), "Unimodal_Niche_Breadth", "Single Unimodal Species (Facultative Niche Breadth; K=1)"), permutations = data.frame(), collinearity_blocks = bscr))
+    return(list(summary = mk_row(sprintf("%s (Single Lineage K=1)", .abbr_g(tx1)), tx1, tx1, n1, n1, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, rep(1.0, 10L), "Unimodal_Niche_Breadth", "Single Unimodal Species (Facultative Niche Breadth; K=1)"), permutations = data.frame(), collinearity_blocks = bscr))
   }
   ccal <- if (all(c("longitude", "latitude") %in% names(dc))) as.matrix(dc[, c("longitude", "latitude"), drop = FALSE]) else NULL
   Xcl <- if (length(cv) > 0L) Xr[, cv, drop = FALSE] else Xr; Xed <- if (length(ev) > 0L) Xr[, ev, drop = FALSE] else Xr; Xjt <- Xr[, jv, drop = FALSE]
@@ -272,7 +242,7 @@ run_warren_niche_identity_tests <- function(df, env_vars = NULL, n_perm = 100, i
   vm <- list(); pj <- list()
   for (pr in pairs) {
     n1 <- sum(gc == pr[1L], na.rm = TRUE); n2 <- sum(gc == pr[2L], na.rm = TRUE); if (n1 < 5L || n2 < 5L) next
-    vm[[length(vm) + 1L]] <- list(sp1 = pr[1L], sp2 = pr[2L], pn = paste0(gsub("Packera ", "P.", pr[1L]), " vs ", gsub("Packera ", "P.", pr[2L])), n1 = n1, n2 = n2)
+    vm[[length(vm) + 1L]] <- list(sp1 = pr[1L], sp2 = pr[2L], pn = paste0(.abbr_g(pr[1L]), " vs ", .abbr_g(pr[2L])), n1 = n1, n2 = n2)
     pj <- c(pj, list(list(part_id = "clim", bg_mat = Xcl, sp1 = pr[1L], sp2 = pr[2L], rf_var_weights = rf_var_weights, prep = pcl), list(part_id = "edaph", bg_mat = Xed, sp1 = pr[1L], sp2 = pr[2L], rf_var_weights = rf_var_weights, prep = ped), list(part_id = "joint", bg_mat = Xjt, sp1 = pr[1L], sp2 = pr[2L], rf_var_weights = rf_var_weights, prep = pjt)))
   }
   po <- .evaluate_partition_jobs_parallel(pj, gc, if (isTRUE(psw)) 0L else n_perm); rl <- list(); pl <- list()

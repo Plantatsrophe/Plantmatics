@@ -385,24 +385,6 @@ apply_otu_confidence_routing_tier <- function(specimen_df, closed_leaf_df) {
   specimen_df
 }
 
-.extract_harmonic_opt_from_cal <- function(cal_res, min_h = 6L, max_h = 24L, target_power = 0.99) {
-  if (is.null(cal_res) || is.null(cal_res$q) || length(cal_res$q) == 0L) return(NULL)
-  q_mat <- as.matrix(cal_res$q)
-  q_vec <- if ("50%" %in% rownames(q_mat)) as.numeric(q_mat["50%", ]) else apply(q_mat, 2, stats::median, na.rm = TRUE)
-  if (!any(is.finite(q_vec))) return(NULL)
-  if (max(q_vec, na.rm = TRUE) <= 1.05) q_vec <- q_vec * 100.0
-  h_nums <- suppressWarnings(as.integer(gsub("[^0-9]", "", colnames(q_mat))))
-  if (length(h_nums) != length(q_vec) || any(is.na(h_nums))) h_nums <- seq_along(q_vec)
-  tp <- if (is.null(target_power) || length(target_power) == 0L) 0.99 else suppressWarnings(as.numeric(target_power[1L]))
-  thr_pct <- if (is.finite(tp) && tp <= 1.0) tp * 100.0 else if (is.finite(tp)) tp else 99.0
-  hit_idx <- which(is.finite(q_vec) & q_vec >= thr_pct)
-  pick_i <- if (length(hit_idx) > 0L) hit_idx[1L] else which.max(h_nums)
-  h_val <- max(as.integer(min_h), min(as.integer(max_h), as.integer(h_nums[pick_i])))
-  col_m <- match(h_val, h_nums)
-  cum_p <- as.numeric(q_vec[if (!is.na(col_m)) col_m else pick_i])
-  list(h_opt = as.integer(h_val), cum_pct = cum_p)
-}
-
 calibrate_dissection_aware_harmonics <- function(
   out_obj = NULL,
   harm_mat = NULL,
@@ -419,7 +401,7 @@ calibrate_dissection_aware_harmonics <- function(
   }
   if (exists("calibrate_harmonic_power_direct_r", mode = "function")) {
     return(calibrate_harmonic_power_direct_r(
-      out_obj = out_obj, solidity_vec = solidity_vec, nb_h = nb_h,
+      out_obj = out_obj, harm_mat = harm_mat, solidity_vec = solidity_vec, nb_h = nb_h,
       min_h = min_h, max_h = max_h, target_power = target_power
     ))
   }

@@ -7,15 +7,13 @@ import argparse
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 import csv
-import gzip
 import hashlib
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
-import tarfile
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:

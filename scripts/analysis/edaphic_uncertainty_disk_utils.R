@@ -330,7 +330,7 @@ extract_transboundary_na_substrate_layers <- function(df, env_dir = "data/enviro
         dk <- normalizePath(ds_p, winslash = "/", mustWork = FALSE)
         sf_ds <- get0(dk, envir = ce, inherits = FALSE)
         if (is.null(sf_ds)) { sf_ds <- sf::st_read(ds_p, quiet = TRUE); assign(dk, sf_ds, envir = ce) }
-        ix <- sf::st_intersects(sf::st_transform(pts_sf, sf::st_crs(sf_ds)), sf_ds)
+        ix <- suppressMessages(sf::st_intersects(sf::st_transform(pts_sf, sf::st_crs(sf_ds)), sf_ds))
         hit <- vapply(ix, function(z) if (length(z) > 0L) z[1L] else NA_integer_, integer(1))
         dcol <- intersect(c("surficial_desc", "UNIT_NAME", "DESCRIPT"), names(sf_ds))[1L]
         if (!is.na(dcol)) {
@@ -347,7 +347,7 @@ extract_transboundary_na_substrate_layers <- function(df, env_dir = "data/enviro
         ek <- normalizePath(e4_p, winslash = "/", mustWork = FALSE)
         sf_e4 <- get0(ek, envir = ce, inherits = FALSE)
         if (is.null(sf_e4)) { sf_e4 <- sf::st_read(e4_p, quiet = TRUE); assign(ek, sf_e4, envir = ce) }
-        ix <- sf::st_intersects(sf::st_transform(pts_sf, sf::st_crs(sf_e4)), sf_e4)
+        ix <- suppressMessages(sf::st_intersects(sf::st_transform(pts_sf, sf::st_crs(sf_e4)), sf_e4))
         hit <- vapply(ix, function(z) if (length(z) > 0L) z[1L] else NA_integer_, integer(1))
         ccol <- intersect(c("epa_l4_code", "US_L4CODE"), names(sf_e4))[1L]
         if (!is.na(ccol)) {

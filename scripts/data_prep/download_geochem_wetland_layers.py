@@ -2,7 +2,7 @@
 """USGS DS-801 soil geochemistry, USFWS NWI wetland/seep, and USACE NWPL provisioner."""
 from __future__ import annotations
 
-import argparse, csv, http.client, io, json, math, os, re, sqlite3, sys, threading, zipfile
+import argparse, csv, http.client, io, json, math, re, sqlite3, sys, threading, zipfile
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext

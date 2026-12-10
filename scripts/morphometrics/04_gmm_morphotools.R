@@ -450,7 +450,8 @@ run_gmm_morphotools_pipeline <- function(opts) {
   if (!is.null(allom_res$df)) closed_df <- allom_res$df
   pc_cols <- discover_sorted_morph_cols(closed_df, "^PC[0-9]+$"); ect_pc_cols <- discover_sorted_morph_cols(closed_df, "^ECT_PC[0-9]+$"); pca_cols <- if (length(pc_cols) >= 2L) pc_cols else ect_pc_cols
   if (exists("assign_spatial_gathering_demes", mode = "function")) closed_df <- assign_spatial_gathering_demes(closed_df, deme_radius_km = 10.0)
-  cand_taxa <- sort(unique(closed_df$species_standardized[!is.na(closed_df$species_standardized) & grepl("^Packera[[:space:]]+", closed_df$species_standardized) & .is_non_novel_s04(closed_df)]))
+  tgt_gen <- if (exists("resolve_target_genus_r", mode = "function")) resolve_target_genus_r() else "Packera"
+  cand_taxa <- sort(unique(closed_df$species_standardized[!is.na(closed_df$species_standardized) & grepl(paste0("^", tgt_gen, "[[:space:]]+"), closed_df$species_standardized) & .is_non_novel_s04(closed_df)]))
   tx_n <- table(factor(closed_df$species_standardized, levels = cand_taxa)); target_taxa <- if (sum(tx_n >= 2L) >= 2L) names(tx_n[tx_n >= 2L]) else if (length(cand_taxa) > 0L) cand_taxa else sort(unique(stats::na.omit(closed_df$species_standardized)))
   is_intra_mode <- isTRUE(opts$intraspecific_mode) || (length(target_taxa) < 2L)
   feat_pools <- prepare_step04_standardized_features(closed_df, pca_cols, outline_only = isTRUE(opts$outline_only), intraspecific_mode = is_intra_mode)

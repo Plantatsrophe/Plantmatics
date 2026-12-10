@@ -35,20 +35,32 @@ Third-Party Software and External Geospatial Data Notice
    distributed separately by its authors under the GNU Affero General Public
    License v3.0 (AGPL-3.0).
 
-2. Federal and Academic Geospatial Layers
-   Environmental rasters and vector layers fetched at runtime into
-   `data/environmental/` remain subject to the terms of their upstream
-   providers:
+2. Federal, Academic, and Open Biodiversity Data Layers
+   Environmental rasters, vector layers, taxonomic backbones, cytological
+   records, and public sequence alignments fetched at runtime into `data/`
+   remain subject to the terms of their upstream providers:
    * U.S. Federal Public Domain (17 U.S.C. Section 105 / CC0 1.0): USDA-NRCS
      SSURGO Soil Data Access (SDA), USDA-NRCS SOLUS100 (doi:
      10.15482/USDA.ADC/25033856), USGS State Geologic Map Compilation (SGMC;
      doi: 10.5066/F7WH2N65), USGS 3D Elevation Program (3DEP) 1-arc-second DEM
-     tiles, US EPA Level III Ecoregions, and USDA PLANTS county distributions.
-   * Academic Research Datasets: POLARIS 30 m soil grids (Chaney et al. 2019;
-     doi: 10.1029/2018WR022797) and WorldClim v2.1 bioclimatic rasters (Fick
-     and Hijmans 2017; doi: 10.1002/joc.5086, distributed for academic and
-     non-commercial research).
-   * Digitized Herbarium Vouchers (GBIF and iDigBio): Specimen images and
-     Darwin Core occurrence records downloaded into `data/raw_vouchers/` retain
-     the copyright and Creative Commons license (`CC0`, `CC BY`, or `CC BY-NC`)
-     assigned by each contributing herbarium (`institutionCode`).
+     tiles, USGS Data Series 801 (DS-801) Geochemical and Mineralogical Data
+     for Soils of the Conterminous United States, USGS Data Series 425 (DS-425)
+     Surficial Materials of the Conterminous United States, US EPA Level III
+     and Level IV Ecoregions (Omernik and Griffith 2014), USFWS National
+     Wetlands Inventory (NWI), USACE National Wetland Plant List (NWPL), and
+     USDA PLANTS county distributions.
+   * Academic and Open-Access Geospatial, Taxonomic, and Genomic Datasets:
+     CHELSA v2.1 bioclimatic rasters (Karger et al. 2017; CC BY 4.0), ISRIC
+     SoilGrids 2.0 250 m soil properties and 1 km aggregated depth-to-bedrock
+     (Poggio et al. 2021; Shangguan et al. 2017; CC BY 4.0), Pelletier et al.
+     (2016) global upland regolith thickness (ORNL DAAC 1304), Macrostrat
+     continental geologic units (CC BY 4.0), Catalogue of Life / World
+     Checklist of Vascular Plants (WCVP dataset 2232; CC BY 4.0), NatureServe
+     Explorer subnational conservation ranks, Biodiversity Heritage Library
+     (BHL API v3), Chromosome Counts Database (CCDB), and the Packera
+     Compositae-ParaLoss-1272 phylogenomic archive (Moore-Pollard, Ellestad,
+     and Mandel 2026; Dryad doi: 10.5061/dryad.bg79cnppn; CC0 1.0).
+   * Digitized Herbarium Vouchers (GBIF, iDigBio, and SERNEC): Specimen images
+     and Darwin Core occurrence records downloaded into `data/raw_vouchers/`
+     retain the copyright and Creative Commons license (`CC0`, `CC BY`, or
+     `CC BY-NC`) assigned by each contributing herbarium (`institutionCode`).

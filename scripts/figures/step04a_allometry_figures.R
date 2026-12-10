@@ -7,17 +7,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # solid-vs-dashed small-n forest plot consistency, and open top/right spines.
 # Pure POSIX ERE; strictly 300-DPI PNG-only.
 
-.theme_open_04a <- function(base_size = 11.0) {
-  theme_packera_pub(base_size = base_size) +
-    ggplot2::theme(
-      panel.border = ggplot2::element_blank(),
-      axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55),
-      panel.grid.major = ggplot2::element_line(color = "#E2E8F0", linetype = "dotted", linewidth = 0.45),
-      panel.grid.minor = ggplot2::element_blank(),
-      plot.title = ggplot2::element_text(face = "bold", size = base_size + 0.6, color = "#0F172A", margin = ggplot2::margin(b = 2)),
-      plot.subtitle = ggplot2::element_text(size = base_size - 1.8, color = "#475569", lineheight = 1.15, margin = ggplot2::margin(b = 5))
-    )
-}
+.theme_open_04a <- function(base_size = 11.0) theme_packera_open(base_size = base_size, title_delta = 0.6, sub_delta = -1.8, sub_lh = 1.15)
 
 .filter_calibrated_04a <- function(df, is_cal_tier) {
   if (!isTRUE(is_cal_tier) || nrow(df) == 0L) return(df)
@@ -72,23 +62,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 }
 
 .add_repel_04a <- function(p, cent_df, pal_map, is_species = TRUE) {
-  if (is.null(cent_df) || nrow(cent_df) < 2L) return(p)
-  use_pm <- isTRUE(is_species) && exists("format_icn_repel_plotmath_vec", mode = "function")
-  raw_lbl <- if (isTRUE(is_species) && exists("abbreviate_icn_taxon", mode = "function")) abbreviate_icn_taxon(cent_df$plot_group_04a, abbreviate_genus = TRUE) else gsub("_", " ", cent_df$plot_group_04a)
-  lbl_clean <- if (use_pm) format_icn_repel_plotmath_vec(raw_lbl, bold_all = FALSE) else raw_lbl
-  rep_df <- data.frame(rx = cent_df$cs_x, ry = cent_df$shape_y, rlbl = lbl_clean, rcol = as.character(pal_map[cent_df$plot_group_04a]), stringsAsFactors = FALSE)
-  rep_df$rcol[is.na(rep_df$rcol)] <- "#475569"
-  if (requireNamespace("ggrepel", quietly = TRUE)) {
-    return(p + ggrepel::geom_label_repel(
-      data = rep_df, mapping = ggplot2::aes(x = .data$rx, y = .data$ry, label = .data$rlbl),
-      color = "#0F172A", fill = grDevices::adjustcolor("white", alpha.f = 0.90),
-      segment.color = rep_df$rcol, segment.size = 0.45, size = 3.05, parse = use_pm,
-      label.size = 0.26, label.padding = grid::unit(0.15, "lines"),
-      box.padding = 0.40, point.padding = 0.26, force = 2.8, max.overlaps = Inf,
-      min.segment.length = 0.08, seed = 42L, show.legend = FALSE, inherit.aes = FALSE
-    ))
-  }
-  p
+  add_packera_centroid_repel(p, cent_df, pal_map, is_species = is_species, x_col = "cs_x", y_col = "shape_y", grp_col = "plot_group_04a", lbl_col = "plot_group_04a", abbr_species = TRUE, sz = 3.05, label_pad = 0.15, box_pad = 0.40, point_pad = 0.26)
 }
 
 .resolve_decision_tag_04a <- function(df, corrected) {

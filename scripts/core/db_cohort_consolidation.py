@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
+import re
 import sqlite3
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -418,6 +419,29 @@ def consolidate_false_multi_plant_splits_db(conn: sqlite3.Connection) -> Dict[st
 
     return stats
 
+def build_run_scoped_master_view_sql_py(conn: sqlite3.Connection) -> Optional[str]:
+    """Rewrite `v_integrative_triage_master` with run-scoped CTE pushdown (`:run_id`)."""
+    row = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'view' AND name = 'v_integrative_triage_master';").fetchone()
+    if not row or not row[0]:
+        return None
+    body = re.sub(r"^\s*CREATE\s+VIEW\s+v_integrative_triage_master\s+AS\s*", "", str(row[0]), flags=re.IGNORECASE).rstrip("; \t\r\n")
+    pat = r"WHERE\s+COALESCE\(gla\.catalogNumber,\s*gs\.catalogNumber\)\s+IS\s+NOT\s+NULL"
+    if not re.search(r"FROM\s+genetic_lineage_assignments\s+gla", body, flags=re.IGNORECASE) or not re.search(pat, body, flags=re.IGNORECASE):
+        return None
+    scoped = re.sub(pat, "WHERE gla.run_id = :run_id AND COALESCE(gla.catalogNumber, gs.catalogNumber) IS NOT NULL", body, count=1, flags=re.IGNORECASE)
+    return f"{scoped}\nWHERE rac.run_id = :run_id\nORDER BY rac.catalogNumber, rac.plant_individual_id;"
+
+
+def fetch_run_scoped_master_view_rows(conn: sqlite3.Connection, run_id: str) -> List[Dict[str, Any]]:
+    """Fetch `v_integrative_triage_master` rows for `run_id` using indexed CTE pushdown."""
+    sql = build_run_scoped_master_view_sql_py(conn) or "SELECT * FROM v_integrative_triage_master WHERE run_id = :run_id;"
+    cur = conn.execute(sql, {"run_id": run_id})
+    cols = [d[0] for d in cur.description or ()]
+    return [dict(zip(cols, r)) for r in cur.fetchall()]
+
+
 __all__ = (
     "consolidate_false_multi_plant_splits_db",
+    "build_run_scoped_master_view_sql_py",
+    "fetch_run_scoped_master_view_rows",
 )

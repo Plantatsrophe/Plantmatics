@@ -1,13 +1,13 @@
 cff-version: 1.2.0
 message: "If you use Plantmatics, its SQLite relational schema, or its integrative species delimitation protocol (UNC-BOT-SOP-2026-04-REV5) in your research, please cite it using the metadata below."
 type: software
-title: "Plantmatics: Automated Vegetative Phenotyping and Integrative Species Delimitation Pipeline for North American Packera"
+title: "Plantmatics: Automated Herbarium Phenotyping and Integrative Species Delimitation Platform"
 version: "5.2.0"
 identifiers:
   - type: other
     value: "UNC-BOT-SOP-2026-04-REV5"
     description: "University of North Carolina at Chapel Hill Herbarium (NCU) Standard Operating Procedure Revision 5 (SQLite Schema 20261127)"
-date-released: "2026-12-09"
+date-released: "2026-12-10"
 license: MIT
 repository-code: "https://github.com/Plantatsrophe/Plantmatics"
 authors:
@@ -24,18 +24,24 @@ keywords:
   - "Euler Characteristic Transform"
   - "herbarium computer vision"
   - "LeafMachine3"
+  - "dual-stream species delimitation"
+  - "Potts Markov Random Field"
+  - "conformal prediction"
   - "spatial random forest"
   - "phylogenomics"
   - "nextRAD"
   - "coalescent species delimitation"
 abstract: >-
-  Plantmatics is a seven-stage Python and R computational pipeline developed at
-  the University of North Carolina at Chapel Hill Herbarium (NCU) for
-  automated vegetative phenotyping, nomenclatural type anchoring, determiner
-  authority stratification, fine-grain 0 to 15 cm rhizosphere niche modeling,
-  circular Hopkins flowering phenology, standalone polyploid nextRAD and
-  public backbone phylogenomics, and five-stage integrative species
-  delimitation across North American Packera (Asteraceae: Senecioneae).
+  Plantmatics is a seven-stage Python and R computational platform developed at
+  the University of North Carolina at Chapel Hill Herbarium (NCU) for automated
+  herbarium phenotyping, nomenclatural type anchoring, determiner authority
+  stratification, Dual-Stream morphometrics, Student-t Potts-MRF rhizosphere
+  niche modeling, scale-free biological allopatry testing, circular Hopkins
+  flowering phenology, standalone polyploid nextRAD and public backbone
+  phylogenomics, five-stage integrative species delimitation, historical
+  infraspecific resurrection, putative novel taxa consensus evaluation, and
+  automated Weakley FSUS dichotomous key generation across North American
+  Packera (Asteraceae: Senecioneae) and adaptable vascular plant genera.
 references:
   - type: software
     title: "LeafMachine3: Automated machine vision for herbarium trait phenotyping"
@@ -784,3 +790,409 @@ references:
     start: 193
     end: 218
     doi: "10.1007/BF01908075"
+  - type: article
+    title: "Conformal Prediction: A Gentle Introduction"
+    authors:
+      - family-names: "Angelopoulos"
+        given-names: "Anastasios N."
+      - family-names: "Bates"
+        given-names: "Stephen"
+    year: 2023
+    journal: "Foundations and Trends in Machine Learning"
+    volume: 16
+    issue: 4
+    start: 494
+    end: 591
+    doi: "10.1561/2200000101"
+  - type: article
+    title: "Species Delimitation: Inferring Gaps in Morphology across Geography"
+    authors:
+      - family-names: "Zapata"
+        given-names: "Felipe"
+      - family-names: "Jiménez"
+        given-names: "Iván"
+    year: 2012
+    journal: "Systematic Biology"
+    volume: 61
+    issue: 2
+    start: 179
+    end: 194
+    doi: "10.1093/sysbio/syr084"
+  - type: article
+    title: "The genomic revolution and species delimitation in birds (and other organisms): Why phenotypes should not be overlooked"
+    authors:
+      - family-names: "Cadena"
+        given-names: "Carlos Daniel"
+      - family-names: "Zapata"
+        given-names: "Felipe"
+    year: 2021
+    journal: "Ornithology"
+    volume: 138
+    issue: 2
+    doi: "10.1093/ornithology/ukaa069"
+  - type: article
+    title: "The Multispecies Coalescent Over-Splits Species in the Case of Geographically Widespread Taxa"
+    authors:
+      - family-names: "Chambers"
+        given-names: "E. Anne"
+      - family-names: "Hillis"
+        given-names: "David M."
+    year: 2020
+    journal: "Systematic Biology"
+    volume: 69
+    issue: 1
+    start: 184
+    end: 193
+    doi: "10.1093/sysbio/syz042"
+  - type: article
+    title: "Methods for merging Gaussian mixture components"
+    authors:
+      - family-names: "Hennig"
+        given-names: "Christian"
+    year: 2010
+    journal: "Advances in Data Analysis and Classification"
+    volume: 4
+    issue: 1
+    start: 3
+    end: 34
+    doi: "10.1007/s11634-010-0058-3"
+  - type: article
+    title: "Sequential Monte Carlo p-values"
+    authors:
+      - family-names: "Besag"
+        given-names: "Julian"
+      - family-names: "Clifford"
+        given-names: "Peter"
+    year: 1991
+    journal: "Biometrika"
+    volume: 78
+    issue: 2
+    start: 301
+    end: 304
+    doi: "10.1093/biomet/78.2.301"
+  - type: article
+    title: "Paralogs are revealed by proportion of heterozygotes and deviations in read ratios in genotyping-by-sequencing data from natural populations"
+    authors:
+      - family-names: "McKinney"
+        given-names: "Garrett J."
+      - family-names: "Waples"
+        given-names: "Ryan K."
+      - family-names: "Seeb"
+        given-names: "Lisa W."
+      - family-names: "Seeb"
+        given-names: "James E."
+    year: 2017
+    journal: "Molecular Ecology Resources"
+    volume: 17
+    issue: 4
+    start: 656
+    end: 669
+    doi: "10.1111/1755-0998.12613"
+  - type: article
+    title: "RADpainter and fineRADstructure: Population Inference from RADseq Data"
+    authors:
+      - family-names: "Malinsky"
+        given-names: "Milan"
+      - family-names: "Trucchi"
+        given-names: "Emiliano"
+      - family-names: "Lawson"
+        given-names: "Daniel John"
+      - family-names: "Falush"
+        given-names: "Daniel"
+    year: 2018
+    journal: "Molecular Biology and Evolution"
+    volume: 35
+    issue: 5
+    start: 1284
+    end: 1290
+    doi: "10.1093/molbev/msy023"
+  - type: article
+    title: "Measuring ecological niche overlap from occurrence and spatial environmental data"
+    authors:
+      - family-names: "Broennimann"
+        given-names: "Olivier"
+      - family-names: "Fitzpatrick"
+        given-names: "Matthew C."
+      - family-names: "Pearman"
+        given-names: "Peter B."
+      - family-names: "Petitpierre"
+        given-names: "Blaise"
+      - family-names: "Pellissier"
+        given-names: "Loïc"
+      - family-names: "Yoccoz"
+        given-names: "Nigel G."
+      - family-names: "Thuiller"
+        given-names: "Wilfried"
+      - family-names: "Fortin"
+        given-names: "Marie-Josée"
+      - family-names: "Randin"
+        given-names: "Christophe F."
+      - family-names: "Zimmermann"
+        given-names: "Niklaus E."
+      - family-names: "Graham"
+        given-names: "Catherine H."
+      - family-names: "Guisan"
+        given-names: "Antoine"
+    year: 2012
+    journal: "Global Ecology and Biogeography"
+    volume: 21
+    issue: 4
+    start: 481
+    end: 497
+    doi: "10.1111/j.1466-8238.2011.00698.x"
+  - type: article
+    title: "Guidelines for standardizing the application of discriminant analysis of principal components to genotype data"
+    authors:
+      - family-names: "Thia"
+        given-names: "Joshua A."
+    year: 2023
+    journal: "Molecular Ecology Resources"
+    volume: 23
+    issue: 3
+    start: 523
+    end: 538
+    doi: "10.1111/1755-0998.13706"
+  - type: article
+    title: "RRPP: An R package for fitting linear models to high-dimensional data using residual randomization"
+    authors:
+      - family-names: "Collyer"
+        given-names: "Michael L."
+      - family-names: "Adams"
+        given-names: "Dean C."
+    year: 2018
+    journal: "Methods in Ecology and Evolution"
+    volume: 9
+    issue: 7
+    start: 1772
+    end: 1779
+    doi: "10.1111/2041-210X.13029"
+  - type: article
+    title: "Size, shape, and form: concepts of allometry in geometric morphometrics"
+    authors:
+      - family-names: "Klingenberg"
+        given-names: "Christian Peter"
+    year: 2016
+    journal: "Development Genes and Evolution"
+    volume: 226
+    issue: 3
+    start: 113
+    end: 137
+    doi: "10.1007/s00427-016-0539-2"
+  - type: book
+    title: "Morphometrics with R"
+    authors:
+      - family-names: "Claude"
+        given-names: "Julien"
+    year: 2008
+    publisher:
+      name: "Springer"
+      city: "New York"
+    doi: "10.1007/978-0-387-77789-4"
+  - type: article
+    title: "Ecoregions of the Conterminous United States: Evolution of a Hierarchical Spatial Framework"
+    authors:
+      - family-names: "Omernik"
+        given-names: "James M."
+      - family-names: "Griffith"
+        given-names: "Glenn E."
+    year: 2014
+    journal: "Environmental Management"
+    volume: 54
+    issue: 6
+    start: 1249
+    end: 1266
+    doi: "10.1007/s00267-014-0364-1"
+  - type: dataset
+    title: "The State Geologic Map Compilation (SGMC) Geodatabase of the Conterminous United States"
+    authors:
+      - family-names: "Horton"
+        given-names: "John D."
+      - family-names: "San Juan"
+        given-names: "Carma A."
+      - family-names: "Stoeser"
+        given-names: "Douglas B."
+    year: 2017
+    publisher:
+      name: "U.S. Geological Survey Data Release"
+    doi: "10.5066/F7WH2N65"
+  - type: dataset
+    title: "Geochemical and mineralogical data for soils of the conterminous United States"
+    authors:
+      - family-names: "Smith"
+        given-names: "David B."
+      - family-names: "Cannon"
+        given-names: "William F."
+      - family-names: "Woodruff"
+        given-names: "Laurel G."
+      - family-names: "Solano"
+        given-names: "Federico"
+      - family-names: "Kilburn"
+        given-names: "James E."
+      - family-names: "Fey"
+        given-names: "David L."
+    year: 2013
+    publisher:
+      name: "U.S. Geological Survey Data Series 801"
+    doi: "10.3133/ds801"
+  - type: article
+    title: "Isometric Logratio Transformations for Compositional Data Analysis"
+    authors:
+      - family-names: "Egozcue"
+        given-names: "Juan José"
+      - family-names: "Pawlowsky-Glahn"
+        given-names: "Vera"
+      - family-names: "Mateu-Figueras"
+        given-names: "Glòria"
+      - family-names: "Barceló-Vidal"
+        given-names: "Carles"
+    year: 2003
+    journal: "Mathematical Geology"
+    volume: 35
+    issue: 3
+    start: 279
+    end: 300
+    doi: "10.1023/A:1023818214614"
+  - type: article
+    title: "WorldClim 2: new 1-km spatial resolution climate surfaces for global land areas"
+    authors:
+      - family-names: "Fick"
+        given-names: "Stephen E."
+      - family-names: "Hijmans"
+        given-names: "Robert J."
+    year: 2017
+    journal: "International Journal of Climatology"
+    volume: 37
+    issue: 12
+    start: 4302
+    end: 4315
+    doi: "10.1002/joc.5086"
+  - type: article
+    title: "Confident Learning: Estimating Uncertainty in Dataset Labels"
+    authors:
+      - family-names: "Northcutt"
+        given-names: "Curtis G."
+      - family-names: "Jiang"
+        given-names: "Lu"
+      - family-names: "Chuang"
+        given-names: "Isaac L."
+    year: 2021
+    journal: "Journal of Artificial Intelligence Research"
+    volume: 70
+    start: 1373
+    end: 1411
+    doi: "10.1613/jair.1.12125"
+  - type: article
+    title: "Widespread mistaken identity in tropical plant collections"
+    authors:
+      - family-names: "Goodwin"
+        given-names: "Zoë A."
+      - family-names: "Harris"
+        given-names: "David J."
+      - family-names: "Filer"
+        given-names: "Denis"
+      - family-names: "Wood"
+        given-names: "John R. I."
+      - family-names: "Scotland"
+        given-names: "Robert W."
+    year: 2015
+    journal: "Current Biology"
+    volume: 25
+    issue: 22
+    start: "R1066"
+    end: "R1067"
+    doi: "10.1016/j.cub.2015.10.002"
+  - type: article
+    title: "Estimating species diversity and distribution in the era of Big Data: to what extent can we trust public databases?"
+    authors:
+      - family-names: "Maldonado"
+        given-names: "Carla"
+      - family-names: "Molina"
+        given-names: "Carlos I."
+      - family-names: "Zizka"
+        given-names: "Alexander"
+      - family-names: "Persson"
+        given-names: "Claes"
+      - family-names: "Taylor"
+        given-names: "Charlotte M."
+      - family-names: "Albán"
+        given-names: "Joaquina"
+      - family-names: "Chilquillo"
+        given-names: "Eder"
+      - family-names: "Rønsted"
+        given-names: "Nina"
+      - family-names: "Antonelli"
+        given-names: "Alexandre"
+    year: 2015
+    journal: "Global Ecology and Biogeography"
+    volume: 24
+    issue: 8
+    start: 973
+    end: 984
+    doi: "10.1111/geb.12326"
+  - type: article
+    title: "Maximum Likelihood Estimation of Observer Error-Rates Using the EM Algorithm"
+    authors:
+      - family-names: "Dawid"
+        given-names: "Alexander Philip"
+      - family-names: "Skene"
+        given-names: "Allan M."
+    year: 1979
+    journal: "Journal of the Royal Statistical Society Series C"
+    volume: 28
+    issue: 1
+    start: 20
+    end: 28
+    doi: "10.2307/2346806"
+  - type: book
+    title: "International Code of Nomenclature for algae, fungi, and plants (Shenzhen Code)"
+    authors:
+      - family-names: "Turland"
+        given-names: "Nicholas J."
+      - family-names: "Wiersema"
+        given-names: "John H."
+      - family-names: "Barrie"
+        given-names: "Fred R."
+      - family-names: "Greuter"
+        given-names: "Werner"
+      - family-names: "Hawksworth"
+        given-names: "David L."
+      - family-names: "Herendeen"
+        given-names: "Patrick S."
+      - family-names: "Knapp"
+        given-names: "Sandra"
+      - family-names: "Kusber"
+        given-names: "Wolf-Henning"
+      - family-names: "Li"
+        given-names: "De-Zhu"
+      - family-names: "Marhold"
+        given-names: "Karol"
+      - family-names: "May"
+        given-names: "Tom W."
+      - family-names: "McNeill"
+        given-names: "John"
+      - family-names: "Monro"
+        given-names: "Anna M."
+      - family-names: "Prado"
+        given-names: "Jefferson"
+      - family-names: "Price"
+        given-names: "Michelle J."
+      - family-names: "Smith"
+        given-names: "Gideon F."
+    year: 2018
+    publisher:
+      name: "Koeltz Botanical Books"
+      city: "Glashütten"
+    doi: "10.12705/Code.2018"
+  - type: book-chapter
+    title: "Packera"
+    authors:
+      - family-names: "Trock"
+        given-names: "Debra K."
+    year: 2006
+    collection-title: "Flora of North America North of Mexico"
+    volume: 20
+    start: 570
+    end: 602
+    publisher:
+      name: "Oxford University Press"
+      city: "New York"

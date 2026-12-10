@@ -11,7 +11,7 @@ import functools
 from pathlib import Path
 import re
 import sqlite3
-from typing import Any, Callable, Dict, List, Mapping, Set
+from typing import Any, Callable, Dict, List, Set
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 

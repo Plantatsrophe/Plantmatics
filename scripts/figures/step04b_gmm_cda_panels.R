@@ -6,17 +6,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # (block-ordered cluster heatmap when K* >= 2; per-group D^2 envelope when K* = 1).
 # Fixed CVD-safe monograph palette + hollow shapes; pure POSIX ERE; 300-DPI PNG.
 
-.theme_open_04b <- function(base_size = 10.9) {
-  theme_packera_pub(base_size = base_size) +
-    ggplot2::theme(
-      panel.border = ggplot2::element_blank(),
-      axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55),
-      panel.grid.major = ggplot2::element_line(color = "#E2E8F0", linetype = "dotted", linewidth = 0.45),
-      panel.grid.minor = ggplot2::element_blank(),
-      plot.title = ggplot2::element_text(face = "bold", size = base_size + 0.5, color = "#0F172A", margin = ggplot2::margin(b = 2)),
-      plot.subtitle = ggplot2::element_text(size = base_size - 1.8, color = "#475569", lineheight = 1.14, margin = ggplot2::margin(b = 5))
-    )
-}
+.theme_open_04b <- function(base_size = 10.9) theme_packera_open(base_size = base_size)
 
 .resolve_cda_axis_pct_04b <- function(df, cda_res = NULL, grp_col = "plot_group") {
   for (k in c("var_explained", "pct_var", "prop_trace", "can_var_pct")) {
@@ -41,24 +31,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   list(group_vec = sp_raw, active = sp_u, pal = pal, shp = shp, is_focal = (length(sp_u) <= 1L), focal_sp = if (length(sp_u) == 1L) sp_u[1L] else "", leg_title = "Taxon (Fixed Monograph Key)")
 }
 
-.add_repel_04b <- function(p, cent_df, pal_map, is_species = TRUE) {
-  if (is.null(cent_df) || nrow(cent_df) < 2L) return(p)
-  use_pm <- isTRUE(is_species) && exists("format_icn_repel_plotmath_vec", mode = "function")
-  lbl_clean <- if (use_pm) format_icn_repel_plotmath_vec(cent_df$lbl, bold_all = FALSE) else gsub("_", " ", cent_df$lbl)
-  rep_df <- data.frame(rx = cent_df$cx, ry = cent_df$cy, rlbl = lbl_clean, rcol = as.character(pal_map[cent_df$group]), stringsAsFactors = FALSE)
-  rep_df$rcol[is.na(rep_df$rcol)] <- "#475569"
-  if (requireNamespace("ggrepel", quietly = TRUE)) {
-    return(p + ggrepel::geom_label_repel(
-      data = rep_df, mapping = ggplot2::aes(x = .data$rx, y = .data$ry, label = .data$rlbl),
-      color = "#0F172A", fill = grDevices::adjustcolor("white", alpha.f = 0.90),
-      segment.color = rep_df$rcol, segment.size = 0.45, size = 3.00, parse = use_pm,
-      label.size = 0.26, label.padding = grid::unit(0.14, "lines"),
-      box.padding = 0.38, point.padding = 0.24, force = 2.8, max.overlaps = Inf,
-      min.segment.length = 0.08, seed = 42L, show.legend = FALSE, inherit.aes = FALSE
-    ))
-  }
-  p
-}
+.add_repel_04b <- function(p, cent_df, pal_map, is_species = TRUE) add_packera_centroid_repel(p, cent_df, pal_map, is_species = is_species)
 
 render_step04_gmm_cda_png <- function(
   audit_df, cda_res = NULL, gmm_res = NULL,

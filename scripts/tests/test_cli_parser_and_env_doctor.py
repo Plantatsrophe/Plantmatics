@@ -418,6 +418,16 @@ class TestCLIParserAndEnvDoctor(unittest.TestCase):
         self.assertEqual(parser.parse_args(["-j", "12", "download-public-cytology"]).threads, 12)
         self.assertEqual(parser.parse_args(["download-taxonomic-backbone", "-j", "6"]).threads, 6)
 
+    def test_logger_no_double_propagation_and_r_manifest_sync(self):
+        from scripts.core.logger import setup_logging
+        self.assertFalse(setup_logging(name="plantmatics.test.noprop").propagate)
+        r_inst = (PROJECT_ROOT / "install_r_packages.R").read_text(encoding="utf-8")
+        doc_src = (PROJECT_ROOT / "scripts" / "pipeline" / "cli_env_doctor.py").read_text(encoding="utf-8")
+        for pkg in ("Momocs", "mclust", "FNN", "ggrepel", "ragg", "RSpectra", "fastmatch", "triangulaR"):
+            self.assertIn(f'"{pkg}"', doc_src); self.assertIn(pkg, r_inst)
+        self.assertIn("omys-omics/triangulaR", r_inst)
+        self.assertIn("omys-omics/triangulaR", doc_src)
+
 
 if __name__ == "__main__":
     unittest.main()

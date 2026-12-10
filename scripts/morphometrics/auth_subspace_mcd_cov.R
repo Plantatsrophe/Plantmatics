@@ -241,12 +241,6 @@ select_morphometric_subspace <- function(X, group_vec = NULL, min_p = 2L, max_p 
   as.numeric(colMeans(X_sub[core_idx, , drop = FALSE]))
 }
 
-.mcd_consistency_factor <- function(alpha, p) {
-  alpha <- min(0.99, max(0.50, as.numeric(alpha)))
-  denom <- stats::pchisq(stats::qchisq(alpha, df = p), df = p + 2)
-  if (is.finite(denom) && denom > 1e-8) (alpha / denom) else 1.0
-}
-
 .fit_fast_mcd_cov <- function(X_mat, q_used = NULL, seed = 42L, allow_parallel = TRUE) {
   X_mat <- as.matrix(X_mat); n_m <- nrow(X_mat); p_m <- ncol(X_mat)
   if (n_m < max(12L, p_m + 2L) || !requireNamespace("MASS", quietly = TRUE)) return(NULL)

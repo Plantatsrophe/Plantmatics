@@ -12,14 +12,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 if (!exists(".__PLANTMATICS_STEP06_RETIC_FIGS_LOADED__", envir = .s06r_env, inherits = FALSE) ||
     !exists("render_fig06b_reticulation_gdi_png", envir = .s06r_env, mode = "function", inherits = FALSE)) {
 
-.theme_open_06b <- function(base_size = 10.6) {
-  theme_packera_pub(base_size = base_size) + ggplot2::theme(
-    panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55),
-    panel.grid.major = ggplot2::element_line(color = "#E2E8F0", linetype = "dotted", linewidth = 0.45), panel.grid.minor = ggplot2::element_blank(),
-    plot.title = ggplot2::element_text(face = "bold", size = base_size + 0.5, color = "#0F172A", margin = ggplot2::margin(b = 2)),
-    plot.subtitle = ggplot2::element_text(size = base_size - 1.8, color = "#475569", lineheight = 1.14, margin = ggplot2::margin(b = 5))
-  )
-}
+.theme_open_06b <- function(base_size = 10.6) theme_packera_open(base_size = base_size)
 
 .fixed_tx_styles_06b <- function(tx_vec) {
   u <- sort(unique(as.character(tx_vec[!is.na(tx_vec) & nzchar(trimws(as.character(tx_vec)))])))

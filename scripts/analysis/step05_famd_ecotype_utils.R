@@ -7,16 +7,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # (zero tandem PCA, zero heuristic label-string merges). Pure POSIX ERE.
 # ==============================================================================
 
-.s05_famd_source_sib <- function(fname, sym) {
-  if (exists(sym, mode = "function")) return(invisible(TRUE))
-  for (p in c(file.path("scripts", "analysis", fname), file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), fname))) {
-    if (!is.na(p) && nzchar(p) && file.exists(p)) { source(p); return(invisible(TRUE)) }
-  }
-  invisible(FALSE)
-}
-.s05_famd_source_sib("step05_background_null_utils.R", "assign_contiguous_spatial_kmeans_blocks")
-.s05_famd_source_sib("step05_nunes_pearson_null.R", "run_nunes_pearson_biogeographic_null")
-.s05_famd_source_sib("step05_spatial_edaphic_mixture.R", "discover_spatial_edaphic_mixture")
+if (!exists("packera_source_once", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
+packera_source_once("scripts/analysis/step05_background_null_utils.R", "assign_contiguous_spatial_kmeans_blocks", optional = TRUE)
+packera_source_once("scripts/analysis/step05_nunes_pearson_null.R", "run_nunes_pearson_biogeographic_null", optional = TRUE)
+packera_source_once("scripts/analysis/step05_spatial_edaphic_mixture.R", "discover_spatial_edaphic_mixture", optional = TRUE)
 
 generate_descriptive_ecotype_label <- function(df_sub, k_idx = 1L) {
   med_num <- function(cn) { if (!(cn %in% names(df_sub))) return(NA_real_); v <- suppressWarnings(as.numeric(df_sub[[cn]])); v <- v[is.finite(v)]; if (length(v) == 0L) NA_real_ else stats::median(v) }

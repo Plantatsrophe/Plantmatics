@@ -68,13 +68,9 @@ MACROSTRAT_MAP_URL = "https://macrostrat.org/api/v2/geologic_units/map"
 
 
 def _is_valid_gpkg(path: Path) -> bool:
-    try:
-        if not path.is_file() or path.stat().st_size < MIN_VALID_FILE_BYTES:
-            return False
-        with path.open("rb") as fh:
-            return fh.read(16) == b"SQLite format 3\x00"
-    except OSError:
-        return False
+    from scripts.core.io_utils import is_valid_gpkg
+
+    return is_valid_gpkg(path, min_bytes=MIN_VALID_FILE_BYTES)
 
 
 def inspect_regolith_250m_cache(regolith_dir: Path) -> Tuple[bool, List[Dict[str, str]]]:

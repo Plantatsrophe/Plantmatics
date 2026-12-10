@@ -74,17 +74,19 @@ def _fetch_triage_rows_for_run(
             return csv_rows
     if conn is None:
         return []
-    for query in (
-        "SELECT * FROM v_integrative_triage_master WHERE run_id = ?;",
-        "SELECT * FROM curation_triage WHERE run_id = ?;",
-    ):
-        try:
-            cur = conn.execute(query, (run_id,))
-            cols = [d[0] for d in cur.description]
-            if rows := [dict(zip(cols, r)) for r in cur.fetchall()]:
-                return rows
-        except sqlite3.Error:
-            continue
+    try:
+        from scripts.core.db import fetch_run_scoped_master_view_rows
+        if rows := fetch_run_scoped_master_view_rows(conn, run_id):
+            return rows
+    except sqlite3.Error:
+        pass
+    try:
+        cur = conn.execute("SELECT * FROM curation_triage WHERE run_id = ?;", (run_id,))
+        cols = [d[0] for d in cur.description]
+        if rows := [dict(zip(cols, r)) for r in cur.fetchall()]:
+            return rows
+    except sqlite3.Error:
+        pass
     return []
 
 

@@ -225,63 +225,6 @@ def compute_auriculate_clasping_score(rec: Mapping[str, Any], clean_pet_ratio: f
     return float(no_pet_wt * max(0.0, min(0.35, bci)) * 2.5)
 
 
-def resolve_intrinsic_petiole_ratio(
-    rec: Mapping[str, Any], geom: Mapping[str, Any], blade_px: float, dist_crown_px: float
-) -> Tuple[float, bool]:
-    """Evaluate slenderness-gated petiole ratio and presence without pose micro-noise or crown distance."""
-    pet_mask = rec.get("petiole_mask")
-    explicit_mask = isinstance(pet_mask, np.ndarray) and np.count_nonzero(pet_mask) > 0
-    has_pet_mask = bool(rec.get("has_petiole_mask", False)) or explicit_mask
-    slender_wt = _slender_petiole_weight(rec)
-
-    def _clean(raw_r: float) -> Tuple[float, bool]:
-        if raw_r < 0.12 and not explicit_mask:
-            return 0.0, False
-        if slender_wt <= 0.02 and not explicit_mask:
-            return 0.0, False
-        eff_r = float(raw_r * (max(slender_wt, 0.25) if slender_wt < 1.0 else 1.0))
-        return eff_r, bool(eff_r >= 0.14)
-
-    pose_poly = max(
-        _safe_nonneg_float(rec.get("pose_petiole_polyline_px")) or 0.0,
-        _safe_nonneg_float(geom.get("pose_poly_px")) or 0.0,
-    )
-    geo_skel = _safe_nonneg_float(rec.get("geodesic_petiole_skeleton_px")) or 0.0
-    p_tip, p_base = geom["p_tip"], geom["p_base"]
-    tip_base_px = float(math.hypot(float(p_tip[0]) - float(p_base[0]), float(p_tip[1]) - float(p_base[1])))
-
-    direct_pet_px = max(pose_poly, geo_skel, tip_base_px if tip_base_px > 3.0 else 0.0)
-    if direct_pet_px > 0.0:
-        return _clean(float(direct_pet_px / blade_px) if blade_px > 1e-6 else 0.0)
-
-    far_from_crown = dist_crown_px > 1.75 * max(blade_px, 1.0) and not has_pet_mask
-    r_val = _safe_nonneg_float(rec.get("petiole_to_blade_ratio"))
-    if r_val is not None and r_val > 0.0:
-        if far_from_crown:
-            crown_ratio_est = dist_crown_px / max(blade_px, 1.0)
-            if abs(r_val - crown_ratio_est) <= 0.25 * max(crown_ratio_est, 1.0):
-                return 0.0, False
-        return _clean(r_val)
-
-    p_val = _safe_nonneg_float(rec.get("petiole_length_px"))
-    if p_val is not None and p_val > 0.0:
-        if far_from_crown and abs(p_val - dist_crown_px) <= 5.0:
-            return 0.0, False
-        return _clean(float(p_val / blade_px) if blade_px > 1e-6 else 0.0)
-
-    pet_mm = _safe_nonneg_float(rec.get("petiole_length_mm"))
-    if pet_mm is not None and pet_mm > 0.0:
-        blade_mm = _safe_nonneg_float(rec.get("blade_length_mm"))
-        if blade_mm is not None and blade_mm > 1e-6:
-            r_mm = float(pet_mm / blade_mm)
-            if far_from_crown and r_mm > 1.75:
-                return 0.0, False
-            return _clean(r_mm)
-        return _clean(0.18)
-
-    return ((0.18, True) if explicit_mask else (0.0, False))
-
-
 def build_pid_geometry_context(
     records_by_pid: Mapping[int, List[Tuple[int, Mapping[str, Any]]]], comp_labels: Optional[np.ndarray]
 ) -> Dict[str, Dict[int, Any]]:

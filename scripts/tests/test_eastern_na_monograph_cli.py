@@ -279,7 +279,8 @@ class TestEasternNAMonographCLI(unittest.TestCase):
             csv_four, md_path = compile_complex_resolution_summary(focal_taxon="Packera dubia", prefix="dubia", workspace_root=ws)
             csv_cmp = ws / "outputs" / "reports" / "Packera_dubia_complex_stage_comparison.csv"
             self.assertTrue(csv_four.is_file() and csv_cmp.is_file() and csv_four.read_text(encoding="utf-8") == csv_cmp.read_text(encoding="utf-8"))
-            rows = {r["stage"]: r for r in csv.DictReader(csv_cmp.open("r", encoding="utf-8", newline=""))}
+            with csv_cmp.open("r", encoding="utf-8", newline="") as fh_cmp:
+                rows = {r["stage"]: r for r in csv.DictReader(fh_cmp)}
             self.assertEqual((rows["Stage_2_Complex_Triage"]["n_total_otus"], rows["Stage_2_Complex_Triage"]["n_confirmed_type_control"], rows["Stage_2_Complex_Triage"]["n_neighbor_type_controls"]), ("4", "0", "1"))
             self.assertEqual(rows["Stage_2_Complex_Triage"]["n_confirmed_species"], "2")
             self.assertEqual(rows["Stage_2_Complex_Triage"]["n_misidentification_reassign"], "1")

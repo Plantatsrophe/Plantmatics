@@ -2,7 +2,7 @@
 """Stage public Packera cytological, C-value, and label chromosome records flat into `data/cytology/`."""
 from __future__ import annotations
 
-import argparse, csv, hashlib, html, io, json, logging, re, sqlite3, sys, tempfile, time, zipfile
+import argparse, csv, hashlib, html, io, json, logging, re, sqlite3, sys, tempfile, zipfile
 import urllib.error, urllib.parse, urllib.request
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor

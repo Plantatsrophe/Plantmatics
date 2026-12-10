@@ -1,22 +1,8 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 if (!exists(".is_step07_centroid_coord", mode = "function")) {
-  .is_step07_centroid_coord <- function(df) {
-    n <- nrow(df); if (n == 0L) return(logical(0))
-    if (!("is_centroid_or_inst_coord" %in% names(df))) return(rep(FALSE, n))
-    raw_c <- df$is_centroid_or_inst_coord
-    c_flag <- if (is.logical(raw_c)) !is.na(raw_c) & raw_c
-    else if (is.numeric(raw_c) || is.integer(raw_c)) !is.na(raw_c) & (raw_c != 0)
-    else tolower(trimws(as.character(raw_c))) %in% c("1", "true", "t", "yes", "y")
-    is_t <- if ("is_type_specimen" %in% names(df)) (!is.na(df$is_type_specimen) & as.logical(df$is_type_specimen)) else rep(FALSE, n)
-    if (exists(".identify_type_specimen_vec", mode = "function")) {
-      ti <- .identify_type_specimen_vec(df)
-      if (!is.null(ti$is_type_specimen) && length(ti$is_type_specimen) == n) {
-        it2 <- as.logical(ti$is_type_specimen); it2[is.na(it2)] <- FALSE; is_t <- is_t | it2
-      }
-    }
-    c_flag & !is_t
-  }
+  if (!exists("packera_source_once", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
+  if (exists("packera_source_once", mode = "function")) packera_source_once("scripts/analysis/step07_hopkins_consensus_utils.R", ".is_step07_centroid_coord", optional = TRUE)
 }
 
 .prim_mst_edges_07b <- function(W_num) {

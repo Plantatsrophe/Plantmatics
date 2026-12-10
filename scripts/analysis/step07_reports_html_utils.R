@@ -177,7 +177,6 @@ generate_taxonomic_revision_report <- function(df, opts) {
   type_syn_line <- if (type_syn_n > 0L) sprintf("- **Rule A (Heterotypic Type Synonymy Candidates):** %d type vouchers (%0.1f%%) flagged for specialist heterotypic synonymy or resurrection evaluation.", type_syn_n, (type_syn_n / max(tot_n, 1)) * 100) else character(0)
   md_lines <- c(
     report_title, "", "**Principal Investigator:** J. Brandon Fuller (PhD Candidate, Department of Biology, UNC-CH)  ",
-    "**Faculty Advisor:** Dr. Alan S. Weakley (Director, NCU Herbarium; UNC Biology)  ",
     "**Institution:** University of North Carolina at Chapel Hill Herbarium (NCU)  ",
     "**Standard Operating Procedure:** `UNC-BOT-SOP-2026-04-REV5`  ", "", "## 1. Executive Botanical Summary & Integrative Taxonomy Protocol",
     sprintf("This document provides the formal taxonomic treatment, hierarchical integrative species delimitation (Padial et al. 2010; Schlick-Steiner et al. 2010), and reliability-weighted curatorial synthesis (Dawid & Skene 1979) across %s.", scope_phrase),
@@ -210,10 +209,10 @@ generate_taxonomic_revision_report <- function(df, opts) {
     cyto_md_rep <- as.character(cyto_md_rep); cyto_md_rep <- cyto_md_rep[!is.na(cyto_md_rep)]
     if (length(cyto_md_rep) > 0L) md_lines <- c(md_lines, if (nzchar(trimws(cyto_md_rep[1L]))) "" else character(0), cyto_md_rep)
   }
-  tmp_rep <- paste0(opts$output_report, ".tmp"); writeLines(md_lines, tmp_rep); file.rename(tmp_rep, opts$output_report)
+  tmp_rep <- sprintf("%s.%d.tmp", opts$output_report, Sys.getpid()); writeLines(md_lines, tmp_rep); file.rename(tmp_rep, opts$output_report)
   if (nzchar(f_info$taxon) && nzchar(f_info$slug)) {
     focal_rep <- file.path(dirname(opts$output_report), sprintf("%s_Taxonomic_Revision_Summary.md", f_info$slug))
-    if (normalizePath(focal_rep, mustWork = FALSE) != normalizePath(opts$output_report, mustWork = FALSE)) { tmp_frep <- paste0(focal_rep, ".tmp"); writeLines(md_lines, tmp_frep); file.rename(tmp_frep, focal_rep) }
+    if (normalizePath(focal_rep, mustWork = FALSE) != normalizePath(opts$output_report, mustWork = FALSE)) { tmp_frep <- sprintf("%s.%d.tmp", focal_rep, Sys.getpid()); writeLines(md_lines, tmp_frep); file.rename(tmp_frep, focal_rep) }
   }
 }
 

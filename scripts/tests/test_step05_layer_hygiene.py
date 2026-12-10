@@ -234,6 +234,18 @@ class TestStep05LayerHygiene(unittest.TestCase):
               mcd_quar_ok = identical(fb_q$is_edaphic_eligible_coord, c(TRUE, TRUE, FALSE)) && fb_q$edaphic_coord_weight[1] > 0 && fb_q$edaphic_coord_weight[3] == 0 && identical(fq_q$is_edaphic_eligible_coord, c(TRUE, FALSE, FALSE)) && fq_q$edaphic_coord_weight[2] == 0 && (ir_q %in% srf_oq$passive_idx) && !(ir_q %in% srf_oq$anchor_idx) && (is_q %in% srf_oq$anchor_idx) && (it_q %in% srf_oq$anchor_idx) && isTRUE(as.logical(srf_oq$env_mcd_outlier_flag[ir_q])) && isTRUE(as.logical(srf_oq$env_outlier_rescued_azonal[is_q])) && !isTRUE(as.logical(srf_oq$env_mcd_outlier_flag[is_q])) && !isTRUE(as.logical(srf_oq$env_mcd_outlier_flag[it_q])) && ncol(aud_df) == 10L && nrow(aud_df) >= 2L && isTRUE(as.logical(ar_r$env_mcd_outlier_flag[1])) && !isTRUE(as.logical(ar_r$env_outlier_rescued_azonal[1])) && !isTRUE(as.logical(ar_s$env_mcd_outlier_flag[1])) && isTRUE(as.logical(ar_s$env_outlier_rescued_azonal[1])),
               zahn_mst_ok = isTRUE(ms_s$Has_Major_Disjunction[1L]) && isTRUE(ms_s$Zahn_Inconsistent[1L]) && grepl("Blue_Ridge", as.character(ms_s$Disjunction_Sector[1L])) && !grepl("Trans_Mississippi", as.character(ms_s$Disjunction_Sector[1L])) && !isTRUE(ms_c$Has_Major_Disjunction[1L]) && identical(as.character(ms_c$Disjunction_Sector[1L]), "Continuous_Range")
             )
+            if (!exists(".build_regional_sdm_raster_stack", mode = "function")) source("scripts/analysis/step05_sdm_engine_utils.R")
+            if (!exists("run_nunes_pearson_biogeographic_null", mode = "function")) source("scripts/analysis/step05_nunes_pearson_null.R")
+            df_snap1 <- data.frame(longitude = c(-81.11, -80.12), latitude = c(35.11, 36.12), bio1_temp_mean = c(14.0, 15.0), bio12_precip_annual = c(1200, 1300))
+            df_snap2 <- data.frame(longitude = c(-81.14, -80.10), latitude = c(35.14, 36.10), bio1_temp_mean = c(14.0, 15.0), bio12_precip_annual = c(1200, 1300))
+            st1 <- .build_regional_sdm_raster_stack(df_snap1, tmp_r, c("bio1_temp_mean", "bio12_precip_annual"), ncols = 8L, nrows = 8L, demo = TRUE)
+            st2 <- .build_regional_sdm_raster_stack(df_snap2, tmp_r, c("bio1_temp_mean", "bio12_precip_annual"), ncols = 8L, nrows = 8L, demo = TRUE)
+            e1 <- as.numeric(as.vector(terra::ext(st1))); e2 <- as.numeric(as.vector(terra::ext(st2)))
+            set.seed(11L); grp_np <- rep(c("C1", "C2"), 18L)
+            X_np <- cbind(fine_soil_ph = ifelse(grp_np == "C1", rnorm(36L, 5.2, 0.2), rnorm(36L, 7.4, 0.2)), fine_soil_sand = ifelse(grp_np == "C1", rnorm(36L, 72, 4), rnorm(36L, 34, 4)))
+            xy_np <- cbind(lon = seq(-82.5, -79.0, length.out = 36L), lat = seq(35.0, 36.4, length.out = 36L))
+            np_a <- run_nunes_pearson_biogeographic_null(X_np, xy_np, grp_np, env_dir = NULL, pred_cols = colnames(X_np), B = 29L, seed = 42L)
+            res$quar_mst$snap_np_ok <- isTRUE(all(abs((e1 * 4.0) - round(e1 * 4.0)) < 1e-9) && identical(e1, e2) && is.finite(np_a$p_nunes) && np_a$p_nunes < 0.15)
             jsonlite::write_json(res, "{out_json.as_posix()}", auto_unbox = TRUE, na = "null", digits = 10)
             """,
             encoding="utf-8",
@@ -271,7 +283,7 @@ class TestStep05LayerHygiene(unittest.TestCase):
         if not rscript_available():
             self.skipTest("Rscript not installed or --fast mode active.")
         self.assertIsNone(self.r_err, self.r_err)
-        for grp, keys in (("layer", ("ds_ok", "bd_ok", "mic_ok", "pol_hp_ok", "idx_ok", "mem_ok")), ("type_bas", ("gate_ok", "bas_ok", "hydro_ok")), ("pheno", ("aicc_ok", "circ_sql_ok")), ("quar_mst", ("mcd_quar_ok", "zahn_mst_ok"))):
+        for grp, keys in (("layer", ("ds_ok", "bd_ok", "mic_ok", "pol_hp_ok", "idx_ok", "mem_ok")), ("type_bas", ("gate_ok", "bas_ok", "hydro_ok")), ("pheno", ("aicc_ok", "circ_sql_ok")), ("quar_mst", ("mcd_quar_ok", "zahn_mst_ok", "snap_np_ok"))):
             for k in keys:
                 self.assertTrue(bool(self.data[grp][k]), f"Failed {grp}.{k}: {self.data[grp]}")
 

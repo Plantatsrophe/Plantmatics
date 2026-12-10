@@ -52,6 +52,7 @@ local({
     ".env_bg_quadrature_mem_cache",
     ".step06_dryad_trees_mem_cache",
     ".sgmc_sf_cache",
+    ".na_sub_sf_cache",
     ".org11_ref_mem_cache"
   )
 

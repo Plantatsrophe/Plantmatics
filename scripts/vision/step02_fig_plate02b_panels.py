@@ -37,16 +37,33 @@ _SCALE_CATS: Tuple[Tuple[str, str], ...] = (
 _MONTH_ABBR: Tuple[str, ...] = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
-def style_open_ax(ax: Any, grid_axis: str = "x") -> None:
+def style_open_ax(ax: Any, grid_axis: str = "x", labelsize: float = 9.0) -> None:
     """Apply journal open-spine styling and recessed dotted gridlines."""
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
     for side in ("left", "bottom"):
         ax.spines[side].set_color("#475569")
         ax.spines[side].set_linewidth(0.85)
-    ax.tick_params(labelsize=9.0, colors="#1E293B")
+    ax.tick_params(labelsize=labelsize, colors="#1E293B")
     ax.grid(True, axis=grid_axis, linestyle=":", lw=0.55, color="#CBD5E1", alpha=0.85)
     ax.set_axisbelow(True)
+
+
+def set_panel_header(
+    ax: Any,
+    title: str,
+    subtitle: str = "",
+    *,
+    title_size: float = 11.0,
+    subtitle_size: float = 8.6,
+    pad_sub: float = 16.0,
+    pad_plain: float = 7.0,
+    sub_y: float = 1.015,
+) -> None:
+    """Render bold left-aligned panel title with a subtle regular-weight subtitle beneath."""
+    ax.set_title(title, fontsize=title_size, fontweight="bold", color="#0F172A", loc="left", pad=pad_sub if subtitle else pad_plain)
+    if subtitle:
+        ax.text(0.0, sub_y, subtitle, transform=ax.transAxes, fontsize=subtitle_size, color="#475569", ha="left", va="bottom")
 
 
 def set_panel_hdr_with_legend(ax: Any, title: str, subtitle: str, leg_rows: int = 1, ncol: int = 3, handles: Any = None) -> None:

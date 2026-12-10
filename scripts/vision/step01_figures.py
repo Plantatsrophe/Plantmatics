@@ -21,6 +21,10 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from scripts.figures.pub_basemap_py import draw_na_basemap_py, project_albers_5070_km as _project_epsg5070_km
 from scripts.figures.taxon_palette_py import get_fixed_taxon_style_py
+from scripts.vision.step02_fig_plate02b_panels import (
+    set_panel_header as _shared_panel_header,
+    style_open_ax as _shared_style_open_ax,
+)
 from scripts.vision.step02_fig_style_assets import (
     _atomic_save_matplotlib_fig,
     _parse_bool_val,
@@ -103,22 +107,11 @@ def _prepare_cohort_flags(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def _style_cartesian_ax(ax: Any, grid_axis: str = "x") -> None:
-    """Apply journal open-spine styling and recessed dotted gridlines."""
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
-    for side in ("left", "bottom"):
-        ax.spines[side].set_color("#475569")
-        ax.spines[side].set_linewidth(0.85)
-    ax.tick_params(labelsize=9.2, colors="#1E293B")
-    ax.grid(True, axis=grid_axis, linestyle=":", lw=0.55, color="#CBD5E1", alpha=0.85)
-    ax.set_axisbelow(True)
+    _shared_style_open_ax(ax, grid_axis=grid_axis, labelsize=9.2)
 
 
 def _set_panel_header(ax: Any, title: str, subtitle: str = "") -> None:
-    """Render bold left-aligned panel title with a subtle regular-weight subtitle beneath."""
-    ax.set_title(title, fontsize=11.4, fontweight="bold", color="#0F172A", loc="left", pad=17 if subtitle else 8)
-    if subtitle:
-        ax.text(0.0, 1.014, subtitle, transform=ax.transAxes, fontsize=8.8, color="#475569", ha="left", va="bottom")
+    _shared_panel_header(ax, title, subtitle, title_size=11.4, subtitle_size=8.8, pad_sub=17.0, pad_plain=8.0, sub_y=1.014)
 
 
 def _plot_stacked_barh_tiers(ax: Any, y_pos: np.ndarray, ctab: pd.DataFrame, height: float = 0.66, normalize: Optional[np.ndarray] = None) -> None:

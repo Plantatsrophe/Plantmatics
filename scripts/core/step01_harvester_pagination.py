@@ -11,23 +11,6 @@ if TYPE_CHECKING:
     import pandas as pd
 
 
-def _extract_page_gbif_keys(results: List[Dict[str, Any]]) -> Tuple[Set[int], List[str]]:
-    """Extract distinct speciesKey/acceptedTaxonKey ints and non-empty GBIF occurrence keys from a page."""
-    sp_keys: Set[int] = set()
-    occ_keys: List[str] = []
-    for rec in results:
-        sk_raw = rec.get("speciesKey") or rec.get("acceptedTaxonKey")
-        if sk_raw is not None:
-            try:
-                sp_keys.add(int(sk_raw))
-            except (TypeError, ValueError):
-                pass
-        ok_raw = str(rec.get("key") or "").strip()
-        if ok_raw:
-            occ_keys.append(ok_raw)
-    return sp_keys, occ_keys
-
-
 def execute_gbif_harvest_loop(harvester_self: Any) -> pd.DataFrame:
     """Harvests and normalizes Darwin Core occurrence records across configured taxa."""
     import scripts.core.harvester as _harv
@@ -56,6 +39,7 @@ def execute_gbif_harvest_loop(harvester_self: Any) -> pd.DataFrame:
         us_spatial_graph = {}
 
     from scripts.core.step01_harvester_parallel_fetch import (
+        _extract_page_gbif_keys,
         _has_finite_lon_in_results,
         prefetch_gbif_taxa_pages,
         resolve_gbif_page,

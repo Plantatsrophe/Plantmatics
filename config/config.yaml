@@ -6,10 +6,13 @@
 # Core Filesystem Paths (relative to project root)
 paths:
   workspace_root: "."
-  # Central transactional SQLite database (WAL mode) housing Tier A shared entities (vouchers, plant_individuals,
-  # extracted_leaves, voucher_reproductive_phenology, environmental_cache + R*Tree) and
-  # Tier B run-scoped analyses (pipeline_runs, run_active_cohort, leaf_efa_harmonics, otu_morphometrics,
-  # spatial_rf_predictions, curation_triage, v_integrative_triage_master).
+  # Central transactional SQLite database (WAL mode, Schema 20261127) housing 15 Tier A shared tables
+  # (vouchers, taxon_synonyms, usda_county_ranges, taxon_backbone_profiles, natureserve_subnational_ranges,
+  # plant_individuals, extracted_leaves, leaf_partial_vestiture, voucher_reproductive_phenology,
+  # environmental_cache + R*Tree, genomic_samples, cytological_records, taxon_cytology_summary,
+  # historical_infraspecific_concepts, voucher_historical_concepts) and 8 Tier B run-scoped tables
+  # (pipeline_runs, run_active_cohort, leaf_efa_harmonics, otu_morphometrics, spatial_rf_predictions,
+  # genetic_lineage_assignments, curation_triage, taxon_complexes, v_integrative_triage_master).
   db_path: "data/plantmatics.sqlite"
   raw_vouchers_dir: "data/raw_vouchers"
   curated_vouchers_csv: "data/tables/curated_vouchers.csv"
@@ -102,10 +105,12 @@ thresholds:
     - "US"
     - "CA"
 
-  # Stratified Authority Pool Cap & Gold-Core Medoid Anchoring:
-  # - Taxon Mahalanobis outlier medoids anchor strictly on Tier_0 + Tier_1_Gold when N_type_gold >= 3.
-  # - Base precision weights: Tier_0_Type = 3.0, Tier_1_Gold = 2.0, Tier_2_Silver = 0.75, Promoted Bronze = 0.50, Bronze = 0.0.
-  # - When N_type_gold >= 5, Tier_2_Silver pooled weight is capped at <= 40% of the taxon active pool (Type + Gold >= 60%).
+  # Stratified Authority Pool Cap & Gold-Priority Multi-Modal Anchoring:
+  # - Base precision weights: Tier_0_Type_Anchor = 3.0 (syntype = 2.5, paratype = 2.15), Tier_1_Gold = 2.0,
+  #   Tier_1b_Author_Hypothesis = 0.75, Tier_2_Silver = 0.75, Promoted Bronze = 0.50, Tier_3_Bronze = 0.0.
+  # - When N_type_gold >= 5, combined Silver + Author-Hypothesis share caps at <= 40% (Type + Gold >= 60%).
+  # - When clean Gold anchors >= 15 (min_gold_pure), covered Silver/Author-Hypothesis anchors move passive
+  #   while spatially uncovered regional anchors (> 50 km from Gold or uncovered states) stay active.
   authority_weights:
     mode: "stratified_pool_cap"
     mahalanobis_pruning_chisq_quantile: 0.95
@@ -129,7 +134,7 @@ thresholds:
     min_floret_yellow_ratio: 0.12
     min_anthesis_heads_for_flowering: 1
 
-# Phase 1: Voucher Harvesting & Quality Filtering
+# Step 01: Voucher Harvesting & Quality Filtering
 harvesting:
   max_records_per_taxon: 5000
   max_uncertainty_meters: 5000.0
@@ -156,7 +161,7 @@ harvesting:
   usda_exempt_gold: true
   include_ungeoreferenced_state_vouchers: true
 
-# Phase 2: LeafMachine3 ONNX Segmentation & Morphological Extraction
+# Step 02: LeafMachine3 ONNX Segmentation & Morphological Extraction
 segmentation:
   lm3_root: "LeafMachine3"
   models_dir: "models/lm3"
@@ -197,9 +202,9 @@ plant_component_detector:
   min_box_area: 16
   include_partial: false
 
-# Phase 3 & 4: Elliptic Fourier Analysis & Statistical Morphometrics (Momocs / mclust)
-# Cohort-adaptive mode dynamically calibrates EFD harmonic order (A1..D24, >=99% cumulative
-# harmonic power within [min_harmonics, max_harmonics]) and retained PCA dimensionality
+# Steps 03 & 04: Elliptic Fourier Analysis, ECT & Dual-Stream Morphometrics (Momocs / mclust)
+# Cohort-adaptive mode dynamically calibrates EFD detail-harmonic order (n = 2..24, >=99% cumulative
+# detail harmonic power within [min_harmonics, max_harmonics]) and retained PCA dimensionality
 # (PC1..PC15, >=95% variance within [min_export_pcs, max_export_pcs]);
 # scalar defaults below act as safety bounds and low-sample fallbacks when N_anchor < 5.
 morphometrics:
@@ -240,7 +245,7 @@ morphometrics:
     efourier_norm_ellipse: false
     efourier_start_search: false
 
-# Phase 5: Macroecology, 19-Variable Bioclimatic/Edaphic Spatial RF & Hopkins Phenology
+# Step 05: Macroecology, Dual-Stream Potts-MRF Niche, Biological Allopatry & Hopkins Phenology
 # Cohort-adaptive mode derives empirical flowering DOY/latitude envelopes and prunes
 # collinear predictors (|r| < cor_threshold, VIF < vif_threshold) across CHELSA v2.1 1 km primary
 # (WorldClim v2.1 fallback) bioclimatic rasters and 0 to 15 cm rhizosphere/outcrop layers when N_anchor >= 5; configured
@@ -268,7 +273,7 @@ macroecology:
     ecotype_min_silhouette: 0.40
     ecotype_min_fold_jaccard: 0.60
 
-# Phase 5b: Step 06 Genomic Ingestion, Cytotype Mixture & Coalescent Defaults
+# Step 06: Genomic Ingestion, Beta-Binomial Cytotype Mixtures & Dual-Stream Coalescent Defaults
 genomics:
   min_hq_reads: 50000
   max_missing_rate: 0.80
@@ -283,7 +288,7 @@ genomics:
   coalescent_block_len: 122
   coalescent_n_boot: 250
 
-# Phase 6: Integrative Taxonomic Triage & Consensus Decision Matrix
+# Step 07: Integrative Taxonomic Triage, Stage 06 Gate & Complex Discovery
 # Cohort-adaptive mode derives empirical Hopkins-adjusted phenological residual cutoffs
 # from anchor dispersion when N_anchor >= 5; ecotype_ddoy_cutoff_days (21.0) and
 # cryptic_ddoy_cutoff_days (35.0) serve as safety bounds / fallbacks when N_anchor < 5.

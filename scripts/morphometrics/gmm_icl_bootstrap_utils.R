@@ -86,7 +86,12 @@ compute_gmm_icl_profile <- function(X_core, bic_table, modelNames = NULL, pure_r
   g_null <- as.integer(g_null); g_alt <- as.integer(g_alt)
   if (has_mclust) {
     n_m <- nrow(X_mat); ctrl_b <- mclust::emControl(itmax = c(180L, 180L), tol = c(1e-5, sqrt(.Machine$double.eps)))
-    init_b <- if (n_m > 1500L) list(subset = sort(order(X_mat[, 1L])[unique(round(seq(1L, n_m, length.out = 1500L)))])) else NULL
+    sub_b <- if (n_m > 1500L) sort(order(X_mat[, 1L])[unique(round(seq(1L, n_m, length.out = 1500L)))]) else NULL
+    hc_b <- if (g_null >= 2L && ncol(X_mat) >= 2L) tryCatch({
+      X_hc <- if (!is.null(sub_b)) X_mat[sub_b, , drop = FALSE] else X_mat
+      mclust::hc(X_hc, modelName = mclust::mclust.options("hcModelName"), use = mclust::mclust.options("hcUse"))
+    }, error = function(e) NULL) else NULL
+    init_b <- if (!is.null(hc_b) && !is.null(sub_b)) list(hcPairs = hc_b, subset = sub_b) else if (!is.null(hc_b)) list(hcPairs = hc_b) else if (!is.null(sub_b)) list(subset = sub_b) else NULL
     fit_one <- function(G_v, mn_v) {
       set.seed(fit_seed); f <- tryCatch(mclust::Mclust(X_mat, G = G_v, modelNames = mn_v, control = ctrl_b, initialization = init_b, verbose = FALSE), error = function(e) NULL)
       if (is.null(f)) { set.seed(fit_seed); f <- tryCatch(mclust::Mclust(X_mat, G = G_v, modelNames = mn_v, prior = mclust::priorControl(), control = ctrl_b, initialization = init_b, verbose = FALSE), error = function(e) NULL) }

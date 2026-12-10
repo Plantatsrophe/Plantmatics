@@ -4,12 +4,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # Mondrian Conformal Spatially Blocked Shrinkage CDA, Pairwise Niche Equivalence,
 # Non-Clinal Step-Shift Testing, Dichotomous Key Ranking, and 300-DPI PNG Plates.
 
-.nz_s06d <- function(x) {
-  if (is.null(x)) return(character(0))
-  s <- trimws(as.character(x))
-  s[is.na(s) | toupper(s) %in% c("", "NA", "NAN", "NONE", "NULL")] <- ""
-  s
-}
+if (!exists("clean_nonempty_chr_r", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
+.nz_s06d <- function(x) clean_nonempty_chr_r(x)
 
 .clean_regime_lbl <- function(reg_tok, is_ss = FALSE) {
   if (length(reg_tok) == 0L) return(character(0))

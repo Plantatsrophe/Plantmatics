@@ -463,7 +463,7 @@ for (.p6t in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R", "step06_
   .run_tier_plate_jobs(list(fn_a, fn_b, fn_c))
 }
 
-`%||%` <- function(a, b) if (is.null(a) || length(a) == 0L || (length(a) == 1L && is.na(a))) b else a
+if (!exists("%||%", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
 
 render_step06_tier_plates_png <- function(active_tier, fig_a, fig_b, fig_c, tier_payload, db_path = "", run_id = "canonical") {
   if (if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else (identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = ""), "1") || identical(Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""), "1"))) return(invisible(""))

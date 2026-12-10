@@ -6,21 +6,11 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # weighted MANOVA/Hotelling T^2 audits, and Fig 04c plotting delegation.
 # ==============================================================================
 
-.resolve_self_dir <- function(default_rel, probe_file) {
-  f_frm <- as.character(unlist(lapply(sys.frames(), function(fr) fr$ofile)))
-  f_cmd <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
-  cand_d <- unique(c(rev(dirname(f_frm)), dirname(f_cmd), default_rel))
-  cand_d <- cand_d[!is.na(cand_d) & nzchar(cand_d)]
-  for (d in cand_d) {
-    if (file.exists(file.path(d, probe_file))) return(d)
-  }
-  default_rel
-}
-
 .load_env <- environment()
+if (!exists(".resolve_self_dir", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R", local = .load_env)
 if (!exists(".__PLANTMATICS_ECO_MANOVA_LOADED__", envir = .load_env, inherits = FALSE) ||
     !exists("run_multivariate_manova_audit", envir = .load_env, mode = "function")) {
-  .eco_manova_dir <- .resolve_self_dir("scripts/morphometrics", "ecoregion_epa_spatial.R")
+  .eco_manova_dir <- if (exists(".resolve_self_dir", mode = "function")) .resolve_self_dir("scripts/morphometrics", "ecoregion_epa_spatial.R") else "scripts/morphometrics"
   for (.em_mod in c(
     "ecoregion_epa_spatial.R",
     "ecoregion_supervised_cda.R",

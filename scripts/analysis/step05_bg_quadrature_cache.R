@@ -127,7 +127,7 @@ build_or_load_na_bg_quadrature_r <- function(env_dir = "data/environmental", n_g
     tryCatch({
       old_s2 <- sf::sf_use_s2(FALSE); on.exit(sf::sf_use_s2(old_s2), add = TRUE)
       pts_sf <- sf::st_as_sf(as.data.frame(bg_coords), coords = c("longitude", "latitude"), crs = 4326L)
-      hi <- sf::st_intersects(pts_sf, epa_sf)
+      hi <- suppressMessages(sf::st_intersects(pts_sf, epa_sf))
       epa_idx <- vapply(hi, function(v) if (length(v) > 0L) as.integer(v[1L]) else NA_integer_, integer(1L))
     }, error = function(e) NULL)
   }
@@ -226,7 +226,7 @@ sample_barve_m_from_quadrature_cache_r <- function(coords_pres, pred_cols, env_d
     occ_e <- tryCatch({
       old_s2 <- sf::sf_use_s2(FALSE); on.exit(sf::sf_use_s2(old_s2), add = TRUE)
       pts_sf <- sf::st_as_sf(data.frame(longitude = lon_p, latitude = lat_p), coords = c("longitude", "latitude"), crs = 4326L)
-      unique(unlist(sf::st_intersects(pts_sf, epa_sf)))
+      unique(unlist(suppressMessages(sf::st_intersects(pts_sf, epa_sf))))
     }, error = function(e) integer(0))
     if (length(occ_e) > 0L) {
       in_epa <- cand_idx[qdf$epa_l3_idx[cand_idx] %in% occ_e]

@@ -210,3 +210,25 @@ resolve_bio_binary_r <- function(name, aliases = character(0)) {
   }
   ""
 }
+
+resolve_target_genus_r <- function(default = "Packera") {
+  g <- trimws(Sys.getenv("PLANTMATICS_TARGET_GENUS", unset = Sys.getenv("PACKERA_TARGET_GENUS", unset = "")))
+  if (nzchar(g)) return(g)
+  cfg_p <- trimws(Sys.getenv("PLANTMATICS_CONFIG_PATH", unset = Sys.getenv("PACKERA_CONFIG_PATH", unset = "config/config.yaml")))
+  if (nzchar(cfg_p) && file.exists(cfg_p)) {
+    ln <- grep("^[[:space:]]*target_genus[[:space:]]*:", readLines(cfg_p, warn = FALSE), value = TRUE)
+    if (length(ln) > 0L) {
+      v <- trimws(gsub("[\"']", "", sub("#.*$", "", sub("^[^:]*:", "", ln[1L]))))
+      if (nzchar(v)) return(v)
+    }
+  }
+  default
+}
+
+`%||%` <- function(a, b) if (is.null(a) || length(a) == 0L || (length(a) == 1L && is.atomic(a) && is.na(a))) b else a
+clean_nonempty_chr_r <- function(x) { if (is.null(x)) return(character(0)); s <- trimws(as.character(x)); s[is.na(s) | toupper(s) %in% c("", "NA", "NAN", "NONE", "NULL")] <- ""; s }
+.resolve_self_dir <- function(default_rel, probe_file) {
+  cand_d <- unique(c(rev(dirname(as.character(unlist(lapply(sys.frames(), function(fr) fr$ofile))))), dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))), default_rel))
+  for (d in cand_d[!is.na(cand_d) & nzchar(cand_d)]) if (file.exists(file.path(d, probe_file))) return(d)
+  default_rel
+}

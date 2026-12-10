@@ -26,6 +26,8 @@ try:
 except ImportError:
     shape = STRtree = None  # type: ignore[assignment]
 
+from scripts.core.coord_hygiene_utils import _US_STATE_ABBR_TO_FULL
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 EPA_L3_OFFICIAL_ZIP_URL = "https://dmap-prod-oms-edc.s3.us-east-1.amazonaws.com/ORD/Ecoregions/us/us_eco_l3.zip"
 DEFAULT_EPA_L3_DIR = PROJECT_ROOT / "data" / "environmental" / "epa_ecoregions_l3"
@@ -33,20 +35,6 @@ DEFAULT_EPA_L3_GEOJSON = DEFAULT_EPA_L3_DIR / "us_eco_l3.geojson"
 DEFAULT_CEC_NA_L3_GEOJSON = DEFAULT_EPA_L3_DIR / "na_cec_eco_l3.geojson"
 DEFAULT_EPA_L3_GPKG = DEFAULT_EPA_L3_DIR / "us_eco_l3.gpkg"
 DEFAULT_US_COUNTIES_GEOJSON = DEFAULT_EPA_L3_DIR / "us_counties.geojson"
-
-_US_STATE_ABBR_TO_FULL: Dict[str, str] = {
-    "al": "alabama", "ak": "alaska", "az": "arizona", "ar": "arkansas", "ca": "california",
-    "co": "colorado", "ct": "connecticut", "de": "delaware", "dc": "district of columbia",
-    "fl": "florida", "ga": "georgia", "hi": "hawaii", "id": "idaho", "il": "illinois",
-    "in": "indiana", "ia": "iowa", "ks": "kansas", "ky": "kentucky", "la": "louisiana",
-    "me": "maine", "md": "maryland", "ma": "massachusetts", "mi": "michigan", "mn": "minnesota",
-    "ms": "mississippi", "mo": "missouri", "mt": "montana", "ne": "nebraska", "nv": "nevada",
-    "nh": "new hampshire", "nj": "new jersey", "nm": "new mexico", "ny": "new york",
-    "nc": "north carolina", "nd": "north dakota", "oh": "ohio", "ok": "oklahoma", "or": "oregon",
-    "pa": "pennsylvania", "ri": "rhode island", "sc": "south carolina", "sd": "south dakota",
-    "tn": "tennessee", "tx": "texas", "ut": "utah", "vt": "vermont", "va": "virginia",
-    "wa": "washington", "wv": "west virginia", "wi": "wisconsin", "wy": "wyoming",
-}
 
 _CANADIAN_PROV_ABBR_TO_FULL: Dict[str, str] = {
     "on": "ontario", "ont": "ontario", "ontario": "ontario",

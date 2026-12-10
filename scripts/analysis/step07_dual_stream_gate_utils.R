@@ -27,12 +27,8 @@ if (!exists("evaluate_biological_allopatry_barrier_r", mode = "function")) {
   }
 }
 
-.s06_ds_nz <- function(x) {
-  if (is.null(x)) return(character(0))
-  s <- trimws(as.character(x))
-  s[is.na(s) | toupper(s) %in% c("", "NA", "NAN", "NONE", "NULL")] <- ""
-  s
-}
+if (!exists("clean_nonempty_chr_r", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
+.s06_ds_nz <- function(x) clean_nonempty_chr_r(x)
 
 .compute_habitat_text_substrate_p <- function(df, grp_vec) {
   if (!("habitat_text_class" %in% names(df))) return(NA_real_)

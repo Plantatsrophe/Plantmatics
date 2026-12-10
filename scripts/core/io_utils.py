@@ -38,7 +38,27 @@ def _get_pooled_requests_session() -> Any:
     except Exception:
         return None
 
-_NA_FLOAT_TOKENS = frozenset({"", "na", "nan", "none", "null"})
+_NA_FLOAT_TOKENS = frozenset({"", "na", "n/a", "nan", "none", "null", "<na>", "nat"})
+
+
+def clean_scalar_text(val: Any) -> str:
+    """Normalize scalar values to single-spaced text; map missing/null tokens to empty string."""
+    if val is None or (isinstance(val, float) and math.isnan(val)):
+        return ""
+    s = " ".join(str(val).split())
+    return "" if s.lower() in _NA_FLOAT_TOKENS else s
+
+
+def is_valid_gpkg(path: Union[str, Path], min_bytes: int = 4096) -> bool:
+    """Return True when `path` is a non-trivial SQLite/GeoPackage file with a valid header."""
+    p = Path(path)
+    try:
+        if not p.is_file() or p.stat().st_size < int(min_bytes):
+            return False
+        with p.open("rb") as fh:
+            return fh.read(16) == b"SQLite format 3\x00"
+    except OSError:
+        return False
 
 
 def ensure_flat_filename(path_or_name: Union[str, Path]) -> str:
@@ -131,14 +151,6 @@ def get_env_dual(suffix: str, default: str = "") -> str:
 def is_env_flag(suffix: str) -> bool:
     """Return True when dual `PLANTMATICS_<suffix>` / `PACKERA_<suffix>` is truthy (`1`, `true`, `yes`)."""
     return get_env_dual(suffix).lower() in {"1", "true", "yes"}
-
-
-def set_env_dual(suffix: str, value: str) -> None:
-    """Export both `PLANTMATICS_<suffix>` and `PACKERA_<suffix>` environment variables."""
-    clean = str(suffix).strip().lstrip("_")
-    sval = str(value)
-    os.environ[f"PLANTMATICS_{clean}"] = sval
-    os.environ[f"PACKERA_{clean}"] = sval
 
 
 def load_dotenv_defaults(paths: Optional[Sequence[Path]] = None) -> None:

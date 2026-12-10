@@ -20,7 +20,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import sqlite3
 import subprocess
 import sys
 from datetime import datetime
@@ -34,7 +33,6 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from scripts.core.config import resolve_canonical_run_id, resolve_max_workers
-from scripts.core.db import get_db_connection
 from scripts.core.io_utils import open_sqlite_readonly
 from scripts.core.step01_novel_entity_utils import (
     assign_novel_entity_ids,
@@ -95,7 +93,9 @@ def _load_master_and_zero_drop_novel_vouchers(
         try:
             tbls = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type IN ('table', 'view')").fetchall()}
             if "v_integrative_triage_master" in tbls:
-                master_df = pd.read_sql_query("SELECT * FROM v_integrative_triage_master WHERE run_id = ?", conn, params=(run_id,))
+                from scripts.core.db import build_run_scoped_master_view_sql_py
+                mv_sql = build_run_scoped_master_view_sql_py(conn) or "SELECT * FROM v_integrative_triage_master WHERE run_id = :run_id"
+                master_df = pd.read_sql_query(mv_sql, conn, params={"run_id": run_id})
             if "taxon_cytology_summary" in tbls:
                 cyto_sum_df = pd.read_sql_query("SELECT * FROM taxon_cytology_summary", conn)
             if "cytological_records" in tbls:

@@ -36,50 +36,6 @@ safe_has_2d_cov_r <- function(x, y, min_n = 8L) {
   min(ev) > 1e-10 && (min(ev) / max(ev, 1e-12)) > 1e-7
 }
 
-resolve_adaptive_group_col_r <- function(df, prefer_ecotype = FALSE) {
-  if (is.null(df) || !is.data.frame(df) || nrow(df) == 0L) {
-    return(list(col = "plot_group", values = character(0), is_focal = FALSE, mode_label = "Taxon"))
-  }
-  sp_v <- if ("species_standardized" %in% names(df)) trimws(as.character(df$species_standardized)) else rep("", nrow(df))
-  sp_u <- unique(sp_v[!is.na(sp_v) & nzchar(sp_v) & sp_v != "Unknown"])
-  if (length(sp_u) >= 2L && !isTRUE(prefer_ecotype)) {
-    vals <- resolve_plot_group_labels(df, group_col = "species_standardized")
-    return(list(col = "species_standardized", values = vals, is_focal = FALSE, mode_label = "Taxon"))
-  }
-  # Focal single-species run: group by ecotype_regime, morphotype cluster, or top regional_group
-  if ("ecotype_regime" %in% names(df)) {
-    ev <- trimws(as.character(df$ecotype_regime))
-    eu <- unique(ev[!is.na(ev) & nzchar(ev) & grepl("^(Ecotype|Morphotype)_", ev)])
-    if (length(eu) >= 2L) {
-      ev[is.na(ev) | !nzchar(ev)] <- "Unassigned"
-      return(list(col = "ecotype_regime", values = ev, is_focal = TRUE, mode_label = "Ecotype / Morphotype"))
-    }
-  }
-  if ("gmm_cluster" %in% names(df)) {
-    gv <- suppressWarnings(as.integer(df$gmm_cluster))
-    gu <- unique(gv[is.finite(gv) & gv > 0L])
-    if (length(gu) >= 2L) {
-      vals <- ifelse(is.finite(gv) & gv > 0L, paste0("Morphotype_", gv), "Unassigned")
-      return(list(col = "gmm_cluster", values = vals, is_focal = TRUE, mode_label = "Morphotype Cluster"))
-    }
-  }
-  if ("regional_group" %in% names(df)) {
-    rv <- trimws(as.character(df$regional_group))
-    ok_r <- !is.na(rv) & nzchar(rv) & !(tolower(rv) %in% c("na", "unknown", "unassigned", "none"))
-    if (sum(ok_r) >= 6L) {
-      rtab <- sort(table(rv[ok_r]), decreasing = TRUE)
-      top_r <- names(rtab)[rtab >= max(3L, as.integer(floor(0.02 * sum(ok_r))))]
-      top_r <- utils::head(top_r, 8L)
-      if (length(top_r) >= 2L) {
-        vals <- ifelse(rv %in% top_r, rv, "Other_Regions")
-        return(list(col = "regional_group", values = vals, is_focal = TRUE, mode_label = "EPA Ecoregion"))
-      }
-    }
-  }
-  vals <- resolve_plot_group_labels(df, group_col = NULL)
-  list(col = "species_standardized", values = vals, is_focal = (length(sp_u) <= 1L), mode_label = "Taxon")
-}
-
 .format_group_axis_labels_r <- function(groups) {
   g <- as.character(groups)
   is_sp <- any(grepl("^Packera[[:space:]]", g))

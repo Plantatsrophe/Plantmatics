@@ -1,3 +1,5 @@
+"""Shared console and optional file logger configuration for Plantmatics."""
+
 import logging
 import sys
 from pathlib import Path
@@ -6,18 +8,19 @@ from typing import Optional
 def setup_logging(log_file: Optional[Path] = None, verbose: bool = False, name: str = "PackeraPipeline") -> logging.Logger:
     """
     Configures standard multi-handler logging for the project.
-    
+
     Args:
         log_file: Optional path to an output log file.
         verbose: If True, enables debug-level logging.
         name: Name of the logger.
-        
+
     Returns:
         Configured logging.Logger instance.
     """
     logger = logging.getLogger(name)
     logger.setLevel(logging.DEBUG if verbose else logging.INFO)
     logger.handlers.clear()
+    logger.propagate = False
 
     formatter = logging.Formatter(
         "[%(asctime)s] [%(levelname)s] %(message)s",

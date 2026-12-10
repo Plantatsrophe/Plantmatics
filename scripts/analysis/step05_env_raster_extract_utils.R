@@ -242,7 +242,7 @@ discover_env_rasters <- function(env_dir, recursive = TRUE, crop_global = TRUE) 
 }
 
 extract_environmental_layers <- function(df, env_dir, demo = FALSE) {
-  message("Integrating SoilGrids 250m (0-15cm Rhizosphere) & CHELSA v2.1 / WorldClim v2.1 layers...")
+  message("Integrating SoilGrids 2.0 250m (0-15cm Rhizosphere) & CHELSA v2.1 (1 km) layers...")
   for (pr_xy in list(c("latitude", "decimalLatitude"), c("longitude", "decimalLongitude"))) {
     if (!(pr_xy[1L] %in% names(df)) && pr_xy[2L] %in% names(df)) {
       df[[pr_xy[1L]]] <- suppressWarnings(as.numeric(df[[pr_xy[2L]]]))

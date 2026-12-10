@@ -19,12 +19,6 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 if (!exists("screen_public_tree_rogue_tips", mode = "function") || !exists(".screen_public_backbone_trees_bundle", mode = "function") || !exists(".normalize_public_packera_taxon", mode = "function")) .src_step06_bb_dep("step06_rogue_sequence_qc.R")
 if (!exists(".match_skimmed_organellar_11mers", mode = "function")) .src_step06_bb_dep("step06_organellar_containment.R")
 
-.write_csv_safe <- function(df, path) {
-  if (exists("write_packera_csv_atomic", mode = "function")) return(write_packera_csv_atomic(df, path, use_dt = FALSE, na = ""))
-  dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
-  if (requireNamespace("readr", quietly = TRUE)) readr::write_csv(df, path) else utils::write.csv(df, path, row.names = FALSE)
-}
-
 .read_delim_safe <- function(path) {
   if (!nzchar(path) || !file.exists(path)) return(NULL)
   is_tsv <- grepl("\\.(tsv|txt)$", path, ignore.case = TRUE)
@@ -378,16 +372,16 @@ evaluate_public_backbone_and_organellar <- function(pass_df, raw_geno_dir, out_d
     public_phytop_ils_index = numeric(0), public_phytop_ih_index = numeric(0),
     stringsAsFactors = FALSE
   )
-  .write_csv_safe(conc_df, file.path(out_dir, "public_backbone_concordance.csv"))
+  write_packera_csv_atomic(conc_df, file.path(out_dir, "public_backbone_concordance.csv"), use_dt = FALSE, na = "")
 
   ref_tr_pat <- if (!is.null(mo_tr)) mo_tr else if (!is.null(ap_tr)) ap_tr else bb$trees$wASTRAL
   coph_pat <- if (!is.null(mo_tr)) coph_mo else if (!is.null(ap_tr)) coph_ap else if (has_ape && !is.null(ref_tr_pat)) ape::cophenetic.phylo(ref_tr_pat) else NULL
   pat_df <- .build_patristic_matrix_df(uniq_tx, ref_tr_pat, coph_pat, placement_df = bb_place_df)
-  if (nrow(pat_df) >= 2L) .write_csv_safe(pat_df, file.path(out_dir, "public_backbone_patristic_matrix.csv"))
+  if (nrow(pat_df) >= 2L) write_packera_csv_atomic(pat_df, file.path(out_dir, "public_backbone_patristic_matrix.csv"), use_dt = FALSE, na = "")
 
   org_res <- .match_skimmed_organellar_11mers(raw_geno_dir, pass_df, min_containment = 0.80, min_shared_11mers = 80L, out_dir = out_dir)
   place_df <- org_res$placement_df
-  .write_csv_safe(place_df, file.path(out_dir, "public_organellar_placement.csv"))
+  write_packera_csv_atomic(place_df, file.path(out_dir, "public_organellar_placement.csv"), use_dt = FALSE, na = "")
   rogue_audit_df <- .write_public_genbank_rogue_audit(
     bb$tree_rogue_audit_df, org_res$fasta_rogue_audit,
     file.path(out_dir, "public_genbank_rogue_audit.csv")

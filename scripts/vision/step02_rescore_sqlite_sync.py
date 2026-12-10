@@ -101,11 +101,7 @@ _UPDATE_EXTRACTED_LEAVES_SQL = """
 """
 
 
-def _opt_float(val: Any) -> Optional[float]:
-    if val is None or pd.isna(val):
-        return None
-    fv = float(val)
-    return fv if math.isfinite(fv) else None
+from scripts.core.io_utils import safe_finite_float as _opt_float
 
 
 def rescore_anatomical_leaf_zones(

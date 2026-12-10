@@ -12,17 +12,11 @@ import subprocess
 import sys
 from typing import Any, Dict, List, Optional, Sequence, Set
 
-from scripts.core.io_utils import load_dotenv_defaults as _io_load_dotenv_defaults
+from scripts.core.io_utils import load_dotenv_defaults
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG_PATH = PROJECT_ROOT / "config" / "config.yaml"
 RUNS_ROOT = PROJECT_ROOT / "runs"
-
-
-def load_dotenv_defaults(paths: Optional[Sequence[Path]] = None) -> None:
-    """Load missing KEY=VALUE credentials from local `.env` files without overriding existing env vars."""
-    _io_load_dotenv_defaults(paths=paths)
-
 
 load_dotenv_defaults()
 

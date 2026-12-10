@@ -145,13 +145,18 @@ def check_environment(args: Optional[argparse.Namespace] = None) -> bool:
         "RRPP", "vegan", "cluster", "ranger", "FactoMineR", "glmnet",
         "ape", "phangorn", "igraph", "clustvarsel", "geodata", "soilDB",
         "adespatial", "blockCV", "spatialRF", "data.table", "matrixStats", "yaml",
-        "updog", "polyRAD", "vcfR", "triangulaR",
+        "updog", "polyRAD", "vcfR", "triangulaR", "ggrepel", "ragg", "digest",
+        "RSpectra", "fastmatch", "geometry", "maps", "png", "httr",
+        "randomForest", "FNN",
     ]
-    cran_r_pkgs = ["remotes"] + [p for p in (required_r_pkgs + optional_r_pkgs) if p != "Momocs"]
+    github_only_r = {"Momocs", "triangulaR"}
+    cran_r_pkgs = ["remotes"] + [p for p in (required_r_pkgs + optional_r_pkgs) if p not in github_only_r]
     cran_pkg_str = ", ".join(f'"{p}"' for p in cran_r_pkgs)
     remediation_two_step = (
+        "Rscript install_r_packages.R  # or: "
         f"Rscript -e 'install.packages(c({cran_pkg_str}), repos=\"https://cloud.r-project.org\"); "
-        "if (!requireNamespace(\"Momocs\", quietly=TRUE)) remotes::install_github(\"MomX/Momocs\")'"
+        "if (!requireNamespace(\"Momocs\", quietly=TRUE)) remotes::install_github(\"MomX/Momocs\"); "
+        "if (!requireNamespace(\"triangulaR\", quietly=TRUE)) remotes::install_github(\"omys-omics/triangulaR\")'"
     )
 
     if not rscript_bin:

@@ -105,25 +105,6 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   pmax(v - cssv[rho] / rho, 0.0)
 }
 
-.solve_admixture_simplex <- function(x_mat, centroids_mat, taxa_names) {
-  n <- nrow(x_mat); g <- nrow(centroids_mat)
-  q_mat <- matrix(0.0, nrow = n, ncol = g, dimnames = list(rownames(x_mat), taxa_names))
-  if (g == 1L) { q_mat[, 1L] <- 1.0; return(q_mat) }
-  Mt <- t(centroids_mat); MtM <- crossprod(Mt) + diag(1e-4, g)
-  step_sz <- 1.0 / max(eigen(MtM, symmetric = TRUE, only.values = TRUE)$values, 1e-4)
-  for (i in seq_len(n)) {
-    w <- rep(1.0 / g, g); Mtx <- as.numeric(crossprod(Mt, as.numeric(x_mat[i, ])))
-    for (it in seq_len(80L)) {
-      w_next <- .project_simplex(w - step_sz * (as.numeric(MtM %*% w) - Mtx))
-      if (sum(abs(w_next - w)) < 1e-6) { w <- w_next; break }
-      w <- w_next
-    }
-    w[w < 0.02] <- 0.0
-    q_mat[i, ] <- if (sum(w) > 0) w / sum(w) else rep(1.0 / g, g)
-  }
-  q_mat
-}
-
 .softmax_temp_rows_r <- function(raw_logits, temperature = 1.0) {
   t_eff <- if (is.finite(temperature) && temperature > 0.0) as.numeric(temperature) else 1.0
   sc <- raw_logits / t_eff; probs <- matrix(0.0, nrow = nrow(sc), ncol = ncol(sc), dimnames = dimnames(sc))

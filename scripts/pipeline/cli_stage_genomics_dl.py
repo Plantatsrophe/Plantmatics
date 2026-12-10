@@ -10,26 +10,15 @@ import subprocess
 import sys
 from typing import Dict, Optional, Tuple
 
-from scripts.core.config import PipelineConfig, resolve_canonical_run_id, resolve_max_workers
+from scripts.core.config import PipelineConfig, resolve_canonical_run_id
 from scripts.pipeline.cli_run_context import (
     PROJECT_ROOT,
     _main_attr,
     _resolve_active_run_context,
     logger,
+    resolve_stage_workers as _resolve_geno_workers,
     verify_file_exists,
 )
-
-
-def _resolve_geno_workers(args: argparse.Namespace) -> Tuple[int, Dict[str, str]]:
-    """Resolve CLI/env worker count and prepare subprocess env with BLAS/OMP pinning."""
-    raw_t = getattr(args, "threads", None)
-    eff_w = int(raw_t) if (raw_t is not None and int(raw_t) >= 1) else resolve_max_workers()
-    env = os.environ.copy()
-    env["PLANTMATICS_MAX_WORKERS"] = str(eff_w)
-    env["PACKERA_MAX_WORKERS"] = str(eff_w)
-    for _bk in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS"):
-        env.setdefault(_bk, "1")
-    return eff_w, env
 
 
 def _append_worker_flag_if_supported(cmd: list, script_path: Path, eff_w: int) -> None:

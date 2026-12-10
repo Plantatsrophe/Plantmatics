@@ -57,7 +57,7 @@ if (!exists(".tier_a_efa_ect_mem_cache", envir = .GlobalEnv, inherits = FALSE)) 
   obj
 }
 
-step03_cached_efa_lookup_r <- function(coo_list, fac_df, h_opt, non_jordan_mask, contours_dir, compute_missing_fn) {
+step03_cached_efa_lookup_r <- function(coo_list, fac_df, h_opt, non_jordan_mask, contours_dir, compute_missing_fn, unwind_phase = TRUE) {
   n <- length(coo_list)
   h_int <- as.integer(h_opt)
   h_cols <- as.vector(outer(c("A", "B", "C", "D"), seq_len(h_int), function(x, y) paste0(x, y)))
@@ -65,8 +65,9 @@ step03_cached_efa_lookup_r <- function(coo_list, fac_df, h_opt, non_jordan_mask,
   if (is.null(cdir) || n == 0L) return(compute_missing_fn(seq_len(n)))
 
   fps <- .step03_leaf_fingerprints_r(coo_list, fac_df)
-  rds_p <- file.path(cdir, sprintf("efa_h%d_v1.rds", h_int))
-  cached <- .step03_load_cached_rds(rds_p, sprintf("efa_h%d", h_int))
+  tag <- if (isTRUE(unwind_phase)) sprintf("efa_h%d", h_int) else sprintf("efa_h%d_raw", h_int)
+  rds_p <- file.path(cdir, sprintf("%s_v1.rds", tag))
+  cached <- .step03_load_cached_rds(rds_p, tag)
   out_mat <- matrix(NA_real_, nrow = n, ncol = length(h_cols), dimnames = list(names(coo_list), h_cols))
   hit_m <- rep(FALSE, n)
 
@@ -89,16 +90,16 @@ step03_cached_efa_lookup_r <- function(coo_list, fac_df, h_opt, non_jordan_mask,
       store <- list(fps = all_fps[keep_u], mat = all_mat[keep_u, , drop = FALSE])
       .step03_atomic_save_rds(store, rds_p)
       mc <- get(".tier_a_efa_ect_mem_cache", envir = .GlobalEnv, inherits = FALSE)
-      assign(sprintf("efa_h%d", h_int), list(sig = paste0(as.character(file.info(rds_p)$mtime), "_", as.character(file.info(rds_p)$size)), obj = store), envir = mc)
+      assign(tag, list(sig = paste0(as.character(file.info(rds_p)$mtime), "_", as.character(file.info(rds_p)$size)), obj = store), envir = mc)
     }
   }
   if (any(non_jordan_mask)) out_mat[which(non_jordan_mask), ] <- NA_real_
-  attr(out_mat, "efa_phase_unwound") <- TRUE
-  message(sprintf("[Step 03 EFA Cache] Hits: %d / %d leaves (computed %d).", sum(hit_m), n, length(miss_idx)))
+  attr(out_mat, "efa_phase_unwound") <- isTRUE(unwind_phase)
+  message(sprintf("[Step 03 EFA Cache] Hits: %d / %d leaves (computed %d, H=%d%s).", sum(hit_m), n, length(miss_idx), h_int, if (isTRUE(unwind_phase)) "" else " raw"))
   out_mat
 }
 
-step03_run_cached_efa_r <- function(coo_list, fac_df, h_opt, non_jordan_mask, contours_dir, pure_efa_fn) {
+step03_run_cached_efa_r <- function(coo_list, fac_df, h_opt, non_jordan_mask, contours_dir, pure_efa_fn, unwind_phase = TRUE) {
   h_int <- as.integer(h_opt)
   h_cols <- as.vector(outer(c("A", "B", "C", "D"), seq_len(h_int), function(x, y) paste0(x, y)))
   step03_cached_efa_lookup_r(coo_list, fac_df, h_int, non_jordan_mask, contours_dir, function(m_idx) {
@@ -111,9 +112,9 @@ step03_run_cached_efa_r <- function(coo_list, fac_df, h_opt, non_jordan_mask, co
       hm <- do.call(rbind, hl); colnames(hm) <- h_cols
     }
     if (all(h_cols %in% colnames(hm))) hm <- hm[, h_cols, drop = FALSE] else colnames(hm) <- h_cols
-    if (exists("optimize_upright_efa_phase_r", mode = "function")) hm <- optimize_upright_efa_phase_r(hm)$coe
+    if (isTRUE(unwind_phase) && exists("optimize_upright_efa_phase_r", mode = "function")) hm <- optimize_upright_efa_phase_r(hm)$coe
     hm
-  })
+  }, unwind_phase = unwind_phase)
 }
 
 step03_cached_ect_extract_r <- function(coo_list, fac_df, masks_dir, contours_dir, num_thresh = 32L, num_dirs = 360L) {
@@ -198,8 +199,6 @@ step03_cached_ect_extract_r <- function(coo_list, fac_df, masks_dir, contours_di
 
   rn <- if ("shape_id" %in% names(fac_df)) as.character(fac_df$shape_id) else rownames(fac_df)
   if (!is.null(rn) && length(rn) == n) rownames(ect_mat) <- rn
-  sv_list <- vector("list", n)
-  for (i in which(val)) sv_list[[i]] <- as.numeric(ect_mat[i, ])
   message(sprintf("[Step 03 ECT Cache] Hits: %d / %d leaves (computed %d).", sum(hit_m), n, length(miss_idx)))
-  list(ect_mat = ect_mat, complexity = comp, lobe_sym = lsym, bilateral_asym = basym, valid = val, ect_sym_mats = list(), sym_vecs = sv_list, ect_sym_dim = m_dim)
+  list(ect_mat = ect_mat, complexity = comp, lobe_sym = lsym, bilateral_asym = basym, valid = val, ect_sym_mats = list(), sym_vecs = NULL, ect_sym_dim = m_dim)
 }

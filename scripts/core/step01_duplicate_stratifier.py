@@ -80,13 +80,13 @@ def stratify_duplicates(
     lats: List[Optional[float]] = []
     lons: List[Optional[float]] = []
 
-    for _, row in df.iterrows():
-        rec_by = str(row.get("recordedBy", "") if not pd.isna(row.get("recordedBy", "")) else "")
-        rec_num = row.get("recordNumber", "") if not pd.isna(row.get("recordNumber", "")) else ""
-        ev_date = str(row.get("eventDate", "") if not pd.isna(row.get("eventDate", "")) else "")
-        yr = row.get("year")
-        mo = row.get("month")
-        dy = row.get("day")
+    rows_rec = df.to_dict(orient="records")
+    for row in rows_rec:
+        v_rb, v_rn, v_ed = row.get("recordedBy", ""), row.get("recordNumber", ""), row.get("eventDate", "")
+        rec_by = "" if (v_rb is None or pd.isna(v_rb)) else str(v_rb)
+        rec_num = "" if (v_rn is None or pd.isna(v_rn)) else v_rn
+        ev_date = "" if (v_ed is None or pd.isna(v_ed)) else str(v_ed)
+        yr, mo, dy = row.get("year"), row.get("month"), row.get("day")
 
         c_norm = normalize_collector(rec_by)
         n_norm = normalize_record_number(rec_num)
@@ -94,20 +94,14 @@ def stratify_duplicates(
 
         lat_val = None
         lon_val = None
-        for col_lat in ["decimalLatitude"]:
-            if col_lat in row and not pd.isna(row[col_lat]):
-                try:
-                    lat_val = float(row[col_lat])
-                    break
-                except (ValueError, TypeError):
-                    pass
-        for col_lon in ["decimalLongitude"]:
-            if col_lon in row and not pd.isna(row[col_lon]):
-                try:
-                    lon_val = float(row[col_lon])
-                    break
-                except (ValueError, TypeError):
-                    pass
+        v_lat = row.get("decimalLatitude")
+        if v_lat is not None and not pd.isna(v_lat):
+            try: lat_val = float(v_lat)
+            except (ValueError, TypeError): pass
+        v_lon = row.get("decimalLongitude")
+        if v_lon is not None and not pd.isna(v_lon):
+            try: lon_val = float(v_lon)
+            except (ValueError, TypeError): pass
 
         norm_collectors.append(c_norm)
         norm_numbers.append(n_norm)
@@ -118,7 +112,7 @@ def stratify_duplicates(
 
     n_rows = len(df)
     group_labels: List[Optional[str]] = [None] * n_rows
-    row_std_taxa: List[str] = [_resolve_row_standardized_packera(df.iloc[i]) for i in range(n_rows)]
+    row_std_taxa: List[str] = [_resolve_row_standardized_packera(r) for r in rows_rec]
     is_cent_flags: List[bool] = (
         [_as_bool_flag(v) for v in df["is_centroid_or_inst_coord"]]
         if "is_centroid_or_inst_coord" in df.columns
@@ -142,7 +136,7 @@ def stratify_duplicates(
     for d_val, idx_list in date_to_indices.items():
         if d_val == "unknown_date" or d_val.endswith("-00-00"):
             for i in idx_list:
-                cat = sanitize_filename(str(df.iloc[i].get("catalogNumber", i)))
+                cat = sanitize_filename(str(rows_rec[i].get("catalogNumber", i)))
                 group_labels[i] = f"{norm_collectors[i]}_sn_{cat}_{d_val}"
             continue
 
@@ -156,7 +150,7 @@ def stratify_duplicates(
 
         # Records lacking exact coords, named collector, or centroid hygiene stay unique singletons
         for i in no_coord_indices:
-            cat = sanitize_filename(str(df.iloc[i].get("catalogNumber", i)))
+            cat = sanitize_filename(str(rows_rec[i].get("catalogNumber", i)))
             group_labels[i] = f"{norm_collectors[i]}_sn_{cat}_{d_val}"
 
         # Match unnumbered records to any pre-bucketed numbered collection on the same date within max_distance_meters
@@ -210,11 +204,11 @@ def stratify_duplicates(
                     break
 
             if len(actual_indices) > 1:
-                anchor_cat = sanitize_filename(str(df.iloc[actual_indices[0]].get("catalogNumber", actual_indices[0])))
+                anchor_cat = sanitize_filename(str(rows_rec[actual_indices[0]].get("catalogNumber", actual_indices[0])))
                 cluster_key = f"{best_coll}_geo_{anchor_cat}_{d_val}"
             else:
                 act_i = actual_indices[0]
-                cat = sanitize_filename(str(df.iloc[act_i].get("catalogNumber", act_i)))
+                cat = sanitize_filename(str(rows_rec[act_i].get("catalogNumber", act_i)))
                 cluster_key = f"{best_coll}_sn_{cat}_{d_val}"
 
             for act_i in actual_indices:
@@ -225,8 +219,7 @@ def stratify_duplicates(
     alias_groups: Dict[str, List[int]] = {}
     row_cat_prefixes: List[str] = [""] * n_rows
     row_inst_codes: List[str] = [""] * n_rows
-    for idx in range(n_rows):
-        row = df.iloc[idx]
+    for idx, row in enumerate(rows_rec):
         raw_inst = row.get("institutionCode", "")
         inst_clean = "" if (raw_inst is None or pd.isna(raw_inst)) else str(raw_inst).strip().upper()
         row_inst_codes[idx] = inst_clean
@@ -285,7 +278,7 @@ def stratify_duplicates(
 
     for idx in range(n_rows):
         if group_labels[idx] is None:
-            cat = sanitize_filename(str(df.iloc[idx].get("catalogNumber", idx)))
+            cat = sanitize_filename(str(rows_rec[idx].get("catalogNumber", idx)))
             group_labels[idx] = f"{norm_collectors[idx]}_sn_{cat}_{norm_dates[idx]}"
 
     df["exsiccatae_key"] = group_labels
@@ -325,7 +318,7 @@ def stratify_duplicates(
         idx_to_extra: Dict[Any, bool] = {}
 
         for idx in indices:
-            row = group_df.loc[idx]
+            row = rows_rec[idx_to_pos[idx]]
 
             # Priority 1: Verified Nomenclatural Type Rank (2 = Primary Type, 1 = Secondary Type, 0 = Non-type)
             # and ICN Art. 9.6 fine-grained float sub-rank (2.2 = Holotype-tier, 2.0 = Isotype-tier,
@@ -371,9 +364,9 @@ def stratify_duplicates(
             {
                 "tx": idx_to_std_tx.get(idx, ""), "tier": idx_to_tier.get(idx, ""),
                 "extra": idx_to_extra.get(idx, False), "pre_conf": conflict_list[idx_to_pos[idx]],
-                "recordedBy": group_df.loc[idx].get("recordedBy"), "identifiedBy": group_df.loc[idx].get("identifiedBy"),
-                "type_status": group_df.loc[idx].get("type_status") or group_df.loc[idx].get("typeStatus"),
-                "species_raw": group_df.loc[idx].get("species_raw"),
+                "recordedBy": rows_rec[idx_to_pos[idx]].get("recordedBy"), "identifiedBy": rows_rec[idx_to_pos[idx]].get("identifiedBy"),
+                "type_status": rows_rec[idx_to_pos[idx]].get("type_status") or rows_rec[idx_to_pos[idx]].get("typeStatus"),
+                "species_raw": rows_rec[idx_to_pos[idx]].get("species_raw"),
             }
             for idx in indices
         ])

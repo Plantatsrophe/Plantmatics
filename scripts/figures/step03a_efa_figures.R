@@ -5,17 +5,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # legible dark #0F172A repelled labels, open spines, and honest harmonic decay.
 # Pure POSIX ERE; strictly 300-DPI PNG-only.
 
-.theme_open_03a <- function(base_size = 11.0) {
-  theme_packera_pub(base_size = base_size) +
-    ggplot2::theme(
-      panel.border = ggplot2::element_blank(),
-      axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55),
-      panel.grid.major = ggplot2::element_line(color = "#E2E8F0", linetype = "dotted", linewidth = 0.45),
-      panel.grid.minor = ggplot2::element_blank(),
-      plot.title = ggplot2::element_text(face = "bold", size = base_size + 0.6, color = "#0F172A", margin = ggplot2::margin(b = 2)),
-      plot.subtitle = ggplot2::element_text(size = base_size - 1.7, color = "#475569", margin = ggplot2::margin(b = 5))
-    )
-}
+.theme_open_03a <- function(base_size = 11.0) theme_packera_open(base_size = base_size, title_delta = 0.6, sub_delta = -1.7)
 
 .build_upright_glyph_strip_03a <- function(
   pca_use, axis_idx = 1L, obs_scores = NULL, probs = c(0.05, 0.25, 0.50, 0.75, 0.95), vertical = FALSE

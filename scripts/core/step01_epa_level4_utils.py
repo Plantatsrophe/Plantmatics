@@ -18,6 +18,8 @@ import zipfile
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from scripts.core.io_utils import is_valid_gpkg
+
 try:
     from shapely.geometry import Point, shape
     from shapely.strtree import STRtree
@@ -36,13 +38,7 @@ _EPA_L4_INDEX_CACHE: Dict[Tuple[str, float], Dict[str, Any]] = {}
 
 
 def _is_valid_gpkg(path: Path) -> bool:
-    try:
-        if not path.is_file() or path.stat().st_size < _MIN_GPKG_BYTES:
-            return False
-        with path.open("rb") as fh:
-            return fh.read(16) == b"SQLite format 3\x00"
-    except OSError:
-        return False
+    return is_valid_gpkg(path, min_bytes=_MIN_GPKG_BYTES)
 
 
 def inspect_epa_level4_cache(env_dir: Optional[Path] = None) -> Optional[Path]:

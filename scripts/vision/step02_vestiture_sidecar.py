@@ -32,8 +32,6 @@ import numpy as np
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_VESTITURE_DIR = PROJECT_ROOT / "models" / "packera_vestiture"
-_IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32).reshape(3, 1, 1)
-_IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32).reshape(3, 1, 1)
 _LEAF_SURFACES: Tuple[str, ...] = ("adaxial", "abaxial", "both_folded", "unusable")
 
 _VEST_LOCK = threading.Lock()
@@ -89,19 +87,10 @@ def _load_vestiture_bundle(model_dir: Path = DEFAULT_VESTITURE_DIR) -> Optional[
         return bundle
 
 
-def _to_norm_tensor(bgr: np.ndarray, size: int = 224) -> np.ndarray:
-    interp = cv2.INTER_AREA if max(bgr.shape[:2]) > size else cv2.INTER_LINEAR
-    rgb = cv2.cvtColor(cv2.resize(bgr, (size, size), interpolation=interp), cv2.COLOR_BGR2RGB)
-    return ((rgb.astype(np.float32).transpose(2, 0, 1) / 255.0) - _IMAGENET_MEAN) / _IMAGENET_STD
-
-
-def _run_dihedral_tta_ort(sess: Any, xf: np.ndarray, xm: np.ndarray) -> np.ndarray:
-    """Exact 4x dihedral TTA (`id`, `hflip`, `vflip`, `rot180`) in batched ORT inference."""
-    l0 = sess.run(None, {"full": xf, "macro": xm})[0]
-    l1 = sess.run(None, {"full": xf[:, :, :, ::-1].copy(), "macro": xm[:, :, :, ::-1].copy()})[0]
-    l2 = sess.run(None, {"full": xf[:, :, ::-1, :].copy(), "macro": xm[:, :, ::-1, :].copy()})[0]
-    l3 = sess.run(None, {"full": xf[:, :, ::-1, ::-1].copy(), "macro": xm[:, :, ::-1, ::-1].copy()})[0]
-    return 0.25 * (l0 + l1 + l2 + l3)
+from scripts.vision.step02_roots_habit_sidecar import (
+    _run_dihedral_tta_ort as _shared_dihedral_tta_ort,
+    _to_norm_tensor,
+)
 
 
 def decode_model_d_leaf_logits(logits: np.ndarray, *, unusable_thresh: float = 0.50) -> Dict[str, Any]:
@@ -189,9 +178,9 @@ def predict_leaf_vestiture_sidecar(
     xf = np.stack(full_t).astype(np.float32)
     xm = np.stack(macro_t).astype(np.float32)
     w_cn = float(bundle["cfg"].get("weight_convnext", 0.55))
-    lg = _run_dihedral_tta_ort(bundle["lc"], xf, xm)
+    lg = _shared_dihedral_tta_ort(bundle["lc"], xf, xm, keys=("full", "macro"))
     if bundle.get("lr") is not None:
-        lg = w_cn * lg + (1.0 - w_cn) * _run_dihedral_tta_ort(bundle["lr"], xf, xm)
+        lg = w_cn * lg + (1.0 - w_cn) * _shared_dihedral_tta_ort(bundle["lr"], xf, xm, keys=("full", "macro"))
     u_th = float(bundle["cfg"].get("unusable_thresh", 0.50))
     out: List[Dict[str, Any]] = [
         {"surface_label": "unusable", "is_unusable": True, "is_abaxial_pressed_leaf": False, "vestiture_score": float("nan"), "p_vest_ge2": float("nan")}
@@ -240,9 +229,9 @@ def predict_axil_wool_sidecar(
     xf = np.stack(full_t).astype(np.float32)
     xm = np.stack(macro_t).astype(np.float32)
     w_cn = float(bundle["cfg"].get("weight_convnext", 0.55))
-    lg = _run_dihedral_tta_ort(bundle["ac"], xf, xm)
+    lg = _shared_dihedral_tta_ort(bundle["ac"], xf, xm, keys=("full", "macro"))
     if bundle.get("ar") is not None:
-        lg = w_cn * lg + (1.0 - w_cn) * _run_dihedral_tta_ort(bundle["ar"], xf, xm)
+        lg = w_cn * lg + (1.0 - w_cn) * _shared_dihedral_tta_ort(bundle["ar"], xf, xm, keys=("full", "macro"))
     u_th = float(bundle["cfg"].get("unusable_thresh", 0.50))
     return [decode_model_d_axil_logits(lg[k], unusable_thresh=u_th) for k in range(len(anchors_xy))]
 

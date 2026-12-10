@@ -10,9 +10,9 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-from typing import Dict, Optional, Tuple
+from typing import Optional
 
-from scripts.core.config import PipelineConfig, resolve_max_workers, write_run_metadata
+from scripts.core.config import PipelineConfig, write_run_metadata
 from scripts.pipeline.cli_run_context import (
     PROJECT_ROOT,
     _db_has_extracted_contours,
@@ -20,6 +20,7 @@ from scripts.pipeline.cli_run_context import (
     _resolve_active_run_context,
     _resolve_focal_and_intraspecific,
     logger,
+    resolve_stage_workers as _resolve_stage_workers,
     verify_dir_has_files,
     verify_file_exists,
 )
@@ -210,18 +211,6 @@ def run_morphometrics(args: argparse.Namespace, cfg: PipelineConfig) -> None:
     if run_dir is not None:
         write_run_metadata(run_dir, start_time=start_ts)
     _logger.info("Phase 3 completed successfully.")
-
-
-def _resolve_stage_workers(args: argparse.Namespace) -> Tuple[int, Dict[str, str]]:
-    """Resolve CLI/env worker count and build subprocess env with BLAS/OMP pinning."""
-    raw_t = getattr(args, "threads", None)
-    eff_w = int(raw_t) if (raw_t is not None and int(raw_t) >= 1) else resolve_max_workers()
-    env = os.environ.copy()
-    env["PLANTMATICS_MAX_WORKERS"] = str(eff_w)
-    env["PACKERA_MAX_WORKERS"] = str(eff_w)
-    for _bk in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS"):
-        env.setdefault(_bk, "1")
-    return eff_w, env
 
 
 def _maybe_ensure_environmental_layers(

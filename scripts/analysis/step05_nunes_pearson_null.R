@@ -194,10 +194,15 @@ compute_deme_weighted_mahal_sep_r <- function(X, grp, coords_geo, deme_km = 10.0
     xy_rot <- cbind(xy_c[, 1L] * ca - xy_c[, 2L] * sa, xy_c[, 1L] * sa + xy_c[, 2L] * ca)
     anchor_m <- xy_m[sample.int(nm, 1L), ]
     xy_sh <- sweep(xy_rot, 2L, anchor_m, "+")
-    idx_nn <- integer(n); d2_min <- numeric(n)
-    for (i in seq_len(n)) {
-      dd <- (xy_m[, 1L] - xy_sh[i, 1L])^2 + (xy_m[, 2L] - xy_sh[i, 2L])^2
-      j <- which.min(dd); idx_nn[i] <- j; d2_min[i] <- dd[j]
+    if (requireNamespace("FNN", quietly = TRUE)) {
+      nn <- FNN::get.knnx(xy_m, xy_sh, k = 1L)
+      idx_nn <- as.integer(nn$nn.index[, 1L]); d2_min <- as.numeric(nn$nn.dist[, 1L])^2
+    } else {
+      idx_nn <- integer(n); d2_min <- numeric(n)
+      for (i in seq_len(n)) {
+        dd <- (xy_m[, 1L] - xy_sh[i, 1L])^2 + (xy_m[, 2L] - xy_sh[i, 2L])^2
+        j <- which.min(dd); idx_nn[i] <- j; d2_min[i] <- dd[j]
+      }
     }
     in_b <- mean(d2_min <= 45.0^2)
     u_fr <- length(unique(idx_nn)) / max(1.0, min(as.numeric(n), as.numeric(nm)))
@@ -234,7 +239,8 @@ run_nunes_pearson_biogeographic_null <- function(
   deme_km = 10.0,
   allopatric_gap_km = 150.0,
   is_allopatric_override = NULL,
-  demo = FALSE
+  demo = FALSE,
+  precomputed_bg = NULL
 ) {
   mode <- match.arg(mode)
   X_raw <- as.matrix(X_mat); storage.mode(X_raw) <- "double"
@@ -275,8 +281,9 @@ run_nunes_pearson_biogeographic_null <- function(
 
   # Attempt real Accessible-M quadrature extraction when env_dir + named raster columns exist
   use_real_m <- FALSE; xy_m <- NULL; X_m_z <- NULL
-  if (!isTRUE(demo) && !is.null(env_dir) && nzchar(env_dir) && dir.exists(env_dir) && length(pcols) >= 2L && exists("sample_barve_m_from_quadrature_cache_r", mode = "function")) {
-    bm <- tryCatch(sample_barve_m_from_quadrature_cache_r(co, pcols, env_dir = env_dir, n_bg = max(1500L, 6L * nrow(co)), buffer_km = 300.0, seed = seed, demo = FALSE), error = function(e) NULL)
+  has_pre_bg <- !is.null(precomputed_bg) && is.list(precomputed_bg) && is.matrix(precomputed_bg$X_bg)
+  if (!isTRUE(demo) && length(pcols) >= 2L && (has_pre_bg || (!is.null(env_dir) && nzchar(env_dir) && dir.exists(env_dir) && exists("sample_barve_m_from_quadrature_cache_r", mode = "function")))) {
+    bm <- if (has_pre_bg) precomputed_bg else tryCatch(sample_barve_m_from_quadrature_cache_r(co, pcols, env_dir = env_dir, n_bg = max(1500L, 6L * nrow(co)), buffer_km = 300.0, seed = seed, demo = FALSE), error = function(e) NULL)
     if (!is.null(bm) && is.matrix(bm$X_bg) && nrow(bm$X_bg) >= max(40L, nrow(co)) && length(intersect(pcols, colnames(bm$X_bg))) >= max(2L, ceiling(0.60 * length(pcols)))) {
       sh <- intersect(pcols, colnames(bm$X_bg))
       idx_sh <- match(sh, pcols)

@@ -405,7 +405,12 @@ class TestCodeHygiene(unittest.TestCase):
         self.assertIn("WHERE gla.run_id = $1", master_r_txt)
 
         for rel in (
-            "scripts/pipeline/sh/pipe_preflight_cohort_b.sh",
+            "scripts/pipeline/preflight_cohort.py",
+            "scripts/pipeline/preflight_cohort_helpers.py",
+            "scripts/core/step01_corpus_authority_tiers.py",
+            "scripts/core/step01_outgroup_anchors.py",
+            "scripts/core/step01_usda_voucher_filter.py",
+            "scripts/core/step01_duplicate_stratifier.py",
             "scripts/data_prep/06_ingest_genetic_data.py",
             "scripts/data_prep/step06_public_cohort_ingestor.py",
             "scripts/core/step01_harvester_pagination.py",

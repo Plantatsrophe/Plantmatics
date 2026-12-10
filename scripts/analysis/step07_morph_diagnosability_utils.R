@@ -21,7 +21,7 @@ STEP07_MULTIORGAN_CONTRAST_COLS <- c(
   "petiole_to_blade_ratio", "aspect_ratio", "margin_serration_index", "margin_tooth_acuteness",
   "sinus_indentation_ratio", "lateral_lobe_count", "tooth_freq_per_cm",
   "abs_C1_med", "abs_B2_med", "bas_blade_wid_q75", "bas_blade_wid_iqr", "rosette_ECT1_iqr",
-  "log1p_capitulum_count", "involucre_height_mm", "involucre_width_mm",
+  "log1p_capitulum_count", "involucre_height_mm",
   "phyllary_tip_melanism_l",
   "phyllary_tip_melanism_a",
   "corymb_span_mm", "corymb_flatness_ratio", "corymb_peduncle_spacing_mm",

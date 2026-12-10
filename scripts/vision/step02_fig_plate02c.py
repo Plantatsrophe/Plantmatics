@@ -29,27 +29,16 @@ from scripts.vision.step02_fig_plate02c_helpers import (
     hydrate_tier2_tables_ro,
     resolve_grouping_02c,
 )
+from scripts.vision.step02_fig_plate02b_panels import (
+    set_panel_header as _set_hdr,
+    style_open_ax as _shared_style_open_ax,
+)
 from scripts.vision.step02_fig_sheet_overlays import _repel_medoid_annotations
 from scripts.vision.step02_fig_style_assets import format_icn_taxon_mathtext
 
 
 def _style_open_ax(ax: Any, grid_axis: str = "both") -> None:
-    """Apply clean journal open-spine styling and recessed dotted gridlines."""
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
-    for side in ("left", "bottom"):
-        ax.spines[side].set_color("#475569")
-        ax.spines[side].set_linewidth(0.85)
-    ax.tick_params(labelsize=9.0, colors="#1E293B")
-    ax.grid(True, axis=grid_axis, linestyle=":", lw=0.55, color="#CBD5E1", alpha=0.85)
-    ax.set_axisbelow(True)
-
-
-def _set_hdr(ax: Any, title: str, subtitle: str = "") -> None:
-    """Render bold left-aligned panel title with a subtle regular-weight subtitle beneath."""
-    ax.set_title(title, fontsize=11.0, fontweight="bold", color="#0F172A", loc="left", pad=16 if subtitle else 7)
-    if subtitle:
-        ax.text(0.0, 1.015, subtitle, transform=ax.transAxes, fontsize=8.6, color="#475569", ha="left", va="bottom")
+    _shared_style_open_ax(ax, grid_axis=grid_axis)
 
 
 def _median_ci95_halfwidth(arr: np.ndarray) -> float:

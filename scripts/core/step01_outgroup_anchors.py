@@ -70,61 +70,47 @@ def select_cascading_outgroup_anchors(
             outgroup_tier_breakdown[tx] = {}
             continue
 
-        def _has_local(row: pd.Series) -> int:
-            img_p = str(row.get("image_path", "") if not pd.isna(row.get("image_path", "")) else "").strip()
-            cat_str = str(row.get("catalogNumber", "") if not pd.isna(row.get("catalogNumber", "")) else "").strip()
+        tx_recs_0 = tx_df.to_dict(orient="records")
+        has_local_l: List[int] = []
+        has_valid_l: List[bool] = []
+        for r in tx_recs_0:
+            v_ip, v_cat = r.get("image_path", ""), r.get("catalogNumber", "")
+            img_p = "" if (v_ip is None or pd.isna(v_ip)) else str(v_ip).strip()
+            cat_str = "" if (v_cat is None or pd.isna(v_cat)) else str(v_cat).strip()
             cat_rel = f"data/raw_vouchers/{cat_str}.webp" if cat_str else ""
-            if img_p and resolve_voucher_image_path(img_p, workspace_dir=ws_root).is_file():
-                return 1
-            if cat_rel and resolve_voucher_image_path(cat_rel, workspace_dir=ws_root).is_file():
-                return 1
-            return 0
+            hl = 1 if ((img_p and resolve_voucher_image_path(img_p, workspace_dir=ws_root).is_file()) or (cat_rel and resolve_voucher_image_path(cat_rel, workspace_dir=ws_root).is_file())) else 0
+            has_local_l.append(hl)
+            if hl > 0:
+                has_valid_l.append(True)
+            else:
+                has_valid_l.append(any(r.get(c) is not None and not pd.isna(r.get(c)) and str(r.get(c)).strip() for c in ("image_path", "_image_url", "image_url", "identifier", "good_quality_AccessURI")))
 
-        def _has_url_or_path(row: pd.Series) -> bool:
-            for c in ("image_path", "_image_url", "image_url", "identifier", "good_quality_AccessURI"):
-                v = row.get(c, None)
-                if v is not None and not pd.isna(v) and str(v).strip():
-                    return True
-            return False
-
-        def _is_prim(row: pd.Series) -> int:
-            if "is_primary_duplicate" not in row.index or pd.isna(row.get("is_primary_duplicate")):
-                return 1
-            v = row.get("is_primary_duplicate")
-            return 1 if (v is True or str(v).strip().lower() in {"true", "1", "t", "yes"}) else 0
-
-        tx_df["_has_local"] = tx_df.apply(_has_local, axis=1)
-        tx_df["_has_valid"] = (tx_df["_has_local"] > 0) | tx_df.apply(_has_url_or_path, axis=1)
+        tx_df["_has_local"] = has_local_l
+        tx_df["_has_valid"] = has_valid_l
         tx_df = tx_df[tx_df["_has_valid"]].copy()
         if tx_df.empty:
             outgroup_counts[tx] = 0
             outgroup_tier_breakdown[tx] = {}
             continue
 
+        tx_recs = tx_df.to_dict(orient="records")
         ts_col = "type_status" if "type_status" in tx_df.columns else ("typeStatus" if "typeStatus" in tx_df.columns else None)
-        tx_df["_type_rank"] = (
-            tx_df[ts_col].map(lambda t: classify_nomenclatural_type_rank(t)[0])
-            if ts_col
-            else 0
-        )
-        tx_df["_type_subrank"] = (
-            tx_df[ts_col].map(classify_nomenclatural_type_subrank)
-            if ts_col
-            else 0.0
-        )
-        tx_df["_tier_rank"] = (
-            tx_df["determiner_tier"].astype(str).str.strip().map(lambda t: tier_rank.get(t, 0))
-            if "determiner_tier" in tx_df.columns
-            else 0
-        )
-        tx_df["_is_prim"] = tx_df.apply(_is_prim, axis=1)
+        has_prim_col = "is_primary_duplicate" in tx_df.columns
+        tx_df["_type_rank"] = [classify_nomenclatural_type_rank(r.get(ts_col))[0] for r in tx_recs] if ts_col else 0
+        tx_df["_type_subrank"] = [classify_nomenclatural_type_subrank(r.get(ts_col)) for r in tx_recs] if ts_col else 0.0
+        tx_df["_tier_rank"] = [tier_rank.get("" if (r.get("determiner_tier") is None or pd.isna(r.get("determiner_tier"))) else str(r.get("determiner_tier")).strip(), 0) for r in tx_recs] if "determiner_tier" in tx_df.columns else 0
+        tx_df["_is_prim"] = [
+            1 if (not has_prim_col or r.get("is_primary_duplicate") is None or pd.isna(r.get("is_primary_duplicate")) or r.get("is_primary_duplicate") is True or str(r.get("is_primary_duplicate")).strip().lower() in {"true", "1", "t", "yes"}) else 0
+            for r in tx_recs
+        ]
         tx_df["_range_clean_rank"] = [
             0 if (_is_extralimital_status(r) or _as_bool_flag(r.get("exsiccatae_taxonomic_conflict"))) else 1
-            for _, r in tx_df.iterrows()
+            for r in tx_recs
         ]
-        tx_df["_img_res"] = tx_df["image_path"].map(
-            lambda p: get_image_resolution_score(str(p) if not pd.isna(p) else "", workspace_dir=ws_root)
-        ) if "image_path" in tx_df.columns else 0.0
+        tx_df["_img_res"] = [
+            get_image_resolution_score("" if (r.get("image_path") is None or pd.isna(r.get("image_path"))) else str(r.get("image_path")), workspace_dir=ws_root)
+            for r in tx_recs
+        ] if "image_path" in tx_df.columns else 0.0
 
         tx_df = tx_df.sort_values(
             by=["_type_rank", "_type_subrank", "_range_clean_rank", "_tier_rank", "_is_prim", "_has_local", "_img_res"],
@@ -138,8 +124,13 @@ def select_cascading_outgroup_anchors(
         cap_n = int(max_anchors)
         strata_groups: Dict[Tuple[int, int, int], List[int]] = {}
         strata_order: List[Tuple[int, int, int]] = []
-        for pos_i, (_, row_i) in enumerate(tx_df.iterrows()):
-            s_key = (int(row_i["_type_rank"]), int(row_i["_range_clean_rank"]), int(row_i["_tier_rank"]))
+        tr_l = tx_df["_type_rank"].tolist()
+        rc_l = tx_df["_range_clean_rank"].tolist()
+        ti_l = tx_df["_tier_rank"].tolist()
+        st_l = tx_df["stateProvince"].tolist() if "stateProvince" in tx_df.columns else [None] * len(tx_df)
+        rg_l = tx_df["regional_group"].tolist() if "regional_group" in tx_df.columns else [None] * len(tx_df)
+        for pos_i, (tr_v, rc_v, ti_v) in enumerate(zip(tr_l, rc_l, ti_l)):
+            s_key = (int(tr_v), int(rc_v), int(ti_v))
             if s_key not in strata_groups:
                 strata_groups[s_key] = []
                 strata_order.append(s_key)
@@ -152,8 +143,7 @@ def select_cascading_outgroup_anchors(
             buckets: Dict[Tuple[str, str], List[int]] = {}
             bucket_order: List[Tuple[str, str]] = []
             for p_i in stratum_positions:
-                r_p = tx_df.iloc[p_i]
-                b_key = (_norm_tok(r_p.get("stateProvince")), _norm_tok(r_p.get("regional_group")))
+                b_key = (_norm_tok(st_l[p_i]), _norm_tok(rg_l[p_i]))
                 if b_key not in buckets:
                     buckets[b_key] = []
                     bucket_order.append(b_key)

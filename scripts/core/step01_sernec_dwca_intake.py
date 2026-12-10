@@ -34,15 +34,7 @@ def _clean_val(val: Any) -> str:
     return "" if s.lower() in {"nan", "none", "null", "na", "n/a"} else s
 
 
-def _opt_float(val: Any) -> Optional[float]:
-    txt = _clean_val(val)
-    if not txt:
-        return None
-    try:
-        fv = float(txt)
-        return fv if math.isfinite(fv) else None
-    except (TypeError, ValueError):
-        return None
+from scripts.core.io_utils import safe_finite_float as _opt_float
 
 
 def _opt_int(val: Any) -> Optional[int]:
@@ -139,10 +131,6 @@ def _build_identification_history_maps(
         if parts:
             buckets.setdefault(cid, []).append(" | ".join(parts))
     return {k: "; ".join(v[:12]) for k, v in buckets.items()}, struct_map
-
-
-def _build_identification_history_map(ident_df: pd.DataFrame) -> Dict[str, str]:
-    return _build_identification_history_maps(ident_df)[0]
 
 
 def load_sernec_dwca_occurrence_records(

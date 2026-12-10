@@ -431,6 +431,6 @@ echo "Pipeline Run Complete: ${RUN_DIR}"
 echo "  Metadata JSON : ${RUN_DIR}/outputs/reports/run_metadata.json"
 echo "  Figures Dir   : ${RUN_DIR}/outputs/figures/"
 echo "  Tables Dir    : ${RUN_DIR}/data/tables/"
-echo "  Latest Link   : runs/latest -> ${RUN_ID}"
+if [[ "${PLANTMATICS_NO_LATEST_SYMLINK:-0}" != "1" ]]; then echo "  Latest Link   : runs/latest -> ${RUN_ID}"; fi
 echo "=============================================================================="
 }

@@ -22,15 +22,9 @@
 
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
-.s04_ds_source <- function(rel_path, fn_name) {
-  if (exists(fn_name, mode = "function")) return(invisible(TRUE))
-  if (exists("packera_source_once", mode = "function")) return(packera_source_once(rel_path, fn_name, optional = TRUE))
-  if (file.exists(rel_path)) { source(rel_path); return(invisible(TRUE)) }
-  invisible(FALSE)
-}
-
-.s04_ds_source("scripts/analysis/step06_msr_mlpe_utils.R", "build_msr_spatial_basis_r")
-.s04_ds_source("scripts/analysis/step05_mst_disjunction_utils.R", "compute_geographic_disjunction_audit")
+if (!exists("packera_source_once", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
+packera_source_once("scripts/analysis/step06_msr_mlpe_utils.R", "build_msr_spatial_basis_r", optional = TRUE)
+packera_source_once("scripts/analysis/step05_mst_disjunction_utils.R", "compute_geographic_disjunction_audit", optional = TRUE)
 
 .s04_ds_save_seed <- function() {
   hs <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)

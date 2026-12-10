@@ -97,12 +97,14 @@ def filter_vouchers_by_usda_county_range(
     # Resolve canonical target-genus taxon per row
     eff_genus = _usda.resolve_target_genus(explicit_genus=target_genus)
     genus_prefix = f"{eff_genus.strip()} "
+    rows_records: List[Dict[str, Any]] = out_df.to_dict(orient="records")
     resolved_taxa: List[str] = []
-    for _, row in out_df.iterrows():
+    for row in rows_records:
         std_tx: Optional[str] = None
         for col in ("species_standardized", "scientificName", "species_raw"):
-            if col in row and row[col] is not None and not pd.isna(row[col]) and str(row[col]).strip():
-                std_tx = standardize_taxon_fn(row[col])
+            val = row.get(col)
+            if val is not None and not pd.isna(val) and str(val).strip():
+                std_tx = standardize_taxon_fn(val)
                 if std_tx:
                     break
         resolved_taxa.append(std_tx or "")
@@ -176,8 +178,6 @@ def filter_vouchers_by_usda_county_range(
     taxon_doc_cks: Dict[str, Set[str]] = {tx_k: dcks for tx_k, dcks, _, _ in geom_res}
     taxon_expanded_neighbors: Dict[str, Set[str]] = {tx_k: adj_s for tx_k, _, adj_s, _ in geom_res}
     taxon_doc_union_geom: Dict[str, Any] = {tx_k: ug for tx_k, _, _, ug in geom_res}
-
-    rows_records: List[Dict[str, Any]] = out_df.to_dict(orient="records")
 
     def _eval_voucher(idx_pos: int) -> Tuple[str, str, str, bool, str]:
         row = rows_records[idx_pos]

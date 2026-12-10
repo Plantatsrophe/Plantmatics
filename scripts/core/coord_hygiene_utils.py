@@ -7,6 +7,8 @@ from __future__ import annotations
 import math, re, unicodedata
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Set, Tuple
 
+from scripts.core.io_utils import safe_finite_float as _parse_optional_finite_float
+
 _EARTH_RADIUS_M: float = 6371008.8
 
 HERBARIUM_AND_BOTANICAL_INSTITUTION_COORDS: Dict[str, Tuple[float, float]] = {
@@ -108,16 +110,6 @@ def _clean_text(val: Any) -> str:
         return ""
     s = str(val).strip()
     return "" if s.lower() in {"", "na", "nan", "none", "null"} else s
-
-
-def _parse_optional_finite_float(val: Any) -> Optional[float]:
-    if val is None or isinstance(val, bool):
-        return None
-    try:
-        f = float(val)
-        return f if math.isfinite(f) else None
-    except (TypeError, ValueError):
-        return None
 
 
 def _fold_ascii_lower(text: str) -> str:

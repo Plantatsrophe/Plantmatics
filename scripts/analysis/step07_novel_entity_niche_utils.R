@@ -10,50 +10,16 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # Pure POSIX ERE compliant.
 # ==============================================================================
 
-if (!exists("eval_block_balanced_novel_morph_r", mode = "function")) {
-  for (.nm_p in c("scripts/analysis/step07_novel_morph_size_utils.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step07_novel_morph_size_utils.R"))) {
-    if (!is.na(.nm_p) && nzchar(.nm_p) && file.exists(.nm_p)) { source(.nm_p); break }
-  }
-}
-if (!exists("parse_herbarium_habitat_text", mode = "function")) {
-  for (.ht_p in c("scripts/analysis/step05_habitat_text_utils.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step05_habitat_text_utils.R"))) {
-    if (!is.na(.ht_p) && nzchar(.ht_p) && file.exists(.ht_p)) { source(.ht_p); break }
-  }
+if (!exists("packera_source_once", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
+if (exists("packera_source_once", mode = "function")) {
+  packera_source_once("scripts/analysis/step07_novel_morph_size_utils.R", "eval_block_balanced_novel_morph_r", optional = TRUE)
+  packera_source_once("scripts/analysis/step05_habitat_text_utils.R", "parse_herbarium_habitat_text", optional = TRUE)
+  packera_source_once("scripts/analysis/step07_novel_query_utils.R", ".nq_chr", optional = TRUE)
 }
 
-.ne_chr <- function(df, cols, n) {
-  for (col in cols) {
-    if (col %in% names(df)) {
-      s <- trimws(as.character(df[[col]]))
-      s[is.na(s) | toupper(s) %in% c("", "NA", "NAN", "NONE", "NULL")] <- ""
-      if (any(nzchar(s))) return(s)
-    }
-  }
-  rep("", n)
-}
-
-.ne_num <- function(df, cols, n) {
-  for (col in cols) {
-    if (col %in% names(df)) {
-      v <- suppressWarnings(as.numeric(df[[col]]))
-      if (any(is.finite(v))) return(v)
-    }
-  }
-  rep(NA_real_, n)
-}
-
-.ne_bool <- function(df, cols, n) {
-  for (col in cols) {
-    if (col %in% names(df)) {
-      x <- df[[col]]
-      if (is.logical(x)) return(!is.na(x) & x)
-      if (is.numeric(x) || is.integer(x)) return(!is.na(x) & is.finite(x) & x != 0)
-      sx <- tolower(trimws(as.character(x)))
-      return(!is.na(sx) & (sx %in% c("true", "1", "t", "yes")))
-    }
-  }
-  rep(FALSE, n)
-}
+.ne_chr <- function(df, cols, n) .nq_chr(df, cols, n)
+.ne_num <- function(df, cols, n) .nq_num(df, cols, n)
+.ne_bool <- function(df, cols, n) .nq_bool(df, cols, n)
 
 .ne_haversine_km <- function(lat1, lon1, lat2, lon2) {
   p1 <- lat1 * pi / 180.0; p2 <- lat2 * pi / 180.0

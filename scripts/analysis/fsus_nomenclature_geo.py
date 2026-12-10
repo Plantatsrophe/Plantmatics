@@ -12,7 +12,6 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, 
 
 from scripts.analysis.fsus_registry_loader import (
     PROJECT_ROOT,
-    TDWG_TO_POSTAL,
     load_taxonomy_registries_cached,
 )
 

@@ -443,6 +443,25 @@ local({{
             self.assertEqual(removed_all, len(TIER_A_CACHE_SUBDIRS))
             self.assertFalse(cache_root.exists(), "Full purge must wipe data/.pipeline_cache/")
 
+    def test_python_run_scoped_master_view_pushdown_uses_index(self) -> None:
+        from scripts.core.db import build_run_scoped_master_view_sql_py, fetch_run_scoped_master_view_rows
+        from scripts.tests._sqlite_test_fixtures import open_cloned_test_db
+        with tempfile.TemporaryDirectory() as tmpdir:
+            conn = open_cloned_test_db(Path(tmpdir) / "mv.sqlite")
+            try:
+                plan = "\n".join(str(r[-1]) for r in conn.execute(f"EXPLAIN QUERY PLAN {build_run_scoped_master_view_sql_py(conn)}", {"run_id": "run_a"}).fetchall())
+                self.assertTrue(("idx_gla_run_cat" in plan or "idx_gla_run_pop" in plan) and "SCAN gla" not in plan, plan)
+                for rid, cat in (("run_a", "CAT_A"), ("run_b", "CAT_B")):
+                    conn.execute("INSERT INTO pipeline_runs (run_id) VALUES (?);", (rid,))
+                    conn.execute("INSERT INTO vouchers (catalogNumber, species_standardized) VALUES (?, 'Packera aurea');", (cat,))
+                    conn.execute("INSERT INTO plant_individuals (catalogNumber, plant_individual_id) VALUES (?, 0);", (cat,))
+                    conn.execute("INSERT INTO run_active_cohort (run_id, catalogNumber, plant_individual_id) VALUES (?, ?, 0);", (rid, cat))
+                conn.commit()
+                rows_a = fetch_run_scoped_master_view_rows(conn, "run_a")
+                self.assertEqual([r["catalogNumber"] for r in rows_a], ["CAT_A"])
+            finally:
+                conn.close()
+
 
 if __name__ == "__main__":
     unittest.main()

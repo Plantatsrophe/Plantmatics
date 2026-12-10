@@ -148,26 +148,9 @@ optimize_upright_efa_phase_r <- function(harm_mat, max_phi = 0.45 * pi, n_grid =
   list(coe = M, phi_rad = phi_out, asym_before = asym_b, asym_after = asym_a)
 }
 
-.eval_harmonic_power_subset_s03 <- function(sub_coos, max_h = 24L) {
-  n_s <- length(sub_coos)
-  if (n_s == 0L) return(NULL)
+.eval_harmonic_power_from_mat_s03 <- function(coe_m, max_h = 24L) {
+  if (is.null(coe_m) || !is.matrix(coe_m) || nrow(coe_m) == 0L || ncol(coe_m) < 4L) return(NULL)
   h_max <- max(2L, as.integer(max_h))
-  has_m <- requireNamespace("Momocs", quietly = TRUE)
-  coe_m <- NULL
-  if (has_m) {
-    coe_m <- tryCatch({
-      o_sub <- Momocs::Out(sub_coos)
-      o_sub <- Momocs::coo_scale(Momocs::coo_center(o_sub))
-      as.matrix(Momocs::efourier(o_sub, nb.h = h_max, norm = FALSE, start = FALSE)$coe)
-    }, error = function(e) NULL)
-  }
-  if (is.null(coe_m) || !is.matrix(coe_m) || nrow(coe_m) != n_s) {
-    if (exists("compute_efourier_coords_pure", mode = "function")) {
-      h_nms <- as.vector(outer(c("A", "B", "C", "D"), seq_len(h_max), function(x, y) paste0(x, y)))
-      coe_m <- do.call(rbind, lapply(sub_coos, function(cc) compute_efourier_coords_pure(cc, nb_h = h_max, norm = FALSE, start = FALSE)))
-      colnames(coe_m) <- h_nms
-    } else return(NULL)
-  }
   e_mat <- matrix(0.0, nrow = nrow(coe_m), ncol = h_max)
   for (h in seq_len(h_max)) {
     cols_h <- intersect(paste0(c("A", "B", "C", "D"), h), colnames(coe_m))
@@ -194,8 +177,32 @@ optimize_upright_efa_phase_r <- function(harm_mat, max_phi = 0.45 * pi, n_grid =
   )
 }
 
+.eval_harmonic_power_subset_s03 <- function(sub_coos, max_h = 24L) {
+  n_s <- length(sub_coos)
+  if (n_s == 0L) return(NULL)
+  h_max <- max(2L, as.integer(max_h))
+  has_m <- requireNamespace("Momocs", quietly = TRUE)
+  coe_m <- NULL
+  if (has_m) {
+    coe_m <- tryCatch({
+      o_sub <- Momocs::Out(sub_coos)
+      o_sub <- Momocs::coo_scale(Momocs::coo_center(o_sub))
+      as.matrix(Momocs::efourier(o_sub, nb.h = h_max, norm = FALSE, start = FALSE)$coe)
+    }, error = function(e) NULL)
+  }
+  if (is.null(coe_m) || !is.matrix(coe_m) || nrow(coe_m) != n_s) {
+    if (exists("compute_efourier_coords_pure", mode = "function")) {
+      h_nms <- as.vector(outer(c("A", "B", "C", "D"), seq_len(h_max), function(x, y) paste0(x, y)))
+      coe_m <- do.call(rbind, lapply(sub_coos, function(cc) compute_efourier_coords_pure(cc, nb_h = h_max, norm = FALSE, start = FALSE)))
+      colnames(coe_m) <- h_nms
+    } else return(NULL)
+  }
+  .eval_harmonic_power_from_mat_s03(coe_m, max_h = h_max)
+}
+
 calibrate_harmonic_power_direct_r <- function(
   out_obj = NULL,
+  harm_mat = NULL,
   solidity_vec = NULL,
   nb_h = 12L,
   min_h = 6L,
@@ -206,10 +213,16 @@ calibrate_harmonic_power_direct_r <- function(
   max_h <- max(min_h, as.integer(max_h))
   fb_h <- max(min_h, min(max_h, as.integer(if (is.null(nb_h) || is.na(nb_h)) 12L else nb_h)))
   coo_l <- if (is.list(out_obj) && !is.null(out_obj$coo)) out_obj$coo else if (is.list(out_obj)) out_obj else NULL
-  if (is.null(coo_l) || length(coo_l) == 0L) {
+  use_hm <- is.matrix(harm_mat) && nrow(harm_mat) > 0L && ncol(harm_mat) >= (4L * min_h)
+  if (!use_hm && (is.null(coo_l) || length(coo_l) == 0L)) {
     return(list(h_opt = fb_h, cum_pct = NA_real_, cum_detail_pct = NA_real_, power_by_h = NULL, cum_tot_by_h = NULL, cum_detail_by_h = NULL))
   }
-  n_tot <- length(coo_l)
+  hm_max <- if (use_hm) {
+    hn_m <- suppressWarnings(as.integer(gsub("[^0-9]", "", grep("^[ABCD][0-9]+$", colnames(harm_mat), value = TRUE))))
+    if (any(is.finite(hn_m))) min(max_h, max(hn_m, na.rm = TRUE)) else min(max_h, ncol(harm_mat) %/% 4L)
+  } else max_h
+  eff_hm <- use_hm && (hm_max >= max_h || is.null(coo_l))
+  n_tot <- if (eff_hm) nrow(harm_mat) else length(coo_l)
   sol <- if (!is.null(solidity_vec) && length(solidity_vec) == n_tot) {
     suppressWarnings(as.numeric(solidity_vec))
   } else if (is.list(out_obj) && !is.null(out_obj$fac) && ("solidity" %in% names(out_obj$fac))) {
@@ -229,17 +242,22 @@ calibrate_harmonic_power_direct_r <- function(
   tp <- if (is.null(target_power) || length(target_power) == 0L) 0.99 else suppressWarnings(as.numeric(target_power[1L]))
   thr_pct <- if (is.finite(tp) && tp <= 1.0) tp * 100.0 else if (is.finite(tp)) tp else 99.0
 
+  eval_sub <- function(idx_v) {
+    if (eff_hm) .eval_harmonic_power_from_mat_s03(harm_mat[idx_v, , drop = FALSE], max_h = hm_max)
+    else .eval_harmonic_power_subset_s03(coo_l[idx_v], max_h = max_h)
+  }
+
   pick_h_from_prof <- function(prof) {
     if (is.null(prof)) return(NULL)
     cv <- prof$cum_detail_by_h
     if (!any(is.finite(cv))) cv <- prof$cum_tot_by_h
     hit <- which(is.finite(cv) & (cv >= thr_pct))
-    h_pick <- if (length(hit) > 0L) hit[1L] else max_h
+    h_pick <- if (length(hit) > 0L) hit[1L] else length(cv)
     h_val <- max(min_h, min(max_h, as.integer(h_pick)))
     list(h_opt = h_val, cum_pct = as.numeric(prof$cum_tot_by_h[h_val]), cum_detail_pct = as.numeric(cv[h_val]))
   }
 
-  prof_all <- .eval_harmonic_power_subset_s03(coo_l[strat_idx], max_h = max_h)
+  prof_all <- eval_sub(strat_idx)
   res_all <- pick_h_from_prof(prof_all)
   if (is.null(res_all)) {
     return(list(h_opt = fb_h, cum_pct = NA_real_, cum_detail_pct = NA_real_, power_by_h = NULL, cum_tot_by_h = NULL, cum_detail_by_h = NULL))
@@ -252,7 +270,7 @@ calibrate_harmonic_power_direct_r <- function(
       ord_d <- dis_idx[order(sol[dis_idx])]
       dis_idx <- sort(ord_d[round(seq(1, length(ord_d), length.out = 80L))])
     }
-    prof_dis <- .eval_harmonic_power_subset_s03(coo_l[dis_idx], max_h = max_h)
+    prof_dis <- eval_sub(dis_idx)
     res_dis <- pick_h_from_prof(prof_dis)
     if (!is.null(res_dis) && res_dis$h_opt > h_opt) {
       h_opt <- res_dis$h_opt

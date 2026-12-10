@@ -8,13 +8,6 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   else if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) rm(".Random.seed", envir = .GlobalEnv)
 }
 
-.write_csv_safe <- function(df, path) {
-  if (is.null(path) || !nzchar(trimws(as.character(path)))) return(invisible(NULL))
-  if (exists("write_packera_csv_atomic", mode = "function")) return(write_packera_csv_atomic(df, path, use_dt = FALSE, na = ""))
-  dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
-  if (requireNamespace("readr", quietly = TRUE)) readr::write_csv(df, path, na = "") else utils::write.csv(df, path, row.names = FALSE)
-}
-
 .clean_dosage_matrix <- function(dos_mat, locus_weights = NULL) {
   X <- as.matrix(dos_mat); storage.mode(X) <- "numeric"
   m_all <- ncol(X)
@@ -163,7 +156,7 @@ select_admixture_k_cross_entropy <- function(dos_mat, d_mat = NULL, k_max = 8L, 
     Q_opt <- matrix(1.0, nrow = n, ncol = 1L, dimnames = list(rownames(X), "Ancestry_K1"))
     tbl <- data.frame(K = 1L, masked_cross_entropy = NA_real_, masked_rmse = NA_real_,
                       pam_silhouette = NA_real_, delta_ce_from_min = 0.0, is_selected_k = TRUE, stringsAsFactors = FALSE)
-    .write_csv_safe(tbl, out_csv)
+    if (!is.null(out_csv) && nzchar(trimws(as.character(out_csv)))) write_packera_csv_atomic(tbl, out_csv, use_dt = FALSE, na = "")
     return(list(best_k = 1L, Q_opt = Q_opt, table_df = tbl, selected_k_cross_entropy = NA_real_))
   }
   k_grid <- seq_len(max(1L, min(as.integer(k_max), n - 1L)))
@@ -199,33 +192,9 @@ select_admixture_k_cross_entropy <- function(dos_mat, d_mat = NULL, k_max = 8L, 
   tbl <- data.frame(K = as.integer(k_grid), masked_cross_entropy = round(ce_means, 6), masked_rmse = round(rmse_means, 6),
                     pam_silhouette = round(sils, 4), delta_ce_from_min = round(ce_means - min_ce, 6),
                     is_selected_k = (k_grid == as.integer(best_k)), stringsAsFactors = FALSE)
-  .write_csv_safe(tbl, out_csv)
+  if (!is.null(out_csv) && nzchar(trimws(as.character(out_csv)))) write_packera_csv_atomic(tbl, out_csv, use_dt = FALSE, na = "")
   list(best_k = as.integer(best_k), Q_opt = Q_opt, table_df = tbl,
        selected_k_cross_entropy = as.numeric(ce_means[which(k_grid == as.integer(best_k))[1L]]))
-}
-
-evaluate_q_reconstruction_ce <- function(dos_mat, q_mat, n_folds = 5L, seed = 202611L, locus_weights = NULL) {
-  had_seed <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
-  old_seed <- if (had_seed) get(".Random.seed", envir = .GlobalEnv, inherits = FALSE) else NULL
-  on.exit(.restore_rng_state(had_seed, old_seed), add = TRUE); set.seed(as.integer(seed))
-  X <- .clean_dosage_matrix(dos_mat, locus_weights = locus_weights); Q <- as.matrix(q_mat); storage.mode(Q) <- "numeric"
-  w_vec <- attr(X, "locus_weights"); if (is.null(w_vec) || length(w_vec) != ncol(X)) w_vec <- rep(1.0, ncol(X))
-  if (!is.null(rownames(X)) && !is.null(rownames(Q)) && all(rownames(X) %in% rownames(Q))) Q <- Q[rownames(X), , drop = FALSE]
-  if (nrow(X) < 3L || ncol(X) < 2L || nrow(Q) != nrow(X) || ncol(Q) < 1L) return(NA_real_)
-  Q[!is.finite(Q)] <- 0.0; Q <- .simplex_rows(Q)
-  folds <- .build_speckled_folds(X, n_folds = n_folds); reg_k <- 1e-4 * diag(ncol(Q)); ce_f <- rep(NA_real_, length(folds))
-  n_x <- nrow(X)
-  for (f in seq_along(folds)) {
-    m_idx <- folds[[f]]; if (length(m_idx) == 0L) next
-    X_tr <- X; X_tr[m_idx] <- NA_real_; X_imp <- .impute_col_means(X_tr)$X_imp
-    F_fit <- tryCatch(solve(crossprod(Q) + reg_k, crossprod(Q, X_imp)), error = function(e) NULL)
-    if (is.null(F_fit)) next
-    F_fit[] <- pmin(pmax(as.numeric(F_fit), 1e-4), 1.0 - 1e-4)
-    P_hat <- pmin(pmax((Q %*% F_fit)[m_idx], 1e-5), 1.0 - 1e-5); x_obs <- X[m_idx]
-    w_m <- w_vec[((m_idx - 1L) %/% n_x) + 1L]; sw <- sum(w_m); if (!is.finite(sw) || sw <= 0.0) { w_m[] <- 1.0; sw <- length(w_m) }
-    ce_f[f] <- -sum(w_m * (x_obs * log(P_hat) + (1.0 - x_obs) * log(1.0 - P_hat))) / sw
-  }
-  if (any(is.finite(ce_f))) mean(ce_f, na.rm = TRUE) else NA_real_
 }
 
 estimate_ledoit_wolf_lambda <- function(X_centered) {
@@ -371,6 +340,6 @@ evaluate_ml_tree_model_and_support <- function(raw_geno_dir, tree_obj, pass_df, 
   sum_df$best_tree_model <- rep(best_model, nrow(sum_df))
   sum_df$mean_clade_bootstrap <- rep(mean_boot, nrow(sum_df))
   sum_df$rf_dist_public_backbone <- rep(rf_dist, nrow(sum_df))
-  if (!is.null(out_dir) && nzchar(trimws(as.character(out_dir)))) .write_csv_safe(sum_df, file.path(out_dir, "genomic_clade_cohesion_summary.csv"))
+  if (!is.null(out_dir) && nzchar(trimws(as.character(out_dir)))) write_packera_csv_atomic(sum_df, file.path(out_dir, "genomic_clade_cohesion_summary.csv"), use_dt = FALSE, na = "")
   sum_df
 }

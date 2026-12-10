@@ -71,15 +71,8 @@ _US_STATE_TO_ABBR: Dict[str, str] = {
     "PRINCE EDWARD ISLAND": "PE", "QUEBEC": "QC", "SASKATCHEWAN": "SK", "YUKON": "YT",
 }
 
-def _clean_str(val: Any) -> str:
-    """Normalize Darwin Core scalars to single-spaced text; map null markers to ''."""
-    if val is None or (isinstance(val, float) and math.isnan(val)): return ""
-    if pd is not None:
-        try:
-            if pd.isna(val): return ""
-        except (TypeError, ValueError): pass
-    s = re.sub(r"\s+", " ", str(val).strip())
-    return "" if s.lower() in {"none", "nan", "null", "na", "n/a"} else s
+from scripts.core.io_utils import clean_scalar_text as _clean_str
+
 
 def _has_author_hypothesis_match(text: Any) -> bool:
     """Return True if `text` matches study author J. Brandon Fuller (`Tier_1b_Author_Hypothesis`)."""

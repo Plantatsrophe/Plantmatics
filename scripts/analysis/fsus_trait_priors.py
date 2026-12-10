@@ -108,7 +108,6 @@ FIELD_READABLE_TRAIT_NAMES: Dict[str, str] = {
     "corymb_span_mm": "corymb width (cm)",
     "corymb_peduncle_spacing_mm": "peduncle spacing (mm)",
     "involucre_height_mm": "involucre height (mm)",
-    "involucre_width_mm": "involucre width (mm)",
     "stolon_bridge_score": "creeping stolon habit",
     "root_spread_ar": "caudex and rhizome spread",
     "heteroblasty_ect_distance": "abruptness of basal-to-cauline leaf dimorphism",

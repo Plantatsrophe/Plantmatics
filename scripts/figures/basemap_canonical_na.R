@@ -236,7 +236,3 @@ attach_continental_locator_inset_gg <- function(p_main, frame_info, target_crs =
     )
   p_main + patchwork::inset_element(p_in, left = 0.015, bottom = 0.72, right = 0.27, top = 0.985, align_to = "panel")
 }
-
-build_us_canada_basemap_layers <- function(lon_vec = c(-96.0, -75.0), lat_vec = c(30.0, 44.0), target_crs = 5070L, geographic_scope = "auto") {
-  build_na_projected_basemap_gg(lon_vec = lon_vec, lat_vec = lat_vec, target_crs = target_crs, geographic_scope = geographic_scope)
-}

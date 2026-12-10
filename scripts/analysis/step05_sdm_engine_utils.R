@@ -300,8 +300,8 @@ compute_continuous_boyce_index <- function(suitability_all, suitability_pres, n_
   lon_rng <- if (sum(ok_ll) >= 20L) as.numeric(stats::quantile(lon_v[ok_ll], probs = c(0.005, 0.995), na.rm = TRUE)) else range(lon_v[ok_ll], na.rm = TRUE)
   lat_rng <- if (sum(ok_ll) >= 20L) as.numeric(stats::quantile(lat_v[ok_ll], probs = c(0.005, 0.995), na.rm = TRUE)) else range(lat_v[ok_ll], na.rm = TRUE)
   pad_x <- max(0.75, 0.10 * diff(lon_rng)); pad_y <- max(0.75, 0.10 * diff(lat_rng)); med_lat <- stats::median(lat_v[ok_ll], na.rm = TRUE)
-  xmin <- max(-168.0, lon_rng[1] - pad_x); xmax <- min(-50.0, lon_rng[2] + pad_x)
-  ymin <- max(if (is.finite(med_lat) && med_lat >= 28.0) 24.5 else 14.0, lat_rng[1] - pad_y); ymax <- min(72.0, lat_rng[2] + pad_y)
+  xmin <- max(-168.0, floor((lon_rng[1] - pad_x) * 4.0) / 4.0); xmax <- min(-50.0, ceiling((lon_rng[2] + pad_x) * 4.0) / 4.0)
+  ymin <- max(if (is.finite(med_lat) && med_lat >= 28.0) 24.5 else 14.0, floor((lat_rng[1] - pad_y) * 4.0) / 4.0); ymax <- min(72.0, ceiling((lat_rng[2] + pad_y) * 4.0) / 4.0)
   if (xmax - xmin < 1.0) { xmin <- xmin - 0.75; xmax <- xmax + 0.75 }; if (ymax - ymin < 1.0) { ymin <- ymin - 0.75; ymax <- ymax + 0.75 }
 
   if (is.null(ncols) || !is.finite(ncols)) ncols <- if (isTRUE(demo)) 110L else min(480L, max(180L, as.integer(ceiling((xmax - xmin) / 0.03))))

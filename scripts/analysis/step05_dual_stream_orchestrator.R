@@ -17,17 +17,11 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 #   Pure POSIX ERE compliant (zero Perl escapes).
 # ==============================================================================
 
-.s05_ds_source <- function(fname, sym) {
-  if (exists(sym, mode = "function")) return(invisible(TRUE))
-  for (p in c(file.path("scripts", "analysis", fname), file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), fname))) {
-    if (!is.na(p) && nzchar(p) && file.exists(p)) { source(p); return(invisible(TRUE)) }
-  }
-  invisible(FALSE)
-}
-.s05_ds_source("edaphic_uncertainty_disk_utils.R", "enrich_na_substrate_and_disk_features")
-.s05_ds_source("step05_nunes_pearson_null.R", "run_nunes_pearson_biogeographic_null")
-.s05_ds_source("step05_spatial_edaphic_mixture.R", "discover_spatial_edaphic_mixture")
-.s05_ds_source("step05_famd_ecotype_utils.R", "discover_sector_stratified_ecotypes")
+if (!exists("packera_source_once", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
+packera_source_once("scripts/analysis/edaphic_uncertainty_disk_utils.R", "enrich_na_substrate_and_disk_features", optional = TRUE)
+packera_source_once("scripts/analysis/step05_nunes_pearson_null.R", "run_nunes_pearson_biogeographic_null", optional = TRUE)
+packera_source_once("scripts/analysis/step05_spatial_edaphic_mixture.R", "discover_spatial_edaphic_mixture", optional = TRUE)
+packera_source_once("scripts/analysis/step05_famd_ecotype_utils.R", "discover_sector_stratified_ecotypes", optional = TRUE)
 
 .ds_extract_substrate_matrix <- function(df) {
   d <- as.data.frame(df, stringsAsFactors = FALSE)

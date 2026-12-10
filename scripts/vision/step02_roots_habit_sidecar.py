@@ -93,12 +93,13 @@ def _to_norm_tensor(bgr: np.ndarray, size: int = 224) -> np.ndarray:
     return ((rgb.astype(np.float32).transpose(2, 0, 1) / 255.0) - _IMAGENET_MEAN) / _IMAGENET_STD
 
 
-def _run_dihedral_tta_ort(sess: Any, xw: np.ndarray, xc: np.ndarray) -> np.ndarray:
+def _run_dihedral_tta_ort(sess: Any, xa: np.ndarray, xb: np.ndarray, keys: Tuple[str, str] = ("wide", "closeup")) -> np.ndarray:
     """Exact 4x dihedral TTA (`id`, `hflip`, `vflip`, `rot180`) in batched ORT inference."""
-    l0 = sess.run(None, {"wide": xw, "closeup": xc})[0]
-    l1 = sess.run(None, {"wide": xw[:, :, :, ::-1].copy(), "closeup": xc[:, :, :, ::-1].copy()})[0]
-    l2 = sess.run(None, {"wide": xw[:, :, ::-1, :].copy(), "closeup": xc[:, :, ::-1, :].copy()})[0]
-    l3 = sess.run(None, {"wide": xw[:, :, ::-1, ::-1].copy(), "closeup": xc[:, :, ::-1, ::-1].copy()})[0]
+    ka, kb = keys
+    l0 = sess.run(None, {ka: xa, kb: xb})[0]
+    l1 = sess.run(None, {ka: xa[:, :, :, ::-1].copy(), kb: xb[:, :, :, ::-1].copy()})[0]
+    l2 = sess.run(None, {ka: xa[:, :, ::-1, :].copy(), kb: xb[:, :, ::-1, :].copy()})[0]
+    l3 = sess.run(None, {ka: xa[:, :, ::-1, ::-1].copy(), kb: xb[:, :, ::-1, ::-1].copy()})[0]
     return 0.25 * (l0 + l1 + l2 + l3)
 
 

@@ -9,7 +9,7 @@ Description: Retrieves public Packera sequences, phylogenomic trees, PhyTop
 
 from __future__ import annotations
 
-import argparse, csv, gzip, importlib, json, os, re, shutil, sys, tempfile, threading, time
+import argparse, csv, importlib, json, os, re, sys, tempfile, threading, time
 import urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path

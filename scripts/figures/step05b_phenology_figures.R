@@ -6,14 +6,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # median Delta-DOY residual strips using locked monograph or EPA ecoregion keys.
 # Pure POSIX ERE; strictly 300-DPI PNG-only.
 
-.theme_open_05b <- function(base_size = 10.8) {
-  theme_packera_pub(base_size = base_size) + ggplot2::theme(
-    panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55),
-    panel.grid.major = ggplot2::element_line(color = "#E2E8F0", linetype = "dotted", linewidth = 0.45), panel.grid.minor = ggplot2::element_blank(),
-    plot.title = ggplot2::element_text(face = "bold", size = base_size + 0.5, color = "#0F172A", margin = ggplot2::margin(b = 2)),
-    plot.subtitle = ggplot2::element_text(size = base_size - 1.8, color = "#475569", lineheight = 1.14, margin = ggplot2::margin(b = 5))
-  )
-}
+.theme_open_05b <- function(base_size = 10.8) theme_packera_open(base_size = base_size)
 
 .resolve_05b_groups_and_styles <- function(sub_p) {
   sp_raw <- resolve_plot_group_labels(sub_p)
@@ -56,24 +49,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   list(group_vec = sp_raw, active = act_fb, pal = pal_fb, shp = shp_fb, is_focal = TRUE, focal_sp = focal_sp, leg_title = "Focal Taxon", is_sp_grp = TRUE)
 }
 
-.add_repel_05b <- function(p, cent_df, pal_map, is_species = TRUE) {
-  if (is.null(cent_df) || nrow(cent_df) < 2L) return(p)
-  use_pm <- isTRUE(is_species) && exists("format_icn_repel_plotmath_vec", mode = "function")
-  lbl_clean <- if (use_pm) format_icn_repel_plotmath_vec(cent_df$lbl, bold_all = FALSE) else gsub("_", " ", cent_df$lbl)
-  rep_df <- data.frame(rx = cent_df$cx, ry = cent_df$cy, rlbl = lbl_clean, rcol = as.character(pal_map[cent_df$group]), stringsAsFactors = FALSE)
-  rep_df$rcol[is.na(rep_df$rcol)] <- "#475569"
-  if (requireNamespace("ggrepel", quietly = TRUE)) {
-    return(p + ggrepel::geom_label_repel(
-      data = rep_df, mapping = ggplot2::aes(x = .data$rx, y = .data$ry, label = .data$rlbl),
-      color = "#0F172A", fill = grDevices::adjustcolor("white", alpha.f = 0.90),
-      segment.color = rep_df$rcol, segment.size = 0.45, size = 3.00, parse = use_pm,
-      label.size = 0.25, label.padding = grid::unit(0.14, "lines"),
-      box.padding = 0.36, point.padding = 0.22, force = 2.6, max.overlaps = Inf,
-      min.segment.length = 0.08, seed = 42L, show.legend = FALSE, inherit.aes = FALSE
-    ))
-  }
-  p
-}
+.add_repel_05b <- function(p, cent_df, pal_map, is_species = TRUE) add_packera_centroid_repel(p, cent_df, pal_map, is_species = is_species, label_size = 0.25, box_pad = 0.36, point_pad = 0.22, force = 2.6)
 
 .doy_month_axis_05b <- function(doy_vals) {
   m_doy <- c(1, 32, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335)

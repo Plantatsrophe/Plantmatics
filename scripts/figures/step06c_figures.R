@@ -26,14 +26,7 @@ for (.p6c in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R")) {
 .asinh_d_06c <- function(x) asinh(x / 4.0)
 .asinh_ll_06c <- function(x) asinh(x / 5.0)
 
-.theme_open_06c <- function(base_size = 10.6) {
-  theme_packera_pub(base_size = base_size) + ggplot2::theme(
-    panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55),
-    panel.grid.major = ggplot2::element_line(color = "#E2E8F0", linetype = "dotted", linewidth = 0.45), panel.grid.minor = ggplot2::element_blank(),
-    plot.title = ggplot2::element_text(face = "bold", size = base_size + 0.5, color = "#0F172A", margin = ggplot2::margin(b = 2)),
-    plot.subtitle = ggplot2::element_text(size = base_size - 1.8, color = "#475569", lineheight = 1.14, margin = ggplot2::margin(b = 5))
-  )
-}
+.theme_open_06c <- function(base_size = 10.6) theme_packera_open(base_size = base_size)
 
 .fixed_styles_06c <- function(tx_vec) {
   u <- sort(unique(as.character(tx_vec[!is.na(tx_vec) & nzchar(trimws(as.character(tx_vec)))])))

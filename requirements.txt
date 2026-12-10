@@ -1,3 +1,10 @@
+# ==============================================================================
+# Plantmatics Primary Orchestration Environment (.venv, Python >= 3.10)
+# Validated on Python 3.12.14. Note: LeafMachine3 computer vision dependencies
+# live in an isolated virtual environment (`LeafMachine3/.venv`, provisioned by
+# `./setup_leafmachine3.sh`) and are intentionally separated from `.venv`.
+# ==============================================================================
+
 aiohappyeyeballs==2.7.1
 aiohttp==3.14.3
 aiosignal==1.4.0
@@ -9,7 +16,6 @@ charset-normalizer==3.5.1
 click==8.5.0
 contourpy==1.3.3
 cycler==1.2.1
-duckdb>=1.0.0
 fonttools==4.63.0
 frozenlist==1.8.0
 geojson-rewind==1.2.1
@@ -41,3 +47,10 @@ typing-extensions==4.16.0
 url-normalize==3.0.0
 urllib3==2.7.0
 yarl==1.24.5
+
+# Optional `.venv` packages (uncomment as needed):
+# onnxruntime-gpu==1.31.1   # Optional GPU ONNX sidecar scoring inside `.venv` (or `onnxruntime` CPU)
+# hhsd==1.1.0               # Optional Step 06 MSC-M hierarchical coalescent helper
+# duckdb>=1.0.0             # Optional analytics engine for large local CSV queries
+# h5py>=3.10.0              # Optional `.h5` ECT inspection outside `LeafMachine3/.venv`
+# pyproj>=3.6.0             # Optional geodesic/CRS helper outside pure-NumPy Albers projection

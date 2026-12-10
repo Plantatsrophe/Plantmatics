@@ -79,12 +79,7 @@ LEDGER_COLUMNS: Tuple[str, ...] = (
 
 NA_TOKENS: Set[str] = {"", "NA", "NAN", "NONE", "NULL"}
 
-
-def _clean_str(val: Any) -> str:
-    if val is None or (isinstance(val, float) and math.isnan(val)):
-        return ""
-    s = str(val).strip()
-    return "" if s.upper() in NA_TOKENS else s
+from scripts.core.io_utils import clean_scalar_text as _clean_str
 
 
 def _norm_pid(val: Any) -> int:

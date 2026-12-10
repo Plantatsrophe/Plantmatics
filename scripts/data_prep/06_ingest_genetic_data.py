@@ -12,7 +12,7 @@ Description:
 
 from __future__ import annotations
 
-import argparse, hashlib, json, pickle, sqlite3, sys, tempfile, threading
+import argparse, hashlib, json, os, pickle, sys, tempfile, threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -24,37 +24,29 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from scripts.core.config import resolve_genomics_config, resolve_max_workers
 from scripts.core.db import get_db_connection, upsert_genomic_samples
+from scripts.core.io_utils import safe_finite_float as _opt_float_val
 from scripts.core.logger import setup_logging
 from scripts.core.step01_novel_entity_utils import resolve_novel_population_override
 from scripts.core.step01_novel_query_utils import load_user_query_vouchers
 from scripts.data_prep.step06_public_cohort_ingestor import has_valid_public_genomic_records, resolve_and_stage_dynamic_genomic_cohort
 from scripts.data_prep.step06_ploidy_hdplot_utils import (
-    _CYTO_TO_PLOIDY, _compute_eb_polyrad_dosage, _em_nquire_component, _evaluate_hdplot_loci,
-    _fit_nquire_em_models, _infer_sample_cytotype, _load_paraloss1272_catalog, _lookup_paraloss1272_locus,
+    _CYTO_TO_PLOIDY, _compute_eb_polyrad_dosage, _evaluate_hdplot_loci,
+    _fit_nquire_em_models, _infer_sample_cytotype, _load_paraloss1272_catalog,  # noqa: F401
 )
 from scripts.data_prep.step06_sample_metadata_utils import (
-    ALIGNMENT_SUFFIXES, DOSAGE_HINTS, OUTGROUP_CODE_TO_TAXON, PAC_CODE_TO_TAXON, TREE_PREFIXES, TREE_SUFFIXES, VARIANT_SUFFIXES,
-    StagedGenomicAssets, _NON_TYPE_STATUS_TOKENS, _canonical_taxon_equiv_key, _normalize_event_date_part, _normalize_exsiccatae_key,
+    StagedGenomicAssets, _NON_TYPE_STATUS_TOKENS, _canonical_taxon_equiv_key, _normalize_event_date_part,  # noqa: F401
     _parse_field_metadata, _parse_key_samples, _parse_stats_file, _safe_text, clean_sample_id, discover_genomic_inputs,
-    evaluate_step06_sample_coordinates, normalize_taxon_name, parse_sample_code, sanitize_step06_sample_coordinates, strip_smart_quotes,
+    evaluate_step06_sample_coordinates, normalize_taxon_name, parse_sample_code, sanitize_step06_sample_coordinates,
 )
 from scripts.data_prep.step06_vcf_dosage_utils import (
-    _extract_cell_depths, _load_organellar_metadata, _parse_dosage_table, _parse_vcf_with_depths, align_vcf_depths_to_dosage_grid,
+    _extract_cell_depths, _load_organellar_metadata, _parse_dosage_table, _parse_vcf_with_depths, align_vcf_depths_to_dosage_grid,  # noqa: F401
 )
 from scripts.data_prep.step06_voucher_linker_utils import (
-    _build_exsiccatae_index, _coerce_flag_int, _extract_meta_exsiccatae_keys, _link_sample_to_voucher, _load_db_cytology_priors,
+    _build_exsiccatae_index, _coerce_flag_int, _extract_meta_exsiccatae_keys, _link_sample_to_voucher, _load_db_cytology_priors,  # noqa: F401
     _load_db_vouchers, _match_field_record, _normalize_exsiccatae_lookup_key, _parse_int_ploidy,
 )
 
 logger = setup_logging(name="plantmatics.genomics.ingest")
-
-
-def _opt_float_val(val: Any) -> Optional[float]:
-    if val is None or isinstance(val, bool): return None
-    try:
-        return f if np.isfinite(f := float(val)) else None
-    except (TypeError, ValueError):
-        return None
 
 
 def _resolve_sample_record(
@@ -207,12 +199,9 @@ def _resolve_sample_record(
         "n_called_loci": n_called, "missing_genotype_rate": miss_rate, "observed_het": obs_het,
         "geno_quality_pass": 1 if qc_pass else 0, "linkage_tier": link.get("linkage_tier"),
         "hdplot_retained_loci": 0, "inferred_cytotype": (u_meta or {}).get("inferred_cytotype") or inf_cyto,
-        "nquire_delta_logl": nq_delta,
-        "plastid_clade": (u_meta or {}).get("plastid_clade") or org.get("plastid_clade"),
-        "its_ribotype": (u_meta or {}).get("its_ribotype") or org.get("its_ribotype"),
-        "cytonuclear_discordant": org.get("cytonuclear_discordant"),
-        "public_plastome_match": org.get("public_plastome_match"),
-        "public_its_match": org.get("public_its_match"),
+        "nquire_delta_logl": nq_delta, "plastid_clade": (u_meta or {}).get("plastid_clade") or org.get("plastid_clade"),
+        "its_ribotype": (u_meta or {}).get("its_ribotype") or org.get("its_ribotype"), "cytonuclear_discordant": org.get("cytonuclear_discordant"),
+        "public_plastome_match": org.get("public_plastome_match"), "public_its_match": org.get("public_its_match"),
         "waxy_lineage_match": org.get("waxy_lineage_match"),
     }
     return rec, fb_ploidy
@@ -236,15 +225,11 @@ def _global_vcf_cache_path(
 ) -> Optional[Path]:
     uq_csv_p = PROJECT_ROOT / "data" / "taxonomy" / "user_query_vouchers.csv"
     sig_files = [*assets.variant_files[:1], *assets.dosage_files[:1], *assets.stats_files, *assets.key_files, *assets.metadata_csvs, *assets.organellar_files, *([uq_csv_p] if uq_csv_p.is_file() else [])]
-    if not (assets.variant_files or assets.dosage_files):
-        return None
+    if not (assets.variant_files or assets.dosage_files): return None
     h = hashlib.sha256()
     for p in sig_files:
-        try:
-            st = p.stat()
-            h.update(f"{p.resolve()}|{st.st_mtime_ns}|{st.st_size}|".encode("utf-8"))
-        except OSError:
-            return None
+        try: st = p.stat(); h.update(f"{p.resolve()}|{st.st_mtime_ns}|{st.st_size}|".encode("utf-8"))
+        except OSError: return None
     v_sig = "|".join(f"{v.get('catalogNumber','')}:{v.get('species_standardized','')}:{v.get('is_centroid_or_inst_coord','')}:{v.get('coord_quarantine_reason','')}:{v.get('concept_synonymy_status','')}:{v.get('is_open_or_hybrid_concept','')}:{v.get('type_status','')}:{v.get('typified_basionym','')}:{v.get('coordinateUncertainty','')}" for v in vouchers[:200])
     h.update(f"step06_v8|{min_hq_reads}|{max_missing_rate}|{paralog_ho_threshold}|{hdplot_d_threshold}|{len(vouchers)}|{len(db_priors.get('by_taxon', {}))}|{v_sig}".encode("utf-8"))
     return ((PROJECT_ROOT / "data" / ".pipeline_cache" / "genomics_supermatrix") if str(sig_files[0].resolve()).startswith(str((PROJECT_ROOT / "data").resolve())) else (Path(tempfile.gettempdir()) / "plantmatics_step06_vcf_cache")) / f"vcf_{h.hexdigest()[:24]}.pkl"
@@ -272,37 +257,32 @@ def run_genomic_ingestion(
         logger.info("No active genomic payloads found in %s; skipping genomic ingestion (no-op).", genomics_dir)
         return {"status": "skipped_empty", "n_samples_total": 0, "n_samples_pass": 0, "n_loci_raw": 0, "n_loci_retained": 0}
 
-    conn: Optional[sqlite3.Connection] = None
-    vouchers: List[Dict[str, Any]] = []
-    db_priors = _load_db_cytology_priors(None)
+    db_arg, vouchers, db_priors, existing_gs_ids = (str(db_path) if db_path else None), [], _load_db_cytology_priors(None), None
     try:
-        conn = get_db_connection(db_path=str(db_path) if db_path else None, read_only=demo, demo=False, init_schema=(not demo), workspace_root=PROJECT_ROOT)
-        vouchers = _load_db_vouchers(conn)
-        db_priors = _load_db_cytology_priors(conn)
+        ro_c = get_db_connection(db_path=db_arg, read_only=True, demo=False, init_schema=False, workspace_root=PROJECT_ROOT)
+        try:
+            vouchers, db_priors = _load_db_vouchers(ro_c), _load_db_cytology_priors(ro_c)
+            if ro_c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='genomic_samples'").fetchone():
+                existing_gs_ids = {str(r[0]).strip() for r in ro_c.execute("SELECT genetic_sample_id FROM genomic_samples").fetchall() if r[0]}
+        finally: ro_c.close()
     except Exception as exc:
         logger.warning("SQLite voucher lookup unavailable (%s); continuing with standalone linking.", exc)
         vouchers, db_priors = [], _load_db_cytology_priors(None)
 
     out_dir.mkdir(parents=True, exist_ok=True)
     dosage_out_path, hdplot_out_path, weights_out_path = out_dir / "allele_dosage_matrix.tsv", out_dir / "hdplot_locus_diagnostics.tsv", out_dir / "locus_weights.tsv"
-    exsiccatae_index = _build_exsiccatae_index(vouchers)
-    records: List[Dict[str, Any]] = []
-    dos_df: Optional[pd.DataFrame] = None
-    n_loci_raw, n_loci_retained = 0, 0
+    exsiccatae_index, records, dos_df, n_loci_raw, n_loci_retained = _build_exsiccatae_index(vouchers), [], None, 0, 0
     cache_p = _global_vcf_cache_path(assets, vouchers, db_priors, min_hq_reads, max_missing_rate, paralog_ho_threshold, hdplot_d_threshold) if assets.has_genetic_payload else None
     loaded_cache = False
     if cache_p is not None and cache_p.is_file():
         try:
-            with cache_p.open("rb") as fh:
-                c_obj = pickle.load(fh)
-            records = [dict(r) for r in c_obj["records"]]
-            dos_df, hd_df, weights_df = c_obj["dos_df"], c_obj["hd_df"], c_obj["weights_df"]
+            with cache_p.open("rb") as fh: c_obj = pickle.load(fh)
+            records, dos_df, hd_df, weights_df = [dict(r) for r in c_obj["records"]], c_obj["dos_df"], c_obj["hd_df"], c_obj["weights_df"]
             n_loci_raw, n_loci_retained = int(c_obj["n_loci_raw"]), int(c_obj["n_loci_retained"])
             if hd_df is not None: hd_df.to_csv(hdplot_out_path, sep="\t", index=False, na_rep="NA")
             if weights_df is not None: weights_df.to_csv(weights_out_path, sep="\t", index=False, na_rep="NA")
             loaded_cache = True
-        except Exception:
-            loaded_cache = False
+        except Exception: loaded_cache = False
 
     if not loaded_cache and assets.has_genetic_payload:
         field_rows, direct_user_meta = _parse_field_metadata(assets.metadata_csvs)
@@ -420,10 +400,11 @@ def run_genomic_ingestion(
         if cache_p is not None and not demo:
             try:
                 cache_p.parent.mkdir(parents=True, exist_ok=True)
-                with cache_p.open("wb") as fh:
+                tmp_cp = cache_p.with_name(f"{cache_p.name}.{os.getpid()}.tmp")
+                with tmp_cp.open("wb") as fh:
                     pickle.dump({"records": records, "dos_df": dos_df, "hd_df": hd_df, "weights_df": weights_df, "n_loci_raw": n_loci_raw, "n_loci_retained": n_loci_retained}, fh)
-            except Exception:
-                pass
+                os.replace(tmp_cp, cache_p)
+            except Exception: pass
 
     active_tier = "Tier_1_NextRAD_PopGen"
     tier_manifest_path: Optional[Path] = None
@@ -459,10 +440,14 @@ def run_genomic_ingestion(
         "n_loci_raw": n_loci_raw, "n_loci_retained": n_loci_retained,
     }
     (out_dir / "genomic_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    if conn is not None:
+    rec_sids = {str(r.get("genetic_sample_id") or "").strip() for r in records if r.get("genetic_sample_id")}
+    need_upsert = (not demo) and bool(records) and (not loaded_cache or existing_gs_ids is None or not rec_sids.issubset(existing_gs_ids))
+    if need_upsert:
         try:
-            if not demo and records: upsert_genomic_samples(conn, records, preserve_existing_on_null=True)
-        finally: conn.close()
+            w_conn = get_db_connection(db_path=db_arg, read_only=False, demo=False, init_schema=(existing_gs_ids is None), workspace_root=PROJECT_ROOT)
+            try: upsert_genomic_samples(w_conn, records, preserve_existing_on_null=True)
+            finally: w_conn.close()
+        except Exception as exc: logger.warning("SQLite genomic upsert note: %s", exc)
     logger.info("Ingested %d genomic samples (%d QC-passing, %d/%d singleton loci retained after HDplot H<=%.2f, |D|<=%.1f).", manifest["n_samples_total"], manifest["n_samples_pass"], n_loci_retained, n_loci_raw, paralog_ho_threshold, hdplot_d_threshold)
     return {"status": "ingested", **manifest}
 

@@ -58,17 +58,19 @@ export_spatial_rf_figures <- function(df, srf_res, niche_res, out_path, pheno_re
   }
   K_u <- matrix(exp(-(dkm^2) / (2.0 * (25.0^2))) + 0.35 * exp(-(dkm^2) / (2.0 * (75.0^2))), nrow = n_u, ncol = n_u); diag(K_u) <- 1.35; list(u_keys = u_keys, K_u = K_u)
 }
-.sdm_map_coords_to_kern <- function(coords_mat, kern_cache) {
+.sdm_map_coords_to_kern <- function(coords_mat, kern_cache, p_vec = NULL) {
   if (is.null(kern_cache) || is.null(coords_mat) || nrow(coords_mat) == 0L) return(NULL)
   lons <- suppressWarnings(as.numeric(coords_mat[, 1L])); lats <- suppressWarnings(as.numeric(coords_mat[, 2L]))
   ok <- is.finite(lats) & is.finite(lons) & (abs(lats) <= 90.0) & (abs(lons) <= 180.0) & !(abs(lats) < 1e-6 & abs(lons) < 1e-6)
   uid <- rep(NA_integer_, length(lons)); if (any(ok)) uid[ok] <- match(paste((lats[ok] * (pi / 180.0)) + 0.0, (lons[ok] * (pi / 180.0)) + 0.0, sep = "_"), kern_cache$u_keys)
-  if (any(ok & is.na(uid))) NULL else uid
+  chk <- if (!is.null(p_vec) && length(p_vec) == length(lons) && sum(p_vec == 0L) > 2000L) (ok & p_vec == 1L) else ok
+  if (any(chk & is.na(uid))) NULL else uid
 }
 .sdm_compute_fold_spatial_weights <- function(coords_tr, p_tr, w_base, kern_cache = NULL, u_id_tr = NULL) {
   n_tr <- length(p_tr); w_out <- as.numeric(w_base); w_out[!is.finite(w_out) | w_out <= 0.0] <- 1.0
   if (n_tr < 3L || !exists("compute_spatial_balance_weights", mode = "function")) return(w_out)
-  if (!is.null(kern_cache) && !is.null(u_id_tr) && length(u_id_tr) == n_tr) {
+  use_kc <- !is.null(kern_cache) && !is.null(u_id_tr) && length(u_id_tr) == n_tr && (sum(p_tr == 0L) > 2000L || !any(is.na(u_id_tr[p_tr == 0L])))
+  if (use_kc) {
     sb_w <- rep(1.0, n_tr)
     for (cls in if (sum(p_tr == 0L) > 2000L) c(1L) else c(1L, 0L)) {
       sp_pos <- which(p_tr == cls); geo_pos <- sp_pos[!is.na(u_id_tr[sp_pos])]; if (length(geo_pos) < 2L) next
@@ -240,7 +242,7 @@ fit_and_project_maxent_sdm_maps <- function(
   }
 
   # Pure accessible-M IPP quadrature up to 10,000 points (target-group effort handled separately as spatial bias offset/covariate)
-  set.seed(42); bg_pool_df <- NULL
+  set.seed(42); bg_pool_df <- NULL; ev_all_bg <- NULL
   if (!is.null(env_stack) && requireNamespace("terra", quietly = TRUE)) {
     ev_all_bg <- as.data.frame(terra::values(env_stack)); colnames(ev_all_bg) <- names(env_stack)
     ok_m <- which(stats::complete.cases(ev_all_bg[, kept_vars, drop = FALSE]))
@@ -250,9 +252,9 @@ fit_and_project_maxent_sdm_maps <- function(
         ok_m2 <- tryCatch({
           old_s2 <- sf::sf_use_s2(FALSE); on.exit(sf::sf_use_s2(old_s2), add = TRUE)
           pts_e <- sf::st_as_sf(df_raw[elig_coord_only, c("longitude", "latitude"), drop = FALSE], coords = c("longitude", "latitude"), crs = 4326L)
-          oi <- unique(unlist(sf::st_intersects(pts_e, epa_m)))
+          oi <- unique(unlist(suppressMessages(sf::st_intersects(pts_e, epa_m))))
           if (length(oi) > 0L) {
-            hull_buf <- sf::st_buffer(sf::st_convex_hull(sf::st_union(pts_e)), dist = 1.35)
+            hull_buf <- sf::st_transform(sf::st_buffer(sf::st_convex_hull(sf::st_union(sf::st_transform(pts_e, 5070L))), dist = 150000.0), 4326L)
             in_epa <- !is.na(terra::values(terra::rasterize(terra::vect(sf::st_geometry(epa_m[oi, , drop = FALSE])), env_stack[[1L]]))[ok_m, 1L])
             in_hull <- !is.na(terra::values(terra::rasterize(terra::vect(hull_buf), env_stack[[1L]]))[ok_m, 1L])
             in_m <- if (any(in_epa & in_hull)) (in_epa & in_hull) else in_epa
@@ -279,7 +281,7 @@ fit_and_project_maxent_sdm_maps <- function(
   allow_tg_effort <- !isTRUE(is_intra) && (n_species_sdm >= 2L)
   tg_effort_coords <- as.matrix(df_raw[elig_coord_only, c("longitude", "latitude"), drop = FALSE])
   bg_dens_shared <- if (allow_tg_effort && !is.null(bg_pool_df) && nrow(bg_pool_df) >= 20L && nrow(tg_effort_coords) >= 50L) .sdm_log_effort_offset(as.matrix(bg_pool_df[, c("longitude", "latitude"), drop = FALSE]), tg_effort_coords, raw_density = TRUE) else NULL
-  sdm_kern_cache <- if (nrow(tg_effort_coords) <= 3000L && is.null(bg_pool_df)) .sdm_build_spatial_kern_cache(tg_effort_coords) else NULL
+  sdm_kern_cache <- if (nrow(tg_effort_coords) <= 3000L) .sdm_build_spatial_kern_cache(tg_effort_coords) else NULL
 
   tg_bundles <- list(); fit_tasks <- list()
   for (tg in target_groups) {
@@ -303,7 +305,7 @@ fit_and_project_maxent_sdm_maps <- function(
     n_other_occ <- if (allow_tg_effort) sum(elig_coord_only & !pres_mask, na.rm = TRUE) else 0L
     use_tg_bias <- allow_tg_effort && use_pure_m && !is.null(bg_dens_shared) && (n_other_occ >= 30L)
     off_vec <- if (use_tg_bias) .sdm_log_effort_offset(as.matrix(pres_df[, c("longitude", "latitude"), drop = FALSE]), tg_effort_coords, precomputed_tail_dens = bg_dens_shared) else rep(0.0, length(p_vec))
-    u_id_comb <- .sdm_map_coords_to_kern(coords_comb, sdm_kern_cache)
+    u_id_comb <- .sdm_map_coords_to_kern(coords_comb, sdm_kern_cache, p_vec = p_vec)
     k_folds <- min(5L, max(2L, n_pres))
     block_ids <- if (exists("assign_contiguous_spatial_kmeans_blocks", mode = "function")) {
       b0 <- assign_contiguous_spatial_kmeans_blocks(coords_comb, k = k_folds, group_vec = ifelse(p_vec == 1L, "Presence", "Background"), deme_tol_km = 1.0, seed = 42L)
@@ -370,7 +372,6 @@ fit_and_project_maxent_sdm_maps <- function(
       else { mx_full <- fr$mx_full; rf_full <- fr$rf_full; X_comb <- fr$X_full_imp }
     }
     ok_oof_mx <- is.finite(oof_mx); ok_oof_rf <- is.finite(oof_rf)
-    cal_mx <- list(calibrated = FALSE, apply = identity); cal_rf <- list(calibrated = FALSE, apply = identity)
     if (any(!ok_oof_mx)) oof_mx[!ok_oof_mx] <- mx_full$predict_cloglog(X_comb[!ok_oof_mx, , drop = FALSE])
     if (any(!ok_oof_rf)) oof_rf[!ok_oof_rf] <- rf_full$predict_prob(X_comb[!ok_oof_rf, , drop = FALSE])
     oof_mx_c <- pmin(1.0, pmax(0.0, oof_mx)); oof_rf_c <- pmin(1.0, pmax(0.0, oof_rf))
@@ -403,19 +404,20 @@ fit_and_project_maxent_sdm_maps <- function(
       AUC_Block_Ensemble = round(auc_ens, 4), CBI_Ensemble = round(as.numeric(eval_ens$cbi), 4),
       Top_Climatic_Predictor = as.character(tg_clim), Top_Edaphic_Predictor = as.character(tg_edaph), stringsAsFactors = FALSE
     )
-    tg_models[[tg]] <- list(taxon = tg, pres_mask = bd$pres_mask, mx_full = mx_full, rf_full = rf_full, cal_mx = cal_mx, cal_rf = cal_rf, w_ens_mx = w_mx, w_ens_rf = w_rf, roc_mx = eval_mx$roc, roc_rf = eval_rf$roc, roc_ens = eval_ens$roc, cbi_mx = eval_mx$cbi, cbi_rf = eval_rf$cbi, cbi_ens = eval_ens$cbi, top_clim_pred = tg_clim, top_edaph_pred = tg_edaph, X_comb = X_comb, p_vec = p_vec)
+    tg_models[[tg]] <- list(taxon = tg, pres_mask = bd$pres_mask, mx_full = mx_full, rf_full = rf_full, w_ens_mx = w_mx, w_ens_rf = w_rf, roc_mx = eval_mx$roc, roc_rf = eval_rf$roc, roc_ens = eval_ens$roc, cbi_mx = eval_mx$cbi, cbi_rf = eval_rf$cbi, cbi_ens = eval_ens$cbi, top_clim_pred = tg_clim, top_edaph_pred = tg_edaph, X_comb = X_comb, p_vec = p_vec)
   }
 
   rast_preds <- list()
   if (!is.null(env_stack) && requireNamespace("terra", quietly = TRUE) && length(tg_models) > 0L) {
-    n_cells <- terra::ncell(env_stack); ev_df <- as.data.frame(terra::values(env_stack)); colnames(ev_df) <- names(env_stack)
+    n_cells <- terra::ncell(env_stack)
+    ev_df <- if (!is.null(ev_all_bg)) ev_all_bg else { d0 <- as.data.frame(terra::values(env_stack)); colnames(d0) <- names(env_stack); d0 }
     ok_cells <- which(stats::complete.cases(ev_df[, kept_vars, drop = FALSE]))
     if (length(ok_cells) > 0L) {
       eok <- ev_df[ok_cells, kept_vars, drop = FALSE]; n_ok <- nrow(eok)
       nch <- max(1L, min(as.integer(ceiling(n_ok / 250L)), as.integer(ceiling(max_w / length(tg_models)))))
       rchunks <- if (nch > 1L) split(seq_len(n_ok), cut(seq_len(n_ok), breaks = nch, labels = FALSE)) else list(seq_len(n_ok))
       ptasks <- unlist(lapply(names(tg_models), function(tg) lapply(rchunks, function(rc) list(tg = tg, idx = rc))), recursive = FALSE)
-      pfn <- function(pt) { nd <- eok[pt$idx, , drop = FALSE]; tm <- tg_models[[pt$tg]]; list(mx = as.numeric(tm$cal_mx$apply(tm$mx_full$predict_cloglog(nd))), rf = as.numeric(tm$cal_rf$apply(tm$rf_full$predict_prob(nd)))) }
+      pfn <- function(pt) { nd <- eok[pt$idx, , drop = FALSE]; tm <- tg_models[[pt$tg]]; list(mx = as.numeric(tm$mx_full$predict_cloglog(nd)), rf = as.numeric(tm$rf_full$predict_prob(nd))) }
       if (length(ptasks) >= 2L && max_w > 1L) gc(FALSE); pres <- if (length(ptasks) >= 2L && max_w > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(ptasks, pfn, mc.cores = min(max_w, length(ptasks)), mc.preschedule = FALSE) else lapply(ptasks, pfn)
       for (tg in names(tg_models)) {
         mx_ok <- numeric(n_ok); rf_ok <- numeric(n_ok)

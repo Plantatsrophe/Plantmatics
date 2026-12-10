@@ -86,6 +86,7 @@ db_upsert_dataframe <- function(
   }
 
   sub_df <- as.data.frame(df[, keep_cols, drop = FALSE], stringsAsFactors = FALSE)
+  sub_df <- coerce_sqlite_logical_cols(sub_df)
   for (cn in keep_cols) {
     col_v <- sub_df[[cn]]
     if (is.list(col_v)) {

@@ -79,9 +79,6 @@ if [[ ! -s "${RUN_DIR}/data/tables/curated_vouchers.csv" ]]; then
     exit 1
   fi
 fi
-if [[ ! -s "${RUN_DIR}/outputs/figures/fig01_cohort_biogeography_and_authority.png" && "${PLANTMATICS_SKIP_FIGURES:-0}" != "1" && "${PACKERA_SKIP_FIGURES:-0}" != "1" && -s "${RUN_DIR}/data/tables/curated_vouchers.csv" ]]; then
-  "${PYTHON_MAIN}" -c "from scripts.vision.step01_figures import generate_step01_cohort_audit_figure; generate_step01_cohort_audit_figure('${RUN_DIR}/data/tables/curated_vouchers.csv', '${RUN_DIR}/outputs/figures/fig01_cohort_biogeography_and_authority.png')" || true
-fi
 }
 
 _pipe_run_step02_segment() {
@@ -135,8 +132,10 @@ for tbl in ('extracted_leaf_manifest.csv', 'failed_qc_vouchers.csv', 'voucher_re
     dst = root_tables / tbl
     txt = src.read_text(encoding='utf-8')
     if 'manifest' in tbl:
-        txt = txt.replace('/${RUN_DIR}/data/', '/data/')
-    tmp = dst.with_suffix(dst.suffix + '.tmp')
+        run_d = str(Path('${RUN_DIR}').resolve() / 'data') + '/'
+        root_d = str(Path('${PROJECT_ROOT}').resolve() / 'data') + '/'
+        txt = txt.replace(run_d, root_d).replace('runs/${RUN_ID}/data/', 'data/')
+    tmp = dst.with_suffix(f'{dst.suffix}.{os.getpid()}.tmp')
     with open(tmp, 'w', encoding='utf-8', newline='') as f:
         f.write(txt)
         f.flush()

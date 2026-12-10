@@ -19,7 +19,11 @@ from scripts.core.db_cohort_and_env_cache import (
     query_environmental_bbox, query_misidentified_vouchers_from_db,
     upsert_environmental_cache_records,
 )
-from scripts.core.db_cohort_consolidation import consolidate_false_multi_plant_splits_db
+from scripts.core.db_cohort_consolidation import (
+    build_run_scoped_master_view_sql_py,
+    consolidate_false_multi_plant_splits_db,
+    fetch_run_scoped_master_view_rows,
+)
 from scripts.core.db_column_constants import (
     DEFAULT_SQLITE_REL_PATH, DWC_VOUCHER_COLUMNS, ENVIRONMENTAL_BOOL_COLS,
     ENVIRONMENTAL_CACHE_COLUMNS, ENVIRONMENTAL_TEXT_COLS, HARMONIC_COLS,
@@ -94,6 +98,7 @@ __all__ = (
     "reconcile_curated_vouchers_csv_with_db", "get_completed_qc_vouchers", "read_contour_csv_xy",
     "_resolve_contour_file", "record_voucher_segmentation_transaction", "_PidAwareDict",
     "load_step02_records_from_db", "ensure_pipeline_run", "consolidate_false_multi_plant_splits_db",
+    "build_run_scoped_master_view_sql_py", "fetch_run_scoped_master_view_rows",
     "populate_run_active_cohort", "normalize_run_id_token", "query_misidentified_vouchers_from_db",
     "_normalize_semicolon_list_str", "upsert_environmental_cache_records",
     "query_environmental_bbox", "_LEAF_EFA_BOOL_COLS", "_LEAF_EFA_INT_COLS", "_LEAF_EFA_STR_COLS",

@@ -13,7 +13,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core.config import resolve_max_workers
+from scripts.core.config import resolve_max_workers, resolve_target_genus
+from scripts.core.db import fetch_run_scoped_master_view_rows
 from scripts.core.harvester import standardize_packera_taxon
 from scripts.core.io_utils import atomic_write_csv_rows, atomic_write_text, get_env_dual, open_sqlite_readonly, safe_finite_float
 from scripts.core.taxonomy_authority import evaluate_eastern_na_cohort_filter
@@ -31,7 +32,7 @@ from scripts.pipeline.step07_monograph_wave_scheduler import (
     is_real_subprocess_run, render_primary_monograph_figures_batch, resolve_auto_species_jobs, summarize_run_stage_timings,
 )
 
-BINOMIAL_RE = re.compile(r"^Packera [a-z][a-z-]+$")
+BINOMIAL_RE = re.compile(rf"^{re.escape(resolve_target_genus())} [a-z][a-z-]+$")
 HYBRID_RE = re.compile(r"(?:\s+[x×]\s+|\s*×\s*)")
 NA_TOKENS = {"", "NA", "NAN", "NONE", "NULL"}
 MASTER_SYNTHESIS_COLS: Tuple[str, ...] = (
@@ -105,7 +106,7 @@ def _update_latest_eastern_na_symlink(workspace_root: Path, parent_run_id: str) 
 
 def _clean_binomial(raw: str) -> Optional[str]:
     std = standardize_packera_taxon(raw)
-    return std if (std and BINOMIAL_RE.match(std)) else None
+    return std if (std and re.match(rf"^{re.escape(resolve_target_genus())} [a-z][a-z-]+$", std)) else None
 
 def _normalize_taxon_inputs(items: Sequence[Any]) -> Tuple[bool, Set[str]]:
     out: Set[str] = set()
@@ -148,23 +149,16 @@ def _count_otus_per_taxon(rows: Sequence[Dict[str, Any]]) -> Dict[str, int]:
     return {sp: len(otus) for sp, otus in buckets.items()}
 
 def _fetch_discovery_run_rows(ws: Path, conn: Optional[sqlite3.Connection], run_id: str) -> List[Dict[str, Any]]:
-    if not run_id:
-        return []
-    if csv_rows := _read_csv_rows(ws / "runs" / run_id / "data" / "tables" / "triage_queue.csv"):
-        return csv_rows
-    if conn is None:
-        return []
-    for sql in (
-        "SELECT * FROM v_integrative_triage_master WHERE run_id = ?;",
-        "SELECT ct.catalogNumber, COALESCE(ct.plant_individual_id, 0) AS plant_individual_id, "
-        "v.species_standardized, v.scientificName, v.species_raw "
-        "FROM curation_triage ct LEFT JOIN vouchers v ON v.catalogNumber = ct.catalogNumber WHERE ct.run_id = ?;",
-    ):
-        try:
-            if rows := conn.execute(sql, (run_id,)).fetchall():
-                return [dict(r) for r in rows]
-        except sqlite3.Error:
-            continue
+    if not run_id: return []
+    if csv_rows := _read_csv_rows(ws / "runs" / run_id / "data" / "tables" / "triage_queue.csv"): return csv_rows
+    if conn is None: return []
+    try:
+        if rows := fetch_run_scoped_master_view_rows(conn, run_id): return rows
+    except sqlite3.Error: pass
+    try:
+        sql_ct = "SELECT ct.catalogNumber, COALESCE(ct.plant_individual_id, 0) AS plant_individual_id, v.species_standardized, v.scientificName, v.species_raw FROM curation_triage ct LEFT JOIN vouchers v ON v.catalogNumber = ct.catalogNumber WHERE ct.run_id = ?;"
+        if rows := conn.execute(sql_ct, (run_id,)).fetchall(): return [dict(r) for r in rows]
+    except sqlite3.Error: pass
     return []
 
 def _query_sqlite_voucher_leaf_rows(conn: sqlite3.Connection) -> List[Dict[str, Any]]:
@@ -419,7 +413,7 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
     if real_proc and not args.summarize_only and not getattr(args, "no_warm_r", False) and not warm_sock and os.environ.get("PLANTMATICS_NO_WARM_R") != "1":
         try:
             from scripts.core.r_stage_daemon import WarmRStageDaemon
-            n_warm = max(3, resolve_auto_species_jobs(args.species_jobs, eff_threads, 16))
+            n_warm = min(24, max(7, resolve_auto_species_jobs(args.species_jobs, eff_threads, 16) + 5))
             warm_daemon = WarmRStageDaemon(workspace_root=ws, max_slots=n_warm)
             warm_sock = warm_daemon.start()
         except Exception as exc_wr:
@@ -448,7 +442,7 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
         sweep_ran, ledger_csv = not args.skip_intraspecific_sweep, genus_dir / "monograph_reassignment_ledger.csv"
         if stage06_only and sweep_ran:
             from scripts.pipeline.step07_infraspecific_monograph_utils import rerun_stage06_for_monograph_species
-            rerun_stage06_for_monograph_species(ws=ws, parent_run_id=parent_run_id, qualifying=qualifying, slugify_fn=slugify_taxon, threads=eff_threads, species_jobs=resolve_auto_species_jobs(args.species_jobs, eff_threads, len(qualifying)))
+            rerun_stage06_for_monograph_species(ws=ws, parent_run_id=parent_run_id, qualifying=qualifying, slugify_fn=slugify_taxon, threads=eff_threads, species_jobs=resolve_auto_species_jobs(args.species_jobs, eff_threads, len(qualifying)), warm_sock=warm_sock)
         elif sweep_ran:
             disc_all_kw = {**disc_kw, "min_vouchers": 1}
             rc_b, qualifying, ledger_csv = execute_two_wave_phase_b(ws=ws, run_script=run_script, parent_run_id=parent_run_id, g1_eff=g1_eff, g2=g2, qualifying=qualifying, args=args, ro_db_file=ro_db_file, eff_threads=eff_threads, statuses=statuses, slugify_fn=slugify_taxon, species_cmds_fn=_species_commands, run_batch_fn=_run_stage_batch, discover_all_fn=lambda: discover_qualifying_eastern_species(ws, **disc_all_kw), extra_env=phase_env or None)

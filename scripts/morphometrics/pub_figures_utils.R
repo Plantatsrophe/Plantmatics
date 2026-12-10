@@ -5,19 +5,9 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # Shared 300-DPI PNG publication utilities & modular figure-suite facade.
 # ==============================================================================
 
-.resolve_self_dir <- function(default_rel, probe_file) {
-  f_frm <- as.character(unlist(lapply(sys.frames(), function(fr) fr$ofile)))
-  f_cmd <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
-  cand_d <- unique(c(rev(dirname(f_frm)), dirname(f_cmd), default_rel))
-  cand_d <- cand_d[!is.na(cand_d) & nzchar(cand_d)]
-  for (d in cand_d) {
-    if (file.exists(file.path(d, probe_file))) return(d)
-  }
-  default_rel
-}
-
 .load_env <- environment()
-.pub_self_dir <- .resolve_self_dir("scripts/morphometrics", "pub_taxon_label_utils.R")
+if (!exists(".resolve_self_dir", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R", local = .load_env)
+.pub_self_dir <- if (exists(".resolve_self_dir", mode = "function")) .resolve_self_dir("scripts/morphometrics", "pub_taxon_label_utils.R") else "scripts/morphometrics"
 if (!exists(".__PLANTMATICS_PUB_FIGURES_LOADED__", envir = .load_env, inherits = FALSE)) {
   .cmn_r <- normalizePath(file.path(.pub_self_dir, "..", "core", "db_r_common_utils.R"), mustWork = FALSE)
   if (!exists("packera_source_once", mode = "function") && file.exists(.cmn_r)) source(.cmn_r, local = .load_env)

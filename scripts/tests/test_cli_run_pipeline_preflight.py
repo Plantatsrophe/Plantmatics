@@ -103,32 +103,17 @@ def _run_preflight_bash(
     return subprocess.run(["bash", "-c", script], cwd=str(PROJECT_ROOT), capture_output=True, text=True, env=env, check=check)
 
 
-_PREFLIGHT_PY_SRC_CACHE: str | None = None
-
-
-def _extract_preflight_py_src() -> str:
-    """Extract the exact Python heredoc payload executed by pipe_preflight_cohort_a/b.sh."""
-    global _PREFLIGHT_PY_SRC_CACHE
-    if _PREFLIGHT_PY_SRC_CACHE is None:
-        sh_dir = PROJECT_ROOT / "scripts" / "pipeline" / "sh"
-        a_txt = (sh_dir / "pipe_preflight_cohort_a.sh").read_text(encoding="utf-8")
-        b_txt = (sh_dir / "pipe_preflight_cohort_b.sh").read_text(encoding="utf-8")
-        ma = re.search(r"cat <<'__PLANTMATICS_PREFLIGHT_PART_A__'\n(.*?)\n__PLANTMATICS_PREFLIGHT_PART_A__", a_txt, re.S)
-        mb = re.search(r"cat <<'__PLANTMATICS_PREFLIGHT_PART_B__'\n(.*?)\n__PLANTMATICS_PREFLIGHT_PART_B__", b_txt, re.S)
-        assert ma and mb, "Could not locate preflight Python heredocs"
-        _PREFLIGHT_PY_SRC_CACHE = ma.group(1) + "\n" + mb.group(1)
-    return _PREFLIGHT_PY_SRC_CACHE
-
-
 def _run_preflight_inprocess(
     run_dir: Path,
     root_data: Path,
     bash_vars: dict[str, str],
 ) -> subprocess.CompletedProcess:
-    """Execute the exact preflight Python payload in-process without cold bash+pandas startup."""
+    """Execute scripts.pipeline.preflight_cohort in-process without cold bash+pandas startup."""
+    from scripts.pipeline.preflight_cohort import main as preflight_main
+
     v = bash_vars
     argv = [
-        "-c", str(run_dir), str(root_data), v.get("FOCAL_TAXON", ""), v.get("EXCLUDE_TAXON_CSV", ""),
+        str(run_dir), str(root_data), v.get("FOCAL_TAXON", ""), v.get("EXCLUDE_TAXON_CSV", ""),
         v.get("INTRASPECIFIC_MODE", "false"), v.get("GOLD_ANCHORS", "75"), v.get("DETERMINER_TIER", ""),
         v.get("EXCLUDE_MISIDENTIFIED", "false"), v.get("TRIAGE_SOURCE", "ALL"), v.get("AUTO_NEIGHBORS", "false"),
         v.get("MIN_AFFINITY", "0.03"), v.get("SPATIAL_THIN_KM", "0"), v.get("MAX_PER_STATE", ""),
@@ -144,11 +129,10 @@ def _run_preflight_inprocess(
     }
     out_buf, err_buf = io.StringIO(), io.StringIO()
     rc = 0
-    code = compile(_extract_preflight_py_src(), "<preflight_heredoc>", "exec")
-    with mock.patch.object(sys, "argv", argv), mock.patch.dict(os.environ, clean_env, clear=True):
+    with mock.patch.dict(os.environ, clean_env, clear=True):
         with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
             try:
-                exec(code, {"__name__": "__main__"})
+                rc = int(preflight_main(argv) or 0)
             except SystemExit as exc:
                 rc = int(exc.code) if isinstance(exc.code, int) else (1 if exc.code else 0)
     return subprocess.CompletedProcess(args=["inprocess_preflight"], returncode=rc, stdout=out_buf.getvalue(), stderr=err_buf.getvalue())

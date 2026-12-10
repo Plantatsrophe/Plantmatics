@@ -50,17 +50,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   gsub("_", " ", s)
 }
 
-.theme_open_04d <- function(base_size = 10.8) {
-  theme_packera_pub(base_size = base_size) +
-    ggplot2::theme(
-      panel.border = ggplot2::element_blank(),
-      axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55),
-      panel.grid.major = ggplot2::element_line(color = "#E2E8F0", linetype = "dotted", linewidth = 0.45),
-      panel.grid.minor = ggplot2::element_blank(),
-      plot.title = ggplot2::element_text(face = "bold", size = base_size + 0.5, color = "#0F172A", margin = ggplot2::margin(b = 2)),
-      plot.subtitle = ggplot2::element_text(size = base_size - 1.8, color = "#475569", lineheight = 1.14, margin = ggplot2::margin(b = 5))
-    )
-}
+.theme_open_04d <- function(base_size = 10.8) theme_packera_open(base_size = base_size)
 
 .kw_eta2_safe_04d <- function(x, g) {
   ok <- is.finite(x) & !is.na(g) & nzchar(g)

@@ -6,19 +6,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # Fixed CVD-safe monograph palette + hollow shapes; clean focal EPA ecoregions;
 # pure POSIX ERE; strictly 300-DPI PNG-only.
 
-.theme_open_03c <- function(base_size = 10.8) {
-  theme_packera_pub(base_size = base_size) +
-    ggplot2::theme(
-      panel.border = ggplot2::element_blank(),
-      axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55),
-      panel.grid.major = ggplot2::element_line(color = "#E2E8F0", linetype = "dotted", linewidth = 0.45),
-      panel.grid.minor = ggplot2::element_blank(),
-      strip.background = ggplot2::element_rect(fill = "#F8FAFC", color = NA),
-      strip.text = ggplot2::element_text(size = base_size - 1.3, face = "bold", color = "#0F172A", lineheight = 0.96, margin = ggplot2::margin(3, 3, 3, 3, unit = "pt")),
-      plot.title = ggplot2::element_text(face = "bold", size = base_size + 0.6, color = "#0F172A", margin = ggplot2::margin(b = 2)),
-      plot.subtitle = ggplot2::element_text(size = base_size - 1.7, color = "#475569", margin = ggplot2::margin(b = 5))
-    )
-}
+.theme_open_03c <- function(base_size = 10.8) theme_packera_open(base_size = base_size, title_delta = 0.6, sub_delta = -1.7, strip = TRUE, strip_delta = -1.3)
 
 .compute_s_dev_safe_03c <- function(df) {
   if (exists("resolve_continuous_shoot_index_r", mode = "function")) return(resolve_continuous_shoot_index_r(df))

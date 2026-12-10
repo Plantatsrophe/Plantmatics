@@ -280,17 +280,65 @@ empty_packera_panel_gg <- function(
   p + ggplot2::labs(title = title, subtitle = subtitle, x = NULL, y = NULL)
 }
 
-.resolve_self_dir <- function(default_rel, probe_file) {
-  f_frm <- as.character(unlist(lapply(sys.frames(), function(fr) fr$ofile)))
-  f_cmd <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
-  cand_d <- unique(c(rev(dirname(f_frm)), dirname(f_cmd), default_rel))
-  cand_d <- cand_d[!is.na(cand_d) & nzchar(cand_d)]
-  for (d in cand_d) {
-    if (file.exists(file.path(d, probe_file))) return(d)
+theme_packera_open <- function(
+    base_size = 10.8, title_delta = 0.5, sub_delta = -1.8,
+    sub_lh = 1.14, strip = FALSE, strip_delta = -1.2
+) {
+  th <- theme_packera_pub(base_size = base_size) + ggplot2::theme(
+    panel.border = ggplot2::element_blank(),
+    axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55),
+    panel.grid.major = ggplot2::element_line(color = "#E2E8F0", linetype = "dotted", linewidth = 0.45),
+    panel.grid.minor = ggplot2::element_blank(),
+    plot.title = ggplot2::element_text(face = "bold", size = base_size + title_delta, color = "#0F172A", margin = ggplot2::margin(b = 2)),
+    plot.subtitle = ggplot2::element_text(size = base_size + sub_delta, color = "#475569", lineheight = sub_lh, margin = ggplot2::margin(b = 5))
+  )
+  if (isTRUE(strip)) {
+    th <- th + ggplot2::theme(
+      strip.background = ggplot2::element_rect(fill = "#F8FAFC", color = NA),
+      strip.text = ggplot2::element_text(size = base_size + strip_delta, face = "bold", color = "#0F172A", lineheight = 0.96, margin = ggplot2::margin(3, 3, 3, 3, unit = "pt"))
+    )
   }
-  default_rel
+  th
 }
+
+add_packera_centroid_repel <- function(
+    p, cent_df, pal_map, is_species = TRUE, x_col = "cx", y_col = "cy",
+    grp_col = "group", lbl_col = "lbl", abbr_species = FALSE, sz = 3.00,
+    label_size = 0.26, label_pad = 0.14, box_pad = 0.38, point_pad = 0.24, force = 2.8
+) {
+  if (is.null(cent_df) || nrow(cent_df) < 2L) return(p)
+  use_pm <- isTRUE(is_species) && exists("format_icn_repel_plotmath_vec", mode = "function")
+  raw_v <- cent_df[[lbl_col]]
+  raw_lbl <- if (isTRUE(abbr_species) && isTRUE(is_species) && exists("abbreviate_icn_taxon", mode = "function")) {
+    abbreviate_icn_taxon(raw_v, abbreviate_genus = TRUE)
+  } else if (isTRUE(abbr_species)) {
+    gsub("_", " ", raw_v)
+  } else raw_v
+  lbl_clean <- if (use_pm) format_icn_repel_plotmath_vec(raw_lbl, bold_all = FALSE) else gsub("_", " ", raw_lbl)
+  rep_df <- data.frame(
+    rx = cent_df[[x_col]], ry = cent_df[[y_col]], rlbl = lbl_clean,
+    rcol = as.character(pal_map[cent_df[[grp_col]]]), stringsAsFactors = FALSE
+  )
+  rep_df$rcol[is.na(rep_df$rcol)] <- "#475569"
+  if (requireNamespace("ggrepel", quietly = TRUE)) {
+    return(p + ggrepel::geom_label_repel(
+      data = rep_df, mapping = ggplot2::aes(x = .data$rx, y = .data$ry, label = .data$rlbl),
+      color = "#0F172A", fill = grDevices::adjustcolor("white", alpha.f = 0.90),
+      segment.color = rep_df$rcol, segment.size = 0.45, size = sz, parse = use_pm,
+      label.size = label_size, label.padding = grid::unit(label_pad, "lines"),
+      box.padding = box_pad, point.padding = point_pad, force = force, max.overlaps = Inf,
+      min.segment.length = 0.08, seed = 42L, show.legend = FALSE, inherit.aes = FALSE
+    ))
+  }
+  p
+}
+
 .load_env <- environment()
+if (!exists(".resolve_self_dir", mode = "function")) {
+  .cmn_boot <- c("scripts/core/db_r_common_utils.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "..", "core", "db_r_common_utils.R"))
+  .cmn_hit <- .cmn_boot[!is.na(.cmn_boot) & nzchar(.cmn_boot) & file.exists(.cmn_boot)][1L]
+  if (!is.na(.cmn_hit)) source(.cmn_hit, local = .load_env)
+}
 .fig_self_dir <- .resolve_self_dir("scripts/figures", "icn_palette_utils.R")
 if (!exists(".__PLANTMATICS_THEME_PUB_LOADED__", envir = .load_env, inherits = FALSE) ||
     !exists("get_combinatorial_palette_r", envir = .load_env, mode = "function", inherits = FALSE)) {

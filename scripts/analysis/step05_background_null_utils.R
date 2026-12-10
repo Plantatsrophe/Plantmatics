@@ -53,29 +53,6 @@ assign_contiguous_spatial_kmeans_blocks <- function(coords, k = 5L, group_vec = 
   attr(folds, "narrow_endemics") <- unique(narrow_end); folds
 }
 
-compute_gaussian_ridgeline_ratio <- function(pi1, mu1, Sig1, pi2, mu2, Sig2, n_grid = 81L) {
-  d <- length(mu1); if (d < 1L || !is.finite(pi1) || !is.finite(pi2) || pi1 <= 0.0 || pi2 <= 0.0) return(1.0)
-  w1 <- pi1 / (pi1 + pi2); w2 <- pi2 / (pi1 + pi2)
-  reg_s <- function(S) { S <- as.matrix(S); S[!is.finite(S)] <- 0.0; S <- 0.5 * (S + t(S)); S + diag(max(1e-6, 1e-4 * mean(pmax(diag(S), 1e-6))), d, d) }
-  S1 <- reg_s(Sig1); S2 <- reg_s(Sig2); inv1 <- tryCatch(solve(S1), error = function(e) NULL); inv2 <- tryCatch(solve(S2), error = function(e) NULL)
-  if (is.null(inv1) || is.null(inv2)) return(1.0)
-  ld1 <- as.numeric(determinant(S1, logarithm = TRUE)$modulus); ld2 <- as.numeric(determinant(S2, logarithm = TRUE)$modulus)
-  if (!is.finite(ld1) || !is.finite(ld2)) return(1.0)
-  c1 <- log(w1) - 0.5 * (d * log(2.0 * pi) + ld1); c2 <- log(w2) - 0.5 * (d * log(2.0 * pi) + ld2)
-  v1 <- as.numeric(inv1 %*% mu1); v2 <- as.numeric(inv2 %*% mu2)
-  ldens <- vapply(seq(0.0, 1.0, length.out = max(21L, as.integer(n_grid))), function(a) {
-    xa <- tryCatch(as.numeric(solve((1.0 - a) * inv1 + a * inv2, (1.0 - a) * v1 + a * v2)), error = function(e) (1.0 - a) * mu1 + a * mu2)
-    d1 <- xa - mu1; d2 <- xa - mu2
-    l1 <- c1 - 0.5 * as.numeric(t(d1) %*% inv1 %*% d1); l2 <- c2 - 0.5 * as.numeric(t(d2) %*% inv2 %*% d2)
-    mx <- max(l1, l2); mx + log(exp(l1 - mx) + exp(l2 - mx))
-  }, numeric(1))
-  if (any(!is.finite(ldens))) return(1.0)
-  df_d <- diff(ldens); pks <- which(c(TRUE, df_d > 0.0) & c(df_d < 0.0, TRUE)); if (length(pks) < 2L) return(1.0)
-  p_ord <- pks[order(ldens[pks], decreasing = TRUE)][1:2]; i_lo <- min(p_ord); i_hi <- max(p_ord)
-  if ((i_hi - i_lo) <= 1L) return(1.0)
-  as.numeric(min(1.0, max(0.0, exp(min(ldens[i_lo:i_hi]) - min(ldens[i_lo], ldens[i_hi])))))
-}
-
 extract_derived_background_m_predictors <- function(bg_coords, pred_cols, env_dir = "data/environmental") {
   n_b <- nrow(bg_coords)
   if (n_b == 0L || length(pred_cols) == 0L || is.null(env_dir) || !nzchar(env_dir) || !dir.exists(env_dir)) {

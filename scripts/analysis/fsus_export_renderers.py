@@ -23,6 +23,7 @@ from scripts.analysis.fsus_taxon_profiler import (
     TaxonFieldProfile,
     format_fsus_account_distribution,
 )
+from scripts.core.io_utils import atomic_write_text
 
 FLORAMANAGER_TSV_COLS: Tuple[str, ...] = (
     "key_scope",
@@ -37,15 +38,6 @@ FLORAMANAGER_TSV_COLS: Tuple[str, ...] = (
     "target_taxon",
     "in_part_note",
 )
-
-
-def atomic_write_text(path: Path, text: str) -> None:
-    """Write text atomically via PID-suffixed temp file to prevent concurrent collisions."""
-    target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.parent / f"{target.name}.{os.getpid()}.tmp"
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, target)
 
 
 def strip_markdown_italics(text: str) -> str:

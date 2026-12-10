@@ -17,14 +17,7 @@ for (.s06_f in c("step06_tree_tanglegram_utils.R", "step06_reticulation_figures.
 if (!exists(".__PLANTMATICS_STEP06_FIGS_LOADED__", envir = .s06f_env, inherits = FALSE) ||
     !exists("render_fig06a_genomic_pcoa_tree_png", envir = .s06f_env, mode = "function", inherits = FALSE)) {
 
-.theme_open_06a <- function(base_size = 10.6) {
-  theme_packera_pub(base_size = base_size) + ggplot2::theme(
-    panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55),
-    panel.grid.major = ggplot2::element_line(color = "#E2E8F0", linetype = "dotted", linewidth = 0.45), panel.grid.minor = ggplot2::element_blank(),
-    plot.title = ggplot2::element_text(face = "bold", size = base_size + 0.5, color = "#0F172A", margin = ggplot2::margin(b = 2)),
-    plot.subtitle = ggplot2::element_text(size = base_size - 1.8, color = "#475569", lineheight = 1.14, margin = ggplot2::margin(b = 5))
-  )
-}
+.theme_open_06a <- function(base_size = 10.6) theme_packera_open(base_size = base_size)
 
 .resolve_06a_pal_shp <- function(taxa_vec) {
   tx_u <- sort(unique(as.character(taxa_vec[!is.na(taxa_vec) & nzchar(taxa_vec)])))

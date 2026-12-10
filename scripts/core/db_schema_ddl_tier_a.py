@@ -5,6 +5,11 @@ from __future__ import annotations
 from typing import List
 from scripts.core.db_historical_concepts import HISTORICAL_CONCEPTS_DDL
 from scripts.core.db_schema_env_cols import ENVIRONMENTAL_BOOL_COLS, ENVIRONMENTAL_CACHE_COLUMNS, ENVIRONMENTAL_TEXT_COLS
+from scripts.core.db_schema_step02_rebuild import (
+    _EXTRACTED_LEAVES_BODY_DDL,
+    _PLANT_INDIVIDUALS_BODY_DDL,
+    _VOUCHER_REPRO_BODY_DDL,
+)
 
 def _build_tier_a_schema_ddl() -> str:
     env_col_defs: List[str] = ["lat_lon_key TEXT PRIMARY KEY"]
@@ -106,111 +111,9 @@ def _build_tier_a_schema_ddl() -> str:
     CREATE INDEX IF NOT EXISTS idx_vouchers_exsiccatae_key ON vouchers(exsiccatae_key);
     CREATE INDEX IF NOT EXISTS idx_vouchers_image_sha256 ON vouchers(image_sha256);
 
-    CREATE TABLE IF NOT EXISTS plant_individuals (
-        catalogNumber TEXT NOT NULL,
-        plant_individual_id INTEGER NOT NULL DEFAULT 0,
-        rosette_centroid_x REAL,
-        rosette_centroid_y REAL,
-        crown_x REAL,
-        crown_y REAL,
-        plant_height_px REAL,
-        plant_height_mm REAL,
-        plant_height_cm REAL,
-        is_bent_stem INTEGER,
-        petiole_length_px REAL,
-        petiole_length_mm REAL,
-        petiole_width_px REAL,
-        petiole_width_mm REAL,
-        blade_length_px REAL,
-        blade_length_mm REAL,
-        petiole_to_blade_ratio REAL,
-        scape_to_basal_leaf_ratio REAL,
-        rosette_patch_path TEXT,
-        rosette_mask_path TEXT,
-        root_spread_ar REAL, stolon_bridge_score REAL, root_crown_width_mm REAL,
-        root_branching_density REAL, axil_wool_gabor_aniso REAL, axil_wool_glcm_contrast REAL,
-        PRIMARY KEY (catalogNumber, plant_individual_id),
-        FOREIGN KEY (catalogNumber) REFERENCES vouchers(catalogNumber) ON DELETE CASCADE
-    );
+    CREATE TABLE IF NOT EXISTS plant_individuals ({_PLANT_INDIVIDUALS_BODY_DDL}    );
 
-    CREATE TABLE IF NOT EXISTS extracted_leaves (
-        catalogNumber TEXT NOT NULL,
-        plant_individual_id INTEGER NOT NULL DEFAULT 0,
-        leaf_id INTEGER NOT NULL,
-        shape_id TEXT UNIQUE,
-        solidity REAL,
-        circularity REAL,
-        extent REAL,
-        aspect_ratio REAL,
-        area_px REAL,
-        area_mm2 REAL,
-        midrib_angle_deg REAL,
-        petiole_length_px REAL,
-        petiole_length_mm REAL,
-        petiole_width_px REAL,
-        petiole_width_mm REAL,
-        blade_length_px REAL,
-        blade_length_mm REAL,
-        blade_width_px REAL,
-        blade_width_mm REAL,
-        petiole_to_blade_ratio REAL,
-        pixels_per_mm REAL,
-        is_calibrated_mm INTEGER,
-        scale_source TEXT,
-        mask_path TEXT,
-        mask_is_upright INTEGER DEFAULT 1,
-        crop_path TEXT,
-        contour_path TEXT,
-        ect_path TEXT,
-        contour_n_pts INTEGER DEFAULT 120,
-        contour_xy_json TEXT NOT NULL,
-        leaf_zone TEXT DEFAULT 'basal',
-        leaf_zone_confidence REAL,
-        dist_from_crown_norm REAL,
-        cy_rel_plant_bbox REAL,
-        archetype_score REAL,
-        bilateral_dice REAL,
-        si_a REAL,
-        lm3_gates_pass INTEGER,
-        n_lamina_components INTEGER DEFAULT 1,
-        detector_class_id INTEGER DEFAULT 0,
-        is_crop_clipped INTEGER DEFAULT 0,
-        hole_area_frac REAL DEFAULT 0.0,
-        enclosed_void_frac REAL DEFAULT 0.0,
-        bilateral_lobe_symmetry INTEGER DEFAULT 0,
-        efa_qc_pass INTEGER DEFAULT 1,
-        qc_flag_reason TEXT DEFAULT 'PASS',
-        blade_cie_l_norm REAL,
-        blade_cie_l_sd REAL,
-        blade_cie_l_sheet_delta REAL,
-        blade_cie_a_delta REAL,
-        blade_cie_b_delta REAL,
-        bbox_x1 INTEGER,
-        bbox_y1 INTEGER,
-        bbox_x2 INTEGER,
-        bbox_y2 INTEGER,
-        base_angle_deg REAL,
-        apex_angle_deg REAL,
-        lamina_curvature REAL,
-        lamina_trace_length_px REAL,
-        basal_cordate_index REAL,
-        margin_serration_index REAL,
-        margin_tooth_acuteness REAL,
-        terminal_lobe_area_frac REAL,
-        blade_cie_l_q85_sheet_delta REAL,
-        basal_zone_cie_l_delta REAL,
-        is_abaxial_pressed_leaf INTEGER DEFAULT 0,
-        abaxial_cie_l_sheet_delta REAL,
-        ect_qc_pass INTEGER DEFAULT 1, work_scale REAL, auriculate_clasping_score REAL,
-        sinus_indentation_ratio REAL, lateral_lobe_count INTEGER, tooth_freq_per_cm REAL,
-        vest_gabor_aniso REAL, vest_gabor_fine REAL, vest_glcm_dissim REAL,
-        vest_glcm_contrast REAL, vest_glcm_homog REAL, vest_lbp3_entropy REAL,
-        vest_lap_hf_energy REAL, vest_chroma_med REAL, vest_white_wool_frac REAL,
-        vest_wool_whiteness_idx REAL,
-        PRIMARY KEY (catalogNumber, plant_individual_id, leaf_id),
-        FOREIGN KEY (catalogNumber, plant_individual_id)
-            REFERENCES plant_individuals(catalogNumber, plant_individual_id) ON DELETE CASCADE
-    );
+    CREATE TABLE IF NOT EXISTS extracted_leaves ({_EXTRACTED_LEAVES_BODY_DDL}    );
 
     CREATE INDEX IF NOT EXISTS idx_extracted_leaves_cat ON extracted_leaves(catalogNumber);
 
@@ -232,33 +135,7 @@ def _build_tier_a_schema_ddl() -> str:
 
     CREATE INDEX IF NOT EXISTS idx_leaf_partial_vest_cat ON leaf_partial_vestiture(catalogNumber);
 
-    CREATE TABLE IF NOT EXISTS voucher_reproductive_phenology (
-        catalogNumber TEXT NOT NULL,
-        plant_individual_id INTEGER NOT NULL DEFAULT 0,
-        capitula_count INTEGER,
-        involucre_height_px REAL,
-        involucre_width_px REAL,
-        involucre_height_mm REAL,
-        involucre_width_mm REAL,
-        AR_inv REAL,
-        total_capitula INTEGER,
-        n_anthesis INTEGER,
-        n_bud INTEGER,
-        n_fruiting INTEGER,
-        n_senescent INTEGER,
-        voucher_phenological_state TEXT,
-        is_verified_anthesis INTEGER,
-        reproductive_stage_confidence REAL,
-        dominant_pappus_ratio REAL,
-        corymb_head_count_est INTEGER DEFAULT 0,
-        radiate_head_fraction REAL,
-        ray_corona_protrusion REAL, ray_fourier_power REAL, phyllary_tip_melanism_l REAL,
-        phyllary_tip_melanism_a REAL, phyllary_glcm_contrast REAL, corymb_span_mm REAL,
-        corymb_flatness_ratio REAL, corymb_peduncle_spacing_mm REAL,
-        PRIMARY KEY (catalogNumber, plant_individual_id),
-        FOREIGN KEY (catalogNumber, plant_individual_id)
-            REFERENCES plant_individuals(catalogNumber, plant_individual_id) ON DELETE CASCADE
-    );
+    CREATE TABLE IF NOT EXISTS voucher_reproductive_phenology ({_VOUCHER_REPRO_BODY_DDL}    );
 
     CREATE TABLE IF NOT EXISTS environmental_cache (
         {env_ddl}

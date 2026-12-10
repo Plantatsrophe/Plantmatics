@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import csv
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Sequence, Tuple
+from typing import Any, Dict, List, Sequence, Tuple
 
 ROADMAP_COLS: Tuple[str, ...] = (
     "species_standardized", "candidate_lineage", "lineage_recommended_rank", "catalogNumber",

@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 import math
 import subprocess
-import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -57,24 +56,6 @@ def project_albers_5070_km(lon_deg: Any, lat_deg: Any) -> Tuple[np.ndarray, np.n
     rho = _A_M * np.sqrt(np.maximum(_C_CONE - _N_CONE * q, 0.0)) / _N_CONE
     theta = _N_CONE * (np.radians(lon_a) - _LON0_RAD)
     return (rho * np.sin(theta)) * 1e-3, (_RHO0_M - rho * np.cos(theta)) * 1e-3
-
-
-def invert_albers_5070_lonlat(x_km: Any, y_km: Any) -> Tuple[np.ndarray, np.ndarray]:
-    """Invert EPSG:5070 `(x_km, y_km)` back to `(lon_deg, lat_deg)` for graticule ticks."""
-    xm = np.asarray(x_km, dtype=np.float64) * 1e3
-    ym = np.asarray(y_km, dtype=np.float64) * 1e3
-    dy = _RHO0_M - ym
-    rho = np.hypot(xm, dy)
-    theta = np.arctan2(xm, dy)
-    q = (_C_CONE - (rho * _N_CONE / _A_M) ** 2) / _N_CONE
-    beta = np.arcsin(np.clip(q / (1.0 - ((1.0 - _E2) / (2.0 * _E)) * math.log((1.0 - _E) / (1.0 + _E))), -1.0, 1.0))
-    lat_r = (
-        beta
-        + (_E2 / 3.0 + 31.0 * _E2**2 / 180.0 + 517.0 * _E2**3 / 5040.0) * np.sin(2.0 * beta)
-        + (23.0 * _E2**2 / 360.0 + 251.0 * _E2**3 / 3780.0) * np.sin(4.0 * beta)
-    )
-    lon_d = np.degrees(_LON0_RAD + theta / _N_CONE)
-    return lon_d, np.degrees(lat_r)
 
 
 def _load_na_rings_projected_km() -> Dict[str, List[Tuple[np.ndarray, np.ndarray]]]:

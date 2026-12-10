@@ -76,6 +76,9 @@ run_preflight_subset_filter() {
 }
 
 run_preflight_subset_filter
+if [[ ! -s "${RUN_DIR}/outputs/figures/fig01_cohort_biogeography_and_authority.png" && "${PLANTMATICS_SKIP_FIGURES:-0}" != "1" && "${PACKERA_SKIP_FIGURES:-0}" != "1" && -s "${RUN_DIR}/data/tables/curated_vouchers.csv" ]]; then
+  "${PYTHON_MAIN}" -c "from scripts.vision.step01_figures import generate_step01_cohort_audit_figure; generate_step01_cohort_audit_figure('${RUN_DIR}/data/tables/curated_vouchers.csv', '${RUN_DIR}/outputs/figures/fig01_cohort_biogeography_and_authority.png')" || true
+fi
 
 run_preflight_env_layers() {
   if [[ "${#DEMO_FLAG[@]}" -gt 0 || "${SKIP_ENV_DOWNLOAD}" == "true" || "${PLANTMATICS_DEMO_MODE:-0}" == "1" || "${PACKERA_DEMO_MODE:-0}" == "1" || -n "${PYTEST_CURRENT_TEST:-}" ]]; then
@@ -288,8 +291,8 @@ fi
 
 if [[ "${_USE_MODALITY_DAG}" == "true" ]]; then
   _T_MORPH=$(( EFF_THREADS / 2 )); [[ "${_T_MORPH}" -lt 2 ]] && _T_MORPH=2
-  _T_ECO=$(( EFF_THREADS / 3 )); [[ "${_T_ECO}" -lt 2 ]] && _T_ECO=2
-  _T_GENO=$(( EFF_THREADS - _T_MORPH - _T_ECO )); [[ "${_T_GENO}" -lt 2 ]] && _T_GENO=2
+  _T_ECO=$(( EFF_THREADS - _T_MORPH )); [[ "${_T_ECO}" -lt 2 ]] && _T_ECO=2
+  _T_GENO=$(( EFF_THREADS / 4 )); [[ "${_T_GENO}" -lt 2 ]] && _T_GENO=2
   echo "[DAG] Launching 3-way modality wave: Morph(03->04, t=${_T_MORPH}) || Eco(05, t=${_T_ECO}) || Geno(06, t=${_T_GENO})"
   (
     export PLANTMATICS_MAX_WORKERS="${_T_MORPH}" PACKERA_MAX_WORKERS="${_T_MORPH}"

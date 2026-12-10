@@ -362,22 +362,20 @@ def compile_monograph_infraspecific_synthesis(
             r["current_taxonomic_status"] = cur_st
             r["taxonomic_verdict"] = norm_v
         out_a = parent_dir / "Eastern_NA_Historical_Infraspecific_Audit.csv"
-        tmp_a = out_a.with_suffix(".csv.tmp")
+        tmp_a = out_a.with_suffix(f".{os.getpid()}.csv.tmp")
         with tmp_a.open("w", encoding="utf-8", newline="") as fh:
             w = csv.DictWriter(fh, fieldnames=list(MONOGRAPH_INFRASPECIFIC_AUDIT_COLS), extrasaction="ignore")
             w.writeheader()
-            for r in all_audit:
-                w.writerow({k: r.get(k, "") for k in MONOGRAPH_INFRASPECIFIC_AUDIT_COLS})
+            for r in all_audit: w.writerow({k: r.get(k, "") for k in MONOGRAPH_INFRASPECIFIC_AUDIT_COLS})
         tmp_a.replace(out_a)
 
     if all_det:
         out_d = parent_dir / "Eastern_NA_Infraspecific_Annotation_Ledger.csv"
-        tmp_d = out_d.with_suffix(".csv.tmp")
+        tmp_d = out_d.with_suffix(f".{os.getpid()}.csv.tmp")
         with tmp_d.open("w", encoding="utf-8", newline="") as fh:
             w = csv.DictWriter(fh, fieldnames=list(MONOGRAPH_ANNOTATION_LEDGER_COLS), extrasaction="ignore")
             w.writeheader()
-            for r in all_det:
-                w.writerow({k: r.get(k, "") for k in MONOGRAPH_ANNOTATION_LEDGER_COLS})
+            for r in all_det: w.writerow({k: r.get(k, "") for k in MONOGRAPH_ANNOTATION_LEDGER_COLS})
         tmp_d.replace(out_d)
 
     if not all_audit:
@@ -440,13 +438,8 @@ def compile_monograph_infraspecific_synthesis(
 
 
 def rerun_stage06_for_monograph_species(
-    *,
-    ws: Path,
-    parent_run_id: str,
-    qualifying: Sequence[Tuple[str, int]],
-    slugify_fn: Any,
-    threads: Optional[int] = None,
-    species_jobs: int = 4,
+    *, ws: Path, parent_run_id: str, qualifying: Sequence[Tuple[str, int]],
+    slugify_fn: Any, threads: Optional[int] = None, species_jobs: int = 4, warm_sock: str = "",
 ) -> None:
     """Re-execute Stage 6A + Stage 6B (`step07_lineage_diagnosability.R`) across existing monograph species dirs."""
     from concurrent.futures import ThreadPoolExecutor
@@ -455,16 +448,8 @@ def rerun_stage06_for_monograph_species(
     eff_threads = int(threads) if (threads is not None and int(threads) >= 1) else resolve_max_workers()
     wk = max(1, min(int(species_jobs or 4), max(1, len(qualifying)), eff_threads))
     t_per_sp = max(1, eff_threads // wk)
-    sub_env = {
-        **os.environ,
-        "PLANTMATICS_MAX_WORKERS": str(t_per_sp),
-        "PACKERA_MAX_WORKERS": str(t_per_sp),
-        "OMP_NUM_THREADS": "1",
-        "OPENBLAS_NUM_THREADS": "1",
-        "MKL_NUM_THREADS": "1",
-        "VECLIB_MAXIMUM_THREADS": "1",
-        "NUMEXPR_NUM_THREADS": "1",
-    }
+    sub_env = {**os.environ, "PLANTMATICS_MAX_WORKERS": str(t_per_sp), "PACKERA_MAX_WORKERS": str(t_per_sp), "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1", "VECLIB_MAXIMUM_THREADS": "1", "NUMEXPR_NUM_THREADS": "1"}
+    eff_sock = str(warm_sock or os.environ.get("PLANTMATICS_WARM_R_SOCK", "")).strip()
 
     def _one(item: Tuple[str, int]) -> None:
         sp_name, _ = item
@@ -474,18 +459,18 @@ def rerun_stage06_for_monograph_species(
         if not (s3_dir / "data" / "tables" / "triage_queue.csv").is_file():
             return
         s6_dir.mkdir(parents=True, exist_ok=True)
-        cmd = [
-            "Rscript", str(r_script),
-            "--source-run", str(s3_dir),
-            "--run-dir", str(s6_dir),
-            "--run-id", f"{parent_run_id}/{slug}/06_lineage_diagnosability",
-            "--focal-taxon", sp_name,
-        ]
-        subprocess.run(cmd, cwd=str(ws), env=sub_env, check=True)
+        cli_a = ["--source-run", str(s3_dir), "--run-dir", str(s6_dir), "--run-id", f"{parent_run_id}/{slug}/06_lineage_diagnosability", "--focal-taxon", sp_name]
+        if eff_sock and Path(eff_sock).exists():
+            try:
+                from scripts.core.r_stage_daemon import MANAGED_ENV_KEYS, send_daemon_rpc
+                resp = send_daemon_rpc(eff_sock, {"action": "exec", "script_path": str(r_script), "cli_args": cli_a, "cwd": str(ws), "env": {k: sub_env[k] for k in MANAGED_ENV_KEYS if k in sub_env}})
+                if int(resp.get("rc", 1)) == 0: return
+                raise subprocess.CalledProcessError(int(resp.get("rc", 1)), ["Rscript", str(r_script), *cli_a], output=resp.get("stdout", ""), stderr=resp.get("stderr", ""))
+            except OSError:
+                pass
+        subprocess.run(["Rscript", str(r_script), *cli_a], cwd=str(ws), env=sub_env, check=True)
 
     if wk > 1 and len(qualifying) > 1:
-        with ThreadPoolExecutor(max_workers=wk) as pool:
-            list(pool.map(_one, qualifying))
+        with ThreadPoolExecutor(max_workers=wk) as pool: list(pool.map(_one, qualifying))
     else:
-        for it in qualifying:
-            _one(it)
+        for it in qualifying: _one(it)
