@@ -62,7 +62,7 @@ cat("NA_SUBSTRATE_ROWS=", nrow(df), "\\n", sep = "")
         tf.write(r_code)
         tf_path = Path(tf.name)
     try:
-        proc = subprocess.run([rscript, "--vanilla", str(tf_path)], capture_output=True, text=True, check=False)
+        proc = subprocess.run([rscript, str(tf_path)], capture_output=True, text=True, check=False)
         if proc.returncode != 0:
             raise RuntimeError(f"R NA substrate extraction failed (rc={proc.returncode}): {proc.stderr[-800:]}")
         return True
@@ -116,7 +116,12 @@ def enrich_na_substrate_cache(
 
     # Filter strictly to rows missing at least one of the 14 columns
     def _needs_r(r: Dict[str, Any]) -> bool:
-        for c in ("solus_lithicdpt_q05_cm", "dtb_abs_cm_250m", "r_horizon_prob_250m", "sedimentary_thickness_m", "surficial_material_class", "epa_l4_code", "topo_tpi_100m", "topo_tpi_1000m", "outcrop_ler_10km", "ssurgo_disk_outcrop_prob"):
+        req_c = (
+            "solus_lithicdpt_q05_cm", "dtb_abs_cm_250m", "r_horizon_prob_250m",
+            "sedimentary_thickness_m", "surficial_material_class", "epa_l4_code",
+            "topo_tpi_100m", "topo_tpi_1000m", "outcrop_ler_10km", "ssurgo_disk_outcrop_prob",
+        ) + (("ssurgo_disk_hydric_prob",) if allow_live_sda else ())
+        for c in req_c:
             v = r.get(c)
             if v is None or (isinstance(v, str) and not v.strip()):
                 return True

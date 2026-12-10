@@ -147,7 +147,9 @@ def inspect_solus_cache(solus_dir: Path) -> Tuple[bool, List[Dict[str, Any]]]:
         return True, []
 
     tifs = [p for p in solus_dir.glob("*.tif*") if _is_valid_tiff(p)]
-    has_bed = any(re.search(r"anylithicdpt", p.name, re.I) for p in tifs)
+    has_bed = any(re.search(r"anylithicdpt_cm_p", p.name, re.I) for p in tifs) and any(
+        re.search(r"anylithicdpt_cm_l", p.name, re.I) for p in tifs
+    )
     has_frg = any(re.search(r"(fragvol|cfvo)", p.name, re.I) for p in tifs)
     has_ph = any(re.search(r"^ph(_|1to1h2o)", p.name, re.I) for p in tifs)
     has_tex = (

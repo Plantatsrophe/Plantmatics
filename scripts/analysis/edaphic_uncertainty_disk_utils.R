@@ -88,22 +88,22 @@ compute_uncertainty_disk_precision_weights <- function(
 }
 
 .classify_surficial_material_r <- function(raw_desc) {
-  txt <- tolower(trimws(ifelse(is.na(raw_desc), "", as.character(raw_desc))))
+  txt <- tolower(trimws(sub("[[:space:]]*\\|.*$", "", ifelse(is.na(raw_desc), "", as.character(raw_desc)))))
   n <- length(txt)
   out <- rep("Residual_Mixed_Regolith", n)
   empty_m <- !nzchar(txt) | txt %in% c("na", "nan", "none", "null", "water")
   out[empty_m] <- "Unknown_Surficial"
-  m_c <- !empty_m & grepl("coastal|marine|beach|barrier|dune|terrace.*sand|quartz.*sand|sand[[:space:]]+sheet", txt)
-  m_a <- !empty_m & !m_c & grepl("alluv|floodplain|fluvial|river|stream|delta", txt)
-  m_g <- !empty_m & !m_c & !m_a & grepl("glacial|till|moraine|drift|outwash|lacustrine|glaciolacustrine|glaciofluvial", txt)
-  m_e <- !empty_m & !m_c & !m_a & !m_g & grepl("loess|eolian|aeolian|windblown", txt)
-  m_o <- !empty_m & !m_c & !m_a & !m_g & !m_e & grepl("peat|muck|swamp|marsh|organic|bog|fen", txt)
-  m_x <- !empty_m & !m_c & !m_a & !m_g & !m_e & !m_o & grepl("exposed[[:space:]]+bedrock|bare[[:space:]]+rock|patchy|thin.*colluv|bedrock.*exposed|rock[[:space:]]+outcrop|talus|scree", txt)
-  m_k <- !empty_m & !m_c & !m_a & !m_g & !m_e & !m_o & !m_x & grepl("carbonate|limestone|dolomite|karst|chalk|marl", txt)
-  m_s <- !empty_m & !m_c & !m_a & !m_g & !m_e & !m_o & !m_x & !m_k & grepl("residuum|saprolite|weathered|colluv|crystalline|metamorphic|igneous|granit|piedmont|appalachian", txt)
-  out[m_c] <- "Coastal_Marine_Sand"; out[m_a] <- "Alluvial_Floodplain"; out[m_g] <- "Glacial_Till_Outwash"
-  out[m_e] <- "Eolian_Loess_Sand"; out[m_o] <- "Organic_Wetland_Peat"; out[m_x] <- "Exposed_Bedrock_Thin_Colluvium"
-  out[m_k] <- "Carbonate_Karst_Residuum"; out[m_s] <- "Residual_Crystalline_Saprolite"
+  m_c <- !empty_m & grepl("coastal|marine|beach|barrier|terrace.*sand|quartz.*sand|sand[[:space:]]+sheet", txt)
+  m_e <- !empty_m & !m_c & grepl("loess|eolian|aeolian|windblown|dune[[:space:]]+sand", txt)
+  m_a <- !empty_m & !m_c & !m_e & grepl("alluv|floodplain|fluvial|river|stream|delta", txt)
+  m_g <- !empty_m & !m_c & !m_e & !m_a & grepl("glacial|proglacial|till|moraine|drift|outwash|lacustrine|glaciolacustrine|glaciofluvial", txt)
+  m_o <- !empty_m & !m_c & !m_e & !m_a & !m_g & grepl("peat|muck|swamp|marsh|organic|bog|fen", txt)
+  m_k <- !empty_m & !m_c & !m_e & !m_a & !m_g & !m_o & grepl("carbonate|calcareous|limestone|dolomite|karst|chalk|marl", txt)
+  m_s <- !empty_m & !m_c & !m_e & !m_a & !m_g & !m_o & !m_k & grepl("igneous|metamorphic|volcanic|basaltic|rhyolitic|saprolite|crystalline|granit|piedmont|appalachian", txt)
+  m_x <- !empty_m & !m_c & !m_e & !m_a & !m_g & !m_o & !m_k & !m_s & grepl("exposed[[:space:]]+bedrock|bare[[:space:]]+rock|thin.*colluv|colluvial|bedrock.*exposed|rock[[:space:]]+outcrop|talus|scree", txt)
+  out[m_c] <- "Coastal_Marine_Sand"; out[m_e] <- "Eolian_Loess_Sand"; out[m_a] <- "Alluvial_Floodplain"
+  out[m_g] <- "Glacial_Till_Outwash"; out[m_o] <- "Organic_Wetland_Peat"; out[m_k] <- "Carbonate_Karst_Residuum"
+  out[m_s] <- "Residual_Crystalline_Saprolite"; out[m_x] <- "Exposed_Bedrock_Thin_Colluvium"
   out
 }
 
@@ -181,7 +181,7 @@ extract_ssurgo_uncertainty_disk_probs <- function(
   in_conus <- is.finite(lat_v) & is.finite(lon_v) & lat_v >= 24.5 & lat_v <= 49.5 & lon_v >= -125.0 & lon_v <= -66.5
   pw <- compute_uncertainty_disk_precision_weights(df, train_max_unc_m = max_radius_m)
 
-  need_q <- in_conus & (!is.finite(suppressWarnings(as.numeric(df$ssurgo_disk_outcrop_prob))) | !is.finite(suppressWarnings(as.numeric(df$outcrop_ler_10km))))
+  need_q <- in_conus & (pw$is_train_eligible | pw$is_passive_eligible) & (!is.finite(suppressWarnings(as.numeric(df$ssurgo_disk_outcrop_prob))) | !is.finite(suppressWarnings(as.numeric(df$ssurgo_disk_hydric_prob))) | !is.finite(suppressWarnings(as.numeric(df$outcrop_ler_10km))))
   can_sda <- !isTRUE(demo) && isTRUE(allow_live_sda) && any(need_q) && requireNamespace("sf", quietly = TRUE) &&
     ((!is.null(sda_spatial_fn) && !is.null(sda_query_fn)) || requireNamespace("soilDB", quietly = TRUE))
 
@@ -239,8 +239,14 @@ extract_ssurgo_uncertainty_disk_probs <- function(
       c(ag[["outcrop"]], ag[["lithic"]], ag[["hydric"]], compute_uncertainty_disk_ler_r(pi_az, pi_bg))
     }
     nw_sda <- if (is.null(sda_spatial_fn) && length(u_first) >= 4L && exists("resolve_packera_workers", mode = "function")) min(6L, resolve_packera_workers(6L, length(u_first))) else 1L
-    if (nw_sda > 1L) gc(FALSE)
-    res_list <- if (nw_sda > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(seq_along(u_first), query_one_disk, mc.cores = nw_sda, mc.preschedule = FALSE) else lapply(seq_along(u_first), query_one_disk)
+    res_list <- if (nw_sda > 1L) {
+      cl <- tryCatch(parallel::makePSOCKcluster(nw_sda), error = function(e) NULL)
+      if (!is.null(cl)) {
+        on.exit(tryCatch(parallel::stopCluster(cl), error = function(e) NULL), add = TRUE)
+        parallel::clusterExport(cl, varlist = c("idx_q", "u_first", "pw", "lon_v", "lat_v", "sp_fn", "sq_fn", "sda_spatial_fn", "bg_radius_m", ".aggregate_disk_mupolygons_r", "compute_uncertainty_disk_ler_r"), envir = environment())
+        parallel::parLapplyLB(cl, seq_along(u_first), query_one_disk)
+      } else lapply(seq_along(u_first), query_one_disk)
+    } else lapply(seq_along(u_first), query_one_disk)
     for (ui in seq_along(u_first)) if (is.numeric(res_list[[ui]]) && length(res_list[[ui]]) == 4L) res_mat[ui, ] <- res_list[[ui]]
     for (k in seq_along(idx_q)) {
       ii <- idx_q[k]; ui <- u_map[k]

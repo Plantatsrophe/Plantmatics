@@ -42,19 +42,19 @@ from scripts.data_prep.env_sgmc_3dep_utils import MIN_VALID_FILE_BYTES, USER_AGE
 
 logger = logging.getLogger("packera.env_layers")
 
-ISRIC_DTB_BASE_URL = "https://files.isric.org/soilgrids/former/2017-03-10/data"
+ISRIC_DTB_BASE_URL = "https://files.isric.org/soilgrids/former/2017-03-10/aggregated/1km"
 ISRIC_REGOLITH_250M_SPECS: Tuple[Dict[str, str], ...] = (
     {
-        "remote_name": "BDTICM_M_250m_ll.tif",
+        "remote_name": "BDTICM_M_1km_ll.tif",
         "local_name": "BDTICM_M_250m_NA.tif",
         "column": "dtb_abs_cm_250m",
-        "url": f"{ISRIC_DTB_BASE_URL}/BDTICM_M_250m_ll.tif",
+        "url": f"{ISRIC_DTB_BASE_URL}/BDTICM_M_1km_ll.tif",
     },
     {
-        "remote_name": "BDRLOG_M_250m_ll.tif",
+        "remote_name": "BDRLOG_M_1km_ll.tif",
         "local_name": "BDRLOG_M_250m_NA.tif",
         "column": "r_horizon_prob_250m",
-        "url": f"{ISRIC_DTB_BASE_URL}/BDRLOG_M_250m_ll.tif",
+        "url": f"{ISRIC_DTB_BASE_URL}/BDRLOG_M_1km_ll.tif",
     },
 )
 
@@ -100,40 +100,82 @@ def inspect_usgs_ds425_cache(env_dir: Path) -> Optional[Path]:
     return cand if _is_valid_gpkg(cand) else None
 
 
+def _download_ranged_to_temp(url: str, dest: Path, chunk_bytes: int = 4 * 1024 * 1024, workers: int = 8) -> bool:
+    """Download a large remote GeoTIFF via bounded parallel HTTP Range chunks with per-chunk retries."""
+    try:
+        head_req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(head_req, timeout=30.0) as resp:
+            total = int(resp.headers.get("Content-Length") or 0)
+        if total < MIN_VALID_FILE_BYTES:
+            return False
+        ranges = [(s, min(total - 1, s + chunk_bytes - 1)) for s in range(0, total, chunk_bytes)]
+        with dest.open("wb") as fh:
+            fh.truncate(total)
+        def _fetch_range(rng: Tuple[int, int]) -> bool:
+            s0, e0 = rng
+            exp_len = e0 - s0 + 1
+            for att in range(4):
+                try:
+                    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Range": f"bytes={s0}-{e0}"})
+                    with urllib.request.urlopen(req, timeout=60.0) as resp:
+                        buf = resp.read()
+                    if len(buf) == exp_len:
+                        with dest.open("r+b") as fh:
+                            fh.seek(s0)
+                            fh.write(buf)
+                        return True
+                except Exception:
+                    time.sleep(1.5 * (att + 1))
+            return False
+        eff_w = min(8, max(1, int(workers)), len(ranges))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=eff_w) as pool:
+            return all(pool.map(_fetch_range, ranges))
+    except Exception:
+        return False
+
+
 def _stream_crop_regolith_one(
     spec: Dict[str, str],
     dest_dir: Path,
     rscript: str,
     na_bbox: Tuple[float, float, float, float] = NA_CLIP_BBOX,
-    timeout: float = 600.0,
+    timeout: float = 900.0,
     run_fn: Callable[..., subprocess.CompletedProcess] = subprocess.run,
 ) -> Tuple[str, bool, str]:
     local_name = spec["local_name"]
     dest = dest_dir / local_name
     tmp_dest = dest_dir / f"{local_name}.{os.getpid()}.tmp.tif"
     xmin, xmax, ymin, ymax = na_bbox
-    r_code = (
-        "suppressPackageStartupMessages(library(terra)); "
-        "Sys.setenv(GDAL_HTTP_TIMEOUT='120', GDAL_HTTP_MAX_RETRY='4', GDAL_HTTP_RETRY_DELAY='2', "
-        "CPL_VSIL_CURL_ALLOWED_EXTENSIONS='.tif,.tiff', OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1'); "
-        f"r <- terra::rast('/vsicurl/{spec['url']}'); "
-        f"ex <- terra::ext({xmin}, {xmax}, {ymin}, {ymax}); "
-        "rc <- terra::crop(r, ex); "
-        f"terra::writeRaster(rc, {json.dumps(str(tmp_dest))}, overwrite=TRUE, datatype='FLT4S', "
-        "gdal=c('COMPRESS=DEFLATE', 'TILED=YES')); cat('OK\\n')"
-    )
-    try:
-        proc = run_fn([rscript, "-e", r_code], capture_output=True, text=True, timeout=timeout)
-        if proc.returncode == 0 and _is_valid_tiff(tmp_dest):
-            os.replace(tmp_dest, dest)
-            return local_name, True, "downloaded"
-        if tmp_dest.exists():
-            tmp_dest.unlink()
-        return local_name, False, (proc.stderr or proc.stdout or f"rc={proc.returncode}").strip()[-240:]
-    except Exception as exc:
-        if tmp_dest.exists():
-            tmp_dest.unlink()
-        return local_name, False, str(exc)
+    with tempfile.TemporaryDirectory(prefix="isric_dtb_") as td:
+        src_str = f"/vsicurl/{spec['url']}"
+        if run_fn is subprocess.run:
+            raw_p = Path(td) / spec["remote_name"]
+            if _download_ranged_to_temp(spec["url"], raw_p, workers=8) and _is_valid_tiff(raw_p):
+                src_str = str(raw_p)
+        r_code = (
+            "Sys.setenv(OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1', GDAL_CACHEMAX='512'); "
+            f"src <- {json.dumps(src_str)}; dst <- {json.dumps(str(tmp_dest))}; "
+            "if (requireNamespace('sf', quietly = TRUE)) { "
+            f"sf::gdal_utils('translate', source = src, destination = dst, options = c('-projwin', '{xmin}', '{ymax}', '{xmax}', '{ymin}', '-co', 'COMPRESS=DEFLATE', '-co', 'PREDICTOR=2', '-co', 'TILED=YES', '-co', 'NUM_THREADS=4')) "
+            "} else { suppressPackageStartupMessages(library(terra)); "
+            f"rc <- terra::crop(terra::rast(src), terra::ext({xmin}, {xmax}, {ymin}, {ymax})); "
+            "terra::writeRaster(rc, dst, overwrite=TRUE, gdal=c('COMPRESS=DEFLATE', 'PREDICTOR=2', 'TILED=YES')) }; cat('OK\\n')"
+        )
+        try:
+            proc = run_fn([rscript, "-e", r_code], capture_output=True, text=True, timeout=timeout)
+            if proc.returncode == 0 and _is_valid_tiff(tmp_dest):
+                os.replace(tmp_dest, dest)
+                return local_name, True, "downloaded"
+            if tmp_dest.exists():
+                tmp_dest.unlink()
+            err_msg = (proc.stderr or proc.stdout or f"rc={proc.returncode}").strip()[-240:]
+            logger.warning(f"ISRIC regolith crop failed for {local_name}: {err_msg}")
+            return local_name, False, err_msg
+        except Exception as exc:
+            if tmp_dest.exists():
+                tmp_dest.unlink()
+            logger.warning(f"ISRIC regolith crop exception for {local_name}: {exc}")
+            return local_name, False, str(exc)
 
 
 def ensure_regolith_250m_layers(
@@ -143,7 +185,7 @@ def ensure_regolith_250m_layers(
     rscript_bin: Optional[str] = None,
     run_fn: Callable[..., subprocess.CompletedProcess] = subprocess.run,
 ) -> Dict[str, Any]:
-    """Stream-crop ISRIC 250 m `BDTICM` and `BDRLOG` North America rasters atomically in parallel."""
+    """Download ISRIC `BDTICM` and `BDRLOG` rasters via parallel HTTP Range chunks and crop to North America."""
     reg_dir = Path(env_dir) / "regolith_na"
     all_ok, missing = inspect_regolith_250m_cache(reg_dir)
     if not force and all_ok:
@@ -153,50 +195,39 @@ def ensure_regolith_250m_layers(
         return {"status": "missing_rscript", "downloaded": 0, "failed": len(missing), "dir": str(reg_dir)}
     reg_dir.mkdir(parents=True, exist_ok=True)
     targets = list(ISRIC_REGOLITH_250M_SPECS) if force else missing
-    eff_w = min(2, resolve_max_workers(default=2, cap=2) if max_workers is None else max(1, int(max_workers)))
     dl_ok = 0
     failed: List[str] = []
-    if eff_w > 1 and len(targets) > 1:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=eff_w) as pool:
-            futs = [pool.submit(_stream_crop_regolith_one, s, reg_dir, rscript, NA_CLIP_BBOX, 600.0, run_fn) for s in targets]
-            for fut in futs:
-                nm, ok, _ = fut.result()
-                if ok:
-                    dl_ok += 1
-                else:
-                    failed.append(nm)
-    else:
-        for s in targets:
-            nm, ok, _ = _stream_crop_regolith_one(s, reg_dir, rscript, NA_CLIP_BBOX, 600.0, run_fn)
-            if ok:
-                dl_ok += 1
-            else:
-                failed.append(nm)
+    for s in targets:
+        nm, ok, _ = _stream_crop_regolith_one(s, reg_dir, rscript, NA_CLIP_BBOX, 900.0, run_fn)
+        if ok:
+            dl_ok += 1
+        else:
+            failed.append(nm)
     st = "downloaded" if not failed else ("partial" if dl_ok > 0 else "failed")
     return {"status": st, "downloaded": dl_ok, "failed": len(failed), "dir": str(reg_dir)}
 
 
 def classify_surficial_material_text(raw_desc: Optional[str]) -> str:
     """Standardize USGS DS-425 surficial unit descriptions into physical parent-material classes."""
-    txt = str(raw_desc or "").strip().lower()
+    txt = re.sub(r"\s*\|.*$", "", str(raw_desc or "")).strip().lower()
     if not txt or txt in {"na", "nan", "none", "null", "water"}:
         return "Unknown_Surficial"
-    if re.search(r"coastal|marine|beach|barrier|dune|terrace.*sand|quartz.*sand|sand\s+sheet", txt):
+    if re.search(r"coastal|marine|beach|barrier|terrace.*sand|quartz.*sand|sand\s+sheet", txt):
         return "Coastal_Marine_Sand"
-    if re.search(r"alluv|floodplain|fluvial|river|stream|delta|outwash.*valley", txt):
-        return "Alluvial_Floodplain"
-    if re.search(r"glacial|till|moraine|drift|outwash|lacustrine|glaciolacustrine|glaciofluvial", txt):
-        return "Glacial_Till_Outwash"
-    if re.search(r"loess|eolian|aeolian|windblown", txt):
+    if re.search(r"loess|eolian|aeolian|windblown|dune\s+sand", txt):
         return "Eolian_Loess_Sand"
+    if re.search(r"alluv|floodplain|fluvial|river|stream|delta", txt):
+        return "Alluvial_Floodplain"
+    if re.search(r"glacial|proglacial|till|moraine|drift|outwash|lacustrine|glaciolacustrine|glaciofluvial", txt):
+        return "Glacial_Till_Outwash"
     if re.search(r"peat|muck|swamp|marsh|organic|bog|fen", txt):
         return "Organic_Wetland_Peat"
-    if re.search(r"exposed\s+bedrock|bare\s+rock|patchy|thin.*colluv|bedrock.*exposed|rock\s+outcrop|talus|scree", txt):
-        return "Exposed_Bedrock_Thin_Colluvium"
-    if re.search(r"carbonate|limestone|dolomite|karst|chalk|marl", txt):
+    if re.search(r"carbonate|calcareous|limestone|dolomite|karst|chalk|marl", txt):
         return "Carbonate_Karst_Residuum"
-    if re.search(r"residuum|saprolite|weathered|colluv|crystalline|metamorphic|igneous|granit|piedmont|appalachian", txt):
+    if re.search(r"igneous|metamorphic|volcanic|basaltic|rhyolitic|saprolite|crystalline|granit|piedmont|appalachian", txt):
         return "Residual_Crystalline_Saprolite"
+    if re.search(r"exposed\s+bedrock|bare\s+rock|thin.*colluv|colluvial|bedrock.*exposed|rock\s+outcrop|talus|scree", txt):
+        return "Exposed_Bedrock_Thin_Colluvium"
     return "Residual_Mixed_Regolith"
 
 
@@ -210,7 +241,7 @@ def resolve_usgs_ds425_zip_urls(
         with urlopen_fn(req, timeout=45.0) as resp:
             html = resp.read().decode("utf-8", errors="replace")
         hrefs = re.findall(r'href=["\']([^"\']+\.zip)["\']', html, flags=re.IGNORECASE)
-        for h in sorted(hrefs, key=lambda s: (0 if "shapefile" in s.lower() or "shp" in s.lower() else 1, s)):
+        for h in sorted(hrefs, key=lambda s: (0 if any(k in s.lower() for k in ("shapes", "shapefile", "shp")) else 1, s)):
             full = urllib.parse.urljoin(USGS_DS425_INDEX_URL, h)
             if full not in cands:
                 cands.append(full)
@@ -256,9 +287,10 @@ def ensure_usgs_ds425_surficial(
             return {"status": "download_failed", "path": str(gpkg)}
         with zipfile.ZipFile(zip_p, "r") as zf:
             zf.extractall(tmp_dir)
-        vec_cands = sorted(tmp_dir.rglob("*.shp")) or sorted(tmp_dir.rglob("*.gdb"))
+        vec_cands = list(tmp_dir.rglob("*.shp")) or list(tmp_dir.rglob("*.gdb"))
         if not vec_cands:
             return {"status": "invalid_zip", "path": str(gpkg)}
+        vec_cands.sort(key=lambda p: (0 if "surficial" in p.name.lower() else 1, -p.stat().st_size if p.is_file() else 0, p.name))
         src_vec = vec_cands[0]
         tmp_gpkg = ds_dir / f"ds425_conus_surficial.{os.getpid()}.tmp.gpkg"
         r_script = tmp_dir / "build_ds425.R"
@@ -268,7 +300,7 @@ def ensure_usgs_ds425_surficial(
             "src <- args[1]; out_p <- args[2]\n"
             "lyr <- tryCatch({ ls_l <- st_layers(src)$name; hit <- grep('surficial|material|poly', ls_l, ignore.case = TRUE, value = TRUE); if (length(hit) > 0L) hit[1L] else ls_l[1L] }, error = function(e) NULL)\n"
             "v <- if (!is.null(lyr)) st_read(src, layer = lyr, quiet = TRUE) else st_read(src, quiet = TRUE)\n"
-            "txt_cols <- intersect(c('UNIT_NAME', 'UNIT_DESC', 'MAP_UNIT', 'MATERIAL', 'DESCRIPT', 'GENESIS', 'CLASS', 'TYPE', 'NAME'), names(v))\n"
+            "txt_cols <- intersect(c('UNIT_NAME', 'UNIT_THICK', 'UNIT_DESC', 'MAP_UNIT', 'MATERIAL', 'DESCRIPT', 'GENESIS', 'CLASS', 'TYPE', 'NAME'), names(v))\n"
             "if (length(txt_cols) == 0L) txt_cols <- names(v)[vapply(v, is.character, logical(1))]\n"
             "desc_v <- if (length(txt_cols) > 0L) apply(st_drop_geometry(v)[, txt_cols, drop = FALSE], 1L, function(rw) paste(rw[!is.na(rw) & nzchar(trimws(as.character(rw)))], collapse = ' | ')) else rep('', nrow(v))\n"
             "v$surficial_desc <- as.character(desc_v)\n"
