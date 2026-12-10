@@ -196,20 +196,21 @@ extract_ssurgo_uncertainty_disk_probs <- function(
     u_map <- match(uk, uk[u_first])
     sf::sf_use_s2(FALSE)
     res_mat <- matrix(NA_real_, nrow = length(u_first), ncol = 4L)
-    for (ui in seq_along(u_first)) {
+    query_one_disk <- function(ui) {
       ii <- idx_q[u_first[ui]]
       ri <- pw$disk_radius_m[ii]
+      sf::sf_use_s2(FALSE)
       pt_wgs <- sf::st_sfc(sf::st_point(c(lon_v[ii], lat_v[ii])), crs = 4326L)
       pt_5070 <- sf::st_transform(pt_wgs, 5070L)
       xy_5070 <- as.numeric(sf::st_coordinates(pt_5070)[1L, 1:2])
       disk_wgs <- sf::st_transform(sf::st_buffer(pt_5070, dist = ri), 4326L)
       poly_d <- tryCatch(sp_fn(geom = sf::st_sf(gid = 1L, geometry = disk_wgs), what = "mupolygon", geomIntersection = TRUE), error = function(e) NULL)
-      if (is.null(poly_d) || nrow(poly_d) == 0L) next
+      if (is.null(poly_d) || nrow(poly_d) == 0L) return(rep(NA_real_, 4L))
       mk_col <- intersect(c("mukey", "MUKEY"), names(poly_d))[1L]
-      if (is.na(mk_col)) next
+      if (is.na(mk_col)) return(rep(NA_real_, 4L))
       mks <- unique(as.character(poly_d[[mk_col]]))
       mks <- mks[!is.na(mks) & nzchar(mks)]
-      if (length(mks) == 0L) next
+      if (length(mks) == 0L) return(rep(NA_real_, 4L))
       mk_in <- paste(sprintf("'%s'", gsub("[^0-9A-Za-z_-]", "", mks)), collapse = ", ")
       q_sql <- paste0(
         "SELECT c.mukey, c.cokey, c.compname, c.compkind, c.comppct_r, c.taxsubgrp, c.hydricrating, ",
@@ -219,11 +220,10 @@ extract_ssurgo_uncertainty_disk_probs <- function(
         "GROUP BY c.mukey, c.cokey, c.compname, c.compkind, c.comppct_r, c.taxsubgrp, c.hydricrating"
       )
       comp_d <- tryCatch(sq_fn(q_sql), error = function(e) NULL)
-      if (is.null(comp_d) || nrow(comp_d) == 0L) next
+      if (is.null(comp_d) || nrow(comp_d) == 0L) return(rep(NA_real_, 4L))
       ag <- .aggregate_disk_mupolygons_r(poly_d, comp_d, xy_5070, ri)
       pi_az <- max(ag[["outcrop"]], 0.5 * ag[["lithic"]], na.rm = TRUE)
       if (!is.finite(pi_az)) pi_az <- 0.0
-      # Regional 10 km background baseline (default 0.005 when WCS unavailable, or WCS gNATSGO ring share)
       pi_bg <- 0.005
       if (is.null(sda_spatial_fn) && requireNamespace("soilDB", quietly = TRUE) && requireNamespace("terra", quietly = TRUE)) {
         bg_b <- sf::st_bbox(sf::st_transform(sf::st_buffer(pt_5070, dist = min(as.numeric(bg_radius_m), 5000.0)), 4326L))
@@ -236,8 +236,12 @@ extract_ssurgo_uncertainty_disk_probs <- function(
           }
         }
       }
-      res_mat[ui, ] <- c(ag[["outcrop"]], ag[["lithic"]], ag[["hydric"]], compute_uncertainty_disk_ler_r(pi_az, pi_bg))
+      c(ag[["outcrop"]], ag[["lithic"]], ag[["hydric"]], compute_uncertainty_disk_ler_r(pi_az, pi_bg))
     }
+    nw_sda <- if (is.null(sda_spatial_fn) && length(u_first) >= 4L && exists("resolve_packera_workers", mode = "function")) min(6L, resolve_packera_workers(6L, length(u_first))) else 1L
+    if (nw_sda > 1L) gc(FALSE)
+    res_list <- if (nw_sda > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(seq_along(u_first), query_one_disk, mc.cores = nw_sda, mc.preschedule = FALSE) else lapply(seq_along(u_first), query_one_disk)
+    for (ui in seq_along(u_first)) if (is.numeric(res_list[[ui]]) && length(res_list[[ui]]) == 4L) res_mat[ui, ] <- res_list[[ui]]
     for (k in seq_along(idx_q)) {
       ii <- idx_q[k]; ui <- u_map[k]
       if (is.finite(res_mat[ui, 1L])) df$ssurgo_disk_outcrop_prob[ii] <- res_mat[ui, 1L]

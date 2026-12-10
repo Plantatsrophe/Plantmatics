@@ -213,9 +213,11 @@ discover_spatial_edaphic_mixture <- function(
   out_lbls <- rep(NA_character_, n); assign_tier <- rep(NA_character_, n)
   out_lbls[idx_tr] <- raw_lbls[cl_clean]; assign_tier[idx_tr] <- "Fine_GPS_Core"
 
+  u_raw <- if ("coordinateUncertaintyInMeters" %in% names(df)) suppressWarnings(as.numeric(df$coordinateUncertaintyInMeters)) else if ("coordinateUncertainty" %in% names(df)) suppressWarnings(as.numeric(df$coordinateUncertainty)) else rep(NA_real_, n)
+  fine_unc_ok <- if (had_unc) (is.finite(u_raw) & u_raw > 0.0 & u_raw <= 2500.0) else ed_flag
   rem_idx <- setdiff(which(is.finite(lat_v) & is.finite(lon_v) & !is_nov & (
-    (had_unc & pw$is_passive_eligible & !quar_v) |
-    (quar_v & (if (had_unc) pw$is_train_eligible else ed_flag))
+    (had_unc & pw$is_passive_eligible & !quar_v & !noise_v) |
+    ((quar_v | noise_v) & fine_unc_ok)
   )), idx_tr)
   if (length(rem_idx) > 0L) {
     X_rem <- do.call(cbind, lapply(sel_vars, function(cc) suppressWarnings(as.numeric(df[[cc]][rem_idx]))))
@@ -240,7 +242,7 @@ discover_spatial_edaphic_mixture <- function(
       pred_k <- max.col(log_em_r + log_pr_r, ties.method = "first")
       ri_ok <- rem_idx[ok_r]
       out_lbls[ri_ok] <- raw_lbls[pred_k]
-      assign_tier[ri_ok] <- ifelse(quar_v[ri_ok], "Passive_Quarantined", "Coarse_Env_Projected")
+      assign_tier[ri_ok] <- ifelse(quar_v[ri_ok] | noise_v[ri_ok], "Passive_Quarantined", "Coarse_Env_Projected")
     }
   }
 
