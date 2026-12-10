@@ -15,6 +15,11 @@ if (!exists("eval_block_balanced_novel_morph_r", mode = "function")) {
     if (!is.na(.nm_p) && nzchar(.nm_p) && file.exists(.nm_p)) { source(.nm_p); break }
   }
 }
+if (!exists("parse_herbarium_habitat_text", mode = "function")) {
+  for (.ht_p in c("scripts/analysis/step05_habitat_text_utils.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step05_habitat_text_utils.R"))) {
+    if (!is.na(.ht_p) && nzchar(.ht_p) && file.exists(.ht_p)) { source(.ht_p); break }
+  }
+}
 
 .ne_chr <- function(df, cols, n) {
   for (col in cols) {
@@ -219,8 +224,13 @@ evaluate_novel_entity_niche_contrasts <- function(df, ref_idx, ent_rows, sister_
       cl_vs_sis <- robust_rms_z(cl_cols, ent_fine, tr_rows)
       ent_lith <- .ne_mode_chr(.ne_chr(df, "sgmc_lithology_class", n)[ent_fine])
       sis_lith <- .ne_mode_chr(.ne_chr(df, "sgmc_lithology_class", n)[tr_rows])
-      ent_hab <- .ne_mode_chr(.ne_chr(df, "habitat_text_class", n)[ent_fine])
-      sis_hab <- .ne_mode_chr(.ne_chr(df, "habitat_text_class", n)[tr_rows])
+      hab_vec <- .ne_chr(df, "habitat_text_class", n)
+      if (exists("parse_herbarium_habitat_text", mode = "function") && any(c("locality", "habitat", "occurrenceRemarks") %in% names(df))) {
+        need_h <- intersect(c(ent_fine, tr_rows), which(!nzchar(hab_vec) | tolower(hab_vec) %in% c("unclassified", "na", "unknown")))
+        if (length(need_h) > 0L) hab_vec[need_h] <- parse_herbarium_habitat_text(df[need_h, , drop = FALSE])
+      }
+      ent_hab <- .ne_mode_chr(hab_vec[ent_fine])
+      sis_hab <- .ne_mode_chr(hab_vec[tr_rows])
       az_cls <- c("Ultramafic_Serpentine", "Mafic_Igneous_Metamorphic", "Carbonate_Calcareous", "Felsic_Granitic_Gneiss", "Siliciclastic_Sandstone_Shale")
       lith_diff <- nzchar(ent_lith) && nzchar(sis_lith) && ent_lith != sis_lith && (ent_lith %in% az_cls || sis_lith %in% az_cls)
       out_e <- mean(.ne_bool(df, "is_rock_outcrop", n)[ent_fine]); out_s <- mean(.ne_bool(df, "is_rock_outcrop", n)[tr_rows])

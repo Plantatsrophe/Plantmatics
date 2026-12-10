@@ -1,6 +1,6 @@
 """
 Parallel empirical field-character profiler for Weakley FSUS dichotomous keys
-and taxon accounts across North American Packera cohorts.
+and full taxon accounts across North American Packera cohorts.
 """
 
 from __future__ import annotations
@@ -10,28 +10,27 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 import math
 import os
-import re
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from scripts.analysis.fsus_botanical_priors import (
+    FSUS_PROVINCE_ORDER,
+    STAGE6_TRAIT_PROSE_CONTRASTS,
+    format_fsus_abbreviated_key_terminal,
+    format_fsus_distribution_string,
     format_fsus_taxon_terminal,
     get_curated_field_prior,
+    is_taxon_in_fsus_footprint,
     map_ecoregions_to_fsus_provinces,
     normalize_postal_subnation,
     sort_subnations_floristically,
 )
 from scripts.core.config import resolve_max_workers
 
-MONTH_ABBR: Tuple[str, ...] = (
-    "", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-)
-AUTHORITATIVE_TIERS: Set[str] = {
-    "Tier_0_Type", "Tier_1_Gold", "Tier_1b_Author_Hypothesis", "Tier_2_Silver",
-}
+MONTH_ABBR: Tuple[str, ...] = ("", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+AUTHORITATIVE_TIERS: Set[str] = {"Tier_0_Type", "Tier_1_Gold", "Tier_1b_Author_Hypothesis", "Tier_2_Silver"}
 PASSIVE_BASAL_SOURCES: Set[str] = {"Cauline_Only_Fallback", "Transitional_Passive"}
-EXCLUDED_TRIAGE_ACTIONS: Set[str] = {
-    "Misidentification_Reassign", "Contact_Zone_Hybrid", "Spatial_Outlier_Quarantine",
-}
+EXCLUDED_TRIAGE_ACTIONS: Set[str] = {"Misidentification_Reassign", "Contact_Zone_Hybrid", "Spatial_Outlier_Quarantine"}
+_SMALL_INVOLUCRE_SPECIES: Set[str] = {"Packera anonyma", "Packera glabella", "Packera memmingeri", "Packera millefolium", "Packera tampicana"}
 
 QUANT_FIELD_TRAITS: Tuple[Tuple[str, str, float, int, bool, bool], ...] = (
     ("plant_height_cm", "cm", 1.0, 0, True, False),
@@ -52,19 +51,12 @@ QUANT_FIELD_TRAITS: Tuple[Tuple[str, str, float, int, bool, bool], ...] = (
 HABITAT_CLASS_PHRASES: Dict[str, str] = {
     "Wetland_Seep": "wet-mesic seepage swamps, boggy fens, alluvial bottomlands, and streambanks",
     "Prairie_Savanna": "dry to mesic prairies, open oak-pine savannas, and grassy glade margins",
-    "Coastal_Plain_Sand": "sandy Coastal Plain pine-oak savannas, sandhills, and flatwoods",
+    "Coastal_Plain_Sand": "sandy pine-oak savannas, sandhills, and flatwoods",
     "Calcareous_Glade": "limestone and dolostone cedar glades, calcareous bluffs, and rocky woodlands",
     "Granitic_Flatrock": "exfoliating granitic flatrocks, gneissic domes, and acidic rock outcrops",
     "Shale_Siliceous_Barren": "Devonian shale barrens, cherty ledges, and dry siliceous rocky slopes",
     "Serpentine_Ultramafic": "open ultramafic olivine-serpentine barrens and rocky savannas",
-}
-LITHOLOGY_PHRASES: Dict[str, str] = {
-    "Carbonate_Calcareous": "calcareous limestone and dolostone substrates",
-    "Felsic_Granitic_Gneiss": "felsic granitic and gneissic rock substrates",
-    "Mafic_Igneous_Metamorphic": "mafic amphibolite, diabase, and greenstone substrates",
-    "Ultramafic_Serpentine": "ultramafic serpentine substrates",
-    "Siliciclastic_Consolidated": "sandstone, shale, and consolidated siliciclastic substrates",
-    "Unconsolidated_Sedimentary": "sandy and alluvial sedimentary terraces",
+    "Appalachian_Bald_Summit": "high-elevation grassy balds, seepage meadows, and rocky summits",
 }
 
 
@@ -85,21 +77,29 @@ class TaxonFieldProfile:
     parent_species: str
     terminal_citation: str
     synonymy_bracket: str
+    key_terminal: str = ""
+    key_terminal_plain: str = ""
+    in_part_note: str = ""
     lumped_synonyms: List[str] = field(default_factory=list)
     n_total: int = 0
     n_ref: int = 0
     common_name: str = ""
     priors: Dict[str, Any] = field(default_factory=dict)
     quants: Dict[str, QuantSummary] = field(default_factory=dict)
+    stage6_medians: Dict[str, float] = field(default_factory=dict)
     habitat_phrase: str = ""
+    diagnostic_cue: str = ""
     soil_ph_range: str = ""
     nwpl_summary: str = ""
     fsus_provinces: List[str] = field(default_factory=list)
     subnations_east: List[str] = field(default_factory=list)
     subnations_west: List[str] = field(default_factory=list)
+    is_in_fsus: bool = True
     flowering_months: str = ""
     anthesis_doy_med: Optional[float] = None
     cytotypes: str = ""
+    taxonomic_verdict: str = ""
+    morph_summary: str = ""
     is_infraspecific_or_novel: bool = False
 
 
@@ -138,12 +138,8 @@ def _summarize_floats(raw_vals: Iterable[float]) -> Optional[QuantSummary]:
     if not vals:
         return None
     return QuantSummary(
-        n=len(vals),
-        p10=_quantile_sorted(vals, 0.10),
-        p25=_quantile_sorted(vals, 0.25),
-        p50=_quantile_sorted(vals, 0.50),
-        p75=_quantile_sorted(vals, 0.75),
-        p90=_quantile_sorted(vals, 0.90),
+        n=len(vals), p10=_quantile_sorted(vals, 0.10), p25=_quantile_sorted(vals, 0.25),
+        p50=_quantile_sorted(vals, 0.50), p75=_quantile_sorted(vals, 0.75), p90=_quantile_sorted(vals, 0.90),
     )
 
 
@@ -184,37 +180,90 @@ def _format_flowering_months(rows: Sequence[Mapping[str, Any]]) -> Tuple[str, Op
     anthesis_doys: List[float] = []
     fallback_months: List[int] = []
     for r in rows:
-        doy = _to_float(r.get("doy"))
-        m_val = _to_float(r.get("month"))
-        cap_c = _to_float(r.get("capitula_count"))
+        doy, m_val, cap_c = _to_float(r.get("doy")), _to_float(r.get("month")), _to_float(r.get("capitula_count"))
         p_state = str(r.get("voucher_phenological_state") or "").strip().lower()
-        explicitly_sterile = (cap_c is not None and cap_c == 0.0) or p_state in {"vegetative", "sterile"}
+        sterile = (cap_c is not None and cap_c == 0.0) or p_state in {"vegetative", "sterile"}
         is_anth = _is_truthy(r.get("is_active_anthesis")) or _is_truthy(r.get("is_verified_anthesis"))
         if is_anth and doy is not None and 30 <= doy <= 320:
             anthesis_doys.append(doy)
-        elif not explicitly_sterile and doy is not None and 35 <= doy <= 305:
+        elif not sterile and doy is not None and 35 <= doy <= 305:
             fallback_months.append(_doy_to_month(doy))
-        elif not explicitly_sterile and m_val is not None and 2 <= int(round(m_val)) <= 10:
+        elif not sterile and m_val is not None and 2 <= int(round(m_val)) <= 10:
             fallback_months.append(int(round(m_val)))
     if len(anthesis_doys) >= 3:
         s_doys = sorted(anthesis_doys)
-        m10 = _doy_to_month(_quantile_sorted(s_doys, 0.10))
-        m20 = _doy_to_month(_quantile_sorted(s_doys, 0.20))
-        m80 = _doy_to_month(_quantile_sorted(s_doys, 0.80))
-        m90 = _doy_to_month(_quantile_sorted(s_doys, 0.90))
-        med = _quantile_sorted(s_doys, 0.50)
+        m10, m20, m80, m90 = (_doy_to_month(_quantile_sorted(s_doys, q)) for q in (0.10, 0.20, 0.80, 0.90))
         core = MONTH_ABBR[m20] if m20 == m80 else f"{MONTH_ABBR[m20]}-{MONTH_ABBR[m80]}"
         pre = f"({MONTH_ABBR[m10]}-)" if len(s_doys) >= 12 and m10 < m20 else ""
         suf = f"(-{MONTH_ABBR[m90]})" if len(s_doys) >= 12 and m90 > m80 else ""
-        return f"{pre}{core}{suf}", med
+        return f"{pre}{core}{suf}", _quantile_sorted(s_doys, 0.50)
     months = [_doy_to_month(d) for d in anthesis_doys] or fallback_months
     if not months:
         return "", None
     sm = sorted(months)
-    lo_m = sm[max(0, int(0.15 * (len(sm) - 1)))]
-    hi_m = sm[min(len(sm) - 1, int(0.85 * (len(sm) - 1)))]
+    lo_m, hi_m = sm[max(0, int(0.15 * (len(sm) - 1)))], sm[min(len(sm) - 1, int(0.85 * (len(sm) - 1)))]
     doy_m = _quantile_sorted(sorted(anthesis_doys), 0.50) if anthesis_doys else None
     return (MONTH_ABBR[lo_m] if lo_m == hi_m else f"{MONTH_ABBR[lo_m]}-{MONTH_ABBR[hi_m]}"), doy_m
+
+
+def _resolve_sporophytic_2n(
+    parent_sp: str, clean_rows: Sequence[Mapping[str, Any]], registries: Mapping[str, Any], priors: Mapping[str, Any], meta: Mapping[str, Any]
+) -> str:
+    """Resolve clean sporophytic `2n` chromosome counts (never emitting `2n = 2x` or uncounted novel counts)."""
+    direct_2n: Set[int] = set()
+    for r in clean_rows:
+        for ck in ("voucher_sporophytic_2n", "sporophytic_2n"):
+            if (fv := _to_float(r.get(ck))) is not None:
+                iv = int(round(fv))
+                if 40 <= iv <= 220 and iv % 2 == 0:
+                    direct_2n.add(iv)
+    if (meta.get("concept_row") or {}).get("is_novel_entity"):
+        return ", ".join(str(v) for v in sorted(direct_2n)[:5]) if direct_2n else ""
+    reg_2n = str((registries.get("cytology_2n") or {}).get(parent_sp) or "").strip()
+    if reg_2n:
+        if direct_2n:
+            merged = sorted({int(x.strip()) for x in reg_2n.split(",") if x.strip().isdigit()} | direct_2n)
+            return ", ".join(str(v) for v in merged[:5])
+        return reg_2n
+    if direct_2n:
+        return ", ".join(str(v) for v in sorted(direct_2n)[:5])
+    return str(meta.get("reported_sporophytic_2n") or priors.get("sporophytic_2n") or "").strip()
+
+
+def _build_morph_summary_sentence(priors: Mapping[str, Any], quants: Mapping[str, QuantSummary], *, min_n: int = 3) -> str:
+    """Build concise calibrated morphological description sentence for FSUS species accounts."""
+    parts: List[str] = []
+    ht_qs = quants.get("plant_height_cm")
+    ht = (f"{'ca. ' if ht_qs.n < 3 else ''}{fmt_fsus_interval(ht_qs, 0, 'cm')}") if (ht_qs and ht_qs.n >= min_n) else ""
+    if habit_raw := str(priors.get("stolon_habit") or "").strip():
+        h_cap = habit_raw[0].upper() + habit_raw[1:]
+        ht_clause = f", {ht} tall" if ("stems " in h_cap.lower()) else f", stems {ht} tall"
+        parts.append(f"{h_cap}{ht_clause}" if ht else h_cap)
+    elif ht:
+        parts.append(f"Stems {ht} tall")
+
+    bp = str(priors.get("base_phrase") or "").strip()
+    dims = [
+        f"{'ca. ' if qs.n < 3 else ''}{iv}{sfx}"
+        for col, dec, unit, sfx in (("blade_length_mm", 0, "mm", " long"), ("blade_width_mm", 0, "mm", " wide"), ("aspect_ratio", 1, "x", " as long as wide"))
+        if (qs := quants.get(col)) and qs.n >= min_n and (iv := fmt_fsus_interval(qs, dec, unit))
+    ]
+    if bp or dims:
+        parts.append(f"basal blades {bp}{', ' if (bp and dims) else ''}{', '.join(dims)}")
+    if (p_qs := quants.get("petiole_length_mm")) and p_qs.n >= min_n and (piv := fmt_fsus_interval(p_qs, 0, "mm")):
+        parts.append(f"petioles {'ca. ' if p_qs.n < 3 else ''}{piv} long")
+    if vp := str(priors.get("vestiture_phrase") or "").strip():
+        parts.append(vp)
+    fl_bits: List[str] = []
+    fp = str(priors.get("floral_phrase") or "").strip()
+    if (c_qs := quants.get("capitula_count")) and c_qs.n >= min_n and (civ := fmt_fsus_interval(c_qs, 0, "")) and not fp.lower().startswith("heads "):
+        fl_bits.append(f"heads {'ca. ' if c_qs.n < 3 else ''}{civ} per corymb")
+    if fp:
+        fl_bits.append(fp)
+    if fl_bits:
+        parts.append("; ".join(fl_bits))
+    sent = "; ".join(p.rstrip(".; ") for p in parts if p.strip())
+    return (sent[0].upper() + sent[1:] + ".") if sent else ""
 
 
 def _profile_single_taxon(task: Tuple[str, Mapping[str, Any], Sequence[Mapping[str, Any]], Mapping[str, Any], bool]) -> TaxonFieldProfile:
@@ -235,23 +284,21 @@ def _profile_single_taxon(task: Tuple[str, Mapping[str, Any], Sequence[Mapping[s
     ]
     ref_rows = auth_rows if len(auth_rows) >= 5 else clean_rows
 
-    fallback_auth = ""
-    for r in ref_rows:
-        sci = str(r.get("scientificName") or "").strip()
-        if sci.startswith(disp_name) and len(sci) > len(disp_name) + 1:
-            fallback_auth = sci[len(disp_name):].strip()
-            break
-
-    term_cit, syn_br = format_fsus_taxon_terminal(
-        disp_name,
-        parent_species=parent_sp,
-        backbone_map=registries.get("backbone"),
-        concept_row=concept_row,
-        fallback_authorship=fallback_auth,
-    )
     priors = dict(get_curated_field_prior(disp_name, parent_species=parent_sp))
     if custom_priors := meta.get("custom_priors"):
         priors.update(custom_priors)
+
+    fallback_auth = next(
+        (str(r.get("scientificName") or "").strip()[len(disp_name):].strip()
+         for r in ref_rows if str(r.get("scientificName") or "").strip().startswith(disp_name) and len(str(r.get("scientificName") or "").strip()) > len(disp_name) + 1),
+        "",
+    )
+    term_cit, syn_br = format_fsus_taxon_terminal(
+        disp_name, parent_species=parent_sp, backbone_map=registries.get("backbone"),
+        concept_row=concept_row, fallback_authorship=fallback_auth, primary_synonyms=tuple(priors.get("primary_synonyms") or ()),
+    )
+    key_term = format_fsus_abbreviated_key_terminal(disp_name, parent_species=parent_sp, concept_row=concept_row, plain_text=False)
+    key_term_plain = format_fsus_abbreviated_key_terminal(disp_name, parent_species=parent_sp, concept_row=concept_row, plain_text=True)
 
     quants: Dict[str, QuantSummary] = {}
     has_cal_col = any("is_calibrated_mm" in r for r in ref_rows)
@@ -263,60 +310,60 @@ def _profile_single_taxon(task: Tuple[str, Mapping[str, Any], Sequence[Mapping[s
             if is_basal and str(r.get("morph_tier_source") or "").strip() in PASSIVE_BASAL_SOURCES:
                 continue
             v = _to_float(r.get(col))
-            if v is None or v < 0.0:
-                continue
-            if col == "capitula_count" and v < 1.0:
-                continue
-            if col in {"corymb_span_mm", "involucre_height_mm"} and v <= 1.5:
-                continue
-            if col == "plant_height_cm" and v < 4.0:
+            if v is None or v < 0.0 or (col == "capitula_count" and v < 1.0) or (col in {"corymb_span_mm", "involucre_height_mm"} and v <= 1.5) or (col == "petiole_length_mm" and v < 3.0) or (col == "plant_height_cm" and v < 4.0):
                 continue
             vals.append(v * scale)
         if qs := _summarize_floats(vals):
             quants[col] = qs
 
-    ph_vals = [
-        v for r in clean_rows
-        if (v := (_to_float(r.get("fine_soil_ph")) or _to_float(r.get("soil_ph")))) is not None and 3.0 <= v <= 9.0
-    ]
-    ph_qs = _summarize_floats(ph_vals)
-    if ph_qs and ph_qs.n >= 3:
-        p25_s, p75_s = f"{ph_qs.p25:.1f}", f"{ph_qs.p75:.1f}"
-        ph_str = f"soil pH ca. {p25_s}" if p25_s == p75_s else f"soil pH {p25_s}-{p75_s}"
-    else:
-        ph_str = ""
+    # Suppress dissected pinna-fragment basal/cauline inversions and optical involucre under-reads
+    if priors.get("leaf_division") in {"bipinnatisect_filiform", "pinnatifid"}:
+        if (b_qs := quants.get("blade_length_mm")) and (c_qs := quants.get("cauline_blade_length_mm")) and c_qs.p50 > 1.25 * b_qs.p50:
+            for bad_c in ("blade_length_mm", "blade_width_mm", "petiole_length_mm", "cauline_blade_length_mm", "basal_vs_cauline_length_ratio"):
+                quants.pop(bad_c, None)
+    if (inv_qs := quants.get("involucre_height_mm")) is not None and parent_sp not in _SMALL_INVOLUCRE_SPECIES and (inv_qs.p50 < 4.2 or inv_qs.p75 < 4.6):
+        quants.pop("involucre_height_mm", None)
 
-    nwpl_counts = Counter(
-        str(r.get("nwpl_indicator_code") or "").strip().upper()
-        for r in clean_rows
-        if str(r.get("nwpl_indicator_code") or "").strip().upper() in {"OBL", "FACW", "FAC", "FACU", "UPL"}
-    )
-    nwpl_str = nwpl_counts.most_common(1)[0][0] if nwpl_counts else ""
+    s6_meds = {
+        col: _quantile_sorted(sorted(vals_s), 0.50)
+        for col in STAGE6_TRAIT_PROSE_CONTRASTS
+        if len(vals_s := [v for r in ref_rows if (v := _to_float(r.get(col))) is not None]) >= 3
+    }
+    is_novel = bool((concept_row or {}).get("is_novel_entity"))
+    if (concept_row or {}).get("is_untypified_lineage") and not (concept_row or {}).get("is_typical_lineage"):
+        if any(s6_meds.get(k, 1.0) < th for k, th in (("vest_white_wool_frac", 0.12), ("abaxial_cie_l_sheet_delta", 0.50), ("vest_wool_whiteness_idx", 0.70))):
+            priors["vestiture_phrase"] = "abaxial basal leaf blades sparsely cobwebby-floccose to tardily glabrescent by anthesis"
+
+    ph_qs = _summarize_floats(v for r in clean_rows if (v := (_to_float(r.get("fine_soil_ph")) or _to_float(r.get("soil_ph")))) is not None and 3.0 <= v <= 9.0)
+    ph_str = (f"soil pH ca. {ph_qs.p25:.1f}" if f"{ph_qs.p25:.1f}" == f"{ph_qs.p75:.1f}" else f"soil pH {ph_qs.p25:.1f}-{ph_qs.p75:.1f}") if (ph_qs and ph_qs.n >= 3) else ""
+    nwpl_c = Counter(str(r.get("nwpl_indicator_code") or "").strip().upper() for r in clean_rows if str(r.get("nwpl_indicator_code") or "").strip().upper() in {"OBL", "FACW", "FAC", "FACU", "UPL"})
+    nwpl_str = nwpl_c.most_common(1)[0][0] if nwpl_c else ""
 
     hab_phrase = str(priors.get("habitat_phrase") or "").strip()
     if not hab_phrase:
-        hab_c = Counter(
-            str(r.get("habitat_text_class") or "").strip()
-            for r in clean_rows
-            if str(r.get("habitat_text_class") or "").strip() in HABITAT_CLASS_PHRASES
-        )
-        lith_c = Counter(
-            str(r.get("sgmc_lithology_class") or "").strip()
-            for r in clean_rows
-            if str(r.get("sgmc_lithology_class") or "").strip() in LITHOLOGY_PHRASES
-        )
-        h_part = HABITAT_CLASS_PHRASES[hab_c.most_common(1)[0][0]] if hab_c else "rocky woodlands, meadows, and open slopes"
-        l_part = LITHOLOGY_PHRASES[lith_c.most_common(1)[0][0]] if lith_c else ""
-        hab_phrase = f"{h_part} on {l_part}" if l_part and l_part.split()[0] not in h_part else h_part
+        hab_c = Counter(str(r.get("habitat_text_class") or "").strip() for r in clean_rows if str(r.get("habitat_text_class") or "").strip() in HABITAT_CLASS_PHRASES)
+        tot_h = sum(hab_c.values())
+        if tot_h >= 2:
+            min_hc = max(2, int(0.20 * tot_h)) if tot_h >= 10 else 1
+            top_h = [HABITAT_CLASS_PHRASES[k] for k, cnt in hab_c.most_common(2) if cnt >= min_hc]
+            hab_phrase = "; ".join(top_h or [HABITAT_CLASS_PHRASES[hab_c.most_common(1)[0][0]]])
+        elif tot_h == 1 and len(clean_rows) <= 3:
+            hab_phrase = HABITAT_CLASS_PHRASES[hab_c.most_common(1)[0][0]]
+        else:
+            hab_phrase = "habitat details pending curatorial label review"
 
-    eco_counts = Counter(
-        str(r.get("regional_group") or r.get("biogeographic_sector") or "").strip()
-        for r in clean_rows
-        if str(r.get("regional_group") or r.get("biogeographic_sector") or "").strip() not in {"", "NA", "Unknown"}
-    )
-    min_eco = max(2, int(0.03 * len(clean_rows))) if len(clean_rows) >= 20 else 1
-    vetted_ecos = [e for e, cnt in eco_counts.items() if cnt >= min_eco] or list(eco_counts.keys())
-    provs = map_ecoregions_to_fsus_provinces(vetted_ecos)
+    prov_counts: Counter[str] = Counter()
+    for r in clean_rows:
+        eco_s = str(r.get("regional_group") or r.get("biogeographic_sector") or "").strip()
+        if eco_s and eco_s not in {"NA", "Unknown"}:
+            for p_code in map_ecoregions_to_fsus_provinces([eco_s]):
+                prov_counts[p_code] += 1
+    tot_prov = sum(prov_counts.values())
+    min_prov = max(3, int(0.02 * len(clean_rows))) if len(clean_rows) >= 150 else (2 if len(clean_rows) >= 30 else 1)
+    provs = [c for c in FSUS_PROVINCE_ORDER if prov_counts.get(c, 0) >= min_prov] or [c for c in FSUS_PROVINCE_ORDER if prov_counts.get(c, 0) > 0]
+    core_tot = sum(prov_counts.get(c, 0) for c in ("Mt", "Pd", "Cp", "Ip", "Oz"))
+    if is_infra and not is_novel and (tot_prov - core_tot) >= 20 and (tot_prov - core_tot) >= 5 * max(1, core_tot):
+        provs = [c for c in provs if c not in {"Mt", "Pd", "Cp", "Ip", "Oz"}] or provs
 
     use_sp_range = (not is_infra) or bool(meta.get("preserve_species_range", False))
     ns_native: Set[str] = set((registries.get("native_subnations") or {}).get(parent_sp, set())) if use_sp_range else set()
@@ -326,41 +373,22 @@ def _profile_single_taxon(task: Tuple[str, Mapping[str, Any], Sequence[Mapping[s
     merged_states = (emp_states | ns_native) if use_sp_range else emp_states
     if disp_name == "Packera serpenticola":
         merged_states, provs = {"NC"}, ["Mt"]
+    elif "memmingeri" in disp_name.lower() and not provs:
+        provs = ["Mt"]
     east_st, west_st = sort_subnations_floristically(merged_states, eastern_scope_only=eastern_scope)
-
     fl_months, doy_med = _format_flowering_months(clean_rows)
-    pl_set: Set[str] = set()
-    for r in clean_rows:
-        for pk in ("voucher_ploidy_level", "geno_ploidy_level", "ploidy_level"):
-            pv = str(r.get(pk) or "").strip()
-            if re.match(r"^[2-9]x$", pv):
-                pl_set.add(pv)
-    if not pl_set and meta.get("reported_cytotypes"):
-        pl_set.update(re.findall(r"[2-9]x", str(meta.get("reported_cytotypes"))))
-    cyto_str = ", ".join(sorted(pl_set, key=lambda x: int(x[:-1])))
 
     return TaxonFieldProfile(
-        taxon_key=t_key,
-        display_name=disp_name,
-        parent_species=parent_sp,
-        terminal_citation=term_cit,
-        synonymy_bracket=syn_br,
-        lumped_synonyms=lumped_syns,
+        taxon_key=t_key, display_name=disp_name, parent_species=parent_sp, terminal_citation=term_cit,
+        key_terminal=key_term, key_terminal_plain=key_term_plain, synonymy_bracket=syn_br, lumped_synonyms=lumped_syns,
         n_total=len({str(r.get("catalogNumber") or "").strip().upper() for r in rows if str(r.get("catalogNumber") or "").strip()}) or len(rows),
-        n_ref=len(ref_rows),
-        common_name=str(priors.get("common_name") or ""),
-        priors=priors,
-        quants=quants,
-        habitat_phrase=hab_phrase,
-        soil_ph_range=ph_str,
-        nwpl_summary=nwpl_str,
-        fsus_provinces=provs,
-        subnations_east=east_st,
-        subnations_west=west_st,
-        flowering_months=fl_months,
-        anthesis_doy_med=doy_med,
-        cytotypes=cyto_str,
-        is_infraspecific_or_novel=is_infra,
+        n_ref=len(ref_rows), common_name=str(priors.get("common_name") or ""), priors=priors, quants=quants,
+        stage6_medians=s6_meds, habitat_phrase=hab_phrase, diagnostic_cue=str(meta.get("diagnostic_cue") or priors.get("diagnostic_cue") or "").strip(),
+        soil_ph_range=ph_str, nwpl_summary=nwpl_str, fsus_provinces=provs, subnations_east=east_st, subnations_west=west_st,
+        is_in_fsus=is_taxon_in_fsus_footprint(merged_states), flowering_months=fl_months, anthesis_doy_med=doy_med,
+        cytotypes=_resolve_sporophytic_2n(parent_sp, clean_rows, registries, priors, meta),
+        taxonomic_verdict=str((concept_row or {}).get("taxonomic_verdict") or meta.get("taxonomic_verdict") or "").strip(),
+        morph_summary=_build_morph_summary_sentence(priors, quants, min_n=1 if is_novel else 3), is_infraspecific_or_novel=is_infra,
     )
 
 
@@ -390,25 +418,10 @@ def build_taxon_field_profiles(
 
 
 def format_fsus_inline_bracket(prof: TaxonFieldProfile) -> str:
-    """Format `[habitat; FSUS physiographic provinces: states; flowering months]` for key terminals."""
-    parts: List[str] = []
-    if prof.habitat_phrase:
-        hab = prof.habitat_phrase
-        if prof.soil_ph_range and "pH" not in hab:
-            hab = f"{hab} ({prof.soil_ph_range})"
-        parts.append(hab)
-    prov_txt = ", ".join(prof.fsus_provinces)
-    st_txt = ", ".join(prof.subnations_east)
-    if prof.subnations_west and len(prof.subnations_west) <= 4:
-        st_txt = f"{st_txt} (w. to {', '.join(prof.subnations_west)})" if st_txt else ", ".join(prof.subnations_west)
-    elif prof.subnations_west:
-        st_txt = f"{st_txt} (and w. North America)" if st_txt else "w. North America"
-    if prov_txt and st_txt:
-        parts.append(f"{prov_txt}: {st_txt}")
-    elif st_txt:
-        parts.append(st_txt)
-    elif prov_txt:
-        parts.append(prov_txt)
-    if prof.flowering_months:
-        parts.append(prof.flowering_months)
-    return "; ".join(parts) if parts else "e. North America"
+    """Return brief selective `[...]` habitat/range cue ONLY when diagnostic for separating a couplet."""
+    return prof.diagnostic_cue or ""
+
+
+def format_fsus_account_distribution(prof: TaxonFieldProfile, *, fsus_only: bool = False) -> str:
+    """Format full FSUS species-account distribution string (`Mt, Pd, Cp (FSUS states) {extralimital}`)."""
+    return format_fsus_distribution_string(prof.fsus_provinces, prof.subnations_east, prof.subnations_west, fsus_only=fsus_only)

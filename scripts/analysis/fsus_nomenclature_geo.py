@@ -5,17 +5,18 @@ and ICN nomenclatural authorship resolver for North American Packera keys.
 
 from __future__ import annotations
 
-import csv
-import functools
 import json
 from pathlib import Path
 import re
-import sqlite3
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+from scripts.analysis.fsus_registry_loader import (
+    PROJECT_ROOT,
+    TDWG_TO_POSTAL,
+    load_taxonomy_registries_cached,
+)
 
-# Floristic N-to-S and E-to-W state and Canadian province postal ordering (FSUS style)
+# Floristic N-to-S and E-to-W state and Canadian province postal ordering
 FLORISTIC_SUBNATION_ORDER: Tuple[str, ...] = (
     "NL", "LB", "NF", "NS", "PE", "NB", "QC", "ON",
     "ME", "NH", "VT", "MA", "RI", "CT", "NY", "NJ", "PA", "DE", "MD", "DC",
@@ -28,6 +29,11 @@ FLORISTIC_SUBNATION_ORDER: Tuple[str, ...] = (
 )
 _ORDER_RANK: Dict[str, int] = {code: idx for idx, code in enumerate(FLORISTIC_SUBNATION_ORDER)}
 
+# Weakley's Flora of the Southeastern United States (FSUS) core state/DC footprint (25 units)
+FSUS_CORE_STATE_CODES: Set[str] = {
+    "AL", "AR", "DC", "DE", "FL", "GA", "IL", "IN", "KS", "KY", "LA", "MD",
+    "MO", "MS", "NC", "NJ", "OH", "OK", "PA", "SC", "TN", "TX", "VA", "WV",
+}
 EASTERN_NA_POSTAL_CODES: Set[str] = {
     "NL", "NS", "PE", "NB", "QC", "ON", "MB",
     "ME", "NH", "VT", "MA", "RI", "CT", "NY", "NJ", "PA", "DE", "MD", "DC",
@@ -35,7 +41,6 @@ EASTERN_NA_POSTAL_CODES: Set[str] = {
     "OH", "MI", "IN", "WI", "IL", "MN", "IA", "MO",
     "KY", "TN", "AL", "MS", "AR", "LA", "KS", "OK", "TX", "ND", "SD", "NE",
 }
-
 STATE_NAME_TO_ABBR: Dict[str, str] = {
     "ALABAMA": "AL", "ALASKA": "AK", "ARIZONA": "AZ", "ARKANSAS": "AR", "CALIFORNIA": "CA",
     "COLORADO": "CO", "CONNECTICUT": "CT", "DELAWARE": "DE", "DISTRICT OF COLUMBIA": "DC",
@@ -54,25 +59,10 @@ STATE_NAME_TO_ABBR: Dict[str, str] = {
     "ONTARIO": "ON", "PRINCE EDWARD ISLAND": "PE", "QUEBEC": "QC", "QUÉBEC": "QC",
     "SASKATCHEWAN": "SK", "YUKON": "YT",
 }
-
-TDWG_TO_POSTAL: Dict[str, str] = {
-    "ALA": "AL", "ARK": "AR", "CNT": "CT", "DEL": "DE", "FLA": "FL", "GEO": "GA",
-    "ILL": "IL", "INI": "IN", "IOW": "IA", "KAN": "KS", "KTY": "KY", "LAB": "NL",
-    "LOU": "LA", "MAI": "ME", "MAN": "MB", "MAS": "MA", "MIC": "MI", "MIN": "MN",
-    "MRY": "MD", "MSI": "MS", "MSO": "MO", "NBR": "NB", "NCA": "NC", "NDA": "ND",
-    "NEB": "NE", "NFL": "NL", "NSC": "NS", "NUN": "NU", "NWH": "NH", "NWJ": "NJ",
-    "NWT": "NT", "NWY": "NY", "OHI": "OH", "OKL": "OK", "ONT": "ON", "PEI": "PE",
-    "PEN": "PA", "QUE": "QC", "RHO": "RI", "SAS": "SK", "SCA": "SC", "SDA": "SD",
-    "TEN": "TN", "TEX": "TX", "VER": "VT", "VRG": "VA", "WDC": "DC", "WIS": "WI",
-    "WVA": "WV", "ABT": "AB", "ASK": "AK", "BRC": "BC", "CAL": "CA", "COL": "CO",
-    "IDA": "ID", "MNT": "MT", "NEV": "NV", "NWM": "NM", "ORE": "OR", "UTA": "UT",
-    "WAS": "WA", "WYO": "WY", "YUK": "YT",
-}
-
 FSUS_PROVINCE_KEYWORDS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
-    ("Cp", ("coastal plain", "southeastern plains", "south central plains", "mississippi alluvial", "loess plains", "pine barrens", "florida", "gulf coast")),
-    ("Pd", ("piedmont",)),
     ("Mt", ("blue ridge", "ridge and valley", "central appalachians", "southwestern appalachians", "western allegheny", "allegheny", "cumberland")),
+    ("Pd", ("piedmont",)),
+    ("Cp", ("coastal plain", "southeastern plains", "south central plains", "mississippi alluvial", "loess plains", "pine barrens", "florida", "gulf coast")),
     ("Ip", ("interior plateau", "interior river valleys", "bluegrass", "nashville basin")),
     ("Oz", ("ozark", "boston mountains", "ouachita", "arkansas valley")),
     ("Gl", ("corn belt", "driftless", "drift plains", "erie drift", "lake plains", "northern lakes", "hardwood forests", "till plains", "great lakes", "mixed wood shield")),
@@ -80,7 +70,8 @@ FSUS_PROVINCE_KEYWORDS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     ("Ne", ("northeastern highlands", "northeastern coastal", "acadian", "laurentian", "atlantic maritime", "northern appalachian", "st lawrence")),
     ("Bor", ("boreal", "taiga", "hudson", "subarctic")),
 )
-FSUS_PROVINCE_ORDER: Tuple[str, ...] = ("Cp", "Pd", "Mt", "Ip", "Oz", "Gl", "Gp", "Ne", "Bor", "W")
+FSUS_PROVINCE_ORDER: Tuple[str, ...] = ("Mt", "Pd", "Cp", "Ip", "Oz", "Gl", "Gp", "Ne", "Bor", "W")
+FSUS_CORE_PROVINCES: Set[str] = {"Mt", "Pd", "Cp", "Ip", "Oz"}
 
 CURATED_SPECIES_AUTHORSHIP: Dict[str, str] = {
     "Packera anonyma": "(Alph. Wood) W.A. Weber & Á. Löve",
@@ -126,8 +117,7 @@ def normalize_author_spacing(auth: str) -> str:
     if not s:
         return ""
     s = re.sub(r"\.([A-ZÁÉÍÓÚÄÖÜ][a-z])", r". \1", s)
-    s = re.sub(r"\s*&\s*", " & ", s)
-    return s.strip()
+    return re.sub(r"\s*&\s*", " & ", s).strip()
 
 
 def extract_basionym_author_citation(basionym_full: str) -> Tuple[str, str]:
@@ -136,8 +126,7 @@ def extract_basionym_author_citation(basionym_full: str) -> Tuple[str, str]:
     if not txt:
         return "", ""
     m_inf = re.match(
-        r"^([A-Z][a-z-]+\s+[a-z][a-z-]+\s+(?:subsp|ssp|var|f|forma)\.?\s+[a-z][a-z-]+)\s*(.*)$",
-        txt,
+        r"^([A-Z][a-z-]+\s+[a-z][a-z-]+\s+(?:subsp|ssp|var|f|forma)\.?\s+[a-z][a-z-]+)\s*(.*)$", txt
     )
     if m_inf:
         name_part, auth_raw = m_inf.group(1).strip(), m_inf.group(2).strip()
@@ -150,12 +139,11 @@ def extract_basionym_author_citation(basionym_full: str) -> Tuple[str, str]:
     if not auth_clean:
         return name_part, ""
     m_par = re.match(r"^\(([^()]+)\)\s*.+$", auth_clean)
-    orig_auth = m_par.group(1).strip() if m_par else auth_clean
-    return name_part, orig_auth
+    return name_part, (m_par.group(1).strip() if m_par else auth_clean)
 
 
 def format_icn_italic_binomial_or_trinomial(name_raw: str, bold: bool = False) -> str:
-    """Format scientific name with ICN rank-aware italics (and optional bold-italics for key terminals)."""
+    """Format scientific name with ICN rank-aware italics (and optional bold-italics)."""
     txt = re.sub(r"\s+", " ", str(name_raw or "").strip())
     if not txt:
         return ""
@@ -173,17 +161,13 @@ def format_icn_italic_binomial_or_trinomial(name_raw: str, bold: bool = False) -
 
 
 def format_icn_italic_binomial_or_trinomial_with_author(raw_syn: str) -> str:
-    """Italicize genus, species, and variety tokens while keeping rank words and author citations Roman."""
+    """Italicize genus, species, and variety tokens while keeping rank words and authors Roman."""
     s = re.sub(r"\s+", " ", str(raw_syn or "").strip())
     if not s:
         return ""
-    m_i = re.match(
-        r"^([A-Z][a-z-]+)\s+([a-z][a-z-]+)\s+(subsp|ssp|var|f|forma)\.?\s+([a-z][a-z-]+)\s*(.*)$",
-        s,
-    )
+    m_i = re.match(r"^([A-Z][a-z-]+)\s+([a-z][a-z-]+)\s+(subsp|ssp|var|f|forma)\.?\s+([a-z][a-z-]+)\s*(.*)$", s)
     if m_i:
-        rk = m_i.group(3).rstrip(".") + "."
-        au = normalize_author_spacing(m_i.group(5))
+        rk, au = m_i.group(3).rstrip(".") + ".", normalize_author_spacing(m_i.group(5))
         return f"*{m_i.group(1)} {m_i.group(2)}* {rk} *{m_i.group(4)}*" + (f" {au}" if au else "")
     m_h = re.match(r"^([A-Z][a-z-]+)\s+[xX×]\s*([a-z][a-z-]+)\s*(.*)$", s)
     if m_h:
@@ -196,6 +180,75 @@ def format_icn_italic_binomial_or_trinomial_with_author(raw_syn: str) -> str:
     return s
 
 
+def format_fsus_abbreviated_key_terminal(
+    taxon_name: str,
+    *,
+    parent_species: str = "",
+    concept_row: Optional[Mapping[str, Any]] = None,
+    in_part_note: str = "",
+    plain_text: bool = False,
+) -> str:
+    """Format author-free FSUS abbreviated-genus key terminal (`***P. glabella***`, `***P.*** ×***memmingeri***`)."""
+    clean = re.sub(r"\s+", " ", str(taxon_name or "").strip())
+    w, it = ("", "") if plain_text else ("***", "*")
+
+    def _with_part(base_str: str) -> str:
+        note = str(in_part_note or "").strip()
+        if not note:
+            return base_str
+        if not plain_text:
+            note = re.sub(r"\b(var\.|subsp\.)\s+([a-z][a-z-]+)\b", rf"\1 {it}\2{it}", note)
+        return f"{base_str} ({note})"
+
+    if concept_row and bool(concept_row.get("is_novel_entity")):
+        rk = str(concept_row.get("recommended_rank") or "").strip()
+        idx_n = int(concept_row.get("novel_index") or 1)
+        if rk in {"Recommended_New_Species", "Candidate_New_Species_Pending_DNA"} or not parent_species.startswith("Packera "):
+            return _with_part(f"{w}P.{w} sp. {idx_n}")
+        return _with_part(f"{w}P. {parent_species.split()[1]}{w} var. {idx_n}")
+    if concept_row and bool(concept_row.get("is_untypified_lineage")):
+        sp_ep = parent_species.split()[1] if parent_species.startswith("Packera ") else "sp"
+        if bool(concept_row.get("is_typical_lineage")):
+            return _with_part(f"{w}P. {sp_ep}{w} var. {w}{sp_ep}{w}")
+        return _with_part(f"{w}P. {sp_ep}{w} var. {int(concept_row.get('provisional_var_index') or 1)}")
+    if concept_row and str(concept_row.get("taxonomic_verdict") or "") in {"Resurrect_as_Distinct_Species", "Elevate_to_Distinct_Species"}:
+        return _with_part(f"{w}P. {str(concept_row.get('epithet_key') or clean.split()[-1]).strip()}{w}")
+    if "memmingeri" in clean.lower():
+        return _with_part(f"{w}P.{w} ×{w}memmingeri{w}")
+    if m_var := re.match(r"^Packera\s+([a-z-]+)\s+(var\.|subsp\.)\s+([a-z-]+)\b", clean):
+        return _with_part(f"{w}P. {m_var.group(1)}{w} {m_var.group(2)} {w}{m_var.group(3)}{w}")
+    if m_nv := re.match(r"^Packera\s+([a-z-]+)\s+var\.\s+(\d+)\b", clean):
+        return _with_part(f"{w}P. {m_nv.group(1)}{w} var. {m_nv.group(2)}")
+    if m_ns := re.match(r"^Packera\s+sp\.\s+(\d+)\b", clean):
+        return _with_part(f"{w}P.{w} sp. {m_ns.group(1)}")
+    if m_bin := re.match(r"^Packera\s+([a-z-]+)\b", clean):
+        return _with_part(f"{w}P. {m_bin.group(1)}{w}")
+    return _with_part(f"{w}{clean}{w}" if clean else f"{w}P.{w} sp.")
+
+
+def _collect_homotypic_synonyms(
+    sp_bin: str, bmap: Mapping[str, Mapping[str, Any]], primary_synonyms: Sequence[str] = ()
+) -> List[str]:
+    out: List[str] = []
+    seen_low: Set[str] = {sp_bin.strip().lower()}
+    for ps in primary_synonyms:
+        ps_c = str(ps or "").strip()
+        if ps_c and ps_c.lower() not in seen_low:
+            seen_low.add(ps_c.lower())
+            out.append(ps_c)
+    raw_h = str((bmap.get(sp_bin) or {}).get("homotypic_synonyms_json") or "")
+    if raw_h:
+        try:
+            for item in json.loads(raw_h):
+                s = str(item).strip()
+                if s and " ".join(s.split()[:2]).lower() != sp_bin.lower() and s.lower() not in seen_low:
+                    seen_low.add(s.lower())
+                    out.append(s)
+        except Exception:
+            pass
+    return out
+
+
 def format_fsus_taxon_terminal(
     taxon_name: str,
     *,
@@ -203,121 +256,73 @@ def format_fsus_taxon_terminal(
     backbone_map: Optional[Mapping[str, Mapping[str, Any]]] = None,
     concept_row: Optional[Mapping[str, Any]] = None,
     fallback_authorship: str = "",
+    primary_synonyms: Sequence[str] = (),
 ) -> Tuple[str, str]:
-    """Return `(terminal_key_citation, synonymy_bracket_str)` following Weakley FSUS and ICN rules."""
+    """Return `(account_header_citation, synonymy_bracket_str)` following Weakley FSUS and ICN rules."""
     clean = re.sub(r"\s+", " ", str(taxon_name or "").strip())
     bmap = backbone_map or {}
     if not clean:
         return "***Packera*** sp.", ""
-    if concept_row and bool(concept_row.get("is_novel_entity")):
-        rk_nov = str(concept_row.get("recommended_rank") or "").strip()
-        eid_n = str(concept_row.get("novel_entity_id") or "").strip()
-        loc_s = str(concept_row.get("short_loc") or "").strip()
-        idx_n = int(concept_row.get("novel_index") or 1)
-        cats_n = str(concept_row.get("catalog_numbers") or eid_n).replace(";", ", ").strip()
-        syn_cand = f"[candidate voucher(s), not published types: {cats_n}]" if cats_n else ""
-        tag_bits = [b for b in (loc_s, eid_n) if b]
-        n_u_raw = concept_row.get("n_unique_vouchers") or concept_row.get("n_vouchers")
-        prov_sfx = f" [Provisional; n={int(n_u_raw)}]" if (n_u_raw is not None and str(n_u_raw).strip().isdigit() and int(n_u_raw) > 0) else " [Provisional]"
-        if rk_nov in {"Recommended_New_Species", "Candidate_New_Species_Pending_DNA"}:
-            if parent_species and parent_species.startswith("Packera "):
-                tag_bits.append(f"aff. *{parent_species}*")
-            if rk_nov == "Candidate_New_Species_Pending_DNA":
-                tag_bits.append("pending DNA")
-            return f"***Packera*** sp. {idx_n} [{'; '.join(tag_bits)}] ined.{prov_sfx}", syn_cand
-        sp_bin = parent_species if parent_species.startswith("Packera ") else clean
-        sp_auth = (
-            CURATED_SPECIES_AUTHORSHIP.get(sp_bin)
-            or normalize_author_spacing(str((bmap.get(sp_bin) or {}).get("accepted_authorship") or ""))
-        )
-        sp_fmt = f"***{sp_bin}*** {sp_auth}".strip() if sp_auth else f"***{sp_bin}***"
-        return f"{sp_fmt} var. {idx_n} [{'; '.join(tag_bits)}] ined.{prov_sfx}", syn_cand
 
-    if "sp. nov." in clean or "var. nov." in clean or clean.startswith("Putative_Novel"):
-        return clean, ""
+    def _sp_header(sp_b: str) -> str:
+        au = (
+            CURATED_SPECIES_AUTHORSHIP.get(sp_b)
+            or normalize_author_spacing(str((bmap.get(sp_b) or {}).get("accepted_authorship") or ""))
+            or normalize_author_spacing(fallback_authorship)
+        )
+        return f"***{sp_b}*** {au}".strip() if au else format_icn_italic_binomial_or_trinomial(sp_b, bold=True)
+
+    def _fmt_hom(sp_b: str) -> str:
+        hs = _collect_homotypic_synonyms(sp_b, bmap, primary_synonyms)
+        return f"[{'; '.join(f'= {format_icn_italic_binomial_or_trinomial_with_author(s)}' for s in hs[:3])}]" if hs else ""
+
+    if concept_row and bool(concept_row.get("is_novel_entity")):
+        rk = str(concept_row.get("recommended_rank") or "").strip()
+        idx_n = int(concept_row.get("novel_index") or 1)
+        cats_n = str(concept_row.get("catalog_numbers") or concept_row.get("novel_entity_id") or "").replace(";", ", ").strip()
+        syn_c = f"[candidate voucher(s), not published types: {cats_n}]" if cats_n else ""
+        if rk in {"Recommended_New_Species", "Candidate_New_Species_Pending_DNA"} or not parent_species.startswith("Packera "):
+            return f"***Packera*** sp. {idx_n} ined.", syn_c
+        return f"{_sp_header(parent_species)} var. {idx_n} ined.", syn_c
+
+    if concept_row and bool(concept_row.get("is_untypified_lineage")):
+        sp_b = parent_species if parent_species.startswith("Packera ") else clean
+        sp_ep = sp_b.split()[1] if len(sp_b.split()) >= 2 else "sp"
+        if bool(concept_row.get("is_typical_lineage")):
+            return f"{_sp_header(sp_b)} var. ***{sp_ep}***", _fmt_hom(sp_b)
+        return f"{_sp_header(sp_b)} var. {int(concept_row.get('provisional_var_index') or 1)} ined.", ""
 
     if concept_row and str(concept_row.get("taxonomic_verdict") or "") in {"Resurrect_as_Distinct_Species", "Elevate_to_Distinct_Species"}:
         bas_raw = str(concept_row.get("basionym_name") or "").strip()
         _, orig_auth = extract_basionym_author_citation(bas_raw)
-        ep_r = str(concept_row.get("epithet_key") or clean.split()[-1]).strip()
-        comb_bin = f"Packera {ep_r}"
-        ex_auth = CURATED_SPECIES_AUTHORSHIP.get(comb_bin)
+        comb_bin = f"Packera {str(concept_row.get('epithet_key') or clean.split()[-1]).strip()}"
         syn_res = f"[= {format_icn_italic_binomial_or_trinomial_with_author(bas_raw)}]" if bas_raw else ""
-        if ex_auth:
+        if ex_auth := CURATED_SPECIES_AUTHORSHIP.get(comb_bin):
             return f"***{comb_bin}*** {ex_auth}", syn_res
         par_a = f"({orig_auth}) comb. nov. ined." if orig_auth else "comb. nov. ined."
         return f"***{comb_bin}*** {par_a}", syn_res
 
-    m_var = re.match(r"^(Packera\s+[a-z-]+)\s+(var\.|subsp\.)\s+([a-z-]+)(?:\s+(.+))?$", clean)
-    if m_var:
-        sp_bin, rk_tok, v_ep, trailing_auth = (
-            m_var.group(1),
-            m_var.group(2),
-            m_var.group(3),
-            (m_var.group(4) or "").strip(),
-        )
-        sp_ep = sp_bin.split()[1]
-        sp_auth = (
-            CURATED_SPECIES_AUTHORSHIP.get(sp_bin)
-            or normalize_author_spacing(str((bmap.get(sp_bin) or {}).get("accepted_authorship") or ""))
-            or normalize_author_spacing(fallback_authorship)
-        )
-        sp_fmt = f"***{sp_bin}*** {sp_auth}".strip() if sp_auth else f"***{sp_bin}***"
-        if v_ep == sp_ep:
-            hom_syns: List[str] = []
-            raw_h = str((bmap.get(sp_bin) or {}).get("homotypic_synonyms_json") or "")
-            if raw_h:
-                try:
-                    hom_syns = [
-                        str(x).strip()
-                        for x in json.loads(raw_h)
-                        if str(x).strip() and not str(x).strip().lower().startswith("packera ")
-                    ]
-                except Exception:
-                    hom_syns = []
-            syn_bits = [f"= {format_icn_italic_binomial_or_trinomial_with_author(s)}" for s in hom_syns[:2]]
-            return f"{sp_fmt} {rk_tok} ***{v_ep}***", (f"[{'; '.join(syn_bits)}]" if syn_bits else "")
-
+    if m_var := re.match(r"^(Packera\s+[a-z-]+)\s+(var\.|subsp\.)\s+([a-z-]+)(?:\s+(.+))?$", clean):
+        sp_bin, rk_tok, v_ep, trailing_auth = m_var.group(1), m_var.group(2), m_var.group(3), (m_var.group(4) or "").strip()
+        sp_fmt = _sp_header(sp_bin)
+        if v_ep == sp_bin.split()[1]:
+            return f"{sp_fmt} {rk_tok} ***{v_ep}***", _fmt_hom(sp_bin)
         nom_act = str((concept_row or {}).get("nomenclatural_action_needed") or "").strip()
         bas_raw = str((concept_row or {}).get("basionym_name") or "").strip()
-        if trailing_auth and (nom_act == "Existing_Packera_Comb_Available" or not nom_act):
-            v_auth = normalize_author_spacing(trailing_auth)
-            syn_s = f"[= {format_icn_italic_binomial_or_trinomial_with_author(bas_raw)}]" if bas_raw else ""
-            return f"{sp_fmt} {rk_tok} ***{v_ep}*** {v_auth}", syn_s
-
         bas_nm, orig_auth = extract_basionym_author_citation(bas_raw)
+        is_self_bas = bas_nm.lower() == f"{sp_bin} {rk_tok} {v_ep}".lower()
+        if trailing_auth and (nom_act == "Existing_Packera_Comb_Available" or not nom_act):
+            syn_s = f"[= {format_icn_italic_binomial_or_trinomial_with_author(bas_raw)}]" if (bas_raw and not is_self_bas) else ""
+            return f"{sp_fmt} {rk_tok} ***{v_ep}*** {normalize_author_spacing(trailing_auth)}", syn_s
         stat_tag = "comb. et stat. nov. ined." if "Stat_Nov" in nom_act else "comb. nov. ined."
         par_auth = f"({orig_auth}) {stat_tag}" if orig_auth else stat_tag
-        syn_part = f"[= {format_icn_italic_binomial_or_trinomial_with_author(bas_raw)}]" if bas_nm else ""
+        syn_part = f"[= {format_icn_italic_binomial_or_trinomial_with_author(bas_raw)}]" if (bas_nm and not is_self_bas) else ""
         return f"{sp_fmt} {rk_tok} ***{v_ep}*** {par_auth}".strip(), syn_part
 
     if clean == "Packera memmingeri" or "memmingeri" in clean.lower():
-        auth_m = CURATED_SPECIES_AUTHORSHIP["Packera memmingeri"]
-        return f"***Packera*** ×***memmingeri*** {auth_m}", "[= *Senecio* ×*memmingeri* Britton ex Small]"
+        return f"***Packera*** ×***memmingeri*** {CURATED_SPECIES_AUTHORSHIP['Packera memmingeri']}", "[= *Senecio* ×*memmingeri* Britton ex Small]"
 
-    sp_auth = (
-        CURATED_SPECIES_AUTHORSHIP.get(clean)
-        or normalize_author_spacing(str((bmap.get(clean) or {}).get("accepted_authorship") or ""))
-        or normalize_author_spacing(fallback_authorship)
-    )
-    term = f"***{clean}*** {sp_auth}".strip() if sp_auth else format_icn_italic_binomial_or_trinomial(clean, bold=True)
-    hom_s: List[str] = []
-    raw_h = str((bmap.get(clean) or {}).get("homotypic_synonyms_json") or "")
-    if raw_h:
-        try:
-            hom_s = [
-                str(x).strip()
-                for x in json.loads(raw_h)
-                if str(x).strip() and not str(x).strip().lower().startswith("packera ")
-            ]
-        except Exception:
-            hom_s = []
-    syn_b = (
-        f"[= {'; = '.join(format_icn_italic_binomial_or_trinomial_with_author(s) for s in hom_s[:2])}]"
-        if hom_s
-        else ""
-    )
-    return term, syn_b
+    return _sp_header(clean), _fmt_hom(clean)
 
 
 def map_ecoregions_to_fsus_provinces(ecoregions: Iterable[str]) -> List[str]:
@@ -361,70 +366,36 @@ def sort_subnations_floristically(codes: Iterable[str], eastern_scope_only: bool
     return (east if east else ordered), (west if east else [])
 
 
-@functools.lru_cache(maxsize=8)
-def _load_taxonomy_registries_cached(ws_str: str) -> Dict[str, Any]:
-    ws = Path(ws_str)
-    tax_dir = ws / "data" / "taxonomy"
-    backbone: Dict[str, Dict[str, Any]] = {}
-    ns_ranges: Dict[str, Set[str]] = {}
-    concepts_by_id: Dict[str, Dict[str, Any]] = {}
-    concepts_by_parent: Dict[str, List[Dict[str, Any]]] = {}
+def is_taxon_in_fsus_footprint(subnations: Iterable[str]) -> bool:
+    """Return True if at least one normalized subnation lies inside Weakley's FSUS core footprint."""
+    return any(normalize_postal_subnation(c) in FSUS_CORE_STATE_CODES for c in subnations)
 
-    prof_p = tax_dir / "public_taxon_backbone_profiles.csv"
-    if prof_p.is_file():
-        with prof_p.open("r", encoding="utf-8", newline="") as fh:
-            for row in csv.DictReader(fh):
-                sp = str(row.get("species_standardized") or "").strip()
-                if sp:
-                    backbone[sp] = dict(row)
-                    raw_tdwg = str(row.get("tdwg_native_codes_json") or "")
-                    for m_id in re.finditer(r"'ID':\s*'([A-Z]{3})'", raw_tdwg):
-                        if p_code := TDWG_TO_POSTAL.get(m_id.group(1), ""):
-                            ns_ranges.setdefault(sp, set()).add(p_code)
 
-    ns_p = tax_dir / "public_natureserve_subnational_ranges.csv"
-    if ns_p.is_file():
-        with ns_p.open("r", encoding="utf-8", newline="") as fh:
-            for row in csv.DictReader(fh):
-                sp = str(row.get("species_standardized") or "").strip()
-                sub = normalize_postal_subnation(row.get("subnation_code"))
-                is_nat = str(row.get("is_native") or "0").strip() in {"1", "True", "true"}
-                if sp and sub and is_nat:
-                    ns_ranges.setdefault(sp, set()).add(sub)
-
-    hic_p = tax_dir / "historical_infraspecific_concepts.csv"
-    if hic_p.is_file():
-        with hic_p.open("r", encoding="utf-8", newline="") as fh:
-            for row in csv.DictReader(fh):
-                cid = str(row.get("concept_id") or "").strip()
-                par = str(row.get("parent_species") or "").strip()
-                if cid and par:
-                    d = dict(row)
-                    concepts_by_id[cid] = d
-                    concepts_by_parent.setdefault(par, []).append(d)
-    elif (db_p := ws / "data" / "plantmatics.sqlite").is_file():
-        try:
-            with sqlite3.connect(f"file:{db_p}?mode=ro", uri=True) as conn:
-                conn.row_factory = sqlite3.Row
-                tbls = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-                if "historical_infraspecific_concepts" in tbls:
-                    for r in conn.execute("SELECT * FROM historical_infraspecific_concepts").fetchall():
-                        d = dict(r)
-                        cid, par = str(d.get("concept_id") or ""), str(d.get("parent_species") or "")
-                        if cid and par:
-                            concepts_by_id[cid] = d
-                            concepts_by_parent.setdefault(par, []).append(d)
-        except sqlite3.Error:
-            pass
-
-    return {
-        "backbone": backbone,
-        "native_subnations": ns_ranges,
-        "concepts_by_id": concepts_by_id,
-        "concepts_by_parent": concepts_by_parent,
-    }
+def format_fsus_distribution_string(
+    provs: Sequence[str],
+    subnations_east: Sequence[str],
+    subnations_west: Sequence[str],
+    *,
+    fsus_only: bool = False,
+) -> str:
+    """Format authentic FSUS distribution line: `Mt, Pd, Cp (FSUS states) {extralimital}`."""
+    _ = fsus_only
+    fsus_st = sorted({c for c in subnations_east if c in FSUS_CORE_STATE_CODES})
+    extra_east = sorted({c for c in subnations_east if c not in FSUS_CORE_STATE_CODES})
+    west_clean = sorted(set(subnations_west))
+    ext_bits: List[str] = []
+    if extra_east:
+        ext_bits.append(", ".join(extra_east))
+    if west_clean:
+        ext_bits.append(", ".join(west_clean) if len(west_clean) <= 4 else "w. North America")
+    ext_str = f" {{{'; '.join(ext_bits)}}}" if ext_bits else ""
+    if fsus_st:
+        core_provs = [p for p in provs if p in FSUS_CORE_PROVINCES]
+        p_txt = ", ".join(core_provs or provs[:3])
+        return f"{p_txt} ({', '.join(fsus_st)}){ext_str}".strip()
+    return f"{', '.join(provs)}{ext_str}".strip() or "e. North America"
 
 
 def load_taxonomy_registries(workspace_root: Path = PROJECT_ROOT) -> Dict[str, Any]:
-    """Load flat `data/taxonomy/` backbone profiles, NatureServe ranges, and historical concept registries."""
-    return _load_taxonomy_registries_cached(str(Path(workspace_root).resolve()))
+    """Load flat `data/taxonomy/` and `data/cytology/` registries for FSUS key and account synthesis."""
+    return load_taxonomy_registries_cached(str(Path(workspace_root).resolve()), normalize_postal_subnation)

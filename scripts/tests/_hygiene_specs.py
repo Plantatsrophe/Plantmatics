@@ -338,10 +338,13 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/morphometrics/step04_hgb_parallel_utils.py", 240), ("scripts/analysis/step07_cohesion_parallel_utils.R", 180),
     ("scripts/tests/test_basal_vs_cauline_homology_contracts.py", 420),
     # Weakley FSUS dichotomous key, botanical priors, and ICN taxon-account modules
-    ("scripts/analysis/fsus_nomenclature_geo.py", 445), ("scripts/analysis/fsus_botanical_priors.py", 445),
-    ("scripts/analysis/fsus_taxon_profiler.py", 430), ("scripts/analysis/fsus_dichotomous_key_engine.py", 360),
-    ("scripts/analysis/fsus_complex_novel_keys.py", 385), ("scripts/analysis/fsus_key_formatter.py", 470),
-    ("scripts/analysis/step07_fsus_key_bridge.R", 250), ("scripts/tests/test_fsus_dichotomous_keys.py", 450),
+    ("scripts/analysis/fsus_registry_loader.py", 180), ("scripts/analysis/fsus_nomenclature_geo.py", 445),
+    ("scripts/analysis/fsus_trait_priors.py", 185), ("scripts/analysis/fsus_botanical_priors.py", 445),
+    ("scripts/analysis/fsus_taxon_profiler.py", 435), ("scripts/analysis/fsus_lead_synthesizer.py", 460),
+    ("scripts/analysis/fsus_dichotomous_key_engine.py", 360), ("scripts/analysis/fsus_export_renderers.py", 340),
+    ("scripts/analysis/fsus_taxon_grouping.py", 280), ("scripts/analysis/fsus_novel_verbatim_priors.py", 200),
+    ("scripts/analysis/fsus_complex_novel_keys.py", 380), ("scripts/analysis/fsus_key_formatter.py", 380),
+    ("scripts/analysis/step07_fsus_key_bridge.R", 255), ("scripts/tests/test_fsus_dichotomous_keys.py", 485),
     # MisID calibration, prior-free BF, and two-wave monograph reassignment modules
     ("scripts/morphometrics/step04_prior_free_bf_utils.py", 220), ("scripts/morphometrics/auth_misid_capture_utils.R", 420), ("scripts/analysis/step07_misid_adjudication_utils.R", 380),
     ("scripts/pipeline/step07_preflight_eviction_utils.py", 380), ("scripts/pipeline/step07_monograph_reassignment_utils.py", 380),

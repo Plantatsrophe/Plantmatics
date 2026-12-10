@@ -236,13 +236,23 @@ def build_focal_stage6b_markdown_section(
     key_md_p = s6_rep_dir / "varietal_dichotomous_key.md"
     key_md = key_md_p.read_text(encoding="utf-8").strip() if key_md_p.is_file() else ""
     s6_tq = s6_rep_dir.parents[1] / "data" / "tables" / "triage_queue.csv"
-    if s6_tq.is_file() and ("Calibrated Indented Key" in key_md or "Plants with contrasting combination of foliar and floral traits" in key_md or not key_md):
+    kt_p = s6_rep_dir / "dichotomous_key_character_table.csv"
+    stale_key = (
+        not key_md
+        or "Calibrated Indented Key" in key_md
+        or "Plants with contrasting combination of foliar and floral traits" in key_md
+        or "Untypified_Lineage" in key_md
+        or "1  " in key_md
+        or "2n = 2x" in key_md
+    )
+    if s6_tq.is_file() and stale_key:
         fresh_md = build_stage6_infraspecific_fsus_key_md(
             s6_tq,
             audit_p if audit_p.is_file() else None,
             s6_rep_dir / "curatorial_infraspecific_determinations.csv",
             s6_rep_dir / "candidate_lineage_diagnosability.csv",
             focal_std,
+            key_table_csv=kt_p if kt_p.is_file() else None,
         ).strip()
         if fresh_md:
             key_md = fresh_md
