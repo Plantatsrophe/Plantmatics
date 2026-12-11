@@ -437,5 +437,15 @@ def run_priority_and_sernec_intake_pass(
                     n0 = len(all_curated_records)
                     _ingest_p3(srec)
                     stats["sernec_ingested"] += max(0, len(all_curated_records) - n0)
+    if is_live_gbif or explicit_paths:
+        from scripts.core.step01_locus_classicus_topotypes import fetch_topotype_candidates_for_intake
+        for t_rec in fetch_topotype_candidates_for_intake(
+            harvester_self.workspace_dir, getattr(harvester_self, "taxa", None),
+            is_live_gbif=is_live_gbif, explicit_sernec_paths=explicit_paths,
+            existing_cats_up=have_cats_up, logger=harvester_self.logger,
+        ):
+            n0 = len(all_curated_records)
+            _ingest_p3(t_rec)
+            stats["topotype_ingested"] = stats.get("topotype_ingested", 0) + max(0, len(all_curated_records) - n0)
     return stats
 

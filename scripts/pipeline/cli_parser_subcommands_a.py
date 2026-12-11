@@ -178,6 +178,12 @@ def register_subcommands_a(subparsers: Any) -> None:
         default=False,
         help="Targeted GBIF + iDigBio + SERNEC harvest for missing varietal/heterotypic types and sparse trinomials",
     )
+    p_harvest.add_argument(
+        "--harvest-topotypes",
+        action="store_true",
+        default=False,
+        help="Targeted GBIF + iDigBio + SERNEC harvest for verified locus classicus topotypes of taxa lacking digitized homotypic primary types",
+    )
     p_harvest.add_argument("--countries", nargs="+", default=None, help="ISO-2 country codes for GBIF harvesting")
     p_harvest.add_argument(
         "--expand-synonyms",

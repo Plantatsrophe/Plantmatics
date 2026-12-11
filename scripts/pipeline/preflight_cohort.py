@@ -18,12 +18,9 @@ from scripts.core.config import resolve_canonical_run_id, resolve_target_genus
 from scripts.core.db import get_db_connection, reconcile_curated_vouchers_csv_with_db
 from scripts.core.harvester import standardize_packera_taxon
 from scripts.core.io_utils import open_sqlite_readonly
+from scripts.core.step01_locus_classicus_topotypes import resolve_preserved_cohort_catalog_numbers
 from scripts.core.step01_neighbor_calibration import select_calibrated_complex_neighbors
-from scripts.core.step01_novel_query_utils import (
-    NOVEL_SPECIES_LABEL,
-    apply_curated_overrides_and_g1_rerouting,
-    attach_routed_novel_queries,
-)
+from scripts.core.step01_novel_query_utils import NOVEL_SPECIES_LABEL, apply_curated_overrides_and_g1_rerouting, attach_routed_novel_queries
 from scripts.core.taxonomy_authority import (
     apply_corpus_authority_tiers,
     evaluate_eastern_na_cohort_filter,
@@ -369,7 +366,7 @@ def run_preflight_cohort(argv: Sequence[str]) -> int:
     subset_df = spatially_balance_and_thin_vouchers(
         subset_df, spatial_thin_km=spatial_thin_km, max_per_state=max_per_state, max_per_region=max_per_region,
         primary_duplicates_only=True, preserve_all_gold=pres_gold_thin,
-        preserve_catalog_numbers=sorted({c for c in subset_df["catalogNumber"].astype(str).str.strip() if c.upper() in g1_dna_cats_up} | set(subset_df.loc[subset_df["species_standardized"].eq(NOVEL_SPECIES_LABEL), "catalogNumber"].astype(str).str.strip())) or None,
+        preserve_catalog_numbers=resolve_preserved_cohort_catalog_numbers(subset_df, g1_dna_cats_up, NOVEL_SPECIES_LABEL, root_data.parent),
         manifest_df=manifest_df, workspace_dir=root_data.parent,
         azonal_thin_km=(min(5.0, spatial_thin_km) if spatial_thin_km > 0.0 else None),
         max_ungeoref_per_county=(2 if spatial_thin_km > 0.0 else None),

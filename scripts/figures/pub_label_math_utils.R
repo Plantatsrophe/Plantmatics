@@ -175,11 +175,25 @@ extract_type_obstacles_df <- function(df, x_col, y_col, show_uncertain_coord = F
   tc <- function(cl) { if (!(cl %in% names(df))) return(rep("", n)); v <- tolower(trimws(as.character(df[[cl]]))); v[is.na(v)] <- ""; v }
   sp_c <- intersect(c("species_standardized", "taxon", "scientificName"), names(df))[1L]
   lat_c <- intersect(c("decimalLatitude", "latitude", "lat"), names(df))[1L]; lon_c <- intersect(c("decimalLongitude", "longitude", "lon"), names(df))[1L]
-  has_geo <- if (!is.na(lat_c) && !is.na(lon_c)) is.finite(suppressWarnings(as.numeric(df[[lat_c]]))) & is.finite(suppressWarnings(as.numeric(df[[lon_c]]))) else rep(TRUE, n)
-  loc <- tc("locality"); cnty <- tc("county"); st <- tc("stateProvince")
+  lat_v <- if (!is.na(lat_c)) suppressWarnings(as.numeric(df[[lat_c]])) else rep(NA_real_, n); lon_v <- if (!is.na(lon_c)) suppressWarnings(as.numeric(df[[lon_c]])) else rep(NA_real_, n)
+  has_xy <- is.finite(lat_v) & is.finite(lon_v); has_geo <- if (!is.na(lat_c) && !is.na(lon_c)) has_xy else rep(TRUE, n)
   is_tp <- tb("is_type_specimen") | (if (exists("classify_type_plot_tier_r", mode = "function")) classify_type_plot_tier_r(df) != "None" else rep(FALSE, n))
-  is_far <- (tc("determiner_tier") == "tier_1_gold") & grepl("(forty|40)[[:space:]-]+acre[[:space:]-]+rock|flat[[:space:]-]+rock", paste(loc, cnty)) & grepl("lancaster|kershaw", ifelse(nzchar(cnty), cnty, loc)) & (!nzchar(st) | grepl("south[[:space:]]+carolina|^sc$", st))
-  (!is.na(sp_c) & grepl("^packera[[:space:]]+dubia([[:space:]]|$)", tc(sp_c))) & !is_tp & !tb("is_centroid_or_inst_coord") & has_geo & (tb("is_locus_classicus_topotype") | is_far)
+  base_ok <- !is_tp & !tb("is_centroid_or_inst_coord") & has_geo
+  tier_ok <- tc("determiner_tier") %in% c("tier_1_gold", "tier_1b_author_hypothesis", "tier_2_silver")
+  sp_raw <- if (!is.na(sp_c)) trimws(as.character(df[[sp_c]])) else rep("", n); sp_low <- tolower(sp_raw)
+  out <- base_ok & tb("is_locus_classicus_topotype")
+  if (exists(".resolve_locus_classicus_topotype_rows", mode = "function")) {
+    for (sp_u in unique(sp_raw[base_ok & tier_ok & nzchar(sp_raw)])) {
+      cands <- which(base_ok & tier_ok & sp_raw == sp_u)
+      if (length(cands) > 0L) { hit <- tryCatch(.resolve_locus_classicus_topotype_rows(df, cands, sp_u, strict_only = TRUE), error = function(e) integer(0)); if (length(hit) > 0L) out[hit] <- TRUE }
+    }
+    return(out)
+  }
+  loc <- tc("locality"); cnty <- tc("county"); st <- tc("stateProvince"); hab <- tc("habitat")
+  is_nc <- grepl("north[[:space:]]+carolina|^nc$", st); is_sc <- !nzchar(st) | grepl("south[[:space:]]+carolina|^sc$", st); is_pick <- grepl("pickens", ifelse(nzchar(cnty), cnty, loc))
+  d_km <- rep(Inf, n); if (any(has_xy)) { r <- pi / 180.0; a <- sin((lat_v[has_xy] - 34.4770) * r / 2.0)^2 + cos(34.4770 * r) * cos(lat_v[has_xy] * r) * sin((lon_v[has_xy] + 80.6580) * r / 2.0)^2; d_km[has_xy] <- 6371.0 * 2.0 * atan2(sqrt(pmax(0.0, a)), sqrt(pmax(0.0, 1.0 - a))) }
+  is_kw <- grepl("(forty|40)[[:space:]-]+acres?[[:space:]-]+rock|flat[[:space:]-]+rock|hanging[[:space:]-]+rock", paste(loc, cnty, hab)) & grepl("lancaster|kershaw", ifelse(nzchar(cnty), cnty, loc))
+  out | (base_ok & tier_ok & grepl("^packera[[:space:]]+dubia([[:space:]]|$)", sp_low) & is_sc & !is_nc & !is_pick & ((has_xy & d_km <= 28.0) | is_kw))
 }
 overlay_locus_classicus_topotypes_gg <- function(p, df, x_col, y_col) {
   if (!is.data.frame(df) || nrow(df) == 0L || !all(c(x_col, y_col) %in% names(df))) return(p)
@@ -210,19 +224,12 @@ build_ordination_symbol_key_gg <- function(df = NULL, is_high_n = TRUE, show_unc
   dk <- data.frame(x = rep(c(1.0, 2.0), each = length(items)), y = 1.0, item = factor(rep(items, times = 2L), levels = items), stringsAsFactors = FALSE)
   names(cols) <- items; names(shps) <- items; names(ltys) <- items
   p0 <- ggplot2::ggplot(dk, ggplot2::aes(x = .data$x, y = .data$y, color = .data$item, shape = .data$item, linetype = .data$item)) +
-    ggplot2::geom_line(linewidth = 0.9) +
-    ggplot2::geom_point(size = 3.1, stroke = 1.05, fill = NA) +
-    ggplot2::scale_color_manual(values = cols, name = "Symbol Key:") +
-    ggplot2::scale_shape_manual(values = shps, name = "Symbol Key:") +
+    ggplot2::geom_line(linewidth = 0.9) + ggplot2::geom_point(size = 3.1, stroke = 1.05, fill = NA) +
+    ggplot2::scale_color_manual(values = cols, name = "Symbol Key:") + ggplot2::scale_shape_manual(values = shps, name = "Symbol Key:") +
     ggplot2::scale_linetype_manual(values = ltys, name = "Symbol Key:") +
     ggplot2::guides(color = ggplot2::guide_legend(nrow = 1L, byrow = TRUE, override.aes = list(linewidth = lws, shape = shps, size = 3.1, stroke = 1.05, fill = NA))) +
     theme_packera_pub(base_size = 11.0) +
-    ggplot2::theme(
-      legend.position = "bottom",
-      legend.title = ggplot2::element_text(face = "bold", size = 10.0, margin = ggplot2::margin(r = 12)),
-      legend.text = ggplot2::element_text(size = 9.8, margin = ggplot2::margin(r = 10)),
-      legend.key.spacing.x = grid::unit(8, "pt"),
-      legend.margin = ggplot2::margin(2, 8, 2, 8)
-    )
+    ggplot2::theme(legend.position = "bottom", legend.title = ggplot2::element_text(face = "bold", size = 10.0, margin = ggplot2::margin(r = 12)),
+      legend.text = ggplot2::element_text(size = 9.8, margin = ggplot2::margin(r = 10)), legend.key.spacing.x = grid::unit(8, "pt"), legend.margin = ggplot2::margin(2, 8, 2, 8))
   extract_shared_legend_gg(p0, position = "bottom")
 }

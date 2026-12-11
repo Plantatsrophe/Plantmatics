@@ -221,11 +221,10 @@ def _draw_panel_a_map(ax: Any, df: pd.DataFrame) -> None:
             handles.append((Line2D([0], [0], marker="o", color="none", mfc="none", mec="#475569", mew=1.35, ms=7.6), Line2D([0], [0], marker="D", color="none", mfc="none", mec="#475569", mew=1.05, ms=3.8)))
             labels.append("Type (Uncertain Coord)")
 
-    _cs = lambda c: plot_df[c].fillna("").astype(str) if c in plot_df.columns else pd.Series("", index=plot_df.index)
+    from scripts.core.step01_locus_classicus_topotypes import evaluate_locus_classicus_topotype_mask
     topo_flag = plot_df["is_locus_classicus_topotype"].apply(_parse_bool_val) if "is_locus_classicus_topotype" in plot_df.columns else pd.Series(False, index=plot_df.index, dtype=bool)
-    loc_s, cnty_s, st_s = _cs("locality"), _cs("county"), _cs("stateProvince").str.strip()
-    far_m = _cs("determiner_tier").str.strip().eq("Tier_1_Gold") & (loc_s + " " + cnty_s).str.contains(r"(?:forty|40)[\s-]+acre[\s-]+rock|flat[\s-]+rock", case=False, regex=True) & cnty_s.where(cnty_s.str.strip().ne(""), loc_s).str.contains(r"lancaster|kershaw", case=False, regex=True) & (st_s.eq("") | st_s.str.contains(r"south\s+carolina|^sc$", case=False, regex=True))
-    topo_df = plot_df[_cs("_species").str.strip().str.lower().str.match(r"^packera\s+dubia(?:\s|$)") & (~plot_df["_is_type"]) & (~plot_df["_is_centroid"]) & (topo_flag | far_m)]
+    topo_m = evaluate_locus_classicus_topotype_mask(plot_df, allowed_tiers=("Tier_1_Gold", "Tier_1b_Author_Hypothesis", "Tier_2_Silver")) | topo_flag
+    topo_df = plot_df[(~plot_df["_is_type"]) & (~plot_df["_is_centroid"]) & topo_m]
     if len(topo_df) > 0:
         tx, ty = topo_df["_x"], topo_df["_y"]
         ax.scatter(tx, ty, s=112, marker="s", facecolors="white", edgecolors="none", alpha=0.85, zorder=6.0)

@@ -237,12 +237,8 @@ def build_cli_parser() -> argparse.ArgumentParser:
             f"sheets for morphological and authority curation (default: {cfg.harvesting.include_ungeoreferenced_state_vouchers})."
         ),
     )
-    parser.add_argument(
-        "--harvest-infraspecific-types",
-        action="store_true",
-        default=False,
-        help="Run targeted GBIF + iDigBio + SERNEC harvest for missing varietal/heterotypic types and sparse trinomials.",
-    )
+    parser.add_argument("--harvest-infraspecific-types", action="store_true", default=False, help="Run targeted GBIF + iDigBio + SERNEC harvest for missing varietal/heterotypic types and sparse trinomials.")
+    parser.add_argument("--harvest-topotypes", action="store_true", default=False, help="Run targeted GBIF + iDigBio + SERNEC harvest for verified locus classicus topotypes of taxa lacking digitized homotypic primary types.")
     parser.add_argument(
         "--db",
         type=str,
@@ -281,6 +277,18 @@ def main(argv: list[str] | None = None) -> None:
             download_images=bool(args.download_images),
             logger=logger,
         )
+        return
+    if getattr(args, "harvest_topotypes", False):
+        import json
+        from scripts.core.step01_locus_classicus_topotypes import harvest_missing_locus_classicus_topotypes
+        stats_topo = harvest_missing_locus_classicus_topotypes(
+            db_path=Path(args.db) if getattr(args, "db", None) else None,
+            target_taxa=list(args.taxa) if args.taxa else None,
+            concurrency=args.concurrency,
+            download_images=bool(args.download_images),
+            logger=logger,
+        )
+        print(json.dumps(stats_topo, indent=2))
         return
 
     target_taxa = list(args.taxa) if args.taxa else []

@@ -121,6 +121,8 @@ def run_harvest(args: argparse.Namespace, cfg: PipelineConfig) -> None:
 
     if getattr(args, "harvest_infraspecific_types", False):
         cmd.append("--harvest-infraspecific-types")
+    if getattr(args, "harvest_topotypes", False):
+        cmd.append("--harvest-topotypes")
     if args.download_images:
         cmd.append("--download-images")
     if getattr(args, "force", False):

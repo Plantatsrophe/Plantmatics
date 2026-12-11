@@ -136,26 +136,53 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   "alabama" = "al", "arkansas" = "ar", "connecticut" = "ct", "delaware" = "de", "florida" = "fl", "georgia" = "ga",
   "illinois" = "il", "indiana" = "in", "iowa" = "ia", "kentucky" = "ky", "louisiana" = "la", "maine" = "me",
   "maryland" = "md", "massachusetts" = "ma", "michigan" = "mi", "minnesota" = "mn", "mississippi" = "ms", "missouri" = "mo",
-  "new hampshire" = "nh", "new jersey" = "nj", "new york" = "ny", "north carolina" = "nc", "ohio" = "oh", "pennsylvania" = "pa",
-  "rhode island" = "ri", "south carolina" = "sc", "tennessee" = "tn", "texas" = "tx", "vermont" = "vt", "virginia" = "va",
-  "west virginia" = "wv", "wisconsin" = "wi", "ontario" = "on", "quebec" = "qc", "new brunswick" = "nb", "nova scotia" = "ns"
+  "nebraska" = "ne", "new hampshire" = "nh", "new jersey" = "nj", "new york" = "ny", "north carolina" = "nc", "ohio" = "oh",
+  "pennsylvania" = "pa", "rhode island" = "ri", "south carolina" = "sc", "tennessee" = "tn", "texas" = "tx", "vermont" = "vt",
+  "virginia" = "va", "west virginia" = "wv", "wisconsin" = "wi", "ontario" = "on", "quebec" = "qc", "new brunswick" = "nb",
+  "nova scotia" = "ns", "prince edward island" = "pe", "newfoundland and labrador" = "nl", "newfoundland & labrador" = "nl",
+  "newfoundland" = "nl", "labrador" = "nl", "manitoba" = "mb", "saskatchewan" = "sk", "alberta" = "ab", "british columbia" = "bc"
 )
 
-.resolve_locus_classicus_topotype_rows <- function(df, cand_rows, tx_k) {
+.lc_build_posix_pat <- function(tokens) {
+  toks <- unique(tolower(trimws(as.character(tokens)))); toks <- toks[!is.na(toks) & nzchar(toks)]
+  if (length(toks) == 0L) return("")
+  parts <- vapply(toks, function(tk) if (identical(tk, "granite")) "granit[a-z]*" else if (tk %in% c("flatrock", "flat-rock")) "flat[[:space:]-]*rock[a-z]*" else if (tk %in% c("forty acre rock", "40 acre rock")) "(forty|40)[[:space:]-]+acres?[[:space:]-]+rock" else gsub("[[:space:]-]+", "[[:space:]-]+", gsub("([][+*?(){}|^$.])", "\\\\\\1", tk)), character(1L), USE.NAMES = FALSE)
+  paste0("(^|[^[:alnum:]])(", paste(unique(parts[nzchar(parts)]), collapse = "|"), ")($|[^[:alnum:]])")
+}
+
+.resolve_locus_classicus_topotype_rows <- function(df, cand_rows, tx_k, strict_only = FALSE) {
   if (is.null(df) || length(cand_rows) == 0L || is.na(tx_k) || !nzchar(tx_k)) return(integer(0))
   sp_lookup <- as.character(tx_k)
   if (grepl("^(Ecotype|Morphotype|Cluster|Geno_Cluster|Subcluster|Complex)_[0-9]+", sp_lookup, ignore.case = TRUE) && "species_standardized" %in% names(df)) {
     sv <- stats::na.omit(trimws(as.character(df$species_standardized[cand_rows]))); sv <- sv[nzchar(sv) & sv != "Unknown"]
     if (length(sv) > 0L) sp_lookup <- names(sort(table(sv), decreasing = TRUE))[1L]
   }
-  lc_txt <- ""
-  if ("locus_classicus_text" %in% names(df)) {
-    v_lc <- trimws(as.character(df$locus_classicus_text[cand_rows]))
-    v_lc <- v_lc[!is.na(v_lc) & nzchar(v_lc) & !(tolower(v_lc) %in% c("na", "null", "none"))]
+  split_sc <- function(v) { s <- trimws(as.character(v)); if (length(s) == 0L || is.na(s[1L]) || !nzchar(s[1L])) character(0) else { xs <- trimws(unlist(strsplit(s[1L], ";", fixed = TRUE))); xs[nzchar(xs)] } }
+  norm_st <- function(v) { s <- tolower(trimws(as.character(v))); s[is.na(s)] <- ""; ifelse(nchar(s) == 2L, s, ifelse(s %in% names(.US_LC_STATE_MAP), .US_LC_STATE_MAP[s], s)) }
+  norm_ct <- function(v) { s <- tolower(trimws(as.character(v))); s[is.na(s)] <- ""; sub("[[:space:]]+(county|counties|parish|parishes|co\\.?)$", "", s) }
+  to_b <- function(v) if (is.logical(v)) !is.na(v) & v else tolower(trimws(as.character(v))) %in% c("1", "true", "t", "yes")
+
+  lc_txt <- ""; lc_st <- ""; lc_cnties <- character(0); lc_lat <- NA_real_; lc_lon <- NA_real_
+  core_r <- 10.0; belt_r <- 28.0; loc_kws <- character(0); sub_kws <- character(0); excl_raw <- character(0)
+  lc_csv <- unique(c("data/taxonomy/curated_locus_classicus.csv", file.path(Sys.getenv("PLANTMATICS_ROOT", "."), "data/taxonomy/curated_locus_classicus.csv")))
+  lc_csv <- lc_csv[file.exists(lc_csv)][1L]
+  if (!is.na(lc_csv) && nzchar(lc_csv)) {
+    lc_tbl <- tryCatch(utils::read.csv(lc_csv, stringsAsFactors = FALSE), error = function(e) data.frame())
+    hi <- if (nrow(lc_tbl) > 0L && "species_standardized" %in% names(lc_tbl)) which(tolower(trimws(as.character(lc_tbl$species_standardized))) == tolower(trimws(sp_lookup))) else integer(0)
+    if (length(hi) >= 1L) {
+      r <- lc_tbl[hi[1L], , drop = FALSE]; gc <- function(cl) if (cl %in% names(r) && !is.na(r[[cl]][1L])) trimws(as.character(r[[cl]][1L])) else ""
+      lc_txt <- gc("locus_classicus_text"); lc_st <- norm_st(gc("locus_classicus_state")); lc_cnties <- unique(norm_ct(split_sc(gc("locus_classicus_counties"))))
+      lc_lat <- suppressWarnings(as.numeric(gc("locus_classicus_lat"))); lc_lon <- suppressWarnings(as.numeric(gc("locus_classicus_lon")))
+      v1 <- suppressWarnings(as.numeric(gc("core_radius_km"))); if (is.finite(v1) && v1 > 0) core_r <- v1
+      v2 <- suppressWarnings(as.numeric(gc("locus_classicus_radius_km"))); if (is.finite(v2) && v2 > 0) belt_r <- v2
+      loc_kws <- split_sc(gc("locality_keywords")); sub_kws <- split_sc(gc("substrate_keywords")); excl_raw <- split_sc(gc("exclude_false_localities"))
+    }
+  }
+  if (!nzchar(lc_txt) && "locus_classicus_text" %in% names(df)) {
+    v_lc <- trimws(as.character(df$locus_classicus_text[cand_rows])); v_lc <- v_lc[!is.na(v_lc) & nzchar(v_lc) & !(tolower(v_lc) %in% c("na", "null", "none"))]
     if (length(v_lc) > 0L) lc_txt <- v_lc[1L]
   }
-  if (!nzchar(lc_txt) && exists("connect_packera_db", mode = "function") &&
-      !(Sys.getenv("PLANTMATICS_DEMO_MODE") == "1" || Sys.getenv("PACKERA_DEMO_MODE") == "1")) {
+  if (!nzchar(lc_txt) && exists("connect_packera_db", mode = "function") && !(Sys.getenv("PLANTMATICS_DEMO_MODE") == "1" || Sys.getenv("PACKERA_DEMO_MODE") == "1")) {
     conn_lc <- tryCatch(connect_packera_db(read_only = TRUE), error = function(e) NULL)
     if (!is.null(conn_lc)) {
       on.exit(if (exists("disconnect_packera_db", mode = "function")) disconnect_packera_db(conn_lc) else tryCatch(DBI::dbDisconnect(conn_lc), error = function(e) NULL), add = TRUE)
@@ -165,32 +192,64 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       }
     }
   }
-  if (!nzchar(lc_txt) && identical(sp_lookup, "Packera dubia")) lc_txt <- "Forty Acre Rock (Flat Rock), Lancaster County and Kershaw County, South Carolina"
-  if (!nzchar(lc_txt) || !("stateProvince" %in% names(df))) return(integer(0))
+  if (!nzchar(lc_txt) && identical(sp_lookup, "Packera dubia")) lc_txt <- "Flat Rock (SC Hwy 58 / Flat Rock Road) and Hanging Rock to Forty Acre Rock granite belt, Kershaw County and Lancaster County, South Carolina"
+  if (!nzchar(lc_txt) && !(is.finite(lc_lat) && is.finite(lc_lon))) return(integer(0))
+
   lc_low <- tolower(gsub("[[:space:]]+", " ", lc_txt))
-  lc_st <- ""
-  for (snm in names(.US_LC_STATE_MAP)) if (grepl(paste0("(^|[^[:alpha:]])", snm, "($|[^[:alpha:]])"), lc_low)) { lc_st <- .US_LC_STATE_MAP[[snm]]; break }
-  mh <- regmatches(lc_low, gregexpr("[a-z][a-z.-]*([[:space:]]+(and[[:space:]]+)?[a-z][a-z.-]*)*[[:space:]]+(county|counties|parish|parishes)", lc_low))[[1L]]
-  lc_cnties <- if (length(mh) > 0L) {
-    cs <- unlist(lapply(mh, function(h) trimws(unlist(strsplit(sub("[[:space:]]+(county|counties|parish|parishes)$", "", h), "[[:space:]]+and[[:space:]]+|,")))))
-    cs <- sub("[[:space:]]+(county|counties|parish|parishes)$", "", cs)
-    cs <- gsub("^((in|near|at|from|of|around|between|the)[[:space:]]+)+", "", cs); unique(cs[nzchar(cs)])
-  } else character(0)
-  st_raw <- tolower(trimws(as.character(df$stateProvince[cand_rows]))); st_raw[is.na(st_raw)] <- ""
-  st_norm <- ifelse(nchar(st_raw) == 2L, st_raw, ifelse(st_raw %in% names(.US_LC_STATE_MAP), .US_LC_STATE_MAP[st_raw], st_raw))
-  cnt_raw <- if ("county" %in% names(df)) tolower(trimws(as.character(df$county[cand_rows]))) else rep("", length(cand_rows))
-  cnt_raw[is.na(cnt_raw)] <- ""; cnt_norm <- sub("[[:space:]]+(county|counties|parish|parishes|co\\.?)$", "", cnt_raw)
-  quar_c <- if ("is_centroid_or_inst_coord" %in% names(df)) { qv <- df$is_centroid_or_inst_coord[cand_rows]; if (is.logical(qv)) !is.na(qv) & qv else tolower(trimws(as.character(qv))) %in% c("1", "true", "t", "yes") } else rep(FALSE, length(cand_rows))
-  st_ok <- !quar_c & (if (nzchar(lc_st)) st_norm == lc_st else rep(FALSE, length(cand_rows)))
-  if (!any(st_ok)) return(integer(0))
-  cnt_hits <- if (length(lc_cnties) > 0L) cand_rows[st_ok & (cnt_norm %in% lc_cnties)] else integer(0)
+  if (!nzchar(lc_st)) for (snm in names(.US_LC_STATE_MAP)) if (grepl(paste0("(^|[^[:alpha:]])", snm, "($|[^[:alpha:]])"), lc_low)) { lc_st <- .US_LC_STATE_MAP[[snm]]; break }
+  if (length(lc_cnties) == 0L && nzchar(lc_low)) {
+    mh <- regmatches(lc_low, gregexpr("[a-z][a-z.-]*([[:space:]]+(and[[:space:]]+)?[a-z][a-z.-]*)*[[:space:]]+(county|counties|parish|parishes)", lc_low))[[1L]]
+    if (length(mh) > 0L) {
+      cs <- sub("[[:space:]]+(county|counties|parish|parishes)$", "", unlist(lapply(mh, function(h) trimws(unlist(strsplit(sub("[[:space:]]+(county|counties|parish|parishes)$", "", h), "[[:space:]]+and[[:space:]]+|,"))))))
+      lc_cnties <- unique(gsub("^((in|near|at|from|of|around|between|the)[[:space:]]+)+", "", cs)); lc_cnties <- lc_cnties[nzchar(lc_cnties)]
+    }
+  }
+  m <- length(cand_rows)
+  st_norm <- if ("stateProvince" %in% names(df)) norm_st(df$stateProvince[cand_rows]) else rep("", m)
+  cnt_norm <- if ("county" %in% names(df)) norm_ct(df$county[cand_rows]) else rep("", m)
+  quar_c <- if ("is_centroid_or_inst_coord" %in% names(df)) to_b(df$is_centroid_or_inst_coord[cand_rows]) else rep(FALSE, m)
+  c_loc <- if ("locality" %in% names(df)) { v <- as.character(df$locality[cand_rows]); v[is.na(v)] <- ""; v } else rep("", m)
+  c_hab <- if ("habitat" %in% names(df)) { v <- as.character(df$habitat[cand_rows]); v[is.na(v)] <- ""; v } else rep("", m)
+  loc_raw <- tolower(trimws(paste(c_loc, c_hab)))
+  is_false_loc <- rep(FALSE, m)
+  for (ex_it in excl_raw) {
+    pts <- strsplit(ex_it, ":", fixed = TRUE)[[1L]]
+    if (length(pts) == 2L && nzchar(es <- norm_st(pts[1L])) && nzchar(ec <- norm_ct(pts[2L])))
+      is_false_loc <- is_false_loc | ((st_norm == es) & ((cnt_norm == ec) | grepl(paste0("(^|[^[:alpha:]])", ec, "($|[^[:alpha:]])"), loc_raw)))
+  }
+  lat_c <- intersect(c("decimalLatitude", "latitude", "lat"), names(df))[1L]; lon_c <- intersect(c("decimalLongitude", "longitude", "lon"), names(df))[1L]
+  unc_c <- intersect(c("coordinateUncertainty", "coordinateUncertaintyInMeters"), names(df))[1L]
+  lat_v <- if (!is.na(lat_c)) suppressWarnings(as.numeric(df[[lat_c]][cand_rows])) else rep(NA_real_, m)
+  lon_v <- if (!is.na(lon_c)) suppressWarnings(as.numeric(df[[lon_c]][cand_rows])) else rep(NA_real_, m)
+  unc_v <- if (!is.na(unc_c)) suppressWarnings(as.numeric(df[[unc_c]][cand_rows])) else rep(NA_real_, m)
+  unc_ok <- !is.finite(unc_v) | (unc_v <= 10000.0); has_geo <- is.finite(lat_v) & is.finite(lon_v) & unc_ok
+  dist_km <- rep(Inf, m)
+  if (is.finite(lc_lat) && is.finite(lc_lon) && any(has_geo)) {
+    rad <- pi / 180.0; a <- sin((lat_v[has_geo] - lc_lat) * rad / 2.0)^2 + cos(lc_lat * rad) * cos(lat_v[has_geo] * rad) * sin((lon_v[has_geo] - lc_lon) * rad / 2.0)^2
+    dist_km[has_geo] <- 6371.0 * 2.0 * atan2(sqrt(pmax(0.0, a)), sqrt(pmax(0.0, 1.0 - a)))
+  }
+  loc_pat <- .lc_build_posix_pat(loc_kws); sub_pat <- .lc_build_posix_pat(sub_kws)
+  loc_hit <- if (nzchar(loc_pat)) grepl(loc_pat, loc_raw) else rep(FALSE, m)
+  sub_hit <- if (nzchar(sub_pat)) grepl(sub_pat, loc_raw) else rep(FALSE, m)
+  outcrop_hit <- (if ("is_rock_outcrop" %in% names(df)) to_b(df$is_rock_outcrop[cand_rows]) else rep(FALSE, m)) |
+    (if ("lithic_outcrop_index" %in% names(df)) { li <- suppressWarnings(as.numeric(df$lithic_outcrop_index[cand_rows])); is.finite(li) & li >= 0.35 } else rep(FALSE, m))
+
+  base_ok <- !quar_c & !is_false_loc & unc_ok
+  st_geo_ok <- base_ok & (!nzchar(lc_st) | !nzchar(st_norm) | (st_norm == lc_st))
+  st_strict <- base_ok & (if (nzchar(lc_st)) st_norm == lc_st else rep(FALSE, m))
+  cnt_ok <- if (length(lc_cnties) > 0L) (cnt_norm %in% lc_cnties) | (!nzchar(cnt_norm) & grepl(paste0("(^|[^[:alpha:]])(", paste(lc_cnties, collapse = "|"), ")($|[^[:alpha:]])"), loc_raw)) else rep(nzchar(lc_st), m)
+
+  t1_m <- (st_geo_ok & has_geo & (dist_km <= core_r)) | (st_geo_ok & has_geo & (dist_km <= belt_r) & (loc_hit | sub_hit | outcrop_hit)) | (st_strict & !has_geo & cnt_ok & loc_hit & sub_hit)
+  if (isTRUE(strict_only)) return(cand_rows[t1_m | (st_strict & cnt_ok & (loc_hit | (!has_geo & sub_hit)))])
+  if (sum(t1_m) >= 2L) return(cand_rows[t1_m])
+  t2_m <- t1_m | (st_geo_ok & has_geo & (dist_km <= belt_r)) | (st_strict & cnt_ok & (loc_hit | sub_hit | outcrop_hit))
+  if (sum(t2_m) >= 2L) return(cand_rows[t2_m])
+  cnt_hits <- if (length(lc_cnties) > 0L) unique(c(cand_rows[t2_m], cand_rows[st_strict & cnt_ok])) else cand_rows[t2_m]
   if (length(cnt_hits) >= 2L) return(cnt_hits)
-  loc_raw <- paste(if ("locality" %in% names(df)) as.character(df$locality[cand_rows]) else "", if ("habitat" %in% names(df)) as.character(df$habitat[cand_rows]) else "")
-  loc_raw <- tolower(gsub("(^NA[[:space:]]*|[[:space:]]*NA$)", "", loc_raw))
-  hab_hits <- if (grepl("flat[[:space:]]*rock|forty[[:space:]-]*acre", lc_low)) cand_rows[st_ok & grepl("flat[[:space:]]*rock|granit|outcrop|forty[[:space:]-]*acre", loc_raw)] else integer(0)
-  comb <- unique(c(cnt_hits, hab_hits))
+  hab_fb <- if (grepl("flat[[:space:]-]*rock|forty[[:space:]-]*acre", lc_low)) cand_rows[st_strict & (loc_hit | sub_hit | grepl("flat[[:space:]-]*rock|granit|outcrop|forty[[:space:]-]*acre|hanging[[:space:]-]+rock", loc_raw))] else integer(0)
+  comb <- unique(c(cnt_hits, hab_fb))
   if (length(comb) >= 2L) return(comb)
-  st_hits <- cand_rows[st_ok]
+  st_hits <- cand_rows[st_strict]
   if (length(st_hits) >= 2L) st_hits else comb
 }
 
