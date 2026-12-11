@@ -104,7 +104,8 @@ def _draw_1d_intervals_py(
     if hide_yticklabels:
         ax.tick_params(axis="y", labelleft=False)
     else:
-        ax.set_yticklabels([f"{re.sub(r' (var\\.|subsp\\.|f\\.) ', chr(10) + r'\\1 ', fmt_grp_lbl(g, is_focal, abbr=True, compact=True))} (n={stats_map[g][0]:,})" for g in ord_g], fontsize=8.4)
+        _inf_pat, _inf_rep = r" (var\.|subsp\.|f\.) ", "\n\\1 "
+        ax.set_yticklabels([f"{re.sub(_inf_pat, _inf_rep, fmt_grp_lbl(g, is_focal, abbr=True, compact=True))} (n={stats_map[g][0]:,})" for g in ord_g], fontsize=8.4)
         ax.invert_yaxis()
     if max_q90 > 0:
         ax.set_xlim(left=0.0 if min((stats_map[g][1] for g in ord_g), default=0.0) >= 0 else None, right=max_q90 * 1.12)
