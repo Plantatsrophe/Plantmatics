@@ -256,6 +256,7 @@ p_c2 <- overlay_step07a_group_contours_gg(ggplot2::ggplot(), m2_df, c("Morphotyp
 html_path <- file.path(run_dir, "outputs", "reports", "Triage_Dashboard_Interactive.html")
 dir.create(dirname(html_path), recursive = TRUE, showWarnings = FALSE)
 generate_interactive_triage_html(base_df, html_path, focal_taxon = "Packera dubia")
+pred_lbls <- unname(format_predictor_labels(c("outcrop_ler_10km", "dtb_abs_cm_250m", "r_horizon_prob_250m", "topo_tpi_1000m")))
 
 res <- list(
   pal24 = unname(PACKERA_TOL_OKABE_24),
@@ -276,7 +277,8 @@ res <- list(
   duo_map_n_taxa = duo_m$n_taxa,
   duo_map_strip_face = as.character(duo_m$plot$theme$strip.text$face),
   morph_c2_layers = length(p_c2$layers),
-  html_path = html_path
+  html_path = html_path,
+  pred_lbls = pred_lbls
 )
 jsonlite::write_json(res, json_out, auto_unbox = TRUE)
 """
@@ -378,6 +380,12 @@ class TestPubFigureAuditSuite(unittest.TestCase):
         self.assertIn('"sp."', d["icn"]["subsp_sp_nov"])
         self.assertIn('"nov."', d["icn"]["subsp_sp_nov"])
         self.assertIn('bolditalic("memmingeri")', d["icn"]["title_notho"])
+        pred_lbls = list(d["pred_lbls"])
+        self.assertEqual(pred_lbls, [
+            "10 km Local Outcrop Elevation Relief (m)", "Absolute Depth to Bedrock (250 m, cm)",
+            "R-Horizon Bedrock Probability (250 m, %)", "1 km Topographic Position Index (TPI, m)",
+        ])
+        self.assertTrue(all("_" not in lb and not any(tok in lb.lower() for tok in ("outcrop ler", "dtb abs", "r horizon", "topo tpi")) for lb in pred_lbls))
 
         self.assertEqual(d["tiers"], ["None", "Confirmed_Type_Control", "Type_Synonymy_Candidate", "Passive_Type_Uncertain_Coord"])
         self.assertEqual(d["n_layers_no_unc"], 5)

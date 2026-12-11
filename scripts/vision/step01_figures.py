@@ -226,6 +226,27 @@ def _draw_panel_a_map(ax: Any, df: pd.DataFrame) -> None:
             handles.append((Line2D([0], [0], marker="o", color="none", mfc="none", mec="#475569", mew=1.35, ms=7.6), Line2D([0], [0], marker="D", color="none", mfc="none", mec="#475569", mew=1.05, ms=3.8)))
             labels.append("Type (Uncertain Coord)")
 
+    sp_dub = plot_df["_species"].fillna("").astype(str).str.strip().str.lower().str.match(r"^packera\s+dubia(?:\s|$)")
+    topo_flag = plot_df["is_locus_classicus_topotype"].apply(_parse_bool_val) if "is_locus_classicus_topotype" in plot_df.columns else pd.Series(False, index=plot_df.index, dtype=bool)
+    tier_g = plot_df["determiner_tier"].fillna("").astype(str).str.strip().eq("Tier_1_Gold") if "determiner_tier" in plot_df.columns else pd.Series(False, index=plot_df.index, dtype=bool)
+    loc_s = plot_df["locality"].fillna("").astype(str) if "locality" in plot_df.columns else pd.Series("", index=plot_df.index)
+    cnty_s = plot_df["county"].fillna("").astype(str) if "county" in plot_df.columns else pd.Series("", index=plot_df.index)
+    st_s = plot_df["stateProvince"].fillna("").astype(str).str.strip() if "stateProvince" in plot_df.columns else pd.Series("", index=plot_df.index)
+    far_m = (
+        tier_g
+        & (loc_s + " " + cnty_s).str.contains(r"(?:forty|40)[\s-]+acre[\s-]+rock|flat[\s-]+rock", case=False, regex=True)
+        & cnty_s.where(cnty_s.str.strip().ne(""), loc_s).str.contains(r"lancaster|kershaw", case=False, regex=True)
+        & (st_s.eq("") | st_s.str.contains(r"south\s+carolina|^sc$", case=False, regex=True))
+    )
+    topo_df = plot_df[sp_dub & (~plot_df["_is_type"]) & (~plot_df["_is_centroid"]) & (topo_flag | far_m)]
+    if len(topo_df) > 0:
+        tx, ty = topo_df["_x"], topo_df["_y"]
+        ax.scatter(tx, ty, s=112, marker="s", facecolors="white", edgecolors="none", alpha=0.85, zorder=6.0)
+        ax.scatter(tx, ty, s=78, marker="s", facecolors="none", edgecolors="#0F766E", linewidths=1.55, zorder=6.2)
+        ax.scatter(tx, ty, s=68, marker="+", color="#0F766E", linewidths=1.30, zorder=6.2)
+        handles.append((Line2D([0], [0], marker="s", color="none", mfc="none", mec="#0F766E", mew=1.45, ms=7.2), Line2D([0], [0], marker="+", color="none", mec="#0F766E", mew=1.25, ms=6.6)))
+        labels.append("Locus Classicus Topotype")
+
     if handles:
         ax.legend(handles, labels, handler_map={tuple: HandlerTuple(ndivide=1)}, loc="lower left", fontsize=8.3, frameon=True, facecolor="white", framealpha=0.93, edgecolor="#CBD5E1")
     sub_lbl = f"n = {len(plot_df):,} mapped | {n_quar:,} non-type centroids quarantined" + (" | Points colored by Authority Tier" if len(non_t) <= 400 else "")

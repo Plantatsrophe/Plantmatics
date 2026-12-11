@@ -152,6 +152,7 @@ render_step05a_niche_plate_png <- function(
     }
     inb_e <- sub_e[.is_inbound_reassigned_05(sub_e), , drop = FALSE]
     if (nrow(inb_e) > 0L) ad_n$plot <- ad_n$plot + ggplot2::geom_point(data = inb_e, ggplot2::aes(x = .data$ex, y = .data$ey), shape = 5L, fill = NA, size = 3.0, stroke = 0.80, color = "#0E7490", inherit.aes = FALSE, show.legend = FALSE)
+    if (exists("overlay_locus_classicus_topotypes_gg", mode = "function")) ad_n$plot <- overlay_locus_classicus_topotypes_gg(ad_n$plot, sub_e, "ex", "ey")
     ord_key_05a <- if (exists("build_ordination_symbol_key_gg", mode = "function")) build_ordination_symbol_key_gg(sub_e, is_high_n = ad_n$is_high_n, show_uncertain_coord = FALSE) else NULL
     sub_b_05a <- if (isTRUE(ad_n$is_high_n)) sprintf("n = %s occurrences | 50%% core contours + centroids + Types", format(nrow(sub_e), big.mark = ",")) else if (isTRUE(grp_info$is_focal)) sprintf("n = %s occurrences | Hollow markers + centroids + Types", format(nrow(sub_e), big.mark = ",")) else sprintf("n = %s occurrences | Hollow markers + 85%% ellipses + Types", format(nrow(sub_e), big.mark = ","))
     if (nrow(inb_e) > 0L) sub_b_05a <- paste0(sub_b_05a, sprintf(" [+%d inbound]", nrow(inb_e)))
@@ -189,9 +190,9 @@ render_step05a_niche_plate_png <- function(
   t1_col <- intersect(c("Taxon1", "Taxon_1"), names(nsum))[1L]; t2_col <- intersect(c("Taxon2", "Taxon_2"), names(nsum))[1L]
   sd_col <- intersect(c("Schoener_D", "Schoeners_D", "Warren_D"), names(nsum))[1L]; pv_col <- intersect(c("p_value_D", "Equivalency_p_value", "p_value"), names(nsum))[1L]
   n_pairs_taxa <- if (nrow(nsum) > 0L && !is.na(t1_col) && !is.na(t2_col)) length(unique(stats::na.omit(c(as.character(nsum[[t1_col]]), as.character(nsum[[t2_col]]))))) else 0L
-  has_overlap_d <- !isTRUE(grp_info$is_focal) && (n_pairs_taxa >= 2L) && !is.na(sd_col)
+  has_overlap_d <- (length(active_present) >= 2L) && (n_pairs_taxa >= 2L) && !is.na(sd_col)
   p_schoener <- if (has_overlap_d) {
-    build_split_niche_overlap_matrix_05a(nsum, active_present, t1_col, t2_col, sd_col, pv_col)
+    build_split_niche_overlap_matrix_05a(nsum, active_present, t1_col, t2_col, sd_col, if (is_post_sel_grp) NA_character_ else pv_col)
   } else if (nrow(ibe_df) > 0L && all(c("Modality", "Pure_Edaphic_AdjR2", "Pure_Climate_AdjR2", "Pure_Space_MEM_AdjR2") %in% names(ibe_df))) {
     ibe_long <- rbind(
       data.frame(Modality = as.character(ibe_df$Modality), Partition = "Pure Edaphic [A | B,C]", AdjR2 = pmax(0.0, suppressWarnings(as.numeric(ibe_df$Pure_Edaphic_AdjR2))), stringsAsFactors = FALSE),

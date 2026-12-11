@@ -10,14 +10,27 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
 
 build_split_niche_overlap_matrix_05a <- function(nsum, active_groups, t1_col, t2_col, sd_col, pv_col = NA_character_) {
-  nsum$D_val <- suppressWarnings(as.numeric(nsum[[sd_col]]))
-  nsum$p_val <- if (!is.na(pv_col) && (pv_col %in% names(nsum))) suppressWarnings(as.numeric(nsum[[pv_col]])) else rep(NA_real_, nrow(nsum))
+  part_sel <- ""
+  nsum_d <- nsum
+  if ("Partition" %in% names(nsum)) {
+    pv_part <- trimws(as.character(nsum$Partition))
+    if (any(!is.na(pv_part) & pv_part == "Edaphic_Geologic")) {
+      part_sel <- "Edaphic_Geologic"
+      nsum_d <- nsum[!is.na(pv_part) & pv_part == "Edaphic_Geologic", , drop = FALSE]
+    } else if (any(!is.na(pv_part) & pv_part == "Joint")) {
+      part_sel <- "Joint"
+      nsum_d <- nsum[!is.na(pv_part) & pv_part == "Joint", , drop = FALSE]
+    }
+  }
+  nsum_d$D_val <- suppressWarnings(as.numeric(nsum_d[[sd_col]]))
+  nsum_d$p_val <- if (!is.na(pv_col) && (pv_col %in% names(nsum_d))) suppressWarnings(as.numeric(nsum_d[[pv_col]])) else rep(NA_real_, nrow(nsum_d))
   has_5d <- ("BC_5D" %in% names(nsum)) && any(is.finite(suppressWarnings(as.numeric(nsum$BC_5D))))
+  nsum_d$BC5_val <- if (has_5d) suppressWarnings(as.numeric(nsum_d$BC_5D)) else rep(NA_real_, nrow(nsum_d))
   nsum$BC5_val <- if (has_5d) suppressWarnings(as.numeric(nsum$BC_5D)) else rep(NA_real_, nrow(nsum))
-  v2_pct <- if ("PC1_PC2_Var_Pct" %in% names(nsum)) stats::median(suppressWarnings(as.numeric(nsum$PC1_PC2_Var_Pct)), na.rm = TRUE) else NA_real_
+  v2_pct <- if ("PC1_PC2_Var_Pct" %in% names(nsum_d)) stats::median(suppressWarnings(as.numeric(nsum_d$PC1_PC2_Var_Pct)), na.rm = TRUE) else NA_real_
   vnd_pct <- if ("Var_ND_Pct" %in% names(nsum)) stats::median(suppressWarnings(as.numeric(nsum$Var_ND_Pct)), na.rm = TRUE) else NA_real_
 
-  taxa_u <- sort(unique(c(as.character(nsum[[t1_col]]), as.character(nsum[[t2_col]]))))
+  taxa_u <- sort(unique(c(as.character(nsum_d[[t1_col]]), as.character(nsum_d[[t2_col]]))))
   taxa_u <- taxa_u[!is.na(taxa_u) & nzchar(taxa_u)]
   if (length(active_groups) >= 2L && any(active_groups %in% taxa_u)) {
     taxa_u <- unique(c(intersect(active_groups, taxa_u), setdiff(taxa_u, active_groups)))
@@ -28,18 +41,25 @@ build_split_niche_overlap_matrix_05a <- function(nsum, active_groups, t1_col, t2
   mat_d <- matrix(NA_real_, nrow = nt, ncol = nt, dimnames = list(taxa_u, taxa_u))
   mat_p <- matrix(NA_real_, nrow = nt, ncol = nt, dimnames = list(taxa_u, taxa_u))
   mat_bc <- matrix(NA_real_, nrow = nt, ncol = nt, dimnames = list(taxa_u, taxa_u))
-  for (ri in seq_len(nrow(nsum))) {
-    a <- as.character(nsum[[t1_col]][ri]); b <- as.character(nsum[[t2_col]][ri])
+  for (ri in seq_len(nrow(nsum_d))) {
+    a <- as.character(nsum_d[[t1_col]][ri]); b <- as.character(nsum_d[[t2_col]][ri])
     if (!(a %in% taxa_u) || !(b %in% taxa_u)) next
-    dv <- nsum$D_val[ri]; pv <- nsum$p_val[ri]; bv <- nsum$BC5_val[ri]
+    dv <- nsum_d$D_val[ri]; pv <- nsum_d$p_val[ri]; bv <- nsum_d$BC5_val[ri]
     if (is.finite(dv)) { mat_d[a, b] <- dv; mat_d[b, a] <- dv }
     if (is.finite(pv)) { mat_p[a, b] <- pv; mat_p[b, a] <- pv }
     if (is.finite(bv)) { mat_bc[a, b] <- bv; mat_bc[b, a] <- bv }
+  }
+  if (has_5d && any(!is.finite(mat_bc[row(mat_bc) != col(mat_bc)]))) {
+    for (ri in seq_len(nrow(nsum))) {
+      a <- as.character(nsum[[t1_col]][ri]); b <- as.character(nsum[[t2_col]][ri]); bv <- nsum$BC5_val[ri]
+      if ((a %in% taxa_u) && (b %in% taxa_u) && is.finite(bv) && !is.finite(mat_bc[a, b])) { mat_bc[a, b] <- bv; mat_bc[b, a] <- bv }
+    }
   }
 
   # Matrix layout: row 1 at top (y = rev(taxa_u)), col 1 at left (x = taxa_u)
   # Upper-right visual triangle (col_idx > row_idx): 2D Schoener's D
   # Lower-left visual triangle (col_idx < row_idx): 5D Hypervolume BC (if has_5d, else 2D D)
+  is_post_eco <- any(grepl("^Ecotype_", taxa_u))
   cells <- list()
   for (r_i in seq_len(nt)) {
     for (c_i in seq_len(nt)) {
@@ -51,7 +71,7 @@ build_split_niche_overlap_matrix_05a <- function(nsum, active_groups, t1_col, t2
         )
       } else if (c_i > r_i) {
         dv <- mat_d[r_i, c_i]; pv <- mat_p[r_i, c_i]
-        star <- if (is.finite(pv) && pv < 0.05) "*" else ""
+        star <- if (!is_post_eco && is.finite(pv) && pv < 0.05) "*" else ""
         cells[[length(cells) + 1L]] <- data.frame(
           RowTx = tx_r, ColTx = tx_c, tri = "upper_d2", val = dv,
           lbl = if (is.finite(dv)) sprintf("%.2f%s", dv, star) else "", stringsAsFactors = FALSE
@@ -59,7 +79,7 @@ build_split_niche_overlap_matrix_05a <- function(nsum, active_groups, t1_col, t2
       } else {
         bv <- if (has_5d && is.finite(mat_bc[r_i, c_i])) mat_bc[r_i, c_i] else mat_d[r_i, c_i]
         pv <- if (!has_5d) mat_p[r_i, c_i] else NA_real_
-        star <- if (!has_5d && is.finite(pv) && pv < 0.05) "*" else ""
+        star <- if (!is_post_eco && !has_5d && is.finite(pv) && pv < 0.05) "*" else ""
         cells[[length(cells) + 1L]] <- data.frame(
           RowTx = tx_r, ColTx = tx_c, tri = "lower_bc5", val = bv,
           lbl = if (is.finite(bv)) sprintf("%.2f%s", bv, star) else "", stringsAsFactors = FALSE
@@ -78,11 +98,14 @@ build_split_niche_overlap_matrix_05a <- function(nsum, active_groups, t1_col, t2
     icn_discrete_labeller(abbreviate_genus = TRUE)
   }
   txt_sz <- if (nt > 13L) 2.55 else if (nt > 9L) 2.85 else 3.20
+  p_tag <- if (part_sel == "Edaphic_Geologic") "Edaphic " else if (part_sel == "Joint") "Joint " else ""
   d_title <- if (has_5d) "D. Split Niche Overlap: 2D Schoener's D & 5D Hypervolume BC" else "D. Pairwise PCA-env Niche Overlap (Schoener's D)"
   d_sub <- if (has_5d) {
-    if (is.finite(v2_pct) && is.finite(vnd_pct)) sprintf("Upper-right: 2D PCA-env D (%.0f%% var; * P < 0.05) | Lower-left: 5D FAMD BC (%.0f%% var)", v2_pct, vnd_pct)
-    else "Upper-right: 2D PCA-env Schoener's D (* = P < 0.05) | Lower-left: 5D Hypervolume BC"
-  } else "Broennimann et al. (2012) KDE (* = background equivalency P < 0.05)"
+    if (is.finite(v2_pct) && is.finite(vnd_pct)) sprintf("Upper-right: %s2D PCA-env D (%.0f%% var%s) | Lower-left: 5D FAMD BC (%.0f%% var)", p_tag, v2_pct, if (is_post_eco) "; descriptive" else "; * P < 0.05", vnd_pct)
+    else sprintf("Upper-right: %s2D PCA-env D%s | Lower-left: 5D Hypervolume BC", p_tag, if (is_post_eco) " (descriptive)" else " (* P < 0.05)")
+  } else if (is_post_eco) {
+    sprintf("Broennimann et al. (2012) %sKDE (post-clustering ecotypes; p-values suppressed)", p_tag)
+  } else sprintf("Broennimann et al. (2012) %sKDE (* = background equivalency P < 0.05)", p_tag)
 
   diag_df <- cdf[cdf$tri == "diag", , drop = FALSE]
   off_df <- cdf[cdf$tri != "diag", , drop = FALSE]

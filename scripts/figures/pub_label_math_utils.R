@@ -169,22 +169,34 @@ extract_type_obstacles_df <- function(df, x_col, y_col, show_uncertain_coord = F
   data.frame(ox = xv[ok], oy = yv[ok])
 }
 
-build_ordination_symbol_key_gg <- function(
-  df = NULL, is_high_n = TRUE, show_uncertain_coord = FALSE, contour_pct = 50L,
-  has_contours = NULL, has_density = NULL, ...
-) {
+.is_locus_classicus_topotype_r <- function(df) {
+  n <- if (is.data.frame(df)) nrow(df) else 0L; if (n == 0L) return(logical(0))
+  tb <- function(cl) { if (!(cl %in% names(df))) return(rep(FALSE, n)); v <- df[[cl]]; if (is.logical(v)) !is.na(v) & v else if (is.numeric(v)) is.finite(v) & v != 0 else tolower(trimws(as.character(v))) %in% c("true", "t", "1", "1.0", "yes") }
+  tc <- function(cl) { if (!(cl %in% names(df))) return(rep("", n)); v <- tolower(trimws(as.character(df[[cl]]))); v[is.na(v)] <- ""; v }
+  sp_c <- intersect(c("species_standardized", "taxon", "scientificName"), names(df))[1L]
+  lat_c <- intersect(c("decimalLatitude", "latitude", "lat"), names(df))[1L]; lon_c <- intersect(c("decimalLongitude", "longitude", "lon"), names(df))[1L]
+  has_geo <- if (!is.na(lat_c) && !is.na(lon_c)) is.finite(suppressWarnings(as.numeric(df[[lat_c]]))) & is.finite(suppressWarnings(as.numeric(df[[lon_c]]))) else rep(TRUE, n)
+  loc <- tc("locality"); cnty <- tc("county"); st <- tc("stateProvince")
+  is_tp <- tb("is_type_specimen") | (if (exists("classify_type_plot_tier_r", mode = "function")) classify_type_plot_tier_r(df) != "None" else rep(FALSE, n))
+  is_far <- (tc("determiner_tier") == "tier_1_gold") & grepl("(forty|40)[[:space:]-]+acre[[:space:]-]+rock|flat[[:space:]-]+rock", paste(loc, cnty)) & grepl("lancaster|kershaw", ifelse(nzchar(cnty), cnty, loc)) & (!nzchar(st) | grepl("south[[:space:]]+carolina|^sc$", st))
+  (!is.na(sp_c) & grepl("^packera[[:space:]]+dubia([[:space:]]|$)", tc(sp_c))) & !is_tp & !tb("is_centroid_or_inst_coord") & has_geo & (tb("is_locus_classicus_topotype") | is_far)
+}
+overlay_locus_classicus_topotypes_gg <- function(p, df, x_col, y_col) {
+  if (!is.data.frame(df) || nrow(df) == 0L || !all(c(x_col, y_col) %in% names(df))) return(p)
+  xv <- suppressWarnings(as.numeric(df[[x_col]])); yv <- suppressWarnings(as.numeric(df[[y_col]]))
+  ok <- .is_locus_classicus_topotype_r(df) & is.finite(xv) & is.finite(yv); if (!any(ok)) return(p)
+  tdf <- data.frame(tx = xv[ok], ty = yv[ok])
+  p + ggplot2::geom_point(data = tdf, ggplot2::aes(x = .data$tx, y = .data$ty), shape = 15L, size = 4.6, color = "white", alpha = 0.88, inherit.aes = FALSE, show.legend = FALSE) +
+    ggplot2::geom_point(data = tdf, ggplot2::aes(x = .data$tx, y = .data$ty), shape = 7L, size = 3.8, stroke = 1.15, color = "#0F766E", inherit.aes = FALSE, show.legend = FALSE)
+}
+build_ordination_symbol_key_gg <- function(df = NULL, is_high_n = TRUE, show_uncertain_coord = FALSE, contour_pct = 50L, has_contours = NULL, has_density = NULL, ...) {
   if (!exists("extract_shared_legend_gg", mode = "function")) return(NULL)
-  tiers <- if (!is.null(df) && is.data.frame(df) && nrow(df) > 0L && exists("classify_type_plot_tier_r", mode = "function")) {
-    classify_type_plot_tier_r(df)
-  } else character(0)
-  has_conf <- any(tiers == "Confirmed_Type_Control")
-  has_syn <- any(tiers == "Type_Synonymy_Candidate")
+  tiers <- if (is.data.frame(df) && nrow(df) > 0L && exists("classify_type_plot_tier_r", mode = "function")) classify_type_plot_tier_r(df) else character(0)
+  has_conf <- any(tiers == "Confirmed_Type_Control"); has_syn <- any(tiers == "Type_Synonymy_Candidate")
   has_unc <- isTRUE(show_uncertain_coord) && any(tiers == "Passive_Type_Uncertain_Coord")
-
+  has_topo <- any(.is_locus_classicus_topotype_r(df))
   items <- character(0); cols <- character(0); shps <- integer(0); ltys <- character(0); lws <- numeric(0)
-  add_k <- function(lbl, col, shp, lty, lw) {
-    items <<- c(items, lbl); cols <<- c(cols, col); shps <<- c(shps, as.integer(shp)); ltys <<- c(ltys, lty); lws <<- c(lws, lw)
-  }
+  add_k <- function(lbl, col, shp, lty, lw) { items <<- c(items, lbl); cols <<- c(cols, col); shps <<- c(shps, as.integer(shp)); ltys <<- c(ltys, lty); lws <<- c(lws, lw) }
   show_c <- if (is.null(has_contours)) isTRUE(is_high_n) else isTRUE(has_contours)
   show_d <- if (is.null(has_density)) isTRUE(is_high_n) else isTRUE(has_density)
   if (show_c) add_k(sprintf("%d%% Core Contour", as.integer(contour_pct)), "#1E293B", NA_integer_, "solid", 0.95)
@@ -193,14 +205,9 @@ build_ordination_symbol_key_gg <- function(
   if (has_conf) add_k("Confirmed Type Control", "#332288", 23L, "blank", 0.0)
   if (has_syn) add_k("Type Synonymy Candidate", "#882255", 24L, "blank", 0.0)
   if (has_unc) add_k("Uncertain-Coord Type", "#64748B", 1L, "blank", 0.0)
+  if (has_topo) add_k("Locus Classicus Topotype", "#0F766E", 7L, "blank", 0.0)
   if (length(items) == 0L) return(NULL)
-
-  dk <- data.frame(
-    x = rep(c(1.0, 2.0), each = length(items)),
-    y = 1.0,
-    item = factor(rep(items, times = 2L), levels = items),
-    stringsAsFactors = FALSE
-  )
+  dk <- data.frame(x = rep(c(1.0, 2.0), each = length(items)), y = 1.0, item = factor(rep(items, times = 2L), levels = items), stringsAsFactors = FALSE)
   names(cols) <- items; names(shps) <- items; names(ltys) <- items
   p0 <- ggplot2::ggplot(dk, ggplot2::aes(x = .data$x, y = .data$y, color = .data$item, shape = .data$item, linetype = .data$item)) +
     ggplot2::geom_line(linewidth = 0.9) +

@@ -65,6 +65,8 @@ _VERDICT_COLORS: Dict[str, str] = {
     "Facultative edaphic breadth (organismally cohesive, K = 1)": "#475569",
     "Single cohesive evolutionary lineage": "#0072B2",
     "Genus baseline only (intraspecific sweep skipped)": "#64748B",
+    "Low_N_Regional_Endemic_Dossier": "#64748B",
+    "Low_N_Nothotaxon_Dossier": "#64748B",
 }
 
 
@@ -213,9 +215,11 @@ def _draw_panel_b_scorecard(ax: Any, master_df: pd.DataFrame) -> Tuple[List[str]
         v_col = _VERDICT_COLORS.get(verd, "#334155")
         v_short = (
             verd.replace("Single cohesive evolutionary lineage", "Cohesive Species")
-            .replace("Candidate species elevation/resurrection (Stage 6B)", "Species Elevation (6B)")
+            .replace("Candidate species elevation/resurrection (Stage 6B)", "Species Elevation")
             .replace("Confirmed infraspecific varieties + allopatric disjunction", "Confirmed Varieties + Disjunct")
-            .replace("Confirmed infraspecific varieties (Stage 6B)", "Confirmed Varieties (6B)")
+            .replace("Confirmed infraspecific varieties (Stage 6B)", "Confirmed Varieties")
+            .replace("Low_N_Regional_Endemic_Dossier", "Regional Endemic (Low N)")
+            .replace("Low_N_Nothotaxon_Dossier", "Hybrid Nothotaxon (Low N)")
             .replace("Recognized varieties retained (pending additional evidence)", "Varieties Retained (Pending)")
             .replace("Intraspecific ecotypic substructure + allopatric disjunction", "Ecotypic + Disjunct")
             .replace("Intraspecific ecotypic substructure detected", "Ecotypic Substructure")
@@ -225,6 +229,7 @@ def _draw_panel_b_scorecard(ax: Any, master_df: pd.DataFrame) -> Tuple[List[str]
             .replace("Facultative edaphic breadth (organismally cohesive, K = 1)", "Facultative Edaphic Breadth (K=1)")
             .replace("Candidate cryptic lineage detected", "Cryptic Candidate")
             .replace("Genus baseline only (intraspecific sweep skipped)", "Baseline Only")
+            .replace("_", " ")
         )
         ax.text(0.42, y, sp_lbl, fontsize=8.8, ha="left", va="center", color="#0F172A")
         ax.text(4.20, y, f"{n_cln:,}", fontsize=8.6, ha="right", va="center", color="#1E293B")

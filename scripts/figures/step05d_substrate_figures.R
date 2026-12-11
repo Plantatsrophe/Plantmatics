@@ -180,6 +180,7 @@ render_step05d_substrate_niche_png <- function(df, figures_dir = "outputs/figure
   p_geochem <- if (nrow(geo_ok) >= 4L) {
     ad_g <- add_adaptive_2d_layer_gg(ggplot2::ggplot(), geo_ok, ".gx", ".gy", "plot_group", pal_map[active_present], shp_map[active_present], lbl_exprs, contour_level = 0.50, pad_frac = 0.11, overlay_types = TRUE, show_uncertain_coord = FALSE, repel_centroids = FALSE, show_small_ellipses = FALSE)
     if (!isTRUE(ad_g$is_high_n)) ad_g$plot <- .overlay_small_centroids_05d(ad_g$plot, ad_g$centroids)
+    if (exists("overlay_locus_classicus_topotypes_gg", mode = "function")) ad_g$plot <- overlay_locus_classicus_topotypes_gg(ad_g$plot, geo_ok, ".gx", ".gy")
     ord_key_05d <- if (exists("build_ordination_symbol_key_gg", mode = "function")) build_ordination_symbol_key_gg(geo_ok, is_high_n = ad_g$is_high_n, show_uncertain_coord = FALSE) else NULL
     .add_repel_05d(ad_g$plot, ad_g$centroids, pal_map[active_present], is_species = is_sp_grp) +
       .theme_open_05d(base_size = 10.6) + ggplot2::theme(legend.position = "none", plot.margin = ggplot2::margin(4, 8, 4, 4)) +
@@ -232,6 +233,7 @@ render_step05d_substrate_niche_png <- function(df, figures_dir = "outputs/figure
     hw_ok <- sub[is.finite(sub$.lx) & is.finite(sub$.wy), , drop = FALSE]
     ad_h <- add_adaptive_2d_layer_gg(ggplot2::ggplot(), hw_ok, ".lx", ".wy", "plot_group", pal_map[active_present], shp_map[active_present], lbl_exprs, contour_level = 0.50, pad_frac = 0.06, overlay_types = TRUE, show_uncertain_coord = FALSE, repel_centroids = FALSE, show_small_ellipses = FALSE, clip_axes = FALSE)
     if (!isTRUE(ad_h$is_high_n)) ad_h$plot <- .overlay_small_centroids_05d(ad_h$plot, ad_h$centroids)
+    if (exists("overlay_locus_classicus_topotypes_gg", mode = "function")) ad_h$plot <- overlay_locus_classicus_topotypes_gg(ad_h$plot, hw_ok, ".lx", ".wy")
     sub_h <- if (isTRUE(ad_h$is_high_n)) "Centroid-quarantined microhabitat (50% core contours + centroids + Types)" else "Centroid-quarantined microhabitat (hollow markers + centroids + Types)"
     .add_repel_05d(ad_h$plot, ad_h$centroids, pal_map[active_present], is_species = is_sp_grp) +
       ggplot2::scale_x_continuous(breaks = seq(0, 1, by = 0.25)) + ggplot2::scale_y_continuous(breaks = seq(0, 1, by = 0.25)) +
