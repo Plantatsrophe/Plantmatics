@@ -33,6 +33,10 @@ def optimize_herbarium_image_url(url: str) -> str:
 
     optimized = url.strip()
 
+    # NYBG Sweetgum: plain HTTP drops port-80 connections while HTTPS serves full archival scans
+    if optimized.lower().startswith("http://sweetgum.nybg.org/"):
+        optimized = "https://" + optimized[7:]
+
     # Smithsonian NMNH: strip dimension clamp (e.g. &h=2000)
     if "collections.nmnh.si.edu/media/" in optimized:
         optimized = re.sub(r"[?&][hw]=\d+", "", optimized)

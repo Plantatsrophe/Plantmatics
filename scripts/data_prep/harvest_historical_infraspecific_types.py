@@ -335,6 +335,8 @@ def run_targeted_infraspecific_harvest(
             rec["acceptedScientificName"] = parent_hint
             if str(rec.get("species") or "").strip().lower() == "packera tomentosa":
                 rec["species"] = parent_hint
+        elif str(rec.get("acceptedScientificName") or "").strip().lower() == "packera tomentosa":
+            rec["acceptedScientificName"] = "Packera dubia"
         pre_len = len(curated_new)
         _hmod.ingest_gbif_occurrence_record(
             harv, rec, parent_hint, is_dir_genus, cur_year, us_graph,
@@ -365,7 +367,7 @@ def run_targeted_infraspecific_harvest(
                     taxa=list(_EASTERN_MONOGRAPH_PARENTS), geographic_scope="north_america", exclude_western=False, include_western=True,
                     countries=["US", "CA", "MX"], expand_synonyms=False, concurrency=concurrency, raw_dir=Path(cfg.paths.raw_vouchers_dir),
                     output_csv=Path(cfg.paths.curated_vouchers_csv), db_path=eff_db, usda_county_filter=False, include_ungeoreferenced_state_vouchers=True,
-                    min_megapixels=min(3.0, cfg.thresholds.min_megapixels), min_file_size_kb=min(150.0, cfg.thresholds.min_file_size_kb), logger=log,
+                    min_megapixels=min(2.5, cfg.thresholds.min_megapixels), min_file_size_kb=min(150.0, cfg.thresholds.min_file_size_kb), logger=log,
                 )
                 dt_ok, _ = _hmod.download_and_validate_voucher_media(harv_tp, df_new.loc[is_tp_m].reset_index(drop=True))
                 if dt_ok is not None and not dt_ok.empty:
@@ -400,7 +402,8 @@ def run_targeted_infraspecific_harvest(
             reconcile_curated_vouchers_csv_with_db(conn, Path(cfg.paths.curated_vouchers_csv))
         finally:
             conn.close()
-        _hmod._hydrate_synonyms_from_sqlite(eff_db)
+        for k_syn, v_syn in (("packera tomentosa", "Packera dubia"), ("senecio tomentosus", "Packera dubia")):
+            _hmod._DYNAMIC_SYNONYM_TO_CANONICAL[k_syn] = v_syn
         if download_images:
             curate_sqlite_database(db_path=eff_db, workspace_root=PROJECT_ROOT, prune_old_runs=False)
 
