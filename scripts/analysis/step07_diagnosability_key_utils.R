@@ -132,7 +132,7 @@ assign_stage06_candidate_lineages <- function(df, min_n = 5L) {
   lin <- rep(NA_character_, n)
   if (has_any_disj && !has_any_eco) lin[is.finite(lat_v)] <- "Sensu_Stricto_Primary_Range_Core"
   if (any(m_eco <- grepl("^Ecotype_", eco_v))) lin[m_eco] <- .clean_regime_lbl(eco_v[m_eco], is_ss = nzchar(ss_tok) & (eco_v[m_eco] == ss_tok))
-  if (!has_any_eco) {
+  if (!has_any_eco && !has_any_disj) {
     gmm_num <- suppressWarnings(as.integer(gmm_v))
     gmm_tab <- table(gmm_num[is.finite(gmm_num) & gmm_num >= 1L])
     gmm_bf <- if ("gmm_bayes_factor" %in% names(df)) suppressWarnings(max(as.numeric(df$gmm_bayes_factor), na.rm = TRUE)) else NA_real_

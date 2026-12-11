@@ -7,9 +7,11 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
+import math
 from pathlib import Path
 import re
 import sqlite3
+import statistics
 import sys
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -196,6 +198,53 @@ def _load_sernec_structured_histories(
     return out
 
 
+def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    r = math.pi / 180.0
+    a = math.sin((lat1 - lat2) * r / 2.0) ** 2 + math.cos(lat1 * r) * math.cos(lat2 * r) * math.sin((lon1 - lon2) * r / 2.0) ** 2
+    return 6371.0 * 2.0 * math.asin(min(1.0, math.sqrt(max(0.0, a))))
+
+
+def _reconcile_locus_classicus_from_types(
+    concepts: List[Dict[str, Any]], v_rows: List[Dict[str, Any]], type_cats_by_cid: Dict[str, List[str]],
+) -> None:
+    """Hydrate missing or stale `locus_classicus` coords and counties from verified physical type vouchers."""
+    v_by_cat = {str(r.get("catalogNumber") or "").strip(): r for r in v_rows if r.get("catalogNumber")}
+    pri_re = re.compile(r"\b(holo|iso|lecto|isolecto|neo|isoneo)type\b", re.IGNORECASE)
+    for c_row in concepts:
+        t_v = [v_by_cat[k] for k in type_cats_by_cid.get(c_row["concept_id"], []) if k in v_by_cat]
+        if not t_v:
+            continue
+        pri_v = [r for r in t_v if pri_re.search(str(r.get("type_status") or ""))] or t_v
+        geo_pts: List[Tuple[float, float, Dict[str, Any]]] = []
+        for r in pri_v:
+            if int(r.get("is_centroid_or_inst_coord") or 0) == 1:
+                continue
+            try:
+                la, lo = float(r.get("decimalLatitude")), float(r.get("decimalLongitude"))
+                if math.isfinite(la) and math.isfinite(lo) and (-90.0 <= la <= 90.0) and (-180.0 <= lo <= 180.0):
+                    geo_pts.append((la, lo, r))
+            except (TypeError, ValueError):
+                continue
+        if len(geo_pts) >= 2 and max(_haversine_km(a[0], a[1], b[0], b[1]) for i, a in enumerate(geo_pts) for b in geo_pts[i + 1 :]) > 50.0:
+            geo_pts = [g for g in geo_pts if re.search(r"\b(holo|lecto)type\b", str(g[2].get("type_status") or ""), re.I)][:1]
+        if geo_pts:
+            med_lat, med_lon = round(statistics.median(g[0] for g in geo_pts), 4), round(statistics.median(g[1] for g in geo_pts), 4)
+            cur_lat, cur_lon = c_row.get("locus_classicus_lat"), c_row.get("locus_classicus_lon")
+            stale = (cur_lat is None or cur_lon is None) or _haversine_km(float(cur_lat), float(cur_lon), med_lat, med_lon) > 25.0
+            if stale:
+                c_row["locus_classicus_lat"], c_row["locus_classicus_lon"] = med_lat, med_lon
+                t_states = [str(r.get("stateProvince") or "").strip() for r in pri_v if str(r.get("stateProvince") or "").strip()]
+                if t_states and not c_row.get("locus_classicus_state"):
+                    c_row["locus_classicus_state"] = t_states[0]
+        t_ctys = [re.sub(r"\s+(county|parish|co\.?|municipio)$", "", re.sub(r"\s*\([^)]*\)\s*$", "", str(r.get("county") or "").strip()), flags=re.I).strip() for r in pri_v]
+        ex_ctys = [x.strip() for x in str(c_row.get("locus_classicus_counties") or "").split(";") if x.strip()]
+        ex_low = {x.lower() for x in ex_ctys}
+        for ct in (c for c in t_ctys if c and c.lower() not in ex_low):
+            ex_ctys.append(ct); ex_low.add(ct.lower())
+        if ex_ctys:
+            c_row["locus_classicus_counties"] = ";".join(ex_ctys)
+
+
 def build_genus_historical_registry_from_db(
     conn: sqlite3.Connection,
     *,
@@ -325,7 +374,8 @@ def build_genus_historical_registry_from_db(
         SELECT catalogNumber, species_standardized, species_raw, scientificName,
                infraspecific_taxon, type_status, typified_basionym, verbatim_taxon_concept,
                verbatim_identification_history, identifiedBy, determiner_tier,
-               identification_year, date_identified_raw, year, eventDate, is_open_or_hybrid_concept
+               identification_year, date_identified_raw, year, eventDate, is_open_or_hybrid_concept,
+               stateProvince, county, decimalLatitude, decimalLongitude, is_centroid_or_inst_coord
         FROM vouchers;
         """
     )
@@ -339,6 +389,7 @@ def build_genus_historical_registry_from_db(
         t_cats = type_cats_by_cid.get(c_row["concept_id"], [])
         if t_cats:
             c_row["type_catalog_numbers"] = ";".join(t_cats)
+    _reconcile_locus_classicus_from_types(concepts, v_rows, type_cats_by_cid)
 
     return concepts, vhc_rows
 

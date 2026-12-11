@@ -406,6 +406,30 @@ class TestCLIRunPipelinePreflight(unittest.TestCase):
             self.assertEqual((db_runs_n, len(tf_sql)), (1, 0))
             self.assertEqual(set(all_cats) - ev_sql, expected_keep_run_a)
 
+    def test_preflight_patch_aware_spatial_thin_reads_sqlite_env_cache(self):
+        """Verify non-demo spatial thinning opens SQLite read-only for azonal habitat strata."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_path = Path(tmpdir); root_data = tmp_path / "root_data"; db_path = root_data / "plantmatics.sqlite"
+            run_dir = tmp_path / "runs" / "sp_thin_sqlite"; tables_dir = run_dir / "data" / "tables"
+            tables_dir.mkdir(parents=True, exist_ok=True)
+            conn = open_cloned_test_db(db_path)
+            try:
+                conn.execute(
+                    "INSERT INTO environmental_cache (lat_lon_key, catalogNumber, sgmc_lithology_class, ssurgo_disk_outcrop_prob) VALUES (?, ?, ?, ?), (?, ?, ?, ?)",
+                    ("35.0000_-82.0000", "AZ_1", "ultramafic serpentine", 0.9, "35.0700_-82.0000", "AZ_2", "ultramafic serpentine", 0.9),
+                ); conn.commit()
+            finally:
+                conn.close()
+            pd.DataFrame({
+                "catalogNumber": ["AZ_1", "AZ_2", "MT_1", "MT_2"], "scientificName": ["Packera dubia"] * 4,
+                "decimalLatitude": [35.0, 35.07, 35.5, 35.57], "decimalLongitude": [-82.0, -82.0, -82.5, -82.5],
+                "determiner_tier": ["Tier_3_Bronze"] * 4, "authority_weight": [1.0] * 4,
+            }).to_csv(tables_dir / "curated_vouchers.csv", index=False)
+            res = _run_preflight_inprocess(run_dir, root_data, {"FOCAL_TAXON": "Packera dubia", "INTRASPECIFIC_MODE": "true", "SPATIAL_THIN_KM": "15"})
+            self.assertEqual(res.returncode, 0, res.stderr)
+            kept = set(pd.read_csv(tables_dir / "curated_vouchers.csv")["catalogNumber"])
+            self.assertTrue({"AZ_1", "AZ_2"}.issubset(kept) and len(kept) == 3 and len(kept & {"MT_1", "MT_2"}) == 1)
+
 
 if __name__ == "__main__":
     unittest.main()

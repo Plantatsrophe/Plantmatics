@@ -118,7 +118,7 @@ def read_globs(*patterns):
 
 s_db = read_globs("scripts/core/db*.py")
 s_db_r = read_globs("scripts/core/db*.R")
-s_harv = read_globs("scripts/core/harvester.py", "scripts/core/taxonomy_authority.py", "scripts/core/step01_*.py")
+s_harv = read_globs("scripts/core/harvester.py", "scripts/core/taxonomy_authority.py", "scripts/core/step01_*.py", "scripts/data_prep/build_historical_infraspecific_registry.py")
 s02 = read_globs("scripts/pipeline/02_segment_and_extract.py", "scripts/vision/*.py")
 s03 = read_globs(
     "scripts/morphometrics/03_fourier_extractor.R", "scripts/morphometrics/step03_*.R",
@@ -147,7 +147,7 @@ checks = [
     ("01 parses determiner tier with collector isolation & duplicate guard", "_should_fallback_to_collector" in s_harv and "exsiccatae_taxonomic_conflict" in s_harv),
     ("01 defines nomenclatural type hierarchy, subranks & cascading priority", "PRIMARY_TYPE_STATUSES" in s_harv and "classify_nomenclatural_type_rank" in s_harv and "_type_rank" in s_harv),
     ("01 historical types exempt from uncertainty filters and retained in thinning", "is_rec_type" in s_harv and "spatially_balance_and_thin_vouchers" in s_harv),
-    ("01 patch-aware cKDTree thinning, Western s.s. anchor retention & confusion-partner neighbor selection", "azonal_thin_km" in s_harv and "max_ungeoref_per_county" in s_harv and "western_ss_anchor_cap" in s_harv and "_extract_confusion_partners" in s_harv),
+    ("01 patch-aware cKDTree thinning, Western s.s. anchor retention, confusion-partner neighbors & physical-type reconciliation", "azonal_thin_km" in s_harv and "max_ungeoref_per_county" in s_harv and "western_ss_anchor_cap" in s_harv and "_extract_confusion_partners" in s_harv and "_reconcile_locus_classicus_from_types" in s_harv),
     ("02 exports pixels_per_mm, scale_source & DBSCAN plant individuals", "scale_source" in s02 and "pixels_per_mm" in s02 and "plant_individual_id" in s02),
     ("02 runs ungated UNet++ v9 masking, ONNX sidecars & 4-gate trait audit", "NON_PLANT_ARCHIVAL_ARTIFACT" in s02 and "resolve_sheet_stem_heights_and_zones" in s02 and "score_partial_leaves_for_sheet" in s02 and "run_gate4_fna_positive_controls" in s02),
     ("02 enforces petiole fallback, white-peak bleed QC & canonical cauline pool", "has_native_petiole_mask" in s02 and "PAPER_OR_TAPE_MASK_BLEED" in s02 and "filter_canonical_cauline_exemplar_pool" in s02),
@@ -162,7 +162,7 @@ checks = [
     ("04 equalizes class weights & exports sympatric Gold Bayes factors", ".balance_cda_class_weights" in s_auth and "cda_sympatric_bf_vs_given" in s04),
     ("04 enforces type-medoid shrinkage & type morphological control", "compute_type_specimen_morph_control" in s04 and ".identify_type_specimen_vec" in s_auth),
     ("05 uses 0 to 15 cm depth weighting, VIF pruning, SDM skip flag & spatial_block_cv_acc", "auto_vif" in s05 and "spatial_block_cv_acc" in s05 and "PLANTMATICS_SKIP_SDM_PROJECTION" in s05),
-    ("05 supports Dual-Stream Potts-MRF ecology, Biological Allopatry, FNN kd-tree null, 5D hypervolumes, habitat-text audit & azonal exemption", "run_step05_dual_stream_analysis" in s05 and "discover_spatial_edaphic_mixture" in s05 and "run_nunes_pearson_biogeographic_null" in s05 and "FNN::get.knnx" in s05 and "evaluate_biological_allopatry_barrier_r" in s05 and "run_nd_hypervolume_niche_tests" in s05 and "parse_herbarium_habitat_text" in s05 and "AZONAL_POINT_MASS_EXEMPT_COLS" in s05),
+    ("05 supports Dual-Stream Potts-MRF ecology, cross-boundary damping, Biological Allopatry, FNN kd-tree null, 5D hypervolumes, habitat-text audit & azonal exemption", "run_step05_dual_stream_analysis" in s05 and "discover_spatial_edaphic_mixture" in s05 and ".sm_compute_cross_boundary_kappa" in s05 and "run_nunes_pearson_biogeographic_null" in s05 and "FNN::get.knnx" in s05 and "evaluate_biological_allopatry_barrier_r" in s05 and "run_nd_hypervolume_niche_tests" in s05 and "parse_herbarium_habitat_text" in s05 and "AZONAL_POINT_MASS_EXEMPT_COLS" in s05),
     ("05 pools Spatial Block-CV RF posteriors and computes edaphic_z_score", "spatial_block_cv_acc" in s05 and "edaphic_z_score" in s05),
     ("05 derives locus classicus reference set & type_edaphic_z_score", "compute_type_locality_ecological_control" in s05 and "type_edaphic_z_score" in s05),
     ("05 enforces authority weight resolution & passive Bronze projection", "Passive_Projection_Bronze" in s05 and "authority_weight" in s05),
@@ -170,7 +170,7 @@ checks = [
     ("07 validates contracts & coalesces non-georeferenced vouchers", "validate_upstream_contracts" in s07 and "taxonomic_treatment_broad" in s07 and "is_completed_voucher" in s07),
     ("07 enforces cross-modal precision weighting, prior-free misID adjudication, post-join Stream A & spatial outlier quarantine", "Confirmed_Type_Control" in s07 and "vec_prec" in s07 and "eval_step07_misid_adjudication_row" in s07 and "reconcile_post_join_stream_a_r" in s07 and "detect_species_adaptive_spatial_outliers" in s07),
     ("07 enforces type control Rules A through C", "Confirmed_Type_Control" in s07 and "Type_Synonymy_Candidate" in s07 and "is_sensu_stricto_locked_i" in s07),
-    ("07 Stage 06A/6B enforces Symmetric 3-Modality Gate, Stage 4 persistence, cytogeography Gigas screen, label-substrate topotypes & Phase C reconciliation", "apply_stage06_dual_stream_lineage_gate_r" in s07 and "apply_stage4_persistence_and_stage5_badge_r" in s07 and "run_stage06_cytogeography_gigas_screen_r" in s07 and "idx_label_topo" in s07 and "center_phot_fold" in s07 and "conformal_singleton_sep_rate_a20" in s07 and "run_stage06b_historical_resurrection" in s07 and "reconcile_monograph_species_verdict" in s07 and "build_dichotomous_key_table" in s07),
+    ("07 Stage 06A/6B enforces Symmetric 3-Modality Gate, disjunct ungeoreferenced guard, Stage 4 persistence, cytogeography Gigas screen, label-substrate topotypes & Phase C reconciliation", "apply_stage06_dual_stream_lineage_gate_r" in s07 and "has_any_disj" in s07 and "apply_stage4_persistence_and_stage5_badge_r" in s07 and "run_stage06_cytogeography_gigas_screen_r" in s07 and "idx_label_topo" in s07 and "center_phot_fold" in s07 and "conformal_singleton_sep_rate_a20" in s07 and "run_stage06b_historical_resurrection" in s07 and "reconcile_monograph_species_verdict" in s07 and "build_dichotomous_key_table" in s07),
     ("07 Phase C1/C2 enforces orphan-swarm discovery, secondary-organ novel fallback & two-tier Stage 6B variety matching", "discover_orphan_and_swarm_demes_r" in s07 and "eval_secondary_organ_novel_morph_r" in s07 and "eval_two_tier_stage6b_variety_match_r" in s07 and "execute_phase_c_discovery_and_novel" in s07),
     ("07 complex discovery enforces type-anchored complex delimitation", "select_taxon_anchors" in s_comp and "is_type_spec" in s_comp and "gamma_k" in s_comp),
 ]

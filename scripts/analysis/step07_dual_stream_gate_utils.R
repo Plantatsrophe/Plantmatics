@@ -221,6 +221,7 @@ apply_stage06_dual_stream_lineage_gate_r <- function(df, lin_res, min_n = 5L, se
     } else {
       df_no_eco <- df
       df_no_eco$ecotype_regime <- if ("species_standardized" %in% names(df)) as.character(df$species_standardized) else "Single_Species"
+      if ("stream_b_ecotype_regime" %in% names(df_no_eco)) df_no_eco$stream_b_ecotype_regime <- NA_character_
       df_no_eco$sensu_stricto_ecotype_regime <- ""
       cur_lin <- assign_stage06_candidate_lineages(df_no_eco, min_n = min_n)
       message(sprintf("[Stage 06 Dual-Stream Gate] Eco Stream B K=%d uncorroborated -> %s (G=%d retained).", n_eco_k, eg$gate_status, cur_lin$n_lineages))
@@ -232,14 +233,18 @@ apply_stage06_dual_stream_lineage_gate_r <- function(df, lin_res, min_n = 5L, se
   if (length(vl) >= 2L && all(grepl("^Morphotype_K[0-9]+", vl))) {
     mg <- evaluate_cross_modal_stream_b_gate_r(df, cur_lin$lineage, origin_modality = "morph", min_n = min_n, seed = seed + 17L)
     gate_res$morph_stream_b_gate_status <- mg$gate_status
-    if (!isTRUE(mg$passes_organismal_gate)) {
+    if (isTRUE(mg$passes_organismal_gate)) {
+      if (identical(gate_res$corroborating_barriers, "None")) gate_res$corroborating_barriers <- mg$corroborating_barriers
+    } else {
       message(sprintf("[Stage 06 Dual-Stream Gate] Morph Stream B K=%d lacks non-morphological barrier -> %s (collapsed to G=1).", length(vl), mg$gate_status))
       cur_lin <- list(lineage = rep(NA_character_, nrow(df)), valid_lineages = character(0), ss_lineage = "", n_lineages = 1L)
     }
   } else if (length(vl) >= 2L && all(grepl("^Geno_Cluster_[0-9]+", vl))) {
     gg <- evaluate_cross_modal_stream_b_gate_r(df, cur_lin$lineage, origin_modality = "geno", min_n = min_n, seed = seed + 29L)
     gate_res$geno_stream_b_gate_status <- gg$gate_status
-    if (!isTRUE(gg$passes_organismal_gate)) {
+    if (isTRUE(gg$passes_organismal_gate)) {
+      if (identical(gate_res$corroborating_barriers, "None")) gate_res$corroborating_barriers <- gg$corroborating_barriers
+    } else {
       message(sprintf("[Stage 06 Dual-Stream Gate] Geno Stream B K=%d lacks phenotypic/ecological barrier -> %s (collapsed to G=1).", length(vl), gg$gate_status))
       cur_lin <- list(lineage = rep(NA_character_, nrow(df)), valid_lineages = character(0), ss_lineage = "", n_lineages = 1L)
     }
@@ -389,7 +394,9 @@ apply_stage4_persistence_and_stage5_badge_r <- function(diag_df, df, src_dir, li
   for (ri in seq_len(nr)) {
     ln_g <- as.character(diag_df$candidate_lineage[ri])
     rk_g <- as.character(diag_df$recommended_rank[ri])
-    is_expl <- grepl("^(Ecotype_|Morphotype_K[0-9]+)", ln_g)
+    eco_raw_g <- if (!is.null(lin_vec) && "stream_b_ecotype_regime" %in% names(df)) .s06_ds_nz(df$stream_b_ecotype_regime[!is.na(lin_vec) & lin_vec == ln_g]) else character(0)
+    is_eco_lbl <- any(grepl("^Ecotype_", eco_raw_g)) && !grepl("_Disjunct$", ln_g) && (rk_g != "Sensu_Stricto_Typical_Lineage")
+    is_expl <- grepl("^(Ecotype_|Morphotype_K[0-9]+)", ln_g) || is_eco_lbl
     gdi_g <- if ("median_coalescent_gdi" %in% names(diag_df)) suppressWarnings(as.numeric(diag_df$median_coalescent_gdi[ri])) else NA_real_
     has_ri <- (is.finite(gdi_g) && gdi_g >= 0.50) || (!is.null(lin_vec) && length(unique(pl_v[!is.na(lin_vec) & lin_vec == ln_g & is.finite(pl_v)])) >= 1L && length(unique(pl_v[is.finite(pl_v)])) >= 2L)
     if (!is_expl || has_ri || s4$n < 30L) {

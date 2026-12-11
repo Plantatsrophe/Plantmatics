@@ -218,6 +218,8 @@ def _match_text_to_concept_or_autonym(
                     if str(c_row.get("concept_eval_tier")) == "Sporadic_Forma_Polymorphism"
                     else "Candidate_Concept",
                 )
+        if rk_tok in {"f", "forma"} or iep in PURE_FORMA_EPITHETS:
+            return None
     excl = EXCLUDED_CORE_SYNONYMS_BY_PARENT.get(parent_species, set())
     for m_bin in _BINOM_RE.finditer(txt):
         g_low, sp_low = m_bin.group(1).lower(), m_bin.group(2).lower()
@@ -336,7 +338,9 @@ def extract_voucher_historical_concept_links(
 
         # Collapse duplicate concept hits per voucher, keeping highest weight and latest year
         by_cid: Dict[str, Dict[str, Any]] = {}
+        type_src_by_cid: Dict[str, Set[str]] = {}
         for yr_e, cid, canon, wt_e, tier_e, raw_e, src_e, role_e in events:
+            type_src_by_cid.setdefault(cid, set()).add(src_e)
             eff_wt = 1.0 if is_type else (0.90 if role_e == "Autonym_Control" and wt_e >= 0.80 else wt_e)
             eff_src = "Nomenclatural_Type" if is_type else src_e
             eff_tier = "Tier_0_Type" if is_type else tier_e
@@ -358,9 +362,18 @@ def extract_voucher_historical_concept_links(
                     "superseded_to_concept": None,
                 }
 
-        # On nomenclatural types matching a specific heterotypic/forma concept, drop modern autonym header echoes
+        # On nomenclatural types: drop modern autonym echoes, keep forma types isolated from parent
+        # varieties, and prevent secondary annotation slips from overriding direct type-label concepts.
         if is_type and any(r["assignment_role"] in {"Candidate_Concept", "Forma_Polymorphism"} for r in by_cid.values()):
             by_cid = {k: r for k, r in by_cid.items() if r["assignment_role"] != "Autonym_Control"}
+            primary_srcs = {"Nomenclatural_Type", "Primary_Voucher_Label", "Verbatim_Taxon_Concept"}
+            forma_cids = {k for k, r in by_cid.items() if r["assignment_role"] == "Forma_Polymorphism" and (type_src_by_cid.get(k, set()) & primary_srcs)}
+            if forma_cids:
+                by_cid = {k: r for k, r in by_cid.items() if k in forma_cids}
+            else:
+                direct_cids = {k for k in by_cid if type_src_by_cid.get(k, set()) & primary_srcs}
+                if direct_cids:
+                    by_cid = {k: r for k, r in by_cid.items() if k in direct_cids}
 
         # Apply specialist superseding rule ONLY when >= 2 rival explicit concepts/autonyms exist
         if len(by_cid) >= 2 and not is_type:

@@ -249,13 +249,35 @@ class TestStep05EdaphicNiche(unittest.TestCase):
             f_tb <- discover_spatial_edaphic_mixture(df_tb, seed = 42L)
             sa_tb <- resolve_stream_a_bio_partitions(df_tb, seed = 42L, demo = TRUE)
             transb_ok <- ("fine_bedrock_depth_cm" %in% f_tb$dropped_geo_censored) && !("fine_bedrock_depth_cm" %in% f_tb$selected_vars) && identical(sa_tb$bio_source, "Recognized_Infraspecific_Taxon") && sa_tb$k_bio == 2L
+            # Zero-inflated azonal outcrop retention (82% coastal floor + 18% continuous outcrop tail; claypans must not flip into outcrops)
+            set.seed(507L); n_out <- 12L; n_cst <- 54L; n_zi <- n_out + n_cst
+            df_zi <- data.frame(
+              catalogNumber = sprintf("ZI_%02d", seq_len(n_zi)), species_standardized = "Packera dubia",
+              determiner_tier = "Tier_1_Gold", coordinateUncertaintyInMeters = rep(250.0, n_zi), is_edaphic_eligible_coord = TRUE,
+              latitude = c(seq(33.4, 34.8, length.out = n_out), seq(36.2, 38.6, length.out = n_cst)),
+              longitude = c(seq(-83.5, -80.5, length.out = n_out), seq(-77.2, -75.2, length.out = n_cst)),
+              outcrop_ler_10km = c(seq(0.55, 1.85, length.out = n_out), rep(-1.0414, n_cst)),
+              ssurgo_disk_outcrop_prob = c(seq(0.08, 0.72, length.out = n_out), rep(0.0, n_cst)),
+              ssurgo_disk_lithic_prob = c(seq(0.10, 0.68, length.out = n_out), rep(0.0, n_cst)),
+              fine_bedrock_depth_cm = c(rep(155.0, 4L), rnorm(n_out - 4L, 35.0, 6.0), rep(68.0, 4L), rnorm(n_cst - 4L, 195.0, 8.0)),
+              fine_soil_cec = rnorm(n_zi, 8.0, 1.2), fine_soil_ph = rnorm(n_zi, 5.2, 0.2),
+              surficial_material_class = c(rep("Residual_Crystalline_Saprolite", n_out), rep("Coastal_Marine_Sand", n_cst)),
+              sgmc_lithology_class = c(rep("Felsic_Granitic_Gneiss", n_out), rep("Unconsolidated_Sedimentary", n_cst)),
+              stringsAsFactors = FALSE
+            )
+            f_zi <- discover_spatial_edaphic_mixture(df_zi, seed = 42L)
+            zi_outcrop_ok <- isTRUE(f_zi$accepted) && f_zi$k_opt == 2L &&
+              any(f_zi$selected_vars %in% c("outcrop_ler_10km", "ssurgo_disk_outcrop_prob", "ssurgo_disk_lithic_prob")) &&
+              length(unique(f_zi$labels[seq_len(n_out)])) == 1L &&
+              length(unique(f_zi$labels[(n_out + 1L):n_zi])) == 1L &&
+              !identical(f_zi$labels[1L], f_zi$labels[n_out + 1L])
             res$famd <- list(
               hv_ok = hv$BC_nd < 0.25 && hv$Sorensen_HV < 0.25 && abs(hv$HV_Beta_Total - (hv$HV_Beta_Repl + hv$HV_Beta_Rich)) < 1e-3 && hv$HV_Beta_Repl > 0.50 && abs(round(ab_hv$BC_nd, 4) - hv$BC_nd) == 0.0 && abs(round(ab_hv$Mahal_D_nd, 3) - hv$Mahal_D_nd) == 0.0,
               az_ok = all(is.na(f_az$labels[59:60])) && f_az$k_opt == 2L && f_az$metrics$spatial_oof_bal_acc >= 0.70 && min(table(f_az$labels)) >= 8L && length(f_az$metrics$cat_predictors) == 0L && f_un$k_opt == 1L && urb_clean$ssurgo_rock_outcrop_pct[1L] == 0.0 && is.na(urb_clean$ssurgo_bedrock_depth_cm[1L]) && !isTRUE(urb_clean$is_rock_outcrop[1L]) && is.na(urb_clean$ssurgo_sand_pct[2L]) && identical(disj_lbl_w, "Western_South_Central_Plains_Disjunct") && is.finite(ens_max_v) && ens_max_v > 0.15 && isTRUE(f_halo$accepted) && f_halo$k_opt == 2L && length(unique(f_halo$labels[1:18])) == 1L && !(unique(f_halo$labels[1:18]) %in% f_halo$labels[73:84]) && identical(unique(r_2km$analysis_group), "Packera serpenticola"),
               zero_leak_ok = ea$k_opt == 2L && eb$k_opt == 2L && identical(match(as.character(ea$labels), unique(as.character(ea$labels))), match(as.character(eb$labels), unique(as.character(eb$labels)))) && abs(mn1$delta_icl_q95 - mn4$delta_icl_q95) < 1e-12 && abs(mn1$null_p - mn4$null_p) < 1e-12 && abs(np1$p_nunes - np4$p_nunes) < 1e-12 && isTRUE(np1$passes) && identical(pw_zt$is_train_eligible, c(TRUE, TRUE, FALSE, FALSE, FALSE)) && identical(pw_zt$is_passive_eligible, c(FALSE, FALSE, TRUE, FALSE, FALSE)) && pw_zt$precision_weight[5L] == 0.0 && ler_chk[1L] > 1.5 && ler_chk[2L] < -1.0 && abs(ari_chk - 1.0) < 1e-9,
               floor_ok = !isTRUE(f_flr$accepted) && f_flr$k_opt == 1L,
               allopatry_ok = isTRUE(al_pass$is_verified_biological_allopatry) && identical(al_pass$status, "Verified_Biological_Allopatry") && is.finite(al_pass$gap_km) && al_pass$gap_km < 150.0 && isTRUE(al_pass$tg_ok) && isTRUE(al_pass$trough_ok) && !isTRUE(al_hole$is_verified_biological_allopatry) && identical(al_hole$status, "Uncorroborated_Sampling_Gap") && !isTRUE(al_suit$is_verified_biological_allopatry) && identical(al_suit$status, "Continuous_Suitable_Corridor"),
-              transb_ok = isTRUE(transb_ok),
+              transb_ok = isTRUE(transb_ok) && isTRUE(zi_outcrop_ok),
               lbl_ok = grepl("Warm_Prairie_Loam_Basin", lw) && grepl("Southern_Deep_Sand_Basin", ls) && grepl("MidAtlantic_Coastal_Basin", lm_b) && grepl("SE_Atlantic_Deep_Sand", lds) && !grepl("Basin", lds) && grepl("Silty_Prairie_Plains", lpr) && !("nwi_wetland_system" %in% VALID_CATEGORICAL_ECO_PREDICTORS)
             )
             jsonlite::write_json(res, "{out_json.as_posix()}", auto_unbox = TRUE, na = "null", digits = 10)

@@ -277,7 +277,7 @@ def build_habitat_stratum_map(
     if ro_conn is not None:
         try:
             ec_cols = {r[1] for r in ro_conn.execute("PRAGMA table_info(environmental_cache);").fetchall()}
-            sel_ec = [c for c in ("catalogNumber", "fine_rock_outcrop_prob", "is_nwi_wetland", "sgmc_lithology_class") if c in ec_cols]
+            sel_ec = [c for c in ("catalogNumber", "is_rock_outcrop", "is_azonal_lithology", "ssurgo_disk_outcrop_prob", "is_nwi_wetland", "sgmc_lithology_class") if c in ec_cols]
             if "catalogNumber" in sel_ec and len(sel_ec) > 1:
                 for row_ec in ro_conn.execute(f"SELECT {', '.join(sel_ec)} FROM environmental_cache;").fetchall():
                     rd = dict(zip(sel_ec, row_ec))
@@ -286,8 +286,10 @@ def build_habitat_stratum_map(
                         continue
                     sg = str(rd.get("sgmc_lithology_class") or "").lower()
                     nw = str(rd.get("is_nwi_wetland") or "").strip().lower()
-                    rp = rd.get("fine_rock_outcrop_prob")
-                    if any(tok in sg for tok in ("ultramafic", "serpentine", "carbonate", "shale")):
+                    ro_flag = str(rd.get("is_rock_outcrop") or "").strip().lower()
+                    az_flag = str(rd.get("is_azonal_lithology") or "").strip().lower()
+                    rp = rd.get("ssurgo_disk_outcrop_prob")
+                    if ro_flag in ("true", "1", "t", "yes") or az_flag in ("true", "1", "t", "yes") or any(tok in sg for tok in ("ultramafic", "serpentine", "carbonate", "shale")):
                         hab_map[hc] = "azonal_outcrop"
                     elif nw in ("true", "1", "t", "yes"):
                         hab_map[hc] = "azonal_fen"

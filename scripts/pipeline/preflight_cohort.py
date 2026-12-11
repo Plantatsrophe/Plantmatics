@@ -17,6 +17,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from scripts.core.config import resolve_canonical_run_id, resolve_target_genus
 from scripts.core.db import get_db_connection, reconcile_curated_vouchers_csv_with_db
 from scripts.core.harvester import standardize_packera_taxon
+from scripts.core.io_utils import open_sqlite_readonly
 from scripts.core.step01_neighbor_calibration import select_calibrated_complex_neighbors
 from scripts.core.step01_novel_query_utils import (
     NOVEL_SPECIES_LABEL,
@@ -351,7 +352,12 @@ def run_preflight_cohort(argv: Sequence[str]) -> int:
 
     pre_balance_n = len(subset_df)
     if spatial_thin_km > 0.0 and "catalogNumber" in subset_df.columns:
-        ro_hab = open_sqlite_readonly(Path(target_db_path)) if (non_demo_pf and Path(target_db_path).is_file()) else None
+        ro_hab = None
+        if non_demo_pf and Path(target_db_path).is_file():
+            try:
+                ro_hab = open_sqlite_readonly(Path(target_db_path))
+            except Exception:
+                ro_hab = None
         try:
             hab_map = build_habitat_stratum_map(triage_files if exclude_misidentified else (), ro_conn=ro_hab, sibling_s3_dir=(run_dir.parent / "03_intraspecific_clean"))
         finally:

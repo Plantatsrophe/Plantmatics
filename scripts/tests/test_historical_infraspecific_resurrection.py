@@ -72,11 +72,8 @@ class TestHistoricalInfraspecificRegistryAndParser(unittest.TestCase):
                             "Senecio elliottii Torr. & A.Gray",
                         ]),
                     },
-                    {
-                        "species_standardized": "Packera aurea",
-                        "target_genus": "Packera",
-                        "heterotypic_synonyms_json": json.dumps(["Senecio aureus f. ecoronatus Fernald"]),
-                    },
+                    {"species_standardized": "Packera anonyma", "target_genus": "Packera", "heterotypic_synonyms_json": json.dumps(["Senecio smallii f. tristis Fernald"])},
+                    {"species_standardized": "Packera aurea", "target_genus": "Packera", "heterotypic_synonyms_json": json.dumps(["Senecio aureus f. ecoronatus Fernald"])},
                     {
                         "species_standardized": "Packera dubia",
                         "target_genus": "Packera",
@@ -109,14 +106,10 @@ class TestHistoricalInfraspecificRegistryAndParser(unittest.TestCase):
                         "determiner_tier": "Tier_1_Gold", "identification_year": 2006, "qc_status": "PASS",
                         "verbatim_identification_history": "Senecio pauperculus var. balsamitae | det. Collector | 1952",
                     },
-                    # 3. Modernized heterotypic type (CAN_10091935 pattern) -> links strictly to victorinii, NOT autonym
-                    {
-                        "catalogNumber": "CAN_VICT_TYPE", "institutionCode": "CAN",
-                        "species_standardized": "Packera paupercula", "species_raw": "Packera paupercula var. paupercula",
-                        "scientificName": "Packera paupercula var. paupercula", "type_status": "Isotype",
-                        "determiner_tier": "Tier_0_Type", "year": 1945, "qc_status": "PASS",
-                        "verbatim_identification_history": "Senecio gaspensis var. victorini | det. J. Rousseau | 1950",
-                    },
+                    # 3. Modernized heterotypic type -> links strictly to victorinii; forma holotype stays isolated; georef type hydrates LC
+                    {"catalogNumber": "CAN_VICT_TYPE", "institutionCode": "CAN", "species_standardized": "Packera paupercula", "species_raw": "Packera paupercula var. paupercula", "scientificName": "Packera paupercula var. paupercula", "type_status": "Isotype", "determiner_tier": "Tier_0_Type", "year": 1945, "qc_status": "PASS", "verbatim_identification_history": "Senecio gaspensis var. victorini | det. J. Rousseau | 1950"},
+                    {"catalogNumber": "NY_ALAB_HOLO", "institutionCode": "NY", "species_standardized": "Packera dubia", "species_raw": "Senecio alabamensis Britton", "scientificName": "Packera dubia", "typified_basionym": "Senecio alabamensis", "type_status": "Holotype", "determiner_tier": "Tier_0_Type", "stateProvince": "Alabama", "county": "Houston", "decimalLatitude": 31.2167, "decimalLongitude": -85.3833, "qc_status": "PASS"},
+                    {"catalogNumber": "GH_TRIST_HOLO", "institutionCode": "GH", "species_standardized": "Packera anonyma", "species_raw": "Senecio smallii f. tristis Fernald", "scientificName": "Packera anonyma", "typified_basionym": "Senecio smallii", "type_status": "Holotype", "determiner_tier": "Tier_0_Type", "stateProvince": "Virginia", "county": "Brunswick County", "qc_status": "PASS"},
                 ])
 
                 concepts, vhc = build_genus_historical_registry_from_db(conn, workspace_root=Path(td))
@@ -149,6 +142,9 @@ class TestHistoricalInfraspecificRegistryAndParser(unittest.TestCase):
 
                 self.assertIn(("CAN_VICT_TYPE", "packera_paupercula__victorinii"), vhc_map)
                 self.assertNotIn(("CAN_VICT_TYPE", "packera_paupercula__autonym_paupercula"), vhc_map)
+                self.assertAlmostEqual(float(c_by_id["packera_dubia__alabamensis"]["locus_classicus_lat"]), 31.2167, places=3)
+                self.assertIn("Houston", str(c_by_id["packera_dubia__alabamensis"]["locus_classicus_counties"]))
+                self.assertNotIn("GH_TRIST_HOLO", str(c_by_id["packera_anonyma__smallii"]["type_catalog_numbers"]))
             finally:
                 conn.close()
 
@@ -396,7 +392,11 @@ pu_beta <- build_concept_pu_partition(df_sim, c_tbl[c_tbl$concept_id == "packera
 df_lt <- df_sim[1:6, , drop = FALSE]; df_lt$catalogNumber <- paste0("LT_", 1:6); df_lt$decimalLatitude <- NA_real_; df_lt$decimalLongitude <- NA_real_; df_lt$stateProvince <- "MO"; df_lt$county <- "Taney"; df_lt$locality <- "dolomite limestone glade"; df_lt$habitat_text_class <- "Calcareous_Glade"
 c_lt <- c_tbl[c_tbl$concept_id == "packera_testtaxon__beta", , drop = FALSE]; c_lt$locus_classicus_counties <- "Taney"
 pu_lt <- build_concept_pu_partition(df_lt, c_lt, vhc_tbl[0L, , drop = FALSE], "Packera testtaxon")
-pu_no_leak <- acc_var_type_active && (length(intersect(pu_beta$idx_usym, pu_beta$idx_ss)) == 0L) && all(71:80 %in% pu_beta$idx_usym) && (length(pu_lt$idx_label_topo) == 6L) && all(abs(pu_lt$w_cand[match(pu_lt$idx_label_topo, pu_lt$idx_cand)] - 0.50) < 1e-6)
+df_tf <- df_sim[1:8, , drop = FALSE]; df_tf$catalogNumber <- paste0("TF_", 1:8); df_tf$decimalLatitude <- 31.22 + seq(0, 0.25, length.out = 8L); df_tf$decimalLongitude <- -85.38; df_tf$county <- c("Houston", rep("", 7L)); df_tf$is_type_specimen <- c(TRUE, rep(FALSE, 7L))
+c_tf <- c_tbl[c_tbl$concept_id == "packera_testtaxon__alpha", , drop = FALSE]; c_tf$locus_classicus_lat <- 32.8; c_tf$locus_classicus_lon <- -86.2; c_tf$locus_classicus_counties <- "Autauga"; c_tf$locus_classicus_radius_km <- 50.0
+vhc_tf <- vhc_tbl[1L, , drop = FALSE]; vhc_tf$catalogNumber <- "TF_1"; vhc_tf$concept_id <- "packera_testtaxon__alpha"; vhc_tf$assignment_role <- "Candidate_Concept"; vhc_tf$is_nomenclatural_type <- 1L
+pu_tf <- build_concept_pu_partition(df_tf, c_tf, vhc_tf, "Packera testtaxon")
+pu_no_leak <- acc_var_type_active && (length(intersect(pu_beta$idx_usym, pu_beta$idx_ss)) == 0L) && all(71:80 %in% pu_beta$idx_usym) && (length(pu_lt$idx_label_topo) == 6L) && all(abs(pu_lt$w_cand[match(pu_lt$idx_label_topo, pu_lt$idx_cand)] - 0.50) < 1e-6) && (length(pu_tf$idx_topo) == 7L)
 
 lin6a <- assign_stage06_candidate_lineages(df_sim, min_n = 5L)
 mc6a <- select_stage06_morph_features(df_sim, lineage_vec = lin6a$lineage)

@@ -264,9 +264,23 @@ build_concept_pu_partition <- function(df, concept_row, vhc_df, focal_taxon, mor
   lc_ctys <- lc_ctys[nzchar(lc_ctys)]
   lc_sub <- tolower(.nz_infra(concept_row$protologue_substrate[1L]))
 
+  # Guard against missing or stale curated locus classicus coords when concordant physical types exist in `df`
+  if (length(cand_typ_cats) > 0L) {
+    t_idx <- which((cat_v %in% cand_typ_cats) & geo_ok)
+    if (length(t_idx) > 0L) {
+      t_lat <- stats::median(lat_v[t_idx]); t_lon <- stats::median(lon_v[t_idx])
+      t_spread <- if (length(t_idx) >= 2L) max(.haversine_vec_km_infra(lat_v[t_idx], lon_v[t_idx], t_lat, t_lon)) else 0.0
+      if (t_spread <= 35.0 && (!is.finite(lc_lat) || !is.finite(lc_lon) || .haversine_vec_km_infra(lc_lat, lc_lon, t_lat, t_lon) > 25.0)) {
+        lc_lat <- t_lat; lc_lon <- t_lon
+      }
+      t_ct <- unique(cty_v[t_idx][nzchar(cty_v[t_idx])])
+      if (length(t_ct) > 0L) lc_ctys <- unique(c(lc_ctys, t_ct))
+    }
+  }
+
   if (n_phys_sheets < 8L && is.finite(lc_lat) && is.finite(lc_lon)) {
     d_lc <- ifelse(geo_ok, .haversine_vec_km_infra(lat_v, lon_v, lc_lat, lc_lon), Inf)
-    cty_ok <- if (length(lc_ctys) > 0L) (cty_v %in% lc_ctys | d_lc <= pmin(lc_rad, 25.0)) else (d_lc <= lc_rad)
+    cty_ok <- if (length(lc_ctys) > 0L) (!nzchar(cty_v) | (cty_v %in% lc_ctys) | (d_lc <= pmin(lc_rad, 25.0))) else (d_lc <= lc_rad)
     sub_ok <- rep(TRUE, n)
     if (grepl("serpentin|ultramafic|mafic|shale|granit|carbonate|limestone|gypsum", lc_sub)) {
       lith_v <- if ("lithic_outcrop_index" %in% names(df)) suppressWarnings(as.numeric(df$lithic_outcrop_index)) else rep(NA_real_, n)

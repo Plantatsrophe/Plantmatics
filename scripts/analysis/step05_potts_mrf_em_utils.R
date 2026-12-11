@@ -54,6 +54,21 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   list(ep3 = ep3, sf = sf_r, ms = ms_r)
 }
 
+.sm_compute_cross_boundary_kappa <- function(df_a, df_b = NULL, cross_kappa = 0.15) {
+  bka <- .sm_boundary_regime_key(df_a)
+  bkb <- if (is.null(df_b)) bka else .sm_boundary_regime_key(df_b)
+  kappa <- matrix(1.0, nrow(df_a), if (is.null(df_b)) nrow(df_a) else nrow(df_b))
+  for (nm in c("ep3", "sf", "ms")) {
+    va <- bka[[nm]]; vb <- bkb[[nm]]
+    all_v <- c(va, vb)
+    if (sum(nzchar(all_v)) >= 6L && length(unique(all_v[nzchar(all_v)])) >= 2L) {
+      diff_m <- outer(va, vb, function(a, b) nzchar(a) & nzchar(b) & (a != b))
+      kappa[diff_m] <- pmin(kappa[diff_m], as.numeric(cross_kappa))
+    }
+  }
+  kappa
+}
+
 .sm_build_boundary_potts_graph <- function(D_km, df_sub, disj_gap_km = 200.0, cross_kappa = 0.15, max_knn = 15L) {
   n <- nrow(D_km)
   if (n < 3L) return(matrix(0.0, n, n))
@@ -65,15 +80,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   ell <- max(15.0, min(120.0, stats::median(kth, na.rm = TRUE)))
   if (!is.finite(ell)) ell <- 40.0
 
-  bk <- .sm_boundary_regime_key(df_sub)
-  kappa <- matrix(1.0, n, n)
-  .apply_contact <- function(vec) {
-    if (sum(nzchar(vec)) >= 6L && length(unique(vec[nzchar(vec)])) >= 2L) {
-      diff_m <- outer(vec, vec, function(a, b) nzchar(a) & nzchar(b) & (a != b))
-      kappa[diff_m] <<- pmin(kappa[diff_m], as.numeric(cross_kappa))
-    }
-  }
-  .apply_contact(bk$ep3); .apply_contact(bk$sf); .apply_contact(bk$ms)
+  kappa <- .sm_compute_cross_boundary_kappa(df_sub, NULL, cross_kappa = cross_kappa)
 
   W <- kappa * exp(-D_km / ell)
   W[!is.finite(D_km) | (D_km >= as.numeric(disj_gap_km))] <- 0.0

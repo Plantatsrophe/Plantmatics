@@ -167,9 +167,27 @@ utils::write.csv(data.frame(K = 1L, optimal_K = 1L, optimal_K_merged = 1L, Two_D
 utils::write.csv(data.frame(catalogNumber = sprintf("S5_%02d", 1:12), stringsAsFactors = FALSE), file.path(sp_tmp, "05_monographer_gold_audit/data/tables/triage_queue.csv"), row.names = FALSE)
 utils::write.csv(data.frame(K = 2L, optimal_K = 2L, optimal_K_merged = 2L, Two_Delta_BIC = 14.0), file.path(sp_tmp, "05_monographer_gold_audit/outputs/reports/gmm_bayes_factors_summary.csv"), row.names = FALSE)
 diag_g4 <- apply_stage4_persistence_and_stage5_badge_r(
-  data.frame(candidate_lineage = c("Ecotype_2_Alluvial_Sand", "Geno_Cluster_2"), recommended_rank = c("Formal_Subspecies_or_Variety", "Formal_Subspecies_or_Variety"), median_coalescent_gdi = c(NA_real_, 0.78), stringsAsFactors = FALSE),
+  data.frame(candidate_lineage = c("Alluvial_Sand", "Geno_Cluster_2"), recommended_rank = c("Formal_Subspecies_or_Variety", "Formal_Subspecies_or_Variety"), median_coalescent_gdi = c(NA_real_, 0.78), stringsAsFactors = FALSE),
   df_sb, file.path(sp_tmp, "03_intraspecific_clean"), lin_vec = lin_sb$lineage
 )
+# Regression: uncorroborated Eco Stream B must clear stream_b_ecotype_regime too (collapsing to G=2 with disjunct, never leaking G=3 or ungeoreferenced Morphotype_K*)
+set.seed(909L)
+df_dub_reg <- data.frame(
+  catalogNumber = sprintf("DR_%02d", 1:57), species_standardized = "Packera dubia",
+  decimalLatitude = c(seq(33.5, 34.8, length.out = 15L), seq(36.5, 38.5, length.out = 15L), seq(31.5, 33.5, length.out = 15L), rep(NA_real_, 12L)),
+  decimalLongitude = c(seq(-83.0, -81.0, length.out = 15L), seq(-77.0, -75.5, length.out = 15L), seq(-95.0, -93.0, length.out = 15L), rep(NA_real_, 12L)),
+  ecotype_regime = c(rep("Ecotype_1_Felsic_Lithic_Upland", 15L), rep("Ecotype_2_Unconsolidated_MidAtlantic_Coastal_Sand", 30L), rep(NA_character_, 12L)),
+  stream_b_ecotype_regime = c(rep("Ecotype_1_Felsic_Lithic_Upland", 15L), rep("Ecotype_2_Unconsolidated_MidAtlantic_Coastal_Sand", 30L), rep(NA_character_, 12L)),
+  sensu_stricto_ecotype_regime = rep("Ecotype_1_Felsic_Lithic_Upland", 57L),
+  biogeographic_sector = c(rep("Continuous_Range", 30L), rep("Western_South_Central_Plains_Disjunct", 15L), rep("Continuous_Range", 12L)),
+  gmm_cluster = c(rep(1L, 19L), rep(2L, 19L), rep(3L, 19L)),
+  PC1 = rnorm(57L, 0, 1), PC2 = rnorm(57L, 0, 1), stringsAsFactors = FALSE
+)
+lin_dr0 <- assign_stage06_candidate_lineages(df_dub_reg, min_n = 5L)
+gate_dr <- apply_stage06_dual_stream_lineage_gate_r(df_dub_reg, lin_dr0, min_n = 5L, seed = 42L)
+dub_collapse_ok <- identical(gate_dr$gate_res$gate_status, "Facultative_Edaphic_Breadth_or_Plasticity") &&
+  identical(as.integer(gate_dr$lin_res$n_lineages), 2L) &&
+  setequal(as.character(gate_dr$lin_res$valid_lineages), c("Sensu_Stricto_Primary_Range_Core", "Western_South_Central_Plains_Disjunct"))
 if (!exists("reconcile_post_join_stream_a_r", mode = "function")) source("scripts/analysis/step07_stream_a_reconcile_utils.R")
 sa_out <- reconcile_post_join_stream_a_r(df_sb, B = 19L, min_n = 5L, seed = 42L, force = TRUE)
 if (!exists("run_stage06_cytogeography_gigas_screen_r", mode = "function")) source("scripts/analysis/step07_cytogeography_gigas_utils.R")
@@ -184,6 +202,7 @@ new_s6_ok <- (length(lin_sb$valid_lineages) >= 2L) && any(grepl("Morphotype_K2",
   identical(diag_g4$recommended_rank[1L], "Clinal_or_Sampling_Density_Artifact") &&
   identical(diag_g4$recommended_rank[2L], "Formal_Subspecies_or_Variety") &&
   identical(diag_g4$stage5_gold_concordance_badge[1L], "Concordant_Gold_Multimodal") &&
+  isTRUE(dub_collapse_ok) &&
   is.finite(sa_out$stream_ab_ari[1L]) && sa_out$stream_ab_ari[1L] >= 0.95 &&
   any(nzchar(cg_out$cytogeo_deme_id)) && file.exists(file.path(sp_tmp, "cytogeography_gigas_priority_targets.csv"))
 

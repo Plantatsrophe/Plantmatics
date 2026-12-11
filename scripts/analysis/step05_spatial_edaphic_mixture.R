@@ -99,6 +99,7 @@ discover_spatial_edaphic_mixture <- function(
   }
   sub_tr <- df[idx_tr, , drop = FALSE]
   tr_lat <- lat_v[idx_tr]; tr_lon <- lon_v[idx_tr]
+  azonal_zi_cols <- c("outcrop_ler_10km", "ssurgo_disk_outcrop_prob", "ssurgo_disk_lithic_prob", "lithic_outcrop_index", "r_horizon_prob_250m", "soil_ultramafic_ni_cr_index")
   .col_valid_sb <- function(cc, min_cov = 0.85, check_geo_bias = TRUE) {
     v <- suppressWarnings(as.numeric(sub_tr[[cc]])); f <- is.finite(v)
     if (isTRUE(check_geo_bias) && mean(!f) >= 0.05 && sum(!f) >= 3L && sum(f) >= 5L) {
@@ -109,9 +110,11 @@ discover_spatial_edaphic_mixture <- function(
         return(FALSE)
       }
     }
-    if (sum(f) < max(10L, as.integer(ceiling(min_cov * nrow(sub_tr))))) return(FALSE)
-    vf <- round(v[f], 4); tb <- table(vf)
-    is.finite(stats::sd(v[f])) && stats::sd(v[f]) > 1e-8 && length(tb) >= 4L && (max(tb) / length(vf)) <= 0.70
+    eff_cov <- if (cc == "solus_lithicdpt_q05_cm") min(as.numeric(min_cov), 0.75) else as.numeric(min_cov)
+    if (sum(f) < max(10L, as.integer(ceiling(eff_cov * nrow(sub_tr))))) return(FALSE)
+    vf <- round(v[f], 4); tb <- table(vf); mx_f <- max(tb) / length(vf)
+    ok_mode <- if (cc %in% azonal_zi_cols) (length(tb) >= 6L && (length(vf) - max(tb)) >= 8L && mx_f <= 0.92) else (length(tb) >= 4L && mx_f <= 0.70)
+    is.finite(stats::sd(v[f])) && stats::sd(v[f]) > 1e-8 && ok_mode
   }
   keep_num <- cand_cols[vapply(cand_cols, .col_valid_sb, logical(1), min_cov = 0.85, check_geo_bias = TRUE)]
   if (length(keep_num) < 2L) {
@@ -242,7 +245,8 @@ discover_spatial_edaphic_mixture <- function(
       if (is.finite(chosen$beta) && chosen$beta > 0.0) {
         c_rem <- cbind(lon_v[rem_idx[ok_r]], lat_v[rem_idx[ok_r]])
         D_rt <- if (exists("compute_haversine_dist_km_matrix", mode = "function")) compute_haversine_dist_km_matrix(c_rem, coords_tr) else as.matrix(stats::dist(rbind(.np_project_xy_km(c_rem), .np_project_xy_km(coords_tr))))[seq_len(nrow(c_rem)), nrow(c_rem) + seq_len(nrow(coords_tr)), drop = FALSE]
-        W_rt <- exp(-D_rt / 40.0); W_rt[!is.finite(D_rt) | D_rt >= 200.0] <- 0.0
+        k_rt <- if (exists(".sm_compute_cross_boundary_kappa", mode = "function")) .sm_compute_cross_boundary_kappa(df[rem_idx[ok_r], , drop = FALSE], sub_tr, cross_kappa = 0.15) else 1.0
+        W_rt <- k_rt * exp(-D_rt / 40.0); W_rt[!is.finite(D_rt) | D_rt >= 200.0] <- 0.0
         rs_rt <- rowSums(W_rt); ok_w <- rs_rt > 1e-12
         if (any(ok_w)) W_rt[ok_w, ] <- sweep(W_rt[ok_w, , drop = FALSE], 1L, rs_rt[ok_w], "/")
         R_fin <- chosen$R[, u_cl, drop = FALSE]
