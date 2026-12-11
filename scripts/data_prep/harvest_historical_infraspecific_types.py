@@ -186,7 +186,7 @@ def _fetch_gbif_query(query_name: str, types_only: bool, limit: int = 100) -> Li
             if fam and fam != "asteraceae":
                 continue
             if not r.get("verbatimScientificName"):
-                r["verbatimScientificName"] = query_name
+                r["verbatimScientificName"] = str(r.get("scientificName") or query_name).strip()
             out.append(r)
         return out
     except Exception:
@@ -300,7 +300,8 @@ def run_targeted_infraspecific_harvest(
             sci_low = " ".join(str(s_rec.get(k) or "") for k in ("scientificName", "verbatimScientificName", "verbatimIdentification", "verbatimIdentificationHistory")).lower()
             if t_st and classify_nomenclatural_type_rank(t_st)[0] >= 1:
                 raw_sc = str(s_rec.get("scientificName") or s_rec.get("acceptedScientificName") or "").strip()
-                p_est = syn_to_eastern.get(" ".join(raw_sc.lower().split()[:2]))
+                is_inf = bool(re.search(r"\b(?:var|subsp|ssp|f|forma)\b\.?", raw_sc, re.IGNORECASE))
+                p_est = None if is_inf else syn_to_eastern.get(" ".join(raw_sc.lower().split()[:2]))
                 raw_hits.append((p_est or "Packera", s_rec, True))
             elif not t_st:
                 hit_tok = next((tk for tk in sparse_toks if tk in sci_low), None)
@@ -326,11 +327,14 @@ def run_targeted_infraspecific_harvest(
         if cat_guess and cat_guess in existing_cats:
             continue
         is_dir_genus = (parent_hint == "Packera")
+        cand_own = _hmod.standardize_packera_taxon(rec.get("verbatimScientificName") or rec.get("scientificName"))
         if is_dir_genus and req_type:
-            cand_std = _hmod.standardize_packera_taxon(rec.get("scientificName") or rec.get("acceptedScientificName"))
+            cand_std = cand_own or _hmod.standardize_packera_taxon(rec.get("acceptedScientificName"))
             if cand_std not in eastern_set:
                 continue
             parent_hint, is_dir_genus = cand_std, False
+        elif req_type and cand_own and cand_own != parent_hint and cand_own not in eastern_set:
+            continue
         if not is_dir_genus:
             rec["acceptedScientificName"] = parent_hint
             if str(rec.get("species") or "").strip().lower() == "packera tomentosa":

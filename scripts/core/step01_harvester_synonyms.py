@@ -14,6 +14,32 @@ from scripts.core.step01_harvester_filters import (
 )
 
 
+_INFRA_RANK_RE = re.compile(r"\b(?:var|subsp|ssp|f|forma)\b\.?", re.IGNORECASE)
+_INFRA_TRINOM_RE = re.compile(r"^([a-z]+\s+[a-z-]+\s+(?:var\.?|subsp\.?|ssp\.?|f\.?)\s+[a-z-]+)\b", re.IGNORECASE)
+
+
+def _store_synonym_entry(target: Dict[str, str], raw_low: str, canon: str, *, overwrite: bool) -> None:
+    """Register exact synonym key plus trinomial (for varieties/subspecies) or bare binomial (species only)."""
+    if overwrite:
+        target[raw_low] = canon
+    else:
+        target.setdefault(raw_low, canon)
+    m_inf = _INFRA_TRINOM_RE.match(raw_low)
+    if m_inf:
+        trinom = re.sub(r"\b(var|subsp|ssp|f)\b\.?", r"\1.", m_inf.group(1).lower())
+        if overwrite:
+            target[trinom] = canon
+        else:
+            target.setdefault(trinom, canon)
+    elif not _INFRA_RANK_RE.search(raw_low):
+        raw_bin = _extract_canonical_binomial(raw_low, _SYNONYM_GENERA)
+        if raw_bin:
+            if overwrite:
+                target[raw_bin.lower()] = canon
+            else:
+                target.setdefault(raw_bin.lower(), canon)
+
+
 def _hydrate_synonyms_from_sqlite(db_path: Optional[Union[str, Path]] = None) -> None:
     """Hydrate in-memory synonym mappings from persisted `taxon_synonyms` when SQLite exists."""
     import scripts.core.harvester as _harv
@@ -26,10 +52,7 @@ def _hydrate_synonyms_from_sqlite(db_path: Optional[Union[str, Path]] = None) ->
                 for raw_low, canon in _harv.load_taxon_synonyms(conn).items():
                     if not raw_low or not canon:
                         continue
-                    _harv._DYNAMIC_SYNONYM_TO_CANONICAL.setdefault(raw_low, canon)
-                    raw_bin = _extract_canonical_binomial(raw_low, _SYNONYM_GENERA)
-                    if raw_bin:
-                        _harv._DYNAMIC_SYNONYM_TO_CANONICAL.setdefault(raw_bin.lower(), canon)
+                    _store_synonym_entry(_harv._DYNAMIC_SYNONYM_TO_CANONICAL, raw_low, canon, overwrite=False)
             finally:
                 conn.close()
     except Exception:
@@ -77,10 +100,7 @@ def _register_dynamic_synonyms(
                     and not re.search(r"\b(?:var|subsp|ssp|f)\b", auth_low)
                 ):
                     continue
-                _harv._DYNAMIC_SYNONYM_TO_CANONICAL[auth_low] = canonical_packera
-                auth_bin = _extract_canonical_binomial(auth_sci, _SYNONYM_GENERA)
-                if auth_bin:
-                    _harv._DYNAMIC_SYNONYM_TO_CANONICAL[auth_bin.lower()] = canonical_packera
+                _store_synonym_entry(_harv._DYNAMIC_SYNONYM_TO_CANONICAL, auth_low, canonical_packera, overwrite=True)
 
     for item in synonyms:
         if not item:
@@ -97,10 +117,7 @@ def _register_dynamic_synonyms(
             and not re.search(r"\b(?:var|subsp|ssp|f)\b", item_low)
         ):
             continue
-        _harv._DYNAMIC_SYNONYM_TO_CANONICAL[item_low] = canonical_packera
-        item_bin = _extract_canonical_binomial(item_str, _SYNONYM_GENERA)
-        if item_bin:
-            _harv._DYNAMIC_SYNONYM_TO_CANONICAL[item_bin.lower()] = canonical_packera
+        _store_synonym_entry(_harv._DYNAMIC_SYNONYM_TO_CANONICAL, item_low, canonical_packera, overwrite=True)
 
 
 def _call_and_normalize_gbif_backbone(query_name: str, rank: str) -> Dict[str, Any]:

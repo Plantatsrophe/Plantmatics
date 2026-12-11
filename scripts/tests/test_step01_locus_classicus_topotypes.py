@@ -238,17 +238,23 @@ class TestLocusClassicusTopotypes(unittest.TestCase):
         ns_sub = h_mod.build_cli_parser().parse_args(["--taxon", "Packera dubia", "--harvest-topotypes"])
         self.assertTrue(ns_sub.harvest_topotypes)
         self.assertEqual(ns_sub.taxa, ["Packera dubia"])
+        from scripts.core.step01_harvester_media import optimize_herbarium_image_url
+        from scripts.core.step01_harvester_synonyms import _store_synonym_entry
         from scripts.data_prep.harvest_historical_infraspecific_types import _fetch_gbif_query
+        self.assertEqual(optimize_herbarium_image_url("http://sweetgum.nybg.org/images3/518/020/00233203.jpg"), "https://sweetgum.nybg.org/images3/518/020/00233203.jpg")
+        syn_t: dict[str, str] = {}
+        _store_synonym_entry(syn_t, "senecio aureus var. angustifolius britton", "Packera anonyma", overwrite=True)
+        self.assertEqual((syn_t.get("senecio aureus var. angustifolius"), "senecio aureus" in syn_t), ("Packera anonyma", False))
         seen_urls: list[str] = []
         def _fake_tp(url: str, **_kw):
             seen_urls.append(url)
             return json.dumps({"results": [
-                {"catalogNumber": "BM000051179", "family": "Asteraceae", "countryCode": "US", "typeStatus": "Lectotype"},
+                {"catalogNumber": "NY_115271", "family": "Asteraceae", "countryCode": "US", "scientificName": "Senecio earlei Small", "typeStatus": "Holotype"},
                 {"catalogNumber": "BAD_NONAST", "family": "Fabaceae", "countryCode": "US", "typeStatus": "Holotype"},
             ]}).encode("utf-8")
         with patch("scripts.data_prep.harvest_historical_infraspecific_types.default_http_get", new=_fake_tp):
-            got = _fetch_gbif_query("Packera aurea", types_only=True)
-        self.assertEqual([r["catalogNumber"] for r in got], ["BM000051179"])
+            got = _fetch_gbif_query("Packera anonyma", types_only=True)
+        self.assertEqual([(r["catalogNumber"], r["verbatimScientificName"]) for r in got], [("NY_115271", "Senecio earlei Small")])
         self.assertIn("typeStatus=Holotype", seen_urls[0])
         self.assertIn("typeStatus=Lectotype", seen_urls[0])
         self.assertNotIn("typeStatus=%2A", seen_urls[0])
