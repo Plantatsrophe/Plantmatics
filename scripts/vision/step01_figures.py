@@ -136,12 +136,7 @@ def _draw_shared_tier_legend(ax: Any, df: pd.DataFrame) -> None:
     handles = [Patch(facecolor=c, edgecolor="#94A3B8" if k == "Tier_4_Unverified" else "none", linewidth=0.75, label=lb) for k, lb, c, _ in _AUTH_TIERS if k in present]
     if not handles:
         return
-    leg = ax.legend(
-        handles=handles, loc="center", ncol=len(handles), fontsize=8.9, frameon=True,
-        facecolor="#F8FAFC", edgecolor="#E2E8F0", framealpha=1.0, handlelength=1.25,
-        handleheight=0.95, columnspacing=1.25, handletextpad=0.50,
-        title="Authority & Concept Tier", title_fontsize=8.8,
-    )
+    leg = ax.legend(handles=handles, loc="center", ncol=len(handles), fontsize=8.9, frameon=True, facecolor="#F8FAFC", edgecolor="#E2E8F0", framealpha=1.0, handlelength=1.25, handleheight=0.95, columnspacing=1.25, handletextpad=0.50, title="Authority & Concept Tier", title_fontsize=8.8)
     leg.get_title().set_fontweight("bold")
     leg.get_title().set_color("#334155")
 
@@ -226,19 +221,11 @@ def _draw_panel_a_map(ax: Any, df: pd.DataFrame) -> None:
             handles.append((Line2D([0], [0], marker="o", color="none", mfc="none", mec="#475569", mew=1.35, ms=7.6), Line2D([0], [0], marker="D", color="none", mfc="none", mec="#475569", mew=1.05, ms=3.8)))
             labels.append("Type (Uncertain Coord)")
 
-    sp_dub = plot_df["_species"].fillna("").astype(str).str.strip().str.lower().str.match(r"^packera\s+dubia(?:\s|$)")
+    _cs = lambda c: plot_df[c].fillna("").astype(str) if c in plot_df.columns else pd.Series("", index=plot_df.index)
     topo_flag = plot_df["is_locus_classicus_topotype"].apply(_parse_bool_val) if "is_locus_classicus_topotype" in plot_df.columns else pd.Series(False, index=plot_df.index, dtype=bool)
-    tier_g = plot_df["determiner_tier"].fillna("").astype(str).str.strip().eq("Tier_1_Gold") if "determiner_tier" in plot_df.columns else pd.Series(False, index=plot_df.index, dtype=bool)
-    loc_s = plot_df["locality"].fillna("").astype(str) if "locality" in plot_df.columns else pd.Series("", index=plot_df.index)
-    cnty_s = plot_df["county"].fillna("").astype(str) if "county" in plot_df.columns else pd.Series("", index=plot_df.index)
-    st_s = plot_df["stateProvince"].fillna("").astype(str).str.strip() if "stateProvince" in plot_df.columns else pd.Series("", index=plot_df.index)
-    far_m = (
-        tier_g
-        & (loc_s + " " + cnty_s).str.contains(r"(?:forty|40)[\s-]+acre[\s-]+rock|flat[\s-]+rock", case=False, regex=True)
-        & cnty_s.where(cnty_s.str.strip().ne(""), loc_s).str.contains(r"lancaster|kershaw", case=False, regex=True)
-        & (st_s.eq("") | st_s.str.contains(r"south\s+carolina|^sc$", case=False, regex=True))
-    )
-    topo_df = plot_df[sp_dub & (~plot_df["_is_type"]) & (~plot_df["_is_centroid"]) & (topo_flag | far_m)]
+    loc_s, cnty_s, st_s = _cs("locality"), _cs("county"), _cs("stateProvince").str.strip()
+    far_m = _cs("determiner_tier").str.strip().eq("Tier_1_Gold") & (loc_s + " " + cnty_s).str.contains(r"(?:forty|40)[\s-]+acre[\s-]+rock|flat[\s-]+rock", case=False, regex=True) & cnty_s.where(cnty_s.str.strip().ne(""), loc_s).str.contains(r"lancaster|kershaw", case=False, regex=True) & (st_s.eq("") | st_s.str.contains(r"south\s+carolina|^sc$", case=False, regex=True))
+    topo_df = plot_df[_cs("_species").str.strip().str.lower().str.match(r"^packera\s+dubia(?:\s|$)") & (~plot_df["_is_type"]) & (~plot_df["_is_centroid"]) & (topo_flag | far_m)]
     if len(topo_df) > 0:
         tx, ty = topo_df["_x"], topo_df["_y"]
         ax.scatter(tx, ty, s=112, marker="s", facecolors="white", edgecolors="none", alpha=0.85, zorder=6.0)
@@ -288,10 +275,7 @@ def _draw_panel_b_authority(ax: Any, df: pd.DataFrame) -> None:
     for idx_t, tx in enumerate(top_taxa):
         ax.text(101.6, idx_t, f"n = {int(sp_counts[tx]):,}", va="center", ha="left", fontsize=8.7, color="#1E293B")
         sp_col, sp_mk = get_fixed_taxon_style_py(tx)
-        ax.scatter(
-            [-0.026], [idx_t], transform=ax.get_yaxis_transform(), s=38, marker=sp_mk,
-            facecolors="none", edgecolors=sp_col, linewidths=1.65, clip_on=False, zorder=5,
-        )
+        ax.scatter([-0.026], [idx_t], transform=ax.get_yaxis_transform(), s=38, marker=sp_mk, facecolors="none", edgecolors=sp_col, linewidths=1.65, clip_on=False, zorder=5)
     ax.set_yticks(y_pos)
     ax.set_yticklabels([format_icn_taxon_mathtext(tx, abbreviate_genus=(len(top_taxa) > 5)) for tx in top_taxa], fontsize=9.3, color="#1E293B")
     ax.tick_params(axis="y", pad=17)
@@ -301,11 +285,7 @@ def _draw_panel_b_authority(ax: Any, df: pd.DataFrame) -> None:
     ax.set_xlabel("Authority Tier Composition (%)", fontsize=10.2, fontweight="bold", color="#1E293B")
     ax.invert_yaxis()
     _style_cartesian_ax(ax, grid_axis="x")
-    sub_b = (
-        f"N = {len(df):,} across {len(sp_counts)} taxa (sorted by n) | Glyphs = fixed species key"
-        if len(sp_counts) <= 18
-        else f"Top 18 of {len(sp_counts)} taxa (N = {len(df):,}) | Glyphs = fixed species key"
-    )
+    sub_b = f"N = {len(df):,} across {len(sp_counts)} taxa (sorted by n) | Glyphs = fixed species key" if len(sp_counts) <= 18 else f"Top 18 of {len(sp_counts)} taxa (N = {len(df):,}) | Glyphs = fixed species key"
     _set_panel_header(ax, "B. Determiner Authority by Taxon", sub_b)
 
 
