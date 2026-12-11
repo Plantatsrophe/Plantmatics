@@ -218,7 +218,7 @@ for (.p6c in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R")) {
     ggplot2::scale_color_manual(values = st_c$pal) + ggplot2::scale_shape_manual(values = st_c$shp) +
     ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = c(0.16, 0.20))) +
     ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0.14, 0.18))) +
-    ggplot2::labs(title = t_c, subtitle = sprintf("Moore-Pollard & Mandel (2024) backbone conflict across n = %d taxa", nrow(pt_df)), x = "PhyTop ILS Concordance Index", y = "PhyTop Introgression Index (IH)") +
+    ggplot2::labs(title = t_c, subtitle = sprintf("Moore-Pollard et al. (2026) backbone conflict across n = %d taxa", nrow(pt_df)), x = "PhyTop ILS Concordance Index", y = "PhyTop Introgression Index (IH)") +
     .theme_open_06c(base_size = 10.6) + ggplot2::theme(legend.position = "none")
   if (requireNamespace("ggrepel", quietly = TRUE)) {
     p_c <- p_c + ggrepel::geom_label_repel(data = pt_df, ggplot2::aes(x = .data$ils, y = .data$ih, label = .data$expr), parse = TRUE, size = 2.95, color = "#0F172A", fill = grDevices::adjustcolor("white", alpha.f = 0.90), linewidth = 0.20, label.padding = grid::unit(0.12, "lines"), box.padding = 0.45, point.padding = 0.35, segment.color = "#64748B", segment.size = 0.40, max.overlaps = Inf, seed = 42L, show.legend = FALSE, inherit.aes = FALSE)
@@ -227,7 +227,7 @@ for (.p6c in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R")) {
 }
 
 .build_panel06c_cytotype_gg <- function(full_audit_df, db_path) {
-  t_d <- "D. Cytotype Inference (nQuire \u0394LogL & CCDB/ICNA Priors)"
+  t_d <- "D. Cytotype Inference (Truncated Beta-Binomial \u0394BIC & CCDB/ICNA Priors)"
   df <- if (is.data.frame(full_audit_df) && nrow(full_audit_df) > 0L) full_audit_df else data.frame()
   if (nrow(df) == 0L) return(.empty_panel_06c(t_d, "No sample rows supplied"))
   if (exists("resolve_replicate_taxon_06a", mode = "function")) df <- resolve_replicate_taxon_06a(df)
@@ -237,10 +237,12 @@ for (.p6c in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R")) {
   pl_num <- suppressWarnings(as.integer(sub("x$", "", tolower(trimws(as.character(pl_col))))))
   cy_raw <- if ("inferred_cytotype" %in% names(df)) .clean_str_06c(df$inferred_cytotype) else rep(NA_character_, nrow(df))
   cy_raw[is.na(cy_raw) & is.finite(pl_num) & pl_num >= 2L] <- paste0(pl_num[is.na(cy_raw) & is.finite(pl_num) & pl_num >= 2L], "x")
-  dlogl <- if ("nquire_delta_logl" %in% names(df)) suppressWarnings(as.numeric(df$nquire_delta_logl)) else rep(NA_real_, nrow(df))
+  d_bic <- if ("ploidy_delta_bic" %in% names(df)) suppressWarnings(as.numeric(df$ploidy_delta_bic)) else rep(NA_real_, nrow(df))
+  d_nq <- if ("nquire_delta_logl" %in% names(df)) suppressWarnings(as.numeric(df$nquire_delta_logl)) else rep(NA_real_, nrow(df))
+  dlogl <- ifelse(is.finite(d_bic), d_bic, d_nq)
   ohet <- if ("observed_het" %in% names(df)) suppressWarnings(as.numeric(df$observed_het)) else rep(NA_real_, nrow(df))
   use_dlogl <- any(is.finite(dlogl)); y_v <- if (use_dlogl) dlogl else ohet; ok <- is.finite(y_v) & !is.na(cy_raw)
-  if (!any(ok)) return(.empty_panel_06c(t_d, "No finite nQuire \u0394LogL or observed heterozygosity cytotype calls"))
+  if (!any(ok)) return(.empty_panel_06c(t_d, "No finite Truncated Beta-Binomial \u0394BIC or observed heterozygosity cytotype calls"))
 
   prior_sub <- "Empirical Bayes allele-balance screen"
   if (!is.null(db_path) && nzchar(db_path) && db_path != ":memory:" && file.exists(db_path) && requireNamespace("DBI", quietly = TRUE) && requireNamespace("RSQLite", quietly = TRUE)) {
@@ -289,9 +291,9 @@ for (.p6c in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R")) {
     ll_brks <- sort(unique(c(-10, -4, 0, 4, 15, 50, 200)))
     ll_brks <- ll_brks[ll_brks >= min(c_df$y_raw, -10) * 1.15 & ll_brks <= max(c_df$y_raw, 200) * 1.15]
     p_d <- p_d + ggplot2::scale_y_continuous(breaks = .asinh_ll_06c(ll_brks), labels = as.character(ll_brks), expand = ggplot2::expansion(mult = c(0.10, 0.12))) +
-      ggplot2::labs(title = t_d, subtitle = paste0(prior_sub, " | Signed asinh(\u0394LogL/5) scale"), x = "Inferred Cytotype", y = "nQuire \u0394 Log-Likelihood (signed asinh)")
+      ggplot2::labs(title = t_d, subtitle = paste0(prior_sub, " | Signed asinh(\u0394BIC/5) scale"), x = "Inferred Cytotype", y = "Truncated Beta-Binomial \u0394BIC (signed asinh)")
   } else {
-    p_d <- p_d + ggplot2::labs(title = t_d, subtitle = prior_sub, x = "Inferred Cytotype", y = if (use_dlogl) "nQuire \u0394 Log-Likelihood" else "Observed Heterozygosity (H_obs)")
+    p_d <- p_d + ggplot2::labs(title = t_d, subtitle = prior_sub, x = "Inferred Cytotype", y = if (use_dlogl) "Truncated Beta-Binomial \u0394BIC" else "Observed Heterozygosity (H_obs)")
   }
   if (exists("apply_high_richness_legend_gg", mode = "function")) p_d <- apply_high_richness_legend_gg(p_d, length(unique(c_df$taxon)))
   p_d
@@ -309,7 +311,7 @@ render_fig06c_cytonuclear_paralog_cytotype_png <- function(
   combo <- (.build_panel06c_hdplot_gg(parsed_dir) | .build_panel06c_cytonuclear_gg(parsed_dir, out_dir, full_audit_df, organellar_placement_df)) / bot_cd +
     patchwork::plot_annotation(
       title = "[Tier 1 - NextRAD] Cytonuclear Tanglegram, Paralog Filtering & Cytotype Audit",
-      subtitle = sprintf("Audit across n = %d genomic samples | HDplot / ParaLoss-1272, cpDNA/ITS/waxy tanglegram, PhyTop & nQuire/CCDB", if (is.data.frame(full_audit_df)) nrow(full_audit_df) else 0L),
+      subtitle = sprintf("Audit across n = %d genomic samples | HDplot / ParaLoss-1272, cpDNA/ITS/waxy tanglegram, PhyTop & Truncated Beta-Binomial/CCDB", if (is.data.frame(full_audit_df)) nrow(full_audit_df) else 0L),
       theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 13.0, color = "#0F172A"), plot.subtitle = ggplot2::element_text(size = 9.8, color = "#475569"))
     )
   dir.create(dirname(out_png), recursive = TRUE, showWarnings = FALSE)
