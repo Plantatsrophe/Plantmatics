@@ -1,0 +1,140 @@
+import type {
+  AuthorityRosterEntry,
+  BauplanProfile,
+  CommunityPlugin,
+  ComposerPlanResponse,
+  GoalRecipe,
+  SidecarAuditResult,
+  TutorialCohort,
+  TutorialSummary,
+} from "../types/plantmatics";
+
+export interface BackendConnection {
+  baseUrl: string;
+  apiToken?: string;
+}
+
+export class PlantmaticsApiClient {
+  private conn: BackendConnection;
+
+  constructor(conn?: Partial<BackendConnection>) {
+    this.conn = {
+      baseUrl: (conn?.baseUrl ?? "").replace(/\/$/, ""),
+      apiToken: conn?.apiToken,
+    };
+  }
+
+  setConnection(conn: BackendConnection): void {
+    this.conn = {
+      baseUrl: conn.baseUrl.replace(/\/$/, ""),
+      apiToken: conn.apiToken,
+    };
+  }
+
+  getConnection(): BackendConnection {
+    return { ...this.conn };
+  }
+
+  private async req<T>(path: string, init?: RequestInit): Promise<T> {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      ...(init?.headers as Record<string, string> | undefined),
+    };
+    if (this.conn.apiToken) {
+      headers.Authorization = `Bearer ${this.conn.apiToken}`;
+    }
+    const resp = await fetch(`${this.conn.baseUrl}${path}`, { ...init, headers });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      throw new Error(String((data as { detail?: unknown }).detail || `HTTP ${resp.status}`));
+    }
+    return data as T;
+  }
+
+  health(): Promise<{ status: string; version: string; auth_required: boolean; remote_ssh_attach_supported: boolean }> {
+    return this.req("/api/v2/health");
+  }
+
+  listBauplans(): Promise<{ bauplans: BauplanProfile[] }> {
+    return this.req("/api/v2/bauplans");
+  }
+
+  listRecipes(): Promise<{ recipes: GoalRecipe[] }> {
+    return this.req("/api/v2/ui/recipes");
+  }
+
+  listTutorials(): Promise<{ tutorials: TutorialSummary[] }> {
+    return this.req("/api/v2/tutorials");
+  }
+
+  getTutorial(id: string): Promise<TutorialCohort> {
+    return this.req(`/api/v2/tutorials/${encodeURIComponent(id)}`);
+  }
+
+  seedTutorialDb(id: string): Promise<{ tutorial_id: string; seeded_vouchers: number }> {
+    return this.req(`/api/v2/tutorials/${encodeURIComponent(id)}/seed-db`, { method: "POST", body: "{}" });
+  }
+
+  planComposer(payload: Record<string, unknown>): Promise<ComposerPlanResponse> {
+    return this.req("/api/v2/composer/plan", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  submitJob(payload: Record<string, unknown>): Promise<{ job_id: string; status: string }> {
+    return this.req("/api/v2/jobs", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  recordCuratorialAction(payload: Record<string, unknown>): Promise<{ action_id: number; mutated_rows: number }> {
+    return this.req("/api/v2/curation/action", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  exportKeysAndProtologue(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return this.req("/api/v2/publication/keys-and-protologue", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  exportMethodsAndIucn(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return this.req("/api/v2/publication/methods-and-iucn", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  buildRocrate(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return this.req("/api/v2/publication/rocrate", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  inspectRocrate(bundlePath: string): Promise<Record<string, unknown>> {
+    return this.req("/api/v2/reader/inspect", { method: "POST", body: JSON.stringify({ bundle_path: bundlePath }) });
+  }
+
+  listPluginHub(): Promise<{ plugins: CommunityPlugin[] }> {
+    return this.req("/api/v2/plugins/hub");
+  }
+
+  runSidecarAudit(payload: Record<string, unknown>): Promise<SidecarAuditResult> {
+    return this.req("/api/v2/sidecar/audit", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  buildPmplugin(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return this.req("/api/v2/plugins/build", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  bootstrapAuthority(payload: Record<string, unknown>): Promise<{ target_genus: string; entries: AuthorityRosterEntry[] }> {
+    return this.req("/api/v2/authority/bootstrap", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  openJobWebSocket(jobId: string, onEvent: (ev: Record<string, unknown>) => void): WebSocket {
+    const loc = typeof window !== "undefined" ? window.location : null;
+    const wsBase = this.conn.baseUrl
+      ? this.conn.baseUrl.replace(/^http/, "ws")
+      : `${loc?.protocol === "https:" ? "wss:" : "ws:"}//${loc?.host || "127.0.0.1:8765"}`;
+    const qs = this.conn.apiToken ? `?token=${encodeURIComponent(this.conn.apiToken)}` : "";
+    const ws = new WebSocket(`${wsBase}/ws/v2/jobs/${encodeURIComponent(jobId)}${qs}`);
+    ws.onmessage = (msg) => {
+      try {
+        onEvent(JSON.parse(String(msg.data)) as Record<string, unknown>);
+      } catch {
+        onEvent({ type: "raw", message: String(msg.data) });
+      }
+    };
+    return ws;
+  }
+}
+
+export const apiClient = new PlantmaticsApiClient();

@@ -96,18 +96,17 @@ class TestCodeHygiene(unittest.TestCase):
 
     def test_no_files_or_folders_named_lm2_or_leafmachine2(self):
         """Verify that zero files or folders in the workspace use 'lm2' or 'leafmachine2' in their naming."""
-        skip_roots = {".git", ".venv", ".venv_LM3", "LeafMachine3", "data", "runs", "outputs"}
+        import os
+
+        skip_dirs = {".git", ".venv", ".venv_LM3", "LeafMachine3", "data", "runs", "outputs", "node_modules", "dist", "target", "playwright-report", "test-results"}
         bad_paths: List[str] = []
-        for entry in sorted(PROJECT_ROOT.iterdir()):
-            name_low = entry.name.lower()
-            if "lm2" in name_low or "leafmachine2" in name_low:
-                bad_paths.append(str(entry.relative_to(PROJECT_ROOT)))
-            if entry.name in skip_roots or not entry.is_dir():
-                continue
-            for sub in entry.rglob("*"):
-                sub_low = sub.name.lower()
-                if "lm2" in sub_low or "leafmachine2" in sub_low:
-                    bad_paths.append(str(sub.relative_to(PROJECT_ROOT)))
+        for root, dirnames, filenames in os.walk(PROJECT_ROOT):
+            dirnames[:] = sorted(d for d in dirnames if d not in skip_dirs)
+            rel_root = Path(root).relative_to(PROJECT_ROOT)
+            for name in (*dirnames, *filenames):
+                name_low = name.lower()
+                if "lm2" in name_low or "leafmachine2" in name_low:
+                    bad_paths.append(str(rel_root / name))
         self.assertEqual(bad_paths, [], "No files or folders may use 'lm2' or 'leafmachine2':\n" + "\n".join(bad_paths))
 
     def test_no_active_files_reference_obsolete_sam2_lm2_or_pruned_helpers(self):

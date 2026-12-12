@@ -1,0 +1,180 @@
+export type ThemeMode = "dark-hybrid" | "dark-full" | "light-archival";
+export type LocaleCode = "en" | "es" | "pt" | "fr";
+export type WorkspaceId =
+  | "welcome_hub"
+  | "project_wizard"
+  | "composer"
+  | "specimen_bench_3col"
+  | "triage_maps"
+  | "publication_studio"
+  | "sidecar_studio";
+
+export interface BauplanProfile {
+  bauplan_id: string;
+  display_name: string;
+  major_clade: string;
+  exemplar_genera: string[];
+  exemplar_families: string[];
+  repro_phenophase_modality: string;
+  micro_organ_targets: string[];
+  default_bait_kits: string[];
+  default_evolutionary_mode: string;
+  default_mfa_blocks: string[];
+  vision_routing: {
+    allow_cut_branch_sheets: boolean;
+    require_basal_rosette: boolean;
+    treat_leaflet_as_leaf_whole: boolean;
+    organ_zone_schema: string[];
+  };
+  rhizosphere_depth_profile: {
+    regime: string;
+    depth_min_cm: number;
+    depth_max_cm: number;
+    soilgrids_horizons: string[];
+  };
+}
+
+export interface GoalRecipe {
+  recipe_id: string;
+  title: string;
+  subtitle: string;
+  modalities: string[];
+  default_start_step: number;
+  recommended_workspace: string;
+  formal_species_split_eligible: boolean;
+}
+
+export interface ComposerPlanResponse {
+  active_modalities: string[];
+  active_steps: number[];
+  parallel_branches: number[][];
+  independent_evidence_count: number;
+  formal_species_split_eligible: boolean;
+  guardrail_policy: string;
+  exploratory_custom_threshold: boolean;
+  custom_threshold_overrides: Record<string, unknown>;
+  resolved_bauplan: BauplanProfile;
+  resolved_evolutionary_mode: string;
+}
+
+export interface EvidencePill {
+  stream: "Morph" | "Niche" | "Pheno" | "DNA" | "Type";
+  status: "pass" | "conflict" | "caution" | "info" | "neutral";
+  color: string;
+  metric_label: string;
+  metric_value: string;
+  cutoff: string;
+  explanation: string;
+  target_plate: string;
+}
+
+export interface MicroOrganImage {
+  organ: string;
+  magnification: string;
+  image_uri: string;
+}
+
+export interface SandboxVoucher {
+  catalogNumber: string;
+  plant_individual_id: number;
+  institutionCode: string;
+  species_standardized: string;
+  recommended_taxon: string;
+  triage_status: string;
+  determiner_tier: string;
+  is_type_specimen: boolean;
+  recordedBy: string;
+  recordNumber: string;
+  eventDate: string;
+  countryCode: string;
+  stateProvince: string;
+  county: string;
+  locality: string;
+  decimalLatitude: number;
+  decimalLongitude: number;
+  datasetKey?: string;
+  PC1: number;
+  PC2: number;
+  blade_length_cm: number;
+  blade_width_cm: number;
+  lobe_depth_ratio: number;
+  vest_density: number;
+  capitula_count: number;
+  pixels_per_mm: number;
+  sheet_image_uri: string;
+  micro_images: MicroOrganImage[];
+  pills: EvidencePill[];
+  pill_states: Record<string, string>;
+}
+
+export interface CoachMarkStep {
+  step: number;
+  workspace: WorkspaceId;
+  target: string;
+  title: string;
+  body: string;
+}
+
+export interface TutorialSummary {
+  tutorial_id: string;
+  title: string;
+  subtitle: string;
+  target_genus: string;
+  bauplan_id: string;
+  evolutionary_mode: string;
+  estimated_minutes: number;
+  n_vouchers: number;
+  n_steps: number;
+}
+
+export interface TutorialCohort extends TutorialSummary {
+  vouchers: SandboxVoucher[];
+  coach_marks: CoachMarkStep[];
+}
+
+export interface FourGateItem {
+  gate: string;
+  metric: string;
+  value: number;
+  nrmse?: number;
+  threshold: string;
+  passed: boolean;
+  explanation: string;
+}
+
+export interface SidecarAuditResult {
+  trait_name: string;
+  bauplan_id: string;
+  organ_target: string;
+  n_samples: number;
+  passed_all_gates: boolean;
+  verdict: "APPROVED_FOR_PMPLUGIN" | "REJECTED_FAILED_AUDIT";
+  gates: FourGateItem[];
+  scorecard_signature: string;
+}
+
+export interface CommunityPlugin {
+  plugin_id: string;
+  name: string;
+  bauplan_id: string;
+  target_clade: string;
+  organ_targets: string[];
+  version: string;
+  author: string;
+  author_orcid: string;
+  repository: string;
+  size_mb: number;
+  four_gate_verified: boolean;
+  gate_scores: { icc: number; mean_iou: number; oof_r: number; scale_drift_pct: number };
+}
+
+export interface AuthorityRosterEntry {
+  surname: string;
+  display_name: string;
+  orcid: string | null;
+  tier: string;
+  prior_weight: number;
+  ipni_protologue_count: number;
+  corpus_determinations: number;
+  source_reason: string;
+}

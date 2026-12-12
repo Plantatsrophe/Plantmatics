@@ -17,6 +17,11 @@ EXCLUDED_DIRS = {
     "LeafMachine3",
     "__pycache__",
     "annotation_and_training",
+    "node_modules",
+    "dist",
+    "target",
+    "playwright-report",
+    "test-results",
 }
 
 FORBIDDEN_LEGACY_LM2_TOKENS: Tuple[str, ...] = (
@@ -372,10 +377,12 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/gui_backend/__init__.py", 40), ("scripts/gui_backend/app.py", 310),
     ("scripts/gui_backend/curation_service.py", 390), ("scripts/gui_backend/curation_exporters.py", 310),
     ("scripts/gui_backend/job_runner.py", 200), ("scripts/gui_backend/routes_curation_export.py", 380),
+    ("scripts/gui_backend/routes_studio_tutorials.py", 220), ("scripts/gui_backend/sandbox_tutorials.py", 350),
+    ("scripts/gui_backend/sidecar_plugin_service.py", 320),
     ("scripts/gui_backend/ui_contracts.py", 340), ("scripts/analysis/monograph_keys_and_protologues.py", 420),
     ("scripts/analysis/monograph_docx_and_taxpub.py", 330), ("scripts/analysis/methods_gbif_doi.py", 290),
     ("scripts/analysis/iucn_redlist_redaction.py", 310), ("scripts/core/rocrate_packager.py", 320),
-    ("scripts/tests/test_phase3_backend_curation_monograph.py", 460),
+    ("scripts/tests/test_phase3_backend_curation_monograph.py", 460), ("scripts/tests/test_phase4_studio_tutorials_and_plugins.py", 260),
     ("scripts/core/step01_neighbor_calibration.py", 245), ("scripts/pipeline/step07_monograph_wave_scheduler.py", 280),
     ("scripts/morphometrics/step03_leaf_cache_utils.R", 230), ("scripts/morphometrics/step03_vestiture_phenophase_utils.R", 140),
     ("scripts/analysis/step06_phylo_cache_utils.R", 180), ("scripts/analysis/step07_stream_a_reconcile_utils.R", 200),

@@ -18,6 +18,7 @@ from scripts.core.config import PROJECT_ROOT
 from scripts.core.db import fetch_run_scoped_master_view_rows, get_db_connection
 from scripts.gui_backend.job_runner import JobManager
 from scripts.gui_backend.routes_curation_export import router as curation_export_router
+from scripts.gui_backend.routes_studio_tutorials import router as studio_tutorials_router
 from scripts.gui_backend.ui_contracts import (
     DESIGN_TOKENS_SPEC,
     GOAL_RECIPES,
@@ -72,6 +73,8 @@ def create_plantmatics_app(
     )
     eff_ws = Path(workspace_root).resolve()
     eff_db = Path(db_path).resolve() if db_path else (eff_ws / "data" / "plantmatics.sqlite")
+    eff_db.parent.mkdir(parents=True, exist_ok=True)
+    get_db_connection(db_path=eff_db, init_schema=True).close()
     eff_token = str(api_token if api_token is not None else os.environ.get("PLANTMATICS_API_TOKEN", "")).strip()
 
     app.state.workspace_root = eff_ws
@@ -88,6 +91,8 @@ def create_plantmatics_app(
             "http://localhost:5173",
             "http://127.0.0.1:1420",
             "http://127.0.0.1:5173",
+            "http://localhost:4173",
+            "http://127.0.0.1:4173",
         ],
         allow_credentials=True,
         allow_methods=["*"],
@@ -237,6 +242,7 @@ def create_plantmatics_app(
             app.state.jobs.unsubscribe(job_id, loop, queue)
 
     app.include_router(curation_export_router)
+    app.include_router(studio_tutorials_router)
     return app
 
 

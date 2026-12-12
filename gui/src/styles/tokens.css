@@ -1,0 +1,93 @@
+:root,
+[data-theme="dark-hybrid"] {
+  --bg-canvas: #14171A;
+  --bg-lightbox: #0E1114;
+  --bg-panel: #1C2127;
+  --bg-elevated: #252C34;
+  --bg-reading-sheet: #F7F4EE;
+  --reading-text: #1B2025;
+  --reading-muted: #55606B;
+  --reading-border: #D9D1C3;
+  --border-subtle: #2D3640;
+  --text-primary: #EDF1F5;
+  --text-muted: #9AA7B4;
+  --accent-botanical: #3FA37A;
+  --accent-botanical-hover: #4DB88C;
+  --accent-type-gold: #D4A359;
+  --stream-pass: #009E73;
+  --stream-conflict: #D55E00;
+  --stream-caution: #E69F00;
+  --stream-info: #56B4E9;
+  --stream-neutral: #7F8C99;
+  --focus-ring: #56B4E9;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", ui-monospace, monospace;
+}
+
+[data-theme="dark-full"] {
+  --bg-canvas: #14171A;
+  --bg-lightbox: #0E1114;
+  --bg-panel: #1C2127;
+  --bg-elevated: #252C34;
+  --bg-reading-sheet: #1A2026;
+  --reading-text: #EDF1F5;
+  --reading-muted: #9AA7B4;
+  --reading-border: #2D3640;
+  --border-subtle: #2D3640;
+  --text-primary: #EDF1F5;
+  --text-muted: #9AA7B4;
+  --accent-botanical: #3FA37A;
+  --accent-botanical-hover: #4DB88C;
+  --accent-type-gold: #D4A359;
+}
+
+[data-theme="light-archival"] {
+  --bg-canvas: #F4F1EA;
+  --bg-lightbox: #14171A;
+  --bg-panel: #FAF8F4;
+  --bg-elevated: #FFFFFF;
+  --bg-reading-sheet: #FFFFFF;
+  --reading-text: #1B2025;
+  --reading-muted: #525D68;
+  --reading-border: #DDD6C9;
+  --border-subtle: #D8D1C4;
+  --text-primary: #1B2025;
+  --text-muted: #525D68;
+  --accent-botanical: #1F6E4E;
+  --accent-botanical-hover: #28855F;
+  --accent-type-gold: #8F6118;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.48;
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.taxon-serif {
+  font-family: var(--font-serif);
+  font-style: italic;
+}
+
+.mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}

@@ -550,3 +550,15 @@ data/.pipeline_cache/**
 
 # 19. External API terms receipts for citation audit plugins
 .licenses/
+
+# 20. Tauri v2 + React/TypeScript Desktop GUI build artifacts and caches
+gui/node_modules/
+gui/dist/
+gui/playwright-report/
+gui/test-results/
+gui/src-tauri/target/
+gui/src-tauri/gen/
+!gui/public/*.svg
+!gui/src-tauri/icons/*.png
+!gui/src-tauri/icons/*.ico
+!gui/src-tauri/icons/*.icns
