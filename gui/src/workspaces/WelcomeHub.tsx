@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { ArrowRight, CheckCircle2, GraduationCap, Link2, Sparkles } from "lucide-react";
-import { apiClient } from "../api/client";
+import { ArrowRight, CheckCircle2, DownloadCloud, GraduationCap, Settings, Sparkles } from "lucide-react";
 import { tr } from "../i18n/translations";
 import type { GoalRecipe, LocaleCode, TutorialSummary } from "../types/plantmatics";
 
@@ -11,92 +10,118 @@ interface WelcomeHubProps {
   completedTutorials: string[];
   onStartTutorial: (tutorialId: string) => Promise<void>;
   onSelectRecipe: (recipe: GoalRecipe) => void;
-  onLog: (msg: string) => void;
-  onConnectionTested: (ok: boolean) => void;
+  onOpenDownloads: () => void;
+  onOpenSettings: () => void;
 }
 
 export function WelcomeHub(props: WelcomeHubProps) {
-  const [sshUrl, setSshUrl] = useState(apiClient.getConnection().baseUrl || "");
-  const [sshToken, setSshToken] = useState(apiClient.getConnection().apiToken || "");
-  const [connMsg, setConnMsg] = useState<string>("");
+  const [loadingId, setLoadingId] = useState<string>("");
+  const [loadPct, setLoadPct] = useState<number>(0);
 
-  async function handleTestRemote() {
-    apiClient.setConnection({ baseUrl: sshUrl.trim(), apiToken: sshToken.trim() || undefined });
+  async function launchWithProgress(id: string) {
+    setLoadingId(id);
+    setLoadPct(35);
+    const timer = window.setTimeout(() => setLoadPct(78), 110);
     try {
-      const res = await apiClient.health();
-      setConnMsg(`Connected: Plantmatics ${res.version} (SSH attach ready)`);
-      props.onConnectionTested(true);
-      props.onLog(`[Remote/Local API] Verified backend health (${res.version})`);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setConnMsg(`Connection failed: ${msg}`);
-      props.onConnectionTested(false);
+      await props.onStartTutorial(id);
+      setLoadPct(100);
+    } finally {
+      window.clearTimeout(timer);
+      setLoadingId("");
+      setLoadPct(0);
     }
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 1380, margin: "0 auto" }}>
-      <section className="panel-card" style={{ borderColor: "rgba(63,163,122,0.45)" }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
-          <div>
-            <h1 style={{ margin: "0 0 6px", fontSize: 20, fontWeight: 700 }} data-testid="welcome-heading">
+    <div style={{ display: "flex", flexDirection: "column", gap: 18, maxWidth: 1360, margin: "0 auto" }}>
+      <section className="hero-card">
+        <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", flexWrap: "wrap", gap: 16 }}>
+          <div style={{ maxWidth: 740 }}>
+            <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--accent-botanical)", marginBottom: 6 }}>
+              Plantmatics 2.0 • Vascular Plant Studio
+            </div>
+            <h1 style={{ margin: "0 0 8px", fontSize: 25, fontWeight: 750, letterSpacing: "-0.025em" }} data-testid="welcome-heading">
               {tr(props.locale, "welcomeHero")}
             </h1>
-            <p className="muted" style={{ margin: 0, maxWidth: 780 }}>
+            <p className="muted" style={{ margin: 0, fontSize: 14 }}>
               {tr(props.locale, "welcomeSub")}
             </p>
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
-            <span className="chip">Dark-Room Microscopy Studio</span>
-            <span className="chip">Hybrid Lightbox Reader</span>
-            <span className="chip">Zero-Leakage Guardrails</span>
+          <div style={{ display: "flex", gap: 10 }}>
+            <button type="button" className="btn" data-testid="welcome-downloads-btn" onClick={props.onOpenDownloads}>
+              <DownloadCloud size={15} /> Models & Data Packs
+            </button>
+            <button type="button" className="btn btn-primary" data-testid="welcome-settings-btn" onClick={props.onOpenSettings}>
+              <Settings size={15} /> Project Setup
+            </button>
           </div>
         </div>
       </section>
 
       <section className="panel-card" aria-labelledby="tutorials-heading">
         <h2 id="tutorials-heading" className="panel-title">
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-            <GraduationCap size={16} color="var(--stream-info)" aria-hidden="true" />
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+            <GraduationCap size={17} color="var(--stream-info)" aria-hidden="true" />
             {tr(props.locale, "offlineTutorials")}
           </span>
-          <span className="muted mono-num" style={{ fontSize: 11 }}>
-            100% offline • 15–18 vouchers each
+          <span className="muted" style={{ fontSize: 12, fontWeight: 500 }}>
+            Real museum herbarium sheets • Works 100% offline
           </span>
         </h2>
 
         <div className="grid-3">
           {props.tutorials.map((tut) => {
             const done = props.completedTutorials.includes(tut.tutorial_id);
+            const busy = loadingId === tut.tutorial_id;
             return (
-              <article
-                key={tut.tutorial_id}
-                className="panel-card"
-                data-testid={`tutorial-card-${tut.tutorial_id}`}
-                style={{ background: "var(--bg-canvas)", display: "flex", flexDirection: "column", gap: 8 }}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span className="brand-badge taxon-serif">{tut.target_genus}</span>
-                  <span className="mono-num muted" style={{ fontSize: 11 }}>
-                    {tut.estimated_minutes} min • {tut.n_vouchers} sheets
-                  </span>
+              <article key={tut.tutorial_id} className="tutorial-card" data-testid={`tutorial-card-${tut.tutorial_id}`}>
+                <div className="tutorial-cover">
+                  {tut.cover_image_uri && (
+                    <img
+                      src={tut.cover_image_uri}
+                      alt={`Real herbarium sheet preview for ${tut.target_genus}`}
+                      data-testid={`tutorial-cover-${tut.tutorial_id}`}
+                    />
+                  )}
+                  <div
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      background: "linear-gradient(180deg, rgba(11,13,16,0.08) 35%, rgba(11,13,16,0.88) 100%)",
+                      display: "flex",
+                      alignItems: "flex-end",
+                      justifyContent: "space-between",
+                      padding: "10px 14px",
+                    }}
+                  >
+                    <span className="taxon-serif" style={{ fontSize: 16, fontWeight: 600, color: "#FFFFFF" }}>
+                      {tut.target_genus}
+                    </span>
+                    <span className="chip" style={{ background: "rgba(17,20,24,0.82)", color: "#E6EDF5", borderColor: "rgba(255,255,255,0.16)" }}>
+                      {tut.estimated_minutes} min • {tut.n_vouchers} real sheets
+                    </span>
+                  </div>
                 </div>
-                <div style={{ fontWeight: 600, fontSize: 14 }}>{tut.title}</div>
-                <div className="muted" style={{ fontSize: 12, flex: 1 }}>
-                  {tut.subtitle}
+
+                <div style={{ padding: 15, display: "flex", flexDirection: "column", gap: 8, flex: 1 }}>
+                  <div style={{ fontWeight: 650, fontSize: 14.5, letterSpacing: "-0.01em" }}>{tut.title}</div>
+                  <div className="muted" style={{ fontSize: 12.5, flex: 1 }}>{tut.subtitle}</div>
+                  {busy && (
+                    <div className="progress-track" data-testid="tutorial-load-progress">
+                      <div className="progress-fill active" style={{ width: `${loadPct}%` }} />
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    data-testid={`launch-tutorial-${tut.tutorial_id}`}
+                    disabled={busy}
+                    onClick={() => void launchWithProgress(tut.tutorial_id)}
+                  >
+                    {done ? <CheckCircle2 size={15} /> : <ArrowRight size={15} />}
+                    {busy ? "Preparing Herbarium Cohort..." : done ? "Replay 3-Min Tour" : tr(props.locale, "launchTutorial")}
+                  </button>
                 </div>
-                <div className="mono-num muted" style={{ fontSize: 11 }}>
-                  {tut.bauplan_id} • {tut.evolutionary_mode}
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  data-testid={`launch-tutorial-${tut.tutorial_id}`}
-                  onClick={() => void props.onStartTutorial(tut.tutorial_id)}
-                >
-                  {done ? <CheckCircle2 size={14} /> : <ArrowRight size={14} />}
-                  {done ? "Replay 3-Min Tour" : tr(props.locale, "launchTutorial")}
-                </button>
               </article>
             );
           })}
@@ -105,8 +130,8 @@ export function WelcomeHub(props: WelcomeHubProps) {
 
       <section className="panel-card" aria-labelledby="recipes-heading">
         <h2 id="recipes-heading" className="panel-title">
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-            <Sparkles size={16} color="var(--accent-type-gold)" aria-hidden="true" />
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+            <Sparkles size={17} color="var(--accent-type-gold)" aria-hidden="true" />
             {tr(props.locale, "goalRecipes")}
           </span>
         </h2>
@@ -123,65 +148,28 @@ export function WelcomeHub(props: WelcomeHubProps) {
                 color: "var(--text-primary)",
                 textAlign: "left",
                 cursor: "pointer",
+                boxShadow: "none",
                 display: "flex",
                 flexDirection: "column",
-                gap: 6,
+                gap: 7,
               }}
               onClick={() => props.onSelectRecipe(rec)}
             >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-                <strong style={{ fontSize: 13.5 }}>{rec.title}</strong>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <strong style={{ fontSize: 14 }}>{rec.title}</strong>
                 <span
-                  className="mono-num"
+                  className="chip"
                   style={{
-                    fontSize: 10.5,
-                    padding: "2px 6px",
-                    borderRadius: 999,
-                    background: rec.formal_species_split_eligible ? "rgba(0,158,115,0.18)" : "rgba(230,159,0,0.18)",
+                    borderColor: rec.formal_species_split_eligible ? "rgba(0,158,115,0.4)" : "rgba(230,159,0,0.4)",
                     color: rec.formal_species_split_eligible ? "var(--stream-pass)" : "var(--stream-caution)",
                   }}
                 >
-                  {rec.formal_species_split_eligible ? "Formal Split OK" : "Exploratory / Key"}
+                  {rec.formal_species_split_eligible ? "Species Split OK" : "Exploratory"}
                 </span>
               </div>
-              <div className="muted" style={{ fontSize: 12 }}>{rec.subtitle}</div>
-              <div className="mono-num muted" style={{ fontSize: 11 }}>
-                Streams: {rec.modalities.join(" -> ")}
-              </div>
+              <div className="muted" style={{ fontSize: 12.5 }}>{rec.subtitle}</div>
             </button>
           ))}
-        </div>
-      </section>
-
-      <section className="panel-card" aria-labelledby="ssh-heading">
-        <h2 id="ssh-heading" className="panel-title">
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-            <Link2 size={15} color="var(--accent-botanical)" aria-hidden="true" />
-            Local Desktop Engine / Remote SSH HPC Attach
-          </span>
-        </h2>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-          <input
-            className="input-ctrl"
-            style={{ flex: "1 1 280px" }}
-            aria-label="Backend URL"
-            placeholder="Blank for local Vite proxy, or http://127.0.0.1:8765"
-            value={sshUrl}
-            onChange={(e) => setSshUrl(e.target.value)}
-          />
-          <input
-            className="input-ctrl"
-            type="password"
-            style={{ flex: "1 1 220px" }}
-            aria-label="Optional Bearer API Token"
-            placeholder="Optional Bearer token (SSH tunnel)"
-            value={sshToken}
-            onChange={(e) => setSshToken(e.target.value)}
-          />
-          <button type="button" className="btn" data-testid="test-backend-btn" onClick={() => void handleTestRemote()}>
-            Verify Connection
-          </button>
-          {connMsg && <span className="mono-num muted">{connMsg}</span>}
         </div>
       </section>
     </div>

@@ -1,143 +1,101 @@
-import {
-  BookOpen,
-  Compass,
-  Cpu,
-  Globe,
-  Layers,
-  Map as MapIcon,
-  Microscope,
-  Search,
-  Sparkles,
-  Sun,
-  Terminal,
-  Wand2,
-} from "lucide-react";
+import { DownloadCloud, Search, Settings } from "lucide-react";
 import { tr } from "../i18n/translations";
-import type { LocaleCode, ThemeMode, WorkspaceId } from "../types/plantmatics";
+import type { DownloadAsset, LocaleCode, PipelineProgressState, WorkspaceId } from "../types/plantmatics";
 
 interface TopCommandBarProps {
   workspace: WorkspaceId;
-  onSelectWorkspace: (ws: WorkspaceId) => void;
-  theme: ThemeMode;
-  onChangeTheme: (mode: ThemeMode) => void;
   locale: LocaleCode;
-  onChangeLocale: (loc: LocaleCode) => void;
   activeGenus: string;
   activeBauplan: string;
   backendHealthy: boolean;
-  showLogs: boolean;
-  onToggleLogs: () => void;
+  downloads: DownloadAsset[];
+  pipelineProgress: PipelineProgressState;
   onOpenPalette: () => void;
+  onOpenDownloads: () => void;
+  onOpenSettings: () => void;
 }
 
 export function TopCommandBar(props: TopCommandBarProps) {
-  const tabs: Array<{ id: WorkspaceId; label: string; icon: typeof Sparkles }> = [
-    { id: "welcome_hub", label: tr(props.locale, "navWelcome"), icon: Sparkles },
-    { id: "project_wizard", label: tr(props.locale, "navWizard"), icon: Wand2 },
-    { id: "composer", label: tr(props.locale, "navComposer"), icon: Layers },
-    { id: "specimen_bench_3col", label: tr(props.locale, "navBench"), icon: Microscope },
-    { id: "triage_maps", label: tr(props.locale, "navTriage"), icon: MapIcon },
-    { id: "publication_studio", label: tr(props.locale, "navPublication"), icon: BookOpen },
-    { id: "sidecar_studio", label: tr(props.locale, "navSidecar"), icon: Cpu },
-  ];
+  const titleMap: Record<WorkspaceId, string> = {
+    welcome_hub: tr(props.locale, "navWelcome"),
+    composer: tr(props.locale, "navComposer"),
+    specimen_bench_3col: tr(props.locale, "navBench"),
+    triage_maps: tr(props.locale, "navTriage"),
+    publication_studio: tr(props.locale, "navPublication"),
+    sidecar_studio: tr(props.locale, "navSidecar"),
+  };
+
+  const activeDls = props.downloads.filter((d) => d.status === "downloading" || d.status === "verifying");
+  const dlPct = activeDls.length
+    ? Math.round(activeDls.reduce((acc, d) => acc + d.pct, 0) / activeDls.length)
+    : props.pipelineProgress.active
+      ? props.pipelineProgress.pct
+      : null;
 
   return (
     <header className="top-bar" role="banner">
-      <div className="brand-cluster">
-        <Compass size={18} color="var(--accent-botanical)" aria-hidden="true" />
-        <span>{tr(props.locale, "appTitle")}</span>
-        <span className="brand-badge taxon-serif" data-testid="active-genus-badge">
-          {props.activeGenus}
+      <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+        <span style={{ fontWeight: 650, fontSize: 14.5, letterSpacing: "-0.015em" }}>
+          {titleMap[props.workspace]}
         </span>
-        <span className="muted mono-num" style={{ fontSize: 11 }}>
-          {props.activeBauplan}
+        <span className="chip" style={{ pointerEvents: "none" }}>
+          <span
+            style={{
+              width: 7,
+              height: 7,
+              borderRadius: 99,
+              background: props.backendHealthy ? "var(--stream-pass)" : "var(--stream-conflict)",
+            }}
+          />
+          <span data-testid="backend-status-pill">{props.backendHealthy ? "Ready" : "Offline"}</span>
         </span>
       </div>
 
-      <nav className="nav-tabs" aria-label="Workspace Presets">
-        {tabs.map((tab) => {
-          const Icon = tab.icon;
-          const active = props.workspace === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              data-testid={`nav-${tab.id}`}
-              className={`nav-tab ${active ? "active" : ""}`}
-              aria-current={active ? "page" : undefined}
-              onClick={() => props.onSelectWorkspace(tab.id)}
-            >
-              <Icon size={14} aria-hidden="true" />
-              {tab.label}
-            </button>
-          );
-        })}
-      </nav>
+      <button
+        type="button"
+        className="search-trigger"
+        data-testid="open-command-palette-btn"
+        onClick={props.onOpenPalette}
+      >
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+          <Search size={14} aria-hidden="true" />
+          Search workspaces, tutorials, tools...
+        </span>
+        <span className="mono-num" style={{ fontSize: 11, opacity: 0.75 }}>⌘K</span>
+      </button>
 
-      <div className="top-actions">
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <button
           type="button"
           className="btn"
-          data-testid="open-command-palette-btn"
-          title={tr(props.locale, "commandPalette")}
-          onClick={props.onOpenPalette}
+          data-testid="open-downloads-btn"
+          aria-label="Open Downloads and Activity Center"
+          onClick={props.onOpenDownloads}
+          style={{ padding: "6px 11px", gap: 8 }}
         >
-          <Search size={13} aria-hidden="true" />
-          <span className="mono-num">Ctrl+K</span>
+          <DownloadCloud size={15} color={dlPct !== null ? "var(--accent-botanical)" : undefined} />
+          {dlPct !== null ? (
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <span className="progress-track" style={{ width: 54, height: 6 }}>
+                <span className="progress-fill active" style={{ display: "block", width: `${dlPct}%` }} />
+              </span>
+              <span className="mono-num" style={{ fontSize: 11.5 }}>{dlPct}%</span>
+            </span>
+          ) : (
+            <span style={{ fontSize: 12.5 }}>Activity</span>
+          )}
         </button>
-
-        <label aria-label="Language selector" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-          <Globe size={13} color="var(--text-muted)" aria-hidden="true" />
-          <select
-            className="select-ctrl"
-            data-testid="locale-selector"
-            value={props.locale}
-            onChange={(e) => props.onChangeLocale(e.target.value as LocaleCode)}
-          >
-            <option value="en">EN</option>
-            <option value="es">ES</option>
-            <option value="pt">PT</option>
-            <option value="fr">FR</option>
-          </select>
-        </label>
-
-        <label aria-label="Color theme mode" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-          <Sun size={13} color="var(--text-muted)" aria-hidden="true" />
-          <select
-            className="select-ctrl"
-            data-testid="theme-selector"
-            value={props.theme}
-            onChange={(e) => props.onChangeTheme(e.target.value as ThemeMode)}
-          >
-            <option value="dark-hybrid">{tr(props.locale, "themeDarkHybrid")}</option>
-            <option value="dark-full">{tr(props.locale, "themeDarkFull")}</option>
-            <option value="light-archival">{tr(props.locale, "themeLight")}</option>
-          </select>
-        </label>
 
         <button
           type="button"
-          className={`btn ${props.showLogs ? "btn-primary" : ""}`}
-          data-testid="toggle-logs-btn"
-          aria-label="Toggle live pipeline log drawer"
-          onClick={props.onToggleLogs}
+          className="icon-btn"
+          data-testid="open-settings-btn"
+          aria-label="Open Settings"
+          title="Settings"
+          onClick={props.onOpenSettings}
         >
-          <Terminal size={13} aria-hidden="true" />
+          <Settings size={16} aria-hidden="true" />
         </button>
-
-        <span
-          className="mono-num"
-          data-testid="backend-status-pill"
-          style={{
-            fontSize: 11,
-            padding: "3px 7px",
-            borderRadius: 999,
-            background: props.backendHealthy ? "rgba(0,158,115,0.18)" : "rgba(213,94,0,0.2)",
-            color: props.backendHealthy ? "var(--stream-pass)" : "var(--stream-conflict)",
-          }}
-        >
-          {props.backendHealthy ? "API LIVE" : "OFFLINE"}
-        </span>
       </div>
     </header>
   );

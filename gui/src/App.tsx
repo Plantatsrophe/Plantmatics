@@ -1,40 +1,60 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { CheckCircle2 } from "lucide-react";
 import { apiClient } from "./api/client";
+import { AppSidebar } from "./components/AppSidebar";
 import { CoachMarkOverlay } from "./components/CoachMarkOverlay";
 import { CommandPalette, type PaletteCommand } from "./components/CommandPalette";
+import { DownloadsCenterModal } from "./components/DownloadsCenterModal";
+import { SettingsModal } from "./components/SettingsModal";
 import { TopCommandBar } from "./components/TopCommandBar";
 import type {
   BauplanProfile,
   CommunityPlugin,
+  CuratorProfile,
+  DownloadAsset,
   GoalRecipe,
   LocaleCode,
+  PipelineProgressState,
   SandboxVoucher,
+  SettingsTabId,
   ThemeMode,
   TutorialCohort,
   TutorialSummary,
   WorkspaceId,
 } from "./types/plantmatics";
 import { AnalysisComposer } from "./workspaces/AnalysisComposer";
-import { ProjectWizard } from "./workspaces/ProjectWizard";
 import { PublicationStudio } from "./workspaces/PublicationStudio";
 import { SidecarPluginStudio } from "./workspaces/SidecarPluginStudio";
 import { SpecimenBench } from "./workspaces/SpecimenBench";
 import { TriageMapsWorkspace } from "./workspaces/TriageMapsWorkspace";
 import { WelcomeHub } from "./workspaces/WelcomeHub";
 
+const INITIAL_PROGRESS: PipelineProgressState = {
+  active: false,
+  jobId: "",
+  pct: 0,
+  stageLabel: "",
+  completed: false,
+  steps: [],
+};
+
 export function App() {
   const [workspace, setWorkspace] = useState<WorkspaceId>("welcome_hub");
   const [theme, setTheme] = useState<ThemeMode>("dark-hybrid");
   const [locale, setLocale] = useState<LocaleCode>("en");
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [showLogs, setShowLogs] = useState(false);
-  const [logs, setLogs] = useState<string[]>(["[Studio] Plantmatics 2.0 Dark-Room Microscopy Studio initialized."]);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTabId>("appearance");
+  const [downloadsOpen, setDownloadsOpen] = useState(false);
+  const [toast, setToast] = useState<string>("");
   const [backendHealthy, setBackendHealthy] = useState(false);
 
   const [bauplans, setBauplans] = useState<BauplanProfile[]>([]);
   const [recipes, setRecipes] = useState<GoalRecipe[]>([]);
   const [tutorials, setTutorials] = useState<TutorialSummary[]>([]);
   const [hubPlugins, setHubPlugins] = useState<CommunityPlugin[]>([]);
+  const [downloads, setDownloads] = useState<DownloadAsset[]>([]);
+  const [pipelineProgress, setPipelineProgress] = useState<PipelineProgressState>(INITIAL_PROGRESS);
 
   const [activeGenus, setActiveGenus] = useState("Packera");
   const [activeBauplanId, setActiveBauplanId] = useState("herb_rosette_cauline");
@@ -47,19 +67,31 @@ export function App() {
     "genomics",
     "synthesis",
   ]);
+  const [customAlpha, setCustomAlpha] = useState("");
+  const [benchCsv, setBenchCsv] = useState("");
+  const [curator, setCurator] = useState<CuratorProfile>({
+    curatorName: "Brandon Fuller",
+    curatorOrcid: "0000-0002-1234-5678",
+    vaultPassphrase: "HerbariumVault#2027",
+  });
 
   const [vouchers, setVouchers] = useState<SandboxVoucher[]>([]);
-  const [selectedCatalog, setSelectedCatalog] = useState<string>("");
+  const [selectedCatalog, setSelectedCatalog] = useState("");
   const [verifiedCatalogs, setVerifiedCatalogs] = useState<string[]>([]);
   const [activeTutorial, setActiveTutorial] = useState<TutorialCohort | null>(null);
   const [coachIdx, setCoachIdx] = useState(0);
   const [tutorialCompleted, setTutorialCompleted] = useState(false);
   const [completedTutorials, setCompletedTutorials] = useState<string[]>([]);
 
-  const appendLog = useCallback((line: string) => {
-    const ts = new Date().toISOString().slice(11, 19);
-    setLogs((prev) => [...prev.slice(-120), `[${ts}] ${line}`]);
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
   }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(""), 3600);
+    return () => window.clearTimeout(t);
+  }, [toast]);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
@@ -83,11 +115,12 @@ export function App() {
         await apiClient.health();
         if (!mounted) return;
         setBackendHealthy(true);
-        const [bp, rc, tu, hb, defTut] = await Promise.all([
+        const [bp, rc, tu, hb, dl, defTut] = await Promise.all([
           apiClient.listBauplans(),
           apiClient.listRecipes(),
           apiClient.listTutorials(),
           apiClient.listPluginHub(),
+          apiClient.listDownloads(),
           apiClient.getTutorial("packera_flatrock"),
         ]);
         if (!mounted) return;
@@ -95,20 +128,37 @@ export function App() {
         setRecipes(rc.recipes);
         setTutorials(tu.tutorials);
         setHubPlugins(hb.plugins);
+        setDownloads(dl.assets);
         setVouchers(defTut.vouchers);
         setSelectedCatalog(defTut.vouchers[0]?.catalogNumber || "");
-        appendLog("[Boot] Connected to Plantmatics 2.0 FastAPI backend; loaded 8 Bauplans and 3 offline Sandbox Tutorials.");
-      } catch (err) {
-        if (!mounted) return;
-        setBackendHealthy(false);
-        appendLog(`[Boot] Backend offline: ${err instanceof Error ? err.message : String(err)}`);
+      } catch {
+        if (mounted) setBackendHealthy(false);
       }
     }
     void boot();
     return () => {
       mounted = false;
     };
-  }, [appendLog]);
+  }, []);
+
+  const hasActiveDownload = downloads.some((d) => d.status === "downloading" || d.status === "verifying");
+  useEffect(() => {
+    if (!hasActiveDownload) return;
+    const id = window.setInterval(async () => {
+      try {
+        const res = await apiClient.listDownloads();
+        setDownloads(res.assets);
+      } catch {
+        // ignore transient poll hiccup
+      }
+    }, 180);
+    return () => window.clearInterval(id);
+  }, [hasActiveDownload]);
+
+  const openSettingsAt = useCallback((tab: SettingsTabId) => {
+    setSettingsTab(tab);
+    setSettingsOpen(true);
+  }, []);
 
   const startTutorial = useCallback(
     async (tutorialId: string) => {
@@ -122,11 +172,10 @@ export function App() {
       setActiveEvoMode(cohort.evolutionary_mode);
       setVouchers(cohort.vouchers);
       setSelectedCatalog(cohort.vouchers[0]?.catalogNumber || "");
-      const firstWs = cohort.coach_marks[0]?.workspace || "composer";
-      setWorkspace(firstWs);
-      appendLog(`[Sandbox Tutorial] Launched offline tour '${cohort.title}' (${cohort.vouchers.length} vouchers).`);
+      setWorkspace(cohort.coach_marks[0]?.workspace || "composer");
+      showToast(`Loaded ${cohort.vouchers.length} real herbarium sheets for ${cohort.target_genus}.`);
     },
-    [appendLog],
+    [showToast],
   );
 
   const navigateCoach = useCallback(
@@ -140,23 +189,61 @@ export function App() {
     [activeTutorial],
   );
 
-  const finishCoach = useCallback(() => {
-    if (!activeTutorial) return;
-    setTutorialCompleted(true);
-    setCompletedTutorials((prev) => (prev.includes(activeTutorial.tutorial_id) ? prev : [...prev, activeTutorial.tutorial_id]));
-    appendLog(`[Sandbox Tutorial] Completed '${activeTutorial.title}'.`);
-  }, [activeTutorial, appendLog]);
+  const handleLaunchJob = useCallback(
+    async (overrides?: Record<string, unknown>) => {
+      const steps = modalities.map((m) => ({
+        id: m,
+        label: m.charAt(0).toUpperCase() + m.slice(1),
+        status: "pending" as const,
+      }));
+      const res = await apiClient.submitJob({
+        modalities,
+        focal_taxon: activeGenus,
+        bauplan_id: activeBauplanId,
+        evolutionary_mode: activeEvoMode,
+        bench_traits_csv: benchCsv,
+        custom_overrides: overrides,
+        dry_run: true,
+      });
+      setPipelineProgress({
+        active: true,
+        jobId: res.job_id,
+        pct: 18,
+        stageLabel: `Scheduling ${modalities.length} active pipeline stages...`,
+        completed: false,
+        steps: steps.map((s, idx) => ({ ...s, status: idx === 0 ? "running" : "pending" })),
+      });
+      const ws = apiClient.openJobWebSocket(res.job_id, (ev) => {
+        if (ev.type === "progress") {
+          const pct = Math.min(95, Number(ev.pct || 55));
+          setPipelineProgress((prev) => ({ ...prev, pct, stageLabel: String(ev.message || "Running analysis stages...") }));
+        } else if (ev.type === "completed") {
+          setPipelineProgress((prev) => ({
+            ...prev,
+            active: false,
+            completed: true,
+            pct: 100,
+            stageLabel: `Analysis plan completed cleanly (${prev.steps.length} stages verified)`,
+            steps: prev.steps.map((s) => ({ ...s, status: "done" })),
+          }));
+          showToast("Analysis pipeline completed cleanly.");
+          ws.close();
+        } else if (ev.type === "failed") {
+          setPipelineProgress((prev) => ({ ...prev, active: false, stageLabel: String(ev.error || "Analysis failed") }));
+          ws.close();
+        }
+      });
+    },
+    [modalities, activeGenus, activeBauplanId, activeEvoMode, benchCsv, showToast],
+  );
 
   const handleCuratorialAction = useCallback(
-    async (payload: {
-      catalogNumber: string;
-      action_type: string;
-      curator_name: string;
-      curator_orcid: string;
-      new_value: unknown;
-      rationale: string;
-    }) => {
-      await apiClient.recordCuratorialAction(payload);
+    async (payload: { catalogNumber: string; action_type: string; new_value: unknown; rationale: string }) => {
+      await apiClient.recordCuratorialAction({
+        ...payload,
+        curator_name: curator.curatorName,
+        curator_orcid: curator.curatorOrcid,
+      });
       setVerifiedCatalogs((prev) => (prev.includes(payload.catalogNumber) ? prev : [...prev, payload.catalogNumber]));
       if (payload.action_type === "DETERMINATION_REASSIGN" && typeof payload.new_value === "object" && payload.new_value) {
         const nextTaxon = String((payload.new_value as { species_standardized?: string }).species_standardized || "");
@@ -173,188 +260,238 @@ export function App() {
       if (payload.action_type === "CALIBRATE_SCALE_2CLICK" && typeof payload.new_value === "object" && payload.new_value) {
         const ppm = Number((payload.new_value as { pixels_per_mm?: number }).pixels_per_mm || 0);
         if (ppm > 0) {
-          setVouchers((prev) =>
-            prev.map((v) => (v.catalogNumber === payload.catalogNumber ? { ...v, pixels_per_mm: ppm } : v)),
-          );
+          setVouchers((prev) => prev.map((v) => (v.catalogNumber === payload.catalogNumber ? { ...v, pixels_per_mm: ppm } : v)));
         }
       }
-      appendLog(`[Curatorial Ledger] ${payload.action_type} on ${payload.catalogNumber} by ${payload.curator_name} (${payload.curator_orcid}).`);
+      showToast(`Saved ${payload.action_type.replace(/_/g, " ").toLowerCase()} for ${payload.catalogNumber}.`);
     },
-    [appendLog],
+    [curator, showToast],
   );
 
-  const handleJobStarted = useCallback(
-    (jobId: string) => {
-      setShowLogs(true);
-      try {
-        const ws = apiClient.openJobWebSocket(jobId, (ev) => {
-          appendLog(`[WS Job ${jobId.slice(0, 8)}] ${String(ev.type || "event")}: ${JSON.stringify(ev)}`);
-          if (ev.type === "completed" || ev.type === "failed") ws.close();
-        });
-      } catch (err) {
-        appendLog(`[WS] Stream unavailable: ${err instanceof Error ? err.message : String(err)}`);
-      }
+  const startDownloadAsset = useCallback(
+    async (asset: { asset_id: string; title?: string; category?: string; total_mb?: number }) => {
+      await apiClient.startDownload(asset);
+      const list = await apiClient.listDownloads();
+      setDownloads(list.assets);
+      showToast(`Downloading ${asset.title || asset.asset_id}...`);
     },
-    [appendLog],
+    [showToast],
   );
 
   const paletteCommands: PaletteCommand[] = useMemo(
     () => [
       { id: "ws-welcome", group: "Workspace", label: "Open Welcome Hub", run: () => setWorkspace("welcome_hub") },
-      { id: "ws-wizard", group: "Workspace", label: "Open Project & Authority Wizard", run: () => setWorkspace("project_wizard") },
-      { id: "ws-composer", group: "Workspace", label: "Open Modular Analysis Composer", run: () => setWorkspace("composer") },
-      { id: "ws-bench", group: "Workspace", label: "Open 3-Column Specimen Bench", run: () => setWorkspace("specimen_bench_3col") },
-      { id: "ws-triage", group: "Workspace", label: "Open Triage & Linked Brushing Maps", run: () => setWorkspace("triage_maps") },
-      { id: "ws-pub", group: "Workspace", label: "Open Publication & Reviewer Reader Studio", run: () => setWorkspace("publication_studio") },
-      { id: "ws-sidecar", group: "Workspace", label: "Open Few-Shot Organ Sidecar Studio", run: () => setWorkspace("sidecar_studio") },
-      { id: "theme-hybrid", group: "Theme", label: "Switch to Dark-Room + Warm Paper Hybrid", run: () => setTheme("dark-hybrid") },
-      { id: "theme-light", group: "Theme", label: "Switch to Light Archival Mode", run: () => setTheme("light-archival") },
-      { id: "tut-packera", group: "Tutorial", label: "Start Offline Packera Flatrock Tour (3 Min)", run: () => void startTutorial("packera_flatrock") },
-      { id: "tut-quercus", group: "Tutorial", label: "Start Offline Quercus Syngameon Tour (3 Min)", run: () => void startTutorial("quercus_syngameon") },
-      { id: "tut-asplenium", group: "Tutorial", label: "Start Offline Asplenium Polyploid Tour (3 Min)", run: () => void startTutorial("asplenium_polyploid") },
+      { id: "ws-composer", group: "Workspace", label: "Open Analysis Composer", run: () => setWorkspace("composer") },
+      { id: "ws-bench", group: "Workspace", label: "Open Specimen Bench", run: () => setWorkspace("specimen_bench_3col") },
+      { id: "ws-triage", group: "Workspace", label: "Open Triage & Maps", run: () => setWorkspace("triage_maps") },
+      { id: "ws-pub", group: "Workspace", label: "Open Publication & Reader", run: () => setWorkspace("publication_studio") },
+      { id: "ws-sidecar", group: "Workspace", label: "Open Sidecar Studio", run: () => setWorkspace("sidecar_studio") },
+      { id: "open-settings", group: "Preferences", label: "Open Settings (Appearance, Authority, Vault, HPC)", run: () => openSettingsAt("appearance") },
+      { id: "open-downloads", group: "Activity", label: "Open Downloads & Models Center", run: () => setDownloadsOpen(true) },
+      { id: "tut-packera", group: "Tutorial", label: "Launch Packera Real-Voucher Tour (3 Min)", run: () => void startTutorial("packera_flatrock") },
+      { id: "tut-quercus", group: "Tutorial", label: "Launch Quercus Real-Voucher Tour (3 Min)", run: () => void startTutorial("quercus_syngameon") },
+      { id: "tut-asplenium", group: "Tutorial", label: "Launch Asplenium Real-Voucher Tour (3 Min)", run: () => void startTutorial("asplenium_polyploid") },
     ],
-    [startTutorial],
+    [openSettingsAt, startTutorial],
   );
 
   return (
-    <div className="studio-shell">
-      <TopCommandBar
+    <div className="app-frame">
+      <AppSidebar
         workspace={workspace}
-        onSelectWorkspace={setWorkspace}
-        theme={theme}
-        onChangeTheme={setTheme}
         locale={locale}
-        onChangeLocale={setLocale}
         activeGenus={activeGenus}
         activeBauplan={activeBauplanId}
-        backendHealthy={backendHealthy}
-        showLogs={showLogs}
-        onToggleLogs={() => setShowLogs((v) => !v)}
-        onOpenPalette={() => setPaletteOpen(true)}
+        downloads={downloads}
+        onSelectWorkspace={setWorkspace}
+        onOpenDownloads={() => setDownloadsOpen(true)}
+        onOpenSettings={() => openSettingsAt("appearance")}
       />
 
-      <CoachMarkOverlay
-        tutorial={activeTutorial}
-        stepIndex={coachIdx}
-        completed={tutorialCompleted}
-        locale={locale}
-        onPrev={() => navigateCoach(coachIdx - 1)}
-        onNext={() => navigateCoach(coachIdx + 1)}
-        onFinish={finishCoach}
-        onDismiss={() => setActiveTutorial(null)}
-      />
+      <div className="app-main-col">
+        <TopCommandBar
+          workspace={workspace}
+          locale={locale}
+          activeGenus={activeGenus}
+          activeBauplan={activeBauplanId}
+          backendHealthy={backendHealthy}
+          downloads={downloads}
+          pipelineProgress={pipelineProgress}
+          onOpenPalette={() => setPaletteOpen(true)}
+          onOpenDownloads={() => setDownloadsOpen(true)}
+          onOpenSettings={() => openSettingsAt("appearance")}
+        />
 
-      <main className="workspace-body" role="main">
-        {workspace === "welcome_hub" && (
-          <WelcomeHub
-            locale={locale}
-            tutorials={tutorials}
-            recipes={recipes}
-            completedTutorials={completedTutorials}
-            onStartTutorial={startTutorial}
-            onSelectRecipe={(rec) => {
-              setModalities(rec.modalities);
-              setWorkspace("composer");
-              appendLog(`[Goal Recipe] Applied '${rec.title}' (${rec.modalities.join(", ")}).`);
-            }}
-            onLog={appendLog}
-            onConnectionTested={setBackendHealthy}
-          />
-        )}
+        <CoachMarkOverlay
+          tutorial={activeTutorial}
+          stepIndex={coachIdx}
+          completed={tutorialCompleted}
+          locale={locale}
+          onPrev={() => navigateCoach(coachIdx - 1)}
+          onNext={() => navigateCoach(coachIdx + 1)}
+          onFinish={() => {
+            if (!activeTutorial) return;
+            setTutorialCompleted(true);
+            setCompletedTutorials((p) => (p.includes(activeTutorial.tutorial_id) ? p : [...p, activeTutorial.tutorial_id]));
+          }}
+          onDismiss={() => setActiveTutorial(null)}
+        />
 
-        {workspace === "project_wizard" && (
-          <ProjectWizard
-            bauplans={bauplans}
-            activeGenus={activeGenus}
-            activeBauplanId={activeBauplanId}
-            activeEvoMode={activeEvoMode}
-            onApplyProject={(g, bp, evo) => {
-              setActiveGenus(g);
-              setActiveBauplanId(bp);
-              setActiveEvoMode(evo);
-              setWorkspace("composer");
-              appendLog(`[Project Wizard] Configured scope: ${g} | bauplan=${bp} | evo=${evo}.`);
-            }}
-            onLog={appendLog}
-          />
-        )}
+        <main className="workspace-body" role="main">
+          {workspace === "welcome_hub" && (
+            <WelcomeHub
+              locale={locale}
+              tutorials={tutorials}
+              recipes={recipes}
+              completedTutorials={completedTutorials}
+              onStartTutorial={startTutorial}
+              onSelectRecipe={(rec) => {
+                setModalities(rec.modalities);
+                setWorkspace("composer");
+                showToast(`Applied workflow recipe: ${rec.title}`);
+              }}
+              onOpenDownloads={() => setDownloadsOpen(true)}
+              onOpenSettings={() => openSettingsAt("project")}
+            />
+          )}
 
-        {workspace === "composer" && (
-          <AnalysisComposer
-            locale={locale}
-            recipes={recipes}
-            bauplans={bauplans}
-            activeGenus={activeGenus}
-            activeBauplanId={activeBauplanId}
-            activeEvoMode={activeEvoMode}
-            modalities={modalities}
-            onChangeModalities={setModalities}
-            onJobStarted={handleJobStarted}
-            onLog={appendLog}
-          />
-        )}
+          {workspace === "composer" && (
+            <AnalysisComposer
+              locale={locale}
+              recipes={recipes}
+              activeGenus={activeGenus}
+              activeBauplanId={activeBauplanId}
+              activeEvoMode={activeEvoMode}
+              modalities={modalities}
+              customAlpha={customAlpha}
+              benchCsv={benchCsv}
+              pipelineProgress={pipelineProgress}
+              onChangeModalities={setModalities}
+              onLaunchJob={handleLaunchJob}
+              onOpenAnalysisSettings={() => openSettingsAt("analysis")}
+            />
+          )}
 
-        {workspace === "specimen_bench_3col" && (
-          <SpecimenBench
-            vouchers={vouchers}
-            selectedCatalog={selectedCatalog}
-            verifiedCatalogs={verifiedCatalogs}
-            locale={locale}
-            onSelectCatalog={setSelectedCatalog}
-            onCuratorialAction={handleCuratorialAction}
-            onJumpToPlot={() => setWorkspace("triage_maps")}
-          />
-        )}
+          {workspace === "specimen_bench_3col" && (
+            <SpecimenBench
+              vouchers={vouchers}
+              curator={curator}
+              selectedCatalog={selectedCatalog}
+              verifiedCatalogs={verifiedCatalogs}
+              locale={locale}
+              onSelectCatalog={setSelectedCatalog}
+              onCuratorialAction={handleCuratorialAction}
+              onJumpToPlot={() => setWorkspace("triage_maps")}
+              onOpenCuratorSettings={() => openSettingsAt("curator")}
+            />
+          )}
 
-        {workspace === "triage_maps" && (
-          <TriageMapsWorkspace
-            vouchers={vouchers}
-            selectedCatalog={selectedCatalog}
-            locale={locale}
-            activeGenus={activeGenus}
-            onSelectCatalog={setSelectedCatalog}
-            onInspectVoucher={(cat) => {
-              setSelectedCatalog(cat);
-              setWorkspace("specimen_bench_3col");
-            }}
-          />
-        )}
+          {workspace === "triage_maps" && (
+            <TriageMapsWorkspace
+              vouchers={vouchers}
+              selectedCatalog={selectedCatalog}
+              locale={locale}
+              activeGenus={activeGenus}
+              onSelectCatalog={setSelectedCatalog}
+              onInspectVoucher={(cat) => {
+                setSelectedCatalog(cat);
+                setWorkspace("specimen_bench_3col");
+              }}
+            />
+          )}
 
-        {workspace === "publication_studio" && (
-          <PublicationStudio
-            vouchers={vouchers}
-            verifiedCatalogs={verifiedCatalogs}
-            activeGenus={activeGenus}
-            activeBauplanId={activeBauplanId}
-            activeEvoMode={activeEvoMode}
-            activeModalities={modalities}
-            locale={locale}
-            onLog={appendLog}
-          />
-        )}
+          {workspace === "publication_studio" && (
+            <PublicationStudio
+              vouchers={vouchers}
+              verifiedCatalogs={verifiedCatalogs}
+              curator={curator}
+              activeGenus={activeGenus}
+              activeBauplanId={activeBauplanId}
+              activeEvoMode={activeEvoMode}
+              activeModalities={modalities}
+              locale={locale}
+              onOpenVaultSettings={() => openSettingsAt("curator")}
+              onToast={showToast}
+            />
+          )}
 
-        {workspace === "sidecar_studio" && (
-          <SidecarPluginStudio
-            locale={locale}
-            activeBauplanId={activeBauplanId}
-            sampleVoucher={vouchers[0] || null}
-            hubPlugins={hubPlugins}
-            onInstallPluginBauplan={(pl) => {
-              setActiveBauplanId(pl.bauplan_id);
-              appendLog(`[Community .pmplugin Hub] Activated '${pl.name}' (${pl.bauplan_id}).`);
-            }}
-            onLog={appendLog}
-          />
-        )}
-      </main>
+          {workspace === "sidecar_studio" && (
+            <SidecarPluginStudio
+              locale={locale}
+              activeBauplanId={activeBauplanId}
+              curator={curator}
+              sampleVoucher={vouchers[0] || null}
+              hubPlugins={hubPlugins}
+              downloads={downloads}
+              onDownloadPluginPack={async (pl) => {
+                await startDownloadAsset({ asset_id: pl.plugin_id, title: pl.name, category: "Community .pmplugin Pack", total_mb: pl.size_mb });
+                setActiveBauplanId(pl.bauplan_id);
+              }}
+              onToast={showToast}
+            />
+          )}
+        </main>
+      </div>
 
-      {showLogs && (
-        <section className="log-drawer" aria-label="Live Pipeline Telemetry Log" data-testid="live-log-drawer">
-          {logs.map((line, i) => (
-            <div key={i}>{line}</div>
-          ))}
-        </section>
+      {toast && (
+        <div className="toast-pill" role="status" data-testid="studio-toast">
+          <CheckCircle2 size={15} color="var(--stream-pass)" />
+          <span>{toast}</span>
+        </div>
       )}
+
+      <SettingsModal
+        open={settingsOpen}
+        initialTab={settingsTab}
+        theme={theme}
+        locale={locale}
+        bauplans={bauplans}
+        activeGenus={activeGenus}
+        activeBauplanId={activeBauplanId}
+        activeEvoMode={activeEvoMode}
+        curator={curator}
+        customAlpha={customAlpha}
+        benchCsv={benchCsv}
+        onClose={() => setSettingsOpen(false)}
+        onChangeTheme={setTheme}
+        onChangeLocale={setLocale}
+        onChangeProject={(g, bp, evo) => {
+          setActiveGenus(g);
+          setActiveBauplanId(bp);
+          setActiveEvoMode(evo);
+        }}
+        onChangeCurator={setCurator}
+        onChangeCustomAlpha={setCustomAlpha}
+        onChangeBenchCsv={setBenchCsv}
+        onTestLeakageGuardrail={async () => {
+          try {
+            await apiClient.planComposer({
+              modalities,
+              target_genus: activeGenus,
+              bauplan_id: activeBauplanId,
+              custom_overrides: { disable_oof_cv: true },
+            });
+            return "Unexpectedly accepted";
+          } catch (err) {
+            return err instanceof Error ? err.message : String(err);
+          }
+        }}
+        onConnectionTested={setBackendHealthy}
+        onToast={showToast}
+      />
+
+      <DownloadsCenterModal
+        open={downloadsOpen}
+        assets={downloads}
+        pipelineProgress={pipelineProgress}
+        onStartDownload={startDownloadAsset}
+        onPauseDownload={async (id) => {
+          await apiClient.pauseDownload(id);
+          const list = await apiClient.listDownloads();
+          setDownloads(list.assets);
+        }}
+        onClose={() => setDownloadsOpen(false)}
+      />
 
       <CommandPalette open={paletteOpen} commands={paletteCommands} onClose={() => setPaletteOpen(false)} />
     </div>

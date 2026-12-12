@@ -11,6 +11,7 @@ from typing import Any, Callable, Dict, List, Optional
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from scripts.core.bauplan_registry import list_bauplan_profiles, resolve_bauplan_profile
@@ -243,6 +244,9 @@ def create_plantmatics_app(
 
     app.include_router(curation_export_router)
     app.include_router(studio_tutorials_router)
+    tut_assets = PROJECT_ROOT / "gui" / "public" / "tutorial_assets"
+    if tut_assets.is_dir():
+        app.mount("/tutorial_assets", StaticFiles(directory=str(tut_assets)), name="tutorial_assets")
     return app
 
 

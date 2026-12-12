@@ -39,10 +39,19 @@ class TestPhase4StudioTutorialsAndPlugins(unittest.TestCase):
                 detail = client.get(f"/api/v2/tutorials/{tid}").json()
                 self.assertGreaterEqual(len(detail["vouchers"]), 15)
                 self.assertEqual(len(detail["coach_marks"]), 6)
-                self.assertTrue(detail["vouchers"][0]["sheet_image_uri"].startswith("data:image/svg+xml;base64,"))
+                img_uri = detail["vouchers"][0]["sheet_image_uri"]
+                self.assertTrue(img_uri.startswith("/tutorial_assets/") and img_uri.endswith(".webp"))
+                self.assertTrue((PROJECT_ROOT / "gui" / "public" / img_uri.lstrip("/")).is_file())
                 seed_res = client.post(f"/api/v2/tutorials/{tid}/seed-db")
                 self.assertEqual(seed_res.status_code, 200)
                 self.assertEqual(seed_res.json()["seeded_vouchers"], len(detail["vouchers"]))
+
+            dl_list = client.get("/api/v2/downloads").json()["assets"]
+            self.assertGreaterEqual(len(dl_list), 4)
+            dl_start = client.post("/api/v2/downloads/start", json={"asset_id": "global_tdwg_climate_index"}).json()
+            self.assertIn(dl_start["status"], ("downloading", "verifying", "installed"))
+            dl_pause = client.post("/api/v2/downloads/global_tdwg_climate_index/pause").json()
+            self.assertIn(dl_pause["status"], ("paused", "verifying", "installed"))
 
             conn = get_db_connection(db_p)
             try:

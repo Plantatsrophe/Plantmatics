@@ -1,0 +1,131 @@
+import {
+  BookOpen,
+  Compass,
+  Cpu,
+  DownloadCloud,
+  Layers,
+  Map as MapIcon,
+  Microscope,
+  Settings,
+  Sparkles,
+} from "lucide-react";
+import { tr } from "../i18n/translations";
+import type { DownloadAsset, LocaleCode, WorkspaceId } from "../types/plantmatics";
+
+interface AppSidebarProps {
+  workspace: WorkspaceId;
+  locale: LocaleCode;
+  activeGenus: string;
+  activeBauplan: string;
+  downloads: DownloadAsset[];
+  onSelectWorkspace: (ws: WorkspaceId) => void;
+  onOpenDownloads: () => void;
+  onOpenSettings: () => void;
+}
+
+export function AppSidebar(props: AppSidebarProps) {
+  const activeDls = props.downloads.filter((d) => d.status === "downloading" || d.status === "verifying");
+  const avgPct = activeDls.length
+    ? Math.round(activeDls.reduce((acc, d) => acc + d.pct, 0) / activeDls.length)
+    : 0;
+
+  const sections: Array<{
+    heading: string;
+    items: Array<{ id: WorkspaceId; label: string; icon: typeof Sparkles }>;
+  }> = [
+    {
+      heading: "Discover",
+      items: [{ id: "welcome_hub", label: tr(props.locale, "navWelcome"), icon: Sparkles }],
+    },
+    {
+      heading: "Workflow",
+      items: [
+        { id: "composer", label: tr(props.locale, "navComposer"), icon: Layers },
+        { id: "specimen_bench_3col", label: tr(props.locale, "navBench"), icon: Microscope },
+        { id: "triage_maps", label: tr(props.locale, "navTriage"), icon: MapIcon },
+      ],
+    },
+    {
+      heading: "Publish & Extend",
+      items: [
+        { id: "publication_studio", label: tr(props.locale, "navPublication"), icon: BookOpen },
+        { id: "sidecar_studio", label: tr(props.locale, "navSidecar"), icon: Cpu },
+      ],
+    },
+  ];
+
+  return (
+    <aside className="app-sidebar" aria-label="Workspace Presets">
+      <div className="sidebar-brand">
+        <div className="brand-mark">
+          <Compass size={18} color="var(--accent-botanical)" aria-hidden="true" />
+        </div>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontWeight: 700, fontSize: 14, letterSpacing: "-0.015em" }}>Plantmatics</div>
+          <div className="muted" style={{ fontSize: 11, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+            <span className="taxon-serif" data-testid="active-genus-badge">{props.activeGenus}</span> • Studio 2.0
+          </div>
+        </div>
+      </div>
+
+      <nav style={{ display: "flex", flexDirection: "column", gap: 14, flex: 1 }} aria-label="Primary Navigation">
+        {sections.map((sec) => (
+          <div key={sec.heading}>
+            <div className="sidebar-section-label">{sec.heading}</div>
+            <div className="sidebar-nav">
+              {sec.items.map((item) => {
+                const Icon = item.icon;
+                const active = props.workspace === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-testid={`nav-${item.id}`}
+                    className={`sidebar-item ${active ? "active" : ""}`}
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => props.onSelectWorkspace(item.id)}
+                  >
+                    <Icon size={16} aria-hidden="true" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </nav>
+
+      <div className="sidebar-footer">
+        <button
+          type="button"
+          className="sidebar-item"
+          data-testid="sidebar-downloads-btn"
+          onClick={props.onOpenDownloads}
+        >
+          <DownloadCloud size={16} color={activeDls.length ? "var(--accent-botanical)" : undefined} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}>
+              <span>Downloads</span>
+              {activeDls.length > 0 && <span className="mono-num" style={{ color: "var(--accent-botanical)" }}>{avgPct}%</span>}
+            </div>
+            {activeDls.length > 0 && (
+              <div className="progress-track" style={{ height: 4, marginTop: 4 }}>
+                <div className="progress-fill active" style={{ width: `${avgPct}%` }} />
+              </div>
+            )}
+          </div>
+        </button>
+
+        <button
+          type="button"
+          className="sidebar-item"
+          data-testid="sidebar-settings-btn"
+          onClick={props.onOpenSettings}
+        >
+          <Settings size={16} aria-hidden="true" />
+          <span>Settings</span>
+        </button>
+      </div>
+    </aside>
+  );
+}

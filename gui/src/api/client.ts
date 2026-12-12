@@ -3,6 +3,7 @@ import type {
   BauplanProfile,
   CommunityPlugin,
   ComposerPlanResponse,
+  DownloadAsset,
   GoalRecipe,
   SidecarAuditResult,
   TutorialCohort,
@@ -75,6 +76,18 @@ export class PlantmaticsApiClient {
     return this.req(`/api/v2/tutorials/${encodeURIComponent(id)}/seed-db`, { method: "POST", body: "{}" });
   }
 
+  listDownloads(): Promise<{ assets: DownloadAsset[] }> {
+    return this.req("/api/v2/downloads");
+  }
+
+  startDownload(payload: { asset_id: string; title?: string; category?: string; total_mb?: number }): Promise<DownloadAsset> {
+    return this.req("/api/v2/downloads/start", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  pauseDownload(assetId: string): Promise<DownloadAsset> {
+    return this.req(`/api/v2/downloads/${encodeURIComponent(assetId)}/pause`, { method: "POST", body: "{}" });
+  }
+
   planComposer(payload: Record<string, unknown>): Promise<ComposerPlanResponse> {
     return this.req("/api/v2/composer/plan", { method: "POST", body: JSON.stringify(payload) });
   }
@@ -130,7 +143,7 @@ export class PlantmaticsApiClient {
       try {
         onEvent(JSON.parse(String(msg.data)) as Record<string, unknown>);
       } catch {
-        onEvent({ type: "raw", message: String(msg.data) });
+        // swallow raw lines silently; no terminal displayed in GUI
       }
     };
     return ws;

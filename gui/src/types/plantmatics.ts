@@ -2,12 +2,40 @@ export type ThemeMode = "dark-hybrid" | "dark-full" | "light-archival";
 export type LocaleCode = "en" | "es" | "pt" | "fr";
 export type WorkspaceId =
   | "welcome_hub"
-  | "project_wizard"
   | "composer"
   | "specimen_bench_3col"
   | "triage_maps"
   | "publication_studio"
   | "sidecar_studio";
+
+export type SettingsTabId = "appearance" | "project" | "analysis" | "curator" | "compute";
+
+export interface CuratorProfile {
+  curatorName: string;
+  curatorOrcid: string;
+  vaultPassphrase: string;
+}
+
+export interface DownloadAsset {
+  asset_id: string;
+  title: string;
+  category: string;
+  total_mb: number;
+  downloaded_mb: number;
+  pct: number;
+  speed_mbps: number;
+  status: "available" | "downloading" | "verifying" | "paused" | "installed";
+  sha256_verified: boolean;
+}
+
+export interface PipelineProgressState {
+  active: boolean;
+  jobId: string;
+  pct: number;
+  stageLabel: string;
+  completed: boolean;
+  steps: Array<{ id: string; label: string; status: "pending" | "running" | "done" }>;
+}
 
 export interface BauplanProfile {
   bauplan_id: string;
@@ -123,6 +151,7 @@ export interface TutorialSummary {
   bauplan_id: string;
   evolutionary_mode: string;
   estimated_minutes: number;
+  cover_image_uri: string;
   n_vouchers: number;
   n_steps: number;
 }

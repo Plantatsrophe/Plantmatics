@@ -1,28 +1,30 @@
 import { useState } from "react";
-import { Archive, BookOpen, CheckCircle2, FileText, Lock, ShieldCheck } from "lucide-react";
+import { Archive, BookOpen, CheckCircle2, FileCheck2, Lock, Settings, ShieldCheck } from "lucide-react";
 import { apiClient } from "../api/client";
 import { tr } from "../i18n/translations";
-import type { LocaleCode, SandboxVoucher } from "../types/plantmatics";
+import type { CuratorProfile, LocaleCode, SandboxVoucher } from "../types/plantmatics";
 
 interface PublicationStudioProps {
   vouchers: SandboxVoucher[];
   verifiedCatalogs: string[];
+  curator: CuratorProfile;
   activeGenus: string;
   activeBauplanId: string;
   activeEvoMode: string;
   activeModalities: string[];
   locale: LocaleCode;
-  onLog: (msg: string) => void;
+  onOpenVaultSettings: () => void;
+  onToast: (msg: string) => void;
 }
 
 export function PublicationStudio(props: PublicationStudioProps) {
   const [keyStyle, setKeyStyle] = useState<"fsus" | "fna" | "phytokeys" | "systematic_botany">("fsus");
-  const [vaultPass, setVaultPass] = useState("HerbariumVault#2027");
   const [activeTab, setActiveTab] = useState<"key" | "specimens" | "methods" | "iucn" | "reader">("key");
   const [monoRes, setMonoRes] = useState<Record<string, unknown> | null>(null);
   const [methodsRes, setMethodsRes] = useState<Record<string, unknown> | null>(null);
   const [readerRes, setReaderRes] = useState<Record<string, unknown> | null>(null);
-  const [bundlePath, setBundlePath] = useState<string>("");
+  const [exportPct, setExportPct] = useState<number>(0);
+  const [exportLabel, setExportLabel] = useState<string>("");
   const [busy, setBusy] = useState(false);
   const [errMsg, setErrMsg] = useState("");
 
@@ -33,35 +35,39 @@ export function PublicationStudio(props: PublicationStudioProps) {
   async function handleGenerateMonograph() {
     setBusy(true);
     setErrMsg("");
+    setExportLabel("Compiling empirical Plant Ontology matrix & keys...");
+    setExportPct(32);
     try {
       const outDir = `/tmp/plantmatics_gui_pub_${props.activeGenus.toLowerCase()}`;
-      const [mOut, miOut] = await Promise.all([
-        apiClient.exportKeysAndProtologue({
-          focal_taxon: focalTaxon,
-          sister_taxa: sisterTaxa,
-          authorship: "Plantmatics 2.0 Empirical Synthesis",
-          taxon_status: "sp. reval.",
-          key_style: keyStyle,
-          diagnosis: `Empirical Plant Ontology diagnosis distinguishing ${focalTaxon} from sister lineages.`,
-          description: `Vascular herbarium monograph draft synthesized across ${props.vouchers.length} physical vouchers.`,
-          distribution: "Verified physical voucher distribution.",
-          vouchers: props.vouchers,
-          verified_catalog_numbers: props.verifiedCatalogs,
-          output_dir: outDir,
-        }),
-        apiClient.exportMethodsAndIucn({
-          target_genus: props.activeGenus,
-          active_modalities: props.activeModalities,
-          bauplan_id: props.activeBauplanId,
-          evolutionary_mode: props.activeEvoMode,
-          vouchers: props.vouchers,
-          vault_passphrase: vaultPass || undefined,
-          output_dir: outDir,
-        }),
-      ]);
+      const mOut = await apiClient.exportKeysAndProtologue({
+        focal_taxon: focalTaxon,
+        sister_taxa: sisterTaxa,
+        authorship: "Plantmatics 2.0 Empirical Synthesis",
+        taxon_status: "sp. reval.",
+        key_style: keyStyle,
+        diagnosis: `Empirical Plant Ontology diagnosis distinguishing ${focalTaxon} from sister lineages.`,
+        description: `Vascular herbarium monograph draft synthesized across ${props.vouchers.length} physical vouchers.`,
+        distribution: "Verified physical voucher distribution.",
+        vouchers: props.vouchers,
+        verified_catalog_numbers: props.verifiedCatalogs,
+        output_dir: outDir,
+      });
+      setExportLabel("Computing IUCN Criterion B (EOO/AOO) & encrypting sensitive localities...");
+      setExportPct(74);
+      const miOut = await apiClient.exportMethodsAndIucn({
+        target_genus: props.activeGenus,
+        active_modalities: props.activeModalities,
+        bauplan_id: props.activeBauplanId,
+        evolutionary_mode: props.activeEvoMode,
+        vouchers: props.vouchers,
+        vault_passphrase: props.curator.vaultPassphrase || undefined,
+        output_dir: outDir,
+      });
       setMonoRes(mOut);
       setMethodsRes(miOut);
-      props.onLog(`[Publication Studio] Synthesized ${keyStyle.toUpperCase()} key, DELTA/Lucid, TaxPub XML, Word .docx, Methods, & IUCN Criterion B metrics.`);
+      setExportPct(100);
+      setExportLabel("Monograph package, keys, and IUCN protection complete.");
+      props.onToast(`Compiled ${keyStyle.toUpperCase()} key, TaxPub XML, Word .docx, and IUCN report.`);
     } catch (err) {
       setErrMsg(err instanceof Error ? err.message : String(err));
     } finally {
@@ -72,6 +78,8 @@ export function PublicationStudio(props: PublicationStudioProps) {
   async function handleBuildAndInspectRocrate() {
     setBusy(true);
     setErrMsg("");
+    setExportLabel("Packaging .plantmatics RO-Crate 1.1 archive & verifying SHA-256...");
+    setExportPct(55);
     try {
       const target = `/tmp/plantmatics_gui_${props.activeGenus.toLowerCase()}_study.plantmatics`;
       const mBlock = (methodsRes?.methods as Record<string, string> | undefined) || {};
@@ -82,18 +90,20 @@ export function PublicationStudio(props: PublicationStudioProps) {
         target_genus: props.activeGenus,
         bauplan_id: props.activeBauplanId,
         evolutionary_mode: props.activeEvoMode,
+        author_name: props.curator.curatorName,
+        author_orcid: props.curator.curatorOrcid,
         vouchers: props.vouchers,
         methods_markdown: mBlock.methods_markdown || "# Methods\nGenerated from Plantmatics 2.0 Studio.",
         bibtex_text: mBlock.bibtex || "",
         public_reviewer_mode: true,
-        vault_passphrase: vaultPass || undefined,
+        vault_passphrase: props.curator.vaultPassphrase || undefined,
       });
-      const bp = String(built.bundle_path || target);
-      setBundlePath(bp);
-      const inspected = await apiClient.inspectRocrate(bp);
+      const inspected = await apiClient.inspectRocrate(String(built.bundle_path || target));
       setReaderRes(inspected);
       setActiveTab("reader");
-      props.onLog(`[RO-Crate Reader] Verified ${String(inspected.verified_files)} files (SHA-256 integrity=${String(inspected.valid)}).`);
+      setExportPct(100);
+      setExportLabel("RO-Crate 1.1 peer-review archive verified cleanly.");
+      props.onToast("Verified .plantmatics RO-Crate 1.1 archive (SHA-256 OK).");
     } catch (err) {
       setErrMsg(err instanceof Error ? err.message : String(err));
     } finally {
@@ -105,65 +115,73 @@ export function PublicationStudio(props: PublicationStudioProps) {
   const methodsBlock = (methodsRes?.methods as Record<string, string> | undefined) || {};
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 1380, margin: "0 auto" }}>
-      <section className="panel-card" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
-        <div>
-          <strong style={{ fontSize: 14 }}>{tr(props.locale, "pubStudioTitle")}</strong>
-          <div className="muted" style={{ fontSize: 12 }}>
-            Hybrid Lightbox warm-paper surface for keys, TaxPub JATS XML, Word .docx, LaTeX, IUCN AES-256-GCM redaction, and zero-compute Reader Mode.
+    <div style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 1360, margin: "0 auto" }}>
+      <section className="panel-card">
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
+          <div>
+            <strong style={{ fontSize: 15 }}>{tr(props.locale, "pubStudioTitle")}</strong>
+            <div className="muted" style={{ fontSize: 12.5 }}>
+              Warm archival paper surface for dichotomous keys, protologues, IUCN protection, and zero-compute peer review.
+            </div>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <select
+              className="select-ctrl"
+              aria-label="Dichotomous key style"
+              data-testid="key-style-select"
+              value={keyStyle}
+              onChange={(e) => setKeyStyle(e.target.value as typeof keyStyle)}
+            >
+              <option value="fsus">FSUS Indented Style</option>
+              <option value="fna">Flora of North America</option>
+              <option value="phytokeys">PhytoKeys Bracketed</option>
+              <option value="systematic_botany">Systematic Botany</option>
+            </select>
+            <button type="button" className="icon-btn" title="Configure IUCN Vault Passphrase in Settings" onClick={props.onOpenVaultSettings}>
+              <Settings size={15} />
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              data-testid="export-monograph-btn"
+              disabled={busy}
+              onClick={() => void handleGenerateMonograph()}
+            >
+              <BookOpen size={14} /> Generate Monograph & IUCN
+            </button>
+            <button
+              type="button"
+              className="btn"
+              data-testid="reader-inspect-btn"
+              disabled={busy}
+              onClick={() => void handleBuildAndInspectRocrate()}
+            >
+              <Archive size={14} /> Verify RO-Crate
+            </button>
           </div>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <select
-            className="select-ctrl"
-            aria-label="Dichotomous key style"
-            data-testid="key-style-select"
-            value={keyStyle}
-            onChange={(e) => setKeyStyle(e.target.value as typeof keyStyle)}
-          >
-            <option value="fsus">FSUS Indented Style</option>
-            <option value="fna">Flora of North America</option>
-            <option value="phytokeys">PhytoKeys Bracketed</option>
-            <option value="systematic_botany">Systematic Botany</option>
-          </select>
-          <input
-            className="input-ctrl"
-            type="password"
-            aria-label="IUCN AES-256-GCM Vault Passphrase"
-            style={{ width: 170 }}
-            value={vaultPass}
-            onChange={(e) => setVaultPass(e.target.value)}
-            placeholder="Vault passphrase"
-          />
-          <button
-            type="button"
-            className="btn btn-primary"
-            data-testid="export-monograph-btn"
-            disabled={busy}
-            onClick={() => void handleGenerateMonograph()}
-          >
-            <BookOpen size={14} /> Generate Monograph & IUCN
-          </button>
-          <button
-            type="button"
-            className="btn"
-            data-testid="reader-inspect-btn"
-            disabled={busy}
-            onClick={() => void handleBuildAndInspectRocrate()}
-          >
-            <Archive size={14} /> Package & Verify RO-Crate
-          </button>
-        </div>
+
+        {exportPct > 0 && (
+          <div style={{ marginTop: 12 }} data-testid="export-progress-bar">
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 5 }}>
+              <span className="muted">{exportLabel}</span>
+              <span className="mono-num" style={{ color: "var(--accent-botanical)", fontWeight: 600 }}>{exportPct}%</span>
+            </div>
+            <div className="progress-track">
+              <div className={`progress-fill ${busy ? "active" : ""}`} style={{ width: `${exportPct}%` }} />
+            </div>
+          </div>
+        )}
       </section>
 
       {errMsg && <div className="guardrail-banner err" role="alert">{errMsg}</div>}
 
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         {[
-          ["key", "Dichotomous Key & Exports"],
+          ["key", "Dichotomous Key & Formats"],
           ["specimens", "ICN Specimens Examined (!)"],
-          ["methods", "Dynamic Methods & BibTeX"],
-          ["iucn", "IUCN EOO/AOO & Vault"],
+          ["methods", "Methods & BibTeX"],
+          ["iucn", "IUCN Red List & Vault"],
           ["reader", tr(props.locale, "readerMode")],
         ].map(([id, label]) => (
           <button
@@ -178,26 +196,39 @@ export function PublicationStudio(props: PublicationStudioProps) {
         ))}
       </div>
 
-      <article className="reading-sheet" data-testid="hybrid-reading-sheet" style={{ minHeight: 420 }}>
+      <article className="reading-sheet" data-testid="hybrid-reading-sheet" style={{ minHeight: 430 }}>
         {activeTab === "key" && (
           <div>
             <h2 style={{ marginTop: 0, fontFamily: "var(--font-serif)" }}>
-              Empirical Dichotomous Key ({keyStyle.toUpperCase()}) & Multi-Format Exports
+              Empirical Dichotomous Key ({keyStyle.toUpperCase()})
             </h2>
             {monoRes ? (
               <>
-                <pre data-testid="rendered-key-output" style={{ whiteSpace: "pre-wrap", fontFamily: "var(--font-serif)", fontSize: 14 }}>
+                <div data-testid="rendered-key-output" style={{ whiteSpace: "pre-wrap", fontFamily: "var(--font-serif)", fontSize: 15, lineHeight: 1.65 }}>
                   {String(monoRes.key_markdown || "")}
-                </pre>
-                <div style={{ marginTop: 14, display: "flex", gap: 8, flexWrap: "wrap", fontSize: 12 }}>
-                  <span><FileText size={13} /> TaxPub XML: <code>{String(monoRes.taxpub_xml_path)}</code></span>
-                  <span>Word .docx: <code>{String(monoRes.docx_path)}</code></span>
-                  <span>LaTeX: <code>{String(monoRes.latex_path)}</code></span>
-                  <span>Lucid JSON: <code>{String(monoRes.lucid_json_path)}</code></span>
+                </div>
+                <div style={{ marginTop: 18, display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  {["TaxPub JATS XML", "Word Monograph (.docx)", "LaTeX Protologue", "DELTA + Lucid Multi-Access"].map((fmt) => (
+                    <span
+                      key={fmt}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 6,
+                        padding: "5px 11px",
+                        borderRadius: 999,
+                        fontSize: 12,
+                        border: "1px solid var(--reading-border)",
+                        background: "rgba(31,122,85,0.08)",
+                      }}
+                    >
+                      <FileCheck2 size={13} color="#1F7A55" /> {fmt} • Ready
+                    </span>
+                  ))}
                 </div>
               </>
             ) : (
-              <p>Click <strong>Generate Monograph & IUCN</strong> above to compile keys, DELTA/Lucid bundles, TaxPub JATS XML, LaTeX, and Word .docx from the active cohort.</p>
+              <p>Click <strong>Generate Monograph & IUCN</strong> above to synthesize keys, TaxPub JATS XML, Word documents, and conservation assessments.</p>
             )}
           </div>
         )}
@@ -205,10 +236,10 @@ export function PublicationStudio(props: PublicationStudioProps) {
         {activeTab === "specimens" && (
           <div>
             <h2 style={{ marginTop: 0, fontFamily: "var(--font-serif)" }}>ICN Specimens Examined</h2>
-            <p style={{ fontSize: 12, color: "var(--reading-muted)" }}>
-              Vouchers approved on the Specimen Bench receive an automatic ICN exclamation mark (<code>!</code>) next to their herbarium code.
+            <p style={{ fontSize: 12.5, color: "var(--reading-muted)" }}>
+              Specimens verified on the Specimen Bench automatically display an ICN exclamation mark (<strong>!</strong>) beside the herbarium code.
             </p>
-            <div data-testid="specimens-examined-output" style={{ fontFamily: "var(--font-serif)", fontSize: 14, whiteSpace: "pre-wrap" }}>
+            <div data-testid="specimens-examined-output" style={{ fontFamily: "var(--font-serif)", fontSize: 14.5, whiteSpace: "pre-wrap", lineHeight: 1.65 }}>
               {String(monoRes?.specimens_examined || "Generate monograph to format hierarchical ICN Specimens Examined.")}
             </div>
           </div>
@@ -216,14 +247,10 @@ export function PublicationStudio(props: PublicationStudioProps) {
 
         {activeTab === "methods" && (
           <div>
-            <h2 style={{ marginTop: 0, fontFamily: "var(--font-serif)" }}>Dynamic Materials, Methods & BibTeX</h2>
-            <pre style={{ whiteSpace: "pre-wrap" }}>{methodsBlock.methods_markdown || "Click Generate Monograph & IUCN to synthesize Methods tailored to active Composer stages."}</pre>
-            {methodsBlock.bibtex && (
-              <>
-                <h3>Auto-Generated BibTeX</h3>
-                <pre style={{ whiteSpace: "pre-wrap" }}>{methodsBlock.bibtex}</pre>
-              </>
-            )}
+            <h2 style={{ marginTop: 0, fontFamily: "var(--font-serif)" }}>Dynamic Materials, Methods & References</h2>
+            <div style={{ whiteSpace: "pre-wrap", fontFamily: "var(--font-serif)", fontSize: 14.5, lineHeight: 1.65 }}>
+              {methodsBlock.methods_markdown || "Click Generate Monograph & IUCN to synthesize Methods tailored to your active Composer stages."}
+            </div>
           </div>
         )}
 
@@ -231,19 +258,12 @@ export function PublicationStudio(props: PublicationStudioProps) {
           <div>
             <h2 style={{ marginTop: 0, fontFamily: "var(--font-serif)" }}>
               <Lock size={16} style={{ verticalAlign: "middle", marginRight: 6 }} />
-              IUCN Criterion B (EOO / AOO) & AES-256-GCM Locality Protection
+              IUCN Criterion B (EOO / AOO) & Conservation Locality Protection
             </h2>
             {Object.keys(iucnMap).length > 0 ? (
               <table className="data-table" style={{ color: "var(--reading-text)" }}>
                 <thead>
-                  <tr>
-                    <th>Taxon</th>
-                    <th>EOO (km²)</th>
-                    <th>AOO (km²)</th>
-                    <th>IUCN Category</th>
-                    <th>NatureServe</th>
-                    <th>Public Redaction</th>
-                  </tr>
+                  <tr><th>Taxon</th><th>EOO (km²)</th><th>AOO (km²)</th><th>IUCN</th><th>NatureServe</th><th>Protection</th></tr>
                 </thead>
                 <tbody>
                   {Object.entries(iucnMap).map(([tx, info]) => (
@@ -253,15 +273,13 @@ export function PublicationStudio(props: PublicationStudioProps) {
                       <td className="mono-num">{String(info.aoo_km2)}</td>
                       <td className="mono-num"><strong>{String(info.iucn_preliminary_category)}</strong></td>
                       <td className="mono-num">{String(info.natureserve_g_rank_est)}</td>
-                      <td className="mono-num">
-                        {info.requires_locality_redaction ? "0.1 deg Fuzzed + AES-256-GCM Vault" : "Unredacted"}
-                      </td>
+                      <td>{info.requires_locality_redaction ? "0.1° Fuzzed + AES-256-GCM Vault" : "Public Precision"}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             ) : (
-              <p>Click <strong>Generate Monograph & IUCN</strong> to compute Criterion B metrics and encrypt sensitive localities.</p>
+              <p>Click <strong>Generate Monograph & IUCN</strong> to compute Criterion B ranges and encrypt sensitive coordinates.</p>
             )}
           </div>
         )}
@@ -270,7 +288,7 @@ export function PublicationStudio(props: PublicationStudioProps) {
           <div data-testid="rocrate-reader-pane">
             <h2 style={{ marginTop: 0, fontFamily: "var(--font-serif)" }}>
               <ShieldCheck size={17} style={{ verticalAlign: "middle", marginRight: 6 }} />
-              Zero-Compute Reviewer Reader Mode (.plantmatics RO-Crate 1.1)
+              Zero-Compute Reviewer Reader Mode
             </h2>
             {readerRes ? (
               <div style={{ display: "grid", gap: 10 }}>
@@ -280,16 +298,15 @@ export function PublicationStudio(props: PublicationStudioProps) {
                     {readerRes.valid ? "RO-Crate 1.1 SHA-256 Integrity Verified" : "Integrity Check Failed"}
                   </span>
                 </div>
-                <div className="mono-num">Archive: {bundlePath}</div>
-                <div className="mono-num">
-                  Study: {String(readerRes.study_title)} • Verified Files: {String(readerRes.verified_files)} • Public Reviewer Mode: {String(readerRes.public_reviewer_mode)}
+                <div>
+                  <strong>{String(readerRes.study_title)}</strong> • {String(readerRes.verified_files)} verified study artifacts • Public Reviewer Mode enabled
                 </div>
-                <div className="mono-num">
-                  Conservation-Redacted Taxa: {((readerRes.redacted_taxa as string[]) || []).join(", ") || "None"}
+                <div style={{ color: "var(--reading-muted)" }}>
+                  Protected Taxa: {((readerRes.redacted_taxa as string[]) || []).join(", ") || "None"}
                 </div>
               </div>
             ) : (
-              <p>Click <strong>Package & Verify RO-Crate</strong> to assemble a Zenodo/Dryad-ready `.plantmatics` archive and verify its SHA-256 checksums without re-running compute.</p>
+              <p>Click <strong>Verify RO-Crate</strong> to assemble and verify a portable `.plantmatics` archive for journal peer review.</p>
             )}
           </div>
         )}

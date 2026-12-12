@@ -1,15 +1,17 @@
 import { useState } from "react";
-import { AlertTriangle, Check, CheckCircle2, Circle, ExternalLink, HelpCircle, Info, Shield } from "lucide-react";
+import { AlertTriangle, Check, CheckCircle2, Circle, ExternalLink, HelpCircle, Info, Settings, Shield } from "lucide-react";
 import { tr } from "../i18n/translations";
-import type { EvidencePill, LocaleCode, SandboxVoucher } from "../types/plantmatics";
+import type { CuratorProfile, EvidencePill, LocaleCode, SandboxVoucher } from "../types/plantmatics";
 
 interface EvidenceInspectorProps {
   voucher: SandboxVoucher;
+  curator: CuratorProfile;
   locale: LocaleCode;
   verifiedCatalogs: string[];
-  onApprove: (curator: string, orcid: string, rationale: string) => Promise<void>;
-  onReassign: (newTaxon: string, curator: string, orcid: string, rationale: string) => Promise<void>;
+  onApprove: (rationale: string) => Promise<void>;
+  onReassign: (newTaxon: string, rationale: string) => Promise<void>;
   onJumpToPlot: () => void;
+  onOpenCuratorSettings: () => void;
 }
 
 function PillIcon({ status }: { status: EvidencePill["status"] }) {
@@ -22,34 +24,32 @@ function PillIcon({ status }: { status: EvidencePill["status"] }) {
 
 export function EvidenceInspector(props: EvidenceInspectorProps) {
   const [activeStream, setActiveStream] = useState<string>("Morph");
-  const [curator, setCurator] = useState("Brandon Fuller");
-  const [orcid, setOrcid] = useState("0000-0002-1234-5678");
-  const [rationale, setRationale] = useState("Verified diagnostic leaf/reproductive morphology on lightbox.");
+  const [rationale, setRationale] = useState("Verified diagnostic foliar and reproductive traits on sheet lightbox.");
   const [actionMsg, setActionMsg] = useState("");
 
   const activePill = props.voucher.pills.find((p) => p.stream === activeStream) || props.voucher.pills[0];
   const isVerified = props.verifiedCatalogs.includes(props.voucher.catalogNumber);
 
   async function doApprove() {
-    await props.onApprove(curator, orcid, rationale);
-    setActionMsg(`Approved & stamped (!) in ORCID ledger for ${props.voucher.catalogNumber}.`);
+    await props.onApprove(rationale);
+    setActionMsg(`Approved & verified (${props.voucher.institutionCode}!) for ${props.voucher.catalogNumber}.`);
   }
 
   async function doReassign() {
     const target = props.voucher.recommended_taxon || props.voucher.species_standardized;
-    await props.onReassign(target, curator, orcid, rationale);
-    setActionMsg(`Reassigned ${props.voucher.catalogNumber} -> ${target} (ORCID ledger saved).`);
+    await props.onReassign(target, rationale);
+    setActionMsg(`Reassigned ${props.voucher.catalogNumber} to ${target}.`);
   }
 
   return (
     <aside
       className="panel-card"
       aria-label={tr(props.locale, "benchInspector")}
-      style={{ display: "flex", flexDirection: "column", gap: 11, overflowY: "auto" }}
+      style={{ display: "flex", flexDirection: "column", gap: 13, overflowY: "auto" }}
     >
       <div>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-          <span className="mono-num muted" style={{ fontSize: 11 }}>
+          <span className="mono-num muted" style={{ fontSize: 11.5, fontWeight: 600 }}>
             {props.voucher.catalogNumber} ({props.voucher.institutionCode}{isVerified ? "!" : ""})
           </span>
           <span
@@ -59,24 +59,27 @@ export function EvidenceInspector(props: EvidenceInspectorProps) {
               color: props.voucher.is_type_specimen ? "var(--accent-type-gold)" : "var(--text-primary)",
             }}
           >
-            <Shield size={11} /> {props.voucher.determiner_tier}
+            <Shield size={11} /> {props.voucher.determiner_tier.replace(/_/g, " ")}
           </span>
         </div>
 
-        <h2 className="taxon-serif" style={{ margin: "4px 0 2px", fontSize: 18 }} data-testid="inspector-taxon-name">
+        <h2 className="taxon-serif" style={{ margin: "6px 0 3px", fontSize: 20 }} data-testid="inspector-taxon-name">
           {props.voucher.species_standardized}
         </h2>
-        <div className="muted" style={{ fontSize: 12 }}>
-          {props.voucher.recordedBy} #{props.voucher.recordNumber} • {props.voucher.eventDate} • {props.voucher.county} Co., {props.voucher.stateProvince}
+        <div className="muted" style={{ fontSize: 12.5 }}>
+          {props.voucher.recordedBy} #{props.voucher.recordNumber} • {props.voucher.eventDate}
         </div>
-        <div className="mono-num muted" style={{ fontSize: 11 }}>
-          {props.voucher.decimalLatitude.toFixed(4)}, {props.voucher.decimalLongitude.toFixed(4)} • Triage: {props.voucher.triage_status}
+        <div className="muted" style={{ fontSize: 12 }}>
+          {props.voucher.county ? `${props.voucher.county}, ` : ""}{props.voucher.stateProvince} •{" "}
+          <span className="mono-num">
+            {props.voucher.decimalLatitude.toFixed(3)}, {props.voucher.decimalLongitude.toFixed(3)}
+          </span>
         </div>
       </div>
 
       <div>
-        <div style={{ fontSize: 11.5, fontWeight: 600, marginBottom: 6 }}>
-          5-Stream Evidence Pill Strip ({tr(props.locale, "whyVerdict")})
+        <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 7 }}>
+          5-Stream Evidence ({tr(props.locale, "whyVerdict")})
         </div>
         <div className="pill-strip" data-testid="evidence-pills">
           {props.voucher.pills.map((pill) => (
@@ -99,32 +102,41 @@ export function EvidenceInspector(props: EvidenceInspectorProps) {
         <div
           className="panel-card"
           data-testid="why-verdict-drawer"
-          style={{ background: "var(--bg-canvas)", borderLeft: `3px solid ${activePill.color}`, padding: 10 }}
+          style={{ background: "var(--bg-canvas)", borderLeft: `3px solid ${activePill.color}`, padding: 12, boxShadow: "none" }}
         >
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-            <strong style={{ fontSize: 12.5 }}>{activePill.stream}: {activePill.metric_label}</strong>
+            <strong style={{ fontSize: 12.5 }}>{activePill.stream} • {activePill.metric_label}</strong>
             <span className="mono-num" style={{ color: activePill.color, fontWeight: 700 }}>
               {activePill.metric_value}
             </span>
           </div>
-          <div className="mono-num muted" style={{ fontSize: 11, marginBottom: 6 }}>
-            Cutoff: {activePill.cutoff}
-          </div>
-          <p style={{ margin: "0 0 8px", fontSize: 12 }}>{activePill.explanation}</p>
+          <div className="muted" style={{ fontSize: 11, marginBottom: 6 }}>Reference Cutoff: {activePill.cutoff}</div>
+          <p style={{ margin: "0 0 10px", fontSize: 12.5 }}>{activePill.explanation}</p>
           <button type="button" className="btn" data-testid="jump-to-plot-btn" onClick={props.onJumpToPlot}>
-            <ExternalLink size={12} /> Jump to Linked Plot ({activePill.target_plate})
+            <ExternalLink size={13} /> View in Morphospace & Map
           </button>
         </div>
       )}
 
-      <div className="panel-card" style={{ background: "var(--bg-canvas)", display: "grid", gap: 7, padding: 10 }}>
-        <strong style={{ fontSize: 12 }}>ORCID Curatorial Decision Ledger</strong>
-        <div className="grid-2" style={{ gap: 6 }}>
-          <input className="input-ctrl" aria-label="Curator name" value={curator} onChange={(e) => setCurator(e.target.value)} />
-          <input className="input-ctrl mono-num" aria-label="Curator ORCID" value={orcid} onChange={(e) => setOrcid(e.target.value)} />
+      <div className="panel-card" style={{ background: "var(--bg-canvas)", display: "grid", gap: 9, padding: 12, boxShadow: "none" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <strong style={{ fontSize: 12.5 }}>Curatorial Decision</strong>
+          <button
+            type="button"
+            className="chip"
+            title="Edit Curator Name and ORCID in Settings"
+            onClick={props.onOpenCuratorSettings}
+          >
+            <Settings size={11} /> {props.curator.curatorName}
+          </button>
         </div>
-        <input className="input-ctrl" aria-label="Curatorial rationale" value={rationale} onChange={(e) => setRationale(e.target.value)} />
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        <input
+          className="input-ctrl"
+          aria-label="Curatorial note"
+          value={rationale}
+          onChange={(e) => setRationale(e.target.value)}
+        />
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button
             type="button"
             className="btn btn-primary"
@@ -132,7 +144,7 @@ export function EvidenceInspector(props: EvidenceInspectorProps) {
             style={{ flex: 1 }}
             onClick={() => void doApprove()}
           >
-            <CheckCircle2 size={13} /> {tr(props.locale, "approveAction")}
+            <CheckCircle2 size={14} /> {tr(props.locale, "approveAction")}
           </button>
           <button
             type="button"
@@ -145,7 +157,7 @@ export function EvidenceInspector(props: EvidenceInspectorProps) {
           </button>
         </div>
         {actionMsg && (
-          <div className="mono-num" data-testid="curation-status-msg" style={{ fontSize: 11, color: "var(--stream-pass)" }}>
+          <div data-testid="curation-status-msg" style={{ fontSize: 12, color: "var(--stream-pass)", fontWeight: 500 }}>
             {actionMsg}
           </div>
         )}

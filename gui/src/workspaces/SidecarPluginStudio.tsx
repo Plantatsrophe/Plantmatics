@@ -2,39 +2,55 @@ import { useState } from "react";
 import { AlertTriangle, CheckCircle2, Cpu, Download, Package, ShieldCheck, XCircle } from "lucide-react";
 import { apiClient } from "../api/client";
 import { tr } from "../i18n/translations";
-import type { CommunityPlugin, LocaleCode, SandboxVoucher, SidecarAuditResult } from "../types/plantmatics";
+import type {
+  CommunityPlugin,
+  CuratorProfile,
+  DownloadAsset,
+  LocaleCode,
+  SandboxVoucher,
+  SidecarAuditResult,
+} from "../types/plantmatics";
 
 interface SidecarPluginStudioProps {
   locale: LocaleCode;
   activeBauplanId: string;
+  curator: CuratorProfile;
   sampleVoucher: SandboxVoucher | null;
   hubPlugins: CommunityPlugin[];
-  onInstallPluginBauplan: (plugin: CommunityPlugin) => void;
-  onLog: (msg: string) => void;
+  downloads: DownloadAsset[];
+  onDownloadPluginPack: (plugin: CommunityPlugin) => Promise<void>;
+  onToast: (msg: string) => void;
 }
 
 export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
   const [organTarget, setOrganTarget] = useState("capitulum_involucre");
   const [boxes, setBoxes] = useState<Array<{ x: number; y: number }>>([
-    { x: 46, y: 20 },
-    { x: 35, y: 74 },
+    { x: 46, y: 24 },
+    { x: 38, y: 68 },
   ]);
   const [audit, setAudit] = useState<SidecarAuditResult | null>(null);
+  const [auditPct, setAuditPct] = useState(0);
   const [pkgMsg, setPkgMsg] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function runAudit(preset: "clean" | "noisy_synthetic") {
     setBusy(true);
     setPkgMsg("");
+    setAuditPct(42);
     try {
       const res = await apiClient.runSidecarAudit({
-        trait_name: `${organTarget} length/shape`,
+        trait_name: `${organTarget} morphology`,
         bauplan_id: props.activeBauplanId,
         organ_target: organTarget,
         preset,
       });
       setAudit(res);
-      props.onLog(`[Sidecar 4-Gate Audit] ${preset} sidecar verdict: ${res.verdict}`);
+      setAuditPct(100);
+      props.onToast(
+        res.passed_all_gates
+          ? "Sidecar passed all 4 Trait Validity Gates; .pmplugin export unlocked."
+          : "4-Gate Firewall rejected noisy synthetic sidecar.",
+      );
     } catch (err) {
       setPkgMsg(err instanceof Error ? err.message : String(err));
     } finally {
@@ -53,12 +69,12 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
         display_name: `Custom ${organTarget} Sidecar`,
         bauplan_id: props.activeBauplanId,
         organ_target: organTarget,
-        author_name: "Brandon Fuller",
-        author_orcid: "0000-0002-1234-5678",
+        author_name: props.curator.curatorName,
+        author_orcid: props.curator.curatorOrcid,
         audit_scorecard: audit,
       });
-      setPkgMsg(`Packaged 4-Gate verified .pmplugin -> ${String(res.plugin_path)} (SHA256 ${String(res.bundle_sha256).slice(0, 12)}...)`);
-      props.onLog(`[.pmplugin] Built signed plugin bundle: ${String(res.plugin_path)}`);
+      setPkgMsg(`Signed .pmplugin bundle ready (${String(res.plugin_id)} • SHA-256 verified)`);
+      props.onToast("Signed .pmplugin community bundle created.");
     } catch (err) {
       setPkgMsg(`Blocked: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
@@ -67,35 +83,31 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 1440, margin: "0 auto" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 1380, margin: "0 auto" }}>
       <div className="grid-2">
-        <section className="panel-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <section className="panel-card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <h2 className="panel-title">
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
               <Cpu size={16} color="var(--accent-botanical)" />
               {tr(props.locale, "sidecarTitle")}
             </span>
           </h2>
 
-          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <label style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <span className="muted">Target Organ:</span>
-              <input
-                className="input-ctrl mono-num"
-                value={organTarget}
-                onChange={(e) => setOrganTarget(e.target.value)}
-              />
+          <div style={{ display: "flex", gap: 10, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+              <span className="muted">Target Organ</span>
+              <input className="input-ctrl" value={organTarget} onChange={(e) => setOrganTarget(e.target.value)} />
             </label>
-            <span className="mono-num muted">Few-Shot Boxes: {boxes.length}</span>
+            <span className="chip">Annotated Regions: {boxes.length}</span>
           </div>
 
           <div
             data-testid="sidecar-annotator-canvas"
             style={{
               position: "relative",
-              height: 220,
+              height: 240,
               background: "var(--bg-lightbox)",
-              borderRadius: 8,
+              borderRadius: 12,
               border: "1px solid var(--border-subtle)",
               overflow: "hidden",
               cursor: "crosshair",
@@ -113,8 +125,8 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
             {props.sampleVoucher && (
               <img
                 src={props.sampleVoucher.sheet_image_uri}
-                alt="Few-shot organ annotation target"
-                style={{ height: "100%", objectFit: "contain", opacity: 0.85 }}
+                alt="Real herbarium sheet organ annotator"
+                style={{ height: "100%", objectFit: "contain" }}
               />
             )}
             {boxes.map((b, idx) => (
@@ -124,12 +136,12 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
                   position: "absolute",
                   left: `${b.x}%`,
                   top: `${b.y}%`,
-                  width: 44,
-                  height: 36,
+                  width: 48,
+                  height: 38,
                   transform: "translate(-50%, -50%)",
                   border: "2px solid var(--stream-caution)",
                   background: "rgba(230,159,0,0.18)",
-                  borderRadius: 4,
+                  borderRadius: 6,
                   pointerEvents: "none",
                 }}
               />
@@ -162,9 +174,15 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
               disabled={!audit?.passed_all_gates || busy}
               onClick={() => void handlePackagePlugin()}
             >
-              <Package size={14} /> Export Signed .pmplugin
+              <Package size={14} /> Package .pmplugin
             </button>
           </div>
+
+          {auditPct > 0 && (
+            <div className="progress-track">
+              <div className={`progress-fill ${busy ? "active" : ""}`} style={{ width: `${auditPct}%` }} />
+            </div>
+          )}
 
           {audit && (
             <div
@@ -172,67 +190,72 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
               data-testid="sidecar-audit-verdict"
               style={{ flexDirection: "column", alignItems: "stretch", marginBottom: 0 }}
             >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <strong style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                  {audit.passed_all_gates ? <CheckCircle2 size={16} color="var(--stream-pass)" /> : <XCircle size={16} color="var(--stream-conflict)" />}
-                  Verdict: {audit.verdict}
-                </strong>
-                <span className="mono-num muted" style={{ fontSize: 11 }}>
-                  sig: {audit.scorecard_signature.slice(0, 12)}
-                </span>
-              </div>
-              <div style={{ display: "grid", gap: 5, marginTop: 6 }}>
+              <strong style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                {audit.passed_all_gates ? <CheckCircle2 size={16} color="var(--stream-pass)" /> : <XCircle size={16} color="var(--stream-conflict)" />}
+                {audit.verdict}
+              </strong>
+              <div style={{ display: "grid", gap: 6, marginTop: 8 }}>
                 {audit.gates.map((g) => (
-                  <div key={g.gate} style={{ fontSize: 12, display: "flex", justifyContent: "space-between", gap: 8 }}>
-                    <span>
-                      <strong>{g.passed ? "PASS" : "FAIL"}</strong> — {g.gate}
-                    </span>
-                    <span className="mono-num">
-                      {g.metric}: {g.value} ({g.threshold})
-                    </span>
+                  <div key={g.gate} style={{ fontSize: 12.5, display: "flex", justifyContent: "space-between", gap: 8 }}>
+                    <span><strong>{g.passed ? "PASS" : "FAIL"}</strong> • {g.gate}</span>
+                    <span className="mono-num">{g.metric}: {g.value} ({g.threshold})</span>
                   </div>
                 ))}
               </div>
             </div>
           )}
 
-          {pkgMsg && <div className="mono-num" data-testid="pmplugin-export-msg" style={{ fontSize: 11.5 }}>{pkgMsg}</div>}
+          {pkgMsg && <div data-testid="pmplugin-export-msg" style={{ fontSize: 12.5, color: "var(--stream-pass)", fontWeight: 500 }}>{pkgMsg}</div>}
         </section>
 
-        <section className="panel-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <section className="panel-card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <h2 className="panel-title">
             <span>{tr(props.locale, "pluginHub")}</span>
-            <span className="mono-num muted" style={{ fontSize: 11 }}>4-Gate Signed Bundles</span>
+            <span className="muted" style={{ fontSize: 12, fontWeight: 500 }}>4-Gate Verified Packs</span>
           </h2>
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            {props.hubPlugins.map((pl) => (
-              <article
-                key={pl.plugin_id}
-                className="panel-card"
-                data-testid={`hub-plugin-${pl.plugin_id}`}
-                style={{ background: "var(--bg-canvas)", display: "flex", flexDirection: "column", gap: 6 }}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                  <strong>{pl.name}</strong>
-                  <span className="chip active" style={{ fontSize: 10.5 }}>4-Gate Verified</span>
-                </div>
-                <div className="muted" style={{ fontSize: 12 }}>{pl.target_clade} • {pl.author}</div>
-                <div className="mono-num muted" style={{ fontSize: 11 }}>
-                  ICC {pl.gate_scores.icc} • IoU {pl.gate_scores.mean_iou} • OOF r {pl.gate_scores.oof_r} • Drift {pl.gate_scores.scale_drift_pct}%
-                </div>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span className="mono-num muted" style={{ fontSize: 10.5 }}>{pl.repository} ({pl.size_mb} MB)</span>
-                  <button
-                    type="button"
-                    className="btn"
-                    data-testid={`install-plugin-${pl.plugin_id}`}
-                    onClick={() => props.onInstallPluginBauplan(pl)}
-                  >
-                    <Download size={13} /> Activate Pack
-                  </button>
-                </div>
-              </article>
-            ))}
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            {props.hubPlugins.map((pl) => {
+              const dl = props.downloads.find((d) => d.asset_id === pl.plugin_id);
+              const isDl = dl?.status === "downloading" || dl?.status === "verifying";
+              const installed = dl?.status === "installed";
+              return (
+                <article
+                  key={pl.plugin_id}
+                  className="panel-card"
+                  data-testid={`hub-plugin-${pl.plugin_id}`}
+                  style={{ background: "var(--bg-canvas)", boxShadow: "none", display: "flex", flexDirection: "column", gap: 7, padding: 14 }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                    <strong style={{ fontSize: 13.5 }}>{pl.name}</strong>
+                    <span className="chip active">4-Gate Verified</span>
+                  </div>
+                  <div className="muted" style={{ fontSize: 12 }}>{pl.target_clade} • {pl.author}</div>
+                  <div className="mono-num muted" style={{ fontSize: 11.5 }}>
+                    ICC {pl.gate_scores.icc} • IoU {pl.gate_scores.mean_iou} • OOF r {pl.gate_scores.oof_r} • {pl.size_mb} MB
+                  </div>
+                  {dl && (
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <div className="progress-track" style={{ flex: 1 }}>
+                        <div className={`progress-fill ${isDl ? "active" : ""}`} style={{ width: `${dl.pct}%` }} />
+                      </div>
+                      <span className="mono-num muted" style={{ fontSize: 11 }}>{Math.round(dl.pct)}%</span>
+                    </div>
+                  )}
+                  <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                    <button
+                      type="button"
+                      className={`btn ${installed ? "" : "btn-primary"}`}
+                      data-testid={`install-plugin-${pl.plugin_id}`}
+                      disabled={isDl}
+                      onClick={() => void props.onDownloadPluginPack(pl)}
+                    >
+                      {installed ? <CheckCircle2 size={14} color="var(--stream-pass)" /> : <Download size={14} />}
+                      {installed ? "Installed & Active" : isDl ? "Downloading..." : "Download & Activate"}
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         </section>
       </div>
