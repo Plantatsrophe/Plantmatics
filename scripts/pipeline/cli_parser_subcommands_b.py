@@ -289,3 +289,10 @@ def register_subcommands_b(subparsers: Any) -> None:
     p_dag.add_argument("--skip-cytology-download", action="store_true", default=False)
     p_dag.add_argument("--skip-backbone-download", action="store_true", default=False)
     p_dag.add_argument("--dry-run", action="store_true", default=False, help="Print resolved dynamic-denominator DAG JSON plan and exit")
+
+    # Subcommand: serve-gui (Local & SSH-tunneled FastAPI + WebSocket GUI backend)
+    p_gui = subparsers.add_parser("serve-gui", help="Launch the FastAPI/WebSocket GUI backend server for Tauri v2 desktop or remote HPC attach")
+    p_gui.add_argument("--host", type=str, default="127.0.0.1", help="Bind host address (default: 127.0.0.1)")
+    p_gui.add_argument("--port", type=int, default=8765, help="Bind TCP port (default: 8765)")
+    p_gui.add_argument("--db", type=Path, default=None, help="Optional override path to SQLite database")
+    p_gui.add_argument("--api-token", type=str, default=None, help="Optional Bearer token for authenticated remote SSH HPC sessions")

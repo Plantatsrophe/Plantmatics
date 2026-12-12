@@ -1,0 +1,256 @@
+"""Plantmatics 2.0 FastAPI + WebSocket backend for desktop Tauri v2 and remote SSH HPC attach."""
+
+from __future__ import annotations
+
+import asyncio
+import hmac
+import os
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional
+
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+from scripts.core.bauplan_registry import list_bauplan_profiles, resolve_bauplan_profile
+from scripts.core.config import PROJECT_ROOT
+from scripts.core.db import fetch_run_scoped_master_view_rows, get_db_connection
+from scripts.gui_backend.job_runner import JobManager
+from scripts.gui_backend.routes_curation_export import router as curation_export_router
+from scripts.gui_backend.ui_contracts import (
+    DESIGN_TOKENS_SPEC,
+    GOAL_RECIPES,
+    WORKSPACE_PRESETS,
+    build_voucher_evidence_pills,
+    fetch_brushing_matrix_for_run,
+)
+from scripts.pipeline.engine_dag_plan import build_dynamic_dag_plan
+
+
+class ComposerPlanRequest(BaseModel):
+    modalities: Optional[List[str]] = None
+    start_step: int = 1
+    skip_harvest: bool = False
+    reuse_canonical_step02: bool = False
+    target_genus: str = "Packera"
+    target_family: Optional[str] = None
+    bauplan_id: str = "auto"
+    evolutionary_mode: str = "auto"
+    custom_overrides: Optional[Dict[str, Any]] = None
+
+
+class JobLaunchRequest(BaseModel):
+    run_id: Optional[str] = None
+    modalities: Optional[List[str]] = None
+    start_step: int = 1
+    skip_harvest: bool = False
+    threads: Optional[int] = None
+    focal_taxon: str = ""
+    taxa: Optional[List[str]] = None
+    bauplan_id: str = "auto"
+    evolutionary_mode: str = "auto"
+    bench_traits_csv: str = ""
+    demo: bool = False
+    defer_figures: bool = False
+    dry_run: bool = False
+    custom_overrides: Optional[Dict[str, Any]] = None
+
+
+def create_plantmatics_app(
+    *,
+    workspace_root: Path = PROJECT_ROOT,
+    db_path: Optional[Path] = None,
+    api_token: Optional[str] = None,
+    job_executor: Optional[Callable[[Dict[str, Any], Callable[[Dict[str, Any]], None]], Dict[str, Any]]] = None,
+) -> FastAPI:
+    """Instantiate the Plantmatics 2.0 FastAPI application for local desktop or SSH HPC attach."""
+    app = FastAPI(
+        title="Plantmatics 2.0 Backend",
+        version="2.0.0-alpha.3",
+        description="Cross-platform vascular-plant systematics API, curation ledger, and WebSocket job server.",
+    )
+    eff_ws = Path(workspace_root).resolve()
+    eff_db = Path(db_path).resolve() if db_path else (eff_ws / "data" / "plantmatics.sqlite")
+    eff_token = str(api_token if api_token is not None else os.environ.get("PLANTMATICS_API_TOKEN", "")).strip()
+
+    app.state.workspace_root = eff_ws
+    app.state.db_path = eff_db
+    app.state.api_token = eff_token
+    app.state.jobs = JobManager(eff_ws, db_path=eff_db, executor_fn=job_executor)
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[
+            "tauri://localhost",
+            "http://tauri.localhost",
+            "http://localhost:1420",
+            "http://localhost:5173",
+            "http://127.0.0.1:1420",
+            "http://127.0.0.1:5173",
+        ],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @app.middleware("http")
+    async def _bearer_auth_middleware(request: Request, call_next: Any) -> Any:
+        tok = request.app.state.api_token
+        if tok and request.url.path != "/api/v2/health":
+            auth = request.headers.get("authorization", "")
+            supplied = auth[7:].strip() if auth.lower().startswith("bearer ") else request.query_params.get("token", "")
+            if not hmac.compare_digest(supplied, tok):
+                return JSONResponse(status_code=401, content={"detail": "Unauthorized: invalid or missing Bearer token."})
+        return await call_next(request)
+
+    @app.get("/api/v2/health")
+    def api_health() -> Dict[str, Any]:
+        return {
+            "status": "ok",
+            "version": "2.0.0-alpha.3",
+            "workspace_root": str(eff_ws),
+            "db_path": str(eff_db),
+            "auth_required": bool(eff_token),
+            "remote_ssh_attach_supported": True,
+        }
+
+    @app.get("/api/v2/ui/design-tokens")
+    def api_design_tokens() -> Dict[str, Any]:
+        return DESIGN_TOKENS_SPEC
+
+    @app.get("/api/v2/ui/workspace-presets")
+    def api_workspace_presets() -> Dict[str, Any]:
+        return {"presets": WORKSPACE_PRESETS}
+
+    @app.get("/api/v2/ui/recipes")
+    def api_goal_recipes() -> Dict[str, Any]:
+        return {"recipes": GOAL_RECIPES}
+
+    @app.get("/api/v2/bauplans")
+    def api_list_bauplans() -> Dict[str, Any]:
+        return {"bauplans": [p.to_dict() for p in list_bauplan_profiles()]}
+
+    @app.post("/api/v2/composer/plan")
+    def api_composer_plan(body: ComposerPlanRequest) -> Dict[str, Any]:
+        try:
+            plan = build_dynamic_dag_plan(
+                modalities=body.modalities,
+                start_step=body.start_step,
+                skip_harvest=body.skip_harvest,
+                reuse_canonical_step02=body.reuse_canonical_step02,
+                custom_overrides=body.custom_overrides,
+            )
+            prof = resolve_bauplan_profile(
+                bauplan_id=body.bauplan_id,
+                target_genus=body.target_genus,
+                target_family=body.target_family,
+            )
+        except (ValueError, KeyError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        eff_evo = prof.default_evolutionary_mode if body.evolutionary_mode == "auto" else body.evolutionary_mode
+        return {
+            "active_modalities": list(plan.active_modalities),
+            "active_steps": list(plan.active_steps),
+            "parallel_branches": [list(b) for b in plan.parallel_branches],
+            "independent_evidence_count": plan.independent_evidence_count,
+            "formal_species_split_eligible": plan.formal_species_split_eligible,
+            "guardrail_policy": plan.guardrail_policy,
+            "exploratory_custom_threshold": plan.exploratory_custom_threshold,
+            "custom_threshold_overrides": plan.custom_threshold_overrides,
+            "resolved_bauplan": prof.to_dict(),
+            "resolved_evolutionary_mode": eff_evo,
+        }
+
+    @app.get("/api/v2/runs/{run_id}/brushing-matrix")
+    def api_brushing_matrix(run_id: str, limit: int = 5000) -> Dict[str, Any]:
+        return fetch_brushing_matrix_for_run(eff_db, run_id=run_id, limit=limit)
+
+    @app.get("/api/v2/runs/{run_id}/vouchers/{catalog_number}/evidence")
+    def api_voucher_evidence(run_id: str, catalog_number: str) -> Dict[str, Any]:
+        conn = get_db_connection(eff_db)
+        try:
+            rows = fetch_run_scoped_master_view_rows(conn, run_id=run_id)
+            match = next((r for r in rows if str(r.get("catalogNumber") or "") == catalog_number), None)
+            if match is None:
+                cur = conn.execute(
+                    "SELECT catalogNumber, 0 AS plant_individual_id, species_standardized, institutionCode, "
+                    "decimalLatitude, decimalLongitude, determiner_tier, type_status FROM vouchers WHERE catalogNumber = ?;",
+                    (catalog_number,),
+                )
+                row_t = cur.fetchone()
+                if row_t is None:
+                    raise HTTPException(status_code=404, detail=f"Voucher '{catalog_number}' not found.")
+                match = dict(zip([d[0] for d in cur.description], row_t))
+        finally:
+            conn.close()
+        return build_voucher_evidence_pills(match)
+
+    @app.post("/api/v2/jobs")
+    def api_submit_job(body: JobLaunchRequest) -> Dict[str, Any]:
+        try:
+            build_dynamic_dag_plan(
+                modalities=body.modalities,
+                start_step=body.start_step,
+                skip_harvest=body.skip_harvest,
+                custom_overrides=body.custom_overrides,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return app.state.jobs.submit_job(body.model_dump())
+
+    @app.get("/api/v2/jobs")
+    def api_list_jobs() -> Dict[str, Any]:
+        return {"jobs": app.state.jobs.list_jobs()}
+
+    @app.get("/api/v2/jobs/{job_id}")
+    def api_get_job(job_id: str) -> Dict[str, Any]:
+        rec = app.state.jobs.get_job(job_id)
+        if rec is None:
+            raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
+        return rec
+
+    @app.websocket("/ws/v2/jobs/{job_id}")
+    async def ws_job_stream(websocket: WebSocket, job_id: str) -> None:
+        if eff_token:
+            supplied = websocket.query_params.get("token", "")
+            if not hmac.compare_digest(supplied, eff_token):
+                await websocket.close(code=4401)
+                return
+        await websocket.accept()
+        loop = asyncio.get_running_loop()
+        backlog, queue = app.state.jobs.subscribe(job_id, loop)
+        try:
+            for ev in backlog:
+                await websocket.send_json(ev)
+                if ev.get("type") in {"completed", "failed"}:
+                    return
+            while True:
+                ev = await asyncio.wait_for(queue.get(), timeout=30.0)
+                await websocket.send_json(ev)
+                if ev.get("type") in {"completed", "failed"}:
+                    return
+        except (WebSocketDisconnect, asyncio.TimeoutError):
+            pass
+        finally:
+            app.state.jobs.unsubscribe(job_id, loop, queue)
+
+    app.include_router(curation_export_router)
+    return app
+
+
+def run_gui_backend_server(
+    *,
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    workspace_root: Path = PROJECT_ROOT,
+    db_path: Optional[Path] = None,
+    api_token: Optional[str] = None,
+) -> int:
+    """Launch the local or remote SSH-attachable Uvicorn ASGI server."""
+    import uvicorn
+
+    app = create_plantmatics_app(workspace_root=workspace_root, db_path=db_path, api_token=api_token)
+    uvicorn.run(app, host=host, port=int(port), log_level="info")
+    return 0

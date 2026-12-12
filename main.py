@@ -126,6 +126,19 @@ def run_dag_cli(args: argparse.Namespace, _cfg: PipelineConfig) -> None:
         sys.stdout.write(json.dumps(res, indent=2) + "\n")
 
 
+def run_serve_gui_cli(args: argparse.Namespace, _cfg: PipelineConfig) -> None:
+    """Dispatch `main.py serve-gui` into the FastAPI/WebSocket GUI backend."""
+    from scripts.gui_backend.app import run_gui_backend_server
+
+    run_gui_backend_server(
+        host=str(getattr(args, "host", "127.0.0.1") or "127.0.0.1"),
+        port=int(getattr(args, "port", 8765) or 8765),
+        workspace_root=PROJECT_ROOT,
+        db_path=getattr(args, "db", None),
+        api_token=getattr(args, "api_token", None),
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="main.py",
@@ -277,6 +290,7 @@ def main() -> None:
         "analyze": run_synthesis,
         "run-all": run_all,
         "run-dag": run_dag_cli,
+        "serve-gui": run_serve_gui_cli,
     }
 
     handler = dispatch.get(args.subcommand)

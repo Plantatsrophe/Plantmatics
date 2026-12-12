@@ -1,0 +1,142 @@
+"""Thread-safe background DAG job runner with live WebSocket telemetry fanout."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timezone
+from pathlib import Path
+import threading
+import traceback
+from typing import Any, Callable, Dict, List, Mapping, Optional, Set
+import uuid
+
+from scripts.pipeline.engine_dag import CrossPlatformDAGEngine
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class JobManager:
+    """Manages local or remote SSH HPC DAG jobs and streams live events to WebSockets."""
+
+    def __init__(
+        self,
+        workspace_root: Path,
+        *,
+        db_path: Optional[Path] = None,
+        executor_fn: Optional[Callable[[Dict[str, Any], Callable[[Dict[str, Any]], None]], Dict[str, Any]]] = None,
+    ) -> None:
+        self.workspace_root = Path(workspace_root).resolve()
+        self.db_path = Path(db_path).resolve() if db_path else None
+        self._executor_fn = executor_fn
+        self._lock = threading.RLock()
+        self._jobs: Dict[str, Dict[str, Any]] = {}
+        self._events: Dict[str, List[Dict[str, Any]]] = {}
+        self._subscribers: Dict[str, Set[tuple[asyncio.AbstractEventLoop, asyncio.Queue[Dict[str, Any]]]]] = {}
+
+    def _emit(self, job_id: str, event: Dict[str, Any]) -> None:
+        payload = {"job_id": job_id, "timestamp_utc": _utc_now(), **event}
+        with self._lock:
+            self._events.setdefault(job_id, []).append(payload)
+            subs = list(self._subscribers.get(job_id, ()))
+        for loop, q in subs:
+            try:
+                loop.call_soon_threadsafe(q.put_nowait, payload)
+            except RuntimeError:
+                pass
+
+    def _default_execute(self, params: Dict[str, Any], emit_fn: Callable[[Dict[str, Any]], None]) -> Dict[str, Any]:
+        emit_fn({"type": "stage", "stage": "dag_init", "progress_pct": 10, "message": "Building cross-platform DAG plan"})
+        engine = CrossPlatformDAGEngine(
+            self.workspace_root,
+            run_id=params.get("run_id"),
+            db_path=Path(params["db_path"]) if params.get("db_path") else self.db_path,
+            modalities=params.get("modalities"),
+            start_step=int(params.get("start_step", 1)),
+            skip_harvest=bool(params.get("skip_harvest", False)),
+            threads=params.get("threads"),
+            focal_taxon=str(params.get("focal_taxon") or ""),
+            taxa=params.get("taxa"),
+            bauplan_id=str(params.get("bauplan_id") or "auto"),
+            evolutionary_mode=str(params.get("evolutionary_mode") or "auto"),
+            bench_traits_csv=str(params.get("bench_traits_csv") or ""),
+            demo=bool(params.get("demo", False)),
+            defer_figures=bool(params.get("defer_figures", False)),
+            custom_overrides=params.get("custom_overrides"),
+        )
+        dry_run = bool(params.get("dry_run", False))
+        emit_fn({
+            "type": "stage",
+            "stage": "dag_execute",
+            "progress_pct": 50,
+            "message": f"Executing steps {list(engine.plan.active_steps)} (dry_run={dry_run})",
+        })
+        return engine.execute(dry_run=dry_run)
+
+    def submit_job(self, params: Mapping[str, Any]) -> Dict[str, Any]:
+        """Launch a DAG job on a daemon worker thread and return initial job metadata."""
+        job_id = uuid.uuid4().hex[:12]
+        job_params = dict(params)
+        record: Dict[str, Any] = {
+            "job_id": job_id,
+            "status": "queued",
+            "created_at_utc": _utc_now(),
+            "finished_at_utc": None,
+            "params": job_params,
+            "result": None,
+            "error": None,
+        }
+        with self._lock:
+            self._jobs[job_id] = record
+            self._events[job_id] = []
+
+        def _worker() -> None:
+            with self._lock:
+                self._jobs[job_id]["status"] = "running"
+            self._emit(job_id, {"type": "status", "status": "running", "progress_pct": 5})
+            try:
+                runner = self._executor_fn or self._default_execute
+                res = runner(job_params, lambda ev: self._emit(job_id, ev))
+                with self._lock:
+                    self._jobs[job_id]["status"] = "completed"
+                    self._jobs[job_id]["result"] = res
+                    self._jobs[job_id]["finished_at_utc"] = _utc_now()
+                self._emit(job_id, {"type": "completed", "status": "completed", "progress_pct": 100, "result": res})
+            except Exception as exc:
+                err_txt = f"{exc}\n{traceback.format_exc(limit=4)}"
+                with self._lock:
+                    self._jobs[job_id]["status"] = "failed"
+                    self._jobs[job_id]["error"] = str(exc)
+                    self._jobs[job_id]["finished_at_utc"] = _utc_now()
+                self._emit(job_id, {"type": "failed", "status": "failed", "error": err_txt})
+
+        t = threading.Thread(target=_worker, name=f"pm_job_{job_id}", daemon=True)
+        t.start()
+        return dict(record)
+
+    def get_job(self, job_id: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            rec = self._jobs.get(job_id)
+            if rec is None:
+                return None
+            out = dict(rec)
+            out["events_count"] = len(self._events.get(job_id, ()))
+            return out
+
+    def list_jobs(self) -> List[Dict[str, Any]]:
+        with self._lock:
+            return [dict(r) for r in self._jobs.values()]
+
+    def subscribe(self, job_id: str, loop: asyncio.AbstractEventLoop) -> tuple[List[Dict[str, Any]], asyncio.Queue[Dict[str, Any]]]:
+        q: asyncio.Queue[Dict[str, Any]] = asyncio.Queue()
+        with self._lock:
+            backlog = list(self._events.get(job_id, ()))
+            self._subscribers.setdefault(job_id, set()).add((loop, q))
+        return backlog, q
+
+    def unsubscribe(self, job_id: str, loop: asyncio.AbstractEventLoop, q: asyncio.Queue[Dict[str, Any]]) -> None:
+        with self._lock:
+            subs = self._subscribers.get(job_id)
+            if subs:
+                subs.discard((loop, q))
