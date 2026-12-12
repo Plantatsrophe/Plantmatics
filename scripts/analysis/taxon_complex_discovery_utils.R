@@ -464,8 +464,8 @@ run_step07_complex_discovery <- function(full_df, opts = list()) {
   } else if (!is.null(opts$output_neighbors) && nzchar(opts$output_neighbors)) .atomic_write_complex_lines(part_res$complexes_df$species_standardized, opts$output_neighbors)
   if (!is.null(opts$output_complex_plot) && nzchar(opts$output_complex_plot)) {
     if (!exists("render_step07_complex_discovery_png", mode = "function")) {
-      if (exists("plantmatics_source_once", mode = "function")) plantmatics_source_once("scripts/morphometrics/pub_figures_utils.R", "render_step07_complex_discovery_png")
-      else if (file.exists("scripts/morphometrics/pub_figures_utils.R")) source("scripts/morphometrics/pub_figures_utils.R")
+      if (exists("plantmatics_source_once", mode = "function")) plantmatics_source_once("plantmatics/figures/shared/pub_figures_utils.R", "render_step07_complex_discovery_png")
+      else if (file.exists("plantmatics/figures/shared/pub_figures_utils.R")) source("plantmatics/figures/shared/pub_figures_utils.R")
     }
     if (exists("render_step07_complex_discovery_png", mode = "function")) tryCatch(render_step07_complex_discovery_png(W = W, part_res = part_res, out_path = opts$output_complex_plot), error = function(e) warning("Step 07 complex network figure warning: ", e$message))
   }

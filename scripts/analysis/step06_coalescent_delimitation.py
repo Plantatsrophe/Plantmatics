@@ -45,11 +45,11 @@ from scripts.analysis.step06_coalescent_models import (
 from scripts.analysis.step06_contig_split_gdi import (
     compute_contig_split_oof_gdi, evaluate_stream_a_external_demes,
 )
-from scripts.core.config import resolve_genomics_config
-from scripts.core.io_utils import resolve_bio_binary
-from scripts.core.logger import setup_logging
-from scripts.core.step01_novel_entity_utils import resolve_novel_population_override
-from scripts.core.step01_novel_query_utils import load_user_query_vouchers
+from plantmatics.core.config.config import resolve_genomics_config
+from plantmatics.core.runtime.io_utils import resolve_bio_binary
+from plantmatics.core.runtime.logger import setup_logging
+from plantmatics.harvest.curation.step01_novel_entity_utils import resolve_novel_population_override
+from plantmatics.harvest.curation.step01_novel_query_utils import load_user_query_vouchers
 
 logger = setup_logging(name="packera.genomics.coalescent")
 

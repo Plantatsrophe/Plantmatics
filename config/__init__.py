@@ -7,7 +7,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict, Optional, Union
 
-from scripts.core.config import DEFAULT_CONFIG_PATH, PROJECT_ROOT, ModelsConfig, PipelineConfig
+from plantmatics.core.config.config import DEFAULT_CONFIG_PATH, PROJECT_ROOT, ModelsConfig, PipelineConfig
 
 
 def load_config(config_path: Optional[Union[str, Path]] = None) -> Dict[str, Any]:

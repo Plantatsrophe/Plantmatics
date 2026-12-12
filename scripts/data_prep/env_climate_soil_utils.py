@@ -26,7 +26,7 @@ import subprocess
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from scripts.core.config import resolve_max_workers
+from plantmatics.core.config.config import resolve_max_workers
 from scripts.data_prep.env_sgmc_3dep_utils import MIN_VALID_FILE_BYTES, _is_valid_tiff
 
 logger = logging.getLogger("packera.env_layers")

@@ -10,14 +10,14 @@ from unittest.mock import MagicMock, patch
 import pandas as pd
 from PIL import Image
 
-from scripts.core.harvester import (
+from plantmatics.harvest.intake.harvester import (
     export_curated_table,
     extract_high_res_image_url,
     harvest_taxa_occurrences,
     optimize_herbarium_image_url,
     validate_image_quality,
 )
-from scripts.core.taxonomy_authority import (
+from plantmatics.harvest.authority.taxonomy_authority import (
     is_excluded_western_region,
     parse_determiner_tier,
 )
@@ -164,7 +164,7 @@ class TestVoucherHarvesterGeographicFiltering(unittest.TestCase):
             },
         ]
 
-        with patch("scripts.core.harvester.occ.search") as mock_occ_search:
+        with patch("plantmatics.harvest.intake.harvester.occ.search") as mock_occ_search:
             mock_occ_search.return_value = {
                 "results": mock_results,
                 "count": len(mock_results),
@@ -400,7 +400,7 @@ class TestVoucherHarvesterCLI(unittest.TestCase):
     def test_cli_parser_custom_args(self):
         """Verify custom CLI arguments are correctly parsed."""
         import importlib
-        mod_cli = importlib.import_module("scripts.data_prep.01_voucher_harvester")
+        mod_cli = importlib.import_module("plantmatics.harvest.intake.01_voucher_harvester")
         parser = mod_cli.build_cli_parser()
         args = parser.parse_args([
             "--taxa", "Packera dubia", "Packera anonyma",
@@ -423,7 +423,7 @@ class TestVoucherHarvesterCLI(unittest.TestCase):
     def test_cli_main_invocation(self):
         """Verify main() entrypoint constructs VoucherHarvester and triggers run()."""
         import importlib
-        mod_cli = importlib.import_module("scripts.data_prep.01_voucher_harvester")
+        mod_cli = importlib.import_module("plantmatics.harvest.intake.01_voucher_harvester")
 
         with patch.object(sys, "argv", ["01_voucher_harvester.py", "--max-records", "5", "--no-exclude-western", "--force"]), \
              patch.object(mod_cli, "VoucherHarvester") as mock_harvester_cls:

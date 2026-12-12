@@ -4,7 +4,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # Mondrian Conformal Spatially Blocked Shrinkage CDA, Pairwise Niche Equivalence,
 # Non-Clinal Step-Shift Testing, Dichotomous Key Ranking, and 300-DPI PNG Plates.
 
-if (!exists("clean_nonempty_chr_r", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
+if (!exists("clean_nonempty_chr_r", mode = "function") && file.exists("plantmatics/core/r_bridge/db_r_common_utils.R")) source("plantmatics/core/r_bridge/db_r_common_utils.R")
 .nz_s06d <- function(x) clean_nonempty_chr_r(x)
 
 .clean_regime_lbl <- function(reg_tok, is_ss = FALSE) {

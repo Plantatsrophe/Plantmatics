@@ -217,8 +217,8 @@ local({
 """
 
 _STAGE_CONFIG: Dict[str, tuple[str, str]] = {
-    "step03": ("scripts/morphometrics/03_fourier_extractor.R", "run_fourier_extraction"),
-    "step04": ("scripts/morphometrics/04_gmm_morphotools.R", "run_gmm_morphotools_pipeline"),
+    "step03": ("plantmatics/morphometrics/efa_ect/03_fourier_extractor.R", "run_fourier_extraction"),
+    "step04": ("plantmatics/morphometrics/gmm_cda/04_gmm_morphotools.R", "run_gmm_morphotools_pipeline"),
     "step05": ("scripts/analysis/05_multimodal_spatial_rf.R", "main"),
     "step06": ("scripts/analysis/06_genomic_phylogenomics.R", "main"),
     "step07": ("scripts/analysis/07_triage_dashboard_synthesis.R", "main"),

@@ -13,10 +13,10 @@ import shutil
 import subprocess
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
-from scripts.core.bauplan_registry import infer_rhizosphere_depth_profile, resolve_bauplan_profile
-from scripts.core.config import resolve_max_workers
-from scripts.core.db_purge_maintenance import resolve_pipeline_cache_root
-from scripts.core.io_utils import atomic_write_text
+from plantmatics.core.config.bauplan_registry import infer_rhizosphere_depth_profile, resolve_bauplan_profile
+from plantmatics.core.config.config import resolve_max_workers
+from plantmatics.core.db.store.db_purge_maintenance import resolve_pipeline_cache_root
+from plantmatics.core.runtime.io_utils import atomic_write_text
 
 CHELSA_COG_BASE = "/vsicurl/https://os.zhdk.cloud.switch.ch/chelsav2/GLOBAL/climatologies/1981-2010/bio"
 SOILGRIDS_COG_BASE = "/vsicurl/https://files.isric.org/soilgrids/latest/data"

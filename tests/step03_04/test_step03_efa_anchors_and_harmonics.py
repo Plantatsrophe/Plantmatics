@@ -143,7 +143,7 @@ class TestStep03EFAAnchorsAndHarmonics(unittest.TestCase):
         r_script.write_text(
             f"""
             if (!exists("residualize_ontogenetic_phenophase_plasticity", mode = "function")) {{
-              source("scripts/morphometrics/plasticity_mitigation_utils.R")
+              source("plantmatics/morphometrics/gmm_cda/plasticity_mitigation_utils.R")
             }}
             # 1. Anchor cohort run1 + Bronze perturbation run2
             run_fourier_extraction(parse_args_robust(c(
@@ -250,7 +250,7 @@ class TestStep03EFAAnchorsAndHarmonics(unittest.TestCase):
             out_fr <- residualize_ontogenetic_phenophase_plasticity(df_fr, target_cols = c("blade_cie_b_delta", "dissection_index", "AR_inv", "radiate_head_fraction"))
 
             # 7. Taxon-blind closed-form peak-anthesis vestiture standardization
-            if (!exists("standardize_vestiture_to_peak_anthesis_r", mode = "function")) source("scripts/morphometrics/step03_vestiture_phenophase_utils.R")
+            if (!exists("standardize_vestiture_to_peak_anthesis_r", mode = "function")) source("plantmatics/morphometrics/efa_ect/step03_vestiture_phenophase_utils.R")
             set.seed(303L)
             p_r <- rep(c(rep(0.0, 6L), rep(0.85, 6L)), 2L)
             df_vp <- data.frame(

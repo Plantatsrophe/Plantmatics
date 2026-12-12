@@ -29,7 +29,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 args <- commandArgs(trailingOnly = TRUE)
 out_json <- args[1L]
 suppressPackageStartupMessages({ library(jsonlite) })
-if (!exists("select_adaptive_reference_anchors", mode = "function")) source("scripts/morphometrics/authority_weighting_utils.R")
+if (!exists("select_adaptive_reference_anchors", mode = "function")) source("plantmatics/morphometrics/authority/authority_weighting_utils.R")
 
 # 1. Multi-taxon type control Rules A, B, C + heterotypic Type_Synonymy_Candidate + passive anchor quarantine
 df_mt <- data.frame(

@@ -11,16 +11,16 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 
-from scripts.core import taxonomy_authority as ta
-from scripts.core.epa_ecoregions import _normalize_us_county_name, infer_regional_group
-from scripts.core.harvester import VoucherHarvester
-from scripts.core.step01_biogeography_utils import (
+from plantmatics.harvest.authority import taxonomy_authority as ta
+from plantmatics.harvest.spatial.epa_ecoregions import _normalize_us_county_name, infer_regional_group
+from plantmatics.harvest.intake.harvester import VoucherHarvester
+from plantmatics.harvest.spatial.step01_biogeography_utils import (
     evaluate_transcontinental_ecoregion_gate,
     normalize_packera_orthography,
     resolve_eastern_resident_whitelist,
     resolve_synonym_genera,
 )
-from scripts.core.taxonomy_authority import spatially_balance_and_thin_vouchers
+from plantmatics.harvest.authority.taxonomy_authority import spatially_balance_and_thin_vouchers
 from tests._fixtures._sqlite_test_fixtures import open_cloned_test_db
 
 
@@ -317,7 +317,7 @@ class TestEPALevel3EcoregionAssignment(unittest.TestCase):
             wl = resolve_eastern_resident_whitelist(db_path=db_p)
             self.assertTrue({"Packera eurycephala", "Packera rosei", "Packera millefolium"}.issubset(wl))
 
-        parser = importlib.import_module("scripts.data_prep.01_voucher_harvester").build_cli_parser()
+        parser = importlib.import_module("plantmatics.harvest.intake.01_voucher_harvester").build_cli_parser()
         for removed_flag in ("--spatial-thin-km", "--max-per-state", "--max-per-region"):
             with self.assertRaises(SystemExit):
                 parser.parse_args([removed_flag, "10"])
@@ -327,7 +327,7 @@ class TestEPALevel3EcoregionAssignment(unittest.TestCase):
             {"key": 3002, "scientificName": "Packera dubia", "stateProvince": "North Carolina", "decimalLatitude": 35.91, "decimalLongitude": -79.06, "year": 2020, "month": 5, "day": 10, "recordedBy": "C2", "recordNumber": "2", "identifiedBy": "T.M. Barkley", "media": [{"identifier": "https://example.org/2.jpg", "type": "StillImage"}], "catalogNumber": "NCU_G2", "institutionCode": "NCU"},
             {"key": 3003, "scientificName": "Packera dubia", "stateProvince": "Arkansas", "decimalLatitude": 35.50, "decimalLongitude": -93.80, "year": 2020, "month": 5, "day": 10, "recordedBy": "C3", "recordNumber": "3", "identifiedBy": "T.M. Barkley", "media": [{"identifier": "https://example.org/3.jpg", "type": "StillImage"}], "catalogNumber": "AR_G3", "institutionCode": "UARK"},
         ]
-        with patch("scripts.core.harvester.occ.search", side_effect=lambda **kw: {"results": [] if ("typeStatus" in kw or kw.get("country") == "CA") else recs, "count": 3}):
+        with patch("plantmatics.harvest.intake.harvester.occ.search", side_effect=lambda **kw: {"results": [] if ("typeStatus" in kw or kw.get("country") == "CA") else recs, "count": 3}):
             df_h = VoucherHarvester(taxa=["Packera dubia"], max_records_per_taxon=10, expand_synonyms=False).harvest()
         self.assertTrue(len(df_h) == 3 and (df_h["spatial_balance_weight"] == 1.0).all())
 
@@ -356,8 +356,8 @@ class TestEPALevel3EcoregionAssignment(unittest.TestCase):
                     "geometry": {"type": "Polygon", "coordinates": [[[-80.0, 35.0], [-78.5, 35.0], [-78.5, 36.5], [-80.0, 36.5], [-80.0, 35.0]]]},
                 }],
             }), encoding="utf-8")
-            with patch("scripts.core.epa_ecoregions.DEFAULT_EPA_L3_GEOJSON", conus_geojson), \
-                 patch("scripts.core.epa_ecoregions._ensure_epa_level3_cache_files", return_value=False):
+            with patch("plantmatics.harvest.spatial.epa_ecoregions.DEFAULT_EPA_L3_GEOJSON", conus_geojson), \
+                 patch("plantmatics.harvest.spatial.epa_ecoregions._ensure_epa_level3_cache_files", return_value=False):
                 self.assertEqual(infer_regional_group(lat=45.42, lon=-75.69, state_province="Ontario"), "Eastern_Great_Lakes_Lowlands")
                 self.assertEqual(infer_regional_group(lat=42.98, lon=-81.25, state_province="Ontario"), "Lake_Erie_Lowland")
                 self.assertEqual(infer_regional_group(lat=35.91, lon=-79.05, state_province="North Carolina"), "Piedmont")
@@ -370,7 +370,7 @@ class TestEPALevel3EcoregionAssignment(unittest.TestCase):
             {"key": 66005, "scientificName": "Packera anonyma", "stateProvince": "North Carolina", "decimalLatitude": 35.9, "decimalLongitude": -79.03, "locality": "Cultivated in Sarah P. Duke Gardens ornamental bed", "year": 2018, "media": [{"identifier": "https://example.com/cult.jpg", "type": "StillImage"}], "catalogNumber": "BAD_CULT_5", "institutionCode": "DUKE"},
             {"key": 66006, "scientificName": "Packera anonyma", "stateProvince": "", "decimalLatitude": 0.0, "decimalLongitude": 0.0, "year": 2015, "media": [{"identifier": "https://example.com/zeronostate.jpg", "type": "StillImage"}], "catalogNumber": "BAD_ZERO_NOSTATE_6", "institutionCode": "NCU"},
         ]
-        with patch("scripts.core.harvester.occ.search", side_effect=lambda **kw: {"results": [] if ("typeStatus" in kw or kw.get("country") == "CA") else hygiene_recs, "count": len(hygiene_recs)}):
+        with patch("plantmatics.harvest.intake.harvester.occ.search", side_effect=lambda **kw: {"results": [] if ("typeStatus" in kw or kw.get("country") == "CA") else hygiene_recs, "count": len(hygiene_recs)}):
             df_h = VoucherHarvester(taxa=["Packera anonyma"], expand_synonyms=False).harvest().set_index("catalogNumber")
         self.assertNotIn("BAD_CULT_5", df_h.index)
         self.assertNotIn("BAD_ZERO_NOSTATE_6", df_h.index)
@@ -383,8 +383,8 @@ class TestEPALevel3EcoregionAssignment(unittest.TestCase):
         """Verify Step 01 centroid/institution quarantine SQLite round-trip and 1-vs-4 spatial thinning parity."""
         import os
         import numpy as np
-        from scripts.core.coord_hygiene_utils import evaluate_coordinate_centroid_quarantine
-        from scripts.core.db import upsert_vouchers_records
+        from plantmatics.harvest.spatial.coord_hygiene_utils import evaluate_coordinate_centroid_quarantine
+        from plantmatics.core.db.store.db import upsert_vouchers_records
         from tests._fixtures._sqlite_test_fixtures import open_cloned_test_db
 
         sg = {"counties": {"north carolina|orange": {"centroid_lat": 36.0610, "centroid_lon": -79.1205}}}

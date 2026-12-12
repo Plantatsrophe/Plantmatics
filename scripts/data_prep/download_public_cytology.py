@@ -14,17 +14,17 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core.config import resolve_max_workers
-from scripts.core.db import get_db_connection, resolve_db_path, upsert_cytological_records, upsert_taxon_cytology_summary
-from scripts.core.harvester import standardize_packera_taxon
-from scripts.core.io_utils import (
+from plantmatics.core.config.config import resolve_max_workers
+from plantmatics.core.db.store.db import get_db_connection, resolve_db_path, upsert_cytological_records, upsert_taxon_cytology_summary
+from plantmatics.harvest.intake.harvester import standardize_packera_taxon
+from plantmatics.core.runtime.io_utils import (
     CrossHostAuthStripRedirectHandler,
     atomic_write_bytes,
     atomic_write_csv_rows,
     ensure_flat_filename,
     http_request_bytes,
 )
-from scripts.core.taxonomy_authority import generate_exsiccatae_key, normalize_collector, normalize_record_number
+from plantmatics.harvest.authority.taxonomy_authority import generate_exsiccatae_key, normalize_collector, normalize_record_number
 
 try:
     from scripts.data_prep.step06_cytology_parse_utils import (
@@ -185,7 +185,7 @@ def _fetch_icna(smap: Dict[str, str]) -> List[Dict[str, Any]]:
 
 
 def _is_http_mocked() -> bool:
-    for fn, mod in ((_http_request, __name__), (http_request_bytes, "scripts.core.io_utils"), (urllib.request.urlopen, "urllib.request")):
+    for fn, mod in ((_http_request, __name__), (http_request_bytes, "plantmatics.core.runtime.io_utils"), (urllib.request.urlopen, "urllib.request")):
         if hasattr(fn, "_mock_name") or hasattr(fn, "assert_called") or getattr(fn, "__module__", "") != mod:
             return True
     return False

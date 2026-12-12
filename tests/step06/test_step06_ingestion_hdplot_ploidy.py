@@ -28,9 +28,9 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 import main as root_main
-from scripts.core.db import upsert_genomic_samples
-from scripts.core.db_schema import PLANTMATICS_SCHEMA_USER_VERSION
-from scripts.core.step01_novel_query_utils import NOVEL_SPECIES_LABEL, load_user_query_vouchers
+from plantmatics.core.db.store.db import upsert_genomic_samples
+from plantmatics.core.db.schema.db_schema import PLANTMATICS_SCHEMA_USER_VERSION
+from plantmatics.harvest.curation.step01_novel_query_utils import NOVEL_SPECIES_LABEL, load_user_query_vouchers
 from scripts.data_prep import step06_ploidy_hdplot_utils as hd_mod
 from tests._fixtures._sqlite_test_fixtures import open_cloned_test_db
 

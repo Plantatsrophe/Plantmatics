@@ -29,8 +29,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core.config import resolve_canonical_run_id, resolve_max_workers
-from scripts.core.io_utils import atomic_write_text, open_sqlite_readonly
+from plantmatics.core.config.config import resolve_canonical_run_id, resolve_max_workers
+from plantmatics.core.runtime.io_utils import atomic_write_text, open_sqlite_readonly
 
 QUARANTINE_SUBTYPES: frozenset[str] = frozenset({
     "Misidentification_Exclude_Ambiguous",
@@ -63,7 +63,7 @@ def _load_run_table_worker(task: Tuple[Path, Optional[Path], Path]) -> pd.DataFr
         conn: Optional[sqlite3.Connection] = None
         try:
             conn = open_sqlite_readonly(db_path)
-            from scripts.core.db import fetch_run_scoped_master_view_rows
+            from plantmatics.core.db.store.db import fetch_run_scoped_master_view_rows
             rows = fetch_run_scoped_master_view_rows(conn, run_id)
             if rows:
                 df = pd.DataFrame(rows)
@@ -127,7 +127,7 @@ def _build_r_exec_cmd(ws: Path, script_path: Path, script_args: Sequence[str], w
     sock = warm_sock or os.environ.get("PLANTMATICS_WARM_R_SOCK", "")
     py_bin = str(ws / ".venv" / "bin" / "python") if (ws / ".venv" / "bin" / "python").is_file() else sys.executable
     if sock and os.path.exists(sock) and os.environ.get("PLANTMATICS_NO_WARM_R") != "1":
-        return [py_bin, str(ws / "scripts" / "core" / "r_stage_daemon.py"), "exec", "--socket", sock, "--script", str(script_path), "--cwd", str(ws), "--", *script_args]
+        return [py_bin, str(ws / "plantmatics" / "core" / "runtime" / "r_stage_daemon.py"), "exec", "--socket", sock, "--script", str(script_path), "--cwd", str(ws), "--", *script_args]
     return ["Rscript", str(script_path), *script_args]
 
 

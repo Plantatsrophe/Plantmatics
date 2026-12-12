@@ -20,14 +20,14 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 import main as root_main
-from scripts.core.db import upsert_vouchers_records
-from scripts.core.step01_locus_classicus_topotypes import (
+from plantmatics.core.db.store.db import upsert_vouchers_records
+from plantmatics.harvest.authority.step01_locus_classicus_topotypes import (
     evaluate_locus_classicus_topotype_mask,
     harvest_missing_locus_classicus_topotypes,
     load_curated_locus_classicus_specs,
     resolve_preserved_cohort_catalog_numbers,
 )
-from scripts.core.taxonomy_authority import spatially_balance_and_thin_vouchers
+from plantmatics.harvest.authority.taxonomy_authority import spatially_balance_and_thin_vouchers
 from tests._fixtures._r_session import rscript_available, run_warm_r_cmd
 from tests._fixtures._sqlite_test_fixtures import open_cloned_test_db
 
@@ -217,7 +217,7 @@ class TestLocusClassicusTopotypes(unittest.TestCase):
                     conn.close()
 
                 calls: list[str] = []
-                with patch("scripts.core.step01_locus_classicus_topotypes.default_http_get", new=_make_fake_http_get(calls)):
+                with patch("plantmatics.harvest.authority.step01_locus_classicus_topotypes.default_http_get", new=_make_fake_http_get(calls)):
                     st = harvest_missing_locus_classicus_topotypes(
                         db_path=db_p, target_taxa=["Packera dubia"], min_topotypes=12,
                         concurrency=workers, download_images=False, workspace_root=ws,
@@ -231,7 +231,7 @@ class TestLocusClassicusTopotypes(unittest.TestCase):
 
                 # Short-circuit #1: min_topotypes met -> 0 HTTP calls
                 calls_sc1: list[str] = []
-                with patch("scripts.core.step01_locus_classicus_topotypes.default_http_get", new=_make_fake_http_get(calls_sc1)):
+                with patch("plantmatics.harvest.authority.step01_locus_classicus_topotypes.default_http_get", new=_make_fake_http_get(calls_sc1)):
                     st_sc1 = harvest_missing_locus_classicus_topotypes(db_path=db_p, target_taxa=["Packera dubia"], min_topotypes=4, concurrency=workers, download_images=False, workspace_root=ws)
                 self.assertEqual((calls_sc1, st_sc1["skipped_taxa"]["Packera dubia"]["reason"]), ([], "min_topotypes_met"))
 
@@ -242,7 +242,7 @@ class TestLocusClassicusTopotypes(unittest.TestCase):
                     c3.execute("INSERT INTO extracted_leaves (catalogNumber, plant_individual_id, leaf_id, shape_id, contour_xy_json, leaf_zone) VALUES ('PMICH_HOLO', 0, 1, 'PM_1', '[[0,0],[1,1]]', 'basal');")
                     c3.commit()
                 calls_sc2: list[str] = []
-                with patch("scripts.core.step01_locus_classicus_topotypes.default_http_get", new=_make_fake_http_get(calls_sc2)):
+                with patch("plantmatics.harvest.authority.step01_locus_classicus_topotypes.default_http_get", new=_make_fake_http_get(calls_sc2)):
                     st_sc2 = harvest_missing_locus_classicus_topotypes(db_path=db_p, target_taxa=["Packera dubia"], min_topotypes=20, concurrency=workers, download_images=False, workspace_root=ws)
                 self.assertEqual((calls_sc2, st_sc2["skipped_taxa"]["Packera dubia"]["reason"]), ([], "homotypic_primary_type_present"))
 
@@ -250,16 +250,16 @@ class TestLocusClassicusTopotypes(unittest.TestCase):
 
     def test_cli_harvest_topotypes_flag_parsing(self) -> None:
         import importlib
-        h_mod = importlib.import_module("scripts.data_prep.01_voucher_harvester")
+        h_mod = importlib.import_module("plantmatics.harvest.intake.01_voucher_harvester")
         ns_root = root_main.build_parser().parse_args(["harvest", "--taxon", "Packera dubia", "--harvest-topotypes", "--download-images"])
         self.assertTrue(ns_root.harvest_topotypes)
         self.assertEqual(ns_root.taxa, ["Packera dubia"])
         ns_sub = h_mod.build_cli_parser().parse_args(["--taxon", "Packera dubia", "--harvest-topotypes"])
         self.assertTrue(ns_sub.harvest_topotypes)
         self.assertEqual(ns_sub.taxa, ["Packera dubia"])
-        from scripts.core.step01_harvester_media import optimize_herbarium_image_url
-        from scripts.core.step01_harvester_synonyms import _store_synonym_entry
-        from scripts.data_prep.harvest_historical_infraspecific_types import _fetch_gbif_query
+        from plantmatics.harvest.intake.step01_harvester_media import optimize_herbarium_image_url
+        from plantmatics.harvest.intake.step01_harvester_synonyms import _store_synonym_entry
+        from plantmatics.harvest.authority.harvest_historical_infraspecific_types import _fetch_gbif_query
         self.assertEqual(optimize_herbarium_image_url("http://sweetgum.nybg.org/images3/518/020/00233203.jpg"), "https://sweetgum.nybg.org/images3/518/020/00233203.jpg")
         syn_t: dict[str, str] = {}
         _store_synonym_entry(syn_t, "senecio aureus var. angustifolius britton", "Packera anonyma", overwrite=True)
@@ -271,7 +271,7 @@ class TestLocusClassicusTopotypes(unittest.TestCase):
                 {"catalogNumber": "NY_115271", "family": "Asteraceae", "countryCode": "US", "scientificName": "Senecio earlei Small", "typeStatus": "Holotype"},
                 {"catalogNumber": "BAD_NONAST", "family": "Fabaceae", "countryCode": "US", "typeStatus": "Holotype"},
             ]}).encode("utf-8")
-        with patch("scripts.data_prep.harvest_historical_infraspecific_types.default_http_get", new=_fake_tp):
+        with patch("plantmatics.harvest.authority.harvest_historical_infraspecific_types.default_http_get", new=_fake_tp):
             got = _fetch_gbif_query("Packera anonyma", types_only=True)
         self.assertEqual([(r["catalogNumber"], r["verbatimScientificName"]) for r in got], [("NY_115271", "Senecio earlei Small")])
         self.assertIn("typeStatus=Holotype", seen_urls[0])
@@ -287,7 +287,7 @@ class TestLocusClassicusTopotypes(unittest.TestCase):
                 f'old_pr <- Sys.getenv("PLANTMATICS_ROOT", unset = ""); Sys.setenv(PLANTMATICS_ROOT = "{ws.as_posix()}"); '
                 'on.exit(if (nzchar(old_pr)) Sys.setenv(PLANTMATICS_ROOT = old_pr) else Sys.unsetenv("PLANTMATICS_ROOT"), add = TRUE)\n'
             ) + r"""
-        if (!exists(".resolve_locus_classicus_topotype_rows", mode = "function")) source("scripts/morphometrics/auth_type_basionym_utils.R")
+        if (!exists(".resolve_locus_classicus_topotype_rows", mode = "function")) source("plantmatics/morphometrics/authority/auth_type_basionym_utils.R")
         if (!exists(".is_locus_classicus_topotype_r", mode = "function")) source("scripts/figures/pub_label_math_utils.R")
         df_r <- data.frame(
           catalogNumber = c("FR_CORE", "HR_CORE", "FAR_OUTCROP", "KERSH_SAND1", "KERSH_SAND2", "HEND_NC", "PICK_SC", "CENT_FR", "HOLO_ALAB"),

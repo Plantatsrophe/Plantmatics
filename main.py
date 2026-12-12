@@ -19,8 +19,8 @@ if str(PROJECT_ROOT) not in sys.path:
 # Canonical Momocs GitHub remediation command referenced by check-env diagnostics
 MOMOCS_GITHUB_REMEDIATION = 'Rscript -e \'remotes::install_github("MomX/Momocs")\''
 
-from scripts.core.artifact_manager import ensure_model_weights
-from scripts.core.config import (
+from plantmatics.core.runtime.artifact_manager import ensure_model_weights
+from plantmatics.core.config.config import (
     PipelineConfig,
     ensure_run_curated_vouchers_snapshot,
     generate_default_run_id,
@@ -29,7 +29,7 @@ from scripts.core.config import (
     resolve_canonical_run_id,
     write_run_metadata,
 )
-from scripts.core.db import purge_runs_only, purge_segments_and_runs
+from plantmatics.core.db.store.db import purge_runs_only, purge_segments_and_runs
 from scripts.pipeline.cli_env_doctor import (
     check_environment,
     run_check_env,

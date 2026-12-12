@@ -15,7 +15,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 import urllib.error
 import urllib.request
 
-from scripts.core.config import resolve_max_workers
+from plantmatics.core.config.config import resolve_max_workers
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_MANIFEST_PATH = PROJECT_ROOT / "packaging" / "manifests" / "plantmatics_assets_v2.json"

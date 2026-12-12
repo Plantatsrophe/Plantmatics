@@ -18,10 +18,10 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core.config import resolve_max_workers
-from scripts.core.db import get_db_connection, init_db_schema
-from scripts.core.db_schema_env_cols import WC_BIO_COLUMNS
-from scripts.core.io_utils import safe_finite_float as _to_float
+from plantmatics.core.config.config import resolve_max_workers
+from plantmatics.core.db.store.db import get_db_connection, init_db_schema
+from plantmatics.core.db.schema.db_schema_env_cols import WC_BIO_COLUMNS
+from plantmatics.core.runtime.io_utils import safe_finite_float as _to_float
 
 _LITHIC_SERIES_RE = re.compile(
     r"(^|[^a-z0-9_])(rock outcrop|rock land|flatrock|glade|boulders|wake|ashlar|"

@@ -25,27 +25,28 @@ if str(PROJECT_ROOT) not in sys.path:
 step02 = importlib.import_module("scripts.pipeline.02_segment_and_extract")
 SegmentAndExtractPipeline = step02.SegmentAndExtractPipeline
 
-from scripts.core.config import PipelineConfig
-from scripts.core.db import get_db_connection, load_step02_records_from_db, record_voucher_segmentation_transaction
+from plantmatics.core.config.config import PipelineConfig
+from plantmatics.core.db.store.db import get_db_connection, load_step02_records_from_db, record_voucher_segmentation_transaction
 from tests._fixtures._lm3_native_test_helpers import make_mock_machine3_executor, seed_lm3_sqlite_and_assets
 from tests._fixtures._sqlite_test_fixtures import clone_template_sqlite, open_cloned_test_db
-from scripts.vision import leaf_geometry_utils as lgu, lm3_compat as lmc
-from scripts.vision.configure_leafmachine3 import (
+from plantmatics.vision.morphology import leaf_geometry_utils as lgu
+from plantmatics.vision.lm3 import lm3_compat as lmc
+from plantmatics.vision.lm3.configure_leafmachine3 import (
     NATIVE_LM3_SETTINGS_PATH,
     load_native_lm3_config,
     resolve_lm3_models_dir,
     resolve_lm3_weights,
 )
-from scripts.vision.lm3_data_loader import (
+from plantmatics.vision.lm3.lm3_data_loader import (
     _parse_calibration_row,
     compute_lm3_work_scale,
     normalize_pixels_per_mm,
     resolve_px_per_cm,
     unscale_working_bbox_to_sheet,
 )
-from scripts.vision.step02_lm3_asset_utils import _extract_ect_npy_from_h5
-from scripts.vision.step02_lm3_db_parceler import parcel_lm3_project_db
-from scripts.vision.step02_lm3_native_runner import (
+from plantmatics.vision.lm3.step02_lm3_asset_utils import _extract_ect_npy_from_h5
+from plantmatics.vision.lm3.step02_lm3_db_parceler import parcel_lm3_project_db
+from plantmatics.vision.lm3.step02_lm3_native_runner import (
     build_lm3_subprocess_env,
     stage_voucher_inputs_for_lm3,
     write_plantmatics_lm3_settings_yaml,

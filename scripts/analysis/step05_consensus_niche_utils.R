@@ -16,7 +16,7 @@ if (!exists(".s05_bcol", mode = "function")) {
   if (!is.null(out) && ncol(out) >= min(as.integer(min_keep), ncol(X_m)) && nrow(out) == nrow(X_m)) out else X_m
 }
 if (!exists(".s05_resolve_anchor_flags", mode = "function")) {
-  if (!exists("plantmatics_source_once", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
+  if (!exists("plantmatics_source_once", mode = "function") && file.exists("plantmatics/core/r_bridge/db_r_common_utils.R")) source("plantmatics/core/r_bridge/db_r_common_utils.R")
   if (exists("plantmatics_source_once", mode = "function")) plantmatics_source_once("scripts/analysis/step05_type_niche_utils.R", ".s05_resolve_anchor_flags", optional = TRUE)
 }
 

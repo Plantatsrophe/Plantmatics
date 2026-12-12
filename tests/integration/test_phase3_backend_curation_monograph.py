@@ -27,8 +27,8 @@ from scripts.analysis.monograph_keys_and_protologues import (
     build_generic_dichotomous_leads,
     render_multistyle_dichotomous_key,
 )
-from scripts.core.db import get_db_connection
-from scripts.core.rocrate_packager import inspect_plantmatics_rocrate
+from plantmatics.core.db.store.db import get_db_connection
+from plantmatics.core.runtime.rocrate_packager import inspect_plantmatics_rocrate
 from scripts.gui_backend.app import create_plantmatics_app
 from scripts.gui_backend.curation_service import assert_physical_voucher_record
 from tests._fixtures._sqlite_test_fixtures import open_cloned_test_db

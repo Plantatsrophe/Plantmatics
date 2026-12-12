@@ -14,7 +14,7 @@ import zipfile
 
 import numpy as np
 
-from scripts.core.bauplan_registry import resolve_bauplan_profile
+from plantmatics.core.config.bauplan_registry import resolve_bauplan_profile
 
 _SIGNING_SALT = b"plantmatics.pmplugin.four_gate_v2"
 

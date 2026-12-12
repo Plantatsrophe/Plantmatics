@@ -109,7 +109,7 @@ class TestStep04BronzeAndManovaAudit(unittest.TestCase):
         r_script.write_text(
             f"""
             suppressPackageStartupMessages({{ library(jsonlite) }})
-            if (!exists("augment_step03_multiorgan_otu_traits", mode = "function")) source("scripts/morphometrics/step03_multiorgan_export_utils.R")
+            if (!exists("augment_step03_multiorgan_otu_traits", mode = "function")) source("plantmatics/morphometrics/efa_ect/step03_multiorgan_export_utils.R")
             tmp_r <- "{cls.tmp_p.as_posix()}"
 
             # 1. Base vs Bronze-perturbed runs + >5 PC run (all skip_figures=TRUE)

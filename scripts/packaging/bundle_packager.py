@@ -15,7 +15,7 @@ import subprocess
 import tarfile
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from scripts.core.config import resolve_max_workers
+from plantmatics.core.config.config import resolve_max_workers
 from scripts.packaging.resumable_downloader import (
     DEFAULT_MANIFEST_PATH,
     compute_file_sha256,

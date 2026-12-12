@@ -21,7 +21,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 import main as main_cli
-from scripts.core.db import (
+from plantmatics.core.db.store.db import (
     PLANTMATICS_SCHEMA_USER_VERSION,
     PLANTMATICS_V1_SCHEMA_USER_VERSION,
     _infer_species_standardized_fallback,
@@ -31,8 +31,8 @@ from scripts.core.db import (
     purge_runs_only,
     upsert_micro_organ_images,
 )
-from scripts.core.r_stage_daemon import WarmRStageDaemon, send_daemon_rpc
-from scripts.core.r_stage_os_transport import (
+from plantmatics.core.runtime.r_stage_daemon import WarmRStageDaemon, send_daemon_rpc
+from plantmatics.core.runtime.r_stage_os_transport import (
     parse_warm_r_endpoint,
     pid_is_alive,
     read_process_rss_bytes,
@@ -45,7 +45,7 @@ from scripts.pipeline.engine_dag_plan import (
 )
 from tests._fixtures._r_session import rscript_available, run_warm_r_cmd
 from tests._fixtures._sqlite_test_fixtures import open_cloned_test_db
-from scripts.vision.onnx_provider_utils import (
+from plantmatics.vision.lm3.onnx_provider_utils import (
     build_onnx_session_options,
     resolve_onnx_providers,
 )
@@ -79,7 +79,7 @@ class TestCrossPlatformDAGAndV2Schema(unittest.TestCase):
     @unittest.skipUnless(rscript_available(), "Fast audit active or Rscript unavailable")
     def test_r_psock_parallel_backend_1_vs_n_determinism(self) -> None:
         r_script = f"""
-        source({json.dumps(str(PROJECT_ROOT / "scripts/core/db_r_env_parallel.R"))})
+        source({json.dumps(str(PROJECT_ROOT / "plantmatics/core/r_bridge/db_r_env_parallel.R"))})
         helper_scale_fn <- function(v) {{
           (v * 2.5) + 1.25
         }}

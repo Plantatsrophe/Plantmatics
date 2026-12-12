@@ -23,7 +23,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core.db import (
+from plantmatics.core.db.store.db import (
     consolidate_false_multi_plant_splits_db,
     ensure_pipeline_run,
     get_db_connection,
@@ -309,7 +309,7 @@ class TestSQLConsolidationAndMigration(unittest.TestCase):
                 ws_r = Path(td_r)
                 legacy_r, target_r = _seed_legacy_wal_workspace(ws_r, wal_catalog="NCU_R_WAL_02", base_catalog="NCU_R_LEGACY_01")
                 r_code = f"""
-if (!exists("resolve_packera_db_path", mode = "function")) source({json.dumps(str(PROJECT_ROOT / "scripts" / "core" / "db_utils.R"))})
+if (!exists("resolve_packera_db_path", mode = "function")) source({json.dumps(str(PROJECT_ROOT / "plantmatics" / "core" / "r_bridge" / "db_utils.R"))})
 local({{
   resolved_p <- resolve_packera_db_path()
   cat("RESOLVED_DB=", resolved_p, "\\n", sep = "")
@@ -421,8 +421,8 @@ local({{
 
     def test_two_tier_pipeline_cache_purge_coupling(self) -> None:
         """`--purge-runs-only` clears run-derived caches while preserving Tier-A caches; `include_tier_a=True` wipes all."""
-        from scripts.core.db import purge_pipeline_caches, resolve_pipeline_cache_root
-        from scripts.core.db_purge_maintenance import RUN_DERIVED_CACHE_SUBDIRS, TIER_A_CACHE_SUBDIRS
+        from plantmatics.core.db.store.db import purge_pipeline_caches, resolve_pipeline_cache_root
+        from plantmatics.core.db.store.db_purge_maintenance import RUN_DERIVED_CACHE_SUBDIRS, TIER_A_CACHE_SUBDIRS
 
         with tempfile.TemporaryDirectory() as tmpdir:
             ws = Path(tmpdir)
@@ -444,7 +444,7 @@ local({{
             self.assertFalse(cache_root.exists(), "Full purge must wipe data/.pipeline_cache/")
 
     def test_python_run_scoped_master_view_pushdown_uses_index(self) -> None:
-        from scripts.core.db import build_run_scoped_master_view_sql_py, fetch_run_scoped_master_view_rows
+        from plantmatics.core.db.store.db import build_run_scoped_master_view_sql_py, fetch_run_scoped_master_view_rows
         from tests._fixtures._sqlite_test_fixtures import open_cloned_test_db
         with tempfile.TemporaryDirectory() as tmpdir:
             conn = open_cloned_test_db(Path(tmpdir) / "mv.sqlite")

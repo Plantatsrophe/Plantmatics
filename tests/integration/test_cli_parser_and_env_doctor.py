@@ -22,7 +22,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 import main
-from scripts.core.artifact_manager import (
+from plantmatics.core.runtime.artifact_manager import (
     compute_sha256,
     download_file_with_progress,
     ensure_model_weights,
@@ -332,7 +332,7 @@ class TestCLIParserAndEnvDoctor(unittest.TestCase):
             dummy_pth = Path(tmp_dir) / "test_weights.pth"
             dummy_pth.write_bytes(b"dummy model checkpoint data")
             cfg = {"models": {"pcd_weights_path": str(dummy_pth), "pcd_weights_url": "https://example.com/weights.pth", "pcd_weights_sha256": ""}}
-            with patch("scripts.core.artifact_manager.download_file_with_progress") as mock_dl:
+            with patch("plantmatics.core.runtime.artifact_manager.download_file_with_progress") as mock_dl:
                 self.assertEqual(ensure_model_weights(cfg, force=False), dummy_pth)
                 mock_dl.assert_not_called()
 
@@ -362,7 +362,7 @@ class TestCLIParserAndEnvDoctor(unittest.TestCase):
                 dest.write_bytes(b"downloaded simulated checkpoint")
                 return dest
 
-            with patch("scripts.core.artifact_manager.download_file_with_progress", side_effect=fake_download) as mock_dl:
+            with patch("plantmatics.core.runtime.artifact_manager.download_file_with_progress", side_effect=fake_download) as mock_dl:
                 self.assertEqual(ensure_model_weights(cfg, force=False), target_pth)
                 mock_dl.assert_called_once()
                 self.assertTrue(target_pth.exists())
@@ -419,7 +419,7 @@ class TestCLIParserAndEnvDoctor(unittest.TestCase):
         self.assertEqual(parser.parse_args(["download-taxonomic-backbone", "-j", "6"]).threads, 6)
 
     def test_logger_no_double_propagation_and_r_manifest_sync(self):
-        from scripts.core.logger import setup_logging
+        from plantmatics.core.runtime.logger import setup_logging
         self.assertFalse(setup_logging(name="plantmatics.test.noprop").propagate)
         r_inst = (PROJECT_ROOT / "tools" / "install_r_packages.R").read_text(encoding="utf-8")
         doc_src = (PROJECT_ROOT / "scripts" / "pipeline" / "cli_env_doctor.py").read_text(encoding="utf-8")

@@ -15,7 +15,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from shapely.geometry import MultiPoint
 
-from scripts.core.io_utils import atomic_write_text
+from plantmatics.core.runtime.io_utils import atomic_write_text
 
 EARTH_RADIUS_KM = 6371.0088
 _PBKDF2_ITERS = 200_000

@@ -30,7 +30,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   }
 }
 
-.source_edaphic_dep("query_environmental_cache_sqlite", "scripts/core/db_utils.R", file.path("..", "core", "db_utils.R"))
+.source_edaphic_dep("query_environmental_cache_sqlite", "plantmatics/core/r_bridge/db_utils.R", file.path("..", "core", "db_utils.R"))
 .source_edaphic_dep("clamp_bedrock_buffer_radius_m", "scripts/analysis/step05_layer_hygiene_utils.R", "step05_layer_hygiene_utils.R")
 .source_edaphic_dep("enrich_geochem_wetland_predictors", "scripts/analysis/edaphic_geochem_wetland_utils.R", "edaphic_geochem_wetland_utils.R")
 .source_edaphic_dep("load_step05_macroecology_config", "scripts/analysis/step05_config_geo_utils.R", "step05_config_geo_utils.R")

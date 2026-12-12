@@ -14,8 +14,8 @@ from scripts.analysis.fsus_key_formatter import (
     build_monograph_genus_fsus_key_section,
     build_stage6_infraspecific_fsus_key_md,
 )
-from scripts.core.config import resolve_max_workers
-from scripts.core.step01_historical_protologue_specs import CURRENTLY_RECOGNIZED_INFRASPECIFIC_STATUS
+from plantmatics.core.config.config import resolve_max_workers
+from plantmatics.harvest.authority.step01_historical_protologue_specs import CURRENTLY_RECOGNIZED_INFRASPECIFIC_STATUS
 from scripts.pipeline.step07_focal_cohort_utils import NA_TOKENS, _read_csv_rows
 
 MONOGRAPH_INFRASPECIFIC_AUDIT_COLS: Tuple[str, ...] = (
@@ -462,7 +462,7 @@ def rerun_stage06_for_monograph_species(
         cli_a = ["--source-run", str(s3_dir), "--run-dir", str(s6_dir), "--run-id", f"{parent_run_id}/{slug}/06_lineage_diagnosability", "--focal-taxon", sp_name]
         if eff_sock and Path(eff_sock).exists():
             try:
-                from scripts.core.r_stage_daemon import MANAGED_ENV_KEYS, send_daemon_rpc
+                from plantmatics.core.runtime.r_stage_daemon import MANAGED_ENV_KEYS, send_daemon_rpc
                 resp = send_daemon_rpc(eff_sock, {"action": "exec", "script_path": str(r_script), "cli_args": cli_a, "cwd": str(ws), "env": {k: sub_env[k] for k in MANAGED_ENV_KEYS if k in sub_env}})
                 if int(resp.get("rc", 1)) == 0: return
                 raise subprocess.CalledProcessError(int(resp.get("rc", 1)), ["Rscript", str(r_script), *cli_a], output=resp.get("stdout", ""), stderr=resp.get("stderr", ""))

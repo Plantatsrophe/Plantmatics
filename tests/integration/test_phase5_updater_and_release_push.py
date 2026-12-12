@@ -16,7 +16,7 @@ import unittest
 
 from fastapi.testclient import TestClient
 
-from scripts.core.version import PLANTMATICS_VERSION, compare_semver, is_newer_version
+from plantmatics.core.config.version import PLANTMATICS_VERSION, compare_semver, is_newer_version
 from scripts.gui_backend.app import create_plantmatics_app
 from scripts.gui_backend.update_manager import AppUpdateManager
 from scripts.packaging.release_publisher import (
@@ -67,7 +67,7 @@ class TestPhase5UpdaterAndReleasePush(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             rel_files = [
-                "scripts/core/version.py",
+                "plantmatics/core/config/version.py",
                 "gui/package.json",
                 "gui/src-tauri/tauri.conf.json",
                 "gui/src-tauri/Cargo.toml",
@@ -85,7 +85,7 @@ class TestPhase5UpdaterAndReleasePush(unittest.TestCase):
 
             changed = bump_all_version_manifests("2.1.0", project_root=root)
             self.assertEqual(set(changed), set(rel_files))
-            self.assertIn('PLANTMATICS_VERSION = "2.1.0"', (root / "scripts/core/version.py").read_text(encoding="utf-8"))
+            self.assertIn('PLANTMATICS_VERSION = "2.1.0"', (root / "plantmatics/core/config/version.py").read_text(encoding="utf-8"))
             self.assertEqual(json.loads((root / "gui/package.json").read_text(encoding="utf-8"))["version"], "2.1.0")
             self.assertIn('version: "2.1.0"', (root / "packaging/rattler/recipe.yaml").read_text(encoding="utf-8"))
             self.assertIn("PackageVersion: 2.1.0", (root / "packaging/winget/UNC.Plantmatics.yaml").read_text(encoding="utf-8"))

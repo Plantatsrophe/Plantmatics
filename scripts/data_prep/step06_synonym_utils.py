@@ -122,7 +122,7 @@ def normalize_step06_taxon_name(raw_taxon: Optional[str]) -> Tuple[Optional[str]
         return t_raw, t_raw, True
 
     try:
-        from scripts.core.harvester import standardize_packera_taxon
+        from plantmatics.harvest.intake.harvester import standardize_packera_taxon
 
         std = standardize_packera_taxon(t_raw)
         if std:

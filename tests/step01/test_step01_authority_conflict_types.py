@@ -12,14 +12,15 @@ import numpy as np
 import pandas as pd
 from PIL import Image
 
-from scripts.core import harvester as ch, taxonomy_authority as ta
-from scripts.core.coord_hygiene_utils import evaluate_coordinate_centroid_quarantine
-from scripts.core.harvester import EXPORT_COLUMNS, export_curated_table
-from scripts.core.step01_concept_authority_utils import (
+from plantmatics.harvest.intake import harvester as ch
+from plantmatics.harvest.authority import taxonomy_authority as ta
+from plantmatics.harvest.spatial.coord_hygiene_utils import evaluate_coordinate_centroid_quarantine
+from plantmatics.harvest.intake.harvester import EXPORT_COLUMNS, export_curated_table
+from plantmatics.harvest.authority.step01_concept_authority_utils import (
     _load_post1980_segregate_specs,
     apply_post1980_segregate_recency_caps,
 )
-from scripts.core.taxonomy_authority import (
+from plantmatics.harvest.authority.taxonomy_authority import (
     apply_corpus_authority_tiers,
     classify_nomenclatural_type_rank,
     classify_nomenclatural_type_subrank,

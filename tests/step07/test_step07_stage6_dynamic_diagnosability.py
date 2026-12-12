@@ -15,12 +15,12 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core.step01_concept_authority_utils import CURATED_LOCUS_CLASSICUS_BY_TAXON
+from plantmatics.harvest.authority.step01_concept_authority_utils import CURATED_LOCUS_CLASSICUS_BY_TAXON
 from tests._fixtures._r_session import figures_enabled, rscript_available, run_warm_r_cmd
 
 _R_STAGE6_PROBE = r"""
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
-if (!exists("compute_per_species_shrinkage_s_inv_map", mode = "function")) source("scripts/morphometrics/authority_weighting_utils.R")
+if (!exists("compute_per_species_shrinkage_s_inv_map", mode = "function")) source("plantmatics/morphometrics/authority/authority_weighting_utils.R")
 args <- commandArgs(trailingOnly = TRUE)
 out_json <- args[1L]; out_png <- args[2L]; out_single_png <- args[3L]
 skip_figs <- identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", ""), "1")
@@ -237,7 +237,7 @@ class TestStep07Stage6DynamicDiagnosability(unittest.TestCase):
     """Verify dynamic Stage 6 diagnosability axes, 4-panel PNG rendering, shrinkage/key floors, and dedup."""
 
     def test_curated_locus_classicus_registry_entry(self) -> None:
-        from scripts.core.step01_concept_authority_utils import _load_curated_locus_classicus
+        from plantmatics.harvest.authority.step01_concept_authority_utils import _load_curated_locus_classicus
         with tempfile.TemporaryDirectory() as td:
             ws = Path(td)
             (ws / "data" / "taxonomy").mkdir(parents=True, exist_ok=True)

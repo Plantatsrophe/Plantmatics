@@ -23,7 +23,7 @@ from scripts.analysis.fsus_taxon_profiler import (
     TaxonFieldProfile,
     format_fsus_account_distribution,
 )
-from scripts.core.io_utils import atomic_write_text
+from plantmatics.core.runtime.io_utils import atomic_write_text
 
 FLORAMANAGER_TSV_COLS: Tuple[str, ...] = (
     "key_scope",

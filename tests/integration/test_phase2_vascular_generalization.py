@@ -16,25 +16,25 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core.bauplan_registry import (
+from plantmatics.core.config.bauplan_registry import (
     CANONICAL_BAUPLAN_IDS, infer_rhizosphere_depth_profile, list_bauplan_profiles, resolve_bauplan_profile,
 )
-from scripts.core.db import fetch_tabular_organ_measurements, get_db_connection, upsert_custom_organ_model
-from scripts.core.step01_authority_bootstrap import (
+from plantmatics.core.db.store.db import fetch_tabular_organ_measurements, get_db_connection, upsert_custom_organ_model
+from plantmatics.harvest.authority.step01_authority_bootstrap import (
     apply_universal_authority_roster, bootstrap_genus_authority_roster, export_authority_roster_json,
 )
 from scripts.data_prep.env_global_cog_stac import (
     build_vsicurl_window_plan, stage_custom_user_env_layers, stream_vsicurl_window_batch,
 )
 from scripts.data_prep.step06_universal_bait_kits import discover_universal_molecular_cohort, select_recommended_bait_kits
-from scripts.data_prep.taxonomic_backbone_universal import resolve_backbone_source_priority, synthesize_universal_taxonomic_backbone
+from plantmatics.harvest.authority.taxonomic_backbone_universal import resolve_backbone_source_priority, synthesize_universal_taxonomic_backbone
 from tests._fixtures._r_session import rscript_available, run_warm_r_cmd
 from tests._fixtures._sqlite_test_fixtures import open_cloned_test_db
-from scripts.vision.reproductive_phenophase_sidecar import (
+from plantmatics.vision.sidecars.reproductive_phenophase_sidecar import (
     STATE_FERTILE_SPORULATING, STATE_MATURE_CONE, VOUCHER_ANTHESIS,
     classify_voucher_reproductive_phenophase, score_reproductive_phenophase_batch,
 )
-from scripts.vision.step02_micro_organ_pipeline import (
+from plantmatics.vision.sidecars.step02_micro_organ_pipeline import (
     calibrate_pixels_per_mm_from_caliper, ingest_tabular_bench_measurements_csv, process_micro_organ_batch,
 )
 
@@ -159,7 +159,7 @@ class TestPhase2VascularGeneralization(unittest.TestCase):
                 conn2.close()
 
             r_code = (
-                f'source({json.dumps(str(PROJECT_ROOT / "scripts/morphometrics/step04_bench_micro_mfa_utils.R"))}); '
+                f'source({json.dumps(str(PROJECT_ROOT / "plantmatics/morphometrics/gmm_cda/step04_bench_micro_mfa_utils.R"))}); '
                 'set.seed(42L); '
                 'df <- data.frame(catalogNumber = sprintf("NCU_CAREX_%02d", 0:11), plant_individual_id = rep(0L, 12L), '
                 'PC1 = c(rnorm(6, -1.5, 0.2), rnorm(6, 1.5, 0.2)), PC2 = rnorm(12, 0, 0.4), PC3 = rnorm(12, 0, 0.3), stringsAsFactors = FALSE); '

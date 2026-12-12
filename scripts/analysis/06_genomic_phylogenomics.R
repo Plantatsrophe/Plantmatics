@@ -25,7 +25,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   invisible(FALSE)
 }
 
-if (!exists("persist_step06_genomics_to_sqlite", mode = "function")) .src_step06_rel("scripts/core/db_utils.R")
+if (!exists("persist_step06_genomics_to_sqlite", mode = "function")) .src_step06_rel("plantmatics/core/r_bridge/db_utils.R")
 if (!exists("save_packera_png_300", mode = "function")) .src_step06_rel("scripts/figures/theme_packera_pub.R")
 if (!exists(".compute_allele_sharing_distance", mode = "function")) .src_step06_rel("scripts/analysis/step06_phylogenomics_utils.R")
 if (!exists("compute_microhaplotype_coancestry", mode = "function")) .src_step06_rel("scripts/analysis/step06_reticulation_coancestry.R")

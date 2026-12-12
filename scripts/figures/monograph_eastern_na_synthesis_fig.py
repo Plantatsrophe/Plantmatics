@@ -25,7 +25,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from scripts.figures.pub_basemap_py import draw_na_basemap_py, project_albers_5070_km as _project_epsg5070_km
 from scripts.figures.taxon_palette_py import get_fixed_taxon_style_py
-from scripts.vision.step02_fig_style_assets import (
+from plantmatics.figures.vision_plates.step02_fig_style_assets import (
     _atomic_save_matplotlib_fig,
     _parse_bool_val,
     format_icn_taxon_mathtext,

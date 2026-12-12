@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
-from scripts.core.io_utils import atomic_write_text
+from plantmatics.core.runtime.io_utils import atomic_write_text
 
 PLANT_ONTOLOGY_TRAIT_CATALOG: Dict[str, Dict[str, Any]] = {
     "blade_length_mm": {"po_id": "PO:0020039", "pato_id": "PATO:0000122", "label": "Leaf lamina length", "unit": "mm"},

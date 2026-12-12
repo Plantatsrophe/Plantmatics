@@ -37,14 +37,14 @@ out_json <- args[1L]; tmp_root <- args[2L]
 Sys.setenv(PLANTMATICS_SKIP_FIGURES = "1")
 
 for (f in c(
-  "scripts/morphometrics/fourier_parallel_utils.R",
-  "scripts/morphometrics/step03_config_scale_utils.R",
-  "scripts/morphometrics/step03_ect_traits_utils.R",
-  "scripts/morphometrics/dissected_leaf_utils.R",
-  "scripts/morphometrics/authority_weighting_utils.R",
-  "scripts/morphometrics/gmm_icl_bootstrap_utils.R",
-  "scripts/morphometrics/step04_conformal_osr_utils.R",
-  "scripts/morphometrics/step04_batch_quarantine_utils.R",
+  "plantmatics/morphometrics/efa_ect/fourier_parallel_utils.R",
+  "plantmatics/morphometrics/efa_ect/step03_config_scale_utils.R",
+  "plantmatics/morphometrics/efa_ect/step03_ect_traits_utils.R",
+  "plantmatics/morphometrics/dissected_and_eco/dissected_leaf_utils.R",
+  "plantmatics/morphometrics/authority/authority_weighting_utils.R",
+  "plantmatics/morphometrics/gmm_cda/gmm_icl_bootstrap_utils.R",
+  "plantmatics/morphometrics/gmm_cda/step04_conformal_osr_utils.R",
+  "plantmatics/morphometrics/gmm_cda/step04_batch_quarantine_utils.R",
   "scripts/analysis/step06_model_selection.R",
   "scripts/analysis/step06_fbranch_quartets.R",
   "scripts/analysis/step07_spatial_outlier_utils.R",
@@ -293,7 +293,7 @@ class TestParallelThreadScaling(unittest.TestCase):
             cls._tmp_dir.cleanup()
 
     def test_python_workers_monograph_dispatch_and_audit_wave_parity(self) -> None:
-        from scripts.core.config import resolve_max_workers
+        from plantmatics.core.config.config import resolve_max_workers
         from scripts.pipeline.resolve_genus_monograph import build_parser, main as monograph_main
         from tests._fixtures._audit_parallel_utils import classify_test_modules
 
@@ -414,7 +414,7 @@ class TestParallelThreadScaling(unittest.TestCase):
 
         # Verify 1-vs-4 bit-exact parity for patch-aware cKDTree spatial thinning + county cap
         import pandas as pd
-        from scripts.core.taxonomy_authority import spatially_balance_and_thin_vouchers
+        from plantmatics.harvest.authority.taxonomy_authority import spatially_balance_and_thin_vouchers
         rng_th = np.random.default_rng(13)
         df_ck = pd.DataFrame({
             "catalogNumber": [f"CK_{i:03d}" for i in range(48)],

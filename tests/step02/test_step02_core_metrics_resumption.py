@@ -31,8 +31,8 @@ save_leaf_mask_png = step02.save_leaf_mask_png
 compute_capitulum_metrics = step02.compute_capitulum_metrics
 
 from tests._fixtures._lm3_native_test_helpers import make_mock_machine3_executor
-from scripts.vision import lm3_data_loader
-from scripts.vision.step02_pipe_repro_clustering import summarize_repro_subset
+from plantmatics.vision.lm3 import lm3_data_loader
+from plantmatics.vision.lm3.step02_pipe_repro_clustering import summarize_repro_subset
 
 
 class TestStep02CoreMetricsRoutingAndResumption(unittest.TestCase):

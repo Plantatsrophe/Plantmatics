@@ -26,21 +26,21 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core.config import (
+from plantmatics.core.config.config import (
     generate_default_run_id,
     resolve_canonical_run_id,
     resolve_max_workers,
     write_run_metadata,
 )
-from scripts.core.db import (
+from plantmatics.core.db.store.db import (
     ensure_pipeline_run,
     get_db_connection,
     purge_pipeline_caches,
     purge_runs_only,
     purge_segments_and_runs,
 )
-from scripts.core.r_stage_daemon import MANAGED_ENV_KEYS, WarmRStageDaemon, send_daemon_rpc
-from scripts.core.r_stage_os_transport import is_warm_r_endpoint_active, resolve_rscript_binary
+from plantmatics.core.runtime.r_stage_daemon import MANAGED_ENV_KEYS, WarmRStageDaemon, send_daemon_rpc
+from plantmatics.core.runtime.r_stage_os_transport import is_warm_r_endpoint_active, resolve_rscript_binary
 from scripts.pipeline.engine_dag_plan import (
     CANONICAL_MODALITIES,
     DynamicDAGPlan,

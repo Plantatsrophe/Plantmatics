@@ -19,7 +19,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 import pandas as pd
 
-from scripts.core.coord_hygiene_utils import (
+from plantmatics.harvest.spatial.coord_hygiene_utils import (
     _CA_PROV_ABBR_TO_FULL, _US_STATE_ABBR_TO_FULL, _normalize_state,
     evaluate_coordinate_centroid_quarantine,
 )
@@ -28,7 +28,7 @@ from scripts.data_prep.step06_synonym_utils import canonical_taxon_equiv_key, no
 
 def _resolve_target_filter(attr: str, env_key: str, default: str) -> str:
     try:
-        from scripts.core import config as _cfg
+        from plantmatics.core.config import config as _cfg
         fn = getattr(_cfg, attr, None)
         if callable(fn) and (val := str(fn()).strip()):
             return val.lower()

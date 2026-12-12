@@ -10,7 +10,7 @@ import subprocess
 import sys
 from typing import Dict, Optional, Tuple
 
-from scripts.core.config import PipelineConfig, resolve_canonical_run_id
+from plantmatics.core.config.config import PipelineConfig, resolve_canonical_run_id
 from scripts.pipeline.cli_run_context import (
     PROJECT_ROOT,
     _main_attr,
@@ -255,7 +255,7 @@ def run_download_taxonomic_backbone_cli(args: argparse.Namespace, cfg: PipelineC
     _subprocess = _main_attr("subprocess", subprocess)
     _verify_file_exists = _main_attr("verify_file_exists", verify_file_exists)
     _ = cfg
-    dl_script = _proj_root / "scripts" / "data_prep" / "download_taxonomic_backbone.py"
+    dl_script = _proj_root / "plantmatics" / "harvest" / "authority" / "download_taxonomic_backbone.py"
     _verify_file_exists(dl_script, "Taxonomic Backbone Downloader Python script")
     script_txt = dl_script.read_text(encoding="utf-8", errors="ignore")
     cmd = [sys.executable, str(dl_script)]

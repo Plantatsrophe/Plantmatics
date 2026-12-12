@@ -45,7 +45,7 @@ class TestCLIPurgeAndComputeFlags(unittest.TestCase):
 
     def test_cli_threads_and_gpu_batch_size_parsing_and_env_export(self):
         """Verify -j/--threads and --gpu-batch-size parsing, config resolution, and subprocess forwarding."""
-        from scripts.core.config import resolve_cpu_threads, resolve_gpu_batch_size
+        from plantmatics.core.config.config import resolve_cpu_threads, resolve_gpu_batch_size
 
         parser = main.build_parser()
         args_seg = parser.parse_args(["segment", "-j", "12", "--gpu-batch-size", "24"])
@@ -69,7 +69,7 @@ class TestCLIPurgeAndComputeFlags(unittest.TestCase):
             self.assertEqual(resolve_gpu_batch_size(8, default=16), 8)
 
         with patch.dict(sys.modules, _fake_heavy_modules()):
-            mod_01 = importlib.import_module("scripts.data_prep.01_voucher_harvester")
+            mod_01 = importlib.import_module("plantmatics.harvest.intake.01_voucher_harvester")
             p01 = mod_01.parse_args(["--taxon", "Packera dubia", "--geographic-scope", "north_america", "--max-records", "250"])
             self.assertEqual(p01.taxa, ["Packera dubia"])
             self.assertEqual(p01.geographic_scope, "north_america")
@@ -120,7 +120,7 @@ class TestCLIPurgeAndComputeFlags(unittest.TestCase):
 
     def test_purge_segments_cli_and_purge_segments_and_runs_execution(self):
         """Verify --purge-segments / --purge-old-data CLI parsing and purge_segments_and_runs execution."""
-        from scripts.core.db import get_db_connection, purge_segments_and_runs
+        from plantmatics.core.db.store.db import get_db_connection, purge_segments_and_runs
 
         parser = main.build_parser()
         args_top = parser.parse_args(["--purge-segments"])
@@ -196,7 +196,7 @@ class TestCLIPurgeAndComputeFlags(unittest.TestCase):
 
     def test_purge_runs_only_preserves_step01_and_step02_segmentation(self) -> None:
         """Verify --purge-runs-only / purge_runs_only wipes Step 03-07 run outputs & Tier B tables while preserving Step 01 & Step 02 segmentation."""
-        from scripts.core.db import get_db_connection, purge_runs_only
+        from plantmatics.core.db.store.db import get_db_connection, purge_runs_only
         from scripts.pipeline.resolve_focal_species_complex import build_six_stage_commands
 
         parser = main.build_parser()

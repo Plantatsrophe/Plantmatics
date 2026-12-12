@@ -23,20 +23,20 @@ step02 = importlib.import_module("scripts.pipeline.02_segment_and_extract")
 DetectedInstance = step02.DetectedInstance
 cluster_plant_individuals = step02.cluster_plant_individuals
 
-from scripts.vision.leaf_geometry_utils import compute_lm3_shape_metrics
-from scripts.vision.lm3_compat import compute_measurements, measure_lm3_white_peak_and_roughness, normalize_lm3_keypoints_dict
-from scripts.vision.step02_botanical_extractors import extract_leaf_sinus_and_lobe_traits
-from scripts.vision.step02_fig_plate02a import _is_exemplar_eligible
-from scripts.vision.step02_leaf_traits_utils import (
+from plantmatics.vision.morphology.leaf_geometry_utils import compute_lm3_shape_metrics
+from plantmatics.vision.lm3.lm3_compat import compute_measurements, measure_lm3_white_peak_and_roughness, normalize_lm3_keypoints_dict
+from plantmatics.vision.morphology.step02_botanical_extractors import extract_leaf_sinus_and_lobe_traits
+from plantmatics.figures.vision_plates.step02_fig_plate02a import _is_exemplar_eligible
+from plantmatics.vision.morphology.step02_leaf_traits_utils import (
     evaluate_leaf_damage_and_fold_qc,
     evaluate_rosette_abaxial_leaf_flags,
     extract_packera_leaf_margin_and_base_traits,
     measure_enclosed_interlobe_void_frac,
 )
-from scripts.vision.step02_lm3_asset_utils import _decode_working_polys_to_native_crop
-from scripts.vision.step02_nested_sublobe_guard import flag_nested_sublobe_duplicates_in_df, flag_nested_sublobe_duplicates_on_sheet
-from scripts.vision.step02_photometry_corymb_utils import compute_calibrated_blade_photometry
-from scripts.vision.step02_rescore_workers import run_leaf_qc_evaluation
+from plantmatics.vision.lm3.step02_lm3_asset_utils import _decode_working_polys_to_native_crop
+from plantmatics.vision.morphology.step02_nested_sublobe_guard import flag_nested_sublobe_duplicates_in_df, flag_nested_sublobe_duplicates_on_sheet
+from plantmatics.vision.morphology.step02_photometry_corymb_utils import compute_calibrated_blade_photometry
+from plantmatics.vision.rescore_and_audit.step02_rescore_workers import run_leaf_qc_evaluation
 
 
 def _make_full_kps(cx: float = 90.0, y_tip: float = 22.0, y_base: float = 152.0, conf: float = 0.95, bow_px: float = 5.0) -> dict[str, tuple[float, float, float]]:
@@ -232,7 +232,7 @@ class TestStep02PhotometryTraitsAndVoidQc(unittest.TestCase):
             {"catalogNumber": "CHIM", "leaf_id": 2, "bbox_x1": 125, "bbox_y1": 108, "bbox_x2": 195, "bbox_y2": 175, "area_px": 3600.0, "solidity": 0.93, "archetype_score": 0.88, "lateral_lobe_count": 0, "detector_class_id": 0, "efa_qc_pass": 1, "ect_qc_pass": 1, "qc_flag_reason": "PASS"},
         ])
         self.assertEqual((flag_nested_sublobe_duplicates_in_df(df_sub), list(df_sub["efa_qc_pass"]), list(df_sub["ect_qc_pass"])), (1, [1, 0, 1, 1, 1], [1, 0, 1, 1, 1]))
-        from scripts.vision.step02_conservative_quality_gate import evaluate_conservative_leaf_hard_floor
+        from plantmatics.vision.morphology.step02_conservative_quality_gate import evaluate_conservative_leaf_hard_floor
         self.assertIn("NON_ARCHETYPAL_BLADE", evaluate_conservative_leaf_hard_floor(has_lm3_bsym=True, lm3_gates_pass=True, archetype_score=0.0, bilateral_dice=0.62, si_a=0.26, solidity=0.62, lateral_lobe_count=0, sinus_indentation_ratio=0.005, bilateral_lobe_symmetry=True))
 
         with tempfile.TemporaryDirectory() as td:
@@ -248,7 +248,7 @@ class TestStep02PhotometryTraitsAndVoidQc(unittest.TestCase):
     def test_step02_vestiture_ro_sqlite_thread_local_safety(self) -> None:
         import sqlite3
         from concurrent.futures import ThreadPoolExecutor
-        from scripts.vision.step02_vestiture_resolution_gate import get_cached_ro_sqlite_conn
+        from plantmatics.vision.sidecars.step02_vestiture_resolution_gate import get_cached_ro_sqlite_conn
         with tempfile.TemporaryDirectory() as tmp:
             db_p = Path(tmp) / "tiny.sqlite"
             c0 = sqlite3.connect(str(db_p))
@@ -262,7 +262,7 @@ class TestStep02PhotometryTraitsAndVoidQc(unittest.TestCase):
 
     def test_step02_model_d_vestiture_sidecar_decoder_and_fallback(self) -> None:
         from unittest.mock import patch
-        from scripts.vision.step02_vestiture_sidecar import (
+        from plantmatics.vision.sidecars.step02_vestiture_sidecar import (
             apply_vestiture_sidecar_to_sheet,
             decode_model_d_axil_logits,
             decode_model_d_leaf_logits,
@@ -277,15 +277,15 @@ class TestStep02PhotometryTraitsAndVoidQc(unittest.TestCase):
         recs = [{"bbox_x1": 10, "bbox_y1": 10, "bbox_x2": 100, "bbox_y2": 100, "vest_wool_whiteness_idx": -1.0, "vest_white_wool_frac": 0.0, "is_abaxial_pressed_leaf": False, "abaxial_cie_l_sheet_delta": np.nan}]
         by_p = {0: {"axil_wool_gabor_aniso": np.nan, "axil_wool_glcm_contrast": np.nan}}
         self.assertEqual(apply_vestiture_sidecar_to_sheet(np.full((400, 300, 3), 230, dtype=np.uint8), recs, by_p, {0: (150.0, 300.0)}), "heuristic_fallback")
-        with patch("scripts.vision.step02_vestiture_sidecar.predict_leaf_vestiture_sidecar", return_value=[d_ab]), \
-             patch("scripts.vision.step02_vestiture_sidecar.predict_axil_wool_sidecar", return_value=[a_dn]):
+        with patch("plantmatics.vision.sidecars.step02_vestiture_sidecar.predict_leaf_vestiture_sidecar", return_value=[d_ab]), \
+             patch("plantmatics.vision.sidecars.step02_vestiture_sidecar.predict_axil_wool_sidecar", return_value=[a_dn]):
             mode = apply_vestiture_sidecar_to_sheet(np.full((400, 300, 3), 230, dtype=np.uint8), recs, by_p, {0: (150.0, 300.0)})
         self.assertEqual(mode, "model_d_sidecar")
         self.assertTrue(recs[0]["is_abaxial_pressed_leaf"] and recs[0]["vest_wool_whiteness_idx"] > 2.5 and by_p[0]["axil_wool_gabor_aniso"] > 1.7)
 
     def test_step02_model_c_roots_habit_sidecar_decoder_and_cut_quarantine(self) -> None:
         from unittest.mock import patch
-        from scripts.vision.step02_roots_habit_sidecar import (
+        from plantmatics.vision.sidecars.step02_roots_habit_sidecar import (
             apply_roots_habit_sidecar_to_sheet,
             compute_underground_roi_xyxy,
             decode_model_c_root_logits,
@@ -303,7 +303,7 @@ class TestStep02PhotometryTraitsAndVoidQc(unittest.TestCase):
             1: {"stolon_bridge_score": 0.4, "root_spread_ar": 2.0, "root_branching_density": 0.7, "root_crown_width_mm": 15.0},
         }
         self.assertEqual(apply_roots_habit_sidecar_to_sheet(np.full((400, 300, 3), 230, dtype=np.uint8), [], by_p, {0: (100.0, 300.0), 1: (200.0, 300.0)}), "heuristic_fallback")
-        with patch("scripts.vision.step02_roots_habit_sidecar.predict_roots_habit_sidecar", return_value=[d_stol, d_cut]):
+        with patch("plantmatics.vision.sidecars.step02_roots_habit_sidecar.predict_roots_habit_sidecar", return_value=[d_stol, d_cut]):
             mode = apply_roots_habit_sidecar_to_sheet(np.full((400, 300, 3), 230, dtype=np.uint8), [], by_p, {0: (100.0, 300.0), 1: (200.0, 300.0)})
         self.assertEqual(mode, "model_c_sidecar")
         self.assertTrue(by_p[0]["stolon_bridge_score"] > 0.85 and by_p[0]["root_spread_ar"] > 1.5 and by_p[0]["root_branching_density"] == 0.5)
@@ -311,7 +311,7 @@ class TestStep02PhotometryTraitsAndVoidQc(unittest.TestCase):
 
     def test_step02_partial_leaf_vestiture_dedup_and_scoring(self) -> None:
         from unittest.mock import patch
-        from scripts.vision.step02_vestiture_sidecar import (
+        from plantmatics.vision.sidecars.step02_vestiture_sidecar import (
             decode_model_d_leaf_logits,
             score_partial_leaves_for_sheet,
             select_non_overlapping_partial_leaf_boxes,
@@ -329,7 +329,7 @@ class TestStep02PhotometryTraitsAndVoidQc(unittest.TestCase):
         self.assertEqual(len(kept), 2)
         d_ok = decode_model_d_leaf_logits(np.array([-2.0, 3.0, -3.0, -4.0, 3.5, 2.5, 1.8], dtype=np.float32))
         d_un = decode_model_d_leaf_logits(np.array([-2.0, -1.0, -2.0, 4.0, 2.0, 2.0, 2.0], dtype=np.float32))
-        with patch("scripts.vision.step02_vestiture_sidecar.predict_leaf_vestiture_sidecar", return_value=[d_ok, d_un]):
+        with patch("plantmatics.vision.sidecars.step02_vestiture_sidecar.predict_leaf_vestiture_sidecar", return_value=[d_ok, d_un]):
             out = score_partial_leaves_for_sheet(
                 "CAT1", np.zeros((1000, 800, 3), dtype=np.uint8), partials,
                 [{"bbox_x1": 102, "bbox_y1": 102, "bbox_x2": 218, "bbox_y2": 218}],

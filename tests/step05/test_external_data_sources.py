@@ -20,14 +20,10 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core.usda_plants_ranges import filter_vouchers_by_usda_county_range
+from plantmatics.harvest.spatial.usda_plants_ranges import filter_vouchers_by_usda_county_range
 from tests._fixtures._sqlite_test_fixtures import open_cloned_test_db
-from scripts.data_prep import (
-    download_geochem_wetland_layers as dl_geochem,
-    download_public_packera_sequences as dl_pub,
-    download_taxonomic_backbone as dl_backbone,
-    ena_paraloss_discovery as ena_mod,
-)
+from plantmatics.harvest.authority import download_taxonomic_backbone as dl_backbone
+from scripts.data_prep import download_geochem_wetland_layers as dl_geochem, download_public_packera_sequences as dl_pub, ena_paraloss_discovery as ena_mod
 
 
 def _atomic_csv_writer(root_dir: Path, rel_name: str, payload, force: bool = False) -> Path:

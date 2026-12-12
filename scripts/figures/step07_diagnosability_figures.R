@@ -312,7 +312,7 @@ select_stage06_separating_eco_axes <- function(df, lineage_vec, key_df = NULL, m
     .open_theme_s06(base_size = 10.4)
 }
 
-if (!exists("%||%", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
+if (!exists("%||%", mode = "function") && file.exists("plantmatics/core/r_bridge/db_r_common_utils.R")) source("plantmatics/core/r_bridge/db_r_common_utils.R")
 
 render_lineage_diagnosability_png <- function(
   df, lineage_vec, oof_res, key_df, focal_taxon, out_png,

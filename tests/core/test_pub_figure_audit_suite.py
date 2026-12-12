@@ -27,8 +27,8 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from tests._fixtures._r_session import figures_enabled, get_warm_r_session, rscript_available
-from scripts.vision.step01_figures import generate_step01_cohort_audit_figure
-from scripts.vision.step02_fig_style_assets import (
+from plantmatics.figures.vision_plates.step01_figures import generate_step01_cohort_audit_figure
+from plantmatics.figures.vision_plates.step02_fig_style_assets import (
     HOLLOW_MARKERS_5,
     ICN_ROMAN_TOKENS,
     TOL_OKABE_12,
@@ -72,7 +72,7 @@ fig_dir <- file.path(run_dir, "outputs", "figures")
 dir.create(fig_dir, recursive = TRUE, showWarnings = FALSE)
 
 if (!exists("format_icn_label_expr", mode = "function")) source("scripts/figures/theme_packera_pub.R")
-if (!exists("format_packera_taxon_markdown", mode = "function")) source("scripts/morphometrics/pub_taxon_label_utils.R")
+if (!exists("format_packera_taxon_markdown", mode = "function")) source("plantmatics/figures/shared/pub_taxon_label_utils.R")
 if (!exists("render_step03_figures_suite", mode = "function")) source("scripts/figures/step03_figures.R")
 if (!exists("render_step04_allometry_png", mode = "function")) source("scripts/figures/step04_figures.R")
 if (!exists("render_step05a_ecological_niche_png", mode = "function")) source("scripts/figures/step05_figures.R")
@@ -81,7 +81,7 @@ if (!exists("render_fig06a_genomic_pcoa_tree_png", mode = "function")) source("s
 if (!exists("render_fig06c_cytonuclear_paralog_cytotype_png", mode = "function")) source("scripts/figures/step06c_figures.R")
 if (!exists("render_step07a_integrative_synthesis_png", mode = "function")) source("scripts/figures/step07_figures.R")
 if (!exists("render_step07b_complex_network_png", mode = "function")) source("scripts/figures/step07b_network_figures.R")
-if (!exists("export_step07_synthesis_plates", mode = "function")) source("scripts/morphometrics/pub_synthesis_plates.R")
+if (!exists("export_step07_synthesis_plates", mode = "function")) source("plantmatics/figures/shared/pub_synthesis_plates.R")
 if (!exists("generate_interactive_triage_html", mode = "function")) source("scripts/analysis/step07_reports_html_utils.R")
 
 deparse1_safe <- function(x) paste(deparse(x), collapse = "")

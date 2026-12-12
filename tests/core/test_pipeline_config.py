@@ -13,7 +13,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core.config import (
+from plantmatics.core.config.config import (
     PROJECT_ROOT as CONFIG_ROOT,
     PipelineConfig,
     PathsConfig,
@@ -169,7 +169,7 @@ class TestPipelineConfig(unittest.TestCase):
         import importlib
         import main
         seg_module = importlib.import_module("scripts.pipeline.02_segment_and_extract")
-        harv_module = importlib.import_module("scripts.data_prep.01_voucher_harvester")
+        harv_module = importlib.import_module("plantmatics.harvest.intake.01_voucher_harvester")
 
         self.assertTrue(hasattr(main, "PipelineConfig"))
         self.assertIs(main.PipelineConfig, PipelineConfig)
@@ -186,7 +186,7 @@ class TestPipelineConfig(unittest.TestCase):
 
         cfg = PipelineConfig.from_yaml()
         seg_module = importlib.import_module("scripts.pipeline.02_segment_and_extract")
-        harv_module = importlib.import_module("scripts.data_prep.01_voucher_harvester")
+        harv_module = importlib.import_module("plantmatics.harvest.intake.01_voucher_harvester")
 
         seg_parse_args = seg_module.parse_args
         with patch.object(sys, "argv", ["02_segment_and_extract.py"]):

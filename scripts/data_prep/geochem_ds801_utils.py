@@ -8,8 +8,8 @@ from typing import Any, Dict, Mapping, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
-from scripts.core.config_resolvers import resolve_max_workers
-from scripts.core.coord_hygiene_utils import haversine_distance_km
+from plantmatics.core.config.config_resolvers import resolve_max_workers
+from plantmatics.harvest.spatial.coord_hygiene_utils import haversine_distance_km
 
 try:
     from scipy.spatial import cKDTree as _SciPyKDTree

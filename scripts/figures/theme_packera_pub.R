@@ -335,7 +335,7 @@ add_packera_centroid_repel <- function(
 
 .load_env <- environment()
 if (!exists(".resolve_self_dir", mode = "function")) {
-  .cmn_boot <- c("scripts/core/db_r_common_utils.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "..", "core", "db_r_common_utils.R"))
+  .cmn_boot <- c("plantmatics/core/r_bridge/db_r_common_utils.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "..", "core", "db_r_common_utils.R"))
   .cmn_hit <- .cmn_boot[!is.na(.cmn_boot) & nzchar(.cmn_boot) & file.exists(.cmn_boot)][1L]
   if (!is.na(.cmn_hit)) source(.cmn_hit, local = .load_env)
 }

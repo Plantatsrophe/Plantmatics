@@ -19,7 +19,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core.db import (
+from plantmatics.core.db.store.db import (
     ensure_pipeline_run,
     get_db_connection,
     ingest_existing_run_tables_into_db,
@@ -28,7 +28,7 @@ from scripts.core.db import (
     populate_run_active_cohort,
     upsert_vouchers_records,
 )
-from scripts.core.db_schema import PLANTMATICS_SCHEMA_USER_VERSION
+from plantmatics.core.db.schema.db_schema import PLANTMATICS_SCHEMA_USER_VERSION
 from tests._fixtures._r_session import figures_enabled, run_warm_r_cmd
 from tests._fixtures._sqlite_test_fixtures import open_cloned_test_db
 

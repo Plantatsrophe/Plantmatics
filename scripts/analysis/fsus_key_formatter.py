@@ -38,7 +38,7 @@ from scripts.analysis.fsus_taxon_grouping import (
     collect_species_and_variety_groups,
     collect_two_tier_species_and_varieties,
 )
-from scripts.core.config import resolve_max_workers
+from plantmatics.core.config.config import resolve_max_workers
 
 _PACKERA_GENUS_HEADER = "Packera Á. Löve & D. Löve 1976 (Ragwort, Groundsel, Butterweed)"
 

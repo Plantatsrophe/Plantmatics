@@ -45,7 +45,7 @@ def _std_taxon_tree(raw: Any) -> str:
         if re.search(rf"(?:^|[^a-z]){re.escape(syn)}(?:[^a-z]|$)", low):
             return canon
     try:
-        from scripts.core.harvester import standardize_packera_taxon
+        from plantmatics.harvest.intake.harvester import standardize_packera_taxon
         if std := standardize_packera_taxon(txt_sp):
             return std
     except Exception:

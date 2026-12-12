@@ -12,7 +12,7 @@ from unittest.mock import MagicMock, patch
 import pandas as pd
 from PIL import Image
 
-from scripts.core.harvester import VoucherHarvester
+from plantmatics.harvest.intake.harvester import VoucherHarvester
 
 
 def _occ(key: int, sci: str, st: str, lat, lon, cat: str, inst: str, **extra) -> dict:
@@ -30,9 +30,9 @@ class TestGenusWideHarvestAndResidency(unittest.TestCase):
     """Genus-wide discovery, explicit taxa restriction, residency filter, WebP migration, and CLI handoffs."""
 
     def test_genus_wide_packera_harvest_when_taxa_empty(self):
-        import scripts.core.config as core_cfg
-        import scripts.core.harvester as core_harv
-        from scripts.core.harvester import discover_genus_packera_species_gbif
+        import plantmatics.core.config.config as core_cfg
+        import plantmatics.harvest.intake.harvester as core_harv
+        from plantmatics.harvest.intake.harvester import discover_genus_packera_species_gbif
 
         self.assertEqual(core_cfg.DEFAULT_TARGET_TAXA, [])
         cfg = core_cfg.PipelineConfig.from_yaml()
@@ -64,7 +64,7 @@ class TestGenusWideHarvestAndResidency(unittest.TestCase):
                          f"CAT_{sci.replace(' ', '_').upper()}_{i}", "TEX", year=2021, day=14 + i) for i in range(3)]
             return {"results": recs, "count": len(recs)}
 
-        with patch("scripts.core.harvester.species", mock_species), patch("scripts.core.harvester.occ.search", side_effect=_fake_occ_by_species):
+        with patch("plantmatics.harvest.intake.harvester.species", mock_species), patch("plantmatics.harvest.intake.harvester.occ.search", side_effect=_fake_occ_by_species):
             self.assertEqual(discover_genus_packera_species_gbif(), ["Packera bolanderi", "Packera cardamine", "Packera franciscana"])
             harvester = VoucherHarvester(taxa=[], max_records_per_taxon=5, expand_synonyms=False)
             self.assertEqual(harvester.taxa, ["Packera bolanderi", "Packera cardamine", "Packera franciscana"])
@@ -96,7 +96,7 @@ class TestGenusWideHarvestAndResidency(unittest.TestCase):
 
         core_harv._DYNAMIC_SYNONYM_TO_CANONICAL.pop("senecio cardamine", None)
         core_harv._GBIF_SYNONYM_CACHE.pop("senecio cardamine", None)
-        with patch("scripts.core.harvester.species", mock_direct_sp), patch("scripts.core.harvester.occ.search", side_effect=_fake_direct):
+        with patch("plantmatics.harvest.intake.harvester.species", mock_direct_sp), patch("plantmatics.harvest.intake.harvester.occ.search", side_effect=_fake_direct):
             df_direct = VoucherHarvester(taxa=["Packera"], max_records_per_taxon=10).harvest()
         self.assertEqual(direct_calls[0].get("taxonKey"), 3109225)
         self.assertEqual(set(df_direct["catalogNumber"]), {"TEX_HART_01", "TEX_CARD_02"})
@@ -105,7 +105,7 @@ class TestGenusWideHarvestAndResidency(unittest.TestCase):
 
         mock_direct_sp.name_lookup.return_value = {"results": []}
         direct_calls.clear()
-        with patch("scripts.core.harvester.species", mock_direct_sp), patch("scripts.core.harvester.occ.search", side_effect=_fake_direct):
+        with patch("plantmatics.harvest.intake.harvester.species", mock_direct_sp), patch("plantmatics.harvest.intake.harvester.occ.search", side_effect=_fake_direct):
             harv_fb = VoucherHarvester(taxa=[], max_records_per_taxon=10)
             self.assertEqual(harv_fb.taxa, ["Packera"])
             df_fb = harv_fb.harvest()
@@ -129,7 +129,7 @@ class TestGenusWideHarvestAndResidency(unittest.TestCase):
             return {"results": [_occ(7101 if "aurea" in str(sci) else 7102, sci, "North Carolina", 35.91, -79.05,
                                      f"NCU_{sci.split()[-1].upper()}_01", "NCU", year=2022)], "count": 1}
 
-        with patch("scripts.core.harvester.occ.search", side_effect=_fake_occ):
+        with patch("plantmatics.harvest.intake.harvester.occ.search", side_effect=_fake_occ):
             harv = VoucherHarvester(taxa=["Packera aurea", "Packera obovata"], max_records_per_taxon=5, expand_synonyms=False)
             df = harv.harvest()
         self.assertEqual(list(dict.fromkeys(queried)), ["Packera aurea", "Packera obovata"])
@@ -158,7 +158,7 @@ class TestGenusWideHarvestAndResidency(unittest.TestCase):
             self.assertIsNone(mp.parse_args(["run-all"]).taxa)
 
     def test_genus_wide_eastern_na_residency_filter_type_rescue_and_webp_migration(self):
-        from scripts.core.harvester import migrate_existing_vouchers_to_webp, resolve_voucher_image_path
+        from plantmatics.harvest.intake.harvester import migrate_existing_vouchers_to_webp, resolve_voucher_image_path
 
         mock_sp = MagicMock()
         mock_sp.name_backbone.return_value = {"usageKey": 3109225, "canonicalName": "Packera", "rank": "GENUS", "matchType": "EXACT"}
@@ -186,7 +186,7 @@ class TestGenusWideHarvestAndResidency(unittest.TestCase):
             recs.append(_occ(8250, "Packera bolanderi", "Oregon", 44.0, -123.1, "OSC_BOLANDERI_OR", "OSC"))
             return {"results": recs, "count": len(recs)}
 
-        with patch("scripts.core.harvester.species", mock_sp), patch("scripts.core.harvester.occ.search", side_effect=_fake_res):
+        with patch("plantmatics.harvest.intake.harvester.species", mock_sp), patch("plantmatics.harvest.intake.harvester.occ.search", side_effect=_fake_res):
             df = VoucherHarvester(taxa=[], max_records_per_taxon=10, expand_synonyms=False).harvest()
             self.assertEqual(set(df["species_standardized"]), {"Packera aurea"})
             self.assertIn("PH_AUREA_HOLOTYPE", set(df["catalogNumber"]))
@@ -203,7 +203,7 @@ class TestGenusWideHarvestAndResidency(unittest.TestCase):
                 _occ(9102, "Packera dubia", "North Carolina", 35.9, -79.0, "GA_SECONDARY_777", "GA", year=2021, month=5, day=1, recordedBy="J. Brandon Fuller", recordNumber="#777"),
             ], "count": 2}
 
-        with patch("scripts.core.harvester.occ.search", side_effect=_fake_dups):
+        with patch("plantmatics.harvest.intake.harvester.occ.search", side_effect=_fake_dups):
             df_dedup = VoucherHarvester(taxa=["Packera dubia"], max_records_per_taxon=10, expand_synonyms=False).harvest()
         self.assertEqual((len(df_dedup), df_dedup.iloc[0]["catalogNumber"], df_dedup.iloc[0]["image_path"]),
                          (1, "NCU_PRIMARY_777", "data/raw_vouchers/NCU_PRIMARY_777.webp"))

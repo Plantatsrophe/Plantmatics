@@ -10,7 +10,7 @@ from xml.etree import ElementTree as ET
 from xml.sax.saxutils import escape as xml_escape
 import zipfile
 
-from scripts.core.io_utils import atomic_write_text
+from plantmatics.core.runtime.io_utils import atomic_write_text
 
 TAXPUB_NS = "http://www.plazi.org/taxpub"
 XLINK_NS = "http://www.w3.org/1999/xlink"

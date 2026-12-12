@@ -9,8 +9,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from scripts.core.config_resolvers import resolve_max_workers
-from scripts.core.io_utils import resolve_bio_binary
+from plantmatics.core.config.config_resolvers import resolve_max_workers
+from plantmatics.core.runtime.io_utils import resolve_bio_binary
 
 try:
     from scipy.optimize import minimize as _scipy_minimize

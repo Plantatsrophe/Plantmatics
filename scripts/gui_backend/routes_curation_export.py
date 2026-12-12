@@ -31,7 +31,7 @@ from scripts.analysis.monograph_keys_and_protologues import (
     format_icn_specimens_examined,
     render_multistyle_dichotomous_key,
 )
-from scripts.core.rocrate_packager import build_plantmatics_rocrate, inspect_plantmatics_rocrate
+from plantmatics.core.runtime.rocrate_packager import build_plantmatics_rocrate, inspect_plantmatics_rocrate
 from scripts.gui_backend.curation_exporters import (
     export_herbarium_dwc_writeback,
     render_archival_annotation_slips,

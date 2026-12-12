@@ -28,9 +28,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core import config as cfg
-from scripts.core.io_utils import resolve_bio_binary
-from scripts.core.step01_biogeography_utils import _canonical_taxon_equiv_key, resolve_eastern_resident_whitelist
+from plantmatics.core.config import config as cfg
+from plantmatics.core.runtime.io_utils import resolve_bio_binary
+from plantmatics.harvest.spatial.step01_biogeography_utils import _canonical_taxon_equiv_key, resolve_eastern_resident_whitelist
 from scripts.data_prep import organellar_cytonuclear_utils as ocu_mod
 from scripts.data_prep import skim_offtarget_organellar as skim_mod
 from scripts.data_prep import step06_public_cohort_ingestor as cohort_mod

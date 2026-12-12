@@ -12,7 +12,7 @@ import subprocess
 import sys
 from typing import Optional
 
-from scripts.core.config import PipelineConfig, write_run_metadata
+from plantmatics.core.config.config import PipelineConfig, write_run_metadata
 from scripts.pipeline.cli_run_context import (
     PROJECT_ROOT,
     _db_has_extracted_contours,
@@ -73,7 +73,7 @@ def run_morphometrics(args: argparse.Namespace, cfg: PipelineConfig) -> None:
     )
     manifest_csv = Path(getattr(args, "manifest", None) or default_manifest)
 
-    efa_script = _proj_root / "scripts" / "morphometrics" / "03_fourier_extractor.R"
+    efa_script = _proj_root / "plantmatics" / "morphometrics" / "efa_ect" / "03_fourier_extractor.R"
     _verify_file_exists(efa_script, "EFA extractor R script")
 
     default_efa_out = (
@@ -124,7 +124,7 @@ def run_morphometrics(args: argparse.Namespace, cfg: PipelineConfig) -> None:
     _verify_file_exists(efa_out, "EFA harmonics table")
 
     # Step 3B: GMM & CDA
-    gmm_script = _proj_root / "scripts" / "morphometrics" / "04_gmm_morphotools.R"
+    gmm_script = _proj_root / "plantmatics" / "morphometrics" / "gmm_cda" / "04_gmm_morphotools.R"
     _verify_file_exists(gmm_script, "GMM / MorphoTools2 R script")
 
     tables_dir = (
@@ -327,7 +327,7 @@ def _maybe_ensure_taxonomic_backbone(args: argparse.Namespace) -> None:
         or getattr(_subprocess.run, "__module__", "") != "subprocess"
     ):
         return
-    dl_script = _proj_root / "scripts" / "data_prep" / "download_taxonomic_backbone.py"
+    dl_script = _proj_root / "plantmatics" / "harvest" / "authority" / "download_taxonomic_backbone.py"
     if not dl_script.is_file():
         return
     try:

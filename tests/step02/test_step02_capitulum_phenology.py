@@ -16,7 +16,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.vision.capitulum_phenology_classifier import (
+from plantmatics.vision.sidecars.capitulum_phenology_classifier import (
     HEAD_ANTHESIS,
     HEAD_BUD,
     HEAD_FRUIT,
@@ -31,12 +31,12 @@ from scripts.vision.capitulum_phenology_classifier import (
     extract_biomarker_pappus_plume,
     extract_biomarker_yellow_corollas,
 )
-from scripts.vision.step02_botanical_extractors import (
+from plantmatics.vision.morphology.step02_botanical_extractors import (
     extract_capitulum_ray_and_phyllary_metrics,
     extract_root_habit_and_corymb_geometry,
 )
-from scripts.vision.step02_capitulum_biomarkers_late import compute_capitulum_metrics
-from scripts.vision.step02_vestiture_resolution_gate import compute_sheet_optical_acuity
+from plantmatics.vision.sidecars.step02_capitulum_biomarkers_late import compute_capitulum_metrics
+from plantmatics.vision.sidecars.step02_vestiture_resolution_gate import compute_sheet_optical_acuity
 
 
 def create_fixture_a_fresh_flowering_head(h: int = 120, w: int = 120) -> np.ndarray:

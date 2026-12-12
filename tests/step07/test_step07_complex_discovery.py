@@ -17,9 +17,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-import scripts.core.harvester as _harv
-from scripts.core.harvester import standardize_packera_taxon
-from scripts.core.step01_neighbor_calibration import select_calibrated_complex_neighbors
+import plantmatics.harvest.intake.harvester as _harv
+from plantmatics.harvest.intake.harvester import standardize_packera_taxon
+from plantmatics.harvest.spatial.step01_neighbor_calibration import select_calibrated_complex_neighbors
 from tests._fixtures._r_session import figures_enabled, run_warm_r_cmd
 
 SKIP_R_COND = (
@@ -162,7 +162,7 @@ df_1sp_ug$ecotype_regime <- c(rep("Ecotype_1_lithic_Low", 8L), rep("Ecotype_2_li
 sub_ug <- build_taxon_morphotype_subclusters(df_1sp_ug, min_vouchers = 5L)
 ug_sub_taxa <- sort(unique(as.character(sub_ug$morph_df$species_standardized)))
 
-if (!exists("merge_plastic_gmm_components_ridgeline", mode = "function")) source("scripts/morphometrics/plasticity_mitigation_utils.R")
+if (!exists("merge_plastic_gmm_components_ridgeline", mode = "function")) source("plantmatics/morphometrics/gmm_cda/plasticity_mitigation_utils.R")
 set.seed(303L)
 X_dom <- rbind(cbind(rnorm(40L, -3.2, 0.7), rnorm(40L, 0, 0.7)), cbind(rnorm(30L, -1.6, 0.9), rnorm(30L, 0, 0.7)), cbind(rnorm(40L, 2.2, 0.7), rnorm(40L, 0, 0.7)))
 P_dom <- exp(-0.5 * cbind((X_dom[, 1L] + 3.2)^2 / 0.49, (X_dom[, 1L] + 1.6)^2 / 0.81, (X_dom[, 1L] - 2.2)^2 / 0.49))

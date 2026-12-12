@@ -15,7 +15,7 @@ from scripts.packaging.resumable_downloader import (
     load_asset_manifest,
     resolve_offline_asset_file,
 )
-from scripts.vision.onnx_provider_utils import resolve_onnx_providers
+from plantmatics.vision.lm3.onnx_provider_utils import resolve_onnx_providers
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 

@@ -12,13 +12,13 @@ import subprocess
 import sys
 from typing import Optional
 
-from scripts.core.config import (
+from plantmatics.core.config.config import (
     PipelineConfig,
     generate_default_run_id,
     resolve_canonical_run_id,
     write_run_metadata,
 )
-from scripts.core.db import purge_runs_only, purge_segments_and_runs
+from plantmatics.core.db.store.db import purge_runs_only, purge_segments_and_runs
 from scripts.pipeline.cli_run_context import (
     PROJECT_ROOT,
     _apply_explicit_db_arg,

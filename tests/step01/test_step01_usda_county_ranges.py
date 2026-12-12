@@ -12,17 +12,17 @@ from unittest.mock import MagicMock, patch
 
 import pandas as pd
 
-from scripts.core import taxonomy_authority as ta
-from scripts.core.harvester import EXPORT_COLUMNS, VoucherHarvester, standardize_packera_taxon
-from scripts.core.step01_eastern_cohort_scope import evaluate_eastern_na_cohort_filter
-from scripts.core.step01_harvester_record_ingest import ingest_gbif_occurrence_record
-from scripts.core.step01_novel_query_utils import (
+from plantmatics.harvest.authority import taxonomy_authority as ta
+from plantmatics.harvest.intake.harvester import EXPORT_COLUMNS, VoucherHarvester, standardize_packera_taxon
+from plantmatics.harvest.spatial.step01_eastern_cohort_scope import evaluate_eastern_na_cohort_filter
+from plantmatics.harvest.intake.step01_harvester_record_ingest import ingest_gbif_occurrence_record
+from plantmatics.harvest.curation.step01_novel_query_utils import (
     NOVEL_CONCEPT_STATUS,
     NOVEL_SPECIES_LABEL,
     attach_routed_novel_queries,
     parse_putative_novel_qualifier,
 )
-from scripts.core.usda_plants_ranges import (
+from plantmatics.harvest.spatial.usda_plants_ranges import (
     _persist_taxon_range_to_sqlite,
     fetch_or_load_usda_taxon_range,
     filter_vouchers_by_usda_county_range,
@@ -86,12 +86,12 @@ class TestStep01UsdaRangesAndNovelQueries(unittest.TestCase):
                 if kw.get("key") == 3109240
                 else {"results": [{"canonicalName": "Packera tomentosa", "scientificName": "Packera tomentosa (Michx.) C. Jeffrey", "taxonomicStatus": "SYNONYM"}, {"canonicalName": "Senecio tomentosus", "scientificName": "Senecio tomentosus Michx.", "taxonomicStatus": "SYNONYM"}]}
             )
-            with patch("scripts.core.harvester.species", mock_sp):
+            with patch("plantmatics.harvest.intake.harvester.species", mock_sp):
                 self.assertEqual(resolve_usda_symbols_for_taxon("Packera dubia", cache_dir=cache_dir, allow_network=False), ["PATO4"])
                 self.assertEqual(resolve_usda_symbols_for_taxon("Packera anonyma", cache_dir=cache_dir, allow_network=False), ["PAAN6"])
 
             reset_usda_network_state()
-            with patch("scripts.core.harvester.species", mock_sp), patch("scripts.core.usda_plants_ranges._http_get_text", return_value=raw_csv) as m_get:
+            with patch("plantmatics.harvest.intake.harvester.species", mock_sp), patch("plantmatics.harvest.spatial.usda_plants_ranges._http_get_text", return_value=raw_csv) as m_get:
                 r_live = fetch_or_load_usda_taxon_range("Packera dubia", cache_dir=cache_dir, db_path=db_file, workspace_dir=tmp_p, allow_network=True)
                 self.assertEqual((m_get.call_count, r_live["symbols"]), (1, ["PATO4"]))
                 self.assertTrue("north carolina|orange" in r_live["counties"] and (cache_dir / "distributions" / "PATO4.csv").is_file())
@@ -106,7 +106,7 @@ class TestStep01UsdaRangesAndNovelQueries(unittest.TestCase):
             cache_v3.mkdir(parents=True, exist_ok=True)
             (cache_v3 / "plantlst.txt").write_text(plantlst, encoding="utf-8")
             reset_usda_network_state()
-            with patch("scripts.core.harvester.species", mock_sp), patch("scripts.core.usda_plants_ranges._http_get_text", return_value='{"Id": 38530, "Symbol": "PATO4"}') as m_p, patch("scripts.core.usda_plants_ranges._http_post_text", return_value=v3_csv) as m_post:
+            with patch("plantmatics.harvest.intake.harvester.species", mock_sp), patch("plantmatics.harvest.spatial.usda_plants_ranges._http_get_text", return_value='{"Id": 38530, "Symbol": "PATO4"}') as m_p, patch("plantmatics.harvest.spatial.usda_plants_ranges._http_post_text", return_value=v3_csv) as m_post:
                 r_v3 = fetch_or_load_usda_taxon_range("Packera dubia", cache_dir=cache_v3, db_path=tmp_p / "v3.sqlite", workspace_dir=tmp_p, allow_network=True)
                 payload = m_post.call_args.kwargs.get("payload") or m_post.call_args[0][1]
                 self.assertEqual((m_p.call_count, m_post.call_count, payload["MasterId"], payload["Symbol"], r_v3["counties"]), (1, 1, 38530, "PATO4", {"alabama|autauga", "north carolina|durham"}))
@@ -163,7 +163,7 @@ class TestStep01UsdaRangesAndNovelQueries(unittest.TestCase):
             mock_occ.search.side_effect = lambda **kw: {"results": [], "endOfRecords": True} if "typeStatus" in kw else {"results": gbif_recs, "endOfRecords": True}
             mock_sp2.name_backbone.return_value = {"matchType": "EXACT", "status": "ACCEPTED", "usageKey": 5387757, "canonicalName": "Packera dubia", "species": "Packera dubia"}
             mock_sp2.name_usage.return_value = {"results": [{"canonicalName": "Packera tomentosa", "scientificName": "Packera tomentosa (Michx.) C. Jeffrey", "taxonomicStatus": "SYNONYM"}]}
-            with patch("scripts.core.harvester.occ", mock_occ), patch("scripts.core.harvester.species", mock_sp2):
+            with patch("plantmatics.harvest.intake.harvester.occ", mock_occ), patch("plantmatics.harvest.intake.harvester.species", mock_sp2):
                 harv = VoucherHarvester(taxa=["Packera dubia"], expand_synonyms=False, output_csv=out_csv, raw_dir=tmp_p / "raw", workspace_dir=tmp_p, db_path=db_file, usda_county_filter=True, usda_county_buffer_km=50.0, usda_exempt_gold=True, usda_cache_dir=usda_dir, usda_county_geojson_path=cnty_geojson)
                 df_res = harv.harvest()
                 harv.export(df_res)

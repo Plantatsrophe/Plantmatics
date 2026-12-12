@@ -19,8 +19,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core.config import resolve_max_workers
-from scripts.core.io_utils import get_env_dual
+from plantmatics.core.config.config import resolve_max_workers
+from plantmatics.core.runtime.io_utils import get_env_dual
 
 NATIVE_THREAD_ENV: Dict[str, str] = {
     "OMP_NUM_THREADS": "1",
@@ -123,7 +123,7 @@ def _prewarm_shared_caches(ws: Path, threads: int, run_fn: Callable[..., Any]) -
     env = {**os.environ, **NATIVE_THREAD_ENV, "PLANTMATICS_MAX_WORKERS": str(threads)}
     r_code = (
         "if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL); "
-        "source('scripts/core/db_utils.R'); source('scripts/figures/theme_packera_pub.R'); "
+        "source('plantmatics/core/r_bridge/db_utils.R'); source('scripts/figures/theme_packera_pub.R'); "
         "source('scripts/figures/step06_tree_tanglegram_utils.R'); "
         "tryCatch(get_canonical_na_basemap_5070(), error = function(e) NULL); "
         "pp <- .find_nextrad_phylip_06a(); "
@@ -135,7 +135,7 @@ def _prewarm_shared_caches(ws: Path, threads: int, run_fn: Callable[..., Any]) -
 def _build_r_cmd(ws: Path, py_bin: str, script_path: Path, script_args: Sequence[str], run_fn: Callable[..., Any]) -> List[str]:
     sock = os.environ.get("PLANTMATICS_WARM_R_SOCK", "")
     if run_fn is subprocess.run and sock and os.path.exists(sock) and os.environ.get("PLANTMATICS_NO_WARM_R") != "1":
-        return [py_bin, str(ws / "scripts" / "core" / "r_stage_daemon.py"), "exec", "--socket", sock, "--script", str(script_path), "--cwd", str(ws), "--", *script_args]
+        return [py_bin, str(ws / "plantmatics" / "core" / "runtime" / "r_stage_daemon.py"), "exec", "--socket", sock, "--script", str(script_path), "--cwd", str(ws), "--", *script_args]
     return ["Rscript", str(script_path), *script_args]
 
 
@@ -156,13 +156,13 @@ def _regenerate_single_stage(
     rc_list: List[int] = []
     if not r_only and v_csv.is_file() and v_csv.stat().st_size > 4:
         p1 = run_fn(
-            [py_bin, str(ws / "scripts" / "vision" / "step01_figures.py"), "--vouchers", str(v_csv), "--output-plot", str(f_dir / "fig01_cohort_biogeography_and_authority.png"), "-j", str(max(1, child_threads))],
+            [py_bin, str(ws / "plantmatics" / "figures" / "vision_plates" / "step01_figures.py"), "--vouchers", str(v_csv), "--output-plot", str(f_dir / "fig01_cohort_biogeography_and_authority.png"), "-j", str(max(1, child_threads))],
             cwd=str(ws), env=env, check=False, capture_output=True, text=True,
         )
         rc_list.append(int(getattr(p1, "returncode", 0)))
     man_csv = stage_dir / "data" / "tables" / "extracted_leaf_manifest.csv"
     if not r_only and man_csv.is_file() and man_csv.stat().st_size > 4:
-        cmd02 = [py_bin, str(ws / "scripts" / "vision" / "step02_figures.py"), "--regenerate-figures-only", "--output-dir", str(stage_dir / "data"), "-j", str(max(1, child_threads))]
+        cmd02 = [py_bin, str(ws / "plantmatics" / "figures" / "vision_plates" / "step02_figures.py"), "--regenerate-figures-only", "--output-dir", str(stage_dir / "data"), "-j", str(max(1, child_threads))]
         if v_csv.is_file():
             cmd02.extend(["--vouchers-csv", str(v_csv)])
         p2 = run_fn(cmd02, cwd=str(ws), env=env, check=False, capture_output=True, text=True)

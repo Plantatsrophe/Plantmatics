@@ -15,7 +15,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 #   Pure POSIX ERE compliant (zero Perl escapes).
 # ==============================================================================
 
-if (!exists("plantmatics_source_once", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
+if (!exists("plantmatics_source_once", mode = "function") && file.exists("plantmatics/core/r_bridge/db_r_common_utils.R")) source("plantmatics/core/r_bridge/db_r_common_utils.R")
 plantmatics_source_once("scripts/analysis/step05_nunes_pearson_null.R", "run_nunes_pearson_biogeographic_null", optional = TRUE)
 plantmatics_source_once("scripts/analysis/edaphic_uncertainty_disk_utils.R", "compute_uncertainty_disk_precision_weights", optional = TRUE)
 plantmatics_source_once("scripts/analysis/step05_potts_mrf_em_utils.R", ".sm_fit_potts_student_t_em", optional = TRUE)

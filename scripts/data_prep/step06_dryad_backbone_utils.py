@@ -17,8 +17,8 @@ import zipfile
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from scripts.core.config import resolve_max_workers
-from scripts.core.io_utils import (
+from plantmatics.core.config.config import resolve_max_workers
+from plantmatics.core.runtime.io_utils import (
     CrossHostAuthStripRedirectHandler,
     http_request_bytes,
     load_dotenv_defaults,

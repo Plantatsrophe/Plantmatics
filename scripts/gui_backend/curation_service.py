@@ -18,15 +18,15 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from PIL import Image
 
-from scripts.core.config import resolve_max_workers
-from scripts.core.db import (
+from plantmatics.core.config.config import resolve_max_workers
+from plantmatics.core.db.store.db import (
     append_curatorial_action,
     ensure_v2_curation_and_micro_schema,
     fetch_curatorial_actions,
     get_db_connection,
     upsert_vouchers_records,
 )
-from scripts.vision.step02_micro_organ_pipeline import calibrate_pixels_per_mm_from_caliper
+from plantmatics.vision.sidecars.step02_micro_organ_pipeline import calibrate_pixels_per_mm_from_caliper
 
 Image.MAX_IMAGE_PIXELS = None
 

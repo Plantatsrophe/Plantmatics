@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-from scripts.core.io_utils import open_sqlite_readonly
+from plantmatics.core.runtime.io_utils import open_sqlite_readonly
 
 from scripts.data_prep.step06_sample_metadata_utils import (
     _NON_TYPE_STATUS_TOKENS, _canonical_taxon_equiv_key, _normalize_event_date_part,

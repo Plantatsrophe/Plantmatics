@@ -10,8 +10,8 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 import pandas as pd
 
-from scripts.core.config import resolve_canonical_run_id
-from scripts.core.db import (
+from plantmatics.core.config.config import resolve_canonical_run_id
+from plantmatics.core.db.store.db import (
     PLANTMATICS_SCHEMA_USER_VERSION,
     _CSV_BOOL_VOUCHER_COLUMNS,
     _is_missing,
@@ -21,9 +21,9 @@ from scripts.core.db import (
     load_taxon_synonyms,
     populate_run_active_cohort,
 )
-from scripts.core.harvester import standardize_packera_taxon
-from scripts.core.step01_novel_query_utils import NOVEL_CONCEPT_STATUS, NOVEL_SPECIES_LABEL
-from scripts.core.taxonomy_authority import reconcile_cross_taxon_exsiccatae_with_db
+from plantmatics.harvest.intake.harvester import standardize_packera_taxon
+from plantmatics.harvest.curation.step01_novel_query_utils import NOVEL_CONCEPT_STATUS, NOVEL_SPECIES_LABEL
+from plantmatics.harvest.authority.taxonomy_authority import reconcile_cross_taxon_exsiccatae_with_db
 
 
 def resolve_preflight_taxon(sn: Any, sr: Any, ss: Any, cs: Any = "") -> Optional[str]:

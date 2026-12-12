@@ -15,7 +15,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core.db import ensure_pipeline_run, upsert_rows_generic, upsert_vouchers_records
+from plantmatics.core.db.store.db import ensure_pipeline_run, upsert_rows_generic, upsert_vouchers_records
 from scripts.figures.regenerate_run_figures import discover_regeneration_targets
 from scripts.pipeline.discover_orphan_and_swarm_demes import run_orphan_and_swarm_discovery
 from scripts.pipeline.step07_phase_c_orchestrator import (

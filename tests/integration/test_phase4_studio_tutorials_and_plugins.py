@@ -9,7 +9,7 @@ import zipfile
 
 from fastapi.testclient import TestClient
 
-from scripts.core.db import get_db_connection
+from plantmatics.core.db.store.db import get_db_connection
 from scripts.gui_backend.app import create_plantmatics_app
 from scripts.gui_backend.sidecar_plugin_service import (
     build_pmplugin_bundle,

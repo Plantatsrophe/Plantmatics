@@ -21,14 +21,14 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core.db import (
+from plantmatics.core.db.store.db import (
     get_db_connection,
     ingest_existing_csvs_to_db,
     populate_run_active_cohort,
     upsert_environmental_cache_records,
     upsert_vouchers_records,
 )
-from scripts.core.db_schema import PLANTMATICS_SCHEMA_USER_VERSION
+from plantmatics.core.db.schema.db_schema import PLANTMATICS_SCHEMA_USER_VERSION
 from tests._fixtures._r_session import rscript_available, run_warm_r_cmd
 from tests._fixtures._sqlite_test_fixtures import clone_template_sqlite, open_cloned_test_db
 
@@ -177,7 +177,7 @@ class TestStep03VoidQCAndSQLite(unittest.TestCase):
                 conn.close()
 
             r_code = (
-                "if (!exists('merge_manifest_petiole_traits_by_individual', mode = 'function')) source('scripts/morphometrics/step04_allometry_merger_utils.R'); "
+                "if (!exists('merge_manifest_petiole_traits_by_individual', mode = 'function')) source('plantmatics/morphometrics/gmm_cda/step04_allometry_merger_utils.R'); "
                 "if (!exists('center_stage06_photometry_by_institution', mode = 'function')) source('scripts/analysis/step07_diagnosability_key_utils.R'); "
                 "syn_res <- standardize_taxon_name(c('Packera synalpha', 'Packera synalpha C.Auth', 'P. synalpha', 'Senecio synalpha', 'Packera canonbeta var. minor')); "
                 "stopifnot(identical(as.character(syn_res), rep('Packera canonbeta', 5L))); "

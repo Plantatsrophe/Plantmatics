@@ -13,7 +13,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # Pure POSIX ERE compliant (zero Perl escapes).
 # ==============================================================================
 
-if (!exists("clean_nonempty_chr_r", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
+if (!exists("clean_nonempty_chr_r", mode = "function") && file.exists("plantmatics/core/r_bridge/db_r_common_utils.R")) source("plantmatics/core/r_bridge/db_r_common_utils.R")
 .nz_infra <- function(x) clean_nonempty_chr_r(x)
 
 .norm_reg_infra <- function(x) {

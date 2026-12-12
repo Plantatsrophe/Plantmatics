@@ -10,12 +10,12 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 render_synthesis_figure_png <- function(df, out_path, cda_summary = NULL, focal_taxon = "", output_complex_plot = NULL, render_deferred_complex = FALSE) {
   if (!exists("render_step07_synthesis_plate_png", mode = "function")) {
-    if (exists("plantmatics_source_once", mode = "function")) plantmatics_source_once("scripts/morphometrics/pub_figures_utils.R", "render_step07_synthesis_plate_png")
-    else if (file.exists("scripts/morphometrics/pub_figures_utils.R")) source("scripts/morphometrics/pub_figures_utils.R")
+    if (exists("plantmatics_source_once", mode = "function")) plantmatics_source_once("plantmatics/figures/shared/pub_figures_utils.R", "render_step07_synthesis_plate_png")
+    else if (file.exists("plantmatics/figures/shared/pub_figures_utils.R")) source("plantmatics/figures/shared/pub_figures_utils.R")
   }
   if (!exists("render_step07_complex_discovery_png", mode = "function")) {
-    if (exists("plantmatics_source_once", mode = "function")) plantmatics_source_once("scripts/morphometrics/pub_synthesis_plates.R", "render_step07_complex_discovery_png")
-    else if (file.exists("scripts/morphometrics/pub_synthesis_plates.R")) source("scripts/morphometrics/pub_synthesis_plates.R")
+    if (exists("plantmatics_source_once", mode = "function")) plantmatics_source_once("plantmatics/figures/shared/pub_synthesis_plates.R", "render_step07_complex_discovery_png")
+    else if (file.exists("plantmatics/figures/shared/pub_synthesis_plates.R")) source("plantmatics/figures/shared/pub_synthesis_plates.R")
   }
   if (exists(".ensure_step07_fig_modules", mode = "function")) .ensure_step07_fig_modules()
   out_png <- if (!is.null(out_path) && nzchar(out_path)) sub("\\.pdf$", ".png", out_path, ignore.case = TRUE) else "outputs/figures/fig07a_integrative_taxonomic_synthesis.png"

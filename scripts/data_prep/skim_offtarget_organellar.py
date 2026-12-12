@@ -27,8 +27,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core.config import resolve_max_workers
-from scripts.core.logger import setup_logging
+from plantmatics.core.config.config import resolve_max_workers
+from plantmatics.core.runtime.logger import setup_logging
 from scripts.data_prep.organellar_cytonuclear_utils import (
     _cluster_haplotypes,
     _detect_cytonuclear_discordance, _extract_species_from_seed_key,

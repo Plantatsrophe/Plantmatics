@@ -21,18 +21,18 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 step02 = importlib.import_module("scripts.pipeline.02_segment_and_extract")
-from scripts.core.db import ensure_pipeline_run, populate_run_active_cohort, upsert_rows_generic, upsert_vouchers_records
+from plantmatics.core.db.store.db import ensure_pipeline_run, populate_run_active_cohort, upsert_rows_generic, upsert_vouchers_records
 from tests._fixtures._lm3_native_test_helpers import make_mock_machine3_executor, seed_lm3_sqlite_and_assets
 from tests._fixtures._sqlite_test_fixtures import open_cloned_test_db
-from scripts.vision.leaf_geometry_utils import compute_lm3_shape_metrics
-from scripts.vision.organ_crown_metrics import _parse_basal_leaf_pose, estimate_rosette_crown_point
-from scripts.vision.rescore_step02_qc_and_zones import rescore_tier_a_leaves
-from scripts.vision.step02_geodesic_plant_height import apply_geodesic_heights_to_ramets, compute_geodesic_plant_heights_on_sheet
-from scripts.vision.step02_lm3_db_parceler import parcel_lm3_specimen_sheet
-from scripts.vision.step02_lm3_petiole_reconcile import measure_petiole_polygon_arc_px, reconcile_lm3_native_petiole_and_blade
-from scripts.vision.step02_petiole_scape_metrics import approximate_petiole_and_scape_metrics
-from scripts.vision.step02_rosette_crown_pose import _apply_keypoints_31_pose
-from scripts.vision.step02_stem_field_sidecar import (
+from plantmatics.vision.morphology.leaf_geometry_utils import compute_lm3_shape_metrics
+from plantmatics.vision.morphology.organ_crown_metrics import _parse_basal_leaf_pose, estimate_rosette_crown_point
+from plantmatics.vision.rescore_and_audit.rescore_step02_qc_and_zones import rescore_tier_a_leaves
+from plantmatics.vision.morphology.step02_geodesic_plant_height import apply_geodesic_heights_to_ramets, compute_geodesic_plant_heights_on_sheet
+from plantmatics.vision.lm3.step02_lm3_db_parceler import parcel_lm3_specimen_sheet
+from plantmatics.vision.lm3.step02_lm3_petiole_reconcile import measure_petiole_polygon_arc_px, reconcile_lm3_native_petiole_and_blade
+from plantmatics.vision.morphology.step02_petiole_scape_metrics import approximate_petiole_and_scape_metrics
+from plantmatics.vision.morphology.step02_rosette_crown_pose import _apply_keypoints_31_pose
+from plantmatics.vision.sidecars.step02_stem_field_sidecar import (
     apply_stem_field_to_ramets_and_zones,
     decode_stem_field_logits,
     project_point_onto_polyline,

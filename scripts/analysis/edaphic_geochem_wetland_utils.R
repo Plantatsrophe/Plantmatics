@@ -230,7 +230,7 @@ evaluate_step07_hydro_edaphic_and_basionym_guards <- function(master_df, db_conn
   ho_idx <- match(row_ho, u_js); he_idx <- match(row_he, u_js)
 
   if (!exists(".is_homotypic_sensu_stricto_basionym", mode = "function") && exists("plantmatics_source_once", mode = "function")) {
-    plantmatics_source_once("scripts/morphometrics/auth_type_basionym_utils.R", ".is_homotypic_sensu_stricto_basionym", optional = TRUE)
+    plantmatics_source_once("plantmatics/morphometrics/authority/auth_type_basionym_utils.R", ".is_homotypic_sensu_stricto_basionym", optional = TRUE)
   }
   classify_bas <- function(cand, sp_i, row_idx, ho_toks, he_toks, ac_toks, allow_acc, prefer_he) {
     if (is.na(cand) || !nzchar(trimws(cand))) return(NA_character_)

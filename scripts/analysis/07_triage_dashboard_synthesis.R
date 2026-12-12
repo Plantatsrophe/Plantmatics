@@ -32,9 +32,9 @@ suppressPackageStartupMessages({
   invisible(FALSE)
 }
 
-.source_step07_dep("scripts/morphometrics/authority_weighting_utils.R", "../morphometrics/authority_weighting_utils.R", ".identify_type_specimen_vec")
-.source_step07_dep("scripts/morphometrics/pub_figures_utils.R", "../morphometrics/pub_figures_utils.R", "generate_step07_pub_figures")
-.source_step07_dep("scripts/core/db_utils.R", "../core/db_utils.R", "persist_step07_to_sqlite")
+.source_step07_dep("plantmatics/morphometrics/authority/authority_weighting_utils.R", "../morphometrics/authority_weighting_utils.R", ".identify_type_specimen_vec")
+.source_step07_dep("plantmatics/figures/shared/pub_figures_utils.R", "../morphometrics/pub_figures_utils.R", "generate_step07_pub_figures")
+.source_step07_dep("plantmatics/core/r_bridge/db_utils.R", "../core/db_utils.R", "persist_step07_to_sqlite")
 .source_step07_dep("scripts/analysis/taxon_complex_discovery_utils.R", "taxon_complex_discovery_utils.R", "run_step07_complex_discovery")
 .source_step07_dep("scripts/analysis/genomic_triage_utils.R", "genomic_triage_utils.R", "load_step07_genomic_metrics")
 .source_step07_dep("scripts/analysis/step07_genomic_report_utils.R", "step07_genomic_report_utils.R", "build_genomic_markdown_summary")
@@ -474,7 +474,7 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   }
   render_synthesis_figure_png(triage_df, opts$output_plot, cda_summary = opts$cda_summary, focal_taxon = opts$focal_taxon, output_complex_plot = opts$output_complex_plot, render_deferred_complex = defer_cplot)
   tryCatch({
-    .source_step07_dep("scripts/morphometrics/pub_figures_utils.R", "../morphometrics/pub_figures_utils.R", "generate_step07_pub_figures")
+    .source_step07_dep("plantmatics/figures/shared/pub_figures_utils.R", "../morphometrics/pub_figures_utils.R", "generate_step07_pub_figures")
     if (exists("generate_step07_pub_figures", mode = "function")) generate_step07_pub_figures(triage_df, opts$output_plot)
   }, error = function(e) warning("Step 07 publication figures export warning: ", e$message))
   generate_taxonomic_revision_report(triage_df, opts)

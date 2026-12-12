@@ -10,8 +10,8 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Union
 from urllib import request as _ureq
 
-from scripts.core.bauplan_registry import resolve_bauplan_profile
-from scripts.core.io_utils import atomic_write_text
+from plantmatics.core.config.bauplan_registry import resolve_bauplan_profile
+from plantmatics.core.runtime.io_utils import atomic_write_text
 
 GBIF_DERIVED_DATASET_API = "https://api.gbif.org/v1/derivedDataset"
 

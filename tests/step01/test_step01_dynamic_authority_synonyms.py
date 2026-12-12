@@ -12,10 +12,11 @@ from unittest.mock import MagicMock, patch
 
 import pandas as pd
 
-from scripts.core import harvester as ch, taxonomy_authority as ta
-from scripts.core.db import get_db_connection, upsert_vouchers_records
-from scripts.core.db_schema import PLANTMATICS_SCHEMA_USER_VERSION
-from scripts.core.harvester import (
+from plantmatics.harvest.intake import harvester as ch
+from plantmatics.harvest.authority import taxonomy_authority as ta
+from plantmatics.core.db.store.db import get_db_connection, upsert_vouchers_records
+from plantmatics.core.db.schema.db_schema import PLANTMATICS_SCHEMA_USER_VERSION
+from plantmatics.harvest.intake.harvester import (
     EXPORT_COLUMNS,
     VoucherHarvester,
     _GBIF_SYNONYM_CACHE,
@@ -24,7 +25,7 @@ from scripts.core.harvester import (
     harvest_taxa_occurrences,
     standardize_packera_taxon,
 )
-from scripts.core.step01_concept_authority_utils import (
+from plantmatics.harvest.authority.step01_concept_authority_utils import (
     apply_concept_and_segregate_recency_caps,
     backfill_sqlite_voucher_concepts,
     extract_identification_year,
@@ -33,7 +34,7 @@ from scripts.core.step01_concept_authority_utils import (
     is_interspecific_hybrid_formula,
     parse_voucher_taxonomic_concept,
 )
-from scripts.core.taxonomy_authority import (
+from plantmatics.harvest.authority.taxonomy_authority import (
     apply_corpus_authority_tiers,
     discover_corpus_authorities,
     parse_determiner_tier,
@@ -113,7 +114,7 @@ class TestDynamicAuthorityConceptsAndBackbone(unittest.TestCase):
             {"canonicalName": "Cineraria neomexicana", "scientificName": "Cineraria neomexicana Hort."},
         ]}
         _GBIF_SYNONYM_CACHE.pop("packera neomexicana", None)
-        with patch("scripts.core.harvester.species", mock_sp):
+        with patch("plantmatics.harvest.intake.harvester.species", mock_sp):
             expanded = expand_taxon_synonyms_gbif("Packera neomexicana")
         self.assertTrue({"Packera neomexicana", "Senecio neomexicanus", "Cineraria neomexicana"}.issubset(expanded))
         self.assertEqual(standardize_packera_taxon("Senecio neomexicanus A.Gray"), "Packera neomexicana")
@@ -130,7 +131,7 @@ class TestDynamicAuthorityConceptsAndBackbone(unittest.TestCase):
             else {"usageKey": 888456, "acceptedUsageKey": 888000, "canonicalName": "Senecio streptanthifolius", "species": "Packera streptanthifolia", "accepted": "Packera streptanthifolia"}
         )
         mock_bb.name_usage.return_value = {"results": []}
-        with patch("scripts.core.harvester.species", mock_bb):
+        with patch("plantmatics.harvest.intake.harvester.species", mock_bb):
             self.assertEqual(standardize_packera_taxon("Packera pseudaurea var. semicordata"), "Packera pseudaurea")
             self.assertEqual(standardize_packera_taxon("Senecio aureus L."), "Packera aurea")
             self.assertEqual(standardize_packera_taxon("Senecio streptanthifolius Greene"), "Packera streptanthifolia")
@@ -139,7 +140,7 @@ class TestDynamicAuthorityConceptsAndBackbone(unittest.TestCase):
             {"key": 55101, "scientificName": "Packera pseudaurea (Rydb.) W.A.Weber & Á.Löve var. semicordata", "infraspecificEpithet": "semicordata", "taxonRank": "VARIETY", "stateProvince": "Wisconsin", "decimalLatitude": 43.1, "decimalLongitude": -89.4, "year": 1995, "month": 5, "recordedBy": "T.M. Barkley", "identifiedBy": "Debra K. Trock", "recordNumber": "2022-014", "media": [{"identifier": "https://example.com/s1.jpg", "type": "StillImage"}], "catalogNumber": "12345", "institutionCode": "WIS"},
             {"key": 55102, "scientificName": "Packera pseudaurea var. semicordata", "stateProvince": "Minnesota", "decimalLatitude": 44.9, "decimalLongitude": -93.2, "eventDate": "1988-01-01", "year": 1988, "month": 1, "day": 1, "recordedBy": "T.M. Barkley", "identifiedBy": "Debra K. Trock", "recordNumber": "2022-015", "media": [{"identifier": "https://example.com/s2.jpg", "type": "StillImage"}], "catalogNumber": "12345", "institutionCode": "MIN"},
         ]
-        with patch("scripts.core.harvester.occ.search", side_effect=lambda **kw: {"results": [] if ("typeStatus" in kw or kw.get("country") == "CA") else var_recs, "count": 2}):
+        with patch("plantmatics.harvest.intake.harvester.occ.search", side_effect=lambda **kw: {"results": [] if ("typeStatus" in kw or kw.get("country") == "CA") else var_recs, "count": 2}):
             df_v = VoucherHarvester(taxa=["Packera pseudaurea"], expand_synonyms=False).harvest()
         self.assertEqual((set(df_v["catalogNumber"]), set(df_v["infraspecific_taxon"])), ({"WIS_12345", "MIN_12345"}, {"var. semicordata"}))
         self.assertTrue(df_v["coordinateUncertainty"].isna().all())
@@ -158,7 +159,7 @@ class TestDynamicAuthorityConceptsAndBackbone(unittest.TestCase):
             _occ_rec(5002, "UC_WEST_02", "Packera breweri (Burtt Davy) W.A.Weber & Á.Löve", "California", 36.80, -120.40, institutionCode="UC", identifiedBy="J. L. Strother"),
             _occ_rec(5003, "NCU_EAST_03", "Packera paupercula (Michx.) Á.Löve & D.Löve", "North Carolina", 35.91, -79.05, institutionCode="NCU", identifiedBy="A. S. Weakley"),
         ]
-        with patch("scripts.core.harvester.occ.search", side_effect=lambda **kw: {"results": recs, "count": len(recs)} if kw.get("country") in (None, "US") else {"results": [], "count": 0}):
+        with patch("plantmatics.harvest.intake.harvester.occ.search", side_effect=lambda **kw: {"results": recs, "count": len(recs)} if kw.get("country") in (None, "US") else {"results": [], "count": 0}):
             self.assertEqual(set(harvest_taxa_occurrences(taxa_list=["Packera cana"], max_records_per_taxon=10)["catalogNumber"]), {"NCU_EAST_03"})
             harv_na = VoucherHarvester(taxa=["Packera cana"], max_records_per_taxon=10, geographic_scope="north_america")
             self.assertTrue((not harv_na.exclude_western) and harv_na.countries == ["US", "CA", "MX"])
@@ -181,7 +182,7 @@ class TestDynamicAuthorityConceptsAndBackbone(unittest.TestCase):
         sc = stratify_duplicates(df_dups, home_herbarium="COLO").set_index("catalogNumber")
         self.assertTrue(bool(sc.loc["COLO_DUP", "is_primary_duplicate"]) and not bool(sc.loc["NCU_DUP", "is_primary_duplicate"]))
 
-        parser = importlib.import_module("scripts.data_prep.01_voucher_harvester").build_cli_parser()
+        parser = importlib.import_module("plantmatics.harvest.intake.01_voucher_harvester").build_cli_parser()
         d0 = parser.parse_args([])
         self.assertEqual((d0.geographic_scope, d0.include_western, d0.expand_synonyms, d0.exclude_western), ("eastern_na", False, True, True))
         na = parser.parse_args(["--geographic-scope", "north_america", "--countries", "US", "CA", "MX", "--include-western"])
@@ -222,7 +223,7 @@ class TestDynamicAuthorityConceptsAndBackbone(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             ws = Path(td)
-            with patch("scripts.core.harvester.occ.search", side_effect=lambda **kw: ({"results": [gh], "count": 1} if (kw.get("typeStatus") == "*" and "country" not in kw) else ({"results": [nt], "count": 1} if (kw.get("typeStatus") != "*" and kw.get("hasCoordinate") is not False and kw.get("country") == "US") else ({"results": [nc_u, or_u], "count": 2} if (kw.get("hasCoordinate") is False and kw.get("country") == "US") else {"results": [], "count": 0})))):
+            with patch("plantmatics.harvest.intake.harvester.occ.search", side_effect=lambda **kw: ({"results": [gh], "count": 1} if (kw.get("typeStatus") == "*" and "country" not in kw) else ({"results": [nt], "count": 1} if (kw.get("typeStatus") != "*" and kw.get("hasCoordinate") is not False and kw.get("country") == "US") else ({"results": [nc_u, or_u], "count": 2} if (kw.get("hasCoordinate") is False and kw.get("country") == "US") else {"results": [], "count": 0})))):
                 df_h = VoucherHarvester(taxa=["Packera dubia"], max_records_per_taxon=5, expand_synonyms=False, workspace_dir=ws, db_path=ws / "p.sqlite", raw_dir=ws / "raw", output_csv=ws / "c.csv", check_sharpness=False, usda_county_filter=False, include_ungeoreferenced_state_vouchers=True).harvest()
             cats = set(df_h["catalogNumber"])
             self.assertTrue({"NT_01", "TYPE_GLOBAL_01", "NC_UNG_1"}.issubset(cats) and "OR_UNG_1" not in cats)

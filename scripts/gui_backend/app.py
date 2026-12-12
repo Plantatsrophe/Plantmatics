@@ -14,10 +14,10 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from scripts.core.bauplan_registry import list_bauplan_profiles, resolve_bauplan_profile
-from scripts.core.config import PROJECT_ROOT
-from scripts.core.db import fetch_run_scoped_master_view_rows, get_db_connection
-from scripts.core.version import PLANTMATICS_VERSION
+from plantmatics.core.config.bauplan_registry import list_bauplan_profiles, resolve_bauplan_profile
+from plantmatics.core.config.config import PROJECT_ROOT
+from plantmatics.core.db.store.db import fetch_run_scoped_master_view_rows, get_db_connection
+from plantmatics.core.config.version import PLANTMATICS_VERSION
 from scripts.gui_backend.job_runner import JobManager
 from scripts.gui_backend.routes_curation_export import router as curation_export_router
 from scripts.gui_backend.routes_projects import router as projects_router

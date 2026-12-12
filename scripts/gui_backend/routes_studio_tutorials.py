@@ -8,8 +8,8 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from scripts.core.db import get_db_connection, upsert_vouchers_records
-from scripts.core.step01_authority_bootstrap import bootstrap_genus_authority_roster
+from plantmatics.core.db.store.db import get_db_connection, upsert_vouchers_records
+from plantmatics.harvest.authority.step01_authority_bootstrap import bootstrap_genus_authority_roster
 from scripts.gui_backend.install_manager import (
     get_install_status,
     get_regional_packs,

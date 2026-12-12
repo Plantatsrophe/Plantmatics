@@ -18,15 +18,15 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core.db import (
+from plantmatics.core.db.store.db import (
     PLANTMATICS_SCHEMA_USER_VERSION, get_db_connection, replace_voucher_historical_concepts,
     upsert_historical_infraspecific_concepts, upsert_taxon_backbone_profiles, upsert_taxon_synonyms, upsert_vouchers_records,
 )
-from scripts.core.db_schema import _CANONICAL_VOUCHERS_COLS
-from scripts.core.step01_exsiccatae_fingerprint import resolve_gold_exsiccatae_consensus
-from scripts.core.step01_historical_infraspecific_utils import _match_text_to_concept_or_autonym, extract_voucher_historical_concept_links
-from scripts.core.taxonomy_authority import stratify_duplicates
-from scripts.data_prep.build_historical_infraspecific_registry import build_genus_historical_registry_from_db
+from plantmatics.core.db.schema.db_schema import _CANONICAL_VOUCHERS_COLS
+from plantmatics.harvest.curation.step01_exsiccatae_fingerprint import resolve_gold_exsiccatae_consensus
+from plantmatics.harvest.authority.step01_historical_infraspecific_utils import _match_text_to_concept_or_autonym, extract_voucher_historical_concept_links
+from plantmatics.harvest.authority.taxonomy_authority import stratify_duplicates
+from plantmatics.harvest.authority.build_historical_infraspecific_registry import build_genus_historical_registry_from_db
 from scripts.pipeline.step07_infraspecific_monograph_utils import build_focal_stage6b_markdown_section, compute_stage6_aligned_verdict_text
 from tests._fixtures._r_session import figures_enabled, run_warm_r_cmd
 from tests._fixtures._sqlite_test_fixtures import open_cloned_test_db

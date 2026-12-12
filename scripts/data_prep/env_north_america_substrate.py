@@ -35,8 +35,8 @@ import zipfile
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from scripts.core.config import resolve_max_workers
-from scripts.core.step01_epa_level4_utils import ensure_epa_level4_cache, inspect_epa_level4_cache
+from plantmatics.core.config.config import resolve_max_workers
+from plantmatics.harvest.spatial.step01_epa_level4_utils import ensure_epa_level4_cache, inspect_epa_level4_cache
 from scripts.data_prep.env_climate_soil_utils import NA_CLIP_BBOX, _resolve_rscript
 from scripts.data_prep.env_sgmc_3dep_utils import MIN_VALID_FILE_BYTES, USER_AGENT, _is_valid_tiff
 
@@ -68,7 +68,7 @@ MACROSTRAT_MAP_URL = "https://macrostrat.org/api/v2/geologic_units/map"
 
 
 def _is_valid_gpkg(path: Path) -> bool:
-    from scripts.core.io_utils import is_valid_gpkg
+    from plantmatics.core.runtime.io_utils import is_valid_gpkg
 
     return is_valid_gpkg(path, min_bytes=MIN_VALID_FILE_BYTES)
 

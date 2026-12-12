@@ -22,12 +22,12 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core.config import resolve_genomics_config, resolve_max_workers
-from scripts.core.db import get_db_connection, upsert_genomic_samples
-from scripts.core.io_utils import safe_finite_float as _opt_float_val
-from scripts.core.logger import setup_logging
-from scripts.core.step01_novel_entity_utils import resolve_novel_population_override
-from scripts.core.step01_novel_query_utils import load_user_query_vouchers
+from plantmatics.core.config.config import resolve_genomics_config, resolve_max_workers
+from plantmatics.core.db.store.db import get_db_connection, upsert_genomic_samples
+from plantmatics.core.runtime.io_utils import safe_finite_float as _opt_float_val
+from plantmatics.core.runtime.logger import setup_logging
+from plantmatics.harvest.curation.step01_novel_entity_utils import resolve_novel_population_override
+from plantmatics.harvest.curation.step01_novel_query_utils import load_user_query_vouchers
 from scripts.data_prep.step06_public_cohort_ingestor import has_valid_public_genomic_records, resolve_and_stage_dynamic_genomic_cohort
 from scripts.data_prep.step06_ploidy_hdplot_utils import (
     _CYTO_TO_PLOIDY, _compute_eb_polyrad_dosage, _evaluate_hdplot_loci,

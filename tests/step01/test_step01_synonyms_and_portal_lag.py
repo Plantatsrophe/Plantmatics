@@ -11,15 +11,15 @@ from unittest.mock import MagicMock, patch
 
 import pandas as pd
 
-from scripts.core import harvester as ch
-from scripts.core.db import get_db_connection
-from scripts.core.harvester import VoucherHarvester, _detect_verbatim_identification_conflict
-from scripts.core.step01_novel_query_utils import (
+from plantmatics.harvest.intake import harvester as ch
+from plantmatics.core.db.store.db import get_db_connection
+from plantmatics.harvest.intake.harvester import VoucherHarvester, _detect_verbatim_identification_conflict
+from plantmatics.harvest.curation.step01_novel_query_utils import (
     apply_curated_overrides_and_g1_rerouting,
     load_curated_voucher_overrides,
     load_user_query_vouchers,
 )
-from scripts.core.taxonomy_authority import (
+from plantmatics.harvest.authority.taxonomy_authority import (
     evaluate_eastern_na_cohort_filter,
     reconcile_cross_taxon_exsiccatae_with_db,
     select_cascading_outgroup_anchors,
@@ -183,7 +183,7 @@ class TestStep01SynonymsAndPortalLag(unittest.TestCase):
         }
         _gbif_occ = lambda **kw: {"results": [], "count": 0} if ("typeStatus" in kw or kw.get("country") == "CA") else {"results": occ_by_q.get(str(kw.get("scientificName") or ""), []), "count": len(occ_by_q.get(str(kw.get("scientificName") or ""), []))}
 
-        with patch("scripts.core.harvester.species", mock_sp), patch("scripts.core.harvester.occ.search", side_effect=_gbif_occ):
+        with patch("plantmatics.harvest.intake.harvester.species", mock_sp), patch("plantmatics.harvest.intake.harvester.occ.search", side_effect=_gbif_occ):
             hd = VoucherHarvester(taxa=["Packera dubia"], expand_synonyms=True)
             self.assertTrue("Packera tomentosa" in hd.taxa and "Senecio tomentosus" in hd.taxa and "Packera aurea" not in hd.taxa)
             df_c = hd.harvest()
@@ -193,12 +193,12 @@ class TestStep01SynonymsAndPortalLag(unittest.TestCase):
 
         for k in ("packera dubia", "packera tomentosa", "senecio tomentosus", "cineraria dubia", "senecio dubius"):
             ch._DYNAMIC_SYNONYM_TO_CANONICAL.pop(k, None); ch._GBIF_SYNONYM_CACHE.pop(k, None); ch._GBIF_BACKBONE_SYNONYM_FLAG.pop(k, None)
-        with patch("scripts.core.harvester.species", mock_sp), patch("scripts.core.harvester.occ.search", side_effect=_gbif_occ):
+        with patch("plantmatics.harvest.intake.harvester.species", mock_sp), patch("plantmatics.harvest.intake.harvester.occ.search", side_effect=_gbif_occ):
             df_ft = VoucherHarvester(taxa=["Packera tomentosa"], expand_synonyms=True).harvest()
         self.assertEqual((set(df_ft["catalogNumber"]), set(df_ft["species_standardized"])), ({"NCU_DUBIA_01", "USCH_TOM_02", "NCU_SENTOM_03"}, {"Packera dubia"}))
 
         mixed = occ_by_q["Packera dubia"] + occ_by_q["Packera tomentosa"]
-        with patch("scripts.core.harvester.occ.search", side_effect=lambda **kw: {"results": [] if ("typeStatus" in kw or kw.get("country") == "CA") else mixed, "count": 2}):
+        with patch("plantmatics.harvest.intake.harvester.occ.search", side_effect=lambda **kw: {"results": [] if ("typeStatus" in kw or kw.get("country") == "CA") else mixed, "count": 2}):
             self.assertEqual(set(VoucherHarvester(taxa=["Packera dubia"], expand_synonyms=False).harvest()["species_standardized"]), {"Packera dubia"})
 
         args_f = root_main.build_parser().parse_args(["harvest", "--no-harvest-full-continental-range", "--spatial-thin-km", "12.5", "--max-per-state", "40", "--max-per-region", "80"])

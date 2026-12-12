@@ -7,7 +7,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # (zero tandem PCA, zero heuristic label-string merges). Pure POSIX ERE.
 # ==============================================================================
 
-if (!exists("plantmatics_source_once", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
+if (!exists("plantmatics_source_once", mode = "function") && file.exists("plantmatics/core/r_bridge/db_r_common_utils.R")) source("plantmatics/core/r_bridge/db_r_common_utils.R")
 plantmatics_source_once("scripts/analysis/step05_background_null_utils.R", "assign_contiguous_spatial_kmeans_blocks", optional = TRUE)
 plantmatics_source_once("scripts/analysis/step05_nunes_pearson_null.R", "run_nunes_pearson_biogeographic_null", optional = TRUE)
 plantmatics_source_once("scripts/analysis/step05_spatial_edaphic_mixture.R", "discover_spatial_edaphic_mixture", optional = TRUE)

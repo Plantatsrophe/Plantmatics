@@ -173,7 +173,7 @@ class TestCLIRunPipelinePreflight(unittest.TestCase):
 
     def test_reconcile_curated_vouchers_csv_with_db_restores_requested_taxa(self):
         """Verify SQLite vouchers missing from curated_vouchers.csv are appended (taxon-restricted), preserving existing rows byte-for-byte."""
-        from scripts.core.db import get_db_connection, reconcile_curated_vouchers_csv_with_db, upsert_vouchers_records
+        from plantmatics.core.db.store.db import get_db_connection, reconcile_curated_vouchers_csv_with_db, upsert_vouchers_records
 
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp_path = Path(tmpdir)
@@ -205,7 +205,7 @@ class TestCLIRunPipelinePreflight(unittest.TestCase):
 
     def test_run_pipeline_sh_preflight_restores_sqlite_taxa_and_fails_on_missing_taxa(self):
         """Verify --taxon restores requested-taxon vouchers present in SQLite but missing from curated_vouchers.csv, and fails fast on taxa with zero vouchers."""
-        from scripts.core.db import get_db_connection, upsert_vouchers_records
+        from plantmatics.core.db.store.db import get_db_connection, upsert_vouchers_records
 
         def _run_preflight(run_dir: Path, root_data: Path, custom_taxa_csv: str):
             return _run_preflight_inprocess(run_dir, root_data, {
@@ -332,7 +332,7 @@ class TestCLIRunPipelinePreflight(unittest.TestCase):
             tmp_sql = Path(tmpdir_sql)
             root_data_sql = tmp_sql / "root_data"
             db_sql = root_data_sql / "plantmatics.sqlite"
-            from scripts.core.db import ensure_pipeline_run, upsert_rows_generic, upsert_vouchers_records
+            from plantmatics.core.db.store.db import ensure_pipeline_run, upsert_rows_generic, upsert_vouchers_records
 
             conn_seed = open_cloned_test_db(db_sql)
             try:

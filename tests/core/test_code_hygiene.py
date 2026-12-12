@@ -315,7 +315,7 @@ class TestCodeHygiene(unittest.TestCase):
         bad_lda = [
             f"{p.relative_to(PROJECT_ROOT)}:{i}"
             for p in self._all_files
-            if p.suffix == ".R" and p.relative_to(PROJECT_ROOT).parts[:2] == ("scripts", "morphometrics")
+            if p.suffix == ".R" and p.relative_to(PROJECT_ROOT).parts[:2] == ("plantmatics", "morphometrics")
             for i, ln in enumerate(self._lines[p], 1)
             if not ln.lstrip().startswith("#") and lda_re.search(ln)
         ]
@@ -407,20 +407,20 @@ class TestCodeHygiene(unittest.TestCase):
             if not ln.lstrip().startswith("#") and "SELECT * FROM v_integrative_triage_master WHERE run_id" in ln
         ]
         self.assertEqual(bad_view, [], f"Active .R files must route master-view reads via build_run_scoped_master_view_sql(): {bad_view}")
-        master_r_txt = self._texts[(PROJECT_ROOT / "scripts/core/db_r_step06_07_master.R").resolve()]
+        master_r_txt = self._texts[(PROJECT_ROOT / "plantmatics/core/r_bridge/db_r_step06_07_master.R").resolve()]
         self.assertIn("build_run_scoped_master_view_sql", master_r_txt)
         self.assertIn("WHERE gla.run_id = $1", master_r_txt)
 
         for rel in (
             "scripts/pipeline/preflight_cohort.py",
             "scripts/pipeline/preflight_cohort_helpers.py",
-            "scripts/core/step01_corpus_authority_tiers.py",
-            "scripts/core/step01_outgroup_anchors.py",
-            "scripts/core/step01_usda_voucher_filter.py",
-            "scripts/core/step01_duplicate_stratifier.py",
+            "plantmatics/harvest/authority/step01_corpus_authority_tiers.py",
+            "plantmatics/harvest/authority/step01_outgroup_anchors.py",
+            "plantmatics/harvest/spatial/step01_usda_voucher_filter.py",
+            "plantmatics/harvest/curation/step01_duplicate_stratifier.py",
             "scripts/data_prep/06_ingest_genetic_data.py",
             "scripts/data_prep/step06_public_cohort_ingestor.py",
-            "scripts/core/step01_harvester_pagination.py",
+            "plantmatics/harvest/intake/step01_harvester_pagination.py",
         ):
             self.assertNotIn(".iterrows()", self._texts[(PROJECT_ROOT / rel).resolve()], f"Hot loop .iterrows() banned in {rel}")
 

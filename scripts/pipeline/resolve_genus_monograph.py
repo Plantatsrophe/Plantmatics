@@ -13,11 +13,11 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core.config import resolve_max_workers, resolve_target_genus
-from scripts.core.db import fetch_run_scoped_master_view_rows
-from scripts.core.harvester import standardize_packera_taxon
-from scripts.core.io_utils import atomic_write_csv_rows, atomic_write_text, get_env_dual, open_sqlite_readonly, safe_finite_float
-from scripts.core.taxonomy_authority import evaluate_eastern_na_cohort_filter
+from plantmatics.core.config.config import resolve_max_workers, resolve_target_genus
+from plantmatics.core.db.store.db import fetch_run_scoped_master_view_rows
+from plantmatics.harvest.intake.harvester import standardize_packera_taxon
+from plantmatics.core.runtime.io_utils import atomic_write_csv_rows, atomic_write_text, get_env_dual, open_sqlite_readonly, safe_finite_float
+from plantmatics.harvest.authority.taxonomy_authority import evaluate_eastern_na_cohort_filter
 from scripts.pipeline.resolve_focal_species_complex import (
     _extract_stage_metrics, _fetch_complex_rows_for_run, _read_csv_rows, _six_stage_run_ids, _stage_run_ids,
     build_six_stage_commands, compile_complex_resolution_summary, slugify_taxon,
@@ -384,7 +384,7 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
     warm_daemon, warm_sock = None, os.environ.get("PLANTMATICS_WARM_R_SOCK", "")
     if real_proc and not args.summarize_only and not getattr(args, "no_warm_r", False) and not warm_sock and os.environ.get("PLANTMATICS_NO_WARM_R") != "1":
         try:
-            from scripts.core.r_stage_daemon import WarmRStageDaemon
+            from plantmatics.core.runtime.r_stage_daemon import WarmRStageDaemon
             n_warm = min(24, max(7, resolve_auto_species_jobs(args.species_jobs, eff_threads, 16) + 5))
             warm_daemon = WarmRStageDaemon(workspace_root=ws, max_slots=n_warm)
             warm_sock = warm_daemon.start()

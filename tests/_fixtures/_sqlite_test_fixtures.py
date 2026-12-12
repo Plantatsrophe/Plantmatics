@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 from typing import Optional, Union
 
-from scripts.core.db import get_db_connection
+from plantmatics.core.db.store.db import get_db_connection
 
 _TEMPLATE_STATE: dict[str, Optional[object]] = {"pid": None, "dir": None, "path": None}
 

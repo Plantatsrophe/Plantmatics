@@ -32,14 +32,14 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core.config import resolve_canonical_run_id, resolve_max_workers
-from scripts.core.io_utils import open_sqlite_readonly
-from scripts.core.step01_novel_entity_utils import (
+from plantmatics.core.config.config import resolve_canonical_run_id, resolve_max_workers
+from plantmatics.core.runtime.io_utils import open_sqlite_readonly
+from plantmatics.harvest.curation.step01_novel_entity_utils import (
     assign_novel_entity_ids,
     detect_sympatric_novel_context,
     resolve_novel_population_override,
 )
-from scripts.core.step01_novel_query_utils import (
+from plantmatics.harvest.curation.step01_novel_query_utils import (
     NOVEL_CONCEPT_STATUS,
     NOVEL_SPECIES_LABEL,
     load_user_query_vouchers,
@@ -98,7 +98,7 @@ def _load_master_and_zero_drop_novel_vouchers(
         try:
             tbls = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type IN ('table', 'view')").fetchall()}
             if "v_integrative_triage_master" in tbls:
-                from scripts.core.db import build_run_scoped_master_view_sql_py
+                from plantmatics.core.db.store.db import build_run_scoped_master_view_sql_py
                 mv_sql = build_run_scoped_master_view_sql_py(conn) or "SELECT * FROM v_integrative_triage_master WHERE run_id = :run_id"
                 master_df = pd.read_sql_query(mv_sql, conn, params={"run_id": run_id})
             if "taxon_cytology_summary" in tbls:
@@ -414,7 +414,7 @@ def run_novel_taxa_evaluation(
     eff_sock = warm_sock or env.get("PLANTMATICS_WARM_R_SOCK", "")
     if eff_sock and os.path.exists(eff_sock) and env.get("PLANTMATICS_NO_WARM_R") != "1":
         py_bin = str(ws / ".venv" / "bin" / "python") if (ws / ".venv" / "bin" / "python").is_file() else sys.executable
-        r_cmd = [py_bin, str(ws / "scripts" / "core" / "r_stage_daemon.py"), "exec", "--socket", eff_sock, "--script", str(r_driver), "--cwd", str(ws)]
+        r_cmd = [py_bin, str(ws / "plantmatics" / "core" / "runtime" / "r_stage_daemon.py"), "exec", "--socket", eff_sock, "--script", str(r_driver), "--cwd", str(ws)]
     else:
         r_cmd = ["Rscript", str(r_driver)]
     proc = subprocess.run(r_cmd, cwd=str(ws), env=env, capture_output=True, text=True)

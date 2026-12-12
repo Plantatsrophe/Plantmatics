@@ -24,8 +24,8 @@ import zipfile
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
-from scripts.core.config import resolve_max_workers
-from scripts.core.io_utils import open_sqlite_readonly
+from plantmatics.core.config.config import resolve_max_workers
+from plantmatics.core.runtime.io_utils import open_sqlite_readonly
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 logger = logging.getLogger("packera.env_layers")

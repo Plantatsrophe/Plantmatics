@@ -11,8 +11,8 @@ import numpy as np
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path: sys.path.insert(0, str(PROJECT_ROOT))
-from scripts.core.config import resolve_max_workers
-from scripts.core.io_utils import atomic_write_bytes, resolve_bio_binary
+from plantmatics.core.config.config import resolve_max_workers
+from plantmatics.core.runtime.io_utils import atomic_write_bytes, resolve_bio_binary
 from scripts.data_prep.step06_rad_paraloss_homology import _read_fasta_dict, _revcomp, map_rad_contigs_to_paraloss
 from scripts.data_prep.step06_sample_metadata_utils import clean_sample_id, discover_genomic_inputs
 from scripts.data_prep.step06_synonym_utils import extract_species_from_seed_key

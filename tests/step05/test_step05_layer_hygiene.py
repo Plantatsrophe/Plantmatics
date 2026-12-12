@@ -15,8 +15,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core.db import persist_spatial_rf_predictions
-from scripts.core.db_schema import PLANTMATICS_SCHEMA_USER_VERSION
+from plantmatics.core.db.store.db import persist_spatial_rf_predictions
+from plantmatics.core.db.schema.db_schema import PLANTMATICS_SCHEMA_USER_VERSION
 from scripts.data_prep import download_geochem_wetland_layers as dl_geochem
 from scripts.data_prep.repair_environmental_cache import _classify_outcrop_row
 from tests._fixtures._r_session import rscript_available, run_warm_r_cmd
@@ -248,7 +248,7 @@ class TestStep05LayerHygiene(unittest.TestCase):
             res$quar_mst$snap_np_ok <- isTRUE(all(abs((e1 * 4.0) - round(e1 * 4.0)) < 1e-9) && identical(e1, e2) && is.finite(np_a$p_nunes) && np_a$p_nunes < 0.15)
 
             # 5. Disk/log-DTB predictor labels, per-ecotype SDM eligibility & topotype/fallback promotion, Boyce CBI, & accessible-M BG subsetting
-            if (!exists("format_predictor_labels", mode = "function")) source("scripts/morphometrics/pub_taxon_label_utils.R")
+            if (!exists("format_predictor_labels", mode = "function")) source("plantmatics/figures/shared/pub_taxon_label_utils.R")
             if (!exists("resolve_per_ecotype_sdm_eligibility", mode = "function")) source("scripts/analysis/step05_ecotype_sdm_utils.R")
             if (!exists("subset_ecotype_accessible_bg", mode = "function")) source("scripts/analysis/step05_ecotype_sdm_utils.R")
             if (!exists("compute_continuous_boyce_index", mode = "function")) source("scripts/analysis/step05_sdm_engine_utils.R")

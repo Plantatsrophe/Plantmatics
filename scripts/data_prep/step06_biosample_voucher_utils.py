@@ -10,8 +10,8 @@ import urllib.parse
 import xml.etree.ElementTree as ET
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
-from scripts.core.config import resolve_max_workers
-from scripts.core.io_utils import default_http_get, to_text
+from plantmatics.core.config.config import resolve_max_workers
+from plantmatics.core.runtime.io_utils import default_http_get, to_text
 
 _UA = "Plantmatics/1.0 (https://github.com/plantmatics; mailto:plantmatics@users.noreply.github.com)"
 _NOISE_VOUCHER_TOKENS = frozenset({

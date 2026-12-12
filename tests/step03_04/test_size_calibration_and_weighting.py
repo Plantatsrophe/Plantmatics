@@ -22,7 +22,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from tests._fixtures._r_session import rscript_available, run_warm_r_cmd
-from scripts.vision.step02_scale_stature_rescue import (
+from plantmatics.vision.morphology.step02_scale_stature_rescue import (
     MANUAL_LANDMARK_SOURCE,
     load_curated_scale_overrides,
     rezone_detached_vertical_cauline_shoots,
@@ -65,8 +65,8 @@ class TestSizeCalibrationAndWeighting(unittest.TestCase):
               if (.had_rs) assign(".Random.seed", .old_rs, envir = .GlobalEnv)
               else if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) rm(".Random.seed", envir = .GlobalEnv)
             }}, add = TRUE)
-            if (!exists("resolve_step03_calibration_provenance", mode = "function")) source("scripts/morphometrics/step03_config_scale_utils.R")
-            if (!exists("augment_step03_multiorgan_otu_traits", mode = "function")) source("scripts/morphometrics/step03_multiorgan_export_utils.R")
+            if (!exists("resolve_step03_calibration_provenance", mode = "function")) source("plantmatics/morphometrics/efa_ect/step03_config_scale_utils.R")
+            if (!exists("augment_step03_multiorgan_otu_traits", mode = "function")) source("plantmatics/morphometrics/efa_ect/step03_multiorgan_export_utils.R")
             if (!exists("evaluate_novel_entity_consensus", mode = "function")) source("scripts/analysis/step07_novel_entity_consensus.R")
 
             # 1. Verify manual_landmark_calibrated provenance & Step 03 rosette span + paired cauline backfill

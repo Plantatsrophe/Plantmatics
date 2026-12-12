@@ -50,8 +50,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core.config import resolve_max_workers
-from scripts.core.harvester import standardize_packera_taxon
+from plantmatics.core.config.config import resolve_max_workers
+from plantmatics.harvest.intake.harvester import standardize_packera_taxon
 from scripts.pipeline.step07_focal_cohort_utils import (
     _extract_stage_metrics,
     _fetch_complex_rows_for_run,
@@ -225,7 +225,7 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
         warm_daemon, warm_sock = None, os.environ.get("PLANTMATICS_WARM_R_SOCK", "")
         if is_real_subproc and not getattr(args, "no_warm_r", False) and not warm_sock and os.environ.get("PLANTMATICS_NO_WARM_R") != "1":
             try:
-                from scripts.core.r_stage_daemon import WarmRStageDaemon
+                from plantmatics.core.runtime.r_stage_daemon import WarmRStageDaemon
                 warm_daemon = WarmRStageDaemon(workspace_root=ws, max_slots=3)
                 warm_sock = warm_daemon.start()
             except Exception:

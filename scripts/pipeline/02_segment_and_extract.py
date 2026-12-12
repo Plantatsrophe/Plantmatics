@@ -46,13 +46,13 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core.config import PipelineConfig  # noqa: E402
-from scripts.core.db import purge_segments_and_runs  # noqa: E402
-from scripts.vision.capitulum_phenology_classifier import (  # noqa: E402
+from plantmatics.core.config.config import PipelineConfig  # noqa: E402
+from plantmatics.core.db.store.db import purge_segments_and_runs  # noqa: E402
+from plantmatics.vision.sidecars.capitulum_phenology_classifier import (  # noqa: E402
     classify_single_capitulum,
     classify_voucher_phenology,
 )
-from scripts.vision.leaf_geometry_utils import (  # noqa: E402
+from plantmatics.vision.morphology.leaf_geometry_utils import (  # noqa: E402
     approximate_petiole_and_scape_metrics,
     cluster_plant_individuals,
     compute_lm3_shape_metrics,
@@ -60,30 +60,30 @@ from scripts.vision.leaf_geometry_utils import (  # noqa: E402
     export_standardized_contour,
     save_leaf_mask_png,
 )
-from scripts.vision.lm3_compat import (  # noqa: E402
+from plantmatics.vision.lm3.lm3_compat import (  # noqa: E402
     DBSCAN,
     compute_leaf_ect_descriptor,
     normalize_lm3_keypoints_dict,
     torch_cuda_available,
 )
-from scripts.vision.lm3_data_loader import (  # noqa: E402
+from plantmatics.vision.lm3.lm3_data_loader import (  # noqa: E402
     DetectedInstance,
     _VoucherFinalizeBundle,
     _resolve_scale_source,
 )
-from scripts.vision.organ_crown_metrics import classify_leaf_zone_anatomical  # noqa: E402
-from scripts.vision.step02_capitulum_biomarkers_late import compute_capitulum_metrics  # noqa: E402
-from scripts.vision.step02_figures import (  # noqa: E402
+from plantmatics.vision.morphology.organ_crown_metrics import classify_leaf_zone_anatomical  # noqa: E402
+from plantmatics.vision.sidecars.step02_capitulum_biomarkers_late import compute_capitulum_metrics  # noqa: E402
+from plantmatics.figures.vision_plates.step02_figures import (  # noqa: E402
     _atomic_save_matplotlib_fig,
     generate_step02_publication_figures,
     regenerate_step02_figures_from_tables,
 )
-from scripts.vision.step02_leaf_traits_utils import evaluate_leaf_damage_and_fold_qc  # noqa: E402
-from scripts.vision.step02_lm3_db_parceler import (  # noqa: E402
+from plantmatics.vision.morphology.step02_leaf_traits_utils import evaluate_leaf_damage_and_fold_qc  # noqa: E402
+from plantmatics.vision.lm3.step02_lm3_db_parceler import (  # noqa: E402
     parcel_lm3_project_db,
     parcel_lm3_specimen_sheet,
 )
-from scripts.vision.step02_lm3_native_runner import (  # noqa: E402
+from plantmatics.vision.lm3.step02_lm3_native_runner import (  # noqa: E402
     build_lm3_subprocess_env,
     execute_native_machine3,
     resolve_lm3_python_executable,
@@ -92,20 +92,20 @@ from scripts.vision.step02_lm3_native_runner import (  # noqa: E402
     stage_voucher_inputs_for_lm3,
     write_plantmatics_lm3_settings_yaml,
 )
-from scripts.vision.step02_packera_organismal_readout import (  # noqa: E402
+from plantmatics.vision.morphology.step02_rosette_organismal_readout import (  # noqa: E402
     assemble_packera_voucher_readout,
 )
-from scripts.vision.step02_photometry_corymb_utils import (  # noqa: E402
+from plantmatics.vision.morphology.step02_photometry_corymb_utils import (  # noqa: E402
     estimate_sheet_paper_cie_l_ref,
 )
-from scripts.vision.step02_pipe_cli_args import (  # noqa: E402
+from plantmatics.vision.lm3.step02_pipe_cli_args import (  # noqa: E402
     build_step02_arg_parser,
     parse_step02_args,
     run_segment_pipeline,
     run_single_voucher_native_lm3,
     run_step02_cli_main,
 )
-from scripts.vision.step02_pipe_init_checkpoint import (  # noqa: E402
+from plantmatics.vision.lm3.step02_pipe_init_checkpoint import (  # noqa: E402
     apply_finalize_bundle,
     atomic_save_csv,
     check_voucher_completed,
@@ -113,7 +113,7 @@ from scripts.vision.step02_pipe_init_checkpoint import (  # noqa: E402
     init_segment_pipeline_state,
     purge_voucher_disk_artifacts,
 )
-from scripts.vision.step02_pipe_manifest_flush import flush_pipeline_manifests  # noqa: E402
+from plantmatics.vision.lm3.step02_pipe_manifest_flush import flush_pipeline_manifests  # noqa: E402
 
 logging.basicConfig(
     level=logging.INFO,

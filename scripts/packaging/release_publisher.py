@@ -12,7 +12,7 @@ import re
 import subprocess
 from typing import Any, Dict, List, Optional, Sequence
 
-from scripts.core.version import PLANTMATICS_VERSION, parse_semver
+from plantmatics.core.config.version import PLANTMATICS_VERSION, parse_semver
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -58,7 +58,7 @@ def bump_all_version_manifests(new_version: str, *, project_root: Path = PROJECT
             updated.append(rel)
 
     _sub_file(
-        "scripts/core/version.py",
+        "plantmatics/core/config/version.py",
         r'^PLANTMATICS_VERSION\s*=\s*"[^"]+"',
         f'PLANTMATICS_VERSION = "{new_version}"',
     )

@@ -23,7 +23,7 @@ import numpy as np
 import pandas as pd
 
 from scripts.analysis.step06_coalescent_models import _blas_thread_ctx, _resolve_max_workers, select_nucleotide_substitution_model
-from scripts.core.io_utils import get_env_dual, open_sqlite_readonly
+from plantmatics.core.runtime.io_utils import get_env_dual, open_sqlite_readonly
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -315,7 +315,7 @@ def export_bpp_msci_files(
 def run_bpp_a00_summary_if_available(out_dir: Path, loci_phy: Path, ctl_path: Path, n_taxa: int, n_blocks: int) -> Optional[Dict[str, Any]]:
     """Run local BPP A00 MCMC on up to 40 unlinked loci when available and not skipped."""
     if os.environ.get("PLANTMATICS_SKIP_BPP") == "1" or n_taxa < 2 or n_blocks < 10 or not loci_phy.is_file() or loci_phy.stat().st_size == 0: return None
-    from scripts.core.io_utils import resolve_bio_binary
+    from plantmatics.core.runtime.io_utils import resolve_bio_binary
     if not (bpp_bin := resolve_bio_binary("bpp")): return None
     import subprocess
     a00_ctl, a00_out = out_dir / "bpp_a00_fast.ctl", out_dir / "bpp_a00_out.txt"

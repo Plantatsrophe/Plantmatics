@@ -14,8 +14,8 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from scripts.core.bauplan_registry import resolve_bauplan_profile
-from scripts.core.db import get_db_connection
+from plantmatics.core.config.bauplan_registry import resolve_bauplan_profile
+from plantmatics.core.db.store.db import get_db_connection
 
 router = APIRouter(prefix="/api/v2")
 

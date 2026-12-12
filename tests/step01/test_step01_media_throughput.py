@@ -20,10 +20,10 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-import scripts.core.harvester as _harv
-from scripts.core.config import PipelineConfig
-from scripts.core.harvester import VoucherHarvester, download_all_voucher_images, download_single_image, validate_image_quality
-from scripts.core.step01_media_qc_cache import (
+import plantmatics.harvest.intake.harvester as _harv
+from plantmatics.core.config.config import PipelineConfig
+from plantmatics.harvest.intake.harvester import VoucherHarvester, download_all_voucher_images, download_single_image, validate_image_quality
+from plantmatics.harvest.intake.step01_media_qc_cache import (
     audit_voucher_images_parallel,
     encode_and_write_image_bytes,
     interleave_records_by_host,
@@ -125,7 +125,7 @@ class TestStep01MediaThroughputOptimizations(unittest.TestCase):
 
             # 2. Dead host circuit breaker trips after 6 failed URLs and fast-fails URLs #7..#12 with 0 network calls
             host_health: dict[str, dict[str, int]] = {}
-            with patch("scripts.core.step01_harvester_media.asyncio.sleep", return_value=None):
+            with patch("plantmatics.harvest.intake.step01_harvester_media.asyncio.sleep", return_value=None):
                 for idx in range(12):
                     u_dead = f"https://dead.herbarium.test/img_{idx}.jpg"
                     ok_d, _ = asyncio.run(
@@ -220,7 +220,7 @@ class TestStep01MediaThroughputOptimizations(unittest.TestCase):
                         succ += 1
                 return {"success": succ, "skipped": 0, "failed": len(records_to_download) - succ}
 
-            with patch("scripts.core.harvester.download_all_voucher_images", side_effect=_fake_batch_dl):
+            with patch("plantmatics.harvest.intake.harvester.download_all_voucher_images", side_effect=_fake_batch_dl):
                 df_out, stats_out = harv.download_and_validate_media(df_prim)
 
             # Exactly 3 batch calls: Primary + Wave 1 (both rank-1 candidates together) + Wave 2 (only ek2 rank-2)
@@ -323,8 +323,8 @@ class TestStep01MediaThroughputOptimizations(unittest.TestCase):
         _harv.occ = _LiveLikeOcc()
         try:
             with tempfile.TemporaryDirectory() as tmp_d, \
-                 patch("scripts.core.harvester.time.sleep", return_value=None), \
-                 patch("scripts.core.harvester.filter_vouchers_by_usda_county_range", side_effect=lambda df, **_: (df, {})):
+                 patch("plantmatics.harvest.intake.harvester.time.sleep", return_value=None), \
+                 patch("plantmatics.harvest.intake.harvester.filter_vouchers_by_usda_county_range", side_effect=lambda df, **_: (df, {})):
                 harv = VoucherHarvester(
                     taxa=["Packera anonyma", "Senecio smallii"],
                     countries=["US", "CA"],
@@ -370,13 +370,13 @@ class TestStep01MediaThroughputOptimizations(unittest.TestCase):
                 return {"results": pool[off:off + lim], "count": len(pool)}
             return _fn
 
-        with patch("scripts.core.harvester.occ.search", side_effect=_occ(ca_l)):
+        with patch("plantmatics.harvest.intake.harvester.occ.search", side_effect=_occ(ca_l)):
             df_bal = VoucherHarvester(taxa=["Packera dubia"], max_records_per_taxon=10, expand_synonyms=False).harvest()
         main_calls = [c for c in seen_calls if "typeStatus" not in c]
         self.assertTrue(main_calls and all(c.get("mediaType") == "StillImage" for c in main_calls))
         self.assertEqual((len(df_bal), int(df_bal["catalogNumber"].str.startswith("US_").sum()), int(df_bal["catalogNumber"].str.startswith("CA_").sum())), (10, 5, 5))
 
-        with patch("scripts.core.harvester.occ.search", side_effect=_occ(ca_l[:2])):
+        with patch("plantmatics.harvest.intake.harvester.occ.search", side_effect=_occ(ca_l[:2])):
             df_roll = VoucherHarvester(taxa=["Packera dubia"], max_records_per_taxon=10, expand_synonyms=False).harvest()
         self.assertEqual((len(df_roll), int(df_roll["catalogNumber"].str.startswith("US_").sum()), int(df_roll["catalogNumber"].str.startswith("CA_").sum())), (10, 8, 2))
 

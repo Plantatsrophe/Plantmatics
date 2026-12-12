@@ -11,8 +11,8 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path: sys.path.insert(0, str(PROJECT_ROOT))
-from scripts.core.config_resolvers import resolve_max_workers, resolve_target_genus
-from scripts.core.io_utils import atomic_write_csv_rows, default_http_get, get_env_dual, to_text
+from plantmatics.core.config.config_resolvers import resolve_max_workers, resolve_target_genus
+from plantmatics.core.runtime.io_utils import atomic_write_csv_rows, default_http_get, get_env_dual, to_text
 from scripts.data_prep.geochem_ds801_utils import (
     compute_idw_soil_geochem,
     compute_idw_soil_geochem_batch,
@@ -37,7 +37,7 @@ _resolve_target_genus = resolve_target_genus
 
 def _default_db_path() -> Path:
     try:
-        from scripts.core.db import resolve_db_path
+        from plantmatics.core.db.store.db import resolve_db_path
         return Path(resolve_db_path())
     except Exception:
         env = get_env_dual("DB_PATH")
@@ -233,7 +233,7 @@ def query_nwi_point_or_cache(
 
 def _fetch_usda_nwpl_species(genus: str, by_sp: Dict[str, List[Tuple[str, float]]]) -> None:
     try:
-        from scripts.core.usda_plants_ranges import load_or_fetch_plantlst_index
+        from plantmatics.harvest.spatial.usda_plants_ranges import load_or_fetch_plantlst_index
         sp_map = (load_or_fetch_plantlst_index(allow_network=True) or {}).get("species_map") or {}
     except Exception:
         return

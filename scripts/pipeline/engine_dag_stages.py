@@ -10,7 +10,7 @@ import shutil
 import time
 from typing import Any, Dict, List, Mapping
 
-from scripts.core.config import resolve_target_genus
+from plantmatics.core.config.config import resolve_target_genus
 from scripts.pipeline.engine_dag_plan import link_or_copy_path_safe
 
 
@@ -86,7 +86,7 @@ def prepare_run_workspace_and_preflight(engine: Any, env: Mapping[str, str]) -> 
             h_args.extend(["--countries", *engine.countries])
         if engine.force or engine.resegment:
             h_args.append("--force")
-        engine.run_py("scripts/data_prep/01_voucher_harvester.py", h_args, env)
+        engine.run_py("plantmatics/harvest/intake/01_voucher_harvester.py", h_args, env)
 
     run_v_csv = engine.run_dir / "data/tables/curated_vouchers.csv"
     if not run_v_csv.is_file() and (root_data / "tables/curated_vouchers.csv").is_file():
@@ -114,7 +114,7 @@ def prepare_run_workspace_and_preflight(engine: Any, env: Mapping[str, str]) -> 
             cyto_args = ["--cytology-dir", str(root_data / "cytology"), "--sync-db-only", "--workers", str(engine.eff_threads)]
             engine.run_py("scripts/data_prep/download_public_cytology.py", cyto_args, env, allow_fail=True)
         if not engine.skip_backbone_download:
-            engine.run_py("scripts/data_prep/download_taxonomic_backbone.py", ["--sync-db-only", "--workers", str(engine.eff_threads)], env, allow_fail=True)
+            engine.run_py("plantmatics/harvest/authority/download_taxonomic_backbone.py", ["--sync-db-only", "--workers", str(engine.eff_threads)], env, allow_fail=True)
 
 
 def execute_dag_step(
@@ -150,7 +150,7 @@ def execute_dag_step(
         engine.run_py("scripts/pipeline/02_segment_and_extract.py", s2_args, env, use_lm3=True)
         timings["step02_sec"] = round(time.monotonic() - t0, 3)
     elif step_num == 3:
-        engine.run_r("scripts/morphometrics/03_fourier_extractor.R", [
+        engine.run_r("plantmatics/morphometrics/efa_ect/03_fourier_extractor.R", [
             "--input", str(rdir / "data/contours"), "--contours-dir", str(rdir / "data/contours"),
             "--manifest", str(rdir / "data/tables/extracted_leaf_manifest.csv"),
             "--vouchers", str(rdir / "data/tables/curated_vouchers.csv"),
@@ -161,7 +161,7 @@ def execute_dag_step(
         timings["step03_sec"] = round(time.monotonic() - t0, 3)
     elif step_num == 4:
         s4_flags = [f for f in common_flags if f != "--demo"]
-        engine.run_r("scripts/morphometrics/04_gmm_morphotools.R", [
+        engine.run_r("plantmatics/morphometrics/gmm_cda/04_gmm_morphotools.R", [
             "--vouchers", str(rdir / "data/tables/curated_vouchers.csv"),
             "--harmonics", str(rdir / "data/tables/leaf_efa_harmonics.csv"),
             "--reproductive", str(rdir / "data/tables/voucher_reproductive_metrics.csv"),

@@ -10,7 +10,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # Pure POSIX ERE compliant.
 # ==============================================================================
 
-if (!exists("plantmatics_source_once", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
+if (!exists("plantmatics_source_once", mode = "function") && file.exists("plantmatics/core/r_bridge/db_r_common_utils.R")) source("plantmatics/core/r_bridge/db_r_common_utils.R")
 if (exists("plantmatics_source_once", mode = "function")) {
   plantmatics_source_once("scripts/analysis/step07_novel_morph_size_utils.R", "eval_block_balanced_novel_morph_r", optional = TRUE)
   plantmatics_source_once("scripts/analysis/step05_habitat_text_utils.R", "parse_herbarium_habitat_text", optional = TRUE)

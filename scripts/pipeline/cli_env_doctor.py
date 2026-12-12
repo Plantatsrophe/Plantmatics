@@ -12,9 +12,9 @@ from typing import Any, Dict, List, Optional
 
 import yaml
 
-from scripts.core.artifact_manager import ensure_model_weights
-from scripts.core.config import PipelineConfig
-from scripts.core.io_utils import resolve_bio_binary
+from plantmatics.core.runtime.artifact_manager import ensure_model_weights
+from plantmatics.core.config.config import PipelineConfig
+from plantmatics.core.runtime.io_utils import resolve_bio_binary
 from scripts.pipeline.cli_run_context import PROJECT_ROOT, _main_attr, logger
 
 
@@ -339,7 +339,7 @@ def check_environment(args: Optional[argparse.Namespace] = None) -> bool:
     model_path = Path(model_rel) if Path(model_rel).is_absolute() else (_proj_root / model_rel)
     if not (model_path.exists() and model_path.is_file() and model_path.stat().st_size > 0):
         try:
-            from scripts.vision.configure_leafmachine3 import resolve_lm3_weights
+            from plantmatics.vision.lm3.configure_leafmachine3 import resolve_lm3_weights
             resolved_cand = resolve_lm3_weights(Path(model_rel).name, explicit_path=model_path)
             if resolved_cand.exists() and resolved_cand.is_file() and resolved_cand.stat().st_size > 0:
                 model_path = resolved_cand
@@ -375,7 +375,7 @@ def check_environment(args: Optional[argparse.Namespace] = None) -> bool:
         print(f"  [INFO] Optional bioinformatics binaries using native Python/R fallback: {', '.join(bio_miss)}")
 
     if getattr(args, "strict_db", False):
-        from scripts.data_prep.sqlite_curation_audit_utils import audit_sqlite_database_integrity
+        from plantmatics.harvest.curation.sqlite_curation_audit_utils import audit_sqlite_database_integrity
         db_target = Path(getattr(args, "db", None) or (_proj_root / "data" / "plantmatics.sqlite")).resolve()
         db_ws = db_target.parent.parent if db_target.parent.name == "data" else _proj_root
         db_audit = audit_sqlite_database_integrity(db_target, workspace_root=db_ws)

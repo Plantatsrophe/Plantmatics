@@ -25,22 +25,22 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 import main
-from scripts.core.db import get_db_connection, upsert_vouchers_records
-from scripts.core.db_schema_vouchers_rebuild import _CANONICAL_VOUCHERS_COLS
-from scripts.core.step01_catalog_dedup_utils import (
+from plantmatics.core.db.store.db import get_db_connection, upsert_vouchers_records
+from plantmatics.core.db.schema.db_schema_vouchers_rebuild import _CANONICAL_VOUCHERS_COLS
+from plantmatics.harvest.curation.step01_catalog_dedup_utils import (
     canonicalize_voucher_catalog_number,
     resolve_symbiota_prior_physical_determination,
 )
-from scripts.core.step01_coord_consensus_utils import (
+from plantmatics.harvest.spatial.step01_coord_consensus_utils import (
     detect_dms_concatenation_error,
     detect_empirical_multicollector_centroids,
     evaluate_polygon_admin_mismatch,
     reconcile_exsiccatae_duplicate_coordinates,
 )
-from scripts.core.taxonomy_authority import apply_corpus_authority_tiers, parse_determiner_tier
-from scripts.core.usda_plants_ranges import load_us_county_spatial_graph
-from scripts.data_prep.curate_and_harden_sqlite_db import curate_sqlite_database
-from scripts.data_prep.sqlite_curation_audit_utils import audit_sqlite_database_integrity
+from plantmatics.harvest.authority.taxonomy_authority import apply_corpus_authority_tiers, parse_determiner_tier
+from plantmatics.harvest.spatial.usda_plants_ranges import load_us_county_spatial_graph
+from plantmatics.harvest.curation.curate_and_harden_sqlite_db import curate_sqlite_database
+from plantmatics.harvest.curation.sqlite_curation_audit_utils import audit_sqlite_database_integrity
 
 
 class TestSQLiteCurationAndHardening(unittest.TestCase):

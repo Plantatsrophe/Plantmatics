@@ -10,8 +10,8 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from PIL import Image, ImageDraw, ImageFont
 
-from scripts.core.db import fetch_curatorial_actions, get_db_connection
-from scripts.core.io_utils import atomic_write_csv_rows
+from plantmatics.core.db.store.db import fetch_curatorial_actions, get_db_connection
+from plantmatics.core.runtime.io_utils import atomic_write_csv_rows
 
 SYMBIOTA_DWC_COLS: Tuple[str, ...] = (
     "catalogNumber", "institutionCode", "sciname", "identifiedBy", "identifiedByID",

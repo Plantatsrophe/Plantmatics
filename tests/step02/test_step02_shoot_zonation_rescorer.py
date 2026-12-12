@@ -18,13 +18,13 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core.db import load_step02_records_from_db, record_voucher_segmentation_transaction
-from scripts.core.db_schema import PLANTMATICS_SCHEMA_USER_VERSION
+from plantmatics.core.db.store.db import load_step02_records_from_db, record_voucher_segmentation_transaction
+from plantmatics.core.db.schema.db_schema import PLANTMATICS_SCHEMA_USER_VERSION
 from tests._fixtures._sqlite_test_fixtures import open_cloned_test_db
-from scripts.vision.capitulum_phenology_classifier import VOUCHER_ANTHESIS, VOUCHER_FRUIT
-from scripts.vision.organ_crown_metrics import classify_leaf_zone_anatomical
-from scripts.vision.rescore_step02_qc_and_zones import rescore_tier_a_leaves
-from scripts.vision.step02_fig_ect_exemplars import filter_canonical_cauline_exemplar_pool
+from plantmatics.vision.sidecars.capitulum_phenology_classifier import VOUCHER_ANTHESIS, VOUCHER_FRUIT
+from plantmatics.vision.morphology.organ_crown_metrics import classify_leaf_zone_anatomical
+from plantmatics.vision.rescore_and_audit.rescore_step02_qc_and_zones import rescore_tier_a_leaves
+from plantmatics.figures.vision_plates.step02_fig_ect_exemplars import filter_canonical_cauline_exemplar_pool
 
 
 def _make_cordate_mask(shape: tuple[int, int] = (100, 80)) -> np.ndarray:

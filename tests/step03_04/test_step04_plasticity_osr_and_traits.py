@@ -20,14 +20,14 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core.db_schema import PLANTMATICS_SCHEMA_USER_VERSION
-from scripts.morphometrics.step04_hgb_student_t_bridge import _build_group_splits, run_classify_mode
-from scripts.morphometrics.step04_prior_free_bf_utils import (
+from plantmatics.core.db.schema.db_schema import PLANTMATICS_SCHEMA_USER_VERSION
+from plantmatics.morphometrics.gmm_cda.step04_hgb_student_t_bridge import _build_group_splits, run_classify_mode
+from plantmatics.morphometrics.gmm_cda.step04_prior_free_bf_utils import (
     build_prior_free_ensemble,
     compute_rare_taxon_lr_alerts,
     remove_class_prior,
 )
-from scripts.morphometrics.step04_student_t_gmm import run_student_t_ecm_file
+from plantmatics.morphometrics.gmm_cda.step04_student_t_gmm import run_student_t_ecm_file
 from tests._fixtures._r_session import rscript_available, run_warm_r_cmd
 from tests._fixtures._sqlite_test_fixtures import open_cloned_test_db
 
@@ -252,7 +252,7 @@ class TestStep04PlasticityOSRAndTraits(unittest.TestCase):
                 cv_hyb2 <- compute_weighted_shrinkage_cda_loocv(X_hyb, y_hyb, coords_df = cdf_hyb)
                 perf_s04_ok <- (lrt_bc_sep$p_value < 0.05) && (lrt_bc_uni$p_value >= 0.05) && (lrt_bc_uni$n_boot_valid < 99L) && is.finite(cv_hyb1) && (cv_hyb1 > 0.85) && identical(cv_hyb1, cv_hyb2)
                 # 7. Step 04 Dual-Stream: tandem-free clustvarsel, spatial MSR Gaussian-field bootstrap LRT (1-vs-4 parity), & Stream A confirmatory CDA
-                if (!exists("select_step04_stream_b_gmm_matrix_r", mode = "function")) source("scripts/morphometrics/step04_dual_stream_utils.R")
+                if (!exists("select_step04_stream_b_gmm_matrix_r", mode = "function")) source("plantmatics/morphometrics/gmm_cda/step04_dual_stream_utils.R")
                 set.seed(813L); n_ds <- 48L
                 lat_ds <- seq(33.0, 41.0, length.out = n_ds); lon_ds <- seq(-84.0, -76.0, length.out = n_ds)
                 sub_ds <- data.frame(catalogNumber = sprintf("DS_%02d", seq_len(n_ds)), species_standardized = "Packera dubia", decimalLatitude = lat_ds, decimalLongitude = lon_ds, voucher_ploidy_level = c(rep("2x", 24L), rep("4x", 24L)), ploidy_confidence_tier = rep("C1", n_ds), t_diag = c(rnorm(24L, -3.0, 0.5), rnorm(24L, 3.0, 0.5)), t_diag2 = c(rnorm(24L, -2.5, 0.6), rnorm(24L, 2.5, 0.6)), t_noise = rnorm(n_ds, 0.0, 4.0), stringsAsFactors = FALSE)
@@ -314,8 +314,8 @@ class TestStep04PlasticityOSRAndTraits(unittest.TestCase):
         from unittest import mock
         import numpy as np
         import pandas as pd
-        from scripts.morphometrics.step04_hgb_student_t_bridge import run_classify_mode
-        from scripts.morphometrics.step04_student_t_gmm import run_student_t_ecm_file
+        from plantmatics.morphometrics.gmm_cda.step04_hgb_student_t_bridge import run_classify_mode
+        from plantmatics.morphometrics.gmm_cda.step04_student_t_gmm import run_student_t_ecm_file
 
         rng = np.random.default_rng(13)
         classes = ["Packera aurea", "Packera dubia", "Packera anonyma"]

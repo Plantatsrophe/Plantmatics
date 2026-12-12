@@ -47,7 +47,7 @@ def _seed_voucher_db(db_path: Path, species_counts: Mapping[str, int]) -> Path:
 
 
 def _seed_stage_outputs(ws: Path, db_path: Path, run_id: str, triage_rows: Sequence[Mapping[str, object]], *, neighbors: Sequence[str] = ()) -> None:
-    from scripts.core.db import ensure_pipeline_run, get_db_connection
+    from plantmatics.core.db.store.db import ensure_pipeline_run, get_db_connection
     run_dir = ws / "runs" / run_id
     tdir, rdir = run_dir / "data" / "tables", run_dir / "outputs" / "reports"
     _write_csv(tdir / "triage_queue.csv", TRIAGE_CSV_HEADERS, triage_rows)
@@ -73,7 +73,7 @@ def _seed_stage_outputs(ws: Path, db_path: Path, run_id: str, triage_rows: Seque
 
 
 def _extract_pipeline_run_ids(mock_run: mock.MagicMock, ws: Path) -> List[str]:
-    from scripts.core.db import normalize_run_id_token
+    from plantmatics.core.db.store.db import normalize_run_id_token
     run_ids: List[str] = []
     for call in mock_run.call_args_list:
         if not call.args or not isinstance(call.args[0], (list, tuple)):
@@ -100,8 +100,8 @@ class TestEasternNAMonographCLI(unittest.TestCase):
         self.assertTrue(args.dry_run and args.skip_harvest); self.assertEqual(args.parent_run_id, "eastern_na_20261114_abcdef")
 
     def test_nested_run_id_resolution_and_sqlite_triage_isolation(self) -> None:
-        from scripts.core.config import resolve_canonical_run_id
-        from scripts.core.db import ensure_pipeline_run, get_db_connection, normalize_run_id_token, query_misidentified_vouchers_from_db
+        from plantmatics.core.config.config import resolve_canonical_run_id
+        from plantmatics.core.db.store.db import ensure_pipeline_run, get_db_connection, normalize_run_id_token, query_misidentified_vouchers_from_db
         with tempfile.TemporaryDirectory() as tmp:
             ws = Path(tmp).resolve()
             _write_csv(ws / "data" / "taxonomy" / "curated_locus_classicus.csv", ["species_standardized", "topotype_note"], [{"species_standardized": "Packera dubia", "topotype_note": "Anchored to P-MICH Flat Rock holotype and heterotypic NY00232445 control."}]); flat_dir = ws / "runs" / "dubia_03_intraspecific_clean"
@@ -232,7 +232,7 @@ class TestEasternNAMonographCLI(unittest.TestCase):
 
     def test_focal_taxon_eastern_gate_and_triage_source_auto_neighbors(self) -> None:
         import pandas as pd
-        from scripts.core.db import upsert_vouchers_records
+        from plantmatics.core.db.store.db import upsert_vouchers_records
         from tests.integration.test_cli_run_pipeline_preflight import _run_preflight_inprocess
         with tempfile.TemporaryDirectory() as tmp:
             root_data, runs_root = Path(tmp).resolve() / "root_data", Path(tmp).resolve() / "runs"
@@ -364,7 +364,7 @@ class TestEasternNAMonographCLI(unittest.TestCase):
 
     def test_nested_triage_source_isolated_per_species(self) -> None:
         """Multi-segment --triage-source must not leak misids from sibling species 02_complex_triage runs."""
-        from scripts.core.db import ensure_pipeline_run, get_db_connection, upsert_rows_generic, upsert_vouchers_records
+        from plantmatics.core.db.store.db import ensure_pipeline_run, get_db_connection, upsert_rows_generic, upsert_vouchers_records
         from tests.integration.test_cli_run_pipeline_preflight import _run_preflight_bash
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -431,8 +431,8 @@ class TestEasternNAMonographCLI(unittest.TestCase):
 
     def test_calibrated_neighbors_lpt_scheduler_and_warm_r_daemon_lifecycle(self) -> None:
         """Verify calibrated `[Auto-Neighbors]` cap & sp. nov. exclusion, LPT order, primary-stage gating, and Warm-R ping/shutdown."""
-        from scripts.core.r_stage_daemon import WarmRStageDaemon, send_daemon_rpc
-        from scripts.core.step01_neighbor_calibration import select_calibrated_complex_neighbors
+        from plantmatics.core.runtime.r_stage_daemon import WarmRStageDaemon, send_daemon_rpc
+        from plantmatics.harvest.spatial.step01_neighbor_calibration import select_calibrated_complex_neighbors
         from scripts.pipeline.step07_monograph_wave_scheduler import is_primary_decision_stage, sort_species_lpt
 
         with tempfile.TemporaryDirectory() as td:
@@ -460,15 +460,15 @@ class TestEasternNAMonographCLI(unittest.TestCase):
             self.assertFalse(any(is_primary_decision_stage(f"m/{s}") for s in ("01_raw_discovery", "04_spatial_thin_field_audit", "05_monographer_gold_audit")))
 
             sock_p = str(tp / "warm_r_test.sock")
-            from scripts.core import r_stage_daemon as _rsd
+            from plantmatics.core.runtime import r_stage_daemon as _rsd
             with WarmRStageDaemon(workspace_root=PROJECT_ROOT, max_slots=1, socket_path=sock_p) as daemon:
                 self.assertTrue(Path(daemon.socket_path).exists())
                 pong = send_daemon_rpc(daemon.socket_path, {"action": "ping"}, timeout=5.0)
                 self.assertEqual((pong["rc"], pong["status"]), (0, "ok"))
                 with mock.patch.object(_rsd, "send_daemon_rpc", return_value={"rc": 0, "stdout": "ok\n", "stderr": ""}) as m_rpc:
-                    rc_ex = _rsd.main(["exec", "--socket", sock_p, "--script", "scripts/morphometrics/03_fourier_extractor.R", "--cwd", str(PROJECT_ROOT), "--", "--seed", "42"])
+                    rc_ex = _rsd.main(["exec", "--socket", sock_p, "--script", "plantmatics/morphometrics/efa_ect/03_fourier_extractor.R", "--cwd", str(PROJECT_ROOT), "--", "--seed", "42"])
                 self.assertEqual(rc_ex, 0)
-                self.assertEqual(m_rpc.call_args[0][1]["script_path"], "scripts/morphometrics/03_fourier_extractor.R")
+                self.assertEqual(m_rpc.call_args[0][1]["script_path"], "plantmatics/morphometrics/efa_ect/03_fourier_extractor.R")
                 self.assertEqual(m_rpc.call_args[0][1]["cli_args"], ["--seed", "42"])
             self.assertFalse(Path(sock_p).exists(), "Warm-R daemon must unlink its Unix socket on clean shutdown")
 

@@ -24,23 +24,23 @@ step02 = importlib.import_module("scripts.pipeline.02_segment_and_extract")
 SegmentAndExtractPipeline = step02.SegmentAndExtractPipeline
 compute_lm3_shape_metrics = step02.compute_lm3_shape_metrics
 
-from scripts.core.db import record_voucher_segmentation_transaction
+from plantmatics.core.db.store.db import record_voucher_segmentation_transaction
 from tests._fixtures._lm3_native_test_helpers import make_mock_machine3_executor
 from tests._fixtures._r_session import figures_enabled
 from tests._fixtures._sqlite_test_fixtures import open_cloned_test_db
-from scripts.vision.audit_morphological_traits import _adjudicate_trait_row
-from scripts.vision.leaf_geometry_utils import export_standardized_contour
-from scripts.vision.lm3_compat import compute_leaf_ect_descriptor
-from scripts.vision.lm3_data_loader import load_ruler_calibrations
-from scripts.vision.step02_conservative_quality_gate import (
+from plantmatics.vision.rescore_and_audit.audit_morphological_traits import _adjudicate_trait_row
+from plantmatics.vision.morphology.leaf_geometry_utils import export_standardized_contour
+from plantmatics.vision.lm3.lm3_compat import compute_leaf_ect_descriptor
+from plantmatics.vision.lm3.lm3_data_loader import load_ruler_calibrations
+from plantmatics.vision.morphology.step02_conservative_quality_gate import (
     ConservativeQualityFloor,
     attach_lm3_leaf_quality_attrs,
     compute_sheet_sharpness_10ppm,
     evaluate_conservative_leaf_hard_floor,
 )
-from scripts.vision.step02_fig_sheet_overlays import export_lm3_sheet_diagnostic_overlays
-from scripts.vision.step02_fig_style_assets import TOL_OKABE_24, _standardize_packera_species_py, format_icn_taxon_mathtext
-from scripts.vision.step02_figures import generate_step02_publication_figures
+from plantmatics.figures.vision_plates.step02_fig_sheet_overlays import export_lm3_sheet_diagnostic_overlays
+from plantmatics.figures.vision_plates.step02_fig_style_assets import TOL_OKABE_24, _standardize_packera_species_py, format_icn_taxon_mathtext
+from plantmatics.figures.vision_plates.step02_figures import generate_step02_publication_figures
 
 
 class TestStep02FiguresAndQualityFloor(unittest.TestCase):

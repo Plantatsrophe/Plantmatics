@@ -9,8 +9,8 @@ import subprocess
 import sys
 from typing import List
 
-from scripts.core.artifact_manager import ensure_model_weights
-from scripts.core.config import (
+from plantmatics.core.runtime.artifact_manager import ensure_model_weights
+from plantmatics.core.config.config import (
     PipelineConfig,
     ensure_run_curated_vouchers_snapshot,
     write_run_metadata,
@@ -40,9 +40,7 @@ def run_harvest(args: argparse.Namespace, cfg: PipelineConfig) -> None:
     start_ts = datetime.now().astimezone().isoformat()
     run_dir, cfg = _resolve_ctx(args, cfg)
 
-    script_path = _proj_root / "scripts" / "data_prep" / "01_voucher_harvester.py"
-    if not script_path.exists():
-        script_path = _proj_root / "scripts" / "pipeline" / "01_voucher_harvester.py"
+    script_path = _proj_root / "plantmatics" / "harvest" / "intake" / "01_voucher_harvester.py"
     _verify_file_exists(script_path, "harvesting script")
 
     out_dir = Path(args.out_dir or cfg.get("paths", {}).get("raw_vouchers_dir", "data/raw_vouchers"))
@@ -137,7 +135,7 @@ def run_harvest(args: argparse.Namespace, cfg: PipelineConfig) -> None:
         _sync_cohort(run_dir, args=args, cfg=cfg)
         if output_csv.exists() and output_csv.stat().st_size > 0:
             try:
-                from scripts.vision.step01_figures import generate_step01_cohort_audit_figure
+                from plantmatics.figures.vision_plates.step01_figures import generate_step01_cohort_audit_figure
 
                 generate_step01_cohort_audit_figure(output_csv, output_png=output_plot)
             except Exception as exc_fig:
@@ -220,7 +218,7 @@ def run_segment(args: argparse.Namespace, cfg: PipelineConfig) -> None:
 
         if seg_weights_cand is not None and not seg_weights_cand.exists():
             try:
-                from scripts.vision.configure_leafmachine3 import resolve_lm3_weights
+                from plantmatics.vision.lm3.configure_leafmachine3 import resolve_lm3_weights
                 resolved_seg = resolve_lm3_weights(seg_weights_cand.name, explicit_path=seg_weights_cand)
                 if resolved_seg.exists():
                     seg_weights_cand = resolved_seg

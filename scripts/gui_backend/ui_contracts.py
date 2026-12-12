@@ -6,7 +6,7 @@ import math
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Union
 
-from scripts.core.db import fetch_run_scoped_master_view_rows, get_db_connection
+from plantmatics.core.db.store.db import fetch_run_scoped_master_view_rows, get_db_connection
 
 DESIGN_TOKENS_SPEC: Dict[str, Any] = {
     "theme_identity": "Dark-Room Microscopy Studio (Hybrid Lightbox Mode)",

@@ -124,7 +124,7 @@ class TestStep03BasalCaulineAndECT(unittest.TestCase):
         r_script = cls.tmp_p / "run_s03_ect.R"
         r_script.write_text(
             f"""
-            if (!exists("augment_step03_multiorgan_otu_traits", mode = "function")) source("scripts/morphometrics/step03_multiorgan_export_utils.R")
+            if (!exists("augment_step03_multiorgan_otu_traits", mode = "function")) source("plantmatics/morphometrics/efa_ect/step03_multiorgan_export_utils.R")
             # 1. Basal-only vs Mixed heteroblasty + detached rosette + vertical tip-up + 32x360 .npy ECT + mp_estimated
             hdir <- "{cls.tmp_p / 'het'}"
             run_fourier_extraction(parse_args_robust(c("--contours-dir", file.path(hdir, "contours"), "--masks-dir", "{cls.tmp_p / 'masks'}", "--vouchers", file.path(hdir, "vouchers.csv"), "--manifest", file.path(hdir, "manifest_basal.csv"), "--output", file.path(hdir, "spec_basal.csv"), "--output-individual", file.path(hdir, "ind_basal.csv"), "--harmonics", "12", "--num-pcs", "5")))

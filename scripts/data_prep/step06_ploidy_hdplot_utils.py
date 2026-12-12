@@ -23,7 +23,7 @@ import numpy as np
 import pandas as pd
 from scipy.special import betaln, gammaln
 
-from scripts.core.config import resolve_genomics_config, resolve_max_workers
+from plantmatics.core.config.config import resolve_genomics_config, resolve_max_workers
 from scripts.data_prep.step06_voucher_linker_utils import _parse_int_ploidy
 
 logger = logging.getLogger("plantmatics.genomics.ingest")

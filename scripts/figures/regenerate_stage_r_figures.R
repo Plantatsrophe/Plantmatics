@@ -15,10 +15,10 @@ suppressPackageStartupMessages({
 })
 
 for (.src_f in c(
-  "scripts/core/db_utils.R",
+  "plantmatics/core/r_bridge/db_utils.R",
   "scripts/figures/theme_packera_pub.R",
-  "scripts/morphometrics/pub_figures_utils.R",
-  "scripts/morphometrics/pub_ecoregion_manova_utils.R",
+  "plantmatics/figures/shared/pub_figures_utils.R",
+  "plantmatics/morphometrics/dissected_and_eco/pub_ecoregion_manova_utils.R",
   "scripts/figures/step03_figures.R",
   "scripts/figures/step04_figures.R",
   "scripts/figures/step05_figures.R",

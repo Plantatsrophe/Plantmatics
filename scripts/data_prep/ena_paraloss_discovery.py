@@ -16,8 +16,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core.config import resolve_max_workers
-from scripts.core.io_utils import default_http_get, to_text
+from plantmatics.core.config.config import resolve_max_workers
+from plantmatics.core.runtime.io_utils import default_http_get, to_text
 from scripts.data_prep.step06_biosample_voucher_utils import (
     BIOSAMPLE_EXTRA_COLS,
     enrich_sra_rows_with_biosample_vouchers,

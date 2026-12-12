@@ -17,9 +17,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core.config import resolve_max_workers
-from scripts.core.db import get_db_connection, init_db_schema
-from scripts.core.io_utils import safe_finite_float as _to_float
+from plantmatics.core.config.config import resolve_max_workers
+from plantmatics.core.db.store.db import get_db_connection, init_db_schema
+from plantmatics.core.runtime.io_utils import safe_finite_float as _to_float
 from scripts.data_prep.env_north_america_substrate import fetch_macrostrat_lithology_batch
 
 NA_SUBSTRATE_SQL_COLS: Tuple[str, ...] = (
@@ -46,7 +46,7 @@ def _run_r_na_substrate_extraction(
     if not rscript:
         raise RuntimeError("Rscript not found on PATH.")
     util_r = (PROJECT_ROOT / "scripts" / "analysis" / "edaphic_uncertainty_disk_utils.R").resolve()
-    db_r = (PROJECT_ROOT / "scripts" / "core" / "db_r_env_parallel.R").resolve()
+    db_r = (PROJECT_ROOT / "plantmatics" / "core" / "r_bridge" / "db_r_env_parallel.R").resolve()
     r_code = f"""\
 suppressPackageStartupMessages({{ library(data.table) }})
 Sys.setenv(PLANTMATICS_MAX_WORKERS = "{int(workers)}", PLANTMATICS_MAX_WORKERS = "{int(workers)}")

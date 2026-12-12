@@ -11,7 +11,7 @@ from typing import Any, Dict, Optional
 import urllib.error
 import urllib.request
 
-from scripts.core.version import PLANTMATICS_VERSION, is_newer_version
+from plantmatics.core.config.version import PLANTMATICS_VERSION, is_newer_version
 from scripts.packaging.bundle_packager import detect_host_platform
 from scripts.packaging.resumable_downloader import (
     AirGappedNetworkError,

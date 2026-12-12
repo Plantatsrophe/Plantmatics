@@ -19,8 +19,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.core.config import resolve_max_workers
-from scripts.core.io_utils import atomic_write_bytes, ensure_flat_filename, http_request_bytes
+from plantmatics.core.config.config import resolve_max_workers
+from plantmatics.core.runtime.io_utils import atomic_write_bytes, ensure_flat_filename, http_request_bytes
 from scripts.data_prep.step06_synonym_utils import CANONICAL_SENECIO_PACKERA_SYNONYMS, canonical_taxon_equiv_key, normalize_public_header_binomial
 
 _UA = "Plantmatics/1.0 (https://github.com/plantmatics; mailto:plantmatics@users.noreply.github.com)"
@@ -45,7 +45,7 @@ _fetch_dryad = _fetch_dryad_packera_files
 
 def _resolve_target_meta(attr: str, env_key: str, default: str) -> str:
     try:
-        from scripts.core import config as _cfg
+        from plantmatics.core.config import config as _cfg
         if callable(fn := getattr(_cfg, attr, None)) and (val := str(fn()).strip()): return val
     except Exception: pass
     return (os.environ.get(f"PLANTMATICS_{env_key}") or os.environ.get(f"PACKERA_{env_key}") or default).strip() or default
@@ -56,7 +56,7 @@ def _build_ncbi_nuccore_term(target_genus: str = "Packera") -> str:
     if genus.lower() != "packera": return f'"{genus}"[Organism] AND 120:200000[SLEN]'
     target_keys: set[str] = set()
     try:
-        from scripts.core.step01_biogeography_utils import resolve_eastern_resident_whitelist, resolve_transcontinental_taxa
+        from plantmatics.harvest.spatial.step01_biogeography_utils import resolve_eastern_resident_whitelist, resolve_transcontinental_taxa
         target_keys = {key for tx in (*resolve_eastern_resident_whitelist(), *resolve_transcontinental_taxa()) if (key := canonical_taxon_equiv_key(tx))}
     except Exception: target_keys = set()
     senecio_syns = sorted({syn.capitalize() for syn, canon in CANONICAL_SENECIO_PACKERA_SYNONYMS.items() if syn.startswith("senecio ") and (not target_keys or canonical_taxon_equiv_key(canon) in target_keys)})

@@ -17,15 +17,15 @@ import numpy as np
 import pandas as pd
 from types import SimpleNamespace
 
-from scripts.core.db import get_db_connection
-from scripts.core.db_cohort_consolidation import consolidate_false_multi_plant_splits_db
+from plantmatics.core.db.store.db import get_db_connection
+from plantmatics.core.db.store.db_cohort_consolidation import consolidate_false_multi_plant_splits_db
 from tests._fixtures._lm3_native_test_helpers import seed_lm3_sqlite_and_assets
 from tests._fixtures._r_session import rscript_available, run_warm_r_cmd
-from scripts.vision.step02_lm3_db_parceler import parcel_lm3_project_db
-from scripts.vision.step02_packera_organismal_readout import assemble_packera_voucher_readout
-from scripts.vision.step02_rosette_crown_solver import _estimate_single_plant_crown
-from scripts.vision.step02_scale_stature_rescue import sync_plant_individuals_scale_and_stature
-from scripts.vision.trait_audit_gates_stats import _src_for_trait
+from plantmatics.vision.lm3.step02_lm3_db_parceler import parcel_lm3_project_db
+from plantmatics.vision.morphology.step02_rosette_organismal_readout import assemble_packera_voucher_readout
+from plantmatics.vision.morphology.step02_rosette_crown_solver import _estimate_single_plant_crown
+from plantmatics.vision.morphology.step02_scale_stature_rescue import sync_plant_individuals_scale_and_stature
+from plantmatics.vision.rescore_and_audit.trait_audit_gates_stats import _src_for_trait
 
 
 class TestBasalVsCaulineHomologyContracts(unittest.TestCase):
@@ -153,12 +153,12 @@ class TestBasalVsCaulineHomologyContracts(unittest.TestCase):
             out_json = Path(td) / "homology_res.json"
             r_code = f"""
             suppressPackageStartupMessages({{
-              if (!exists("apply_otu_confidence_routing_tier", mode = "function")) source("scripts/morphometrics/dissected_leaf_utils.R")
-              if (!exists("fit_and_project_otu_ect_pca", mode = "function")) source("scripts/morphometrics/step03_ect_traits_utils.R")
-              if (!exists("augment_step03_multiorgan_otu_traits", mode = "function")) source("scripts/morphometrics/step03_multiorgan_export_utils.R")
-              if (!exists("build_step04_mfa_blocks", mode = "function")) source("scripts/morphometrics/step04_batch_quarantine_utils.R")
-              if (!exists("quarantine_cauline_only_basal_cols_r", mode = "function")) source("scripts/morphometrics/step04_size_subspace_utils.R")
-              if (!exists("compute_type_specimen_morph_control", mode = "function")) source("scripts/morphometrics/authority_weighting_utils.R")
+              if (!exists("apply_otu_confidence_routing_tier", mode = "function")) source("plantmatics/morphometrics/dissected_and_eco/dissected_leaf_utils.R")
+              if (!exists("fit_and_project_otu_ect_pca", mode = "function")) source("plantmatics/morphometrics/efa_ect/step03_ect_traits_utils.R")
+              if (!exists("augment_step03_multiorgan_otu_traits", mode = "function")) source("plantmatics/morphometrics/efa_ect/step03_multiorgan_export_utils.R")
+              if (!exists("build_step04_mfa_blocks", mode = "function")) source("plantmatics/morphometrics/gmm_cda/step04_batch_quarantine_utils.R")
+              if (!exists("quarantine_cauline_only_basal_cols_r", mode = "function")) source("plantmatics/morphometrics/gmm_cda/step04_size_subspace_utils.R")
+              if (!exists("compute_type_specimen_morph_control", mode = "function")) source("plantmatics/morphometrics/authority/authority_weighting_utils.R")
               if (!exists("compute_isolation_by_environment", mode = "function")) source("scripts/analysis/step05_phenology_ecotypes.R")
             }})
 

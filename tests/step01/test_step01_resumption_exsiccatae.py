@@ -15,14 +15,14 @@ import cv2
 import numpy as np
 import pandas as pd
 
-import scripts.core.harvester as _harv
-from scripts.core.harvester import download_all_voucher_images, download_single_image, export_curated_table
-from scripts.core.step01_harvester_media import extract_high_res_image_url
-from scripts.core.step01_harvester_record_ingest import ingest_gbif_occurrence_record
-from scripts.core.step01_herbarium_sheet_gate import evaluate_herbarium_sheet_gate, is_non_voucher_occurrence_record
-from scripts.core.step01_media_qc_cache import _inherit_concordant_primary_metadata
-from scripts.core.step01_sernec_dwca_intake import hydrate_sqlite_vouchers_from_sernec_dwca, load_sernec_dwca_occurrence_records
-from scripts.core.taxonomy_authority import (
+import plantmatics.harvest.intake.harvester as _harv
+from plantmatics.harvest.intake.harvester import download_all_voucher_images, download_single_image, export_curated_table
+from plantmatics.harvest.intake.step01_harvester_media import extract_high_res_image_url
+from plantmatics.harvest.intake.step01_harvester_record_ingest import ingest_gbif_occurrence_record
+from plantmatics.harvest.intake.step01_herbarium_sheet_gate import evaluate_herbarium_sheet_gate, is_non_voucher_occurrence_record
+from plantmatics.harvest.intake.step01_media_qc_cache import _inherit_concordant_primary_metadata
+from plantmatics.harvest.intake.step01_sernec_dwca_intake import hydrate_sqlite_vouchers_from_sernec_dwca, load_sernec_dwca_occurrence_records
+from plantmatics.harvest.authority.taxonomy_authority import (
     generate_exsiccatae_key,
     haversine_distance_meters,
     normalize_collector,
@@ -74,7 +74,7 @@ class TestVoucherResumptionExsiccataeAndRetention(unittest.TestCase):
             # download_all_voucher_images counters
             img1 = d / "NCU_EXISTING.jpg"
             img1.write_bytes(b"\xff\xd8\xff" + b"Z" * 1500)
-            with patch("scripts.core.harvester.download_single_image", return_value=(True, False)):
+            with patch("plantmatics.harvest.intake.harvester.download_single_image", return_value=(True, False)):
                 st = asyncio.run(download_all_voucher_images([("https://example.com/1.jpg", img1), ("https://example.com/2.jpg", d / "NCU_PENDING.jpg")], concurrency_limit=2, force=False, logger=mock_log))
             self.assertEqual((st["total"], st["skipped"], st["success"]), (2, 1, 1))
 

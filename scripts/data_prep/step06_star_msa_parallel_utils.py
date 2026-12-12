@@ -12,8 +12,8 @@ from typing import List, Sequence, Set, Tuple
 
 import numpy as np
 
-from scripts.core.config import resolve_max_workers
-from scripts.core.io_utils import resolve_bio_binary
+from plantmatics.core.config.config import resolve_max_workers
+from plantmatics.core.runtime.io_utils import resolve_bio_binary
 
 
 def _kmers_11(seq: str) -> Set[str]:

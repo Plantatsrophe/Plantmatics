@@ -24,7 +24,7 @@ from scripts.analysis.fsus_botanical_priors import (
     normalize_postal_subnation,
     sort_subnations_floristically,
 )
-from scripts.core.config import resolve_max_workers
+from plantmatics.core.config.config import resolve_max_workers
 
 MONTH_ABBR: Tuple[str, ...] = ("", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 AUTHORITATIVE_TIERS: Set[str] = {"Tier_0_Type", "Tier_1_Gold", "Tier_1b_Author_Hypothesis", "Tier_2_Silver"}
