@@ -23,6 +23,18 @@ GEMINI.md
 CLAUDE.md
 .licenses/
 
+# Chat-Generated Planning, Roadmap, & Design Spec Files (kept private locally)
+docs/PLANTMATICS_2_0_ROADMAP.md
+docs/PLANTMATICS_2_0_UI_UX_SPEC.md
+docs/plans/
+plans/
+*_[Pp][Ll][Aa][Nn].md
+*_ROADMAP.md
+*_SPEC.md
+implementation_plan*.md
+walkthrough*.md
+task_plan*.md
+
 # 2. Secrets & Credentials
 .env
 .env.*
