@@ -90,6 +90,7 @@ data/cytology/*
 !data/cytology/.gitkeep
 !data/genomics/
 data/genomics/*
+data/genomics/**
 !data/genomics/.gitkeep
 !data/taxonomy/
 data/taxonomy/*
@@ -144,6 +145,7 @@ updates/
 *.fa
 *.fas
 *.fna
+*.fastq
 *.fastq*
 *.fq*
 *.phylip
@@ -161,6 +163,7 @@ updates/
 *.tre
 *.nwk
 *.treefile
+*raxml*
 *.zip
 *.tar
 *.tar.gz
