@@ -214,7 +214,9 @@ build_step04_mfa_blocks <- function(closed_df, pc_cols, kept_std_cols, ref_idx, 
     Ontogeny = intersect(c("ontogeny_efa_slope_pc1_std", "ontogeny_ect_slope_pc1_std", "ontogeny_solidity_slope_std", "ontogeny_ar_slope_std", "ontogeny_mid_curvature_std", "heteroblasty_efa_distance_std", "heteroblasty_ect_distance_std", "basal_vs_cauline_solidity_delta_std", "cauline_solidity_med_std", "cauline_dissection_index_med_std", "auriculate_clasping_score_std"), ont_pool),
     Reproductive = intersect(c("log1p_capitulum_count_std", "involucre_height_mm_std", "phyllary_tip_melanism_l_std", "phyllary_tip_melanism_a_std", "corymb_span_mm_std", "corymb_flatness_ratio_std", "corymb_peduncle_spacing_mm_std"), pool),
     RootHabit = intersect(c("root_spread_ar_std", "stolon_bridge_score_std", "root_crown_width_mm_std", "root_branching_density_std"), pool),
-    Vestiture = intersect(c("vest_wool_whiteness_idx_std", "vest_white_wool_frac_std", "axil_wool_gabor_aniso_std", "axil_wool_glcm_contrast_std"), pool)
+    Vestiture = intersect(c("vest_wool_whiteness_idx_std", "vest_white_wool_frac_std", "axil_wool_gabor_aniso_std", "axil_wool_glcm_contrast_std"), pool),
+    Micro_Organ = grep("^micro_.*_std$", pool, value = TRUE),
+    Bench_Anatomy = grep("^bench_.*_std$", pool, value = TRUE)
   )
   blocks[lengths(blocks) >= 1L]
 }

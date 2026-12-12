@@ -86,11 +86,21 @@ prepare_step04_standardized_features <- function(closed_df, pca_cols, outline_on
     else if (col_nm %in% c(repro_arch_raw, diag_phys_raw)) { out_v <- rep(NA_real_, n); out_v[vf] <- 0.0; closed_df[[sc_nm]] <- out_v }
   }
   if (exists("add_step04_log_size_and_tier2_cols", mode = "function")) closed_df <- add_step04_log_size_and_tier2_cols(closed_df, ref_idx)
+  ext_micro_bench_std <- character(0)
+  if (!isTRUE(outline_only) && exists("merge_micro_and_bench_blocks_step04_r", mode = "function")) {
+    mb_db <- trimws(Sys.getenv("PLANTMATICS_DB_PATH", unset = ""))
+    mb_csv <- trimws(Sys.getenv("PLANTMATICS_BENCH_TRAITS_CSV", unset = ""))
+    if (nzchar(mb_db) || nzchar(mb_csv)) {
+      mb_res <- merge_micro_and_bench_blocks_step04_r(closed_df, ref_idx = ref_idx, db_path = mb_db, bench_csv = mb_csv)
+      closed_df <- mb_res$df
+      ext_micro_bench_std <- unique(c(mb_res$micro_std_cols, mb_res$bench_std_cols))
+    }
+  }
   if (isTRUE(outline_only)) return(list(df = closed_df, gmm_cols = pca_cols, cda_cols = pca_cols, mfa_blocks = NULL, hgb_cols = pca_cols))
   has_cov <- function(col_nm, min_frac = 0.70) (col_nm %in% names(closed_df)) && { vv <- suppressWarnings(as.numeric(closed_df[[col_nm]][ref_idx])); (mean(is.finite(vv)) >= min_frac) && (sum(is.finite(vv)) >= 5L) && isTRUE(stats::sd(vv, na.rm = TRUE) > 1e-6) }
   caul_het_std <- paste0(caul_het_raw, "_std")
   t2_std_all <- if (exists("STEP04_LOG_SIZE_RAW", mode = "character")) paste0(c(STEP04_LOG_SIZE_RAW, STEP04_TIER2_LEAF_RAW, STEP04_TIER2_ORGAN_RAW), "_std") else character(0)
-  cand_pool <- unique(c("log1p_capitulum_count_std", "petiole_to_blade_ratio_std", "scape_to_basal_leaf_ratio_std", paste0("ECT_PC", seq_len(8L), "_std"), "ect_lobe_complexity_std", "basal_cordate_index_std", "solidity_std", "q25_solidity_std", "dissection_index_std", "terminal_lobe_area_frac_std", "margin_serration_index_std", "margin_tooth_acuteness_std", "base_angle_deg_std", "apex_angle_deg_std", "lamina_curvature_std", "within_rosette_efa_dispersion_std", "aspect_ratio_std", caul_het_std, t2_std_all))
+  cand_pool <- unique(c("log1p_capitulum_count_std", "petiole_to_blade_ratio_std", "scape_to_basal_leaf_ratio_std", paste0("ECT_PC", seq_len(8L), "_std"), "ect_lobe_complexity_std", "basal_cordate_index_std", "solidity_std", "q25_solidity_std", "dissection_index_std", "terminal_lobe_area_frac_std", "margin_serration_index_std", "margin_tooth_acuteness_std", "base_angle_deg_std", "apex_angle_deg_std", "lamina_curvature_std", "within_rosette_efa_dispersion_std", "aspect_ratio_std", caul_het_std, t2_std_all, ext_micro_bench_std))
   cfg_v2 <- if (exists("load_step04_v2_config", mode = "function")) load_step04_v2_config() else list(batch_quarantine_phys_max_eta2 = 0.05, batch_quarantine_vis_post_eb_max_eta2 = 0.03)
   cov_cands <- cand_pool[vapply(cand_pool, function(sc) has_cov(sc, if (sc %in% caul_het_std) 0.90 else 0.70), logical(1))]
   hgb_raw_cands <- unique(c(pca_cols, cand_pool[vapply(cand_pool, function(sc) has_cov(sc, 0.15), logical(1))]))

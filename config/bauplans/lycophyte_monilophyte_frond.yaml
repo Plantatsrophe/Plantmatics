@@ -1,0 +1,59 @@
+bauplan_id: lycophyte_monilophyte_frond
+display_name: Lycophyte and Monilophyte Frond
+major_clade: pteridophyte
+exemplar_genera:
+  - Asplenium
+  - Dryopteris
+  - Isoetes
+  - Lycopodium
+  - Polystichum
+  - Polypodium
+exemplar_families:
+  - Aspleniaceae
+  - Dryopteridaceae
+  - Isoetaceae
+  - Lycopodiaceae
+  - Polypodiaceae
+  - Pteridaceae
+vision_routing:
+  allow_cut_branch_sheets: true
+  require_basal_rosette: false
+  treat_leaflet_as_leaf_whole: true
+  use_closed_efa_primary: true
+  use_ect_primary: true
+  organ_zone_schema:
+    - sterile_trophophyll
+    - fertile_sporophyll
+    - pinna
+    - stipe_rachis
+  min_blade_solidity: 0.12
+  enable_root_stolon_sidecar: true
+  enable_stem_field_sidecar: false
+repro_phenophase_modality: fern_sori_sporangia
+micro_organ_targets:
+  - sorus
+  - indusium
+  - spore
+  - rhizome_palea
+rhizosphere_depth_profile:
+  regime: shallow_rhizome_0_15cm
+  depth_min_cm: 0
+  depth_max_cm: 15
+  soilgrids_horizons:
+    - "0-5cm"
+    - "5-15cm"
+  trapezoidal_weights:
+    "0-5cm": 5.0
+    "5-15cm": 10.0
+default_bait_kits:
+  - GoFlag_451
+default_evolutionary_mode: allopolyploid_subgenome_reticulation
+default_mfa_blocks:
+  - Outline
+  - ECT
+  - Size
+  - MarginBase
+  - Reproductive
+  - RootHabit
+  - Micro_Organ
+  - Bench_Anatomy

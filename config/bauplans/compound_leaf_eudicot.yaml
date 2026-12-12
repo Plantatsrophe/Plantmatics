@@ -1,0 +1,63 @@
+bauplan_id: compound_leaf_eudicot
+display_name: Compound-Leaved Eudicot and Liana
+major_clade: angiosperm_eudicot
+exemplar_genera:
+  - Astragalus
+  - Fraxinus
+  - Rubus
+  - Crataegus
+  - Juglans
+  - Carya
+exemplar_families:
+  - Fabaceae
+  - Oleaceae
+  - Rosaceae
+  - Juglandaceae
+  - Apiaceae
+vision_routing:
+  allow_cut_branch_sheets: true
+  require_basal_rosette: false
+  treat_leaflet_as_leaf_whole: true
+  use_closed_efa_primary: true
+  use_ect_primary: true
+  organ_zone_schema:
+    - whole_compound_leaf
+    - terminal_leaflet
+    - lateral_leaflet
+    - rachis_internode
+  min_blade_solidity: 0.20
+  enable_root_stolon_sidecar: false
+  enable_stem_field_sidecar: false
+repro_phenophase_modality: angiosperm_flower_fruit
+micro_organ_targets:
+  - legume_pod
+  - mericarp
+  - stipule
+  - prickle
+  - trichome
+rhizosphere_depth_profile:
+  regime: taproot_subshrub_0_60cm
+  depth_min_cm: 0
+  depth_max_cm: 60
+  soilgrids_horizons:
+    - "0-5cm"
+    - "5-15cm"
+    - "15-30cm"
+    - "30-60cm"
+  trapezoidal_weights:
+    "0-5cm": 5.0
+    "5-15cm": 10.0
+    "15-30cm": 15.0
+    "30-60cm": 30.0
+default_bait_kits:
+  - Angiosperms353
+default_evolutionary_mode: apomictic_clonal_microspecies
+default_mfa_blocks:
+  - Outline
+  - ECT
+  - Size
+  - MarginBase
+  - Reproductive
+  - Vestiture
+  - Micro_Organ
+  - Bench_Anatomy

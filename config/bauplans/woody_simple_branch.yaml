@@ -1,0 +1,69 @@
+bauplan_id: woody_simple_branch
+display_name: Woody Simple-Leaved Branch
+major_clade: angiosperm_woody
+exemplar_genera:
+  - Quercus
+  - Salix
+  - Vaccinium
+  - Eucalyptus
+  - Protea
+  - Solanum
+  - Acer
+exemplar_families:
+  - Fagaceae
+  - Salicaceae
+  - Ericaceae
+  - Myrtaceae
+  - Proteaceae
+  - Solanaceae
+  - Sapindaceae
+vision_routing:
+  allow_cut_branch_sheets: true
+  require_basal_rosette: false
+  treat_leaflet_as_leaf_whole: false
+  use_closed_efa_primary: true
+  use_ect_primary: true
+  organ_zone_schema:
+    - canopy_mature
+    - shoot_tip
+    - twig_axil
+  min_blade_solidity: 0.22
+  enable_root_stolon_sidecar: false
+  enable_stem_field_sidecar: false
+repro_phenophase_modality: angiosperm_flower_fruit
+micro_organ_targets:
+  - acorn_cupule
+  - capsule_operculum
+  - catkin_scale
+  - bud_scale
+  - trichome
+rhizosphere_depth_profile:
+  regime: deep_woody_0_200cm
+  depth_min_cm: 0
+  depth_max_cm: 200
+  soilgrids_horizons:
+    - "0-5cm"
+    - "5-15cm"
+    - "15-30cm"
+    - "30-60cm"
+    - "60-100cm"
+    - "100-200cm"
+  trapezoidal_weights:
+    "0-5cm": 5.0
+    "5-15cm": 10.0
+    "15-30cm": 15.0
+    "30-60cm": 30.0
+    "60-100cm": 40.0
+    "100-200cm": 100.0
+default_bait_kits:
+  - Angiosperms353
+default_evolutionary_mode: homoploid_syngameon
+default_mfa_blocks:
+  - Outline
+  - ECT
+  - Size
+  - MarginBase
+  - Reproductive
+  - Vestiture
+  - Micro_Organ
+  - Bench_Anatomy

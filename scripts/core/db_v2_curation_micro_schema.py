@@ -177,6 +177,8 @@ def ensure_v2_curation_and_micro_schema(conn: sqlite3.Connection) -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_usda_ranges_canon_taxon ON usda_county_ranges(canonical_taxon);")
     if "taxon_synonyms" in tables and "usda_county_ranges" in tables:
         conn.executescript(_CANONICAL_TAXON_SYNC_VIEWS_DDL)
+    from scripts.core.db_v2_bauplan_bench_schema import ensure_v2_bauplan_and_bench_schema
+    ensure_v2_bauplan_and_bench_schema(conn)
 
 
 def _utc_now_iso() -> str:

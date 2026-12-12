@@ -104,6 +104,9 @@ class CrossPlatformDAGEngine:
         skip_env_download: bool = False,
         skip_cytology_download: bool = False,
         skip_backbone_download: bool = False,
+        bauplan_id: str = "auto",
+        evolutionary_mode: str = "auto",
+        bench_traits_csv: str = "",
         custom_overrides: Optional[Mapping[str, Any]] = None,
         cli_args: Optional[Sequence[str]] = None,
     ) -> None:
@@ -144,6 +147,9 @@ class CrossPlatformDAGEngine:
         self.skip_env_download = bool(skip_env_download)
         self.skip_cytology_download = bool(skip_cytology_download)
         self.skip_backbone_download = bool(skip_backbone_download)
+        self.bauplan_id = str(bauplan_id or "auto").strip()
+        self.evolutionary_mode = str(evolutionary_mode or "auto").strip()
+        self.bench_traits_csv = str(bench_traits_csv or "").strip()
         self.cli_args = list(cli_args or [])
         self.py_main, self.py_lm3 = resolve_cross_os_python_executables(self.workspace_root)
         self.reuse_canonical = self._detect_canonical_step02_reuse()
@@ -180,6 +186,10 @@ class CrossPlatformDAGEngine:
         env["PACKERA_MAX_WORKERS"] = w_eff
         env["PLANTMATICS_ACTIVE_MODALITIES"] = ",".join(self.plan.active_modalities)
         env["PLANTMATICS_SPLIT_ELIGIBLE"] = "1" if self.plan.formal_species_split_eligible else "0"
+        env["PLANTMATICS_BAUPLAN_ID"] = self.bauplan_id
+        env["PLANTMATICS_EVOLUTIONARY_MODE"] = self.evolutionary_mode
+        if self.bench_traits_csv:
+            env["PLANTMATICS_BENCH_TRAITS_CSV"] = self.bench_traits_csv
         for thr_k in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS"):
             env.setdefault(thr_k, "1")
         if self.demo:
@@ -238,6 +248,8 @@ class CrossPlatformDAGEngine:
                 "parallel_branches": [list(b) for b in self.plan.parallel_branches],
                 "formal_species_split_eligible": self.plan.formal_species_split_eligible,
                 "guardrail_policy": self.plan.guardrail_policy,
+                "bauplan_id": self.bauplan_id,
+                "evolutionary_mode": self.evolutionary_mode,
                 "threads": self.eff_threads,
             }
 
@@ -341,6 +353,9 @@ def build_dag_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--reassigned-from", default="")
     p.add_argument("--spatial-thin-km", type=float, default=0.0)
     p.add_argument("--geographic-scope", default="eastern_na")
+    p.add_argument("--bauplan", dest="bauplan_id", default="auto")
+    p.add_argument("--evolutionary-mode", default="auto")
+    p.add_argument("--bench-traits", dest="bench_traits_csv", default="")
     p.add_argument("--include-western", action="store_true")
     p.add_argument("--countries", nargs="+", default=None)
     p.add_argument("--demo", action="store_true")
@@ -387,6 +402,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         no_warm_r=args.no_warm_r, defer_figures=args.defer_figures, force=args.force,
         resegment=args.resegment, limit=args.limit, skip_env_download=args.skip_env_download,
         skip_cytology_download=args.skip_cytology_download, skip_backbone_download=args.skip_backbone_download,
+        bauplan_id=args.bauplan_id, evolutionary_mode=args.evolutionary_mode, bench_traits_csv=args.bench_traits_csv,
         cli_args=raw_argv,
     )
     res = engine.execute(dry_run=args.dry_run)

@@ -43,6 +43,7 @@ if (!exists("render_step06_tier_plates_png", mode = "function")) .src_step06_rel
 if (!exists("compute_step06_phylo_cache_key_r", mode = "function")) .src_step06_rel("scripts/analysis/step06_phylo_cache_utils.R")
 if (!exists("gate_admixture_k_against_spatial_ibd_r", mode = "function")) .src_step06_rel("scripts/analysis/step06_dual_stream_utils.R")
 if (!exists("evaluate_uniform_diploid_sensitivity_r", mode = "function")) .src_step06_rel("scripts/analysis/step06_sensitivity_and_regen_utils.R")
+if (!exists("dispatch_step06_evolutionary_mode_r", mode = "function")) .src_step06_rel("scripts/analysis/step06_evolutionary_modes.R")
 
 .resolve_step06_db_env <- function(default = "") {
   for (k in c("PLANTMATICS_DB_PATH", "PACKERA_SQLITE_DB", "PACKERA_DB_PATH")) {
@@ -69,6 +70,7 @@ parse_step06_args <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   parser <- optparse::add_option(parser, c("--focal-taxon"), type = "character", default = "")
   parser <- optparse::add_option(parser, c("--intraspecific-mode"), action = "store_true", default = FALSE)
   parser <- optparse::add_option(parser, c("--genomic-tier"), type = "character", default = "legacy")
+  parser <- optparse::add_option(parser, c("--evolutionary-mode"), type = "character", default = Sys.getenv("PLANTMATICS_EVOLUTIONARY_MODE", unset = "auto"))
   parser <- optparse::add_option(parser, c("--run-id"), type = "character", default = Sys.getenv("RUN_ID", unset = "canonical"))
   parser <- optparse::add_option(parser, c("--db"), type = "character", default = "")
   parser <- optparse::add_option(parser, c("--db-path"), type = "character", default = .resolve_step06_db_env(""))
@@ -448,6 +450,10 @@ run_step06_genomic_phylogenomics <- function(opts) {
   if (file.exists(q_aff_src) && normalizePath(q_aff_src, mustWork = FALSE) != normalizePath(q_aff_dst, mustWork = FALSE)) file.copy(q_aff_src, q_aff_dst, overwrite = TRUE)
   gap_t1 <- if (nrow(v_df_s6) > 0L && exists("build_genomic_sampling_gap_recommendations", mode = "function")) build_genomic_sampling_gap_recommendations(v_df_s6, assign_df = full_audit, focal_std = foc_sc, active_taxa = run_v_taxa) else data.frame()
   if (nrow(gap_t1) > 0L) readr::write_csv(gap_t1, file.path(out_dir, "genomic_sampling_gap_recommendations.csv"), na = "")
+  if (exists("dispatch_step06_evolutionary_mode_r", mode = "function")) {
+    fb_max_v <- if (is.data.frame(fb_res$fbranch_df) && "f_branch" %in% names(fb_res$fbranch_df) && any(is.finite(fb_res$fbranch_df$f_branch))) max(fb_res$fbranch_df$f_branch, na.rm = TRUE) else NA_real_
+    dispatch_step06_evolutionary_mode_r(pass_df, dos_mat, mode = .resolve_first_nonempty(opts[["evolutionary-mode"]], "auto"), bauplan_id = Sys.getenv("PLANTMATICS_BAUPLAN_ID", unset = ""), fbranch_max = fb_max_v, out_dir = out_dir)
+  }
   if (nzchar(tables_dir) && normalizePath(tables_dir, mustWork = FALSE) != normalizePath(out_dir, mustWork = FALSE)) {
     dir.create(tables_dir, recursive = TRUE, showWarnings = FALSE)
     tbl_csvs <- c(out_csvs[1:5], list("public_backbone_concordance.csv" = pub_eval$concordance_df, "public_organellar_placement.csv" = pub_eval$placement_df))

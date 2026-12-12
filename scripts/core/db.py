@@ -76,6 +76,11 @@ from scripts.core.db_schema import (
     fetch_curatorial_actions, init_db_schema, migrate_database_schema,
     upsert_micro_organ_images,
 )
+from scripts.core.db_v2_bauplan_bench_schema import (
+    BAUPLAN_PROFILES_COLUMNS, CUSTOM_ORGAN_MODELS_COLUMNS, TABULAR_ORGAN_MEASUREMENTS_COLUMNS,
+    V2_BAUPLAN_AND_BENCH_DDL, ensure_v2_bauplan_and_bench_schema, fetch_tabular_organ_measurements,
+    sync_bauplan_profiles_to_sqlite, upsert_custom_organ_model, upsert_tabular_organ_measurements,
+)
 from scripts.core.db_step02_contours_tx import (
     _resolve_contour_file, read_contour_csv_xy,
     record_voucher_segmentation_transaction,
@@ -131,4 +136,9 @@ __all__ = (
     "MICRO_ORGAN_IMAGES_COLUMNS", "CURATORIAL_ACTIONS_LEDGER_COLUMNS",
     "V2_CURATION_AND_MICRO_DDL", "ensure_v2_curation_and_micro_schema",
     "upsert_micro_organ_images", "append_curatorial_action", "fetch_curatorial_actions",
+    "BAUPLAN_PROFILES_COLUMNS", "TABULAR_ORGAN_MEASUREMENTS_COLUMNS",
+    "CUSTOM_ORGAN_MODELS_COLUMNS", "V2_BAUPLAN_AND_BENCH_DDL",
+    "ensure_v2_bauplan_and_bench_schema", "sync_bauplan_profiles_to_sqlite",
+    "upsert_tabular_organ_measurements", "fetch_tabular_organ_measurements",
+    "upsert_custom_organ_model",
 )

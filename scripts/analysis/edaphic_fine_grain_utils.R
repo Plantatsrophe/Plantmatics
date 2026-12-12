@@ -34,6 +34,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 .source_edaphic_dep("clamp_bedrock_buffer_radius_m", "scripts/analysis/step05_layer_hygiene_utils.R", "step05_layer_hygiene_utils.R")
 .source_edaphic_dep("enrich_geochem_wetland_predictors", "scripts/analysis/edaphic_geochem_wetland_utils.R", "edaphic_geochem_wetland_utils.R")
 .source_edaphic_dep("load_step05_macroecology_config", "scripts/analysis/step05_config_geo_utils.R", "step05_config_geo_utils.R")
+.source_edaphic_dep("integrate_bauplan_soil_horizons_r", "scripts/analysis/step05_global_soil_depth_and_crs_utils.R", "step05_global_soil_depth_and_crs_utils.R")
 
 SSURGO_OUTCROP_SERIES_REGEX <- "(^|[^[:alnum:]_])(rock outcrop|rock land|flatrock|glade|boulders|wake|ashlar|gladeville|barfield|goldston|manteo|ramsey|lily|chrome|conowingo)($|[^[:alnum:]_])"
 

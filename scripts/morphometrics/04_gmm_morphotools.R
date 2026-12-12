@@ -22,7 +22,7 @@ suppressPackageStartupMessages({
 .src_s04("morphometrics/gmm_icl_bootstrap_utils.R", "apply_gmm_icl_bootstrap_gate")
 .src_s04("core/db_utils.R", "fetch_step04_morphometrics_from_db")
 .src_s04("morphometrics/step04_allometry_merger_utils.R", "load_step04_morphometrics_config")
-.src_s04("morphometrics/step04_trait_projection_utils.R", "prepare_step04_standardized_features"); .src_s04("morphometrics/step04_batch_quarantine_utils.R", "is_step04_visual_batch_trait"); .src_s04("morphometrics/step04_audit_zscore_ramet_utils.R", "chisq_wilson_hilferty_z_r"); .src_s04("morphometrics/dissected_leaf_utils.R", "quarantine_cauline_only_basal_cols_r"); .src_s04("morphometrics/step04_dual_stream_utils.R", "select_step04_stream_b_gmm_matrix_r")
+.src_s04("morphometrics/step04_trait_projection_utils.R", "prepare_step04_standardized_features"); .src_s04("morphometrics/step04_batch_quarantine_utils.R", "is_step04_visual_batch_trait"); .src_s04("morphometrics/step04_bench_micro_mfa_utils.R", "merge_micro_and_bench_blocks_step04_r"); .src_s04("morphometrics/step04_audit_zscore_ramet_utils.R", "chisq_wilson_hilferty_z_r"); .src_s04("morphometrics/dissected_leaf_utils.R", "quarantine_cauline_only_basal_cols_r"); .src_s04("morphometrics/step04_dual_stream_utils.R", "select_step04_stream_b_gmm_matrix_r")
 
 .basal_primary_mask <- function(df) if ("morph_tier_source" %in% names(df)) is.na(df$morph_tier_source) | !(df$morph_tier_source %in% c("Cauline_Only_Fallback", "Transitional_Passive")) else rep(TRUE, nrow(df))
 .is_non_novel_s04 <- function(df) {

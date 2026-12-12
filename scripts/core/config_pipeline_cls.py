@@ -153,6 +153,16 @@ class PipelineConfig:
             )
             if str(s).strip()
         ]
+        bauplan_id_val = (
+            os.environ.get("PLANTMATICS_BAUPLAN_ID", "").strip()
+            or str(taxa_dict.get("bauplan_id", "") or "").strip()
+            or "auto"
+        )
+        evo_mode_val = (
+            os.environ.get("PLANTMATICS_EVOLUTIONARY_MODE", "").strip()
+            or str(taxa_dict.get("evolutionary_mode", "") or "").strip()
+            or "auto"
+        )
         taxa = TaxaConfig(
             target_species=list(taxa_dict.get("target_species", legacy_taxa) or []),
             synonyms=dict(taxa_dict.get("synonyms", {}) or {}),
@@ -162,6 +172,8 @@ class PipelineConfig:
             synonym_genera=raw_syn_gen,
             eastern_resident_whitelist=raw_wl,
             transcontinental_boreal_taxa=raw_tc,
+            bauplan_id=bauplan_id_val,
+            evolutionary_mode=evo_mode_val,
         )
 
         thresh_dict = raw_cfg.get("thresholds", {})

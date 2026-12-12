@@ -2,6 +2,9 @@
 # Step 05 Module: Circular von Mises Hopkins AICc Models & Phase Divergence Tests
 # ==============================================================================
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
+if (!exists("select_all_biome_circular_phenology_r", mode = "function") && file.exists("scripts/analysis/step05_all_biome_phenology_utils.R")) {
+  source("scripts/analysis/step05_all_biome_phenology_utils.R")
+}
 
 doy_to_rad <- function(doy) 2.0 * pi * (as.numeric(doy) / 365.25)
 wrap_rad <- function(d) atan2(sin(d), cos(d))

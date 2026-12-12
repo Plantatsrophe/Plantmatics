@@ -1,0 +1,63 @@
+bauplan_id: gymnosperm_shoot_cone
+display_name: Gymnosperm Shoot and Cone
+major_clade: gymnosperm
+exemplar_genera:
+  - Pinus
+  - Abies
+  - Juniperus
+  - Ephedra
+  - Picea
+  - Tsuga
+exemplar_families:
+  - Pinaceae
+  - Cupressaceae
+  - Ephedraceae
+  - Taxaceae
+  - Podocarpaceae
+vision_routing:
+  allow_cut_branch_sheets: true
+  require_basal_rosette: false
+  treat_leaflet_as_leaf_whole: false
+  use_closed_efa_primary: false
+  use_ect_primary: true
+  organ_zone_schema:
+    - needle_fascicle
+    - scale_shoot
+    - ovulate_cone
+    - pollen_strobilus
+  min_blade_solidity: 0.15
+  enable_root_stolon_sidecar: false
+  enable_stem_field_sidecar: false
+repro_phenophase_modality: gymnosperm_cone
+micro_organ_targets:
+  - cone_scale
+  - seed_wing
+  - needle_sheath
+  - stomatal_band
+rhizosphere_depth_profile:
+  regime: deep_woody_0_200cm
+  depth_min_cm: 0
+  depth_max_cm: 200
+  soilgrids_horizons:
+    - "0-5cm"
+    - "5-15cm"
+    - "15-30cm"
+    - "30-60cm"
+    - "60-100cm"
+    - "100-200cm"
+  trapezoidal_weights:
+    "0-5cm": 5.0
+    "5-15cm": 10.0
+    "15-30cm": 15.0
+    "30-60cm": 30.0
+    "60-100cm": 40.0
+    "100-200cm": 100.0
+default_bait_kits:
+  - GoFlag_451
+default_evolutionary_mode: bifurcating_sexual_msc
+default_mfa_blocks:
+  - ECT
+  - Size
+  - Reproductive
+  - Micro_Organ
+  - Bench_Anatomy

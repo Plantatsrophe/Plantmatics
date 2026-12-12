@@ -48,6 +48,8 @@ class TaxaConfig:
     transcontinental_boreal_taxa: List[str] = field(
         default_factory=lambda: ["Packera paupercula", "Packera indecora", "Packera pauciflora"]
     )
+    bauplan_id: str = "auto"
+    evolutionary_mode: str = "auto"
 
     @property
     def target_taxa(self) -> List[str]:

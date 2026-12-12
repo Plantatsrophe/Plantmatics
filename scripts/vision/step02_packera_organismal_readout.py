@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import cv2
 import numpy as np
 
+from scripts.core.bauplan_registry import resolve_bauplan_profile
 from scripts.core.step01_herbarium_sheet_gate import evaluate_herbarium_sheet_gate
 from scripts.vision.capitulum_phenology_classifier import classify_voucher_phenology
 from scripts.vision.leaf_geometry_utils import (
@@ -277,13 +278,24 @@ def assemble_packera_voucher_readout(pipe: Any, sheet_parcel: Dict[str, Any]) ->
         )
         repro_summary["scape_to_basal_leaf_ratio"] = pet_scape.get("scape_to_basal_leaf_ratio", np.nan)
 
+    taxa_cfg = getattr(getattr(pipe, "config", None), "taxa", None)
+    bauplan = resolve_bauplan_profile(
+        bauplan_id=getattr(taxa_cfg, "bauplan_id", None) if taxa_cfg is not None else None,
+        target_genus=getattr(taxa_cfg, "target_genus", None) if taxa_cfg is not None else None,
+        target_family=getattr(taxa_cfg, "target_family", None) if taxa_cfg is not None else None,
+    )
     by_plant_pet = {int(k): dict(v) for k, v in (pet_scape.get("by_plant") or {}).items() if isinstance(v, dict)}
     per_leaf_pet = {int(r["leaf_id"]): r for r in (pet_scape.get("leaf_metrics") or []) if isinstance(r, dict) and r.get("leaf_id") is not None}
-    resolve_sheet_stem_heights_and_zones(
-        img_bgr, spec_mask_sheet, sheet_has_plant_fg, sheet_parcel.get("root_detections_conf") or sheet_parcel["root_detections"],
-        cap_boxes_all, by_plant_pet, crowns_by_pid if isinstance(crowns_by_pid, dict) else {}, repro_summary,
-        leaf_zones=leaf_zones, pose_inputs=pose_inputs, pixels_per_mm=pixels_per_mm, is_calibrated_mm=is_calibrated_mm,
-    )
+    if bauplan.vision_routing.enable_stem_field_sidecar and not bauplan.vision_routing.allow_cut_branch_sheets:
+        resolve_sheet_stem_heights_and_zones(
+            img_bgr, spec_mask_sheet, sheet_has_plant_fg, sheet_parcel.get("root_detections_conf") or sheet_parcel["root_detections"],
+            cap_boxes_all, by_plant_pet, crowns_by_pid if isinstance(crowns_by_pid, dict) else {}, repro_summary,
+            leaf_zones=leaf_zones, pose_inputs=pose_inputs, pixels_per_mm=pixels_per_mm, is_calibrated_mm=is_calibrated_mm,
+        )
+    else:
+        for p_ent in by_plant_pet.values():
+            p_ent.setdefault("cut_stem_quarantined", False)
+            p_ent.setdefault("bauplan_id", bauplan.bauplan_id)
 
     repro_by_pid: Dict[int, Dict[str, Any]] = {}
     pheno_by_pid: Dict[int, Dict[str, Any]] = {}
@@ -400,7 +412,8 @@ def assemble_packera_voucher_readout(pipe: Any, sheet_parcel: Dict[str, Any]) ->
     crowns_out = {int(k): (float(v[0]), float(v[1])) for k, v in crowns_by_pid.items() if isinstance(v, (tuple, list)) and len(v) >= 2} if isinstance(crowns_by_pid, dict) else {}
     apply_vestiture_sidecar_to_sheet(img_bgr, extracted_records, by_plant_pet, crowns_out, pixels_per_mm=pixels_per_mm if is_calibrated_mm else None)
     partial_vest_recs = score_partial_leaves_for_sheet(cat, img_bgr, sheet_parcel.get("partial_leaf_detections") or (), extracted_records, by_plant_pet, crowns_out, archival_boxes=sheet_parcel.get("archival_boxes") or (), pixels_per_mm=pixels_per_mm if is_calibrated_mm else None)
-    apply_roots_habit_sidecar_to_sheet(img_bgr, sheet_parcel.get("root_detections") or (), by_plant_pet, crowns_out, pixels_per_mm=pixels_per_mm if is_calibrated_mm else None)
+    if bauplan.vision_routing.enable_root_stolon_sidecar:
+        apply_roots_habit_sidecar_to_sheet(img_bgr, sheet_parcel.get("root_detections") or (), by_plant_pet, crowns_out, pixels_per_mm=pixels_per_mm if is_calibrated_mm else None)
     centroids_out = {int(k): (float(v[0]), float(v[1])) for k, v in rosette_centroids.items() if v is not None}
     return _VoucherFinalizeBundle(
         catalog_number=cat, image_path=str(img_path), extracted_records=extracted_records, failure_record=None,
@@ -410,4 +423,6 @@ def assemble_packera_voucher_readout(pipe: Any, sheet_parcel: Dict[str, Any]) ->
     )
 
 
-__all__ = ["assemble_packera_voucher_readout"]
+assemble_organismal_voucher_readout = assemble_packera_voucher_readout
+
+__all__ = ["assemble_packera_voucher_readout", "assemble_organismal_voucher_readout"]

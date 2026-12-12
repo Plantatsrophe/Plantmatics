@@ -1,0 +1,56 @@
+bauplan_id: graminoid_cyperoid_culm
+display_name: Graminoid and Cyperoid Culm
+major_clade: angiosperm_monocot
+exemplar_genera:
+  - Carex
+  - Dichanthelium
+  - Poa
+  - Juncus
+  - Cyperus
+  - Rhynchospora
+exemplar_families:
+  - Cyperaceae
+  - Poaceae
+  - Juncaceae
+vision_routing:
+  allow_cut_branch_sheets: false
+  require_basal_rosette: false
+  treat_leaflet_as_leaf_whole: false
+  use_closed_efa_primary: false
+  use_ect_primary: true
+  organ_zone_schema:
+    - basal_sheath
+    - culm_blade
+    - inflorescence_bract
+  min_blade_solidity: 0.15
+  enable_root_stolon_sidecar: true
+  enable_stem_field_sidecar: true
+repro_phenophase_modality: graminoid_spikelet
+micro_organ_targets:
+  - perigynium
+  - spikelet
+  - achene
+  - ligule
+  - pistillate_scale
+rhizosphere_depth_profile:
+  regime: graminoid_root_0_30cm
+  depth_min_cm: 0
+  depth_max_cm: 30
+  soilgrids_horizons:
+    - "0-5cm"
+    - "5-15cm"
+    - "15-30cm"
+  trapezoidal_weights:
+    "0-5cm": 5.0
+    "5-15cm": 10.0
+    "15-30cm": 15.0
+default_bait_kits:
+  - Angiosperms353
+default_evolutionary_mode: bifurcating_sexual_msc
+default_mfa_blocks:
+  - ECT
+  - Size
+  - Reproductive
+  - RootHabit
+  - Micro_Organ
+  - Bench_Anatomy
