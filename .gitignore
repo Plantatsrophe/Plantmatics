@@ -565,3 +565,9 @@ gui/src-tauri/gen/
 !gui/src-tauri/icons/*.png
 !gui/src-tauri/icons/*.ico
 !gui/src-tauri/icons/*.icns
+
+# 21. Local packaging outputs, pixi runtime cache, and staged app updates
+.pixi/
+dist/
+updates/
+.plantmatics_updater_prefs.json

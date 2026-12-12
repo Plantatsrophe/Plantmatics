@@ -163,8 +163,14 @@ def download_asset_resumable(
             if existing > 0:
                 headers["Range"] = f"bytes={existing}-"
             req = urllib.request.Request(url, headers=headers)
+            is_loopback = url.startswith("http://127.0.0.1") or url.startswith("http://localhost")
+            opener = (
+                urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                if is_loopback
+                else urllib.request.build_opener()
+            )
             try:
-                resp = urllib.request.urlopen(req, timeout=timeout_s)
+                resp = opener.open(req, timeout=timeout_s)
                 status_code = int(getattr(resp, "status", 200))
             except urllib.error.HTTPError as http_err:
                 if http_err.code == 416 and existing > 0:

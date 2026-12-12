@@ -39,7 +39,21 @@ The multi-OS release workflow in [`.github/workflows/release_installers.yml`](..
 * **Linux (`x86_64` and `aarch64` `.AppImage` / `.deb` / `.rpm`):** Detached GPG release checksum signatures (`LINUX_GPG_PRIVATE_KEY`, `LINUX_GPG_PASSPHRASE`) plus Flatpak packaging in [`packaging/linux/edu.unc.herbarium.plantmatics.yml`](../packaging/linux/edu.unc.herbarium.plantmatics.yml).
 * **Delta Auto-Updates:** Signed Tauri v2 `latest.json` feeds backed by `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
 
-## 4. HPC Cluster Containers (Docker and Apptainer / Singularity)
+## 4. Pushing New Versions and In-App Auto-Updates
+
+When I prepare a new desktop release, [`scripts/packaging/release_publisher.py`](../scripts/packaging/release_publisher.py) synchronizes the semantic version across all `10` Python, Tauri, `pixi`, Homebrew, `winget`, and container manifests in one atomic step and tags the repository so GitHub Actions builds, signs, smoke-tests, merges `latest.json`, and publishes the live update feed automatically:
+
+```bash
+# Preview the release plan without modifying files:
+.venv/bin/python scripts/packaging/release_publisher.py publish --version 2.1.0 --channel stable --notes "Release summary" --dry-run
+
+# Bump all 10 version manifests, commit, create annotated tag v2.1.0, and push to trigger CI release publication:
+.venv/bin/python scripts/packaging/release_publisher.py publish --version 2.1.0 --channel stable --notes "Release summary" --push
+```
+
+Installed desktop apps check the published `latest.json` (or `latest-beta.json` on the Beta channel) from **Settings -> Updates**. The updater downloads packages over resumable HTTP `Range` requests with strict SHA-256 verification and stages verified installers for restart, whereas air-gapped installations disable outbound update checks automatically.
+
+## 5. HPC Cluster Containers (Docker and Apptainer / Singularity)
 
 University `SLURM` clusters can run Plantmatics 2.0 headless or serve the FastAPI backend over an SSH tunnel without root privileges:
 

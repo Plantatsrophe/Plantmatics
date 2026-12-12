@@ -6,6 +6,7 @@ import {
   Lock,
   PackagePlus,
   Palette,
+  RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Sliders,
@@ -13,7 +14,9 @@ import {
   X,
 } from "lucide-react";
 import { apiClient } from "../api/client";
+import { SettingsUpdatesTab } from "./SettingsUpdatesTab";
 import type {
+  AppUpdateStatus,
   AuthorityRosterEntry,
   BauplanProfile,
   CuratorProfile,
@@ -34,6 +37,7 @@ interface SettingsModalProps {
   curator: CuratorProfile;
   customAlpha: string;
   benchCsv: string;
+  updateStatus: AppUpdateStatus | null;
   onClose: () => void;
   onChangeTheme: (m: ThemeMode) => void;
   onChangeLocale: (l: LocaleCode) => void;
@@ -41,6 +45,7 @@ interface SettingsModalProps {
   onChangeCurator: (c: CuratorProfile) => void;
   onChangeCustomAlpha: (val: string) => void;
   onChangeBenchCsv: (val: string) => void;
+  onUpdateStatusChange: (next: AppUpdateStatus) => void;
   onTestLeakageGuardrail: () => Promise<string>;
   onOpenInstallWizard: () => void;
   onConnectionTested: (ok: boolean) => void;
@@ -102,12 +107,13 @@ export function SettingsModal(props: SettingsModalProps) {
     }
   }
 
-  const tabs: Array<{ id: SettingsTabId; label: string; icon: typeof Palette }> = [
+  const tabs: Array<{ id: SettingsTabId; label: string; icon: typeof Palette; hasBadge?: boolean }> = [
     { id: "appearance", label: "Appearance & Language", icon: Palette },
     { id: "project", label: "Project & Authority", icon: UserCheck },
     { id: "analysis", label: "Analysis & Guardrails", icon: Sliders },
     { id: "curator", label: "Curator & Vault", icon: Lock },
     { id: "compute", label: "Compute & HPC", icon: Cpu },
+    { id: "updates", label: "Updates", icon: RefreshCw, hasBadge: Boolean(props.updateStatus?.update_available) },
   ];
 
   return (
@@ -144,6 +150,17 @@ export function SettingsModal(props: SettingsModalProps) {
                 >
                   <Icon size={15} />
                   <span>{t.label}</span>
+                  {t.hasBadge && (
+                    <span
+                      style={{
+                        width: 7,
+                        height: 7,
+                        borderRadius: 99,
+                        background: "var(--accent-botanical)",
+                        marginLeft: "auto",
+                      }}
+                    />
+                  )}
                 </button>
               );
             })}
@@ -382,6 +399,14 @@ export function SettingsModal(props: SettingsModalProps) {
                   {connStatus && <span className="muted">{connStatus}</span>}
                 </div>
               </div>
+            )}
+
+            {tab === "updates" && (
+              <SettingsUpdatesTab
+                status={props.updateStatus}
+                onStatusChange={props.onUpdateStatusChange}
+                onToast={props.onToast}
+              />
             )}
           </div>
         </div>

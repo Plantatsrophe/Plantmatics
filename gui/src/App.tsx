@@ -278,6 +278,7 @@ export function App() {
           activeGenus={activeGenus}
           activeBauplan={activeBauplanId}
           backendHealthy={backendHealthy}
+          updateAvailable={Boolean(install.updateStatus?.update_available)}
           downloads={install.downloads}
           pipelineProgress={pipelineProgress}
           onOpenPalette={() => setPaletteOpen(true)}
@@ -419,6 +420,7 @@ export function App() {
         curator={curator}
         customAlpha={customAlpha}
         benchCsv={benchCsv}
+        updateStatus={install.updateStatus}
         onClose={() => setSettingsOpen(false)}
         onChangeTheme={setTheme}
         onChangeLocale={setLocale}
@@ -430,6 +432,7 @@ export function App() {
         onChangeCurator={setCurator}
         onChangeCustomAlpha={setCustomAlpha}
         onChangeBenchCsv={setBenchCsv}
+        onUpdateStatusChange={install.setUpdateStatus}
         onTestLeakageGuardrail={async () => {
           try {
             await apiClient.planComposer({

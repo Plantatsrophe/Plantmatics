@@ -40,6 +40,7 @@ export function buildStudioPaletteCommands(args: CommandBuilderArgs): PaletteCom
     { id: "ws-pub", group: "Workspace", label: "Open Publication & Reader", run: () => args.setWorkspace("publication_studio") },
     { id: "ws-sidecar", group: "Workspace", label: "Open Sidecar Studio", run: () => args.setWorkspace("sidecar_studio") },
     { id: "open-settings", group: "Preferences", label: "Open Settings (Appearance, Authority, Vault, HPC)", run: () => args.openSettingsAt("appearance") },
+    { id: "open-updates", group: "Preferences", label: "Check for Plantmatics Updates", run: () => args.openSettingsAt("updates") },
     { id: "open-downloads", group: "Activity", label: "Open Downloads & Models Center", run: args.openDownloads },
     { id: "open-install-wizard", group: "Activity", label: "Open Vision Model & Data Pack Install Wizard", run: args.openInstallWizard },
     { id: "tut-packera", group: "Tutorial", label: "Launch Packera Real-Voucher Tour (3 Min)", run: () => void args.startTutorial("packera_flatrock") },

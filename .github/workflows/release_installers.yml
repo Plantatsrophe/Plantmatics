@@ -232,18 +232,31 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           path: release_assets
 
-      - name: Aggregate SHA256SUMS and GPG-sign Linux release manifest
+      - name: Aggregate SHA256SUMS, merge unified updater latest.json, and GPG-sign Linux manifest
         env:
           GPG_PRIVATE_KEY: ${{ secrets.LINUX_GPG_PRIVATE_KEY }}
           GPG_PASSPHRASE: ${{ secrets.LINUX_GPG_PASSPHRASE }}
+          REL_TAG: ${{ github.ref_name }}
         run: |
           mkdir -p release_out
           find release_assets -type f \( -name "*.tar.gz" -o -name "*.deb" -o -name "*.rpm" -o -name "*.AppImage" -o -name "*.dmg" -o -name "*.msi" -o -name "*.exe" -o -name "*.sif" \) -exec cp {} release_out/ \;
           (cd release_out && sha256sum * > SHA256SUMS.txt)
+          VER="${REL_TAG#v}"
+          CHAN="stable"
+          if echo "$VER" | grep -Eq '(alpha|beta|rc)'; then CHAN="beta"; fi
+          python3 scripts/packaging/release_publisher.py merge-feed \
+            --version "$VER" \
+            --channel "$CHAN" \
+            --notes "Plantmatics $REL_TAG signed release." \
+            --input-dir release_assets \
+            --output release_out/latest.json
+          if [ "$CHAN" = "beta" ]; then cp release_out/latest.json release_out/latest-beta.json; fi
           if [ -n "$GPG_PRIVATE_KEY" ]; then
             printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import
             gpg --batch --yes --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" \

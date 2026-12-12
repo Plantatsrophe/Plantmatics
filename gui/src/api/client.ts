@@ -1,4 +1,5 @@
 import type {
+  AppUpdateStatus,
   AuthorityRosterEntry,
   BauplanProfile,
   CommunityPlugin,
@@ -91,6 +92,38 @@ export class PlantmaticsApiClient {
 
   completeInstallWizard(): Promise<InstallStatusResponse> {
     return this.req("/api/v2/install/complete", { method: "POST", body: "{}" });
+  }
+
+  getUpdateStatus(): Promise<AppUpdateStatus> {
+    return this.req("/api/v2/updates/status");
+  }
+
+  checkForUpdates(feedUrl?: string): Promise<AppUpdateStatus> {
+    return this.req("/api/v2/updates/check", {
+      method: "POST",
+      body: JSON.stringify(feedUrl ? { feed_url: feedUrl } : {}),
+    });
+  }
+
+  saveUpdatePreferences(payload: {
+    channel?: "stable" | "beta";
+    auto_check?: boolean;
+    auto_download?: boolean;
+    feed_url?: string;
+    skipped_version?: string;
+  }): Promise<AppUpdateStatus> {
+    return this.req("/api/v2/updates/preferences", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  downloadAppUpdate(): Promise<AppUpdateStatus> {
+    return this.req("/api/v2/updates/download", { method: "POST", body: "{}" });
+  }
+
+  applyStagedUpdate(): Promise<AppUpdateStatus> {
+    return this.req("/api/v2/updates/apply", { method: "POST", body: "{}" });
   }
 
   startDownload(payload: { asset_id: string; title?: string; category?: string; total_mb?: number }): Promise<DownloadAsset> {

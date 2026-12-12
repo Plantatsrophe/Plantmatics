@@ -384,10 +384,14 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/analysis/monograph_docx_and_taxpub.py", 330), ("scripts/analysis/methods_gbif_doi.py", 290),
     ("scripts/analysis/iucn_redlist_redaction.py", 310), ("scripts/core/rocrate_packager.py", 320),
     ("scripts/tests/test_phase3_backend_curation_monograph.py", 460), ("scripts/tests/test_phase4_studio_tutorials_and_plugins.py", 260),
-    # Phase 5 dual-flavor cross-OS packaging, resumable asset manager, and cold-boot smoke harness
+    # Phase 5 dual-flavor cross-OS packaging, resumable asset manager, auto-updater, and cold-boot smoke harness
+    ("scripts/core/version.py", 80),
+    ("scripts/gui_backend/update_manager.py", 375), ("scripts/gui_backend/routes_updates.py", 90),
     ("scripts/packaging/__init__.py", 30), ("scripts/packaging/resumable_downloader.py", 360),
     ("scripts/packaging/bundle_packager.py", 410), ("scripts/packaging/cold_boot_smoke.py", 280),
+    ("scripts/packaging/release_publisher.py", 280),
     ("scripts/tests/test_phase5_packaging_and_installers.py", 380),
+    ("scripts/tests/test_phase5_updater_and_release_push.py", 290),
     ("scripts/core/step01_neighbor_calibration.py", 245), ("scripts/pipeline/step07_monograph_wave_scheduler.py", 280),
     ("scripts/morphometrics/step03_leaf_cache_utils.R", 230), ("scripts/morphometrics/step03_vestiture_phenophase_utils.R", 140),
     ("scripts/analysis/step06_phylo_cache_utils.R", 180), ("scripts/analysis/step07_stream_a_reconcile_utils.R", 200),

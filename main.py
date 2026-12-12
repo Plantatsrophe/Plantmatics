@@ -130,10 +130,11 @@ def run_serve_gui_cli(args: argparse.Namespace, _cfg: PipelineConfig) -> None:
     """Dispatch `main.py serve-gui` into the FastAPI/WebSocket GUI backend."""
     from scripts.gui_backend.app import run_gui_backend_server
 
+    ws_env = str(os.environ.get("PLANTMATICS_WORKSPACE_ROOT", "")).strip()
     run_gui_backend_server(
         host=str(getattr(args, "host", "127.0.0.1") or "127.0.0.1"),
         port=int(getattr(args, "port", 8765) or 8765),
-        workspace_root=PROJECT_ROOT,
+        workspace_root=Path(ws_env) if ws_env else PROJECT_ROOT,
         db_path=getattr(args, "db", None),
         api_token=getattr(args, "api_token", None),
     )

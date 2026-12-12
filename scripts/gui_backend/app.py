@@ -17,9 +17,12 @@ from pydantic import BaseModel, Field
 from scripts.core.bauplan_registry import list_bauplan_profiles, resolve_bauplan_profile
 from scripts.core.config import PROJECT_ROOT
 from scripts.core.db import fetch_run_scoped_master_view_rows, get_db_connection
+from scripts.core.version import PLANTMATICS_VERSION
 from scripts.gui_backend.job_runner import JobManager
 from scripts.gui_backend.routes_curation_export import router as curation_export_router
 from scripts.gui_backend.routes_studio_tutorials import router as studio_tutorials_router
+from scripts.gui_backend.routes_updates import router as updates_router
+from scripts.gui_backend.update_manager import AppUpdateManager
 from scripts.gui_backend.ui_contracts import (
     DESIGN_TOKENS_SPEC,
     GOAL_RECIPES,
@@ -69,7 +72,7 @@ def create_plantmatics_app(
     """Instantiate the Plantmatics 2.0 FastAPI application for local desktop or SSH HPC attach."""
     app = FastAPI(
         title="Plantmatics 2.0 Backend",
-        version="2.0.0-alpha.3",
+        version=PLANTMATICS_VERSION,
         description="Cross-platform vascular-plant systematics API, curation ledger, and WebSocket job server.",
     )
     eff_ws = Path(workspace_root).resolve()
@@ -82,6 +85,7 @@ def create_plantmatics_app(
     app.state.db_path = eff_db
     app.state.api_token = eff_token
     app.state.jobs = JobManager(eff_ws, db_path=eff_db, executor_fn=job_executor)
+    app.state.updater = AppUpdateManager(eff_ws, current_version=PLANTMATICS_VERSION)
 
     app.add_middleware(
         CORSMiddleware,
@@ -114,7 +118,7 @@ def create_plantmatics_app(
     def api_health() -> Dict[str, Any]:
         return {
             "status": "ok",
-            "version": "2.0.0-alpha.3",
+            "version": PLANTMATICS_VERSION,
             "workspace_root": str(eff_ws),
             "db_path": str(eff_db),
             "auth_required": bool(eff_token),
@@ -244,6 +248,7 @@ def create_plantmatics_app(
 
     app.include_router(curation_export_router)
     app.include_router(studio_tutorials_router)
+    app.include_router(updates_router)
     tut_assets = PROJECT_ROOT / "gui" / "public" / "tutorial_assets"
     if tut_assets.is_dir():
         app.mount("/tutorial_assets", StaticFiles(directory=str(tut_assets)), name="tutorial_assets")

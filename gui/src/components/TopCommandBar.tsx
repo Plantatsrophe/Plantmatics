@@ -8,6 +8,7 @@ interface TopCommandBarProps {
   activeGenus: string;
   activeBauplan: string;
   backendHealthy: boolean;
+  updateAvailable: boolean;
   downloads: DownloadAsset[];
   pipelineProgress: PipelineProgressState;
   onOpenPalette: () => void;
@@ -91,10 +92,26 @@ export function TopCommandBar(props: TopCommandBarProps) {
           className="icon-btn"
           data-testid="open-settings-btn"
           aria-label="Open Settings"
-          title="Settings"
+          title={props.updateAvailable ? "Settings (Update Available)" : "Settings"}
+          style={{ position: "relative" }}
           onClick={props.onOpenSettings}
         >
           <Settings size={16} aria-hidden="true" />
+          {props.updateAvailable && (
+            <span
+              data-testid="settings-update-dot"
+              style={{
+                position: "absolute",
+                top: 5,
+                right: 5,
+                width: 7,
+                height: 7,
+                borderRadius: 99,
+                background: "var(--accent-botanical)",
+                boxShadow: "0 0 0 2px var(--bg-panel)",
+              }}
+            />
+          )}
         </button>
       </div>
     </header>

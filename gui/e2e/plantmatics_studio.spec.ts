@@ -1,3 +1,5 @@
+import crypto from "node:crypto";
+import http from "node:http";
 import { expect, test } from "@playwright/test";
 
 test.describe.serial("Plantmatics 2.0 App-Store Studio E2E", () => {
@@ -206,5 +208,77 @@ test.describe.serial("Plantmatics 2.0 App-Store Studio E2E", () => {
     await expect(page.getByTestId("install-wizard-modal")).toHaveCount(0);
     await page.getByTestId("welcome-install-wizard-btn").click();
     await expect(page.getByTestId("install-wizard-modal")).toBeVisible();
+  });
+
+  test("checks, downloads, SHA-256 verifies, and stages app updates inside Settings -> Updates", async ({ page }) => {
+    const updateBlob = Buffer.from("PLANTMATICS_2_1_0_E2E_UPDATE_PAYLOAD_".repeat(1024));
+    const expectedSha = crypto.createHash("sha256").update(updateBlob).digest("hex");
+    let feedPort = 0;
+
+    const feedServer = http.createServer((req, res) => {
+      if (req.url === "/latest.json") {
+        const feed = {
+          version: "2.1.0",
+          channel: "stable",
+          notes: "Plantmatics 2.1.0 adds new bauplan models and faster Fourier contour extraction.",
+          pub_date: "2026-12-20T12:00:00Z",
+          platforms: {
+            "linux-x86_64": { url: `http://127.0.0.1:${feedPort}/plantmatics-2.1.0.tar.gz`, sha256: expectedSha, size_mb: 0.04 },
+            "darwin-aarch64": { url: `http://127.0.0.1:${feedPort}/plantmatics-2.1.0.tar.gz`, sha256: expectedSha, size_mb: 0.04 },
+            "windows-x86_64": { url: `http://127.0.0.1:${feedPort}/plantmatics-2.1.0.tar.gz`, sha256: expectedSha, size_mb: 0.04 },
+          },
+        };
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(feed));
+        return;
+      }
+      if (req.url === "/plantmatics-2.1.0.tar.gz") {
+        res.writeHead(200, { "Content-Length": String(updateBlob.length) });
+        res.end(updateBlob);
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    await new Promise<void>((resolve) => {
+      feedServer.listen(0, "127.0.0.1", () => {
+        const addr = feedServer.address();
+        feedPort = typeof addr === "object" && addr ? addr.port : 0;
+        resolve();
+      });
+    });
+
+    try {
+      await page.addInitScript(() => localStorage.setItem("plantmatics_wizard_done_v2", "1"));
+      await page.goto("/");
+      await page.getByTestId("open-settings-btn").click();
+      await page.getByTestId("settings-tab-updates").click();
+      await expect(page.getByTestId("settings-updates-pane")).toBeVisible();
+      await expect(page.getByTestId("updates-current-version")).toContainText("v2.0.0-alpha.5");
+
+      // Toggle release channel & macOS switches cleanly
+      await page.getByTestId("updates-channel-beta").click();
+      await expect(page.getByTestId("updates-channel-beta")).toHaveClass(/active/);
+      await page.getByTestId("updates-channel-stable").click();
+      await page.getByTestId("updates-toggle-autocheck").click();
+      await expect(page.getByTestId("updates-toggle-autocheck")).toHaveAttribute("aria-checked", "false");
+
+      // Point feed to local signed test feed, check for updates, download, verify SHA-256, and stage restart
+      await page.getByTestId("updates-feed-url-input").fill(`http://127.0.0.1:${feedPort}/latest.json`);
+      await page.getByTestId("updates-save-feed-btn").click();
+      await page.getByTestId("updates-check-btn").click();
+
+      await expect(page.getByTestId("updates-available-card")).toBeVisible();
+      await expect(page.getByTestId("updates-available-card")).toContainText("Plantmatics v2.1.0 Available");
+      await expect(page.getByTestId("settings-update-dot")).toBeVisible();
+
+      await page.getByTestId("updates-download-btn").click();
+      await expect(page.getByTestId("updates-apply-btn")).toBeVisible({ timeout: 10_000 });
+      await page.getByTestId("updates-apply-btn").click();
+      await expect(page.getByTestId("updates-pending-restart-banner")).toContainText("Verified v2.1.0 staged");
+    } finally {
+      await new Promise<void>((resolve) => feedServer.close(() => resolve()));
+    }
   });
 });

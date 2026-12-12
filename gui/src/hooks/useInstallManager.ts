@@ -1,16 +1,21 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiClient } from "../api/client";
-import type { DownloadAsset, InstallStatusResponse } from "../types/plantmatics";
+import type { AppUpdateStatus, DownloadAsset, InstallStatusResponse } from "../types/plantmatics";
 
 const WIZARD_DONE_KEY = "plantmatics_wizard_done_v2";
 
 export function useInstallManager(showToast: (msg: string) => void) {
   const [installStatus, setInstallStatus] = useState<InstallStatusResponse | null>(null);
+  const [updateStatus, setUpdateStatus] = useState<AppUpdateStatus | null>(null);
   const [wizardOpen, setWizardOpen] = useState(false);
 
   const refreshInstallStatus = useCallback(async (checkFirstLaunch = false) => {
-    const status = await apiClient.getInstallStatus();
+    const [status, upd] = await Promise.all([
+      apiClient.getInstallStatus(),
+      apiClient.getUpdateStatus().catch(() => null),
+    ]);
     setInstallStatus(status);
+    if (upd) setUpdateStatus(upd);
     if (checkFirstLaunch) {
       const doneLocally =
         typeof window !== "undefined" && window.localStorage.getItem(WIZARD_DONE_KEY) === "1";
@@ -74,6 +79,8 @@ export function useInstallManager(showToast: (msg: string) => void) {
 
   return {
     installStatus,
+    updateStatus,
+    setUpdateStatus,
     downloads: assets,
     wizardOpen,
     setWizardOpen,
