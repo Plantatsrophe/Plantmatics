@@ -24,7 +24,8 @@ resolve_plantmatics_workers <- function(max_workers = 64L, n_tasks = NULL) {
   if (identical(req_backend, "serial") || !requireNamespace("parallel", quietly = TRUE)) {
     return(1L)
   }
-  env_w <- suppressWarnings(as.integer(trimws(env_plantmatics_get("PLANTMATICS_MAX_WORKERS"))))
+  r_env_w <- suppressWarnings(as.integer(trimws(env_plantmatics_get("PLANTMATICS_R_MAX_WORKERS"))))
+  env_w <- if (!is.na(r_env_w) && r_env_w >= 1L) r_env_w else suppressWarnings(as.integer(trimws(env_plantmatics_get("PLANTMATICS_MAX_WORKERS"))))
   max_w_cap <- if (!is.null(max_workers) && length(max_workers) == 1L && is.finite(max_workers) && as.integer(max_workers) >= 1L) as.integer(max_workers) else NA_integer_
   if (is.na(env_w) || env_w < 1L) {
     det_log <- tryCatch(parallel::detectCores(logical = TRUE), error = function(e) 1L)
@@ -36,9 +37,20 @@ resolve_plantmatics_workers <- function(max_workers = 64L, n_tasks = NULL) {
     } else {
       1L
     }
+    slurm_c <- suppressWarnings(as.integer(trimws(Sys.getenv("SLURM_CPUS_PER_TASK", unset = ""))))
+    if (!is.na(slurm_c) && slurm_c >= 1L) {
+      base_cores <- min(base_cores, slurm_c)
+    }
     env_w <- if (!is.na(max_w_cap)) min(max_w_cap, base_cores) else base_cores
   } else {
     env_w <- if (!is.na(max_w_cap)) min(max_w_cap, as.integer(env_w)) else as.integer(env_w)
+  }
+  if (identical(.Platform$OS.type, "windows") && env_w > 1L) {
+    max_ram_gb <- suppressWarnings(as.numeric(trimws(Sys.getenv("PLANTMATICS_MAX_MEMORY_GB", unset = ""))))
+    if (!is.na(max_ram_gb) && is.finite(max_ram_gb) && max_ram_gb > 0) {
+      psock_cap <- max(1L, as.integer(floor(max_ram_gb / 1.5)))
+      env_w <- min(env_w, psock_cap)
+    }
   }
   if (!is.null(n_tasks) && length(n_tasks) == 1L && is.finite(n_tasks)) {
     env_w <- min(env_w, max(1L, as.integer(n_tasks)))

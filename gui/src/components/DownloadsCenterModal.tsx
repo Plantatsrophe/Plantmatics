@@ -1,5 +1,7 @@
-import { CheckCircle2, Download, PackagePlus, Pause, Play, ShieldCheck, X } from "lucide-react";
-import type { DownloadAsset, PipelineProgressState } from "../types/plantmatics";
+import { useEffect, useState } from "react";
+import { CheckCircle2, Cpu, Download, PackagePlus, Pause, Play, ShieldCheck, X } from "lucide-react";
+import { apiClient } from "../api/client";
+import type { DownloadAsset, LiveResourceTelemetry, PipelineProgressState } from "../types/plantmatics";
 import { ModalShell } from "./ModalShell";
 
 interface DownloadsCenterModalProps {
@@ -8,11 +10,28 @@ interface DownloadsCenterModalProps {
   pipelineProgress: PipelineProgressState;
   onStartDownload: (asset: DownloadAsset) => Promise<void>;
   onPauseDownload: (assetId: string) => Promise<void>;
+  onPauseJob?: () => Promise<void>;
+  onResumeJob?: () => Promise<void>;
   onOpenInstallWizard: () => void;
   onClose: () => void;
 }
 
 export function DownloadsCenterModal(props: DownloadsCenterModalProps) {
+  const [telemetry, setTelemetry] = useState<LiveResourceTelemetry | null>(null);
+
+  useEffect(() => {
+    if (!props.open) return;
+    let mounted = true;
+    const poll = () => {
+      apiClient.getComputeTelemetry().then((t) => { if (mounted) setTelemetry(t); }).catch(() => undefined);
+    };
+    poll();
+    const id = window.setInterval(poll, 2500);
+    return () => {
+      mounted = false;
+      window.clearInterval(id);
+    };
+  }, [props.open]);
   return (
     <ModalShell
       open={props.open}
@@ -48,13 +67,45 @@ export function DownloadsCenterModal(props: DownloadsCenterModalProps) {
           </div>
         </div>
 
+        {telemetry && (
+          <div
+            className="panel-card"
+            data-testid="activity-telemetry-meter"
+            style={{ background: "var(--bg-canvas)", boxShadow: "none", marginBottom: 12, padding: "10px 14px", display: "grid", gap: 6 }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12 }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600 }}>
+                <Cpu size={13} color="var(--accent-botanical)" /> Live Machine Resources
+              </span>
+              <span className="mono-num muted">
+                CPU {telemetry.cpu_load_pct.toFixed(0)}% • RAM {telemetry.ram_used_gib.toFixed(1)}/{telemetry.ram_total_gib.toFixed(0)} GB • {telemetry.power_source_label}
+              </span>
+            </div>
+            <div className="progress-track" style={{ height: 5 }}>
+              <div className="progress-fill" style={{ width: `${telemetry.ram_used_pct}%` }} />
+            </div>
+          </div>
+        )}
+
         {(props.pipelineProgress.active || props.pipelineProgress.completed) && (
           <div className="panel-card" style={{ background: "var(--bg-canvas)", boxShadow: "none", marginBottom: 14 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6, gap: 8 }}>
               <strong>Analysis Pipeline Progress</strong>
-              <span className="mono-num" style={{ color: "var(--accent-botanical)", fontWeight: 600 }}>
-                {props.pipelineProgress.pct}%
-              </span>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                {props.pipelineProgress.active && !props.pipelineProgress.paused && props.onPauseJob && (
+                  <button type="button" className="btn" style={{ padding: "3px 9px", fontSize: 11.5 }} data-testid="activity-pause-job-btn" onClick={() => void props.onPauseJob?.()}>
+                    <Pause size={12} /> Pause
+                  </button>
+                )}
+                {props.pipelineProgress.active && props.pipelineProgress.paused && props.onResumeJob && (
+                  <button type="button" className="btn btn-primary" style={{ padding: "3px 9px", fontSize: 11.5 }} data-testid="activity-resume-job-btn" onClick={() => void props.onResumeJob?.()}>
+                    <Play size={12} /> Resume
+                  </button>
+                )}
+                <span className="mono-num" style={{ color: "var(--accent-botanical)", fontWeight: 600 }}>
+                  {props.pipelineProgress.pct}%
+                </span>
+              </div>
             </div>
             <div className="progress-track" style={{ marginBottom: 6 }}>
               <div

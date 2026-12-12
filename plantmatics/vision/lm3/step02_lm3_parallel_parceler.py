@@ -14,6 +14,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 import cv2
 
 from plantmatics.core.config.config import resolve_max_workers
+from plantmatics.core.runtime.hardware_profiler import get_available_ram_gib, get_memory_snapshot_gib
 from plantmatics.core.runtime.io_utils import open_sqlite_readonly
 from plantmatics.vision.lm3.step02_lm3_db_parceler import parcel_lm3_specimen_sheet
 from plantmatics.vision.morphology.step02_rosette_organismal_readout import assemble_packera_voucher_readout
@@ -32,16 +33,8 @@ _W_STATE: Dict[str, Any] = {}
 
 
 def _mem_available_gib() -> float:
-    """Return available system RAM in GiB from `/proc/meminfo` (fallback `64.0`)."""
-    try:
-        with open("/proc/meminfo", "r", encoding="utf-8") as fh:
-            for line in fh:
-                if line.startswith("MemAvailable:"):
-                    kb = float(line.split()[1])
-                    return kb / (1024.0 * 1024.0)
-    except OSError:
-        pass
-    return 64.0
+    """Return cross-OS available system RAM in GiB (Linux, Windows, macOS)."""
+    return get_available_ram_gib()
 
 
 def _init_parcel_worker(
@@ -124,8 +117,13 @@ def run_parallel_lm3_parcel_and_readout(
     t_req = int(pw_ov) if (pw_ov is not None and int(pw_ov) >= 1) else getattr(pipe, "threads", None)
     max_w = resolve_max_workers() if not t_req else (1 if os.environ.get("PLANTMATICS_IN_FORK_WORKER") == "1" else int(t_req))
     n_workers = max(1, min(max_w, len(items)))
-    min_free_gib = float(os.environ.get("PLANTMATICS_MIN_FREE_RAM_GIB", "16.0") or 16.0)
-    max_inflight = max(n_workers * 8, 512)
+    total_ram_gib, _, _ = get_memory_snapshot_gib()
+    default_min_free = round(max(1.25, min(16.0, total_ram_gib * 0.15)), 2)
+    min_free_gib = float(os.environ.get("PLANTMATICS_MIN_FREE_RAM_GIB", "") or default_min_free)
+    default_inflight = 16 if total_ram_gib <= 10.0 else (max(16, n_workers * 2) if total_ram_gib <= 20.0 else (max(32, n_workers * 4) if total_ram_gib <= 48.0 else max(n_workers * 8, 256)))
+    max_inflight = max(n_workers, int(os.environ.get("PLANTMATICS_PARCELER_MAX_INFLIGHT", "") or default_inflight))
+    default_flush = 50 if total_ram_gib <= 12.0 else (150 if total_ram_gib <= 32.0 else 500)
+    sql_flush_sz = max(10, int(os.environ.get("PLANTMATICS_PARCELER_FLUSH_SIZE", "") or default_flush))
     pending_batch: List[Tuple[str, str, List[Dict[str, Any]], Optional[Dict[str, Any]]]] = []
 
     def _flush_sql_batch() -> None:
@@ -155,7 +153,7 @@ def run_parallel_lm3_parcel_and_readout(
         if failure:
             all_failed_records.append(failure)
         pending_batch.append((cat_m, img_s, extracted, failure))
-        if len(pending_batch) >= 500:
+        if len(pending_batch) >= sql_flush_sz:
             _flush_sql_batch()
             logger.info(
                 f"Parceling Progress: [Processed: {processed_count} | Skipped: {skipped_count} | Total: {total_vouchers} | FreeRAM: {_mem_available_gib():.1f} GiB]"

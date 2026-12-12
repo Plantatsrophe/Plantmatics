@@ -51,6 +51,7 @@ export function App() {
   const [modalities, setModalities] = useState<string[]>(["harvest", "vision", "morphometrics", "ecology", "genomics", "synthesis"]);
   const [customAlpha, setCustomAlpha] = useState("");
   const [benchCsv, setBenchCsv] = useState("");
+  const [computeRev, setComputeRev] = useState(0);
 
   const [vouchers, setVouchers] = useState<SandboxVoucher[]>([]);
   const [selectedCatalog, setSelectedCatalog] = useState("");
@@ -350,6 +351,7 @@ export function App() {
               benchCsv={benchCsv}
               voucherCount={vouchers.length}
               misidCount={misidCount}
+              computeRevision={computeRev}
               pipelineProgress={runner.pipelineProgress}
               onChangeModalities={setModalities}
               onChangeBenchCsv={setBenchCsv}
@@ -359,6 +361,7 @@ export function App() {
               onCancelJob={runner.cancelActiveJob}
               onNavigateWorkspace={setWorkspace}
               onOpenAnalysisSettings={() => openSettingsAt("analysis")}
+              onOpenComputeSettings={() => openSettingsAt("compute")}
             />
           )}
 
@@ -474,6 +477,9 @@ export function App() {
         onUndoLast={() => void handleUndoLast()}
         onStartDownload={startDownloadAsset}
         onPauseDownload={install.pauseDownloadAsset}
+        onPauseJob={runner.pauseActiveJob}
+        onResumeJob={runner.resumeActiveJob}
+        onComputeSaved={() => setComputeRev((c) => c + 1)}
         onStartInstallBatch={install.startInstallBatch}
         onFinishInstallWizard={install.finishInstallWizard}
         onToast={showToast}

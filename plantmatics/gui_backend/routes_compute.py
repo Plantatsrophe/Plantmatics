@@ -1,0 +1,147 @@
+"""FastAPI routes for hardware autodetection, adaptive compute profiles, benchmark, and job pause/resume."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel
+
+from plantmatics.core.config.compute_profiles import (
+    ComputeUserSettings,
+    estimate_study_resources,
+    load_compute_settings,
+    resolve_compute_plan,
+    run_quick_hardware_benchmark,
+    save_compute_settings,
+)
+from plantmatics.core.runtime.hardware_profiler import (
+    detect_hardware_snapshot,
+    get_live_resource_telemetry,
+)
+
+router = APIRouter(tags=["compute"])
+
+
+class ComputeSettingsUpdate(BaseModel):
+    preset: str = "balanced"
+    cpu_workers: Optional[int] = None
+    onnx_provider: str = "auto"
+    gpu_batch_size: Optional[int] = None
+    auto_oom_backoff: bool = True
+    max_ram_gb: Optional[float] = None
+    warm_r_workers: Optional[int] = None
+    outer_stage_jobs: Optional[int] = None
+    species_jobs: Optional[int] = None
+    background_priority: bool = True
+    throttle_on_battery: bool = True
+    data_root_dir: str = ""
+
+
+class ComputeEstimateRequest(BaseModel):
+    n_vouchers: int = 120
+    modalities: Optional[List[str]] = None
+    preset_override: Optional[str] = None
+
+
+def _resolve_storage_dir(request: Request, settings: ComputeUserSettings) -> Path:
+    if settings.data_root_dir:
+        return Path(settings.data_root_dir).expanduser()
+    ws: Path = request.app.state.workspace_root
+    data_dir = ws / "data"
+    return data_dir if data_dir.exists() else ws
+
+
+@router.get("/api/v2/compute/hardware")
+def api_get_hardware(request: Request, refresh: bool = False) -> Dict[str, Any]:
+    """Return live hardware capabilities, saved user compute preferences, and resolved runtime plan."""
+    settings = load_compute_settings()
+    hw = detect_hardware_snapshot(storage_path=_resolve_storage_dir(request, settings), force_refresh=refresh)
+    plan = resolve_compute_plan(hw, settings)
+    return {
+        "hardware": hw.to_dict(),
+        "settings": settings.to_dict(),
+        "resolved_plan": plan.to_dict(),
+    }
+
+
+@router.get("/api/v2/compute/settings")
+def api_get_compute_settings(request: Request) -> Dict[str, Any]:
+    """Return persisted compute preferences and active resolved runtime bounds."""
+    settings = load_compute_settings()
+    hw = detect_hardware_snapshot(storage_path=_resolve_storage_dir(request, settings))
+    plan = resolve_compute_plan(hw, settings)
+    return {"settings": settings.to_dict(), "resolved_plan": plan.to_dict()}
+
+
+@router.put("/api/v2/compute/settings")
+def api_update_compute_settings(request: Request, body: ComputeSettingsUpdate) -> Dict[str, Any]:
+    """Persist user hardware and parallelization preferences and return clamped runtime plan."""
+    settings = ComputeUserSettings.from_dict(body.model_dump())
+    if settings.data_root_dir:
+        target = Path(settings.data_root_dir).expanduser()
+        if target.exists() and not target.is_dir():
+            raise HTTPException(status_code=422, detail="Data & Cache Storage path must be a directory.")
+    save_compute_settings(settings)
+    hw = detect_hardware_snapshot(storage_path=_resolve_storage_dir(request, settings), force_refresh=False)
+    plan = resolve_compute_plan(hw, settings)
+    return {
+        "hardware": hw.to_dict(),
+        "settings": settings.to_dict(),
+        "resolved_plan": plan.to_dict(),
+    }
+
+
+@router.post("/api/v2/compute/estimate")
+def api_estimate_compute(request: Request, body: ComputeEstimateRequest) -> Dict[str, Any]:
+    """Estimate pre-flight runtime, peak RAM, disk cache footprint, and hardware advisories."""
+    settings = load_compute_settings()
+    if body.preset_override:
+        eff_dict = settings.to_dict()
+        eff_dict["preset"] = body.preset_override
+        settings = ComputeUserSettings.from_dict(eff_dict)
+    hw = detect_hardware_snapshot(storage_path=_resolve_storage_dir(request, settings))
+    plan = resolve_compute_plan(hw, settings)
+    return estimate_study_resources(
+        hw,
+        plan,
+        n_vouchers=body.n_vouchers,
+        modalities=body.modalities,
+    )
+
+
+@router.post("/api/v2/compute/benchmark")
+def api_run_compute_benchmark(request: Request) -> Dict[str, Any]:
+    """Run a lightweight <= 3-second local micro-benchmark for EFA and SQLite WAL throughput."""
+    settings = load_compute_settings()
+    return run_quick_hardware_benchmark(storage_path=_resolve_storage_dir(request, settings))
+
+
+@router.get("/api/v2/compute/telemetry")
+def api_compute_telemetry(request: Request) -> Dict[str, Any]:
+    """Return lightweight live CPU/RAM/power telemetry for the Studio Activity drawer."""
+    settings = load_compute_settings()
+    active_w = request.app.state.jobs.active_worker_count()
+    return get_live_resource_telemetry(
+        storage_path=_resolve_storage_dir(request, settings),
+        active_workers=active_w,
+    )
+
+
+@router.post("/api/v2/jobs/{job_id}/pause")
+def api_pause_job(request: Request, job_id: str) -> Dict[str, Any]:
+    """Cooperatively pause an active pipeline job at the next safe checkpoint boundary."""
+    rec = request.app.state.jobs.pause_job(job_id)
+    if rec is None:
+        raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
+    return rec
+
+
+@router.post("/api/v2/jobs/{job_id}/resume")
+def api_resume_job(request: Request, job_id: str) -> Dict[str, Any]:
+    """Resume a cooperatively paused pipeline job cleanly."""
+    rec = request.app.state.jobs.resume_job(job_id)
+    if rec is None:
+        raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
+    return rec

@@ -58,6 +58,9 @@ interface StudioModalsProps {
   onUndoLast: () => void;
   onStartDownload: (payload: { asset_id: string; title: string; category: string; total_mb: number }) => Promise<void>;
   onPauseDownload: (assetId: string) => Promise<void>;
+  onPauseJob?: () => Promise<void>;
+  onResumeJob?: () => Promise<void>;
+  onComputeSaved?: () => void;
   onStartInstallBatch: (profile: "full" | "core" | "custom", assetIds?: string[]) => Promise<void>;
   onFinishInstallWizard: () => Promise<void>;
   onToast: (msg: string) => void;
@@ -105,6 +108,7 @@ export function StudioModals(p: StudioModalsProps) {
         }}
         onOpenInstallWizard={p.onOpenWizard}
         onConnectionTested={p.onConnectionTested}
+        onComputeSaved={p.onComputeSaved}
         onToast={p.onToast}
       />
       <NewStudyModal open={p.open.newStudy} bauplans={p.bauplans} onCreateStudy={p.onCreateStudy} onClose={() => p.close("newStudy")} />
@@ -122,6 +126,8 @@ export function StudioModals(p: StudioModalsProps) {
         pipelineProgress={p.pipelineProgress}
         onStartDownload={p.onStartDownload}
         onPauseDownload={p.onPauseDownload}
+        onPauseJob={p.onPauseJob}
+        onResumeJob={p.onResumeJob}
         onOpenInstallWizard={p.onOpenWizard}
         onClose={() => p.close("downloads")}
       />

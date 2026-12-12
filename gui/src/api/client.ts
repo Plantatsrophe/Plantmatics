@@ -4,9 +4,14 @@ import type {
   BauplanProfile,
   CommunityPlugin,
   ComposerPlanResponse,
+  ComputeBenchmarkResponse,
+  ComputeEstimateResponse,
+  ComputeHardwareResponse,
+  ComputeUserSettings,
   DownloadAsset,
   GoalRecipe,
   InstallStatusResponse,
+  LiveResourceTelemetry,
   SidecarAuditResult,
   TutorialCohort,
   TutorialSummary,
@@ -170,6 +175,34 @@ export class PlantmaticsApiClient {
 
   cancelJob(jobId: string): Promise<{ job_id: string; status: string }> {
     return this.req(`/api/v2/jobs/${encodeURIComponent(jobId)}/cancel`, { method: "POST", body: "{}" });
+  }
+
+  pauseJob(jobId: string): Promise<{ job_id: string; status: string }> {
+    return this.req(`/api/v2/jobs/${encodeURIComponent(jobId)}/pause`, { method: "POST", body: "{}" });
+  }
+
+  resumeJob(jobId: string): Promise<{ job_id: string; status: string }> {
+    return this.req(`/api/v2/jobs/${encodeURIComponent(jobId)}/resume`, { method: "POST", body: "{}" });
+  }
+
+  getComputeHardware(refresh = false): Promise<ComputeHardwareResponse> {
+    return this.req(`/api/v2/compute/hardware${refresh ? "?refresh=true" : ""}`);
+  }
+
+  updateComputeSettings(payload: ComputeUserSettings): Promise<ComputeHardwareResponse> {
+    return this.req("/api/v2/compute/settings", { method: "PUT", body: JSON.stringify(payload) });
+  }
+
+  estimateCompute(payload: { n_vouchers: number; modalities?: string[]; preset_override?: string }): Promise<ComputeEstimateResponse> {
+    return this.req("/api/v2/compute/estimate", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  runComputeBenchmark(): Promise<ComputeBenchmarkResponse> {
+    return this.req("/api/v2/compute/benchmark", { method: "POST", body: "{}" });
+  }
+
+  getComputeTelemetry(): Promise<LiveResourceTelemetry> {
+    return this.req("/api/v2/compute/telemetry");
   }
 
   listProjects(): Promise<{ studies_root: string; projects: Array<Record<string, unknown>> }> {

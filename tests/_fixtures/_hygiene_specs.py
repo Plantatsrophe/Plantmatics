@@ -360,8 +360,8 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     # Pipeline performance, Warm-R pool, LPT DAG scheduler, & two-tier cache helpers
     ("plantmatics/core/runtime/r_stage_worker.R", 255), ("plantmatics/core/runtime/r_stage_daemon.py", 495),
     ("plantmatics/core/runtime/r_stage_os_transport.py", 295), ("plantmatics/core/db/schema/db_v2_curation_micro_schema.py", 335),
-    ("plantmatics/vision/lm3/onnx_provider_utils.py", 120), ("plantmatics/pipeline/dag/engine_dag_plan.py", 290),
-    ("plantmatics/pipeline/dag/engine_dag_stages.py", 295), ("plantmatics/pipeline/dag/engine_dag.py", 435),
+    ("plantmatics/vision/lm3/onnx_provider_utils.py", 145), ("plantmatics/pipeline/dag/engine_dag_plan.py", 290),
+    ("plantmatics/pipeline/dag/engine_dag_stages.py", 295), ("plantmatics/pipeline/dag/engine_dag.py", 460),
     ("tests/integration/test_cross_platform_dag_and_v2_schema.py", 360),
     # Phase 2 vascular-plant generalization modules (8 Bauplans, micro-organs, global COGs, all-biome pheno, backbones, 4 evo modes)
     ("plantmatics/core/config/bauplan_registry.py", 300), ("plantmatics/core/db/schema/db_v2_bauplan_bench_schema.py", 310),
@@ -399,6 +399,10 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("plantmatics/pipeline/campaigns/step07_phase_c_orchestrator.py", 475), ("tests/step07/test_step07_orphan_swarm_discovery.py", 340),
     ("tools/setup_leafmachine3.sh", 120), ("tools/install_r_packages.R", 200),
     ("plantmatics/core/r_bridge/pm_source.R", 140), ("plantmatics/__init__.py", 40),
+    # Adaptive hardware profiling, cross-OS compute presets, & Studio Compute API
+    ("plantmatics/core/runtime/hardware_probes.py", 330), ("plantmatics/core/runtime/hardware_profiler.py", 240),
+    ("plantmatics/core/config/compute_profiles.py", 455), ("plantmatics/gui_backend/routes_compute.py", 180),
+    ("tests/core/test_hardware_adaptive_compute.py", 310),
 )
 
 EXTRA_500_LINE_BOUNDED_MODULES: Tuple[str, ...] = (

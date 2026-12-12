@@ -78,11 +78,126 @@ export interface AppUpdateStatus {
 
 export interface PipelineProgressState {
   active: boolean;
+  paused?: boolean;
   jobId: string;
   pct: number;
   stageLabel: string;
   completed: boolean;
   steps: Array<{ id: string; label: string; status: "pending" | "running" | "done" }>;
+}
+
+export type ComputePresetId = "eco" | "balanced" | "max_performance" | "custom";
+export type OnnxProviderPref = "auto" | "cuda" | "coreml" | "directml" | "rocm" | "cpu";
+
+export interface HardwareSnapshot {
+  os_name: string;
+  arch: string;
+  cpu_model: string;
+  physical_cores: number;
+  logical_cores: number;
+  effective_cpu_quota: number;
+  is_cgroup_constrained: boolean;
+  total_ram_gib: number;
+  available_ram_gib: number;
+  cgroup_ram_limit_gib: number | null;
+  available_onnx_providers: string[];
+  primary_provider: string;
+  gpu_name: string;
+  gpu_vendor: string;
+  gpu_vram_gib: number;
+  is_unified_memory: boolean;
+  storage_path: string;
+  storage_free_gib: number;
+  storage_total_gib: number;
+  low_storage_warning: boolean;
+  on_battery: boolean | null;
+  power_source_label: string;
+  hardware_tier: string;
+  hardware_tier_label: string;
+  hardware_summary_label: string;
+}
+
+export interface ComputeUserSettings {
+  preset: ComputePresetId;
+  cpu_workers: number | null;
+  onnx_provider: OnnxProviderPref;
+  gpu_batch_size: number | null;
+  auto_oom_backoff: boolean;
+  max_ram_gb: number | null;
+  warm_r_workers: number | null;
+  outer_stage_jobs: number | null;
+  species_jobs: number | null;
+  background_priority: boolean;
+  throttle_on_battery: boolean;
+  data_root_dir: string;
+}
+
+export interface ResolvedComputePlan {
+  requested_preset: ComputePresetId;
+  effective_preset: ComputePresetId;
+  battery_throttled: boolean;
+  cpu_workers: number;
+  recommended_cpu_workers: number;
+  r_parallel_workers: number;
+  r_parallel_backend: string;
+  windows_psock_capped: boolean;
+  onnx_provider: string;
+  gpu_batch_size: number;
+  auto_oom_backoff: boolean;
+  lm3_internal_workers: number;
+  max_ram_gb: number;
+  parceler_min_free_ram_gib: number;
+  parceler_max_inflight: number;
+  parceler_sql_flush_size: number;
+  warm_r_enabled: boolean;
+  warm_r_max_workers: number;
+  warm_r_max_rss_gb: number;
+  outer_stage_jobs: number;
+  species_jobs: number;
+  low_ram_streaming_mode: boolean;
+  background_priority: boolean;
+  data_root_dir: string;
+}
+
+export interface ComputeHardwareResponse {
+  hardware: HardwareSnapshot;
+  settings: ComputeUserSettings;
+  resolved_plan: ResolvedComputePlan;
+}
+
+export interface ComputeEstimateResponse {
+  n_vouchers: number;
+  estimated_minutes: number;
+  estimated_ram_gb: number;
+  estimated_disk_gb: number;
+  effective_preset: ComputePresetId;
+  cpu_workers: number;
+  onnx_provider: string;
+  severity: "ok" | "advisory" | "warning";
+  advisory: string;
+  suggested_action: "none" | "switch_to_eco" | "remote_hpc" | "change_storage";
+}
+
+export interface ComputeBenchmarkResponse {
+  efa_fft_ms: number;
+  sqlite_wal_ms: number;
+  estimated_sheets_per_min: number;
+  score_label: string;
+  hardware_tier: string;
+  primary_provider: string;
+}
+
+export interface LiveResourceTelemetry {
+  cpu_load_pct: number;
+  ram_used_gib: number;
+  ram_total_gib: number;
+  ram_available_gib: number;
+  ram_used_pct: number;
+  active_workers: number;
+  storage_free_gib: number;
+  on_battery: boolean | null;
+  power_source_label: string;
+  timestamp_s: number;
 }
 
 export interface BauplanProfile {

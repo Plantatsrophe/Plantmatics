@@ -26,12 +26,17 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from plantmatics.core.config.compute_profiles import (
+    load_compute_settings,
+    resolve_compute_plan,
+)
 from plantmatics.core.config.config import (
     generate_default_run_id,
     resolve_canonical_run_id,
     resolve_max_workers,
     write_run_metadata,
 )
+from plantmatics.core.runtime.hardware_profiler import apply_process_priority, detect_hardware_snapshot
 from plantmatics.core.db.store.db import (
     ensure_pipeline_run,
     get_db_connection,
@@ -112,6 +117,7 @@ class CrossPlatformDAGEngine:
         bench_traits_csv: str = "",
         custom_overrides: Optional[Mapping[str, Any]] = None,
         cli_args: Optional[Sequence[str]] = None,
+        pause_wait_fn: Optional[Any] = None,
     ) -> None:
         self.workspace_root = Path(workspace_root).resolve()
         raw_rid = str(run_id or os.environ.get("RUN_ID") or generate_default_run_id()).strip()
@@ -126,8 +132,13 @@ class CrossPlatformDAGEngine:
             self.db_path = self.workspace_root / "data" / "plantmatics.sqlite"
         self.start_step = int(start_step)
         self.skip_harvest = bool(skip_harvest or self.start_step >= 2)
-        self.eff_threads = int(threads) if (threads is not None and int(threads) >= 1) else resolve_max_workers()
-        self.gpu_batch_size = gpu_batch_size
+        self.compute_plan = resolve_compute_plan(
+            detect_hardware_snapshot(storage_path=self.workspace_root),
+            load_compute_settings(),
+        )
+        self.eff_threads = int(threads) if (threads is not None and int(threads) >= 1) else self.compute_plan.cpu_workers
+        self.gpu_batch_size = gpu_batch_size if gpu_batch_size is not None else self.compute_plan.gpu_batch_size
+        self.pause_wait_fn = pause_wait_fn
         self.focal_taxon = str(focal_taxon or "").strip()
         self.taxa = tuple(str(t).strip() for t in (taxa or ()) if str(t).strip())
         self.exclude_taxa = tuple(str(t).strip() for t in (exclude_taxa or ()) if str(t).strip())
@@ -142,7 +153,7 @@ class CrossPlatformDAGEngine:
         self.geographic_scope = str(geographic_scope or "eastern_na").strip()
         self.include_western = bool(include_western)
         self.countries = tuple(str(c).strip().upper() for c in (countries or ()) if str(c).strip())
-        self.no_warm_r = bool(no_warm_r or os.environ.get("PLANTMATICS_NO_WARM_R") == "1")
+        self.no_warm_r = bool(no_warm_r or os.environ.get("PLANTMATICS_NO_WARM_R") == "1" or not self.compute_plan.warm_r_enabled)
         self.defer_figures = bool(defer_figures or os.environ.get("PLANTMATICS_DEFER_FIGURES") == "1")
         self.force = bool(force)
         self.resegment = bool(resegment)
@@ -179,6 +190,8 @@ class CrossPlatformDAGEngine:
 
     def _build_base_env(self, warm_r_sock: str = "", worker_threads: Optional[int] = None) -> Dict[str, str]:
         env = os.environ.copy()
+        for k, v in self.compute_plan.to_runtime_env().items():
+            env.setdefault(k, v)
         w_eff = str(max(1, int(worker_threads if worker_threads is not None else self.eff_threads)))
         py_path = env.get("PYTHONPATH", "")
         ws_str = str(self.workspace_root)
@@ -261,8 +274,11 @@ class CrossPlatformDAGEngine:
         own_daemon: Optional[WarmRStageDaemon] = None
         active_sock = ext_sock if is_warm_r_endpoint_active(ext_sock) else ""
         if need_r and not active_sock and not self.no_warm_r and not self.demo:
-            own_daemon = WarmRStageDaemon(workspace_root=self.workspace_root, max_slots=min(4, max(2, len(self.plan.parallel_branches) + 1)))
+            wr_slots = max(1, min(self.compute_plan.warm_r_max_workers, len(self.plan.parallel_branches) + 1))
+            own_daemon = WarmRStageDaemon(workspace_root=self.workspace_root, max_slots=wr_slots, max_rss_gb=self.compute_plan.warm_r_max_rss_gb)
             active_sock = own_daemon.start()
+        if self.compute_plan.background_priority:
+            apply_process_priority(True)
 
         try:
             base_env = self._build_base_env(warm_r_sock=active_sock)
@@ -272,6 +288,8 @@ class CrossPlatformDAGEngine:
             write_run_metadata(run_dir=self.run_dir, run_id=self.run_id, start_time=start_ts, cli_args=self.cli_args)
 
             if 2 in self.plan.active_steps:
+                if callable(self.pause_wait_fn):
+                    self.pause_wait_fn()
                 execute_dag_step(self, 2, base_env, active_sock, timings)
 
             branches = self.plan.parallel_branches
@@ -279,7 +297,8 @@ class CrossPlatformDAGEngine:
                 len(branches) >= 2
                 and self.eff_threads >= 6
                 and not self.demo
-                and int(os.environ.get("PLANTMATICS_OUTER_STAGE_JOBS", "1")) <= 2
+                and self.compute_plan.outer_stage_jobs >= 2
+                and int(os.environ.get("PLANTMATICS_OUTER_STAGE_JOBS", "1")) <= 3
                 and os.environ.get("PLANTMATICS_DISABLE_MODALITY_DAG", "0") != "1"
             )
             if use_parallel_wave:
@@ -289,6 +308,8 @@ class CrossPlatformDAGEngine:
                     br_timings: Dict[str, float] = {}
                     br_env = self._build_base_env(warm_r_sock=active_sock, worker_threads=alloc[branch_steps])
                     for st_i in branch_steps:
+                        if callable(self.pause_wait_fn):
+                            self.pause_wait_fn()
                         execute_dag_step(self, st_i, br_env, active_sock, br_timings)
                     return br_timings
 
@@ -299,9 +320,13 @@ class CrossPlatformDAGEngine:
             else:
                 for br in branches:
                     for st_i in br:
+                        if callable(self.pause_wait_fn):
+                            self.pause_wait_fn()
                         execute_dag_step(self, st_i, base_env, active_sock, timings)
 
             if 7 in self.plan.active_steps:
+                if callable(self.pause_wait_fn):
+                    self.pause_wait_fn()
                 execute_dag_step(self, 7, base_env, active_sock, timings)
 
             end_ts = _utc_now()

@@ -2,9 +2,7 @@ import { useEffect, useState } from "react";
 import {
   Cpu,
   Globe,
-  Link2,
   Lock,
-  PackagePlus,
   Palette,
   RefreshCw,
   ShieldAlert,
@@ -15,6 +13,7 @@ import {
 } from "lucide-react";
 import { apiClient } from "../api/client";
 import { ModalShell } from "./ModalShell";
+import { SettingsComputeTab } from "./SettingsComputeTab";
 import { SettingsUpdatesTab } from "./SettingsUpdatesTab";
 import type {
   AppUpdateStatus,
@@ -50,6 +49,7 @@ interface SettingsModalProps {
   onTestLeakageGuardrail: () => Promise<string>;
   onOpenInstallWizard: () => void;
   onConnectionTested: (ok: boolean) => void;
+  onComputeSaved?: () => void;
   onToast: (msg: string) => void;
 }
 
@@ -70,9 +70,6 @@ export function SettingsModal(props: SettingsModalProps) {
   const [roster, setRoster] = useState<AuthorityRosterEntry[]>([]);
   const [analysisTier, setAnalysisTier] = useState<"preset" | "guided" | "expert">("preset");
   const [leakageNotice, setLeakageNotice] = useState("");
-  const [sshUrl, setSshUrl] = useState(apiClient.getConnection().baseUrl || "");
-  const [sshToken, setSshToken] = useState(apiClient.getConnection().apiToken || "");
-  const [connStatus, setConnStatus] = useState("");
 
   useEffect(() => {
     if (props.open) {
@@ -91,19 +88,6 @@ export function SettingsModal(props: SettingsModalProps) {
     });
     setRoster(res.entries);
     props.onToast(`Bootstrapped ${res.entries.length} specialist tiers for ${res.target_genus}.`);
-  }
-
-  async function verifyConnection() {
-    apiClient.setConnection({ baseUrl: sshUrl.trim(), apiToken: sshToken.trim() || undefined });
-    try {
-      const res = await apiClient.health();
-      setConnStatus(`Connected cleanly (v${res.version})`);
-      props.onConnectionTested(true);
-      props.onToast("Verified compute backend connection.");
-    } catch (err) {
-      setConnStatus(err instanceof Error ? err.message : String(err));
-      props.onConnectionTested(false);
-    }
   }
 
   const tabs: Array<{ id: SettingsTabId; label: string; icon: typeof Palette; hasBadge?: boolean }> = [
@@ -365,36 +349,13 @@ export function SettingsModal(props: SettingsModalProps) {
             )}
 
             {tab === "compute" && (
-              <div style={{ display: "grid", gap: 10 }}>
-                <div className="muted" style={{ fontSize: 12.5 }}>
-                  Run locally on this workstation or attach seamlessly over a forwarded SSH tunnel to a university HPC cluster.
-                </div>
-                <label style={{ display: "grid", gap: 4 }}>
-                  <span className="muted">Compute Engine URL (leave blank for built-in local engine)</span>
-                  <input className="input-ctrl" placeholder="http://127.0.0.1:8765" value={sshUrl} onChange={(e) => setSshUrl(e.target.value)} />
-                </label>
-                <label style={{ display: "grid", gap: 4 }}>
-                  <span className="muted">Session Bearer Token (optional for remote HPC)</span>
-                  <input className="input-ctrl" type="password" value={sshToken} onChange={(e) => setSshToken(e.target.value)} />
-                </label>
-                <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                  <button type="button" className="btn btn-primary" onClick={() => void verifyConnection()}>
-                    <Link2 size={14} /> Verify Compute Connection
-                  </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    data-testid="settings-open-wizard-btn"
-                    onClick={() => {
-                      props.onClose();
-                      props.onOpenInstallWizard();
-                    }}
-                  >
-                    <PackagePlus size={14} /> Re-run Model & Data Pack Installer
-                  </button>
-                  {connStatus && <span className="muted">{connStatus}</span>}
-                </div>
-              </div>
+              <SettingsComputeTab
+                onClose={props.onClose}
+                onOpenInstallWizard={props.onOpenInstallWizard}
+                onConnectionTested={props.onConnectionTested}
+                onComputeSaved={() => props.onComputeSaved?.()}
+                onToast={props.onToast}
+              />
             )}
 
             {tab === "updates" && (

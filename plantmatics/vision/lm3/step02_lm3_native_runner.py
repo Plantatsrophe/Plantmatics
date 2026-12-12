@@ -259,7 +259,9 @@ def write_plantmatics_lm3_settings_yaml(
     eff_vram = int(vram_per_worker_mb) if (vram_per_worker_mb is not None and int(vram_per_worker_mb) > 0) else (int(env_vram) if env_vram.isdigit() and int(env_vram) > 0 else None)
     if eff_vram is not None:
         comp.setdefault("vram", {})["per_worker_mb"] = eff_vram
-    eff_t = max(1, min(int(threads), 32)) if (threads is not None and int(threads) > 0) else resolve_max_workers(cap=32)
+    env_lm3_w = os.environ.get("PLANTMATICS_LM3_WORKERS", "").strip()
+    lm3_cap = max(1, min(int(env_lm3_w), 32)) if env_lm3_w.isdigit() and int(env_lm3_w) > 0 else 32
+    eff_t = max(1, min(int(threads), lm3_cap)) if (threads is not None and int(threads) > 0) else resolve_max_workers(cap=lm3_cap)
     comp.setdefault("workers", {})["default"] = eff_t
 
     mods = cfg.setdefault("modules", {})

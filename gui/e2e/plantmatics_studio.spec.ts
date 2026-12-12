@@ -382,4 +382,50 @@ test.describe.serial("Plantmatics 2.0 App-Store Studio E2E", () => {
     await page.getByTestId("reveal-exports-btn").click();
     await expect(page.getByTestId("studio-toast")).toContainText("Exports folder ready");
   });
+
+  test("autodetects local hardware, runs Quick Benchmark, persists Compute parallelization presets, and shows live Activity telemetry", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("plantmatics_wizard_done_v2", "1"));
+    await page.goto("/");
+    await expect(page.getByTestId("backend-status-pill")).toHaveText("Ready");
+
+    // Open Settings -> Compute & HPC and verify hardware autodetection cards
+    await page.getByTestId("open-settings-btn").click();
+    await page.getByTestId("settings-tab-compute").click();
+    await expect(page.getByTestId("compute-hardware-card")).toBeVisible();
+    await expect(page.getByTestId("compute-resolved-summary")).toContainText("threads");
+
+    // Run 3-second Quick Benchmark
+    await page.getByTestId("compute-benchmark-btn").click();
+    await expect(page.getByTestId("compute-benchmark-result")).toContainText("sheets/min");
+
+    // Switch to Eco preset, then customize threads + accelerator inside Advanced Hardware drawer
+    await page.getByTestId("compute-preset-eco").click();
+    await page.getByTestId("compute-provider-select").selectOption("cpu");
+    await page.getByTestId("compute-advanced-toggle").click();
+    await expect(page.getByTestId("compute-advanced-drawer")).toBeVisible();
+    await page.getByTestId("compute-batch-select").selectOption("4");
+    await page.getByTestId("compute-warmr-select").selectOption("0");
+    await page.getByTestId("compute-save-btn").click();
+    await expect(page.getByTestId("compute-resolved-summary")).toContainText("Batch 4");
+    await expect(page.getByTestId("compute-resolved-summary")).toContainText("Low-RAM Cold-R");
+    await page.getByTestId("close-settings-btn").click();
+
+    // Reload and verify persisted Compute settings survive reload + update Composer pre-flight estimate
+    await page.reload();
+    await expect(page.getByTestId("backend-status-pill")).toHaveText("Ready");
+    await page.getByTestId("nav-composer").click();
+    await expect(page.getByTestId("composer-compute-estimate")).toContainText("CPU");
+
+    // Verify live Activity telemetry meter inside Downloads & Activity modal
+    await page.getByTestId("open-downloads-btn").click();
+    await expect(page.getByTestId("activity-telemetry-meter")).toContainText("RAM");
+    await page.getByTestId("close-downloads-btn").click();
+
+    // Reset back to Balanced preset cleanly
+    await page.getByTestId("open-settings-btn").click();
+    await page.getByTestId("settings-tab-compute").click();
+    await page.getByTestId("compute-preset-balanced").click();
+    await page.getByTestId("compute-provider-select").selectOption("auto");
+    await page.getByTestId("close-settings-btn").click();
+  });
 });

@@ -8,7 +8,11 @@ while honoring `PLANTMATICS_ONNX_PROVIDER` overrides and fork-worker thread caps
 from __future__ import annotations
 
 import os
-from typing import Any, List, Optional, Sequence, Set
+from typing import Any, Callable, List, Optional, Sequence, Set, TypeVar
+
+_T = TypeVar("_T")
+_R = TypeVar("_R")
+_OOM_MARKERS = ("out of memory", "cuda_error_out_of_memory", "bfcarena", "alloc failed", "e_outofmemory", "dxgi_error_device", "mps", "memory limit")
 
 
 _PROVIDER_ALIASES = {
@@ -74,3 +78,48 @@ def build_onnx_session_options(ort_module: Any, default_intra_threads: int = 4) 
     opts.intra_op_num_threads = 1 if in_worker else max(1, int(default_intra_threads))
     opts.inter_op_num_threads = 1
     return opts
+
+
+def is_onnx_oom_error(exc: BaseException) -> bool:
+    """Return True when an exception indicates GPU/accelerator VRAM exhaustion or device reset."""
+    if isinstance(exc, MemoryError):
+        return True
+    msg = str(exc).lower()
+    return any(tok in msg for tok in _OOM_MARKERS)
+
+
+def run_onnx_with_oom_backoff(
+    items: Sequence[_T],
+    run_batch_fn: Callable[[Sequence[_T], bool], Sequence[_R]],
+    *,
+    initial_batch_size: int = 16,
+    allow_backoff: Optional[bool] = None,
+    on_fallback: Optional[Callable[[str], None]] = None,
+) -> List[_R]:
+    """Execute batched ONNX inference with automatic batch-halving and CPU fallback on VRAM OOM."""
+    if not items:
+        return []
+    backoff_on = (os.environ.get("PLANTMATICS_AUTO_OOM_BACKOFF", "1").strip() != "0") if allow_backoff is None else bool(allow_backoff)
+    bs = max(1, int(initial_batch_size))
+    force_cpu = False
+    out: List[_R] = []
+    idx = 0
+    while idx < len(items):
+        chunk = items[idx : idx + bs]
+        try:
+            out.extend(run_batch_fn(chunk, force_cpu))
+            idx += len(chunk)
+        except Exception as exc:
+            if not backoff_on or not is_onnx_oom_error(exc):
+                raise
+            if bs > 1:
+                bs = max(1, bs // 2)
+                if on_fallback:
+                    on_fallback(f"Reduced vision batch size to {bs} after GPU memory pressure.")
+            elif not force_cpu:
+                force_cpu = True
+                if on_fallback:
+                    on_fallback("Switched vision batch to CPUExecutionProvider after GPU OOM at batch size 1.")
+            else:
+                raise
+    return out

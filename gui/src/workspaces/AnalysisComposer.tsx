@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, ArrowRight, CheckCircle2, Lock, Play, Settings, ShieldAlert, Square, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, CheckCircle2, Cpu, Lock, Play, Settings, ShieldAlert, Square, X } from "lucide-react";
 import { apiClient } from "../api/client";
 import { GlossaryTip } from "../components/GlossaryTip";
 import { tr } from "../i18n/translations";
 import type {
   ComposerPlanResponse,
+  ComputeEstimateResponse,
   GoalRecipe,
   LocaleCode,
   PipelineProgressState,
@@ -23,6 +24,7 @@ interface AnalysisComposerProps {
   benchCsv: string;
   voucherCount: number;
   misidCount: number;
+  computeRevision?: number;
   pipelineProgress: PipelineProgressState;
   onChangeModalities: (mods: string[]) => void;
   onChangeBenchCsv: (val: string) => void;
@@ -30,6 +32,7 @@ interface AnalysisComposerProps {
   onCancelJob: () => Promise<void>;
   onNavigateWorkspace: (ws: WorkspaceId) => void;
   onOpenAnalysisSettings: () => void;
+  onOpenComputeSettings?: () => void;
 }
 
 interface StageSpec {
@@ -56,6 +59,27 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
   const [baitKit, setBaitKit] = useState<"angiosperms353" | "goflag451" | "radseq_vcf">("angiosperms353");
   const [customGeoTiff, setCustomGeoTiff] = useState<string>("");
   const [elapsedSec, setElapsedSec] = useState<number>(0);
+  const [estimate, setEstimate] = useState<ComputeEstimateResponse | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    apiClient
+      .estimateCompute({ n_vouchers: Math.max(15, props.voucherCount || 15), modalities: props.modalities })
+      .then((res) => { if (active) setEstimate(res); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [props.voucherCount, props.modalities.join(","), props.computeRevision]);
+
+  async function switchToEcoMode() {
+    try {
+      const cur = await apiClient.getComputeHardware(false);
+      await apiClient.updateComputeSettings({ ...cur.settings, preset: "eco", cpu_workers: null, gpu_batch_size: null, max_ram_gb: null, warm_r_workers: null, outer_stage_jobs: null, species_jobs: null });
+      const nextEst = await apiClient.estimateCompute({ n_vouchers: Math.max(15, props.voucherCount || 15), modalities: props.modalities });
+      setEstimate(nextEst);
+    } catch {
+      // ignore if offline
+    }
+  }
 
   useEffect(() => {
     if (!props.pipelineProgress.active) return;
@@ -351,6 +375,39 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
             <span className="mono-num muted" style={{ fontSize: 12 }}>
               {plan.independent_evidence_count} active streams
             </span>
+          </div>
+        )}
+
+        {estimate && (
+          <div
+            data-testid="composer-compute-estimate"
+            className={estimate.severity === "ok" ? "panel-card" : "guardrail-banner warn"}
+            style={
+              estimate.severity === "ok"
+                ? { padding: "8px 12px", marginBottom: 12, background: "var(--bg-canvas)", boxShadow: "none", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", fontSize: 12 }
+                : { marginBottom: 12, fontSize: 12 }
+            }
+          >
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
+              <Cpu size={14} color={estimate.severity === "ok" ? "var(--accent-botanical)" : "var(--stream-caution)"} />
+              <strong style={{ textTransform: "capitalize" }}>{estimate.effective_preset.replace("_", " ")} Profile</strong>
+              <span className="mono-num muted">
+                • {estimate.cpu_workers} threads • Est. ~{estimate.estimated_minutes} min • ~{estimate.estimated_ram_gb} GB RAM ({estimate.onnx_provider.replace("ExecutionProvider", "")})
+              </span>
+              {estimate.advisory && <span style={{ marginLeft: 4 }}>{estimate.advisory}</span>}
+            </span>
+            <div style={{ display: "flex", gap: 6 }}>
+              {estimate.suggested_action === "switch_to_eco" && (
+                <button type="button" className="btn" style={{ padding: "3px 9px", fontSize: 11.5 }} data-testid="composer-switch-eco-btn" onClick={() => void switchToEcoMode()}>
+                  Switch to Eco
+                </button>
+              )}
+              {props.onOpenComputeSettings && (
+                <button type="button" className="btn btn-ghost" style={{ padding: "3px 8px", fontSize: 11.5 }} data-testid="composer-compute-settings-btn" onClick={props.onOpenComputeSettings}>
+                  <Settings size={12} /> Hardware
+                </button>
+              )}
+            </div>
           </div>
         )}
 

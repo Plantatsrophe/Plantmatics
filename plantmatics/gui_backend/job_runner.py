@@ -33,6 +33,7 @@ class JobManager:
         self._lock = threading.RLock()
         self._jobs: Dict[str, Dict[str, Any]] = {}
         self._events: Dict[str, List[Dict[str, Any]]] = {}
+        self._pause_events: Dict[str, threading.Event] = {}
         self._subscribers: Dict[str, Set[tuple[asyncio.AbstractEventLoop, asyncio.Queue[Dict[str, Any]]]]] = {}
 
     def _emit(self, job_id: str, event: Dict[str, Any]) -> None:
@@ -64,6 +65,7 @@ class JobManager:
             demo=bool(params.get("demo", False)),
             defer_figures=bool(params.get("defer_figures", False)),
             custom_overrides=params.get("custom_overrides"),
+            pause_wait_fn=params.get("_pause_wait_fn"),
         )
         dry_run = bool(params.get("dry_run", False))
         emit_fn({
@@ -87,21 +89,27 @@ class JobManager:
             "result": None,
             "error": None,
         }
+        pause_ev = threading.Event()
+        pause_ev.set()
         with self._lock:
             self._jobs[job_id] = record
             self._events[job_id] = []
+            self._pause_events[job_id] = pause_ev
 
         def _worker() -> None:
             with self._lock:
                 self._jobs[job_id]["status"] = "running"
             self._emit(job_id, {"type": "status", "status": "running", "progress_pct": 5})
             try:
-                runner = self._executor_fn or self._default_execute
-                res = runner(job_params, lambda ev: self._emit(job_id, ev))
+                if self._executor_fn is not None:
+                    res = self._executor_fn(job_params, lambda ev: self._emit(job_id, ev))
+                else:
+                    res = self._default_execute({**job_params, "_pause_wait_fn": pause_ev.wait}, lambda ev: self._emit(job_id, ev))
                 with self._lock:
-                    self._jobs[job_id]["status"] = "completed"
-                    self._jobs[job_id]["result"] = res
-                    self._jobs[job_id]["finished_at_utc"] = _utc_now()
+                    if self._jobs[job_id]["status"] != "cancelled":
+                        self._jobs[job_id]["status"] = "completed"
+                        self._jobs[job_id]["result"] = res
+                        self._jobs[job_id]["finished_at_utc"] = _utc_now()
                 self._emit(job_id, {"type": "completed", "status": "completed", "progress_pct": 100, "result": res})
             except Exception as exc:
                 err_txt = f"{exc}\n{traceback.format_exc(limit=4)}"
@@ -110,6 +118,8 @@ class JobManager:
                     self._jobs[job_id]["error"] = str(exc)
                     self._jobs[job_id]["finished_at_utc"] = _utc_now()
                 self._emit(job_id, {"type": "failed", "status": "failed", "error": err_txt})
+            finally:
+                pause_ev.set()
 
         t = threading.Thread(target=_worker, name=f"pm_job_{job_id}", daemon=True)
         t.start()
@@ -128,14 +138,50 @@ class JobManager:
         with self._lock:
             return [dict(r) for r in self._jobs.values()]
 
+    def pause_job(self, job_id: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            rec = self._jobs.get(job_id)
+            ev = self._pause_events.get(job_id)
+            if rec is None:
+                return None
+            if rec["status"] == "running" and ev is not None:
+                ev.clear()
+                rec["status"] = "paused"
+        self._emit(job_id, {"type": "status", "status": "paused", "message": "Paused cleanly at checkpoint."})
+        return self.get_job(job_id)
+
+    def resume_job(self, job_id: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            rec = self._jobs.get(job_id)
+            ev = self._pause_events.get(job_id)
+            if rec is None:
+                return None
+            if rec["status"] == "paused" and ev is not None:
+                rec["status"] = "running"
+                ev.set()
+        self._emit(job_id, {"type": "status", "status": "running", "message": "Resumed pipeline job."})
+        return self.get_job(job_id)
+
+    def active_worker_count(self) -> int:
+        with self._lock:
+            total = 0
+            for rec in self._jobs.values():
+                if rec.get("status") == "running":
+                    t_val = rec.get("params", {}).get("threads")
+                    total += int(t_val) if t_val else 4
+            return total
+
     def cancel_job(self, job_id: str) -> Optional[Dict[str, Any]]:
         with self._lock:
             rec = self._jobs.get(job_id)
+            ev = self._pause_events.get(job_id)
             if rec is None:
                 return None
-            if rec["status"] in {"queued", "running"}:
+            if rec["status"] in {"queued", "running", "paused"}:
                 rec["status"] = "cancelled"
                 rec["finished_at_utc"] = _utc_now()
+            if ev is not None:
+                ev.set()
         self._emit(job_id, {"type": "failed", "status": "cancelled", "error": "Analysis job cancelled by user."})
         return self.get_job(job_id)
 

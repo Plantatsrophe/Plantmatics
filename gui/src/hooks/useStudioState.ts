@@ -102,7 +102,23 @@ export function usePipelineRunner(showToast: (msg: string, undoable?: boolean) =
     showToast("Cancelled running analysis job.");
   }, [pipelineProgress.jobId, showToast]);
 
-  return { pipelineProgress, launchJob, cancelActiveJob };
+  const pauseActiveJob = useCallback(async () => {
+    const jobId = pipelineProgress.jobId;
+    if (!jobId) return;
+    await apiClient.pauseJob(jobId).catch(() => undefined);
+    setPipelineProgress((prev) => ({ ...prev, paused: true, stageLabel: "Paused cleanly at checkpoint." }));
+    showToast("Paused analysis job at safe checkpoint.");
+  }, [pipelineProgress.jobId, showToast]);
+
+  const resumeActiveJob = useCallback(async () => {
+    const jobId = pipelineProgress.jobId;
+    if (!jobId) return;
+    await apiClient.resumeJob(jobId).catch(() => undefined);
+    setPipelineProgress((prev) => ({ ...prev, paused: false, stageLabel: "Resuming analysis stages..." }));
+    showToast("Resumed analysis job.");
+  }, [pipelineProgress.jobId, showToast]);
+
+  return { pipelineProgress, launchJob, cancelActiveJob, pauseActiveJob, resumeActiveJob };
 }
 
 export function useStudioUndoAndProjects(showToast: (msg: string, undoable?: boolean) => void) {

@@ -226,7 +226,16 @@ def resolve_max_workers(
     if resolved is None:
         resolved = resolve_cpu_threads(None, cfg=cfg, default=default)
     if resolved is None:
-        resolved = os.cpu_count() or 1
+        slurm_raw = os.environ.get("SLURM_CPUS_PER_TASK", "").strip()
+        if slurm_raw.isdigit() and int(slurm_raw) >= 1:
+            resolved = int(slurm_raw)
+        elif hasattr(os, "sched_getaffinity"):
+            try:
+                resolved = len(os.sched_getaffinity(0)) or (os.cpu_count() or 1)  # type: ignore[attr-defined]
+            except OSError:
+                resolved = os.cpu_count() or 1
+        else:
+            resolved = os.cpu_count() or 1
     out = max(1, int(resolved))
     if cap is not None and int(cap) >= 1:
         out = min(out, int(cap))

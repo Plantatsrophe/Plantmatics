@@ -19,6 +19,7 @@ from plantmatics.core.config.config import PROJECT_ROOT
 from plantmatics.core.db.store.db import fetch_run_scoped_master_view_rows, get_db_connection
 from plantmatics.core.config.version import PLANTMATICS_VERSION
 from plantmatics.gui_backend.job_runner import JobManager
+from plantmatics.gui_backend.routes_compute import router as compute_router
 from plantmatics.gui_backend.routes_curation_export import router as curation_export_router
 from plantmatics.gui_backend.routes_projects import router as projects_router
 from plantmatics.gui_backend.routes_studio_tutorials import router as studio_tutorials_router
@@ -247,6 +248,7 @@ def create_plantmatics_app(
         finally:
             app.state.jobs.unsubscribe(job_id, loop, queue)
 
+    app.include_router(compute_router)
     app.include_router(curation_export_router)
     app.include_router(projects_router)
     app.include_router(studio_tutorials_router)
