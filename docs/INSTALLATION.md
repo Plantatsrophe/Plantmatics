@@ -23,7 +23,7 @@ Click your computer type below and follow the numbered steps.
 
 ### Windows (`Windows 10` or `Windows 11`)
 
-*Need at least `16 GB` of memory (`32 GB` recommended for large studies) and `20 GB` of free disk space.*
+*Need at least `8 GB` of memory (`32 GB` recommended for large studies) and `20 GB` of free disk space.*
 
 1. Go to the **[Plantmatics Releases Page](https://github.com/Plantatsrophe/Plantmatics/releases)** and click **`Plantmatics.Studio_..._x64_en-US.msi`** (or the `.exe` installer).
 2. Wait for the download to finish, then open your **Downloads** folder and **double-click** the file you just downloaded.
@@ -35,7 +35,7 @@ Click your computer type below and follow the numbered steps.
 
 ### Mac (`macOS 14 Sonoma` or newer)
 
-*Need at least `16 GB` of memory (`32 GB` recommended for large studies) and `20 GB` of free disk space.*
+*Need at least `8 GB` of memory (`32 GB` recommended for large studies) and `20 GB` of free disk space.*
 
 1. **Check which chip your Mac uses:** Click the **Apple logo (``)** in the top-left corner of your screen and click **About This Mac**.
    * If you see **Apple M1, M2, M3, or M4**, choose the **`aarch64.dmg`** (Apple Silicon) download.
@@ -49,7 +49,7 @@ Click your computer type below and follow the numbered steps.
 
 ### Linux (`Ubuntu`, `Linux Mint`, `Pop!_OS`, `Fedora`)
 
-*Works on any modern `64-bit` Linux desktop with `16 GB` of memory and `20 GB` of free disk space.*
+*Works on any modern `64-bit` Linux desktop with at least `8 GB` of memory and `20 GB` of free disk space.*
 
 #### Option 1: Software Installer (Easiest for Ubuntu / Linux Mint / Pop!_OS)
 1. Go to the **[Plantmatics Releases Page](https://github.com/Plantatsrophe/Plantmatics/releases)** and click the **`.deb`** file (`plantmatics-studio_..._amd64.deb`).
@@ -73,7 +73,7 @@ The very first time you open **Plantmatics Studio** (using the Standard Installe
 
 ![Plantmatics 2.0 Setup and Model Installer showing Full Complete Install pre-selected](readme_assets/gui_install_wizard.png)
 
-1. Notice your computer's graphics card or processor is detected automatically in the top-right badge (Plantmatics runs on NVIDIA GPUs, Apple Silicon, AMD/Intel Windows GPUs, or standard CPUs automatically).
+1. Notice your computer's graphics card or processor is detected automatically in the top-right badge (Plantmatics runs on dedicated or unified GPUs as well as standard CPUs automatically).
 2. **Full Complete Install** is already selected for you by default. It includes all `8` plant-vision models, organ sidecars, and global map/soil packs (`~683 MB`).
 3. Click the green **Install Everything** button and watch the progress bars fill to `100%`. If your internet cuts out halfway through, just click **Install Everything** again and it will pick up right where it left off.
 4. When you see the green **"All Vision Models & Data Packs Installed"** screen, click **Enter Plantmatics Studio**.
@@ -109,7 +109,7 @@ You never need to manually hunt for new installers when a new version comes out:
 | Question | Simple Answer |
 | :--- | :--- |
 | **Do I need to install Python, R, or Git first?** | **No.** The desktop installer includes its own private Python, R, and mapping engine so it never touches or breaks anything else on your computer. |
-| **Will Plantmatics work on a regular laptop without a fancy graphics card?** | **Yes.** Plantmatics detects your hardware automatically. If your laptop has no dedicated GPU, it runs smoothly on your normal processor (just slightly slower on huge multi-thousand-sheet folders). |
+| **Will Plantmatics work on a regular laptop without a fancy graphics card?** | **Yes.** Plantmatics detects your hardware automatically and adapts to `8 GB` laptops or CPU-only machines in Low-RAM mode. You can switch between **Eco**, **Balanced**, **Max Speed**, or **Custom** presets anytime under **Settings -> Compute & Performance**. |
 | **What if my internet drops while downloading the AI vision models?** | **No problem.** Downloads are resumable and checksum-verified. Re-open **Downloads** from the left sidebar (or click **Model Installer** on the Welcome Hub) and resume without losing progress. |
 | **Where do my studies, annotations, and exported keys get saved?** | Everything stays privately on your own computer inside your chosen study folder. You can open your exported files anytime by clicking **Reveal Exports Folder** inside **Publication & Reader**. |
 | **Can I use Plantmatics in Spanish, Portuguese, or French?** | **Yes.** Click the **Gear icon (`⚙`)** -> **Appearance** -> choose English, Español, Português, or Français from the **Language** menu. |

@@ -86,14 +86,16 @@ Open **Plantmatics Studio**, click the **Gear icon (`⚙`)**, choose **Updates**
 
 ### Hardware Requirements
 
-Plantmatics detects your hardware automatically. It runs smoothly on regular laptops without a dedicated graphics card (falling back to your CPU) and scales up on GPU workstations for large monographs:
+Plantmatics detects your local hardware automatically and defaults to a **Balanced** profile. Inside **Settings -> Compute & Performance**, you can switch presets (**Eco**, **Balanced**, **Max Speed**, or **Custom**) to adjust thread and memory ceilings or point cache storage to an external drive. Internet access is optional after installation (none required for the Offline Complete Installer).
 
-| Component | Standard Laptop (Tutorials & Focal Studies) | Recommended Workstation (`1,000 to 5,000` Sheets) | Large Monograph Server (`10,000+` Sheets) |
+| Component | Minimum Requirements | Recommended Requirements | Optimum Requirements |
 | :--- | :--- | :--- | :--- |
-| **Operating System** | Windows `10/11`, macOS `14+`, or Linux | Windows `11`, macOS `14+` (Apple Pro/Max), or Ubuntu LTS | Native Linux Ubuntu `22.04`/`24.04` LTS |
-| **Memory (RAM)** | `16 GB` | `32` to `64 GB` | `128` to `256 GB` |
-| **Free Storage** | `20` to `60 GB` SSD | `150 GB` NVMe SSD | `300` to `500+ GB` NVMe SSD |
-| **Graphics Card** | Optional (CPU, Apple Silicon, DirectML, or NVIDIA) | NVIDIA `12` to `16 GB` VRAM or Apple Silicon | NVIDIA `16` to `48 GB` VRAM |
+| **Operating System** | Windows `10/11`, macOS `14+`, or Linux (`64-bit`) | Windows `10/11`, macOS `14+`, or Linux (`64-bit`) | Windows `10/11`, macOS `14+`, or Linux (`64-bit`) |
+| **Processor (CPU)** | `4-core` `64-bit` CPU | `8` to `16-core` `64-bit` CPU | `32+ core` `64-bit` CPU |
+| **Memory (RAM)** | `8 GB` | `32` to `64 GB` | `128` to `256 GB` |
+| **Free Storage** | `20 GB` | `150 GB` | `500+ GB` |
+| **Graphics Card** | Optional (CPU-only supported) | `8` to `16 GB` VRAM (dedicated or unified GPU) | `24+ GB` VRAM (dedicated or unified GPU) |
+| **Typical Study Scale** | Tutorials and focal studies (up to `~500` sheets) | Species complexes and revisions (`1,000` to `5,000` sheets) | Genus-wide monographs (`10,000+` sheets) |
 
 ---
 
