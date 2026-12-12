@@ -562,6 +562,7 @@ gui/src-tauri/gen/
 !gui/public/tutorial_assets/
 !gui/public/tutorial_assets/*.webp
 !gui/public/tutorial_assets/*.json
+!gui/src-tauri/icons/
 !gui/src-tauri/icons/*.png
 !gui/src-tauri/icons/*.ico
 !gui/src-tauri/icons/*.icns
