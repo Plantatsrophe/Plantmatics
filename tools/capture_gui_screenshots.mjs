@@ -105,6 +105,15 @@ async function main() {
       viewport: { width: 1440, height: 900 },
       deviceScaleFactor: 2,
     });
+    // 0. First-Launch Setup & Model Installer (Full Complete Install default)
+    const wizardPage = await context.newPage();
+    await wizardPage.goto("http://127.0.0.1:4173/", { waitUntil: "networkidle" });
+    await wizardPage.getByTestId("install-wizard-modal").waitFor({ state: "visible" });
+    await wizardPage.waitForTimeout(350);
+    await wizardPage.screenshot({ path: path.join(OUT_DIR, "gui_install_wizard.png") });
+    await wizardPage.close();
+    console.log("Captured gui_install_wizard.png");
+
     const page = await context.newPage();
     await page.addInitScript(() => localStorage.setItem("plantmatics_wizard_done_v2", "1"));
 

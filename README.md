@@ -15,8 +15,8 @@
   <a href="#plantmatics-studio-desktop-app">Desktop Studio</a> ·
   <a href="#universal-vascular-plant-architecture-8-bauplans">8 Bauplans</a> ·
   <a href="#overview-and-system-architecture">Architecture</a> ·
-  <a href="#installation-desktop-app-and-developer-cli">Install</a> ·
-  <a href="#quick-start-workflows">Quick Start</a> ·
+  <a href="#installation-point-and-click-setup">Install</a> ·
+  <a href="#quick-start-your-first-study-in-5-minutes">Quick Start</a> ·
   <a href="#in-depth-the-seven-pipeline-stages">Steps 01 to 07</a> ·
   <a href="#multi-stage-campaigns-fsus-keys-and-cross-genus-adaptation">Monograph &amp; Keys</a> ·
   <a href="#external-biodiversity-pedological-and-cytotaxonomic-data-sources">Geospatial Layers</a> ·
@@ -43,16 +43,17 @@
   - [Three Architectural Pillars](#three-architectural-pillars)
   - [End-to-End Pipeline Topology](#end-to-end-pipeline-topology)
   - [Seven-Stage Pipeline Summary Matrix](#seven-stage-pipeline-summary-matrix)
-- [Installation: Desktop App and Developer CLI](#installation-desktop-app-and-developer-cli)
-  - [Option A: Standalone Desktop Installers (Windows, macOS, Linux, Air-Gapped, HPC)](#option-a-standalone-desktop-installers-windows-macos-linux-air-gapped-hpc)
-  - [Option B: Source Installation (`pip install -e .` and Dual Virtualenv CLI)](#option-b-source-installation-pip-install--e--and-dual-virtualenv-cli)
-  - [Hardware and System Requirements](#hardware-and-system-requirements)
-  - [Troubleshooting](#troubleshooting)
-- [Quick-Start Workflows](#quick-start-workflows)
-  - [1. Launch Plantmatics Studio or Run a Hermetic Demo](#1-launch-plantmatics-studio-or-run-a-hermetic-demo)
-  - [2. Cross-Platform Pure-Python DAG Runs (`plantmatics run-dag`)](#2-cross-platform-pure-python-dag-runs-plantmatics-run-dag)
-  - [3. Six-Stage Focal Complex, Genus Monograph, and Novel Taxa Campaigns](#3-six-stage-focal-complex-genus-monograph-and-novel-taxa-campaigns)
-  - [4. Public Genomics/Cytology Provisioning, CPU Rescoring, and Purges](#4-public-genomicscytology-provisioning-cpu-rescoring-and-purges)
+- [Installation: Point-and-Click Setup](#installation-point-and-click-setup)
+  - [Windows (`Windows 10` and `11`)](#windows-windows-10-and-11)
+  - [Mac (`macOS 14+`)](#mac-macos-14)
+  - [Linux (`Ubuntu`, `Linux Mint`, `Pop!_OS`, `Fedora`)](#linux-ubuntu-linux-mint-pop_os-fedora)
+  - [First-Time Setup Inside the App (`1` Click)](#first-time-setup-inside-the-app-1-click)
+  - [Keeping Plantmatics Up to Date](#keeping-plantmatics-up-to-date)
+  - [Hardware Requirements](#hardware-requirements)
+  - [Developer Source, CLI, and HPC Setup](#developer-source-cli-and-hpc-setup)
+- [Quick Start: Your First Study in 5 Minutes](#quick-start-your-first-study-in-5-minutes)
+  - [Point-and-Click Workflow Inside Plantmatics Studio](#point-and-click-workflow-inside-plantmatics-studio)
+  - [Optional: Command-Line and Batch Workflows](#optional-command-line-and-batch-workflows)
   - [Where Results Land](#where-results-land)
 - [In-Depth: The Seven Pipeline Stages](#in-depth-the-seven-pipeline-stages)
   1. [Step 01: Specimen Harvesting, Coordinate Quarantine, and Authority Stratification](#1-step-01-specimen-harvesting-coordinate-quarantine-and-authority-stratification)
@@ -200,31 +201,76 @@ Click any stage title to jump straight to its full mathematical and visual speci
 
 ---
 
-## Installation: Desktop App and Developer CLI
+## Installation: Point-and-Click Setup
 
-### Option A: Standalone Desktop Installers (Windows, macOS, Linux, Air-Gapped, HPC)
+**No coding, no terminal, and no Python or R setup required.** You install **Plantmatics Studio** the same way you install any everyday desktop app. Everything needed to run analyses comes bundled inside the installer (for offline museum workstations and extra FAQ answers, see the full step-by-step guide in [`docs/INSTALLATION.md`](docs/INSTALLATION.md)).
 
-Most botanists and herbarium curators should install the standalone **Plantmatics Studio** desktop package rather than compiling GDAL or R from source. Every release ships in two flavors with SHA-256 checksum verification and built-in delta updates under **Settings -> Updates** (full cross-OS guide in [`docs/INSTALLATION.md`](docs/INSTALLATION.md), maintainer signing and release push workflow in [`docs/PACKAGING_AND_RELEASE.md`](docs/PACKAGING_AND_RELEASE.md)):
+> [!TIP]
+> **Which download should I pick?** On the **[Plantmatics Releases Page](https://github.com/Plantatsrophe/Plantmatics/releases)**, choose the **Standard Installer (`~450 MB`)** if your computer has internet access, or choose the **Offline Complete Installer (`~2.5 GB`, filename contains `offline`)** if you are setting up a museum computer with no internet connection.
 
-| Platform / Deployment | Recommended Install Path | Flavor A (Fast Core, `~450 MB`) vs. Flavor B (Air-Gapped Offline, `~2.5 GB`) |
-| :--- | :--- | :--- |
-| **Windows 10 / 11 (`x86_64`)** | Signed `.msi` / `.exe` from GitHub Releases or `winget install --id UNC.Plantmatics --exact` | Native NTFS support; auto-detects NVIDIA CUDA or DirectML GPU (`DmlExecutionProvider`) with CPU fallback. |
-| **macOS `14+` (`arm64` / `x86_64`)** | Notarized `.dmg` from GitHub Releases or `brew install --cask packaging/homebrew/plantmatics.rb` | Native Apple Silicon Core ML Neural Engine (`CoreMLExecutionProvider`) with automatic multi-core fallback. |
-| **Linux (`x86_64` / `aarch64`)** | `.deb` (`sudo apt install ./plantmatics-studio_*.deb`), `.rpm`, portable `.AppImage`, or Flatpak | Native X11/Wayland WebKitGTK shell; automatic NVIDIA CUDA detection (`>= 525.60`) with CPU fallback. |
-| **Air-Gapped Museums** | Transfer Flavor B (`offline`) bundle + verify `SHA256SUMS.txt` | All `8` vision models, bauplan sidecars, and global packs load locally from `resources/offline_assets/` with zero internet egress. |
-| **`SLURM` HPC + SSH GUI** | `apptainer build plantmatics.sif packaging/containers/plantmatics.def` or Docker `ghcr.io/plantatsrophe/plantmatics:latest` | Run compute backend on a GPU node (`serve-gui --api-token ...`) and attach local **Plantmatics Studio** over `ssh -L 8765:127.0.0.1:8765`. |
+### Windows (`Windows 10` and `11`)
 
-On first launch of Flavor A, the **Setup & Model Installer** detects your GPU/CPU hardware and defaults to **Full Complete Install** (`8` SHA-256 verified vision models and global data packs over resumable HTTP `Range` downloads).
+1. Open the **[Plantmatics Releases Page](https://github.com/Plantatsrophe/Plantmatics/releases)** and click **`Plantmatics.Studio_..._x64_en-US.msi`** (or the `.exe` installer).
+2. Open your **Downloads** folder and **double-click** the file you just downloaded.
+3. Click **Next**, accept the license, and click **Install** (click **Yes** if Windows asks permission).
+4. Click **Finish**, then open the Windows **Start Menu** and click **Plantmatics Studio**.
 
-### Option B: Source Installation (`pip install -e .` and Dual Virtualenv CLI)
+### Mac (`macOS 14+`)
 
-For developers, contributors, or reproducible Linux/macOS/Windows CLI automation, install `plantmatics` as an editable Python package (`pyproject.toml`) alongside optional `LeafMachine3/.venv` ONNX isolation so compiled geospatial C++ libraries (`GDAL`, `GEOS`, `PROJ`) never collide with pinned CUDA wheels. Alternatively, [`pixi.toml`](pixi.toml) provisions Python `3.12` + R `4.5` + `GDAL` in one declarative command (`pixi install`).
+1. Click the **Apple logo (``)** at the top-left of your screen and click **About This Mac**. If you see **Apple M1/M2/M3/M4**, pick the **`aarch64.dmg`** download; if you see **Intel**, pick **`x86_64.dmg`**.
+2. Open the **[Plantmatics Releases Page](https://github.com/Plantatsrophe/Plantmatics/releases)** and click your matching **`.dmg`** file.
+3. Open your **Downloads** folder and **double-click** the `.dmg` file.
+4. **Drag** the **Plantmatics Studio** icon onto the **Applications** folder icon, then open **Applications** and **double-click** **Plantmatics Studio**.
+
+### Linux (`Ubuntu`, `Linux Mint`, `Pop!_OS`, `Fedora`)
+
+* **Ubuntu / Linux Mint / Pop!_OS (`.deb`):** Download the **`.deb`** file from the **[Plantmatics Releases Page](https://github.com/Plantatsrophe/Plantmatics/releases)**, open **Downloads**, **double-click** the `.deb` file, and click **Install** in App Center or Software Install.
+* **Any Linux without installing (`.AppImage`):** Download the **`.AppImage`** file, **right-click** it in **Downloads** -> **Properties** -> **Permissions** -> check **Allow executing file as program**, then **double-click** it to launch.
+* **Fedora (`.rpm`):** Download the **`.rpm`** file, **double-click** it in **Downloads**, and click **Install** in Software.
+
+### First-Time Setup Inside the App (`1` Click)
+
+When you open **Plantmatics Studio** for the first time, the **Setup & Model Installer** opens automatically with **Full Complete Install** already chosen for you:
+
+![Plantmatics 2.0 Setup and Model Installer showing Full Complete Install pre-selected](docs/readme_assets/gui_install_wizard.png)
+
+1. Click the green **Install Everything** button and wait while the progress bar downloads and verifies all `8` plant-vision models and global map/soil packs (`~683 MB`).
+2. If your internet disconnects partway through, simply click **Install Everything** again and it resumes automatically from where it stopped.
+3. When you see the green completion message, click **Enter Plantmatics Studio**. *(Offline Complete installs skip this screen automatically with zero internet access needed.)*
+
+### Keeping Plantmatics Up to Date
+
+Whenever a new version is released, open **Plantmatics Studio**, click the **Gear icon (`⚙`)**, select **Updates**, and click **Check for Updates** -> **Download Update** -> **Apply & Restart**.
+
+### Hardware Requirements
+
+Plantmatics runs on normal laptops without a dedicated graphics card (falling back to your standard CPU automatically) and scales up to dedicated workstations for huge monographs:
+
+| Component | Standard Laptop (Tutorials & Focal Studies) | Recommended Workstation (`1,000 to 5,000` Sheets) | Large Monograph Server (`10,000 to 20,000+` Sheets) |
+| :--- | :--- | :--- | :--- |
+| **Operating System** | Windows `10/11`, macOS `14+`, or Linux | Windows `11`, macOS `14+` (Apple Pro/Max), or Ubuntu LTS | Native Linux Ubuntu `22.04`/`24.04` LTS (`ext4` / `xfs`) |
+| **Memory (RAM)** | `16 GB` | `32` to `64 GB` | `128` to `256 GB` |
+| **Free Storage** | `20` to `60 GB` SSD | `150 GB` NVMe SSD | `300` to `500+ GB` NVMe SSD |
+| **Graphics Card** | Optional (works smoothly on CPU, Apple Silicon, DirectML, or NVIDIA) | NVIDIA `12` to `16 GB` VRAM or Apple Silicon | NVIDIA `16` to `48 GB` VRAM (`RTX 4080 SUPER` / `4090` / `6000 Ada`) |
+
+### Developer Source, CLI, and HPC Setup
+
+Most researchers never need the command line. Expand the drawer below only if you are a developer contributing code, scripting headless batch runs, or running Plantmatics on a university `SLURM` cluster.
+
+<details>
+<summary><b>Advanced: Source Installation (<code>pip install -e .</code>), Dual Virtualenvs, R Packages, Bio Binaries, &amp; CLI Troubleshooting</b></summary>
 
 #### 1. System Libraries and Primary Python Environment (`.venv`)
 
+Alternatively, [`pixi.toml`](pixi.toml) provisions Python `3.12` + R `4.5` + `GDAL` in one declarative step (`pixi install`).
+
 ```bash
 # Ubuntu / Debian system libraries for OpenCV, GDAL/PROJ/GEOS (sf & terra), and R compilation
-sudo apt-get update && sudo apt-get install -y   build-essential git curl wget libgl1 libglib2.0-0 python3-venv python3-dev   libgdal-dev gdal-bin libgeos-dev libproj-dev libudunits2-dev libsqlite3-dev   libharfbuzz-dev libfribidi-dev libfreetype6-dev libpng-dev libtiff5-dev libjpeg-dev   r-base r-base-dev
+sudo apt-get update && sudo apt-get install -y \
+  build-essential git curl wget libgl1 libglib2.0-0 python3-venv python3-dev \
+  libgdal-dev gdal-bin libgeos-dev libproj-dev libudunits2-dev libsqlite3-dev \
+  libharfbuzz-dev libfribidi-dev libfreetype6-dev libpng-dev libtiff5-dev libjpeg-dev \
+  r-base r-base-dev
 
 # Clone repository, create .venv, and install the editable `plantmatics` CLI package
 git clone https://github.com/Plantatsrophe/Plantmatics.git
@@ -249,20 +295,13 @@ bash tools/setup_leafmachine3.sh
 Run [`tools/install_r_packages.R`](tools/install_r_packages.R) (validated on `R 4.5.2`) to install and verify all `45` CRAN and GitHub packages (`MomX/Momocs` and `omys-omics/triangulaR`, synced against [`cli_env_doctor.py`](plantmatics/pipeline/cli/cli_env_doctor.py)):
 
 ```bash
-# Install all missing required and optional CRAN + GitHub packages (parallel compilation)
 Rscript tools/install_r_packages.R
-
-# Audit installed vs. tested versions without modifying libraries
 Rscript tools/install_r_packages.R --check-only
-
-# Core required packages only, or include optional Bioconductor LEA
-Rscript tools/install_r_packages.R --required-only
-Rscript tools/install_r_packages.R --with-bioc
 ```
 
 #### 4. Optional Local Phylogenomic Binaries (`~/.local/share/plantmatics_bio/bin/`)
 
-Step 06 runs cleanly with built-in Python and R fallbacks when external bioinformatics binaries are absent. Installing optional binaries onto `PATH` or inside `~/.local/share/plantmatics_bio/bin/` (auto-discovered by [`resolve_bio_binary()`](plantmatics/core/runtime/io_utils.py) in Python and [`resolve_bio_binary_r()`](plantmatics/core/r_bridge/db_r_common_utils.R) in R) unlocks hardware-accelerated read remapping alongside multispecies coalescent validation and quartet species-tree inference:
+Step 06 runs cleanly with built-in Python and R fallbacks when external bioinformatics binaries are absent. Installing optional binaries onto `PATH` or inside `~/.local/share/plantmatics_bio/bin/` (auto-discovered by [`resolve_bio_binary()`](plantmatics/core/runtime/io_utils.py) in Python and [`resolve_bio_binary_r()`](plantmatics/core/r_bridge/db_r_common_utils.R) in R) unlocks hardware-accelerated remapping alongside coalescent validation:
 
 | Binary | Unlocked Step 06 Capability | Native Fallback When Absent |
 | :--- | :--- | :--- |
@@ -273,120 +312,78 @@ Step 06 runs cleanly with built-in Python and R fallbacks when external bioinfor
 | `Dsuite` | External `Dsuite Dtrios + Fbranch` introgression matrices ([`step06_ld_and_triangulaR_utils.R`](plantmatics/genomics/phylo/step06_ld_and_triangulaR_utils.R)) | Tree-guided block-jackknife signed $f_{dM}$ fallback |
 | `bpp` (+ `hhsd` in `.venv`) | Stepping-stone `BPP A00`/MSC-M coalescent $\widehat{gdi}$ and introgression Bayes factors ([`step06_coalescent_delimitation.py`](plantmatics/genomics/coalescent/step06_coalescent_delimitation.py)) | Bottleneck-safe reciprocal locus-bootstrapped `bic_coalescent_mixture` |
 
-#### 5. Environment Verification and Strict SQLite Audit
+#### 5. Environment Verification and Troubleshooting
 
 ```bash
-# Standard readiness check across Python, CUDA/ONNX, R packages, directories, weights, and bio binaries
 plantmatics doctor
-
-# Strict check including full SQLite schema and curation integrity verification
 plantmatics doctor --strict-db
 ```
 
-### Hardware and System Requirements
-
-Plantmatics scales from single-laptop focal studies (`<= 1,000` sheets) to continent-wide genus monographs (`10,000 to 20,000+` sheets). The three tiers below derive from empirical NVML and `/proc/meminfo` measurements alongside disk telemetry:
-
-| Component | Minimum (Demo or Focal Taxon, `<= 1,000` Sheets) | Recommended (Species Complex, `1,000 to 5,000` Sheets) | Optimum (Genus Monograph, `10,000 to 20,000+` Sheets) |
-| :--- | :--- | :--- | :--- |
-| **Target Workload** | `plantmatics run-dag --demo` or targeted `--taxa` run (`-j 4` to `8`) | `plantmatics complex` 6-stage focal campaign (`-j 16` to `24`) | `plantmatics monograph` 3-phase monograph (`-j 32` to `64`, `--species-jobs 4` to `8`) |
-| **Operating System** | Windows `10/11`, macOS `14+`, or Linux (`x86_64` / `arm64`) | Ubuntu `22.04`/`24.04` LTS, macOS `14+` (`M2`/`M3`/`M4` Pro/Max), or Windows `11` | Native Linux Ubuntu `22.04`/`24.04` LTS (`x86_64`) on `ext4` or `xfs` |
-| **CPU** | `4` physical cores / `8` threads (`x86_64` AVX2 or Apple `M1`+) | `8` to `12` cores / `16` to `24` threads (Ryzen 9, Core i7/i9, or Apple Pro/Max) | `24` to `32+` cores / `48` to `64` threads (Threadripper, Ryzen `9950X`, or EPYC) |
-| **System RAM** | `16 GB` (`PLANTMATICS_MIN_FREE_RAM_GIB=4` and `-j 4` to `6`) | `32` to `64 GB` (clears `16 GiB` parceler floor + `3` to `4` Warm-R workers) | `128` to `256 GB` DDR4/DDR5 (caches SQLite + `19 GB` regional rasters in RAM) |
-| **GPU / Accelerator** | Optional: CPU ONNX, Apple Core ML, Windows DirectML, or NVIDIA `>= 8 GB` | NVIDIA `12` to `16 GB` VRAM (`RTX 4070 Ti SUPER` / `4080 SUPER`) or Apple Silicon | NVIDIA `16` to `48 GB` VRAM (`RTX 4080 SUPER`, `RTX 4090`, or `RTX 6000 Ada`) |
-| **NVMe SSD Storage** | `20` to `60 GB` free SSD (`15 GB` suffices strictly for `--demo` / tutorials) | `150 GB` free NVMe SSD | `300` to `500+ GB` PCIe Gen4 NVMe SSD (`~220 GB` measured across `~20,000` sheets) |
-| **Reference Runtime** | `~2 min` (`--demo`); `~30 to 60 min` (`500` sheets on `8`-thread CPU) | `~12 to 25 min` per `1,000`-sheet complex pass (Steps 03 to 07 after Step 02) | `~36 to 40 min` per `13,000`-sheet / `59,338`-leaf genus pass (Steps 03 to 07 on `32C/64T`) |
-
-### Troubleshooting
-
 | Symptom | Cause | Fix |
 | :--- | :--- | :--- |
-| Only `CPUExecutionProvider` appears on an NVIDIA GPU machine | CUDA wheel mismatch inside `LeafMachine3/.venv` or outdated NVIDIA driver | Verify `nvidia-smi` succeeds, check `LeafMachine3/.venv/bin/python -c "import onnxruntime as ort; print(ort.get_available_providers())"`, and re-run `bash tools/setup_leafmachine3.sh` |
-| R package compilation fails on `sf`, `terra`, or `ragg` | Missing native C++ GDAL, PROJ, GEOS, or HarfBuzz headers | Install `libgdal-dev libgeos-dev libproj-dev libudunits2-dev libharfbuzz-dev libfribidi-dev` via `apt-get` (or use the standalone desktop app / `pixi install`) |
-| `Momocs` fails to install from CRAN | `Momocs` is archived on CRAN | Run `Rscript tools/install_r_packages.R` (or `Rscript -e 'remotes::install_github("MomX/Momocs")'`) |
-| `database is locked` warnings during concurrent R stages | External R script opened `RSQLite::SQLite()` without `synchronous = NULL` | Ensure custom R readers pass `DBI::dbConnect(RSQLite::SQLite(), db_path, synchronous = NULL)` |
+| Only `CPUExecutionProvider` appears on an NVIDIA GPU machine | CUDA wheel mismatch inside `LeafMachine3/.venv` or outdated NVIDIA driver | Verify `nvidia-smi` succeeds and re-run `bash tools/setup_leafmachine3.sh` |
+| R package compilation fails on `sf`, `terra`, or `ragg` | Missing native C++ GDAL, PROJ, GEOS, or HarfBuzz headers | Install `libgdal-dev libgeos-dev libproj-dev libudunits2-dev libharfbuzz-dev libfribidi-dev` via `apt-get` (or use the desktop app / `pixi install`) |
+| `Momocs` fails to install from CRAN | `Momocs` is archived on CRAN | Run `Rscript tools/install_r_packages.R` |
+| `database is locked` warnings during concurrent R stages | External R script opened `RSQLite::SQLite()` without `synchronous = NULL` | Pass `synchronous = NULL` on every `RSQLite::SQLite()` connection |
 | Need to re-run Steps 03 to 07 after curation edits without repeating GPU vision | Tier B run tables hold stale downstream cohorts | Run `plantmatics purge --runs-only` followed by `plantmatics run-dag --skip-harvest --start-step 3` |
-| Need to refresh shoot zones, QC flags, or photometry on already segmented sheets | CPU rescorer updates Tier A leaf metrics from existing masks and WebP scans | Run `.venv/bin/python plantmatics/vision/rescore_and_audit/rescore_step02_qc_and_zones.py --db data/plantmatics.sqlite --data-dir data --recompute-photometry` before purging Tier B runs |
+
+For maintainer signing, release publishing, and `SLURM` HPC containers, see [`docs/PACKAGING_AND_RELEASE.md`](docs/PACKAGING_AND_RELEASE.md) and [`docs/INSTALLATION.md`](docs/INSTALLATION.md).
+
+</details>
 
 <p align="right"><sub><a href="#table-of-contents">↑ Back to Table of Contents</a></sub></p>
 
 ---
 
-## Quick-Start Workflows
+## Quick Start: Your First Study in 5 Minutes
+
+### Point-and-Click Workflow Inside Plantmatics Studio
+
+1. **Try a 3-Minute Guided Tour (Zero Setup):** On the **Welcome Hub**, click **Launch 3-Min Tour** on *Packera*, *Quercus*, or *Asplenium*. Built-in step-by-step callouts guide you across real museum herbarium sheets completely offline.
+2. **Create Your Own Study:** Click the green **+ New Study** button, type your genus name (for example `Quercus` or `Carex`), choose whether you want to pull digitized specimens from GBIF/SERNEC or open your own folder of herbarium scans, and click **Create Study**.
+3. **Run Your Analysis in the Composer:** Toggle which evidence streams you want to include (Morphology, Ecology & Soils, Phylogenomics), optionally click any stage's small **Gear icon** to pick a model or attach a local map layer, and click **Launch Pipeline Job**. Watch the progress bar reach `100%`, then click **Inspect Results**.
+4. **Review Flagged Specimens on the Specimen Bench:** Filter to flagged misidentifications, click **Compare Type (T)** to view a specimen side-by-side against its holotype, click any colored evidence pill (**Morph**, **Niche**, **Pheno**, **DNA**, **Type**) to see why Plantmatics flagged it, and click **Approve** or **Reassign** (with instant Undo and full ORCID history).
+5. **Export Keys, Herbarium Labels, and Peer-Review Bundles:** Open **Publication & Reader**, choose your preferred key style (`FSUS`, `FNA`, `TaxPub` XML, Word `.docx`, `DELTA`/`Lucid`), click **Generate Monograph & IUCN** to build keys with automatic endangered-species coordinate protection, and click **Export Herbarium Write-Back** or **Printable Annotation Slips**.
+
+### Optional: Command-Line and Batch Workflows
+
+<details>
+<summary><b>Click to expand headless CLI commands (<code>plantmatics run-dag</code>, <code>monograph</code>, <code>complex</code>, <code>novel</code>, <code>purge</code>)</b></summary>
 
 Every CLI subcommand works identically via `plantmatics <command>` (after `pip install -e .`) or `.venv/bin/python main.py <command>` across Windows, macOS, and Linux.
 
-### 1. Launch Plantmatics Studio or Run a Hermetic Demo
-
 ```bash
-# Start the local FastAPI + WebSocket backend for Plantmatics Studio (or open the installed desktop app)
+# Start the local FastAPI + WebSocket backend for Plantmatics Studio
 plantmatics serve-gui --host 127.0.0.1 --port 8765
 
 # Isolated hermetic demo test (writes strictly to demo_ephemeral.sqlite; canonical data/ stays untouched)
 plantmatics run-dag --demo
-```
 
-### 2. Cross-Platform Pure-Python DAG Runs (`plantmatics run-dag`)
-
-```bash
-# Full genus-wide run using configured taxa and bauplan (Steps 01 to 07)
+# Full genus-wide run (Steps 01 to 07), or resume at Step 03 with selective modalities
 plantmatics run-dag
-
-# Run Steps 02 to 07 from existing harvested vouchers in SQLite / curated_vouchers.csv
-plantmatics run-dag --skip-harvest
-
-# Resume an existing run ID at Step 03 with explicit CPU threads and selective modalities
 plantmatics run-dag --run-id revision_v1 --start-step 3 --threads 16 --modalities morphometrics ecology
 
-# Targeted single-run focal complex with automatic high-affinity neighbor discovery
+# Targeted focal complex and single-species intraspecific evaluation
 plantmatics run-dag --focal-taxon "Packera dubia" --gold-anchors 30 --discover-complexes --auto-neighbors
-
-# Single-species intraspecific morphotype and ecotype evaluation (0 outgroup anchors)
 plantmatics run-dag --focal-taxon "Packera dubia" --intraspecific-mode
-```
 
-### 3. Six-Stage Focal Complex, Genus Monograph, and Novel Taxa Campaigns
-
-```bash
-# 6-stage focal species-complex campaign (01_eastern_discovery through 06_lineage_diagnosability)
+# Six-stage focal complex, 3-phase genus monograph, and zero-drop putative novel taxa campaigns
 plantmatics complex --focal-taxon "Packera dubia" --skip-harvest --threads 32
-
-# Dry-run preview of a hierarchical 3-phase genus monograph sweep
-plantmatics monograph --dry-run --skip-harvest --threads 32
-
-# Launch or resume a timestamped genus monograph campaign with parallel LPT species scheduling
 plantmatics monograph --skip-harvest --threads 32 --species-jobs 4
-plantmatics monograph --resume --threads 32
-
-# Independent zero-drop 5-stream putative novel taxa evaluation against a purified genus reference run
 plantmatics novel --source-run runs/latest_monograph/00_genus_wide/02_purified_genus --threads 16
-```
 
-### 4. Public Genomics/Cytology Provisioning, CPU Rescoring, and Purges
-
-```bash
-# Stage universal taxonomic backbone (WCVP/IPNI/WFO/World Ferns/Tropicos + BHL + NatureServe)
+# Public taxonomy, genomics, cytology provisioning, CPU rescoring, and non-destructive purges
 plantmatics download-taxonomic-backbone
-
-# Stage public phylogenomic trees, plastomes, nrITS/waxy, ENA BioSamples, and target-capture loci
 plantmatics download-public-genomics --genomics-dir data/genomics
-
-# Stage CCDB and NBDC ICNA chromosome counts into data/cytology/ and sync SQLite cytology priors
 plantmatics download-public-cytology --cytology-dir data/cytology
-
-# Optional offline cpDNA, nrITS, and nuclear waxy skimming from paired-end or zipped FASTQ reads
 plantmatics skim-organellar --genomics-dir data/genomics --fastq-source raw_reads.zip --threads 16
-
-# CPU QC/zone/photometry rescorer paired with the 4-Gate Morphological Trait Validity Audit
 .venv/bin/python plantmatics/vision/rescore_and_audit/rescore_step02_qc_and_zones.py --db data/plantmatics.sqlite --data-dir data --recompute-photometry
 .venv_LM3/bin/python plantmatics/vision/rescore_and_audit/audit_morphological_traits.py --db-path data/plantmatics.sqlite --output-dir outputs/trait_validity_audit
-
-# Non-destructive Tier B reset (preserves Step 01 scans/vouchers, Tier A genomic_samples, and Step 02 masks/contours/ECT)
 plantmatics purge --runs-only
-
-# Full Step 02 to 07 segment and run reset (preserves Step 01 scans, vouchers, environmental_cache, and data/genomics/)
 plantmatics purge --segments
 ```
+
+</details>
 
 ### Where Results Land
 

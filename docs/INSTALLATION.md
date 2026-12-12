@@ -1,146 +1,182 @@
-# Plantmatics 2.0 Installation Guide (Windows, macOS, Linux, and HPC)
+# Plantmatics Studio Installation Guide
 
-**Affiliation:** UNC-Chapel Hill Herbarium (`NCU`) | **License:** `MIT`
+**No coding, no command line, and no Python or R setup required.**
 
-I distribute **Plantmatics Studio** as self-contained desktop installers across Windows and macOS alongside Linux so herbarium curators and systematics researchers never have to configure Python virtual environments or R spatial compilers by hand. Every release ships in two installer flavors:
-
-| Installer Flavor | Download Size | Recommended Use Case |
-| :--- | :--- | :--- |
-| **Flavor A: Fast Core Installer (Default)** | `~450 MB` | Standard workstations with internet access. Bundles the native desktop app and relocatable Python `3.12` + R `4.5` + `GDAL` runtime plus `3` offline real-voucher tutorials. On first launch, the **Setup & Model Installer** defaults to **Full Complete Install** to download all `8` SHA-256 verified ONNX vision models and global data packs (`~682 MB`) over resumable HTTP connections. |
-| **Flavor B: Complete Air-Gapped Offline Bundle** | `~2.5 GB` | Museum digitization benches without outbound internet access or field laptops. Embeds all `8` SHA-256 verified ONNX vision checkpoints alongside bauplan sidecars and global reference packs directly inside the installer so first launch runs with zero network calls. |
+I packaged **Plantmatics Studio** as a regular desktop application for Windows and macOS alongside Linux so herbarium curators and botanists can install it by clicking just like any other app. Everything needed to run analyses comes bundled inside the installer.
 
 ---
 
-## 1. Windows 10 / 11 (`x86_64`)
+## Step 1: Pick the Right Download
 
-### System Requirements
-* Windows 10 (`22H2+`) or Windows 11 (`64-bit`) with `16 GB` RAM (`32 GB` recommended) and `20 GB` free NVMe storage (`60 GB+` for large monographs).
-* GPU acceleration activates automatically via `CUDAExecutionProvider` on NVIDIA cards or `DmlExecutionProvider` (`DirectML`) on AMD Radeon and Intel Arc GPUs, with automatic multi-core CPU fallback.
-* Native NTFS storage works directly without WSL 2.
+Open the **[Plantmatics Releases Page](https://github.com/Plantatsrophe/Plantmatics/releases)** in your web browser and scroll down to the **Assets** list on the newest release. You will see two versions for each computer type:
 
-### Option A: Signed Graphical Installer (Recommended)
-1. Download `Plantmatics.Studio_<version>_x64_en-US.msi` (or the `.exe` NSIS installer for Flavor A, or the `offline` archive for Flavor B) from the [GitHub Releases](https://github.com/Plantatsrophe/Plantmatics/releases) page.
-2. Double-click the signed installer and follow the setup prompts. Because release packages carry an Authenticode signature and DigiCert timestamp, Windows SmartScreen clears them without bypass prompts.
-3. Open **Plantmatics Studio** from the Start Menu.
-4. On first launch (Flavor A), review your detected hardware accelerator in the **Setup & Model Installer** and click **Install Everything** to verify all `8` vision models and global reference packs.
-
-### Option B: Windows Package Manager (`winget`)
-```powershell
-winget install --id UNC.Plantmatics --exact
-```
+| Version | Size | Which One Should You Pick? |
+| :--- | :---: | :--- |
+| **Standard Installer** *(Recommended for almost everyone)* | `~450 MB` | Pick this if your computer has normal internet access. The app installs quickly, then downloads the AI plant-vision models and world map data inside the app with one click. |
+| **Offline Complete Installer** *(Names include `offline`)* | `~2.5 GB` | Pick this if you are installing on a museum digitization computer with **no internet access** or a field laptop. Every AI model and global data pack is already built in. |
 
 ---
 
-## 2. macOS `14+` Sonoma / Sequoia (`Apple Silicon arm64` and `Intel x86_64`)
+## Step 2: Install on Your Computer
 
-### System Requirements
-* macOS `14.0` or newer on Apple Silicon (`M1` through `M4`, recommended) or `x86_64` Intel Macs with `16 GB` unified memory (`32 GB+` recommended).
-* Apple Silicon machines automatically dispatch ONNX inference through the Apple Core ML Neural Engine (`CoreMLExecutionProvider`).
+Click your computer type below and follow the numbered steps.
 
-### Option A: Notarized `.dmg` Disk Image (Recommended)
-1. Download `Plantmatics.Studio_<version>_aarch64.dmg` (Apple Silicon) or `Plantmatics.Studio_<version>_x86_64.dmg` (Intel) from [GitHub Releases](https://github.com/Plantatsrophe/Plantmatics/releases).
-2. Open the `.dmg` file and drag **Plantmatics Studio.app** into your **Applications** folder.
-3. Launch **Plantmatics Studio** from **Applications** or Spotlight. Signed releases pass Apple Developer ID notarization and Hardened Runtime verification automatically.
-4. Complete the one-click **Full Complete Install** inside the first-launch wizard (or skip immediately on Flavor B offline installs).
+### Windows (`Windows 10` or `Windows 11`)
 
-### Option B: Homebrew Cask
-```bash
-brew install --cask packaging/homebrew/plantmatics.rb
-```
+*Need at least `16 GB` of memory (`32 GB` recommended for large studies) and `20 GB` of free disk space.*
+
+1. Go to the **[Plantmatics Releases Page](https://github.com/Plantatsrophe/Plantmatics/releases)** and click **`Plantmatics.Studio_..._x64_en-US.msi`** (or the `.exe` installer).
+2. Wait for the download to finish, then open your **Downloads** folder and **double-click** the file you just downloaded.
+3. Click **Next**, accept the license, and click **Install**. If Windows asks *"Do you want to allow this app to make changes to your device?"*, click **Yes**.
+4. When the setup finishes, click **Finish**.
+5. Click your Windows **Start** button, type **Plantmatics Studio**, and click the app icon to open it.
 
 ---
 
-## 3. Linux (`Ubuntu` / `Debian`, `Fedora` / `RHEL`, `AppImage`, and `Flatpak`)
+### Mac (`macOS 14 Sonoma` or newer)
 
-### System Requirements
-* Any modern `64-bit` Linux distribution (`x86_64` or `aarch64`) on X11 or Wayland with `libwebkit2gtk-4.1` and `libgtk-3`.
-* NVIDIA GPUs run automatically on `CUDAExecutionProvider` when the NVIDIA driver (`>= 525.60`) is present, and otherwise fall back to multi-core CPU ONNX Runtime.
+*Need at least `16 GB` of memory (`32 GB` recommended for large studies) and `20 GB` of free disk space.*
 
-### Option A: Ubuntu / Debian (`.deb` Package)
-```bash
-# Download the .deb from GitHub Releases and verify its checksum:
-sha256sum -c SHA256SUMS.txt --ignore-missing
-
-# Install Plantmatics Studio (Core or Offline Complete flavor):
-sudo apt install ./plantmatics-studio_*.deb
-```
-Launch **Plantmatics Studio** from your application menu or run `plantmatics-studio` from a terminal.
-
-### Option B: Fedora / RHEL / Rocky Linux (`.rpm` Package)
-```bash
-sudo dnf install ./plantmatics-studio-*.rpm
-```
-
-### Option C: Universal Portable `.AppImage` (No Root Required)
-```bash
-chmod +x Plantmatics.Studio_*.AppImage
-./Plantmatics.Studio_*.AppImage
-```
-
-### Option D: Flatpak
-```bash
-flatpak-builder --user --install --force-clean build-dir packaging/linux/edu.unc.herbarium.plantmatics.yml
-flatpak run edu.unc.herbarium.plantmatics
-```
+1. **Check which chip your Mac uses:** Click the **Apple logo (``)** in the top-left corner of your screen and click **About This Mac**.
+   * If you see **Apple M1, M2, M3, or M4**, choose the **`aarch64.dmg`** (Apple Silicon) download.
+   * If you see **Intel**, choose the **`x86_64.dmg`** download.
+2. Go to the **[Plantmatics Releases Page](https://github.com/Plantatsrophe/Plantmatics/releases)** and click your matching **`.dmg`** file to download it.
+3. Open your **Downloads** folder and **double-click** the `.dmg` file. A new window will open showing the **Plantmatics Studio** icon next to an **Applications** folder icon.
+4. **Click and drag** the **Plantmatics Studio** icon onto the **Applications** folder icon and let go.
+5. Open your **Applications** folder (or press `Command + Space`, type **Plantmatics Studio**, and press **Return**) to launch the app.
 
 ---
 
-## 4. Air-Gapped Offline Herbarium Workstations
+### Linux (`Ubuntu`, `Linux Mint`, `Pop!_OS`, `Fedora`)
 
-When deploying on a museum digitization workstation with no internet connection:
-1. Transfer the **Flavor B (`offline`)** installer and `SHA256SUMS.txt` over encrypted removable media.
-2. Verify the archive digest before installation (`certutil -hashfile <file> SHA256` on Windows, `shasum -a 256 -c SHA256SUMS.txt` on macOS, or `sha256sum -c SHA256SUMS.txt` on Linux).
-3. Install normally. The native desktop launcher detects `resources/offline_assets/` automatically and enables offline mode so all `8` vision models and global data packs load with zero outbound network requests.
-4. Optional continental environmental bundles (such as the `19 GB` `CONUS` edaphic pack) can be copied onto local storage and registered in **Settings -> Project & Authority**.
+*Works on any modern `64-bit` Linux desktop with `16 GB` of memory and `20 GB` of free disk space.*
+
+#### Option 1: Software Installer (Easiest for Ubuntu / Linux Mint / Pop!_OS)
+1. Go to the **[Plantmatics Releases Page](https://github.com/Plantatsrophe/Plantmatics/releases)** and click the **`.deb`** file (`plantmatics-studio_..._amd64.deb`).
+2. Open your **Downloads** folder and **double-click** the `.deb` file.
+3. Your system's **App Center** or **Software Install** window will open. Click the green **Install** button and enter your computer password when asked.
+4. Open **Plantmatics Studio** from your Applications menu.
+
+#### Option 2: Portable App File (Works on Any Linux Distribution Without Installing)
+1. Go to the **[Plantmatics Releases Page](https://github.com/Plantatsrophe/Plantmatics/releases)** and click the **`.AppImage`** file.
+2. Open your **Downloads** folder and **right-click** the `.AppImage` file, then click **Properties**.
+3. Open the **Permissions** tab and check the box labeled **Allow executing file as program** (or **Executable as Program**), then close Properties.
+4. **Double-click** the `.AppImage` file to open **Plantmatics Studio**.
+
+*(On Fedora, double-click the `.rpm` file in your Downloads folder and click **Install** inside GNOME Software.)*
 
 ---
 
-## 5. University `SLURM` HPC Clusters (Apptainer / Docker + Remote GUI Attach)
+## Step 3: First-Time Setup Inside the App (1 Click)
 
-For multi-thousand-sheet monographs on university GPU nodes, run the compute backend inside an HPC container and attach your laptop's desktop **Plantmatics Studio** GUI over an SSH tunnel.
+The very first time you open **Plantmatics Studio** (using the Standard Installer), the **Setup & Model Installer** pops up automatically:
 
-### Apptainer / Singularity (No Root Required on `SLURM`)
+![Plantmatics 2.0 Setup and Model Installer showing Full Complete Install pre-selected](readme_assets/gui_install_wizard.png)
+
+1. Notice your computer's graphics card or processor is detected automatically in the top-right badge (Plantmatics runs on NVIDIA GPUs, Apple Silicon, AMD/Intel Windows GPUs, or standard CPUs automatically).
+2. **Full Complete Install** is already selected for you by default. It includes all `8` plant-vision models, organ sidecars, and global map/soil packs (`~683 MB`).
+3. Click the green **Install Everything** button and watch the progress bars fill to `100%`. If your internet cuts out halfway through, just click **Install Everything** again and it will pick up right where it left off.
+4. When you see the green **"All Vision Models & Data Packs Installed"** screen, click **Enter Plantmatics Studio**.
+5. **Try a 3-Minute Guided Tour:** On the Welcome Hub, click **Launch 3-Min Tour** on any of the three built-in real herbarium tutorials (*Packera*, *Quercus*, or *Asplenium*) to test the entire workspace offline with zero extra downloads.
+
+*(If you installed the **Offline Complete Installer**, Step 3 finishes automatically with zero internet connection needed.)*
+
+---
+
+## Step 4: Installing on an Offline Museum Computer
+
+If your herbarium digitization computer is disconnected from the internet:
+
+1. On a computer that has internet, download the **Offline Complete Installer** (`offline` in the filename) from the **[Plantmatics Releases Page](https://github.com/Plantatsrophe/Plantmatics/releases)**.
+2. Copy that single installer file onto a USB flash drive.
+3. Plug the USB drive into your offline museum computer, copy the installer onto the desktop, and follow the normal **Step 2** double-click instructions above.
+4. When you open **Plantmatics Studio**, it recognizes the built-in offline bundle automatically and runs with zero internet requests.
+
+---
+
+## Keeping Plantmatics Up to Date (Zero Re-Downloading)
+
+You never need to manually hunt for new installers when a new version comes out:
+
+1. Open **Plantmatics Studio** and click the **Gear icon (`⚙`)** in the top-right or bottom-left corner to open **Settings**.
+2. Click **Updates** in the left menu.
+3. Click **Check for Updates**. If a newer version is ready, click **Download Update**, wait for the progress bar to verify the download automatically, and click **Apply & Restart**.
+
+---
+
+## Frequently Asked Questions (No Terminal Needed)
+
+| Question | Simple Answer |
+| :--- | :--- |
+| **Do I need to install Python, R, or Git first?** | **No.** The desktop installer includes its own private Python, R, and mapping engine so it never touches or breaks anything else on your computer. |
+| **Will Plantmatics work on a regular laptop without a fancy graphics card?** | **Yes.** Plantmatics detects your hardware automatically. If your laptop has no dedicated GPU, it runs smoothly on your normal processor (just slightly slower on huge multi-thousand-sheet folders). |
+| **What if my internet drops while downloading the AI vision models?** | **No problem.** Downloads are resumable and checksum-verified. Re-open **Downloads** from the left sidebar (or click **Model Installer** on the Welcome Hub) and resume without losing progress. |
+| **Where do my studies, annotations, and exported keys get saved?** | Everything stays privately on your own computer inside your chosen study folder. You can open your exported files anytime by clicking **Reveal Exports Folder** inside **Publication & Reader**. |
+| **Can I use Plantmatics in Spanish, Portuguese, or French?** | **Yes.** Click the **Gear icon (`⚙`)** -> **Appearance** -> choose English, Español, Português, or Français from the **Language** menu. |
+
+---
+
+## Optional: Power-User, Package Manager, & University HPC Installs
+
+Most users can stop here. Expand the drawers below only if you prefer command-line package managers, want to connect your desktop app to a university `SLURM` supercomputer, or want to build from source code.
+
+<details>
+<summary><b>Optional: Package Managers (winget, Homebrew, apt, dnf, Flatpak)</b></summary>
+
+* **Windows (`winget`):**
+  ```powershell
+  winget install --id UNC.Plantmatics --exact
+  ```
+* **macOS (Homebrew Cask):**
+  ```bash
+  brew install --cask packaging/homebrew/plantmatics.rb
+  ```
+* **Ubuntu / Debian (`.deb` via `apt`):**
+  ```bash
+  sha256sum -c SHA256SUMS.txt --ignore-missing
+  sudo apt install ./plantmatics-studio_*.deb
+  ```
+* **Fedora / RHEL (`.rpm` via `dnf`):**
+  ```bash
+  sudo dnf install ./plantmatics-studio-*.rpm
+  ```
+* **Linux Flatpak:**
+  ```bash
+  flatpak-builder --user --install --force-clean build-dir packaging/linux/edu.unc.herbarium.plantmatics.yml
+  flatpak run edu.unc.herbarium.plantmatics
+  ```
+
+</details>
+
+<details>
+<summary><b>Optional: Connecting Your Desktop App to a University SLURM HPC Cluster</b></summary>
+
+For massive multi-thousand-sheet monographs on university GPU nodes, run the Plantmatics compute engine inside an Apptainer or Docker container on your HPC cluster and attach your laptop's **Plantmatics Studio** GUI over an encrypted SSH tunnel.
+
+**1. Start the compute backend on your HPC GPU node (Apptainer / Singularity, no root needed):**
 ```bash
-# Pull or build the GPU-enabled Apptainer image on a login or build node:
 apptainer build plantmatics.sif packaging/containers/plantmatics.def
-
-# Start the remote backend on a GPU node (with Bearer token protection):
 export PLANTMATICS_API_TOKEN="$(openssl rand -hex 24)"
 apptainer run --nv --bind "$PWD/workspace:/workspace" plantmatics.sif \
   serve-gui --host 127.0.0.1 --port 8765 --db /workspace/plantmatics.sqlite --api-token "$PLANTMATICS_API_TOKEN"
 ```
 
-### Docker / OCI Container
+*(Docker alternative: `docker run --rm -p 127.0.0.1:8765:8765 -v "$PWD/workspace:/workspace" ghcr.io/plantatsrophe/plantmatics:latest serve-gui --host 0.0.0.0 --port 8765 --db /workspace/plantmatics.sqlite`)*
+
+**2. Forward the port to your laptop:**
 ```bash
-docker run --rm -p 127.0.0.1:8765:8765 -v "$PWD/workspace:/workspace" \
-  ghcr.io/plantatsrophe/plantmatics:latest \
-  serve-gui --host 0.0.0.0 --port 8765 --db /workspace/plantmatics.sqlite
+ssh -N -L 8765:127.0.0.1:8765 <user>@<hpc-node>
 ```
 
-### Connecting Your Local Desktop App Over SSH
-1. Forward the remote HPC port to your laptop:
-   ```bash
-   ssh -N -L 8765:127.0.0.1:8765 <user>@<hpc-node>
-   ```
-2. Open **Plantmatics Studio** on Windows or macOS alongside Linux, click the Gear (`⚙`) icon, open **Compute & HPC**, paste `http://127.0.0.1:8765` plus your session Bearer token, and click **Verify Compute Connection**.
+**3. Connect inside Plantmatics Studio (point-and-click):**
+Open **Plantmatics Studio** on your laptop -> click the **Gear icon (`⚙`)** -> click **Compute & HPC** -> paste `http://127.0.0.1:8765` and your token -> click **Verify Compute Connection**.
 
----
+</details>
 
-## 6. Keeping Plantmatics Updated
+<details>
+<summary><b>Optional: Building the Desktop App From Source (Developers)</b></summary>
 
-Open the Gear (`⚙`) icon in **Plantmatics Studio** and select **Updates**:
-* Click **Check for Updates** at any time to query signed release feeds.
-* Choose between **Stable (Recommended)** and **Beta / Early Access** release channels, or toggle automatic launch checks and background SHA-256 staging.
-* Institutional labs running an internal mirror can point the **Custom Update Feed URL** directly to their mirrored `latest.json`.
-* Air-gapped offline installations disable outbound update checks automatically.
-
----
-
-## 7. Building the Native Desktop App From Source (Developers)
-
-If you want to compile the native desktop installer locally from a git checkout:
-
-1. **Install System Build Prerequisites:**
+1. **System Build Tools:**
    * **Ubuntu / Debian:**
      ```bash
      sudo apt-get update && sudo apt-get install -y \
@@ -153,10 +189,12 @@ If you want to compile the native desktop installer locally from a git checkout:
    ```bash
    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
    ```
-3. **Compile and Launch the Native Desktop App:**
+3. **Compile Native Installers:**
    ```bash
    cd gui
    npm ci
    npx tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'
    ```
-   Built native installers land inside `gui/src-tauri/target/release/bundle/`. For the full CLI and dual-virtualenv scientific environment setup, see [`README.md`](../README.md#installation-and-dual-environment-setup) and [`PACKAGING_AND_RELEASE.md`](PACKAGING_AND_RELEASE.md).
+   Built installers land inside `gui/src-tauri/target/release/bundle/`. For maintainer code signing and release publication, see [`PACKAGING_AND_RELEASE.md`](PACKAGING_AND_RELEASE.md).
+
+</details>
