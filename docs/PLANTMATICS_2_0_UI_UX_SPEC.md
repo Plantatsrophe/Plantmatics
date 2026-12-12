@@ -1,6 +1,6 @@
 # Plantmatics 2.0: Visual Design System and UX Architecture Specification
 
-**Branch:** `v2-dev` | **Target Shell:** `Tauri v2` (`React` + `TypeScript` + `WebGL`) + Local/Remote `FastAPI` Backend (`scripts/gui_backend/`)
+**Branch:** `v2-dev` | **Target Shell:** `Tauri v2` (`React` + `TypeScript` + `WebGL`) + Local/Remote `FastAPI` Backend (`plantmatics/gui_backend/`)
 
 I drafted this visual and ergonomic specification before writing Phase 3 API contracts so every REST endpoint and WebSocket telemetry stream mirrors the exact workbench layout. A digital herbarium interface solves two opposite optical tasks at the same time. Curators need glare-free dark-room contrast to inspect pale mounting paper alongside faint tomentum and polygon mask boundaries on `3200 px` voucher scans, yet they also need calm paper-like typography when reading multi-page dichotomous keys alongside specimen tables and ICN protologue drafts.
 
@@ -82,7 +82,7 @@ flowchart LR
 
 ## 4. Backend API Contract Alignment (Phase 3 -> Phase 4 Handshake)
 
-Every Phase 3 endpoint inside `scripts/gui_backend/` emits JSON shaped directly for these UI primitives:
+Every Phase 3 endpoint inside `plantmatics/gui_backend/` emits JSON shaped directly for these UI primitives:
 * `GET /api/v2/ui/design-tokens` and `GET /api/v2/ui/workspace-presets`: Canonical theme tokens, colorblind-safe Okabe-Ito palette map, and default dock layout trees.
 * `GET /api/v2/ui/recipes`: Pre-wired Goal Recipe templates mapping botanical goals directly into `build_dynamic_dag_plan()` payloads.
 * `POST /api/v2/composer/plan`: Evaluates active modalities, Bauplan profile, evolutionary mode, custom overrides, formal species-split eligibility, and `Exploratory Custom-Threshold` flags.

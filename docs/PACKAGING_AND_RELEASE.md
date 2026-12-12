@@ -21,13 +21,13 @@ Local packaging and air-gapped verification commands:
 
 ```bash
 # Stage Flavor A (Core) bundle plus Linux .deb package and SHA256SUMS:
-.venv/bin/python scripts/packaging/bundle_packager.py --flavor core --output-dir dist/installers --build-deb
+.venv/bin/python plantmatics/packaging_tools/bundle_packager.py --flavor core --output-dir dist/installers --build-deb
 
 # Stage Flavor B (Air-Gapped Offline) bundle from pre-downloaded verified weights:
-.venv/bin/python scripts/packaging/bundle_packager.py --flavor offline --assets-source-dir dist/offline_assets --output-dir dist/installers --build-deb
+.venv/bin/python plantmatics/packaging_tools/bundle_packager.py --flavor offline --assets-source-dir dist/offline_assets --output-dir dist/installers --build-deb
 
 # Execute the scrubbed-environment cold-boot smoke check:
-.venv/bin/python scripts/packaging/cold_boot_smoke.py --flavor offline --airgapped --offline-bundle-dir dist/offline_assets
+.venv/bin/python plantmatics/packaging_tools/cold_boot_smoke.py --flavor offline --airgapped --offline-bundle-dir dist/offline_assets
 ```
 
 ## 3. Code Signing alongside Package Managers
@@ -41,14 +41,14 @@ The multi-OS release workflow in [`.github/workflows/release_installers.yml`](..
 
 ## 4. Pushing New Versions and In-App Auto-Updates
 
-When I prepare a new desktop release, [`scripts/packaging/release_publisher.py`](../scripts/packaging/release_publisher.py) synchronizes the semantic version across all `10` Python, Tauri, `pixi`, Homebrew, `winget`, and container manifests in one atomic step and tags the repository so GitHub Actions builds, signs, smoke-tests, merges `latest.json`, and publishes the live update feed automatically:
+When I prepare a new desktop release, [`plantmatics/packaging_tools/release_publisher.py`](../plantmatics/packaging_tools/release_publisher.py) synchronizes the semantic version across all `10` Python, Tauri, `pixi`, Homebrew, `winget`, and container manifests in one atomic step and tags the repository so GitHub Actions builds, signs, smoke-tests, merges `latest.json`, and publishes the live update feed automatically:
 
 ```bash
 # Preview the release plan without modifying files:
-.venv/bin/python scripts/packaging/release_publisher.py publish --version 2.1.0 --channel stable --notes "Release summary" --dry-run
+.venv/bin/python plantmatics/packaging_tools/release_publisher.py publish --version 2.1.0 --channel stable --notes "Release summary" --dry-run
 
 # Bump all 10 version manifests, commit, create annotated tag v2.1.0, and push to trigger CI release publication:
-.venv/bin/python scripts/packaging/release_publisher.py publish --version 2.1.0 --channel stable --notes "Release summary" --push
+.venv/bin/python plantmatics/packaging_tools/release_publisher.py publish --version 2.1.0 --channel stable --notes "Release summary" --push
 ```
 
 Installed desktop apps check the published `latest.json` (or `latest-beta.json` on the Beta channel) from **Settings -> Updates**. The updater downloads packages over resumable HTTP `Range` requests with strict SHA-256 verification and stages verified installers for restart, whereas air-gapped installations disable outbound update checks automatically.
