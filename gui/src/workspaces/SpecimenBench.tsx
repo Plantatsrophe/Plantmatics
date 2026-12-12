@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { Search } from "lucide-react";
 import { DeepZoomCanvas } from "../components/DeepZoomCanvas";
 import { EvidenceInspector } from "../components/EvidenceInspector";
 import { tr } from "../i18n/translations";
@@ -6,14 +7,20 @@ import type { CuratorProfile, LocaleCode, SandboxVoucher } from "../types/plantm
 
 interface SpecimenBenchProps {
   vouchers: SandboxVoucher[];
+  activeGenus: string;
   curator: CuratorProfile;
   selectedCatalog: string;
   verifiedCatalogs: string[];
+  autoAdvance: boolean;
   locale: LocaleCode;
   onSelectCatalog: (cat: string) => void;
+  onToggleAutoAdvance: () => void;
+  onOpenHistory: () => void;
+  onPrintSlip: (voucher: SandboxVoucher) => Promise<void>;
   onCuratorialAction: (payload: {
     catalogNumber: string;
     action_type: string;
+    previous_value?: unknown;
     new_value: unknown;
     rationale: string;
   }) => Promise<void>;
@@ -23,15 +30,31 @@ interface SpecimenBenchProps {
 
 export function SpecimenBench(props: SpecimenBenchProps) {
   const [filter, setFilter] = useState<"all" | "misid" | "types" | "micro">("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sortBy, setSortBy] = useState<"default" | "misid" | "taxon" | "institution">("default");
   const [toolMode, setToolMode] = useState<"pan" | "caliper" | "mask_qc">("pan");
   const [showMask, setShowMask] = useState(true);
+  const [compareType, setCompareType] = useState(false);
 
-  const filtered = props.vouchers.filter((v) => {
-    if (filter === "misid") return v.triage_status === "Likely_Misidentification";
-    if (filter === "types") return v.is_type_specimen;
-    if (filter === "micro") return v.micro_images.length > 0;
-    return true;
-  });
+  const filtered = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const base = props.vouchers.filter((v) => {
+      if (filter === "misid" && v.triage_status !== "Likely_Misidentification") return false;
+      if (filter === "types" && !v.is_type_specimen) return false;
+      if (filter === "micro" && v.micro_images.length === 0) return false;
+      if (q) {
+        const hay = `${v.catalogNumber} ${v.species_standardized} ${v.recordedBy} ${v.county} ${v.stateProvince} ${v.institutionCode}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    if (sortBy === "misid") {
+      return [...base].sort((a, b) => Number(b.triage_status === "Likely_Misidentification") - Number(a.triage_status === "Likely_Misidentification"));
+    }
+    if (sortBy === "taxon") return [...base].sort((a, b) => a.species_standardized.localeCompare(b.species_standardized));
+    if (sortBy === "institution") return [...base].sort((a, b) => a.institutionCode.localeCompare(b.institutionCode));
+    return base;
+  }, [props.vouchers, filter, searchQuery, sortBy]);
 
   const active =
     filtered.find((v) => v.catalogNumber === props.selectedCatalog) ||
@@ -39,44 +62,104 @@ export function SpecimenBench(props: SpecimenBenchProps) {
     filtered[0] ||
     props.vouchers[0];
 
+  const allTaxa = useMemo(
+    () => Array.from(new Set(props.vouchers.map((v) => v.species_standardized))).sort(),
+    [props.vouchers],
+  );
+
+  const holotypeVoucher = useMemo(() => {
+    if (!active) return null;
+    return (
+      props.vouchers.find((v) => v.is_type_specimen && v.species_standardized === active.species_standardized) ||
+      props.vouchers.find((v) => v.is_type_specimen) ||
+      null
+    );
+  }, [props.vouchers, active]);
+
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.ctrlKey || e.metaKey) return;
       const k = e.key.toLowerCase();
       if (k === "c") setToolMode((m) => (m === "caliper" ? "pan" : "caliper"));
-      if (k === "m") setShowMask((v) => !v);
+      else if (k === "m") setShowMask((v) => !v);
+      else if (k === "t") setCompareType((v) => !v);
+      else if ((k === "j" || e.key === "ArrowDown") && filtered.length > 0 && active) {
+        e.preventDefault();
+        const idx = filtered.findIndex((v) => v.catalogNumber === active.catalogNumber);
+        const next = filtered[(idx + 1) % filtered.length];
+        if (next) props.onSelectCatalog(next.catalogNumber);
+      } else if ((k === "k" || e.key === "ArrowUp") && filtered.length > 0 && active) {
+        e.preventDefault();
+        const idx = filtered.findIndex((v) => v.catalogNumber === active.catalogNumber);
+        const prev = filtered[(idx - 1 + filtered.length) % filtered.length];
+        if (prev) props.onSelectCatalog(prev.catalogNumber);
+      }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [filtered, active, props.onSelectCatalog]);
+
+  function maybeAdvance() {
+    if (!props.autoAdvance || !active) return;
+    const nextFlagged = props.vouchers.find(
+      (v) => v.catalogNumber !== active.catalogNumber && v.triage_status === "Likely_Misidentification",
+    );
+    if (nextFlagged) props.onSelectCatalog(nextFlagged.catalogNumber);
+  }
 
   if (!active) {
-    return <div className="panel-card">Launch any offline Sandbox Tutorial from Welcome Hub to inspect real herbarium sheets.</div>;
+    return <div className="panel-card">Launch any offline Sandbox Tutorial or create a Study on Welcome Hub to inspect real herbarium sheets.</div>;
   }
+
+  const misidN = props.vouchers.filter((v) => v.triage_status === "Likely_Misidentification").length;
 
   return (
     <div className="bench-3col">
       <aside className="filmstrip-pane" aria-label={tr(props.locale, "benchFilmstrip")} data-testid="voucher-filmstrip">
-        <div style={{ padding: "12px 12px 10px", borderBottom: "1px solid var(--border-subtle)" }}>
-          <div style={{ fontWeight: 650, fontSize: 13, marginBottom: 8 }}>
-            {tr(props.locale, "benchFilmstrip")} ({filtered.length})
+        <div style={{ padding: "12px 12px 10px", borderBottom: "1px solid var(--border-subtle)", display: "grid", gap: 8 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span style={{ fontWeight: 650, fontSize: 13 }}>
+              {tr(props.locale, "benchFilmstrip")} ({filtered.length})
+            </span>
+            <select
+              aria-label="Sort filmstrip"
+              className="select-ctrl"
+              style={{ padding: "2px 6px", fontSize: 11 }}
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+            >
+              <option value="default">Order</option>
+              <option value="misid">MisID First</option>
+              <option value="taxon">Taxon A to Z</option>
+              <option value="institution">Herbarium</option>
+            </select>
           </div>
+
+          <div style={{ position: "relative" }}>
+            <Search size={13} color="var(--text-muted)" style={{ position: "absolute", left: 9, top: 9 }} />
+            <input
+              className="input-ctrl"
+              data-testid="filmstrip-search-input"
+              style={{ width: "100%", padding: "5px 8px 5px 28px", fontSize: 12 }}
+              placeholder="Filter catalog, taxon, county..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+
           <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
-            {(["all", "misid", "types", "micro"] as const).map((f) => {
-              const misidN = props.vouchers.filter((v) => v.triage_status === "Likely_Misidentification").length;
-              return (
-                <button
-                  key={f}
-                  type="button"
-                  className={`chip ${filter === f ? "active" : ""}`}
-                  data-testid={`filmstrip-filter-${f}`}
-                  onClick={() => setFilter(f)}
-                >
-                  {f === "all" ? "All" : f === "misid" ? `MisID (${misidN})` : f === "types" ? "Types" : "Detail"}
-                </button>
-              );
-            })}
+            {(["all", "misid", "types", "micro"] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                className={`chip ${filter === f ? "active" : ""}`}
+                data-testid={`filmstrip-filter-${f}`}
+                onClick={() => setFilter(f)}
+              >
+                {f === "all" ? "All" : f === "misid" ? `MisID (${misidN})` : f === "types" ? "Types" : "Detail"}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -94,6 +177,7 @@ export function SpecimenBench(props: SpecimenBenchProps) {
               >
                 <img
                   src={v.sheet_image_uri}
+                  loading="lazy"
                   alt={`Thumbnail of ${v.catalogNumber}`}
                   style={{ width: 42, height: 56, borderRadius: 6, objectFit: "cover", flexShrink: 0, background: "#0D1014" }}
                 />
@@ -113,56 +197,79 @@ export function SpecimenBench(props: SpecimenBenchProps) {
               </button>
             );
           })}
+          {filtered.length === 0 && <div className="muted" style={{ padding: 12, fontSize: 12 }}>No vouchers match this filter.</div>}
         </div>
       </aside>
 
       <DeepZoomCanvas
         voucher={active}
+        holotypeVoucher={holotypeVoucher}
         locale={props.locale}
         toolMode={toolMode}
         showMask={showMask}
+        compareType={compareType}
         onChangeToolMode={setToolMode}
         onToggleMask={() => setShowMask((v) => !v)}
+        onToggleCompareType={() => setCompareType((v) => !v)}
         onSaveCaliper={async (p1, p2, knownMm, ppm) => {
           await props.onCuratorialAction({
             catalogNumber: active.catalogNumber,
             action_type: "CALIBRATE_SCALE_2CLICK",
+            previous_value: { pixels_per_mm: active.pixels_per_mm },
             new_value: { p1, p2, known_mm: knownMm, pixels_per_mm: ppm },
             rationale: `Lightbox 2-click caliper calibration (${ppm} px/mm)`,
           });
         }}
-        onExcludeMask={async () => {
+        onExcludeMask={async (organId, detail) => {
           await props.onCuratorialAction({
             catalogNumber: active.catalogNumber,
             action_type: "MASK_QC_EXCLUDE",
-            new_value: { efa_qc_pass: 0 },
-            rationale: "Curator flagged obscured leaf mask on dark-room lightbox.",
+            new_value: { organ_id: organId || "sheet_mask", efa_qc_pass: 0 },
+            rationale: detail || "Curator flagged obscured leaf mask on dark-room lightbox.",
+          });
+        }}
+        onOverrideOrganZone={async (organId, zone) => {
+          await props.onCuratorialAction({
+            catalogNumber: active.catalogNumber,
+            action_type: "ORGAN_ZONE_OVERRIDE",
+            new_value: { organ_id: organId, leaf_zone: zone },
+            rationale: `Curator assigned ${organId} to ${zone} zone.`,
           });
         }}
       />
 
       <EvidenceInspector
         voucher={active}
+        allTaxa={allTaxa}
+        activeGenus={props.activeGenus}
         curator={props.curator}
         locale={props.locale}
         verifiedCatalogs={props.verifiedCatalogs}
+        autoAdvance={props.autoAdvance}
+        onToggleAutoAdvance={props.onToggleAutoAdvance}
         onApprove={async (rationale) => {
           await props.onCuratorialAction({
             catalogNumber: active.catalogNumber,
             action_type: "DETERMINATION_APPROVE",
+            previous_value: { species_standardized: active.species_standardized, triage_status: active.triage_status },
             new_value: { species_standardized: active.species_standardized },
             rationale,
           });
+          maybeAdvance();
         }}
         onReassign={async (newTaxon, rationale) => {
           await props.onCuratorialAction({
             catalogNumber: active.catalogNumber,
             action_type: "DETERMINATION_REASSIGN",
+            previous_value: { species_standardized: active.species_standardized, triage_status: active.triage_status },
             new_value: { species_standardized: newTaxon },
             rationale,
           });
+          maybeAdvance();
         }}
         onJumpToPlot={props.onJumpToPlot}
+        onOpenHistory={props.onOpenHistory}
+        onPrintSlip={() => props.onPrintSlip(active)}
         onOpenCuratorSettings={props.onOpenCuratorSettings}
       />
     </div>

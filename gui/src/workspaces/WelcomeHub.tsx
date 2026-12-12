@@ -1,5 +1,16 @@
 import { useState } from "react";
-import { ArrowRight, CheckCircle2, DownloadCloud, GraduationCap, PackagePlus, Settings, Sparkles } from "lucide-react";
+import {
+  ArrowRight,
+  CheckCircle2,
+  DownloadCloud,
+  FolderOpen,
+  FolderPlus,
+  GraduationCap,
+  PackagePlus,
+  Settings,
+  Sparkles,
+} from "lucide-react";
+import type { StudySummary } from "../hooks/useSessionPersistence";
 import { tr } from "../i18n/translations";
 import type { GoalRecipe, InstallStatusResponse, LocaleCode, TutorialSummary } from "../types/plantmatics";
 
@@ -8,7 +19,12 @@ interface WelcomeHubProps {
   tutorials: TutorialSummary[];
   recipes: GoalRecipe[];
   completedTutorials: string[];
+  recentStudies: StudySummary[];
+  activeStudyId?: string;
   installStatus: InstallStatusResponse | null;
+  onOpenNewStudy: () => void;
+  onSelectStudy: (study: StudySummary) => void;
+  onRevealStudyFolder: (path: string) => void;
   onStartTutorial: (tutorialId: string) => Promise<void>;
   onSelectRecipe: (recipe: GoalRecipe) => void;
   onOpenInstallWizard: () => void;
@@ -38,7 +54,7 @@ export function WelcomeHub(props: WelcomeHubProps) {
     <div style={{ display: "flex", flexDirection: "column", gap: 18, maxWidth: 1360, margin: "0 auto" }}>
       <section className="hero-card">
         <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", flexWrap: "wrap", gap: 16 }}>
-          <div style={{ maxWidth: 740 }}>
+          <div style={{ maxWidth: 700 }}>
             <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--accent-botanical)", marginBottom: 6 }}>
               Plantmatics 2.0 • Vascular Plant Studio
             </div>
@@ -49,7 +65,10 @@ export function WelcomeHub(props: WelcomeHubProps) {
               {tr(props.locale, "welcomeSub")}
             </p>
           </div>
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: 9, flexWrap: "wrap" }}>
+            <button type="button" className="btn btn-primary" data-testid="welcome-new-study-btn" onClick={props.onOpenNewStudy}>
+              <FolderPlus size={15} /> {tr(props.locale, "newStudy")}
+            </button>
             <button type="button" className="btn" data-testid="welcome-install-wizard-btn" onClick={props.onOpenInstallWizard}>
               <PackagePlus size={15} />
               {props.installStatus
@@ -59,11 +78,93 @@ export function WelcomeHub(props: WelcomeHubProps) {
             <button type="button" className="btn" data-testid="welcome-downloads-btn" onClick={props.onOpenDownloads}>
               <DownloadCloud size={15} /> Downloads
             </button>
-            <button type="button" className="btn btn-primary" data-testid="welcome-settings-btn" onClick={props.onOpenSettings}>
+            <button type="button" className="btn" data-testid="welcome-settings-btn" onClick={props.onOpenSettings}>
               <Settings size={15} /> Project Setup
             </button>
           </div>
         </div>
+      </section>
+
+      <section className="panel-card" aria-labelledby="recent-studies-heading" data-testid="recent-studies-section">
+        <h2 id="recent-studies-heading" className="panel-title">
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+            <FolderOpen size={17} color="var(--accent-botanical)" aria-hidden="true" />
+            {tr(props.locale, "recentStudies")}
+          </span>
+          <button type="button" className="btn btn-ghost" style={{ padding: "5px 10px", fontSize: 12 }} onClick={props.onOpenNewStudy}>
+            <FolderPlus size={13} /> New Study Workspace
+          </button>
+        </h2>
+
+        {props.recentStudies.length === 0 ? (
+          <div
+            className="panel-card"
+            style={{
+              background: "var(--bg-canvas)",
+              boxShadow: "none",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: 12,
+              padding: "14px 16px",
+            }}
+          >
+            <div>
+              <div style={{ fontWeight: 600, fontSize: 13.5 }}>Start Your Own Vascular Plant Study</div>
+              <div className="muted" style={{ fontSize: 12.5 }}>
+                Create an isolated study folder with its own SQLite database, local scan intake, and exports folder, or explore the 3 offline museum tutorials below.
+              </div>
+            </div>
+            <button type="button" className="btn btn-primary" onClick={props.onOpenNewStudy}>
+              <FolderPlus size={14} /> Create First Study
+            </button>
+          </div>
+        ) : (
+          <div className="grid-3">
+            {props.recentStudies.map((st) => {
+              const active = st.study_id === props.activeStudyId;
+              return (
+                <article
+                  key={st.study_id}
+                  className="panel-card"
+                  data-testid={`study-card-${st.study_id}`}
+                  style={{
+                    background: active ? "var(--accent-soft)" : "var(--bg-canvas)",
+                    borderColor: active ? "var(--accent-botanical)" : "var(--border-subtle)",
+                    boxShadow: "none",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 6,
+                    padding: 14,
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                    <strong style={{ fontSize: 14 }}>{st.name}</strong>
+                    <span className="taxon-serif chip active">{st.target_genus}</span>
+                  </div>
+                  <div className="muted" style={{ fontSize: 11.5 }}>
+                    {st.bauplan_id} • Updated {st.updated_at.slice(0, 10)}
+                  </div>
+                  <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
+                    <button type="button" className="btn btn-primary" style={{ flex: 1, padding: "6px 10px", fontSize: 12 }} onClick={() => props.onSelectStudy(st)}>
+                      Open Study
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ padding: "6px 10px", fontSize: 12 }}
+                      title="Reveal study folder"
+                      onClick={() => props.onRevealStudyFolder(st.study_dir)}
+                    >
+                      <FolderOpen size={13} />
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       <section className="panel-card" aria-labelledby="tutorials-heading">

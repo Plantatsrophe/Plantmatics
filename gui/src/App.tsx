@@ -1,25 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2 } from "lucide-react";
+import { CheckCircle2, Undo2 } from "lucide-react";
 import { apiClient } from "./api/client";
 import { AppSidebar } from "./components/AppSidebar";
 import { CoachMarkOverlay } from "./components/CoachMarkOverlay";
-import { CommandPalette } from "./components/CommandPalette";
-import { DownloadsCenterModal } from "./components/DownloadsCenterModal";
-import { InstallWizardModal } from "./components/InstallWizardModal";
-import { SettingsModal } from "./components/SettingsModal";
+import { StudioModals } from "./components/StudioModals";
 import { TopCommandBar } from "./components/TopCommandBar";
 import { useInstallManager } from "./hooks/useInstallManager";
+import { type StudySummary, useSessionPersistence } from "./hooks/useSessionPersistence";
+import { usePipelineRunner, useStudioUndoAndProjects } from "./hooks/useStudioState";
 import { applyLocalVoucherMutation, buildStudioPaletteCommands } from "./utils/commands";
 import type {
   BauplanProfile,
   CommunityPlugin,
-  CuratorProfile,
   GoalRecipe,
-  LocaleCode,
-  PipelineProgressState,
   SandboxVoucher,
   SettingsTabId,
-  ThemeMode,
   TutorialCohort,
   TutorialSummary,
   WorkspaceId,
@@ -31,50 +26,31 @@ import { SpecimenBench } from "./workspaces/SpecimenBench";
 import { TriageMapsWorkspace } from "./workspaces/TriageMapsWorkspace";
 import { WelcomeHub } from "./workspaces/WelcomeHub";
 
-const INITIAL_PROGRESS: PipelineProgressState = {
-  active: false,
-  jobId: "",
-  pct: 0,
-  stageLabel: "",
-  completed: false,
-  steps: [],
-};
-
 export function App() {
+  const [session, setSession] = useSessionPersistence();
+  const { theme, locale, sidebarCollapsed, autoAdvance, activeGenus, activeBauplanId, activeEvoMode, curator, activeStudy } =
+    session;
+
   const [workspace, setWorkspace] = useState<WorkspaceId>("welcome_hub");
-  const [theme, setTheme] = useState<ThemeMode>("dark-hybrid");
-  const [locale, setLocale] = useState<LocaleCode>("en");
-  const [paletteOpen, setPaletteOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<SettingsTabId>("appearance");
-  const [downloadsOpen, setDownloadsOpen] = useState(false);
-  const [toast, setToast] = useState<string>("");
+  const [modals, setModals] = useState({
+    settings: false,
+    settingsTab: "appearance" as SettingsTabId,
+    newStudy: false,
+    history: false,
+    shortcuts: false,
+    downloads: false,
+    palette: false,
+  });
+  const [toast, setToast] = useState<{ msg: string; undoable?: boolean } | null>(null);
   const [backendHealthy, setBackendHealthy] = useState(false);
 
   const [bauplans, setBauplans] = useState<BauplanProfile[]>([]);
   const [recipes, setRecipes] = useState<GoalRecipe[]>([]);
   const [tutorials, setTutorials] = useState<TutorialSummary[]>([]);
   const [hubPlugins, setHubPlugins] = useState<CommunityPlugin[]>([]);
-  const [pipelineProgress, setPipelineProgress] = useState<PipelineProgressState>(INITIAL_PROGRESS);
-
-  const [activeGenus, setActiveGenus] = useState("Packera");
-  const [activeBauplanId, setActiveBauplanId] = useState("herb_rosette_cauline");
-  const [activeEvoMode, setActiveEvoMode] = useState("bifurcating_sexual_msc");
-  const [modalities, setModalities] = useState<string[]>([
-    "harvest",
-    "vision",
-    "morphometrics",
-    "ecology",
-    "genomics",
-    "synthesis",
-  ]);
+  const [modalities, setModalities] = useState<string[]>(["harvest", "vision", "morphometrics", "ecology", "genomics", "synthesis"]);
   const [customAlpha, setCustomAlpha] = useState("");
   const [benchCsv, setBenchCsv] = useState("");
-  const [curator, setCurator] = useState<CuratorProfile>({
-    curatorName: "Brandon Fuller",
-    curatorOrcid: "0000-0002-1234-5678",
-    vaultPassphrase: "HerbariumVault#2027",
-  });
 
   const [vouchers, setVouchers] = useState<SandboxVoucher[]>([]);
   const [selectedCatalog, setSelectedCatalog] = useState("");
@@ -84,16 +60,16 @@ export function App() {
   const [tutorialCompleted, setTutorialCompleted] = useState(false);
   const [completedTutorials, setCompletedTutorials] = useState<string[]>([]);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-  }, []);
-
+  const showToast = useCallback((msg: string, undoable = false) => setToast({ msg, undoable }), []);
   const install = useInstallManager(showToast);
   const { refreshInstallStatus, startDownloadAsset } = install;
+  const studio = useStudioUndoAndProjects(showToast);
+  const { refreshProjects, refreshHistory, popUndo } = studio;
+  const runner = usePipelineRunner(showToast);
 
   useEffect(() => {
     if (!toast) return;
-    const t = window.setTimeout(() => setToast(""), 3600);
+    const t = window.setTimeout(() => setToast(null), toast.undoable ? 5200 : 3600);
     return () => window.clearTimeout(t);
   }, [toast]);
 
@@ -101,16 +77,33 @@ export function App() {
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
 
+  const handleUndoLast = useCallback(
+    () => popUndo(setVouchers, curator.curatorName, curator.curatorOrcid),
+    [popUndo, curator.curatorName, curator.curatorOrcid],
+  );
+
   useEffect(() => {
     function onGlobalKey(e: KeyboardEvent) {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      const key = e.key.toLowerCase();
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      const inField = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+      if ((e.ctrlKey || e.metaKey) && key === "k") {
         e.preventDefault();
-        setPaletteOpen((v) => !v);
+        setModals((m) => ({ ...m, palette: !m.palette }));
+      } else if ((e.ctrlKey || e.metaKey) && key === "b") {
+        e.preventDefault();
+        setSession((p) => ({ ...p, sidebarCollapsed: !p.sidebarCollapsed }));
+      } else if ((e.ctrlKey || e.metaKey) && key === "z" && !inField) {
+        e.preventDefault();
+        void handleUndoLast();
+      } else if (!inField && !e.ctrlKey && !e.metaKey && e.key === "?") {
+        e.preventDefault();
+        setModals((m) => ({ ...m, shortcuts: !m.shortcuts }));
       }
     }
     window.addEventListener("keydown", onGlobalKey);
     return () => window.removeEventListener("keydown", onGlobalKey);
-  }, []);
+  }, [handleUndoLast, setSession]);
 
   useEffect(() => {
     let mounted = true;
@@ -127,6 +120,8 @@ export function App() {
           apiClient.listPluginHub(),
           refreshInstallStatus(true),
           apiClient.getTutorial("packera_flatrock"),
+          refreshProjects(),
+          refreshHistory(),
         ]);
         if (!mounted) return;
         setBauplans(bp.bauplans);
@@ -140,14 +135,23 @@ export function App() {
       }
     }
     void boot();
-    return () => {
-      mounted = false;
-    };
-  }, [refreshInstallStatus]);
+    return () => { mounted = false; };
+  }, [refreshInstallStatus, refreshProjects, refreshHistory]);
 
-  const openSettingsAt = useCallback((tab: SettingsTabId) => {
-    setSettingsTab(tab);
-    setSettingsOpen(true);
+  useEffect(() => {
+    if (backendHealthy) return;
+    const id = window.setInterval(() => {
+      void apiClient.health().then(() => {
+        setBackendHealthy(true);
+        void refreshProjects();
+        void refreshInstallStatus(false);
+      }).catch(() => undefined);
+    }, 4000);
+    return () => window.clearInterval(id);
+  }, [backendHealthy, refreshProjects, refreshInstallStatus]);
+
+  const openSettingsAt = useCallback((settingsTab: SettingsTabId) => {
+    setModals((m) => ({ ...m, settings: true, settingsTab }));
   }, []);
 
   const startTutorial = useCallback(
@@ -157,15 +161,15 @@ export function App() {
       setActiveTutorial(cohort);
       setCoachIdx(0);
       setTutorialCompleted(false);
-      setActiveGenus(cohort.target_genus);
-      setActiveBauplanId(cohort.bauplan_id);
-      setActiveEvoMode(cohort.evolutionary_mode);
+      setSession((p) => ({
+        ...p, activeGenus: cohort.target_genus, activeBauplanId: cohort.bauplan_id, activeEvoMode: cohort.evolutionary_mode,
+      }));
       setVouchers(cohort.vouchers);
       setSelectedCatalog(cohort.vouchers[0]?.catalogNumber || "");
       setWorkspace(cohort.coach_marks[0]?.workspace || "composer");
       showToast(`Loaded ${cohort.vouchers.length} real herbarium sheets for ${cohort.target_genus}.`);
     },
-    [showToast],
+    [setSession, showToast],
   );
 
   const navigateCoach = useCallback(
@@ -179,66 +183,64 @@ export function App() {
     [activeTutorial],
   );
 
-  const handleLaunchJob = useCallback(
-    async (overrides?: Record<string, unknown>) => {
-      const steps = modalities.map((m) => ({
-        id: m,
-        label: m.charAt(0).toUpperCase() + m.slice(1),
-        status: "pending" as const,
-      }));
-      const res = await apiClient.submitJob({
-        modalities,
-        focal_taxon: activeGenus,
-        bauplan_id: activeBauplanId,
-        evolutionary_mode: activeEvoMode,
-        bench_traits_csv: benchCsv,
-        custom_overrides: overrides,
-        dry_run: true,
-      });
-      setPipelineProgress({
-        active: true,
-        jobId: res.job_id,
-        pct: 18,
-        stageLabel: `Scheduling ${modalities.length} active pipeline stages...`,
-        completed: false,
-        steps: steps.map((s, idx) => ({ ...s, status: idx === 0 ? "running" : "pending" })),
-      });
-      const ws = apiClient.openJobWebSocket(res.job_id, (ev) => {
-        if (ev.type === "progress") {
-          const pct = Math.min(95, Number(ev.pct || 55));
-          setPipelineProgress((prev) => ({ ...prev, pct, stageLabel: String(ev.message || "Running analysis stages...") }));
-        } else if (ev.type === "completed") {
-          setPipelineProgress((prev) => ({
-            ...prev,
-            active: false,
-            completed: true,
-            pct: 100,
-            stageLabel: `Analysis plan completed cleanly (${prev.steps.length} stages verified)`,
-            steps: prev.steps.map((s) => ({ ...s, status: "done" })),
-          }));
-          showToast("Analysis pipeline completed cleanly.");
-          ws.close();
-        } else if (ev.type === "failed") {
-          setPipelineProgress((prev) => ({ ...prev, active: false, stageLabel: String(ev.error || "Analysis failed") }));
-          ws.close();
-        }
-      });
+  const handleCreateStudy = useCallback(
+    async (payload: {
+      name: string; target_genus: string; bauplan_id: string; evolutionary_mode: string; intake_mode: "online" | "local" | "hybrid"; local_scan_paths: string[];
+    }): Promise<StudySummary> => {
+      const created = (await apiClient.createProject(payload)) as unknown as StudySummary;
+      setSession((p) => ({ ...p, activeStudy: created, activeGenus: created.target_genus, activeBauplanId: created.bauplan_id, activeEvoMode: created.evolutionary_mode }));
+      await refreshProjects();
+      setWorkspace("composer");
+      showToast(`Created study "${created.name}" (${created.target_genus}).`);
+      return created;
     },
-    [modalities, activeGenus, activeBauplanId, activeEvoMode, benchCsv, showToast],
+    [setSession, refreshProjects, showToast],
+  );
+
+  const handleSelectStudy = useCallback(
+    (study: StudySummary) => {
+      setSession((p) => ({
+        ...p, activeStudy: study, activeGenus: study.target_genus, activeBauplanId: study.bauplan_id, activeEvoMode: study.evolutionary_mode,
+      }));
+      setWorkspace("composer");
+      showToast(`Opened study "${study.name}".`);
+    },
+    [setSession, showToast],
+  );
+
+  const handleRevealFolder = useCallback(
+    async (targetPath: string) => {
+      const res = await apiClient.revealPath(targetPath);
+      showToast(`Exports folder ready: ${res.path}`);
+    },
+    [showToast],
   );
 
   const handleCuratorialAction = useCallback(
     async (payload: { catalogNumber: string; action_type: string; new_value: unknown; rationale: string }) => {
+      const prevVoucher = vouchers.find((v) => v.catalogNumber === payload.catalogNumber);
+      if (prevVoucher) studio.pushUndoSnapshot(prevVoucher, payload.action_type.replace(/_/g, " ").toLowerCase());
       await apiClient.recordCuratorialAction({
-        ...payload,
-        curator_name: curator.curatorName,
-        curator_orcid: curator.curatorOrcid,
+        ...payload, curator_name: curator.curatorName, curator_orcid: curator.curatorOrcid,
       });
       setVerifiedCatalogs((prev) => (prev.includes(payload.catalogNumber) ? prev : [...prev, payload.catalogNumber]));
       setVouchers((prev) => applyLocalVoucherMutation(prev, payload.catalogNumber, payload.action_type, payload.new_value));
-      showToast(`Saved ${payload.action_type.replace(/_/g, " ").toLowerCase()} for ${payload.catalogNumber}.`);
+      await refreshHistory();
+      showToast(`Saved ${payload.action_type.replace(/_/g, " ").toLowerCase()} for ${payload.catalogNumber}.`, true);
     },
-    [curator, showToast],
+    [vouchers, studio, curator, refreshHistory, showToast],
+  );
+
+  const handlePrintSlip = useCallback(
+    async (voucher: SandboxVoucher) => {
+      const baseDir = activeStudy?.exports_dir || `/tmp/plantmatics_gui_pub_${activeGenus.toLowerCase()}`;
+      const res = await apiClient.exportAnnotationSlips({
+        entries: [{ catalogNumber: voucher.catalogNumber, species_standardized: voucher.species_standardized, determiner: curator.curatorName, orcid: curator.curatorOrcid, institutionCode: voucher.institutionCode }],
+        output_png_path: `${baseDir}/${voucher.catalogNumber}_annotation_slip.png`,
+      });
+      showToast(`Exported 300-DPI annotation slip (${String(res.png_path || baseDir)}).`);
+    },
+    [activeStudy, activeGenus, curator, showToast],
   );
 
   const paletteCommands = useMemo(
@@ -246,11 +248,16 @@ export function App() {
       buildStudioPaletteCommands({
         setWorkspace,
         openSettingsAt,
-        openDownloads: () => setDownloadsOpen(true),
+        openDownloads: () => setModals((m) => ({ ...m, downloads: true })),
         openInstallWizard: () => install.setWizardOpen(true),
+        openNewStudy: () => setModals((m) => ({ ...m, newStudy: true })),
+        openShortcuts: () => setModals((m) => ({ ...m, shortcuts: true })),
+        openHistory: () => setModals((m) => ({ ...m, history: true })),
+        toggleSidebar: () => setSession((p) => ({ ...p, sidebarCollapsed: !p.sidebarCollapsed })),
+        undoLast: () => void handleUndoLast(),
         startTutorial,
       }),
-    [openSettingsAt, startTutorial, install.setWizardOpen],
+    [openSettingsAt, startTutorial, install.setWizardOpen, setSession, handleUndoLast],
   );
 
   const misidCount = useMemo(
@@ -259,17 +266,21 @@ export function App() {
   );
 
   return (
-    <div className="app-frame">
+    <div className={`app-frame ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
       <AppSidebar
         workspace={workspace}
         locale={locale}
         activeGenus={activeGenus}
         activeBauplan={activeBauplanId}
+        activeStudyName={activeStudy?.name}
         misidCount={misidCount}
         downloads={install.downloads}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSession((p) => ({ ...p, sidebarCollapsed: !p.sidebarCollapsed }))}
         onSelectWorkspace={setWorkspace}
-        onOpenDownloads={() => setDownloadsOpen(true)}
+        onOpenDownloads={() => setModals((m) => ({ ...m, downloads: true }))}
         onOpenSettings={() => openSettingsAt("appearance")}
+        onOpenShortcuts={() => setModals((m) => ({ ...m, shortcuts: true }))}
       />
 
       <div className="app-main-col">
@@ -281,9 +292,9 @@ export function App() {
           backendHealthy={backendHealthy}
           updateAvailable={Boolean(install.updateStatus?.update_available)}
           downloads={install.downloads}
-          pipelineProgress={pipelineProgress}
-          onOpenPalette={() => setPaletteOpen(true)}
-          onOpenDownloads={() => setDownloadsOpen(true)}
+          pipelineProgress={runner.pipelineProgress}
+          onOpenPalette={() => setModals((m) => ({ ...m, palette: true }))}
+          onOpenDownloads={() => setModals((m) => ({ ...m, downloads: true }))}
           onOpenSettings={() => openSettingsAt("appearance")}
         />
 
@@ -309,7 +320,12 @@ export function App() {
               tutorials={tutorials}
               recipes={recipes}
               completedTutorials={completedTutorials}
+              recentStudies={studio.recentStudies}
+              activeStudyId={activeStudy?.study_id}
               installStatus={install.installStatus}
+              onOpenNewStudy={() => setModals((m) => ({ ...m, newStudy: true }))}
+              onSelectStudy={handleSelectStudy}
+              onRevealStudyFolder={(dir) => void handleRevealFolder(dir)}
               onStartTutorial={startTutorial}
               onSelectRecipe={(rec) => {
                 setModalities(rec.modalities);
@@ -317,7 +333,7 @@ export function App() {
                 showToast(`Applied workflow recipe: ${rec.title}`);
               }}
               onOpenInstallWizard={() => install.setWizardOpen(true)}
-              onOpenDownloads={() => setDownloadsOpen(true)}
+              onOpenDownloads={() => setModals((m) => ({ ...m, downloads: true }))}
               onOpenSettings={() => openSettingsAt("project")}
             />
           )}
@@ -334,9 +350,14 @@ export function App() {
               benchCsv={benchCsv}
               voucherCount={vouchers.length}
               misidCount={misidCount}
-              pipelineProgress={pipelineProgress}
+              pipelineProgress={runner.pipelineProgress}
               onChangeModalities={setModalities}
-              onLaunchJob={handleLaunchJob}
+              onChangeBenchCsv={setBenchCsv}
+              onLaunchJob={(overrides) =>
+                runner.launchJob({ modalities, activeGenus, activeBauplanId, activeEvoMode, benchCsv, overrides })
+              }
+              onCancelJob={runner.cancelActiveJob}
+              onNavigateWorkspace={setWorkspace}
               onOpenAnalysisSettings={() => openSettingsAt("analysis")}
             />
           )}
@@ -344,11 +365,16 @@ export function App() {
           {workspace === "specimen_bench_3col" && (
             <SpecimenBench
               vouchers={vouchers}
+              activeGenus={activeGenus}
               curator={curator}
               selectedCatalog={selectedCatalog}
               verifiedCatalogs={verifiedCatalogs}
+              autoAdvance={autoAdvance}
               locale={locale}
               onSelectCatalog={setSelectedCatalog}
+              onToggleAutoAdvance={() => setSession((p) => ({ ...p, autoAdvance: !p.autoAdvance }))}
+              onOpenHistory={() => setModals((m) => ({ ...m, history: true }))}
+              onPrintSlip={handlePrintSlip}
               onCuratorialAction={handleCuratorialAction}
               onJumpToPlot={() => setWorkspace("triage_maps")}
               onOpenCuratorSettings={() => openSettingsAt("curator")}
@@ -362,10 +388,8 @@ export function App() {
               locale={locale}
               activeGenus={activeGenus}
               onSelectCatalog={setSelectedCatalog}
-              onInspectVoucher={(cat) => {
-                setSelectedCatalog(cat);
-                setWorkspace("specimen_bench_3col");
-              }}
+              onInspectVoucher={(cat) => { setSelectedCatalog(cat); setWorkspace("specimen_bench_3col"); }}
+              onToast={showToast}
             />
           )}
 
@@ -378,7 +402,9 @@ export function App() {
               activeBauplanId={activeBauplanId}
               activeEvoMode={activeEvoMode}
               activeModalities={modalities}
+              studyExportsDir={activeStudy?.exports_dir}
               locale={locale}
+              onRevealExports={(dir) => void handleRevealFolder(dir)}
               onOpenVaultSettings={() => openSettingsAt("curator")}
               onToast={showToast}
             />
@@ -392,9 +418,12 @@ export function App() {
               sampleVoucher={vouchers[0] || null}
               hubPlugins={hubPlugins}
               downloads={install.downloads}
+              studyExportsDir={activeStudy?.exports_dir}
               onDownloadPluginPack={async (pl) => {
-                await startDownloadAsset({ asset_id: pl.plugin_id, title: pl.name, category: "Community .pmplugin Pack", total_mb: pl.size_mb });
-                setActiveBauplanId(pl.bauplan_id);
+                await startDownloadAsset({
+                  asset_id: pl.plugin_id, title: pl.name, category: "Community .pmplugin Pack", total_mb: pl.size_mb,
+                });
+                setSession((p) => ({ ...p, activeBauplanId: pl.bauplan_id }));
               }}
               onToast={showToast}
             />
@@ -405,72 +434,50 @@ export function App() {
       {toast && (
         <div className="toast-pill" role="status" data-testid="studio-toast">
           <CheckCircle2 size={15} color="var(--stream-pass)" />
-          <span>{toast}</span>
+          <span>{toast.msg}</span>
+          {toast.undoable && studio.undoStack.length > 0 && (
+            <button
+              type="button"
+              className="btn"
+              data-testid="toast-undo-btn"
+              style={{ padding: "3px 8px", fontSize: 11.5 }}
+              onClick={() => void handleUndoLast()}
+            >
+              <Undo2 size={12} /> Undo (⌘Z)
+            </button>
+          )}
         </div>
       )}
 
-      <SettingsModal
-        open={settingsOpen}
-        initialTab={settingsTab}
-        theme={theme}
-        locale={locale}
+      <StudioModals
+        open={{ ...modals, wizard: install.wizardOpen }}
+        session={session}
+        setSession={setSession}
         bauplans={bauplans}
-        activeGenus={activeGenus}
-        activeBauplanId={activeBauplanId}
-        activeEvoMode={activeEvoMode}
-        curator={curator}
+        modalities={modalities}
         customAlpha={customAlpha}
         benchCsv={benchCsv}
         updateStatus={install.updateStatus}
-        onClose={() => setSettingsOpen(false)}
-        onChangeTheme={setTheme}
-        onChangeLocale={setLocale}
-        onChangeProject={(g, bp, evo) => {
-          setActiveGenus(g);
-          setActiveBauplanId(bp);
-          setActiveEvoMode(evo);
-        }}
-        onChangeCurator={setCurator}
+        installStatus={install.installStatus}
+        downloads={install.downloads}
+        pipelineProgress={runner.pipelineProgress}
+        auditEntries={studio.auditEntries}
+        canUndo={studio.undoStack.length > 0}
+        paletteCommands={paletteCommands}
+        close={(k) => (k === "wizard" ? install.setWizardOpen(false) : setModals((m) => ({ ...m, [k]: false })))}
+        onOpenWizard={() => install.setWizardOpen(true)}
         onChangeCustomAlpha={setCustomAlpha}
         onChangeBenchCsv={setBenchCsv}
         onUpdateStatusChange={install.setUpdateStatus}
-        onTestLeakageGuardrail={async () => {
-          try {
-            await apiClient.planComposer({
-              modalities,
-              target_genus: activeGenus,
-              bauplan_id: activeBauplanId,
-              custom_overrides: { disable_oof_cv: true },
-            });
-            return "Unexpectedly accepted";
-          } catch (err) {
-            return err instanceof Error ? err.message : String(err);
-          }
-        }}
-        onOpenInstallWizard={() => install.setWizardOpen(true)}
         onConnectionTested={setBackendHealthy}
-        onToast={showToast}
-      />
-
-      <DownloadsCenterModal
-        open={downloadsOpen}
-        assets={install.downloads}
-        pipelineProgress={pipelineProgress}
+        onCreateStudy={handleCreateStudy}
+        onUndoLast={() => void handleUndoLast()}
         onStartDownload={startDownloadAsset}
         onPauseDownload={install.pauseDownloadAsset}
-        onOpenInstallWizard={() => install.setWizardOpen(true)}
-        onClose={() => setDownloadsOpen(false)}
+        onStartInstallBatch={install.startInstallBatch}
+        onFinishInstallWizard={install.finishInstallWizard}
+        onToast={showToast}
       />
-
-      <InstallWizardModal
-        open={install.wizardOpen}
-        status={install.installStatus}
-        onStartBatch={install.startInstallBatch}
-        onFinishWizard={install.finishInstallWizard}
-        onClose={() => install.setWizardOpen(false)}
-      />
-
-      <CommandPalette open={paletteOpen} commands={paletteCommands} onClose={() => setPaletteOpen(false)} />
     </div>
   );
 }

@@ -27,6 +27,12 @@
   --stream-info: #56B4E9;
   --stream-neutral: #7F8C99;
   --focus-ring: #56B4E9;
+  --plot-grid: rgba(255, 255, 255, 0.07);
+  --plot-axis: #52606D;
+  --plot-label: #9AA8B7;
+  --plot-frame-bg: rgba(86, 180, 233, 0.04);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.16);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", sans-serif;
   --font-serif: "Newsreader", "Iowan Old Style", "Source Serif 4", Georgia, serif;
   --font-mono: "SF Mono", "JetBrains Mono", ui-monospace, monospace;
@@ -70,6 +76,12 @@
   --accent-botanical-hover: #269166;
   --accent-soft: rgba(31, 122, 85, 0.11);
   --accent-type-gold: #9A6B1C;
+  --plot-grid: rgba(24, 29, 35, 0.09);
+  --plot-axis: #7B8794;
+  --plot-label: #4C5763;
+  --plot-frame-bg: rgba(31, 122, 85, 0.04);
+  --scrollbar-thumb: rgba(24, 29, 35, 0.18);
+  --scrollbar-thumb-hover: rgba(24, 29, 35, 0.32);
 }
 
 * {
@@ -107,6 +119,39 @@ body,
 @keyframes progressShimmer {
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }
+}
+
+@keyframes modalPop {
+  from { opacity: 0; transform: translateY(6px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes spotlightPulse {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(56, 178, 126, 0.85), 0 0 0 8px rgba(56, 178, 126, 0.22); }
+  50% { box-shadow: 0 0 0 3px rgba(86, 180, 233, 0.95), 0 0 0 12px rgba(86, 180, 233, 0.16); }
+}
+
+@keyframes skeletonPulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.85; }
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -3,9 +3,12 @@ import {
   Compass,
   Cpu,
   DownloadCloud,
+  Keyboard,
   Layers,
   Map as MapIcon,
   Microscope,
+  PanelLeftClose,
+  PanelLeftOpen,
   Settings,
   Sparkles,
 } from "lucide-react";
@@ -18,11 +21,15 @@ interface AppSidebarProps {
   locale: LocaleCode;
   activeGenus: string;
   activeBauplan: string;
+  activeStudyName?: string;
   misidCount: number;
   downloads: DownloadAsset[];
+  collapsed: boolean;
+  onToggleCollapse: () => void;
   onSelectWorkspace: (ws: WorkspaceId) => void;
   onOpenDownloads: () => void;
   onOpenSettings: () => void;
+  onOpenShortcuts: () => void;
 }
 
 export function AppSidebar(props: AppSidebarProps) {
@@ -58,22 +65,54 @@ export function AppSidebar(props: AppSidebarProps) {
 
   return (
     <aside className="app-sidebar" aria-label="Workspace Presets">
-      <div className="sidebar-brand">
-        <div className="brand-mark">
-          <Compass size={18} color="var(--accent-botanical)" aria-hidden="true" />
-        </div>
-        <div style={{ minWidth: 0 }}>
-          <div style={{ fontWeight: 700, fontSize: 14.5, letterSpacing: "-0.02em" }}>Plantmatics</div>
-          <div className="muted" style={{ fontSize: 11, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-            <span className="taxon-serif" data-testid="active-genus-badge">{props.activeGenus}</span> • {formatBauplanLabel(props.activeBauplan)}
+      <div className="sidebar-brand" style={{ justifyContent: props.collapsed ? "center" : "space-between", width: "100%" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+          <div className="brand-mark" title={props.collapsed ? `Plantmatics • ${props.activeGenus}` : undefined}>
+            <Compass size={18} color="var(--accent-botanical)" aria-hidden="true" />
           </div>
+          {!props.collapsed && (
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 700, fontSize: 14.5, letterSpacing: "-0.02em" }}>Plantmatics</div>
+              <div className="muted" style={{ fontSize: 11, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                <span className="taxon-serif" data-testid="active-genus-badge">{props.activeGenus}</span> •{" "}
+                {props.activeStudyName || formatBauplanLabel(props.activeBauplan)}
+              </div>
+            </div>
+          )}
         </div>
+        {!props.collapsed && (
+          <button
+            type="button"
+            className="icon-btn"
+            style={{ width: 26, height: 26, borderRadius: 7 }}
+            data-testid="sidebar-collapse-btn"
+            aria-label="Collapse sidebar"
+            title="Collapse Sidebar (Ctrl+B)"
+            onClick={props.onToggleCollapse}
+          >
+            <PanelLeftClose size={14} />
+          </button>
+        )}
       </div>
 
-      <nav style={{ display: "flex", flexDirection: "column", gap: 14, flex: 1 }} aria-label="Primary Navigation">
+      {props.collapsed && (
+        <button
+          type="button"
+          className="icon-btn"
+          style={{ width: 32, height: 32 }}
+          data-testid="sidebar-collapse-btn"
+          aria-label="Expand sidebar"
+          title="Expand Sidebar (Ctrl+B)"
+          onClick={props.onToggleCollapse}
+        >
+          <PanelLeftOpen size={15} />
+        </button>
+      )}
+
+      <nav style={{ display: "flex", flexDirection: "column", gap: 14, flex: 1, width: "100%" }} aria-label="Primary Navigation">
         {sections.map((sec) => (
           <div key={sec.heading}>
-            <div className="sidebar-section-label">{sec.heading}</div>
+            {!props.collapsed && <div className="sidebar-section-label">{sec.heading}</div>}
             <div className="sidebar-nav">
               {sec.items.map((item) => {
                 const Icon = item.icon;
@@ -85,11 +124,12 @@ export function AppSidebar(props: AppSidebarProps) {
                     data-testid={`nav-${item.id}`}
                     className={`sidebar-item ${active ? "active" : ""}`}
                     aria-current={active ? "page" : undefined}
+                    title={props.collapsed ? item.label : undefined}
                     onClick={() => props.onSelectWorkspace(item.id)}
                   >
                     <Icon size={16} aria-hidden="true" />
-                    <span>{item.label}</span>
-                    {item.badge !== undefined && item.badge > 0 && (
+                    {!props.collapsed && <span>{item.label}</span>}
+                    {!props.collapsed && item.badge !== undefined && item.badge > 0 && (
                       <span
                         className="attention-badge mono-num"
                         data-testid="sidebar-misid-badge"
@@ -106,35 +146,51 @@ export function AppSidebar(props: AppSidebarProps) {
         ))}
       </nav>
 
-      <div className="sidebar-footer">
+      <div className="sidebar-footer" style={{ width: "100%" }}>
         <button
           type="button"
           className="sidebar-item"
           data-testid="sidebar-downloads-btn"
+          title={props.collapsed ? "Downloads & Activity" : undefined}
           onClick={props.onOpenDownloads}
         >
           <DownloadCloud size={16} color={activeDls.length ? "var(--accent-botanical)" : undefined} />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}>
-              <span>Downloads</span>
-              {activeDls.length > 0 && <span className="mono-num" style={{ color: "var(--accent-botanical)" }}>{avgPct}%</span>}
-            </div>
-            {activeDls.length > 0 && (
-              <div className="progress-track" style={{ height: 4, marginTop: 4 }}>
-                <div className="progress-fill active" style={{ width: `${avgPct}%` }} />
+          {!props.collapsed && (
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}>
+                <span>Downloads</span>
+                {activeDls.length > 0 && <span className="mono-num" style={{ color: "var(--accent-botanical)" }}>{avgPct}%</span>}
               </div>
-            )}
-          </div>
+              {activeDls.length > 0 && (
+                <div className="progress-track" style={{ height: 4, marginTop: 4 }}>
+                  <div className="progress-fill active" style={{ width: `${avgPct}%` }} />
+                </div>
+              )}
+            </div>
+          )}
+        </button>
+
+        <button
+          type="button"
+          className="sidebar-item"
+          data-testid="sidebar-shortcuts-btn"
+          title="Keyboard Shortcuts (?)"
+          onClick={props.onOpenShortcuts}
+        >
+          <Keyboard size={16} aria-hidden="true" />
+          {!props.collapsed && <span>Shortcuts</span>}
+          {!props.collapsed && <span className="kbd-pill" style={{ marginLeft: "auto" }}>?</span>}
         </button>
 
         <button
           type="button"
           className="sidebar-item"
           data-testid="sidebar-settings-btn"
+          title={props.collapsed ? "Settings" : undefined}
           onClick={props.onOpenSettings}
         >
           <Settings size={16} aria-hidden="true" />
-          <span>Settings</span>
+          {!props.collapsed && <span>Settings</span>}
         </button>
       </div>
     </aside>

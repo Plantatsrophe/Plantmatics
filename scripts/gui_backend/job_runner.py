@@ -128,6 +128,17 @@ class JobManager:
         with self._lock:
             return [dict(r) for r in self._jobs.values()]
 
+    def cancel_job(self, job_id: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            rec = self._jobs.get(job_id)
+            if rec is None:
+                return None
+            if rec["status"] in {"queued", "running"}:
+                rec["status"] = "cancelled"
+                rec["finished_at_utc"] = _utc_now()
+        self._emit(job_id, {"type": "failed", "status": "cancelled", "error": "Analysis job cancelled by user."})
+        return self.get_job(job_id)
+
     def subscribe(self, job_id: str, loop: asyncio.AbstractEventLoop) -> tuple[List[Dict[str, Any]], asyncio.Queue[Dict[str, Any]]]:
         q: asyncio.Queue[Dict[str, Any]] = asyncio.Queue()
         with self._lock:

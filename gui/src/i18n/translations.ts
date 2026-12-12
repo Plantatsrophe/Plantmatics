@@ -36,7 +36,11 @@ export type TranslationKey =
   | "auditClean"
   | "auditNoisy"
   | "pluginHub"
-  | "tutorialComplete";
+  | "tutorialComplete"
+  | "newStudy"
+  | "recentStudies"
+  | "cancelRun"
+  | "inspectResults";
 
 export const TRANSLATIONS: Record<LocaleCode, Record<TranslationKey, string>> = {
   en: {
@@ -76,6 +80,10 @@ export const TRANSLATIONS: Record<LocaleCode, Record<TranslationKey, string>> = 
     auditNoisy: "Test Noisy Synthetic Sidecar",
     pluginHub: "Community .pmplugin Hub",
     tutorialComplete: "Offline Sandbox Tutorial Completed",
+    newStudy: "New Study",
+    recentStudies: "Recent Studies",
+    cancelRun: "Cancel Run",
+    inspectResults: "Inspect Results",
   },
   es: {
     appTitle: "Plantmatics 2.0",
@@ -114,6 +122,10 @@ export const TRANSLATIONS: Record<LocaleCode, Record<TranslationKey, string>> = 
     auditNoisy: "Probar Sidecar Sintético Ruidoso",
     pluginHub: "Centro Comunitario .pmplugin",
     tutorialComplete: "Tutorial Sin Conexión Completado",
+    newStudy: "Nuevo Estudio",
+    recentStudies: "Estudios Recientes",
+    cancelRun: "Cancelar",
+    inspectResults: "Inspeccionar Resultados",
   },
   pt: {
     appTitle: "Plantmatics 2.0",
@@ -152,6 +164,10 @@ export const TRANSLATIONS: Record<LocaleCode, Record<TranslationKey, string>> = 
     auditNoisy: "Testar Sidecar Sintético Ruidoso",
     pluginHub: "Hub Comunitário .pmplugin",
     tutorialComplete: "Tutorial Offline Concluído",
+    newStudy: "Novo Estudo",
+    recentStudies: "Estudos Recentes",
+    cancelRun: "Cancelar",
+    inspectResults: "Inspecionar Resultados",
   },
   fr: {
     appTitle: "Plantmatics 2.0",
@@ -190,6 +206,10 @@ export const TRANSLATIONS: Record<LocaleCode, Record<TranslationKey, string>> = 
     auditNoisy: "Tester Sidecar Synthétique Bruité",
     pluginHub: "Hub Communautaire .pmplugin",
     tutorialComplete: "Tutoriel Hors Ligne Terminé",
+    newStudy: "Nouvelle Étude",
+    recentStudies: "Études Récentes",
+    cancelRun: "Annuler",
+    inspectResults: "Inspecter les Résultats",
   },
 };
 

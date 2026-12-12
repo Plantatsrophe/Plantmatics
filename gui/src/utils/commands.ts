@@ -6,6 +6,11 @@ interface CommandBuilderArgs {
   openSettingsAt: (tab: SettingsTabId) => void;
   openDownloads: () => void;
   openInstallWizard: () => void;
+  openNewStudy: () => void;
+  openShortcuts: () => void;
+  openHistory: () => void;
+  toggleSidebar: () => void;
+  undoLast: () => void;
   startTutorial: (id: string) => Promise<void>;
 }
 
@@ -33,12 +38,17 @@ export function applyLocalVoucherMutation(
 
 export function buildStudioPaletteCommands(args: CommandBuilderArgs): PaletteCommand[] {
   return [
+    { id: "new-study", group: "Studies", label: "Create New Vascular Plant Study", run: args.openNewStudy },
     { id: "ws-welcome", group: "Workspace", label: "Open Welcome Hub", run: () => args.setWorkspace("welcome_hub") },
     { id: "ws-composer", group: "Workspace", label: "Open Analysis Composer", run: () => args.setWorkspace("composer") },
     { id: "ws-bench", group: "Workspace", label: "Open Specimen Bench", run: () => args.setWorkspace("specimen_bench_3col") },
     { id: "ws-triage", group: "Workspace", label: "Open Triage & Maps", run: () => args.setWorkspace("triage_maps") },
     { id: "ws-pub", group: "Workspace", label: "Open Publication & Reader", run: () => args.setWorkspace("publication_studio") },
     { id: "ws-sidecar", group: "Workspace", label: "Open Sidecar Studio", run: () => args.setWorkspace("sidecar_studio") },
+    { id: "toggle-sidebar", group: "View", label: "Toggle Collapsible Sidebar", shortcut: "Ctrl+B", run: args.toggleSidebar },
+    { id: "undo-curation", group: "Curator", label: "Undo Last Curatorial Action", shortcut: "Ctrl+Z", run: args.undoLast },
+    { id: "open-history", group: "Curator", label: "Open ORCID Curatorial Audit Ledger", run: args.openHistory },
+    { id: "open-shortcuts", group: "Help", label: "Show Keyboard Shortcuts Overlay", shortcut: "?", run: args.openShortcuts },
     { id: "open-settings", group: "Preferences", label: "Open Settings (Appearance, Authority, Vault, HPC)", run: () => args.openSettingsAt("appearance") },
     { id: "open-updates", group: "Preferences", label: "Check for Plantmatics Updates", run: () => args.openSettingsAt("updates") },
     { id: "open-downloads", group: "Activity", label: "Open Downloads & Models Center", run: args.openDownloads },

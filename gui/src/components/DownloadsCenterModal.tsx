@@ -1,5 +1,6 @@
 import { CheckCircle2, Download, PackagePlus, Pause, Play, ShieldCheck, X } from "lucide-react";
 import type { DownloadAsset, PipelineProgressState } from "../types/plantmatics";
+import { ModalShell } from "./ModalShell";
 
 interface DownloadsCenterModalProps {
   open: boolean;
@@ -12,18 +13,14 @@ interface DownloadsCenterModalProps {
 }
 
 export function DownloadsCenterModal(props: DownloadsCenterModalProps) {
-  if (!props.open) return null;
-
   return (
-    <div
-      className="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Downloads and Background Activity"
-      data-testid="downloads-modal"
-      onClick={props.onClose}
+    <ModalShell
+      open={props.open}
+      ariaLabel="Downloads and Background Activity"
+      testId="downloads-modal"
+      width="min(680px, 92vw)"
+      onClose={props.onClose}
     >
-      <div className="modal-card" style={{ width: "min(680px, 92vw)" }} onClick={(e) => e.stopPropagation()}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
           <div>
             <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700, letterSpacing: "-0.015em" }}>
@@ -134,7 +131,6 @@ export function DownloadsCenterModal(props: DownloadsCenterModalProps) {
             );
           })}
         </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 }

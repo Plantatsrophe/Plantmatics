@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { AlertTriangle, CheckCircle2, Cpu, Download, Lock, Package, ShieldCheck, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Cpu, Download, Lock, Package, Search, ShieldCheck, Trash2, XCircle } from "lucide-react";
 import { apiClient } from "../api/client";
+import { GlossaryTip } from "../components/GlossaryTip";
 import { tr } from "../i18n/translations";
 import type {
   CommunityPlugin,
@@ -11,6 +12,15 @@ import type {
   SidecarAuditResult,
 } from "../types/plantmatics";
 
+interface SidecarBox {
+  id: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label: string;
+}
+
 interface SidecarPluginStudioProps {
   locale: LocaleCode;
   activeBauplanId: string;
@@ -18,16 +28,20 @@ interface SidecarPluginStudioProps {
   sampleVoucher: SandboxVoucher | null;
   hubPlugins: CommunityPlugin[];
   downloads: DownloadAsset[];
+  studyExportsDir?: string;
   onDownloadPluginPack: (plugin: CommunityPlugin) => Promise<void>;
   onToast: (msg: string) => void;
 }
 
 export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
   const [organTarget, setOrganTarget] = useState("capitulum_involucre");
-  const [boxes, setBoxes] = useState<Array<{ x: number; y: number }>>([
-    { x: 46, y: 24 },
-    { x: 38, y: 68 },
+  const [boxes, setBoxes] = useState<SidecarBox[]>([
+    { id: 1, x: 38, y: 16, w: 18, h: 18, label: "capitulum_involucre" },
+    { id: 2, x: 32, y: 58, w: 22, h: 20, label: "capitulum_involucre" },
   ]);
+  const [selectedBoxId, setSelectedBoxId] = useState<number | null>(null);
+  const [draftBox, setDraftBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  const [hubQuery, setHubQuery] = useState("");
   const [audit, setAudit] = useState<SidecarAuditResult | null>(null);
   const [auditPct, setAuditPct] = useState(0);
   const [pkgMsg, setPkgMsg] = useState("");
@@ -62,7 +76,8 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
     if (!audit) return;
     setBusy(true);
     try {
-      const outPath = `/tmp/plantmatics_${props.activeBauplanId}_${organTarget}.pmplugin`;
+      const baseDir = props.studyExportsDir || "/tmp";
+      const outPath = `${baseDir}/plantmatics_${props.activeBauplanId}_${organTarget}.pmplugin`;
       const res = await apiClient.buildPmplugin({
         output_plugin_path: outPath,
         plugin_id: `custom_${props.activeBauplanId}_${organTarget}`,
@@ -82,6 +97,20 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
     }
   }
 
+  function toPctPoint(e: React.PointerEvent<HTMLDivElement>) {
+    const r = e.currentTarget.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(100, ((e.clientX - r.left) / Math.max(1, r.width)) * 100)),
+      y: Math.max(0, Math.min(100, ((e.clientY - r.top) / Math.max(1, r.height)) * 100)),
+    };
+  }
+
+  const filteredPlugins = props.hubPlugins.filter((pl) => {
+    const q = hubQuery.trim().toLowerCase();
+    if (!q) return true;
+    return `${pl.name} ${pl.target_clade} ${pl.author} ${pl.bauplan_id}`.toLowerCase().includes(q);
+  });
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 1380, margin: "0 auto" }}>
       <div className="grid-golden">
@@ -90,22 +119,39 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
             <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
               <Cpu size={16} color="var(--accent-botanical)" />
               {tr(props.locale, "sidecarTitle")}
+              <GlossaryTip termKey="icc_gate" />
             </span>
           </h2>
 
-          <div style={{ display: "flex", gap: 10, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
             <label style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
               <span className="muted">Target Organ</span>
               <input className="input-ctrl" value={organTarget} onChange={(e) => setOrganTarget(e.target.value)} />
             </label>
-            <span className="chip">Annotated Regions: {boxes.length}</span>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <span className="chip" data-testid="sidecar-box-count">Annotated Regions: {boxes.length}</span>
+              {selectedBoxId !== null && (
+                <button
+                  type="button"
+                  className="btn btn-warn"
+                  data-testid="sidecar-delete-box-btn"
+                  style={{ padding: "4px 9px", fontSize: 11.5 }}
+                  onClick={() => {
+                    setBoxes((prev) => prev.filter((b) => b.id !== selectedBoxId));
+                    setSelectedBoxId(null);
+                  }}
+                >
+                  <Trash2 size={12} /> Delete Box
+                </button>
+              )}
+            </div>
           </div>
 
           <div
             data-testid="sidecar-annotator-canvas"
             style={{
               position: "relative",
-              height: 240,
+              height: 256,
               background: "var(--bg-lightbox)",
               borderRadius: 12,
               border: "1px solid var(--border-subtle)",
@@ -114,17 +160,34 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
+              userSelect: "none",
             }}
-            onClick={(e) => {
-              const r = e.currentTarget.getBoundingClientRect();
-              const x = Math.round(((e.clientX - r.left) / r.width) * 100);
-              const y = Math.round(((e.clientY - r.top) / r.height) * 100);
-              setBoxes((b) => [...b, { x, y }]);
+            onPointerDown={(e) => {
+              const pt = toPctPoint(e);
+              setSelectedBoxId(null);
+              setDraftBox({ x0: pt.x, y0: pt.y, x1: pt.x, y1: pt.y });
+            }}
+            onPointerMove={(e) => {
+              if (!draftBox) return;
+              const pt = toPctPoint(e);
+              setDraftBox((prev) => (prev ? { ...prev, x1: pt.x, y1: pt.y } : null));
+            }}
+            onPointerUp={() => {
+              if (!draftBox) return;
+              const x = Math.min(draftBox.x0, draftBox.x1);
+              const y = Math.min(draftBox.y0, draftBox.y1);
+              const w = Math.max(8, Math.abs(draftBox.x1 - draftBox.x0));
+              const h = Math.max(8, Math.abs(draftBox.y1 - draftBox.y0));
+              const id = Date.now();
+              setBoxes((prev) => [...prev, { id, x, y, w, h, label: organTarget }]);
+              setSelectedBoxId(id);
+              setDraftBox(null);
             }}
           >
             {props.sampleVoucher && (
               <img
                 src={props.sampleVoucher.sheet_image_uri}
+                draggable={false}
                 alt="Real herbarium sheet organ annotator"
                 style={{ height: "100%", objectFit: "contain" }}
               />
@@ -144,25 +207,50 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
                 pointerEvents: "none",
               }}
             >
-              Click anywhere on specimen to place an organ training box
+              Drag to draw an organ box • Click a box to select or delete
             </div>
-            {boxes.map((b, idx) => (
+            {boxes.map((b) => {
+              const sel = b.id === selectedBoxId;
+              return (
+                <div
+                  key={b.id}
+                  onPointerDown={(ev) => {
+                    ev.stopPropagation();
+                    setSelectedBoxId(b.id);
+                  }}
+                  style={{
+                    position: "absolute",
+                    left: `${b.x}%`,
+                    top: `${b.y}%`,
+                    width: `${b.w}%`,
+                    height: `${b.h}%`,
+                    border: `2px solid ${sel ? "#56B4E9" : "var(--stream-caution)"}`,
+                    background: sel ? "rgba(86,180,233,0.2)" : "rgba(230,159,0,0.18)",
+                    borderRadius: 6,
+                    cursor: "pointer",
+                  }}
+                >
+                  <span style={{ position: "absolute", top: -18, left: 0, fontSize: 10, padding: "1px 5px", borderRadius: 4, background: "rgba(16,20,25,0.9)", color: "#F7E3B8", whiteSpace: "nowrap" }}>
+                    {b.label}
+                  </span>
+                </div>
+              );
+            })}
+            {draftBox && (
               <div
-                key={idx}
                 style={{
                   position: "absolute",
-                  left: `${b.x}%`,
-                  top: `${b.y}%`,
-                  width: 48,
-                  height: 38,
-                  transform: "translate(-50%, -50%)",
-                  border: "2px solid var(--stream-caution)",
-                  background: "rgba(230,159,0,0.18)",
+                  left: `${Math.min(draftBox.x0, draftBox.x1)}%`,
+                  top: `${Math.min(draftBox.y0, draftBox.y1)}%`,
+                  width: `${Math.abs(draftBox.x1 - draftBox.x0)}%`,
+                  height: `${Math.abs(draftBox.y1 - draftBox.y0)}%`,
+                  border: "2px dashed #56B4E9",
+                  background: "rgba(86,180,233,0.14)",
                   borderRadius: 6,
                   pointerEvents: "none",
                 }}
               />
-            ))}
+            )}
           </div>
 
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -236,8 +324,19 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
             <span>{tr(props.locale, "pluginHub")}</span>
             <span className="muted" style={{ fontSize: 12, fontWeight: 500 }}>4-Gate Verified Packs</span>
           </h2>
+          <div style={{ position: "relative" }}>
+            <Search size={13} color="var(--text-muted)" style={{ position: "absolute", left: 10, top: 10 }} />
+            <input
+              className="input-ctrl"
+              data-testid="hub-search-input"
+              style={{ width: "100%", paddingLeft: 30, fontSize: 12.5 }}
+              placeholder="Search community .pmplugin packs by clade, organ, or author..."
+              value={hubQuery}
+              onChange={(e) => setHubQuery(e.target.value)}
+            />
+          </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            {props.hubPlugins.map((pl) => {
+            {filteredPlugins.map((pl) => {
               const dl = props.downloads.find((d) => d.asset_id === pl.plugin_id);
               const isDl = dl?.status === "downloading" || dl?.status === "verifying";
               const installed = dl?.status === "installed";

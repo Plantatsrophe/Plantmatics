@@ -228,6 +228,50 @@ class TestPhase5UpdaterAndReleasePush(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_study_projects_reveal_and_job_cancel_api(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            db_p = tmp_p / "plantmatics.sqlite"
+            open_cloned_test_db(db_p)
+            os.environ["PLANTMATICS_HEADLESS"] = "1"
+            try:
+                client = TestClient(create_plantmatics_app(workspace_root=tmp_p, db_path=db_p))
+                self.assertEqual(client.get("/api/v2/projects").json()["projects"], [])
+
+                created = client.post(
+                    "/api/v2/projects/create",
+                    json={
+                        "name": "Appalachian Quercus Study",
+                        "target_genus": "Quercus",
+                        "bauplan_id": "auto",
+                        "evolutionary_mode": "auto",
+                        "intake_mode": "hybrid",
+                        "local_scan_paths": ["NCU_001.jpg", "NCU_002.jpg"],
+                    },
+                )
+                self.assertEqual(created.status_code, 200, created.text)
+                meta = created.json()
+                self.assertEqual(meta["target_genus"], "Quercus")
+                self.assertEqual(meta["bauplan_id"], "woody_simple_branch")
+                self.assertEqual(meta["voucher_count"], 2)
+                self.assertTrue(Path(meta["db_path"]).is_file())
+                self.assertTrue(Path(meta["exports_dir"]).is_dir())
+
+                listed = client.get("/api/v2/projects").json()["projects"]
+                self.assertEqual(len(listed), 1)
+                self.assertEqual(listed[0]["study_id"], meta["study_id"])
+
+                rev = client.post("/api/v2/projects/reveal", json={"path": meta["exports_dir"]})
+                self.assertEqual(rev.status_code, 200)
+                self.assertEqual(Path(rev.json()["path"]), Path(meta["exports_dir"]).resolve())
+
+                job = client.post("/api/v2/jobs", json={"modalities": ["harvest", "vision"], "focal_taxon": "Quercus", "dry_run": True}).json()
+                cancelled = client.post(f"/api/v2/jobs/{job['job_id']}/cancel")
+                self.assertEqual(cancelled.status_code, 200)
+                self.assertIn(cancelled.json()["status"], {"cancelled", "completed"})
+            finally:
+                os.environ.pop("PLANTMATICS_HEADLESS", None)
+
 
 if __name__ == "__main__":
     unittest.main()

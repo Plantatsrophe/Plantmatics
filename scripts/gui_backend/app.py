@@ -20,6 +20,7 @@ from scripts.core.db import fetch_run_scoped_master_view_rows, get_db_connection
 from scripts.core.version import PLANTMATICS_VERSION
 from scripts.gui_backend.job_runner import JobManager
 from scripts.gui_backend.routes_curation_export import router as curation_export_router
+from scripts.gui_backend.routes_projects import router as projects_router
 from scripts.gui_backend.routes_studio_tutorials import router as studio_tutorials_router
 from scripts.gui_backend.routes_updates import router as updates_router
 from scripts.gui_backend.update_manager import AppUpdateManager
@@ -247,6 +248,7 @@ def create_plantmatics_app(
             app.state.jobs.unsubscribe(job_id, loop, queue)
 
     app.include_router(curation_export_router)
+    app.include_router(projects_router)
     app.include_router(studio_tutorials_router)
     app.include_router(updates_router)
     tut_assets = PROJECT_ROOT / "gui" / "public" / "tutorial_assets"

@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Lock, Play, Settings, ShieldAlert } from "lucide-react";
+import { AlertTriangle, ArrowRight, CheckCircle2, Lock, Play, Settings, ShieldAlert, Square, X } from "lucide-react";
 import { apiClient } from "../api/client";
+import { GlossaryTip } from "../components/GlossaryTip";
 import { tr } from "../i18n/translations";
 import type {
   ComposerPlanResponse,
   GoalRecipe,
   LocaleCode,
   PipelineProgressState,
+  WorkspaceId,
 } from "../types/plantmatics";
 import { formatBauplanLabel, formatEvoModeLabel } from "../utils/formatters";
 
@@ -23,7 +25,10 @@ interface AnalysisComposerProps {
   misidCount: number;
   pipelineProgress: PipelineProgressState;
   onChangeModalities: (mods: string[]) => void;
+  onChangeBenchCsv: (val: string) => void;
   onLaunchJob: (overrides?: Record<string, unknown>) => Promise<void>;
+  onCancelJob: () => Promise<void>;
+  onNavigateWorkspace: (ws: WorkspaceId) => void;
   onOpenAnalysisSettings: () => void;
 }
 
@@ -37,8 +42,8 @@ interface StageSpec {
 const STAGE_MAP: Record<string, StageSpec> = {
   harvest: { id: "harvest", step: "01", title: "Vouchered Harvest", desc: "GBIF, SERNEC, WCVP/Ferns/Tropicos, & local sheets" },
   vision: { id: "vision", step: "02", title: "Sheet & Micro Vision", desc: "LeafMachine3 ONNX + dissecting-scope micro organs" },
-  morphometrics: { id: "morphometrics", step: "03–04", title: "Morphometrics & MFA", desc: "EFA + ECT + Bench MFA + OOF CDA" },
-  ecology: { id: "ecology", step: "05", title: "Rhizosphere & Phenology", desc: "Global COGs, 0–200 cm soils, & circular phenology" },
+  morphometrics: { id: "morphometrics", step: "03-04", title: "Morphometrics & MFA", desc: "EFA + ECT + Bench MFA + OOF CDA" },
+  ecology: { id: "ecology", step: "05", title: "Rhizosphere & Phenology", desc: "Global COGs, 0 to 200 cm soils, & circular phenology" },
   genomics: { id: "genomics", step: "06", title: "Phylogenomics & Ploidy", desc: "Angiosperms353 / GoFlag 451 / RAD + 4 evo models" },
   synthesis: { id: "synthesis", step: "07", title: "Integrative Synthesis", desc: "Dynamic triage, multi-style keys, IUCN, & RO-Crate" },
 };
@@ -46,6 +51,18 @@ const STAGE_MAP: Record<string, StageSpec> = {
 export function AnalysisComposer(props: AnalysisComposerProps) {
   const [plan, setPlan] = useState<ComposerPlanResponse | null>(null);
   const [guardrailErr, setGuardrailErr] = useState("");
+  const [openStageId, setOpenStageId] = useState<string>("");
+  const [ecoEngine, setEcoEngine] = useState<"spatial_rf_maxent" | "fast_point_niche">("spatial_rf_maxent");
+  const [baitKit, setBaitKit] = useState<"angiosperms353" | "goflag451" | "radseq_vcf">("angiosperms353");
+  const [customGeoTiff, setCustomGeoTiff] = useState<string>("");
+  const [elapsedSec, setElapsedSec] = useState<number>(0);
+
+  useEffect(() => {
+    if (!props.pipelineProgress.active) return;
+    setElapsedSec(0);
+    const id = window.setInterval(() => setElapsedSec((s) => s + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [props.pipelineProgress.active, props.pipelineProgress.jobId]);
 
   useEffect(() => {
     let active = true;
@@ -77,6 +94,77 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
     props.onChangeModalities(next);
   }
 
+  function renderStagePopover(stageId: string) {
+    if (openStageId !== stageId) return null;
+    return (
+      <div className="stage-popover" data-testid={`stage-popover-${stageId}`}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <strong style={{ fontSize: 11.5 }}>{STAGE_MAP[stageId]?.title} Options</strong>
+          <button type="button" className="icon-btn" style={{ width: 20, height: 20 }} aria-label="Close stage options" onClick={() => setOpenStageId("")}>
+            <X size={11} />
+          </button>
+        </div>
+
+        {stageId === "morphometrics" && (
+          <label style={{ display: "grid", gap: 4 }}>
+            <span className="muted" style={{ fontSize: 11 }}>Layer C Bench-Anatomy CSV</span>
+            <input
+              className="input-ctrl"
+              style={{ padding: "4px 8px", fontSize: 11.5 }}
+              data-testid="stage-bench-csv-input"
+              placeholder="Attach optional bench traits CSV..."
+              value={props.benchCsv}
+              onChange={(e) => props.onChangeBenchCsv(e.target.value)}
+            />
+          </label>
+        )}
+
+        {stageId === "ecology" && (
+          <>
+            <label style={{ display: "grid", gap: 4 }}>
+              <span className="muted" style={{ fontSize: 11 }}>Niche Modeling Engine</span>
+              <select className="select-ctrl" style={{ padding: "4px 7px", fontSize: 11.5 }} value={ecoEngine} onChange={(e) => setEcoEngine(e.target.value as typeof ecoEngine)}>
+                <option value="spatial_rf_maxent">Spatial RF + Continuous SDM Projection</option>
+                <option value="fast_point_niche">Fast Point-Niche (Skip Continuous SDM Grid)</option>
+              </select>
+            </label>
+            <label style={{ display: "grid", gap: 4 }}>
+              <span className="muted" style={{ fontSize: 11 }}>Custom Local GeoTIFF Layer</span>
+              <input
+                className="input-ctrl"
+                style={{ padding: "4px 8px", fontSize: 11.5 }}
+                placeholder="Optional custom raster (.tif)"
+                value={customGeoTiff}
+                onChange={(e) => setCustomGeoTiff(e.target.value)}
+              />
+            </label>
+          </>
+        )}
+
+        {stageId === "genomics" && (
+          <label style={{ display: "grid", gap: 4 }}>
+            <span className="muted" style={{ fontSize: 11 }}>Molecular Intake Kit</span>
+            <select className="select-ctrl" style={{ padding: "4px 7px", fontSize: 11.5 }} value={baitKit} onChange={(e) => setBaitKit(e.target.value as typeof baitKit)}>
+              <option value="angiosperms353">Angiosperms353 (Kew Tree of Life)</option>
+              <option value="goflag451">GoFlag 451 (Ferns / Gymnosperms)</option>
+              <option value="radseq_vcf">RADseq / nextRAD VCF + polyRAD</option>
+            </select>
+          </label>
+        )}
+
+        {(stageId === "harvest" || stageId === "vision" || stageId === "synthesis") && (
+          <div className="muted" style={{ fontSize: 11.5 }}>
+            Configured automatically from your active Bauplan ({formatBauplanLabel(props.activeBauplanId)}). Use global Settings for authority rosters or custom thresholds.
+          </div>
+        )}
+
+        <button type="button" className="btn btn-ghost" style={{ padding: "4px 8px", fontSize: 11 }} onClick={props.onOpenAnalysisSettings}>
+          <Settings size={11} /> Open Global Analysis Guardrails
+        </button>
+      </div>
+    );
+  }
+
   function renderStageCard(st: StageSpec, compact = false) {
     const active = props.modalities.includes(st.id);
     const isLastRemaining = active && props.modalities.length === 1;
@@ -104,9 +192,11 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
             <button
               type="button"
               className="icon-btn"
+              data-testid={`stage-gear-${st.id}`}
               style={{ width: 24, height: 24, borderRadius: 6 }}
               aria-label={`Configure ${st.title}`}
-              onClick={props.onOpenAnalysisSettings}
+              aria-expanded={openStageId === st.id}
+              onClick={() => setOpenStageId((cur) => (cur === st.id ? "" : st.id))}
             >
               <Settings size={12} />
             </button>
@@ -127,11 +217,13 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
         </div>
         <div style={{ fontWeight: 650, fontSize: 13.5 }}>{st.title}</div>
         <div className="muted" style={{ fontSize: 11.5 }}>{st.desc}</div>
+        {renderStagePopover(st.id)}
       </div>
     );
   }
 
   const parallelAny = ["morphometrics", "ecology", "genomics"].some((m) => props.modalities.includes(m));
+  const fmtElapsed = `${String(Math.floor(elapsedSec / 60)).padStart(2, "0")}:${String(elapsedSec % 60).padStart(2, "0")}`;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 1380, margin: "0 auto" }}>
@@ -161,7 +253,7 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
           <div>
             <span>{tr(props.locale, "composerTitle")}</span>
             <div className="muted" style={{ fontSize: 12, fontWeight: 400 }}>
-              Connected workflow DAG showing sequential intake, parallel evidentiary streams, and integrative synthesis.
+              Click any stage gear for model selection and custom file layers, or toggle streams on and off.
             </div>
           </div>
 
@@ -174,17 +266,29 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
             >
               <Settings size={14} /> Guardrails
             </button>
+            {props.pipelineProgress.active && (
+              <button
+                type="button"
+                className="btn btn-warn"
+                data-testid="cancel-dag-job-btn"
+                onClick={() => void props.onCancelJob()}
+              >
+                <Square size={13} /> {tr(props.locale, "cancelRun")}
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-primary"
               data-testid="launch-dag-job-btn"
               disabled={props.pipelineProgress.active}
               onClick={() => {
-                const ov = props.customAlpha ? { alpha_threshold: Number(props.customAlpha) } : undefined;
+                const ov: Record<string, unknown> = { ecology_engine: ecoEngine, bait_kit: baitKit };
+                if (props.customAlpha) ov.alpha_threshold = Number(props.customAlpha);
+                if (customGeoTiff.trim()) ov.custom_geotiff = customGeoTiff.trim();
                 void props.onLaunchJob(ov);
               }}
             >
-              <Play size={14} /> {props.pipelineProgress.active ? "Running Analysis..." : tr(props.locale, "runJob")}
+              <Play size={14} /> {props.pipelineProgress.active ? `Running (${fmtElapsed})...` : tr(props.locale, "runJob")}
             </button>
           </div>
         </div>
@@ -228,6 +332,7 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
                   ? "Formal Species-Split Eligible (Multi-Stream Corroboration Active)"
                   : "Partial-Modality Scope: MisID Triage & Keys Enabled; Formal Species Split Blocked"}
               </strong>
+              <GlossaryTip termKey="oof_cda" />
               {!plan.formal_species_split_eligible && (
                 <span className="constraint-note">
                   <Lock size={12} /> Enable at least 2 independent evidence streams to unlock species splits
@@ -255,7 +360,7 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
             data-testid="pipeline-progress-card"
             style={{ background: "var(--bg-canvas)", boxShadow: "none", marginBottom: 16 }}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, gap: 8, flexWrap: "wrap" }}>
               <strong style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
                 {props.pipelineProgress.completed && <CheckCircle2 size={16} color="var(--stream-pass)" />}
                 {props.pipelineProgress.stageLabel}
@@ -270,13 +375,26 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
                 style={{ width: `${props.pipelineProgress.pct}%` }}
               />
             </div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {props.pipelineProgress.steps.map((s) => (
-                <span key={s.id} className={`chip ${s.status === "done" || s.status === "running" ? "active" : ""}`}>
-                  {s.status === "done" ? "✓ " : s.status === "running" ? "• " : ""}
-                  {s.label}
-                </span>
-              ))}
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {props.pipelineProgress.steps.map((s) => (
+                  <span key={s.id} className={`chip ${s.status === "done" || s.status === "running" ? "active" : ""}`}>
+                    {s.status === "done" ? "✓ " : s.status === "running" ? "• " : ""}
+                    {s.label}
+                  </span>
+                ))}
+              </div>
+              {props.pipelineProgress.completed && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  data-testid="composer-inspect-results-btn"
+                  style={{ padding: "5px 12px", fontSize: 12 }}
+                  onClick={() => props.onNavigateWorkspace("triage_maps")}
+                >
+                  {tr(props.locale, "inspectResults")} <ArrowRight size={13} />
+                </button>
+              )}
             </div>
           </div>
         )}

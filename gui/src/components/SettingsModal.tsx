@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { apiClient } from "../api/client";
+import { ModalShell } from "./ModalShell";
 import { SettingsUpdatesTab } from "./SettingsUpdatesTab";
 import type {
   AppUpdateStatus,
@@ -79,8 +80,6 @@ export function SettingsModal(props: SettingsModalProps) {
     }
   }, [props.open, props.initialTab]);
 
-  if (!props.open) return null;
-
   async function runBootstrap() {
     const res = await apiClient.bootstrapAuthority({
       target_genus: genus,
@@ -117,15 +116,12 @@ export function SettingsModal(props: SettingsModalProps) {
   ];
 
   return (
-    <div
-      className="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Plantmatics Settings"
-      data-testid="settings-modal"
-      onClick={props.onClose}
+    <ModalShell
+      open={props.open}
+      ariaLabel="Plantmatics Settings"
+      testId="settings-modal"
+      onClose={props.onClose}
     >
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
           <div>
             <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700, letterSpacing: "-0.015em" }}>Settings</h2>
@@ -410,7 +406,6 @@ export function SettingsModal(props: SettingsModalProps) {
             )}
           </div>
         </div>
-      </div>
-    </div>
+      </ModalShell>
   );
 }

@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Archive, BookOpen, CheckCircle2, FileCheck2, Lock, Settings, ShieldCheck } from "lucide-react";
+import { Archive, BookOpen, CheckCircle2, FileCheck2, FileSpreadsheet, FolderOpen, Lock, Printer, Settings, ShieldCheck } from "lucide-react";
 import { apiClient } from "../api/client";
+import { GlossaryTip } from "../components/GlossaryTip";
 import { tr } from "../i18n/translations";
 import type { CuratorProfile, LocaleCode, SandboxVoucher } from "../types/plantmatics";
 
@@ -12,17 +13,21 @@ interface PublicationStudioProps {
   activeBauplanId: string;
   activeEvoMode: string;
   activeModalities: string[];
+  studyExportsDir?: string;
   locale: LocaleCode;
+  onRevealExports: (dir: string) => void;
   onOpenVaultSettings: () => void;
   onToast: (msg: string) => void;
 }
 
 export function PublicationStudio(props: PublicationStudioProps) {
   const [keyStyle, setKeyStyle] = useState<"fsus" | "fna" | "phytokeys" | "systematic_botany">("fsus");
+  const [dwcPortal, setDwcPortal] = useState<"symbiota" | "specify7" | "brahms">("symbiota");
   const [activeTab, setActiveTab] = useState<"key" | "specimens" | "methods" | "iucn" | "reader">("key");
   const [monoRes, setMonoRes] = useState<Record<string, unknown> | null>(null);
   const [methodsRes, setMethodsRes] = useState<Record<string, unknown> | null>(null);
   const [readerRes, setReaderRes] = useState<Record<string, unknown> | null>(null);
+  const [lastExportDir, setLastExportDir] = useState<string>("");
   const [exportPct, setExportPct] = useState<number>(0);
   const [exportLabel, setExportLabel] = useState<string>("");
   const [busy, setBusy] = useState(false);
@@ -31,6 +36,7 @@ export function PublicationStudio(props: PublicationStudioProps) {
   const taxa = Array.from(new Set(props.vouchers.map((v) => v.species_standardized)));
   const focalTaxon = taxa[0] || `${props.activeGenus} sp.`;
   const sisterTaxa = taxa.slice(1);
+  const baseOutDir = props.studyExportsDir || `/tmp/plantmatics_gui_pub_${props.activeGenus.toLowerCase()}`;
 
   async function handleGenerateMonograph() {
     setBusy(true);
@@ -38,7 +44,6 @@ export function PublicationStudio(props: PublicationStudioProps) {
     setExportLabel("Compiling empirical Plant Ontology matrix & keys...");
     setExportPct(32);
     try {
-      const outDir = `/tmp/plantmatics_gui_pub_${props.activeGenus.toLowerCase()}`;
       const mOut = await apiClient.exportKeysAndProtologue({
         focal_taxon: focalTaxon,
         sister_taxa: sisterTaxa,
@@ -50,7 +55,7 @@ export function PublicationStudio(props: PublicationStudioProps) {
         distribution: "Verified physical voucher distribution.",
         vouchers: props.vouchers,
         verified_catalog_numbers: props.verifiedCatalogs,
-        output_dir: outDir,
+        output_dir: baseOutDir,
       });
       setExportLabel("Computing IUCN Criterion B (EOO/AOO) & encrypting sensitive localities...");
       setExportPct(74);
@@ -61,10 +66,11 @@ export function PublicationStudio(props: PublicationStudioProps) {
         evolutionary_mode: props.activeEvoMode,
         vouchers: props.vouchers,
         vault_passphrase: props.curator.vaultPassphrase || undefined,
-        output_dir: outDir,
+        output_dir: baseOutDir,
       });
       setMonoRes(mOut);
       setMethodsRes(miOut);
+      setLastExportDir(baseOutDir);
       setExportPct(100);
       setExportLabel("Monograph package, keys, and IUCN protection complete.");
       props.onToast(`Compiled ${keyStyle.toUpperCase()} key, TaxPub XML, Word .docx, and IUCN report.`);
@@ -81,7 +87,7 @@ export function PublicationStudio(props: PublicationStudioProps) {
     setExportLabel("Packaging .plantmatics RO-Crate 1.1 archive & verifying SHA-256...");
     setExportPct(55);
     try {
-      const target = `/tmp/plantmatics_gui_${props.activeGenus.toLowerCase()}_study.plantmatics`;
+      const target = `${baseOutDir}/${props.activeGenus.toLowerCase()}_study.plantmatics`;
       const mBlock = (methodsRes?.methods as Record<string, string> | undefined) || {};
       const built = await apiClient.buildRocrate({
         output_bundle_path: target,
@@ -100,10 +106,52 @@ export function PublicationStudio(props: PublicationStudioProps) {
       });
       const inspected = await apiClient.inspectRocrate(String(built.bundle_path || target));
       setReaderRes(inspected);
+      setLastExportDir(baseOutDir);
       setActiveTab("reader");
       setExportPct(100);
       setExportLabel("RO-Crate 1.1 peer-review archive verified cleanly.");
       props.onToast("Verified .plantmatics RO-Crate 1.1 archive (SHA-256 OK).");
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleExportDwc() {
+    setBusy(true);
+    setErrMsg("");
+    try {
+      const csvPath = `${baseOutDir}/determinations_${dwcPortal}.csv`;
+      await apiClient.exportDwc({ target_portal: dwcPortal, output_csv_path: csvPath });
+      setLastExportDir(baseOutDir);
+      props.onToast(`Exported ${dwcPortal.toUpperCase()} Darwin Core determination write-back CSV.`);
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleExportSlips() {
+    setBusy(true);
+    setErrMsg("");
+    try {
+      const entries = props.vouchers.slice(0, 12).map((v) => ({
+        catalogNumber: v.catalogNumber,
+        institutionCode: v.institutionCode,
+        species_standardized: v.species_standardized,
+        curator_name: props.curator.curatorName,
+        curator_orcid: props.curator.curatorOrcid,
+        date: new Date().toISOString().slice(0, 10),
+      }));
+      await apiClient.exportAnnotationSlips({
+        entries,
+        output_png_path: `${baseOutDir}/annotation_slips_300dpi.png`,
+        output_pdf_path: `${baseOutDir}/annotation_slips_print.pdf`,
+      });
+      setLastExportDir(baseOutDir);
+      props.onToast(`Rendered ${entries.length} printable archival annotation slips (300-DPI PNG & PDF).`);
     } catch (err) {
       setErrMsg(err instanceof Error ? err.message : String(err));
     } finally {
@@ -161,6 +209,37 @@ export function PublicationStudio(props: PublicationStudioProps) {
           </div>
         </div>
 
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginTop: 12, paddingTop: 10, borderTop: "1px solid var(--border-subtle)" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
+            <select
+              className="select-ctrl"
+              aria-label="Herbarium portal write-back format"
+              style={{ padding: "5px 9px", fontSize: 12 }}
+              value={dwcPortal}
+              onChange={(e) => setDwcPortal(e.target.value as typeof dwcPortal)}
+            >
+              <option value="symbiota">Symbiota DwC CSV</option>
+              <option value="specify7">Specify 7 DwC CSV</option>
+              <option value="brahms">BRAHMS DwC CSV</option>
+            </select>
+            <button type="button" className="btn" style={{ padding: "6px 11px", fontSize: 12 }} data-testid="export-dwc-btn" disabled={busy} onClick={() => void handleExportDwc()}>
+              <FileSpreadsheet size={13} /> Export Herbarium Write-Back
+            </button>
+            <button type="button" className="btn" style={{ padding: "6px 11px", fontSize: 12 }} data-testid="export-slips-btn" disabled={busy} onClick={() => void handleExportSlips()}>
+              <Printer size={13} /> Printable Annotation Slips
+            </button>
+          </div>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            style={{ padding: "6px 11px", fontSize: 12 }}
+            data-testid="reveal-exports-btn"
+            onClick={() => props.onRevealExports(lastExportDir || baseOutDir)}
+          >
+            <FolderOpen size={13} /> Reveal Exports Folder
+          </button>
+        </div>
+
         {exportPct > 0 && (
           <div style={{ marginTop: 12 }} data-testid="export-progress-bar">
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 5 }}>
@@ -176,7 +255,7 @@ export function PublicationStudio(props: PublicationStudioProps) {
 
       {errMsg && <div className="guardrail-banner err" role="alert">{errMsg}</div>}
 
-      <article className="reading-sheet" data-testid="hybrid-reading-sheet" style={{ minHeight: 450, paddingTop: 18 }}>
+      <article className="reading-sheet" data-testid="hybrid-reading-sheet" style={{ minHeight: 440, paddingTop: 18 }}>
         <div
           style={{
             display: "flex",
@@ -215,6 +294,7 @@ export function PublicationStudio(props: PublicationStudioProps) {
             Hybrid Lightbox Archival Paper
           </span>
         </div>
+
         {activeTab === "key" && (
           <div>
             <h2 style={{ marginTop: 0, fontFamily: "var(--font-serif)" }}>
@@ -274,9 +354,10 @@ export function PublicationStudio(props: PublicationStudioProps) {
 
         {activeTab === "iucn" && (
           <div>
-            <h2 style={{ marginTop: 0, fontFamily: "var(--font-serif)" }}>
-              <Lock size={16} style={{ verticalAlign: "middle", marginRight: 6 }} />
-              IUCN Criterion B (EOO / AOO) & Conservation Locality Protection
+            <h2 style={{ marginTop: 0, fontFamily: "var(--font-serif)", display: "flex", alignItems: "center", gap: 8 }}>
+              <Lock size={16} />
+              <span>IUCN Criterion B (EOO / AOO) & Conservation Locality Protection</span>
+              <GlossaryTip termKey="iucn_eoo" />
             </h2>
             {Object.keys(iucnMap).length > 0 ? (
               <table className="data-table" style={{ color: "var(--reading-text)" }}>

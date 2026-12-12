@@ -281,4 +281,105 @@ test.describe.serial("Plantmatics 2.0 App-Store Studio E2E", () => {
       await new Promise<void>((resolve) => feedServer.close(() => resolve()));
     }
   });
+
+  test("verifies 3-step New Study intake, Recent Studies hub, Composer stage popovers, collapsible sidebar, shortcuts, spotlight, & glossary", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("plantmatics_wizard_done_v2", "1"));
+    await page.goto("/");
+    await expect(page.getByTestId("backend-status-pill")).toHaveText("Ready");
+
+    // 3-step New Study creation flow on Welcome Hub
+    await page.getByTestId("welcome-new-study-btn").click();
+    await expect(page.getByTestId("new-study-modal")).toBeVisible();
+    await page.getByTestId("new-study-name-input").fill("Blue Ridge Oak Revision");
+    await page.getByTestId("new-study-genus-input").fill("Quercus");
+    await page.getByTestId("new-study-next-btn").click();
+    await page.getByTestId("intake-mode-hybrid").click();
+    await page.getByTestId("new-study-next-btn").click();
+    await page.getByTestId("new-study-create-btn").click();
+    await expect(page.getByTestId("new-study-modal")).toHaveCount(0);
+
+    // Lands in Analysis Composer -> focused Stage Gear Popover + Glossary Popover
+    await expect(page.getByTestId("composer-parallel-lane")).toBeVisible();
+    await page.getByTestId("stage-gear-ecology").click();
+    await expect(page.getByTestId("stage-popover-ecology")).toBeVisible();
+    await page.getByTestId("stage-gear-ecology").click();
+    await page.getByTestId("glossary-btn-oof_cda").hover();
+    await expect(page.getByTestId("glossary-card-oof_cda")).toContainText("Out-of-Fold");
+    await page.mouse.move(10, 10);
+
+    // Launch run and follow post-run Inspect Results CTA
+    await page.getByTestId("launch-dag-job-btn").click();
+    await expect(page.getByTestId("composer-inspect-results-btn")).toBeVisible({ timeout: 10_000 });
+    await page.getByTestId("composer-inspect-results-btn").click();
+    await expect(page.getByTestId("offline-vector-basemap")).toBeVisible();
+
+    // Return to Welcome Hub -> verify created study appears in Recent Studies
+    await page.getByTestId("nav-welcome_hub").click();
+    await expect(page.getByTestId("recent-studies-section")).toContainText("Blue Ridge Oak Revision");
+
+    // Collapsible Sidebar (Ctrl+B) and Shortcuts Modal (?)
+    await page.getByTestId("sidebar-collapse-btn").click();
+    await expect(page.locator(".app-frame.sidebar-collapsed")).toBeVisible();
+    await page.keyboard.press("Control+b");
+    await expect(page.locator(".app-frame.sidebar-collapsed")).toHaveCount(0);
+    await page.keyboard.press("?");
+    await expect(page.getByTestId("shortcuts-modal")).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // Tutorial Spotlight Ring anchors cleanly to target element
+    await page.getByTestId("launch-tutorial-packera_flatrock").click();
+    await expect(page.getByTestId("tutorial-spotlight-ring")).toBeVisible();
+  });
+
+  test("verifies Holotype 50/50 split, clickable organ mask QC, floating micro-loupe, Undo + ORCID drawer, vector basemap, & herbarium exports", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("plantmatics_wizard_done_v2", "1"));
+    await page.goto("/");
+    await page.getByTestId("launch-tutorial-packera_flatrock").click();
+    await page.getByTestId("nav-specimen_bench_3col").click();
+
+    // Toggle 50/50 Holotype Split Compare
+    await page.getByTestId("compare-type-btn").click();
+    await expect(page.getByTestId("holotype-split-pane")).toBeVisible();
+    await page.getByTestId("compare-type-btn").click();
+
+    // Click an organ mask contour -> open Organ QC Popover -> exclude & change zone
+    await page.getByTestId("organ-mask-org_basal_1").click();
+    await expect(page.getByTestId("organ-qc-popover")).toBeVisible();
+    await page.getByTestId("organ-zone-cauline").click();
+    await page.getByTestId("organ-toggle-exclude-btn").click();
+
+    // Click a bottom micro-organ thumbnail -> Floating Micro-Loupe + Swap to Main Stage
+    const firstMicro = page.locator("[data-testid^='micro-thumb-']").first();
+    if ((await firstMicro.count()) > 0) {
+      await firstMicro.click();
+      await expect(page.getByTestId("micro-loupe-card")).toBeVisible();
+      await page.getByTestId("micro-loupe-swap-btn").click();
+    }
+
+    // Searchable Taxon Reassign + Toast Undo (Cmd+Z) + ORCID Audit History Drawer
+    await page.getByTestId("reassign-taxon-input").fill("Packera sp. nov. Piedmont");
+    await page.getByTestId("curation-reassign-btn").click();
+    await expect(page.getByTestId("inspector-taxon-name")).toHaveText("Packera sp. nov. Piedmont");
+    await expect(page.getByTestId("toast-undo-btn")).toBeVisible();
+    await page.getByTestId("toast-undo-btn").click();
+    await expect(page.getByTestId("inspector-taxon-name")).not.toHaveText("Packera sp. nov. Piedmont");
+
+    await page.getByTestId("open-curation-history-btn").click();
+    await expect(page.getByTestId("curation-history-drawer")).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // Offline Vector Basemap + Ecoregions toggle + Triage Queue search
+    await page.getByTestId("nav-triage_maps").click();
+    await expect(page.getByTestId("offline-vector-basemap")).toBeVisible();
+    await page.getByTestId("map-ecoregion-toggle").click();
+    await page.getByTestId("triage-search-input").fill("Packera");
+    await expect(page.getByTestId("triage-queue-table")).toContainText("Packera");
+
+    // Publication Studio Herbarium Write-Back + Printable Slips + Reveal Folder
+    await page.getByTestId("nav-publication_studio").click();
+    await page.getByTestId("export-dwc-btn").click();
+    await page.getByTestId("export-slips-btn").click();
+    await page.getByTestId("reveal-exports-btn").click();
+    await expect(page.getByTestId("studio-toast")).toContainText("Exports folder ready");
+  });
 });

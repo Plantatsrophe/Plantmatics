@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Cpu, Download, PackageCheck, ShieldCheck, Sparkles, X } from "lucide-react";
 import type { DownloadAsset, InstallStatusResponse } from "../types/plantmatics";
+import { ModalShell } from "./ModalShell";
 
 interface InstallWizardModalProps {
   open: boolean;
@@ -83,14 +84,14 @@ export function InstallWizardModal(props: InstallWizardModalProps) {
   const stepIdx = phase === "choose" ? 0 : phase === "installing" ? 1 : 2;
 
   return (
-    <div
-      className="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Plantmatics Vision Model and Data Pack Install Wizard"
-      data-testid="install-wizard-modal"
+    <ModalShell
+      open={props.open && Boolean(props.status)}
+      ariaLabel="Plantmatics Vision Model and Data Pack Install Wizard"
+      testId="install-wizard-modal"
+      width="min(760px, 94vw)"
+      closeOnBackdrop={false}
+      onClose={props.onClose}
     >
-      <div className="modal-card" style={{ width: "min(760px, 94vw)" }}>
         <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, marginBottom: 16 }}>
           <div>
             <div className="stepper-dots" style={{ marginBottom: 6 }}>
@@ -329,7 +330,6 @@ export function InstallWizardModal(props: InstallWizardModalProps) {
             </button>
           </div>
         )}
-      </div>
-    </div>
+    </ModalShell>
   );
 }

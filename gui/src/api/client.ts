@@ -168,8 +168,37 @@ export class PlantmaticsApiClient {
     return this.req("/api/v2/jobs", { method: "POST", body: JSON.stringify(payload) });
   }
 
+  cancelJob(jobId: string): Promise<{ job_id: string; status: string }> {
+    return this.req(`/api/v2/jobs/${encodeURIComponent(jobId)}/cancel`, { method: "POST", body: "{}" });
+  }
+
+  listProjects(): Promise<{ studies_root: string; projects: Array<Record<string, unknown>> }> {
+    return this.req("/api/v2/projects");
+  }
+
+  createProject(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return this.req("/api/v2/projects/create", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  revealPath(path: string): Promise<{ path: string; revealed: boolean }> {
+    return this.req("/api/v2/projects/reveal", { method: "POST", body: JSON.stringify({ path }) });
+  }
+
   recordCuratorialAction(payload: Record<string, unknown>): Promise<{ action_id: number; mutated_rows: number }> {
     return this.req("/api/v2/curation/action", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  getCuratorialHistory(catalogNumber?: string): Promise<{ n_actions: number; actions: Array<Record<string, unknown>> }> {
+    const qs = catalogNumber ? `?catalogNumber=${encodeURIComponent(catalogNumber)}` : "";
+    return this.req(`/api/v2/curation/history${qs}`);
+  }
+
+  exportDwc(payload: { target_portal: "symbiota" | "specify7" | "brahms"; output_csv_path: string; catalog_numbers?: string[] }): Promise<Record<string, unknown>> {
+    return this.req("/api/v2/curation/export-dwc", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  exportAnnotationSlips(payload: { entries: Array<Record<string, unknown>>; output_png_path?: string; output_pdf_path?: string }): Promise<Record<string, unknown>> {
+    return this.req("/api/v2/curation/annotation-slips", { method: "POST", body: JSON.stringify(payload) });
   }
 
   exportKeysAndProtologue(payload: Record<string, unknown>): Promise<Record<string, unknown>> {

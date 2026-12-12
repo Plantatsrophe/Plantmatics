@@ -1,17 +1,37 @@
-import { useState } from "react";
-import { AlertTriangle, Check, CheckCircle2, Circle, ExternalLink, HelpCircle, Info, MessageSquarePlus, Settings, Shield } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Circle,
+  ExternalLink,
+  HelpCircle,
+  History,
+  Info,
+  MessageSquarePlus,
+  Printer,
+  Settings,
+  Shield,
+} from "lucide-react";
 import { tr } from "../i18n/translations";
 import type { CuratorProfile, EvidencePill, LocaleCode, SandboxVoucher } from "../types/plantmatics";
 import { formatTierLabel, formatTriageBadge } from "../utils/formatters";
+import { GlossaryTip } from "./GlossaryTip";
 
 interface EvidenceInspectorProps {
   voucher: SandboxVoucher;
+  allTaxa: string[];
+  activeGenus: string;
   curator: CuratorProfile;
   locale: LocaleCode;
   verifiedCatalogs: string[];
+  autoAdvance: boolean;
+  onToggleAutoAdvance: () => void;
   onApprove: (rationale: string) => Promise<void>;
   onReassign: (newTaxon: string, rationale: string) => Promise<void>;
   onJumpToPlot: () => void;
+  onOpenHistory: () => void;
+  onPrintSlip: () => Promise<void>;
   onOpenCuratorSettings: () => void;
 }
 
@@ -27,12 +47,46 @@ export function EvidenceInspector(props: EvidenceInspectorProps) {
   const [activeStream, setActiveStream] = useState<string>("Morph");
   const [showNoteInput, setShowNoteInput] = useState(false);
   const [rationale, setRationale] = useState("Verified diagnostic foliar and reproductive traits on lightbox.");
+  const [reassignDraft, setReassignDraft] = useState<string>(props.voucher.recommended_taxon || props.voucher.species_standardized);
   const [actionMsg, setActionMsg] = useState("");
   const [slipTaxon, setSlipTaxon] = useState<string>("");
+  const reassignRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setReassignDraft(props.voucher.recommended_taxon || props.voucher.species_standardized);
+    setActionMsg("");
+    setSlipTaxon("");
+  }, [props.voucher.catalogNumber, props.voucher.recommended_taxon, props.voucher.species_standardized]);
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.ctrlKey || e.metaKey) return;
+      const k = e.key.toLowerCase();
+      if (k === "a") {
+        e.preventDefault();
+        void doApprove();
+      } else if (k === "r") {
+        e.preventDefault();
+        reassignRef.current?.focus();
+        reassignRef.current?.select();
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   const activePill = props.voucher.pills.find((p) => p.stream === activeStream) || props.voucher.pills[0];
   const isVerified = props.verifiedCatalogs.includes(props.voucher.catalogNumber);
   const triageBadge = formatTriageBadge(props.voucher.triage_status);
+  const taxonSuggestions = Array.from(
+    new Set([
+      props.voucher.recommended_taxon,
+      ...props.allTaxa,
+      `${props.activeGenus} sp. nov.`,
+      `${props.activeGenus} × hybrid`,
+    ].filter(Boolean)),
+  );
 
   async function doApprove() {
     await props.onApprove(rationale);
@@ -41,17 +95,26 @@ export function EvidenceInspector(props: EvidenceInspectorProps) {
   }
 
   async function doReassign() {
-    const target = props.voucher.recommended_taxon || props.voucher.species_standardized;
+    const target = reassignDraft.trim() || props.voucher.recommended_taxon || props.voucher.species_standardized;
     await props.onReassign(target, rationale);
     setSlipTaxon(target);
     setActionMsg(`Reassigned ${props.voucher.catalogNumber} to ${target}.`);
   }
 
+  const glossaryKey =
+    activePill?.stream === "Niche"
+      ? "schoener_d"
+      : activePill?.stream === "Morph"
+        ? "efa_ect"
+        : activePill?.stream === "Type"
+          ? "tier_1b"
+          : "oof_cda";
+
   return (
     <aside
       className="panel-card"
       aria-label={tr(props.locale, "benchInspector")}
-      style={{ display: "flex", flexDirection: "column", gap: 13, overflowY: "auto" }}
+      style={{ display: "flex", flexDirection: "column", gap: 12, overflowY: "auto" }}
     >
       <div>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" }}>
@@ -81,8 +144,9 @@ export function EvidenceInspector(props: EvidenceInspectorProps) {
       </div>
 
       <div>
-        <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 7 }}>
-          5-Stream Evidence ({tr(props.locale, "whyVerdict")})
+        <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 7, display: "flex", alignItems: "center", gap: 6 }}>
+          <span>5-Stream Evidence ({tr(props.locale, "whyVerdict")})</span>
+          <GlossaryTip termKey={glossaryKey} />
         </div>
         <div className="pill-strip" data-testid="evidence-pills">
           {props.voucher.pills.map((pill) => (
@@ -123,17 +187,38 @@ export function EvidenceInspector(props: EvidenceInspectorProps) {
       )}
 
       <div className="panel-card" style={{ background: "var(--bg-canvas)", display: "grid", gap: 9, padding: 12, boxShadow: "none" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 4 }}>
           <strong style={{ fontSize: 12.5 }}>Curatorial Decision</strong>
-          <div style={{ display: "flex", gap: 6 }}>
+          <div style={{ display: "flex", gap: 5 }}>
+            <button type="button" className="chip" data-testid="open-curation-history-btn" title="Open ORCID Ledger History" onClick={props.onOpenHistory}>
+              <History size={11} /> History
+            </button>
             <button type="button" className="chip" onClick={() => setShowNoteInput((v) => !v)}>
-              <MessageSquarePlus size={11} /> {showNoteInput ? "Hide Note" : "Add Note"}
+              <MessageSquarePlus size={11} /> {showNoteInput ? "Hide" : "Note"}
             </button>
             <button type="button" className="chip" title="Edit Curator ORCID in Settings" onClick={props.onOpenCuratorSettings}>
-              <Settings size={11} /> {props.curator.curatorName}
+              <Settings size={11} />
             </button>
           </div>
         </div>
+
+        <label style={{ display: "grid", gap: 4 }}>
+          <span className="muted" style={{ fontSize: 11 }}>Target Determination (Searchable • Press R)</span>
+          <input
+            ref={reassignRef}
+            list="plantmatics-taxa-list"
+            className="input-ctrl taxon-serif"
+            data-testid="reassign-taxon-input"
+            value={reassignDraft}
+            onChange={(e) => setReassignDraft(e.target.value)}
+            placeholder="Type species, sp. nov., or hybrid..."
+          />
+          <datalist id="plantmatics-taxa-list">
+            {taxonSuggestions.map((tx) => (
+              <option key={tx} value={tx} />
+            ))}
+          </datalist>
+        </label>
 
         {showNoteInput && (
           <input
@@ -161,7 +246,22 @@ export function EvidenceInspector(props: EvidenceInspectorProps) {
             style={{ flex: 1 }}
             onClick={() => void doReassign()}
           >
-            {tr(props.locale, "reassignAction")}: <span className="taxon-serif">{props.voucher.recommended_taxon}</span>
+            {tr(props.locale, "reassignAction")}: <span className="taxon-serif">{reassignDraft || props.voucher.recommended_taxon}</span>
+          </button>
+        </div>
+
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11.5 }}>
+          <span className="muted">Auto-advance to next flagged sheet</span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={props.autoAdvance}
+            aria-label="Auto-advance to next flagged sheet"
+            className="mac-switch"
+            data-testid="bench-auto-advance-toggle"
+            onClick={props.onToggleAutoAdvance}
+          >
+            <span className="mac-switch-knob" />
           </button>
         </div>
 
@@ -173,8 +273,18 @@ export function EvidenceInspector(props: EvidenceInspectorProps) {
 
         {(isVerified || slipTaxon) && (
           <div className="annotation-slip-preview" data-testid="archival-annotation-slip">
-            <div style={{ fontSize: 9.5, letterSpacing: "0.08em", textTransform: "uppercase", borderBottom: "1px solid #C9BDA4", paddingBottom: 3, marginBottom: 5 }}>
-              Archival Herbarium Annotation Slip • {props.voucher.institutionCode}
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid #C9BDA4", paddingBottom: 3, marginBottom: 5 }}>
+              <span style={{ fontSize: 9.5, letterSpacing: "0.08em", textTransform: "uppercase" }}>
+                Archival Annotation Slip • {props.voucher.institutionCode}
+              </span>
+              <button
+                type="button"
+                data-testid="export-slip-btn"
+                onClick={() => void props.onPrintSlip()}
+                style={{ background: "none", border: "none", cursor: "pointer", color: "#1F7A55", display: "inline-flex", alignItems: "center", gap: 3, fontSize: 10.5, fontWeight: 600 }}
+              >
+                <Printer size={11} /> Export 300-DPI Slip
+              </button>
             </div>
             <div className="taxon-serif" style={{ fontSize: 14, fontWeight: 600 }}>
               {slipTaxon || props.voucher.species_standardized}
