@@ -87,6 +87,12 @@ WORKSPACE_PRESETS: List[Dict[str, Any]] = [
         ],
     },
     {
+        "preset_id": "ecology_studio",
+        "title": "Ecology Studio",
+        "description": "Universal spatial/field ecological intake, coordinate hygiene, IUCN EOO/AOO, and 20-analysis picker.",
+        "panes": ["ecology_layer_intake", "coord_hygiene_panel", "analysis_picker_20", "iucn_step07_preview"],
+    },
+    {
         "preset_id": "genomics_studio",
         "title": "Genomics Studio",
         "description": "Universal multi-format genetic intake, sample-to-voucher mapper, and 21-analysis capability picker.",

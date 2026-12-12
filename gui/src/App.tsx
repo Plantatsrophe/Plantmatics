@@ -9,8 +9,9 @@ import { useInstallManager } from "./hooks/useInstallManager";
 import { type StudySummary, useSessionPersistence } from "./hooks/useSessionPersistence";
 import { usePipelineRunner, useStudioUndoAndProjects } from "./hooks/useStudioState";
 import { applyLocalVoucherMutation, buildStudioPaletteCommands } from "./utils/commands";
-import type { BauplanProfile, CommunityPlugin, GenomicsSessionResponse, GoalRecipe, SandboxVoucher, SettingsTabId, TutorialCohort, TutorialSummary, WorkspaceId } from "./types/plantmatics";
+import type { BauplanProfile, CommunityPlugin, EcologySessionResponse, GenomicsSessionResponse, GoalRecipe, SandboxVoucher, SettingsTabId, TutorialCohort, TutorialSummary, WorkspaceId } from "./types/plantmatics";
 import { AnalysisComposer } from "./workspaces/AnalysisComposer";
+import { EcologyStudioWorkspace } from "./workspaces/EcologyStudioWorkspace";
 import { GenomicsStudioWorkspace } from "./workspaces/GenomicsStudioWorkspace";
 import { PublicationStudio } from "./workspaces/PublicationStudio";
 import { SidecarPluginStudio } from "./workspaces/SidecarPluginStudio";
@@ -35,6 +36,7 @@ export function App() {
   });
   const [toast, setToast] = useState<{ msg: string; undoable?: boolean } | null>(null);
   const [backendHealthy, setBackendHealthy] = useState(false);
+  const [ecologySession, setEcologySession] = useState<EcologySessionResponse | null>(null);
   const [genomicsSession, setGenomicsSession] = useState<GenomicsSessionResponse | null>(null);
 
   const [bauplans, setBauplans] = useState<BauplanProfile[]>([]);
@@ -345,6 +347,7 @@ export function App() {
               voucherCount={vouchers.length}
               misidCount={misidCount}
               computeRevision={computeRev}
+              ecologySummary={ecologySession ? { filesCount: ecologySession.profile.files.length, selectedCount: ecologySession.plan.n_selected, totalCount: ecologySession.plan.n_total, tierLabel: ecologySession.plan.step07_eco_tier_label } : null}
               genomicsSummary={genomicsSession ? { filesCount: genomicsSession.profile.files.length, selectedCount: genomicsSession.plan.n_selected, totalCount: genomicsSession.plan.n_total, tierLabel: genomicsSession.plan.step07_genomic_tier_label } : null}
               pipelineProgress={runner.pipelineProgress}
               onChangeModalities={setModalities}
@@ -376,6 +379,10 @@ export function App() {
               onJumpToPlot={() => setWorkspace("triage_maps")}
               onOpenCuratorSettings={() => openSettingsAt("curator")}
             />
+          )}
+
+          {workspace === "ecology_studio" && (
+            <EcologyStudioWorkspace activeGenus={activeGenus} activeBauplanId={activeBauplanId} onSessionChange={setEcologySession} onNavigateWorkspace={setWorkspace} onToast={showToast} />
           )}
 
           {workspace === "genomics_studio" && (

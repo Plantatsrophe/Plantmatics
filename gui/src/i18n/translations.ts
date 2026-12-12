@@ -6,6 +6,7 @@ export type TranslationKey =
   | "navWizard"
   | "navComposer"
   | "navBench"
+  | "navEcology"
   | "navGenomics"
   | "navTriage"
   | "navPublication"
@@ -50,6 +51,7 @@ export const TRANSLATIONS: Record<LocaleCode, Record<TranslationKey, string>> = 
     navWizard: "Authority Wizard",
     navComposer: "Composer",
     navBench: "Specimen Bench",
+    navEcology: "Ecology Studio",
     navGenomics: "Genomics Studio",
     navTriage: "Triage & Maps",
     navPublication: "Publication & Reader",
@@ -93,6 +95,7 @@ export const TRANSLATIONS: Record<LocaleCode, Record<TranslationKey, string>> = 
     navWizard: "Asistente Taxonómico",
     navComposer: "Compositor",
     navBench: "Mesa de Especímenes",
+    navEcology: "Estudio Ecológico",
     navGenomics: "Estudio Genómico",
     navTriage: "Triaje y Mapas",
     navPublication: "Publicación y Lector",
@@ -136,6 +139,7 @@ export const TRANSLATIONS: Record<LocaleCode, Record<TranslationKey, string>> = 
     navWizard: "Assistente de Autoridade",
     navComposer: "Compositor",
     navBench: "Bancada de Espécimes",
+    navEcology: "Estúdio Ecológico",
     navGenomics: "Estúdio Genômico",
     navTriage: "Triagem e Mapas",
     navPublication: "Publicação e Leitor",
@@ -179,6 +183,7 @@ export const TRANSLATIONS: Record<LocaleCode, Record<TranslationKey, string>> = 
     navWizard: "Assistant d'Autorité",
     navComposer: "Compositeur",
     navBench: "Banc de Spécimens",
+    navEcology: "Studio Écologie",
     navGenomics: "Studio Génomique",
     navTriage: "Tri & Cartes",
     navPublication: "Publication & Lecteur",

@@ -116,8 +116,8 @@ class CrossPlatformDAGEngine:
         evolutionary_mode: str = "auto",
         bench_traits_csv: str = "",
         custom_overrides: Optional[Mapping[str, Any]] = None,
-        genomics_plan_path: str = "",
-        genomics_inputs: Optional[Sequence[str]] = None,
+        genomics_plan_path: str = "", genomics_inputs: Optional[Sequence[str]] = None,
+        ecology_plan_path: str = "", ecology_inputs: Optional[Sequence[str]] = None,
         cli_args: Optional[Sequence[str]] = None,
         pause_wait_fn: Optional[Any] = None,
     ) -> None:
@@ -171,6 +171,8 @@ class CrossPlatformDAGEngine:
         self.bench_traits_csv = str(bench_traits_csv or "").strip()
         self.genomics_plan_path = str(genomics_plan_path or "").strip()
         self.genomics_inputs = list(genomics_inputs or [])
+        self.ecology_plan_path = str(ecology_plan_path or "").strip()
+        self.ecology_inputs = list(ecology_inputs or [])
         self.cli_args = list(cli_args or [])
         self.py_main, self.py_lm3 = resolve_cross_os_python_executables(self.workspace_root)
         self.reuse_canonical = self._detect_canonical_step02_reuse()
@@ -214,6 +216,10 @@ class CrossPlatformDAGEngine:
             env["PLANTMATICS_GENOMICS_PLAN"] = self.genomics_plan_path
         if self.genomics_inputs:
             env["PLANTMATICS_GENOMICS_INPUTS"] = json.dumps(self.genomics_inputs)
+        if self.ecology_plan_path:
+            env["PLANTMATICS_ECOLOGY_PLAN"] = self.ecology_plan_path
+        if self.ecology_inputs:
+            env["PLANTMATICS_ECOLOGY_INPUTS"] = json.dumps(self.ecology_inputs)
         for thr_k in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS"):
             env.setdefault(thr_k, "1")
         if self.demo:

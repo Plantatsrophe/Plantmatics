@@ -462,4 +462,31 @@ test.describe.serial("Plantmatics 2.0 App-Store Studio E2E", () => {
     await page.getByTestId("genomics-run-composer-btn").click();
     await expect(page.getByTestId("composer-genomics-summary-pill")).toContainText("4 files");
   });
+
+  test("navigates to Ecology Studio workspace, inspects multi-source layers, edits hygiene, picks analyses, and syncs Composer", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("plantmatics_wizard_done_v2", "1"));
+    await page.goto("/");
+    await expect(page.getByTestId("backend-status-pill")).toHaveText("Ready");
+    await page.getByTestId("nav-ecology_studio").click();
+    await expect(page.getByTestId("ecology-studio-workspace")).toBeVisible();
+    await page.getByTestId("ecology-load-demo-btn").click();
+    await expect(page.getByTestId("ecology-detected-files")).toContainText("custom_elevation.asc");
+    await expect(page.getByTestId("ecology-detected-files")).toContainText("100% overlap");
+    await expect(page.getByTestId("ecology-capability-pills")).toContainText("24 Clean Localities");
+    await page.getByTestId("eco-scenario-toggle-chelsa_cmip6_ssp585_2070").click();
+    await page.getByTestId("ecology-tab-hygiene").click();
+    await expect(page.getByTestId("ecology-hygiene-panel")).toBeVisible();
+    await expect(page.getByTestId("eco-quarantine-summary")).toContainText("2 occurrence");
+    await page.getByTestId("eco-root-depth-select").selectOption("0-60cm");
+    await page.getByTestId("ecology-save-hygiene-btn").click();
+    await page.getByTestId("ecology-tab-analyses").click();
+    await expect(page.getByTestId("ecology-analysis-picker")).toBeVisible();
+    await expect(page.getByTestId("ecology-iucn-preview-bar")).toContainText("EOO");
+    await page.getByTestId("ecology-preset-fast_point_niche").click();
+    await expect(page.getByTestId("ecology-step07-preview")).toContainText("Full Ecological Evidence Stream");
+    await page.getByTestId("eco-analysis-toggle-climate_shift_paleo_proj").click();
+    await expect(page.getByTestId("eco-analysis-toggle-climate_shift_paleo_proj")).toHaveAttribute("aria-checked", "true");
+    await page.getByTestId("ecology-run-composer-btn").click();
+    await expect(page.getByTestId("composer-ecology-summary-pill")).toContainText("5 layers");
+  });
 });

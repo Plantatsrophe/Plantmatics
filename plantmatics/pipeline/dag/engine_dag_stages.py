@@ -177,7 +177,16 @@ def execute_dag_step(
         ], env, warm_r_sock)
         timings["step04_sec"] = round(time.monotonic() - t0, 3)
     elif step_num == 5:
-        engine.run_r("plantmatics/ecology/niche_and_sdm/05_multimodal_spatial_rf.R", [
+        eco_plan = str(env.get("PLANTMATICS_ECOLOGY_PLAN") or "").strip()
+        eco_inputs_env = str(env.get("PLANTMATICS_ECOLOGY_INPUTS") or "").strip()
+        eco_stage_dir = rdir / "outputs/ecology_staged"
+        if eco_inputs_env:
+            from plantmatics.ecology.intake.canonical_eco_bundle import build_ecological_bundle
+            build_ecological_bundle(
+                json.loads(eco_inputs_env), target_genus=engine.focal_taxon or resolve_target_genus(),
+                bauplan_id=engine.bauplan_id, db_path=engine.db_path, stage_dir=eco_stage_dir,
+            )
+        s5_args = [
             "--vouchers", str(rdir / "data/tables/curated_vouchers.csv"),
             "--pheno-states", str(rdir / "data/tables/voucher_phenological_states.csv"),
             "--env-dir", "data/environmental",
@@ -191,7 +200,10 @@ def execute_dag_step(
             "--output-plot", str(rdir / "outputs/figures/fig05a_ecological_niche_and_rf_importance.png"),
             "--sdm-plot", str(rdir / "outputs/figures/fig05c_sdm_suitability_and_distribution_map.png"),
             *common_flags,
-        ], env, warm_r_sock)
+        ]
+        if eco_plan:
+            s5_args.extend(["--ecology-plan", eco_plan, "--ecology-stage-dir", str(eco_stage_dir)])
+        engine.run_r("plantmatics/ecology/niche_and_sdm/05_multimodal_spatial_rf.R", s5_args, env, warm_r_sock)
         timings["step05_sec"] = round(time.monotonic() - t0, 3)
     elif step_num == 6:
         geno_dir = Path(env.get("PLANTMATICS_GENOMICS_DIR") or (engine.workspace_root / "data/genomics"))

@@ -62,7 +62,7 @@ parse_args_robust <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
     sdm_plot = rp("outputs/figures/fig05c_sdm_suitability_and_distribution_map.png"),
     ssurgo_cache = "data/environmental/ssurgo_cache", ssurgo_table = rp("data/tables/ssurgo_edaphic_validation.csv"),
     contingency_table = rp("outputs/reports/micro_edaphic_outcrop_contingency.csv"), batch_size = 75L,
-    permutations = 100L, n_trees = 500L, intraspecific_mode = FALSE, focal_taxon = "", demo = FALSE
+    permutations = 100L, n_trees = 500L, intraspecific_mode = FALSE, focal_taxon = "", ecology_plan = "", ecology_stage_dir = "", demo = FALSE
   )
   raw_args <- sub("^--batch-size($|=)", "--ssurgo-batch-size\\1", cli_args)
   if (requireNamespace("optparse", quietly = TRUE)) {
@@ -86,6 +86,8 @@ parse_args_robust <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
       optparse::make_option(c("-t", "--n-trees"), type = "integer", default = defs$n_trees),
       optparse::make_option(c("--intraspecific-mode"), action = "store_true", default = FALSE),
       optparse::make_option(c("--focal-taxon"), type = "character", default = ""),
+      optparse::make_option(c("--ecology-plan"), type = "character", default = ""),
+      optparse::make_option(c("--ecology-stage-dir"), type = "character", default = ""),
       optparse::make_option(c("--demo"), action = "store_true", default = FALSE)
     )
     opts <- optparse::parse_args(optparse::OptionParser(usage = "%prog [options]", option_list = ol), args = raw_args)
@@ -95,7 +97,7 @@ parse_args_robust <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
             "-e" = "env_dir", "--env-dir" = "env_dir", "-f" = "output_flags", "--output-flags" = "output_flags", "-p" = "output_plot", "--output-plot" = "output_plot",
             "-s" = "output_summary", "--output-summary" = "output_summary", "--pheno-anomalies" = "pheno_anomalies", "--pheno-summary" = "pheno_summary",
             "--pheno-plot" = "pheno_plot", "--sdm-plot" = "sdm_plot", "--ssurgo-cache" = "ssurgo_cache", "--ssurgo-table" = "ssurgo_table", "--contingency-table" = "contingency_table",
-            "--ssurgo-batch-size" = "batch_size", "-k" = "permutations", "--permutations" = "permutations", "-t" = "n_trees", "--n-trees" = "n_trees", "--focal-taxon" = "focal_taxon")
+            "--ssurgo-batch-size" = "batch_size", "-k" = "permutations", "--permutations" = "permutations", "-t" = "n_trees", "--n-trees" = "n_trees", "--focal-taxon" = "focal_taxon", "--ecology-plan" = "ecology_plan", "--ecology-stage-dir" = "ecology_stage_dir")
   i <- 1L
   while (i <= length(raw_args)) {
     a <- raw_args[i]
@@ -253,6 +255,8 @@ left_join_by_voucher_individual <- function(base_df, mod_df, keep_cols) {
 
 main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   set.seed(42L); opts <- parse_args_robust(cli_args)
+  ep <- if (!is.null(opts$ecology_plan) && nzchar(trimws(opts$ecology_plan))) trimws(opts$ecology_plan) else trimws(Sys.getenv("PLANTMATICS_ECOLOGY_PLAN", unset = ""))
+  if (nzchar(ep) && file.exists(ep) && .source_step05_mod("plantmatics/ecology/niche_and_sdm/step05_selective_dispatch.R", "step05_selective_dispatch.R", c("run_step05_selective_pipeline_r"), optional = TRUE)) return(run_step05_selective_pipeline_r(ep, opts, stage_dir = opts$ecology_stage_dir))
   cfg <- if (exists("load_step05_macroecology_config", mode = "function")) load_step05_macroecology_config() else list(cor_threshold = 0.70, vif_threshold = 5.0, cumulative_importance_cutoff = 0.85)
   message("=== Starting Multimodal Spatial RF & Ecological Niche Analysis ===")
   if (!file.exists(opts$vouchers)) stop("Missing vouchers file: ", opts$vouchers)

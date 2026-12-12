@@ -120,7 +120,7 @@ FORBIDDEN_OBSOLETE_SAM2_AND_PRUNED_HELPER_TOKENS: Tuple[str, ...] = (
 
 RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     # Hygiene infrastructure
-    ("tests/_fixtures/_hygiene_specs.py", 425), ("tests/core/test_code_hygiene.py", 470),
+    ("tests/_fixtures/_hygiene_specs.py", 460), ("tests/core/test_code_hygiene.py", 470),
     ("tests/run_audit.py", 220),
     # Step 01 core facades, modular helpers, & split test suites
     ("plantmatics/harvest/intake/harvester.py", 450), ("plantmatics/harvest/authority/taxonomy_authority.py", 260),
@@ -361,7 +361,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("plantmatics/core/runtime/r_stage_worker.R", 255), ("plantmatics/core/runtime/r_stage_daemon.py", 495),
     ("plantmatics/core/runtime/r_stage_os_transport.py", 295), ("plantmatics/core/db/schema/db_v2_curation_micro_schema.py", 335),
     ("plantmatics/vision/lm3/onnx_provider_utils.py", 145), ("plantmatics/pipeline/dag/engine_dag_plan.py", 290),
-    ("plantmatics/pipeline/dag/engine_dag_stages.py", 295), ("plantmatics/pipeline/dag/engine_dag.py", 460),
+    ("plantmatics/pipeline/dag/engine_dag_stages.py", 295), ("plantmatics/pipeline/dag/engine_dag.py", 470),
     ("tests/integration/test_cross_platform_dag_and_v2_schema.py", 360),
     # Phase 2 vascular-plant generalization modules (8 Bauplans, micro-organs, global COGs, all-biome pheno, backbones, 4 evo modes)
     ("plantmatics/core/config/bauplan_registry.py", 300), ("plantmatics/core/db/schema/db_v2_bauplan_bench_schema.py", 310),
@@ -414,6 +414,15 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("plantmatics/genomics/phylo/step06_single_locus_delimitation.R", 160), ("plantmatics/genomics/phylo/step06_selective_dispatch.R", 250),
     ("plantmatics/figures/eco_geno_plates/step06_adaptive_figures.R", 140),
     ("tests/step06/test_universal_genomics_intake.py", 250), ("tests/step06/test_modular_genetic_analyses.py", 180),
+    # Universal ecological intake, 20-analysis registry, selective Step 05 R dispatch, & Ecology Studio API
+    ("plantmatics/ecology/intake/__init__.py", 45), ("plantmatics/ecology/intake/eco_format_sniffer.py", 330),
+    ("plantmatics/ecology/intake/adapters_spatial.py", 440), ("plantmatics/ecology/intake/adapters_field_tables.py", 260),
+    ("plantmatics/ecology/intake/canonical_eco_bundle.py", 430), ("plantmatics/ecology/analysis/__init__.py", 40),
+    ("plantmatics/ecology/analysis/eco_analysis_registry.py", 430), ("plantmatics/ecology/analysis/eco_analysis_dispatcher.py", 200),
+    ("plantmatics/gui_backend/routes_ecology.py", 385), ("plantmatics/ecology/niche_and_sdm/step05_iucn_range_metrics.R", 175),
+    ("plantmatics/ecology/niche_and_sdm/step05_biotic_and_allochrony.R", 285), ("plantmatics/ecology/niche_and_sdm/step05_climate_shift_proj.R", 100),
+    ("plantmatics/ecology/niche_and_sdm/step05_selective_dispatch.R", 340), ("plantmatics/figures/eco_geno_plates/step05_adaptive_figures.R", 165),
+    ("tests/step05/test_universal_ecology_intake.py", 200), ("tests/step05/test_modular_ecology_analyses.py", 180),
 )
 
 EXTRA_500_LINE_BOUNDED_MODULES: Tuple[str, ...] = (

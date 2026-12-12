@@ -9,6 +9,9 @@ import type {
   ComputeHardwareResponse,
   ComputeUserSettings,
   DownloadAsset,
+  EcologyAnalysisPlan,
+  EcologyCatalogResponse,
+  EcologySessionResponse,
   GenomicsAnalysisPlan,
   GenomicsCatalogResponse,
   GenomicsSessionResponse,
@@ -287,6 +290,26 @@ export class PlantmaticsApiClient {
 
   saveGenomicsPlan(payload: Record<string, unknown>): Promise<{ plan: GenomicsAnalysisPlan; plan_path: string }> {
     return this.req("/api/v2/genomics/plan", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  getEcologyCatalog(): Promise<EcologyCatalogResponse> {
+    return this.req("/api/v2/ecology/analyses");
+  }
+
+  inspectEcologyInputs(payload: Record<string, unknown>): Promise<EcologySessionResponse> {
+    return this.req("/api/v2/ecology/inspect", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  loadDemoEcology(targetGenus: string): Promise<EcologySessionResponse> {
+    return this.req("/api/v2/ecology/demo-load", { method: "POST", body: JSON.stringify({ target_genus: targetGenus }) });
+  }
+
+  updateEcologyHygiene(payload: Record<string, unknown>): Promise<EcologySessionResponse> {
+    return this.req("/api/v2/ecology/hygiene", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  saveEcologyPlan(payload: Record<string, unknown>): Promise<{ plan: EcologyAnalysisPlan; plan_path: string }> {
+    return this.req("/api/v2/ecology/plan", { method: "POST", body: JSON.stringify(payload) });
   }
 
   openJobWebSocket(jobId: string, onEvent: (ev: Record<string, unknown>) => void): WebSocket {

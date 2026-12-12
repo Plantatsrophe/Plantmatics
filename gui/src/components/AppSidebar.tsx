@@ -3,6 +3,7 @@ import {
   Cpu,
   Dna,
   DownloadCloud,
+  Globe2,
   Keyboard,
   Layers,
   Map as MapIcon,
@@ -57,6 +58,7 @@ export function AppSidebar(props: AppSidebarProps) {
       heading: "Evidence Labs",
       items: [
         { id: "specimen_bench_3col", label: tr(props.locale, "navBench"), icon: Microscope, badge: props.misidCount },
+        { id: "ecology_studio", label: tr(props.locale, "navEcology"), icon: Globe2 },
         { id: "genomics_studio", label: tr(props.locale, "navGenomics"), icon: Dna },
       ],
     },

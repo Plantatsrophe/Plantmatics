@@ -65,7 +65,7 @@ class JobManager:
             demo=bool(params.get("demo", False)),
             defer_figures=bool(params.get("defer_figures", False)), custom_overrides=params.get("custom_overrides"),
             genomics_plan_path=str(params.get("genomics_plan_path") or ""), genomics_inputs=params.get("genomics_inputs"),
-            pause_wait_fn=params.get("_pause_wait_fn"),
+            ecology_plan_path=str(params.get("ecology_plan_path") or ""), ecology_inputs=params.get("ecology_inputs"), pause_wait_fn=params.get("_pause_wait_fn"),
         )
         dry_run = bool(params.get("dry_run", False))
         emit_fn({

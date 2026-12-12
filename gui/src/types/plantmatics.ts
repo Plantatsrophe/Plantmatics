@@ -4,6 +4,7 @@ export type WorkspaceId =
   | "welcome_hub"
   | "composer"
   | "specimen_bench_3col"
+  | "ecology_studio"
   | "genomics_studio"
   | "triage_maps"
   | "publication_studio"
@@ -482,3 +483,5 @@ export interface GenomicsCatalogResponse {
   toolchain: Record<string, { available: boolean; path: string }>;
   active_session: GenomicsSessionResponse | null;
 }
+
+export * from "./ecology";

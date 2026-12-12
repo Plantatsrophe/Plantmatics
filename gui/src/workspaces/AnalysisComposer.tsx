@@ -25,6 +25,7 @@ interface AnalysisComposerProps {
   voucherCount: number;
   misidCount: number;
   computeRevision?: number;
+  ecologySummary?: { filesCount: number; selectedCount: number; totalCount: number; tierLabel: string } | null;
   genomicsSummary?: { filesCount: number; selectedCount: number; totalCount: number; tierLabel: string } | null;
   pipelineProgress: PipelineProgressState;
   onChangeModalities: (mods: string[]) => void;
@@ -145,7 +146,7 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
         )}
 
         {stageId === "ecology" && (
-          <>
+          <div style={{ display: "grid", gap: 6 }}>
             <label style={{ display: "grid", gap: 4 }}>
               <span className="muted" style={{ fontSize: 11 }}>Niche Modeling Engine</span>
               <select className="select-ctrl" style={{ padding: "4px 7px", fontSize: 11.5 }} value={ecoEngine} onChange={(e) => setEcoEngine(e.target.value as typeof ecoEngine)}>
@@ -155,15 +156,12 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
             </label>
             <label style={{ display: "grid", gap: 4 }}>
               <span className="muted" style={{ fontSize: 11 }}>Custom Local GeoTIFF Layer</span>
-              <input
-                className="input-ctrl"
-                style={{ padding: "4px 8px", fontSize: 11.5 }}
-                placeholder="Optional custom raster (.tif)"
-                value={customGeoTiff}
-                onChange={(e) => setCustomGeoTiff(e.target.value)}
-              />
+              <input className="input-ctrl" style={{ padding: "4px 8px", fontSize: 11.5 }} placeholder="Optional custom raster (.tif)" value={customGeoTiff} onChange={(e) => setCustomGeoTiff(e.target.value)} />
             </label>
-          </>
+            <button type="button" className="btn btn-primary" style={{ padding: "4px 8px", fontSize: 11 }} data-testid="composer-open-ecology-btn" onClick={() => props.onNavigateWorkspace("ecology_studio")}>
+              Open Ecology Studio (Import Layers & Pick 20 Analyses)
+            </button>
+          </div>
         )}
 
         {stageId === "genomics" && (
@@ -247,14 +245,15 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
         </div>
         <div style={{ fontWeight: 650, fontSize: 13.5 }}>{st.title}</div>
         <div className="muted" style={{ fontSize: 11.5 }}>{st.desc}</div>
+        {st.id === "ecology" && (
+          <button type="button" className="btn btn-ghost" data-testid="composer-ecology-summary-pill" style={{ padding: "3px 7px", fontSize: 11, justifySelf: "start", color: "var(--accent-botanical)" }} onClick={() => props.onNavigateWorkspace("ecology_studio")}>
+            {props.ecologySummary
+              ? `${props.ecologySummary.filesCount} layers · ${props.ecologySummary.selectedCount}/${props.ecologySummary.totalCount} analyses`
+              : "Configure layers & pick analyses ->"}
+          </button>
+        )}
         {st.id === "genomics" && (
-          <button
-            type="button"
-            className="btn btn-ghost"
-            data-testid="composer-genomics-summary-pill"
-            style={{ padding: "3px 7px", fontSize: 11, justifySelf: "start", color: "var(--accent-botanical)" }}
-            onClick={() => props.onNavigateWorkspace("genomics_studio")}
-          >
+          <button type="button" className="btn btn-ghost" data-testid="composer-genomics-summary-pill" style={{ padding: "3px 7px", fontSize: 11, justifySelf: "start", color: "var(--accent-botanical)" }} onClick={() => props.onNavigateWorkspace("genomics_studio")}>
             {props.genomicsSummary
               ? `${props.genomicsSummary.filesCount} files · ${props.genomicsSummary.selectedCount}/${props.genomicsSummary.totalCount} analyses`
               : "Configure files & pick analyses ->"}
@@ -301,29 +300,16 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              data-testid="composer-settings-btn"
-              onClick={props.onOpenAnalysisSettings}
-            >
+            <button type="button" className="btn btn-ghost" data-testid="composer-settings-btn" onClick={props.onOpenAnalysisSettings}>
               <Settings size={14} /> Guardrails
             </button>
             {props.pipelineProgress.active && (
-              <button
-                type="button"
-                className="btn btn-warn"
-                data-testid="cancel-dag-job-btn"
-                onClick={() => void props.onCancelJob()}
-              >
+              <button type="button" className="btn btn-warn" data-testid="cancel-dag-job-btn" onClick={() => void props.onCancelJob()}>
                 <Square size={13} /> {tr(props.locale, "cancelRun")}
               </button>
             )}
             <button
-              type="button"
-              className="btn btn-primary"
-              data-testid="launch-dag-job-btn"
-              disabled={props.pipelineProgress.active}
+              type="button" className="btn btn-primary" data-testid="launch-dag-job-btn" disabled={props.pipelineProgress.active}
               onClick={() => {
                 const ov: Record<string, unknown> = { ecology_engine: ecoEngine, bait_kit: baitKit };
                 if (props.customAlpha) ov.alpha_threshold = Number(props.customAlpha);
