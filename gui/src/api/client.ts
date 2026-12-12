@@ -6,6 +6,13 @@ import type {
   SmartRouteResponse,
 } from "../types/harvester";
 import type {
+  ExportPlotDataResponse,
+  FigurePlanResponse,
+  RenderAdaptiveResponse,
+  SynthesisEvaluateResponse,
+  SynthesisManifestResponse,
+} from "../types/synthesis";
+import type {
   AppUpdateStatus,
   AuthorityRosterEntry,
   BauplanProfile,
@@ -383,6 +390,37 @@ export class PlantmaticsApiClient {
 
   importHarvesterDropin(payload: Record<string, unknown>): Promise<{ imported_count: number; jstor_parsed: Array<{ ref: string; parsed: string[] | null }> }> {
     return this.req("/api/v2/harvester/import-dropin", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  getSynthesisManifest(params?: {
+    target_genus?: string;
+    bauplan_id?: string;
+    evolutionary_mode?: string;
+    scenario_id?: string;
+  }): Promise<SynthesisManifestResponse> {
+    const qs = new URLSearchParams();
+    if (params?.target_genus) qs.set("target_genus", params.target_genus);
+    if (params?.bauplan_id) qs.set("bauplan_id", params.bauplan_id);
+    if (params?.evolutionary_mode) qs.set("evolutionary_mode", params.evolutionary_mode);
+    if (params?.scenario_id) qs.set("scenario_id", params.scenario_id);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return this.req(`/api/v2/synthesis/manifest${suffix}`);
+  }
+
+  evaluateSynthesis(payload: Record<string, unknown>): Promise<SynthesisEvaluateResponse> {
+    return this.req("/api/v2/synthesis/evaluate", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  planAdaptiveFigures(payload: Record<string, unknown>): Promise<FigurePlanResponse> {
+    return this.req("/api/v2/figures/plan", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  renderAdaptivePlate(payload: Record<string, unknown>): Promise<RenderAdaptiveResponse> {
+    return this.req("/api/v2/figures/render-adaptive", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  exportPlotDataBundle(payload: Record<string, unknown>): Promise<ExportPlotDataResponse> {
+    return this.req("/api/v2/figures/export-data", { method: "POST", body: JSON.stringify(payload) });
   }
 
   openJobWebSocket(jobId: string, onEvent: (ev: Record<string, unknown>) => void): WebSocket {

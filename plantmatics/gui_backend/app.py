@@ -27,6 +27,7 @@ from plantmatics.gui_backend.routes_harvester import router as harvester_router
 from plantmatics.gui_backend.routes_morphometrics import router as morphometrics_router
 from plantmatics.gui_backend.routes_projects import router as projects_router
 from plantmatics.gui_backend.routes_studio_tutorials import router as studio_tutorials_router
+from plantmatics.gui_backend.routes_synthesis_figures import router as synthesis_figures_router
 from plantmatics.gui_backend.routes_updates import router as updates_router
 from plantmatics.gui_backend.update_manager import AppUpdateManager
 from plantmatics.gui_backend.ui_contracts import (
@@ -276,6 +277,7 @@ def create_plantmatics_app(
     app.include_router(morphometrics_router)
     app.include_router(projects_router)
     app.include_router(studio_tutorials_router)
+    app.include_router(synthesis_figures_router)
     app.include_router(updates_router)
     tut_assets = PROJECT_ROOT / "gui" / "public" / "tutorial_assets"
     if tut_assets.is_dir():

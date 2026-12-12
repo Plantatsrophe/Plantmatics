@@ -324,7 +324,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("tests/step07/test_step07_stage6_dynamic_diagnosability.py", 340),
     ("plantmatics/harvest/curation/step01_novel_entity_utils.py", 280), ("plantmatics/synthesis/discovery/step07_novel_entity_niche_utils.R", 340),
     ("plantmatics/synthesis/discovery/step07_novel_morph_size_utils.R", 405),
-    ("plantmatics/synthesis/discovery/step07_novel_entity_consensus.R", 340), ("plantmatics/figures/synth_plates/step07_novel_taxa_figures.R", 320),
+    ("plantmatics/synthesis/discovery/step07_novel_entity_consensus.R", 370), ("plantmatics/figures/synth_plates/step07_novel_taxa_figures.R", 320),
     ("plantmatics/pipeline/campaigns/evaluate_novel_taxa.py", 485),
     ("plantmatics/vision/morphology/step02_scale_stature_rescue.py", 380), ("plantmatics/morphometrics/gmm_cda/step04_size_subspace_utils.R", 340),
     ("tests/step07/test_step07_novel_taxa_consensus.py", 420), ("tests/step03_04/test_size_calibration_and_weighting.py", 360),
@@ -442,6 +442,13 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("plantmatics/harvest/curation/step01_cross_portal_dedup.py", 240), ("plantmatics/harvest/intake/step01_global_media_resolver.py", 110),
     ("plantmatics/gui_backend/routes_harvester.py", 430),
     ("tests/step01/test_global_harvester_connectors_and_dedup.py", 220), ("tests/step01/test_credential_vault_and_harvester_api.py", 180),
+    # Adaptive Step 07 synthesis, 4 evolutionary modes, global auto-projection, custom plate styling, & plot-data export
+    ("plantmatics/synthesis/adaptive/__init__.py", 40), ("plantmatics/synthesis/adaptive/synthesis_registry.py", 400),
+    ("plantmatics/synthesis/adaptive/evidence_manifest.py", 320), ("plantmatics/synthesis/adaptive/caption_synthesizer.py", 220),
+    ("plantmatics/synthesis/adaptive/synthesis_service.py", 320), ("plantmatics/synthesis/discovery/step07_adaptive_novel_streams.R", 498),
+    ("plantmatics/figures/shared/basemap_global_adaptive.R", 220), ("plantmatics/figures/synth_plates/step07_adaptive_plate_router.R", 420),
+    ("plantmatics/gui_backend/routes_synthesis_figures.py", 280),
+    ("tests/step07/test_adaptive_synthesis_and_novel_modes.py", 240), ("tests/step07/test_adaptive_figures_colors_and_data_export.py", 240),
 )
 
 EXTRA_500_LINE_BOUNDED_MODULES: Tuple[str, ...] = (

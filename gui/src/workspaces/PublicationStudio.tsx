@@ -4,6 +4,7 @@ import { apiClient } from "../api/client";
 import { GlossaryTip } from "../components/GlossaryTip";
 import { tr } from "../i18n/translations";
 import type { CuratorProfile, LocaleCode, SandboxVoucher } from "../types/plantmatics";
+import type { CaptionMethodsBundle } from "../types/synthesis";
 
 interface PublicationStudioProps {
   vouchers: SandboxVoucher[];
@@ -14,6 +15,7 @@ interface PublicationStudioProps {
   activeEvoMode: string;
   activeModalities: string[];
   studyExportsDir?: string;
+  syncedCaptionBundle?: CaptionMethodsBundle | null;
   locale: LocaleCode;
   onRevealExports: (dir: string) => void;
   onOpenVaultSettings: () => void;
@@ -346,6 +348,13 @@ export function PublicationStudio(props: PublicationStudioProps) {
         {activeTab === "methods" && (
           <div>
             <h2 style={{ marginTop: 0, fontFamily: "var(--font-serif)" }}>Dynamic Materials, Methods & References</h2>
+            {props.syncedCaptionBundle && (
+              <div style={{ marginBottom: 16, padding: "12px 14px", borderRadius: 10, border: "1px solid var(--reading-border)", background: "rgba(31,122,85,0.06)" }} data-testid="pub-synced-caption">
+                <strong style={{ fontSize: 12.5, display: "block", marginBottom: 4 }}>Synchronized Adaptive Plate Caption & Methods (from 300-DPI Plate Customizer)</strong>
+                <div style={{ fontFamily: "var(--font-serif)", fontSize: 13.5, lineHeight: 1.55, marginBottom: 6 }}>{props.syncedCaptionBundle.figure_caption}</div>
+                <div style={{ fontFamily: "var(--font-serif)", fontSize: 13, color: "var(--reading-muted)", lineHeight: 1.5 }}>{props.syncedCaptionBundle.methods_snippet}</div>
+              </div>
+            )}
             <div style={{ whiteSpace: "pre-wrap", fontFamily: "var(--font-serif)", fontSize: 14.5, lineHeight: 1.65 }}>
               {methodsBlock.methods_markdown || "Click Generate Monograph & IUCN to synthesize Methods tailored to your active Composer stages."}
             </div>

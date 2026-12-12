@@ -61,8 +61,10 @@ def _parse_stage_metadata(stage_dir: Path, ws: Path) -> Tuple[str, str, bool]:
                     focal_tx = cli[idx + 1].strip()
         except Exception:
             pass
-    if not focal_tx and stage_dir.parent.name.startswith("Packera_"):
-        focal_tx = stage_dir.parent.name.replace("_", " ")
+    if not focal_tx and "_" in stage_dir.parent.name and stage_dir.parent.name[0].isupper():
+        parts_p = stage_dir.parent.name.split("_")
+        if len(parts_p) >= 2 and parts_p[0].isalpha() and parts_p[1].islower():
+            focal_tx = stage_dir.parent.name.replace("_", " ")
     return rel_id, focal_tx, is_intra
 
 
@@ -84,7 +86,7 @@ def discover_regeneration_targets(
             out["stages"].append(rd)
     if parent_dir is not None:
         pd_res = Path(parent_dir).resolve()
-        if (pd_res / "Eastern_NA_Packera_Master_Synthesis.csv").is_file():
+        if (pd_res / "Eastern_NA_Packera_Master_Synthesis.csv").is_file() or any(pd_res.glob("*_Master_Synthesis.csv")):
             out["monograph"].append(pd_res)
         orp_d = pd_res / "07_orphan_and_swarm_discovery"
         if (orp_d / "orphan_and_swarm_demes.csv").is_file():
@@ -262,6 +264,11 @@ def regenerate_all_figures(
         from plantmatics.figures.synth_plates.monograph_synthesis_fig import render_monograph_synthesis_png
         for md in targets["monograph"]:
             ms_csv = md / "Eastern_NA_Packera_Master_Synthesis.csv"
+            if not ms_csv.is_file():
+                cands = sorted(md.glob("*_Master_Synthesis.csv"))
+                if not cands:
+                    continue
+                ms_csv = cands[0]
             with ms_csv.open("r", encoding="utf-8", newline="") as fh:
                 rows = list(csv.DictReader(fh))
             rel_p = md.relative_to((ws / "runs").resolve()).as_posix() if (ws / "runs").resolve() in md.parents else md.name

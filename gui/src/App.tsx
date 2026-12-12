@@ -10,6 +10,7 @@ import { type StudySummary, useSessionPersistence } from "./hooks/useSessionPers
 import { usePipelineRunner, useStudioUndoAndProjects } from "./hooks/useStudioState";
 import { applyLocalVoucherMutation, buildStudioPaletteCommands } from "./utils/commands";
 import type { BauplanProfile, CommunityPlugin, EcologySessionResponse, GenomicsSessionResponse, GoalRecipe, HarvestSessionSummary, MorphSessionResponse, SandboxVoucher, SettingsTabId, TutorialCohort, TutorialSummary, WorkspaceId } from "./types/plantmatics";
+import type { CaptionMethodsBundle } from "./types/synthesis";
 import { AnalysisComposer } from "./workspaces/AnalysisComposer";
 import { EcologyStudioWorkspace } from "./workspaces/EcologyStudioWorkspace";
 import { GenomicsStudioWorkspace } from "./workspaces/GenomicsStudioWorkspace";
@@ -34,6 +35,8 @@ export function App() {
   const [morphSession, setMorphSession] = useState<MorphSessionResponse | null>(null);
   const [ecologySession, setEcologySession] = useState<EcologySessionResponse | null>(null);
   const [genomicsSession, setGenomicsSession] = useState<GenomicsSessionResponse | null>(null);
+  const [taxonColorOverrides, setTaxonColorOverrides] = useState<Record<string, string>>({});
+  const [syncedCaptionBundle, setSyncedCaptionBundle] = useState<CaptionMethodsBundle | null>(null);
 
   const [bauplans, setBauplans] = useState<BauplanProfile[]>([]);
   const [recipes, setRecipes] = useState<GoalRecipe[]>([]);
@@ -387,30 +390,20 @@ export function App() {
 
           {workspace === "triage_maps" && (
             <TriageMapsWorkspace
-              vouchers={vouchers}
-              selectedCatalog={selectedCatalog}
-              locale={locale}
-              activeGenus={activeGenus}
-              onSelectCatalog={setSelectedCatalog}
-              onInspectVoucher={(cat) => { setSelectedCatalog(cat); setWorkspace("specimen_bench_3col"); }}
-              onToast={showToast}
+              vouchers={vouchers} selectedCatalog={selectedCatalog} locale={locale} activeGenus={activeGenus}
+              activeBauplanId={activeBauplanId} activeEvoMode={activeEvoMode} studyExportsDir={activeStudy?.exports_dir}
+              taxonColorOverrides={taxonColorOverrides} onChangeTaxonColorOverrides={setTaxonColorOverrides}
+              onSyncCaptionBundle={setSyncedCaptionBundle} onSelectCatalog={setSelectedCatalog}
+              onInspectVoucher={(cat) => { setSelectedCatalog(cat); setWorkspace("specimen_bench_3col"); }} onToast={showToast}
             />
           )}
 
           {workspace === "publication_studio" && (
             <PublicationStudio
-              vouchers={vouchers}
-              verifiedCatalogs={verifiedCatalogs}
-              curator={curator}
-              activeGenus={activeGenus}
-              activeBauplanId={activeBauplanId}
-              activeEvoMode={activeEvoMode}
-              activeModalities={modalities}
-              studyExportsDir={activeStudy?.exports_dir}
-              locale={locale}
-              onRevealExports={(dir) => void handleRevealFolder(dir)}
-              onOpenVaultSettings={() => openSettingsAt("curator")}
-              onToast={showToast}
+              vouchers={vouchers} verifiedCatalogs={verifiedCatalogs} curator={curator} activeGenus={activeGenus}
+              activeBauplanId={activeBauplanId} activeEvoMode={activeEvoMode} activeModalities={modalities}
+              studyExportsDir={activeStudy?.exports_dir} syncedCaptionBundle={syncedCaptionBundle} locale={locale}
+              onRevealExports={(dir) => void handleRevealFolder(dir)} onOpenVaultSettings={() => openSettingsAt("curator")} onToast={showToast}
             />
           )}
 

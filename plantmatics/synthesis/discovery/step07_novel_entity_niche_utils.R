@@ -28,9 +28,14 @@ if (exists("plantmatics_source_once", mode = "function")) {
   2.0 * 6371.0088 * asin(pmin(1.0, sqrt(pmax(0.0, a))))
 }
 
+.is_sp_nov_str_r <- function(x) {
+  v <- tolower(trimws(ifelse(is.na(x), "", as.character(x))))
+  grepl("(^|[^a-z])sp\\.?[[:space:]]+nov\\.?([^a-z]|$)", v)
+}
+
 .ne_mode_chr <- function(x) {
   v <- trimws(as.character(x))
-  v <- v[!is.na(v) & nzchar(v) & !(tolower(v) %in% c("na", "none", "null", "unknown", "unclassified", "unrecorded", "unknown_lithology", "unresolved_congener", "packera sp. nov.", "open_set_novel_lineage"))]
+  v <- v[!is.na(v) & nzchar(v) & !.is_sp_nov_str_r(v) & !(tolower(v) %in% c("na", "none", "null", "unknown", "unclassified", "unrecorded", "unknown_lithology", "unresolved_congener", "open_set_novel_lineage"))]
   if (length(v) == 0L) "" else names(sort(table(v), decreasing = TRUE))[1L]
 }
 
@@ -64,7 +69,7 @@ resolve_novel_entity_ids_r <- function(df, user_q_csv = "data/taxonomy/user_quer
     uq_pop <- stats::setNames(trimws(as.character(uq$population_id)), toupper(trimws(as.character(uq$catalogNumber))))
     uq_pop <- uq_pop[!is.na(uq_pop) & nzchar(uq_pop)]
   }
-  is_nov <- (cs_v == "Putative_Novel_Query") | (tolower(sp_v) == "packera sp. nov.") |
+  is_nov <- (cs_v == "Putative_Novel_Query") | .is_sp_nov_str_r(sp_v) |
     (cats_u %in% names(uq_pop)) | grepl("(^|[^A-Za-z])(sp\\.?[[:space:]]*nov\\.?|nov\\.?[[:space:]]*sp\\.?)([^A-Za-z]|$)", raw_v, ignore.case = TRUE)
   out <- rep("", n)
   nov_idx <- which(is_nov)
@@ -88,7 +93,7 @@ resolve_novel_entity_ids_r <- function(df, user_q_csv = "data/taxonomy/user_quer
     cu <- cats_u[i]
     if (nzchar(cu) && (cu %in% names(uq_pop))) { out[i] <- unname(uq_pop[[cu]]); next }
     ce <- sub("^SOLO_", "", cur_eid[i])
-    if (nzchar(ce) && !(tolower(ce) %in% c("packera sp. nov.", "unknown", "putative_novel_query"))) { out[i] <- ce; next }
+    if (nzchar(ce) && !.is_sp_nov_str_r(ce) && !(tolower(ce) %in% c("unknown", "putative_novel_query"))) { out[i] <- ce; next }
     if (nzchar(ex_v[i]) && (ex_v[i] %in% shared_ex)) {
       tok <- gsub("[^A-Za-z0-9]+", "_", ex_v[i]); tok <- sub("^_+|_+$", "", tok)
       out[i] <- paste0("EXS_", toupper(substr(tok, 1L, 40L))); next
@@ -112,7 +117,7 @@ detect_sympatric_novel_context_r <- function(df, novel_idx, eid_vec, max_km = 5.
   sp_v <- .ne_chr(df, "species_standardized", n)
   cat_u <- toupper(.ne_chr(df, "catalogNumber", n))
   ok_geo <- is.finite(lat) & is.finite(lon) & !cent
-  ref_idx <- setdiff(which(ok_geo & nzchar(sp_v) & !(tolower(sp_v) %in% c("unknown", "packera sp. nov."))), novel_idx)
+  ref_idx <- setdiff(which(ok_geo & nzchar(sp_v) & !.is_sp_nov_str_r(sp_v) & (tolower(sp_v) != "unknown")), novel_idx)
   ref_lat <- lat[ref_idx]; ref_lon <- lon[ref_idx]; ref_sp <- sp_v[ref_idx]
   if (!is.null(genomic_df) && is.data.frame(genomic_df) && nrow(genomic_df) > 0L) {
     ng <- nrow(genomic_df)
@@ -120,7 +125,7 @@ detect_sympatric_novel_context_r <- function(df, novel_idx, eid_vec, max_km = 5.
     glon <- .ne_num(genomic_df, c("decimalLongitude", "longitude"), ng)
     gsp <- .ne_chr(genomic_df, "species_standardized", ng)
     gq <- .ne_bool(genomic_df, "is_putative_novel_or_hybrid_query", ng)
-    g_ok <- is.finite(glat) & is.finite(glon) & !gq & nzchar(gsp) & !(tolower(gsp) %in% c("unknown", "packera sp. nov."))
+    g_ok <- is.finite(glat) & is.finite(glon) & !gq & nzchar(gsp) & !.is_sp_nov_str_r(gsp) & (tolower(gsp) != "unknown")
     if (any(g_ok)) { ref_lat <- c(ref_lat, glat[g_ok]); ref_lon <- c(ref_lon, glon[g_ok]); ref_sp <- c(ref_sp, gsp[g_ok]) }
   }
   nov_geo <- novel_idx[ok_geo[novel_idx]]
@@ -177,7 +182,7 @@ evaluate_novel_entity_niche_contrasts <- function(df, ref_idx, ent_rows, sister_
   min_ed_z <- NA_real_; near_eco <- ""; ed_vs_sis <- NA_real_; cl_vs_sis <- NA_real_; sub_shift <- FALSE; sub_note <- ""
   if (length(ent_fine) > 0L && length(ref_fine) >= 5L) {
     u_ref <- sort(unique(ref_sp_v[ref_fine]))
-    u_ref <- u_ref[nzchar(u_ref) & !(tolower(u_ref) %in% c("unknown", "packera sp. nov."))]
+    u_ref <- u_ref[nzchar(u_ref) & !.is_sp_nov_str_r(u_ref) & (tolower(u_ref) != "unknown")]
     z_by_sp <- vapply(u_ref, function(tx) robust_rms_z(ed_cols, ent_fine, ref_fine[ref_sp_v[ref_fine] == tx]), numeric(1L))
     ok_z <- is.finite(z_by_sp)
     if (any(ok_z)) {
@@ -244,7 +249,7 @@ evaluate_novel_entity_niche_contrasts <- function(df, ref_idx, ent_rows, sister_
     pv <- if (nzchar(pr_col) && (pr_col %in% names(df))) .ne_num(df, pr_col, n)[ent_rows] else rep(0.65, length(ent_rows))
     pv[!is.finite(pv) | pv <= 0.0] <- 0.65
     for (k in seq_along(ent_rows)) {
-      tk <- tv[k]; if (!nzchar(tk) || (tolower(tk) %in% bad_m) || pv[k] < 0.45) next
+      tk <- tv[k]; if (!nzchar(tk) || .is_sp_nov_str_r(tk) || (tolower(tk) %in% bad_m) || pv[k] < 0.45) next
       sc[tk] <<- (if (tk %in% names(sc)) sc[[tk]] else 0.0) + rw[k] * mult * pv[k]
     }
   }
@@ -254,7 +259,7 @@ evaluate_novel_entity_niche_contrasts <- function(df, ref_idx, ent_rows, sister_
   add_votes("min_congener_taxon", "", 1.10)
   cps_raw <- if ("conformal_prediction_set" %in% names(df)) .ne_chr(df, "conformal_prediction_set", n)[ent_rows] else character(0)
   cps_keep <- unique(trimws(unlist(strsplit(cps_raw[nzchar(cps_raw) & toupper(cps_raw) != "NONE"], ";", fixed = TRUE))))
-  sp_r <- .ne_chr(df, "species_standardized", n)[ref_idx]; tab_r <- table(sp_r[nzchar(sp_r) & !(tolower(sp_r) %in% bad_m)])
+  sp_r <- .ne_chr(df, "species_standardized", n)[ref_idx]; tab_r <- table(sp_r[nzchar(sp_r) & !.is_sp_nov_str_r(sp_r) & !(tolower(sp_r) %in% bad_m)])
   u_mr <- names(tab_r)[as.integer(tab_r) >= 3L]
   lat <- .ne_num(df, c("decimalLatitude", "latitude"), n); lon <- .ne_num(df, c("decimalLongitude", "longitude"), n); cent <- .ne_bool(df, "is_centroid_or_inst_coord", n)
   el_ok <- ent_rows[is.finite(lat[ent_rows]) & is.finite(lon[ent_rows])]; rl_ok <- ref_idx[is.finite(lat[ref_idx]) & is.finite(lon[ref_idx]) & !cent[ref_idx]]

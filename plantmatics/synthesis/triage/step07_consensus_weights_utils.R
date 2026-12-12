@@ -55,7 +55,7 @@ compute_modality_reliability_weights <- function(df) {
   n <- nrow(df); if (n == 0L) return(c(morph = 0.80, edaphic = 0.65, pheno = 0.55))
   sub_a <- df[.resolve_step07_anchor_mask(df), , drop = FALSE]; na_s <- nrow(sub_a); y_true <- as.character(sub_a$species_standardized)
   n_true_taxa <- length(unique(y_true[!is.na(y_true) & nzchar(y_true) & y_true != "Unknown"]))
-  m_pure <- if ("morph_tier_source" %in% names(sub_a)) (is.na(sub_a$morph_tier_source) | sub_a$morph_tier_source == "Basal_Rosette") else rep(TRUE, na_s)
+  m_pure <- if ("morph_tier_source" %in% names(sub_a)) (is.na(sub_a$morph_tier_source) | !(sub_a$morph_tier_source %in% c("Cauline_Only_Fallback", "Transitional_Passive"))) else rep(TRUE, na_s)
   y_morph <- .chr_col(sub_a, "cda_predicted_taxon", na_s)
   def_morph <- if ("loocv_accuracy" %in% names(df) && any(is.finite(as.numeric(df$loocv_accuracy)))) stats::median(as.numeric(df$loocv_accuracy), na.rm = TRUE) else 0.80
   y_edaph <- if ("edaphic_best_fit_taxon" %in% names(sub_a)) as.character(sub_a$edaphic_best_fit_taxon) else .chr_col(sub_a, "rf_predicted_taxon", na_s)
@@ -102,7 +102,7 @@ compute_probabilistic_consensus_scores <- function(df) {
   has_geno_row <- .has_step07_geno_row_mask(df); w_geno_base <- if ("geno" %in% names(w_vec) && is.finite(w_vec[["geno"]])) w_vec[["geno"]] else NA_real_
   sub_a <- df[.resolve_step07_anchor_mask(df), , drop = FALSE]
   y_true_a <- .chr_col(sub_a, "species_standardized", nrow(sub_a))
-  m_pure_a <- if ("morph_tier_source" %in% names(sub_a)) (is.na(sub_a$morph_tier_source) | sub_a$morph_tier_source == "Basal_Rosette") else rep(TRUE, nrow(sub_a))
+  m_pure_a <- if ("morph_tier_source" %in% names(sub_a)) (is.na(sub_a$morph_tier_source) | !(sub_a$morph_tier_source %in% c("Cauline_Only_Fallback", "Transitional_Passive"))) else rep(TRUE, nrow(sub_a))
   y_morph_a <- .chr_col(sub_a, "cda_predicted_taxon", nrow(sub_a))
   y_edaph_a <- if ("edaphic_best_fit_taxon" %in% names(sub_a)) as.character(sub_a$edaphic_best_fit_taxon) else .chr_col(sub_a, "rf_predicted_taxon", nrow(sub_a))
   prec_morph <- .compute_oof_class_precision_map(y_true_a[m_pure_a], y_morph_a[m_pure_a]); prec_edaph <- .compute_oof_class_precision_map(y_true_a, y_edaph_a)

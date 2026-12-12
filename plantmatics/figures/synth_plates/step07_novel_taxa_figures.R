@@ -15,6 +15,9 @@ if (!exists("theme_plantmatics_pub", mode = "function") || !exists("save_packera
     if (!is.na(.tp_n) && nzchar(.tp_n) && file.exists(.tp_n)) { source(.tp_n); break }
   }
 }
+if (!exists("build_global_projected_basemap_gg", mode = "function") && file.exists("plantmatics/figures/shared/basemap_global_adaptive.R")) {
+  tryCatch(source("plantmatics/figures/shared/basemap_global_adaptive.R"), error = function(e) NULL)
+}
 
 .NOVEL_STREAM_PALETTE <- c("DIVERGENT" = "#6D28D9", "PARTIAL" = "#E69F00", "NESTED" = "#0072B2", "HYBRID" = "#D55E00", "MISSING" = "#F1F5F9")
 .NOVEL_RANK_SHORT <- c("Recommended_New_Species" = "New Species", "Candidate_New_Species_Pending_DNA" = "Sp. (Pending DNA)", "Candidate_Allopolyploid_Species" = "Allopolyploid Sp.", "Recommended_Hybrid_or_Allopolyploid" = "Hybrid", "Putative_Triploid_Clone_or_Hybrid" = "Triploid Clone", "Recommended_Infraspecific_Variety" = "Variety (var. nov.)", "Conspecific_Synonym" = "Conspecific", "Indeterminate_Pending_Sampling" = "Indeterminate", "Provisional_Single_Stream_Pending_Evidence" = "Provisional (UCS)")
@@ -132,20 +135,29 @@ if (!exists("theme_plantmatics_pub", mode = "function") || !exists("save_packera
   } else data.frame()
 
   cand_lon_r <- range(ent_ok$decimalLongitude, na.rm = TRUE); cand_lat_r <- range(ent_ok$decimalLatitude, na.rm = TRUE)
-  pad_lon <- max(5.6, 0.85 * diff(cand_lon_r)); pad_lat <- max(2.6, 0.42 * diff(cand_lat_r))
-  vp_lon <- c(max(-105.0, cand_lon_r[1L] - pad_lon), min(-66.0, cand_lon_r[2L] + pad_lon))
-  vp_lat <- c(max(25.0, cand_lat_r[1L] - pad_lat), min(49.0, cand_lat_r[2L] + pad_lat))
-  m_ctx <- build_na_projected_basemap_gg(vp_lon, vp_lat); pm <- m_ctx$plot
+  is_na_region <- (cand_lon_r[1L] >= -170.0 && cand_lon_r[2L] <= -50.0 && cand_lat_r[1L] >= 14.0 && cand_lat_r[2L] <= 75.0)
+  if (is_na_region) {
+    pad_lon <- max(5.6, 0.85 * diff(cand_lon_r)); pad_lat <- max(2.6, 0.42 * diff(cand_lat_r))
+    vp_lon <- c(max(-105.0, cand_lon_r[1L] - pad_lon), min(-66.0, cand_lon_r[2L] + pad_lon))
+    vp_lat <- c(max(25.0, cand_lat_r[1L] - pad_lat), min(49.0, cand_lat_r[2L] + pad_lat))
+    m_ctx <- build_na_projected_basemap_gg(vp_lon, vp_lat); pm <- m_ctx$plot
+    crs_sub <- "EPSG:5070 Albers"
+  } else {
+    m_ctx <- build_global_projected_basemap_gg(ent_ok$decimalLongitude, ent_ok$decimalLatitude); pm <- m_ctx$plot
+    vp_lon <- m_ctx$crs_spec$xlim_ll; vp_lat <- m_ctx$crs_spec$ylim_ll
+    crs_sub <- m_ctx$crs_spec$crs_label
+  }
+  proj_fn <- if (!is_na_region && exists("project_global_lonlat_points_r", mode = "function")) project_global_lonlat_points_r else project_lonlat_points_r
   if (nrow(ref_map) > 0L) {
     rlon <- suppressWarnings(as.numeric(ref_map[[lon_c]])); rlat <- suppressWarnings(as.numeric(ref_map[[lat_c]]))
     ref_vp <- ref_map[is.finite(rlon) & is.finite(rlat) & rlon >= (vp_lon[1L] - 2.0) & rlon <= (vp_lon[2L] + 2.0) & rlat >= (vp_lat[1L] - 2.0) & rlat <= (vp_lat[2L] + 2.0), , drop = FALSE]
     if (nrow(ref_vp) > 0L) {
-      r_proj <- project_lonlat_points_r(ref_vp, m_ctx, lon_col = lon_c, lat_col = lat_c)
+      r_proj <- proj_fn(ref_vp, m_ctx, lon_col = lon_c, lat_col = lat_c)
       if (nrow(r_proj) > 1200L) r_proj <- r_proj[unique(round(seq(1L, nrow(r_proj), length.out = 1200L))), , drop = FALSE]
       pm <- pm + ggplot2::geom_point(data = r_proj, ggplot2::aes(x = .data$map_x, y = .data$map_y), shape = 16L, size = 1.15, alpha = 0.28, color = "#64748B", inherit.aes = FALSE, show.legend = FALSE)
     }
   }
-  e_proj <- .destack_map_points_nov(project_lonlat_points_r(ent_ok, m_ctx, lon_col = "decimalLongitude", lat_col = "decimalLatitude"))
+  e_proj <- .destack_map_points_nov(proj_fn(ent_ok, m_ctx, lon_col = "decimalLongitude", lat_col = "decimalLatitude"))
   e_proj$rank_short <- unname(.NOVEL_RANK_SHORT[as.character(e_proj$recommended_rank)]); e_proj$rank_short[is.na(e_proj$rank_short)] <- "Provisional (UCS)"
   e_proj$map_lbl <- ifelse(!is.na(e_proj$sympatric_context_flag) & as.logical(e_proj$sympatric_context_flag), paste0(e_proj$novel_entity_id, "*"), e_proj$novel_entity_id)
   pm <- pm +
@@ -154,7 +166,7 @@ if (!exists("theme_plantmatics_pub", mode = "function") || !exists("save_packera
     ggplot2::scale_fill_manual(values = .NOVEL_RANK_PALETTE)
   pm <- add_centroid_repel_labels_gg(pm, e_proj, "map_x", "map_y", "map_lbl", size = 2.85)
   p_out <- pm + theme_plantmatics_pub(base_size = 10.4) + ggplot2::theme(panel.background = ggplot2::element_rect(fill = "#EEF4F8", color = NA)) +
-    ggplot2::labs(title = "B. Candidate Localities & Sister Ranges", subtitle = "EPSG:5070 Albers | Grey = sisters | * syntopic \u2264 5 km", x = NULL, y = NULL)
+    ggplot2::labs(title = "B. Candidate Localities & Sister Ranges", subtitle = sprintf("%s | Grey = sisters | * syntopic \u2264 5 km", crs_sub), x = NULL, y = NULL)
   p_out
 }
 
@@ -256,19 +268,24 @@ if (!exists("theme_plantmatics_pub", mode = "function") || !exists("save_packera
     ggplot2::labs(title = "D. Phylogenomic Divergence (gdi) & Cytotype Contrast", subtitle = "Zones: < 0.20 Conspecific | 0.20 to 0.70 Ambiguous | > 0.70 Distinct", x = "Genealogical Divergence Index (gdi or Sister-\u03b8 Proxy)", y = NULL)
 }
 
-render_novel_taxa_consensus_plate_png <- function(ref_df, nov_v_df, ent_df, out_png = "Figure_Novel_Taxa_Consensus_Evaluation.png") {
+render_novel_taxa_consensus_plate_png <- function(ref_df, nov_v_df, ent_df, out_png = "Figure_Novel_Taxa_Consensus_Evaluation.png", target_genus = NULL) {
   if (!requireNamespace("ggplot2", quietly = TRUE) || !requireNamespace("patchwork", quietly = TRUE)) return(invisible(""))
   if (is.null(ent_df) || !is.data.frame(ent_df) || nrow(ent_df) == 0L) return(invisible(""))
   ent_df <- .order_novel_entities(ent_df)
+  eff_gen <- if (!is.null(target_genus) && nzchar(trimws(as.character(target_genus)))) {
+    trimws(as.character(target_genus))
+  } else if ("target_genus" %in% names(ent_df) && any(nzchar(trimws(as.character(ent_df$target_genus))), na.rm = TRUE)) {
+    trimws(as.character(ent_df$target_genus[which(nzchar(trimws(as.character(ent_df$target_genus))))[1L]]))
+  } else "Packera"
   pA <- .build_novel_panel_a_morph(ref_df, nov_v_df, ent_df); pB <- .build_novel_panel_b_map(ref_df, ent_df)
   pC <- .build_novel_panel_c_grid(ent_df); pD <- .build_novel_panel_d_geno(ent_df)
   has_pw_free <- exists("free", envir = asNamespace("patchwork"), mode = "function")
   pA_u <- if (has_pw_free) patchwork::free(pA, type = "panel", side = "l") else pA
   n_ent <- nrow(ent_df); n_v <- sum(as.integer(ent_df$n_vouchers), na.rm = TRUE)
-  hdr_t <- bquote(bold(paste("Independent Putative Novel Taxa Evaluation (", bolditalic("Packera"), " sp. nov.; ", .(sprintf("N = %d Entities, %d Vouchers)", n_ent, n_v)))))
+  hdr_t <- bquote(bold(paste("Independent Putative Novel Taxa Evaluation (", bolditalic(.(eff_gen)), " sp. nov.; ", .(sprintf("N = %d Entities, %d Vouchers)", n_ent, n_v)))))
   plate <- (((pA_u | pB) + patchwork::plot_layout(widths = c(1.22, 1.0))) / ((pC | pD) + patchwork::plot_layout(widths = c(1.16, 1.0)))) +
     patchwork::plot_layout(heights = c(1.12, max(0.96, 0.56 + 0.08 * n_ent))) +
-    patchwork::plot_annotation(title = hdr_t, subtitle = "Evaluated independently against purified Eastern NA congeners | Candidate vouchers are NOT published nomenclatural types (zero double-rings)",
+    patchwork::plot_annotation(title = hdr_t, subtitle = "Evaluated independently against purified congeners | Candidate vouchers are NOT published nomenclatural types (zero double-rings)",
       theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 13.2), plot.subtitle = ggplot2::element_text(size = 10.0, color = "#374151")))
   save_packera_png_300(plate, out_png, width = 15.4, height = max(11.0, 7.8 + 0.38 * n_ent))
 }

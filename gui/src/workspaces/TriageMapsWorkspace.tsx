@@ -1,12 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
-import { FilterX, Image as ImageIcon, Layers, Map as MapIcon, Microscope, RotateCcw, Search, ZoomIn, ZoomOut } from "lucide-react";
+import { FilterX, Image as ImageIcon, Layers, Map as MapIcon, Microscope, RotateCcw, Sparkles, ZoomIn, ZoomOut } from "lucide-react";
+import { AdaptivePlateCustomizerTab } from "../components/AdaptivePlateCustomizerTab";
 import { GlossaryTip } from "../components/GlossaryTip";
-import { TriagePlatePreview } from "../components/TriagePlatePreview";
+import { NovelTaxaSynthesisTab } from "../components/NovelTaxaSynthesisTab";
+import { TriageQueueTableCard } from "../components/TriageQueueTableCard";
+import { useAdaptiveSynthesis } from "../hooks/useAdaptiveSynthesis";
 import { tr } from "../i18n/translations";
-import type { EvidencePill, LocaleCode, SandboxVoucher } from "../types/plantmatics";
+import type { LocaleCode, SandboxVoucher } from "../types/plantmatics";
+import type { CaptionMethodsBundle } from "../types/synthesis";
 import { formatTriageBadge } from "../utils/formatters";
 import {
   APPALACHIAN_PIEDMONT_ECOREGIONS,
+  computeGlobalMapBounds,
   computeScaleBarKm,
   EASTERN_NA_BORDERS,
   OFFLINE_COASTLINES,
@@ -17,6 +22,12 @@ interface TriageMapsWorkspaceProps {
   selectedCatalog: string;
   locale: LocaleCode;
   activeGenus: string;
+  activeBauplanId?: string;
+  activeEvoMode?: string;
+  studyExportsDir?: string;
+  taxonColorOverrides?: Record<string, string>;
+  onChangeTaxonColorOverrides?: (next: Record<string, string>) => void;
+  onSyncCaptionBundle?: (bundle: CaptionMethodsBundle) => void;
   onSelectCatalog: (cat: string) => void;
   onInspectVoucher: (cat: string) => void;
   onToast?: (msg: string) => void;
@@ -24,16 +35,9 @@ interface TriageMapsWorkspaceProps {
 
 const OKABE_ITO = ["#0072B2", "#009E73", "#D55E00", "#CC79A7", "#E69F00", "#56B4E9"];
 
-function streamGlyph(status: EvidencePill["status"]): string {
-  if (status === "pass") return "✓";
-  if (status === "conflict") return "▲";
-  if (status === "caution") return "◆";
-  if (status === "info") return "●";
-  return "○";
-}
-
 export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
-  const [viewTab, setViewTab] = useState<"interactive" | "plate300">("interactive");
+  const [viewTab, setViewTab] = useState<"interactive" | "novel_synthesis" | "plate300">("interactive");
+  const [localColorOverrides, setLocalColorOverrides] = useState<Record<string, string>>({});
   const [hoverCatalog, setHoverCatalog] = useState<string>("");
   const [showEcoregions, setShowEcoregions] = useState<boolean>(true);
   const [mapZoom, setMapZoom] = useState<number>(1);
@@ -41,6 +45,9 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
   const [sortBy, setSortBy] = useState<"status" | "taxon" | "catalog">("status");
   const [brushBox, setBrushBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const [brushing, setBrushing] = useState(false);
+
+  const colorOverrides = props.taxonColorOverrides ?? localColorOverrides;
+  const setColorOverrides = props.onChangeTaxonColorOverrides ?? setLocalColorOverrides;
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -53,7 +60,21 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
   }, []);
 
   const taxa = useMemo(() => Array.from(new Set(props.vouchers.map((v) => v.species_standardized))).sort(), [props.vouchers]);
-  const colorOf = (tx: string) => OKABE_ITO[Math.max(0, taxa.indexOf(tx)) % OKABE_ITO.length];
+  const synth = useAdaptiveSynthesis({
+    activeGenus: props.activeGenus,
+    activeBauplanId: props.activeBauplanId || "auto",
+    activeEvoMode: props.activeEvoMode || "bifurcating_sexual_msc",
+    vouchers: props.vouchers,
+    taxa,
+    studyExportsDir: props.studyExportsDir,
+    taxonColorOverrides: colorOverrides,
+    onChangeTaxonColorOverrides: setColorOverrides,
+    onSyncCaptionBundle: props.onSyncCaptionBundle,
+    onToast: props.onToast,
+  });
+
+  const colorOf = (tx: string) =>
+    colorOverrides[tx] || synth.figurePlan?.taxon_palette?.[tx] || OKABE_ITO[Math.max(0, taxa.indexOf(tx)) % OKABE_ITO.length];
 
   const pc1Vals = props.vouchers.map((v) => v.PC1);
   const pc2Vals = props.vouchers.map((v) => v.PC2);
@@ -62,16 +83,14 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
   const minY = Math.min(...pc2Vals, -2) - 0.5;
   const maxY = Math.max(...pc2Vals, 3) + 0.5;
 
-  const latVals = props.vouchers.map((v) => v.decimalLatitude);
-  const lonVals = props.vouchers.map((v) => v.decimalLongitude);
-  const rawMinLon = Math.min(...lonVals, -88) - 2.2;
-  const rawMaxLon = Math.max(...lonVals, -75) + 2.2;
-  const rawMinLat = Math.min(...latVals, 32) - 1.8;
-  const rawMaxLat = Math.max(...latVals, 41) + 1.8;
-  const midLon = (rawMinLon + rawMaxLon) / 2;
-  const midLat = (rawMinLat + rawMaxLat) / 2;
-  const halfLon = (rawMaxLon - rawMinLon) / (2 * mapZoom);
-  const halfLat = (rawMaxLat - rawMinLat) / (2 * mapZoom);
+  const globalBounds = computeGlobalMapBounds(
+    props.vouchers.map((v) => v.decimalLongitude),
+    props.vouchers.map((v) => v.decimalLatitude),
+  );
+  const midLon = (globalBounds.minLon + globalBounds.maxLon) / 2;
+  const midLat = (globalBounds.minLat + globalBounds.maxLat) / 2;
+  const halfLon = (globalBounds.maxLon - globalBounds.minLon) / (2 * mapZoom);
+  const halfLat = (globalBounds.maxLat - globalBounds.minLat) / (2 * mapZoom);
   const minLon = midLon - halfLon;
   const maxLon = midLon + halfLon;
   const minLat = midLat - halfLat;
@@ -163,6 +182,16 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
               onClick={() => setViewTab("interactive")}
             >
               <Layers size={13} style={{ verticalAlign: "middle", marginRight: 5 }} /> Linked Brushing
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewTab === "novel_synthesis"}
+              className={`segmented-btn ${viewTab === "novel_synthesis" ? "active" : ""}`}
+              data-testid="tab-novel-synthesis"
+              onClick={() => setViewTab("novel_synthesis")}
+            >
+              <Sparkles size={13} style={{ verticalAlign: "middle", marginRight: 5 }} /> Novel Taxa & Synthesis
             </button>
             <button
               type="button"
@@ -290,10 +319,10 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
                     {OFFLINE_COASTLINES.map((ring, idx) => (
                       <polygon key={`coast-${idx}`} points={toSvgPoly(ring)} fill="rgba(127, 140, 153, 0.14)" stroke="var(--plot-axis)" strokeWidth="1.1" />
                     ))}
-                    {showEcoregions && APPALACHIAN_PIEDMONT_ECOREGIONS.map((eco) => (
+                    {showEcoregions && globalBounds.isNorthAmerica && APPALACHIAN_PIEDMONT_ECOREGIONS.map((eco) => (
                       <polygon key={eco.name} points={toSvgPoly(eco.ring)} fill={eco.color} stroke="none" />
                     ))}
-                    {EASTERN_NA_BORDERS.map((line, idx) => (
+                    {globalBounds.isNorthAmerica && EASTERN_NA_BORDERS.map((line, idx) => (
                       <polyline key={`bdr-${idx}`} points={toSvgPoly(line)} fill="none" stroke="var(--plot-grid)" strokeWidth="1" strokeDasharray="3 2" />
                     ))}
                     {props.vouchers.map((v) => {
@@ -322,7 +351,7 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
                     <line x1="0" y1="0" x2={scaleBar.widthFraction * 260} y2="0" stroke="var(--plot-label)" strokeWidth="2" />
                     <text x="0" y="-4" fill="var(--plot-label)" fontSize="9.5" fontFamily="monospace">{scaleBar.km} km (Offline Vector)</text>
                   </g>
-                  <text x="152" y="236" fill="var(--plot-label)" fontSize="10" fontFamily="sans-serif">Longitude (Equal-Area Frame)</text>
+                  <text x="128" y="236" fill="var(--plot-label)" fontSize="10" fontFamily="sans-serif">{globalBounds.regionLabel}</text>
                   <text x="14" y="122" fill="var(--plot-label)" fontSize="10" fontFamily="sans-serif" transform="rotate(-90 14 122)">Latitude</text>
                 </svg>
               </section>
@@ -359,124 +388,63 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
             )}
           </div>
 
-          <section className="panel-card">
-            <div className="panel-title" style={{ flexWrap: "wrap" }}>
-              <span>Integrative Triage Queue ({tableVouchers.length} of {props.vouchers.length} Vouchers)</span>
-              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                <div style={{ position: "relative" }}>
-                  <Search size={13} color="var(--text-muted)" style={{ position: "absolute", left: 9, top: 8 }} />
-                  <input
-                    className="input-ctrl"
-                    data-testid="triage-search-input"
-                    style={{ padding: "5px 9px 5px 28px", fontSize: 12, width: 210 }}
-                    placeholder="Filter catalog, taxon, county..."
-                    value={searchQ}
-                    onChange={(e) => setSearchQ(e.target.value)}
-                  />
-                </div>
-                <select
-                  className="select-ctrl"
-                  aria-label="Sort triage table"
-                  style={{ padding: "5px 8px", fontSize: 12 }}
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                >
-                  <option value="status">Sort: MisID First</option>
-                  <option value="taxon">Sort: Taxon A to Z</option>
-                  <option value="catalog">Sort: Catalog #</option>
-                </select>
-              </div>
-            </div>
-            <div style={{ overflowX: "auto", maxHeight: 360, overflowY: "auto" }}>
-              <table className="data-table" data-testid="triage-queue-table">
-                <thead>
-                  <tr>
-                    <th>Voucher</th>
-                    <th>Current Taxon</th>
-                    <th>Recommended</th>
-                    <th>Status</th>
-                    <th>5-Stream Evidence</th>
-                    <th>Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {tableVouchers.slice(0, 200).map((v) => {
-                    const badge = formatTriageBadge(v.triage_status);
-                    return (
-                      <tr
-                        key={v.catalogNumber}
-                        className={v.catalogNumber === props.selectedCatalog ? "selected-row" : ""}
-                        onMouseEnter={() => setHoverCatalog(v.catalogNumber)}
-                        onMouseLeave={() => setHoverCatalog("")}
-                        onClick={() => props.onSelectCatalog(v.catalogNumber)}
-                        style={{ cursor: "pointer" }}
-                      >
-                        <td className="mono-num">{v.catalogNumber}</td>
-                        <td className="taxon-serif">{v.species_standardized}</td>
-                        <td className="taxon-serif">{v.recommended_taxon}</td>
-                        <td>
-                          <span className={`status-badge ${badge.tone}`}>
-                            <span>{badge.symbol}</span> {badge.label}
-                          </span>
-                        </td>
-                        <td>
-                          <span style={{ display: "inline-flex", gap: 5 }}>
-                            {v.pills.map((p) => (
-                              <span
-                                key={p.stream}
-                                title={`${p.stream}: ${p.status}`}
-                                style={{
-                                  display: "inline-flex",
-                                  alignItems: "center",
-                                  justifyContent: "center",
-                                  width: 19,
-                                  height: 19,
-                                  borderRadius: 6,
-                                  fontSize: 10,
-                                  fontWeight: 700,
-                                  border: `1px solid ${p.color}`,
-                                  color: p.color,
-                                }}
-                              >
-                                {streamGlyph(p.status)}
-                              </span>
-                            ))}
-                          </span>
-                        </td>
-                        <td>
-                          <button
-                            type="button"
-                            className="btn btn-ghost"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              props.onInspectVoucher(v.catalogNumber);
-                            }}
-                          >
-                            <Microscope size={13} /> Inspect
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </section>
+          <TriageQueueTableCard
+            tableVouchers={tableVouchers}
+            totalCount={props.vouchers.length}
+            selectedCatalog={props.selectedCatalog}
+            searchQ={searchQ}
+            sortBy={sortBy}
+            onChangeSearch={setSearchQ}
+            onChangeSort={setSortBy}
+            onHoverCatalog={setHoverCatalog}
+            onSelectCatalog={props.onSelectCatalog}
+            onInspectVoucher={props.onInspectVoucher}
+          />
         </>
+      ) : viewTab === "novel_synthesis" ? (
+        <NovelTaxaSynthesisTab
+          evalResult={synth.evalResult}
+          evolutionaryModes={synth.evolutionaryModes}
+          scenarios={synth.scenarios}
+          selectedScenario={synth.selectedScenario}
+          selectedEvoMode={synth.selectedEvoMode}
+          scaleCalibrated={synth.scaleCalibrated}
+          singleLocusOnly={synth.singleLocusOnly}
+          busy={synth.busy}
+          onChangeScenario={synth.setSelectedScenario}
+          onChangeEvoMode={synth.setSelectedEvoMode}
+          onToggleScaleCalibrated={synth.setScaleCalibrated}
+          onToggleSingleLocus={synth.setSingleLocusOnly}
+          onReevaluate={() => void synth.runEvaluate()}
+          onOpenPlateCustomizer={() => setViewTab("plate300")}
+        />
       ) : (
-        <TriagePlatePreview
-          activeGenus={props.activeGenus}
+        <AdaptivePlateCustomizerTab
+          manifest={synth.evalResult?.manifest ?? null}
+          figurePlan={synth.figurePlan}
+          captionBundle={synth.captionBundle}
+          entities={synth.evalResult?.entities ?? []}
+          diagnosticCharacters={synth.evalResult?.diagnostic_characters ?? []}
           vouchers={props.vouchers}
-          minX={minX}
-          maxX={maxX}
-          minY={minY}
-          maxY={maxY}
-          minLon={minLon}
-          maxLon={maxLon}
-          minLat={minLat}
-          maxLat={maxLat}
-          colorOf={colorOf}
-          onToast={props.onToast}
+          journalPresets={synth.journalPresets}
+          basePalettes={synth.basePalettes}
+          selectedPresetId={synth.selectedPresetId}
+          selectedPaletteId={synth.selectedPaletteId}
+          enabledSlots={synth.enabledSlots}
+          taxonColorOverrides={colorOverrides}
+          busy={synth.busy}
+          lastExportSummary={synth.lastExportSummary}
+          onChangePreset={synth.handleChangePreset}
+          onChangePalette={synth.handleChangePalette}
+          onToggleSlot={synth.handleToggleSlot}
+          onChangeTaxonColor={synth.handleChangeTaxonColor}
+          onResetTaxonColors={synth.handleResetTaxonColors}
+          onExportFormat={(fmt) => void synth.handleExportFormat(fmt)}
+          onExportPlotData={() => void synth.handleExportPlotData()}
+          onCopyCaption={(txt) => {
+            if (typeof navigator !== "undefined" && navigator.clipboard) void navigator.clipboard.writeText(txt);
+            props.onToast?.("Copied adaptive figure text to clipboard.");
+          }}
         />
       )}
     </div>
