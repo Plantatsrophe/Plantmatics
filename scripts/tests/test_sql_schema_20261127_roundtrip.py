@@ -44,8 +44,8 @@ class TestSQLSchema20261127Roundtrip(unittest.TestCase):
 
     def test_backbone_geochem_wetland_schema_20261127_roundtrip(self) -> None:
         """Verify 20261118 -> 20261127 consolidated migration creates/migrates all schema tables/columns, roundtrips through v_integrative_triage_master, and preserves Tier A tables across purge_runs_only."""
-        self.assertEqual(PLANTMATICS_SCHEMA_USER_VERSION, 20261127)
-        self.assertEqual(PACKERA_SCHEMA_USER_VERSION, 20261127)
+        self.assertEqual(PLANTMATICS_SCHEMA_USER_VERSION, 20270101)
+        self.assertEqual(PACKERA_SCHEMA_USER_VERSION, 20270101)
 
         expected_om_cols = (
             "cda_oof_posterior_prob", "cl_target_threshold",
@@ -129,10 +129,17 @@ class TestSQLSchema20261127Roundtrip(unittest.TestCase):
 
             conn = get_db_connection(db_p, init_schema=True)
             try:
-                self.assertEqual(int(conn.execute("PRAGMA user_version;").fetchone()[0]), 20261127)
+                self.assertEqual(int(conn.execute("PRAGMA user_version;").fetchone()[0]), 20270101)
                 tables = {str(r[0]) for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table';").fetchall()}
-                for req_tbl in ("taxon_backbone_profiles", "natureserve_subnational_ranges", "cytological_records", "taxon_cytology_summary"):
+                views = {str(r[0]) for r in conn.execute("SELECT name FROM sqlite_master WHERE type='view';").fetchall()}
+                for req_tbl in (
+                    "taxon_backbone_profiles", "natureserve_subnational_ranges",
+                    "cytological_records", "taxon_cytology_summary",
+                    "micro_organ_images", "curatorial_actions_ledger",
+                ):
                     self.assertIn(req_tbl, tables)
+                for req_vw in ("v_taxon_synonyms", "v_subnational_taxon_ranges", "v_integrative_triage_master"):
+                    self.assertIn(req_vw, views)
 
                 tbp_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(taxon_backbone_profiles);").fetchall()}
                 ns_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(natureserve_subnational_ranges);").fetchall()}

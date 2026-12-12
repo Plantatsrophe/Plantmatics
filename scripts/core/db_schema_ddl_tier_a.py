@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import List
 from scripts.core.db_historical_concepts import HISTORICAL_CONCEPTS_DDL
+from scripts.core.db_v2_curation_micro_schema import V2_CURATION_AND_MICRO_DDL
 from scripts.core.db_schema_env_cols import ENVIRONMENTAL_BOOL_COLS, ENVIRONMENTAL_CACHE_COLUMNS, ENVIRONMENTAL_TEXT_COLS
 from scripts.core.db_schema_step02_rebuild import (
     _EXTRACTED_LEAVES_BODY_DDL,
@@ -32,7 +33,8 @@ def _build_tier_a_schema_ddl() -> str:
         raw_name_lower TEXT PRIMARY KEY,
         canonical_packera TEXT NOT NULL,
         protologue_authors_json TEXT,
-        updated_at TEXT
+        updated_at TEXT,
+        canonical_taxon TEXT
     );
 
     CREATE TABLE IF NOT EXISTS usda_county_ranges (
@@ -44,10 +46,12 @@ def _build_tier_a_schema_ddl() -> str:
         native_status TEXT,
         is_state_only INTEGER NOT NULL DEFAULT 0,
         updated_at TEXT,
+        canonical_taxon TEXT,
         PRIMARY KEY (canonical_packera, state_norm, county_norm)
     );
 
     CREATE INDEX IF NOT EXISTS idx_usda_county_ranges_taxon ON usda_county_ranges(canonical_packera);
+    {V2_CURATION_AND_MICRO_DDL}
 
     CREATE TABLE IF NOT EXISTS vouchers (
         catalogNumber TEXT PRIMARY KEY,

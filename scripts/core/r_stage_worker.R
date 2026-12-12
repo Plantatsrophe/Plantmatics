@@ -53,7 +53,8 @@ local({
     ".step06_dryad_trees_mem_cache",
     ".sgmc_sf_cache",
     ".na_sub_sf_cache",
-    ".org11_ref_mem_cache"
+    ".org11_ref_mem_cache",
+    ".plantmatics_psock_pool_env"
   )
 
   boot_snapshot <- as.list.environment(.GlobalEnv, all.names = TRUE)
@@ -107,7 +108,12 @@ local({
   flush(stdout())
 
   con_in <- file("stdin", open = "r")
-  on.exit(tryCatch(close(con_in), error = function(e) NULL), add = TRUE)
+  on.exit({
+    if (exists("close_plantmatics_psock_pool", envir = .GlobalEnv, mode = "function")) {
+      tryCatch(get("close_plantmatics_psock_pool", envir = .GlobalEnv)(), error = function(e) NULL)
+    }
+    tryCatch(close(con_in), error = function(e) NULL)
+  }, add = TRUE)
 
   repeat {
     spec_line <- readLines(con_in, n = 1L, warn = FALSE)

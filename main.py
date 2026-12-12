@@ -80,6 +80,50 @@ from scripts.pipeline.cli_stage_synthesis import (
     run_purge_segments,
     run_synthesis,
 )
+from scripts.pipeline.engine_dag import CrossPlatformDAGEngine
+
+
+def run_dag_cli(args: argparse.Namespace, _cfg: PipelineConfig) -> None:
+    """Dispatch `main.py run-dag` into `CrossPlatformDAGEngine`."""
+    import json
+
+    engine = CrossPlatformDAGEngine(
+        PROJECT_ROOT,
+        run_id=getattr(args, "run_id", None),
+        db_path=getattr(args, "db", None),
+        modalities=getattr(args, "modalities", None),
+        start_step=int(getattr(args, "start_step", 1) or 1),
+        skip_harvest=bool(getattr(args, "skip_harvest", False)),
+        threads=getattr(args, "threads", None),
+        gpu_batch_size=getattr(args, "gpu_batch_size", None),
+        focal_taxon=str(getattr(args, "focal_taxon", "") or ""),
+        taxa=getattr(args, "taxa", None),
+        exclude_taxa=getattr(args, "exclude_taxa", None),
+        intraspecific_mode=bool(getattr(args, "intraspecific_mode", False)),
+        determiner_tier=str(getattr(args, "determiner_tier", "") or ""),
+        gold_only=bool(getattr(args, "gold_only", False)),
+        gold_anchors=int(getattr(args, "gold_anchors", 75) or 75),
+        exclude_misidentified=bool(getattr(args, "exclude_misidentified", False)),
+        triage_source=str(getattr(args, "triage_source", "ALL") or "ALL"),
+        reassigned_from=str(getattr(args, "reassigned_from", "") or ""),
+        spatial_thin_km=float(getattr(args, "spatial_thin_km", 0.0) or 0.0),
+        geographic_scope=str(getattr(args, "geographic_scope", "eastern_na") or "eastern_na"),
+        include_western=bool(getattr(args, "include_western", False)),
+        countries=getattr(args, "countries", None),
+        demo=bool(getattr(args, "demo", False)),
+        no_warm_r=bool(getattr(args, "no_warm_r", False)),
+        defer_figures=bool(getattr(args, "defer_figures", False)),
+        force=bool(getattr(args, "force", False)),
+        resegment=bool(getattr(args, "resegment", False)),
+        limit=getattr(args, "limit", None),
+        skip_env_download=bool(getattr(args, "skip_env_download", False)),
+        skip_cytology_download=bool(getattr(args, "skip_cytology_download", False)),
+        skip_backbone_download=bool(getattr(args, "skip_backbone_download", False)),
+        cli_args=sys.argv[1:],
+    )
+    res = engine.execute(dry_run=bool(getattr(args, "dry_run", False)))
+    if getattr(args, "dry_run", False):
+        sys.stdout.write(json.dumps(res, indent=2) + "\n")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -232,6 +276,7 @@ def main() -> None:
         "synthesis": run_synthesis,
         "analyze": run_synthesis,
         "run-all": run_all,
+        "run-dag": run_dag_cli,
     }
 
     handler = dispatch.get(args.subcommand)

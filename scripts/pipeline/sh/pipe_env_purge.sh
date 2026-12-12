@@ -4,7 +4,7 @@
 _pipe_run_rscript() {
   local _script="$1"; shift
   local _sock="${PLANTMATICS_WARM_R_SOCK:-}"
-  if [[ -n "${_sock}" && -S "${_sock}" && "${PLANTMATICS_NO_WARM_R:-0}" != "1" && "${#DEMO_FLAG[@]}" -eq 0 && "${PLANTMATICS_DEMO_MODE:-0}" != "1" ]]; then
+  if [[ -n "${_sock}" && ( -S "${_sock}" || "${_sock}" == tcp://* ) && "${PLANTMATICS_NO_WARM_R:-0}" != "1" && "${#DEMO_FLAG[@]}" -eq 0 && "${PLANTMATICS_DEMO_MODE:-0}" != "1" ]]; then
     "${PYTHON_MAIN}" "${PROJECT_ROOT}/scripts/core/r_stage_daemon.py" exec \
       --socket "${_sock}" --script "${_script}" --cwd "${PROJECT_ROOT}" -- "$@"
     return $?

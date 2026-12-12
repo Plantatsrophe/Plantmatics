@@ -82,7 +82,7 @@ class TestStep03VoidQCAndSQLite(unittest.TestCase):
             try:
                 uv = int(conn.execute("PRAGMA user_version;").fetchone()[0])
                 om_cols = {r[1] for r in conn.execute("PRAGMA table_info(otu_morphometrics);").fetchall()}
-                self.assertEqual((uv, uv), (20261127, PLANTMATICS_SCHEMA_USER_VERSION))
+                self.assertEqual((uv, uv), (20270101, PLANTMATICS_SCHEMA_USER_VERSION))
                 for col in ("root_spread_ar", "stolon_bridge_score", "root_crown_width_mm", "root_branching_density", "phyllary_tip_melanism_l", "phyllary_tip_melanism_a", "corymb_span_mm", "corymb_flatness_ratio", "corymb_peduncle_spacing_mm", "ECT_PC4", "ECT_PC8"):
                     self.assertIn(col, om_cols)
                 self.assertTrue({"B1", "C1"}.isdisjoint(om_cols))

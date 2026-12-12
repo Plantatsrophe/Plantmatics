@@ -147,11 +147,19 @@ is_sqlite_active_for_inputs <- function(input_paths = character(0), demo = FALSE
     return(invisible(FALSE))
   }
   py_p <- strsplit(Sys.getenv("PYTHONPATH", unset = ""), .Platform$path.sep, fixed = TRUE)[[1L]]
-  py_venv_pp <- if (length(py_p) > 0L && nzchar(py_p[1L]) && file.exists(file.path(py_p[1L], ".venv/bin/python"))) file.path(py_p[1L], ".venv/bin/python") else character(0)
+  py_venv_pp <- character(0)
+  if (length(py_p) > 0L && nzchar(py_p[1L])) {
+    for (rel_py in c(".venv/bin/python", ".venv/Scripts/python.exe")) {
+      cand_pp <- file.path(py_p[1L], rel_py)
+      if (file.exists(cand_pp)) py_venv_pp <- c(py_venv_pp, cand_pp)
+    }
+  }
   py_cands <- unique(c(
     if (file.exists(".venv/bin/python")) ".venv/bin/python" else character(0),
+    if (file.exists(".venv/Scripts/python.exe")) ".venv/Scripts/python.exe" else character(0),
     py_venv_pp,
-    Sys.which("python3")
+    Sys.which("python3"),
+    Sys.which("python")
   ))
   py_cands <- py_cands[nzchar(py_cands)]
   if (length(py_cands) == 0L) {

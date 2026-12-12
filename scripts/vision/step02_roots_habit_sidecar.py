@@ -30,6 +30,8 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import cv2
 import numpy as np
 
+from scripts.vision.onnx_provider_utils import build_onnx_session_options, resolve_onnx_providers
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_ROOTS_DIR = PROJECT_ROOT / "models" / "packera_roots"
 _IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32).reshape(3, 1, 1)
@@ -70,10 +72,8 @@ def _load_roots_bundle(model_dir: Path = DEFAULT_ROOTS_DIR) -> Optional[Dict[str
         cfg = json.loads(cfg_p.read_text(encoding="utf-8")) if cfg_p.is_file() else {}
         avail = set(ort.get_available_providers())
         use_cpu = os.environ.get("PLANTMATICS_ROOTS_SIDECAR_CPU", "0").strip().lower() in ("1", "true", "yes")
-        provs = ["CPUExecutionProvider"] if (use_cpu or "CUDAExecutionProvider" not in avail) else ["CUDAExecutionProvider", "CPUExecutionProvider"]
-        opts = ort.SessionOptions()
-        opts.intra_op_num_threads = 1 if os.environ.get("PLANTMATICS_IN_FORK_WORKER", "0") == "1" else 4
-        opts.inter_op_num_threads = 1
+        provs = resolve_onnx_providers(avail, force_cpu=use_cpu)
+        opts = build_onnx_session_options(ort, default_intra_threads=4)
         try:
             bundle = {
                 "cn": ort.InferenceSession(str(cn_p), sess_options=opts, providers=provs),

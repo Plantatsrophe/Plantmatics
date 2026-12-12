@@ -14,7 +14,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 #   Step 07 `v_integrative_triage_master` synthesis queries.
 # ==============================================================================
 
-PLANTMATICS_SCHEMA_USER_VERSION <- 20261127L
+PLANTMATICS_V1_SCHEMA_USER_VERSION <- 20261127L
+PLANTMATICS_SCHEMA_USER_VERSION <- 20270101L
 PACKERA_SCHEMA_USER_VERSION <- PLANTMATICS_SCHEMA_USER_VERSION
 
 .db_r_env <- environment()

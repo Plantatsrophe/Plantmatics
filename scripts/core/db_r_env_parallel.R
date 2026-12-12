@@ -1,10 +1,12 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
 # Module: scripts/core/db_r_env_parallel.R
-# Schema constants, env/fork-safe parallel helpers, SQLite pragmas, and column registries.
+# Schema constants, cross-OS parallel helpers (POSIX fork + Windows PSOCK),
+# SQLite pragmas, and column registries. Pure POSIX ERE compliant.
 # ==============================================================================
 
-PLANTMATICS_SCHEMA_USER_VERSION <- 20261127L
+PLANTMATICS_V1_SCHEMA_USER_VERSION <- 20261127L
+PLANTMATICS_SCHEMA_USER_VERSION <- 20270101L
 PACKERA_SCHEMA_USER_VERSION <- PLANTMATICS_SCHEMA_USER_VERSION
 
 env_plantmatics_or_packera <- function(p_key, k_key = NULL, unset = "") {
@@ -22,11 +24,12 @@ env_plantmatics_or_packera <- function(p_key, k_key = NULL, unset = "") {
   unset
 }
 
-resolve_packera_workers <- function(max_workers = 64L, n_tasks = NULL) {
+resolve_plantmatics_workers <- function(max_workers = 64L, n_tasks = NULL) {
   if (identical(Sys.getenv("PLANTMATICS_IN_FORK_WORKER", unset = ""), "1")) {
     return(1L)
   }
-  if (!identical(.Platform$OS.type, "unix") || !requireNamespace("parallel", quietly = TRUE)) {
+  req_backend <- tolower(trimws(Sys.getenv("PLANTMATICS_R_PARALLEL_BACKEND", unset = "")))
+  if (identical(req_backend, "serial") || !requireNamespace("parallel", quietly = TRUE)) {
     return(1L)
   }
   env_w <- suppressWarnings(as.integer(trimws(env_plantmatics_or_packera("PLANTMATICS_MAX_WORKERS", "PACKERA_MAX_WORKERS"))))
@@ -51,14 +54,142 @@ resolve_packera_workers <- function(max_workers = 64L, n_tasks = NULL) {
   max(1L, as.integer(env_w))
 }
 
-packera_mclapply <- function(X, FUN, mc.cores = 1L, mc.preschedule = TRUE) {
+resolve_packera_workers <- resolve_plantmatics_workers
+
+if (!exists(".plantmatics_psock_pool_env", envir = .GlobalEnv, inherits = FALSE)) {
+  .plantmatics_psock_pool_env <- new.env(parent = emptyenv())
+  .plantmatics_psock_pool_env$cl <- NULL
+  .plantmatics_psock_pool_env$size <- 0L
+  reg.finalizer(.plantmatics_psock_pool_env, function(e) {
+    if (!is.null(e$cl)) {
+      tryCatch(parallel::stopCluster(e$cl), error = function(err) NULL)
+      e$cl <- NULL
+      e$size <- 0L
+    }
+  }, onexit = TRUE)
+}
+
+close_plantmatics_psock_pool <- function() {
+  if (exists(".plantmatics_psock_pool_env", envir = .GlobalEnv, inherits = FALSE)) {
+    pe <- get(".plantmatics_psock_pool_env", envir = .GlobalEnv, inherits = FALSE)
+    if (is.environment(pe) && !is.null(pe$cl)) {
+      tryCatch(parallel::stopCluster(pe$cl), error = function(e) NULL)
+      pe$cl <- NULL
+      pe$size <- 0L
+    }
+  }
+  invisible(NULL)
+}
+
+.is_psock_serializable_obj <- function(obj) {
+  if (typeof(obj) == "externalptr") {
+    return(FALSE)
+  }
+  !inherits(obj, c("DBIConnection", "SQLiteConnection", "SpatRaster", "SpatVector", "externalptr", "connection"))
+}
+
+.collect_psock_globals_r <- function(fun_obj, visited = character(0), depth = 0L) {
+  if (!is.function(fun_obj) || depth > 2L || !requireNamespace("codetools", quietly = TRUE)) {
+    return(list())
+  }
+  g_names <- tryCatch(codetools::findGlobals(fun_obj, merge = TRUE), error = function(e) character(0))
+  g_names <- setdiff(g_names, c(visited, ".plantmatics_psock_pool_env"))
+  out <- list()
+  for (nm in g_names) {
+    if (exists(nm, envir = .GlobalEnv, inherits = FALSE)) {
+      val <- get(nm, envir = .GlobalEnv, inherits = FALSE)
+      if (.is_psock_serializable_obj(val)) {
+        out[[nm]] <- val
+        if (is.function(val)) {
+          sub_out <- .collect_psock_globals_r(val, visited = c(visited, nm, names(out)), depth = depth + 1L)
+          for (snm in names(sub_out)) {
+            if (is.null(out[[snm]])) out[[snm]] <- sub_out[[snm]]
+          }
+        }
+      }
+    }
+  }
+  out
+}
+
+.get_or_init_psock_cluster <- function(n_workers) {
+  pe <- get(".plantmatics_psock_pool_env", envir = .GlobalEnv, inherits = FALSE)
+  if (!is.null(pe$cl) && identical(as.integer(pe$size), as.integer(n_workers))) {
+    alive <- tryCatch(length(parallel::clusterCall(pe$cl, function() 1L)) == n_workers, error = function(e) FALSE)
+    if (isTRUE(alive)) {
+      return(pe$cl)
+    }
+  }
+  close_plantmatics_psock_pool()
+  cl <- parallel::makePSOCKcluster(as.integer(n_workers))
+  wd_now <- getwd()
+  parallel::clusterCall(cl, function(wd_target) {
+    Sys.setenv(
+      OMP_NUM_THREADS = "1",
+      OPENBLAS_NUM_THREADS = "1",
+      MKL_NUM_THREADS = "1",
+      VECLIB_MAXIMUM_THREADS = "1",
+      RCPP_PARALLEL_NUM_THREADS = "1",
+      PLANTMATICS_IN_FORK_WORKER = "1"
+    )
+    tryCatch(setwd(wd_target), error = function(e) NULL)
+    if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
+    TRUE
+  }, wd_now)
+  pe$cl <- cl
+  pe$size <- as.integer(n_workers)
+  cl
+}
+
+.run_plantmatics_psock_lapply <- function(X, FUN, eff_cores, mc.preschedule = TRUE) {
+  cl <- tryCatch(.get_or_init_psock_cluster(eff_cores), error = function(e) NULL)
+  if (is.null(cl)) {
+    return(lapply(X, FUN))
+  }
+  pkgs <- rev(.packages())
+  g_bundle <- .collect_psock_globals_r(FUN)
+  wd_now <- getwd()
+  parent_rng_kind <- RNGkind()
+  parallel::clusterCall(cl, function(pkg_vec, globals_list, wd_target, rng_vec) {
+    tryCatch(setwd(wd_target), error = function(e) NULL)
+    tryCatch(do.call(RNGkind, as.list(rng_vec)), error = function(e) NULL)
+    for (pk in pkg_vec) {
+      if (!identical(pk, "base")) {
+        suppressPackageStartupMessages(tryCatch(library(pk, character.only = TRUE), error = function(e) NULL))
+      }
+    }
+    if (length(globals_list) > 0L) {
+      list2env(globals_list, envir = .GlobalEnv)
+    }
+    TRUE
+  }, pkgs, g_bundle, wd_now, parent_rng_kind)
+  safe_fn <- function(item) try(FUN(item), silent = TRUE)
+  res <- tryCatch(
+    if (isTRUE(mc.preschedule)) parallel::parLapply(cl, X, safe_fn) else parallel::parLapplyLB(cl, X, safe_fn),
+    error = function(e) NULL
+  )
+  if (is.null(res)) {
+    return(lapply(X, FUN))
+  }
+  bad_idx <- which(vapply(res, function(el) inherits(el, "try-error"), logical(1)))
+  if (length(bad_idx) > 0L) {
+    res[bad_idx] <- lapply(X[bad_idx], FUN)
+  }
+  res
+}
+
+plantmatics_par_lapply <- function(X, FUN, mc.cores = 1L, mc.preschedule = TRUE) {
   if (identical(Sys.getenv("PLANTMATICS_IN_FORK_WORKER", unset = ""), "1")) {
     return(lapply(X, FUN))
   }
+  req_backend <- tolower(trimws(Sys.getenv("PLANTMATICS_R_PARALLEL_BACKEND", unset = "")))
   n_x <- length(X)
   eff_cores <- max(1L, min(as.integer(mc.cores), max(1L, n_x)))
-  if (eff_cores <= 1L || n_x <= 1L || !identical(.Platform$OS.type, "unix") || !requireNamespace("parallel", quietly = TRUE)) {
+  if (eff_cores <= 1L || n_x <= 1L || identical(req_backend, "serial") || !requireNamespace("parallel", quietly = TRUE)) {
     return(lapply(X, FUN))
+  }
+  if (identical(req_backend, "psock") || !identical(.Platform$OS.type, "unix")) {
+    return(.run_plantmatics_psock_lapply(X, FUN, eff_cores = eff_cores, mc.preschedule = mc.preschedule))
   }
   guard_vars <- c("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "RCPP_PARALLEL_NUM_THREADS", "PLANTMATICS_IN_FORK_WORKER")
   prev_vals <- Sys.getenv(guard_vars, unset = NA_character_)
@@ -89,6 +220,8 @@ packera_mclapply <- function(X, FUN, mc.cores = 1L, mc.preschedule = TRUE) {
   }
   res
 }
+
+packera_mclapply <- plantmatics_par_lapply
 
 .get_sqlite_user_version_r <- function(conn) {
   if (is.null(conn)) {
@@ -145,37 +278,16 @@ PACKERA_DB_LOGICAL_COLS <- c(
   "is_sensitive_locality", "is_state_only", "portal_metadata_lag_flag", "rare_taxon_lr_alert", "tier0_abstention_flag"
 )
 
-PACKERA_DB_HARMONIC_COLS <- as.vector(vapply(
-  1:24,
-  function(i) paste0(c("A", "B", "C", "D"), i),
-  character(4)
-))
-PACKERA_DB_SYM_HARMONIC_COLS <- as.vector(vapply(
-  1:24,
-  function(i) paste0(c("A", "D"), i),
-  character(2)
-))
+PACKERA_DB_HARMONIC_COLS <- as.vector(vapply(1:24, function(i) paste0(c("A", "B", "C", "D"), i), character(4)))
+PACKERA_DB_SYM_HARMONIC_COLS <- as.vector(vapply(1:24, function(i) paste0(c("A", "D"), i), character(2)))
 PACKERA_DB_PC_COLS <- paste0("PC", 1:15)
 PACKERA_DB_WC_BIO_COLS <- c(
-  "bio1_temp_mean",
-  "bio2_mean_diurnal_range",
-  "bio3_isothermality",
-  "bio4_temp_seasonality",
-  "bio5_max_temp_warmest_month",
-  "bio6_min_temp_coldest_month",
-  "bio7_temp_annual_range",
-  "bio8_mean_temp_wettest_qtr",
-  "bio9_mean_temp_driest_qtr",
-  "bio10_mean_temp_warmest_qtr",
-  "bio11_mean_temp_coldest_qtr",
-  "bio12_precip_annual",
-  "bio13_precip_wettest_month",
-  "bio14_precip_driest_month",
-  "bio15_precip_seasonality",
-  "bio16_precip_wettest_qtr",
-  "bio17_precip_driest_qtr",
-  "bio18_precip_warmest_qtr",
-  "bio19_precip_coldest_qtr"
+  "bio1_temp_mean", "bio2_mean_diurnal_range", "bio3_isothermality", "bio4_temp_seasonality",
+  "bio5_max_temp_warmest_month", "bio6_min_temp_coldest_month", "bio7_temp_annual_range",
+  "bio8_mean_temp_wettest_qtr", "bio9_mean_temp_driest_qtr", "bio10_mean_temp_warmest_qtr",
+  "bio11_mean_temp_coldest_qtr", "bio12_precip_annual", "bio13_precip_wettest_month",
+  "bio14_precip_driest_month", "bio15_precip_seasonality", "bio16_precip_wettest_qtr",
+  "bio17_precip_driest_qtr", "bio18_precip_warmest_qtr", "bio19_precip_coldest_qtr"
 )
 
 .normalize_semicolon_col_r <- function(v) {

@@ -343,8 +343,8 @@ class TestStep07SqliteAndReports(unittest.TestCase):
             cls.png_bytes = png_p.read_bytes() if png_p.is_file() else b""
 
     def test_python_sqlite_schema_version_and_eight_triage_columns_roundtrip(self) -> None:
-        self.assertEqual(PLANTMATICS_SCHEMA_USER_VERSION, 20261127)
-        self.assertEqual(self.py_user_version, 20261127)
+        self.assertEqual(PLANTMATICS_SCHEMA_USER_VERSION, 20270101)
+        self.assertEqual(self.py_user_version, 20270101)
         ra, rb = self.py_db_rows["RT_A_COALESCE"], self.py_db_rows["RT_B_OVERRIDE"]
         self.assertAlmostEqual(float(ra["delta_doy_resid"]), 14.25, places=3)
         self.assertAlmostEqual(float(rb["delta_doy_resid"]), -9.50, places=3)
@@ -359,7 +359,7 @@ class TestStep07SqliteAndReports(unittest.TestCase):
     @unittest.skipIf(SKIP_R_COND, "Fast audit or Rscript unavailable")
     def test_r_sqlite_roundtrip_coalesce_and_multi_island_ect_readiness(self) -> None:
         r = self.res
-        self.assertEqual(int(r["r_schema_ver"]), 20261127)
+        self.assertEqual(int(r["r_schema_ver"]), 20270101)
         self.assertTrue(bool(r["ok_persist"]))
         for tag in ("mv_r_a", "mv_py_a"):
             self.assertAlmostEqual(float(r[tag]["delta_doy_resid"]), 14.25, places=3)

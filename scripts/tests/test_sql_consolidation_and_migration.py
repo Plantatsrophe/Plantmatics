@@ -288,7 +288,7 @@ class TestSQLConsolidationAndMigration(unittest.TestCase):
                     self.assertFalse(Path(f"{legacy_db}-wal").exists())
                     self.assertFalse(Path(f"{legacy_db}-shm").exists())
                     self.assertTrue(target_db.is_file())
-                    self.assertEqual(int(conn.execute("PRAGMA user_version;").fetchone()[0]), 20261127)
+                    self.assertEqual(int(conn.execute("PRAGMA user_version;").fetchone()[0]), 20270101)
 
                     gs_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(genomic_samples);").fetchall()}
                     gla_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(genetic_lineage_assignments);").fetchall()}
@@ -318,7 +318,7 @@ local({{
   on.exit(disconnect_packera_db(conn), add = TRUE)
   stopifnot(!is.null(conn))
   uv <- as.integer(DBI::dbGetQuery(conn, "PRAGMA user_version;")[[1L]][1L])
-  stopifnot(uv == 20261127L)
+  stopifnot(uv == 20270101L)
   gs_cols <- DBI::dbListFields(conn, "genomic_samples")
   gla_cols <- DBI::dbListFields(conn, "genetic_lineage_assignments")
   ct_cols <- DBI::dbListFields(conn, "curation_triage")

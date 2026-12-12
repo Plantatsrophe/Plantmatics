@@ -78,7 +78,7 @@ class TestStep06IngestionHdplotPloidy(unittest.TestCase):
                 self.assertEqual(res_ign.returncode, 0, f"Genomic payload not ignored by git: {probe}")
 
     def test_master_view_genomic_replicate_cardinality_invariance(self) -> None:
-        self.assertEqual((PLANTMATICS_SCHEMA_USER_VERSION, PACKERA_SCHEMA_USER_VERSION), (20261127, 20261127))
+        self.assertEqual((PLANTMATICS_SCHEMA_USER_VERSION, PACKERA_SCHEMA_USER_VERSION), (20270101, 20270101))
         with tempfile.TemporaryDirectory() as td:
             ws = Path(td)
             runs_dir = ws / "runs" / "run_alpha"

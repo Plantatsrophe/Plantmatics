@@ -53,6 +53,22 @@ def upsert_taxon_synonyms(
     if not payload:
         return 0
 
+    ts_cols = set(get_table_columns(conn, "taxon_synonyms"))
+    if "canonical_taxon" in ts_cols:
+        sql = """
+        INSERT INTO taxon_synonyms (raw_name_lower, canonical_packera, canonical_taxon, protologue_authors_json, updated_at)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(raw_name_lower) DO UPDATE SET
+            canonical_packera = excluded.canonical_packera,
+            canonical_taxon = excluded.canonical_taxon,
+            protologue_authors_json = COALESCE(excluded.protologue_authors_json, taxon_synonyms.protologue_authors_json),
+            updated_at = excluded.updated_at;
+        """
+        payload_ext = [(r_k, c_v, c_v, auth_j, ts_i) for (r_k, c_v, auth_j, ts_i) in payload]
+        with conn:
+            conn.executemany(sql, payload_ext)
+        return len(payload_ext)
+
     sql = """
     INSERT INTO taxon_synonyms (raw_name_lower, canonical_packera, protologue_authors_json, updated_at)
     VALUES (?, ?, ?, ?)
@@ -66,11 +82,28 @@ def upsert_taxon_synonyms(
     return len(payload)
 
 def load_taxon_synonyms(conn: sqlite3.Connection) -> Dict[str, str]:
-    """Load persisted `raw_name_lower -> canonical_packera` dictionary from `taxon_synonyms`."""
-    cur = conn.execute("SELECT raw_name_lower, canonical_packera FROM taxon_synonyms;")
+    """Load persisted `raw_name_lower -> canonical_taxon` dictionary from `taxon_synonyms`."""
+    ts_cols = set(get_table_columns(conn, "taxon_synonyms"))
+    if "canonical_taxon" in ts_cols:
+        cur = conn.execute(
+            "SELECT raw_name_lower, COALESCE(NULLIF(TRIM(canonical_taxon), ''), canonical_packera) FROM taxon_synonyms;"
+        )
+    else:
+        cur = conn.execute("SELECT raw_name_lower, canonical_packera FROM taxon_synonyms;")
     return {str(r[0]): str(r[1]) for r in cur.fetchall() if r[0] and r[1]}
 
-def _infer_species_standardized_fallback(sci_name: Optional[str], sp_raw: Optional[str], syn_map: Mapping[str, str]) -> Optional[str]:
+def _infer_species_standardized_fallback(
+    sci_name: Optional[str],
+    sp_raw: Optional[str],
+    syn_map: Mapping[str, str],
+    target_genus: Optional[str] = None,
+) -> Optional[str]:
+    active_genus = (
+        str(target_genus or "").strip()
+        or os.environ.get("PLANTMATICS_TARGET_GENUS", "").strip()
+        or os.environ.get("PACKERA_TARGET_GENUS", "").strip()
+        or "Packera"
+    )
     for cand in (sci_name, sp_raw):
         if not cand:
             continue
@@ -84,8 +117,8 @@ def _infer_species_standardized_fallback(sci_name: Optional[str], sp_raw: Option
             binom_low = f"{genus.lower()} {ep}"
             if binom_low in syn_map:
                 return syn_map[binom_low]
-            if genus == "Packera" and len(ep) >= 2:
-                return f"Packera {ep}"
+            if genus.lower() == active_genus.lower() and len(ep) >= 2:
+                return f"{active_genus[0].upper() + active_genus[1:]} {ep}"
     return None
 
 def _compute_valid_doy(

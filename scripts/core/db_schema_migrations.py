@@ -8,6 +8,7 @@ import sqlite3
 from typing import Set
 
 from scripts.core.db_historical_concepts import ensure_historical_concept_tables
+from scripts.core.db_v2_curation_micro_schema import ensure_v2_curation_and_micro_schema
 from scripts.core.db_schema_ddl_tier_b import SCHEMA_DDL
 from scripts.core.db_schema_master_view_b import MASTER_VIEW_DDL
 from scripts.core.db_schema_migration_specs import (
@@ -124,6 +125,7 @@ def migrate_database_schema(conn: sqlite3.Connection) -> None:
     _migrate_vouchers_schema_columns(conn)
     _migrate_dynamic_schema_columns(conn, recreate_view=False)
     conn.executescript(SCHEMA_DDL)
+    ensure_v2_curation_and_micro_schema(conn)
     conn.execute(f"PRAGMA user_version = {PLANTMATICS_SCHEMA_USER_VERSION};")
     conn.execute("PRAGMA foreign_keys = ON;")
     conn.commit()
@@ -150,6 +152,10 @@ def init_db_schema(conn: sqlite3.Connection) -> None:
             "pipeline_runs",
             "leaf_efa_harmonics",
             "taxon_complexes",
+            "micro_organ_images",
+            "curatorial_actions_ledger",
+            "v_taxon_synonyms",
+            "v_subnational_taxon_ranges",
             "v_integrative_triage_master",
         }
         if required_objs.issubset(existing_objs):
@@ -290,6 +296,9 @@ def init_db_schema(conn: sqlite3.Connection) -> None:
                 or "current_taxonomic_status" not in hic_cols
             ):
                 ensure_historical_concept_tables(conn)
+            ts_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(taxon_synonyms);").fetchall()}
+            if "canonical_taxon" not in ts_cols:
+                ensure_v2_curation_and_micro_schema(conn)
             has_om_idx = conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_otu_morphometrics_run_species';"
             ).fetchone()
