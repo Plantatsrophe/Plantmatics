@@ -321,6 +321,15 @@ export class PlantmaticsApiClient {
     return this.req("/api/v2/genomics/plan", { method: "POST", body: JSON.stringify(payload) });
   }
 
+  configureGenomicsCytology(payload: Record<string, unknown>): Promise<{
+    inference: { base_x: number | null; holocentric: boolean; source: string; dysploid_series_detected: boolean };
+    n_records: number;
+    n_taxa: number;
+    persisted_db_rows: number;
+  }> {
+    return this.req("/api/v2/genomics/cytology", { method: "POST", body: JSON.stringify(payload) });
+  }
+
   getEcologyCatalog(): Promise<EcologyCatalogResponse> {
     return this.req("/api/v2/ecology/analyses");
   }

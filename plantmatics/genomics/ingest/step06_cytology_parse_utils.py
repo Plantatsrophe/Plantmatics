@@ -14,7 +14,13 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from plantmatics.core.db.store.db import resolve_db_path
+from plantmatics.genomics.ingest.universal_cytology_engine import (
+    classify_universal_cytotype,
+    infer_genus_base_x,
+    is_holocentric_taxon,
+)
 from plantmatics.harvest.intake.harvester import _DYNAMIC_SYNONYM_TO_CANONICAL, standardize_packera_taxon
+from plantmatics.harvest.intake.universal_taxon_standardizer import standardize_vascular_taxon
 
 try:
     from plantmatics.genomics.ingest.step06_synonym_utils import CANONICAL_SENECIO_PACKERA_SYNONYMS
@@ -78,23 +84,18 @@ def _default_db_synonyms() -> Dict[str, str]:
 
 def _classify_cytotype(
     n_val: Optional[int], sp_2n: int, b_chr: int, approx: int, raw_str: str, force_odd: bool = False,
+    *, base_x: Optional[int] = None, holocentric: bool = False, target_genus: str = "Packera",
 ) -> Dict[str, Any]:
-    bx, pl = (22, _X22[sp_2n]) if sp_2n in _X22 else ((23, _X23[sp_2n]) if sp_2n in _X23 else (None, None))
-    if pl is None:
-        for k in range(2, 9):
-            if (22 * k - min(6, k)) <= sp_2n <= (23 * k + 2):
-                pl = k
-                break
-    is_odd = int(force_odd or pl is None or pl in (3, 5, 7) or sp_2n % 2 == 1)
-    n_eff = None if (force_odd or sp_2n % 2 == 1) else (sp_2n // 2 if (pl is not None and n_val is None) else n_val)
-    return {
-        "raw_count_str": raw_str, "gametophytic_n": n_eff, "sporophytic_2n": sp_2n,
-        "base_x": bx, "ploidy_level": pl, "cytotype_label": f"{pl}x" if pl is not None else "aneuploid",
-        "b_chromosomes": b_chr, "is_aneuploid_or_odd_ploid": is_odd, "is_approximate": approx,
-    }
+    return classify_universal_cytotype(
+        n_val, sp_2n, b_chr, approx, raw_str,
+        force_odd=force_odd, base_x=base_x, holocentric=holocentric, target_genus=target_genus,
+    )
 
 
-def _parse_single_text(text: str, default_mode: Optional[str] = None) -> List[Dict[str, Any]]:
+def _parse_single_text(
+    text: str, default_mode: Optional[str] = None, *,
+    base_x: Optional[int] = None, holocentric: bool = False, target_genus: str = "Packera",
+) -> List[Dict[str, Any]]:
     raw_orig = " ".join(str(text or "").split())
     if not raw_orig:
         return []
@@ -120,28 +121,30 @@ def _parse_single_text(text: str, default_mode: Optional[str] = None) -> List[Di
             sp_2n = sum(int(c) * _MULT_MAP[s] for c, s in m_terms)
             has_un = any(s in ("I", "III") for _, s in m_terms)
             if 8 <= sp_2n <= 250:
-                out.append(_classify_cytotype(None if has_un or sp_2n % 2 else sp_2n // 2, sp_2n, b_chr, approx, raw_orig, has_un))
+                out.append(_classify_cytotype(None if has_un or sp_2n % 2 else sp_2n // 2, sp_2n, b_chr, approx, raw_orig, has_un, base_x=base_x, holocentric=holocentric, target_genus=target_genus))
             continue
         rng = re.match(r"^\s*(\d+)\s*[-–]\s*(\d+)\s*$", piece)
         for val in ([int(rng.group(1)), int(rng.group(2))] if rng else [int(x) for x in re.findall(r"\b\d+\b", piece)]):
             m = mode_cur or ("n" if val < 36 else "2n")
-            if m == "n" and 4 <= val <= 125:
-                out.append(_classify_cytotype(val, val * 2, b_chr, approx or int(bool(rng)), raw_orig))
-            elif m == "2n" and 8 <= val <= 250:
-                out.append(_classify_cytotype(None if val % 2 else val // 2, val, b_chr, approx or int(bool(rng)), raw_orig))
+            if m == "n" and 4 <= val <= 400:
+                out.append(_classify_cytotype(val, val * 2, b_chr, approx or int(bool(rng)), raw_orig, base_x=base_x, holocentric=holocentric, target_genus=target_genus))
+            elif m == "2n" and 8 <= val <= 800:
+                out.append(_classify_cytotype(None if val % 2 else val // 2, val, b_chr, approx or int(bool(rng)), raw_orig, base_x=base_x, holocentric=holocentric, target_genus=target_genus))
     return out
 
 
 def parse_packera_chromosome_record(
     raw_count: Any, gametophytic_raw: Any = None, sporophytic_raw: Any = None,
+    *, base_x: Optional[int] = None, holocentric: bool = False, target_genus: str = "Packera",
 ) -> List[Dict[str, Any]]:
     """Parse raw chromosome strings, gametophytic n, or sporophytic 2n counts into normalized cytotype dicts."""
     raw_s, g_s, s_s = (" ".join(str(x or "").split()) for x in (raw_count, gametophytic_raw, sporophytic_raw))
+    kw = dict(base_x=base_x, holocentric=holocentric, target_genus=target_genus)
     if raw_s:
-        parsed = _parse_single_text(raw_s)
+        parsed = _parse_single_text(raw_s, **kw)
         if parsed:
             return parsed
-    g_p, s_p = (_parse_single_text(g_s, "n") if g_s else []), (_parse_single_text(s_s, "2n") if s_s else [])
+    g_p, s_p = (_parse_single_text(g_s, "n", **kw) if g_s else []), (_parse_single_text(s_s, "2n", **kw) if s_s else [])
     raw_fb = raw_s or "; ".join(p for p, v in ((f"n={g_s}", g_p), (f"2n={s_s}", s_p)) if v)
     if len(g_p) == 1 and len(s_p) == 1 and g_p[0]["sporophytic_2n"] == s_p[0]["sporophytic_2n"]:
         return [dict(s_p[0], gametophytic_n=g_p[0]["gametophytic_n"], raw_count_str=raw_fb)]
@@ -201,6 +204,28 @@ def resolve_packera_cytology_taxon(
         if std and std.startswith("Packera "):
             return {"original_taxon_name": orig, "basionym_name": clean, "species_standardized": std}
     return None
+
+
+def resolve_cytology_taxon(
+    raw_name: Any,
+    synonym_map: Optional[Mapping[str, str]] = None,
+    sporophytic_2n: Optional[int] = None,
+    allow_standardize_fallback: bool = True,
+    *,
+    target_genus: str = "Packera",
+) -> Optional[Dict[str, Optional[str]]]:
+    """Resolve a cytology taxon name for any vascular genus (delegating Packera cleanly)."""
+    g = str(target_genus or "Packera").strip()
+    if g.lower() == "packera":
+        return resolve_packera_cytology_taxon(
+            raw_name, synonym_map=synonym_map, sporophytic_2n=sporophytic_2n,
+            allow_standardize_fallback=allow_standardize_fallback,
+        )
+    orig = " ".join(str(raw_name or "").split())
+    std = standardize_vascular_taxon(orig, target_genus=g, allow_any_genus=True, synonym_map=synonym_map)
+    if not std:
+        return None
+    return {"original_taxon_name": orig, "basionym_name": None, "species_standardized": std}
 
 
 def extract_label_cytology_mentions(text: Any) -> List[str]:

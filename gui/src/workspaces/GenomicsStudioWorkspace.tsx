@@ -21,6 +21,9 @@ export function GenomicsStudioWorkspace(props: GenomicsStudioWorkspaceProps) {
   const [session, setSession] = useState<GenomicsSessionResponse | null>(null);
   const [localPathInput, setLocalPathInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [baseXInput, setBaseXInput] = useState("");
+  const [holoMode, setHoloMode] = useState<"auto" | "on" | "off">("auto");
+  const [cytoSummary, setCytoSummary] = useState<{ base_x: number | null; holocentric: boolean; source: string; n_records: number } | null>(null);
 
   useEffect(() => {
     apiClient
@@ -162,6 +165,28 @@ export function GenomicsStudioWorkspace(props: GenomicsStudioWorkspaceProps) {
     }
   }
 
+  async function applyCytologySettings(csvText?: string) {
+    setBusy(true);
+    try {
+      const res = await apiClient.configureGenomicsCytology({
+        target_genus: props.activeGenus,
+        explicit_base_x: baseXInput.trim() ? Number(baseXInput.trim()) : null,
+        holocentric: holoMode === "auto" ? null : holoMode === "on",
+        cytology_csv_text: csvText || undefined,
+      });
+      setCytoSummary({ ...res.inference, n_records: res.n_records });
+      props.onToast(
+        res.inference.holocentric
+          ? `Holocentric dysploid bypass active (${res.n_records} BYO records).`
+          : `Cytology base x=${res.inference.base_x ?? "auto"} (${res.n_records} BYO records).`,
+      );
+    } catch (err) {
+      props.onToast(err instanceof Error ? err.message : "Could not save cytology configuration.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const prof = session?.profile;
 
   return (
@@ -249,6 +274,28 @@ export function GenomicsStudioWorkspace(props: GenomicsStudioWorkspaceProps) {
                 </button>
               </div>
             </div>
+          </div>
+
+          <div style={{ border: "1px solid var(--border-subtle)", borderRadius: 10, padding: "10px 12px", background: "var(--bg-canvas)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }} data-testid="genomics-cytology-card">
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <strong style={{ fontSize: 12.5 }}>Dynamic Cytology & Ploidy ({props.activeGenus}):</strong>
+              <input className="input-ctrl" style={{ width: 92, padding: "4px 8px", fontSize: 11.5 }} data-testid="genomics-base-x-input" type="number" min={2} max={200} placeholder="Base x (auto)" value={baseXInput} onChange={(e) => setBaseXInput(e.target.value)} />
+              <select className="select-ctrl" style={{ padding: "4px 7px", fontSize: 11.5 }} data-testid="genomics-holocentric-select" value={holoMode} onChange={(e) => setHoloMode(e.target.value as "auto" | "on" | "off")}>
+                <option value="auto">Holocentric: Auto (Cyperaceae/Juncaceae)</option>
+                <option value="on">Holocentric: Force Bypass</option>
+                <option value="off">Holocentric: Off</option>
+              </select>
+              <button type="button" className="btn" style={{ padding: "4px 9px", fontSize: 11.5 }} data-testid="genomics-apply-cytology-btn" disabled={busy} onClick={() => void applyCytologySettings()}>Apply</button>
+              <label className="btn" style={{ padding: "4px 9px", fontSize: 11.5, cursor: "pointer" }}>
+                Import BYO Cytology CSV
+                <input type="file" accept=".csv,.tsv,.txt" style={{ display: "none" }} data-testid="genomics-byo-cytology-input" onChange={async (e) => { const f = e.target.files?.[0]; if (f) await applyCytologySettings(await f.text()); }} />
+              </label>
+            </div>
+            {cytoSummary && (
+              <span className="badge-pill" data-testid="genomics-cytology-status">
+                {cytoSummary.holocentric ? "Holocentric Dysploid Bypass" : `Base x=${cytoSummary.base_x ?? "auto"}`} · {cytoSummary.n_records} rows
+              </span>
+            )}
           </div>
 
           {prof && (

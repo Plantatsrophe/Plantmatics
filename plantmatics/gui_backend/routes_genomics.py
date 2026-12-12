@@ -12,7 +12,12 @@ import uuid
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from plantmatics.core.db.store.db import get_db_connection, upsert_cytological_records
 from plantmatics.core.runtime.io_utils import atomic_write_text
+from plantmatics.genomics.ingest.universal_cytology_engine import (
+    infer_genus_base_x,
+    parse_byo_cytology_csv,
+)
 from plantmatics.genomics.analysis.analysis_dispatcher import (
     compile_genomics_analysis_plan,
     write_genomics_plan,
@@ -62,6 +67,16 @@ class GenomicsPlanRequest(BaseModel):
 
 class GenomicsDemoRequest(BaseModel):
     target_genus: str = "Packera"
+
+
+class GenomicsCytologyConfigRequest(BaseModel):
+    target_genus: str = ""
+    target_family: str = ""
+    explicit_base_x: Optional[int] = None
+    holocentric: Optional[bool] = None
+    cytology_csv_text: Optional[str] = None
+    cytology_csv_path: Optional[str] = None
+    sample_2n_counts: List[int] = Field(default_factory=list)
 
 
 def _inbox_root(request: Request) -> Path:
@@ -268,3 +283,49 @@ def api_genomics_plan(req: GenomicsPlanRequest, request: Request) -> Dict[str, A
     sess["plan_path"] = str(plan_path)
     request.app.state.genomics_session = sess
     return {"plan": plan, "plan_path": str(plan_path), "profile": sess["profile"]}
+
+
+@router.post("/cytology")
+def api_genomics_cytology_config(req: GenomicsCytologyConfigRequest, request: Request) -> Dict[str, Any]:
+    """Configure dynamic base-x / holocentric cytology overrides and ingest BYO Cytology/Flow-Cytometry CSV."""
+    if req.cytology_csv_text and req.cytology_csv_text.strip():
+        parsed = parse_byo_cytology_csv(
+            req.cytology_csv_text, is_raw_text=True, target_genus=req.target_genus,
+            target_family=req.target_family, explicit_base_x=req.explicit_base_x, holocentric=req.holocentric,
+        )
+    elif req.cytology_csv_path and Path(req.cytology_csv_path).is_file():
+        parsed = parse_byo_cytology_csv(
+            Path(req.cytology_csv_path), is_raw_text=False, target_genus=req.target_genus,
+            target_family=req.target_family, explicit_base_x=req.explicit_base_x, holocentric=req.holocentric,
+        )
+    else:
+        inf = infer_genus_base_x(
+            req.sample_2n_counts, target_genus=req.target_genus, target_family=req.target_family,
+            explicit_base_x=req.explicit_base_x, holocentric=req.holocentric,
+        )
+        parsed = {"inference": inf, "n_records": 0, "n_taxa": 0, "records": []}
+
+    persisted_n = 0
+    if parsed["records"] and getattr(request.app.state, "db_path", None):
+        conn = get_db_connection(db_path=Path(request.app.state.db_path), init_schema=True)
+        try:
+            persisted_n = int(upsert_cytological_records(conn, parsed["records"], demo=False))
+        finally:
+            conn.close()
+
+    cyto_state = {
+        "target_genus": req.target_genus,
+        "target_family": req.target_family,
+        "explicit_base_x": req.explicit_base_x,
+        "holocentric_override": req.holocentric,
+        "inference": parsed["inference"],
+        "n_records": parsed["n_records"],
+        "n_taxa": parsed["n_taxa"],
+        "persisted_db_rows": persisted_n,
+        "sample_records": parsed["records"][:12],
+    }
+    request.app.state.cytology_config = cyto_state
+    sess = getattr(request.app.state, "genomics_session", None)
+    if isinstance(sess, dict):
+        sess["cytology_config"] = cyto_state
+    return cyto_state

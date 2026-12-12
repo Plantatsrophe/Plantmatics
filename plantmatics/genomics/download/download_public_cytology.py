@@ -14,8 +14,14 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from plantmatics.core.config.config import resolve_max_workers
+from plantmatics.core.config.config import resolve_max_workers, resolve_target_genus
 from plantmatics.core.db.store.db import get_db_connection, resolve_db_path, upsert_cytological_records, upsert_taxon_cytology_summary
+from plantmatics.genomics.ingest.universal_cytology_engine import (
+    classify_universal_cytotype,
+    infer_genus_base_x,
+    is_asteraceae_context,
+    is_holocentric_taxon,
+)
 from plantmatics.harvest.intake.harvester import standardize_packera_taxon
 from plantmatics.core.runtime.io_utils import (
     CrossHostAuthStripRedirectHandler,
@@ -30,13 +36,13 @@ try:
     from plantmatics.genomics.ingest.step06_cytology_parse_utils import (
         _DB_SYN_CACHE, _OLD_WORLD_2N, _X22, _X23, _classify_cytotype, _default_db_synonyms,
         _parse_single_text, _strip_authors, extract_label_cytology_mentions,
-        parse_packera_chromosome_record, resolve_packera_cytology_taxon,
+        parse_packera_chromosome_record, resolve_cytology_taxon, resolve_packera_cytology_taxon,
     )
 except ImportError:
     from step06_cytology_parse_utils import (  # type: ignore[no-redef]
         _DB_SYN_CACHE, _OLD_WORLD_2N, _X22, _X23, _classify_cytotype, _default_db_synonyms,
         _parse_single_text, _strip_authors, extract_label_cytology_mentions,
-        parse_packera_chromosome_record, resolve_packera_cytology_taxon,
+        parse_packera_chromosome_record, resolve_cytology_taxon, resolve_packera_cytology_taxon,
     )
 
 logger = logging.getLogger("plantmatics.download_public_cytology")
@@ -143,9 +149,14 @@ def _row_to_records(low: Dict[str, str], smap: Dict[str, str], default_src: str,
     return out
 
 
-def _fetch_ccdb(smap: Dict[str, str]) -> List[Dict[str, Any]]:
+def _fetch_ccdb(smap: Dict[str, str], *, target_genus: str = "Packera") -> List[Dict[str, Any]]:
     raw_items: List[Dict[str, Any]] = []
-    for u in ("http://ccdb.tau.ac.il/services/countsFull/?genus=Packera&format=json", "https://taux.evolseq.net/CCDB_web/services/countsFull/?genus=Packera&format=json"):
+    eff_g = str(target_genus or "Packera").strip() or "Packera"
+    q_g = urllib.parse.quote(eff_g)
+    for u in (
+        f"http://ccdb.tau.ac.il/services/countsFull/?genus={q_g}&format=json",
+        f"https://taux.evolseq.net/CCDB_web/services/countsFull/?genus={q_g}&format=json",
+    ):
         try:
             p = json.loads(_http_request(u, 20, 2).decode("utf-8", errors="replace"))
             raw_items = p if isinstance(p, list) else (p.get("results") or p.get("data") or [])
@@ -155,16 +166,19 @@ def _fetch_ccdb(smap: Dict[str, str]) -> List[Dict[str, Any]]:
     for r in (x for x in raw_items if isinstance(x, dict)):
         orig = str(r.get("original_name") or r.get("matched_name") or r.get("resolved_name") or "").strip()
         res_n = str(r.get("resolved_name") or r.get("matched_name") or "").strip()
-        if res_n.startswith("Packera ") and orig.lower().startswith(("senecio ", "cineraria ")):
+        if eff_g.lower() == "packera" and res_n.startswith("Packera ") and orig.lower().startswith(("senecio ", "cineraria ")):
             smap[_strip_authors(orig).lower()] = _strip_authors(res_n)
-        cts = parse_packera_chromosome_record("", r.get("gametophytic"), r.get("sporophytic")) or (parse_packera_chromosome_record("", r.get("parsed_n"), "") if r.get("parsed_n") else [])
+        cts = parse_packera_chromosome_record("", r.get("gametophytic"), r.get("sporophytic"), target_genus=eff_g) or (parse_packera_chromosome_record("", r.get("parsed_n"), "", target_genus=eff_g) if r.get("parsed_n") else [])
         for idx, c in enumerate(cts):
-            tax = resolve_packera_cytology_taxon(orig or res_n, smap, c["sporophytic_2n"])
+            tax = resolve_cytology_taxon(orig or res_n, smap, c["sporophytic_2n"], target_genus=eff_g)
             if tax: out.append(_make_record({"source_db": "CCDB", "source_record_id": str(r.get("id") or r.get("source") or ""), "voucher_citation": str(r.get("voucher") or "").strip() or None, "reference_citation": str(r.get("reference") or "").strip() or None}, c, tax, idx))
     return out
 
 
-def _fetch_icna(smap: Dict[str, str]) -> List[Dict[str, Any]]:
+def _fetch_icna(smap: Dict[str, str], *, target_genus: str = "Packera", target_family: str = "") -> List[Dict[str, Any]]:
+    if not is_asteraceae_context(target_genus, target_family):
+        logger.info("Skipping Asteraceae-only ICNA archive for non-Asteraceae taxon (%s / %s).", target_genus, target_family or "auto")
+        return []
     out: List[Dict[str, Any]] = []
     try: zbytes = _http_request("https://dbarchive.biosciencedbc.jp/data/asteraceae-chr-index/LATEST/index_chromosome_number_asteraceae.zip", 30, 2)
     except Exception as exc: logger.warning("ICNA archive unavailable: %s", exc); return out
@@ -324,11 +338,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
     p = argparse.ArgumentParser(description="Download and cross-link public Packera cytological records.")
     p.add_argument("--cytology-dir", default=str(PROJECT_ROOT / "data" / "cytology"))
+    p.add_argument("--target-genus", default=None); p.add_argument("--target-family", default="")
+    p.add_argument("--base-x", type=int, default=None); p.add_argument("--holocentric", action="store_true", default=False)
     p.add_argument("--sources", nargs="+", default=["ccdb", "icna", "fna", "labels"], choices=["ccdb", "icna", "fna", "labels"])
     p.add_argument("--local-cytology-csv", default=None); p.add_argument("--sync-db-only", action="store_true")
     p.add_argument("--db", default=None); p.add_argument("--no-db", action="store_true"); p.add_argument("--force", action="store_true")
     p.add_argument("-j", "--workers", type=int, default=None, help="Maximum concurrent HTTP worker threads (default: auto, capped at 8).")
     args = p.parse_args(argv); cyto_dir = Path(args.cytology_dir).resolve(); cyto_dir.mkdir(parents=True, exist_ok=True)
+    eff_genus = str(args.target_genus or resolve_target_genus() or "Packera").strip()
+    eff_family = str(args.target_family or "").strip()
     rec_dest, sum_dest, man_dest = (_ensure_flat_filename(cyto_dir, n) for n in ("public_packera_cytology_records.csv", "public_packera_taxon_cytology_summary.csv", "public_packera_cytology_manifest.json"))
     eff_db = None if args.no_db else Path(resolve_db_path(db_path=args.db, workspace_root=PROJECT_ROOT))
     smap, ctx = _load_sqlite_context(eff_db); raw_records: List[Dict[str, Any]] = []
@@ -336,7 +354,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if rec_dest.is_file(): raw_records.extend(_read_local_csv(rec_dest, smap, reload_cache=True))
         if ctx["vouchers"]: raw_records.extend(_scan_labels(smap, ctx))
     else:
-        web_tasks = [(src, fn) for src, fn in (("ccdb", _fetch_ccdb), ("icna", _fetch_icna), ("fna", _fetch_fna)) if src in args.sources]
+        web_defs = [("ccdb", lambda sm, **kw: _fetch_ccdb(sm, target_genus=eff_genus))]
+        if is_asteraceae_context(eff_genus, eff_family):
+            web_defs.append(("icna", lambda sm, **kw: _fetch_icna(sm, target_genus=eff_genus, target_family=eff_family)))
+        if eff_genus.lower() == "packera":
+            web_defs.append(("fna", _fetch_fna))
+        web_tasks = [(src, fn) for src, fn in web_defs if src in args.sources]
         cap_s = 3 if args.workers is None else min(3, max(1, int(args.workers)))
         n_src = min(resolve_max_workers(default=cap_s, cap=cap_s), len(web_tasks)) if (len(web_tasks) > 1 and not _is_http_mocked()) else 1
         if n_src > 1:
@@ -356,6 +379,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 raw_records.extend(fn(smap, max_workers=args.workers) if src == "fna" else fn(smap))
         if "labels" in args.sources: raw_records.extend(_scan_labels(smap, ctx))
     if args.local_cytology_csv: raw_records.extend(_read_local_csv(Path(args.local_cytology_csv).resolve(), smap))
+    if eff_genus.lower() != "packera" or args.base_x is not None or args.holocentric or is_holocentric_taxon(eff_genus, eff_family):
+        inf_cyto = infer_genus_base_x(
+            [r["sporophytic_2n"] for r in raw_records if r.get("sporophytic_2n") is not None],
+            target_genus=eff_genus, target_family=eff_family,
+            explicit_base_x=args.base_x, holocentric=(True if args.holocentric else None),
+        )
+        for rec in raw_records:
+            if rec.get("sporophytic_2n") is not None:
+                rec.update(classify_universal_cytotype(
+                    rec.get("gametophytic_n"), int(rec["sporophytic_2n"]), int(rec.get("b_chromosomes") or 0),
+                    int(rec.get("is_approximate") or 0), str(rec.get("raw_count_str") or ""),
+                    base_x=inf_cyto["base_x"], holocentric=bool(inf_cyto["holocentric"]), target_genus=eff_genus,
+                ))
     linked, summaries = _cross_link_and_summarize(raw_records, ctx)
     if args.force or not rec_dest.exists() or linked or args.sync_db_only:
         atomic_write_csv_rows(rec_dest, RECORD_COLUMNS, linked)

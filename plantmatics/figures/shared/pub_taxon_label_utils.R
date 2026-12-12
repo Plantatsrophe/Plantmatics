@@ -116,7 +116,8 @@ format_predictor_labels <- function(var_vec) {
 .expand_synonym_binomial_keys <- function(syn_vec) {
   if (length(syn_vec) == 0L) return(character(0))
   nms <- tolower(gsub("[[:space:]]+", " ", trimws(names(syn_vec))))
-  vals <- gsub("^Packera[[:space:]]+(x|×)[[:space:]]+", "Packera ", trimws(as.character(syn_vec)), ignore.case = TRUE)
+  vals <- gsub("^([A-Z][a-z]+)[[:space:]]+(x|×)[[:space:]]+", "\\1 × ", trimws(as.character(syn_vec)))
+  vals <- gsub("^Packera[[:space:]]+×[[:space:]]+", "Packera ", vals)
   keep <- !is.na(nms) & nzchar(nms) & !is.na(vals) & nzchar(vals)
   if (!any(keep)) return(character(0))
   out <- stats::setNames(vals[keep], nms[keep])
@@ -241,8 +242,10 @@ standardize_taxon_name <- function(raw_vec) {
     if (grepl("^Morphotype_K[0-9]+$|^Ecotype_|^LatTertile_|_Coastal$|_Outcrop$|\\[K[0-9]+\\]$", s_orig, ignore.case = TRUE)) {
       std_u[i] <- s_orig; next
     }
-    if (grepl("^(packera|p\\.)[[:space:]]+(sp\\.?[[:space:]]+nov\\.?|nov\\.?[[:space:]]+sp\\.?|spec\\.?[[:space:]]+nov\\.?|sp\\.?[[:space:]]+ined\\.?)$", s)) {
-      std_u[i] <- "Packera sp. nov."; next
+    if (grepl("^([a-z][a-z-]+|p\\.)[[:space:]]+(sp\\.?[[:space:]]+nov\\.?|nov\\.?[[:space:]]+sp\\.?|spec\\.?[[:space:]]+nov\\.?|sp\\.?[[:space:]]+ined\\.?)$", s)) {
+      g_raw <- sub("^([a-z][a-z-]+|p\\.)[[:space:]]+.*$", "\\1", s)
+      g_cap <- if (g_raw == "p.") "Packera" else paste0(toupper(substr(g_raw, 1L, 1L)), substr(g_raw, 2L, nchar(g_raw)))
+      std_u[i] <- paste0(g_cap, " sp. nov."); next
     }
     if (has_syn && (s %in% names(syn_map))) {
       std_u[i] <- unname(syn_map[[s]]); next
@@ -272,6 +275,17 @@ standardize_taxon_name <- function(raw_vec) {
       need_py_idx <- c(need_py_idx, i)
       std_u[i] <- NA_character_
       next
+    }
+    if (grepl("^[A-Z][a-z-]+[[:space:]]+(×[[:space:]]*|[xX][[:space:]]+)?[a-z][a-z-]+", s_orig)) {
+      g_tok <- sub("^([A-Z][a-z-]+)[[:space:]]+.*$", "\\1", s_orig)
+      rest_s <- sub("^[A-Z][a-z-]+[[:space:]]+", "", s_orig)
+      is_hyb_g <- grepl("^(×[[:space:]]*|[xX][[:space:]]+)", rest_s)
+      rest_clean <- sub("^(×[[:space:]]*|[xX][[:space:]]+)", "", rest_s)
+      ep_g <- sub("^([a-z][a-z-]+).*$", "\\1", rest_clean)
+      if (nzchar(ep_g) && nchar(ep_g) >= 2L && !(tolower(ep_g) %in% open_ep)) {
+        std_u[i] <- if (is_hyb_g) paste0(g_tok, " × ", tolower(ep_g)) else paste0(g_tok, " ", tolower(ep_g))
+        next
+      }
     }
     std_u[i] <- NA_character_
   }

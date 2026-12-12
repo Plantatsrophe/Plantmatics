@@ -15,7 +15,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from plantmatics.core.config.config import resolve_max_workers, resolve_target_genus
 from plantmatics.core.db.store.db import fetch_run_scoped_master_view_rows
-from plantmatics.harvest.intake.harvester import standardize_packera_taxon
+from plantmatics.harvest.intake.universal_taxon_standardizer import standardize_vascular_taxon
 from plantmatics.core.runtime.io_utils import atomic_write_csv_rows, atomic_write_text, get_env_dual, open_sqlite_readonly, safe_finite_float
 from plantmatics.harvest.authority.taxonomy_authority import evaluate_eastern_na_cohort_filter
 from plantmatics.pipeline.campaigns.resolve_focal_species_complex import (
@@ -37,7 +37,9 @@ from plantmatics.pipeline.campaigns.step07_phase_c_orchestrator import (
     launch_phase_a3_background, render_monograph_synthesis_report,
 )
 
-BINOMIAL_RE = re.compile(rf"^{re.escape(resolve_target_genus())} [a-z][a-z-]+$")
+def _target_binomial_re() -> re.Pattern[str]:
+    return re.compile(rf"^{re.escape(resolve_target_genus())} (?:× )?[a-z][a-z-]+$")
+
 HYBRID_RE = re.compile(r"(?:\s+[x×]\s+|\s*×\s*)")
 NA_TOKENS = {"", "NA", "NAN", "NONE", "NULL"}
 MASTER_SYNTHESIS_COLS: Tuple[str, ...] = (
@@ -110,8 +112,9 @@ def _update_latest_eastern_na_symlink(workspace_root: Path, parent_run_id: str) 
     tmp_link.symlink_to(parent_run_id); tmp_link.replace(runs_dir / "latest_eastern_na")
 
 def _clean_binomial(raw: str) -> Optional[str]:
-    std = standardize_packera_taxon(raw)
-    return std if (std and re.match(rf"^{re.escape(resolve_target_genus())} [a-z][a-z-]+$", std)) else None
+    g = resolve_target_genus()
+    std = standardize_vascular_taxon(raw, target_genus=g)
+    return std if (std and _target_binomial_re().match(std)) else None
 
 def _normalize_taxon_inputs(items: Sequence[Any]) -> Tuple[bool, Set[str]]:
     out: Set[str] = set()
@@ -199,7 +202,7 @@ def discover_qualifying_eastern_species(
             )
             if geographic_scope == "eastern_na" and has_geo:
                 import pandas as pd
-                keep_mask, _ = evaluate_eastern_na_cohort_filter(pd.DataFrame(v_rows), standardize_packera_taxon)
+                keep_mask, _ = evaluate_eastern_na_cohort_filter(pd.DataFrame(v_rows), lambda x: standardize_vascular_taxon(x, target_genus=resolve_target_genus()))
                 v_rows = [r for r, keep in zip(v_rows, keep_mask.tolist()) if keep]
             counts = _count_otus_per_taxon(v_rows)
     finally:
@@ -207,7 +210,8 @@ def discover_qualifying_eastern_species(
             conn.close()
     has_only, only_set = _normalize_taxon_inputs(only_taxa)
     _, excl_set = _normalize_taxon_inputs(exclude_taxa)
-    return sorted((sp, n) for sp, n in counts.items() if BINOMIAL_RE.match(sp) and n >= int(min_vouchers) and (not has_only or sp in only_set) and sp not in excl_set)
+    bin_re = _target_binomial_re()
+    return sorted((sp, n) for sp, n in counts.items() if bin_re.match(sp) and n >= int(min_vouchers) and (not has_only or sp in only_set) and sp not in excl_set)
 
 def _stage_is_complete(ws: Path, run_id: str) -> bool:
     triage_csv = ws / "runs" / run_id / "data" / "tables" / "triage_queue.csv"
@@ -248,7 +252,7 @@ def _lookup_leiden_id(ws: Path, conn: Optional[sqlite3.Connection], sp: str, run
     runs_root = ws / "runs"
     for rid in filter(None, run_ids):
         for cr in _fetch_complex_rows_for_run(conn, rid, runs_root / rid):
-            if standardize_packera_taxon(str(cr.get("species_standardized") or "")) == sp:
+            if _clean_binomial(str(cr.get("species_standardized") or "")) == sp:
                 cid = str(cr.get("consensus_complex_id") or cr.get("leiden_complex_id") or "").strip()
                 if cid.upper() not in NA_TOKENS:
                     return cid
@@ -311,7 +315,7 @@ def _render_monograph_report(
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="Hierarchical genus-wide vascular-plant monograph orchestrator.")
-    for flag, dflt in (("--prefix", "eastern_na"), ("--parent-run-id", None), ("--discovery-run-id", None)):
+    for flag, dflt in (("--prefix", None), ("--parent-run-id", None), ("--discovery-run-id", None)):
         p.add_argument(flag, default=dflt)
     p.add_argument("--geographic-scope", default="eastern_na", choices=("eastern_na", "north_america", "global"))
     for flag, typ, dflt in (("--min-vouchers", int, 15), ("--gold-anchors", int, 75), ("--spatial-thin-km", float, 15.0), ("--gpu-batch-size", int, None), ("--species-jobs", int, 0)):
@@ -348,9 +352,18 @@ def _git_commit_sha(ws: Path) -> str:
         return res.stdout.strip() or "unknown" if res.returncode == 0 else "unknown"
     except Exception: return "unknown"
 
+def _resolve_default_prefix(explicit_prefix: Optional[str], geographic_scope: str) -> str:
+    if explicit_prefix and str(explicit_prefix).strip():
+        return str(explicit_prefix).strip()
+    g = resolve_target_genus()
+    if g.lower() == "packera" and geographic_scope == "eastern_na":
+        return "eastern_na"
+    return re.sub(r"[^a-z0-9]+", "_", g.lower()).strip("_") or "genus"
+
 def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = None) -> int:
     raw_argv = list(argv) if argv is not None else sys.argv[1:]
     args = build_parser().parse_args(argv)
+    args.prefix = _resolve_default_prefix(args.prefix, args.geographic_scope)
     ws = (workspace_root or PROJECT_ROOT).resolve()
     parent_run_id, unique_id = resolve_parent_run_id(ws, prefix=args.prefix, parent_run_id=args.parent_run_id, resume=args.resume)
     g1_eff = (args.discovery_run_id or "").strip() or f"{parent_run_id}/00_genus_wide/01_raw_discovery"

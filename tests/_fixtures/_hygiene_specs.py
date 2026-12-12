@@ -40,7 +40,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("plantmatics/harvest/authority/step01_concept_authority_utils.py", 380), ("plantmatics/harvest/curation/step01_novel_query_utils.py", 450), ("plantmatics/harvest/intake/step01_sernec_dwca_intake.py", 460), ("plantmatics/harvest/authority/step01_locus_classicus_topotypes.py", 360),
     ("plantmatics/harvest/curation/sqlite_curation_audit_utils.py", 240), ("plantmatics/harvest/curation/sqlite_curation_merge_utils.py", 285), ("plantmatics/harvest/curation/curate_and_harden_sqlite_db.py", 450),
     ("plantmatics/harvest/intake/step01_harvester_filters.py", 260), ("plantmatics/harvest/intake/step01_harvester_synonyms.py", 400),
-    ("plantmatics/harvest/intake/step01_harvester_taxon_std.py", 380), ("plantmatics/harvest/intake/step01_harvester_prescreen.py", 220),
+    ("plantmatics/harvest/intake/step01_harvester_taxon_std.py", 410), ("plantmatics/harvest/intake/universal_taxon_standardizer.py", 160), ("plantmatics/harvest/intake/step01_harvester_prescreen.py", 220),
     ("plantmatics/harvest/intake/step01_harvester_media.py", 440), ("plantmatics/harvest/intake/step01_harvester_webp_rescue.py", 380),
     ("plantmatics/harvest/intake/step01_harvester_export.py", 460), ("plantmatics/harvest/intake/step01_harvester_record_ingest.py", 460),
     ("plantmatics/harvest/intake/step01_harvester_pagination.py", 460), ("plantmatics/harvest/curation/step01_exsiccatae_fingerprint.py", 290),
@@ -141,8 +141,8 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("tests/step05/test_download_environmental_layers.py", 340),
     # Step 06 genomics, cytology, & tests
     ("plantmatics/genomics/download/download_public_sequences.py", 500), ("plantmatics/genomics/download/step06_dryad_backbone_utils.py", 240),
-    ("plantmatics/genomics/download/ena_paraloss_discovery.py", 340), ("plantmatics/genomics/download/download_public_cytology.py", 450),
-    ("plantmatics/genomics/ingest/step06_cytology_parse_utils.py", 220), ("plantmatics/genomics/download/organellar_cytonuclear_utils.py", 300),
+    ("plantmatics/genomics/download/ena_paraloss_discovery.py", 340), ("plantmatics/genomics/download/download_public_cytology.py", 460),
+    ("plantmatics/genomics/ingest/step06_cytology_parse_utils.py", 270), ("plantmatics/genomics/ingest/universal_cytology_engine.py", 330), ("plantmatics/genomics/download/organellar_cytonuclear_utils.py", 300),
     ("plantmatics/genomics/download/skim_offtarget_organellar.py", 460), ("plantmatics/genomics/ingest/06_ingest_genetic_data.py", 500),
     ("plantmatics/genomics/ingest/step06_synonym_utils.py", 200), ("plantmatics/genomics/ingest/step06_sample_metadata_utils.py", 460),
     ("plantmatics/genomics/ingest/step06_voucher_linker_utils.py", 460), ("plantmatics/genomics/ingest/step06_vcf_dosage_utils.py", 460),
@@ -222,7 +222,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("main.py", 360), ("plantmatics/pipeline/cli/cli_run_context.py", 440), ("plantmatics/pipeline/cli/cli_env_doctor.py", 440),
     ("plantmatics/pipeline/cli/cli_stage_harvest_seg.py", 440), ("plantmatics/pipeline/cli/cli_stage_morph_layers.py", 440), ("plantmatics/pipeline/cli/cli_stage_genomics_dl.py", 440),
     ("plantmatics/pipeline/cli/cli_stage_synthesis.py", 440), ("plantmatics/pipeline/cli/cli_parser_subcommands_a.py", 360), ("plantmatics/pipeline/cli/cli_parser_subcommands_b.py", 360),
-    ("plantmatics/pipeline/cli/preflight_cohort.py", 435), ("plantmatics/pipeline/cli/preflight_cohort_helpers.py", 405),
+    ("plantmatics/pipeline/cli/preflight_cohort.py", 460), ("plantmatics/pipeline/cli/preflight_cohort_helpers.py", 415),
     ("tests/_fixtures/_r_session.py", 320), ("tests/_fixtures/_r_session_preload.py", 260),
     # Decomposed Step 03, Step 04, CLI, & SQLite test suites (Bucket 4)
     ("tests/step03_04/test_step03_efa_anchors_and_harmonics.py", 430), ("tests/step03_04/test_step03_basal_cauline_and_ect.py", 430), ("tests/step03_04/test_step03_void_qc_and_sqlite.py", 430),
@@ -321,7 +321,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("plantmatics/genomics/intake/adapters_trees_markers.py", 360), ("plantmatics/genomics/intake/sample_voucher_mapper.py", 300),
     ("plantmatics/genomics/intake/raw_reads_bridge.py", 230), ("plantmatics/genomics/intake/canonical_bundle.py", 440),
     ("plantmatics/genomics/analysis/__init__.py", 45), ("plantmatics/genomics/analysis/analysis_registry.py", 470),
-    ("plantmatics/genomics/analysis/analysis_dispatcher.py", 230), ("plantmatics/gui_backend/routes_genomics.py", 300),
+    ("plantmatics/genomics/analysis/analysis_dispatcher.py", 230), ("plantmatics/gui_backend/routes_genomics.py", 360),
     ("plantmatics/genomics/phylo/step06_popgen_diversity_fst.R", 210), ("plantmatics/genomics/phylo/step06_ssr_aflp_distance_utils.R", 120),
     ("plantmatics/genomics/phylo/step06_single_locus_delimitation.R", 160), ("plantmatics/genomics/phylo/step06_selective_dispatch.R", 250),
     ("plantmatics/figures/eco_geno_plates/step06_adaptive_figures.R", 140),
@@ -362,6 +362,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("plantmatics/gui_backend/routes_synthesis_figures.py", 280),
     ("tests/step07/test_adaptive_synthesis_and_novel_modes.py", 240), ("tests/step07/test_adaptive_figures_colors_and_data_export.py", 240),
     ("tests/integration/test_live_study_loop_and_dag_wiring.py", 280),
+    ("tests/step06/test_universal_taxon_and_cytology_engine.py", 240),
 )
 
 EXTRA_500_LINE_BOUNDED_MODULES: Tuple[str, ...] = (

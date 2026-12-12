@@ -7,6 +7,7 @@ import re
 import threading
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from plantmatics.core.config.config import resolve_target_genus
 from plantmatics.harvest.spatial.step01_biogeography_utils import normalize_packera_orthography
 from plantmatics.harvest.authority.step01_concept_authority_utils import is_interspecific_hybrid_formula
 from plantmatics.harvest.intake.step01_harvester_filters import (
@@ -14,6 +15,7 @@ from plantmatics.harvest.intake.step01_harvester_filters import (
     _SYNONYM_GENERA,
     _extract_canonical_binomial,
 )
+from plantmatics.harvest.intake.universal_taxon_standardizer import standardize_vascular_taxon
 
 
 _GBIF_CACHE_LOCK = threading.Lock()
@@ -311,6 +313,14 @@ def standardize_packera_taxon(raw_name: Any) -> Optional[str]:
     regex matching (`^packera\\s*(?:([x×])\\s*)?([a-z-]+)`).
     """
     import plantmatics.harvest.intake.harvester as _harv
+
+    active_g = resolve_target_genus()
+    if active_g and active_g.lower() != "packera":
+        return standardize_vascular_taxon(
+            raw_name,
+            target_genus=active_g,
+            synonym_map=_harv._DYNAMIC_SYNONYM_TO_CANONICAL,
+        )
 
     if raw_name is None or (isinstance(raw_name, float) and math.isnan(raw_name)):
         return None

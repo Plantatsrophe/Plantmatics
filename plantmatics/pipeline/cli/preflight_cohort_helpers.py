@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 import pandas as pd
 
-from plantmatics.core.config.config import resolve_canonical_run_id
+from plantmatics.core.config.config import resolve_canonical_run_id, resolve_target_genus
 from plantmatics.core.db.store.db import (
     PLANTMATICS_SCHEMA_USER_VERSION,
     _CSV_BOOL_VOUCHER_COLUMNS,
@@ -21,7 +21,7 @@ from plantmatics.core.db.store.db import (
     load_taxon_synonyms,
     populate_run_active_cohort,
 )
-from plantmatics.harvest.intake.harvester import standardize_packera_taxon
+from plantmatics.harvest.intake.universal_taxon_standardizer import standardize_vascular_taxon
 from plantmatics.harvest.curation.step01_novel_query_utils import NOVEL_CONCEPT_STATUS, NOVEL_SPECIES_LABEL
 from plantmatics.harvest.authority.taxonomy_authority import reconcile_cross_taxon_exsiccatae_with_db
 
@@ -30,12 +30,14 @@ def resolve_preflight_taxon(sn: Any, sr: Any, ss: Any, cs: Any = "") -> Optional
     """Resolve standardized taxon for a preflight voucher row (preserving novel queries)."""
     if str(cs).strip() == NOVEL_CONCEPT_STATUS:
         return NOVEL_SPECIES_LABEL
+    active_g = resolve_target_genus()
+    allow_any = active_g.lower() != "packera"
     for cand in (sn, sr, ss):
         if pd.notna(cand) and str(cand).strip():
             c_txt = str(cand).strip()
             if c_txt.lower() == NOVEL_SPECIES_LABEL.lower():
                 return NOVEL_SPECIES_LABEL
-            std = standardize_packera_taxon(c_txt)
+            std = standardize_vascular_taxon(c_txt, target_genus=active_g, allow_any_genus=allow_any)
             if std:
                 return std
     return None
@@ -367,9 +369,10 @@ def commit_preflight_sqlite_state(
             )
             conn.executemany(f"UPDATE vouchers SET {set_expr} WHERE catalogNumber = ?", upd_rows)
             conn.commit()
+        active_g = resolve_target_genus()
         ensure_pipeline_run(
             conn, run_id=run_id_val, run_dir=run_dir,
-            focal_taxon=standardize_packera_taxon(focal_raw) if focal_raw else None,
+            focal_taxon=standardize_vascular_taxon(focal_raw, target_genus=active_g, allow_any_genus=(active_g.lower() != "packera")) if focal_raw else None,
             intraspecific_mode=intraspecific_mode,
         )
         n_cohort = populate_run_active_cohort(conn, run_id=run_id_val, voucher_rows=subset_df.to_dict(orient="records"), clear_existing=True)

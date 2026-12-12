@@ -17,6 +17,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from plantmatics.core.config.config import resolve_canonical_run_id, resolve_target_genus
 from plantmatics.core.db.store.db import get_db_connection, reconcile_curated_vouchers_csv_with_db
 from plantmatics.harvest.intake.harvester import standardize_packera_taxon
+from plantmatics.harvest.intake.universal_taxon_standardizer import standardize_vascular_taxon
 from plantmatics.core.runtime.io_utils import open_sqlite_readonly
 from plantmatics.harvest.authority.step01_locus_classicus_topotypes import resolve_preserved_cohort_catalog_numbers
 from plantmatics.harvest.spatial.step01_neighbor_calibration import select_calibrated_complex_neighbors
@@ -59,9 +60,11 @@ def _arg(argv: Sequence[str], idx: int, default: str = "") -> str:
 
 def _parse_taxa_csv(raw_csv: str) -> Set[str]:
     out: Set[str] = set()
+    active_g = resolve_target_genus()
+    allow_any = active_g.lower() != "packera"
     for item in (raw_csv or "").split(","):
         tok = item.strip()
-        if tok and (std := standardize_packera_taxon(tok)):
+        if tok and (std := standardize_vascular_taxon(tok, target_genus=active_g, allow_any_genus=allow_any)):
             out.add(std)
     return out
 
@@ -98,7 +101,11 @@ def run_preflight_cohort(argv: Sequence[str]) -> int:
     target_tier = _TIER_MAP.get(determiner_tier_raw.lower(), determiner_tier_raw) if determiner_tier_raw else ""
     custom_taxa = _parse_taxa_csv(custom_taxa_csv)
     exclude_taxa = _parse_taxa_csv(exclude_csv)
-    focal_std_req = standardize_packera_taxon(focal_raw) if focal_raw else None
+    active_g = resolve_target_genus()
+    focal_std_req = (
+        standardize_vascular_taxon(focal_raw, target_genus=active_g, allow_any_genus=(active_g.lower() != "packera"))
+        if focal_raw else None
+    )
     requested_taxa = set(custom_taxa)
     if focal_std_req:
         requested_taxa.add(focal_std_req)
@@ -242,7 +249,11 @@ def run_preflight_cohort(argv: Sequence[str]) -> int:
         default_usda_cache = root_data / "environmental" / "usda_plants"
         has_local_usda = (default_usda_cache / "plantlst.txt").is_file() or (default_usda_cache / "distributions").is_dir()
         syn_map_pf, has_sqlite_usda = load_sqlite_usda_meta(ro_conn)
-        if (reuse_canonical or start_step_val >= 2) and (usda_filter_arg == "true" or has_local_usda or has_sqlite_usda):
+        has_us_rows = (
+            ("countryCode" in df.columns and df["countryCode"].fillna("").astype(str).str.upper().str.strip().isin({"US", "USA"}).any())
+            or ("countryCode" not in df.columns and eff_geo_scope in ("eastern_na", "north_america"))
+        )
+        if has_us_rows and (reuse_canonical or start_step_val >= 2) and (usda_filter_arg == "true" or has_local_usda or has_sqlite_usda):
             before_usda_n = len(df)
             drop_flag = usda_filter_arg == "true"
             df, usda_pf_stats = filter_vouchers_by_usda_county_range(
@@ -277,7 +288,7 @@ def run_preflight_cohort(argv: Sequence[str]) -> int:
             print(f"[Preflight: Reassigned Passive Inbound] Injected {n_inb} verified inbound sheet(s) into {focal_raw} with authority_weight=0.0.")
 
     if focal_raw:
-        focal_taxon = standardize_packera_taxon(focal_raw)
+        focal_taxon = standardize_vascular_taxon(focal_raw, target_genus=active_g, allow_any_genus=(active_g.lower() != "packera")) or focal_raw
         focal_df = df[df["species_standardized"] == focal_taxon].copy()
         ts_reports: Optional[Path] = None
         ts_norm: Optional[str] = None
