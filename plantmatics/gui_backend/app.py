@@ -23,6 +23,7 @@ from plantmatics.gui_backend.routes_compute import router as compute_router
 from plantmatics.gui_backend.routes_curation_export import router as curation_export_router
 from plantmatics.gui_backend.routes_ecology import router as ecology_router
 from plantmatics.gui_backend.routes_genomics import router as genomics_router
+from plantmatics.gui_backend.routes_morphometrics import router as morphometrics_router
 from plantmatics.gui_backend.routes_projects import router as projects_router
 from plantmatics.gui_backend.routes_studio_tutorials import router as studio_tutorials_router
 from plantmatics.gui_backend.routes_updates import router as updates_router
@@ -223,6 +224,11 @@ def create_plantmatics_app(
             payload["ecology_plan_path"] = str(esess["plan_path"])
             if esess.get("paths"):
                 payload["ecology_inputs"] = list(esess["paths"])
+        msess = getattr(app.state, "morph_session", None)
+        if isinstance(msess, dict) and msess.get("plan_path"):
+            payload["morph_plan_path"] = str(msess["plan_path"])
+            if msess.get("paths"):
+                payload["morph_inputs"] = list(msess["paths"])
         return app.state.jobs.submit_job(payload)
 
     @app.get("/api/v2/jobs")
@@ -265,6 +271,7 @@ def create_plantmatics_app(
     app.include_router(curation_export_router)
     app.include_router(ecology_router)
     app.include_router(genomics_router)
+    app.include_router(morphometrics_router)
     app.include_router(projects_router)
     app.include_router(studio_tutorials_router)
     app.include_router(updates_router)

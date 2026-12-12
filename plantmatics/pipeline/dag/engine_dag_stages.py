@@ -160,8 +160,14 @@ def execute_dag_step(
         ], env, warm_r_sock)
         timings["step03_sec"] = round(time.monotonic() - t0, 3)
     elif step_num == 4:
+        morph_plan = str(env.get("PLANTMATICS_MORPH_PLAN") or "").strip()
+        morph_in = str(env.get("PLANTMATICS_MORPH_INPUTS") or "").strip()
+        morph_stage = rdir / "outputs/morph_staged"
+        if morph_in:
+            from plantmatics.morphometrics.intake.canonical_morph_bundle import build_morphometric_bundle
+            build_morphometric_bundle(json.loads(morph_in), target_genus=engine.focal_taxon or resolve_target_genus(), bauplan_id=engine.bauplan_id, stage_dir=morph_stage)
         s4_flags = [f for f in common_flags if f != "--demo"]
-        engine.run_r("plantmatics/morphometrics/gmm_cda/04_gmm_morphotools.R", [
+        s4_args = [
             "--vouchers", str(rdir / "data/tables/curated_vouchers.csv"),
             "--harmonics", str(rdir / "data/tables/leaf_efa_harmonics.csv"),
             "--reproductive", str(rdir / "data/tables/voucher_reproductive_metrics.csv"),
@@ -172,9 +178,11 @@ def execute_dag_step(
             "--output-flags", str(rdir / "data/tables/morphometric_flags.csv"),
             "--output-plot", str(rdir / "outputs/figures/fig04b_gmm_cda_morphometrics.png"),
             "--ecoregion-plot", str(rdir / "outputs/figures/fig04c_ecoregion_and_batch_audit.png"),
-            "--output-report", str(rdir / "outputs/reports/gmm_bayes_factors_summary.csv"),
-            *s4_flags,
-        ], env, warm_r_sock)
+            "--output-report", str(rdir / "outputs/reports/gmm_bayes_factors_summary.csv"), *s4_flags,
+        ]
+        if morph_plan:
+            s4_args.extend(["--morph-plan", morph_plan, "--morph-stage-dir", str(morph_stage)])
+        engine.run_r("plantmatics/morphometrics/gmm_cda/04_gmm_morphotools.R", s4_args, env, warm_r_sock)
         timings["step04_sec"] = round(time.monotonic() - t0, 3)
     elif step_num == 5:
         eco_plan = str(env.get("PLANTMATICS_ECOLOGY_PLAN") or "").strip()

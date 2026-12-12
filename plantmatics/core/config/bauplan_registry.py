@@ -21,6 +21,16 @@ CANONICAL_BAUPLAN_IDS: Tuple[str, ...] = (
     "petaloid_geophyte_monocot",
     "lycophyte_monilophyte_frond",
     "gymnosperm_shoot_cone",
+    "succulent_stem_cladode",
+    "vine_liana_twiner",
+    "aquatic_macrophyte",
+    "epiphyte_parasite_reduced",
+)
+
+VALID_SYMMETRY_MODES: Tuple[str, ...] = (
+    "bilateral_symmetrized",
+    "preserve_asymmetry",
+    "radial_rotational",
 )
 
 VALID_REPRO_MODALITIES: Tuple[str, ...] = (
@@ -80,6 +90,8 @@ class VisionRoutingSpec:
     treat_leaflet_as_leaf_whole: bool = False
     use_closed_efa_primary: bool = True
     use_ect_primary: bool = True
+    symmetry_mode: str = "bilateral_symmetrized"
+    primary_organ_zone: str = "basal"
     organ_zone_schema: Tuple[str, ...] = ("basal", "transitional", "cauline")
     min_blade_solidity: float = 0.18
     enable_root_stolon_sidecar: bool = True
@@ -117,6 +129,8 @@ class BauplanProfile:
                 "treat_leaflet_as_leaf_whole": self.vision_routing.treat_leaflet_as_leaf_whole,
                 "use_closed_efa_primary": self.vision_routing.use_closed_efa_primary,
                 "use_ect_primary": self.vision_routing.use_ect_primary,
+                "symmetry_mode": self.vision_routing.symmetry_mode,
+                "primary_organ_zone": self.vision_routing.primary_organ_zone,
                 "organ_zone_schema": list(self.vision_routing.organ_zone_schema),
                 "min_blade_solidity": self.vision_routing.min_blade_solidity,
                 "enable_root_stolon_sidecar": self.vision_routing.enable_root_stolon_sidecar,
@@ -148,13 +162,20 @@ def _parse_bauplan_dict(raw: Mapping[str, Any], source_label: str) -> BauplanPro
     if evo not in VALID_EVOLUTIONARY_MODES:
         raise ValueError(f"Invalid default_evolutionary_mode '{evo}' in {source_label}")
     vr = raw.get("vision_routing") or {}
+    zones = tuple(str(z).strip() for z in (vr.get("organ_zone_schema") or ()) if str(z).strip())
+    sym_m = str(vr.get("symmetry_mode") or "bilateral_symmetrized").strip().lower()
+    if sym_m not in VALID_SYMMETRY_MODES:
+        sym_m = "bilateral_symmetrized"
+    prim_z = str(vr.get("primary_organ_zone") or (zones[0] if zones else "basal")).strip()
     vision_spec = VisionRoutingSpec(
         allow_cut_branch_sheets=bool(vr.get("allow_cut_branch_sheets", False)),
         require_basal_rosette=bool(vr.get("require_basal_rosette", False)),
         treat_leaflet_as_leaf_whole=bool(vr.get("treat_leaflet_as_leaf_whole", False)),
         use_closed_efa_primary=bool(vr.get("use_closed_efa_primary", True)),
         use_ect_primary=bool(vr.get("use_ect_primary", True)),
-        organ_zone_schema=tuple(str(z).strip() for z in (vr.get("organ_zone_schema") or ()) if str(z).strip()),
+        symmetry_mode=sym_m,
+        primary_organ_zone=prim_z,
+        organ_zone_schema=zones,
         min_blade_solidity=float(vr.get("min_blade_solidity", 0.18)),
         enable_root_stolon_sidecar=bool(vr.get("enable_root_stolon_sidecar", True)),
         enable_stem_field_sidecar=bool(vr.get("enable_stem_field_sidecar", True)),

@@ -65,8 +65,10 @@ class TestPhase2VascularGeneralization(unittest.TestCase):
 
     def test_eight_bauplans_sqlite_seed_and_multi_clade_phenophase_1_vs_n(self) -> None:
         profiles = list_bauplan_profiles()
-        self.assertEqual(tuple(p.bauplan_id for p in profiles[:8]), CANONICAL_BAUPLAN_IDS)
+        self.assertEqual(tuple(p.bauplan_id for p in profiles[:12]), CANONICAL_BAUPLAN_IDS)
         self.assertEqual(resolve_bauplan_profile(target_genus="Packera").bauplan_id, "herb_rosette_cauline")
+        self.assertEqual(resolve_bauplan_profile(target_genus="Opuntia").bauplan_id, "succulent_stem_cladode")
+        self.assertEqual(resolve_bauplan_profile(target_genus="Potamogeton").bauplan_id, "aquatic_macrophyte")
 
         quercus = resolve_bauplan_profile(target_genus="Quercus")
         self.assertEqual(quercus.bauplan_id, "woody_simple_branch")

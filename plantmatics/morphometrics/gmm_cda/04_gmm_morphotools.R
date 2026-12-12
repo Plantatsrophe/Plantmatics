@@ -9,19 +9,11 @@ suppressPackageStartupMessages({
 
 # 1. Source Step 04 Modules & CLI Argument Parsing
 .s04_dirs <- unique(c("plantmatics/morphometrics/gmm_cda", dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile))))))
-if (!exists("pm_source", mode = "function")) {
-  for (.pmp in unique(c("plantmatics/core/r_bridge/pm_source.R", file.path(.s04_dirs, "..", "..", "core", "r_bridge", "pm_source.R")))) {
-    if (!is.na(.pmp) && nzchar(.pmp) && file.exists(.pmp)) { source(.pmp); break }
-  }
-}
+if (!exists("pm_source", mode = "function")) for (.pmp in unique(c("plantmatics/core/r_bridge/pm_source.R", file.path(.s04_dirs, "..", "..", "core", "r_bridge", "pm_source.R")))) if (!is.na(.pmp) && nzchar(.pmp) && file.exists(.pmp)) { source(.pmp); break }
 .src_s04 <- function(rel, sym = NULL, force = FALSE) {
   if (!force && !is.null(sym) && exists(sym, mode = "function")) return(invisible(TRUE))
-  if (exists("pm_source", mode = "function")) {
-    return(pm_source(rel, guard_syms = if (force || is.null(sym)) character(0) else sym, self_dirs = .s04_dirs, local_env = .GlobalEnv))
-  }
-  for (.p in unique(c(file.path("plantmatics", rel), file.path(.s04_dirs, basename(rel))))) {
-    if (!is.na(.p) && nzchar(.p) && file.exists(.p)) { source(.p); return(invisible(TRUE)) }
-  }
+  if (exists("pm_source", mode = "function")) return(pm_source(rel, guard_syms = if (force || is.null(sym)) character(0) else sym, self_dirs = .s04_dirs, local_env = .GlobalEnv))
+  for (.p in unique(c(file.path("plantmatics", rel), file.path(.s04_dirs, basename(rel))))) if (!is.na(.p) && nzchar(.p) && file.exists(.p)) { source(.p); return(invisible(TRUE)) }
   invisible(FALSE)
 }
 .src_s04("morphometrics/pub_figures_utils.R", "compute_spatial_balance_weights")
@@ -51,14 +43,14 @@ parse_args_robust <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
                correct_allometry = cfg$correct_allometry, allometry_report = "outputs/reports/allometry_significance_audit.csv", allometry_pairwise = "outputs/reports/allometry_pairwise_trajectories.csv",
                allometry_plot = "outputs/figures/fig04a_foliar_allometry_audit.png", use_clustvarsel = FALSE, output_flags = "data/tables/morphometric_flags.csv",
                output_plot = "outputs/figures/fig04b_gmm_cda_morphometrics.png", ecoregion_plot = "outputs/figures/fig04c_ecoregion_and_batch_audit.png", output_report = "outputs/reports/gmm_bayes_factors_summary.csv",
-               output_batch_audit = "outputs/reports/institutional_batch_effect_audit.csv", max_k = cfg$max_k, num_pcs = cfg$num_pcs, permutations = 999L, seed = cfg$random_seed, intraspecific_mode = FALSE, focal_taxon = "")
+               output_batch_audit = "outputs/reports/institutional_batch_effect_audit.csv", max_k = cfg$max_k, num_pcs = cfg$num_pcs, permutations = 999L, seed = cfg$random_seed, intraspecific_mode = FALSE, focal_taxon = "", morph_plan = "", morph_stage_dir = "")
   if (requireNamespace("optparse", quietly = TRUE)) {
     mo <- optparse::make_option
     ol <- list(mo(c("-v","--vouchers"), type="character", default=defs$vouchers), mo(c("-e","--harmonics"), type="character", default=defs$harmonics), mo(c("-m","--reproductive"), type="character", default=defs$reproductive), mo("--outline-only", action="store_true", default=FALSE),
                mo("--correct-allometry", type="character", default=defs$correct_allometry), mo("--allometry-report", type="character", default=defs$allometry_report), mo("--allometry-pairwise", type="character", default=defs$allometry_pairwise), mo("--allometry-plot", type="character", default=defs$allometry_plot),
                mo("--use-clustvarsel", action="store_true", default=FALSE), mo(c("-f","--output-flags"), type="character", default=defs$output_flags), mo(c("-p","--output-plot"), type="character", default=defs$output_plot), mo("--ecoregion-plot", type="character", default=defs$ecoregion_plot), mo(c("-r","--output-report"), type="character", default=defs$output_report),
                mo(c("-b","--output-batch-audit"), type="character", default=defs$output_batch_audit), mo(c("-k","--max-k"), type="integer", default=defs$max_k), mo(c("-d","--num-pcs"), type="integer", default=defs$num_pcs), mo("--permutations", type="integer", default=defs$permutations),
-               mo("--seed", type="integer", default=defs$seed), mo("--intraspecific-mode", action="store_true", default=FALSE), mo("--focal-taxon", type="character", default=""))
+               mo("--seed", type="integer", default=defs$seed), mo("--intraspecific-mode", action="store_true", default=FALSE), mo("--focal-taxon", type="character", default=""), mo("--morph-plan", type="character", default=""), mo("--morph-stage-dir", type="character", default=""))
     opts <- optparse::parse_args(optparse::OptionParser(usage = "%prog [options]", option_list = ol), args = cli_args); names(opts) <- gsub("-", "_", names(opts)); return(opts)
   }
   opts <- if (exists(".parse_step04_cli_fallback", mode = "function")) .parse_step04_cli_fallback(cli_args, defs) else defs
@@ -392,6 +384,8 @@ audit_misidentifications <- function(df, cda_res, gmm_res = NULL, selected_featu
 .read_csv_s04 <- function(p) if (requireNamespace("data.table", quietly = TRUE) && isTRUE(file.info(p)$size > 1048576)) as.data.frame(data.table::fread(p, data.table = FALSE, showProgress = FALSE)) else read.csv(p, stringsAsFactors = FALSE)
 
 run_gmm_morphotools_pipeline <- function(opts) {
+  mp <- if (!is.null(opts$morph_plan) && nzchar(trimws(opts$morph_plan))) trimws(opts$morph_plan) else trimws(Sys.getenv("PLANTMATICS_MORPH_PLAN", unset = ""))
+  if (nzchar(mp) && file.exists(mp) && isTRUE(.src_s04("morphometrics/gmm_cda/step04_selective_dispatch.R", "run_step04_selective_pipeline_r"))) return(run_step04_selective_pipeline_r(mp, opts, stage_dir = opts$morph_stage_dir))
   cfg_s04 <- if (exists("load_step04_morphometrics_config", mode = "function")) load_step04_morphometrics_config() else list(allometry_r2_threshold = 0.10)
   vouchers_df <- if (file.exists(opts$vouchers)) .read_csv_s04(opts$vouchers) else NULL
   db_efa <- if (exists("fetch_step04_morphometrics_from_db", mode = "function")) fetch_step04_morphometrics_from_db(opts$vouchers, opts$harmonics, active_catalogs = if (!is.null(vouchers_df) && "catalogNumber" %in% names(vouchers_df)) vouchers_df$catalogNumber else NULL) else NULL

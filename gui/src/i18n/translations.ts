@@ -6,6 +6,7 @@ export type TranslationKey =
   | "navWizard"
   | "navComposer"
   | "navBench"
+  | "navMorphometrics"
   | "navEcology"
   | "navGenomics"
   | "navTriage"
@@ -51,6 +52,7 @@ export const TRANSLATIONS: Record<LocaleCode, Record<TranslationKey, string>> = 
     navWizard: "Authority Wizard",
     navComposer: "Composer",
     navBench: "Specimen Bench",
+    navMorphometrics: "Morphometrics Studio",
     navEcology: "Ecology Studio",
     navGenomics: "Genomics Studio",
     navTriage: "Triage & Maps",
@@ -95,6 +97,7 @@ export const TRANSLATIONS: Record<LocaleCode, Record<TranslationKey, string>> = 
     navWizard: "Asistente Taxonómico",
     navComposer: "Compositor",
     navBench: "Mesa de Especímenes",
+    navMorphometrics: "Estudio Morfométrico",
     navEcology: "Estudio Ecológico",
     navGenomics: "Estudio Genómico",
     navTriage: "Triaje y Mapas",
@@ -139,6 +142,7 @@ export const TRANSLATIONS: Record<LocaleCode, Record<TranslationKey, string>> = 
     navWizard: "Assistente de Autoridade",
     navComposer: "Compositor",
     navBench: "Bancada de Espécimes",
+    navMorphometrics: "Estúdio Morfométrico",
     navEcology: "Estúdio Ecológico",
     navGenomics: "Estúdio Genômico",
     navTriage: "Triagem e Mapas",
@@ -183,6 +187,7 @@ export const TRANSLATIONS: Record<LocaleCode, Record<TranslationKey, string>> = 
     navWizard: "Assistant d'Autorité",
     navComposer: "Compositeur",
     navBench: "Banc de Spécimens",
+    navMorphometrics: "Studio Morphométrie",
     navEcology: "Studio Écologie",
     navGenomics: "Studio Génomique",
     navTriage: "Tri & Cartes",

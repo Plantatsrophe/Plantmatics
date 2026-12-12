@@ -25,6 +25,7 @@ interface AnalysisComposerProps {
   voucherCount: number;
   misidCount: number;
   computeRevision?: number;
+  morphSummary?: { filesCount: number; selectedCount: number; totalCount: number; tierLabel: string } | null;
   ecologySummary?: { filesCount: number; selectedCount: number; totalCount: number; tierLabel: string } | null;
   genomicsSummary?: { filesCount: number; selectedCount: number; totalCount: number; tierLabel: string } | null;
   pipelineProgress: PipelineProgressState;
@@ -132,17 +133,15 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
         </div>
 
         {stageId === "morphometrics" && (
-          <label style={{ display: "grid", gap: 4 }}>
-            <span className="muted" style={{ fontSize: 11 }}>Layer C Bench-Anatomy CSV</span>
-            <input
-              className="input-ctrl"
-              style={{ padding: "4px 8px", fontSize: 11.5 }}
-              data-testid="stage-bench-csv-input"
-              placeholder="Attach optional bench traits CSV..."
-              value={props.benchCsv}
-              onChange={(e) => props.onChangeBenchCsv(e.target.value)}
-            />
-          </label>
+          <div style={{ display: "grid", gap: 6 }}>
+            <label style={{ display: "grid", gap: 4 }}>
+              <span className="muted" style={{ fontSize: 11 }}>Layer C Bench-Anatomy CSV</span>
+              <input className="input-ctrl" style={{ padding: "4px 8px", fontSize: 11.5 }} data-testid="stage-bench-csv-input" placeholder="Attach optional bench traits CSV..." value={props.benchCsv} onChange={(e) => props.onChangeBenchCsv(e.target.value)} />
+            </label>
+            <button type="button" className="btn btn-primary" style={{ padding: "4px 8px", fontSize: 11 }} data-testid="composer-open-morph-btn" onClick={() => props.onNavigateWorkspace("morphometrics_studio")}>
+              Open Morphometrics Studio (12 Habits & 22 Analyses)
+            </button>
+          </div>
         )}
 
         {stageId === "ecology" && (
@@ -245,6 +244,13 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
         </div>
         <div style={{ fontWeight: 650, fontSize: 13.5 }}>{st.title}</div>
         <div className="muted" style={{ fontSize: 11.5 }}>{st.desc}</div>
+        {st.id === "morphometrics" && (
+          <button type="button" className="btn btn-ghost" data-testid="composer-morph-summary-pill" style={{ padding: "3px 7px", fontSize: 11, justifySelf: "start", color: "var(--accent-botanical)" }} onClick={() => props.onNavigateWorkspace("morphometrics_studio")}>
+            {props.morphSummary
+              ? `${props.morphSummary.filesCount} sources · ${props.morphSummary.selectedCount}/${props.morphSummary.totalCount} analyses`
+              : "Configure habit, landmarks & pick analyses ->"}
+          </button>
+        )}
         {st.id === "ecology" && (
           <button type="button" className="btn btn-ghost" data-testid="composer-ecology-summary-pill" style={{ padding: "3px 7px", fontSize: 11, justifySelf: "start", color: "var(--accent-botanical)" }} onClick={() => props.onNavigateWorkspace("ecology_studio")}>
             {props.ecologySummary

@@ -1,0 +1,63 @@
+bauplan_id: succulent_stem_cladode
+display_name: Succulent Stem, Cladode, and Leaf-Succulent
+major_clade: angiosperm_succulent
+exemplar_genera:
+  - Opuntia
+  - Mammillaria
+  - Sedum
+  - Dudleya
+  - Agave
+  - Yucca
+  - Salicornia
+  - Euphorbia
+exemplar_families:
+  - Cactaceae
+  - Crassulaceae
+  - Asparagaceae
+  - Aizoaceae
+vision_routing:
+  allow_cut_branch_sheets: true
+  require_basal_rosette: false
+  treat_leaflet_as_leaf_whole: false
+  use_closed_efa_primary: false
+  use_ect_primary: true
+  symmetry_mode: preserve_asymmetry
+  primary_organ_zone: stem_cladode
+  organ_zone_schema:
+    - stem_cladode
+    - areole_spine_cluster
+    - succulent_rosette_leaf
+    - floral_pericarpel
+  min_blade_solidity: 0.25
+  enable_root_stolon_sidecar: false
+  enable_stem_field_sidecar: false
+repro_phenophase_modality: angiosperm_flower_fruit
+micro_organ_targets:
+  - areole
+  - spine_cluster
+  - glochid
+  - seed
+  - floral_tube
+rhizosphere_depth_profile:
+  regime: shallow_xeric_0_30cm
+  depth_min_cm: 0
+  depth_max_cm: 30
+  soilgrids_horizons:
+    - "0-5cm"
+    - "5-15cm"
+    - "15-30cm"
+  trapezoidal_weights:
+    "0-5cm": 5.0
+    "5-15cm": 10.0
+    "15-30cm": 15.0
+default_bait_kits:
+  - Angiosperms353
+default_evolutionary_mode: bifurcating_sexual_msc
+default_mfa_blocks:
+  - ECT
+  - Landmarks
+  - Size
+  - Reproductive
+  - Micro_Organ
+  - Bench_Anatomy
+  - Discrete_Traits

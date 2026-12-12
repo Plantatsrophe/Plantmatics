@@ -4,6 +4,7 @@ export type WorkspaceId =
   | "welcome_hub"
   | "composer"
   | "specimen_bench_3col"
+  | "morphometrics_studio"
   | "ecology_studio"
   | "genomics_studio"
   | "triage_maps"
@@ -485,3 +486,4 @@ export interface GenomicsCatalogResponse {
 }
 
 export * from "./ecology";
+export * from "./morphometrics";

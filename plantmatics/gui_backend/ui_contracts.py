@@ -87,6 +87,12 @@ WORKSPACE_PRESETS: List[Dict[str, Any]] = [
         ],
     },
     {
+        "preset_id": "morphometrics_studio",
+        "title": "Morphometrics Studio",
+        "description": "Universal vascular-plant morphometric intake, 12-Bauplan growth-habit routing, Scale Firewall, and 22-analysis picker.",
+        "panes": ["morph_intake_scale_audit", "bauplan_homology_config", "analysis_picker_22", "diagnostic_keys_preview"],
+    },
+    {
         "preset_id": "ecology_studio",
         "title": "Ecology Studio",
         "description": "Universal spatial/field ecological intake, coordinate hygiene, IUCN EOO/AOO, and 20-analysis picker.",

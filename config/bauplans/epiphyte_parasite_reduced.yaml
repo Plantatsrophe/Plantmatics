@@ -1,0 +1,61 @@
+bauplan_id: epiphyte_parasite_reduced
+display_name: Epiphyte, Holoparasite, and Reduced-Leaf Plant
+major_clade: angiosperm_specialized
+exemplar_genera:
+  - Tillandsia
+  - Monotropa
+  - Orobanche
+  - Cuscuta
+  - Corallorhiza
+  - Phoradendron
+  - Epidendrum
+  - Arceuthobium
+exemplar_families:
+  - Bromeliaceae
+  - Orobanchaceae
+  - Santalaceae
+  - Orchidaceae
+vision_routing:
+  allow_cut_branch_sheets: true
+  require_basal_rosette: false
+  treat_leaflet_as_leaf_whole: false
+  use_closed_efa_primary: false
+  use_ect_primary: true
+  symmetry_mode: preserve_asymmetry
+  primary_organ_zone: floral_bract
+  organ_zone_schema:
+    - floral_bract
+    - pseudobulb_axis
+    - reduced_scale_leaf
+    - haustorial_shoot
+  min_blade_solidity: 0.20
+  enable_root_stolon_sidecar: false
+  enable_stem_field_sidecar: false
+repro_phenophase_modality: angiosperm_flower_fruit
+micro_organ_targets:
+  - labellum
+  - floral_bract
+  - peltate_trichome
+  - capsule_seed
+  - haustorium
+rhizosphere_depth_profile:
+  regime: epiphytic_canopy_0_15cm
+  depth_min_cm: 0
+  depth_max_cm: 15
+  soilgrids_horizons:
+    - "0-5cm"
+    - "5-15cm"
+  trapezoidal_weights:
+    "0-5cm": 5.0
+    "5-15cm": 10.0
+default_bait_kits:
+  - Angiosperms353
+default_evolutionary_mode: bifurcating_sexual_msc
+default_mfa_blocks:
+  - ECT
+  - Landmarks
+  - Size
+  - Reproductive
+  - Micro_Organ
+  - Bench_Anatomy
+  - Discrete_Traits

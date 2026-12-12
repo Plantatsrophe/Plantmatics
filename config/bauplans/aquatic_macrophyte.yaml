@@ -1,0 +1,62 @@
+bauplan_id: aquatic_macrophyte
+display_name: Aquatic Floating and Submerged Macrophyte
+major_clade: angiosperm_aquatic
+exemplar_genera:
+  - Potamogeton
+  - Nymphaea
+  - Myriophyllum
+  - Utricularia
+  - Ceratophyllum
+  - Stuckenia
+  - Nuphar
+  - Callitriche
+exemplar_families:
+  - Potamogetonaceae
+  - Nymphaeaceae
+  - Haloragaceae
+  - Lentibulariaceae
+  - Ceratophyllaceae
+vision_routing:
+  allow_cut_branch_sheets: true
+  require_basal_rosette: false
+  treat_leaflet_as_leaf_whole: false
+  use_closed_efa_primary: true
+  use_ect_primary: true
+  symmetry_mode: bilateral_symmetrized
+  primary_organ_zone: floating_blade
+  organ_zone_schema:
+    - floating_blade
+    - submerged_dissected
+    - stipular_sheath
+    - turion_winter_bud
+  min_blade_solidity: 0.08
+  enable_root_stolon_sidecar: false
+  enable_stem_field_sidecar: false
+repro_phenophase_modality: angiosperm_flower_fruit
+micro_organ_targets:
+  - achene_drupelet
+  - stipular_sheath
+  - bladder_trap
+  - turion
+  - pollen_grain
+rhizosphere_depth_profile:
+  regime: aquatic_sediment_0_15cm
+  depth_min_cm: 0
+  depth_max_cm: 15
+  soilgrids_horizons:
+    - "0-5cm"
+    - "5-15cm"
+  trapezoidal_weights:
+    "0-5cm": 5.0
+    "5-15cm": 10.0
+default_bait_kits:
+  - Angiosperms353
+default_evolutionary_mode: homoploid_syngameon
+default_mfa_blocks:
+  - Outline
+  - ECT
+  - Size
+  - Reproductive
+  - Micro_Organ
+  - Bench_Anatomy
+  - Discrete_Traits

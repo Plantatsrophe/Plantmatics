@@ -18,6 +18,9 @@ import type {
   GoalRecipe,
   InstallStatusResponse,
   LiveResourceTelemetry,
+  MorphAnalysisPlan,
+  MorphCatalogResponse,
+  MorphSessionResponse,
   SidecarAuditResult,
   TutorialCohort,
   TutorialSummary,
@@ -310,6 +313,26 @@ export class PlantmaticsApiClient {
 
   saveEcologyPlan(payload: Record<string, unknown>): Promise<{ plan: EcologyAnalysisPlan; plan_path: string }> {
     return this.req("/api/v2/ecology/plan", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  getMorphCatalog(): Promise<MorphCatalogResponse> {
+    return this.req("/api/v2/morphometrics/analyses");
+  }
+
+  inspectMorphInputs(payload: Record<string, unknown>): Promise<MorphSessionResponse> {
+    return this.req("/api/v2/morphometrics/inspect", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  loadDemoMorph(targetGenus: string, bauplanId = "auto"): Promise<MorphSessionResponse> {
+    return this.req("/api/v2/morphometrics/demo-load", { method: "POST", body: JSON.stringify({ target_genus: targetGenus, bauplan_id: bauplanId }) });
+  }
+
+  updateMorphConfig(payload: Record<string, unknown>): Promise<MorphSessionResponse> {
+    return this.req("/api/v2/morphometrics/config", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  saveMorphPlan(payload: Record<string, unknown>): Promise<{ plan: MorphAnalysisPlan; plan_path: string }> {
+    return this.req("/api/v2/morphometrics/plan", { method: "POST", body: JSON.stringify(payload) });
   }
 
   openJobWebSocket(jobId: string, onEvent: (ev: Record<string, unknown>) => void): WebSocket {

@@ -10,6 +10,7 @@ import {
   Microscope,
   PanelLeftClose,
   PanelLeftOpen,
+  Ruler,
   Settings,
   Sparkles,
 } from "lucide-react";
@@ -58,6 +59,7 @@ export function AppSidebar(props: AppSidebarProps) {
       heading: "Evidence Labs",
       items: [
         { id: "specimen_bench_3col", label: tr(props.locale, "navBench"), icon: Microscope, badge: props.misidCount },
+        { id: "morphometrics_studio", label: tr(props.locale, "navMorphometrics"), icon: Ruler },
         { id: "ecology_studio", label: tr(props.locale, "navEcology"), icon: Globe2 },
         { id: "genomics_studio", label: tr(props.locale, "navGenomics"), icon: Dna },
       ],

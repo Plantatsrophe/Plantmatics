@@ -210,13 +210,20 @@ def api_annotation_slips(body: AnnotationSlipRequest) -> Dict[str, Any]:
 
 
 @router.post("/publication/keys-and-protologue")
-def api_export_keys_and_protologue(body: MonographExportRequest) -> Dict[str, Any]:
+def api_export_keys_and_protologue(body: MonographExportRequest, request: Request) -> Dict[str, Any]:
     try:
         out_dir = Path(body.output_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
         cmat = build_empirical_po_character_matrix(body.vouchers)
         leads = build_generic_dichotomous_leads(cmat)
         key_md = render_multistyle_dichotomous_key(leads, style=body.key_style, title=f"Key to {body.focal_taxon} Complex")
+        msess = getattr(request.app.state, "morph_session", None)
+        ranked_chars = list(msess.get("diagnostic_key_preview") or []) if isinstance(msess, dict) else []
+        if ranked_chars:
+            lines_k = ["\n### Diagnostic Morphometric & Discrete Key Characters (Morphometrics Studio)"]
+            for rc in ranked_chars[:6]:
+                lines_k.append(f"- **{rc['character_name']}** ({rc['character_type']}, score {rc['separation_score']:.2f}): {rc['summary']}")
+            key_md = key_md.rstrip() + "\n" + "\n".join(lines_k) + "\n"
         delta_paths = export_delta_multiaccess_bundle(cmat, out_dir / "delta")
         lucid_path = export_lucid_multiaccess_json(cmat, out_dir / "lucid_multiaccess.json")
         spec_exam = format_icn_specimens_examined(
@@ -241,6 +248,7 @@ def api_export_keys_and_protologue(body: MonographExportRequest) -> Dict[str, An
         docx_p = export_protologue_docx(treat, out_dir / "protologue.docx")
         return {
             "key_markdown": key_md,
+            "ranked_morph_key_characters": ranked_chars,
             "specimens_examined": spec_exam,
             "delta_paths": delta_paths,
             "lucid_json_path": lucid_path,

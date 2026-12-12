@@ -1,0 +1,69 @@
+bauplan_id: vine_liana_twiner
+display_name: Climbing Vine, Liana, and Tendril Twiner
+major_clade: angiosperm_vine
+exemplar_genera:
+  - Vitis
+  - Smilax
+  - Clematis
+  - Ipomoea
+  - Passiflora
+  - Lonicera
+  - Dioscorea
+  - Hedera
+exemplar_families:
+  - Vitaceae
+  - Smilacaceae
+  - Passifloraceae
+  - Convolvulaceae
+  - Dioscoreaceae
+vision_routing:
+  allow_cut_branch_sheets: true
+  require_basal_rosette: false
+  treat_leaflet_as_leaf_whole: true
+  use_closed_efa_primary: true
+  use_ect_primary: true
+  symmetry_mode: preserve_asymmetry
+  primary_organ_zone: adult_sun_blade
+  organ_zone_schema:
+    - adult_sun_blade
+    - juvenile_shade_blade
+    - nodal_tendril
+    - petiole_pulvinus
+  min_blade_solidity: 0.16
+  enable_root_stolon_sidecar: false
+  enable_stem_field_sidecar: false
+repro_phenophase_modality: angiosperm_flower_fruit
+micro_organ_targets:
+  - tendril
+  - stipule
+  - extrafloral_nectary
+  - seed
+  - floral_bract
+rhizosphere_depth_profile:
+  regime: deep_woody_0_100cm
+  depth_min_cm: 0
+  depth_max_cm: 100
+  soilgrids_horizons:
+    - "0-5cm"
+    - "5-15cm"
+    - "15-30cm"
+    - "30-60cm"
+    - "60-100cm"
+  trapezoidal_weights:
+    "0-5cm": 5.0
+    "5-15cm": 10.0
+    "15-30cm": 15.0
+    "30-60cm": 30.0
+    "60-100cm": 40.0
+default_bait_kits:
+  - Angiosperms353
+default_evolutionary_mode: bifurcating_sexual_msc
+default_mfa_blocks:
+  - Outline
+  - ECT
+  - Size
+  - MarginBase
+  - Reproductive
+  - Micro_Organ
+  - Bench_Anatomy
+  - Discrete_Traits

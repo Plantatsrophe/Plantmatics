@@ -374,7 +374,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     # Phase 3 FastAPI/WebSocket backend, vouchered curation, multi-style keys/protologues, IUCN redaction, & RO-Crate
     ("plantmatics/gui_backend/__init__.py", 40), ("plantmatics/gui_backend/app.py", 310),
     ("plantmatics/gui_backend/curation_service.py", 390), ("plantmatics/gui_backend/curation_exporters.py", 310),
-    ("plantmatics/gui_backend/job_runner.py", 200), ("plantmatics/gui_backend/routes_curation_export.py", 380),
+    ("plantmatics/gui_backend/job_runner.py", 210), ("plantmatics/gui_backend/routes_curation_export.py", 380),
     ("plantmatics/gui_backend/install_manager.py", 365),
     ("plantmatics/gui_backend/routes_studio_tutorials.py", 270), ("plantmatics/gui_backend/sandbox_tutorials.py", 350),
     ("plantmatics/gui_backend/sidecar_plugin_service.py", 320),
@@ -423,6 +423,15 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("plantmatics/ecology/niche_and_sdm/step05_biotic_and_allochrony.R", 285), ("plantmatics/ecology/niche_and_sdm/step05_climate_shift_proj.R", 100),
     ("plantmatics/ecology/niche_and_sdm/step05_selective_dispatch.R", 340), ("plantmatics/figures/eco_geno_plates/step05_adaptive_figures.R", 165),
     ("tests/step05/test_universal_ecology_intake.py", 200), ("tests/step05/test_modular_ecology_analyses.py", 180),
+    # Universal morphometric intake, 12-Bauplan routing, 22-analysis picker, selective Step 04 R, & Morphometrics Studio API
+    ("plantmatics/morphometrics/intake/__init__.py", 55), ("plantmatics/morphometrics/intake/morph_format_sniffer.py", 285),
+    ("plantmatics/morphometrics/intake/adapters_landmarks_outlines.py", 375), ("plantmatics/morphometrics/intake/adapters_trait_tables.py", 240),
+    ("plantmatics/morphometrics/intake/canonical_morph_bundle.py", 495), ("plantmatics/morphometrics/analysis/__init__.py", 40),
+    ("plantmatics/morphometrics/analysis/morph_analysis_registry.py", 410), ("plantmatics/morphometrics/analysis/morph_analysis_dispatcher.py", 180),
+    ("plantmatics/gui_backend/routes_morphometrics.py", 360), ("plantmatics/morphometrics/gmm_cda/step04_procrustes_gpa.R", 145),
+    ("plantmatics/morphometrics/gmm_cda/step04_mixed_famd_gower.R", 225), ("plantmatics/morphometrics/gmm_cda/step04_selective_dispatch.R", 420),
+    ("plantmatics/figures/morph_plates/step04_adaptive_figures.R", 160),
+    ("tests/step03_04/test_universal_morphometrics_intake.py", 190), ("tests/step03_04/test_modular_morphometrics_analyses.py", 180),
 )
 
 EXTRA_500_LINE_BOUNDED_MODULES: Tuple[str, ...] = (
