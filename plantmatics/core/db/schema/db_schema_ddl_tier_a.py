@@ -103,6 +103,8 @@ def _build_tier_a_schema_ddl() -> str:
         failure_details TEXT,
         verbatim_identified_by TEXT, date_identified_raw TEXT, verbatim_identification_history TEXT,
         data_source TEXT, gbif_key TEXT, image_sha256 TEXT, curation_audit_flags TEXT,
+        harvest_sources_json TEXT, gbif_download_doi TEXT, persistent_specimen_pid TEXT,
+        tdwg_range_status TEXT, countryCode TEXT,
         CHECK(decimalLatitude IS NULL OR (decimalLatitude BETWEEN -90.0 AND 90.0 AND (decimalLongitude IS NULL OR NOT (ABS(decimalLatitude) < 0.01 AND ABS(decimalLongitude) < 0.01)))),
         CHECK(decimalLongitude IS NULL OR (decimalLongitude BETWEEN -180.0 AND 180.0)),
         CHECK(doy IS NULL OR (doy BETWEEN 1.0 AND 366.0)),

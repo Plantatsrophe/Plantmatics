@@ -362,3 +362,38 @@ def discover_genus_packera_species_gbif(limit: int = 1000) -> List[str]:
     res = res_box_sp[0]
     _harv._GBIF_GENUS_SPECIES_CACHE[eff_limit] = list(res)
     return res
+
+
+def discover_genus_species_universal(target_genus: str, limit: int = 1000) -> List[str]:
+    """Dynamically collect accepted `<Genus> <epithet>` species for ANY vascular genus via GBIF Backbone."""
+    import plantmatics.harvest.intake.harvester as _harv
+
+    genus_clean = str(target_genus or "").strip().capitalize()
+    if not genus_clean:
+        return []
+    if genus_clean.lower() == "packera":
+        return discover_genus_packera_species_gbif(limit=limit)
+    backbone = _harv._call_and_normalize_gbif_backbone(genus_clean, "genus")
+    raw_key = backbone.get("usageKey") or backbone.get("genusKey") or backbone.get("key") if isinstance(backbone, dict) else None
+    if raw_key is None:
+        return []
+    try:
+        gkey = int(raw_key)
+    except (TypeError, ValueError):
+        return []
+    sp = _harv.species
+    raw_items: List[Any] = []
+    if hasattr(sp, "name_lookup"):
+        try:
+            resp = sp.name_lookup(higherTaxonKey=gkey, rank="SPECIES", status="ACCEPTED", limit=max(1, int(limit)))
+            raw_items.extend((resp.get("results", []) if isinstance(resp, dict) else resp) or [])
+        except Exception:
+            pass
+    discovered: Set[str] = set()
+    for item in raw_items:
+        if not isinstance(item, dict):
+            continue
+        cand = _extract_canonical_binomial(item.get("canonicalName") or item.get("species") or item.get("scientificName"), {genus_clean})
+        if cand:
+            discovered.add(cand)
+    return sorted(discovered)

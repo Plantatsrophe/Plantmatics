@@ -123,7 +123,7 @@ export function NewStudyModal(props: NewStudyModalProps) {
           <div className="grid-3" style={{ gap: 10 }}>
             {[
               { id: "hybrid" as const, icon: Layers, title: "Hybrid Intake", desc: "Combine online portal vouchers with local herbarium scans." },
-              { id: "online" as const, icon: CloudDownload, title: "Online Portals", desc: "Harvest digitized vouchers from GBIF, iDigBio, and SERNEC." },
+              { id: "online" as const, icon: CloudDownload, title: "Online Portals", desc: "Harvest digitized vouchers from 9 keyless global herbaria plus optional portals." },
               { id: "local" as const, icon: UploadCloud, title: "Local Scans Only", desc: "Use local TIFF/JPEG/PNG/WebP scans and spreadsheets offline." },
             ].map((opt) => {
               const Icon = opt.icon;

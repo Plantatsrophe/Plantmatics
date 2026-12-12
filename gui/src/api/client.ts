@@ -1,4 +1,11 @@
 import type {
+  CustomPortalEntry,
+  HarvestEstimateResponse,
+  HarvesterCatalogResponse,
+  HarvestSessionSummary,
+  SmartRouteResponse,
+} from "../types/harvester";
+import type {
   AppUpdateStatus,
   AuthorityRosterEntry,
   BauplanProfile,
@@ -333,6 +340,49 @@ export class PlantmaticsApiClient {
 
   saveMorphPlan(payload: Record<string, unknown>): Promise<{ plan: MorphAnalysisPlan; plan_path: string }> {
     return this.req("/api/v2/morphometrics/plan", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  getHarvesterPortals(): Promise<HarvesterCatalogResponse> {
+    return this.req("/api/v2/harvester/portals");
+  }
+
+  routeHarvesterPortals(payload: Record<string, unknown>): Promise<SmartRouteResponse> {
+    return this.req("/api/v2/harvester/route", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  saveHarvesterCredential(serviceId: string, payload: Record<string, unknown>): Promise<{ saved: boolean; status: Record<string, unknown> }> {
+    return this.req(`/api/v2/harvester/credentials/${encodeURIComponent(serviceId)}`, { method: "PUT", body: JSON.stringify(payload) });
+  }
+
+  deleteHarvesterCredential(serviceId: string): Promise<{ deleted: boolean }> {
+    return this.req(`/api/v2/harvester/credentials/${encodeURIComponent(serviceId)}`, { method: "DELETE" });
+  }
+
+  testHarvesterCredential(serviceId: string, offlineFormatCheck = false): Promise<{ ok: boolean; service_id: string; message: string }> {
+    return this.req(`/api/v2/harvester/credentials/${encodeURIComponent(serviceId)}/test`, {
+      method: "POST",
+      body: JSON.stringify({ offline_format_check: offlineFormatCheck }),
+    });
+  }
+
+  saveCustomPortal(payload: Record<string, unknown>): Promise<{ saved: boolean; portal: CustomPortalEntry; custom_portals: CustomPortalEntry[] }> {
+    return this.req("/api/v2/harvester/custom-portals", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  deleteCustomPortal(portalId: string): Promise<{ deleted: boolean; custom_portals: CustomPortalEntry[] }> {
+    return this.req(`/api/v2/harvester/custom-portals/${encodeURIComponent(portalId)}`, { method: "DELETE" });
+  }
+
+  estimateHarvest(payload: Record<string, unknown>): Promise<HarvestEstimateResponse> {
+    return this.req("/api/v2/harvester/estimate", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  runGlobalHarvest(payload: Record<string, unknown>): Promise<HarvestSessionSummary> {
+    return this.req("/api/v2/harvester/run", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  importHarvesterDropin(payload: Record<string, unknown>): Promise<{ imported_count: number; jstor_parsed: Array<{ ref: string; parsed: string[] | null }> }> {
+    return this.req("/api/v2/harvester/import-dropin", { method: "POST", body: JSON.stringify(payload) });
   }
 
   openJobWebSocket(jobId: string, onEvent: (ev: Record<string, unknown>) => void): WebSocket {

@@ -263,7 +263,12 @@ def fetch_col_powo_backbone(target_genus: str, http_get_fn: Optional[Callable[[s
 def enrich_bhl_protologues(profiles: Dict[str, Dict[str, Any]], bhl_api_key: Optional[str] = None, http_get_fn: Optional[Callable[[str], Any]] = None, max_workers: Optional[int] = None) -> None:
     """Enrich taxon profiles with Biodiversity Heritage Library protologue URLs and locus/year metadata."""
     load_dotenv_defaults()
-    eff_key = (bhl_api_key if bhl_api_key is not None else os.environ.get("BHL_API_KEY", "")).strip()
+    from plantmatics.core.security.credential_vault import get_default_vault
+    eff_key = (
+        bhl_api_key
+        if bhl_api_key is not None
+        else (get_default_vault().get_api_key("bhl") or os.environ.get("BHL_API_KEY", ""))
+    ).strip()
     if not eff_key:
         print("[INFO] BHL_API_KEY not configured; skipping BHL protologue URL enrichment.")
         return

@@ -82,7 +82,8 @@ class TestPhase3BackendCurationMonograph(unittest.TestCase):
             self.assertEqual(tokens["palette"]["dark_studio"]["bg_canvas"], "#14171A")
             self.assertEqual(tokens["palette"]["dark_studio"]["bg_reading_sheet"], "#F7F4EE")
             ws_presets = client.get("/api/v2/ui/workspace-presets", headers=hdr).json()["presets"]
-            self.assertEqual(len(ws_presets), 9)
+            self.assertEqual(len(ws_presets), 10)
+            self.assertIn("voucher_harvester", {p["preset_id"] for p in ws_presets})
             self.assertIn("morphometrics_studio", {p["preset_id"] for p in ws_presets})
             self.assertIn("ecology_studio", {p["preset_id"] for p in ws_presets})
             self.assertIn("genomics_studio", {p["preset_id"] for p in ws_presets})

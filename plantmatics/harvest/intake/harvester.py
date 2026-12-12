@@ -213,7 +213,10 @@ class VoucherHarvester:
         self.expand_synonyms = bool(expand_synonyms)
         self.cfg_synonyms = cfg_synonyms if cfg_synonyms is not None else dict(_DEFAULT_CONFIG.taxa.synonyms or {})
 
-        explicit_genus_only = len(raw_input_taxa) == 1 and raw_input_taxa[0].lower() == "packera"
+        self.target_genus = resolve_target_genus(
+            explicit_genus=(raw_input_taxa[0].split()[0] if raw_input_taxa else None)
+        )
+        explicit_genus_only = len(raw_input_taxa) == 1 and " " not in raw_input_taxa[0] and raw_input_taxa[0].isalpha()
         scope, eff_excl_west, eff_countries = resolve_geographic_scope_settings(
             geographic_scope=geographic_scope, exclude_western=exclude_western,
             include_western=include_western, countries=countries,
@@ -234,7 +237,7 @@ class VoucherHarvester:
                 )
         elif explicit_genus_only:
             self.is_genus_wide = True
-            base_taxa = ["Packera"]
+            base_taxa = [raw_input_taxa[0]]
         else:
             self.is_genus_wide = False
             base_taxa = raw_input_taxa
@@ -325,6 +328,37 @@ class VoucherHarvester:
     def harvest(self) -> pd.DataFrame:
         """Harvests and normalizes Darwin Core occurrence records across configured taxa."""
         return execute_gbif_harvest_loop(self)
+
+    def harvest_global_portals(
+        self,
+        *,
+        portals: Optional[List[str]] = None,
+        dwca_paths: Optional[List[Path]] = None,
+        iiif_manifest_urls: Optional[List[str]] = None,
+        jstor_refs: Optional[List[str]] = None,
+        request_gbif_doi: bool = False,
+    ) -> Dict[str, Any]:
+        """Run universal multi-portal global harvest across keyless and configured optional herbaria."""
+        from plantmatics.harvest.connectors.connector_base import HarvestQuery
+        from plantmatics.harvest.connectors.multi_portal_orchestrator import run_global_voucher_harvest
+
+        hq = HarvestQuery(
+            taxa=list(self.taxa),
+            target_genus=self.target_genus,
+            geographic_scope=self.geographic_scope,
+            countries=list(self.countries or ()),
+            max_records_per_taxon=self.max_records_per_taxon,
+            request_gbif_doi=request_gbif_doi,
+        )
+        return run_global_voucher_harvest(
+            hq,
+            portals=portals,
+            dwca_paths=dwca_paths or (),
+            iiif_manifest_urls=iiif_manifest_urls or (),
+            jstor_refs=jstor_refs or (),
+            expand_synonyms=self.expand_synonyms,
+            workspace_root=self.workspace_dir,
+        )
 
     def download_and_validate_media(self, df: pd.DataFrame) -> Tuple[pd.DataFrame, Dict[str, Any]]:
         """Asynchronously downloads voucher specimen sheets, rescuing failed primaries via duplicate fallbacks."""

@@ -180,6 +180,13 @@ def evaluate_coordinate_centroid_quarantine(
         if haversine_distance_m(lat_f, lon_f, ilat, ilon) <= float(inst_radius_m):
             return True, "herbarium_institution_rooftop"
 
+    from plantmatics.harvest.spatial.step01_index_herbariorum import GLOBAL_HERBARIUM_SEED
+    for h_rec in GLOBAL_HERBARIUM_SEED.values():
+        ilat, ilon = h_rec.get("lat"), h_rec.get("lon")
+        if ilat is not None and ilon is not None and abs(lat_f - ilat) <= 0.05 and abs(lon_f - ilon) <= 0.05:
+            if haversine_distance_m(lat_f, lon_f, float(ilat), float(ilon)) <= float(inst_radius_m):
+                return True, "herbarium_institution_rooftop"
+
     unc_val = _parse_optional_finite_float(uncertainty_m)
     admin_only_loc = bool(loc_str) and locality_only_county_or_state(loc_str, county, state_prov)
     unc_ok = (unc_val is None) or (unc_val >= 1000.0) or admin_only_loc

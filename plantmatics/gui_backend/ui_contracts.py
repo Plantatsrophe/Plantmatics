@@ -76,6 +76,12 @@ WORKSPACE_PRESETS: List[Dict[str, Any]] = [
         "panes": ["goal_recipe_ribbon", "pipeline_stage_flow", "stage_settings_drawer", "guardrail_banner"],
     },
     {
+        "preset_id": "voucher_harvester",
+        "title": "Global Voucher Harvester",
+        "description": "Multi-portal global digital herbarium acquisition across keyless and optional free-key networks with 4-layer deduplication.",
+        "panes": ["global_portal_matrix", "geo_quality_dedup_panel", "harvest_live_queue_preview"],
+    },
+    {
         "preset_id": "specimen_bench_3col",
         "title": "Specimen Bench (3-Column Lightbox)",
         "description": "Filterable voucher filmstrip, dark-room OpenSeadragon canvas, and Evidence Inspector.",

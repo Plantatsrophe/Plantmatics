@@ -233,7 +233,8 @@ def _query_one_backbone(
         entries = payload.get("result") if isinstance(payload, Mapping) else (payload if isinstance(payload, list) else [])
         return _parse_col_dataset_entries(entries or [], target_genus, "wcvp_powo")
     if source == "tropicos":
-        key = str(tropicos_api_key or os.environ.get("TROPICOS_API_KEY", "")).strip()
+        from plantmatics.core.security.credential_vault import get_default_vault
+        key = str(tropicos_api_key or get_default_vault().get_api_key("tropicos") or os.environ.get("TROPICOS_API_KEY", "")).strip()
         if not key and http_get_fn is None:
             return {}
         url = f"{TROPICOS_SEARCH_URL}?name={q_gen}&type=wildcard&format=json&apikey={_uparse.quote(key or 'MOCK')}"

@@ -41,6 +41,7 @@ export function buildStudioPaletteCommands(args: CommandBuilderArgs): PaletteCom
     { id: "new-study", group: "Studies", label: "Create New Vascular Plant Study", run: args.openNewStudy },
     { id: "ws-welcome", group: "Workspace", label: "Open Welcome Hub", run: () => args.setWorkspace("welcome_hub") },
     { id: "ws-composer", group: "Workspace", label: "Open Analysis Composer", run: () => args.setWorkspace("composer") },
+    { id: "ws-harvester", group: "Workspace", label: "Open Global Voucher Harvester (9 Keyless + Optional Portals)", run: () => args.setWorkspace("voucher_harvester") },
     { id: "ws-bench", group: "Workspace", label: "Open Specimen Bench", run: () => args.setWorkspace("specimen_bench_3col") },
     { id: "ws-morph", group: "Workspace", label: "Open Morphometrics Studio (12 Habits, Landmarks & 22 Analyses)", run: () => args.setWorkspace("morphometrics_studio") },
     { id: "ws-ecology", group: "Workspace", label: "Open Ecology Studio (Layers, Hygiene & 20 Analyses)", run: () => args.setWorkspace("ecology_studio") },

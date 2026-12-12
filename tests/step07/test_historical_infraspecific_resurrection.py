@@ -50,7 +50,7 @@ class TestHistoricalInfraspecificRegistryAndParser(unittest.TestCase):
             try:
                 v_cols = [r[1] for r in conn.execute("PRAGMA table_info(vouchers);").fetchall()]
                 self.assertEqual(tuple(v_cols), tuple(_CANONICAL_VOUCHERS_COLS))
-                self.assertEqual(len(v_cols), 54)
+                self.assertEqual(len(v_cols), 59)
                 u_ver = conn.execute("PRAGMA user_version;").fetchone()[0]
                 self.assertEqual(u_ver, PLANTMATICS_SCHEMA_USER_VERSION)
 

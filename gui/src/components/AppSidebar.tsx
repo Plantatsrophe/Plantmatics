@@ -1,5 +1,6 @@
 import {
   BookOpen,
+  CloudDownload,
   Cpu,
   Dna,
   DownloadCloud,
@@ -58,6 +59,7 @@ export function AppSidebar(props: AppSidebarProps) {
     {
       heading: "Evidence Labs",
       items: [
+        { id: "voucher_harvester", label: tr(props.locale, "navHarvester"), icon: CloudDownload },
         { id: "specimen_bench_3col", label: tr(props.locale, "navBench"), icon: Microscope, badge: props.misidCount },
         { id: "morphometrics_studio", label: tr(props.locale, "navMorphometrics"), icon: Ruler },
         { id: "ecology_studio", label: tr(props.locale, "navEcology"), icon: Globe2 },

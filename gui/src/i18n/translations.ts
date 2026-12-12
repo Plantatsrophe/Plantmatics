@@ -5,6 +5,7 @@ export type TranslationKey =
   | "navWelcome"
   | "navWizard"
   | "navComposer"
+  | "navHarvester"
   | "navBench"
   | "navMorphometrics"
   | "navEcology"
@@ -51,6 +52,7 @@ export const TRANSLATIONS: Record<LocaleCode, Record<TranslationKey, string>> = 
     navWelcome: "Welcome Hub",
     navWizard: "Authority Wizard",
     navComposer: "Composer",
+    navHarvester: "Voucher Harvester",
     navBench: "Specimen Bench",
     navMorphometrics: "Morphometrics Studio",
     navEcology: "Ecology Studio",
@@ -96,6 +98,7 @@ export const TRANSLATIONS: Record<LocaleCode, Record<TranslationKey, string>> = 
     navWelcome: "Inicio",
     navWizard: "Asistente Taxonómico",
     navComposer: "Compositor",
+    navHarvester: "Cosechador Global",
     navBench: "Mesa de Especímenes",
     navMorphometrics: "Estudio Morfométrico",
     navEcology: "Estudio Ecológico",
@@ -141,6 +144,7 @@ export const TRANSLATIONS: Record<LocaleCode, Record<TranslationKey, string>> = 
     navWelcome: "Início",
     navWizard: "Assistente de Autoridade",
     navComposer: "Compositor",
+    navHarvester: "Coletor Global",
     navBench: "Bancada de Espécimes",
     navMorphometrics: "Estúdio Morfométrico",
     navEcology: "Estúdio Ecológico",
@@ -186,6 +190,7 @@ export const TRANSLATIONS: Record<LocaleCode, Record<TranslationKey, string>> = 
     navWelcome: "Accueil",
     navWizard: "Assistant d'Autorité",
     navComposer: "Compositeur",
+    navHarvester: "Moissonneur Global",
     navBench: "Banc de Spécimens",
     navMorphometrics: "Studio Morphométrie",
     navEcology: "Studio Écologie",

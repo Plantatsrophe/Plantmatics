@@ -25,7 +25,9 @@ _CANONICAL_VOUCHERS_COLS: Tuple[str, ...] = (
     "pixels_per_mm", "is_calibrated_mm", "qc_status", "failure_reason",
     "failure_details", "verbatim_identified_by", "date_identified_raw",
     "verbatim_identification_history", "data_source", "gbif_key",
-    "image_sha256", "curation_audit_flags",
+    "image_sha256", "curation_audit_flags", "harvest_sources_json",
+    "gbif_download_doi", "persistent_specimen_pid", "tdwg_range_status",
+    "countryCode",
 )
 
 _CANONICAL_CURATION_TRIAGE_COLS: Tuple[str, ...] = (
@@ -76,7 +78,9 @@ CREATE TABLE _vouchers_v20261127 (
     failure_reason TEXT, failure_details TEXT,
     verbatim_identified_by TEXT, date_identified_raw TEXT,
     verbatim_identification_history TEXT, data_source TEXT, gbif_key TEXT,
-    image_sha256 TEXT, curation_audit_flags TEXT,
+    image_sha256 TEXT, curation_audit_flags TEXT, harvest_sources_json TEXT,
+    gbif_download_doi TEXT, persistent_specimen_pid TEXT, tdwg_range_status TEXT,
+    countryCode TEXT,
     CHECK(decimalLatitude IS NULL OR (decimalLatitude BETWEEN -90.0 AND 90.0 AND (decimalLongitude IS NULL OR NOT (ABS(decimalLatitude) < 0.01 AND ABS(decimalLongitude) < 0.01)))),
     CHECK(decimalLongitude IS NULL OR (decimalLongitude BETWEEN -180.0 AND 180.0)),
     CHECK(doy IS NULL OR (doy BETWEEN 1.0 AND 366.0)),

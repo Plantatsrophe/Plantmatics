@@ -32,6 +32,11 @@ _VOUCHERS_MIGRATION_COLUMNS: Tuple[Tuple[str, str], ...] = (
     ("gbif_key", "TEXT"),
     ("image_sha256", "TEXT"),
     ("curation_audit_flags", "TEXT"),
+    ("harvest_sources_json", "TEXT"),
+    ("gbif_download_doi", "TEXT"),
+    ("persistent_specimen_pid", "TEXT"),
+    ("tdwg_range_status", "TEXT"),
+    ("countryCode", "TEXT"),
 )
 
 _DYNAMIC_TABLE_MIGRATION_SPECS: Dict[str, Tuple[Tuple[str, str], ...]] = {

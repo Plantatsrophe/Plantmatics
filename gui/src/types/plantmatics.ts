@@ -3,6 +3,7 @@ export type LocaleCode = "en" | "es" | "pt" | "fr";
 export type WorkspaceId =
   | "welcome_hub"
   | "composer"
+  | "voucher_harvester"
   | "specimen_bench_3col"
   | "morphometrics_studio"
   | "ecology_studio"
@@ -11,7 +12,7 @@ export type WorkspaceId =
   | "publication_studio"
   | "sidecar_studio";
 
-export type SettingsTabId = "appearance" | "project" | "analysis" | "curator" | "compute" | "updates";
+export type SettingsTabId = "appearance" | "project" | "connections" | "analysis" | "curator" | "compute" | "updates";
 
 export interface CuratorProfile {
   curatorName: string;
@@ -486,4 +487,5 @@ export interface GenomicsCatalogResponse {
 }
 
 export * from "./ecology";
+export * from "./harvester";
 export * from "./morphometrics";

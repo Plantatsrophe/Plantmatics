@@ -9,7 +9,7 @@ import { useInstallManager } from "./hooks/useInstallManager";
 import { type StudySummary, useSessionPersistence } from "./hooks/useSessionPersistence";
 import { usePipelineRunner, useStudioUndoAndProjects } from "./hooks/useStudioState";
 import { applyLocalVoucherMutation, buildStudioPaletteCommands } from "./utils/commands";
-import type { BauplanProfile, CommunityPlugin, EcologySessionResponse, GenomicsSessionResponse, GoalRecipe, MorphSessionResponse, SandboxVoucher, SettingsTabId, TutorialCohort, TutorialSummary, WorkspaceId } from "./types/plantmatics";
+import type { BauplanProfile, CommunityPlugin, EcologySessionResponse, GenomicsSessionResponse, GoalRecipe, HarvestSessionSummary, MorphSessionResponse, SandboxVoucher, SettingsTabId, TutorialCohort, TutorialSummary, WorkspaceId } from "./types/plantmatics";
 import { AnalysisComposer } from "./workspaces/AnalysisComposer";
 import { EcologyStudioWorkspace } from "./workspaces/EcologyStudioWorkspace";
 import { GenomicsStudioWorkspace } from "./workspaces/GenomicsStudioWorkspace";
@@ -18,6 +18,7 @@ import { PublicationStudio } from "./workspaces/PublicationStudio";
 import { SidecarPluginStudio } from "./workspaces/SidecarPluginStudio";
 import { SpecimenBench } from "./workspaces/SpecimenBench";
 import { TriageMapsWorkspace } from "./workspaces/TriageMapsWorkspace";
+import { VoucherHarvesterWorkspace } from "./workspaces/VoucherHarvesterWorkspace";
 import { WelcomeHub } from "./workspaces/WelcomeHub";
 
 export function App() {
@@ -29,6 +30,7 @@ export function App() {
   const [modals, setModals] = useState({ settings: false, settingsTab: "appearance" as SettingsTabId, newStudy: false, history: false, shortcuts: false, downloads: false, palette: false });
   const [toast, setToast] = useState<{ msg: string; undoable?: boolean } | null>(null);
   const [backendHealthy, setBackendHealthy] = useState(false);
+  const [harvesterSession, setHarvesterSession] = useState<HarvestSessionSummary | null>(null);
   const [morphSession, setMorphSession] = useState<MorphSessionResponse | null>(null);
   const [ecologySession, setEcologySession] = useState<EcologySessionResponse | null>(null);
   const [genomicsSession, setGenomicsSession] = useState<GenomicsSessionResponse | null>(null);
@@ -341,6 +343,7 @@ export function App() {
               voucherCount={vouchers.length}
               misidCount={misidCount}
               computeRevision={computeRev}
+              harvesterSummary={harvesterSession ? { portalsCount: harvesterSession.selected_portals.length, uniqueVouchers: harvesterSession.n_unique_vouchers, doi: harvesterSession.gbif_download_doi } : null}
               morphSummary={morphSession ? { filesCount: morphSession.profile.files.length, selectedCount: morphSession.plan.n_selected, totalCount: morphSession.plan.n_total, tierLabel: morphSession.plan.step07_morph_tier_label } : null}
               ecologySummary={ecologySession ? { filesCount: ecologySession.profile.files.length, selectedCount: ecologySession.plan.n_selected, totalCount: ecologySession.plan.n_total, tierLabel: ecologySession.plan.step07_eco_tier_label } : null}
               genomicsSummary={genomicsSession ? { filesCount: genomicsSession.profile.files.length, selectedCount: genomicsSession.plan.n_selected, totalCount: genomicsSession.plan.n_total, tierLabel: genomicsSession.plan.step07_genomic_tier_label } : null}
@@ -357,23 +360,12 @@ export function App() {
             />
           )}
 
+          {workspace === "voucher_harvester" && (
+            <VoucherHarvesterWorkspace activeGenus={activeGenus} activeBauplanId={activeBauplanId} onSessionChange={setHarvesterSession} onNavigateWorkspace={setWorkspace} onOpenPortalSettings={() => openSettingsAt("connections")} onToast={showToast} />
+          )}
+
           {workspace === "specimen_bench_3col" && (
-            <SpecimenBench
-              vouchers={vouchers}
-              activeGenus={activeGenus}
-              curator={curator}
-              selectedCatalog={selectedCatalog}
-              verifiedCatalogs={verifiedCatalogs}
-              autoAdvance={autoAdvance}
-              locale={locale}
-              onSelectCatalog={setSelectedCatalog}
-              onToggleAutoAdvance={() => setSession((p) => ({ ...p, autoAdvance: !p.autoAdvance }))}
-              onOpenHistory={() => setModals((m) => ({ ...m, history: true }))}
-              onPrintSlip={handlePrintSlip}
-              onCuratorialAction={handleCuratorialAction}
-              onJumpToPlot={() => setWorkspace("triage_maps")}
-              onOpenCuratorSettings={() => openSettingsAt("curator")}
-            />
+            <SpecimenBench vouchers={vouchers} activeGenus={activeGenus} curator={curator} selectedCatalog={selectedCatalog} verifiedCatalogs={verifiedCatalogs} autoAdvance={autoAdvance} locale={locale} onSelectCatalog={setSelectedCatalog} onToggleAutoAdvance={() => setSession((p) => ({ ...p, autoAdvance: !p.autoAdvance }))} onOpenHistory={() => setModals((m) => ({ ...m, history: true }))} onPrintSlip={handlePrintSlip} onCuratorialAction={handleCuratorialAction} onJumpToPlot={() => setWorkspace("triage_maps")} onOpenCuratorSettings={() => openSettingsAt("curator")} />
           )}
 
           {workspace === "morphometrics_studio" && (

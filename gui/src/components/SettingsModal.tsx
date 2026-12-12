@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   Cpu,
   Globe,
+  KeyRound,
   Lock,
   Palette,
   RefreshCw,
@@ -14,6 +15,7 @@ import {
 import { apiClient } from "../api/client";
 import { ModalShell } from "./ModalShell";
 import { SettingsComputeTab } from "./SettingsComputeTab";
+import { SettingsConnectionsTab } from "./SettingsConnectionsTab";
 import { SettingsUpdatesTab } from "./SettingsUpdatesTab";
 import type {
   AppUpdateStatus,
@@ -93,6 +95,7 @@ export function SettingsModal(props: SettingsModalProps) {
   const tabs: Array<{ id: SettingsTabId; label: string; icon: typeof Palette; hasBadge?: boolean }> = [
     { id: "appearance", label: "Appearance & Language", icon: Palette },
     { id: "project", label: "Project & Authority", icon: UserCheck },
+    { id: "connections", label: "Portals & API Keys", icon: KeyRound },
     { id: "analysis", label: "Analysis & Guardrails", icon: Sliders },
     { id: "curator", label: "Curator & Vault", icon: Lock },
     { id: "compute", label: "Compute & HPC", icon: Cpu },
@@ -257,6 +260,10 @@ export function SettingsModal(props: SettingsModalProps) {
                   </table>
                 )}
               </>
+            )}
+
+            {tab === "connections" && (
+              <SettingsConnectionsTab onToast={props.onToast} />
             )}
 
             {tab === "analysis" && (

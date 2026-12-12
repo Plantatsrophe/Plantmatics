@@ -432,6 +432,16 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("plantmatics/morphometrics/gmm_cda/step04_mixed_famd_gower.R", 225), ("plantmatics/morphometrics/gmm_cda/step04_selective_dispatch.R", 420),
     ("plantmatics/figures/morph_plates/step04_adaptive_figures.R", 160),
     ("tests/step03_04/test_universal_morphometrics_intake.py", 190), ("tests/step03_04/test_modular_morphometrics_analyses.py", 180),
+    # Global digital herbarium harvester, encrypted API key vault, 4-layer dedup, & Harvester Studio API
+    ("plantmatics/core/security/__init__.py", 35), ("plantmatics/core/security/credential_vault.py", 460),
+    ("plantmatics/harvest/connectors/__init__.py", 35), ("plantmatics/harvest/connectors/portal_registry.py", 495),
+    ("plantmatics/harvest/connectors/connector_base.py", 240), ("plantmatics/harvest/connectors/connector_global_keyless.py", 490),
+    ("plantmatics/harvest/connectors/connector_regional_keyless.py", 470), ("plantmatics/harvest/connectors/connector_keyed_optional.py", 240),
+    ("plantmatics/harvest/connectors/connector_dwca_iiif.py", 390), ("plantmatics/harvest/connectors/multi_portal_orchestrator.py", 340),
+    ("plantmatics/harvest/spatial/step01_index_herbariorum.py", 210), ("plantmatics/harvest/spatial/step01_global_geo_scope.py", 190),
+    ("plantmatics/harvest/curation/step01_cross_portal_dedup.py", 240), ("plantmatics/harvest/intake/step01_global_media_resolver.py", 110),
+    ("plantmatics/gui_backend/routes_harvester.py", 430),
+    ("tests/step01/test_global_harvester_connectors_and_dedup.py", 220), ("tests/step01/test_credential_vault_and_harvester_api.py", 180),
 )
 
 EXTRA_500_LINE_BOUNDED_MODULES: Tuple[str, ...] = (

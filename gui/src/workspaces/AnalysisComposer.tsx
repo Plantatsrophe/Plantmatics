@@ -25,6 +25,7 @@ interface AnalysisComposerProps {
   voucherCount: number;
   misidCount: number;
   computeRevision?: number;
+  harvesterSummary?: { portalsCount: number; uniqueVouchers: number; doi?: string } | null;
   morphSummary?: { filesCount: number; selectedCount: number; totalCount: number; tierLabel: string } | null;
   ecologySummary?: { filesCount: number; selectedCount: number; totalCount: number; tierLabel: string } | null;
   genomicsSummary?: { filesCount: number; selectedCount: number; totalCount: number; tierLabel: string } | null;
@@ -46,7 +47,7 @@ interface StageSpec {
 }
 
 const STAGE_MAP: Record<string, StageSpec> = {
-  harvest: { id: "harvest", step: "01", title: "Vouchered Harvest", desc: "GBIF, SERNEC, WCVP/Ferns/Tropicos, & local sheets" },
+  harvest: { id: "harvest", step: "01", title: "Global Voucher Harvest", desc: "GBIF, iDigBio, AVH, Symbiota, Naturalis, DiSSCo, JACQ & local sheets" },
   vision: { id: "vision", step: "02", title: "Sheet & Micro Vision", desc: "LeafMachine3 ONNX + dissecting-scope micro organs" },
   morphometrics: { id: "morphometrics", step: "03-04", title: "Morphometrics & MFA", desc: "EFA + ECT + Bench MFA + OOF CDA" },
   ecology: { id: "ecology", step: "05", title: "Rhizosphere & Phenology", desc: "Global COGs, 0 to 200 cm soils, & circular phenology" },
@@ -179,7 +180,13 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
           </div>
         )}
 
-        {(stageId === "harvest" || stageId === "vision" || stageId === "synthesis") && (
+        {stageId === "harvest" && (
+          <button type="button" className="btn btn-primary" style={{ padding: "4px 8px", fontSize: 11 }} data-testid="composer-open-harvester-btn" onClick={() => props.onNavigateWorkspace("voucher_harvester")}>
+            Open Global Voucher Harvester (Portals, IIIF & API Keys)
+          </button>
+        )}
+
+        {(stageId === "vision" || stageId === "synthesis") && (
           <div className="muted" style={{ fontSize: 11.5 }}>
             Configured automatically from your active Bauplan ({formatBauplanLabel(props.activeBauplanId)}). Use global Settings for authority rosters or custom thresholds.
           </div>
@@ -244,25 +251,24 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
         </div>
         <div style={{ fontWeight: 650, fontSize: 13.5 }}>{st.title}</div>
         <div className="muted" style={{ fontSize: 11.5 }}>{st.desc}</div>
+        {st.id === "harvest" && (
+          <button type="button" className="btn btn-ghost" data-testid="composer-harvester-summary-pill" style={{ padding: "3px 7px", fontSize: 11, justifySelf: "start", color: "var(--accent-botanical)" }} onClick={() => props.onNavigateWorkspace("voucher_harvester")}>
+            {props.harvesterSummary ? `${props.harvesterSummary.portalsCount} portals · ${props.harvesterSummary.uniqueVouchers} unique vouchers` : "Select global portals, IIIF & keys ->"}
+          </button>
+        )}
         {st.id === "morphometrics" && (
           <button type="button" className="btn btn-ghost" data-testid="composer-morph-summary-pill" style={{ padding: "3px 7px", fontSize: 11, justifySelf: "start", color: "var(--accent-botanical)" }} onClick={() => props.onNavigateWorkspace("morphometrics_studio")}>
-            {props.morphSummary
-              ? `${props.morphSummary.filesCount} sources · ${props.morphSummary.selectedCount}/${props.morphSummary.totalCount} analyses`
-              : "Configure habit, landmarks & pick analyses ->"}
+            {props.morphSummary ? `${props.morphSummary.filesCount} sources · ${props.morphSummary.selectedCount}/${props.morphSummary.totalCount} analyses` : "Configure habit, landmarks & pick analyses ->"}
           </button>
         )}
         {st.id === "ecology" && (
           <button type="button" className="btn btn-ghost" data-testid="composer-ecology-summary-pill" style={{ padding: "3px 7px", fontSize: 11, justifySelf: "start", color: "var(--accent-botanical)" }} onClick={() => props.onNavigateWorkspace("ecology_studio")}>
-            {props.ecologySummary
-              ? `${props.ecologySummary.filesCount} layers · ${props.ecologySummary.selectedCount}/${props.ecologySummary.totalCount} analyses`
-              : "Configure layers & pick analyses ->"}
+            {props.ecologySummary ? `${props.ecologySummary.filesCount} layers · ${props.ecologySummary.selectedCount}/${props.ecologySummary.totalCount} analyses` : "Configure layers & pick analyses ->"}
           </button>
         )}
         {st.id === "genomics" && (
           <button type="button" className="btn btn-ghost" data-testid="composer-genomics-summary-pill" style={{ padding: "3px 7px", fontSize: 11, justifySelf: "start", color: "var(--accent-botanical)" }} onClick={() => props.onNavigateWorkspace("genomics_studio")}>
-            {props.genomicsSummary
-              ? `${props.genomicsSummary.filesCount} files · ${props.genomicsSummary.selectedCount}/${props.genomicsSummary.totalCount} analyses`
-              : "Configure files & pick analyses ->"}
+            {props.genomicsSummary ? `${props.genomicsSummary.filesCount} files · ${props.genomicsSummary.selectedCount}/${props.genomicsSummary.totalCount} analyses` : "Configure files & pick analyses ->"}
           </button>
         )}
         {renderStagePopover(st.id)}

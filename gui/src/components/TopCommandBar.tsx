@@ -20,6 +20,7 @@ export function TopCommandBar(props: TopCommandBarProps) {
   const titleMap: Record<WorkspaceId, string> = {
     welcome_hub: tr(props.locale, "navWelcome"),
     composer: tr(props.locale, "navComposer"),
+    voucher_harvester: tr(props.locale, "navHarvester"),
     specimen_bench_3col: tr(props.locale, "navBench"),
     morphometrics_studio: tr(props.locale, "navMorphometrics"),
     ecology_studio: tr(props.locale, "navEcology"),

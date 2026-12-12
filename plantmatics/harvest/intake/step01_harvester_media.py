@@ -26,33 +26,12 @@ if TYPE_CHECKING:
     import aiohttp
 
 
+from plantmatics.harvest.intake.step01_global_media_resolver import optimize_global_herbarium_image_url
+
+
 def optimize_herbarium_image_url(url: str) -> str:
-    """Transforms provider-specific URLs to request full-resolution original scans."""
-    if not url or not isinstance(url, str):
-        return ""
-
-    optimized = url.strip()
-
-    # NYBG Sweetgum: plain HTTP drops port-80 connections while HTTPS serves full archival scans
-    if optimized.lower().startswith("http://sweetgum.nybg.org/"):
-        optimized = "https://" + optimized[7:]
-
-    # Smithsonian NMNH: strip dimension clamp (e.g. &h=2000)
-    if "collections.nmnh.si.edu/media/" in optimized:
-        optimized = re.sub(r"[?&][hw]=\d+", "", optimized)
-        if "?" not in optimized and "&" in optimized:
-            optimized = optimized.replace("&", "?", 1)
-
-    # Symbiota / SERNEC / SEINet / CCH portals: replace web/thumbnail with orig/large
-    if any(k in optimized.lower() for k in ["symbiota", "sernec", "seinet", "cch2", "swbiodiversity"]):
-        optimized = re.sub(r"/(?:web|tn|thumbnails?)/", "/orig/", optimized, flags=re.IGNORECASE)
-        optimized = re.sub(r"_(?:tn|web|sm)\.(jpe?g|png)", r"_lg.\1", optimized, flags=re.IGNORECASE)
-
-    # IIIF endpoints: replace constrained dimensions with /full/max/
-    if "/full/!" in optimized or "/full/pct:" in optimized or re.search(r"/full/\d+,\d*/", optimized):
-        optimized = re.sub(r"/full/(?:!?\d+,\d*|pct:\d+)/", "/full/max/", optimized)
-
-    return optimized
+    """Transforms provider-specific URLs worldwide to request full-resolution original scans."""
+    return optimize_global_herbarium_image_url(url)
 
 
 def extract_high_res_image_url(media_list: Optional[List[Dict[str, Any]]]) -> Optional[str]:
@@ -243,7 +222,7 @@ async def download_single_image(
         if session is None:
             req = _harv.urllib.request.Request(
                 image_url,
-                headers={"User-Agent": "PackeraResearchBot/1.0 (UNC Chapel Hill Herbarium)"},
+                headers={"User-Agent": "PlantmaticsHarvester/2.0 (Universal Botanical Voucher Engine)"},
             )
 
             def _fetch_urllib() -> Tuple[int, str, bytes]:
@@ -342,7 +321,7 @@ async def download_all_voucher_images(
     semaphore = asyncio.Semaphore(eff_conc)
     encode_semaphore = asyncio.Semaphore(resolve_max_workers(default=16, cap=16))
     headers = {
-        "User-Agent": "PackeraResearchBot/1.0 (UNC Chapel Hill Herbarium; Evolutionary Morphometrics Lab)"
+        "User-Agent": "PlantmaticsHarvester/2.0 (Universal Botanical Voucher Engine; Evolutionary Morphometrics)"
     }
     total_records = len(records_to_download)
     stats = {"success": 0, "skipped": 0, "failed": 0, "total": total_records}
