@@ -1,4 +1,4 @@
-import { CheckCircle2, Download, Pause, Play, ShieldCheck, X } from "lucide-react";
+import { CheckCircle2, Download, PackagePlus, Pause, Play, ShieldCheck, X } from "lucide-react";
 import type { DownloadAsset, PipelineProgressState } from "../types/plantmatics";
 
 interface DownloadsCenterModalProps {
@@ -7,6 +7,7 @@ interface DownloadsCenterModalProps {
   pipelineProgress: PipelineProgressState;
   onStartDownload: (asset: DownloadAsset) => Promise<void>;
   onPauseDownload: (assetId: string) => Promise<void>;
+  onOpenInstallWizard: () => void;
   onClose: () => void;
 }
 
@@ -32,9 +33,22 @@ export function DownloadsCenterModal(props: DownloadsCenterModalProps) {
               Resumable SHA-256 verified ONNX checkpoints, regional data packs, and analysis progress
             </div>
           </div>
-          <button type="button" className="icon-btn" data-testid="close-downloads-btn" aria-label="Close Downloads" onClick={props.onClose}>
-            <X size={16} />
-          </button>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <button
+              type="button"
+              className="btn"
+              data-testid="downloads-open-wizard-btn"
+              onClick={() => {
+                props.onClose();
+                props.onOpenInstallWizard();
+              }}
+            >
+              <PackagePlus size={14} /> Install Wizard
+            </button>
+            <button type="button" className="icon-btn" data-testid="close-downloads-btn" aria-label="Close Downloads" onClick={props.onClose}>
+              <X size={16} />
+            </button>
+          </div>
         </div>
 
         {(props.pipelineProgress.active || props.pipelineProgress.completed) && (

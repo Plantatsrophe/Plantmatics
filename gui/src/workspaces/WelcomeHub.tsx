@@ -1,15 +1,17 @@
 import { useState } from "react";
-import { ArrowRight, CheckCircle2, DownloadCloud, GraduationCap, Settings, Sparkles } from "lucide-react";
+import { ArrowRight, CheckCircle2, DownloadCloud, GraduationCap, PackagePlus, Settings, Sparkles } from "lucide-react";
 import { tr } from "../i18n/translations";
-import type { GoalRecipe, LocaleCode, TutorialSummary } from "../types/plantmatics";
+import type { GoalRecipe, InstallStatusResponse, LocaleCode, TutorialSummary } from "../types/plantmatics";
 
 interface WelcomeHubProps {
   locale: LocaleCode;
   tutorials: TutorialSummary[];
   recipes: GoalRecipe[];
   completedTutorials: string[];
+  installStatus: InstallStatusResponse | null;
   onStartTutorial: (tutorialId: string) => Promise<void>;
   onSelectRecipe: (recipe: GoalRecipe) => void;
+  onOpenInstallWizard: () => void;
   onOpenDownloads: () => void;
   onOpenSettings: () => void;
 }
@@ -47,9 +49,15 @@ export function WelcomeHub(props: WelcomeHubProps) {
               {tr(props.locale, "welcomeSub")}
             </p>
           </div>
-          <div style={{ display: "flex", gap: 10 }}>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            <button type="button" className="btn" data-testid="welcome-install-wizard-btn" onClick={props.onOpenInstallWizard}>
+              <PackagePlus size={15} />
+              {props.installStatus
+                ? `Model Installer (${props.installStatus.installed_count}/${props.installStatus.total_count})`
+                : "Model Installer"}
+            </button>
             <button type="button" className="btn" data-testid="welcome-downloads-btn" onClick={props.onOpenDownloads}>
-              <DownloadCloud size={15} /> Models & Data Packs
+              <DownloadCloud size={15} /> Downloads
             </button>
             <button type="button" className="btn btn-primary" data-testid="welcome-settings-btn" onClick={props.onOpenSettings}>
               <Settings size={15} /> Project Setup

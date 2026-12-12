@@ -4,6 +4,7 @@ import {
   Globe,
   Link2,
   Lock,
+  PackagePlus,
   Palette,
   ShieldAlert,
   ShieldCheck,
@@ -41,6 +42,7 @@ interface SettingsModalProps {
   onChangeCustomAlpha: (val: string) => void;
   onChangeBenchCsv: (val: string) => void;
   onTestLeakageGuardrail: () => Promise<string>;
+  onOpenInstallWizard: () => void;
   onConnectionTested: (ok: boolean) => void;
   onToast: (msg: string) => void;
 }
@@ -362,9 +364,20 @@ export function SettingsModal(props: SettingsModalProps) {
                   <span className="muted">Session Bearer Token (optional for remote HPC)</span>
                   <input className="input-ctrl" type="password" value={sshToken} onChange={(e) => setSshToken(e.target.value)} />
                 </label>
-                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                   <button type="button" className="btn btn-primary" onClick={() => void verifyConnection()}>
                     <Link2 size={14} /> Verify Compute Connection
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    data-testid="settings-open-wizard-btn"
+                    onClick={() => {
+                      props.onClose();
+                      props.onOpenInstallWizard();
+                    }}
+                  >
+                    <PackagePlus size={14} /> Re-run Model & Data Pack Installer
                   </button>
                   {connStatus && <span className="muted">{connStatus}</span>}
                 </div>

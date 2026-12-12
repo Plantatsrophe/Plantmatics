@@ -5,14 +5,15 @@ import { AppSidebar } from "./components/AppSidebar";
 import { CoachMarkOverlay } from "./components/CoachMarkOverlay";
 import { CommandPalette } from "./components/CommandPalette";
 import { DownloadsCenterModal } from "./components/DownloadsCenterModal";
+import { InstallWizardModal } from "./components/InstallWizardModal";
 import { SettingsModal } from "./components/SettingsModal";
 import { TopCommandBar } from "./components/TopCommandBar";
+import { useInstallManager } from "./hooks/useInstallManager";
 import { applyLocalVoucherMutation, buildStudioPaletteCommands } from "./utils/commands";
 import type {
   BauplanProfile,
   CommunityPlugin,
   CuratorProfile,
-  DownloadAsset,
   GoalRecipe,
   LocaleCode,
   PipelineProgressState,
@@ -54,7 +55,6 @@ export function App() {
   const [recipes, setRecipes] = useState<GoalRecipe[]>([]);
   const [tutorials, setTutorials] = useState<TutorialSummary[]>([]);
   const [hubPlugins, setHubPlugins] = useState<CommunityPlugin[]>([]);
-  const [downloads, setDownloads] = useState<DownloadAsset[]>([]);
   const [pipelineProgress, setPipelineProgress] = useState<PipelineProgressState>(INITIAL_PROGRESS);
 
   const [activeGenus, setActiveGenus] = useState("Packera");
@@ -88,6 +88,9 @@ export function App() {
     setToast(msg);
   }, []);
 
+  const install = useInstallManager(showToast);
+  const { refreshInstallStatus, startDownloadAsset } = install;
+
   useEffect(() => {
     if (!toast) return;
     const t = window.setTimeout(() => setToast(""), 3600);
@@ -116,12 +119,12 @@ export function App() {
         await apiClient.health();
         if (!mounted) return;
         setBackendHealthy(true);
-        const [bp, rc, tu, hb, dl, defTut] = await Promise.all([
+        const [bp, rc, tu, hb, , defTut] = await Promise.all([
           apiClient.listBauplans(),
           apiClient.listRecipes(),
           apiClient.listTutorials(),
           apiClient.listPluginHub(),
-          apiClient.listDownloads(),
+          refreshInstallStatus(true),
           apiClient.getTutorial("packera_flatrock"),
         ]);
         if (!mounted) return;
@@ -129,7 +132,6 @@ export function App() {
         setRecipes(rc.recipes);
         setTutorials(tu.tutorials);
         setHubPlugins(hb.plugins);
-        setDownloads(dl.assets);
         setVouchers(defTut.vouchers);
         setSelectedCatalog(defTut.vouchers[0]?.catalogNumber || "");
       } catch {
@@ -140,21 +142,7 @@ export function App() {
     return () => {
       mounted = false;
     };
-  }, []);
-
-  const hasActiveDownload = downloads.some((d) => d.status === "downloading" || d.status === "verifying");
-  useEffect(() => {
-    if (!hasActiveDownload) return;
-    const id = window.setInterval(async () => {
-      try {
-        const res = await apiClient.listDownloads();
-        setDownloads(res.assets);
-      } catch {
-        // ignore transient poll hiccup
-      }
-    }, 180);
-    return () => window.clearInterval(id);
-  }, [hasActiveDownload]);
+  }, [refreshInstallStatus]);
 
   const openSettingsAt = useCallback((tab: SettingsTabId) => {
     setSettingsTab(tab);
@@ -252,25 +240,16 @@ export function App() {
     [curator, showToast],
   );
 
-  const startDownloadAsset = useCallback(
-    async (asset: { asset_id: string; title?: string; category?: string; total_mb?: number }) => {
-      await apiClient.startDownload(asset);
-      const list = await apiClient.listDownloads();
-      setDownloads(list.assets);
-      showToast(`Downloading ${asset.title || asset.asset_id}...`);
-    },
-    [showToast],
-  );
-
   const paletteCommands = useMemo(
     () =>
       buildStudioPaletteCommands({
         setWorkspace,
         openSettingsAt,
         openDownloads: () => setDownloadsOpen(true),
+        openInstallWizard: () => install.setWizardOpen(true),
         startTutorial,
       }),
-    [openSettingsAt, startTutorial],
+    [openSettingsAt, startTutorial, install.setWizardOpen],
   );
 
   const misidCount = useMemo(
@@ -286,7 +265,7 @@ export function App() {
         activeGenus={activeGenus}
         activeBauplan={activeBauplanId}
         misidCount={misidCount}
-        downloads={downloads}
+        downloads={install.downloads}
         onSelectWorkspace={setWorkspace}
         onOpenDownloads={() => setDownloadsOpen(true)}
         onOpenSettings={() => openSettingsAt("appearance")}
@@ -299,7 +278,7 @@ export function App() {
           activeGenus={activeGenus}
           activeBauplan={activeBauplanId}
           backendHealthy={backendHealthy}
-          downloads={downloads}
+          downloads={install.downloads}
           pipelineProgress={pipelineProgress}
           onOpenPalette={() => setPaletteOpen(true)}
           onOpenDownloads={() => setDownloadsOpen(true)}
@@ -328,12 +307,14 @@ export function App() {
               tutorials={tutorials}
               recipes={recipes}
               completedTutorials={completedTutorials}
+              installStatus={install.installStatus}
               onStartTutorial={startTutorial}
               onSelectRecipe={(rec) => {
                 setModalities(rec.modalities);
                 setWorkspace("composer");
                 showToast(`Applied workflow recipe: ${rec.title}`);
               }}
+              onOpenInstallWizard={() => install.setWizardOpen(true)}
               onOpenDownloads={() => setDownloadsOpen(true)}
               onOpenSettings={() => openSettingsAt("project")}
             />
@@ -408,7 +389,7 @@ export function App() {
               curator={curator}
               sampleVoucher={vouchers[0] || null}
               hubPlugins={hubPlugins}
-              downloads={downloads}
+              downloads={install.downloads}
               onDownloadPluginPack={async (pl) => {
                 await startDownloadAsset({ asset_id: pl.plugin_id, title: pl.name, category: "Community .pmplugin Pack", total_mb: pl.size_mb });
                 setActiveBauplanId(pl.bauplan_id);
@@ -462,21 +443,27 @@ export function App() {
             return err instanceof Error ? err.message : String(err);
           }
         }}
+        onOpenInstallWizard={() => install.setWizardOpen(true)}
         onConnectionTested={setBackendHealthy}
         onToast={showToast}
       />
 
       <DownloadsCenterModal
         open={downloadsOpen}
-        assets={downloads}
+        assets={install.downloads}
         pipelineProgress={pipelineProgress}
         onStartDownload={startDownloadAsset}
-        onPauseDownload={async (id) => {
-          await apiClient.pauseDownload(id);
-          const list = await apiClient.listDownloads();
-          setDownloads(list.assets);
-        }}
+        onPauseDownload={install.pauseDownloadAsset}
+        onOpenInstallWizard={() => install.setWizardOpen(true)}
         onClose={() => setDownloadsOpen(false)}
+      />
+
+      <InstallWizardModal
+        open={install.wizardOpen}
+        status={install.installStatus}
+        onStartBatch={install.startInstallBatch}
+        onFinishWizard={install.finishInstallWizard}
+        onClose={() => install.setWizardOpen(false)}
       />
 
       <CommandPalette open={paletteOpen} commands={paletteCommands} onClose={() => setPaletteOpen(false)} />

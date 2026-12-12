@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
 
-test.describe("Plantmatics 2.0 App-Store Studio E2E", () => {
+test.describe.serial("Plantmatics 2.0 App-Store Studio E2E", () => {
   test("verifies zero terminal UI, real herbarium voucher photography, and completes all 3 offline tutorials", async ({ page }) => {
     const startMs = Date.now();
+    await page.addInitScript(() => localStorage.setItem("plantmatics_wizard_done_v2", "1"));
     await page.goto("/");
     await expect(page.getByTestId("backend-status-pill")).toHaveText("Ready");
 
@@ -35,9 +36,11 @@ test.describe("Plantmatics 2.0 App-Store Studio E2E", () => {
   });
 
   test("verifies Downloads Center progress bars and Composer multi-stage visual progress bar", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("plantmatics_wizard_done_v2", "1"));
     await page.goto("/");
     await page.getByTestId("open-downloads-btn").click();
     await expect(page.getByTestId("downloads-modal")).toBeVisible();
+    await expect(page.getByTestId("downloads-open-wizard-btn")).toBeVisible();
 
     await page.getByTestId("download-start-lm3_unetpp_v9").click();
     await expect(page.getByTestId("download-installed-lm3_unetpp_v9")).toBeVisible({ timeout: 10_000 });
@@ -75,6 +78,7 @@ test.describe("Plantmatics 2.0 App-Store Studio E2E", () => {
   });
 
   test("runs 3-Column Lightbox Specimen Bench on real NCU/herbarium sheet with caliper, 5-Stream Pills, & ORCID curation", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("plantmatics_wizard_done_v2", "1"));
     await page.goto("/");
     await page.getByTestId("launch-tutorial-packera_flatrock").click();
     await page.getByTestId("nav-specimen_bench_3col").click();
@@ -110,6 +114,7 @@ test.describe("Plantmatics 2.0 App-Store Studio E2E", () => {
   });
 
   test("rejects noisy synthetic sidecars in 4-Gate Firewall and downloads community .pmplugin packs with progress bar", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("plantmatics_wizard_done_v2", "1"));
     await page.goto("/");
     await page.getByTestId("nav-sidecar_studio").click();
 
@@ -129,6 +134,7 @@ test.describe("Plantmatics 2.0 App-Store Studio E2E", () => {
   });
 
   test("keeps all settings behind the Gear icon, verifies Hybrid Lightbox keys, RO-Crate Reader, i18n, & WCAG", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("plantmatics_wizard_done_v2", "1"));
     await page.goto("/");
 
     // Language & Theme selectors are NOT cluttering the top bar; they live behind the Gear icon
@@ -151,6 +157,8 @@ test.describe("Plantmatics 2.0 App-Store Studio E2E", () => {
     await page.getByTestId("locale-selector").selectOption("fr");
     await expect(page.getByTestId("nav-sidecar_studio")).toHaveText("Studio Sidecar");
     await page.getByTestId("locale-selector").selectOption("en");
+    await page.getByTestId("settings-tab-compute").click();
+    await expect(page.getByTestId("settings-open-wizard-btn")).toBeVisible();
     await page.getByTestId("close-settings-btn").click();
 
     // Publication Studio Hybrid Lightbox (#F7F4EE) + RO-Crate Reader
@@ -170,5 +178,33 @@ test.describe("Plantmatics 2.0 App-Store Studio E2E", () => {
     await expect(page.locator("header[role='banner']")).toBeVisible();
     await expect(page.locator("aside[aria-label='Workspace Presets']")).toBeVisible();
     await expect(page.locator("main[role='main']")).toBeVisible();
+  });
+
+  test("auto-opens first-launch Install Wizard defaulting to Full Complete Install and installs all Vision Models & Data Packs", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByTestId("install-wizard-modal")).toBeVisible();
+    await expect(page.getByTestId("wizard-hardware-pill")).toBeVisible();
+    await expect(page.getByTestId("install-profile-full")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("wizard-install-all-btn")).toContainText("Install Everything");
+
+    // Verify Custom mode unlocks macOS toggles, then switch back to default Full Complete Install
+    await page.getByTestId("install-profile-custom").click();
+    await expect(page.getByTestId("wizard-toggle-global_tdwg_climate_index")).toBeEnabled();
+    await page.getByTestId("install-profile-full").click();
+    await expect(page.getByTestId("install-profile-full")).toHaveAttribute("aria-pressed", "true");
+
+    // Trigger full install -> watch animated progress -> reach verified completion -> enter Studio
+    await page.getByTestId("wizard-install-all-btn").click();
+    await expect(page.getByTestId("wizard-complete-pane")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("wizard-complete-pane")).toContainText("All Vision Models & Data Packs Installed");
+    await page.getByTestId("wizard-finish-enter-btn").click();
+    await expect(page.getByTestId("install-wizard-modal")).toHaveCount(0);
+
+    // Reloading does not auto-reopen once completed, and manual relaunch from Welcome Hub works cleanly
+    await page.reload();
+    await expect(page.getByTestId("backend-status-pill")).toHaveText("Ready");
+    await expect(page.getByTestId("install-wizard-modal")).toHaveCount(0);
+    await page.getByTestId("welcome-install-wizard-btn").click();
+    await expect(page.getByTestId("install-wizard-modal")).toBeVisible();
   });
 });

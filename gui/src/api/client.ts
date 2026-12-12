@@ -5,6 +5,7 @@ import type {
   ComposerPlanResponse,
   DownloadAsset,
   GoalRecipe,
+  InstallStatusResponse,
   SidecarAuditResult,
   TutorialCohort,
   TutorialSummary,
@@ -78,6 +79,18 @@ export class PlantmaticsApiClient {
 
   listDownloads(): Promise<{ assets: DownloadAsset[] }> {
     return this.req("/api/v2/downloads");
+  }
+
+  getInstallStatus(): Promise<InstallStatusResponse> {
+    return this.req("/api/v2/install/status");
+  }
+
+  startInstallBatch(payload: { profile: "full" | "custom" | "core"; asset_ids?: string[] }): Promise<InstallStatusResponse> {
+    return this.req("/api/v2/install/start-batch", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  completeInstallWizard(): Promise<InstallStatusResponse> {
+    return this.req("/api/v2/install/complete", { method: "POST", body: "{}" });
   }
 
   startDownload(payload: { asset_id: string; title?: string; category?: string; total_mb?: number }): Promise<DownloadAsset> {

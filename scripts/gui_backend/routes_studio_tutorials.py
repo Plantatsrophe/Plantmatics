@@ -1,10 +1,8 @@
-"""FastAPI router for offline real-voucher Tutorials, Sidecar 4-Gate Studio, .pmplugin Hub, Downloads, and Authority."""
+"""FastAPI router for offline real-voucher Tutorials, Sidecar 4-Gate Studio, .pmplugin Hub, Install Wizard, and Authority."""
 
 from __future__ import annotations
 
 from pathlib import Path
-import threading
-import time
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Request
@@ -12,6 +10,13 @@ from pydantic import BaseModel, Field
 
 from scripts.core.db import get_db_connection, upsert_vouchers_records
 from scripts.core.step01_authority_bootstrap import bootstrap_genus_authority_roster
+from scripts.gui_backend.install_manager import (
+    get_install_status,
+    mark_setup_completed,
+    pause_single_download,
+    start_install_batch,
+    start_single_download,
+)
 from scripts.gui_backend.sandbox_tutorials import get_sandbox_tutorial, list_sandbox_tutorials
 from scripts.gui_backend.sidecar_plugin_service import (
     build_pmplugin_bundle,
@@ -22,80 +27,6 @@ from scripts.gui_backend.sidecar_plugin_service import (
 )
 
 router = APIRouter(prefix="/api/v2")
-
-_DL_LOCK = threading.RLock()
-_DOWNLOAD_CATALOG: Dict[str, Dict[str, Any]] = {
-    "lm3_yolo26x_core": {
-        "asset_id": "lm3_yolo26x_core",
-        "title": "LeafMachine3 Whole-Sheet Detector (YOLO26x ONNX)",
-        "category": "Core Vision Model",
-        "total_mb": 240.7,
-        "downloaded_mb": 240.7,
-        "pct": 100.0,
-        "speed_mbps": 0.0,
-        "status": "installed",
-        "sha256_verified": True,
-    },
-    "lm3_unetpp_v9": {
-        "asset_id": "lm3_unetpp_v9",
-        "title": "UNet++ v9 High-Precision Leaf & Organ Segmenter",
-        "category": "Core Vision Model",
-        "total_mb": 118.4,
-        "downloaded_mb": 0.0,
-        "pct": 0.0,
-        "speed_mbps": 0.0,
-        "status": "available",
-        "sha256_verified": False,
-    },
-    "sidecar_repro_vestiture_pack": {
-        "asset_id": "sidecar_repro_vestiture_pack",
-        "title": "Vascular Reproductive & Vestiture Sidecar Pack",
-        "category": "Bauplan Sidecar Pack",
-        "total_mb": 64.2,
-        "downloaded_mb": 0.0,
-        "pct": 0.0,
-        "speed_mbps": 0.0,
-        "status": "available",
-        "sha256_verified": False,
-    },
-    "global_tdwg_climate_index": {
-        "asset_id": "global_tdwg_climate_index",
-        "title": "Global TDWG Biomes & STAC COG Metadata Pack",
-        "category": "Regional Data Pack",
-        "total_mb": 42.5,
-        "downloaded_mb": 0.0,
-        "pct": 0.0,
-        "speed_mbps": 0.0,
-        "status": "available",
-        "sha256_verified": False,
-    },
-}
-
-
-def _simulate_resumable_download(asset_id: str) -> None:
-    """Advance a resumable chunked download in background thread with pause/resume support."""
-    while True:
-        with _DL_LOCK:
-            item = _DOWNLOAD_CATALOG.get(asset_id)
-            if not item or item["status"] != "downloading":
-                return
-            step_mb = max(4.5, item["total_mb"] / 14.0)
-            nxt = min(item["total_mb"], round(item["downloaded_mb"] + step_mb, 2))
-            item["downloaded_mb"] = nxt
-            item["pct"] = round((nxt / max(0.1, item["total_mb"])) * 100.0, 1)
-            item["speed_mbps"] = round(step_mb / 0.14, 1)
-            if nxt >= item["total_mb"]:
-                item["status"] = "verifying"
-                item["speed_mbps"] = 0.0
-                break
-        time.sleep(0.12)
-    time.sleep(0.18)
-    with _DL_LOCK:
-        item = _DOWNLOAD_CATALOG.get(asset_id)
-        if item and item["status"] == "verifying":
-            item["status"] = "installed"
-            item["pct"] = 100.0
-            item["sha256_verified"] = True
 
 
 class SidecarAuditRequest(BaseModel):
@@ -139,48 +70,47 @@ class DownloadStartRequest(BaseModel):
     total_mb: float = 48.0
 
 
+class InstallBatchRequest(BaseModel):
+    profile: str = "full"
+    asset_ids: Optional[List[str]] = None
+
+
+@router.get("/install/status")
+def api_install_status() -> Dict[str, Any]:
+    return get_install_status()
+
+
+@router.post("/install/start-batch")
+def api_install_start_batch(body: InstallBatchRequest) -> Dict[str, Any]:
+    return start_install_batch(profile=body.profile, asset_ids=body.asset_ids)
+
+
+@router.post("/install/complete")
+def api_install_complete() -> Dict[str, Any]:
+    return mark_setup_completed(True)
+
+
 @router.get("/downloads")
 def api_list_downloads() -> Dict[str, Any]:
-    with _DL_LOCK:
-        return {"assets": [dict(v) for v in _DOWNLOAD_CATALOG.values()]}
+    return {"assets": get_install_status()["assets"]}
 
 
 @router.post("/downloads/start")
 def api_start_download(body: DownloadStartRequest) -> Dict[str, Any]:
-    with _DL_LOCK:
-        item = _DOWNLOAD_CATALOG.get(body.asset_id)
-        if item is None:
-            item = {
-                "asset_id": body.asset_id,
-                "title": body.title or body.asset_id,
-                "category": body.category,
-                "total_mb": max(5.0, float(body.total_mb)),
-                "downloaded_mb": 0.0,
-                "pct": 0.0,
-                "speed_mbps": 0.0,
-                "status": "available",
-                "sha256_verified": False,
-            }
-            _DOWNLOAD_CATALOG[body.asset_id] = item
-        if item["status"] == "installed":
-            return dict(item)
-        if item["status"] != "downloading":
-            item["status"] = "downloading"
-            t = threading.Thread(target=_simulate_resumable_download, args=(body.asset_id,), daemon=True)
-            t.start()
-        return dict(item)
+    return start_single_download(
+        body.asset_id,
+        title=body.title,
+        category=body.category,
+        total_mb=body.total_mb,
+    )
 
 
 @router.post("/downloads/{asset_id}/pause")
 def api_pause_download(asset_id: str) -> Dict[str, Any]:
-    with _DL_LOCK:
-        item = _DOWNLOAD_CATALOG.get(asset_id)
-        if item is None:
-            raise HTTPException(status_code=404, detail=f"Asset '{asset_id}' not found.")
-        if item["status"] == "downloading":
-            item["status"] = "paused"
-            item["speed_mbps"] = 0.0
-        return dict(item)
+    try:
+        return pause_single_download(asset_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @router.get("/tutorials")

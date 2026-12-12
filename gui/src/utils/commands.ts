@@ -5,6 +5,7 @@ interface CommandBuilderArgs {
   setWorkspace: (ws: WorkspaceId) => void;
   openSettingsAt: (tab: SettingsTabId) => void;
   openDownloads: () => void;
+  openInstallWizard: () => void;
   startTutorial: (id: string) => Promise<void>;
 }
 
@@ -40,6 +41,7 @@ export function buildStudioPaletteCommands(args: CommandBuilderArgs): PaletteCom
     { id: "ws-sidecar", group: "Workspace", label: "Open Sidecar Studio", run: () => args.setWorkspace("sidecar_studio") },
     { id: "open-settings", group: "Preferences", label: "Open Settings (Appearance, Authority, Vault, HPC)", run: () => args.openSettingsAt("appearance") },
     { id: "open-downloads", group: "Activity", label: "Open Downloads & Models Center", run: args.openDownloads },
+    { id: "open-install-wizard", group: "Activity", label: "Open Vision Model & Data Pack Install Wizard", run: args.openInstallWizard },
     { id: "tut-packera", group: "Tutorial", label: "Launch Packera Real-Voucher Tour (3 Min)", run: () => void args.startTutorial("packera_flatrock") },
     { id: "tut-quercus", group: "Tutorial", label: "Launch Quercus Real-Voucher Tour (3 Min)", run: () => void args.startTutorial("quercus_syngameon") },
     { id: "tut-asplenium", group: "Tutorial", label: "Launch Asplenium Real-Voucher Tour (3 Min)", run: () => void args.startTutorial("asplenium_polyploid") },

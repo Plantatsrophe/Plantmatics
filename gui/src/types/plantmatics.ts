@@ -20,12 +20,29 @@ export interface DownloadAsset {
   asset_id: string;
   title: string;
   category: string;
+  description?: string;
   total_mb: number;
   downloaded_mb: number;
   pct: number;
   speed_mbps: number;
   status: "available" | "downloading" | "verifying" | "paused" | "installed";
   sha256_verified: boolean;
+  core_required?: boolean;
+}
+
+export interface InstallStatusResponse {
+  default_profile: "full" | "custom" | "core";
+  setup_completed: boolean;
+  all_installed: boolean;
+  installed_count: number;
+  total_count: number;
+  active_downloads: number;
+  downloaded_mb: number;
+  total_mb: number;
+  overall_pct: number;
+  hardware_provider: string;
+  hardware_label: string;
+  assets: DownloadAsset[];
 }
 
 export interface PipelineProgressState {

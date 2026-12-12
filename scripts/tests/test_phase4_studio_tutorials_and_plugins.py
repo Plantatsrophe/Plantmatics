@@ -47,11 +47,23 @@ class TestPhase4StudioTutorialsAndPlugins(unittest.TestCase):
                 self.assertEqual(seed_res.json()["seeded_vouchers"], len(detail["vouchers"]))
 
             dl_list = client.get("/api/v2/downloads").json()["assets"]
-            self.assertGreaterEqual(len(dl_list), 4)
+            self.assertGreaterEqual(len(dl_list), 8)
             dl_start = client.post("/api/v2/downloads/start", json={"asset_id": "global_tdwg_climate_index"}).json()
             self.assertIn(dl_start["status"], ("downloading", "verifying", "installed"))
             dl_pause = client.post("/api/v2/downloads/global_tdwg_climate_index/pause").json()
             self.assertIn(dl_pause["status"], ("paused", "verifying", "installed"))
+
+            inst_status = client.get("/api/v2/install/status").json()
+            self.assertEqual(inst_status["default_profile"], "full")
+            self.assertEqual(inst_status["total_count"], 8)
+            self.assertTrue(bool(inst_status["hardware_label"]))
+
+            batch = client.post("/api/v2/install/start-batch", json={"profile": "full"}).json()
+            self.assertEqual(batch["selected_profile"], "full")
+            self.assertGreaterEqual(batch["active_downloads"] + batch["installed_count"], 8)
+
+            done = client.post("/api/v2/install/complete").json()
+            self.assertTrue(done["setup_completed"])
 
             conn = get_db_connection(db_p)
             try:
