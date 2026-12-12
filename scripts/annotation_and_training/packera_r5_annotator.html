@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Packera R5 All-Class Plant Detector Annotator</title>
+<style>
+  :root {
+    --bg: #0f172a; --panel: #1e293b; --border: #334155; --text: #f1f5f9;
+    --muted: #94a3b8;
+  }
+  * { box-sizing: border-box; user-select: none; }
+  html, body { margin: 0; padding: 0; height: 100%; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, sans-serif; overflow: hidden; }
+  .app { display: grid; grid-template-rows: 54px 1fr; grid-template-columns: 292px 1fr; height: 100vh; }
+  .topbar {
+    grid-column: 1 / -1; background: var(--panel); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 8px; padding: 0 12px; flex-wrap: nowrap;
+  }
+  .badge { background: #0f172a; border: 1px solid var(--border); border-radius: 8px; padding: 5px 10px; font-size: 12.5px; white-space: nowrap; }
+  .badge strong { color: #38bdf8; }
+  select.sheet-pick {
+    background: #0f172a; color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 8px; font-size: 12.5px; max-width: 340px;
+  }
+  .spacer { flex: 1; }
+  button {
+    border: 1px solid var(--border); background: #263449; color: var(--text);
+    border-radius: 7px; padding: 6px 10px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+    transition: background 0.1s, transform 0.05s;
+  }
+  button:hover:not(:disabled) { background: #334155; }
+  button:active:not(:disabled) { transform: scale(0.98); }
+  button:disabled { opacity: 0.4; cursor: default; }
+  .btn-green { background: #15803d; border-color: #22c55e; color: #fff; }
+  .btn-green:hover:not(:disabled) { background: #16a34a; }
+  .btn-red { background: #991b1b; border-color: #ef4444; color: #fff; }
+  .btn-red:hover:not(:disabled) { background: #dc2626; }
+  .sidebar {
+    background: var(--panel); border-right: 1px solid var(--border);
+    padding: 10px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto;
+  }
+  .sec-title { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 700; margin-bottom: 4px; }
+  .focus-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+  .focus-btn { padding: 6px 8px; font-size: 12px; display: flex; justify-content: space-between; align-items: center; }
+  .focus-btn.active { outline: 2px solid #38bdf8; background: #1e3a5f; }
+  .cls-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+  .cls-btn {
+    padding: 6px 7px; font-size: 11.5px; text-align: left;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .cls-btn.active { outline: 2px solid #38bdf8; background: #1e3a5f; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; flex-shrink: 0; }
+  .tool-row { display: flex; gap: 5px; }
+  .tool-row button { flex: 1; }
+  .card { background: #0f172a; border: 1px solid var(--border); border-radius: 9px; padding: 9px; display: flex; flex-direction: column; gap: 6px; }
+  .chk { display: flex; align-items: center; gap: 7px; font-size: 12px; cursor: pointer; }
+  .chk input { width: 14px; height: 14px; accent-color: #38bdf8; cursor: pointer; }
+  .guide { background: #0f172a; border: 1px solid var(--border); border-radius: 9px; padding: 9px; font-size: 11.5px; line-height: 1.42; color: #cbd5e1; }
+  .stage-wrap { position: relative; overflow: hidden; background: #090d16; }
+  canvas { display: block; width: 100%; height: 100%; cursor: default; }
+  .counts-pill {
+    position: absolute; top: 10px; left: 12px; right: 12px; background: rgba(15,23,42,0.90);
+    border: 1px solid var(--border); border-radius: 8px; padding: 6px 11px; font-size: 12px;
+    pointer-events: none; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  }
+  .reason-tag { background: #1e3a5f; color: #7dd3fc; border: 1px solid #0284c7; border-radius: 6px; padding: 1px 7px; font-size: 11px; font-weight: 700; }
+  .toast {
+    position: absolute; bottom: 14px; right: 16px; background: rgba(15,23,42,0.94);
+    border: 1px solid #38bdf8; color: #e0f2fe; padding: 8px 14px; border-radius: 8px;
+    font-size: 13px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity 0.18s;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="topbar">
+    <div class="badge" id="progBadge">Loading...</div>
+    <select class="sheet-pick" id="sheetSelect"></select>
+    <button id="btnPrev">◀ Prev</button>
+    <button id="btnNextOnly">Next ▶</button>
+    <div class="spacer"></div>
+    <button id="btnUndo" title="Ctrl+Z">↶ Undo</button>
+    <button id="btnResetInit" title="Restore Model-A distilled R5 init">Reset R5</button>
+    <button id="btnResetRaw" title="Restore untouched raw R4b detections">Raw R4b</button>
+    <button id="btnSkip" class="btn-red">Skip</button>
+    <button id="btnSaveNext" class="btn-green" title="Enter">✓ Save &amp; Next →</button>
+  </div>
+
+  <div class="sidebar">
+    <div>
+      <div class="sec-title">1. Organ Layer Focus</div>
+      <div class="focus-grid">
+        <button class="focus-btn active" data-focus="all"><span>All (0–7)</span><small>A</small></button>
+        <button class="focus-btn" data-focus="repro"><span>Repro (2–6)</span><small>R</small></button>
+        <button class="focus-btn" data-focus="roots"><span>Roots (7)</span><small>T</small></button>
+        <button class="focus-btn" data-focus="leaves"><span>Leaves (0–1)</span><small>L</small></button>
+      </div>
+    </div>
+
+    <div>
+      <div class="sec-title">2. Draw / Reclassify (Keys 1–8)</div>
+      <div class="tool-row" style="margin-bottom:6px;">
+        <button class="cls-btn active" data-mode="select" id="btnSelect"><span>🖱 Select</span><small>Esc</small></button>
+        <button class="cls-btn" data-mode="pan" id="btnPan"><span>✋ Pan</span><small>Spc</small></button>
+      </div>
+      <div class="cls-grid" id="clsButtons"></div>
+    </div>
+
+    <div class="card">
+      <div class="sec-title">3. Selected Box</div>
+      <div id="selInfo" style="font-size:12px;color:#94a3b8;">Click a box to move/resize, press 1–8 to reclassify, Del to delete.</div>
+      <button id="actDelete" class="btn-red" disabled>🗑 Delete Selected (Del)</button>
+      <button id="actRestoreGhost" style="display:none;background:#0369a1;border-color:#38bdf8;color:#fff;">↩ Restore Auto-Dropped as Flower_ONE</button>
+    </div>
+
+    <div class="card">
+      <div class="sec-title">4. View Controls</div>
+      <div class="tool-row">
+        <button id="btnZoomIn">Zoom +</button>
+        <button id="btnZoomOut">Zoom −</button>
+        <button id="btnZoomFit">Fit</button>
+      </div>
+      <label class="chk"><input type="checkbox" id="chkLabels" checked /> Show box labels</label>
+      <label class="chk"><input type="checkbox" id="chkDimOther" checked /> Dim out-of-focus layers</label>
+      <label class="chk"><input type="checkbox" id="chkGhosts" checked /> Show Model-A dropped ghosts (<small>G</small>)</label>
+    </div>
+
+    <div class="guide">
+      <div class="sec-title">Round 5 Annotation Rules</div>
+      • <b>Flower_ONE (5)</b>: Single open/senescent capitulum (tight box, draw inside dense corymbs!).<br/>
+      • <b>Flower_MANY (6)</b>: Multi-head corymb cluster.<br/>
+      • <b>Bud (7)</b>: Unopened closed-involucre bud (<code>Bud*</code> = Model-A pre-labeled).<br/>
+      • <b>Seed_Fruit_ONE (3) / MANY (4)</b>: Fruiting pappus plume or bare post-seed receptacle (<code>Fr1*</code> = Model-A).<br/>
+      • <b>Roots (8)</b>: True underground roots/rhizome/stolon/caudex. <b style="color:#f87171">Red dashed</b> = suspect aerial FP.<br/>
+      • <b>Tip:</b> Select box + press <b>1–8</b> to flip class; with nothing selected, press <b>1–8</b> to draw. Right-drag pans; scroll zooms.
+    </div>
+  </div>
+
+  <div class="stage-wrap" id="stageWrap">
+    <canvas id="canvas"></canvas>
+    <div class="counts-pill" id="countsPill"></div>
+    <div class="toast" id="toast"></div>
+  </div>
+</div>
+
+<script>
+const CLASSES = [
+  { id: 0, key: '1', name: 'Leaf_WHOLE',      short: 'LW',    col: '#22c55e', grp: 'leaves' },
+  { id: 1, key: '2', name: 'Leaf_PARTIAL',    short: 'LP',    col: '#f97316', grp: 'leaves' },
+  { id: 2, key: '3', name: 'Seed_Fruit_ONE',  short: 'Fr1',   col: '#06b6d4', grp: 'repro'  },
+  { id: 3, key: '4', name: 'Seed_Fruit_MANY', short: 'FrN',   col: '#3b82f6', grp: 'repro'  },
+  { id: 4, key: '5', name: 'Flower_ONE',      short: 'Fl1',   col: '#facc15', grp: 'repro'  },
+  { id: 5, key: '6', name: 'Flower_MANY',     short: 'FlN',   col: '#d946ef', grp: 'repro'  },
+  { id: 6, key: '7', name: 'Bud',             short: 'Bud',   col: '#f43f5e', grp: 'repro'  },
+  { id: 7, key: '8', name: 'Roots',           short: 'Roots', col: '#d97706', grp: 'roots'  },
+];
+const BY_ID = Object.fromEntries(CLASSES.map(c => [c.id, c]));
+
+let manifest = null, curIdx = 0, boxes = [], ghosts = [], undoStack = [];
+let selIdx = -1, selGhostIdx = -1;
+let img = new Image(), imgLoaded = false;
+let mode = 'select', focusLayer = 'all', zoom = 1, panX = 0, panY = 0;
+let drag = null, spaceDown = false, dirty = false;
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const wrap = document.getElementById('stageWrap');
+const sheetSelect = document.getElementById('sheetSelect');
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.classList.add('show');
+  clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 1800);
+}
+
+function pushUndo() {
+  undoStack.push(JSON.stringify({ boxes, ghosts }));
+  if (undoStack.length > 60) undoStack.shift();
+  dirty = true;
+}
+
+function inFocus(cid) {
+  if (focusLayer === 'all') return true;
+  const info = BY_ID[cid];
+  return info ? info.grp === focusLayer : false;
+}
+
+function setFocus(f) {
+  focusLayer = f;
+  document.querySelectorAll('.focus-btn').forEach(b => b.classList.toggle('active', b.dataset.focus === f));
+  if (selIdx >= 0 && !inFocus(boxes[selIdx].cls)) selIdx = -1;
+  draw();
+}
+
+function setMode(m) {
+  mode = m;
+  document.getElementById('btnSelect').classList.toggle('active', m === 'select');
+  document.getElementById('btnPan').classList.toggle('active', m === 'pan');
+  document.querySelectorAll('[data-draw-cls]').forEach(b => b.classList.toggle('active', m === `draw_${b.dataset.drawCls}`));
+  canvas.style.cursor = m === 'pan' ? 'grab' : (m.startsWith('draw_') ? 'crosshair' : 'default');
+}
+
+function normToScreen(nx, ny) { return [panX + nx * img.naturalWidth * zoom, panY + ny * img.naturalHeight * zoom]; }
+function screenToNorm(sx, sy) {
+  return [
+    Math.max(0, Math.min(1, (sx - panX) / (img.naturalWidth * zoom))),
+    Math.max(0, Math.min(1, (sy - panY) / (img.naturalHeight * zoom))),
+  ];
+}
+
+function fitImage() {
+  if (!imgLoaded) return;
+  const cw = canvas.width, ch = canvas.height;
+  zoom = Math.min((cw - 24) / img.naturalWidth, (ch - 56) / img.naturalHeight);
+  panX = (cw - img.naturalWidth * zoom) / 2;
+  panY = 42 + (ch - 48 - img.naturalHeight * zoom) / 2;
+  draw();
+}
+
+function resizeCanvas() {
+  const r = wrap.getBoundingClientRect();
+  canvas.width = Math.max(200, Math.floor(r.width));
+  canvas.height = Math.max(200, Math.floor(r.height));
+  if (imgLoaded) fitImage();
+}
+window.addEventListener('resize', resizeCanvas);
+
+function getHandles(b) {
+  const [x1, y1] = normToScreen(b.x1, b.y1);
+  const [x2, y2] = normToScreen(b.x2, b.y2);
+  const xm = (x1 + x2) / 2, ym = (y1 + y2) / 2;
+  return [
+    { k: 'nw', x: x1, y: y1 }, { k: 'n', x: xm, y: y1 }, { k: 'ne', x: x2, y: y1 },
+    { k: 'e',  x: x2, y: ym }, { k: 'se', x: x2, y: y2 }, { k: 's', x: xm, y: y2 },
+    { k: 'sw', x: x1, y: y2 }, { k: 'w', x: x1, y: ym },
+  ];
+}
+
+function hitHandle(sx, sy) {
+  if (selIdx < 0 || selIdx >= boxes.length) return null;
+  for (const h of getHandles(boxes[selIdx])) {
+    if (Math.hypot(sx - h.x, sy - h.y) <= 9) return h.k;
+  }
+  return null;
+}
+
+function hitBox(sx, sy) {
+  let best = -1, bestArea = Infinity;
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i];
+    if (!inFocus(b.cls)) continue;
+    const [x1, y1] = normToScreen(b.x1, b.y1);
+    const [x2, y2] = normToScreen(b.x2, b.y2);
+    if (sx >= x1 - 4 && sx <= x2 + 4 && sy >= y1 - 4 && sy <= y2 + 4) {
+      const area = (x2 - x1) * (y2 - y1);
+      if (area < bestArea) { bestArea = area; best = i; }
+    }
+  }
+  return best;
+}
+
+function hitGhost(sx, sy) {
+  if (!document.getElementById('chkGhosts').checked) return -1;
+  if (focusLayer !== 'all' && focusLayer !== 'repro') return -1;
+  let best = -1, bestArea = Infinity;
+  for (let i = 0; i < ghosts.length; i++) {
+    const b = ghosts[i];
+    const [x1, y1] = normToScreen(b.x1, b.y1);
+    const [x2, y2] = normToScreen(b.x2, b.y2);
+    if (sx >= x1 - 3 && sx <= x2 + 3 && sy >= y1 - 3 && sy <= y2 + 3) {
+      const area = (x2 - x1) * (y2 - y1);
+      if (area < bestArea) { bestArea = area; best = i; }
+    }
+  }
+  return best;
+}
+
+function updateUI() {
+  if (!manifest) return;
+  const s = manifest.sheets[curIdx];
+  const nVer = manifest.sheets.filter(x => x.status === 'verified').length;
+  const nSkip = manifest.sheets.filter(x => x.status === 'skipped').length;
+  document.getElementById('progBadge').innerHTML =
+    `Sheet <strong>${curIdx + 1}/${manifest.sheets.length}</strong> · Verified <strong>${nVer}</strong>` + (nSkip ? ` · Skip ${nSkip}` : '');
+
+  const cnt = {};
+  CLASSES.forEach(c => cnt[c.id] = 0);
+  boxes.forEach(b => { if (cnt[b.cls] !== undefined) cnt[b.cls]++; });
+  const parts = CLASSES.map(c => `<span style="color:${c.col}">${c.short}:${cnt[c.id]}</span>`).join(' ');
+  const stBadge = s.status === 'verified' ? '<b style="color:#4ade80">✓ SAVED</b>' : (s.status === 'skipped' ? '<b style="color:#f87171">SKIPPED</b>' : '<b>PENDING</b>');
+  document.getElementById('countsPill').innerHTML =
+    `<b>${s.species.replace('Packera ', 'P. ')}</b> (${s.catalogNumber}) <span class="reason-tag">${s.reason_selected}</span> ` +
+    `${parts} <span style="color:#f87171">Ghosts:${ghosts.length}</span> ${stBadge}` + (dirty ? ' <span style="color:#facc15">*unsaved</span>' : '');
+
+  const hasSel = selIdx >= 0 && selIdx < boxes.length;
+  document.getElementById('actDelete').disabled = !hasSel;
+  const rBtn = document.getElementById('actRestoreGhost');
+  if (hasSel) {
+    const b = boxes[selIdx];
+    const info = BY_ID[b.cls] || { name: `cls_${b.cls}`, col: '#94a3b8' };
+    const extra = b.flag ? ` · ⚠ ${b.flag}` : (b.src && b.src !== 'r4b' ? ` · ${b.src}` : '');
+    document.getElementById('selInfo').innerHTML = `Selected: <b style="color:${info.col}">${info.name}</b> (#${selIdx + 1}${extra})`;
+    rBtn.style.display = 'none';
+  } else if (selGhostIdx >= 0 && selGhostIdx < ghosts.length) {
+    const g = ghosts[selGhostIdx];
+    document.getElementById('selInfo').innerHTML = `<b style="color:#f87171">Auto-dropped ghost</b> (Model A junk p=${g.ma_conf || '?'})`;
+    rBtn.style.display = 'block';
+  } else {
+    document.getElementById('selInfo').textContent = 'Click a box to edit (1–8 flips class), or press 1–8 to draw new box.';
+    rBtn.style.display = 'none';
+  }
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (!imgLoaded) return;
+  ctx.drawImage(img, panX, panY, img.naturalWidth * zoom, img.naturalHeight * zoom);
+
+  const showLabels = document.getElementById('chkLabels').checked;
+  const dimOther = document.getElementById('chkDimOther').checked;
+  const showGhosts = document.getElementById('chkGhosts').checked;
+
+  // Draw Model-A dropped ghosts first
+  if (showGhosts && (focusLayer === 'all' || focusLayer === 'repro')) {
+    ghosts.forEach((g, gi) => {
+      const [x1, y1] = normToScreen(g.x1, g.y1);
+      const [x2, y2] = normToScreen(g.x2, g.y2);
+      ctx.save();
+      ctx.strokeStyle = gi === selGhostIdx ? '#38bdf8' : '#ef4444';
+      ctx.globalAlpha = gi === selGhostIdx ? 0.95 : 0.45;
+      ctx.lineWidth = gi === selGhostIdx ? 2.8 : 1.4;
+      ctx.setLineDash([5, 4]);
+      ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+      if (showLabels) {
+        ctx.setLineDash([]);
+        ctx.font = 'bold 10px system-ui, sans-serif';
+        ctx.fillStyle = '#ef4444';
+        ctx.fillText('drop?', x1 + 2, Math.max(12, y1 - 2));
+      }
+      ctx.restore();
+    });
+  }
+
+  // Two passes: out-of-focus first, in-focus on top
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < boxes.length; i++) {
+      const b = boxes[i];
+      const foc = inFocus(b.cls);
+      if ((pass === 0 && foc) || (pass === 1 && !foc)) continue;
+      if (!foc && !dimOther) continue;
+      const info = BY_ID[b.cls] || { short: String(b.cls), col: '#94a3b8' };
+      const [x1, y1] = normToScreen(b.x1, b.y1);
+      const [x2, y2] = normToScreen(b.x2, b.y2);
+      const isSel = (i === selIdx);
+      const isAerial = b.flag === 'aerial_root_suspect';
+
+      ctx.save();
+      ctx.globalAlpha = foc ? 1.0 : 0.16;
+      ctx.lineWidth = isSel ? 3.5 : (foc ? 2.2 : 1.1);
+      ctx.strokeStyle = isSel ? '#38bdf8' : info.col;
+      if (isSel) {
+        ctx.fillStyle = 'rgba(56,189,248,0.16)';
+        ctx.fillRect(x1, y1, x2 - x1, y2 - y1);
+      }
+      ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+
+      if (isAerial && foc) {
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 2.6;
+        ctx.setLineDash([6, 4]);
+        ctx.strokeRect(x1 - 4, y1 - 4, (x2 - x1) + 8, (y2 - y1) + 8);
+        ctx.setLineDash([]);
+      }
+
+      if (showLabels && foc) {
+        const suf = isAerial ? '!' : ((b.src === 'ma_bud' || b.src === 'ma_fruit') ? '*' : '');
+        const lbl = `${info.short}${suf}`;
+        ctx.font = 'bold 11px system-ui, sans-serif';
+        const tw = ctx.measureText(lbl).width + 7;
+        const ty = Math.max(15, y1);
+        ctx.fillStyle = isAerial ? '#dc2626' : (isSel ? '#0284c7' : info.col);
+        ctx.fillRect(x1, ty - 14, tw, 14);
+        ctx.fillStyle = isAerial ? '#ffffff' : '#090d16';
+        ctx.fillText(lbl, x1 + 3.5, ty - 3);
+      }
+
+      if (isSel) {
+        for (const h of getHandles(b)) {
+          ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#0284c7'; ctx.lineWidth = 2;
+          ctx.fillRect(h.x - 4.5, h.y - 4.5, 9, 9);
+          ctx.strokeRect(h.x - 4.5, h.y - 4.5, 9, 9);
+        }
+      }
+      ctx.restore();
+    }
+  }
+
+  if (drag && drag.type === 'draw') {
+    const [x1, y1] = normToScreen(Math.min(drag.nx0, drag.nx1), Math.min(drag.ny0, drag.ny1));
+    const [x2, y2] = normToScreen(Math.max(drag.nx0, drag.nx1), Math.max(drag.ny0, drag.ny1));
+    const info = BY_ID[drag.cls] || { col: '#38bdf8' };
+    ctx.save();
+    ctx.strokeStyle = info.col; ctx.lineWidth = 2.8; ctx.setLineDash([6, 4]);
+    ctx.fillStyle = 'rgba(56,189,248,0.14)';
+    ctx.fillRect(x1, y1, x2 - x1, y2 - y1);
+    ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+    ctx.restore();
+  }
+  updateUI();
+}
+
+function populateSelect() {
+  sheetSelect.innerHTML = '';
+  manifest.sheets.forEach((s, i) => {
+    const opt = document.createElement('option');
+    const mark = s.status === 'verified' ? '✓ ' : (s.status === 'skipped' ? '✕ ' : '○ ');
+    opt.value = String(i);
+    opt.textContent = `${mark}${i + 1}. ${s.species.replace('Packera ', 'P. ')} · ${s.catalogNumber} [${s.reason_selected}]`;
+    sheetSelect.appendChild(opt);
+  });
+  sheetSelect.value = String(curIdx);
+}
+
+async function loadSheet(idx) {
+  curIdx = Math.max(0, Math.min(manifest.sheets.length - 1, idx));
+  sheetSelect.value = String(curIdx);
+  selIdx = -1; selGhostIdx = -1; undoStack = []; dirty = false; imgLoaded = false;
+  const s = manifest.sheets[curIdx];
+  const res = await fetch(`/api/labels/${encodeURIComponent(s.stem)}`);
+  const d = await res.json();
+  boxes = d.boxes || [];
+  ghosts = d.ghosts || [];
+  img = new Image();
+  img.onload = () => { imgLoaded = true; fitImage(); };
+  img.src = `/api/image/${encodeURIComponent(s.stem)}`;
+}
+
+async function saveCurrent(status = 'verified', advance = true) {
+  const s = manifest.sheets[curIdx];
+  const res = await fetch(`/api/labels/${encodeURIComponent(s.stem)}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ boxes, status }),
+  });
+  const out = await res.json();
+  if (out.ok) {
+    s.status = status; dirty = false;
+    populateSelect();
+    toast(status === 'skipped' ? `Skipped ${s.catalogNumber}` : `Saved ${s.catalogNumber} (${out.n_total} boxes)`);
+    if (advance && curIdx < manifest.sheets.length - 1) {
+      await loadSheet(curIdx + 1);
+    } else {
+      updateUI();
+      if (advance && curIdx === manifest.sheets.length - 1) toast('🎉 Last sheet reached! Check progress badge.');
+    }
+  }
+}
+
+function handleClassTrigger(cid) {
+  if (selIdx >= 0 && selIdx < boxes.length) {
+    pushUndo();
+    boxes[selIdx].cls = cid;
+    delete boxes[selIdx].flag;
+    boxes[selIdx].src = 'human';
+    draw();
+    toast(`Set class → ${BY_ID[cid].name}`);
+  } else {
+    if (!inFocus(cid)) setFocus('all');
+    setMode(`draw_${cid}`);
+  }
+}
+
+// Mouse / wheel events
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  if (!imgLoaded) return;
+  const rect = canvas.getBoundingClientRect();
+  const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+  const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+  const newZoom = Math.max(0.08, Math.min(14, zoom * factor));
+  panX = sx - (sx - panX) * (newZoom / zoom);
+  panY = sy - (sy - panY) * (newZoom / zoom);
+  zoom = newZoom;
+  draw();
+}, { passive: false });
+
+canvas.addEventListener('mousedown', e => {
+  if (!imgLoaded) return;
+  const rect = canvas.getBoundingClientRect();
+  const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+  if (e.button === 2 || e.button === 1 || mode === 'pan' || spaceDown) {
+    drag = { type: 'pan', sx0: sx, sy0: sy, px0: panX, py0: panY };
+    canvas.style.cursor = 'grabbing';
+    return;
+  }
+  if (mode.startsWith('draw_')) {
+    const cid = parseInt(mode.slice(5), 10);
+    const [nx, ny] = screenToNorm(sx, sy);
+    drag = { type: 'draw', cls: cid, nx0: nx, ny0: ny, nx1: nx, ny1: ny };
+    return;
+  }
+  const hk = hitHandle(sx, sy);
+  if (hk) { pushUndo(); drag = { type: 'resize', handle: hk, idx: selIdx }; return; }
+  const hit = hitBox(sx, sy);
+  if (hit >= 0) {
+    selIdx = hit; selGhostIdx = -1;
+    const [nx, ny] = screenToNorm(sx, sy);
+    drag = { type: 'move', idx: hit, nx0: nx, ny0: ny, orig: { ...boxes[hit] }, moved: false };
+    draw(); return;
+  }
+  const gh = hitGhost(sx, sy);
+  selIdx = -1; selGhostIdx = gh;
+  draw();
+});
+
+canvas.addEventListener('mousemove', e => {
+  if (!imgLoaded) return;
+  const rect = canvas.getBoundingClientRect();
+  const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+  if (!drag) {
+    if (mode === 'select' && !spaceDown) {
+      const hk = hitHandle(sx, sy);
+      canvas.style.cursor = hk ? 'nwse-resize' : (hitBox(sx, sy) >= 0 ? 'move' : 'default');
+    }
+    return;
+  }
+  if (drag.type === 'pan') { panX = drag.px0 + (sx - drag.sx0); panY = drag.py0 + (sy - drag.sy0); draw(); return; }
+  const [nx, ny] = screenToNorm(sx, sy);
+  if (drag.type === 'draw') { drag.nx1 = nx; drag.ny1 = ny; draw(); return; }
+  if (drag.type === 'move') {
+    const dx = nx - drag.nx0, dy = ny - drag.ny0;
+    if (!drag.moved && (Math.abs(dx) > 0.001 || Math.abs(dy) > 0.001)) { pushUndo(); drag.moved = true; }
+    const o = drag.orig, w = o.x2 - o.x1, h = o.y2 - o.y1;
+    const x1 = Math.max(0, Math.min(1 - w, o.x1 + dx));
+    const y1 = Math.max(0, Math.min(1 - h, o.y1 + dy));
+    boxes[drag.idx] = { ...o, x1, y1, x2: x1 + w, y2: y1 + h };
+    draw(); return;
+  }
+  if (drag.type === 'resize') {
+    const b = boxes[drag.idx], h = drag.handle;
+    if (h.includes('w')) b.x1 = Math.min(nx, b.x2 - 0.004);
+    if (h.includes('e')) b.x2 = Math.max(nx, b.x1 + 0.004);
+    if (h.includes('n')) b.y1 = Math.min(ny, b.y2 - 0.004);
+    if (h.includes('s')) b.y2 = Math.max(ny, b.y1 + 0.004);
+    draw();
+  }
+});
+
+window.addEventListener('mouseup', () => {
+  if (!drag) return;
+  if (drag.type === 'draw') {
+    const x1 = Math.min(drag.nx0, drag.nx1), x2 = Math.max(drag.nx0, drag.nx1);
+    const y1 = Math.min(drag.ny0, drag.ny1), y2 = Math.max(drag.ny0, drag.ny1);
+    if (x2 - x1 > 0.004 && y2 - y1 > 0.004) {
+      pushUndo();
+      boxes.push({ cls: drag.cls, x1, y1, x2, y2, src: 'human' });
+      selIdx = boxes.length - 1; selGhostIdx = -1;
+    }
+  }
+  drag = null;
+  setMode(mode);
+  draw();
+});
+
+// Wire controls
+document.querySelectorAll('.focus-btn').forEach(b => b.addEventListener('click', () => setFocus(b.dataset.focus)));
+document.getElementById('btnSelect').onclick = () => { selIdx = -1; setMode('select'); draw(); };
+document.getElementById('btnPan').onclick = () => setMode('pan');
+document.getElementById('actDelete').onclick = () => { if (selIdx >= 0) { pushUndo(); boxes.splice(selIdx, 1); selIdx = -1; draw(); } };
+document.getElementById('actRestoreGhost').onclick = () => {
+  if (selGhostIdx >= 0 && selGhostIdx < ghosts.length) {
+    pushUndo();
+    const g = ghosts.splice(selGhostIdx, 1)[0];
+    boxes.push({ cls: 4, x1: g.x1, y1: g.y1, x2: g.x2, y2: g.y2, src: 'restored' });
+    selGhostIdx = -1; selIdx = boxes.length - 1;
+    draw(); toast('Restored as Flower_ONE');
+  }
+};
+document.getElementById('btnZoomIn').onclick = () => { zoom *= 1.25; draw(); };
+document.getElementById('btnZoomOut').onclick = () => { zoom /= 1.25; draw(); };
+document.getElementById('btnZoomFit').onclick = fitImage;
+document.getElementById('chkLabels').onchange = draw;
+document.getElementById('chkDimOther').onchange = draw;
+document.getElementById('chkGhosts').onchange = draw;
+document.getElementById('btnUndo').onclick = () => {
+  if (!undoStack.length) return;
+  const st = JSON.parse(undoStack.pop());
+  boxes = st.boxes; ghosts = st.ghosts; selIdx = -1; selGhostIdx = -1; draw();
+};
+document.getElementById('btnPrev').onclick = () => loadSheet(curIdx - 1);
+document.getElementById('btnNextOnly').onclick = () => loadSheet(curIdx + 1);
+document.getElementById('btnSaveNext').onclick = () => saveCurrent('verified', true);
+document.getElementById('btnSkip').onclick = () => saveCurrent('skipped', true);
+async function doReset(resetMode) {
+  const s = manifest.sheets[curIdx];
+  const res = await fetch(`/api/reset/${encodeURIComponent(s.stem)}?mode=${resetMode}`, { method: 'POST' });
+  const out = await res.json();
+  if (out.ok) {
+    boxes = out.boxes; ghosts = out.ghosts || []; s.status = 'pending';
+    selIdx = -1; selGhostIdx = -1; undoStack = []; dirty = false;
+    populateSelect(); draw();
+    toast(resetMode === 'raw' ? 'Loaded raw R4b detections' : 'Restored R5 Model-A distilled init');
+  }
+}
+document.getElementById('btnResetInit').onclick = () => doReset('init');
+document.getElementById('btnResetRaw').onclick = () => doReset('raw');
+sheetSelect.onchange = e => loadSheet(parseInt(e.target.value, 10));
+
+window.addEventListener('keydown', e => {
+  if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return;
+  if (e.code === 'Space') { spaceDown = true; canvas.style.cursor = 'grab'; e.preventDefault(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { document.getElementById('btnUndo').click(); e.preventDefault(); return; }
+  const k = e.key.toLowerCase();
+  if (k === 'escape') { selIdx = -1; selGhostIdx = -1; setMode('select'); draw(); }
+  else if (k >= '1' && k <= '8') { handleClassTrigger(parseInt(k, 10) - 1); }
+  else if (k === 'a') setFocus('all');
+  else if (k === 'r') setFocus('repro');
+  else if (k === 't') setFocus('roots');
+  else if (k === 'l') setFocus('leaves');
+  else if (k === 'g') { const cb = document.getElementById('chkGhosts'); cb.checked = !cb.checked; draw(); }
+  else if ((k === 'delete' || k === 'backspace') && selIdx >= 0) { document.getElementById('actDelete').click(); e.preventDefault(); }
+  else if (k === 'enter') { saveCurrent('verified', true); e.preventDefault(); }
+});
+window.addEventListener('keyup', e => { if (e.code === 'Space') { spaceDown = false; setMode(mode); } });
+
+async function init() {
+  const grid = document.getElementById('clsButtons');
+  CLASSES.forEach(c => {
+    const btn = document.createElement('button');
+    btn.className = 'cls-btn';
+    btn.dataset.drawCls = String(c.id);
+    btn.innerHTML = `<span><span class="dot" style="background:${c.col}"></span>${c.short}</span><small>${c.key}</small>`;
+    btn.title = `${c.name} (key ${c.key})`;
+    btn.onclick = () => handleClassTrigger(c.id);
+    grid.appendChild(btn);
+  });
+  resizeCanvas();
+  const res = await fetch('/api/manifest');
+  manifest = await res.json();
+  populateSelect();
+  const firstPending = manifest.sheets.findIndex(s => s.status === 'pending');
+  await loadSheet(firstPending >= 0 ? firstPending : 0);
+}
+init();
+</script>
+</body>
+</html>

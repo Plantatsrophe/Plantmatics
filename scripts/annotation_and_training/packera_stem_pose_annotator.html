@@ -1,0 +1,775 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Packera Stem Polyline Pose Annotator (Option A)</title>
+<style>
+  :root { --bg:#0f172a; --panel:#1e293b; --border:#334155; --txt:#e2e8f0; --muted:#94a3b8; --intact:#22c55e; --cut:#f97316; --accent:#38bdf8; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family: system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--txt); height:100vh; display:flex; flex-direction:column; overflow:hidden; user-select:none; }
+  header { display:flex; align-items:center; gap:10px; padding:8px 14px; background:var(--panel); border-bottom:1px solid var(--border); flex-wrap:wrap; }
+  header h1 { font-size:14px; font-weight:700; color:#f8fafc; letter-spacing:0.2px; }
+  .pill { font-size:11px; padding:3px 8px; border-radius:999px; background:#0f172a; border:1px solid var(--border); color:var(--muted); }
+  .pill b { color:#f8fafc; }
+  .btn { background:#334155; color:#f8fafc; border:1px solid #475569; border-radius:6px; padding:5px 10px; font-size:12px; cursor:pointer; font-weight:600; transition:background .12s; }
+  .btn:hover { background:#475569; }
+  .btn.active-intact { background:#15803d; border-color:#4ade80; color:#fff; }
+  .btn.active-cut { background:#c2410c; border-color:#fb923c; color:#fff; }
+  .btn.primary { background:#0284c7; border-color:#38bdf8; }
+  .btn.primary:hover { background:#0369a1; }
+  .btn.danger { background:#7f1d1d; border-color:#ef4444; }
+  .btn.toggle-on { background:#1d4ed8; border-color:#60a5fa; }
+  .main { flex:1; display:flex; min-height:0; }
+  .sidebar { width:275px; background:var(--panel); border-right:1px solid var(--border); display:flex; flex-direction:column; min-height:0; }
+  .filters { padding:8px; border-bottom:1px solid var(--border); display:flex; flex-direction:column; gap:6px; }
+  .filters select, .filters input { width:100%; background:#0f172a; color:var(--txt); border:1px solid var(--border); border-radius:5px; padding:5px 7px; font-size:12px; }
+  .sheet-list { flex:1; overflow-y:auto; padding:6px; display:flex; flex-direction:column; gap:4px; }
+  .sheet-item { padding:7px 8px; border-radius:6px; border:1px solid transparent; background:#0f172a; cursor:pointer; font-size:11.5px; display:flex; flex-direction:column; gap:2px; }
+  .sheet-item:hover { border-color:#475569; }
+  .sheet-item.selected { border-color:var(--accent); background:#0c233a; }
+  .sheet-item .top { display:flex; justify-content:space-between; align-items:center; gap:6px; }
+  .sheet-item .sp { font-weight:600; color:#f1f5f9; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .badge { font-size:10px; padding:1px 6px; border-radius:999px; font-weight:700; text-transform:uppercase; }
+  .badge.pending { background:#334155; color:#cbd5e1; }
+  .badge.verified { background:#14532d; color:#86efac; }
+  .badge.skipped { background:#713f12; color:#fde047; }
+  .sheet-item .sub { font-size:10.5px; color:var(--muted); display:flex; justify-content:space-between; }
+  .stage-wrap { flex:1; position:relative; background:#020617; overflow:hidden; display:flex; flex-direction:column; }
+  .toolbar { display:flex; align-items:center; gap:6px; padding:6px 10px; background:#111827; border-bottom:1px solid var(--border); flex-wrap:wrap; font-size:12px; }
+  .canvas-box { flex:1; position:relative; overflow:hidden; cursor:crosshair; }
+  canvas { position:absolute; inset:0; width:100%; height:100%; display:block; }
+  .right-panel { width:260px; background:var(--panel); border-left:1px solid var(--border); display:flex; flex-direction:column; min-height:0; }
+  .rp-sec { padding:10px; border-bottom:1px solid var(--border); font-size:12px; }
+  .rp-sec h3 { font-size:11px; text-transform:uppercase; letter-spacing:0.6px; color:var(--muted); margin-bottom:6px; }
+  .stem-cards { flex:1; overflow-y:auto; padding:8px; display:flex; flex-direction:column; gap:6px; }
+  .stem-card { padding:8px; border-radius:6px; background:#0f172a; border:1px solid var(--border); cursor:pointer; font-size:11.5px; }
+  .stem-card.sel { border-color:var(--accent); background:#0c233a; }
+  .stem-card .row { display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:5px; }
+  .keys { font-size:11px; color:var(--muted); line-height:1.55; }
+  .keys kbd { background:#0f172a; border:1px solid #475569; border-radius:4px; padding:0 4px; color:#f1f5f9; font-family:monospace; font-size:10.5px; }
+  .toast { position:absolute; bottom:14px; left:50%; transform:translateX(-50%); background:#0f172a; border:1px solid var(--accent); color:#f8fafc; padding:6px 14px; border-radius:8px; font-size:12px; pointer-events:none; opacity:0; transition:opacity .18s; }
+  .toast.show { opacity:0.96; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Packera Stem Polyline Pose Annotator (Option A)</h1>
+  <span class="pill" id="progPill">Verified: <b>0 / 0</b></span>
+  <span class="pill" id="countsPill">Intact: <b>0</b> · Cut: <b>0</b></span>
+  <span class="pill" id="sheetInfoPill">Loading...</span>
+  <div style="flex:1"></div>
+  <button class="btn" id="btnPrev" title="Previous ([)">← Prev</button>
+  <button class="btn" id="btnNext" title="Next (])">Next →</button>
+  <button class="btn" id="btnSave" title="Save & stay (S)">Save (S)</button>
+  <button class="btn primary" id="btnSaveNext" title="Save Verified & Next Pending (W)">Save & Next (W)</button>
+  <button class="btn" id="btnSkip" title="Skip unreadable/non-flowering sheet (Q)">Skip (Q)</button>
+</header>
+
+<div class="main">
+  <aside class="sidebar">
+    <div class="filters">
+      <div style="display:flex; gap:5px;">
+        <select id="filterStatus">
+          <option value="all">Status: All</option>
+          <option value="pending">Pending only</option>
+          <option value="verified">Verified only</option>
+          <option value="skipped">Skipped only</option>
+        </select>
+        <select id="filterBucket">
+          <option value="all">All buckets</option>
+          <option value="bent_folded_tall">Bent / Folded</option>
+          <option value="cut_or_rootless">Cut / Rootless</option>
+          <option value="multi_plant_sheet">Multi-Plant</option>
+          <option value="dwarf_or_dissected">Dwarf / Dissected</option>
+          <option value="straight_control">Straight Control</option>
+        </select>
+      </div>
+      <input id="filterSearch" type="text" placeholder="Filter species / catalog..." />
+    </div>
+    <div class="sheet-list" id="sheetList"></div>
+  </aside>
+
+  <section class="stage-wrap">
+    <div class="toolbar">
+      <button class="btn active-intact" id="btnCls0" title="Draw / set stem_intact (1)">1: Intact Stem</button>
+      <button class="btn" id="btnCls1" title="Draw / set stem_cut (2)">2: Cut Stem</button>
+      <button class="btn" id="btnFinishDraw" title="Finish current stem (Enter / Right-Click)">Finish Stem (Enter)</button>
+      <span style="width:1px;height:18px;background:#334155;margin:0 2px;"></span>
+      <button class="btn" id="btnFlip" title="Swap BASE <-> APEX on selected stem (F)">Flip Base↔Apex (F)</button>
+      <button class="btn danger" id="btnDelStem" title="Delete selected stem (Del / X)">Delete Stem (X)</button>
+      <span style="width:1px;height:18px;background:#334155;margin:0 2px;"></span>
+      <button class="btn toggle-on" id="btnToggleRef" title="Toggle R5 Roots/Flower reference overlay (R)">R5 Overlay (R)</button>
+      <button class="btn" id="btnToggleKpts" title="Show 16 uniform YOLO keypoints (K)">16-Kpt Dots (K)</button>
+      <button class="btn" id="btnResetDraft" title="Restore auto-draft (U)">Reset Draft (U)</button>
+      <button class="btn" id="btnClearAll" title="Clear all stems on sheet (C)">Clear All (C)</button>
+      <button class="btn" id="btnZoomReset" title="Reset zoom (0)">Zoom 100% (0)</button>
+    </div>
+    <div class="canvas-box" id="canvasBox">
+      <canvas id="canvas"></canvas>
+      <div class="toast" id="toast"></div>
+    </div>
+  </section>
+
+  <aside class="right-panel">
+    <div class="rp-sec">
+      <h3>Active Sheet Stems</h3>
+      <div id="sheetMetaSmall" style="font-size:11px;color:var(--muted);">—</div>
+    </div>
+    <div class="stem-cards" id="stemCards"></div>
+    <div class="rp-sec keys">
+      <h3>Quick Guide</h3>
+      <div><b>Draw:</b> Click <b style="color:#4ade80">BASE</b> (root collar / cut base) → click any bends → <b>Double-click / Right-click / Enter</b> at <b style="color:#facc15">APEX</b> (apical meristem / end of main stem; stop before peduncles).</div>
+      <div style="margin-top:4px;"><b>Edit:</b> Drag any vertex · Drag midpoint <b style="color:#38bdf8">+</b> to add a bend · Right-click vertex to remove it.</div>
+      <div style="margin-top:4px;"><kbd>1</kbd> Intact · <kbd>2</kbd> Cut · <kbd>F</kbd> Flip · <kbd>X</kbd> Del · <kbd>C</kbd> Clear · <kbd>Z</kbd> Undo pt · <kbd>Esc</kbd> Cancel · <kbd>R</kbd> R5 refs · <kbd>K</kbd> 16 kpts · <kbd>W</kbd> Save+Next · <kbd>Space</kbd>+Drag Pan · Wheel Zoom</div>
+    </div>
+  </aside>
+</div>
+
+<script>
+const N_KPTS = 16;
+const CLS_META = [
+  { name: "stem_intact", short: "INTACT", color: "#22c55e", fill: "rgba(34,197,94,0.18)" },
+  { name: "stem_cut", short: "CUT", color: "#f97316", fill: "rgba(249,115,22,0.18)" },
+];
+const REF_COLORS = { 7: "#f59e0b", 4: "#fde047", 5: "#e879f9", 2: "#22d3ee", 3: "#38bdf8", 6: "#fb7185" };
+
+let manifest = null;
+let filteredSheets = [];
+let curStem = null;
+let curSheetInfo = null;
+let stems = [];       // [{id, cls, pts:[[x,y],...], source}]
+let refBoxes = [];
+let selIdx = -1;
+let activeCls = 0;
+let drawingPts = [];  // [[x,y], ...] when placing a new stem
+let mouseNorm = null;
+let showRef = true;
+let showKpts16 = false;
+let dirty = false;
+
+// View transform
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+const boxEl = document.getElementById("canvasBox");
+let img = new Image();
+let imgLoaded = false;
+let zoom = 1.0, panX = 0, panY = 0, baseScale = 1.0, imgOffX = 0, imgOffY = 0;
+
+// Drag state
+let dragState = null; // {type:'vertex'|'pan', stemIdx, ptIdx, startX, startY, startPanX, startPanY}
+let spaceDown = false;
+let toastTimer = null;
+
+function showToast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 1900);
+}
+
+function resampleUniform(pts, n = N_KPTS) {
+  if (!pts || pts.length < 2) return [];
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) {
+    cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  }
+  const tot = cum[cum.length - 1];
+  if (tot < 1e-6) return Array.from({ length: n }, () => [pts[0][0], pts[0][1]]);
+  const out = [];
+  let j = 0;
+  for (let k = 0; k < n; k++) {
+    const t = (tot * k) / (n - 1);
+    while (j < cum.length - 2 && cum[j + 1] < t) j++;
+    const seg = Math.max(1e-9, cum[j + 1] - cum[j]);
+    const a = (t - cum[j]) / seg;
+    out.push([pts[j][0] + a * (pts[j + 1][0] - pts[j][0]), pts[j][1] + a * (pts[j + 1][1] - pts[j][1])]);
+  }
+  return out;
+}
+
+function calcMetrics(pts) {
+  if (!pts || pts.length < 2) return { arcCm: null, tort: 1.0, bent: false };
+  const sw = curSheetInfo?.sheet_w_cm || 29.0;
+  const sh = curSheetInfo?.sheet_h_cm || 42.0;
+  let arc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    arc += Math.hypot((pts[i][0] - pts[i - 1][0]) * sw, (pts[i][1] - pts[i - 1][1]) * sh);
+  }
+  const chord = Math.hypot((pts[pts.length - 1][0] - pts[0][0]) * sw, (pts[pts.length - 1][1] - pts[0][1]) * sh);
+  const tort = arc / Math.max(chord, 0.01);
+  return { arcCm: arc, chordCm: chord, tort, bent: tort >= 1.12 };
+}
+
+function resizeCanvas() {
+  const r = boxEl.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.max(1, Math.round(r.width * dpr));
+  canvas.height = Math.max(1, Math.round(r.height * dpr));
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (imgLoaded) computeBaseLayout();
+  render();
+}
+
+function computeBaseLayout() {
+  const r = boxEl.getBoundingClientRect();
+  const pad = 16;
+  const sx = (r.width - pad * 2) / img.naturalWidth;
+  const sy = (r.height - pad * 2) / img.naturalHeight;
+  baseScale = Math.min(sx, sy);
+  imgOffX = (r.width - img.naturalWidth * baseScale) * 0.5;
+  imgOffY = (r.height - img.naturalHeight * baseScale) * 0.5;
+}
+
+function resetZoom() { zoom = 1.0; panX = 0; panY = 0; render(); }
+
+function normToScreen(nx, ny) {
+  const x0 = imgOffX + nx * img.naturalWidth * baseScale;
+  const y0 = imgOffY + ny * img.naturalHeight * baseScale;
+  return [x0 * zoom + panX, y0 * zoom + panY];
+}
+
+function screenToNorm(sx, sy) {
+  const x0 = (sx - panX) / zoom;
+  const y0 = (sy - panY) / zoom;
+  const nx = (x0 - imgOffX) / (img.naturalWidth * baseScale);
+  const ny = (y0 - imgOffY) / (img.naturalHeight * baseScale);
+  return [Math.max(0, Math.min(1, nx)), Math.max(0, Math.min(1, ny))];
+}
+
+function distPtToSeg(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1, dy = y2 - y1;
+  const l2 = dx * dx + dy * dy;
+  if (l2 < 1e-6) return Math.hypot(px - x1, py - y1);
+  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / l2));
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+function hitTest(sx, sy) {
+  // 1. Existing vertex hit (highest priority)
+  for (let i = stems.length - 1; i >= 0; i--) {
+    const pts = stems[i].pts;
+    for (let j = 0; j < pts.length; j++) {
+      const [vx, vy] = normToScreen(pts[j][0], pts[j][1]);
+      if (Math.hypot(sx - vx, sy - vy) <= 10) return { kind: "vertex", stemIdx: i, ptIdx: j };
+    }
+  }
+  // 2. Midpoint "+" handle on selected stem (instant bend insertion!)
+  if (selIdx >= 0 && selIdx < stems.length) {
+    const pts = stems[selIdx].pts;
+    for (let j = 0; j < pts.length - 1; j++) {
+      const [x1, y1] = normToScreen(pts[j][0], pts[j][1]);
+      const [x2, y2] = normToScreen(pts[j + 1][0], pts[j + 1][1]);
+      const mx = 0.5 * (x1 + x2), my = 0.5 * (y1 + y2);
+      if (Math.hypot(sx - mx, sy - my) <= 9) return { kind: "midpoint", stemIdx: selIdx, segIdx: j };
+    }
+  }
+  // 3. Stem polyline hit (select stem)
+  for (let i = stems.length - 1; i >= 0; i--) {
+    const pts = stems[i].pts;
+    for (let j = 0; j < pts.length - 1; j++) {
+      const [x1, y1] = normToScreen(pts[j][0], pts[j][1]);
+      const [x2, y2] = normToScreen(pts[j + 1][0], pts[j + 1][1]);
+      if (distPtToSeg(sx, sy, x1, y1, x2, y2) <= 8) return { kind: "stem", stemIdx: i };
+    }
+  }
+  return null;
+}
+
+function drawPolyline(pts, cls, opts = {}) {
+  if (!pts || pts.length < 1) return;
+  const meta = CLS_META[cls] || CLS_META[0];
+  const isSel = !!opts.selected;
+  const isDraft = !!opts.isDraft;
+  const isLive = !!opts.isLive;
+  const spts = pts.map(p => normToScreen(p[0], p[1]));
+
+  ctx.save();
+  if (spts.length >= 2) {
+    // Dark outline halo for high contrast on both white paper and dark foliage
+    ctx.beginPath();
+    ctx.moveTo(spts[0][0], spts[0][1]);
+    for (let i = 1; i < spts.length; i++) ctx.lineTo(spts[i][0], spts[i][1]);
+    ctx.strokeStyle = "rgba(0,0,0,0.75)";
+    ctx.lineWidth = isSel ? 7 : 5;
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(spts[0][0], spts[0][1]);
+    for (let i = 1; i < spts.length; i++) ctx.lineTo(spts[i][0], spts[i][1]);
+    ctx.strokeStyle = meta.color;
+    ctx.lineWidth = isSel ? 3.8 : 2.6;
+    if (isDraft || isLive) ctx.setLineDash([8, 5]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Optional 16-kpt YOLO spine ticks
+  if (showKpts16 && pts.length >= 2 && !isLive) {
+    const k16 = resampleUniform(pts, N_KPTS);
+    ctx.fillStyle = "#38bdf8";
+    for (let k = 1; k < k16.length - 1; k++) {
+      const [kx, ky] = normToScreen(k16[k][0], k16[k][1]);
+      ctx.beginPath();
+      ctx.arc(kx, ky, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Segment midpoint "+" handles when selected
+  if (isSel && !isLive) {
+    for (let j = 0; j < spts.length - 1; j++) {
+      const mx = 0.5 * (spts[j][0] + spts[j + 1][0]);
+      const my = 0.5 * (spts[j][1] + spts[j + 1][1]);
+      ctx.fillStyle = "#0f172a";
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(mx, my, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#38bdf8";
+      ctx.font = "bold 10px monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("+", mx, my + 0.5);
+    }
+  }
+
+  // Vertices: BASE = square, bends = circles, APEX = diamond/gold star dot
+  for (let j = 0; j < spts.length; j++) {
+    const [vx, vy] = spts[j];
+    const isBase = j === 0;
+    const isApex = j === spts.length - 1 && spts.length >= 2 && !isLive;
+    ctx.fillStyle = isBase ? "#ffffff" : (isApex ? "#facc15" : meta.color);
+    ctx.strokeStyle = "#020617";
+    ctx.lineWidth = 2;
+    if (isBase) {
+      const r = isSel ? 6.5 : 5.5;
+      ctx.fillRect(vx - r, vy - r, r * 2, r * 2);
+      ctx.strokeRect(vx - r, vy - r, r * 2, r * 2);
+    } else if (isApex) {
+      const r = isSel ? 7.5 : 6.2;
+      ctx.beginPath();
+      ctx.moveTo(vx, vy - r); ctx.lineTo(vx + r, vy); ctx.lineTo(vx, vy + r); ctx.lineTo(vx - r, vy);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(vx, vy, isSel ? 5.5 : 4.5, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+    }
+  }
+
+  // Label badge near apex
+  if (spts.length >= 2) {
+    const m = calcMetrics(pts);
+    const [ax, ay] = spts[spts.length - 1];
+    const tag = `${opts.label || "S"} ${meta.short} · ${m.arcCm.toFixed(1)} cm${m.bent ? ` (${m.tort.toFixed(2)}×)` : ""}${isDraft ? " [DRAFT]" : ""}`;
+    ctx.font = "bold 11px system-ui, sans-serif";
+    const tw = ctx.measureText(tag).width + 10;
+    const bx = Math.max(6, Math.min(canvas.clientWidth - tw - 6, ax - tw * 0.5));
+    const by = Math.max(6, ay - 26);
+    ctx.fillStyle = "rgba(15,23,42,0.88)";
+    ctx.strokeStyle = isSel ? "#38bdf8" : meta.color;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, tw, 18, 4);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#f8fafc";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(tag, bx + 5, by + 9.5);
+  }
+  ctx.restore();
+}
+
+function render() {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  ctx.clearRect(0, 0, w, h);
+  if (!imgLoaded) return;
+
+  const [x0, y0] = normToScreen(0, 0);
+  const [x1, y1] = normToScreen(1, 1);
+  ctx.drawImage(img, x0, y0, x1 - x0, y1 - y0);
+
+  // Subtle R5 reference boxes (Roots + Flowers/Fruit/Bud)
+  if (showRef && refBoxes.length) {
+    ctx.save();
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([4, 4]);
+    for (const b of refBoxes) {
+      const [bx1, by1] = normToScreen(b.x1, b.y1);
+      const [bx2, by2] = normToScreen(b.x2, b.y2);
+      ctx.strokeStyle = REF_COLORS[b.cls] || "#94a3b8";
+      ctx.globalAlpha = b.cls === 7 ? 0.72 : 0.42;
+      ctx.strokeRect(bx1, by1, bx2 - bx1, by2 - by1);
+    }
+    ctx.restore();
+  }
+
+  for (let i = 0; i < stems.length; i++) {
+    drawPolyline(stems[i].pts, stems[i].cls, {
+      selected: i === selIdx,
+      isDraft: stems[i].source === "auto_draft",
+      label: `S${i + 1}`,
+    });
+  }
+
+  if (drawingPts.length > 0) {
+    const live = mouseNorm ? [...drawingPts, mouseNorm] : drawingPts;
+    drawPolyline(live, activeCls, { selected: true, isLive: true, label: "NEW" });
+  }
+}
+
+function updateClassButtons() {
+  document.getElementById("btnCls0").className = "btn" + (activeCls === 0 ? " active-intact" : "");
+  document.getElementById("btnCls1").className = "btn" + (activeCls === 1 ? " active-cut" : "");
+}
+
+function renderStemCards() {
+  const wrap = document.getElementById("stemCards");
+  wrap.innerHTML = "";
+  if (curSheetInfo) {
+    document.getElementById("sheetMetaSmall").textContent =
+      `${curSheetInfo.species} · ${curSheetInfo.catalogNumber} · ${curSheetInfo.bucket} · sheet ${curSheetInfo.sheet_w_cm}×${curSheetInfo.sheet_h_cm} cm`;
+  }
+  if (!stems.length) {
+    wrap.innerHTML = `<div style="color:#94a3b8;font-size:11.5px;padding:6px;">No stems yet. Click BASE → bends → Double-click/Right-click APEX to trace.</div>`;
+    return;
+  }
+  stems.forEach((st, i) => {
+    const meta = CLS_META[st.cls] || CLS_META[0];
+    const m = calcMetrics(st.pts);
+    const card = document.createElement("div");
+    card.className = "stem-card" + (i === selIdx ? " sel" : "");
+    card.innerHTML = `
+      <div class="row">
+        <span><span class="dot" style="background:${meta.color}"></span><b>S${i + 1} · ${meta.short}</b></span>
+        <span style="color:#f8fafc;font-weight:700;">${m.arcCm.toFixed(1)} cm</span>
+      </div>
+      <div class="row" style="color:#94a3b8;font-size:10.5px;margin-bottom:0;">
+        <span>${st.pts.length} pts · tort ${m.tort.toFixed(2)}×${m.bent ? " (BENT)" : ""}</span>
+        <span>${st.source === "auto_draft" ? "draft" : "human"}</span>
+      </div>`;
+    card.onclick = () => { selIdx = i; activeCls = st.cls; updateClassButtons(); renderStemCards(); render(); };
+    wrap.appendChild(card);
+  });
+}
+
+function updateHeaderCounts() {
+  if (!manifest) return;
+  const all = manifest.sheets || [];
+  const nVer = all.filter(s => s.status === "verified").length;
+  const nSkip = all.filter(s => s.status === "skipped").length;
+  let totInt = 0, totCut = 0;
+  for (const s of all) {
+    if (s.verified_counts) { totInt += s.verified_counts.intact || 0; totCut += s.verified_counts.cut || 0; }
+  }
+  document.getElementById("progPill").innerHTML = `Verified: <b>${nVer} / ${all.length}</b>${nSkip ? ` (${nSkip} skip)` : ""}`;
+  document.getElementById("countsPill").innerHTML = `Intact: <b>${totInt}</b> · Cut: <b>${totCut}</b>`;
+  if (curSheetInfo) {
+    const idx = all.findIndex(s => s.stem === curStem);
+    document.getElementById("sheetInfoPill").innerHTML = `#${idx + 1}/${all.length} · <b>${curSheetInfo.species}</b> (${curSheetInfo.bucket})`;
+  }
+}
+
+function renderSidebar() {
+  if (!manifest) return;
+  const fSt = document.getElementById("filterStatus").value;
+  const fBk = document.getElementById("filterBucket").value;
+  const q = document.getElementById("filterSearch").value.trim().toLowerCase();
+  filteredSheets = (manifest.sheets || []).filter(s => {
+    if (fSt !== "all" && s.status !== fSt) return false;
+    if (fBk !== "all" && s.bucket !== fBk) return false;
+    if (q && !(s.species.toLowerCase().includes(q) || s.catalogNumber.toLowerCase().includes(q) || s.bucket.toLowerCase().includes(q))) return false;
+    return true;
+  });
+  const listEl = document.getElementById("sheetList");
+  listEl.innerHTML = "";
+  filteredSheets.forEach((s, i) => {
+    const div = document.createElement("div");
+    div.className = "sheet-item" + (s.stem === curStem ? " selected" : "");
+    const vc = s.verified_counts ? `I:${vcStr(s.verified_counts.intact)} C:${vcStr(s.verified_counts.cut)}` : `draft:${s.n_draft_stems}`;
+    div.innerHTML = `
+      <div class="top"><span class="sp">${i + 1}. ${s.species.replace("Packera ", "P. ")}</span><span class="badge ${s.status}">${s.status}</span></div>
+      <div class="sub"><span>${s.catalogNumber}</span><span>${s.bucket.split("_")[0]} · ${vc}</span></div>`;
+    div.onclick = () => loadSheet(s.stem);
+    listEl.appendChild(div);
+  });
+  updateHeaderCounts();
+}
+function vcStr(v) { return v == null ? 0 : v; }
+
+async function loadSheet(stem) {
+  drawingPts = [];
+  selIdx = -1;
+  dirty = false;
+  curStem = stem;
+  curSheetInfo = (manifest.sheets || []).find(s => s.stem === stem) || null;
+  renderSidebar();
+  const data = await fetch(`/api/stems/${encodeURIComponent(stem)}`).then(r => r.json());
+  stems = data.stems || [];
+  refBoxes = data.ref_boxes || [];
+  selIdx = stems.length ? 0 : -1;
+  if (selIdx >= 0) { activeCls = stems[selIdx].cls; updateClassButtons(); }
+  imgLoaded = false;
+  img = new Image();
+  img.onload = () => { imgLoaded = true; computeBaseLayout(); resetZoom(); renderStemCards(); };
+  img.src = `/api/image/${encodeURIComponent(stem)}`;
+  renderStemCards();
+  updateHeaderCounts();
+}
+
+function finishDrawing() {
+  if (drawingPts.length < 2) { drawingPts = []; render(); return; }
+  stems.push({ id: `s${Date.now() % 100000}`, cls: activeCls, pts: drawingPts.slice(), source: "human" });
+  selIdx = stems.length - 1;
+  drawingPts = [];
+  dirty = true;
+  renderStemCards();
+  render();
+}
+
+async function saveCurrent(status = "verified", advancePending = false) {
+  if (drawingPts.length >= 2) finishDrawing();
+  if (!curStem) return;
+  const payload = { status, stems: stems.map(s => ({ id: s.id, cls: s.cls, pts: s.pts })) };
+  const res = await fetch(`/api/stems/${encodeURIComponent(curStem)}`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  }).then(r => r.json());
+  if (!res.ok) { showToast("Save failed: " + (res.error || "")); return; }
+  stems = res.stems || stems;
+  if (curSheetInfo) { curSheetInfo.status = status; curSheetInfo.verified_counts = res.verified_counts; }
+  dirty = false;
+  showToast(`Saved ${status} (${res.verified_counts.intact} intact, ${res.verified_counts.cut} cut)`);
+  renderSidebar();
+  renderStemCards();
+  render();
+  if (advancePending) goNextPending();
+}
+
+function goNextPending() {
+  const all = manifest.sheets || [];
+  const curIdx = all.findIndex(s => s.stem === curStem);
+  for (let off = 1; off <= all.length; off++) {
+    const s = all[(curIdx + off) % all.length];
+    if (s.status === "pending") { loadSheet(s.stem); return; }
+  }
+  showToast("All 120 sheets completed!");
+}
+
+function goNeighbor(delta) {
+  const list = filteredSheets.length ? filteredSheets : (manifest?.sheets || []);
+  const idx = list.findIndex(s => s.stem === curStem);
+  if (idx < 0 || !list.length) return;
+  loadSheet(list[(idx + delta + list.length) % list.length].stem);
+}
+
+// Mouse interactions
+canvas.addEventListener("contextmenu", e => {
+  e.preventDefault();
+  if (drawingPts.length >= 2) { finishDrawing(); return; }
+  if (drawingPts.length === 1) { drawingPts = []; render(); return; }
+  const r = canvas.getBoundingClientRect();
+  const h = hitTest(e.clientX - r.left, e.clientY - r.top);
+  if (h && h.kind === "vertex") {
+    const st = stems[h.stemIdx];
+    if (st.pts.length > 2) {
+      st.pts.splice(h.ptIdx, 1);
+      st.source = "human";
+      selIdx = h.stemIdx;
+      dirty = true;
+      renderStemCards(); render();
+    } else {
+      showToast("Need >= 2 pts per stem (press X to delete stem)");
+    }
+  }
+});
+
+canvas.addEventListener("dblclick", e => {
+  e.preventDefault();
+  if (drawingPts.length >= 2) {
+    // dblclick triggers two mousedowns on nearly the same spot; deduplicate trailing near-duplicate point
+    const n = drawingPts.length;
+    if (n >= 3 && Math.hypot(drawingPts[n - 1][0] - drawingPts[n - 2][0], drawingPts[n - 1][1] - drawingPts[n - 2][1]) < 0.008) {
+      drawingPts.pop();
+    }
+    finishDrawing();
+  }
+});
+
+canvas.addEventListener("mousedown", e => {
+  if (!imgLoaded) return;
+  const r = canvas.getBoundingClientRect();
+  const sx = e.clientX - r.left, sy = e.clientY - r.top;
+
+  if (e.button === 1 || (e.button === 0 && spaceDown)) {
+    dragState = { type: "pan", startX: e.clientX, startY: e.clientY, startPanX: panX, startPanY: panY };
+    return;
+  }
+  if (e.button !== 0) return;
+
+  if (drawingPts.length > 0) {
+    drawingPts.push(screenToNorm(sx, sy));
+    render();
+    return;
+  }
+
+  const h = hitTest(sx, sy);
+  if (h && h.kind === "vertex") {
+    selIdx = h.stemIdx;
+    stems[selIdx].source = "human";
+    activeCls = stems[selIdx].cls;
+    updateClassButtons();
+    dragState = { type: "vertex", stemIdx: h.stemIdx, ptIdx: h.ptIdx };
+    renderStemCards(); render();
+    return;
+  }
+  if (h && h.kind === "midpoint") {
+    const pt = screenToNorm(sx, sy);
+    stems[h.stemIdx].pts.splice(h.segIdx + 1, 0, pt);
+    stems[h.stemIdx].source = "human";
+    selIdx = h.stemIdx;
+    dragState = { type: "vertex", stemIdx: h.stemIdx, ptIdx: h.segIdx + 1 };
+    dirty = true;
+    renderStemCards(); render();
+    return;
+  }
+  if (h && h.kind === "stem") {
+    selIdx = h.stemIdx;
+    activeCls = stems[selIdx].cls;
+    updateClassButtons();
+    renderStemCards(); render();
+    return;
+  }
+  // Blank canvas click starts a new stem immediately!
+  drawingPts = [screenToNorm(sx, sy)];
+  selIdx = -1;
+  renderStemCards(); render();
+});
+
+window.addEventListener("mousemove", e => {
+  if (!imgLoaded) return;
+  const r = canvas.getBoundingClientRect();
+  const sx = e.clientX - r.left, sy = e.clientY - r.top;
+  mouseNorm = screenToNorm(sx, sy);
+  if (dragState) {
+    if (dragState.type === "pan") {
+      panX = dragState.startPanX + (e.clientX - dragState.startX);
+      panY = dragState.startPanY + (e.clientY - dragState.startY);
+    } else if (dragState.type === "vertex") {
+      stems[dragState.stemIdx].pts[dragState.ptIdx] = mouseNorm;
+      dirty = true;
+      renderStemCards();
+    }
+    render();
+  } else if (drawingPts.length > 0) {
+    render();
+  }
+});
+
+window.addEventListener("mouseup", () => { dragState = null; });
+
+canvas.addEventListener("wheel", e => {
+  e.preventDefault();
+  if (!imgLoaded) return;
+  const r = canvas.getBoundingClientRect();
+  const sx = e.clientX - r.left, sy = e.clientY - r.top;
+  const f = e.deltaY < 0 ? 1.18 : (1 / 1.18);
+  const nextZ = Math.max(0.6, Math.min(9.0, zoom * f));
+  panX = sx - (sx - panX) * (nextZ / zoom);
+  panY = sy - (sy - panY) * (nextZ / zoom);
+  zoom = nextZ;
+  render();
+}, { passive: false });
+
+// Buttons
+document.getElementById("btnCls0").onclick = () => {
+  activeCls = 0;
+  if (selIdx >= 0 && drawingPts.length === 0) { stems[selIdx].cls = 0; stems[selIdx].source = "human"; dirty = true; renderStemCards(); render(); }
+  updateClassButtons();
+};
+document.getElementById("btnCls1").onclick = () => {
+  activeCls = 1;
+  if (selIdx >= 0 && drawingPts.length === 0) { stems[selIdx].cls = 1; stems[selIdx].source = "human"; dirty = true; renderStemCards(); render(); }
+  updateClassButtons();
+};
+document.getElementById("btnFinishDraw").onclick = finishDrawing;
+document.getElementById("btnFlip").onclick = () => {
+  if (selIdx >= 0 && stems[selIdx]) { stems[selIdx].pts.reverse(); stems[selIdx].source = "human"; dirty = true; renderStemCards(); render(); showToast("Flipped BASE ↔ APEX"); }
+};
+document.getElementById("btnDelStem").onclick = () => {
+  if (selIdx >= 0 && stems[selIdx]) { stems.splice(selIdx, 1); selIdx = stems.length ? Math.min(selIdx, stems.length - 1) : -1; dirty = true; renderStemCards(); render(); }
+};
+document.getElementById("btnToggleRef").onclick = () => {
+  showRef = !showRef;
+  document.getElementById("btnToggleRef").className = "btn" + (showRef ? " toggle-on" : "");
+  render();
+};
+document.getElementById("btnToggleKpts").onclick = () => {
+  showKpts16 = !showKpts16;
+  document.getElementById("btnToggleKpts").className = "btn" + (showKpts16 ? " toggle-on" : "");
+  render();
+};
+document.getElementById("btnResetDraft").onclick = async () => {
+  if (!curStem) return;
+  const res = await fetch(`/api/reset/${encodeURIComponent(curStem)}`, { method: "POST" }).then(r => r.json());
+  stems = res.stems || [];
+  selIdx = stems.length ? 0 : -1;
+  if (curSheetInfo) { curSheetInfo.status = "pending"; delete curSheetInfo.verified_counts; }
+  renderSidebar(); renderStemCards(); render();
+  showToast("Restored auto-draft");
+};
+document.getElementById("btnClearAll").onclick = () => { stems = []; selIdx = -1; drawingPts = []; dirty = true; renderStemCards(); render(); };
+document.getElementById("btnZoomReset").onclick = resetZoom;
+document.getElementById("btnPrev").onclick = () => goNeighbor(-1);
+document.getElementById("btnNext").onclick = () => goNeighbor(1);
+document.getElementById("btnSave").onclick = () => saveCurrent("verified", false);
+document.getElementById("btnSaveNext").onclick = () => saveCurrent("verified", true);
+document.getElementById("btnSkip").onclick = () => saveCurrent("skipped", true);
+
+document.getElementById("filterStatus").onchange = renderSidebar;
+document.getElementById("filterBucket").onchange = renderSidebar;
+document.getElementById("filterSearch").oninput = renderSidebar;
+
+window.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  if (e.code === "Space") { spaceDown = true; e.preventDefault(); return; }
+  const k = e.key.toLowerCase();
+  if (k === "1") { document.getElementById("btnCls0").click(); }
+  else if (k === "2") { document.getElementById("btnCls1").click(); }
+  else if (e.key === "Enter") { e.preventDefault(); if (drawingPts.length >= 2) finishDrawing(); else if (e.ctrlKey) saveCurrent("verified", true); }
+  else if (e.key === "Escape") { drawingPts = []; render(); }
+  else if (k === "z" || (e.key === "Backspace" && drawingPts.length > 0)) {
+    if (drawingPts.length > 0) { drawingPts.pop(); render(); }
+  }
+  else if (k === "f") { document.getElementById("btnFlip").click(); }
+  else if (k === "x" || e.key === "Delete") { document.getElementById("btnDelStem").click(); }
+  else if (k === "c" && !e.ctrlKey && !e.metaKey) { document.getElementById("btnClearAll").click(); }
+  else if (k === "r") { document.getElementById("btnToggleRef").click(); }
+  else if (k === "k") { document.getElementById("btnToggleKpts").click(); }
+  else if (k === "u") { document.getElementById("btnResetDraft").click(); }
+  else if (k === "0") { resetZoom(); }
+  else if (k === "s") { e.preventDefault(); saveCurrent("verified", false); }
+  else if (k === "w") { e.preventDefault(); saveCurrent("verified", true); }
+  else if (k === "q") { e.preventDefault(); saveCurrent("skipped", true); }
+  else if (k === "[" || e.key === "ArrowLeft") { goNeighbor(-1); }
+  else if (k === "]" || e.key === "ArrowRight") { goNeighbor(1); }
+});
+window.addEventListener("keyup", e => { if (e.code === "Space") spaceDown = false; });
+window.addEventListener("resize", resizeCanvas);
+
+(async function init() {
+  resizeCanvas();
+  manifest = await fetch("/api/manifest").then(r => r.json());
+  renderSidebar();
+  const firstPending = (manifest.sheets || []).find(s => s.status === "pending") || (manifest.sheets || [])[0];
+  if (firstPending) await loadSheet(firstPending.stem);
+})();
+</script>
+</body>
+</html>

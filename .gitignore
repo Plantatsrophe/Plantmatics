@@ -1,227 +1,109 @@
 # ==============================================================================
-# .gitignore for Plantmatics Morphometrics & Species Delimitation Pipeline
-# ==============================================================================
-# This configuration ignores temporary development files, environment artifacts,
-# bulky datasets (raw herbarium images, segmentations, raster layers, YOLO splits),
-# visual QC image dumps, and model checkpoint weights while keeping code, configs,
-# manifests, and pipeline documentation tracked.
+# .gitignore for Plantmatics 2.0 (Universal Vascular-Plant Systematics Platform)
 # ==============================================================================
 
-# ==============================================================================
-# Model Checkpoints, Training Telemetry & Heavy Datasets (Strict GitHub Hygiene)
-# ==============================================================================
-# Model checkpoints and weights
-models/*.pth
-models/*.pt
-models/*.bin
-*.pth
-*.pt
-
-# TensorBoard, local LM3 training scripts, and training telemetry (kept locally, excluded from GitHub)
-data/annotations/pcd_training_output/
-data/annotations/packera_*/
-scripts/annotation_and_training/
-scripts/annotation_and_training/**
-scripts/tests/test_packera_lm3_annotation_pipeline.py
-*.tfevents.*
-lightning_logs/
-wandb/
-
-# Heavy imagery and spatial rasters
-data/raw_vouchers/*.jpg
-data/raw_vouchers/*.jpeg
-data/raw_vouchers/*.png
-data/environmental/*.tif
-data/environmental/*.tiff
-data/masks/
-data/cropped_patches/
-
-# ------------------------------------------------------------------------------
-# 1. Operating System & Cloud Storage Artifacts (Windows, macOS, Google Drive)
-# ------------------------------------------------------------------------------
-# Windows system and thumbnail caching files
-Thumbs.db
-Thumbs.db:encryptable
-ehthumbs.db
-ehthumbs_vista.db
-*.stackdump
-
-# Windows Desktop folder configuration (frequently synced by Google Drive)
-[Dd]esktop.ini
-desktop.ini
-
-# macOS metadata and directory icon files
+# 1. OS, Editor, & Local AI Agent Configs (kept private locally)
 .DS_Store
-.DS_Store?
 ._*
-.Spotlight-V100
-.Trashes
-Icon?
+Thumbs.db
+[Dd]esktop.ini
+.vscode/
+.idea/
+*.sublime-*
+*.swp
+*.swo
+*~
+AGENTS.md
+.agents/
+.gemini/
+GEMINI.md
+.cursor/
+.cursorrules
+.claude/
+CLAUDE.md
+.licenses/
 
-# Google Drive sync conflict, temp lock files, and web shortcut pointers
-*.tmp
-~$*
-.gdrive*
-*.gdoc
-*.gsheet
-*.gslides
-*.gdraw
-*.gtable
-*.gform
-*.gshortcut
-* (1).*
-* (2).*
-* (3).*
-* (4).*
-* (5).*
+# 2. Secrets & Credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials.json
+token.json
+secrets.yaml
 
-# ------------------------------------------------------------------------------
-# 2. Python Environment & Bytecode
-# ------------------------------------------------------------------------------
-# Python bytecode compilation artifacts
+# 3. Python, R, & Test Runtime Caches
 __pycache__/
 *.py[cod]
-*$py.class
 *.so
-
-# Python distribution and packaging builds
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
 *.egg-info/
-.installed.cfg
-*.egg
-
-# Virtual environments
-.env
-.venv
+.eggs/
+build/
+dist/
+.venv/
 .venv*/
 .venv_LM3
-.venv_LM3/
-env/
-venv/
-ENV/
-env.bak/
-venv.bak/
-
-# Jupyter Notebook checkpoints and autosaves
-.ipynb_checkpoints/
-*-checkpoint.ipynb
-
-# Python testing, typing, and linting caches
+.pixi/
 .pytest_cache/
-.coverage
-.coverage.*
-htmlcov/
 .mypy_cache/
 .ruff_cache/
-.cache/
-
-# ------------------------------------------------------------------------------
-# 3. R Environment & Project Artifacts
-# ------------------------------------------------------------------------------
-# R history and interactive session workspace files
+.coverage
+htmlcov/
 .Rhistory
 .RData
 .RDataTmp
 .Ruserdata
 .Renviron
-
-# RStudio project configuration and session data
 .Rproj.user/
+Rplots.pdf
+*.log
+*.tmp
+*.bak
+*.orig
+*.rej
+*.jsonl
 
-# ------------------------------------------------------------------------------
-# 4. Large Dataset Directories & Raw Herbarium Files
-# ------------------------------------------------------------------------------
-# Ignore all downloaded raw voucher images, segmented masks, and cropped patches
-# (Preserve directory structure using .gitkeep)
-data/raw_vouchers/*
-data/raw_vouchers/**
-!data/raw_vouchers/.gitkeep
-data/raw_vouchers_*
-data/raw_vouchers_*/**
+# 4. External Upstream Tooling & Local Model Weights
+LeafMachine3/
+LM3_Project/
+LM3_settings.local.yaml
+hardware_settings.yaml
+models/*
+!models/.gitkeep
+!models/*.yaml
+!models/*.json
+*.onnx
+*.pt
+*.pth
+*.bin
+*.safetensors
+*.engine
+*.pkl
+*.joblib
 
-data/raw_annotations/*
-data/raw_annotations/**
-!data/raw_annotations/.gitkeep
-data/raw_annotations_*
-data/raw_annotations_*/**
+# 5. Runtime Study Data, SQLite Stores, Caches, & Pipeline Runs
+data/*
+!data/.gitkeep
+!data/cytology/
+data/cytology/*
+!data/cytology/.gitkeep
+!data/genomics/
+data/genomics/*
+!data/genomics/.gitkeep
+!data/taxonomy/
+data/taxonomy/*
+!data/taxonomy/.gitkeep
+!data/taxonomy/*.example.csv
+data/.pipeline_cache/
+data/local_private/
+runs/
+outputs/
+studies/
+updates/
+.plantmatics_updater_prefs.json
 
-data/raw_vouchers_quarantine/*
-data/raw_vouchers_quarantine/**
-!data/raw_vouchers_quarantine/.gitkeep
-
-data/cropped_patches/*
-data/cropped_patches/**
-!data/cropped_patches/.gitkeep
-
-data/masks/*
-data/masks/**
-!data/masks/.gitkeep
-
-data/ect/
-data/ect/**
-data/contours/
-data/contours/**
-data/figures/
-data/figures/**
-
-data/lm3_project/
-data/lm3_project/**
-
-data/environmental/*
-data/environmental/**
-!data/environmental/.gitkeep
-
-# Annotation and label files inside data directories
-data/**/*.txt
-data/**/*.json
-!data/**/manifest*.json
-!data/**/config*.json
-!data/**/dataset_config.json
-data/**/*.geojson
-data/**/*.xml
-
-# YOLO dataset split images and annotations (regenerated via pipeline scripts)
-data/yolo_dataset/*
-data/yolo_dataset/**
-!data/yolo_dataset/images/.gitkeep
-!data/yolo_dataset/labels/.gitkeep
-
-# Tabular datasets, CSVs, and spreadsheets across all folders
-*.csv
-*.tsv
-*.xlsx
-*.xls
-*.ods
-data/tables/*
-!data/tables/.gitkeep
-
-# Native DPI patch tiler and sliced SAHI datasets
-data/tiled_dataset/
-data/tiled_dataset/**
-data/dry_run/
-data/dry_run/**
-
-# Ignore all outputs generated by the pipeline (keep directory structure)
-outputs/*
-!outputs/.gitkeep
-!outputs/dataset_qc/
-!outputs/figures/
-outputs/figures/*
-!outputs/figures/.gitkeep
-!outputs/figures/qc_leaf_extractions/
-
-# Large imagery, raster dumps, and image files across all subfolders
+# 6. Heavy Imagery, Rasters, Databases, & Genomic Payloads
 *.jpg
 *.jpeg
 *.png
@@ -236,252 +118,25 @@ outputs/figures/*
 *.jp2
 *.sid
 *.nc
-*.hdf5
 *.h5
-
-# Tracked README visual showcase assets (web-optimized PNGs built from accepted-species runs)
-!docs/readme_assets/
-!docs/readme_assets/*.png
-
-# Bulky columnar / database serialized formats & SQLite WAL/SHM sidecars
+*.hdf5
+*.npy
+*.pdf
+*.csv
+*.tsv
+*.xlsx
+*.xls
 *.parquet
 *.feather
 *.arrow
 *.zarr
 *.rds
 *.RDS
-*.sqlite
-*.sqlite.bak*
-*.sqlite-wal
-*.sqlite-shm
-*.sqlite-journal
-*.sqlite3
-*.sqlite3-wal
-*.sqlite3-shm
-*.sqlite3-journal
+*.sqlite*
 *.db
-*.db.bak*
-*.db-wal
-*.db-shm
-*.db-journal
+*.db-*
 *.gpkg
-*.duckdb
-*.duckdb.wal
-*.duckdb.tmp
-data/*.sqlite*
-data/*.duckdb*
-
-# Scratch and debug directories
-scratch/
-scratch/**
-**/scratch/
-**/scratch/**
-
-# ------------------------------------------------------------------------------
-# Archive, Backup, Snapshot & Quarantine Directories
-# ------------------------------------------------------------------------------
-# Historical, legacy, and decommissioned scripts / data
-*_archive/
-*_archive/**
-*archive/
-*archive/**
-_archive/
-_archive/**
-archive/
-archive/**
-**/_archive/
-**/_archive/**
-**/archive/
-**/archive/**
-data/_archive/
-scripts/_archive/
-outputs/_archive/
-
-# Timestamped and ad-hoc backup directories
-*_backup/
-*_backup/**
-*_backup_*/
-*_backup_*/**
-*backup*/
-*backup*/**
-_backup/
-_backup/**
-backup/
-backup/**
-**/*_backup/
-**/*_backup/**
-**/*_backup_*/
-**/*_backup_*/**
-**/backup/
-**/backup/**
-**/*backup*/
-**/*backup*/**
-data/*backup*/
-data/*_backup_*/
-data/*_backup/
-
-# Substandard vouchers and quarantine directories
-*_quarantine/
-*_quarantine/**
-*_quarantine_*/
-*_quarantine_*/**
-*quarantine*/
-*quarantine*/**
-**/*_quarantine/
-**/*_quarantine/**
-**/*_quarantine_*/
-**/*_quarantine_*/**
-**/*quarantine*/
-**/*quarantine*/**
-
-# Snapshots and checkpoint dumps
-*_snapshot/
-*_snapshot/**
-*_snapshot_*/
-*_snapshot_*/**
-*snapshot*/
-*snapshot*/**
-**/*snapshot*/
-**/*snapshot*/**
-
-# ------------------------------------------------------------------------------
-# 5. Machine Learning Models, Weights & Experiment Tracking
-# ------------------------------------------------------------------------------
-# Neural network checkpoints and serialized model weights across all folders
-*.pt
-*.pth
-*.onnx
-*.engine
-*.pkl
-*.joblib
-*.bin
-*.safetensors
-
-# Models directory contents (keep directory structure and configs)
-models/*
-!models/.gitkeep
-!models/*.yaml
-!models/*.json
-
-# Run-scoped pipeline execution directories (runs/run_<YYYYMMDD_HHMMSS>/ and runs/latest)
-# and experiment tracking / training logs (e.g., Ultralytics YOLO runs)
-runs/*
-runs/**
-runs/latest
-checkpoints/
-
-# ------------------------------------------------------------------------------
-# 6. High-Resolution Visual QC Outputs & Figures
-# ------------------------------------------------------------------------------
-# High-volume visual QC image outputs generated during segmentation / extraction
-outputs/dataset_qc/*
-!outputs/dataset_qc/.gitkeep
-
-outputs/figures/qc_leaf_extractions/*
-!outputs/figures/qc_leaf_extractions/.gitkeep
-
-# ------------------------------------------------------------------------------
-# 7. Sensitive Information, Credentials & API Keys
-# ------------------------------------------------------------------------------
-# Environment configuration containing secrets or GBIF/iDigBio/API tokens
-.env*
-!.env.example
-*.pem
-*.key
-credentials.json
-token.json
-secrets.yaml
-
-# ------------------------------------------------------------------------------
-# 8. Logs and Temporary Pipeline Artifacts
-# ------------------------------------------------------------------------------
-*.log
-*.bak
-*.orig
-*.rej
-*.jsonl
-*.swp
-*.swo
-*~
-
-# ------------------------------------------------------------------------------
-# 9. LeafMachine3 Model, Cloned Repository & Project Workspace
-# ------------------------------------------------------------------------------
-# LeafMachine3 cloned upstream repository, weights, and local runtime artifacts
-LeafMachine3/
-LM3_Project/
-lm3_training_workspace/
-packera_lm3_training/
-LM3_settings.local.yaml
-hardware_settings.yaml
-_tmp_original/
-**/_tmp_original/
-
-# ------------------------------------------------------------------------------
-# 10. IDE, Editor & Agent Configurations
-# ------------------------------------------------------------------------------
-# VS Code
-.vscode/
-
-# JetBrains / PyCharm
-.idea/
-
-# Sublime Text
-*.sublime-project
-*.sublime-workspace
-
-# AI Agents & Coding Assistants (Note: AGENTS.md and .agents/ are tracked in VCS)
-!AGENTS.md
-!.agents/
-!.agents/**
-.gemini/
-GEMINI.md
-gemini.md
-.cursor/
-.cursorrules
-.claude/
-CLAUDE.md
-claude.md
-
-# ------------------------------------------------------------------------------
-# 11. System Core Dumps & Crash Diagnostics
-# ------------------------------------------------------------------------------
-/core
-core.[0-9]*
-vgcore.*
-
-# ------------------------------------------------------------------------------
-# 12. Compressed Archives & Raw Specimen Bundles
-# ------------------------------------------------------------------------------
-*.zip
-*.tar
-*.tar.gz
-*.tgz
-*.gz
-*.7z
-*.rar
-
-# ------------------------------------------------------------------------------
-# 13. GPU Kernel & Deep Learning Compiler Caches
-# ------------------------------------------------------------------------------
-.triton/
-.nv/
-
-# ------------------------------------------------------------------------------
-# 14. Testing Frameworks & Extended Tooling Caches
-# ------------------------------------------------------------------------------
-.tox/
-.nox/
-.hypothesis/
-pytest.ini
-Rplots.pdf
-*.npy
-*.pdf
-
-# 15. Genomic Variant, Sequence, Alignment, Phylogeny & Admixture Payloads
-data/genomics/*
-data/genomics/**
-!data/genomics/.gitkeep
+*.duckdb*
 *.vcf
 *.vcf.gz
 *.bcf
@@ -489,18 +144,12 @@ data/genomics/**
 *.fa
 *.fas
 *.fna
-*.fastq
-*.fastq.gz
-*.fastq.g
-*.fq
-*.fq.gz
-*.fq.g
-*.fastqsanger
+*.fastq*
+*.fq*
 *.phylip
 *.phy
 *.nex
 *.nexus
-*.meg
 *.bam
 *.bai
 *.sam
@@ -508,56 +157,20 @@ data/genomics/**
 *.tbi
 *.csi
 *.fai
-*.geno
-*.str
-*.Q
 *.tree
 *.tre
 *.nwk
 *.treefile
-*raxml*
-*.crdownload
-*.part
-*.ctl
-*.loci
-*.mcmc.txt
-*.out
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.gz
+*.7z
 
-# 16. Staged public cytological records, taxonomic backbone, and flat CSV/JSON caches
-data/cytology/*
-data/cytology/**
-!data/cytology/.gitkeep
-
-data/taxonomy/*.csv
-data/taxonomy/*.json
-!data/taxonomy/.gitkeep
-!data/taxonomy/curated_voucher_overrides.csv
-!data/taxonomy/user_query_vouchers.csv
-!data/taxonomy/curated_locus_classicus.csv
-
-data/environmental/usgs_ds801_soils.csv
-data/environmental/nwi_point_cache.jsonl
-data/environmental/usace_nwpl_ratings.csv
-
-# 17. Local private rare-species portal exports (SERNEC DwC-A archives; never tracked)
-data/local_private/
-data/local_private/**
-SymbOutput_*.zip
-
-# 18. Consolidated derived pipeline speed caches (SHA-256 keyed; rebuilt on demand)
-data/.pipeline_cache/
-data/.pipeline_cache/**
-
-# 19. External API terms receipts for citation audit plugins
-.licenses/
-
-# 20. Tauri v2 + React/TypeScript Desktop GUI build artifacts and caches
-gui/node_modules/
-gui/dist/
-gui/playwright-report/
-gui/test-results/
-gui/src-tauri/target/
-gui/src-tauri/gen/
+# 7. Tracked Visual & Example Exceptions
+!docs/readme_assets/
+!docs/readme_assets/*.png
 !gui/public/*.svg
 !gui/public/tutorial_assets/
 !gui/public/tutorial_assets/*.webp
@@ -566,9 +179,20 @@ gui/src-tauri/gen/
 !gui/src-tauri/icons/*.png
 !gui/src-tauri/icons/*.ico
 !gui/src-tauri/icons/*.icns
+!data/taxonomy/*.example.csv
 
-# 21. Local packaging outputs, pixi runtime cache, and staged app updates
-.pixi/
-dist/
-updates/
-.plantmatics_updater_prefs.json
+# 8. Tauri v2 + React/TypeScript Desktop GUI Build Artifacts
+gui/node_modules/
+gui/dist/
+gui/playwright-report/
+gui/test-results/
+gui/src-tauri/target/
+gui/src-tauri/gen/
+
+# 9. Scratch, Archive, & Core Dumps
+scratch/
+**/scratch/
+_archive/
+**/_archive/
+/core
+core.[0-9]*

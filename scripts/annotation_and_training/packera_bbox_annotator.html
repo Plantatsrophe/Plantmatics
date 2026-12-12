@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Packera Whole-Sheet Click Annotator</title>
+<style>
+  :root {
+    --bg: #0f172a; --panel: #1e293b; --border: #334155; --text: #f1f5f9;
+    --muted: #94a3b8; --green: #22c55e; --orange: #f97316; --red: #ef4444; --blue: #3b82f6;
+  }
+  * { box-sizing: border-box; user-select: none; }
+  html, body { margin: 0; padding: 0; height: 100%; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, sans-serif; overflow: hidden; }
+  .app { display: grid; grid-template-rows: 54px 1fr; grid-template-columns: 270px 1fr; height: 100vh; }
+  .topbar {
+    grid-column: 1 / -1; background: var(--panel); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 10px; padding: 0 14px; flex-wrap: nowrap;
+  }
+  .badge { background: #0f172a; border: 1px solid var(--border); border-radius: 8px; padding: 5px 10px; font-size: 13px; white-space: nowrap; }
+  .badge strong { color: #38bdf8; }
+  select.sheet-pick {
+    background: #0f172a; color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 8px; font-size: 13px; max-width: 310px;
+  }
+  .spacer { flex: 1; }
+  button {
+    border: 1px solid var(--border); background: #263449; color: var(--text);
+    border-radius: 8px; padding: 7px 12px; font-size: 13px; font-weight: 600; cursor: pointer;
+    transition: background 0.12s, transform 0.06s;
+  }
+  button:hover:not(:disabled) { background: #334155; }
+  button:active:not(:disabled) { transform: scale(0.98); }
+  button:disabled { opacity: 0.4; cursor: default; }
+  .btn-green { background: #15803d; border-color: #22c55e; color: #fff; }
+  .btn-green:hover:not(:disabled) { background: #16a34a; }
+  .btn-orange { background: #c2410c; border-color: #f97316; color: #fff; }
+  .btn-orange:hover:not(:disabled) { background: #ea580c; }
+  .btn-red { background: #991b1b; border-color: #ef4444; color: #fff; }
+  .btn-red:hover:not(:disabled) { background: #dc2626; }
+  .btn-blue { background: #1d4ed8; border-color: #60a5fa; color: #fff; }
+  .btn-blue:hover:not(:disabled) { background: #2563eb; }
+  .sidebar {
+    background: var(--panel); border-right: 1px solid var(--border);
+    padding: 12px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto;
+  }
+  .sec-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 700; margin-bottom: 4px; }
+  .tool-col { display: flex; flex-direction: column; gap: 6px; }
+  .tool-row { display: flex; gap: 6px; }
+  .tool-row button { flex: 1; padding: 8px 6px; }
+  .mode-btn { text-align: left; display: flex; align-items: center; justify-content: space-between; padding: 9px 11px; }
+  .mode-btn.active { outline: 2px solid #38bdf8; background: #1e3a5f; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 7px; }
+  .sel-card { background: #0f172a; border: 1px solid var(--border); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 7px; }
+  .chk { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+  .chk input { width: 15px; height: 15px; accent-color: #38bdf8; cursor: pointer; }
+  .guide { background: #0f172a; border: 1px solid var(--border); border-radius: 10px; padding: 10px; font-size: 12px; line-height: 1.45; color: #cbd5e1; }
+  .guide b.g { color: #4ade80; } .guide b.o { color: #fb923c; } .guide b.r { color: #f87171; }
+  .stage-wrap { position: relative; overflow: hidden; background: #090d16; }
+  canvas { display: block; width: 100%; height: 100%; cursor: default; }
+  .toast {
+    position: absolute; bottom: 14px; right: 16px; background: rgba(15,23,42,0.92);
+    border: 1px solid #38bdf8; color: #e0f2fe; padding: 8px 14px; border-radius: 8px;
+    font-size: 13px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity 0.2s;
+  }
+  .toast.show { opacity: 1; }
+  .counts-pill {
+    position: absolute; top: 10px; left: 12px; background: rgba(15,23,42,0.88);
+    border: 1px solid var(--border); border-radius: 8px; padding: 6px 11px; font-size: 13px; pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="topbar">
+    <div class="badge" id="progBadge">Loading...</div>
+    <select class="sheet-pick" id="sheetSelect"></select>
+    <button id="btnPrev" title="Previous sheet">◀ Prev</button>
+    <button id="btnNextOnly" title="Next sheet without saving">Next ▶</button>
+    <div class="spacer"></div>
+    <button id="btnUndo" title="Undo last box edit (Ctrl+Z)">↶ Undo</button>
+    <button id="btnReset" title="Restore original Round 2 boxes">Reset R2</button>
+    <button id="btnSkip" class="btn-red" title="Mark sheet blurry/unusable and move on">Skip Sheet</button>
+    <button id="btnSaveNext" class="btn-green" title="Save clean YOLO labels and open next sheet (Enter)">✓ Save &amp; Next →</button>
+  </div>
+
+  <div class="sidebar">
+    <div>
+      <div class="sec-title">1. Click Mode</div>
+      <div class="tool-col">
+        <button class="mode-btn active" data-mode="select" id="modeSelect"><span>🖱 Select / Move / Resize</span><small>Esc</small></button>
+        <button class="mode-btn" data-mode="draw_whole" id="modeWhole"><span><span class="dot" style="background:#22c55e"></span>+ Draw Leaf_WHOLE</span><small>1</small></button>
+        <button class="mode-btn" data-mode="draw_partial" id="modePartial"><span><span class="dot" style="background:#f97316"></span>+ Draw Leaf_PARTIAL</span><small>2</small></button>
+        <button class="mode-btn" data-mode="pan" id="modePan"><span>✋ Pan Sheet</span><small>Space</small></button>
+      </div>
+    </div>
+
+    <div class="sel-card">
+      <div class="sec-title">2. Selected Box Actions</div>
+      <div id="selInfo" style="font-size:12px;color:#94a3b8;">Click any box on the sheet (double-click flips Whole ↔ Partial)</div>
+      <div class="tool-row">
+        <button id="actWhole" class="btn-green" disabled>Whole (W)</button>
+        <button id="actPartial" class="btn-orange" disabled>Partial (P)</button>
+      </div>
+      <button id="actDelete" class="btn-red" disabled>🗑 Delete Selected Box (Del)</button>
+      <select id="actOtherCls" style="display:none;background:#1e293b;color:#f1f5f9;border:1px solid #334155;border-radius:6px;padding:5px;font-size:12px;"></select>
+    </div>
+
+    <div>
+      <div class="sec-title">3. View &amp; Zoom</div>
+      <div class="tool-row" style="margin-bottom:8px;">
+        <button id="btnZoomIn">Zoom +</button>
+        <button id="btnZoomOut">Zoom −</button>
+        <button id="btnZoomFit">Fit</button>
+      </div>
+      <div class="tool-col">
+        <label class="chk"><input type="checkbox" id="chkShowOther" checked /> Show non-leaf organs (dimmed)</label>
+        <label class="chk"><input type="checkbox" id="chkUnlockOther" /> Unlock non-leaf organs for edits</label>
+        <label class="chk"><input type="checkbox" id="chkShowLabels" checked /> Show box class labels</label>
+      </div>
+    </div>
+
+    <div class="guide">
+      <div class="sec-title">Quick Rules (Round 4)</div>
+      • <b class="g">Leaf_WHOLE:</b> Complete, intact leaf (including deeply dissected fronds!) — <b>1 box</b> around the full leaf.<br/>
+      • <b class="o">Leaf_PARTIAL:</b> Torn, cut, taped, overlapping/occluded leaf, or isolated broken lobe.<br/>
+      • <b class="r">Delete:</b> Inner terminal-lobe box nested inside a full leaf you already boxed.<br/>
+      • <b>Tip:</b> <b>Double-click</b> any leaf box to instantly flip Partial ↔ Whole. Scroll wheel zooms; right-drag pans.
+    </div>
+  </div>
+
+  <div class="stage-wrap" id="stageWrap">
+    <canvas id="canvas"></canvas>
+    <div class="counts-pill" id="countsPill"></div>
+    <div class="toast" id="toast"></div>
+  </div>
+</div>
+
+<script>
+const COLORS = {
+  0: '#22c55e', 1: '#f97316', 2: '#a855f7', 3: '#c084fc',
+  4: '#eab308', 5: '#facc15', 6: '#ec4899', 7: '#a16207', 8: '#94a3b8'
+};
+const SHORT = { 0: 'WHOLE', 1: 'PARTIAL', 2: 'Fruit1', 3: 'FruitN', 4: 'Flwr1', 5: 'FlwrN', 6: 'Bud', 7: 'Roots', 8: 'Wood' };
+
+let manifest = null, curIdx = 0, boxes = [], undoStack = [], selIdx = -1;
+let img = new Image(), imgLoaded = false;
+let mode = 'select', zoom = 1, panX = 0, panY = 0;
+let drag = null, hoverHandle = null, spaceDown = false, dirty = false;
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const wrap = document.getElementById('stageWrap');
+const sheetSelect = document.getElementById('sheetSelect');
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.classList.add('show');
+  clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 1800);
+}
+
+function pushUndo() {
+  undoStack.push(JSON.stringify(boxes));
+  if (undoStack.length > 50) undoStack.shift();
+  dirty = true;
+}
+
+function isEditableBox(b) {
+  return (b.cls === 0 || b.cls === 1) || document.getElementById('chkUnlockOther').checked;
+}
+
+function setMode(m) {
+  mode = m;
+  document.querySelectorAll('.mode-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.mode === m));
+  canvas.style.cursor = m === 'pan' ? 'grab' : (m.startsWith('draw_') ? 'crosshair' : 'default');
+}
+
+function fitImage() {
+  if (!imgLoaded) return;
+  const cw = canvas.width, ch = canvas.height;
+  zoom = Math.min((cw - 24) / img.naturalWidth, (ch - 24) / img.naturalHeight);
+  panX = (cw - img.naturalWidth * zoom) / 2;
+  panY = (ch - img.naturalHeight * zoom) / 2;
+  draw();
+}
+
+function resizeCanvas() {
+  const r = wrap.getBoundingClientRect();
+  canvas.width = Math.max(200, Math.floor(r.width));
+  canvas.height = Math.max(200, Math.floor(r.height));
+  if (imgLoaded) fitImage();
+}
+window.addEventListener('resize', resizeCanvas);
+
+function normToScreen(nx, ny) {
+  return [panX + nx * img.naturalWidth * zoom, panY + ny * img.naturalHeight * zoom];
+}
+function screenToNorm(sx, sy) {
+  return [
+    Math.max(0, Math.min(1, (sx - panX) / (img.naturalWidth * zoom))),
+    Math.max(0, Math.min(1, (sy - panY) / (img.naturalHeight * zoom)))
+  ];
+}
+
+function getHandles(b) {
+  const [x1, y1] = normToScreen(b.x1, b.y1);
+  const [x2, y2] = normToScreen(b.x2, b.y2);
+  const xm = (x1 + x2) / 2, ym = (y1 + y2) / 2;
+  return [
+    { k: 'nw', x: x1, y: y1 }, { k: 'n', x: xm, y: y1 }, { k: 'ne', x: x2, y: y1 },
+    { k: 'e',  x: x2, y: ym }, { k: 'se', x: x2, y: y2 }, { k: 's', x: xm, y: y2 },
+    { k: 'sw', x: x1, y: y2 }, { k: 'w', x: x1, y: ym }
+  ];
+}
+
+function hitHandle(sx, sy) {
+  if (selIdx < 0 || selIdx >= boxes.length || !isEditableBox(boxes[selIdx])) return null;
+  for (const h of getHandles(boxes[selIdx])) {
+    if (Math.hypot(sx - h.x, sy - h.y) <= 9) return h.k;
+  }
+  return null;
+}
+
+function hitBox(sx, sy) {
+  const showOther = document.getElementById('chkShowOther').checked;
+  let best = -1, bestArea = Infinity;
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i];
+    if (!isEditableBox(b)) continue;
+    if (b.cls > 1 && !showOther) continue;
+    const [x1, y1] = normToScreen(b.x1, b.y1);
+    const [x2, y2] = normToScreen(b.x2, b.y2);
+    if (sx >= x1 - 4 && sx <= x2 + 4 && sy >= y1 - 4 && sy <= y2 + 4) {
+      const area = (x2 - x1) * (y2 - y1);
+      if (area < bestArea) { bestArea = area; best = i; }
+    }
+  }
+  return best;
+}
+
+function updateUI() {
+  if (!manifest) return;
+  const s = manifest.sheets[curIdx];
+  const nVer = manifest.sheets.filter(x => x.status === 'verified').length;
+  const nSkip = manifest.sheets.filter(x => x.status === 'skipped').length;
+  document.getElementById('progBadge').innerHTML =
+    `Sheet <strong>${curIdx + 1}/${manifest.sheets.length}</strong> · Verified <strong>${nVer}</strong>` +
+    (nSkip ? ` · Skipped ${nSkip}` : '');
+
+  const lw = boxes.filter(b => b.cls === 0).length;
+  const lp = boxes.filter(b => b.cls === 1).length;
+  const oth = boxes.filter(b => b.cls > 1).length;
+  const stBadge = s.status === 'verified' ? '✓ SAVED' : (s.status === 'skipped' ? 'SKIPPED' : 'PENDING');
+  document.getElementById('countsPill').innerHTML =
+    `<b>${s.species}</b> (${s.catalogNumber}) · <span style="color:#4ade80">Whole: ${lw}</span> · ` +
+    `<span style="color:#fb923c">Partial: ${lp}</span> · <span style="color:#94a3b8">Other: ${oth}</span> · <b>${stBadge}</b>` +
+    (dirty ? ' <span style="color:#facc15">*unsaved</span>' : '');
+
+  const hasSel = selIdx >= 0 && selIdx < boxes.length;
+  document.getElementById('actWhole').disabled = !hasSel;
+  document.getElementById('actPartial').disabled = !hasSel;
+  document.getElementById('actDelete').disabled = !hasSel;
+  const otherSel = document.getElementById('actOtherCls');
+  if (hasSel) {
+    const b = boxes[selIdx];
+    const nm = manifest.classes[b.cls] || `cls_${b.cls}`;
+    document.getElementById('selInfo').innerHTML = `Selected: <b style="color:${COLORS[b.cls]}">${nm}</b> (#${selIdx + 1})`;
+    otherSel.style.display = document.getElementById('chkUnlockOther').checked ? 'block' : 'none';
+    otherSel.value = String(b.cls);
+  } else {
+    document.getElementById('selInfo').textContent = 'Click any box on the sheet (double-click flips Whole ↔ Partial)';
+    otherSel.style.display = 'none';
+  }
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (!imgLoaded) return;
+  ctx.drawImage(img, panX, panY, img.naturalWidth * zoom, img.naturalHeight * zoom);
+
+  const showOther = document.getElementById('chkShowOther').checked;
+  const unlockOther = document.getElementById('chkUnlockOther').checked;
+  const showLabels = document.getElementById('chkShowLabels').checked;
+
+  // Draw non-leaf organs first (dimmed unless unlocked)
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < boxes.length; i++) {
+      const b = boxes[i];
+      const isLeaf = (b.cls === 0 || b.cls === 1);
+      if ((pass === 0 && isLeaf) || (pass === 1 && !isLeaf)) continue;
+      if (!isLeaf && !showOther) continue;
+      const [x1, y1] = normToScreen(b.x1, b.y1);
+      const [x2, y2] = normToScreen(b.x2, b.y2);
+      const isSel = (i === selIdx);
+      const col = COLORS[b.cls] || '#94a3b8';
+
+      ctx.save();
+      ctx.globalAlpha = isLeaf ? 1.0 : (unlockOther ? 0.85 : 0.32);
+      ctx.lineWidth = isSel ? 3.5 : (isLeaf ? 2.4 : 1.3);
+      ctx.strokeStyle = isSel ? '#38bdf8' : col;
+      if (isSel) {
+        ctx.fillStyle = b.cls === 0 ? 'rgba(34,197,94,0.16)' : (b.cls === 1 ? 'rgba(249,115,22,0.18)' : 'rgba(56,189,248,0.16)');
+        ctx.fillRect(x1, y1, x2 - x1, y2 - y1);
+      }
+      ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+
+      if (showLabels && (isLeaf || unlockOther)) {
+        const lbl = SHORT[b.cls] || String(b.cls);
+        ctx.font = 'bold 11px system-ui, sans-serif';
+        const tw = ctx.measureText(lbl).width + 8;
+        const ty = Math.max(15, y1);
+        ctx.fillStyle = isSel ? '#0284c7' : col;
+        ctx.fillRect(x1, ty - 15, tw, 15);
+        ctx.fillStyle = '#090d16';
+        ctx.fillText(lbl, x1 + 4, ty - 3);
+      }
+
+      if (isSel) {
+        for (const h of getHandles(b)) {
+          ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#0284c7'; ctx.lineWidth = 2;
+          ctx.fillRect(h.x - 4.5, h.y - 4.5, 9, 9);
+          ctx.strokeRect(h.x - 4.5, h.y - 4.5, 9, 9);
+        }
+      }
+      ctx.restore();
+    }
+  }
+
+  // Live drawing preview box
+  if (drag && drag.type === 'draw') {
+    const [x1, y1] = normToScreen(Math.min(drag.nx0, drag.nx1), Math.min(drag.ny0, drag.ny1));
+    const [x2, y2] = normToScreen(Math.max(drag.nx0, drag.nx1), Math.max(drag.ny0, drag.ny1));
+    const col = COLORS[drag.cls];
+    ctx.save();
+    ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.setLineDash([6, 4]);
+    ctx.fillStyle = drag.cls === 0 ? 'rgba(34,197,94,0.18)' : 'rgba(249,115,22,0.18)';
+    ctx.fillRect(x1, y1, x2 - x1, y2 - y1);
+    ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+    ctx.restore();
+  }
+  updateUI();
+}
+
+function populateSelect() {
+  sheetSelect.innerHTML = '';
+  manifest.sheets.forEach((s, i) => {
+    const opt = document.createElement('option');
+    const mark = s.status === 'verified' ? '✓ ' : (s.status === 'skipped' ? '✕ ' : '○ ');
+    opt.value = String(i);
+    opt.textContent = `${mark}${i + 1}. ${s.species.replace('Packera ', 'P. ')} · ${s.catalogNumber} (${s.r2_lw}W/${s.r2_lp}P)`;
+    sheetSelect.appendChild(opt);
+  });
+  sheetSelect.value = String(curIdx);
+}
+
+async function loadSheet(idx) {
+  curIdx = Math.max(0, Math.min(manifest.sheets.length - 1, idx));
+  sheetSelect.value = String(curIdx);
+  selIdx = -1; undoStack = []; dirty = false; imgLoaded = false;
+  const s = manifest.sheets[curIdx];
+  const lblRes = await fetch(`/api/labels/${encodeURIComponent(s.stem)}`);
+  const lblData = await lblRes.json();
+  boxes = lblData.boxes || [];
+  img = new Image();
+  img.onload = () => { imgLoaded = true; fitImage(); };
+  img.src = `/api/image/${encodeURIComponent(s.stem)}`;
+}
+
+async function saveCurrent(status = 'verified', advance = true) {
+  const s = manifest.sheets[curIdx];
+  const res = await fetch(`/api/labels/${encodeURIComponent(s.stem)}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ boxes, status })
+  });
+  const out = await res.json();
+  if (out.ok) {
+    s.status = status; dirty = false;
+    populateSelect();
+    toast(status === 'skipped' ? `Skipped ${s.catalogNumber}` : `Saved ${s.catalogNumber} (${out.verified_lw} Whole, ${out.verified_lp} Partial)`);
+    if (advance && curIdx < manifest.sheets.length - 1) {
+      await loadSheet(curIdx + 1);
+    } else {
+      updateUI();
+      if (advance && curIdx === manifest.sheets.length - 1) toast('🎉 All sheets reached! Check progress badge.');
+    }
+  }
+}
+
+// Mouse / wheel events
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  if (!imgLoaded) return;
+  const rect = canvas.getBoundingClientRect();
+  const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+  const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+  const newZoom = Math.max(0.08, Math.min(12, zoom * factor));
+  panX = sx - (sx - panX) * (newZoom / zoom);
+  panY = sy - (sy - panY) * (newZoom / zoom);
+  zoom = newZoom;
+  draw();
+}, { passive: false });
+
+canvas.addEventListener('mousedown', e => {
+  if (!imgLoaded) return;
+  const rect = canvas.getBoundingClientRect();
+  const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+  if (e.button === 2 || e.button === 1 || mode === 'pan' || spaceDown) {
+    drag = { type: 'pan', sx0: sx, sy0: sy, px0: panX, py0: panY };
+    canvas.style.cursor = 'grabbing';
+    return;
+  }
+  if (mode === 'draw_whole' || mode === 'draw_partial') {
+    const [nx, ny] = screenToNorm(sx, sy);
+    drag = { type: 'draw', cls: mode === 'draw_whole' ? 0 : 1, nx0: nx, ny0: ny, nx1: nx, ny1: ny };
+    return;
+  }
+  const hk = hitHandle(sx, sy);
+  if (hk) {
+    pushUndo();
+    drag = { type: 'resize', handle: hk, idx: selIdx };
+    return;
+  }
+  const hit = hitBox(sx, sy);
+  selIdx = hit;
+  if (hit >= 0) {
+    const [nx, ny] = screenToNorm(sx, sy);
+    drag = { type: 'move', idx: hit, nx0: nx, ny0: ny, orig: { ...boxes[hit] }, moved: false };
+  }
+  draw();
+});
+
+canvas.addEventListener('mousemove', e => {
+  if (!imgLoaded) return;
+  const rect = canvas.getBoundingClientRect();
+  const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+  if (!drag) {
+    if (mode === 'select' && !spaceDown) {
+      const hk = hitHandle(sx, sy);
+      canvas.style.cursor = hk ? 'nwse-resize' : (hitBox(sx, sy) >= 0 ? 'move' : 'default');
+    }
+    return;
+  }
+  if (drag.type === 'pan') {
+    panX = drag.px0 + (sx - drag.sx0); panY = drag.py0 + (sy - drag.sy0);
+    draw(); return;
+  }
+  const [nx, ny] = screenToNorm(sx, sy);
+  if (drag.type === 'draw') { drag.nx1 = nx; drag.ny1 = ny; draw(); return; }
+  if (drag.type === 'move') {
+    const dx = nx - drag.nx0, dy = ny - drag.ny0;
+    if (!drag.moved && (Math.abs(dx) > 0.001 || Math.abs(dy) > 0.001)) { pushUndo(); drag.moved = true; }
+    const o = drag.orig, w = o.x2 - o.x1, h = o.y2 - o.y1;
+    const x1 = Math.max(0, Math.min(1 - w, o.x1 + dx));
+    const y1 = Math.max(0, Math.min(1 - h, o.y1 + dy));
+    boxes[drag.idx] = { ...o, x1, y1, x2: x1 + w, y2: y1 + h };
+    draw(); return;
+  }
+  if (drag.type === 'resize') {
+    const b = boxes[drag.idx], h = drag.handle;
+    if (h.includes('w')) b.x1 = Math.min(nx, b.x2 - 0.005);
+    if (h.includes('e')) b.x2 = Math.max(nx, b.x1 + 0.005);
+    if (h.includes('n')) b.y1 = Math.min(ny, b.y2 - 0.005);
+    if (h.includes('s')) b.y2 = Math.max(ny, b.y1 + 0.005);
+    draw();
+  }
+});
+
+window.addEventListener('mouseup', () => {
+  if (!drag) return;
+  if (drag.type === 'draw') {
+    const x1 = Math.min(drag.nx0, drag.nx1), x2 = Math.max(drag.nx0, drag.nx1);
+    const y1 = Math.min(drag.ny0, drag.ny1), y2 = Math.max(drag.ny0, drag.ny1);
+    if (x2 - x1 > 0.008 && y2 - y1 > 0.008) {
+      pushUndo();
+      boxes.push({ cls: drag.cls, x1, y1, x2, y2 });
+      selIdx = boxes.length - 1;
+    }
+  }
+  drag = null;
+  setMode(mode);
+  draw();
+});
+
+canvas.addEventListener('dblclick', e => {
+  if (mode !== 'select' || !imgLoaded) return;
+  const rect = canvas.getBoundingClientRect();
+  const hit = hitBox(e.clientX - rect.left, e.clientY - rect.top);
+  if (hit >= 0 && (boxes[hit].cls === 0 || boxes[hit].cls === 1)) {
+    pushUndo();
+    boxes[hit].cls = boxes[hit].cls === 0 ? 1 : 0;
+    selIdx = hit;
+    draw();
+  }
+});
+
+// Buttons & hotkeys
+document.querySelectorAll('.mode-btn').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
+document.getElementById('actWhole').onclick = () => { if (selIdx >= 0) { pushUndo(); boxes[selIdx].cls = 0; draw(); } };
+document.getElementById('actPartial').onclick = () => { if (selIdx >= 0) { pushUndo(); boxes[selIdx].cls = 1; draw(); } };
+document.getElementById('actDelete').onclick = () => { if (selIdx >= 0) { pushUndo(); boxes.splice(selIdx, 1); selIdx = -1; draw(); } };
+document.getElementById('actOtherCls').onchange = e => { if (selIdx >= 0) { pushUndo(); boxes[selIdx].cls = parseInt(e.target.value, 10); draw(); } };
+document.getElementById('btnZoomIn').onclick = () => { zoom *= 1.25; draw(); };
+document.getElementById('btnZoomOut').onclick = () => { zoom /= 1.25; draw(); };
+document.getElementById('btnZoomFit').onclick = fitImage;
+document.getElementById('chkShowOther').onchange = draw;
+document.getElementById('chkUnlockOther').onchange = () => { if (!document.getElementById('chkUnlockOther').checked && selIdx >= 0 && boxes[selIdx].cls > 1) selIdx = -1; draw(); };
+document.getElementById('chkShowLabels').onchange = draw;
+document.getElementById('btnUndo').onclick = () => { if (undoStack.length) { boxes = JSON.parse(undoStack.pop()); selIdx = -1; draw(); } };
+document.getElementById('btnPrev').onclick = () => loadSheet(curIdx - 1);
+document.getElementById('btnNextOnly').onclick = () => loadSheet(curIdx + 1);
+document.getElementById('btnSaveNext').onclick = () => saveCurrent('verified', true);
+document.getElementById('btnSkip').onclick = () => saveCurrent('skipped', true);
+document.getElementById('btnReset').onclick = async () => {
+  const s = manifest.sheets[curIdx];
+  const res = await fetch(`/api/reset/${encodeURIComponent(s.stem)}`, { method: 'POST' });
+  const out = await res.json();
+  if (out.ok) { boxes = out.boxes; s.status = 'pending'; selIdx = -1; undoStack = []; dirty = false; populateSelect(); draw(); toast('Restored Round 2 boxes'); }
+};
+sheetSelect.onchange = e => loadSheet(parseInt(e.target.value, 10));
+
+window.addEventListener('keydown', e => {
+  if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return;
+  if (e.code === 'Space') { spaceDown = true; canvas.style.cursor = 'grab'; e.preventDefault(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { document.getElementById('btnUndo').click(); e.preventDefault(); return; }
+  const k = e.key.toLowerCase();
+  if (k === 'escape') setMode('select');
+  else if (k === '1') setMode('draw_whole');
+  else if (k === '2') setMode('draw_partial');
+  else if (k === 'w' && selIdx >= 0) document.getElementById('actWhole').click();
+  else if (k === 'p' && selIdx >= 0) document.getElementById('actPartial').click();
+  else if ((k === 'delete' || k === 'backspace') && selIdx >= 0) { document.getElementById('actDelete').click(); e.preventDefault(); }
+  else if (k === 'enter') { saveCurrent('verified', true); e.preventDefault(); }
+});
+window.addEventListener('keyup', e => { if (e.code === 'Space') { spaceDown = false; setMode(mode); } });
+
+async function init() {
+  resizeCanvas();
+  const res = await fetch('/api/manifest');
+  manifest = await res.json();
+  const otherSel = document.getElementById('actOtherCls');
+  manifest.classes.forEach((nm, i) => {
+    const opt = document.createElement('option'); opt.value = String(i); opt.textContent = `${i}: ${nm}`;
+    otherSel.appendChild(opt);
+  });
+  populateSelect();
+  const firstPending = manifest.sheets.findIndex(s => s.status === 'pending');
+  await loadSheet(firstPending >= 0 ? firstPending : 0);
+}
+init();
+</script>
+</body>
+</html>

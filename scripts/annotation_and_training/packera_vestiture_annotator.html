@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Packera Model D — Foliar Vestiture, Surface &amp; Axil Wool Annotator</title>
+<style>
+  :root {
+    --bg: #0f1419; --panel: #161d24; --panel2: #1d2630; --border: #2c3846;
+    --text: #e6edf3; --muted: #8b9bb0; --accent: #38bdf8; --ok: #22c55e;
+    --warn: #f59e0b; --danger: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--border); gap: 12px; flex-wrap: wrap; }
+  .title { font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 10px; }
+  .pill { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--border); color: var(--accent); }
+  .tabs { display: flex; gap: 6px; align-items: center; }
+  .tab { padding: 5px 11px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel2); color: var(--muted); cursor: pointer; font-size: 12px; font-weight: 600; }
+  .tab.active { background: #0c4a6e; border-color: var(--accent); color: #fff; }
+  .controls { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
+  .controls button { background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 4px 9px; cursor: pointer; font-size: 12px; }
+  .controls button:hover { border-color: var(--accent); }
+  main { flex: 1; display: grid; grid-template-columns: 1.35fr 1fr 0.72fr; gap: 10px; padding: 10px; min-height: 0; }
+  .pane { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .pane-hdr { padding: 6px 10px; font-size: 12px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+  .stage { flex: 1; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; background: #090d11; min-height: 0; }
+  .stage img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; transition: filter 0.12s; }
+  .boost img { filter: contrast(1.38) brightness(1.06) saturate(1.12); }
+  .bbox-overlay { position: absolute; border: 2px dashed rgba(56, 189, 248, 0.85); pointer-events: none; box-shadow: 0 0 0 1px rgba(0,0,0,0.6); }
+  #loupe { position: fixed; width: 230px; height: 230px; border-radius: 50%; border: 2px solid var(--accent); box-shadow: 0 6px 24px rgba(0,0,0,0.85); pointer-events: none; display: none; z-index: 999; background-repeat: no-repeat; background-color: #000; }
+  footer { background: var(--panel); border-top: 1px solid var(--border); padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .grp-lbl { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); min-width: 96px; }
+  .choice { padding: 7px 12px; border-radius: 7px; border: 1.5px solid var(--border); background: var(--panel2); color: var(--text); cursor: pointer; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 7px; transition: all 0.1s; }
+  .choice:hover { border-color: var(--accent); }
+  .choice .kbd { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: #0f1419; border: 1px solid #3c4d60; color: var(--accent); font-family: ui-monospace, monospace; }
+  .choice.selected { background: #14532d; border-color: var(--ok); color: #fff; }
+  .choice.selected-surf { background: #1e3a8a; border-color: var(--accent); color: #fff; }
+  .choice.selected-warn { background: #7f1d1d; border-color: var(--danger); color: #fff; }
+  .choice.save-btn { margin-left: auto; background: #0c4a6e; border-color: var(--accent); color: #fff; }
+  .choice.save-btn.ready { background: #15803d; border-color: #4ade80; box-shadow: 0 0 10px rgba(34,197,94,0.35); }
+  .badge-saved { color: var(--ok); font-weight: 700; }
+  .badge-pend { color: var(--warn); font-weight: 700; }
+  .status-bar { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); gap: 12px; flex-wrap: wrap; }
+  .progress-wrap { width: 220px; height: 8px; background: #0b1015; border-radius: 4px; overflow: hidden; border: 1px solid var(--border); }
+  .progress-fill { height: 100%; background: linear-gradient(90deg, #38bdf8, #22c55e); width: 0%; transition: width 0.2s; }
+  .guide { font-size: 11px; color: #9fb0c4; }
+</style>
+</head>
+<body>
+<header>
+  <div class="title">
+    <span>Packera Model D Annotator</span>
+    <span class="pill" id="progPill">0 / 0</span>
+    <span class="pill" id="metaPill">Blind mode ON</span>
+  </div>
+  <div class="tabs">
+    <button class="tab active" id="tabLeaf" onclick="setMode('leaf_lamina')">Leaf Lamina (<span id="cntLeaf">0/0</span>)</button>
+    <button class="tab" id="tabAxil" onclick="setMode('basal_axil_crown')">Basal Axil / Crown (<span id="cntAxil">0/0</span>)</button>
+  </div>
+  <div class="controls">
+    <button onclick="prevItem()" title="Left Arrow">&larr; Prev</button>
+    <button onclick="nextItem()" title="Right Arrow">Next &rarr;</button>
+    <button onclick="jumpNextPending()" title="N">Next Pending [N]</button>
+    <button onclick="toggleOverlay()" title="O">Box [O]</button>
+    <button onclick="toggleBoost()" title="C">Contrast [C]</button>
+    <button onclick="toggleBlind()" title="S">Reveal Species [S]</button>
+  </div>
+</header>
+
+<main>
+  <div class="pane">
+    <div class="pane-hdr">
+      <span id="cropHdr">Full-Resolution Target Crop (hover for 2.6x loupe)</span>
+      <span id="itemIdLbl"></span>
+    </div>
+    <div class="stage" id="cropStage">
+      <img id="cropImg" alt="crop">
+      <div class="bbox-overlay" id="bboxDiv"></div>
+    </div>
+  </div>
+  <div class="pane">
+    <div class="pane-hdr">
+      <span id="zoomHdr">Native 1:1 Macro Interior Zoom (trichomes &amp; raised veins)</span>
+      <span id="scaleLbl"></span>
+    </div>
+    <div class="stage" id="zoomStage">
+      <img id="zoomImg" alt="macro zoom">
+    </div>
+  </div>
+  <div class="pane">
+    <div class="pane-hdr">
+      <span>Full Sheet Context</span>
+      <span id="zoneLbl"></span>
+    </div>
+    <div class="stage" id="ctxStage">
+      <img id="ctxImg" alt="context">
+    </div>
+  </div>
+</main>
+
+<footer>
+  <div id="leafControls">
+    <div class="btn-row" style="margin-bottom:6px;">
+      <span class="grp-lbl">1. Surface</span>
+      <button class="choice" data-surf="adaxial" onclick="pickSurf('adaxial')"><span class="kbd">A</span> Adaxial (upper — flat/impressed veins, greener)</button>
+      <button class="choice" data-surf="abaxial" onclick="pickSurf('abaxial')"><span class="kbd">B</span> Abaxial (lower — raised veins, paler/felted)</button>
+      <button class="choice" data-surf="both_folded" onclick="pickSurf('both_folded')"><span class="kbd">F</span> Both / Folded</button>
+      <button class="choice" data-surf="unusable" onclick="pickSurf('unusable')"><span class="kbd">U</span> Unusable / Obscured</button>
+    </div>
+    <div class="btn-row">
+      <span class="grp-lbl">2. Vestiture</span>
+      <button class="choice" data-vest="0" onclick="pickVest(0)"><span class="kbd">0</span> Glabrous (naked/smooth)</button>
+      <button class="choice" data-vest="1" onclick="pickVest(1)"><span class="kbd">1</span> Sparsely arachnoid / glabrate</button>
+      <button class="choice" data-vest="2" onclick="pickVest(2)"><span class="kbd">2</span> Floccose / patchy wool</button>
+      <button class="choice" data-vest="3" onclick="pickVest(3)"><span class="kbd">3</span> Densely tomentose / white-felted</button>
+      <button class="choice save-btn" id="saveLeafBtn" onclick="commitCurrent()"><span class="kbd">Enter</span> Save &amp; Next</button>
+    </div>
+  </div>
+  <div id="axilControls" style="display:none;">
+    <div class="btn-row">
+      <span class="grp-lbl">Axil Wool</span>
+      <button class="choice" data-axil="glabrous_axil" onclick="pickAxil('glabrous_axil')"><span class="kbd">0</span> Glabrous axil / naked collar</button>
+      <button class="choice" data-axil="sparse_axil_wool" onclick="pickAxil('sparse_axil_wool')"><span class="kbd">1</span> Sparse / wispy axil hairs</button>
+      <button class="choice" data-axil="dense_woolly_tufts" onclick="pickAxil('dense_woolly_tufts')"><span class="kbd">2</span> Dense white woolly tufts</button>
+      <button class="choice" data-axil="unusable" onclick="pickAxil('unusable')"><span class="kbd">U</span> Unusable / Obscured / Cut</button>
+      <button class="choice save-btn" id="saveAxilBtn" onclick="commitCurrent()"><span class="kbd">Enter</span> Save &amp; Next</button>
+    </div>
+  </div>
+  <div class="status-bar">
+    <div style="display:flex;align-items:center;gap:10px;">
+      <div class="progress-wrap"><div class="progress-fill" id="progFill"></div></div>
+      <span id="statusMsg">Loading pool...</span>
+    </div>
+    <span class="guide">Select choices freely, then press [Enter] to Save &amp; Advance | [&larr;/&rarr;] Review any item | [N] Next Pending | [O] Box | [C] Contrast | [S] Species</span>
+  </div>
+</footer>
+<div id="loupe"></div>
+
+<script>
+let POOL = [], VERIFIED = {}, MODE = 'leaf_lamina';
+let LIST = [], IDX = 0, SHOW_BOX = true, BOOST = false, BLIND = true;
+let DRAFT = { surface: null, vestiture: null, axil_wool: null };
+
+async function boot() {
+  const res = await fetch('/api/pool');
+  const data = await res.json();
+  POOL = data.items || [];
+  VERIFIED = data.verified || {};
+  rebuildList(true);
+  updateCounts();
+}
+
+function rebuildList(jumpPending = false) {
+  LIST = POOL.filter(it => it.task_type === MODE);
+  if (jumpPending) {
+    const firstPend = LIST.findIndex(it => !VERIFIED[it.item_id]);
+    IDX = firstPend >= 0 ? firstPend : 0;
+  } else if (IDX >= LIST.length) {
+    IDX = Math.max(0, LIST.length - 1);
+  }
+  renderCurrent();
+}
+
+function setMode(m) {
+  MODE = m;
+  document.getElementById('tabLeaf').classList.toggle('active', m === 'leaf_lamina');
+  document.getElementById('tabAxil').classList.toggle('active', m === 'basal_axil_crown');
+  document.getElementById('leafControls').style.display = m === 'leaf_lamina' ? '' : 'none';
+  document.getElementById('axilControls').style.display = m === 'basal_axil_crown' ? '' : 'none';
+  rebuildList(true);
+}
+
+function toggleOverlay() { SHOW_BOX = !SHOW_BOX; positionBbox(); }
+function toggleBoost() {
+  BOOST = !BOOST;
+  document.getElementById('cropStage').classList.toggle('boost', BOOST);
+  document.getElementById('zoomStage').classList.toggle('boost', BOOST);
+}
+function toggleBlind() { BLIND = !BLIND; renderMeta(); }
+
+function currentItem() { return LIST[IDX] || null; }
+
+function isDraftComplete() {
+  const it = currentItem();
+  if (!it) return false;
+  if (it.task_type === 'leaf_lamina') {
+    return DRAFT.surface === 'unusable' || (Boolean(DRAFT.surface) && DRAFT.vestiture !== null);
+  }
+  return Boolean(DRAFT.axil_wool);
+}
+
+function renderMeta() {
+  const it = currentItem();
+  if (!it) return;
+  const pill = document.getElementById('metaPill');
+  if (BLIND) {
+    pill.textContent = `Blind mode ON · ${it.pixels_per_mm.toFixed(1)} px/mm · acuity ${it.sheet_acuity}`;
+  } else {
+    pill.textContent = `${it.species} · ${it.institutionCode} · ${it.catalogNumber} · ${it.pixels_per_mm.toFixed(1)} px/mm`;
+  }
+}
+
+function positionBbox() {
+  const it = currentItem();
+  const img = document.getElementById('cropImg');
+  const box = document.getElementById('bboxDiv');
+  if (!it || !SHOW_BOX || !img.complete || img.clientWidth === 0) {
+    box.style.display = 'none';
+    return;
+  }
+  const st = document.getElementById('cropStage').getBoundingClientRect();
+  const ir = img.getBoundingClientRect();
+  const [rx1, ry1, rx2, ry2] = it.rel_target_box || [0, 0, 1, 1];
+  box.style.display = 'block';
+  box.style.left = (ir.left - st.left + rx1 * ir.width) + 'px';
+  box.style.top = (ir.top - st.top + ry1 * ir.height) + 'px';
+  box.style.width = ((rx2 - rx1) * ir.width) + 'px';
+  box.style.height = ((ry2 - ry1) * ir.height) + 'px';
+}
+
+function syncButtons() {
+  document.querySelectorAll('[data-surf]').forEach(b => {
+    const v = b.getAttribute('data-surf');
+    b.classList.remove('selected-surf', 'selected-warn');
+    if (DRAFT.surface === v) b.classList.add(v === 'unusable' ? 'selected-warn' : 'selected-surf');
+  });
+  document.querySelectorAll('[data-vest]').forEach(b => {
+    const v = parseInt(b.getAttribute('data-vest'), 10);
+    b.classList.toggle('selected', DRAFT.vestiture === v);
+  });
+  document.querySelectorAll('[data-axil]').forEach(b => {
+    const v = b.getAttribute('data-axil');
+    b.classList.remove('selected', 'selected-warn');
+    if (DRAFT.axil_wool === v) b.classList.add(v === 'unusable' ? 'selected-warn' : 'selected');
+  });
+  const ready = isDraftComplete();
+  const bL = document.getElementById('saveLeafBtn');
+  const bA = document.getElementById('saveAxilBtn');
+  if (bL) bL.classList.toggle('ready', ready);
+  if (bA) bA.classList.toggle('ready', ready);
+  if (document.activeElement && document.activeElement.tagName === 'BUTTON') document.activeElement.blur();
+}
+
+function renderCurrent() {
+  const it = currentItem();
+  if (!it) {
+    document.getElementById('statusMsg').textContent = 'No items loaded in this tab.';
+    return;
+  }
+  const saved = VERIFIED[it.item_id] || null;
+  DRAFT = {
+    surface: saved ? saved.surface : null,
+    vestiture: saved ? saved.vestiture : null,
+    axil_wool: saved ? saved.axil_wool : null,
+  };
+  const cropImg = document.getElementById('cropImg');
+  const zoomImg = document.getElementById('zoomImg');
+  const ctxImg = document.getElementById('ctxImg');
+  cropImg.onload = positionBbox;
+  cropImg.src = '/assets/' + it.crop_img;
+  zoomImg.src = '/assets/' + it.zoom_img;
+  ctxImg.src = '/assets/' + it.context_img;
+  const lbl = document.getElementById('itemIdLbl');
+  lbl.innerHTML = `#${IDX + 1} / ${LIST.length} ` + (saved
+    ? '<span class="badge-saved">✓ SAVED</span>'
+    : '<span class="badge-pend">• PENDING</span>');
+  document.getElementById('scaleLbl').textContent = `${it.pixels_per_mm.toFixed(1)} px/mm`;
+  document.getElementById('zoneLbl').textContent = it.task_type === 'leaf_lamina' ? `zone: ${it.leaf_zone || 'leaf'}` : 'basal collar / crown (4.5×4.5 cm)';
+  document.getElementById('cropHdr').textContent = it.task_type === 'leaf_lamina'
+    ? 'Full-Resolution Leaf Crop (dashed box = target leaf · hover for 2.6x loupe)'
+    : 'Full-Resolution Basal Crown / Petiole-Axil Crop (4.5×4.5 cm · dashed box = zoom)';
+  renderMeta();
+  syncButtons();
+  const nxt = LIST[IDX + 1];
+  if (nxt) {
+    [nxt.crop_img, nxt.zoom_img, nxt.context_img].forEach(u => { const im = new Image(); im.src = '/assets/' + u; });
+  }
+}
+
+function updateCounts() {
+  const leaves = POOL.filter(i => i.task_type === 'leaf_lamina');
+  const axils = POOL.filter(i => i.task_type === 'basal_axil_crown');
+  const vL = leaves.filter(i => VERIFIED[i.item_id]).length;
+  const vA = axils.filter(i => VERIFIED[i.item_id]).length;
+  const tot = POOL.length, vTot = vL + vA;
+  document.getElementById('cntLeaf').textContent = `${vL}/${leaves.length}`;
+  document.getElementById('cntAxil').textContent = `${vA}/${axils.length}`;
+  document.getElementById('progPill').textContent = `${vTot} / ${tot} (${tot ? Math.round(100 * vTot / tot) : 0}%)`;
+  document.getElementById('progFill').style.width = (tot ? (100 * vTot / tot) : 0) + '%';
+  document.getElementById('statusMsg').textContent = vTot === tot
+    ? 'ALL 100% VERIFIED — Ready to train Model D!'
+    : `Verified ${vL}/${leaves.length} leaves · ${vA}/${axils.length} axils — Press Enter to save`;
+}
+
+function jumpNextPending(fromNext = false) {
+  if (!LIST.length) return;
+  const start = fromNext ? IDX + 1 : IDX;
+  for (let off = 0; off < LIST.length; off++) {
+    const j = (start + off) % LIST.length;
+    if (!VERIFIED[LIST[j].item_id]) {
+      IDX = j;
+      renderCurrent();
+      return;
+    }
+  }
+  // All items in current tab are verified; switch to other tab if it still has pending items
+  const other = MODE === 'leaf_lamina' ? 'basal_axil_crown' : 'leaf_lamina';
+  if (POOL.some(i => i.task_type === other && !VERIFIED[i.item_id])) {
+    setMode(other);
+    return;
+  }
+  IDX = (IDX + 1) % LIST.length;
+  renderCurrent();
+}
+
+async function commitCurrent() {
+  const it = currentItem();
+  if (!it) return;
+  let payload = { item_id: it.item_id };
+  if (it.task_type === 'leaf_lamina') {
+    if (!DRAFT.surface) {
+      document.getElementById('statusMsg').textContent = 'Select 1. Surface [A/B/F/U] before saving.';
+      return;
+    }
+    if (DRAFT.surface !== 'unusable' && DRAFT.vestiture === null) {
+      document.getElementById('statusMsg').textContent = 'Select 2. Vestiture [0/1/2/3] before saving (or pick [U] Unusable).';
+      return;
+    }
+    payload.surface = DRAFT.surface;
+    payload.vestiture = DRAFT.surface === 'unusable' ? null : DRAFT.vestiture;
+  } else {
+    if (!DRAFT.axil_wool) {
+      document.getElementById('statusMsg').textContent = 'Select Axil Wool [0/1/2/U] before saving.';
+      return;
+    }
+    payload.axil_wool = DRAFT.axil_wool;
+  }
+  const res = await fetch('/api/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  const data = await res.json();
+  if (!data.ok) {
+    document.getElementById('statusMsg').textContent = 'Save error: ' + data.error;
+    return;
+  }
+  VERIFIED[it.item_id] = data.record;
+  updateCounts();
+  // Advance cleanly to next pending item (or next item if reviewing) while keeping full list navigable via Prev/Next!
+  const nextUnverified = LIST.findIndex((x, i) => i > IDX && !VERIFIED[x.item_id]);
+  if (nextUnverified >= 0) {
+    IDX = nextUnverified;
+    renderCurrent();
+  } else if (LIST.some(x => !VERIFIED[x.item_id])) {
+    jumpNextPending(true);
+  } else {
+    const other = MODE === 'leaf_lamina' ? 'basal_axil_crown' : 'leaf_lamina';
+    if (POOL.some(i => i.task_type === other && !VERIFIED[i.item_id])) {
+      setMode(other);
+    } else {
+      IDX = (IDX + 1) % LIST.length;
+      renderCurrent();
+    }
+  }
+}
+
+// Selection ONLY — never auto-saves or auto-advances until Enter / Save & Next is triggered!
+function pickSurf(s) {
+  DRAFT.surface = s;
+  if (s === 'unusable') DRAFT.vestiture = null;
+  syncButtons();
+  document.getElementById('statusMsg').textContent = isDraftComplete()
+    ? 'Ready — press [Enter] to Save & Next (or change selection freely).'
+    : 'Surface selected — now select 2. Vestiture [0/1/2/3], then press [Enter].';
+}
+
+function pickVest(v) {
+  if (DRAFT.surface === 'unusable') DRAFT.surface = null;
+  DRAFT.vestiture = v;
+  syncButtons();
+  document.getElementById('statusMsg').textContent = isDraftComplete()
+    ? 'Ready — press [Enter] to Save & Next (or change selection freely).'
+    : 'Vestiture selected — now select 1. Surface [A/B/F], then press [Enter].';
+}
+
+function pickAxil(a) {
+  DRAFT.axil_wool = a;
+  syncButtons();
+  document.getElementById('statusMsg').textContent = 'Ready — press [Enter] to Save & Next (or change selection freely).';
+}
+
+function prevItem() { if (LIST.length) { IDX = (IDX - 1 + LIST.length) % LIST.length; renderCurrent(); } }
+function nextItem() { if (LIST.length) { IDX = (IDX + 1) % LIST.length; renderCurrent(); } }
+
+// Hover 2.6x loupe on crop & zoom images
+const loupe = document.getElementById('loupe');
+function bindLoupe(imgEl) {
+  imgEl.addEventListener('mousemove', e => {
+    const r = imgEl.getBoundingClientRect();
+    if (!imgEl.naturalWidth || r.width < 10) return;
+    const fx = (e.clientX - r.left) / r.width;
+    const fy = (e.clientY - r.top) / r.height;
+    const zoom = 2.6;
+    const bw = r.width * zoom, bh = r.height * zoom;
+    loupe.style.display = 'block';
+    loupe.style.left = Math.min(window.innerWidth - 245, e.clientX + 22) + 'px';
+    loupe.style.top = Math.max(12, e.clientY - 115) + 'px';
+    loupe.style.backgroundImage = `url(${imgEl.src})`;
+    loupe.style.backgroundSize = `${bw}px ${bh}px`;
+    loupe.style.backgroundPosition = `${-(fx * bw - 115)}px ${-(fy * bh - 115)}px`;
+    loupe.style.filter = BOOST ? 'contrast(1.38) brightness(1.06) saturate(1.12)' : 'none';
+  });
+  imgEl.addEventListener('mouseleave', () => { loupe.style.display = 'none'; });
+}
+bindLoupe(document.getElementById('cropImg'));
+bindLoupe(document.getElementById('zoomImg'));
+window.addEventListener('resize', positionBbox);
+
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  const k = e.key.toLowerCase();
+  if (e.key === 'ArrowLeft') { e.preventDefault(); prevItem(); return; }
+  if (e.key === 'ArrowRight') { e.preventDefault(); nextItem(); return; }
+  if (k === 'n') { jumpNextPending(true); return; }
+  if (k === 'o') { toggleOverlay(); return; }
+  if (k === 'c') { toggleBoost(); return; }
+  if (k === 's') { toggleBlind(); return; }
+  if (e.key === 'Enter') { e.preventDefault(); commitCurrent(); return; }
+  if (MODE === 'leaf_lamina') {
+    if (k === 'a') pickSurf('adaxial');
+    else if (k === 'b') pickSurf('abaxial');
+    else if (k === 'f') pickSurf('both_folded');
+    else if (k === 'u') pickSurf('unusable');
+    else if (['0','1','2','3'].includes(k)) pickVest(parseInt(k, 10));
+  } else {
+    if (k === '0') pickAxil('glabrous_axil');
+    else if (k === '1') pickAxil('sparse_axil_wool');
+    else if (k === '2') pickAxil('dense_woolly_tufts');
+    else if (k === 'u') pickAxil('unusable');
+  }
+});
+
+boot();
+</script>
+</body>
+</html>
