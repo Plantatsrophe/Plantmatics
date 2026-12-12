@@ -428,4 +428,38 @@ test.describe.serial("Plantmatics 2.0 App-Store Studio E2E", () => {
     await page.getByTestId("compute-provider-select").selectOption("auto");
     await page.getByTestId("close-settings-btn").click();
   });
+
+  test("navigates to Genomics Studio workspace, inspects multi-format data, edits Sample Map, picks analyses, and syncs Composer summary", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("plantmatics_wizard_done_v2", "1"));
+    await page.goto("/");
+    await expect(page.getByTestId("backend-status-pill")).toHaveText("Ready");
+
+    // Open top-level Genomics Studio from Evidence Labs sidebar section
+    await page.getByTestId("nav-genomics_studio").click();
+    await expect(page.getByTestId("genomics-studio-workspace")).toBeVisible();
+
+    // Load mixed multi-format dataset (VCF with depths + plastid FASTA + cytology + metadata)
+    await page.getByTestId("genomics-load-demo-btn").click();
+    await expect(page.getByTestId("genomics-detected-files")).toContainText("radseq_snps.vcf");
+    await expect(page.getByTestId("genomics-detected-files")).toContainText("plastid_rbcL.fasta");
+    await expect(page.getByTestId("genomics-capability-pills")).toContainText("Allele Read Depths");
+
+    // Verify interactive Sample & Voucher Map tab
+    await page.getByTestId("genomics-tab-samples").click();
+    await expect(page.getByTestId("genomics-sample-map")).toBeVisible();
+    await page.getByTestId("genomics-save-sample-map-btn").click();
+
+    // Verify 21-analysis capability picker: switch to Fast Triage, toggle an analysis, inspect lock badge & Step 07 preview
+    await page.getByTestId("genomics-tab-analyses").click();
+    await expect(page.getByTestId("genomics-analysis-picker")).toBeVisible();
+    await expect(page.getByTestId("analysis-lock-coalescent_species_tree")).toContainText("Unavailable");
+    await page.getByTestId("genomics-preset-fast_triage").click();
+    await expect(page.getByTestId("genomics-step07-preview")).toContainText("Tier 1 Full Nuclear Phylogenomics");
+    await page.getByTestId("analysis-toggle-popgen_diversity_fst").click();
+    await expect(page.getByTestId("analysis-toggle-popgen_diversity_fst")).toHaveAttribute("aria-checked", "true");
+
+    // Jump back to Analysis Composer and confirm Step 06 card shows live Genomics summary pill
+    await page.getByTestId("genomics-run-composer-btn").click();
+    await expect(page.getByTestId("composer-genomics-summary-pill")).toContainText("4 files");
+  });
 });

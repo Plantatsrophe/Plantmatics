@@ -21,6 +21,7 @@ export function TopCommandBar(props: TopCommandBarProps) {
     welcome_hub: tr(props.locale, "navWelcome"),
     composer: tr(props.locale, "navComposer"),
     specimen_bench_3col: tr(props.locale, "navBench"),
+    genomics_studio: tr(props.locale, "navGenomics"),
     triage_maps: tr(props.locale, "navTriage"),
     publication_studio: tr(props.locale, "navPublication"),
     sidecar_studio: tr(props.locale, "navSidecar"),

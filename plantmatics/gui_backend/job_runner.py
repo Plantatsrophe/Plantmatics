@@ -63,8 +63,8 @@ class JobManager:
             evolutionary_mode=str(params.get("evolutionary_mode") or "auto"),
             bench_traits_csv=str(params.get("bench_traits_csv") or ""),
             demo=bool(params.get("demo", False)),
-            defer_figures=bool(params.get("defer_figures", False)),
-            custom_overrides=params.get("custom_overrides"),
+            defer_figures=bool(params.get("defer_figures", False)), custom_overrides=params.get("custom_overrides"),
+            genomics_plan_path=str(params.get("genomics_plan_path") or ""), genomics_inputs=params.get("genomics_inputs"),
             pause_wait_fn=params.get("_pause_wait_fn"),
         )
         dry_run = bool(params.get("dry_run", False))

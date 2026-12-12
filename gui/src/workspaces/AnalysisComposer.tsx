@@ -25,6 +25,7 @@ interface AnalysisComposerProps {
   voucherCount: number;
   misidCount: number;
   computeRevision?: number;
+  genomicsSummary?: { filesCount: number; selectedCount: number; totalCount: number; tierLabel: string } | null;
   pipelineProgress: PipelineProgressState;
   onChangeModalities: (mods: string[]) => void;
   onChangeBenchCsv: (val: string) => void;
@@ -166,14 +167,19 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
         )}
 
         {stageId === "genomics" && (
-          <label style={{ display: "grid", gap: 4 }}>
-            <span className="muted" style={{ fontSize: 11 }}>Molecular Intake Kit</span>
-            <select className="select-ctrl" style={{ padding: "4px 7px", fontSize: 11.5 }} value={baitKit} onChange={(e) => setBaitKit(e.target.value as typeof baitKit)}>
-              <option value="angiosperms353">Angiosperms353 (Kew Tree of Life)</option>
-              <option value="goflag451">GoFlag 451 (Ferns / Gymnosperms)</option>
-              <option value="radseq_vcf">RADseq / nextRAD VCF + polyRAD</option>
-            </select>
-          </label>
+          <div style={{ display: "grid", gap: 6 }}>
+            <label style={{ display: "grid", gap: 4 }}>
+              <span className="muted" style={{ fontSize: 11 }}>Molecular Intake Kit</span>
+              <select className="select-ctrl" style={{ padding: "4px 7px", fontSize: 11.5 }} value={baitKit} onChange={(e) => setBaitKit(e.target.value as typeof baitKit)}>
+                <option value="angiosperms353">Angiosperms353 (Kew Tree of Life)</option>
+                <option value="goflag451">GoFlag 451 (Ferns / Gymnosperms)</option>
+                <option value="radseq_vcf">RADseq / nextRAD VCF + polyRAD</option>
+              </select>
+            </label>
+            <button type="button" className="btn btn-primary" style={{ padding: "4px 8px", fontSize: 11 }} data-testid="composer-open-genomics-btn" onClick={() => props.onNavigateWorkspace("genomics_studio")}>
+              Open Genomics Studio (Import & Pick 21 Analyses)
+            </button>
+          </div>
         )}
 
         {(stageId === "harvest" || stageId === "vision" || stageId === "synthesis") && (
@@ -241,6 +247,19 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
         </div>
         <div style={{ fontWeight: 650, fontSize: 13.5 }}>{st.title}</div>
         <div className="muted" style={{ fontSize: 11.5 }}>{st.desc}</div>
+        {st.id === "genomics" && (
+          <button
+            type="button"
+            className="btn btn-ghost"
+            data-testid="composer-genomics-summary-pill"
+            style={{ padding: "3px 7px", fontSize: 11, justifySelf: "start", color: "var(--accent-botanical)" }}
+            onClick={() => props.onNavigateWorkspace("genomics_studio")}
+          >
+            {props.genomicsSummary
+              ? `${props.genomicsSummary.filesCount} files · ${props.genomicsSummary.selectedCount}/${props.genomicsSummary.totalCount} analyses`
+              : "Configure files & pick analyses ->"}
+          </button>
+        )}
         {renderStagePopover(st.id)}
       </div>
     );

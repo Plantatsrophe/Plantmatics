@@ -25,6 +25,7 @@ from plantmatics.packaging_tools.resumable_downloader import (
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SUPPORTED_PLATFORMS = ("linux-x86_64", "linux-aarch64", "macos-arm64", "macos-x86_64", "windows-x86_64")
 SUPPORTED_FLAVORS = ("core", "offline")
+BUNDLED_BIO_TOOLCHAIN = ("mafft", "iqtree2", "astral-pro3", "Dsuite", "bpp", "minimap2", "samtools", "bcftools")
 
 
 def detect_host_platform() -> str:
@@ -294,6 +295,7 @@ def package_installer_bundle(
         "platform": target_platform,
         "primary_license": "MIT",
         "asset_licenses": sorted({str(a.get("license", "MIT")) for a in manifest["assets"]}),
+        "bundled_bio_toolchain": list(BUNDLED_BIO_TOOLCHAIN),
         "staged_items": copied_items,
     }
     _atomic_write_text(stage_dir / "THIRD_PARTY_LICENSES.json", json.dumps(sbom, indent=2) + "\n")
@@ -344,6 +346,7 @@ def package_installer_bundle(
         "sums_file": str(sums_path),
         "updater_manifest": str(updater_path),
         "offline_asset_count": int(offline_manifest["asset_count"]) if offline_manifest else 0,
+        "bundled_bio_toolchain": list(BUNDLED_BIO_TOOLCHAIN),
         "license_verified": "MIT",
     }
     _atomic_write_text(out_dir / f"packaging_receipt-{target_platform}-{flavor}.json", json.dumps(receipt, indent=2) + "\n")

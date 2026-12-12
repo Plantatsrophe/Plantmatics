@@ -42,6 +42,7 @@ export function buildStudioPaletteCommands(args: CommandBuilderArgs): PaletteCom
     { id: "ws-welcome", group: "Workspace", label: "Open Welcome Hub", run: () => args.setWorkspace("welcome_hub") },
     { id: "ws-composer", group: "Workspace", label: "Open Analysis Composer", run: () => args.setWorkspace("composer") },
     { id: "ws-bench", group: "Workspace", label: "Open Specimen Bench", run: () => args.setWorkspace("specimen_bench_3col") },
+    { id: "ws-genomics", group: "Workspace", label: "Open Genomics Studio (Import & Pick Analyses)", run: () => args.setWorkspace("genomics_studio") },
     { id: "ws-triage", group: "Workspace", label: "Open Triage & Maps", run: () => args.setWorkspace("triage_maps") },
     { id: "ws-pub", group: "Workspace", label: "Open Publication & Reader", run: () => args.setWorkspace("publication_studio") },
     { id: "ws-sidecar", group: "Workspace", label: "Open Sidecar Studio", run: () => args.setWorkspace("sidecar_studio") },

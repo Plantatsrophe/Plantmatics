@@ -9,6 +9,9 @@ import type {
   ComputeHardwareResponse,
   ComputeUserSettings,
   DownloadAsset,
+  GenomicsAnalysisPlan,
+  GenomicsCatalogResponse,
+  GenomicsSessionResponse,
   GoalRecipe,
   InstallStatusResponse,
   LiveResourceTelemetry,
@@ -264,6 +267,26 @@ export class PlantmaticsApiClient {
 
   bootstrapAuthority(payload: Record<string, unknown>): Promise<{ target_genus: string; entries: AuthorityRosterEntry[] }> {
     return this.req("/api/v2/authority/bootstrap", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  getGenomicsCatalog(): Promise<GenomicsCatalogResponse> {
+    return this.req("/api/v2/genomics/analyses");
+  }
+
+  inspectGenomicsInputs(payload: Record<string, unknown>): Promise<GenomicsSessionResponse> {
+    return this.req("/api/v2/genomics/inspect", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  loadDemoGenomics(targetGenus: string): Promise<GenomicsSessionResponse> {
+    return this.req("/api/v2/genomics/demo-load", { method: "POST", body: JSON.stringify({ target_genus: targetGenus }) });
+  }
+
+  updateGenomicsSampleMap(payload: Record<string, unknown>): Promise<GenomicsSessionResponse> {
+    return this.req("/api/v2/genomics/sample-map", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  saveGenomicsPlan(payload: Record<string, unknown>): Promise<{ plan: GenomicsAnalysisPlan; plan_path: string }> {
+    return this.req("/api/v2/genomics/plan", { method: "POST", body: JSON.stringify(payload) });
   }
 
   openJobWebSocket(jobId: string, onEvent: (ev: Record<string, unknown>) => void): WebSocket {

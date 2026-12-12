@@ -1,0 +1,338 @@
+import { useEffect, useState } from "react";
+import { AlertTriangle, CheckCircle2, Dna, FileSpreadsheet, FolderOpen, Layers, SlidersHorizontal, Sparkles, UploadCloud, Users } from "lucide-react";
+import { apiClient } from "../api/client";
+import { GenomicsAnalysisPicker } from "../components/GenomicsAnalysisPicker";
+import { GenomicsSampleMapTable } from "../components/GenomicsSampleMapTable";
+import type { GeneticSampleRecord, GenomicsCatalogResponse, GenomicsSessionResponse, WorkspaceId } from "../types/plantmatics";
+
+interface GenomicsStudioWorkspaceProps {
+  activeGenus: string;
+  onSessionChange: (session: GenomicsSessionResponse | null) => void;
+  onNavigateWorkspace: (ws: WorkspaceId) => void;
+  onToast: (msg: string) => void;
+}
+
+type GenomicsTabId = "intake" | "samples" | "analyses";
+const COMPARTMENT_OPTS = ["nuclear", "plastid", "mitochondrial", "nrDNA_ITS", "cytology"];
+
+export function GenomicsStudioWorkspace(props: GenomicsStudioWorkspaceProps) {
+  const [tab, setTab] = useState<GenomicsTabId>("intake");
+  const [catalog, setCatalog] = useState<GenomicsCatalogResponse | null>(null);
+  const [session, setSession] = useState<GenomicsSessionResponse | null>(null);
+  const [localPathInput, setLocalPathInput] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    apiClient
+      .getGenomicsCatalog()
+      .then((res) => {
+        setCatalog(res);
+        if (res.active_session) {
+          setSession(res.active_session);
+          props.onSessionChange(res.active_session);
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
+  function syncSession(next: GenomicsSessionResponse) {
+    setSession(next);
+    props.onSessionChange(next);
+  }
+
+  async function handleFileUpload(fileList: FileList | null) {
+    if (!fileList || fileList.length === 0) return;
+    setBusy(true);
+    try {
+      const uploads: Array<{ filename: string; content_text?: string; content_base64?: string }> = [];
+      for (const f of Array.from(fileList)) {
+        const lower = f.name.toLowerCase();
+        const isBinary = lower.endsWith(".ab1") || lower.endsWith(".scf") || lower.endsWith(".gz") || lower.endsWith(".bed") || lower.endsWith(".bcf") || lower.endsWith(".bam");
+        if (isBinary) {
+          const buf = await f.arrayBuffer();
+          const bytes = new Uint8Array(buf);
+          let bin = "";
+          for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+          uploads.push({ filename: f.name, content_base64: btoa(bin) });
+        } else {
+          uploads.push({ filename: f.name, content_text: await f.text() });
+        }
+      }
+      const res = await apiClient.inspectGenomicsInputs({
+        paths: session?.paths || [],
+        upload_files: uploads,
+        target_genus: props.activeGenus,
+      });
+      syncSession(res);
+      props.onToast(`Detected ${res.profile.files.length} genetic file(s) across ${res.profile.n_samples} samples.`);
+    } catch (err) {
+      props.onToast(err instanceof Error ? err.message : "Could not inspect uploaded genetic files.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleInspectLocalPath() {
+    const cleaned = localPathInput.trim();
+    if (!cleaned) return;
+    setBusy(true);
+    try {
+      const paths = cleaned.split(",").map((p) => p.trim()).filter(Boolean);
+      const res = await apiClient.inspectGenomicsInputs({
+        paths: [...(session?.paths || []), ...paths],
+        target_genus: props.activeGenus,
+      });
+      syncSession(res);
+      setLocalPathInput("");
+      props.onToast(`Scanned ${res.profile.files.length} genetic file(s) across ${res.profile.n_samples} samples.`);
+    } catch (err) {
+      props.onToast(err instanceof Error ? err.message : "Could not inspect genetic path.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleLoadExample() {
+    setBusy(true);
+    try {
+      const res = await apiClient.loadDemoGenomics(props.activeGenus);
+      syncSession(res);
+      props.onToast(`Loaded multi-format example bundle (${res.profile.files.length} files, ${res.profile.n_samples} samples).`);
+    } catch (err) {
+      props.onToast(err instanceof Error ? err.message : "Could not load example dataset.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCompartmentChange(filePath: string, compartment: string) {
+    if (!session) return;
+    setBusy(true);
+    try {
+      const nextOv = { ...session.compartment_overrides, [filePath]: compartment };
+      const res = await apiClient.updateGenomicsSampleMap({
+        sample_overrides: session.sample_overrides,
+        compartment_overrides: nextOv,
+      });
+      syncSession(res);
+      props.onToast(`Updated compartment to ${compartment}.`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveSampleMap(rows: GeneticSampleRecord[]) {
+    setBusy(true);
+    try {
+      const res = await apiClient.updateGenomicsSampleMap({
+        sample_overrides: rows,
+        selected_analyses: session?.plan.selected_analyses,
+      });
+      syncSession(res);
+      props.onToast(`Updated Sample Map (${res.profile.n_samples} active samples, ${res.plan.n_applicable} applicable analyses).`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSelectPreset(presetId: string) {
+    if (!session) return;
+    setBusy(true);
+    try {
+      const res = await apiClient.saveGenomicsPlan({ preset_id: presetId });
+      syncSession({ ...session, plan: res.plan, plan_path: res.plan_path });
+      props.onToast(`Applied ${presetId.replace("_", " ")} preset (${res.plan.n_selected} analyses).`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveSelection(selectedIds: string[], params: Record<string, Record<string, unknown>>) {
+    if (!session) return;
+    setBusy(true);
+    try {
+      const res = await apiClient.saveGenomicsPlan({
+        preset_id: "custom",
+        selected_analyses: selectedIds,
+        param_overrides: params,
+      });
+      syncSession({ ...session, plan: res.plan, plan_path: res.plan_path });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const prof = session?.profile;
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }} data-testid="genomics-studio-workspace">
+      <div className="panel-card" style={{ padding: "14px 16px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          <div>
+            <h1 style={{ margin: 0, fontSize: 18, display: "flex", alignItems: "center", gap: 8 }}>
+              <Dna size={19} color="var(--accent-botanical)" /> Genomics Studio
+            </h1>
+            <p className="muted" style={{ margin: "3px 0 0", fontSize: 12.5 }}>
+              Import any combination of genetic formats (VCF/BCF, PLINK, STRUCTURE, GenePop, DArTseq, FASTA/PHYLIP/NEXUS/GenBank, Sanger .ab1, trees, SSR/AFLP, .Q, cytology, or FASTQ/BAM) and choose the exact analyses to run.
+            </p>
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button type="button" className="btn" data-testid="genomics-load-demo-btn" disabled={busy} onClick={() => void handleLoadExample()}>
+              <Sparkles size={13} /> Load Multi-Format Example
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => props.onNavigateWorkspace("composer")}>
+              <Layers size={13} /> Return to Composer
+            </button>
+          </div>
+        </div>
+
+        <div style={{ display: "flex", gap: 8, marginTop: 12, borderTop: "1px solid var(--border-subtle)", paddingTop: 10 }}>
+          <button type="button" className={`btn ${tab === "intake" ? "btn-primary" : ""}`} data-testid="genomics-tab-intake" onClick={() => setTab("intake")}>
+            <UploadCloud size={13} /> 1. Import & Inspect {prof ? `(${prof.files.length})` : ""}
+          </button>
+          <button type="button" className={`btn ${tab === "samples" ? "btn-primary" : ""}`} data-testid="genomics-tab-samples" disabled={!session} onClick={() => setTab("samples")}>
+            <Users size={13} /> 2. Sample & Voucher Map {prof ? `(${prof.n_samples})` : ""}
+          </button>
+          <button type="button" className={`btn ${tab === "analyses" ? "btn-primary" : ""}`} data-testid="genomics-tab-analyses" disabled={!session} onClick={() => setTab("analyses")}>
+            <SlidersHorizontal size={13} /> 3. Choose Analyses {session ? `(${session.plan.n_selected}/${session.plan.n_total})` : ""}
+          </button>
+        </div>
+      </div>
+
+      {tab === "intake" && (
+        <div className="panel-card" style={{ display: "grid", gap: 14 }} data-testid="genomics-intake-pane">
+          <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: 12 }}>
+            <label
+              style={{
+                border: "1.5px dashed var(--border-subtle)",
+                borderRadius: 12,
+                padding: "18px 14px",
+                textAlign: "center",
+                cursor: "pointer",
+                background: "var(--bg-canvas)",
+                display: "grid",
+                gap: 6,
+                placeItems: "center",
+              }}
+            >
+              <UploadCloud size={22} color="var(--accent-botanical)" />
+              <strong style={{ fontSize: 13 }}>Drop or Select Genetic Files (Multiple Supported)</strong>
+              <span className="muted" style={{ fontSize: 11.5 }}>
+                VCF, PLINK, STRUCTURE, GenePop, DArTseq, FASTA, PHYLIP, NEXUS, GenBank, .ab1, Newick, SSR, AFLP, .Q, or Cytology CSV
+              </span>
+              <input
+                type="file"
+                multiple
+                style={{ display: "none" }}
+                data-testid="genomics-file-upload-input"
+                onChange={(e) => void handleFileUpload(e.target.files)}
+              />
+            </label>
+
+            <div style={{ border: "1px solid var(--border-subtle)", borderRadius: 12, padding: 14, display: "grid", gap: 8, background: "var(--bg-canvas)" }}>
+              <strong style={{ fontSize: 13, display: "flex", alignItems: "center", gap: 6 }}>
+                <FolderOpen size={14} /> Or Scan Local Folder / Multi-Locus Directory
+              </strong>
+              <span className="muted" style={{ fontSize: 11.5 }}>
+                Point to a Hyb-Seq gene folder (`Angiosperms353` / `GoFlag 451`), RADseq directory, or comma-separated file paths.
+              </span>
+              <div style={{ display: "flex", gap: 6 }}>
+                <input
+                  className="input-ctrl"
+                  data-testid="genomics-local-path-input"
+                  placeholder="/path/to/genomics_folder or file.vcf.gz"
+                  value={localPathInput}
+                  onChange={(e) => setLocalPathInput(e.target.value)}
+                />
+                <button type="button" className="btn btn-primary" data-testid="genomics-scan-path-btn" disabled={busy || !localPathInput.trim()} onClick={() => void handleInspectLocalPath()}>
+                  Inspect
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {prof && (
+            <>
+              {prof.raw_reads?.hpc_advisory && (
+                <div className="guardrail-banner warn" data-testid="genomics-hpc-advisory" style={{ marginBottom: 0 }}>
+                  <AlertTriangle size={15} />
+                  <span>{prof.raw_reads.hpc_advisory_message}</span>
+                </div>
+              )}
+
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }} data-testid="genomics-capability-pills">
+                <span className="badge-pill" style={{ background: "rgba(63,163,122,0.16)", color: "var(--accent-botanical)" }}>
+                  {prof.n_samples} Samples · {prof.n_taxa} Taxa · {prof.n_loci} Loci
+                </span>
+                {prof.compartments.map((c) => <span key={c} className="badge-pill">Compartment: {c}</span>)}
+                {prof.has_read_depths && <span className="badge-pill">Allele Read Depths (AD)</span>}
+                {prof.has_invariant_sites && <span className="badge-pill">Invariant Sites</span>}
+                {prof.has_polyploids && <span className="badge-pill">Polyploids Detected</span>}
+                {prof.has_outgroup && <span className="badge-pill">Outgroup Assigned</span>}
+                {prof.has_georef && <span className="badge-pill">{prof.n_georef_samples} Georeferenced</span>}
+              </div>
+
+              <div className="grid-2" style={{ gap: 8 }} data-testid="genomics-detected-files">
+                {prof.files.map((f) => (
+                  <div key={f.path} style={{ padding: "9px 11px", borderRadius: 9, border: "1px solid var(--border-subtle)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 600, fontSize: 12.2, display: "flex", alignItems: "center", gap: 6 }}>
+                        <FileSpreadsheet size={13} color="var(--accent-botanical)" />
+                        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.filename}</span>
+                      </div>
+                      <div className="muted" style={{ fontSize: 11 }}>{f.format_id} · {f.summary}</div>
+                    </div>
+                    <select
+                      className="select-ctrl"
+                      style={{ padding: "3px 7px", fontSize: 11.5 }}
+                      value={session?.compartment_overrides[f.path] || f.compartment}
+                      onChange={(e) => void handleCompartmentChange(f.path, e.target.value)}
+                    >
+                      {COMPARTMENT_OPTS.map((c) => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
+          {catalog && (
+            <div style={{ borderTop: "1px solid var(--border-subtle)", paddingTop: 10, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+              <span className="muted" style={{ fontSize: 11.5 }}>Bundled Native Bioinformatics Toolchain ({catalog.bundled_bio_toolchain.length} tools):</span>
+              <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                {catalog.bundled_bio_toolchain.map((bn) => {
+                  const ok = Boolean(catalog.toolchain[bn]?.available);
+                  return (
+                    <span key={bn} className="badge-pill mono-num" style={{ fontSize: 10.5, opacity: ok ? 1 : 0.65 }}>
+                      {ok && <CheckCircle2 size={10} color="var(--stream-pass)" />} {bn}
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === "samples" && session && (
+        <div className="panel-card">
+          <GenomicsSampleMapTable samples={session.samples} busy={busy} onSaveSampleMap={handleSaveSampleMap} />
+        </div>
+      )}
+
+      {tab === "analyses" && session && catalog && (
+        <div className="panel-card">
+          <GenomicsAnalysisPicker
+            groups={catalog.groups}
+            presets={catalog.presets}
+            plan={session.plan}
+            busy={busy}
+            onSelectPreset={handleSelectPreset}
+            onSaveSelection={handleSaveSelection}
+            onRunSelected={() => props.onNavigateWorkspace("composer")}
+          />
+        </div>
+      )}
+    </div>
+  );
+}

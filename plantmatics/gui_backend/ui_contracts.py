@@ -87,6 +87,12 @@ WORKSPACE_PRESETS: List[Dict[str, Any]] = [
         ],
     },
     {
+        "preset_id": "genomics_studio",
+        "title": "Genomics Studio",
+        "description": "Universal multi-format genetic intake, sample-to-voucher mapper, and 21-analysis capability picker.",
+        "panes": ["genomics_file_intake", "sample_voucher_map", "analysis_picker_21", "step07_tier_preview"],
+    },
+    {
         "preset_id": "triage_maps",
         "title": "Triage and Linked Maps",
         "description": "Dockable linked-brushing ordinations, Equal-Area map, queue table, and 300-DPI Plate toggle.",

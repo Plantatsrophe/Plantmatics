@@ -6,6 +6,7 @@ export type TranslationKey =
   | "navWizard"
   | "navComposer"
   | "navBench"
+  | "navGenomics"
   | "navTriage"
   | "navPublication"
   | "navSidecar"
@@ -49,6 +50,7 @@ export const TRANSLATIONS: Record<LocaleCode, Record<TranslationKey, string>> = 
     navWizard: "Authority Wizard",
     navComposer: "Composer",
     navBench: "Specimen Bench",
+    navGenomics: "Genomics Studio",
     navTriage: "Triage & Maps",
     navPublication: "Publication & Reader",
     navSidecar: "Sidecar Studio",
@@ -91,6 +93,7 @@ export const TRANSLATIONS: Record<LocaleCode, Record<TranslationKey, string>> = 
     navWizard: "Asistente Taxonómico",
     navComposer: "Compositor",
     navBench: "Mesa de Especímenes",
+    navGenomics: "Estudio Genómico",
     navTriage: "Triaje y Mapas",
     navPublication: "Publicación y Lector",
     navSidecar: "Estudio Sidecar",
@@ -133,6 +136,7 @@ export const TRANSLATIONS: Record<LocaleCode, Record<TranslationKey, string>> = 
     navWizard: "Assistente de Autoridade",
     navComposer: "Compositor",
     navBench: "Bancada de Espécimes",
+    navGenomics: "Estúdio Genômico",
     navTriage: "Triagem e Mapas",
     navPublication: "Publicação e Leitor",
     navSidecar: "Estúdio Sidecar",
@@ -175,6 +179,7 @@ export const TRANSLATIONS: Record<LocaleCode, Record<TranslationKey, string>> = 
     navWizard: "Assistant d'Autorité",
     navComposer: "Compositeur",
     navBench: "Banc de Spécimens",
+    navGenomics: "Studio Génomique",
     navTriage: "Tri & Cartes",
     navPublication: "Publication & Lecteur",
     navSidecar: "Studio Sidecar",

@@ -9,17 +9,9 @@ import { useInstallManager } from "./hooks/useInstallManager";
 import { type StudySummary, useSessionPersistence } from "./hooks/useSessionPersistence";
 import { usePipelineRunner, useStudioUndoAndProjects } from "./hooks/useStudioState";
 import { applyLocalVoucherMutation, buildStudioPaletteCommands } from "./utils/commands";
-import type {
-  BauplanProfile,
-  CommunityPlugin,
-  GoalRecipe,
-  SandboxVoucher,
-  SettingsTabId,
-  TutorialCohort,
-  TutorialSummary,
-  WorkspaceId,
-} from "./types/plantmatics";
+import type { BauplanProfile, CommunityPlugin, GenomicsSessionResponse, GoalRecipe, SandboxVoucher, SettingsTabId, TutorialCohort, TutorialSummary, WorkspaceId } from "./types/plantmatics";
 import { AnalysisComposer } from "./workspaces/AnalysisComposer";
+import { GenomicsStudioWorkspace } from "./workspaces/GenomicsStudioWorkspace";
 import { PublicationStudio } from "./workspaces/PublicationStudio";
 import { SidecarPluginStudio } from "./workspaces/SidecarPluginStudio";
 import { SpecimenBench } from "./workspaces/SpecimenBench";
@@ -43,6 +35,7 @@ export function App() {
   });
   const [toast, setToast] = useState<{ msg: string; undoable?: boolean } | null>(null);
   const [backendHealthy, setBackendHealthy] = useState(false);
+  const [genomicsSession, setGenomicsSession] = useState<GenomicsSessionResponse | null>(null);
 
   const [bauplans, setBauplans] = useState<BauplanProfile[]>([]);
   const [recipes, setRecipes] = useState<GoalRecipe[]>([]);
@@ -352,6 +345,7 @@ export function App() {
               voucherCount={vouchers.length}
               misidCount={misidCount}
               computeRevision={computeRev}
+              genomicsSummary={genomicsSession ? { filesCount: genomicsSession.profile.files.length, selectedCount: genomicsSession.plan.n_selected, totalCount: genomicsSession.plan.n_total, tierLabel: genomicsSession.plan.step07_genomic_tier_label } : null}
               pipelineProgress={runner.pipelineProgress}
               onChangeModalities={setModalities}
               onChangeBenchCsv={setBenchCsv}
@@ -382,6 +376,10 @@ export function App() {
               onJumpToPlot={() => setWorkspace("triage_maps")}
               onOpenCuratorSettings={() => openSettingsAt("curator")}
             />
+          )}
+
+          {workspace === "genomics_studio" && (
+            <GenomicsStudioWorkspace activeGenus={activeGenus} onSessionChange={setGenomicsSession} onNavigateWorkspace={setWorkspace} onToast={showToast} />
           )}
 
           {workspace === "triage_maps" && (

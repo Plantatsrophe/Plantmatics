@@ -1,6 +1,7 @@
 import {
   BookOpen,
   Cpu,
+  Dna,
   DownloadCloud,
   Keyboard,
   Layers,
@@ -49,8 +50,14 @@ export function AppSidebar(props: AppSidebarProps) {
       heading: "Workflow",
       items: [
         { id: "composer", label: tr(props.locale, "navComposer"), icon: Layers },
-        { id: "specimen_bench_3col", label: tr(props.locale, "navBench"), icon: Microscope, badge: props.misidCount },
         { id: "triage_maps", label: tr(props.locale, "navTriage"), icon: MapIcon },
+      ],
+    },
+    {
+      heading: "Evidence Labs",
+      items: [
+        { id: "specimen_bench_3col", label: tr(props.locale, "navBench"), icon: Microscope, badge: props.misidCount },
+        { id: "genomics_studio", label: tr(props.locale, "navGenomics"), icon: Dna },
       ],
     },
     {

@@ -88,7 +88,7 @@ geos = ">=3.12"
 libxml2 = ">=2.12"
 
 [target.unix.dependencies]
-# POSIX phylogenomic & sequence alignment toolchain (Linux & macOS)
+# POSIX phylogenomic & sequence alignment toolchain (Linux & macOS) — all 8 native binaries
 minimap2 = ">=2.28"
 samtools = ">=1.20"
 bcftools = ">=1.20"
@@ -96,6 +96,7 @@ iqtree = ">=2.3"
 mafft = ">=7.520"
 dsuite = ">=0.5"
 bpp = ">=4.7"
+aster = ">=1.16"
 
 [pypi-dependencies]
 pygbif = ">=0.6.4"

@@ -195,25 +195,41 @@ def execute_dag_step(
         timings["step05_sec"] = round(time.monotonic() - t0, 3)
     elif step_num == 6:
         geno_dir = Path(env.get("PLANTMATICS_GENOMICS_DIR") or (engine.workspace_root / "data/genomics"))
-        st_json = rdir / "outputs/reports/.step06_ingest_status.json"
-        engine.run_py("plantmatics/genomics/ingest/06_ingest_genetic_data.py", [
-            "--genomics-dir", str(geno_dir), "--out-dir", str(rdir / "outputs/reports"),
-            "--vouchers", str(rdir / "data/tables/curated_vouchers.csv"),
-            "--genomic-tier", "auto", "--auto-skip-if-empty", "--emit-status-json", str(st_json),
-            "--db-path", str(engine.db_path), *common_flags,
-        ], env)
-        has_geno = bool(st_json.is_file() and json.loads(st_json.read_text(encoding="utf-8")).get("has_geno"))
-        st_json.unlink(missing_ok=True)
+        plan_json = str(env.get("PLANTMATICS_GENOMICS_PLAN") or "").strip()
+        raw_inputs_env = str(env.get("PLANTMATICS_GENOMICS_INPUTS") or "").strip()
+        parsed_out = rdir / "outputs/reports"
+        has_geno = False
+        if raw_inputs_env:
+            from plantmatics.genomics.intake.canonical_bundle import build_molecular_bundle
+            input_paths = json.loads(raw_inputs_env)
+            bundle = build_molecular_bundle(
+                input_paths, target_genus=engine.focal_taxon or resolve_target_genus(),
+                db_path=engine.db_path, auto_align=True, stage_dir=parsed_out,
+            )
+            has_geno = bundle.profile.n_samples > 0
+        else:
+            st_json = parsed_out / ".step06_ingest_status.json"
+            engine.run_py("plantmatics/genomics/ingest/06_ingest_genetic_data.py", [
+                "--genomics-dir", str(geno_dir), "--out-dir", str(parsed_out),
+                "--vouchers", str(rdir / "data/tables/curated_vouchers.csv"),
+                "--genomic-tier", "auto", "--auto-skip-if-empty", "--emit-status-json", str(st_json),
+                "--db-path", str(engine.db_path), *common_flags,
+            ], env)
+            has_geno = bool(st_json.is_file() and json.loads(st_json.read_text(encoding="utf-8")).get("has_geno"))
+            st_json.unlink(missing_ok=True)
         if has_geno:
-            engine.run_r("plantmatics/genomics/phylo/06_genomic_phylogenomics.R", [
-                "--genomics-dir", str(geno_dir), "--parsed-dir", str(rdir / "outputs/reports"),
+            s6_args = [
+                "--genomics-dir", str(geno_dir), "--parsed-dir", str(parsed_out),
                 "--out-dir", str(rdir / "outputs/genomics"), "--tables-dir", str(rdir / "data/tables"),
                 "--vouchers", str(rdir / "data/tables/curated_vouchers.csv"), "--genomic-tier", "auto",
                 "--figure-a", str(rdir / "outputs/figures/fig06a_genomic_pcoa_tree_concordance.png"),
                 "--figure-b", str(rdir / "outputs/figures/fig06b_reticulation_gdi_landscape.png"),
                 "--figure-c", str(rdir / "outputs/figures/fig06c_cytonuclear_paralog_cytotype_audit.png"),
                 "--run-id", engine.run_id, "--db", str(engine.db_path), *common_flags,
-            ], env, warm_r_sock)
+            ]
+            if plan_json:
+                s6_args.extend(["--genomics-plan", plan_json])
+            engine.run_r("plantmatics/genomics/phylo/06_genomic_phylogenomics.R", s6_args, env, warm_r_sock)
         timings["step06_sec"] = round(time.monotonic() - t0, 3)
     elif step_num == 7:
         if engine.lineage_diagnosability_source:

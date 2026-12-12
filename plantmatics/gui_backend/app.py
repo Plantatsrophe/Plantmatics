@@ -21,6 +21,7 @@ from plantmatics.core.config.version import PLANTMATICS_VERSION
 from plantmatics.gui_backend.job_runner import JobManager
 from plantmatics.gui_backend.routes_compute import router as compute_router
 from plantmatics.gui_backend.routes_curation_export import router as curation_export_router
+from plantmatics.gui_backend.routes_genomics import router as genomics_router
 from plantmatics.gui_backend.routes_projects import router as projects_router
 from plantmatics.gui_backend.routes_studio_tutorials import router as studio_tutorials_router
 from plantmatics.gui_backend.routes_updates import router as updates_router
@@ -210,7 +211,13 @@ def create_plantmatics_app(
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        return app.state.jobs.submit_job(body.model_dump())
+        payload = body.model_dump()
+        gsess = getattr(app.state, "genomics_session", None)
+        if isinstance(gsess, dict) and gsess.get("plan_path"):
+            payload["genomics_plan_path"] = str(gsess["plan_path"])
+            if gsess.get("paths"):
+                payload["genomics_inputs"] = list(gsess["paths"])
+        return app.state.jobs.submit_job(payload)
 
     @app.get("/api/v2/jobs")
     def api_list_jobs() -> Dict[str, Any]:
@@ -250,6 +257,7 @@ def create_plantmatics_app(
 
     app.include_router(compute_router)
     app.include_router(curation_export_router)
+    app.include_router(genomics_router)
     app.include_router(projects_router)
     app.include_router(studio_tutorials_router)
     app.include_router(updates_router)

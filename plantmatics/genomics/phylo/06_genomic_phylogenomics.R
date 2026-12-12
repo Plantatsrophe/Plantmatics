@@ -44,6 +44,7 @@ if (!exists("compute_step06_phylo_cache_key_r", mode = "function")) .src_step06_
 if (!exists("gate_admixture_k_against_spatial_ibd_r", mode = "function")) .src_step06_rel("plantmatics/genomics/phylo/step06_dual_stream_utils.R")
 if (!exists("evaluate_uniform_diploid_sensitivity_r", mode = "function")) .src_step06_rel("plantmatics/genomics/phylo/step06_sensitivity_and_regen_utils.R")
 if (!exists("dispatch_step06_evolutionary_mode_r", mode = "function")) .src_step06_rel("plantmatics/genomics/coalescent/step06_evolutionary_modes.R")
+if (!exists("run_step06_selective_pipeline_r", mode = "function")) .src_step06_rel("plantmatics/genomics/phylo/step06_selective_dispatch.R")
 
 .resolve_step06_db_env <- function(default = "") {
   for (k in c("PLANTMATICS_DB_PATH")) {
@@ -70,6 +71,7 @@ parse_step06_args <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   parser <- optparse::add_option(parser, c("--focal-taxon"), type = "character", default = "")
   parser <- optparse::add_option(parser, c("--intraspecific-mode"), action = "store_true", default = FALSE)
   parser <- optparse::add_option(parser, c("--genomic-tier"), type = "character", default = "legacy")
+  parser <- optparse::add_option(parser, c("--genomics-plan"), type = "character", default = Sys.getenv("PLANTMATICS_GENOMICS_PLAN", unset = ""))
   parser <- optparse::add_option(parser, c("--evolutionary-mode"), type = "character", default = Sys.getenv("PLANTMATICS_EVOLUTIONARY_MODE", unset = "auto"))
   parser <- optparse::add_option(parser, c("--run-id"), type = "character", default = Sys.getenv("RUN_ID", unset = "canonical"))
   parser <- optparse::add_option(parser, c("--db"), type = "character", default = "")
@@ -96,6 +98,8 @@ run_step06_genomic_phylogenomics <- function(opts) {
   manifest_json <- file.path(parsed_dir, "genomic_manifest.json")
   tier_manifest_json <- file.path(parsed_dir, "genomic_tier_manifest.json")
   eff_db_ro <- if (nzchar(eff_db_in)) eff_db_in else .resolve_step06_db_env("data/plantmatics.sqlite")
+  plan_json <- .resolve_first_nonempty(opts[["genomics-plan"]], Sys.getenv("PLANTMATICS_GENOMICS_PLAN", unset = ""))
+  if (nzchar(plan_json) && file.exists(plan_json) && exists("run_step06_selective_pipeline_r", mode = "function")) return(run_step06_selective_pipeline_r(plan_json, opts, parsed_dir, out_dir, tables_dir, fig_dir, eff_db_in))
   if (file.exists(tier_manifest_json) && requireNamespace("jsonlite", quietly = TRUE)) {
     tm <- tryCatch(jsonlite::fromJSON(tier_manifest_json, simplifyVector = TRUE), error = function(e) NULL)
     if (!is.null(tm) && !is.null(tm$active_genomic_tier) && tm$active_genomic_tier %in% c("Tier_2_Public_HybSeq", "Tier_3_Public_MultiLocus", "Tier_4_Cytology_Gap")) {
@@ -490,8 +494,5 @@ run_step06_genomic_phylogenomics <- function(opts) {
   invisible(assign_df)
 }
 
-main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
-  run_step06_genomic_phylogenomics(parse_step06_args(cli_args))
-}
-
+main <- function(cli_args = commandArgs(trailingOnly = TRUE)) run_step06_genomic_phylogenomics(parse_step06_args(cli_args))
 if (sys.nframe() == 0L) main()

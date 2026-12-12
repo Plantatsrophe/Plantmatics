@@ -403,6 +403,17 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("plantmatics/core/runtime/hardware_probes.py", 330), ("plantmatics/core/runtime/hardware_profiler.py", 240),
     ("plantmatics/core/config/compute_profiles.py", 455), ("plantmatics/gui_backend/routes_compute.py", 180),
     ("tests/core/test_hardware_adaptive_compute.py", 310),
+    # Universal genetic intake, 21-analysis registry, selective R dispatch, & Genomics Studio API
+    ("plantmatics/genomics/intake/__init__.py", 45), ("plantmatics/genomics/intake/format_sniffer.py", 400),
+    ("plantmatics/genomics/intake/adapters_variants.py", 470), ("plantmatics/genomics/intake/adapters_sequences.py", 420),
+    ("plantmatics/genomics/intake/adapters_trees_markers.py", 360), ("plantmatics/genomics/intake/sample_voucher_mapper.py", 300),
+    ("plantmatics/genomics/intake/raw_reads_bridge.py", 230), ("plantmatics/genomics/intake/canonical_bundle.py", 440),
+    ("plantmatics/genomics/analysis/__init__.py", 45), ("plantmatics/genomics/analysis/analysis_registry.py", 470),
+    ("plantmatics/genomics/analysis/analysis_dispatcher.py", 230), ("plantmatics/gui_backend/routes_genomics.py", 300),
+    ("plantmatics/genomics/phylo/step06_popgen_diversity_fst.R", 210), ("plantmatics/genomics/phylo/step06_ssr_aflp_distance_utils.R", 120),
+    ("plantmatics/genomics/phylo/step06_single_locus_delimitation.R", 160), ("plantmatics/genomics/phylo/step06_selective_dispatch.R", 250),
+    ("plantmatics/figures/eco_geno_plates/step06_adaptive_figures.R", 140),
+    ("tests/step06/test_universal_genomics_intake.py", 250), ("tests/step06/test_modular_genetic_analyses.py", 180),
 )
 
 EXTRA_500_LINE_BOUNDED_MODULES: Tuple[str, ...] = (
