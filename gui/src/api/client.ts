@@ -17,14 +17,40 @@ export interface BackendConnection {
   apiToken?: string;
 }
 
+function defaultDesktopBaseUrl(): string {
+  if (typeof window === "undefined") return "";
+  const proto = window.location.protocol;
+  const host = window.location.hostname;
+  if (proto === "tauri:" || host === "tauri.localhost" || "__TAURI_INTERNALS__" in window) {
+    return "http://127.0.0.1:8765";
+  }
+  return "";
+}
+
 export class PlantmaticsApiClient {
   private conn: BackendConnection;
 
   constructor(conn?: Partial<BackendConnection>) {
     this.conn = {
-      baseUrl: (conn?.baseUrl ?? "").replace(/\/$/, ""),
+      baseUrl: (conn?.baseUrl ?? defaultDesktopBaseUrl()).replace(/\/$/, ""),
       apiToken: conn?.apiToken,
     };
+  }
+
+  async syncNativeBackendConfig(): Promise<void> {
+    if (typeof window === "undefined") return;
+    const tauri = (window as unknown as {
+      __TAURI_INTERNALS__?: { invoke?: (cmd: string) => Promise<{ base_url?: string; api_token?: string | null }> };
+    }).__TAURI_INTERNALS__;
+    if (!tauri?.invoke) return;
+    try {
+      const cfg = await tauri.invoke("get_backend_config");
+      if (cfg?.base_url) {
+        this.setConnection({ baseUrl: cfg.base_url, apiToken: cfg.api_token || undefined });
+      }
+    } catch {
+      // keep default localhost backend URL
+    }
   }
 
   setConnection(conn: BackendConnection): void {

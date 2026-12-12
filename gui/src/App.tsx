@@ -116,6 +116,7 @@ export function App() {
     let mounted = true;
     async function boot() {
       try {
+        await apiClient.syncNativeBackendConfig();
         await apiClient.health();
         if (!mounted) return;
         setBackendHealthy(true);

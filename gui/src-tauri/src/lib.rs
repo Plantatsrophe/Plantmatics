@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use tauri::{Manager, State};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -44,6 +46,31 @@ fn set_remote_ssh_backend(
     Ok(updated)
 }
 
+fn find_dev_workspace_root() -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(cwd) = std::env::current_dir() {
+        candidates.push(cwd.clone());
+        if let Some(p) = cwd.parent() {
+            candidates.push(p.to_path_buf());
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let mut cur = exe.parent();
+        for _ in 0..6 {
+            if let Some(dir) = cur {
+                candidates.push(dir.to_path_buf());
+                cur = dir.parent();
+            }
+        }
+    }
+    for cand in candidates {
+        if cand.join("main.py").is_file() && cand.join("scripts").join("gui_backend").is_dir() {
+            return Some(cand);
+        }
+    }
+    None
+}
+
 fn resolve_embedded_paths(resource_dir: Option<&Path>) -> (String, String, Option<PathBuf>, bool) {
     if let Some(res_dir) = resource_dir {
         let py_rel = if cfg!(windows) {
@@ -63,15 +90,40 @@ fn resolve_embedded_paths(resource_dir: Option<&Path>) -> (String, String, Optio
             );
         }
         if opt_offline.is_some() {
-            let py = std::env::var("PLANTMATICS_PYTHON").unwrap_or_else(|_| "python3".to_string());
-            let script = std::env::var("PLANTMATICS_MAIN_PY").unwrap_or_else(|_| "../main.py".to_string());
+            let (py, script) = resolve_fallback_python_and_main();
             return (py, script, opt_offline, false);
         }
     }
-    let py = std::env::var("PLANTMATICS_PYTHON").unwrap_or_else(|_| "python3".to_string());
-    let script = std::env::var("PLANTMATICS_MAIN_PY").unwrap_or_else(|_| "../main.py".to_string());
+    let (py, script) = resolve_fallback_python_and_main();
     let env_offline = std::env::var("PLANTMATICS_OFFLINE_BUNDLE_DIR").ok().map(PathBuf::from);
     (py, script, env_offline, false)
+}
+
+fn resolve_fallback_python_and_main() -> (String, String) {
+    if let (Ok(py), Ok(script)) = (std::env::var("PLANTMATICS_PYTHON"), std::env::var("PLANTMATICS_MAIN_PY")) {
+        return (py, script);
+    }
+    if let Some(ws) = find_dev_workspace_root() {
+        let venv_py = if cfg!(windows) {
+            ws.join(".venv").join("Scripts").join("python.exe")
+        } else {
+            ws.join(".venv").join("bin").join("python")
+        };
+        let py = if venv_py.is_file() {
+            venv_py.to_string_lossy().to_string()
+        } else {
+            "python3".to_string()
+        };
+        return (py, ws.join("main.py").to_string_lossy().to_string());
+    }
+    (
+        std::env::var("PLANTMATICS_PYTHON").unwrap_or_else(|_| "python3".to_string()),
+        std::env::var("PLANTMATICS_MAIN_PY").unwrap_or_else(|_| "../main.py".to_string()),
+    )
+}
+
+fn port_is_listening(port: u16) -> bool {
+    TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(120)).is_ok()
 }
 
 fn try_spawn_local_backend(
@@ -80,14 +132,31 @@ fn try_spawn_local_backend(
     main_script: &str,
     offline_dir: Option<&Path>,
     app_flavor: &str,
+    app_data_dir: Option<&Path>,
 ) -> Option<Child> {
+    if port_is_listening(port) {
+        return None;
+    }
     let mut cmd = Command::new(py_exe);
     cmd.args(["-u", main_script, "serve-gui", "--host", "127.0.0.1", "--port", &port.to_string()]);
+    if let Some(data_dir) = app_data_dir {
+        let _ = std::fs::create_dir_all(data_dir);
+        cmd.env("PLANTMATICS_WORKSPACE_ROOT", data_dir);
+        cmd.args(["--db", &data_dir.join("plantmatics.sqlite").to_string_lossy()]);
+    }
     cmd.env("PLANTMATICS_APP_FLAVOR", app_flavor);
     if let Some(off) = offline_dir {
         cmd.env("PLANTMATICS_OFFLINE_BUNDLE_DIR", off);
     }
-    cmd.spawn().ok()
+    let child = cmd.spawn().ok()?;
+    let deadline = Instant::now() + Duration::from_secs(6);
+    while Instant::now() < deadline {
+        if port_is_listening(port) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Some(child)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -101,13 +170,20 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
             let res_dir = app.path().resource_dir().ok();
+            let data_dir = app.path().app_data_dir().ok();
             let (py_exe, main_script, offline_dir, embedded) = resolve_embedded_paths(res_dir.as_deref());
             let flavor = if offline_dir.is_some() { "offline" } else { "core" }.to_string();
             let child = if autostart {
-                try_spawn_local_backend(port, &py_exe, &main_script, offline_dir.as_deref(), &flavor)
+                try_spawn_local_backend(
+                    port,
+                    &py_exe,
+                    &main_script,
+                    offline_dir.as_deref(),
+                    &flavor,
+                    data_dir.as_deref(),
+                )
             } else {
                 None
             };
