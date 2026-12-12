@@ -1,0 +1,49 @@
+Bootstrap: docker
+From: ghcr.io/prefix-dev/pixi:0.41.4-noble
+
+%labels
+    Author Brandon Fuller <UNC-Chapel Hill Herbarium (NCU)>
+    Version 2.0.0-alpha.5
+    License MIT
+    Description Plantmatics 2.0 SLURM HPC Apptainer/Singularity image with --nv CUDA GPU pass-through
+
+%help
+    Plantmatics 2.0 HPC Container (Apptainer / Singularity)
+    Examples:
+      # Start remote FastAPI GUI compute backend for SSH port-forwarding (-L 8765:127.0.0.1:8765):
+      apptainer run --nv --bind "$PWD/workspace:/workspace" plantmatics.sif \
+        serve-gui --host 127.0.0.1 --port 8765 --db /workspace/plantmatics.sqlite
+
+      # Run headless environment diagnostics on a SLURM GPU node:
+      apptainer exec --nv plantmatics.sif python /opt/plantmatics/main.py doctor
+
+%files
+    pixi.toml /opt/plantmatics/pixi.toml
+    LICENSE /opt/plantmatics/LICENSE
+    CITATION.cff /opt/plantmatics/CITATION.cff
+    install_r_packages.R /opt/plantmatics/install_r_packages.R
+    main.py /opt/plantmatics/main.py
+    config /opt/plantmatics/config
+    packaging/manifests /opt/plantmatics/packaging/manifests
+    scripts /opt/plantmatics/scripts
+    gui/public/tutorial_assets /opt/plantmatics/gui/public/tutorial_assets
+
+%environment
+    export PLANTMATICS_ROOT=/opt/plantmatics
+    export PATH="/opt/plantmatics/.pixi/envs/cuda/bin:/opt/plantmatics/.pixi/envs/default/bin:$PATH"
+    export OMP_NUM_THREADS=1
+    export OPENBLAS_NUM_THREADS=1
+    export MKL_NUM_THREADS=1
+
+%post
+    cd /opt/plantmatics
+    pixi install --environment cuda
+    pixi run --environment cuda install-github-r
+    pixi clean cache -y
+
+%runscript
+    exec python -u /opt/plantmatics/main.py "$@"
+
+%test
+    python -c "import fastapi, numpy, scipy, cv2, shapely, cryptography; print('Apptainer Python OK')"
+    Rscript /opt/plantmatics/install_r_packages.R --check-only

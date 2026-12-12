@@ -1,0 +1,66 @@
+# rattler-build v1 recipe for the relocatable Plantmatics 2.0 core runtime package
+schema_version: 1
+
+context:
+  name: plantmatics-core
+  version: "2.0.0a5"
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  path: ../..
+
+build:
+  number: 0
+  noarch: generic
+  script:
+    - mkdir -p "$PREFIX/share/plantmatics"
+    - cp -r main.py config scripts install_r_packages.R packaging/manifests "$PREFIX/share/plantmatics/"
+    - mkdir -p "$PREFIX/bin"
+    - |
+      cat << 'EOF' > "$PREFIX/bin/plantmatics"
+      #!/usr/bin/env bash
+      set -euo pipefail
+      SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+      exec "$SCRIPT_DIR/python" -u "$SCRIPT_DIR/../share/plantmatics/main.py" "$@"
+      EOF
+    - chmod +x "$PREFIX/bin/plantmatics"
+
+requirements:
+  run:
+    - python >=3.12,<3.13
+    - r-base >=4.5,<4.6
+    - gdal >=3.9
+    - proj >=9.4
+    - geos >=3.12
+    - sqlite >=3.46
+    - numpy >=2.1
+    - scipy >=1.14
+    - pandas >=2.2
+    - scikit-learn >=1.5
+    - opencv >=4.10
+    - shapely >=2.0
+    - fastapi >=0.115
+    - uvicorn-standard >=0.32
+    - cryptography >=43.0
+    - r-sf >=1.0
+    - r-terra >=1.8
+    - r-mclust >=6.1
+    - r-tidyverse >=2.0
+    - r-rsqlite >=2.3
+    - r-ragg >=1.3
+
+tests:
+  - script:
+      - test -f "$PREFIX/share/plantmatics/main.py"
+      - test -f "$PREFIX/share/plantmatics/manifests/plantmatics_assets_v2.json"
+      - python -c "import sqlite3, fastapi, cryptography; print('rattler-build smoke OK')"
+
+about:
+  homepage: https://github.com/Plantatsrophe/Plantmatics
+  license: MIT
+  license_file: LICENSE
+  summary: Universal vascular-plant morphometrics, rhizosphere ecology, phylogenomics, and monograph platform
+  repository: https://github.com/Plantatsrophe/Plantmatics

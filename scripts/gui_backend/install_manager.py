@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import threading
 import time
 from typing import Any, Dict, List, Optional, Sequence
 
+from scripts.packaging.resumable_downloader import (
+    AirGappedNetworkError,
+    download_asset_resumable,
+    is_airgapped_mode,
+    load_asset_manifest,
+    resolve_offline_asset_file,
+)
 from scripts.vision.onnx_provider_utils import resolve_onnx_providers
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -14,88 +22,23 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _INSTALL_LOCK = threading.RLock()
 _SETUP_COMPLETED = False
 _QUEUED_IDS: set[str] = set()
-
-_ASSET_SPECS: List[Dict[str, Any]] = [
-    {
-        "asset_id": "lm3_yolo26x_core",
-        "title": "LeafMachine3 Whole-Sheet Detector (YOLO26x ONNX)",
-        "category": "Core Vision Models",
-        "description": "Detects mounted organs, labels, rulers, and plant individuals across full herbarium sheets.",
-        "total_mb": 240.7,
-        "core_required": True,
-        "local_probe": "models/lm3/lm3_leaf_segmenter__yolo26x_seg_1024.onnx",
-    },
-    {
-        "asset_id": "lm3_unetpp_v9",
-        "title": "UNet++ v9 High-Precision Leaf & Organ Segmenter",
-        "category": "Core Vision Models",
-        "description": "Generates pixel-accurate blade, frond, and organ contours for Fourier EFA and ECT.",
-        "total_mb": 118.4,
-        "core_required": True,
-        "local_probe": "models/lm3/lm3_unetpp_v9.onnx",
-    },
-    {
-        "asset_id": "lm3_ruler_scale_solver",
-        "title": "Automated Herbarium Ruler & Scale Calibration Model",
-        "category": "Core Vision Models",
-        "description": "Calibrates pixels-per-millimeter automatically from mounted metric bars and institutional stamps.",
-        "total_mb": 44.8,
-        "core_required": True,
-        "local_probe": "models/lm3/lm3_ruler_solver.onnx",
-    },
-    {
-        "asset_id": "sidecar_repro_vestiture_pack",
-        "title": "Multi-Clade Reproductive & Vestiture Sidecar Pack",
-        "category": "Bauplan Sidecars",
-        "description": "Scores flowers, capitula, sori, cones, and foliar trichome density across all 8 vascular bauplans.",
-        "total_mb": 64.2,
-        "core_required": False,
-        "local_probe": "models/sidecars/repro_vestiture_v2.onnx",
-    },
-    {
-        "asset_id": "sidecar_roots_micro_pack",
-        "title": "Underground Habit & Dissecting-Scope Micro-Organ Pack",
-        "category": "Bauplan Sidecars",
-        "description": "Extracts rhizomes, stolons, taproots, cupules, perigynia, and sori from sheet and scope imagery.",
-        "total_mb": 58.6,
-        "core_required": False,
-        "local_probe": "models/sidecars/roots_micro_v2.onnx",
-    },
-    {
-        "asset_id": "taxonomic_backbones_pack",
-        "title": "Universal Taxonomic Backbones (WCVP, World Ferns, Tropicos)",
-        "category": "Reference Data Packs",
-        "description": "Offline synonymy, basionym links, and native TDWG distributions across Tracheophyta.",
-        "total_mb": 72.4,
-        "core_required": False,
-        "local_probe": "data/taxonomy/universal_backbone_v2.json",
-    },
-    {
-        "asset_id": "global_tdwg_climate_index",
-        "title": "Global TDWG Biomes, STAC COG & SoilGrids Depth Index",
-        "category": "Reference Data Packs",
-        "description": "Cloud-optimized geospatial tile catalog for CHELSA climate, FABDEM elevation, and 0 to 200 cm soils.",
-        "total_mb": 42.5,
-        "core_required": False,
-        "local_probe": "data/environmental/global_stac_index_v2.json",
-    },
-    {
-        "asset_id": "iucn_conservation_ecoregions",
-        "title": "Global Equal-Area Basemaps & Ecoregion Polygons",
-        "category": "Reference Data Packs",
-        "description": "Offline publication cartography layers and conservation boundary masks for 300-DPI plates.",
-        "total_mb": 40.9,
-        "core_required": False,
-        "local_probe": "data/environmental/global_ecoregions_v2.gpkg",
-    },
-]
+_PAUSE_EVENTS: Dict[str, threading.Event] = {}
 
 
-def _init_catalog() -> Dict[str, Dict[str, Any]]:
+def _build_catalog(
+    *,
+    offline_dir: Optional[Path] = None,
+    project_root: Optional[Path] = None,
+) -> Dict[str, Dict[str, Any]]:
+    manifest = load_asset_manifest()
     cat: Dict[str, Dict[str, Any]] = {}
-    for spec in _ASSET_SPECS:
-        probe = PROJECT_ROOT / str(spec.get("local_probe") or "")
-        already = bool(spec.get("local_probe")) and probe.is_file()
+    for spec in manifest["assets"]:
+        hit = resolve_offline_asset_file(
+            spec,
+            offline_dir=offline_dir,
+            project_root=project_root or PROJECT_ROOT,
+        )
+        already = hit is not None
         cat[spec["asset_id"]] = {
             "asset_id": spec["asset_id"],
             "title": spec["title"],
@@ -108,15 +51,99 @@ def _init_catalog() -> Dict[str, Dict[str, Any]]:
             "status": "installed" if already else "available",
             "sha256_verified": already,
             "core_required": bool(spec["core_required"]),
+            "local_probe": str(spec.get("local_probe") or ""),
+            "sha256": str(spec.get("sha256") or ""),
+            "download_urls": list(spec.get("download_urls") or []),
+            "resolved_path": str(hit) if hit is not None else "",
         }
     return cat
 
 
-_CATALOG: Dict[str, Dict[str, Any]] = _init_catalog()
+_CATALOG: Dict[str, Dict[str, Any]] = _build_catalog()
+
+
+def reload_catalog_from_environment(
+    *,
+    offline_dir: Optional[Path] = None,
+    project_root: Optional[Path] = None,
+    reset_setup: bool = False,
+) -> Dict[str, Any]:
+    """Re-probe local and Flavor B offline assets from disk without network calls."""
+    global _CATALOG, _SETUP_COMPLETED
+    with _INSTALL_LOCK:
+        _QUEUED_IDS.clear()
+        _PAUSE_EVENTS.clear()
+        if reset_setup:
+            _SETUP_COMPLETED = False
+        _CATALOG = _build_catalog(offline_dir=offline_dir, project_root=project_root)
+    return get_install_status()
+
+
+def _advance_real_http_worker(asset_id: str, mirror_base: str) -> None:
+    with _INSTALL_LOCK:
+        item = _CATALOG.get(asset_id)
+        if not item or item["status"] != "downloading":
+            return
+        rel = str(item.get("local_probe") or f"models/{asset_id}.bin")
+        dest_root = Path(os.environ.get("PLANTMATICS_ASSET_DEST_DIR", str(PROJECT_ROOT)))
+        dest = dest_root / rel
+        urls = [f"{mirror_base.rstrip('/')}/{Path(rel).name}"] + list(item.get("download_urls") or [])
+        expected_sha = str(item.get("sha256") or "").strip() or None
+        pause_ev = _PAUSE_EVENTS.setdefault(asset_id, threading.Event())
+        pause_ev.clear()
+
+    def _on_progress(done_b: int, total_b: int, mbps: float) -> None:
+        with _INSTALL_LOCK:
+            cur = _CATALOG.get(asset_id)
+            if not cur:
+                return
+            cur["downloaded_mb"] = round(done_b / (1024.0 * 1024.0), 2)
+            denom = max(1, total_b)
+            cur["pct"] = round(min(99.5, (done_b / denom) * 100.0), 1)
+            cur["speed_mbps"] = round(mbps, 1)
+
+    try:
+        res = download_asset_resumable(
+            asset_id=asset_id,
+            urls=urls,
+            dest_path=dest,
+            expected_sha256=expected_sha,
+            pause_event=pause_ev,
+            progress_cb=_on_progress,
+        )
+        with _INSTALL_LOCK:
+            cur = _CATALOG.get(asset_id)
+            if cur:
+                cur["status"] = res["status"]
+                cur["speed_mbps"] = 0.0
+                if res["status"] == "installed":
+                    cur["downloaded_mb"] = cur["total_mb"]
+                    cur["pct"] = 100.0
+                    cur["sha256_verified"] = True
+                    cur["resolved_path"] = res["dest_path"]
+            _QUEUED_IDS.discard(asset_id)
+    except Exception:
+        with _INSTALL_LOCK:
+            cur = _CATALOG.get(asset_id)
+            if cur and cur["status"] == "downloading":
+                cur["status"] = "paused"
+                cur["speed_mbps"] = 0.0
+            _QUEUED_IDS.discard(asset_id)
 
 
 def _advance_download_worker(asset_id: str) -> None:
-    """Chunked resumable download worker with SHA-256 verification and pause support."""
+    """Chunked resumable download worker (real HTTP Range when mirror is set, preview progression otherwise)."""
+    mirror_base = str(os.environ.get("PLANTMATICS_ASSET_MIRROR_URL", "")).strip()
+    if mirror_base:
+        _advance_real_http_worker(asset_id, mirror_base)
+        return
+    if is_airgapped_mode():
+        with _INSTALL_LOCK:
+            item = _CATALOG.get(asset_id)
+            if item and item["status"] == "downloading":
+                item["status"] = "paused"
+            _QUEUED_IDS.discard(asset_id)
+        return
     while True:
         with _INSTALL_LOCK:
             item = _CATALOG.get(asset_id)
@@ -143,7 +170,7 @@ def _advance_download_worker(asset_id: str) -> None:
 
 
 def _run_batch_queue(asset_ids: Sequence[str]) -> None:
-    """Download queued assets smoothly in pairs so master and per-pack bars animate cleanly."""
+    """Download queued assets smoothly in triplets so master and per-pack bars animate cleanly."""
     queue = list(asset_ids)
     active_threads: List[threading.Thread] = []
     idx = 0
@@ -155,6 +182,7 @@ def _run_batch_queue(asset_ids: Sequence[str]) -> None:
             with _INSTALL_LOCK:
                 item = _CATALOG.get(aid)
                 if not item or item["status"] == "installed":
+                    _QUEUED_IDS.discard(aid)
                     continue
                 item["status"] = "downloading"
             t = threading.Thread(target=_advance_download_worker, args=(aid,), daemon=True)
@@ -163,8 +191,24 @@ def _run_batch_queue(asset_ids: Sequence[str]) -> None:
         time.sleep(0.06)
 
 
+def _public_asset_dict(item: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "asset_id": item["asset_id"],
+        "title": item["title"],
+        "category": item["category"],
+        "description": item["description"],
+        "total_mb": item["total_mb"],
+        "downloaded_mb": item["downloaded_mb"],
+        "pct": item["pct"],
+        "speed_mbps": item["speed_mbps"],
+        "status": item["status"],
+        "sha256_verified": item["sha256_verified"],
+        "core_required": item["core_required"],
+    }
+
+
 def get_install_status() -> Dict[str, Any]:
-    """Return full asset catalog, aggregate progress, default profile, and hardware acceleration info."""
+    """Return full asset catalog, aggregate progress, flavor info, and hardware acceleration details."""
     providers = resolve_onnx_providers()
     primary_hw = providers[0] if providers else "CPUExecutionProvider"
     hw_label = (
@@ -172,8 +216,11 @@ def get_install_status() -> Dict[str, Any]:
         if "CUDA" in primary_hw
         else ("Apple Core ML Neural Engine" if "CoreML" in primary_hw else ("Windows DirectML GPU" if "Dml" in primary_hw else "Multi-Core CPU"))
     )
+    app_flavor = str(os.environ.get("PLANTMATICS_APP_FLAVOR", "")).strip().lower()
+    if app_flavor not in {"core", "offline"}:
+        app_flavor = "offline" if os.environ.get("PLANTMATICS_OFFLINE_BUNDLE_DIR") else "core"
     with _INSTALL_LOCK:
-        assets = [dict(v) for v in _CATALOG.values()]
+        assets = [_public_asset_dict(v) for v in _CATALOG.values()]
         total_mb = round(sum(a["total_mb"] for a in assets), 1)
         done_mb = round(sum(a["downloaded_mb"] for a in assets), 1)
         installed_n = sum(1 for a in assets if a["status"] == "installed")
@@ -184,6 +231,8 @@ def get_install_status() -> Dict[str, Any]:
         all_installed = installed_n == len(assets)
         return {
             "default_profile": "full",
+            "app_flavor": app_flavor,
+            "airgapped_mode": is_airgapped_mode(),
             "setup_completed": bool(_SETUP_COMPLETED or all_installed),
             "all_installed": all_installed,
             "installed_count": installed_n,
@@ -196,6 +245,11 @@ def get_install_status() -> Dict[str, Any]:
             "hardware_label": hw_label,
             "assets": assets,
         }
+
+
+def get_regional_packs() -> List[Dict[str, Any]]:
+    """Return optional offline regional environmental data packs from the canonical manifest."""
+    return list(load_asset_manifest().get("regional_data_packs") or [])
 
 
 def start_single_download(
@@ -221,14 +275,23 @@ def start_single_download(
                 "status": "available",
                 "sha256_verified": False,
                 "core_required": False,
+                "local_probe": f"models/plugins/{asset_id}.pmplugin",
+                "sha256": "",
+                "download_urls": [],
+                "resolved_path": "",
             }
             _CATALOG[asset_id] = item
         if item["status"] == "installed":
-            return dict(item)
+            return _public_asset_dict(item)
+        if is_airgapped_mode():
+            raise AirGappedNetworkError(f"Asset '{asset_id}' is missing and PLANTMATICS_AIRGAPPED=1 is active.")
         if item["status"] != "downloading":
             item["status"] = "downloading"
+            ev = _PAUSE_EVENTS.get(asset_id)
+            if ev is not None:
+                ev.clear()
             threading.Thread(target=_advance_download_worker, args=(asset_id,), daemon=True).start()
-        return dict(item)
+        return _public_asset_dict(item)
 
 
 def pause_single_download(asset_id: str) -> Dict[str, Any]:
@@ -237,11 +300,14 @@ def pause_single_download(asset_id: str) -> Dict[str, Any]:
         item = _CATALOG.get(asset_id)
         if item is None:
             raise KeyError(f"Asset '{asset_id}' not found.")
+        ev = _PAUSE_EVENTS.get(asset_id)
+        if ev is not None:
+            ev.set()
         if item["status"] == "downloading":
             item["status"] = "paused"
             item["speed_mbps"] = 0.0
         _QUEUED_IDS.discard(asset_id)
-        return dict(item)
+        return _public_asset_dict(item)
 
 
 def start_install_batch(
@@ -259,6 +325,10 @@ def start_install_batch(
         else:
             targets = list(_CATALOG.keys())
         pending = [aid for aid in targets if _CATALOG[aid]["status"] != "installed"]
+        if pending and is_airgapped_mode():
+            raise AirGappedNetworkError(
+                f"Cannot download {len(pending)} missing asset(s) while PLANTMATICS_AIRGAPPED=1 is active."
+            )
         _QUEUED_IDS.update(pending)
     if pending:
         threading.Thread(target=_run_batch_queue, args=(pending,), daemon=True).start()

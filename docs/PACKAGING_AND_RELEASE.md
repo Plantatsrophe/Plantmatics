@@ -1,0 +1,53 @@
+# Plantmatics 2.0 Packaging and Code Signing Guide
+
+**Scope:** Dual-Flavor Cross-OS Desktop Installers (`Core` + `Air-Gapped Offline`) and `SLURM` HPC Containers | **License:** `MIT`
+
+I structured the Phase 5 distribution pipeline so every Plantmatics 2.0 release ships self-contained runtimes that never collide with a researcher's existing Python or R installation. One canonical asset manifest drives the first-launch GUI Install Wizard and the offline packager alongside the GitHub Actions release matrix.
+
+## 1. Relocatable Runtime (`pixi.toml` and `rattler-build`)
+
+The cross-platform runtime manifest in [`pixi.toml`](../pixi.toml) isolates Python `3.12` and R `4.5` (all `45` validated statistical and geospatial packages) alongside `GDAL`/`PROJ`/`GEOS` and the POSIX bioinformatics toolchain across `linux-64` and `linux-aarch64` alongside `osx-arm64` and `osx-64` plus `win-64`. Platform GPU features (`cuda` and `directml` alongside `cpu`) resolve cleanly to `CUDAExecutionProvider` on Linux and Windows NVIDIA hardware, `DmlExecutionProvider` on Windows DirectML GPUs, and `CoreMLExecutionProvider` on Apple Silicon Macs. The companion `rattler-build` recipe in [`packaging/rattler/recipe.yaml`](../packaging/rattler/recipe.yaml) packages the core scripts and manifest for relocatable conda-forge distribution.
+
+## 2. Dual-Flavor Installers and Resumable Asset Delivery
+
+Every release produces two desktop flavors per operating system from [`packaging/manifests/plantmatics_assets_v2.json`](../packaging/manifests/plantmatics_assets_v2.json):
+
+| Flavor | Target Size | Behavior on First Launch |
+| :--- | :--- | :--- |
+| **Flavor A: Fast Core (`core`)** | `~450 MB` | Bundles the Tauri desktop app and relocatable Python + R + GDAL runtime alongside `3` offline real-voucher tutorials. Opens the **Install Wizard** with **Full Complete Install** pre-selected to fetch all `8` ONNX vision models and global data packs over resumable HTTP `Range` downloads with SHA-256 verification. |
+| **Flavor B: Complete Air-Gapped Offline (`offline`)** | `~2.5 GB` | Embeds all `8` SHA-256 verified ONNX vision checkpoints alongside bauplan sidecars and global reference packs inside `resources/offline_assets/`. The Tauri launcher sets `PLANTMATICS_OFFLINE_BUNDLE_DIR` automatically so cold boot runs with zero outbound network access. |
+
+Local packaging and air-gapped verification commands:
+
+```bash
+# Stage Flavor A (Core) bundle plus Linux .deb package and SHA256SUMS:
+.venv/bin/python scripts/packaging/bundle_packager.py --flavor core --output-dir dist/installers --build-deb
+
+# Stage Flavor B (Air-Gapped Offline) bundle from pre-downloaded verified weights:
+.venv/bin/python scripts/packaging/bundle_packager.py --flavor offline --assets-source-dir dist/offline_assets --output-dir dist/installers --build-deb
+
+# Execute the scrubbed-environment cold-boot smoke check:
+.venv/bin/python scripts/packaging/cold_boot_smoke.py --flavor offline --airgapped --offline-bundle-dir dist/offline_assets
+```
+
+## 3. Code Signing alongside Package Managers
+
+The multi-OS release workflow in [`.github/workflows/release_installers.yml`](../.github/workflows/release_installers.yml) builds both flavors while verifying cold-boot smoke tests on clean Windows 11 and macOS 14 alongside Ubuntu 24.04 VMs, then signs artifacts using repository secrets:
+
+* **Windows (`x86_64` `.msi` / `.exe`):** Authenticode signing via `WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD` (SignPath OSS or UNC certificate) with DigiCert RFC 3161 timestamping plus `winget` distribution via [`packaging/winget/UNC.Plantmatics.yaml`](../packaging/winget/UNC.Plantmatics.yaml).
+* **macOS (`arm64` and `x86_64` `.dmg`):** Apple Developer ID signing and Hardened Runtime notarization (`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`) with entitlements in [`packaging/macos/entitlements.plist`](../packaging/macos/entitlements.plist) plus Homebrew Cask distribution in [`packaging/homebrew/plantmatics.rb`](../packaging/homebrew/plantmatics.rb).
+* **Linux (`x86_64` and `aarch64` `.AppImage` / `.deb` / `.rpm`):** Detached GPG release checksum signatures (`LINUX_GPG_PRIVATE_KEY`, `LINUX_GPG_PASSPHRASE`) plus Flatpak packaging in [`packaging/linux/edu.unc.herbarium.plantmatics.yml`](../packaging/linux/edu.unc.herbarium.plantmatics.yml).
+* **Delta Auto-Updates:** Signed Tauri v2 `latest.json` feeds backed by `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+
+## 4. HPC Cluster Containers (Docker and Apptainer / Singularity)
+
+University `SLURM` clusters can run Plantmatics 2.0 headless or serve the FastAPI backend over an SSH tunnel without root privileges:
+
+```bash
+# Build Apptainer image on an HPC login node:
+apptainer build plantmatics.sif packaging/containers/plantmatics.def
+
+# Launch GPU-enabled remote Studio backend over SSH port forwarding (-L 8765:127.0.0.1:8765):
+apptainer run --nv --bind "$PWD/workspace:/workspace" plantmatics.sif \
+  serve-gui --host 127.0.0.1 --port 8765 --db /workspace/plantmatics.sqlite
+```

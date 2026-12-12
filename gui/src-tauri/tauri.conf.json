@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Plantmatics Studio",
-  "version": "2.0.0-alpha.4",
+  "version": "2.0.0-alpha.5",
   "identifier": "edu.unc.herbarium.plantmatics",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -27,8 +27,44 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["msi", "nsis", "dmg", "appimage", "deb"],
+    "createUpdaterArtifacts": true,
+    "targets": ["msi", "nsis", "dmg", "appimage", "deb", "rpm"],
     "category": "Education",
-    "shortDescription": "Integrative vascular-plant morphometrics, ecology, phylogenomics, and monograph studio"
+    "copyright": "Copyright (c) 2026 Brandon Fuller, UNC-Chapel Hill Herbarium (NCU). MIT License.",
+    "shortDescription": "Integrative vascular-plant morphometrics, ecology, phylogenomics, and monograph studio",
+    "longDescription": "Universal vascular-plant systematics platform uniting whole-sheet and dissecting-scope morphometrics, rhizosphere niche modeling, phylogenomics, vouchered curation, and publication monograph export.",
+    "licenseFile": "../../LICENSE",
+    "resources": {
+      "../public/tutorial_assets": "tutorial_assets"
+    },
+    "windows": {
+      "digestAlgorithm": "sha256",
+      "timestampUrl": "http://timestamp.digicert.com",
+      "nsis": {
+        "installMode": "perMachine",
+        "languages": ["English", "Spanish", "PortugueseBR", "French"]
+      }
+    },
+    "macOS": {
+      "hardenedRuntime": true,
+      "minimumSystemVersion": "14.0",
+      "entitlements": "../../packaging/macos/entitlements.plist",
+      "signingIdentity": "-"
+    },
+    "linux": {
+      "deb": {
+        "section": "science",
+        "priority": "optional"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "active": true,
+      "endpoints": [
+        "https://github.com/Plantatsrophe/Plantmatics/releases/latest/download/latest.json"
+      ],
+      "pubkey": "PLANTMATICS_TAURI_UPDATER_PUBKEY_PLACEHOLDER"
+    }
   }
 }

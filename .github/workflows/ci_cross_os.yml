@@ -1,0 +1,94 @@
+name: Plantmatics 2.0 Cross-OS CI
+
+on:
+  push:
+    branches: [v2-dev, main]
+  pull_request:
+    branches: [v2-dev, main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-and-packaging-ci:
+    name: ${{ matrix.os }} (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux-x86_64
+          - os: macos-14
+            platform: macos-arm64
+          - os: windows-latest
+            platform: windows-x86_64
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Provision relocatable pixi Python 3.12 + R 4.5 + GDAL runtime
+        uses: prefix-dev/setup-pixi@v0.8.8
+        with:
+          pixi-version: latest
+          environments: default
+          cache: true
+
+      - name: Run cross-OS fast audit and packaging unit tests
+        shell: bash
+        run: |
+          pixi run python scripts/tests/run_audit.py --fast
+          pixi run python -m unittest scripts/tests/test_phase5_packaging_and_installers.py -v
+
+      - name: Run scrubbed-environment cold-boot smoke check (Core air-gapped gate)
+        shell: bash
+        run: |
+          pixi run python scripts/packaging/cold_boot_smoke.py --flavor core --airgapped
+
+  gui-build-and-playwright-e2e:
+    name: GUI Vite Build & Live Chrome Playwright E2E
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: prefix-dev/setup-pixi@v0.8.8
+        with:
+          pixi-version: latest
+          environments: default
+          cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: gui/package-lock.json
+
+      - name: Build GUI production bundle
+        working-directory: gui
+        run: |
+          npm ci
+          npm run build
+
+      - name: Run live Chrome Playwright Studio & Install Wizard E2E suite
+        shell: bash
+        run: |
+          export NO_PROXY="127.0.0.1,localhost"
+          pixi run python -u main.py serve-gui --host 127.0.0.1 --port 8769 --db /tmp/ci_e2e.sqlite &
+          API_PID=$!
+          (cd gui && VITE_API_TARGET=http://127.0.0.1:8769 npx vite --host 127.0.0.1 --port 4173 --strictPort) &
+          VITE_PID=$!
+          trap 'kill $API_PID $VITE_PID 2>/dev/null || true' EXIT
+          pixi run python -c '
+          import time, urllib.request
+          for u in ("http://127.0.0.1:8769/api/v2/health", "http://127.0.0.1:4173/"):
+              for _ in range(40):
+                  try:
+                      if urllib.request.urlopen(u, timeout=2).status == 200:
+                          break
+                  except Exception:
+                      time.sleep(0.25)
+              else:
+                  raise RuntimeError(f"Timeout waiting for {u}")
+          '
+          cd gui && E2E_BASE_URL=http://127.0.0.1:4173 npx playwright test

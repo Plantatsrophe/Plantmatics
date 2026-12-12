@@ -1,0 +1,21 @@
+id: edu.unc.herbarium.plantmatics
+runtime: org.gnome.Platform
+runtime-version: '47'
+sdk: org.gnome.Sdk
+command: plantmatics-studio
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --share=network
+  - --filesystem=home
+modules:
+  - name: plantmatics-studio
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 plantmatics-studio /app/bin/plantmatics-studio
+      - cp -r app resources /app/share/plantmatics/
+    sources:
+      - type: dir
+        path: ../..

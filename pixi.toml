@@ -1,0 +1,133 @@
+# ==============================================================================
+# Plantmatics 2.0 Relocatable Cross-OS Runtime Manifest (pixi / conda-forge)
+# Isolates Python 3.12, R 4.5 (all 45 validated packages), GDAL/PROJ/GEOS, and
+# phylogenomic binaries from any host OS installation for dual-flavor installers.
+# ==============================================================================
+
+[workspace]
+name = "plantmatics-runtime"
+version = "2.0.0-alpha.5"
+description = "Relocatable cross-OS Python 3.12 + R 4.5 + GDAL + bioinformatics runtime for Plantmatics 2.0"
+authors = ["Brandon Fuller <UNC-Chapel Hill Herbarium (NCU)>"]
+channels = ["conda-forge", "bioconda"]
+platforms = ["linux-64", "linux-aarch64", "osx-arm64", "osx-64", "win-64"]
+
+[dependencies]
+# Core Python 3.12 orchestration, FastAPI GUI server, and scientific stack
+python = ">=3.12,<3.13"
+pip = ">=24.0"
+uv = ">=0.5"
+numpy = ">=2.1,<3.0"
+scipy = ">=1.14"
+pandas = ">=2.2"
+scikit-learn = ">=1.5"
+matplotlib-base = ">=3.9"
+opencv = ">=4.10"
+pillow = ">=10.4"
+shapely = ">=2.0"
+pyyaml = ">=6.0"
+requests = ">=2.32"
+aiohttp = ">=3.10"
+tqdm = ">=4.66"
+cryptography = ">=43.0"
+fastapi = ">=0.115"
+uvicorn-standard = ">=0.32"
+websockets = ">=13.0"
+sqlite = ">=3.46"
+
+# Core R 4.5 statistical, morphometric, spatial, phylogenomic, and figure stack
+r-base = ">=4.5,<4.6"
+r-remotes = ">=2.5"
+r-mclust = ">=6.1"
+r-terra = ">=1.8"
+r-sf = ">=1.0"
+r-dbi = ">=1.2"
+r-rsqlite = ">=2.3"
+r-jsonlite = ">=1.8"
+r-tidyverse = ">=2.0"
+r-optparse = ">=1.7"
+r-patchwork = ">=1.3"
+r-mass = ">=7.3"
+r-rrpp = ">=2.0"
+r-vegan = ">=2.6"
+r-cluster = ">=2.1"
+r-ranger = ">=0.16"
+r-factominer = ">=2.11"
+r-glmnet = ">=4.1"
+r-ape = ">=5.8"
+r-phangorn = ">=2.11"
+r-igraph = ">=2.0"
+r-clustvarsel = ">=2.3"
+r-geodata = ">=0.6"
+r-soildb = ">=2.8"
+r-adespatial = ">=0.3"
+r-blockcv = ">=3.1"
+r-spatialrf = ">=1.1"
+r-data.table = ">=1.16"
+r-matrixstats = ">=1.4"
+r-yaml = ">=2.3"
+r-updog = ">=2.1"
+r-polyrad = ">=2.0"
+r-vcfr = ">=1.15"
+r-ggrepel = ">=0.9"
+r-ragg = ">=1.3"
+r-digest = ">=0.6"
+r-rspectra = ">=0.16"
+r-fastmatch = ">=1.1"
+r-geometry = ">=0.4"
+r-maps = ">=3.4"
+r-png = ">=0.1"
+r-httr = ">=1.4"
+r-randomforest = ">=4.7"
+r-fnn = ">=1.1"
+
+# Native geospatial C/C++ libraries
+gdal = ">=3.9"
+proj = ">=9.4"
+geos = ">=3.12"
+libxml2 = ">=2.12"
+
+[target.unix.dependencies]
+# POSIX phylogenomic & sequence alignment toolchain (Linux & macOS)
+minimap2 = ">=2.28"
+samtools = ">=1.20"
+bcftools = ">=1.20"
+iqtree = ">=2.3"
+mafft = ">=7.520"
+dsuite = ">=0.5"
+bpp = ">=4.7"
+
+[pypi-dependencies]
+pygbif = ">=0.6.4"
+requests-cache = ">=1.2"
+platformdirs = ">=4.3"
+url-normalize = ">=1.4"
+geojson-rewind = ">=1.1"
+geomet = ">=1.1"
+h5py = ">=3.11"
+
+[feature.cuda.target.linux-64.pypi-dependencies]
+onnxruntime-gpu = ">=1.20"
+
+[feature.cuda.target.win-64.pypi-dependencies]
+onnxruntime-gpu = ">=1.20"
+
+[feature.directml.target.win-64.pypi-dependencies]
+onnxruntime-directml = ">=1.20"
+
+[feature.cpu.pypi-dependencies]
+onnxruntime = ">=1.20"
+
+[environments]
+default = { features = ["cpu"], solve-group = "default" }
+cuda = { features = ["cuda"], solve-group = "cuda" }
+directml = { features = ["directml"], solve-group = "directml" }
+
+[tasks]
+install-github-r = "Rscript install_r_packages.R --check-only || Rscript -e 'if (!requireNamespace(\"Momocs\", quietly=TRUE)) remotes::install_github(\"MomX/Momocs\", upgrade=\"never\"); if (!requireNamespace(\"triangulaR\", quietly=TRUE)) remotes::install_github(\"omys-omics/triangulaR\", upgrade=\"never\")'"
+verify-runtime = { cmd = "python -c \"import fastapi, cv2, numpy, scipy, shapely, cryptography; print('Python OK')\" && Rscript install_r_packages.R --check-only", depends-on = ["install-github-r"] }
+serve-gui = "python -u main.py serve-gui --host 127.0.0.1 --port 8765"
+audit-fast = "python scripts/tests/run_audit.py --fast"
+pack-core = "python scripts/packaging/bundle_packager.py --flavor core --output-dir dist/installers"
+pack-offline = "python scripts/packaging/bundle_packager.py --flavor offline --output-dir dist/installers"
+smoke-cold-boot = "python scripts/packaging/cold_boot_smoke.py --flavor offline"

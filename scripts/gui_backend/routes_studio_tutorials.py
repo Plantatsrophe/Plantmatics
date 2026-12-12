@@ -12,11 +12,13 @@ from scripts.core.db import get_db_connection, upsert_vouchers_records
 from scripts.core.step01_authority_bootstrap import bootstrap_genus_authority_roster
 from scripts.gui_backend.install_manager import (
     get_install_status,
+    get_regional_packs,
     mark_setup_completed,
     pause_single_download,
     start_install_batch,
     start_single_download,
 )
+from scripts.packaging.resumable_downloader import AirGappedNetworkError
 from scripts.gui_backend.sandbox_tutorials import get_sandbox_tutorial, list_sandbox_tutorials
 from scripts.gui_backend.sidecar_plugin_service import (
     build_pmplugin_bundle,
@@ -80,9 +82,17 @@ def api_install_status() -> Dict[str, Any]:
     return get_install_status()
 
 
+@router.get("/install/regional-packs")
+def api_install_regional_packs() -> Dict[str, Any]:
+    return {"regional_data_packs": get_regional_packs()}
+
+
 @router.post("/install/start-batch")
 def api_install_start_batch(body: InstallBatchRequest) -> Dict[str, Any]:
-    return start_install_batch(profile=body.profile, asset_ids=body.asset_ids)
+    try:
+        return start_install_batch(profile=body.profile, asset_ids=body.asset_ids)
+    except AirGappedNetworkError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @router.post("/install/complete")
@@ -97,12 +107,15 @@ def api_list_downloads() -> Dict[str, Any]:
 
 @router.post("/downloads/start")
 def api_start_download(body: DownloadStartRequest) -> Dict[str, Any]:
-    return start_single_download(
-        body.asset_id,
-        title=body.title,
-        category=body.category,
-        total_mb=body.total_mb,
-    )
+    try:
+        return start_single_download(
+            body.asset_id,
+            title=body.title,
+            category=body.category,
+            total_mb=body.total_mb,
+        )
+    except AirGappedNetworkError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @router.post("/downloads/{asset_id}/pause")
