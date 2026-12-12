@@ -12,6 +12,12 @@ from typing import Any, Dict, List, Mapping
 
 from plantmatics.core.config.config import resolve_target_genus
 from plantmatics.pipeline.dag.engine_dag_plan import link_or_copy_path_safe
+from plantmatics.pipeline.dag.step01_07_adaptive_bridge import (
+    emit_step07_manifest_and_adaptive_plate,
+    resolve_auto_geographic_scope,
+    run_global_step01_bridge,
+    should_use_global_multi_portal_step01,
+)
 
 
 def dir_has_files(path: Path) -> bool:
@@ -66,30 +72,34 @@ def prepare_run_workspace_and_preflight(engine: Any, env: Mapping[str, str]) -> 
         for sub_a in ("data/masks", "data/contours", "data/cropped_patches/capitula"):
             (engine.run_dir / sub_a).mkdir(parents=True, exist_ok=True)
 
+    eff_scope = resolve_auto_geographic_scope(engine)
     if 1 in engine.plan.active_steps:
-        h_args: List[str] = [
-            "--out-dir", "data/raw_vouchers",
-            "--output-csv", str(engine.run_dir / "data/tables/curated_vouchers.csv"),
-            "--output-plot", str(engine.run_dir / "outputs/figures/fig01_cohort_biogeography_and_authority.png"),
-            "--download-images", "--expand-synonyms",
-            "--concurrency", str(min(32, engine.eff_threads)),
-        ]
-        if engine.taxa:
-            h_args.extend(["--taxon", *engine.taxa])
-        elif engine.focal_taxon and engine.intraspecific_mode:
-            h_args.extend(["--taxon", engine.focal_taxon])
-        if engine.geographic_scope:
-            h_args.extend(["--geographic-scope", engine.geographic_scope])
-        if engine.include_western:
-            h_args.append("--include-western")
-        if engine.countries:
-            h_args.extend(["--countries", *engine.countries])
-        if engine.force or engine.resegment:
-            h_args.append("--force")
-        engine.run_py("plantmatics/harvest/intake/01_voucher_harvester.py", h_args, env)
+        if should_use_global_multi_portal_step01(engine):
+            run_global_step01_bridge(engine, env)
+        else:
+            h_args: List[str] = [
+                "--out-dir", "data/raw_vouchers",
+                "--output-csv", str(engine.run_dir / "data/tables/curated_vouchers.csv"),
+                "--output-plot", str(engine.run_dir / "outputs/figures/fig01_cohort_biogeography_and_authority.png"),
+                "--download-images", "--expand-synonyms",
+                "--concurrency", str(min(32, engine.eff_threads)),
+            ]
+            if engine.taxa:
+                h_args.extend(["--taxon", *engine.taxa])
+            elif engine.focal_taxon and engine.intraspecific_mode:
+                h_args.extend(["--taxon", engine.focal_taxon])
+            if eff_scope:
+                h_args.extend(["--geographic-scope", eff_scope])
+            if engine.include_western:
+                h_args.append("--include-western")
+            if engine.countries:
+                h_args.extend(["--countries", *engine.countries])
+            if engine.force or engine.resegment:
+                h_args.append("--force")
+            engine.run_py("plantmatics/harvest/intake/01_voucher_harvester.py", h_args, env)
 
     run_v_csv = engine.run_dir / "data/tables/curated_vouchers.csv"
-    if not run_v_csv.is_file() and (root_data / "tables/curated_vouchers.csv").is_file():
+    if not run_v_csv.is_file() and engine.reuse_canonical and (root_data / "tables/curated_vouchers.csv").is_file():
         shutil.copy2(str(root_data / "tables/curated_vouchers.csv"), str(run_v_csv))
 
     pf_args = [
@@ -100,7 +110,7 @@ def prepare_run_workspace_and_preflight(engine: Any, env: Mapping[str, str]) -> 
         "0.03", str(engine.spatial_thin_km), "", "", "false",
         "true" if engine.reuse_canonical else "false", ",".join(engine.taxa), str(root_data),
         str(engine.start_step), "", "50.0", "true", str(engine.workspace_root),
-        engine.geographic_scope, "true" if engine.include_western else "false", engine.reassigned_from,
+        eff_scope, "true" if engine.include_western else "false", engine.reassigned_from,
     ]
     engine.run_py("plantmatics/pipeline/cli/preflight_cohort.py", pf_args, env)
 
@@ -285,4 +295,5 @@ def execute_dag_step(
         if (rdir / "outputs/genomics/genomic_assignments.csv").is_file():
             s7_args.extend(["--genomic-dir", str(rdir / "outputs/genomics")])
         engine.run_r("plantmatics/synthesis/triage/07_triage_dashboard_synthesis.R", s7_args, env, warm_r_sock)
+        emit_step07_manifest_and_adaptive_plate(engine, env, warm_r_sock)
         timings["step07_sec"] = round(time.monotonic() - t0, 3)

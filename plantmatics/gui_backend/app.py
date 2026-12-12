@@ -54,18 +54,21 @@ class ComposerPlanRequest(BaseModel):
 
 class JobLaunchRequest(BaseModel):
     run_id: Optional[str] = None
+    study_id: Optional[str] = None
     modalities: Optional[List[str]] = None
     start_step: int = 1
     skip_harvest: bool = False
     threads: Optional[int] = None
     focal_taxon: str = ""
     taxa: Optional[List[str]] = None
+    geographic_scope: str = "auto"
     bauplan_id: str = "auto"
     evolutionary_mode: str = "auto"
     bench_traits_csv: str = ""
     demo: bool = False
     defer_figures: bool = False
     dry_run: bool = False
+    harvester_config: Optional[Dict[str, Any]] = None
     custom_overrides: Optional[Dict[str, Any]] = None
 
 
@@ -89,7 +92,9 @@ def create_plantmatics_app(
     eff_token = str(api_token if api_token is not None else os.environ.get("PLANTMATICS_API_TOKEN", "")).strip()
 
     app.state.workspace_root = eff_ws
+    app.state.default_db_path = eff_db
     app.state.db_path = eff_db
+    app.state.active_study = None
     app.state.api_token = eff_token
     app.state.jobs = JobManager(eff_ws, db_path=eff_db, executor_fn=job_executor)
     app.state.updater = AppUpdateManager(eff_ws, current_version=PLANTMATICS_VERSION)
@@ -216,6 +221,21 @@ def create_plantmatics_app(
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         payload = body.model_dump()
+        act_study = getattr(app.state, "active_study", None)
+        if isinstance(act_study, dict) and act_study.get("db_path"):
+            payload.setdefault("db_path", str(act_study["db_path"]))
+            payload.setdefault("study_dir", str(act_study.get("study_dir") or ""))
+            h_plan_p = Path(str(act_study.get("study_dir") or "")) / "harvester_plan.json"
+            if h_plan_p.is_file():
+                payload.setdefault("harvester_plan_path", str(h_plan_p))
+        hsess = getattr(app.state, "harvester_session", None)
+        if isinstance(hsess, dict) and not payload.get("harvester_config"):
+            payload["harvester_config"] = {
+                "target_genus": hsess.get("target_genus") or body.focal_taxon,
+                "taxa": hsess.get("queried_taxa") or body.taxa or [],
+                "portals": hsess.get("selected_portals"),
+                "geographic_scope": hsess.get("geographic_scope") or body.geographic_scope,
+            }
         gsess = getattr(app.state, "genomics_session", None)
         if isinstance(gsess, dict) and gsess.get("plan_path"):
             payload["genomics_plan_path"] = str(gsess["plan_path"])

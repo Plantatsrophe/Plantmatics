@@ -115,7 +115,7 @@ class TestCodeHygiene(unittest.TestCase):
     def test_no_active_files_reference_obsolete_sam2_lm2_or_pruned_helpers(self):
         """Fast C-substring + boundary-regex scan for retired tokens and hardcoded workstation paths."""
         violations: List[str] = []
-        skip_paths = {SELF_PATH, HYGIENE_SPECS_PATH}
+        skip_paths = {SELF_PATH, HYGIENE_SPECS_PATH, (HYGIENE_SPECS_PATH.parent / "_hygiene_tokens.py").resolve()}
         for src_path in self._all_files:
             if src_path in skip_paths:
                 continue

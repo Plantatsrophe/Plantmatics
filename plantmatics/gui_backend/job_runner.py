@@ -48,7 +48,7 @@ class JobManager:
                 pass
 
     def _default_execute(self, params: Dict[str, Any], emit_fn: Callable[[Dict[str, Any]], None]) -> Dict[str, Any]:
-        emit_fn({"type": "stage", "stage": "dag_init", "progress_pct": 10, "message": "Building cross-platform DAG plan"})
+        emit_fn({"type": "progress", "stage": "dag_init", "pct": 8, "progress_pct": 8, "message": "Building cross-platform DAG plan"})
         engine = CrossPlatformDAGEngine(
             self.workspace_root,
             run_id=params.get("run_id"),
@@ -59,6 +59,7 @@ class JobManager:
             threads=params.get("threads"),
             focal_taxon=str(params.get("focal_taxon") or ""),
             taxa=params.get("taxa"),
+            geographic_scope=str(params.get("geographic_scope") or "auto"),
             bauplan_id=str(params.get("bauplan_id") or "auto"),
             evolutionary_mode=str(params.get("evolutionary_mode") or "auto"),
             bench_traits_csv=str(params.get("bench_traits_csv") or ""),
@@ -66,14 +67,17 @@ class JobManager:
             defer_figures=bool(params.get("defer_figures", False)), custom_overrides=params.get("custom_overrides"),
             genomics_plan_path=str(params.get("genomics_plan_path") or ""), genomics_inputs=params.get("genomics_inputs"),
             ecology_plan_path=str(params.get("ecology_plan_path") or ""), ecology_inputs=params.get("ecology_inputs"),
-            morph_plan_path=str(params.get("morph_plan_path") or ""), morph_inputs=params.get("morph_inputs"), pause_wait_fn=params.get("_pause_wait_fn"),
+            morph_plan_path=str(params.get("morph_plan_path") or ""), morph_inputs=params.get("morph_inputs"),
+            harvester_plan_path=str(params.get("harvester_plan_path") or ""), harvester_config=params.get("harvester_config"),
+            progress_callback=emit_fn, pause_wait_fn=params.get("_pause_wait_fn"),
         )
         dry_run = bool(params.get("dry_run", False))
         emit_fn({
-            "type": "stage",
+            "type": "progress",
             "stage": "dag_execute",
-            "progress_pct": 50,
-            "message": f"Executing steps {list(engine.plan.active_steps)} (dry_run={dry_run})",
+            "pct": 15 if not dry_run else 55,
+            "progress_pct": 15 if not dry_run else 55,
+            "message": f"Executing steps {list(engine.plan.active_steps)} ({'dry-run validation' if dry_run else 'live execution'})",
         })
         return engine.execute(dry_run=dry_run)
 

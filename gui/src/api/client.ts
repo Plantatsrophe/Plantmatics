@@ -236,6 +236,18 @@ export class PlantmaticsApiClient {
     return this.req("/api/v2/projects/create", { method: "POST", body: JSON.stringify(payload) });
   }
 
+  activateProject(studyId: string): Promise<{ study: Record<string, unknown>; voucher_count: number; vouchers: Array<Record<string, unknown>>; evidence_manifest?: Record<string, unknown> | null }> {
+    return this.req(`/api/v2/projects/${encodeURIComponent(studyId)}/activate`, { method: "POST", body: "{}" });
+  }
+
+  deactivateProject(): Promise<{ active_study: null; mode: string }> {
+    return this.req("/api/v2/projects/deactivate", { method: "POST", body: "{}" });
+  }
+
+  getProjectVouchers(studyId: string): Promise<{ study: Record<string, unknown>; voucher_count: number; vouchers: Array<Record<string, unknown>>; evidence_manifest?: Record<string, unknown> | null }> {
+    return this.req(`/api/v2/projects/${encodeURIComponent(studyId)}/vouchers`);
+  }
+
   revealPath(path: string): Promise<{ path: string; revealed: boolean }> {
     return this.req("/api/v2/projects/reveal", { method: "POST", body: JSON.stringify({ path }) });
   }

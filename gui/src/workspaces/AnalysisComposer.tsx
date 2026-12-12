@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, ArrowRight, CheckCircle2, Cpu, Lock, Play, Settings, ShieldAlert, Square, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, CheckCircle2, Cpu, Lock, Play, Settings, ShieldAlert, Square } from "lucide-react";
 import { apiClient } from "../api/client";
+import { ComposerStagePopover } from "../components/ComposerStagePopover";
 import { GlossaryTip } from "../components/GlossaryTip";
 import { tr } from "../i18n/translations";
 import type {
@@ -24,6 +25,7 @@ interface AnalysisComposerProps {
   benchCsv: string;
   voucherCount: number;
   misidCount: number;
+  isLiveStudy?: boolean;
   computeRevision?: number;
   harvesterSummary?: { portalsCount: number; uniqueVouchers: number; doi?: string } | null;
   morphSummary?: { filesCount: number; selectedCount: number; totalCount: number; tierLabel: string } | null;
@@ -32,7 +34,7 @@ interface AnalysisComposerProps {
   pipelineProgress: PipelineProgressState;
   onChangeModalities: (mods: string[]) => void;
   onChangeBenchCsv: (val: string) => void;
-  onLaunchJob: (overrides?: Record<string, unknown>) => Promise<void>;
+  onLaunchJob: (overrides?: Record<string, unknown>, dryRun?: boolean) => Promise<void>;
   onCancelJob: () => Promise<void>;
   onNavigateWorkspace: (ws: WorkspaceId) => void;
   onOpenAnalysisSettings: () => void;
@@ -64,6 +66,16 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
   const [customGeoTiff, setCustomGeoTiff] = useState<string>("");
   const [elapsedSec, setElapsedSec] = useState<number>(0);
   const [estimate, setEstimate] = useState<ComputeEstimateResponse | null>(null);
+  const [executionMode, setExecutionMode] = useState<"live" | "dry_run">(
+    props.isLiveStudy && props.voucherCount > 0 ? "live" : "dry_run",
+  );
+  const [userPickedMode, setUserPickedMode] = useState(false);
+
+  useEffect(() => {
+    if (!userPickedMode) {
+      setExecutionMode(props.isLiveStudy && props.voucherCount > 0 ? "live" : "dry_run");
+    }
+  }, [props.isLiveStudy, props.voucherCount, userPickedMode]);
 
   useEffect(() => {
     let active = true;
@@ -125,77 +137,22 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
   function renderStagePopover(stageId: string) {
     if (openStageId !== stageId) return null;
     return (
-      <div className="stage-popover" data-testid={`stage-popover-${stageId}`}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <strong style={{ fontSize: 11.5 }}>{STAGE_MAP[stageId]?.title} Options</strong>
-          <button type="button" className="icon-btn" style={{ width: 20, height: 20 }} aria-label="Close stage options" onClick={() => setOpenStageId("")}>
-            <X size={11} />
-          </button>
-        </div>
-
-        {stageId === "morphometrics" && (
-          <div style={{ display: "grid", gap: 6 }}>
-            <label style={{ display: "grid", gap: 4 }}>
-              <span className="muted" style={{ fontSize: 11 }}>Layer C Bench-Anatomy CSV</span>
-              <input className="input-ctrl" style={{ padding: "4px 8px", fontSize: 11.5 }} data-testid="stage-bench-csv-input" placeholder="Attach optional bench traits CSV..." value={props.benchCsv} onChange={(e) => props.onChangeBenchCsv(e.target.value)} />
-            </label>
-            <button type="button" className="btn btn-primary" style={{ padding: "4px 8px", fontSize: 11 }} data-testid="composer-open-morph-btn" onClick={() => props.onNavigateWorkspace("morphometrics_studio")}>
-              Open Morphometrics Studio (12 Habits & 22 Analyses)
-            </button>
-          </div>
-        )}
-
-        {stageId === "ecology" && (
-          <div style={{ display: "grid", gap: 6 }}>
-            <label style={{ display: "grid", gap: 4 }}>
-              <span className="muted" style={{ fontSize: 11 }}>Niche Modeling Engine</span>
-              <select className="select-ctrl" style={{ padding: "4px 7px", fontSize: 11.5 }} value={ecoEngine} onChange={(e) => setEcoEngine(e.target.value as typeof ecoEngine)}>
-                <option value="spatial_rf_maxent">Spatial RF + Continuous SDM Projection</option>
-                <option value="fast_point_niche">Fast Point-Niche (Skip Continuous SDM Grid)</option>
-              </select>
-            </label>
-            <label style={{ display: "grid", gap: 4 }}>
-              <span className="muted" style={{ fontSize: 11 }}>Custom Local GeoTIFF Layer</span>
-              <input className="input-ctrl" style={{ padding: "4px 8px", fontSize: 11.5 }} placeholder="Optional custom raster (.tif)" value={customGeoTiff} onChange={(e) => setCustomGeoTiff(e.target.value)} />
-            </label>
-            <button type="button" className="btn btn-primary" style={{ padding: "4px 8px", fontSize: 11 }} data-testid="composer-open-ecology-btn" onClick={() => props.onNavigateWorkspace("ecology_studio")}>
-              Open Ecology Studio (Import Layers & Pick 20 Analyses)
-            </button>
-          </div>
-        )}
-
-        {stageId === "genomics" && (
-          <div style={{ display: "grid", gap: 6 }}>
-            <label style={{ display: "grid", gap: 4 }}>
-              <span className="muted" style={{ fontSize: 11 }}>Molecular Intake Kit</span>
-              <select className="select-ctrl" style={{ padding: "4px 7px", fontSize: 11.5 }} value={baitKit} onChange={(e) => setBaitKit(e.target.value as typeof baitKit)}>
-                <option value="angiosperms353">Angiosperms353 (Kew Tree of Life)</option>
-                <option value="goflag451">GoFlag 451 (Ferns / Gymnosperms)</option>
-                <option value="radseq_vcf">RADseq / nextRAD VCF + polyRAD</option>
-              </select>
-            </label>
-            <button type="button" className="btn btn-primary" style={{ padding: "4px 8px", fontSize: 11 }} data-testid="composer-open-genomics-btn" onClick={() => props.onNavigateWorkspace("genomics_studio")}>
-              Open Genomics Studio (Import & Pick 21 Analyses)
-            </button>
-          </div>
-        )}
-
-        {stageId === "harvest" && (
-          <button type="button" className="btn btn-primary" style={{ padding: "4px 8px", fontSize: 11 }} data-testid="composer-open-harvester-btn" onClick={() => props.onNavigateWorkspace("voucher_harvester")}>
-            Open Global Voucher Harvester (Portals, IIIF & API Keys)
-          </button>
-        )}
-
-        {(stageId === "vision" || stageId === "synthesis") && (
-          <div className="muted" style={{ fontSize: 11.5 }}>
-            Configured automatically from your active Bauplan ({formatBauplanLabel(props.activeBauplanId)}). Use global Settings for authority rosters or custom thresholds.
-          </div>
-        )}
-
-        <button type="button" className="btn btn-ghost" style={{ padding: "4px 8px", fontSize: 11 }} onClick={props.onOpenAnalysisSettings}>
-          <Settings size={11} /> Open Global Analysis Guardrails
-        </button>
-      </div>
+      <ComposerStagePopover
+        stageId={stageId}
+        stageTitle={STAGE_MAP[stageId]?.title || stageId}
+        activeBauplanId={props.activeBauplanId}
+        benchCsv={props.benchCsv}
+        ecoEngine={ecoEngine}
+        baitKit={baitKit}
+        customGeoTiff={customGeoTiff}
+        onChangeBenchCsv={props.onChangeBenchCsv}
+        onChangeEcoEngine={setEcoEngine}
+        onChangeBaitKit={setBaitKit}
+        onChangeCustomGeoTiff={setCustomGeoTiff}
+        onNavigateWorkspace={props.onNavigateWorkspace}
+        onOpenAnalysisSettings={props.onOpenAnalysisSettings}
+        onClose={() => setOpenStageId("")}
+      />
     );
   }
 
@@ -311,7 +268,27 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
             </div>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <div className="segmented-tabs" role="group" aria-label="Execution Mode" data-testid="execution-mode-toggle">
+              <button
+                type="button"
+                className={`seg-btn ${executionMode === "live" ? "active" : ""}`}
+                data-testid="execution-mode-live"
+                aria-pressed={executionMode === "live"}
+                onClick={() => { setUserPickedMode(true); setExecutionMode("live"); }}
+              >
+                Run Full Analysis
+              </button>
+              <button
+                type="button"
+                className={`seg-btn ${executionMode === "dry_run" ? "active" : ""}`}
+                data-testid="execution-mode-dryrun"
+                aria-pressed={executionMode === "dry_run"}
+                onClick={() => { setUserPickedMode(true); setExecutionMode("dry_run"); }}
+              >
+                Validate Plan (Dry Run)
+              </button>
+            </div>
             <button type="button" className="btn btn-ghost" data-testid="composer-settings-btn" onClick={props.onOpenAnalysisSettings}>
               <Settings size={14} /> Guardrails
             </button>
@@ -326,10 +303,10 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
                 const ov: Record<string, unknown> = { ecology_engine: ecoEngine, bait_kit: baitKit };
                 if (props.customAlpha) ov.alpha_threshold = Number(props.customAlpha);
                 if (customGeoTiff.trim()) ov.custom_geotiff = customGeoTiff.trim();
-                void props.onLaunchJob(ov);
+                void props.onLaunchJob(ov, executionMode === "dry_run");
               }}
             >
-              <Play size={14} /> {props.pipelineProgress.active ? `Running (${fmtElapsed})...` : tr(props.locale, "runJob")}
+              <Play size={14} /> {props.pipelineProgress.active ? `Running (${fmtElapsed})...` : executionMode === "dry_run" ? "Validate Plan" : tr(props.locale, "runJob")}
             </button>
           </div>
         </div>

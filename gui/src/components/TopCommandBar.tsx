@@ -7,6 +7,8 @@ interface TopCommandBarProps {
   locale: LocaleCode;
   activeGenus: string;
   activeBauplan: string;
+  isLiveStudy?: boolean;
+  activeStudyName?: string;
   backendHealthy: boolean;
   updateAvailable: boolean;
   downloads: DownloadAsset[];
@@ -53,6 +55,17 @@ export function TopCommandBar(props: TopCommandBarProps) {
             }}
           />
           <span data-testid="backend-status-pill">{props.backendHealthy ? "Ready" : "Offline"}</span>
+        </span>
+        <span
+          className="chip"
+          data-testid="study-mode-pill"
+          style={{
+            pointerEvents: "none",
+            borderColor: props.isLiveStudy ? "rgba(0,158,115,0.45)" : "rgba(86,180,233,0.45)",
+            color: props.isLiveStudy ? "var(--stream-pass)" : "var(--stream-info)",
+          }}
+        >
+          {props.isLiveStudy ? `Live Study: ${props.activeStudyName || props.activeGenus}` : "Sandbox Tutorial Mode"}
         </span>
       </div>
 

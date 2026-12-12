@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Search } from "lucide-react";
+import { DownloadCloud, FolderOpen, Play, Search } from "lucide-react";
 import { DeepZoomCanvas } from "../components/DeepZoomCanvas";
 import { EvidenceInspector } from "../components/EvidenceInspector";
 import { tr } from "../i18n/translations";
@@ -26,6 +26,11 @@ interface SpecimenBenchProps {
   }) => Promise<void>;
   onJumpToPlot: () => void;
   onOpenCuratorSettings: () => void;
+  isLiveStudy?: boolean;
+  activeStudyName?: string;
+  onOpenHarvester?: () => void;
+  onOpenComposer?: () => void;
+  onOpenWelcome?: () => void;
 }
 
 export function SpecimenBench(props: SpecimenBenchProps) {
@@ -109,7 +114,35 @@ export function SpecimenBench(props: SpecimenBenchProps) {
   }
 
   if (!active) {
-    return <div className="panel-card">Launch any offline Sandbox Tutorial or create a Study on Welcome Hub to inspect real herbarium sheets.</div>;
+    return (
+      <div className="panel-card" data-testid="bench-empty-study-state" style={{ maxWidth: 680, margin: "32px auto", display: "grid", gap: 12 }}>
+        <div style={{ fontWeight: 700, fontSize: 16 }}>
+          {props.isLiveStudy ? `No Herbarium Vouchers in "${props.activeStudyName || props.activeGenus}" Yet` : "No Herbarium Sheets Loaded"}
+        </div>
+        <div className="muted" style={{ fontSize: 13 }}>
+          {props.isLiveStudy
+            ? "This live study database is ready and isolated. Harvest digital vouchers from global portals (GBIF, iDigBio, AVH, Symbiota, Naturalis, DiSSCo, JACQ) or import local herbarium scans to start curating."
+            : "Launch any offline Sandbox Tutorial or create a Live Study on Welcome Hub to inspect real herbarium sheets."}
+        </div>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 4 }}>
+          {props.onOpenHarvester && (
+            <button type="button" className="btn btn-primary" data-testid="bench-empty-open-harvester" onClick={props.onOpenHarvester}>
+              <DownloadCloud size={14} /> Open Global Voucher Harvester
+            </button>
+          )}
+          {props.onOpenComposer && (
+            <button type="button" className="btn" data-testid="bench-empty-open-composer" onClick={props.onOpenComposer}>
+              <Play size={14} /> Configure Analysis Composer
+            </button>
+          )}
+          {props.onOpenWelcome && (
+            <button type="button" className="btn btn-ghost" data-testid="bench-empty-open-welcome" onClick={props.onOpenWelcome}>
+              <FolderOpen size={14} /> Back to Welcome Hub
+            </button>
+          )}
+        </div>
+      </div>
+    );
   }
 
   const misidN = props.vouchers.filter((v) => v.triage_status === "Likely_Misidentification").length;

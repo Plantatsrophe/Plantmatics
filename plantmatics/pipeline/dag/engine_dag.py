@@ -58,6 +58,7 @@ from plantmatics.pipeline.dag.engine_dag_stages import (
     execute_dag_step,
     prepare_run_workspace_and_preflight,
 )
+from plantmatics.pipeline.dag.step01_07_adaptive_bridge import resolve_auto_geographic_scope
 
 
 def _utc_now() -> str:
@@ -97,7 +98,7 @@ class CrossPlatformDAGEngine:
         triage_source: str = "ALL",
         reassigned_from: str = "",
         spatial_thin_km: float = 0.0,
-        geographic_scope: str = "eastern_na",
+        geographic_scope: str = "auto",
         include_western: bool = False,
         countries: Optional[Sequence[str]] = None,
         demo: bool = False,
@@ -119,7 +120,9 @@ class CrossPlatformDAGEngine:
         genomics_plan_path: str = "", genomics_inputs: Optional[Sequence[str]] = None,
         ecology_plan_path: str = "", ecology_inputs: Optional[Sequence[str]] = None,
         morph_plan_path: str = "", morph_inputs: Optional[Sequence[str]] = None,
+        harvester_plan_path: str = "", harvester_config: Optional[Mapping[str, Any]] = None,
         cli_args: Optional[Sequence[str]] = None,
+        progress_callback: Optional[Any] = None,
         pause_wait_fn: Optional[Any] = None,
     ) -> None:
         self.workspace_root = Path(workspace_root).resolve()
@@ -153,7 +156,7 @@ class CrossPlatformDAGEngine:
         self.triage_source = str(triage_source or "ALL").strip()
         self.reassigned_from = str(reassigned_from or "").strip()
         self.spatial_thin_km = float(spatial_thin_km or 0.0)
-        self.geographic_scope = str(geographic_scope or "eastern_na").strip()
+        self.geographic_scope = str(geographic_scope or "auto").strip()
         self.include_western = bool(include_western)
         self.countries = tuple(str(c).strip().upper() for c in (countries or ()) if str(c).strip())
         self.no_warm_r = bool(no_warm_r or os.environ.get("PLANTMATICS_NO_WARM_R") == "1" or not self.compute_plan.warm_r_enabled)
@@ -175,7 +178,11 @@ class CrossPlatformDAGEngine:
         self.ecology_plan_path = str(ecology_plan_path or "").strip()
         self.ecology_inputs = list(ecology_inputs or [])
         self.morph_plan_path, self.morph_inputs = str(morph_plan_path or "").strip(), list(morph_inputs or [])
+        self.harvester_plan_path = str(harvester_plan_path or "").strip()
+        self.harvester_config = dict(harvester_config) if isinstance(harvester_config, Mapping) else None
+        self.progress_callback = progress_callback
         self.cli_args = list(cli_args or [])
+        self.effective_geographic_scope = resolve_auto_geographic_scope(self)
         self.py_main, self.py_lm3 = resolve_cross_os_python_executables(self.workspace_root)
         self.reuse_canonical = self._detect_canonical_step02_reuse()
         self.plan: DynamicDAGPlan = build_dynamic_dag_plan(
@@ -189,12 +196,22 @@ class CrossPlatformDAGEngine:
     def _detect_canonical_step02_reuse(self) -> bool:
         if self.resegment or self.limit is not None:
             return False
+        canonical_db = (self.workspace_root / "data" / "plantmatics.sqlite").resolve()
+        if self.db_path.resolve() != canonical_db:
+            return False
         root_data = self.workspace_root / "data"
         has_v = (root_data / "tables/curated_vouchers.csv").is_file() or (self.run_dir / "data/tables/curated_vouchers.csv").is_file()
         has_s2 = (root_data / "tables/extracted_leaf_manifest.csv").is_file() or dir_has_files(root_data / "contours")
         if not (has_v and has_s2):
             return False
-        return bool(self.start_step >= 3 or (not self.force and (self.skip_harvest or self.geographic_scope == "eastern_na")))
+        return bool(self.start_step >= 3 or (not self.force and (self.skip_harvest or self.effective_geographic_scope == "eastern_na")))
+
+    def _emit_progress(self, stage: str, pct: int, message: str, step_num: Optional[int] = None) -> None:
+        if callable(self.progress_callback):
+            ev: Dict[str, Any] = {"type": "progress", "stage": stage, "pct": int(pct), "progress_pct": int(pct), "message": message}
+            if step_num is not None:
+                ev["step"] = int(step_num)
+            self.progress_callback(ev)
 
     def _build_base_env(self, warm_r_sock: str = "", worker_threads: Optional[int] = None) -> Dict[str, str]:
         env = os.environ.copy()
@@ -226,6 +243,8 @@ class CrossPlatformDAGEngine:
             env["PLANTMATICS_MORPH_PLAN"] = self.morph_plan_path
         if self.morph_inputs:
             env["PLANTMATICS_MORPH_INPUTS"] = json.dumps(self.morph_inputs)
+        if self.harvester_plan_path:
+            env["PLANTMATICS_HARVESTER_PLAN"] = self.harvester_plan_path
         for thr_k in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS"):
             env.setdefault(thr_k, "1")
         if self.demo:
@@ -283,6 +302,7 @@ class CrossPlatformDAGEngine:
                 "guardrail_policy": self.plan.guardrail_policy,
                 "bauplan_id": self.bauplan_id,
                 "evolutionary_mode": self.evolutionary_mode,
+                "geographic_scope": self.effective_geographic_scope,
                 "threads": self.eff_threads,
             }
 
@@ -302,6 +322,7 @@ class CrossPlatformDAGEngine:
 
         try:
             base_env = self._build_base_env(warm_r_sock=active_sock)
+            self._emit_progress("step01", 20, "Running Step 01 intake & cohort preflight...", step_num=1)
             t_pf = time.monotonic()
             prepare_run_workspace_and_preflight(self, base_env)
             timings["preflight_sec"] = round(time.monotonic() - t_pf, 3)
@@ -310,6 +331,7 @@ class CrossPlatformDAGEngine:
             if 2 in self.plan.active_steps:
                 if callable(self.pause_wait_fn):
                     self.pause_wait_fn()
+                self._emit_progress("step02", 36, "Running Step 02 Vision & organ readout...", step_num=2)
                 execute_dag_step(self, 2, base_env, active_sock, timings)
 
             branches = self.plan.parallel_branches
@@ -330,6 +352,7 @@ class CrossPlatformDAGEngine:
                     for st_i in branch_steps:
                         if callable(self.pause_wait_fn):
                             self.pause_wait_fn()
+                        self._emit_progress(f"step0{st_i}", min(84, 38 + st_i * 7), f"Running Step 0{st_i}...", step_num=st_i)
                         execute_dag_step(self, st_i, br_env, active_sock, br_timings)
                     return br_timings
 
@@ -342,11 +365,13 @@ class CrossPlatformDAGEngine:
                     for st_i in br:
                         if callable(self.pause_wait_fn):
                             self.pause_wait_fn()
+                        self._emit_progress(f"step0{st_i}", min(84, 38 + st_i * 7), f"Running Step 0{st_i}...", step_num=st_i)
                         execute_dag_step(self, st_i, base_env, active_sock, timings)
 
             if 7 in self.plan.active_steps:
                 if callable(self.pause_wait_fn):
                     self.pause_wait_fn()
+                self._emit_progress("step07", 86, "Running Step 07 integrative synthesis & adaptive plates...", step_num=7)
                 execute_dag_step(self, 7, base_env, active_sock, timings)
 
             end_ts = _utc_now()
@@ -397,7 +422,7 @@ def build_dag_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--triage-source", default="ALL")
     p.add_argument("--reassigned-from", default="")
     p.add_argument("--spatial-thin-km", type=float, default=0.0)
-    p.add_argument("--geographic-scope", default="eastern_na")
+    p.add_argument("--geographic-scope", default="auto")
     p.add_argument("--bauplan", dest="bauplan_id", default="auto")
     p.add_argument("--evolutionary-mode", default="auto")
     p.add_argument("--bench-traits", dest="bench_traits_csv", default="")

@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import json
+import os
 from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
+
+from plantmatics.gui_backend.study_hydration import ingest_harvest_records_into_study_db
 
 from plantmatics.core.security.credential_vault import (
     CredentialVault,
@@ -96,6 +100,7 @@ class HarvestRunRequest(BaseModel):
     iiif_manifest_urls: List[str] = Field(default_factory=list)
     jstor_refs: List[str] = Field(default_factory=list)
     demo: bool = False
+    persist_to_study: Optional[bool] = None
 
 
 class DropinImportRequest(BaseModel):
@@ -372,8 +377,24 @@ def api_run_global_harvest(request: Request, body: HarvestRunRequest) -> Dict[st
             vault=vault,
         )
     summary = {k: v for k, v in res.items() if k != "records"}
+    summary["geographic_scope"] = body.geographic_scope
     summary["n_unique_vouchers"] = len(res.get("records") or ())
     summary["sample_records"] = (res.get("records") or ())[:24]
+    act_study = getattr(request.app.state, "active_study", None)
+    should_persist = bool(body.persist_to_study) if body.persist_to_study is not None else bool(act_study)
+    if isinstance(act_study, dict) and should_persist and act_study.get("db_path"):
+        persisted_n = ingest_harvest_records_into_study_db(
+            Path(act_study["db_path"]),
+            res.get("records") or (),
+            target_genus=str(body.target_genus or act_study.get("target_genus") or ""),
+        )
+        summary["persisted_to_study_count"] = persisted_n
+        st_dir = Path(str(act_study.get("study_dir") or ""))
+        if st_dir.is_dir():
+            plan_p = st_dir / "harvester_plan.json"
+            tmp_p = plan_p.parent / f"{plan_p.name}.{os.getpid()}.tmp"
+            tmp_p.write_text(json.dumps(body.model_dump(), indent=2) + "\n", encoding="utf-8")
+            os.replace(tmp_p, plan_p)
     request.app.state.harvester_session = summary
     return summary
 

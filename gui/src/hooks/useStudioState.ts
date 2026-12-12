@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiClient } from "../api/client";
 import type { AuditHistoryEntry } from "../components/CurationHistoryDrawer";
 import type { StudySummary } from "./useSessionPersistence";
@@ -30,49 +30,70 @@ export function usePipelineRunner(showToast: (msg: string, undoable?: boolean) =
       activeBauplanId: string;
       activeEvoMode: string;
       benchCsv: string;
+      studyId?: string;
+      geographicScope?: string;
+      dryRun?: boolean;
       overrides?: Record<string, unknown>;
+      onCompleted?: () => void;
     }) => {
       wsRef.current?.close();
+      const dryRun = Boolean(args.dryRun);
       const steps = args.modalities.map((m) => ({
         id: m,
         label: m.charAt(0).toUpperCase() + m.slice(1),
         status: "pending" as const,
       }));
       const res = await apiClient.submitJob({
+        study_id: args.studyId || undefined,
         modalities: args.modalities,
         focal_taxon: args.activeGenus,
+        geographic_scope: args.geographicScope || "auto",
         bauplan_id: args.activeBauplanId,
         evolutionary_mode: args.activeEvoMode,
         bench_traits_csv: args.benchCsv,
         custom_overrides: args.overrides,
-        dry_run: true,
+        dry_run: dryRun,
       });
       setPipelineProgress({
         active: true,
         jobId: res.job_id,
-        pct: 18,
-        stageLabel: `Scheduling ${args.modalities.length} active pipeline stages...`,
+        pct: 12,
+        stageLabel: dryRun
+          ? `Validating ${args.modalities.length} pipeline stages (Dry Run)...`
+          : `Running ${args.modalities.length} live pipeline stages for ${args.activeGenus}...`,
         completed: false,
         steps: steps.map((s, idx) => ({ ...s, status: idx === 0 ? "running" : "pending" })),
       });
+      const stepToMod: Record<number, string> = { 1: "harvest", 2: "vision", 3: "morphometrics", 4: "morphometrics", 5: "ecology", 6: "genomics", 7: "synthesis" };
       const ws = apiClient.openJobWebSocket(res.job_id, (ev) => {
-        if (ev.type === "progress") {
-          const pct = Math.min(95, Number(ev.pct || 55));
-          setPipelineProgress((prev) => ({
-            ...prev,
-            pct,
-            stageLabel: String(ev.message || "Running analysis stages..."),
-          }));
+        if (ev.type === "progress" || ev.type === "stage") {
+          const pct = Math.min(95, Number(ev.pct ?? ev.progress_pct ?? 55));
+          const activeMod = typeof ev.step === "number" ? stepToMod[ev.step] : undefined;
+          setPipelineProgress((prev) => {
+            const activeIdx = activeMod ? prev.steps.findIndex((s) => s.id === activeMod) : -1;
+            const nextSteps = activeIdx >= 0
+              ? prev.steps.map((s, i) => ({ ...s, status: i < activeIdx ? "done" as const : i === activeIdx ? "running" as const : "pending" as const }))
+              : prev.steps;
+            return {
+              ...prev,
+              pct,
+              stageLabel: String(ev.message || "Running analysis stages..."),
+              steps: nextSteps,
+            };
+          });
         } else if (ev.type === "completed") {
           setPipelineProgress((prev) => ({
             ...prev,
             active: false,
             completed: true,
             pct: 100,
-            stageLabel: `Analysis plan completed cleanly (${prev.steps.length} stages verified)`,
+            stageLabel: dryRun
+              ? `Analysis plan validated cleanly (${prev.steps.length} stages verified)`
+              : `Live analysis completed cleanly (${prev.steps.length} stages finished)`,
             steps: prev.steps.map((s) => ({ ...s, status: "done" })),
           }));
-          showToast("Analysis pipeline completed cleanly.");
+          showToast(dryRun ? "Analysis plan validated cleanly." : "Live analysis pipeline completed cleanly.");
+          args.onCompleted?.();
           ws.close();
         } else if (ev.type === "failed" || ev.type === "cancelled") {
           setPipelineProgress((prev) => ({
@@ -186,4 +207,35 @@ export function useStudioUndoAndProjects(showToast: (msg: string, undoable?: boo
     pushUndoSnapshot,
     popUndo,
   };
+}
+
+export function useStudioHotkeys(opts: {
+  onTogglePalette: () => void;
+  onToggleSidebar: () => void;
+  onUndo: () => void;
+  onToggleShortcuts: () => void;
+}) {
+  const { onTogglePalette, onToggleSidebar, onUndo, onToggleShortcuts } = opts;
+  useEffect(() => {
+    function onGlobalKey(e: KeyboardEvent) {
+      const key = e.key.toLowerCase();
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      const inField = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+      if ((e.ctrlKey || e.metaKey) && key === "k") {
+        e.preventDefault();
+        onTogglePalette();
+      } else if ((e.ctrlKey || e.metaKey) && key === "b") {
+        e.preventDefault();
+        onToggleSidebar();
+      } else if ((e.ctrlKey || e.metaKey) && key === "z" && !inField) {
+        e.preventDefault();
+        onUndo();
+      } else if (!inField && !e.ctrlKey && !e.metaKey && e.key === "?") {
+        e.preventDefault();
+        onToggleShortcuts();
+      }
+    }
+    window.addEventListener("keydown", onGlobalKey);
+    return () => window.removeEventListener("keydown", onGlobalKey);
+  }, [onTogglePalette, onToggleSidebar, onUndo, onToggleShortcuts]);
 }

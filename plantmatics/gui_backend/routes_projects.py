@@ -12,10 +12,17 @@ import sys
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from plantmatics.core.config.bauplan_registry import resolve_bauplan_profile
 from plantmatics.core.db.store.db import get_db_connection
+from plantmatics.gui_backend.curation_service import import_local_herbarium_scans
+from plantmatics.gui_backend.study_hydration import (
+    load_study_vouchers,
+    resolve_safe_study_media_path,
+    resolve_study_dir,
+)
 
 router = APIRouter(prefix="/api/v2")
 
@@ -84,6 +91,17 @@ def api_create_project(body: ProjectCreateRequest, request: Request) -> Dict[str
     db_file = study_dir / "plantmatics.sqlite"
     get_db_connection(db_path=db_file, init_schema=True).close()
 
+    imported_count = len([p for p in body.local_scan_paths if str(p).strip()])
+    valid_local = [p for p in body.local_scan_paths if str(p).strip() and Path(str(p)).exists()]
+    if valid_local:
+        imp = import_local_herbarium_scans(
+            valid_local,
+            db_path=db_file,
+            metadata_csv=body.metadata_csv,
+            copy_into_dir=scans_dir,
+        )
+        imported_count = int(imp.get("imported_count") or len(valid_local))
+
     prof = resolve_bauplan_profile(bauplan_id=body.bauplan_id, target_genus=body.target_genus)
     eff_evo = prof.default_evolutionary_mode if body.evolutionary_mode == "auto" else body.evolutionary_mode
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -97,11 +115,65 @@ def api_create_project(body: ProjectCreateRequest, request: Request) -> Dict[str
         "study_dir": str(study_dir),
         "exports_dir": str(exports_dir),
         "db_path": str(db_file),
-        "voucher_count": len(body.local_scan_paths),
+        "voucher_count": imported_count,
         "updated_at": now_iso,
     }
     _atomic_write_json(study_dir / "study.json", meta)
     return meta
+
+
+@router.get("/projects/{study_id}/vouchers")
+def api_get_project_vouchers(study_id: str, request: Request, limit: int = 2000) -> Dict[str, Any]:
+    root = _studies_root(request)
+    try:
+        study_dir = resolve_study_dir(root, study_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return load_study_vouchers(study_dir, study_id, limit=limit)
+
+
+@router.post("/projects/{study_id}/activate")
+def api_activate_project(study_id: str, request: Request) -> Dict[str, Any]:
+    root = _studies_root(request)
+    try:
+        study_dir = resolve_study_dir(root, study_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    hydrated = load_study_vouchers(study_dir, study_id)
+    meta = hydrated["study"]
+    db_p = Path(meta["db_path"]).resolve()
+    request.app.state.active_study = meta
+    request.app.state.db_path = db_p
+    request.app.state.jobs.db_path = db_p
+    return hydrated
+
+
+@router.post("/projects/deactivate")
+def api_deactivate_project(request: Request) -> Dict[str, Any]:
+    default_db = getattr(request.app.state, "default_db_path", request.app.state.db_path)
+    request.app.state.active_study = None
+    request.app.state.db_path = Path(default_db).resolve()
+    request.app.state.jobs.db_path = Path(default_db).resolve()
+    return {"active_study": None, "mode": "sandbox"}
+
+
+@router.get("/projects/{study_id}/media/{rel_path:path}")
+def api_get_project_media(study_id: str, rel_path: str, request: Request) -> FileResponse:
+    root = _studies_root(request)
+    try:
+        study_dir = resolve_study_dir(root, study_id)
+        media_p = resolve_safe_study_media_path(study_dir, rel_path)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return FileResponse(path=str(media_p))
 
 
 @router.post("/projects/reveal")
