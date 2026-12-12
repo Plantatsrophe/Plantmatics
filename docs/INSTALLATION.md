@@ -168,7 +168,7 @@ apptainer run --nv --bind "$PWD/workspace:/workspace" plantmatics.sif \
 ssh -N -L 8765:127.0.0.1:8765 <user>@<hpc-node>
 ```
 
-**3. Connect inside Plantmatics Studio (point-and-click):**
+**3. Connect inside Plantmatics Studio:**
 Open **Plantmatics Studio** on your laptop -> click the **Gear icon (`⚙`)** -> click **Compute & HPC** -> paste `http://127.0.0.1:8765` and your token -> click **Verify Compute Connection**.
 
 </details>

@@ -1,6 +1,6 @@
 [![Plantmatics: Universal Vascular-Plant Systematics Platform](docs/readme_assets/plantmatics_banner.png "Plantmatics 2.0")](https://github.com/Plantatsrophe/Plantmatics)
 
-**Universal herbarium phenotyping paired with integrative species delimitation inside a native desktop systematics studio.** I built **Plantmatics 2.0** at the University of North Carolina at Chapel Hill Herbarium (`NCU`) as an installable cross-platform Python and R platform wrapped in a native Tauri desktop app. The platform turns digitized herbarium sheets and dissecting-scope micro-images alongside global `0 to 200 cm` rhizosphere layers, chromosome counts, and molecular sequences into reproducible species boundaries under the Unified Species Concept ([de Queiroz 2007](https://doi.org/10.1080/10635150701701083)) and Integration by Congruence ([Padial et al. 2010](https://doi.org/10.1186/1742-9994-7-16)). Eight vascular-plant bauplan profiles generalize the engine from herbaceous rosettes (*Packera* and *Viola*) and woody oak syngameons (*Quercus*) to sedges (*Carex*) alongside conifers (*Pinus*) and polyploid ferns (*Asplenium*). Every run transacts through a central two-tier SQLite WAL store (`data/plantmatics.sqlite`, Schema `20261127`) and exports calibrated trait tables paired with multi-style dichotomous keys (`FSUS`, `FNA`, `TaxPub` JATS XML, Word `.docx`, `DELTA`/`Lucid`), IUCN-redacted conservation bundles, verifiable `.plantmatics` RO-Crate `1.1` peer-review archives, and `25+` 300-DPI PNG plates.
+**Automated herbarium phenotyping and integrative species delimitation across all vascular plants.** I built **Plantmatics 2.0** at the UNC-Chapel Hill Herbarium (`NCU`) as a desktop systematics studio paired with a seven-stage Python and R engine. It unites herbarium vision and morphometrics alongside global soils, phenology, cytology, and phylogenomics into reproducible taxonomic revisions and dichotomous keys.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Version: 2.0.0-alpha.5](https://img.shields.io/badge/Plantmatics-2.0.0--alpha.5-10B981.svg)](CHANGELOG.md)
@@ -15,8 +15,8 @@
   <a href="#plantmatics-studio-desktop-app">Desktop Studio</a> ·
   <a href="#universal-vascular-plant-architecture-8-bauplans">8 Bauplans</a> ·
   <a href="#overview-and-system-architecture">Architecture</a> ·
-  <a href="#installation-point-and-click-setup">Install</a> ·
-  <a href="#quick-start-your-first-study-in-5-minutes">Quick Start</a> ·
+  <a href="#installation">Install</a> ·
+  <a href="#quick-start">Quick Start</a> ·
   <a href="#in-depth-the-seven-pipeline-stages">Steps 01 to 07</a> ·
   <a href="#multi-stage-campaigns-fsus-keys-and-cross-genus-adaptation">Monograph &amp; Keys</a> ·
   <a href="#external-biodiversity-pedological-and-cytotaxonomic-data-sources">Geospatial Layers</a> ·
@@ -43,17 +43,17 @@
   - [Three Architectural Pillars](#three-architectural-pillars)
   - [End-to-End Pipeline Topology](#end-to-end-pipeline-topology)
   - [Seven-Stage Pipeline Summary Matrix](#seven-stage-pipeline-summary-matrix)
-- [Installation: Point-and-Click Setup](#installation-point-and-click-setup)
+- [Installation](#installation)
   - [Windows (`Windows 10` and `11`)](#windows-windows-10-and-11)
   - [Mac (`macOS 14+`)](#mac-macos-14)
   - [Linux (`Ubuntu`, `Linux Mint`, `Pop!_OS`, `Fedora`)](#linux-ubuntu-linux-mint-pop_os-fedora)
-  - [First-Time Setup Inside the App (`1` Click)](#first-time-setup-inside-the-app-1-click)
+  - [First-Time Setup Inside the App](#first-time-setup-inside-the-app)
   - [Keeping Plantmatics Up to Date](#keeping-plantmatics-up-to-date)
   - [Hardware Requirements](#hardware-requirements)
   - [Developer Source, CLI, and HPC Setup](#developer-source-cli-and-hpc-setup)
-- [Quick Start: Your First Study in 5 Minutes](#quick-start-your-first-study-in-5-minutes)
-  - [Point-and-Click Workflow Inside Plantmatics Studio](#point-and-click-workflow-inside-plantmatics-studio)
-  - [Optional: Command-Line and Batch Workflows](#optional-command-line-and-batch-workflows)
+- [Quick Start](#quick-start)
+  - [Inside Plantmatics Studio](#inside-plantmatics-studio)
+  - [Command-Line and Batch Workflows](#command-line-and-batch-workflows)
   - [Where Results Land](#where-results-land)
 - [In-Depth: The Seven Pipeline Stages](#in-depth-the-seven-pipeline-stages)
   1. [Step 01: Specimen Harvesting, Coordinate Quarantine, and Authority Stratification](#1-step-01-specimen-harvesting-coordinate-quarantine-and-authority-stratification)
@@ -201,7 +201,7 @@ Click any stage title to jump straight to its full mathematical and visual speci
 
 ---
 
-## Installation: Point-and-Click Setup
+## Installation
 
 **No coding, no terminal, and no Python or R setup required.** You install **Plantmatics Studio** the same way you install any everyday desktop app. Everything needed to run analyses comes bundled inside the installer (for offline museum workstations and extra FAQ answers, see the full step-by-step guide in [`docs/INSTALLATION.md`](docs/INSTALLATION.md)).
 
@@ -228,7 +228,7 @@ Click any stage title to jump straight to its full mathematical and visual speci
 * **Any Linux without installing (`.AppImage`):** Download the **`.AppImage`** file, **right-click** it in **Downloads** -> **Properties** -> **Permissions** -> check **Allow executing file as program**, then **double-click** it to launch.
 * **Fedora (`.rpm`):** Download the **`.rpm`** file, **double-click** it in **Downloads**, and click **Install** in Software.
 
-### First-Time Setup Inside the App (`1` Click)
+### First-Time Setup Inside the App
 
 When you open **Plantmatics Studio** for the first time, the **Setup & Model Installer** opens automatically with **Full Complete Install** already chosen for you:
 
@@ -335,9 +335,9 @@ For maintainer signing, release publishing, and `SLURM` HPC containers, see [`do
 
 ---
 
-## Quick Start: Your First Study in 5 Minutes
+## Quick Start
 
-### Point-and-Click Workflow Inside Plantmatics Studio
+### Inside Plantmatics Studio
 
 1. **Try a 3-Minute Guided Tour (Zero Setup):** On the **Welcome Hub**, click **Launch 3-Min Tour** on *Packera*, *Quercus*, or *Asplenium*. Built-in step-by-step callouts guide you across real museum herbarium sheets completely offline.
 2. **Create Your Own Study:** Click the green **+ New Study** button, type your genus name (for example `Quercus` or `Carex`), choose whether you want to pull digitized specimens from GBIF/SERNEC or open your own folder of herbarium scans, and click **Create Study**.
@@ -345,7 +345,7 @@ For maintainer signing, release publishing, and `SLURM` HPC containers, see [`do
 4. **Review Flagged Specimens on the Specimen Bench:** Filter to flagged misidentifications, click **Compare Type (T)** to view a specimen side-by-side against its holotype, click any colored evidence pill (**Morph**, **Niche**, **Pheno**, **DNA**, **Type**) to see why Plantmatics flagged it, and click **Approve** or **Reassign** (with instant Undo and full ORCID history).
 5. **Export Keys, Herbarium Labels, and Peer-Review Bundles:** Open **Publication & Reader**, choose your preferred key style (`FSUS`, `FNA`, `TaxPub` XML, Word `.docx`, `DELTA`/`Lucid`), click **Generate Monograph & IUCN** to build keys with automatic endangered-species coordinate protection, and click **Export Herbarium Write-Back** or **Printable Annotation Slips**.
 
-### Optional: Command-Line and Batch Workflows
+### Command-Line and Batch Workflows
 
 <details>
 <summary><b>Click to expand headless CLI commands (<code>plantmatics run-dag</code>, <code>monograph</code>, <code>complex</code>, <code>novel</code>, <code>purge</code>)</b></summary>
