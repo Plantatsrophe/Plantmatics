@@ -149,6 +149,9 @@ Click any stage title to jump straight to its full mathematical and visual speci
 
 ## Installation and Dual-Environment Setup
 
+> [!TIP]
+> **Desktop App Installers (Windows, macOS, Linux, Air-Gapped Offline, and HPC Containers):** For researchers installing the standalone **Plantmatics Studio** desktop app without manual Python or R setup, follow the cross-OS desktop guide in [`docs/INSTALLATION.md`](docs/INSTALLATION.md). Maintainer signing and release push instructions live in [`docs/PACKAGING_AND_RELEASE.md`](docs/PACKAGING_AND_RELEASE.md).
+
 I isolate Python dependencies into two strict virtual environments so compiled geospatial C++ libraries (`GDAL`, `GEOS`, `PROJ`) never collide with pinned `onnxruntime` and CUDA wheels:
 
 * **`.venv` (Primary Orchestration and Geospatial Python):** Built from [`requirements.txt`](requirements.txt) (validated on Python `3.12.14`, with optional commented extras for `onnxruntime-gpu`, `hhsd`, `duckdb`, `h5py`, and `pyproj`). Executes [`main.py`](main.py) alongside [`preflight_cohort.py`](scripts/pipeline/preflight_cohort.py), Step 01 harvesting, environmental raster provisioning, SQLite WAL migrations (with optional lazy DuckDB analytical attachment via `get_duckdb_connection()`), FSUS dichotomous keys, and [`scripts/tests/run_audit.py`](scripts/tests/run_audit.py).
