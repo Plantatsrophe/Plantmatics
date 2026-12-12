@@ -111,7 +111,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--reassigned-from", default=None, help="Optional monograph reassignment ledger CSV or run ID for passive inbound vouchers.")
     parser.add_argument("--triage-source", default=None, help="Optional extra upstream triage run ID(s) comma-separated for Stage 3-5 cumulative eviction.")
     parser.add_argument("--spatial-thin-km", type=float, default=15.0, help="Spatial thinning distance in km for Stages 4 and 5 (default: 15.0).")
-    parser.add_argument("-j", "--threads", type=int, default=None, help="CPU worker thread limit forwarded to run_pipeline.sh.")
+    parser.add_argument("-j", "--threads", type=int, default=None, help="CPU worker thread limit forwarded to main.py run-dag.")
     parser.add_argument("--gpu-batch-size", type=int, default=None, help="GPU inference batch size for Stage 1 LeafMachine3 segmentation.")
     parser.add_argument("--db", type=Path, default=None, help="Optional custom SQLite WAL database path.")
     parser.add_argument("--output-dir", type=Path, default=None, help="Optional extra directory to mirror summary CSV and Markdown report (default: parent run directory).")
@@ -125,7 +125,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("--no-warm-r", "Disable run-scoped ephemeral Warm-R daemon and use cold Rscript processes."),
         ("--keep-warm-r", "Keep Warm-R daemon alive after completion for interactive reuse."),
         ("--summarize-only", "Skip pipeline execution and compile the cross-stage summary from existing stage folders."),
-        ("--dry-run", "Print the six-stage run_pipeline.sh commands and parent directory without executing or writing files."),
+        ("--dry-run", "Print the six-stage main.py run-dag commands and parent directory without executing or writing files."),
     ):
         parser.add_argument(flag, action="store_true", default=False, help=help_txt)
     return parser
@@ -184,7 +184,7 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
         parent_run_id=args.parent_run_id,
         resume=args.resume,
     )
-    run_script = ws / "run_pipeline.sh"
+    run_script = ws / "main.py"
 
     stages = build_six_stage_commands(
         run_script=run_script,

@@ -288,7 +288,23 @@ def register_subcommands_b(subparsers: Any) -> None:
     p_dag.add_argument("--skip-env-download", action="store_true", default=False)
     p_dag.add_argument("--skip-cytology-download", action="store_true", default=False)
     p_dag.add_argument("--skip-backbone-download", action="store_true", default=False)
+    p_dag.add_argument("--skip-nwi-network", action="store_true", default=False)
+    p_dag.add_argument("--discover-complexes", action="store_true", default=False)
+    p_dag.add_argument("--lineage-diagnosability-source", type=str, default="")
+    p_dag.add_argument("--spatial-thin-km", type=float, default=0.0)
     p_dag.add_argument("--dry-run", action="store_true", default=False, help="Print resolved dynamic-denominator DAG JSON plan and exit")
+
+    # Subcommand: monograph (Genus-wide multi-species campaign)
+    p_mono = subparsers.add_parser("monograph", add_help=False, help="Run hierarchical genus-wide monograph campaign (Phase A/B/C)")
+    p_mono.add_argument("campaign_args", nargs=argparse.REMAINDER, help="Arguments forwarded to resolve_genus_monograph.py")
+
+    # Subcommand: complex (Focal species-complex 6-stage campaign)
+    p_cpx = subparsers.add_parser("complex", add_help=False, help="Run six-stage focal species-complex delimitation campaign")
+    p_cpx.add_argument("campaign_args", nargs=argparse.REMAINDER, help="Arguments forwarded to resolve_focal_species_complex.py")
+
+    # Subcommand: novel (Putative sp. nov. 5-stream evaluator)
+    p_nov = subparsers.add_parser("novel", add_help=False, help="Evaluate putative novel taxa across all five evidence streams")
+    p_nov.add_argument("campaign_args", nargs=argparse.REMAINDER, help="Arguments forwarded to evaluate_novel_taxa.py")
 
     # Subcommand: serve-gui (Local & SSH-tunneled FastAPI + WebSocket GUI backend)
     p_gui = subparsers.add_parser("serve-gui", help="Launch the FastAPI/WebSocket GUI backend server for Tauri v2 desktop or remote HPC attach")

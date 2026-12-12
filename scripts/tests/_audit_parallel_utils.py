@@ -179,7 +179,7 @@ def resolve_changed_test_modules(project_root: Path, all_mod_files: Sequence[Pat
             else: _add_globs("test_step07*.py", "test_historical*.py", "test_novel*.py", "test_misid*.py")
         elif rel.startswith("scripts/figures/"):
             _add_globs("test_pub_figure*.py", "test_step02*figure*.py", "test_step07*.py")
-        elif rel.startswith("scripts/pipeline/") or rel in ("main.py", "run_pipeline.sh"):
+        elif rel.startswith("scripts/pipeline/") or rel == "main.py":
             _add_globs("test_cli*.py", "test_eastern_na*.py", "test_step02*.py", "test_misid*.py", "test_parallel*.py")
         elif rel.startswith("scripts/data_prep/"):
             _add_globs("test_step01*.py", "test_step06*.py", "test_external*.py", "test_public_cytology*.py")

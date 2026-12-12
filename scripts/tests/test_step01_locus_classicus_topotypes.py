@@ -114,72 +114,91 @@ def _make_fake_http_get(call_log: list[str]):
     return _fake_http
 
 
+def _write_sample_locus_classicus_csv(ws: Path) -> Path:
+    csv_p = ws / "data" / "taxonomy" / "curated_locus_classicus.csv"
+    csv_p.parent.mkdir(parents=True, exist_ok=True)
+    hdr = "species_standardized,locus_classicus_text,topotype_note,locus_classicus_state,locus_classicus_counties,locus_classicus_lat,locus_classicus_lon,core_radius_km,locus_classicus_radius_km,query_synonyms,locality_keywords,substrate_keywords,exclude_false_localities,locus_classicus_country"
+    rows = [
+        "Packera dubia,Flat Rock and Hanging Rock to Forty Acre Rock granite belt Kershaw and Lancaster SC,Granite flatrock topotypes,SC,Kershaw;Lancaster,34.4770,-80.6580,10.0,28.0,Packera tomentosa;Senecio tomentosus,flatrock;hanging rock;forty acre rock,granite;flatrock;outcrop,NC:Henderson;SC:Pickens,US",
+        "Packera obovata,Conestoga Creek calcareous woods Lancaster County PA,Calcareous woods topotype,PA,Lancaster,40.0200,-76.3100,10.0,28.0,Senecio obovatus,conestoga,limestone;calcareous,SC:Lancaster,US",
+        "Packera pauciflora,Nain Labrador calcareous fen NL,Labrador calcareous fen,NL,,56.5420,-61.6930,15.0,40.0,Senecio pauciflorus,nain;labrador,calcareous;fen;bog,,CA",
+        "Packera plattensis,Platte River prairie Platte County NE,Platte River prairie,NE,Platte,41.4300,-97.3600,15.0,40.0,Senecio plattensis,platte,prairie;sandy,MO:Platte,US",
+    ]
+    csv_p.write_text("\n".join([hdr, *rows]) + "\n", encoding="utf-8")
+    return csv_p
+
+
 class TestLocusClassicusTopotypes(unittest.TestCase):
     """Verify Python filtering, thinning preservation, multi-portal 1-vs-4 parity, CLI flags, and Warm-R resolution."""
 
     def test_evaluate_topotype_mask_accepts_kershaw_lancaster_and_rejects_traps(self) -> None:
-        specs = load_curated_locus_classicus_specs(PROJECT_ROOT)
-        self.assertIn("Packera dubia", specs)
-        self.assertEqual(specs["Packera dubia"]["locus_classicus_state"], "SC")
-        self.assertEqual(set(specs["Packera dubia"]["locus_classicus_counties"]), {"kershaw", "lancaster"})
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            _write_sample_locus_classicus_csv(ws)
+            specs = load_curated_locus_classicus_specs(ws)
+            self.assertIn("Packera dubia", specs)
+            self.assertEqual(specs["Packera dubia"]["locus_classicus_state"], "SC")
+            self.assertEqual(set(specs["Packera dubia"]["locus_classicus_counties"]), {"kershaw", "lancaster"})
 
-        df = pd.DataFrame([
-            {"catalogNumber": "FR_CORE", "species_standardized": "Packera dubia", "determiner_tier": "Tier_1_Gold", "stateProvince": "South Carolina", "county": "Kershaw", "locality": "SC Hwy 58 Flat Rock Rd", "habitat": "Granite flatrock", "decimalLatitude": 34.4770, "decimalLongitude": -80.6580, "coordinateUncertainty": 100.0},
-            {"catalogNumber": "HR_CORE", "species_standardized": "Packera dubia", "determiner_tier": "Tier_2_Silver", "stateProvince": "SC", "county": "Lancaster", "locality": "Hanging Rock Creek", "habitat": "Granitic outcrop", "decimalLatitude": 34.5350, "decimalLongitude": -80.6250, "coordinateUncertainty": 250.0},
-            {"catalogNumber": "FAR_BELT", "species_standardized": "Packera dubia", "determiner_tier": "Tier_1b_Author_Hypothesis", "stateProvince": "SC", "county": "Lancaster", "locality": "Forty Acre Rock", "habitat": "Granite outcrop", "decimalLatitude": 34.6660, "decimalLongitude": -80.5250, "coordinateUncertainty": 300.0},
-            {"catalogNumber": "PREGPS_KERSH", "species_standardized": "Packera dubia", "determiner_tier": "Tier_3_Bronze", "stateProvince": "South Carolina", "county": "Kershaw", "locality": "Flat Rock, granite outcrop", "habitat": "", "decimalLatitude": None, "decimalLongitude": None, "coordinateUncertainty": None},
-            {"catalogNumber": "TRAP_HEND_NC", "species_standardized": "Packera dubia", "determiner_tier": "Tier_1_Gold", "stateProvince": "North Carolina", "county": "Henderson", "locality": "Flat Rock", "habitat": "Granite outcrop", "decimalLatitude": 35.2700, "decimalLongitude": -82.4400, "coordinateUncertainty": 100.0},
-            {"catalogNumber": "TRAP_PICK_SC", "species_standardized": "Packera dubia", "determiner_tier": "Tier_1_Gold", "stateProvince": "South Carolina", "county": "Pickens", "locality": "Flat Rock near Liberty", "habitat": "Granite flatrock", "decimalLatitude": 34.7900, "decimalLongitude": -82.7000, "coordinateUncertainty": 100.0},
-            {"catalogNumber": "NY00232445", "species_standardized": "Packera dubia", "determiner_tier": "Tier_0_Type", "type_status": "Holotype", "stateProvince": "South Carolina", "county": "Kershaw", "locality": "Flat Rock", "habitat": "Granite", "decimalLatitude": 34.4770, "decimalLongitude": -80.6580, "coordinateUncertainty": 100.0},
-            {"catalogNumber": "TRAP_CENT", "species_standardized": "Packera dubia", "determiner_tier": "Tier_1_Gold", "is_centroid_or_inst_coord": True, "stateProvince": "SC", "county": "Kershaw", "locality": "Flat Rock", "habitat": "Granite", "decimalLatitude": 34.4770, "decimalLongitude": -80.6580, "coordinateUncertainty": 100.0},
-            {"catalogNumber": "TRAP_SAND", "species_standardized": "Packera dubia", "determiner_tier": "Tier_1_Gold", "stateProvince": "SC", "county": "Kershaw", "locality": "Camden longleaf pine woods", "habitat": "Deep coastal sandhills", "decimalLatitude": 34.1800, "decimalLongitude": -80.6000, "coordinateUncertainty": 100.0},
-            {"catalogNumber": "TRAP_UNC", "species_standardized": "Packera dubia", "determiner_tier": "Tier_1_Gold", "stateProvince": "SC", "county": "Kershaw", "locality": "Flat Rock", "habitat": "Granite", "decimalLatitude": 34.4770, "decimalLongitude": -80.6580, "coordinateUncertainty": 15000.0},
-            {"catalogNumber": "OBOV_LANC_PA", "species_standardized": "Packera obovata", "determiner_tier": "Tier_1_Gold", "stateProvince": "Pennsylvania", "county": "Lancaster", "locality": "Conestoga Creek limestone bluff", "habitat": "Calcareous woods", "decimalLatitude": 40.0200, "decimalLongitude": -76.3100, "coordinateUncertainty": 200.0},
-            {"catalogNumber": "OBOV_TRAP_SC", "species_standardized": "Packera obovata", "determiner_tier": "Tier_1_Gold", "stateProvince": "South Carolina", "county": "Lancaster", "locality": "Lancaster woods", "habitat": "Limestone slope", "decimalLatitude": 34.7200, "decimalLongitude": -80.7700, "coordinateUncertainty": 200.0},
-            {"catalogNumber": "PAUC_LAB_NL", "species_standardized": "Packera pauciflora", "determiner_tier": "Tier_2_Silver", "stateProvince": "Newfoundland & Labrador", "county": "", "locality": "Nain, Labrador calcareous fen", "habitat": "Tundra bog", "decimalLatitude": 56.5420, "decimalLongitude": -61.6930, "coordinateUncertainty": 500.0},
-            {"catalogNumber": "PLAT_NE_OK", "species_standardized": "Packera plattensis", "determiner_tier": "Tier_1_Gold", "stateProvince": "Nebraska", "county": "Platte", "locality": "Platte River prairie near Columbus", "habitat": "Sandy prairie", "decimalLatitude": 41.4300, "decimalLongitude": -97.3600, "coordinateUncertainty": 300.0},
-            {"catalogNumber": "PLAT_TRAP_MO", "species_standardized": "Packera plattensis", "determiner_tier": "Tier_1_Gold", "stateProvince": "Missouri", "county": "Platte", "locality": "Platte River bluff", "habitat": "Prairie", "decimalLatitude": 39.3700, "decimalLongitude": -94.7800, "coordinateUncertainty": 300.0},
-        ])
-        m_all = evaluate_locus_classicus_topotype_mask(df, workspace_root=PROJECT_ROOT)
-        self.assertEqual(set(df.loc[m_all, "catalogNumber"]), {"FR_CORE", "HR_CORE", "FAR_BELT", "PREGPS_KERSH", "OBOV_LANC_PA", "PAUC_LAB_NL", "PLAT_NE_OK"})
-        m_fig = evaluate_locus_classicus_topotype_mask(df, workspace_root=PROJECT_ROOT, allowed_tiers=("Tier_1_Gold", "Tier_1b_Author_Hypothesis", "Tier_2_Silver"))
-        self.assertEqual(set(df.loc[m_fig, "catalogNumber"]), {"FR_CORE", "HR_CORE", "FAR_BELT", "OBOV_LANC_PA", "PAUC_LAB_NL", "PLAT_NE_OK"})
+            df = pd.DataFrame([
+                {"catalogNumber": "FR_CORE", "species_standardized": "Packera dubia", "determiner_tier": "Tier_1_Gold", "stateProvince": "South Carolina", "county": "Kershaw", "locality": "SC Hwy 58 Flat Rock Rd", "habitat": "Granite flatrock", "decimalLatitude": 34.4770, "decimalLongitude": -80.6580, "coordinateUncertainty": 100.0},
+                {"catalogNumber": "HR_CORE", "species_standardized": "Packera dubia", "determiner_tier": "Tier_2_Silver", "stateProvince": "SC", "county": "Lancaster", "locality": "Hanging Rock Creek", "habitat": "Granitic outcrop", "decimalLatitude": 34.5350, "decimalLongitude": -80.6250, "coordinateUncertainty": 250.0},
+                {"catalogNumber": "FAR_BELT", "species_standardized": "Packera dubia", "determiner_tier": "Tier_1b_Author_Hypothesis", "stateProvince": "SC", "county": "Lancaster", "locality": "Forty Acre Rock", "habitat": "Granite outcrop", "decimalLatitude": 34.6660, "decimalLongitude": -80.5250, "coordinateUncertainty": 300.0},
+                {"catalogNumber": "PREGPS_KERSH", "species_standardized": "Packera dubia", "determiner_tier": "Tier_3_Bronze", "stateProvince": "South Carolina", "county": "Kershaw", "locality": "Flat Rock, granite outcrop", "habitat": "", "decimalLatitude": None, "decimalLongitude": None, "coordinateUncertainty": None},
+                {"catalogNumber": "TRAP_HEND_NC", "species_standardized": "Packera dubia", "determiner_tier": "Tier_1_Gold", "stateProvince": "North Carolina", "county": "Henderson", "locality": "Flat Rock", "habitat": "Granite outcrop", "decimalLatitude": 35.2700, "decimalLongitude": -82.4400, "coordinateUncertainty": 100.0},
+                {"catalogNumber": "TRAP_PICK_SC", "species_standardized": "Packera dubia", "determiner_tier": "Tier_1_Gold", "stateProvince": "South Carolina", "county": "Pickens", "locality": "Flat Rock near Liberty", "habitat": "Granite flatrock", "decimalLatitude": 34.7900, "decimalLongitude": -82.7000, "coordinateUncertainty": 100.0},
+                {"catalogNumber": "NY00232445", "species_standardized": "Packera dubia", "determiner_tier": "Tier_0_Type", "type_status": "Holotype", "stateProvince": "South Carolina", "county": "Kershaw", "locality": "Flat Rock", "habitat": "Granite", "decimalLatitude": 34.4770, "decimalLongitude": -80.6580, "coordinateUncertainty": 100.0},
+                {"catalogNumber": "TRAP_CENT", "species_standardized": "Packera dubia", "determiner_tier": "Tier_1_Gold", "is_centroid_or_inst_coord": True, "stateProvince": "SC", "county": "Kershaw", "locality": "Flat Rock", "habitat": "Granite", "decimalLatitude": 34.4770, "decimalLongitude": -80.6580, "coordinateUncertainty": 100.0},
+                {"catalogNumber": "TRAP_SAND", "species_standardized": "Packera dubia", "determiner_tier": "Tier_1_Gold", "stateProvince": "SC", "county": "Kershaw", "locality": "Camden longleaf pine woods", "habitat": "Deep coastal sandhills", "decimalLatitude": 34.1800, "decimalLongitude": -80.6000, "coordinateUncertainty": 100.0},
+                {"catalogNumber": "TRAP_UNC", "species_standardized": "Packera dubia", "determiner_tier": "Tier_1_Gold", "stateProvince": "SC", "county": "Kershaw", "locality": "Flat Rock", "habitat": "Granite", "decimalLatitude": 34.4770, "decimalLongitude": -80.6580, "coordinateUncertainty": 15000.0},
+                {"catalogNumber": "OBOV_LANC_PA", "species_standardized": "Packera obovata", "determiner_tier": "Tier_1_Gold", "stateProvince": "Pennsylvania", "county": "Lancaster", "locality": "Conestoga Creek limestone bluff", "habitat": "Calcareous woods", "decimalLatitude": 40.0200, "decimalLongitude": -76.3100, "coordinateUncertainty": 200.0},
+                {"catalogNumber": "OBOV_TRAP_SC", "species_standardized": "Packera obovata", "determiner_tier": "Tier_1_Gold", "stateProvince": "South Carolina", "county": "Lancaster", "locality": "Lancaster woods", "habitat": "Limestone slope", "decimalLatitude": 34.7200, "decimalLongitude": -80.7700, "coordinateUncertainty": 200.0},
+                {"catalogNumber": "PAUC_LAB_NL", "species_standardized": "Packera pauciflora", "determiner_tier": "Tier_2_Silver", "stateProvince": "Newfoundland & Labrador", "county": "", "locality": "Nain, Labrador calcareous fen", "habitat": "Tundra bog", "decimalLatitude": 56.5420, "decimalLongitude": -61.6930, "coordinateUncertainty": 500.0},
+                {"catalogNumber": "PLAT_NE_OK", "species_standardized": "Packera plattensis", "determiner_tier": "Tier_1_Gold", "stateProvince": "Nebraska", "county": "Platte", "locality": "Platte River prairie near Columbus", "habitat": "Sandy prairie", "decimalLatitude": 41.4300, "decimalLongitude": -97.3600, "coordinateUncertainty": 300.0},
+                {"catalogNumber": "PLAT_TRAP_MO", "species_standardized": "Packera plattensis", "determiner_tier": "Tier_1_Gold", "stateProvince": "Missouri", "county": "Platte", "locality": "Platte River bluff", "habitat": "Prairie", "decimalLatitude": 39.3700, "decimalLongitude": -94.7800, "coordinateUncertainty": 300.0},
+            ])
+            m_all = evaluate_locus_classicus_topotype_mask(df, workspace_root=ws)
+            self.assertEqual(set(df.loc[m_all, "catalogNumber"]), {"FR_CORE", "HR_CORE", "FAR_BELT", "PREGPS_KERSH", "OBOV_LANC_PA", "PAUC_LAB_NL", "PLAT_NE_OK"})
+            m_fig = evaluate_locus_classicus_topotype_mask(df, workspace_root=ws, allowed_tiers=("Tier_1_Gold", "Tier_1b_Author_Hypothesis", "Tier_2_Silver"))
+            self.assertEqual(set(df.loc[m_fig, "catalogNumber"]), {"FR_CORE", "HR_CORE", "FAR_BELT", "OBOV_LANC_PA", "PAUC_LAB_NL", "PLAT_NE_OK"})
 
     def test_preflight_preservation_retains_colocated_and_ungeoref_topotypes(self) -> None:
-        rows = [
-            {"catalogNumber": f"FR_GEO_{i}", "species_standardized": "Packera dubia", "determiner_tier": "Tier_2_Silver", "stateProvince": "SC", "county": "Kershaw", "locality": "Flat Rock SC 58", "habitat": "Granite flatrock", "decimalLatitude": 34.4770 + 0.001 * i, "decimalLongitude": -80.6580, "is_primary_duplicate": True, "is_rock_outcrop": True}
-            for i in range(4)
-        ] + [
-            {"catalogNumber": f"FR_UNG_{i}", "species_standardized": "Packera dubia", "determiner_tier": "Tier_3_Bronze", "stateProvince": "SC", "county": "Kershaw", "locality": "Flat Rock granite outcrop", "habitat": "", "decimalLatitude": None, "decimalLongitude": None, "recordedBy": f"Coll{i}", "recordNumber": str(100 + i), "is_primary_duplicate": True}
-            for i in range(4)
-        ] + [
-            {"catalogNumber": f"WAKE_GEO_{i}", "species_standardized": "Packera dubia", "determiner_tier": "Tier_2_Silver", "stateProvince": "NC", "county": "Wake", "locality": "Roadside", "habitat": "Sandy slope", "decimalLatitude": 35.7800 + 0.001 * i, "decimalLongitude": -78.6400, "is_primary_duplicate": True}
-            for i in range(4)
-        ] + [
-            {"catalogNumber": f"WAKE_UNG_{i}", "species_standardized": "Packera dubia", "determiner_tier": "Tier_3_Bronze", "stateProvince": "NC", "county": "Wake", "locality": "Roadside", "habitat": "", "decimalLatitude": None, "decimalLongitude": None, "recordedBy": f"WColl{i}", "recordNumber": str(200 + i), "is_primary_duplicate": True}
-            for i in range(4)
-        ]
-        df = pd.DataFrame(rows)
-        pres = resolve_preserved_cohort_catalog_numbers(df, set(), "Packera sp. nov.", workspace_root=PROJECT_ROOT)
-        self.assertIsNotNone(pres)
-        thinned = spatially_balance_and_thin_vouchers(
-            df, spatial_thin_km=15.0, azonal_thin_km=5.0, max_ungeoref_per_county=2,
-            primary_duplicates_only=True, preserve_all_gold=False, preserve_catalog_numbers=pres,
-        )
-        kept = set(thinned["catalogNumber"])
-        for i in range(4):
-            self.assertIn(f"FR_GEO_{i}", kept)
-            self.assertIn(f"FR_UNG_{i}", kept)
-        self.assertEqual(len([c for c in kept if c.startswith("WAKE_GEO_")]), 1)
-        self.assertEqual(len([c for c in kept if c.startswith("WAKE_UNG_")]), 2)
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            _write_sample_locus_classicus_csv(ws)
+            rows = [
+                {"catalogNumber": f"FR_GEO_{i}", "species_standardized": "Packera dubia", "determiner_tier": "Tier_2_Silver", "stateProvince": "SC", "county": "Kershaw", "locality": "Flat Rock SC 58", "habitat": "Granite flatrock", "decimalLatitude": 34.4770 + 0.001 * i, "decimalLongitude": -80.6580, "is_primary_duplicate": True, "is_rock_outcrop": True}
+                for i in range(4)
+            ] + [
+                {"catalogNumber": f"FR_UNG_{i}", "species_standardized": "Packera dubia", "determiner_tier": "Tier_3_Bronze", "stateProvince": "SC", "county": "Kershaw", "locality": "Flat Rock granite outcrop", "habitat": "", "decimalLatitude": None, "decimalLongitude": None, "recordedBy": f"Coll{i}", "recordNumber": str(100 + i), "is_primary_duplicate": True}
+                for i in range(4)
+            ] + [
+                {"catalogNumber": f"WAKE_GEO_{i}", "species_standardized": "Packera dubia", "determiner_tier": "Tier_2_Silver", "stateProvince": "NC", "county": "Wake", "locality": "Roadside", "habitat": "Sandy slope", "decimalLatitude": 35.7800 + 0.001 * i, "decimalLongitude": -78.6400, "is_primary_duplicate": True}
+                for i in range(4)
+            ] + [
+                {"catalogNumber": f"WAKE_UNG_{i}", "species_standardized": "Packera dubia", "determiner_tier": "Tier_3_Bronze", "stateProvince": "NC", "county": "Wake", "locality": "Roadside", "habitat": "", "decimalLatitude": None, "decimalLongitude": None, "recordedBy": f"WColl{i}", "recordNumber": str(200 + i), "is_primary_duplicate": True}
+                for i in range(4)
+            ]
+            df = pd.DataFrame(rows)
+            pres = resolve_preserved_cohort_catalog_numbers(df, set(), "Packera sp. nov.", workspace_root=ws)
+            self.assertIsNotNone(pres)
+            thinned = spatially_balance_and_thin_vouchers(
+                df, spatial_thin_km=15.0, azonal_thin_km=5.0, max_ungeoref_per_county=2,
+                primary_duplicates_only=True, preserve_all_gold=False, preserve_catalog_numbers=pres,
+            )
+            kept = set(thinned["catalogNumber"])
+            for i in range(4):
+                self.assertIn(f"FR_GEO_{i}", kept)
+                self.assertIn(f"FR_UNG_{i}", kept)
+            self.assertEqual(len([c for c in kept if c.startswith("WAKE_GEO_")]), 1)
+            self.assertEqual(len([c for c in kept if c.startswith("WAKE_UNG_")]), 2)
 
     def test_multi_portal_harvest_worker_parity_and_short_circuit(self) -> None:
         results_by_w = {}
         for workers in (1, 4):
             with tempfile.TemporaryDirectory(prefix=f"topo_w{workers}_") as td:
                 ws = Path(td)
-                (ws / "data" / "taxonomy").mkdir(parents=True, exist_ok=True)
-                shutil.copy2(PROJECT_ROOT / "data" / "taxonomy" / "curated_locus_classicus.csv", ws / "data" / "taxonomy" / "curated_locus_classicus.csv")
+                _write_sample_locus_classicus_csv(ws)
                 _write_synthetic_sernec_zip(ws / "data" / "local_private" / "sernec_dwca" / "sernec_sc.zip")
                 db_p = ws / "data" / "plantmatics.sqlite"
                 conn = open_cloned_test_db(db_p)
@@ -261,7 +280,13 @@ class TestLocusClassicusTopotypes(unittest.TestCase):
 
     @unittest.skipIf(not rscript_available(), "Rscript unavailable or fast audit active")
     def test_warm_r_topotype_resolution_and_overlay_highlighting(self) -> None:
-        r_code = r"""
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            _write_sample_locus_classicus_csv(ws)
+            r_code = (
+                f'old_pr <- Sys.getenv("PLANTMATICS_ROOT", unset = ""); Sys.setenv(PLANTMATICS_ROOT = "{ws.as_posix()}"); '
+                'on.exit(if (nzchar(old_pr)) Sys.setenv(PLANTMATICS_ROOT = old_pr) else Sys.unsetenv("PLANTMATICS_ROOT"), add = TRUE)\n'
+            ) + r"""
         if (!exists(".resolve_locus_classicus_topotype_rows", mode = "function")) source("scripts/morphometrics/auth_type_basionym_utils.R")
         if (!exists(".is_locus_classicus_topotype_r", mode = "function")) source("scripts/figures/pub_label_math_utils.R")
         df_r <- data.frame(
@@ -292,12 +317,12 @@ class TestLocusClassicusTopotypes(unittest.TestCase):
         ov_m <- .is_locus_classicus_topotype_r(df_m)
         cat(jsonlite::toJSON(list(sel = df_r$catalogNumber[sel], ov = df_r$catalogNumber[ov], ov_m = df_m$catalogNumber[ov_m]), auto_unbox = FALSE))
         """
-        proc = run_warm_r_cmd(["Rscript", "-e", r_code], stage_key="step04", cwd=PROJECT_ROOT, skip_figures=True)
-        self.assertEqual(proc.returncode, 0, f"Warm-R topotype check failed:\n{proc.stderr}\n{proc.stdout}")
-        res = json.loads(proc.stdout.strip().splitlines()[-1])
-        self.assertEqual(set(res["sel"]), {"FR_CORE", "HR_CORE", "FAR_OUTCROP"})
-        self.assertEqual(set(res["ov"]), {"FR_CORE", "HR_CORE", "FAR_OUTCROP"})
-        self.assertEqual(set(res["ov_m"]), {"OBOV_PA", "PAUC_NL"})
+            proc = run_warm_r_cmd(["Rscript", "-e", r_code], stage_key="step04", cwd=PROJECT_ROOT, skip_figures=True)
+            self.assertEqual(proc.returncode, 0, f"Warm-R topotype check failed:\n{proc.stderr}\n{proc.stdout}")
+            res = json.loads(proc.stdout.strip().splitlines()[-1])
+            self.assertEqual(set(res["sel"]), {"FR_CORE", "HR_CORE", "FAR_OUTCROP"})
+            self.assertEqual(set(res["ov"]), {"FR_CORE", "HR_CORE", "FAR_OUTCROP"})
+            self.assertEqual(set(res["ov_m"]), {"OBOV_PA", "PAUC_NL"})
 
 
 if __name__ == "__main__":

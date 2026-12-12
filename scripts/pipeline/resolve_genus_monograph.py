@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hierarchical Eastern North American Packera monograph orchestrator."""
+"""Hierarchical genus-wide vascular-plant monograph orchestrator."""
 
 from __future__ import annotations
 
@@ -224,9 +224,9 @@ def _build_genus_commands(run_script: Path, g1_eff: str, g2: str, g3: str, args:
     skip_dl = ["--skip-env-download", "--skip-cytology-download", "--skip-nwi-network", "--skip-backbone-download"]
     cmds: List[Tuple[str, str, List[str]]] = []
     if not args.skip_discovery:
-        cmds.append(("Genus_Stage_1_Discovery", g1_eff, ["bash", str(run_script), "--run-id", g1_eff, *(["--skip-harvest"] if args.skip_harvest else []), "--geographic-scope", args.geographic_scope, *gold, *tail, *gpu]))
-    cmds.append(("Genus_Stage_2_Purified", g2, ["bash", str(run_script), "--run-id", g2, "--start-step", "3", "--geographic-scope", args.geographic_scope, "--exclude-misidentified", "--triage-source", g1_eff, *gold, *skip_dl, *tail, *gpu]))
-    cmds.append(("Genus_Stage_3_Gold_Thin", g3, ["bash", str(run_script), "--run-id", g3, "--start-step", "3", "--geographic-scope", args.geographic_scope, "--exclude-misidentified", "--triage-source", f"{g1_eff},{g2}", "--spatial-thin-km", "0", "--gold-only", *skip_dl, *tail]))
+        cmds.append(("Genus_Stage_1_Discovery", g1_eff, [sys.executable, str(run_script), "run-dag", "--run-id", g1_eff, *(["--skip-harvest"] if args.skip_harvest else []), "--geographic-scope", args.geographic_scope, *gold, *tail, *gpu]))
+    cmds.append(("Genus_Stage_2_Purified", g2, [sys.executable, str(run_script), "run-dag", "--run-id", g2, "--start-step", "3", "--geographic-scope", args.geographic_scope, "--exclude-misidentified", "--triage-source", g1_eff, *gold, *skip_dl, *tail, *gpu]))
+    cmds.append(("Genus_Stage_3_Gold_Thin", g3, [sys.executable, str(run_script), "run-dag", "--run-id", g3, "--start-step", "3", "--geographic-scope", args.geographic_scope, "--exclude-misidentified", "--triage-source", f"{g1_eff},{g2}", "--spatial-thin-km", "0", "--gold-only", *skip_dl, *tail]))
     return cmds
 
 def _species_commands(
@@ -310,7 +310,7 @@ def _render_monograph_report(
     return render_monograph_synthesis_report(parent_run_id, args, g1_eff, g2, g3, master_rows)
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="Hierarchical Eastern North American Packera monograph orchestrator.")
+    p = argparse.ArgumentParser(description="Hierarchical genus-wide vascular-plant monograph orchestrator.")
     for flag, dflt in (("--prefix", "eastern_na"), ("--parent-run-id", None), ("--discovery-run-id", None)):
         p.add_argument(flag, default=dflt)
     p.add_argument("--geographic-scope", default="eastern_na", choices=("eastern_na", "north_america", "global"))
@@ -355,7 +355,7 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
     parent_run_id, unique_id = resolve_parent_run_id(ws, prefix=args.prefix, parent_run_id=args.parent_run_id, resume=args.resume)
     g1_eff = (args.discovery_run_id or "").strip() or f"{parent_run_id}/00_genus_wide/01_raw_discovery"
     g2, g3 = f"{parent_run_id}/00_genus_wide/02_purified_genus", f"{parent_run_id}/00_genus_wide/03_gold_thin_audit"
-    run_script = ws / "run_pipeline.sh"
+    run_script = ws / "main.py"
     genus_cmds = _build_genus_commands(run_script, g1_eff, g2, g3, args)
     disc_kw = dict(db_path=args.db, g2_run_id=g2, g1_run_id=g1_eff, geographic_scope=args.geographic_scope,
                    min_vouchers=args.min_vouchers, only_taxa=args.only_taxa, exclude_taxa=args.exclude_taxon)

@@ -20,11 +20,11 @@ from scripts.core.step01_novel_query_utils import (
     load_user_query_vouchers,
 )
 from scripts.core.taxonomy_authority import (
+    evaluate_eastern_na_cohort_filter,
     reconcile_cross_taxon_exsiccatae_with_db,
     select_cascading_outgroup_anchors,
     stratify_duplicates,
 )
-from scripts.data_prep.prune_eastern_cohort import prune_workspace_cohort
 from scripts.tests._sqlite_test_fixtures import open_cloned_test_db
 from scripts.tests.test_cli_run_pipeline_preflight import _run_preflight_inprocess
 
@@ -91,14 +91,28 @@ class TestStep01SynonymsAndPortalLag(unittest.TestCase):
         self.assertGreaterEqual(int((out_dfs[0]["stateProvince"] == "New York").sum()), 2)
 
     def test_curated_overrides_g1_rerouting_and_preflight_exemption(self):
-        overrides = load_curated_voucher_overrides(PROJECT_ROOT)
-        self.assertEqual(overrides["NCU00445952"]["curated_species_standardized"], "Packera schweinitziana")
-        uq = load_user_query_vouchers(PROJECT_ROOT)
-        for cat in ("NCU00470035", "NCU00438250", "NCU00445867", "NCU00445858", "NCU00445611", "NCU00445855"):
-            self.assertIn(cat, uq)
-
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
+            tax_dir = tmp / "data" / "taxonomy"
+            tax_dir.mkdir(parents=True, exist_ok=True)
+            pd.DataFrame([{
+                "catalogNumber": "NCU00445952",
+                "verbatim_portal_taxon": "Packera dubia",
+                "curated_species_standardized": "Packera schweinitziana",
+                "override_reason": "Updated specialist annotation lagging in portal",
+                "evidence_source": "Herbarium annotation slip",
+            }]).to_csv(tax_dir / "curated_voucher_overrides.csv", index=False)
+            pd.DataFrame([
+                {"catalogNumber": cat, "query_label": "Packera sp. nov.", "nearest_reference_taxon_hint": "Packera aurea", "population_id": "POP_A", "notes": "Test query"}
+                for cat in ("NCU00470035", "NCU00438250", "NCU00445867")
+            ]).to_csv(tax_dir / "user_query_vouchers.csv", index=False)
+
+            overrides = load_curated_voucher_overrides(tmp)
+            self.assertEqual(overrides["NCU00445952"]["curated_species_standardized"], "Packera schweinitziana")
+            uq = load_user_query_vouchers(tmp)
+            for cat in ("NCU00470035", "NCU00438250", "NCU00445867"):
+                self.assertIn(cat, uq)
+
             db_path = tmp / "p1_reroute.sqlite"
             conn = open_cloned_test_db(db_path)
             try:
@@ -115,7 +129,7 @@ class TestStep01SynonymsAndPortalLag(unittest.TestCase):
                 {"catalogNumber": "NCU_G1_LAG", "scientificName": "Packera dubia", "species_standardized": "Packera dubia"},
                 {"catalogNumber": "NCU_STAY", "scientificName": "Packera dubia", "species_standardized": "Packera dubia"},
             ])
-            df_out, stats = apply_curated_overrides_and_g1_rerouting(df_in, workspace_root=PROJECT_ROOT, db_path=db_path, focal_taxon="Packera schweinitziana")
+            df_out, stats = apply_curated_overrides_and_g1_rerouting(df_in, workspace_root=tmp, db_path=db_path, focal_taxon="Packera schweinitziana")
             by_cat = df_out.set_index("catalogNumber")
             self.assertEqual((stats["curated_overrides"], stats["g1_rerouted"]), (1, 1))
             self.assertEqual((by_cat.loc["NCU00445952", "species_standardized"], bool(by_cat.loc["NCU00445952", "portal_metadata_lag_flag"]), by_cat.loc["NCU_G1_LAG", "species_standardized"], by_cat.loc["NCU_STAY", "species_standardized"]),
@@ -196,49 +210,31 @@ class TestStep01SynonymsAndPortalLag(unittest.TestCase):
             for omitted in ("--spatial-thin-km", "--max-per-state", "--max-per-region"):
                 self.assertNotIn(omitted, sent)
 
-    def test_cis_mississippi_disjunct_filter_and_prune_eastern_cohort(self):
-        """Verify Cis-Mississippi pruning retains <= -100W disjuncts + types, drops western strays/P. cana, and reconstructs leaf manifest."""
-        with tempfile.TemporaryDirectory() as tmp_d:
-            ws = Path(tmp_d)
-            tables_dir = ws / "data" / "tables"
-            tables_dir.mkdir(parents=True, exist_ok=True)
-            db_p = ws / "data" / "plantmatics.sqlite"
-            conn = open_cloned_test_db(db_p)
-            rows = [
-                ("NCU_DUBIA_NC", "NCU", "Packera dubia", "Cineraria dubia", "North Carolina", 35.9, -79.0, "Tier_1_Gold", ""),
-                ("TEX_DUBIA_ETX", "TEX", "Packera dubia", "Senecio tomentosus", "Texas", 31.2, -95.2, "Tier_2_Silver", ""),
-                ("BRIT_OBOVATA_TX", "BRIT", "Packera obovata", "Packera obovata", "Texas", 30.1, -98.6, "Tier_1_Gold", ""),
-                ("SRSC_OBOVATA_WTX", "SRSC", "Packera obovata", "Packera obovata", "Texas", 30.6, -103.9, "Tier_3_Bronze", ""),
-                ("NY_OBOVATA_TYPE", "NY", "Packera obovata", "Packera obovata", "New Mexico", 35.1, -104.5, "Tier_1_Gold", "Holotype"),
-                ("NCU_PAUP_NC", "NCU", "Packera paupercula", "Packera paupercula", "North Carolina", 36.1, -81.2, "Tier_1_Gold", ""),
-                ("ISC_PAUP_IA", "ISC", "Packera paupercula", "Packera paupercula", "Iowa", 42.9, -91.5, "Tier_2_Silver", ""),
-                ("RM_PAUP_SD", "RM", "Packera paupercula", "Packera paupercula", "South Dakota", 43.8, -103.5, "Tier_2_Silver", ""),
-                ("TEX_PAUP_TX", "TEX", "Packera paupercula", "Packera paupercula", "Texas", 30.4, -98.0, "Tier_3_Bronze", ""),
-                ("UBC_PAUP_BC", "UBC", "Packera paupercula", "Packera paupercula", "British Columbia", 50.2, -120.5, "Tier_2_Silver", ""),
-                ("ILL_CANA_STRAY", "ILL", "Packera cana", "Packera cana", "Illinois", 40.1, -89.2, "Tier_3_Bronze", ""),
-                ("COLO_CANA_1", "COLO", "Packera cana", "Packera cana", "Colorado", 40.0, -105.3, "Tier_1_Gold", ""),
-                ("COLO_CANA_2", "COLO", "Packera cana", "Packera cana", "Wyoming", 43.1, -108.2, "Tier_1_Gold", ""),
-                ("MONT_CANA_3", "MONT", "Packera cana", "Packera cana", "Montana", 46.5, -112.0, "Tier_2_Silver", ""),
-            ]
-            with conn:
-                for cat, inst, sn, sr, st, lat, lon, tier, tstat in rows:
-                    conn.execute("INSERT INTO vouchers (catalogNumber, institutionCode, scientificName, species_raw, species_standardized, stateProvince, decimalLatitude, decimalLongitude, determiner_tier, type_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);", (cat, inst, sn, sr, sn, st, lat, lon, tier, tstat))
-                    conn.execute("INSERT INTO plant_individuals (catalogNumber, plant_individual_id) VALUES (?, 0);", (cat,))
-                    conn.execute("INSERT INTO extracted_leaves (leaf_id, catalogNumber, plant_individual_id, leaf_zone, contour_xy_json) VALUES (?, ?, 0, 'basal', '[]');", (f"{cat}_L1", cat))
-            pd.read_sql_query("SELECT * FROM vouchers;", conn).to_csv(tables_dir / "curated_vouchers.csv", index=False)
-            conn.close()
-
-            res = prune_workspace_cohort(workspace_root=ws, db_path=db_p, vacuum=False, dry_run=False)
-            expected = {"NCU_DUBIA_NC", "TEX_DUBIA_ETX", "BRIT_OBOVATA_TX", "NY_OBOVATA_TYPE", "NCU_PAUP_NC", "ISC_PAUP_IA", "RM_PAUP_SD", "UBC_PAUP_BC"}
-            self.assertEqual((res["keep_catalog_count"], "Packera cana" in res["dropped_species"]), (len(expected), True))
-            with sqlite3.connect(str(db_p)) as chk:
-                self.assertEqual({r[0] for r in chk.execute("SELECT catalogNumber FROM vouchers;").fetchall()}, expected)
-                self.assertEqual({r[0] for r in chk.execute("SELECT catalogNumber FROM extracted_leaves;").fetchall()}, expected)
-            cur_df = pd.read_csv(tables_dir / "curated_vouchers.csv")
-            self.assertEqual(set(cur_df["catalogNumber"]), expected)
-            self.assertEqual(set(pd.read_csv(tables_dir / "extracted_leaf_manifest.csv")["catalogNumber"]), expected)
-            res_strict = prune_workspace_cohort(workspace_root=ws, db_path=db_p, vacuum=False, dry_run=True, western_ss_anchor_cap=0)
-            self.assertEqual(res_strict["keep_catalog_count"], 6)
+    def test_cis_mississippi_disjunct_cohort_filter(self):
+        """Verify Cis-Mississippi filter retains <= -100W disjuncts + types and drops western strays/P. cana."""
+        rows = [
+            ("NCU_DUBIA_NC", "Packera dubia", "North Carolina", 35.9, -79.0, "Tier_1_Gold", ""),
+            ("TEX_DUBIA_ETX", "Packera dubia", "Texas", 31.2, -95.2, "Tier_2_Silver", ""),
+            ("BRIT_OBOVATA_TX", "Packera obovata", "Texas", 30.1, -98.6, "Tier_1_Gold", ""),
+            ("SRSC_OBOVATA_WTX", "Packera obovata", "Texas", 30.6, -103.9, "Tier_3_Bronze", ""),
+            ("NY_OBOVATA_TYPE", "Packera obovata", "New Mexico", 35.1, -104.5, "Tier_1_Gold", "Holotype"),
+            ("NCU_PAUP_NC", "Packera paupercula", "North Carolina", 36.1, -81.2, "Tier_1_Gold", ""),
+            ("ISC_PAUP_IA", "Packera paupercula", "Iowa", 42.9, -91.5, "Tier_2_Silver", ""),
+            ("RM_PAUP_SD", "Packera paupercula", "South Dakota", 43.8, -103.5, "Tier_2_Silver", ""),
+            ("TEX_PAUP_TX", "Packera paupercula", "Texas", 30.4, -98.0, "Tier_3_Bronze", ""),
+            ("UBC_PAUP_BC", "Packera paupercula", "British Columbia", 50.2, -120.5, "Tier_2_Silver", ""),
+            ("ILL_CANA_STRAY", "Packera cana", "Illinois", 40.1, -89.2, "Tier_3_Bronze", ""),
+            ("COLO_CANA_1", "Packera cana", "Colorado", 40.0, -105.3, "Tier_1_Gold", ""),
+            ("COLO_CANA_2", "Packera cana", "Wyoming", 43.1, -108.2, "Tier_1_Gold", ""),
+            ("MONT_CANA_3", "Packera cana", "Montana", 46.5, -112.0, "Tier_2_Silver", ""),
+        ]
+        df = pd.DataFrame(rows, columns=["catalogNumber", "species_standardized", "stateProvince", "decimalLatitude", "decimalLongitude", "determiner_tier", "type_status"])
+        keep_m, stats = evaluate_eastern_na_cohort_filter(df, lambda x: x, western_ss_anchor_cap=30)
+        expected = {"NCU_DUBIA_NC", "TEX_DUBIA_ETX", "BRIT_OBOVATA_TX", "NY_OBOVATA_TYPE", "NCU_PAUP_NC", "ISC_PAUP_IA", "RM_PAUP_SD", "UBC_PAUP_BC"}
+        self.assertEqual(set(df.loc[keep_m, "catalogNumber"]), expected)
+        self.assertIn("Packera cana", stats["dropped_species"])
+        keep_strict, _ = evaluate_eastern_na_cohort_filter(df, lambda x: x, western_ss_anchor_cap=0)
+        self.assertEqual(int(keep_strict.sum()), 6)
 
 
 if __name__ == "__main__":

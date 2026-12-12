@@ -294,7 +294,7 @@ class TestParallelThreadScaling(unittest.TestCase):
 
     def test_python_workers_monograph_dispatch_and_audit_wave_parity(self) -> None:
         from scripts.core.config import resolve_max_workers
-        from scripts.pipeline.resolve_eastern_na_packera import build_parser, main as monograph_main
+        from scripts.pipeline.resolve_genus_monograph import build_parser, main as monograph_main
         from scripts.tests._audit_parallel_utils import classify_test_modules
 
         with mock.patch.dict(os.environ, {"PLANTMATICS_MAX_WORKERS": "58", "PACKERA_MAX_WORKERS": "58"}, clear=False):
@@ -309,7 +309,7 @@ class TestParallelThreadScaling(unittest.TestCase):
         args = build_parser().parse_args(["--dry-run", "-j", "58", "--species-jobs", "2"])
         self.assertEqual((args.threads, args.species_jobs), (58, 2))
         with tempfile.TemporaryDirectory() as tmp:
-            ws = Path(tmp).resolve(); (ws / "run_pipeline.sh").write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+            ws = Path(tmp).resolve(); (ws / "main.py").write_text("raise SystemExit(0)\n", encoding="utf-8")
             db_p = ws / "data" / "plantmatics.sqlite"
             for cli_tail, env_over, exp_t in (
                 (["-j", "58", "--species-jobs", "2"], {}, "29"),
@@ -320,7 +320,7 @@ class TestParallelThreadScaling(unittest.TestCase):
                     calls.append((list(cmd), kw.get("env")))
                     return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="000000\n", stderr="")
                 with mock.patch.dict(os.environ, env_over, clear=False), \
-                     mock.patch("scripts.pipeline.resolve_eastern_na_packera.discover_qualifying_eastern_species", return_value=[("Packera aurea", 20), ("Packera dubia", 20)]), \
+                     mock.patch("scripts.pipeline.resolve_genus_monograph.discover_qualifying_eastern_species", return_value=[("Packera aurea", 20), ("Packera dubia", 20)]), \
                      mock.patch("subprocess.run", side_effect=_rec_run):
                     rc = monograph_main(["--skip-harvest", "--skip-discovery", *cli_tail, "--db", str(db_p)], workspace_root=ws)
                 self.assertEqual(rc, 0)
@@ -433,7 +433,7 @@ class TestParallelThreadScaling(unittest.TestCase):
 
         # Verify 1-vs-4 bit-exact PNG parity for build_readme_assets
         from PIL import Image
-        from scripts.figures.build_readme_assets import build_readme_assets
+        from tools.build_readme_assets import build_readme_assets
         with tempfile.TemporaryDirectory() as td_rm:
             mr = Path(td_rm) / "run"; p_fig = mr / "00_genus_wide" / "02_purified_genus" / "outputs" / "figures"; p_fig.mkdir(parents=True)
             Image.new("RGB", (1800, 900), (20, 60, 110)).save(p_fig / "fig01_cohort_biogeography_and_authority.png")

@@ -82,8 +82,9 @@ def build_six_stage_commands(
     stages: List[Tuple[str, str, List[str]]] = []
     if not skip_discovery:
         cmd1 = [
-            "bash",
+            sys.executable,
             str(run_script),
+            "run-dag",
             "--run-id",
             r1,
             *(["--skip-harvest"] if skip_harvest else []),
@@ -98,8 +99,9 @@ def build_six_stage_commands(
 
     s2_start = ["--start-step", "3"] if (not skip_discovery or bool(discovery_run_id and str(discovery_run_id).strip())) else ["--skip-harvest"]
     cmd2 = [
-        "bash",
+        sys.executable,
         str(run_script),
+        "run-dag",
         "--run-id",
         r2,
         *s2_start,
@@ -121,8 +123,9 @@ def build_six_stage_commands(
     stages.append(("Stage_2_Complex_Triage", r2, cmd2))
 
     cmd3 = [
-        "bash",
+        sys.executable,
         str(run_script),
+        "run-dag",
         "--run-id",
         r3,
         "--start-step",
@@ -143,8 +146,9 @@ def build_six_stage_commands(
     stages.append(("Stage_3_Intraspecific_Clean", r3, cmd3))
 
     cmd4 = [
-        "bash",
+        sys.executable,
         str(run_script),
+        "run-dag",
         "--run-id",
         r4,
         "--start-step",
@@ -167,8 +171,9 @@ def build_six_stage_commands(
     stages.append(("Stage_4_Spatial_Thin_Field_Audit", r4, cmd4))
 
     cmd5 = [
-        "bash",
+        sys.executable,
         str(run_script),
+        "run-dag",
         "--run-id",
         r5,
         "--start-step",
@@ -190,8 +195,9 @@ def build_six_stage_commands(
     stages.append(("Stage_5_Monographer_Gold_Audit", r5, cmd5))
 
     cmd6 = [
-        "bash",
+        sys.executable,
         str(run_script),
+        "run-dag",
         "--run-id",
         r6,
         "--start-step",

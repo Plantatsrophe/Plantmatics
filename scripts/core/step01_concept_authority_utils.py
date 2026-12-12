@@ -49,8 +49,9 @@ _OPEN_QUAL_RE = re.compile(r"(?:\b(?:cf|aff|vel\s+aff)\b\.?|\?|\bs\.?\s*l\.(?!\s
 _HYBRID_REMARK_RE = re.compile(r"\b(?:putative\s+hybrid|hybrid\s+with|hybrid\s+between|intermediate\s+(?:between|toward)|intergrade\s+with|likely\s+hybrid)\b", re.IGNORECASE)
 _KNOWN_HOMOTYPIC_PAIRS: FrozenSet[Tuple[str, str]] = frozenset({("senecio tomentosus", "packera dubia"), ("packera tomentosa", "packera dubia"), ("cineraria dubia", "packera dubia"), ("senecio dubius", "packera dubia")})
 
-def _load_curated_locus_classicus() -> Dict[str, str]:
-    p = Path(__file__).resolve().parents[2] / "data" / "taxonomy" / "curated_locus_classicus.csv"
+def _load_curated_locus_classicus(workspace_root: Optional[Path] = None) -> Dict[str, str]:
+    base = Path(workspace_root) if workspace_root is not None else Path(__file__).resolve().parents[2]
+    p = base / "data" / "taxonomy" / "curated_locus_classicus.csv"
     if not p.is_file():
         return {}
     with p.open(encoding="utf-8", newline="") as fh:
@@ -290,7 +291,7 @@ def apply_concept_and_segregate_recency_caps(df: "pd.DataFrame", db_path: Option
 
 apply_post1980_segregate_recency_caps = apply_concept_and_segregate_recency_caps
 
-def backfill_sqlite_voucher_concepts(db_or_conn: Union[str, Path, sqlite3.Connection], csv_paths: Sequence[Union[str, Path]] = ()) -> Dict[str, int]:
+def backfill_sqlite_voucher_concepts(db_or_conn: Union[str, Path, sqlite3.Connection], csv_paths: Sequence[Union[str, Path]] = (), workspace_root: Optional[Path] = None) -> Dict[str, int]:
     """Idempotently backfill locus_classicus_text, voucher concept columns, and optional CSV snapshots."""
     own_conn = not isinstance(db_or_conn, sqlite3.Connection)
     conn = sqlite3.connect(str(db_or_conn)) if own_conn else db_or_conn
@@ -299,8 +300,9 @@ def backfill_sqlite_voucher_concepts(db_or_conn: Union[str, Path, sqlite3.Connec
         tbls = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table';").fetchall()}
         bb_map: Dict[str, Dict[str, Any]] = {}
         n_lc = n_up = n_csv = 0
+        lc_map = _load_curated_locus_classicus(workspace_root) if workspace_root is not None else CURATED_LOCUS_CLASSICUS_BY_TAXON
         if "taxon_backbone_profiles" in tbls:
-            for sp, lc_txt in CURATED_LOCUS_CLASSICUS_BY_TAXON.items():
+            for sp, lc_txt in lc_map.items():
                 n_lc += max(0, conn.execute("UPDATE taxon_backbone_profiles SET locus_classicus_text = ? WHERE species_standardized = ? AND (locus_classicus_text IS NULL OR TRIM(locus_classicus_text) = '' OR TRIM(locus_classicus_text) = 'Flat Rock, Kershaw County, South Carolina');", (lc_txt, sp)).rowcount)
             bb_map = {str(r["species_standardized"]): dict(r) for r in conn.execute("SELECT * FROM taxon_backbone_profiles;").fetchall() if r["species_standardized"]}
         updated_by_cat: Dict[str, Dict[str, Any]] = {}

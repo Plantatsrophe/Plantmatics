@@ -79,7 +79,7 @@ def _extract_pipeline_run_ids(mock_run: mock.MagicMock, ws: Path) -> List[str]:
         if not call.args or not isinstance(call.args[0], (list, tuple)):
             continue
         parts = [str(x) for x in call.args[0]]
-        if any("run_pipeline.sh" in p for p in parts) and "--run-id" in parts:
+        if any("main.py" in p for p in parts) and "run-dag" in parts and "--run-id" in parts:
             idx = parts.index("--run-id")
             if idx + 1 < len(parts):
                 run_ids.append(normalize_run_id_token(parts[idx + 1], workspace_root=ws))
@@ -87,15 +87,15 @@ def _extract_pipeline_run_ids(mock_run: mock.MagicMock, ws: Path) -> List[str]:
 
 
 class TestEasternNAMonographCLI(unittest.TestCase):
-    """Pure-Python regression suite for Eastern NA Packera monograph orchestration."""
+    """Pure-Python regression suite for genus monograph orchestration."""
 
     def test_parent_run_id_format_uniqueness_and_launcher(self) -> None:
-        from scripts.pipeline.resolve_eastern_na_packera import build_parser, generate_parent_run_id
+        from scripts.pipeline.resolve_genus_monograph import build_parser, generate_parent_run_id
         seen = {generate_parent_run_id("eastern_na") for _ in range(10)}
         self.assertEqual(len(seen), 10)
         for rid in seen:
             self.assertRegex(rid, r"^eastern_na_\d{8}_\d{6}$")
-        self.assertTrue((PROJECT_ROOT / "resolve_eastern_na_packera.sh").is_file())
+        self.assertTrue((PROJECT_ROOT / "main.py").is_file())
         args = build_parser().parse_args(["--dry-run", "--skip-harvest", "-j", "16", "--parent-run-id", "eastern_na_20261114_abcdef"])
         self.assertTrue(args.dry_run and args.skip_harvest); self.assertEqual(args.parent_run_id, "eastern_na_20261114_abcdef")
 
@@ -103,7 +103,8 @@ class TestEasternNAMonographCLI(unittest.TestCase):
         from scripts.core.config import resolve_canonical_run_id
         from scripts.core.db import ensure_pipeline_run, get_db_connection, normalize_run_id_token, query_misidentified_vouchers_from_db
         with tempfile.TemporaryDirectory() as tmp:
-            ws = Path(tmp).resolve(); flat_dir = ws / "runs" / "dubia_03_intraspecific_clean"
+            ws = Path(tmp).resolve()
+            _write_csv(ws / "data" / "taxonomy" / "curated_locus_classicus.csv", ["species_standardized", "topotype_note"], [{"species_standardized": "Packera dubia", "topotype_note": "Anchored to P-MICH Flat Rock holotype and heterotypic NY00232445 control."}]); flat_dir = ws / "runs" / "dubia_03_intraspecific_clean"
             nested_id = "eastern_na_20261114_a7f3c2/Packera_dubia/03_intraspecific_clean"; nested_dir = ws / "runs" / nested_id
             flat_dir.mkdir(parents=True, exist_ok=True); nested_dir.mkdir(parents=True, exist_ok=True)
             self.assertEqual(resolve_canonical_run_id(run_dir=flat_dir, explicit_run_id=None, workspace_root=ws), "dubia_03_intraspecific_clean")
@@ -125,25 +126,26 @@ class TestEasternNAMonographCLI(unittest.TestCase):
                 self.assertEqual(n_runs, 1); self.assertEqual(flagged, {"V_DUB_MISID"}); self.assertNotIn("V_AUR_MISID", flagged)
 
     def test_dry_run_dynamic_discovery_and_zero_disk_writes(self) -> None:
-        from scripts.pipeline.resolve_eastern_na_packera import main as monograph_main
+        from scripts.pipeline.resolve_genus_monograph import main as monograph_main
         from scripts.pipeline.resolve_focal_species_complex import _stage_run_ids, build_six_stage_commands, slugify_taxon
         self.assertTrue(callable(_stage_run_ids)); self.assertEqual(slugify_taxon("Packera anonyma"), "Packera_anonyma")
-        stages = build_six_stage_commands(run_script=PROJECT_ROOT / "run_pipeline.sh", focal_taxon="Packera dubia", prefix="dubia", geographic_scope="eastern_na")
+        stages = build_six_stage_commands(run_script=PROJECT_ROOT / "main.py", focal_taxon="Packera dubia", prefix="dubia", geographic_scope="eastern_na")
         self.assertEqual(len(stages), 6); self.assertTrue(all(["--geographic-scope", "eastern_na"] in [c[i:i + 2] for i in range(len(c) - 1)] for _, _, c in stages))
         self.assertIn(["--triage-source", "dubia_01_eastern_discovery"], [stages[1][2][i:i + 2] for i in range(len(stages[1][2]) - 1)])
         with tempfile.TemporaryDirectory() as tmp:
-            ws = Path(tmp).resolve(); (ws / "run_pipeline.sh").write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+            ws = Path(tmp).resolve()
+            _write_csv(ws / "data" / "taxonomy" / "curated_locus_classicus.csv", ["species_standardized", "topotype_note"], [{"species_standardized": "Packera dubia", "topotype_note": "Anchored to P-MICH Flat Rock holotype and heterotypic NY00232445 control."}]); (ws / "main.py").write_text("#!/usr/bin/env python3\n", encoding="utf-8")
             db_path = _seed_voucher_db(ws / "data" / "plantmatics.sqlite", {"Packera anonyma": 16, "Packera aurea": 16, "Packera obovata": 15, "Packera schweinitziana": 4})
             def _forbid_pipeline(*args, **kwargs):
                 cmd = args[0] if args else []
-                if isinstance(cmd, (list, tuple)) and any("run_pipeline.sh" in str(x) for x in cmd):
-                    raise AssertionError(f"--dry-run must not execute run_pipeline.sh: {cmd}")
+                if isinstance(cmd, (list, tuple)) and "run-dag" in [str(x) for x in cmd]:
+                    raise AssertionError(f"--dry-run must not execute main.py run-dag: {cmd}")
                 return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
             buf = io.StringIO()
             with mock.patch("subprocess.run", side_effect=_forbid_pipeline), contextlib.redirect_stdout(buf):
                 rc = monograph_main(["--dry-run", "--skip-harvest", "-j", "16", "--db", str(db_path)], workspace_root=ws)
             self.assertEqual(rc, 0); self.assertFalse((ws / "runs").exists())
-            stdout = buf.getvalue(); cmd_lines = [ln for ln in stdout.splitlines() if "run_pipeline.sh" in ln and "--run-id" in ln]
+            stdout = buf.getvalue(); cmd_lines = [ln for ln in stdout.splitlines() if "run-dag" in ln and "--run-id" in ln]
             self.assertEqual(len(cmd_lines), 19); self.assertTrue(all("--geographic-scope eastern_na" in ln for ln in cmd_lines))
             for stage in ("00_genus_wide/01_raw_discovery", "00_genus_wide/02_purified_genus", "00_genus_wide/03_gold_thin_audit"):
                 self.assertIn(stage, stdout)
@@ -155,9 +157,10 @@ class TestEasternNAMonographCLI(unittest.TestCase):
             self.assertTrue(any("--skip-discovery" in ln for ln in cmd_lines) or all("01_eastern_discovery" not in ln for ln in cmd_lines))
 
     def test_resume_force_and_summarize_only_synthesis(self) -> None:
-        from scripts.pipeline.resolve_eastern_na_packera import main as monograph_main
+        from scripts.pipeline.resolve_genus_monograph import main as monograph_main
         with tempfile.TemporaryDirectory() as tmp:
-            ws = Path(tmp).resolve(); (ws / "run_pipeline.sh").write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+            ws = Path(tmp).resolve()
+            _write_csv(ws / "data" / "taxonomy" / "curated_locus_classicus.csv", ["species_standardized", "topotype_note"], [{"species_standardized": "Packera dubia", "topotype_note": "Anchored to P-MICH Flat Rock holotype and heterotypic NY00232445 control."}]); (ws / "main.py").write_text("#!/usr/bin/env python3\n", encoding="utf-8")
             db_path = _seed_voucher_db(ws / "data" / "plantmatics.sqlite", {"Packera dubia": 16, "Packera aurea": 16, "Packera schweinitziana": 4})
             parent_id = "eastern_na_20261114_a7f3c2"; runs_dir = ws / "runs"; parent_dir = runs_dir / parent_id; parent_dir.mkdir(parents=True, exist_ok=True); (runs_dir / "latest_eastern_na").symlink_to(parent_id)
             genus_rows = [{"catalogNumber": f"NCU_{ep}_{idx:03d}", "plant_individual_id": 1, "species_standardized": sp, "taxonomic_treatment_subtype": "Confirmed_Species", "gmm_cluster": str(cid)}
@@ -210,9 +213,10 @@ class TestEasternNAMonographCLI(unittest.TestCase):
                 self.assertNotIn("\u2013", md_t); self.assertNotIn("\u2014", md_t)
 
     def test_master_row_focal_only_misid_and_population_verdict_floor(self) -> None:
-        from scripts.pipeline.resolve_eastern_na_packera import _build_master_row
+        from scripts.pipeline.resolve_genus_monograph import _build_master_row
         with tempfile.TemporaryDirectory() as tmp:
             ws = Path(tmp).resolve()
+            _write_csv(ws / "data" / "taxonomy" / "curated_locus_classicus.csv", ["species_standardized", "topotype_note"], [{"species_standardized": "Packera dubia", "topotype_note": "Anchored to P-MICH Flat Rock holotype and heterotypic NY00232445 control."}])
             db_path = _seed_voucher_db(ws / "data" / "plantmatics.sqlite", {"Packera millefolium": 20})
             pid, g1, g2 = "eastern_na_test", "eastern_na_test/00_genus_wide/01_raw_discovery", "eastern_na_test/00_genus_wide/02_purified_genus"
             _seed_stage_outputs(ws, db_path, g1, [{"catalogNumber": f"M_{i}", "plant_individual_id": 0, "species_standardized": "Packera millefolium", "taxonomic_treatment_subtype": "Confirmed_Species", "gmm_cluster": "1"} for i in range(10)])
@@ -228,17 +232,8 @@ class TestEasternNAMonographCLI(unittest.TestCase):
 
     def test_focal_taxon_eastern_gate_and_triage_source_auto_neighbors(self) -> None:
         import pandas as pd
-        from scripts.core.db import get_db_connection, upsert_vouchers_records
-        sh_dir = PROJECT_ROOT / "scripts" / "pipeline" / "sh"
-        sh_parts = [p for p in (sh_dir / "pipe_preflight_cohort_b.sh", sh_dir / "pipe_preflight_cohort_a.sh") if p.is_file()]
-        if sh_parts:
-            fn_body = "\n".join(
-                re.sub(r"(?m)^\s*(?:source|\.)\s+.*pipe_preflight_cohort_[ab]\.sh.*\n?", "", p.read_text(encoding="utf-8"))
-                for p in sh_parts
-            )
-        else:
-            sh_src = (PROJECT_ROOT / "run_pipeline.sh").read_text(encoding="utf-8")
-            fn_body = sh_src[sh_src.index("run_preflight_subset_filter() {"):sh_src.index("\nrun_preflight_subset_filter\n")]
+        from scripts.core.db import upsert_vouchers_records
+        from scripts.tests.test_cli_run_pipeline_preflight import _run_preflight_inprocess
         with tempfile.TemporaryDirectory() as tmp:
             root_data, runs_root = Path(tmp).resolve() / "root_data", Path(tmp).resolve() / "runs"
             run_dir = runs_root / "paupercula_02_complex_triage"; (tables_dir := run_dir / "data" / "tables").mkdir(parents=True, exist_ok=True); (root_data / "cropped_patches" / "capitula").mkdir(parents=True, exist_ok=True)
@@ -251,9 +246,11 @@ class TestEasternNAMonographCLI(unittest.TestCase):
             for rid, neigh in (("run_A", "Packera anonyma"), ("decoy_west", "Packera obovata")):
                 _write_csv(runs_root / rid / "outputs" / "reports" / "empirical_taxon_complexes.csv", ["species_standardized", "consensus_complex_id"], [{"species_standardized": "Packera paupercula", "consensus_complex_id": 1}, {"species_standardized": neigh, "consensus_complex_id": 1}])
             (runs_root / "latest").symlink_to("decoy_west")
-            env = {k: v for k, v in os.environ.items() if k not in ("PLANTMATICS_DB_PATH", "PLANTMATICS_DEMO_MODE", "PACKERA_DB_PATH", "PACKERA_DEMO_MODE")}
-            env.update({"PROJECT_ROOT": str(PROJECT_ROOT), "RUN_DIR": str(run_dir), "PYTHON_MAIN": sys.executable, "GEOGRAPHIC_SCOPE": "eastern_na", "INCLUDE_WESTERN": "false", "FOCAL_TAXON": "Packera paupercula", "AUTO_NEIGHBORS": "true", "TRIAGE_SOURCE": "run_A", "REUSE_CANONICAL_DATA": "true", "SEED_DATA_DIR": str(root_data)})
-            res = subprocess.run(["bash", "-c", f"set -euo pipefail\n{fn_body}\nrun_preflight_subset_filter\n".replace('"${PROJECT_ROOT}/data"', f'"{root_data}"')], cwd=str(PROJECT_ROOT), capture_output=True, text=True, env=env, check=True)
+            res = _run_preflight_inprocess(
+                run_dir, root_data,
+                {"GEOGRAPHIC_SCOPE": "eastern_na", "INCLUDE_WESTERN": "false", "FOCAL_TAXON": "Packera paupercula", "AUTO_NEIGHBORS": "true", "TRIAGE_SOURCE": "run_A", "REUSE_CANONICAL_DATA": "true", "SEED_DATA_DIR": str(root_data)},
+            )
+            self.assertEqual(res.returncode, 0, f"Preflight failed:\n{res.stdout}\n{res.stderr}")
             self.assertIn("Restored 3 vouchers", res.stdout); self.assertIn("[Preflight: Cis-Mississippi Eastern NA Scope]", res.stdout)
             self.assertEqual(set(pd.read_csv(tables_dir / "curated_vouchers.csv")["catalogNumber"]), {"PAUP_NC1", "PAUP_NC2", "PAUP_TYPE", "ANON_NC1"}); self.assertNotIn("Packera obovata", res.stdout)
 
@@ -261,6 +258,7 @@ class TestEasternNAMonographCLI(unittest.TestCase):
         from scripts.pipeline.resolve_focal_species_complex import compile_complex_resolution_summary
         with tempfile.TemporaryDirectory() as tmp:
             ws = Path(tmp).resolve()
+            _write_csv(ws / "data" / "taxonomy" / "curated_locus_classicus.csv", ["species_standardized", "topotype_note"], [{"species_standardized": "Packera dubia", "topotype_note": "Anchored to P-MICH Flat Rock holotype and heterotypic NY00232445 control."}])
             for st in ("dubia_01_eastern_discovery", "dubia_02_complex_triage", "dubia_03_intraspecific_clean", "dubia_04_gold_thin_audit"):
                 st_dir = ws / "runs" / st
                 if st == "dubia_02_complex_triage":
@@ -309,7 +307,7 @@ class TestEasternNAMonographCLI(unittest.TestCase):
             self.assertTrue(hasattr(rfsc, sym) and callable(getattr(rfsc, sym)), f"Missing callable re-export: {sym}")
         self.assertEqual(rfsc.default_prefix_for_taxon("Packera dubia"), "dubia")
         stages = rfsc.build_six_stage_commands(
-            run_script=PROJECT_ROOT / "run_pipeline.sh",
+            run_script=PROJECT_ROOT / "main.py",
             focal_taxon="Packera dubia",
             prefix="dubia",
             geographic_scope="eastern_na",
@@ -330,7 +328,8 @@ class TestEasternNAMonographCLI(unittest.TestCase):
     def test_focal_parent_run_directory_six_stages_and_resume_manifest(self) -> None:
         from scripts.pipeline import resolve_focal_species_complex as rfsc
         with tempfile.TemporaryDirectory() as tmp:
-            ws = Path(tmp).resolve(); (ws / "run_pipeline.sh").write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+            ws = Path(tmp).resolve()
+            _write_csv(ws / "data" / "taxonomy" / "curated_locus_classicus.csv", ["species_standardized", "topotype_note"], [{"species_standardized": "Packera dubia", "topotype_note": "Anchored to P-MICH Flat Rock holotype and heterotypic NY00232445 control."}]); (ws / "main.py").write_text("#!/usr/bin/env python3\n", encoding="utf-8")
             db_path = _seed_voucher_db(ws / "data" / "plantmatics.sqlite", {"Packera dubia": 10})
             pid = rfsc.generate_focal_parent_run_id("dubia")
             self.assertRegex(pid, r"^dubia_\d{8}_\d{6}$")
@@ -345,9 +344,10 @@ class TestEasternNAMonographCLI(unittest.TestCase):
             self.assertTrue((pdir / "Packera_dubia_Stage_Comparison.csv").is_file() and (pdir / "Packera_dubia_Complex_Resolution_Report.md").is_file() and (pdir / "focal_complex_run_manifest.json").is_file())
 
     def test_master_row_focal_gdi_isolation_and_abstention(self) -> None:
-        from scripts.pipeline.resolve_eastern_na_packera import _build_master_row
+        from scripts.pipeline.resolve_genus_monograph import _build_master_row
         with tempfile.TemporaryDirectory() as tmp:
-            ws = Path(tmp).resolve(); db_path = _seed_voucher_db(ws / "data" / "plantmatics.sqlite", {"Packera schweinitziana": 2, "Packera aurea": 2})
+            ws = Path(tmp).resolve()
+            _write_csv(ws / "data" / "taxonomy" / "curated_locus_classicus.csv", ["species_standardized", "topotype_note"], [{"species_standardized": "Packera dubia", "topotype_note": "Anchored to P-MICH Flat Rock holotype and heterotypic NY00232445 control."}]); db_path = _seed_voucher_db(ws / "data" / "plantmatics.sqlite", {"Packera schweinitziana": 2, "Packera aurea": 2})
             pid = "eastern_na_20261202_000001"; g1 = f"{pid}/00_genus_wide/01_raw_discovery"; g2 = f"{pid}/00_genus_wide/02_purified_genus"
             _seed_stage_outputs(ws, db_path, g1, [{"catalogNumber": "D1", "plant_individual_id": 1, "species_standardized": "Packera dubia", "taxonomic_treatment_subtype": "Confirmed_Species"}])
             _write_csv(ws / "runs" / g1 / "outputs/genomics/coalescent_gdi_delimitation.csv", ["taxon", "coalescent_gdi", "gdi_source"], [{"taxon": "Packera dubia", "coalescent_gdi": "0.5305", "gdi_source": "nextrad_msc"}])

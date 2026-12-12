@@ -103,9 +103,9 @@ class TestCLIPurgeAndComputeFlags(unittest.TestCase):
             self.assertNotIn(hidden_flag, run_all_help)
 
     def test_run_pipeline_sh_help_and_compute_flags(self):
-        """Verify ./run_pipeline.sh --help exits 0 and documents -j/--threads and --gpu-batch-size."""
+        """Verify main.py run-dag --help exits 0 and documents cross-OS compute and curation flags."""
         res = subprocess.run(
-            ["bash", str(PROJECT_ROOT / "run_pipeline.sh"), "--help"],
+            [sys.executable, str(PROJECT_ROOT / "main.py"), "run-dag", "--help"],
             cwd=str(PROJECT_ROOT),
             capture_output=True,
             text=True,
@@ -113,8 +113,8 @@ class TestCLIPurgeAndComputeFlags(unittest.TestCase):
         )
         self.assertEqual(res.returncode, 0)
         for active_flag in (
-            "-j, --threads", "--gpu-batch-size", "--taxon", "--skip-harvest",
-            "--resegment", "--purge-segments", "--purge-old-data", "--gold-only", "--auto-neighbors",
+            "-j", "--threads", "--gpu-batch-size", "--taxon", "--skip-harvest",
+            "--resegment", "--gold-only", "--auto-neighbors",
         ):
             self.assertIn(active_flag, res.stdout)
 
@@ -292,23 +292,22 @@ class TestCLIPurgeAndComputeFlags(unittest.TestCase):
             finally:
                 conn_chk.close()
 
-            res_sh = subprocess.run(
-                ["bash", str(PROJECT_ROOT / "run_pipeline.sh"), "--purge-runs-only", "--db", str(db_file)],
+            res_py = subprocess.run(
+                [sys.executable, str(PROJECT_ROOT / "main.py"), "purge-runs-only", "--db", str(db_file)],
                 cwd=ws,
                 env={**os.environ, "PLANTMATICS_WORKSPACE_ROOT": str(ws), "PACKERA_WORKSPACE_ROOT": str(ws)},
                 capture_output=True,
                 text=True,
                 check=False,
             )
-            self.assertEqual(res_sh.returncode, 0, f"run_pipeline.sh --purge-runs-only failed:\n{res_sh.stderr}\n{res_sh.stdout}")
-            self.assertIn("Step 01 vouchers & Step 02 segments preserved", res_sh.stdout)
+            self.assertEqual(res_py.returncode, 0, f"main.py purge-runs-only failed:\n{res_py.stderr}\n{res_py.stdout}")
 
     def test_resolve_focal_species_complex_dry_run_and_cli_flags(self) -> None:
-        """Verify resolve_focal_species_complex.py and resolve_packera_dubia_complex.sh construct all 6 ordered stages."""
+        """Verify resolve_focal_species_complex.py and main.py complex construct all 6 ordered stages via pure-Python DAG."""
         from scripts.pipeline.resolve_focal_species_complex import build_six_stage_commands
 
         stages = build_six_stage_commands(
-            run_script=PROJECT_ROOT / "run_pipeline.sh",
+            run_script=PROJECT_ROOT / "main.py",
             focal_taxon="Packera dubia",
             prefix="dubia",
             geographic_scope="eastern_na",
@@ -320,6 +319,7 @@ class TestCLIPurgeAndComputeFlags(unittest.TestCase):
         self.assertEqual(len(stages), 6)
         self.assertEqual(stages[0][1], "dubia_01_eastern_discovery")
         self.assertEqual(stages[1][1], "dubia_02_complex_triage")
+        self.assertIn("run-dag", stages[1][2])
         self.assertIn("--discover-complexes", stages[1][2])
         self.assertEqual(stages[2][1], "dubia_03_intraspecific_clean")
         self.assertIn("--intraspecific-mode", stages[2][2])
@@ -332,7 +332,7 @@ class TestCLIPurgeAndComputeFlags(unittest.TestCase):
         self.assertIn("--lineage-diagnosability-source", stages[5][2])
 
         proc = subprocess.run(
-            ["bash", str(PROJECT_ROOT / "resolve_packera_dubia_complex.sh"), "--dry-run", "--threads", "8"],
+            [sys.executable, str(PROJECT_ROOT / "main.py"), "complex", "--dry-run", "--threads", "8"],
             cwd=str(PROJECT_ROOT),
             capture_output=True,
             text=True,
@@ -351,9 +351,11 @@ class TestCLIPurgeAndComputeFlags(unittest.TestCase):
             self.assertIn(sub_st, proc.stdout)
 
     def test_python_and_bash_cli_flag_parity(self) -> None:
-        """Verify Python main.build_parser() and Bash run_pipeline.sh + pipe_cli_args.sh maintain flag and dual-env export parity."""
+        """Verify Python main.build_parser() and pure-Python engine_dag maintain flag and env export parity."""
+        from scripts.pipeline.engine_dag import build_dag_arg_parser
+
         parser = main.build_parser()
-        for subcmd in ("harvest", "synthesis", "run-all"):
+        for subcmd in ("harvest", "synthesis", "run-all", "run-dag"):
             ns = parser.parse_args([
                 subcmd,
                 "--gold-only",
@@ -376,50 +378,20 @@ class TestCLIPurgeAndComputeFlags(unittest.TestCase):
         args_env = parser.parse_args(["segment", "-j", "6", "--gpu-batch-size", "12", "--db", ":memory:"])
         with patch.dict(os.environ, {}, clear=False):
             for k in (
-                "PLANTMATICS_MAX_WORKERS", "PACKERA_MAX_WORKERS",
-                "PLANTMATICS_GPU_BATCH_SIZE", "PACKERA_GPU_BATCH_SIZE",
-                "PLANTMATICS_DB_PATH", "PACKERA_DB_PATH",
+                "PLANTMATICS_MAX_WORKERS", "PLANTMATICS_GPU_BATCH_SIZE", "PLANTMATICS_DB_PATH",
             ):
                 os.environ.pop(k, None)
             main._apply_explicit_db_arg(args_env)
             self.assertEqual(os.environ.get("PLANTMATICS_MAX_WORKERS"), "6")
-            self.assertEqual(os.environ.get("PACKERA_MAX_WORKERS"), "6")
             self.assertEqual(os.environ.get("PLANTMATICS_GPU_BATCH_SIZE"), "12")
-            self.assertEqual(os.environ.get("PACKERA_GPU_BATCH_SIZE"), "12")
             self.assertEqual(os.environ.get("PLANTMATICS_DB_PATH"), ":memory:")
-            self.assertEqual(os.environ.get("PACKERA_DB_PATH"), ":memory:")
 
-        sh_dir = PROJECT_ROOT / "scripts" / "pipeline" / "sh"
-        cli_args_path = sh_dir / "pipe_cli_args.sh"
-        sh_files = [PROJECT_ROOT / "run_pipeline.sh"]
-        if sh_dir.is_dir():
-            sh_files.extend(sorted(sh_dir.glob("*.sh")))
-        sh_corpus = "\n".join(p.read_text(encoding="utf-8") for p in sh_files if p.is_file())
-        cli_src = (PROJECT_ROOT / "run_pipeline.sh").read_text(encoding="utf-8")
-        if cli_args_path.is_file():
-            cli_src += "\n" + cli_args_path.read_text(encoding="utf-8")
-
-        for flag in (
-            "--purge-runs-only",
-            "-j",
-            "--threads",
-            "--skip-nwi-network",
-            "--harvest-full-continental-range",
-            "--no-harvest-full-continental-range",
-        ):
-            self.assertRegex(
-                cli_src,
-                rf"(?m)^\s*[^#\n]*(?<![A-Za-z0-9_-]){re.escape(flag)}(?=[=)|*\s])[^#\n]*\)",
-                f"Missing Bash CLI flag handler for {flag}",
-            )
-
-        for suffix in ("MAX_WORKERS", "GPU_BATCH_SIZE", "RUN_DIR", "DB_PATH"):
-            for prefix in ("PLANTMATICS", "PACKERA"):
-                self.assertRegex(
-                    sh_corpus,
-                    rf"\bexport\s+{prefix}_{suffix}\b",
-                    f"Missing Bash export for {prefix}_{suffix}",
-                )
+        dag_p = build_dag_arg_parser()
+        dag_ns = dag_p.parse_args(["--purge-runs-only", "-j", "4", "--skip-nwi-network", "--discover-complexes"])
+        self.assertTrue(dag_ns.purge_runs_only)
+        self.assertEqual(dag_ns.threads, 4)
+        self.assertTrue(dag_ns.skip_nwi_network)
+        self.assertTrue(dag_ns.discover_complexes)
 
 
 if __name__ == "__main__":

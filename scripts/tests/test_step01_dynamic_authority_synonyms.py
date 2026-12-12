@@ -258,11 +258,13 @@ class TestDynamicAuthorityConceptsAndBackbone(unittest.TestCase):
                 upsert_vouchers_records(c2, [{"catalogNumber": "NY00232445", "institutionCode": "NY", "scientificName": "Packera dubia", "species_raw": "Senecio alabamensis Britton", "species_standardized": "Packera dubia", "type_status": "Holotype", "determiner_tier": "Tier_1_Gold"}])
                 c2.execute("UPDATE vouchers SET concept_synonymy_status = '', typified_basionym = '' WHERE catalogNumber = 'NY00232445';")
                 c2.commit()
+                (ws / "data" / "taxonomy").mkdir(parents=True, exist_ok=True)
+                pd.DataFrame([{"species_standardized": "Packera dubia", "locus_classicus_text": "Flat Rock and Hanging Rock granite belt, Kershaw and Lancaster Counties, South Carolina"}]).to_csv(ws / "data" / "taxonomy" / "curated_locus_classicus.csv", index=False)
                 bf_csv = ws / "bf.csv"
                 pd.DataFrame([{"catalogNumber": "NY00232445", "typified_basionym": "", "concept_synonymy_status": "", "determiner_tier": "Tier_1_Gold"}]).to_csv(bf_csv, index=False)
-                bf = backfill_sqlite_voucher_concepts(c2, [bf_csv])
+                bf = backfill_sqlite_voucher_concepts(c2, [bf_csv], workspace_root=ws)
                 self.assertEqual((bf["vouchers_updated"], bf["locus_classicus_updated"], bf["csvs_updated"]), (1, 1, 1))
-                self.assertEqual(backfill_sqlite_voucher_concepts(c2, [bf_csv])["vouchers_updated"], 0)
+                self.assertEqual(backfill_sqlite_voucher_concepts(c2, [bf_csv], workspace_root=ws)["vouchers_updated"], 0)
             finally:
                 c2.close()
 

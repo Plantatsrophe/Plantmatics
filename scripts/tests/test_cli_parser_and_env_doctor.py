@@ -421,7 +421,7 @@ class TestCLIParserAndEnvDoctor(unittest.TestCase):
     def test_logger_no_double_propagation_and_r_manifest_sync(self):
         from scripts.core.logger import setup_logging
         self.assertFalse(setup_logging(name="plantmatics.test.noprop").propagate)
-        r_inst = (PROJECT_ROOT / "install_r_packages.R").read_text(encoding="utf-8")
+        r_inst = (PROJECT_ROOT / "tools" / "install_r_packages.R").read_text(encoding="utf-8")
         doc_src = (PROJECT_ROOT / "scripts" / "pipeline" / "cli_env_doctor.py").read_text(encoding="utf-8")
         for pkg in ("Momocs", "mclust", "FNN", "ggrepel", "ragg", "RSpectra", "fastmatch", "triangulaR"):
             self.assertIn(f'"{pkg}"', doc_src); self.assertIn(pkg, r_inst)

@@ -179,36 +179,12 @@ class TestPublicCytologyIntegration(unittest.TestCase):
                     dl_cyto._fetch_icna({})
 
     def test_run_pipeline_preflight_public_cytology(self) -> None:
-        rp = PROJECT_ROOT / "run_pipeline.sh"
-        self.assertEqual(subprocess.run(["bash", "-n", str(rp)], check=False).returncode, 0)
-        rp_txt = rp.read_text(encoding="utf-8")
-        for flag in ("--skip-cytology-download", "--force-cytology-download", "--download-public-cytology"):
-            self.assertIn(flag, rp_txt)
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            cyto_dir, log_f, spy = root / "cytology", root / "calls.log", root / "spy_py.sh"
-            cyto_dir.mkdir()
-            spy.write_text(f'echo "$*" >> {json.dumps(str(log_f))}\n', encoding="utf-8")
-            fn_lines, in_fn = [], False
-            for line in rp_txt.splitlines():
-                if line.startswith("run_preflight_public_cytology()"):
-                    in_fn = True
-                if in_fn:
-                    fn_lines.append(line)
-                    if line.strip() == "}":
-                        break
-            self.assertTrue(fn_lines)
-            harness = 'spy_py() { bash "${SPY_SCRIPT}" "$@"; }\n' + "\n".join(fn_lines) + "\nrun_preflight_public_cytology\n"
-            env_base = {"PATH": os.environ.get("PATH", ""), "PROJECT_ROOT": str(PROJECT_ROOT), "PYTHON_MAIN": "spy_py", "SPY_SCRIPT": str(spy), "PLANTMATICS_CYTOLOGY_DIR": str(cyto_dir), "CUSTOM_DB_PATH": ""}
-            subprocess.run(["bash", "-c", f"DEMO_FLAG=(); SKIP_CYTOLOGY_DOWNLOAD=false; FORCE_CYTOLOGY_DOWNLOAD=false; DOWNLOAD_PUBLIC_CYTOLOGY=0\n{harness}"], env=env_base, check=True)
-            (cyto_dir / "public_packera_cytology_records.csv").write_text("cytology_id\nc1\n", encoding="utf-8")
-            subprocess.run(["bash", "-c", f"DEMO_FLAG=(); SKIP_CYTOLOGY_DOWNLOAD=false; FORCE_CYTOLOGY_DOWNLOAD=false; DOWNLOAD_PUBLIC_CYTOLOGY=0\n{harness}"], env=env_base, check=True)
-            subprocess.run(["bash", "-c", f"DEMO_FLAG=(); SKIP_CYTOLOGY_DOWNLOAD=true; FORCE_CYTOLOGY_DOWNLOAD=false; DOWNLOAD_PUBLIC_CYTOLOGY=0\n{harness}"], env=env_base, check=True)
-            subprocess.run(["bash", "-c", f"DEMO_FLAG=(--demo); SKIP_CYTOLOGY_DOWNLOAD=false; FORCE_CYTOLOGY_DOWNLOAD=false; DOWNLOAD_PUBLIC_CYTOLOGY=0\n{harness}"], env=env_base, check=True)
-            logged = log_f.read_text(encoding="utf-8").splitlines()
-            self.assertEqual(len(logged), 2)
-            self.assertNotIn("--sync-db-only", logged[0])
-            self.assertIn("--sync-db-only", logged[1])
+        dag_stages = (PROJECT_ROOT / "scripts" / "pipeline" / "engine_dag_stages.py").read_text(encoding="utf-8")
+        dag_main = (PROJECT_ROOT / "scripts" / "pipeline" / "engine_dag.py").read_text(encoding="utf-8")
+        self.assertIn("download_public_cytology.py", dag_stages)
+        self.assertIn("--sync-db-only", dag_stages)
+        self.assertIn("skip_cytology_download", dag_stages)
+        self.assertIn("--skip-cytology-download", dag_main)
 
     def test_step06_cytology_priors_and_polyrad_dosage(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -121,13 +121,12 @@ FORBIDDEN_OBSOLETE_SAM2_AND_PRUNED_HELPER_TOKENS: Tuple[str, ...] = (
 RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     # Hygiene infrastructure
     ("scripts/tests/_hygiene_specs.py", 425), ("scripts/tests/test_code_hygiene.py", 470),
-    ("scripts/tests/run_audit.py", 220), ("resolve_packera_dubia_complex.sh", 60),
-    ("resolve_eastern_na_packera.sh", 60),
+    ("scripts/tests/run_audit.py", 220),
     # Step 01 core facades, modular helpers, & split test suites
     ("scripts/core/harvester.py", 450), ("scripts/core/taxonomy_authority.py", 260),
     ("scripts/core/usda_plants_ranges.py", 360), ("scripts/core/epa_ecoregions.py", 390),
     ("scripts/core/coord_hygiene_utils.py", 260), ("scripts/core/step01_biogeography_utils.py", 300),
-    ("scripts/core/step01_concept_authority_utils.py", 380), ("scripts/core/step01_novel_query_utils.py", 450), ("scripts/core/step01_sernec_dwca_intake.py", 460), ("scripts/core/step01_locus_classicus_topotypes.py", 360), ("scripts/data_prep/prune_eastern_cohort.py", 500),
+    ("scripts/core/step01_concept_authority_utils.py", 380), ("scripts/core/step01_novel_query_utils.py", 450), ("scripts/core/step01_sernec_dwca_intake.py", 460), ("scripts/core/step01_locus_classicus_topotypes.py", 360),
     ("scripts/data_prep/sqlite_curation_audit_utils.py", 240), ("scripts/data_prep/sqlite_curation_merge_utils.py", 285), ("scripts/data_prep/curate_and_harden_sqlite_db.py", 450),
     ("scripts/core/step01_harvester_filters.py", 260), ("scripts/core/step01_harvester_synonyms.py", 400),
     ("scripts/core/step01_harvester_taxon_std.py", 380), ("scripts/core/step01_harvester_prescreen.py", 220),
@@ -148,11 +147,11 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/tests/test_step01_dynamic_authority_synonyms.py", 450), ("scripts/tests/test_step01_genus_wide_harvest.py", 450),
     ("scripts/tests/test_step01_authority_conflict_types.py", 450),
     ("scripts/tests/test_step01_usda_county_ranges.py", 450),
-    ("scripts/tests/test_step01_synonyms_and_portal_lag.py", 450), ("scripts/tests/test_step01_locus_classicus_topotypes.py", 310),
+    ("scripts/tests/test_step01_synonyms_and_portal_lag.py", 450), ("scripts/tests/test_step01_locus_classicus_topotypes.py", 340),
     ("scripts/core/__init__.py", 40), ("scripts/core/artifact_manager.py", 250), ("scripts/core/io_utils.py", 310),
     ("scripts/core/logger.py", 80), ("scripts/core/step01_herbarium_sheet_gate.py", 200),
     ("scripts/core/step01_media_qc_cache.py", 470), ("scripts/data_prep/01_voucher_harvester.py", 390),
-    ("scripts/pipeline/01_voucher_harvester.py", 80), ("scripts/tests/test_step01_media_throughput.py", 440),
+    ("scripts/tests/test_step01_media_throughput.py", 440),
     ("scripts/tests/test_pipeline_config.py", 240),
     # Step 02 vision facades, modular helpers, & tests
     ("scripts/vision/organ_crown_metrics.py", 180),
@@ -267,7 +266,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/pipeline/step07_focal_parent_run.py", 260), ("scripts/pipeline/step07_focal_report_writer.py", 340),
     ("scripts/analysis/step07_lineage_diagnosability.R", 375), ("scripts/analysis/step07_diagnosability_key_utils.R", 495),
     ("scripts/analysis/step07_dual_stream_gate_utils.R", 435),
-    ("scripts/analysis/step07_morph_diagnosability_utils.R", 290), ("scripts/pipeline/resolve_eastern_na_packera.py", 500),
+    ("scripts/analysis/step07_morph_diagnosability_utils.R", 290), ("scripts/pipeline/resolve_genus_monograph.py", 500),
     ("scripts/figures/step07_diagnosability_figures.R", 475), ("scripts/figures/step07_diagnosability_single_fig.R", 260),
     ("scripts/figures/step07a_montage_utils.R", 260), ("scripts/figures/step07c_curation_figures.R", 190),
     ("scripts/figures/monograph_eastern_na_synthesis_fig.py", 375), ("scripts/pipeline/step07_monograph_verdict_utils.py", 140), ("scripts/tests/test_eastern_na_monograph_cli.py", 495),
@@ -292,7 +291,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/figures/basemap_canonical_na.R", 260), ("scripts/figures/pub_label_math_utils.R", 240), ("scripts/figures/pub_basemap_py.py", 280), ("scripts/figures/taxon_palette_py.py", 120), ("scripts/figures/taxon_palette_r.R", 150),
     ("scripts/figures/step04b_gmm_cda_panels.R", 295), ("scripts/figures/step05a_overlap_polar_utils.R", 210), ("scripts/figures/step05c_boyce_inset_utils.R", 180),
     ("scripts/figures/step06_tree_tanglegram_utils.R", 260), ("scripts/figures/regenerate_stage_r_figures.R", 380), ("scripts/figures/regenerate_run_figures.py", 330),
-    ("scripts/figures/build_readme_assets.py", 360),
+    ("tools/build_readme_assets.py", 360),
     # Core SQLite Python/R bridges, config, CLI, shell, & Warm-R session (Buckets 3 & 4)
     ("scripts/core/db_schema.py", 240), ("scripts/core/db_schema_env_cols.py", 450), ("scripts/core/db_schema_master_view_a.py", 360),
     ("scripts/core/db_schema_master_view_b.py", 360), ("scripts/core/db_schema_ddl_tier_a.py", 440), ("scripts/core/db_schema_ddl_tier_b.py", 450),
@@ -312,8 +311,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("main.py", 360), ("scripts/pipeline/cli_run_context.py", 440), ("scripts/pipeline/cli_env_doctor.py", 440),
     ("scripts/pipeline/cli_stage_harvest_seg.py", 440), ("scripts/pipeline/cli_stage_morph_layers.py", 440), ("scripts/pipeline/cli_stage_genomics_dl.py", 440),
     ("scripts/pipeline/cli_stage_synthesis.py", 440), ("scripts/pipeline/cli_parser_subcommands_a.py", 360), ("scripts/pipeline/cli_parser_subcommands_b.py", 360),
-    ("run_pipeline.sh", 460), ("scripts/pipeline/sh/pipe_cli_args.sh", 440), ("scripts/pipeline/sh/pipe_env_purge.sh", 440),
-    ("scripts/pipeline/sh/pipe_preflight_cohort_a.sh", 80), ("scripts/pipeline/preflight_cohort.py", 435), ("scripts/pipeline/preflight_cohort_helpers.py", 405), ("scripts/pipeline/sh/pipe_steps_01_04.sh", 440),
+    ("scripts/pipeline/preflight_cohort.py", 435), ("scripts/pipeline/preflight_cohort_helpers.py", 405),
     ("scripts/tests/_r_session.py", 320), ("scripts/tests/_r_session_preload.py", 260),
     # Decomposed Step 03, Step 04, CLI, & SQLite test suites (Bucket 4)
     ("scripts/tests/test_step03_efa_anchors_and_harmonics.py", 430), ("scripts/tests/test_step03_basal_cauline_and_ect.py", 430), ("scripts/tests/test_step03_void_qc_and_sqlite.py", 430),
@@ -327,7 +325,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/core/step01_novel_entity_utils.py", 280), ("scripts/analysis/step07_novel_entity_niche_utils.R", 340),
     ("scripts/analysis/step07_novel_morph_size_utils.R", 405),
     ("scripts/analysis/step07_novel_entity_consensus.R", 340), ("scripts/figures/step07_novel_taxa_figures.R", 320),
-    ("scripts/pipeline/evaluate_novel_taxa.py", 485), ("evaluate_packera_sp_nov.sh", 60),
+    ("scripts/pipeline/evaluate_novel_taxa.py", 485),
     ("scripts/vision/step02_scale_stature_rescue.py", 380), ("scripts/morphometrics/step04_size_subspace_utils.R", 340),
     ("scripts/tests/test_step07_novel_taxa_consensus.py", 420), ("scripts/tests/test_size_calibration_and_weighting.py", 360),
     # Historical infraspecific & heterotypic resurrection modules (Stage 6B)
@@ -399,11 +397,11 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/analysis/step07_cytogeography_gigas_utils.R", 190), ("scripts/analysis/step07_orphan_swarm_discovery.R", 355),
     ("scripts/figures/step07_orphan_swarm_figures.R", 160), ("scripts/pipeline/discover_orphan_and_swarm_demes.py", 280),
     ("scripts/pipeline/step07_phase_c_orchestrator.py", 475), ("scripts/tests/test_step07_orphan_swarm_discovery.py", 340),
-    ("setup_leafmachine3.sh", 120), ("install_r_packages.R", 200),
+    ("tools/setup_leafmachine3.sh", 120), ("tools/install_r_packages.R", 200),
 )
 
 EXTRA_500_LINE_BOUNDED_MODULES: Tuple[str, ...] = (
-    "scripts/pipeline/resolve_eastern_na_packera.py",
+    "scripts/pipeline/resolve_genus_monograph.py",
     "scripts/tests/test_eastern_na_monograph_cli.py",
 )
 

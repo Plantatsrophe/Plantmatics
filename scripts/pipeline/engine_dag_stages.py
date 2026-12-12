@@ -95,7 +95,8 @@ def prepare_run_workspace_and_preflight(engine: Any, env: Mapping[str, str]) -> 
     pf_args = [
         str(engine.run_dir), str(root_data), engine.focal_taxon, ",".join(engine.exclude_taxa),
         "true" if engine.intraspecific_mode else "false", str(engine.gold_anchors), engine.determiner_tier,
-        "true" if engine.exclude_misidentified else "false", engine.triage_source, "false",
+        "true" if engine.exclude_misidentified else "false", engine.triage_source,
+        "true" if engine.discover_complexes else "false",
         "0.03", str(engine.spatial_thin_km), "", "", "false",
         "true" if engine.reuse_canonical else "false", ",".join(engine.taxa), str(root_data),
         str(engine.start_step), "", "50.0", "true", str(engine.workspace_root),
@@ -107,7 +108,8 @@ def prepare_run_workspace_and_preflight(engine: Any, env: Mapping[str, str]) -> 
         if not engine.skip_env_download and 5 in engine.plan.active_steps:
             env_args = ["--env-dir", str(root_data / "environmental"), "--vouchers", str(run_v_csv), "--workers", str(engine.eff_threads)]
             engine.run_py("scripts/data_prep/download_environmental_layers.py", env_args, env, allow_fail=True)
-            engine.run_py("scripts/data_prep/download_geochem_wetland_layers.py", env_args, env, allow_fail=True)
+            gc_args = [*env_args, *(["--skip-nwi-network"] if engine.skip_nwi_network else [])]
+            engine.run_py("scripts/data_prep/download_geochem_wetland_layers.py", gc_args, env, allow_fail=True)
         if not engine.skip_cytology_download and (6 in engine.plan.active_steps or 7 in engine.plan.active_steps):
             cyto_args = ["--cytology-dir", str(root_data / "cytology"), "--sync-db-only", "--workers", str(engine.eff_threads)]
             engine.run_py("scripts/data_prep/download_public_cytology.py", cyto_args, env, allow_fail=True)
@@ -214,6 +216,17 @@ def execute_dag_step(
             ], env, warm_r_sock)
         timings["step06_sec"] = round(time.monotonic() - t0, 3)
     elif step_num == 7:
+        if engine.lineage_diagnosability_source:
+            src_dir = engine.workspace_root / "runs" / engine.lineage_diagnosability_source
+            diag_args = [
+                "--source-run-dir", str(src_dir),
+                "--out-dir", str(rdir),
+                "--focal-taxon", engine.focal_taxon or resolve_target_genus(),
+                "--db", str(engine.db_path),
+            ]
+            engine.run_r("scripts/analysis/step07_lineage_diagnosability.R", diag_args, env, warm_r_sock)
+            timings["step07_sec"] = round(time.monotonic() - t0, 3)
+            return
         genus_slug = re.sub(r"[^A-Za-z0-9]+", "_", engine.focal_taxon or resolve_target_genus()).strip("_") or "Taxon"
         rep_md = rdir / "outputs/reports" / f"{genus_slug}_Taxonomic_Revision_Summary.md"
         s7_args = [

@@ -119,6 +119,9 @@ def run_dag_cli(args: argparse.Namespace, _cfg: PipelineConfig) -> None:
         skip_env_download=bool(getattr(args, "skip_env_download", False)),
         skip_cytology_download=bool(getattr(args, "skip_cytology_download", False)),
         skip_backbone_download=bool(getattr(args, "skip_backbone_download", False)),
+        skip_nwi_network=bool(getattr(args, "skip_nwi_network", False)),
+        discover_complexes=bool(getattr(args, "discover_complexes", False)),
+        lineage_diagnosability_source=str(getattr(args, "lineage_diagnosability_source", "") or ""),
         cli_args=sys.argv[1:],
     )
     res = engine.execute(dry_run=bool(getattr(args, "dry_run", False)))
@@ -140,10 +143,25 @@ def run_serve_gui_cli(args: argparse.Namespace, _cfg: PipelineConfig) -> None:
     )
 
 
+def run_campaign_cli(args: argparse.Namespace, _cfg: PipelineConfig) -> None:
+    """Dispatch `main.py monograph|complex|novel` to pure-Python campaign orchestrators."""
+    sub = str(getattr(args, "subcommand", ""))
+    rem = list(getattr(args, "campaign_args", []) or [])
+    if sub == "monograph":
+        from scripts.pipeline.resolve_genus_monograph import main as camp_main
+    elif sub == "complex":
+        from scripts.pipeline.resolve_focal_species_complex import main as camp_main
+    else:
+        from scripts.pipeline.evaluate_novel_taxa import main as camp_main
+    rc = camp_main(rem)
+    if rc:
+        sys.exit(int(rc))
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="main.py",
-        description="Packera Species Delimitation & Morphometrics Production Pipeline.",
+        description="Plantmatics 2.0 Universal Vascular-Plant Systematics Pipeline.",
     )
     parser.add_argument(
         "-c", "--config",
@@ -228,7 +246,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main() -> None:
     parser = build_parser()
-    args = parser.parse_args()
+    raw_argv = list(sys.argv[1:])
+    camp_idx = next((i for i, tok in enumerate(raw_argv) if tok in ("monograph", "complex", "novel")), None)
+    if camp_idx is not None:
+        args = parser.parse_args(raw_argv[: camp_idx + 1])
+        args.campaign_args = raw_argv[camp_idx + 1 :]
+    else:
+        args = parser.parse_args(raw_argv)
     _apply_explicit_db_arg(args)
 
     if args.verbose:
@@ -291,6 +315,9 @@ def main() -> None:
         "analyze": run_synthesis,
         "run-all": run_all,
         "run-dag": run_dag_cli,
+        "monograph": run_campaign_cli,
+        "complex": run_campaign_cli,
+        "novel": run_campaign_cli,
         "serve-gui": run_serve_gui_cli,
     }
 

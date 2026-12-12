@@ -175,7 +175,7 @@ def get_lm3_python_executable() -> Path:
     _logger.warning(
         "LeafMachine3 dedicated virtual environment (LeafMachine3/.venv or .venv_LM3) not found at %s. "
         "Falling back to current active interpreter (%s). "
-        "Please run 'bash setup_leafmachine3.sh' to configure the dedicated LM3 environment.",
+        "Please run 'bash tools/setup_leafmachine3.sh' to configure the dedicated LM3 environment.",
         venv_lm3_primary,
         sys.executable,
     )

@@ -280,15 +280,13 @@ class TestGenusWideHarvestAndResidency(unittest.TestCase):
             self.assertEqual(_arg(c7, "--output-neighbors"), str(reports_dir / "focal_auto_neighbors.txt"))
             self.assertEqual(_arg(c7, "--output-complex-plot"), str(figures_dir / "fig07b_taxon_complex_delimitation_network.png"))
 
-        run_sh = Path(__file__).resolve().parents[2] / "run_pipeline.sh"
-        sh_text = run_sh.read_text(encoding="utf-8")
-        pos_s5, pos_s6, pos_s7 = sh_text.index("scripts/analysis/05_multimodal_spatial_rf.R"), sh_text.index("scripts/data_prep/06_ingest_genetic_data.py"), sh_text.index("scripts/analysis/07_triage_dashboard_synthesis.R")
+        dag_stages = Path(__file__).resolve().parents[2] / "scripts" / "pipeline" / "engine_dag_stages.py"
+        dag_text = dag_stages.read_text(encoding="utf-8")
+        pos_s5, pos_s6, pos_s7 = dag_text.index("scripts/analysis/05_multimodal_spatial_rf.R"), dag_text.index("scripts/data_prep/06_ingest_genetic_data.py"), dag_text.index("scripts/analysis/07_triage_dashboard_synthesis.R")
         self.assertTrue(pos_s5 < pos_s6 < pos_s7)
-        s7_blk = sh_text[pos_s7:]
-        for tok in ('--multimodal-flags "${RUN_DIR}/data/tables/multimodal_conflict_flags.csv"', '--output-complexes "${RUN_DIR}/outputs/reports/empirical_taxon_complexes.csv"', '--output-complex-plot "${RUN_DIR}/outputs/figures/fig07b_taxon_complex_delimitation_network.png"'):
+        s7_blk = dag_text[dag_text.index("elif step_num == 7:"):]
+        for tok in ("multimodal_conflict_flags.csv", "empirical_taxon_complexes.csv", "fig07b_taxon_complex_delimitation_network.png"):
             self.assertIn(tok, s7_blk)
-        proc = subprocess.run(["bash", "-n", str(run_sh)], capture_output=True, text=True, check=False)
-        self.assertEqual(proc.returncode, 0, f"bash -n run_pipeline.sh failed: {proc.stderr}")
 
 
 if __name__ == "__main__":

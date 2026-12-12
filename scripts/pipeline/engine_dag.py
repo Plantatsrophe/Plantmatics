@@ -104,6 +104,9 @@ class CrossPlatformDAGEngine:
         skip_env_download: bool = False,
         skip_cytology_download: bool = False,
         skip_backbone_download: bool = False,
+        skip_nwi_network: bool = False,
+        discover_complexes: bool = False,
+        lineage_diagnosability_source: str = "",
         bauplan_id: str = "auto",
         evolutionary_mode: str = "auto",
         bench_traits_csv: str = "",
@@ -147,6 +150,9 @@ class CrossPlatformDAGEngine:
         self.skip_env_download = bool(skip_env_download)
         self.skip_cytology_download = bool(skip_cytology_download)
         self.skip_backbone_download = bool(skip_backbone_download)
+        self.skip_nwi_network = bool(skip_nwi_network)
+        self.discover_complexes = bool(discover_complexes)
+        self.lineage_diagnosability_source = str(lineage_diagnosability_source or "").strip()
         self.bauplan_id = str(bauplan_id or "auto").strip()
         self.evolutionary_mode = str(evolutionary_mode or "auto").strip()
         self.bench_traits_csv = str(bench_traits_csv or "").strip()
@@ -367,6 +373,9 @@ def build_dag_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--skip-env-download", action="store_true")
     p.add_argument("--skip-cytology-download", action="store_true")
     p.add_argument("--skip-backbone-download", action="store_true")
+    p.add_argument("--skip-nwi-network", action="store_true")
+    p.add_argument("--discover-complexes", action="store_true")
+    p.add_argument("--lineage-diagnosability-source", default="")
     p.add_argument("--purge-caches", action="store_true")
     p.add_argument("--purge-runs-only", action="store_true")
     p.add_argument("--purge-segments", action="store_true")
@@ -402,6 +411,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         no_warm_r=args.no_warm_r, defer_figures=args.defer_figures, force=args.force,
         resegment=args.resegment, limit=args.limit, skip_env_download=args.skip_env_download,
         skip_cytology_download=args.skip_cytology_download, skip_backbone_download=args.skip_backbone_download,
+        skip_nwi_network=args.skip_nwi_network, discover_complexes=args.discover_complexes,
+        lineage_diagnosability_source=args.lineage_diagnosability_source,
         bauplan_id=args.bauplan_id, evolutionary_mode=args.evolutionary_mode, bench_traits_csv=args.bench_traits_csv,
         cli_args=raw_argv,
     )

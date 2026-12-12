@@ -318,7 +318,7 @@ def check_environment(args: Optional[argparse.Namespace] = None) -> bool:
         except ImportError:
             print(
                 f"  [WARN] LeafMachine3 environment (LeafMachine3/.venv or .venv_LM3) not found at {venv_lm3_candidates[0]}. "
-                "Run `bash setup_leafmachine3.sh` to provision LeafMachine3."
+                "Run `bash tools/setup_leafmachine3.sh` to provision LeafMachine3."
             )
             warning_count += 1
             if strict:

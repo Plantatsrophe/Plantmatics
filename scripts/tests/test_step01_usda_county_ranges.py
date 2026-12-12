@@ -202,7 +202,9 @@ class TestStep01UsdaRangesAndNovelQueries(unittest.TestCase):
             self.assertEqual([bool(x) for x in keep_e], [True, False, True])
             df_u, u_st = filter_vouchers_by_usda_county_range(df.iloc[[0, 2]].copy(), standardize_taxon_fn=standardize_packera_taxon, allow_network=False, drop_out_of_range=True)
             self.assertEqual((len(df_u), df_u.iloc[0]["usda_county_status"], u_st.get("putative_novel_query_exempt")), (2, "putative_novel_query_exempt", 1))
-            merged, n_att = attach_routed_novel_queries(df.iloc[[2]].copy(), df.iloc[[0, 2]].copy(), "Packera aurea", PROJECT_ROOT)
+            (tmp / "data" / "taxonomy").mkdir(parents=True, exist_ok=True)
+            pd.DataFrame([{"catalogNumber": "NCU00470035", "query_label": NOVEL_SPECIES_LABEL, "nearest_reference_taxon_hint": "Packera aurea", "population_id": "FL_PANHANDLE", "notes": "Test query"}]).to_csv(tmp / "data" / "taxonomy" / "user_query_vouchers.csv", index=False)
+            merged, n_att = attach_routed_novel_queries(df.iloc[[2]].copy(), df.iloc[[0, 2]].copy(), "Packera aurea", tmp)
             self.assertTrue(n_att == 1 and "NCU00470035" in set(merged["catalogNumber"]))
 
             # Step 06 retains >700 km disjunct FL Panhandle Packera sp. nov. sample as role='query'

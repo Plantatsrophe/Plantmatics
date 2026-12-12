@@ -228,11 +228,9 @@ class TestDownloadEnvironmentalLayers(unittest.TestCase):
             self.assertEqual(res_skip["status"], "skipped")
             mock_http.assert_not_called()
 
-        sh_src = (PROJECT_ROOT / "run_pipeline.sh").read_text(encoding="utf-8")
-        self.assertIn("run_preflight_env_layers()", sh_src)
-        self.assertIn("scripts/data_prep/download_environmental_layers.py", sh_src)
-        self.assertIn("--skip-env-download", sh_src)
-        self.assertIn("--force-env-download", sh_src)
+        dag_src = (PROJECT_ROOT / "scripts" / "pipeline" / "engine_dag_stages.py").read_text(encoding="utf-8")
+        self.assertIn("scripts/data_prep/download_environmental_layers.py", dag_src)
+        self.assertIn("skip_env_download", dag_src)
 
         parser = root_main.build_parser()
         dl_args = parser.parse_args(["download-env", "--force"])

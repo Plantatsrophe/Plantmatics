@@ -237,7 +237,17 @@ class TestStep07Stage6DynamicDiagnosability(unittest.TestCase):
     """Verify dynamic Stage 6 diagnosability axes, 4-panel PNG rendering, shrinkage/key floors, and dedup."""
 
     def test_curated_locus_classicus_registry_entry(self) -> None:
-        self.assertIn("Packera dubia", CURATED_LOCUS_CLASSICUS_BY_TAXON)
+        from scripts.core.step01_concept_authority_utils import _load_curated_locus_classicus
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            (ws / "data" / "taxonomy").mkdir(parents=True, exist_ok=True)
+            (ws / "data" / "taxonomy" / "curated_locus_classicus.csv").write_text(
+                "species_standardized,locus_classicus_text\nPackera dubia,Flat Rock SC\n",
+                encoding="utf-8",
+            )
+            loaded = _load_curated_locus_classicus(ws)
+            self.assertEqual(loaded.get("Packera dubia"), "Flat Rock SC")
+        self.assertIsInstance(CURATED_LOCUS_CLASSICUS_BY_TAXON, dict)
 
     @unittest.skipIf(not rscript_available(), "Rscript unavailable or fast audit active")
     def test_dynamic_axes_dedup_shrinkage_key_floor_ties_and_4panel_png(self) -> None:

@@ -27,51 +27,16 @@ if str(PROJECT_ROOT) not in sys.path:
 from scripts.tests._sqlite_test_fixtures import open_cloned_test_db
 
 
-def _load_pipeline_sh_corpus() -> str:
-    """Concatenate run_pipeline.sh and any scripts/pipeline/sh/*.sh helper files."""
-    parts = [(PROJECT_ROOT / "run_pipeline.sh").read_text(encoding="utf-8")]
-    sh_dir = PROJECT_ROOT / "scripts" / "pipeline" / "sh"
-    if sh_dir.is_dir():
-        for p in sorted(sh_dir.glob("*.sh")):
-            parts.append(p.read_text(encoding="utf-8"))
-    return "\n".join(parts)
-
-
-def _load_preflight_subset_filter_body() -> str:
-    """Load run_preflight_subset_filter and its helpers from sh/ modules or run_pipeline.sh."""
-    sh_dir = PROJECT_ROOT / "scripts" / "pipeline" / "sh"
-    parts = [p for p in (sh_dir / "pipe_preflight_cohort_b.sh", sh_dir / "pipe_preflight_cohort_a.sh") if p.is_file()]
-    if parts:
-        cleaned = [
-            re.sub(r"(?m)^\s*(?:source|\.)\s+.*pipe_preflight_cohort_[ab]\.sh.*\n?", "", p.read_text(encoding="utf-8"))
-            for p in parts
-        ]
-        return "\n".join(cleaned)
-    sh_src = (PROJECT_ROOT / "run_pipeline.sh").read_text(encoding="utf-8")
-    fn_start = sh_src.index("run_preflight_subset_filter() {")
-    fn_end = sh_src.index("\nrun_preflight_subset_filter\n", fn_start)
-    return sh_src[fn_start:fn_end]
-
-
-def _find_preflight_and_step02_positions() -> tuple[int, int]:
-    """Locate preflight call and Step 02 invocation positions in run_pipeline.sh."""
-    sh_src = (PROJECT_ROOT / "run_pipeline.sh").read_text(encoding="utf-8")
-    pf_m = re.search(r"(?m)^\s*run_preflight_subset_filter\b(?!\s*\(\))", sh_src) or re.search(r"pipe_preflight_cohort_a\.sh", sh_src)
-    preflight_pos = pf_m.start() if pf_m else -1
-    step02_pos = sh_src.find("02_segment_and_extract.py")
-    if step02_pos < 0 and (sh_dir := PROJECT_ROOT / "scripts" / "pipeline" / "sh").is_dir():
-        for p in sorted(sh_dir.glob("*.sh")):
-            txt = p.read_text(encoding="utf-8")
-            idx = txt.find("02_segment_and_extract.py")
-            if idx < 0:
-                continue
-            fns = list(re.finditer(r"(?m)^\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(\)\s*\{", txt[:idx]))
-            call_m = re.search(rf"(?m)^\s*{re.escape(fns[-1].group(1))}\b(?!\s*\(\))", sh_src) if fns else None
-            m = call_m or re.search(re.escape(p.name), sh_src)
-            if m:
-                step02_pos = m.start()
-                break
-    return preflight_pos, step02_pos
+def _load_pipeline_dag_corpus() -> str:
+    """Concatenate pure-Python DAG orchestrator modules (engine_dag*.py + preflight_cohort*.py)."""
+    pipe_dir = PROJECT_ROOT / "scripts" / "pipeline"
+    files = (
+        pipe_dir / "engine_dag.py",
+        pipe_dir / "engine_dag_stages.py",
+        pipe_dir / "preflight_cohort.py",
+        pipe_dir / "preflight_cohort_helpers.py",
+    )
+    return "\n".join(p.read_text(encoding="utf-8") for p in files if p.is_file())
 
 
 def _run_preflight_bash(
@@ -80,27 +45,14 @@ def _run_preflight_bash(
     bash_vars: dict[str, str],
     check: bool = True,
 ) -> subprocess.CompletedProcess:
-    """Execute run_preflight_subset_filter in an isolated bash subshell against root_data."""
-    fn_body = _load_preflight_subset_filter_body()
-    lines = [
-        "set -euo pipefail",
-        f'PROJECT_ROOT="{PROJECT_ROOT}"',
-        f'RUN_DIR="{run_dir}"',
-        f'PYTHON_MAIN="{sys.executable}"',
-    ]
-    for k, v in bash_vars.items():
-        lines.append(f'{k}="{v}"')
-    lines.append(fn_body)
-    script = "\n".join(lines)
-    script = script.replace('"${PROJECT_ROOT}/data"', f'"{root_data}"')
-    script = script.replace("'${PROJECT_ROOT}/data'", f"'{root_data}'")
-    script += "\nrun_preflight_subset_filter\n"
-    env = {
-        k: v
-        for k, v in os.environ.items()
-        if k not in ("RUN_ID", "PLANTMATICS_DB_PATH", "PLANTMATICS_DEMO_MODE", "PACKERA_DB_PATH", "PACKERA_DEMO_MODE")
-    }
-    return subprocess.run(["bash", "-c", script], cwd=str(PROJECT_ROOT), capture_output=True, text=True, env=env, check=check)
+    """Execute preflight_cohort cleanly via pure-Python in-process runner (no Bash dependency)."""
+    v = dict(bash_vars)
+    if str(v.get("GOLD_ONLY", "")).lower() == "true" and not v.get("DETERMINER_TIER"):
+        v["DETERMINER_TIER"] = "Tier_1_Gold"
+    proc = _run_preflight_inprocess(run_dir, root_data, v)
+    if check and proc.returncode != 0:
+        raise subprocess.CalledProcessError(proc.returncode, proc.args, output=proc.stdout, stderr=proc.stderr)
+    return proc
 
 
 def _run_preflight_inprocess(
@@ -127,6 +79,9 @@ def _run_preflight_inprocess(
         k: val for k, val in os.environ.items()
         if k not in ("RUN_ID", "PLANTMATICS_DB_PATH", "PLANTMATICS_DEMO_MODE", "PACKERA_DB_PATH", "PACKERA_DEMO_MODE")
     }
+    for env_k in ("PLANTMATICS_INCLUDE_NOVEL_QUERIES", "PLANTMATICS_DB_PATH"):
+        if env_k in v:
+            clean_env[env_k] = v[env_k]
     out_buf, err_buf = io.StringIO(), io.StringIO()
     rc = 0
     with mock.patch.dict(os.environ, clean_env, clear=True):
@@ -142,15 +97,12 @@ class TestCLIRunPipelinePreflight(unittest.TestCase):
     """Test suite for run_pipeline.sh preflight cohort filtering and SQLite sync."""
 
     def test_run_pipeline_sh_gold_only_and_determiner_tier_filtering(self):
-        """Verify run_pipeline.sh --gold-only and --determiner-tier filter curated_vouchers.csv, Step 02 manifests, and cropped_patches strictly to Tier_1_Gold before Steps 02-07."""
-        sh_corpus = _load_pipeline_sh_corpus()
-        self.assertIn("--gold-only)", sh_corpus)
-        self.assertIn("--determiner-tier)", sh_corpus)
-        self.assertIn("--determiner-tier=*)", sh_corpus)
-        preflight_pos, step02_pos = _find_preflight_and_step02_positions()
-        self.assertGreaterEqual(preflight_pos, 0, "Could not locate run_preflight_subset_filter call")
-        self.assertGreaterEqual(step02_pos, 0, "Could not locate Step 02 segmentation call")
-        self.assertLess(preflight_pos, step02_pos)
+        """Verify pure-Python DAG --gold-only and --determiner-tier filter curated_vouchers.csv, Step 02 manifests, and cropped_patches strictly to Tier_1_Gold before Steps 02-07."""
+        dag_corpus = _load_pipeline_dag_corpus()
+        self.assertIn("--gold-only", dag_corpus)
+        self.assertIn("--determiner-tier", dag_corpus)
+        stages_src = (PROJECT_ROOT / "scripts" / "pipeline" / "engine_dag_stages.py").read_text(encoding="utf-8")
+        self.assertLess(stages_src.index("preflight_cohort.py"), stages_src.index("02_segment_and_extract.py"))
 
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp_path = Path(tmpdir)
@@ -297,12 +249,10 @@ class TestCLIRunPipelinePreflight(unittest.TestCase):
             self.assertIn("zero vouchers", res_missing.stderr)
 
     def test_run_pipeline_sh_exclude_misidentified_and_triage_source_filtering(self):
-        """Verify run_pipeline.sh --exclude-misidentified (with default ALL and explicit --triage-source) filters out Misidentification_Reassign while retaining valid subtypes across curated_vouchers.csv, Step 02 manifests, cropped_patches, and SQLite."""
-        sh_corpus = _load_pipeline_sh_corpus()
-        self.assertIn("--exclude-misidentified)", sh_corpus)
-        self.assertIn("--triage-source)", sh_corpus)
-        self.assertIn("--triage-source=*)", sh_corpus)
-        self.assertIn("Misidentification_Reassign", sh_corpus)
+        """Verify pure-Python DAG --exclude-misidentified (with default ALL and explicit --triage-source) filters out Misidentification_Reassign while retaining valid subtypes."""
+        dag_corpus = _load_pipeline_dag_corpus()
+        self.assertIn("--exclude-misidentified", dag_corpus)
+        self.assertIn("--triage-source", dag_corpus)
 
         all_cats = ["CAT_CONF", "CAT_HYB", "CAT_SUB", "CAT_ECO", "CAT_CRYPT", "CAT_MISID_1", "CAT_MISID_2"]
         expected_keep_all = {"CAT_CONF", "CAT_HYB", "CAT_SUB", "CAT_ECO", "CAT_CRYPT"}
