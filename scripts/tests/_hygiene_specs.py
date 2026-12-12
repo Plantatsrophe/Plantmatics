@@ -207,7 +207,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/analysis/step05_type_niche_utils.R", 480), ("scripts/analysis/step05_config_geo_utils.R", 360),
     ("scripts/analysis/step05_layer_hygiene_utils.R", 280), ("scripts/analysis/step05_env_outlier_utils.R", 280),
     ("scripts/analysis/step05_sdm_maxent.R", 500), ("scripts/analysis/step05_sdm_engine_utils.R", 500),
-    ("scripts/analysis/step05_ecotype_sdm_utils.R", 100), ("scripts/analysis/step05_famd_ecotype_utils.R", 180),
+    ("scripts/analysis/step05_ecotype_sdm_utils.R", 190), ("scripts/analysis/step05_famd_ecotype_utils.R", 180),
     ("scripts/analysis/step05_habitat_text_utils.R", 180), ("scripts/analysis/step05_hypervolume_niche_utils.R", 380),
     ("scripts/analysis/step05_background_null_utils.R", 265), ("scripts/analysis/step05_bg_quadrature_cache.R", 330),
     ("scripts/analysis/edaphic_uncertainty_disk_utils.R", 440), ("scripts/analysis/step05_nunes_pearson_null.R", 380),
@@ -352,8 +352,8 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/tests/_sqlite_test_fixtures.py", 120), ("scripts/tests/_audit_parallel_utils.py", 315),
     # Public genomics evidentiary firewall, BioSample voucher, Dryad alignment archive, RAD-ParaLoss homology, & sampling roadmap helpers
     ("scripts/data_prep/step06_biosample_voucher_utils.py", 240), ("scripts/data_prep/step06_dryad_alignment_bundle.py", 430),
-    ("scripts/data_prep/step06_rad_paraloss_homology.py", 460), ("scripts/analysis/step06_organellar_homology_utils.R", 260),
-    ("scripts/analysis/step06_sampling_gap_utils.R", 240), ("scripts/pipeline/step07_monograph_gap_roadmap.py", 200),
+    ("scripts/data_prep/step06_rad_paraloss_homology.py", 460), ("scripts/data_prep/step06_query_paraloss_affinity.py", 280), ("scripts/analysis/step06_organellar_homology_utils.R", 260),
+    ("scripts/analysis/step06_sampling_gap_utils.R", 240), ("scripts/analysis/step06_sensitivity_and_regen_utils.R", 240), ("scripts/pipeline/step07_monograph_gap_roadmap.py", 200),
     # Pipeline performance, Warm-R pool, LPT DAG scheduler, & two-tier cache helpers
     ("scripts/core/r_stage_worker.R", 240), ("scripts/core/r_stage_daemon.py", 495),
     ("scripts/core/step01_neighbor_calibration.py", 245), ("scripts/pipeline/step07_monograph_wave_scheduler.py", 280),

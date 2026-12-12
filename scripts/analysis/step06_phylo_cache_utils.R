@@ -51,10 +51,15 @@ compute_step06_phylo_cache_key_r <- function(
   } else "NO_SAMPLES"
   wt_tsv <- if (nzchar(parsed_dir)) file.path(parsed_dir, "locus_weights.tsv") else ""
   tm_json <- if (nzchar(parsed_dir)) file.path(parsed_dir, "genomic_tier_manifest.json") else ""
-  f_sigs <- vapply(unique(c(dosage_tsv, wt_tsv, tm_json, as.character(extra_files))), .step06_file_sha256_fast, character(1L))
+  code_files <- c(
+    "scripts/analysis/06_genomic_phylogenomics.R",
+    "scripts/analysis/step06_spatial_landscape_genomics.R",
+    "scripts/analysis/step06_sensitivity_and_regen_utils.R"
+  )
+  f_sigs <- vapply(unique(c(dosage_tsv, wt_tsv, tm_json, code_files, as.character(extra_files))), .step06_file_sha256_fast, character(1L))
   tx_sig <- paste(sort(unique(trimws(as.character(extra_taxa[!is.na(extra_taxa) & nzchar(trimws(as.character(extra_taxa)))])))), collapse = ",")
   raw_k <- paste(
-    "step06_phylo_v1", as.character(active_tier), trimws(as.character(focal_taxon)),
+    "step06_phylo_v2", as.character(active_tier), trimws(as.character(focal_taxon)),
     as.character(isTRUE(intraspecific_mode)), trimws(as.character(boot_cap)),
     s_sig, paste(f_sigs, collapse = ";"), tx_sig, .step06_dir_asset_sig(raw_geno_dir),
     sep = "||"
@@ -65,7 +70,7 @@ compute_step06_phylo_cache_key_r <- function(
 try_restore_step06_phylo_cache_r <- function(
   cache_key, out_dir, tables_dir = "", raw_geno_dir = "data/genomics",
   run_id = "canonical", db_path = "", vouchers_csv = "", focal_taxon = "",
-  run_v_taxa = character(0), demo = FALSE
+  run_v_taxa = character(0), demo = FALSE, parsed_dir = ""
 ) {
   if (is.null(cache_key) || !nzchar(cache_key) || isTRUE(demo)) return(NULL)
   croot <- .step06_resolve_cache_subdir("step06_phylo", raw_geno_dir = raw_geno_dir, demo = demo)
@@ -99,6 +104,14 @@ try_restore_step06_phylo_cache_r <- function(
     }
   }
 
+  if (!is.null(parsed_dir) && nzchar(parsed_dir)) {
+    q_aff_src <- file.path(parsed_dir, "query_paraloss1272_nuclear_affinity.csv")
+    q_aff_dst <- file.path(out_dir, "query_paraloss1272_nuclear_affinity.csv")
+    if (file.exists(q_aff_src) && normalizePath(q_aff_src, mustWork = FALSE) != normalizePath(q_aff_dst, mustWork = FALSE)) {
+      file.copy(q_aff_src, q_aff_dst, overwrite = TRUE)
+    }
+  }
+
   # Sync canonical tables into tables_dir if distinct from out_dir
   if (nzchar(tables_dir) && normalizePath(tables_dir, mustWork = FALSE) != normalizePath(out_dir, mustWork = FALSE)) {
     dir.create(tables_dir, recursive = TRUE, showWarnings = FALSE)
@@ -107,7 +120,9 @@ try_restore_step06_phylo_cache_r <- function(
       "admixture_k_model_selection.csv", "genomic_multimodal_congruence_summary.csv",
       "coalescent_gdi_delimitation.csv", "public_backbone_concordance.csv", "public_organellar_placement.csv",
       "public_genbank_rogue_audit.csv", "public_backbone_patristic_matrix.csv", "public_backbone_placement.csv",
-      "genomic_sampling_gap_recommendations.csv"
+      "genomic_sampling_gap_recommendations.csv", "landscape_mmrr_feems_summary.csv",
+      "mmrr_model_selection.csv", "ploidy_prior_sensitivity_audit.csv",
+      "query_paraloss1272_nuclear_affinity.csv"
     )
     for (nm in sync_names) {
       sp <- file.path(out_dir, nm)

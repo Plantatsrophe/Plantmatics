@@ -83,7 +83,16 @@ format_predictor_labels <- function(var_vec) {
     "nwi_wetland_dist_m"               = "NWI Wetland Distance (m)",
     "ultramafic_calcareous_gradient"   = "Ultramafic-Calcareous Geochem Gradient",
     "wetland_seepage_index"            = "Wetland & Hydrologic Seepage Index (0-1)",
-    "hopkins_adjusted_doy_resid"       = "Hopkins-Adjusted Anthesis Residual (days)"
+    "hopkins_adjusted_doy_resid"       = "Hopkins-Adjusted Anthesis Residual (days)",
+    "ssurgo_disk_lithic_prob"          = "SSURGO Disk Shallow-Lithic Probability (0-1)",
+    "ssurgo_disk_outcrop_prob"         = "SSURGO Disk Rock-Outcrop Probability (0-1)",
+    "ssurgo_disk_hydric_prob"          = "SSURGO Disk Hydric-Soil Probability (0-1)",
+    "log_dtb_abs_cm"                   = "Log Absolute Depth to Bedrock (250 m, ln cm)",
+    "sedimentary_thickness_m"          = "Continental Regolith Thickness (m)",
+    "log_sedimentary_thickness_m"      = "Log Continental Regolith Thickness (ln m)",
+    "solus_lithicdpt_q05_cm"           = "SOLUS100 5th-Pct Lithic Contact Depth (cm)",
+    "solus_resdept_cm"                 = "SOLUS100 Restriction Depth (cm)",
+    "bio1_annual_mean_temp"            = "Mean Annual Temp (BIO1, \u00b0C)"
   )
   vapply(as.character(var_vec), function(v) {
     if (is.na(v) || !nzchar(v)) return("Unknown Predictor")

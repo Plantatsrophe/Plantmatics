@@ -19,7 +19,8 @@ if str(PROJECT_ROOT) not in sys.path:
 
 import scripts.core.harvester as _harv
 from scripts.core.harvester import standardize_packera_taxon
-from scripts.tests._r_session import run_warm_r_cmd
+from scripts.core.step01_neighbor_calibration import select_calibrated_complex_neighbors
+from scripts.tests._r_session import figures_enabled, run_warm_r_cmd
 
 SKIP_R_COND = (
     os.environ.get("PLANTMATICS_FAST_AUDIT") == "1"
@@ -90,6 +91,12 @@ opts_c <- list(
 comp8 <- run_step07_complex_discovery(rows8, opts_c)
 cdf8 <- comp8$complexes_df
 cid_map <- stats::setNames(as.integer(cdf8$consensus_complex_id), cdf8$species_standardized)
+morph_aff_csv <- file.path(c_dir, "pairwise_morphometric_affinity_matrix.csv")
+morph_aff_exists <- file.exists(morph_aff_csv) && (file.info(morph_aff_csv)$size > 50)
+morph_aff_tbl <- if (morph_aff_exists) utils::read.csv(morph_aff_csv, check.names = FALSE, stringsAsFactors = FALSE) else NULL
+morph_aff_max_err <- if (!is.null(morph_aff_tbl)) max(abs(as.matrix(morph_aff_tbl[, -1L, drop = FALSE]) - comp8$morph_res$S_morph)) else 999.0
+comp_pm <- run_step07_complex_discovery(rows8, list(focal_taxon = "Packera dubia", min_affinity = 0.03, demo = TRUE, pure_morph = TRUE))
+pm_w_ok <- isTRUE(all.equal(as.numeric(comp_pm$complexes_df$w_morph_kappa[1L]), 1.0)) && isTRUE(all.equal(as.numeric(comp_pm$complexes_df$w_edaphic_kappa[1L]), 0.0)) && isTRUE(all.equal(as.numeric(comp_pm$complexes_df$w_pheno_kappa[1L]), 0.0)) && isTRUE(all.equal(as.numeric(comp_pm$w_geno), 0.0)) && (as.numeric(cdf8$w_edaphic_kappa[1L]) > 0.0)
 
 # 3. Subcluster mode (2 species with K1/K2 -> TRUE preserving base_species) vs multi-species suppression (4 species -> FALSE)
 df_sub2 <- rows8[rows8$species_standardized %in% c("Packera dubia", "Packera anonyma"), , drop = FALSE]
@@ -213,6 +220,15 @@ oof_s6 <- run_candidate_lineage_oof_cda(df_s6, lin_s6$lineage, mc_s6)
 pw_s6 <- augment_pairwise_niche_and_pheno(df_s6, lin_s6$lineage, oof_s6$pair_df)
 key_s6 <- build_dichotomous_key_table(df_s6, lin_s6$lineage)
 diag_s6 <- adjudicate_lineage_ranks(df_s6, lin_s6, oof_s6, pw_s6, key_s6, "Packera dubia")
+s6_fig_ok <- NA; s6_morph_fig_ok <- NA
+if (!nzchar(Sys.getenv("PLANTMATICS_SKIP_FIGURES", "")) && !nzchar(Sys.getenv("PLANTMATICS_FORCE_SKIP_FIGURES", ""))) {
+  if (!exists("render_lineage_diagnosability_png", mode = "function")) source("scripts/figures/step07_diagnosability_figures.R")
+  s6_out_png <- file.path(c_dir, "Figure_Lineage_Diagnosability_Packera_dubia.png")
+  render_lineage_diagnosability_png(df_s6, lin_s6$lineage, oof_s6, key_s6, "Packera dubia", s6_out_png)
+  s6_morph_png <- file.path(c_dir, "fig_stage6a_pure_morphology_diagnosability.png")
+  s6_fig_ok <- file.exists(s6_out_png) && (file.info(s6_out_png)$size > 5000)
+  s6_morph_fig_ok <- file.exists(s6_morph_png) && (file.info(s6_morph_png)$size > 5000)
+}
 pdf_files <- list.files(c_dir, pattern = "\\.pdf$", recursive = TRUE, ignore.case = TRUE)
 
 write_json(list(
@@ -251,7 +267,12 @@ write_json(list(
   s6_oof_acc = as.numeric(oof_s6$global_oof_acc),
   s6_n_pairs = nrow(pw_s6),
   s6_mm_masked = !("blade_length_mm" %in% key_s6$trait_name),
-  s6_ranks = as.character(diag_s6$recommended_rank)
+  s6_ranks = as.character(diag_s6$recommended_rank),
+  morph_aff_exists = morph_aff_exists,
+  morph_aff_max_err = morph_aff_max_err,
+  pm_w_ok = pm_w_ok,
+  s6_fig_ok = s6_fig_ok,
+  s6_morph_fig_ok = s6_morph_fig_ok
 ), out_json, auto_unbox = TRUE, na = "null")
 """
 
@@ -269,7 +290,7 @@ class TestStep07ComplexDiscovery(unittest.TestCase):
             tmp = Path(td)
             r_p, out_j = tmp / "probe.R", tmp / "out.json"
             r_p.write_text(_WARM_R_CODE, encoding="utf-8")
-            proc = run_warm_r_cmd(["Rscript", str(r_p), str(out_j), str(tmp)], stage_key="step07", cwd=PROJECT_ROOT, skip_figures=True)
+            proc = run_warm_r_cmd(["Rscript", str(r_p), str(out_j), str(tmp)], stage_key="step07", cwd=PROJECT_ROOT, skip_figures=not figures_enabled())
             if proc.returncode != 0:
                 raise AssertionError(f"Warm R probe failed ({proc.returncode}):\n{proc.stdout}\n{proc.stderr}")
             cls.res = json.loads(out_j.read_text(encoding="utf-8"))
@@ -375,6 +396,33 @@ class TestStep07ComplexDiscovery(unittest.TestCase):
         self.assertEqual(int(r["s6_n_pairs"]), 3)
         self.assertTrue(bool(r["s6_mm_masked"]))
         self.assertIn("Formal_Subspecies_or_Variety", r["s6_ranks"])
+        self.assertTrue(bool(r["morph_aff_exists"]))
+        self.assertLess(float(r["morph_aff_max_err"]), 1e-5)
+        self.assertTrue(bool(r["pm_w_ok"]))
+        if figures_enabled():
+            self.assertTrue(bool(r["s6_fig_ok"]))
+            self.assertTrue(bool(r["s6_morph_fig_ok"]))
+
+    def test_pure_morphology_neighbor_calibration_and_fallback(self) -> None:
+        import pandas as pd
+
+        with tempfile.TemporaryDirectory(prefix="pure_morph_nbr_") as td:
+            tp = Path(td)
+            aff_p = tp / "pairwise_taxon_affinity_matrix.csv"
+            morph_p = tp / "pairwise_morphometric_affinity_matrix.csv"
+            comp_p = tp / "empirical_taxon_complexes.csv"
+            pd.DataFrame([{"species_standardized": "Packera dubia", "Packera glabella": 0.78, "Packera anonyma": 0.30, "Packera plattensis": 0.28, "Packera aurea": 0.12}]).to_csv(aff_p, index=False)
+            pd.DataFrame([{"species_standardized": "Packera dubia", "Packera glabella": 0.06, "Packera anonyma": 0.48, "Packera plattensis": 0.24, "Packera aurea": 0.10}]).to_csv(morph_p, index=False)
+            pd.DataFrame({"species_standardized": ["Packera dubia", "Packera glabella", "Packera plattensis", "Packera anonyma", "Packera aurea"], "consensus_complex_id": ["C1", "C1", "C1", "C2", "C3"], "silhouette_width": [0.4, 0.35, 0.32, 0.4, 0.4]}).to_csv(comp_p, index=False)
+            with mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("PLANTMATICS_STAGE2_PURE_MORPH_NEIGHBORS", None)
+                sel_pm = select_calibrated_complex_neighbors("Packera dubia", aff_file=aff_p, comp_file=comp_p, standardize_fn=lambda s: str(s).strip())
+            self.assertIn("Packera anonyma", sel_pm)
+            self.assertIn("Packera plattensis", sel_pm)
+            self.assertNotIn("Packera glabella", sel_pm)
+            with mock.patch.dict(os.environ, {"PLANTMATICS_STAGE2_PURE_MORPH_NEIGHBORS": "0"}, clear=False):
+                sel_mm = select_calibrated_complex_neighbors("Packera dubia", aff_file=aff_p, comp_file=comp_p, standardize_fn=lambda s: str(s).strip())
+            self.assertIn("Packera glabella", sel_mm)
 
 
 if __name__ == "__main__":

@@ -131,7 +131,7 @@ render_step05c_sdm_suitability_png <- function(
   cnt_sdm <- table(vdf$plot_group)
   .fmt_eco_05c <- function(v) {
     s <- gsub("_", " ", as.character(v))
-    for (pr in list(c("outcrop ler 10km", "Outcrop LER"), c("ssurgo disk outcrop prob", "Disk Outcrop Prob."), c("dtb abs cm 250m", "Bedrock Depth 250m"), c("sedimentary thickness m", "Regolith Thickness"), c("topo tpi 100m", "TPI 100m"), c("topo tpi 1000m", "TPI 1000m"), c("topo twi 30m", "TWI"), c("topo tpi 30m", "TPI"), c("topo hli 30m", "HLI"), c("topo slope deg", "Slope"), c("fine soil ph", "Soil pH"), c("soil ca mg molar ratio", "Ca:Mg"), c("fine bedrock depth cm", "Bedrock Depth"), c("lithic outcrop index", "Lithic Outcrop"), c("wetland seepage index", "Wetland Seepage"), c("elevation m", "Elevation"))) s <- gsub(pr[1L], pr[2L], s, ignore.case = TRUE)
+    for (pr in list(c("outcrop ler 10km", "Outcrop LER"), c("ssurgo disk outcrop prob", "Disk Outcrop Prob."), c("ssurgo disk lithic prob", "Disk Lithic Prob."), c("ssurgo disk hydric prob", "Disk Hydric Prob."), c("dtb abs cm 250m", "Bedrock Depth 250m"), c("sedimentary thickness m", "Regolith Thickness"), c("topo tpi 100m", "TPI 100m"), c("topo tpi 1000m", "TPI 1000m"), c("topo twi 30m", "TWI"), c("topo tpi 30m", "TPI"), c("topo hli 30m", "HLI"), c("topo slope deg", "Slope"), c("fine soil ph", "Soil pH"), c("soil ca mg molar ratio", "Ca:Mg"), c("fine bedrock depth cm", "Bedrock Depth"), c("lithic outcrop index", "Lithic Outcrop"), c("wetland seepage index", "Wetland Seepage"), c("elevation m", "Elevation"))) s <- gsub(pr[1L], pr[2L], s, ignore.case = TRUE)
     sub("^(Ecotype [0-9]+) (.+)$", "\\1 (\\2)", s)
   }
   lbl_exprs <- if (any(grepl("^Ecotype_", active_groups))) {
@@ -210,7 +210,7 @@ render_step05c_sdm_suitability_png <- function(
       u <- unique(vc)
       lbl_u <- if (!is_ecotype_m && exists("format_icn_repel_plotmath_vec", mode = "function")) {
         format_icn_repel_plotmath_vec(abbreviate_icn_taxon(u, abbreviate_genus = TRUE), bold_latin = TRUE)
-      } else wrap_clean_label_r(gsub("_", " ", abbreviate_icn_taxon(u, abbreviate_genus = TRUE)), width = 22L)
+      } else if (is_ecotype_m) wrap_clean_label_r(.fmt_eco_05c(u), width = 26L) else wrap_clean_label_r(gsub("_", " ", abbreviate_icn_taxon(u, abbreviate_genus = TRUE)), width = 22L)
       lbl_u[match(vc, u)]
     }
     raw_infos <- .sdm_stack_to_proj_dfs(multi_rasters, max_cells = 55000L, na_sf = na_sf)
@@ -231,7 +231,7 @@ render_step05c_sdm_suitability_png <- function(
       }
       if (nrow(cln_e) > 0L) { cln_e$taxon_lbl <- .fmt_sdm_strip(cln_e$plot_group); cln_e <- cln_e[cln_e$taxon_lbl %in% unique(grid_all$taxon_lbl), , drop = FALSE] }
       if (nrow(unc_e) > 0L) { unc_e$taxon_lbl <- .fmt_sdm_strip(unc_e$plot_group); unc_e <- unc_e[unc_e$taxon_lbl %in% unique(grid_all$taxon_lbl), , drop = FALSE] }
-      n_sp_m <- length(unique(grid_all$taxon_lbl)); ncol_m <- if (is_ecotype_m && n_sp_m <= 3L) n_sp_m else min(4L, max(2L, ceiling(sqrt(n_sp_m)))); n_rows_multi <- as.integer(ceiling(n_sp_m / ncol_m))
+      n_sp_m <- length(unique(grid_all$taxon_lbl)); ncol_m <- if (n_sp_m <= 3L) n_sp_m else min(4L, max(2L, ceiling(sqrt(n_sp_m)))); n_rows_multi <- as.integer(ceiling(n_sp_m / ncol_m))
       vp_m <- if (proj_m && exists("resolve_sdm_viewport_5070", mode = "function")) resolve_sdm_viewport_5070(grid_all, cln_e, narrow_zoom = FALSE) else list(xlim = range(grid_all$x), ylim = range(grid_all$y))
       adm_g <- adm_sf; lk_g <- na_sf$lakes
       if (proj_m && requireNamespace("sf", quietly = TRUE)) {
@@ -253,16 +253,17 @@ render_step05c_sdm_suitability_png <- function(
       p_mg <- .sdm_overlay_types(p_mg, cln_e, unc_e, "px", "py", facet_col = "taxon_lbl") +
         ggplot2::facet_wrap(~ taxon_lbl, ncol = ncol_m, labeller = if (!is_ecotype_m) ggplot2::label_parsed else ggplot2::label_value) +
         ggplot2::scale_fill_viridis_c(option = "cividis", limits = c(0, 1), name = "Ensemble Suitability", guide = ggplot2::guide_colorbar(barwidth = grid::unit(8.0, "cm"), barheight = grid::unit(0.42, "cm"), title.vjust = 0.85))
+      thm_e <- ggplot2::theme(legend.position = "bottom", legend.box.background = ggplot2::element_blank(), legend.margin = ggplot2::margin(2, 0, 2, 0), strip.background = ggplot2::element_rect(fill = "#F8FAFC", color = NA),
+                              strip.text = ggplot2::element_text(face = "bold", size = if (is_ecotype_m && ncol_m >= 3L) 8.8 else 9.4, color = "#0F172A", lineheight = 0.94, margin = ggplot2::margin(3, 4, 3, 4)), panel.spacing = grid::unit(if (ncol_m >= 3L) 0.45 else 0.35, "lines"))
+      ttl_e <- if (is_ecotype_m) sprintf("E. Comparative Ecotype Ensemble Habitat Suitability (%d Substrate Regimes%s)", n_sp_m, if (proj_m) ", EPSG:5070" else "") else sprintf("E. Comparative Multi-Taxon Ensemble Habitat Suitability (%d Modeled Taxa%s)", n_sp_m, if (proj_m) ", EPSG:5070" else "")
       p_multi_grid <- if (proj_m) {
-        p_mg + ggplot2::coord_sf(crs = 5070L, xlim = vp_m$xlim, ylim = vp_m$ylim, expand = FALSE) + theme_packera_pub(base_size = 10.6) + water_bg +
-          ggplot2::theme(legend.position = "bottom", legend.box.background = ggplot2::element_blank(), legend.margin = ggplot2::margin(2, 0, 2, 0), strip.background = ggplot2::element_rect(fill = "#F8FAFC", color = NA),
-                         strip.text = ggplot2::element_text(face = "bold", size = 9.4, color = "#0F172A", lineheight = 0.92), axis.text = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank()) +
-          ggplot2::labs(title = sprintf("E. Comparative Multi-Taxon Ensemble Habitat Suitability (%d Modeled Taxa, EPSG:5070)", n_sp_m), subtitle = sub_e_txt, x = NULL, y = NULL)
+        p_mg + ggplot2::coord_sf(crs = 5070L, xlim = vp_m$xlim, ylim = vp_m$ylim, expand = FALSE) + theme_packera_pub(base_size = 10.6) + water_bg + thm_e +
+          ggplot2::theme(axis.text = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank()) +
+          ggplot2::labs(title = ttl_e, subtitle = sub_e_txt, x = NULL, y = NULL)
       } else {
         cos_m <- cos(mean(range(grid_all$y, na.rm = TRUE)) * pi / 180.0)
-        p_mg + ggplot2::coord_fixed(ratio = 1.0 / max(0.25, cos_m), expand = FALSE) + theme_packera_pub(base_size = 10.6) + water_bg +
-          ggplot2::theme(legend.position = "bottom") +
-          ggplot2::labs(title = sprintf("E. Comparative Multi-Taxon Ensemble Habitat Suitability (%d Modeled Taxa)", n_sp_m), subtitle = sub_e_txt, x = "Longitude (\u00b0E)", y = "Latitude (\u00b0N)")
+        p_mg + ggplot2::coord_fixed(ratio = 1.0 / max(0.25, cos_m), expand = FALSE) + theme_packera_pub(base_size = 10.6) + water_bg + thm_e +
+          ggplot2::labs(title = ttl_e, subtitle = sub_e_txt, x = "Longitude (\u00b0E)", y = "Latitude (\u00b0N)")
       }
     }
   }

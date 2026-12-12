@@ -424,6 +424,30 @@ cat("BACKBONE_PHYTOP_CONTAINMENT_ROGUE_OK\\n")
             self.assertIsNotNone(res)
             self.assertEqual(res["nearest_backbone_sister"], "Packera aurea")
 
+    def test_query_paraloss1272_nuclear_affinity_unpooled(self) -> None:
+        import tarfile
+        from scripts.data_prep.step06_query_paraloss_affinity import QUERY_PARALOSS_AFFINITY_COLS, compute_query_paraloss_nuclear_affinity
+        taxa = ("paupercula", "anonyma", "millefolium", "obovata", "aurea", "dubia", "schweinitziana")
+        sids = ("PACPAUPAR1P", "PACMILVAL1P", "PACPAUVAL1M", "PACAURFK1P")
+        alt, bseq = {"A": "G", "G": "A", "C": "T", "T": "C"}, "".join(np.random.default_rng(202612).choice(list("ACGT"), size=90).tolist())
+        with tempfile.TemporaryDirectory() as td:
+            gd, od = Path(td) / "genomics", Path(td) / "out"
+            for d in (od, gd / "public_catalogs", gd / "snpsaurus_nextrad", gd / "public_nuclear_backbone"): d.mkdir(parents=True, exist_ok=True)
+            (gd / "snpsaurus_nextrad" / "ref_packera.fasta").write_text(f">CTG1\n{bseq}\n", encoding="utf-8")
+            (gd / "public_catalogs" / "public_packera_rad_paraloss_map.tsv").write_text("contig_id\tparaloss_locus\tparalogy_class\tlocus_paralogy_weight\taligned_bp\tidentity\tn_target_hits\tmapping_method\nCTG1\tLOC1\tsingle_copy\t1.50\t90\t0.9800\t1\tminimap2_sr\n", encoding="utf-8")
+            fa_b = "".join(f">Packera_{t}\n{bseq[:2 + 4 * i] + alt[bseq[2 + 4 * i]] + bseq[3 + 4 * i:]}\n" for i, t in enumerate(taxa)).encode("utf-8")
+            with tarfile.open(gd / "public_nuclear_backbone" / "public_packera_hybseq_loci.tar.gz", "w:gz") as tf:
+                ti = tarfile.TarInfo("loci/LOC1.fasta"); ti.size = len(fa_b); tf.addfile(ti, io.BytesIO(fa_b))
+            vcf_hdr = ["##fileformat=VCFv4.2", '##FORMAT=<ID=GT,Number=1,Type=String,Description="GT">', '##FORMAT=<ID=DP,Number=1,Type=Integer,Description="DP">', '##FORMAT=<ID=AD,Number=R,Type=Integer,Description="AD">', "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t" + "\t".join(sids)]
+            vcf_body = [f"CTG1\t{p0 + 1}\tCTG1:{p0 + 1}\t{bseq[p0]}\t{alt[bseq[p0]]}\t99\tPASS\t.\tGT:DP:AD\t" + "\t".join("1/1:20:0,20" if j == si else "0/0:20:20,0" for j in range(4)) for si, p0 in ((0, 2), (1, 10), (3, 18), (2, 22))]
+            (gd / "snpsaurus_nextrad" / "test.vcf").write_text("\n".join(vcf_hdr + vcf_body) + "\n", encoding="utf-8")
+            p_csv = gd / "parsed_genomic_samples.csv"; p_csv.write_text("genetic_sample_id,replicate_pair_id,population_id,species_standardized,is_putative_novel_or_hybrid_query,geno_quality_pass\nPACPAUPAR1P,PACPAUPAR1,PAR,Packera paupercula,1,1\nPACMILVAL1P,PACMILVAL1,VAL_M,Packera millefolium,1,1\nPACPAUVAL1M,PACPAUVAL1,VAL_P,Packera paupercula,1,1\nPACAURFK1P,PACAURFK1,FK,Packera aurea,1,1\n", encoding="utf-8")
+            ret = compute_query_paraloss_nuclear_affinity(gd, od, parsed_samples_csv=p_csv, max_workers=2)
+            out_csv = od / "query_paraloss1272_nuclear_affinity.csv"; self.assertTrue(out_csv.is_file() and len(ret) == 4)
+            rows = list(csv.DictReader(out_csv.read_text(encoding="utf-8").splitlines()))
+            self.assertEqual((len(rows), {r["genetic_sample_id"] for r in rows}, set(rows[0].keys())), (4, set(sids), set(QUERY_PARALOSS_AFFINITY_COLS)))
+            self.assertTrue(all(np.isfinite(float(r[c])) for r in rows for c in ("nearest_p_dist", "nearest_jc69_dist", *(f"dist_{t}" for t in taxa))))
+
 
 if __name__ == "__main__":
     unittest.main()

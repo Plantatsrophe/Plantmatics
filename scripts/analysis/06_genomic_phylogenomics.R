@@ -42,6 +42,7 @@ if (!exists("run_step06_dynamic_public_tier", mode = "function")) .src_step06_re
 if (!exists("render_step06_tier_plates_png", mode = "function")) .src_step06_rel("scripts/figures/step06_tier_figures.R")
 if (!exists("compute_step06_phylo_cache_key_r", mode = "function")) .src_step06_rel("scripts/analysis/step06_phylo_cache_utils.R")
 if (!exists("gate_admixture_k_against_spatial_ibd_r", mode = "function")) .src_step06_rel("scripts/analysis/step06_dual_stream_utils.R")
+if (!exists("evaluate_uniform_diploid_sensitivity_r", mode = "function")) .src_step06_rel("scripts/analysis/step06_sensitivity_and_regen_utils.R")
 
 .resolve_step06_db_env <- function(default = "") {
   for (k in c("PLANTMATICS_DB_PATH", "PACKERA_SQLITE_DB", "PACKERA_DB_PATH")) {
@@ -115,7 +116,7 @@ run_step06_genomic_phylogenomics <- function(opts) {
   run_v_taxa_pre <- if (nrow(v_df_s6_pre) > 0L && "species_standardized" %in% names(v_df_s6_pre)) unique(trimws(as.character(v_df_s6_pre$species_standardized[!is.na(v_df_s6_pre$species_standardized) & nzchar(trimws(as.character(v_df_s6_pre$species_standardized)))]))) else character(0)
   s06_ckey <- if (!isTRUE(opts$demo) && exists("compute_step06_phylo_cache_key_r", mode = "function")) compute_step06_phylo_cache_key_r(pass_df, dosage_tsv = dosage_tsv, parsed_dir = parsed_dir, raw_geno_dir = raw_geno_dir, active_tier = "Tier_1_NextRAD_PopGen", focal_taxon = opts[["focal-taxon"]], intraspecific_mode = isTRUE(opts[["intraspecific-mode"]]), extra_taxa = run_v_taxa_pre, boot_cap = Sys.getenv("PLANTMATICS_COALESCENT_BOOT_CAP", unset = "")) else NULL
   if (isTRUE(skip_f6_early) && !is.null(s06_ckey) && exists("try_restore_step06_phylo_cache_r", mode = "function")) {
-    c_hit <- try_restore_step06_phylo_cache_r(s06_ckey, out_dir = out_dir, tables_dir = tables_dir, raw_geno_dir = raw_geno_dir, run_id = opts[["run-id"]], db_path = eff_db_in, vouchers_csv = opts$vouchers, focal_taxon = trimws(as.character(opts[["focal-taxon"]])), run_v_taxa = run_v_taxa_pre, demo = isTRUE(opts$demo))
+    c_hit <- try_restore_step06_phylo_cache_r(s06_ckey, out_dir = out_dir, tables_dir = tables_dir, raw_geno_dir = raw_geno_dir, run_id = opts[["run-id"]], db_path = eff_db_in, vouchers_csv = opts$vouchers, focal_taxon = trimws(as.character(opts[["focal-taxon"]])), run_v_taxa = run_v_taxa_pre, demo = isTRUE(opts$demo), parsed_dir = parsed_dir)
     if (!is.null(c_hit) && isTRUE(c_hit$hit)) return(invisible(c_hit$assign_df))
   }
 
@@ -429,6 +430,7 @@ run_step06_genomic_phylogenomics <- function(opts) {
     active_genomic_tier = "Tier_1_NextRAD_PopGen", focal_taxon_scoped = foc_sc, n_focal_samples = as.integer(n_foc_s),
     barcode_gap_ratio = NA_real_, focal_monophyly_status = NA_character_, sampling_gap_flag = 0L, stringsAsFactors = FALSE
   )
+  sens_df <- if (exists("evaluate_uniform_diploid_sensitivity_r", mode = "function")) evaluate_uniform_diploid_sensitivity_r(pass_df, dos_mat, d_ord, ord_idx, locus_w, best_k, ce_res$selected_k_cross_entropy, loro_acc, parsed_dir, out_dir, tables_dir = tables_dir) else NULL
 
   out_csvs <- list(
     "genomic_assignments.csv" = full_audit, "genomic_clade_cohesion_summary.csv" = phylo_res$clade_summary,
@@ -439,8 +441,11 @@ run_step06_genomic_phylogenomics <- function(opts) {
   )
   for (fn in names(out_csvs)) readr::write_csv(out_csvs[[fn]], file.path(out_dir, fn), na = "")
   mmrr_sel_p <- file.path(out_dir, "mmrr_model_selection.csv")
-  if (!is.null(land_res$mmrr_models_df) && is.data.frame(land_res$mmrr_models_df) && nrow(land_res$mmrr_models_df) > 0L && !file.exists(mmrr_sel_p)) readr::write_csv(land_res$mmrr_models_df, mmrr_sel_p, na = "")
+  if (!is.null(land_res$mmrr_models_df) && is.data.frame(land_res$mmrr_models_df) && nrow(land_res$mmrr_models_df) > 0L) readr::write_csv(land_res$mmrr_models_df, mmrr_sel_p, na = "")
   if (nrow(land_res$feems_edges_df) > 0L) readr::write_csv(land_res$feems_edges_df, file.path(out_dir, "feems_migration_edges.csv"), na = "")
+  q_aff_src <- file.path(parsed_dir, "query_paraloss1272_nuclear_affinity.csv")
+  q_aff_dst <- file.path(out_dir, "query_paraloss1272_nuclear_affinity.csv")
+  if (file.exists(q_aff_src) && normalizePath(q_aff_src, mustWork = FALSE) != normalizePath(q_aff_dst, mustWork = FALSE)) file.copy(q_aff_src, q_aff_dst, overwrite = TRUE)
   gap_t1 <- if (nrow(v_df_s6) > 0L && exists("build_genomic_sampling_gap_recommendations", mode = "function")) build_genomic_sampling_gap_recommendations(v_df_s6, assign_df = full_audit, focal_std = foc_sc, active_taxa = run_v_taxa) else data.frame()
   if (nrow(gap_t1) > 0L) readr::write_csv(gap_t1, file.path(out_dir, "genomic_sampling_gap_recommendations.csv"), na = "")
   if (nzchar(tables_dir) && normalizePath(tables_dir, mustWork = FALSE) != normalizePath(out_dir, mustWork = FALSE)) {
@@ -450,6 +455,9 @@ run_step06_genomic_phylogenomics <- function(opts) {
     if (is.data.frame(pub_eval$backbone_placement_df) && nrow(pub_eval$backbone_placement_df) > 0L) tbl_csvs[["public_backbone_placement.csv"]] <- pub_eval$backbone_placement_df
     if (nrow(gap_t1) > 0L) tbl_csvs[["genomic_sampling_gap_recommendations.csv"]] <- gap_t1
     for (fn in names(tbl_csvs)) readr::write_csv(tbl_csvs[[fn]], file.path(tables_dir, fn), na = "")
+    for (cp_fn in c("landscape_mmrr_feems_summary.csv", "mmrr_model_selection.csv", "ploidy_prior_sensitivity_audit.csv", "query_paraloss1272_nuclear_affinity.csv")) {
+      if (file.exists(file.path(out_dir, cp_fn))) file.copy(file.path(out_dir, cp_fn), file.path(tables_dir, cp_fn), overwrite = TRUE)
+    }
   }
   if (!is.null(s06_ckey) && exists("save_step06_phylo_cache_r", mode = "function")) save_step06_phylo_cache_r(s06_ckey, out_dir = out_dir, persist_df = persist_df, raw_geno_dir = raw_geno_dir, demo = isTRUE(opts$demo))
 

@@ -7,7 +7,7 @@ Batched Step 06 Warm-R integration tests (`stage_key="step06"`, `skip_figures=Tr
 - 6-class Bayesian AICc hybrid triangle + 4x fractional backcross dosage
 - Cross-entropy K=1 vs K=3 selection, Ledoit-Wolf shrinkage, cytonuclear & spatial quarantine
 - Nested MMRR (IBD-only, 5-decimal cache, smooth IBE), MLPE GLS, MSR partial RDA 1-vs-4 parity
-- `persist_step06_to_sqlite()` schema 20261127 upsert contract
+- `persist_step06_to_sqlite()` schema 20261127 upsert, ploidy sensitivity audit, regen ordination, & cache sync
 """
 
 from __future__ import annotations
@@ -148,6 +148,7 @@ class TestStep06PhylogenomicsRPipeline(unittest.TestCase):
 Sys.setenv(PLANTMATICS_DB_PATH = {json.dumps(str(db_path))}, PACKERA_SQLITE_DB = {json.dumps(str(db_path))}, PLANTMATICS_GENOMICS_DIR = {json.dumps(str(pop_geno))}, RUN_ID = "batch_smoke", PLANTMATICS_FORCE_NMF_CE = "1")
 if (!exists("load_dryad_gene_trees", mode = "function")) source("scripts/analysis/step06_quartet_backbone_utils.R")
 if (!exists("fit_mlpe_gls_r", mode = "function")) source("scripts/analysis/step06_msr_mlpe_utils.R")
+if (!exists("prepare_step06_regen_ordination_r", mode = "function")) source("scripts/analysis/step06_sensitivity_and_regen_utils.R")
 tmp_p <- {json.dumps(tmp.as_posix())}
 
 for (fn in c("genomic_assignments.csv", "genomic_clade_cohesion_summary.csv", "genomic_model_metrics.csv", "genomic_multimodal_congruence_summary.csv", "coancestry_matrix_finerad.csv", "hybrid_index_q12_triangle.csv", "introgressive_fbranch_summary.csv", "quartet_concordance_factors_snps2cf.csv", "landscape_mmrr_feems_summary.csv", "feems_migration_edges.csv")) {{
@@ -159,6 +160,34 @@ stopifnot(identical(ga["PACF1HYBM", "hybrid_generation_class"], "F1_Hybrid"), is
 stopifnot(ga["PACMILVAL1M", "hybrid_generation_class"] != "F1_Hybrid", is.na(ga["PACMILVAL1M", "interspecific_ancestry_q12"]) || ga["PACMILVAL1M", "interspecific_ancestry_q12"] < 0.25)
 mmrr_df <- utils::read.csv(file.path({json.dumps(str(step06_out))}, "landscape_mmrr_feems_summary.csv"), stringsAsFactors = FALSE)
 stopifnot(isTRUE(as.logical(mmrr_df$small_n_guardrail_active[1L])), grepl("OutFLANK", mmrr_df$excluded_large_n_methods[1L]), grepl("dadi", mmrr_df$excluded_large_n_methods[1L]), grepl("HZAR", mmrr_df$excluded_large_n_methods[1L]))
+
+# Ploidy-prior sensitivity audit written to both step06_out and tables_dir
+pl_out_p <- file.path({json.dumps(str(step06_out))}, "ploidy_prior_sensitivity_audit.csv")
+pl_tbl_p <- file.path({json.dumps(str(tables_dir))}, "ploidy_prior_sensitivity_audit.csv")
+stopifnot(file.exists(pl_out_p), file.exists(pl_tbl_p))
+pl_df <- utils::read.csv(pl_out_p, stringsAsFactors = FALSE); pl_tbl_df <- utils::read.csv(pl_tbl_p, stringsAsFactors = FALSE)
+req_pl_cols <- c("cohort_scope", "n_libraries_pass", "n_individuals_ord", "n_thinned_snps", "n_non2x_libraries", "mantel_r_gower_dist", "mantel_p_gower_dist", "procrustes_r_pcoa12", "procrustes_p_pcoa12", "snmf_k_mixed", "snmf_ce_mixed", "snmf_k_uniform_2x", "snmf_ce_uniform_2x", "loro_acc_mixed", "loro_acc_uniform_2x", "max_abs_dosage_shift")
+stopifnot(nrow(pl_df) >= 1L, nrow(pl_tbl_df) >= 1L, all(req_pl_cols %in% names(pl_df)), all(req_pl_cols %in% names(pl_tbl_df)))
+stopifnot(is.finite(as.numeric(pl_df$mantel_r_gower_dist[1L])), as.numeric(pl_df$mantel_r_gower_dist[1L]) > 0.95, is.finite(as.numeric(pl_df$procrustes_r_pcoa12[1L])), as.numeric(pl_df$procrustes_r_pcoa12[1L]) > 0.95)
+
+# Figure-regeneration Step 06 ordination helper parity (1-SNP/contig LD thinning + locus weights + outgroup exclusion)
+rg_dir <- file.path(tmp_p, "rg_ord"); dir.create(rg_dir, showWarnings = FALSE)
+rg_cn <- c(sprintf("C%02d:10", 1:16), sprintf("C%02d:25", 1:16))
+rg_w <- c(rep(1.5, 8L), rep(0.5, 8L), rep(0.5, 8L), rep(1.0, 8L))
+utils::write.table(data.frame(locus_id = rg_cn, paraloss_status = ifelse(rg_w > 1.2, "single_copy", ifelse(rg_w < 0.8, "multi_copy", "unannotated")), locus_paralogy_weight = rg_w), file.path(rg_dir, "locus_weights.tsv"), sep = "\\t", row.names = FALSE, quote = FALSE)
+rg_ids <- c("RG_D1", "RG_D2", "RG_A1", "RG_A2", "RG_O1", "RG_O2", "RG_OG")
+rg_pass <- data.frame(genetic_sample_id = rg_ids, species_standardized = c("Packera dubia", "Packera dubia", "Packera aurea", "Packera aurea", "Packera obovata", "Packera obovata", "Erechtites hieraciifolius"), role_in_run = c(rep("ingroup", 6L), "outgroup"), stringsAsFactors = FALSE)
+rg_dos <- matrix(0.0, nrow = 7L, ncol = 32L, dimnames = list(rg_ids, rg_cn))
+rg_dos[1:2, 1:4] <- 1.0; rg_dos[2L, 1L] <- 0.5; rg_dos[3:4, 5:8] <- 1.0; rg_dos[4L, 5L] <- 0.5; rg_dos[5:6, 25:28] <- 1.0; rg_dos[6L, 25L] <- 0.5; rg_dos[7L, ] <- 1.0
+rg_res <- prepare_step06_regen_ordination_r(rg_pass, rg_dos, rg_dir, is_intra = FALSE)
+lw_live <- .load_locus_weights_tsv(rg_dir, colnames(rg_dos))
+ld_live <- thin_dosage_one_snp_per_contig(rg_dos, locus_weights = lw_live)
+d_live <- .compute_allele_sharing_distance(ld_live$dos_mat, locus_weights = ld_live$locus_weights)$dist
+pco_live <- stats::cmdscale(stats::as.dist(d_live[1:6, 1:6, drop = FALSE]), k = 4L, eig = TRUE)
+ep_live <- 100.0 * pmax(0.0, pco_live$eig) / sum(pmax(0.0, pco_live$eig))
+pco_raw <- stats::cmdscale(stats::as.dist(.compute_allele_sharing_distance(rg_dos)$dist), k = 4L, eig = TRUE)
+ep_raw <- 100.0 * pmax(0.0, pco_raw$eig) / sum(pmax(0.0, pco_raw$eig))
+stopifnot(ncol(rg_res$dos_mat) == 16L, identical(as.integer(rg_res$ord_idx), 1:6), max(abs(rg_res$eig_pct[1:2] - ep_live[1:2])) < 1e-6, rg_res$pass_df$PCo1[7L] == 0.0, rg_res$pass_df$PCo2[7L] == 0.0, max(abs(rg_res$eig_pct[1:2] - ep_raw[1:2])) > 1e-3)
 
 # Gower OOS PCoA + ParaLoss-1272 locus weights + weighted allele-sharing distance
 d_oos <- as.matrix(stats::dist(rbind(A1 = c(0, 0), A2 = c(0.1, 0), A3 = c(0, 0.1), B1 = c(4, 0), B2 = c(4.1, 0), B3 = c(4, 0.1), T_A = c(0.05, 0.05))))
@@ -254,15 +283,24 @@ stopifnot(mlpe_f$rho > 0.10, identical(as.numeric(rda_1$msr_p_ibe), as.numeric(r
 stopifnot(exists("persist_step06_to_sqlite", mode = "function"), identical(persist_step06_to_sqlite, persist_step06_genomics_to_sqlite))
 p_df <- data.frame(genetic_sample_id = "NCU00445952", catalogNumber = "NCU00445952", geno_predicted_taxon = "Packera schweinitziana", geno_posterior_prob = 0.98, cytonuclear_discordant = 1L, public_plastome_match = "Packera dubia", public_its_match = "Packera schweinitziana", waxy_lineage_match = "Packera schweinitziana", exsiccatae_key = "fuller|101|2024-06-15", genbank_accession = "OQ123456", coordinateUncertainty = 250.0, is_centroid_or_inst_coord = 1L, coord_quarantine_reason = "county_centroid", typified_basionym = "Senecio robbinsii", concept_synonymy_status = "heterotypic_synonym", is_open_or_hybrid_concept = 1L, stringsAsFactors = FALSE)
 persist_step06_to_sqlite(p_df, run_id = "batch_persist", db_path = {json.dumps(str(db_path))}, demo = FALSE)
-# Step 06 content-addressed memoization cache roundtrip + active run_id SQLite relinking
+# Step 06 content-addressed memoization cache roundtrip, script-hash invalidation, tables_dir sync, & active run_id SQLite relinking
 if (!exists("compute_step06_phylo_cache_key_r", mode = "function")) source("scripts/analysis/step06_phylo_cache_utils.R")
 Sys.setenv(PLANTMATICS_STEP06_CACHE_DIR = file.path(tmp_p, "s6_cache"))
+s6_tmp_r <- file.path(tmp_p, "s6_script_probe.R"); writeLines("s6_probe <- 1L", s6_tmp_r)
 ck_s6 <- compute_step06_phylo_cache_key_r(p_df, active_tier = "Tier_1_NextRAD_PopGen", focal_taxon = "Packera schweinitziana")
-s6_src <- file.path(tmp_p, "s6_src"); s6_dst <- file.path(tmp_p, "s6_dst"); dir.create(s6_src, recursive = TRUE, showWarnings = FALSE)
+ck_s6_a <- compute_step06_phylo_cache_key_r(p_df, active_tier = "Tier_1_NextRAD_PopGen", focal_taxon = "Packera schweinitziana", extra_files = s6_tmp_r)
+writeLines("s6_probe <- 202612L # mutated script", s6_tmp_r)
+ck_s6_b <- compute_step06_phylo_cache_key_r(p_df, active_tier = "Tier_1_NextRAD_PopGen", focal_taxon = "Packera schweinitziana", extra_files = s6_tmp_r)
+stopifnot(nzchar(ck_s6), !identical(ck_s6, ck_s6_a), !identical(ck_s6_a, ck_s6_b), !identical(ck_s6, ck_s6_b))
+s6_src <- file.path(tmp_p, "s6_src"); s6_dst <- file.path(tmp_p, "s6_dst"); s6_tbl <- file.path(tmp_p, "s6_tbl"); s6_parsed <- file.path(tmp_p, "s6_parsed")
+dir.create(s6_src, recursive = TRUE, showWarnings = FALSE); dir.create(s6_parsed, recursive = TRUE, showWarnings = FALSE)
 utils::write.csv(p_df, file.path(s6_src, "genomic_assignments.csv"), row.names = FALSE)
+s6_sync_files <- c("mmrr_model_selection.csv", "landscape_mmrr_feems_summary.csv", "ploidy_prior_sensitivity_audit.csv", "query_paraloss1272_nuclear_affinity.csv")
+for (sf in s6_sync_files) utils::write.csv(data.frame(k = 1L), file.path(s6_src, sf), row.names = FALSE)
+utils::write.csv(data.frame(k = 1L), file.path(s6_parsed, "query_paraloss1272_nuclear_affinity.csv"), row.names = FALSE)
 stopifnot(isTRUE(save_step06_phylo_cache_r(ck_s6, s6_src, persist_df = p_df, demo = FALSE)))
-hit_s6 <- try_restore_step06_phylo_cache_r(ck_s6, s6_dst, run_id = "batch_cache_hit", db_path = {json.dumps(str(db_path))}, demo = FALSE)
-stopifnot(isTRUE(hit_s6$hit), file.exists(file.path(s6_dst, "genomic_assignments.csv")))
+hit_s6 <- try_restore_step06_phylo_cache_r(ck_s6, s6_dst, tables_dir = s6_tbl, parsed_dir = s6_parsed, run_id = "batch_cache_hit", db_path = {json.dumps(str(db_path))}, demo = FALSE)
+stopifnot(isTRUE(hit_s6$hit), file.exists(file.path(s6_dst, "genomic_assignments.csv")), all(file.exists(file.path(s6_tbl, s6_sync_files))))
 Sys.unsetenv("PLANTMATICS_STEP06_CACHE_DIR")
 # Step 06 Dual-Stream Spatial IBD Null Gate (pure IBD cline collapses to K=1; discrete barrier passes; 1-vs-4 bit-exact)
 if (!exists("gate_admixture_k_against_spatial_ibd_r", mode = "function")) source("scripts/analysis/step06_dual_stream_utils.R")

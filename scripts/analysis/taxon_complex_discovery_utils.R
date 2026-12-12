@@ -75,17 +75,10 @@ compute_cohens_kappa_stat <- function(y_true, y_pred) {
   (p_o - p_e) / (1.0 - p_e)
 }
 compute_modality_kappa_weights <- function(morph_df, anchor_mask = NULL, ...) {
-  morph_df <- as.data.frame(morph_df, stringsAsFactors = FALSE)
-  if (is.logical(anchor_mask) && length(anchor_mask) == nrow(morph_df)) {
-    anch_df <- morph_df[anchor_mask, , drop = FALSE]
-  } else {
-    dots <- list(...)
-    if (length(dots) >= 1L && is.logical(dots[[1L]]) && length(dots[[1L]]) == nrow(morph_df)) {
-      anch_df <- morph_df[dots[[1L]], , drop = FALSE]
-    } else {
-      anch_df <- morph_df
-    }
-  }
+  morph_df <- as.data.frame(morph_df, stringsAsFactors = FALSE); dots <- list(...)
+  if (is.logical(anchor_mask) && length(anchor_mask) == nrow(morph_df)) anch_df <- morph_df[anchor_mask, , drop = FALSE]
+  else if (length(dots) >= 1L && is.logical(dots[[1L]]) && length(dots[[1L]]) == nrow(morph_df)) anch_df <- morph_df[dots[[1L]], , drop = FALSE]
+  else anch_df <- morph_df
   # Use genuine base_species & base_cda_predicted_taxon when in subcluster mode to prevent self-agreement inflation
   yt_morph <- if ("base_species" %in% names(anch_df)) as.character(anch_df$base_species) else as.character(anch_df$species_standardized)
   yp_morph <- if ("base_cda_predicted_taxon" %in% names(anch_df)) as.character(anch_df$base_cda_predicted_taxon) else if ("cda_predicted_taxon" %in% names(anch_df)) as.character(anch_df$cda_predicted_taxon) else rep(NA_character_, nrow(anch_df))
@@ -403,7 +396,8 @@ run_step07_complex_discovery <- function(full_df, opts = list()) {
     return(NULL)
   }
   n_vouchers_vec <- stats::setNames(as.integer(table(morph_df$species_standardized)[taxa]), taxa); anc <- select_taxon_anchors(morph_df)
-  kappa_wts <- compute_modality_kappa_weights(morph_df, anc$anchor_mask)
+  pure_morph <- isTRUE(opts$pure_morph) || tolower(Sys.getenv("PLANTMATICS_STAGE2_PURE_MORPH_NEIGHBORS", "")) %in% c("1", "true")
+  kappa_wts <- if (pure_morph) list(w_morph_raw = 1.0, w_edaphic_raw = 0.0, w_pheno_raw = 0.0, w_geno_raw = 0.0, w_morph = 1.0, w_edaphic = 0.0, w_pheno = 0.0, w_geno = 0.0) else compute_modality_kappa_weights(morph_df, anc$anchor_mask)
   message(sprintf("[Step 07 Complex Discovery] Evaluating %d vouchers across %d Packera groups (%d anchors; kappa weights: morph=%.3f, edaphic=%.3f, pheno=%.3f%s).", nrow(morph_df), n_taxa, nrow(anc$anchor_df), kappa_wts$w_morph, kappa_wts$w_edaphic, kappa_wts$w_pheno, if (is.finite(kappa_wts$w_geno_raw)) sprintf(", geno=%.3f", kappa_wts$w_geno) else ""))
   run_aff <- function(si) {
     if (si == 1L) compute_morphometric_affinity(morph_df, anc$anchor_df, taxa)
@@ -447,7 +441,11 @@ run_step07_complex_discovery <- function(full_df, opts = list()) {
   part_res$complexes_df <- part_res$complexes_df[, canon_order, drop = FALSE]
   if (!is.null(opts$output_complexes) && nzchar(opts$output_complexes)) .atomic_write_complex_csv(part_res$complexes_df, opts$output_complexes)
   aff_df <- data.frame(species_standardized = taxa, as.data.frame(W, check.names = FALSE), stringsAsFactors = FALSE, check.names = FALSE)
-  if (!is.null(opts$output_affinity) && nzchar(opts$output_affinity)) .atomic_write_complex_csv(aff_df, opts$output_affinity)
+  if (!is.null(opts$output_affinity) && nzchar(opts$output_affinity)) {
+    .atomic_write_complex_csv(aff_df, opts$output_affinity)
+    morph_aff_df <- data.frame(species_standardized = taxa, as.data.frame(round(morph_res$S_morph, 6), check.names = FALSE), stringsAsFactors = FALSE, check.names = FALSE)
+    .atomic_write_complex_csv(morph_aff_df, file.path(dirname(opts$output_affinity), "pairwise_morphometric_affinity_matrix.csv"))
+  }
   focal_raw <- if (!is.null(opts$focal_taxon)) trimws(as.character(opts$focal_taxon)) else ""; selected_neighbors <- character(0)
   if (nzchar(focal_raw)) {
     focal_std <- .std_complex_taxon(focal_raw); focal_short <- sub("^Packera[[:space:]]+", "P. ", focal_std)

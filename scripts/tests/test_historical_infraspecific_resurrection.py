@@ -19,23 +19,15 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from scripts.core.db import (
-    PLANTMATICS_SCHEMA_USER_VERSION,
-    get_db_connection,
-    replace_voucher_historical_concepts,
-    upsert_historical_infraspecific_concepts,
-    upsert_taxon_backbone_profiles,
-    upsert_taxon_synonyms,
-    upsert_vouchers_records,
+    PLANTMATICS_SCHEMA_USER_VERSION, get_db_connection, replace_voucher_historical_concepts,
+    upsert_historical_infraspecific_concepts, upsert_taxon_backbone_profiles, upsert_taxon_synonyms, upsert_vouchers_records,
 )
 from scripts.core.db_schema import _CANONICAL_VOUCHERS_COLS
 from scripts.core.step01_exsiccatae_fingerprint import resolve_gold_exsiccatae_consensus
-from scripts.core.step01_historical_infraspecific_utils import extract_voucher_historical_concept_links
+from scripts.core.step01_historical_infraspecific_utils import _match_text_to_concept_or_autonym, extract_voucher_historical_concept_links
 from scripts.core.taxonomy_authority import stratify_duplicates
 from scripts.data_prep.build_historical_infraspecific_registry import build_genus_historical_registry_from_db
-from scripts.pipeline.step07_infraspecific_monograph_utils import (
-    build_focal_stage6b_markdown_section,
-    compute_stage6_aligned_verdict_text,
-)
+from scripts.pipeline.step07_infraspecific_monograph_utils import build_focal_stage6b_markdown_section, compute_stage6_aligned_verdict_text
 from scripts.tests._r_session import figures_enabled, run_warm_r_cmd
 from scripts.tests._sqlite_test_fixtures import open_cloned_test_db
 
@@ -75,10 +67,12 @@ class TestHistoricalInfraspecificRegistryAndParser(unittest.TestCase):
                     {"species_standardized": "Packera anonyma", "target_genus": "Packera", "heterotypic_synonyms_json": json.dumps(["Senecio smallii f. tristis Fernald"])},
                     {"species_standardized": "Packera aurea", "target_genus": "Packera", "heterotypic_synonyms_json": json.dumps(["Senecio aureus f. ecoronatus Fernald"])},
                     {
-                        "species_standardized": "Packera dubia",
-                        "target_genus": "Packera",
+                        "species_standardized": "Packera dubia", "target_genus": "Packera",
                         "heterotypic_synonyms_json": json.dumps([
-                            "Senecio tomentosus Michx.",
+                            "Senecio tomentosus Michx.", "Cineraria heterophylla Pursh",
+                            "Senecio integrifolius var. heterophyllus Nutt.",
+                            "Cineraria integrifolius var. heterophyllus Nutt.",
+                            "Cineraria integrifolia var. minor Pursh",
                             "Senecio alabamensis Britton ex Small",
                             "Senecio tomentosus f. alabamensis (Britton ex Small) Fernald",
                         ]),
@@ -124,9 +118,12 @@ class TestHistoricalInfraspecificRegistryAndParser(unittest.TestCase):
                 self.assertEqual(c_by_id["packera_paupercula__appalachiana"]["current_taxonomic_status"], "Currently_Recognized_Variety")
                 self.assertEqual(c_by_id["packera_paupercula__balsamitae"]["current_taxonomic_status"], "Historical_Synonym")
                 self.assertEqual(c_by_id["packera_dubia__alabamensis"]["current_taxonomic_status"], "Historical_Synonym")
-                # Replaced homotypic synonym Senecio tomentosus must NOT become a candidate segregate of Packera dubia
-                self.assertNotIn("packera_dubia__tomentosa", c_by_id)
-                self.assertNotIn("packera_dubia__tomentosus", c_by_id)
+                # Replaced homotypic core synonyms of Packera dubia must NOT become candidate segregates
+                for excl_cid in ("packera_dubia__tomentosa", "packera_dubia__tomentosus", "packera_dubia__heterophylla", "packera_dubia__minor"):
+                    self.assertNotIn(excl_cid, c_by_id)
+                fake_comp = [({"concept_id": "packera_dubia__heterophylla", "canonical_concept": "Packera dubia var. heterophylla", "concept_eval_tier": "Full_Resurrection_Test"}, {"heterophylla", "heterophyllus", "minor"}, {("cineraria", "heterophylla")})]
+                for excl_txt in ("Cineraria heterophylla Pursh", "Senecio integrifolius var. heterophyllus Nutt.", "Cineraria integrifolia var. minor Pursh"):
+                    self.assertIsNone(_match_text_to_concept_or_autonym(excl_txt, "Packera dubia", fake_comp))
                 # Zero Perl regex escapes across all generated POSIX ERE strings
                 for c in concepts:
                     ere = str(c.get("synonym_regex_posix") or "")

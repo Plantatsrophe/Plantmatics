@@ -25,6 +25,7 @@ for (.src_f in c(
   "scripts/analysis/step06_phylogenomics_utils.R",
   "scripts/analysis/step06_model_selection.R",
   "scripts/analysis/step06_public_backbone.R",
+  "scripts/analysis/step06_sensitivity_and_regen_utils.R",
   "scripts/figures/step06_figures.R",
   "scripts/figures/step06_tier_figures.R",
   "scripts/figures/step06c_figures.R",
@@ -265,10 +266,7 @@ for (.src_f in c(
   dos_mat <- as.matrix(dos_df[match(common_ids, as.character(dos_df$genetic_sample_id)), setdiff(names(dos_df), "genetic_sample_id"), drop = FALSE]); storage.mode(dos_mat) <- "double"; rownames(dos_mat) <- common_ids
   ma <- match(as.character(pass_df$genetic_sample_id), as.character(assign_df$genetic_sample_id))
   for (cl in intersect(c("pam_cluster", "coancestry_cluster", "geno_predicted_taxon", "geno_posterior_prob"), names(assign_df))) pass_df[[cl]] <- assign_df[[cl]][ma]
-  d_res <- .compute_allele_sharing_distance(dos_mat); d_mat <- if (is.list(d_res)) d_res$dist else d_res
-  pco <- stats::cmdscale(stats::as.dist(d_mat), k = min(4L, nrow(pass_df) - 1L), eig = TRUE)
-  pos_e <- pmax(0, pco$eig); eig_pct <- if (sum(pos_e) > 0) 100.0 * pos_e / sum(pos_e) else c(0, 0)
-  pass_df$PCo1 <- pco$points[, 1L]; pass_df$PCo2 <- if (ncol(pco$points) >= 2L) pco$points[, 2L] else 0.0
+  ord_prep <- prepare_step06_regen_ordination_r(pass_df, dos_mat, rep_dir, is_intra = is_intra); pass_df <- ord_prep$pass_df; eig_pct <- ord_prep$eig_pct; d_mat <- ord_prep$d_mat
   mf_p <- file.path(rep_dir, "genomic_manifest.json")
   mf_o <- if (file.exists(mf_p) && requireNamespace("jsonlite", quietly = TRUE)) tryCatch(jsonlite::fromJSON(mf_p), error = function(e) list()) else list()
   tree_files <- as.character(unlist(mf_o$tree_files))

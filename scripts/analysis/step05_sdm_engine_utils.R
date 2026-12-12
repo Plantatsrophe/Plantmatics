@@ -10,11 +10,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   "17" = "bio17_precip_driest_qtr", "18" = "bio18_precip_warmest_qtr", "19" = "bio19_precip_coldest_qtr"
 )
 
-.boyce_pe_bins <- function(s_all, s_pres, lo_v, hi_v) {
-  n_p <- length(s_pres); n_a <- length(s_all)
+.boyce_pe_bins <- function(s_all, s_pres, lo_v, hi_v, min_e = 0.0) {
   vapply(seq_along(lo_v), function(i) {
-    e_i <- sum(s_all >= lo_v[i] & s_all <= hi_v[i]) / n_a
-    if (e_i > 0) (sum(s_pres >= lo_v[i] & s_pres <= hi_v[i]) / n_p) / e_i else NA_real_
+    e_i <- mean(s_all >= lo_v[i] & s_all <= hi_v[i])
+    if (is.finite(e_i) && e_i > 0.0 && e_i >= min_e) mean(s_pres >= lo_v[i] & s_pres <= hi_v[i]) / e_i else NA_real_
   }, numeric(1))
 }
 
@@ -23,12 +22,13 @@ compute_continuous_boyce_index <- function(suitability_all, suitability_pres, n_
   s_pres <- suppressWarnings(as.numeric(suitability_pres)); s_pres <- s_pres[is.finite(s_pres)]
   empty_c <- data.frame(suitability = numeric(0), pe_ratio = numeric(0), stringsAsFactors = FALSE)
   if (length(s_pres) < 2L || length(s_all) < 4L) { res <- NA_real_; attr(res, "boyce_curve") <- empty_c; return(res) }
-  s_min <- min(c(s_all, s_pres), na.rm = TRUE); s_max <- max(c(s_all, s_pres), na.rm = TRUE)
-  if (!is.finite(s_min) || !is.finite(s_max) || (s_max - s_min) < 1e-8) { res <- 0.0; attr(res, "boyce_curve") <- empty_c; return(res) }
+  s_min <- min(c(s_all, s_pres), na.rm = TRUE); s_max <- max(c(s_all, s_pres), na.rm = TRUE); s_span <- s_max - s_min
+  if (!is.finite(s_min) || !is.finite(s_max) || s_span < 1e-8) { res <- 0.0; attr(res, "boyce_curve") <- empty_c; return(res) }
   n_p <- length(s_pres); u_all <- unique(round(s_all, 6))
+  n_bins_i <- suppressWarnings(as.integer(n_bins)); if (!is.finite(n_bins_i) || n_bins_i < 3L) n_bins_i <- 20L
   centers <- numeric(0); pe_ratio <- numeric(0); ok <- logical(0)
-  if (length(u_all) >= 6L) {
-    n_q <- min(as.integer(n_bins), max(6L, min(14L, length(u_all) %/% 3L)))
+  if (n_p >= 75L && length(u_all) >= 6L) {
+    n_q <- min(n_bins_i, max(6L, min(14L, length(u_all) %/% 3L)))
     q_e <- unique(as.numeric(stats::quantile(c(s_all, s_pres), probs = seq(0.0, 1.0, length.out = n_q + 2L), na.rm = TRUE)))
     if (length(q_e) >= 6L) {
       q_lo <- q_e[seq_len(length(q_e) - 2L)]; q_hi <- q_e[seq_len(length(q_e) - 2L) + 2L]
@@ -36,15 +36,18 @@ compute_continuous_boyce_index <- function(suitability_all, suitability_pres, n_
       ok <- is.finite(pe_ratio) & is.finite(centers)
     }
   }
-  if (sum(ok) < 4L || stats::sd(pe_ratio[ok]) < 1e-10) {
-    n_b <- if (n_p < 25L) min(max(6L, n_p), as.integer(n_bins)) else max(5L, as.integer(n_bins))
-    win_w <- max((s_max - s_min) / if (n_p < 25L) 4.0 else 8.0, 1e-4)
-    centers <- seq(s_min + 0.5 * win_w, s_max - 0.5 * win_w, length.out = n_b)
-    pe_ratio <- .boyce_pe_bins(s_all, s_pres, centers - 0.5 * win_w, centers + 0.5 * win_w)
+  if (n_p < 75L || sum(ok) < 4L) {
+    win_w <- max(0.10 * s_span, 1e-4)
+    if (win_w >= s_span) win_w <- 0.10 * s_span
+    n_b <- max(3L, min(n_bins_i, max(8L, min(16L, n_p %/% 2L))))
+    c_lo <- s_min + 0.5 * win_w; c_hi <- s_max - 0.5 * win_w
+    centers <- if (c_hi > c_lo) seq(c_lo, c_hi, length.out = n_b) else seq(s_min, s_max, length.out = n_b)
+    min_e <- max(3.0 / length(s_all), 0.005)
+    pe_ratio <- .boyce_pe_bins(s_all, s_pres, centers - 0.5 * win_w, centers + 0.5 * win_w, min_e = min_e)
     ok <- is.finite(pe_ratio) & is.finite(centers)
   }
   curve_df <- data.frame(suitability = centers[ok], pe_ratio = pe_ratio[ok], stringsAsFactors = FALSE)
-  if (sum(ok) < 3L || stats::sd(pe_ratio[ok]) < 1e-10) { res <- 0.0; attr(res, "boyce_curve") <- curve_df; return(res) }
+  if (sum(ok) < 3L || stats::sd(pe_ratio[ok]) < 1e-10 || stats::sd(centers[ok]) < 1e-10) { res <- 0.0; attr(res, "boyce_curve") <- curve_df; return(res) }
   cbi <- suppressWarnings(stats::cor(centers[ok], pe_ratio[ok], method = "spearman", use = "complete.obs"))
   res <- round(if (is.finite(cbi)) as.numeric(cbi) else 0.0, 4); attr(res, "boyce_curve") <- curve_df; res
 }

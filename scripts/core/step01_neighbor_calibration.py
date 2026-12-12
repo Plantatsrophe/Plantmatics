@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import csv
 import math
+import os
 from pathlib import Path
 import statistics
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Set
@@ -115,10 +116,19 @@ def select_calibrated_complex_neighbors(
     cap = max(1, int(max_auto_neighbors))
     min_sis = max(1, min(cap, int(min_singleton_sisters)))
 
+    pure_morph_mode = os.environ.get("PLANTMATICS_STAGE2_PURE_MORPH_NEIGHBORS", "1").strip().lower() not in {"0", "false", "no"}
+    eff_aff_file = aff_file
+    use_morph_sibling = False
+    if pure_morph_mode and aff_file is not None:
+        morph_sibling = aff_file.with_name("pairwise_morphometric_affinity_matrix.csv")
+        if morph_sibling.is_file() and morph_sibling.stat().st_size > 0:
+            eff_aff_file = morph_sibling
+            use_morph_sibling = True
+
     aff_scores: Dict[str, float] = {}
-    if aff_file is not None and aff_file.is_file() and aff_file.stat().st_size > 0:
+    if eff_aff_file is not None and eff_aff_file.is_file() and eff_aff_file.stat().st_size > 0:
         try:
-            adf = pd.read_csv(aff_file, low_memory=False)
+            adf = pd.read_csv(eff_aff_file, low_memory=False)
             sp_col = "species_standardized" if "species_standardized" in adf.columns else ("taxon" if "taxon" in adf.columns else None)
             if sp_col is not None:
                 adf["taxon_std"] = adf[sp_col].apply(lambda v: standardize_fn(str(v)) if pd.notna(v) else None)
@@ -142,7 +152,7 @@ def select_calibrated_complex_neighbors(
     row_med = statistics.median(aff_scores.values()) if aff_scores else 0.0
     row_mad = statistics.median(abs(v - row_med) for v in aff_scores.values()) if len(aff_scores) >= 2 else 0.0
     dyn_thresh = max(0.35, float(min_affinity_val), row_med + 1.5 * row_mad)
-    peer_floor = max(0.25, row_med)
+    peer_floor = max(0.15 if use_morph_sibling else 0.25, float(min_affinity_val), row_med)
 
     confusion_partners = _extract_confusion_partners(
         focal_std,

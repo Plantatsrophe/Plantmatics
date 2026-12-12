@@ -47,6 +47,9 @@ EXCLUDED_CORE_SYNONYMS_BY_PARENT: Dict[str, Set[str]] = {
     "Packera dubia": {
         "senecio tomentosus", "packera tomentosa", "cineraria dubia",
         "senecio dubius", "cineraria integrifolia", "cineraria diversifolia",
+        "cineraria heterophylla", "cineraria integrifolia var. heterophylla",
+        "cineraria integrifolius var. heterophyllus", "senecio integrifolius var. heterophyllus",
+        "cineraria integrifolia var. minor", "packera dubia var. heterophylla", "packera dubia var. minor",
     },
     "Packera aurea": {
         "senecio aureus", "cacalia aurea", "tephroseris aurea", "jacobaea aurea",
@@ -198,9 +201,13 @@ def _match_text_to_concept_or_autonym(
     txt = _clean_str(raw_text)
     if not txt:
         return None
+    excl = EXCLUDED_CORE_SYNONYMS_BY_PARENT.get(parent_species, set())
     for m_inf in _INFRA_RE.finditer(txt):
         rk_tok = m_inf.group(3).lower().rstrip(".")
         iep = m_inf.group(4).lower().strip("-")
+        full_prefix = f"{m_inf.group(1).lower()} {m_inf.group(2).lower()} {rk_tok}. {iep}"
+        if full_prefix in excl:
+            return None
         if is_autonym_for_parent(parent_species, iep) and rk_tok in {"var", "subsp", "ssp"}:
             p_ep = parent_species.split()[1] if len(parent_species.split()) >= 2 else "autonym"
             return (
@@ -220,7 +227,6 @@ def _match_text_to_concept_or_autonym(
                 )
         if rk_tok in {"f", "forma"} or iep in PURE_FORMA_EPITHETS:
             return None
-    excl = EXCLUDED_CORE_SYNONYMS_BY_PARENT.get(parent_species, set())
     for m_bin in _BINOM_RE.finditer(txt):
         g_low, sp_low = m_bin.group(1).lower(), m_bin.group(2).lower()
         pair_str = f"{g_low} {sp_low}"

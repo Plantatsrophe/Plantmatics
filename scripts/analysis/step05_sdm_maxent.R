@@ -221,10 +221,10 @@ fit_and_project_maxent_sdm_maps <- function(
   is_intra <- isTRUE(intraspecific_mode) || (length(unique(stats::na.omit(df_raw$species_standardized))) < 2L)
   grp_vec <- if (is_intra && "analysis_group" %in% names(df_raw)) as.character(df_raw$analysis_group) else as.character(df_raw$species_standardized)
   grp_vec[is.na(grp_vec) | !nzchar(grp_vec)] <- "Unknown"
-  if (is_intra && "is_edaphic_eligible_coord" %in% names(df_raw)) {
-    ed_ok_sdm <- .sdm_coerce_bool(df_raw$is_edaphic_eligible_coord, n_df)
-    grp_vec[grepl("^Ecotype_[0-9]+_", grp_vec) & !ed_ok_sdm] <- "Unknown"
-  }
+  if (is_intra && exists("resolve_per_ecotype_sdm_eligibility", mode = "function")) {
+    eco_el <- resolve_per_ecotype_sdm_eligibility(df_raw, grp_vec, elig_mask, elig_coord_only, is_hard_excl, cl_sdm, mcd_sdm, is_elig_type, unc_col)
+    grp_vec <- eco_el$grp_vec; elig_mask <- eco_el$elig_mask; df_raw$sdm_prior_weight_01 <- eco_el$sdm_prior_weight_01
+  } else if (is_intra && "is_edaphic_eligible_coord" %in% names(df_raw)) grp_vec[grepl("^Ecotype_[0-9]+_", grp_vec) & !.sdm_coerce_bool(df_raw$is_edaphic_eligible_coord, n_df)] <- "Unknown"
   tbl_elig <- table(grp_vec[elig_mask & grp_vec != "Unknown"])
   target_groups <- names(tbl_elig[tbl_elig >= 5L])
   if (length(target_groups) == 0L) target_groups <- names(tbl_elig[tbl_elig >= 2L])
@@ -242,7 +242,7 @@ fit_and_project_maxent_sdm_maps <- function(
   }
 
   # Pure accessible-M IPP quadrature up to 10,000 points (target-group effort handled separately as spatial bias offset/covariate)
-  set.seed(42); bg_pool_df <- NULL; ev_all_bg <- NULL
+  set.seed(42); bg_pool_df <- NULL; ev_all_bg <- NULL; epa_m <- NULL
   if (!is.null(env_stack) && requireNamespace("terra", quietly = TRUE)) {
     ev_all_bg <- as.data.frame(terra::values(env_stack)); colnames(ev_all_bg) <- names(env_stack)
     ok_m <- which(stats::complete.cases(ev_all_bg[, kept_vars, drop = FALSE]))
@@ -291,7 +291,8 @@ fit_and_project_maxent_sdm_maps <- function(
     n_pres <- nrow(pres_df); if (n_pres < 2L) next
     use_pure_m <- !is.null(bg_pool_df) && nrow(bg_pool_df) >= 20L
     bg_df <- if (use_pure_m) {
-      bg_pool_df[, c("longitude", "latitude", kept_vars, "sdm_prior_weight_01"), drop = FALSE]
+      bg_src <- if (exists("subset_ecotype_accessible_bg", mode = "function")) subset_ecotype_accessible_bg(bg_pool_df, pres_df, epa_m = epa_m, is_ecotype = grepl("^Ecotype_[0-9]+_", tg)) else bg_pool_df
+      bg_src[, c("longitude", "latitude", kept_vars, "sdm_prior_weight_01"), drop = FALSE]
     } else {
       tg_bg <- df_raw[elig_coord_only & !(if (use_sp) (df_raw$species_standardized == tg) else (grp_vec == tg)), c("longitude", "latitude", kept_vars, "sdm_prior_weight_01"), drop = FALSE]
       if (nrow(tg_bg) > 0L) tg_bg$sdm_prior_weight_01 <- 1.0

@@ -451,6 +451,11 @@ render_lineage_diagnosability_png <- function(
       patchwork::plot_annotation(title = main_ttl, theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 13.4, color = "#0F172A"))) &
       ggplot2::theme(legend.position = "bottom", legend.text = ggplot2::element_text(size = 9.4, margin = ggplot2::margin(r = 8)))
     save_packera_png_300(comb, out_png, width = 16.0, height = 10.8, dpi = 300L)
+    p3_c <- p3 + ggplot2::labs(title = "C. Top Ranked Herbarium Key Characters")
+    comb_morph <- ((p_map | p1) / p3_c) + patchwork::plot_layout(heights = c(1.05, 0.95), guides = "collect") +
+      patchwork::plot_annotation(title = main_ttl, theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 13.4, color = "#0F172A"))) &
+      ggplot2::theme(legend.position = "bottom", legend.text = ggplot2::element_text(size = 9.4, margin = ggplot2::margin(r = 8)))
+    save_packera_png_300(comb_morph, file.path(dirname(out_png), "fig_stage6a_pure_morphology_diagnosability.png"), width = 11.5, height = 9.8, dpi = 300L)
   } else save_packera_png_300(p1, out_png, width = 7.5, height = 5.6, dpi = 300L)
   invisible(sep_axes_res)
 }

@@ -246,6 +246,54 @@ class TestStep05LayerHygiene(unittest.TestCase):
             xy_np <- cbind(lon = seq(-82.5, -79.0, length.out = 36L), lat = seq(35.0, 36.4, length.out = 36L))
             np_a <- run_nunes_pearson_biogeographic_null(X_np, xy_np, grp_np, env_dir = NULL, pred_cols = colnames(X_np), B = 29L, seed = 42L)
             res$quar_mst$snap_np_ok <- isTRUE(all(abs((e1 * 4.0) - round(e1 * 4.0)) < 1e-9) && identical(e1, e2) && is.finite(np_a$p_nunes) && np_a$p_nunes < 0.15)
+
+            # 5. Disk/log-DTB predictor labels, per-ecotype SDM eligibility & topotype/fallback promotion, Boyce CBI, & accessible-M BG subsetting
+            if (!exists("format_predictor_labels", mode = "function")) source("scripts/morphometrics/pub_taxon_label_utils.R")
+            if (!exists("resolve_per_ecotype_sdm_eligibility", mode = "function")) source("scripts/analysis/step05_ecotype_sdm_utils.R")
+            if (!exists("subset_ecotype_accessible_bg", mode = "function")) source("scripts/analysis/step05_ecotype_sdm_utils.R")
+            if (!exists("compute_continuous_boyce_index", mode = "function")) source("scripts/analysis/step05_sdm_engine_utils.R")
+            lbl_dsk <- format_predictor_labels(c("ssurgo_disk_lithic_prob", "ssurgo_disk_outcrop_prob", "log_dtb_abs_cm"))
+
+            eco_grp <- c(rep("Ecotype_2_Felsic_Lithic_Upland", 14L), rep("Ecotype_3_Mafic_Outcrop", 11L))
+            eco_unc <- c(200, 400, 800, 800, 1200, 1800, 250, 350, 500, 650, 800, 950, 3500, 5000, 250, 500, 300, 450, 700, 900, 1200, 1400, 1600, 1900, 4000)
+            eco_tier <- c(rep("Tier_1_Gold", 3L), rep("Tier_2_Silver", 6L), rep("Tier_3_Bronze", 3L), "Tier_2_Silver", "Tier_3_Bronze", rep("Tier_1_Gold", 2L), rep(c("Tier_2_Silver", "Tier_3_Bronze"), each = 2L, times = 2L), "Tier_3_Bronze")
+            eco_topo <- c(rep(FALSE, 3L), rep(TRUE, 3L), rep(FALSE, 19L))
+            eco_w0 <- ifelse(seq_along(eco_grp) %in% c(1L:3L, 15L:16L), 1.0, 0.0)
+            n_eco <- length(eco_grp)
+            df_eco <- data.frame(
+              catalogNumber = sprintf("ECO_%02d", seq_len(n_eco)), species_standardized = "Packera dubia", analysis_group = eco_grp,
+              determiner_tier = eco_tier, authority_tier = eco_tier, is_locus_classicus_topotype = eco_topo, is_type_specimen = FALSE,
+              coordinateUncertaintyInMeters = eco_unc, sdm_prior_weight_01 = eco_w0,
+              longitude = seq(-80.7, -80.2, length.out = n_eco), latitude = seq(34.5, 35.1, length.out = n_eco),
+              decimalLongitude = seq(-80.7, -80.2, length.out = n_eco), decimalLatitude = seq(34.5, 35.1, length.out = n_eco),
+              stringsAsFactors = FALSE
+            )
+            eco_res <- resolve_per_ecotype_sdm_eligibility(
+              df_eco, eco_grp, eco_w0 > 0.0, rep(TRUE, n_eco), rep(FALSE, n_eco),
+              rep(FALSE, n_eco), rep(FALSE, n_eco), rep(FALSE, n_eco), eco_unc
+            )
+            w_eco <- as.numeric(eco_res$sdm_prior_weight_01)
+            n_eco2 <- sum(eco_res$elig_mask & eco_res$grp_vec == "Ecotype_2_Felsic_Lithic_Upland", na.rm = TRUE)
+            n_eco3 <- sum(eco_res$elig_mask & eco_res$grp_vec == "Ecotype_3_Mafic_Outcrop", na.rm = TRUE)
+
+            set.seed(42L); s_bg_cbi <- stats::runif(2000L, 0.0, 1.0); s_pr_cbi <- stats::rbeta(35L, 4.0, 1.0)
+            cbi_val <- compute_continuous_boyce_index(c(s_pr_cbi, s_bg_cbi), s_pr_cbi, n_bins = 20L)
+            cbi_crv <- attr(cbi_val, "boyce_curve")
+
+            g_near <- expand.grid(longitude = seq(-80.8, -80.2, length.out = 20L), latitude = seq(34.5, 35.1, length.out = 15L))
+            g_far <- expand.grid(longitude = seq(-74.5, -72.5, length.out = 20L), latitude = seq(42.0, 44.0, length.out = 15L))
+            bg_pool_t <- rbind(g_near, g_far); bg_pool_t$bio1_temp_mean <- seq(10.0, 18.0, length.out = nrow(bg_pool_t)); bg_pool_t$sdm_prior_weight_01 <- 1.0
+            pres_eco_t <- data.frame(longitude = c(-80.7, -80.6, -80.5, -80.4, -80.3, -80.55, -80.45, -80.35), latitude = c(34.6, 34.9, 34.7, 35.0, 34.8, 34.65, 34.95, 34.75), bio1_temp_mean = seq(15.0, 16.5, length.out = 8L), sdm_prior_weight_01 = 1.0, stringsAsFactors = FALSE)
+            bg_f <- subset_ecotype_accessible_bg(bg_pool_t, pres_eco_t, epa_m = NULL, is_ecotype = FALSE)
+            bg_t <- subset_ecotype_accessible_bg(bg_pool_t, pres_eco_t, epa_m = NULL, is_ecotype = TRUE, min_bg = 100L, buffer_m = 200000.0)
+            bg_fb <- subset_ecotype_accessible_bg(bg_pool_t, pres_eco_t, epa_m = NULL, is_ecotype = TRUE, min_bg = 500L, buffer_m = 200000.0)
+            res$ecotype_sdm <- list(
+              labels_ok = isTRUE(identical(as.character(lbl_dsk), c("SSURGO Disk Shallow-Lithic Probability (0-1)", "SSURGO Disk Rock-Outcrop Probability (0-1)", "Log Absolute Depth to Bedrock (250 m, ln cm)")) && !any(tolower(as.character(lbl_dsk)) == "ssurgo disk lithic prob")),
+              elig_ok = isTRUE((n_eco2 == 6L) && all(eco_res$elig_mask[1L:6L]) && abs(w_eco[4L] - 0.90) < 1e-9 && all(abs(w_eco[5L:6L] - 0.65) < 1e-9) && (n_eco3 == 10L) && all(abs(w_eco[17L:20L] - 0.55) < 1e-9) && all(abs(w_eco[21L:24L] - 0.40) < 1e-9) && all(eco_res$grp_vec[eco_unc > 2000] == "Unknown")),
+              boyce_ok = isTRUE(is.finite(as.numeric(cbi_val)) && (as.numeric(cbi_val) > 0.75) && is.data.frame(cbi_crv) && (nrow(cbi_crv) >= 6L)),
+              bg_sub_ok = isTRUE(identical(bg_f, bg_pool_t) && is.data.frame(bg_t) && identical(nrow(bg_t), nrow(g_near)) && max(bg_t$latitude) < 40.0 && identical(bg_fb, bg_pool_t)),
+              n_eco2 = as.integer(n_eco2), n_eco3 = as.integer(n_eco3), cbi_val = as.numeric(cbi_val), n_cbi_bins = if (is.data.frame(cbi_crv)) nrow(cbi_crv) else 0L, n_bg_t = if (is.data.frame(bg_t)) nrow(bg_t) else -1L
+            )
             jsonlite::write_json(res, "{out_json.as_posix()}", auto_unbox = TRUE, na = "null", digits = 10)
             """,
             encoding="utf-8",
@@ -283,7 +331,7 @@ class TestStep05LayerHygiene(unittest.TestCase):
         if not rscript_available():
             self.skipTest("Rscript not installed or --fast mode active.")
         self.assertIsNone(self.r_err, self.r_err)
-        for grp, keys in (("layer", ("ds_ok", "bd_ok", "mic_ok", "pol_hp_ok", "idx_ok", "mem_ok")), ("type_bas", ("gate_ok", "bas_ok", "hydro_ok")), ("pheno", ("aicc_ok", "circ_sql_ok")), ("quar_mst", ("mcd_quar_ok", "zahn_mst_ok", "snap_np_ok"))):
+        for grp, keys in (("layer", ("ds_ok", "bd_ok", "mic_ok", "pol_hp_ok", "idx_ok", "mem_ok")), ("type_bas", ("gate_ok", "bas_ok", "hydro_ok")), ("pheno", ("aicc_ok", "circ_sql_ok")), ("quar_mst", ("mcd_quar_ok", "zahn_mst_ok", "snap_np_ok")), ("ecotype_sdm", ("labels_ok", "elig_ok", "boyce_ok", "bg_sub_ok"))):
             for k in keys:
                 self.assertTrue(bool(self.data[grp][k]), f"Failed {grp}.{k}: {self.data[grp]}")
 

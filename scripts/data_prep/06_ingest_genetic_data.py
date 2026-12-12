@@ -427,6 +427,10 @@ def run_genomic_ingestion(
             from scripts.data_prep.step06_rad_paraloss_homology import place_unrepresented_nextrad_taxa_on_backbone
             place_unrepresented_nextrad_taxa_on_backbone(genomics_dir, out_dir, parsed_samples_csv=samples_csv)
         except Exception: pass
+        try:
+            from scripts.data_prep.step06_query_paraloss_affinity import compute_query_paraloss_nuclear_affinity
+            compute_query_paraloss_nuclear_affinity(genomics_dir, out_dir, parsed_samples_csv=samples_csv)
+        except Exception: pass
     manifest = {
         "genomics_dir": str(genomics_dir), "out_dir": str(out_dir), "parsed_samples_csv": str(samples_csv),
         "allele_dosage_tsv": str(dosage_out_path) if dosage_out_path.exists() else None,
