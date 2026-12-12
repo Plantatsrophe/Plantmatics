@@ -25,13 +25,22 @@
 }
 
 .brand-mark {
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   border-radius: 9px;
+  overflow: hidden;
   display: grid;
   place-items: center;
-  background: linear-gradient(135deg, rgba(56, 178, 126, 0.25), rgba(86, 180, 233, 0.22));
-  border: 1px solid rgba(56, 178, 126, 0.35);
+  background: #0d1512;
+  border: 1px solid rgba(212, 168, 84, 0.36);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+}
+
+.brand-mark-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .sidebar-section-label {

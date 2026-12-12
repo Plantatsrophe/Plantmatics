@@ -93,17 +93,22 @@ export function InstallWizardModal(props: InstallWizardModalProps) {
       onClose={props.onClose}
     >
         <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, marginBottom: 16 }}>
-          <div>
-            <div className="stepper-dots" style={{ marginBottom: 6 }}>
-              {[0, 1, 2].map((i) => (
-                <span key={i} className={`stepper-dot ${i < stepIdx ? "done" : i === stepIdx ? "current" : ""}`} />
-              ))}
+          <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
+            <div className="brand-mark" style={{ width: 42, height: 42, borderRadius: 11, flexShrink: 0, marginTop: 2 }}>
+              <img src="/plantmatics-logo.png" alt="Plantmatics" className="brand-mark-img" />
             </div>
-            <h2 style={{ margin: 0, fontSize: 20, fontWeight: 750, letterSpacing: "-0.02em" }}>
-              Plantmatics 2.0 Setup & Model Installer
-            </h2>
-            <div className="muted" style={{ fontSize: 12.5, marginTop: 3 }}>
-              Download verified ONNX vision models, vascular bauplan sidecars, and global reference packs.
+            <div>
+              <div className="stepper-dots" style={{ marginBottom: 6 }}>
+                {[0, 1, 2].map((i) => (
+                  <span key={i} className={`stepper-dot ${i < stepIdx ? "done" : i === stepIdx ? "current" : ""}`} />
+                ))}
+              </div>
+              <h2 style={{ margin: 0, fontSize: 20, fontWeight: 750, letterSpacing: "-0.02em" }}>
+                Plantmatics 2.0 Setup & Model Installer
+              </h2>
+              <div className="muted" style={{ fontSize: 12.5, marginTop: 3 }}>
+                Download verified ONNX vision models, vascular bauplan sidecars, and global reference packs.
+              </div>
             </div>
           </div>
 

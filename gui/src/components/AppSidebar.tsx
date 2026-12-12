@@ -1,6 +1,5 @@
 import {
   BookOpen,
-  Compass,
   Cpu,
   DownloadCloud,
   Keyboard,
@@ -68,7 +67,7 @@ export function AppSidebar(props: AppSidebarProps) {
       <div className="sidebar-brand" style={{ justifyContent: props.collapsed ? "center" : "space-between", width: "100%" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
           <div className="brand-mark" title={props.collapsed ? `Plantmatics • ${props.activeGenus}` : undefined}>
-            <Compass size={18} color="var(--accent-botanical)" aria-hidden="true" />
+            <img src="/plantmatics-logo.png" alt="Plantmatics" className="brand-mark-img" />
           </div>
           {!props.collapsed && (
             <div style={{ minWidth: 0 }}>
