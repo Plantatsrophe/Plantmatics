@@ -32,7 +32,7 @@ class TestMultimodalSpatialRF(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.r_script_path = PROJECT_ROOT / "scripts" / "analysis" / "05_multimodal_spatial_rf.R"
+        cls.r_script_path = PROJECT_ROOT / "plantmatics" / "ecology" / "niche_and_sdm" / "05_multimodal_spatial_rf.R"
         cls._tmp_dir = tempfile.TemporaryDirectory(prefix="t_s05_rf_")
         cls._tmp = Path(cls._tmp_dir.name)
         cls.data: dict = {}
@@ -44,7 +44,7 @@ class TestMultimodalSpatialRF(unittest.TestCase):
         r_file.write_text(
             f"""
             suppressPackageStartupMessages({{ library(jsonlite) }})
-            if (!exists("screen_predictors_within_cv_fold", mode = "function")) source("scripts/analysis/step05_spatial_rf_cv_utils.R")
+            if (!exists("screen_predictors_within_cv_fold", mode = "function")) source("plantmatics/ecology/niche_and_sdm/step05_spatial_rf_cv_utils.R")
             tmp_r <- "{cls._tmp.as_posix()}"
             res <- list()
 

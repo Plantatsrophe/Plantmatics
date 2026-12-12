@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # [WORKER1_MODULAR_FACADE]
-# Module: scripts/figures/theme_packera_pub.R (300-DPI PNG theme, hollow scales & ICN labels)
+# Module: plantmatics/figures/shared/theme_plantmatics_pub.R (300-DPI PNG theme, hollow scales & ICN labels)
 
 if (!exists("env_plantmatics_get", mode = "function")) {
   env_plantmatics_get <- function(p_key, k_key = NULL, unset = "") {
@@ -170,7 +170,7 @@ resolve_plot_group_labels <- function(df, cda_res = NULL, gmm_res = NULL, group_
   resolve_taxon_or_rank_vector(df)
 }
 
-theme_packera_pub <- function(base_size = 11.8) {
+theme_plantmatics_pub <- function(base_size = 11.8) {
   ggplot2::theme_bw(base_size = base_size, base_family = "sans") +
     ggplot2::theme(
       plot.title = ggplot2::element_text(face = "bold", size = base_size + 1.1, hjust = 0, color = "#111827"),
@@ -274,7 +274,7 @@ empty_packera_panel_gg <- function(
   p <- if (isTRUE(void_theme)) {
     p + ggplot2::theme_void()
   } else {
-    p + theme_packera_pub(base_size = base_size) +
+    p + theme_plantmatics_pub(base_size = base_size) +
       ggplot2::theme(axis.text = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank(), panel.grid.major = ggplot2::element_blank())
   }
   p + ggplot2::labs(title = title, subtitle = subtitle, x = NULL, y = NULL)
@@ -284,7 +284,7 @@ theme_packera_open <- function(
     base_size = 10.8, title_delta = 0.5, sub_delta = -1.8,
     sub_lh = 1.14, strip = FALSE, strip_delta = -1.2
 ) {
-  th <- theme_packera_pub(base_size = base_size) + ggplot2::theme(
+  th <- theme_plantmatics_pub(base_size = base_size) + ggplot2::theme(
     panel.border = ggplot2::element_blank(),
     axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55),
     panel.grid.major = ggplot2::element_line(color = "#E2E8F0", linetype = "dotted", linewidth = 0.45),
@@ -335,20 +335,20 @@ add_packera_centroid_repel <- function(
 
 .load_env <- environment()
 if (!exists(".resolve_self_dir", mode = "function")) {
-  .cmn_boot <- c("plantmatics/core/r_bridge/db_r_common_utils.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "..", "core", "db_r_common_utils.R"))
+  .cmn_boot <- c("plantmatics/core/r_bridge/db_r_common_utils.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "..", "..", "core", "r_bridge", "db_r_common_utils.R"))
   .cmn_hit <- .cmn_boot[!is.na(.cmn_boot) & nzchar(.cmn_boot) & file.exists(.cmn_boot)][1L]
   if (!is.na(.cmn_hit)) source(.cmn_hit, local = .load_env)
 }
-.fig_self_dir <- .resolve_self_dir("scripts/figures", "icn_palette_utils.R")
+.fig_self_dir <- .resolve_self_dir("plantmatics/figures/shared", "icn_palette_utils.R")
 if (!exists(".__PLANTMATICS_THEME_PUB_LOADED__", envir = .load_env, inherits = FALSE) ||
     !exists("get_combinatorial_palette_r", envir = .load_env, mode = "function", inherits = FALSE)) {
-  .cmn_r <- normalizePath(file.path(.fig_self_dir, "..", "core", "db_r_common_utils.R"), mustWork = FALSE)
+  .cmn_r <- normalizePath(file.path(.fig_self_dir, "..", "..", "core", "r_bridge", "db_r_common_utils.R"), mustWork = FALSE)
   if (!exists("is_packera_skip_figures", mode = "function") && file.exists(.cmn_r)) source(.cmn_r, local = .load_env)
   if (file.exists(file.path(.fig_self_dir, "pub_label_math_utils.R"))) source(file.path(.fig_self_dir, "pub_label_math_utils.R"), local = .load_env)
   source(file.path(.fig_self_dir, "icn_palette_utils.R"), local = .load_env)
   if (file.exists(file.path(.fig_self_dir, "taxon_palette_r.R"))) source(file.path(.fig_self_dir, "taxon_palette_r.R"), local = .load_env)
   if (file.exists(file.path(.fig_self_dir, "basemap_canonical_na.R"))) source(file.path(.fig_self_dir, "basemap_canonical_na.R"), local = .load_env)
-  source(file.path(.resolve_self_dir("scripts/figures", "basemap_exemplar_utils.R"), "basemap_exemplar_utils.R"), local = .load_env)
-  source(file.path(.resolve_self_dir("scripts/figures", "pub_high_n_plot_utils.R"), "pub_high_n_plot_utils.R"), local = .load_env)
+  source(file.path(.resolve_self_dir("plantmatics/figures/shared", "basemap_exemplar_utils.R"), "basemap_exemplar_utils.R"), local = .load_env)
+  source(file.path(.resolve_self_dir("plantmatics/figures/shared", "pub_high_n_plot_utils.R"), "pub_high_n_plot_utils.R"), local = .load_env)
   assign(".__PLANTMATICS_THEME_PUB_LOADED__", TRUE, envir = .load_env)
 }

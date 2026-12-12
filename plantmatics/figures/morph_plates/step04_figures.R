@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/figures/step04_figures.R
+# Module: plantmatics/figures/morph_plates/step04_figures.R
 # Step 04 Canonical 300-DPI PNG Figures (RRPP Allometry, GMM/Student-t, CDA,
 # Institutional Batch Quarantine, Multi-Organ Intervals & Sibling Confusion):
 #   1. fig04a_foliar_allometry_audit.png
@@ -10,7 +10,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
 
 for (.s04_mod in c("step04a_allometry_figures.R", "step04b_gmm_cda_panels.R", "step04c_batch_ecoregion_figures.R", "step04d_diagnostic_figures.R")) {
-  for (.s04_p in c(file.path("scripts/figures", .s04_mod), file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), .s04_mod))) {
+  for (.s04_p in c(file.path("plantmatics/figures/morph_plates", .s04_mod), file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), .s04_mod))) {
     if (!is.na(.s04_p) && nzchar(.s04_p) && file.exists(.s04_p)) { source(.s04_p); break }
   }
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/analysis/step05_nunes_pearson_null.R
+# Module: plantmatics/ecology/niche_and_sdm/step05_nunes_pearson_null.R
 # Project: Plantmatics Species Delimitation & Morphometrics Pipeline (NCU)
 # Description:
 #   Nunes & Pearson (2017) Biogeographic Null Model for Ecological Niche

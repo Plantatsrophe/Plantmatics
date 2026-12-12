@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from scripts.analysis.fsus_botanical_priors import normalize_postal_subnation
+from plantmatics.publication.keys.fsus_botanical_priors import normalize_postal_subnation
 
 _VERBATIM_HABITAT_KW_RE = re.compile(
     r"\b(?:flood\s*plain|floodplain|swamp|bottom\s*land|bottomland|alluvial|marsh|bog|fen|seep|"

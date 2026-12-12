@@ -11,7 +11,7 @@ import sys
 from typing import Dict, Optional, Tuple
 
 from plantmatics.core.config.config import PipelineConfig, resolve_canonical_run_id
-from scripts.pipeline.cli_run_context import (
+from plantmatics.pipeline.cli.cli_run_context import (
     PROJECT_ROOT,
     _main_attr,
     _resolve_active_run_context,
@@ -53,7 +53,7 @@ def run_genomics_stream(
 
     import importlib
 
-    ingest_mod = importlib.import_module("scripts.data_prep.06_ingest_genetic_data")
+    ingest_mod = importlib.import_module("plantmatics.genomics.ingest.06_ingest_genetic_data")
     genomics_dir = Path(getattr(args, "genomics_dir", None) or env_geno or (_proj_root / "data" / "genomics"))
     assets = ingest_mod.discover_genomic_inputs(genomics_dir)
     has_pub = ingest_mod.has_valid_public_genomic_records(assets)
@@ -102,7 +102,7 @@ def run_genomics_stream(
         else (getattr(args, "run_id", None) or "canonical")
     )
 
-    ingest_script = _proj_root / "scripts" / "data_prep" / "06_ingest_genetic_data.py"
+    ingest_script = _proj_root / "plantmatics" / "genomics" / "ingest" / "06_ingest_genetic_data.py"
     _verify_file_exists(ingest_script, "Step 06 Genomic Ingestion Python script")
     cmd_ingest = [
         sys.executable,
@@ -130,7 +130,7 @@ def run_genomics_stream(
     _logger.info("Detected staged genomic inputs in %s; running standalone Step 06.", genomics_dir)
     _subprocess.run(cmd_ingest, env=sub_env, check=True)
 
-    geno_script = _proj_root / "scripts" / "analysis" / "06_genomic_phylogenomics.R"
+    geno_script = _proj_root / "plantmatics" / "genomics" / "phylo" / "06_genomic_phylogenomics.R"
     _verify_file_exists(geno_script, "Step 06 Genomic Phylogenomics R script")
     cmd_geno = [
         rscript_bin,
@@ -204,7 +204,7 @@ def run_skim_organellar_cli(args: argparse.Namespace, cfg: PipelineConfig) -> No
     _subprocess = _main_attr("subprocess", subprocess)
     _verify_file_exists = _main_attr("verify_file_exists", verify_file_exists)
     _ = cfg
-    skim_script = _proj_root / "scripts" / "data_prep" / "skim_offtarget_organellar.py"
+    skim_script = _proj_root / "plantmatics" / "genomics" / "download" / "skim_offtarget_organellar.py"
     _verify_file_exists(skim_script, "Off-target Organellar Skimmer Python script")
     cmd = [sys.executable, str(skim_script)]
     if getattr(args, "fastq_source", None):
@@ -227,7 +227,7 @@ def run_download_public_genomics_cli(args: argparse.Namespace, cfg: PipelineConf
     _subprocess = _main_attr("subprocess", subprocess)
     _verify_file_exists = _main_attr("verify_file_exists", verify_file_exists)
     _ = cfg
-    dl_script = _proj_root / "scripts" / "data_prep" / "download_public_packera_sequences.py"
+    dl_script = _proj_root / "plantmatics" / "genomics" / "download" / "download_public_sequences.py"
     _verify_file_exists(dl_script, "Public Packera Sequence Downloader Python script")
     cmd = [sys.executable, str(dl_script)]
     if getattr(args, "genomics_dir", None):
@@ -289,7 +289,7 @@ def run_download_public_cytology_cli(args: argparse.Namespace, cfg: PipelineConf
     _subprocess = _main_attr("subprocess", subprocess)
     _verify_file_exists = _main_attr("verify_file_exists", verify_file_exists)
     _ = cfg
-    dl_script = _proj_root / "scripts" / "data_prep" / "download_public_cytology.py"
+    dl_script = _proj_root / "plantmatics" / "genomics" / "download" / "download_public_cytology.py"
     _verify_file_exists(dl_script, "Public Packera Cytology Downloader Python script")
     cmd = [sys.executable, str(dl_script)]
     if getattr(args, "cytology_dir", None):

@@ -19,13 +19,14 @@ From: ghcr.io/prefix-dev/pixi:0.41.4-noble
 
 %files
     pixi.toml /opt/plantmatics/pixi.toml
+    pyproject.toml /opt/plantmatics/pyproject.toml
     LICENSE /opt/plantmatics/LICENSE
     CITATION.cff /opt/plantmatics/CITATION.cff
-    install_r_packages.R /opt/plantmatics/install_r_packages.R
     main.py /opt/plantmatics/main.py
     config /opt/plantmatics/config
     packaging/manifests /opt/plantmatics/packaging/manifests
-    scripts /opt/plantmatics/scripts
+    plantmatics /opt/plantmatics/plantmatics
+    tools /opt/plantmatics/tools
     gui/public/tutorial_assets /opt/plantmatics/gui/public/tutorial_assets
 
 %environment
@@ -46,4 +47,4 @@ From: ghcr.io/prefix-dev/pixi:0.41.4-noble
 
 %test
     python -c "import fastapi, numpy, scipy, cv2, shapely, cryptography; print('Apptainer Python OK')"
-    Rscript /opt/plantmatics/install_r_packages.R --check-only
+    Rscript /opt/plantmatics/tools/install_r_packages.R --check-only

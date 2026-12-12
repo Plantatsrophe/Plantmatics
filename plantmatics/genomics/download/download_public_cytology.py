@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -27,7 +27,7 @@ from plantmatics.core.runtime.io_utils import (
 from plantmatics.harvest.authority.taxonomy_authority import generate_exsiccatae_key, normalize_collector, normalize_record_number
 
 try:
-    from scripts.data_prep.step06_cytology_parse_utils import (
+    from plantmatics.genomics.ingest.step06_cytology_parse_utils import (
         _DB_SYN_CACHE, _OLD_WORLD_2N, _X22, _X23, _classify_cytotype, _default_db_synonyms,
         _parse_single_text, _strip_authors, extract_label_cytology_mentions,
         parse_packera_chromosome_record, resolve_packera_cytology_taxon,

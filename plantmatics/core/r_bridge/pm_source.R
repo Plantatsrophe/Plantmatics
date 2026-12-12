@@ -48,7 +48,7 @@ pm_project_root <- function(self_dirs = NULL) {
   ce <- get(".pm_source_cache_env", envir = .GlobalEnv, inherits = FALSE)
   cands <- c(
     file.path(root_dir, "plantmatics", "core", "r_bridge", "r_module_manifest.txt"),
-    file.path(root_dir, "scripts", "core", "r_module_manifest.txt")
+    file.path(root_dir, "plantmatics", "core", "r_bridge", "r_module_manifest.txt")
   )
   mf <- cands[file.exists(cands)][1L]
   if (is.na(mf) || !nzchar(mf)) return(invisible(NULL))

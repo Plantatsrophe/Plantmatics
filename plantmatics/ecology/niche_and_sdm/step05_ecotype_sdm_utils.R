@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/analysis/step05_ecotype_sdm_utils.R
+# Module: plantmatics/ecology/niche_and_sdm/step05_ecotype_sdm_utils.R
 # Project: Plantmatics / Packera Species Delimitation Pipeline (NCU)
 # Description:
 #   Below-species intraspecific per-ecotype SDM helpers (Smith et al. 2019;

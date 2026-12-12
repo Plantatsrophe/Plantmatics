@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/analysis/step07_spatial_outlier_utils.R
+# Module: plantmatics/synthesis/triage/step07_spatial_outlier_utils.R
 # Species-adaptive spatial outlier detection (Zizka et al. 2019 5*IQR / 5*MAD;
 # Chapman 2005 / Robertson et al. 2016 Reverse Jackknife) and four-block
 # multi-modal consensus adjudication (Serra-Diaz et al. 2024).

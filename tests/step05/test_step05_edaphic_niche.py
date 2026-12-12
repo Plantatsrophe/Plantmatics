@@ -41,7 +41,7 @@ class TestStep05EdaphicNiche(unittest.TestCase):
         r_file.write_text(
             f"""
             suppressPackageStartupMessages({{ library(jsonlite); library(readr); library(dplyr); library(terra) }})
-            for (.f in c("scripts/analysis/step05_hypervolume_niche_utils.R", "scripts/analysis/step05_famd_ecotype_utils.R")) {{
+            for (.f in c("plantmatics/ecology/niche_and_sdm/step05_hypervolume_niche_utils.R", "plantmatics/ecology/niche_and_sdm/step05_famd_ecotype_utils.R")) {{
               if (!exists("compute_nd_hypervolume_overlap", mode = "function") || !exists("discover_famd_gmm_ecotypes", mode = "function")) if (file.exists(.f)) source(.f)
             }}
             tmp_r <- "{cls._tmp.as_posix()}"
@@ -161,7 +161,7 @@ class TestStep05EdaphicNiche(unittest.TestCase):
             Sys.setenv(PLANTMATICS_MAX_WORKERS = "1"); mn1 <- run_accessible_m_clustering_null(Zm, cm, g_sel = 2L, obs_delta_icl = 18.0, B = 19L, seed = 42L)
             Sys.setenv(PLANTMATICS_MAX_WORKERS = "4"); mn4 <- run_accessible_m_clustering_null(Zm, cm, g_sel = 2L, obs_delta_icl = 18.0, B = 19L, seed = 42L)
             Sys.setenv(PLANTMATICS_MAX_WORKERS = "1")
-            if (!exists("run_nunes_pearson_biogeographic_null", mode = "function")) source("scripts/analysis/step05_nunes_pearson_null.R")
+            if (!exists("run_nunes_pearson_biogeographic_null", mode = "function")) source("plantmatics/ecology/niche_and_sdm/step05_nunes_pearson_null.R")
             np_g <- c(rep("A", 22L), rep("B", 22L))
             Sys.setenv(PLANTMATICS_MAX_WORKERS = "1"); np1 <- run_nunes_pearson_biogeographic_null(as.matrix(df_e1[, c("fine_soil_ph", "fine_soil_sand", "lithic_outcrop_index")]), cm, np_g, mode = "confirmatory", B = 39L, seed = 42L)
             Sys.setenv(PLANTMATICS_MAX_WORKERS = "4"); np4 <- run_nunes_pearson_biogeographic_null(as.matrix(df_e1[, c("fine_soil_ph", "fine_soil_sand", "lithic_outcrop_index")]), cm, np_g, mode = "confirmatory", B = 39L, seed = 42L)
@@ -212,7 +212,7 @@ class TestStep05EdaphicNiche(unittest.TestCase):
               fine_bedrock_depth_cm = c(rnorm(13, 18, 3), rnorm(13, 65, 5)), stringsAsFactors = FALSE
             )
             r_2km <- resolve_analysis_group(df_2km, intraspecific_mode = TRUE, allow_unimodal_null = FALSE)
-            if (!exists("evaluate_biological_allopatry_barrier_r", mode = "function")) source("scripts/analysis/step05_allopatry_barrier_test.R")
+            if (!exists("evaluate_biological_allopatry_barrier_r", mode = "function")) source("plantmatics/ecology/niche_and_sdm/step05_allopatry_barrier_test.R")
             set.seed(505L)
             ca_al <- cbind(rnorm(12L, -82.5, 0.06), rnorm(12L, 35.0, 0.06))
             cb_al <- cbind(rnorm(12L, -81.5, 0.06), rnorm(12L, 35.0, 0.06))
@@ -232,8 +232,8 @@ class TestStep05EdaphicNiche(unittest.TestCase):
             al_hole <- evaluate_biological_allopatry_barrier_r(ca_al, cb_al, focal_taxon = "Packera testendemic", env_a = env_occ, env_b = env_occ, bg_coords = bg_c_t, bg_env = bg_e_trough, target_group_df = tg_hole)
             al_suit <- evaluate_biological_allopatry_barrier_r(ca_al, cb_al, focal_taxon = "Packera testendemic", env_a = env_occ, env_b = env_occ, bg_coords = bg_c_t, bg_env = bg_e_suit, target_group_df = tg_real)
             # Transboundary spatial-missingness guard & Step 05 Stream A infraspecific_taxon priority
-            if (!exists("discover_spatial_edaphic_mixture", mode = "function")) source("scripts/analysis/step05_spatial_edaphic_mixture.R")
-            if (!exists("resolve_stream_a_bio_partitions", mode = "function")) source("scripts/analysis/step05_dual_stream_orchestrator.R")
+            if (!exists("discover_spatial_edaphic_mixture", mode = "function")) source("plantmatics/ecology/edaphic/step05_spatial_edaphic_mixture.R")
+            if (!exists("resolve_stream_a_bio_partitions", mode = "function")) source("plantmatics/ecology/niche_and_sdm/step05_dual_stream_orchestrator.R")
             set.seed(506L); n_tb <- 60L
             df_tb <- data.frame(
               catalogNumber = sprintf("TB_%02d", seq_len(n_tb)), species_standardized = "Packera paupercula",

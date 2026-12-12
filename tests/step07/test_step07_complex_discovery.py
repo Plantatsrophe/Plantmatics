@@ -169,8 +169,8 @@ P_dom <- exp(-0.5 * cbind((X_dom[, 1L] + 3.2)^2 / 0.49, (X_dom[, 1L] + 1.6)^2 / 
 P_dom <- sweep(P_dom, 1L, rowSums(P_dom), "/")
 dom_mrg <- merge_plastic_gmm_components_ridgeline(X_dom, X_dom, P_dom, P_dom, intraspecific_mode = TRUE)
 
-if (!exists("compute_haversine_dist_km_matrix", mode = "function")) source("scripts/analysis/step05_config_geo_utils.R")
-if (!exists(".step05_anchor_flags", mode = "function")) source("scripts/analysis/step05_phenology_ecotypes.R")
+if (!exists("compute_haversine_dist_km_matrix", mode = "function")) source("plantmatics/ecology/niche_and_sdm/step05_config_geo_utils.R")
+if (!exists(".step05_anchor_flags", mode = "function")) source("plantmatics/ecology/niche_and_sdm/step05_phenology_ecotypes.R")
 df_disj <- data.frame(
   catalogNumber = sprintf("DJ_%02d", 1:22), species_standardized = "Packera dubia", determiner_tier = "Tier_1_Gold",
   is_type_specimen = FALSE, is_centroid_or_inst_coord = FALSE, is_confident_label_noise = FALSE,
@@ -222,7 +222,7 @@ key_s6 <- build_dichotomous_key_table(df_s6, lin_s6$lineage)
 diag_s6 <- adjudicate_lineage_ranks(df_s6, lin_s6, oof_s6, pw_s6, key_s6, "Packera dubia")
 s6_fig_ok <- NA; s6_morph_fig_ok <- NA
 if (!nzchar(Sys.getenv("PLANTMATICS_SKIP_FIGURES", "")) && !nzchar(Sys.getenv("PLANTMATICS_FORCE_SKIP_FIGURES", ""))) {
-  if (!exists("render_lineage_diagnosability_png", mode = "function")) source("scripts/figures/step07_diagnosability_figures.R")
+  if (!exists("render_lineage_diagnosability_png", mode = "function")) source("plantmatics/figures/synth_plates/step07_diagnosability_figures.R")
   s6_out_png <- file.path(c_dir, "Figure_Lineage_Diagnosability_Packera_dubia.png")
   render_lineage_diagnosability_png(df_s6, lin_s6$lineage, oof_s6, key_s6, "Packera dubia", s6_out_png)
   s6_morph_png <- file.path(c_dir, "fig_stage6a_pure_morphology_diagnosability.png")

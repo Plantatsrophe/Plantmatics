@@ -19,7 +19,7 @@ from plantmatics.core.config.config import (
     write_run_metadata,
 )
 from plantmatics.core.db.store.db import purge_runs_only, purge_segments_and_runs
-from scripts.pipeline.cli_run_context import (
+from plantmatics.pipeline.cli.cli_run_context import (
     PROJECT_ROOT,
     _apply_explicit_db_arg,
     _main_attr,
@@ -29,9 +29,9 @@ from scripts.pipeline.cli_run_context import (
     logger,
     verify_file_exists,
 )
-from scripts.pipeline.cli_stage_genomics_dl import run_genomics_stream
-from scripts.pipeline.cli_stage_harvest_seg import run_harvest, run_segment
-from scripts.pipeline.cli_stage_morph_layers import (
+from plantmatics.pipeline.cli.cli_stage_genomics_dl import run_genomics_stream
+from plantmatics.pipeline.cli.cli_stage_harvest_seg import run_harvest, run_segment
+from plantmatics.pipeline.cli.cli_stage_morph_layers import (
     _maybe_ensure_cytology_records,
     _maybe_ensure_environmental_layers,
     _maybe_ensure_taxonomic_backbone,
@@ -95,7 +95,7 @@ def run_synthesis(args: argparse.Namespace, cfg: PipelineConfig) -> None:
     # -------------------------------------------------------------------------
     # Stage 5: Multimodal Spatial Random Forests & Warren's Niche Identity Tests
     # -------------------------------------------------------------------------
-    spatial_rf_script = _proj_root / "scripts" / "analysis" / "05_multimodal_spatial_rf.R"
+    spatial_rf_script = _proj_root / "plantmatics" / "ecology" / "niche_and_sdm" / "05_multimodal_spatial_rf.R"
     _verify_file_exists(spatial_rf_script, "Spatial RF R script")
 
     env_dir = Path(getattr(args, "env_dir", None) or "data/environmental")
@@ -179,7 +179,7 @@ def run_synthesis(args: argparse.Namespace, cfg: PipelineConfig) -> None:
     # -------------------------------------------------------------------------
     # Stage 7: Multi-Evidence Taxonomic Decision Matrix & Triage Dashboard
     # -------------------------------------------------------------------------
-    triage_script = _proj_root / "scripts" / "analysis" / "07_triage_dashboard_synthesis.R"
+    triage_script = _proj_root / "plantmatics" / "synthesis" / "triage" / "07_triage_dashboard_synthesis.R"
     _verify_file_exists(triage_script, "Step 07 Triage Dashboard R script")
 
     default_gmm_summary = (

@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/analysis/step05_global_soil_depth_and_crs_utils.R
+# Module: plantmatics/ecology/edaphic/step05_global_soil_depth_and_crs_utils.R
 # Bauplan-Driven Trapezoidal Soil-Depth Integration (0-15 / 0-30 / 0-60 / 0-200 cm),
 # Custom User GeoTIFF Extraction + Collinearity Screening, and Global Equal-Area
 # Auto-CRS Resolution (EPSG:5070 in NA; cohort-centered LAEA or Equal Earth globally).

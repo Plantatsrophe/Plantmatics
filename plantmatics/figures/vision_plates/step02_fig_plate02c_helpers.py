@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 
 from plantmatics.core.runtime.io_utils import open_sqlite_readonly
-from scripts.figures.taxon_palette_py import get_fixed_taxon_palette_py
+from plantmatics.figures.shared.taxon_palette_py import get_fixed_taxon_palette_py
 from plantmatics.figures.vision_plates.step02_fig_style_assets import format_icn_taxon_mathtext
 
 logger = logging.getLogger("SegmentAndExtract")

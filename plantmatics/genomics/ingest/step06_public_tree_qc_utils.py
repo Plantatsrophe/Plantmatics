@@ -9,7 +9,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Set, Tuple, Uni
 import numpy as np
 
 try:
-    from scripts.data_prep.step06_synonym_utils import (
+    from plantmatics.genomics.ingest.step06_synonym_utils import (
         CANONICAL_SENECIO_PACKERA_SYNONYMS,
         extract_species_from_seed_key,
         normalize_step06_taxon_name,

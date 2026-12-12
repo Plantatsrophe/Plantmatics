@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/analysis/genomic_triage_utils.R
+# Module: plantmatics/genomics/phylo/genomic_triage_utils.R
 # Project: Packera Species Delimitation & Morphometrics Pipeline
 # Affiliation: University of North Carolina at Chapel Hill Herbarium (NCU)
 #

@@ -37,7 +37,7 @@ def _run_warm_r_organellar_suite() -> Dict[str, Any]:
                 f"""
                 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
                 suppressPackageStartupMessages({{
-                  if (!exists("reconcile_organellar_and_nuclear_triage", mode = "function")) source("scripts/analysis/step07_organellar_triage_utils.R")
+                  if (!exists("reconcile_organellar_and_nuclear_triage", mode = "function")) source("plantmatics/synthesis/genomic_cyto/step07_organellar_triage_utils.R")
                 }})
                 mk_base <- function() {{
                   n_dub <- 6L; n_ano <- 6L; n_aur <- 4L; nt <- n_dub + n_ano + n_aur
@@ -157,8 +157,8 @@ class TestStep07OrganellarTriage(unittest.TestCase):
             cls.r_data = _run_warm_r_organellar_suite()
 
     def test_python_small_batch_reference_cytonuclear_capture(self) -> None:
-        from scripts.data_prep import organellar_cytonuclear_utils as ocu
-        from scripts.data_prep import skim_offtarget_organellar as skim_mod
+        from plantmatics.genomics.download import organellar_cytonuclear_utils as ocu
+        from plantmatics.genomics.download import skim_offtarget_organellar as skim_mod
 
         rng = random.Random(202611)
         _mk = lambda n=150: "".join(rng.choice("ACGT") for _ in range(n))

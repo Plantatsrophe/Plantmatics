@@ -1,5 +1,5 @@
 # ==============================================================================
-# Module: scripts/figures/step06_reticulation_figures.R
+# Module: plantmatics/figures/eco_geno_plates/step06_reticulation_figures.R
 # Project: Plantmatics | Affiliation: UNC-Chapel Hill Herbarium (NCU)
 # 300-DPI PNG-only publication figure suite for Step 06 Reticulation,
 # Coalescent gdi, Quartet Concordance, Phenotypic Affinity & Landscape Migration.
@@ -62,7 +62,7 @@ if (!exists(".__PLANTMATICS_STEP06_RETIC_FIGS_LOADED__", envir = .s06r_env, inhe
         ggplot2::annotate("text", x = 0.50, y = 0.50, label = body_txt, size = 3.25, color = "#334155", lineheight = 1.38) +
         ggplot2::coord_cartesian(xlim = c(0, 1), ylim = c(0, 1), expand = FALSE) +
         ggplot2::labs(title = title_txt, subtitle = "MSC gdi requires >= 2 haplotypes/taxon to separate theta vs. tau", x = NULL, y = NULL) +
-        theme_packera_pub(base_size = 10.6) +
+        theme_plantmatics_pub(base_size = 10.6) +
         ggplot2::theme(panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_blank(), axis.text = ggplot2::element_blank(),
                        axis.ticks = ggplot2::element_blank(), panel.grid.major = ggplot2::element_blank(),
                        plot.title = ggplot2::element_text(face = "bold", size = 11.1, color = "#0F172A"), plot.subtitle = ggplot2::element_text(size = 8.8, color = "#475569"))
@@ -244,7 +244,7 @@ render_fig06b_reticulation_gdi_png <- function(out_png, tri_df, fbranch_df, gdi_
       ggplot2::geom_tile(color = "#FFFFFF", linewidth = 0.30) +
       ggplot2::scale_fill_gradient(low = "#F8FAFC", high = "#0072B2", na.value = "#E2E8F0", name = "Co-ancestry") +
       ggplot2::labs(title = "A. Intraspecific Deme Co-ancestry Matrix (RADpainter)", subtitle = "Self-diagonal masked (gray); lines mark co-ancestry cluster boundaries", x = "Donor Sample", y = "Recipient Sample") +
-      theme_packera_pub(base_size = 10.4) +
+      theme_plantmatics_pub(base_size = 10.4) +
       ggplot2::theme(panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_blank(), panel.grid.major = ggplot2::element_blank(),
                      axis.text.x = ggplot2::element_text(angle = 55, hjust = 1, size = 8.0), axis.text.y = ggplot2::element_text(size = 8.0),
                      plot.title = ggplot2::element_text(face = "bold", size = 11.1, color = "#0F172A"), plot.subtitle = ggplot2::element_text(size = 8.6, color = "#475569"))
@@ -318,7 +318,7 @@ render_fig06b_reticulation_gdi_png <- function(out_png, tri_df, fbranch_df, gdi_
       ggplot2::scale_fill_gradientn(colors = c("#F8FAFC", "#FDE68A", "#EA580C", "#7C2D12"), values = c(0, 0.15, 0.55, 1.0), limits = c(0, 1), na.value = "#E2E8F0", name = expression(italic(f)[b])) +
       ggplot2::scale_x_discrete(labels = .fmt_gdi_taxon_lab_06b) + ggplot2::scale_y_discrete(labels = .fmt_gdi_taxon_lab_06b) +
       ggplot2::labs(title = "B. Tree-Guided Introgression (Dsuite f-branch)", subtitle = fb_sub, x = "Candidate Donor (P3)", y = "Recipient Branch") +
-      theme_packera_pub(base_size = 10.4) +
+      theme_plantmatics_pub(base_size = 10.4) +
       ggplot2::theme(panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_blank(), panel.grid.major = ggplot2::element_blank(),
                      axis.text.x = ggplot2::element_text(angle = 32, hjust = 1, size = 8.4), axis.text.y = ggplot2::element_text(size = 8.4),
                      plot.title = ggplot2::element_text(face = "bold", size = 11.1, color = "#0F172A"), plot.subtitle = ggplot2::element_text(size = 8.6, color = "#475569"))
@@ -355,7 +355,7 @@ render_fig06b_reticulation_gdi_png <- function(out_png, tri_df, fbranch_df, gdi_
           ggplot2::geom_point(data = pts_p, ggplot2::aes(x = .data$map_x, y = .data$map_y), shape = 21L, size = 3.0, stroke = 1.15, fill = "white", color = "#0F172A", inherit.aes = FALSE) +
           ggplot2::scale_color_gradient2(low = "#D55E00", mid = "#CBD5E1", high = "#0072B2", midpoint = 0.0, limits = c(-m_lim, m_lim), name = "IBD Resid.\n(+Corridor / -Barrier)") +
           ggplot2::labs(title = "D. Laplacian IBD-Residual Migration & MLPE/MSR", subtitle = mm_sub) +
-          theme_packera_pub(base_size = 10.4) + ggplot2::theme(panel.background = ggplot2::element_rect(fill = "#EEF4F8", color = NA), plot.title = ggplot2::element_text(face = "bold", size = 11.1, color = "#0F172A"), plot.subtitle = ggplot2::element_text(size = 8.6, color = "#475569"))
+          theme_plantmatics_pub(base_size = 10.4) + ggplot2::theme(panel.background = ggplot2::element_rect(fill = "#EEF4F8", color = NA), plot.title = ggplot2::element_text(face = "bold", size = 11.1, color = "#0F172A"), plot.subtitle = ggplot2::element_text(size = 8.6, color = "#475569"))
       }
     }
     if (is.null(feems_plot)) {

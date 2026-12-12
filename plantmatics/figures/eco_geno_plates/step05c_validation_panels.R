@@ -1,5 +1,5 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
-# Module: scripts/figures/step05c_validation_panels.R
+# Module: plantmatics/figures/eco_geno_plates/step05c_validation_panels.R
 # Step 05 Plate 05C validation panels:
 #   1. Multi-taxon Spatial-Block CV AUC lollipop with permanent monograph shapes & n.
 #   2. AUC vs. Continuous Boyce Index (CBI) shaded quadrant scatter with repelled labels.

@@ -17,8 +17,8 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from plantmatics.core.db.store.db import persist_spatial_rf_predictions
 from plantmatics.core.db.schema.db_schema import PLANTMATICS_SCHEMA_USER_VERSION
-from scripts.data_prep import download_geochem_wetland_layers as dl_geochem
-from scripts.data_prep.repair_environmental_cache import _classify_outcrop_row
+from plantmatics.ecology.layers import download_geochem_wetland_layers as dl_geochem
+from plantmatics.ecology.layers.repair_environmental_cache import _classify_outcrop_row
 from tests._fixtures._r_session import rscript_available, run_warm_r_cmd
 from tests._fixtures._sqlite_test_fixtures import open_cloned_test_db
 
@@ -68,8 +68,8 @@ class TestStep05LayerHygiene(unittest.TestCase):
         r_file.write_text(
             f"""
             suppressPackageStartupMessages({{ library(jsonlite); library(terra); library(DBI); library(RSQLite) }})
-            if (!exists("parse_herbarium_habitat_text", mode = "function")) source("scripts/analysis/step05_habitat_text_utils.R")
-            if (!exists("evaluate_step07_hydro_edaphic_and_basionym_guards", mode = "function")) source("scripts/analysis/edaphic_geochem_wetland_utils.R")
+            if (!exists("parse_herbarium_habitat_text", mode = "function")) source("plantmatics/ecology/edaphic/step05_habitat_text_utils.R")
+            if (!exists("evaluate_step07_hydro_edaphic_and_basionym_guards", mode = "function")) source("plantmatics/ecology/edaphic/edaphic_geochem_wetland_utils.R")
             tmp_r <- "{cls.tmp_p.as_posix()}"; db_p <- "{cls.db_path.as_posix()}"
             res <- list()
 
@@ -234,8 +234,8 @@ class TestStep05LayerHygiene(unittest.TestCase):
               mcd_quar_ok = identical(fb_q$is_edaphic_eligible_coord, c(TRUE, TRUE, FALSE)) && fb_q$edaphic_coord_weight[1] > 0 && fb_q$edaphic_coord_weight[3] == 0 && identical(fq_q$is_edaphic_eligible_coord, c(TRUE, FALSE, FALSE)) && fq_q$edaphic_coord_weight[2] == 0 && (ir_q %in% srf_oq$passive_idx) && !(ir_q %in% srf_oq$anchor_idx) && (is_q %in% srf_oq$anchor_idx) && (it_q %in% srf_oq$anchor_idx) && isTRUE(as.logical(srf_oq$env_mcd_outlier_flag[ir_q])) && isTRUE(as.logical(srf_oq$env_outlier_rescued_azonal[is_q])) && !isTRUE(as.logical(srf_oq$env_mcd_outlier_flag[is_q])) && !isTRUE(as.logical(srf_oq$env_mcd_outlier_flag[it_q])) && ncol(aud_df) == 10L && nrow(aud_df) >= 2L && isTRUE(as.logical(ar_r$env_mcd_outlier_flag[1])) && !isTRUE(as.logical(ar_r$env_outlier_rescued_azonal[1])) && !isTRUE(as.logical(ar_s$env_mcd_outlier_flag[1])) && isTRUE(as.logical(ar_s$env_outlier_rescued_azonal[1])),
               zahn_mst_ok = isTRUE(ms_s$Has_Major_Disjunction[1L]) && isTRUE(ms_s$Zahn_Inconsistent[1L]) && grepl("Blue_Ridge", as.character(ms_s$Disjunction_Sector[1L])) && !grepl("Trans_Mississippi", as.character(ms_s$Disjunction_Sector[1L])) && !isTRUE(ms_c$Has_Major_Disjunction[1L]) && identical(as.character(ms_c$Disjunction_Sector[1L]), "Continuous_Range")
             )
-            if (!exists(".build_regional_sdm_raster_stack", mode = "function")) source("scripts/analysis/step05_sdm_engine_utils.R")
-            if (!exists("run_nunes_pearson_biogeographic_null", mode = "function")) source("scripts/analysis/step05_nunes_pearson_null.R")
+            if (!exists(".build_regional_sdm_raster_stack", mode = "function")) source("plantmatics/ecology/niche_and_sdm/step05_sdm_engine_utils.R")
+            if (!exists("run_nunes_pearson_biogeographic_null", mode = "function")) source("plantmatics/ecology/niche_and_sdm/step05_nunes_pearson_null.R")
             df_snap1 <- data.frame(longitude = c(-81.11, -80.12), latitude = c(35.11, 36.12), bio1_temp_mean = c(14.0, 15.0), bio12_precip_annual = c(1200, 1300))
             df_snap2 <- data.frame(longitude = c(-81.14, -80.10), latitude = c(35.14, 36.10), bio1_temp_mean = c(14.0, 15.0), bio12_precip_annual = c(1200, 1300))
             st1 <- .build_regional_sdm_raster_stack(df_snap1, tmp_r, c("bio1_temp_mean", "bio12_precip_annual"), ncols = 8L, nrows = 8L, demo = TRUE)
@@ -249,9 +249,9 @@ class TestStep05LayerHygiene(unittest.TestCase):
 
             # 5. Disk/log-DTB predictor labels, per-ecotype SDM eligibility & topotype/fallback promotion, Boyce CBI, & accessible-M BG subsetting
             if (!exists("format_predictor_labels", mode = "function")) source("plantmatics/figures/shared/pub_taxon_label_utils.R")
-            if (!exists("resolve_per_ecotype_sdm_eligibility", mode = "function")) source("scripts/analysis/step05_ecotype_sdm_utils.R")
-            if (!exists("subset_ecotype_accessible_bg", mode = "function")) source("scripts/analysis/step05_ecotype_sdm_utils.R")
-            if (!exists("compute_continuous_boyce_index", mode = "function")) source("scripts/analysis/step05_sdm_engine_utils.R")
+            if (!exists("resolve_per_ecotype_sdm_eligibility", mode = "function")) source("plantmatics/ecology/niche_and_sdm/step05_ecotype_sdm_utils.R")
+            if (!exists("subset_ecotype_accessible_bg", mode = "function")) source("plantmatics/ecology/niche_and_sdm/step05_ecotype_sdm_utils.R")
+            if (!exists("compute_continuous_boyce_index", mode = "function")) source("plantmatics/ecology/niche_and_sdm/step05_sdm_engine_utils.R")
             lbl_dsk <- format_predictor_labels(c("ssurgo_disk_lithic_prob", "ssurgo_disk_outcrop_prob", "log_dtb_abs_cm"))
 
             eco_grp <- c(rep("Ecotype_2_Felsic_Lithic_Upland", 14L), rep("Ecotype_3_Mafic_Outcrop", 11L))

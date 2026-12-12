@@ -3,13 +3,10 @@
 # ==============================================================================
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
-.step05_ohits <- Filter(nzchar, vapply(sys.frames(), function(f) if (!is.null(f$ofile)) as.character(f$ofile) else "", character(1)))
-.step05_cfile <- sub("^--file=", "", grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE))
+if (!exists("pm_source", mode = "function") && file.exists("plantmatics/core/r_bridge/pm_source.R")) source("plantmatics/core/r_bridge/pm_source.R")
 .step05_resolve_cands <- function(fname) {
-  cands <- c(file.path("scripts", "analysis", fname), file.path(getwd(), "scripts", "analysis", fname), file.path("analysis", fname), fname)
-  if (length(.step05_ohits) > 0L) cands <- c(file.path(dirname(utils::tail(.step05_ohits, 1L)), fname), cands)
-  if (length(.step05_cfile) > 0L) cands <- c(file.path(dirname(.step05_cfile[1L]), fname), cands)
-  cands
+  if (exists("pm_resolve_r_path", mode = "function")) { hp <- pm_resolve_r_path(fname); if (nzchar(hp)) return(hp) }
+  c(file.path("plantmatics", "ecology", "niche_and_sdm", fname), file.path("plantmatics", "ecology", "edaphic", fname), fname)
 }
 for (.m in list(c("step05_background_null_utils.R", "assign_contiguous_spatial_kmeans_blocks"), c("step05_circular_hopkins_models.R", "select_circular_hopkins_baseline_model"), c("step05_config_geo_utils.R", "load_step05_macroecology_config"), c("step05_allochronic_pheno_utils.R", "test_allochronic_bimodality_von_mises"), c("step05_type_niche_utils.R", "compute_type_locality_ecological_control"), c("step05_mst_disjunction_utils.R", "compute_geographic_disjunction_audit"))) {
   if (!exists(.m[2L], mode = "function")) { .hit <- .step05_resolve_cands(.m[1L])[file.exists(.step05_resolve_cands(.m[1L]))][1L]; if (!is.na(.hit) && nzchar(.hit)) source(.hit) }

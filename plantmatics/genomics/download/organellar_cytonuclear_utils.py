@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Module: scripts/data_prep/organellar_cytonuclear_utils.py
+Module: plantmatics/genomics/download/organellar_cytonuclear_utils.py
 Project: Plantmatics - Packera Species Delimitation & Morphometrics Pipeline
 Affiliation: University of North Carolina at Chapel Hill Herbarium (NCU)
 
@@ -20,7 +20,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from scripts.data_prep.step06_synonym_utils import (
+from plantmatics.genomics.ingest.step06_synonym_utils import (
     canonical_taxon_equiv_key,
     extract_species_from_seed_key as _extract_species_from_seed_key,
 )
@@ -208,7 +208,7 @@ def _match_best_public_lineage(
 def _infer_tree_neighbor_taxa(nuclear_tree_path: Optional[Path], raw_sp_of: Mapping[str, str]) -> Dict[str, str]:
     if nuclear_tree_path is None or not Path(nuclear_tree_path).is_file(): return {}
     txt = Path(nuclear_tree_path).read_text(encoding="utf-8", errors="ignore")
-    clean_fn = importlib.import_module("scripts.data_prep.06_ingest_genetic_data").clean_sample_id
+    clean_fn = importlib.import_module("plantmatics.genomics.ingest.06_ingest_genetic_data").clean_sample_id
     tips = [clean_fn(t) for t in re.findall(r"([A-Za-z0-9_.-]+)\s*:[0-9.eE+-]+", txt)]
     out: Dict[str, str] = {}
     for idx in range(1, len(tips) - 1):
@@ -225,7 +225,7 @@ def _detect_cytonuclear_discordance(
     nuclear_taxon_map: Optional[Mapping[str, str]] = None,
 ) -> List[Dict[str, Any]]:
     """Compare organellar clade vs. empirical nuclear taxon and quality-gated reference matches."""
-    parse_code = importlib.import_module("scripts.data_prep.06_ingest_genetic_data").parse_sample_code
+    parse_code = importlib.import_module("plantmatics.genomics.ingest.06_ingest_genetic_data").parse_sample_code
     samples = sorted(set(plastid_clades) | set(its_ribotypes) | set(waxy_lineage_matches or {}) | set(public_plastome_matches or {}))
     raw_sp_of = {sid: (parse_code(sid).get("species_standardized") or "Unknown") for sid in samples}
     tree_inferred = _infer_tree_neighbor_taxa(nuclear_tree_path, raw_sp_of)

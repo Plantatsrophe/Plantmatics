@@ -18,20 +18,20 @@ from plantmatics.core.config.bauplan_registry import list_bauplan_profiles, reso
 from plantmatics.core.config.config import PROJECT_ROOT
 from plantmatics.core.db.store.db import fetch_run_scoped_master_view_rows, get_db_connection
 from plantmatics.core.config.version import PLANTMATICS_VERSION
-from scripts.gui_backend.job_runner import JobManager
-from scripts.gui_backend.routes_curation_export import router as curation_export_router
-from scripts.gui_backend.routes_projects import router as projects_router
-from scripts.gui_backend.routes_studio_tutorials import router as studio_tutorials_router
-from scripts.gui_backend.routes_updates import router as updates_router
-from scripts.gui_backend.update_manager import AppUpdateManager
-from scripts.gui_backend.ui_contracts import (
+from plantmatics.gui_backend.job_runner import JobManager
+from plantmatics.gui_backend.routes_curation_export import router as curation_export_router
+from plantmatics.gui_backend.routes_projects import router as projects_router
+from plantmatics.gui_backend.routes_studio_tutorials import router as studio_tutorials_router
+from plantmatics.gui_backend.routes_updates import router as updates_router
+from plantmatics.gui_backend.update_manager import AppUpdateManager
+from plantmatics.gui_backend.ui_contracts import (
     DESIGN_TOKENS_SPEC,
     GOAL_RECIPES,
     WORKSPACE_PRESETS,
     build_voucher_evidence_pills,
     fetch_brushing_matrix_for_run,
 )
-from scripts.pipeline.engine_dag_plan import build_dynamic_dag_plan
+from plantmatics.pipeline.dag.engine_dag_plan import build_dynamic_dag_plan
 
 
 class ComposerPlanRequest(BaseModel):

@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/figures/pub_high_n_plot_utils.R
+# Module: plantmatics/figures/shared/pub_high_n_plot_utils.R
 # Shared adaptive high-N visualization helpers (N > 400 density + 50% core
 # contours + centroids; clean 1D median + IQR + 10th-90th percentile intervals;
 # robust quantile clipping; adaptive genus vs. focal grouping).
@@ -221,7 +221,7 @@ build_clean_1d_interval_gg <- function(
   g <- as.character(df[[group_col]])
   ok <- is.finite(v) & !is.na(g) & nzchar(g)
   if (sum(ok) < 2L) {
-    return(ggplot2::ggplot() + theme_packera_pub(base_size = 9.2) + ggplot2::labs(title = title, subtitle = "Insufficient finite observations"))
+    return(ggplot2::ggplot() + theme_plantmatics_pub(base_size = 9.2) + ggplot2::labs(title = title, subtitle = "Insufficient finite observations"))
   }
   d_ok <- data.frame(group = g[ok], val = v[ok], stringsAsFactors = FALSE)
   s_df <- .summarize_1d_intervals_r(d_ok, "val", "group")
@@ -274,7 +274,7 @@ build_clean_1d_interval_gg <- function(
   p +
     ggplot2::scale_color_manual(values = pal_map, guide = "none") +
     ggplot2::scale_y_discrete(labels = .format_group_axis_labels_r(ord_g)) +
-    theme_packera_pub(base_size = 11.4) +
+    theme_plantmatics_pub(base_size = 11.4) +
     ggplot2::theme(legend.position = "none") +
     ggplot2::labs(title = title, subtitle = sub_eff, x = x_lbl, y = NULL)
 }
@@ -286,7 +286,7 @@ build_clean_multifacet_1d_intervals_gg <- function(
 ) {
   valid_vars <- intersect(as.character(var_cols), names(df))
   if (length(valid_vars) == 0L) {
-    return(ggplot2::ggplot() + theme_packera_pub(base_size = 9.2) + ggplot2::labs(title = title, subtitle = "No available trait columns"))
+    return(ggplot2::ggplot() + theme_plantmatics_pub(base_size = 9.2) + ggplot2::labs(title = title, subtitle = "No available trait columns"))
   }
   g_all <- as.character(df[[group_col]])
   ord_g <- rev(sort(unique(g_all[!is.na(g_all) & nzchar(g_all)])))
@@ -313,7 +313,7 @@ build_clean_multifacet_1d_intervals_gg <- function(
     raw_list[[length(raw_list) + 1L]] <- d_sub
   }
   if (length(sum_list) == 0L) {
-    return(ggplot2::ggplot() + theme_packera_pub(base_size = 9.2) + ggplot2::labs(title = title, subtitle = "Insufficient finite observations"))
+    return(ggplot2::ggplot() + theme_plantmatics_pub(base_size = 9.2) + ggplot2::labs(title = title, subtitle = "Insufficient finite observations"))
   }
   s_all <- do.call(rbind, sum_list)
   r_all <- do.call(rbind, raw_list)
@@ -343,7 +343,7 @@ build_clean_multifacet_1d_intervals_gg <- function(
     ggplot2::facet_wrap(~ facet_lbl, scales = "free_x", ncol = as.integer(ncol)) +
     ggplot2::scale_color_manual(values = pal_map, guide = "none") +
     ggplot2::scale_y_discrete(labels = .format_group_axis_labels_r(ord_g)) +
-    theme_packera_pub(base_size = 11.2) +
+    theme_plantmatics_pub(base_size = 11.2) +
     ggplot2::theme(legend.position = "none", panel.spacing = grid::unit(0.95, "lines"), strip.text = ggplot2::element_text(size = 9.8, face = "bold", lineheight = 0.96, margin = ggplot2::margin(3, 3, 3, 3, unit = "pt"))) +
     ggplot2::labs(title = title, subtitle = subtitle, x = x_lbl, y = NULL)
 }
@@ -398,7 +398,7 @@ build_shared_taxon_legend_gg <- function(
       color = ggplot2::guide_legend(nrow = nr, ncol = nc, byrow = TRUE, title.position = if (is_v) "top" else "top", title.hjust = 0.5, override.aes = list(size = 2.6, stroke = 1.1, alpha = 1.0)),
       shape = ggplot2::guide_legend(nrow = nr, ncol = nc, byrow = TRUE, title.position = "top", title.hjust = 0.5)
     ) +
-    theme_packera_pub(base_size = 10.8) +
+    theme_plantmatics_pub(base_size = 10.8) +
     ggplot2::theme(
       legend.position = pos,
       legend.direction = direction,
@@ -422,7 +422,7 @@ build_interval_key_legend_gg <- function(title = "Distribution Key") {
     ggplot2::scale_linetype_manual(values = c("Median" = "blank", "Interquartile Range (25 to 75%)" = "solid", "10th to 90th Percentile" = "solid"), name = title) +
     ggplot2::scale_shape_manual(values = c("Median" = 21L, "Interquartile Range (25 to 75%)" = NA, "10th to 90th Percentile" = NA), name = title) +
     ggplot2::guides(color = ggplot2::guide_legend(nrow = 1L, override.aes = list(linewidth = c(0, 2.8, 0.9), shape = c(21L, NA, NA), fill = "white"))) +
-    theme_packera_pub(base_size = 10.8) +
+    theme_plantmatics_pub(base_size = 10.8) +
     ggplot2::theme(legend.position = "bottom", legend.title = ggplot2::element_text(face = "bold", size = 10.2), legend.text = ggplot2::element_text(size = 9.6))
   extract_shared_legend_gg(p0, position = "bottom")
 }

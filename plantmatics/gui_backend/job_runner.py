@@ -10,7 +10,7 @@ import traceback
 from typing import Any, Callable, Dict, List, Mapping, Optional, Set
 import uuid
 
-from scripts.pipeline.engine_dag import CrossPlatformDAGEngine
+from plantmatics.pipeline.dag.engine_dag import CrossPlatformDAGEngine
 
 
 def _utc_now() -> str:

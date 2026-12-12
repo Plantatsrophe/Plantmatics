@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -17,7 +17,7 @@ from plantmatics.core.db.store.db import resolve_db_path
 from plantmatics.harvest.intake.harvester import _DYNAMIC_SYNONYM_TO_CANONICAL, standardize_packera_taxon
 
 try:
-    from scripts.data_prep.step06_synonym_utils import CANONICAL_SENECIO_PACKERA_SYNONYMS
+    from plantmatics.genomics.ingest.step06_synonym_utils import CANONICAL_SENECIO_PACKERA_SYNONYMS
 except ImportError:
     from step06_synonym_utils import CANONICAL_SENECIO_PACKERA_SYNONYMS  # type: ignore[no-redef]
 

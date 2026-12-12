@@ -12,7 +12,7 @@ import math
 import os
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
-from scripts.analysis.fsus_botanical_priors import (
+from plantmatics.publication.keys.fsus_botanical_priors import (
     FSUS_PROVINCE_ORDER,
     STAGE6_TRAIT_PROSE_CONTRASTS,
     format_fsus_abbreviated_key_terminal,

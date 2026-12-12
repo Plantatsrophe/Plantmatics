@@ -1,5 +1,5 @@
 # ==============================================================================
-# Module: scripts/analysis/step06_sampling_gap_utils.R
+# Module: plantmatics/genomics/phylo/step06_sampling_gap_utils.R
 # Project: Plantmatics | Affiliation: UNC-Chapel Hill Herbarium (NCU)
 # Purpose: Monograph-wide destructive-sampling and sequencing prioritization
 #   across all under-sequenced species (n_nextRAD < 3) and Stage 6 candidate

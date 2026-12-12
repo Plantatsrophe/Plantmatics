@@ -304,11 +304,11 @@ render_fig04c_supervised_ecoregion_cda <- function(
   }
   if (!exists("render_step04_ecoregion_batch_png", mode = "function")) {
     if (exists("plantmatics_source_once", mode = "function")) {
-      plantmatics_source_once("scripts/figures/theme_packera_pub.R", "save_packera_png_300")
-      plantmatics_source_once("scripts/figures/step04_figures.R", "render_step04_ecoregion_batch_png")
-    } else if (file.exists("scripts/figures/step04_figures.R")) {
-      if (file.exists("scripts/figures/theme_packera_pub.R")) source("scripts/figures/theme_packera_pub.R")
-      source("scripts/figures/step04_figures.R")
+      plantmatics_source_once("plantmatics/figures/shared/theme_plantmatics_pub.R", "save_packera_png_300")
+      plantmatics_source_once("plantmatics/figures/morph_plates/step04_figures.R", "render_step04_ecoregion_batch_png")
+    } else if (file.exists("plantmatics/figures/morph_plates/step04_figures.R")) {
+      if (file.exists("plantmatics/figures/shared/theme_plantmatics_pub.R")) source("plantmatics/figures/shared/theme_plantmatics_pub.R")
+      source("plantmatics/figures/morph_plates/step04_figures.R")
     }
   }
   render_step04_ecoregion_batch_png(

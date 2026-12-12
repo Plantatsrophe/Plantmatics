@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 import zipfile
 
-from scripts.analysis.iucn_redlist_redaction import (
+from plantmatics.publication.monograph.iucn_redlist_redaction import (
     compute_iucn_criterion_b_metrics,
     encrypt_sensitive_localities_vault,
     redact_public_voucher_coordinates,

@@ -127,7 +127,7 @@ class TestStep06PhylogenomicsRPipeline(unittest.TestCase):
 
             # 1. Step 06 empty no-op + populated Phase 2 CLI runs (skip_figures=True; canonical PNGs in test_pub_figure_audit_suite.py)
             proc_empty = run_warm_r_cmd(
-                ["Rscript", "scripts/analysis/06_genomic_phylogenomics.R", "--genomics-dir", str(empty_geno), "--parsed-dir", str(tmp / "nonexistent_parsed"), "--out-dir", str(step06_empty_out), "--tables-dir", str(tmp / "empty_tables"), "--output-figures", str(tmp / "empty_figs"), "--run-id", "batch_smoke_empty", "--db", str(db_path), "--demo"],
+                ["Rscript", "plantmatics/genomics/phylo/06_genomic_phylogenomics.R", "--genomics-dir", str(empty_geno), "--parsed-dir", str(tmp / "nonexistent_parsed"), "--out-dir", str(step06_empty_out), "--tables-dir", str(tmp / "empty_tables"), "--output-figures", str(tmp / "empty_figs"), "--run-id", "batch_smoke_empty", "--db", str(db_path), "--demo"],
                 stage_key="step06", cwd=PROJECT_ROOT, skip_figures=True,
                 env={"PLANTMATICS_DB_PATH": str(db_path), "PLANTMATICS_GENOMICS_DIR": str(empty_geno), "RUN_ID": "batch_smoke_empty"},
             )
@@ -136,7 +136,7 @@ class TestStep06PhylogenomicsRPipeline(unittest.TestCase):
 
             env_pop = {"PLANTMATICS_DB_PATH": str(db_path), "PLANTMATICS_GENOMICS_DIR": str(pop_geno), "RUN_ID": "batch_smoke"}
             proc_pop = run_warm_r_cmd(
-                ["Rscript", "scripts/analysis/06_genomic_phylogenomics.R", "--genomics-dir", str(pop_geno), "--raw-genomics-dir", str(pop_geno), "--parsed-dir", str(parsed_dir), "--out-dir", str(step06_out), "--tables-dir", str(tables_dir), "--output-figures", str(figs_dir), "--run-id", "batch_smoke", "--db", str(db_path), "--demo"],
+                ["Rscript", "plantmatics/genomics/phylo/06_genomic_phylogenomics.R", "--genomics-dir", str(pop_geno), "--raw-genomics-dir", str(pop_geno), "--parsed-dir", str(parsed_dir), "--out-dir", str(step06_out), "--tables-dir", str(tables_dir), "--output-figures", str(figs_dir), "--run-id", "batch_smoke", "--db", str(db_path), "--demo"],
                 stage_key="step06", cwd=PROJECT_ROOT, env=env_pop, skip_figures=True,
             )
             self.assertEqual(proc_pop.returncode, 0, f"Step 06 populated run failed:\n{proc_pop.stdout}\n{proc_pop.stderr}")
@@ -146,9 +146,9 @@ class TestStep06PhylogenomicsRPipeline(unittest.TestCase):
             batch_r.write_text(
                 f"""
 Sys.setenv(PLANTMATICS_DB_PATH = {json.dumps(str(db_path))}, PLANTMATICS_DB_PATH = {json.dumps(str(db_path))}, PLANTMATICS_GENOMICS_DIR = {json.dumps(str(pop_geno))}, RUN_ID = "batch_smoke", PLANTMATICS_FORCE_NMF_CE = "1")
-if (!exists("load_dryad_gene_trees", mode = "function")) source("scripts/analysis/step06_quartet_backbone_utils.R")
-if (!exists("fit_mlpe_gls_r", mode = "function")) source("scripts/analysis/step06_msr_mlpe_utils.R")
-if (!exists("prepare_step06_regen_ordination_r", mode = "function")) source("scripts/analysis/step06_sensitivity_and_regen_utils.R")
+if (!exists("load_dryad_gene_trees", mode = "function")) source("plantmatics/genomics/coalescent/step06_quartet_backbone_utils.R")
+if (!exists("fit_mlpe_gls_r", mode = "function")) source("plantmatics/genomics/phylo/step06_msr_mlpe_utils.R")
+if (!exists("prepare_step06_regen_ordination_r", mode = "function")) source("plantmatics/genomics/phylo/step06_sensitivity_and_regen_utils.R")
 tmp_p <- {json.dumps(tmp.as_posix())}
 
 for (fn in c("genomic_assignments.csv", "genomic_clade_cohesion_summary.csv", "genomic_model_metrics.csv", "genomic_multimodal_congruence_summary.csv", "coancestry_matrix_finerad.csv", "hybrid_index_q12_triangle.csv", "introgressive_fbranch_summary.csv", "quartet_concordance_factors_snps2cf.csv", "landscape_mmrr_feems_summary.csv", "feems_migration_edges.csv")) {{
@@ -284,7 +284,7 @@ stopifnot(exists("persist_step06_to_sqlite", mode = "function"), identical(persi
 p_df <- data.frame(genetic_sample_id = "NCU00445952", catalogNumber = "NCU00445952", geno_predicted_taxon = "Packera schweinitziana", geno_posterior_prob = 0.98, cytonuclear_discordant = 1L, public_plastome_match = "Packera dubia", public_its_match = "Packera schweinitziana", waxy_lineage_match = "Packera schweinitziana", exsiccatae_key = "fuller|101|2024-06-15", genbank_accession = "OQ123456", coordinateUncertainty = 250.0, is_centroid_or_inst_coord = 1L, coord_quarantine_reason = "county_centroid", typified_basionym = "Senecio robbinsii", concept_synonymy_status = "heterotypic_synonym", is_open_or_hybrid_concept = 1L, stringsAsFactors = FALSE)
 persist_step06_to_sqlite(p_df, run_id = "batch_persist", db_path = {json.dumps(str(db_path))}, demo = FALSE)
 # Step 06 content-addressed memoization cache roundtrip, script-hash invalidation, tables_dir sync, & active run_id SQLite relinking
-if (!exists("compute_step06_phylo_cache_key_r", mode = "function")) source("scripts/analysis/step06_phylo_cache_utils.R")
+if (!exists("compute_step06_phylo_cache_key_r", mode = "function")) source("plantmatics/genomics/phylo/step06_phylo_cache_utils.R")
 Sys.setenv(PLANTMATICS_STEP06_CACHE_DIR = file.path(tmp_p, "s6_cache"))
 s6_tmp_r <- file.path(tmp_p, "s6_script_probe.R"); writeLines("s6_probe <- 1L", s6_tmp_r)
 ck_s6 <- compute_step06_phylo_cache_key_r(p_df, active_tier = "Tier_1_NextRAD_PopGen", focal_taxon = "Packera schweinitziana")
@@ -303,7 +303,7 @@ hit_s6 <- try_restore_step06_phylo_cache_r(ck_s6, s6_dst, tables_dir = s6_tbl, p
 stopifnot(isTRUE(hit_s6$hit), file.exists(file.path(s6_dst, "genomic_assignments.csv")), all(file.exists(file.path(s6_tbl, s6_sync_files))))
 Sys.unsetenv("PLANTMATICS_STEP06_CACHE_DIR")
 # Step 06 Dual-Stream Spatial IBD Null Gate (pure IBD cline collapses to K=1; discrete barrier passes; 1-vs-4 bit-exact)
-if (!exists("gate_admixture_k_against_spatial_ibd_r", mode = "function")) source("scripts/analysis/step06_dual_stream_utils.R")
+if (!exists("gate_admixture_k_against_spatial_ibd_r", mode = "function")) source("plantmatics/genomics/phylo/step06_dual_stream_utils.R")
 set.seed(202612L)
 m_ibd <- 16L
 lat_ibd <- seq(33.0, 40.5, length.out = m_ibd); lon_ibd <- seq(-83.0, -76.5, length.out = m_ibd)

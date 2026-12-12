@@ -12,7 +12,7 @@ import subprocess
 import sys
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -184,7 +184,7 @@ def render_primary_monograph_figures_batch(
     """Batch-render 300-DPI PNG plates across primary decision stages (or all stages if requested)."""
     if not is_real_subprocess_run():
         return {"skipped_mock": True}
-    from scripts.figures.regenerate_run_figures import discover_regeneration_targets, regenerate_all_figures
+    from plantmatics.figures.shared.regenerate_run_figures import discover_regeneration_targets, regenerate_all_figures
 
     targets = discover_regeneration_targets(parent_dir=parent_dir)
     if not all_stage_figures:

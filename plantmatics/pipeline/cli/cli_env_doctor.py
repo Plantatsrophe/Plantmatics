@@ -15,7 +15,7 @@ import yaml
 from plantmatics.core.runtime.artifact_manager import ensure_model_weights
 from plantmatics.core.config.config import PipelineConfig
 from plantmatics.core.runtime.io_utils import resolve_bio_binary
-from scripts.pipeline.cli_run_context import PROJECT_ROOT, _main_attr, logger
+from plantmatics.pipeline.cli.cli_run_context import PROJECT_ROOT, _main_attr, logger
 
 
 def check_environment(args: Optional[argparse.Namespace] = None) -> bool:

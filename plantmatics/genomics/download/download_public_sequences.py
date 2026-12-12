@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Module: scripts/data_prep/download_public_packera_sequences.py
+Module: plantmatics/genomics/download/download_public_sequences.py
 Project: Plantmatics - Packera Species Delimitation & Morphometrics Pipeline
 Description: Retrieves public Packera sequences, phylogenomic trees, PhyTop
   conflict tables, SRA/ENA manifests, and BOLD barcodes into relational
@@ -15,20 +15,20 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from plantmatics.core.config.config import resolve_max_workers
 from plantmatics.core.runtime.io_utils import atomic_write_bytes, ensure_flat_filename, http_request_bytes
-from scripts.data_prep.step06_synonym_utils import CANONICAL_SENECIO_PACKERA_SYNONYMS, canonical_taxon_equiv_key, normalize_public_header_binomial
+from plantmatics.genomics.ingest.step06_synonym_utils import CANONICAL_SENECIO_PACKERA_SYNONYMS, canonical_taxon_equiv_key, normalize_public_header_binomial
 
 _UA = "Plantmatics/1.0 (https://github.com/plantmatics; mailto:plantmatics@users.noreply.github.com)"
 _SRA_BIOPROJECTS = ("PRJNA907383", "PRJNA978568", "PRJNA540287", "PRJNA516161", "PRJNA1046046")
 
 try:
-    from scripts.data_prep.ena_paraloss_discovery import SRA_MANIFEST_COLS, fetch_compositae_paraloss1272_catalog, fetch_ena_tax_tree_sra_rows
-    from scripts.data_prep.step06_dryad_backbone_utils import (
+    from plantmatics.genomics.download.ena_paraloss_discovery import SRA_MANIFEST_COLS, fetch_compositae_paraloss1272_catalog, fetch_ena_tax_tree_sra_rows
+    from plantmatics.genomics.download.step06_dryad_backbone_utils import (
         _DRYAD_DOI, _DRYAD_EXACT_MAP, _DRYAD_ZIPS, _CrossHostAuthStripRedirectHandler,
         _fetch_dryad_packera_files, _load_dotenv_defaults, _resolve_dryad_bearer_token, _route_dryad_file,
     )
@@ -234,9 +234,9 @@ def _skim_sra_accessions(accessions: Sequence[str], sra_rows: Sequence[Dict[str,
     else:
         downloaded = sum(_dl_one(j) for j in dl_jobs)
     if downloaded > 0:
-        if (pr := str(Path(__file__).resolve().parents[2])) not in sys.path:
+        if (pr := str(Path(__file__).resolve().parents[3])) not in sys.path:
             sys.path.insert(0, pr)
-        importlib.import_module("scripts.data_prep.skim_offtarget_organellar").run_offtarget_organellar_skim(skim_dir, genomics_dir, threads=max_workers)
+        importlib.import_module("plantmatics.genomics.download.skim_offtarget_organellar").run_offtarget_organellar_skim(skim_dir, genomics_dir, threads=max_workers)
     return downloaded
 
 
@@ -285,7 +285,7 @@ def _fetch_bold(genomics_dir: Path, force: bool) -> int:
     return n_rec
 
 
-def download_public_packera_sequences(
+def download_public_sequences(
     genomics_dir: Path, sources: Sequence[str] = ("ncbi", "dryad", "bold"),
     dryad_zip_dir: Optional[Path] = None, skim_sra_accessions: Optional[Sequence[str]] = None,
     force: bool = False, target_genus: Optional[str] = None, target_family: Optional[str] = None,
@@ -344,7 +344,7 @@ def download_public_packera_sequences(
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Download public Packera reference sequences into relational data/genomics/ subdirectories.")
-    parser.add_argument("--genomics-dir", type=Path, default=Path(__file__).resolve().parents[2] / "data" / "genomics")
+    parser.add_argument("--genomics-dir", type=Path, default=Path(__file__).resolve().parents[3] / "data" / "genomics")
     parser.add_argument("--sources", nargs="+", default=["ncbi", "dryad", "bold"], help="Sources to query (ncbi, dryad, bold, paraloss)")
     parser.add_argument("--genus", default=_resolve_target_meta("resolve_target_genus", "TARGET_GENUS", "Packera"), help="Target genus for dynamic ENA taxon-tree SRA discovery")
     parser.add_argument("--family", default="Asteraceae", help="Target botanical family for Compositae-ParaLoss-1272 locus weighting")
@@ -353,7 +353,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--force", action="store_true", default=False, help="Overwrite existing non-empty public_packera_* files")
     parser.add_argument("-j", "--workers", type=int, default=None, help="Maximum concurrent HTTP worker threads (default: auto)")
     args = parser.parse_args(list(argv) if argv is not None else None)
-    summary = download_public_packera_sequences(args.genomics_dir, sources=args.sources, dryad_zip_dir=args.dryad_zip_dir, skim_sra_accessions=args.skim_sra_accessions, force=bool(args.force), target_genus=args.genus, target_family=args.family, max_workers=args.workers)
+    summary = download_public_sequences(args.genomics_dir, sources=args.sources, dryad_zip_dir=args.dryad_zip_dir, skim_sra_accessions=args.skim_sra_accessions, force=bool(args.force), target_genus=args.genus, target_family=args.family, max_workers=args.workers)
     print(f"[INFO] Public Packera download summary: {json.dumps({'dryad_status': summary.get('dryad_status'), 'counts': summary.get('counts')})}")
     return 0
 

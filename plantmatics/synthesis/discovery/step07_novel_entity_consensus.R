@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/analysis/step07_novel_entity_consensus.R
+# Module: plantmatics/synthesis/discovery/step07_novel_entity_consensus.R
 # Independent 5-Stream Entity-Level Consensus Adjudicator for Putative Novel
 # Queries (Packera sp. nov.):
 #   - Explicit opt-in grouping only (curated population_id / shared exsiccatae /
@@ -15,7 +15,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
 
 if (!exists("resolve_novel_entity_ids_r", mode = "function") || !exists("evaluate_novel_entity_niche_contrasts", mode = "function")) {
-  for (.nu_p in c("scripts/analysis/step07_novel_entity_niche_utils.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step07_novel_entity_niche_utils.R"))) {
+  for (.nu_p in c("plantmatics/synthesis/discovery/step07_novel_entity_niche_utils.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step07_novel_entity_niche_utils.R"))) {
     if (!is.na(.nu_p) && nzchar(.nu_p) && file.exists(.nu_p)) { source(.nu_p); break }
   }
 }

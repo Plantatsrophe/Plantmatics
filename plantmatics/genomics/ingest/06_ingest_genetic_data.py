@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Module: scripts/data_prep/06_ingest_genetic_data.py
+Module: plantmatics/genomics/ingest/06_ingest_genetic_data.py
 Project: Packera Species Delimitation & Morphometrics Pipeline
 Affiliation: University of North Carolina at Chapel Hill Herbarium (NCU)
 
@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np, pandas as pd
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -28,20 +28,20 @@ from plantmatics.core.runtime.io_utils import safe_finite_float as _opt_float_va
 from plantmatics.core.runtime.logger import setup_logging
 from plantmatics.harvest.curation.step01_novel_entity_utils import resolve_novel_population_override
 from plantmatics.harvest.curation.step01_novel_query_utils import load_user_query_vouchers
-from scripts.data_prep.step06_public_cohort_ingestor import has_valid_public_genomic_records, resolve_and_stage_dynamic_genomic_cohort
-from scripts.data_prep.step06_ploidy_hdplot_utils import (
+from plantmatics.genomics.ingest.step06_public_cohort_ingestor import has_valid_public_genomic_records, resolve_and_stage_dynamic_genomic_cohort
+from plantmatics.genomics.ingest.step06_ploidy_hdplot_utils import (
     _CYTO_TO_PLOIDY, _compute_eb_polyrad_dosage, _evaluate_hdplot_loci,
     _fit_nquire_em_models, _infer_sample_cytotype, _load_paraloss1272_catalog,  # noqa: F401
 )
-from scripts.data_prep.step06_sample_metadata_utils import (
+from plantmatics.genomics.ingest.step06_sample_metadata_utils import (
     StagedGenomicAssets, _NON_TYPE_STATUS_TOKENS, _canonical_taxon_equiv_key, _normalize_event_date_part,  # noqa: F401
     _parse_field_metadata, _parse_key_samples, _parse_stats_file, _safe_text, clean_sample_id, discover_genomic_inputs,
     evaluate_step06_sample_coordinates, normalize_taxon_name, parse_sample_code, sanitize_step06_sample_coordinates,
 )
-from scripts.data_prep.step06_vcf_dosage_utils import (
+from plantmatics.genomics.ingest.step06_vcf_dosage_utils import (
     _extract_cell_depths, _load_organellar_metadata, _parse_dosage_table, _parse_vcf_with_depths, align_vcf_depths_to_dosage_grid,  # noqa: F401
 )
-from scripts.data_prep.step06_voucher_linker_utils import (
+from plantmatics.genomics.ingest.step06_voucher_linker_utils import (
     _build_exsiccatae_index, _coerce_flag_int, _extract_meta_exsiccatae_keys, _link_sample_to_voucher, _load_db_cytology_priors,  # noqa: F401
     _load_db_vouchers, _match_field_record, _normalize_exsiccatae_lookup_key, _parse_int_ploidy,
 )
@@ -424,11 +424,11 @@ def run_genomic_ingestion(
     (pd.DataFrame(records) if records else pd.DataFrame(columns=list(_EMPTY_SAMPLE_COLS))).to_csv(samples_csv, index=False)
     if assets.has_genetic_payload and records:
         try:
-            from scripts.data_prep.step06_rad_paraloss_homology import place_unrepresented_nextrad_taxa_on_backbone
+            from plantmatics.genomics.ingest.step06_rad_paraloss_homology import place_unrepresented_nextrad_taxa_on_backbone
             place_unrepresented_nextrad_taxa_on_backbone(genomics_dir, out_dir, parsed_samples_csv=samples_csv)
         except Exception: pass
         try:
-            from scripts.data_prep.step06_query_paraloss_affinity import compute_query_paraloss_nuclear_affinity
+            from plantmatics.genomics.ingest.step06_query_paraloss_affinity import compute_query_paraloss_nuclear_affinity
             compute_query_paraloss_nuclear_affinity(genomics_dir, out_dir, parsed_samples_csv=samples_csv)
         except Exception: pass
     manifest = {

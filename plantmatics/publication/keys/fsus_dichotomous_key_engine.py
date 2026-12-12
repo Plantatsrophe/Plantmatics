@@ -9,12 +9,12 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from typing import Callable, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
-from scripts.analysis.fsus_botanical_priors import format_fsus_abbreviated_key_terminal
-from scripts.analysis.fsus_lead_synthesizer import (
+from plantmatics.publication.keys.fsus_botanical_priors import format_fsus_abbreviated_key_terminal
+from plantmatics.publication.keys.fsus_lead_synthesizer import (
     score_quant_bipartition,
     synthesize_parallel_couplet_leads,
 )
-from scripts.analysis.fsus_taxon_profiler import (
+from plantmatics.publication.keys.fsus_taxon_profiler import (
     EXCLUDED_TRIAGE_ACTIONS,
     QUANT_FIELD_TRAITS,
     QuantSummary,

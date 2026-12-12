@@ -1,5 +1,5 @@
 # ==============================================================================
-# Module: scripts/analysis/step06_phylo_cache_utils.R
+# Module: plantmatics/genomics/phylo/step06_phylo_cache_utils.R
 # Project: Plantmatics | Affiliation: UNC-Chapel Hill Herbarium (NCU)
 # Content-addressed SHA-256 memoization for Step 06 phylogenomics under
 # `data/.pipeline_cache/step06_phylo/<sha256>/` (re-links active `run_id` into
@@ -52,9 +52,9 @@ compute_step06_phylo_cache_key_r <- function(
   wt_tsv <- if (nzchar(parsed_dir)) file.path(parsed_dir, "locus_weights.tsv") else ""
   tm_json <- if (nzchar(parsed_dir)) file.path(parsed_dir, "genomic_tier_manifest.json") else ""
   code_files <- c(
-    "scripts/analysis/06_genomic_phylogenomics.R",
-    "scripts/analysis/step06_spatial_landscape_genomics.R",
-    "scripts/analysis/step06_sensitivity_and_regen_utils.R"
+    "plantmatics/genomics/phylo/06_genomic_phylogenomics.R",
+    "plantmatics/genomics/phylo/step06_spatial_landscape_genomics.R",
+    "plantmatics/genomics/phylo/step06_sensitivity_and_regen_utils.R"
   )
   f_sigs <- vapply(unique(c(dosage_tsv, wt_tsv, tm_json, code_files, as.character(extra_files))), .step06_file_sha256_fast, character(1L))
   tx_sig <- paste(sort(unique(trimws(as.character(extra_taxa[!is.na(extra_taxa) & nzchar(trimws(as.character(extra_taxa)))])))), collapse = ",")

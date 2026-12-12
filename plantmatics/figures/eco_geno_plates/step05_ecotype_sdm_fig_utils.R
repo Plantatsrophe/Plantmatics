@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/figures/step05_ecotype_sdm_fig_utils.R
+# Module: plantmatics/figures/eco_geno_plates/step05_ecotype_sdm_fig_utils.R
 # Project: Plantmatics / Packera Species Delimitation Pipeline (NCU)
 # Description:
 #   Helper renderers for below-species per-ecotype SDM response curves and
@@ -11,7 +11,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 build_sdm_response_curves_gg <- function(resp_df) {
   if (is.null(resp_df) || !is.data.frame(resp_df) || nrow(resp_df) == 0L ||
       !all(c("predictor", "x_val", "suitability") %in% names(resp_df))) {
-    return(ggplot2::ggplot() + theme_packera_pub(base_size = 11.0) + ggplot2::labs(title = "C. Marginal Response Curves"))
+    return(ggplot2::ggplot() + theme_plantmatics_pub(base_size = 11.0) + ggplot2::labs(title = "C. Marginal Response Curves"))
   }
   rdf <- resp_df
   pred_raw <- unique(as.character(rdf$predictor))
@@ -52,7 +52,7 @@ build_sdm_response_curves_gg <- function(resp_df) {
         ggplot2::facet_wrap(~ pred_lbl, scales = "free_x", ncol = min(3L, length(unique(rdf$pred_lbl)))) +
         ggplot2::scale_color_manual(values = pal_ec, name = "Ecotype Regime") + ggplot2::scale_fill_manual(values = pal_ec, guide = "none") +
         ggplot2::scale_x_continuous(n.breaks = 4L) + ggplot2::scale_y_continuous(limits = c(0, y_hi)) +
-        theme_packera_pub(base_size = 10.6) + open_th + ggplot2::theme(legend.position = "bottom", legend.text = ggplot2::element_text(size = 8.4)) +
+        theme_plantmatics_pub(base_size = 10.6) + open_th + ggplot2::theme(legend.position = "bottom", legend.text = ggplot2::element_text(size = 8.4)) +
         ggplot2::guides(color = ggplot2::guide_legend(nrow = 2L, title.position = "top")) +
         ggplot2::labs(title = "C. Ecotype-Specific Marginal MaxEnt (cloglog) Response Curves", subtitle = "Per-ecotype 5th to 95th percentile gradients holding co-predictors at median", x = "Environmental Predictor Gradient", y = "Predicted Suitability")
     )
@@ -64,7 +64,7 @@ build_sdm_response_curves_gg <- function(resp_df) {
     ggplot2::facet_wrap(~ pred_lbl, scales = "free_x", ncol = min(3L, length(unique(rdf$pred_lbl)))) +
     ggplot2::scale_color_manual(values = pal_pr) + ggplot2::scale_fill_manual(values = pal_pr, guide = "none") +
     ggplot2::scale_x_continuous(n.breaks = 4L) + ggplot2::scale_y_continuous(limits = c(0, y_hi)) +
-    theme_packera_pub(base_size = 10.6) + open_th +
+    theme_plantmatics_pub(base_size = 10.6) + open_th +
     ggplot2::labs(title = "C. Marginal MaxEnt (cloglog) Ecological Response Curves", subtitle = "5th to 95th percentile gradient holding co-predictors at presence median", x = "Environmental Predictor Gradient", y = "Predicted Suitability")
 }
 

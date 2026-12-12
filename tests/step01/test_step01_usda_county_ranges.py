@@ -31,8 +31,8 @@ from plantmatics.harvest.spatial.usda_plants_ranges import (
     reset_usda_network_state,
     resolve_usda_symbols_for_taxon,
 )
-from scripts.data_prep.step06_public_cohort_ingestor import resolve_and_stage_dynamic_genomic_cohort
-from scripts.data_prep.step06_sample_metadata_utils import StagedGenomicAssets
+from plantmatics.genomics.ingest.step06_public_cohort_ingestor import resolve_and_stage_dynamic_genomic_cohort
+from plantmatics.genomics.ingest.step06_sample_metadata_utils import StagedGenomicAssets
 from tests._fixtures._sqlite_test_fixtures import open_cloned_test_db
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]

@@ -16,9 +16,9 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from plantmatics.core.db.store.db import ensure_pipeline_run, upsert_rows_generic, upsert_vouchers_records
-from scripts.figures.regenerate_run_figures import discover_regeneration_targets
-from scripts.pipeline.discover_orphan_and_swarm_demes import run_orphan_and_swarm_discovery
-from scripts.pipeline.step07_phase_c_orchestrator import (
+from plantmatics.figures.shared.regenerate_run_figures import discover_regeneration_targets
+from plantmatics.pipeline.campaigns.discover_orphan_and_swarm_demes import run_orphan_and_swarm_discovery
+from plantmatics.pipeline.campaigns.step07_phase_c_orchestrator import (
     collect_stage6b_varieties_and_complexes,
     merge_promoted_orphan_demes,
 )
@@ -28,8 +28,8 @@ from tests._fixtures._sqlite_test_fixtures import open_cloned_test_db
 
 _R_ORPHAN_SWARM_PROBE = r"""
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
-if (!exists("discover_orphan_and_swarm_demes_r", mode = "function")) source("scripts/analysis/step07_orphan_swarm_discovery.R")
-if (!exists("render_orphan_and_swarm_discovery_png", mode = "function")) source("scripts/figures/step07_orphan_swarm_figures.R")
+if (!exists("discover_orphan_and_swarm_demes_r", mode = "function")) source("plantmatics/synthesis/discovery/step07_orphan_swarm_discovery.R")
+if (!exists("render_orphan_and_swarm_discovery_png", mode = "function")) source("plantmatics/figures/synth_plates/step07_orphan_swarm_figures.R")
 args <- commandArgs(trailingOnly = TRUE)
 out_json <- args[1L]; out_png <- args[2L]
 skip_figs <- identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", ""), "1")
@@ -273,7 +273,7 @@ class TestStep07OrphanSwarmDiscovery(unittest.TestCase):
 
     def test_wave_b2_joint_stage345_barrier_before_stage6(self) -> None:
         from types import SimpleNamespace
-        from scripts.pipeline.step07_monograph_wave_scheduler import execute_flattened_wave_b2
+        from plantmatics.pipeline.campaigns.step07_monograph_wave_scheduler import execute_flattened_wave_b2
 
         order: list[str] = []
 

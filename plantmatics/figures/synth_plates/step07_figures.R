@@ -1,5 +1,5 @@
 # ==============================================================================
-# Module: scripts/figures/step07_figures.R
+# Module: plantmatics/figures/synth_plates/step07_figures.R
 # Step 07 Canonical 300-DPI PNG Figures (5-Stage Integrative Taxonomic Synthesis
 # & Unsupervised Leiden / Metric Ward.D2 Taxon-Complex Delimitation):
 #   1. fig07a_integrative_taxonomic_synthesis.png
@@ -9,7 +9,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 if (!exists("render_step07b_complex_network_png", mode = "function") || !exists("render_step07c_curation_type_audit_png", mode = "function")) {
   for (.s7f in c("step07a_montage_utils.R", "step07b_network_figures.R", "step07c_curation_figures.R")) {
-    for (.p7 in c(file.path("scripts/figures", .s7f), file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), .s7f))) {
+    for (.p7 in c(file.path("plantmatics/figures/synth_plates", .s7f), file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), .s7f))) {
       if (!is.na(.p7) && nzchar(.p7) && file.exists(.p7)) { source(.p7); break }
     }
   }
@@ -131,7 +131,7 @@ render_step07a_integrative_synthesis_png <- function(
     if (!is.null(xlims_m) && !is.null(ylims_m)) p_morph <- p_morph + ggplot2::coord_cartesian(xlim = xlims_m, ylim = ylims_m)
     sub_a_txt <- if (has_multi_grp_a) "Soft = Confirmed; 50% contours = groups\nFilled symbols = non-confirmed calls & Types" else sprintf("n = %d | Soft = Confirmed; filled = non-confirmed & Types", nrow(sub_m))
     p_morph <- p_morph + ggplot2::scale_fill_manual(values = PLANTMATICS_TREATMENT_PALETTE, drop = FALSE) + ggplot2::scale_shape_manual(values = fill_shp_07, drop = FALSE) +
-      theme_packera_pub(base_size = 10.8) + ggplot2::theme(legend.position = "none", panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55)) + ggplot2::labs(title = "A. Integrative Morphospace & Non-Confirmed Calls", subtitle = sub_a_txt, x = x_lbl, y = y_lbl)
+      theme_plantmatics_pub(base_size = 10.8) + ggplot2::theme(legend.position = "none", panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55)) + ggplot2::labs(title = "A. Integrative Morphospace & Non-Confirmed Calls", subtitle = sub_a_txt, x = x_lbl, y = y_lbl)
   } else {
     is_cf_s <- as.character(sub_m$treatment_call) == "Confirmed_Species"
     p_morph <- ggplot2::ggplot() + ggplot2::geom_hline(yintercept = 0, linetype = "dotted", color = "#9CA3AF", linewidth = 0.4) + ggplot2::geom_vline(xintercept = 0, linetype = "dotted", color = "#9CA3AF", linewidth = 0.4)
@@ -139,7 +139,7 @@ render_step07a_integrative_synthesis_png <- function(
     if (any(!is_cf_s)) p_morph <- p_morph + ggplot2::geom_point(data = sub_m[!is_cf_s, , drop = FALSE], ggplot2::aes(x = .data$mx, y = .data$my, fill = .data$treatment_call, shape = .data$treatment_call), size = 2.7, stroke = 0.48, color = "#111827", alpha = 0.92, show.legend = FALSE)
     sub_a_sm <- if (has_multi_grp_a) "50% contours = groups\nFilled = non-confirmed (double-ring = Types)" else sprintf("n = %d | Filled = non-confirmed (double-ring = Types)", nrow(sub_m))
     p_morph <- p_morph + ggplot2::scale_fill_manual(values = PLANTMATICS_TREATMENT_PALETTE, drop = FALSE) + ggplot2::scale_shape_manual(values = fill_shp_07, drop = FALSE) +
-      theme_packera_pub(base_size = 10.8) + ggplot2::theme(legend.position = "none", panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55)) + ggplot2::labs(title = "A. Integrative Morphospace & Nomenclatural Type Baseline", subtitle = sub_a_sm, x = x_lbl, y = y_lbl)
+      theme_plantmatics_pub(base_size = 10.8) + ggplot2::theme(legend.position = "none", panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55)) + ggplot2::labs(title = "A. Integrative Morphospace & Nomenclatural Type Baseline", subtitle = sub_a_sm, x = x_lbl, y = y_lbl)
   }
   if (is.null(mont_a) && nrow(sub_m) > 0L) {
     inb_m <- sub_m[.is_inbound_reassigned_07(sub_m), , drop = FALSE]
@@ -202,7 +202,7 @@ render_step07a_integrative_synthesis_png <- function(
       pm + ggplot2::labs(title = "B. Geographic Range & Type Localities", subtitle = map_sub) +
         ggplot2::theme(plot.title.position = "plot", plot.margin = ggplot2::margin(4, 12, 4, 4))
     }
-  } else ggplot2::ggplot() + theme_packera_pub(base_size = 10.8) + ggplot2::labs(title = "B. Geographic Contact Zones")
+  } else ggplot2::ggplot() + theme_plantmatics_pub(base_size = 10.8) + ggplot2::labs(title = "B. Geographic Contact Zones")
 
   is_spn_ord <- grepl("sp\\.[[:space:]]*nov", active_taxa, ignore.case = TRUE)
   tx_ord_07 <- c(sort(active_taxa[!is_spn_ord]), sort(active_taxa[is_spn_ord]))
@@ -231,7 +231,7 @@ render_step07a_integrative_synthesis_png <- function(
     ggplot2::scale_x_continuous(labels = function(x) paste0(round(100 * x), "%"), expand = c(0, 0)) +
     ggplot2::scale_y_discrete(labels = .y_lab_07(cnt_tx), expand = y_pad_07) +
     ggplot2::scale_fill_manual(values = PLANTMATICS_TREATMENT_PALETTE, labels = function(x) gsub("_", " ", x), name = "5-Stage Call", drop = TRUE) +
-    theme_packera_pub(base_size = 10.8) + ggplot2::theme(legend.position = "none", panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55)) +
+    theme_plantmatics_pub(base_size = 10.8) + ggplot2::theme(legend.position = "none", panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55)) +
     ggplot2::labs(title = "C. Hierarchical 5-Stage Treatment Outcomes", subtitle = "Proportion of specimens per group across integrative categories", x = "Proportion of Evaluated Specimens (%)", y = NULL)
   if (length(tx_ord_07) <= 4L && nrow(bar_df) > 0L) {
     light_calls <- c("Ecophenotypic_Plasticity", "Hybrid_Introgressant", "Putative_Cryptic_Species", "Unconfirmed_Candidate_Species_UCS")
@@ -344,7 +344,7 @@ render_step07a_integrative_synthesis_png <- function(
     ggplot2::geom_text(ggplot2::aes(label = .data$lbl, fontface = .data$ff), size = if (length(active_taxa) > 15L) 2.55 else 3.05, lineheight = 0.88, color = wett_df$tcol) +
     ggplot2::scale_fill_viridis_c(option = "cividis", limits = c(0, 100), na.value = "#F1F5F9", name = "Support %") +
     ggplot2::scale_y_discrete(labels = .y_lab_07(NULL), expand = y_pad_07) +
-    theme_packera_pub(base_size = 10.8) + ggplot2::theme(panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_blank(), panel.grid.major = ggplot2::element_blank(), axis.text.x = ggplot2::element_text(angle = 25, hjust = 1)) +
+    theme_plantmatics_pub(base_size = 10.8) + ggplot2::theme(panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_blank(), panel.grid.major = ggplot2::element_blank(), axis.text.x = ggplot2::element_text(angle = 25, hjust = 1)) +
     ggplot2::labs(title = "D. Multi-Evidence Wettstein Concordance Grid", subtitle = wett_sub, x = NULL, y = NULL)
 
   n_leg_rows_07 <- if (length(levels(tdf$treatment_call)) > 4L) 2L else 1L

@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/analysis/step05_hypervolume_niche_utils.R
+# Module: plantmatics/ecology/niche_and_sdm/step05_hypervolume_niche_utils.R
 # Project: Plantmatics / Packera Species Delimitation Pipeline (NCU)
 # Description:
 #   Barve et al. (2011) real-raster accessible background (M) sampling across

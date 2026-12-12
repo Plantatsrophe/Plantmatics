@@ -6,7 +6,7 @@ Project: Packera Species Delimitation & Morphometrics Pipeline
 Affiliation: University of North Carolina at Chapel Hill Herbarium (NCU)
 
 Description:
-    Unit and integration tests for scripts/data_prep/download_environmental_layers.py
+    Unit and integration tests for plantmatics/ecology/layers/download_environmental_layers.py
     and its startup wiring in run_pipeline.sh and main.py. Verifies:
       1. Fast-skip idempotency (zero HTTP calls when SOLUS100, SGMC, and 3DEP exist).
       2. Automatic download & atomic staging when any layer directory is empty.
@@ -34,7 +34,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 import main as root_main
-from scripts.data_prep import download_environmental_layers as env_dl
+from plantmatics.ecology.layers import download_environmental_layers as env_dl
 
 
 def _fake_tiff_bytes(size: int = 2048) -> bytes:
@@ -228,8 +228,8 @@ class TestDownloadEnvironmentalLayers(unittest.TestCase):
             self.assertEqual(res_skip["status"], "skipped")
             mock_http.assert_not_called()
 
-        dag_src = (PROJECT_ROOT / "scripts" / "pipeline" / "engine_dag_stages.py").read_text(encoding="utf-8")
-        self.assertIn("scripts/data_prep/download_environmental_layers.py", dag_src)
+        dag_src = (PROJECT_ROOT / "plantmatics" / "pipeline" / "dag" / "engine_dag_stages.py").read_text(encoding="utf-8")
+        self.assertIn("plantmatics/ecology/layers/download_environmental_layers.py", dag_src)
         self.assertIn("skip_env_download", dag_src)
 
         parser = root_main.build_parser()
@@ -241,7 +241,7 @@ class TestDownloadEnvironmentalLayers(unittest.TestCase):
         self.assertTrue(synth_args.skip_env_download)
 
     def test_chelsa_1km_and_soilgrids_specs_and_cache_skip(self) -> None:
-        from scripts.data_prep.env_climate_soil_utils import (
+        from plantmatics.ecology.layers.env_climate_soil_utils import (
             CHELSA_BIO_SPECS, NA_CLIP_BBOX, SOILGRIDS_SURFACE_SPECS, ensure_chelsa_1km_layers,
         )
 
@@ -258,7 +258,7 @@ class TestDownloadEnvironmentalLayers(unittest.TestCase):
             self.assertEqual(int(res["downloaded"]), 0)
 
     def test_na_substrate_stack_classifiers_solus_q05_and_cached_skip(self) -> None:
-        from scripts.data_prep.env_north_america_substrate import (
+        from plantmatics.ecology.layers.env_north_america_substrate import (
             classify_macrostrat_lithology, classify_surficial_material_text, ensure_na_substrate_layers,
         )
 

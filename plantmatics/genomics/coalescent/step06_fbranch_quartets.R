@@ -1,5 +1,5 @@
 # ==============================================================================
-# Module: scripts/analysis/step06_fbranch_quartets.R
+# Module: plantmatics/genomics/coalescent/step06_fbranch_quartets.R
 # Project: Packera Species Delimitation & Morphometrics Pipeline
 # Affiliation: University of North Carolina at Chapel Hill Herbarium (NCU)
 #
@@ -12,8 +12,8 @@ if (grDevices::dev.cur() == 1L) {
   grDevices::pdf(NULL)
 }
 
-if (!exists("run_dsuite_fbranch_external_r", mode = "function") && file.exists("scripts/analysis/step06_ld_and_triangulaR_utils.R")) {
-  source("scripts/analysis/step06_ld_and_triangulaR_utils.R")
+if (!exists("run_dsuite_fbranch_external_r", mode = "function") && file.exists("plantmatics/genomics/phylo/step06_ld_and_triangulaR_utils.R")) {
+  source("plantmatics/genomics/phylo/step06_ld_and_triangulaR_utils.R")
 }
 
 .extract_tree_sister_trios_r <- function(ingroups, p_dist_mat) {

@@ -245,7 +245,7 @@ class TestSQLiteCurationAndHardening(unittest.TestCase):
                  patch("subprocess.run", return_value=probe_ok), \
                  patch("importlib.import_module", return_value=MagicMock(__version__="1.0")), \
                  patch("main.PROJECT_ROOT", ws), \
-                 patch("scripts.pipeline.cli_env_doctor.PROJECT_ROOT", ws):
+                 patch("plantmatics.pipeline.cli.cli_env_doctor.PROJECT_ROOT", ws):
                 self.assertTrue(main.check_environment(doc_args))
 
         from tests._fixtures._r_session import live_data_enabled

@@ -1,5 +1,5 @@
 # ==============================================================================
-# Module: scripts/analysis/step06_ld_and_triangulaR_utils.R
+# Module: plantmatics/genomics/phylo/step06_ld_and_triangulaR_utils.R
 # Project: Plantmatics | Affiliation: UNC-Chapel Hill Herbarium (NCU)
 #
 # Description:

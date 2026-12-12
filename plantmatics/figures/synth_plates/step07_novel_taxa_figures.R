@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/figures/step07_novel_taxa_figures.R
+# Module: plantmatics/figures/synth_plates/step07_novel_taxa_figures.R
 # 300-DPI PNG-only 4-Panel Publication Plate for Independent Putative Novel Taxa
 # Evaluation (`Figure_Novel_Taxa_Consensus_Evaluation.png`):
 #   Panel A: Genus Morphospace (locked monograph palette + repelled labels)
@@ -10,8 +10,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # Pure POSIX ERE compliant; zero double-ring Type confusion on sp. nov.
 # ==============================================================================
 
-if (!exists("theme_packera_pub", mode = "function") || !exists("save_packera_png_300", mode = "function")) {
-  for (.tp_n in c("scripts/figures/theme_packera_pub.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "theme_packera_pub.R"))) {
+if (!exists("theme_plantmatics_pub", mode = "function") || !exists("save_packera_png_300", mode = "function")) {
+  for (.tp_n in c("plantmatics/figures/shared/theme_plantmatics_pub.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "theme_plantmatics_pub.R"))) {
     if (!is.na(.tp_n) && nzchar(.tp_n) && file.exists(.tp_n)) { source(.tp_n); break }
   }
 }
@@ -22,7 +22,7 @@ if (!exists("theme_packera_pub", mode = "function") || !exists("save_packera_png
 .NOVEL_RANK_PALETTE <- c("New Species" = "#5B21B6", "Sp. (Pending DNA)" = "#7C3AED", "Allopolyploid Sp." = "#9D174D", "Hybrid" = "#B91C1C", "Triploid Clone" = "#BE123C", "Variety (var. nov.)" = "#0F766E", "Conspecific" = "#1E3A8A", "Indeterminate" = "#475569", "Provisional (UCS)" = "#9A3412")
 
 .open_theme_nov <- function(base_size = 10.4) {
-  theme_packera_pub(base_size = base_size) + ggplot2::theme(panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55))
+  theme_plantmatics_pub(base_size = base_size) + ggplot2::theme(panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55))
 }
 .esc_pm_nov <- function(x) gsub('"', '\\"', gsub("\\\\", "\\\\\\\\", as.character(x), fixed = TRUE), fixed = TRUE)
 
@@ -153,7 +153,7 @@ if (!exists("theme_packera_pub", mode = "function") || !exists("save_packera_png
     ggplot2::geom_point(data = e_proj, ggplot2::aes(x = .data$map_x, y = .data$map_y, fill = .data$rank_short), shape = 23L, size = 3.8, stroke = 0.92, color = "#0F172A", inherit.aes = FALSE, show.legend = FALSE) +
     ggplot2::scale_fill_manual(values = .NOVEL_RANK_PALETTE)
   pm <- add_centroid_repel_labels_gg(pm, e_proj, "map_x", "map_y", "map_lbl", size = 2.85)
-  p_out <- pm + theme_packera_pub(base_size = 10.4) + ggplot2::theme(panel.background = ggplot2::element_rect(fill = "#EEF4F8", color = NA)) +
+  p_out <- pm + theme_plantmatics_pub(base_size = 10.4) + ggplot2::theme(panel.background = ggplot2::element_rect(fill = "#EEF4F8", color = NA)) +
     ggplot2::labs(title = "B. Candidate Localities & Sister Ranges", subtitle = "EPSG:5070 Albers | Grey = sisters | * syntopic \u2264 5 km", x = NULL, y = NULL)
   p_out
 }
@@ -205,7 +205,7 @@ if (!exists("theme_packera_pub", mode = "function") || !exists("save_packera_png
     ggplot2::scale_color_identity() +
     ggplot2::scale_x_continuous(breaks = c(1, 2, 3, 4, 5.75), labels = c("1. Morph", "2. Eco", "3. Pheno", "4. Geno", "5. Taxonomic Call & Parent/Sister"), expand = ggplot2::expansion(mult = c(0.02, 0.03))) +
     ggplot2::scale_fill_manual(values = c(.NOVEL_STREAM_PALETTE, .NOVEL_RANK_PALETTE), breaks = names(.NOVEL_STREAM_PALETTE), name = "Stream Verdict") +
-    theme_packera_pub(base_size = 10.4) +
+    theme_plantmatics_pub(base_size = 10.4) +
     ggplot2::theme(panel.border = ggplot2::element_blank(), panel.grid = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank(), axis.text.x = ggplot2::element_text(size = 8.4), legend.position = "bottom", legend.title = ggplot2::element_text(size = 9.2, face = "bold"), legend.text = ggplot2::element_text(size = 8.9)) +
     ggplot2::labs(title = "C. Dynamic-Denominator 4-Stream Consensus & Parent/Sister Call", subtitle = "Scores divide strictly by evaluable streams (grey MISS = unmeasured, not NESTED); Col 5 names parent/sister", x = NULL, y = NULL)
 }

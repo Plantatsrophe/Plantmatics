@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-scripts/pipeline/step07_preflight_eviction_utils.py
+plantmatics/pipeline/campaigns/step07_preflight_eviction_utils.py
 ===================================================
 Unified Step 07 quarantine eviction resolver and passive inbound voucher
 injector for run_pipeline.sh preflight subsetting.
@@ -17,7 +17,7 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 import pandas as pd
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 

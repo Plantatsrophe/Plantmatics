@@ -24,12 +24,12 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.data_prep import download_public_cytology as dl_cyto
-from scripts.data_prep.step06_cytology_parse_utils import _classify_cytotype
+from plantmatics.genomics.download import download_public_cytology as dl_cyto
+from plantmatics.genomics.ingest.step06_cytology_parse_utils import _classify_cytotype
 from tests._fixtures._r_session import rscript_available, run_warm_r_cmd
 from tests._fixtures._sqlite_test_fixtures import open_cloned_test_db
 
-step06 = importlib.import_module("scripts.data_prep.06_ingest_genetic_data")
+step06 = importlib.import_module("plantmatics.genomics.ingest.06_ingest_genetic_data")
 
 
 class _FakeHTTPResp:
@@ -179,8 +179,8 @@ class TestPublicCytologyIntegration(unittest.TestCase):
                     dl_cyto._fetch_icna({})
 
     def test_run_pipeline_preflight_public_cytology(self) -> None:
-        dag_stages = (PROJECT_ROOT / "scripts" / "pipeline" / "engine_dag_stages.py").read_text(encoding="utf-8")
-        dag_main = (PROJECT_ROOT / "scripts" / "pipeline" / "engine_dag.py").read_text(encoding="utf-8")
+        dag_stages = (PROJECT_ROOT / "plantmatics" / "pipeline" / "dag" / "engine_dag_stages.py").read_text(encoding="utf-8")
+        dag_main = (PROJECT_ROOT / "plantmatics" / "pipeline" / "dag" / "engine_dag.py").read_text(encoding="utf-8")
         self.assertIn("download_public_cytology.py", dag_stages)
         self.assertIn("--sync-db-only", dag_stages)
         self.assertIn("skip_cytology_download", dag_stages)

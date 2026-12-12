@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/analysis/step07_novel_entity_niche_utils.R
+# Module: plantmatics/synthesis/discovery/step07_novel_entity_niche_utils.R
 # Helper utilities for independent Putative Novel Taxa (`Packera sp. nov.`)
 # evaluation:
 #   - Explicit opt-in `novel_entity_id` resolution (zero geographic auto-merge)
@@ -12,9 +12,9 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 if (!exists("plantmatics_source_once", mode = "function") && file.exists("plantmatics/core/r_bridge/db_r_common_utils.R")) source("plantmatics/core/r_bridge/db_r_common_utils.R")
 if (exists("plantmatics_source_once", mode = "function")) {
-  plantmatics_source_once("scripts/analysis/step07_novel_morph_size_utils.R", "eval_block_balanced_novel_morph_r", optional = TRUE)
-  plantmatics_source_once("scripts/analysis/step05_habitat_text_utils.R", "parse_herbarium_habitat_text", optional = TRUE)
-  plantmatics_source_once("scripts/analysis/step07_novel_query_utils.R", ".nq_chr", optional = TRUE)
+  plantmatics_source_once("plantmatics/synthesis/discovery/step07_novel_morph_size_utils.R", "eval_block_balanced_novel_morph_r", optional = TRUE)
+  plantmatics_source_once("plantmatics/ecology/edaphic/step05_habitat_text_utils.R", "parse_herbarium_habitat_text", optional = TRUE)
+  plantmatics_source_once("plantmatics/synthesis/discovery/step07_novel_query_utils.R", ".nq_chr", optional = TRUE)
 }
 
 .ne_chr <- function(df, cols, n) .nq_chr(df, cols, n)

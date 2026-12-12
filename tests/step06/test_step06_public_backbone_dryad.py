@@ -31,14 +31,14 @@ if str(PROJECT_ROOT) not in sys.path:
 from plantmatics.core.config import config as cfg
 from plantmatics.core.runtime.io_utils import resolve_bio_binary
 from plantmatics.harvest.spatial.step01_biogeography_utils import _canonical_taxon_equiv_key, resolve_eastern_resident_whitelist
-from scripts.data_prep import organellar_cytonuclear_utils as ocu_mod
-from scripts.data_prep import skim_offtarget_organellar as skim_mod
-from scripts.data_prep import step06_public_cohort_ingestor as cohort_mod
+from plantmatics.genomics.download import organellar_cytonuclear_utils as ocu_mod
+from plantmatics.genomics.download import skim_offtarget_organellar as skim_mod
+from plantmatics.genomics.ingest import step06_public_cohort_ingestor as cohort_mod
 from tests._fixtures._r_session import rscript_available, run_warm_r_cmd
 from tests._fixtures._sqlite_test_fixtures import open_cloned_test_db
 
-INGEST_MOD = importlib.import_module("scripts.data_prep.06_ingest_genetic_data")
-PUBLIC_DL_MOD = importlib.import_module("scripts.data_prep.download_public_packera_sequences")
+INGEST_MOD = importlib.import_module("plantmatics.genomics.ingest.06_ingest_genetic_data")
+PUBLIC_DL_MOD = importlib.import_module("plantmatics.genomics.download.download_public_sequences")
 
 
 class TestStep06PublicBackboneDryad(unittest.TestCase):
@@ -132,7 +132,7 @@ class TestStep06PublicBackboneDryad(unittest.TestCase):
                 mock.patch("urllib.request.urlopen", side_effect=_mock_open_url),
                 mock.patch("urllib.request.OpenerDirector.open", new=_mock_opener_open),
             ):
-                summary = PUBLIC_DL_MOD.download_public_packera_sequences(genomics_dir=geno_dir)
+                summary = PUBLIC_DL_MOD.download_public_sequences(genomics_dir=geno_dir)
 
             self.assertEqual(summary["dryad_status"], "downloaded")
             self.assertEqual({p.name for p in geno_dir.iterdir() if p.is_dir()}, {"public_nuclear_backbone", "public_phytop_conflict", "public_organellar_and_loci", "public_catalogs"})
@@ -253,7 +253,7 @@ class TestStep06PublicBackboneDryad(unittest.TestCase):
             r_script = tmp / "check_backbone_phytop_containment_rogue.R"
             r_script.write_text(
                 f"""
-if (!exists(".align_packera_orthography", mode = "function")) source("scripts/analysis/genomic_triage_utils.R")
+if (!exists(".align_packera_orthography", mode = "function")) source("plantmatics/genomics/phylo/genomic_triage_utils.R")
 got <- .normalize_public_packera_taxon(c("Emilia 2fosbergii", "AF161693.1|Packera_sp Senecio loratifolius", "L33238.1|Senecio strepthanthifolius", "Packera millefolia", "Packera memmingeri", "Packera \u00d7memmingeri", "Packera sp.", "Packera cf. aurea", "Packera sp. nov."))
 stopifnot(identical(got, c("Emilia fosbergii", "Packera loratifolia", "Packera streptanthifolia", "Packera millefolium", "Packera xmemmingeri", "Packera xmemmingeri", "", "", "Packera sp. nov.")))
 tr <- ape::read.tree(text = "((Packera_millefolium:1,Packera_xmemmingeri:1):1,(Packera_aurea:1,Packera_cana:3):1);")
@@ -380,7 +380,7 @@ cat("BACKBONE_PHYTOP_CONTAINMENT_ROGUE_OK\\n")
             (parsed_dir / "genomic_manifest.json").write_text(json.dumps({"status": "ingested", "n_samples_total": len(sample_defs), "n_loci_retained": 24, "tree_files": [str(mo_tree), str(raxml_tree)]}), encoding="utf-8")
 
             proc = run_warm_r_cmd(
-                ["Rscript", str(PROJECT_ROOT / "scripts" / "analysis" / "06_genomic_phylogenomics.R"), "--genomics-dir", str(geno_dir), "--raw-genomics-dir", str(geno_dir), "--parsed-dir", str(parsed_dir), "--out-dir", str(out_dir), "--tables-dir", str(tables_dir), "--figure-a", str(figs_dir / "fig06a.png"), "--figure-b", str(figs_dir / "fig06b.png"), "--figure-c", str(figs_dir / "fig06c.png"), "--run-id", run_id, "--db", str(db_path)],
+                ["Rscript", str(PROJECT_ROOT / "plantmatics" / "genomics" / "phylo" / "06_genomic_phylogenomics.R"), "--genomics-dir", str(geno_dir), "--raw-genomics-dir", str(geno_dir), "--parsed-dir", str(parsed_dir), "--out-dir", str(out_dir), "--tables-dir", str(tables_dir), "--figure-a", str(figs_dir / "fig06a.png"), "--figure-b", str(figs_dir / "fig06b.png"), "--figure-c", str(figs_dir / "fig06c.png"), "--run-id", run_id, "--db", str(db_path)],
                 stage_key="step06", cwd=PROJECT_ROOT, skip_figures=True,
                 env={"PLANTMATICS_DB_PATH": str(db_path), "PLANTMATICS_GENOMICS_DIR": str(geno_dir), "PYTHONPATH": str(PROJECT_ROOT)},
             )
@@ -405,7 +405,7 @@ cat("BACKBONE_PHYTOP_CONTAINMENT_ROGUE_OK\\n")
                 self.assertAlmostEqual(float(mv_row[4]), 0.21, places=4); self.assertAlmostEqual(float(mv_row[5]), 0.08, places=4)
 
     def test_backbone_colonless_astral_tips_and_partial_plastome_filter(self) -> None:
-        from scripts.data_prep.step06_rad_paraloss_homology import _backbone_tip_canons, _score_sample_against_refs
+        from plantmatics.genomics.ingest.step06_rad_paraloss_homology import _backbone_tip_canons, _score_sample_against_refs
         with tempfile.TemporaryDirectory() as td:
             gd = Path(td)
             (gd / "public_nuclear_backbone").mkdir()
@@ -426,7 +426,7 @@ cat("BACKBONE_PHYTOP_CONTAINMENT_ROGUE_OK\\n")
 
     def test_query_paraloss1272_nuclear_affinity_unpooled(self) -> None:
         import tarfile
-        from scripts.data_prep.step06_query_paraloss_affinity import QUERY_PARALOSS_AFFINITY_COLS, compute_query_paraloss_nuclear_affinity
+        from plantmatics.genomics.ingest.step06_query_paraloss_affinity import QUERY_PARALOSS_AFFINITY_COLS, compute_query_paraloss_nuclear_affinity
         taxa = ("paupercula", "anonyma", "millefolium", "obovata", "aurea", "dubia", "schweinitziana")
         sids = ("PACPAUPAR1P", "PACMILVAL1P", "PACPAUVAL1M", "PACAURFK1P")
         alt, bseq = {"A": "G", "G": "A", "C": "T", "T": "C"}, "".join(np.random.default_rng(202612).choice(list("ACGT"), size=90).tolist())

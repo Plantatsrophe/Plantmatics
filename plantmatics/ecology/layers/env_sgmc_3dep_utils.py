@@ -27,7 +27,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 from plantmatics.core.config.config import resolve_max_workers
 from plantmatics.core.runtime.io_utils import open_sqlite_readonly
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 logger = logging.getLogger("packera.env_layers")
 
 USER_AGENT = "PackeraMorphometricsPipeline/1.0 (UNC-Chapel-Hill-Herbarium-NCU)"

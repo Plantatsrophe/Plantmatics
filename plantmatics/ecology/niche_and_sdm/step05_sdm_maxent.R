@@ -1,14 +1,15 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/analysis/step05_sdm_maxent.R
+# Module: plantmatics/ecology/niche_and_sdm/step05_sdm_maxent.R
 # Step 05 Spatial RF Niche Figure Delegation + Zero-Leakage MaxEnt/Ensemble SDM
 # ==============================================================================
 
 .step05_sdm_source_sibling <- function(fname, check_sym, check_mode = "function") {
   if (exists(check_sym, mode = check_mode, inherits = TRUE)) return(invisible(FALSE))
+  if (!exists("pm_source", mode = "function") && file.exists("plantmatics/core/r_bridge/pm_source.R")) source("plantmatics/core/r_bridge/pm_source.R")
+  if (exists("pm_source", mode = "function")) return(pm_source(fname, guard_syms = check_sym, optional = TRUE))
   ofr <- vapply(sys.frames(), function(f) if (!is.null(f$ofile)) as.character(f$ofile) else "", character(1))
-  oh <- ofr[nzchar(ofr)]; cf <- sub("^--file=", "", grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE))
-  cands <- c(if (length(oh) > 0L) file.path(dirname(utils::tail(oh, 1L)), fname) else character(0), if (length(cf) > 0L) file.path(dirname(cf[1L]), fname) else character(0), file.path("scripts", "analysis", fname), file.path(getwd(), "scripts", "analysis", fname), file.path("analysis", fname), fname)
+  cands <- c(file.path(dirname(ofr[nzchar(ofr)]), fname), file.path("plantmatics", "ecology", "niche_and_sdm", fname), file.path("plantmatics", "ecology", "edaphic", fname), fname)
   hit <- cands[file.exists(cands)][1L]; if (!is.na(hit) && nzchar(hit)) { source(hit); return(invisible(TRUE)) }; invisible(FALSE)
 }
 .step05_sdm_source_sibling("step05_config_geo_utils.R", "load_step05_macroecology_config", "function")
@@ -30,7 +31,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   q05 <- max(1e-12, as.numeric(stats::quantile(dens[is.finite(dens)], 0.05, na.rm = TRUE))); le <- log(pmax(dens, q05)); med <- stats::median(le[is.finite(le)], na.rm = TRUE)
   ifelse(is.finite(le), pmin(3.5, pmax(-3.5, le - med)), 0.0)
 }
-.ensure_step05_fig_modules <- function() if (!exists("render_step05a_ecological_niche_png", mode = "function")) for (.f in c("scripts/figures/theme_packera_pub.R", "scripts/figures/step05_figures.R")) if (file.exists(.f)) source(.f)
+.ensure_step05_fig_modules <- function() if (!exists("render_step05a_ecological_niche_png", mode = "function")) for (.f in c("plantmatics/figures/shared/theme_plantmatics_pub.R", "plantmatics/figures/eco_geno_plates/step05_figures.R")) if (file.exists(.f)) source(.f)
 export_spatial_rf_figures <- function(df, srf_res, niche_res, out_path, pheno_res = NULL) {
   .ensure_step05_fig_modules(); out_png <- if (!is.null(out_path) && nzchar(out_path)) normalize_png_path(out_path) else "outputs/figures/fig05a_ecological_niche_and_rf_importance.png"
   message(sprintf("Generating 300-DPI Spatial RF & Ecological Niche plate -> %s", out_png)); render_step05a_ecological_niche_png(df = df, srf_res = srf_res, niche_res = niche_res, out_plot_path = out_png)

@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/figures/step05a_overlap_polar_utils.R
+# Module: plantmatics/figures/eco_geno_plates/step05a_overlap_polar_utils.R
 # Helpers for Step 05 Plates 05A & 05B:
 #   1. Split upper-triangle (2D PCA-env Schoener's D) / lower-triangle (5D FAMD
 #      Hypervolume BC) niche overlap matrix across all group counts.
@@ -119,7 +119,7 @@ build_split_niche_overlap_matrix_05a <- function(nsum, active_groups, t1_col, t2
     ggplot2::scale_fill_viridis_c(option = "viridis", limits = c(0, 1), na.value = "#F1F5F9", name = "Overlap\n(0 to 1)") +
     ggplot2::scale_x_discrete(labels = ax_fn) +
     ggplot2::scale_y_discrete(labels = ax_fn) +
-    theme_packera_pub(base_size = 10.8) +
+    theme_plantmatics_pub(base_size = 10.8) +
     ggplot2::theme(panel.border = ggplot2::element_blank(), panel.grid.major = ggplot2::element_blank(),
                    axis.line = ggplot2::element_blank(),
                    plot.title = ggplot2::element_text(face = "bold", size = 11.3, color = "#0F172A", margin = ggplot2::margin(b = 2)),
@@ -178,7 +178,7 @@ build_true_polar_anthesis_clock_05b <- function(
   p_polar + ggplot2::coord_polar(start = 0) +
     ggplot2::scale_x_continuous(limits = c(1, 366.25), breaks = month_breaks, labels = month_lbls) +
     ggplot2::scale_y_continuous(limits = c(0, max_h_all * 1.08), expand = c(0, 0)) +
-    theme_packera_pub(base_size = 10.8) +
+    theme_plantmatics_pub(base_size = 10.8) +
     ggplot2::theme(
       panel.border = ggplot2::element_blank(),
       axis.line.x = ggplot2::element_blank(),

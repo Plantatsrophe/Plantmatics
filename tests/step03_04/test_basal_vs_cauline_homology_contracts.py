@@ -159,7 +159,7 @@ class TestBasalVsCaulineHomologyContracts(unittest.TestCase):
               if (!exists("build_step04_mfa_blocks", mode = "function")) source("plantmatics/morphometrics/gmm_cda/step04_batch_quarantine_utils.R")
               if (!exists("quarantine_cauline_only_basal_cols_r", mode = "function")) source("plantmatics/morphometrics/gmm_cda/step04_size_subspace_utils.R")
               if (!exists("compute_type_specimen_morph_control", mode = "function")) source("plantmatics/morphometrics/authority/authority_weighting_utils.R")
-              if (!exists("compute_isolation_by_environment", mode = "function")) source("scripts/analysis/step05_phenology_ecotypes.R")
+              if (!exists("compute_isolation_by_environment", mode = "function")) source("plantmatics/ecology/niche_and_sdm/step05_phenology_ecotypes.R")
             }})
 
             # 1. F1: Multi-island basal leaf (efa_qc_pass=FALSE, ect_qc_pass=TRUE) stays Basal_Rosette; cauline never enters ECT_PC1..8

@@ -6,7 +6,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 #
 # Description:
 #   Cross-language SQLite (WAL mode) DBI facade for R pipeline stages (03-07).
-#   Auto-sources modular `scripts/core/db_r_*.R` companions into the caller
+#   Auto-sources modular `plantmatics/core/r_bridge/db_r_*.R` companions into the caller
 #   environment, exposing `RSQLite::SQLite()` connection management, dynamic
 #   schema migration, transactional upserts, Step 03 contour I/O, Step 04
 #   morphometric restoration, Step 05 environmental cache and
@@ -35,8 +35,8 @@ if (!exists(".__PLANTMATICS_DB_UTILS_LOADED__", envir = .db_r_env, inherits = FA
       rel_cmd_core,
       "plantmatics/core/r_bridge",
       file.path(getwd(), "plantmatics", "core", "r_bridge"),
-      "scripts/core",
-      file.path(getwd(), "scripts", "core")
+      "plantmatics/core/r_bridge",
+      file.path(getwd(), "plantmatics", "core", "r_bridge")
     ))
     cands <- cands[!is.na(cands) & nzchar(cands)]
     for (d in cands) {

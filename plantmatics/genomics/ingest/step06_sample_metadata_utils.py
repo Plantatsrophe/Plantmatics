@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Module: scripts/data_prep/step06_sample_metadata_utils.py
+Module: plantmatics/genomics/ingest/step06_sample_metadata_utils.py
 Project: Plantmatics - Packera Species Delimitation & Morphometrics Pipeline
 Affiliation: University of North Carolina at Chapel Hill Herbarium (NCU)
 
@@ -23,7 +23,7 @@ from plantmatics.harvest.spatial.coord_hygiene_utils import (
     _CA_PROV_ABBR_TO_FULL, _US_STATE_ABBR_TO_FULL, _normalize_state,
     evaluate_coordinate_centroid_quarantine,
 )
-from scripts.data_prep.step06_synonym_utils import canonical_taxon_equiv_key, normalize_step06_taxon_name
+from plantmatics.genomics.ingest.step06_synonym_utils import canonical_taxon_equiv_key, normalize_step06_taxon_name
 
 
 def _resolve_target_filter(attr: str, env_key: str, default: str) -> str:

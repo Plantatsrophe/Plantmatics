@@ -178,7 +178,7 @@ class TestStep03VoidQCAndSQLite(unittest.TestCase):
 
             r_code = (
                 "if (!exists('merge_manifest_petiole_traits_by_individual', mode = 'function')) source('plantmatics/morphometrics/gmm_cda/step04_allometry_merger_utils.R'); "
-                "if (!exists('center_stage06_photometry_by_institution', mode = 'function')) source('scripts/analysis/step07_diagnosability_key_utils.R'); "
+                "if (!exists('center_stage06_photometry_by_institution', mode = 'function')) source('plantmatics/synthesis/discovery/step07_diagnosability_key_utils.R'); "
                 "syn_res <- standardize_taxon_name(c('Packera synalpha', 'Packera synalpha C.Auth', 'P. synalpha', 'Senecio synalpha', 'Packera canonbeta var. minor')); "
                 "stopifnot(identical(as.character(syn_res), rep('Packera canonbeta', 5L))); "
                 f"df_bb <- query_environmental_cache_sqlite(db_path = '{eph_db.as_posix()}', bbox = c(-80.5, -78.0, 35.0, 36.5)); "

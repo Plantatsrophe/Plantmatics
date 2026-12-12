@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-scripts/pipeline/step07_focal_cohort_utils.py
+plantmatics/pipeline/campaigns/step07_focal_cohort_utils.py
 =============================================
 Cohort naming, CSV/SQLite triage loaders, and quantitative cross-stage metric
 extraction helpers for the four-stage focal species-complex orchestrator.
@@ -13,7 +13,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 

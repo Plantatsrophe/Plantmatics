@@ -8,7 +8,7 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Sequence
 
-from scripts.packaging.resumable_downloader import (
+from plantmatics.packaging_tools.resumable_downloader import (
     AirGappedNetworkError,
     download_asset_resumable,
     is_airgapped_mode,

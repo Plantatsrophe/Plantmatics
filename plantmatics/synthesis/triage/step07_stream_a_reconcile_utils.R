@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/analysis/step07_stream_a_reconcile_utils.R
+# Module: plantmatics/synthesis/triage/step07_stream_a_reconcile_utils.R
 # Project: Plantmatics Integrative Morphometrics and Phylogenomics Pipeline (NCU)
 # Description:
 #   Post-join confirmatory cross-modal Stream A Nunes-Pearson ecological testing
@@ -15,8 +15,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 if (!exists("clean_nonempty_chr_r", mode = "function") && file.exists("plantmatics/core/r_bridge/db_r_common_utils.R")) {
   source("plantmatics/core/r_bridge/db_r_common_utils.R")
 }
-if (!exists("run_nunes_pearson_biogeographic_null", mode = "function") && file.exists("scripts/analysis/step05_nunes_pearson_null.R")) {
-  source("scripts/analysis/step05_nunes_pearson_null.R")
+if (!exists("run_nunes_pearson_biogeographic_null", mode = "function") && file.exists("plantmatics/ecology/niche_and_sdm/step05_nunes_pearson_null.R")) {
+  source("plantmatics/ecology/niche_and_sdm/step05_nunes_pearson_null.R")
 }
 
 .s07_sa_nz <- function(x) {

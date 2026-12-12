@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-scripts/pipeline/step07_focal_report_writer.py
+plantmatics/pipeline/campaigns/step07_focal_report_writer.py
 ==============================================
 Plain-language Markdown adjudication report compiler for the six-stage focal
 species-complex workflow, integrating Stage 4/5 unconfounded sensitivity audits
@@ -13,9 +13,9 @@ import os
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Sequence
 
-from scripts.analysis.fsus_botanical_priors import FIELD_READABLE_TRAIT_NAMES
-from scripts.pipeline.step07_focal_cohort_utils import NA_TOKENS, _read_csv_rows
-from scripts.pipeline.step07_infraspecific_monograph_utils import (
+from plantmatics.publication.keys.fsus_botanical_priors import FIELD_READABLE_TRAIT_NAMES
+from plantmatics.pipeline.campaigns.step07_focal_cohort_utils import NA_TOKENS, _read_csv_rows
+from plantmatics.pipeline.campaigns.step07_infraspecific_monograph_utils import (
     build_focal_stage6b_markdown_section,
     build_focal_sympatric_complex_section,
     compute_stage6_aligned_verdict_text,

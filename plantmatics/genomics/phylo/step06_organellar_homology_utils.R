@@ -1,5 +1,5 @@
 # ==============================================================================
-# Module: scripts/analysis/step06_organellar_homology_utils.R
+# Module: plantmatics/genomics/phylo/step06_organellar_homology_utils.R
 # Project: Plantmatics | Affiliation: UNC-Chapel Hill Herbarium (NCU)
 # Purpose: Length-stratified, N-gap-invariant homologous organellar scoring
 #   (whole-plastome vs. short-spacer separation, pairwise base identity across

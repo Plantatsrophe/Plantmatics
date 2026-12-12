@@ -11,7 +11,7 @@ import time
 from typing import Any, Dict, List, Mapping
 
 from plantmatics.core.config.config import resolve_target_genus
-from scripts.pipeline.engine_dag_plan import link_or_copy_path_safe
+from plantmatics.pipeline.dag.engine_dag_plan import link_or_copy_path_safe
 
 
 def dir_has_files(path: Path) -> bool:
@@ -102,17 +102,17 @@ def prepare_run_workspace_and_preflight(engine: Any, env: Mapping[str, str]) -> 
         str(engine.start_step), "", "50.0", "true", str(engine.workspace_root),
         engine.geographic_scope, "true" if engine.include_western else "false", engine.reassigned_from,
     ]
-    engine.run_py("scripts/pipeline/preflight_cohort.py", pf_args, env)
+    engine.run_py("plantmatics/pipeline/cli/preflight_cohort.py", pf_args, env)
 
     if not engine.demo:
         if not engine.skip_env_download and 5 in engine.plan.active_steps:
             env_args = ["--env-dir", str(root_data / "environmental"), "--vouchers", str(run_v_csv), "--workers", str(engine.eff_threads)]
-            engine.run_py("scripts/data_prep/download_environmental_layers.py", env_args, env, allow_fail=True)
+            engine.run_py("plantmatics/ecology/layers/download_environmental_layers.py", env_args, env, allow_fail=True)
             gc_args = [*env_args, *(["--skip-nwi-network"] if engine.skip_nwi_network else [])]
-            engine.run_py("scripts/data_prep/download_geochem_wetland_layers.py", gc_args, env, allow_fail=True)
+            engine.run_py("plantmatics/ecology/layers/download_geochem_wetland_layers.py", gc_args, env, allow_fail=True)
         if not engine.skip_cytology_download and (6 in engine.plan.active_steps or 7 in engine.plan.active_steps):
             cyto_args = ["--cytology-dir", str(root_data / "cytology"), "--sync-db-only", "--workers", str(engine.eff_threads)]
-            engine.run_py("scripts/data_prep/download_public_cytology.py", cyto_args, env, allow_fail=True)
+            engine.run_py("plantmatics/genomics/download/download_public_cytology.py", cyto_args, env, allow_fail=True)
         if not engine.skip_backbone_download:
             engine.run_py("plantmatics/harvest/authority/download_taxonomic_backbone.py", ["--sync-db-only", "--workers", str(engine.eff_threads)], env, allow_fail=True)
 
@@ -147,7 +147,7 @@ def execute_dag_step(
             s2_args.extend(["--limit", str(int(engine.limit))])
         if engine.gpu_batch_size is not None:
             s2_args.extend(["--gpu-batch-size", str(int(engine.gpu_batch_size))])
-        engine.run_py("scripts/pipeline/02_segment_and_extract.py", s2_args, env, use_lm3=True)
+        engine.run_py("plantmatics/pipeline/cli/02_segment_and_extract.py", s2_args, env, use_lm3=True)
         timings["step02_sec"] = round(time.monotonic() - t0, 3)
     elif step_num == 3:
         engine.run_r("plantmatics/morphometrics/efa_ect/03_fourier_extractor.R", [
@@ -177,7 +177,7 @@ def execute_dag_step(
         ], env, warm_r_sock)
         timings["step04_sec"] = round(time.monotonic() - t0, 3)
     elif step_num == 5:
-        engine.run_r("scripts/analysis/05_multimodal_spatial_rf.R", [
+        engine.run_r("plantmatics/ecology/niche_and_sdm/05_multimodal_spatial_rf.R", [
             "--vouchers", str(rdir / "data/tables/curated_vouchers.csv"),
             "--pheno-states", str(rdir / "data/tables/voucher_phenological_states.csv"),
             "--env-dir", "data/environmental",
@@ -196,7 +196,7 @@ def execute_dag_step(
     elif step_num == 6:
         geno_dir = Path(env.get("PLANTMATICS_GENOMICS_DIR") or (engine.workspace_root / "data/genomics"))
         st_json = rdir / "outputs/reports/.step06_ingest_status.json"
-        engine.run_py("scripts/data_prep/06_ingest_genetic_data.py", [
+        engine.run_py("plantmatics/genomics/ingest/06_ingest_genetic_data.py", [
             "--genomics-dir", str(geno_dir), "--out-dir", str(rdir / "outputs/reports"),
             "--vouchers", str(rdir / "data/tables/curated_vouchers.csv"),
             "--genomic-tier", "auto", "--auto-skip-if-empty", "--emit-status-json", str(st_json),
@@ -205,7 +205,7 @@ def execute_dag_step(
         has_geno = bool(st_json.is_file() and json.loads(st_json.read_text(encoding="utf-8")).get("has_geno"))
         st_json.unlink(missing_ok=True)
         if has_geno:
-            engine.run_r("scripts/analysis/06_genomic_phylogenomics.R", [
+            engine.run_r("plantmatics/genomics/phylo/06_genomic_phylogenomics.R", [
                 "--genomics-dir", str(geno_dir), "--parsed-dir", str(rdir / "outputs/reports"),
                 "--out-dir", str(rdir / "outputs/genomics"), "--tables-dir", str(rdir / "data/tables"),
                 "--vouchers", str(rdir / "data/tables/curated_vouchers.csv"), "--genomic-tier", "auto",
@@ -224,7 +224,7 @@ def execute_dag_step(
                 "--focal-taxon", engine.focal_taxon or resolve_target_genus(),
                 "--db", str(engine.db_path),
             ]
-            engine.run_r("scripts/analysis/step07_lineage_diagnosability.R", diag_args, env, warm_r_sock)
+            engine.run_r("plantmatics/synthesis/discovery/step07_lineage_diagnosability.R", diag_args, env, warm_r_sock)
             timings["step07_sec"] = round(time.monotonic() - t0, 3)
             return
         genus_slug = re.sub(r"[^A-Za-z0-9]+", "_", engine.focal_taxon or resolve_target_genus()).strip("_") or "Taxon"
@@ -248,5 +248,5 @@ def execute_dag_step(
         ]
         if (rdir / "outputs/genomics/genomic_assignments.csv").is_file():
             s7_args.extend(["--genomic-dir", str(rdir / "outputs/genomics")])
-        engine.run_r("scripts/analysis/07_triage_dashboard_synthesis.R", s7_args, env, warm_r_sock)
+        engine.run_r("plantmatics/synthesis/triage/07_triage_dashboard_synthesis.R", s7_args, env, warm_r_sock)
         timings["step07_sec"] = round(time.monotonic() - t0, 3)

@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/figures/step05c_boyce_inset_utils.R
+# Module: plantmatics/figures/eco_geno_plates/step05c_boyce_inset_utils.R
 # Helpers for Step 05 Plate 05C (`fig05c_sdm_suitability_and_distribution_map.png`):
 #   1. Terrestrial land + Great Lakes masking for projected EPSG:5070 SpatRasters.
 #   2. Hirzel et al. (2006) Continuous Boyce P/E ratio calibration inset.
@@ -143,7 +143,7 @@ build_zoomed_narrow_endemic_sdm_row_05c <- function(raw_infos, multi_names, cln_
     unc_k <- if (!is.null(unc_e) && nrow(unc_e) > 0L) unc_e[unc_e$plot_group == tx_k, , drop = FALSE] else pts_k[0L, , drop = FALSE]
     if (exists(".sdm_overlay_types", mode = "function")) p_z <- .sdm_overlay_types(p_z, pts_k, unc_k, "px", "py")
     if (exists("add_projected_scale_north_gg", mode = "function")) p_z <- add_projected_scale_north_gg(p_z, c(xmin = zx[1L], xmax = zx[2L], ymin = zy[1L], ymax = zy[2L]))
-    p_z <- p_z + ggplot2::coord_sf(crs = 5070L, xlim = zx, ylim = zy, expand = FALSE) + theme_packera_pub(base_size = 9.8) +
+    p_z <- p_z + ggplot2::coord_sf(crs = 5070L, xlim = zx, ylim = zy, expand = FALSE) + theme_plantmatics_pub(base_size = 9.8) +
       ggplot2::theme(panel.background = ggplot2::element_rect(fill = "#EEF4F8", color = NA), axis.text = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank(), plot.title = ggplot2::element_text(size = 9.8), plot.subtitle = ggplot2::element_text(size = 8.6, color = "#475569"), plot.margin = ggplot2::margin(3, 12, 3, 12)) +
       ggplot2::labs(title = t_expr, subtitle = sprintf("Range span = %.0f km (n=%d)", sp_km, nrow(pts_k)), x = NULL, y = NULL)
     end_plots[[length(end_plots) + 1L]] <- p_z

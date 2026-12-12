@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/analysis/step07_novel_morph_size_utils.R
+# Module: plantmatics/synthesis/discovery/step07_novel_morph_size_utils.R
 # Step 07 Novel Taxa Morphology & Physical Size Divergence Helpers:
 #   - Basal-rosette priority filtering across multi-ramet entities
 #   - Escofier-Pages 3-block (Outline/ECT + Margin/Arch + Calibrated Size)

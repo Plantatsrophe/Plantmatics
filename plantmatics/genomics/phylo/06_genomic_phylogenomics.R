@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 # ==============================================================================
-# Script: scripts/analysis/06_genomic_phylogenomics.R
+# Script: plantmatics/genomics/phylo/06_genomic_phylogenomics.R
 # Project: Plantmatics | Affiliation: UNC-Chapel Hill Herbarium (NCU)
 # Standalone Step 06 Nuclear & Organellar Phylogenomics Stream: allele-sharing
 # distances, M/P concordance, PCoA, PAM, fold-internal LORO-CV shrinkage DAPC
@@ -26,24 +26,24 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 }
 
 if (!exists("persist_step06_genomics_to_sqlite", mode = "function")) .src_step06_rel("plantmatics/core/r_bridge/db_utils.R")
-if (!exists("save_packera_png_300", mode = "function")) .src_step06_rel("scripts/figures/theme_packera_pub.R")
-if (!exists(".compute_allele_sharing_distance", mode = "function")) .src_step06_rel("scripts/analysis/step06_phylogenomics_utils.R")
-if (!exists("compute_microhaplotype_coancestry", mode = "function")) .src_step06_rel("scripts/analysis/step06_reticulation_coancestry.R")
-if (!exists("thin_dosage_one_snp_per_contig", mode = "function")) .src_step06_rel("scripts/analysis/step06_ld_and_triangulaR_utils.R")
-if (!exists("run_step06_landscape_genomics", mode = "function")) .src_step06_rel("scripts/analysis/step06_spatial_landscape_genomics.R")
-if (!exists("load_public_packera_backbone", mode = "function")) .src_step06_rel("scripts/analysis/step06_public_backbone.R")
-if (!exists("select_admixture_k_cross_entropy", mode = "function")) .src_step06_rel("scripts/analysis/step06_model_selection.R")
-if (!exists("render_fig06a_genomic_pcoa_tree_png", mode = "function")) .src_step06_rel("scripts/figures/step06_figures.R")
-if (!exists("render_fig06c_cytonuclear_paralog_cytotype_png", mode = "function")) .src_step06_rel("scripts/figures/step06c_figures.R")
+if (!exists("save_packera_png_300", mode = "function")) .src_step06_rel("plantmatics/figures/shared/theme_plantmatics_pub.R")
+if (!exists(".compute_allele_sharing_distance", mode = "function")) .src_step06_rel("plantmatics/genomics/phylo/step06_phylogenomics_utils.R")
+if (!exists("compute_microhaplotype_coancestry", mode = "function")) .src_step06_rel("plantmatics/genomics/coalescent/step06_reticulation_coancestry.R")
+if (!exists("thin_dosage_one_snp_per_contig", mode = "function")) .src_step06_rel("plantmatics/genomics/phylo/step06_ld_and_triangulaR_utils.R")
+if (!exists("run_step06_landscape_genomics", mode = "function")) .src_step06_rel("plantmatics/genomics/phylo/step06_spatial_landscape_genomics.R")
+if (!exists("load_public_packera_backbone", mode = "function")) .src_step06_rel("plantmatics/genomics/phylo/step06_public_backbone.R")
+if (!exists("select_admixture_k_cross_entropy", mode = "function")) .src_step06_rel("plantmatics/genomics/phylo/step06_model_selection.R")
+if (!exists("render_fig06a_genomic_pcoa_tree_png", mode = "function")) .src_step06_rel("plantmatics/figures/eco_geno_plates/step06_figures.R")
+if (!exists("render_fig06c_cytonuclear_paralog_cytotype_png", mode = "function")) .src_step06_rel("plantmatics/figures/eco_geno_plates/step06c_figures.R")
 .S06_ORIG_FA <- if (exists("render_fig06a_genomic_pcoa_tree_png", mode = "function")) render_fig06a_genomic_pcoa_tree_png else NULL
 .S06_ORIG_FB <- if (exists("render_fig06b_reticulation_gdi_png", mode = "function")) render_fig06b_reticulation_gdi_png else NULL
 .S06_ORIG_FC <- if (exists("render_fig06c_cytonuclear_paralog_cytotype_png", mode = "function")) render_fig06c_cytonuclear_paralog_cytotype_png else NULL
-if (!exists("run_step06_dynamic_public_tier", mode = "function")) .src_step06_rel("scripts/analysis/step06_dynamic_tier_engine.R")
-if (!exists("render_step06_tier_plates_png", mode = "function")) .src_step06_rel("scripts/figures/step06_tier_figures.R")
-if (!exists("compute_step06_phylo_cache_key_r", mode = "function")) .src_step06_rel("scripts/analysis/step06_phylo_cache_utils.R")
-if (!exists("gate_admixture_k_against_spatial_ibd_r", mode = "function")) .src_step06_rel("scripts/analysis/step06_dual_stream_utils.R")
-if (!exists("evaluate_uniform_diploid_sensitivity_r", mode = "function")) .src_step06_rel("scripts/analysis/step06_sensitivity_and_regen_utils.R")
-if (!exists("dispatch_step06_evolutionary_mode_r", mode = "function")) .src_step06_rel("scripts/analysis/step06_evolutionary_modes.R")
+if (!exists("run_step06_dynamic_public_tier", mode = "function")) .src_step06_rel("plantmatics/genomics/phylo/step06_dynamic_tier_engine.R")
+if (!exists("render_step06_tier_plates_png", mode = "function")) .src_step06_rel("plantmatics/figures/eco_geno_plates/step06_tier_figures.R")
+if (!exists("compute_step06_phylo_cache_key_r", mode = "function")) .src_step06_rel("plantmatics/genomics/phylo/step06_phylo_cache_utils.R")
+if (!exists("gate_admixture_k_against_spatial_ibd_r", mode = "function")) .src_step06_rel("plantmatics/genomics/phylo/step06_dual_stream_utils.R")
+if (!exists("evaluate_uniform_diploid_sensitivity_r", mode = "function")) .src_step06_rel("plantmatics/genomics/phylo/step06_sensitivity_and_regen_utils.R")
+if (!exists("dispatch_step06_evolutionary_mode_r", mode = "function")) .src_step06_rel("plantmatics/genomics/coalescent/step06_evolutionary_modes.R")
 
 .resolve_step06_db_env <- function(default = "") {
   for (k in c("PLANTMATICS_DB_PATH")) {

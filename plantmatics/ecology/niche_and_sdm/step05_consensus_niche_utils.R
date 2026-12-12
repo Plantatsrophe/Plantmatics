@@ -17,7 +17,7 @@ if (!exists(".s05_bcol", mode = "function")) {
 }
 if (!exists(".s05_resolve_anchor_flags", mode = "function")) {
   if (!exists("plantmatics_source_once", mode = "function") && file.exists("plantmatics/core/r_bridge/db_r_common_utils.R")) source("plantmatics/core/r_bridge/db_r_common_utils.R")
-  if (exists("plantmatics_source_once", mode = "function")) plantmatics_source_once("scripts/analysis/step05_type_niche_utils.R", ".s05_resolve_anchor_flags", optional = TRUE)
+  if (exists("plantmatics_source_once", mode = "function")) plantmatics_source_once("plantmatics/ecology/niche_and_sdm/step05_type_niche_utils.R", ".s05_resolve_anchor_flags", optional = TRUE)
 }
 
 .prepare_partition_scores_glob <- function(bg_mat, rf_var_weights = NULL, coords_occ = NULL, env_dir = NULL, demo = FALSE, precomputed_bg = NULL) {

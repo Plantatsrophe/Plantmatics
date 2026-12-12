@@ -2,7 +2,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 if (!exists(".is_step07_centroid_coord", mode = "function")) {
   if (!exists("plantmatics_source_once", mode = "function") && file.exists("plantmatics/core/r_bridge/db_r_common_utils.R")) source("plantmatics/core/r_bridge/db_r_common_utils.R")
-  if (exists("plantmatics_source_once", mode = "function")) plantmatics_source_once("scripts/analysis/step07_hopkins_consensus_utils.R", ".is_step07_centroid_coord", optional = TRUE)
+  if (exists("plantmatics_source_once", mode = "function")) plantmatics_source_once("plantmatics/synthesis/triage/step07_hopkins_consensus_utils.R", ".is_step07_centroid_coord", optional = TRUE)
 }
 
 .prim_mst_edges_07b <- function(W_num) {
@@ -139,7 +139,7 @@ render_step07b_complex_network_png <- function(
     ggplot2::scale_fill_viridis_c(option = "magma", limits = c(0, 1), name = expression("Affinity " * italic(W)[ij])) +
     ggplot2::scale_x_discrete(labels = hm_lab_fn) + ggplot2::scale_y_discrete(labels = hm_lab_fn) +
     ggplot2::coord_fixed(ratio = 1.0) +
-    theme_packera_pub(base_size = 10.6) +
+    theme_plantmatics_pub(base_size = 10.6) +
     ggplot2::theme(panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_blank(), panel.grid.major = ggplot2::element_blank(), axis.text.x = ggplot2::element_text(angle = if (is_nonlatin_t) 24 else 40, hjust = 1)) +
     ggplot2::labs(title = sprintf("A. Multimodal Affinity Matrix (%d %s)", n_comp, if (n_comp == 1L) "Complex" else "Complexes"), subtitle = heat_sub, x = NULL, y = NULL)
 
@@ -181,7 +181,7 @@ render_step07b_complex_network_png <- function(
       ggplot2::geom_point(shape = 21L, size = dy_df$sz, fill = "white", color = "#0072B2", stroke = 1.65) +
       ggplot2::geom_text(ggplot2::aes(y = -0.17, label = .data$pm), parse = !is_nonlatin_t, fontface = if (is_nonlatin_t) "bold" else "plain", size = 3.35, lineheight = 0.95, color = "#0F172A") +
       ggplot2::geom_text(ggplot2::aes(y = -0.37, label = .data$nv), size = 3.0, lineheight = 0.95, color = "#475569") +
-      ggplot2::coord_cartesian(xlim = c(-1.12, 1.12), ylim = c(-0.52, 0.36), clip = "off") + theme_packera_pub(base_size = 10.6) +
+      ggplot2::coord_cartesian(xlim = c(-1.12, 1.12), ylim = c(-0.52, 0.36), clip = "off") + theme_plantmatics_pub(base_size = 10.6) +
       ggplot2::theme(panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_blank(), axis.text = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank(), panel.grid.major = ggplot2::element_blank()) +
       ggplot2::labs(title = "B. Pairwise Multimodal Taxon Dyad Summary", subtitle = "Direct affinity bridge (2-group cohort; MDS requires \u2265 3 nodes)", x = NULL, y = NULL)
     dy_kind <- if (all(grepl("^Ecotype", taxa))) "Ecotype" else if (all(grepl("^Morphotype", taxa))) "Morphotype" else "Taxon"
@@ -241,7 +241,7 @@ render_step07b_complex_network_png <- function(
   pn <- pn + ggplot2::geom_point(ggplot2::aes(color = .data$complex, shape = .data$complex), size = node_df$pt_sz, stroke = 1.35) +
     ggplot2::scale_color_manual(values = pal_use, name = "Delimited Complex") + ggplot2::scale_shape_manual(values = shp_use, name = "Delimited Complex") +
     ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = if (is_deme_net) c(0.28, 0.42) else 0.24)) + ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = if (is_deme_net) 0.28 else 0.24)) +
-    theme_packera_pub(base_size = 10.6) +
+    theme_plantmatics_pub(base_size = 10.6) +
     ggplot2::theme(panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55), legend.position = if (is_deme_net) "none" else "right") +
     ggplot2::labs(title = net_ttl, subtitle = net_sub, x = "Multimodal MDS Axis 1", y = "Multimodal MDS Axis 2")
   if (!is_deme_net && exists("apply_high_richness_legend_gg", mode = "function")) pn <- apply_high_richness_legend_gg(pn, length(unique(node_df$complex)))

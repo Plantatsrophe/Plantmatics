@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/analysis/step07_infraspecific_pu_utils.R
+# Module: plantmatics/synthesis/discovery/step07_infraspecific_pu_utils.R
 # Positive-Unlabeled (PU) Cohort & Locus Classicus Anchor Partitioner for Stage 6B
 # Historical Infraspecific & Heterotypic Resurrection Testing.
 # Enforces:

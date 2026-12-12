@@ -17,7 +17,7 @@ build:
   noarch: generic
   script:
     - mkdir -p "$PREFIX/share/plantmatics"
-    - cp -r main.py config scripts install_r_packages.R packaging/manifests "$PREFIX/share/plantmatics/"
+    - cp -r main.py pyproject.toml config plantmatics tools packaging/manifests "$PREFIX/share/plantmatics/"
     - mkdir -p "$PREFIX/bin"
     - |
       cat << 'EOF' > "$PREFIX/bin/plantmatics"

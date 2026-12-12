@@ -11,13 +11,13 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from plantmatics.core.config.config import resolve_max_workers
 from plantmatics.core.runtime.io_utils import atomic_write_csv_rows, atomic_write_text, resolve_bio_binary
-from scripts.data_prep.step06_sample_metadata_utils import clean_sample_id, parse_sample_code
+from plantmatics.genomics.ingest.step06_sample_metadata_utils import clean_sample_id, parse_sample_code
 
 logger = logging.getLogger("plantmatics.remap_nextrad")
 _SID_RE = re.compile(r"(PAC(?:NAUR|PLATT|[A-Z]{3})[A-Z0-9]+|EREHIE[A-Z0-9]+)", re.I)

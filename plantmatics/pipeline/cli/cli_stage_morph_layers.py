@@ -13,7 +13,7 @@ import sys
 from typing import Optional
 
 from plantmatics.core.config.config import PipelineConfig, write_run_metadata
-from scripts.pipeline.cli_run_context import (
+from plantmatics.pipeline.cli.cli_run_context import (
     PROJECT_ROOT,
     _db_has_extracted_contours,
     _main_attr,
@@ -235,7 +235,7 @@ def _maybe_ensure_environmental_layers(
         return
     eff_w, _ = _resolve_stage_workers(args)
     try:
-        from scripts.data_prep.download_environmental_layers import ensure_environmental_layers
+        from plantmatics.ecology.layers.download_environmental_layers import ensure_environmental_layers
         ensure_environmental_layers(
             env_dir=env_dir,
             vouchers_csv=vouchers_csv,
@@ -247,7 +247,7 @@ def _maybe_ensure_environmental_layers(
     except Exception as exc:
         _logger.warning(f"Environmental layer preflight check could not complete: {exc}")
     try:
-        from scripts.data_prep.download_geochem_wetland_layers import download_geochem_wetland_layers
+        from plantmatics.ecology.layers.download_geochem_wetland_layers import download_geochem_wetland_layers
         geo_kw = {"max_workers": eff_w} if "max_workers" in inspect.signature(download_geochem_wetland_layers).parameters else {}
         download_geochem_wetland_layers(
             env_dir=env_dir,
@@ -282,7 +282,7 @@ def _maybe_ensure_cytology_records(args: argparse.Namespace) -> None:
         or getattr(_subprocess.run, "__module__", "") != "subprocess"
     ):
         return
-    dl_script = _proj_root / "scripts" / "data_prep" / "download_public_cytology.py"
+    dl_script = _proj_root / "plantmatics" / "genomics" / "download" / "download_public_cytology.py"
     if not dl_script.is_file():
         return
     try:
@@ -365,7 +365,7 @@ def run_download_env(args: argparse.Namespace, cfg: Optional[PipelineConfig] = N
     _logger = _main_attr("logger", logger)
     _proj_root = _main_attr("PROJECT_ROOT", PROJECT_ROOT)
     _ = cfg
-    from scripts.data_prep.download_environmental_layers import ensure_environmental_layers
+    from plantmatics.ecology.layers.download_environmental_layers import ensure_environmental_layers
     eff_w, _ = _resolve_stage_workers(args)
     env_dir = Path(getattr(args, "env_dir", None) or (_proj_root / "data" / "environmental"))
     vouchers_csv = getattr(args, "vouchers", None)
@@ -380,7 +380,7 @@ def run_download_env(args: argparse.Namespace, cfg: Optional[PipelineConfig] = N
     )
     if not getattr(args, "demo", False) and os.environ.get("PLANTMATICS_DEMO_MODE") != "1" and os.environ.get("PLANTMATICS_DEMO_MODE") != "1":
         try:
-            from scripts.data_prep.download_geochem_wetland_layers import download_geochem_wetland_layers
+            from plantmatics.ecology.layers.download_geochem_wetland_layers import download_geochem_wetland_layers
             geo_kw = {"max_workers": eff_w} if "max_workers" in inspect.signature(download_geochem_wetland_layers).parameters else {}
             download_geochem_wetland_layers(
                 env_dir=env_dir,

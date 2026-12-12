@@ -1,5 +1,5 @@
 # ==============================================================================
-# Module: scripts/analysis/step06_spatial_landscape_genomics.R
+# Module: plantmatics/genomics/phylo/step06_spatial_landscape_genomics.R
 # Project: Plantmatics | Affiliation: UNC-Chapel Hill Herbarium (NCU)
 # Small-n guardrails, species-conditioned MLPE mixed models + Moran Spectral
 # Randomization (MSR), dbMEM partial RDA, and Laplacian IBD-residual migration.
@@ -8,7 +8,7 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 if (!exists("fit_mlpe_gls_r", mode = "function")) {
-  if (exists("plantmatics_source_once", mode = "function")) plantmatics_source_once("scripts/analysis/step06_msr_mlpe_utils.R", "fit_mlpe_gls_r") else if (file.exists("scripts/analysis/step06_msr_mlpe_utils.R")) source("scripts/analysis/step06_msr_mlpe_utils.R")
+  if (exists("plantmatics_source_once", mode = "function")) plantmatics_source_once("plantmatics/genomics/phylo/step06_msr_mlpe_utils.R", "fit_mlpe_gls_r") else if (file.exists("plantmatics/genomics/phylo/step06_msr_mlpe_utils.R")) source("plantmatics/genomics/phylo/step06_msr_mlpe_utils.R")
 }
 
 .haversine_km_mat <- function(lat, lon) {
@@ -304,7 +304,7 @@ run_step06_landscape_genomics <- function(pass_df, d_geno_mat, db_path = "", run
   old_seed <- if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) get(".Random.seed", envir = .GlobalEnv, inherits = FALSE) else NULL
   on.exit({ if (is.null(old_seed)) { if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) rm(".Random.seed", envir = .GlobalEnv) } else assign(".Random.seed", old_seed, envir = .GlobalEnv) }, add = TRUE)
   set.seed(as.integer(seed))
-  if (!exists("collapse_bio_replicates_step06", mode = "function") && file.exists("scripts/analysis/step06_ld_and_triangulaR_utils.R")) source("scripts/analysis/step06_ld_and_triangulaR_utils.R")
+  if (!exists("collapse_bio_replicates_step06", mode = "function") && file.exists("plantmatics/genomics/phylo/step06_ld_and_triangulaR_utils.R")) source("plantmatics/genomics/phylo/step06_ld_and_triangulaR_utils.R")
   if (exists("collapse_bio_replicates_step06", mode = "function")) {
     col_res <- collapse_bio_replicates_step06(pass_df, d_mat = d_geno_mat)
     if (col_res$n_collapsed > 0L) { pass_df <- col_res$pass_df; d_geno_mat <- col_res$d_mat }

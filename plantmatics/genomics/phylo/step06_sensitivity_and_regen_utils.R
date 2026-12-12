@@ -1,5 +1,5 @@
 # ==============================================================================
-# Module: scripts/analysis/step06_sensitivity_and_regen_utils.R
+# Module: plantmatics/genomics/phylo/step06_sensitivity_and_regen_utils.R
 # Project: Plantmatics | Affiliation: UNC-Chapel Hill Herbarium (NCU)
 # Step 06 linkage-thinned figure-regeneration ordination parity and uniform-2x
 # diploid ploidy-prior sensitivity audit (Mantel, Procrustes, sNMF CE, LORO-CV).
@@ -7,9 +7,9 @@
 # ==============================================================================
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
-if (!exists("thin_dosage_one_snp_per_contig", mode = "function") && file.exists("scripts/analysis/step06_ld_and_triangulaR_utils.R")) source("scripts/analysis/step06_ld_and_triangulaR_utils.R")
-if (!exists(".compute_allele_sharing_distance", mode = "function") && file.exists("scripts/analysis/step06_phylogenomics_utils.R")) source("scripts/analysis/step06_phylogenomics_utils.R")
-if (!exists("select_admixture_k_cross_entropy", mode = "function") && file.exists("scripts/analysis/step06_model_selection.R")) source("scripts/analysis/step06_model_selection.R")
+if (!exists("thin_dosage_one_snp_per_contig", mode = "function") && file.exists("plantmatics/genomics/phylo/step06_ld_and_triangulaR_utils.R")) source("plantmatics/genomics/phylo/step06_ld_and_triangulaR_utils.R")
+if (!exists(".compute_allele_sharing_distance", mode = "function") && file.exists("plantmatics/genomics/phylo/step06_phylogenomics_utils.R")) source("plantmatics/genomics/phylo/step06_phylogenomics_utils.R")
+if (!exists("select_admixture_k_cross_entropy", mode = "function") && file.exists("plantmatics/genomics/phylo/step06_model_selection.R")) source("plantmatics/genomics/phylo/step06_model_selection.R")
 
 prepare_step06_regen_ordination_r <- function(pass_df, dos_mat, rep_dir, is_intra = FALSE) {
   n_row <- nrow(pass_df)

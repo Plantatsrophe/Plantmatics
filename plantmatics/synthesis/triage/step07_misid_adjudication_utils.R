@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/analysis/step07_misid_adjudication_utils.R
+# Module: plantmatics/synthesis/triage/step07_misid_adjudication_utils.R
 # Prior-free two-tier misID adjudication, Chew-Hotelling finite-sample OSR,
 # multi-collector local deme ecotype shield, asymmetric out-of-range odds,
 # unsequenced intergrade quarantine, and mixed-mount whole-sheet quarantine.

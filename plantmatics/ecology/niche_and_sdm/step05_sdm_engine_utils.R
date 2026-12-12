@@ -1,5 +1,5 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
-# Module: scripts/analysis/step05_sdm_engine_utils.R
+# Module: plantmatics/ecology/niche_and_sdm/step05_sdm_engine_utils.R
 # Step 05 SDM Engine: Boyce Index, ROC/AUC, IPP-Cloglog MaxEnt, Binary Spatial RF, and Regional SpatRaster Stack Builder
 
 .STEP05_SDM_WC_BIO_FALLBACK <- c(

@@ -33,7 +33,7 @@ _LEGACY_WORKSTATION_PATH = "/" + "home/brandon/" + "Packera_dubia_morphometrics"
 
 
 def iter_active_source_files(include_shell: bool = False) -> List[Path]:
-    """Return active .py, .R (and optionally .sh) files under plantmatics/, scripts/, tests/, tools/, and root."""
+    """Return active .py, .R (and optionally .sh) files under plantmatics/, tests/, tools/, and root."""
     exts = ("*.py", "*.R", "*.sh") if include_shell else ("*.py", "*.R")
     files: List[Path] = []
     for ext in exts:
@@ -41,7 +41,7 @@ def iter_active_source_files(include_shell: bool = False) -> List[Path]:
             resolved = root_file.resolve()
             if resolved.is_file():
                 files.append(resolved)
-    for sub in ("plantmatics", "scripts", "tests", "tools"):
+    for sub in ("plantmatics", "tests", "tools"):
         sub_dir = PROJECT_ROOT / sub
         if not sub_dir.is_dir():
             continue
@@ -179,7 +179,7 @@ class TestCodeHygiene(unittest.TestCase):
                 if not line.lstrip().startswith("#") and perl_re.search(line):
                     perl_hits.append(f"{rel}:{lineno}: {line.strip()}")
         self.assertEqual(perl_hits, [], "All active R files must use pure POSIX ERE instead of Perl escapes:\n" + "\n".join(perl_hits))
-        mmrr_p = (PROJECT_ROOT / "scripts" / "analysis" / "step06_spatial_landscape_genomics.R").resolve()
+        mmrr_p = (PROJECT_ROOT / "plantmatics" / "genomics" / "phylo" / "step06_spatial_landscape_genomics.R").resolve()
         self.assertNotIn("abs(lat", self._texts[mmrr_p], "step06_spatial_landscape_genomics.R must never substitute abs(lat into eco_mat")
 
     def test_data_flat_directories_symlinks_and_pdf_hygiene(self):
@@ -192,7 +192,7 @@ class TestCodeHygiene(unittest.TestCase):
             self.assertTrue(taxonomy_dir.is_dir())
             self.assertEqual([p.name for p in taxonomy_dir.iterdir() if p.is_dir()], [])
         broken: List[str] = []
-        for root_dir in (PROJECT_ROOT / "models", PROJECT_ROOT / "scripts"):
+        for root_dir in (PROJECT_ROOT / "models", PROJECT_ROOT / "plantmatics", PROJECT_ROOT / "tools"):
             if root_dir.exists():
                 for entry in root_dir.rglob("*"):
                     if "__pycache__" not in entry.parts and entry.is_symlink() and not entry.exists():
@@ -320,15 +320,15 @@ class TestCodeHygiene(unittest.TestCase):
             if not ln.lstrip().startswith("#") and lda_re.search(ln)
         ]
         self.assertEqual(bad_lda, [], f"Step 04 morphometrics must use shrinkage CDA instead of unregularized MASS::lda: {bad_lda}")
-        self.assertNotIn("TukeyHSD", self._texts[(PROJECT_ROOT / "scripts/analysis/step05_phenology_ecotypes.R").resolve()])
-        self.assertNotIn("X_dapc[ref_idx[tr_sub]", self._texts[(PROJECT_ROOT / "scripts/analysis/06_genomic_phylogenomics.R").resolve()])
+        self.assertNotIn("TukeyHSD", self._texts[(PROJECT_ROOT / "plantmatics/ecology/niche_and_sdm/step05_phenology_ecotypes.R").resolve()])
+        self.assertNotIn("X_dapc[ref_idx[tr_sub]", self._texts[(PROJECT_ROOT / "plantmatics/genomics/phylo/06_genomic_phylogenomics.R").resolve()])
 
         for rel, toks in (
-            ("scripts/data_prep/06_ingest_genetic_data.py", ("KNOWN_NOVEL_OR_HYBRID_POPS", "POPULATION_ALIAS_MAP")),
-            ("scripts/data_prep/step06_sample_metadata_utils.py", ("KNOWN_NOVEL_OR_HYBRID_POPS", "POPULATION_ALIAS_MAP")),
-            ("scripts/data_prep/step06_synonym_utils.py", ("kf584255", "42947")),
-            ("scripts/data_prep/organellar_cytonuclear_utils.py", ("kf584255", "42947")),
-            ("scripts/data_prep/skim_offtarget_organellar.py", ("_IUPAC_PAIR", "get_organelle_from_reads.py")),
+            ("plantmatics/genomics/ingest/06_ingest_genetic_data.py", ("KNOWN_NOVEL_OR_HYBRID_POPS", "POPULATION_ALIAS_MAP")),
+            ("plantmatics/genomics/ingest/step06_sample_metadata_utils.py", ("KNOWN_NOVEL_OR_HYBRID_POPS", "POPULATION_ALIAS_MAP")),
+            ("plantmatics/genomics/ingest/step06_synonym_utils.py", ("kf584255", "42947")),
+            ("plantmatics/genomics/download/organellar_cytonuclear_utils.py", ("kf584255", "42947")),
+            ("plantmatics/genomics/download/skim_offtarget_organellar.py", ("_IUPAC_PAIR", "get_organelle_from_reads.py")),
         ):
             txt = self._texts[(PROJECT_ROOT / rel).resolve()]
             for tok in toks:
@@ -339,8 +339,9 @@ class TestCodeHygiene(unittest.TestCase):
         for p in self._all_files:
             rel = p.relative_to(PROJECT_ROOT)
             if p.suffix != ".R" or not (
-                rel.parts[:2] == ("scripts", "analysis") and (p.name.startswith("step07_") or p.name in {"07_triage_dashboard_synthesis.R", "taxon_complex_discovery_utils.R", "genomic_triage_utils.R"})
-                or rel.parts[:2] == ("scripts", "figures") and p.name.startswith("step07")
+                rel.parts[:2] == ("plantmatics", "synthesis")
+                or p.name == "genomic_triage_utils.R"
+                or rel.parts[:2] == ("plantmatics", "figures") and p.name.startswith("step07")
             ):
                 continue
             txt = self._texts[p]
@@ -350,25 +351,25 @@ class TestCodeHygiene(unittest.TestCase):
                 self.assertNotIn(legacy_q12, txt, f"Retired token {legacy_q12} found in {rel}")
             for m in r_str_re.finditer(txt):
                 self.assertNotIn(legacy_pol, m.group(0)[1:-1], f"Legacy soil token {legacy_pol} in {rel}")
-        for fig_rel in ("scripts/figures/step07_figures.R", "scripts/figures/step07b_network_figures.R"):
+        for fig_rel in ("plantmatics/figures/synth_plates/step07_figures.R", "plantmatics/figures/synth_plates/step07b_network_figures.R"):
             self.assertNotIn("rnorm(", self._texts[(PROJECT_ROOT / fig_rel).resolve()], f"Random jitter rnorm( banned in {fig_rel}")
 
         dubia_hardcoded = ("Coastal_Plain_Sand_Matrix", "Piedmont_Upland_Outcrop", "Forty Acre Rock", 'default = "Packera dubia"')
         for rel in (
-            "scripts/analysis/step07_diagnosability_key_utils.R", "scripts/analysis/step07_lineage_diagnosability.R",
-            "scripts/figures/step07_diagnosability_figures.R", "scripts/figures/step07_diagnosability_single_fig.R",
-            "scripts/pipeline/step07_focal_report_writer.py", "scripts/analysis/step05_type_niche_utils.R",
+            "plantmatics/synthesis/discovery/step07_diagnosability_key_utils.R", "plantmatics/synthesis/discovery/step07_lineage_diagnosability.R",
+            "plantmatics/figures/synth_plates/step07_diagnosability_figures.R", "plantmatics/figures/synth_plates/step07_diagnosability_single_fig.R",
+            "plantmatics/pipeline/campaigns/step07_focal_report_writer.py", "plantmatics/ecology/niche_and_sdm/step05_type_niche_utils.R",
         ):
             txt = self._texts[(PROJECT_ROOT / rel).resolve()]
             for tok in dubia_hardcoded:
                 self.assertNotIn(tok, txt, f"Hardcoded focal-species label {tok} banned in {rel}")
 
         for rel, req_toks in (
-            ("scripts/figures/step05a_niche_figures.R", ("^(Ecotype|Morphotype)_", "show_kw_p = !is_post_sel_grp")),
-            ("scripts/figures/pub_high_n_plot_utils.R", ("^(Ecotype|Morphotype)_",)),
-            ("scripts/figures/step05_sdm_figures.R", ("mask_sdm_raster_terrestrial_5070",)),
-            ("scripts/figures/step06_tree_tanglegram_utils.R", ("build_cytonuclear_tanglegram_06c",)),
-            ("scripts/figures/pub_label_math_utils.R", (" < 0.0001", "build_ordination_symbol_key_gg")),
+            ("plantmatics/figures/eco_geno_plates/step05a_niche_figures.R", ("^(Ecotype|Morphotype)_", "show_kw_p = !is_post_sel_grp")),
+            ("plantmatics/figures/shared/pub_high_n_plot_utils.R", ("^(Ecotype|Morphotype)_",)),
+            ("plantmatics/figures/eco_geno_plates/step05_sdm_figures.R", ("mask_sdm_raster_terrestrial_5070",)),
+            ("plantmatics/figures/eco_geno_plates/step06_tree_tanglegram_utils.R", ("build_cytonuclear_tanglegram_06c",)),
+            ("plantmatics/figures/shared/pub_label_math_utils.R", (" < 0.0001", "build_ordination_symbol_key_gg")),
         ):
             txt = self._texts[(PROJECT_ROOT / rel).resolve()]
             for tok in req_toks:
@@ -412,14 +413,14 @@ class TestCodeHygiene(unittest.TestCase):
         self.assertIn("WHERE gla.run_id = $1", master_r_txt)
 
         for rel in (
-            "scripts/pipeline/preflight_cohort.py",
-            "scripts/pipeline/preflight_cohort_helpers.py",
+            "plantmatics/pipeline/cli/preflight_cohort.py",
+            "plantmatics/pipeline/cli/preflight_cohort_helpers.py",
             "plantmatics/harvest/authority/step01_corpus_authority_tiers.py",
             "plantmatics/harvest/authority/step01_outgroup_anchors.py",
             "plantmatics/harvest/spatial/step01_usda_voucher_filter.py",
             "plantmatics/harvest/curation/step01_duplicate_stratifier.py",
-            "scripts/data_prep/06_ingest_genetic_data.py",
-            "scripts/data_prep/step06_public_cohort_ingestor.py",
+            "plantmatics/genomics/ingest/06_ingest_genetic_data.py",
+            "plantmatics/genomics/ingest/step06_public_cohort_ingestor.py",
             "plantmatics/harvest/intake/step01_harvester_pagination.py",
         ):
             self.assertNotIn(".iterrows()", self._texts[(PROJECT_ROOT / rel).resolve()], f"Hot loop .iterrows() banned in {rel}")

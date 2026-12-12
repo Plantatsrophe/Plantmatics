@@ -27,7 +27,7 @@ from plantmatics.figures.vision_plates.step02_fig_parallel_utils import (
     batch_screen_smooth_closed_masks,
     render_ect_exemplar_tasks,
 )
-from scripts.figures.taxon_palette_py import get_fixed_taxon_palette_py
+from plantmatics.figures.shared.taxon_palette_py import get_fixed_taxon_palette_py
 from plantmatics.figures.vision_plates.step02_fig_style_assets import (
     _is_valid_smooth_closed_mask,
     _load_mask_or_contour_u8,

@@ -23,8 +23,8 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 if (!exists("plantmatics_source_once", mode = "function") && file.exists("plantmatics/core/r_bridge/db_r_common_utils.R")) source("plantmatics/core/r_bridge/db_r_common_utils.R")
-plantmatics_source_once("scripts/analysis/step06_msr_mlpe_utils.R", "build_msr_spatial_basis_r", optional = TRUE)
-plantmatics_source_once("scripts/analysis/step05_mst_disjunction_utils.R", "compute_geographic_disjunction_audit", optional = TRUE)
+plantmatics_source_once("plantmatics/genomics/phylo/step06_msr_mlpe_utils.R", "build_msr_spatial_basis_r", optional = TRUE)
+plantmatics_source_once("plantmatics/ecology/niche_and_sdm/step05_mst_disjunction_utils.R", "compute_geographic_disjunction_audit", optional = TRUE)
 
 .s04_ds_save_seed <- function() {
   hs <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)

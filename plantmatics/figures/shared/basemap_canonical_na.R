@@ -1,14 +1,16 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/figures/basemap_canonical_na.R
+# Module: plantmatics/figures/shared/basemap_canonical_na.R
 # Shared EPSG:5070 US states + Canadian provinces + Great Lakes + terrestrial
 # land mask cache, Eastern NA framing, and continental locator insets.
 # Pure POSIX ERE; 300-DPI PNG-only.
 # ==============================================================================
 
 .na_basemap_disk_paths <- function() {
-  ws <- if (exists(".resolve_self_dir", mode = "function")) {
-    normalizePath(file.path(.resolve_self_dir("scripts/figures", "icn_palette_utils.R"), "..", ".."), mustWork = FALSE)
+  ws <- if (exists("pm_project_root", mode = "function")) {
+    pm_project_root()
+  } else if (exists(".resolve_self_dir", mode = "function")) {
+    normalizePath(file.path(.resolve_self_dir("plantmatics/figures/shared", "icn_palette_utils.R"), "..", "..", ".."), mustWork = FALSE)
   } else normalizePath(".", mustWork = FALSE)
   bdir <- file.path(ws, "data", "environmental", "basemap")
   list(

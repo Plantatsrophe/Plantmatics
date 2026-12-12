@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/analysis/step07_historical_infraspecific_audit.R
+# Module: plantmatics/synthesis/discovery/step07_historical_infraspecific_audit.R
 # Stage 6B Multi-Organ Mondrian Conformal & Integrative Wettstein Resurrection Engine.
 # Evaluates each historical variety, subspecies, and lumped heterotypic basionym
 # via fold-internal gathering-blocked OOF Shrinkage CDA + Platt Calibration,
@@ -146,8 +146,8 @@ select_stage06b_multiorgan_features <- function(df, idx_tr) {
 }
 
 .test_sympatric_bimodality_r <- function(scores_sym, n_boot = 99L, seed = 42L) {
-  if (!exists("test_oof_ridgeline_multimodality_r", mode = "function") && file.exists("scripts/analysis/step07_conformal_cline_utils.R")) {
-    source("scripts/analysis/step07_conformal_cline_utils.R")
+  if (!exists("test_oof_ridgeline_multimodality_r", mode = "function") && file.exists("plantmatics/synthesis/triage/step07_conformal_cline_utils.R")) {
+    source("plantmatics/synthesis/triage/step07_conformal_cline_utils.R")
   }
   test_oof_ridgeline_multimodality_r(scores_sym, n_boot = n_boot, seed = seed)
 }
@@ -230,8 +230,8 @@ evaluate_single_historical_concept_r <- function(df, concept_row, pu_part, focal
     ))
   }
 
-  if (!exists("compute_mondrian_conformal_separation_r", mode = "function") && file.exists("scripts/analysis/step07_conformal_cline_utils.R")) {
-    source("scripts/analysis/step07_conformal_cline_utils.R")
+  if (!exists("compute_mondrian_conformal_separation_r", mode = "function") && file.exists("plantmatics/synthesis/triage/step07_conformal_cline_utils.R")) {
+    source("plantmatics/synthesis/triage/step07_conformal_cline_utils.R")
   }
   idx_tr <- c(idx_s, idx_c)
   y_tr <- c(rep(0L, ns), rep(1L, nc))
@@ -356,7 +356,7 @@ evaluate_single_historical_concept_r <- function(df, concept_row, pu_part, focal
   }, numeric(1L))
   eq_q <- if (any(is.finite(ed_ps))) min(stats::p.adjust(ed_ps[is.finite(ed_ps)], method = "BH")) else NA_real_
   np_p <- NA_real_
-  if (!exists("run_nunes_pearson_biogeographic_null", mode = "function") && file.exists("scripts/analysis/step05_nunes_pearson_null.R")) source("scripts/analysis/step05_nunes_pearson_null.R")
+  if (!exists("run_nunes_pearson_biogeographic_null", mode = "function") && file.exists("plantmatics/ecology/niche_and_sdm/step05_nunes_pearson_null.R")) source("plantmatics/ecology/niche_and_sdm/step05_nunes_pearson_null.R")
   if (exists("run_nunes_pearson_biogeographic_null", mode = "function") && length(ed_cols) >= 1L) {
     X_np <- as.matrix(sapply(ed_cols, function(cl) suppressWarnings(as.numeric(df[[cl]][idx_tr]))))
     if (is.null(dim(X_np))) X_np <- matrix(X_np, nrow = length(idx_tr), dimnames = list(NULL, ed_cols))

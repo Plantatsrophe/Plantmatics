@@ -34,11 +34,11 @@ def _main_delegate_modules() -> dict:
     mods = {}
     for val in vars(main).values():
         mname = getattr(val, "__module__", None)
-        if mname and mname != "main" and (mname.startswith("scripts.") or mname.startswith("cli_")):
+        if mname and mname != "main" and (mname.startswith("plantmatics.") or mname.startswith("cli_")):
             mod = sys.modules.get(mname)
             if mod is not None:
                 mods[mname] = mod
-        elif isinstance(val, types.ModuleType) and getattr(val, "__name__", "").startswith("scripts."):
+        elif isinstance(val, types.ModuleType) and getattr(val, "__name__", "").startswith("plantmatics."):
             mods[val.__name__] = val
     return mods
 
@@ -422,7 +422,7 @@ class TestCLIParserAndEnvDoctor(unittest.TestCase):
         from plantmatics.core.runtime.logger import setup_logging
         self.assertFalse(setup_logging(name="plantmatics.test.noprop").propagate)
         r_inst = (PROJECT_ROOT / "tools" / "install_r_packages.R").read_text(encoding="utf-8")
-        doc_src = (PROJECT_ROOT / "scripts" / "pipeline" / "cli_env_doctor.py").read_text(encoding="utf-8")
+        doc_src = (PROJECT_ROOT / "plantmatics" / "pipeline" / "cli" / "cli_env_doctor.py").read_text(encoding="utf-8")
         for pkg in ("Momocs", "mclust", "FNN", "ggrepel", "ragg", "RSpectra", "fastmatch", "triangulaR"):
             self.assertIn(f'"{pkg}"', doc_src); self.assertIn(pkg, r_inst)
         self.assertIn("omys-omics/triangulaR", r_inst)

@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/figures/step07_infraspecific_figures.R
+# Module: plantmatics/figures/synth_plates/step07_infraspecific_figures.R
 # 4-Panel 300-DPI PNG Historical Infraspecific & Heterotypic Resurrection Plate
 # (`Figure_Infraspecific_Resurrection_<Focal_Taxon>.png`):
 #   Panel A: OOF PU Discriminant Density (Autonym vs Lead Evaluated Variety)
@@ -11,7 +11,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
 
 .open_theme_s06b <- function(base_size = 10.4) {
-  theme_packera_pub(base_size = base_size) + ggplot2::theme(panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55))
+  theme_plantmatics_pub(base_size = base_size) + ggplot2::theme(panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55))
 }
 
 .clean_infra_short_s06b <- function(canon_nm, rec_nm, focal_taxon) {
@@ -213,7 +213,7 @@ render_infraspecific_resurrection_png <- function(df, audit_df, res_list, key_al
           ggplot2::scale_color_manual(values = pctx$colors, limits = pctx$levels, labels = pctx$exprs, drop = FALSE, name = "Infraspecific Taxa") +
           ggplot2::scale_shape_manual(values = pctx$shapes, limits = pctx$levels, labels = pctx$exprs, drop = FALSE, name = "Infraspecific Taxa") +
           ggplot2::guides(color = ggplot2::guide_legend(nrow = leg_nrow, byrow = TRUE, title.position = "top", override.aes = list(size = 2.7, stroke = 0.95, alpha = 1.0)), shape = ggplot2::guide_legend(nrow = leg_nrow, byrow = TRUE, title.position = "top")) +
-          theme_packera_pub(base_size = 10.4) + ggplot2::theme(panel.background = ggplot2::element_rect(fill = "#EEF4F8", color = NA), plot.title.position = "plot", plot.margin = ggplot2::margin(3, 12, 3, 4)) +
+          theme_plantmatics_pub(base_size = 10.4) + ggplot2::theme(panel.background = ggplot2::element_rect(fill = "#EEF4F8", color = NA), plot.title.position = "plot", plot.margin = ggplot2::margin(3, 12, 3, 4)) +
           ggplot2::labs(title = "B. Evaluated Variety Distribution", subtitle = sub_b_txt, x = NULL, y = NULL)
       }
     }
@@ -295,7 +295,7 @@ render_infraspecific_resurrection_png <- function(df, audit_df, res_list, key_al
     ggplot2::scale_fill_viridis_c(option = "cividis", limits = c(0.0, 1.0), breaks = c(0.0, 0.5, 1.0), labels = c("0%", "50%", "100%"), na.value = "#F1F5F9", name = "Support", guide = ggplot2::guide_colorbar(title.position = "top", title.hjust = 0.5, barwidth = grid::unit(3.2, "cm"), barheight = grid::unit(0.32, "cm"))) +
     ggplot2::scale_y_discrete(labels = y_expr_map, expand = ggplot2::expansion(add = y_exp_pad)) + ggplot2::scale_x_discrete(expand = c(0.02, 0.02)) +
     ggplot2::labs(title = "D. Infraspecific & Basionym Audit Scorecard", subtitle = "Rank-stratified conformal (\u03b1=0.20 var / 0.10 sp) & non-clinal morph + eco/RI", x = NULL, y = NULL) +
-    theme_packera_pub(base_size = 10.4) +
+    theme_plantmatics_pub(base_size = 10.4) +
     ggplot2::theme(panel.border = ggplot2::element_blank(), panel.grid = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank(), axis.text.x = ggplot2::element_text(angle = 18, hjust = 1, size = 9.1), axis.text.y = ggplot2::element_text(size = 9.0, color = "#0F172A"))
 
   if (requireNamespace("patchwork", quietly = TRUE)) {

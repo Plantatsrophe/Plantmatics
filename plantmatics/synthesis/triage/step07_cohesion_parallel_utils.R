@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/analysis/step07_cohesion_parallel_utils.R
+# Module: plantmatics/synthesis/triage/step07_cohesion_parallel_utils.R
 # Chunk-parallel sympatric Gold Bayes Factor evaluator and flattened parallel
 # morphometric contrast dispatcher for Step 07 cluster cohesion.
 # Pure POSIX ERE compliant (zero Perl escapes).

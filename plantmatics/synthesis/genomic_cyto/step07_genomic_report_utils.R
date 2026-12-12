@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/analysis/step07_genomic_report_utils.R
+# Module: plantmatics/synthesis/genomic_cyto/step07_genomic_report_utils.R
 # Project: Packera Species Delimitation & Morphometrics Pipeline
 # Affiliation: University of North Carolina at Chapel Hill Herbarium (NCU)
 #
@@ -282,7 +282,7 @@ build_genomic_markdown_summary <- function(opts, df) {
   ofiles <- as.character(unlist(lapply(sys.frames(), function(fr) fr$ofile)))
   dirs <- dirname(c(rev(ofiles), sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))))
   dirs <- dirs[!is.na(dirs) & nzchar(dirs)]
-  for (p in unique(c(file.path(dirs, "genomic_triage_utils.R"), "scripts/analysis/genomic_triage_utils.R"))) {
+  for (p in unique(c(file.path(dirs, "genomic_triage_utils.R"), "plantmatics/genomics/phylo/genomic_triage_utils.R"))) {
     if (nzchar(p) && file.exists(p)) { source(p, local = .env); break }
   }
 })(environment())

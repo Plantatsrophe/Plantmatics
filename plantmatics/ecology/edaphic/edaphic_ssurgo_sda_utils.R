@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Script: scripts/analysis/edaphic_ssurgo_sda_utils.R
+# Script: plantmatics/ecology/edaphic/edaphic_ssurgo_sda_utils.R
 # Project: Plantmatics / Packera Species Delimitation Pipeline (NCU)
 # Description:
 #   USDA SSURGO Vector Pedology (SDA / soilDB) focal 30-50 m querying,

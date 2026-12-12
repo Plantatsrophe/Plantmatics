@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from plantmatics.core.db.store.db import get_db_connection, upsert_vouchers_records
 from plantmatics.harvest.authority.step01_authority_bootstrap import bootstrap_genus_authority_roster
-from scripts.gui_backend.install_manager import (
+from plantmatics.gui_backend.install_manager import (
     get_install_status,
     get_regional_packs,
     mark_setup_completed,
@@ -18,9 +18,9 @@ from scripts.gui_backend.install_manager import (
     start_install_batch,
     start_single_download,
 )
-from scripts.packaging.resumable_downloader import AirGappedNetworkError
-from scripts.gui_backend.sandbox_tutorials import get_sandbox_tutorial, list_sandbox_tutorials
-from scripts.gui_backend.sidecar_plugin_service import (
+from plantmatics.packaging_tools.resumable_downloader import AirGappedNetworkError
+from plantmatics.gui_backend.sandbox_tutorials import get_sandbox_tutorial, list_sandbox_tutorials
+from plantmatics.gui_backend.sidecar_plugin_service import (
     build_pmplugin_bundle,
     evaluate_sidecar_four_gate_audit,
     generate_sidecar_benchmark_samples,

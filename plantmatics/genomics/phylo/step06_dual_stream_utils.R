@@ -1,5 +1,5 @@
 # ==============================================================================
-# Module: scripts/analysis/step06_dual_stream_utils.R
+# Module: plantmatics/genomics/phylo/step06_dual_stream_utils.R
 # Project: Plantmatics | Affiliation: UNC-Chapel Hill Herbarium (NCU)
 #
 # Description:
@@ -22,8 +22,8 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 if (!exists("plantmatics_source_once", mode = "function") && file.exists("plantmatics/core/r_bridge/db_r_common_utils.R")) source("plantmatics/core/r_bridge/db_r_common_utils.R")
-plantmatics_source_once("scripts/analysis/step06_msr_mlpe_utils.R", "fit_mlpe_gls_r", optional = TRUE)
-plantmatics_source_once("scripts/analysis/step05_mst_disjunction_utils.R", "compute_geographic_disjunction_audit", optional = TRUE)
+plantmatics_source_once("plantmatics/genomics/phylo/step06_msr_mlpe_utils.R", "fit_mlpe_gls_r", optional = TRUE)
+plantmatics_source_once("plantmatics/ecology/niche_and_sdm/step05_mst_disjunction_utils.R", "compute_geographic_disjunction_audit", optional = TRUE)
 
 .s06_ds_resolve_coords <- function(df, db_path = "") {
   n <- nrow(df)
@@ -280,7 +280,7 @@ run_step06_dual_stream_coalescent_r <- function(
   sa_written <- build_step06_stream_a_hypotheses_r(pass_df, focal_taxon = foc_str, db_path = db_path, env_dir = env_dir, out_csv = sa_csv, demo = isTRUE(opts$demo))
 
   py_bin <- if (file.exists(".venv/bin/python")) ".venv/bin/python" else Sys.which("python3")
-  coal_script <- "scripts/analysis/step06_coalescent_delimitation.py"
+  coal_script <- "plantmatics/genomics/coalescent/step06_coalescent_delimitation.py"
   if (nzchar(py_bin) && file.exists(coal_script)) {
     cb_env <- suppressWarnings(as.integer(Sys.getenv("PLANTMATICS_COALESCENT_BOOT_CAP", unset = "")))
     cb_str <- if (is.finite(cb_env) && cb_env >= 5L) as.character(cb_env) else "250"

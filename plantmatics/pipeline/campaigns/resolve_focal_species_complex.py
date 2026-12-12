@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-scripts/pipeline/resolve_focal_species_complex.py
+plantmatics/pipeline/campaigns/resolve_focal_species_complex.py
 =================================================
 Six-stage iterative species-complex discovery, misidentification purge,
 unconfounded spatial/monographer sensitivity audits, and supervised candidate
@@ -46,13 +46,13 @@ import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from plantmatics.core.config.config import resolve_max_workers
 from plantmatics.harvest.intake.harvester import standardize_packera_taxon
-from scripts.pipeline.step07_focal_cohort_utils import (
+from plantmatics.pipeline.campaigns.step07_focal_cohort_utils import (
     _extract_stage_metrics,
     _fetch_complex_rows_for_run,
     _fetch_triage_rows_for_run,
@@ -63,7 +63,7 @@ from scripts.pipeline.step07_focal_cohort_utils import (
     default_prefix_for_taxon,
     slugify_taxon,
 )
-from scripts.pipeline.step07_focal_parent_run import (
+from plantmatics.pipeline.campaigns.step07_focal_parent_run import (
     _six_stage_run_ids,
     generate_focal_parent_run_id,
     resolve_focal_parent_run_id,
@@ -71,7 +71,7 @@ from scripts.pipeline.step07_focal_parent_run import (
     update_latest_focal_symlink,
     write_focal_run_manifest,
 )
-from scripts.pipeline.step07_focal_stage_runners import (
+from plantmatics.pipeline.campaigns.step07_focal_stage_runners import (
     build_six_stage_commands,
     compile_complex_resolution_summary,
 )
@@ -276,7 +276,7 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
                     if (rc := _run_one_stage(ws, st_label, rid, cmd, bool(args.force), stage_statuses, base_env or None)) != 0:
                         return rc
             if is_real_subproc:
-                from scripts.pipeline.step07_monograph_wave_scheduler import render_primary_monograph_figures_batch
+                from plantmatics.pipeline.campaigns.step07_monograph_wave_scheduler import render_primary_monograph_figures_batch
                 try: render_primary_monograph_figures_batch(ws=ws, parent_dir=parent_out_dir, db_path=args.db, eff_threads=eff_threads, all_stage_figures=bool(getattr(args, "all_stage_figures", False)), warm_sock=warm_sock)
                 except Exception as exc_f: print(f"[Focal Batch Figures Note] {exc_f}", file=sys.stderr)
         finally:

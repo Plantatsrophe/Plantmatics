@@ -13,7 +13,7 @@ import re
 import sqlite3
 from typing import Any, Callable, Dict, List, Set
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 TDWG_TO_POSTAL: Dict[str, str] = {
     "ALA": "AL", "ARK": "AR", "CNT": "CT", "DEL": "DE", "FLA": "FL", "GEO": "GA",

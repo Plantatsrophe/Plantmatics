@@ -1,5 +1,5 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
-# Module: scripts/figures/step04c_batch_ecoregion_figures.R
+# Module: plantmatics/figures/morph_plates/step04c_batch_ecoregion_figures.R
 # Step 04 Plate 04C (`fig04c_ecoregion_and_batch_audit.png`):
 # 3-tier institutional batch quarantine audit with humanized trait labels,
 # paired with fixed-palette calibrated multi-organ intervals (multi-species)

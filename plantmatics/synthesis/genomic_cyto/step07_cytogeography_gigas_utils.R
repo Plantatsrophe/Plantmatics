@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/analysis/step07_cytogeography_gigas_utils.R
+# Module: plantmatics/synthesis/genomic_cyto/step07_cytogeography_gigas_utils.R
 # Project: Plantmatics Integrative Morphometrics and Phylogenomics Pipeline (NCU)
 # Description:
 #   Exploratory Polyploid Gigas and Cytogeographic Topotype Deme Screen for

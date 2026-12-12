@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/figures/step07a_montage_utils.R
+# Module: plantmatics/figures/synth_plates/step07a_montage_utils.R
 # Per-species / per-morphotype faceted morphospace (Panel A), 50% core contours
 # + centroid badges, projected EPSG:5070 geographic split & montage maps with
 # US + Canada + Great Lakes basemap (Panel B), and shared 5-stage call legend.
@@ -62,7 +62,7 @@ build_step07a_shared_call_legend_gg <- function(call_levels, show_type_note = TR
       fill = ggplot2::guide_legend(nrow = nr, byrow = TRUE, title.position = "top", title.hjust = 0.5, override.aes = list(size = 3.2, alpha = 1.0, color = "#1E293B", stroke = 0.50)),
       shape = ggplot2::guide_legend(nrow = nr, byrow = TRUE, title.position = "top", title.hjust = 0.5)
     ) +
-    theme_packera_pub(base_size = 10.2) +
+    theme_plantmatics_pub(base_size = 10.2) +
     ggplot2::theme(legend.position = "bottom", legend.title = ggplot2::element_text(face = "bold", size = 9.6), legend.text = ggplot2::element_text(size = 9.0, margin = ggplot2::margin(r = 10)), legend.key.spacing.x = grid::unit(8, "pt"))
   extract_shared_legend_gg(p0, position = "bottom")
 }
@@ -154,7 +154,7 @@ build_step07a_morph_montage_gg <- function(sub_m, active_taxa, x_lbl, y_lbl, nco
     ggplot2::facet_wrap(~ taxon_strip, ncol = ncol_use, labeller = if (!is_nonlatin) ggplot2::label_parsed else ggplot2::label_wrap_gen(width = 30L)) +
     ggplot2::scale_fill_manual(values = PLANTMATICS_TREATMENT_PALETTE, drop = FALSE) +
     ggplot2::scale_shape_manual(values = PLANTMATICS_TREATMENT_FILLED_SHAPES, drop = FALSE) +
-    theme_packera_pub(base_size = 10.2) +
+    theme_plantmatics_pub(base_size = 10.2) +
     ggplot2::theme(legend.position = "none", strip.text = ggplot2::element_text(face = "bold", size = 8.8, margin = ggplot2::margin(2, 2, 2, 2)), panel.spacing = grid::unit(0.45, "lines")) +
     ggplot2::labs(title = sprintf("A. Per-Species Integrative Morphospace Montage (%d Qualifying Species)", length(keep_tx)), subtitle = "Grey contours = full genus reference envelope | Filled colored symbols = all non-confirmed 5-stage calls + Types", x = x_lbl, y = y_lbl)
   list(plot = p_out, n_rows = n_rows, n_taxa = length(keep_tx))
@@ -247,7 +247,7 @@ build_step07a_map_montage_gg <- function(pts_g, pts_unc, m_ctx, active_taxa, map
     ggplot2::facet_wrap(~ taxon_strip, ncol = ncol_use, labeller = if (!is_nonlatin) ggplot2::label_parsed else ggplot2::label_wrap_gen(width = 30L)) +
     ggplot2::scale_fill_manual(values = PLANTMATICS_TREATMENT_PALETTE, drop = FALSE) +
     ggplot2::scale_shape_manual(values = PLANTMATICS_TREATMENT_FILLED_SHAPES, drop = FALSE) +
-    theme_packera_pub(base_size = if (isTRUE(inline_duo)) 10.6 else 10.2) +
+    theme_plantmatics_pub(base_size = if (isTRUE(inline_duo)) 10.6 else 10.2) +
     ggplot2::theme(panel.background = ggplot2::element_rect(fill = "#EEF4F8", color = NA), panel.grid.major = ggplot2::element_line(color = "#CBD5E1", linewidth = 0.20, linetype = "dotted"), axis.text = ax_txt, axis.ticks = ax_tck, strip.text = ggplot2::element_text(face = "bold", size = if (isTRUE(inline_duo)) 9.6 else 8.8, margin = ggplot2::margin(2.5, 3, 2.5, 3)), panel.spacing = grid::unit(if (isTRUE(inline_duo)) 0.55 else 0.45, "lines"), legend.position = "none") +
     ggplot2::labs(title = m_ttl, subtitle = map_sub, x = NULL, y = NULL)
   list(plot = p_out, n_rows = n_rows, n_taxa = length(keep_tx))

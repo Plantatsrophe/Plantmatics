@@ -1,5 +1,5 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
-# Module: scripts/figures/step05d_substrate_figures.R
+# Module: plantmatics/figures/eco_geno_plates/step05d_substrate_figures.R
 # Step 05 Plate 05D (`fig05d_geochemistry_lithology_and_substrate_niche.png`):
 #   A. Soil Geochemistry (DS-801 log10 Ca:Mg vs. Ultramafic Ni/Cr index)
 #   B. USGS SGMC Bedrock Lithology Fidelity (US-mapped row shares)
@@ -214,7 +214,7 @@ render_step05d_substrate_niche_png <- function(df, figures_dir = "outputs/figure
         ggplot2::geom_tile(color = "white", linewidth = 0.50) +
         ggplot2::geom_text(ggplot2::aes(label = .data$lbl), size = 2.90, color = ifelse(ltab$Pct > 45.0, "white", "#0F172A")) +
         ggplot2::scale_fill_viridis_c(option = "rocket", direction = -1, limits = c(0, 100), name = "US Mapped\nRow %") +
-        ggplot2::scale_y_discrete(labels = y_lab_fn) + theme_packera_pub(base_size = 10.6) +
+        ggplot2::scale_y_discrete(labels = y_lab_fn) + theme_plantmatics_pub(base_size = 10.6) +
         ggplot2::theme(panel.border = ggplot2::element_blank(), panel.grid.major = ggplot2::element_blank(), axis.line = ggplot2::element_blank(),
                        axis.text.x = ggplot2::element_text(angle = 0, hjust = 0.5, size = 8.1, lineheight = 0.92), axis.text.y = ggplot2::element_text(size = 9.0),
                        plot.title = ggplot2::element_text(face = "bold", size = 11.1, color = "#0F172A", margin = ggplot2::margin(b = 2)),

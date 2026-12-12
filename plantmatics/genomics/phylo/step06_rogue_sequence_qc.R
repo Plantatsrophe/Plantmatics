@@ -1,5 +1,5 @@
 # ==============================================================================
-# Module: scripts/analysis/step06_rogue_sequence_qc.R
+# Module: plantmatics/genomics/phylo/step06_rogue_sequence_qc.R
 # Project: Plantmatics | Affiliation: UNC-Chapel Hill Herbarium (NCU)
 # Purpose: MAD rogue tip quarantine (validated Newick/NEXUS RelTime trees) and
 #   sub-marker-partitioned strand-aware FASTA outlier quarantine for Step 06.

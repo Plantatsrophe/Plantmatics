@@ -280,9 +280,9 @@ class TestGenusWideHarvestAndResidency(unittest.TestCase):
             self.assertEqual(_arg(c7, "--output-neighbors"), str(reports_dir / "focal_auto_neighbors.txt"))
             self.assertEqual(_arg(c7, "--output-complex-plot"), str(figures_dir / "fig07b_taxon_complex_delimitation_network.png"))
 
-        dag_stages = Path(__file__).resolve().parents[2] / "scripts" / "pipeline" / "engine_dag_stages.py"
+        dag_stages = Path(__file__).resolve().parents[2] / "plantmatics" / "pipeline" / "dag" / "engine_dag_stages.py"
         dag_text = dag_stages.read_text(encoding="utf-8")
-        pos_s5, pos_s6, pos_s7 = dag_text.index("scripts/analysis/05_multimodal_spatial_rf.R"), dag_text.index("scripts/data_prep/06_ingest_genetic_data.py"), dag_text.index("scripts/analysis/07_triage_dashboard_synthesis.R")
+        pos_s5, pos_s6, pos_s7 = dag_text.index("plantmatics/ecology/niche_and_sdm/05_multimodal_spatial_rf.R"), dag_text.index("plantmatics/genomics/ingest/06_ingest_genetic_data.py"), dag_text.index("plantmatics/synthesis/triage/07_triage_dashboard_synthesis.R")
         self.assertTrue(pos_s5 < pos_s6 < pos_s7)
         s7_blk = dag_text[dag_text.index("elif step_num == 7:"):]
         for tok in ("multimodal_conflict_flags.csv", "empirical_taxon_complexes.csv", "fig07b_taxon_complex_delimitation_network.png"):

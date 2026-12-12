@@ -19,8 +19,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.figures.pub_basemap_py import draw_na_basemap_py, project_albers_5070_km as _project_epsg5070_km
-from scripts.figures.taxon_palette_py import get_fixed_taxon_style_py
+from plantmatics.figures.shared.pub_basemap_py import draw_na_basemap_py, project_albers_5070_km as _project_epsg5070_km
+from plantmatics.figures.shared.taxon_palette_py import get_fixed_taxon_style_py
 from plantmatics.figures.vision_plates.step02_fig_plate02b_panels import (
     set_panel_header as _shared_panel_header,
     style_open_ax as _shared_style_open_ax,

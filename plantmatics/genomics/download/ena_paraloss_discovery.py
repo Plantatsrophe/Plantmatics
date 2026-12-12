@@ -12,13 +12,13 @@ import zipfile
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from plantmatics.core.config.config import resolve_max_workers
 from plantmatics.core.runtime.io_utils import default_http_get, to_text
-from scripts.data_prep.step06_biosample_voucher_utils import (
+from plantmatics.genomics.download.step06_biosample_voucher_utils import (
     BIOSAMPLE_EXTRA_COLS,
     enrich_sra_rows_with_biosample_vouchers,
 )
@@ -102,7 +102,7 @@ def _is_live_default_http(fn: Any) -> bool:
     if hasattr(fn, "_mock_name") or hasattr(fn, "assert_called"):
         return False
     return (
-        getattr(fn, "__module__", "") == "scripts.data_prep.download_public_packera_sequences"
+        getattr(fn, "__module__", "") == "plantmatics.genomics.download.download_public_sequences"
         and getattr(fn, "__name__", "") == "_http_request"
     )
 

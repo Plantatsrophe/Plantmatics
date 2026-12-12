@@ -21,11 +21,11 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.pipeline.resolve_focal_species_complex import _extract_stage_metrics
+from plantmatics.pipeline.campaigns.resolve_focal_species_complex import _extract_stage_metrics
 from tests._fixtures._r_session import figures_enabled, rscript_available, run_warm_r_cmd
 from tests._fixtures._sqlite_test_fixtures import open_cloned_test_db
 
-ING = importlib.import_module("scripts.data_prep.06_ingest_genetic_data")
+ING = importlib.import_module("plantmatics.genomics.ingest.06_ingest_genetic_data")
 
 
 def _seq(seed_int: int, length: int = 240, mut_from: str = "", mut_n: int = 0) -> str:

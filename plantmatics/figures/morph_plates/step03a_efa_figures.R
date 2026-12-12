@@ -1,5 +1,5 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
-# Module: scripts/figures/step03a_efa_figures.R
+# Module: plantmatics/figures/morph_plates/step03a_efa_figures.R
 # Step 03 Plate 03A (`fig03a_efa_morphospace_and_harmonics.png`):
 # Fixed CVD-safe species styles, adaptive focal ecoregion stratification,
 # legible dark #0F172A repelled labels, open spines, and honest harmonic decay.

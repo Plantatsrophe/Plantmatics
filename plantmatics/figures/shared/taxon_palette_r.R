@@ -1,17 +1,17 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/figures/taxon_palette_r.R
+# Module: plantmatics/figures/shared/taxon_palette_r.R
 # Fixed colorblind-safe (Okabe-Ito + Paul Tol) species color and hollow-shape
-# registry loader backed by `scripts/figures/taxon_palette_registry.json`.
-# Bit-exact parity with `scripts/figures/taxon_palette_py.py`. Pure POSIX ERE.
+# registry loader backed by `plantmatics/figures/shared/taxon_palette_registry.json`.
+# Bit-exact parity with `plantmatics/figures/shared/taxon_palette_py.py`. Pure POSIX ERE.
 # ==============================================================================
 
 .TAXON_PALETTE_REG_ENV <- new.env(parent = emptyenv())
 
 .resolve_taxon_registry_json_r <- function() {
   cands <- c(
-    "scripts/figures/taxon_palette_registry.json",
-    file.path(getwd(), "scripts", "figures", "taxon_palette_registry.json")
+    "plantmatics/figures/shared/taxon_palette_registry.json",
+    file.path(getwd(), "plantmatics", "figures", "shared", "taxon_palette_registry.json")
   )
   if (exists(".fig_self_dir", inherits = TRUE)) {
     cands <- c(file.path(get(".fig_self_dir", inherits = TRUE), "taxon_palette_registry.json"), cands)

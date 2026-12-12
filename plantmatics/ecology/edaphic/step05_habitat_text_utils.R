@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/analysis/step05_habitat_text_utils.R
+# Module: plantmatics/ecology/edaphic/step05_habitat_text_utils.R
 # Project: Plantmatics / Packera Species Delimitation Pipeline (NCU)
 # Description:
 #   Zero-leakage herbarium locality substrate parser (pure POSIX ERE) and

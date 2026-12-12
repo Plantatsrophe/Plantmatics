@@ -1,5 +1,5 @@
 # ==============================================================================
-# Module: scripts/analysis/step05_env_raster_extract_utils.R
+# Module: plantmatics/ecology/edaphic/step05_env_raster_extract_utils.R
 # Purpose: CHELSA v2.1 1 km primary (WorldClim v2.1 fallback) & SoilGrids 250 m
 #          buffered extraction, North American raster cropping, SQLite cache-first
 #          hydration, and cross-border candidate ecological predictor discovery.

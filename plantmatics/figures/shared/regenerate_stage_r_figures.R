@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/figures/regenerate_stage_r_figures.R
+# Module: plantmatics/figures/shared/regenerate_stage_r_figures.R
 # Read-only in-place R figure and HTML dashboard regenerator for Steps 03 to 07
 # and Novel Taxa consensus evaluation. Uses plantmatics_par_lapply() with fork-safe
 # file paths (never passing terra/sf external pointers across fork boundaries)
@@ -16,21 +16,21 @@ suppressPackageStartupMessages({
 
 for (.src_f in c(
   "plantmatics/core/r_bridge/db_utils.R",
-  "scripts/figures/theme_packera_pub.R",
+  "plantmatics/figures/shared/theme_plantmatics_pub.R",
   "plantmatics/figures/shared/pub_figures_utils.R",
   "plantmatics/morphometrics/dissected_and_eco/pub_ecoregion_manova_utils.R",
-  "scripts/figures/step03_figures.R",
-  "scripts/figures/step04_figures.R",
-  "scripts/figures/step05_figures.R",
-  "scripts/analysis/step06_phylogenomics_utils.R",
-  "scripts/analysis/step06_model_selection.R",
-  "scripts/analysis/step06_public_backbone.R",
-  "scripts/analysis/step06_sensitivity_and_regen_utils.R",
-  "scripts/figures/step06_figures.R",
-  "scripts/figures/step06_tier_figures.R",
-  "scripts/figures/step06c_figures.R",
-  "scripts/figures/step07_figures.R",
-  "scripts/analysis/07_triage_dashboard_synthesis.R"
+  "plantmatics/figures/morph_plates/step03_figures.R",
+  "plantmatics/figures/morph_plates/step04_figures.R",
+  "plantmatics/figures/eco_geno_plates/step05_figures.R",
+  "plantmatics/genomics/phylo/step06_phylogenomics_utils.R",
+  "plantmatics/genomics/phylo/step06_model_selection.R",
+  "plantmatics/genomics/phylo/step06_public_backbone.R",
+  "plantmatics/genomics/phylo/step06_sensitivity_and_regen_utils.R",
+  "plantmatics/figures/eco_geno_plates/step06_figures.R",
+  "plantmatics/figures/eco_geno_plates/step06_tier_figures.R",
+  "plantmatics/figures/eco_geno_plates/step06c_figures.R",
+  "plantmatics/figures/synth_plates/step07_figures.R",
+  "plantmatics/synthesis/triage/07_triage_dashboard_synthesis.R"
 )) {
   if (file.exists(.src_f)) source(.src_f)
 }
@@ -248,7 +248,7 @@ for (.src_f in c(
   tm_json <- if (file.exists(file.path(geno_dir, "genomic_tier_manifest.json"))) file.path(geno_dir, "genomic_tier_manifest.json") else file.path(rep_dir, "genomic_tier_manifest.json")
   tm <- if (file.exists(tm_json) && requireNamespace("jsonlite", quietly = TRUE)) tryCatch(jsonlite::fromJSON(tm_json, simplifyVector = TRUE), error = function(e) NULL) else NULL
   if (!is.null(tm) && !is.null(tm$active_genomic_tier) && tm$active_genomic_tier %in% c("Tier_2_Public_HybSeq", "Tier_3_Public_MultiLocus", "Tier_4_Cytology_Gap")) {
-    if (!exists("run_step06_dynamic_public_tier", mode = "function") && file.exists("scripts/analysis/step06_dynamic_tier_engine.R")) source("scripts/analysis/step06_dynamic_tier_engine.R")
+    if (!exists("run_step06_dynamic_public_tier", mode = "function") && file.exists("plantmatics/genomics/phylo/step06_dynamic_tier_engine.R")) source("plantmatics/genomics/phylo/step06_dynamic_tier_engine.R")
     opts6 <- list("raw-genomics-dir" = "data/genomics", "genomics-dir" = "data/genomics", "parsed-dir" = rep_dir, "out-dir" = geno_dir, "tables-dir" = tables_dir, "output-figures" = fig_dir, "figure-a" = fig_a, "figure-b" = fig_b, "figure-c" = fig_c, "vouchers" = file.path(tables_dir, "curated_vouchers.csv"), "focal-taxon" = focal_taxon, "intraspecific-mode" = is_intra, "run-id" = run_id, "db" = db_path, demo = TRUE, figures_only = TRUE)
     run_step06_dynamic_public_tier(tm, opts6, "data/genomics", rep_dir, geno_dir, "", fig_dir, db_path)
     return(invisible(TRUE))
@@ -330,7 +330,7 @@ for (.src_f in c(
 main_regen <- function(args = commandArgs(trailingOnly = TRUE)) {
   opts <- .parse_regen_args(args)
   if (identical(opts$mode, "novel_taxa")) {
-    source("scripts/figures/step07_novel_taxa_figures.R")
+    source("plantmatics/figures/synth_plates/step07_novel_taxa_figures.R")
     nd <- opts$stage_dir
     m_df <- .read_csv_opt(file.path(nd, "_inputs", "master_with_novel.csv"))
     v_df <- .read_csv_opt(file.path(nd, "Novel_Taxa_Voucher_Details.csv"))

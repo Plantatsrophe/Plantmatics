@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Module: scripts/data_prep/step06_synonym_utils.py
+Module: plantmatics/genomics/ingest/step06_synonym_utils.py
 Project: Plantmatics - Packera Species Delimitation & Morphometrics Pipeline
 Affiliation: University of North Carolina at Chapel Hill Herbarium (NCU)
 

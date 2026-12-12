@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Module: scripts/data_prep/env_north_america_substrate.py
+Module: plantmatics/ecology/layers/env_north_america_substrate.py
 Project: Plantmatics Species Delimitation & Morphometrics Pipeline (NCU)
 
 Description:
@@ -37,8 +37,8 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from plantmatics.core.config.config import resolve_max_workers
 from plantmatics.harvest.spatial.step01_epa_level4_utils import ensure_epa_level4_cache, inspect_epa_level4_cache
-from scripts.data_prep.env_climate_soil_utils import NA_CLIP_BBOX, _resolve_rscript
-from scripts.data_prep.env_sgmc_3dep_utils import MIN_VALID_FILE_BYTES, USER_AGENT, _is_valid_tiff
+from plantmatics.ecology.layers.env_climate_soil_utils import NA_CLIP_BBOX, _resolve_rscript
+from plantmatics.ecology.layers.env_sgmc_3dep_utils import MIN_VALID_FILE_BYTES, USER_AGENT, _is_valid_tiff
 
 logger = logging.getLogger("packera.env_layers")
 

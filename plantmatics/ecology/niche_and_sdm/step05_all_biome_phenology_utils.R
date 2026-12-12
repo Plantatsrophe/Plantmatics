@@ -1,5 +1,5 @@
 # ==============================================================================
-# Module: scripts/analysis/step05_all_biome_phenology_utils.R
+# Module: plantmatics/ecology/niche_and_sdm/step05_all_biome_phenology_utils.R
 # All-Biome Circular Phenology Engine:
 #   - Hemisphere-unwrapped solar declination alignment (Austral Dec-Feb floras)
 #   - Mediterranean & monsoonal moisture-pulse covariates (M5)

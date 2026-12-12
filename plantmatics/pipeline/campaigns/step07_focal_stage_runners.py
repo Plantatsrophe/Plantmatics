@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-scripts/pipeline/step07_focal_stage_runners.py
+plantmatics/pipeline/campaigns/step07_focal_stage_runners.py
 ==============================================
 Six-stage (and backward-compatible four-stage) command builders plus cross-stage
 comparison CSV and Markdown synthesis compilers for focal Packera species complexes.
@@ -15,20 +15,20 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from plantmatics.harvest.intake.harvester import standardize_packera_taxon
 from plantmatics.core.runtime.io_utils import open_sqlite_readonly
-from scripts.pipeline.step07_focal_cohort_utils import (
+from plantmatics.pipeline.campaigns.step07_focal_cohort_utils import (
     _extract_stage_metrics,
     _stage_run_ids,
     slugify_taxon,
 )
-from scripts.pipeline.step07_focal_parent_run import _six_stage_run_ids
-from scripts.pipeline.step07_focal_report_writer import render_complex_resolution_markdown
-from scripts.pipeline.step07_monograph_reassignment_utils import EVICTED_QUARANTINE_SUBTYPES
+from plantmatics.pipeline.campaigns.step07_focal_parent_run import _six_stage_run_ids
+from plantmatics.pipeline.campaigns.step07_focal_report_writer import render_complex_resolution_markdown
+from plantmatics.pipeline.campaigns.step07_monograph_reassignment_utils import EVICTED_QUARANTINE_SUBTYPES
 
 
 def _common_stage_tail(db_path: Optional[Path], threads: Optional[int]) -> List[str]:

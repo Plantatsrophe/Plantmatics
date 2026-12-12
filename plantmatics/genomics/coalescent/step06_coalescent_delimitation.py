@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Module: scripts/analysis/step06_coalescent_delimitation.py
+Module: plantmatics/genomics/coalescent/step06_coalescent_delimitation.py
 Project: Packera Species Delimitation & Morphometrics Pipeline
 Affiliation: University of North Carolina at Chapel Hill Herbarium (NCU)
 
@@ -25,24 +25,24 @@ def _init_gdi_fork() -> None:
     _GDI_FORK_CTX["_tl"] = _blas_thread_ctx()
 def _gdi_fork_worker(tx: str) -> Any: return _GDI_FORK_CTX["fn"](tx)
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path: sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.analysis.step06_coalescent_alignment_utils import (
+from plantmatics.genomics.coalescent.step06_coalescent_alignment_utils import (
     _collapse_alignment_replicates, _collapse_dosage_replicates, _encode_haplotype_alleles, _expand_gdi_samples,
     _infer_taxon, _load_sample_metadata, _select_models_for_skimmed_fastas, compute_svdquartets_support,
     export_bpp_msci_files, parse_invariant_alignment, run_bpp_a00_summary_if_available,
 )
-from scripts.analysis.step06_bidirectional_gdi_utils import (
+from plantmatics.genomics.coalescent.step06_bidirectional_gdi_utils import (
     augment_query_taxa_and_clusters, build_determined_gdi_records, build_sample_gdi_rows, build_undetermined_gdi_records,
     classify_budding_aware_gdi, compute_bidirectional_gdi, compute_bidirectional_gdi_from_tau,
     compute_bidirectional_gdi_vectorized, extract_bpp_converged_override,
 )
-from scripts.analysis.step06_coalescent_models import (
+from plantmatics.genomics.coalescent.step06_coalescent_models import (
     _apply_evo_distance, _blas_thread_ctx, _resolve_max_workers, compute_coalescent_introgression_bf,
     compute_model_corrected_divergence_blocks, select_nucleotide_substitution_model,
 )
-from scripts.analysis.step06_contig_split_gdi import (
+from plantmatics.genomics.coalescent.step06_contig_split_gdi import (
     compute_contig_split_oof_gdi, evaluate_stream_a_external_demes,
 )
 from plantmatics.core.config.config import resolve_genomics_config
@@ -277,7 +277,7 @@ def run_coalescent_delimitation(
     eff_block_len = int(gcfg["coalescent_block_len"]) if block_len is None else int(block_len)
     eff_n_boot = int(gcfg["coalescent_n_boot"]) if n_boot is None else int(n_boot)
 
-    discover_fn = importlib.import_module("scripts.data_prep.06_ingest_genetic_data").discover_genomic_inputs
+    discover_fn = importlib.import_module("plantmatics.genomics.ingest.06_ingest_genetic_data").discover_genomic_inputs
     assets = discover_fn(genomics_dir)
     align_cands = [alignment_file] if (alignment_file and alignment_file.is_file()) else sorted(
         assets.alignment_files, key=lambda p: (0 if p.name.lower().endswith((".phylip", ".phy", ".nex", ".nexus")) else 1, p.name)

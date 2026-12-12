@@ -1,5 +1,5 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
-# Module: scripts/figures/step05b_phenology_figures.R
+# Module: plantmatics/figures/eco_geno_plates/step05b_phenology_figures.R
 # Step 05 Plate 05B (`fig05b_hopkins_circular_phenology.png`):
 # Observed Anthesis DOY vs. Latitude (Hopkins baseline + calendar month ticks),
 # borderless Hopkins-Adjusted Polar Anthesis Clock, and unified 10th-90th / IQR /

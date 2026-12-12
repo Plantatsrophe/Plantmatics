@@ -29,12 +29,12 @@ from tests._fixtures._sqlite_test_fixtures import open_cloned_test_db
 
 def _load_pipeline_dag_corpus() -> str:
     """Concatenate pure-Python DAG orchestrator modules (engine_dag*.py + preflight_cohort*.py)."""
-    pipe_dir = PROJECT_ROOT / "scripts" / "pipeline"
+    pipe_root = PROJECT_ROOT / "plantmatics" / "pipeline"
     files = (
-        pipe_dir / "engine_dag.py",
-        pipe_dir / "engine_dag_stages.py",
-        pipe_dir / "preflight_cohort.py",
-        pipe_dir / "preflight_cohort_helpers.py",
+        pipe_root / "dag" / "engine_dag.py",
+        pipe_root / "dag" / "engine_dag_stages.py",
+        pipe_root / "cli" / "preflight_cohort.py",
+        pipe_root / "cli" / "preflight_cohort_helpers.py",
     )
     return "\n".join(p.read_text(encoding="utf-8") for p in files if p.is_file())
 
@@ -60,8 +60,8 @@ def _run_preflight_inprocess(
     root_data: Path,
     bash_vars: dict[str, str],
 ) -> subprocess.CompletedProcess:
-    """Execute scripts.pipeline.preflight_cohort in-process without cold bash+pandas startup."""
-    from scripts.pipeline.preflight_cohort import main as preflight_main
+    """Execute plantmatics.pipeline.cli.preflight_cohort in-process without cold bash+pandas startup."""
+    from plantmatics.pipeline.cli.preflight_cohort import main as preflight_main
 
     v = bash_vars
     argv = [
@@ -101,7 +101,7 @@ class TestCLIRunPipelinePreflight(unittest.TestCase):
         dag_corpus = _load_pipeline_dag_corpus()
         self.assertIn("--gold-only", dag_corpus)
         self.assertIn("--determiner-tier", dag_corpus)
-        stages_src = (PROJECT_ROOT / "scripts" / "pipeline" / "engine_dag_stages.py").read_text(encoding="utf-8")
+        stages_src = (PROJECT_ROOT / "plantmatics" / "pipeline" / "dag" / "engine_dag_stages.py").read_text(encoding="utf-8")
         self.assertLess(stages_src.index("preflight_cohort.py"), stages_src.index("02_segment_and_extract.py"))
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -264,7 +264,7 @@ class TestCLIRunPipelinePreflight(unittest.TestCase):
             "voucher_phenological_states.csv",
         )
 
-        from scripts.pipeline.step07_preflight_eviction_utils import resolve_triage_evictions
+        from plantmatics.pipeline.campaigns.step07_preflight_eviction_utils import resolve_triage_evictions
 
         # 1. Full bash preflight smoke test for ALL triage sources + symlink + run_active_cohort
         with tempfile.TemporaryDirectory() as tmpdir:

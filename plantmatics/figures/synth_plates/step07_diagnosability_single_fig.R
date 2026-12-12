@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/figures/step07_diagnosability_single_fig.R
+# Module: plantmatics/figures/synth_plates/step07_diagnosability_single_fig.R
 # Single-Lineage (Uniform_Single_Species, G = 1) 5-Panel ((A | B | C) / (D | E))
 # 300-DPI PNG Stage 6 Cohesion & Species Profile Plate:
 #   Panel A: Projected EPSG:5070 Geographic Range & Type Localities
@@ -78,7 +78,7 @@ render_single_lineage_cohesion_png <- function(df, focal_taxon, out_png, src_dir
   auth_lvls <- intersect(c("Type Control", "Tier 1 Gold", "Tier 2 Silver", "Tier 3 Bronze"), unique(auth_grp))
   auth_pal <- c("Type Control" = "#332288", "Tier 1 Gold" = "#0072B2", "Tier 2 Silver" = "#009E73", "Tier 3 Bronze" = "#64748B")[auth_lvls]
   auth_shp <- c("Type Control" = 5L, "Tier 1 Gold" = 0L, "Tier 2 Silver" = 2L, "Tier 3 Bronze" = 1L)[auth_lvls]
-  open_th <- if (exists(".open_theme_s06", mode = "function")) .open_theme_s06(10.4) else theme_packera_pub(base_size = 10.4)
+  open_th <- if (exists(".open_theme_s06", mode = "function")) .open_theme_s06(10.4) else theme_plantmatics_pub(base_size = 10.4)
 
   p_map <- if (exists(".build_stage06_map_panel_gg", mode = "function")) {
     .build_stage06_map_panel_gg(df, auth_grp, auth_lvls, auth_pal, auth_shp, title_txt = "A. Geographic Range & Type Localities")

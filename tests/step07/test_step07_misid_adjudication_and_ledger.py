@@ -164,8 +164,8 @@ class TestStep07MisidAdjudicationAndLedger(unittest.TestCase):
         self.assertEqual(res["morph_k_sub"], ["Confirmed_Species", "Confirmed_Species"])
 
     def test_two_wave_ledger_pingpong_eviction_tierA_protection_and_1vs4_parity(self) -> None:
-        from scripts.pipeline.step07_focal_stage_runners import build_six_stage_commands
-        from scripts.pipeline.step07_monograph_reassignment_utils import (
+        from plantmatics.pipeline.campaigns.step07_focal_stage_runners import build_six_stage_commands
+        from plantmatics.pipeline.campaigns.step07_monograph_reassignment_utils import (
             build_monograph_reassignment_ledger,
             inject_passive_reassigned_vouchers,
             resolve_triage_evictions,

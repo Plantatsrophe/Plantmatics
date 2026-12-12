@@ -122,9 +122,9 @@ d_fail <- evaluate_step07_contrast_morph_diagnosability(df_null, list(morph_coor
 # 4b. Intraspecific gdi outgroup filter, state-gated projection, MST cardinal prefix dedup, & Locked Decision 2 Dual-Stream Organismal Gate
 gdi_f_out <- filter_intraspecific_gdi_vec_r(data.frame(coalescent_gdi = c(0.85, 0.85, 0.42), nearest_tree_sister_taxon = c("Packera anonyma", "Packera anonyma", "Packera dubia_sub1"), stringsAsFactors = FALSE), c("L1", "L2", "L2"), "Packera dubia")
 proj_st <- assign_state_gated_projected_lineages_r(data.frame(stateProvince = c("FL", "NC", "VA", "FL"), stringsAsFactors = FALSE), c("FL_Core", "NC_Core", NA_character_, NA_character_), c(NA, NA, "FL_Core", "FL_Core"))
-if (!exists(".resolve_dynamic_disjunct_sector_label", mode = "function")) source("scripts/analysis/step05_mst_disjunction_utils.R")
+if (!exists(".resolve_dynamic_disjunct_sector_label", mode = "function")) source("plantmatics/ecology/niche_and_sdm/step05_mst_disjunction_utils.R")
 mst_lbl_dedup <- .resolve_dynamic_disjunct_sector_label(43.0, -88.0, 35.0, -80.0, "Southeastern_Wisconsin_Till_Plains", "Piedmont")
-if (!exists("evaluate_stream_b_biological_corroboration_r", mode = "function")) source("scripts/analysis/step07_dual_stream_gate_utils.R")
+if (!exists("evaluate_stream_b_biological_corroboration_r", mode = "function")) source("plantmatics/synthesis/discovery/step07_dual_stream_gate_utils.R")
 df_gt_null <- data.frame(catalogNumber = sprintf("GTN_%02d", 1:30), species_standardized = "Packera aurea", decimalLatitude = c(seq(34.0, 35.5, length.out = 15L), seq(36.0, 37.5, length.out = 15L)), decimalLongitude = c(seq(-82.0, -80.5, length.out = 15L), seq(-78.0, -76.5, length.out = 15L)), habitat_text_class = c(rep("Granitic_Flatrock", 15L), rep("Coastal_Plain_Sand", 15L)), PC1 = rnorm(30L), PC2 = rnorm(30L), stringsAsFactors = FALSE)
 gt_null <- evaluate_stream_b_biological_corroboration_r(df_gt_null, c(rep("Ecotype_1_Rock", 15L), rep("Ecotype_2_Sand", 15L)), min_n = 5L, seed = 42L)
 df_gt_pheno <- df_gt_null; df_gt_pheno$hopkins_adjusted_doy <- c(rnorm(15L, 95.0, 3.0), rnorm(15L, 128.0, 3.0)); df_gt_pheno$is_active_anthesis <- TRUE
@@ -188,9 +188,9 @@ gate_dr <- apply_stage06_dual_stream_lineage_gate_r(df_dub_reg, lin_dr0, min_n =
 dub_collapse_ok <- identical(gate_dr$gate_res$gate_status, "Facultative_Edaphic_Breadth_or_Plasticity") &&
   identical(as.integer(gate_dr$lin_res$n_lineages), 2L) &&
   setequal(as.character(gate_dr$lin_res$valid_lineages), c("Sensu_Stricto_Primary_Range_Core", "Western_South_Central_Plains_Disjunct"))
-if (!exists("reconcile_post_join_stream_a_r", mode = "function")) source("scripts/analysis/step07_stream_a_reconcile_utils.R")
+if (!exists("reconcile_post_join_stream_a_r", mode = "function")) source("plantmatics/synthesis/triage/step07_stream_a_reconcile_utils.R")
 sa_out <- reconcile_post_join_stream_a_r(df_sb, B = 19L, min_n = 5L, seed = 42L, force = TRUE)
-if (!exists("run_stage06_cytogeography_gigas_screen_r", mode = "function")) source("scripts/analysis/step07_cytogeography_gigas_utils.R")
+if (!exists("run_stage06_cytogeography_gigas_screen_r", mode = "function")) source("plantmatics/synthesis/genomic_cyto/step07_cytogeography_gigas_utils.R")
 db_cg <- file.path(dirname(out_json), "cg_test.sqlite")
 con_cg <- DBI::dbConnect(RSQLite::SQLite(), db_cg, synchronous = NULL)
 DBI::dbExecute(con_cg, "CREATE TABLE cytological_records (species_standardized TEXT, ploidy_level INTEGER, decimalLatitude REAL, decimalLongitude REAL);")

@@ -80,7 +80,7 @@ class TestCLIPurgeAndComputeFlags(unittest.TestCase):
             self.assertEqual(p01_legacy.max_records, 120)
             self.assertTrue(p01_legacy.force)
 
-            mod_02 = importlib.import_module("scripts.pipeline.02_segment_and_extract")
+            mod_02 = importlib.import_module("plantmatics.pipeline.cli.02_segment_and_extract")
             with patch.object(sys, "argv", ["02_segment_and_extract.py", "-j", "10", "--gpu-batch-size", "20"]):
                 p02 = mod_02.parse_args()
                 self.assertEqual(p02.threads, 10)
@@ -140,7 +140,7 @@ class TestCLIPurgeAndComputeFlags(unittest.TestCase):
         self.assertTrue(parser.parse_args(["run-all", "--purge-old-data"]).purge_segments)
 
         with patch.dict(sys.modules, _fake_heavy_modules()):
-            mod_02 = importlib.import_module("scripts.pipeline.02_segment_and_extract")
+            mod_02 = importlib.import_module("plantmatics.pipeline.cli.02_segment_and_extract")
             with patch.object(sys, "argv", ["02_segment_and_extract.py", "--purge-segments"]):
                 self.assertTrue(mod_02.parse_args().purge_segments)
 
@@ -197,7 +197,7 @@ class TestCLIPurgeAndComputeFlags(unittest.TestCase):
     def test_purge_runs_only_preserves_step01_and_step02_segmentation(self) -> None:
         """Verify --purge-runs-only / purge_runs_only wipes Step 03-07 run outputs & Tier B tables while preserving Step 01 & Step 02 segmentation."""
         from plantmatics.core.db.store.db import get_db_connection, purge_runs_only
-        from scripts.pipeline.resolve_focal_species_complex import build_six_stage_commands
+        from plantmatics.pipeline.campaigns.resolve_focal_species_complex import build_six_stage_commands
 
         parser = main.build_parser()
         args_top = parser.parse_args(["--purge-runs-only"])
@@ -304,7 +304,7 @@ class TestCLIPurgeAndComputeFlags(unittest.TestCase):
 
     def test_resolve_focal_species_complex_dry_run_and_cli_flags(self) -> None:
         """Verify resolve_focal_species_complex.py and main.py complex construct all 6 ordered stages via pure-Python DAG."""
-        from scripts.pipeline.resolve_focal_species_complex import build_six_stage_commands
+        from plantmatics.pipeline.campaigns.resolve_focal_species_complex import build_six_stage_commands
 
         stages = build_six_stage_commands(
             run_script=PROJECT_ROOT / "main.py",
@@ -352,7 +352,7 @@ class TestCLIPurgeAndComputeFlags(unittest.TestCase):
 
     def test_python_and_bash_cli_flag_parity(self) -> None:
         """Verify Python main.build_parser() and pure-Python engine_dag maintain flag and env export parity."""
-        from scripts.pipeline.engine_dag import build_dag_arg_parser
+        from plantmatics.pipeline.dag.engine_dag import build_dag_arg_parser
 
         parser = main.build_parser()
         for subcmd in ("harvest", "synthesis", "run-all", "run-dag"):

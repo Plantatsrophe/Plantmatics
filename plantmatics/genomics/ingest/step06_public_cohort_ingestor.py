@@ -13,24 +13,24 @@ import pandas as pd
 from plantmatics.harvest.spatial.coord_hygiene_utils import haversine_distance_km
 from plantmatics.core.runtime.io_utils import resolve_bio_binary  # noqa: F401
 
-from scripts.data_prep.step06_biosample_voucher_utils import (
+from plantmatics.genomics.download.step06_biosample_voucher_utils import (
     is_verified_public_voucher_token,
     parse_biosample_lat_lon,
 )
-from scripts.data_prep.step06_dryad_alignment_bundle import build_scoped_hybseq_supermatrix_from_bundle
-from scripts.data_prep.step06_public_tree_qc_utils import (
+from plantmatics.genomics.download.step06_dryad_alignment_bundle import build_scoped_hybseq_supermatrix_from_bundle
+from plantmatics.genomics.ingest.step06_public_tree_qc_utils import (
     _mad_screen_tips, _parse_newick_tips_and_dists,
 )
-from scripts.data_prep.step06_sample_metadata_utils import StagedGenomicAssets, _safe_text
-from scripts.data_prep.step06_star_msa_parallel_utils import (
+from plantmatics.genomics.ingest.step06_sample_metadata_utils import StagedGenomicAssets, _safe_text
+from plantmatics.genomics.ingest.step06_star_msa_parallel_utils import (
     _banded_nw_align_pair,
     _kmers_11,
     _mafft_or_seeded_align_pair,
     _slice_homologous,
     align_star_msa_pairs,
 )
-from scripts.data_prep.step06_synonym_utils import canonical_taxon_equiv_key, extract_species_from_seed_key, normalize_step06_taxon_name
-from scripts.data_prep.step06_voucher_linker_utils import _build_exsiccatae_index, _link_sample_to_voucher
+from plantmatics.genomics.ingest.step06_synonym_utils import canonical_taxon_equiv_key, extract_species_from_seed_key, normalize_step06_taxon_name
+from plantmatics.genomics.ingest.step06_voucher_linker_utils import _build_exsiccatae_index, _link_sample_to_voucher
 
 HYBSEQ_FILES = (
     "public_packera_mo_concat_best.fasta", "public_packera_1to1_concat_best.fasta",

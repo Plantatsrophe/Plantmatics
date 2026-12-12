@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, Tuple
 
-from scripts.analysis.fsus_nomenclature_geo import (
+from plantmatics.publication.keys.fsus_nomenclature_geo import (
     CURATED_SPECIES_AUTHORSHIP,
     EASTERN_NA_POSTAL_CODES,
     FLORISTIC_SUBNATION_ORDER,
@@ -29,7 +29,7 @@ from scripts.analysis.fsus_nomenclature_geo import (
     normalize_postal_subnation,
     sort_subnations_floristically,
 )
-from scripts.analysis.fsus_trait_priors import (
+from plantmatics.publication.keys.fsus_trait_priors import (
     CURATED_VARIETY_FIELD_PRIORS,
     FIELD_READABLE_TRAIT_NAMES,
     STAGE6_TRAIT_PROSE_CONTRASTS,

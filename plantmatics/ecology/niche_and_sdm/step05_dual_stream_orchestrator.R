@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/analysis/step05_dual_stream_orchestrator.R
+# Module: plantmatics/ecology/niche_and_sdm/step05_dual_stream_orchestrator.R
 # Project: Plantmatics Species Delimitation & Morphometrics Pipeline (NCU)
 # Description:
 #   Dual-Stream Integrative Ecological Modeling Orchestrator:
@@ -18,10 +18,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
 
 if (!exists("plantmatics_source_once", mode = "function") && file.exists("plantmatics/core/r_bridge/db_r_common_utils.R")) source("plantmatics/core/r_bridge/db_r_common_utils.R")
-plantmatics_source_once("scripts/analysis/edaphic_uncertainty_disk_utils.R", "enrich_na_substrate_and_disk_features", optional = TRUE)
-plantmatics_source_once("scripts/analysis/step05_nunes_pearson_null.R", "run_nunes_pearson_biogeographic_null", optional = TRUE)
-plantmatics_source_once("scripts/analysis/step05_spatial_edaphic_mixture.R", "discover_spatial_edaphic_mixture", optional = TRUE)
-plantmatics_source_once("scripts/analysis/step05_famd_ecotype_utils.R", "discover_sector_stratified_ecotypes", optional = TRUE)
+plantmatics_source_once("plantmatics/ecology/edaphic/edaphic_uncertainty_disk_utils.R", "enrich_na_substrate_and_disk_features", optional = TRUE)
+plantmatics_source_once("plantmatics/ecology/niche_and_sdm/step05_nunes_pearson_null.R", "run_nunes_pearson_biogeographic_null", optional = TRUE)
+plantmatics_source_once("plantmatics/ecology/edaphic/step05_spatial_edaphic_mixture.R", "discover_spatial_edaphic_mixture", optional = TRUE)
+plantmatics_source_once("plantmatics/ecology/niche_and_sdm/step05_famd_ecotype_utils.R", "discover_sector_stratified_ecotypes", optional = TRUE)
 
 .ds_extract_substrate_matrix <- function(df) {
   d <- as.data.frame(df, stringsAsFactors = FALSE)

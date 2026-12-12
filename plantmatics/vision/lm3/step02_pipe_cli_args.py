@@ -112,7 +112,7 @@ def run_single_voucher_native_lm3(
         use_cf_predicted_by_mp=bool(pipe.use_cf_predicted_by_mp), ect_enabled=bool(pipe.ect_enabled),
         ect_num_dirs=int(pipe.ect_num_dirs), threads=pipe.threads,
     )
-    facade = facade_mod or sys.modules.get("scripts.pipeline.02_segment_and_extract")
+    facade = facade_mod or sys.modules.get("plantmatics.pipeline.cli.02_segment_and_extract")
     exec_fn = getattr(facade, "execute_native_machine3", execute_native_machine3)
     lm3_db_p, rep_dir = exec_fn(
         settings_yaml, input_dir, single_root, run_name=pipe.lm3_run_name, overwrite=True, project_root=PROJECT_ROOT
@@ -262,7 +262,7 @@ def run_segment_pipeline(
         else:
             unskipped_rows.append(row.to_dict())
 
-    facade = facade_mod or sys.modules.get("scripts.pipeline.02_segment_and_extract")
+    facade = facade_mod or sys.modules.get("plantmatics.pipeline.cli.02_segment_and_extract")
     db_conn = state["db_conn"]
     try:
         if unskipped_rows and state["custom_process_voucher"]:
@@ -359,14 +359,14 @@ def build_step02_arg_parser(cfg: Optional[PipelineConfig] = None, cuda_available
 
 
 def parse_step02_args(argv: Optional[Sequence[str]] = None, facade_mod: Optional[Any] = None) -> argparse.Namespace:
-    facade = facade_mod or sys.modules.get("scripts.pipeline.02_segment_and_extract")
+    facade = facade_mod or sys.modules.get("plantmatics.pipeline.cli.02_segment_and_extract")
     cfg_cls = getattr(facade, "PipelineConfig", PipelineConfig)
     cuda_fn = getattr(facade, "torch_cuda_available", torch_cuda_available)
     return build_step02_arg_parser(cfg=cfg_cls.from_yaml(), cuda_available=bool(cuda_fn())).parse_args(argv)
 
 
 def run_step02_cli_main(facade_mod: Optional[Any] = None) -> None:
-    facade = facade_mod or sys.modules.get("scripts.pipeline.02_segment_and_extract")
+    facade = facade_mod or sys.modules.get("plantmatics.pipeline.cli.02_segment_and_extract")
     parse_fn = getattr(facade, "parse_args", parse_step02_args)
     purge_fn = getattr(facade, "purge_segments_and_runs", purge_segments_and_runs)
     regen_fn = getattr(facade, "regenerate_step02_figures_from_tables", regenerate_step02_figures_from_tables)
@@ -374,7 +374,7 @@ def run_step02_cli_main(facade_mod: Optional[Any] = None) -> None:
     if pipe_cls is None:
         import importlib
 
-        pipe_cls = importlib.import_module("scripts.pipeline.02_segment_and_extract").SegmentAndExtractPipeline
+        pipe_cls = importlib.import_module("plantmatics.pipeline.cli.02_segment_and_extract").SegmentAndExtractPipeline
 
     args = parse_fn()
     if getattr(args, "threads", None) is not None and int(args.threads) >= 1:

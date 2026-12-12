@@ -17,9 +17,9 @@ import unittest
 from fastapi.testclient import TestClient
 
 from plantmatics.core.config.version import PLANTMATICS_VERSION, compare_semver, is_newer_version
-from scripts.gui_backend.app import create_plantmatics_app
-from scripts.gui_backend.update_manager import AppUpdateManager
-from scripts.packaging.release_publisher import (
+from plantmatics.gui_backend.app import create_plantmatics_app
+from plantmatics.gui_backend.update_manager import AppUpdateManager
+from plantmatics.packaging_tools.release_publisher import (
     build_unified_updater_feed,
     bump_all_version_manifests,
     prepare_release_tag,

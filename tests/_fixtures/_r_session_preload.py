@@ -219,18 +219,18 @@ local({
 _STAGE_CONFIG: Dict[str, tuple[str, str]] = {
     "step03": ("plantmatics/morphometrics/efa_ect/03_fourier_extractor.R", "run_fourier_extraction"),
     "step04": ("plantmatics/morphometrics/gmm_cda/04_gmm_morphotools.R", "run_gmm_morphotools_pipeline"),
-    "step05": ("scripts/analysis/05_multimodal_spatial_rf.R", "main"),
-    "step06": ("scripts/analysis/06_genomic_phylogenomics.R", "main"),
-    "step07": ("scripts/analysis/07_triage_dashboard_synthesis.R", "main"),
+    "step05": ("plantmatics/ecology/niche_and_sdm/05_multimodal_spatial_rf.R", "main"),
+    "step06": ("plantmatics/genomics/phylo/06_genomic_phylogenomics.R", "main"),
+    "step07": ("plantmatics/synthesis/triage/07_triage_dashboard_synthesis.R", "main"),
 }
 
 _STAGE_EXTRA_PRELOADS: Dict[str, tuple[str, ...]] = {
-    "step05": ("scripts/analysis/step05_sdm_maxent.R",),
-    "step06": ("scripts/figures/step06_tier_figures.R",),
+    "step05": ("plantmatics/ecology/niche_and_sdm/step05_sdm_maxent.R",),
+    "step06": ("plantmatics/figures/eco_geno_plates/step06_tier_figures.R",),
     "step07": (
-        "scripts/analysis/step07_lineage_diagnosability.R",
-        "scripts/analysis/step07_novel_entity_consensus.R",
-        "scripts/analysis/step07_orphan_swarm_discovery.R",
+        "plantmatics/synthesis/discovery/step07_lineage_diagnosability.R",
+        "plantmatics/synthesis/discovery/step07_novel_entity_consensus.R",
+        "plantmatics/synthesis/discovery/step07_orphan_swarm_discovery.R",
     ),
 }
 

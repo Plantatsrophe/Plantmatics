@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/figures/step05_figures.R
+# Module: plantmatics/figures/eco_geno_plates/step05_figures.R
 # Step 05 Canonical 300-DPI PNG Figures (Spatial Block-CV RF, PCA-env Niche,
 # Circular Hopkins Phenology, Equal-Area SDMs & Geochemistry/Substrate Niche):
 #   1. fig05a_ecological_niche_and_rf_importance.png
@@ -10,7 +10,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
 
 for (.s05_hlp in c("step05a_overlap_polar_utils.R", "step05a_niche_figures.R", "step05b_phenology_figures.R", "step05c_boyce_inset_utils.R")) {
-  for (.cand_h in c(file.path("scripts/figures", .s05_hlp), file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), .s05_hlp))) {
+  for (.cand_h in c(file.path("plantmatics/figures/eco_geno_plates", .s05_hlp), file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), .s05_hlp))) {
     if (!is.na(.cand_h) && nzchar(.cand_h) && file.exists(.cand_h)) { source(.cand_h); break }
   }
 }
@@ -69,7 +69,7 @@ render_step05b_hopkins_phenology_png <- function(
 
 if (!exists("render_step05c_sdm_suitability_png", mode = "function") || !exists("render_step05d_substrate_niche_png", mode = "function")) {
   for (.s05_sub in c("step05_ecotype_sdm_fig_utils.R", "step05_sdm_figures.R", "step05d_substrate_figures.R")) {
-    for (.cand_p in c(file.path("scripts/figures", .s05_sub), file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), .s05_sub))) {
+    for (.cand_p in c(file.path("plantmatics/figures/eco_geno_plates", .s05_sub), file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), .s05_sub))) {
       if (!is.na(.cand_p) && nzchar(.cand_p) && file.exists(.cand_p)) { source(.cand_p); break }
     }
   }

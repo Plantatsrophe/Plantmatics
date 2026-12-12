@@ -138,7 +138,7 @@ class TestStep04PlasticityOSRAndTraits(unittest.TestCase):
             r_script.write_text(
                 f"""
                 suppressPackageStartupMessages({{ library(jsonlite); library(mclust) }})
-                if (!exists("format_morph_trait_labels", mode = "function")) source("scripts/figures/theme_packera_pub.R")
+                if (!exists("format_morph_trait_labels", mode = "function")) source("plantmatics/figures/shared/theme_plantmatics_pub.R")
                 tp <- "{tp.as_posix()}"
 
                 # 1. Pure basal vs cauline fallback + CLI fallback + exact mclust params + partial-NA repro/petiole backfill

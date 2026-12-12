@@ -288,7 +288,7 @@ class TestLocusClassicusTopotypes(unittest.TestCase):
                 'on.exit(if (nzchar(old_pr)) Sys.setenv(PLANTMATICS_ROOT = old_pr) else Sys.unsetenv("PLANTMATICS_ROOT"), add = TRUE)\n'
             ) + r"""
         if (!exists(".resolve_locus_classicus_topotype_rows", mode = "function")) source("plantmatics/morphometrics/authority/auth_type_basionym_utils.R")
-        if (!exists(".is_locus_classicus_topotype_r", mode = "function")) source("scripts/figures/pub_label_math_utils.R")
+        if (!exists(".is_locus_classicus_topotype_r", mode = "function")) source("plantmatics/figures/shared/pub_label_math_utils.R")
         df_r <- data.frame(
           catalogNumber = c("FR_CORE", "HR_CORE", "FAR_OUTCROP", "KERSH_SAND1", "KERSH_SAND2", "HEND_NC", "PICK_SC", "CENT_FR", "HOLO_ALAB"),
           species_standardized = rep("Packera dubia", 9L),

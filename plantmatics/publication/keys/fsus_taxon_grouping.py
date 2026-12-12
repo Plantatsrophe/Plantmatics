@@ -8,10 +8,10 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
-from scripts.analysis.fsus_botanical_priors import (
+from plantmatics.publication.keys.fsus_botanical_priors import (
     format_icn_italic_binomial_or_trinomial_with_author,
 )
-from scripts.analysis.fsus_dichotomous_key_engine import EXCLUDED_TRIAGE_ACTIONS
+from plantmatics.publication.keys.fsus_dichotomous_key_engine import EXCLUDED_TRIAGE_ACTIONS
 
 _SPECIES_PROMOTE_VERDICTS: Set[str] = {"Resurrect_as_Distinct_Species", "Elevate_to_Distinct_Species"}
 _VALID_VARIETY_VERDICTS: Set[str] = {

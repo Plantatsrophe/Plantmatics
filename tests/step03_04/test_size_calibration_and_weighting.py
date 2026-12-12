@@ -67,7 +67,7 @@ class TestSizeCalibrationAndWeighting(unittest.TestCase):
             }}, add = TRUE)
             if (!exists("resolve_step03_calibration_provenance", mode = "function")) source("plantmatics/morphometrics/efa_ect/step03_config_scale_utils.R")
             if (!exists("augment_step03_multiorgan_otu_traits", mode = "function")) source("plantmatics/morphometrics/efa_ect/step03_multiorgan_export_utils.R")
-            if (!exists("evaluate_novel_entity_consensus", mode = "function")) source("scripts/analysis/step07_novel_entity_consensus.R")
+            if (!exists("evaluate_novel_entity_consensus", mode = "function")) source("plantmatics/synthesis/discovery/step07_novel_entity_consensus.R")
 
             # 1. Verify manual_landmark_calibrated provenance & Step 03 rosette span + paired cauline backfill
             prov <- resolve_step03_calibration_provenance(c(9.93, 10.62), c(1, 0), c("manual_landmark_calibrated", "mp_estimated"))

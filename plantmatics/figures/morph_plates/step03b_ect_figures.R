@@ -1,5 +1,5 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
-# Module: scripts/figures/step03b_ect_figures.R
+# Module: plantmatics/figures/morph_plates/step03b_ect_figures.R
 # Step 03 Plate 03B (`fig03b_topological_ect_and_heteroblasty.png`):
 # Fixed CVD-safe species styles, adaptive focal EPA ecoregion stratification,
 # legible dark #0F172A repelled labels, basal-vs-cauline focal ECT medoids,

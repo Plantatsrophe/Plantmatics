@@ -1,12 +1,12 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/analysis/step05_mst_disjunction_utils.R
+# Module: plantmatics/ecology/niche_and_sdm/step05_mst_disjunction_utils.R
 # Zahn (1971) scale-free depth-2 MST + Phillips et al. (2009) target-group
 # absence + Anderson et al. (2002) suitability-trough allopatry detector.
 # ==============================================================================
 
 if (!exists("evaluate_biological_allopatry_barrier_r", mode = "function")) {
-  for (.p_al in c("scripts/analysis/step05_allopatry_barrier_test.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step05_allopatry_barrier_test.R"))) {
+  for (.p_al in c("plantmatics/ecology/niche_and_sdm/step05_allopatry_barrier_test.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step05_allopatry_barrier_test.R"))) {
     if (!is.na(.p_al) && nzchar(.p_al) && file.exists(.p_al)) { source(.p_al); break }
   }
 }

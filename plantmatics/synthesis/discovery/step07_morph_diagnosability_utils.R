@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/analysis/step07_morph_diagnosability_utils.R
+# Module: plantmatics/synthesis/discovery/step07_morph_diagnosability_utils.R
 # Step 07 Morphometric Delimitation Upgrades:
 #   1. Regularized Per-Species Shrinkage Precision Matrices (Friedman 1989) for
 #      heteroscedastic `outside_self_morph_95` tolerance ellipsoids.
@@ -196,8 +196,8 @@ evaluate_step07_contrast_morph_diagnosability <- function(
   cv_auc <- .wilcox_auc_fast(oof_sc, y_all)
 
   # OOF Mondrian conformal singleton separation + Zapata-Jimenez (0.75, 0.95) tolerance non-overlap
-  if (!exists("compute_mondrian_conformal_separation_r", mode = "function") && file.exists("scripts/analysis/step07_conformal_cline_utils.R")) {
-    source("scripts/analysis/step07_conformal_cline_utils.R")
+  if (!exists("compute_mondrian_conformal_separation_r", mode = "function") && file.exists("plantmatics/synthesis/triage/step07_conformal_cline_utils.R")) {
+    source("plantmatics/synthesis/triage/step07_conformal_cline_utils.R")
   }
   pl_c <- if (exists("calibrate_oof_platt_probs_r", mode = "function")) calibrate_oof_platt_probs_r(oof_sc, y_all) else list(probs_oof = 1.0 / (1.0 + exp(-pmax(-18.0, pmin(18.0, oof_sc)))))
   y_lbl_c <- ifelse(y_all == 1L, "B", "A")

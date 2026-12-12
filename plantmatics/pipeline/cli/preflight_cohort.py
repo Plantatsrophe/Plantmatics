@@ -10,7 +10,7 @@ from typing import Optional, Sequence, Set
 
 import pandas as pd
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -28,7 +28,7 @@ from plantmatics.harvest.authority.taxonomy_authority import (
     spatially_balance_and_thin_vouchers,
 )
 from plantmatics.harvest.spatial.usda_plants_ranges import filter_vouchers_by_usda_county_range
-from scripts.pipeline.preflight_cohort_helpers import (
+from plantmatics.pipeline.cli.preflight_cohort_helpers import (
     build_habitat_stratum_map,
     commit_preflight_sqlite_state,
     compute_voucher_sync_updates,
@@ -40,7 +40,7 @@ from scripts.pipeline.preflight_cohort_helpers import (
     resolve_preflight_taxon,
     write_df_atomic,
 )
-from scripts.pipeline.step07_monograph_reassignment_utils import (
+from plantmatics.pipeline.campaigns.step07_monograph_reassignment_utils import (
     inject_passive_reassigned_vouchers,
     resolve_triage_evictions,
 )

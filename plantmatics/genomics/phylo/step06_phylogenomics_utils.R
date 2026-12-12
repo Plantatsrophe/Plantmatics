@@ -1,5 +1,5 @@
 # ==============================================================================
-# Module: scripts/analysis/step06_phylogenomics_utils.R
+# Module: plantmatics/genomics/phylo/step06_phylogenomics_utils.R
 # Project: Plantmatics | Affiliation: UNC-Chapel Hill Herbarium (NCU)
 # Step 06 genomic distances, simplex admixture, temperature-calibrated DAPC,
 # orthogonal-subspace OSR, species-conditioned IBD congruence, & cytonuclear QC.
@@ -285,7 +285,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   old_ev <- Sys.getenv(g_vars, unset = NA_character_)
   Sys.setenv(OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1", MKL_NUM_THREADS = "1", VECLIB_MAXIMUM_THREADS = "1", PLANTMATICS_IN_FORK_WORKER = "1")
   on.exit({ for (k in seq_along(g_vars)) if (is.na(old_ev[[k]])) Sys.unsetenv(g_vars[[k]]) else do.call(Sys.setenv, stats::setNames(list(old_ev[[k]]), g_vars[[k]])) }, add = TRUE)
-  if (!exists("collapse_bio_replicates_step06", mode = "function") && file.exists("scripts/analysis/step06_ld_and_triangulaR_utils.R")) source("scripts/analysis/step06_ld_and_triangulaR_utils.R")
+  if (!exists("collapse_bio_replicates_step06", mode = "function") && file.exists("plantmatics/genomics/phylo/step06_ld_and_triangulaR_utils.R")) source("plantmatics/genomics/phylo/step06_ld_and_triangulaR_utils.R")
   if (exists("collapse_bio_replicates_step06", mode = "function")) {
     col_c <- collapse_bio_replicates_step06(pass_df, d_mat = d_geno_mat)
     if (col_c$n_collapsed > 0L) {

@@ -195,8 +195,8 @@ generate_taxonomic_revision_report <- function(df, opts) {
     sprintf("| **LOW / RESOLVED** | **%d** | **%0.1f%%** | Verified taxon anchor retained |", res_n, (res_n / max(tot_n, 1)) * 100),
     sprintf("| **Total** | **%d** | **100.0%%** | Reliability-weighted multi-modal consensus |", tot_n)
   )
-  if (!exists("build_step07_revision_fsus_key_lines", mode = "function") && file.exists("scripts/analysis/step07_fsus_key_bridge.R")) {
-    source("scripts/analysis/step07_fsus_key_bridge.R")
+  if (!exists("build_step07_revision_fsus_key_lines", mode = "function") && file.exists("plantmatics/synthesis/discovery/step07_fsus_key_bridge.R")) {
+    source("plantmatics/synthesis/discovery/step07_fsus_key_bridge.R")
   }
   fsus_md <- if (exists("build_step07_revision_fsus_key_lines", mode = "function") && !isTRUE(opts$demo)) {
     tryCatch(build_step07_revision_fsus_key_lines(df, opts), error = function(e) character(0))
@@ -262,7 +262,7 @@ generate_interactive_triage_html <- function(df, html_path, focal_taxon = "", op
   tax_cyto_h <- get_c("taxon_reported_cytotypes", "")
   is_mc_h <- if ("is_multi_cytotype_taxon" %in% names(df)) (!is.na(df$is_multi_cytotype_taxon) & suppressWarnings(as.integer(df$is_multi_cytotype_taxon)) == 1L) else rep(FALSE, n)
 
-  if (!exists("get_fixed_taxon_palette_r", mode = "function") && file.exists("scripts/figures/taxon_palette_r.R")) source("scripts/figures/taxon_palette_r.R")
+  if (!exists("get_fixed_taxon_palette_r", mode = "function") && file.exists("plantmatics/figures/shared/taxon_palette_r.R")) source("plantmatics/figures/shared/taxon_palette_r.R")
   all_tx_pal <- unique(c(active_taxa, rec_v, cda_v, ed_v))
   all_tx_pal <- all_tx_pal[nzchar(trimws(all_tx_pal)) & all_tx_pal != "Unknown"]
   tx_col_js <- if (length(all_tx_pal) > 0L && exists("get_fixed_taxon_palette_r", mode = "function")) {

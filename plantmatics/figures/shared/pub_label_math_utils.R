@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/figures/pub_label_math_utils.R
+# Module: plantmatics/figures/shared/pub_label_math_utils.R
 # Exact SI-unit botanical trait humanizer, P-value inequality formatter,
 # mixed-rank ICN plotmath parser, no-orphan line wrapper, and shared ordination
 # symbol/Type legend strip. Pure POSIX ERE; 300-DPI PNG-only.
@@ -228,7 +228,7 @@ build_ordination_symbol_key_gg <- function(df = NULL, is_high_n = TRUE, show_unc
     ggplot2::scale_color_manual(values = cols, name = "Symbol Key:") + ggplot2::scale_shape_manual(values = shps, name = "Symbol Key:") +
     ggplot2::scale_linetype_manual(values = ltys, name = "Symbol Key:") +
     ggplot2::guides(color = ggplot2::guide_legend(nrow = 1L, byrow = TRUE, override.aes = list(linewidth = lws, shape = shps, size = 3.1, stroke = 1.05, fill = NA))) +
-    theme_packera_pub(base_size = 11.0) +
+    theme_plantmatics_pub(base_size = 11.0) +
     ggplot2::theme(legend.position = "bottom", legend.title = ggplot2::element_text(face = "bold", size = 10.0, margin = ggplot2::margin(r = 12)),
       legend.text = ggplot2::element_text(size = 9.8, margin = ggplot2::margin(r = 10)), legend.key.spacing.x = grid::unit(8, "pt"), legend.margin = ggplot2::margin(2, 8, 2, 8))
   extract_shared_legend_gg(p0, position = "bottom")

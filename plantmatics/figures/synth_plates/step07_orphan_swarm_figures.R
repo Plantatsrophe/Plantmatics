@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/figures/step07_orphan_swarm_figures.R
+# Module: plantmatics/figures/synth_plates/step07_orphan_swarm_figures.R
 # Project: Plantmatics Integrative Morphometrics and Phylogenomics Pipeline (NCU)
 # Description:
 #   Renders the 300-DPI PNG Phase C1 discovery plate
@@ -11,8 +11,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # Pure POSIX ERE compliant (zero Perl escapes).
 # ==============================================================================
 
-if (!exists("theme_packera_open", mode = "function") && file.exists("scripts/figures/theme_packera_pub.R")) {
-  tryCatch(source("scripts/figures/theme_packera_pub.R"), error = function(e) NULL)
+if (!exists("theme_packera_open", mode = "function") && file.exists("plantmatics/figures/shared/theme_plantmatics_pub.R")) {
+  tryCatch(source("plantmatics/figures/shared/theme_plantmatics_pub.R"), error = function(e) NULL)
 }
 
 render_orphan_and_swarm_discovery_png <- function(ref_df, demes_df, vouchers_df, out_png) {

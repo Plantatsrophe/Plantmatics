@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-scripts/pipeline/step07_focal_parent_run.py
+plantmatics/pipeline/campaigns/step07_focal_parent_run.py
 ===========================================
 Unique parent-directory generation, resume symlink management, checkpoint
 detection, and JSON run-manifest writers for the six-stage focal species-complex
@@ -19,7 +19,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 

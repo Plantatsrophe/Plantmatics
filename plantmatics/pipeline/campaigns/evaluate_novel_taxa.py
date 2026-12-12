@@ -28,7 +28,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 import pandas as pd
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -44,7 +44,7 @@ from plantmatics.harvest.curation.step01_novel_query_utils import (
     NOVEL_SPECIES_LABEL,
     load_user_query_vouchers,
 )
-from scripts.pipeline.step07_phase_c_orchestrator import (
+from plantmatics.pipeline.campaigns.step07_phase_c_orchestrator import (
     collect_stage6b_varieties_and_complexes as _collect_stage6b_varieties_and_complexes,
     merge_promoted_orphan_demes as _merge_promoted_orphan_demes,
 )
@@ -269,7 +269,7 @@ def _ensure_per_entity_gdi_table(
         env[_bk] = "1"
     cmd = [
         sys.executable,
-        str(workspace_root / "scripts" / "analysis" / "step06_coalescent_delimitation.py"),
+        str(workspace_root / "plantmatics" / "genomics" / "coalescent" / "step06_coalescent_delimitation.py"),
         "--genomics-dir", str(genomics_dir),
         "--out-dir", str(coal_dir),
         "--parsed-samples", str(refreshed_ps),
@@ -288,7 +288,7 @@ def _write_novel_taxa_markdown_report(
     ent_df: pd.DataFrame, out_md: Path, source_dir: Path, voucher_csv: Optional[Path] = None, threads: Optional[int] = None,
 ) -> Path:
     """Write plain-language empirical evaluation dossier and provisional FSUS diagnostic key."""
-    from scripts.analysis.fsus_key_formatter import build_novel_taxa_fsus_key_section, read_csv_dicts
+    from plantmatics.publication.keys.fsus_key_formatter import build_novel_taxa_fsus_key_section, read_csv_dicts
     lines: List[str] = [
         "# Independent Evaluation of Putative Novel *Packera* Taxa (*Packera sp. nov.*)", "",
         f"I evaluated **{len(ent_df)}** putative novel candidate entities spanning **{int(ent_df['n_vouchers'].sum())}** herbarium vouchers independently against the purified Eastern North America reference library in `{source_dir.name}`.",
@@ -389,9 +389,9 @@ def run_novel_taxa_evaluation(
     r_driver.write_text(
         "\n".join([
             'if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)',
-            'source("scripts/figures/theme_packera_pub.R")',
-            'source("scripts/analysis/step07_novel_entity_consensus.R")',
-            'source("scripts/figures/step07_novel_taxa_figures.R")',
+            'source("plantmatics/figures/shared/theme_plantmatics_pub.R")',
+            'source("plantmatics/synthesis/discovery/step07_novel_entity_consensus.R")',
+            'source("plantmatics/figures/synth_plates/step07_novel_taxa_figures.R")',
             '.rc <- function(p) if (nzchar(p) && file.exists(p) && file.info(p)$size > 5L) utils::read.csv(p, stringsAsFactors = FALSE) else NULL',
             f'master_df <- utils::read.csv({json.dumps(str(master_csv))}, stringsAsFactors = FALSE)',
             f'cyto_df <- .rc({json.dumps(str(cyto_csv))}); geno_df <- .rc({json.dumps(str(geno_csv))})',

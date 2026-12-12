@@ -13,7 +13,7 @@ from typing import Any, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 
-from scripts.figures.taxon_palette_py import get_fixed_taxon_style_py
+from plantmatics.figures.shared.taxon_palette_py import get_fixed_taxon_style_py
 from plantmatics.figures.vision_plates.step02_fig_style_assets import _parse_bool_val, format_icn_taxon_mathtext
 
 _QC_BUCKETS: Tuple[Tuple[str, str], ...] = (

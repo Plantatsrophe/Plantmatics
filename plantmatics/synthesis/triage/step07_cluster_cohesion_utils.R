@@ -2,9 +2,9 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 if (!exists(".eval_step07_ecotype_and_disjunct_contrasts_parallel", mode = "function")) {
   if (exists("plantmatics_source_once", mode = "function")) {
-    plantmatics_source_once("scripts/analysis/step07_cohesion_parallel_utils.R", ".eval_step07_ecotype_and_disjunct_contrasts_parallel", local_env = environment())
+    plantmatics_source_once("plantmatics/synthesis/triage/step07_cohesion_parallel_utils.R", ".eval_step07_ecotype_and_disjunct_contrasts_parallel", local_env = environment())
   } else {
-    for (.p7c in c("scripts/analysis/step07_cohesion_parallel_utils.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step07_cohesion_parallel_utils.R"))) {
+    for (.p7c in c("plantmatics/synthesis/triage/step07_cohesion_parallel_utils.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step07_cohesion_parallel_utils.R"))) {
       if (!is.na(.p7c) && nzchar(.p7c) && file.exists(.p7c)) { source(.p7c); break }
     }
   }
@@ -322,7 +322,7 @@ if (!exists(".eval_step07_ecotype_and_disjunct_contrasts_parallel", mode = "func
             mu0 <- colMeans(Xo[!is_ok, , drop = FALSE]); dv <- colMeans(Xo[is_ok, , drop = FALSE]) - mu0; Sc <- stats::cov(Xo) + diag(1e-3, ncol(Xo))
             Sic <- tryCatch(solve(Sc), error = function(e) diag(1.0 / pmax(diag(Sc), 1e-3), ncol(Xo))); proj_c <- as.numeric(sweep(Xo, 2L, mu0, "-") %*% as.numeric(Sic %*% dv))
             if (stats::sd(proj_c) > 1e-8) {
-              if (!exists("test_regime_aware_non_clinal_step_r", mode = "function") && file.exists("scripts/analysis/step07_conformal_cline_utils.R")) source("scripts/analysis/step07_conformal_cline_utils.R")
+              if (!exists("test_regime_aware_non_clinal_step_r", mode = "function") && file.exists("plantmatics/synthesis/triage/step07_conformal_cline_utils.R")) source("plantmatics/synthesis/triage/step07_conformal_cline_utils.R")
               el_ro <- if ("elevation_m" %in% names(df)) suppressWarnings(as.numeric(df$elevation_m[ro])) else NULL
               b1_ro <- if ("bio1_temp_mean" %in% names(df)) suppressWarnings(as.numeric(df$bio1_temp_mean[ro])) else NULL
               b12_ro <- if ("bio12_precip_annual" %in% names(df)) suppressWarnings(as.numeric(df$bio12_precip_annual[ro])) else NULL

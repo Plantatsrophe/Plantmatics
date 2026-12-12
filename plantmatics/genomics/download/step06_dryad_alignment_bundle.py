@@ -16,7 +16,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+_PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 _ALIGN_EXTS = (".fa", ".fasta", ".fna", ".fas", ".aln", ".phy", ".phylip")
 _SKIP_EXACT = frozenset({

@@ -9,31 +9,31 @@ import argparse
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
-from scripts.analysis.fsus_botanical_priors import (
+from plantmatics.publication.keys.fsus_botanical_priors import (
     PROJECT_ROOT,
     format_icn_italic_binomial_or_trinomial,
     load_taxonomy_registries,
 )
-from scripts.analysis.fsus_complex_novel_keys import (
+from plantmatics.publication.keys.fsus_complex_novel_keys import (
     build_focal_sympatric_complex_fsus_key_md as _build_focal_complex_impl,
     build_novel_taxa_fsus_key_section as _build_novel_impl,
     discover_sibling_novel_eval_files,
     read_csv_dicts,
 )
-from scripts.analysis.fsus_dichotomous_key_engine import (
+from plantmatics.publication.keys.fsus_dichotomous_key_engine import (
     TaxonFieldProfile,
     build_fsus_key_graph,
     build_taxon_field_profiles,
     render_fsus_indented_key_lines,
 )
-from scripts.analysis.fsus_export_renderers import (
+from plantmatics.publication.keys.fsus_export_renderers import (
     atomic_write_text,
     render_fsus_taxon_accounts_lines,
     render_key_graph_markdown,
     render_two_tier_fsus_bundle,
     write_fsus_bundle_files,
 )
-from scripts.analysis.fsus_taxon_grouping import (
+from plantmatics.publication.keys.fsus_taxon_grouping import (
     build_stage6a_untypified_lineage_groups,
     collect_species_and_variety_groups,
     collect_two_tier_species_and_varieties,

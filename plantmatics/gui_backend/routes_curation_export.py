@@ -8,22 +8,22 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from scripts.analysis.iucn_redlist_redaction import (
+from plantmatics.publication.monograph.iucn_redlist_redaction import (
     compute_iucn_criterion_b_metrics,
     encrypt_sensitive_localities_vault,
     redact_public_voucher_coordinates,
 )
-from scripts.analysis.methods_gbif_doi import (
+from plantmatics.publication.monograph.methods_gbif_doi import (
     build_gbif_derived_dataset_payload,
     generate_dynamic_methods_and_bibtex,
 )
-from scripts.analysis.monograph_docx_and_taxpub import (
+from plantmatics.publication.monograph.monograph_docx_and_taxpub import (
     build_comparative_diagnosis_table,
     export_protologue_docx,
     export_protologue_latex,
     export_taxpub_jats_xml,
 )
-from scripts.analysis.monograph_keys_and_protologues import (
+from plantmatics.publication.monograph.monograph_keys_and_protologues import (
     build_empirical_po_character_matrix,
     build_generic_dichotomous_leads,
     export_delta_multiaccess_bundle,
@@ -32,11 +32,11 @@ from scripts.analysis.monograph_keys_and_protologues import (
     render_multistyle_dichotomous_key,
 )
 from plantmatics.core.runtime.rocrate_packager import build_plantmatics_rocrate, inspect_plantmatics_rocrate
-from scripts.gui_backend.curation_exporters import (
+from plantmatics.gui_backend.curation_exporters import (
     export_herbarium_dwc_writeback,
     render_archival_annotation_slips,
 )
-from scripts.gui_backend.curation_service import (
+from plantmatics.gui_backend.curation_service import (
     get_curatorial_history,
     import_local_herbarium_scans,
     record_curatorial_action_safe,

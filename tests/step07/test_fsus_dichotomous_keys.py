@@ -20,21 +20,21 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.analysis.fsus_botanical_priors import (
+from plantmatics.publication.keys.fsus_botanical_priors import (
     format_fsus_abbreviated_key_terminal,
     format_fsus_taxon_terminal,
     load_taxonomy_registries,
     map_ecoregions_to_fsus_provinces,
     sort_subnations_floristically,
 )
-from scripts.analysis.fsus_complex_novel_keys import _novel_entity_habitat_and_foliar_priors
-from scripts.analysis.fsus_dichotomous_key_engine import (
+from plantmatics.publication.keys.fsus_complex_novel_keys import _novel_entity_habitat_and_foliar_priors
+from plantmatics.publication.keys.fsus_dichotomous_key_engine import (
     build_fsus_key_graph,
     build_taxon_field_profiles,
     render_fsus_indented_key_lines,
 )
-from scripts.analysis.fsus_export_renderers import render_fsus_taxon_accounts_lines
-from scripts.analysis.fsus_key_formatter import (
+from plantmatics.publication.keys.fsus_export_renderers import render_fsus_taxon_accounts_lines
+from plantmatics.publication.keys.fsus_key_formatter import (
     build_monograph_genus_fsus_key_section,
     build_stage6_infraspecific_fsus_key_md,
     build_step07_run_fsus_key_section,
@@ -413,8 +413,8 @@ class TestFSUSDichotomousKeyEngine(unittest.TestCase):
         r_code = r"""
 args <- commandArgs(trailingOnly = TRUE)
 out_json <- args[1L]
-if (!exists("build_validated_varietal_dichotomous_key_md_fsus", mode = "function")) source("scripts/analysis/step07_fsus_key_bridge.R")
-if (!exists("parse_herbarium_habitat_text", mode = "function")) source("scripts/analysis/step05_habitat_text_utils.R")
+if (!exists("build_validated_varietal_dichotomous_key_md_fsus", mode = "function")) source("plantmatics/synthesis/discovery/step07_fsus_key_bridge.R")
+if (!exists("parse_herbarium_habitat_text", mode = "function")) source("plantmatics/ecology/edaphic/step05_habitat_text_utils.R")
 hab_chk <- parse_herbarium_habitat_text(data.frame(
   locality = c("Growing in a flood plain just north of Highbridge Rd.", "Growing in the cracks of large snadstone boulders and cliffs", 'Joe Mountain ("Big Joe")'),
   stringsAsFactors = FALSE

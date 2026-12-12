@@ -23,10 +23,10 @@ from plantmatics.core.db.store.db import fetch_tabular_organ_measurements, get_d
 from plantmatics.harvest.authority.step01_authority_bootstrap import (
     apply_universal_authority_roster, bootstrap_genus_authority_roster, export_authority_roster_json,
 )
-from scripts.data_prep.env_global_cog_stac import (
+from plantmatics.ecology.layers.env_global_cog_stac import (
     build_vsicurl_window_plan, stage_custom_user_env_layers, stream_vsicurl_window_batch,
 )
-from scripts.data_prep.step06_universal_bait_kits import discover_universal_molecular_cohort, select_recommended_bait_kits
+from plantmatics.genomics.download.step06_universal_bait_kits import discover_universal_molecular_cohort, select_recommended_bait_kits
 from plantmatics.harvest.authority.taxonomic_backbone_universal import resolve_backbone_source_priority, synthesize_universal_taxonomic_backbone
 from tests._fixtures._r_session import rscript_available, run_warm_r_cmd
 from tests._fixtures._sqlite_test_fixtures import open_cloned_test_db
@@ -205,7 +205,7 @@ class TestPhase2VascularGeneralization(unittest.TestCase):
             self.assertEqual((stg["n_staged"], stg["layers"][0]["predictor_name"]), (1, "custom_drone_moisture"))
 
             r_code = (
-                f'source({json.dumps(str(PROJECT_ROOT / "scripts/analysis/step05_global_soil_depth_and_crs_utils.R"))}); '
+                f'source({json.dumps(str(PROJECT_ROOT / "plantmatics/ecology/edaphic/step05_global_soil_depth_and_crs_utils.R"))}); '
                 'h_list <- list("0-5cm" = c(5.0, 6.0), "5-15cm" = c(5.0, 6.0), "15-30cm" = c(6.0, 6.5), '
                 '"30-60cm" = c(6.5, 7.0), "60-100cm" = c(7.0, 7.5), "100-200cm" = c(8.0, 8.0)); '
                 'v_herb <- integrate_bauplan_soil_horizons_r(h_list, bauplan_id = "herb_rosette_cauline"); '
@@ -234,7 +234,7 @@ class TestPhase2VascularGeneralization(unittest.TestCase):
     @unittest.skipUnless(rscript_available(), "Fast audit active or Rscript unavailable")
     def test_austral_unwrapped_and_tropical_bimodal_circular_phenology_r(self) -> None:
         r_code = (
-            f'source({json.dumps(str(PROJECT_ROOT / "scripts/analysis/step05_circular_hopkins_models.R"))}); '
+            f'source({json.dumps(str(PROJECT_ROOT / "plantmatics/ecology/niche_and_sdm/step05_circular_hopkins_models.R"))}); '
             'set.seed(101L); n_au <- 30L; lat_au <- seq(-38.0, -28.0, length.out = n_au); '
             'doy_au <- ((350.0 + 3.0 * (abs(lat_au) - 33.0) + rnorm(n_au, 0, 4.0) - 1.0) %% 365.25) + 1.0; '
             'df_au <- data.frame(decimalLatitude = lat_au, decimalLongitude = rep(149.0, n_au), doy = doy_au, stringsAsFactors = FALSE); '
@@ -319,7 +319,7 @@ class TestPhase2VascularGeneralization(unittest.TestCase):
     def test_four_evolutionary_delimitation_modes_r(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             r_code = (
-                f'source({json.dumps(str(PROJECT_ROOT / "scripts/analysis/step06_evolutionary_modes.R"))}); '
+                f'source({json.dumps(str(PROJECT_ROOT / "plantmatics/genomics/coalescent/step06_evolutionary_modes.R"))}); '
                 'n_loc <- 24L; '
                 'dos_asp <- rbind(matrix(0.0, 4L, n_loc), matrix(1.0, 4L, n_loc), matrix(0.5, 4L, n_loc)); rownames(dos_asp) <- paste0("A", 1:12); '
                 'df_asp <- data.frame(genetic_sample_id = rownames(dos_asp), species_standardized = rep(c("Asplenium platyneuron", "Asplenium rhizophyllum", "Asplenium ebenoides"), each = 4L), inferred_ploidy = c(rep(2, 8L), rep(4, 4L)), stringsAsFactors = FALSE); '

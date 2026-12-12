@@ -15,7 +15,7 @@ from plantmatics.core.config.config import (
     ensure_run_curated_vouchers_snapshot,
     write_run_metadata,
 )
-from scripts.pipeline.cli_run_context import (
+from plantmatics.pipeline.cli.cli_run_context import (
     PROJECT_ROOT,
     _db_has_extracted_contours,
     _main_attr,
@@ -197,7 +197,7 @@ def run_segment(args: argparse.Namespace, cfg: PipelineConfig) -> None:
     start_ts = datetime.now().astimezone().isoformat()
     run_dir, cfg = _resolve_ctx(args, cfg)
 
-    script_path = _proj_root / "scripts" / "pipeline" / "02_segment_and_extract.py"
+    script_path = _proj_root / "plantmatics" / "pipeline" / "cli" / "02_segment_and_extract.py"
     _verify_file_exists(script_path, "segmentation script")
 
     if run_dir is not None and not args.vouchers:

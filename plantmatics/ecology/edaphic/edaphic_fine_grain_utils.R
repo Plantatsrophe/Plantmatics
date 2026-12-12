@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Script: scripts/analysis/edaphic_fine_grain_utils.R
+# Script: plantmatics/ecology/edaphic/edaphic_fine_grain_utils.R
 # Project: Plantmatics / Packera Species Delimitation & Morphometrics Pipeline
 # Affiliation: University of North Carolina at Chapel Hill Herbarium (NCU)
 #
@@ -31,10 +31,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 }
 
 .source_edaphic_dep("query_environmental_cache_sqlite", "plantmatics/core/r_bridge/db_utils.R", file.path("..", "core", "db_utils.R"))
-.source_edaphic_dep("clamp_bedrock_buffer_radius_m", "scripts/analysis/step05_layer_hygiene_utils.R", "step05_layer_hygiene_utils.R")
-.source_edaphic_dep("enrich_geochem_wetland_predictors", "scripts/analysis/edaphic_geochem_wetland_utils.R", "edaphic_geochem_wetland_utils.R")
-.source_edaphic_dep("load_step05_macroecology_config", "scripts/analysis/step05_config_geo_utils.R", "step05_config_geo_utils.R")
-.source_edaphic_dep("integrate_bauplan_soil_horizons_r", "scripts/analysis/step05_global_soil_depth_and_crs_utils.R", "step05_global_soil_depth_and_crs_utils.R")
+.source_edaphic_dep("clamp_bedrock_buffer_radius_m", "plantmatics/ecology/edaphic/step05_layer_hygiene_utils.R", "step05_layer_hygiene_utils.R")
+.source_edaphic_dep("enrich_geochem_wetland_predictors", "plantmatics/ecology/edaphic/edaphic_geochem_wetland_utils.R", "edaphic_geochem_wetland_utils.R")
+.source_edaphic_dep("load_step05_macroecology_config", "plantmatics/ecology/niche_and_sdm/step05_config_geo_utils.R", "step05_config_geo_utils.R")
+.source_edaphic_dep("integrate_bauplan_soil_horizons_r", "plantmatics/ecology/edaphic/step05_global_soil_depth_and_crs_utils.R", "step05_global_soil_depth_and_crs_utils.R")
 
 SSURGO_OUTCROP_SERIES_REGEX <- "(^|[^[:alnum:]_])(rock outcrop|rock land|flatrock|glade|boulders|wake|ashlar|gladeville|barfield|goldston|manteo|ramsey|lily|chrome|conowingo)($|[^[:alnum:]_])"
 
@@ -460,7 +460,7 @@ compute_derived_habitat_predictors <- function(df, db_conn = NULL, env_dir = "da
 # ------------------------------------------------------------------------------
 # 5. Idempotent Auto-Sourcing of Companion Edaphic Sub-Modules
 # ------------------------------------------------------------------------------
-.source_edaphic_dep("query_ssurgo_sda", "scripts/analysis/edaphic_ssurgo_sda_utils.R", "edaphic_ssurgo_sda_utils.R")
-.source_edaphic_dep("extract_fine_grain_edaphic_metrics", "scripts/analysis/edaphic_solus_3dep_utils.R", "edaphic_solus_3dep_utils.R")
-.source_edaphic_dep("screen_edaphic_point_mass_columns", "scripts/analysis/edaphic_collinearity_contingency_utils.R", "edaphic_collinearity_contingency_utils.R")
-.source_edaphic_dep("extract_ssurgo_uncertainty_disk_probs", "scripts/analysis/edaphic_uncertainty_disk_utils.R", "edaphic_uncertainty_disk_utils.R")
+.source_edaphic_dep("query_ssurgo_sda", "plantmatics/ecology/edaphic/edaphic_ssurgo_sda_utils.R", "edaphic_ssurgo_sda_utils.R")
+.source_edaphic_dep("extract_fine_grain_edaphic_metrics", "plantmatics/ecology/edaphic/edaphic_solus_3dep_utils.R", "edaphic_solus_3dep_utils.R")
+.source_edaphic_dep("screen_edaphic_point_mass_columns", "plantmatics/ecology/edaphic/edaphic_collinearity_contingency_utils.R", "edaphic_collinearity_contingency_utils.R")
+.source_edaphic_dep("extract_ssurgo_uncertainty_disk_probs", "plantmatics/ecology/edaphic/edaphic_uncertainty_disk_utils.R", "edaphic_uncertainty_disk_utils.R")

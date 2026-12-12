@@ -90,7 +90,7 @@ class TestEasternNAMonographCLI(unittest.TestCase):
     """Pure-Python regression suite for genus monograph orchestration."""
 
     def test_parent_run_id_format_uniqueness_and_launcher(self) -> None:
-        from scripts.pipeline.resolve_genus_monograph import build_parser, generate_parent_run_id
+        from plantmatics.pipeline.campaigns.resolve_genus_monograph import build_parser, generate_parent_run_id
         seen = {generate_parent_run_id("eastern_na") for _ in range(10)}
         self.assertEqual(len(seen), 10)
         for rid in seen:
@@ -126,8 +126,8 @@ class TestEasternNAMonographCLI(unittest.TestCase):
                 self.assertEqual(n_runs, 1); self.assertEqual(flagged, {"V_DUB_MISID"}); self.assertNotIn("V_AUR_MISID", flagged)
 
     def test_dry_run_dynamic_discovery_and_zero_disk_writes(self) -> None:
-        from scripts.pipeline.resolve_genus_monograph import main as monograph_main
-        from scripts.pipeline.resolve_focal_species_complex import _stage_run_ids, build_six_stage_commands, slugify_taxon
+        from plantmatics.pipeline.campaigns.resolve_genus_monograph import main as monograph_main
+        from plantmatics.pipeline.campaigns.resolve_focal_species_complex import _stage_run_ids, build_six_stage_commands, slugify_taxon
         self.assertTrue(callable(_stage_run_ids)); self.assertEqual(slugify_taxon("Packera anonyma"), "Packera_anonyma")
         stages = build_six_stage_commands(run_script=PROJECT_ROOT / "main.py", focal_taxon="Packera dubia", prefix="dubia", geographic_scope="eastern_na")
         self.assertEqual(len(stages), 6); self.assertTrue(all(["--geographic-scope", "eastern_na"] in [c[i:i + 2] for i in range(len(c) - 1)] for _, _, c in stages))
@@ -157,7 +157,7 @@ class TestEasternNAMonographCLI(unittest.TestCase):
             self.assertTrue(any("--skip-discovery" in ln for ln in cmd_lines) or all("01_eastern_discovery" not in ln for ln in cmd_lines))
 
     def test_resume_force_and_summarize_only_synthesis(self) -> None:
-        from scripts.pipeline.resolve_genus_monograph import main as monograph_main
+        from plantmatics.pipeline.campaigns.resolve_genus_monograph import main as monograph_main
         with tempfile.TemporaryDirectory() as tmp:
             ws = Path(tmp).resolve()
             _write_csv(ws / "data" / "taxonomy" / "curated_locus_classicus.csv", ["species_standardized", "topotype_note"], [{"species_standardized": "Packera dubia", "topotype_note": "Anchored to P-MICH Flat Rock holotype and heterotypic NY00232445 control."}]); (ws / "main.py").write_text("#!/usr/bin/env python3\n", encoding="utf-8")
@@ -213,7 +213,7 @@ class TestEasternNAMonographCLI(unittest.TestCase):
                 self.assertNotIn("\u2013", md_t); self.assertNotIn("\u2014", md_t)
 
     def test_master_row_focal_only_misid_and_population_verdict_floor(self) -> None:
-        from scripts.pipeline.resolve_genus_monograph import _build_master_row
+        from plantmatics.pipeline.campaigns.resolve_genus_monograph import _build_master_row
         with tempfile.TemporaryDirectory() as tmp:
             ws = Path(tmp).resolve()
             _write_csv(ws / "data" / "taxonomy" / "curated_locus_classicus.csv", ["species_standardized", "topotype_note"], [{"species_standardized": "Packera dubia", "topotype_note": "Anchored to P-MICH Flat Rock holotype and heterotypic NY00232445 control."}])
@@ -255,7 +255,7 @@ class TestEasternNAMonographCLI(unittest.TestCase):
             self.assertEqual(set(pd.read_csv(tables_dir / "curated_vouchers.csv")["catalogNumber"]), {"PAUP_NC1", "PAUP_NC2", "PAUP_TYPE", "ANON_NC1"}); self.assertNotIn("Packera obovata", res.stdout)
 
     def test_compile_complex_resolution_summary_full_queue_merged_k_and_stage2_pulls(self) -> None:
-        from scripts.pipeline.resolve_focal_species_complex import compile_complex_resolution_summary
+        from plantmatics.pipeline.campaigns.resolve_focal_species_complex import compile_complex_resolution_summary
         with tempfile.TemporaryDirectory() as tmp:
             ws = Path(tmp).resolve()
             _write_csv(ws / "data" / "taxonomy" / "curated_locus_classicus.csv", ["species_standardized", "topotype_note"], [{"species_standardized": "Packera dubia", "topotype_note": "Anchored to P-MICH Flat Rock holotype and heterotypic NY00232445 control."}])
@@ -289,7 +289,7 @@ class TestEasternNAMonographCLI(unittest.TestCase):
             self.assertIn("DUB_MIS2", md_txt); self.assertIn("NY00232445", md_txt); self.assertIn("P-MICH", md_txt); self.assertNotIn("\u2013", md_txt); self.assertNotIn("\u2014", md_txt)
 
     def test_focal_complex_three_module_reexports_and_gold_only_stage4(self) -> None:
-        from scripts.pipeline import resolve_focal_species_complex as rfsc
+        from plantmatics.pipeline.campaigns import resolve_focal_species_complex as rfsc
         expected_exports = (
             "slugify_taxon",
             "default_prefix_for_taxon",
@@ -326,7 +326,7 @@ class TestEasternNAMonographCLI(unittest.TestCase):
             self.assertEqual(cmd[cmd.index("--geographic-scope") + 1], "eastern_na")
 
     def test_focal_parent_run_directory_six_stages_and_resume_manifest(self) -> None:
-        from scripts.pipeline import resolve_focal_species_complex as rfsc
+        from plantmatics.pipeline.campaigns import resolve_focal_species_complex as rfsc
         with tempfile.TemporaryDirectory() as tmp:
             ws = Path(tmp).resolve()
             _write_csv(ws / "data" / "taxonomy" / "curated_locus_classicus.csv", ["species_standardized", "topotype_note"], [{"species_standardized": "Packera dubia", "topotype_note": "Anchored to P-MICH Flat Rock holotype and heterotypic NY00232445 control."}]); (ws / "main.py").write_text("#!/usr/bin/env python3\n", encoding="utf-8")
@@ -344,7 +344,7 @@ class TestEasternNAMonographCLI(unittest.TestCase):
             self.assertTrue((pdir / "Packera_dubia_Stage_Comparison.csv").is_file() and (pdir / "Packera_dubia_Complex_Resolution_Report.md").is_file() and (pdir / "focal_complex_run_manifest.json").is_file())
 
     def test_master_row_focal_gdi_isolation_and_abstention(self) -> None:
-        from scripts.pipeline.resolve_genus_monograph import _build_master_row
+        from plantmatics.pipeline.campaigns.resolve_genus_monograph import _build_master_row
         with tempfile.TemporaryDirectory() as tmp:
             ws = Path(tmp).resolve()
             _write_csv(ws / "data" / "taxonomy" / "curated_locus_classicus.csv", ["species_standardized", "topotype_note"], [{"species_standardized": "Packera dubia", "topotype_note": "Anchored to P-MICH Flat Rock holotype and heterotypic NY00232445 control."}]); db_path = _seed_voucher_db(ws / "data" / "plantmatics.sqlite", {"Packera schweinitziana": 2, "Packera aurea": 2})
@@ -433,7 +433,7 @@ class TestEasternNAMonographCLI(unittest.TestCase):
         """Verify calibrated `[Auto-Neighbors]` cap & sp. nov. exclusion, LPT order, primary-stage gating, and Warm-R ping/shutdown."""
         from plantmatics.core.runtime.r_stage_daemon import WarmRStageDaemon, send_daemon_rpc
         from plantmatics.harvest.spatial.step01_neighbor_calibration import select_calibrated_complex_neighbors
-        from scripts.pipeline.step07_monograph_wave_scheduler import is_primary_decision_stage, sort_species_lpt
+        from plantmatics.pipeline.campaigns.step07_monograph_wave_scheduler import is_primary_decision_stage, sort_species_lpt
 
         with tempfile.TemporaryDirectory() as td:
             tp = Path(td)
@@ -472,7 +472,7 @@ class TestEasternNAMonographCLI(unittest.TestCase):
                 self.assertEqual(m_rpc.call_args[0][1]["cli_args"], ["--seed", "42"])
             self.assertFalse(Path(sock_p).exists(), "Warm-R daemon must unlink its Unix socket on clean shutdown")
 
-            from scripts.pipeline.step07_monograph_verdict_utils import reconcile_monograph_species_verdict, summarize_species_stage6b_varieties
+            from plantmatics.pipeline.campaigns.step07_monograph_verdict_utils import reconcile_monograph_species_verdict, summarize_species_stage6b_varieties
             s6d = tp / "s6_paupercula"; (s6d / "outputs" / "reports").mkdir(parents=True)
             pd.DataFrame([
                 {"parent_species": "Packera paupercula", "concept_id": "p__sav", "canonical_concept": "Packera paupercula var. savannarum", "recommended_packera_var_name": "Packera paupercula var. savannarum", "current_taxonomic_status": "Currently_Recognized_Variety", "publication_year": 2006, "taxonomic_verdict": "Retain_Recognized_Variety"},

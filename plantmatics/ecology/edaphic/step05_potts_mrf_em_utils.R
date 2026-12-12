@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/analysis/step05_potts_mrf_em_utils.R
+# Module: plantmatics/ecology/edaphic/step05_potts_mrf_em_utils.R
 # Project: Plantmatics Species Delimitation & Morphometrics Pipeline (NCU)
 # Description:
 #   Boundary-Aware Spatial Graph Construction, Multivariate Student-t (nu = 8)

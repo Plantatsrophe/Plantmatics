@@ -12,14 +12,14 @@ from pathlib import Path
 import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from scripts.analysis.fsus_botanical_priors import (
+from plantmatics.publication.keys.fsus_botanical_priors import (
     format_icn_italic_binomial_or_trinomial,
 )
-from scripts.analysis.fsus_dichotomous_key_engine import (
+from plantmatics.publication.keys.fsus_dichotomous_key_engine import (
     CoupletLead,
     build_fsus_key_graph,
 )
-from scripts.analysis.fsus_taxon_profiler import (
+from plantmatics.publication.keys.fsus_taxon_profiler import (
     TaxonFieldProfile,
     format_fsus_account_distribution,
 )

@@ -1,13 +1,15 @@
 # ==============================================================================
-# Module: scripts/figures/step06_tier_figures.R
+# Module: plantmatics/figures/eco_geno_plates/step06_tier_figures.R
 # Project: Plantmatics | Affiliation: UNC-Chapel Hill Herbarium (NCU)
 # Adaptive 300-DPI PNG-only 3-plate figure suite for Step 06 Tiers 2 to 4.
 # ==============================================================================
 
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
-for (.p6t in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R", "step06_reticulation_figures.R")) {
-  for (.d6t in c("scripts/figures", "../figures", dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))))) {
+if (!exists("pm_source", mode = "function") && file.exists("plantmatics/core/r_bridge/pm_source.R")) source("plantmatics/core/r_bridge/pm_source.R")
+for (.p6t in c("theme_plantmatics_pub.R", "step06_tree_tanglegram_utils.R", "step06_reticulation_figures.R")) {
+  if (exists("pm_source", mode = "function")) { pm_source(.p6t, optional = TRUE); next }
+  for (.d6t in c("plantmatics/figures/shared", "plantmatics/figures/eco_geno_plates", dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))))) {
     if (!is.na(.d6t) && nzchar(.d6t) && file.exists(file.path(.d6t, .p6t))) { source(file.path(.d6t, .p6t)); break }
   }
 }
@@ -16,7 +18,7 @@ for (.p6t in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R", "step06_
   ggplot2::ggplot() +
     ggplot2::annotate("text", x = 0.5, y = 0.5, label = msg_txt, size = 3.6, color = "#334155") +
     ggplot2::coord_cartesian(xlim = c(0, 1), ylim = c(0, 1)) +
-    theme_packera_pub(base_size = 10.8) +
+    theme_plantmatics_pub(base_size = 10.8) +
     ggplot2::theme(axis.text = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank(), panel.grid.major = ggplot2::element_blank()) +
     ggplot2::labs(title = title_txt, subtitle = sub_txt, x = NULL, y = NULL)
 }
@@ -87,7 +89,7 @@ for (.p6t in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R", "step06_
     ggplot2::scale_y_continuous(limits = c(-0.2, nt + 0.6), expand = c(0.02, 0.02)) +
     ggplot2::coord_cartesian(clip = "off") +
     ggplot2::labs(title = title_txt, subtitle = sub_txt, x = NULL, y = NULL) +
-    theme_packera_pub(base_size = 10.6) + ggplot2::theme(legend.position = "none", plot.title = ggplot2::element_text(face = "bold", size = 11.1, color = "#0F172A"), plot.subtitle = ggplot2::element_text(size = 8.8, color = "#475569"))
+    theme_plantmatics_pub(base_size = 10.6) + ggplot2::theme(legend.position = "none", plot.title = ggplot2::element_text(face = "bold", size = 11.1, color = "#0F172A"), plot.subtitle = ggplot2::element_text(size = 8.8, color = "#475569"))
   if (exists("add_phylo_support_and_scalebar_gg", mode = "function")) {
     p <- add_phylo_support_and_scalebar_gg(p, tr_u, dx, yp, nt, tot, mx, show_support = show_support, unit_lbl = unit_s)
   }
@@ -105,7 +107,7 @@ for (.p6t in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R", "step06_
     ggplot2::scale_color_manual(values = st_p$pal, labels = lab_fn, name = "Taxon (Fixed Key)") +
     ggplot2::scale_shape_manual(values = st_p$shp, labels = lab_fn, name = "Taxon (Fixed Key)") +
     ggplot2::labs(title = title_txt, subtitle = sub_txt, x = e1, y = e2) +
-    theme_packera_pub(base_size = 10.6) + ggplot2::theme(panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55), legend.position = "right")
+    theme_plantmatics_pub(base_size = 10.6) + ggplot2::theme(panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55), legend.position = "right")
 }
 
 .tier_gdi_gg <- function(gdi_df, title_txt, sub_txt = NULL, diag_lines = NULL) {
@@ -180,7 +182,7 @@ for (.p6t in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R", "step06_
       ggplot2::geom_point(data = pts, ggplot2::aes(x = .data$map_x, y = .data$map_y), shape = 16L, size = 4.0, color = "white", alpha = 0.85, inherit.aes = FALSE) +
       ggplot2::geom_point(data = pts, ggplot2::aes(x = .data$map_x, y = .data$map_y, color = .data$grp_col, shape = .data$grp_col), size = 3.1, fill = NA, stroke = 1.20, inherit.aes = FALSE) +
       ggplot2::scale_color_manual(values = pal, labels = lab_m, name = leg_nm) + ggplot2::scale_shape_manual(values = sh, labels = lab_m, name = leg_nm) +
-      ggplot2::labs(title = title_txt, subtitle = sub_txt) + theme_packera_pub(base_size = 10.4) +
+      ggplot2::labs(title = title_txt, subtitle = sub_txt) + theme_plantmatics_pub(base_size = 10.4) +
       ggplot2::theme(panel.background = ggplot2::element_rect(fill = "#EEF4F8", color = NA), plot.title = ggplot2::element_text(face = "bold", size = 11.1, color = "#0F172A"), plot.subtitle = ggplot2::element_text(size = 8.6, color = "#475569"))
     if (is_tight) {
       st_lbl <- if ("stateProvince" %in% names(geo_df) && any(nzchar(trimws(as.character(geo_df$stateProvince))))) paste0(trimws(as.character(geo_df$stateProvince[nzchar(trimws(as.character(geo_df$stateProvince)))][1L])), " locality") else "Single locality cluster"
@@ -191,7 +193,7 @@ for (.p6t in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R", "step06_
   }
   ggplot2::ggplot(geo_df, ggplot2::aes(x = .data$lon, y = .data$lat, color = .data$grp_col, shape = .data$grp_col)) +
     ggplot2::geom_point(size = 2.9, fill = NA, stroke = 1.15) + ggplot2::scale_color_manual(values = pal, labels = lab_m, name = leg_nm) + ggplot2::scale_shape_manual(values = sh, labels = lab_m, name = leg_nm) +
-    ggplot2::labs(title = title_txt, subtitle = sub_txt, x = "Longitude (\u00b0E)", y = "Latitude (\u00b0N)") + theme_packera_pub(base_size = 10.4)
+    ggplot2::labs(title = title_txt, subtitle = sub_txt, x = "Longitude (\u00b0E)", y = "Latitude (\u00b0N)") + theme_plantmatics_pub(base_size = 10.4)
 }
 
 # Graphics devices (ragg/Cairo/grid) are non-fork-safe (.agents/rules/multithreading.md Section 2); render plates serially.
@@ -230,7 +232,7 @@ for (.p6t in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R", "step06_
         ggplot2::scale_fill_manual(values = c("Concordant Sister" = "#CCFBF1", "Discordant Sister" = "#FEF3C7", "Unlinked" = "#F1F5F9"), name = "Backbone Agreement") +
         ggplot2::scale_y_discrete(labels = lab_icn) +
         ggplot2::labs(title = d_hdr, subtitle = sprintf("Direct nearest-sister calls across ASTRAL-Pro3 & Monophyletic Outgroup (%d concordant | %d discordant)", as.integer(n_conc), as.integer(n_disc)), x = NULL, y = NULL) +
-        theme_packera_pub(base_size = 10.4) +
+        theme_plantmatics_pub(base_size = 10.4) +
         ggplot2::theme(panel.border = ggplot2::element_blank(), panel.grid.major = ggplot2::element_blank(), axis.line = ggplot2::element_blank(), legend.position = "bottom",
                        plot.title = ggplot2::element_text(face = "bold", size = 11.1, color = "#0F172A"), plot.subtitle = ggplot2::element_text(size = 8.8, color = "#475569"))
     } else .tier_empty(d_hdr, "No concordance rows")
@@ -277,7 +279,7 @@ for (.p6t in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R", "step06_
         ggplot2::geom_tile(color = "#FFFFFF", linewidth = 0.50) + ggplot2::geom_text(ggplot2::aes(label = .data$sym), size = 3.0, fontface = "bold", color = ifelse(m_df$present == "Present", "white", "#94A3B8")) +
         ggplot2::scale_fill_manual(values = c("Absent" = "#F1F5F9", "Present" = "#009E73"), name = "Backbone") +
         ggplot2::scale_y_discrete(labels = lab_icn) + ggplot2::labs(title = "B. Nuclear & Plastome Cophylogeny Coverage", subtitle = "Taxon representation across nuclear backbones & 111-taxon plastome", x = NULL, y = NULL) +
-        theme_packera_pub(base_size = 10.4) + ggplot2::theme(panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_blank(), panel.grid.major = ggplot2::element_blank(), plot.title = ggplot2::element_text(face = "bold", size = 11.1, color = "#0F172A"), plot.subtitle = ggplot2::element_text(size = 8.6, color = "#475569"))
+        theme_plantmatics_pub(base_size = 10.4) + ggplot2::theme(panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_blank(), panel.grid.major = ggplot2::element_blank(), plot.title = ggplot2::element_text(face = "bold", size = 11.1, color = "#0F172A"), plot.subtitle = ggplot2::element_text(size = 8.6, color = "#475569"))
     } else .tier_empty("B. Nuclear & Plastome Cophylogeny Coverage", "No concordance table")
     p6c_c <- if (is.data.frame(p$concordance_df) && any(is.finite(p$concordance_df$mo_astralpro_jaccard))) {
       jc <- p$concordance_df[is.finite(p$concordance_df$mo_astralpro_jaccard), , drop = FALSE]
@@ -304,7 +306,7 @@ for (.p6t in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R", "step06_
       md <- p$monophyly_df; md$st <- gsub("_", " ", as.character(md$monophyly_status))
       ggplot2::ggplot(md, ggplot2::aes(x = .data$locus, y = .data$taxon, fill = .data$st)) +
         ggplot2::geom_tile(color = "#FFFFFF", linewidth = 0.45) + ggplot2::scale_fill_manual(values = get_combinatorial_palette_r(unique(md$st)), name = "Monophyly") +
-        ggplot2::scale_y_discrete(labels = lab_icn) + ggplot2::labs(title = "D. Locus Coverage & Monophyly Status", x = "Locus", y = NULL) + theme_packera_pub(base_size = 10.6)
+        ggplot2::scale_y_discrete(labels = lab_icn) + ggplot2::labs(title = "D. Locus Coverage & Monophyly Status", x = "Locus", y = NULL) + theme_plantmatics_pub(base_size = 10.6)
     } else .tier_empty("D. Locus Coverage & Monophyly Status", "No locus coverage table")
     .tier_save((p6a_a | p6a_b) / (p6a_c | p6a_d), .tier_plt_ttl("[Tier 3 - Public Multi-Locus] ", foc, ": Gene Trees & Divergence PCoA", "[Tier 3 - Public Multi-Locus] Gene Trees & Divergence PCoA"), fig_a, 11.0)
   }
@@ -322,7 +324,7 @@ for (.p6t in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R", "step06_
         ggplot2::geom_tile(color = "#FFFFFF", linewidth = 0.45) + ggplot2::geom_text(ggplot2::aes(label = .data$lbl), size = 2.6, color = ifelse(dx$mean_dxy > 0.5 * max(dx$mean_dxy, na.rm = TRUE), "white", "#0F172A")) +
         ggplot2::scale_fill_gradient(low = "#F8FAFC", high = "#0072B2", name = "d_XY") +
         ggplot2::scale_x_discrete(labels = lab_icn) + ggplot2::scale_y_discrete(labels = lab_icn) +
-        ggplot2::labs(title = "B. Pairwise Taxon Mean Divergence (d_XY)", x = NULL, y = NULL) + theme_packera_pub(base_size = 10.4) +
+        ggplot2::labs(title = "B. Pairwise Taxon Mean Divergence (d_XY)", x = NULL, y = NULL) + theme_plantmatics_pub(base_size = 10.4) +
         ggplot2::theme(panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_blank(), panel.grid.major = ggplot2::element_blank(), axis.text.x = ggplot2::element_text(angle = 30, hjust = 1))
     } else .tier_empty("B. Pairwise Taxon Mean d_XY", "Insufficient taxon pairs")
     p6b_c <- if (is.data.frame(p$barcode_df) && nrow(p$barcode_df) > 0L) {
@@ -349,7 +351,7 @@ for (.p6t in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R", "step06_
       md <- p$monophyly_df; md$st <- gsub("_", " ", as.character(md$monophyly_status))
       ggplot2::ggplot(md, ggplot2::aes(x = .data$locus, y = .data$taxon, fill = .data$st)) +
         ggplot2::geom_tile(color = "#FFFFFF", linewidth = 0.45) + ggplot2::scale_fill_manual(values = get_combinatorial_palette_r(unique(md$st)), name = "Clade") +
-        ggplot2::scale_y_discrete(labels = lab_icn) + ggplot2::labs(title = "B. Multi-Locus Clade Concordance", x = "Locus", y = NULL) + theme_packera_pub(base_size = 10.4) + ggplot2::theme(panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_blank(), panel.grid.major = ggplot2::element_blank())
+        ggplot2::scale_y_discrete(labels = lab_icn) + ggplot2::labs(title = "B. Multi-Locus Clade Concordance", x = "Locus", y = NULL) + theme_plantmatics_pub(base_size = 10.4) + ggplot2::theme(panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_blank(), panel.grid.major = ggplot2::element_blank())
     } else .tier_empty("B. Multi-Locus Clade Concordance", "Single locus only")
     p6c_c <- if (is.data.frame(p$model_sel_df) && nrow(p$model_sel_df) > 0L && "bic_weight" %in% names(p$model_sel_df)) {
       ms <- p$model_sel_df
@@ -378,7 +380,7 @@ for (.p6t in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R", "step06_
         ggplot2::coord_flip() + ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0, 0.14))) +
         ggplot2::scale_fill_manual(values = c("Tier 1 Gold" = "#0072B2", "Tier 2 Silver" = "#D55E00", "Tier 3 Bronze" = "#94A3B8"), name = "Authority Tier") +
         ggplot2::labs(title = "C. Top Ranked DNA Extraction Candidates (>= 1995)", x = "Voucher Barcode", y = "Priority Score") +
-        theme_packera_pub(base_size = 10.4) + ggplot2::theme(panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55), plot.title = ggplot2::element_text(face = "bold", size = 11.1, color = "#0F172A"))
+        theme_plantmatics_pub(base_size = 10.4) + ggplot2::theme(panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55), plot.title = ggplot2::element_text(face = "bold", size = 11.1, color = "#0F172A"))
     } else .tier_empty("C. Top DNA Extraction Candidates", "No candidate vouchers >= 1995")
     p6a_d <- if (is.data.frame(p$coverage_matrix_df) && nrow(p$coverage_matrix_df) > 0L) {
       cm <- p$coverage_matrix_df; cm$mod_lbl <- gsub("_", " ", as.character(cm$modality)); pv <- suppressWarnings(as.numeric(cm$present_frac))
@@ -392,12 +394,12 @@ for (.p6t in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R", "step06_
           ggplot2::geom_text(ggplot2::aes(label = .data$sym), size = 3.2, fontface = "bold", color = ifelse(cm$st == "Present", "white", "#94A3B8")) +
           ggplot2::scale_fill_manual(values = c("Present" = "#0072B2", "Missing" = "#F1F5F9"), name = "Data Staged") +
           ggplot2::scale_y_discrete(labels = lab_icn) + ggplot2::labs(title = "D. Complex Modality Coverage Matrix", x = "Modality", y = NULL) +
-          theme_packera_pub(base_size = 10.4) + ggplot2::theme(panel.border = ggplot2::element_blank(), panel.grid.major = ggplot2::element_blank(), axis.line = ggplot2::element_blank(), plot.title = ggplot2::element_text(face = "bold", size = 11.1, color = "#0F172A"))
+          theme_plantmatics_pub(base_size = 10.4) + ggplot2::theme(panel.border = ggplot2::element_blank(), panel.grid.major = ggplot2::element_blank(), axis.line = ggplot2::element_blank(), plot.title = ggplot2::element_text(face = "bold", size = 11.1, color = "#0F172A"))
       } else {
         ggplot2::ggplot(cm, ggplot2::aes(x = .data$mod_lbl, y = .data$taxon, fill = .data$present_frac)) +
           ggplot2::geom_tile(color = "#FFFFFF", linewidth = 0.45) + ggplot2::scale_fill_gradient(low = "#F1F5F9", high = "#0072B2", limits = c(0, 1), name = "Coverage") +
           ggplot2::scale_y_discrete(labels = lab_icn) + ggplot2::labs(title = "D. Complex Modality Coverage Matrix", x = "Modality", y = NULL) +
-          theme_packera_pub(base_size = 10.4) + ggplot2::theme(panel.border = ggplot2::element_blank(), panel.grid.major = ggplot2::element_blank(), axis.line = ggplot2::element_blank())
+          theme_plantmatics_pub(base_size = 10.4) + ggplot2::theme(panel.border = ggplot2::element_blank(), panel.grid.major = ggplot2::element_blank(), axis.line = ggplot2::element_blank())
       }
     } else .tier_empty("D. Complex Modality Coverage", "No coverage rows")
     .tier_save((p6a_a | p6a_b) / (p6a_c | p6a_d), .tier_plt_ttl("[Tier 4 - Cytology & Gap] ", foc, ": Extraction Priorities & Backbone Context", "[Tier 4 - Cytology & Sampling Gap] Extraction Priorities & Backbone Context"), fig_a, 11.0)
@@ -456,7 +458,7 @@ for (.p6t in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R", "step06_
         ggplot2::scale_fill_manual(values = c("Compatible" = "#CCFBF1", "Ploidy Barrier" = "#FFEDD5", "No CCDB Count" = "#F1F5F9"), name = "Cytotype") +
         ggplot2::scale_x_discrete(labels = lab_icn) + ggplot2::scale_y_discrete(labels = lab_icn) +
         ggplot2::labs(title = "D. Cytotype Reproductive Barrier Matrix", subtitle = "Diagonal shows modal ploidy; \u00d7 marks inter-cytotype barrier", x = NULL, y = NULL) +
-        theme_packera_pub(base_size = 10.2) + ggplot2::theme(panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_blank(), panel.grid.major = ggplot2::element_blank(), axis.text.x = ggplot2::element_text(angle = 32, hjust = 1, size = 8.4), axis.text.y = ggplot2::element_text(size = 8.4), plot.title = ggplot2::element_text(face = "bold", size = 11.1, color = "#0F172A"), plot.subtitle = ggplot2::element_text(size = 8.6, color = "#475569"))
+        theme_plantmatics_pub(base_size = 10.2) + ggplot2::theme(panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_blank(), panel.grid.major = ggplot2::element_blank(), axis.text.x = ggplot2::element_text(angle = 32, hjust = 1, size = 8.4), axis.text.y = ggplot2::element_text(size = 8.4), plot.title = ggplot2::element_text(face = "bold", size = 11.1, color = "#0F172A"), plot.subtitle = ggplot2::element_text(size = 8.6, color = "#475569"))
     } else .tier_empty("D. Cytotype Reproductive Barrier Matrix", "Fewer than 2 taxa with modal ploidy")
     .tier_save((p6c_a | p6c_b) / (p6c_c | p6c_d), .tier_plt_ttl("[Tier 4 - Cytology & Gap] ", foc, ": Cytotype Barriers & Voucher Audit", "[Tier 4 - Cytology & Gap] Cytotype Barriers & Voucher Audit"), fig_c)
   }

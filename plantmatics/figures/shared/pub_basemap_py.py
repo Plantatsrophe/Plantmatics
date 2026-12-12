@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 _BASEMAP_CACHE: Optional[Dict[str, List[Tuple[np.ndarray, np.ndarray]]]] = None
 
 # Snyder (1987) NAD83 / Conus Albers Equal-Area (EPSG:5070) constants in meters
@@ -66,7 +66,7 @@ def _load_na_rings_projected_km() -> Dict[str, List[Tuple[np.ndarray, np.ndarray
     json_p = PROJECT_ROOT / "data" / "environmental" / "basemap" / "na_basemap_lonlat.json"
     if not json_p.is_file():
         r_script = (
-            "source('scripts/figures/theme_packera_pub.R'); "
+            "source('plantmatics/figures/shared/theme_plantmatics_pub.R'); "
             "invisible(.build_na_basemap_5070_bundle(allow_download = TRUE))"
         )
         try:

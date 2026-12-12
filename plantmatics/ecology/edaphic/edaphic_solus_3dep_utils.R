@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Script: scripts/analysis/edaphic_solus_3dep_utils.R
+# Script: plantmatics/ecology/edaphic/edaphic_solus_3dep_utils.R
 # Project: Plantmatics / Packera Species Delimitation Pipeline (NCU)
 # Description:
 #   SOLUS100 100 m soil/lithic fallback (SSURGO-primary bedrock coalescence),

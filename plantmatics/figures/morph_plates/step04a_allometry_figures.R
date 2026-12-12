@@ -1,5 +1,5 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
-# Module: scripts/figures/step04a_allometry_figures.R
+# Module: plantmatics/figures/morph_plates/step04a_allometry_figures.R
 # Step 04 Plate 04A (`fig04a_foliar_allometry_audit.png`):
 # Exact ruler-calibrated `log_centsize_mm` predictor, fixed CVD-safe monograph
 # palette + hollow shapes, adaptive focal EPA ecoregion stratification,

@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/figures/step07_diagnosability_figures.R
+# Module: plantmatics/figures/synth_plates/step07_diagnosability_figures.R
 # Dynamic 5-panel ((A | B | C) / (D | E)) 300-DPI PNG Stage 6 Diagnosability:
 #   Panel A: Projected EPSG:5070 Geographic Distribution & Type Localities
 #   Panel B: Supervised morphospace (1D CV1 density when G=2; 2D CV1/CV2 G>=3)
@@ -64,7 +64,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 .S06_NON_BASAL_TRAITS <- c("involucre_height_mm", "corymb_peduncle_spacing_mm", "corymb_span_mm", "plant_height_cm", "auriculate_clasping_score", "heteroblasty_ect_distance", "capitula_count", "log1p_capitulum_count", "phyllary_tip_melanism_l", "root_spread_ar", "stolon_bridge_score")
 .s06_basal_mask <- function(df) if ("morph_tier_source" %in% names(df)) is.na(df$morph_tier_source) | !(trimws(as.character(df$morph_tier_source)) %in% c("Cauline_Only_Fallback", "Transitional_Passive")) else rep(TRUE, nrow(df))
 .pretty_s06_axis_label <- function(col_name) if (col_name %in% names(.S06_AXIS_LABELS)) unname(.S06_AXIS_LABELS[[col_name]]) else if (exists("humanize_trait_or_axis_label_r", mode = "function")) humanize_trait_or_axis_label_r(col_name) else gsub("_+", " ", col_name)
-.open_theme_s06 <- function(base_size = 10.4) theme_packera_pub(base_size = base_size) + ggplot2::theme(panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55))
+.open_theme_s06 <- function(base_size = 10.4) theme_plantmatics_pub(base_size = base_size) + ggplot2::theme(panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55))
 .int_breaks_s06 <- function(lim) { b <- unique(round(pretty(lim))); b[b >= 0] }
 
 .build_stage06_map_panel_gg <- function(df, grp_vec, grp_lvls, pal_cols, shp_vals, title_txt = "A. Geographic Range & Type Localities") {
@@ -107,7 +107,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     }
     sub_m <- sprintf("EPSG:5070 Albers (n = %d sheets%s)", nrow(pts), if (n_q > 0L) sprintf("; %d centroid%s excl.", n_q, ifelse(n_q == 1L, "", "s")) else "")
     return(pm + ggplot2::scale_color_manual(values = pal_cols, drop = FALSE) + ggplot2::scale_shape_manual(values = shp_vals, drop = FALSE) +
-      ggplot2::labs(title = title_txt, subtitle = sub_m) + theme_packera_pub(base_size = 10.4) +
+      ggplot2::labs(title = title_txt, subtitle = sub_m) + theme_plantmatics_pub(base_size = 10.4) +
       ggplot2::theme(panel.background = ggplot2::element_rect(fill = "#EEF4F8", color = NA), legend.position = "none"))
   }
   empty_packera_panel_gg(title_txt, "Projected basemap helper unavailable.", base_size = 10.4, text_size = 3.4)

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Module: scripts/data_prep/step06_voucher_linker_utils.py
+Module: plantmatics/genomics/ingest/step06_voucher_linker_utils.py
 Project: Plantmatics - Packera Species Delimitation & Morphometrics Pipeline
 Affiliation: University of North Carolina at Chapel Hill Herbarium (NCU)
 
@@ -19,7 +19,7 @@ import numpy as np
 
 from plantmatics.core.runtime.io_utils import open_sqlite_readonly
 
-from scripts.data_prep.step06_sample_metadata_utils import (
+from plantmatics.genomics.ingest.step06_sample_metadata_utils import (
     _NON_TYPE_STATUS_TOKENS, _canonical_taxon_equiv_key, _normalize_event_date_part,
     _normalize_exsiccatae_key, _safe_text, evaluate_step06_sample_coordinates, strip_smart_quotes,
 )

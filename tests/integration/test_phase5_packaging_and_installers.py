@@ -18,9 +18,9 @@ import unittest
 
 import yaml
 
-from scripts.packaging.bundle_packager import package_installer_bundle
-from scripts.packaging.cold_boot_smoke import run_cold_boot_smoke
-from scripts.packaging.resumable_downloader import (
+from plantmatics.packaging_tools.bundle_packager import package_installer_bundle
+from plantmatics.packaging_tools.cold_boot_smoke import run_cold_boot_smoke
+from plantmatics.packaging_tools.resumable_downloader import (
     AirGappedNetworkError,
     ChecksumMismatchError,
     compute_file_sha256,

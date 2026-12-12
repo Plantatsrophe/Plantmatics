@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 ===============================================================================
-Module: scripts/data_prep/env_climate_soil_utils.py
+Module: plantmatics/ecology/layers/env_climate_soil_utils.py
 Project: Plantmatics Species Delimitation & Morphometrics Pipeline (NCU)
 
 Description:
@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from plantmatics.core.config.config import resolve_max_workers
-from scripts.data_prep.env_sgmc_3dep_utils import MIN_VALID_FILE_BYTES, _is_valid_tiff
+from plantmatics.ecology.layers.env_sgmc_3dep_utils import MIN_VALID_FILE_BYTES, _is_valid_tiff
 
 logger = logging.getLogger("packera.env_layers")
 

@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -18,20 +18,20 @@ from plantmatics.core.db.store.db import fetch_run_scoped_master_view_rows
 from plantmatics.harvest.intake.harvester import standardize_packera_taxon
 from plantmatics.core.runtime.io_utils import atomic_write_csv_rows, atomic_write_text, get_env_dual, open_sqlite_readonly, safe_finite_float
 from plantmatics.harvest.authority.taxonomy_authority import evaluate_eastern_na_cohort_filter
-from scripts.pipeline.resolve_focal_species_complex import (
+from plantmatics.pipeline.campaigns.resolve_focal_species_complex import (
     _extract_stage_metrics, _fetch_complex_rows_for_run, _read_csv_rows, _six_stage_run_ids, _stage_run_ids,
     build_six_stage_commands, compile_complex_resolution_summary, slugify_taxon,
 )
-from scripts.pipeline.step07_monograph_reassignment_utils import (
+from plantmatics.pipeline.campaigns.step07_monograph_reassignment_utils import (
     build_monograph_reassignment_ledger, compute_monograph_eviction_and_inbound_stats, execute_two_wave_phase_b,
 )
-from scripts.pipeline.step07_monograph_verdict_utils import (
+from plantmatics.pipeline.campaigns.step07_monograph_verdict_utils import (
     reconcile_monograph_species_verdict, summarize_species_stage6b_varieties,
 )
-from scripts.pipeline.step07_monograph_wave_scheduler import (
+from plantmatics.pipeline.campaigns.step07_monograph_wave_scheduler import (
     is_real_subprocess_run, render_primary_monograph_figures_batch, resolve_auto_species_jobs, summarize_run_stage_timings,
 )
-from scripts.pipeline.step07_phase_c_orchestrator import (
+from plantmatics.pipeline.campaigns.step07_phase_c_orchestrator import (
     build_low_n_dossier_master_row, compile_genus_summary_report, discover_low_n_regional_taxa,
     execute_low_n_endemic_dossiers, execute_phase_c_discovery_and_novel, join_phase_a3_background,
     launch_phase_a3_background, render_monograph_synthesis_report,
@@ -412,7 +412,7 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
         low_n_taxa: List[Tuple[str, int]] = []
         disc_all_kw = {**disc_kw, "min_vouchers": 1}
         if stage06_only and sweep_ran:
-            from scripts.pipeline.step07_infraspecific_monograph_utils import rerun_stage06_for_monograph_species
+            from plantmatics.pipeline.campaigns.step07_infraspecific_monograph_utils import rerun_stage06_for_monograph_species
             rerun_stage06_for_monograph_species(ws=ws, parent_run_id=parent_run_id, qualifying=qualifying, slugify_fn=slugify_taxon, threads=eff_threads, species_jobs=resolve_auto_species_jobs(args.species_jobs, eff_threads, len(qualifying)), warm_sock=warm_sock)
         elif sweep_ran:
             rc_b, qualifying, ledger_csv = execute_two_wave_phase_b(ws=ws, run_script=run_script, parent_run_id=parent_run_id, g1_eff=g1_eff, g2=g2, qualifying=qualifying, args=args, ro_db_file=ro_db_file, eff_threads=phase_b_threads, statuses=statuses, slugify_fn=slugify_taxon, species_cmds_fn=_species_commands, run_batch_fn=_run_stage_batch, discover_all_fn=lambda: discover_qualifying_eastern_species(ws, **disc_all_kw), extra_env=phase_env or None)
@@ -452,8 +452,8 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
         if len(compile_items) >= 2:
             with ThreadPoolExecutor(max_workers=min(len(compile_items), eff_threads, 32)) as pool: master_rows = list(pool.map(_compile_sp_row, compile_items))
         else: master_rows = [_compile_sp_row(it) for it in compile_items]
-        from scripts.pipeline.step07_infraspecific_monograph_utils import compile_monograph_infraspecific_synthesis
-        from scripts.pipeline.step07_monograph_gap_roadmap import compile_monograph_sampling_gap_roadmap
+        from plantmatics.pipeline.campaigns.step07_infraspecific_monograph_utils import compile_monograph_infraspecific_synthesis
+        from plantmatics.pipeline.campaigns.step07_monograph_gap_roadmap import compile_monograph_sampling_gap_roadmap
         sp_slugs = [(sp, slugify_taxon(sp)) for sp, _ in qualifying]
         _, _, infra_md = compile_monograph_infraspecific_synthesis(parent_dir=parent_dir, species_slugs=sp_slugs)
         _, roadmap_md = compile_monograph_sampling_gap_roadmap(parent_dir=parent_dir, species_slugs=sp_slugs, g2_dir=ws / "runs" / g2)
@@ -466,8 +466,8 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
             except Exception as exc_fb: print(f"[Monograph Batch Figures Note] {exc_fb}", file=sys.stderr)
         _write_atomic_text(artifacts[2], json.dumps({"parent_run_id": parent_run_id, "created_date": datetime.now().astimezone().isoformat(), "unique_id": unique_id, "git_commit_sha": _git_commit_sha(ws), "cli_arguments": raw_argv, "genus_stage_run_ids": {"stage_1_discovery": g1_eff, "stage_2_purified_genus": g2, "stage_3_gold_thin_audit": g3}, "phase_c_run_ids": phase_c_ids, "reassignment_ledger_csv": str(ledger_csv.relative_to(parent_dir)) if ledger_csv.is_file() else "", "species_directories": {sp: slugify_taxon(sp) for sp, _ in qualifying}, "low_n_dossier_directories": {sp: slugify_taxon(sp) for sp, _ in low_n_taxa}, "stage_completion_statuses": statuses, "stage_timing_summary": summarize_run_stage_timings(parent_dir)}, indent=2) + "\n")
         try:
-            from scripts.figures.monograph_eastern_na_synthesis_fig import render_monograph_eastern_na_synthesis_png
-            if (mono_png := render_monograph_eastern_na_synthesis_png(parent_dir, master_rows, g2_run_id=g2)) is not None and mono_png.is_file():
+            from plantmatics.figures.synth_plates.monograph_synthesis_fig import render_monograph_synthesis_png
+            if (mono_png := render_monograph_synthesis_png(parent_dir, master_rows, g2_run_id=g2)) is not None and mono_png.is_file():
                 artifacts = (*artifacts, mono_png)
         except Exception as exc_mf: print(f"[Monograph Figure Note] Could not render Figure_Monograph_Eastern_NA_Synthesis.png: {exc_mf}", file=sys.stderr)
         if args.output_dir is not None and args.output_dir.resolve() != parent_dir.resolve():

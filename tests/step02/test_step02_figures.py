@@ -20,7 +20,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-step02 = importlib.import_module("scripts.pipeline.02_segment_and_extract")
+step02 = importlib.import_module("plantmatics.pipeline.cli.02_segment_and_extract")
 SegmentAndExtractPipeline = step02.SegmentAndExtractPipeline
 compute_lm3_shape_metrics = step02.compute_lm3_shape_metrics
 

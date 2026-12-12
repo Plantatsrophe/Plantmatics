@@ -1,5 +1,5 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
-# Module: scripts/analysis/step07_organellar_triage_utils.R (NCU Herbarium)
+# Module: plantmatics/synthesis/genomic_cyto/step07_organellar_triage_utils.R (NCU Herbarium)
 # Quality-gated organellar placement hydration, small-batch reference cytonuclear
 # capture flagging, Stage 2 maternal cpDNA polarity, and non-mutating OOP cues.
 

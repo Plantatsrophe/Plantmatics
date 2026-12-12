@@ -30,18 +30,18 @@ from plantmatics.core.config.config import (
     write_run_metadata,
 )
 from plantmatics.core.db.store.db import purge_runs_only, purge_segments_and_runs
-from scripts.pipeline.cli_env_doctor import (
+from plantmatics.pipeline.cli.cli_env_doctor import (
     check_environment,
     run_check_env,
     run_download_weights,
 )
-from scripts.pipeline.cli_parser_subcommands_a import (
+from plantmatics.pipeline.cli.cli_parser_subcommands_a import (
     _add_common_subparser_args,
     _add_curation_parity_args,
     register_subcommands_a,
 )
-from scripts.pipeline.cli_parser_subcommands_b import register_subcommands_b
-from scripts.pipeline.cli_run_context import (
+from plantmatics.pipeline.cli.cli_parser_subcommands_b import register_subcommands_b
+from plantmatics.pipeline.cli.cli_run_context import (
     _COHORT_SYNC_CACHE,
     _apply_explicit_db_arg,
     _attach_run_log_handler,
@@ -54,7 +54,7 @@ from scripts.pipeline.cli_run_context import (
     verify_dir_has_files,
     verify_file_exists,
 )
-from scripts.pipeline.cli_stage_genomics_dl import (
+from plantmatics.pipeline.cli.cli_stage_genomics_dl import (
     run_download_public_cytology_cli,
     run_download_public_genomics_cli,
     run_download_taxonomic_backbone_cli,
@@ -62,25 +62,25 @@ from scripts.pipeline.cli_stage_genomics_dl import (
     run_genomics_stream,
     run_skim_organellar_cli,
 )
-from scripts.pipeline.cli_stage_harvest_seg import (
+from plantmatics.pipeline.cli.cli_stage_harvest_seg import (
     get_lm3_python_executable,
     run_harvest,
     run_segment,
 )
-from scripts.pipeline.cli_stage_morph_layers import (
+from plantmatics.pipeline.cli.cli_stage_morph_layers import (
     _maybe_ensure_cytology_records,
     _maybe_ensure_environmental_layers,
     _maybe_ensure_taxonomic_backbone,
     run_download_env,
     run_morphometrics,
 )
-from scripts.pipeline.cli_stage_synthesis import (
+from plantmatics.pipeline.cli.cli_stage_synthesis import (
     run_all,
     run_purge_runs_only,
     run_purge_segments,
     run_synthesis,
 )
-from scripts.pipeline.engine_dag import CrossPlatformDAGEngine
+from plantmatics.pipeline.dag.engine_dag import CrossPlatformDAGEngine
 
 
 def run_dag_cli(args: argparse.Namespace, _cfg: PipelineConfig) -> None:
@@ -131,7 +131,7 @@ def run_dag_cli(args: argparse.Namespace, _cfg: PipelineConfig) -> None:
 
 def run_serve_gui_cli(args: argparse.Namespace, _cfg: PipelineConfig) -> None:
     """Dispatch `main.py serve-gui` into the FastAPI/WebSocket GUI backend."""
-    from scripts.gui_backend.app import run_gui_backend_server
+    from plantmatics.gui_backend.app import run_gui_backend_server
 
     ws_env = str(os.environ.get("PLANTMATICS_WORKSPACE_ROOT", "")).strip()
     run_gui_backend_server(
@@ -148,11 +148,11 @@ def run_campaign_cli(args: argparse.Namespace, _cfg: PipelineConfig) -> None:
     sub = str(getattr(args, "subcommand", ""))
     rem = list(getattr(args, "campaign_args", []) or [])
     if sub == "monograph":
-        from scripts.pipeline.resolve_genus_monograph import main as camp_main
+        from plantmatics.pipeline.campaigns.resolve_genus_monograph import main as camp_main
     elif sub == "complex":
-        from scripts.pipeline.resolve_focal_species_complex import main as camp_main
+        from plantmatics.pipeline.campaigns.resolve_focal_species_complex import main as camp_main
     else:
-        from scripts.pipeline.evaluate_novel_taxa import main as camp_main
+        from plantmatics.pipeline.campaigns.evaluate_novel_taxa import main as camp_main
     rc = camp_main(rem)
     if rc:
         sys.exit(int(rc))

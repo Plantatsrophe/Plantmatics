@@ -41,12 +41,12 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from plantmatics.core.config.config import resolve_max_workers
-from scripts.data_prep.env_climate_soil_utils import (
+from plantmatics.ecology.layers.env_climate_soil_utils import (
     CHELSA_BIO_SPECS,
     CHELSA_V2_BASE_URL,
     SOILGRIDS_SURFACE_SPECS,
@@ -55,14 +55,14 @@ from scripts.data_prep.env_climate_soil_utils import (
     inspect_chelsa_1km_cache,
     inspect_soilgrids_surface_cache,
 )
-from scripts.data_prep.env_north_america_substrate import (
+from plantmatics.ecology.layers.env_north_america_substrate import (
     ISRIC_REGOLITH_250M_SPECS,
     ensure_na_substrate_layers,
     inspect_epa_level4_cache,
     inspect_regolith_250m_cache,
     inspect_usgs_ds425_cache,
 )
-from scripts.data_prep.env_sgmc_3dep_utils import (
+from plantmatics.ecology.layers.env_sgmc_3dep_utils import (
     MIN_VALID_FILE_BYTES,
     SGMC_SCIENCEBASE_CHILDREN_URL,
     SGMC_SCIENCEBASE_ITEM_ID,

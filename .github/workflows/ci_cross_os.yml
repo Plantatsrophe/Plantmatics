@@ -44,7 +44,7 @@ jobs:
       - name: Run scrubbed-environment cold-boot smoke check (Core air-gapped gate)
         shell: bash
         run: |
-          pixi run python scripts/packaging/cold_boot_smoke.py --flavor core --airgapped
+          pixi run python plantmatics/packaging_tools/cold_boot_smoke.py --flavor core --airgapped
 
   gui-build-and-playwright-e2e:
     name: GUI Vite Build & Live Chrome Playwright E2E

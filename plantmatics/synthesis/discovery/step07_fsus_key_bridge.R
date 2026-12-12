@@ -151,7 +151,7 @@ build_validated_varietal_dichotomous_key_md_fsus <- function(df, audit_df, res_l
 
   skip_fsus_py <- identical(trimws(Sys.getenv("PLANTMATICS_SKIP_FSUS_SUBPROCESS", unset = "")), "1")
   py_bin <- if (skip_fsus_py) "" else .resolve_fsus_python_bin()
-  if (nzchar(py_bin) && file.exists("scripts/analysis/fsus_key_formatter.py")) {
+  if (nzchar(py_bin) && file.exists("plantmatics/publication/keys/fsus_key_formatter.py")) {
     td <- tempfile("fsus_s6b_"); dir.create(td, recursive = TRUE, showWarnings = FALSE)
     on.exit(unlink(td, recursive = TRUE), add = TRUE)
     in_csv <- file.path(td, "input.csv"); au_csv <- file.path(td, "audit.csv")
@@ -172,7 +172,7 @@ build_validated_varietal_dichotomous_key_md_fsus <- function(df, audit_df, res_l
     }
     if (nrow(det_merged) > 0L) utils::write.csv(det_merged, dt_csv, row.names = FALSE, na = "")
     nw <- if (exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(4L, 4L) else 1L
-    args_py <- c("-m", "scripts.analysis.fsus_key_formatter", "--mode", "stage6b",
+    args_py <- c("-m", "plantmatics.publication.keys.fsus_key_formatter", "--mode", "stage6b",
                  "--input-csv", shQuote(in_csv), "--audit-csv", shQuote(au_csv), "--out-md", shQuote(out_md),
                  "--focal-taxon", shQuote(focal_taxon), "-j", as.character(nw))
     if (file.exists(dt_csv)) args_py <- c(args_py, "--det-csv", shQuote(dt_csv))
@@ -195,7 +195,7 @@ maybe_write_stage6a_fsus_key_r <- function(tq_df, diag_df, focal_taxon, out_repo
   if (sum(keep, na.rm = TRUE) < 2L) return(invisible(""))
   if (identical(trimws(Sys.getenv("PLANTMATICS_SKIP_FSUS_SUBPROCESS", unset = "")), "1")) return(invisible(""))
   py_bin <- .resolve_fsus_python_bin()
-  if (!nzchar(py_bin) || !file.exists("scripts/analysis/fsus_key_formatter.py")) return(invisible(""))
+  if (!nzchar(py_bin) || !file.exists("plantmatics/publication/keys/fsus_key_formatter.py")) return(invisible(""))
   td <- tempfile("fsus_s6a_"); dir.create(td, recursive = TRUE, showWarnings = FALSE)
   on.exit(unlink(td, recursive = TRUE), add = TRUE)
   in_csv <- file.path(td, "tq.csv"); dg_csv <- file.path(td, "diag.csv")
@@ -204,7 +204,7 @@ maybe_write_stage6a_fsus_key_r <- function(tq_df, diag_df, focal_taxon, out_repo
   dir.create(out_reports, recursive = TRUE, showWarnings = FALSE)
   kt_csv <- file.path(out_reports, "dichotomous_key_character_table.csv")
   args_py <- c(
-    "-m", "scripts.analysis.fsus_key_formatter", "--mode", "stage6b",
+    "-m", "plantmatics.publication.keys.fsus_key_formatter", "--mode", "stage6b",
     "--input-csv", shQuote(in_csv), "--diag-csv", shQuote(dg_csv),
     "--out-md", shQuote(key_p), "--focal-taxon", shQuote(focal_taxon), "-j", "1"
   )
@@ -220,14 +220,14 @@ build_step07_revision_fsus_key_lines <- function(df, opts = NULL) {
   if (length(sp_u) < 2L) return(character(0))
   if (identical(trimws(Sys.getenv("PLANTMATICS_SKIP_FSUS_SUBPROCESS", unset = "")), "1")) return(character(0))
   py_bin <- .resolve_fsus_python_bin()
-  if (!nzchar(py_bin) || !file.exists("scripts/analysis/fsus_key_formatter.py")) return(character(0))
+  if (!nzchar(py_bin) || !file.exists("plantmatics/publication/keys/fsus_key_formatter.py")) return(character(0))
   td <- tempfile("fsus_s07_"); dir.create(td, recursive = TRUE, showWarnings = FALSE)
   on.exit(unlink(td, recursive = TRUE), add = TRUE)
   in_csv <- file.path(td, "tq.csv"); out_md <- file.path(td, "FSUS_Dichotomous_Key.md")
   utils::write.csv(df, in_csv, row.names = FALSE, na = "")
   nw <- if (exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(4L, length(sp_u)) else 1L
   rc <- tryCatch(system2(py_bin, args = c(
-    "-m", "scripts.analysis.fsus_key_formatter", "--mode", "step07",
+    "-m", "plantmatics.publication.keys.fsus_key_formatter", "--mode", "step07",
     "--input-csv", shQuote(in_csv), "--out-md", shQuote(out_md), "-j", as.character(nw)
   ), stdout = FALSE, stderr = FALSE), error = function(e) 1L)
   if (!identical(as.integer(rc), 0L) || !file.exists(out_md)) return(character(0))

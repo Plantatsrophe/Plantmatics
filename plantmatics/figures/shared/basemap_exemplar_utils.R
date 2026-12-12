@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/figures/basemap_exemplar_utils.R
+# Module: plantmatics/figures/shared/basemap_exemplar_utils.R
 # Equal-area sf North America basemaps, occurrence hygiene, LM3 loaders & labels
 # ==============================================================================
 
@@ -119,7 +119,7 @@ build_na_projected_basemap_gg <- function(lon_vec, lat_vec, target_crs = 5070L, 
       if (!is.null(lk_c) && length(sf::st_geometry(lk_c)) > 0L) p_base <- p_base + ggplot2::geom_sf(data = lk_c, fill = "#EEF4F8", color = "#94A3B8", linewidth = 0.24)
       p_base <- p_base +
         ggplot2::coord_sf(crs = target_crs, xlim = c(as.numeric(bbox_proj["xmin"]), as.numeric(bbox_proj["xmax"])), ylim = c(as.numeric(bbox_proj["ymin"]), as.numeric(bbox_proj["ymax"])), expand = FALSE) +
-        theme_packera_pub() +
+        theme_plantmatics_pub() +
         ggplot2::theme(panel.background = ggplot2::element_rect(fill = "#EEF4F8", color = NA), panel.grid.major = ggplot2::element_line(color = "#CBD5E1", linewidth = 0.28, linetype = "dotted")) +
         ggplot2::labs(x = NULL, y = NULL)
       p_base <- add_projected_scale_north_gg(p_base, bbox_proj)
@@ -145,7 +145,7 @@ build_na_projected_basemap_gg <- function(lon_vec, lat_vec, target_crs = 5070L, 
   cos_lat <- cos(mean(ylim_ll) * pi / 180.0)
   p_fb <- p_fb +
     ggplot2::coord_fixed(ratio = 1.0 / max(0.25, cos_lat), xlim = xlim_ll, ylim = ylim_ll, expand = FALSE) +
-    theme_packera_pub() +
+    theme_plantmatics_pub() +
     ggplot2::theme(panel.background = ggplot2::element_rect(fill = "#EEF4F8", color = NA)) +
     ggplot2::labs(x = "Longitude (\u00b0E)", y = "Latitude (\u00b0N)")
   list(plot = p_fb, projected = FALSE, crs = 4326L, xlim = xlim_ll, ylim = ylim_ll, bbox_proj = NULL)

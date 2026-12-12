@@ -1,5 +1,5 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
-# Module: scripts/figures/step04b_gmm_cda_panels.R
+# Module: plantmatics/figures/morph_plates/step04b_gmm_cda_panels.R
 # Step 04 Plate 04B (`fig04b_gmm_cda_morphometrics.png`):
 # Unsupervised GMM + Student-t consensus, honest shrinkage CDA / multi-block
 # ordination, unclamped Mahalanobis D^2 / OSR tail audit, and adaptive Panel D

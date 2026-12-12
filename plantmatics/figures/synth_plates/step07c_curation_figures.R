@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/figures/step07c_curation_figures.R
+# Module: plantmatics/figures/synth_plates/step07c_curation_figures.R
 # Step 07 Plate 07C (`fig07c_herbarium_curation_and_type_concordance.png`):
 #   1. Panel A: Directed Herbarium Misidentification Flows / Cohort Curation Summary.
 #   2. Panel B: Nomenclatural Type Concordance Profile (full untruncated barcodes).
@@ -15,7 +15,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 }
 
 .open_theme_07c <- function(base_size = 10.6) {
-  theme_packera_pub(base_size = base_size) + ggplot2::theme(panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55))
+  theme_plantmatics_pub(base_size = base_size) + ggplot2::theme(panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55))
 }
 
 .int_breaks_07c <- function(lim) { b <- unique(round(pretty(lim))); b[b >= 0] }
@@ -117,12 +117,12 @@ render_step07c_curation_type_audit_png <- function(
         ggplot2::labs(title = sprintf("B. Nomenclatural Type Concordance Profile (n = %d %s)", nrow(tp_ok), ifelse(nrow(tp_ok) == 1L, "Type", "Types")), subtitle = "Shaded teal \u2264 1.0 = inside 95% species envelope | > 1.0 = divergent", x = expression("Normalized Type Distance (" * D^2 / chi[0.95]^2 * ")"), y = NULL)
     } else {
       ggplot2::ggplot() + ggplot2::annotate("text", x = 0.5, y = 0.5, label = sprintf("%d Type specimen%s present;\nmorphometric D\u00b2 uncomputed", sum(is_tp), ifelse(sum(is_tp) == 1L, "", "s")), color = "#6B7280", size = 3.5) +
-        theme_packera_pub(base_size = 10.6) + ggplot2::theme(panel.border = ggplot2::element_blank(), axis.text = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank(), panel.grid = ggplot2::element_blank()) +
+        theme_plantmatics_pub(base_size = 10.6) + ggplot2::theme(panel.border = ggplot2::element_blank(), axis.text = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank(), panel.grid = ggplot2::element_blank()) +
         ggplot2::labs(title = "B. Nomenclatural Type Concordance Profile", x = NULL, y = NULL)
     }
   } else {
     ggplot2::ggplot() + ggplot2::annotate("text", x = 0.5, y = 0.5, label = "No georeferenced/scored Type\nspecimens in active cohort", color = "#6B7280", size = 3.6) +
-      theme_packera_pub(base_size = 10.6) + ggplot2::theme(panel.border = ggplot2::element_blank(), axis.text = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank(), panel.grid = ggplot2::element_blank()) +
+      theme_plantmatics_pub(base_size = 10.6) + ggplot2::theme(panel.border = ggplot2::element_blank(), axis.text = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank(), panel.grid = ggplot2::element_blank()) +
       ggplot2::labs(title = "B. Nomenclatural Type Concordance Profile", x = NULL, y = NULL)
   }
 

@@ -184,7 +184,7 @@ def _summarize_voucher_traits(
 def run_gate3_perturbation_suite(
     db_path: Path, n_sheets: int = 36, device: str = "cuda",
 ) -> Tuple[pd.DataFrame, pd.DataFrame]:
-    seg_mod = importlib.import_module("scripts.pipeline.02_segment_and_extract")
+    seg_mod = importlib.import_module("plantmatics.pipeline.cli.02_segment_and_extract")
     SegmentAndExtractPipeline = seg_mod.SegmentAndExtractPipeline
 
     chosen = _select_stratified_gold_vouchers(db_path, n_sheets=n_sheets)

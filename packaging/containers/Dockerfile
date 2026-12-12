@@ -5,10 +5,11 @@
 FROM ghcr.io/prefix-dev/pixi:0.41.4-noble AS builder
 
 WORKDIR /opt/plantmatics
-COPY pixi.toml LICENSE CITATION.cff install_r_packages.R main.py ./
+COPY pixi.toml pyproject.toml LICENSE CITATION.cff main.py ./
 COPY config ./config
 COPY packaging/manifests ./packaging/manifests
-COPY scripts ./scripts
+COPY plantmatics ./plantmatics
+COPY tools ./tools
 COPY gui/public/tutorial_assets ./gui/public/tutorial_assets
 
 RUN pixi install --environment default \

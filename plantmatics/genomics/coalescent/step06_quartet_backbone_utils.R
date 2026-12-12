@@ -1,5 +1,5 @@
 # ==============================================================================
-# Module: scripts/analysis/step06_quartet_backbone_utils.R
+# Module: plantmatics/genomics/coalescent/step06_quartet_backbone_utils.R
 # Project: Plantmatics | Affiliation: UNC-Chapel Hill Herbarium (NCU)
 # Description:
 #   Honest Dryad Hyb-Seq gene-tree quartet concordance factor (qCF), PhyTop

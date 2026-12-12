@@ -1,11 +1,11 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/figures/step05_sdm_figures.R
+# Module: plantmatics/figures/eco_geno_plates/step05_sdm_figures.R
 # Terrestrial-masked EPSG:5070 SDM suitability plates with Boyce P/E insets.
 # ==============================================================================
 
 if (!exists("build_sdm_multi_auc_lollipop_05c", mode = "function")) {
-  for (.c_vp in c("scripts/figures/step05c_validation_panels.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step05c_validation_panels.R"))) {
+  for (.c_vp in c("plantmatics/figures/eco_geno_plates/step05c_validation_panels.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step05c_validation_panels.R"))) {
     if (!is.na(.c_vp) && nzchar(.c_vp) && file.exists(.c_vp)) { source(.c_vp); break }
   }
 }
@@ -174,7 +174,7 @@ render_step05c_sdm_suitability_png <- function(
         p_m <- .sdm_overlay_types(p_m, clean_p, unc_p, "px", "py")
         bb_r <- c(xmin = vp$xlim[1L], xmax = vp$xlim[2L], ymin = vp$ylim[1L], ymax = vp$ylim[2L])
         if (exists("add_projected_scale_north_gg", mode = "function")) p_m <- add_projected_scale_north_gg(p_m, bb_r)
-        p_out <- p_m + ggplot2::coord_sf(crs = 5070L, xlim = vp$xlim, ylim = vp$ylim, expand = FALSE) + theme_packera_pub(base_size = 10.8) + water_bg + ggplot2::labs(title = title_expr, subtitle = sub_u, x = NULL, y = NULL)
+        p_out <- p_m + ggplot2::coord_sf(crs = 5070L, xlim = vp$xlim, ylim = vp$ylim, expand = FALSE) + theme_plantmatics_pub(base_size = 10.8) + water_bg + ggplot2::labs(title = title_expr, subtitle = sub_u, x = NULL, y = NULL)
         if (isTRUE(add_locator) && (isTRUE(vp$is_zoomed) || isTRUE(vp$has_west_outliers)) && exists("attach_continental_locator_inset_gg", mode = "function")) {
           p_out <- attach_continental_locator_inset_gg(p_out, bb_r, lon_all = clean_p$lon_num, lat_all = clean_p$lat_num)
         }
@@ -186,7 +186,7 @@ render_step05c_sdm_suitability_png <- function(
         ggplot2::scale_fill_viridis_c(option = "cividis", limits = c(0, 1), name = "Suitability")
       if (nrow(clean_p) > 0L) p_m <- p_m + ggplot2::geom_point(data = clean_p, ggplot2::aes(x = .data$px, y = .data$py), shape = 1, size = 2.0, stroke = 0.8, color = "#FF6B00", alpha = 0.88)
       p_m <- .sdm_overlay_types(p_m, clean_p, unc_p, "px", "py")
-      return(p_m + ggplot2::coord_fixed(ratio = 1.0 / max(0.25, cos_l), xlim = range(r_df$x), ylim = range(r_df$y), expand = FALSE) + theme_packera_pub(base_size = 10.8) + water_bg + ggplot2::labs(title = title_expr, subtitle = sub_u, x = "Longitude (\u00b0E)", y = "Latitude (\u00b0N)"))
+      return(p_m + ggplot2::coord_fixed(ratio = 1.0 / max(0.25, cos_l), xlim = range(r_df$x), ylim = range(r_df$y), expand = FALSE) + theme_plantmatics_pub(base_size = 10.8) + water_bg + ggplot2::labs(title = title_expr, subtitle = sub_u, x = "Longitude (\u00b0E)", y = "Latitude (\u00b0N)"))
     }
     m_ctx <- build_na_projected_basemap_gg(occ_s$clean_df$decimalLongitude, occ_s$clean_df$decimalLatitude)
     clean_p <- project_lonlat_points_r(occ_s$clean_df, m_ctx); unc_p <- project_lonlat_points_r(occ_s$uncertain_type_df, m_ctx)
@@ -257,12 +257,12 @@ render_step05c_sdm_suitability_png <- function(
                               strip.text = ggplot2::element_text(face = "bold", size = if (is_ecotype_m && ncol_m >= 3L) 8.8 else 9.4, color = "#0F172A", lineheight = 0.94, margin = ggplot2::margin(3, 4, 3, 4)), panel.spacing = grid::unit(if (ncol_m >= 3L) 0.45 else 0.35, "lines"))
       ttl_e <- if (is_ecotype_m) sprintf("E. Comparative Ecotype Ensemble Habitat Suitability (%d Substrate Regimes%s)", n_sp_m, if (proj_m) ", EPSG:5070" else "") else sprintf("E. Comparative Multi-Taxon Ensemble Habitat Suitability (%d Modeled Taxa%s)", n_sp_m, if (proj_m) ", EPSG:5070" else "")
       p_multi_grid <- if (proj_m) {
-        p_mg + ggplot2::coord_sf(crs = 5070L, xlim = vp_m$xlim, ylim = vp_m$ylim, expand = FALSE) + theme_packera_pub(base_size = 10.6) + water_bg + thm_e +
+        p_mg + ggplot2::coord_sf(crs = 5070L, xlim = vp_m$xlim, ylim = vp_m$ylim, expand = FALSE) + theme_plantmatics_pub(base_size = 10.6) + water_bg + thm_e +
           ggplot2::theme(axis.text = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank()) +
           ggplot2::labs(title = ttl_e, subtitle = sub_e_txt, x = NULL, y = NULL)
       } else {
         cos_m <- cos(mean(range(grid_all$y, na.rm = TRUE)) * pi / 180.0)
-        p_mg + ggplot2::coord_fixed(ratio = 1.0 / max(0.25, cos_m), expand = FALSE) + theme_packera_pub(base_size = 10.6) + water_bg + thm_e +
+        p_mg + ggplot2::coord_fixed(ratio = 1.0 / max(0.25, cos_m), expand = FALSE) + theme_plantmatics_pub(base_size = 10.6) + water_bg + thm_e +
           ggplot2::labs(title = ttl_e, subtitle = sub_e_txt, x = "Longitude (\u00b0E)", y = "Latitude (\u00b0N)")
       }
     }
@@ -279,8 +279,8 @@ render_step05c_sdm_suitability_png <- function(
     .mk_t <- function(pre) if (exists("format_icn_title_expr", mode = "function")) format_icn_title_expr(prefix = pre, taxon = f_tx) else paste0(pre, gsub("_", " ", f_tx))
     p_a <- build_suitability_panel(if (nrow(info_max$df) > 0L) info_max else info_ens, pts_f, .mk_t("A. MaxEnt (cloglog) Suitability: "), "L1 IPP cloglog (EPSG:5070) | Orange \u25cb: presence | \u25c7: Type", add_locator = TRUE)
     p_b <- build_suitability_panel(if (nrow(info_ens$df) > 0L) info_ens else info_max, pts_f, .mk_t("B. Spatial RF + MaxEnt Ensemble: "), "CBI/AUC ensemble (EPSG:5070) | Orange \u25cb: presence | \u25c7: Type", add_locator = FALSE)
-    p_c <- if (exists("build_sdm_response_curves_gg", mode = "function")) build_sdm_response_curves_gg(resp_df) else ggplot2::ggplot() + theme_packera_pub(base_size = 11.0) + ggplot2::labs(title = "C. Marginal Response Curves")
-    p_d <- if (exists("build_sdm_focal_roc_boyce_05c", mode = "function")) build_sdm_focal_roc_boyce_05c(roc_df, boyce_df, perf_df, f_tx) else ggplot2::ggplot() + theme_packera_pub(base_size = 10.8) + ggplot2::labs(title = "D. Spatial Block-CV ROC & Boyce Calibration")
+    p_c <- if (exists("build_sdm_response_curves_gg", mode = "function")) build_sdm_response_curves_gg(resp_df) else ggplot2::ggplot() + theme_plantmatics_pub(base_size = 11.0) + ggplot2::labs(title = "C. Marginal Response Curves")
+    p_d <- if (exists("build_sdm_focal_roc_boyce_05c", mode = "function")) build_sdm_focal_roc_boyce_05c(roc_df, boyce_df, perf_df, f_tx) else ggplot2::ggplot() + theme_plantmatics_pub(base_size = 10.8) + ggplot2::labs(title = "D. Spatial Block-CV ROC & Boyce Calibration")
 
     if (!is.null(p_multi_grid) && (!nzchar(f_raw) || (length(multi_rasters) >= 6L && !any(grepl("^(Ecotype|Morphotype)_", names(multi_rasters)))))) {
       p_auc_multi <- if (exists("build_sdm_multi_auc_lollipop_05c", mode = "function")) build_sdm_multi_auc_lollipop_05c(perf_df) else p_d

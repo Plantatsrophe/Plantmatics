@@ -1,5 +1,5 @@
 # ==============================================================================
-# Module: scripts/analysis/step05_layer_hygiene_utils.R
+# Module: plantmatics/ecology/edaphic/step05_layer_hygiene_utils.R
 # Purpose: Step 05 layer hygiene guards (DS-801/NWI/NWPL exclusion, 300 m
 #          bedrock cap, <=1000 m micro-scale gate, POLARIS retirement, fine-grain
 #          coordinate/type/open-hybrid eligibility, and MEM decoupling).

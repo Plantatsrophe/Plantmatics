@@ -1,5 +1,5 @@
 # ==============================================================================
-# Module: scripts/analysis/step06_evolutionary_modes.R
+# Module: plantmatics/genomics/coalescent/step06_evolutionary_modes.R
 # Four Vascular-Plant Evolutionary Delimitation Engines + Diagnostic Advisor:
 #   1. Bifurcating Sexual MSC (`bifurcating_sexual_msc`)
 #   2. Allopolyploid Subgenome Reticulation (`allopolyploid_subgenome_reticulation`)

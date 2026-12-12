@@ -1,5 +1,5 @@
 # ==============================================================================
-# Module: scripts/figures/step06_figures.R
+# Module: plantmatics/figures/eco_geno_plates/step06_figures.R
 # Project: Plantmatics | Affiliation: UNC-Chapel Hill Herbarium (NCU)
 # 300-DPI PNG-only publication figure suite for Standalone Step 06 Phylogenomics:
 #   - fig06a_genomic_pcoa_tree_concordance.png (PCoA + ML Tree + Admixture + Congruence)
@@ -8,7 +8,7 @@
 
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 for (.s06_f in c("step06_tree_tanglegram_utils.R", "step06_reticulation_figures.R")) {
-  for (.s06_u in c(file.path("scripts/figures", .s06_f), file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), .s06_f))) {
+  for (.s06_u in c(file.path("plantmatics/figures/eco_geno_plates", .s06_f), file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), .s06_f))) {
     if (!is.na(.s06_u) && nzchar(.s06_u) && file.exists(.s06_u)) { source(.s06_u); break }
   }
 }
@@ -102,7 +102,7 @@ if (!exists(".__PLANTMATICS_STEP06_FIGS_LOADED__", envir = .s06f_env, inherits =
       ggplot2::ggplot(plot_df, ggplot2::aes(x = .data$PCo1, y = .data$PCo2, color = .data$display_taxon, shape = .data$display_taxon)) +
         ggplot2::geom_point(size = 3.0, fill = NA, stroke = 1.0) +
         ggplot2::labs(title = "B. Phylogeny Not Supplied (PCoA Mirror)", x = "PCo1", y = "PCo2") +
-        theme_packera_pub(base_size = 10.8) + ggplot2::theme(legend.position = "none")
+        theme_plantmatics_pub(base_size = 10.8) + ggplot2::theme(legend.position = "none")
     )
   }
   tr_work <- tr
@@ -211,7 +211,7 @@ if (!exists(".__PLANTMATICS_STEP06_FIGS_LOADED__", envir = .s06f_env, inherits =
     ggplot2::geom_text(ggplot2::aes(label = .data$cell_expr), parse = TRUE, color = tile_df$txt_col, size = 2.55) +
     ggplot2::scale_fill_manual(values = t_pal, labels = lab_fn, name = "Stream Call (Fixed Key)") +
     ggplot2::labs(title = "D. Voucher Cross-Modal Agreement (Post-Hoc)", subtitle = mantel_sub, x = "Independent Modality", y = "Linked Sample (Grouped by Taxon)") +
-    theme_packera_pub(base_size = 10.4) +
+    theme_plantmatics_pub(base_size = 10.4) +
     ggplot2::theme(panel.border = ggplot2::element_blank(), panel.grid.major = ggplot2::element_blank(), axis.line = ggplot2::element_blank(),
                    axis.text.x = ggplot2::element_text(angle = 18, hjust = 1, size = 9.0), axis.text.y = ggplot2::element_text(size = 8.2),
                    plot.title = ggplot2::element_text(face = "bold", size = 11.1, color = "#0F172A"), plot.subtitle = ggplot2::element_text(size = 8.6, color = "#475569"))

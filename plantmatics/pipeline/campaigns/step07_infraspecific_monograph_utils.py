@@ -8,15 +8,15 @@ from pathlib import Path
 import subprocess
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from scripts.analysis.fsus_botanical_priors import format_icn_italic_binomial_or_trinomial_with_author
-from scripts.analysis.fsus_key_formatter import (
+from plantmatics.publication.keys.fsus_botanical_priors import format_icn_italic_binomial_or_trinomial_with_author
+from plantmatics.publication.keys.fsus_key_formatter import (
     build_focal_sympatric_complex_fsus_key_md,
     build_monograph_genus_fsus_key_section,
     build_stage6_infraspecific_fsus_key_md,
 )
 from plantmatics.core.config.config import resolve_max_workers
 from plantmatics.harvest.authority.step01_historical_protologue_specs import CURRENTLY_RECOGNIZED_INFRASPECIFIC_STATUS
-from scripts.pipeline.step07_focal_cohort_utils import NA_TOKENS, _read_csv_rows
+from plantmatics.pipeline.campaigns.step07_focal_cohort_utils import NA_TOKENS, _read_csv_rows
 
 MONOGRAPH_INFRASPECIFIC_AUDIT_COLS: Tuple[str, ...] = (
     "parent_species", "concept_id", "canonical_concept", "current_taxonomic_status",
@@ -444,7 +444,7 @@ def rerun_stage06_for_monograph_species(
     """Re-execute Stage 6A + Stage 6B (`step07_lineage_diagnosability.R`) across existing monograph species dirs."""
     from concurrent.futures import ThreadPoolExecutor
 
-    r_script = ws / "scripts" / "analysis" / "step07_lineage_diagnosability.R"
+    r_script = ws / "plantmatics" / "synthesis" / "discovery" / "step07_lineage_diagnosability.R"
     eff_threads = int(threads) if (threads is not None and int(threads) >= 1) else resolve_max_workers()
     wk = max(1, min(int(species_jobs or 4), max(1, len(qualifying)), eff_threads))
     t_per_sp = max(1, eff_threads // wk)

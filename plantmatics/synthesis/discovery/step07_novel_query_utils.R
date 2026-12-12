@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/analysis/step07_novel_query_utils.R
+# Module: plantmatics/synthesis/discovery/step07_novel_query_utils.R
 # Open-Set Taxonomic Evaluation for Putative Novel Queries (Packera sp. nov.)
 # following Vieites et al. (2009), Padial et al. (2010), and Malinsky et al. (2018):
 #   - Candidate_Novel_Species_CCS (>= 2 independent divergent lines of evidence)

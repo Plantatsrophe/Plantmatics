@@ -83,5 +83,8 @@ py-modules = ["main"]
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["plantmatics*", "scripts*"]
+include = ["plantmatics*"]
 exclude = ["tests*", "gui*", "LeafMachine3*", "docs*", "packaging*", "tools*"]
+
+[tool.setuptools.package-data]
+plantmatics = ["**/*.R", "**/*.txt", "**/*.json"]

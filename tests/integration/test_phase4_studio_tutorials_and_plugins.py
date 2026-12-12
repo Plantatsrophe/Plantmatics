@@ -10,8 +10,8 @@ import zipfile
 from fastapi.testclient import TestClient
 
 from plantmatics.core.db.store.db import get_db_connection
-from scripts.gui_backend.app import create_plantmatics_app
-from scripts.gui_backend.sidecar_plugin_service import (
+from plantmatics.gui_backend.app import create_plantmatics_app
+from plantmatics.gui_backend.sidecar_plugin_service import (
     build_pmplugin_bundle,
     evaluate_sidecar_four_gate_audit,
     generate_sidecar_benchmark_samples,

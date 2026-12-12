@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/analysis/step05_allopatry_barrier_test.R
+# Module: plantmatics/ecology/niche_and_sdm/step05_allopatry_barrier_test.R
 # Project: Plantmatics Species Delimitation & Morphometrics Pipeline (NCU)
 # Description:
 #   Scale-Free Biological Allopatry Test replacing arbitrary 150 to 250 km
@@ -20,8 +20,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 if (!exists(".allopatry_tg_mem_cache", envir = .GlobalEnv, inherits = FALSE)) {
   assign(".allopatry_tg_mem_cache", new.env(hash = TRUE, parent = emptyenv()), envir = .GlobalEnv)
 }
-if (!exists("build_or_load_na_bg_quadrature_r", mode = "function") && file.exists("scripts/analysis/step05_bg_quadrature_cache.R")) {
-  tryCatch(source("scripts/analysis/step05_bg_quadrature_cache.R"), error = function(e) NULL)
+if (!exists("build_or_load_na_bg_quadrature_r", mode = "function") && file.exists("plantmatics/ecology/niche_and_sdm/step05_bg_quadrature_cache.R")) {
+  tryCatch(source("plantmatics/ecology/niche_and_sdm/step05_bg_quadrature_cache.R"), error = function(e) NULL)
 }
 
 ALLOPATRY_SUITABILITY_COLS <- c(

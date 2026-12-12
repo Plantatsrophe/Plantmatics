@@ -15,7 +15,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import cv2
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -123,8 +123,8 @@ def _prewarm_shared_caches(ws: Path, threads: int, run_fn: Callable[..., Any]) -
     env = {**os.environ, **NATIVE_THREAD_ENV, "PLANTMATICS_MAX_WORKERS": str(threads)}
     r_code = (
         "if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL); "
-        "source('plantmatics/core/r_bridge/db_utils.R'); source('scripts/figures/theme_packera_pub.R'); "
-        "source('scripts/figures/step06_tree_tanglegram_utils.R'); "
+        "source('plantmatics/core/r_bridge/db_utils.R'); source('plantmatics/figures/shared/theme_plantmatics_pub.R'); "
+        "source('plantmatics/figures/eco_geno_plates/step06_tree_tanglegram_utils.R'); "
         "tryCatch(get_canonical_na_basemap_5070(), error = function(e) NULL); "
         "pp <- .find_nextrad_phylip_06a(); "
         "if (nzchar(pp)) tryCatch(.load_or_build_phylip_block_cache_06a(pp, n_blk = 200L), error = function(e) NULL)"
@@ -173,7 +173,7 @@ def _regenerate_single_stage(
         r_args.extend(["--focal-taxon", focal_tx])
     if is_intra:
         r_args.append("--intraspecific-mode")
-    cmd_r = _build_r_cmd(ws, py_bin, ws / "scripts" / "figures" / "regenerate_stage_r_figures.R", r_args, run_fn)
+    cmd_r = _build_r_cmd(ws, py_bin, ws / "plantmatics" / "figures" / "shared" / "regenerate_stage_r_figures.R", r_args, run_fn)
     pr = run_fn(cmd_r, cwd=str(ws), env=env, check=False, capture_output=True, text=True)
     rc_list.append(int(getattr(pr, "returncode", 0)))
     st = "ok" if all(c == 0 for c in rc_list) else "warn"
@@ -198,7 +198,7 @@ def _regenerate_stage06_diag(s6_dir: Path, ws: Path, child_threads: int, run_fn:
     r_args = ["--source-run", str(s3_dir), "--run-dir", str(s6_dir), "--run-id", rel_id]
     if focal_tx:
         r_args.extend(["--focal-taxon", focal_tx])
-    cmd = _build_r_cmd(ws, py_bin, ws / "scripts" / "analysis" / "step07_lineage_diagnosability.R", r_args, run_fn)
+    cmd = _build_r_cmd(ws, py_bin, ws / "plantmatics" / "synthesis" / "discovery" / "step07_lineage_diagnosability.R", r_args, run_fn)
     pr = run_fn(cmd, cwd=str(ws), env=env, check=False, capture_output=True, text=True)
     return {"stage": rel_id, "status": "ok" if getattr(pr, "returncode", 0) == 0 else "warn"}
 
@@ -249,23 +249,23 @@ def regenerate_all_figures(
     py_bin_n = str(ws / ".venv" / "bin" / "python") if (ws / ".venv" / "bin" / "python").is_file() else sys.executable
     env_p = {**os.environ, **NATIVE_THREAD_ENV, "PLANTMATICS_MAX_WORKERS": str(eff_threads), "PLANTMATICS_SKIP_FIGURES": "0", "PLANTMATICS_DEFER_FIGURES": "0"}
     for od in targets["orphan_swarm"]:
-        cmd_o = _build_r_cmd(ws, py_bin_n, ws / "scripts" / "figures" / "step07_orphan_swarm_figures.R", ["--stage-dir", str(od)], subprocess_fn)
+        cmd_o = _build_r_cmd(ws, py_bin_n, ws / "plantmatics" / "figures" / "synth_plates" / "step07_orphan_swarm_figures.R", ["--stage-dir", str(od)], subprocess_fn)
         po = subprocess_fn(cmd_o, cwd=str(ws), env=env_p, check=False, capture_output=True, text=True)
         orp_results.append("ok" if getattr(po, "returncode", 0) == 0 else "warn")
     for nd in targets["novel_taxa"]:
-        cmd_n = _build_r_cmd(ws, py_bin_n, ws / "scripts" / "figures" / "regenerate_stage_r_figures.R", ["--mode", "novel_taxa", "--stage-dir", str(nd), "-j", str(eff_threads)], subprocess_fn)
+        cmd_n = _build_r_cmd(ws, py_bin_n, ws / "plantmatics" / "figures" / "shared" / "regenerate_stage_r_figures.R", ["--mode", "novel_taxa", "--stage-dir", str(nd), "-j", str(eff_threads)], subprocess_fn)
         pn = subprocess_fn(cmd_n, cwd=str(ws), env=env_p, check=False, capture_output=True, text=True)
         nov_results.append("ok" if getattr(pn, "returncode", 0) == 0 else "warn")
 
     mono_results: List[str] = []
     if not is_mocked and not skip_monograph_plate:
-        from scripts.figures.monograph_eastern_na_synthesis_fig import render_monograph_eastern_na_synthesis_png
+        from plantmatics.figures.synth_plates.monograph_synthesis_fig import render_monograph_synthesis_png
         for md in targets["monograph"]:
             ms_csv = md / "Eastern_NA_Packera_Master_Synthesis.csv"
             with ms_csv.open("r", encoding="utf-8", newline="") as fh:
                 rows = list(csv.DictReader(fh))
             rel_p = md.relative_to((ws / "runs").resolve()).as_posix() if (ws / "runs").resolve() in md.parents else md.name
-            out_m = render_monograph_eastern_na_synthesis_png(md, rows, g2_run_id=f"{rel_p}/00_genus_wide/02_purified_genus")
+            out_m = render_monograph_synthesis_png(md, rows, g2_run_id=f"{rel_p}/00_genus_wide/02_purified_genus")
             mono_results.append(str(out_m) if out_m is not None else "none")
 
     return {

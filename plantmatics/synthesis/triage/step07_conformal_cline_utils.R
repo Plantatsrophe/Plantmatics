@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/analysis/step07_conformal_cline_utils.R
+# Module: plantmatics/synthesis/triage/step07_conformal_cline_utils.R
 # Modern Quantitative Systematics Engine for Stage 6A, Stage 6B, & Step 07:
 #   1. Platt-calibrated OOF Mondrian Conformal Singleton Separation (Vovk et al. 2005)
 #   2. Reciprocal Zapata & Jimenez (2012) Multivariate (beta, gamma) Tolerance Non-Overlap

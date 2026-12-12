@@ -1,13 +1,13 @@
-# Module: scripts/analysis/taxon_complex_discovery_utils.R (Packera Step 07 Complex Discovery)
+# Module: plantmatics/synthesis/triage/taxon_complex_discovery_utils.R (Packera Step 07 Complex Discovery)
 # Dawid-Skene OOF kappa weights, Ledoit-Wolf morphometric + Schoener D eco + Hopkins
 # circular phenology affinities, Leiden modularity & Ward.D2 complex delimitation (Schlick-Steiner et al. 2010).
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 if (!exists(".__PLANTMATICS_TAXON_COMPLEX_LOADED__", inherits = FALSE) ||
     !exists("run_step07_complex_discovery", mode = "function")) {
   if (exists("plantmatics_source_once", mode = "function")) {
-    plantmatics_source_once("scripts/analysis/step07_complex_affinity_utils.R", "compute_pairwise_morph_affinity")
+    plantmatics_source_once("plantmatics/synthesis/triage/step07_complex_affinity_utils.R", "compute_pairwise_morph_affinity")
   } else {
-    for (.ca_p in c("scripts/analysis/step07_complex_affinity_utils.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step07_complex_affinity_utils.R"))) {
+    for (.ca_p in c("plantmatics/synthesis/triage/step07_complex_affinity_utils.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step07_complex_affinity_utils.R"))) {
       if (!is.na(.ca_p) && nzchar(.ca_p) && file.exists(.ca_p)) { source(.ca_p); break }
     }
   }

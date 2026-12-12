@@ -2,12 +2,12 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 if (!exists(".resolve_step07_anchor_mask", envir = environment(), mode = "function")) {
   if (exists("plantmatics_source_once", mode = "function")) {
-    plantmatics_source_once("scripts/analysis/step07_hopkins_consensus_utils.R", ".resolve_step07_anchor_mask", local_env = environment())
+    plantmatics_source_once("plantmatics/synthesis/triage/step07_hopkins_consensus_utils.R", ".resolve_step07_anchor_mask", local_env = environment())
   } else {
     .hc_dirs <- dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)),
                           unlist(lapply(sys.frames(), function(fr) fr$ofile))))
     .hc_dirs <- .hc_dirs[!is.na(.hc_dirs) & nzchar(.hc_dirs)]
-    for (.hc_p in unique(c("scripts/analysis/step07_hopkins_consensus_utils.R", file.path(.hc_dirs, "step07_hopkins_consensus_utils.R")))) {
+    for (.hc_p in unique(c("plantmatics/synthesis/triage/step07_hopkins_consensus_utils.R", file.path(.hc_dirs, "step07_hopkins_consensus_utils.R")))) {
       if (!is.na(.hc_p) && nzchar(.hc_p) && file.exists(.hc_p)) { source(.hc_p, local = environment()); break }
     }
   }

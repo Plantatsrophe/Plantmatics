@@ -45,11 +45,11 @@ for (f in c(
   "plantmatics/morphometrics/gmm_cda/gmm_icl_bootstrap_utils.R",
   "plantmatics/morphometrics/gmm_cda/step04_conformal_osr_utils.R",
   "plantmatics/morphometrics/gmm_cda/step04_batch_quarantine_utils.R",
-  "scripts/analysis/step06_model_selection.R",
-  "scripts/analysis/step06_fbranch_quartets.R",
-  "scripts/analysis/step07_spatial_outlier_utils.R",
-  "scripts/analysis/step07_morph_diagnosability_utils.R",
-  "scripts/analysis/step07_novel_morph_size_utils.R"
+  "plantmatics/genomics/phylo/step06_model_selection.R",
+  "plantmatics/genomics/coalescent/step06_fbranch_quartets.R",
+  "plantmatics/synthesis/triage/step07_spatial_outlier_utils.R",
+  "plantmatics/synthesis/discovery/step07_morph_diagnosability_utils.R",
+  "plantmatics/synthesis/discovery/step07_novel_morph_size_utils.R"
 )) {
   source(f)
 }
@@ -244,7 +244,7 @@ df_nv <- data.frame(
 pre_nv <- precompute_block_balanced_morph_ref_r(df_nv, seq_len(50L))
 nv_raw <- eval_block_balanced_novel_morph_r(df_nv, seq_len(50L), 51:55, "Packera aurea", c("Packera aurea", "Packera dubia"))
 nv_pre <- eval_block_balanced_novel_morph_r(df_nv, seq_len(50L), 51:55, "Packera aurea", c("Packera aurea", "Packera dubia"), ref_pre = pre_nv)
-if (!exists("discover_spatial_edaphic_mixture", mode = "function")) source("scripts/analysis/step05_spatial_edaphic_mixture.R")
+if (!exists("discover_spatial_edaphic_mixture", mode = "function")) source("plantmatics/ecology/edaphic/step05_spatial_edaphic_mixture.R")
 set.seed(73L); df_pm <- data.frame(
   catalogNumber = sprintf("PM_%02d", 1:60), species_standardized = "Packera aurea", determiner_tier = "Tier_1_Gold",
   decimalLatitude = rep(seq(34.5, 36.5, length.out = 10L), 6L), decimalLongitude = rep(seq(-82.5, -79.5, length.out = 10L), 6L),
@@ -253,7 +253,7 @@ set.seed(73L); df_pm <- data.frame(
 )
 Sys.setenv(PLANTMATICS_MAX_WORKERS = "1"); pm1 <- discover_spatial_edaphic_mixture(df_pm, env_dir = NULL, max_k = 3L, seed = 42L)
 Sys.setenv(PLANTMATICS_MAX_WORKERS = "4"); pm4 <- discover_spatial_edaphic_mixture(df_pm, env_dir = NULL, max_k = 3L, seed = 42L)
-if (!exists("reconcile_post_join_stream_a_r", mode = "function")) source("scripts/analysis/step07_stream_a_reconcile_utils.R")
+if (!exists("reconcile_post_join_stream_a_r", mode = "function")) source("plantmatics/synthesis/triage/step07_stream_a_reconcile_utils.R")
 df_sa_p <- df_pm; df_sa_p$gmm_cluster <- c(rep(1L, 30L), rep(2L, 30L)); df_sa_p$coancestry_cluster <- c(rep("G1", 30L), rep("G2", 30L)); df_sa_p$stream_b_ecotype_regime <- pm1$ecotype_regime
 Sys.setenv(PLANTMATICS_MAX_WORKERS = "1"); sa1 <- reconcile_post_join_stream_a_r(df_sa_p, B = 19L, min_n = 5L, seed = 42L, force = TRUE)
 Sys.setenv(PLANTMATICS_MAX_WORKERS = "4"); sa4 <- reconcile_post_join_stream_a_r(df_sa_p, B = 19L, min_n = 5L, seed = 42L, force = TRUE)
@@ -294,7 +294,7 @@ class TestParallelThreadScaling(unittest.TestCase):
 
     def test_python_workers_monograph_dispatch_and_audit_wave_parity(self) -> None:
         from plantmatics.core.config.config import resolve_max_workers
-        from scripts.pipeline.resolve_genus_monograph import build_parser, main as monograph_main
+        from plantmatics.pipeline.campaigns.resolve_genus_monograph import build_parser, main as monograph_main
         from tests._fixtures._audit_parallel_utils import classify_test_modules
 
         with mock.patch.dict(os.environ, {"PLANTMATICS_MAX_WORKERS": "58"}, clear=False):
@@ -320,7 +320,7 @@ class TestParallelThreadScaling(unittest.TestCase):
                     calls.append((list(cmd), kw.get("env")))
                     return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="000000\n", stderr="")
                 with mock.patch.dict(os.environ, env_over, clear=False), \
-                     mock.patch("scripts.pipeline.resolve_genus_monograph.discover_qualifying_eastern_species", return_value=[("Packera aurea", 20), ("Packera dubia", 20)]), \
+                     mock.patch("plantmatics.pipeline.campaigns.resolve_genus_monograph.discover_qualifying_eastern_species", return_value=[("Packera aurea", 20), ("Packera dubia", 20)]), \
                      mock.patch("subprocess.run", side_effect=_rec_run):
                     rc = monograph_main(["--skip-harvest", "--skip-discovery", *cli_tail, "--db", str(db_p)], workspace_root=ws)
                 self.assertEqual(rc, 0)
@@ -342,11 +342,11 @@ class TestParallelThreadScaling(unittest.TestCase):
             self.assertTrue(res_aud.wasSuccessful())
 
     def test_coalescent_ds801_and_regenerate_figures_bit_exact_parity(self) -> None:
-        from scripts.analysis.step06_coalescent_alignment_utils import compute_svdquartets_support
-        from scripts.analysis.step06_coalescent_models import compute_model_corrected_divergence_blocks
-        from scripts.data_prep.download_geochem_wetland_layers import compute_idw_soil_geochem
-        from scripts.data_prep.geochem_ds801_utils import compute_idw_soil_geochem_batch
-        from scripts.figures.regenerate_run_figures import regenerate_all_figures
+        from plantmatics.genomics.coalescent.step06_coalescent_alignment_utils import compute_svdquartets_support
+        from plantmatics.genomics.coalescent.step06_coalescent_models import compute_model_corrected_divergence_blocks
+        from plantmatics.ecology.layers.download_geochem_wetland_layers import compute_idw_soil_geochem
+        from plantmatics.ecology.layers.geochem_ds801_utils import compute_idw_soil_geochem_batch
+        from plantmatics.figures.shared.regenerate_run_figures import regenerate_all_figures
 
         rng = np.random.default_rng(7)
         a1 = rng.integers(0, 4, size=(6, 160), dtype=np.int32); a2 = a1.copy()
@@ -389,9 +389,9 @@ class TestParallelThreadScaling(unittest.TestCase):
             self.assertEqual([norm_j(c) for c in calls_1], [norm_j(c) for c in calls_4])
 
         # Verify 1-vs-4 parity for RAD-ParaLoss homology mapping + bare-integer collision block + BioSample enrichment
-        from scripts.data_prep.step06_biosample_voucher_utils import enrich_sra_rows_with_biosample_vouchers, is_verified_public_voucher_token
-        from scripts.data_prep.step06_rad_paraloss_homology import map_rad_contigs_to_paraloss
-        from scripts.data_prep.step06_voucher_linker_utils import _link_sample_to_voucher
+        from plantmatics.genomics.download.step06_biosample_voucher_utils import enrich_sra_rows_with_biosample_vouchers, is_verified_public_voucher_token
+        from plantmatics.genomics.ingest.step06_rad_paraloss_homology import map_rad_contigs_to_paraloss
+        from plantmatics.genomics.ingest.step06_voucher_linker_utils import _link_sample_to_voucher
         self.assertFalse(is_verified_public_voucher_token("4625"))
         self.assertTrue(is_verified_public_voucher_token("4625", collector="G. B. Ownbey"))
         v_own = [{"catalogNumber": "MIN_628171", "recordNumber": "4625", "recordedBy": "Gerald B. Ownbey", "species_standardized": "Packera aurea", "determiner_tier": "Tier_1_Gold"}]

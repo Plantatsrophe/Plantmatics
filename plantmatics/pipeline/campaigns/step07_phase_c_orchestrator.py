@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-scripts/pipeline/step07_phase_c_orchestrator.py
+plantmatics/pipeline/campaigns/step07_phase_c_orchestrator.py
 ===============================================
 Non-blocking Phase A3 authority dispatch, parallel Low-N regional endemic and
 nothotaxon dossiers (`1 <= n < min_vouchers`), and Phase C1/C2 orchestration
@@ -20,7 +20,7 @@ from plantmatics.core.config.config import resolve_max_workers
 from plantmatics.harvest.intake.harvester import standardize_packera_taxon
 from plantmatics.core.runtime.io_utils import atomic_write_csv_rows, atomic_write_text
 from plantmatics.harvest.curation.step01_novel_query_utils import NOVEL_CONCEPT_STATUS, NOVEL_SPECIES_LABEL
-from scripts.pipeline.step07_monograph_wave_scheduler import is_real_subprocess_run, sort_species_lpt
+from plantmatics.pipeline.campaigns.step07_monograph_wave_scheduler import is_real_subprocess_run, sort_species_lpt
 
 KNOWN_NOTHOTAXA_CANON: frozenset[str] = frozenset({
     "Packera memmingeri",
@@ -242,7 +242,7 @@ def execute_phase_c_discovery_and_novel(
     phase_c_ids["stage_7_orphan_and_swarm_discovery"] = orphan_rid
     if bool(getattr(args, "force", False)) or not orphan_demes_csv.is_file():
         try:
-            from scripts.pipeline.discover_orphan_and_swarm_demes import run_orphan_and_swarm_discovery
+            from plantmatics.pipeline.campaigns.discover_orphan_and_swarm_demes import run_orphan_and_swarm_discovery
             run_orphan_and_swarm_discovery(
                 parent_dir=parent_dir,
                 source_run=str(g2_dir),
@@ -266,7 +266,7 @@ def execute_phase_c_discovery_and_novel(
         phase_c_ids["stage_8_novel_taxa_evaluation"] = nov_rid
         if bool(getattr(args, "force", False)) or not (nov_dir / "Novel_Taxa_Consensus_Summary.csv").is_file():
             try:
-                from scripts.pipeline.evaluate_novel_taxa import run_novel_taxa_evaluation
+                from plantmatics.pipeline.campaigns.evaluate_novel_taxa import run_novel_taxa_evaluation
                 run_novel_taxa_evaluation(
                     source_run=str(g2_dir),
                     out_dir=nov_dir,

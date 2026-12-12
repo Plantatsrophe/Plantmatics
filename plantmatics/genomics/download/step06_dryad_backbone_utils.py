@@ -23,7 +23,7 @@ from plantmatics.core.runtime.io_utils import (
     http_request_bytes,
     load_dotenv_defaults,
 )
-from scripts.data_prep.step06_dryad_alignment_bundle import package_dryad_nuclear_alignments
+from plantmatics.genomics.download.step06_dryad_alignment_bundle import package_dryad_nuclear_alignments
 
 _UA = "Plantmatics/1.0 (https://github.com/plantmatics; mailto:plantmatics@users.noreply.github.com)"
 _DRYAD_DOI = "doi%3A10.5061%2Fdryad.bg79cnppn"
@@ -48,7 +48,7 @@ def _default_http_request(
     url: str, *, headers: Optional[Dict[str, str]] = None, timeout: int = 60,
     opener: Optional[urllib.request.OpenerDirector] = None, data: Optional[bytes] = None, dest: Optional[Path] = None,
 ) -> bytes:
-    mod = sys.modules.get("scripts.data_prep.download_public_packera_sequences")
+    mod = sys.modules.get("plantmatics.genomics.download.download_public_sequences")
     fn = getattr(mod, "_http_request", None) if mod is not None else None
     if callable(fn):
         return fn(url, headers=headers, timeout=timeout, opener=opener, data=data, dest=dest)
@@ -97,7 +97,7 @@ def _route_dryad_file(src: Path, zip_name: str) -> Optional[str]:
 def _is_live_default_http(fn: Any) -> bool:
     if fn is None: return True
     if hasattr(fn, "_mock_name") or hasattr(fn, "assert_called"): return False
-    return getattr(fn, "__module__", "") == "scripts.data_prep.download_public_packera_sequences" and getattr(fn, "__name__", "") == "_http_request"
+    return getattr(fn, "__module__", "") == "plantmatics.genomics.download.download_public_sequences" and getattr(fn, "__name__", "") == "_http_request"
 
 
 def _fetch_dryad_packera_files(
@@ -112,7 +112,7 @@ def _fetch_dryad_packera_files(
     """Retrieve, hash-verify, zip-slip-guard, and route Packera Dryad archives into `genomics_dir`."""
     req_fn = http_request_fn or _default_http_request
     if resolve_dest_fn is None or atomic_save_fn is None:
-        from scripts.data_prep import download_public_packera_sequences as _dl_pub
+        from plantmatics.genomics.download import download_public_sequences as _dl_pub
         resolve_dest_fn = resolve_dest_fn or _dl_pub._resolve_public_dest
         atomic_save_fn = atomic_save_fn or _dl_pub._atomic_save
     manifest_files: List[Dict[str, Any]] = []

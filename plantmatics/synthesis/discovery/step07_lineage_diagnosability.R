@@ -1,20 +1,22 @@
 #!/usr/bin/env Rscript
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
-# Script: scripts/analysis/step07_lineage_diagnosability.R
+# Script: plantmatics/synthesis/discovery/step07_lineage_diagnosability.R
 # Stage 06 Supervised Candidate-Lineage Diagnosability, Pairwise Niche/Barrier
 # Equivalence, Dichotomous Key Character Table, and Basionym Adjudication Engine.
 
 suppressPackageStartupMessages(for (pkg in c("MASS", "ggplot2", "optparse")) if (requireNamespace(pkg, quietly = TRUE)) library(pkg, character.only = TRUE))
 
-.s06d_dirs <- unique(c("scripts/analysis", dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile))))))
+.s06d_dirs <- unique(c("plantmatics/synthesis/discovery", dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile))))))
+if (!exists("pm_source", mode = "function") && file.exists("plantmatics/core/r_bridge/pm_source.R")) source("plantmatics/core/r_bridge/pm_source.R")
 .src_s06d <- function(rel, sym = NULL) {
   if (!is.null(sym) && exists(sym, mode = "function")) return(invisible(TRUE))
-  if (exists("plantmatics_source_once", mode = "function")) return(plantmatics_source_once(file.path("scripts", rel), sym, self_dirs = .s06d_dirs))
-  for (p in unique(c(file.path("scripts", rel), file.path(.s06d_dirs, basename(rel)), file.path(.s06d_dirs, "..", rel)))) if (!is.na(p) && nzchar(p) && file.exists(p)) { source(p); return(invisible(TRUE)) }
+  if (exists("pm_source", mode = "function")) return(pm_source(basename(rel), guard_syms = if (is.null(sym)) character(0) else sym, self_dirs = .s06d_dirs))
+  if (exists("plantmatics_source_once", mode = "function")) return(plantmatics_source_once(rel, sym, self_dirs = .s06d_dirs))
+  for (p in unique(c(rel, file.path(.s06d_dirs, basename(rel))))) if (!is.na(p) && nzchar(p) && file.exists(p)) { source(p); return(invisible(TRUE)) }
   invisible(FALSE)
 }
 .src_s06d("core/db_utils.R", "plantmatics_par_lapply")
-.src_s06d("figures/theme_packera_pub.R", "save_packera_png_300")
+.src_s06d("figures/theme_plantmatics_pub.R", "save_packera_png_300")
 .src_s06d("analysis/step05_habitat_text_utils.R", "classify_habitat_text_class_vec")
 .src_s06d("analysis/step07_conformal_cline_utils.R", "compute_mondrian_conformal_separation_r")
 .src_s06d("analysis/step07_diagnosability_key_utils.R", "build_stage06_diagnosability_keys")
@@ -266,9 +268,9 @@ main_stage06_diagnosability <- function(args = commandArgs(trailingOnly = TRUE))
 
   s4_sibling_mc <- file.path(dirname(src_dir), "04_spatial_thin_field_audit", "data", "tables", "multimodal_conflict_flags.csv")
   merged <- hydrate_ecotypes_from_stage4(merged, s4_sibling_mc)
-  if (!exists("run_stage06_cytogeography_gigas_screen_r", mode = "function") && file.exists("scripts/analysis/step07_cytogeography_gigas_utils.R")) source("scripts/analysis/step07_cytogeography_gigas_utils.R")
+  if (!exists("run_stage06_cytogeography_gigas_screen_r", mode = "function") && file.exists("plantmatics/synthesis/genomic_cyto/step07_cytogeography_gigas_utils.R")) source("plantmatics/synthesis/genomic_cyto/step07_cytogeography_gigas_utils.R")
   if (exists("run_stage06_cytogeography_gigas_screen_r", mode = "function") && !isTRUE(opts$demo)) merged <- tryCatch(run_stage06_cytogeography_gigas_screen_r(merged, opts$focal_taxon, out_reports = file.path(out_run_dir, "outputs", "reports")), error = function(e) merged)
-  if (!exists("reconcile_post_join_stream_a_r", mode = "function") && file.exists("scripts/analysis/step07_stream_a_reconcile_utils.R")) source("scripts/analysis/step07_stream_a_reconcile_utils.R")
+  if (!exists("reconcile_post_join_stream_a_r", mode = "function") && file.exists("plantmatics/synthesis/triage/step07_stream_a_reconcile_utils.R")) source("plantmatics/synthesis/triage/step07_stream_a_reconcile_utils.R")
   if (exists("reconcile_post_join_stream_a_r", mode = "function")) merged <- tryCatch(reconcile_post_join_stream_a_r(merged, min_n = 5L, B = 59L, seed = 42L), error = function(e) merged)
   if (!("log1p_capitulum_count" %in% names(merged)) && any(c("capitula_count", "total_capitula") %in% names(merged))) {
     cc_v <- suppressWarnings(as.numeric(merged[[if ("capitula_count" %in% names(merged)) "capitula_count" else "total_capitula"]]))

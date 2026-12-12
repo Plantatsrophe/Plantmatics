@@ -75,7 +75,7 @@ jobs:
         if: matrix.flavor == 'offline'
         shell: bash
         run: |
-          pixi run python scripts/packaging/resumable_downloader.py \
+          pixi run python plantmatics/packaging_tools/resumable_downloader.py \
             --profile full \
             --dest-dir dist/offline_assets
 
@@ -92,7 +92,7 @@ jobs:
           if [ "${{ runner.os }}" = "Linux" ]; then
             EXTRA_ARGS="$EXTRA_ARGS --build-deb"
           fi
-          pixi run python scripts/packaging/bundle_packager.py \
+          pixi run python plantmatics/packaging_tools/bundle_packager.py \
             --flavor "${{ matrix.flavor }}" \
             --platform "${{ matrix.platform }}" \
             --version "$VER" \
@@ -181,7 +181,7 @@ jobs:
           if [ "${{ matrix.flavor }}" = "offline" ]; then
             OFFLINE_FLAG="--offline-bundle-dir $BUNDLE_DIR/resources/offline_assets"
           fi
-          pixi run python "$BUNDLE_DIR/app/scripts/packaging/cold_boot_smoke.py" \
+          pixi run python "$BUNDLE_DIR/app/plantmatics/packaging_tools/cold_boot_smoke.py" \
             --flavor "${{ matrix.flavor }}" \
             --airgapped \
             --app-root "$BUNDLE_DIR/app" \
@@ -252,7 +252,7 @@ jobs:
           VER="${REL_TAG#v}"
           CHAN="stable"
           if echo "$VER" | grep -Eq '(alpha|beta|rc)'; then CHAN="beta"; fi
-          python3 scripts/packaging/release_publisher.py merge-feed \
+          python3 plantmatics/packaging_tools/release_publisher.py merge-feed \
             --version "$VER" \
             --channel "$CHAN" \
             --notes "Plantmatics $REL_TAG signed release." \

@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/figures/icn_palette_utils.R
+# Module: plantmatics/figures/shared/icn_palette_utils.R
 # 24-color colorblind-safe combinatorial scales, ICN botanical typography,
 # nomenclatural type overlays, and high-richness legend helpers.
 # ==============================================================================

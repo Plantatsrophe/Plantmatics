@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Script: scripts/analysis/edaphic_collinearity_contingency_utils.R
+# Script: plantmatics/ecology/edaphic/edaphic_collinearity_contingency_utils.R
 # Project: Plantmatics / Packera Species Delimitation Pipeline (NCU)
 # Description:
 #   Point-mass censoring screening, Pearson/Spearman block-partitioned

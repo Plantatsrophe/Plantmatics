@@ -1,5 +1,5 @@
 # ==============================================================================
-# Module: scripts/analysis/step06_public_backbone.R
+# Module: plantmatics/genomics/phylo/step06_public_backbone.R
 # Project: Plantmatics
 # Affiliation: University of North Carolina at Chapel Hill Herbarium (NCU)
 # Purpose: Public Packera nuclear species-tree backbone (MO, ASTRAL-Pro, wASTRAL),
@@ -9,10 +9,9 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 .src_step06_bb_dep <- function(fname) {
-  cands <- c(file.path("scripts/analysis", fname), fname, file.path(dirname(as.character(c(
-    sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)),
-    unlist(lapply(sys.frames(), function(fr) fr$ofile))
-  ))), fname))
+  if (!exists("pm_source", mode = "function") && file.exists("plantmatics/core/r_bridge/pm_source.R")) source("plantmatics/core/r_bridge/pm_source.R")
+  if (exists("pm_source", mode = "function")) return(pm_source(fname, optional = TRUE))
+  cands <- c(file.path("plantmatics/genomics/phylo", fname), file.path("plantmatics/genomics/coalescent", fname), fname)
   for (p in cands) if (!is.na(p) && nzchar(p) && file.exists(p)) { source(p); return(invisible(TRUE)) }
   invisible(FALSE)
 }

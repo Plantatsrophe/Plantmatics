@@ -47,13 +47,13 @@ WORKER_R_PATH = Path(__file__).resolve().parent / "r_stage_worker.R"
 STAGE_DISPATCH_MAP: Dict[str, Tuple[str, str, str]] = {
     "03_fourier_extractor.R": ("step03", "plantmatics/morphometrics/efa_ect/03_fourier_extractor.R", "run_fourier_extraction"),
     "04_gmm_morphotools.R": ("step04", "plantmatics/morphometrics/gmm_cda/04_gmm_morphotools.R", "run_gmm_morphotools_pipeline"),
-    "05_multimodal_spatial_rf.R": ("step05", "scripts/analysis/05_multimodal_spatial_rf.R", "main"),
-    "06_genomic_phylogenomics.R": ("step06", "scripts/analysis/06_genomic_phylogenomics.R", "main"),
-    "07_triage_dashboard_synthesis.R": ("step07", "scripts/analysis/07_triage_dashboard_synthesis.R", "main"),
-    "step07_lineage_diagnosability.R": ("stage06_diag", "scripts/analysis/step07_lineage_diagnosability.R", "main_stage06_diagnosability"),
-    "step07_orphan_swarm_discovery.R": ("orphan_swarm", "scripts/analysis/step07_orphan_swarm_discovery.R", "main_orphan_swarm_discovery"),
-    "step07_orphan_swarm_figures.R": ("orphan_swarm_figs", "scripts/figures/step07_orphan_swarm_figures.R", "main_orphan_swarm_figures"),
-    "regenerate_stage_r_figures.R": ("regen_figs", "scripts/figures/regenerate_stage_r_figures.R", "main_regen"),
+    "05_multimodal_spatial_rf.R": ("step05", "plantmatics/ecology/niche_and_sdm/05_multimodal_spatial_rf.R", "main"),
+    "06_genomic_phylogenomics.R": ("step06", "plantmatics/genomics/phylo/06_genomic_phylogenomics.R", "main"),
+    "07_triage_dashboard_synthesis.R": ("step07", "plantmatics/synthesis/triage/07_triage_dashboard_synthesis.R", "main"),
+    "step07_lineage_diagnosability.R": ("stage06_diag", "plantmatics/synthesis/discovery/step07_lineage_diagnosability.R", "main_stage06_diagnosability"),
+    "step07_orphan_swarm_discovery.R": ("orphan_swarm", "plantmatics/synthesis/discovery/step07_orphan_swarm_discovery.R", "main_orphan_swarm_discovery"),
+    "step07_orphan_swarm_figures.R": ("orphan_swarm_figs", "plantmatics/figures/synth_plates/step07_orphan_swarm_figures.R", "main_orphan_swarm_figures"),
+    "regenerate_stage_r_figures.R": ("regen_figs", "plantmatics/figures/shared/regenerate_stage_r_figures.R", "main_regen"),
 }
 
 MANAGED_ENV_KEYS: Tuple[str, ...] = (

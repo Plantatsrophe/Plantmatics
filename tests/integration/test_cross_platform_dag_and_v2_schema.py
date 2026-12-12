@@ -37,7 +37,7 @@ from plantmatics.core.runtime.r_stage_os_transport import (
     pid_is_alive,
     read_process_rss_bytes,
 )
-from scripts.pipeline.engine_dag_plan import (
+from plantmatics.pipeline.dag.engine_dag_plan import (
     build_dynamic_dag_plan,
     link_or_copy_path_safe,
     partition_branch_workers,

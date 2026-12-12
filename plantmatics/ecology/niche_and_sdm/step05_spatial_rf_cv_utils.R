@@ -1,12 +1,12 @@
 # ==============================================================================
-# Module: scripts/analysis/step05_spatial_rf_cv_utils.R
+# Module: plantmatics/ecology/niche_and_sdm/step05_spatial_rf_cv_utils.R
 # Purpose: Haversine spatial autocorrelation range, terrestrial accessible
 #          background sampling, fold-internal spatial balance & class weighting,
 #          small-n EB calibration, and MEM-decoupled Spatial Block-CV RF.
 # ==============================================================================
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 if (!exists("assign_contiguous_spatial_kmeans_blocks", mode = "function")) {
-  for (.bn_p in c("scripts/analysis/step05_background_null_utils.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step05_background_null_utils.R"))) {
+  for (.bn_p in c("plantmatics/ecology/niche_and_sdm/step05_background_null_utils.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step05_background_null_utils.R"))) {
     if (!is.na(.bn_p) && nzchar(.bn_p) && file.exists(.bn_p)) { source(.bn_p); break }
   }
 }

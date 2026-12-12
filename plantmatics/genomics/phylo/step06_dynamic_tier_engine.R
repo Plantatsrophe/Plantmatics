@@ -1,5 +1,5 @@
 # ==============================================================================
-# Module: scripts/analysis/step06_dynamic_tier_engine.R
+# Module: plantmatics/genomics/phylo/step06_dynamic_tier_engine.R
 # Project: Plantmatics | Affiliation: UNC-Chapel Hill Herbarium (NCU)
 # Dynamic Step 06 engine for Tiers 2 (Hyb-Seq), 3 (Multi-Locus), and 4 (Cytology Gap).
 # ==============================================================================
@@ -8,16 +8,16 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 if (!exists("compute_genetree_quartet_concordance", mode = "function")) {
   if (exists("plantmatics_source_once", mode = "function")) {
-    plantmatics_source_once("scripts/analysis/step06_quartet_backbone_utils.R", "compute_genetree_quartet_concordance")
-  } else if (file.exists("scripts/analysis/step06_quartet_backbone_utils.R")) {
-    source("scripts/analysis/step06_quartet_backbone_utils.R")
+    plantmatics_source_once("plantmatics/genomics/coalescent/step06_quartet_backbone_utils.R", "compute_genetree_quartet_concordance")
+  } else if (file.exists("plantmatics/genomics/coalescent/step06_quartet_backbone_utils.R")) {
+    source("plantmatics/genomics/coalescent/step06_quartet_backbone_utils.R")
   }
 }
 if (!exists("build_genomic_sampling_gap_recommendations", mode = "function")) {
   if (exists("plantmatics_source_once", mode = "function")) {
-    plantmatics_source_once("scripts/analysis/step06_sampling_gap_utils.R", "build_genomic_sampling_gap_recommendations")
-  } else if (file.exists("scripts/analysis/step06_sampling_gap_utils.R")) {
-    source("scripts/analysis/step06_sampling_gap_utils.R")
+    plantmatics_source_once("plantmatics/genomics/phylo/step06_sampling_gap_utils.R", "build_genomic_sampling_gap_recommendations")
+  } else if (file.exists("plantmatics/genomics/phylo/step06_sampling_gap_utils.R")) {
+    source("plantmatics/genomics/phylo/step06_sampling_gap_utils.R")
   }
 }
 
@@ -295,7 +295,7 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
   }
 
   py_bin <- if (file.exists(".venv/bin/python")) ".venv/bin/python" else Sys.which("python3")
-  coal_py <- "scripts/analysis/step06_coalescent_delimitation.py"
+  coal_py <- "plantmatics/genomics/coalescent/step06_coalescent_delimitation.py"
 
   if (identical(active_tier, "Tier_2_Public_HybSeq")) {
     sm_fa <- if (!is.null(tier_manifest$locus_alignments$hybseq_supermatrix)) as.character(tier_manifest$locus_alignments$hybseq_supermatrix) else file.path(parsed_dir, "hybseq_scoped_supermatrix.fasta")

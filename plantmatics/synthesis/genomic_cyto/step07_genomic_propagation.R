@@ -3,7 +3,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 if (!exists(".eval_mcl_cluster_gdi_prop", mode = "function") || !exists(".subspace_mahal_d2_prop", mode = "function")) {
   (function(.env) {
     dirs <- dirname(c(rev(as.character(unlist(lapply(sys.frames(), function(fr) fr$ofile)))), sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))))
-    for (p in unique(c(file.path(dirs[!is.na(dirs) & nzchar(dirs)], "step07_deme_propagation_utils.R"), "scripts/analysis/step07_deme_propagation_utils.R"))) if (nzchar(p) && file.exists(p)) { source(p, local = .env); break }
+    for (p in unique(c(file.path(dirs[!is.na(dirs) & nzchar(dirs)], "step07_deme_propagation_utils.R"), "plantmatics/synthesis/genomic_cyto/step07_deme_propagation_utils.R"))) if (nzchar(p) && file.exists(p)) { source(p, local = .env); break }
   })(environment())
 }
 

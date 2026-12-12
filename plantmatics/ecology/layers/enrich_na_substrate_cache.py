@@ -13,14 +13,14 @@ import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from plantmatics.core.config.config import resolve_max_workers
 from plantmatics.core.db.store.db import get_db_connection, init_db_schema
 from plantmatics.core.runtime.io_utils import safe_finite_float as _to_float
-from scripts.data_prep.env_north_america_substrate import fetch_macrostrat_lithology_batch
+from plantmatics.ecology.layers.env_north_america_substrate import fetch_macrostrat_lithology_batch
 
 NA_SUBSTRATE_SQL_COLS: Tuple[str, ...] = (
     "ssurgo_disk_outcrop_prob", "ssurgo_disk_lithic_prob", "ssurgo_disk_hydric_prob",
@@ -45,7 +45,7 @@ def _run_r_na_substrate_extraction(
     rscript = rscript_bin or shutil.which("Rscript")
     if not rscript:
         raise RuntimeError("Rscript not found on PATH.")
-    util_r = (PROJECT_ROOT / "scripts" / "analysis" / "edaphic_uncertainty_disk_utils.R").resolve()
+    util_r = (PROJECT_ROOT / "plantmatics" / "ecology" / "edaphic" / "edaphic_uncertainty_disk_utils.R").resolve()
     db_r = (PROJECT_ROOT / "plantmatics" / "core" / "r_bridge" / "db_r_env_parallel.R").resolve()
     r_code = f"""\
 suppressPackageStartupMessages({{ library(data.table) }})

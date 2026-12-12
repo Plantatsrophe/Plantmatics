@@ -1,5 +1,5 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
-# Module: scripts/analysis/step07_diagnosability_key_utils.R
+# Module: plantmatics/synthesis/discovery/step07_diagnosability_key_utils.R
 # Pure POSIX ERE statistical helpers for Stage 6 Candidate Lineage Diagnosability,
 # Mondrian Conformal Spatially Blocked Shrinkage CDA, Pairwise Niche Equivalence,
 # Non-Clinal Step-Shift Testing, Dichotomous Key Ranking, and 300-DPI PNG Plates.
@@ -331,8 +331,8 @@ run_candidate_lineage_oof_cda <- function(df, lineage_vec, morph_cols = NULL, se
   }
 
   # Out-of-fold Mondrian conformal singleton separation & regime-aware pairwise tests
-  if (!exists("evaluate_stage06_pairwise_conformal_cline_r", mode = "function") && file.exists("scripts/analysis/step07_conformal_cline_utils.R")) {
-    source("scripts/analysis/step07_conformal_cline_utils.R")
+  if (!exists("evaluate_stage06_pairwise_conformal_cline_r", mode = "function") && file.exists("plantmatics/synthesis/triage/step07_conformal_cline_utils.R")) {
+    source("plantmatics/synthesis/triage/step07_conformal_cline_utils.R")
   }
   pw_bundle <- evaluate_stage06_pairwise_conformal_cline_r(df, tr_idx, lineage_vec, valid_lin, oof_mat_tr, mdl_full, X_all_s, lat_v, lon_v, blk_v, seed = seed)
   list(available = TRUE, global_oof_acc = global_oof_acc, recall_by_lin = recall_by_lin,

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Module: scripts/analysis/step06_coalescent_alignment_utils.py
+Module: plantmatics/genomics/coalescent/step06_coalescent_alignment_utils.py
 Project: Plantmatics - Packera Species Delimitation & Morphometrics Pipeline
 Affiliation: University of North Carolina at Chapel Hill Herbarium (NCU)
 
@@ -22,10 +22,10 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import numpy as np
 import pandas as pd
 
-from scripts.analysis.step06_coalescent_models import _blas_thread_ctx, _resolve_max_workers, select_nucleotide_substitution_model
+from plantmatics.genomics.coalescent.step06_coalescent_models import _blas_thread_ctx, _resolve_max_workers, select_nucleotide_substitution_model
 from plantmatics.core.runtime.io_utils import get_env_dual, open_sqlite_readonly
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 _IUPAC_ALLELES: Dict[str, Tuple[str, str]] = {
     "A": ("A", "A"), "C": ("C", "C"), "G": ("G", "G"), "T": ("T", "T"),
@@ -36,13 +36,13 @@ _BASE_TO_IDX = {"A": 0, "C": 1, "G": 2, "T": 3}
 
 
 def _clean_id(raw: str) -> str:
-    return importlib.import_module("scripts.data_prep.06_ingest_genetic_data").clean_sample_id(raw)
+    return importlib.import_module("plantmatics.genomics.ingest.06_ingest_genetic_data").clean_sample_id(raw)
 
 
 def _infer_taxon(sid: str, sample_taxon_map: Mapping[str, str]) -> str:
     if sid in sample_taxon_map and sample_taxon_map[sid]:
         return str(sample_taxon_map[sid])
-    parsed = importlib.import_module("scripts.data_prep.06_ingest_genetic_data").parse_sample_code(sid)
+    parsed = importlib.import_module("plantmatics.genomics.ingest.06_ingest_genetic_data").parse_sample_code(sid)
     return str(parsed.get("species_standardized") or sid)
 
 

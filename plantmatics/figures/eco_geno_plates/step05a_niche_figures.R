@@ -1,5 +1,5 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
-# Module: scripts/figures/step05a_niche_figures.R
+# Module: plantmatics/figures/eco_geno_plates/step05a_niche_figures.R
 # Step 05 Plate 05A (`fig05a_ecological_niche_and_rf_importance.png`):
 # Spatial Block-CV RF importance, fixed-palette / focal-ecoregion 2D niche space,
 # rhizosphere edaphic/lithic intervals with working 200 cm SOLUS100 ceiling line,

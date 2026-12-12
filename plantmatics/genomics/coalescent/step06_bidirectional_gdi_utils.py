@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Module: scripts/analysis/step06_bidirectional_gdi_utils.py
+Module: plantmatics/genomics/coalescent/step06_bidirectional_gdi_utils.py
 Project: Plantmatics - Packera Species Delimitation & Morphometrics Pipeline
 Affiliation: University of North Carolina at Chapel Hill Herbarium (NCU)
 

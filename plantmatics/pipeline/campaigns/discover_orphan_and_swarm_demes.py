@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-scripts/pipeline/discover_orphan_and_swarm_demes.py
+plantmatics/pipeline/campaigns/discover_orphan_and_swarm_demes.py
 ===================================================
 Phase C1 De Novo Orphaned-Anomaly and Contact-Zone Swarm Discovery CLI and
 monograph runner (`07_orphan_and_swarm_discovery`).
@@ -25,7 +25,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import pandas as pd
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -194,7 +194,7 @@ def run_orphan_and_swarm_discovery(
     env = {**os.environ, **NATIVE_PIN_ENV, "PLANTMATICS_MAX_WORKERS": str(eff_threads)}
     cmd = _build_r_exec_cmd(
         ws,
-        ws / "scripts" / "analysis" / "step07_orphan_swarm_discovery.R",
+        ws / "plantmatics" / "synthesis" / "discovery" / "step07_orphan_swarm_discovery.R",
         ["--quarantine-csv", str(q_csv), "--ref-csv", str(r_csv), "--out-dir", str(out_dir)],
         warm_sock=warm_sock,
     )

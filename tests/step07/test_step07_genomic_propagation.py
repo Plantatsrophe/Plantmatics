@@ -29,7 +29,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 args <- commandArgs(trailingOnly = TRUE)
 out_json <- args[1L]; work_dir <- args[2L]
 suppressPackageStartupMessages({ library(jsonlite) })
-if (!exists("run_step07_genomic_propagation", mode = "function")) source("scripts/analysis/step07_genomic_propagation.R")
+if (!exists("run_step07_genomic_propagation", mode = "function")) source("plantmatics/synthesis/genomic_cyto/step07_genomic_propagation.R")
 
 # Shared 12-row background anchor template for conflict-only deme/cluster scenarios
 bg <- data.frame(

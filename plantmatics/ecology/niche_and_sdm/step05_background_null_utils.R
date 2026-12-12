@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/analysis/step05_background_null_utils.R
+# Module: plantmatics/ecology/niche_and_sdm/step05_background_null_utils.R
 # Step 05 shared utilities: contiguous spatial k-means blocks, Ray-Lindsay/Hennig
 # ridgeline ratio, accessible-M spatial clustering nulls, derived M predictors,
 # exact Cliff-Ord Moran's I, OOF Platt calibration, and blind SGMC corroboration.

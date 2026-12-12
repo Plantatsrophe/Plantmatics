@@ -5,8 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict, List, Mapping
 
-from scripts.pipeline.step07_focal_cohort_utils import _read_csv_rows
-from scripts.pipeline.step07_infraspecific_monograph_utils import (
+from plantmatics.pipeline.campaigns.step07_focal_cohort_utils import _read_csv_rows
+from plantmatics.pipeline.campaigns.step07_infraspecific_monograph_utils import (
     _PENDING_RETAIN_VERDICTS,
     _SPECIES_VERDICTS,
     _VARIETY_VERDICTS,

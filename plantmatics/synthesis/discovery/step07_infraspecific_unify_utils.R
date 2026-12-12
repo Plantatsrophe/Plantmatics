@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/analysis/step07_infraspecific_unify_utils.R
+# Module: plantmatics/synthesis/discovery/step07_infraspecific_unify_utils.R
 # Sister-Variety ICN Priority Merging, Stage 6A <-> Stage 6B Cluster Unification,
 # Pure Forma Polymorphism Auditing, and Calibrated Varietal Dichotomous Key Export.
 # Pure POSIX ERE compliant (zero Perl escapes).
@@ -166,7 +166,7 @@ audit_sporadic_formae_r <- function(df, concepts_df, vhc_df, focal_taxon) {
 
 build_validated_varietal_dichotomous_key_md <- function(df, audit_df, res_list, focal_taxon, det_df = NULL) {
   if (!exists("build_validated_varietal_dichotomous_key_md_fsus", mode = "function")) {
-    if (file.exists("scripts/analysis/step07_fsus_key_bridge.R")) source("scripts/analysis/step07_fsus_key_bridge.R")
+    if (file.exists("plantmatics/synthesis/discovery/step07_fsus_key_bridge.R")) source("plantmatics/synthesis/discovery/step07_fsus_key_bridge.R")
   }
   if (exists("build_validated_varietal_dichotomous_key_md_fsus", mode = "function")) {
     return(build_validated_varietal_dichotomous_key_md_fsus(df, audit_df, res_list, focal_taxon, det_df = det_df))

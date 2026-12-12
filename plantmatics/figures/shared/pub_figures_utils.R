@@ -217,16 +217,16 @@ compute_ari_pure <- function(labels_true, labels_pred) {
 }
 
 .resolve_scripts_figures_dir <- function() {
-  if (dir.exists("scripts/figures")) return("scripts/figures")
-  cand <- tryCatch(normalizePath(file.path(.pub_self_dir, "..", "figures"), mustWork = FALSE), error = function(e) "")
+  if (dir.exists("plantmatics/figures/shared")) return("plantmatics/figures/shared")
+  cand <- tryCatch(normalizePath(file.path(.pub_self_dir, "..", "shared"), mustWork = FALSE), error = function(e) "")
   if (nzchar(cand) && dir.exists(cand)) return(cand)
-  "scripts/figures"
+  "plantmatics/figures/shared"
 }
 
 .fig_mod_dir <- .resolve_scripts_figures_dir()
 if (!exists(".__PLANTMATICS_PUB_FIGS_FACADE_LOADED__", envir = .load_env, inherits = FALSE)) {
-  plantmatics_source_once("scripts/figures/theme_packera_pub.R", "save_packera_png_300", self_dirs = .fig_mod_dir, local_env = .load_env)
-  plantmatics_source_once("scripts/figures/step04_figures.R", "render_step04_gmm_cda_png", self_dirs = .fig_mod_dir, local_env = .load_env)
+  plantmatics_source_once("plantmatics/figures/shared/theme_plantmatics_pub.R", "save_packera_png_300", self_dirs = .fig_mod_dir, local_env = .load_env)
+  plantmatics_source_once("plantmatics/figures/morph_plates/step04_figures.R", "render_step04_gmm_cda_png", self_dirs = .fig_mod_dir, local_env = .load_env)
   plantmatics_source_once("plantmatics/morphometrics/dissected_and_eco/pub_ecoregion_manova_utils.R", "render_fig04c_supervised_ecoregion_cda", self_dirs = .pub_self_dir, local_env = .load_env)
   plantmatics_source_once("plantmatics/figures/shared/pub_synthesis_plates.R", "render_step07_synthesis_plate_png", self_dirs = .pub_self_dir, local_env = .load_env)
   assign(".__PLANTMATICS_PUB_FIGS_FACADE_LOADED__", TRUE, envir = .load_env)
@@ -242,7 +242,7 @@ generate_step03_pub_figures <- function(
   sym_pca_fit = NULL
 ) {
   if (is_packera_skip_figures()) return(invisible(""))
-  plantmatics_source_once("scripts/figures/step03_figures.R", "render_step03_figures_suite", self_dirs = .fig_mod_dir, local_env = .GlobalEnv)
+  plantmatics_source_once("plantmatics/figures/morph_plates/step03_figures.R", "render_step03_figures_suite", self_dirs = .fig_mod_dir, local_env = .GlobalEnv)
   fdir <- resolve_active_figures_dir(figures_dir, output_csv_path)
   render_step03_figures_suite(
     efa_df = efa_df,

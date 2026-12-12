@@ -454,7 +454,7 @@ compute_phenological_anomalies <- function(df, output_csv = NULL, summary_csv = 
 
 export_phenological_latitudinal_figures <- function(df, baseline, out_path, pheno_summary = NULL, bimod_info = NULL) {
   if (!exists("render_step05b_hopkins_phenology_png", mode = "function")) {
-    for (.f in c("scripts/figures/theme_packera_pub.R", "scripts/figures/step05_figures.R")) if (file.exists(.f)) source(.f)
+    for (.f in c("plantmatics/figures/shared/theme_plantmatics_pub.R", "plantmatics/figures/eco_geno_plates/step05_figures.R")) if (file.exists(.f)) source(.f)
   }
   out_png <- if (!is.null(out_path) && nzchar(out_path)) normalize_png_path(out_path) else "outputs/figures/fig05b_hopkins_circular_phenology.png"
   message(sprintf("Generating 300-DPI circular & Hopkins bioclimatic phenology figure -> %s", out_png))

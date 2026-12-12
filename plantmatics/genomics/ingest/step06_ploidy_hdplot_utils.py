@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Module: scripts/data_prep/step06_ploidy_hdplot_utils.py
+Module: plantmatics/genomics/ingest/step06_ploidy_hdplot_utils.py
 Project: Plantmatics - Packera Species Delimitation & Morphometrics Pipeline
 Affiliation: University of North Carolina at Chapel Hill Herbarium (NCU)
 
@@ -24,7 +24,7 @@ import pandas as pd
 from scipy.special import betaln, gammaln
 
 from plantmatics.core.config.config import resolve_genomics_config, resolve_max_workers
-from scripts.data_prep.step06_voucher_linker_utils import _parse_int_ploidy
+from plantmatics.genomics.ingest.step06_voucher_linker_utils import _parse_int_ploidy
 
 logger = logging.getLogger("plantmatics.genomics.ingest")
 
@@ -271,7 +271,7 @@ def _load_paraloss1272_catalog(genomics_dir: Optional[Path]) -> Dict[str, Tuple[
         except Exception as exc:
             logger.warning("Could not parse ParaLoss-1272 catalog %s: %s", cat_path, exc)
     try:
-        from scripts.data_prep.step06_rad_paraloss_homology import load_rad_paraloss_map_entries
+        from plantmatics.genomics.ingest.step06_rad_paraloss_homology import load_rad_paraloss_map_entries
         catalog.update(load_rad_paraloss_map_entries(gdir))
     except Exception as exc:
         logger.warning("Could not load RAD-ParaLoss homology map: %s", exc)

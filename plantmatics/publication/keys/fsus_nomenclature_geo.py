@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
-from scripts.analysis.fsus_registry_loader import (
+from plantmatics.publication.keys.fsus_registry_loader import (
     PROJECT_ROOT,
     load_taxonomy_registries_cached,
 )

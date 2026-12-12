@@ -19,12 +19,12 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 import pandas as pd
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.figures.pub_basemap_py import draw_na_basemap_py, project_albers_5070_km as _project_epsg5070_km
-from scripts.figures.taxon_palette_py import get_fixed_taxon_style_py
+from plantmatics.figures.shared.pub_basemap_py import draw_na_basemap_py, project_albers_5070_km as _project_epsg5070_km
+from plantmatics.figures.shared.taxon_palette_py import get_fixed_taxon_style_py
 from plantmatics.figures.vision_plates.step02_fig_style_assets import (
     _atomic_save_matplotlib_fig,
     _parse_bool_val,
@@ -319,7 +319,7 @@ def _draw_panel_c_visual_field_key(ax: Any, g2_df: pd.DataFrame, sp_order: Seque
     ax.set_title(f"C. Multi-Organ Diagnostic Character Matrix (Cell = Median / SGMC Azonal %, Fill = Z-Score, Hatched = N/A{red_note})", fontsize=11.0, fontweight="bold", loc="left")
 
 
-def render_monograph_eastern_na_synthesis_png(
+def render_monograph_synthesis_png(
     parent_dir: Path, master_rows: Sequence[Dict[str, Any]], g2_run_id: Optional[str] = None,
     out_png: Optional[Path] = None, dpi: int = 300,
 ) -> Optional[Path]:
@@ -359,5 +359,5 @@ if __name__ == "__main__":
     cli = ap.parse_args()
     csv_p = cli.parent_dir / "Eastern_NA_Packera_Master_Synthesis.csv"
     rows = pd.read_csv(csv_p, low_memory=False).to_dict(orient="records") if csv_p.is_file() else []
-    res = render_monograph_eastern_na_synthesis_png(cli.parent_dir, rows, out_png=cli.out_png)
+    res = render_monograph_synthesis_png(cli.parent_dir, rows, out_png=cli.out_png)
     print(f"Saved: {res}")

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Fixed colorblind-safe (Okabe-Ito + Paul Tol) species color and hollow-marker
-registry loader backed by `scripts/figures/taxon_palette_registry.json`.
+registry loader backed by `plantmatics/figures/shared/taxon_palette_registry.json`.
 
 Guarantees identical `(color, marker)` identity for every species across all
 figures and runs, with a deterministic cross-language fallback hash for

@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/analysis/step07_dual_stream_gate_utils.R
+# Module: plantmatics/synthesis/discovery/step07_dual_stream_gate_utils.R
 # Project: Plantmatics Species Delimitation & Morphometrics Pipeline (NCU)
 # Description:
 #   Stage 6 Unified 3-Modality Cross-Modal Gate, Scale-Free Pairwise Biological
@@ -21,9 +21,9 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 if (!exists("evaluate_biological_allopatry_barrier_r", mode = "function")) {
   if (exists("plantmatics_source_once", mode = "function")) {
-    plantmatics_source_once("scripts/analysis/step05_allopatry_barrier_test.R", "evaluate_biological_allopatry_barrier_r", optional = TRUE)
-  } else if (file.exists("scripts/analysis/step05_allopatry_barrier_test.R")) {
-    source("scripts/analysis/step05_allopatry_barrier_test.R")
+    plantmatics_source_once("plantmatics/ecology/niche_and_sdm/step05_allopatry_barrier_test.R", "evaluate_biological_allopatry_barrier_r", optional = TRUE)
+  } else if (file.exists("plantmatics/ecology/niche_and_sdm/step05_allopatry_barrier_test.R")) {
+    source("plantmatics/ecology/niche_and_sdm/step05_allopatry_barrier_test.R")
   }
 }
 
@@ -300,7 +300,7 @@ run_stage06_cross_modal_stream_a_gdi_r <- function(df, lineage_vec, focal_taxon,
   if (sum(bio_cnt >= 2L) < 2L) return(df)
 
   py_bin <- if (file.exists(".venv/bin/python")) ".venv/bin/python" else Sys.which("python3")
-  coal_py <- "scripts/analysis/step06_coalescent_delimitation.py"
+  coal_py <- "plantmatics/genomics/coalescent/step06_coalescent_delimitation.py"
   if (!nzchar(py_bin) || !file.exists(coal_py)) return(df)
   coal_out <- file.path(out_reports, "stage6_stream_a_coalescent")
   dir.create(coal_out, recursive = TRUE, showWarnings = FALSE)

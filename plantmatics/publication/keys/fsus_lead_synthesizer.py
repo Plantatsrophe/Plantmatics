@@ -8,8 +8,8 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
-from scripts.analysis.fsus_botanical_priors import STAGE6_TRAIT_PROSE_CONTRASTS
-from scripts.analysis.fsus_taxon_profiler import (
+from plantmatics.publication.keys.fsus_botanical_priors import STAGE6_TRAIT_PROSE_CONTRASTS
+from plantmatics.publication.keys.fsus_taxon_profiler import (
     QUANT_FIELD_TRAITS,
     QuantSummary,
     TaxonFieldProfile,

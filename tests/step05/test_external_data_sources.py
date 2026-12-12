@@ -23,7 +23,8 @@ if str(PROJECT_ROOT) not in sys.path:
 from plantmatics.harvest.spatial.usda_plants_ranges import filter_vouchers_by_usda_county_range
 from tests._fixtures._sqlite_test_fixtures import open_cloned_test_db
 from plantmatics.harvest.authority import download_taxonomic_backbone as dl_backbone
-from scripts.data_prep import download_geochem_wetland_layers as dl_geochem, download_public_packera_sequences as dl_pub, ena_paraloss_discovery as ena_mod
+from plantmatics.ecology.layers import download_geochem_wetland_layers as dl_geochem
+from plantmatics.genomics.download import download_public_sequences as dl_pub, ena_paraloss_discovery as ena_mod
 
 
 def _atomic_csv_writer(root_dir: Path, rel_name: str, payload, force: bool = False) -> Path:
@@ -126,7 +127,7 @@ class TestExternalDataSourcesOffline(unittest.TestCase):
                 patch.object(dl_pub, "_http_request", side_effect=mock_http),
                 patch.object(dl_pub, "_ncbi_get", return_value=json.dumps({"esearchresult": {"idlist": []}}).encode("utf-8")),
             ):
-                dl_pub.download_public_packera_sequences(
+                dl_pub.download_public_sequences(
                     gen_dir, sources=("sra", "paraloss"), force=True, target_genus="Packera", target_family="Asteraceae",
                 )
 
@@ -144,7 +145,7 @@ class TestExternalDataSourcesOffline(unittest.TestCase):
             )
             self.assertGreaterEqual(n_ast, 3)
 
-            mod06 = importlib.import_module("scripts.data_prep.06_ingest_genetic_data")
+            mod06 = importlib.import_module("plantmatics.genomics.ingest.06_ingest_genetic_data")
             dosage = np.tile(np.array([[0.0], [0.5], [1.0], [0.0]], dtype=np.float64), (1, 3))
             depths = np.full((4, 3), 10.0, dtype=np.float64)
             keep_mask, diag = mod06._evaluate_hdplot_loci(

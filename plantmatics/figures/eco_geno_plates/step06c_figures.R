@@ -1,13 +1,15 @@
 # ==============================================================================
-# Module: scripts/figures/step06c_figures.R
+# Module: plantmatics/figures/eco_geno_plates/step06c_figures.R
 # Project: Plantmatics | Affiliation: UNC-Chapel Hill Herbarium (NCU)
 # 300-DPI PNG-only 4-panel Step 06 audit plate (`fig06c_cytonuclear_paralog_cytotype_audit.png`)
 # ==============================================================================
 
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
-for (.p6c in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R")) {
-  for (.d6c in c("scripts/figures", "../figures", dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))))) {
+if (!exists("pm_source", mode = "function") && file.exists("plantmatics/core/r_bridge/pm_source.R")) source("plantmatics/core/r_bridge/pm_source.R")
+for (.p6c in c("theme_plantmatics_pub.R", "step06_tree_tanglegram_utils.R")) {
+  if (exists("pm_source", mode = "function")) { pm_source(.p6c, optional = TRUE); next }
+  for (.d6c in c("plantmatics/figures/shared", "plantmatics/figures/eco_geno_plates", dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))))) {
     if (!is.na(.d6c) && nzchar(.d6c) && file.exists(file.path(.d6c, .p6c))) { source(file.path(.d6c, .p6c)); break }
   }
 }
@@ -20,7 +22,7 @@ for (.p6c in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R")) {
 
 .empty_panel_06c <- function(title_txt, msg_txt, sub_txt = NULL) {
   if (exists("empty_packera_panel_gg", mode = "function")) return(empty_packera_panel_gg(title = title_txt, msg = msg_txt, subtitle = sub_txt, base_size = 10.8, text_size = 3.6, text_color = "#334155"))
-  ggplot2::ggplot() + ggplot2::annotate("text", x = 0.5, y = 0.5, label = msg_txt, size = 3.6, color = "#334155") + ggplot2::coord_cartesian(xlim = c(0, 1), ylim = c(0, 1)) + theme_packera_pub(base_size = 10.8) + ggplot2::theme(axis.text = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank(), panel.grid.major = ggplot2::element_blank()) + ggplot2::labs(title = title_txt, subtitle = sub_txt, x = NULL, y = NULL)
+  ggplot2::ggplot() + ggplot2::annotate("text", x = 0.5, y = 0.5, label = msg_txt, size = 3.6, color = "#334155") + ggplot2::coord_cartesian(xlim = c(0, 1), ylim = c(0, 1)) + theme_plantmatics_pub(base_size = 10.8) + ggplot2::theme(axis.text = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank(), panel.grid.major = ggplot2::element_blank()) + ggplot2::labs(title = title_txt, subtitle = sub_txt, x = NULL, y = NULL)
 }
 
 .asinh_d_06c <- function(x) asinh(x / 4.0)

@@ -31,13 +31,13 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.analysis import step06_bidirectional_gdi_utils as bgdi
-from scripts.analysis import step06_coalescent_alignment_utils as aln_mod
-from scripts.analysis import step06_coalescent_delimitation as coal_mod
-from scripts.analysis import step06_coalescent_models as mod_sel
-from scripts.data_prep import download_public_packera_sequences as pub_dl
-from scripts.data_prep import organellar_cytonuclear_utils as ocu_mod
-from scripts.data_prep import skim_offtarget_organellar as skim_mod
+from plantmatics.genomics.coalescent import step06_bidirectional_gdi_utils as bgdi
+from plantmatics.genomics.coalescent import step06_coalescent_alignment_utils as aln_mod
+from plantmatics.genomics.coalescent import step06_coalescent_delimitation as coal_mod
+from plantmatics.genomics.coalescent import step06_coalescent_models as mod_sel
+from plantmatics.genomics.download import download_public_sequences as pub_dl
+from plantmatics.genomics.download import organellar_cytonuclear_utils as ocu_mod
+from plantmatics.genomics.download import skim_offtarget_organellar as skim_mod
 
 
 def _build_r1_fastq_gz_bytes(reads: list[tuple[str, str]]) -> bytes:
@@ -367,7 +367,7 @@ class TestStep06OrganellarCoalescent(unittest.TestCase):
 
         import os
         from unittest import mock
-        from scripts.data_prep.step06_star_msa_parallel_utils import align_star_msa_pairs
+        from plantmatics.genomics.ingest.step06_star_msa_parallel_utils import align_star_msa_pairs
         ref_s = "ACGTACGTACGTACGTACGTACGTACGTACGT"
         seqs_s = [ref_s, ref_s[:16] + "TT" + ref_s[18:], ref_s[:8] + ref_s[10:], "A" + ref_s[:-1], ref_s[:12] + "GG" + ref_s[14:], ref_s[2:] + "CC"]
         with mock.patch.dict(os.environ, {"PLANTMATICS_MAX_WORKERS": "1"}):
@@ -379,7 +379,7 @@ class TestStep06OrganellarCoalescent(unittest.TestCase):
     def test_dual_stream_contig_split_oof_gdi_and_stream_a_hypotheses(self) -> None:
         import os
         from unittest import mock
-        from scripts.analysis.step06_contig_split_gdi import compute_contig_split_oof_gdi
+        from plantmatics.genomics.coalescent.step06_contig_split_gdi import compute_contig_split_oof_gdi
 
         rng = np.random.default_rng(202612)
         sids = [f"PACTOM{i}M" for i in range(1, 7)] + ["PACSCH1M", "PACSCH2M"]

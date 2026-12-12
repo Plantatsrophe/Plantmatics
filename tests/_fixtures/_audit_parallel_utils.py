@@ -170,25 +170,30 @@ def resolve_changed_test_modules(project_root: Path, all_mod_files: Sequence[Pat
         low = rel.lower()
         if rel.startswith("tests/") and Path(rel).name.startswith("test_") and rel.endswith(".py") and Path(rel).name in by_name:
             selected.add(Path(rel).name)
-        elif rel.startswith("scripts/core/"):
+        elif rel.startswith("plantmatics/core/"):
             if "db" in low: _add_globs("test_sql*.py", "test_sqlite*.py")
             if "config" in low: _add_globs("test_config*.py", "test_cli*.py")
             _add_globs("test_step01*.py")
-        elif rel.startswith("scripts/vision/"):
+        elif rel.startswith("plantmatics/harvest/"):
+            _add_globs("test_step01*.py", "test_sqlite*.py")
+        elif rel.startswith("plantmatics/vision/"):
             _add_globs("test_step02*.py")
-        elif rel.startswith("scripts/morphometrics/"):
-            _add_globs("test_step03*.py") if any(k in low for k in ("03_", "step03", "fourier")) else _add_globs("test_step04*.py", "test_misid*.py")
-        elif rel.startswith("scripts/analysis/"):
-            if any(k in low for k in ("05_", "step05", "edaphic")): _add_globs("test_step05*.py", "test_multimodal_spatial_rf.py")
-            elif any(k in low for k in ("06_", "step06")): _add_globs("test_step06*.py", "test_public_cytology*.py")
-            elif "fsus" in low: _add_globs("test_fsus*.py")
-            else: _add_globs("test_step07*.py", "test_historical*.py", "test_novel*.py", "test_misid*.py")
-        elif rel.startswith("scripts/figures/"):
+        elif rel.startswith("plantmatics/morphometrics/"):
+            _add_globs("test_step03*.py") if any(k in low for k in ("03_", "step03", "fourier", "efa_ect")) else _add_globs("test_step04*.py", "test_misid*.py")
+        elif rel.startswith("plantmatics/ecology/"):
+            _add_globs("test_step05*.py", "test_multimodal_spatial_rf.py", "test_download_environmental*.py", "test_external*.py")
+        elif rel.startswith("plantmatics/genomics/"):
+            _add_globs("test_step06*.py", "test_public_cytology*.py")
+        elif rel.startswith("plantmatics/synthesis/"):
+            _add_globs("test_step07*.py", "test_historical*.py", "test_novel*.py", "test_misid*.py")
+        elif rel.startswith("plantmatics/publication/"):
+            _add_globs("test_fsus*.py", "test_phase3*.py")
+        elif rel.startswith("plantmatics/figures/"):
             _add_globs("test_pub_figure*.py", "test_step02*figure*.py", "test_step07*.py")
-        elif rel.startswith("scripts/pipeline/") or rel == "main.py":
-            _add_globs("test_cli*.py", "test_eastern_na*.py", "test_step02*.py", "test_misid*.py", "test_parallel*.py")
-        elif rel.startswith("scripts/data_prep/"):
-            _add_globs("test_step01*.py", "test_step06*.py", "test_external*.py", "test_public_cytology*.py")
+        elif rel.startswith("plantmatics/pipeline/") or rel == "main.py":
+            _add_globs("test_cli*.py", "test_eastern_na*.py", "test_step02*.py", "test_misid*.py", "test_parallel*.py", "test_cross_platform*.py")
+        elif rel.startswith("plantmatics/gui_backend/") or rel.startswith("plantmatics/packaging_tools/"):
+            _add_globs("test_phase*.py")
 
     return [by_name[nm] for nm in sorted(selected)]
 

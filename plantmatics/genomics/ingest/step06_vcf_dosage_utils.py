@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Module: scripts/data_prep/step06_vcf_dosage_utils.py
+Module: plantmatics/genomics/ingest/step06_vcf_dosage_utils.py
 Project: Plantmatics - Packera Species Delimitation & Morphometrics Pipeline
 Affiliation: University of North Carolina at Chapel Hill Herbarium (NCU)
 
@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import numpy as np
 import pandas as pd
 
-from scripts.data_prep.step06_sample_metadata_utils import clean_sample_id
+from plantmatics.genomics.ingest.step06_sample_metadata_utils import clean_sample_id
 
 
 def _gt_allele_ploidy(gt_token: str) -> Optional[int]:

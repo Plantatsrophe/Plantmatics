@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Module: scripts/analysis/step06_contig_split_gdi.py
+Module: plantmatics/genomics/coalescent/step06_contig_split_gdi.py
 Project: Plantmatics | Affiliation: UNC-Chapel Hill Herbarium (NCU)
 
 Description:
@@ -25,11 +25,11 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 import numpy as np, pandas as pd
 
-from scripts.analysis.step06_bidirectional_gdi_utils import (
+from plantmatics.genomics.coalescent.step06_bidirectional_gdi_utils import (
     build_undetermined_gdi_records,
     classify_budding_aware_gdi,
 )
-from scripts.analysis.step06_coalescent_models import _blas_thread_ctx, _resolve_max_workers
+from plantmatics.genomics.coalescent.step06_coalescent_models import _blas_thread_ctx, _resolve_max_workers
 
 try:
     from scipy.optimize import linear_sum_assignment as _scipy_lsa

@@ -1,8 +1,8 @@
 #!/usr/bin/env Rscript
 # ==============================================================================
 # Script: plantmatics/figures/shared/pub_synthesis_plates.R
-# Step 07 synthesis plates facade delegating to `scripts/figures/step07_figures.R`
-# and `scripts/figures/step07b_network_figures.R`. Pure POSIX ERE; 300-DPI PNG-only.
+# Step 07 synthesis plates facade delegating to `plantmatics/figures/synth_plates/step07_figures.R`
+# and `plantmatics/figures/synth_plates/step07b_network_figures.R`. Pure POSIX ERE; 300-DPI PNG-only.
 # ==============================================================================
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
@@ -19,10 +19,10 @@ if (!exists("fit_gmm_em_pure", mode = "function")) {
 .ensure_step07_fig_modules <- function() {
   if (!exists("render_step07a_integrative_synthesis_png", mode = "function")) {
     if (exists("plantmatics_source_once", mode = "function")) {
-      plantmatics_source_once("scripts/figures/theme_packera_pub.R", "save_packera_png_300", local_env = .GlobalEnv)
-      plantmatics_source_once("scripts/figures/step07_figures.R", "render_step07a_integrative_synthesis_png", local_env = .GlobalEnv)
+      plantmatics_source_once("plantmatics/figures/shared/theme_plantmatics_pub.R", "save_packera_png_300", local_env = .GlobalEnv)
+      plantmatics_source_once("plantmatics/figures/synth_plates/step07_figures.R", "render_step07a_integrative_synthesis_png", local_env = .GlobalEnv)
     } else {
-      for (.f in c("scripts/figures/theme_packera_pub.R", "scripts/figures/step07_figures.R")) if (file.exists(.f)) source(.f)
+      for (.f in c("plantmatics/figures/shared/theme_plantmatics_pub.R", "plantmatics/figures/synth_plates/step07_figures.R")) if (file.exists(.f)) source(.f)
     }
   }
 }

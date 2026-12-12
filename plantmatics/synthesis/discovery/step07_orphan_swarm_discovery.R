@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/analysis/step07_orphan_swarm_discovery.R
+# Module: plantmatics/synthesis/discovery/step07_orphan_swarm_discovery.R
 # Project: Plantmatics Integrative Morphometrics and Phylogenomics Pipeline (NCU)
 # Description:
 #   Phase C1 De Novo Orphaned-Anomaly and Contact-Zone Hybrid-Swarm Discovery.
@@ -310,8 +310,8 @@ main_orphan_swarm_discovery <- function(args = commandArgs(trailingOnly = TRUE))
   write_atom(res$vouchers_df, file.path(out_dir, "orphan_and_swarm_vouchers.csv"))
   skip_f <- tolower(trimws(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = ""))) %in% c("1", "true", "yes") ||
             tolower(trimws(Sys.getenv("PLANTMATICS_DEFER_FIGURES", unset = ""))) %in% c("1", "true", "yes")
-  if (!skip_f && file.exists("scripts/figures/step07_orphan_swarm_figures.R")) {
-    source("scripts/figures/step07_orphan_swarm_figures.R")
+  if (!skip_f && file.exists("plantmatics/figures/synth_plates/step07_orphan_swarm_figures.R")) {
+    source("plantmatics/figures/synth_plates/step07_orphan_swarm_figures.R")
     tryCatch(render_orphan_and_swarm_discovery_png(r_df, res$demes_df, res$vouchers_df, file.path(out_dir, "Figure_Orphan_and_Swarm_Discovery.png")), error = function(e) warning("Orphan figure warning: ", e$message))
   }
   cat(sprintf("ORPHAN_SWARM_DONE n_demes=%d n_vouchers=%d\n", nrow(res$demes_df), nrow(res$vouchers_df)))

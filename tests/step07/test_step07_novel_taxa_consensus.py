@@ -17,7 +17,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.analysis.step06_coalescent_delimitation import run_coalescent_delimitation
+from plantmatics.genomics.coalescent.step06_coalescent_delimitation import run_coalescent_delimitation
 from plantmatics.core.db.store.db import ensure_pipeline_run, upsert_rows_generic, upsert_vouchers_records
 from plantmatics.harvest.curation.step01_novel_entity_utils import (
     assign_novel_entity_ids,
@@ -38,11 +38,11 @@ from tests.integration.test_cli_run_pipeline_preflight import _run_preflight_bas
 _R_NOVEL_TAXA_PROBE = r"""
 if (!exists("standardize_taxon_name", mode = "function")) source("plantmatics/figures/shared/pub_taxon_label_utils.R")
 if (!exists(".identify_type_specimen_vec", mode = "function")) source("plantmatics/morphometrics/authority/auth_concept_type_masks.R")
-if (!exists("classify_type_plot_tier_r", mode = "function")) source("scripts/figures/icn_palette_utils.R")
-if (!exists(".build_cytology_fig_subtitle", mode = "function")) source("scripts/figures/step07_figures.R")
+if (!exists("classify_type_plot_tier_r", mode = "function")) source("plantmatics/figures/shared/icn_palette_utils.R")
+if (!exists(".build_cytology_fig_subtitle", mode = "function")) source("plantmatics/figures/synth_plates/step07_figures.R")
 if (!exists("evaluate_step03_lm3_efa_qc", mode = "function")) source("plantmatics/core/r_bridge/db_r_step03_qc_fetch.R")
 if (!exists("compute_mondrian_conformal_osr_p_r", mode = "function")) source("plantmatics/morphometrics/gmm_cda/step04_conformal_osr_utils.R")
-if (!exists("render_novel_taxa_consensus_plate_png", mode = "function")) source("scripts/figures/step07_novel_taxa_figures.R")
+if (!exists("render_novel_taxa_consensus_plate_png", mode = "function")) source("plantmatics/figures/synth_plates/step07_novel_taxa_figures.R")
 args <- commandArgs(trailingOnly = TRUE)
 out_json <- args[1L]; out_png <- args[2L]
 

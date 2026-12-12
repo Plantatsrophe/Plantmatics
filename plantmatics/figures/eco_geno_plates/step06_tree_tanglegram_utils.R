@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/figures/step06_tree_tanglegram_utils.R
+# Module: plantmatics/figures/eco_geno_plates/step06_tree_tanglegram_utils.R
 # Shared Step 06 phylogenomic figure utilities:
 #   1. M/P technical replicate taxon propagation (fixes PACSERNC1M Unknown).
 #   2. Deterministic 200-replicate alignment bootstrap support via plantmatics_par_lapply
@@ -241,7 +241,7 @@ build_cytonuclear_tanglegram_06c <- function(sids, nuc, cp, its, waxy, disc, tit
     ggplot2::scale_linewidth_manual(values = c("Concordant" = 0.65, "Plastid / Locus Capture" = 1.15, "Unplaced" = 0.40), drop = FALSE, guide = "none") +
     ggplot2::scale_alpha_manual(values = c("Concordant" = 0.55, "Plastid / Locus Capture" = 0.94, "Unplaced" = 0.35), drop = FALSE, guide = "none") +
     ggplot2::coord_cartesian(xlim = c(-0.92, 1.88), ylim = c(0.3, nrow(d_l) + 1.65), clip = "off") +
-    theme_packera_pub(base_size = 10.8) +
+    theme_plantmatics_pub(base_size = 10.8) +
     ggplot2::theme(
       panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_blank(),
       axis.text = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank(),

@@ -1,5 +1,5 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
-# Module: scripts/figures/step04d_diagnostic_figures.R
+# Module: plantmatics/figures/morph_plates/step04d_diagnostic_figures.R
 # Step 04 Plate 04D (`fig04d_sibling_complex_confusion_and_organ_blocks.png`):
 #   A. Sibling-complex (or named EPA ecoregion) row-normalized OOF confusion matrix
 #   B. Multi-organ anatomical block signal with strongest single-trait callouts

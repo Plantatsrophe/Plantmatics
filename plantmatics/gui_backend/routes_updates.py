@@ -7,7 +7,7 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from scripts.packaging.resumable_downloader import AirGappedNetworkError, ChecksumMismatchError
+from plantmatics.packaging_tools.resumable_downloader import AirGappedNetworkError, ChecksumMismatchError
 
 router = APIRouter(prefix="/api/v2/updates")
 

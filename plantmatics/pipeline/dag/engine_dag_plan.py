@@ -1,7 +1,7 @@
 """Dynamic-denominator DAG planning, scientific guardrails, and NTFS-safe filesystem helpers.
 
 Powers the Plantmatics 2.0 Modular Analysis Composer and pure-Python cross-platform
-orchestrator (`scripts/pipeline/engine_dag.py`) across Linux, macOS, and native Windows.
+orchestrator (`plantmatics/pipeline/dag/engine_dag.py`) across Linux, macOS, and native Windows.
 """
 
 from __future__ import annotations

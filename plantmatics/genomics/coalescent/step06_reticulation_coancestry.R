@@ -1,5 +1,5 @@
 # ==============================================================================
-# Module: scripts/analysis/step06_reticulation_coancestry.R
+# Module: plantmatics/genomics/coalescent/step06_reticulation_coancestry.R
 # Project: Packera Species Delimitation & Morphometrics Pipeline
 # Affiliation: University of North Carolina at Chapel Hill Herbarium (NCU)
 #
@@ -18,11 +18,11 @@ if (grDevices::dev.cur() == 1L) {
 
 if (!exists("compute_tree_guided_fbranch", mode = "function")) {
   if (exists("plantmatics_source_once", mode = "function")) {
-    plantmatics_source_once("scripts/analysis/step06_fbranch_quartets.R", "compute_tree_guided_fbranch")
+    plantmatics_source_once("plantmatics/genomics/coalescent/step06_fbranch_quartets.R", "compute_tree_guided_fbranch")
   } else {
     .fq_dirs <- unique(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), as.character(unlist(lapply(sys.frames(), function(fr) fr$ofile))))))
     .fq_dirs <- .fq_dirs[!is.na(.fq_dirs) & nzchar(.fq_dirs)]
-    for (.fq_p in unique(c("scripts/analysis/step06_fbranch_quartets.R", file.path(.fq_dirs, "step06_fbranch_quartets.R")))) {
+    for (.fq_p in unique(c("plantmatics/genomics/coalescent/step06_fbranch_quartets.R", file.path(.fq_dirs, "step06_fbranch_quartets.R")))) {
       if (!is.na(.fq_p) && nzchar(.fq_p) && file.exists(.fq_p)) {
         source(.fq_p)
         break
@@ -32,9 +32,9 @@ if (!exists("compute_tree_guided_fbranch", mode = "function")) {
 }
 if (!exists("thin_dosage_one_snp_per_contig", mode = "function")) {
   if (exists("plantmatics_source_once", mode = "function")) {
-    plantmatics_source_once("scripts/analysis/step06_ld_and_triangulaR_utils.R", "thin_dosage_one_snp_per_contig")
-  } else if (file.exists("scripts/analysis/step06_ld_and_triangulaR_utils.R")) {
-    source("scripts/analysis/step06_ld_and_triangulaR_utils.R")
+    plantmatics_source_once("plantmatics/genomics/phylo/step06_ld_and_triangulaR_utils.R", "thin_dosage_one_snp_per_contig")
+  } else if (file.exists("plantmatics/genomics/phylo/step06_ld_and_triangulaR_utils.R")) {
+    source("plantmatics/genomics/phylo/step06_ld_and_triangulaR_utils.R")
   }
 }
 

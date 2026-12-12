@@ -12,7 +12,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.figures.taxon_palette_py import get_fixed_taxon_style_py
+from plantmatics.figures.shared.taxon_palette_py import get_fixed_taxon_style_py
 from plantmatics.figures.vision_plates.step02_fig_ect_exemplars import (
     _render_lm3_ect_rgb, _render_lm3_silhouette_card, export_taxon_ect_exemplars, filter_canonical_cauline_exemplar_pool,
 )
@@ -50,7 +50,7 @@ def _cleanup_legacy_step02_artifacts(out_dir: Path) -> None:
 
 def _resolve_atomic_fig_saver() -> Any:
     """Resolve atomic figure saver, honoring monkeypatches on Step 02 pipeline or figures facades."""
-    for mod_name in ("scripts.pipeline.02_segment_and_extract", "plantmatics.figures.vision_plates.step02_figures", "plantmatics.figures.vision_plates.step02_fig_style_assets"):
+    for mod_name in ("plantmatics.pipeline.cli.02_segment_and_extract", "plantmatics.figures.vision_plates.step02_figures", "plantmatics.figures.vision_plates.step02_fig_style_assets"):
         if (mod := sys.modules.get(mod_name)) is not None:
             if (patched := getattr(mod, "_atomic_save_matplotlib_fig", None)) is not None and patched is not _ORIG_ATOMIC_SAVE:
                 return patched

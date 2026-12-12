@@ -9,20 +9,20 @@ import csv
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
-from scripts.analysis.fsus_botanical_priors import (
+from plantmatics.publication.keys.fsus_botanical_priors import (
     PROJECT_ROOT,
     format_icn_italic_binomial_or_trinomial,
     load_taxonomy_registries,
 )
-from scripts.analysis.fsus_novel_verbatim_priors import (
+from plantmatics.publication.keys.fsus_novel_verbatim_priors import (
     _novel_entity_habitat_and_foliar_priors,
     short_loc_label as _short_loc_label,
 )
-from scripts.analysis.fsus_dichotomous_key_engine import (
+from plantmatics.publication.keys.fsus_dichotomous_key_engine import (
     build_fsus_key_graph,
     build_taxon_field_profiles,
 )
-from scripts.analysis.fsus_export_renderers import (
+from plantmatics.publication.keys.fsus_export_renderers import (
     build_floramanager_tsv_rows,
     render_fsus_taxon_accounts_lines,
     render_key_graph_markdown,

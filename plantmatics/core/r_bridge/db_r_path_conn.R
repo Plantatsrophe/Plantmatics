@@ -214,7 +214,7 @@ connect_packera_db <- function(
   if (!identical(eff_path, ":memory:")) {
     dir.create(dirname(eff_path), recursive = TRUE, showWarnings = FALSE)
     if (!file.exists(eff_path)) {
-      # Initialize full schema via Python scripts.core.db if creating a fresh DB file from R
+      # Initialize full schema via Python plantmatics.core.db.store.db if creating a fresh DB file from R
       .run_python_db_init_schema(eff_path)
     }
   }

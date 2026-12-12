@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-scripts/pipeline/step07_monograph_reassignment_utils.py
+plantmatics/pipeline/campaigns/step07_monograph_reassignment_utils.py
 =====================================================
 Symbiota/SERNEC-ready monograph reassignment ledger compiler, two-wave
 barrier-synchronized Phase B monograph orchestrator, and per-species eviction
@@ -16,20 +16,20 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from plantmatics.core.config.config import resolve_max_workers
 from plantmatics.harvest.intake.harvester import standardize_packera_taxon
 from plantmatics.core.runtime.io_utils import atomic_write_csv_rows, open_sqlite_readonly, safe_finite_float
-from scripts.pipeline.step07_monograph_wave_scheduler import (
+from plantmatics.pipeline.campaigns.step07_monograph_wave_scheduler import (
     execute_flattened_wave_b2,
     is_real_subprocess_run,
     resolve_auto_species_jobs,
     sort_species_lpt,
 )
-from scripts.pipeline.step07_preflight_eviction_utils import (
+from plantmatics.pipeline.campaigns.step07_preflight_eviction_utils import (
     ALLOWED_TREATMENT_SUBTYPES,
     EVICTED_QUARANTINE_SUBTYPES,
     LEDGER_COLUMNS,

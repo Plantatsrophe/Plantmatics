@@ -1,5 +1,5 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
-# Module: scripts/figures/step03c_ontogeny_figures.R
+# Module: plantmatics/figures/morph_plates/step03c_ontogeny_figures.R
 # Step 03 Plate 03C (`fig03c_ontogenetic_heteroblasty_norms.png`):
 # Continuous shoot-coordinate (s_dev: 0 = basal rosette to 1 = apical cauline)
 # ontogenetic reaction norms, stem-clasping shifts, and heteroblasty intervals.

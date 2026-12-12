@@ -16,7 +16,7 @@ import tarfile
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from plantmatics.core.config.config import resolve_max_workers
-from scripts.packaging.resumable_downloader import (
+from plantmatics.packaging_tools.resumable_downloader import (
     DEFAULT_MANIFEST_PATH,
     compute_file_sha256,
     load_asset_manifest,
@@ -54,12 +54,12 @@ def _atomic_copy_file(src: Path, dst: Path) -> None:
 
 def _copy_app_tree(project_root: Path, stage_app_dir: Path) -> List[str]:
     copied: List[str] = []
-    for rel in ("main.py", "install_r_packages.R", "LICENSE", "CITATION.cff", "requirements.txt", "pixi.toml"):
+    for rel in ("main.py", "pyproject.toml", "LICENSE", "CITATION.cff", "requirements.txt", "pixi.toml"):
         src = project_root / rel
         if src.is_file():
             _atomic_copy_file(src, stage_app_dir / rel)
             copied.append(rel)
-    for rel_dir in ("config", "packaging/manifests", "scripts/core", "scripts/gui_backend", "scripts/packaging"):
+    for rel_dir in ("config", "packaging/manifests", "plantmatics", "tools"):
         src_dir = project_root / rel_dir
         if src_dir.is_dir():
             dst_dir = stage_app_dir / rel_dir

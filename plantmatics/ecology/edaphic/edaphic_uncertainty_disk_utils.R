@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/analysis/edaphic_uncertainty_disk_utils.R
+# Module: plantmatics/ecology/edaphic/edaphic_uncertainty_disk_utils.R
 # Project: Plantmatics Species Delimitation & Morphometrics Pipeline (NCU)
 # Description:
 #   Herbarium positional-uncertainty disk measurement-error integration

@@ -1,6 +1,6 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
-# Module: scripts/figures/step03_figures.R
+# Module: plantmatics/figures/morph_plates/step03_figures.R
 # Step 03 Canonical 300-DPI PNG Figures (Momocs EFA + LM3 Radial ECT + Ontogeny):
 #   1. fig03a_efa_morphospace_and_harmonics.png
 #   2. fig03b_topological_ect_and_heteroblasty.png
@@ -8,17 +8,17 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
 
 if (!exists("render_step03a_efa_morphospace_png", mode = "function")) {
-  for (.s03a_p in c("scripts/figures/step03a_efa_figures.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step03a_efa_figures.R"))) {
+  for (.s03a_p in c("plantmatics/figures/morph_plates/step03a_efa_figures.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step03a_efa_figures.R"))) {
     if (!is.na(.s03a_p) && nzchar(.s03a_p) && file.exists(.s03a_p)) { source(.s03a_p); break }
   }
 }
 if (!exists("render_step03b_ect_variation_png", mode = "function")) {
-  for (.s03b_p in c("scripts/figures/step03b_ect_figures.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step03b_ect_figures.R"))) {
+  for (.s03b_p in c("plantmatics/figures/morph_plates/step03b_ect_figures.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step03b_ect_figures.R"))) {
     if (!is.na(.s03b_p) && nzchar(.s03b_p) && file.exists(.s03b_p)) { source(.s03b_p); break }
   }
 }
 if (!exists("render_step03c_ontogeny_norms_png", mode = "function")) {
-  for (.s03c_p in c("scripts/figures/step03c_ontogeny_figures.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step03c_ontogeny_figures.R"))) {
+  for (.s03c_p in c("plantmatics/figures/morph_plates/step03c_ontogeny_figures.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step03c_ontogeny_figures.R"))) {
     if (!is.na(.s03c_p) && nzchar(.s03c_p) && file.exists(.s03c_p)) { source(.s03c_p); break }
   }
 }

@@ -1,5 +1,5 @@
 # ==============================================================================
-# Module: scripts/analysis/step06_msr_mlpe_utils.R
+# Module: plantmatics/genomics/phylo/step06_msr_mlpe_utils.R
 # Project: Plantmatics | Affiliation: UNC-Chapel Hill Herbarium (NCU)
 #
 # Description:

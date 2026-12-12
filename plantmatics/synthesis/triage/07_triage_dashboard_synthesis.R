@@ -17,7 +17,7 @@ suppressPackageStartupMessages({
   f_frm <- unlist(lapply(sys.frames(), function(fr) fr$ofile))
   cand_d <- dirname(c(f_cmd, f_frm))
   cand_d <- cand_d[!is.na(cand_d) & nzchar(cand_d)]
-  if (length(cand_d) > 0L) cand_d[1L] else "scripts/analysis"
+  if (length(cand_d) > 0L) cand_d[1L] else "plantmatics/synthesis/triage"
 }
 
 .step07_load_env <- environment()
@@ -35,26 +35,26 @@ suppressPackageStartupMessages({
 .source_step07_dep("plantmatics/morphometrics/authority/authority_weighting_utils.R", "../morphometrics/authority_weighting_utils.R", ".identify_type_specimen_vec")
 .source_step07_dep("plantmatics/figures/shared/pub_figures_utils.R", "../morphometrics/pub_figures_utils.R", "generate_step07_pub_figures")
 .source_step07_dep("plantmatics/core/r_bridge/db_utils.R", "../core/db_utils.R", "persist_step07_to_sqlite")
-.source_step07_dep("scripts/analysis/taxon_complex_discovery_utils.R", "taxon_complex_discovery_utils.R", "run_step07_complex_discovery")
-.source_step07_dep("scripts/analysis/genomic_triage_utils.R", "genomic_triage_utils.R", "load_step07_genomic_metrics")
-.source_step07_dep("scripts/analysis/step07_genomic_report_utils.R", "step07_genomic_report_utils.R", "build_genomic_markdown_summary")
-.source_step07_dep("scripts/analysis/step07_genomic_propagation.R", "step07_genomic_propagation.R", "run_step07_genomic_propagation")
-.source_step07_dep("scripts/analysis/step07_cytology_integration.R", "step07_cytology_integration.R", "run_step07_cytology_integration")
-.source_step07_dep("scripts/analysis/edaphic_geochem_wetland_utils.R", "edaphic_geochem_wetland_utils.R", "evaluate_step07_hydro_edaphic_and_basionym_guards")
-.source_step07_dep("scripts/analysis/step07_organellar_triage_utils.R", "step07_organellar_triage_utils.R", "evaluate_step07_organellar_and_oop_signals")
-.source_step07_dep("scripts/analysis/step07_hopkins_consensus_utils.R", "step07_hopkins_consensus_utils.R", "compute_hopkins_adjusted_phenology")
-.source_step07_dep("scripts/analysis/step07_consensus_weights_utils.R", "step07_consensus_weights_utils.R", "compute_probabilistic_consensus_scores")
-.source_step07_dep("scripts/analysis/step07_biogeo_hybrid_utils.R", "step07_biogeo_hybrid_utils.R", ".eval_five_gate_hybrid_pair_impl")
-.source_step07_dep("scripts/analysis/step07_morph_diagnosability_utils.R", "step07_morph_diagnosability_utils.R", "evaluate_step07_contrast_morph_diagnosability")
-.source_step07_dep("scripts/analysis/step07_cluster_cohesion_utils.R", "step07_cluster_cohesion_utils.R", ".build_step07_cluster_cohesion_context")
-.source_step07_dep("scripts/analysis/step07_misid_adjudication_utils.R", "step07_misid_adjudication_utils.R", "eval_step07_misid_adjudication_row")
-.source_step07_dep("scripts/analysis/step07_decision_stages_utils.R", "step07_decision_stages_utils.R", ".evaluate_step07_specimen_stages")
-.source_step07_dep("scripts/analysis/step07_fsus_key_bridge.R", "step07_fsus_key_bridge.R", "build_step07_revision_fsus_key_lines")
-.source_step07_dep("scripts/analysis/step07_novel_query_utils.R", "step07_novel_query_utils.R", "evaluate_step07_novel_query_vouchers")
-.source_step07_dep("scripts/analysis/step07_spatial_outlier_utils.R", "step07_spatial_outlier_utils.R", "adjudicate_spatial_outlier_consensus")
-.source_step07_dep("scripts/analysis/step07_postprocess_guards_utils.R", "step07_postprocess_guards_utils.R", ".apply_step07_postprocess_and_guards")
-.source_step07_dep("scripts/analysis/step07_ancova_merge_utils.R", "step07_ancova_merge_utils.R", "build_triage_queue")
-.source_step07_dep("scripts/analysis/step07_reports_html_utils.R", "step07_reports_html_utils.R", "generate_interactive_triage_html") # delegates render_step07_synthesis_plate_png
+.source_step07_dep("plantmatics/synthesis/triage/taxon_complex_discovery_utils.R", "taxon_complex_discovery_utils.R", "run_step07_complex_discovery")
+.source_step07_dep("plantmatics/genomics/phylo/genomic_triage_utils.R", "genomic_triage_utils.R", "load_step07_genomic_metrics")
+.source_step07_dep("plantmatics/synthesis/genomic_cyto/step07_genomic_report_utils.R", "step07_genomic_report_utils.R", "build_genomic_markdown_summary")
+.source_step07_dep("plantmatics/synthesis/genomic_cyto/step07_genomic_propagation.R", "step07_genomic_propagation.R", "run_step07_genomic_propagation")
+.source_step07_dep("plantmatics/synthesis/genomic_cyto/step07_cytology_integration.R", "step07_cytology_integration.R", "run_step07_cytology_integration")
+.source_step07_dep("plantmatics/ecology/edaphic/edaphic_geochem_wetland_utils.R", "edaphic_geochem_wetland_utils.R", "evaluate_step07_hydro_edaphic_and_basionym_guards")
+.source_step07_dep("plantmatics/synthesis/genomic_cyto/step07_organellar_triage_utils.R", "step07_organellar_triage_utils.R", "evaluate_step07_organellar_and_oop_signals")
+.source_step07_dep("plantmatics/synthesis/triage/step07_hopkins_consensus_utils.R", "step07_hopkins_consensus_utils.R", "compute_hopkins_adjusted_phenology")
+.source_step07_dep("plantmatics/synthesis/triage/step07_consensus_weights_utils.R", "step07_consensus_weights_utils.R", "compute_probabilistic_consensus_scores")
+.source_step07_dep("plantmatics/synthesis/triage/step07_biogeo_hybrid_utils.R", "step07_biogeo_hybrid_utils.R", ".eval_five_gate_hybrid_pair_impl")
+.source_step07_dep("plantmatics/synthesis/discovery/step07_morph_diagnosability_utils.R", "step07_morph_diagnosability_utils.R", "evaluate_step07_contrast_morph_diagnosability")
+.source_step07_dep("plantmatics/synthesis/triage/step07_cluster_cohesion_utils.R", "step07_cluster_cohesion_utils.R", ".build_step07_cluster_cohesion_context")
+.source_step07_dep("plantmatics/synthesis/triage/step07_misid_adjudication_utils.R", "step07_misid_adjudication_utils.R", "eval_step07_misid_adjudication_row")
+.source_step07_dep("plantmatics/synthesis/triage/step07_decision_stages_utils.R", "step07_decision_stages_utils.R", ".evaluate_step07_specimen_stages")
+.source_step07_dep("plantmatics/synthesis/discovery/step07_fsus_key_bridge.R", "step07_fsus_key_bridge.R", "build_step07_revision_fsus_key_lines")
+.source_step07_dep("plantmatics/synthesis/discovery/step07_novel_query_utils.R", "step07_novel_query_utils.R", "evaluate_step07_novel_query_vouchers")
+.source_step07_dep("plantmatics/synthesis/triage/step07_spatial_outlier_utils.R", "step07_spatial_outlier_utils.R", "adjudicate_spatial_outlier_consensus")
+.source_step07_dep("plantmatics/synthesis/triage/step07_postprocess_guards_utils.R", "step07_postprocess_guards_utils.R", ".apply_step07_postprocess_and_guards")
+.source_step07_dep("plantmatics/synthesis/triage/step07_ancova_merge_utils.R", "step07_ancova_merge_utils.R", "build_triage_queue")
+.source_step07_dep("plantmatics/synthesis/triage/step07_reports_html_utils.R", "step07_reports_html_utils.R", "generate_interactive_triage_html") # delegates render_step07_synthesis_plate_png
 
 parse_args_robust <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   run_dir <- env_plantmatics_get("PLANTMATICS_RUN_DIR")
@@ -309,7 +309,7 @@ apply_taxonomic_decision_matrix <- function(df, intraspecific_mode = FALSE, gmm_
     ag_r <- trimws(ifelse(is.na(df$analysis_group), "", as.character(df$analysis_group)))
     if (any(grepl("^Ecotype_[0-9]+_", ag_r))) eco_reg_raw <- ag_r
   }
-  if (!exists("reconcile_post_join_stream_a_r", mode = "function") && file.exists("scripts/analysis/step07_stream_a_reconcile_utils.R")) source("scripts/analysis/step07_stream_a_reconcile_utils.R")
+  if (!exists("reconcile_post_join_stream_a_r", mode = "function") && file.exists("plantmatics/synthesis/triage/step07_stream_a_reconcile_utils.R")) source("plantmatics/synthesis/triage/step07_stream_a_reconcile_utils.R")
   if (is_intra && exists("reconcile_post_join_stream_a_r", mode = "function")) df <- tryCatch(reconcile_post_join_stream_a_r(df, min_n = 5L, B = 59L, seed = 42L), error = function(e) df)
   eco_reg_raw[eco_reg_raw %in% c("NA", "Unknown", "Unassigned_No_Coords")] <- ""
   is_sec_eco_regime_dv <- rep(FALSE, n)
@@ -457,7 +457,7 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
     ibe_ex <- if (file.exists(ibe_p)) tryCatch(readr::read_csv(ibe_p, show_col_types = FALSE), error = function(e) NULL) else NULL
     if (is.null(ibe_ex) || !("Modality" %in% names(ibe_ex)) || !("Foliar_Morphology_IBE" %in% as.character(ibe_ex$Modality))) {
       tryCatch({
-        .source_step07_dep("scripts/analysis/step05_phenology_ecotypes.R", "step05_phenology_ecotypes.R", "compute_isolation_by_environment")
+        .source_step07_dep("plantmatics/ecology/niche_and_sdm/step05_phenology_ecotypes.R", "step05_phenology_ecotypes.R", "compute_isolation_by_environment")
         if (exists("compute_isolation_by_environment", mode = "function")) {
           split_p <- function(cn, rx) { v <- if (cn %in% names(triage_df)) unique(unlist(strsplit(stats::na.omit(as.character(triage_df[[cn]])), ";", fixed = TRUE))) else character(0); v <- intersect(trimws(v[nzchar(trimws(v))]), names(triage_df)); if (length(v) > 0L) v else grep(rx, names(triage_df), value = TRUE) }
           ed_v <- split_p("primary_edaph_predictors", "^(fine_|ilr_texture_|topo_|lithic_outcrop_|wetland_seepage_|soil_ph|soil_sand|soil_clay|soil_cec)")

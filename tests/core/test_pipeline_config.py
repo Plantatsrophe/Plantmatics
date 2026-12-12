@@ -168,7 +168,7 @@ class TestPipelineConfig(unittest.TestCase):
         """Verify main.py, 02_segment_and_extract.py, and 01_voucher_harvester.py import PipelineConfig."""
         import importlib
         import main
-        seg_module = importlib.import_module("scripts.pipeline.02_segment_and_extract")
+        seg_module = importlib.import_module("plantmatics.pipeline.cli.02_segment_and_extract")
         harv_module = importlib.import_module("plantmatics.harvest.intake.01_voucher_harvester")
 
         self.assertTrue(hasattr(main, "PipelineConfig"))
@@ -185,7 +185,7 @@ class TestPipelineConfig(unittest.TestCase):
         import importlib
 
         cfg = PipelineConfig.from_yaml()
-        seg_module = importlib.import_module("scripts.pipeline.02_segment_and_extract")
+        seg_module = importlib.import_module("plantmatics.pipeline.cli.02_segment_and_extract")
         harv_module = importlib.import_module("plantmatics.harvest.intake.01_voucher_harvester")
 
         seg_parse_args = seg_module.parse_args

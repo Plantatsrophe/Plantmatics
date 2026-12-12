@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Module: scripts/data_prep/skim_offtarget_organellar.py
+Module: plantmatics/genomics/download/skim_offtarget_organellar.py
 Project: Packera Species Delimitation & Morphometrics Pipeline
 Affiliation: University of North Carolina at Chapel Hill Herbarium (NCU)
 
@@ -23,13 +23,13 @@ from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Seque
 
 import pandas as pd
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from plantmatics.core.config.config import resolve_max_workers
 from plantmatics.core.runtime.logger import setup_logging
-from scripts.data_prep.organellar_cytonuclear_utils import (
+from plantmatics.genomics.download.organellar_cytonuclear_utils import (
     _cluster_haplotypes,
     _detect_cytonuclear_discordance, _extract_species_from_seed_key,
     _revcomp, match_best_public_lineage_with_metrics, match_public_lineages_batch,
@@ -55,7 +55,7 @@ def _resolve_threads(threads: Optional[int] = None) -> int:
     return resolve_max_workers(default=58)
 
 def _clean_sample_id(raw: str) -> str:
-    return importlib.import_module("scripts.data_prep.06_ingest_genetic_data").clean_sample_id(raw)
+    return importlib.import_module("plantmatics.genomics.ingest.06_ingest_genetic_data").clean_sample_id(raw)
 
 def _read_fasta(path: Path, keep_label: bool = False) -> Dict[str, str]:
     out: Dict[str, str] = {}

@@ -149,7 +149,7 @@ args <- commandArgs(trailingOnly = TRUE)
 out_json <- args[1L]; work_dir <- args[2L]; db_path <- args[3L]
 py_run <- args[4L]; r_run <- args[5L]; ect_run <- args[6L]; empty_run <- args[7L]
 suppressPackageStartupMessages({ library(jsonlite) })
-if (!exists("render_step07a_integrative_synthesis_png", mode = "function")) source("scripts/figures/step07_figures.R")
+if (!exists("render_step07a_integrative_synthesis_png", mode = "function")) source("plantmatics/figures/synth_plates/step07_figures.R")
 
 old_db <- Sys.getenv("PLANTMATICS_DB_PATH", unset = NA_character_)
 old_pdb <- Sys.getenv("PLANTMATICS_DB_PATH", unset = NA_character_)
@@ -407,9 +407,9 @@ class TestStep07SqliteAndReports(unittest.TestCase):
         self.assertEqual(int(self.res["n_pdfs"]), 0)
 
     def test_resolve_focal_species_complex_three_module_reexports(self) -> None:
-        from scripts.pipeline import resolve_focal_species_complex as rfsc
-        from scripts.pipeline import step07_focal_cohort_utils as cohort_mod
-        from scripts.pipeline import step07_focal_stage_runners as runner_mod
+        from plantmatics.pipeline.campaigns import resolve_focal_species_complex as rfsc
+        from plantmatics.pipeline.campaigns import step07_focal_cohort_utils as cohort_mod
+        from plantmatics.pipeline.campaigns import step07_focal_stage_runners as runner_mod
 
         expected: List[str] = [
             "slugify_taxon", "default_prefix_for_taxon", "_stage_run_ids", "build_six_stage_commands",

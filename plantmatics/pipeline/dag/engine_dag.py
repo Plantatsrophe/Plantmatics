@@ -22,7 +22,7 @@ import sys
 import time
 from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -41,14 +41,14 @@ from plantmatics.core.db.store.db import (
 )
 from plantmatics.core.runtime.r_stage_daemon import MANAGED_ENV_KEYS, WarmRStageDaemon, send_daemon_rpc
 from plantmatics.core.runtime.r_stage_os_transport import is_warm_r_endpoint_active, resolve_rscript_binary
-from scripts.pipeline.engine_dag_plan import (
+from plantmatics.pipeline.dag.engine_dag_plan import (
     CANONICAL_MODALITIES,
     DynamicDAGPlan,
     build_dynamic_dag_plan,
     partition_branch_workers,
     resolve_cross_os_python_executables,
 )
-from scripts.pipeline.engine_dag_stages import (
+from plantmatics.pipeline.dag.engine_dag_stages import (
     dir_has_files,
     execute_dag_step,
     prepare_run_workspace_and_preflight,

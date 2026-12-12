@@ -16,21 +16,21 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 import main as cli_main
-from scripts.analysis.iucn_redlist_redaction import (
+from plantmatics.publication.monograph.iucn_redlist_redaction import (
     compute_iucn_criterion_b_metrics,
     decrypt_sensitive_localities_vault,
     encrypt_sensitive_localities_vault,
 )
-from scripts.analysis.methods_gbif_doi import build_gbif_derived_dataset_payload, mint_gbif_derived_dataset_doi
-from scripts.analysis.monograph_keys_and_protologues import (
+from plantmatics.publication.monograph.methods_gbif_doi import build_gbif_derived_dataset_payload, mint_gbif_derived_dataset_doi
+from plantmatics.publication.monograph.monograph_keys_and_protologues import (
     build_empirical_po_character_matrix,
     build_generic_dichotomous_leads,
     render_multistyle_dichotomous_key,
 )
 from plantmatics.core.db.store.db import get_db_connection
 from plantmatics.core.runtime.rocrate_packager import inspect_plantmatics_rocrate
-from scripts.gui_backend.app import create_plantmatics_app
-from scripts.gui_backend.curation_service import assert_physical_voucher_record
+from plantmatics.gui_backend.app import create_plantmatics_app
+from plantmatics.gui_backend.curation_service import assert_physical_voucher_record
 from tests._fixtures._sqlite_test_fixtures import open_cloned_test_db
 
 
@@ -323,7 +323,7 @@ class TestPhase3BackendCurationMonograph(unittest.TestCase):
         parser = cli_main.build_parser()
         args = parser.parse_args(["serve-gui", "--host", "0.0.0.0", "--port", "9090", "--api-token", "tok123"])
         self.assertEqual((args.subcommand, args.host, args.port, args.api_token), ("serve-gui", "0.0.0.0", 9090, "tok123"))
-        with mock.patch("scripts.gui_backend.app.run_gui_backend_server", return_value=0) as m_srv:
+        with mock.patch("plantmatics.gui_backend.app.run_gui_backend_server", return_value=0) as m_srv:
             cli_main.run_serve_gui_cli(args, None)  # type: ignore[arg-type]
             m_srv.assert_called_once()
             self.assertEqual(m_srv.call_args.kwargs["port"], 9090)

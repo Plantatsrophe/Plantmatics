@@ -11,7 +11,7 @@ from urllib import parse as _uparse
 from plantmatics.core.config.bauplan_registry import resolve_bauplan_profile
 from plantmatics.core.config.config import resolve_max_workers
 from plantmatics.core.runtime.io_utils import atomic_write_text, default_http_get, to_text
-from scripts.data_prep.ena_paraloss_discovery import fetch_ena_tax_tree_sra_rows, resolve_ena_ncbi_taxid
+from plantmatics.genomics.download.ena_paraloss_discovery import fetch_ena_tax_tree_sra_rows, resolve_ena_ncbi_taxid
 
 KEW_PAFTOL_API_BASE = "https://treeoflife.kew.org/api/v1/samples"
 _USER_AGENT = "Plantmatics-BaitKits/2.0 (UNC-Chapel Hill Herbarium)"

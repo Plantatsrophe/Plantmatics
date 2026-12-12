@@ -1,5 +1,5 @@
 # ==============================================================================
-# Module: scripts/analysis/step06_organellar_containment.R
+# Module: plantmatics/genomics/coalescent/step06_organellar_containment.R
 # Project: Plantmatics | Affiliation: UNC-Chapel Hill Herbarium (NCU)
 # Purpose: Quality-gated skimmed plastome / nrITS / nuclear waxy 11-mer matching
 #   and containment-gate screening for Step 06 public organellar placement.
@@ -9,7 +9,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 if (!exists("screen_public_fasta_outliers", mode = "function") || !exists(".empty_rogue_audit_df", mode = "function")) {
   .oc_srcs <- c(
-    "scripts/analysis/step06_rogue_sequence_qc.R",
+    "plantmatics/genomics/phylo/step06_rogue_sequence_qc.R",
     "step06_rogue_sequence_qc.R",
     file.path(dirname(as.character(c(
       sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)),
@@ -20,7 +20,7 @@ if (!exists("screen_public_fasta_outliers", mode = "function") || !exists(".empt
 }
 if (!exists("score_organellar_homologous_pool_r", mode = "function")) {
   .oh_srcs <- c(
-    "scripts/analysis/step06_organellar_homology_utils.R",
+    "plantmatics/genomics/phylo/step06_organellar_homology_utils.R",
     "step06_organellar_homology_utils.R",
     file.path(dirname(as.character(c(
       sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)),

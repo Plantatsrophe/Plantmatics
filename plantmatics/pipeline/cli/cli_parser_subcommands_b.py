@@ -6,7 +6,7 @@ import argparse
 from pathlib import Path
 from typing import Any
 
-from scripts.pipeline.cli_parser_subcommands_a import (
+from plantmatics.pipeline.cli.cli_parser_subcommands_a import (
     _add_common_subparser_args,
     _add_curation_parity_args,
 )
