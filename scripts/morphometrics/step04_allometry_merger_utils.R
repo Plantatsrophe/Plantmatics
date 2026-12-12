@@ -6,7 +6,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 load_step04_morphometrics_config <- function(cfg_path = "config/config.yaml") {
   out <- list(correct_allometry = "auto", allometry_r2_threshold = 0.10, num_pcs = 5L, max_k = 8L, random_seed = 42L)
-  e1 <- Sys.getenv("PLANTMATICS_CONFIG_PATH", unset = ""); e2 <- Sys.getenv("PACKERA_CONFIG_PATH", unset = "")
+  e1 <- Sys.getenv("PLANTMATICS_CONFIG_PATH", unset = ""); e2 <- Sys.getenv("PLANTMATICS_CONFIG_PATH", unset = "")
   eff_cfg <- if (!is.null(cfg_path) && length(cfg_path) >= 1L && !is.na(cfg_path[1L]) && nzchar(as.character(cfg_path[1L]))) as.character(cfg_path[1L]) else if (nzchar(e1)) e1 else if (nzchar(e2)) e2 else "config/config.yaml"
   if (!nzchar(eff_cfg) || !file.exists(eff_cfg)) return(out)
   m_map <- NULL
@@ -104,8 +104,8 @@ fit_gmm_em_pure <- function(X, max_k = 8, tol = 1e-5, max_iter = 150, X_eval = N
     n_params <- (k - 1L) + k * p + k * (p * (p + 1L) / 2); bic_val <- 2 * loglik - n_params * log(N)
     list(k = k, loglik = loglik, n_params = n_params, bic_val = bic_val, mu = mu, sigma = sigma, pi_k = pi_k)
   }
-  n_w_em <- if (max_k >= 2L && N >= 60L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, max_k) else 1L
-  em_res <- if (n_w_em > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(seq_len(max_k), fit_k_em, mc.cores = n_w_em, mc.preschedule = FALSE) else lapply(seq_len(max_k), fit_k_em)
+  n_w_em <- if (max_k >= 2L && N >= 60L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, max_k) else 1L
+  em_res <- if (n_w_em > 1L && exists("plantmatics_par_lapply", mode = "function")) plantmatics_par_lapply(seq_len(max_k), fit_k_em, mc.cores = n_w_em, mc.preschedule = FALSE) else lapply(seq_len(max_k), fit_k_em)
   best_el <- NULL
   for (el in em_res) {
     bic_table$LogLik[el$k] <- round(el$loglik, 2); bic_table$n_params[el$k] <- el$n_params; bic_table$BIC[el$k] <- round(el$bic_val, 2)
@@ -279,8 +279,8 @@ audit_institutional_batch_effects <- function(morpho_df, output_csv = "outputs/r
     row_df <- data.frame(Response = c(feat, feat), Term = c("institutionCode", "Residuals"), Df = c(df_i, df_r), Sum_Sq = round(c(ss_i, ss_r), 4), Mean_Sq = round(c(ss_i / df_i, ss_r / df_r), 4), F_value = c(round(f_val, 4), NA), p_value = c(signif(pv_f, 4), NA), P_value = c(signif(pv_f, 4), NA), p_value_bh = c(NA_real_, NA_real_), R_squared = round(c(r2_f, NA), 4), Adj_R_squared = round(c(s_f$adj.r.squared, NA), 4), partial_eta_sq = round(c(r2_f, NA), 4), pre_eb_partial_eta_sq = round(c(pre_eta_f, NA), 4), Batch_Effect_Status = c(ifelse(r2_f < 0.05, "Pass (<0.05)", "Exceeds 0.05"), NA), stringsAsFactors = FALSE)
     list(feat = feat, fit = fit_full, pv = pv_f, row = row_df)
   }
-  n_w_ba <- if (length(test_feats) >= 6L && nrow(audit_subset) >= 400L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(test_feats)) else 1L
-  ba_res <- if (n_w_ba > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(test_feats, eval_feat_ba, mc.cores = n_w_ba, mc.preschedule = FALSE) else lapply(test_feats, eval_feat_ba)
+  n_w_ba <- if (length(test_feats) >= 6L && nrow(audit_subset) >= 400L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(test_feats)) else 1L
+  ba_res <- if (n_w_ba > 1L && exists("plantmatics_par_lapply", mode = "function")) plantmatics_par_lapply(test_feats, eval_feat_ba, mc.cores = n_w_ba, mc.preschedule = FALSE) else lapply(test_feats, eval_feat_ba)
   for (el in ba_res) if (!is.null(el)) { fits[[el$feat]] <- el$fit; raw_ps <- c(raw_ps, el$pv); rows_out[[length(rows_out) + 1L]] <- el$row }
   if (length(rows_out) == 0L) return(NULL)
   anova_df <- do.call(rbind, rows_out); inst_rows <- which(anova_df$Term == "institutionCode"); q_bh <- stats::p.adjust(raw_ps, method = "BH"); anova_df$p_value_bh[inst_rows] <- signif(q_bh, 4)

@@ -251,7 +251,7 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
                         pending_mid.append((st_label, rid, cmd))
                 if len(pending_mid) >= 2:
                     t_per_stage = max(1, eff_threads // len(pending_mid))
-                    sub_env = {**os.environ, **base_env, "PLANTMATICS_NO_LATEST_SYMLINK": "1", "PLANTMATICS_OUTER_STAGE_JOBS": str(len(pending_mid)), "PLANTMATICS_MAX_WORKERS": str(t_per_stage), "PACKERA_MAX_WORKERS": str(t_per_stage)}
+                    sub_env = {**os.environ, **base_env, "PLANTMATICS_NO_LATEST_SYMLINK": "1", "PLANTMATICS_OUTER_STAGE_JOBS": str(len(pending_mid)), "PLANTMATICS_MAX_WORKERS": str(t_per_stage)}
                     for st_label, rid, _ in pending_mid:
                         print(f"\n=== Executing {st_label} ({rid}) [parallel wave, threads={t_per_stage}] ===", flush=True)
                     with ThreadPoolExecutor(max_workers=min(3, len(pending_mid))) as pool:

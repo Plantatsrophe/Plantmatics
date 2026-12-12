@@ -255,7 +255,7 @@ def write_plantmatics_lm3_settings_yaml(
     comp["devices"] = "cpu" if str(device).strip().lower() == "cpu" else "auto"
     comp["mock"] = bool(mock_mode)
     comp.setdefault("onnxruntime", {})["allow_cpu_fallback"] = True
-    env_vram = os.environ.get("PLANTMATICS_LM3_VRAM_PER_WORKER_MB", "").strip() or os.environ.get("PACKERA_LM3_VRAM_PER_WORKER_MB", "").strip()
+    env_vram = os.environ.get("PLANTMATICS_LM3_VRAM_PER_WORKER_MB", "").strip() or os.environ.get("PLANTMATICS_LM3_VRAM_PER_WORKER_MB", "").strip()
     eff_vram = int(vram_per_worker_mb) if (vram_per_worker_mb is not None and int(vram_per_worker_mb) > 0) else (int(env_vram) if env_vram.isdigit() and int(env_vram) > 0 else None)
     if eff_vram is not None:
         comp.setdefault("vram", {})["per_worker_mb"] = eff_vram

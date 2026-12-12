@@ -321,7 +321,7 @@ run_circular_multigroup_phase_test <- function(theta_vec, group_vec, B = 999L, s
     rs_b <- rowsum(mat_cs, perms[[b]], reorder = FALSE)
     st <- sum(sqrt(rs_b[, 1L]^2 + rs_b[, 2L]^2)) - r_tot; is.finite(st) && st >= (obs_stat - 1e-12)
   }, logical(1)))
-  nw_c <- if (B_int >= 99L && (B_int * n_tot) >= 150000L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, ceiling(B_int / 250L)) else 1L
-  n_ge <- if (nw_c > 1L) sum(unlist(packera_mclapply(parallel::splitIndices(B_int, nw_c), eval_idx, mc.cores = nw_c), use.names = FALSE)) else eval_idx(seq_len(B_int))
+  nw_c <- if (B_int >= 99L && (B_int * n_tot) >= 150000L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, ceiling(B_int / 250L)) else 1L
+  n_ge <- if (nw_c > 1L) sum(unlist(plantmatics_par_lapply(parallel::splitIndices(B_int, nw_c), eval_idx, mc.cores = nw_c), use.names = FALSE)) else eval_idx(seq_len(B_int))
   list(watson_f = watson_f, watson_p = watson_p, perm_p = (n_ge + 1.0) / (B_int + 1.0), n_groups = as.integer(s), n_obs = as.integer(n_tot), groups = valid_grps, block_permuted = use_blk)
 }

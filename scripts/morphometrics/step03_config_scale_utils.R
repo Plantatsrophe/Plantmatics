@@ -127,7 +127,7 @@ load_step03_fourier_config <- function(cfg_path = "config/config.yaml", cli_opts
     as.character(cfg_path[1L])
   } else {
     e1 <- Sys.getenv("PLANTMATICS_CONFIG_PATH", unset = "")
-    e2 <- Sys.getenv("PACKERA_CONFIG_PATH", unset = "")
+    e2 <- Sys.getenv("PLANTMATICS_CONFIG_PATH", unset = "")
     if (nzchar(e1)) e1 else if (nzchar(e2)) e2 else "config/config.yaml"
   }
   if (nzchar(eff_cfg) && file.exists(eff_cfg)) {

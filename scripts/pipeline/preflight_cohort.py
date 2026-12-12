@@ -105,8 +105,8 @@ def run_preflight_cohort(argv: Sequence[str]) -> int:
 
     tables_dir = run_dir / "data" / "tables"
     csv_path = tables_dir / "curated_vouchers.csv"
-    non_demo_pf = os.environ.get("PLANTMATICS_DEMO_MODE") != "1" and os.environ.get("PACKERA_DEMO_MODE") != "1"
-    target_db_path = os.environ.get("PLANTMATICS_DB_PATH") or os.environ.get("PACKERA_DB_PATH") or str(root_data / "plantmatics.sqlite")
+    non_demo_pf = os.environ.get("PLANTMATICS_DEMO_MODE") != "1" and os.environ.get("PLANTMATICS_DEMO_MODE") != "1"
+    target_db_path = os.environ.get("PLANTMATICS_DB_PATH") or os.environ.get("PLANTMATICS_DB_PATH") or str(root_data / "plantmatics.sqlite")
 
     # Single shared read-only SQLite connection across voucher sync, hydration, G1 DNA lookup, synonyms, & exsiccatae check
     ro_conn = None

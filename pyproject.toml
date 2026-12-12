@@ -1,0 +1,87 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "plantmatics"
+version = "2.0.0a5"
+description = "Universal cross-platform vascular-plant systematics, morphometrics, macroecology, and phylogenomics platform."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+authors = [
+    { name = "J. Brandon Fuller" },
+]
+keywords = [
+    "botany",
+    "systematics",
+    "herbarium",
+    "morphometrics",
+    "phylogenomics",
+    "macroecology",
+    "computer-vision",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Bio-Informatics",
+]
+dependencies = [
+    "aiohttp>=3.9",
+    "cryptography>=42.0",
+    "fastapi>=0.115",
+    "matplotlib>=3.8",
+    "numpy>=1.26",
+    "opencv-python>=4.9",
+    "packaging>=24.0",
+    "pandas>=2.1",
+    "pillow>=10.0",
+    "platformdirs>=4.0",
+    "pygbif>=0.6",
+    "pyyaml>=6.0",
+    "requests>=2.31",
+    "scikit-learn>=1.4",
+    "scipy>=1.12",
+    "shapely>=2.0",
+    "tqdm>=4.66",
+    "uvicorn>=0.30",
+    "websockets>=12.0",
+]
+
+[project.optional-dependencies]
+gpu = [
+    "onnxruntime-gpu>=1.19",
+]
+cpu-vision = [
+    "onnxruntime>=1.19",
+]
+analytics = [
+    "duckdb>=1.0",
+    "h5py>=3.10",
+    "pyproj>=3.6",
+]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/Plantatsrophe/Plantmatics"
+Repository = "https://github.com/Plantatsrophe/Plantmatics"
+Issues = "https://github.com/Plantatsrophe/Plantmatics/issues"
+
+[project.scripts]
+plantmatics = "main:main"
+
+[tool.setuptools]
+py-modules = ["main"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["plantmatics*", "scripts*"]
+exclude = ["tests*", "gui*", "LeafMachine3*", "docs*", "packaging*", "tools*"]

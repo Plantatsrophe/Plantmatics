@@ -321,11 +321,11 @@ fast_euclidean_permanova_trace <- function(X_mat, grp_vec, permutations = 999L, 
   if (B >= 1L) {
     set.seed(as.integer(seed))
     tol <- ss_between - 1e-12 * max(1.0, ss_tot)
-    n_w <- if (N * B >= 20000L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, B) else 1L
-    if (n_w > 1L && exists("packera_mclapply", mode = "function")) {
+    n_w <- if (N * B >= 20000L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, B) else 1L
+    if (n_w > 1L && exists("plantmatics_par_lapply", mode = "function")) {
       perm_list <- replicate(B, sample.int(N), simplify = FALSE)
       chunks <- parallel::splitIndices(B, min(n_w, B))
-      cnts <- packera_mclapply(chunks, function(idx_b) {
+      cnts <- plantmatics_par_lapply(chunks, function(idx_b) {
         c_loc <- 0L
         for (bi in idx_b) {
           sums_b <- rowsum(X_c[perm_list[[bi]], , drop = FALSE], g_int, reorder = TRUE)

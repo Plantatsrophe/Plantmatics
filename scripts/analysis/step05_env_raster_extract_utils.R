@@ -199,10 +199,10 @@ crop_and_compress_na_rasters <- function(rast_obj = NULL, env_dir = NULL, na_bbo
     for (el in rast_obj) if (inherits(el, "SpatRaster")) cf <- c(cf, tryCatch(terra::sources(el), error = function(e) character(0)))
   }
   u_cf <- unique(cf[nzchar(cf) & file.exists(cf)])
-  nw_cr <- if (length(u_cf) >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(u_cf)) else 1L
-  if (nw_cr > 1L && exists("packera_mclapply", mode = "function")) {
+  nw_cr <- if (length(u_cf) >= 2L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(u_cf)) else 1L
+  if (nw_cr > 1L && exists("plantmatics_par_lapply", mode = "function")) {
     gc(FALSE)
-    invisible(packera_mclapply(u_cf, function(p) tryCatch(.crop_one(p), error = function(e) NULL), mc.cores = nw_cr, mc.preschedule = FALSE))
+    invisible(plantmatics_par_lapply(u_cf, function(p) tryCatch(.crop_one(p), error = function(e) NULL), mc.cores = nw_cr, mc.preschedule = FALSE))
   } else {
     for (p in u_cf) tryCatch(.crop_one(p), error = function(e) NULL)
   }
@@ -336,7 +336,7 @@ extract_environmental_layers <- function(df, env_dir, demo = FALSE) {
   }
 
   if (!isTRUE(demo) && requireNamespace("geodata", quietly = TRUE) && requireNamespace("terra", quietly = TRUE) &&
-      (is_canonical_prod_path(env_dir) || identical(trimws(env_plantmatics_or_packera("PLANTMATICS_ENABLE_GEODATA_DOWNLOAD", "PACKERA_ENABLE_GEODATA_DOWNLOAD")), "TRUE"))) {
+      (is_canonical_prod_path(env_dir) || identical(trimws(env_plantmatics_get("PLANTMATICS_ENABLE_GEODATA_DOWNLOAD")), "TRUE"))) {
     old_to <- getOption("timeout"); options(timeout = max(600L, suppressWarnings(as.integer(old_to)), na.rm = TRUE)); on.exit(options(timeout = old_to), add = TRUE)
     ex_g <- tryCatch({
       dir.create(env_dir, recursive = TRUE, showWarnings = FALSE)

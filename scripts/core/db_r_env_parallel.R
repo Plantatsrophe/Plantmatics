@@ -7,19 +7,11 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 PLANTMATICS_V1_SCHEMA_USER_VERSION <- 20261127L
 PLANTMATICS_SCHEMA_USER_VERSION <- 20270101L
-PACKERA_SCHEMA_USER_VERSION <- PLANTMATICS_SCHEMA_USER_VERSION
 
-env_plantmatics_or_packera <- function(p_key, k_key = NULL, unset = "") {
-  if (is.null(k_key) || !nzchar(k_key)) {
-    k_key <- sub("^PLANTMATICS_", "PACKERA_", p_key)
-  }
+env_plantmatics_get <- function(p_key, k_key = NULL, unset = "") {
   v <- Sys.getenv(p_key, unset = "")
   if (nzchar(trimws(v))) {
     return(v)
-  }
-  v2 <- Sys.getenv(k_key, unset = "")
-  if (nzchar(trimws(v2))) {
-    return(v2)
   }
   unset
 }
@@ -32,7 +24,7 @@ resolve_plantmatics_workers <- function(max_workers = 64L, n_tasks = NULL) {
   if (identical(req_backend, "serial") || !requireNamespace("parallel", quietly = TRUE)) {
     return(1L)
   }
-  env_w <- suppressWarnings(as.integer(trimws(env_plantmatics_or_packera("PLANTMATICS_MAX_WORKERS", "PACKERA_MAX_WORKERS"))))
+  env_w <- suppressWarnings(as.integer(trimws(env_plantmatics_get("PLANTMATICS_MAX_WORKERS"))))
   max_w_cap <- if (!is.null(max_workers) && length(max_workers) == 1L && is.finite(max_workers) && as.integer(max_workers) >= 1L) as.integer(max_workers) else NA_integer_
   if (is.na(env_w) || env_w < 1L) {
     det_log <- tryCatch(parallel::detectCores(logical = TRUE), error = function(e) 1L)
@@ -54,7 +46,6 @@ resolve_plantmatics_workers <- function(max_workers = 64L, n_tasks = NULL) {
   max(1L, as.integer(env_w))
 }
 
-resolve_packera_workers <- resolve_plantmatics_workers
 
 if (!exists(".plantmatics_psock_pool_env", envir = .GlobalEnv, inherits = FALSE)) {
   .plantmatics_psock_pool_env <- new.env(parent = emptyenv())
@@ -221,7 +212,6 @@ plantmatics_par_lapply <- function(X, FUN, mc.cores = 1L, mc.preschedule = TRUE)
   res
 }
 
-packera_mclapply <- plantmatics_par_lapply
 
 .get_sqlite_user_version_r <- function(conn) {
   if (is.null(conn)) {
@@ -257,7 +247,7 @@ packera_mclapply <- plantmatics_par_lapply
   invisible(NULL)
 }
 
-PACKERA_DB_LOGICAL_COLS <- c(
+PLANTMATICS_DB_LOGICAL_COLS <- c(
   "is_primary_duplicate", "is_calibrated_mm", "is_bent_stem",
   "is_dissected", "lm3_gates_pass", "is_crop_clipped", "bilateral_lobe_symmetry", "efa_qc_pass", "mask_is_upright", "is_verified_anthesis",
   "is_rock_outcrop", "is_azonal_lithology", "high_coord_uncertainty_flag",
@@ -278,10 +268,10 @@ PACKERA_DB_LOGICAL_COLS <- c(
   "is_sensitive_locality", "is_state_only", "portal_metadata_lag_flag", "rare_taxon_lr_alert", "tier0_abstention_flag"
 )
 
-PACKERA_DB_HARMONIC_COLS <- as.vector(vapply(1:24, function(i) paste0(c("A", "B", "C", "D"), i), character(4)))
-PACKERA_DB_SYM_HARMONIC_COLS <- as.vector(vapply(1:24, function(i) paste0(c("A", "D"), i), character(2)))
-PACKERA_DB_PC_COLS <- paste0("PC", 1:15)
-PACKERA_DB_WC_BIO_COLS <- c(
+PLANTMATICS_DB_HARMONIC_COLS <- as.vector(vapply(1:24, function(i) paste0(c("A", "B", "C", "D"), i), character(4)))
+PLANTMATICS_DB_SYM_HARMONIC_COLS <- as.vector(vapply(1:24, function(i) paste0(c("A", "D"), i), character(2)))
+PLANTMATICS_DB_PC_COLS <- paste0("PC", 1:15)
+PLANTMATICS_DB_WC_BIO_COLS <- c(
   "bio1_temp_mean", "bio2_mean_diurnal_range", "bio3_isothermality", "bio4_temp_seasonality",
   "bio5_max_temp_warmest_month", "bio6_min_temp_coldest_month", "bio7_temp_annual_range",
   "bio8_mean_temp_wettest_qtr", "bio9_mean_temp_driest_qtr", "bio10_mean_temp_warmest_qtr",

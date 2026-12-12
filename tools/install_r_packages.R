@@ -50,7 +50,7 @@ PLANTMATICS_TESTED_R_VERSIONS <- c(
 )
 
 .resolve_install_ncpus <- function() {
-  raw <- trimws(Sys.getenv("PLANTMATICS_MAX_WORKERS", unset = Sys.getenv("PACKERA_MAX_WORKERS", unset = "")))
+  raw <- trimws(Sys.getenv("PLANTMATICS_MAX_WORKERS", unset = Sys.getenv("PLANTMATICS_MAX_WORKERS", unset = "")))
   w <- suppressWarnings(as.integer(raw))
   if (is.finite(w) && w >= 1L) return(min(w, 16L))
   nc <- suppressWarnings(parallel::detectCores(logical = TRUE))

@@ -38,8 +38,8 @@ jobs:
       - name: Run cross-OS fast audit and packaging unit tests
         shell: bash
         run: |
-          pixi run python scripts/tests/run_audit.py --fast
-          pixi run python -m unittest scripts/tests/test_phase5_packaging_and_installers.py -v
+          pixi run python tests/run_audit.py --fast
+          pixi run python -m unittest tests/platform/test_phase5_packaging_and_installers.py -v
 
       - name: Run scrubbed-environment cold-boot smoke check (Core air-gapped gate)
         shell: bash

@@ -227,8 +227,8 @@ evaluate_step07_contrast_morph_diagnosability <- function(
     d_b <- sqrt(max(0.0, sum(dv_b * as.numeric(Si_all %*% dv_b))))
     as.integer(is.finite(d_b) && d_b >= obs_d)
   }
-  nw_pm <- if (n_p >= 99L && length(comb) >= 200L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, n_p) else 1L
-  ge_vec <- if (nw_pm > 1L && exists("packera_mclapply", mode = "function")) unlist(packera_mclapply(seq_len(n_p), eval_perm, mc.cores = nw_pm), use.names = FALSE) else vapply(seq_len(n_p), eval_perm, integer(1L))
+  nw_pm <- if (n_p >= 99L && length(comb) >= 200L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, n_p) else 1L
+  ge_vec <- if (nw_pm > 1L && exists("plantmatics_par_lapply", mode = "function")) unlist(plantmatics_par_lapply(seq_len(n_p), eval_perm, mc.cores = nw_pm), use.names = FALSE) else vapply(seq_len(n_p), eval_perm, integer(1L))
   ge_cnt <- sum(ge_vec)
   perm_p <- (1.0 + as.numeric(ge_cnt)) / (as.numeric(n_perm) + 1.0)
   pass_all <- isTRUE(is.finite(cv_auc) && (cv_auc >= as.numeric(min_cv_auc)) &&

@@ -7,7 +7,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # Pure POSIX ERE; 300-DPI PNG-only.
 # ==============================================================================
 
-PACKERA_TREATMENT_FILLED_SHAPES <- c(
+PLANTMATICS_TREATMENT_FILLED_SHAPES <- c(
   "Confirmed_Species" = 21L, "Confirmed_Type_Control" = 23L, "Subspecies_Ecotype" = 24L,
   "Ecophenotypic_Plasticity" = 22L, "Hybrid_Introgressant" = 23L, "Putative_Cryptic_Species" = 25L,
   "Type_Synonymy_Candidate" = 24L, "Misidentification_Reassign" = 25L,
@@ -49,15 +49,15 @@ PACKERA_TREATMENT_FILLED_SHAPES <- c(
 }
 
 build_step07a_shared_call_legend_gg <- function(call_levels, show_type_note = TRUE) {
-  lvls <- intersect(names(PACKERA_TREATMENT_PALETTE), unique(as.character(call_levels)))
+  lvls <- intersect(names(PLANTMATICS_TREATMENT_PALETTE), unique(as.character(call_levels)))
   if (length(lvls) == 0L || !exists("extract_shared_legend_gg", mode = "function")) return(NULL)
   d_leg <- data.frame(x = seq_along(lvls), y = 1.0, call = factor(lvls, levels = lvls), stringsAsFactors = FALSE)
   nr <- if (length(lvls) > 4L) 2L else 1L
   t_hdr <- if (isTRUE(show_type_note)) "5-Stage Call (filled = non-confirmed; double-ring = Type; amber + = DNA)" else "5-Stage Call"
   p0 <- ggplot2::ggplot(d_leg, ggplot2::aes(x = .data$x, y = .data$y, fill = .data$call, shape = .data$call)) +
     ggplot2::geom_point(size = 3.1, color = "#1E293B", stroke = 0.50) +
-    ggplot2::scale_fill_manual(values = PACKERA_TREATMENT_PALETTE[lvls], labels = function(x) gsub("_", " ", x), name = t_hdr) +
-    ggplot2::scale_shape_manual(values = PACKERA_TREATMENT_FILLED_SHAPES[lvls], labels = function(x) gsub("_", " ", x), name = t_hdr) +
+    ggplot2::scale_fill_manual(values = PLANTMATICS_TREATMENT_PALETTE[lvls], labels = function(x) gsub("_", " ", x), name = t_hdr) +
+    ggplot2::scale_shape_manual(values = PLANTMATICS_TREATMENT_FILLED_SHAPES[lvls], labels = function(x) gsub("_", " ", x), name = t_hdr) +
     ggplot2::guides(
       fill = ggplot2::guide_legend(nrow = nr, byrow = TRUE, title.position = "top", title.hjust = 0.5, override.aes = list(size = 3.2, alpha = 1.0, color = "#1E293B", stroke = 0.50)),
       shape = ggplot2::guide_legend(nrow = nr, byrow = TRUE, title.position = "top", title.hjust = 0.5)
@@ -152,8 +152,8 @@ build_step07a_morph_montage_gg <- function(sub_m, active_taxa, x_lbl, y_lbl, nco
   if (!is.null(xlims_m) && !is.null(ylims_m)) p <- p + ggplot2::coord_cartesian(xlim = xlims_m, ylim = ylims_m)
   p_out <- p +
     ggplot2::facet_wrap(~ taxon_strip, ncol = ncol_use, labeller = if (!is_nonlatin) ggplot2::label_parsed else ggplot2::label_wrap_gen(width = 30L)) +
-    ggplot2::scale_fill_manual(values = PACKERA_TREATMENT_PALETTE, drop = FALSE) +
-    ggplot2::scale_shape_manual(values = PACKERA_TREATMENT_FILLED_SHAPES, drop = FALSE) +
+    ggplot2::scale_fill_manual(values = PLANTMATICS_TREATMENT_PALETTE, drop = FALSE) +
+    ggplot2::scale_shape_manual(values = PLANTMATICS_TREATMENT_FILLED_SHAPES, drop = FALSE) +
     theme_packera_pub(base_size = 10.2) +
     ggplot2::theme(legend.position = "none", strip.text = ggplot2::element_text(face = "bold", size = 8.8, margin = ggplot2::margin(2, 2, 2, 2)), panel.spacing = grid::unit(0.45, "lines")) +
     ggplot2::labs(title = sprintf("A. Per-Species Integrative Morphospace Montage (%d Qualifying Species)", length(keep_tx)), subtitle = "Grey contours = full genus reference envelope | Filled colored symbols = all non-confirmed 5-stage calls + Types", x = x_lbl, y = y_lbl)
@@ -245,8 +245,8 @@ build_step07a_map_montage_gg <- function(pts_g, pts_unc, m_ctx, active_taxa, map
   m_ttl <- if (isTRUE(inline_duo)) "B. Split Geographic Distribution, Anomalies & Type Localities" else sprintf("B. Per-Species Geographic Distribution, Non-Confirmed Calls & Type Localities (%d Species)", length(keep_tx))
   p_out <- pm +
     ggplot2::facet_wrap(~ taxon_strip, ncol = ncol_use, labeller = if (!is_nonlatin) ggplot2::label_parsed else ggplot2::label_wrap_gen(width = 30L)) +
-    ggplot2::scale_fill_manual(values = PACKERA_TREATMENT_PALETTE, drop = FALSE) +
-    ggplot2::scale_shape_manual(values = PACKERA_TREATMENT_FILLED_SHAPES, drop = FALSE) +
+    ggplot2::scale_fill_manual(values = PLANTMATICS_TREATMENT_PALETTE, drop = FALSE) +
+    ggplot2::scale_shape_manual(values = PLANTMATICS_TREATMENT_FILLED_SHAPES, drop = FALSE) +
     theme_packera_pub(base_size = if (isTRUE(inline_duo)) 10.6 else 10.2) +
     ggplot2::theme(panel.background = ggplot2::element_rect(fill = "#EEF4F8", color = NA), panel.grid.major = ggplot2::element_line(color = "#CBD5E1", linewidth = 0.20, linetype = "dotted"), axis.text = ax_txt, axis.ticks = ax_tck, strip.text = ggplot2::element_text(face = "bold", size = if (isTRUE(inline_duo)) 9.6 else 8.8, margin = ggplot2::margin(2.5, 3, 2.5, 3)), panel.spacing = grid::unit(if (isTRUE(inline_duo)) 0.55 else 0.45, "lines"), legend.position = "none") +
     ggplot2::labs(title = m_ttl, subtitle = map_sub, x = NULL, y = NULL)

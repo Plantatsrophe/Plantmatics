@@ -10,18 +10,18 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 render_synthesis_figure_png <- function(df, out_path, cda_summary = NULL, focal_taxon = "", output_complex_plot = NULL, render_deferred_complex = FALSE) {
   if (!exists("render_step07_synthesis_plate_png", mode = "function")) {
-    if (exists("packera_source_once", mode = "function")) packera_source_once("scripts/morphometrics/pub_figures_utils.R", "render_step07_synthesis_plate_png")
+    if (exists("plantmatics_source_once", mode = "function")) plantmatics_source_once("scripts/morphometrics/pub_figures_utils.R", "render_step07_synthesis_plate_png")
     else if (file.exists("scripts/morphometrics/pub_figures_utils.R")) source("scripts/morphometrics/pub_figures_utils.R")
   }
   if (!exists("render_step07_complex_discovery_png", mode = "function")) {
-    if (exists("packera_source_once", mode = "function")) packera_source_once("scripts/morphometrics/pub_synthesis_plates.R", "render_step07_complex_discovery_png")
+    if (exists("plantmatics_source_once", mode = "function")) plantmatics_source_once("scripts/morphometrics/pub_synthesis_plates.R", "render_step07_complex_discovery_png")
     else if (file.exists("scripts/morphometrics/pub_synthesis_plates.R")) source("scripts/morphometrics/pub_synthesis_plates.R")
   }
   if (exists(".ensure_step07_fig_modules", mode = "function")) .ensure_step07_fig_modules()
   out_png <- if (!is.null(out_path) && nzchar(out_path)) sub("\\.pdf$", ".png", out_path, ignore.case = TRUE) else "outputs/figures/fig07a_integrative_taxonomic_synthesis.png"
   full_df <- if (!is.null(attr(df, "full_complex_df"))) attr(df, "full_complex_df") else df
   f_info <- .resolve_focal_taxon_slug(focal_taxon); comp_att <- attr(df, "complex_discovery")
-  skip_figs <- if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else identical(trimws(env_plantmatics_or_packera("PLANTMATICS_SKIP_FIGURES", "PACKERA_SKIP_FIGURES")), "1")
+  skip_figs <- if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else identical(trimws(env_plantmatics_get("PLANTMATICS_SKIP_FIGURES")), "1")
   fig_jobs <- list()
   can_split_07c <- !skip_figs && exists("render_step07a_integrative_synthesis_png", mode = "function") &&
     ("render_fig07c" %in% names(formals(render_step07a_integrative_synthesis_png))) &&
@@ -48,8 +48,8 @@ render_synthesis_figure_png <- function(df, out_path, cda_summary = NULL, focal_
       fig_jobs[[length(fig_jobs) + 1L]] <- function() tryCatch(render_step07c_curation_type_audit_png(df = full_df, figures_dir = dirname(out_png), focal_taxon = focal_taxon), error = function(e) warning("fig07c render note: ", e$message))
     }
   }
-  nw_fig <- if (sink.number() == 0L && !skip_figs && length(fig_jobs) >= 2L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(3L, length(fig_jobs)) else 1L
-  if (nw_fig >= 2L) packera_mclapply(fig_jobs, function(fn) fn(), mc.cores = nw_fig) else lapply(fig_jobs, function(fn) fn())
+  nw_fig <- if (sink.number() == 0L && !skip_figs && length(fig_jobs) >= 2L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(3L, length(fig_jobs)) else 1L
+  if (nw_fig >= 2L) plantmatics_par_lapply(fig_jobs, function(fn) fn(), mc.cores = nw_fig) else lapply(fig_jobs, function(fn) fn())
   invisible(out_png)
 }
 

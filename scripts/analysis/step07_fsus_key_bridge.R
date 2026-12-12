@@ -171,7 +171,7 @@ build_validated_varietal_dichotomous_key_md_fsus <- function(df, audit_df, res_l
       ))
     }
     if (nrow(det_merged) > 0L) utils::write.csv(det_merged, dt_csv, row.names = FALSE, na = "")
-    nw <- if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(4L, 4L) else 1L
+    nw <- if (exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(4L, 4L) else 1L
     args_py <- c("-m", "scripts.analysis.fsus_key_formatter", "--mode", "stage6b",
                  "--input-csv", shQuote(in_csv), "--audit-csv", shQuote(au_csv), "--out-md", shQuote(out_md),
                  "--focal-taxon", shQuote(focal_taxon), "-j", as.character(nw))
@@ -225,7 +225,7 @@ build_step07_revision_fsus_key_lines <- function(df, opts = NULL) {
   on.exit(unlink(td, recursive = TRUE), add = TRUE)
   in_csv <- file.path(td, "tq.csv"); out_md <- file.path(td, "FSUS_Dichotomous_Key.md")
   utils::write.csv(df, in_csv, row.names = FALSE, na = "")
-  nw <- if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(4L, length(sp_u)) else 1L
+  nw <- if (exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(4L, length(sp_u)) else 1L
   rc <- tryCatch(system2(py_bin, args = c(
     "-m", "scripts.analysis.fsus_key_formatter", "--mode", "step07",
     "--input-csv", shQuote(in_csv), "--out-md", shQuote(out_md), "-j", as.character(nw)

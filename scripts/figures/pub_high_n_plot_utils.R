@@ -7,7 +7,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # Strictly pure POSIX ERE; zero PDF output.
 # ==============================================================================
 
-PACKERA_HIGH_N_THRESHOLD <- 400L
+PLANTMATICS_HIGH_N_THRESHOLD <- 400L
 
 robust_quantile_limits_r <- function(vals, probs = c(0.01, 0.99), pad_frac = 0.08) {
   v <- suppressWarnings(as.numeric(vals))
@@ -65,7 +65,7 @@ safe_has_2d_cov_r <- function(x, y, min_n = 8L) {
 
 add_adaptive_2d_layer_gg <- function(
   p, df, x_col, y_col, group_col, pal_map, shp_map, lbl_exprs = NULL,
-  threshold = PACKERA_HIGH_N_THRESHOLD, rare_n = 40L, contour_level = 0.50,
+  threshold = PLANTMATICS_HIGH_N_THRESHOLD, rare_n = 40L, contour_level = 0.50,
   repel_centroids = TRUE, show_small_ellipses = TRUE, ellipse_small_level = 0.85,
   max_bg_pts = 2400L, legend_name = "Taxon / Group", clip_axes = TRUE,
   overlay_types = FALSE, show_uncertain_types = FALSE, pad_frac = 0.10, show_uncertain_coord = NULL
@@ -215,7 +215,7 @@ add_adaptive_2d_layer_gg <- function(
 build_clean_1d_interval_gg <- function(
   df, val_col, group_col, pal_map, shp_map = NULL,
   title = "", subtitle = "", x_lbl = "", sort_by_median = TRUE,
-  threshold = PACKERA_HIGH_N_THRESHOLD, rare_n = 25L, show_kw_p = FALSE
+  threshold = PLANTMATICS_HIGH_N_THRESHOLD, rare_n = 25L, show_kw_p = FALSE
 ) {
   v <- suppressWarnings(as.numeric(df[[val_col]]))
   g <- as.character(df[[group_col]])
@@ -282,7 +282,7 @@ build_clean_1d_interval_gg <- function(
 build_clean_multifacet_1d_intervals_gg <- function(
   df, var_cols, var_labels = NULL, group_col, pal_map, shp_map = NULL,
   title = "", subtitle = "", x_lbl = "", ncol = 2L,
-  threshold = PACKERA_HIGH_N_THRESHOLD, show_kw_p = FALSE
+  threshold = PLANTMATICS_HIGH_N_THRESHOLD, show_kw_p = FALSE
 ) {
   valid_vars <- intersect(as.character(var_cols), names(df))
   if (length(valid_vars) == 0L) {

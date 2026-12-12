@@ -10,10 +10,10 @@ if (!exists(".resolve_self_dir", mode = "function") && file.exists("scripts/core
 .pub_self_dir <- if (exists(".resolve_self_dir", mode = "function")) .resolve_self_dir("scripts/morphometrics", "pub_taxon_label_utils.R") else "scripts/morphometrics"
 if (!exists(".__PLANTMATICS_PUB_FIGURES_LOADED__", envir = .load_env, inherits = FALSE)) {
   .cmn_r <- normalizePath(file.path(.pub_self_dir, "..", "core", "db_r_common_utils.R"), mustWork = FALSE)
-  if (!exists("packera_source_once", mode = "function") && file.exists(.cmn_r)) source(.cmn_r, local = .load_env)
-  packera_source_once("scripts/morphometrics/pub_taxon_label_utils.R", "format_predictor_labels", self_dirs = .pub_self_dir, local_env = .load_env)
-  packera_source_once("scripts/morphometrics/dissected_leaf_utils.R", "fast_euclidean_permanova_trace", self_dirs = .pub_self_dir, local_env = .load_env)
-  packera_source_once("scripts/core/db_utils.R", "packera_mclapply", self_dirs = .pub_self_dir, local_env = .load_env)
+  if (!exists("plantmatics_source_once", mode = "function") && file.exists(.cmn_r)) source(.cmn_r, local = .load_env)
+  plantmatics_source_once("scripts/morphometrics/pub_taxon_label_utils.R", "format_predictor_labels", self_dirs = .pub_self_dir, local_env = .load_env)
+  plantmatics_source_once("scripts/morphometrics/dissected_leaf_utils.R", "fast_euclidean_permanova_trace", self_dirs = .pub_self_dir, local_env = .load_env)
+  plantmatics_source_once("scripts/core/db_utils.R", "plantmatics_par_lapply", self_dirs = .pub_self_dir, local_env = .load_env)
   assign(".__PLANTMATICS_PUB_FIGURES_LOADED__", TRUE, envir = .load_env)
 }
 
@@ -69,7 +69,7 @@ compute_spatial_balance_weights <- function(df, bandwidth_km = 25.0, regional_ba
         kern_u <- matrix(exp(-(dist_km^2) / (2.0 * (bandwidth_km^2))) + 0.35 * exp(-(dist_km^2) / (2.0 * (regional_bandwidth_km^2))), nrow = n_u, ncol = n_u)
         diag(kern_u) <- 1.35; d_u <- as.numeric(kern_u %*% counts_u)
       } else {
-        n_wb <- if (length(u_sp) == 1L && n_u >= 1200L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, ceiling(n_u / 500L)) else 1L
+        n_wb <- if (length(u_sp) == 1L && n_u >= 1200L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, ceiling(n_u / 500L)) else 1L
         b_list <- if (n_wb > 1L) parallel::splitIndices(n_u, min(n_u, n_wb)) else split(seq_len(n_u), ceiling(seq_len(n_u) / 1000L))
         eval_hb <- function(bi) {
           dk_b <- packera_haversine_km(u_lat[bi], u_lon[bi], u_lat, u_lon, pairwise = TRUE, earth_radius_km = 6371.0088)
@@ -77,7 +77,7 @@ compute_spatial_balance_weights <- function(df, bandwidth_km = 25.0, regional_ba
           kb[cbind(seq_along(bi), bi)] <- 1.35
           as.numeric(kb %*% counts_u)
         }
-        hb_res <- if (n_wb > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(b_list, eval_hb, mc.cores = n_wb, mc.preschedule = FALSE) else lapply(b_list, eval_hb)
+        hb_res <- if (n_wb > 1L && exists("plantmatics_par_lapply", mode = "function")) plantmatics_par_lapply(b_list, eval_hb, mc.cores = n_wb, mc.preschedule = FALSE) else lapply(b_list, eval_hb)
         d_u <- unlist(hb_res, use.names = FALSE)
       }
       d_local <- (d_u - 0.35)[inv_idx]
@@ -85,8 +85,8 @@ compute_spatial_balance_weights <- function(df, bandwidth_km = 25.0, regional_ba
       for (iter in 1:3) { m_cur <- mean(w_sp, na.rm = TRUE); if (is.finite(m_cur) && m_cur > 0) w_sp <- pmin(3.0, pmax(0.20, w_sp / m_cur)) }
       list(pos = geo_pos, w = round(w_sp, 6))
     }
-    n_wk <- if (length(cohort_idx) >= 200L && length(u_sp) >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(u_sp)) else 1L
-    sp_res <- if (n_wk > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(u_sp, eval_sp_k, mc.cores = n_wk, mc.preschedule = FALSE) else lapply(u_sp, eval_sp_k)
+    n_wk <- if (length(cohort_idx) >= 200L && length(u_sp) >= 2L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(u_sp)) else 1L
+    sp_res <- if (n_wk > 1L && exists("plantmatics_par_lapply", mode = "function")) plantmatics_par_lapply(u_sp, eval_sp_k, mc.cores = n_wk, mc.preschedule = FALSE) else lapply(u_sp, eval_sp_k)
     for (rk in sp_res) if (!is.null(rk)) w_c[rk$pos] <- rk$w
     w_c
   }
@@ -119,7 +119,7 @@ resolve_active_figures_dir <- function(explicit_dir = NULL, reference_path = NUL
     return(fdir)
   }
   env_run <- trimws(Sys.getenv("PLANTMATICS_RUN_DIR", unset = ""))
-  if (!nzchar(env_run)) env_run <- trimws(Sys.getenv("PACKERA_RUN_DIR", unset = ""))
+  if (!nzchar(env_run)) env_run <- trimws(Sys.getenv("PLANTMATICS_RUN_DIR", unset = ""))
   if (nzchar(env_run)) {
     fdir <- file.path(env_run, "outputs", "figures")
     if (!dir.exists(fdir)) dir.create(fdir, recursive = TRUE, showWarnings = FALSE)
@@ -223,10 +223,10 @@ compute_ari_pure <- function(labels_true, labels_pred) {
 
 .fig_mod_dir <- .resolve_scripts_figures_dir()
 if (!exists(".__PLANTMATICS_PUB_FIGS_FACADE_LOADED__", envir = .load_env, inherits = FALSE)) {
-  packera_source_once("scripts/figures/theme_packera_pub.R", "save_packera_png_300", self_dirs = .fig_mod_dir, local_env = .load_env)
-  packera_source_once("scripts/figures/step04_figures.R", "render_step04_gmm_cda_png", self_dirs = .fig_mod_dir, local_env = .load_env)
-  packera_source_once("scripts/morphometrics/pub_ecoregion_manova_utils.R", "render_fig04c_supervised_ecoregion_cda", self_dirs = .pub_self_dir, local_env = .load_env)
-  packera_source_once("scripts/morphometrics/pub_synthesis_plates.R", "render_step07_synthesis_plate_png", self_dirs = .pub_self_dir, local_env = .load_env)
+  plantmatics_source_once("scripts/figures/theme_packera_pub.R", "save_packera_png_300", self_dirs = .fig_mod_dir, local_env = .load_env)
+  plantmatics_source_once("scripts/figures/step04_figures.R", "render_step04_gmm_cda_png", self_dirs = .fig_mod_dir, local_env = .load_env)
+  plantmatics_source_once("scripts/morphometrics/pub_ecoregion_manova_utils.R", "render_fig04c_supervised_ecoregion_cda", self_dirs = .pub_self_dir, local_env = .load_env)
+  plantmatics_source_once("scripts/morphometrics/pub_synthesis_plates.R", "render_step07_synthesis_plate_png", self_dirs = .pub_self_dir, local_env = .load_env)
   assign(".__PLANTMATICS_PUB_FIGS_FACADE_LOADED__", TRUE, envir = .load_env)
 }
 
@@ -240,7 +240,7 @@ generate_step03_pub_figures <- function(
   sym_pca_fit = NULL
 ) {
   if (is_packera_skip_figures()) return(invisible(""))
-  packera_source_once("scripts/figures/step03_figures.R", "render_step03_figures_suite", self_dirs = .fig_mod_dir, local_env = .GlobalEnv)
+  plantmatics_source_once("scripts/figures/step03_figures.R", "render_step03_figures_suite", self_dirs = .fig_mod_dir, local_env = .GlobalEnv)
   fdir <- resolve_active_figures_dir(figures_dir, output_csv_path)
   render_step03_figures_suite(
     efa_df = efa_df,
@@ -308,9 +308,9 @@ generate_step04_pub_figures <- function(
     jobs_04[[length(jobs_04) + 1L]] <- fn_04c
   }
   allow_sink_par <- identical(trimws(Sys.getenv("PLANTMATICS_ALLOW_SINK_PARALLEL", unset = "")), "1")
-  n_w_04 <- if ((sink.number() == 0L || allow_sink_par) && length(jobs_04) >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(3L, length(jobs_04)) else 1L
-  if (n_w_04 >= 2L && exists("packera_mclapply", mode = "function")) {
-    packera_mclapply(jobs_04, function(fn) fn(), mc.cores = n_w_04, mc.preschedule = FALSE)
+  n_w_04 <- if ((sink.number() == 0L || allow_sink_par) && length(jobs_04) >= 2L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(3L, length(jobs_04)) else 1L
+  if (n_w_04 >= 2L && exists("plantmatics_par_lapply", mode = "function")) {
+    plantmatics_par_lapply(jobs_04, function(fn) fn(), mc.cores = n_w_04, mc.preschedule = FALSE)
   } else {
     lapply(jobs_04, function(fn) fn())
   }

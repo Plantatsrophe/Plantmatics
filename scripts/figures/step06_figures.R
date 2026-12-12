@@ -229,7 +229,7 @@ format_step06_tier1_annotation <- function(focal_taxon = "", intraspecific_mode 
 }
 
 render_fig06a_genomic_pcoa_tree_png <- function(out_png, pass_df, assign_df, q_mat, pco_eig_pct, tr, concordance_df, db_path, run_id, focal_taxon = "", intraspecific_mode = FALSE) {
-  if (if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else (identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = ""), "1") || identical(Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""), "1"))) return(invisible(""))
+  if (if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else (identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = ""), "1") || identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = ""), "1"))) return(invisible(""))
   if (!requireNamespace("ggplot2", quietly = TRUE) || !requireNamespace("patchwork", quietly = TRUE)) return(invisible(""))
 
   join_cols <- c("genetic_sample_id", setdiff(names(assign_df), names(pass_df)))

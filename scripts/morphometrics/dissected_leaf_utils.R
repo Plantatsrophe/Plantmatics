@@ -10,7 +10,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 if (!exists(".resolve_self_dir", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R", local = .load_env)
 .dissect_dir <- if (exists(".resolve_self_dir", mode = "function")) .resolve_self_dir("scripts/morphometrics", "dissect_zone_and_harmonics.R") else "scripts/morphometrics"
 .common_r <- normalizePath(file.path(.dissect_dir, "..", "core", "db_r_common_utils.R"), mustWork = FALSE)
-if (!exists("packera_source_once", mode = "function") && file.exists(.common_r)) {
+if (!exists("plantmatics_source_once", mode = "function") && file.exists(.common_r)) {
   source(.common_r, local = .load_env)
 }
 if (!exists(".__PLANTMATICS_DISSECTED_LEAF_LOADED__", envir = .load_env, inherits = FALSE) ||

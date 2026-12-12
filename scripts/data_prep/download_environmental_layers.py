@@ -275,9 +275,9 @@ def ensure_environmental_layers(
         demo
         or skip
         or os.environ.get("PLANTMATICS_DEMO_MODE") == "1"
-        or os.environ.get("PACKERA_DEMO_MODE") == "1"
+        or os.environ.get("PLANTMATICS_DEMO_MODE") == "1"
         or os.environ.get("PLANTMATICS_SKIP_ENV_DOWNLOAD") == "1"
-        or os.environ.get("PACKERA_SKIP_ENV_DOWNLOAD") == "1"
+        or os.environ.get("PLANTMATICS_SKIP_ENV_DOWNLOAD") == "1"
     ):
         return {"status": "skipped", "layers": {}}
 

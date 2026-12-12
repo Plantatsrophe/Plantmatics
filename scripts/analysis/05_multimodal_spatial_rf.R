@@ -51,7 +51,7 @@ WC_BIO_LOOKUP <- c(
 )
 
 parse_args_robust <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
-  run_dir <- trimws(env_plantmatics_or_packera("PLANTMATICS_RUN_DIR", "PACKERA_RUN_DIR"))
+  run_dir <- trimws(env_plantmatics_get("PLANTMATICS_RUN_DIR"))
   rp <- function(rel) if (nzchar(run_dir)) file.path(run_dir, rel) else rel
   defs <- list(
     vouchers = rp("data/tables/curated_vouchers.csv"), morphometrics = rp("data/tables/morphometric_flags.csv"),
@@ -128,7 +128,7 @@ is_canonical_prod_path <- function(p) {
 .bind_rows_schema_safe <- function(df1, df2) {
   if (is.null(df1) || nrow(df1) == 0L) return(df2)
   if (is.null(df2) || nrow(df2) == 0L) return(df1)
-  lc <- if (exists("PACKERA_DB_LOGICAL_COLS", inherits = TRUE)) get("PACKERA_DB_LOGICAL_COLS", inherits = TRUE) else character(0)
+  lc <- if (exists("PLANTMATICS_DB_LOGICAL_COLS", inherits = TRUE)) get("PLANTMATICS_DB_LOGICAL_COLS", inherits = TRUE) else character(0)
   .tb <- function(x) { if (is.logical(x)) return(x); if (is.numeric(x) || is.integer(x)) return(ifelse(is.na(x), NA, x != 0)); xu <- toupper(trimws(as.character(x))); ifelse(is.na(x) | !nzchar(xu) | xu == "NA", NA, xu %in% c("TRUE", "T", "1", "YES")) }
   for (cn in intersect(names(df1), names(df2))) {
     v1 <- df1[[cn]]; v2 <- df2[[cn]]; if (identical(typeof(v1), typeof(v2)) && identical(class(v1), class(v2))) next
@@ -309,7 +309,7 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   hgeo <- is.finite(vdf$latitude) & is.finite(vdf$longitude) & abs(vdf$latitude) <= 90.0 & abs(vdf$longitude) <= 180.0 & !(abs(vdf$latitude) < 0.01 & abs(vdf$longitude) < 0.01)
   ng_df <- vdf[!hgeo, , drop = FALSE]; vdf <- vdf[hgeo, , drop = FALSE]
   if (nrow(vdf) == 0L) stop("Zero georeferenced vouchers available for Step 05 spatial ecological modeling.")
-  dm <- isTRUE(opts$demo); skip_f <- if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else identical(trimws(env_plantmatics_or_packera("PLANTMATICS_SKIP_FIGURES", "PACKERA_SKIP_FIGURES")), "1")
+  dm <- isTRUE(opts$demo); skip_f <- if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else identical(trimws(env_plantmatics_get("PLANTMATICS_SKIP_FIGURES")), "1")
 
   vdf <- extract_environmental_layers(vdf, opts$env_dir, demo = dm)
   qsda <- if (exists("query_ssurgo_sda", mode = "function")) query_ssurgo_sda else NULL
@@ -321,7 +321,7 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
     if (exists("extract_uncertainty_buffered_predictors", mode = "function")) vdf <- extract_uncertainty_buffered_predictors(vdf, env_dir = opts$env_dir, demo = dm)
   }
   if (exists("compute_derived_habitat_predictors", mode = "function")) {
-    gwc <- if (!dm && exists("connect_packera_db", mode = "function") && (nzchar(Sys.getenv("RUN_ID", "")) || nzchar(env_plantmatics_or_packera("PLANTMATICS_DB_PATH", "PACKERA_DB_PATH")) || (exists("is_sqlite_active_for_inputs", mode = "function") && is_sqlite_active_for_inputs(opts$vouchers, demo = dm)))) tryCatch(connect_packera_db(read_only = TRUE, demo = FALSE), error = function(e) NULL) else NULL
+    gwc <- if (!dm && exists("connect_packera_db", mode = "function") && (nzchar(Sys.getenv("RUN_ID", "")) || nzchar(env_plantmatics_get("PLANTMATICS_DB_PATH")) || (exists("is_sqlite_active_for_inputs", mode = "function") && is_sqlite_active_for_inputs(opts$vouchers, demo = dm)))) tryCatch(connect_packera_db(read_only = TRUE, demo = FALSE), error = function(e) NULL) else NULL
     vdf <- compute_derived_habitat_predictors(vdf, db_conn = gwc, env_dir = opts$env_dir)
     if (!is.null(gwc) && exists("disconnect_packera_db", mode = "function")) tryCatch(disconnect_packera_db(gwc), error = function(e) NULL)
   }
@@ -468,7 +468,7 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   if (is.data.frame(disj_res$summary_df) && nrow(disj_res$summary_df) > 0L) write_csv_atomic(disj_res$summary_df, file.path(dirname(opts$output_summary), "geographic_disjunction_summary.csv"), demo = dm)
   if (is.data.frame(srf$variance_partition) && nrow(srf$variance_partition) > 0L) write_csv_atomic(srf$variance_partition, file.path(dirname(opts$output_summary), "variance_partitioning_summary.csv"), demo = dm)
   if (!skip_f) {
-    can_par_f <- (sink.number() == 0L || identical(trimws(Sys.getenv("PLANTMATICS_ALLOW_SINK_PARALLEL", unset = "")), "1")) && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function") && (resolve_packera_workers(3L, 3L) >= 2L) && identical(export_spatial_rf_figures, .S05_ORIG_FIG_A) && identical(export_phenological_latitudinal_figures, .S05_ORIG_FIG_B) && (!exists("render_step05b_hopkins_phenology_png", mode = "function") || !isTRUE(attr(render_step05b_hopkins_phenology_png, "is_mock")))
+    can_par_f <- (sink.number() == 0L || identical(trimws(Sys.getenv("PLANTMATICS_ALLOW_SINK_PARALLEL", unset = "")), "1")) && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function") && (resolve_plantmatics_workers(3L, 3L) >= 2L) && identical(export_spatial_rf_figures, .S05_ORIG_FIG_A) && identical(export_phenological_latitudinal_figures, .S05_ORIG_FIG_B) && (!exists("render_step05b_hopkins_phenology_png", mode = "function") || !isTRUE(attr(render_step05b_hopkins_phenology_png, "is_mock")))
     if (can_par_f) {
       if (exists(".ensure_step05_fig_modules", mode = "function")) .ensure_step05_fig_modules()
       has_05d <- exists("render_step05d_substrate_niche_png", mode = "function") && exists("render_step05a_ecological_niche_png", mode = "function") && ("render_fig05d" %in% names(formals(render_step05a_ecological_niche_png)))
@@ -481,7 +481,7 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
         } else if (fi == 2L) export_phenological_latitudinal_figures(pheno_plot_df, pheno_res$baseline, opts$pheno_plot, pheno_summary = pheno_res$summary, bimod_info = pheno_res$allochronic_bimodality)
         else tryCatch(render_step05d_substrate_niche_png(df = geo_vdf, figures_dir = dirname(out_png_a)), error = function(e) warning("fig05d render note: ", e$message))
       }
-      packera_mclapply(seq_len(n_fj), run_fj, mc.cores = resolve_packera_workers(3L, n_fj))
+      plantmatics_par_lapply(seq_len(n_fj), run_fj, mc.cores = resolve_plantmatics_workers(3L, n_fj))
     } else {
       export_phenological_latitudinal_figures(pheno_plot_df, pheno_res$baseline, opts$pheno_plot, pheno_summary = pheno_res$summary, bimod_info = pheno_res$allochronic_bimodality)
       export_spatial_rf_figures(geo_vdf, srf, niche, opts$output_plot, pheno_res = pheno_res)

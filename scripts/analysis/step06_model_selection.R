@@ -128,7 +128,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   geno_p <- file.path(lea_dir, "dos.geno"); G_int <- matrix(9L, nrow = ncol(X), ncol = nrow(X))
   Xt <- t(X); fin <- is.finite(Xt); G_int[fin] <- as.integer(pmin(2L, pmax(0L, round(2.0 * Xt[fin]))))
   writeLines(apply(G_int, 1L, paste0, collapse = ""), geno_p)
-  n_cpu <- if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers() else 1L
+  n_cpu <- if (exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers() else 1L
   tryCatch({
     set.seed(as.integer(seed))
     proj <- LEA::snmf(geno_p, K = k_grid, entropy = TRUE, repetitions = 3L, project = "new", CPU = n_cpu)
@@ -174,8 +174,8 @@ select_admixture_k_cross_entropy <- function(dos_mat, d_mat = NULL, k_max = 8L, 
       w_m <- w_vec[((m_idx - 1L) %/% n) + 1L]; sw <- sum(w_m); if (!is.finite(sw) || sw <= 0.0) { w_m[] <- 1.0; sw <- length(w_m) }
       c(-sum(w_m * (x_obs * log(P_hat) + (1.0 - x_obs) * log(1.0 - P_hat))) / sw, sqrt(sum(w_m * (x_obs - P_hat)^2) / sw))
     }
-    nw <- if ((n * m) > 1000L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, nrow(kf_grid)) else 1L
-    kf_res <- if (nw > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(seq_len(nrow(kf_grid)), eval_kf, mc.cores = nw) else lapply(seq_len(nrow(kf_grid)), eval_kf)
+    nw <- if ((n * m) > 1000L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, nrow(kf_grid)) else 1L
+    kf_res <- if (nw > 1L && exists("plantmatics_par_lapply", mode = "function")) plantmatics_par_lapply(seq_len(nrow(kf_grid)), eval_kf, mc.cores = nw) else lapply(seq_len(nrow(kf_grid)), eval_kf)
     ce_all <- vapply(kf_res, `[`, numeric(1L), 1L); rmse_all <- vapply(kf_res, `[`, numeric(1L), 2L)
     ce_means <- vapply(k_grid, function(kv) { v <- ce_all[kf_grid$kv == kv]; if (any(is.finite(v))) mean(v[is.finite(v)]) else NA_real_ }, numeric(1L))
     ce_ses <- vapply(k_grid, function(kv) { v <- ce_all[kf_grid$kv == kv]; v <- v[is.finite(v)]; if (length(v) >= 2L) stats::sd(v) / sqrt(length(v)) else 0.0 }, numeric(1L))
@@ -260,19 +260,19 @@ estimate_ledoit_wolf_lambda <- function(X_centered) {
     pr <- tryCatch({
       pd <- phangorn::phyDat(dna_mat, type = "DNA"); f0 <- phangorn::pml(tr_sub, data = pd, k = 4L); ctrl <- phangorn::pml.control(trace = 0)
       m_fn <- function(mi) if (mi == 1L) phangorn::optim.pml(f0, model = "JC", rearrangement = "none", control = ctrl) else if (mi == 2L) phangorn::optim.pml(f0, model = "K80", rearrangement = "none", control = ctrl) else if (mi == 3L) phangorn::optim.pml(f0, model = "HKY", rearrangement = "none", control = ctrl) else phangorn::optim.pml(f0, model = "GTR", optGamma = TRUE, rearrangement = "none", control = ctrl)
-      nw_m4 <- if (identical(.Platform$OS.type, "unix") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(4L, 4L) else 1L
-      fits <- stats::setNames(if (nw_m4 > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(1:4, m_fn, mc.cores = nw_m4) else lapply(1:4, m_fn), c("JC", "K80", "HKY", "GTR+G"))
+      nw_m4 <- if (identical(.Platform$OS.type, "unix") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(4L, 4L) else 1L
+      fits <- stats::setNames(if (nw_m4 > 1L && exists("plantmatics_par_lapply", mode = "function")) plantmatics_par_lapply(1:4, m_fn, mc.cores = nw_m4) else lapply(1:4, m_fn), c("JC", "K80", "HKY", "GTR+G"))
       bics <- vapply(fits, function(f) { ll <- stats::logLik(f); dk <- attr(ll, "df"); if (is.null(dk)) dk <- f$df; -2 * as.numeric(ll) + as.numeric(dk) * log(max(1, ncol(dna_mat))) }, numeric(1L))
       bs_env <- suppressWarnings(as.integer(Sys.getenv("PLANTMATICS_COALESCENT_BOOT_CAP", unset = "")))
       n_bs <- if (is.finite(bs_env) && bs_env >= 10L) min(100L, as.integer(bs_env)) else 100L
       bm <- names(which.min(bics)); w0 <- as.numeric(attr(pd, "weight")); wm <- stats::rmultinom(n_bs, sum(w0), w0 / sum(w0)); nt <- length(tr_sub$tip.label)
-      nw_bs <- if (identical(.Platform$OS.type, "unix") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, n_bs) else 1L
+      nw_bs <- if (identical(.Platform$OS.type, "unix") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, n_bs) else 1L
       eb <- function(b) {
         db <- pd; attr(db, "weight") <- as.numeric(wm[, b])
         tb <- if (nt >= 4L) suppressWarnings(tryCatch(phangorn::optim.pml(stats::update(fits[[bm]], data = db), optNni = TRUE, control = ctrl)$tree, error = function(e) NULL)) else NULL
         if (inherits(tb, "phylo")) tb else suppressWarnings(tryCatch(ape::njs(phangorn::dist.ml(db)), error = function(e) NULL))
       }
-      bs <- if (nw_bs > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(seq_len(n_bs), eb, mc.cores = nw_bs) else lapply(seq_len(n_bs), eb)
+      bs <- if (nw_bs > 1L && exists("plantmatics_par_lapply", mode = "function")) plantmatics_par_lapply(seq_len(n_bs), eb, mc.cores = nw_bs) else lapply(seq_len(n_bs), eb)
       bs_ok <- Filter(function(x) inherits(x, "phylo"), bs)
       list(model = bm, boot = if (length(bs_ok) >= 10L) round(mean(as.numeric(ape::prop.clades(tr_sub, lapply(bs_ok, ape::unroot))), na.rm = TRUE), 2) else NA_real_)
     }, error = function(e) NULL)

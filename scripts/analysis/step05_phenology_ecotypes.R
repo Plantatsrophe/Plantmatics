@@ -456,7 +456,7 @@ compute_isolation_by_environment <- function(df, edaph_vars = character(0), clim
     Z_cond <- if (!is.null(Z_sp) && (ncol(mem_s) + ncol(Z_sp)) <= (ns - ncol(X_env) - 4L)) cbind(mem_s, Z_sp) else mem_s
     r2_all <- adj_r2(cbind(X_ed_s, X_cl_s, Z_cond)); pure_ed <- max(0.0, r2_all - adj_r2(cbind(X_cl_s, Z_cond)))
     pure_cl <- max(0.0, r2_all - adj_r2(cbind(X_ed_s, Z_cond))); pure_sp <- max(0.0, r2_all - adj_r2(cbind(X_ed_s, X_cl_s, Z_sp)))
-    nw_ibe <- if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L) else 1L
+    nw_ibe <- if (exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L) else 1L
     f_obs <- NA_real_; p_perm <- NA_real_
     if (requireNamespace("vegan", quietly = TRUE) && ncol(X_env) >= 1L && (ns - ncol(X_env) - ncol(Z_cond)) >= 4L) {
       rr <- local({
@@ -476,7 +476,7 @@ compute_isolation_by_environment <- function(df, edaph_vars = character(0), clim
       df1 <- max(1L, q1$rank - q0$rank); df2 <- max(1L, ns - q1$rank); f_obs <- ((rss0 - rss1) / df1) / max(rss1 / df2, 1e-8)
       Y_r0 <- qr.resid(q0, Y); perms_i <- replicate(n_perm, sample.int(ns), simplify = FALSE)
       ev_p <- function(b) { Yp <- Y_r0[perms_i[[b]], , drop = FALSE]; ((sum(qr.resid(q0, Yp)^2) - sum(qr.resid(q1, Yp)^2)) / df1) / max(sum(qr.resid(q1, Yp)^2) / df2, 1e-8) }
-      f_null <- if (n_perm >= 99L && nw_ibe > 1L && exists("packera_mclapply", mode = "function")) unlist(packera_mclapply(seq_len(n_perm), ev_p, mc.cores = min(nw_ibe, n_perm)), use.names = FALSE) else vapply(seq_len(n_perm), ev_p, numeric(1))
+      f_null <- if (n_perm >= 99L && nw_ibe > 1L && exists("plantmatics_par_lapply", mode = "function")) unlist(plantmatics_par_lapply(seq_len(n_perm), ev_p, mc.cores = min(nw_ibe, n_perm)), use.names = FALSE) else vapply(seq_len(n_perm), ev_p, numeric(1))
       p_perm <- (sum(f_null >= f_obs) + 1.0) / (n_perm + 1.0)
     }
     inf_lbl <- if (is.finite(p_perm) && p_perm < 0.01 && (pure_ed + pure_cl) >= 0.05) "Significant Isolation by Environment (Adaptive Divergence Candidate)"

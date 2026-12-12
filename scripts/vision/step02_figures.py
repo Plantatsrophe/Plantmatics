@@ -129,7 +129,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.threads is not None and int(args.threads) >= 1:
         os.environ["PLANTMATICS_MAX_WORKERS"] = str(int(args.threads))
-        os.environ["PACKERA_MAX_WORKERS"] = str(int(args.threads))
         for _bk in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS"):
             os.environ.setdefault(_bk, "1")
 

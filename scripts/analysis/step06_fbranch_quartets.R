@@ -116,8 +116,8 @@ compute_tree_guided_fbranch <- function(pass_df, dos_mat, raw_genomics_dir, back
       polarization_source = pol_src, stringsAsFactors = FALSE
     )
   }
-  nw_fb <- if (length(trio_list) >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(trio_list)) else 1L
-  fb_rows <- Filter(Negate(is.null), if (nw_fb > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(trio_list, eval_trio, mc.cores = nw_fb) else lapply(trio_list, eval_trio))
+  nw_fb <- if (length(trio_list) >= 2L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(trio_list)) else 1L
+  fb_rows <- Filter(Negate(is.null), if (nw_fb > 1L && exists("plantmatics_par_lapply", mode = "function")) plantmatics_par_lapply(trio_list, eval_trio, mc.cores = nw_fb) else lapply(trio_list, eval_trio))
 
   fbranch_df <- if (length(fb_rows) > 0L) do.call(rbind, fb_rows) else data.frame(
     recipient_taxon = character(0), donor_taxon = character(0), sister_p1 = character(0),
@@ -226,8 +226,8 @@ compute_quartet_concordance_snps2cf <- function(pass_df, dos_mat, max_quartets =
       n_inform_loci = round(n_inf, 2), snaq_gamma_minor = gamma_minor, g_test_p = g_test_p, delta_aicc_reticulation = round(delta_aicc_ret, 4), stringsAsFactors = FALSE
     ))
   }
-  nw_q <- if (length(q_specs) >= 4L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(q_specs)) else 1L
-  q_res <- if (nw_q > 1L) packera_mclapply(q_specs, eval_quartet, mc.cores = nw_q) else lapply(q_specs, eval_quartet)
+  nw_q <- if (length(q_specs) >= 4L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(q_specs)) else 1L
+  q_res <- if (nw_q > 1L) plantmatics_par_lapply(q_specs, eval_quartet, mc.cores = nw_q) else lapply(q_specs, eval_quartet)
   gamma_by_taxon <- stats::setNames(numeric(length(uniq_taxa)), uniq_taxa)
   rows <- lapply(q_res, function(qr) if (is.null(qr)) NULL else { for (tx_q in qr$t4) gamma_by_taxon[tx_q] <<- max(gamma_by_taxon[tx_q], qr$gm); qr$row })
 

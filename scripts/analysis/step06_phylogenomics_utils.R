@@ -82,8 +82,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       }
       list(i = i, js = js, ns = as.integer(ns), d = dv)
     }
-    i_seq <- seq_len(n - 1L); nw_d <- if (n >= 64L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(i_seq)) else 1L
-    for (rr in (if (nw_d > 1L) packera_mclapply(i_seq, eval_row_i, mc.cores = nw_d, mc.preschedule = FALSE) else lapply(i_seq, eval_row_i))) {
+    i_seq <- seq_len(n - 1L); nw_d <- if (n >= 64L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(i_seq)) else 1L
+    for (rr in (if (nw_d > 1L) plantmatics_par_lapply(i_seq, eval_row_i, mc.cores = nw_d, mc.preschedule = FALSE) else lapply(i_seq, eval_row_i))) {
       n_shared_mat[rr$i, rr$js] <- rr$ns; n_shared_mat[rr$js, rr$i] <- rr$ns; d_mat[rr$i, rr$js] <- rr$d; d_mat[rr$js, rr$i] <- rr$d
     }
   }
@@ -280,7 +280,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 .compute_posthoc_congruence <- function(pass_df, d_geno_mat, pco_coords, db_path, run_id, demo) {
   congr_rows <- list()
-  nw_base <- if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L) else 1L
+  nw_base <- if (exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L) else 1L
   g_vars <- c("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "PLANTMATICS_IN_FORK_WORKER")
   old_ev <- Sys.getenv(g_vars, unset = NA_character_)
   Sys.setenv(OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1", MKL_NUM_THREADS = "1", VECLIB_MAXIMUM_THREADS = "1", PLANTMATICS_IN_FORK_WORKER = "1")

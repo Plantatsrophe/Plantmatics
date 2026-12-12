@@ -191,7 +191,7 @@ def run_orphan_and_swarm_discovery(
     quar_df.to_csv(q_csv, index=False)
     ref_df.to_csv(r_csv, index=False)
 
-    env = {**os.environ, **NATIVE_PIN_ENV, "PLANTMATICS_MAX_WORKERS": str(eff_threads), "PACKERA_MAX_WORKERS": str(eff_threads)}
+    env = {**os.environ, **NATIVE_PIN_ENV, "PLANTMATICS_MAX_WORKERS": str(eff_threads)}
     cmd = _build_r_exec_cmd(
         ws,
         ws / "scripts" / "analysis" / "step07_orphan_swarm_discovery.R",

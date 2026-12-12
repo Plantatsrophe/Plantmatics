@@ -117,7 +117,6 @@ def execute_flattened_wave_b2(
             "PLANTMATICS_NO_LATEST_SYMLINK": "1",
             "PLANTMATICS_OUTER_STAGE_JOBS": str(n_conc),
             "PLANTMATICS_MAX_WORKERS": str(t_sub),
-            "PACKERA_MAX_WORKERS": str(t_sub),
             "OMP_NUM_THREADS": "1",
             "OPENBLAS_NUM_THREADS": "1",
             "MKL_NUM_THREADS": "1",

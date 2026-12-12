@@ -50,11 +50,11 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   old_s2 <- tryCatch(suppressMessages(sf::sf_use_s2(FALSE)), error = function(e) NULL)
   on.exit(if (!is.null(old_s2)) tryCatch(suppressMessages(sf::sf_use_s2(old_s2)), error = function(e) NULL), add = TRUE)
   paths <- .na_basemap_disk_paths()
-  demo_raw <- if (exists("env_plantmatics_or_packera", mode = "function")) {
-    env_plantmatics_or_packera("PLANTMATICS_DEMO_MODE", "PACKERA_DEMO_MODE")
+  demo_raw <- if (exists("env_plantmatics_get", mode = "function")) {
+    env_plantmatics_get("PLANTMATICS_DEMO_MODE")
   } else {
     v_pm <- Sys.getenv("PLANTMATICS_DEMO_MODE", unset = "")
-    if (nzchar(v_pm)) v_pm else Sys.getenv("PACKERA_DEMO_MODE", unset = "")
+    if (nzchar(v_pm)) v_pm else Sys.getenv("PLANTMATICS_DEMO_MODE", unset = "")
   }
   is_demo <- identical(trimws(demo_raw), "1")
   crop_bb <- c(xmin = -170, ymin = 14, xmax = -50, ymax = 75)
@@ -156,7 +156,7 @@ resolve_map_framing_ll <- function(lon_vec, lat_vec, geographic_scope = "auto", 
   lon_all <- if (any(ok)) lon[ok] else c(-96.0, -75.0)
   lat_all <- if (any(ok)) lat[ok] else c(30.0, 44.0)
   scope_s <- tolower(trimws(as.character(geographic_scope)[1L]))
-  env_scope <- tolower(trimws(env_plantmatics_or_packera("PLANTMATICS_GEOGRAPHIC_SCOPE", "GEOGRAPHIC_SCOPE")))
+  env_scope <- tolower(trimws(env_plantmatics_get("PLANTMATICS_GEOGRAPHIC_SCOPE", "GEOGRAPHIC_SCOPE")))
   if (scope_s == "auto" && nzchar(env_scope)) scope_s <- env_scope
 
   east_mask <- lon_all >= -103.5 & lat_all <= 54.5

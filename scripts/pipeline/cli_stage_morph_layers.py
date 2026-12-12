@@ -226,9 +226,9 @@ def _maybe_ensure_environmental_layers(
         getattr(args, "demo", False)
         or getattr(args, "skip_env_download", False)
         or os.environ.get("PLANTMATICS_DEMO_MODE") == "1"
-        or os.environ.get("PACKERA_DEMO_MODE") == "1"
+        or os.environ.get("PLANTMATICS_DEMO_MODE") == "1"
         or os.environ.get("PLANTMATICS_SKIP_ENV_DOWNLOAD") == "1"
-        or os.environ.get("PACKERA_SKIP_ENV_DOWNLOAD") == "1"
+        or os.environ.get("PLANTMATICS_SKIP_ENV_DOWNLOAD") == "1"
         or "PYTEST_CURRENT_TEST" in os.environ
         or getattr(_subprocess.run, "__module__", "") != "subprocess"
     ):
@@ -257,7 +257,7 @@ def _maybe_ensure_environmental_layers(
             skip_nwi_network=bool(
                 getattr(args, "skip_nwi_network", False)
                 or os.environ.get("PLANTMATICS_SKIP_NWI_NETWORK") == "1"
-                or os.environ.get("PACKERA_SKIP_NWI_NETWORK") == "1"
+                or os.environ.get("PLANTMATICS_SKIP_NWI_NETWORK") == "1"
             ),
             force=bool(getattr(args, "force_env_download", False)),
             **geo_kw,
@@ -275,9 +275,9 @@ def _maybe_ensure_cytology_records(args: argparse.Namespace) -> None:
         getattr(args, "demo", False)
         or getattr(args, "skip_cytology_download", False)
         or os.environ.get("PLANTMATICS_DEMO_MODE") == "1"
-        or os.environ.get("PACKERA_DEMO_MODE") == "1"
+        or os.environ.get("PLANTMATICS_DEMO_MODE") == "1"
         or os.environ.get("PLANTMATICS_SKIP_CYTOLOGY_DOWNLOAD") == "1"
-        or os.environ.get("PACKERA_SKIP_CYTOLOGY_DOWNLOAD") == "1"
+        or os.environ.get("PLANTMATICS_SKIP_CYTOLOGY_DOWNLOAD") == "1"
         or "PYTEST_CURRENT_TEST" in os.environ
         or getattr(_subprocess.run, "__module__", "") != "subprocess"
     ):
@@ -288,7 +288,7 @@ def _maybe_ensure_cytology_records(args: argparse.Namespace) -> None:
     try:
         cyto_dir = Path(
             os.environ.get("PLANTMATICS_CYTOLOGY_DIR")
-            or os.environ.get("PACKERA_CYTOLOGY_DIR")
+            or os.environ.get("PLANTMATICS_CYTOLOGY_DIR")
             or (_proj_root / "data" / "cytology")
         )
         eff_w, sub_env = _resolve_stage_workers(args)
@@ -320,9 +320,9 @@ def _maybe_ensure_taxonomic_backbone(args: argparse.Namespace) -> None:
         getattr(args, "demo", False)
         or getattr(args, "skip_backbone_download", False)
         or os.environ.get("PLANTMATICS_DEMO_MODE") == "1"
-        or os.environ.get("PACKERA_DEMO_MODE") == "1"
+        or os.environ.get("PLANTMATICS_DEMO_MODE") == "1"
         or os.environ.get("PLANTMATICS_SKIP_BACKBONE_DOWNLOAD") == "1"
-        or os.environ.get("PACKERA_SKIP_BACKBONE_DOWNLOAD") == "1"
+        or os.environ.get("PLANTMATICS_SKIP_BACKBONE_DOWNLOAD") == "1"
         or "PYTEST_CURRENT_TEST" in os.environ
         or getattr(_subprocess.run, "__module__", "") != "subprocess"
     ):
@@ -333,7 +333,7 @@ def _maybe_ensure_taxonomic_backbone(args: argparse.Namespace) -> None:
     try:
         tax_dir = Path(
             os.environ.get("PLANTMATICS_TAXONOMY_DIR")
-            or os.environ.get("PACKERA_TAXONOMY_DIR")
+            or os.environ.get("PLANTMATICS_TAXONOMY_DIR")
             or (_proj_root / "data" / "taxonomy")
         )
         eff_w, sub_env = _resolve_stage_workers(args)
@@ -378,7 +378,7 @@ def run_download_env(args: argparse.Namespace, cfg: Optional[PipelineConfig] = N
         demo=bool(getattr(args, "demo", False)),
         max_workers=eff_w,
     )
-    if not getattr(args, "demo", False) and os.environ.get("PLANTMATICS_DEMO_MODE") != "1" and os.environ.get("PACKERA_DEMO_MODE") != "1":
+    if not getattr(args, "demo", False) and os.environ.get("PLANTMATICS_DEMO_MODE") != "1" and os.environ.get("PLANTMATICS_DEMO_MODE") != "1":
         try:
             from scripts.data_prep.download_geochem_wetland_layers import download_geochem_wetland_layers
             geo_kw = {"max_workers": eff_w} if "max_workers" in inspect.signature(download_geochem_wetland_layers).parameters else {}

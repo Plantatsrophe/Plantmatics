@@ -275,7 +275,7 @@ compute_continuous_boyce_index <- function(suitability_all, suitability_pres, n_
   w_rf <- w_use * ifelse(p_num == 1L, n_rows / (2.0 * max(sum(p_num == 1L), 1L)), n_rows / (2.0 * max(sum(p_num == 0L), 1L)))
   y_fac <- factor(ifelse(p_num == 1L, "Presence", "Background"), levels = c("Background", "Presence"))
   if (requireNamespace("ranger", quietly = TRUE) && sum(p_num == 1L) >= 2L && sum(p_num == 0L) >= 2L) {
-    rf_th <- if (!is.null(num_threads) && length(num_threads) == 1L && is.finite(num_threads)) max(1L, as.integer(num_threads)) else if (identical(Sys.getenv("PLANTMATICS_IN_FORK_WORKER", unset = ""), "1")) 1L else if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, max(2L, as.integer(ceiling(n_rows / 16L)))) else 1L
+    rf_th <- if (!is.null(num_threads) && length(num_threads) == 1L && is.finite(num_threads)) max(1L, as.integer(num_threads)) else if (identical(Sys.getenv("PLANTMATICS_IN_FORK_WORKER", unset = ""), "1")) 1L else if (exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, max(2L, as.integer(ceiling(n_rows / 16L)))) else 1L
     n_p1 <- sum(p_num == 1L); sf_b <- min(0.80, max(0.04, (2.0 * n_p1) / max(1.0, as.numeric(n_rows)))); mns_b <- max(4L, min(20L, as.integer(max(2L, n_p1 %/% 4L))))
     fit_rg <- tryCatch(ranger::ranger(y ~ ., data = data.frame(y = y_fac, X_mat, check.names = FALSE), num.trees = n_trees, probability = TRUE, min.node.size = mns_b, sample.fraction = sf_b, case.weights = w_rf, num.threads = rf_th, seed = 42), error = function(e) NULL)
     if (!is.null(fit_rg)) return(list(model = fit_rg, predict_prob = function(new_df) {
@@ -316,7 +316,7 @@ compute_continuous_boyce_index <- function(suitability_all, suitability_pres, n_
   study_ext <- terra::ext(xmin, xmax, ymin, ymax); tmpl_rast <- terra::rast(ext = study_ext, ncols = as.integer(ncols), nrows = as.integer(nrows), crs = "EPSG:4326")
   wc_lkp <- if (exists("WC_BIO_LOOKUP", inherits = TRUE)) get("WC_BIO_LOOKUP", inherits = TRUE) else .STEP05_SDM_WC_BIO_FALLBACK
 
-  nw_pr <- if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L) else 1L
+  nw_pr <- if (exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L) else 1L
   .crop_resample <- function(r_src, nm_out, scale_div = 1.0) {
     tryCatch({
       rs <- if (!isTRUE(tryCatch(terra::same.crs(r_src, tmpl_rast), error = function(e) FALSE))) {

@@ -185,11 +185,8 @@ class CrossPlatformDAGEngine:
         env["PYTHONPATH"] = f"{ws_str}{os.pathsep}{py_path}" if py_path else ws_str
         env["RUN_ID"] = self.run_id
         env["PLANTMATICS_RUN_DIR"] = str(self.run_dir)
-        env["PACKERA_RUN_DIR"] = str(self.run_dir)
         env["PLANTMATICS_DB_PATH"] = str(self.db_path)
-        env["PACKERA_DB_PATH"] = str(self.db_path)
         env["PLANTMATICS_MAX_WORKERS"] = w_eff
-        env["PACKERA_MAX_WORKERS"] = w_eff
         env["PLANTMATICS_ACTIVE_MODALITIES"] = ",".join(self.plan.active_modalities)
         env["PLANTMATICS_SPLIT_ELIGIBLE"] = "1" if self.plan.formal_species_split_eligible else "0"
         env["PLANTMATICS_BAUPLAN_ID"] = self.bauplan_id
@@ -200,14 +197,11 @@ class CrossPlatformDAGEngine:
             env.setdefault(thr_k, "1")
         if self.demo:
             env["PLANTMATICS_DEMO_MODE"] = "1"
-            env["PACKERA_DEMO_MODE"] = "1"
         if self.defer_figures:
             env["PLANTMATICS_DEFER_FIGURES"] = "1"
             env["PLANTMATICS_SKIP_FIGURES"] = "1"
-            env["PACKERA_SKIP_FIGURES"] = "1"
         if self.gpu_batch_size is not None:
             env["PLANTMATICS_GPU_BATCH_SIZE"] = str(int(self.gpu_batch_size))
-            env["PACKERA_GPU_BATCH_SIZE"] = str(int(self.gpu_batch_size))
         if warm_r_sock:
             env["PLANTMATICS_WARM_R_SOCK"] = warm_r_sock
         return env

@@ -191,7 +191,7 @@ fetch_step04_morphometrics_from_db <- function(
           if (length(ok_m) > 0L) {
             raw_s03_cols <- intersect(
               c(
-                PACKERA_DB_HARMONIC_COLS, PACKERA_DB_PC_COLS,
+                PLANTMATICS_DB_HARMONIC_COLS, PLANTMATICS_DB_PC_COLS,
                 paste0("ECT_PC", seq_len(8L)), "Cauline_PC1", "Cauline_PC2", "Cauline_PC3",
                 "Cauline_ECT_PC1", "Cauline_ECT_PC2", "aspect_ratio", "solidity", "q25_solidity",
                 "dissection_index", "dissected_leaf_fraction", "within_rosette_efa_dispersion",

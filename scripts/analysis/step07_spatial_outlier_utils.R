@@ -181,8 +181,8 @@ detect_species_adaptive_spatial_outliers <- function(
     }, character(1L))
     list(idx_tx = idx_tx, mean_km = round(mean_d, 2), nn_km = round(nn_d, 2), loc_g = loc_g, hit_idx = idx_tx[hit_j], hit_m = hit_m)
   }
-  nw_so <- if (length(valid_taxa) >= 2L && n >= 200L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(valid_taxa)) else 1L
-  so_res <- if (nw_so > 1L) packera_mclapply(valid_taxa, eval_tx_so, mc.cores = nw_so, mc.preschedule = FALSE) else lapply(valid_taxa, eval_tx_so)
+  nw_so <- if (length(valid_taxa) >= 2L && n >= 200L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(valid_taxa)) else 1L
+  so_res <- if (nw_so > 1L) plantmatics_par_lapply(valid_taxa, eval_tx_so, mc.cores = nw_so, mc.preschedule = FALSE) else lapply(valid_taxa, eval_tx_so)
   for (sr in so_res) {
     if (is.null(sr)) next
     mean_km_out[sr$idx_tx] <- sr$mean_km; nn_km_out[sr$idx_tx] <- sr$nn_km; loc_gath_out[sr$idx_tx] <- sr$loc_g

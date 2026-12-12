@@ -198,8 +198,8 @@ residualize_ontogenetic_phenophase_plasticity <- function(
     }
     NULL
   }
-  n_w_pl <- if (length(target_cols) >= 8L && nrow(df) >= 500L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(target_cols)) else 1L
-  pl_res <- if (n_w_pl > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(target_cols, resid_one_col, mc.cores = n_w_pl, mc.preschedule = FALSE) else lapply(target_cols, resid_one_col)
+  n_w_pl <- if (length(target_cols) >= 8L && nrow(df) >= 500L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(target_cols)) else 1L
+  pl_res <- if (n_w_pl > 1L && exists("plantmatics_par_lapply", mode = "function")) plantmatics_par_lapply(target_cols, resid_one_col, mc.cores = n_w_pl, mc.preschedule = FALSE) else lapply(target_cols, resid_one_col)
   for (pr in pl_res) if (!is.null(pr)) df[[pr$col]][pr$idx] <- pr$vals
   df
 }

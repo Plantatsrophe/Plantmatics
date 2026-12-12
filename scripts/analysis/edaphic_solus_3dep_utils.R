@@ -77,9 +77,9 @@ extract_polaris_and_solus_predictors <- function(coords_df, env_dir = "data/envi
         pts_w <- terra::vect(data.frame(longitude = lon_c, latitude = lat_c), geom = c("longitude", "latitude"), crs = "EPSG:4326")
         r <- terra::rast(rp); as.numeric(terra::extract(r, .project_vect_to_rast(pts_w, r))[[2L]])
       }, error = function(e) rep(NA_real_, length(c_idx)))
-      nw_s <- if (length(u_paths) >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(u_paths)) else 1L
+      nw_s <- if (length(u_paths) >= 2L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(u_paths)) else 1L
       if (nw_s > 1L) gc(FALSE)
-      ext_vals <- if (nw_s > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(u_paths, ext_worker, mc.cores = nw_s, mc.preschedule = FALSE) else lapply(u_paths, ext_worker)
+      ext_vals <- if (nw_s > 1L && exists("plantmatics_par_lapply", mode = "function")) plantmatics_par_lapply(u_paths, ext_worker, mc.cores = nw_s, mc.preschedule = FALSE) else lapply(u_paths, ext_worker)
       ext_map <- stats::setNames(ext_vals, u_paths)
       comb_0_15 <- function(ps, tf = identity) {
         if (length(ps) == 0L) return(rep(NA_real_, length(c_idx)))
@@ -206,10 +206,10 @@ extract_micro_topography_3dep <- function(coords_df, env_dir = "data/environment
         tmap <- stats::setNames(dem_files[is_grid], stems[is_grid])
         pt_t <- sprintf("%s%02d%s%03d", ifelse(floor(lat_v[v_idx]) >= 0, "N", "S"), abs(as.integer(floor(lat_v[v_idx]))), ifelse(floor(lon_v[v_idx]) >= 0, "E", "W"), abs(as.integer(floor(lon_v[v_idx]))))
         matched <- intersect(unique(pt_t), names(tmap))
-        nw <- if (length(matched) >= 2L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(matched)) else 1L
+        nw <- if (length(matched) >= 2L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(matched)) else 1L
         run_tid <- function(tid) { rs_t <- v_idx[pt_t == tid]; .extract_dem_tile_metrics(tryCatch(terra::rast(tmap[[tid]]), error = function(e) NULL), coords_xy[rs_t, , drop = FALSE], rs_t) }
         if (nw > 1L) gc(FALSE)
-        for (to in (if (nw > 1L) packera_mclapply(matched, run_tid, mc.cores = nw) else lapply(matched, run_tid))) apply_tile(to)
+        for (to in (if (nw > 1L) plantmatics_par_lapply(matched, run_tid, mc.cores = nw) else lapply(matched, run_tid))) apply_tile(to)
       }
       rem_idx <- v_idx[is.na(df$topo_tpi_30m[v_idx])]
       for (od_p in c(dem_files[!is_grid], dem_files[is_grid])) {

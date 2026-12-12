@@ -245,9 +245,9 @@ if (!exists(".sort_numbered_pc_cols", mode = "function")) {
   cohort_species <- sort(unique(trimws(as.character(sp_all_vec))[!is.na(sp_all_vec) & grepl("^Packera[[:space:]]+[a-z][a-z-]+$", trimws(as.character(sp_all_vec)))]))
   can_evaluate_hybrids <- !is_intra && (length(cohort_species) >= 2L)
   has_any_geo <- any(nzchar(state_vec_geo)) || any(is.finite(lat_vec_geo) & is.finite(lon_vec_geo))
-  use_ext_db <- nzchar(Sys.getenv("RUN_ID", unset = "")) || nzchar(env_plantmatics_or_packera("PLANTMATICS_DB_PATH", "PACKERA_DB_PATH")) || has_any_geo
+  use_ext_db <- nzchar(Sys.getenv("RUN_ID", unset = "")) || nzchar(env_plantmatics_get("PLANTMATICS_DB_PATH")) || has_any_geo
   usda_states_by_tx <- list(); usda_counties_by_tx <- list(); usda_state_county_counts_by_tx <- list(); db_syntopy_rows <- NULL
-  if (use_ext_db && trimws(env_plantmatics_or_packera("PLANTMATICS_DEMO_MODE", "PACKERA_DEMO_MODE")) != "1" && exists("connect_packera_db", mode = "function") && requireNamespace("DBI", quietly = TRUE)) {
+  if (use_ext_db && trimws(env_plantmatics_get("PLANTMATICS_DEMO_MODE")) != "1" && exists("connect_packera_db", mode = "function") && requireNamespace("DBI", quietly = TRUE)) {
     tryCatch({
       c_geo <- connect_packera_db(read_only = TRUE, demo = FALSE)
       on.exit(tryCatch(if (!is.null(c_geo) && DBI::dbIsValid(c_geo)) DBI::dbDisconnect(c_geo), error = function(e) NULL), add = TRUE)
@@ -282,7 +282,7 @@ if (!exists(".sort_numbered_pc_cols", mode = "function")) {
           for (txn in unique(ns_tx[ok_ns])) usda_states_by_tx[[txn]] <- unique(c(usda_states_by_tx[[txn]], ns_st[ok_ns & ns_tx == txn]))
         }
       }
-      if ((can_evaluate_hybrids || is_intra) && (nzchar(Sys.getenv("RUN_ID", unset = "")) || nzchar(env_plantmatics_or_packera("PLANTMATICS_DB_PATH", "PACKERA_DB_PATH"))) && DBI::dbExistsTable(c_geo, "vouchers")) {
+      if ((can_evaluate_hybrids || is_intra) && (nzchar(Sys.getenv("RUN_ID", unset = "")) || nzchar(env_plantmatics_get("PLANTMATICS_DB_PATH"))) && DBI::dbExistsTable(c_geo, "vouchers")) {
         vf <- tryCatch(DBI::dbListFields(c_geo, "vouchers"), error = function(e) character(0))
         q_syn <- paste(paste0("SELECT v.catalogNumber, ", if ("species_standardized" %in% vf) "v.species_standardized, " else "", if ("recordedBy" %in% vf) "v.recordedBy, " else "",
           "v.scientificName, v.species_raw, v.determiner_tier, v.stateProvince, v.county, v.decimalLatitude, v.decimalLongitude", if ("is_centroid_or_inst_coord" %in% vf) ", v.is_centroid_or_inst_coord" else "", " FROM vouchers v"),
@@ -396,8 +396,8 @@ if (!exists(".sort_numbered_pc_cols", mode = "function")) {
     gk_r <- paste(state_vec_geo, lat_vec_geo, lon_vec_geo, sep = "|"); u_sel <- which(!duplicated(gk_r)); inv_u <- match(gk_r, gk_r[u_sel])
     st_u <- state_vec_geo[u_sel]; la_u <- lat_vec_geo[u_sel]; lo_u <- lon_vec_geo[u_sel]; is_in_b <- isTRUE(is_intra)
     ev_g <- function(tx) .eval_tx_geo_vec(tx, st_u, la_u, lo_u, active_taxa, anch_states_by_tx, usda_states_by_tx, anch_coords_by_tx, has_ext_geo_ref, is_in_b)
-    nw_g <- if (n >= 250L && ng_tx >= 4L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, ng_tx) else 1L
-    g_res <- if (nw_g > 1L) packera_mclapply(geo_taxa, ev_g, mc.cores = nw_g) else lapply(geo_taxa, ev_g)
+    nw_g <- if (n >= 250L && ng_tx >= 4L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, ng_tx) else 1L
+    g_res <- if (nw_g > 1L) plantmatics_par_lapply(geo_taxa, ev_g, mc.cores = nw_g) else lapply(geo_taxa, ev_g)
     for (gj in seq_len(ng_tx)) { geo_plaus_mat[, gj] <- g_res[[gj]]$pl[inv_u]; geo_weight_mat[, gj] <- g_res[[gj]]$wt[inv_u]; geo_dist_km_mat[, gj] <- g_res[[gj]]$dk[inv_u] }
   }
   list(active_taxa = active_taxa, cohort_species = cohort_species, can_evaluate_hybrids = can_evaluate_hybrids, is_cent_geo = is_cent_geo,

@@ -176,7 +176,7 @@ def resolve_cpu_threads(
 ) -> Optional[int]:
     """
     Resolve CPU worker thread count via priority chain:
-    CLI (--threads / -j) -> ENV (PLANTMATICS_MAX_WORKERS / PACKERA_MAX_WORKERS) -> config.yaml (compute.threads) -> default.
+    CLI (--threads / -j) -> ENV (PLANTMATICS_MAX_WORKERS / PLANTMATICS_MAX_WORKERS) -> config.yaml (compute.threads) -> default.
     """
     if cli_val is not None:
         try:
@@ -187,7 +187,7 @@ def resolve_cpu_threads(
             pass
     env_val = (
         os.environ.get("PLANTMATICS_MAX_WORKERS", "").strip()
-        or os.environ.get("PACKERA_MAX_WORKERS", "").strip()
+        or os.environ.get("PLANTMATICS_MAX_WORKERS", "").strip()
     )
     if env_val:
         try:
@@ -213,7 +213,7 @@ def resolve_max_workers(
         return 1
     env_val = (
         os.environ.get("PLANTMATICS_MAX_WORKERS", "").strip()
-        or os.environ.get("PACKERA_MAX_WORKERS", "").strip()
+        or os.environ.get("PLANTMATICS_MAX_WORKERS", "").strip()
     )
     resolved: Optional[int] = None
     if env_val:
@@ -243,7 +243,7 @@ def resolve_gpu_batch_size(
 ) -> int:
     """
     Resolve GPU/inference batch size via priority chain:
-    CLI (--gpu-batch-size / --batch-size) -> ENV (PLANTMATICS_GPU_BATCH_SIZE / PACKERA_GPU_BATCH_SIZE) ->
+    CLI (--gpu-batch-size / --batch-size) -> ENV (PLANTMATICS_GPU_BATCH_SIZE / PLANTMATICS_GPU_BATCH_SIZE) ->
     config.yaml (compute.gpu_batch_size) -> stage-optimal default.
     """
     if cli_val is not None:
@@ -255,7 +255,7 @@ def resolve_gpu_batch_size(
             pass
     env_val = (
         os.environ.get("PLANTMATICS_GPU_BATCH_SIZE", "").strip()
-        or os.environ.get("PACKERA_GPU_BATCH_SIZE", "").strip()
+        or os.environ.get("PLANTMATICS_GPU_BATCH_SIZE", "").strip()
     )
     if env_val:
         try:
@@ -337,7 +337,7 @@ def resolve_target_genus(
         cfg=cfg,
         attr_name="target_genus",
         default="Packera",
-        fallback_env_key="PACKERA_TARGET_GENUS",
+        fallback_env_key="PLANTMATICS_TARGET_GENUS",
     )
 
 
@@ -352,7 +352,7 @@ def resolve_target_family(
         cfg=cfg,
         attr_name="target_family",
         default="Asteraceae",
-        fallback_env_key="PACKERA_TARGET_FAMILY",
+        fallback_env_key="PLANTMATICS_TARGET_FAMILY",
     )
 
 

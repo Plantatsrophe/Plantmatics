@@ -4,8 +4,8 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 if (!exists(".__PLANTMATICS_TAXON_COMPLEX_LOADED__", inherits = FALSE) ||
     !exists("run_step07_complex_discovery", mode = "function")) {
-  if (exists("packera_source_once", mode = "function")) {
-    packera_source_once("scripts/analysis/step07_complex_affinity_utils.R", "compute_pairwise_morph_affinity")
+  if (exists("plantmatics_source_once", mode = "function")) {
+    plantmatics_source_once("scripts/analysis/step07_complex_affinity_utils.R", "compute_pairwise_morph_affinity")
   } else {
     for (.ca_p in c("scripts/analysis/step07_complex_affinity_utils.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step07_complex_affinity_utils.R"))) {
       if (!is.na(.ca_p) && nzchar(.ca_p) && file.exists(.ca_p)) { source(.ca_p); break }
@@ -405,8 +405,8 @@ run_step07_complex_discovery <- function(full_df, opts = list()) {
     else if (si == 3L) compute_ecological_affinity(morph_df, taxa, anc$anchor_mask)
     else if (exists("compute_genomic_complex_affinity", mode = "function")) compute_genomic_complex_affinity(morph_df, taxa, anc$anchor_mask) else list(available = FALSE, mat = NULL, n_taxa = 0L)
   }
-  nw_aff <- if (exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function") && !any(vapply(list(compute_morphometric_affinity, compute_hopkins_phenological_affinity, compute_ecological_affinity), function(fn) isTRUE(attr(fn, "is_mock")), logical(1L)))) resolve_packera_workers(4L, 4L) else 1L
-  aff_l <- if (nw_aff > 1L) packera_mclapply(1:4, run_aff, mc.cores = nw_aff) else lapply(1:4, run_aff)
+  nw_aff <- if (exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function") && !any(vapply(list(compute_morphometric_affinity, compute_hopkins_phenological_affinity, compute_ecological_affinity), function(fn) isTRUE(attr(fn, "is_mock")), logical(1L)))) resolve_plantmatics_workers(4L, 4L) else 1L
+  aff_l <- if (nw_aff > 1L) plantmatics_par_lapply(1:4, run_aff, mc.cores = nw_aff) else lapply(1:4, run_aff)
   morph_res <- aff_l[[1L]]; pheno_res <- aff_l[[2L]]; eco_res <- aff_l[[3L]]; geno_res <- aff_l[[4L]]
   specimen_subtypes <- evaluate_hierarchical_complex_delimitation(morph_df, pheno_res, eco_res, geno_res = geno_res)
   W <- compute_multimodal_complex_affinity(morph_res, eco_res, pheno_res, kappa_wts, taxa, geno_res = geno_res)
@@ -464,7 +464,7 @@ run_step07_complex_discovery <- function(full_df, opts = list()) {
   } else if (!is.null(opts$output_neighbors) && nzchar(opts$output_neighbors)) .atomic_write_complex_lines(part_res$complexes_df$species_standardized, opts$output_neighbors)
   if (!is.null(opts$output_complex_plot) && nzchar(opts$output_complex_plot)) {
     if (!exists("render_step07_complex_discovery_png", mode = "function")) {
-      if (exists("packera_source_once", mode = "function")) packera_source_once("scripts/morphometrics/pub_figures_utils.R", "render_step07_complex_discovery_png")
+      if (exists("plantmatics_source_once", mode = "function")) plantmatics_source_once("scripts/morphometrics/pub_figures_utils.R", "render_step07_complex_discovery_png")
       else if (file.exists("scripts/morphometrics/pub_figures_utils.R")) source("scripts/morphometrics/pub_figures_utils.R")
     }
     if (exists("render_step07_complex_discovery_png", mode = "function")) tryCatch(render_step07_complex_discovery_png(W = W, part_res = part_res, out_path = opts$output_complex_plot), error = function(e) warning("Step 07 complex network figure warning: ", e$message))

@@ -11,8 +11,8 @@ load_step05_macroecology_config <- function(cfg_path = "config/config.yaml") {
     min_flowering_doy = 30.0, max_flowering_doy = 220.0, min_flowering_lat = 24.0, max_flowering_lat = 55.0
   )
   if (is.null(cfg_path) || length(cfg_path) == 0L || is.na(cfg_path[1L])) return(defaults)
-  e_cfg <- if (exists("env_plantmatics_or_packera", mode = "function")) env_plantmatics_or_packera("PLANTMATICS_CONFIG_PATH", "PACKERA_CONFIG_PATH") else {
-    v <- trimws(Sys.getenv("PLANTMATICS_CONFIG_PATH", unset = "")); if (nzchar(v)) v else trimws(Sys.getenv("PACKERA_CONFIG_PATH", unset = ""))
+  e_cfg <- if (exists("env_plantmatics_get", mode = "function")) env_plantmatics_get("PLANTMATICS_CONFIG_PATH") else {
+    v <- trimws(Sys.getenv("PLANTMATICS_CONFIG_PATH", unset = "")); if (nzchar(v)) v else trimws(Sys.getenv("PLANTMATICS_CONFIG_PATH", unset = ""))
   }
   cpath <- if (nzchar(e_cfg) && file.exists(e_cfg) && identical(trimws(as.character(cfg_path[1L])), "config/config.yaml")) e_cfg else trimws(as.character(cfg_path[1L]))
   if (!nzchar(cpath) || !file.exists(cpath)) return(defaults)
@@ -177,7 +177,7 @@ fetch_step02_phenology_from_sqlite <- function(catalog_numbers = NULL, vouchers_
   if (isTRUE(demo)) return(NULL)
   sql_ok <- exists("connect_packera_db", mode = "function") && exists("db_table_exists_safe", mode = "function") &&
     ((exists("is_sqlite_active_for_inputs", mode = "function") && is_sqlite_active_for_inputs(vouchers_path, demo = FALSE)) ||
-     nzchar(Sys.getenv("PLANTMATICS_DB_PATH", "")) || nzchar(Sys.getenv("PACKERA_DB_PATH", "")) || nzchar(Sys.getenv("RUN_ID", "")))
+     nzchar(Sys.getenv("PLANTMATICS_DB_PATH", "")) || nzchar(Sys.getenv("PLANTMATICS_DB_PATH", "")) || nzchar(Sys.getenv("RUN_ID", "")))
 
   df_p <- NULL
   if (isTRUE(sql_ok)) {
@@ -312,8 +312,8 @@ summarize_weighted_circular_phenology <- function(target_flowering, active_tx, c
            raw_p = if (!is.null(pair_res$perm_p) && is.finite(pair_res$perm_p)) as.numeric(pair_res$perm_p) else NA_real_)
     }
     raw_pairs <- utils::combn(active_tx, 2L, simplify = FALSE)
-    nw_p <- if (length(raw_pairs) >= 4L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(raw_pairs)) else 1L
-    pair_recs <- Filter(Negate(is.null), if (nw_p > 1L) packera_mclapply(raw_pairs, eval_pair, mc.cores = nw_p) else lapply(raw_pairs, eval_pair))
+    nw_p <- if (length(raw_pairs) >= 4L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(raw_pairs)) else 1L
+    pair_recs <- Filter(Negate(is.null), if (nw_p > 1L) plantmatics_par_lapply(raw_pairs, eval_pair, mc.cores = nw_p) else lapply(raw_pairs, eval_pair))
   }
   if (length(pair_recs) > 0L) {
     adj_ps <- stats::p.adjust(vapply(pair_recs, function(r) r$raw_p, numeric(1)), method = "BH")

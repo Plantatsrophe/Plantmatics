@@ -57,7 +57,7 @@ suppressPackageStartupMessages({
 .source_step07_dep("scripts/analysis/step07_reports_html_utils.R", "step07_reports_html_utils.R", "generate_interactive_triage_html") # delegates render_step07_synthesis_plate_png
 
 parse_args_robust <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
-  run_dir <- env_plantmatics_or_packera("PLANTMATICS_RUN_DIR", "PACKERA_RUN_DIR")
+  run_dir <- env_plantmatics_get("PLANTMATICS_RUN_DIR")
   rp <- function(rel) if (nzchar(run_dir)) file.path(run_dir, rel) else rel
   option_list <- list(
     optparse::make_option(c("-v", "--vouchers"), type = "character", default = rp("data/tables/curated_vouchers.csv")),
@@ -116,10 +116,10 @@ apply_taxonomic_decision_matrix <- function(df, intraspecific_mode = FALSE, gmm_
   is_intra <- isTRUE(intraspecific_mode); n <- nrow(df); if (n == 0L) return(df)
 
   opts_cyto <- opts
-  if (is.null(opts_cyto$db_path)) { dbe <- env_plantmatics_or_packera("PLANTMATICS_DB_PATH", "PACKERA_DB_PATH"); if (nzchar(dbe)) opts_cyto$db_path <- dbe }
+  if (is.null(opts_cyto$db_path)) { dbe <- env_plantmatics_get("PLANTMATICS_DB_PATH"); if (nzchar(dbe)) opts_cyto$db_path <- dbe }
   if (is.null(opts_cyto$report_out) && !is.null(opts_cyto$output_report) && nzchar(opts_cyto$output_report)) opts_cyto$report_out <- opts_cyto$output_report
   cyto_dir_arg <- if (!is.null(opts_cyto$cytology_dir) && nzchar(opts_cyto$cytology_dir)) opts_cyto$cytology_dir else {
-    ce <- env_plantmatics_or_packera("PLANTMATICS_CYTOLOGY_DIR", "PACKERA_CYTOLOGY_DIR"); if (nzchar(ce)) ce else "data/cytology"
+    ce <- env_plantmatics_get("PLANTMATICS_CYTOLOGY_DIR"); if (nzchar(ce)) ce else "data/cytology"
   }
   has_prepop_cyto <- is.null(opts$cytological_records_df) && is.null(opts$taxon_cytology_summary_df) && (
     isTRUE(attr(df, "step07_cytology_executed")) ||
@@ -447,7 +447,7 @@ apply_taxonomic_decision_matrix <- function(df, intraspecific_mode = FALSE, gmm_
 main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   set.seed(42); opts <- parse_args_robust(cli_args)
   message("=== Starting Step 07 Triage Dashboard & Taxonomic Synthesis ===")
-  skip_figs <- if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else identical(trimws(env_plantmatics_or_packera("PLANTMATICS_SKIP_FIGURES", "PACKERA_SKIP_FIGURES")), "1")
+  skip_figs <- if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else identical(trimws(env_plantmatics_get("PLANTMATICS_SKIP_FIGURES")), "1")
   opts_q <- opts; defer_cplot <- !skip_figs && !is.null(opts$output_complex_plot) && nzchar(opts$output_complex_plot)
   if (defer_cplot) opts_q$output_complex_plot <- ""
   triage_df <- build_triage_queue(opts_q)

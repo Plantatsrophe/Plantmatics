@@ -2,8 +2,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # [WORKER1_MODULAR_FACADE]
 # Module: scripts/figures/theme_packera_pub.R (300-DPI PNG theme, hollow scales & ICN labels)
 
-if (!exists("env_plantmatics_or_packera", mode = "function")) {
-  env_plantmatics_or_packera <- function(p_key, k_key = NULL, unset = "") {
+if (!exists("env_plantmatics_get", mode = "function")) {
+  env_plantmatics_get <- function(p_key, k_key = NULL, unset = "") {
     if (is.null(k_key) || !nzchar(k_key)) {
       k_key <- sub("^PLANTMATICS_", "PACKERA_", p_key)
     }
@@ -29,7 +29,7 @@ normalize_png_path <- function(out_path) {
 save_packera_png_300 <- function(plot_or_fn, out_path, width = 12.5, height = 8.0, dpi = 300L, also_copy_to = NULL) {
   png_final <- normalize_png_path(out_path)
   if (!nzchar(png_final)) return(invisible(""))
-  if (if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else identical(trimws(env_plantmatics_or_packera("PLANTMATICS_SKIP_FIGURES", "PACKERA_SKIP_FIGURES")), "1")) {
+  if (if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else identical(trimws(env_plantmatics_get("PLANTMATICS_SKIP_FIGURES")), "1")) {
     return(invisible(png_final))
   }
   fdir <- dirname(png_final)

@@ -406,7 +406,7 @@ def generate_step01_cohort_audit_figure(
     vouchers_input: Union[pd.DataFrame, str, Path], output_png: Union[str, Path] = DEFAULT_FIG01_PNG, dpi: int = 300,
 ) -> Optional[Path]:
     """Render 300-DPI publication cohort biogeography, authority, ecoregion, and temporal/optical QC plate."""
-    if os.environ.get("PLANTMATICS_SKIP_FIGURES") == "1" or os.environ.get("PACKERA_SKIP_FIGURES") == "1":
+    if os.environ.get("PLANTMATICS_SKIP_FIGURES") == "1" or os.environ.get("PLANTMATICS_SKIP_FIGURES") == "1":
         return None
     df = _load_vouchers_input(vouchers_input)
     if df is None or len(df) == 0:

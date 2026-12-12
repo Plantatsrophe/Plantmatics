@@ -10,13 +10,13 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 #   open_set_novelty_p < 0.05, and sub-threshold nothotaxa) via O(N log N) FNN
 #   25-km chord adjacency unioned with shared EPA Level IV azonal substrate.
 #   Evaluates deme covariance dispersion (Sigma_deme / Sigma_parent) and sympatric
-#   two-parent 50:50 chord projection in parallel via packera_mclapply() with
+#   two-parent 50:50 chord projection in parallel via plantmatics_par_lapply() with
 #   deterministic per-deme seeds for 1-vs-N bit-exact parity.
 # Pure POSIX ERE compliant (zero Perl escapes).
 # ==============================================================================
 
 if (!exists("clean_nonempty_chr_r", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
-if (!exists("packera_mclapply", mode = "function") && file.exists("scripts/core/db_r_env_parallel.R")) source("scripts/core/db_r_env_parallel.R")
+if (!exists("plantmatics_par_lapply", mode = "function") && file.exists("scripts/core/db_r_env_parallel.R")) source("scripts/core/db_r_env_parallel.R")
 
 .os_nz <- function(x) {
   if (exists("clean_nonempty_chr_r", mode = "function")) return(clean_nonempty_chr_r(x))
@@ -274,8 +274,8 @@ discover_orphan_and_swarm_demes_r <- function(
   }
 
   n_cc <- length(cand_comps)
-  can_par <- (n_cc > 1L) && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function") && (resolve_packera_workers(n_cc, n_cc) >= 2L)
-  if (can_par) { gc(FALSE); res_l <- packera_mclapply(seq_len(n_cc), eval_one_comp, mc.cores = resolve_packera_workers(n_cc, n_cc)) }
+  can_par <- (n_cc > 1L) && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function") && (resolve_plantmatics_workers(n_cc, n_cc) >= 2L)
+  if (can_par) { gc(FALSE); res_l <- plantmatics_par_lapply(seq_len(n_cc), eval_one_comp, mc.cores = resolve_plantmatics_workers(n_cc, n_cc)) }
   else { res_l <- lapply(seq_len(n_cc), eval_one_comp) }
 
   demes_df <- do.call(rbind, lapply(res_l, `[[`, "row"))

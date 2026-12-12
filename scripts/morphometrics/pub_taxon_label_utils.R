@@ -134,7 +134,7 @@ format_predictor_labels <- function(var_vec) {
 .get_packera_synonym_map <- function() {
   cand_dbs <- character(0)
   env_db <- trimws(Sys.getenv("PLANTMATICS_DB_PATH", unset = ""))
-  if (!nzchar(env_db)) env_db <- trimws(Sys.getenv("PACKERA_DB_PATH", unset = ""))
+  if (!nzchar(env_db)) env_db <- trimws(Sys.getenv("PLANTMATICS_DB_PATH", unset = ""))
   if (nzchar(env_db) && env_db != ":memory:") cand_dbs <- c(cand_dbs, env_db)
   if (exists("resolve_plantmatics_db_path", mode = "function")) {
     rdb <- tryCatch(as.character(resolve_plantmatics_db_path()), error = function(e) "")
@@ -161,8 +161,8 @@ format_predictor_labels <- function(var_vec) {
 
   merged <- character(0)
   if (length(cand_dbs) > 0L && requireNamespace("DBI", quietly = TRUE) && requireNamespace("RSQLite", quietly = TRUE)) {
-    if (!exists("connect_packera_db", mode = "function") && exists("packera_source_once", mode = "function")) {
-      packera_source_once("scripts/core/db_utils.R", "connect_packera_db", optional = TRUE)
+    if (!exists("connect_packera_db", mode = "function") && exists("plantmatics_source_once", mode = "function")) {
+      plantmatics_source_once("scripts/core/db_utils.R", "connect_packera_db", optional = TRUE)
     }
     for (dbp in cand_dbs) {
       res <- tryCatch({
@@ -305,8 +305,8 @@ get_dynamic_packera_palette <- function(taxa_vec = NULL, preserve_order = FALSE)
   if (is.null(taxa_vec) || length(taxa_vec) == 0L) return(c("Unknown" = "#7F7F7F"))
   u_non_unk <- .order_unique_packera_taxa(taxa_vec, preserve_order = preserve_order)
   if (length(u_non_unk) == 0L) return(c("Unknown" = "#7F7F7F"))
-  pal_pool <- if (exists("PACKERA_TOL_OKABE_24")) {
-    as.character(PACKERA_TOL_OKABE_24)
+  pal_pool <- if (exists("PLANTMATICS_TOL_OKABE_24")) {
+    as.character(PLANTMATICS_TOL_OKABE_24)
   } else {
     c("#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9",
       "#332288", "#882255", "#44AA99", "#999933", "#666666", "#117733",

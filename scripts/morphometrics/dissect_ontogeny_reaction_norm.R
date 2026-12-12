@@ -304,9 +304,9 @@ fit_apply_step03_ontogenetic_reaction_norms <- function(closed_leaf_df, specimen
          ars = ars_v, midc = midc_v, H = H_sub, E = E_sub, sol = sol_u, ar = ar_u, di = di_u, mts = mts_u)
   }
 
-  n_w <- if (n_spec >= 96L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, ceiling(n_spec / 64L)) else 1L
-  if (n_w > 1L && exists("packera_mclapply", mode = "function")) {
-    ch_l <- packera_mclapply(parallel::splitIndices(n_spec, min(n_spec, n_w)), blup_chunk_fn, mc.cores = n_w)
+  n_w <- if (n_spec >= 96L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, ceiling(n_spec / 64L)) else 1L
+  if (n_w > 1L && exists("plantmatics_par_lapply", mode = "function")) {
+    ch_l <- plantmatics_par_lapply(parallel::splitIndices(n_spec, min(n_spec, n_w)), blup_chunk_fn, mc.cores = n_w)
     uv <- function(nm) unlist(lapply(ch_l, `[[`, nm), use.names = FALSE)
     res_b <- list(smin = uv("smin"), sspan = uv("sspan"), r2 = uv("r2"), efas = uv("efas"), ects = uv("ects"),
       sols = uv("sols"), ars = uv("ars"), midc = uv("midc"),

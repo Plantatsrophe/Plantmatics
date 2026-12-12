@@ -8,7 +8,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 #   Divergence (Random Geographic Range-Bisection Null + Accessible-M Rigid-Body
 #   Rotation/Translation Null + Spatially Autocorrelated Linear-Trend GP Null
 #   for post-selection exploratory partitions) plus Adjusted Rand Index (ARI).
-#   1-vs-N bit-exact parallel execution via packera_mclapply(). Pure POSIX ERE.
+#   1-vs-N bit-exact parallel execution via plantmatics_par_lapply(). Pure POSIX ERE.
 # ==============================================================================
 
 compute_adjusted_rand_index_r <- function(a, b) {
@@ -311,7 +311,7 @@ run_nunes_pearson_biogeographic_null <- function(
 
   env_b <- suppressWarnings(as.integer(Sys.getenv("PLANTMATICS_NUNES_NULL_B", unset = Sys.getenv("PLANTMATICS_M_NULL_B", unset = ""))))
   B_n <- if (is.finite(env_b) && env_b >= 19L) max(19L, min(as.integer(B), env_b)) else max(39L, as.integer(B))
-  nw <- if (B_n >= 8L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, B_n) else 1L
+  nw <- if (B_n >= 8L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, B_n) else 1L
 
   eval_one_b <- function(b) {
     .np_rng_exec(as.integer(seed) + 2000L + as.integer(b), {
@@ -331,8 +331,8 @@ run_nunes_pearson_biogeographic_null <- function(
     })
   }
   if (nw > 1L) gc(FALSE)
-  raw_b <- if (nw > 1L && exists("packera_mclapply", mode = "function")) {
-    packera_mclapply(seq_len(B_n), eval_one_b, mc.cores = nw)
+  raw_b <- if (nw > 1L && exists("plantmatics_par_lapply", mode = "function")) {
+    plantmatics_par_lapply(seq_len(B_n), eval_one_b, mc.cores = nw)
   } else {
     lapply(seq_len(B_n), eval_one_b)
   }

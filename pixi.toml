@@ -127,7 +127,7 @@ directml = { features = ["directml"], solve-group = "directml" }
 install-github-r = "Rscript install_r_packages.R --check-only || Rscript -e 'if (!requireNamespace(\"Momocs\", quietly=TRUE)) remotes::install_github(\"MomX/Momocs\", upgrade=\"never\"); if (!requireNamespace(\"triangulaR\", quietly=TRUE)) remotes::install_github(\"omys-omics/triangulaR\", upgrade=\"never\")'"
 verify-runtime = { cmd = "python -c \"import fastapi, cv2, numpy, scipy, shapely, cryptography; print('Python OK')\" && Rscript install_r_packages.R --check-only", depends-on = ["install-github-r"] }
 serve-gui = "python -u main.py serve-gui --host 127.0.0.1 --port 8765"
-audit-fast = "python scripts/tests/run_audit.py --fast"
+audit-fast = "python tests/run_audit.py --fast"
 pack-core = "python scripts/packaging/bundle_packager.py --flavor core --output-dir dist/installers"
 pack-offline = "python scripts/packaging/bundle_packager.py --flavor offline --output-dir dist/installers"
 smoke-cold-boot = "python scripts/packaging/cold_boot_smoke.py --flavor offline"

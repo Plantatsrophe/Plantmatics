@@ -9,7 +9,7 @@ if (!exists(".tier_a_efa_ect_mem_cache", envir = .GlobalEnv, inherits = FALSE)) 
 .step03_resolve_leaf_cache_dir <- function(contours_dir = NULL) {
   if (identical(trimws(Sys.getenv("PLANTMATICS_DISABLE_STEP03_CACHE", unset = "")), "1")) return(NULL)
   if (identical(trimws(Sys.getenv("PLANTMATICS_DEMO_MODE", unset = "")), "1") ||
-      identical(trimws(Sys.getenv("PACKERA_DEMO_MODE", unset = "")), "1")) return(NULL)
+      identical(trimws(Sys.getenv("PLANTMATICS_DEMO_MODE", unset = "")), "1")) return(NULL)
   ovr <- trimws(Sys.getenv("PLANTMATICS_STEP03_CACHE_DIR", unset = ""))
   if (nzchar(ovr)) return(ovr)
   if (is.null(contours_dir) || !nzchar(trimws(as.character(contours_dir)))) return(NULL)
@@ -104,11 +104,11 @@ step03_run_cached_efa_r <- function(coo_list, fac_df, h_opt, non_jordan_mask, co
   h_cols <- as.vector(outer(c("A", "B", "C", "D"), seq_len(h_int), function(x, y) paste0(x, y)))
   step03_cached_efa_lookup_r(coo_list, fac_df, h_int, non_jordan_mask, contours_dir, function(m_idx) {
     sub_c <- coo_list[m_idx]; sub_f <- fac_df[m_idx, , drop = FALSE]
-    hm <- if (requireNamespace("Momocs", quietly = TRUE) && length(sub_c) >= 32L && exists("run_parallel_momocs_efa", mode = "function") && exists("resolve_packera_workers", mode = "function") && resolve_packera_workers(64L) > 1L) {
+    hm <- if (requireNamespace("Momocs", quietly = TRUE) && length(sub_c) >= 32L && exists("run_parallel_momocs_efa", mode = "function") && exists("resolve_plantmatics_workers", mode = "function") && resolve_plantmatics_workers(64L) > 1L) {
       pe <- tryCatch(run_parallel_momocs_efa(sub_c, sub_f, h_int, function(...) h_int), error = function(e) NULL); if (!is.null(pe$harm_mat)) pe$harm_mat else NULL
     } else NULL
     if (is.null(hm)) {
-      hl <- if (length(sub_c) >= 32L && exists("packera_mclapply", mode = "function")) packera_mclapply(sub_c, function(c) pure_efa_fn(c, nb_h = h_int, norm = FALSE, start = FALSE), mc.cores = resolve_packera_workers(64L, length(sub_c))) else lapply(sub_c, function(c) pure_efa_fn(c, nb_h = h_int, norm = FALSE, start = FALSE))
+      hl <- if (length(sub_c) >= 32L && exists("plantmatics_par_lapply", mode = "function")) plantmatics_par_lapply(sub_c, function(c) pure_efa_fn(c, nb_h = h_int, norm = FALSE, start = FALSE), mc.cores = resolve_plantmatics_workers(64L, length(sub_c))) else lapply(sub_c, function(c) pure_efa_fn(c, nb_h = h_int, norm = FALSE, start = FALSE))
       hm <- do.call(rbind, hl); colnames(hm) <- h_cols
     }
     if (all(h_cols %in% colnames(hm))) hm <- hm[, h_cols, drop = FALSE] else colnames(hm) <- h_cols

@@ -17,8 +17,8 @@ if (grDevices::dev.cur() == 1L) {
 }
 
 if (!exists("compute_tree_guided_fbranch", mode = "function")) {
-  if (exists("packera_source_once", mode = "function")) {
-    packera_source_once("scripts/analysis/step06_fbranch_quartets.R", "compute_tree_guided_fbranch")
+  if (exists("plantmatics_source_once", mode = "function")) {
+    plantmatics_source_once("scripts/analysis/step06_fbranch_quartets.R", "compute_tree_guided_fbranch")
   } else {
     .fq_dirs <- unique(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), as.character(unlist(lapply(sys.frames(), function(fr) fr$ofile))))))
     .fq_dirs <- .fq_dirs[!is.na(.fq_dirs) & nzchar(.fq_dirs)]
@@ -31,8 +31,8 @@ if (!exists("compute_tree_guided_fbranch", mode = "function")) {
   }
 }
 if (!exists("thin_dosage_one_snp_per_contig", mode = "function")) {
-  if (exists("packera_source_once", mode = "function")) {
-    packera_source_once("scripts/analysis/step06_ld_and_triangulaR_utils.R", "thin_dosage_one_snp_per_contig")
+  if (exists("plantmatics_source_once", mode = "function")) {
+    plantmatics_source_once("scripts/analysis/step06_ld_and_triangulaR_utils.R", "thin_dosage_one_snp_per_contig")
   } else if (file.exists("scripts/analysis/step06_ld_and_triangulaR_utils.R")) {
     source("scripts/analysis/step06_ld_and_triangulaR_utils.R")
   }
@@ -102,10 +102,10 @@ compute_microhaplotype_coancestry <- function(pass_ids, dos_mat, raw_genomics_di
       }
       C_loc
     }
-    nw_blk <- if (length(phy$blocks) >= 8L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, ceiling(length(phy$blocks) / 4L)) else 1L
+    nw_blk <- if (length(phy$blocks) >= 8L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, ceiling(length(phy$blocks) / 4L)) else 1L
     if (nw_blk > 1L) {
       b_chunks <- split(phy$blocks, cut(seq_along(phy$blocks), breaks = nw_blk, labels = FALSE))
-      C_mat[valid_pos, valid_pos] <- C_mat[valid_pos, valid_pos] + Reduce("+", packera_mclapply(b_chunks, eval_blk_chunk, mc.cores = nw_blk))
+      C_mat[valid_pos, valid_pos] <- C_mat[valid_pos, valid_pos] + Reduce("+", plantmatics_par_lapply(b_chunks, eval_blk_chunk, mc.cores = nw_blk))
     } else {
       C_mat[valid_pos, valid_pos] <- C_mat[valid_pos, valid_pos] + eval_blk_chunk(phy$blocks)
     }
@@ -133,10 +133,10 @@ compute_microhaplotype_coancestry <- function(pass_ids, dos_mat, raw_genomics_di
       }
       C_loc
     }
-    nw_dw <- if (length(starts) >= 4L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(starts)) else 1L
+    nw_dw <- if (length(starts) >= 4L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(starts)) else 1L
     if (nw_dw > 1L) {
       s_chunks <- split(starts, cut(seq_along(starts), breaks = nw_dw, labels = FALSE))
-      C_mat <- C_mat + Reduce("+", packera_mclapply(s_chunks, eval_dos_chunk, mc.cores = nw_dw))
+      C_mat <- C_mat + Reduce("+", plantmatics_par_lapply(s_chunks, eval_dos_chunk, mc.cores = nw_dw))
     } else C_mat <- C_mat + eval_dos_chunk(starts)
   }
 
@@ -345,8 +345,8 @@ compute_hybrid_index_q12 <- function(pass_df, dos_mat, q_mat = NULL, p1_vec = NU
          aicc = aic_vec[best_idx], wt = w_vec[best_idx], delta = min(aic_vec[1:2]) - min(aic_vec[3:6]),
          hyb_w = sum(w_vec[3:6]), pure_w = sum(w_vec[1:2]))
   }
-  nw_hi <- if (n >= 8L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, n) else 1L
-  hi_res <- if (nw_hi > 1L) packera_mclapply(seq_len(n), eval_hi_i, mc.cores = nw_hi) else lapply(seq_len(n), eval_hi_i)
+  nw_hi <- if (n >= 8L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, n) else 1L
+  hi_res <- if (nw_hi > 1L) plantmatics_par_lapply(seq_len(n), eval_hi_i, mc.cores = nw_hi) else lapply(seq_len(n), eval_hi_i)
   for (i in seq_len(n)) {
     hr <- hi_res[[i]]
     parent_a[i] <- hr$pa; parent_b[i] <- hr$pb; n_diag_out[i] <- hr$n_diag; h_out[i] <- hr$h; q12_out[i] <- hr$q12

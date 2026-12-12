@@ -54,7 +54,8 @@ local({
     ".sgmc_sf_cache",
     ".na_sub_sf_cache",
     ".org11_ref_mem_cache",
-    ".plantmatics_psock_pool_env"
+    ".plantmatics_psock_pool_env",
+    ".pm_source_cache_env"
   )
 
   boot_snapshot <- as.list.environment(.GlobalEnv, all.names = TRUE)

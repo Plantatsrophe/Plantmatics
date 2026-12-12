@@ -49,7 +49,7 @@ def _run_r_na_substrate_extraction(
     db_r = (PROJECT_ROOT / "scripts" / "core" / "db_r_env_parallel.R").resolve()
     r_code = f"""\
 suppressPackageStartupMessages({{ library(data.table) }})
-Sys.setenv(PLANTMATICS_MAX_WORKERS = "{int(workers)}", PACKERA_MAX_WORKERS = "{int(workers)}")
+Sys.setenv(PLANTMATICS_MAX_WORKERS = "{int(workers)}", PLANTMATICS_MAX_WORKERS = "{int(workers)}")
 if (file.exists("{db_r.as_posix()}")) source("{db_r.as_posix()}")
 source("{util_r.as_posix()}")
 df <- as.data.frame(data.table::fread("{pts_csv.as_posix()}", showProgress = FALSE))

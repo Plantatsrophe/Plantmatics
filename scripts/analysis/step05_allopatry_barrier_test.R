@@ -108,7 +108,7 @@ load_congeneric_target_group_vouchers_r <- function(db_path = "", demo = FALSE) 
   if (isTRUE(demo) || !requireNamespace("DBI", quietly = TRUE) || !requireNamespace("RSQLite", quietly = TRUE)) return(NULL)
   cand_db <- trimws(as.character(db_path)[1L])
   if (!nzchar(cand_db)) {
-    cand_db <- trimws(Sys.getenv("PLANTMATICS_DB_PATH", unset = Sys.getenv("PACKERA_DB_PATH", unset = "")))
+    cand_db <- trimws(Sys.getenv("PLANTMATICS_DB_PATH", unset = Sys.getenv("PLANTMATICS_DB_PATH", unset = "")))
   }
   if (!nzchar(cand_db) && file.exists("data/plantmatics.sqlite")) cand_db <- "data/plantmatics.sqlite"
   if (!nzchar(cand_db) || cand_db == ":memory:" || !file.exists(cand_db)) return(NULL)

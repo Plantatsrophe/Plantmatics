@@ -99,8 +99,8 @@ get_fixed_taxon_shapes_r <- function(groups_vec) {
   stats::setNames(shps, lvls)
 }
 
-.PACKERA_CVD_GROUP_8 <- c("#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9", "#332288", "#882255")
-.PACKERA_CVD_SHAPES_5 <- c(1L, 2L, 5L, 0L, 6L)
+.PLANTMATICS_CVD_GROUP_8 <- c("#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9", "#332288", "#882255")
+.PLANTMATICS_CVD_SHAPES_5 <- c(1L, 2L, 5L, 0L, 6L)
 
 get_cvd_group_palette_r <- function(groups_vec, preserve_order = FALSE) {
   lvls <- unique(as.character(stats::na.omit(groups_vec)))
@@ -109,8 +109,8 @@ get_cvd_group_palette_r <- function(groups_vec, preserve_order = FALSE) {
   if (length(lvls) == 0L) return(character(0))
   is_sp <- any(grepl("^Packera[[:space:]]", lvls))
   if (is_sp) return(get_fixed_taxon_palette_r(lvls))
-  n_c <- length(.PACKERA_CVD_GROUP_8)
-  stats::setNames(.PACKERA_CVD_GROUP_8[((seq_along(lvls) - 1L) %% n_c) + 1L], lvls)
+  n_c <- length(.PLANTMATICS_CVD_GROUP_8)
+  stats::setNames(.PLANTMATICS_CVD_GROUP_8[((seq_along(lvls) - 1L) %% n_c) + 1L], lvls)
 }
 
 get_cvd_group_shapes_r <- function(groups_vec, preserve_order = FALSE) {
@@ -120,6 +120,6 @@ get_cvd_group_shapes_r <- function(groups_vec, preserve_order = FALSE) {
   if (length(lvls) == 0L) return(integer(0))
   is_sp <- any(grepl("^Packera[[:space:]]", lvls))
   if (is_sp) return(get_fixed_taxon_shapes_r(lvls))
-  n_s <- length(.PACKERA_CVD_SHAPES_5)
-  stats::setNames(.PACKERA_CVD_SHAPES_5[((seq_along(lvls) - 1L) %% n_s) + 1L], lvls)
+  n_s <- length(.PLANTMATICS_CVD_SHAPES_5)
+  stats::setNames(.PLANTMATICS_CVD_SHAPES_5[((seq_along(lvls) - 1L) %% n_s) + 1L], lvls)
 }

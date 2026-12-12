@@ -136,8 +136,8 @@ prepare_step06_regen_ordination_r <- function(pass_df, dos_mat, rep_dir, is_intr
     if (ncol(oos_cv$X_train) < 1L) return(NA_character_)
     as.character(.fit_shrinkage_dapc(oos_cv$X_train, y_tr, oos_cv$X_test, temperature = 1.0)$pred[1L])
   }
-  nw_lr <- if (length(ref_idx) >= 8L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(ref_idx)) else 1L
-  raw_out <- if (nw_lr > 1L) packera_mclapply(seq_along(ref_idx), eval_ri, mc.cores = nw_lr) else lapply(seq_along(ref_idx), eval_ri)
+  nw_lr <- if (length(ref_idx) >= 8L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(ref_idx)) else 1L
+  raw_out <- if (nw_lr > 1L) plantmatics_par_lapply(seq_along(ref_idx), eval_ri, mc.cores = nw_lr) else lapply(seq_along(ref_idx), eval_ri)
   oof_pred <- vapply(raw_out, function(x) if (length(x) == 1L) as.character(x) else NA_character_, character(1L))
   valid_oof <- !is.na(oof_pred)
   if (any(valid_oof)) mean(oof_pred[valid_oof] == y_ref[valid_oof], na.rm = TRUE) else NA_real_

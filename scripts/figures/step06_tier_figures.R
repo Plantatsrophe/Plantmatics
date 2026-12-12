@@ -466,7 +466,7 @@ for (.p6t in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R", "step06_
 if (!exists("%||%", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
 
 render_step06_tier_plates_png <- function(active_tier, fig_a, fig_b, fig_c, tier_payload, db_path = "", run_id = "canonical") {
-  if (if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else (identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = ""), "1") || identical(Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""), "1"))) return(invisible(""))
+  if (if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else (identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = ""), "1") || identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = ""), "1"))) return(invisible(""))
   if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   if (!requireNamespace("ggplot2", quietly = TRUE) || !requireNamespace("patchwork", quietly = TRUE)) return(invisible(""))
   for (fp in c(fig_a, fig_b, fig_c)) if (nzchar(fp)) dir.create(dirname(fp), recursive = TRUE, showWarnings = FALSE)

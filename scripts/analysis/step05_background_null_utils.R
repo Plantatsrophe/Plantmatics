@@ -165,9 +165,9 @@ run_accessible_m_clustering_null <- function(ord_coords, coords_geo, g_sel, obs_
   })
   env_b <- suppressWarnings(as.integer(Sys.getenv("PLANTMATICS_M_NULL_B", unset = "")))
   B_n <- if (is.finite(env_b) && env_b >= 9L) max(9L, min(as.integer(B), env_b)) else max(19L, as.integer(B))
-  nw <- if (B_n >= 4L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, B_n) else 1L
+  nw <- if (B_n >= 4L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, B_n) else 1L
   if (nw > 1L) gc(FALSE)
-  d_null <- if (nw > 1L && exists("packera_mclapply", mode = "function")) unlist(packera_mclapply(seq_len(B_n), eval_b, mc.cores = nw), use.names = FALSE) else vapply(seq_len(B_n), eval_b, numeric(1))
+  d_null <- if (nw > 1L && exists("plantmatics_par_lapply", mode = "function")) unlist(plantmatics_par_lapply(seq_len(B_n), eval_b, mc.cores = nw), use.names = FALSE) else vapply(seq_len(B_n), eval_b, numeric(1))
   d_null <- d_null[is.finite(d_null)]; q95 <- if (length(d_null) >= 5L) as.numeric(stats::quantile(d_null, probs = 0.95, names = FALSE)) else 10.0
   p_null <- if (length(d_null) >= 5L && is.finite(obs_delta_icl)) (sum(d_null >= obs_delta_icl) + 1.0) / (length(d_null) + 1.0) else NA_real_
   list(delta_icl_obs = as.numeric(obs_delta_icl), delta_icl_q95 = round(q95, 3), null_p = round(p_null, 4), null_source = null_src, passes = is.finite(obs_delta_icl) && is.finite(q95) && (obs_delta_icl > q95))

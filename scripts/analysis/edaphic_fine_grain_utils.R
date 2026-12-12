@@ -311,8 +311,8 @@ extract_uncertainty_buffered_predictors <- function(df, env_dir = "data/environm
         list(kind = "cf", vals = ex_c)
       }, error = function(e) NULL)
       if (length(tasks) > 0L) {
-        nw_b <- if (length(tasks) >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(tasks)) else 1L
-        t_res <- if (nw_b > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(tasks, run_buf_task, mc.cores = nw_b, mc.preschedule = FALSE) else lapply(tasks, run_buf_task)
+        nw_b <- if (length(tasks) >= 2L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(tasks)) else 1L
+        t_res <- if (nw_b > 1L && exists("plantmatics_par_lapply", mode = "function")) plantmatics_par_lapply(tasks, run_buf_task, mc.cores = nw_b, mc.preschedule = FALSE) else lapply(tasks, run_buf_task)
         min_accum <- rep(Inf, length(v_idx)); max_cf <- rep(-Inf, length(v_idx))
         for (tr in t_res) {
           if (is.null(tr)) next

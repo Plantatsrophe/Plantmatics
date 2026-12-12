@@ -234,8 +234,8 @@ fit_tier0_calibrated_projection <- function(df, opts = list()) {
       list(vp = va_pos, lg = m_vp)
     }
   }
-  nw_pop <- if (length(u_pops) >= 4L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(u_pops)) else 1L
-  pop_res <- if (nw_pop > 1L) packera_mclapply(u_pops, eval_pop, mc.cores = nw_pop) else lapply(u_pops, eval_pop)
+  nw_pop <- if (length(u_pops) >= 4L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(u_pops)) else 1L
+  pop_res <- if (nw_pop > 1L) plantmatics_par_lapply(u_pops, eval_pop, mc.cores = nw_pop) else lapply(u_pops, eval_pop)
   for (pr in pop_res) oof_logits[pr$vp, ] <- pr$lg
 
   oof_ok <- stats::complete.cases(oof_logits); y_tr <- y_all[train_idx]; T_opt <- 1.0; kappa <- NA_real_

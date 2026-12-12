@@ -16,7 +16,6 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 PLANTMATICS_V1_SCHEMA_USER_VERSION <- 20261127L
 PLANTMATICS_SCHEMA_USER_VERSION <- 20270101L
-PACKERA_SCHEMA_USER_VERSION <- PLANTMATICS_SCHEMA_USER_VERSION
 
 .db_r_env <- environment()
 if (!exists(".__PLANTMATICS_DB_UTILS_LOADED__", envir = .db_r_env, inherits = FALSE) ||
@@ -27,13 +26,15 @@ if (!exists(".__PLANTMATICS_DB_UTILS_LOADED__", envir = .db_r_env, inherits = FA
     frame_dirs <- if (length(frame_ofiles) > 0L) rev(dirname(as.character(frame_ofiles))) else character(0)
     cmd_files <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
     cmd_dirs <- if (length(cmd_files) > 0L) dirname(cmd_files) else character(0)
-    rel_frame_core <- if (length(frame_dirs) > 0L) file.path(frame_dirs, "..", "core") else character(0)
-    rel_cmd_core <- if (length(cmd_dirs) > 0L) file.path(cmd_dirs, "..", "core") else character(0)
+    rel_frame_core <- if (length(frame_dirs) > 0L) c(file.path(frame_dirs, "..", "core"), file.path(frame_dirs, "..", "..", "core", "r_bridge")) else character(0)
+    rel_cmd_core <- if (length(cmd_dirs) > 0L) c(file.path(cmd_dirs, "..", "core"), file.path(cmd_dirs, "..", "..", "core", "r_bridge")) else character(0)
     cands <- unique(c(
       frame_dirs,
       cmd_dirs,
       rel_frame_core,
       rel_cmd_core,
+      "plantmatics/core/r_bridge",
+      file.path(getwd(), "plantmatics", "core", "r_bridge"),
       "scripts/core",
       file.path(getwd(), "scripts", "core")
     ))
@@ -43,11 +44,12 @@ if (!exists(".__PLANTMATICS_DB_UTILS_LOADED__", envir = .db_r_env, inherits = FA
         return(d)
       }
     }
-    stop("scripts/core/db_utils.R: unable to locate sibling db_r_env_parallel.R module.")
+    stop("db_utils.R: unable to locate sibling db_r_env_parallel.R module.")
   }
 
   .db_r_dir <- .db_r_resolve_dir()
   .db_r_modules <- c(
+    "pm_source.R",
     "db_r_common_utils.R",
     "db_r_env_parallel.R",
     "db_r_schema_specs_a.R",

@@ -5,16 +5,16 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # nomenclatural type overlays, and high-richness legend helpers.
 # ==============================================================================
 
-PACKERA_TOL_OKABE_24 <- c(
+PLANTMATICS_TOL_OKABE_24 <- c(
   "#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9",
   "#332288", "#882255", "#44AA99", "#999933", "#666666", "#117733",
   "#DDCC77", "#661100", "#6699CC", "#D95F02", "#7570B3", "#E7298A",
   "#66A61E", "#E6AB02", "#A6761D", "#008080", "#88CCEE", "#AA4499"
 )
-PACKERA_TOL_OKABE_12 <- PACKERA_TOL_OKABE_24[1:12]
-PACKERA_HOLLOW_SHAPES_5 <- c(1L, 2L, 5L, 0L, 6L)
+PLANTMATICS_TOL_OKABE_12 <- PLANTMATICS_TOL_OKABE_24[1:12]
+PLANTMATICS_HOLLOW_SHAPES_5 <- c(1L, 2L, 5L, 0L, 6L)
 
-PACKERA_ICN_ROMAN_TOKENS <- c(
+PLANTMATICS_ICN_ROMAN_TOKENS <- c(
   "subsp.", "subsp", "ssp.", "ssp", "var.", "var", "f.", "forma",
   "sect.", "sect", "ser.", "ser", "subgen.", "subgen",
   "x", "\u00d7", "aff.", "aff", "cf.", "cf", "sp.", "sp",
@@ -66,13 +66,13 @@ abbreviate_icn_taxon <- function(label_vec, abbreviate_genus = FALSE) {
       parts <- c(parts, wrap_rm("x")); in_auth <- TRUE; prev_was_x <- FALSE; i <- i + 1L; next
     }
     if (low %in% c("x", "\u00d7")) {
-      if (nzchar(nxt) && !(nxt_low %in% PACKERA_ICN_ROMAN_TOKENS) && grepl("^[a-z][a-z-]+$", nxt)) {
+      if (nzchar(nxt) && !(nxt_low %in% PLANTMATICS_ICN_ROMAN_TOKENS) && grepl("^[a-z][a-z-]+$", nxt)) {
         parts <- c(parts, sprintf('paste(%s, %s)', wrap_rm("\u00d7"), wrap_it(nxt)))
         in_auth <- FALSE; prev_was_x <- FALSE; i <- i + 2L; next
       }
       parts <- c(parts, wrap_rm("\u00d7")); in_auth <- FALSE; prev_was_x <- TRUE; i <- i + 1L; next
     }
-    if (low %in% PACKERA_ICN_ROMAN_TOKENS) {
+    if (low %in% PLANTMATICS_ICN_ROMAN_TOKENS) {
       rom <- if (low %in% c("subsp", "ssp", "subsp.", "ssp.")) "subsp."
              else if (low %in% c("var", "var.")) "var."
              else if (low %in% c("f", "f.", "forma")) "f." else tk
@@ -81,7 +81,7 @@ abbreviate_icn_taxon <- function(label_vec, abbreviate_genus = FALSE) {
       prev_was_x <- FALSE; i <- i + 1L; next
     }
     if (isTRUE(prev_was_x) && grepl("^[A-Z][a-z]*\\.?$", tk) && nzchar(nxt) &&
-        !(nxt_low %in% PACKERA_ICN_ROMAN_TOKENS) && grepl("^[a-z][a-z-]+$", nxt)) {
+        !(nxt_low %in% PLANTMATICS_ICN_ROMAN_TOKENS) && grepl("^[a-z][a-z-]+$", nxt)) {
       parts <- c(parts, wrap_it(tk)); in_auth <- FALSE; prev_was_x <- FALSE; i <- i + 1L; next
     }
     if (!in_auth && grepl("^[a-z][a-z-]+$", tk)) {
@@ -96,7 +96,7 @@ format_icn_label_expr <- function(tx, abbreviate_genus = FALSE, count_n = NULL) 
   s <- abbreviate_icn_taxon(tx, abbreviate_genus = abbreviate_genus)
   suffix_n <- if (!is.null(count_n) && is.finite(count_n)) sprintf(" (n=%d)", as.integer(count_n)) else ""
   tk <- strsplit(s, "[[:space:]]+")[[1L]]; tk2 <- if (length(tk) >= 2L) tk[2L] else ""
-  is_lat2 <- (length(tk) >= 2L) && ((grepl("^[a-z][a-z-]+$", tk2) && !(tolower(tk2) %in% c("and", "of", "the", "in", "or", "to"))) || (tolower(tk2) %in% PACKERA_ICN_ROMAN_TOKENS) || grepl("^\u00d7[a-z]", tk2))
+  is_lat2 <- (length(tk) >= 2L) && ((grepl("^[a-z][a-z-]+$", tk2) && !(tolower(tk2) %in% c("and", "of", "the", "in", "or", "to"))) || (tolower(tk2) %in% PLANTMATICS_ICN_ROMAN_TOKENS) || grepl("^\u00d7[a-z]", tk2))
   if (!is_lat2 || grepl("^(Morphotype|Ecotype|Complex|Cluster|Deme|Unknown|Unassigned|Asteraceae)", s, ignore.case = TRUE) || !grepl("^[A-Z][a-z]*\\.?$", tk[1L])) {
     lbl_plain <- paste0(gsub("_", " ", s), suffix_n)
     return(bquote(.(lbl_plain)))
@@ -143,8 +143,8 @@ get_combinatorial_palette_r <- function(groups_vec, preserve_order = FALSE) {
   lvls <- lvls[nzchar(trimws(lvls))]
   if (!isTRUE(preserve_order)) lvls <- sort(lvls)
   if (length(lvls) == 0L) return(character(0))
-  n_c <- length(PACKERA_TOL_OKABE_24)
-  stats::setNames(PACKERA_TOL_OKABE_24[((seq_along(lvls) - 1L) %% n_c) + 1L], lvls)
+  n_c <- length(PLANTMATICS_TOL_OKABE_24)
+  stats::setNames(PLANTMATICS_TOL_OKABE_24[((seq_along(lvls) - 1L) %% n_c) + 1L], lvls)
 }
 
 get_combinatorial_hollow_shapes_r <- function(groups_vec, preserve_order = FALSE) {
@@ -152,8 +152,8 @@ get_combinatorial_hollow_shapes_r <- function(groups_vec, preserve_order = FALSE
   lvls <- lvls[nzchar(trimws(lvls))]
   if (!isTRUE(preserve_order)) lvls <- sort(lvls)
   if (length(lvls) == 0L) return(integer(0))
-  n_c <- length(PACKERA_TOL_OKABE_24); n_s <- length(PACKERA_HOLLOW_SHAPES_5)
-  shps <- if (length(lvls) > 8L) PACKERA_HOLLOW_SHAPES_5[(((seq_along(lvls) - 1L) %/% n_c) %% n_s) + 1L] else PACKERA_HOLLOW_SHAPES_5[((seq_along(lvls) - 1L) %% n_s) + 1L]
+  n_c <- length(PLANTMATICS_TOL_OKABE_24); n_s <- length(PLANTMATICS_HOLLOW_SHAPES_5)
+  shps <- if (length(lvls) > 8L) PLANTMATICS_HOLLOW_SHAPES_5[(((seq_along(lvls) - 1L) %/% n_c) %% n_s) + 1L] else PLANTMATICS_HOLLOW_SHAPES_5[((seq_along(lvls) - 1L) %% n_s) + 1L]
   stats::setNames(shps, lvls)
 }
 

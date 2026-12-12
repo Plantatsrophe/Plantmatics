@@ -23,7 +23,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 import scripts.vision.lm3_compat  # noqa: F401
 
-# 24-hue Tol + Okabe-Ito colorblind-safe categorical palette (matching R PACKERA_TOL_OKABE_24)
+# 24-hue Tol + Okabe-Ito colorblind-safe categorical palette (matching R PLANTMATICS_TOL_OKABE_24)
 TOL_OKABE_24: Tuple[str, ...] = (
     "#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9",
     "#332288", "#882255", "#44AA99", "#999933", "#666666", "#117733",

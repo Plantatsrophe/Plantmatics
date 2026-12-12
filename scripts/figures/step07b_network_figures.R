@@ -1,8 +1,8 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 if (!exists(".is_step07_centroid_coord", mode = "function")) {
-  if (!exists("packera_source_once", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
-  if (exists("packera_source_once", mode = "function")) packera_source_once("scripts/analysis/step07_hopkins_consensus_utils.R", ".is_step07_centroid_coord", optional = TRUE)
+  if (!exists("plantmatics_source_once", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
+  if (exists("plantmatics_source_once", mode = "function")) plantmatics_source_once("scripts/analysis/step07_hopkins_consensus_utils.R", ".is_step07_centroid_coord", optional = TRUE)
 }
 
 .prim_mst_edges_07b <- function(W_num) {

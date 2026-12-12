@@ -182,7 +182,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     v_lc <- trimws(as.character(df$locus_classicus_text[cand_rows])); v_lc <- v_lc[!is.na(v_lc) & nzchar(v_lc) & !(tolower(v_lc) %in% c("na", "null", "none"))]
     if (length(v_lc) > 0L) lc_txt <- v_lc[1L]
   }
-  if (!nzchar(lc_txt) && exists("connect_packera_db", mode = "function") && !(Sys.getenv("PLANTMATICS_DEMO_MODE") == "1" || Sys.getenv("PACKERA_DEMO_MODE") == "1")) {
+  if (!nzchar(lc_txt) && exists("connect_packera_db", mode = "function") && !(Sys.getenv("PLANTMATICS_DEMO_MODE") == "1" || Sys.getenv("PLANTMATICS_DEMO_MODE") == "1")) {
     conn_lc <- tryCatch(connect_packera_db(read_only = TRUE), error = function(e) NULL)
     if (!is.null(conn_lc)) {
       on.exit(if (exists("disconnect_packera_db", mode = "function")) disconnect_packera_db(conn_lc) else tryCatch(DBI::dbDisconnect(conn_lc), error = function(e) NULL), add = TRUE)

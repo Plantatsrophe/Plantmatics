@@ -58,7 +58,7 @@ _RE_CVAL = re.compile(r"\b(?:1C|2C)\s*(?:=|:)?\s*\d+(?:\.\d+)?\s*pg\b", re.I)
 
 def _default_db_synonyms() -> Dict[str, str]:
     dbp = resolve_db_path(workspace_root=PROJECT_ROOT)
-    ck = f"{os.environ.get('PLANTMATICS_DB_PATH', '')}|{os.environ.get('PACKERA_DB_PATH', '')}|{dbp}"
+    ck = f"{os.environ.get('PLANTMATICS_DB_PATH', '')}|{os.environ.get('PLANTMATICS_DB_PATH', '')}|{dbp}"
     if ck not in _DB_SYN_CACHE:
         _DB_SYN_CACHE[ck] = {}
         if Path(dbp).exists():

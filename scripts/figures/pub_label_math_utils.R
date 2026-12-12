@@ -6,7 +6,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # symbol/Type legend strip. Pure POSIX ERE; 300-DPI PNG-only.
 # ==============================================================================
 
-PACKERA_DISPLAY_NOTHOSPECIES_EPITHETS <- c("memmingeri")
+PLANTMATICS_DISPLAY_NOTHOSPECIES_EPITHETS <- c("memmingeri")
 
 promote_display_nothospecies_r <- function(label_vec) {
   xv <- as.character(label_vec)
@@ -14,7 +14,7 @@ promote_display_nothospecies_r <- function(label_vec) {
   vapply(xv, function(s) {
     if (is.na(s) || !nzchar(trimws(s))) return(s)
     s_tr <- trimws(s)
-    for (ep in PACKERA_DISPLAY_NOTHOSPECIES_EPITHETS) {
+    for (ep in PLANTMATICS_DISPLAY_NOTHOSPECIES_EPITHETS) {
       pat_full <- paste0("^(Packera|P\\.)[[:space:]]+", ep, "($|[^a-z-])")
       if (grepl(pat_full, s_tr) && !grepl("\u00d7", s_tr, fixed = TRUE)) {
         s_tr <- sub(paste0("^(Packera|P\\.)[[:space:]]+(", ep, ")"), "\\1 \u00d7\\2", s_tr)
@@ -35,7 +35,7 @@ format_pub_pvalue_r <- function(p_val, prefix = "P", digits = 2L) {
   }, character(1), USE.NAMES = FALSE)
 }
 
-PACKERA_SI_TRAIT_EXTRA_DICT <- c(
+PLANTMATICS_SI_TRAIT_EXTRA_DICT <- c(
   "involucre_height_mm" = "Involucre Height (mm)",
   "involucre_width_mm" = "Involucre Width (mm)",
   "plant_height_cm" = "Plant Height (cm)",
@@ -69,7 +69,7 @@ humanize_trait_or_axis_label_r <- function(var_names, base_dict = NULL) {
       lbl0 <- unname(base_dict[[base_nm]])
       return(gsub("log mm\\^2", "log mm\u00b2", gsub("\\(deg\\)", "(\u00b0)", lbl0)))
     }
-    if (base_nm %in% names(PACKERA_SI_TRAIT_EXTRA_DICT)) return(unname(PACKERA_SI_TRAIT_EXTRA_DICT[[base_nm]]))
+    if (base_nm %in% names(PLANTMATICS_SI_TRAIT_EXTRA_DICT)) return(unname(PLANTMATICS_SI_TRAIT_EXTRA_DICT[[base_nm]]))
     if (grepl("^ECT_PC[0-9]+$", base_nm)) return(sub("^ECT_PC([0-9]+)$", "Topological ECT PC\\1", base_nm))
     if (grepl("^Cauline_ECT_PC[0-9]+$", base_nm, ignore.case = TRUE)) return(sub("^Cauline_ECT_PC([0-9]+)$", "Cauline ECT PC\\1", base_nm, ignore.case = TRUE))
     if (grepl("^Basal_ECT_PC[0-9]+$", base_nm, ignore.case = TRUE)) return(sub("^Basal_ECT_PC([0-9]+)$", "Basal ECT PC\\1", base_nm, ignore.case = TRUE))

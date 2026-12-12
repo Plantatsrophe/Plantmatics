@@ -7,7 +7,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 #   Post-join confirmatory cross-modal Stream A Nunes-Pearson ecological testing
 #   and Hubert-Arabie Adjusted Rand Index (stream_ab_ari) reconciliation executed
 #   after Morph (03->04), Eco (05), and Geno (06) modality branches join in Step 07
-#   and Stage 6. Dispatches across candidate partitions via packera_mclapply()
+#   and Stage 6. Dispatches across candidate partitions via plantmatics_par_lapply()
 #   with per-item deterministic seeds for 1-vs-N bit-exact parity.
 # Pure POSIX ERE compliant (zero Perl escapes).
 # ==============================================================================
@@ -143,10 +143,10 @@ reconcile_post_join_stream_a_r <- function(df, min_n = 5L, B = 59L, seed = 42L, 
   }
 
   n_c <- length(cands)
-  can_par <- (n_c > 1L) && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function") && (resolve_packera_workers(n_c, n_c) >= 2L)
+  can_par <- (n_c > 1L) && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function") && (resolve_plantmatics_workers(n_c, n_c) >= 2L)
   if (can_par) {
     gc(FALSE)
-    res_list <- packera_mclapply(seq_len(n_c), eval_one, mc.cores = resolve_packera_workers(n_c, n_c))
+    res_list <- plantmatics_par_lapply(seq_len(n_c), eval_one, mc.cores = resolve_plantmatics_workers(n_c, n_c))
   } else {
     res_list <- lapply(seq_len(n_c), eval_one)
   }

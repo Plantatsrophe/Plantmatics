@@ -30,7 +30,7 @@ load_historical_concepts_and_links_r <- function(focal_taxon, db_path = NULL) {
   if (requireNamespace("DBI", quietly = TRUE) && requireNamespace("RSQLite", quietly = TRUE)) {
     eff_db <- if (!is.null(db_path) && nzchar(as.character(db_path))) as.character(db_path)
       else if (nzchar(Sys.getenv("PLANTMATICS_DB_PATH"))) Sys.getenv("PLANTMATICS_DB_PATH")
-      else if (nzchar(Sys.getenv("PACKERA_DB_PATH"))) Sys.getenv("PACKERA_DB_PATH")
+      else if (nzchar(Sys.getenv("PLANTMATICS_DB_PATH"))) Sys.getenv("PLANTMATICS_DB_PATH")
       else "data/plantmatics.sqlite"
     if (file.exists(eff_db)) {
       con <- tryCatch(DBI::dbConnect(RSQLite::SQLite(), dbname = eff_db, flags = RSQLite::SQLITE_RO, synchronous = NULL), error = function(e) NULL)

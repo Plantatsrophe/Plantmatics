@@ -46,7 +46,6 @@ def resolve_stage_workers(args: argparse.Namespace) -> Tuple[int, Dict[str, str]
     eff_w = int(raw_t) if (raw_t is not None and int(raw_t) >= 1) else resolve_max_workers()
     env = os.environ.copy()
     env["PLANTMATICS_MAX_WORKERS"] = str(eff_w)
-    env["PACKERA_MAX_WORKERS"] = str(eff_w)
     for _bk in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS"):
         env.setdefault(_bk, "1")
     return eff_w, env
@@ -59,38 +58,31 @@ def _apply_explicit_db_arg(args: Optional[argparse.Namespace], run_dir: Optional
     threads_arg = getattr(args, "threads", None)
     if threads_arg is not None and int(threads_arg) >= 1:
         os.environ["PLANTMATICS_MAX_WORKERS"] = str(int(threads_arg))
-        os.environ["PACKERA_MAX_WORKERS"] = str(int(threads_arg))
     if (
         (threads_arg is not None and int(threads_arg) >= 1)
         or os.environ.get("PLANTMATICS_MAX_WORKERS", "").strip()
-        or os.environ.get("PACKERA_MAX_WORKERS", "").strip()
+        or os.environ.get("PLANTMATICS_MAX_WORKERS", "").strip()
     ):
         for _blas_k in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS"):
             os.environ.setdefault(_blas_k, "1")
     gpu_bs_arg = getattr(args, "gpu_batch_size", None)
     if gpu_bs_arg is not None and int(gpu_bs_arg) >= 1:
         os.environ["PLANTMATICS_GPU_BATCH_SIZE"] = str(int(gpu_bs_arg))
-        os.environ["PACKERA_GPU_BATCH_SIZE"] = str(int(gpu_bs_arg))
     db_arg = getattr(args, "db", None)
     if db_arg is not None and str(db_arg).strip():
         raw = str(db_arg).strip()
         resolved_db = raw if raw == ":memory:" else str(Path(raw).resolve())
         os.environ["PLANTMATICS_DB_PATH"] = resolved_db
-        os.environ["PACKERA_DB_PATH"] = resolved_db
     elif getattr(args, "demo", False):
         os.environ["PLANTMATICS_DEMO_MODE"] = "1"
-        os.environ["PACKERA_DEMO_MODE"] = "1"
         if run_dir is not None:
             demo_db = str((run_dir / "data" / "demo_ephemeral.sqlite").resolve())
             os.environ["PLANTMATICS_DB_PATH"] = demo_db
-            os.environ["PACKERA_DB_PATH"] = demo_db
         else:
-            fallback_db = os.environ.get("PLANTMATICS_DB_PATH") or os.environ.get("PACKERA_DB_PATH") or ":memory:"
+            fallback_db = os.environ.get("PLANTMATICS_DB_PATH") or os.environ.get("PLANTMATICS_DB_PATH") or ":memory:"
             os.environ["PLANTMATICS_DB_PATH"] = fallback_db
-            os.environ["PACKERA_DB_PATH"] = fallback_db
     if getattr(args, "demo", False):
         os.environ["PLANTMATICS_DEMO_MODE"] = "1"
-        os.environ["PACKERA_DEMO_MODE"] = "1"
     det_tier_arg = getattr(args, "determiner_tier", None)
     gold_only_arg = bool(getattr(args, "gold_only", False))
     if det_tier_arg is not None and str(det_tier_arg).strip():
@@ -101,18 +93,14 @@ def _apply_explicit_db_arg(args: Optional[argparse.Namespace], run_dir: Optional
             "bronze": "Tier_3_Bronze", "tier_3_bronze": "Tier_3_Bronze",
         }.get(raw_tier.lower(), raw_tier)
         os.environ["PLANTMATICS_DETERMINER_TIER"] = tier_norm
-        os.environ["PACKERA_DETERMINER_TIER"] = tier_norm
         if tier_norm == "Tier_1_Gold":
             gold_only_arg = True
     if gold_only_arg:
         os.environ["PLANTMATICS_GOLD_ONLY"] = "1"
-        os.environ["PACKERA_GOLD_ONLY"] = "1"
         if not (det_tier_arg is not None and str(det_tier_arg).strip()):
             os.environ["PLANTMATICS_DETERMINER_TIER"] = "Tier_1_Gold"
-            os.environ["PACKERA_DETERMINER_TIER"] = "Tier_1_Gold"
     if getattr(args, "exclude_misidentified", False):
         os.environ["PLANTMATICS_EXCLUDE_MISIDENTIFIED"] = "1"
-        os.environ["PACKERA_EXCLUDE_MISIDENTIFIED"] = "1"
     triage_src_arg = getattr(args, "triage_source", None)
     if triage_src_arg is not None:
         triage_src_str = (
@@ -122,13 +110,10 @@ def _apply_explicit_db_arg(args: Optional[argparse.Namespace], run_dir: Optional
         )
         if triage_src_str:
             os.environ["PLANTMATICS_TRIAGE_SOURCE"] = triage_src_str
-            os.environ["PACKERA_TRIAGE_SOURCE"] = triage_src_str
     if getattr(args, "auto_neighbors", False):
         os.environ["PLANTMATICS_AUTO_NEIGHBORS"] = "1"
-        os.environ["PACKERA_AUTO_NEIGHBORS"] = "1"
     if getattr(args, "skip_nwi_network", False):
         os.environ["PLANTMATICS_SKIP_NWI_NETWORK"] = "1"
-        os.environ["PACKERA_SKIP_NWI_NETWORK"] = "1"
 
 
 def _db_has_extracted_contours(contours_dir: Path) -> bool:
@@ -159,7 +144,7 @@ def _sync_run_cohort_in_db(
     end_timestamp: Optional[str] = None,
 ) -> None:
     """Register `pipeline_runs` and synchronize `run_active_cohort` in SQLite when active."""
-    if os.environ.get("PLANTMATICS_DEMO_MODE") == "1" or os.environ.get("PACKERA_DEMO_MODE") == "1":
+    if os.environ.get("PLANTMATICS_DEMO_MODE") == "1" or os.environ.get("PLANTMATICS_DEMO_MODE") == "1":
         return
     _proj_root = _main_attr("PROJECT_ROOT", PROJECT_ROOT)
     _logger = _main_attr("logger", logger)
@@ -228,7 +213,7 @@ def _resolve_active_run_context(
     cfg: Union[PipelineConfig, Dict[str, Any]],
 ) -> Tuple[Optional[Path], Union[PipelineConfig, Dict[str, Any]]]:
     """
-    If `--run-id` is passed on `args` or `PLANTMATICS_RUN_DIR` (or `PACKERA_RUN_DIR`) is set in `os.environ`,
+    If `--run-id` is passed on `args` or `PLANTMATICS_RUN_DIR` (or `PLANTMATICS_RUN_DIR`) is set in `os.environ`,
     initialize the run directory, attach `${RUN_DIR}/logs/pipeline.log`, and return
     `(run_dir, run_scoped_cfg)`. Otherwise return `(None, cfg)` for backward-compatible
     direct unit-test invocations.

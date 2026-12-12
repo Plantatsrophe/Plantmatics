@@ -22,7 +22,7 @@ chisq_wilson_hilferty_z_r <- function(d2_vec, df_vec) {
 
 .compute_step04_allometry_anova_r <- function(Y, gold_df, permutations = 999L) {
   anova_df <- NULL; pw_df <- NULL
-  rr_par <- if (nrow(gold_df) >= 96L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, ceiling(permutations / 25L)) else FALSE
+  rr_par <- if (nrow(gold_df) >= 96L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, ceiling(permutations / 25L)) else FALSE
   if (is.numeric(rr_par) && rr_par <= 1L) rr_par <- FALSE
   if (requireNamespace("RRPP", quietly = TRUE) && nlevels(gold_df$scientificName) >= 2L) {
     fit_rrpp <- .run_lm_rrpp_pinned(Y, gold_df$log_centsize, gold_df$scientificName, gold_df$eff_weight, permutations, rr_par)

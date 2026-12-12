@@ -1,14 +1,14 @@
 # Step 03 Point-1-Preserving Winding, OTU-Anchored ECT PCA & Step 02 Trait Agg
 .step03_ect_traits_ensure_deps <- function() {
-  if (exists("packera_source_once", mode = "function")) {
-    packera_source_once("scripts/core/db_utils.R", "packera_mclapply")
-    packera_source_once("scripts/morphometrics/step03_config_scale_utils.R", c("discover_step03_photometry_cols", "STEP03_LEAF_ARCH_MED_COLS"))
-    packera_source_once("scripts/morphometrics/dissected_leaf_utils.R", c("read_numpy_ect_r", "compute_cycle_ect_r"))
-    packera_source_once("scripts/morphometrics/step03_phase_and_ect_utils.R", c("compute_smooth_unified_ect_r", "normalize_ect_matrix_to_unified_sublevel_r", "resolve_ect_pc1_sign_target_r"))
+  if (exists("plantmatics_source_once", mode = "function")) {
+    plantmatics_source_once("scripts/core/db_utils.R", "plantmatics_par_lapply")
+    plantmatics_source_once("scripts/morphometrics/step03_config_scale_utils.R", c("discover_step03_photometry_cols", "STEP03_LEAF_ARCH_MED_COLS"))
+    plantmatics_source_once("scripts/morphometrics/dissected_leaf_utils.R", c("read_numpy_ect_r", "compute_cycle_ect_r"))
+    plantmatics_source_once("scripts/morphometrics/step03_phase_and_ect_utils.R", c("compute_smooth_unified_ect_r", "normalize_ect_matrix_to_unified_sublevel_r", "resolve_ect_pc1_sign_target_r"))
     return(invisible(TRUE))
   }
   for (pair in list(
-    list(!exists("packera_mclapply", mode = "function"), c("scripts/core/db_utils.R", "db_utils.R")),
+    list(!exists("plantmatics_par_lapply", mode = "function"), c("scripts/core/db_utils.R", "db_utils.R")),
     list(!exists("discover_step03_photometry_cols", mode = "function") || !exists("STEP03_LEAF_ARCH_MED_COLS"), c("scripts/morphometrics/step03_config_scale_utils.R", "step03_config_scale_utils.R")),
     list(!exists("read_numpy_ect_r", mode = "function") || !exists("compute_cycle_ect_r", mode = "function"), c("scripts/morphometrics/dissected_leaf_utils.R", "dissected_leaf_utils.R")),
     list(!exists("compute_smooth_unified_ect_r", mode = "function"), c("scripts/morphometrics/step03_phase_and_ect_utils.R", "step03_phase_and_ect_utils.R"))
@@ -114,9 +114,9 @@ extract_step03_leaf_ect_vectors <- function(contours_list, fac_df, masks_dir = N
   lid_v <- if (has_df && "leaf_id" %in% names(fac_df)) { l <- suppressWarnings(as.integer(fac_df$leaf_id)); ifelse(is.na(l), seq_len(n_leaves), l) } else seq_len(n_leaves)
   sid_v <- if (has_df && "shape_id" %in% names(fac_df)) { s <- trimws(as.character(fac_df$shape_id)); s[is.na(s)] <- ""; s } else rep("", n_leaves)
   ep_v <- if (has_df && "ect_path" %in% names(fac_df)) { e <- trimws(as.character(fac_df$ect_path)); e[is.na(e)] <- ""; e } else rep("", n_leaves)
-  n_w <- if (n_leaves >= 32L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, ceiling(n_leaves / 32L)) else 1L
+  n_w <- if (n_leaves >= 32L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, ceiling(n_leaves / 32L)) else 1L
   chunks <- parallel::splitIndices(n_leaves, max(1L, min(n_leaves, n_w)))
-  run_pl <- function(X, FUN) if (n_w > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(X, FUN, mc.cores = n_w, mc.preschedule = FALSE) else lapply(X, FUN)
+  run_pl <- function(X, FUN) if (n_w > 1L && exists("plantmatics_par_lapply", mode = "function")) plantmatics_par_lapply(X, FUN, mc.cores = n_w, mc.preschedule = FALSE) else lapply(X, FUN)
 
   has_coos <- !is.null(contours_list) && length(contours_list) > 0L
   coo_nms <- if (has_coos) names(contours_list) else NULL; rn_df <- if (has_df) rownames(fac_df) else NULL
@@ -255,9 +255,9 @@ fit_and_project_otu_ect_pca <- function(leaf_ect_mat, leaf_df, specimen_df, acti
     }
     list(em = em_s, ov = ov_s, cp = cp_s, ls = ls_s)
   }
-  n_w_o <- if (n_spec >= 64L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, ceiling(n_spec / 64L)) else 1L
-  if (n_w_o > 1L && exists("packera_mclapply", mode = "function")) {
-    o_res <- packera_mclapply(parallel::splitIndices(n_spec, min(n_spec, n_w_o)), otu_chunk_fn, mc.cores = n_w_o)
+  n_w_o <- if (n_spec >= 64L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, ceiling(n_spec / 64L)) else 1L
+  if (n_w_o > 1L && exists("plantmatics_par_lapply", mode = "function")) {
+    o_res <- plantmatics_par_lapply(parallel::splitIndices(n_spec, min(n_spec, n_w_o)), otu_chunk_fn, mc.cores = n_w_o)
     otu_ect_mat <- do.call(rbind, lapply(o_res, `[[`, "em")); storage.mode(otu_ect_mat) <- "double"
     otu_valid <- unlist(lapply(o_res, `[[`, "ov"), use.names = FALSE)
     otu_comp <- unlist(lapply(o_res, `[[`, "cp"), use.names = FALSE); otu_lsym <- unlist(lapply(o_res, `[[`, "ls"), use.names = FALSE)
@@ -383,9 +383,9 @@ aggregate_step02_traits_by_otu <- function(leaf_df, grp_indices, prim_zones, cal
     }
     d
   }
-  n_w_t <- if (n_g >= 64L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, ceiling(n_g / 128L)) else 1L
-  if (n_w_t > 1L && exists("packera_mclapply", mode = "function")) {
-    out <- do.call(rbind, packera_mclapply(parallel::splitIndices(n_g, min(n_g, n_w_t)), agg_tr_chunk, mc.cores = n_w_t))
+  n_w_t <- if (n_g >= 64L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, ceiling(n_g / 128L)) else 1L
+  if (n_w_t > 1L && exists("plantmatics_par_lapply", mode = "function")) {
+    out <- do.call(rbind, plantmatics_par_lapply(parallel::splitIndices(n_g, min(n_g, n_w_t)), agg_tr_chunk, mc.cores = n_w_t))
     rownames(out) <- as.character(seq_len(n_g)); out
   } else agg_tr_chunk(seq_len(n_g))
 }

@@ -90,7 +90,7 @@ select_adaptive_reference_anchors <- function(
   lqw_col <- if ("leaf_quality_weight" %in% names(df)) suppressWarnings(as.numeric(df$leaf_quality_weight)) else NULL
 
   unique_taxa <- unique(taxa_vec[valid_pool])
-  par_taxa <- length(unique_taxa) >= 2L && n >= 80L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")
+  par_taxa <- length(unique_taxa) >= 2L && n >= 80L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")
   eval_one_taxon <- function(tx) {
     .eval_taxon_anchor_pruning_and_promo(
       tx = tx, df = df, X_use = X_use, S_pool = S_pool, S_pool_inv = S_pool_inv,
@@ -106,7 +106,7 @@ select_adaptive_reference_anchors <- function(
   }
 
   tx_results <- if (isTRUE(par_taxa)) {
-    packera_mclapply(unique_taxa, eval_one_taxon, mc.cores = resolve_packera_workers(64L, length(unique_taxa)), mc.preschedule = FALSE)
+    plantmatics_par_lapply(unique_taxa, eval_one_taxon, mc.cores = resolve_plantmatics_workers(64L, length(unique_taxa)), mc.preschedule = FALSE)
   } else {
     lapply(unique_taxa, eval_one_taxon)
   }
@@ -207,9 +207,9 @@ select_adaptive_reference_anchors <- function(
         }
         list(mu = mu_k, pos = pos_k, d2_self = d2_self)
       }
-      cl_par <- K_cl >= 2L && length(cl_act_idx) >= 80L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")
+      cl_par <- K_cl >= 2L && length(cl_act_idx) >= 80L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")
       cl_tx_res <- if (isTRUE(cl_par)) {
-        packera_mclapply(seq_len(K_cl), prep_tx_cl, mc.cores = resolve_packera_workers(64L, K_cl), mc.preschedule = FALSE)
+        plantmatics_par_lapply(seq_len(K_cl), prep_tx_cl, mc.cores = resolve_plantmatics_workers(64L, K_cl), mc.preschedule = FALSE)
       } else {
         lapply(seq_len(K_cl), prep_tx_cl)
       }

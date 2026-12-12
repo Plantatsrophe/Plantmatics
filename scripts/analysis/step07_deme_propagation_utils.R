@@ -253,6 +253,6 @@ if (!exists(".is_step07_centroid_coord", mode = "function")) {
   (length(near) > 0L) && nzchar(eco_l3[i]) && any(nzchar(eco_l3[near]) & eco_l3[near] == eco_l3[i])
 }
 .prop_par_chunks <- function(idx_v, fn, min_n = 256L) {
-  nw <- if (length(idx_v) >= as.integer(min_n) && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(idx_v)) else 1L
-  if (nw > 1L) packera_mclapply(lapply(parallel::splitIndices(length(idx_v), nw), function(k) idx_v[k]), fn, mc.cores = nw) else list(fn(idx_v))
+  nw <- if (length(idx_v) >= as.integer(min_n) && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(idx_v)) else 1L
+  if (nw > 1L) plantmatics_par_lapply(lapply(parallel::splitIndices(length(idx_v), nw), function(k) idx_v[k]), fn, mc.cores = nw) else list(fn(idx_v))
 }

@@ -113,7 +113,7 @@ def init_segment_pipeline_state(
     )
     has_explicit_gpu_bs = (
         gpu_batch_size is not None
-        or bool(os.environ.get("PLANTMATICS_GPU_BATCH_SIZE", "").strip() or os.environ.get("PACKERA_GPU_BATCH_SIZE", "").strip())
+        or bool(os.environ.get("PLANTMATICS_GPU_BATCH_SIZE", "").strip() or os.environ.get("PLANTMATICS_GPU_BATCH_SIZE", "").strip())
         or pipe.config.compute.gpu_batch_size is not None
     )
     pipe.force = force
@@ -180,7 +180,7 @@ def init_segment_pipeline_state(
     pipe.voucher_partial_vest_by_cat = {}
     pipe.stage2_batch_size = max(1, int(pipe.gpu_batch_size))
 
-    env_wave_size = _resolve_env_int("PLANTMATICS_WAVE_SIZE", "PACKERA_WAVE_SIZE")
+    env_wave_size = _resolve_env_int("PLANTMATICS_WAVE_SIZE")
     if wave_size is not None:
         pipe.stage1_wave_size = max(1, int(wave_size))
     elif env_wave_size is not None:
@@ -190,9 +190,9 @@ def init_segment_pipeline_state(
     else:
         pipe.stage1_wave_size = 16
 
-    pipe.prefetch_workers_override = max(1, int(prefetch_workers)) if prefetch_workers is not None else _resolve_env_int("PLANTMATICS_PREFETCH_WORKERS", "PACKERA_PREFETCH_WORKERS")
-    pipe.prep_workers_override = max(1, int(prep_workers)) if prep_workers is not None else _resolve_env_int("PLANTMATICS_PREP_WORKERS", "PACKERA_PREP_WORKERS")
-    pipe.post_workers_override = max(1, int(post_workers)) if post_workers is not None else _resolve_env_int("PLANTMATICS_POST_WORKERS", "PACKERA_POST_WORKERS")
+    pipe.prefetch_workers_override = max(1, int(prefetch_workers)) if prefetch_workers is not None else _resolve_env_int("PLANTMATICS_PREFETCH_WORKERS")
+    pipe.prep_workers_override = max(1, int(prep_workers)) if prep_workers is not None else _resolve_env_int("PLANTMATICS_PREP_WORKERS")
+    pipe.post_workers_override = max(1, int(post_workers)) if post_workers is not None else _resolve_env_int("PLANTMATICS_POST_WORKERS")
 
     pipe.vouchers_taxa = {}
     if pipe.vouchers_csv.exists() and pipe.vouchers_csv.stat().st_size > 0:
@@ -269,7 +269,7 @@ def purge_voucher_disk_artifacts(pipe: Any, catalog_number: str) -> None:
     if (
         pipe.force
         and os.environ.get("PLANTMATICS_DEMO_MODE") != "1"
-        and os.environ.get("PACKERA_DEMO_MODE") != "1"
+        and os.environ.get("PLANTMATICS_DEMO_MODE") != "1"
         and is_canonical_or_explicit_db_context(pipe.output_dir)
     ):
         canon_data = PROJECT_ROOT / "data"

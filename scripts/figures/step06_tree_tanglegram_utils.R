@@ -3,7 +3,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # Module: scripts/figures/step06_tree_tanglegram_utils.R
 # Shared Step 06 phylogenomic figure utilities:
 #   1. M/P technical replicate taxon propagation (fixes PACSERNC1M Unknown).
-#   2. Deterministic 200-replicate alignment bootstrap support via packera_mclapply
+#   2. Deterministic 200-replicate alignment bootstrap support via plantmatics_par_lapply
 #      when RAxML_bestTree has no embedded node labels (cached on disk).
 #   3. Borderless phylogenetic layout with filled support circles & scale bar.
 #   4. Moore-Pollard & Mandel (2024) side-by-side Nuclear vs. Plastome tanglegram.
@@ -31,7 +31,7 @@ resolve_replicate_taxon_06a <- function(plot_df) {
 }
 
 .find_nextrad_phylip_06a <- function() {
-  raw_env <- trimws(Sys.getenv("PLANTMATICS_GENOMICS_DIR", unset = Sys.getenv("PACKERA_GENOMICS_DIR", unset = "")))
+  raw_env <- trimws(Sys.getenv("PLANTMATICS_GENOMICS_DIR", unset = Sys.getenv("PLANTMATICS_GENOMICS_DIR", unset = "")))
   cands <- if (nzchar(raw_env)) {
     c(file.path(raw_env, "snpsaurus_nextrad", "packera.phylip"), file.path(raw_env, "packera.phylip"))
   } else {
@@ -65,8 +65,8 @@ resolve_replicate_taxon_06a <- function(plot_df) {
     sb <- tcrossprod(m_a) + tcrossprod(m_g) + tcrossprod(m_c) + tcrossprod(m_t)
     list(D = pmax(0.0, cb - sb), C = cb)
   }
-  nw <- if (exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(16L, length(blks)) else 1L
-  res_b <- if (nw >= 2L) packera_mclapply(blks, comp_blk, mc.cores = nw) else lapply(blks, comp_blk)
+  nw <- if (exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(16L, length(blks)) else 1L
+  res_b <- if (nw >= 2L) plantmatics_par_lapply(blks, comp_blk, mc.cores = nw) else lapply(blks, comp_blk)
   nt <- nrow(raw_i)
   arr_d <- array(0.0, dim = c(nt, nt, length(res_b))); arr_c <- array(0.0, dim = c(nt, nt, length(res_b)))
   for (bi in seq_along(res_b)) { arr_d[, , bi] <- res_b[[bi]]$D; arr_c[, , bi] <- res_b[[bi]]$C }
@@ -108,8 +108,8 @@ ensure_phylip_bootstrap_support_06a <- function(tr, n_boot = 200L) {
     if (any(!is.finite(dm))) dm[!is.finite(dm)] <- max(c(dm[is.finite(dm)], 0.05))
     tryCatch(ape::bionj(stats::as.dist(dm)), error = function(e) NULL)
   }
-  nw <- if (sink.number() == 0L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(8L, as.integer(n_boot)) else 1L
-  boot_trees <- if (nw >= 2L) packera_mclapply(seq_len(as.integer(n_boot)), boot_fn, mc.cores = nw) else lapply(seq_len(as.integer(n_boot)), boot_fn)
+  nw <- if (sink.number() == 0L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(8L, as.integer(n_boot)) else 1L
+  boot_trees <- if (nw >= 2L) plantmatics_par_lapply(seq_len(as.integer(n_boot)), boot_fn, mc.cores = nw) else lapply(seq_len(as.integer(n_boot)), boot_fn)
   boot_trees <- boot_trees[!vapply(boot_trees, is.null, logical(1))]
   if (length(boot_trees) < 20L) return(tr)
   cl_cnt <- tryCatch(ape::prop.clades(tr_clean, boot_trees, rooted = ape::is.rooted(tr_clean)), error = function(e) NULL)

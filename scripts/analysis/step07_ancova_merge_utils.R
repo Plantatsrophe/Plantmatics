@@ -87,8 +87,8 @@ audit_institutional_batch_effects_ancova <- function(df, min_obs = 5L) {
       Batch_Effect_Status = ifelse(partial_eta_sq < 0.05, "Pass (<0.05)", "Exceeds 0.05"), stringsAsFactors = FALSE
     )
   }
-  nw_anc <- if (length(resp_cols) >= 4L && sum(base_valid) >= 500L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(resp_cols)) else 1L
-  rows_out <- Filter(Negate(is.null), if (nw_anc > 1L) packera_mclapply(resp_cols, eval_rc, mc.cores = nw_anc) else lapply(resp_cols, eval_rc))
+  nw_anc <- if (length(resp_cols) >= 4L && sum(base_valid) >= 500L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(resp_cols)) else 1L
+  rows_out <- Filter(Negate(is.null), if (nw_anc > 1L) plantmatics_par_lapply(resp_cols, eval_rc, mc.cores = nw_anc) else lapply(resp_cols, eval_rc))
   if (length(rows_out) == 0L) return(NULL)
   out_df <- do.call(rbind, rows_out); out_df$p_adj_bh <- signif(stats::p.adjust(out_df$P_value, method = "BH"), 4); out_df
 }
@@ -252,7 +252,7 @@ build_triage_queue <- function(opts) {
     )
     step07_chr_coalesce <- c("ecotype_regime", "sensu_stricto_ecotype_regime", "biogeographic_sector", "anthesis_filter_status", "nearest_type_niche_basionym", "typified_basionym", "concept_synonymy_status", "anchor_tier_source")
     step07_lgl_coalesce <- c("is_open_or_hybrid_concept", "is_heterotypic_type_audit", "is_calibrated_mm")
-    run_dir_env <- env_plantmatics_or_packera("PLANTMATICS_RUN_DIR", "PACKERA_RUN_DIR")
+    run_dir_env <- env_plantmatics_get("PLANTMATICS_RUN_DIR")
     def_dt_dir <- normalizePath(if (nzchar(run_dir_env)) file.path(run_dir_env, "data/tables") else "data/tables", mustWork = FALSE)
     vouch_dir <- normalizePath(dirname(opts$vouchers), mustWork = FALSE); is_isolated_vouch_dir <- !identical(vouch_dir, def_dt_dir)
     if (is_isolated_vouch_dir) {
@@ -362,9 +362,9 @@ build_triage_queue <- function(opts) {
   if (exists("load_step07_genomic_metrics", mode = "function")) vouchers <- load_step07_genomic_metrics(opts, vouchers)
   if (exists("hydrate_step07_organellar_placement_metrics", mode = "function")) vouchers <- hydrate_step07_organellar_placement_metrics(vouchers, opts)
   opts_cyto_q <- opts
-  if (is.null(opts_cyto_q$db_path)) { db_env_q <- env_plantmatics_or_packera("PLANTMATICS_DB_PATH", "PACKERA_DB_PATH"); if (nzchar(db_env_q)) opts_cyto_q$db_path <- db_env_q }
+  if (is.null(opts_cyto_q$db_path)) { db_env_q <- env_plantmatics_get("PLANTMATICS_DB_PATH"); if (nzchar(db_env_q)) opts_cyto_q$db_path <- db_env_q }
   if (is.null(opts_cyto_q$report_out) && !is.null(opts_cyto_q$output_report) && nzchar(opts_cyto_q$output_report)) opts_cyto_q$report_out <- opts_cyto_q$output_report
-  cyto_dir_q <- if (!is.null(opts_cyto_q$cytology_dir) && nzchar(opts_cyto_q$cytology_dir)) opts_cyto_q$cytology_dir else { env_cdir_q <- env_plantmatics_or_packera("PLANTMATICS_CYTOLOGY_DIR", "PACKERA_CYTOLOGY_DIR"); if (nzchar(env_cdir_q)) env_cdir_q else "data/cytology" }
+  cyto_dir_q <- if (!is.null(opts_cyto_q$cytology_dir) && nzchar(opts_cyto_q$cytology_dir)) opts_cyto_q$cytology_dir else { env_cdir_q <- env_plantmatics_get("PLANTMATICS_CYTOLOGY_DIR"); if (nzchar(env_cdir_q)) env_cdir_q else "data/cytology" }
   if (exists("run_step07_cytology_integration", mode = "function")) { vouchers <- run_step07_cytology_integration(vouchers, cytology_dir = cyto_dir_q, opts = opts_cyto_q); attr(vouchers, "step07_cytology_executed") <- TRUE }
   cyto_md_q <- attr(vouchers, "cytology_markdown_lines"); cyto_bar_lbl_q <- attr(vouchers, "cytotype_barrier_labels"); gigas_df_q <- attr(vouchers, "gigas_concordance_df")
   if (exists("run_step07_genomic_propagation", mode = "function")) vouchers <- run_step07_genomic_propagation(vouchers, opts)

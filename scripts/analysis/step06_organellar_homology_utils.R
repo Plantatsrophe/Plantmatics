@@ -230,6 +230,6 @@ score_organellar_homologous_pool_r <- function(
     )
   }
 
-  nw_q <- if (use_par && nrow(qdf) >= 8L) resolve_packera_workers(64L, nrow(qdf)) else 1L
-  Filter(Negate(is.null), if (nw_q > 1L) packera_mclapply(seq_len(nrow(qdf)), eval_q, mc.cores = nw_q) else lapply(seq_len(nrow(qdf)), eval_q))
+  nw_q <- if (use_par && nrow(qdf) >= 8L) resolve_plantmatics_workers(64L, nrow(qdf)) else 1L
+  Filter(Negate(is.null), if (nw_q > 1L) plantmatics_par_lapply(seq_len(nrow(qdf)), eval_q, mc.cores = nw_q) else lapply(seq_len(nrow(qdf)), eval_q))
 }

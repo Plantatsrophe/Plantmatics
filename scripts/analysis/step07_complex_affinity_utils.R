@@ -63,8 +63,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 }
 
 if (!exists(".is_step07_centroid_coord", mode = "function")) {
-  if (!exists("packera_source_once", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
-  if (exists("packera_source_once", mode = "function")) packera_source_once("scripts/analysis/step07_hopkins_consensus_utils.R", ".is_step07_centroid_coord", optional = TRUE)
+  if (!exists("plantmatics_source_once", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
+  if (exists("plantmatics_source_once", mode = "function")) plantmatics_source_once("scripts/analysis/step07_hopkins_consensus_utils.R", ".is_step07_centroid_coord", optional = TRUE)
 }
 
 # 3. Dynamic Morphometric & Ecological Feature Discovery
@@ -184,8 +184,8 @@ compute_ecological_affinity <- function(morph_df, taxa, anchor_mask = NULL) {
     K_mat <- exp(-0.5 * (outer(grid_pts[, 1L], Zt[, 1L], "-")^2 + outer(grid_pts[, 2L], Zt[, 2L], "-")^2) / (bw^2))
     p <- as.numeric(K_mat %*% wt_t); p / max(sum(p), 1e-12)
   }
-  nw_ek <- if (n >= 500L && n_taxa >= 4L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, n_taxa) else 1L
-  dens_by_tx <- stats::setNames(if (nw_ek > 1L) packera_mclapply(taxa, eval_tx_kde, mc.cores = nw_ek) else lapply(taxa, eval_tx_kde), taxa)
+  nw_ek <- if (n >= 500L && n_taxa >= 4L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, n_taxa) else 1L
+  dens_by_tx <- stats::setNames(if (nw_ek > 1L) plantmatics_par_lapply(taxa, eval_tx_kde, mc.cores = nw_ek) else lapply(taxa, eval_tx_kde), taxa)
   has_tx_env <- stats::setNames(!vapply(dens_by_tx, is.null, logical(1L)), taxa)
   for (i in seq_len(n_taxa)) for (j in seq_len(n_taxa)) if (i != j) {
     if (has_tx_env[[taxa[i]]] && has_tx_env[[taxa[j]]]) {
@@ -282,8 +282,8 @@ compute_morphometric_affinity <- function(morph_df, anchor_df, taxa) {
     }
     row_out
   }
-  nw_cm <- if (nrow(morph_df) >= 500L && n_taxa >= 4L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, n_taxa) else 1L
-  cm_rows <- if (nw_cm > 1L) packera_mclapply(seq_len(n_taxa), eval_tx_cm, mc.cores = nw_cm) else lapply(seq_len(n_taxa), eval_tx_cm)
+  nw_cm <- if (nrow(morph_df) >= 500L && n_taxa >= 4L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, n_taxa) else 1L
+  cm_rows <- if (nw_cm > 1L) plantmatics_par_lapply(seq_len(n_taxa), eval_tx_cm, mc.cores = nw_cm) else lapply(seq_len(n_taxa), eval_tx_cm)
   for (i in seq_len(n_taxa)) C_morph[i, ] <- cm_rows[[i]]
   C_morph_sym <- 0.5 * (C_morph + t(C_morph)); diag(C_morph_sym) <- 0.0; S_morph <- 0.60 * K_mahal + 0.40 * C_morph_sym; diag(S_morph) <- 0.0
   list(S_morph = S_morph, K_mahal = K_mahal, C_morph_sym = C_morph_sym, D2_mahal = D2_mahal, morph_features = feat_cols, p_morph = p)

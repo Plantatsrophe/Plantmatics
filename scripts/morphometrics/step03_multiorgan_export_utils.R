@@ -179,11 +179,11 @@ augment_step03_multiorgan_otu_traits <- function(specimen_df, leaf_df) {
     }
     mat
   }
-  n_w_mo <- if (n_s >= 256L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, ceiling(n_s / 128L)) else 1L
-  res_mat <- if (n_w_mo > 1L && exists("packera_mclapply", mode = "function")) do.call(rbind, packera_mclapply(parallel::splitIndices(n_s, min(n_s, n_w_mo)), eval_s03_chunk, mc.cores = n_w_mo, mc.preschedule = FALSE)) else eval_s03_chunk(seq_len(n_s))
+  n_w_mo <- if (n_s >= 256L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, ceiling(n_s / 128L)) else 1L
+  res_mat <- if (n_w_mo > 1L && exists("plantmatics_par_lapply", mode = "function")) do.call(rbind, plantmatics_par_lapply(parallel::splitIndices(n_s, min(n_s, n_w_mo)), eval_s03_chunk, mc.cores = n_w_mo, mc.preschedule = FALSE)) else eval_s03_chunk(seq_len(n_s))
   for (oc in out_cols) specimen_df[[oc]] <- as.numeric(res_mat[, oc])
-  if (!exists("enrich_step03_vestiture_from_all_leaves_r", mode = "function") && exists("packera_source_once", mode = "function")) {
-    packera_source_once("scripts/morphometrics/step03_vestiture_pool_utils.R", "enrich_step03_vestiture_from_all_leaves_r")
+  if (!exists("enrich_step03_vestiture_from_all_leaves_r", mode = "function") && exists("plantmatics_source_once", mode = "function")) {
+    plantmatics_source_once("scripts/morphometrics/step03_vestiture_pool_utils.R", "enrich_step03_vestiture_from_all_leaves_r")
   }
   if (exists("enrich_step03_vestiture_from_all_leaves_r", mode = "function")) {
     specimen_df <- enrich_step03_vestiture_from_all_leaves_r(specimen_df)

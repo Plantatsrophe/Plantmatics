@@ -80,7 +80,7 @@ def resolve_db_path(
         eff_run = (
             (str(run_dir).strip() if run_dir is not None else "")
             or os.environ.get("PLANTMATICS_RUN_DIR", "").strip()
-            or os.environ.get("PACKERA_RUN_DIR", "").strip()
+            or os.environ.get("PLANTMATICS_RUN_DIR", "").strip()
         )
         if eff_run:
             rdir = Path(eff_run).resolve()
@@ -100,7 +100,7 @@ def resolve_db_path(
 
     env_db = (
         os.environ.get("PLANTMATICS_DB_PATH", "").strip()
-        or os.environ.get("PACKERA_DB_PATH", "").strip()
+        or os.environ.get("PLANTMATICS_DB_PATH", "").strip()
     )
     if env_db:
         if env_db == ":memory:":
@@ -118,14 +118,14 @@ def is_canonical_or_explicit_db_context(
     workspace_root: Path = PROJECT_ROOT,
 ) -> bool:
     """
-    Return True when `PLANTMATICS_DB_PATH` or `PACKERA_DB_PATH` is explicitly configured
+    Return True when `PLANTMATICS_DB_PATH` or `PLANTMATICS_DB_PATH` is explicitly configured
     OR when `target_path` lives inside `workspace_root` (either canonical `data/` or
     `runs/<run_id>/`), and False when a standalone unit test writes into an isolated
     `/tmp` directory without setting either DB path environment variable.
     """
     if (
         os.environ.get("PLANTMATICS_DB_PATH", "").strip()
-        or os.environ.get("PACKERA_DB_PATH", "").strip()
+        or os.environ.get("PLANTMATICS_DB_PATH", "").strip()
     ):
         return True
     if target_path is None:

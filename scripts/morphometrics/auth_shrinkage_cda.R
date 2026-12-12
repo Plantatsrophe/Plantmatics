@@ -192,10 +192,10 @@ compute_weighted_shrinkage_cda_loocv <- function(
     list(idx = idx_out, prd = prd_out)
   }
 
-  n_wf <- if (length(u_folds) >= 2L && (N_a * length(u_folds) >= 200L) && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(u_folds)) else 1L
-  if (n_wf > 1L && exists("packera_mclapply", mode = "function")) {
+  n_wf <- if (length(u_folds) >= 2L && (N_a * length(u_folds) >= 200L) && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(u_folds)) else 1L
+  if (n_wf > 1L && exists("plantmatics_par_lapply", mode = "function")) {
     f_ch <- parallel::splitIndices(length(u_folds), min(length(u_folds), n_wf))
-    f_res <- packera_mclapply(f_ch, function(ci) eval_fold_chunk(u_folds[ci]), mc.cores = length(f_ch), mc.preschedule = FALSE)
+    f_res <- plantmatics_par_lapply(f_ch, function(ci) eval_fold_chunk(u_folds[ci]), mc.cores = length(f_ch), mc.preschedule = FALSE)
     for (fr in f_res) if (length(fr$idx) > 0L) pred_cv[fr$idx] <- fr$prd
   } else {
     fr1 <- eval_fold_chunk(u_folds)

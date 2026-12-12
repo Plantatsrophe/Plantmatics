@@ -120,7 +120,7 @@ def _prewarm_shared_caches(ws: Path, threads: int, run_fn: Callable[..., Any]) -
     boot_ok = not phy_p.is_file() or (phy_p.parent / "packera_raxml_boot200_cache.rds").is_file()
     if bm_ok and boot_ok:
         return
-    env = {**os.environ, **NATIVE_THREAD_ENV, "PLANTMATICS_MAX_WORKERS": str(threads), "PACKERA_MAX_WORKERS": str(threads)}
+    env = {**os.environ, **NATIVE_THREAD_ENV, "PLANTMATICS_MAX_WORKERS": str(threads)}
     r_code = (
         "if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL); "
         "source('scripts/core/db_utils.R'); source('scripts/figures/theme_packera_pub.R'); "
@@ -145,9 +145,9 @@ def _regenerate_single_stage(
     rel_id, focal_tx, is_intra = _parse_stage_metadata(stage_dir, ws)
     env = {
         **os.environ, **NATIVE_THREAD_ENV,
-        "PLANTMATICS_MAX_WORKERS": str(max(1, child_threads)), "PACKERA_MAX_WORKERS": str(max(1, child_threads)),
-        "PLANTMATICS_RUN_DIR": str(stage_dir), "PACKERA_RUN_DIR": str(stage_dir), "PLANTMATICS_DB_PATH": str(db_path),
-        "PLANTMATICS_SKIP_FIGURES": "0", "PACKERA_SKIP_FIGURES": "0", "PLANTMATICS_DEFER_FIGURES": "0",
+        "PLANTMATICS_MAX_WORKERS": str(max(1, child_threads)), "PLANTMATICS_MAX_WORKERS": str(max(1, child_threads)),
+        "PLANTMATICS_RUN_DIR": str(stage_dir), "PLANTMATICS_DB_PATH": str(db_path),
+        "PLANTMATICS_SKIP_FIGURES": "0", "PLANTMATICS_DEFER_FIGURES": "0",
     }
     py_bin = str(ws / ".venv" / "bin" / "python") if (ws / ".venv" / "bin" / "python").is_file() else sys.executable
     v_csv = stage_dir / "data" / "tables" / "curated_vouchers.csv"
@@ -192,8 +192,8 @@ def _regenerate_stage06_diag(s6_dir: Path, ws: Path, child_threads: int, run_fn:
     py_bin = str(ws / ".venv" / "bin" / "python") if (ws / ".venv" / "bin" / "python").is_file() else sys.executable
     env = {
         **os.environ, **NATIVE_THREAD_ENV,
-        "PLANTMATICS_MAX_WORKERS": str(max(1, child_threads)), "PACKERA_MAX_WORKERS": str(max(1, child_threads)),
-        "PLANTMATICS_SKIP_FIGURES": "0", "PACKERA_SKIP_FIGURES": "0", "PLANTMATICS_DEFER_FIGURES": "0",
+        "PLANTMATICS_MAX_WORKERS": str(max(1, child_threads)), "PLANTMATICS_MAX_WORKERS": str(max(1, child_threads)),
+        "PLANTMATICS_SKIP_FIGURES": "0", "PLANTMATICS_DEFER_FIGURES": "0",
     }
     r_args = ["--source-run", str(s3_dir), "--run-dir", str(s6_dir), "--run-id", rel_id]
     if focal_tx:
@@ -247,7 +247,7 @@ def regenerate_all_figures(
     nov_results: List[str] = []
     orp_results: List[str] = []
     py_bin_n = str(ws / ".venv" / "bin" / "python") if (ws / ".venv" / "bin" / "python").is_file() else sys.executable
-    env_p = {**os.environ, **NATIVE_THREAD_ENV, "PLANTMATICS_MAX_WORKERS": str(eff_threads), "PACKERA_MAX_WORKERS": str(eff_threads), "PLANTMATICS_SKIP_FIGURES": "0", "PACKERA_SKIP_FIGURES": "0", "PLANTMATICS_DEFER_FIGURES": "0"}
+    env_p = {**os.environ, **NATIVE_THREAD_ENV, "PLANTMATICS_MAX_WORKERS": str(eff_threads), "PLANTMATICS_SKIP_FIGURES": "0", "PLANTMATICS_DEFER_FIGURES": "0"}
     for od in targets["orphan_swarm"]:
         cmd_o = _build_r_cmd(ws, py_bin_n, ws / "scripts" / "figures" / "step07_orphan_swarm_figures.R", ["--stage-dir", str(od)], subprocess_fn)
         po = subprocess_fn(cmd_o, cwd=str(ws), env=env_p, check=False, capture_output=True, text=True)

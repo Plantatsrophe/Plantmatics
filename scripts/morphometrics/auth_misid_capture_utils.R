@@ -96,11 +96,11 @@ compute_observed_subset_lodo_d2_r <- function(
     list(rows = rows_p, p_sub = as.integer(p_sub), self_d2 = sd2_p, self_neff = sne_p, d2_mat = d2_m)
   }
 
-  n_wp <- if (length(u_pats) >= 2L && n_all >= 60L && exists("resolve_packera_workers", mode = "function")) {
-    resolve_packera_workers(64L, length(u_pats))
+  n_wp <- if (length(u_pats) >= 2L && n_all >= 60L && exists("resolve_plantmatics_workers", mode = "function")) {
+    resolve_plantmatics_workers(64L, length(u_pats))
   } else 1L
-  pat_res <- if (n_wp > 1L && exists("packera_mclapply", mode = "function")) {
-    packera_mclapply(u_pats, eval_pat, mc.cores = n_wp, mc.preschedule = FALSE)
+  pat_res <- if (n_wp > 1L && exists("plantmatics_par_lapply", mode = "function")) {
+    plantmatics_par_lapply(u_pats, eval_pat, mc.cores = n_wp, mc.preschedule = FALSE)
   } else {
     lapply(u_pats, eval_pat)
   }
@@ -216,9 +216,9 @@ compute_organ_block_concordance_r <- function(df, active_idx, y_a, w_a, g_levels
     list(obs = obs_b, fav = fav_b, ret_g = ret_g, is_nf = is_nf)
   }
 
-  n_wb <- if (n_all >= 120L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(blk_names)) else 1L
-  b_res <- if (n_wb > 1L && exists("packera_mclapply", mode = "function")) {
-    packera_mclapply(blk_names, eval_block, mc.cores = n_wb, mc.preschedule = FALSE)
+  n_wb <- if (n_all >= 120L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(blk_names)) else 1L
+  b_res <- if (n_wb > 1L && exists("plantmatics_par_lapply", mode = "function")) {
+    plantmatics_par_lapply(blk_names, eval_block, mc.cores = n_wb, mc.preschedule = FALSE)
   } else {
     lapply(blk_names, eval_block)
   }

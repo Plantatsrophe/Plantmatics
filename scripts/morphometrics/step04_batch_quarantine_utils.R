@@ -46,7 +46,7 @@ is_step04_visual_batch_trait <- function(col_nm) {
 
 load_step04_v2_config <- function(cfg_path = "config/config.yaml") {
   out <- list(ridge_intraspecific_max = 0.75, cda_prior_tempering_alpha = 0.50, enable_hgb_multiorgan_bridge = TRUE, batch_quarantine_phys_max_eta2 = 0.05, batch_quarantine_vis_post_eb_max_eta2 = 0.03, ect_export_pcs = 8L)
-  e1 <- if (exists("env_plantmatics_or_packera", mode = "function")) env_plantmatics_or_packera("PLANTMATICS_CONFIG_PATH", "PACKERA_CONFIG_PATH") else { v <- trimws(Sys.getenv("PLANTMATICS_CONFIG_PATH", unset = "")); if (nzchar(v)) v else trimws(Sys.getenv("PACKERA_CONFIG_PATH", unset = "")) }
+  e1 <- if (exists("env_plantmatics_get", mode = "function")) env_plantmatics_get("PLANTMATICS_CONFIG_PATH") else { v <- trimws(Sys.getenv("PLANTMATICS_CONFIG_PATH", unset = "")); if (nzchar(v)) v else trimws(Sys.getenv("PLANTMATICS_CONFIG_PATH", unset = "")) }
   eff <- if (nzchar(e1) && file.exists(e1)) e1 else cfg_path
   if (!nzchar(eff) || !file.exists(eff) || !requireNamespace("yaml", quietly = TRUE)) return(out)
   raw_y <- tryCatch(yaml::read_yaml(eff), error = function(e) NULL)
@@ -187,8 +187,8 @@ evaluate_step04_batch_quarantine <- function(df, cand_cols, ref_mask = NULL, phy
     }
     c(eta_v, pv_v)
   }
-  n_wbq <- if (length(rem) >= 6L && nrow(sub_all) >= 200L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(rem)) else 1L
-  bq_res <- if (n_wbq > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(seq_along(rem), eval_bq_one, mc.cores = n_wbq, mc.preschedule = FALSE) else lapply(seq_along(rem), eval_bq_one)
+  n_wbq <- if (length(rem) >= 6L && nrow(sub_all) >= 200L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(rem)) else 1L
+  bq_res <- if (n_wbq > 1L && exists("plantmatics_par_lapply", mode = "function")) plantmatics_par_lapply(seq_along(rem), eval_bq_one, mc.cores = n_wbq, mc.preschedule = FALSE) else lapply(seq_along(rem), eval_bq_one)
   etas <- vapply(bq_res, `[`, numeric(1L), 1L); pvals <- vapply(bq_res, `[`, numeric(1L), 2L)
   q_bh <- stats::p.adjust(pvals, method = "BH")
   thr <- ifelse(is_vis, as.numeric(vis_post_eb_max_eta2), as.numeric(phys_max_eta2))

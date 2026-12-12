@@ -62,7 +62,7 @@ run_multivariate_manova_audit <- function(
   include_gmm_clusters = FALSE
 ) {
   run_dir <- trimws(Sys.getenv("PLANTMATICS_RUN_DIR", unset = ""))
-  if (!nzchar(run_dir)) run_dir <- trimws(Sys.getenv("PACKERA_RUN_DIR", unset = ""))
+  if (!nzchar(run_dir)) run_dir <- trimws(Sys.getenv("PLANTMATICS_RUN_DIR", unset = ""))
   if (nzchar(run_dir)) {
     if (missing(output_group_csv) && !is.null(output_group_csv)) {
       output_group_csv <- file.path(run_dir, "outputs/reports/manova_group_significance.csv")
@@ -303,9 +303,9 @@ render_fig04c_supervised_ecoregion_cda <- function(
     "outputs/figures"
   }
   if (!exists("render_step04_ecoregion_batch_png", mode = "function")) {
-    if (exists("packera_source_once", mode = "function")) {
-      packera_source_once("scripts/figures/theme_packera_pub.R", "save_packera_png_300")
-      packera_source_once("scripts/figures/step04_figures.R", "render_step04_ecoregion_batch_png")
+    if (exists("plantmatics_source_once", mode = "function")) {
+      plantmatics_source_once("scripts/figures/theme_packera_pub.R", "save_packera_png_300")
+      plantmatics_source_once("scripts/figures/step04_figures.R", "render_step04_ecoregion_batch_png")
     } else if (file.exists("scripts/figures/step04_figures.R")) {
       if (file.exists("scripts/figures/theme_packera_pub.R")) source("scripts/figures/theme_packera_pub.R")
       source("scripts/figures/step04_figures.R")

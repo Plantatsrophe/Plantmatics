@@ -73,7 +73,6 @@ def launch_phase_a3_background(
         "PLANTMATICS_NO_LATEST_SYMLINK": "1",
         "PLANTMATICS_SKIP_SDM_PROJECTION": "1",
         "PLANTMATICS_MAX_WORKERS": str(t_eff),
-        "PACKERA_MAX_WORKERS": str(t_eff),
     })
 
     def _run_a3() -> Tuple[int, Dict[str, str]]:
@@ -187,7 +186,6 @@ def execute_low_n_endemic_dossiers(
                 "PLANTMATICS_NO_LATEST_SYMLINK": "1",
                 "PLANTMATICS_OUTER_STAGE_JOBS": str(n_conc),
                 "PLANTMATICS_MAX_WORKERS": str(t_sub),
-                "PACKERA_MAX_WORKERS": str(t_sub),
             })
         st_m: Dict[str, str] = {}
         return run_batch_fn(ws, f"{sp_name}[LowN]", sel, args, st_m, env_x or None), st_m

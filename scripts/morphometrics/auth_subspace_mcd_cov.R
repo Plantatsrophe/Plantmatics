@@ -259,8 +259,8 @@ select_morphometric_subspace <- function(X, group_vec = NULL, min_p = 2L, max_p 
     qb <- min(nb - 1L, max(floor(q_frac * nb), floor((nb + p_m + 1L) / 2L)))
     tryCatch(MASS::cov.rob(Xb, method = "mcd", quantile.used = qb), error = function(e) NULL)
   }
-  cand_fits <- if (isTRUE(allow_parallel) && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) {
-    packera_mclapply(seq_along(blocks), fit_block, mc.cores = resolve_packera_workers(64L, n_blk), mc.preschedule = FALSE)
+  cand_fits <- if (isTRUE(allow_parallel) && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) {
+    plantmatics_par_lapply(seq_along(blocks), fit_block, mc.cores = resolve_plantmatics_workers(64L, n_blk), mc.preschedule = FALSE)
   } else lapply(seq_along(blocks), fit_block)
   cand_fits <- Filter(function(f) !is.null(f) && !is.null(f$cov) && !is.null(f$center), cand_fits)
   if (length(cand_fits) == 0L) return(NULL)
@@ -384,8 +384,8 @@ split_bimodal_anchor_pools <- function(
     df_scale <- sqrt(nrow(X_t) / max(1.0, nrow(X_t) - 1.0))
     diff_t * df_scale
   }
-  resid_blocks <- if (length(u_pool_tx) >= 2L && sum(valid_pool) >= 120L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) {
-    packera_mclapply(u_pool_tx, build_resid, mc.cores = resolve_packera_workers(64L, length(u_pool_tx)), mc.preschedule = FALSE)
+  resid_blocks <- if (length(u_pool_tx) >= 2L && sum(valid_pool) >= 120L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) {
+    plantmatics_par_lapply(u_pool_tx, build_resid, mc.cores = resolve_plantmatics_workers(64L, length(u_pool_tx)), mc.preschedule = FALSE)
   } else {
     lapply(u_pool_tx, build_resid)
   }

@@ -348,8 +348,8 @@ run_nd_hypervolume_niche_tests <- function(
         if (!isTRUE(allow_mix_sym)) return(round(.compute_analytical_bc_nd(X_pool[s1, , drop = FALSE], X_pool[s2, , drop = FALSE], w1 = w_pool[s1], w2 = w_pool[s2])$BC_nd, 4))
         compute_nd_hypervolume_overlap(X_pool[s1, , drop = FALSE], X_pool[s2, , drop = FALSE], n_mc = 400L, seed = seed + b, allow_mixture = allow_mix_sym, w1 = w_pool[s1], w2 = w_pool[s2])$BC_nd
       }
-      nw_p <- if (n_p >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, n_p) else 1L
-      perm_bc <- if (nw_p > 1L && exists("packera_mclapply", mode = "function")) unlist(packera_mclapply(seq_len(n_p), ev_perm, mc.cores = nw_p), use.names = FALSE) else vapply(seq_len(n_p), ev_perm, numeric(1))
+      nw_p <- if (n_p >= 2L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, n_p) else 1L
+      perm_bc <- if (nw_p > 1L && exists("plantmatics_par_lapply", mode = "function")) unlist(plantmatics_par_lapply(seq_len(n_p), ev_perm, mc.cores = nw_p), use.names = FALSE) else vapply(seq_len(n_p), ev_perm, numeric(1))
       round((sum(perm_bc <= obs$BC_nd, na.rm = TRUE) + 1.0) / (sum(is.finite(perm_bc)) + 1.0), 4)
     }
     data.frame(
@@ -361,8 +361,8 @@ run_nd_hypervolume_niche_tests <- function(
       p_equiv_5D = p_eq, stringsAsFactors = FALSE
     )
   }
-  nw <- if (length(pairs_list) >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(pairs_list)) else 1L
+  nw <- if (length(pairs_list) >= 2L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(pairs_list)) else 1L
   if (nw > 1L) gc(FALSE)
-  res_l <- if (nw > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(seq_along(pairs_list), eval_pair, mc.cores = nw) else lapply(seq_along(pairs_list), eval_pair)
+  res_l <- if (nw > 1L && exists("plantmatics_par_lapply", mode = "function")) plantmatics_par_lapply(seq_along(pairs_list), eval_pair, mc.cores = nw) else lapply(seq_along(pairs_list), eval_pair)
   do.call(rbind, res_l)
 }

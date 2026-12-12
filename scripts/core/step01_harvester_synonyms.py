@@ -181,7 +181,7 @@ def _persist_dynamic_synonyms_for_taxon(canonical_packera: str) -> None:
         not canonical_packera
         or _harv._is_gbif_species_mocked()
         or os.environ.get("PLANTMATICS_DEMO_MODE") == "1"
-        or os.environ.get("PACKERA_DEMO_MODE") == "1"
+        or os.environ.get("PLANTMATICS_DEMO_MODE") == "1"
         or not _harv.is_canonical_or_explicit_db_context()
     ):
         return

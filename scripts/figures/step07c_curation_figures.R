@@ -47,8 +47,8 @@ render_step07c_curation_type_audit_png <- function(
   n <- nrow(tdf)
 
   sub_call <- if ("taxonomic_treatment_subtype" %in% names(tdf)) as.character(tdf$taxonomic_treatment_subtype) else if ("taxonomic_status_call" %in% names(tdf)) as.character(tdf$taxonomic_status_call) else rep("Confirmed_Species", n)
-  sub_call[is.na(sub_call) | !nzchar(trimws(sub_call)) | !(sub_call %in% names(PACKERA_TREATMENT_PALETTE))] <- "Confirmed_Species"
-  tdf$treatment_call <- factor(sub_call, levels = names(PACKERA_TREATMENT_PALETTE))
+  sub_call[is.na(sub_call) | !nzchar(trimws(sub_call)) | !(sub_call %in% names(PLANTMATICS_TREATMENT_PALETTE))] <- "Confirmed_Species"
+  tdf$treatment_call <- factor(sub_call, levels = names(PLANTMATICS_TREATMENT_PALETTE))
 
   # Panel A: Directed Misidentification Flows (or Cohort Curation Summary when 0 flagged)
   is_mis <- if ("taxonomic_treatment_subtype" %in% names(tdf)) (sub_call == "Misidentification_Reassign") else ((sub_call == "Misidentification_Reassign") | .s07c_bool(tdf$misidentification_flag, n))
@@ -75,7 +75,7 @@ render_step07c_curation_type_audit_png <- function(
     ggplot2::ggplot(ct_df, ggplot2::aes(x = .data$cnt, y = .data$lbl, fill = .data$call)) +
       ggplot2::geom_col(width = if (nrow(ct_df) <= 3L) 0.48 else 0.64, color = "white", linewidth = 0.35, show.legend = FALSE) +
       ggplot2::geom_text(ggplot2::aes(label = sprintf("%d (%.1f%%)", .data$cnt, .data$pct)), hjust = -0.10, size = 3.05, fontface = "bold", color = "#0F172A") +
-      ggplot2::scale_fill_manual(values = PACKERA_TREATMENT_PALETTE) +
+      ggplot2::scale_fill_manual(values = PLANTMATICS_TREATMENT_PALETTE) +
       ggplot2::scale_x_continuous(breaks = .int_breaks_07c, expand = ggplot2::expansion(mult = c(0, 0.32))) +
       .open_theme_07c(base_size = 10.6) +
       ggplot2::labs(title = "A. Cohort Curation Summary (0 Misidentifications)", subtitle = sprintf("Zero directed cross-species misidentifications flagged (n = %d sheets)", n), x = "Evaluated Voucher Count (n)", y = NULL)
@@ -135,7 +135,7 @@ render_step07c_curation_type_audit_png <- function(
       top_i <- names(utils::head(sort(table(it_df$inst), decreasing = TRUE), 15L))
       it_sub <- it_df[it_df$inst %in% top_i, , drop = FALSE]; cnt_i <- table(it_sub$inst)
       tab_i <- as.data.frame(table(inst = it_sub$inst, call = it_sub$call), stringsAsFactors = FALSE)
-      tab_i <- tab_i[tab_i$Freq > 0, , drop = FALSE]; tab_i$call <- factor(tab_i$call, levels = names(PACKERA_TREATMENT_PALETTE))
+      tab_i <- tab_i[tab_i$Freq > 0, , drop = FALSE]; tab_i$call <- factor(tab_i$call, levels = names(PLANTMATICS_TREATMENT_PALETTE))
       ord_i <- rev(names(sort(cnt_i, decreasing = TRUE)))
       tab_i$inst_lbl <- factor(sprintf("%s (n=%d)", tab_i$inst, as.integer(cnt_i[tab_i$inst])), levels = sprintf("%s (n=%d)", ord_i, as.integer(cnt_i[ord_i])))
       light_c <- c("Ecophenotypic_Plasticity", "Hybrid_Introgressant", "Putative_Cryptic_Species", "Unconfirmed_Candidate_Species_UCS")
@@ -150,7 +150,7 @@ render_step07c_curation_type_audit_png <- function(
       pc <- ggplot2::ggplot(tab_i, ggplot2::aes(x = .data$Freq, y = .data$inst_lbl, fill = .data$call)) +
         ggplot2::geom_col(position = ggplot2::position_fill(reverse = TRUE), color = "white", linewidth = 0.25, width = 0.68) +
         ggplot2::scale_x_continuous(labels = function(x) paste0(round(100 * x), "%"), expand = c(0, 0)) +
-        ggplot2::scale_fill_manual(values = PACKERA_TREATMENT_PALETTE, labels = function(x) gsub("_", " ", x), name = "5-Stage Call", drop = TRUE) +
+        ggplot2::scale_fill_manual(values = PLANTMATICS_TREATMENT_PALETTE, labels = function(x) gsub("_", " ", x), name = "5-Stage Call", drop = TRUE) +
         .open_theme_07c(base_size = 10.6) + ggplot2::theme(legend.position = "bottom", legend.text = ggplot2::element_text(size = 9.2)) +
         ggplot2::guides(fill = ggplot2::guide_legend(nrow = n_leg_r)) +
         ggplot2::labs(title = sprintf("C. Herbarium Collection Curation Scorecard (Top %d Institutions)", length(top_i)), subtitle = "Relative proportions of 5-stage integrative calls per herbarium (labels shown for shares \u2265 12%)", x = "Share of Evaluated Sheets (%)", y = NULL)

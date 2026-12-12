@@ -16,8 +16,8 @@ if (!exists(".s05_bcol", mode = "function")) {
   if (!is.null(out) && ncol(out) >= min(as.integer(min_keep), ncol(X_m)) && nrow(out) == nrow(X_m)) out else X_m
 }
 if (!exists(".s05_resolve_anchor_flags", mode = "function")) {
-  if (!exists("packera_source_once", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
-  if (exists("packera_source_once", mode = "function")) packera_source_once("scripts/analysis/step05_type_niche_utils.R", ".s05_resolve_anchor_flags", optional = TRUE)
+  if (!exists("plantmatics_source_once", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
+  if (exists("plantmatics_source_once", mode = "function")) plantmatics_source_once("scripts/analysis/step05_type_niche_utils.R", ".s05_resolve_anchor_flags", optional = TRUE)
 }
 
 .prepare_partition_scores_glob <- function(bg_mat, rf_var_weights = NULL, coords_occ = NULL, env_dir = NULL, demo = FALSE, precomputed_bg = NULL) {
@@ -138,12 +138,12 @@ if (!exists(".s05_resolve_anchor_flags", mode = "function")) {
     if (is.null(pmap[[pk]])) pmap[[pk]] <- pj; jpks[ji] <- pk
     for (tx in c(jb$sp1, jb$sp2)) { gk <- paste0(pk, "::", tx); if (!(gk %in% names(gspecs))) gspecs[[gk]] <- list(part_key = pk, taxon = as.character(tx)) }
   }
-  mw <- if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L) else 1L; up <- (mw > 1L) && exists("packera_mclapply", mode = "function")
+  mw <- if (exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L) else 1L; up <- (mw > 1L) && exists("plantmatics_par_lapply", mode = "function")
   if (up && (length(gspecs) >= 4L || nj >= 2L)) gc(FALSE)
   bgf <- function(gs) { ix <- which(grp_col == gs$taxon); if (length(ix) < 5L) NULL else .build_fast_pca_env_taxon_grid(pmap[[gs$part_key]], ix, 100L) }
-  gl <- if (up && length(gspecs) >= 4L) packera_mclapply(gspecs, bgf, mc.cores = resolve_packera_workers(64L, length(gspecs))) else lapply(gspecs, bgf); names(gl) <- names(gspecs)
+  gl <- if (up && length(gspecs) >= 4L) plantmatics_par_lapply(gspecs, bgf, mc.cores = resolve_plantmatics_workers(64L, length(gspecs))) else lapply(gspecs, bgf); names(gl) <- names(gspecs)
   ej <- function(ji) { jb <- job_specs[[ji]]; pk <- jpks[ji]; compute_pca_env_partition_overlap(jb$bg_mat, grp_col, jb$sp1, jb$sp2, np, jb$rf_var_weights, pmap[[pk]], gl[[paste0(pk, "::", jb$sp1)]], gl[[paste0(pk, "::", jb$sp2)]], jseeds[ji]) }
-  if (up && nj >= 2L) packera_mclapply(seq_len(nj), ej, mc.cores = resolve_packera_workers(64L, nj), mc.preschedule = FALSE) else lapply(seq_len(nj), ej)
+  if (up && nj >= 2L) plantmatics_par_lapply(seq_len(nj), ej, mc.cores = resolve_plantmatics_workers(64L, nj), mc.preschedule = FALSE) else lapply(seq_len(nj), ej)
 }
 
 compute_pca_env_partition_overlap <- function(bg_mat, grp_col, sp1, sp2, n_perm = 100, rf_var_weights = NULL, precomputed_prep = NULL, precomputed_g1 = NULL, precomputed_g2 = NULL, job_seed = NULL) {

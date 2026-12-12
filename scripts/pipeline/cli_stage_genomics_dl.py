@@ -47,7 +47,7 @@ def run_genomics_stream(
     _proj_root = _main_attr("PROJECT_ROOT", PROJECT_ROOT)
     _subprocess = _main_attr("subprocess", subprocess)
     _verify_file_exists = _main_attr("verify_file_exists", verify_file_exists)
-    env_geno = (os.environ.get("PLANTMATICS_GENOMICS_DIR") or os.environ.get("PACKERA_GENOMICS_DIR") or "").strip()
+    env_geno = (os.environ.get("PLANTMATICS_GENOMICS_DIR") or os.environ.get("PLANTMATICS_GENOMICS_DIR") or "").strip()
     if respect_test_mock_guard and not env_geno and getattr(_subprocess.run, "__module__", "") != "subprocess":
         return None
 
@@ -91,8 +91,8 @@ def run_genomics_stream(
     db_arg = (
         getattr(args, "db", None)
         or os.environ.get("PLANTMATICS_DB_PATH")
-        or os.environ.get("PACKERA_SQLITE_DB")
-        or os.environ.get("PACKERA_DB_PATH")
+        or os.environ.get("PLANTMATICS_DB_PATH")
+        or os.environ.get("PLANTMATICS_DB_PATH")
         or None
     )
     is_demo = bool(getattr(args, "demo", False))

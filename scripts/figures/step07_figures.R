@@ -15,12 +15,12 @@ if (!exists("render_step07b_complex_network_png", mode = "function") || !exists(
   }
 }
 
-PACKERA_TREATMENT_PALETTE <- c(
+PLANTMATICS_TREATMENT_PALETTE <- c(
   "Confirmed_Species" = "#0072B2", "Confirmed_Type_Control" = "#332288", "Subspecies_Ecotype" = "#009E73", "Ecophenotypic_Plasticity" = "#56B4E9", "Hybrid_Introgressant" = "#E69F00", "Putative_Cryptic_Species" = "#CC79A7",
   "Type_Synonymy_Candidate" = "#882255", "Misidentification_Reassign" = "#D55E00", "Misidentification_Exclude_Ambiguous" = "#B91C1C", "Unsequenced_Intergrade_Quarantine" = "#C2410C", "Mixed_Herbarium_Mount_Quarantine" = "#64748B", "Inbound_Reassignment_Rejected" = "#991B1B",
   "Candidate_Novel_Species_CCS" = "#7C3AED", "Unconfirmed_Candidate_Species_UCS" = "#D97706", "Recommended_New_Species" = "#6D28D9", "Recommended_Infraspecific_Variety" = "#0D9488", "Conspecific_Morphological_Match" = "#475569"
 )
-PACKERA_TREATMENT_HOLLOW_SHAPES <- c(
+PLANTMATICS_TREATMENT_HOLLOW_SHAPES <- c(
   "Confirmed_Species" = 1L, "Confirmed_Type_Control" = 5L, "Subspecies_Ecotype" = 2L, "Ecophenotypic_Plasticity" = 0L, "Hybrid_Introgressant" = 5L, "Putative_Cryptic_Species" = 6L,
   "Type_Synonymy_Candidate" = 2L, "Misidentification_Reassign" = 6L, "Misidentification_Exclude_Ambiguous" = 4L, "Unsequenced_Intergrade_Quarantine" = 9L, "Mixed_Herbarium_Mount_Quarantine" = 7L, "Inbound_Reassignment_Rejected" = 4L,
   "Candidate_Novel_Species_CCS" = 8L, "Unconfirmed_Candidate_Species_UCS" = 0L, "Recommended_New_Species" = 8L, "Recommended_Infraspecific_Variety" = 2L, "Conspecific_Morphological_Match" = 1L
@@ -93,8 +93,8 @@ render_step07a_integrative_synthesis_png <- function(
 
   sub_call <- if ("taxonomic_treatment_subtype" %in% names(tdf)) as.character(tdf$taxonomic_treatment_subtype) else if ("taxonomic_status_call" %in% names(tdf)) as.character(tdf$taxonomic_status_call) else rep("Confirmed_Species", nrow(tdf))
   sub_call[is.na(sub_call) | !nzchar(trimws(sub_call))] <- "Confirmed_Species"
-  sub_call[!(sub_call %in% names(PACKERA_TREATMENT_PALETTE))] <- "Confirmed_Species"
-  tdf$treatment_call <- factor(sub_call, levels = intersect(names(PACKERA_TREATMENT_PALETTE), unique(sub_call)))
+  sub_call[!(sub_call %in% names(PLANTMATICS_TREATMENT_PALETTE))] <- "Confirmed_Species"
+  tdf$treatment_call <- factor(sub_call, levels = intersect(names(PLANTMATICS_TREATMENT_PALETTE), unique(sub_call)))
 
   .num_m <- function(cn) if (cn %in% names(tdf)) suppressWarnings(as.numeric(tdf[[cn]])) else rep(NA_real_, nrow(tdf))
   can1_v <- .num_m("can1"); pc1_v <- .num_m("PC1"); ect1_v <- .num_m("ECT_PC1")
@@ -111,9 +111,9 @@ render_step07a_integrative_synthesis_png <- function(
   tdf$mx <- x1; tdf$my <- x2; tdf$.is_ect_fb <- fb_x_ect | fb_y_ect
   sub_m <- tdf[is.finite(tdf$mx) & is.finite(tdf$my), , drop = FALSE]
 
-  is_high_n_07 <- nrow(sub_m) > PACKERA_HIGH_N_THRESHOLD
+  is_high_n_07 <- nrow(sub_m) > PLANTMATICS_HIGH_N_THRESHOLD
   bg_calls_07 <- c("Confirmed_Species")
-  fill_shp_07 <- if (exists("PACKERA_TREATMENT_FILLED_SHAPES")) PACKERA_TREATMENT_FILLED_SHAPES else PACKERA_TREATMENT_HOLLOW_SHAPES
+  fill_shp_07 <- if (exists("PLANTMATICS_TREATMENT_FILLED_SHAPES")) PLANTMATICS_TREATMENT_FILLED_SHAPES else PLANTMATICS_TREATMENT_HOLLOW_SHAPES
   use_montage_07 <- (length(active_taxa) >= 3L) && (nrow(sub_m) > 150L) && exists("build_step07a_morph_montage_gg", mode = "function")
   mont_a <- if (isTRUE(use_montage_07)) build_step07a_morph_montage_gg(sub_m, active_taxa, x_lbl, y_lbl) else NULL
   has_multi_grp_a <- is.null(mont_a) && (length(active_taxa) >= 2L)
@@ -130,7 +130,7 @@ render_step07a_integrative_synthesis_png <- function(
     xlims_m <- robust_quantile_limits_r(sub_m$mx, probs = c(0.01, 0.99), pad_frac = 0.08); ylims_m <- robust_quantile_limits_r(sub_m$my, probs = c(0.01, 0.99), pad_frac = 0.08)
     if (!is.null(xlims_m) && !is.null(ylims_m)) p_morph <- p_morph + ggplot2::coord_cartesian(xlim = xlims_m, ylim = ylims_m)
     sub_a_txt <- if (has_multi_grp_a) "Soft = Confirmed; 50% contours = groups\nFilled symbols = non-confirmed calls & Types" else sprintf("n = %d | Soft = Confirmed; filled = non-confirmed & Types", nrow(sub_m))
-    p_morph <- p_morph + ggplot2::scale_fill_manual(values = PACKERA_TREATMENT_PALETTE, drop = FALSE) + ggplot2::scale_shape_manual(values = fill_shp_07, drop = FALSE) +
+    p_morph <- p_morph + ggplot2::scale_fill_manual(values = PLANTMATICS_TREATMENT_PALETTE, drop = FALSE) + ggplot2::scale_shape_manual(values = fill_shp_07, drop = FALSE) +
       theme_packera_pub(base_size = 10.8) + ggplot2::theme(legend.position = "none", panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55)) + ggplot2::labs(title = "A. Integrative Morphospace & Non-Confirmed Calls", subtitle = sub_a_txt, x = x_lbl, y = y_lbl)
   } else {
     is_cf_s <- as.character(sub_m$treatment_call) == "Confirmed_Species"
@@ -138,7 +138,7 @@ render_step07a_integrative_synthesis_png <- function(
     if (any(is_cf_s)) p_morph <- p_morph + ggplot2::geom_point(data = sub_m[is_cf_s, , drop = FALSE], ggplot2::aes(x = .data$mx, y = .data$my, fill = .data$treatment_call, shape = .data$treatment_call), size = 2.1, stroke = 0.35, color = "#1E3A5F", alpha = 0.42, show.legend = FALSE)
     if (any(!is_cf_s)) p_morph <- p_morph + ggplot2::geom_point(data = sub_m[!is_cf_s, , drop = FALSE], ggplot2::aes(x = .data$mx, y = .data$my, fill = .data$treatment_call, shape = .data$treatment_call), size = 2.7, stroke = 0.48, color = "#111827", alpha = 0.92, show.legend = FALSE)
     sub_a_sm <- if (has_multi_grp_a) "50% contours = groups\nFilled = non-confirmed (double-ring = Types)" else sprintf("n = %d | Filled = non-confirmed (double-ring = Types)", nrow(sub_m))
-    p_morph <- p_morph + ggplot2::scale_fill_manual(values = PACKERA_TREATMENT_PALETTE, drop = FALSE) + ggplot2::scale_shape_manual(values = fill_shp_07, drop = FALSE) +
+    p_morph <- p_morph + ggplot2::scale_fill_manual(values = PLANTMATICS_TREATMENT_PALETTE, drop = FALSE) + ggplot2::scale_shape_manual(values = fill_shp_07, drop = FALSE) +
       theme_packera_pub(base_size = 10.8) + ggplot2::theme(legend.position = "none", panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55)) + ggplot2::labs(title = "A. Integrative Morphospace & Nomenclatural Type Baseline", subtitle = sub_a_sm, x = x_lbl, y = y_lbl)
   }
   if (is.null(mont_a) && nrow(sub_m) > 0L) {
@@ -188,11 +188,11 @@ render_step07a_integrative_synthesis_png <- function(
         if (n_c_halo > 0L) pm <- pm + ggplot2::geom_point(data = cyto_halo_pts, ggplot2::aes(x = .data$map_x, y = .data$map_y), inherit.aes = FALSE, shape = 5L, fill = NA, size = 4.0, stroke = 0.7, color = "#1E293B", show.legend = FALSE)
         bg_g <- pts_g[as.character(pts_g$treatment_call) %in% bg_calls_07, , drop = FALSE]; fg_g <- pts_g[!(as.character(pts_g$treatment_call) %in% bg_calls_07), , drop = FALSE]
         if (nrow(bg_g) > 2500L) bg_g <- bg_g[unique(round(seq(1L, nrow(bg_g), length.out = 2500L))), , drop = FALSE]
-        if (nrow(bg_g) > 0L) pm <- pm + ggplot2::geom_point(data = bg_g, ggplot2::aes(x = .data$map_x, y = .data$map_y, fill = .data$treatment_call, shape = .data$treatment_call), size = if (nrow(pts_g) > PACKERA_HIGH_N_THRESHOLD) 1.4 else 2.1, stroke = 0.25, color = "#1E3A5F", alpha = if (nrow(pts_g) > PACKERA_HIGH_N_THRESHOLD) 0.28 else 0.45, inherit.aes = FALSE, show.legend = FALSE)
+        if (nrow(bg_g) > 0L) pm <- pm + ggplot2::geom_point(data = bg_g, ggplot2::aes(x = .data$map_x, y = .data$map_y, fill = .data$treatment_call, shape = .data$treatment_call), size = if (nrow(pts_g) > PLANTMATICS_HIGH_N_THRESHOLD) 1.4 else 2.1, stroke = 0.25, color = "#1E3A5F", alpha = if (nrow(pts_g) > PLANTMATICS_HIGH_N_THRESHOLD) 0.28 else 0.45, inherit.aes = FALSE, show.legend = FALSE)
         if (nrow(fg_g) > 0L) pm <- pm + ggplot2::geom_point(data = fg_g, ggplot2::aes(x = .data$map_x, y = .data$map_y, fill = .data$treatment_call, shape = .data$treatment_call), size = 2.5, stroke = 0.45, alpha = 0.92, color = "#111827", inherit.aes = FALSE, show.legend = FALSE)
         inb_g <- pts_g[.is_inbound_reassigned_07(pts_g), , drop = FALSE]
         if (nrow(inb_g) > 0L) pm <- pm + ggplot2::geom_point(data = inb_g, ggplot2::aes(x = .data$map_x, y = .data$map_y), shape = 5L, fill = NA, size = 3.2, stroke = 0.85, color = "#0E7490", inherit.aes = FALSE, show.legend = FALSE)
-        pm <- pm + ggplot2::scale_fill_manual(values = PACKERA_TREATMENT_PALETTE, drop = FALSE) + ggplot2::scale_shape_manual(values = fill_shp_07, drop = FALSE) + ggplot2::theme(legend.position = "none")
+        pm <- pm + ggplot2::scale_fill_manual(values = PLANTMATICS_TREATMENT_PALETTE, drop = FALSE) + ggplot2::scale_shape_manual(values = fill_shp_07, drop = FALSE) + ggplot2::theme(legend.position = "none")
       }
       pts_type_all <- if (nrow(pts_g) > 0L && nrow(pts_unc) > 0L) rbind(pts_g, pts_unc) else if (nrow(pts_unc) > 0L) pts_unc else pts_g
       if (nrow(pts_type_all) > 0L && exists("add_nomenclatural_type_layer_gg", mode = "function")) pm <- add_nomenclatural_type_layer_gg(pm, pts_type_all, x_col = "map_x", y_col = "map_y", show_uncertain_coord = TRUE)
@@ -208,7 +208,7 @@ render_step07a_integrative_synthesis_png <- function(
   tx_ord_07 <- c(sort(active_taxa[!is_spn_ord]), sort(active_taxa[is_spn_ord]))
   tdf_c <- tdf[tdf$plot_group %in% tx_ord_07, , drop = FALSE]; cnt_tx <- table(tdf_c$plot_group)
   bar_df <- as.data.frame(table(plot_group = tdf_c$plot_group, treatment_call = tdf_c$treatment_call), stringsAsFactors = FALSE)
-  bar_df$treatment_call <- factor(bar_df$treatment_call, levels = names(PACKERA_TREATMENT_PALETTE))
+  bar_df$treatment_call <- factor(bar_df$treatment_call, levels = names(PLANTMATICS_TREATMENT_PALETTE))
   bar_df <- bar_df[is.finite(bar_df$Freq) & bar_df$Freq > 0 & !is.na(bar_df$plot_group) & nzchar(as.character(bar_df$plot_group)) & !is.na(bar_df$treatment_call), , drop = FALSE]
   bar_df$plot_group <- factor(bar_df$plot_group, levels = rev(tx_ord_07))
   bar_w_07 <- if (length(tx_ord_07) <= 2L) 0.44 else if (length(tx_ord_07) <= 4L) 0.62 else 0.78
@@ -230,7 +230,7 @@ render_step07a_integrative_synthesis_png <- function(
     ggplot2::geom_col(position = ggplot2::position_fill(reverse = TRUE), width = bar_w_07, color = "white", linewidth = 0.28, na.rm = TRUE) +
     ggplot2::scale_x_continuous(labels = function(x) paste0(round(100 * x), "%"), expand = c(0, 0)) +
     ggplot2::scale_y_discrete(labels = .y_lab_07(cnt_tx), expand = y_pad_07) +
-    ggplot2::scale_fill_manual(values = PACKERA_TREATMENT_PALETTE, labels = function(x) gsub("_", " ", x), name = "5-Stage Call", drop = TRUE) +
+    ggplot2::scale_fill_manual(values = PLANTMATICS_TREATMENT_PALETTE, labels = function(x) gsub("_", " ", x), name = "5-Stage Call", drop = TRUE) +
     theme_packera_pub(base_size = 10.8) + ggplot2::theme(legend.position = "none", panel.border = ggplot2::element_blank(), axis.line = ggplot2::element_line(color = "#475569", linewidth = 0.55)) +
     ggplot2::labs(title = "C. Hierarchical 5-Stage Treatment Outcomes", subtitle = "Proportion of specimens per group across integrative categories", x = "Proportion of Evaluated Specimens (%)", y = NULL)
   if (length(tx_ord_07) <= 4L && nrow(bar_df) > 0L) {

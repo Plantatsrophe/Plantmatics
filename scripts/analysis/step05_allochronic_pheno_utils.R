@@ -195,8 +195,8 @@ test_allochronic_bimodality_von_mises <- function(resid_days, weights = NULL, B_
       ll2 <- max(c(-Inf, if (!is.null(f_a)) f_a$ll else -Inf, if (!is.null(f_b)) f_b$ll else -Inf))
       if (is.finite(ll2)) max(0.0, 2.0 * (ll2 - k1b$ll)) else 0.0
     }
-    nw_b <- if (n >= 24L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, B_n) else 1L
-    lrt_null <- if (nw_b > 1L && exists("packera_mclapply", mode = "function")) unlist(packera_mclapply(seq_len(B_n), ev_b, mc.cores = nw_b), use.names = FALSE) else vapply(seq_len(B_n), ev_b, numeric(1))
+    nw_b <- if (n >= 24L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, B_n) else 1L
+    lrt_null <- if (nw_b > 1L && exists("plantmatics_par_lapply", mode = "function")) unlist(plantmatics_par_lapply(seq_len(B_n), ev_b, mc.cores = nw_b), use.names = FALSE) else vapply(seq_len(B_n), ev_b, numeric(1))
     boot_p <- (sum(lrt_null >= lrt_obs - 1e-9, na.rm = TRUE) + 1.0) / (sum(is.finite(lrt_null)) + 1.0)
   }
   delta_bic <- bic_k1 - (-2.0 * best$ll + 5.0 * log(n_eff))

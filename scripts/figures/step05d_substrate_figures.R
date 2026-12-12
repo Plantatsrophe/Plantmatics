@@ -112,7 +112,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     ggplot2::geom_polygon(data = tri_border, ggplot2::aes(x = .data$x, y = .data$y), fill = "#FAFAF8", color = "#334155", linewidth = 0.70) +
     ggplot2::geom_segment(data = grid_segs, ggplot2::aes(x = .data$x, y = .data$y, xend = .data$xend, yend = .data$yend), color = "#CBD5E1", linewidth = 0.32, linetype = "dotted") +
     ggplot2::geom_text(data = tick_lbls, ggplot2::aes(x = .data$x, y = .data$y, label = .data$lbl, hjust = .data$hj), size = 2.45, color = "#64748B")
-  if (nrow(tdf) > PACKERA_HIGH_N_THRESHOLD) {
+  if (nrow(tdf) > PLANTMATICS_HIGH_N_THRESHOLD) {
     bg_i <- if (nrow(tdf) > 2200L) unique(round(seq(1L, nrow(tdf), length.out = 2200L))) else seq_len(nrow(tdf))
     p <- p + ggplot2::geom_point(data = tdf[bg_i, , drop = FALSE], ggplot2::aes(x = .data$tx, y = .data$ty, color = .data$group), shape = 1L, size = 0.90, alpha = 0.14, show.legend = FALSE)
     el_g <- unique(tdf$group)[vapply(unique(tdf$group), function(g) { sg <- tdf[tdf$group == g, , drop = FALSE]; safe_has_2d_cov_r(sg$tx, sg$ty, min_n = 8L) }, logical(1))]

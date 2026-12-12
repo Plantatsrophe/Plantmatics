@@ -462,8 +462,8 @@ query_ssurgo_sda <- function(df, cache_dir = "data/environmental/ssurgo_cache", 
     if (nrow(rem_conus) > 0L) {
       b_idx <- split(seq_len(nrow(rem_conus)), ceiling(seq_len(nrow(rem_conus)) / batch_size))
       run_one <- function(bi) query_ssurgo_sda_batch(rem_conus[b_idx[[bi]], , drop = FALSE], cache_dir, bi, demo = demo, batch_size = batch_size)
-      rem_b <- if (!isTRUE(demo) && length(b_idx) >= 2L && exists("packera_mclapply", mode = "function")) {
-        packera_mclapply(seq_along(b_idx), run_one, mc.cores = if (exists("resolve_packera_workers", mode = "function")) min(16L, resolve_packera_workers(16L, length(b_idx))) else min(4L, length(b_idx)), mc.preschedule = FALSE)
+      rem_b <- if (!isTRUE(demo) && length(b_idx) >= 2L && exists("plantmatics_par_lapply", mode = "function")) {
+        plantmatics_par_lapply(seq_along(b_idx), run_one, mc.cores = if (exists("resolve_plantmatics_workers", mode = "function")) min(16L, resolve_plantmatics_workers(16L, length(b_idx))) else min(4L, length(b_idx)), mc.preschedule = FALSE)
       } else lapply(seq_along(b_idx), run_one)
       batch_results <- c(batch_results, rem_b)
     }

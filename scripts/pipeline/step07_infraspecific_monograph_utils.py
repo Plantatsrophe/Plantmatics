@@ -448,7 +448,7 @@ def rerun_stage06_for_monograph_species(
     eff_threads = int(threads) if (threads is not None and int(threads) >= 1) else resolve_max_workers()
     wk = max(1, min(int(species_jobs or 4), max(1, len(qualifying)), eff_threads))
     t_per_sp = max(1, eff_threads // wk)
-    sub_env = {**os.environ, "PLANTMATICS_MAX_WORKERS": str(t_per_sp), "PACKERA_MAX_WORKERS": str(t_per_sp), "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1", "VECLIB_MAXIMUM_THREADS": "1", "NUMEXPR_NUM_THREADS": "1"}
+    sub_env = {**os.environ, "PLANTMATICS_MAX_WORKERS": str(t_per_sp), "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1", "VECLIB_MAXIMUM_THREADS": "1", "NUMEXPR_NUM_THREADS": "1"}
     eff_sock = str(warm_sock or os.environ.get("PLANTMATICS_WARM_R_SOCK", "")).strip()
 
     def _one(item: Tuple[str, int]) -> None:

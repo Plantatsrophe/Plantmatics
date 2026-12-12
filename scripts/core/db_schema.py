@@ -39,7 +39,6 @@ from scripts.core.db_schema_env_cols import (
 )
 from scripts.core.db_schema_master_view_b import MASTER_VIEW_DDL, _build_master_view_ddl
 from scripts.core.db_schema_migration_specs import (
-    PACKERA_SCHEMA_USER_VERSION,
     PLANTMATICS_SCHEMA_USER_VERSION,
     PLANTMATICS_V1_SCHEMA_USER_VERSION,
     _DYNAMIC_TABLE_MIGRATION_SPECS,
@@ -72,7 +71,7 @@ __all__ = (
     "_build_master_view_ddl", "_build_schema_ddl", "MASTER_VIEW_DDL", "SCHEMA_DDL",
     "_VOUCHERS_MIGRATION_COLUMNS", "_DYNAMIC_TABLE_MIGRATION_SPECS", "_MASTER_VIEW_REQUIRED_TABLES",
     "_migrate_vouchers_schema_columns", "PLANTMATICS_V1_SCHEMA_USER_VERSION",
-    "PLANTMATICS_SCHEMA_USER_VERSION", "PACKERA_SCHEMA_USER_VERSION", "_CANONICAL_VOUCHERS_COLS",
+    "PLANTMATICS_SCHEMA_USER_VERSION", "_CANONICAL_VOUCHERS_COLS",
     "_CANONICAL_PLANT_INDIVIDUALS_COLS", "_CANONICAL_EXTRACTED_LEAVES_COLS",
     "_CANONICAL_VOUCHER_REPRO_COLS", "_vouchers_needs_canonical_rebuild",
     "_rebuild_vouchers_table_if_needed", "_table_needs_canonical_rebuild",

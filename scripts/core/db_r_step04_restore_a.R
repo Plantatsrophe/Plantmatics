@@ -122,7 +122,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     .step04_agg_med_col_r(leaf_df, prim_idx, matched_rows, n_df, cn, digits = digits, pos_only = pos_only, cal_vec = cal_vec, subset_vec = subset_vec)
   }
   df_has_asym <- any(grepl("^[BC][0-9]+$", names(df)))
-  allowed_harm_pool <- if (df_has_asym) PACKERA_DB_HARMONIC_COLS else PACKERA_DB_SYM_HARMONIC_COLS
+  allowed_harm_pool <- if (df_has_asym) PLANTMATICS_DB_HARMONIC_COLS else PLANTMATICS_DB_SYM_HARMONIC_COLS
   harm_cols <- intersect(allowed_harm_pool, names(leaf_df))
   harm_cols <- harm_cols[vapply(harm_cols, has_fin_in_leaf, logical(1L))]
   for (hc in harm_cols) {

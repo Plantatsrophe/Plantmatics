@@ -53,7 +53,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   }
   if (identical(table_name, "spatial_rf_predictions")) {
     return(c(
-      stats::setNames(rep("REAL", length(PACKERA_DB_WC_BIO_COLS)), PACKERA_DB_WC_BIO_COLS),
+      stats::setNames(rep("REAL", length(PLANTMATICS_DB_WC_BIO_COLS)), PLANTMATICS_DB_WC_BIO_COLS),
       c(
         rf_prediction_source = "TEXT",
         n_observed_modalities = "INTEGER",
@@ -87,7 +87,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   }
   if (identical(table_name, "environmental_cache")) {
     return(c(
-      stats::setNames(rep("REAL", length(PACKERA_DB_WC_BIO_COLS)), PACKERA_DB_WC_BIO_COLS),
+      stats::setNames(rep("REAL", length(PLANTMATICS_DB_WC_BIO_COLS)), PLANTMATICS_DB_WC_BIO_COLS),
       c(
         ssurgo_lithic_series_pct = "REAL",
         solus_sand_pct = "REAL",

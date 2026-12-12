@@ -118,7 +118,7 @@ if (!exists("score_organellar_homologous_pool_r", mode = "function")) {
   )
   rows <- list(); audit_list <- list()
   min_c <- as.numeric(min_containment); min_sh <- as.integer(min_shared_11mers)
-  use_par <- exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")
+  use_par <- exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")
   if (!exists(".org11_ref_mem_cache", envir = .GlobalEnv, inherits = FALSE)) {
     assign(".org11_ref_mem_cache", new.env(hash = TRUE, parent = emptyenv()), envir = .GlobalEnv)
   }
@@ -174,8 +174,8 @@ if (!exists("score_organellar_homologous_pool_r", mode = "function")) {
       if (length(ref_list) == 0L) next
       refs <- do.call(rbind, ref_list)
       if (length(unique(refs$taxon)) < as.integer(sp$min_ref_taxa)) next
-      nw_r <- if (use_par && nrow(refs) >= 32L) resolve_packera_workers(64L, nrow(refs)) else 1L
-      r_km <- if (nw_r > 1L) packera_mclapply(refs$seq, .kmers_11, mc.cores = nw_r) else lapply(refs$seq, .kmers_11)
+      nw_r <- if (use_par && nrow(refs) >= 32L) resolve_plantmatics_workers(64L, nrow(refs)) else 1L
+      r_km <- if (nw_r > 1L) plantmatics_par_lapply(refs$seq, .kmers_11, mc.cores = nw_r) else lapply(refs$seq, .kmers_11)
       qc_fa <- screen_public_fasta_outliers(refs, sp$locus, kmers_list = r_km)
       if (nzchar(c_rds) && nrow(refs) >= 16L) {
         dir.create(c_dir_base, recursive = TRUE, showWarnings = FALSE)

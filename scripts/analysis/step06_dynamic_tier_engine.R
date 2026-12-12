@@ -7,15 +7,15 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 if (!exists("compute_genetree_quartet_concordance", mode = "function")) {
-  if (exists("packera_source_once", mode = "function")) {
-    packera_source_once("scripts/analysis/step06_quartet_backbone_utils.R", "compute_genetree_quartet_concordance")
+  if (exists("plantmatics_source_once", mode = "function")) {
+    plantmatics_source_once("scripts/analysis/step06_quartet_backbone_utils.R", "compute_genetree_quartet_concordance")
   } else if (file.exists("scripts/analysis/step06_quartet_backbone_utils.R")) {
     source("scripts/analysis/step06_quartet_backbone_utils.R")
   }
 }
 if (!exists("build_genomic_sampling_gap_recommendations", mode = "function")) {
-  if (exists("packera_source_once", mode = "function")) {
-    packera_source_once("scripts/analysis/step06_sampling_gap_utils.R", "build_genomic_sampling_gap_recommendations")
+  if (exists("plantmatics_source_once", mode = "function")) {
+    plantmatics_source_once("scripts/analysis/step06_sampling_gap_utils.R", "build_genomic_sampling_gap_recommendations")
   } else if (file.exists("scripts/analysis/step06_sampling_gap_utils.R")) {
     source("scripts/analysis/step06_sampling_gap_utils.R")
   }
@@ -181,9 +181,9 @@ if (!exists(".resolve_first_nonempty", mode = "function")) .resolve_first_nonemp
   db <- dna_obj$dna_bin; ns_b <- if (!is.null(db) && is.matrix(db)) ncol(db) else 0L
   bp <- if (ns_b >= 4L) tryCatch({
     im <- matrix(sample.int(ns_b, 200L * ns_b, replace = TRUE), nrow = ns_b, ncol = 200L)
-    nw_b <- if (exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, 200L) else 1L
+    nw_b <- if (exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, 200L) else 1L
     eb <- function(b) tryCatch(ape::bionj(ape::dist.dna(db[, im[, b], drop = FALSE], model = "K80", pairwise.deletion = TRUE)), error = function(e) NULL)
-    bs_t <- Filter(function(x) inherits(x, "phylo"), if (nw_b > 1L) packera_mclapply(seq_len(200L), eb, mc.cores = nw_b) else lapply(seq_len(200L), eb))
+    bs_t <- Filter(function(x) inherits(x, "phylo"), if (nw_b > 1L) plantmatics_par_lapply(seq_len(200L), eb, mc.cores = nw_b) else lapply(seq_len(200L), eb))
     if (length(bs_t) >= 10L) ape::prop.clades(tr, bs_t, rooted = ape::is.rooted(tr)) else NULL
   }, error = function(e) NULL) else NULL
   if (!is.null(bp) && length(bp) == tr$Nnode) tr$node.label <- as.character(round(100.0 * bp / 200.0))
@@ -236,7 +236,7 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
 
   samples_csv <- file.path(parsed_dir, "parsed_genomic_samples.csv")
   samples_df <- if (file.exists(samples_csv) && file.info(samples_csv)$size > 2L) tryCatch(utils::read.csv(samples_csv, stringsAsFactors = FALSE), error = function(e) data.frame()) else data.frame()
-  skip_f6t_pre <- if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else identical(trimws(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""))), "1")
+  skip_f6t_pre <- if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else identical(trimws(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = ""))), "1")
   t_ckey <- if (!fig_only && !isTRUE(opts$demo) && exists("compute_step06_phylo_cache_key_r", mode = "function")) {
     la_f <- unlist(tier_manifest$locus_alignments, use.names = FALSE)
     compute_step06_phylo_cache_key_r(samples_df, parsed_dir = parsed_dir, raw_geno_dir = raw_geno_dir, active_tier = active_tier, focal_taxon = focal_std, intraspecific_mode = intra_mode, extra_taxa = active_taxa, extra_files = c(as.character(la_f), sort(list.files(parsed_dir, pattern = "^public_locus_alignment_.*\\.fasta$", full.names = TRUE))))
@@ -386,8 +386,8 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
       }
       list(loc_nm = loc_nm, tr = tr_b, pco = dna_o$pco, b = bl, d = dl, m = ml, ms = ms, has_dna = !is.null(dna_o$dmat) && is.matrix(dna_o$dmat) && nrow(dna_o$dmat) >= 3L)
     }
-    nw_l <- if (length(loc_files) > 6L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(loc_files)) else 1L
-    loc_outs <- if (nw_l > 1L) packera_mclapply(seq_along(loc_files), eval_loc, mc.cores = nw_l) else lapply(seq_along(loc_files), eval_loc)
+    nw_l <- if (length(loc_files) > 6L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(loc_files)) else 1L
+    loc_outs <- if (nw_l > 1L) plantmatics_par_lapply(seq_along(loc_files), eval_loc, mc.cores = nw_l) else lapply(seq_along(loc_files), eval_loc)
     for (lo in loc_outs) {
       trees_loc[[lo$loc_nm]] <- lo$tr; if (nrow(pco_all) == 0L && nrow(lo$pco) > 0L) pco_all <- lo$pco
       if (!is.na(lo$ms)) mono_status <- lo$ms; b_rows <- c(b_rows, lo$b); dxy_rows <- c(dxy_rows, lo$d); mono_rows <- c(mono_rows, lo$m)
@@ -485,7 +485,7 @@ run_step06_dynamic_public_tier <- function(tier_manifest, opts, raw_geno_dir, pa
       save_step06_phylo_cache_r(t_ckey, out_dir = out_dir, persist_df = g1_persist_c, raw_geno_dir = raw_geno_dir, demo = isTRUE(opts$demo))
     }
   }
-  skip_f6t <- if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else identical(trimws(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""))), "1")
+  skip_f6t <- if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else identical(trimws(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = ""))), "1")
   if (!skip_f6t && exists("render_step06_tier_plates_png", mode = "function")) {
     render_step06_tier_plates_png(active_tier, fig_a, fig_b, fig_c, payload, db_path = eff_db_ro, run_id = opts[["run-id"]])
   }

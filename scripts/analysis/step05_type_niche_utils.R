@@ -297,8 +297,8 @@ compute_type_locality_ecological_control <- function(df, primary_env_vars = NULL
 
   bas_all <- if (exists(".canonicalize_type_basionym_vec", mode = "function")) .canonicalize_type_basionym_vec(df, fallback_taxa = grp_vec)
     else if ("typified_basionym" %in% names(df)) { tb <- trimws(as.character(df$typified_basionym)); ifelse(!is.na(tb) & nzchar(tb), tb, grp_vec) } else grp_vec
-  if (!exists(".is_accepted_packera_infraspecific_type", mode = "function") && exists("packera_source_once", mode = "function")) {
-    packera_source_once("scripts/morphometrics/auth_type_basionym_utils.R", ".is_accepted_packera_infraspecific_type", optional = TRUE)
+  if (!exists(".is_accepted_packera_infraspecific_type", mode = "function") && exists("plantmatics_source_once", mode = "function")) {
+    plantmatics_source_once("scripts/morphometrics/auth_type_basionym_utils.R", ".is_accepted_packera_infraspecific_type", optional = TRUE)
   }
   is_homo_all <- if (exists(".is_homotypic_sensu_stricto_basionym", mode = "function")) .is_homotypic_sensu_stricto_basionym(bas_all, grp_vec, df = df)
     else .fallback_is_homotypic_s05(bas_all, grp_vec, df = df)

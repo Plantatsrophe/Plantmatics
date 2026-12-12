@@ -289,14 +289,14 @@ fit_parallel_mclust_gmm <- function(X_core, G_vec, modelNames = NULL, max_hc_sub
     f
   }
 
-  use_par <- exists("packera_mclapply", mode = "function") && n_tasks >= 2L
+  use_par <- exists("plantmatics_par_lapply", mode = "function") && n_tasks >= 2L
   fits <- if (use_par) {
-    n_w <- if (exists("resolve_packera_workers", mode = "function")) {
-      resolve_packera_workers(64L, n_tasks)
+    n_w <- if (exists("resolve_plantmatics_workers", mode = "function")) {
+      resolve_plantmatics_workers(64L, n_tasks)
     } else {
       min(8L, n_tasks)
     }
-    packera_mclapply(seq_len(n_tasks), fit_one_cell, mc.cores = n_w, mc.preschedule = FALSE)
+    plantmatics_par_lapply(seq_len(n_tasks), fit_one_cell, mc.cores = n_w, mc.preschedule = FALSE)
   } else {
     lapply(seq_len(n_tasks), fit_one_cell)
   }

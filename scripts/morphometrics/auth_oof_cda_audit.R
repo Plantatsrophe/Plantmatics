@@ -15,7 +15,7 @@ reconcile_step03_basal_otu_medians <- function(specimen_df, closed_leaf_df, all_
   if (is.null(specimen_df) || is.null(closed_leaf_df) || nrow(specimen_df) == 0L || nrow(closed_leaf_df) == 0L) return(specimen_df)
   if (isTRUE(attr(specimen_df, "step03_fast_aggregated"))) return(specimen_df)
   if (!exists("aggregate_step03_otu_medians_fast", mode = "function")) {
-    if (exists("packera_source_once", mode = "function")) packera_source_once("scripts/morphometrics/fourier_parallel_utils.R", "aggregate_step03_otu_medians_fast")
+    if (exists("plantmatics_source_once", mode = "function")) plantmatics_source_once("scripts/morphometrics/fourier_parallel_utils.R", "aggregate_step03_otu_medians_fast")
     else if (file.exists("scripts/morphometrics/fourier_parallel_utils.R")) source("scripts/morphometrics/fourier_parallel_utils.R")
   }
   orig_cols <- names(closed_leaf_df)
@@ -93,8 +93,8 @@ reconcile_step03_basal_otu_medians <- function(specimen_df, closed_leaf_df, all_
     if (length(ll_k) == 0L && length(rem_ll) > 0L && !any(nzchar(st_raw[rem_ll]))) pk[rem_ll] <- TRUE
     pk
   }
-  n_ws <- if (G >= 4L && n_all >= 200L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, G) else 1L
-  cols_p <- if (n_ws > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(seq_len(G), eval_sym_k, mc.cores = n_ws) else lapply(seq_len(G), eval_sym_k)
+  n_ws <- if (G >= 4L && n_all >= 200L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, G) else 1L
+  cols_p <- if (n_ws > 1L && exists("plantmatics_par_lapply", mode = "function")) plantmatics_par_lapply(seq_len(G), eval_sym_k, mc.cores = n_ws) else lapply(seq_len(G), eval_sym_k)
   plaus <- do.call(cbind, cols_p); colnames(plaus) <- g_levels
   plaus
 }
@@ -242,10 +242,10 @@ reconcile_step03_basal_otu_medians <- function(specimen_df, closed_leaf_df, all_
       }
       list(idx = idx_o, P = if (b_cnt > 0L) do.call(rbind, p_list) else NULL, D = if (b_cnt > 0L) do.call(rbind, d_list) else NULL)
     }
-    n_wo <- if (length(u_folds) >= 2L && N_a >= 60L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(u_folds)) else 1L
-    if (n_wo > 1L && exists("packera_mclapply", mode = "function")) {
+    n_wo <- if (length(u_folds) >= 2L && N_a >= 60L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(u_folds)) else 1L
+    if (n_wo > 1L && exists("plantmatics_par_lapply", mode = "function")) {
       o_ch <- parallel::splitIndices(length(u_folds), min(length(u_folds), n_wo))
-      o_res <- packera_mclapply(o_ch, function(ci) oof_chunk_fn(u_folds[ci]), mc.cores = length(o_ch), mc.preschedule = FALSE)
+      o_res <- plantmatics_par_lapply(o_ch, function(ci) oof_chunk_fn(u_folds[ci]), mc.cores = length(o_ch), mc.preschedule = FALSE)
       for (or in o_res) if (length(or$idx) > 0L) { P_oof_act[or$idx, ] <- or$P; D2_oof_act[or$idx, ] <- or$D }
     } else {
       or1 <- oof_chunk_fn(u_folds)

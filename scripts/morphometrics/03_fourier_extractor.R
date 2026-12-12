@@ -16,7 +16,7 @@ for (.sd in list(c("scripts/morphometrics/step03_config_scale_utils.R", "step03_
 # 1. CLI Argument Parsing
 parse_args_robust <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   cli_args <- as.character(cli_args); has_cfg <- any(grepl("^--config(=|$)", cli_args))
-  e1 <- Sys.getenv("PLANTMATICS_CONFIG_PATH", ""); e2 <- Sys.getenv("PACKERA_CONFIG_PATH", ""); e_cfg <- if (!has_cfg && nzchar(e1)) e1 else if (!has_cfg && nzchar(e2)) e2 else "config/config.yaml"
+  e1 <- Sys.getenv("PLANTMATICS_CONFIG_PATH", ""); e2 <- Sys.getenv("PLANTMATICS_CONFIG_PATH", ""); e_cfg <- if (!has_cfg && nzchar(e1)) e1 else if (!has_cfg && nzchar(e2)) e2 else "config/config.yaml"
   specs <- list(
     list(c("-i", "--input"), "input", "character", "data/contours/"), list(c("-c", "--contours-dir"), "contours_dir", "character", "data/contours/"), list(c("-f", "--manifest"), "manifest", "character", "data/tables/extracted_leaf_manifest.csv"),
     list(c("-m", "--masks-dir"), "masks_dir", "character", "data/masks/"), list(c("-v", "--vouchers"), "vouchers", "character", "data/tables/curated_vouchers.csv"), list(c("-o", "--output"), "output", "character", "data/tables/leaf_efa_harmonics.csv"),
@@ -222,7 +222,7 @@ load_contour_file <- function(filepath) { df <- tryCatch(read.csv(filepath, stri
     for (dc in dyn_cols) rec[[dc]] <- mn(dc)
     list(shape_name = meta$shape_id, coo = coo, rec = rec)
   }
-  ing_l <- if (.Platform$OS.type == "unix" && length(cfiles) >= 100 && exists("packera_mclapply", mode = "function")) packera_mclapply(cfiles, ingest_one, mc.cores = resolve_packera_workers(32L, length(cfiles))) else lapply(cfiles, ingest_one)
+  ing_l <- if (.Platform$OS.type == "unix" && length(cfiles) >= 100 && exists("plantmatics_par_lapply", mode = "function")) plantmatics_par_lapply(cfiles, ingest_one, mc.cores = resolve_plantmatics_workers(32L, length(cfiles))) else lapply(cfiles, ingest_one)
   valid <- Filter(Negate(is.null), ing_l); if (length(valid) == 0) stop("Failed to extract valid QC-passing coordinate contours.")
   list(fac_df = do.call(rbind, lapply(valid, `[[`, "rec")), coo_list = lapply(valid, `[[`, "coo"), shape_names = vapply(valid, `[[`, character(1), "shape_name"))
 }
@@ -296,7 +296,7 @@ run_fourier_extraction <- function(opts) {
     harm_mat <- hm_c[, harmonic_names, drop = FALSE]; attr(harm_mat, "efa_phase_unwound") <- !isTRUE(f_cfg$cohort_adaptive_mode); efa_ok <- TRUE
   }
   if (!efa_ok && requireNamespace("Momocs", quietly = TRUE)) {
-    if (length(coo_list) >= 32L && exists("run_parallel_momocs_efa", mode = "function") && exists("resolve_packera_workers", mode = "function") && resolve_packera_workers(64L) > 1L) {
+    if (length(coo_list) >= 32L && exists("run_parallel_momocs_efa", mode = "function") && exists("resolve_plantmatics_workers", mode = "function") && resolve_plantmatics_workers(64L) > 1L) {
       p_efa <- tryCatch(run_parallel_momocs_efa(coo_list, fac_df, f_cfg$harmonics, cal_fn), error = function(e) NULL)
       if (!is.null(p_efa$harm_mat)) { out_obj <- p_efa$out_obj; fac_df <- p_efa$fac_df; h_opt <- p_efa$h_opt; h_prof <- attr(h_opt, "harmonic_power_profile"); ef_res <- p_efa$ef_res; harm_mat <- p_efa$harm_mat; efa_ok <- TRUE; harmonic_names <- as.vector(outer(c("A", "B", "C", "D"), seq_len(h_opt), function(x, y) paste0(x, y))) }
     }
@@ -314,7 +314,7 @@ run_fourier_extraction <- function(opts) {
   }
   if (!efa_ok || is.null(harm_mat)) {
     h_opt <- cal_fn(if (!is.null(out_obj)) out_obj else coo_list, nb_h = f_cfg$harmonics); h_prof <- attr(h_opt, "harmonic_power_profile"); harmonic_names <- as.vector(outer(c("A", "B", "C", "D"), seq_len(h_opt), function(x, y) paste0(x, y)))
-    h_l <- if (length(coo_list) >= 32L && exists("packera_mclapply", mode = "function")) packera_mclapply(coo_list, function(c) compute_efourier_coords_pure(c, nb_h = h_opt, norm = FALSE, start = FALSE), mc.cores = resolve_packera_workers(64L, length(coo_list))) else lapply(coo_list, function(c) compute_efourier_coords_pure(c, nb_h = h_opt, norm = FALSE, start = FALSE))
+    h_l <- if (length(coo_list) >= 32L && exists("plantmatics_par_lapply", mode = "function")) plantmatics_par_lapply(coo_list, function(c) compute_efourier_coords_pure(c, nb_h = h_opt, norm = FALSE, start = FALSE), mc.cores = resolve_plantmatics_workers(64L, length(coo_list))) else lapply(coo_list, function(c) compute_efourier_coords_pure(c, nb_h = h_opt, norm = FALSE, start = FALSE))
     harm_mat <- do.call(rbind, h_l); colnames(harm_mat) <- harmonic_names
   }
   if (all(harmonic_names %in% colnames(harm_mat))) harm_mat <- harm_mat[, harmonic_names, drop = FALSE] else if (ncol(harm_mat) == length(harmonic_names)) colnames(harm_mat) <- harmonic_names
@@ -475,9 +475,9 @@ run_fourier_extraction <- function(opts) {
       if (!is.null(pca_fit) && length(otu_cols) >= 1L && all(otu_cols %in% names(specimen_df)) && length(vi_s <- which(stats::complete.cases(specimen_df[, otu_cols, drop = FALSE]))) > 0L) { sm_s <- sweep(as.matrix(specimen_df[vi_s, otu_cols, drop = FALSE]), 2L, pca_fit$center, "-") %*% pca_fit$rotation; for (p in seq_len(k_export)) specimen_df[vi_s, paste0("PC", p)] <- if (p <= ncol(sm_s)) round(sm_s[, p], 6) else 0.0 }
     }
   }
-  if (!exists("augment_step03_multiorgan_otu_traits", mode = "function") && exists("packera_source_once", mode = "function")) packera_source_once("scripts/morphometrics/step03_multiorgan_export_utils.R", "augment_step03_multiorgan_otu_traits", self_dirs = .s03_dir)
+  if (!exists("augment_step03_multiorgan_otu_traits", mode = "function") && exists("plantmatics_source_once", mode = "function")) plantmatics_source_once("scripts/morphometrics/step03_multiorgan_export_utils.R", "augment_step03_multiorgan_otu_traits", self_dirs = .s03_dir)
   if (exists("augment_step03_multiorgan_otu_traits", mode = "function")) { specimen_df <- augment_step03_multiorgan_otu_traits(specimen_df, efa_df); efa_df$log_centsize_mm <- compute_clean_physical_log_centsize_mm(efa_df) }
-  if (!exists("standardize_vestiture_to_peak_anthesis_r", mode = "function") && exists("packera_source_once", mode = "function")) packera_source_once("scripts/morphometrics/step03_vestiture_phenophase_utils.R", "standardize_vestiture_to_peak_anthesis_r", self_dirs = .s03_dir)
+  if (!exists("standardize_vestiture_to_peak_anthesis_r", mode = "function") && exists("plantmatics_source_once", mode = "function")) plantmatics_source_once("scripts/morphometrics/step03_vestiture_phenophase_utils.R", "standardize_vestiture_to_peak_anthesis_r", self_dirs = .s03_dir)
   if (exists("standardize_vestiture_to_peak_anthesis_r", mode = "function")) specimen_df <- standardize_vestiture_to_peak_anthesis_r(specimen_df)
   if (exists("quarantine_cauline_only_basal_cols_r", mode = "function")) specimen_df <- quarantine_cauline_only_basal_cols_r(specimen_df); exp_pcs <- paste0("PC", seq_len(k_export))
   lead_cols <- intersect(c("catalogNumber", "plant_individual_id", "leaf_id", "mask_is_upright", "leaf_zone", "leaf_zone_confidence", "dist_from_crown_norm", "cy_rel_plant_bbox", "pixels_per_mm", "is_calibrated_mm", "scale_source", "allometry_scale_tier", "species_standardized", "scientificName", "species_raw", "identifiedBy", "determiner_tier", "type_status", "is_type_specimen", "is_promoted_bronze", "anchor_tier_source", "authority_weight", "is_passive", "spatial_balance_weight", "efd_harmonic_opt", "efd_k95_pcs", exp_pcs, paste0("ECT_PC", seq_len(8L)), "ect_lobe_complexity", "ect_lobe_symmetry", "aspect_ratio", "circularity", "solidity", "dissection_index", "archetype_score", "petiole_length_mm", "petiole_width_mm", "blade_length_mm", "blade_width_mm", "petiole_to_blade_ratio", "lamina_trace_length_mm", "base_angle_deg", "apex_angle_deg", "lamina_curvature", "basal_cordate_index", "margin_serration_index", "margin_tooth_acuteness", "terminal_lobe_area_frac", .s03_phot_cols(efa_df), "is_abaxial_pressed_leaf", "is_dissected", "harmonic_roughness", "is_contour_outlier", "leaf_quality_weight", "area_mm2", "area_px", "centroid_size_px", "centroid_size", "log_centsize", "log_centsize_mm", "log_centsize_unboxed", "mask_source"), names(efa_df))
@@ -488,7 +488,7 @@ run_fourier_extraction <- function(opts) {
   if (!is.null(opts$output_individual) && nzchar(opts$output_individual)) { write_step03_csv_fast(efa_df, opts$output_individual); message("Individual leaf EFA harmonics archive exported: ", opts$output_individual, " (Rows: ", nrow(efa_df), ")") }
   write_step03_csv_fast(specimen_df, opts$output); message("Specimen-aggregated EFA harmonics table exported: ", opts$output, " (Rows: ", nrow(specimen_df), ")")
   if (exists("persist_step03_to_sqlite", mode = "function")) tryCatch(persist_step03_to_sqlite(efa_df, specimen_df, opts$vouchers), error = function(e) warning("SQLite Step 03 persistence note: ", e$message))
-  tryCatch({ if (!exists("generate_step03_pub_figures", mode = "function") && exists("packera_source_once", mode = "function")) packera_source_once("scripts/morphometrics/pub_figures_utils.R", "generate_step03_pub_figures", self_dirs = .s03_dir); if (exists("generate_step03_pub_figures", mode = "function")) generate_step03_pub_figures(efa_df, specimen_df, harm_mat, pca_fit, opts$figures_dir, opts$output, pca_fit) }, error = function(e) warning("Step 03 publication figures warning: ", e$message))
+  tryCatch({ if (!exists("generate_step03_pub_figures", mode = "function") && exists("plantmatics_source_once", mode = "function")) plantmatics_source_once("scripts/morphometrics/pub_figures_utils.R", "generate_step03_pub_figures", self_dirs = .s03_dir); if (exists("generate_step03_pub_figures", mode = "function")) generate_step03_pub_figures(efa_df, specimen_df, harm_mat, pca_fit, opts$figures_dir, opts$output, pca_fit) }, error = function(e) warning("Step 03 publication figures warning: ", e$message))
   invisible(efa_df)
 }
 if (sys.nframe() == 0) run_fourier_extraction(parse_args_robust())

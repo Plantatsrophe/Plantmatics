@@ -51,8 +51,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     list(idx = idx_c, tx = tx_c, bf = bf_c, pp = pp_c, d2 = d2_c, df = df_c, in95 = in95_c)
   }
 
-  nw_sym <- if (n >= 256L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, n) else 1L
-  chunks <- if (nw_sym > 1L) packera_mclapply(parallel::splitIndices(n, nw_sym), eval_chunk, mc.cores = nw_sym) else list(eval_chunk(seq_len(n)))
+  nw_sym <- if (n >= 256L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, n) else 1L
+  chunks <- if (nw_sym > 1L) plantmatics_par_lapply(parallel::splitIndices(n, nw_sym), eval_chunk, mc.cores = nw_sym) else list(eval_chunk(seq_len(n)))
   for (ch in chunks) {
     sym_tx[ch$idx] <- ch$tx; sym_bf[ch$idx] <- ch$bf; sym_pp[ch$idx] <- ch$pp
     sym_d2[ch$idx] <- ch$d2; sym_df[ch$idx] <- ch$df; sym_in95[ch$idx] <- ch$in95
@@ -141,10 +141,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         isTRUE(hotelling_fn(tk$idx_a, tk$idx_b) < 0.05)
       }
     }
-    can_par_ct <- length(tasks) >= 2L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function") &&
+    can_par_ct <- length(tasks) >= 2L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function") &&
       (!exists("evaluate_step07_contrast_morph_diagnosability", mode = "function") || !isTRUE(attr(evaluate_step07_contrast_morph_diagnosability, "is_mock")))
-    nw_ct <- if (can_par_ct) resolve_packera_workers(64L, length(tasks)) else 1L
-    ct_pass <- if (nw_ct > 1L) unlist(packera_mclapply(tasks, eval_ct, mc.cores = nw_ct, mc.preschedule = FALSE), use.names = FALSE) else vapply(tasks, eval_ct, logical(1L))
+    nw_ct <- if (can_par_ct) resolve_plantmatics_workers(64L, length(tasks)) else 1L
+    ct_pass <- if (nw_ct > 1L) unlist(plantmatics_par_lapply(tasks, eval_ct, mc.cores = nw_ct, mc.preschedule = FALSE), use.names = FALSE) else vapply(tasks, eval_ct, logical(1L))
     for (ti in seq_along(tasks)) {
       tk <- tasks[[ti]]
       if (identical(tk$kind, "eco")) sec_eco_cohesion_map[[tk$key]] <- isTRUE(ct_pass[ti]) else disjunct_sector_pass_map[[tk$key]] <- isTRUE(ct_pass[ti])

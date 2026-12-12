@@ -93,10 +93,10 @@ load_dryad_gene_trees <- function(raw_geno_dir, max_trees = 803L) {
     tr$edge.length[!is.finite(tr$edge.length) | tr$edge.length < 0.0] <- 0.0
     tr
   }
-  nw <- if (length(lns) >= 32L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) {
-    resolve_packera_workers(64L, length(lns))
+  nw <- if (length(lns) >= 32L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) {
+    resolve_plantmatics_workers(64L, length(lns))
   } else 1L
-  tr_list <- Filter(Negate(is.null), if (nw > 1L) packera_mclapply(lns, parse_one, mc.cores = nw) else lapply(lns, parse_one))
+  tr_list <- Filter(Negate(is.null), if (nw > 1L) plantmatics_par_lapply(lns, parse_one, mc.cores = nw) else lapply(lns, parse_one))
   res_gt <- list(trees = tr_list, source_file = basename(chosen), n_trees = length(tr_list))
   assign(gt_sig, res_gt, envir = gt_mc)
   if (nzchar(gt_rds) && length(tr_list) > 0L) {
@@ -201,16 +201,16 @@ compute_genetree_quartet_concordance <- function(tree_list, active_taxa, max_qua
     if (length(keep_i) < 4L) return(NULL)
     tryCatch(ape::keep.tip(tr, keep_i), error = function(e) NULL)
   }
-  nw_pt <- if (length(tree_list) >= 32L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(tree_list)) else 1L
-  pruned_trees <- Filter(Negate(is.null), if (nw_pt > 1L) packera_mclapply(tree_list, prune_q, mc.cores = nw_pt) else lapply(tree_list, prune_q))
+  nw_pt <- if (length(tree_list) >= 32L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(tree_list)) else 1L
+  pruned_trees <- Filter(Negate(is.null), if (nw_pt > 1L) plantmatics_par_lapply(tree_list, prune_q, mc.cores = nw_pt) else lapply(tree_list, prune_q))
   if (length(pruned_trees) < 3L) {
     return(list(qcf_df = empty_df, norm_quartet_score = NA_real_, taxon_phytop_df = data.frame()))
   }
-  nw <- if (length(q_combs) >= 4L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) {
-    resolve_packera_workers(64L, length(q_combs))
+  nw <- if (length(q_combs) >= 4L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) {
+    resolve_plantmatics_workers(64L, length(q_combs))
   } else 1L
   rows <- Filter(Negate(is.null), if (nw > 1L) {
-    packera_mclapply(q_combs, function(t4) .eval_single_quartet_across_trees(t4, pruned_trees), mc.cores = nw)
+    plantmatics_par_lapply(q_combs, function(t4) .eval_single_quartet_across_trees(t4, pruned_trees), mc.cores = nw)
   } else {
     lapply(q_combs, function(t4) .eval_single_quartet_across_trees(t4, pruned_trees))
   })
@@ -253,8 +253,8 @@ infer_astral_pro3_species_tree <- function(tree_list, active_taxa) {
     st$tip.label <- gsub("[[:space:]]+", "_", st$tip.label)
     st
   }
-  nw_ap <- if (length(tree_list) >= 32L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(tree_list)) else 1L
-  pruned <- Filter(Negate(is.null), if (nw_ap > 1L) packera_mclapply(tree_list, prune_ap, mc.cores = nw_ap) else lapply(tree_list, prune_ap))
+  nw_ap <- if (length(tree_list) >= 32L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(tree_list)) else 1L
+  pruned <- Filter(Negate(is.null), if (nw_ap > 1L) plantmatics_par_lapply(tree_list, prune_ap, mc.cores = nw_ap) else lapply(tree_list, prune_ap))
   if (length(pruned) < 10L) return(NULL)
   td <- tempfile("pm_astral_")
   dir.create(td, recursive = TRUE, showWarnings = FALSE)
@@ -262,7 +262,7 @@ infer_astral_pro3_species_tree <- function(tree_list, active_taxa) {
   gt_f <- file.path(td, "gene_trees.nwk")
   sp_f <- file.path(td, "species_tree.nwk")
   ape::write.tree(pruned, file = gt_f)
-  n_thr_ap <- if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L) else 4L
+  n_thr_ap <- if (exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L) else 4L
   rc <- tryCatch(
     suppressWarnings(system2(bin_p, c("-i", gt_f, "-o", sp_f, "-t", as.character(n_thr_ap)), stdout = FALSE, stderr = FALSE)),
     error = function(e) 1L

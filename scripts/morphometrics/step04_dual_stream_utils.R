@@ -22,9 +22,9 @@
 
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
-if (!exists("packera_source_once", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
-packera_source_once("scripts/analysis/step06_msr_mlpe_utils.R", "build_msr_spatial_basis_r", optional = TRUE)
-packera_source_once("scripts/analysis/step05_mst_disjunction_utils.R", "compute_geographic_disjunction_audit", optional = TRUE)
+if (!exists("plantmatics_source_once", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
+plantmatics_source_once("scripts/analysis/step06_msr_mlpe_utils.R", "build_msr_spatial_basis_r", optional = TRUE)
+plantmatics_source_once("scripts/analysis/step05_mst_disjunction_utils.R", "compute_geographic_disjunction_audit", optional = TRUE)
 
 .s04_ds_save_seed <- function() {
   hs <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
@@ -267,8 +267,8 @@ run_spatial_msr_gmm_bootstrap_lrt_r <- function(
   for (b_end in waves) {
     if (b_end <= b_prev) next
     b_seq <- seq.int(b_prev + 1L, b_end)
-    nw <- if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(b_seq)) else 1L
-    w_res <- if (nw > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(b_seq, boot_worker, mc.cores = nw, mc.preschedule = FALSE) else lapply(b_seq, boot_worker)
+    nw <- if (exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(b_seq)) else 1L
+    w_res <- if (nw > 1L && exists("plantmatics_par_lapply", mode = "function")) plantmatics_par_lapply(b_seq, boot_worker, mc.cores = nw, mc.preschedule = FALSE) else lapply(b_seq, boot_worker)
     lrt_boot <- c(lrt_boot, as.numeric(unlist(w_res))); b_prev <- b_end
     if (sum(lrt_boot >= obs_lrt, na.rm = TRUE) >= stop_exc) break
   }
@@ -417,8 +417,8 @@ run_step04_stream_a_confirmatory_cda_r <- function(
         as.integer(is.finite(pb) && is.finite(pil_obs) && pb >= pil_obs - 1e-12)
       }, integer(1L)))
     }
-    nw <- if (nb >= 99L && exists("resolve_packera_workers", mode = "function") && exists("packera_mclapply", mode = "function")) resolve_packera_workers(64L, ceiling(nb / 25L)) else 1L
-    ge <- if (nw > 1L) Reduce("+", packera_mclapply(parallel::splitIndices(nb, nw), eval_p, mc.cores = nw)) else eval_p(seq_len(nb))
+    nw <- if (nb >= 99L && exists("resolve_plantmatics_workers", mode = "function") && exists("plantmatics_par_lapply", mode = "function")) resolve_plantmatics_workers(64L, ceiling(nb / 25L)) else 1L
+    ge <- if (nw > 1L) Reduce("+", plantmatics_par_lapply(parallel::splitIndices(nb, nw), eval_p, mc.cores = nw)) else eval_p(seq_len(nb))
     pv <- (as.numeric(ge) + 1.0) / (as.numeric(nb) + 1.0)
     verd <- if (is.finite(cv$acc) && cv$acc >= 0.70 && is.finite(cv$bal_acc) && cv$bal_acc >= 0.65 && pv < 0.05) {
       "Morphologically_Diagnosable"

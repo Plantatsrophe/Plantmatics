@@ -20,8 +20,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
 
 if (!exists("evaluate_biological_allopatry_barrier_r", mode = "function")) {
-  if (exists("packera_source_once", mode = "function")) {
-    packera_source_once("scripts/analysis/step05_allopatry_barrier_test.R", "evaluate_biological_allopatry_barrier_r", optional = TRUE)
+  if (exists("plantmatics_source_once", mode = "function")) {
+    plantmatics_source_once("scripts/analysis/step05_allopatry_barrier_test.R", "evaluate_biological_allopatry_barrier_r", optional = TRUE)
   } else if (file.exists("scripts/analysis/step05_allopatry_barrier_test.R")) {
     source("scripts/analysis/step05_allopatry_barrier_test.R")
   }

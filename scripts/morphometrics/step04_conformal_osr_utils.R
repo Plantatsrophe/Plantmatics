@@ -145,8 +145,8 @@ compute_mondrian_conformal_osr_p_r <- function(
     c_sub <- if (has_cr) coords_ref[ik, , drop = FALSE] else NULL
     .compute_loo_class_d2_r(X_ref[ik, , drop = FALSE], S_inv, coords_cls = c_sub)
   }
-  n_w_osr <- if (G >= 2L && nrow(X_ref) >= 60L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, G) else 1L
-  cal_by_sp <- if (n_w_osr > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(seq_len(G), eval_sp_cal, mc.cores = n_w_osr, mc.preschedule = FALSE) else lapply(seq_len(G), eval_sp_cal)
+  n_w_osr <- if (G >= 2L && nrow(X_ref) >= 60L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, G) else 1L
+  cal_by_sp <- if (n_w_osr > 1L && exists("plantmatics_par_lapply", mode = "function")) plantmatics_par_lapply(seq_len(G), eval_sp_cal, mc.cores = n_w_osr, mc.preschedule = FALSE) else lapply(seq_len(G), eval_sp_cal)
   names(cal_by_sp) <- sp_levels
   cal_pool <- unlist(cal_by_sp, use.names = FALSE)
   cal_pool <- cal_pool[is.finite(cal_pool)]

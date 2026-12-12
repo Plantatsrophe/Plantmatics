@@ -74,7 +74,7 @@ flowchart TD
 
 ## 3. Audit of Couplings and Refactoring Targets
 
-Before modifying engine code, I mapped every place where `REV5` modules assume *Packera* morphology or CONUS geospatial layers alongside POSIX operating-system primitives so each seam upgrades cleanly under our `64+` stage-aligned verification suites in [`run_audit.py`](../scripts/tests/run_audit.py).
+Before modifying engine code, I mapped every place where `REV5` modules assume *Packera* morphology or CONUS geospatial layers alongside POSIX operating-system primitives so each seam upgrades cleanly under our `64+` stage-aligned verification suites in [`run_audit.py`](../tests/run_audit.py).
 
 | Architectural Domain | Active Coupled Modules | Baseline Assumption (`REV5`) | Generalized `Plantmatics 2.0` Abstraction |
 | :--- | :--- | :--- | :--- |
@@ -174,7 +174,7 @@ To maintain museum-grade physical reproducibility, Plantmatics 2.0 restricts int
 
 ## 7. Six-Phase Execution Roadmap (`v2-dev`)
 
-Every phase below ships self-contained, testable increments while keeping `.venv/bin/python scripts/tests/run_audit.py` green and enforcing `< 500`-line modular file ceilings across Python and R alongside TypeScript.
+Every phase below ships self-contained, testable increments while keeping `.venv/bin/python tests/run_audit.py` green and enforcing `< 500`-line modular file ceilings across Python and R alongside TypeScript.
 
 | Phase | Core Engineering Deliverables | Exit Criteria & Verification Gate |
 | :--- | :--- | :--- |

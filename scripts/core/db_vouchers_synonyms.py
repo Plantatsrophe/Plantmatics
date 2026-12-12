@@ -101,7 +101,7 @@ def _infer_species_standardized_fallback(
     active_genus = (
         str(target_genus or "").strip()
         or os.environ.get("PLANTMATICS_TARGET_GENUS", "").strip()
-        or os.environ.get("PACKERA_TARGET_GENUS", "").strip()
+        or os.environ.get("PLANTMATICS_TARGET_GENUS", "").strip()
         or "Packera"
     )
     for cand in (sci_name, sp_raw):

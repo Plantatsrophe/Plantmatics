@@ -86,7 +86,7 @@ def _load_natureserve_ranges_for_taxa(
         eff_cache_dir = Path(cache_dir) if cache_dir is not None else (Path(workspace_dir) / "data" / "environmental" / "usda_plants")
         use_sqlite = db_path is not None or (
             os.environ.get("PLANTMATICS_DEMO_MODE") != "1"
-            and os.environ.get("PACKERA_DEMO_MODE") != "1"
+            and os.environ.get("PLANTMATICS_DEMO_MODE") != "1"
             and _usda.is_canonical_or_explicit_db_context(eff_cache_dir, workspace_root=workspace_dir)
         )
         if not use_sqlite:

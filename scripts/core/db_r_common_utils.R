@@ -92,9 +92,7 @@ write_packera_csv_atomic <- function(df, path, use_dt = TRUE, na = "", row.names
 }
 
 is_packera_skip_figures <- function() {
-  v1 <- trimws(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = ""))
-  v2 <- trimws(Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""))
-  identical(v1, "1") || identical(v2, "1")
+  identical(trimws(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = "")), "1")
 }
 
 with_preserved_rng_seed_r <- function(seed, expr) {
@@ -113,10 +111,13 @@ with_preserved_rng_seed_r <- function(seed, expr) {
   force(expr)
 }
 
-packera_source_once <- function(
+plantmatics_source_once <- function(
     rel_from_root, guard_syms = character(0), self_dirs = NULL,
     local_env = .GlobalEnv, optional = FALSE
 ) {
+  if (exists("pm_source", mode = "function")) {
+    return(pm_source(rel_from_root, guard_syms = guard_syms, self_dirs = self_dirs, local_env = local_env, optional = optional))
+  }
   if (length(guard_syms) > 0L && all(vapply(guard_syms, function(s) {
     exists(s, envir = local_env, inherits = TRUE)
   }, logical(1)))) {
@@ -135,7 +136,8 @@ packera_source_once <- function(
   root_cands <- unique(unlist(lapply(seed_dirs, function(d) {
     c(d, normalizePath(file.path(d, ".."), winslash = "/", mustWork = FALSE),
       normalizePath(file.path(d, "../.."), winslash = "/", mustWork = FALSE),
-      normalizePath(file.path(d, "../../.."), winslash = "/", mustWork = FALSE))
+      normalizePath(file.path(d, "../../.."), winslash = "/", mustWork = FALSE),
+      normalizePath(file.path(d, "../../../.."), winslash = "/", mustWork = FALSE))
   })))
   cands <- unique(c(
     rel_clean,
@@ -148,7 +150,7 @@ packera_source_once <- function(
     return(invisible(TRUE))
   }
   if (!isTRUE(optional)) {
-    warning(sprintf("packera_source_once(): unable to locate '%s'.", rel_clean))
+    warning(sprintf("plantmatics_source_once(): unable to locate '%s'.", rel_clean))
   }
   invisible(FALSE)
 }
@@ -195,7 +197,7 @@ resolve_bio_binary_r <- function(name, aliases = character(0)) {
   cands <- unique(c(as.character(name), as.character(aliases)))
   cands <- cands[!is.na(cands) & nzchar(trimws(cands))]
   if (length(cands) == 0L) return("")
-  env_d <- trimws(Sys.getenv("PLANTMATICS_BIO_BIN_DIR", unset = Sys.getenv("PACKERA_BIO_BIN_DIR", unset = "")))
+  env_d <- trimws(Sys.getenv("PLANTMATICS_BIO_BIN_DIR", unset = ""))
   bio_dirs <- unique(c(
     if (nzchar(env_d)) path.expand(env_d) else character(0),
     path.expand("~/.local/share/plantmatics_bio/bin")
@@ -212,9 +214,9 @@ resolve_bio_binary_r <- function(name, aliases = character(0)) {
 }
 
 resolve_target_genus_r <- function(default = "Packera") {
-  g <- trimws(Sys.getenv("PLANTMATICS_TARGET_GENUS", unset = Sys.getenv("PACKERA_TARGET_GENUS", unset = "")))
+  g <- trimws(Sys.getenv("PLANTMATICS_TARGET_GENUS", unset = ""))
   if (nzchar(g)) return(g)
-  cfg_p <- trimws(Sys.getenv("PLANTMATICS_CONFIG_PATH", unset = Sys.getenv("PACKERA_CONFIG_PATH", unset = "config/config.yaml")))
+  cfg_p <- trimws(Sys.getenv("PLANTMATICS_CONFIG_PATH", unset = "config/config.yaml"))
   if (nzchar(cfg_p) && file.exists(cfg_p)) {
     ln <- grep("^[[:space:]]*target_genus[[:space:]]*:", readLines(cfg_p, warn = FALSE), value = TRUE)
     if (length(ln) > 0L) {

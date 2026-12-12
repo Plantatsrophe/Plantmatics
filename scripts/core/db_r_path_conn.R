@@ -5,11 +5,11 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
 
 .get_env_run_dir_r <- function() {
-  trimws(env_plantmatics_or_packera("PLANTMATICS_RUN_DIR", "PACKERA_RUN_DIR"))
+  trimws(env_plantmatics_get("PLANTMATICS_RUN_DIR"))
 }
 
 .get_env_db_path_r <- function() {
-  trimws(env_plantmatics_or_packera("PLANTMATICS_DB_PATH", "PACKERA_DB_PATH"))
+  trimws(env_plantmatics_get("PLANTMATICS_DB_PATH"))
 }
 
 .migrated_legacy_sqlite_env_r <- new.env(parent = emptyenv())

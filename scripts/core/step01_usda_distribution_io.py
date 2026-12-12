@@ -270,7 +270,7 @@ def _prefetch_usda_taxon_ranges_impl(
     eff_cache_dir = Path(cache_dir) if cache_dir is not None else (Path(workspace_dir) / "data" / "environmental" / "usda_plants")
     dist_dir = eff_cache_dir / "distributions"
     use_sqlite = db_path is not None or (
-        os.environ.get("PLANTMATICS_DEMO_MODE") != "1" and os.environ.get("PACKERA_DEMO_MODE") != "1"
+        os.environ.get("PLANTMATICS_DEMO_MODE") != "1" and os.environ.get("PLANTMATICS_DEMO_MODE") != "1"
         and _usda.is_canonical_or_explicit_db_context(eff_cache_dir, workspace_root=workspace_dir)
     )
     resolved_db: Optional[Union[str, Path]] = None

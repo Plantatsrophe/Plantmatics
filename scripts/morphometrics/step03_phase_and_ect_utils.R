@@ -130,10 +130,10 @@ optimize_upright_efa_phase_r <- function(harm_mat, max_phi = 0.45 * pi, n_grid =
     list(a = Av * cs_f + Bv * sn_f, b = -Av * sn_f + Bv * cs_f, c = Cv * cs_f + Dv * sn_f, d = -Cv * sn_f + Dv * cs_f, phi = best_phi, ab = j0, aa = best_j)
   }
 
-  n_w_ph <- if (nv >= 2000L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, ceiling(nv / 500L)) else 1L
-  if (n_w_ph > 1L && exists("packera_mclapply", mode = "function")) {
+  n_w_ph <- if (nv >= 2000L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, ceiling(nv / 500L)) else 1L
+  if (n_w_ph > 1L && exists("plantmatics_par_lapply", mode = "function")) {
     ch_ph <- parallel::splitIndices(nv, min(nv, n_w_ph))
-    ph_res <- packera_mclapply(ch_ph, function(ci) opt_chunk(vi[ci]), mc.cores = n_w_ph, mc.preschedule = FALSE)
+    ph_res <- plantmatics_par_lapply(ch_ph, function(ci) opt_chunk(vi[ci]), mc.cores = n_w_ph, mc.preschedule = FALSE)
     M[vi, blk$a] <- do.call(rbind, lapply(ph_res, `[[`, "a")); M[vi, blk$b] <- do.call(rbind, lapply(ph_res, `[[`, "b"))
     M[vi, blk$c] <- do.call(rbind, lapply(ph_res, `[[`, "c")); M[vi, blk$d] <- do.call(rbind, lapply(ph_res, `[[`, "d"))
     phi_out[vi] <- unlist(lapply(ph_res, `[[`, "phi"), use.names = FALSE)

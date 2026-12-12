@@ -295,8 +295,8 @@ evaluate_novel_entity_consensus <- function(
       stringsAsFactors = FALSE
     )
   }
-  nw_ne <- if (length(uniq_eids) >= 2L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(uniq_eids)) else 1L
-  ent_df <- do.call(rbind, if (nw_ne > 1L) packera_mclapply(uniq_eids, eval_eid, mc.cores = nw_ne) else lapply(uniq_eids, eval_eid))
+  nw_ne <- if (length(uniq_eids) >= 2L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(uniq_eids)) else 1L
+  ent_df <- do.call(rbind, if (nw_ne > 1L) plantmatics_par_lapply(uniq_eids, eval_eid, mc.cores = nw_ne) else lapply(uniq_eids, eval_eid))
   nov_v_df <- df[nov_idx, , drop = FALSE]
   if ("catalogNumber" %in% names(nov_v_df) && nrow(nov_v_df) > 1L) {
     pid_n <- if ("plant_individual_id" %in% names(nov_v_df)) suppressWarnings(as.integer(nov_v_df$plant_individual_id)) else rep(0L, nrow(nov_v_df))

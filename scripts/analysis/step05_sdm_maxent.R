@@ -322,9 +322,9 @@ fit_and_project_maxent_sdm_maps <- function(
     fit_tasks[[length(fit_tasks) + 1L]] <- list(kind = "full", tg = tg)
   }
 
-  max_w <- if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L) else 1L
+  max_w <- if (exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L) else 1L
   tot_sdm_n <- if (length(tg_bundles) > 0L) sum(vapply(tg_bundles, function(b) as.integer(b$n_pres + b$n_bg), integer(1))) else 0L
-  eff_w <- if (length(fit_tasks) >= 2L && tot_sdm_n >= 200L && exists("packera_mclapply", mode = "function")) min(max_w, length(fit_tasks)) else 1L
+  eff_w <- if (length(fit_tasks) >= 2L && tot_sdm_n >= 200L && exists("plantmatics_par_lapply", mode = "function")) min(max_w, length(fit_tasks)) else 1L
   job_rf_th <- max(1L, min(as.integer(floor(max_w / max(1L, eff_w))), as.integer(ceiling(max(1L, tot_sdm_n) / 64L))))
 
   fit_res_list <- list()
@@ -343,7 +343,7 @@ fit_and_project_maxent_sdm_maps <- function(
              rf_full = .fit_single_srf_binary_model(bd$p_vec, fd_f$X_tr_imp, fd_f$w_tr, n_trees = 300L, num_threads = job_rf_th), X_full_imp = fd_f$X_tr_imp)
       }
     }
-    if (eff_w > 1L) gc(FALSE); fit_res_list <- if (eff_w > 1L) packera_mclapply(seq_along(fit_tasks), run_fit_task, mc.cores = eff_w, mc.preschedule = FALSE) else lapply(seq_along(fit_tasks), run_fit_task)
+    if (eff_w > 1L) gc(FALSE); fit_res_list <- if (eff_w > 1L) plantmatics_par_lapply(seq_along(fit_tasks), run_fit_task, mc.cores = eff_w, mc.preschedule = FALSE) else lapply(seq_along(fit_tasks), run_fit_task)
   }
 
   .eval_oof_roc_cbi <- function(p_v, pred_v, w_v, ok_m) {
@@ -419,7 +419,7 @@ fit_and_project_maxent_sdm_maps <- function(
       rchunks <- if (nch > 1L) split(seq_len(n_ok), cut(seq_len(n_ok), breaks = nch, labels = FALSE)) else list(seq_len(n_ok))
       ptasks <- unlist(lapply(names(tg_models), function(tg) lapply(rchunks, function(rc) list(tg = tg, idx = rc))), recursive = FALSE)
       pfn <- function(pt) { nd <- eok[pt$idx, , drop = FALSE]; tm <- tg_models[[pt$tg]]; list(mx = as.numeric(tm$mx_full$predict_cloglog(nd)), rf = as.numeric(tm$rf_full$predict_prob(nd))) }
-      if (length(ptasks) >= 2L && max_w > 1L) gc(FALSE); pres <- if (length(ptasks) >= 2L && max_w > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(ptasks, pfn, mc.cores = min(max_w, length(ptasks)), mc.preschedule = FALSE) else lapply(ptasks, pfn)
+      if (length(ptasks) >= 2L && max_w > 1L) gc(FALSE); pres <- if (length(ptasks) >= 2L && max_w > 1L && exists("plantmatics_par_lapply", mode = "function")) plantmatics_par_lapply(ptasks, pfn, mc.cores = min(max_w, length(ptasks)), mc.preschedule = FALSE) else lapply(ptasks, pfn)
       for (tg in names(tg_models)) {
         mx_ok <- numeric(n_ok); rf_ok <- numeric(n_ok)
         for (pi in seq_along(ptasks)) if (identical(ptasks[[pi]]$tg, tg)) { mx_ok[ptasks[[pi]]$idx] <- pres[[pi]]$mx; rf_ok[ptasks[[pi]]$idx] <- pres[[pi]]$rf }
@@ -462,7 +462,7 @@ fit_and_project_maxent_sdm_maps <- function(
   if (write_csv_atomic(perf_df, perf_csv_out, demo = demo)) message(sprintf("Saved SDM performance metrics (%d modeled taxa/morphotypes) to %s.", nrow(perf_df), perf_csv_out))
 
   fig_dir <- file.path(out_dir, "figures")
-  skip_figs_sdm <- tolower(trimws(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = Sys.getenv("PACKERA_SKIP_FIGURES", unset = "")))) %in% c("1", "true", "yes")
+  skip_figs_sdm <- tolower(trimws(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = "")))) %in% c("1", "true", "yes")
   if (!skip_figs_sdm && !(isTRUE(demo) && is_canonical_prod_path(fig_dir))) {
     .ensure_step05_fig_modules(); dir.create(fig_dir, recursive = TRUE, showWarnings = FALSE)
     if (!is.null(focal_artifacts) && !is.null(focal_artifacts$rast_mx) && !is.null(focal_artifacts$rast_ens)) {

@@ -40,7 +40,7 @@ ensure_pipeline_run_r <- function(conn, run_id = resolve_packera_run_id(), focal
   invisible(TRUE)
 }
 
-coerce_sqlite_logical_cols <- function(df, cols = PACKERA_DB_LOGICAL_COLS) {
+coerce_sqlite_logical_cols <- function(df, cols = PLANTMATICS_DB_LOGICAL_COLS) {
   if (is.null(df) || nrow(df) == 0L) {
     return(df)
   }

@@ -114,7 +114,7 @@ for (.p6c in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R")) {
 }
 
 .find_cytonuclear_csv_06c <- function(parsed_dir, out_dir) {
-  env_g <- trimws(Sys.getenv("PLANTMATICS_GENOMICS_DIR", unset = Sys.getenv("PACKERA_GENOMICS_DIR", unset = "data/genomics")))
+  env_g <- trimws(Sys.getenv("PLANTMATICS_GENOMICS_DIR", unset = Sys.getenv("PLANTMATICS_GENOMICS_DIR", unset = "data/genomics")))
   cands <- c(
     file.path(parsed_dir, "cytonuclear_discordance.csv"),
     file.path(out_dir, "cytonuclear_discordance.csv"),
@@ -302,7 +302,7 @@ for (.p6c in c("theme_packera_pub.R", "step06_tree_tanglegram_utils.R")) {
 render_fig06c_cytonuclear_paralog_cytotype_png <- function(
   out_png, parsed_dir, out_dir, full_audit_df, pub_concordance_df = NULL, organellar_placement_df = NULL, db_path = NULL
 ) {
-  if (if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else (identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = ""), "1") || identical(Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""), "1"))) return(invisible(""))
+  if (if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else (identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = ""), "1") || identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = ""), "1"))) return(invisible(""))
   if (!requireNamespace("ggplot2", quietly = TRUE) || !requireNamespace("patchwork", quietly = TRUE)) return(invisible(""))
   p_c <- .build_panel06c_phytop_gg(out_dir, pub_concordance_df)
   p_d <- .build_panel06c_cytotype_gg(full_audit_df, db_path)

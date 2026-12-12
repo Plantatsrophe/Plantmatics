@@ -9,11 +9,11 @@ suppressPackageStartupMessages(for (pkg in c("MASS", "ggplot2", "optparse")) if 
 .s06d_dirs <- unique(c("scripts/analysis", dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile))))))
 .src_s06d <- function(rel, sym = NULL) {
   if (!is.null(sym) && exists(sym, mode = "function")) return(invisible(TRUE))
-  if (exists("packera_source_once", mode = "function")) return(packera_source_once(file.path("scripts", rel), sym, self_dirs = .s06d_dirs))
+  if (exists("plantmatics_source_once", mode = "function")) return(plantmatics_source_once(file.path("scripts", rel), sym, self_dirs = .s06d_dirs))
   for (p in unique(c(file.path("scripts", rel), file.path(.s06d_dirs, basename(rel)), file.path(.s06d_dirs, "..", rel)))) if (!is.na(p) && nzchar(p) && file.exists(p)) { source(p); return(invisible(TRUE)) }
   invisible(FALSE)
 }
-.src_s06d("core/db_utils.R", "packera_mclapply")
+.src_s06d("core/db_utils.R", "plantmatics_par_lapply")
 .src_s06d("figures/theme_packera_pub.R", "save_packera_png_300")
 .src_s06d("analysis/step05_habitat_text_utils.R", "classify_habitat_text_class_vec")
 .src_s06d("analysis/step07_conformal_cline_utils.R", "compute_mondrian_conformal_separation_r")

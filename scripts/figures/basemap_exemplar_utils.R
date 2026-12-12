@@ -195,7 +195,7 @@ read_png_raster_grob_safe <- function(png_path) {
   grid::rasterGrob(arr, interpolate = TRUE)
 }
 
-PACKERA_MORPH_TRAIT_LABEL_DICT <- c(
+PLANTMATICS_MORPH_TRAIT_LABEL_DICT <- c(
   "ect_lobe_complexity" = "Topological ECT Lobe Complexity", "solidity" = "Lamina Solidity (Area / Convex Hull)",
   "q25_solidity" = "Lower-Quartile Lamina Solidity (Q25)", "dissection_index" = "Perimeter Dissection Ratio",
   "blade_cie_l_norm" = "Normalized Lamina Brightness (CIE L*)", "blade_cie_l_sd" = "Lamina Brightness Dispersion (SD L*)",
@@ -217,12 +217,12 @@ PACKERA_MORPH_TRAIT_LABEL_DICT <- c(
 
 format_morph_trait_labels <- function(var_names) {
   if (exists("humanize_trait_or_axis_label_r", mode = "function")) {
-    return(humanize_trait_or_axis_label_r(var_names, base_dict = PACKERA_MORPH_TRAIT_LABEL_DICT))
+    return(humanize_trait_or_axis_label_r(var_names, base_dict = PLANTMATICS_MORPH_TRAIT_LABEL_DICT))
   }
   vapply(as.character(var_names), function(nm) {
     if (is.na(nm) || !nzchar(trimws(nm))) return("")
     base_nm <- sub("_(std|scaled)$", "", trimws(nm))
-    if (base_nm %in% names(PACKERA_MORPH_TRAIT_LABEL_DICT)) return(PACKERA_MORPH_TRAIT_LABEL_DICT[[base_nm]])
+    if (base_nm %in% names(PLANTMATICS_MORPH_TRAIT_LABEL_DICT)) return(PLANTMATICS_MORPH_TRAIT_LABEL_DICT[[base_nm]])
     if (grepl("^ECT_PC[0-9]+$", base_nm)) return(sub("^ECT_PC([0-9]+)$", "Topological ECT PC\\1", base_nm))
     if (grepl("^PC[0-9]+$", base_nm)) return(sub("^PC([0-9]+)$", "EFA Morphometric PC\\1", base_nm))
     tools::toTitleCase(gsub("_", " ", base_nm))

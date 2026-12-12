@@ -147,7 +147,7 @@ def _batch_purge_vouchers(pipe: Any, catalog_numbers: Sequence[str], facade: Opt
         for c in cats: pipe._purge_voucher_disk_artifacts(c)
         return
     cat_set, roots, to_unlink = set(cats), [pipe.output_dir], []
-    if pipe.force and os.environ.get("PLANTMATICS_DEMO_MODE") != "1" and os.environ.get("PACKERA_DEMO_MODE") != "1" and is_canonical_or_explicit_db_context(pipe.output_dir):
+    if pipe.force and os.environ.get("PLANTMATICS_DEMO_MODE") != "1" and os.environ.get("PLANTMATICS_DEMO_MODE") != "1" and is_canonical_or_explicit_db_context(pipe.output_dir):
         canon_data = PROJECT_ROOT / "data"
         if canon_data.exists() and canon_data.resolve() != pipe.output_dir.resolve(): roots.append(canon_data)
     for base_dir in roots:
@@ -311,9 +311,9 @@ def run_segment_pipeline(
     extracted_df, failed_df, repro_df, pheno_df = pipe._flush_manifests(
         all_extracted_records, all_failed_records, manifest_path, failed_qc_path, repro_manifest_path, pheno_manifest_path,
     )
-    if len(extracted_df) > 0 and os.environ.get("PLANTMATICS_SKIP_FIGURES", "").strip() != "1" and os.environ.get("PACKERA_SKIP_FIGURES", "").strip() != "1":
+    if len(extracted_df) > 0 and os.environ.get("PLANTMATICS_SKIP_FIGURES", "").strip() != "1" and os.environ.get("PLANTMATICS_SKIP_FIGURES", "").strip() != "1":
         try:
-            env_run_dir = os.environ.get("PLANTMATICS_RUN_DIR", "").strip() or os.environ.get("PACKERA_RUN_DIR", "").strip()
+            env_run_dir = os.environ.get("PLANTMATICS_RUN_DIR", "").strip() or os.environ.get("PLANTMATICS_RUN_DIR", "").strip()
             figures_dir = (
                 Path(env_run_dir).resolve() / "outputs" / "figures" if env_run_dir
                 else (pipe.output_dir.parent / "outputs" / "figures" if pipe.output_dir.name == "data" else pipe.output_dir / "outputs" / "figures")
@@ -379,7 +379,6 @@ def run_step02_cli_main(facade_mod: Optional[Any] = None) -> None:
     args = parse_fn()
     if getattr(args, "threads", None) is not None and int(args.threads) >= 1:
         os.environ["PLANTMATICS_MAX_WORKERS"] = str(int(args.threads))
-        os.environ["PACKERA_MAX_WORKERS"] = str(int(args.threads))
     if getattr(args, "purge_segments", False):
         purge_fn(workspace_root=PROJECT_ROOT, db_path=getattr(args, "db", None), output_dir=getattr(args, "output_dir", None), purge_runs=False, vacuum=True)
     if getattr(args, "regenerate_figures_only", False):

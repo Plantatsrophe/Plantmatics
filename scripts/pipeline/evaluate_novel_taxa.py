@@ -264,7 +264,6 @@ def _ensure_per_entity_gdi_table(
 
     env = os.environ.copy()
     env["PLANTMATICS_MAX_WORKERS"] = str(max(1, int(threads)))
-    env["PACKERA_MAX_WORKERS"] = str(max(1, int(threads)))
     env["PLANTMATICS_SKIP_BPP"] = "1"
     for _bk in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS"):
         env[_bk] = "1"
@@ -410,7 +409,6 @@ def run_novel_taxa_evaluation(
 
     env = os.environ.copy()
     env["PLANTMATICS_MAX_WORKERS"] = str(eff_threads)
-    env["PACKERA_MAX_WORKERS"] = str(eff_threads)
     for _bk in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS"):
         env[_bk] = "1"
     eff_sock = warm_sock or env.get("PLANTMATICS_WARM_R_SOCK", "")

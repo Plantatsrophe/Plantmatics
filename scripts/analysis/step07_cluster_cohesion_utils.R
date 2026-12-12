@@ -1,8 +1,8 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 if (!exists(".eval_step07_ecotype_and_disjunct_contrasts_parallel", mode = "function")) {
-  if (exists("packera_source_once", mode = "function")) {
-    packera_source_once("scripts/analysis/step07_cohesion_parallel_utils.R", ".eval_step07_ecotype_and_disjunct_contrasts_parallel", local_env = environment())
+  if (exists("plantmatics_source_once", mode = "function")) {
+    plantmatics_source_once("scripts/analysis/step07_cohesion_parallel_utils.R", ".eval_step07_ecotype_and_disjunct_contrasts_parallel", local_env = environment())
   } else {
     for (.p7c in c("scripts/analysis/step07_cohesion_parallel_utils.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step07_cohesion_parallel_utils.R"))) {
       if (!is.na(.p7c) && nzchar(.p7c) && file.exists(.p7c)) { source(.p7c); break }
@@ -290,7 +290,7 @@ if (!exists(".eval_step07_ecotype_and_disjunct_contrasts_parallel", mode = "func
       sym_cap_cl <- if (!is.null(mv$sym_in_95_dv) && !is.null(mv$sym_bf_dv)) mean((!is.na(mv$sym_in_95_dv[idx_cl]) & mv$sym_in_95_dv[idx_cl]) & (is.finite(mv$sym_bf_dv[idx_cl]) & mv$sym_bf_dv[idx_cl] >= 6.0), na.rm = TRUE) >= 0.50 else FALSE
       pass_osr <- isTRUE(non_cap_d2 && !sym_cap_cl)
     } else {
-      pass_osr_d2 <- if (length(fin_c) > 0L) stats::median(mv$min_cong_d2_dv[fin_c] - mv$osr_chisq95_vec[fin_c], na.rm = TRUE) > 0.0 else (!nzchar(env_plantmatics_or_packera("PLANTMATICS_DB_PATH", "PACKERA_DB_PATH")))
+      pass_osr_d2 <- if (length(fin_c) > 0L) stats::median(mv$min_cong_d2_dv[fin_c] - mv$osr_chisq95_vec[fin_c], na.rm = TRUE) > 0.0 else (!nzchar(env_plantmatics_get("PLANTMATICS_DB_PATH")))
       fin_p <- idx_cl[is.finite(mv$osr_p_dv[idx_cl]) & is.finite(mv$min_cong_d2_dv[idx_cl])]
       pass_osr <- isTRUE(pass_osr_d2 && (if (length(fin_p) > 0L) (stats::median(mv$osr_p_dv[fin_p], na.rm = TRUE) < 0.05) else TRUE))
     }

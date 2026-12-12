@@ -21,9 +21,9 @@
 
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
-if (!exists("packera_source_once", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
-packera_source_once("scripts/analysis/step06_msr_mlpe_utils.R", "fit_mlpe_gls_r", optional = TRUE)
-packera_source_once("scripts/analysis/step05_mst_disjunction_utils.R", "compute_geographic_disjunction_audit", optional = TRUE)
+if (!exists("plantmatics_source_once", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
+plantmatics_source_once("scripts/analysis/step06_msr_mlpe_utils.R", "fit_mlpe_gls_r", optional = TRUE)
+plantmatics_source_once("scripts/analysis/step05_mst_disjunction_utils.R", "compute_geographic_disjunction_audit", optional = TRUE)
 
 .s06_ds_resolve_coords <- function(df, db_path = "") {
   n <- nrow(df)
@@ -149,10 +149,10 @@ gate_admixture_k_against_spatial_ibd_r <- function(
       }
       cnt
     }
-    nw <- if (nb >= 49L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) {
-      resolve_packera_workers(64L, ceiling(nb / 25L))
+    nw <- if (nb >= 49L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) {
+      resolve_plantmatics_workers(64L, ceiling(nb / 25L))
     } else 1L
-    ge_c <- if (nw > 1L) Reduce("+", packera_mclapply(parallel::splitIndices(nb, nw), eval_chunk, mc.cores = nw)) else eval_chunk(seq_len(nb))
+    ge_c <- if (nw > 1L) Reduce("+", plantmatics_par_lapply(parallel::splitIndices(nb, nw), eval_chunk, mc.cores = nw)) else eval_chunk(seq_len(nb))
     msr_p <- (as.numeric(ge_c) + 1.0) / (as.numeric(nb) + 1.0)
   }
 

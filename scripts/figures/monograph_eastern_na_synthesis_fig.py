@@ -324,7 +324,7 @@ def render_monograph_eastern_na_synthesis_png(
     out_png: Optional[Path] = None, dpi: int = 300,
 ) -> Optional[Path]:
     """Render Phase C master monograph plate (`Figure_Monograph_Eastern_NA_Synthesis.png`) at 300 DPI."""
-    if os.environ.get("PLANTMATICS_SKIP_FIGURES") == "1" or os.environ.get("PACKERA_SKIP_FIGURES") == "1":
+    if os.environ.get("PLANTMATICS_SKIP_FIGURES") == "1" or os.environ.get("PLANTMATICS_SKIP_FIGURES") == "1":
         return None
     import matplotlib
     if "matplotlib.pyplot" not in sys.modules:

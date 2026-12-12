@@ -8,7 +8,7 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 if (!exists("fit_mlpe_gls_r", mode = "function")) {
-  if (exists("packera_source_once", mode = "function")) packera_source_once("scripts/analysis/step06_msr_mlpe_utils.R", "fit_mlpe_gls_r") else if (file.exists("scripts/analysis/step06_msr_mlpe_utils.R")) source("scripts/analysis/step06_msr_mlpe_utils.R")
+  if (exists("plantmatics_source_once", mode = "function")) plantmatics_source_once("scripts/analysis/step06_msr_mlpe_utils.R", "fit_mlpe_gls_r") else if (file.exists("scripts/analysis/step06_msr_mlpe_utils.R")) source("scripts/analysis/step06_msr_mlpe_utils.R")
 }
 
 .haversine_km_mat <- function(lat, lon) {
@@ -234,8 +234,8 @@ if (!exists("fit_mlpe_gls_r", mode = "function")) {
     }
     c(gm, gibd, gibe, gmp, gpi)
   }
-  nw_mm <- if (eff_perm >= 99L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, ceiling(eff_perm / 16L)) else 1L
-  mm_tot <- if (nw_mm > 1L) Reduce("+", packera_mclapply(parallel::splitIndices(eff_perm, nw_mm), eval_mm_chunk, mc.cores = nw_mm)) else eval_mm_chunk(seq_len(eff_perm))
+  nw_mm <- if (eff_perm >= 99L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, ceiling(eff_perm / 16L)) else 1L
+  mm_tot <- if (nw_mm > 1L) Reduce("+", plantmatics_par_lapply(parallel::splitIndices(eff_perm, nw_mm), eval_mm_chunk, mc.cores = nw_mm)) else eval_mm_chunk(seq_len(eff_perm))
   nk <- length(m_names); ge_mod <- mm_tot[seq_len(nk)]; ge_ibd <- mm_tot[nk + 1L]; ge_ibe <- mm_tot[nk + 2L]; ge_morph <- mm_tot[nk + 3L]; ge_part_ibe <- mm_tot[nk + 4L]
   perm_p <- vapply(seq_along(m_names), function(j) if (j == 1L) 1.0 else (ge_mod[j] + 1.0) / (eff_perm + 1.0), numeric(1L))
   p_part_ibe <- if (isTRUE(use_eco)) (ge_part_ibe + 1.0) / (eff_perm + 1.0) else NA_real_
@@ -282,8 +282,8 @@ if (!exists("fit_mlpe_gls_r", mode = "function")) {
     }
     c(ss, nn)
   }
-  nw_f <- if (m >= 16L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, m) else 1L
-  fv_tot <- Reduce("+", if (nw_f > 1L) packera_mclapply(seq_len(m), eval_mig_v, mc.cores = nw_f) else lapply(seq_len(m), eval_mig_v))
+  nw_f <- if (m >= 16L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, m) else 1L
+  fv_tot <- Reduce("+", if (nw_f > 1L) plantmatics_par_lapply(seq_len(m), eval_mig_v, mc.cores = nw_f) else lapply(seq_len(m), eval_mig_v))
   cv_lambda <- lambdas[which.min(fv_tot[seq_len(nl)] / pmax(1.0, fv_tot[(nl + 1L):(2L * nl)]))]
   X_ibd <- if (isTRUE(use_sp_cond) && !is.null(d_sp)) cbind(1.0, d_geo_log[ut], d_sp[ut]) else cbind(1.0, d_geo_log[ut])
   fit_ibd <- stats::lm.fit(X_ibd, dg_sub[ut])

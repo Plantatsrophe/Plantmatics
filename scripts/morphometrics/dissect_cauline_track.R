@@ -267,9 +267,9 @@ compute_separate_cauline_otu_track <- function(efa_df, specimen_df, sym_names = 
            sol = sol_u, q25 = q25_u, di = di_u, df = df_u)
     }
 
-    n_w <- if (n_spec >= 64L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, ceiling(n_spec / 64L)) else 1L
-    if (n_w > 1L && exists("packera_mclapply", mode = "function")) {
-      ch_res <- packera_mclapply(parallel::splitIndices(n_spec, min(n_spec, n_w)), eval_chunk, mc.cores = n_w)
+    n_w <- if (n_spec >= 64L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, ceiling(n_spec / 64L)) else 1L
+    if (n_w > 1L && exists("plantmatics_par_lapply", mode = "function")) {
+      ch_res <- plantmatics_par_lapply(parallel::splitIndices(n_spec, min(n_spec, n_w)), eval_chunk, mc.cores = n_w)
       u_v <- function(nm) unlist(lapply(ch_res, `[[`, nm), use.names = FALSE)
       res_c <- list(clc = u_v("clc"), csol = u_v("csol"), cdi = u_v("cdi"), car = u_v("car"), cbl = u_v("cbl"),
         bclr = u_v("bclr"), bcsd = u_v("bcsd"), clq = u_v("clq"), bcwd = u_v("bcwd"), hefa = u_v("hefa"), hect = u_v("hect"),

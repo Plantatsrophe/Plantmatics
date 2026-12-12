@@ -3,7 +3,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
 # Module: scripts/figures/regenerate_stage_r_figures.R
 # Read-only in-place R figure and HTML dashboard regenerator for Steps 03 to 07
-# and Novel Taxa consensus evaluation. Uses packera_mclapply() with fork-safe
+# and Novel Taxa consensus evaluation. Uses plantmatics_par_lapply() with fork-safe
 # file paths (never passing terra/sf external pointers across fork boundaries)
 # and performs zero SQLite mutations. Pure POSIX ERE; 300-DPI PNG-only.
 # ==============================================================================
@@ -58,7 +58,7 @@ for (.src_f in c(
     } else i <- i + 1L
   }
   if (is.finite(out$threads) && out$threads >= 1L) {
-    Sys.setenv(PLANTMATICS_MAX_WORKERS = as.character(out$threads), PACKERA_MAX_WORKERS = as.character(out$threads))
+    Sys.setenv(PLANTMATICS_MAX_WORKERS = as.character(out$threads), PLANTMATICS_MAX_WORKERS = as.character(out$threads))
   }
   out
 }
@@ -353,9 +353,9 @@ main_regen <- function(args = commandArgs(trailingOnly = TRUE)) {
     function() .regen_step06(rdir, gdir, tdir, fdir, opts$db, opts$run_id, opts$focal_taxon, opts$intraspecific),
     function() .regen_step07(tdir, rdir, fdir, opts$focal_taxon)
   )
-  nw <- if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(5L, length(tasks)) else 1L
-  if (nw >= 2L && exists("packera_mclapply", mode = "function")) {
-    res <- packera_mclapply(tasks, function(fn) tryCatch({ fn(); "ok" }, error = function(e) paste0("ERR: ", conditionMessage(e))), mc.cores = nw, mc.preschedule = FALSE)
+  nw <- if (exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(5L, length(tasks)) else 1L
+  if (nw >= 2L && exists("plantmatics_par_lapply", mode = "function")) {
+    res <- plantmatics_par_lapply(tasks, function(fn) tryCatch({ fn(); "ok" }, error = function(e) paste0("ERR: ", conditionMessage(e))), mc.cores = nw, mc.preschedule = FALSE)
   } else {
     res <- lapply(tasks, function(fn) tryCatch({ fn(); "ok" }, error = function(e) paste0("ERR: ", conditionMessage(e))))
   }

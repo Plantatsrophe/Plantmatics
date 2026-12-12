@@ -15,10 +15,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 #   Pure POSIX ERE compliant (zero Perl escapes).
 # ==============================================================================
 
-if (!exists("packera_source_once", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
-packera_source_once("scripts/analysis/step05_nunes_pearson_null.R", "run_nunes_pearson_biogeographic_null", optional = TRUE)
-packera_source_once("scripts/analysis/edaphic_uncertainty_disk_utils.R", "compute_uncertainty_disk_precision_weights", optional = TRUE)
-packera_source_once("scripts/analysis/step05_potts_mrf_em_utils.R", ".sm_fit_potts_student_t_em", optional = TRUE)
+if (!exists("plantmatics_source_once", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
+plantmatics_source_once("scripts/analysis/step05_nunes_pearson_null.R", "run_nunes_pearson_biogeographic_null", optional = TRUE)
+plantmatics_source_once("scripts/analysis/edaphic_uncertainty_disk_utils.R", "compute_uncertainty_disk_precision_weights", optional = TRUE)
+plantmatics_source_once("scripts/analysis/step05_potts_mrf_em_utils.R", ".sm_fit_potts_student_t_em", optional = TRUE)
 
 STREAM_B_SUBSTRATE_WHITELIST <- c(
   "outcrop_ler_10km", "ssurgo_disk_outcrop_prob", "ssurgo_disk_lithic_prob", "ssurgo_disk_hydric_prob",
@@ -165,9 +165,9 @@ discover_spatial_edaphic_mixture <- function(
   W_potts <- .sm_build_boundary_potts_graph(D_km, sub_tr, disj_gap_km = 200.0, cross_kappa = 0.15, max_knn = 15L)
 
   fit1 <- .sm_fit_potts_student_t_em(X_sel, W_potts, w_eff, K = 1L, nu = 8.0, seed = seed)
-  k_seq <- seq.int(2L, k_cap); nw_k <- if (length(k_seq) >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(length(k_seq), length(k_seq)) else 1L
+  k_seq <- seq.int(2L, k_cap); nw_k <- if (length(k_seq) >= 2L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(length(k_seq), length(k_seq)) else 1L
   if (nw_k > 1L) gc(FALSE)
-  raw_fits <- if (nw_k > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(k_seq, function(kg) .sm_fit_potts_student_t_em(X_sel, W_potts, w_eff, K = kg, nu = 8.0, seed = seed), mc.cores = nw_k) else lapply(k_seq, function(kg) .sm_fit_potts_student_t_em(X_sel, W_potts, w_eff, K = kg, nu = 8.0, seed = seed))
+  raw_fits <- if (nw_k > 1L && exists("plantmatics_par_lapply", mode = "function")) plantmatics_par_lapply(k_seq, function(kg) .sm_fit_potts_student_t_em(X_sel, W_potts, w_eff, K = kg, nu = 8.0, seed = seed), mc.cores = nw_k) else lapply(k_seq, function(kg) .sm_fit_potts_student_t_em(X_sel, W_potts, w_eff, K = kg, nu = 8.0, seed = seed))
   cand_fits <- list(); for (ii in seq_along(k_seq)) { fk <- raw_fits[[ii]]; if (!is.null(fk) && is.finite(fk$bic) && is.finite(fk$icl)) cand_fits[[as.character(k_seq[ii])]] <- fk }
   if (length(cand_fits) == 0L) return(fail_ret("Potts_MRF_Fit_Unavailable", sel_vars))
 

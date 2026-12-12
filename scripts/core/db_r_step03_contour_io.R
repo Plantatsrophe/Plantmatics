@@ -256,12 +256,12 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     )
   }
 
-  n_workers <- if (n_rows >= 160L) resolve_packera_workers(32L, ceiling(n_rows / 80L)) else 1L
+  n_workers <- if (n_rows >= 160L) resolve_plantmatics_workers(32L, ceiling(n_rows / 80L)) else 1L
   if (n_workers <= 1L) {
     merged <- process_contour_chunk(seq_len(n_rows))
   } else {
     chunk_ids <- split(seq_len(n_rows), cut(seq_len(n_rows), breaks = n_workers, labels = FALSE))
-    chunk_out <- packera_mclapply(chunk_ids, process_contour_chunk, mc.cores = n_workers)
+    chunk_out <- plantmatics_par_lapply(chunk_ids, process_contour_chunk, mc.cores = n_workers)
     merged <- list(
       ok = unlist(lapply(chunk_out, `[[`, "ok"), use.names = FALSE),
       coo = unlist(lapply(chunk_out, `[[`, "coo"), recursive = FALSE, use.names = FALSE),

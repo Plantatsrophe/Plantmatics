@@ -1,8 +1,8 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 if (!exists(".resolve_step07_anchor_mask", envir = environment(), mode = "function")) {
-  if (exists("packera_source_once", mode = "function")) {
-    packera_source_once("scripts/analysis/step07_hopkins_consensus_utils.R", ".resolve_step07_anchor_mask", local_env = environment())
+  if (exists("plantmatics_source_once", mode = "function")) {
+    plantmatics_source_once("scripts/analysis/step07_hopkins_consensus_utils.R", ".resolve_step07_anchor_mask", local_env = environment())
   } else {
     .hc_dirs <- dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)),
                           unlist(lapply(sys.frames(), function(fr) fr$ofile))))

@@ -3,7 +3,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 .evaluate_step07_specimen_stages <- function(df, mv, bg_ctx, cl_ctx, org_sig, hybrid_eval_fn, gmm_two_delta_bic = 12.0, is_intra = FALSE) {
   n <- nrow(df); df_nms_d <- names(df); sp_g_all <- ifelse(!is.na(mv$sp_all_vec) & nzchar(mv$sp_all_vec), mv$sp_all_vec, "Unknown")
   cyto_bar_lbl_attr <- attr(df, "cytotype_barrier_labels"); n_known_taxa <- max(1L, length(bg_ctx$active_taxa))
-  env_db_path <- env_plantmatics_or_packera("PLANTMATICS_DB_PATH", "PACKERA_DB_PATH")
+  env_db_path <- env_plantmatics_get("PLANTMATICS_DB_PATH")
   ok_tl <- !is.na(mv$is_type_dv) & mv$is_type_dv & !is.na(mv$sp_all_vec) & nzchar(mv$sp_all_vec) & is.finite(bg_ctx$lat_vec_geo) & is.finite(bg_ctx$lon_vec_geo)
   n_type_locs_by_sp <- if (any(ok_tl)) vapply(split(paste(round(bg_ctx$lat_vec_geo[ok_tl], 1), round(bg_ctx$lon_vec_geo[ok_tl], 1), sep = "_"), mv$sp_all_vec[ok_tl]), function(v) length(unique(v)), integer(1)) else integer(0)
   bas_m_all <- ifelse(!is.na(mv$nt_bas_dv) & nzchar(trimws(mv$nt_bas_dv)), trimws(mv$nt_bas_dv), NA_character_)
@@ -488,8 +488,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
        portal_lag_flag = portal_lag_flag, portal_lag_gate = portal_lag_gate, is_marginal_ext_v = is_marginal_ext_v,
        outside_self_morph_95 = outside_self_95_v, tier_authority_gate_ok = tier_auth_ok_v)
   }
-  nw <- if (n >= 256L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, as.integer(ceiling(n / 128.0))) else 1L
+  nw <- if (n >= 256L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, as.integer(ceiling(n / 128.0))) else 1L
   if (nw <= 1L) return(eval_chunk(seq_len(n)))
-  chunks <- parallel::splitIndices(n, nw); parts <- packera_mclapply(chunks, eval_chunk, mc.cores = length(chunks))
+  chunks <- parallel::splitIndices(n, nw); parts <- plantmatics_par_lapply(chunks, eval_chunk, mc.cores = length(chunks))
   stats::setNames(lapply(names(parts[[1L]]), function(nm) unlist(lapply(parts, `[[`, nm), use.names = FALSE)), names(parts[[1L]]))
 }

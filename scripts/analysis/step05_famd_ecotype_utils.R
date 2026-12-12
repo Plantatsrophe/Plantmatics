@@ -7,10 +7,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # (zero tandem PCA, zero heuristic label-string merges). Pure POSIX ERE.
 # ==============================================================================
 
-if (!exists("packera_source_once", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
-packera_source_once("scripts/analysis/step05_background_null_utils.R", "assign_contiguous_spatial_kmeans_blocks", optional = TRUE)
-packera_source_once("scripts/analysis/step05_nunes_pearson_null.R", "run_nunes_pearson_biogeographic_null", optional = TRUE)
-packera_source_once("scripts/analysis/step05_spatial_edaphic_mixture.R", "discover_spatial_edaphic_mixture", optional = TRUE)
+if (!exists("plantmatics_source_once", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
+plantmatics_source_once("scripts/analysis/step05_background_null_utils.R", "assign_contiguous_spatial_kmeans_blocks", optional = TRUE)
+plantmatics_source_once("scripts/analysis/step05_nunes_pearson_null.R", "run_nunes_pearson_biogeographic_null", optional = TRUE)
+plantmatics_source_once("scripts/analysis/step05_spatial_edaphic_mixture.R", "discover_spatial_edaphic_mixture", optional = TRUE)
 
 generate_descriptive_ecotype_label <- function(df_sub, k_idx = 1L) {
   med_num <- function(cn) { if (!(cn %in% names(df_sub))) return(NA_real_); v <- suppressWarnings(as.numeric(df_sub[[cn]])); v <- v[is.finite(v)]; if (length(v) == 0L) NA_real_ else stats::median(v) }
@@ -61,7 +61,7 @@ generate_descriptive_ecotype_label <- function(df_sub, k_idx = 1L) {
   } else rep(1L, nrow(X_df))
   if (length(unique(folds)) < 2L) return(NA_real_)
   preds <- factor(rep(NA_character_, nrow(X_df)), levels = lvls)
-  n_th <- if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, 64L) else 1L
+  n_th <- if (exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, 64L) else 1L
   dat <- as.data.frame(X_df); dat$.eco_y <- cl_f
   for (f in sort(unique(folds))) {
     tr <- which(folds != f); te <- which(folds == f)

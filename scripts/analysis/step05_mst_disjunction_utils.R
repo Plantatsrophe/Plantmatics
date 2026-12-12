@@ -234,8 +234,8 @@ compute_geographic_disjunction_audit <- function(
       )
     )
   }
-  nw_m <- if (length(valid_taxa) >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(valid_taxa)) else 1L
-  tx_res <- if (nw_m > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(valid_taxa, eval_tx, mc.cores = nw_m, mc.preschedule = FALSE) else lapply(valid_taxa, eval_tx)
+  nw_m <- if (length(valid_taxa) >= 2L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(valid_taxa)) else 1L
+  tx_res <- if (nw_m > 1L && exists("plantmatics_par_lapply", mode = "function")) plantmatics_par_lapply(valid_taxa, eval_tx, mc.cores = nw_m, mc.preschedule = FALSE) else lapply(valid_taxa, eval_tx)
   for (tr in tx_res) {
     if (is.null(tr)) next
     gap_vec[tr$sp_idx] <- tr$g_km

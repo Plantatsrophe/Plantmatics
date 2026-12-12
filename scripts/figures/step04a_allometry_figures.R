@@ -134,7 +134,7 @@ render_step04a_allometry_png <- function(
   sub_stats <- sprintf("%sSize R\u00b2 = %.3f (%s) | %s\nScale: %s | %s | Solid: n \u2265 20, Dashed: 4 \u2264 n < 20",
                        within_tag, ifelse(is.finite(r2_size), r2_size, 0.0), format_pub_pvalue_r(p_size), int_clause, tier_pretty, retained_tag)
 
-  is_high_n <- nrow(sub_a) > PACKERA_HIGH_N_THRESHOLD
+  is_high_n <- nrow(sub_a) > PLANTMATICS_HIGH_N_THRESHOLD
   p_reg <- ggplot2::ggplot(sub_a, ggplot2::aes(x = .data$cs_x, y = .data$shape_y))
   if (is_high_n) {
     if (nrow(sub_a) >= 25L && stats::sd(sub_a$cs_x) > 1e-8 && stats::sd(sub_a$shape_y) > 1e-8) {

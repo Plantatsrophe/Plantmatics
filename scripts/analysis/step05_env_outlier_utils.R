@@ -222,8 +222,8 @@ screen_within_taxon_env_mcd_outliers <- function(df, X_env_mat, group_vec, activ
     }
     list(idx = idx_g, d2 = round(d2_env, 4), raw = cand, res = cand & (!is_t[idx_g]) & immune_g, out = cand & (!immune_g))
   }
-  nw_mcd <- if (length(u_grps) >= 2L && n >= 200L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(u_grps)) else 1L
-  g_res <- if (nw_mcd > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(seq_along(u_grps), eval_grp, mc.cores = nw_mcd, mc.preschedule = FALSE) else lapply(seq_along(u_grps), eval_grp)
+  nw_mcd <- if (length(u_grps) >= 2L && n >= 200L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(u_grps)) else 1L
+  g_res <- if (nw_mcd > 1L && exists("plantmatics_par_lapply", mode = "function")) plantmatics_par_lapply(seq_along(u_grps), eval_grp, mc.cores = nw_mcd, mc.preschedule = FALSE) else lapply(seq_along(u_grps), eval_grp)
   for (gr in g_res) if (!is.null(gr)) { env_mahal_d2[gr$idx] <- gr$d2; raw_mcd_exceed_flag[gr$idx] <- gr$raw; env_outlier_rescued_azonal[gr$idx] <- gr$res; env_mcd_outlier_flag[gr$idx] <- gr$out }
   list(env_mahal_d2 = env_mahal_d2, env_mcd_outlier_flag = env_mcd_outlier_flag, env_outlier_rescued_azonal = env_outlier_rescued_azonal,
        raw_mcd_exceed_flag = raw_mcd_exceed_flag, is_type_specimen = is_t, is_azonal_corroborated = azonal_vec)

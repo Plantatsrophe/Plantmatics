@@ -198,8 +198,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   if (exists("evaluate_step07_hydro_edaphic_and_basionym_guards", mode = "function")) {
     gw_conn <- NULL
     if (!is.null(opts$db_conn) && requireNamespace("DBI", quietly = TRUE) && isTRUE(tryCatch(DBI::dbIsValid(opts$db_conn), error = function(e) FALSE))) { gw_conn <- opts$db_conn }
-    else if (!isTRUE(opts$demo) && trimws(env_plantmatics_or_packera("PLANTMATICS_DEMO_MODE", "PACKERA_DEMO_MODE")) != "1" && exists("connect_packera_db", mode = "function") && requireNamespace("DBI", quietly = TRUE) &&
-             (nzchar(as.character(if (!is.null(mv$opts_cyto$db_path)) mv$opts_cyto$db_path else "")) || nzchar(Sys.getenv("RUN_ID", unset = "")) || nzchar(env_plantmatics_or_packera("PLANTMATICS_DB_PATH", "PACKERA_DB_PATH")) ||
+    else if (!isTRUE(opts$demo) && trimws(env_plantmatics_get("PLANTMATICS_DEMO_MODE")) != "1" && exists("connect_packera_db", mode = "function") && requireNamespace("DBI", quietly = TRUE) &&
+             (nzchar(as.character(if (!is.null(mv$opts_cyto$db_path)) mv$opts_cyto$db_path else "")) || nzchar(Sys.getenv("RUN_ID", unset = "")) || nzchar(env_plantmatics_get("PLANTMATICS_DB_PATH")) ||
               (!is.null(opts$vouchers) && exists("is_sqlite_active_for_inputs", mode = "function") && is_sqlite_active_for_inputs(opts$vouchers, demo = isTRUE(opts$demo))))) {
       gw_conn <- tryCatch(connect_packera_db(db_path = mv$opts_cyto$db_path, read_only = TRUE, demo = FALSE), error = function(e) NULL)
       if (!is.null(gw_conn)) on.exit(tryCatch(if (!is.null(gw_conn) && DBI::dbIsValid(gw_conn)) DBI::dbDisconnect(gw_conn), error = function(e) NULL), add = TRUE)

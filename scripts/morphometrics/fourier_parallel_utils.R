@@ -106,8 +106,8 @@ align_contour_horizontal_xax <- function(coo, is_upright = NA) {
 
 run_parallel_momocs_efa <- function(coo_list, fac_df, nb_h, calibrate_fn) {
   n_out <- length(coo_list)
-  n_w <- if (n_out >= 24L && exists("resolve_packera_workers", mode = "function")) {
-    resolve_packera_workers(64L, ceiling(n_out / 12L))
+  n_w <- if (n_out >= 24L && exists("resolve_plantmatics_workers", mode = "function")) {
+    resolve_plantmatics_workers(64L, ceiling(n_out / 12L))
   } else {
     1L
   }
@@ -124,8 +124,8 @@ run_parallel_momocs_efa <- function(coo_list, fac_df, nb_h, calibrate_fn) {
     }
     list(cs = cs_v, coo = sc_list)
   }
-  prep_chunks <- if (exists("packera_mclapply", mode = "function")) {
-    packera_mclapply(chunk_ids, prep_fn, mc.cores = n_w)
+  prep_chunks <- if (exists("plantmatics_par_lapply", mode = "function")) {
+    plantmatics_par_lapply(chunk_ids, prep_fn, mc.cores = n_w)
   } else {
     lapply(chunk_ids, prep_fn)
   }
@@ -146,8 +146,8 @@ run_parallel_momocs_efa <- function(coo_list, fac_df, nb_h, calibrate_fn) {
     sub_out <- Momocs::Out(scaled_coos[idx_vec])
     as.matrix(Momocs::efourier(sub_out, nb.h = h_opt, norm = FALSE, start = FALSE)$coe)
   }
-  coe_chunks <- if (exists("packera_mclapply", mode = "function")) {
-    packera_mclapply(chunk_ids, efa_chunk_fn, mc.cores = n_w)
+  coe_chunks <- if (exists("plantmatics_par_lapply", mode = "function")) {
+    plantmatics_par_lapply(chunk_ids, efa_chunk_fn, mc.cores = n_w)
   } else {
     lapply(chunk_ids, efa_chunk_fn)
   }
@@ -352,8 +352,8 @@ aggregate_step03_otu_medians_fast <- function(closed_leaf_df, all_harm_cols, sym
     )
   }
 
-  n_w <- if (n_spec >= 48L && exists("resolve_packera_workers", mode = "function")) {
-    resolve_packera_workers(64L, ceiling(n_spec / 12L))
+  n_w <- if (n_spec >= 48L && exists("resolve_plantmatics_workers", mode = "function")) {
+    resolve_plantmatics_workers(64L, ceiling(n_spec / 12L))
   } else {
     1L
   }
@@ -361,7 +361,7 @@ aggregate_step03_otu_medians_fast <- function(closed_leaf_df, all_harm_cols, sym
     res <- agg_chunk_fn(seq_len(n_spec))
   } else {
     g_chunks <- split(seq_len(n_spec), cut(seq_len(n_spec), breaks = min(n_spec, n_w), labels = FALSE))
-    c_list <- packera_mclapply(g_chunks, agg_chunk_fn, mc.cores = n_w)
+    c_list <- plantmatics_par_lapply(g_chunks, agg_chunk_fn, mc.cores = n_w)
     pull_c <- function(nm) unlist(lapply(c_list, `[[`, nm), use.names = FALSE)
     res <- list(
       h = do.call(rbind, lapply(c_list, `[[`, "h")),

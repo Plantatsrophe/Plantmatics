@@ -238,7 +238,7 @@ extract_ssurgo_uncertainty_disk_probs <- function(
       }
       c(ag[["outcrop"]], ag[["lithic"]], ag[["hydric"]], compute_uncertainty_disk_ler_r(pi_az, pi_bg))
     }
-    nw_sda <- if (is.null(sda_spatial_fn) && length(u_first) >= 4L && exists("resolve_packera_workers", mode = "function")) min(6L, resolve_packera_workers(6L, length(u_first))) else 1L
+    nw_sda <- if (is.null(sda_spatial_fn) && length(u_first) >= 4L && exists("resolve_plantmatics_workers", mode = "function")) min(6L, resolve_plantmatics_workers(6L, length(u_first))) else 1L
     res_list <- if (nw_sda > 1L) {
       cl <- tryCatch(parallel::makePSOCKcluster(nw_sda), error = function(e) NULL)
       if (!is.null(cl)) {
@@ -306,9 +306,9 @@ extract_transboundary_na_substrate_layers <- function(df, env_dir = "data/enviro
         vv[!is.finite(vv) | vv < sp$lo | vv > sp$hi] <- NA_real_
         list(col = sp$col, vals = round(vv, 2))
       }, error = function(e) list(col = sp$col, vals = rep(NA_real_, length(v_idx))))
-      nw <- if (length(r_specs) >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(4L, length(r_specs)) else 1L
+      nw <- if (length(r_specs) >= 2L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(4L, length(r_specs)) else 1L
       if (nw > 1L) gc(FALSE)
-      outs <- if (nw > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(r_specs, ext_one, mc.cores = nw, mc.preschedule = FALSE) else lapply(r_specs, ext_one)
+      outs <- if (nw > 1L && exists("plantmatics_par_lapply", mode = "function")) plantmatics_par_lapply(r_specs, ext_one, mc.cores = nw, mc.preschedule = FALSE) else lapply(r_specs, ext_one)
       for (o in outs) {
         miss <- !is.finite(suppressWarnings(as.numeric(df[[o$col]][v_idx]))) & is.finite(o$vals)
         if (any(miss)) df[[o$col]][v_idx[miss]] <- o$vals[miss]
@@ -403,9 +403,9 @@ extract_multiscale_dem_tpi <- function(df, env_dir = "data/environmental", demo 
     }, error = function(e) NULL)
   }
 
-  nw <- if (length(matched) >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(matched)) else 1L
+  nw <- if (length(matched) >= 2L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(matched)) else 1L
   if (nw > 1L) gc(FALSE)
-  outs <- if (nw > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(matched, run_tile_tpi, mc.cores = nw, mc.preschedule = FALSE) else lapply(matched, run_tile_tpi)
+  outs <- if (nw > 1L && exists("plantmatics_par_lapply", mode = "function")) plantmatics_par_lapply(matched, run_tile_tpi, mc.cores = nw, mc.preschedule = FALSE) else lapply(matched, run_tile_tpi)
   for (to in outs) {
     if (is.null(to)) next
     ok1 <- is.finite(to$t100); if (any(ok1)) df$topo_tpi_100m[to$rows[ok1]] <- to$t100[ok1]

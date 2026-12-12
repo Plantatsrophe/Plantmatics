@@ -113,8 +113,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   }
   if (identical(table_name, "leaf_efa_harmonics")) {
     return(c(
-      stats::setNames(rep("REAL", length(PACKERA_DB_HARMONIC_COLS)), PACKERA_DB_HARMONIC_COLS),
-      stats::setNames(rep("REAL", length(PACKERA_DB_PC_COLS)), PACKERA_DB_PC_COLS),
+      stats::setNames(rep("REAL", length(PLANTMATICS_DB_HARMONIC_COLS)), PLANTMATICS_DB_HARMONIC_COLS),
+      stats::setNames(rep("REAL", length(PLANTMATICS_DB_PC_COLS)), PLANTMATICS_DB_PC_COLS),
       c(
         efd_harmonic_opt = "INTEGER",
         efd_k95_pcs = "INTEGER",
@@ -178,8 +178,8 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
   }
   if (identical(table_name, "otu_morphometrics")) {
     return(c(
-      stats::setNames(rep("REAL", length(PACKERA_DB_SYM_HARMONIC_COLS)), PACKERA_DB_SYM_HARMONIC_COLS),
-      stats::setNames(rep("REAL", length(PACKERA_DB_PC_COLS)), PACKERA_DB_PC_COLS),
+      stats::setNames(rep("REAL", length(PLANTMATICS_DB_SYM_HARMONIC_COLS)), PLANTMATICS_DB_SYM_HARMONIC_COLS),
+      stats::setNames(rep("REAL", length(PLANTMATICS_DB_PC_COLS)), PLANTMATICS_DB_PC_COLS),
       c(
         efd_harmonic_opt = "INTEGER",
         efd_k95_pcs = "INTEGER",

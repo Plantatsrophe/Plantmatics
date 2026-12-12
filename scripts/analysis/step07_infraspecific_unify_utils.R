@@ -197,8 +197,8 @@ run_stage06b_historical_resurrection <- function(df, lin_res_6a, diag_6a_df, foc
     pu_p <- build_concept_pu_partition(df_eval, crow, vhc_df, focal_taxon, morph_cols = base_mc)
     list(cid = cid, ev = evaluate_single_historical_concept_r(df_eval, crow, pu_p, focal_taxon, seed = 42L + i))
   }
-  nw_c <- if (nrow(full_c) >= 2L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, nrow(full_c)) else 1L
-  c_outs <- if (nw_c > 1L) packera_mclapply(seq_len(nrow(full_c)), eval_c, mc.cores = nw_c, mc.preschedule = FALSE) else lapply(seq_len(nrow(full_c)), eval_c)
+  nw_c <- if (nrow(full_c) >= 2L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, nrow(full_c)) else 1L
+  c_outs <- if (nw_c > 1L) plantmatics_par_lapply(seq_len(nrow(full_c)), eval_c, mc.cores = nw_c, mc.preschedule = FALSE) else lapply(seq_len(nrow(full_c)), eval_c)
   res_list <- list(); audit_rows <- list(); key_rows <- list(); det_rows <- list()
   for (co in c_outs) {
     ev <- co$ev; res_list[[co$cid]] <- ev; audit_rows[[length(audit_rows) + 1L]] <- ev$audit_row
@@ -233,7 +233,7 @@ run_stage06b_historical_resurrection <- function(df, lin_res_6a, diag_6a_df, foc
     writeLines(key_md, con = file.path(out_reports, "varietal_dichotomous_key.md"))
   } else unlink(file.path(out_reports, "varietal_dichotomous_key.md"))
 
-  skip_figs_6b <- identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", ""), "1") || identical(Sys.getenv("PACKERA_SKIP_FIGURES", ""), "1")
+  skip_figs_6b <- identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", ""), "1") || identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", ""), "1")
   if (!skip_figs_6b && exists("render_infraspecific_resurrection_png", mode = "function")) {
     slug <- gsub("[^A-Za-z0-9]+", "_", trimws(focal_taxon))
     tryCatch(

@@ -379,7 +379,7 @@ def _read_csv_safe(path: Path) -> List[Dict[str, str]]:
 def sync_backbone_csvs_to_db(taxonomy_dir: Path, db_path: Union[str, Path], demo: bool = False) -> Dict[str, int]:
     """Read flat `data/taxonomy/` CSVs and atomically upsert them into SQLite Tier A tables."""
     _validate_flat_taxonomy_dir(taxonomy_dir)
-    if demo or os.environ.get("PLANTMATICS_DEMO_MODE") == "1" or os.environ.get("PACKERA_DEMO_MODE") == "1":
+    if demo or os.environ.get("PLANTMATICS_DEMO_MODE") == "1" or os.environ.get("PLANTMATICS_DEMO_MODE") == "1":
         return {"taxon_backbone_profiles": 0, "natureserve_subnational_ranges": 0}
     prof_rows, range_rows = _read_csv_safe(taxonomy_dir / PROFILE_CSV_NAME), _read_csv_safe(taxonomy_dir / RANGE_CSV_NAME)
     for pr in prof_rows:
@@ -420,7 +420,7 @@ def download_taxonomic_backbone(
         atomic_write_csv_rows(prof_csv, PROFILE_FIELDS, prof_list)
         atomic_write_csv_rows(range_csv, RANGE_FIELDS, ns_rows)
         atomic_write_text(manifest_json, json.dumps({"target_genus": eff_genus, "generated_at": _now_iso(), "n_profiles": len(prof_list), "n_natureserve_ranges": len(ns_rows), "files": [PROFILE_CSV_NAME, RANGE_CSV_NAME]}, indent=2) + "\n")
-    sync_ok = db_path is not None or bool(os.environ.get("PLANTMATICS_DB_PATH") or os.environ.get("PACKERA_DB_PATH")) or is_canonical_or_explicit_db_context(eff_dir, workspace_root=PROJECT_ROOT)
+    sync_ok = db_path is not None or bool(os.environ.get("PLANTMATICS_DB_PATH") or os.environ.get("PLANTMATICS_DB_PATH")) or is_canonical_or_explicit_db_context(eff_dir, workspace_root=PROJECT_ROOT)
     if not sync_ok:
         print("[WARN] Standalone taxonomy dir without explicit --db; skipping canonical DB sync.")
     counts = sync_backbone_csvs_to_db(eff_dir, eff_db) if sync_ok else {"taxon_backbone_profiles": 0, "natureserve_subnational_ranges": 0}

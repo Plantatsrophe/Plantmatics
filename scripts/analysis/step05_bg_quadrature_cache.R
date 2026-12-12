@@ -79,8 +79,8 @@ lookup_sqlite_env_for_coords_r <- function(bg_coords, pred_cols, env_dir = "data
     }, error = function(e) NULL)
   }
   gc(FALSE)
-  nw <- if (length(matched) >= 2L && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(32L, length(matched)) else 1L
-  outs <- if (nw > 1L && exists("packera_mclapply", mode = "function")) packera_mclapply(matched, one_tile, mc.cores = nw, mc.preschedule = FALSE) else lapply(matched, one_tile)
+  nw <- if (length(matched) >= 2L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(32L, length(matched)) else 1L
+  outs <- if (nw > 1L && exists("plantmatics_par_lapply", mode = "function")) plantmatics_par_lapply(matched, one_tile, mc.cores = nw, mc.preschedule = FALSE) else lapply(matched, one_tile)
   for (o in outs) if (!is.null(o)) {
     res$elevation_m[o$ri] <- o$el; res$topo_slope_deg[o$ri] <- o$sl; res$topo_tpi_30m[o$ri] <- o$tp
     res$topo_tpi_100m[o$ri] <- o$tp100; res$topo_tpi_1000m[o$ri] <- o$tp1000

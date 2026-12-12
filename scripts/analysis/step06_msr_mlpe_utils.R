@@ -148,8 +148,8 @@ compute_msr_partial_rda_r <- function(eco_mat, lat, lon, d_geno_sub, species_vec
   Y_res <- Y - Q_C %*% crossprod(Q_C, Y); ss_obs <- .qr_constrained_ss_r(Y_res, E_std, Q_C)
   nb <- max(19L, as.integer(n_perm)); msr_dr <- precompute_msr_draws_r(msr_b, nb, seed = seed)
   eval_b <- function(idx_v) sum(vapply(idx_v, function(b) as.integer(.qr_constrained_ss_r(Y_res, apply_msr_draw_r(E_std, msr_b, msr_dr, b), Q_C) >= ss_obs - 1e-12), integer(1L)))
-  nw <- if (nb >= 99L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, ceiling(nb / 16L)) else 1L
-  ge_c <- if (nw > 1L) Reduce("+", packera_mclapply(parallel::splitIndices(nb, nw), eval_b, mc.cores = nw)) else eval_b(seq_len(nb))
+  nw <- if (nb >= 99L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, ceiling(nb / 16L)) else 1L
+  ge_c <- if (nw > 1L) Reduce("+", plantmatics_par_lapply(parallel::splitIndices(nb, nw), eval_b, mc.cores = nw)) else eval_b(seq_len(nb))
   list(r2_spatial = if (is.finite(r2_sp)) r2_sp else r2_sp_only, r2_nonspatial = if (is.finite(r2_env)) r2_env else NA_real_,
        msr_p_ibe = (ge_c + 1.0) / (nb + 1.0), method = "dbmem_partial_rda_msr")
 }

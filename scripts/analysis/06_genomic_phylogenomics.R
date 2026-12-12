@@ -17,7 +17,7 @@ suppressPackageStartupMessages({
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
 .src_step06_rel <- function(rel_path) {
-  if (exists("packera_source_once", mode = "function")) return(packera_source_once(rel_path, optional = TRUE))
+  if (exists("plantmatics_source_once", mode = "function")) return(plantmatics_source_once(rel_path, optional = TRUE))
   dirs <- unique(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), as.character(unlist(lapply(sys.frames(), function(fr) fr$ofile))))))
   dirs <- dirs[!is.na(dirs) & nzchar(dirs)]
   cands <- unique(c(rel_path, if (length(dirs) > 0L) c(file.path(dirs, basename(rel_path)), file.path(dirs, "..", "..", rel_path)) else character(0)))
@@ -46,7 +46,7 @@ if (!exists("evaluate_uniform_diploid_sensitivity_r", mode = "function")) .src_s
 if (!exists("dispatch_step06_evolutionary_mode_r", mode = "function")) .src_step06_rel("scripts/analysis/step06_evolutionary_modes.R")
 
 .resolve_step06_db_env <- function(default = "") {
-  for (k in c("PLANTMATICS_DB_PATH", "PACKERA_SQLITE_DB", "PACKERA_DB_PATH")) {
+  for (k in c("PLANTMATICS_DB_PATH")) {
     v <- Sys.getenv(k, unset = "")
     if (nzchar(trimws(v))) return(trimws(v))
   }
@@ -113,7 +113,7 @@ run_step06_genomic_phylogenomics <- function(opts) {
     message("[Step 06/07] Fewer than 3 QC-passing genomic samples - skipping standalone Step 06")
     return(invisible(NULL))
   }
-  skip_f6_early <- if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else identical(trimws(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""))), "1")
+  skip_f6_early <- if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else identical(trimws(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = ""))), "1")
   v_df_s6_pre <- if (!is.null(opts$vouchers) && nzchar(opts$vouchers) && file.exists(opts$vouchers)) tryCatch(utils::read.csv(opts$vouchers, stringsAsFactors = FALSE), error = function(e) data.frame()) else data.frame()
   run_v_taxa_pre <- if (nrow(v_df_s6_pre) > 0L && "species_standardized" %in% names(v_df_s6_pre)) unique(trimws(as.character(v_df_s6_pre$species_standardized[!is.na(v_df_s6_pre$species_standardized) & nzchar(trimws(as.character(v_df_s6_pre$species_standardized)))]))) else character(0)
   s06_ckey <- if (!isTRUE(opts$demo) && exists("compute_step06_phylo_cache_key_r", mode = "function")) compute_step06_phylo_cache_key_r(pass_df, dosage_tsv = dosage_tsv, parsed_dir = parsed_dir, raw_geno_dir = raw_geno_dir, active_tier = "Tier_1_NextRAD_PopGen", focal_taxon = opts[["focal-taxon"]], intraspecific_mode = isTRUE(opts[["intraspecific-mode"]]), extra_taxa = run_v_taxa_pre, boot_cap = Sys.getenv("PLANTMATICS_COALESCENT_BOOT_CAP", unset = "")) else NULL
@@ -222,8 +222,8 @@ run_step06_genomic_phylogenomics <- function(opts) {
     cv_fit <- .fit_shrinkage_dapc(oos_cv$X_train, y_tr_fold, oos_cv$X_test, temperature = 1.0)
     list(ri = ri, ig = i_global, pred = cv_fit$pred[1L], raw_logits = cv_fit$raw_logits[1L, ])
   }
-  nw_lr <- if (length(ref_idx) >= 8L && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L, length(ref_idx)) else 1L
-  loro_res <- if (nw_lr > 1L) packera_mclapply(seq_along(ref_idx), eval_loro_ri, mc.cores = nw_lr) else lapply(seq_along(ref_idx), eval_loro_ri)
+  nw_lr <- if (length(ref_idx) >= 8L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(ref_idx)) else 1L
+  loro_res <- if (nw_lr > 1L) plantmatics_par_lapply(seq_along(ref_idx), eval_loro_ri, mc.cores = nw_lr) else lapply(seq_along(ref_idx), eval_loro_ri)
   oof_logits <- vector("list", length(ref_idx))
   for (lr in loro_res) if (!is.null(lr)) { oof_pred[lr$ri] <- lr$pred; oof_logits[[lr$ri]] <- lr$raw_logits }
   oof_temp <- .calibrate_oof_temperature_r(oof_logits, y_loro, t_bounds = c(0.5, 5.0))
@@ -472,7 +472,7 @@ run_step06_genomic_phylogenomics <- function(opts) {
   fig_b <- .resolve_first_nonempty(opts[["figure-b"]], file.path(fig_dir, "fig06b_reticulation_gdi_landscape.png"))
   fig_c <- .resolve_first_nonempty(opts[["figure-c"]], file.path(fig_dir, "fig06c_cytonuclear_paralog_cytotype_audit.png"))
   pass_df$coancestry_cluster <- coanc_full_cl
-  skip_f6 <- if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else identical(trimws(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = Sys.getenv("PACKERA_SKIP_FIGURES", unset = ""))), "1")
+  skip_f6 <- if (exists("is_packera_skip_figures", mode = "function")) is_packera_skip_figures() else identical(trimws(Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = Sys.getenv("PLANTMATICS_SKIP_FIGURES", unset = ""))), "1")
   if (!skip_f6) {
     run_f6 <- function(fi) {
       if (fi == 1L) render_fig06a_genomic_pcoa_tree_png(fig_a, pass_df, assign_df, q_mat, eig_pct, phylo_res$tree, congr_df, eff_db_ro, opts[["run-id"]], focal_taxon = foc_sc, intraspecific_mode = isTRUE(opts[["intraspecific-mode"]]))
@@ -480,8 +480,8 @@ run_step06_genomic_phylogenomics <- function(opts) {
       else render_fig06c_cytonuclear_paralog_cytotype_png(fig_c, parsed_dir, out_dir, full_audit, pub_concordance_df = pub_eval$concordance_df, organellar_placement_df = pub_eval$placement_df, db_path = eff_db_ro)
     }
     f6_unmocked <- identical(render_fig06a_genomic_pcoa_tree_png, .S06_ORIG_FA) && identical(render_fig06b_reticulation_gdi_png, .S06_ORIG_FB) && identical(render_fig06c_cytonuclear_paralog_cytotype_png, .S06_ORIG_FC)
-    nw_f6 <- if ((sink.number() == 0L || identical(trimws(Sys.getenv("PLANTMATICS_ALLOW_SINK_PARALLEL", unset = "")), "1")) && f6_unmocked && exists("packera_mclapply", mode = "function") && exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(3L, 3L) else 1L
-    if (nw_f6 > 1L) packera_mclapply(1:3, run_f6, mc.cores = nw_f6) else lapply(1:3, run_f6)
+    nw_f6 <- if ((sink.number() == 0L || identical(trimws(Sys.getenv("PLANTMATICS_ALLOW_SINK_PARALLEL", unset = "")), "1")) && f6_unmocked && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(3L, 3L) else 1L
+    if (nw_f6 > 1L) plantmatics_par_lapply(1:3, run_f6, mc.cores = nw_f6) else lapply(1:3, run_f6)
   }
 
   message(sprintf("[Step 06/07] Phylogenomics complete: %d/%d passing | LORO acc=%.3f kappa=%.3f | M/P conc=%.4f | median gdi=%.3f",

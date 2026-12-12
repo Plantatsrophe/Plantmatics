@@ -18,7 +18,7 @@ if (!exists("prune_collinear_dissection_scalars", mode = "function")) {
     }
   }
 }
-if (!exists("packera_mclapply", mode = "function")) {
+if (!exists("plantmatics_par_lapply", mode = "function")) {
   for (.db_p in unique(c("scripts/core/db_utils.R", file.path(.auth_dir, "..", "core", "db_utils.R")))) {
     if (!is.na(.db_p) && nzchar(.db_p) && file.exists(.db_p)) {
       source(.db_p, local = .load_env)
