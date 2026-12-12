@@ -1,0 +1,239 @@
+"""Stage workspace seeding, preflight orchestration, and Steps 01 to 07 CLI dispatchers for `engine_dag.py`."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import time
+from typing import Any, Dict, List, Mapping
+
+from scripts.core.config import resolve_target_genus
+from scripts.pipeline.engine_dag_plan import link_or_copy_path_safe
+
+
+def dir_has_files(path: Path) -> bool:
+    """Return True when `path` exists and contains at least one regular file up to depth 2."""
+    if not path.is_dir():
+        return False
+    for root, _dirs, files in os.walk(path):
+        if files:
+            return True
+        rel_parts = Path(root).relative_to(path).parts
+        if len(rel_parts) >= 2:
+            continue
+    return False
+
+
+def prepare_run_workspace_and_preflight(engine: Any, env: Mapping[str, str]) -> None:
+    """Create run directories, link or copy reusable Tier A assets, and run Step 01 + preflight filters."""
+    for sub in ("data/tables", "outputs/figures", "outputs/reports", "logs"):
+        (engine.run_dir / sub).mkdir(parents=True, exist_ok=True)
+    if os.environ.get("PLANTMATICS_NO_LATEST_SYMLINK") != "1":
+        latest_p = engine.workspace_root / "runs" / "latest"
+        try:
+            if latest_p.is_symlink() or latest_p.is_file():
+                latest_p.unlink(missing_ok=True)
+            os.symlink(engine.run_id, str(latest_p))
+        except OSError:
+            (engine.workspace_root / "runs" / "latest.txt").write_text(engine.run_id + "\n", encoding="utf-8")
+
+    root_data = engine.workspace_root / "data"
+    if engine.reuse_canonical:
+        seed_tables = (
+            "curated_vouchers.csv",
+            "extracted_leaf_manifest.csv",
+            "failed_qc_vouchers.csv",
+            "voucher_reproductive_metrics.csv",
+            "voucher_phenological_states.csv",
+        )
+        for tbl in seed_tables:
+            src_t = root_data / "tables" / tbl
+            dst_t = engine.run_dir / "data" / "tables" / tbl
+            if src_t.is_file() and not dst_t.is_file():
+                if engine.start_step >= 3 and tbl == "extracted_leaf_manifest.csv":
+                    link_or_copy_path_safe(src_t, dst_t)
+                else:
+                    shutil.copy2(str(src_t), str(dst_t))
+        for asset in ("masks", "contours"):
+            src_a = root_data / asset
+            dst_a = engine.run_dir / "data" / asset
+            if dir_has_files(src_a) and not dir_has_files(dst_a):
+                link_or_copy_path_safe(src_a, dst_a)
+    else:
+        for sub_a in ("data/masks", "data/contours", "data/cropped_patches/capitula"):
+            (engine.run_dir / sub_a).mkdir(parents=True, exist_ok=True)
+
+    if 1 in engine.plan.active_steps:
+        h_args: List[str] = [
+            "--out-dir", "data/raw_vouchers",
+            "--output-csv", str(engine.run_dir / "data/tables/curated_vouchers.csv"),
+            "--output-plot", str(engine.run_dir / "outputs/figures/fig01_cohort_biogeography_and_authority.png"),
+            "--download-images", "--expand-synonyms",
+            "--concurrency", str(min(32, engine.eff_threads)),
+        ]
+        if engine.taxa:
+            h_args.extend(["--taxon", *engine.taxa])
+        elif engine.focal_taxon and engine.intraspecific_mode:
+            h_args.extend(["--taxon", engine.focal_taxon])
+        if engine.geographic_scope:
+            h_args.extend(["--geographic-scope", engine.geographic_scope])
+        if engine.include_western:
+            h_args.append("--include-western")
+        if engine.countries:
+            h_args.extend(["--countries", *engine.countries])
+        if engine.force or engine.resegment:
+            h_args.append("--force")
+        engine.run_py("scripts/data_prep/01_voucher_harvester.py", h_args, env)
+
+    run_v_csv = engine.run_dir / "data/tables/curated_vouchers.csv"
+    if not run_v_csv.is_file() and (root_data / "tables/curated_vouchers.csv").is_file():
+        shutil.copy2(str(root_data / "tables/curated_vouchers.csv"), str(run_v_csv))
+
+    pf_args = [
+        str(engine.run_dir), str(root_data), engine.focal_taxon, ",".join(engine.exclude_taxa),
+        "true" if engine.intraspecific_mode else "false", str(engine.gold_anchors), engine.determiner_tier,
+        "true" if engine.exclude_misidentified else "false", engine.triage_source, "false",
+        "0.03", str(engine.spatial_thin_km), "", "", "false",
+        "true" if engine.reuse_canonical else "false", ",".join(engine.taxa), str(root_data),
+        str(engine.start_step), "", "50.0", "true", str(engine.workspace_root),
+        engine.geographic_scope, "true" if engine.include_western else "false", engine.reassigned_from,
+    ]
+    engine.run_py("scripts/pipeline/preflight_cohort.py", pf_args, env)
+
+    if not engine.demo:
+        if not engine.skip_env_download and 5 in engine.plan.active_steps:
+            env_args = ["--env-dir", str(root_data / "environmental"), "--vouchers", str(run_v_csv), "--workers", str(engine.eff_threads)]
+            engine.run_py("scripts/data_prep/download_environmental_layers.py", env_args, env, allow_fail=True)
+            engine.run_py("scripts/data_prep/download_geochem_wetland_layers.py", env_args, env, allow_fail=True)
+        if not engine.skip_cytology_download and (6 in engine.plan.active_steps or 7 in engine.plan.active_steps):
+            cyto_args = ["--cytology-dir", str(root_data / "cytology"), "--sync-db-only", "--workers", str(engine.eff_threads)]
+            engine.run_py("scripts/data_prep/download_public_cytology.py", cyto_args, env, allow_fail=True)
+        if not engine.skip_backbone_download:
+            engine.run_py("scripts/data_prep/download_taxonomic_backbone.py", ["--sync-db-only", "--workers", str(engine.eff_threads)], env, allow_fail=True)
+
+
+def execute_dag_step(
+    engine: Any,
+    step_num: int,
+    env: Mapping[str, str],
+    warm_r_sock: str,
+    timings: Dict[str, float],
+) -> None:
+    """Dispatch one active pipeline stage (`2..7`) and record its elapsed duration."""
+    t0 = time.monotonic()
+    common_flags: List[str] = []
+    if engine.focal_taxon:
+        common_flags.extend(["--focal-taxon", engine.focal_taxon])
+    if engine.intraspecific_mode:
+        common_flags.append("--intraspecific-mode")
+    if engine.demo:
+        common_flags.append("--demo")
+
+    rdir = engine.run_dir
+    if step_num == 2:
+        s2_args = [
+            "--vouchers", str(rdir / "data/tables/curated_vouchers.csv"),
+            "--output-dir", str(rdir / "data"),
+            "--threads", str(env["PLANTMATICS_MAX_WORKERS"]),
+        ]
+        if engine.force or engine.resegment:
+            s2_args.append("--force")
+        if engine.limit is not None:
+            s2_args.extend(["--limit", str(int(engine.limit))])
+        if engine.gpu_batch_size is not None:
+            s2_args.extend(["--gpu-batch-size", str(int(engine.gpu_batch_size))])
+        engine.run_py("scripts/pipeline/02_segment_and_extract.py", s2_args, env, use_lm3=True)
+        timings["step02_sec"] = round(time.monotonic() - t0, 3)
+    elif step_num == 3:
+        engine.run_r("scripts/morphometrics/03_fourier_extractor.R", [
+            "--input", str(rdir / "data/contours"), "--contours-dir", str(rdir / "data/contours"),
+            "--manifest", str(rdir / "data/tables/extracted_leaf_manifest.csv"),
+            "--vouchers", str(rdir / "data/tables/curated_vouchers.csv"),
+            "--output", str(rdir / "data/tables/leaf_efa_harmonics.csv"),
+            "--output-individual", str(rdir / "data/tables/leaf_efa_harmonics_individual.csv"),
+            "--figures-dir", str(rdir / "outputs/figures"),
+        ], env, warm_r_sock)
+        timings["step03_sec"] = round(time.monotonic() - t0, 3)
+    elif step_num == 4:
+        s4_flags = [f for f in common_flags if f != "--demo"]
+        engine.run_r("scripts/morphometrics/04_gmm_morphotools.R", [
+            "--vouchers", str(rdir / "data/tables/curated_vouchers.csv"),
+            "--harmonics", str(rdir / "data/tables/leaf_efa_harmonics.csv"),
+            "--reproductive", str(rdir / "data/tables/voucher_reproductive_metrics.csv"),
+            "--allometry-report", str(rdir / "outputs/reports/allometry_significance_audit.csv"),
+            "--allometry-pairwise", str(rdir / "outputs/reports/allometry_pairwise_trajectories.csv"),
+            "--allometry-plot", str(rdir / "outputs/figures/fig04a_foliar_allometry_audit.png"),
+            "--output-batch-audit", str(rdir / "outputs/reports/institutional_batch_effect_audit.csv"),
+            "--output-flags", str(rdir / "data/tables/morphometric_flags.csv"),
+            "--output-plot", str(rdir / "outputs/figures/fig04b_gmm_cda_morphometrics.png"),
+            "--ecoregion-plot", str(rdir / "outputs/figures/fig04c_ecoregion_and_batch_audit.png"),
+            "--output-report", str(rdir / "outputs/reports/gmm_bayes_factors_summary.csv"),
+            *s4_flags,
+        ], env, warm_r_sock)
+        timings["step04_sec"] = round(time.monotonic() - t0, 3)
+    elif step_num == 5:
+        engine.run_r("scripts/analysis/05_multimodal_spatial_rf.R", [
+            "--vouchers", str(rdir / "data/tables/curated_vouchers.csv"),
+            "--pheno-states", str(rdir / "data/tables/voucher_phenological_states.csv"),
+            "--env-dir", "data/environmental",
+            "--ssurgo-table", str(rdir / "data/tables/ssurgo_edaphic_validation.csv"),
+            "--contingency-table", str(rdir / "outputs/reports/micro_edaphic_outcrop_contingency.csv"),
+            "--pheno-anomalies", str(rdir / "data/tables/phenological_anomalies.csv"),
+            "--pheno-summary", str(rdir / "outputs/reports/phenological_anomaly_summary.csv"),
+            "--pheno-plot", str(rdir / "outputs/figures/fig05b_hopkins_circular_phenology.png"),
+            "--output-flags", str(rdir / "data/tables/multimodal_conflict_flags.csv"),
+            "--output-summary", str(rdir / "outputs/reports/multimodal_spatial_rf_summary.csv"),
+            "--output-plot", str(rdir / "outputs/figures/fig05a_ecological_niche_and_rf_importance.png"),
+            "--sdm-plot", str(rdir / "outputs/figures/fig05c_sdm_suitability_and_distribution_map.png"),
+            *common_flags,
+        ], env, warm_r_sock)
+        timings["step05_sec"] = round(time.monotonic() - t0, 3)
+    elif step_num == 6:
+        geno_dir = Path(env.get("PLANTMATICS_GENOMICS_DIR") or (engine.workspace_root / "data/genomics"))
+        st_json = rdir / "outputs/reports/.step06_ingest_status.json"
+        engine.run_py("scripts/data_prep/06_ingest_genetic_data.py", [
+            "--genomics-dir", str(geno_dir), "--out-dir", str(rdir / "outputs/reports"),
+            "--vouchers", str(rdir / "data/tables/curated_vouchers.csv"),
+            "--genomic-tier", "auto", "--auto-skip-if-empty", "--emit-status-json", str(st_json),
+            "--db-path", str(engine.db_path), *common_flags,
+        ], env)
+        has_geno = bool(st_json.is_file() and json.loads(st_json.read_text(encoding="utf-8")).get("has_geno"))
+        st_json.unlink(missing_ok=True)
+        if has_geno:
+            engine.run_r("scripts/analysis/06_genomic_phylogenomics.R", [
+                "--genomics-dir", str(geno_dir), "--parsed-dir", str(rdir / "outputs/reports"),
+                "--out-dir", str(rdir / "outputs/genomics"), "--tables-dir", str(rdir / "data/tables"),
+                "--vouchers", str(rdir / "data/tables/curated_vouchers.csv"), "--genomic-tier", "auto",
+                "--figure-a", str(rdir / "outputs/figures/fig06a_genomic_pcoa_tree_concordance.png"),
+                "--figure-b", str(rdir / "outputs/figures/fig06b_reticulation_gdi_landscape.png"),
+                "--figure-c", str(rdir / "outputs/figures/fig06c_cytonuclear_paralog_cytotype_audit.png"),
+                "--run-id", engine.run_id, "--db", str(engine.db_path), *common_flags,
+            ], env, warm_r_sock)
+        timings["step06_sec"] = round(time.monotonic() - t0, 3)
+    elif step_num == 7:
+        genus_slug = re.sub(r"[^A-Za-z0-9]+", "_", engine.focal_taxon or resolve_target_genus()).strip("_") or "Taxon"
+        rep_md = rdir / "outputs/reports" / f"{genus_slug}_Taxonomic_Revision_Summary.md"
+        s7_args = [
+            "--vouchers", str(rdir / "data/tables/curated_vouchers.csv"),
+            "--harmonics", str(rdir / "data/tables/leaf_efa_harmonics.csv"),
+            "--morphometrics", str(rdir / "data/tables/morphometric_flags.csv"),
+            "--multimodal-flags", str(rdir / "data/tables/multimodal_conflict_flags.csv"),
+            "--gmm-summary", str(rdir / "outputs/reports/gmm_bayes_factors_summary.csv"),
+            "--niche-summary", str(rdir / "outputs/reports/multimodal_spatial_rf_summary.csv"),
+            "--output-queue", str(rdir / "data/tables/triage_queue.csv"),
+            "--output-plot", str(rdir / "outputs/figures/fig07a_integrative_taxonomic_synthesis.png"),
+            "--output-report", str(rep_md),
+            "--output-html", str(rdir / "outputs/reports/Triage_Dashboard_Interactive.html"),
+            "--output-complexes", str(rdir / "outputs/reports/empirical_taxon_complexes.csv"),
+            "--output-affinity", str(rdir / "outputs/reports/pairwise_taxon_affinity_matrix.csv"),
+            "--output-neighbors", str(rdir / "outputs/reports/focal_auto_neighbors.txt"),
+            "--output-complex-plot", str(rdir / "outputs/figures/fig07b_taxon_complex_delimitation_network.png"),
+            *common_flags,
+        ]
+        if (rdir / "outputs/genomics/genomic_assignments.csv").is_file():
+            s7_args.extend(["--genomic-dir", str(rdir / "outputs/genomics")])
+        engine.run_r("scripts/analysis/07_triage_dashboard_synthesis.R", s7_args, env, warm_r_sock)
+        timings["step07_sec"] = round(time.monotonic() - t0, 3)
