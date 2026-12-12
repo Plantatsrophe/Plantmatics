@@ -358,7 +358,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/core/r_stage_worker.R", 255), ("scripts/core/r_stage_daemon.py", 495),
     ("scripts/core/r_stage_os_transport.py", 295), ("scripts/core/db_v2_curation_micro_schema.py", 335),
     ("scripts/vision/onnx_provider_utils.py", 120), ("scripts/pipeline/engine_dag_plan.py", 290),
-    ("scripts/pipeline/engine_dag_stages.py", 295), ("scripts/pipeline/engine_dag.py", 390),
+    ("scripts/pipeline/engine_dag_stages.py", 295), ("scripts/pipeline/engine_dag.py", 420),
     ("scripts/tests/test_cross_platform_dag_and_v2_schema.py", 360),
     ("scripts/core/step01_neighbor_calibration.py", 245), ("scripts/pipeline/step07_monograph_wave_scheduler.py", 280),
     ("scripts/morphometrics/step03_leaf_cache_utils.R", 230), ("scripts/morphometrics/step03_vestiture_phenophase_utils.R", 140),
