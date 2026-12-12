@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Play, Settings, ShieldAlert } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Lock, Play, Settings, ShieldAlert } from "lucide-react";
 import { apiClient } from "../api/client";
 import { tr } from "../i18n/translations";
 import type {
@@ -8,6 +8,7 @@ import type {
   LocaleCode,
   PipelineProgressState,
 } from "../types/plantmatics";
+import { formatBauplanLabel, formatEvoModeLabel } from "../utils/formatters";
 
 interface AnalysisComposerProps {
   locale: LocaleCode;
@@ -18,20 +19,29 @@ interface AnalysisComposerProps {
   modalities: string[];
   customAlpha: string;
   benchCsv: string;
+  voucherCount: number;
+  misidCount: number;
   pipelineProgress: PipelineProgressState;
   onChangeModalities: (mods: string[]) => void;
   onLaunchJob: (overrides?: Record<string, unknown>) => Promise<void>;
   onOpenAnalysisSettings: () => void;
 }
 
-const ALL_STAGES = [
-  { id: "harvest", step: "01", title: "Vouchered Harvest", desc: "GBIF, iDigBio, SERNEC, WCVP/World Ferns/Tropicos, & local herbarium scans" },
-  { id: "vision", step: "02", title: "Sheet & Micro Vision", desc: "LeafMachine3 ONNX routing + dissecting-scope micro-organ measurements" },
-  { id: "morphometrics", step: "03–04", title: "Morphometrics & MFA", desc: "Fourier EFA + ECT + Bench-Anatomy MFA + Student-t GMM & OOF CDA" },
-  { id: "ecology", step: "05", title: "Rhizosphere Niche & Phenology", desc: "Global cloud COGs, 0–200 cm soil horizons, & all-biome circular phenology" },
-  { id: "genomics", step: "06", title: "Phylogenomics & Evo Mode", desc: "Angiosperms353 / GoFlag 451 / RAD + 4 vascular evolutionary models" },
-  { id: "synthesis", step: "07", title: "Integrative Triage & Keys", desc: "Dynamic-denominator synthesis, dichotomous keys, IUCN, & RO-Crate" },
-];
+interface StageSpec {
+  id: string;
+  step: string;
+  title: string;
+  desc: string;
+}
+
+const STAGE_MAP: Record<string, StageSpec> = {
+  harvest: { id: "harvest", step: "01", title: "Vouchered Harvest", desc: "GBIF, SERNEC, WCVP/Ferns/Tropicos, & local sheets" },
+  vision: { id: "vision", step: "02", title: "Sheet & Micro Vision", desc: "LeafMachine3 ONNX + dissecting-scope micro organs" },
+  morphometrics: { id: "morphometrics", step: "03–04", title: "Morphometrics & MFA", desc: "EFA + ECT + Bench MFA + OOF CDA" },
+  ecology: { id: "ecology", step: "05", title: "Rhizosphere & Phenology", desc: "Global COGs, 0–200 cm soils, & circular phenology" },
+  genomics: { id: "genomics", step: "06", title: "Phylogenomics & Ploidy", desc: "Angiosperms353 / GoFlag 451 / RAD + 4 evo models" },
+  synthesis: { id: "synthesis", step: "07", title: "Integrative Synthesis", desc: "Dynamic triage, multi-style keys, IUCN, & RO-Crate" },
+};
 
 export function AnalysisComposer(props: AnalysisComposerProps) {
   const [plan, setPlan] = useState<ComposerPlanResponse | null>(null);
@@ -67,25 +77,102 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
     props.onChangeModalities(next);
   }
 
+  function renderStageCard(st: StageSpec, compact = false) {
+    const active = props.modalities.includes(st.id);
+    const isLastRemaining = active && props.modalities.length === 1;
+    return (
+      <div
+        key={st.id}
+        className="panel-card"
+        data-testid={`stage-card-${st.id}`}
+        style={{
+          padding: compact ? "11px 13px" : "14px",
+          background: active ? "var(--bg-elevated)" : "var(--bg-canvas)",
+          borderColor: active ? "rgba(56,178,126,0.45)" : "var(--border-subtle)",
+          opacity: active ? 1 : 0.56,
+          boxShadow: "none",
+          display: "flex",
+          flexDirection: "column",
+          gap: 6,
+        }}
+      >
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+          <span className="muted" style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.06em" }}>
+            STAGE {st.step}
+          </span>
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ width: 24, height: 24, borderRadius: 6 }}
+              aria-label={`Configure ${st.title}`}
+              onClick={props.onOpenAnalysisSettings}
+            >
+              <Settings size={12} />
+            </button>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={active}
+              aria-label={`Toggle ${st.title}`}
+              title={isLastRemaining ? "At least one pipeline stage must remain enabled" : `Toggle ${st.title}`}
+              disabled={isLastRemaining}
+              className="mac-switch"
+              data-testid={`toggle-stage-${st.id}`}
+              onClick={() => toggleStage(st.id)}
+            >
+              <span className="mac-switch-knob" />
+            </button>
+          </div>
+        </div>
+        <div style={{ fontWeight: 650, fontSize: 13.5 }}>{st.title}</div>
+        <div className="muted" style={{ fontSize: 11.5 }}>{st.desc}</div>
+      </div>
+    );
+  }
+
+  const parallelAny = ["morphometrics", "ecology", "genomics"].some((m) => props.modalities.includes(m));
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 1360, margin: "0 auto" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 1380, margin: "0 auto" }}>
+      <div className="kpi-strip">
+        <div className="kpi-tile">
+          <div className="muted" style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase" }}>Active Genus</div>
+          <div className="taxon-serif" style={{ fontSize: 18, fontWeight: 650, marginTop: 2 }}>{props.activeGenus}</div>
+        </div>
+        <div className="kpi-tile">
+          <div className="muted" style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase" }}>Architecture</div>
+          <div style={{ fontSize: 14, fontWeight: 650, marginTop: 4 }}>{formatBauplanLabel(props.activeBauplanId)}</div>
+        </div>
+        <div className="kpi-tile">
+          <div className="muted" style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase" }}>Evolutionary Engine</div>
+          <div style={{ fontSize: 14, fontWeight: 650, marginTop: 4 }}>{formatEvoModeLabel(plan?.resolved_evolutionary_mode || props.activeEvoMode)}</div>
+        </div>
+        <div className="kpi-tile">
+          <div className="muted" style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase" }}>Cohort Status</div>
+          <div style={{ fontSize: 14, fontWeight: 650, marginTop: 4 }} className="mono-num">
+            {props.voucherCount} Sheets • {props.misidCount} MisID Flagged
+          </div>
+        </div>
+      </div>
+
       <section className="panel-card">
         <div className="panel-title" style={{ flexWrap: "wrap" }}>
           <div>
             <span>{tr(props.locale, "composerTitle")}</span>
             <div className="muted" style={{ fontSize: 12, fontWeight: 400 }}>
-              Toggle any stage card to run full monographs or fast partial workflows; tune advanced thresholds via the gear icon.
+              Connected workflow DAG showing sequential intake, parallel evidentiary streams, and integrative synthesis.
             </div>
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <button
               type="button"
-              className="btn"
+              className="btn btn-ghost"
               data-testid="composer-settings-btn"
               onClick={props.onOpenAnalysisSettings}
             >
-              <Settings size={14} /> Advanced Guardrails
+              <Settings size={14} /> Guardrails
             </button>
             <button
               type="button"
@@ -141,6 +228,11 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
                   ? "Formal Species-Split Eligible (Multi-Stream Corroboration Active)"
                   : "Partial-Modality Scope: MisID Triage & Keys Enabled; Formal Species Split Blocked"}
               </strong>
+              {!plan.formal_species_split_eligible && (
+                <span className="constraint-note">
+                  <Lock size={12} /> Enable at least 2 independent evidence streams to unlock species splits
+                </span>
+              )}
               {plan.exploratory_custom_threshold && (
                 <span
                   className="chip"
@@ -151,8 +243,8 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
                 </span>
               )}
             </div>
-            <span className="muted" style={{ fontSize: 12 }}>
-              {plan.resolved_bauplan.display_name} • {plan.independent_evidence_count} evidence streams
+            <span className="mono-num muted" style={{ fontSize: 12 }}>
+              {plan.independent_evidence_count} active streams
             </span>
           </div>
         )}
@@ -172,7 +264,7 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
                 {props.pipelineProgress.pct}%
               </span>
             </div>
-            <div className="progress-track" style={{ height: 9, marginBottom: 10 }}>
+            <div className="progress-track" style={{ height: 8, marginBottom: 10 }}>
               <div
                 className={`progress-fill ${props.pipelineProgress.active ? "active" : ""}`}
                 style={{ width: `${props.pipelineProgress.pct}%` }}
@@ -180,10 +272,7 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
             </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               {props.pipelineProgress.steps.map((s) => (
-                <span
-                  key={s.id}
-                  className={`chip ${s.status === "done" || s.status === "running" ? "active" : ""}`}
-                >
+                <span key={s.id} className={`chip ${s.status === "done" || s.status === "running" ? "active" : ""}`}>
                   {s.status === "done" ? "✓ " : s.status === "running" ? "• " : ""}
                   {s.label}
                 </span>
@@ -192,53 +281,21 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
           </div>
         )}
 
-        <div data-testid="composer-flow" className="grid-3">
-          {ALL_STAGES.map((st) => {
-            const active = props.modalities.includes(st.id);
-            return (
-              <div
-                key={st.id}
-                className="panel-card"
-                data-testid={`stage-card-${st.id}`}
-                style={{
-                  background: active ? "var(--bg-elevated)" : "var(--bg-canvas)",
-                  borderColor: active ? "rgba(56,178,126,0.45)" : "var(--border-subtle)",
-                  opacity: active ? 1 : 0.56,
-                  boxShadow: "none",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 8,
-                }}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span className="muted" style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.06em" }}>
-                    STAGE {st.step}
-                  </span>
-                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      style={{ width: 26, height: 26, borderRadius: 7 }}
-                      aria-label={`Configure ${st.title}`}
-                      onClick={props.onOpenAnalysisSettings}
-                    >
-                      <Settings size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      className={`chip ${active ? "active" : ""}`}
-                      data-testid={`toggle-stage-${st.id}`}
-                      onClick={() => toggleStage(st.id)}
-                    >
-                      {active ? "Enabled" : "Skipped"}
-                    </button>
-                  </div>
-                </div>
-                <div style={{ fontWeight: 650, fontSize: 14 }}>{st.title}</div>
-                <div className="muted" style={{ fontSize: 12.5 }}>{st.desc}</div>
-              </div>
-            );
-          })}
+        <div data-testid="composer-flow" className="pipeline-flow-rail">
+          {renderStageCard(STAGE_MAP.harvest)}
+          <div className={`flow-connector ${props.modalities.includes("harvest") && props.modalities.includes("vision") ? "active" : ""}`} />
+          {renderStageCard(STAGE_MAP.vision)}
+          <div className={`flow-connector ${props.modalities.includes("vision") && parallelAny ? "active" : ""}`} />
+          <div className="parallel-lane-box" data-testid="composer-parallel-lane">
+            <span className="muted" style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.07em", textTransform: "uppercase" }}>
+              Parallel Independent Evidence Streams
+            </span>
+            {renderStageCard(STAGE_MAP.morphometrics, true)}
+            {renderStageCard(STAGE_MAP.ecology, true)}
+            {renderStageCard(STAGE_MAP.genomics, true)}
+          </div>
+          <div className={`flow-connector ${parallelAny && props.modalities.includes("synthesis") ? "active" : ""}`} />
+          {renderStageCard(STAGE_MAP.synthesis)}
         </div>
       </section>
     </div>

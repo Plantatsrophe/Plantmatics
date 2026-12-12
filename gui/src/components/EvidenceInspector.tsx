@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { AlertTriangle, Check, CheckCircle2, Circle, ExternalLink, HelpCircle, Info, Settings, Shield } from "lucide-react";
+import { AlertTriangle, Check, CheckCircle2, Circle, ExternalLink, HelpCircle, Info, MessageSquarePlus, Settings, Shield } from "lucide-react";
 import { tr } from "../i18n/translations";
 import type { CuratorProfile, EvidencePill, LocaleCode, SandboxVoucher } from "../types/plantmatics";
+import { formatTierLabel, formatTriageBadge } from "../utils/formatters";
 
 interface EvidenceInspectorProps {
   voucher: SandboxVoucher;
@@ -24,20 +25,25 @@ function PillIcon({ status }: { status: EvidencePill["status"] }) {
 
 export function EvidenceInspector(props: EvidenceInspectorProps) {
   const [activeStream, setActiveStream] = useState<string>("Morph");
-  const [rationale, setRationale] = useState("Verified diagnostic foliar and reproductive traits on sheet lightbox.");
+  const [showNoteInput, setShowNoteInput] = useState(false);
+  const [rationale, setRationale] = useState("Verified diagnostic foliar and reproductive traits on lightbox.");
   const [actionMsg, setActionMsg] = useState("");
+  const [slipTaxon, setSlipTaxon] = useState<string>("");
 
   const activePill = props.voucher.pills.find((p) => p.stream === activeStream) || props.voucher.pills[0];
   const isVerified = props.verifiedCatalogs.includes(props.voucher.catalogNumber);
+  const triageBadge = formatTriageBadge(props.voucher.triage_status);
 
   async function doApprove() {
     await props.onApprove(rationale);
+    setSlipTaxon(props.voucher.species_standardized);
     setActionMsg(`Approved & verified (${props.voucher.institutionCode}!) for ${props.voucher.catalogNumber}.`);
   }
 
   async function doReassign() {
     const target = props.voucher.recommended_taxon || props.voucher.species_standardized;
     await props.onReassign(target, rationale);
+    setSlipTaxon(target);
     setActionMsg(`Reassigned ${props.voucher.catalogNumber} to ${target}.`);
   }
 
@@ -48,31 +54,28 @@ export function EvidenceInspector(props: EvidenceInspectorProps) {
       style={{ display: "flex", flexDirection: "column", gap: 13, overflowY: "auto" }}
     >
       <div>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" }}>
           <span className="mono-num muted" style={{ fontSize: 11.5, fontWeight: 600 }}>
             {props.voucher.catalogNumber} ({props.voucher.institutionCode}{isVerified ? "!" : ""})
           </span>
-          <span
-            className="chip"
-            style={{
-              borderColor: props.voucher.is_type_specimen ? "var(--accent-type-gold)" : "var(--border-subtle)",
-              color: props.voucher.is_type_specimen ? "var(--accent-type-gold)" : "var(--text-primary)",
-            }}
-          >
-            <Shield size={11} /> {props.voucher.determiner_tier.replace(/_/g, " ")}
+          <span className={`status-badge ${triageBadge.tone}`}>
+            <span>{triageBadge.symbol}</span> {triageBadge.label}
           </span>
         </div>
 
-        <h2 className="taxon-serif" style={{ margin: "6px 0 3px", fontSize: 20 }} data-testid="inspector-taxon-name">
+        <h2 className="taxon-serif" style={{ margin: "6px 0 4px", fontSize: 21 }} data-testid="inspector-taxon-name">
           {props.voucher.species_standardized}
         </h2>
         <div className="muted" style={{ fontSize: 12.5 }}>
           {props.voucher.recordedBy} #{props.voucher.recordNumber} • {props.voucher.eventDate}
         </div>
-        <div className="muted" style={{ fontSize: 12 }}>
-          {props.voucher.county ? `${props.voucher.county}, ` : ""}{props.voucher.stateProvince} •{" "}
-          <span className="mono-num">
-            {props.voucher.decimalLatitude.toFixed(3)}, {props.voucher.decimalLongitude.toFixed(3)}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 6, gap: 6 }}>
+          <span className="muted" style={{ fontSize: 12 }}>
+            {props.voucher.county ? `${props.voucher.county}, ` : ""}{props.voucher.stateProvince}
+          </span>
+          <span className="chip" style={{ fontSize: 11 }}>
+            <Shield size={11} color={props.voucher.is_type_specimen ? "var(--accent-type-gold)" : undefined} />
+            {formatTierLabel(props.voucher.determiner_tier)}
           </span>
         </div>
       </div>
@@ -88,6 +91,7 @@ export function EvidenceInspector(props: EvidenceInspectorProps) {
               type="button"
               className={`evidence-pill ${activePill?.stream === pill.stream ? "active" : ""}`}
               data-testid={`evidence-pill-${pill.stream}`}
+              aria-pressed={activePill?.stream === pill.stream}
               style={{ borderColor: pill.color }}
               onClick={() => setActiveStream(pill.stream)}
             >
@@ -112,7 +116,7 @@ export function EvidenceInspector(props: EvidenceInspectorProps) {
           </div>
           <div className="muted" style={{ fontSize: 11, marginBottom: 6 }}>Reference Cutoff: {activePill.cutoff}</div>
           <p style={{ margin: "0 0 10px", fontSize: 12.5 }}>{activePill.explanation}</p>
-          <button type="button" className="btn" data-testid="jump-to-plot-btn" onClick={props.onJumpToPlot}>
+          <button type="button" className="btn btn-ghost" data-testid="jump-to-plot-btn" onClick={props.onJumpToPlot}>
             <ExternalLink size={13} /> View in Morphospace & Map
           </button>
         </div>
@@ -121,21 +125,25 @@ export function EvidenceInspector(props: EvidenceInspectorProps) {
       <div className="panel-card" style={{ background: "var(--bg-canvas)", display: "grid", gap: 9, padding: 12, boxShadow: "none" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <strong style={{ fontSize: 12.5 }}>Curatorial Decision</strong>
-          <button
-            type="button"
-            className="chip"
-            title="Edit Curator Name and ORCID in Settings"
-            onClick={props.onOpenCuratorSettings}
-          >
-            <Settings size={11} /> {props.curator.curatorName}
-          </button>
+          <div style={{ display: "flex", gap: 6 }}>
+            <button type="button" className="chip" onClick={() => setShowNoteInput((v) => !v)}>
+              <MessageSquarePlus size={11} /> {showNoteInput ? "Hide Note" : "Add Note"}
+            </button>
+            <button type="button" className="chip" title="Edit Curator ORCID in Settings" onClick={props.onOpenCuratorSettings}>
+              <Settings size={11} /> {props.curator.curatorName}
+            </button>
+          </div>
         </div>
-        <input
-          className="input-ctrl"
-          aria-label="Curatorial note"
-          value={rationale}
-          onChange={(e) => setRationale(e.target.value)}
-        />
+
+        {showNoteInput && (
+          <input
+            className="input-ctrl"
+            aria-label="Curatorial note"
+            value={rationale}
+            onChange={(e) => setRationale(e.target.value)}
+          />
+        )}
+
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button
             type="button"
@@ -156,9 +164,24 @@ export function EvidenceInspector(props: EvidenceInspectorProps) {
             {tr(props.locale, "reassignAction")}: <span className="taxon-serif">{props.voucher.recommended_taxon}</span>
           </button>
         </div>
+
         {actionMsg && (
           <div data-testid="curation-status-msg" style={{ fontSize: 12, color: "var(--stream-pass)", fontWeight: 500 }}>
             {actionMsg}
+          </div>
+        )}
+
+        {(isVerified || slipTaxon) && (
+          <div className="annotation-slip-preview" data-testid="archival-annotation-slip">
+            <div style={{ fontSize: 9.5, letterSpacing: "0.08em", textTransform: "uppercase", borderBottom: "1px solid #C9BDA4", paddingBottom: 3, marginBottom: 5 }}>
+              Archival Herbarium Annotation Slip • {props.voucher.institutionCode}
+            </div>
+            <div className="taxon-serif" style={{ fontSize: 14, fontWeight: 600 }}>
+              {slipTaxon || props.voucher.species_standardized}
+            </div>
+            <div style={{ fontSize: 11, marginTop: 4 }}>
+              Det. {props.curator.curatorName} (ORCID {props.curator.curatorOrcid}) • {new Date().toISOString().slice(0, 10)}
+            </div>
           </div>
         )}
       </div>

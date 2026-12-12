@@ -12,8 +12,9 @@
   --reading-border: #DED6C8;
   --border-subtle: rgba(255, 255, 255, 0.08);
   --border-strong: rgba(255, 255, 255, 0.14);
-  --shadow-card: 0 10px 30px rgba(0, 0, 0, 0.28);
-  --shadow-modal: 0 28px 80px rgba(0, 0, 0, 0.62);
+  --shadow-card: 0 10px 30px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --shadow-floating: 0 16px 40px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  --shadow-modal: 0 28px 80px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   --text-primary: #F0F4F8;
   --text-muted: #93A1B0;
   --accent-botanical: #38B27E;
@@ -106,4 +107,12 @@ body,
 @keyframes progressShimmer {
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

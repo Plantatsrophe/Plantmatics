@@ -3,10 +3,11 @@ import { CheckCircle2 } from "lucide-react";
 import { apiClient } from "./api/client";
 import { AppSidebar } from "./components/AppSidebar";
 import { CoachMarkOverlay } from "./components/CoachMarkOverlay";
-import { CommandPalette, type PaletteCommand } from "./components/CommandPalette";
+import { CommandPalette } from "./components/CommandPalette";
 import { DownloadsCenterModal } from "./components/DownloadsCenterModal";
 import { SettingsModal } from "./components/SettingsModal";
 import { TopCommandBar } from "./components/TopCommandBar";
+import { applyLocalVoucherMutation, buildStudioPaletteCommands } from "./utils/commands";
 import type {
   BauplanProfile,
   CommunityPlugin,
@@ -245,24 +246,7 @@ export function App() {
         curator_orcid: curator.curatorOrcid,
       });
       setVerifiedCatalogs((prev) => (prev.includes(payload.catalogNumber) ? prev : [...prev, payload.catalogNumber]));
-      if (payload.action_type === "DETERMINATION_REASSIGN" && typeof payload.new_value === "object" && payload.new_value) {
-        const nextTaxon = String((payload.new_value as { species_standardized?: string }).species_standardized || "");
-        if (nextTaxon) {
-          setVouchers((prev) =>
-            prev.map((v) =>
-              v.catalogNumber === payload.catalogNumber
-                ? { ...v, species_standardized: nextTaxon, triage_status: "Curator_Reassigned" }
-                : v,
-            ),
-          );
-        }
-      }
-      if (payload.action_type === "CALIBRATE_SCALE_2CLICK" && typeof payload.new_value === "object" && payload.new_value) {
-        const ppm = Number((payload.new_value as { pixels_per_mm?: number }).pixels_per_mm || 0);
-        if (ppm > 0) {
-          setVouchers((prev) => prev.map((v) => (v.catalogNumber === payload.catalogNumber ? { ...v, pixels_per_mm: ppm } : v)));
-        }
-      }
+      setVouchers((prev) => applyLocalVoucherMutation(prev, payload.catalogNumber, payload.action_type, payload.new_value));
       showToast(`Saved ${payload.action_type.replace(/_/g, " ").toLowerCase()} for ${payload.catalogNumber}.`);
     },
     [curator, showToast],
@@ -278,21 +262,20 @@ export function App() {
     [showToast],
   );
 
-  const paletteCommands: PaletteCommand[] = useMemo(
-    () => [
-      { id: "ws-welcome", group: "Workspace", label: "Open Welcome Hub", run: () => setWorkspace("welcome_hub") },
-      { id: "ws-composer", group: "Workspace", label: "Open Analysis Composer", run: () => setWorkspace("composer") },
-      { id: "ws-bench", group: "Workspace", label: "Open Specimen Bench", run: () => setWorkspace("specimen_bench_3col") },
-      { id: "ws-triage", group: "Workspace", label: "Open Triage & Maps", run: () => setWorkspace("triage_maps") },
-      { id: "ws-pub", group: "Workspace", label: "Open Publication & Reader", run: () => setWorkspace("publication_studio") },
-      { id: "ws-sidecar", group: "Workspace", label: "Open Sidecar Studio", run: () => setWorkspace("sidecar_studio") },
-      { id: "open-settings", group: "Preferences", label: "Open Settings (Appearance, Authority, Vault, HPC)", run: () => openSettingsAt("appearance") },
-      { id: "open-downloads", group: "Activity", label: "Open Downloads & Models Center", run: () => setDownloadsOpen(true) },
-      { id: "tut-packera", group: "Tutorial", label: "Launch Packera Real-Voucher Tour (3 Min)", run: () => void startTutorial("packera_flatrock") },
-      { id: "tut-quercus", group: "Tutorial", label: "Launch Quercus Real-Voucher Tour (3 Min)", run: () => void startTutorial("quercus_syngameon") },
-      { id: "tut-asplenium", group: "Tutorial", label: "Launch Asplenium Real-Voucher Tour (3 Min)", run: () => void startTutorial("asplenium_polyploid") },
-    ],
+  const paletteCommands = useMemo(
+    () =>
+      buildStudioPaletteCommands({
+        setWorkspace,
+        openSettingsAt,
+        openDownloads: () => setDownloadsOpen(true),
+        startTutorial,
+      }),
     [openSettingsAt, startTutorial],
+  );
+
+  const misidCount = useMemo(
+    () => vouchers.filter((v) => v.triage_status === "Likely_Misidentification").length,
+    [vouchers],
   );
 
   return (
@@ -302,6 +285,7 @@ export function App() {
         locale={locale}
         activeGenus={activeGenus}
         activeBauplan={activeBauplanId}
+        misidCount={misidCount}
         downloads={downloads}
         onSelectWorkspace={setWorkspace}
         onOpenDownloads={() => setDownloadsOpen(true)}
@@ -365,6 +349,8 @@ export function App() {
               modalities={modalities}
               customAlpha={customAlpha}
               benchCsv={benchCsv}
+              voucherCount={vouchers.length}
+              misidCount={misidCount}
               pipelineProgress={pipelineProgress}
               onChangeModalities={setModalities}
               onLaunchJob={handleLaunchJob}

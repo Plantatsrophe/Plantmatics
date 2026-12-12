@@ -24,6 +24,7 @@ test.describe("Plantmatics 2.0 App-Store Studio E2E", () => {
       await page.getByTestId("nav-welcome_hub").click();
       await page.getByTestId(`launch-tutorial-${tutId}`).click();
       await expect(page.getByTestId("coach-mark-bar")).toBeVisible();
+      await expect(page.getByTestId("coach-stepper-dots")).toBeVisible();
       for (let s = 0; s < 5; s++) {
         await page.getByTestId("coach-next-btn").click();
       }
@@ -43,6 +44,8 @@ test.describe("Plantmatics 2.0 App-Store Studio E2E", () => {
     await page.getByTestId("close-downloads-btn").click();
 
     await page.getByTestId("nav-composer").click();
+    await expect(page.getByTestId("composer-parallel-lane")).toBeVisible();
+    await expect(page.getByTestId("toggle-stage-ecology")).toHaveAttribute("role", "switch");
     await expect(page.getByTestId("composer-guardrail-banner")).toContainText("Formal Species-Split Eligible");
 
     // Partial modality check
@@ -88,16 +91,20 @@ test.describe("Plantmatics 2.0 App-Store Studio E2E", () => {
     await page.mouse.click(box!.x + 120, box!.y + 220);
     await page.mouse.click(box!.x + 320, box!.y + 220);
     await expect(page.getByTestId("caliper-readout")).toContainText("px/mm");
+    await expect(page.getByTestId("vernier-caliper-graphic")).toBeVisible();
 
     await page.getByTestId("evidence-pill-Niche").click();
     await expect(page.getByTestId("why-verdict-drawer")).toContainText("Schoener D");
 
     await page.getByTestId("curation-reassign-btn").click();
     await expect(page.getByTestId("curation-status-msg")).toContainText("Reassigned");
+    await expect(page.getByTestId("archival-annotation-slip")).toBeVisible();
     await expect(page.getByTestId("inspector-taxon-name")).toHaveText("Packera anonyma");
 
     await page.getByTestId("jump-to-plot-btn").click();
     await expect(page.getByTestId("brushing-plot")).toBeVisible();
+    await expect(page.getByTestId("triage-specimen-preview")).toBeVisible();
+    await expect(page.getByTestId("triage-queue-table")).not.toContainText("Likely_Misidentification");
     await page.getByTestId("tab-300dpi-plate").click();
     await expect(page.getByTestId("publication-plate-300dpi")).toBeVisible();
   });
@@ -109,6 +116,7 @@ test.describe("Plantmatics 2.0 App-Store Studio E2E", () => {
     await page.getByTestId("sidecar-audit-noisy-btn").click();
     await expect(page.getByTestId("sidecar-audit-verdict")).toContainText("REJECTED_FAILED_AUDIT");
     await expect(page.getByTestId("package-pmplugin-btn")).toBeDisabled();
+    await expect(page.getByTestId("pmplugin-lock-note")).toBeVisible();
 
     await page.getByTestId("sidecar-audit-clean-btn").click();
     await expect(page.getByTestId("sidecar-audit-verdict")).toContainText("APPROVED_FOR_PMPLUGIN");
@@ -138,7 +146,8 @@ test.describe("Plantmatics 2.0 App-Store Studio E2E", () => {
     await page.getByTestId("locale-selector").selectOption("es");
     await expect(page.getByTestId("nav-composer")).toHaveText("Compositor");
     await page.getByTestId("locale-selector").selectOption("pt");
-    await expect(page.getByTestId("nav-specimen_bench_3col")).toHaveText("Bancada de Espécimes");
+    await expect(page.getByTestId("nav-specimen_bench_3col")).toContainText("Bancada de Espécimes");
+    await expect(page.getByTestId("sidebar-misid-badge")).toHaveText("1");
     await page.getByTestId("locale-selector").selectOption("fr");
     await expect(page.getByTestId("nav-sidecar_studio")).toHaveText("Studio Sidecar");
     await page.getByTestId("locale-selector").selectOption("en");

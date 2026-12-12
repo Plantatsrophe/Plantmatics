@@ -11,12 +11,14 @@ import {
 } from "lucide-react";
 import { tr } from "../i18n/translations";
 import type { DownloadAsset, LocaleCode, WorkspaceId } from "../types/plantmatics";
+import { formatBauplanLabel } from "../utils/formatters";
 
 interface AppSidebarProps {
   workspace: WorkspaceId;
   locale: LocaleCode;
   activeGenus: string;
   activeBauplan: string;
+  misidCount: number;
   downloads: DownloadAsset[];
   onSelectWorkspace: (ws: WorkspaceId) => void;
   onOpenDownloads: () => void;
@@ -31,7 +33,7 @@ export function AppSidebar(props: AppSidebarProps) {
 
   const sections: Array<{
     heading: string;
-    items: Array<{ id: WorkspaceId; label: string; icon: typeof Sparkles }>;
+    items: Array<{ id: WorkspaceId; label: string; icon: typeof Sparkles; badge?: number }>;
   }> = [
     {
       heading: "Discover",
@@ -41,7 +43,7 @@ export function AppSidebar(props: AppSidebarProps) {
       heading: "Workflow",
       items: [
         { id: "composer", label: tr(props.locale, "navComposer"), icon: Layers },
-        { id: "specimen_bench_3col", label: tr(props.locale, "navBench"), icon: Microscope },
+        { id: "specimen_bench_3col", label: tr(props.locale, "navBench"), icon: Microscope, badge: props.misidCount },
         { id: "triage_maps", label: tr(props.locale, "navTriage"), icon: MapIcon },
       ],
     },
@@ -61,9 +63,9 @@ export function AppSidebar(props: AppSidebarProps) {
           <Compass size={18} color="var(--accent-botanical)" aria-hidden="true" />
         </div>
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontWeight: 700, fontSize: 14, letterSpacing: "-0.015em" }}>Plantmatics</div>
+          <div style={{ fontWeight: 700, fontSize: 14.5, letterSpacing: "-0.02em" }}>Plantmatics</div>
           <div className="muted" style={{ fontSize: 11, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-            <span className="taxon-serif" data-testid="active-genus-badge">{props.activeGenus}</span> • Studio 2.0
+            <span className="taxon-serif" data-testid="active-genus-badge">{props.activeGenus}</span> • {formatBauplanLabel(props.activeBauplan)}
           </div>
         </div>
       </div>
@@ -87,6 +89,15 @@ export function AppSidebar(props: AppSidebarProps) {
                   >
                     <Icon size={16} aria-hidden="true" />
                     <span>{item.label}</span>
+                    {item.badge !== undefined && item.badge > 0 && (
+                      <span
+                        className="attention-badge mono-num"
+                        data-testid="sidebar-misid-badge"
+                        title={`${item.badge} specimen(s) flagged for review`}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
                   </button>
                 );
               })}

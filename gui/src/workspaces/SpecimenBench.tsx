@@ -63,17 +63,20 @@ export function SpecimenBench(props: SpecimenBenchProps) {
             {tr(props.locale, "benchFilmstrip")} ({filtered.length})
           </div>
           <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
-            {(["all", "misid", "types", "micro"] as const).map((f) => (
-              <button
-                key={f}
-                type="button"
-                className={`chip ${filter === f ? "active" : ""}`}
-                data-testid={`filmstrip-filter-${f}`}
-                onClick={() => setFilter(f)}
-              >
-                {f === "all" ? "All" : f === "misid" ? "MisID" : f === "types" ? "Types" : "Detail"}
-              </button>
-            ))}
+            {(["all", "misid", "types", "micro"] as const).map((f) => {
+              const misidN = props.vouchers.filter((v) => v.triage_status === "Likely_Misidentification").length;
+              return (
+                <button
+                  key={f}
+                  type="button"
+                  className={`chip ${filter === f ? "active" : ""}`}
+                  data-testid={`filmstrip-filter-${f}`}
+                  onClick={() => setFilter(f)}
+                >
+                  {f === "all" ? "All" : f === "misid" ? `MisID (${misidN})` : f === "types" ? "Types" : "Detail"}
+                </button>
+              );
+            })}
           </div>
         </div>
 

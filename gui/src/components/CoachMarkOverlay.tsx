@@ -25,25 +25,30 @@ export function CoachMarkOverlay(props: CoachMarkOverlayProps) {
       aria-label="Interactive Sandbox Tutorial Guide"
       data-testid="coach-mark-bar"
     >
-      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
         {props.completed ? (
-          <CheckCircle2 size={18} color="var(--stream-pass)" aria-hidden="true" />
+          <CheckCircle2 size={20} color="var(--stream-pass)" aria-hidden="true" />
         ) : (
-          <GraduationCap size={18} color="var(--stream-info)" aria-hidden="true" />
+          <GraduationCap size={20} color="var(--stream-info)" aria-hidden="true" />
         )}
         <div>
-          <div style={{ fontWeight: 600 }}>
+          <div className="stepper-dots" data-testid="coach-stepper-dots" aria-label={`Step ${props.stepIndex + 1} of ${steps.length}`}>
+            {steps.map((s, i) => (
+              <span
+                key={s.step}
+                className={`stepper-dot ${props.completed || i < props.stepIndex ? "done" : i === props.stepIndex ? "current" : ""}`}
+              />
+            ))}
+          </div>
+          <div style={{ fontWeight: 650, fontSize: 13.5 }}>
             {props.completed ? (
               <span data-testid="tutorial-completed-banner">
                 {tr(props.locale, "tutorialComplete")}: {props.tutorial.title}
               </span>
             ) : (
-              <>
-                <span className="mono-num" style={{ marginRight: 8, color: "var(--stream-info)" }}>
-                  Step {props.stepIndex + 1}/{steps.length}
-                </span>
-                <span data-testid="coach-step-title">{cur?.title}</span>
-              </>
+              <span data-testid="coach-step-title">
+                {props.stepIndex + 1}. {cur?.title}
+              </span>
             )}
           </div>
           {!props.completed && cur && (
@@ -54,12 +59,12 @@ export function CoachMarkOverlay(props: CoachMarkOverlayProps) {
         </div>
       </div>
 
-      <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
         {!props.completed && (
           <>
             <button
               type="button"
-              className="btn"
+              className="btn btn-ghost"
               data-testid="coach-prev-btn"
               disabled={props.stepIndex <= 0}
               onClick={props.onPrev}
@@ -89,7 +94,7 @@ export function CoachMarkOverlay(props: CoachMarkOverlayProps) {
         )}
         <button
           type="button"
-          className="btn"
+          className="icon-btn"
           data-testid="coach-close-btn"
           aria-label="Dismiss tutorial guide"
           onClick={props.onDismiss}

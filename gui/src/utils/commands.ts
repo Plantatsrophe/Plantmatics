@@ -1,0 +1,47 @@
+import type { PaletteCommand } from "../components/CommandPalette";
+import type { SandboxVoucher, SettingsTabId, WorkspaceId } from "../types/plantmatics";
+
+interface CommandBuilderArgs {
+  setWorkspace: (ws: WorkspaceId) => void;
+  openSettingsAt: (tab: SettingsTabId) => void;
+  openDownloads: () => void;
+  startTutorial: (id: string) => Promise<void>;
+}
+
+export function applyLocalVoucherMutation(
+  vouchers: SandboxVoucher[],
+  catalogNumber: string,
+  actionType: string,
+  newValue: unknown,
+): SandboxVoucher[] {
+  if (typeof newValue !== "object" || !newValue) return vouchers;
+  if (actionType === "DETERMINATION_REASSIGN") {
+    const nextTaxon = String((newValue as { species_standardized?: string }).species_standardized || "");
+    if (!nextTaxon) return vouchers;
+    return vouchers.map((v) =>
+      v.catalogNumber === catalogNumber ? { ...v, species_standardized: nextTaxon, triage_status: "Curator_Reassigned" } : v,
+    );
+  }
+  if (actionType === "CALIBRATE_SCALE_2CLICK") {
+    const ppm = Number((newValue as { pixels_per_mm?: number }).pixels_per_mm || 0);
+    if (ppm <= 0) return vouchers;
+    return vouchers.map((v) => (v.catalogNumber === catalogNumber ? { ...v, pixels_per_mm: ppm } : v));
+  }
+  return vouchers;
+}
+
+export function buildStudioPaletteCommands(args: CommandBuilderArgs): PaletteCommand[] {
+  return [
+    { id: "ws-welcome", group: "Workspace", label: "Open Welcome Hub", run: () => args.setWorkspace("welcome_hub") },
+    { id: "ws-composer", group: "Workspace", label: "Open Analysis Composer", run: () => args.setWorkspace("composer") },
+    { id: "ws-bench", group: "Workspace", label: "Open Specimen Bench", run: () => args.setWorkspace("specimen_bench_3col") },
+    { id: "ws-triage", group: "Workspace", label: "Open Triage & Maps", run: () => args.setWorkspace("triage_maps") },
+    { id: "ws-pub", group: "Workspace", label: "Open Publication & Reader", run: () => args.setWorkspace("publication_studio") },
+    { id: "ws-sidecar", group: "Workspace", label: "Open Sidecar Studio", run: () => args.setWorkspace("sidecar_studio") },
+    { id: "open-settings", group: "Preferences", label: "Open Settings (Appearance, Authority, Vault, HPC)", run: () => args.openSettingsAt("appearance") },
+    { id: "open-downloads", group: "Activity", label: "Open Downloads & Models Center", run: args.openDownloads },
+    { id: "tut-packera", group: "Tutorial", label: "Launch Packera Real-Voucher Tour (3 Min)", run: () => void args.startTutorial("packera_flatrock") },
+    { id: "tut-quercus", group: "Tutorial", label: "Launch Quercus Real-Voucher Tour (3 Min)", run: () => void args.startTutorial("quercus_syngameon") },
+    { id: "tut-asplenium", group: "Tutorial", label: "Launch Asplenium Real-Voucher Tour (3 Min)", run: () => void args.startTutorial("asplenium_polyploid") },
+  ];
+}

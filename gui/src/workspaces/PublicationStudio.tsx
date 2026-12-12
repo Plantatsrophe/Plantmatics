@@ -176,27 +176,45 @@ export function PublicationStudio(props: PublicationStudioProps) {
 
       {errMsg && <div className="guardrail-banner err" role="alert">{errMsg}</div>}
 
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-        {[
-          ["key", "Dichotomous Key & Formats"],
-          ["specimens", "ICN Specimens Examined (!)"],
-          ["methods", "Methods & BibTeX"],
-          ["iucn", "IUCN Red List & Vault"],
-          ["reader", tr(props.locale, "readerMode")],
-        ].map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            className={`chip ${activeTab === id ? "active" : ""}`}
-            data-testid={`pub-tab-${id}`}
-            onClick={() => setActiveTab(id as typeof activeTab)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
-      <article className="reading-sheet" data-testid="hybrid-reading-sheet" style={{ minHeight: 430 }}>
+      <article className="reading-sheet" data-testid="hybrid-reading-sheet" style={{ minHeight: 450, paddingTop: 18 }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 10,
+            paddingBottom: 14,
+            marginBottom: 18,
+            borderBottom: "1px solid var(--reading-border)",
+          }}
+        >
+          <div className="segmented-control" role="tablist" aria-label="Publication Output Views" style={{ background: "rgba(27,32,37,0.07)", borderColor: "var(--reading-border)" }}>
+            {[
+              ["key", "Dichotomous Key"],
+              ["specimens", "Specimens Examined (!)"],
+              ["methods", "Methods & BibTeX"],
+              ["iucn", "IUCN & Vault"],
+              ["reader", tr(props.locale, "readerMode")],
+            ].map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === id}
+                className={`segmented-btn ${activeTab === id ? "active" : ""}`}
+                data-testid={`pub-tab-${id}`}
+                style={activeTab === id ? { background: "#FFFFFF", color: "#1B2025" } : { color: "var(--reading-muted)" }}
+                onClick={() => setActiveTab(id as typeof activeTab)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <span style={{ fontSize: 11.5, color: "var(--reading-muted)", fontFamily: "var(--font-serif)", fontStyle: "italic" }}>
+            Hybrid Lightbox Archival Paper
+          </span>
+        </div>
         {activeTab === "key" && (
           <div>
             <h2 style={{ marginTop: 0, fontFamily: "var(--font-serif)" }}>

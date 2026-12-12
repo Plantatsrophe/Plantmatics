@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertTriangle, CheckCircle2, Cpu, Download, Package, ShieldCheck, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Cpu, Download, Lock, Package, ShieldCheck, XCircle } from "lucide-react";
 import { apiClient } from "../api/client";
 import { tr } from "../i18n/translations";
 import type {
@@ -84,7 +84,7 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 1380, margin: "0 auto" }}>
-      <div className="grid-2">
+      <div className="grid-golden">
         <section className="panel-card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <h2 className="panel-title">
             <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
@@ -129,6 +129,23 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
                 style={{ height: "100%", objectFit: "contain" }}
               />
             )}
+            <div
+              style={{
+                position: "absolute",
+                bottom: 10,
+                left: "50%",
+                transform: "translateX(-50%)",
+                padding: "4px 10px",
+                borderRadius: 999,
+                fontSize: 11,
+                background: "rgba(16,20,25,0.85)",
+                color: "#E6EDF5",
+                border: "1px solid rgba(255,255,255,0.14)",
+                pointerEvents: "none",
+              }}
+            >
+              Click anywhere on specimen to place an organ training box
+            </div>
             {boxes.map((b, idx) => (
               <div
                 key={idx}
@@ -171,12 +188,18 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
               type="button"
               className="btn"
               data-testid="package-pmplugin-btn"
+              title={!audit?.passed_all_gates ? "Locked until all 4 Trait Validity Gates pass" : "Package signed .pmplugin bundle"}
               disabled={!audit?.passed_all_gates || busy}
               onClick={() => void handlePackagePlugin()}
             >
               <Package size={14} /> Package .pmplugin
             </button>
           </div>
+          {!audit?.passed_all_gates && (
+            <div className="constraint-note" data-testid="pmplugin-lock-note">
+              <Lock size={12} /> Packaging unlocks only after all 4 Trait Validity Gates pass.
+            </div>
+          )}
 
           {auditPct > 0 && (
             <div className="progress-track">
