@@ -53,9 +53,19 @@ isTRUE_vec <- function(x) { !is.na(x) & as.logical(x) }
   }
   if (length(eff_v) == 0L) return(character(0))
   ord <- sort(eff_v, decreasing = TRUE)
-  strong <- ord[ord >= min_d]
-  pick <- if (length(strong) >= 2L) strong else ord
-  names(pick)[seq_len(min(length(pick), max_p))]
+  if (is_low_n) return(names(ord)[seq_len(min(length(ord), 2L))])
+  chosen <- character(0)
+  for (blk_cols in .REC_MORPHO_BLOCKS) {
+    bc <- intersect(blk_cols, names(eff_v))
+    if (length(bc) == 0L) next
+    bs <- sort(eff_v[bc], decreasing = TRUE)
+    bs <- bs[bs >= min_d]
+    if (length(bs) > 0L) chosen <- unique(c(chosen, names(bs)[seq_len(min(length(bs), 2L))]))
+  }
+  rem <- setdiff(names(ord[ord >= min_d]), chosen)
+  pick <- unique(c(chosen, rem))
+  if (length(pick) < 2L) pick <- names(ord)
+  pick[seq_len(min(length(pick), max_p))]
 }
 
 .rec_build_X <- function(df, cols) {
@@ -149,7 +159,7 @@ isTRUE_vec <- function(x) { !is.na(x) & as.logical(x) }
       rival_means[[rn]] <- colMeans(.rec_std_X(Xr, meds, sds))
     }
   }
-  pi1 <- max(0.05, min(0.35, (as.numeric(n1) + 1.0) / (as.numeric(n0 + n1) + 2.0)))
+  pi1 <- max(0.30, min(0.40, (as.numeric(n1) + 1.0) / (as.numeric(n0 + n1) + 2.0)))
   list(
     meds = meds, sds = sds, m0 = m0, m1 = m1, rival_means = rival_means,
     Sigma_inv = Sigma_inv, pi1 = pi1, p = p, n0 = n0, n1 = n1

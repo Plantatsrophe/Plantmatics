@@ -227,7 +227,7 @@ def collect_delimited_taxa_concepts(
             if not cid or not rec_nm:
                 continue
             ancs = set(anc_vhc.get(cid, set()))
-            if not det_df.empty and "catalogNumber" in det_df.columns:
+            if not ancs and not det_df.empty and "catalogNumber" in det_df.columns:
                 tx_c = next((c for c in ("recommended_infraspecific_taxon", "recommended_taxon") if c in det_df.columns), None)
                 if tx_c:
                     hit = det_df[det_df[tx_c].fillna("").astype(str).str.strip().str.lower() == rec_nm.lower()]
@@ -325,6 +325,18 @@ def collect_delimited_taxa_concepts(
     return [concepts[k] for k in sorted(concepts)]
 
 
+def _fill_missing_series(existing: pd.Series, fill_vals: pd.Series) -> pd.Series:
+    """Fill missing/blank cells in `existing` from `fill_vals` without pandas 2.2+ LossySetitemError."""
+    miss = existing.isna() | (existing.astype(str).str.strip().isin({"", "NA", "nan", "None"}))
+    if not bool(miss.any()):
+        return existing
+    if pd.api.types.is_bool_dtype(existing):
+        return existing.where(~miss, fill_vals.map(_to_bool))
+    if pd.api.types.is_numeric_dtype(existing):
+        return existing.astype(float).where(~miss, pd.to_numeric(fill_vals, errors="coerce"))
+    return existing.astype(object).where(~miss, fill_vals.astype(object))
+
+
 def hydrate_master_from_sqlite(df: pd.DataFrame, db_path: Optional[Path]) -> pd.DataFrame:
     """Hydrate true EPA Level IV codes, SGMC lithology, climate/soil, and metadata from SQLite."""
     if df.empty or "catalogNumber" not in df.columns or db_path is None or not Path(db_path).is_file():
@@ -343,11 +355,7 @@ def hydrate_master_from_sqlite(df: pd.DataFrame, db_path: Optional[Path]) -> pd.
                 cats = out["catalogNumber"].astype(str).str.strip()
                 for col in v_sel:
                     mapped = cats.map(v_map[col])
-                    if col not in out.columns:
-                        out[col] = mapped
-                    else:
-                        miss = out[col].isna() | (out[col].astype(str).str.strip().isin({"", "NA", "nan", "None"}))
-                        out.loc[miss, col] = mapped[miss]
+                    out[col] = mapped if col not in out.columns else _fill_missing_series(out[col], mapped)
         if "environmental_cache" in tbls:
             ec_avail = {r[1] for r in con.execute("PRAGMA table_info(environmental_cache);").fetchall()}
             ec_sel = [c for c in _EC_HYDRATE_COLS if c in ec_avail]
@@ -368,11 +376,7 @@ def hydrate_master_from_sqlite(df: pd.DataFrame, db_path: Optional[Path]) -> pd.
                     if by_llk is not None:
                         v_llk = llk_ser.map(by_llk[col])
                         vals = vals.where(vals.notna() & (vals.astype(str).str.strip() != ""), v_llk)
-                    if col not in out.columns:
-                        out[col] = vals
-                    else:
-                        miss = out[col].isna() | (out[col].astype(str).str.strip().isin({"", "NA", "nan", "None"}))
-                        out.loc[miss, col] = vals[miss]
+                    out[col] = vals if col not in out.columns else _fill_missing_series(out[col], vals)
     finally:
         con.close()
     return out
