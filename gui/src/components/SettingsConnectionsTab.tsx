@@ -63,13 +63,20 @@ export function SettingsConnectionsTab(props: SettingsConnectionsTabProps) {
 
   async function removeKey(p: HarvesterPortalDef) {
     const sid = p.credential_service_id || p.portal_id;
-    await apiClient.deleteHarvesterCredential(sid);
-    await reload();
-    props.onToast(`Removed stored credential for ${p.name}.`);
+    try {
+      await apiClient.deleteHarvesterCredential(sid);
+      await reload();
+      props.onToast(`Removed stored credential for ${p.name}.`);
+    } catch (err) {
+      props.onToast(`Failed to remove credential: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
   async function addCustomPortal() {
-    if (!cpName.trim() || !cpUrl.trim()) return;
+    if (!cpName.trim() || !cpUrl.trim()) {
+      props.onToast("Failed to save custom portal: enter both a portal name and base URL.");
+      return;
+    }
     try {
       const res = await apiClient.saveCustomPortal({
         name: cpName.trim(),
@@ -87,9 +94,13 @@ export function SettingsConnectionsTab(props: SettingsConnectionsTabProps) {
   }
 
   async function deleteCustom(pid: string) {
-    const res = await apiClient.deleteCustomPortal(pid);
-    setCustomPortals(res.custom_portals);
-    props.onToast("Removed custom herbarium portal.");
+    try {
+      const res = await apiClient.deleteCustomPortal(pid);
+      setCustomPortals(res.custom_portals);
+      props.onToast("Removed custom herbarium portal.");
+    } catch (err) {
+      props.onToast(`Failed to remove custom portal: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
   return (

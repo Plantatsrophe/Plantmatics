@@ -41,30 +41,43 @@ export function useInstallManager(showToast: (msg: string) => void) {
 
   const startDownloadAsset = useCallback(
     async (asset: { asset_id: string; title?: string; category?: string; total_mb?: number }) => {
-      await apiClient.startDownload(asset);
-      await refreshInstallStatus(false);
-      showToast(`Downloading ${asset.title || asset.asset_id}...`);
+      try {
+        await apiClient.startDownload(asset);
+        await refreshInstallStatus(false);
+        showToast(`Downloading ${asset.title || asset.asset_id}...`);
+      } catch (err) {
+        showToast(`Download failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
     },
     [refreshInstallStatus, showToast],
   );
 
   const pauseDownloadAsset = useCallback(
     async (assetId: string) => {
-      await apiClient.pauseDownload(assetId);
-      await refreshInstallStatus(false);
+      try {
+        await apiClient.pauseDownload(assetId);
+        await refreshInstallStatus(false);
+        showToast(`Paused download for ${assetId}.`);
+      } catch (err) {
+        showToast(`Failed to pause download: ${err instanceof Error ? err.message : String(err)}`);
+      }
     },
-    [refreshInstallStatus],
+    [refreshInstallStatus, showToast],
   );
 
   const startInstallBatch = useCallback(
     async (profile: "full" | "custom" | "core", assetIds?: string[]) => {
-      const next = await apiClient.startInstallBatch({ profile, asset_ids: assetIds });
-      setInstallStatus(next);
-      showToast(
-        profile === "full"
-          ? "Installing all Vision Models and Data Packs..."
-          : `Installing ${profile} package selection...`,
-      );
+      try {
+        const next = await apiClient.startInstallBatch({ profile, asset_ids: assetIds });
+        setInstallStatus(next);
+        showToast(
+          profile === "full"
+            ? "Installing all Vision Models and Data Packs..."
+            : `Installing ${profile} package selection...`,
+        );
+      } catch (err) {
+        showToast(`Install batch failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
     },
     [showToast],
   );
@@ -73,9 +86,14 @@ export function useInstallManager(showToast: (msg: string) => void) {
     if (typeof window !== "undefined") {
       window.localStorage.setItem(WIZARD_DONE_KEY, "1");
     }
-    const next = await apiClient.completeInstallWizard().catch(() => null);
-    if (next) setInstallStatus(next);
-  }, []);
+    try {
+      const next = await apiClient.completeInstallWizard();
+      setInstallStatus(next);
+      showToast("Setup wizard completed.");
+    } catch (err) {
+      showToast(`Failed to save setup completion: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }, [showToast]);
 
   return {
     installStatus,

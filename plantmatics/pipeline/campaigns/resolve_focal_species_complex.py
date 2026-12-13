@@ -276,6 +276,18 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
                     if (rc := _run_one_stage(ws, st_label, rid, cmd, bool(args.force), stage_statuses, base_env or None)) != 0:
                         return rc
             if is_real_subproc:
+                s6_dir_f = parent_out_dir / "06_lineage_diagnosability"
+                s3_dir_f = parent_out_dir / "03_intraspecific_clean"
+                if s6_dir_f.is_dir() and s3_dir_f.is_dir():
+                    try:
+                        from plantmatics.pipeline.campaigns.recruit_and_map_delimited_taxa import run_followup_recruitment_and_mapping
+                        run_followup_recruitment_and_mapping(
+                            source_run_dir=s3_dir_f, out_dir=parent_out_dir / "07_followup_annotation_and_ranges",
+                            parent_dir=parent_out_dir, stage6_dirs=[s6_dir_f], db_path=args.db,
+                            workspace_root=ws, threads=eff_threads, warm_sock=warm_sock, skip_figures=True, sync_tier_b_db=False,
+                        )
+                    except Exception as exc_ff:
+                        print(f"[Focal Follow-Up Recruitment Note] {exc_ff}", file=sys.stderr)
                 from plantmatics.pipeline.campaigns.step07_monograph_wave_scheduler import render_primary_monograph_figures_batch
                 try: render_primary_monograph_figures_batch(ws=ws, parent_dir=parent_out_dir, db_path=args.db, eff_threads=eff_threads, all_stage_figures=bool(getattr(args, "all_stage_figures", False)), warm_sock=warm_sock)
                 except Exception as exc_f: print(f"[Focal Batch Figures Note] {exc_f}", file=sys.stderr)

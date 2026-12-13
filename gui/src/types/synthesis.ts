@@ -166,3 +166,43 @@ export interface ExportPlotDataResponse {
   n_files: number;
   size_bytes: number;
 }
+
+export interface FollowupAnnotationRow {
+  concept_id: string;
+  source_stage: string;
+  formal_or_provisional_name: string;
+  parent_species: string;
+  catalogNumber: string;
+  institutionCode: string;
+  annotation_tier: string;
+  review_reason: string;
+  oof_posterior_prob: string;
+  spatial_gate_status: string;
+  stateProvince: string;
+  county: string;
+}
+
+export interface FollowupIucnRow {
+  concept_id: string;
+  source_stage: string;
+  formal_or_provisional_name: string;
+  parent_species: string;
+  n_seed_anchors: string;
+  n_high_confidence_recruits: string;
+  n_manual_review_recruits: string;
+  pre_eoo_km2: string;
+  post_eoo_km2: string;
+  post_aoo_km2: string;
+  iucn_preliminary_category: string;
+  natureserve_g_rank_est: string;
+  range_map_png: string;
+}
+
+export interface FollowupAnnotationsResponse {
+  available: boolean;
+  followup_dir: string | null;
+  manifest: Record<string, unknown>;
+  annotation_queue: FollowupAnnotationRow[];
+  iucn_summary: FollowupIucnRow[];
+  range_geojson: { type: string; features: Array<Record<string, unknown>> };
+}

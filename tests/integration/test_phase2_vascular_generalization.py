@@ -309,6 +309,56 @@ class TestPhase2VascularGeneralization(unittest.TestCase):
         self.assertEqual([r["determiner_tier"] for r in scored], ["Tier_1_Gold", "Tier_1b_Author_Hypothesis", "Tier_3_Bronze"])
         self.assertAlmostEqual(scored[1]["authority_prior_weight"], 0.75)
 
+        # Period-glued IPNI initials, multi-determiner splitting, affiliation stripping, and Bionomia disambiguation
+        def _mock_ipni_bio(url: str) -> object:
+            if "ipni.org" in url:
+                return {"results": [
+                    {"authors": "(Greenm.) Trock & T.M.Barkley"},
+                    {"authors": "Trock & T.M.Barkley"},
+                    {"authors": "(Wood) W.A.Weber & Á.Löve"},
+                    {"authors": "(Britton) W.A.Weber & Á.Löve"},
+                ]}
+            if "bionomia.net" in url:
+                if "barkley" in url.lower():
+                    return {
+                        "dataFeedElement": [
+                            {"item": {"fullname": "Fred Alexander Barkley", "family": "Barkley", "given": "Fred Alexander", "wikidata": "Q4078297"}},
+                            {"item": {"fullname": "Theodore Mitchell Barkley", "family": "Barkley", "given": "Theodore Mitchell", "wikidata": "Q6145742", "other_names": ["T.M.Barkley"], "has_occurrences": True}},
+                        ]
+                    }
+                if "mahoney" in url.lower():
+                    return [{"fullname": "Kris Mahoney", "family": "Mahoney", "given": "Kris", "orcid": "0000-0001-5312-0223"}]
+            return []
+
+        p_roster = bootstrap_genus_authority_roster(
+            "Packera",
+            corpus_records=[
+                {"identifiedBy": "Trock, Debra - Botanical Research Institute of Texas", "institutionCode": "BRIT", "type_status": "", "species_standardized": "Packera dubia"},
+                {"identifiedBy": "Debra Trock", "institutionCode": "NCU", "type_status": "", "species_standardized": "Packera aurea"},
+                {"identifiedBy": "Debra Trock", "institutionCode": "NY", "type_status": "", "species_standardized": "Packera obovata"},
+                {"identifiedBy": "T.M. Barkley 2002", "institutionCode": "KSC", "type_status": "ISOTYPE", "species_standardized": "Packera dubia"},
+                *[
+                    {"identifiedBy": "Alison Mahoney & Sarah Soderholm", "institutionCode": f"H{i % 2}", "type_status": "", "species_standardized": f"Packera sp{i % 4}"}
+                    for i in range(6)
+                ],
+                {"identifiedBy": "McKenzie Mahoney, Alison", "institutionCode": "NCU", "type_status": "", "species_standardized": "Packera aurea"},
+            ],
+            active_user_name="Brandon Fuller", active_user_orcid="0000-0009-9999-8888",
+            http_get_fn=_mock_ipni_bio, max_workers=2,
+        )
+        p_by_sn = {e["surname"]: e for e in p_roster["entries"]}
+        self.assertEqual(p_by_sn["trock"]["tier"], "Tier_1_Gold")
+        self.assertEqual(p_by_sn["trock"]["display_name"], "Debra Trock")
+        self.assertEqual(p_by_sn["barkley"]["display_name"], "Theodore Mitchell Barkley")
+        self.assertEqual(p_by_sn["barkley"]["orcid"], "Q6145742")
+        self.assertEqual(p_by_sn["weber"]["tier"], "Tier_1_Gold")
+        self.assertEqual(p_by_sn["love"]["tier"], "Tier_1_Gold")
+        self.assertEqual(p_by_sn["mahoney"]["tier"], "Tier_2_Silver")
+        self.assertEqual(p_by_sn["mahoney"]["corpus_determinations"], 7)
+        self.assertIsNone(p_by_sn["mahoney"]["orcid"])
+        self.assertEqual(p_by_sn["soderholm"]["tier"], "Tier_2_Silver")
+        self.assertEqual(p_by_sn["fuller"]["orcid"], "0000-0009-9999-8888")
+
         with tempfile.TemporaryDirectory() as tmp:
             self.assertTrue(export_authority_roster_json(roster, Path(tmp) / "roster.json").is_file())
             self.assertEqual(select_recommended_bait_kits(target_genus="Asplenium")[0]["kit_id"], "GoFlag_451")

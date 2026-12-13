@@ -49,6 +49,8 @@ export function NewStudyModal(props: NewStudyModalProps) {
       setDroppedFiles([]);
       setByoTable(null);
       props.onClose();
+    } catch {
+      // Error popup is shown by parent onCreateStudy handler; keep modal open for correction
     } finally {
       setBusy(false);
     }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiClient } from "../api/client";
+import { registerClientError } from "../utils/errorCatalog";
 import type { AuditHistoryEntry } from "../components/CurationHistoryDrawer";
 import type { StudySummary } from "./useSessionPersistence";
 import type { PipelineProgressState, SandboxVoucher } from "../types/plantmatics";
@@ -43,17 +44,23 @@ export function usePipelineRunner(showToast: (msg: string, undoable?: boolean) =
         label: m.charAt(0).toUpperCase() + m.slice(1),
         status: "pending" as const,
       }));
-      const res = await apiClient.submitJob({
-        study_id: args.studyId || undefined,
-        modalities: args.modalities,
-        focal_taxon: args.activeGenus,
-        geographic_scope: args.geographicScope || "auto",
-        bauplan_id: args.activeBauplanId,
-        evolutionary_mode: args.activeEvoMode,
-        bench_traits_csv: args.benchCsv,
-        custom_overrides: args.overrides,
-        dry_run: dryRun,
-      });
+      let res: { job_id: string; status: string };
+      try {
+        res = await apiClient.submitJob({
+          study_id: args.studyId || undefined,
+          modalities: args.modalities,
+          focal_taxon: args.activeGenus,
+          geographic_scope: args.geographicScope || "auto",
+          bauplan_id: args.activeBauplanId,
+          evolutionary_mode: args.activeEvoMode,
+          bench_traits_csv: args.benchCsv,
+          custom_overrides: args.overrides,
+          dry_run: dryRun,
+        });
+      } catch (err) {
+        showToast(`Failed to launch analysis job: ${err instanceof Error ? err.message : String(err)}`);
+        return;
+      }
       setPipelineProgress({
         active: true,
         jobId: res.job_id,
@@ -96,11 +103,23 @@ export function usePipelineRunner(showToast: (msg: string, undoable?: boolean) =
           args.onCompleted?.();
           ws.close();
         } else if (ev.type === "failed" || ev.type === "cancelled") {
+          const errText = String(ev.detail || ev.error || (ev.type === "cancelled" ? "Analysis cancelled." : "Analysis failed."));
           setPipelineProgress((prev) => ({
             ...prev,
             active: false,
-            stageLabel: String(ev.error || "Analysis stopped"),
+            stageLabel: errText,
           }));
+          if (ev.type === "failed") {
+            const code = String(ev.error_code || "PM-SYS-500");
+            registerClientError({
+              code,
+              reason: String(ev.reason || "Analysis Pipeline Failed"),
+              detail: errText,
+              remediation: ev.remediation ? String(ev.remediation) : undefined,
+              technicalDetails: ev.technical_details ? String(ev.technical_details) : undefined,
+            });
+            showToast(`[${code}] ${errText}`);
+          }
           ws.close();
         }
       });
@@ -114,29 +133,37 @@ export function usePipelineRunner(showToast: (msg: string, undoable?: boolean) =
     if (!jobId) return;
     wsRef.current?.close();
     wsRef.current = null;
-    await apiClient.cancelJob(jobId).catch(() => undefined);
-    setPipelineProgress((prev) => ({
-      ...prev,
-      active: false,
-      stageLabel: "Analysis run cancelled by user.",
-    }));
-    showToast("Cancelled running analysis job.");
+    try {
+      await apiClient.cancelJob(jobId);
+      setPipelineProgress((prev) => ({ ...prev, active: false, stageLabel: "Analysis run cancelled by user." }));
+      showToast("Cancelled running analysis job.");
+    } catch (err) {
+      showToast(`Failed to cancel analysis job: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }, [pipelineProgress.jobId, showToast]);
 
   const pauseActiveJob = useCallback(async () => {
     const jobId = pipelineProgress.jobId;
     if (!jobId) return;
-    await apiClient.pauseJob(jobId).catch(() => undefined);
-    setPipelineProgress((prev) => ({ ...prev, paused: true, stageLabel: "Paused cleanly at checkpoint." }));
-    showToast("Paused analysis job at safe checkpoint.");
+    try {
+      await apiClient.pauseJob(jobId);
+      setPipelineProgress((prev) => ({ ...prev, paused: true, stageLabel: "Paused cleanly at checkpoint." }));
+      showToast("Paused analysis job at safe checkpoint.");
+    } catch (err) {
+      showToast(`Failed to pause analysis job: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }, [pipelineProgress.jobId, showToast]);
 
   const resumeActiveJob = useCallback(async () => {
     const jobId = pipelineProgress.jobId;
     if (!jobId) return;
-    await apiClient.resumeJob(jobId).catch(() => undefined);
-    setPipelineProgress((prev) => ({ ...prev, paused: false, stageLabel: "Resuming analysis stages..." }));
-    showToast("Resumed analysis job.");
+    try {
+      await apiClient.resumeJob(jobId);
+      setPipelineProgress((prev) => ({ ...prev, paused: false, stageLabel: "Resuming analysis stages..." }));
+      showToast("Resumed analysis job.");
+    } catch (err) {
+      showToast(`Failed to resume analysis job: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }, [pipelineProgress.jobId, showToast]);
 
   return { pipelineProgress, launchJob, cancelActiveJob, pauseActiveJob, resumeActiveJob };
@@ -181,18 +208,20 @@ export function useStudioUndoAndProjects(showToast: (msg: string, undoable?: boo
       if (!top) return;
       setUndoStack((prev) => prev.slice(1));
       setVouchers((prev) => prev.map((v) => (v.catalogNumber === top.catalogNumber ? top.prevVoucher : v)));
-      await apiClient
-        .recordCuratorialAction({
+      try {
+        await apiClient.recordCuratorialAction({
           catalogNumber: top.catalogNumber,
           action_type: "DETERMINATION_REASSIGN",
           new_value: { species_standardized: top.prevVoucher.species_standardized },
           curator_name: curatorName,
           curator_orcid: curatorOrcid,
           rationale: `Undo: reverted ${top.actionLabel}`,
-        })
-        .catch(() => undefined);
-      await refreshHistory();
-      showToast(`Reverted ${top.actionLabel} on ${top.catalogNumber}.`);
+        });
+        await refreshHistory();
+        showToast(`Reverted ${top.actionLabel} on ${top.catalogNumber}.`);
+      } catch (err) {
+        showToast(`Failed to persist undo: ${err instanceof Error ? err.message : String(err)}`);
+      }
     },
     [undoStack, refreshHistory, showToast],
   );

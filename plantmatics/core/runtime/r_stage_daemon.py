@@ -48,6 +48,7 @@ STAGE_DISPATCH_MAP: Dict[str, Tuple[str, str, str]] = {
     "step07_lineage_diagnosability.R": ("stage06_diag", "plantmatics/synthesis/discovery/step07_lineage_diagnosability.R", "main_stage06_diagnosability"),
     "step07_orphan_swarm_discovery.R": ("orphan_swarm", "plantmatics/synthesis/discovery/step07_orphan_swarm_discovery.R", "main_orphan_swarm_discovery"),
     "step07_orphan_swarm_figures.R": ("orphan_swarm_figs", "plantmatics/figures/synth_plates/step07_orphan_swarm_figures.R", "main_orphan_swarm_figures"),
+    "step07_delimited_range_maps.R": ("delimited_range_maps", "plantmatics/figures/synth_plates/step07_delimited_range_maps.R", "main_delimited_range_maps"),
     "regenerate_stage_r_figures.R": ("regen_figs", "plantmatics/figures/shared/regenerate_stage_r_figures.R", "main_regen"),
 }
 

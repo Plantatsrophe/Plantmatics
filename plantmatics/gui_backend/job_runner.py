@@ -10,6 +10,7 @@ import traceback
 from typing import Any, Callable, Dict, List, Mapping, Optional, Set
 import uuid
 
+from plantmatics.core.errors import classify_exception_to_error_spec
 from plantmatics.pipeline.dag.engine_dag import CrossPlatformDAGEngine
 
 
@@ -126,12 +127,30 @@ class JobManager:
                         self._jobs[job_id]["finished_at_utc"] = _utc_now()
                 self._emit(job_id, {"type": "completed", "status": "completed", "progress_pct": 100, "result": res})
             except Exception as exc:
-                err_txt = f"{exc}\n{traceback.format_exc(limit=4)}"
+                tb_txt = traceback.format_exc(limit=5)
+                stage_hint = str(job_params.get("modalities") or "")
+                err_env = classify_exception_to_error_spec(exc, stage_hint=stage_hint, technical_details=tb_txt)
+                err_txt = f"{exc}\n{tb_txt}"
                 with self._lock:
                     self._jobs[job_id]["status"] = "failed"
                     self._jobs[job_id]["error"] = str(exc)
+                    self._jobs[job_id]["error_code"] = err_env["error_code"]
+                    self._jobs[job_id]["reason"] = err_env["reason"]
+                    self._jobs[job_id]["remediation"] = err_env["remediation"]
                     self._jobs[job_id]["finished_at_utc"] = _utc_now()
-                self._emit(job_id, {"type": "failed", "status": "failed", "error": err_txt})
+                self._emit(
+                    job_id,
+                    {
+                        "type": "failed",
+                        "status": "failed",
+                        "error": err_txt,
+                        "error_code": err_env["error_code"],
+                        "reason": err_env["reason"],
+                        "detail": err_env["detail"],
+                        "remediation": err_env["remediation"],
+                        "technical_details": tb_txt,
+                    },
+                )
             finally:
                 pause_ev.set()
 

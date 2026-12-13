@@ -54,7 +54,9 @@ export function PortalKeyPromptModal(props: PortalKeyPromptModalProps) {
         props.onSaved(portal.portal_id);
       }
     } catch (err) {
-      setFeedback({ ok: false, msg: err instanceof Error ? err.message : "Could not save credential." });
+      const em = err instanceof Error ? err.message : "Could not save credential.";
+      setFeedback({ ok: false, msg: em });
+      props.onToast(`Failed to save credential: ${em}`);
     } finally {
       setBusy(false);
     }

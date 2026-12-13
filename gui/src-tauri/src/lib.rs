@@ -26,6 +26,16 @@ fn get_backend_config(state: State<'_, BackendState>) -> BackendConfig {
 }
 
 #[tauri::command]
+fn set_window_theme(window: tauri::WebviewWindow, theme: String) -> Result<(), String> {
+    let target = if theme == "light-archival" {
+        Some(tauri::Theme::Light)
+    } else {
+        Some(tauri::Theme::Dark)
+    };
+    window.set_theme(target).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn set_remote_ssh_backend(
     state: State<'_, BackendState>,
     base_url: String,
@@ -210,7 +220,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_backend_config, set_remote_ssh_backend])
+        .invoke_handler(tauri::generate_handler![get_backend_config, set_window_theme, set_remote_ssh_backend])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Destroyed = event {
                 if let Some(state) = window.try_state::<BackendState>() {

@@ -1,8 +1,11 @@
-import { AlertTriangle, CheckCircle2, Compass, Dna, RefreshCw, ShieldCheck, Sparkles } from "lucide-react";
+import { useEffect, useState } from "react";
+import { AlertTriangle, CheckCircle2, Compass, Dna, MapPin, RefreshCw, ShieldCheck, Sparkles } from "lucide-react";
+import { apiClient } from "../api/client";
 import { tr } from "../i18n/translations";
 import type { LocaleCode } from "../types/plantmatics";
 import type {
   EvolutionaryModeSpec,
+  FollowupAnnotationsResponse,
   SynthesisEvaluateResponse,
   SynthesisScenarioPreset,
 } from "../types/synthesis";
@@ -23,6 +26,7 @@ interface NovelTaxaSynthesisTabProps {
   onToggleSingleLocus: (val: boolean) => void;
   onReevaluate: () => void;
   onOpenPlateCustomizer: () => void;
+  onInspectVoucher?: (catalogNumber: string) => void;
 }
 
 function streamBadgeTone(status: string): { bg: string; fg: string; border: string } {
@@ -37,6 +41,17 @@ export function NovelTaxaSynthesisTab(props: NovelTaxaSynthesisTabProps) {
   const loc: LocaleCode = props.locale || "en";
   const man = props.evalResult?.manifest;
   const entities = props.evalResult?.entities || [];
+  const [followup, setFollowup] = useState<FollowupAnnotationsResponse | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    apiClient.getFollowupAnnotations().then((res) => {
+      if (active) setFollowup(res);
+    }).catch(() => {
+      if (active) setFollowup(null);
+    });
+    return () => { active = false; };
+  }, []);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }} data-testid="novel-synthesis-tab">
@@ -231,6 +246,58 @@ export function NovelTaxaSynthesisTab(props: NovelTaxaSynthesisTabProps) {
           );
         })}
       </div>
+
+      {followup?.available && (followup.iucn_summary.length > 0 || followup.annotation_queue.length > 0) && (
+        <section className="panel-card" data-testid="followup-recruitment-panel">
+          <div className="panel-title" style={{ marginBottom: 10 }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <MapPin size={14} color="var(--accent-botanical)" />
+              Post-Delimitation Voucher Recruitment & Range Summary
+            </span>
+            <span className="mono-num muted" style={{ fontSize: 11.5 }}>
+              {followup.iucn_summary.length} taxa • {followup.annotation_queue.length} flagged sheets
+            </span>
+          </div>
+          {followup.iucn_summary.length > 0 && (
+            <div style={{ display: "grid", gap: 8, marginBottom: 12 }}>
+              {followup.iucn_summary.map((ir) => (
+                <div key={ir.concept_id} style={{ padding: "8px 10px", borderRadius: 8, background: "var(--bg-canvas)", border: "1px solid var(--border-subtle)", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8, fontSize: 12 }}>
+                  <div>
+                    <strong className="taxon-serif">{ir.formal_or_provisional_name}</strong>
+                    <span className="muted" style={{ marginLeft: 8 }}>({ir.source_stage})</span>
+                  </div>
+                  <div className="mono-num" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                    <span>Recruits: {ir.n_high_confidence_recruits} hi / {ir.n_manual_review_recruits} rev</span>
+                    <span>EOO: {ir.pre_eoo_km2} -&gt; {ir.post_eoo_km2} km2</span>
+                    <span className="status-badge info">{ir.iucn_preliminary_category} / {ir.natureserve_g_rank_est}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {followup.annotation_queue.length > 0 && (
+            <div style={{ maxHeight: 210, overflowY: "auto", fontSize: 11.5 }}>
+              {followup.annotation_queue.slice(0, 25).map((qr) => (
+                <div key={`${qr.concept_id}-${qr.catalogNumber}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "5px 4px", borderBottom: "1px solid var(--border-subtle)", gap: 8 }}>
+                  <span>
+                    <strong className="mono-num">{qr.catalogNumber}</strong> ({qr.institutionCode || "UNK"}) -&gt; <span className="taxon-serif">{qr.formal_or_provisional_name}</span>
+                  </span>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                    <span className={`status-badge ${qr.annotation_tier === "High_Confidence_Annotation_Reassign" ? "pass" : "warn"}`}>
+                      P={qr.oof_posterior_prob}
+                    </span>
+                    {props.onInspectVoucher && (
+                      <button type="button" className="btn" style={{ padding: "2px 7px", fontSize: 11 }} onClick={() => props.onInspectVoucher?.(qr.catalogNumber)}>
+                        Inspect
+                      </button>
+                    )}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 }

@@ -231,6 +231,8 @@ _STAGE_EXTRA_PRELOADS: Dict[str, tuple[str, ...]] = {
         "plantmatics/synthesis/discovery/step07_lineage_diagnosability.R",
         "plantmatics/synthesis/discovery/step07_novel_entity_consensus.R",
         "plantmatics/synthesis/discovery/step07_orphan_swarm_discovery.R",
+        "plantmatics/synthesis/discovery/step07_followup_voucher_recruitment.R",
+        "plantmatics/figures/synth_plates/step07_delimited_range_maps.R",
     ),
 }
 

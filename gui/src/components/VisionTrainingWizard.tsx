@@ -97,7 +97,9 @@ export function VisionTrainingWizard(props: VisionTrainingWizardProps) {
       setStep(2);
       props.onToast(`Training session initialized for "${snap.trait_schema.trait_name}" (${snap.trait_schema.column_slug}).`);
     } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : String(err));
+      const em = err instanceof Error ? err.message : String(err);
+      setStatusMsg(em);
+      props.onToast(`Training init failed: ${em}`);
     } finally {
       setBusy(false);
     }
@@ -110,6 +112,10 @@ export function VisionTrainingWizard(props: VisionTrainingWizardProps) {
       const snap = await visionTrainingApi.seedStarterBatch(session.session_id);
       setSession(snap);
       props.onToast(`Loaded ${snap.label_balance.n_total} multi-herbarium starter annotations.`);
+    } catch (err) {
+      const em = err instanceof Error ? err.message : String(err);
+      setStatusMsg(em);
+      props.onToast(`Starter seed failed: ${em}`);
     } finally {
       setBusy(false);
     }
@@ -158,6 +164,10 @@ export function VisionTrainingWizard(props: VisionTrainingWizardProps) {
       setSession(snap);
       if (snap.active_learning_queue[0]) setActiveCat(snap.active_learning_queue[0].catalogNumber);
       props.onToast(hardNegKind ? `Tagged ${hardNegKind} hard negative on ${cat}.` : `Saved label for ${cat}.`);
+    } catch (err) {
+      const em = err instanceof Error ? err.message : String(err);
+      setStatusMsg(em);
+      props.onToast(`Failed to save label: ${em}`);
     } finally {
       setBusy(false);
     }
@@ -182,7 +192,9 @@ export function VisionTrainingWizard(props: VisionTrainingWizardProps) {
           : "Training finished; inspect flagged gates and errors below.",
       );
     } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : String(err));
+      const em = err instanceof Error ? err.message : String(err);
+      setStatusMsg(em);
+      props.onToast(`Tier 1 training failed: ${em}`);
     } finally {
       setBusy(false);
     }
@@ -197,21 +209,28 @@ export function VisionTrainingWizard(props: VisionTrainingWizardProps) {
       setStatusMsg(`Tier 2 YOLO/COCO dataset + GPU/SLURM scripts exported to ${String(res.export_dir)}`);
       props.onToast("Exported stratified YOLO/COCO training bundle + SLURM script.");
     } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : String(err));
+      const em = err instanceof Error ? err.message : String(err);
+      setStatusMsg(em);
+      props.onToast(`Tier 2 export failed: ${em}`);
     } finally {
       setBusy(false);
     }
   }
 
   async function handleImportOnnx() {
-    if (!session || !onnxPathInput.trim()) return;
+    if (!session || !onnxPathInput.trim()) {
+      props.onToast("Failed to attach checkpoint: enter a path to an .onnx model file first.");
+      return;
+    }
     setBusy(true);
     try {
       const res = await visionTrainingApi.importOnnx(session.session_id, onnxPathInput.trim());
       setStatusMsg(`Imported verified .onnx checkpoint (${String(res.original_filename)}).`);
       props.onToast("External .onnx checkpoint attached to training session.");
     } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : String(err));
+      const em = err instanceof Error ? err.message : String(err);
+      setStatusMsg(em);
+      props.onToast(`ONNX attach failed: ${em}`);
     } finally {
       setBusy(false);
     }
@@ -230,7 +249,9 @@ export function VisionTrainingWizard(props: VisionTrainingWizardProps) {
       setStatusMsg(`Activated in Study Step 02 & exported signed .pmplugin (${String(res.plugin_id)}).`);
       props.onToast("Custom trait model activated in Study and packaged as signed .pmplugin!");
     } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : String(err));
+      const em = err instanceof Error ? err.message : String(err);
+      setStatusMsg(em);
+      props.onToast(`Plugin activation failed: ${em}`);
     } finally {
       setBusy(false);
     }

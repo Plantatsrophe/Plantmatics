@@ -202,13 +202,47 @@
 }
 
 .select-ctrl,
-.input-ctrl {
+.input-ctrl,
+select {
   padding: 8px 11px;
   border-radius: 9px;
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-canvas);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-control);
   color: var(--text-primary);
   font-size: 13px;
+}
+
+select,
+.select-ctrl {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 30px !important;
+  background-image: var(--select-chevron);
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 12px 12px;
+  cursor: pointer;
+}
+
+select:hover,
+.select-ctrl:hover {
+  background-color: var(--bg-control-hover);
+  border-color: var(--accent-botanical);
+}
+
+select option,
+select optgroup,
+.select-ctrl option,
+.select-ctrl optgroup {
+  background-color: var(--bg-panel);
+  color: var(--text-primary);
+}
+
+.input-ctrl::placeholder,
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-muted);
+  opacity: 0.85;
 }
 
 .workspace-body {
@@ -232,6 +266,7 @@
 
 .panel-card {
   background: var(--bg-panel);
+  color: var(--text-primary);
   border: 1px solid var(--border-subtle);
   border-radius: 14px;
   padding: 18px;
@@ -403,21 +438,4 @@
   grid-template-columns: 200px minmax(0, 1fr);
   gap: 18px;
   min-height: 430px;
-}
-
-.toast-pill {
-  position: fixed;
-  right: 22px;
-  bottom: 20px;
-  z-index: 55;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 10px 15px;
-  border-radius: 12px;
-  background: var(--bg-glass);
-  border: 1px solid var(--border-strong);
-  backdrop-filter: blur(14px);
-  box-shadow: var(--shadow-card);
-  font-size: 12.5px;
 }

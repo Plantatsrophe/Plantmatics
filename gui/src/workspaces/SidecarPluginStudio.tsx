@@ -78,7 +78,9 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
           : "4-Gate Firewall rejected noisy synthetic sidecar.",
       );
     } catch (err) {
-      setPkgMsg(err instanceof Error ? err.message : String(err));
+      const em = err instanceof Error ? err.message : String(err);
+      setPkgMsg(em);
+      props.onToast(`Sidecar 4-gate audit failed: ${em}`);
     } finally {
       setBusy(false);
     }
@@ -103,7 +105,9 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
       setPkgMsg(`Signed .pmplugin bundle ready (${String(res.plugin_id)} • SHA-256 verified)`);
       props.onToast("Signed .pmplugin community bundle created.");
     } catch (err) {
-      setPkgMsg(`Blocked: ${err instanceof Error ? err.message : String(err)}`);
+      const em = err instanceof Error ? err.message : String(err);
+      setPkgMsg(`Blocked: ${em}`);
+      props.onToast(`Plugin packaging blocked: ${em}`);
     } finally {
       setBusy(false);
     }

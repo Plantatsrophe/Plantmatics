@@ -19,6 +19,7 @@ import { SettingsConnectionsTab } from "./SettingsConnectionsTab";
 import { SettingsUpdatesTab } from "./SettingsUpdatesTab";
 import type {
   AppUpdateStatus,
+  AuthorityBootstrapResponse,
   AuthorityRosterEntry,
   BauplanProfile,
   CuratorProfile,
@@ -72,7 +73,11 @@ export function SettingsModal(props: SettingsModalProps) {
   const [bauplanId, setBauplanId] = useState(props.activeBauplanId);
   const [evoMode, setEvoMode] = useState(props.activeEvoMode);
   const [ipniText, setIpniText] = useState("");
+  const [offlineBootstrap, setOfflineBootstrap] = useState(false);
+  const [bootstrapping, setBootstrapping] = useState(false);
+  const [applyingScope, setApplyingScope] = useState(false);
   const [roster, setRoster] = useState<AuthorityRosterEntry[]>([]);
+  const [bootstrapMeta, setBootstrapMeta] = useState<AuthorityBootstrapResponse | null>(null);
   const [analysisTier, setAnalysisTier] = useState<"preset" | "guided" | "expert">("preset");
   const [leakageNotice, setLeakageNotice] = useState("");
 
@@ -86,23 +91,59 @@ export function SettingsModal(props: SettingsModalProps) {
   }, [props.open, props.initialTab, props.activeGenus, props.activeBauplanId, props.activeEvoMode]);
 
   async function runBootstrap() {
-    const counts: Record<string, number> = { [props.curator.curatorName]: 12 };
-    for (const v of props.vouchers || []) {
-      const det = String((v as unknown as Record<string, unknown>).identifiedBy || v.recordedBy || "").trim();
-      if (det && det.toLowerCase() !== "unknown") {
-        counts[det] = (counts[det] || 0) + 1;
+    setBootstrapping(true);
+    try {
+      const counts: Record<string, number> = {};
+      for (const v of props.vouchers || []) {
+        const det = String((v as unknown as Record<string, unknown>).identifiedBy || "").trim();
+        if (det && det.toLowerCase() !== "unknown") {
+          counts[det] = (counts[det] || 0) + 1;
+        }
       }
+      const res = await apiClient.bootstrapAuthority({
+        target_genus: genus.trim() || props.activeGenus,
+        active_investigator: props.curator.curatorName,
+        active_investigator_orcid: props.curator.curatorOrcid,
+        ipni_authors: ipniText.split(",").map((s) => s.trim()).filter(Boolean),
+        determiner_counts: counts,
+        offline: offlineBootstrap,
+        use_db_corpus: true,
+      });
+      setRoster(res.entries);
+      setBootstrapMeta(res);
+      const nGold = res.summary?.n_gold ?? res.entries.filter((e) => e.tier === "Tier_1_Gold").length;
+      const nSilver = res.summary?.n_silver ?? res.entries.filter((e) => e.tier === "Tier_2_Silver").length;
+      props.onToast(`Bootstrapped ${res.entries.length} specialists (${nGold} Gold, ${nSilver} Silver) for ${res.target_genus}.`);
+    } catch (err) {
+      props.onToast(`Authority bootstrap failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setBootstrapping(false);
     }
-    const res = await apiClient.bootstrapAuthority({
-      target_genus: genus.trim() || props.activeGenus,
-      active_investigator: props.curator.curatorName,
-      active_investigator_orcid: props.curator.curatorOrcid,
-      ipni_authors: ipniText.split(",").map((s) => s.trim()).filter(Boolean),
-      determiner_counts: counts,
-      offline: true,
-    });
-    setRoster(res.entries);
-    props.onToast(`Bootstrapped ${res.entries.length} specialist tiers for ${res.target_genus}.`);
+  }
+
+  async function applyScope() {
+    const trimmed = genus.trim();
+    if (!trimmed || !/^[A-Za-z][A-Za-z\s.-]{1,60}$/.test(trimmed)) {
+      props.onToast("[PM-SCOPE-001] Enter a valid Latin genus name (letters only).");
+      return;
+    }
+    setApplyingScope(true);
+    try {
+      const plan = await apiClient.planComposer({
+        target_genus: trimmed,
+        bauplan_id: bauplanId,
+        evolutionary_mode: evoMode,
+        modalities: props.modalities,
+      });
+      props.onChangeProject(trimmed, bauplanId, evoMode);
+      props.onToast(
+        `Applied study scope: ${trimmed} (${plan.resolved_bauplan.display_name}, ${plan.resolved_evolutionary_mode.replace(/_/g, " ")}).`,
+      );
+    } catch (err) {
+      props.onToast(`Failed to apply study scope: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setApplyingScope(false);
+    }
   }
 
   const tabs: Array<{ id: SettingsTabId; label: string; icon: typeof Palette; hasBadge?: boolean }> = [
@@ -241,37 +282,55 @@ export function SettingsModal(props: SettingsModalProps) {
                 </label>
 
                 <div style={{ display: "flex", gap: 8 }}>
-                  <input className="input-ctrl" style={{ flex: 1 }} value={ipniText} onChange={(e) => setIpniText(e.target.value)} placeholder={`Optional IPNI protologue authors for ${genus || "target genus"}`} />
-                  <button type="button" className="btn" data-testid="wizard-bootstrap-btn" onClick={() => void runBootstrap()}>
-                    <ShieldCheck size={14} /> Bootstrap Authorities
+                  <input className="input-ctrl" style={{ flex: 1 }} value={ipniText} onChange={(e) => setIpniText(e.target.value)} placeholder={`Optional extra IPNI authors for ${genus || "target genus"} (live IPNI + DB auto-queried)`} />
+                  <button type="button" className="btn" data-testid="wizard-bootstrap-btn" disabled={bootstrapping} onClick={() => void runBootstrap()}>
+                    <ShieldCheck size={14} /> {bootstrapping ? "Bootstrapping..." : "Bootstrap Authorities"}
                   </button>
                   <button
                     type="button"
                     className="btn btn-primary"
-                    onClick={() => {
-                      props.onChangeProject(genus.trim() || "Packera", bauplanId, evoMode);
-                      props.onToast(`Updated study scope to ${genus}.`);
-                    }}
+                    data-testid="wizard-apply-scope-btn"
+                    disabled={applyingScope}
+                    onClick={() => void applyScope()}
                   >
-                    Apply Scope
+                    {applyingScope ? "Applying..." : "Apply Scope"}
                   </button>
                 </div>
 
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, cursor: "pointer" }} className="muted">
+                  <input type="checkbox" checked={offlineBootstrap} onChange={(e) => setOfflineBootstrap(e.target.checked)} />
+                  <span>Offline only (skip live IPNI &amp; Bionomia lookups; use local SQLite corpus + backbone)</span>
+                </label>
+
+                {bootstrapMeta?.summary && (
+                  <div className="muted" style={{ fontSize: 11.5 }} data-testid="authority-bootstrap-summary">
+                    {bootstrapMeta.summary.n_gold} Gold · {bootstrapMeta.summary.n_silver} Silver · {bootstrapMeta.summary.n_author_hypothesis} Author Hypothesis ·{" "}
+                    {bootstrapMeta.summary.corpus_vouchers_scanned.toLocaleString()} DB vouchers · {bootstrapMeta.summary.ipni_records_found} IPNI records ·{" "}
+                    {bootstrapMeta.summary.bionomia_matched} Bionomia profiles
+                  </div>
+                )}
+
                 {roster.length > 0 && (
-                  <table className="data-table" data-testid="authority-roster-table">
-                    <thead>
-                      <tr><th>Specialist</th><th>Tier</th><th>Weight</th></tr>
-                    </thead>
-                    <tbody>
-                      {roster.map((e) => (
-                        <tr key={e.surname}>
-                          <td>{e.display_name}</td>
-                          <td>{e.tier}</td>
-                          <td className="mono-num">{e.prior_weight.toFixed(2)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  <div style={{ maxHeight: 240, overflowY: "auto", border: "1px solid var(--border-subtle)", borderRadius: 6 }}>
+                    <table className="data-table" data-testid="authority-roster-table">
+                      <thead>
+                        <tr><th>Specialist</th><th>Tier</th><th>Wt</th><th>IPNI</th><th>Dets</th><th>Herbaria</th><th>Source</th></tr>
+                      </thead>
+                      <tbody>
+                        {roster.map((e) => (
+                          <tr key={e.surname}>
+                            <td>{e.display_name}</td>
+                            <td>{e.tier}</td>
+                            <td className="mono-num">{e.prior_weight.toFixed(2)}</td>
+                            <td className="mono-num">{e.ipni_protologue_count}</td>
+                            <td className="mono-num">{e.corpus_determinations}</td>
+                            <td className="mono-num">{e.corpus_herbaria_count ?? 0}</td>
+                            <td className="muted" style={{ fontSize: 11 }}>{e.source_reason.replace(/_/g, " ")}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
               </>
             )}

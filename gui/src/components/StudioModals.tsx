@@ -17,7 +17,8 @@ import { DownloadsCenterModal } from "./DownloadsCenterModal";
 import { InstallWizardModal } from "./InstallWizardModal";
 import { NewStudyModal } from "./NewStudyModal";
 import { SettingsModal } from "./SettingsModal";
-import { ShortcutsModal } from "./ShortcutsModal";
+import { type HelpModalTabId, ShortcutsModal } from "./ShortcutsModal";
+import type { StructuredErrorInfo } from "../utils/errorCatalog";
 
 interface StudioModalsProps {
   open: {
@@ -26,6 +27,7 @@ interface StudioModalsProps {
     newStudy: boolean;
     history: boolean;
     shortcuts: boolean;
+    helpTab?: HelpModalTabId;
     downloads: boolean;
     wizard: boolean;
     palette: boolean;
@@ -35,6 +37,10 @@ interface StudioModalsProps {
   bauplans: BauplanProfile[];
   vouchers?: SandboxVoucher[];
   modalities: string[];
+  activeWorkspace?: string;
+  sessionErrors?: StructuredErrorInfo[];
+  bugPrefillError?: StructuredErrorInfo | null;
+  onClearSessionErrors?: () => void;
   customAlpha: string;
   benchCsv: string;
   updateStatus: AppUpdateStatus | null;
@@ -125,7 +131,22 @@ export function StudioModals(p: StudioModalsProps) {
         onUndoLast={p.onUndoLast}
         onClose={() => p.close("history")}
       />
-      <ShortcutsModal open={p.open.shortcuts} onClose={() => p.close("shortcuts")} />
+      <ShortcutsModal
+        open={p.open.shortcuts}
+        initialTab={p.open.helpTab || "shortcuts"}
+        prefillError={p.bugPrefillError}
+        sessionErrors={p.sessionErrors}
+        studyScope={{
+          "Active Genus": session.activeGenus,
+          "Bauplan Profile": session.activeBauplanId,
+          "Evolutionary Mode": session.activeEvoMode,
+          "Workspace": p.activeWorkspace || "studio",
+          "Active Modalities": p.modalities.join(", "),
+        }}
+        onClearSessionErrors={p.onClearSessionErrors}
+        onToast={p.onToast}
+        onClose={() => p.close("shortcuts")}
+      />
       <DownloadsCenterModal
         open={p.open.downloads}
         assets={p.downloads}

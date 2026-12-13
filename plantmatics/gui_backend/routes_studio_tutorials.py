@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+import sqlite3
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from plantmatics.core.db.store.db import get_db_connection, upsert_vouchers_records
-from plantmatics.harvest.authority.step01_authority_bootstrap import bootstrap_genus_authority_roster
+from plantmatics.harvest.authority.step01_authority_bootstrap import (
+    _http_get_json,
+    bootstrap_genus_authority_roster,
+)
 from plantmatics.gui_backend.install_manager import (
     get_install_status,
     get_regional_packs,
@@ -62,7 +66,8 @@ class AuthorityBootstrapRequest(BaseModel):
     active_investigator_orcid: Optional[str] = None
     determiner_counts: Dict[str, int] = Field(default_factory=dict)
     ipni_authors: List[str] = Field(default_factory=list)
-    offline: bool = True
+    offline: bool = False
+    use_db_corpus: bool = True
 
 
 class DownloadStartRequest(BaseModel):
@@ -226,27 +231,89 @@ def api_inspect_pmplugin(body: PmpluginInspectRequest) -> Dict[str, Any]:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+def _load_db_authority_corpus(db_path: Path, target_genus: str) -> Tuple[List[Dict[str, Any]], List[str]]:
+    """Read real `vouchers` determinations and local backbone authorship rows for `target_genus`."""
+    genus = str(target_genus or "").strip()
+    if not genus or not db_path.is_file():
+        return [], []
+    uri = f"file:{db_path.resolve()}?mode=ro"
+    conn = sqlite3.connect(uri, uri=True, timeout=5.0)
+    conn.row_factory = sqlite3.Row
+    try:
+        tables = {
+            r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+        }
+        v_rows: List[Dict[str, Any]] = []
+        if "vouchers" in tables:
+            like_pat = f"{genus}%"
+            cur = conn.execute(
+                "SELECT identifiedBy, institutionCode, type_status, species_standardized, scientificName "
+                "FROM vouchers "
+                "WHERE (species_standardized LIKE ? OR scientificName LIKE ?) "
+                "  AND identifiedBy IS NOT NULL AND TRIM(identifiedBy) != ''",
+                (like_pat, like_pat),
+            )
+            v_rows = [dict(r) for r in cur.fetchall()]
+        proto_authors: List[str] = []
+        if "taxon_backbone_profiles" in tables:
+            cur_bp = conn.execute(
+                "SELECT accepted_authorship FROM taxon_backbone_profiles "
+                "WHERE LOWER(TRIM(COALESCE(target_genus, ''))) = LOWER(?) "
+                "  AND accepted_authorship IS NOT NULL AND TRIM(accepted_authorship) != ''",
+                (genus,),
+            )
+            proto_authors = [str(r[0]).strip() for r in cur_bp.fetchall() if str(r[0] or "").strip()]
+        return v_rows, proto_authors
+    finally:
+        conn.close()
+
+
 @router.post("/authority/bootstrap")
-def api_authority_bootstrap(body: AuthorityBootstrapRequest) -> Dict[str, Any]:
-    corpus_rows: List[Dict[str, Any]] = []
-    for name, cnt in body.determiner_counts.items():
-        n_rep = max(1, min(int(cnt), 40))
-        for idx in range(n_rep):
-            corpus_rows.append({
-                "identifiedBy": name,
-                "institutionCode": "NCU" if idx % 2 == 0 else "NY",
-                "type_status": "isotype" if (idx < 2 and n_rep >= 10) else "",
-            })
+def api_authority_bootstrap(body: AuthorityBootstrapRequest, request: Request) -> Dict[str, Any]:
+    db_p = Path(request.app.state.db_path)
+    db_rows, db_proto_authors = (
+        _load_db_authority_corpus(db_p, body.target_genus) if body.use_db_corpus else ([], [])
+    )
+
+    corpus_rows: List[Dict[str, Any]] = list(db_rows)
+    if not corpus_rows and body.determiner_counts:
+        for name, cnt in body.determiner_counts.items():
+            n_rep = max(1, min(int(cnt), 40))
+            for idx in range(n_rep):
+                corpus_rows.append({
+                    "identifiedBy": name,
+                    "institutionCode": "NCU" if idx % 2 == 0 else "NY",
+                    "type_status": "",
+                })
+
+    manual_ipni = [str(a).strip() for a in body.ipni_authors if str(a).strip()]
 
     def _offline_http(url: str) -> Any:
         if "ipni.org" in url:
-            return {"results": [{"authors": a} for a in body.ipni_authors for _ in range(2)]}
+            return {"results": [{"authors": a} for a in manual_ipni for _ in range(2)]}
         return []
 
-    return bootstrap_genus_authority_roster(
+    def _live_with_manual_ipni(url: str) -> Any:
+        live = _http_get_json(url)
+        if "ipni.org" in url:
+            base = list(live.get("results") or []) if isinstance(live, dict) else []
+            base.extend({"authors": a} for a in manual_ipni for _ in range(2))
+            return {"results": base}
+        return live
+
+    http_fn = _offline_http if body.offline else (_live_with_manual_ipni if manual_ipni else None)
+    roster = bootstrap_genus_authority_roster(
         body.target_genus,
         corpus_records=corpus_rows,
+        local_protologue_authors=db_proto_authors,
         active_user_name=body.active_investigator or None,
         active_user_orcid=body.active_investigator_orcid,
-        http_get_fn=_offline_http if body.offline else None,
+        http_get_fn=http_fn,
     )
+    roster["source_info"] = {
+        "db_vouchers_loaded": len(db_rows),
+        "db_backbone_authors": len(db_proto_authors),
+        "offline": bool(body.offline),
+        "used_fallback_counts": bool(not db_rows and body.determiner_counts),
+    }
+    return roster

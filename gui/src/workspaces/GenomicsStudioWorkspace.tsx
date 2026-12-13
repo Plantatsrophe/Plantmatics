@@ -121,6 +121,8 @@ export function GenomicsStudioWorkspace(props: GenomicsStudioWorkspaceProps) {
       });
       syncSession(res);
       props.onToast(`Updated compartment to ${compartment}.`);
+    } catch (err) {
+      props.onToast(`Failed to update compartment: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusy(false);
     }
@@ -135,6 +137,8 @@ export function GenomicsStudioWorkspace(props: GenomicsStudioWorkspaceProps) {
       });
       syncSession(res);
       props.onToast(`Updated Sample Map (${res.profile.n_samples} active samples, ${res.plan.n_applicable} applicable analyses).`);
+    } catch (err) {
+      props.onToast(`Failed to update Sample Map: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusy(false);
     }
@@ -147,6 +151,8 @@ export function GenomicsStudioWorkspace(props: GenomicsStudioWorkspaceProps) {
       const res = await apiClient.saveGenomicsPlan({ preset_id: presetId });
       syncSession({ ...session, plan: res.plan, plan_path: res.plan_path });
       props.onToast(`Applied ${presetId.replace("_", " ")} preset (${res.plan.n_selected} analyses).`);
+    } catch (err) {
+      props.onToast(`Failed to apply genomics preset: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusy(false);
     }
@@ -162,6 +168,9 @@ export function GenomicsStudioWorkspace(props: GenomicsStudioWorkspaceProps) {
         param_overrides: params,
       });
       syncSession({ ...session, plan: res.plan, plan_path: res.plan_path });
+      props.onToast(`Saved genomics analysis plan (${res.plan.n_selected} analyses).`);
+    } catch (err) {
+      props.onToast(`Failed to save genomics analysis plan: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusy(false);
     }

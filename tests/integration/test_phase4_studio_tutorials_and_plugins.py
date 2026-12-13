@@ -181,6 +181,70 @@ class TestPhase4StudioTutorialsAndPlugins(unittest.TestCase):
             self.assertEqual(by_sn["fuller"]["tier"], "Tier_1b_Author_Hypothesis")
             self.assertEqual(by_sn["fuller"]["prior_weight"], 0.75)
 
+            # Real SQLite voucher corpus + local backbone authorship ingestion in /api/v2/authority/bootstrap
+            from plantmatics.core.db.store.db import get_db_connection, upsert_vouchers_records
+
+            conn = get_db_connection(db_p)
+            try:
+                herbs = ["NCU", "NY", "GH", "US", "DUKE"]
+                sps = [f"Packera sp{i}" for i in range(6)]
+                seeded = [
+                    {
+                        "catalogNumber": f"UTT_{i:03d}",
+                        "institutionCode": herbs[i % len(herbs)],
+                        "scientificName": sps[i % len(sps)],
+                        "species_raw": sps[i % len(sps)],
+                        "species_standardized": sps[i % len(sps)],
+                        "identifiedBy": "L. J. Uttal",
+                        "recordedBy": "Collector X",
+                        "is_primary_duplicate": 1,
+                        "duplicate_count": 1,
+                    }
+                    for i in range(55)
+                ]
+                seeded.append({
+                    "catalogNumber": "FLR_001",
+                    "institutionCode": "NCU",
+                    "scientificName": "Packera dubia",
+                    "species_raw": "Packera dubia",
+                    "species_standardized": "Packera dubia",
+                    "identifiedBy": "Fuller, J. Brandon",
+                    "recordedBy": "Fuller",
+                    "is_primary_duplicate": 1,
+                    "duplicate_count": 1,
+                })
+                upsert_vouchers_records(conn, seeded)
+                conn.execute(
+                    "INSERT OR REPLACE INTO taxon_backbone_profiles(species_standardized, target_genus, accepted_authorship) "
+                    "VALUES ('Packera dubia', 'Packera', '(Spreng.) Trock & Mabb.'), "
+                    "('Packera aurea', 'Packera', '(L.) Á.Löve & D.Löve'), "
+                    "('Packera anonyma', 'Packera', '(Alph.Wood) W.A.Weber & Á.Löve'), "
+                    "('Packera obovata', 'Packera', '(Muhl. ex Willd.) W.A.Weber & Á.Löve')"
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+            resp_db = client.post(
+                "/api/v2/authority/bootstrap",
+                json={
+                    "target_genus": "Packera",
+                    "active_investigator": "Brandon Fuller",
+                    "active_investigator_orcid": "0000-0002-1234-5678",
+                    "offline": True,
+                    "use_db_corpus": True,
+                },
+            )
+            self.assertEqual(resp_db.status_code, 200, resp_db.text)
+            payload_db = resp_db.json()
+            self.assertEqual(payload_db["source_info"]["db_vouchers_loaded"], 56)
+            db_by_sn = {e["surname"]: e for e in payload_db["entries"]}
+            self.assertEqual(db_by_sn["uttal"]["tier"], "Tier_1_Gold")
+            self.assertEqual(db_by_sn["uttal"]["corpus_herbaria_count"], 5)
+            self.assertEqual(db_by_sn["weber"]["tier"], "Tier_1_Gold")
+            self.assertEqual(db_by_sn["love"]["tier"], "Tier_1_Gold")
+            self.assertEqual(db_by_sn["fuller"]["tier"], "Tier_1b_Author_Hypothesis")
+
         gui_root = PROJECT_ROOT / "gui"
         src_files = [
             *(gui_root / "src").rglob("*.ts"),
@@ -196,6 +260,122 @@ class TestPhase4StudioTutorialsAndPlugins(unittest.TestCase):
             if len(p.read_text(encoding="utf-8").splitlines()) >= 500
         ]
         self.assertEqual(oversized, [], f"GUI source files must stay < 500 lines: {oversized}")
+
+    def test_error_code_catalog_middleware_cli_and_redacted_bug_report_bundle(self) -> None:
+        from plantmatics.core.errors import format_cli_error_banner, render_error_codes_markdown
+        from plantmatics.gui_backend.job_runner import JobManager
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            db_p = tmp_p / "plantmatics.sqlite"
+            open_cloned_test_db(db_p)
+
+            # 401 Bearer middleware stamps PM-AUTH-401 while preserving detail
+            auth_client = TestClient(create_plantmatics_app(workspace_root=tmp_p, db_path=db_p, api_token="top-secret"))
+            r401 = auth_client.get("/api/v2/projects")
+            self.assertEqual(r401.status_code, 401)
+            self.assertEqual(r401.json()["error_code"], "PM-AUTH-401")
+            self.assertIn("Unauthorized", r401.json()["detail"])
+
+            client = TestClient(create_plantmatics_app(workspace_root=tmp_p, db_path=db_p))
+            cat = client.get("/api/v2/errors/catalog")
+            self.assertEqual(cat.status_code, 200, cat.text)
+            cat_json = cat.json()
+            self.assertEqual(len(cat_json["domains"]), 12)
+            codes = [c["code"] for c in cat_json["codes"]]
+            self.assertEqual(len(codes), len(set(codes)))
+            self.assertIn("PM-SCOPE-001", codes)
+            self.assertIn("PM-GUARD-201", codes)
+
+            # 422 Anti-leakage guardrail -> PM-GUARD-201
+            r_guard = client.post(
+                "/api/v2/composer/plan",
+                json={"target_genus": "Packera", "custom_overrides": {"disable_oof_cv": True}},
+            )
+            self.assertEqual(r_guard.status_code, 422)
+            self.assertEqual(r_guard.json()["error_code"], "PM-GUARD-201")
+            self.assertTrue(r_guard.json()["remediation"])
+
+            # 422 PDF policy block -> PM-GUARD-202
+            r_pdf = client.post(
+                "/api/v2/figures/render-adaptive",
+                json={"manifest": {}, "figure_plan": {}, "format": "pdf"},
+            )
+            self.assertEqual(r_pdf.status_code, 422)
+            self.assertEqual(r_pdf.json()["error_code"], "PM-GUARD-202")
+
+            # 404 missing job -> PM-SYS-404
+            r404 = client.get("/api/v2/jobs/missing_job_id")
+            self.assertEqual(r404.status_code, 404)
+            self.assertEqual(r404.json()["error_code"], "PM-SYS-404")
+
+            # 422 malformed schema -> PM-SYS-002
+            r_val = client.post("/api/v2/authority/bootstrap", json={})
+            self.assertEqual(r_val.status_code, 422)
+            self.assertEqual(r_val.json()["error_code"], "PM-SYS-002")
+
+            # CLI error banner formatting & JobManager failure classification
+            cli_msg = format_cli_error_banner(RuntimeError("sqlite3 database is locked"), subcommand="synthesis")
+            self.assertIn("[PM-SYS-502]", cli_msg)
+            self.assertIn("Fix:", cli_msg)
+
+            jm = JobManager(tmp_p, db_path=db_p, executor_fn=lambda _p, _e: (_ for _ in ()).throw(RuntimeError("Rscript failed")))
+            rec = jm.submit_job({"modalities": ["genomics"], "focal_taxon": "Packera"})
+            import time
+            for _ in range(50):
+                cur = jm.get_job(rec["job_id"])
+                if cur and cur["status"] == "failed":
+                    break
+                time.sleep(0.02)
+            done_job = jm.get_job(rec["job_id"])
+            assert done_job is not None
+            self.assertEqual(done_job["error_code"], "PM-GENO-501")
+
+            # Redacted bug report preview + diagnostic .zip + GitHub URL allowlist
+            dirty_payload = {
+                "title": "Crash at /home/alice/Plantmatics/data",
+                "summary": "Failed with Bearer my_secret_token_999 and api_key=ghp_1234567890abcdef1234 at 35.1234, -80.5678",
+                "steps_to_reproduce": "1. Open /home/alice/secret_vault",
+                "selected_error": {
+                    "code": "PM-SCOPE-001",
+                    "reason": "Invalid Taxonomic Scope",
+                    "detail": "Token leaked password=supersecretpass",
+                    "remediation": "Use letters only.",
+                    "technicalDetails": "POST /api/v2/composer/plan (HTTP 422)",
+                    "timestampIso": "2026-12-13T16:00:00Z",
+                },
+                "study_scope": {"Active Genus": "Packera", "vaultPassphrase": "my-iucn-passphrase", "decimalLatitude": 35.1234},
+            }
+            prev = client.post("/api/v2/diagnostics/bug-report/preview", json=dirty_payload)
+            self.assertEqual(prev.status_code, 200, prev.text)
+            prev_md = prev.json()["markdown"]
+            for secret in ("my_secret_token_999", "ghp_1234567890abcdef1234", "supersecretpass", "my-iucn-passphrase", "35.1234", "/home/alice"):
+                self.assertNotIn(secret, prev_md)
+            self.assertIn("[REDACTED_SECRET]", prev_md)
+            self.assertIn("[REDACTED_COORDINATES]", prev_md)
+            self.assertIn("~", prev_md)
+            self.assertTrue(prev.json()["github_issue_url"].startswith("https://github.com/Plantatsrophe/Plantmatics/issues/new?"))
+
+            z_resp = client.post("/api/v2/diagnostics/bug-report/export-zip", json=dirty_payload)
+            self.assertEqual(z_resp.status_code, 200, z_resp.text)
+            zp = Path(z_resp.json()["zip_path"])
+            self.assertTrue(zp.is_file())
+            with zipfile.ZipFile(zp, "r") as zf:
+                names = set(zf.namelist())
+                self.assertEqual(names, {"bug_report.md", "environment_redacted.json", "session_errors_redacted.json", "redaction_manifest.json"})
+                all_txt = "\n".join(zf.read(n).decode("utf-8") for n in names)
+                for secret in ("my_secret_token_999", "ghp_1234567890abcdef1234", "supersecretpass", "my-iucn-passphrase", "35.1234", "/home/alice"):
+                    self.assertNotIn(secret, all_txt)
+
+            # Reject non-GitHub issue URLs with 403 + PM-AUTH-403
+            r_bad_url = client.post("/api/v2/diagnostics/bug-report/open-github", json={"github_issue_url": "https://evil.example.com/phish"})
+            self.assertEqual(r_bad_url.status_code, 403)
+            self.assertEqual(r_bad_url.json()["error_code"], "PM-AUTH-403")
+
+        # docs/ERROR_CODES.md stays bit-exact with single-source Python catalog
+        doc_p = PROJECT_ROOT / "docs" / "ERROR_CODES.md"
+        self.assertTrue(doc_p.is_file())
+        self.assertEqual(doc_p.read_text(encoding="utf-8"), render_error_codes_markdown())
 
 
 if __name__ == "__main__":

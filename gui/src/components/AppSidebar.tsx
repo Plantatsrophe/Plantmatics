@@ -26,6 +26,7 @@ interface AppSidebarProps {
   activeBauplan: string;
   activeStudyName?: string;
   misidCount: number;
+  sessionErrorCount?: number;
   downloads: DownloadAsset[];
   collapsed: boolean;
   onToggleCollapse: () => void;
@@ -186,12 +187,17 @@ export function AppSidebar(props: AppSidebarProps) {
           type="button"
           className="sidebar-item"
           data-testid="sidebar-shortcuts-btn"
-          title="Keyboard Shortcuts (?)"
+          title="Help, Error Codes & Bug Report (?)"
           onClick={props.onOpenShortcuts}
         >
           <Keyboard size={16} aria-hidden="true" />
-          {!props.collapsed && <span>Shortcuts</span>}
-          {!props.collapsed && <span className="kbd-pill" style={{ marginLeft: "auto" }}>?</span>}
+          {!props.collapsed && <span>Help &amp; Bugs</span>}
+          {!props.collapsed && (props.sessionErrorCount || 0) > 0 && (
+            <span className="attention-badge mono-num" title={`${props.sessionErrorCount} session error(s)`}>
+              {props.sessionErrorCount}
+            </span>
+          )}
+          {!props.collapsed && !(props.sessionErrorCount || 0) && <span className="kbd-pill" style={{ marginLeft: "auto" }}>?</span>}
         </button>
 
         <button

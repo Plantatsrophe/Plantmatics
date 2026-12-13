@@ -283,6 +283,25 @@ def execute_phase_c_discovery_and_novel(
                 statuses[nov_rid] = f"warn_{type(exc_nt).__name__}"
         else:
             statuses[nov_rid] = "skipped_checkpoint"
+
+    # Phase C3: Follow-up voucher recruitment, key purification, & 300-DPI range mapping
+    fup_dir = parent_dir / "09_followup_annotation_and_ranges"
+    fup_rid = f"{parent_run_id}/09_followup_annotation_and_ranges"
+    phase_c_ids["stage_9_followup_annotation_and_ranges"] = fup_rid
+    if bool(getattr(args, "force", False)) or not (fup_dir / "followup_recruitment_manifest.json").is_file():
+        try:
+            from plantmatics.pipeline.campaigns.recruit_and_map_delimited_taxa import run_followup_recruitment_and_mapping
+            nov_eff = parent_dir / "08_novel_taxa_evaluation"
+            run_followup_recruitment_and_mapping(
+                source_run_dir=g2_dir, out_dir=fup_dir, parent_dir=parent_dir,
+                novel_dir=(nov_eff if nov_eff.is_dir() else None), db_path=ro_db_file,
+                workspace_root=ws, threads=eff_threads, warm_sock=warm_sock, sync_tier_b_db=False,
+            )
+            statuses[fup_rid] = "completed"
+        except Exception as exc_fup:
+            statuses[fup_rid] = f"warn_{type(exc_fup).__name__}"
+    else:
+        statuses[fup_rid] = "skipped_checkpoint"
     return phase_c_ids
 
 
@@ -386,21 +405,25 @@ def collect_stage6b_varieties_and_complexes(
         adf = pd.read_csv(aud_p, low_memory=False)
         if adf.empty:
             continue
-        led_p = aud_p.parent / "curatorial_determination_ledger.csv"
+        led_p = aud_p.parent / "curatorial_infraspecific_determinations.csv"
+        if not led_p.is_file() or led_p.stat().st_size <= 4:
+            led_p = aud_p.parent / "curatorial_determination_ledger.csv"
         ldf = pd.read_csv(led_p, low_memory=False) if (led_p.is_file() and led_p.stat().st_size > 4) else pd.DataFrame()
         par_guess = aud_p.parents[3].name.replace("_", " ")
         for rec in adf.to_dict(orient="records"):
-            h_tx = str(rec.get("historical_taxon") or rec.get("infraspecific_taxon") or "").strip()
-            verd = str(rec.get("audit_verdict") or rec.get("resurrection_verdict") or rec.get("status") or "").strip()
+            h_tx = str(rec.get("recommended_packera_var_name") or rec.get("canonical_concept") or rec.get("historical_taxon") or rec.get("infraspecific_taxon") or "").strip()
+            verd = str(rec.get("taxonomic_verdict") or rec.get("audit_verdict") or rec.get("resurrection_verdict") or rec.get("status") or "").strip()
             p_sp = str(rec.get("parent_species") or rec.get("focal_taxon") or par_guess).strip()
             vl = verd.lower()
-            if not h_tx or any(b in vl for b in ("synonym", "reject", "unsupported", "lump", "artifact", "insufficient")):
+            mrg_v = str(rec.get("merged_into_priority_concept") or "").strip()
+            has_mrg = bool(mrg_v) and mrg_v.lower() not in {"nan", "na", "none", "null"}
+            if not h_tx or has_mrg or any(b in vl for b in ("synonym", "reject", "unsupported", "lump", "artifact", "insufficient", "data_deficient")):
                 continue
-            if not any(g in vl for g in ("confirm", "retain", "resurrect", "support", "valid", "accept", "distinct")):
+            if not any(g in vl for g in ("confirm", "retain", "resurrect", "elevate", "recognize", "support", "valid", "accept", "distinct")):
                 continue
             matched_cats: List[str] = []
             if not ldf.empty and "catalogNumber" in ldf.columns:
-                tx_col = next((c for c in ("recommended_taxon", "assigned_historical_taxon", "historical_taxon") if c in ldf.columns), None)
+                tx_col = next((c for c in ("recommended_infraspecific_taxon", "recommended_taxon", "assigned_historical_taxon", "historical_taxon") if c in ldf.columns), None)
                 if tx_col:
                     sub = ldf[ldf[tx_col].fillna("").astype(str).str.strip().str.lower() == h_tx.lower()]
                     matched_cats = [str(c).strip() for c in sub["catalogNumber"].dropna().tolist() if str(c).strip()]

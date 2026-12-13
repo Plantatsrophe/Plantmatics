@@ -453,6 +453,7 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
           onToggleSingleLocus={synth.setSingleLocusOnly}
           onReevaluate={() => void synth.runEvaluate()}
           onOpenPlateCustomizer={() => setViewTab("plate300")}
+          onInspectVoucher={props.onInspectVoucher}
         />
       ) : (
         <AdaptivePlateCustomizerTab

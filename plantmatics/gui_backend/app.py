@@ -10,20 +10,24 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Dict, List, Optional
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from plantmatics.core.config.bauplan_registry import list_bauplan_profiles, resolve_bauplan_profile
 from plantmatics.core.config.config import PROJECT_ROOT
 from plantmatics.core.db.store.db import fetch_run_scoped_master_view_rows, get_db_connection
 from plantmatics.core.config.version import PLANTMATICS_VERSION
+from plantmatics.core.errors import PlantmaticsError, classify_exception_to_error_spec
 from plantmatics.core.runtime.warm_r_app_pool import AppWarmRManager
 from plantmatics.gui_backend.job_runner import JobManager
 from plantmatics.gui_backend.routes_compute import router as compute_router
 from plantmatics.gui_backend.routes_curation_export import router as curation_export_router
+from plantmatics.gui_backend.routes_diagnostics import router as diagnostics_router
 from plantmatics.gui_backend.routes_ecology import router as ecology_router
 from plantmatics.gui_backend.routes_genomics import router as genomics_router
 from plantmatics.gui_backend.routes_harvester import router as harvester_router
@@ -140,8 +144,45 @@ def create_plantmatics_app(
             auth = request.headers.get("authorization", "")
             supplied = auth[7:].strip() if auth.lower().startswith("bearer ") else request.query_params.get("token", "")
             if not hmac.compare_digest(supplied, tok):
-                return JSONResponse(status_code=401, content={"detail": "Unauthorized: invalid or missing Bearer token."})
+                payload = classify_exception_to_error_spec(
+                    PlantmaticsError("PM-AUTH-401", "Unauthorized: invalid or missing Bearer token."),
+                    request_path=request.url.path,
+                )
+                return JSONResponse(status_code=401, content=payload)
         return await call_next(request)
+
+    @app.exception_handler(PlantmaticsError)
+    async def _plantmatics_error_handler(request: Request, exc: PlantmaticsError) -> JSONResponse:
+        payload = classify_exception_to_error_spec(exc, request_path=request.url.path)
+        return JSONResponse(status_code=payload["http_status"], content=payload)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+        detail_str = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
+        payload = classify_exception_to_error_spec(
+            exc,
+            request_path=request.url.path,
+            status_code=exc.status_code,
+            detail_override=detail_str,
+        )
+        return JSONResponse(status_code=exc.status_code, content=payload)
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+        errs = exc.errors()
+        summary = "; ".join(f"{'.'.join(str(x) for x in e.get('loc', ()))}: {e.get('msg', 'invalid')}" for e in errs[:3])
+        payload = classify_exception_to_error_spec(
+            exc,
+            request_path=request.url.path,
+            status_code=422,
+            detail_override=summary or "Malformed request payload.",
+        )
+        return JSONResponse(status_code=422, content=payload)
+
+    @app.exception_handler(Exception)
+    async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+        payload = classify_exception_to_error_spec(exc, request_path=request.url.path, status_code=500)
+        return JSONResponse(status_code=500, content=payload)
 
     @app.get("/api/v2/health")
     def api_health() -> Dict[str, Any]:
@@ -308,6 +349,7 @@ def create_plantmatics_app(
 
     app.include_router(compute_router)
     app.include_router(curation_export_router)
+    app.include_router(diagnostics_router)
     app.include_router(ecology_router)
     app.include_router(genomics_router)
     app.include_router(harvester_router)

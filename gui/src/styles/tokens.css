@@ -1,10 +1,14 @@
 :root,
 [data-theme="dark-hybrid"] {
+  color-scheme: dark;
   --bg-canvas: #121519;
   --bg-sidebar: #0F1216;
   --bg-lightbox: #0B0D10;
   --bg-panel: #181C22;
   --bg-elevated: #20262E;
+  --bg-control: #1A2028;
+  --bg-control-hover: #242C37;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%2393A1B0' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.25L6 7.75L9.5 4.25'/%3E%3C/svg%3E");
   --bg-glass: rgba(24, 28, 34, 0.84);
   --bg-reading-sheet: #F7F4EE;
   --reading-text: #1B2025;
@@ -39,11 +43,15 @@
 }
 
 [data-theme="dark-full"] {
+  color-scheme: dark;
   --bg-canvas: #121519;
   --bg-sidebar: #0F1216;
   --bg-lightbox: #0B0D10;
   --bg-panel: #181C22;
   --bg-elevated: #20262E;
+  --bg-control: #1A2028;
+  --bg-control-hover: #242C37;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%2393A1B0' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.25L6 7.75L9.5 4.25'/%3E%3C/svg%3E");
   --bg-glass: rgba(24, 28, 34, 0.84);
   --bg-reading-sheet: #171C22;
   --reading-text: #F0F4F8;
@@ -56,11 +64,15 @@
 }
 
 [data-theme="light-archival"] {
+  color-scheme: light;
   --bg-canvas: #F3F0EA;
   --bg-sidebar: #ECE8E0;
   --bg-lightbox: #111418;
   --bg-panel: #FFFFFF;
   --bg-elevated: #F7F5F0;
+  --bg-control: #FFFFFF;
+  --bg-control-hover: #F7F5F0;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%235A6572' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.25L6 7.75L9.5 4.25'/%3E%3C/svg%3E");
   --bg-glass: rgba(255, 255, 255, 0.86);
   --bg-reading-sheet: #FFFFFF;
   --reading-text: #1B2025;
@@ -100,6 +112,15 @@ body,
   font-size: 13.5px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  color: inherit;
+  accent-color: var(--accent-botanical);
 }
 
 :focus-visible {

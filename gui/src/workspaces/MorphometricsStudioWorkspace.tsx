@@ -125,6 +125,9 @@ export function MorphometricsStudioWorkspace(props: MorphometricsStudioWorkspace
         file_block_overrides: nextOv,
       });
       syncSession(res);
+      props.onToast(`Updated MFA trait block to ${blockName}.`);
+    } catch (err) {
+      props.onToast(`Failed to update MFA trait block: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusy(false);
     }
@@ -136,6 +139,8 @@ export function MorphometricsStudioWorkspace(props: MorphometricsStudioWorkspace
       const res = await apiClient.updateMorphConfig(payload);
       syncSession(res);
       props.onToast(`Applied ${res.profile.bauplan_display_name} (${res.plan.n_applicable} applicable analyses).`);
+    } catch (err) {
+      props.onToast(`Failed to save morphometrics configuration: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusy(false);
     }
@@ -148,6 +153,8 @@ export function MorphometricsStudioWorkspace(props: MorphometricsStudioWorkspace
       const res = await apiClient.saveMorphPlan({ preset_id: presetId });
       syncSession({ ...session, plan: res.plan, plan_path: res.plan_path });
       props.onToast(`Applied ${presetId.replace(/_/g, " ")} preset (${res.plan.n_selected} analyses).`);
+    } catch (err) {
+      props.onToast(`Failed to apply morphometrics preset: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusy(false);
     }
@@ -159,6 +166,9 @@ export function MorphometricsStudioWorkspace(props: MorphometricsStudioWorkspace
     try {
       const res = await apiClient.saveMorphPlan({ preset_id: "custom", selected_analyses: selectedIds, param_overrides: params });
       syncSession({ ...session, plan: res.plan, plan_path: res.plan_path });
+      props.onToast(`Saved morphometrics analysis plan (${res.plan.n_selected} analyses).`);
+    } catch (err) {
+      props.onToast(`Failed to save morphometrics analysis plan: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusy(false);
     }

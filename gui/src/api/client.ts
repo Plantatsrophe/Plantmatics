@@ -1,3 +1,4 @@
+import { buildApiResponseError, buildTransportError } from "../utils/errorCatalog";
 import type {
   CustomPortalEntry,
   HarvestEstimateResponse,
@@ -8,13 +9,14 @@ import type {
 import type {
   ExportPlotDataResponse,
   FigurePlanResponse,
+  FollowupAnnotationsResponse,
   RenderAdaptiveResponse,
   SynthesisEvaluateResponse,
   SynthesisManifestResponse,
 } from "../types/synthesis";
 import type {
   AppUpdateStatus,
-  AuthorityRosterEntry,
+  AuthorityBootstrapResponse,
   BauplanProfile,
   CommunityPlugin,
   ComposerPlanResponse,
@@ -102,10 +104,15 @@ export class PlantmaticsApiClient {
     if (this.conn.apiToken) {
       headers.Authorization = `Bearer ${this.conn.apiToken}`;
     }
-    const resp = await fetch(`${this.conn.baseUrl}${path}`, { ...init, headers });
-    const data = await resp.json().catch(() => ({}));
+    let resp: Response;
+    try {
+      resp = await fetch(`${this.conn.baseUrl}${path}`, { ...init, headers });
+    } catch (err) {
+      throw buildTransportError(err, path);
+    }
+    const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
     if (!resp.ok) {
-      throw new Error(String((data as { detail?: unknown }).detail || `HTTP ${resp.status}`));
+      throw buildApiResponseError(resp.status, path, data);
     }
     return data as T;
   }
@@ -287,6 +294,11 @@ export class PlantmaticsApiClient {
     return this.req("/api/v2/reader/inspect", { method: "POST", body: JSON.stringify({ bundle_path: bundlePath }) });
   }
 
+  getFollowupAnnotations(followupDir?: string): Promise<FollowupAnnotationsResponse> {
+    const qs = followupDir ? `?followup_dir=${encodeURIComponent(followupDir)}` : "";
+    return this.req(`/api/v2/curation/followup-annotations${qs}`);
+  }
+
   listPluginHub(): Promise<{ plugins: CommunityPlugin[] }> {
     return this.req("/api/v2/plugins/hub");
   }
@@ -299,7 +311,7 @@ export class PlantmaticsApiClient {
     return this.req("/api/v2/plugins/build", { method: "POST", body: JSON.stringify(payload) });
   }
 
-  bootstrapAuthority(payload: Record<string, unknown>): Promise<{ target_genus: string; entries: AuthorityRosterEntry[] }> {
+  bootstrapAuthority(payload: Record<string, unknown>): Promise<AuthorityBootstrapResponse> {
     return this.req("/api/v2/authority/bootstrap", { method: "POST", body: JSON.stringify(payload) });
   }
 

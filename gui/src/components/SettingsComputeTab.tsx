@@ -55,8 +55,8 @@ export function SettingsComputeTab(props: SettingsComputeTabProps) {
         setDraft(res.settings);
       }
       if (refresh) props.onToast(`Detected ${res.hardware.hardware_summary_label}.`);
-    } catch {
-      // keep existing state when offline
+    } catch (err) {
+      if (refresh) props.onToast(`Failed to detect hardware: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setLoading(false);
     }
@@ -76,7 +76,7 @@ export function SettingsComputeTab(props: SettingsComputeTabProps) {
         setInfo(res);
         setDraft(res.settings);
         props.onComputeSaved();
-        if (msg) props.onToast(msg);
+        props.onToast(msg || "Saved compute settings.");
       }
     } catch (err) {
       if (seq === saveSeqRef.current) {
@@ -129,8 +129,10 @@ export function SettingsComputeTab(props: SettingsComputeTabProps) {
       props.onToast("Verified compute backend connection.");
       void loadHardware(true);
     } catch (err) {
-      setConnStatus(err instanceof Error ? err.message : String(err));
+      const em = err instanceof Error ? err.message : String(err);
+      setConnStatus(em);
       props.onConnectionTested(false);
+      props.onToast(`Backend connection failed: ${em}`);
     }
   }
 

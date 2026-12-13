@@ -274,7 +274,7 @@ evaluate_single_historical_concept_r <- function(df, concept_row, pu_part, focal
   if (is.null(dim(X_pool))) X_pool <- matrix(X_pool, nrow = nrow(df))
   colnames(X_pool) <- all_org_cols
 
-  oof_sc <- rep(NA_real_, length(idx_tr)); oof_d2 <- rep(NA_real_, length(idx_tr))
+  oof_sc <- rep(NA_real_, length(idx_tr)); oof_d2 <- rep(NA_real_, length(idx_tr)); oof_d2_cand <- rep(NA_real_, length(idx_tr))
   for (f in sort(unique(fold_id))) {
     te <- which(fold_id == f); tr <- which(fold_id != f)
     if (sum(y_tr[tr] == 0L) < 3L || sum(y_tr[tr] == 1L) < 3L) next
@@ -284,6 +284,7 @@ evaluate_single_historical_concept_r <- function(df, concept_row, pu_part, focal
     pf <- .predict_weighted_binary_cda_boost(mf, X_pool[idx_tr[te], f_cols, drop = FALSE])
     oof_sc[te] <- pf$score
     oof_d2[te] <- ifelse(y_tr[te] == 1L, pf$d2_cand, pf$d2_ss)
+    oof_d2_cand[te] <- pf$d2_cand
   }
 
   platt <- calibrate_oof_platt_probs_r(oof_sc, y_tr)
@@ -446,26 +447,17 @@ evaluate_single_historical_concept_r <- function(df, concept_row, pu_part, focal
   var_verdicts <- c("Retain_Recognized_Variety", "Resurrect_as_Valid_Variety", "Recognize_Valid_Variety")
   cand_sp_pend <- (verdict %in% var_verdicts) && pass_sp_morph && !is.finite(gdi_m)
 
-  # Mondrian conformal inlier & curatorial determination ledger (calibrated posterior >= 0.90)
-  q90_d2_cand <- stats::quantile(oof_d2[y_tr == 1L & is.finite(oof_d2)], probs = 0.90, na.rm = TRUE, names = FALSE)
-  if (!is.finite(q90_d2_cand)) q90_d2_cand <- stats::qchisq(0.90, df = ncol(X_tr))
+  # Post-verdict full-parent OOF/holdout curatorial determinations via shared scale-free recruitment module
   det_df <- data.frame()
-  if (verdict %in% c(sp_verdicts, var_verdicts) && length(idx_u) > 0L) {
-    hit_u <- idx_u[is.finite(pr_all$prob_cand[idx_u]) & (pr_all$prob_cand[idx_u] >= 0.90) & (pr_all$d2_cand[idx_u] <= q90_d2_cand)]
-    if (length(hit_u) > 0L) {
-      det_df <- data.frame(
-        catalogNumber = .nz_infra(df$catalogNumber[hit_u]),
-        plant_individual_id = if ("plant_individual_id" %in% names(df)) df$plant_individual_id[hit_u] else 0L,
-        institutionCode = if ("institutionCode" %in% names(df)) .nz_infra(df$institutionCode[hit_u]) else "",
-        parent_species = focal_taxon,
-        recommended_infraspecific_taxon = if (verdict %in% sp_verdicts) as.character(concept_row$basionym_name[1L]) else rec_var,
-        taxonomic_verdict = verdict,
-        posterior_prob = round(pr_all$prob_cand[hit_u], 4),
-        conformal_mahal_d2 = round(pr_all$d2_cand[hit_u], 3),
-        conformal_threshold_90 = round(q90_d2_cand, 3),
-        stateProvince = if ("stateProvince" %in% names(df)) .nz_infra(df$stateProvince[hit_u]) else "",
-        county = if ("county" %in% names(df)) .nz_infra(df$county[hit_u]) else "",
-        stringsAsFactors = FALSE
+  if (verdict %in% c(sp_verdicts, var_verdicts)) {
+    if (!exists("score_stage6b_postverdict_determinations_r", mode = "function") && file.exists("plantmatics/synthesis/discovery/step07_followup_voucher_recruitment.R")) {
+      source("plantmatics/synthesis/discovery/step07_followup_voucher_recruitment.R")
+    }
+    tgt_nm <- if (verdict %in% sp_verdicts) as.character(concept_row$basionym_name[1L]) else rec_var
+    if (exists("score_stage6b_postverdict_determinations_r", mode = "function")) {
+      det_df <- score_stage6b_postverdict_determinations_r(
+        df, pu_part, idx_tr, y_tr, oof_d2_cand, pr_all, oof_prob,
+        focal_taxon, tgt_nm, verdict, concept_row, n_feats = ncol(X_tr)
       )
     }
   }

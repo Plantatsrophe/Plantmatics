@@ -92,8 +92,8 @@ export function VoucherHarvesterWorkspace(props: VoucherHarvesterWorkspaceProps)
       setSelectedSymbiota(res.recommended_symbiota_portals);
       setRecommendedOptional(res.recommended_optional_keys);
       props.onToast(`Smart Auto-Routed ${res.selected_portals.length} portal(s) for ${res.matched_regions.join(", ")}.`);
-    } catch {
-      // ignore if offline
+    } catch (err) {
+      props.onToast(`Smart Auto-Route failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   }, [geographicScope, countriesText, tdwgText, targetTaxon, props]);
 
@@ -131,6 +131,8 @@ export function VoucherHarvesterWorkspace(props: VoucherHarvesterWorkspaceProps)
       setEstimate(res);
       setTab("queue");
       props.onToast(`Estimated ~${res.estimated_total_records.toLocaleString()} specimen sheets across ${Object.keys(res.portals).length} portals.`);
+    } catch (err) {
+      props.onToast(`Harvest estimate failed: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusy(false);
     }
@@ -146,20 +148,30 @@ export function VoucherHarvesterWorkspace(props: VoucherHarvesterWorkspaceProps)
       setSession(res);
       props.onSessionChange(res);
       props.onToast(`Harvested ${res.n_unique_vouchers} deduplicated vouchers across ${res.selected_portals.length} global portal(s).`);
+    } catch (err) {
+      setProgressPct(0);
+      props.onToast(`Voucher harvest failed: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusy(false);
     }
   }
 
   async function handleImportDropin() {
-    if (!iiifDraft.trim() && !jstorDraft.trim()) return;
-    const res = await apiClient.importHarvesterDropin({
-      iiif_manifest_urls: iiifDraft.trim() ? [iiifDraft.trim()] : [],
-      jstor_refs: jstorDraft.trim() ? [jstorDraft.trim()] : [],
-      offline_demo: true,
-    });
-    const parsedN = res.jstor_parsed.filter((x) => x.parsed).length;
-    props.onToast(`Validated ${parsedN} JSTOR bridge reference(s) and ${res.imported_count} drop-in sheet(s).`);
+    if (!iiifDraft.trim() && !jstorDraft.trim()) {
+      props.onToast("Failed to import drop-in: enter an IIIF manifest URL or JSTOR reference first.");
+      return;
+    }
+    try {
+      const res = await apiClient.importHarvesterDropin({
+        iiif_manifest_urls: iiifDraft.trim() ? [iiifDraft.trim()] : [],
+        jstor_refs: jstorDraft.trim() ? [jstorDraft.trim()] : [],
+        offline_demo: true,
+      });
+      const parsedN = res.jstor_parsed.filter((x) => x.parsed).length;
+      props.onToast(`Validated ${parsedN} JSTOR bridge reference(s) and ${res.imported_count} drop-in sheet(s).`);
+    } catch (err) {
+      props.onToast(`Drop-in import failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
   const gbifDlDef = portals.find((p) => p.portal_id === "gbif_downloads");

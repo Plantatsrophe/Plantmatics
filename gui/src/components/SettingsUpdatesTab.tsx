@@ -38,9 +38,15 @@ export function SettingsUpdatesTab(props: SettingsUpdatesTabProps) {
         props.onToast(`Update v${next.latest_version} is available.`);
       } else if (next.state === "up_to_date") {
         props.onToast("Plantmatics is up to date.");
+      } else if (next.state === "airgapped") {
+        props.onToast("Update check skipped: air-gapped offline build.");
+      } else if (next.state === "error") {
+        props.onToast(`Update check failed: ${next.error_message || "could not reach update feed."}`);
       }
     } catch (err) {
-      setFeedErr(err instanceof Error ? err.message : String(err));
+      const em = err instanceof Error ? err.message : String(err);
+      setFeedErr(em);
+      props.onToast(`Update check failed: ${em}`);
     } finally {
       setChecking(false);
     }
@@ -59,7 +65,9 @@ export function SettingsUpdatesTab(props: SettingsUpdatesTabProps) {
       props.onStatusChange(next);
       props.onToast("Saved update preferences.");
     } catch (err) {
-      setFeedErr(err instanceof Error ? err.message : String(err));
+      const em = err instanceof Error ? err.message : String(err);
+      setFeedErr(em);
+      props.onToast(`Failed to save update preferences: ${em}`);
     }
   }
 
@@ -70,7 +78,9 @@ export function SettingsUpdatesTab(props: SettingsUpdatesTabProps) {
       props.onStatusChange(next);
       props.onToast(`Downloading Plantmatics v${next.latest_version}...`);
     } catch (err) {
-      setFeedErr(err instanceof Error ? err.message : String(err));
+      const em = err instanceof Error ? err.message : String(err);
+      setFeedErr(em);
+      props.onToast(`Update download failed: ${em}`);
     }
   }
 
@@ -81,7 +91,9 @@ export function SettingsUpdatesTab(props: SettingsUpdatesTabProps) {
       props.onStatusChange(next);
       props.onToast(`Verified v${next.latest_version} staged for restart.`);
     } catch (err) {
-      setFeedErr(err instanceof Error ? err.message : String(err));
+      const em = err instanceof Error ? err.message : String(err);
+      setFeedErr(em);
+      props.onToast(`Failed to stage update: ${em}`);
     }
   }
 

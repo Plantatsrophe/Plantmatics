@@ -424,6 +424,24 @@ def run_novel_taxa_evaluation(
     ent_df = pd.read_csv(summary_csv) if summary_csv.is_file() and summary_csv.stat().st_size > 0 else pd.DataFrame()
     if not ent_df.empty:
         _write_novel_taxa_markdown_report(ent_df, report_md, src_dir, voucher_csv=voucher_csv, threads=eff_threads)
+
+    followup_manifest: Optional[Dict[str, Any]] = None
+    if not ent_df.empty and os.environ.get("PLANTMATICS_SKIP_FOLLOWUP_RECRUITMENT") != "1":
+        from plantmatics.pipeline.campaigns.recruit_and_map_delimited_taxa import (
+            PHASE_C2_TRIGGER_RANKS,
+            run_followup_recruitment_and_mapping,
+        )
+        has_trig = "recommended_rank" in ent_df.columns and ent_df["recommended_rank"].fillna("").astype(str).isin(PHASE_C2_TRIGGER_RANKS).any()
+        if has_trig and parent_dir is None:
+            try:
+                followup_manifest = run_followup_recruitment_and_mapping(
+                    source_run_dir=src_dir, out_dir=out_dir / "followup_annotation_and_ranges",
+                    novel_dir=out_dir, db_path=eff_db, workspace_root=ws, threads=eff_threads,
+                    warm_sock=eff_sock, skip_figures=defer_figs, sync_tier_b_db=False,
+                )
+            except Exception as exc_f:
+                followup_manifest = {"warning": f"{type(exc_f).__name__}: {exc_f}"}
+
     manifest = {
         "source_run": str(src_dir),
         "out_dir": str(out_dir),
@@ -435,6 +453,7 @@ def run_novel_taxa_evaluation(
         "plate_png": str(plate_png) if plate_png.is_file() else None,
         "gdi_csv": str(gdi_csv) if gdi_csv else None,
         "orphan_demes_csv": str(orphan_demes_csv) if orphan_demes_csv else None,
+        "followup_manifest": followup_manifest,
     }
     (out_dir / "novel_taxa_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return manifest

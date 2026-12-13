@@ -118,6 +118,9 @@ export function EcologyStudioWorkspace(props: EcologyStudioWorkspaceProps) {
       const next = cur.includes(domainId) ? cur.filter((d) => d !== domainId) : [...cur, domainId];
       const res = await apiClient.updateEcologyHygiene({ ...session.profile.hygiene_settings, enabled_global_domains: next });
       syncSession(res);
+      props.onToast(next.includes(domainId) ? `Enabled global domain: ${domainId}.` : `Disabled global domain: ${domainId}.`);
+    } catch (err) {
+      props.onToast(`Failed to update environmental domains: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusy(false);
     }
@@ -132,6 +135,8 @@ export function EcologyStudioWorkspace(props: EcologyStudioWorkspaceProps) {
       const res = await apiClient.updateEcologyHygiene({ ...session.profile.hygiene_settings, enabled_scenarios: next });
       syncSession(res);
       props.onToast(next.includes(scenarioId) ? `Enabled climate scenario: ${scenarioId}.` : `Disabled scenario: ${scenarioId}.`);
+    } catch (err) {
+      props.onToast(`Failed to update climate scenario: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusy(false);
     }
@@ -144,6 +149,9 @@ export function EcologyStudioWorkspace(props: EcologyStudioWorkspaceProps) {
       const nextOv = { ...session.layer_var_type_overrides, [layerPath]: varType };
       const res = await apiClient.updateEcologyHygiene({ ...session.profile.hygiene_settings, layer_var_type_overrides: nextOv });
       syncSession(res);
+      props.onToast(`Updated layer variable type to ${varType}.`);
+    } catch (err) {
+      props.onToast(`Failed to update layer variable type: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusy(false);
     }
@@ -155,6 +163,8 @@ export function EcologyStudioWorkspace(props: EcologyStudioWorkspaceProps) {
       const res = await apiClient.updateEcologyHygiene(payload);
       syncSession(res);
       props.onToast(`Updated coordinate hygiene (${res.profile.n_clean_georef} clean localities, ${res.plan.n_applicable} applicable analyses).`);
+    } catch (err) {
+      props.onToast(`Failed to save coordinate hygiene: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusy(false);
     }
@@ -167,6 +177,8 @@ export function EcologyStudioWorkspace(props: EcologyStudioWorkspaceProps) {
       const res = await apiClient.saveEcologyPlan({ preset_id: presetId });
       syncSession({ ...session, plan: res.plan, plan_path: res.plan_path });
       props.onToast(`Applied ${presetId.replace(/_/g, " ")} preset (${res.plan.n_selected} analyses).`);
+    } catch (err) {
+      props.onToast(`Failed to apply ecological preset: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusy(false);
     }
@@ -178,6 +190,9 @@ export function EcologyStudioWorkspace(props: EcologyStudioWorkspaceProps) {
     try {
       const res = await apiClient.saveEcologyPlan({ preset_id: "custom", selected_analyses: selectedIds, param_overrides: params });
       syncSession({ ...session, plan: res.plan, plan_path: res.plan_path });
+      props.onToast(`Saved ecological analysis plan (${res.plan.n_selected} analyses).`);
+    } catch (err) {
+      props.onToast(`Failed to save ecological analysis plan: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusy(false);
     }

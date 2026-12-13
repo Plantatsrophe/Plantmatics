@@ -39,6 +39,7 @@ interface AnalysisComposerProps {
   onNavigateWorkspace: (ws: WorkspaceId) => void;
   onOpenAnalysisSettings: () => void;
   onOpenComputeSettings?: () => void;
+  onToast?: (msg: string) => void;
 }
 
 interface StageSpec {
@@ -96,8 +97,9 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
       await apiClient.updateComputeSettings({ ...cur.settings, preset: "eco", cpu_workers: null, gpu_batch_size: null, max_ram_gb: null, warm_r_workers: null, outer_stage_jobs: null, species_jobs: null });
       const nextEst = await apiClient.estimateCompute({ n_vouchers: Math.max(15, props.voucherCount || 15), modalities: props.modalities });
       setEstimate(nextEst);
-    } catch {
-      // ignore if offline
+      props.onToast?.("Switched compute hardware preset to Eco Mode.");
+    } catch (err) {
+      props.onToast?.(`Failed to switch to Eco Mode: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 

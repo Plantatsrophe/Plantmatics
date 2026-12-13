@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -336,3 +338,37 @@ def api_inspect_rocrate(body: RocrateInspectRequest) -> Dict[str, Any]:
         return inspect_plantmatics_rocrate(body.bundle_path)
     except (FileNotFoundError, ValueError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/curation/followup-annotations")
+def api_get_followup_annotations(request: Request, followup_dir: Optional[str] = None) -> Dict[str, Any]:
+    """Load post-delimitation follow-up annotation queue, IUCN EOO/AOO summary, and RFC 7946 GeoJSON."""
+    target_dir: Optional[Path] = Path(followup_dir).resolve() if followup_dir else None
+    if target_dir is None:
+        ws_root = Path(getattr(request.app.state, "workspace_root", Path.cwd())).resolve()
+        runs_root = ws_root / "runs"
+        if runs_root.is_dir():
+            cands = sorted(runs_root.rglob("followup_recruitment_manifest.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+            if cands:
+                target_dir = cands[0].parent
+    if target_dir is None or not target_dir.is_dir():
+        return {"available": False, "followup_dir": None, "manifest": {}, "annotation_queue": [], "iucn_summary": [], "range_geojson": {"type": "FeatureCollection", "features": []}}
+
+    def _read_csv(p: Path) -> List[Dict[str, Any]]:
+        if not p.is_file() or p.stat().st_size <= 4:
+            return []
+        with p.open("r", encoding="utf-8", errors="replace", newline="") as fh:
+            return list(csv.DictReader(fh))
+
+    man_p = target_dir / "followup_recruitment_manifest.json"
+    geo_p = target_dir / "Delimited_Taxa_Range_Features.geojson"
+    manifest = json.loads(man_p.read_text(encoding="utf-8")) if man_p.is_file() else {}
+    geojson = json.loads(geo_p.read_text(encoding="utf-8")) if geo_p.is_file() else {"type": "FeatureCollection", "features": []}
+    return {
+        "available": True,
+        "followup_dir": str(target_dir),
+        "manifest": manifest,
+        "annotation_queue": _read_csv(target_dir / "Delimited_Taxa_Annotation_Queue.csv"),
+        "iucn_summary": _read_csv(target_dir / "Delimited_Taxa_Range_and_IUCN_Summary.csv"),
+        "range_geojson": geojson,
+    }

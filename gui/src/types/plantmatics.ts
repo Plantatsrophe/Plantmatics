@@ -402,7 +402,29 @@ export interface AuthorityRosterEntry {
   prior_weight: number;
   ipni_protologue_count: number;
   corpus_determinations: number;
+  corpus_type_determinations?: number;
+  corpus_herbaria_count?: number;
+  corpus_species_count?: number;
   source_reason: string;
+}
+
+export interface AuthorityBootstrapResponse {
+  target_genus: string;
+  entries: AuthorityRosterEntry[];
+  summary?: {
+    corpus_vouchers_scanned: number;
+    ipni_records_found: number;
+    bionomia_matched: number;
+    n_gold: number;
+    n_silver: number;
+    n_author_hypothesis: number;
+  };
+  source_info?: {
+    db_vouchers_loaded: number;
+    db_backbone_authors: number;
+    offline: boolean;
+    used_fallback_counts: boolean;
+  };
 }
 
 export * from "./ecology";

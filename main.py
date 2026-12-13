@@ -30,6 +30,7 @@ from plantmatics.core.config.config import (
     write_run_metadata,
 )
 from plantmatics.core.db.store.db import purge_runs_only, purge_segments_and_runs
+from plantmatics.core.errors import format_cli_error_banner
 from plantmatics.pipeline.cli.cli_env_doctor import (
     check_environment,
     run_check_env,
@@ -293,7 +294,11 @@ def main() -> None:
     if getattr(args, "purge_segments", False) and args.subcommand != "segment":
         run_purge_segments(args)
 
-    cfg = PipelineConfig.from_yaml(args.config)
+    try:
+        cfg = PipelineConfig.from_yaml(args.config)
+    except Exception as exc:
+        logger.error(format_cli_error_banner(exc, subcommand=str(args.subcommand or "config")))
+        raise
 
     dispatch = {
         "check-env": run_check_env,
@@ -323,7 +328,11 @@ def main() -> None:
 
     handler = dispatch.get(args.subcommand)
     if handler:
-        handler(args, cfg)
+        try:
+            handler(args, cfg)
+        except Exception as exc:
+            logger.error(format_cli_error_banner(exc, subcommand=str(args.subcommand or "")))
+            raise
     else:
         parser.print_help()
 

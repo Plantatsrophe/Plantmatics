@@ -90,7 +90,9 @@ export function PublicationStudio(props: PublicationStudioProps) {
       setExportLabel(useEditedDraft ? "Edited key & protologue re-exported cleanly." : "Monograph package, keys, and IUCN protection complete.");
       props.onToast(useEditedDraft ? "Saved inline edits into Word .docx, TaxPub XML, and LaTeX." : `Compiled ${keyStyle.toUpperCase()} key, TaxPub XML, Word .docx, and IUCN report.`);
     } catch (err) {
-      setErrMsg(err instanceof Error ? err.message : String(err));
+      const em = err instanceof Error ? err.message : String(err);
+      setErrMsg(em);
+      props.onToast(`Monograph export failed: ${em}`);
     } finally {
       setBusy(false);
     }
@@ -127,7 +129,9 @@ export function PublicationStudio(props: PublicationStudioProps) {
       setExportLabel("RO-Crate 1.1 peer-review archive verified cleanly.");
       props.onToast("Verified .plantmatics RO-Crate 1.1 archive (SHA-256 OK).");
     } catch (err) {
-      setErrMsg(err instanceof Error ? err.message : String(err));
+      const em = err instanceof Error ? err.message : String(err);
+      setErrMsg(em);
+      props.onToast(`RO-Crate verification failed: ${em}`);
     } finally {
       setBusy(false);
     }
@@ -142,7 +146,9 @@ export function PublicationStudio(props: PublicationStudioProps) {
       setLastExportDir(baseOutDir);
       props.onToast(`Exported ${dwcPortal.toUpperCase()} Darwin Core determination write-back CSV.`);
     } catch (err) {
-      setErrMsg(err instanceof Error ? err.message : String(err));
+      const em = err instanceof Error ? err.message : String(err);
+      setErrMsg(em);
+      props.onToast(`Darwin Core export failed: ${em}`);
     } finally {
       setBusy(false);
     }
@@ -168,7 +174,9 @@ export function PublicationStudio(props: PublicationStudioProps) {
       setLastExportDir(baseOutDir);
       props.onToast(`Rendered ${entries.length} printable archival annotation slips (300-DPI PNG & PDF).`);
     } catch (err) {
-      setErrMsg(err instanceof Error ? err.message : String(err));
+      const em = err instanceof Error ? err.message : String(err);
+      setErrMsg(em);
+      props.onToast(`Annotation slip export failed: ${em}`);
     } finally {
       setBusy(false);
     }
