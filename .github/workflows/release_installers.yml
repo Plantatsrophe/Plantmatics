@@ -9,7 +9,7 @@ on:
       release_version:
         description: Semantic version without leading v (e.g. 2.0.0)
         required: true
-        default: "2.0.0-alpha.5"
+        default: "2.0.0"
       flavors:
         description: Installer flavors to build
         type: choice

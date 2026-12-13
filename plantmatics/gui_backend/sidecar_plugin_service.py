@@ -15,67 +15,9 @@ import zipfile
 import numpy as np
 
 from plantmatics.core.config.bauplan_registry import resolve_bauplan_profile
+from plantmatics.gui_backend.pmplugin_hub_catalog import COMMUNITY_PMPLUGIN_HUB
 
 _SIGNING_SALT = b"plantmatics.pmplugin.four_gate_v2"
-
-COMMUNITY_PMPLUGIN_HUB: List[Dict[str, Any]] = [
-    {
-        "plugin_id": "packera_asteraceae_capitula_vestiture_v2",
-        "name": "Asteraceae Capitula & Vestiture Sidecar Pack",
-        "bauplan_id": "herb_rosette_cauline",
-        "target_clade": "Asteraceae (Packera, Senecio, Symphyotrichum)",
-        "organ_targets": ["capitulum_involucre", "phyllary_melanism", "basal_lamina_tomentum"],
-        "version": "2.0.0",
-        "author": "UNC-Chapel Hill Herbarium (NCU)",
-        "author_orcid": "0000-0002-0000-0001",
-        "repository": "Zenodo DOI: 10.5281/zenodo.plantmatics-asteraceae-v2",
-        "size_mb": 48.2,
-        "four_gate_verified": True,
-        "gate_scores": {"icc": 0.94, "mean_iou": 0.89, "oof_r": 0.92, "scale_drift_pct": 1.8},
-    },
-    {
-        "plugin_id": "quercus_fagaceae_cupule_trichomes_v2",
-        "name": "Fagaceae Acorn Cupule & Stellate Trichome Pack",
-        "bauplan_id": "woody_simple_branch",
-        "target_clade": "Fagaceae (Quercus, Castanea, Fagus)",
-        "organ_targets": ["acorn_cupule_scale", "abaxial_stellate_trichome", "winter_bud_scale"],
-        "version": "2.0.0",
-        "author": "Morton Arboretum & NCU Consortium",
-        "author_orcid": "0000-0002-0000-0002",
-        "repository": "Zenodo DOI: 10.5281/zenodo.plantmatics-quercus-v2",
-        "size_mb": 52.6,
-        "four_gate_verified": True,
-        "gate_scores": {"icc": 0.91, "mean_iou": 0.86, "oof_r": 0.89, "scale_drift_pct": 2.4},
-    },
-    {
-        "plugin_id": "asplenium_fern_sori_indusia_v2",
-        "name": "Polypodiales Frond Pinnae, Sori & Indusia Pack",
-        "bauplan_id": "lycophyte_monilophyte_frond",
-        "target_clade": "Aspleniaceae & Dryopteridaceae (Asplenium, Dryopteris)",
-        "organ_targets": ["sorus_indusium", "rachis_scale", "pinna_venation"],
-        "version": "2.0.0",
-        "author": "Duke & NCU Pteridophyte Working Group",
-        "author_orcid": "0000-0002-0000-0003",
-        "repository": "HuggingFace: plantmatics/asplenium-sori-v2",
-        "size_mb": 41.4,
-        "four_gate_verified": True,
-        "gate_scores": {"icc": 0.93, "mean_iou": 0.88, "oof_r": 0.90, "scale_drift_pct": 2.1},
-    },
-    {
-        "plugin_id": "carex_cyperaceae_perigynia_v2",
-        "name": "Cyperaceae Perigynium Beak & Achene Micro-Organ Pack",
-        "bauplan_id": "graminoid_cyperoid_culm",
-        "target_clade": "Cyperaceae (Carex, Rhynchospora, Eleocharis)",
-        "organ_targets": ["perigynium_beak", "pistillate_scale", "achene_outline"],
-        "version": "2.0.0",
-        "author": "Global Carex Group Community Pack",
-        "author_orcid": "0000-0002-0000-0004",
-        "repository": "Zenodo DOI: 10.5281/zenodo.plantmatics-carex-v2",
-        "size_mb": 39.8,
-        "four_gate_verified": True,
-        "gate_scores": {"icc": 0.95, "mean_iou": 0.90, "oof_r": 0.93, "scale_drift_pct": 1.4},
-    },
-]
 
 
 def _pearson_r(x: np.ndarray, y: np.ndarray) -> float:

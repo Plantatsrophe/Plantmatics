@@ -1,7 +1,7 @@
 cask "plantmatics" do
   arch arm: "aarch64", intel: "x86_64"
 
-  version "2.0.0-alpha.5"
+  version "2.0.0"
   sha256 arm:   :no_check,
          intel: :no_check
 

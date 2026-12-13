@@ -255,7 +255,7 @@ test.describe.serial("Plantmatics 2.0 App-Store Studio E2E", () => {
       await page.getByTestId("open-settings-btn").click();
       await page.getByTestId("settings-tab-updates").click();
       await expect(page.getByTestId("settings-updates-pane")).toBeVisible();
-      await expect(page.getByTestId("updates-current-version")).toContainText("v2.0.0-alpha.5");
+      await expect(page.getByTestId("updates-current-version")).toContainText("v2.0.0");
 
       // Toggle release channel & macOS switches cleanly
       await page.getByTestId("updates-channel-beta").click();

@@ -16,6 +16,7 @@ import tarfile
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from plantmatics.core.config.config import resolve_max_workers
+from plantmatics.core.config.version import PLANTMATICS_VERSION
 from plantmatics.packaging_tools.resumable_downloader import (
     DEFAULT_MANIFEST_PATH,
     compute_file_sha256,
@@ -242,7 +243,7 @@ def package_installer_bundle(
     flavor: str,
     target_platform: str,
     output_dir: Path,
-    version: str = "2.0.0-alpha.5",
+    version: str = PLANTMATICS_VERSION,
     manifest_path: Optional[Path] = None,
     assets_source_dir: Optional[Path] = None,
     project_root: Optional[Path] = None,
@@ -357,7 +358,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Plantmatics 2.0 Dual-Flavor Cross-OS Installer Packager")
     parser.add_argument("--flavor", choices=list(SUPPORTED_FLAVORS), required=True)
     parser.add_argument("--platform", dest="target_platform", choices=list(SUPPORTED_PLATFORMS), default=detect_host_platform())
-    parser.add_argument("--version", default="2.0.0-alpha.5")
+    parser.add_argument("--version", default=PLANTMATICS_VERSION)
     parser.add_argument("--output-dir", type=Path, default=PROJECT_ROOT / "dist" / "installers")
     parser.add_argument("--assets-source-dir", type=Path, default=None)
     parser.add_argument("--build-deb", action="store_true")

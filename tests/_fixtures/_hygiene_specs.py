@@ -289,7 +289,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("plantmatics/gui_backend/job_runner.py", 210), ("plantmatics/gui_backend/routes_curation_export.py", 380),
     ("plantmatics/gui_backend/install_manager.py", 365),
     ("plantmatics/gui_backend/routes_studio_tutorials.py", 270), ("plantmatics/gui_backend/sandbox_tutorials.py", 350),
-    ("plantmatics/gui_backend/sidecar_plugin_service.py", 340),
+    ("plantmatics/gui_backend/sidecar_plugin_service.py", 300), ("plantmatics/gui_backend/pmplugin_hub_catalog.py", 240),
     ("plantmatics/gui_backend/ui_contracts.py", 340), ("plantmatics/publication/monograph/monograph_keys_and_protologues.py", 480),
     ("plantmatics/publication/monograph/monograph_docx_and_taxpub.py", 330), ("plantmatics/publication/monograph/methods_gbif_doi.py", 290),
     ("plantmatics/publication/monograph/iucn_redlist_redaction.py", 310), ("plantmatics/core/runtime/rocrate_packager.py", 320),
@@ -372,6 +372,9 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("tests/step02/test_guided_vision_training_and_pmplugin.py", 260),
     ("tests/step05/test_global_env_routing_and_mixed_keys.py", 240),
     ("tests/integration/test_phase_e_byo_i18n_and_hpc.py", 260),
+    ("plantmatics/synthesis/adaptive/tracheophyta12_cohorts.py", 240),
+    ("plantmatics/synthesis/adaptive/tracheophyta12_benchmark.py", 340),
+    ("tests/step07/test_tracheophyta12_benchmark.py", 160),
 )
 
 EXTRA_500_LINE_BOUNDED_MODULES: Tuple[str, ...] = (
