@@ -189,13 +189,21 @@ run_followup_voucher_recruitment_r <- function(
     X_ref_pool <- X_all[ref_mask, , drop = FALSE]
     sp_ref_pool <- sp_v[ref_mask]
 
-    # Build multi-class rival centroid matrices (rival varieties of parent + all accepted congeners)
+    # Multi-class rival centroids: infraspecific varieties compete against parent s.s. + recognized rival varieties;
+    # species-rank novelties also compete against complex-peer and sympatric congeners in anchor states.
     rival_X_list <- list()
     for (rn in names(rival_var_groups)) rival_X_list[[rn]] <- X_all[rival_var_groups[[rn]], , drop = FALSE]
-    other_sps <- setdiff(unique(sp_v[!is_quar & !is_taph & nzchar(sp_v)]), c(par_sp, "Packera sp. nov.", "Unknown", "Unassigned_Packera"))
-    for (osp in other_sps) {
-      oi <- which(sp_v == osp & !is_quar & !is_taph & !(cat_v %in% anc_cats))
-      if (length(oi) >= 4L) rival_X_list[[paste0("Sp:", osp)]] <- X_all[oi, , drop = FALSE]
+    if (!is_infrasp) {
+      anc_st_u <- unique(.rec_norm_state(st_v[idx_anc])[nzchar(.rec_norm_state(st_v[idx_anc]))])
+      cand_sp_rivals <- unique(c(
+        peers,
+        if (length(anc_st_u) > 0L) unique(sp_v[!is_quar & !is_taph & (.rec_norm_state(st_v) %in% anc_st_u)]) else character(0)
+      ))
+      cand_sp_rivals <- setdiff(cand_sp_rivals, c("", par_sp, "Packera sp. nov.", "Unknown", "Unassigned_Packera"))
+      for (osp in cand_sp_rivals) {
+        oi <- which(sp_v == osp & !is_quar & !is_taph & !(cat_v %in% anc_cats))
+        if (length(oi) >= 4L) rival_X_list[[paste0("Sp:", osp)]] <- X_all[oi, , drop = FALSE]
+      }
     }
 
     blks <- .rec_deme_blocks(df_all, idx_tr)
@@ -226,9 +234,10 @@ run_followup_voucher_recruitment_r <- function(
     chi75 <- as.numeric(stats::qchisq(0.75, df = p_dim))
     chi80 <- as.numeric(stats::qchisq(0.80, df = p_dim))
     chi90 <- as.numeric(stats::qchisq(0.90, df = p_dim))
+    chi975 <- as.numeric(stats::qchisq(0.975, df = p_dim))
     anc_d2_oof <- oof_d2[y_tr == 1L & is.finite(oof_d2)]
     q_core <- if (!is_low_n && length(anc_d2_oof) >= 5L) min(as.numeric(stats::quantile(anc_d2_oof, probs = 0.75, na.rm = TRUE, names = FALSE)), chi80) else chi75
-    q_rev <- if (!is_low_n && length(anc_d2_oof) >= 5L) min(as.numeric(stats::quantile(anc_d2_oof, probs = 0.90, na.rm = TRUE, names = FALSE)), chi90) else chi90
+    q_rev <- if (!is_low_n && length(anc_d2_oof) >= 5L) min(as.numeric(stats::quantile(anc_d2_oof, probs = 0.90, na.rm = TRUE, names = FALSE)), chi975) else chi90
 
     is_g1 <- g_tier_v[cand_pool] %in% c("G1_Direct_Voucher", "G1_Exsiccatae_Isoduplicate")
     g1_confirms <- is_g1 & is.finite(g_prob_v[cand_pool]) & (g_prob_v[cand_pool] >= 0.90) &
