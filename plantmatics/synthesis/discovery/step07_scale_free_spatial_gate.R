@@ -18,6 +18,9 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 if (!exists("clean_nonempty_chr_r", mode = "function") && file.exists("plantmatics/core/r_bridge/db_r_common_utils.R")) {
   source("plantmatics/core/r_bridge/db_r_common_utils.R")
 }
+if (!exists("infer_gis_habitat_archetype_r", mode = "function") && file.exists("plantmatics/synthesis/discovery/step07_habitat_archetype_utils.R")) {
+  source("plantmatics/synthesis/discovery/step07_habitat_archetype_utils.R")
+}
 
 .REC_EDAPH_COLS <- c(
   "fine_soil_ph", "fine_soil_sand", "fine_soil_clay", "fine_bedrock_depth_cm",
@@ -204,13 +207,14 @@ compute_scale_free_spatial_eco_gate_r <- function(
   n <- nrow(df); nc <- length(cand_idx)
   if (nc == 0L) {
     return(list(
-      adaptive_radius_km = NA_real_, gate_mode = "empty", min_d_km = numeric(0),
-      in_scale_free_zone = logical(0), is_spatial_disjunct = logical(0),
+      adaptive_radius_km = NA_real_, gate_mode = "empty", habitat_archetype = "Zonal_Matrix_Continuum",
+      min_d_km = numeric(0), in_scale_free_zone = logical(0), is_spatial_disjunct = logical(0),
       corroborated_disjunct = logical(0), local_cluster_gatherings = integer(0),
-      edaphic_z = numeric(0), clim_z = numeric(0), eco_envelope_ok = logical(0),
+      edaphic_z = numeric(0), lithic_z = numeric(0), hydro_z = numeric(0), clim_z = numeric(0),
+      microhabitat_ok = logical(0), eco_envelope_ok = logical(0),
       eco_strict_ok = logical(0), lith_match_ok = logical(0),
       in_anchor_county = logical(0), in_anchor_state = logical(0),
-      in_anchor_l4 = logical(0), spatial_status = character(0)
+      in_anchor_l4 = logical(0), in_anchor_l3 = logical(0), spatial_status = character(0)
     ))
   }
   lat_v <- .rec_num(df, c("decimalLatitude", "latitude"), n)
@@ -221,6 +225,7 @@ compute_scale_free_spatial_eco_gate_r <- function(
   exs_v <- .rec_chr(df, c("exsiccatae_key", "catalogNumber"), n)
   exs_v[!nzchar(exs_v)] <- paste0("R", which(!nzchar(exs_v)))
   l4_v <- .rec_norm_reg(.rec_chr(df, c("epa_l4_code", "epa_l4_name", "ecoregion_l4"), n))
+  l3_v <- extract_epa_l3_province_r(df, l4_v)
   lith_v <- .rec_norm_lith(df, n)
   st_v <- .rec_norm_state(.rec_chr(df, c("stateProvince"), n))
   ck_v <- .rec_county_key(.rec_chr(df, c("stateProvince"), n), .rec_chr(df, c("county"), n))
@@ -233,30 +238,38 @@ compute_scale_free_spatial_eco_gate_r <- function(
   }
   n_u_anc <- length(u_anc)
   anc_l4 <- unique(c(l4_v[anchor_idx][nzchar(l4_v[anchor_idx])], .rec_norm_reg(proto_regs)[nzchar(.rec_norm_reg(proto_regs)) & !any(nzchar(l4_v[anchor_idx]))]))
+  anc_l3 <- unique(c(l3_v[anchor_idx][nzchar(l3_v[anchor_idx])], sub("^([0-9]+).*$", "\\1", anc_l4[grepl("^[0-9]+", anc_l4)])))
+  anc_l3 <- anc_l3[nzchar(anc_l3)]
   anc_sts <- unique(st_v[anchor_idx][nzchar(st_v[anchor_idx])])
   anc_ctys <- unique(ck_v[anchor_idx][nzchar(ck_v[anchor_idx])])
   anc_lith_raw <- lith_v[anchor_idx][nzchar(lith_v[anchor_idx])]
   anc_liths <- unique(anc_lith_raw)
   is_az_anc <- .rec_bool(df, "is_azonal_lithology", n)[anchor_idx]
-  lith_specialist <- (length(anc_lith_raw) >= 1L) && (
+
+  gis_flags <- compute_gis_point_microhabitat_flags_r(df, lith_v)
+  archetype <- infer_gis_habitat_archetype_r(df, anchor_idx, geo_ok, gis_flags)
+  lith_specialist <- (archetype != "Riparian_Hydro_Corridor") && (length(anc_lith_raw) >= 1L) && (
     (max(table(anc_lith_raw)) / length(anc_lith_raw) >= 0.75) || (mean(is_az_anc) >= 0.50)
   )
 
   in_anc_l4 <- nzchar(l4_v[cand_idx]) & (l4_v[cand_idx] %in% anc_l4)
+  in_anc_l3 <- nzchar(l3_v[cand_idx]) & (l3_v[cand_idx] %in% anc_l3)
   in_anc_st <- nzchar(st_v[cand_idx]) & (st_v[cand_idx] %in% anc_sts)
   in_anc_cty <- nzchar(ck_v[cand_idx]) & (ck_v[cand_idx] %in% anc_ctys)
-  lith_ok <- if (lith_specialist && length(anc_liths) > 0L) {
-    (!nzchar(lith_v[cand_idx]) & in_anc_cty) | (lith_v[cand_idx] %in% anc_liths)
+  lith_ok <- if (archetype == "Riparian_Hydro_Corridor") {
+    rep(TRUE, nc)
+  } else if (lith_specialist && length(anc_liths) > 0L) {
+    (!nzchar(lith_v[cand_idx]) & (in_anc_cty | gis_flags$is_az_buf[cand_idx])) | (lith_v[cand_idx] %in% anc_liths)
   } else if (length(anc_liths) > 0L) {
     !nzchar(lith_v[cand_idx]) | (lith_v[cand_idx] %in% anc_liths)
   } else rep(TRUE, nc)
 
-  ed_z <- .rec_robust_env_z(df, anchor_idx, cand_idx, .REC_EDAPH_COLS)
-  cl_z <- .rec_robust_env_z(df, anchor_idx, cand_idx, .REC_CLIM_COLS)
-  has_ed <- is.finite(ed_z); has_cl <- is.finite(cl_z)
-  eco_strict_ok <- ((!has_ed | ed_z <= 2.0) & (!has_cl | cl_z <= 2.0) & lith_ok) & (has_ed | has_cl | in_anc_cty)
-  eco_disj_ok <- (has_ed & ed_z <= 2.25) & (has_cl & cl_z <= 2.25) & lith_ok
-  eco_env_ok <- ((!has_ed | ed_z <= 2.25) & (!has_cl | cl_z <= 2.25) & lith_ok) & (has_ed | has_cl | in_anc_l4)
+  sub_g <- compute_gis_subaxis_gates_r(
+    df, anchor_idx, cand_idx, archetype, gis_flags, lith_ok,
+    in_anc_cty, in_anc_l4, in_anc_l3, .rec_robust_env_z
+  )
+  ed_z <- sub_g$edaphic_z; cl_z <- sub_g$clim_z
+  eco_strict_ok <- sub_g$eco_strict_ok; eco_disj_ok <- sub_g$eco_disj_ok; eco_env_ok <- sub_g$eco_envelope_ok
 
   min_d_km <- rep(NA_real_, nc); nn_anc_idx <- rep(NA_integer_, nc)
   cand_geo_loc <- which(geo_ok[cand_idx])
@@ -303,6 +316,21 @@ compute_scale_free_spatial_eco_gate_r <- function(
     }
   }
 
+  # Two-tier EPA Level IV / Level III province stepping-stone gate for azonal outcrop, riparian, & seep specialists
+  in_l4_arch <- rep(FALSE, nc); in_l3_step <- rep(FALSE, nc)
+  if (archetype != "Zonal_Matrix_Continuum" && length(cand_geo_loc) > 0L) {
+    for (k in cand_geo_loc) {
+      if (!is_disj[k]) next
+      cl_ok_l4 <- !is.finite(cl_z[k]) || (cl_z[k] <= 1.85)
+      cl_ok_l3 <- !is.finite(cl_z[k]) || (cl_z[k] <= 2.25)
+      if (isTRUE(in_anc_l4[k]) && isTRUE(eco_strict_ok[k]) && cl_ok_l4) {
+        in_l4_arch[k] <- TRUE; is_disj[k] <- FALSE
+      } else if (isTRUE(in_anc_l3[k]) && !isTRUE(in_anc_l4[k]) && isTRUE(eco_env_ok[k]) && cl_ok_l3) {
+        in_l3_step[k] <- TRUE
+      }
+    }
+  }
+
   # Ungeoreferenced / county-centroid sheets: strictly split by exact anchor county membership
   non_geo_loc <- which(!geo_ok[cand_idx])
   if (length(non_geo_loc) > 0L) {
@@ -333,19 +361,24 @@ compute_scale_free_spatial_eco_gate_r <- function(
     }
   }
 
+  l4_arch_lbl <- if (archetype == "Riparian_Hydro_Corridor") "Within_L4_Riparian_Corridor" else "Within_L4_Habitat_Archipelago"
   sp_stat <- ifelse(
     !geo_ok[cand_idx],
     ifelse(in_anc_cty, "Ungeoreferenced_Anchor_County", "Ungeoreferenced_Outside_Anchor_County"),
-    ifelse(!is_disj, "Within_Scale_Free_Envelope",
-      ifelse(corr_disj, "Corroborated_Disjunct_Deme", "Uncorroborated_Spatial_Disjunction"))
+    ifelse(in_l4_arch, l4_arch_lbl,
+      ifelse(!is_disj, "Within_Scale_Free_Envelope",
+        ifelse(in_l3_step, "Within_L3_Habitat_Stepping_Stone",
+          ifelse(corr_disj, "Corroborated_Disjunct_Deme", "Uncorroborated_Spatial_Disjunction"))))
   )
 
   list(
-    adaptive_radius_km = round(adaptive_r_km, 2), gate_mode = gate_mode, min_d_km = round(min_d_km, 2),
-    in_scale_free_zone = in_zone, is_spatial_disjunct = is_disj, corroborated_disjunct = corr_disj,
-    local_cluster_gatherings = loc_gath, edaphic_z = round(ed_z, 3), clim_z = round(cl_z, 3),
+    adaptive_radius_km = round(adaptive_r_km, 2), gate_mode = gate_mode, habitat_archetype = archetype,
+    min_d_km = round(min_d_km, 2), in_scale_free_zone = in_zone | in_l4_arch, is_spatial_disjunct = is_disj,
+    corroborated_disjunct = corr_disj, local_cluster_gatherings = loc_gath,
+    edaphic_z = round(ed_z, 3), lithic_z = round(sub_g$lithic_z, 3), hydro_z = round(sub_g$hydro_z, 3),
+    clim_z = round(cl_z, 3), microhabitat_ok = sub_g$microhabitat_ok,
     eco_envelope_ok = eco_env_ok, eco_strict_ok = eco_strict_ok, lith_match_ok = lith_ok,
-    in_anchor_county = in_anc_cty, in_anchor_state = in_anc_st, in_anchor_l4 = in_anc_l4,
-    spatial_status = sp_stat
+    in_anchor_county = in_anc_cty, in_anchor_state = in_anc_st,
+    in_anchor_l4 = in_anc_l4, in_anchor_l3 = in_anc_l3, spatial_status = sp_stat
   )
 }

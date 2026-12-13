@@ -42,10 +42,16 @@ NON_TAPH_QUARANTINE_SUBTYPES = frozenset({
 })
 
 _EC_HYDRATE_COLS: Tuple[str, ...] = (
-    "epa_l4_code", "sgmc_lithology_class", "is_azonal_lithology",
-    "dtb_abs_cm_250m", "outcrop_ler_10km", "ssurgo_disk_outcrop_prob",
-    "fine_soil_ph", "fine_soil_sand", "fine_soil_clay", "fine_bedrock_depth_cm",
-    "soil_ca_mg_molar_ratio", "soil_ultramafic_ni_cr_index", "topo_tri_500m",
+    "epa_l4_code", "sgmc_lithology_class", "macrostrat_lith_class", "is_azonal_lithology",
+    "azonal_lithology_presence_buffer", "is_rock_outcrop", "outcrop_class",
+    "ssurgo_rock_outcrop_pct", "ssurgo_lithic_series_pct", "ssurgo_disk_outcrop_prob",
+    "ssurgo_disk_lithic_prob", "outcrop_ler_10km", "dtb_abs_cm_250m", "solus_lithicdpt_q05_cm",
+    "r_horizon_prob_250m", "fine_bedrock_depth_cm", "min_bedrock_depth_buffer_cm",
+    "fine_soil_ph", "fine_soil_sand", "fine_soil_clay", "soil_ca_mg_molar_ratio",
+    "soil_ultramafic_ni_cr_index", "soil_carbonate_c_pct",
+    "is_nwi_wetland", "nwi_wetland_system", "nwi_wetland_dist_m", "ssurgo_disk_hydric_prob",
+    "topo_twi_30m", "topo_tpi_30m", "topo_tpi_100m", "topo_tpi_1000m",
+    "topo_slope_deg", "topo_tri_500m", "surficial_material_class",
     "bio1_temp_mean", "bio4_temp_seasonality", "bio12_precip_annual",
     "bio15_precip_seasonality", "elevation_m",
 )
@@ -121,7 +127,8 @@ def fetch_vhc_maps_and_rivals(
             if not cat_s or role_s == "Forma_Polymorphism":
                 continue
             if role_s in {"Autonym_Control", "Homotypic_Parent_Type"} and par_s:
-                aut_map.setdefault(par_s, set()).add(cat_s)
+                if role_s == "Autonym_Control":
+                    aut_map.setdefault(par_s, set()).add(cat_s)
                 rv_rows.append({
                     "catalogNumber": cat_s, "concept_id": cid_s, "parent_species": par_s,
                     "assignment_role": role_s, "authority_tier": tier_s, "is_recognized_rival": True,

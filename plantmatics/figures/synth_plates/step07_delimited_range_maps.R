@@ -108,6 +108,20 @@ if (!exists("plantmatics_par_lapply", mode = "function") && file.exists("plantma
   }, error = function(e) NULL)
 }
 
+.rm_build_patch_clusters_sf <- function(lon_v, lat_v, target_crs) {
+  ok <- is.finite(lon_v) & is.finite(lat_v)
+  if (!any(ok) || !requireNamespace("sf", quietly = TRUE)) return(NULL)
+  tryCatch({
+    pts <- unique(data.frame(lon = round(lon_v[ok], 5), lat = round(lat_v[ok], 5)))
+    if (nrow(pts) == 0L) return(NULL)
+    p_sf <- sf::st_transform(sf::st_as_sf(pts, coords = c("lon", "lat"), crs = 4326L), target_crs)
+    bb <- sf::st_bbox(p_sf)
+    span_m <- max(as.numeric(bb["xmax"] - bb["xmin"]), as.numeric(bb["ymax"] - bb["ymin"]), 10000.0)
+    buf_m <- max(5000.0, min(14000.0, 0.025 * span_m))
+    sf::st_sf(id = "PATCHES", geometry = sf::st_union(sf::st_buffer(p_sf, dist = buf_m)))
+  }, error = function(e) NULL)
+}
+
 .rm_pick_eco_axis <- function(df, idx_par, idx_tgt) {
   cands <- c(
     "elevation_m", "fine_soil_ph", "fine_bedrock_depth_cm", "fine_rock_outcrop_prob",
@@ -207,9 +221,27 @@ render_single_delimited_range_plate_png <- function(
     if (nrow(rv_sf) > 0L) p_map <- p_map + ggplot2::geom_sf(data = rv_sf, fill = "#CC79A7", alpha = 0.14, color = "#9D174D", linewidth = 0.35, linetype = "dashed")
   }
 
+  hab_arch <- if ("habitat_archetype" %in% names(concept_row) && nzchar(.rm_nz(concept_row$habitat_archetype[1L]))) {
+    .rm_nz(concept_row$habitat_archetype[1L])
+  } else if (is.data.frame(iucn_row) && nrow(iucn_row) > 0L && "habitat_archetype" %in% names(iucn_row) && nzchar(.rm_nz(iucn_row$habitat_archetype[1L]))) {
+    .rm_nz(iucn_row$habitat_archetype[1L])
+  } else "Zonal_Matrix_Continuum"
+  is_frag_arch <- hab_arch %in% c("Azonal_Outcrop_Archipelago", "Riparian_Hydro_Corridor", "Azonal_Wetland_Seep_Fen")
+
   hull_sf <- if (isTRUE(m_ctx$projected) && nrow(pts_ver) >= 3L) .rm_build_eoo_hull_sf(pts_ver$decimalLongitude, pts_ver$decimalLatitude, m_ctx$crs) else NULL
+  patch_sf <- if (is_frag_arch && isTRUE(m_ctx$projected) && nrow(pts_ver) >= 1L) .rm_build_patch_clusters_sf(pts_ver$decimalLongitude, pts_ver$decimalLatitude, m_ctx$crs) else NULL
+  if (!is.null(patch_sf)) {
+    p_map <- p_map + ggplot2::geom_sf(data = patch_sf, fill = "#D55E00", alpha = 0.24, color = "#B45309", linewidth = 0.45)
+  }
   if (!is.null(hull_sf)) {
-    p_map <- p_map + ggplot2::geom_sf(data = hull_sf, fill = "#D55E00", alpha = 0.14, color = "#D55E00", linewidth = 0.70, linetype = "dashed")
+    p_map <- p_map + ggplot2::geom_sf(
+      data = hull_sf,
+      fill = if (is_frag_arch) NA else "#D55E00",
+      alpha = if (is_frag_arch) 0.75 else 0.14,
+      color = "#D55E00",
+      linewidth = if (is_frag_arch) 0.55 else 0.70,
+      linetype = "dashed"
+    )
   }
 
   p_proj <- project_global_lonlat_points_r(pts_all, m_ctx)
@@ -277,6 +309,7 @@ render_single_delimited_range_plate_png <- function(
   reg_block <- if (nzchar(st_list)) .rm_wrap_lines(sprintf("Regions: %s", st_list), width = 46L) else "Regions: Pending georeferencing"
   card_txt <- paste(
     .rm_wrap_lines(sprintf("Verdict: %s", verd), width = 46L),
+    sprintf("Habitat Archetype: %s", gsub("_", " ", hab_arch)),
     sprintf("Parent sensu stricto: %s (n=%d)", par_sp, length(idx_par)),
     sprintf("Seed Anchors: %d | High-Conf.: %d | Review: %d", length(idx_anc), nrow(q_hi), nrow(q_rev)),
     sprintf("EOO (km2): %s -> %s", ifelse(is.finite(iucn_pre_eoo), sprintf("%.1f", iucn_pre_eoo), "NA"), ifelse(is.finite(iucn_post_eoo), sprintf("%.1f", iucn_post_eoo), "NA")),

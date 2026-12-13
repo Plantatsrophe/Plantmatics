@@ -258,6 +258,12 @@ def run_followup_recruitment_and_mapping(
     _run_r(r_driver)
     q_df = _read_df(q_out_csv)
     q_rows = q_df.to_dict(orient="records") if not q_df.empty else []
+    s_df = _read_df(s_out_csv)
+    if not s_df.empty and {"concept_id", "habitat_archetype"}.issubset(s_df.columns):
+        arch_map = dict(zip(s_df["concept_id"].astype(str).str.strip(), s_df["habitat_archetype"].astype(str).str.strip()))
+        for c_obj in concepts:
+            c_obj["habitat_archetype"] = arch_map.get(_nz(c_obj.get("concept_id")), "Zonal_Matrix_Continuum")
+        pd.DataFrame(concepts).to_csv(c_csv, index=False)
 
     iucn_rows, iucn_csv, geojson_path = build_iucn_and_geojson_outputs(concepts, master_df, q_rows, out_dir, threads=eff_threads)
     defer_figs = skip_figures or env.get("PLANTMATICS_DEFER_FIGURES") == "1" or env.get("PLANTMATICS_SKIP_FIGURES") == "1"
